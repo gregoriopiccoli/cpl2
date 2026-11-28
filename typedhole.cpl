@@ -1,0 +1,551 @@
+var int i:=100
+
+if i=100
+  ? 'pezzo di programma scritto'
+else
+  -? "vibe per LLM che scriverà"
+end
+
+
+-- typed hole svolto, diventa un commento con i due hash: vide e codice prodotto, alla fine un commento che chiude identificato dall'hash del vibe
+--? "questa è una prova" 12a3 xfg2
+--? end 12a3
+
+/* vediamo l'idea di un oggetto che cambia il suo tipo
+
+var file f            -- qui può essere tutto, compreso nil
+f:=Open("pippo.txt")  -- ok, è un file
+if f<>nil
+  redef opened_file! f  -- ok, non fallisce perché il file è aperto
+    ...
+  Close(f)              -- cosa deve succedere? f perde lo stato di "opened_file" *** QUI LO STATO E' ERRATO ***
+  redef closed_file f
+end
+
+*/
+
+/* altra possibilità */
+var opened_file f:=Open("pippo.txt") -- ok, assegna a f un file aperto, nil se non è stato apero ed è valido
+var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette eccezione di tipo
+
+
+/* ==========================================================================================
+
+   PROPOSTE DA VALUTARE (raccolte dalla discussione)
+
+   Tutto quello che segue e' dentro commenti: e' sintassi proposta, non ancora nella
+   grammatica. Le parti sopra questa riga sono gli appunti originali, lasciati invariati.
+
+   Indice
+     0. principio: verifica graduale
+     1. tipi raffinati: with e !
+     2. stati nelle classi: state, blocchi with, transizioni ->
+     3. redef: cambio del sottotipo dichiarato (regola rigida "b")
+     4. buchi tipati -? (vibe per LLM) e ambiente stretto
+     5. risoluzione dei nomi: catena lessicale e cattura accidentale
+     6. funzioni al volo e closure
+     7. congelamento e moduli nativi
+     8. questioni aperte
+
+   ========================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------
+   0. PRINCIPIO: VERIFICA GRADUALE
+
+   Ogni vincolo (with, stato, redef, ensure dei buchi) riceve dal compilatore esteso una di
+   tre risposte:
+
+     dimostrato  -> il controllo sparisce, costo zero a runtime
+     confutato   -> errore di compilazione
+     non so      -> in sviluppo diventa un controllo a runtime;
+                    al congelamento va dimostrato, oppure resta come controllo dichiarato,
+                    oppure il modulo non si congela
+
+   Piu' si specifica bene, piu' il compilatore verifica; quello che non riesce a verificare
+   diventa un check a run-time. In letteratura: "gradual verification" (Bader, Aldrich,
+   Tanter 2018; prototipo Gradual C0).
+
+   Il frammento dimostrabile va tenuto decidibile: aritmetica lineare, uguaglianza, enum,
+   nil, lunghezze (risolvibile con un solver SMT). Un predicato che chiama funzioni
+   arbitrarie e' ammesso ma finisce sempre in "non so". I predicati devono essere puri.
+
+   Ogni punto di controllo che fallisce solleva LA STESSA eccezione di tipo.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. TIPI RAFFINATI: with E !
+
+   with su un valore: il vincolo riguarda il valore, che non cambia.
+   Controllato all'assegnamento, al passaggio di parametri e su result (dove oggi
+   agisce checkTipo()).
+
+   type int with (this>0)  positive
+   type int with (this>=0) natural
+   type str with (len(this)>0) nonempty
+
+   var positive p := 5          -- dimostrato: costante
+   var positive q := f()        -- non so: check a runtime in sviluppo
+   var positive r := -1         -- confutato: errore di compilazione
+
+   ! = "non accetta nil", cioe' zucchero per with (this<>nil)
+
+   var str! nome := "x"         -- equivale a: var str with (this<>nil) nome
+   var positive! pp := 3        -- composizione per congiunzione: positivo E non nil
+
+   I raffinamenti si compongono sempre per AND:
+   type positive with (this<1000) small_positive    -- int, >0, <1000
+
+   Coerenza con il resto del linguaggio: with e' gia' un filtro nel for each e nelle
+   comprehension ("valgono solo quelli che soddisfano il predicato").
+
+   for each v in a with v>0     -- filtro gia' esistente
+   ...
+   end
+
+   Il checker usa i raffinamenti come fatti lungo il flusso:
+
+   var int k := g()
+   if k>0
+     var positive pk := k       -- dimostrato: nel ramo vale k>0
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. STATI NELLE CLASSI: state, BLOCCHI with, TRANSIZIONI ->
+
+   Il with nella classe e' la sintassi che il programmatore scrive e legge: raggruppa i
+   metodi che hanno la stessa condizione d'ingresso, senza ripeterla su ogni metodo.
+   Internamente il compilatore la "espande" come precondizione di ogni metodo del blocco,
+   ma nel sorgente non compare. La classe si legge come una macchina a stati.
+
+   enum FStatus Opened,Closed
+   enum FMode R,W,RW
+
+   class File
+     var FStatus status := FStatus.Closed
+     var FMode   mode   := FMode.R
+
+     -- stati con nome: dichiarati una volta, usati in tipi, redef e blocchi with
+     state Opened   := status=FStatus.Opened
+     state Closed   := status=FStatus.Closed
+     state Writable := status=FStatus.Opened and mode<>FMode.R
+
+     func str name() ...                   -- fuori da ogni with: disponibile sempre
+
+     with Closed
+       func bool open(str! fn, FMode m) -> Opened      -- transizione: da Closed a Opened
+     end
+
+     with Opened
+       var int position                    -- anche i campi: leggibile solo da aperto
+       func str! read()                    -- nessuna freccia: lo stato resta Opened
+       proc close() -> Closed
+       with mode<>FMode.R                  -- with annidato: condizioni in AND
+         proc write(str s)
+       end
+     end
+   end
+
+   type File with Opened  opened_file
+   type File with Closed  closed_file
+
+   Transizioni dichiarate (-> Stato) e non dedotte dal corpo: si leggono nella classe come
+   le condizioni d'ingresso. Il checker verifica che il corpo le rispetti (close() deve
+   davvero lasciare status=Closed). Un metodo senza freccia deve lasciare lo stato
+   invariato.
+
+   Regole:
+   - un metodo/campo fuori da ogni with e' disponibile in qualunque stato
+   - with annidati combinano le condizioni in AND
+   - with vale anche per i campi
+   - ereditarieta': una derivata puo' aggiungere metodi a uno stato e nuovi stati, ma non
+     puo' rendere piu' stretta la condizione d'ingresso di un metodo ereditato (Liskov)
+
+   class LogFile from File
+     with Opened
+       proc writeln(str s)                 -- ok: aggiunge un metodo allo stato Opened
+     end
+     -- with Writable
+     --   func str! read()                 -- KO: restringe la condizione di read()
+     -- end
+   end
+
+   Uso:
+
+   var File f := File()
+   f.read()                     -- confutato: f e' Closed (stato iniziale dichiarato)
+   if f.open("pippo.txt", FMode.R)
+     redef opened_file f end    -- open() ha dato true: vedi questione aperta 8.4
+     ? f.read()                 -- dimostrato
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. redef: CAMBIO DEL SOTTOTIPO DICHIARATO (regola rigida "b")
+
+   Ogni variabile ha due livelli:
+     tipo dichiarato   (int, File)                 -> limite esterno, non cambia mai
+     sottotipo corrente (positive, File with Opened) -> lo stato, cambia solo con redef
+
+   redef T x ... end
+     ingresso : x ha il sottotipo che aveva (verifica d'ingresso opzionale: redef A -> T x)
+     dentro   : il vincolo di x e' sospeso, gli assegnamenti a x non sono controllati
+                contro il sottotipo (solo contro il tipo dichiarato)
+     uscita   : punto di controllo obbligatorio, x deve soddisfare T
+     dopo     : x e' DICHIARATA T per il resto del suo scope: ogni assegnamento
+                successivo e' controllato contro T, fino al prossimo redef
+
+   3.1 violazione temporanea di un vincolo permanente
+
+   var positive x := 10
+   redef positive x
+     x := x - 20                -- ok: dentro il blocco x puo' essere negativo
+     if x<0
+       x := -x
+     end
+   end                          -- controllo: x>0 (qui dimostrabile... tranne x=0! -> non so)
+   x := 0                       -- confutato: x e' dichiarata positive
+
+   3.2 promozione verificata (un cast che controlla invece di fidarsi)
+
+   var int n := leggiNumero()
+   redef positive n
+     if n<=0
+       n := 1
+     end
+   end
+   var positive m := n          -- dimostrato: n e' dichiarata positive
+
+   3.3 redef vuoto = punto di controllo esplicito
+
+   redef positive n end         -- dichiaro che qui n e' gia' positivo
+                                -- (dimostrato, oppure check a runtime)
+
+   3.4 regola rigida "b" sulle ricongiunzioni
+
+   Dopo if/switch ogni ramo deve arrivare con lo STESSO sottotipo dichiarato,
+   altrimenti errore di compilazione (incoerenza certa, non un "non so").
+
+   var int y := g()
+   if c
+     redef positive y; if y<=0; y:=1; end; end
+   end
+   -- KO: nel ramo then y e' positive, nel ramo (implicito) else e' int
+
+   if c
+     redef positive y; if y<=0; y:=1; end; end
+   else
+     redef positive y end       -- ok: punto di controllo esplicito nell'altro ramo
+   end
+   -- qui y e' dichiarata positive
+
+   3.5 cicli: invariante sui sottotipi senza scriverlo
+
+   L'inizio del ciclo ricongiunge l'ingresso con la fine del corpo: un redef nel corpo deve
+   lasciare la variabile con il sottotipo che aveva entrando.
+
+   var positive z := 1
+   while z<100
+     redef positive z
+       z := z*2 - 1             -- ok
+     end                        -- z torna positive: il ciclo e' coerente
+   end
+
+   3.6 transizioni di stato degli oggetti: solo dentro un redef
+
+   Risolve il "*** QUI LO STATO E' ERRATO ***" degli appunti originali: una chiamata il cui
+   effetto (-> Stato) contraddice il sottotipo dichiarato di una variabile e' ammessa solo
+   dentro un redef di quella variabile. Il blocco redef e' il luogo dove avvengono le
+   transizioni.
+
+   var File f := File()                     -- dichiarato: File with Closed (stato iniziale)
+   redef opened_file! f
+     if not f.open("pippo.txt", FMode.R)
+       raise "non apribile"                 -- uscita anomala: vedi 3.7
+     end
+   end
+   ? f.read()                               -- dimostrato: f e' opened_file!
+   -- f.close()                             -- KO: contraddice opened_file fuori da un redef
+   redef closed_file f
+     f.close()                              -- ok: transizione Opened -> Closed
+   end
+   -- f.read()                              -- confutato: f e' closed_file
+
+   3.7 uscite anomale
+   - return / break dentro il blocco: il controllo d'uscita vale su TUTTE le uscite normali
+   - eccezione: la variabile e' in stato INDEFINITO; il catch deve ristabilirla (con un
+     redef) prima di usarla
+
+   3.8 chiamate dentro il blocco
+   Dentro redef T x, x ha SOLO il tipo dichiarato: passarla a una funzione che chiede T e'
+   un punto di controllo come un altro (dimostrato o check a runtime).
+
+   3.9 alias degli oggetti
+   Il sottotipo dichiarato e' della VARIABILE, lo stato e' dell'OGGETTO.
+
+   var opened_file! g := f      -- g e f puntano allo stesso file
+   redef closed_file f
+     f.close()
+   end
+   g.read()                     -- runtime: il with Opened di read() ricalcola il predicato
+                                --          sui campi e solleva l'eccezione di tipo (corretto)
+                                -- checker: sottotipo di g inaffidabile (possibile alias),
+                                --          segnala l'uso
+   Da decidere: redef su un oggetto pretende l'esclusivita' (niente alias vivi) o basta la
+   diagnostica?
+
+   3.10 p-code previsto
+     REDEF_BEGIN x [Tingresso]  -- verifica opzionale, sospende il controllo su x
+     REDEF_END   x Tuscita      -- controllo d'uscita, x d'ora in poi e' dichiarata Tuscita
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. BUCHI TIPATI -? (VIBE PER LLM) E AMBIENTE STRETTO
+
+   Principio: l'LLM non e' fidato, il checker si'. La descrizione e' un desiderio, i vincoli
+   sono il contratto. Il programmatore scrive il contratto, l'LLM l'implementazione.
+
+   4.1 sintassi proposta
+
+   -? "descrizione"
+      ensure   <predicato>             -- cosa il buco deve stabilire (postcondizione)
+      modifies <nomi>                  -- frame: le sole variabili che puo' assegnare
+      uses     <capacita'>             -- effetti concessi (io, ...); default: puro
+      example  <chiamata> = <valore>   -- esempi: finiscono nel prompt e diventano test
+
+   var int array dati := leggiDati()
+   var int array ordinati
+   -? "ordina dati in modo crescente senza perdere elementi"
+      ensure   len(ordinati)=len(dati)
+      ensure   ordinati e' ordinato crescente          -- da esprimere nel frammento decidibile
+      modifies ordinati
+      example  dati=[3,1,2] -> ordinati=[1,2,3]
+
+   Senza ensure e modifies il meccanismo e' debole: l'LLM soddisfa vincoli deboli in modo
+   banale o tocca variabili che non doveva.
+
+   4.2 contesto del prompt, costruito dal compilatore esteso
+   - nomi visibili con categoria e tipo (vedi sezione 5)
+   - fatti noti in quel punto (i=100, f e' opened_file, ...)
+   - sottotipi dichiarati e stati degli oggetti
+   - ensure / modifies / uses / example del buco
+
+   4.3 ciclo
+   genera -> compila -> verifica -> errori all'LLM -> ripete (con un massimo di tentativi).
+   Si accetta solo codice che passa il checker (ed eventualmente runtest).
+
+   4.4 livello di verifica piu' severo dentro i buchi
+   - l'LLM modifica SOLO la regione del buco: contratto e contesto sono in sola lettura
+     (difesa contro "aggiusto il test invece del codice")
+   - assume VIETATO (fiducia non dimostrata: l'LLM non ha titolo per darla)
+   - niente cast, niente any, niente vie di fuga
+   - un "non so" del checker NON diventa in silenzio un check a runtime: e' riportato al
+     programmatore come obbligo non dimostrato, da accettare o rifiutare esplicitamente
+   - effetti: buco puro per default, le capacita' si concedono con uses
+
+   4.5 stanare i malintesi (specifica incompleta)
+   - esempi nel buco (example)
+   - riformulazione: l'LLM produce anche gli ensure che SECONDO LUI il codice garantisce;
+     il checker li dimostra; il programmatore vede la differenza con la propria specifica
+     (es. "garantisco ordinato" ma non "permutazione dell'input": sta perdendo elementi?)
+   - generazione differenziale: due generazioni indipendenti confrontate su input casuali
+     che rispettano i vincoli d'ingresso; se divergono la richiesta e' ambigua e si chiede
+     al programmatore di stringere la specifica
+
+   4.6 resoconto prima dell'accettazione
+     obblighi dimostrati
+     obblighi controllati a runtime (da accettare)
+     effetti usati
+     ensure dichiarati dall'LLM ma non richiesti (comportamento non chiesto)
+     parti della specifica non coperte da ensure dimostrati
+
+   4.7 buco svolto: tre hash invece di due
+
+   --? "ordina dati in modo crescente senza perdere elementi" d=12a3 c=xfg2 k=9b0e
+   ... codice prodotto dall'LLM ...
+   --? end 12a3
+
+     d = hash della descrizione       -> se cambia: rigenerare
+     c = hash del codice prodotto     -> se non combacia: modificato a mano, NON rigenerare,
+                                         trattarlo come codice normale
+     k = hash di contesto e vincoli   -> se cambia: RIVERIFICARE (non per forza rigenerare)
+
+   Mai a runtime e mai a ogni build: il risultato e' scritto nel sorgente, che resta la
+   verita'; le build restano deterministiche. Il buco sopravvive nel p-code come pcode
+   esplicito (id + posizione nel sorgente) per il checker; servono i numeri di riga nel
+   p-code.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. RISOLUZIONE DEI NOMI: CATENA LESSICALE E CATTURA ACCIDENTALE
+
+   Problema: con la catena locale -> istanza -> modulo, una classe derivata (magari in un
+   altro modulo) che aggiunge un membro x cattura la x di modulo usata dai metodi della
+   base. E viceversa: un membro aggiunto alla base cattura un nome del modulo della
+   derivata.
+
+   Regola proposta: "un nome si cerca dove e' scritto". Il compilatore decide per ogni nome
+   la CATEGORIA di accesso; il valore si legge a runtime.
+
+     1. locali del metodo/funzione                    -> LOCAL n
+     2. locali delle funzioni che racchiudono         -> CAPTURED n   (sezione 6)
+     3. membri dichiarati nella classe corrente       -> MEMBER nome  (polimorfico)
+     4. modulo + builtin                              -> MODULE nome
+     5. sconosciuti: presunti ereditati da una base   -> INHERITED nome
+        non visibile al compilatore
+
+   - MEMBER resta un accesso per nome sull'istanza: l'override funziona ancora
+   - un nome compilato come MODULE resta MODULE qualunque cosa aggiunga una derivata
+   - INHERITED viene dopo MODULE: un nome che il compilatore vede nel modulo vince su uno
+     ereditato che non vede (protegge anche dalla direzione "base che cresce")
+
+   Verifica dei nomi INHERITED:
+   - funzione libera o classe senza base: nome sconosciuto = errore di compilazione
+   - classe con base: i nomi sono registrati nella definizione di classe e verificati
+     ALLA CREAZIONE della classe (base ormai caricata), non alla prima chiamata
+   - avviso alla creazione della classe se un nome legato a MODULE esiste anche come membro
+     di un antenato: si risolve qualificando (self.y oppure modulo.y)
+
+   -- modulo m1
+   var int limite := 10
+   class B
+     func bool ok(int v) return v<limite end     -- limite: MODULE m1.limite
+   end
+
+   -- modulo m2
+   import m1
+   class D from m1.B
+     var int limite := 99                        -- nuovo membro di D
+   end
+   -- D().ok(50) usa ancora m1.limite = 10: nessuna cattura
+
+   Hoisting dei NOMI, non dei valori (diverso da var in JavaScript):
+   - a compile time tutti i nomi dichiarati in un modulo/classe sono noti in tutto lo scope
+     (ricorsione mutua, metodi che usano campi dichiarati piu' sotto)
+   - a runtime la var si esegue dove e' scritta; leggerla prima e' un ERRORE
+     ("variabile non ancora inizializzata"), mai un nil silenzioso (come let in JS)
+   - implementazione a una passata: emettere gli accessi non ancora risolti come "da
+     risolvere", ricordarne la posizione nel buffer di emit.c, risolverli a fine
+     classe/modulo (backpatching) prima di emit_flush()
+
+   proc a(int n)
+     if n>0; b(n-1); end         -- b non ancora vista: risolta a fine modulo
+   end
+   proc b(int n)
+     if n>0; a(n-1); end
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. FUNZIONI AL VOLO E CLOSURE
+
+   La catena della sezione 5 diventa una pila di scope a compile time (modulo, classe,
+   funzione, funzione al volo, ...): la catena puo' crescere senza costi a runtime perche'
+   ogni accesso e' gia' classificato. Alla chiusura di ogni scope si risolvono i fixup; gli
+   irrisolti risalgono allo scope esterno.
+
+   Proposta: cattura PER VALORE, in SOLA LETTURA
+   - i valori catturati si copiano alla creazione della closure
+   - assegnare una variabile esterna dentro una funzione al volo = errore di compilazione
+   - niente celle condivise, niente frame che sopravvivono, niente trappola "closure create
+     in un ciclo che vedono tutte l'ultimo valore"
+   - una closure pura si analizza come una funzione con parametri in piu'
+   - la cattura per riferimento (upvalue alla Lua) si puo' aggiungere dopo, se servira'
+
+   La sintassi della funzione al volo e' tutta da decidere; qui un segnaposto:
+
+   var int fattore := 3
+   var int array a := [1,2,3]
+   var int array b := map(a, func(int v): int => v*fattore)    -- fattore: CAPTURED
+   -- b = [3,6,9]
+
+   proc f()
+     var int k := 1
+     var g := func(int v): int => v+k
+     -- k := 2 qui non cambia g: k e' stato copiato alla creazione
+     -- func(int v): int => k := v   -- KO: assegnamento a variabile catturata
+   end
+
+   self dentro una funzione al volo scritta in un metodo: catturato implicitamente, cosi'
+   i membri restano raggiungibili con la stessa regola (evitare lo scope di classe
+   invisibile alle funzioni annidate, come in Python).
+
+   class Scala
+     var int k := 10
+     func int array tutti(int array a)
+       return map(a, func(int v): int => v*k)    -- k: MEMBER attraverso self catturato
+     end
+   end
+
+   Tipi funzione con firma: oggi un tipo proc/func accetta qualunque proc/func; per dare un
+   tipo a map serve func(int): int, e il checker deve confrontare le firme.
+
+   func int array map(int array a, func(int): int f) ...
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. CONGELAMENTO E MODULI NATIVI
+
+   Seconda passata sul p-code (in stile verificatore di bytecode JVM: grafo di controllo da
+   LABEL/GOTO/IF_FALSE, inferenza sui tipi della pila). Il p-code deve portare: numeri di
+   riga, tipi dichiarati, categorie dei nomi risolte, confini di funzione e di scope.
+
+   In sviluppo: si verifica quello che si puo', il resto e' controllato a runtime.
+   Al congelamento: verifica SOUND, whole program (tutti gli import disponibili):
+   - gli INHERITED diventano MEMBER verificati, le chiamate si legano alla firma
+   - i controlli dimostrati spariscono
+   - p-code specializzati: slot diretti, aritmetica int senza dispatch, inlining,
+     constant folding
+   - tutti i buchi -? riempiti, verificati e con hash coerenti
+
+   Il congelamento produce un'INTERFACCIA, non solo un p-code ottimizzato:
+   - nomi esportati, firme, tipi (con raffinamenti e stati), con un hash
+   - chi importa e' verificato contro l'interfaccia senza rileggere l'implementazione
+   - implementazione intercambiabile: p-code ottimizzato, C/C++ scritto a mano, C generato
+     dal p-code; a import interessa solo che l'interfaccia combaci
+   - se l'interfaccia di una dipendenza cambia, l'hash dice quali moduli congelati vanno
+     riverificati
+
+   Roadmap proposta:
+     1. risoluzione dei nomi con pila di scope e categorie + righe nel p-code
+     2. with sui valori, controllato a runtime
+     3. with nelle classi (stati, transizioni), controllato a runtime
+     4. redef con la regola rigida
+     5. checker con le tre risposte, solo sul frammento decidibile
+     6. -? (puo' partire prima, con oracolo = compilazione + --typecheck + runtest)
+     7. closure con cattura per valore e tipi funzione con firma
+     8. congelamento, poi moduli nativi
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   8. QUESTIONI APERTE
+
+   8.1 sintassi dell'ingresso di redef: forma breve "redef T x" (ingresso implicito) con
+       freccia facoltativa "redef A -> T x" per verificare anche l'ingresso?
+   8.2 sintassi delle transizioni nei metodi: "-> Stato", "becomes Stato", altro?
+   8.3 redef su un oggetto: esclusivita' (niente alias vivi durante il blocco) o solo
+       diagnostica del checker?
+   8.4 transizioni condizionali: open() puo' fallire. Come si dice "se restituisce true
+       allora Opened, altrimenti resta Closed"? Ipotesi:
+         func bool open(str! fn, FMode m) -> Opened when result, Closed otherwise
+       oppure open() solleva un'eccezione e la transizione e' incondizionata
+   8.5 redef annidati sulla stessa variabile: vietati (proposta iniziale) o a pila?
+   8.6 stato iniziale di un oggetto appena creato: dedotto dai valori iniziali dei campi
+       (status := FStatus.Closed -> Closed) o dichiarato sulla classe?
+   8.7 sintassi delle funzioni al volo (segnaposto "func(int v): int => ..." sopra)
+   8.8 distinzione puro/impuro sulle funzioni: dichiarata o dedotta? serve a modifies/uses
+       dei buchi e alle closure pure
+   8.9 linguaggio dei predicati in ensure dei buchi: come esprimere "ordinato" o
+       "permutazione di" restando nel frammento decidibile (predicati di libreria con
+       significato noto al checker?)
+   ------------------------------------------------------------------------------------------ */
+

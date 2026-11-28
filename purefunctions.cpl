@@ -1,0 +1,641 @@
+func float distance(point x, point y) abstract
+invariant distance(x,y)=distance(y,x) 
+invariant distance(x,x)=0
+invariant distance(x,y)>=0
+invariant distance(x,y)=0 implies x=y
+invariant distance(x,y)+distance(y,z)>=distance(x,z)
+
+func float euclidea(point x,point y) <distance>
+  -? "calcola la distanza euclidea tra x e y"
+end
+
+proc p(point x, point y, distance d)
+end
+  
+
+
+/* ==========================================================================================
+
+   FUNZIONI PURE ED EFFETTI COLLATERALI — idee ed esempi da valutare
+
+   Tutto e' dentro commenti: e' sintassi proposta, non ancora nella grammatica.
+   Collegato a typedhole.cpl (verifica graduale, with, state, redef, buchi -?).
+
+   Indice
+     0. perche' interessa sapere gli effetti di una funzione
+     1. cosa c'e' gia' nella grammatica
+     2. lo spettro degli effetti
+     3. come esprimerli: proposta di clausole
+     4. cosa puo' fare una funzione pura (e cosa no)
+     5. dichiarati o dedotti? verifica graduale anche qui
+     6. funzioni solo per il checker (ghost)
+     7. terminazione e funzioni parziali
+     8. reads: ragionare su cosa NON cambia
+     9. funzioni di ordine superiore e closure
+     9b. eventi e osservatori
+    10. metodi, ereditarieta', state
+    11. cosa ci guadagna il congelamento
+    12. questioni aperte
+    13. funzioni astratte, leggi e test (l'esempio di distance in testa al file)
+
+   ========================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------
+   0. PERCHE' INTERESSA SAPERE GLI EFFETTI DI UNA FUNZIONE
+
+   - il checker puo' ESPANDERE una funzione pura dentro un predicato (with, state, ensure):
+     senza sapere che e' pura, un predicato che la chiama finisce sempre in "non so"
+   - i predicati devono essere puri: un with che modifica qualcosa quando viene controllato
+     e' un incubo (il controllo a runtime cambierebbe il comportamento del programma)
+   - i buchi -? sono puri per default: per verificarlo serve sapere quali funzioni chiamate
+     dall'LLM hanno effetti
+   - closure pure: si analizzano come funzioni con parametri in piu'
+   - ragionamento locale: se f non tocca x, dopo f(...) tutto quello che sapevo su x vale
+     ancora (vedi alias e redef in typedhole.cpl 3.9)
+   - ottimizzazioni al congelamento: valutazione a compile time, memoizzazione, riordino,
+     eliminazione di chiamate inutili, parallelismo
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. COSA C'E' GIA' NELLA GRAMMATICA
+
+   In cpl2.gram, dopo la lista dei parametri, ci sono gia' delle clausole facoltative:
+
+     funcdecl ::= funcname procparlist impl local observer EOL stm_list END.
+
+     local     -> emette P_LOCAL
+     observer  -> legato a event/emitevent: la funzione e' un osservatore che si registra
+                  su un oggetto e raccoglie i segnali che quell'oggetto emette
+     const     -> (sulle variabili) assegnata contestualmente alla dichiarazione e mai
+                  piu' alterata
+     @         -> parametro per riferimento: pardecl ::= type AT ID
+
+   Decisioni gia' prese:
+   - NIENTE Command-Query Separation alla Eiffel: func e proc non distinguono query e
+     comandi, perche' a volte un comando deve dare una risposta (open() dice se il file
+     e' stato aperto). Gli effetti si dichiarano con clausole apposite (sezione 3),
+     indipendenti da func/proc.
+   - observer e const mantengono il loro significato: non vengono riusati per la purezza.
+
+   Appigli utili che restano:
+   - @: un parametro per riferimento e' gia' una dichiarazione di effetto ("modifico
+     questo parametro")
+   - const: una variabile const non cambia mai, quindi
+       * una funzione pura puo' leggere variabili const di modulo (non e' "stato mutabile")
+       * un fatto su una variabile o un campo const non viene MAI invalidato dal checker,
+         nemmeno dopo chiamate con effetti ignoti o in presenza di alias
+   - observer/emitevent: emettere un segnale e' un effetto, e anche "grosso": esegue codice
+     di osservatori che chi emette non conosce (sezione 9b)
+
+   func bool open(str! fn) modifies self      -- un comando che risponde: ammesso
+     ...
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. LO SPETTRO DEGLI EFFETTI
+
+   Dal piu' stretto al piu' largo:
+
+     pura          dipende solo dai parametri, non legge stato mutabile esterno,
+                   non scrive niente di osservabile. Stesso input -> stesso output.
+     legge         come pura, ma legge stato mutabile (campi di self, variabili di modulo)
+                   -> il risultato puo' cambiare tra due chiamate se lo stato cambia
+     modifica self scrive campi dell'istanza (il classico metodo "comando")
+     modifica par. scrive un parametro (@) o un oggetto ricevuto
+     modifica mod. scrive variabili di modulo
+     capacita'     io, tempo, numeri casuali, rete, ... (effetti sul mondo esterno)
+
+   Trasversali:
+     solleva       puo' sollevare eccezioni
+     termina       si sa che termina (serve per usarla nei predicati, sezione 7)
+
+   Osservazione: "pura" e "legge" sono quelle che servono al checker; per i predicati di
+   stato (state, with nella classe) basta "legge self".
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. COME ESPRIMERLI: PROPOSTA DI CLAUSOLE
+
+   Lo STESSO vocabolario dei buchi -? (typedhole.cpl 4.1), cosi' funzioni e buchi si
+   descrivono allo stesso modo:
+
+     pure               nessun effetto e nessuna lettura di stato mutabile esterno
+     reads    <nomi>    legge stato mutabile (self, self.campo, modulo.var)
+     modifies <nomi>    scrive (self, self.campo, parametro, modulo.var)
+     uses     <cap>     capacita' esterne: io, time, random, ...
+     raises             puo' sollevare eccezioni
+     decreases <espr>   misura di terminazione (sezione 7)
+     ghost              esiste solo per il checker (sezione 6)
+
+   Posizione: dopo la lista dei parametri, insieme a local / observer.
+
+   func int quadrato(int n) pure
+     return n*n
+   end
+
+   func int totale() reads self.righe          -- metodo: legge un campo
+     ...
+   end
+
+   proc aggiungi(int v) modifies self.righe    -- metodo: scrive un campo
+     ...
+   end
+
+   proc log(str s) uses io
+     ? s
+   end
+
+   proc incrementa(int @n) modifies n          -- ridondante con @: dedotto, non serve
+     n := n + 1
+   end
+
+   Alternativa minimale: solo due parole, pure e reads (senza elenco = legge tutto, non
+   modifica niente), e tutto il resto dedotto. Meno espressivo, ma copre i casi che servono
+   al checker. (observer NON va usato per questo: e' gia' legato a event/emitevent.)
+
+   emits <eventi>     emette segnali (sezione 9b)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. COSA PUO' FARE UNA FUNZIONE PURA (E COSA NO)
+
+   La purezza riguarda gli effetti OSSERVABILI da fuori, non l'implementazione.
+
+   Puo':
+   - usare variabili locali, assegnarle, fare cicli
+   - creare oggetti nuovi e modificarli prima di restituirli (l'allocazione di un oggetto
+     fresco non e' osservabile da fuori)
+   - chiamare altre funzioni pure
+   - leggere costanti di modulo (const) e parametri
+
+   Non puo':
+   - assegnare variabili di modulo o campi di self
+   - modificare oggetti ricevuti come parametro (array, dict, istanze)
+   - chiamare funzioni non pure
+   - fare I/O
+
+   func int array ordinata(int array a) pure
+     var int array r := copia(a)               -- oggetto nuovo: lo posso modificare
+     for i := 0 to len(r)-1                    -- variabili locali e cicli: ok
+       ...
+     end
+     return r
+   end
+
+   func int array ordinaSulPosto(int array a) pure
+     a[0] := 1                                 -- KO: modifica un parametro
+   end
+
+   var int contatore := 0
+   func int prossimo() pure
+     contatore := contatore + 1                -- KO: scrive una variabile di modulo
+     return contatore
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. DICHIARATI O DEDOTTI? VERIFICA GRADUALE ANCHE QUI
+
+   Proposta coerente con typedhole.cpl sezione 0:
+
+   - funzione SENZA clausole: effetti ignoti per il programmatore; il checker li DEDUCE
+     (risalendo le chiamate). Non si rompe nessun codice esistente.
+   - funzione CON clausole: e' un contratto, il checker lo VERIFICA
+       dimostrato -> ok
+       confutato  -> errore ("dichiarata pure ma scrive contatore")
+       non so     -> (es. chiama una funzione di un modulo non disponibile)
+                     in sviluppo: accettata; al congelamento: deve essere risolto
+
+   Dove la dichiarazione e' OBBLIGATORIA (la deduzione non basta):
+   - metodi abstract e metodi che possono essere ridefiniti: la base non vede le derivate
+   - parametri di tipo funzione (map deve sapere se f e' pura, sezione 9)
+   - interfaccia di un modulo congelato: gli effetti diventano parte della firma
+   - funzioni usate nei predicati (with, state, ensure): devono essere pure (o reads)
+
+   proc stampa(int v)                           -- nessuna clausola: dedotto "uses io"
+     ? v
+   end
+
+   func int somma(int a, int b)                 -- nessuna clausola: dedotto "pure"
+     return a+b
+   end
+
+   type int with (somma(this,1)>0) quasipos     -- ok: il checker ha dedotto somma pura
+   type int with (stampa(this)) strano          -- KO: predicato con effetti
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. FUNZIONI SOLO PER IL CHECKER (ghost)
+
+   A volte una funzione esiste solo per scrivere specifiche: ordinato, permutazione di,
+   contenuto di... (come ghost / predicate in Dafny).
+
+   ghost func bool ordinato(int array a) pure
+     for i := 1 to len(a)-1
+       if a[i-1]>a[i]
+         return false
+       end
+     end
+     return true
+   end
+
+   ghost func bool permutazione(int array a, int array b) pure
+     ...
+   end
+
+   func int array ordina(int array a) pure
+     ensure ordinato(result)
+     ensure permutazione(result, a)
+     ...
+   end
+
+   Con la verifica graduale c'e' una sfumatura importante:
+   - se il checker DIMOSTRA l'ensure, la ghost non viene mai eseguita e sparisce dal codice
+     congelato
+   - se risponde "non so", in sviluppo l'ensure diventa un controllo a runtime e la ghost
+     DEVE essere eseguibile
+
+   Quindi due livelli:
+     ghost       eseguibile, ma solo per controlli: mai chiamabile dal codice normale,
+                 sparisce al congelamento
+     spec        non eseguibile (es. con quantificatori su domini infiniti):
+                 se il checker non dimostra, nessun controllo a runtime e' possibile
+                 -> il "non so" va accettato esplicitamente dal programmatore
+
+   spec func bool sempreFinisce((int: int) f)  -- non calcolabile: solo per il dimostratore
+
+   Le ghost sono anche il modo per esprimere nei buchi -? predicati come "ordinato" o
+   "permutazione di" (typedhole.cpl, questione 8.9): una libreria di ghost con significato
+   noto al checker.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. TERMINAZIONE E FUNZIONI PARZIALI
+
+   Una funzione usata in un predicato deve anche TERMINARE: un with che va in ciclo
+   infinito non dimostra niente.
+
+   - senza ricorsione e senza while: termina (for e for each su collezioni finite)
+   - ricorsiva: serve una misura che decresce (decreases), verificata dal checker
+
+   func int fatt(natural n) pure decreases n
+     if n=0
+       return 1
+     end
+     return n*fatt(n-1)                         -- ok: n-1 < n e resta natural
+   end
+
+   Funzioni parziali: sollevare un'eccezione e' un effetto (raises). Spesso si elimina con un
+   tipo raffinato sui parametri, che sposta l'obbligo su chi chiama:
+
+   func int dividi(int a, int b) pure raises    -- parziale: b=0 solleva
+     return a div b
+   end
+
+   func int dividi2(int a, int with (this<>0) b) pure    -- totale: il chiamante dimostra b<>0
+     return a div b
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   8. reads: RAGIONARE SU COSA NON CAMBIA
+
+   Il vantaggio piu' sottile: con reads e modifies il checker sa cosa NON cambia
+   (il "frame problem").
+
+   class File
+     var FStatus status := FStatus.Closed
+     var int position := 0
+     state Opened := status=FStatus.Opened        -- legge solo status
+
+     with Opened
+       proc seek(int p) modifies self.position    -- scrive solo position
+       func str! read() modifies self.position
+     end
+   end
+
+   var opened_file! f := ...
+   f.seek(10)
+   f.read()        -- dimostrato: seek scrive solo position, Opened legge solo status,
+                   -- quindi f e' ancora Opened. Senza modifies il checker dovrebbe
+                   -- scartare il fatto e rispondere "non so"
+
+   Collegamento con gli alias (typedhole.cpl 3.9): una chiamata che non modifica un oggetto
+   non invalida i fatti su nessuno dei suoi alias.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   9. FUNZIONI DI ORDINE SUPERIORE E CLOSURE
+
+   Il tipo funzione (oggi: (int: int)) deve poter dire anche gli effetti:
+
+   func int array map(int array a, (int: int) pure f) pure
+     var int array r := []
+     for each v in a
+       r := r + [f(v)]
+     end
+     return r
+   end
+
+   -- map e' pura solo se f e' pura: chiedere f pure nel tipo del parametro e' la soluzione
+   -- semplice. La soluzione generale (map ha "gli stessi effetti di f") si chiama
+   -- polimorfismo degli effetti: potente ma complicato, rimandabile.
+
+   Closure (typedhole.cpl sezione 6): con cattura per valore in sola lettura, una funzione
+   al volo il cui corpo e' puro e' pura: i valori catturati sono costanti per lei.
+
+   var int fattore := 3
+   var b := map(a, func(int v): int => v*fattore)    -- pura: fattore copiato alla creazione
+   var c := map(a, func(int v): int => leggi(v))     -- KO se leggi non e' pura
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   9b. EVENTI E OSSERVATORI
+
+   Emettere un segnale esegue gli osservatori registrati sull'oggetto: codice che chi emette
+   non vede e che puo' cambiare a runtime (registrazioni dinamiche). Per il checker un
+   emitevent senza altre informazioni ha EFFETTI IGNOTI: dopo l'emissione ogni fatto su
+   stato mutabile raggiungibile andrebbe scartato.
+
+   Proposta: l'evento dichiara il massimo degli effetti consentiti ai suoi osservatori, come
+   un parametro di tipo funzione dichiara gli effetti di f (sezione 9):
+
+   class Termometro
+     var int gradi
+     event cambiato(int nuovo) uses io          -- gli osservatori possono fare io, nient'altro
+     proc imposta(int g) modifies self.gradi emits cambiato
+       gradi := g
+       emitevent cambiato(g)
+     end
+   end
+
+   proc mostra(int v) observer uses io          -- ok: rispetta il limite dell'evento
+     ? v
+   end
+
+   proc salva(int v) observer modifies archivio -- KO: cambiato non consente modifies
+     ...
+   end
+
+   - chi emette conosce cosi' il caso peggiore: dopo emitevent cambiato(g) il checker sa che
+     nessuno stato del programma e' cambiato (solo io), e i fatti restano validi
+   - un evento senza clausole consente qualunque effetto: e' il caso graduale "non so"
+   - emits sull'emettitore serve a chi chiama imposta(): eredita gli effetti dell'evento
+   - una funzione pura non puo' emettere eventi che consentono effetti
+   - questione: un osservatore puo' modificare l'oggetto che ha emesso il segnale?
+     (rientranza: imposta() e' ancora a meta' quando l'osservatore gira)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   10. METODI, EREDITARIETA', state
+
+   - un predicato state deve essere pure o reads self: il checker lo impone
+   - i metodi senza transizione (nessun "-> Stato") devono lasciare lo stato invariato:
+     con modifies il checker lo verifica senza leggere il corpo dei chiamanti
+   - ereditarieta' (Liskov): una ridefinizione puo' avere MENO effetti della base, mai di
+     piu'. Se la base dichiara totale() reads self.righe, la derivata non puo' fare I/O
+     dentro totale()
+
+   class Conto
+     var int saldo
+     func int disponibile() reads self.saldo
+       return saldo
+     end
+   end
+
+   class ContoLog from Conto
+     func int disponibile() reads self.saldo uses io   -- KO: aggiunge un effetto
+       ? "letto saldo"
+       return saldo
+     end
+   end
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   11. COSA CI GUADAGNA IL CONGELAMENTO
+
+   - valutazione a compile time delle chiamate pure con argomenti costanti
+       var int k := quadrato(12)        -- congelato: INT_CONST 144
+   - eliminazione di chiamate pure il cui risultato non e' usato
+   - memoizzazione automatica (dove conviene)
+   - riordino e parallelismo: due chiamate pure sono indipendenti
+   - interfaccia del modulo: gli effetti fanno parte della firma pubblicata, con hash;
+     un modulo nativo C/C++ deve dichiarare (e rispettare) gli stessi effetti
+   - le ghost spariscono, le spec restano solo come documentazione verificata
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   12. QUESTIONI APERTE
+
+   12.1 DECISO: niente CQS alla Eiffel, func e proc non distinguono query e comandi
+        (un comando puo' rispondere, es. open()).
+   12.2 DECISO: observer = osservatore di eventi (event/emitevent), const = assegnata alla
+        dichiarazione e mai piu' alterata. Non si riusano per la purezza.
+   12.3 vocabolario completo (pure/reads/modifies/uses/raises/decreases/ghost/spec) o
+        minimale (pure/reads + deduzione)?
+   12.4 granularita' di reads/modifies: oggetto intero (self) o singolo campo
+        (self.position)? Il campo e' piu' preciso ma piu' verboso.
+   12.5 raises e' un effetto da dichiarare o tutte le funzioni possono sollevare?
+   12.6 le capacita' di uses: elenco chiuso (io, time, random) o estendibile dai moduli?
+   12.7 ghost/spec: due parole o una sola, con il checker che decide se e' eseguibile?
+   12.8 eventi: gli osservatori possono modificare l'oggetto che emette (rientranza)?
+        E gli effetti consentiti si dichiarano sull'evento (proposta 9b) o altrove?
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   13. FUNZIONI ASTRATTE, LEGGI E TEST (l'esempio di distance in testa al file)
+
+   13.1 cos'e' una funzione astratta con invarianti
+
+   E' un TIPO RAFFINATO PER LE FUNZIONI: come "type int with (this>0) positive" dice quali
+   interi sono ammessi, "distance" dice quali funzioni (float: point, point) sono ammesse,
+   cioe' quelle che rispettano le leggi. Gli invarianti sono LEGGI quantificate su tutti i
+   parametri ("per ogni x, y: distance(x,y)=distance(y,x)"). Le cinque in testa sono gli
+   assiomi di uno spazio metrico.
+
+   La sintassi e' quasi tutta gia' nella grammatica: abstract, <distance> (emette
+   IMPLEMENTS), invariant. Oggi pero':
+   - gli invariant sono compilati come istruzioni separate a livello di modulo dopo ABSTRACT
+     (e solo come "# da fare invariant ..."), non agganciati alla funzione; usano x e y
+     che li' non esistono -> serve una forma "funcdecl ... ABSTRACT EOL invariant_list"
+     oppure un blocco abstract ... end
+   - "distance d" come tipo di parametro compila in LOAD distance (nome usato come tipo)
+   - ABSTRACT e IMPLEMENTS non sono implementati nell'interprete
+
+   13.2 due invarianti da sistemare (lasciati come li hai scritti, da decidere la sintassi)
+
+   riga 5: (CORRETTA con implies) "distance(x,y)=0 and x=y" diceva che OGNI coppia ha distanza 0 e x=y: nessuna
+           funzione la soddisfa. Si intende un'implicazione:
+             invariant distance(x,y)=0 implies x=y
+           oppure l'equivalenza, che assorbe anche la riga 3:
+             invariant (distance(x,y)=0) = (x=y)
+           Senza implies: not (distance(x,y)=0) or x=y  (meno leggibile)
+
+   riga 6: z non e' un parametro: va dichiarata con tipo e quantificatore
+             invariant for each point z: distance(x,y)+distance(y,z)>=distance(x,z)
+
+   13.3 regole
+
+   - il tipo "distance d" e' NOMINALE: d deve essere una funzione dichiarata <distance>.
+     Una funzione con la firma giusta ma non dichiarata (che magari restituisce -1) non
+     e' accettata: le leggi sono garantite solo per le implementazioni verificate.
+     Anche una funzione al volo, per essere passata a p, deve dichiarare <distance>.
+   - le leggi presuppongono la purezza (la simmetria non ha senso se distance legge un
+     contatore): un'astratta con invarianti e' pure, dichiarata o imposta (sezione 5).
+     Un'implementazione puo' avere meno effetti dell'astratta, mai di piu'.
+   - dentro il codice generico il checker usa le leggi come FATTI, senza sapere quale
+     implementazione arrivera':
+
+     proc p(point x, point y, distance d)
+       var float with (this>=0) r := d(x,y)     -- dimostrato: e' una legge di distance
+       if d(x,y) <> d(y,x)                      -- dimostrato falso: ramo irraggiungibile
+         ...
+       end
+     end
+
+   - un buco -? in un'implementazione riceve le leggi come vincoli del contratto: il
+     programmatore le scrive una volta sull'astratta, ogni implementazione generata
+     dall'LLM eredita gli stessi obblighi.
+
+   13.4 tre livelli di verifica per le leggi
+
+     dimostrato  -> il checker prova la legge (per euclidea simmetria e non negativita':
+                    (a-b)^2=(b-a)^2, una radice e' >=0; aritmetica non lineare, al limite
+                    di cio' che un solver SMT fa bene)
+     testato     -> non dimostrata, ma superata dai test (13.5): non e' una prova, ma nel
+                    resoconto del congelamento e dei buchi compare come categoria a se'
+     runtime     -> controllo sulle chiamate effettive: economico per distance(x,y)>=0,
+                    costoso per la simmetria (seconda chiamata), impossibile per la
+                    triangolare (manca il terzo punto). Le leggi relazionali vanno
+                    dimostrate o testate, a runtime solo quelle locali alla chiamata.
+
+   13.5 test sulle leggi: si assegnano le VARIABILI DELLE LEGGI, non gli argomenti
+
+   Le leggi hanno variabili diverse (la riga 3 usa solo x, la triangolare anche z): un test
+   assegna valori a quelle variabili e ogni legge gira con quelle che usa.
+
+   -- caso puntuale, forma posizionale: lega x e y nell'ordine dei parametri
+   test euclidea(point(1.0,2.2), point(0.0,1.1))
+   -- girano le leggi su x,y e su x; la triangolare viene saltata (manca z) e lo segnala
+
+   -- caso puntuale con nomi, per le leggi con variabili in piu'
+   test euclidea x:=point(1.0,2.2), y:=point(0.0,1.1), z:=point(5.0,-3.0)
+
+   -- campioni: tutte le combinazioni (riusa la sintassi del for each)
+   var point array campioni := [point(0.0,0.0), point(1.0,2.2), point(-3.0,4.0), point(1e9,1e-9)]
+   test euclidea for each x,y,z in campioni          -- 4*4*4 = 64 casi per ogni legge
+
+   -- casuali: n valori generati per ogni variabile
+   test euclidea random 1000
+
+   13.6 le leggi non bastano: servono anche gli ESEMPI
+
+   La metrica discreta (0 se i punti sono uguali, 1 altrimenti) soddisfa tutte e cinque le
+   leggi ma non e' la distanza euclidea: un LLM che riempie il buco con qualcosa di
+   sbagliato ma "metrico" passa tutti i test sulle leggi. Le leggi definiscono la
+   FAMIGLIA, gli esempi individuano QUELLA che vuoi:
+
+   test euclidea(point(0.0,0.0), point(3.0,4.0)) = 5.0
+   test euclidea(point(1.0,1.0), point(1.0,1.0)) = 0.0
+
+   E' la stessa cosa della clausola example dei buchi -? (typedhole.cpl 4.1): proposta di
+   usare test per entrambi; con "= valore" il test controlla anche il risultato.
+
+   13.7 test sull'astratta
+
+   test distance for each x,y,z in campioni
+
+   si applica a TUTTE le implementazioni di distance conosciute (euclidea, manhattan, ...):
+   i campioni si scrivono una volta e ogni nuova implementazione li eredita, compresa
+   quella generata dall'LLM.
+
+   func float manhattan(point x, point y) <distance>
+     return abs(x.x-y.x) + abs(x.y-y.y)
+   end
+   -- non serve scrivere nulla: test distance ... la verifica con gli stessi campioni
+
+   13.8 generatori per i test casuali
+
+   Per "random" serve sapere come generare un point:
+   - derivato dalla struttura (point e' fatto di due float), oppure
+   - dichiarato esplicitamente per i tipi che lo richiedono
+   I tipi raffinati fanno da filtro naturale: con
+
+   type float with (this>=-1e6 and this<=1e6) coord
+
+   e point fatto di coord, il generatore produce solo valori sensati (niente infiniti o
+   NaN che sporcano le leggi).
+
+   13.9 tolleranza sui float
+
+   Le leggi valgono sui reali, l'implementazione lavora su double. Simmetria e
+   distance(x,x)=0 reggono esattamente in IEEE (la negazione e' esatta); la triangolare e
+   l'identita' degli indiscernibili possono fallire per arrotondamento (un punto molto
+   lontano e due quasi allineati, punti vicinissimi). Proposta: rendere esplicita
+   l'approssimazione con within, sulla legge o sul test:
+
+   invariant for each point z: distance(x,y)+distance(y,z) >= distance(x,z) within 1e-9
+   test euclidea(point(0.0,0.0), point(1.0,1.0)) = 1.41421356 within 1e-8
+
+   13.10 dove vivono e chi li esegue
+
+   - un test compila in un pcode che NON viene eseguito nel funzionamento normale e gira
+     solo in modalita' test (distinta dall'attuale --test dell'interprete, che fa
+     autoverifiche interne)
+   - runtest puo' eseguirli insieme ai fixture .cpl + .out
+   - il congelamento pretende che passino tutti; le leggi non dimostrate ma superate dai
+     test compaiono come "testato"
+   - la verifica di un buco -? li esegue a ogni tentativo dell'LLM; un fallimento torna
+     all'LLM come errore, con il caso che fallisce
+
+   13.11 decisioni e questioni aperte
+
+   DECISO: implies e' aggiunto (vedi la riga 5 in testa al file).
+
+   DECISO: invariant resta l'unica parola, niente law/axiom. Significato unico:
+   "proprieta' sempre vera nel suo contesto"; e' il contesto a dire come si verifica:
+
+     agganciato a una funzione astratta -> LEGGE: quantificata su tutti gli input, senza
+                                           tempo e senza stato; si dimostra o si testa
+                                           su campioni (13.4, 13.5)
+     dentro una classe                  -> INVARIANTE DI STATO: vale tra una chiamata e
+                                           l'altra, puo' essere violato dentro un metodo
+                                           (come in un redef) e torna a valere all'uscita;
+                                           si controlla ai confini dei metodi
+
+   Dentro una classe (classi astratte con leggi) i due casi possono convivere: li
+   distinguono meccanicamente le VARIABILI LIBERE dell'invariante:
+   - usa solo campi e metodi dell'istanza                  -> invariante di stato
+   - quantifica su variabili proprie (for each T v) o sui
+     parametri                                             -> legge
+
+   class Insieme abstract
+     invariant size()>=0                                    -- stato di questa istanza
+     invariant for each T v: add(v) implies contains(v)     -- legge sui metodi
+   end
+
+   Una parola in piu' avrebbe senso solo se, scrivendo esempi reali di classi astratte, il
+   lettore umano faticasse a distinguere i due casi.
+
+   Questioni aperte:
+   - sintassi delle variabili in piu' nelle leggi ("for each point z:" o altro)
+   - interfacce di classe con leggi (es. un Insieme con le leggi di add/contains, tipi di
+     dati astratti algebrici): prevederle adesso o restare sulle funzioni?
+   - i test stanno accanto all'implementazione o in un modulo di test separato?
+   ------------------------------------------------------------------------------------------ */

@@ -99,6 +99,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"is")==0) return TOK_IS;  
 		  if (strcmp(token,"inherited")==0) return TOK_INHERITED;  
 		  if (strcmp(token,"invariant")==0) return TOK_INVARIANT;  
+		  if (strcmp(token,"implies")==0) return TOK_IMPLIES;  
 		  break;
 		case 'l':
 		  if (strcmp(token,"local")==0) return TOK_LOCAL;  

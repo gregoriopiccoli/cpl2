@@ -1,0 +1,454 @@
+/* ==========================================================================================
+
+   RICERCA DEI NOMI PURAMENTE LESSICALE — riassunto della discussione
+
+   Tutto e' dentro commenti: e' una proposta, non ancora implementata.
+   Collegato a typedhole.cpl (sezioni 5 e 6) e a purefunctions.cpl.
+
+   Indice
+     1. il problema: cattura accidentale di un nome di modulo
+     2. le due direzioni del problema
+     3. le opzioni considerate
+     4. la regola scelta: "un nome si cerca dove e' scritto"
+     5. categoria a compile time, valore a runtime (l'override resta)
+     6. i nomi sconosciuti (presunti ereditati) e la loro verifica
+     7. hoisting dei NOMI, non dei valori
+     8. implementazione a una passata: backpatching
+     9. generalizzazione: pila di scope, funzioni al volo e closure
+    10. il congelamento chiude il cerchio
+    11. questioni aperte
+    12. conseguenza per l'implementazione: da mappe ad array posizionali
+
+   ========================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. IL PROBLEMA: CATTURA ACCIDENTALE DI UN NOME DI MODULO
+
+   Regola attuale, molto semplice e ortogonale: un nome usato in un metodo si cerca
+     1. nel contesto locale del metodo/funzione
+     2. nell'istanza della classe
+     3. nel modulo in cui la classe e' definita
+
+   Il difetto: la parte 2 si risolve con la classe DINAMICA dell'oggetto (l'istanza vera),
+   la parte 3 con la classe STATICA (quella dove il metodo e' scritto). Le due catene si
+   mescolano, e chi scrive una classe derivata puo' cambiare il significato di codice che
+   non vede.
+
+   -- modulo m1
+   var int limite := 10
+   class B
+     func bool ok(int v)
+       return v<limite          -- intende m1.limite
+     end
+   end
+
+   -- modulo m2
+   import m1
+   class D(m1.B)
+     var int limite := 99       -- nuovo membro: l'autore di D non sa che m1 ha "limite"
+   end
+
+   -- regola attuale: D().ok(50) legge D.limite = 99 -> true
+   --                 B().ok(50) legge m1.limite = 10 -> false
+   -- stesso metodo, stesso argomento, risultato diverso a seconda dell'istanza
+
+   E' corretto rispetto alla regola, ma e' una trappola: derivando in un altro modulo non
+   si ha visione della struttura del modulo originale. Il fenomeno ha un nome: ACCIDENTAL
+   CAPTURE, parente del "fragile base class problem".
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. LE DUE DIREZIONI DEL PROBLEMA
+
+   2.1 verso il basso (il caso del punto 1)
+       la derivata aggiunge un membro che copre un nome del modulo della BASE:
+       i metodi della base cambiano significato.
+
+   2.2 verso l'alto (meno evidente, stessa natura)
+       la base, in una versione successiva, aggiunge un membro che copre un nome del modulo
+       della DERIVATA: i metodi della derivata cambiano significato senza che nessuno abbia
+       toccato il loro modulo.
+
+   -- modulo m2
+   var int soglia := 5
+   class D(m1.B)
+     func bool alto(int v)
+       return v>soglia          -- intende m2.soglia
+     end
+   end
+   -- se domani m1.B aggiunge "var int soglia := 1000", alto() cambia significato
+
+   Una soluzione va giudicata su entrambe le direzioni.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. LE OPZIONI CONSIDERATE
+
+   A. qualificazione esplicita dei membri (self.x, come Python)
+      un nome nudo e' sempre locale o di modulo, mai di istanza. Risolve tutto alla
+      radice, ma e' verboso e cambia la natura del linguaggio.
+
+   B. solo avvisi, semantica invariata
+      alla creazione di D si segnala ogni nuovo membro che coincide con un nome del modulo
+      della base usato dai metodi della base. E' un cerotto: la semantica resta
+      sorprendente e l'avviso arriva a runtime, lontano dal programmatore.
+
+   C. risoluzione lessicale per classe   <- SCELTA
+      un metodo vede i membri della classe in cui e' scritto (ereditati compresi), poi il
+      modulo di quella classe. I nomi AGGIUNTI da una derivata sono invisibili ai metodi
+      della base; quelli RIDEFINITI (gia' esistenti nella base) restano visibili: e'
+      l'override, che va conservato. E' la regola di Java e C#, e di ogni linguaggio a
+      scope lessicale.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. LA REGOLA SCELTA: "UN NOME SI CERCA DOVE E' SCRITTO"
+
+   A compile time ogni nome viene cercato in quest'ordine:
+
+     1. locali del metodo/funzione                          -> LOCAL n
+     2. membri dichiarati nella classe corrente             -> MEMBER nome
+        (visibili nel sorgente)
+     3. modulo + builtin (visibili o noti al compilatore)   -> MODULE nome
+     4. nomi sconosciuti: presunti membri ereditati da una  -> INHERITED nome
+        base che il compilatore non vede (sta in un altro
+        modulo, non ancora compilato o caricato)
+
+   Perche' la classe (2) prima del modulo (3): lessicalmente la classe sta DENTRO il
+   modulo, quindi e' piu' vicina. Mettere il modulo prima farebbe coprire un membro
+   dichiarato nella classe da una variabile di modulo con lo stesso nome: l'inverso di
+   quello che ci si aspetta leggendo il sorgente.
+
+   Perche' gli ereditati (4) dopo il modulo (3): un nome che il compilatore VEDE nel
+   modulo vince sempre su un nome ereditato che NON VEDE. Questo risolve anche la
+   direzione 2.2: se la base aggiunge un membro "soglia", i metodi di D restano legati a
+   m2.soglia.
+
+   Rilettura dell'esempio del punto 1 con la nuova regola:
+
+   class B
+     func bool ok(int v)
+       return v<limite          -- compile time: limite non e' locale, non e' membro di B,
+     end                        -- e' nel modulo m1 -> MODULE m1.limite
+   end
+   class D(m1.B)
+     var int limite := 99
+   end
+   -- D().ok(50) e B().ok(50) leggono entrambi m1.limite = 10: nessuna cattura
+
+   Il significato di un nome dipende solo da cio' che e' scritto attorno al metodo e dalle
+   sue basi, MAI dalle classi derivate.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. CATEGORIA A COMPILE TIME, VALORE A RUNTIME (L'OVERRIDE RESTA)
+
+   Il compilatore decide la CATEGORIA dell'accesso, non l'oggetto: il valore si legge a
+   runtime. MEMBER resta un accesso per nome sull'istanza, quindi trova la versione piu'
+   derivata: il polimorfismo funziona ancora.
+
+   class Forma
+     func float area() return 0.0 end
+     func str descrivi()
+       return "area " + area()   -- area: MEMBER (dichiarata in Forma)
+     end
+   end
+   class Quadrato(Forma)
+     var float lato := 2.0
+     func float area() return lato*lato end      -- override
+   end
+   -- Quadrato().descrivi() chiama Quadrato.area(): "area 4.0"
+
+   Cosa sparisce e' solo la cattura: un nome che il metodo della base ha compilato come
+   MODULE resta MODULE, qualunque cosa aggiunga la derivata.
+
+   Riassunto:
+     ridefinire un membro che la base conosce  -> override, visibile ai metodi della base
+     aggiungere un membro nuovo                -> invisibile ai metodi della base
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. I NOMI SCONOSCIUTI (PRESUNTI EREDITATI) E LA LORO VERIFICA
+
+   Se i nomi della categoria 4 fossero solo presunti, ogni errore di battitura dentro un
+   metodo diventerebbe un "membro ereditato" scoperto alla prima esecuzione. Quindi:
+
+   - funzione libera, o classe SENZA base: un nome sconosciuto e' un ERRORE DI
+     COMPILAZIONE (non c'e' nessuna base da cui possa arrivare)
+
+     proc f()
+       ? contatroe              -- KO a compile time: nome sconosciuto
+     end
+
+   - classe CON base: il compilatore registra i nomi INHERITED nella definizione della
+     classe (es. un elenco allegato a P_CLASS/P_INHERIT). Quando la classe viene creata a
+     runtime la base e' caricata e nota: si controlla SUBITO che ogni nome registrato
+     esista in un antenato. Se ne manca uno, l'errore scatta alla creazione della classe,
+     non alla prima chiamata del metodo.
+
+     class D(m1.B)
+       func int doppio()
+         return 2*valore          -- valore: sconosciuto -> INHERITED, verificato alla
+       end                        -- creazione di D (deve esistere in m1.B o nei suoi avi)
+     end
+
+   - avviso alla creazione della classe: se un nome che il compilatore ha legato a MODULE
+     esiste anche come membro di un antenato, il programmatore potrebbe aver voluto il
+     membro e invece ha preso il modulo. Si risolve qualificando (vedi questione 11.1):
+     membro esplicito oppure modulo.nome.
+
+   - eredita' multipla (la grammatica la permette: class D(B1, B2)): un nome INHERITED
+     presente in piu' basi e' ambiguo -> errore alla creazione della classe, salvo
+     qualificazione.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. HOISTING DEI NOMI, NON DEI VALORI
+
+   La regola richiede che il compilatore conosca i nomi dichiarati a livello di modulo e
+   di classe PRIMA di risolvere i corpi dei metodi. Altrimenti un metodo che usa una
+   variabile di modulo dichiarata piu' in basso finirebbe nella categoria 4.
+
+   "Dichiarare prima di usare" non basta, per due casi comuni:
+   - ricorsione mutua (a chiama b definita piu' sotto, b chiama a)
+   - un metodo che usa un campo o un altro metodo dichiarato piu' in basso nella classe
+
+   proc a(int n)
+     if n>0; b(n-1); end         -- b non ancora vista: deve risolversi comunque
+   end
+   proc b(int n)
+     if n>0; a(n-1); end
+   end
+
+   class Contatore
+     proc incrementa() n := n+1 end     -- n dichiarato sotto: MEMBER
+     var int n := 0
+   end
+
+   Diverso da var in JavaScript:
+   - JS sposta la dichiarazione in cima A RUNTIME e il valore e' undefined finche' non si
+     arriva all'assegnamento: leggere prima non da' errore (bug famoso, corretto da let)
+   - qui l'hoisting e' solo a COMPILE TIME e riguarda i NOMI: tutti i nomi dichiarati in un
+     modulo/classe sono noti in tutto lo scope, indipendentemente dalla posizione
+   - a runtime la var si esegue dove e' scritta; leggerla prima e' un ERRORE ("variabile
+     non ancora inizializzata"), mai un nil silenzioso (come let in JS, come i membri in
+     Java/C#)
+
+   var int x := f()              -- f legge y prima che sia inizializzata
+   var int y := 3
+   func int f() return y end     -- runtime: errore "y non ancora inizializzata"
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   8. IMPLEMENTAZIONE A UNA PASSATA: BACKPATCHING
+
+   Non serve una seconda passata del parser: emit.c non scrive subito su emit_out ma
+   accumula il p-code in un buffer, scaricato da emit_flush() alla fine del sorgente, e le
+   azioni della grammatica sanno gia' modificare p-code emesso (emit_rotate()).
+
+   1. ogni nome non ancora noto si emette come accesso DA RISOLVERE, ricordandone la
+      posizione nel buffer (lista di fixup per scope)
+   2. a fine classe e a fine modulo, quando tutte le dichiarazioni sono state viste, si
+      ripassano quelle posizioni e si sceglie per ciascuna LOCAL / MEMBER / MODULE /
+      INHERITED
+   3. solo dopo si chiama emit_flush()
+
+   lemon resta com'e'; la "visibilita' anticipata" dei nomi costa una lista di fixup per
+   scope.
+
+   p-code (indicativo): LOAD/STORE generici diventano accessi gia' classificati, per
+   esempio LOAD_LOCAL n, LOAD_MEMBER nome, LOAD_MODULE nome, LOAD_INHERITED nome (e gli
+   STORE corrispondenti). Effetto collaterale positivo: sparisce la ricerca a catena a
+   runtime, quindi anche piu' velocita'.
+
+   I numeri di riga ci sono gia' nel p-code (LINE n): servono per gli errori sui nomi
+   segnalati alla creazione della classe.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   9. GENERALIZZAZIONE: PILA DI SCOPE, FUNZIONI AL VOLO E CLOSURE
+
+   La regola dei punti 4-6 e' un caso particolare di una regola generale: il compilatore
+   tiene una PILA DI SCOPE (modulo, classe, funzione, funzione al volo, altra funzione al
+   volo...) e cerca ogni nome dallo scope piu' interno verso l'esterno.
+
+     categoria        significato                               accesso a runtime
+     LOCAL n          locale dello scope corrente               slot diretto
+     CAPTURED n       locale di una funzione che racchiude      valore catturato dalla
+                                                                closure
+     MEMBER nome      membro della classe (via self, catturato  per nome sull'istanza
+                      anch'esso se serve)                       (polimorfico)
+     MODULE nome      modulo o builtin                          slot o nome del modulo
+     INHERITED nome   sconosciuto, presunto ereditato           verificato alla creazione
+                                                                della classe
+
+   - il backpatching si estende: alla chiusura di ogni scope si risolvono i fixup in
+     sospeso, quelli ancora irrisolti risalgono allo scope esterno
+   - la catena puo' crescere quanto si vuole senza costi a runtime: ogni accesso e' gia'
+     classificato
+   - cattura per valore, in sola lettura (proposta): i valori catturati si copiano alla
+     creazione della closure; assegnare una variabile esterna dentro una funzione al volo
+     e' un errore di compilazione
+   - self catturato implicitamente nelle funzioni al volo scritte in un metodo: i membri
+     restano raggiungibili con la stessa regola (evitare lo scope di classe invisibile alle
+     funzioni annidate, come in Python)
+   - INHERITED esiste solo a livello di classe: in una funzione al volo un nome sconosciuto
+     risale fino alla classe che la racchiude, e li' segue la regola del punto 6
+
+   class Scala(m1.Base)
+     var int k := 10
+     func int array tutti(int array a)
+       var int offset := 1
+       return map(a, func(int v): int => v*k + offset + base)
+       -- v: LOCAL della funzione al volo
+       -- offset: CAPTURED (copiato alla creazione)
+       -- k: MEMBER via self catturato
+       -- base: sconosciuto -> risale alla classe -> INHERITED, verificato alla creazione
+     end
+   end
+
+   (la sintassi "func(int v): int => ..." e' un segnaposto, vedi typedhole.cpl 6)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   10. IL CONGELAMENTO CHIUDE IL CERCHIO
+
+   Al congelamento (typedhole.cpl 7) tutti i moduli importati sono disponibili, quindi
+   l'analisi e' whole program:
+   - gli INHERITED diventano MEMBER verificati (non resta nessun nome "cieco")
+   - gli accessi MEMBER su classi senza derivate possibili si possono legare allo slot
+   - gli avvisi del punto 6 diventano errori: un modulo con nomi ambigui non si congela
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   11. QUESTIONI APERTE
+
+   11.1 sintassi della qualificazione esplicita: per il membro (self.x? this.x? la
+        grammatica oggi non ha ne' self ne' this come token; this compare solo nei
+        predicati with) e per il modulo (modulo.x, gia' esistente con LOADX/STOREX)
+   11.2 l'avviso "nome legato a MODULE che esiste anche in un antenato": avviso o errore
+        gia' in sviluppo?
+   11.3 accesso a una var di modulo non ancora inizializzata: errore sempre, o permesso
+        nil per le var dichiarate senza valore iniziale?
+   11.4 eredita' multipla: nome presente in piu' basi = errore, o vince la prima base
+        elencata (come l'ordine di risoluzione di Python)?
+   11.5 l'elenco dei nomi INHERITED da allegare alla definizione di classe: operando di
+        P_INHERIT, pcode nuovo, o una tabella in testa al .pcd?
+   11.6 i pcode classificati (LOAD_LOCAL / LOAD_MEMBER / LOAD_MODULE / ...): sostituiscono
+        LOAD/STORE generici o si aggiungono? (impatto su RUN_WITH_SWITCH e pcodejump[])
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   12. CONSEGUENZA PER L'IMPLEMENTAZIONE: DA MAPPE AD ARRAY POSIZIONALI
+
+   Con la regola lessicale ogni simbolo sa DOVE deve essere trovato, e per locali e nomi di
+   modulo se ne conosce anche la POSIZIONE: l'implementazione puo' passare da una mappa a
+   un array posizionale. Le classi non devono per forza restare dizionari, ma hanno una
+   complicazione in piu': l'ereditarieta' tra moduli compilati separatamente. Il
+   compilatore di D(m1.B) non sa quanti campi ha B, quindi non sa da dove partono quelli
+   di D.
+
+   12.1 perche' ora si puo'
+
+   Con la regola lessicale tutti i membri sono DICHIARATI: un'istanza non riceve campi
+   nuovi a runtime, quindi il suo layout e' fisso.
+   - istanza = array di valori
+   - mappa nome -> posizione: UNA per classe, non una per oggetto
+   - meno memoria, e il GC marca un array invece di un dizionario
+
+   12.2 locali e modulo: posizioni note a compile time
+
+     LOAD_LOCAL n     slot n del frame della funzione
+     LOAD_MODULE n    slot n del contesto del modulo (stesso modulo)
+
+   12.3 ereditarieta' singola: layout a prefisso (C++, Java, Smalltalk)
+
+   - campi: prima quelli della base, poi quelli della derivata. Il layout di D comincia
+     con quello di B, quindi un metodo di B che legge il campo in posizione 3 trova la
+     stessa cosa su qualunque istanza derivata
+   - metodi: una tabella per classe (vtable). Un override rimpiazza il metodo NELLA STESSA
+     POSIZIONE della base, un metodo nuovo si aggiunge in fondo. MEMBER area diventa
+     "posizione k della tabella": il polimorfismo resta
+
+   class Forma                  -- campi: [0] colore          metodi: [0] area [1] descrivi
+     var str colore
+     func float area() ...
+     func str descrivi() ...
+   end
+   class Quadrato(Forma)        -- campi: [0] colore [1] lato metodi: [0] area* [1] descrivi
+     var float lato             --                                        [2] perimetro
+     func float area() ...      -- override: stessa posizione 0
+     func float perimetro() ... -- nuovo: in fondo
+   end
+
+   Le posizioni sconosciute al compilatore si risolvono ALLA CREAZIONE DELLA CLASSE, quando
+   la base e' caricata (lo stesso momento in cui si verificano i nomi INHERITED, punto 6):
+   - il compilatore emette i campi propri con un indice RELATIVO alla classe
+   - P_CLASS calcola la dimensione della base e trasforma ogni indice relativo in assoluto
+   - i nomi INHERITED vengono risolti in posizioni nello stesso passaggio
+   Cosi' se B aggiunge un campo in una versione successiva, D non va ricompilata
+   (Objective-C 2.0, "non-fragile ivars").
+
+   12.4 l'ereditarieta' multipla rompe il prefisso
+
+   La grammatica ammette class D(B1, B2): B1 e B2 vorrebbero entrambi i loro campi a
+   partire dalla posizione 0. Due soluzioni note:
+   - C++: sotto-oggetti e correzione di this a ogni chiamata (funziona, ma complicata)
+   - INLINE CACHE (Self, V8, Smalltalk): ogni pcode LOAD_MEMBER nome ricorda l'ultima
+     classe vista e la posizione trovata. Se l'istanza e' della stessa classe usa subito la
+     posizione, altrimenti la cerca per nome nella mappa della classe e aggiorna la cache.
+
+   L'inline cache funziona con QUALUNQUE forma di ereditarieta' e non richiede regole di
+   layout. In un programma reale quasi tutti i punti di accesso vedono sempre la stessa
+   classe: la cache azzecca quasi sempre e il costo si avvicina a quello di un array.
+   Nell'interprete si sposa con la struttura attuale: i pcode sono oggetti C++ creati una
+   volta al caricamento (makePCode) e possono tenersi la cache in due campi
+   (classe vista, posizione).
+
+   12.5 percorso consigliato
+
+     1. locali e modulo -> array posizionali (tutto noto a compile time)
+     2. membri -> inline cache: semplice, robusta, da' quasi tutto il guadagno e non decide
+        nulla sull'ereditarieta'
+     3. layout a prefisso + vtable solo dove serve davvero: ereditarieta' singola, oppure
+        al CONGELAMENTO (analisi whole program: tutte le classi sono note e le posizioni si
+        fissano nel p-code ottimizzato)
+
+   12.6 accessi tra moduli e congelamento
+
+   Lo stesso vale per gli accessi da un modulo all'altro (q1.i, cioe' LOADX): l'importatore
+   non conosce il layout dell'esportatore, quindi l'accesso resta per nome, risolto
+   all'import o con una cache. Un modulo CONGELATO pubblica un'interfaccia fissa con hash
+   (typedhole.cpl 7), e quell'interfaccia puo' includere le POSIZIONI dei simboli esportati:
+   diventa una vera ABI. Chi importa un modulo congelato usa indici diretti, ed e' la stessa
+   proprieta' che serve a un modulo riscritto in C/C++.
+
+   12.7 cosa conservare comunque: la mappa nome -> posizione
+
+   Per classe e per modulo, anche quando tutto e' posizionale, serve per:
+   - accessi dinamici per nome, se il linguaggio li prevede (riflessione)
+   - messaggi d'errore e debug (PRINT_PCODE_EXECUTION)
+   - asm e il checker, per mostrare nomi invece di numeri
+   - la risoluzione alla creazione della classe e all'import
+
+   12.8 questioni aperte
+   - le istanze possono avere campi aggiunti dinamicamente (come un dict)? Con la regola
+     lessicale no: se servisse, andrebbe previsto un tipo a parte (un dict esplicito)
+   - quale passo fare per primo: locali/modulo posizionali o inline cache sui membri?
+   - l'inline cache basta anche per l'ereditarieta' singola, rimandando il layout a
+     prefisso al congelamento?
+   - i pcode con posizione (LOAD_LOCAL n, LOAD_MODULE n): nuovi pcode da aggiungere a
+     pcodejump[] come hot path, o riscrittura degli attuali LOAD/STORE?
+   ------------------------------------------------------------------------------------------ */

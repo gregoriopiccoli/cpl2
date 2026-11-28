@@ -359,18 +359,30 @@ aexpr ::= ref DOT ID(value) ASSIGN expr.           {emit_s(P_STOREX,value);dispo
 aexpr ::= ref LSQ expr RSQ ASSIGN expr.            {emit(P_STORESLICE);}
 
 // --- espressioni logiche ---
-lexpr ::= lexpra.
-lexpr ::= or_short(P).                            {emit_i(P_LABEL,P);}
+// precedenza crescente: IMPLIES (lexpr) < OR (oexpr) < AND (lexpra) < relazionali (rexpr)
+lexpr ::= oexpr.
+lexpr ::= implies_short(P).                       {emit_i(P_LABEL,P);}
+oexpr ::= lexpra.
+oexpr ::= or_short(P).                            {emit_i(P_LABEL,P);}
 lexpra ::= rexpr.
 lexpra ::= and_short(P).                          {emit_i(P_LABEL,P);}
 // --- lexpr ::= lexpr OR lexpra.                        {emit(P_OR);} // sostituito da shortcut
 
+%type implies_short {int}
+%type implies_short1 {int}
 %type or_short {int}
 %type and_short {int}
 %type or_short_or1 {int}
 %type and_short_and1 {int}
 %type or_short_or2 {int}
 %type and_short_and2 {int}
+
+// a implies b == (not a) or b, con shortcut: premessa falsa -> true senza valutare b.
+// NOT + IF_OR: se a e' falsa, not a e' true, resta sulla pila e si salta alla label;
+// se a e' vera, IF_OR toglie il false e il risultato e' b. Associativo a destra:
+// a implies b implies c == a implies (b implies c), perche' il secondo operando e' lexpr.
+implies_short(N) ::= implies_short1(P) lexpr.     {N=P;}
+implies_short1(N) ::= oexpr IMPLIES.              {N = sState->labelCnt++;emit(P_NOT);emit_i(P_IF_OR,N);}
 
 or_short(N) ::= or_short_or1(P) lexpra.           {N=P;}
 or_short_or1(N) ::= lexpra OR.                    {N = sState->labelCnt++;emit_i(P_IF_OR,N);}
