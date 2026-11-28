@@ -1,0 +1,224 @@
+/* ==========================================================================================
+
+   CLASSI USATE DIRETTAMENTE E PARTE "STATICA" — decisione e motivazioni
+
+   Tutto e' dentro commenti: e' una proposta, non ancora implementata.
+   Collegato a purelexical.cpl (catena dei nomi, layout, LOADX, local/const),
+   typedhole.cpl (stati, with) e purefunctions.cpl (effetti).
+
+   Indice
+     0. la domanda e la decisione
+     1. come funziona oggi
+     2. la parte condivisa sta nel modulo
+     3. cosa si perde (poco)
+     4. conseguenza: vietare l'uso statico della classe
+     5. impatto sull'implementazione attuale
+     6. alternativa scartata: membri di classe dichiarati (shared)
+     7. questioni aperte
+
+   ========================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------
+   0. LA DOMANDA E LA DECISIONE
+
+   Oggi le classi sono bloccate e non si possono consultare ne' usarne i metodi senza
+   un'istanza. Ma una classe potrebbe essere usata in modo diretto: sarebbe come la parte
+   statica dell'istanza, o una specie di suddivisione del modulo.
+
+   DECISIONE: per la parte statica basta il MODULO in cui la classe e' definita; li' si
+   mettono le cose da condividere tra tutte le istanze. L'uso statico della classe viene
+   VIETATO: una classe si chiama (per creare un'istanza) e si usa come tipo, nient'altro.
+
+   Motivo: con la regola lessicale il modulo fa gia' quasi tutto quello che servirebbe,
+   senza aggiungere concetti. Stesso approccio di Go, Oberon e OCaml (l'unita' di
+   incapsulamento e' il modulo, non la classe), coerente con regole semplici e ortogonali.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. COME FUNZIONA OGGI (interpreter.cpp)
+
+   - classObj::call crea un'istanza: Punto() -> new instanceObj(this) (i parametri della
+     chiamata non vengono usati: non c'e' ancora un costruttore)
+   - classObj::loadDirect cerca il nome nella classe e restituisce:
+       una variabile      -> il valore memorizzato nella classe (il valore iniziale)
+       un metodo proc     -> unboundMethObj (metodo non legato a un'istanza)
+       un metodo func     -> unboundMethFuncObj
+   - classObj::load: se il nome non c'e' -> "name 'x' not found in class Punto"
+   - expandBaseClasses (a ENDCLASS) COPIA nella derivata i membri delle basi non
+     ridefiniti
+
+   Quindi Punto.x oggi restituisce il valore iniziale memorizzato nella classe, e
+   Punto.sposta e' un metodo non legato: e' l'uso implicito "la classe come parte
+   statica" che questa decisione elimina.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. LA PARTE CONDIVISA STA NEL MODULO
+
+   -- modulo geometria
+   var int creati := 0 local                  -- condiviso da tutte le istanze, privato
+   var int MAX_PUNTI := 1000 const            -- costante legata al tipo
+
+   func Punto origine()                       -- costruttore alternativo
+     return Punto()
+   end
+
+   class Punto
+     var float x := 0.0
+     var float y := 0.0
+     proc registra()
+       creati := creati + 1                   -- MODULE: visibile lessicalmente dai metodi
+     end
+   end
+
+   Cosa copre gia' il modulo:
+   - STATO CONDIVISO: una variabile di modulo e' unica; i metodi la vedono per la regola
+     lessicale (livello MODULE della catena, purelexical.cpl 4)
+   - PRIVATEZZA: local la rende invisibile fuori dal modulo (purelexical.cpl 16.1)
+   - COSTANTI: var ... const nel modulo (purelexical.cpl 16.2)
+   - COSTRUTTORI ALTERNATIVI: funzioni di modulo che restituiscono un'istanza
+   - EFFETTI: le variabili di modulo hanno gia' modifies modulo.var (purefunctions.cpl)
+   - LAYOUT: posizione nota a compile time (MODULE n, purelexical.cpl 12, 15)
+
+   Da fuori:
+
+   import geometria
+   var geometria.Punto p := geometria.origine()
+   ? geometria.MAX_PUNTI
+   -- geometria.creati            -- KO: local
+
+   Spariscono tutti i problemi dell'alternativa con membri di classe (sezione 6):
+   - niente "un campo con due memorie"
+   - niente metodi senza self
+   - niente livello in piu' nella catena dei nomi
+   - niente problema di expandBaseClasses che copia le variabili condivise
+   - niente scelta sul polimorfismo dei metodi di classe
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. COSA SI PERDE (POCO)
+
+   3.1 il raggruppamento dei nomi
+   Se un modulo contiene Punto e Vettore, entrambi vorrebbero un origine(): senza la classe
+   come prefisso servono nomi come puntoOrigine(). Soluzione: una CONVENZIONE, le classi
+   importanti stanno ciascuna in un proprio modulo, e allora
+
+     punto.origine()       si legge bene quanto       Punto.origine()
+
+   -- modulo punto
+   var int creati := 0 local
+   func Punto origine() return Punto() end
+   class Punto
+     ...
+   end
+
+   -- uso
+   import punto
+   var punto.Punto p := punto.origine()
+
+   3.2 la classe passata come valore per chiamarne i metodi statici (factory generica)
+   Si ottiene lo stesso passando una funzione: con le funzioni al volo e i tipi funzione
+   e' naturale.
+
+   proc riempi(int n, (Forma:) crea)          -- crea: funzione senza parametri -> Forma
+     ...
+   end
+   riempi(10, punto.origine)
+
+   3.3 la lettura "tutto nella classe"
+   Le cose condivise stanno nel modulo, accanto alla classe ma non dentro. Costo modesto,
+   soprattutto con un modulo per classe.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. CONSEGUENZA: VIETARE L'USO STATICO DELLA CLASSE
+
+   Una classe resta utilizzabile in due soli modi:
+   - CHIAMATA per creare un'istanza:   Punto()          (il costruttore)
+   - COME TIPO:                         var Punto p, (e is Punto), Punto array, ...
+
+   Punto.x                -- KO: membro d'istanza tramite la classe
+   Punto.sposta(1.0)      -- KO: metodo d'istanza chiamato sulla classe
+
+   Dove si controlla:
+   - statico, se il checker sa che Punto e' una classe (il caso normale: il nome e' una
+     dichiarazione di classe nel modulo o nell'interfaccia di un import)
+   - a runtime nel LOADX/STOREX altrimenti (classObj::load risponde con un errore)
+
+   Una regola sola, nessuna ambiguita'.
+
+   Resta da precisare inherited (gia' nel linguaggio, purelexical.cpl 13.6):
+   inherited.area() dentro un metodo NON e' un uso statico della classe base: e' l'accesso
+   alla versione della base del metodo, eseguito sull'istanza corrente (self). Va quindi
+   lasciato funzionare.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. IMPATTO SULL'IMPLEMENTAZIONE ATTUALE
+
+   5.1 classObj::load / loadDirect: non devono piu' restituire variabili (valori iniziali)
+       ne' metodi non legati a chi accede dall'esterno con LOADX; restano per uso interno
+       (creazione dell'istanza, risoluzione dei metodi, inherited)
+   5.2 i valori iniziali delle variabili d'istanza restano nella classe come "modello" per
+       creare l'istanza, ma non sono raggiungibili come Punto.x
+   5.3 unboundMethObj / unboundMethFuncObj: da verificare se servono ancora (inherited?) o
+       se possono sparire insieme all'uso statico
+   5.4 expandBaseClasses: invariato (copiare i metodi va bene; non ci sono piu' variabili
+       condivise da gestire)
+   5.5 test: un fixture compile-only o uno di errore che verifichi che Punto.x venga
+       rifiutato, quando il divieto sara' implementato
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. ALTERNATIVA SCARTATA: MEMBRI DI CLASSE DICHIARATI (shared)
+
+   Era la prima proposta: una parola chiave (segnaposto shared) per dichiarare i membri
+   della classe, separati da quelli d'istanza.
+
+   class Punto
+     shared var int creati := 0                       -- uno solo, della classe
+     shared func Punto origine() return Punto() end   -- metodo di classe: niente self
+     var float x := 0.0                               -- uno per istanza
+   end
+   ? Punto.creati
+   var Punto p := Punto.origine()
+
+   Problemi che risolveva rispetto all'uso IMPLICITO della classe:
+   - un campo, due memorie (la trappola degli attributi di classe di Python)
+   - metodi d'istanza chiamati senza self
+
+   Perche' e' stata scartata: il modulo fa gia' le stesse cose senza concetti nuovi.
+   Avrebbe richiesto in piu':
+   - un livello SHARED nella catena dei nomi
+   - regole per i metodi shared (niente self, errore se nominano membri d'istanza)
+   - una scelta sul polimorfismo dei metodi di classe (Smalltalk si', Java no)
+   - una regola per le variabili shared nell'ereditarieta' (una sola o una per derivata,
+     come la doppia variante di Ruby) e una modifica a expandBaseClasses, che oggi copia
+     i membri della base nella derivata
+   - regole su with (gli stati appartengono alle istanze), effetti, local, const
+   L'unico vantaggio reale, il raggruppamento dei nomi sotto la classe, si ottiene con la
+   convenzione di un modulo per classe (3.1).
+
+   Si puo' riprendere se l'esperienza mostrera' che la convenzione non basta.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. QUESTIONI APERTE
+
+   7.1 convenzione "un modulo per classe importante": solo raccomandata o in qualche modo
+       favorita (es. un modulo con una sola classe ne prende il nome)?
+   7.2 costruttore: classObj::call oggi ignora i parametri. I costruttori alternativi come
+       funzioni di modulo si appoggiano al costruttore principale: va definito
+   7.3 inherited: confermare che resta l'unico accesso "alla classe" ammesso, sempre
+       eseguito sull'istanza corrente
+   7.4 la classe come valore: passarla come parametro serve solo per creare istanze
+       (chiamata) e per i controlli di tipo (is)? Oppure basta passare una funzione (3.2)?
+   ------------------------------------------------------------------------------------------ */

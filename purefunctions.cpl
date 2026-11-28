@@ -82,10 +82,18 @@ end
    Appigli utili che restano:
    - @: un parametro per riferimento e' gia' una dichiarazione di effetto ("modifico
      questo parametro")
-   - const: una variabile const non cambia mai, quindi
-       * una funzione pura puo' leggere variabili const di modulo (non e' "stato mutabile")
-       * un fatto su una variabile o un campo const non viene MAI invalidato dal checker,
-         nemmeno dopo chiamate con effetti ignoti o in presenza di alias
+   - const: il NOME di una variabile const non cambia mai (const SUPERFICIALE, come final
+     in Java: purelexical.cpl 16.2). Il contenuto di un contenitore const puo' cambiare
+     (var int array a := [1,2] const; a[0] := 9 e' ammesso). Quindi:
+       * una funzione pura puo' leggere variabili const di modulo SOLO SE il valore e'
+         immutabile (int, float, str, bool, nil); leggere un array/dict/istanza const il
+         cui contenuto puo' cambiare e' una lettura di stato mutabile (reads), non pura
+       * un fatto sull'IDENTITA' di una variabile o di un campo const (quale oggetto
+         contiene, o il suo valore se immutabile) non viene MAI invalidato dal checker,
+         nemmeno dopo chiamate con effetti ignoti o in presenza di alias; i fatti sul
+         CONTENUTO di un contenitore const invece si invalidano come gli altri
+       * un const profondo (contenitore immutabile) si potra' introdurre come sottotipo,
+         e allora anche il suo contenuto diventa leggibile da una funzione pura
    - observer/emitevent: emettere un segnale e' un effetto, e anche "grosso": esegue codice
      di osservatori che chi emette non conosce (sezione 9b)
 
@@ -172,7 +180,8 @@ end
    - creare oggetti nuovi e modificarli prima di restituirli (l'allocazione di un oggetto
      fresco non e' osservabile da fuori)
    - chiamare altre funzioni pure
-   - leggere costanti di modulo (const) e parametri
+   - leggere costanti di modulo (const) di valore immutabile (int, float, str, bool, nil)
+     e i parametri
 
    Non puo':
    - assegnare variabili di modulo o campi di self

@@ -18,6 +18,10 @@
     10. il congelamento chiude il cerchio
     11. questioni aperte
     12. conseguenza per l'implementazione: da mappe ad array posizionali
+    13. LOADX / STOREX: accessi qualificati e inline cache
+    14. compilazione con le informazioni degli import
+    15. nuova struttura dei contesti: vettore di valori + layout condiviso
+    16. local e const: regole di accesso e di assegnazione
 
    ========================================================================================== */
 
@@ -451,4 +455,435 @@
      prefisso al congelamento?
    - i pcode con posizione (LOAD_LOCAL n, LOAD_MODULE n): nuovi pcode da aggiungere a
      pcodejump[] come hot path, o riscrittura degli attuali LOAD/STORE?
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   13. LOADX / STOREX: ACCESSI QUALIFICATI E INLINE CACHE
+
+   13.1 la regola lessicale non riguarda LOADX
+
+   La regola lessicale classifica i nomi NUDI (x). LOADX serve i nomi QUALIFICATI (e.x):
+   x non si cerca negli scope ma DENTRO il valore di e. La regola lessicale classifica e
+   (dove si trova q1, o p); LOADX resta per natura l'accesso "per nome su un oggetto".
+
+   Oggi (cpl2.gram e interpreter.cpp):
+
+     ref ::= ref DOT ID(value).              {emit_s(P_LOADX,value);}
+     aexpr ::= ref DOT ID(value) ASSIGN expr. {emit_s(P_STOREX,value);}
+
+     pcodeLoadX::exec: stack[sp] = stack[sp]->load(value)   -- ricerca per nome, virtuale
+
+   q1.i -> LOAD q1, LOADX i: in cima alla pila c'e' il contesto del modulo q1 e ->load("i")
+   cerca i nel suo dizionario. Completamente dinamico: lo stesso pcode funziona su un
+   modulo, su un'istanza, su qualunque oggetto che sappia rispondere a un nome.
+
+   13.2 tre casi, secondo quanto il compilatore sa del tipo di e
+
+   1. e e' un modulo importato (q1.i): il compilatore sa che q1 e' un modulo (lo dice
+      l'import) ma non ne conosce il layout (compilato separatamente)
+      - in sviluppo: per nome, con inline cache (13.3)
+      - modulo congelato: l'interfaccia pubblica le posizioni -> indice diretto (12.6)
+   2. e e' un'istanza di tipo noto (var Punto p; p.x): il checker sa che x deve essere un
+      membro di Punto
+      - Punto senza x: errore statico (confutato), "non so" se il tipo di p e' ignoto
+      - a runtime l'accesso resta POLIMORFICO: se p contiene una derivata che ridefinisce
+        x, si legge quella. Corretto: chi scrive p.x nomina esplicitamente l'oggetto,
+        non c'e' cattura accidentale
+   3. e ha tipo ignoto (any, o senza --typecheck): accesso dinamico per nome, il caso di
+      riserva sempre disponibile
+
+   13.3 inline cache: un solo LOADX per i tre casi
+
+   LOADX ricorda l'ultimo contenitore visto e la posizione trovata:
+
+     class pcodeLoadX : public spcode {
+       mutable const classObj* cacheClasse = nullptr;  // ultima classe (o modulo) vista
+       mutable int             cachePos    = -1;       // posizione trovata
+       void exec(interp& in) const override {
+         obj* c = in.stack[in.sp];
+         if (c->classe() == cacheClasse)               // frequente: stesso tipo di prima
+           in.stack[in.sp] = c->slot(cachePos);
+         else {                                        // raro: cerca per nome, aggiorna
+           cachePos = c->posizioneDi(value);
+           cacheClasse = c->classe();
+           in.stack[in.sp] = c->slot(cachePos);
+         }
+       }
+     };
+
+   (classe(), slot(), posizioneDi() sono nomi indicativi; exec oggi e' const, quindi i
+   campi della cache devono essere mutable.) STOREX e' simmetrico. Al congelamento, con il
+   tipo di e dimostrato, LOADX si riscrive in un pcode a posizione fissa (LOADX_SLOT 3),
+   senza cache e senza controllo.
+
+   13.4 moduli: la cache non sbaglia mai dopo la prima esecuzione
+
+   - ogni pcode appartiene a una sola riga di un solo programma: la cache e' PER RIGA
+   - un modulo e' caricato una volta sola e tenuto in sys: q1 e' sempre lo stesso oggetto
+   - il layout del modulo non cambia: la posizione di "variabile" resta valida
+
+   Alla prima esecuzione q1.variabile cerca per nome e memorizza modulo e posizione; poi
+   ogni passaggio su quella riga costa un confronto di puntatori + un accesso a indice,
+   contro una ricerca in una hash map. Per le istanze la stessa riga puo' vedere classi
+   diverse (la cache ogni tanto sbaglia); per i moduli no.
+
+   Il confronto resta perche' oggi nulla impedisce q1 := qualcosa: se succede, la cache se
+   ne accorge e il programma resta corretto. Se i nomi creati da import diventano COSTANTI
+   (la stessa esigenza dei nomi di funzione nel congelamento di fib), anche il confronto si
+   toglie:
+   - quickening: alla prima esecuzione il pcode si riscrive in accesso diretto
+   - oppure collegamento all'import, quando il modulo importato viene caricato
+   La cache e' la versione pigra di questo collegamento.
+
+   Condizione: posizioni STABILI. Il contesto del modulo deve diventare un array con
+   layout fisso (sezione 12). Attenzione: IMPORT aggiunge A RUNTIME un simbolo al contesto
+   del modulo che importa, quindi il layout puo' crescere: deve crescere solo IN CODA, cosi'
+   le posizioni gia' assegnate non si spostano. Meglio ancora: con l'hoisting dei nomi il
+   compilatore conosce gia' i simboli creati dagli import e riserva la loro posizione.
+
+   13.5 with sui campi
+
+   Un campo dentro with Opened: f.position deve controllare lo stato (a runtime
+   ricalcolando il predicato, o dimostrato dal checker). Il controllo va legato
+   all'accesso qualificato, cioe' a LOADX/STOREX.
+
+   13.6 inherited (gia' nel linguaggio) va risolto lessicalmente
+
+   Nella grammatica c'e' gia':  ref ::= INHERITED.  {emit(P_LOAD_INHERITED);}
+   E' l'accesso alla base (il super di altri linguaggi): inherited.area() ->
+   LOAD_INHERITED, LOADX area.
+
+   inherited deve indicare la base della CLASSE IN CUI IL METODO E' SCRITTO, non la base
+   della classe dinamica dell'istanza. Altrimenti:
+
+   class A
+     func float area() return 1.0 end
+   end
+   class B(A)
+     func float area() return inherited.area() + 1.0 end
+   end
+   class D(B)
+   end
+   -- D().area() esegue B.area(); se inherited fosse risolto sulla classe dinamica (D),
+   -- la base di D e' B -> inherited.area() richiama B.area() -> ricorsione infinita.
+   -- Risolto lessicalmente (B e' la classe del metodo) -> A.area(): corretto.
+
+   CONFLITTO DI NOMI: in questo file la categoria dei nomi "presunti ereditati" si chiama
+   INHERITED (sezioni 4, 6, 9), ma inherited e' gia' una parola del linguaggio con un altro
+   significato. Proposta: rinominare la categoria in ANCESTOR (o BASE_MEMBER).
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   14. COMPILAZIONE CON LE INFORMAZIONI DEGLI IMPORT
+
+   Se compilando si potessero usare le informazioni dei moduli importati, si potrebbe
+   ottimizzare subito; ma l'ottimizzazione e' condizionata a una versione specifica di cio'
+   che si importa. Il modulo compilato deve quindi ricordare SU QUALE VERSIONE dei suoi
+   import ha fatto delle ipotesi, e da li' si sa se va ricompilato.
+   Precedenti: OCaml (.cmi), GHC (fingerprint nei .hi), Go (export data).
+
+   14.1 dipendere dall'INTERFACCIA, non dall'implementazione
+
+   Se un modulo importato cambia solo il corpo di una funzione (nome, firma, tipo, effetti
+   e posizione invariati), chi lo importa NON va ricompilato. Quindi:
+   - ogni .pcd porta in testa la propria INTERFACCIA: simboli esportati, natura (funzione,
+     costante, variabile, classe), posizioni, firme, effetti, eventualmente with e leggi,
+     e il suo HASH
+   - il modulo che importa registra una TABELLA DELLE DIPENDENZE: per ogni import, nome e
+     hash dell'interfaccia usata per ottimizzare
+
+   Eccezione: l'INLINING tra moduli dipende anche dal corpo -> secondo hash,
+   dell'implementazione. Da limitare ai moduli congelati (gli unici il cui corpo non cambia).
+
+   14.2 ottimizzazioni che non possono sbagliare (nel peggiore dei casi rallentano)
+
+   Un accesso ottimizzato non sostituisce il nome con la posizione: porta TUTTI E DUE.
+
+     LOADX variabile ~3      -- nome + posizione presunta (dall'interfaccia vista a
+                             -- compile time)
+
+   E' un'inline cache gia' riempita dal compilatore. All'import l'interprete confronta
+   l'hash registrato con quello del modulo realmente caricato:
+   - coincidono     -> posizioni valide, cache pronta: nemmeno la prima ricerca
+   - non coincidono -> posizioni presunte scartate, LOADX normale (cerca per nome e riempie
+                       la cache)
+
+   Un modulo compilato contro una versione vecchia di un import RESTA CORRETTO, solo meno
+   ottimizzato: importante in sviluppo, dove le interfacce cambiano spesso.
+   Le ottimizzazioni senza versione "lenta" di riserva (chiamata diretta, inlining) sono
+   ammesse solo quando l'hash corrisponde, o su moduli congelati.
+
+   14.3 sapere quando ricompilare
+
+   Ricompilare diventa una decisione SEMANTICA, non basata sulle date dei file (make):
+   - il compilatore (o un comando dedicato) confronta per ogni import l'hash registrato con
+     quello attuale del .pcd importato
+   - non coincidono -> modulo "da riottimizzare": funziona gia', ricompilandolo torna veloce
+   - l'interprete puo' segnalarlo all'import senza fermarsi:
+       "q1 compilato contro un'interfaccia vecchia di m1"
+
+   Moduli CONGELATI: regola rigida, una discrepanza e' un ERRORE (il modulo ha dimostrato
+   le sue proprieta' usando quell'interfaccia, non puo' girare su un'altra). OCaml:
+   "inconsistent assumptions over interface".
+
+   14.4 esempio
+
+   -- m1.cpl, compilato -> m1.pcd
+   --   interfaccia: limite (var int, pos 0), ok (func bool(int), pos 1)   hash=7f3a
+
+   -- m2.cpl
+   import m1
+   ? m1.limite
+   -- compilato con m1.pcd presente -> m2.pcd:
+   --   dipendenze: m1 7f3a
+   --   LOAD m1, LOADX limite ~0
+
+   -- m1 cambia il corpo di ok()                 -> hash 7f3a invariato: niente da fare
+   -- m1 aggiunge "var int soglia" prima di limite -> hash diverso:
+   --     m2 funziona ancora (LOADX limite cerca per nome), ricompilato torna a ~1
+
+   14.5 questioni aperte
+   - granularita' dell'hash: interfaccia intera (semplice, ma ricompila anche per simboli
+     non usati) o per SIMBOLO USATO (come GHC, ricompila solo il necessario)? Partire
+     dall'interfaccia intera
+   - ordine di compilazione: per usare le informazioni di un import il suo .pcd deve gia'
+     esistere. Se manca, o con import reciproci, si compila senza informazioni: codice
+     generico ma corretto, ottimizzato in un secondo giro
+   - dove tenere l'interfaccia: in testa al .pcd (piu' semplice) o in un file separato
+     (come .cmi/.hi, leggibile senza caricare il codice)? Partire dal .pcd
+   - formato: le nuove sezioni cambiano il formato del file, quindi l'intestazione
+     #cpl20.0.1 va aggiornata insieme in parse() (parser.c) e in pcodeProgram::loadPcd
+     (interpreter.cpp)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   15. NUOVA STRUTTURA DEI CONTESTI: VETTORE DI VALORI + LAYOUT CONDIVISO
+
+   Con la lettura diretta ogni contesto cambia cosi': i valori vanno in un vector<obj*>, e
+   la mappa attuale resta per indicare la posizione nel vettore. L'accesso tramite mappa
+   pesa di piu', ma avviene poco grazie alla cache nel pcode (e per locali e modulo non
+   serve nemmeno quella).
+
+   Oggi (interpreter.cpp, class contextObj):
+
+     contextObj* superlevel;
+     ankerl::unordered_dense::map<int,obj*> objs;    // nome internato -> valore
+     ankerl::unordered_dense::map<int,obj*> types;   // nome internato -> tipo dichiarato
+
+   15.1 separare il LAYOUT dai VALORI
+
+   La mappa nome -> posizione e i tipi dichiarati non appartengono al singolo contesto ma
+   alla sua FORMA: sono uguali per ogni chiamata della stessa funzione, ogni istanza della
+   stessa classe, ogni modulo.
+
+     struct layout {                                  // UNO per funzione / classe / modulo
+       ankerl::unordered_dense::map<int,int> pos;     // nome internato -> posizione
+       std::vector<obj*> tipi;                        // tipo dichiarato per posizione
+     };
+     class contextObj : public obj {                  // UNO per chiamata / istanza / modulo
+       const layout* forma;
+       std::vector<obj*> valori;                      // solo i valori
+     };
+
+   Oggi ogni chiamata costruisce le proprie mappe (PARM e VAR fanno add, cioe' inserimenti
+   in hash map). Con il layout condiviso un frame e' un vettore allocato della dimensione
+   giusta UNA VOLTA SOLA. Per funzioni piccole e molto chiamate (fib) questo pesa piu' della
+   ricerca.
+
+   Eccezione: redef cambia il sottotipo dichiarato di una variabile IN UN FRAME SPECIFICO
+   (typedhole.cpl 3). Quell'informazione sta nel contesto, solo per le variabili coinvolte
+   (es. una piccola tabella di sostituzioni, vuota nel caso normale).
+
+   15.2 la cache serve meno di quanto sembri
+
+   - locali: posizione nota a compile time (LOAD_LOCAL n): niente cache, niente mappa
+   - nomi del proprio modulo: noti a compile time (LOAD_MODULE n)
+   - la cache serve solo dove il compilatore NON puo' sapere la posizione: LOADX su moduli
+     importati e su membri di classi, nomi INHERITED
+
+   La mappa resta per: cache mancata, prima esecuzione di una riga, accessi dinamici,
+   debug.
+
+   15.3 cosa cambia insieme
+
+   - catena superlevel: oggi load() risale ai contesti esterni per nome. Con gli accessi
+     classificati la risalita sparisce (si sa gia' in quale contesto guardare); resta solo
+     come percorso di riserva per l'accesso dinamico
+   - GC: trace() scorre un vettore invece di due mappe
+   - variabili non ancora inizializzate: oggi add senza valore mette theNil. Per l'errore
+     "variabile non ancora inizializzata" (sezione 7) serve una sentinella distinta
+     (es. theUninit): nil e' un valore legittimo (questione 11.3)
+   - vettore che cresce: si memorizzano posizioni e non puntatori, quindi una
+     riallocazione (es. IMPORT che aggiunge un simbolo in coda) non invalida nulla
+
+   15.4 come verificarlo
+
+   ankerl::unordered_dense e' gia' una hash map molto veloce: il guadagno non va dato per
+   scontato sulla sola ricerca. Deve venire dall'insieme: niente costruzione di mappe per
+   frame, niente risalita di superlevel, niente hash sugli accessi frequenti.
+   Banco di prova: ./interpreter -b fib.pcd prima e dopo. A passi:
+     1. locali (dove pesa di piu')
+     2. modulo
+     3. LOADX con la cache
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   16. local E const: REGOLE DI ACCESSO E DI ASSEGNAZIONE
+
+   16.0 cosa succede oggi
+
+     var int x := 1, y := 2 const     ->  VAR_STORE x, VAR_STORE y, CONST
+     var int z := 3 local             ->  VAR_STORE z, LOCAL
+
+   - CONST e LOCAL non sono implementati nell'interprete (pcodeNotImpl: "CONST value:
+     not impl!" e abort)
+   - sono emessi DOPO le VAR_STORE e SENZA operando: a runtime non saprebbero a quali
+     variabili riferirsi (qui due: const vale per tutta la lista)
+
+   Proposta:
+   - local: NESSUN pcode a runtime. Il compilatore registra l'attributo nella dichiarazione
+     (nel layout, sezione 15: un flag per posizione); serve al compilatore, all'interfaccia
+     del modulo e, a runtime, solo a LOADX/STOREX a cache mancata (16.1)
+   - const: un pcode dedicato, CONST_STORE x, al posto di VAR_STORE x (16.2)
+
+   16.1 local: conta CHI accede, non la forma dell'accesso
+
+   Prima idea: "basta vietare LOADX su un elemento local". Troppo stretta in un caso e
+   troppo larga in due.
+
+   Troppo stretta: un metodo che confronta due istanze legge il campo dell'ALTRA istanza
+   con un accesso qualificato.
+
+   class Punto
+     var float x local
+     func bool uguale(Punto altro)
+       return x = altro.x        -- LOADX su un local: deve essere permesso
+     end
+   end
+
+   Regola: un accesso a un elemento local e' ammesso solo da codice SCRITTO NELLO STESSO
+   MODULO (o nella stessa classe, se si vuole la visibilita' di classe). E' un controllo
+   lessicale, coerente con il resto: conta dove e' scritto l'accesso.
+
+   Troppo larga (1): un metodo di una derivata in un altro modulo puo' nominare un membro
+   local della base SENZA qualificarlo. Per il compilatore e' un nome INHERITED, che non
+   passa da LOADX: alla creazione della classe la risoluzione degli INHERITED deve SALTARE i
+   membri local degli antenati, come se non esistessero.
+
+   -- modulo m1
+   class B
+     var int segreto := 42 local
+   end
+   -- modulo m2
+   class D(m1.B)
+     func int leggi() return segreto end     -- INHERITED: segreto e' local di m1
+   end                                       -- -> errore alla creazione di D
+
+   Troppo larga (2): inherited.segreto (LOAD_INHERITED + LOADX) da un altro modulo: stesso
+   divieto.
+
+   Dove si controlla:
+   - a compile time quando il tipo di e e' noto (q1.x con l'interfaccia di q1 disponibile)
+   - altrimenti a runtime dentro LOADX/STOREX, ma SOLO a cache mancata: la cache
+     memorizza solo accessi gia' ammessi, quindi a cache azzeccata il controllo non costa
+
+   Vantaggio: i simboli local NON fanno parte dell'interfaccia, quindi restano fuori
+   dall'hash della sezione 14. Cambiare un elemento privato non costringe a ricompilare
+   chi importa il modulo.
+
+   16.2 const: "solo alla dichiarazione", con un pcode dedicato
+
+   CONST_STORE x al posto di VAR_STORE x: dichiara la variabile, la assegna e la marca
+   come costante IN UN'UNICA ISTRUZIONE, CON IL NOME. Risolve il problema del CONST di
+   oggi, emesso dopo la lista e senza operando.
+
+     var int k := 10 const      ->  INT_TYPE, INT_CONST 10, CONST_STORE k
+     var int a := 1, b := 2 const  ->  ..., CONST_STORE a, ..., CONST_STORE b
+
+   Il controllo va in contextObj::store, NON nei pcode STORE/STOREX
+
+   Una variabile non si scrive solo con STORE e STOREX: la scrivono anche
+   - FOR_TO / FOR_DOWNTO e FOR_NEXT        (for k := ...)
+   - FOREACH_NEXT                          (for each k in ...)
+   - il passaggio come parametro per riferimento @
+   - in futuro redef
+   Se il divieto sta in ogni singolo pcode, prima o poi uno sfugge. Passano pero' tutti da
+   contextObj::store: CONST_STORE mette un flag "const" sulla posizione (nel layout della
+   sezione 15, o accanto al tipo come oggi) e store() lo controlla. Un solo punto di
+   passaggio, tutti i casi coperti, compresi quelli che si aggiungeranno. Costo: il
+   controllo di un flag per ogni scrittura, trascurabile.
+
+   var int k := 10 const
+   k := 11                       -- KO (STORE)
+   q1.k := 11                    -- KO (STOREX, se k e' const in q1)
+   for k := 1 to 5 ... end       -- KO (FOR_TO)
+   for each k in [1,2] ... end   -- KO (FOREACH_NEXT)
+   incrementa(k)                 -- KO se il parametro e' @
+   redef positive k ... end      -- KO
+
+   Il controllo a runtime e' la rete di sicurezza della verifica graduale: il compilatore
+   intercetta comunque a compile time tutti i casi con nomi non qualificati (la regola
+   lessicale, con l'hoisting, sa dove e' dichiarato il nome), cosi' l'errore arriva prima
+   di eseguire. Per q1.k := ... serve l'interfaccia di q1; altrimenti resta il controllo
+   a runtime.
+
+   Il problema nella grammatica: const arriva DOPO la lista
+
+     vardecl ::= VAR type var_list const local.
+
+   Quando il parser riduce var_list ha gia' emesso le VAR_STORE, e solo dopo legge const.
+   Due strade:
+   - spostare const PRIMA della lista:   var const int k := 10
+     la piu' semplice: quando arrivano gli ID il parser sa gia' che sono costanti ed emette
+     subito CONST_STORE. Cambia la sintassi.
+   - tenere la sintassi attuale e riscrivere a posteriori: ricordare le posizioni delle
+     VAR_STORE della lista nel buffer di emit.c e, se segue const, trasformarle in
+     CONST_STORE (lo stesso backpatching che serve per l'hoisting, sezione 8). Sintassi
+     invariata, piu' lavoro nella grammatica.
+
+   Due casi da far valere a compile time
+   - var int k const (senza valore): errore di compilazione, senza assegnazione
+     CONST_STORE non ha senso
+   - campi di classe: CONST_STORE nel corpo della classe gira alla creazione dell'istanza
+     e fissa il campo una volta per tutte; funziona, ma solo con il valore scritto nella
+     dichiarazione (vedi 16.3, id passato al costruttore)
+
+   local non segue lo stesso schema: con const e local insieme servirebbe anche
+   CONST_LOCAL_STORE e i pcode si moltiplicano; inoltre local riguarda la visibilita', non
+   l'assegnazione. Resta un attributo della dichiarazione nel layout (16.0).
+
+   const SUPERFICIALE o PROFONDO?
+
+   var int array a := [1,2,3] const
+   a[0] := 9          -- STORESLICE: cambia l'array, non il nome a (non passa da store())
+
+   - superficiale (final in Java, const in JS): il nome non cambia, il contenuto si'.
+     Semplice. Conseguenze:
+       * una funzione pura puo' leggere un const di modulo solo se il valore e' immutabile
+         (int, float, str, bool, nil) -> corretto in purefunctions.cpl
+       * per il checker restano sempre validi solo i fatti sull'IDENTITA' del valore, non
+         quelli sul contenuto
+   - profondo: anche l'array diventa immutabile, a[0] := 9 e' un errore anche tramite un
+     alias. Piu' potente per checker e purezza, ma richiede contenitori "congelati" a
+     runtime.
+
+   SCELTA PROPOSTA: superficiale per ora, con la regola sulle funzioni pure ristretta ai
+   valori immutabili. Il const profondo si introduce dopo come TIPO (un int array
+   immutabile e' un sottotipo), coerente con i sottotipi di typedhole.cpl.
+
+   16.3 questioni aperte
+   - local: visibilita' di modulo o di classe? (con quella di classe, altrui.x da un'altra
+     classe dello stesso modulo e' vietato)
+   - campi di classe const: "solo alla dichiarazione" impedisce un campo che dipende dai
+     parametri di costruzione (es. un id). Java lo permette con final assegnato una volta
+     nel costruttore: servira' in cpl2?
+   - const profondo come sottotipo: sintassi e quando introdurlo
+   - const prima della lista (var const int k := 10) o backpatching delle VAR_STORE con
+     la sintassi attuale?
+   - il pcode CONST attuale sparisce (sostituito da CONST_STORE); LOCAL va tolto dalla
+     grammatica (attributo solo a compile time)?
    ------------------------------------------------------------------------------------------ */
