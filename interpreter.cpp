@@ -2,6 +2,9 @@
 Dove possibile usare sempre referenze!
 
 DA FARE:
+  fare controlli sui metodi quando si fa derivazione, controllare se due basi mettono lo stesso metodo
+  chiamata di metodo della classe base
+  ridefinizione obbligatoria di metodi ereditati da due classi diverse
   separare prg e interp, fare due oggetti GCed
   tipi definiti dall'utente
   operazioni negli array
@@ -20,6 +23,8 @@ DA FARE:
   Float e operazioni miste tra int e float
    
 FATTO:
+  ridefinizione di metodi (override)
+  fatta la gestione corretta del modulo in cui viene eseguito un metodo
   fatta la cache di Int, frame di Funzioni, frame di Procedure: guadagnato il 20%! 
   assegnazione di int a float
   iniziato il tipo float
@@ -140,6 +145,7 @@ pcode* makePCode(int c,const char* s){
 	case P_ENDFUNC:return new pcodeEndFunc();
 	case P_CLASS:return new pcodeClass(s);
 	case P_INHERIT: return new pcodeInherit(atoi(s));
+	case P_IMPLEMENTS: return new pcodeImplements(atoi(s));
 	case P_ENDCLASS: return new pcodeEndClass();
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
@@ -820,6 +826,7 @@ protected:
   classObj* pending_class;
   friend class pcodeClass; 
   friend class pcodeInherit;
+  friend class pcodeImplements;
   friend class pcodeEndClass;
 public:
   vector<obj*> stack;
@@ -1044,12 +1051,13 @@ protected:
 public:
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
-  virtual ~procObj() override {/*prm->unlock();*/}
+  virtual ~procObj() override {}
   //
   procObj*& operator=(procObj*&) = delete;
   procObj(procObj&) = delete;
   //
   procParm* getParm() const {return prm;}               // la lista dei parametri, per risalire alla firma della func
+  contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
   //
   virtual void trace(Tracer& t) override {t(prm);t(ctx);}
   //
@@ -1135,7 +1143,7 @@ procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
   pc=i.pc; // setta il punto di partenza della procedura: dopo il blocco dei parametri
 };
 
-void procObj:: call(int parmCnt, interp& interpreter) {
+void procObj::call(int parmCnt, interp& interpreter) {
   // cout << this->print() << " parametri:" << prm->prmOrder.size() << " parametri passati:" << parmCnt << endl; 	
   // salva lo stato dell'interprete
   int retPc=interpreter.pc;                                 // il program counter attuale
@@ -1148,10 +1156,10 @@ void procObj:: call(int parmCnt, interp& interpreter) {
   // prg e contesto vanno settati prima di initParms, perché initParms può dover
   // valutare le espressioni dei parametri con valore di default
   interpreter.context=vars;                                  // setta le variabili come nuovo contesto dell'interprete
-  interpreter.prg=&prg;                                       // setta come programma il pcode della procedura
+  interpreter.prg=&prg;                                      // setta come programma il pcode della procedura
   prm->initParms(vars,interpreter,parmCnt);                  // crea le variabili dalla lista dei parametri
   // ora ha tolto dallo stack i parametri e sono state create delle variabili locali inizalizzate con i valori passati o con i loro valori di default
-  interpreter.pc=pc+1;                                       // mette il program counte alla posizione del codice della procedura
+  interpreter.pc=pc;                                         // mette il program counte alla posizione del codice della procedura    
   // ora può interpretare i pcode della procedura
   interpreter.run();
   // mette un nil che è sempre il risultato di una procedura
@@ -1209,10 +1217,14 @@ class classObj: public contextObj {
 protected:
   friend class instanceObj;
   vector<classObj*> baseClasses;
+  vector<classObj*> implementClasses;
+  // per ogni attributo (proprio o ereditato) la classe dove e' stato dichiarato, accanto a objs e types.
+  // I metodi non ci sono: la loro origine e' nel procObj stesso (getCtx()), condiviso con le classi derivate.
+  ankerl::unordered_dense::map<int,classObj*> origini;
   int name;
 public:
   //
-  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual obj* load(int intern) override;
@@ -1221,6 +1233,9 @@ public:
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
+  virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
+  virtual void expandBaseClasses();
+  virtual void checkImplementClasses();
   //
 };
 	
@@ -1257,13 +1272,14 @@ public:
 // L'istanza viene consultata prima della home, cosi' un campo dell'istanza nasconde
 // un nome del modulo (la "cattura") e un metodo chiamato per nome trova la versione
 // della classe concreta.
-template <class Base> class methFrame: public Base {
+
+class methVars: public procVars {
 protected:
   instanceObj* inst;
 public:
-  template <class... A> explicit methFrame(instanceObj* i,A... a):Base{a...},inst{i}{}
+  methVars(instanceObj* i,contextObj* home):procVars{home}{inst=i;}
   //
-  void trace(Tracer& t) override {t(inst);Base::trace(t);}
+  void trace(Tracer& t) override {t(inst);procVars::trace(t);}
   //
   obj* load(int intern) override {
 	obj* o=this->loadDirect(intern);                      // i locali e i parametri del metodo
@@ -1273,16 +1289,10 @@ public:
 	return this->superlevel->load(intern);                // la home del metodo
   }
   void store(int intern, obj* value) override {
-	if (this->isLocal(intern)) {Base::store(intern,value);return;}
+	if (this->isLocal(intern)) {procVars::store(intern,value);return;}
 	if (inst->storeDirect(intern,value)) return;
 	this->superlevel->store(intern,value);
   }
-};
-
-class methVars: public methFrame<procVars> {
-public:
-  methVars(instanceObj* i,contextObj* home):methFrame<procVars>{i,home}{}
-  //
   void reclaim() override;
   void recycle(instanceObj* i,contextObj* home){inst=i;superlevel=home;}
 };
@@ -1297,9 +1307,26 @@ void methVars::reclaim(){
   theMethVarsRecycler.add(this);
 }
 
-class methFuncVars: public methFrame<funcVars> {
+class methFuncVars: public funcVars {
+protected:
+  instanceObj* inst;
 public:
-  methFuncVars(instanceObj* i,contextObj* home,obj* t):methFrame<funcVars>{i,home,t}{}
+  methFuncVars(instanceObj* i,contextObj* home,obj* t):funcVars{home,t}{inst=i;}
+  //
+  void trace(Tracer& t) override {t(inst);funcVars::trace(t);}
+  //
+  obj* load(int intern) override {
+	obj* o=this->loadDirect(intern);                      // i locali e i parametri del metodo
+	if (o!=nullptr) return o;
+	o=inst->loadDirect(intern);                           // i campi e i metodi dell'istanza
+	if (o!=nullptr) return o;
+	return this->superlevel->load(intern);                // la home del metodo
+  }
+  void store(int intern, obj* value) override {
+	if (this->isLocal(intern)) {funcVars::store(intern,value);return;}
+	if (inst->storeDirect(intern,value)) return;
+	this->superlevel->store(intern,value);
+  }
   //
   void reclaim() override;
   void recycle(instanceObj* i,contextObj* home,obj* t){inst=i;superlevel=home;result_type=t;result_value=theNil;}
@@ -1400,14 +1427,92 @@ void classObj::call(int parmCnt,interp& interpreter){
 }
 
 void classObj::addBaseClass(classObj* d){
+  // aggiunge la classe alla lista delle classi da cui la classe corrente eredita	
   baseClasses.push_back(d);
-  // ora deve aggiungere tutto quello che trova nella classe base a questa nuova classe
-  // bisognerà poi gestire i doppi
-  cout << "class " << d->print() << endl;
-  for(auto& [k,v]:d->objs) {
-    cout << theStringIntern.get(k) << " value:" << v->print() << " type:" << d->types[k]->print() << endl;
-    objs[k]=v;
-    types[k]=d->types[k];
+  // aggiungerà tutto quello che viene derivato alla chiusura della classe
+}
+
+void classObj::expandBaseClasses(){
+  // esplora le classi da cui deriva questa classe e mette tutti i metodi/attributi che trova se non sono già definiti
+  // in questo modo prima mette i metodi della classe, poi aggiunge quelli delle classi da cui deriva
+  // questa operazione viene chiamata dal pCode ENDCLASS
+  // Regole:
+  // - un nome gia' definito nella classe nasconde quello della base solo se entrambi sono metodi (proc/func):
+  //   un attributo non si ridefinisce, ne' si puo' sostituire un metodo con un attributo o viceversa
+  // - un metodo che arriva da due classi base diverse e' ambiguo: la classe deve ridefinirlo
+  // - un attributo che arriva da due classi base diverse e' un errore
+  // - lo stesso nome che arriva per due strade dalla stessa definizione (ereditarieta' a diamante) non e' un conflitto
+  auto errore=[this](const string& msg){
+	string err="class "+getName()+": "+msg;
+	cout << err << endl;
+	throw domain_error(err);
+  };
+  // L'origine di un metodo e' il procObj stesso: addBaseClass/expand copiano il puntatore, quindi lo stesso
+  // metodo arrivato per due strade e' lo stesso oggetto, e getCtx() e' la classe che lo ha definito.
+  // L'origine di un attributo e' in origini: il valore iniziale non lo identifica (theNil e le costanti sono condivisi).
+  auto eMetodo=[](obj* o){return o->procType()!=0;};
+  // dove e' stato definito il nome k che vale o nella classe c (per i messaggi)
+  auto daDove=[&](obj* o,classObj* c,int k)->string{
+	if (eMetodo(o)) return dynamic_cast<const procObj*>(o)->getCtx()->getName();
+	return c->origini.at(k)->getName();
+  };
+  // i nomi definiti nella classe stessa, prima di aggiungere quelli ereditati;
+  // gli attributi propri hanno come origine la classe stessa
+  ankerl::unordered_dense::set<int> propri;
+  for(auto& [k,v]:objs){
+	propri.insert(k);
+	if (!eMetodo(v)) origini[k]=this;
+  }
+  for(classObj* d:baseClasses){
+    // ora deve aggiungere tutto quello che trova nella classe base a questa nuova classe
+    //cout << "class " << d->print() << endl;
+    for(auto& [k,v]:d->objs) {
+	  string nome=theStringIntern.get(k);
+	  bool metodo=eMetodo(v);
+	  auto ff=objs.find(k);
+	  if (ff==objs.end()){
+        // nome nuovo: si eredita
+        //cout << nome << " value:" << v->print() << " type:" << d->types[k]->print() << endl;
+        objs[k]=v;
+        types[k]=d->types[k];
+        if (!metodo) origini[k]=d->origini.at(k);
+        continue;
+	  }
+	  obj* esistente=ff->second;
+	  bool metodoEsistente=eMetodo(esistente);
+	  if (propri.count(k)){
+		// ridefinito nella classe: accettato solo se sono metodi tutti e due
+		if (!metodo) errore("attribute '"+nome+"' already defined in base class "+d->getName());
+		if (!metodoEsistente) errore("'"+nome+"' is a method in base class "+d->getName()+" and cannot be redefined as an attribute");
+		continue;
+	  }
+	  // gia' ereditato da un'altra classe base
+	  string da1=daDove(esistente,this,k),da2=daDove(v,d,k);
+	  if (metodo && metodoEsistente){
+		if (v==esistente) continue;                           // stesso metodo arrivato per due strade
+		errore("method '"+nome+"' inherited from "+da1+" and "+da2+" must be redefined in the class");
+	  }
+	  if (!metodo && !metodoEsistente){
+		if (origini.at(k)==d->origini.at(k)) continue;        // stesso attributo arrivato per due strade
+		errore("attribute '"+nome+"' inherited from both "+da1+" and "+da2);
+	  }
+	  errore("'"+nome+"' inherited from "+da1+" and "+da2+" as both a method and an attribute");
+    }
+  }
+}
+	
+void classObj::checkImplementClasses(){
+  // deve controllare che tutte le cose presenti nelle classi implementate ci siano nella classe attuale
+  for(auto& i:implementClasses) {
+	// cerca gli oggetti della classe implementata nella classe attuale  
+	for(auto& [k,v]:i->objs) {
+	  auto ff=objs.find(k);
+	  if (ff==objs.end()) {
+		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
+		string err="class "+getName()+" do not implement "+i->getName()+"."+theStringIntern.get(k);
+		throw domain_error(err);
+	  }
+	}
   }
 }
 
@@ -2249,7 +2354,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   pc=interpreter.pc;
   //cout << "cerca fine proc " << pc << endl;
   int c=interpreter.prg->get(pc++).getCode();
-  while (c!=P_ENDPROC && c!=P_ENDFUNC)
+  while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT)
 	c=interpreter.prg->get(pc++).getCode();
   interpreter.pc=pc-1;
   //cout << "finita dichiarazione: " << p->print() << endl;
@@ -2278,6 +2383,18 @@ void pcodeClass::exec(interp& interpreter) const {
   interpreter.pending_class=c;
 }
 
+bool implementsFollow(interp& interpreter){
+  bool res=false,stop=false;
+  int pc=interpreter.pc;
+  while (!res && !stop) {
+	pcodeProgram* prg=interpreter.prg;  
+	const pcode& ppp=(*prg)[pc++];
+	res=res||ppp.getCode()==P_IMPLEMENTS;
+	stop=ppp.getCode()==P_ENDCLASS || ppp.getCode()==P_FUNC; // la fine della classe o il primo metodo terminano la ricerca dell'istruzione implements
+  }
+  return res;
+}
+
 void pcodeInherit::exec(interp& interpreter) const {
   //cout << "inherit " << value << endl;	
   // mette la lista delle classi da cui deriva 
@@ -2291,15 +2408,35 @@ void pcodeInherit::exec(interp& interpreter) const {
   for(i=0;i<value;i++) interpreter.stack.pop_back();
   interpreter.sp-=value;
   // sostituisce il container corrente in modo che variabili, procedure e funzioni vengano aggiunte alla classe	
+  // ATTENZIONE: deve farlo solo se non segue una IMPLEMENTS
+  if (!implementsFollow(interpreter)){
+    interpreter.saved_ctx=interpreter.context;
+    interpreter.context=c;
+  }
+}
+
+void pcodeImplements::exec(interp& interpreter) const {
+  classObj* c=interpreter.pending_class;
+  int i;
+  for(i=0;i<value;i++){
+	classObj* d=static_cast<classObj*>(interpreter.stack[interpreter.sp-value+1+i]);
+    c->addImplementClass(d); 
+  }
+  // toglie le classi dallo stack
+  for(i=0;i<value;i++) interpreter.stack.pop_back();
+  interpreter.sp-=value;
+  // sostituisce il container corrente in modo che variabili, procedure e funzioni vengano aggiunte alla classe	
   interpreter.saved_ctx=interpreter.context;
   interpreter.context=c;
 }
 
 void pcodeEndClass::exec(interp& interpreter) const {
-  //cout << "end declaring class " << endl;
+  classObj* c=interpreter.pending_class;
+  //cout << "end declaring class " << c->print() << endl;
+  c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
+  c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
-  // DA FARE: qui bisogna verificare se i metodi sono coerenti con le superclassi (no due nomi uguali)
 }
 
 void pcodeStoreResult::exec(interp& interpreter) const {
@@ -2666,6 +2803,10 @@ int main(int argc, char** argv){
     cout << "--- final status,locked objs ---\n";
     stdGC().printLocked();
     cout << "--- end ---\n";
+  }
+  if (testOpzione==1 || gcOpzione){
+    GCStats st=stdGC().stats();
+    cout << "GC:" << st.totalPauseNs/1000000.0 << " ms. runs: " << st.collections << " mean: " << st.avgPauseUs()/1000.0 << " ms. max: " << st.maxPauseNs/1000000.0 << " ms." << endl;
   }
   return rc;
 }
