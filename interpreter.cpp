@@ -138,7 +138,8 @@ pcode* makePCode(int c,const char* s){
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
-	case P_CALL:return new pcodeCall(atoi(s));
+	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_NAMEDPARM:return new pcodeNamedParm(s);
 	case P_PARM:return new pcodeParm(s);
 	case P_PARM_DEFAULT:return new pcodeParmDefault(s);
 	case P_ENDPARM:return new pcodeEndParm();
@@ -188,7 +189,18 @@ pcode* makePCode(int c,const char* s){
   return new pcodeNotImpl(c,s);
 }
 
+// marcatore di un parametro passato per nome: sta sullo stack solo tra NAMEDPARM e la CALL,
+// che lo consuma; non e' mai un valore del programma
+class nomeParmObj: public obj {
+public:
+  int nome;
+  explicit nomeParmObj(int n):nome{n}{}
+  virtual string print() const override {return "<named parm "+theStringIntern.get(nome)+">";}
+};
+
 pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{new intObj(v)}{code=P_INT_CONST;}
+
+pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new nomeParmObj(value)}{code=P_NAMEDPARM;}
 
 pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{code=P_STR_CONST;}
 
@@ -680,7 +692,9 @@ public:
 	return m;
   }
   // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
-  bool slotDichiarato(int pos,int intern) const {
+  // always_inline: e' nel percorso caldo di LOAD_LOCAL/STORE_LOCAL in run(), e gcc smette di
+  // inlinarlo quando interpreter.cpp cresce (misurato con callgrind)
+  __attribute__((always_inline)) bool slotDichiarato(int pos,int intern) const {
 	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && valori[pos]!=theUninit;
   }
   // i vettori coprono tutto il layout: se il layout e' cresciuto dopo la preparazione (un'istanza
@@ -1213,6 +1227,8 @@ public:
 	return s;
   }
   void initParms(procVars*& vars, interp& i, int parmCnt);
+  // chiamata con parametri per nome: n elementi sullo stack (valori e marcatori NAMEDPARM)
+  void initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato);
 };
 
 class procObj : public obj {
@@ -1235,6 +1251,10 @@ public:
   procObj(procObj&) = delete;
   //
   procParm* getParm() const {return prm;}
+  // ingresso delle chiamate con parametri per nome (pcodeCallNamed): stesso corpo di call, con
+  // l'abbinamento per nome; non virtuale, proc/func/metodi cambiano solo mkVars()
+  void callPerNome(int n, interp& interpreter);
+  template<bool NOMI> void chiama(int cnt, interp& interpreter);
   void setLayout(shared_ptr<layout> l) {forma=std::move(l);}
   const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
   contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
@@ -1345,7 +1365,9 @@ struct guardiaChiamata {
   }
 };
 
-void procObj::call(int parmCnt, interp& interpreter) {
+// il corpo comune di call (NOMI=false, il codice di sempre) e callPerNome (NOMI=true): il ramo e'
+// risolto a compile time, le chiamate posizionali non eseguono istruzioni in piu'
+template<bool NOMI> inline void procObj::chiama(int parmCnt, interp& interpreter) {
   // frame dalla pila del suo tipo (gia' bloccato), stato dell'interprete salvato nella guardia
   procVars* vars=mkVars();                                   // il contesto di base e' il modulo dove e' stata definita la procedura
   guardiaChiamata g{interpreter,interpreter.pc,interpreter.prg,interpreter.context,vars};
@@ -1354,13 +1376,17 @@ void procObj::call(int parmCnt, interp& interpreter) {
   // valutare le espressioni dei parametri con valore di default
   interpreter.context=vars;                                  // setta le variabili come nuovo contesto dell'interprete
   interpreter.prg=&prg;                                      // setta come programma il pcode della procedura
-  prm->initParms(vars,interpreter,parmCnt);                  // dichiara i parametri: valori passati o default, tolti dallo stack
+  if constexpr (NOMI) prm->initParmsPerNome(vars,interpreter,parmCnt,name); // parametri per nome: parmCnt elementi
+  else prm->initParms(vars,interpreter,parmCnt);             // dichiara i parametri: valori passati o default, tolti dallo stack
   interpreter.pc=pc;                                         // mette il program counter alla posizione del codice della procedura
   interpreter.run();                                         // esegue il corpo fino a ENDPROC/ENDFUNC
   // al posto dell'oggetto procedura in cima allo stack, il risultato (nil per una proc)
   interpreter.stack.pop_back();
   interpreter.stack.push_back(vars->getResult());
 }                                                            // la guardia ripristina lo stato e rilascia il frame
+
+void procObj::call(int parmCnt, interp& interpreter) {chiama<false>(parmCnt,interpreter);}
+void procObj::callPerNome(int n, interp& interpreter) {chiama<true>(n,interpreter);}
 
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
@@ -1395,6 +1421,60 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   for(int j=0;j<parmCnt;j++)
     i.stack.pop_back();
   i.sp-=parmCnt;  
+}
+
+void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato){
+  int sp=i.sp-n+1;
+  int pnp=numParametri();
+  auto errore=[chiamato](const string& msg){
+	string err=msg+" calling "+theStringIntern.get(chiamato);
+	cout << err << endl;
+	throw domain_error(err);
+  };
+  // da dove arriva il valore di ogni parametro: nullptr = non passato (default o nil)
+  vector<obj*> fonte(pnp,nullptr);
+  int k=0;                                                 // prossimo parametro per posizione
+  for(int e=0;e<n;e++){
+	obj* o=i.stack[sp+e];
+	int j;
+	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
+	  j=posizioneDi(m->nome);
+	  if (j<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
+	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
+	} else {
+	  if (k>=pnp) throw domain_error("too many parameters calling ... ");
+	  j=k++;
+	}
+	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomeSlot(j))+"' passed twice");
+	fonte[j]=o;
+  }
+  // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
+  for(int j=0;j<pnp;j++){
+	int p=nomeSlot(j);
+	obj* tp=tipoSlot(j);
+	bool ad=j>=(int)adattabili.size() || adattabili[j];
+	if (fonte[j]!=nullptr) {
+	  vars->dichiaraParametro(j,p,tp,fonte[j],ad);
+	} else {
+	  pair<int,int> d=getDefaultExp(p);
+	  if (d.first>=0) {
+		int retPc=i.pc;
+		i.pc=d.first;
+		i.stop=false;
+		i.run();
+		obj* v=i.stack[i.sp];
+		i.stack.pop_back();
+		i.sp--;
+		i.pc=retPc;
+		i.stop=false;
+		vars->dichiaraParametro(j,p,tp,v,ad);
+	  } else {
+		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
+	  }
+	}
+  }
+  for(int e=0;e<n;e++) i.stack.pop_back();
+  i.sp-=n;
 }
 
 // --- La gestione di Classi ed Istanze ---
@@ -2034,6 +2114,11 @@ void pcodeIntConst::exec(interp& interpreter) const {
   interpreter.stack.push_back(theValue);
 }
 
+void pcodeNamedParm::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
 void pcodeStrConst::exec(interp& interpreter) const {
   interpreter.sp++;
   //interpreter.stack.push_back(new strObj(value));
@@ -2251,6 +2336,16 @@ void pcodeGoto::exec(interp& interpreter) const {
 void pcodeCall::exec(interp& interpreter) const {
   //cout << "call stack:" << interpreter.sp << " " << interpreter.stack.size() << endl;
   interpreter.stack[interpreter.sp-value]->call(value,interpreter);
+}
+
+void pcodeCallNamed::exec(interp& interpreter) const {
+  procObj* p=dynamic_cast<procObj*>(interpreter.stack[interpreter.sp-n]);
+  if (p==nullptr) {
+	string err="named parameters are allowed only calling proc, func or methods";
+	cout << err << endl;
+	throw domain_error(err);
+  }
+  p->callPerNome(n,interpreter);
 }
 
 void pcodeParm::exec(interp& interpreter) const {

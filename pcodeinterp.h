@@ -321,6 +321,32 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// parametri per nome: CALL con operando >= CALL_CON_NOMI ha sullo stack, dopo il chiamato,
+// operando-CALL_CON_NOMI elementi tra valori e marcatori del nome (NAMEDPARM)
+const int CALL_CON_NOMI=1000000;
+// codice interno, mai emesso dal compilatore e fuori da pcodejump[]: la CALL con parametri per
+// nome si riconosce al caricamento, cosi' pcodeCall e il percorso veloce non hanno controlli in piu'
+#define P_CALL_NAMED 250
+
+// NAMEDPARM nome: mette sullo stack il marcatore del nome, creato una volta al caricamento
+class pcodeNamedParm: public interningpcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeNamedParm(const string& v);
+  virtual ~pcodeNamedParm() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// CALL con parametri per nome: value e' l'operando letto dal file (stampato come CALL), n gli
+// elementi sullo stack dopo il chiamato
+class pcodeCallNamed: public ipcode {
+  int n;
+public:
+  explicit pcodeCallNamed(int v):ipcode(v),n{v-CALL_CON_NOMI}{code=P_CALL_NAMED;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+to_string(value);}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeParm: public interningpcode {
 public:
   explicit pcodeParm(const string& v):interningpcode(v){code=P_PARM;}

@@ -1,0 +1,17 @@
+/*
+
+   parametri per nome: i casi che devono FALLIRE a runtime. Test di sola compilazione
+   (nessun .out accanto): ogni chiamata termina il programma, quindi la verifica resta a mano,
+   una chiamata alla volta, con le attese nei commenti.
+
+*/
+
+proc p(int a, int b)
+  ? 'a=',a,' b=',b
+end
+
+p(c:=1)                // parameter 'c' not found calling p
+p(1, a:=2)             // parameter 'a' passed twice calling p
+p(a:=1, a:=2)          // parameter 'a' passed twice calling p
+p(1, 2, 3, b:=4)       // too many parameters calling ...
+hello(x:=1)            // named parameters are allowed only calling proc, func or methods

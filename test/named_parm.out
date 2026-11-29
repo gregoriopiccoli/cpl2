@@ -1,0 +1,24 @@
+a=nil b=nil
+nil a=nil b=nil
+a=1 b=nil
+nil a=1 b=nil
+a=1 b=2
+nil a=1 b=2
+a=1 b=2
+nil a=1 b=2
+a=1 b=2
+nil a=1 b=2
+a=1 b=2
+nil a=1 b=2
+a=1 b=nil
+nil a=1 b=nil
+a=nil b=2
+nil a=nil b=2
+a=1 b=2
+nil a=1 b=2
+1005 1005
+320 320
+708 708
+45 45
+2.0
+9 9

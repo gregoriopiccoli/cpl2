@@ -1,0 +1,43 @@
+proc p(int a, int b)
+  ? 'a=',a,' b=',b
+end
+
+? p(),' a=nil b=nil'
+? p(1),' a=1 b=nil'
+? p(1,2),' a=1 b=2'
+? p(1,b:=2),' a=1 b=2'
+? p(b:=2,1),' a=1 b=2'
+? p(a:=1,b:=2),' a=1 b=2' 
+? p(a:=1),' a=1 b=nil' 
+? p(b:=2),' a=nil b=2' 
+
+-- ordine diverso dalla firma
+? p(b:=2,a:=1),' a=1 b=2'
+
+-- func: i default dei parametri saltati vengono valutati
+func int f(int a:=10, int b:=20)
+  result := a*100+b
+end
+? f(b:=5),' 1005'
+? f(a:=3),' 320'
+? f(7,b:=8),' 708'
+
+-- un default vede i parametri prima di lui, anche se arrivano per nome
+func int g(int a, int b:=a+1)
+  result := a*10+b
+end
+? g(a:=4),' 45'
+
+-- promozione int -> float su un parametro per nome
+proc q(float x)
+  ? x
+end
+q(x:=2)
+
+-- metodo chiamato per nome su un'istanza
+class C
+  func int diff(int a, int b)
+    result := a-b
+  end
+end
+? C().diff(b:=1, a:=10),' 9'

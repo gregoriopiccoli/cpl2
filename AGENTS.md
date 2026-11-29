@@ -251,6 +251,20 @@ Debug switches in `interpreter.cpp`:
   result is always the one of `LOAD`/`STORE`. **Any future frame with a different lookup
   chain (closures, `with`) must set `frameDiMetodo` or an equivalent flag.** Neither pcode is
   in `pcodejump[]`: measured, no gain on `fib(32)` (its cost is the call, not the lookup).
+- **Named parameters** (`p(1, b:=2)`, `p(b:=2, 1)`): the compiler emits `NAMEDPARM b` before
+  the value and `CALL 1000000+n`, n = stack items (values and names; the grammar adds the
+  1000000 flag once). `NAMEDPARM` pushes a `nomeParmObj` marker built once at load time.
+  **Positional calls must not pay for this**: `makePCode` turns a flagged `CALL` into a
+  `pcodeCallNamed` (internal code `P_CALL_NAMED` 250, never emitted, not in `pcodejump[]`,
+  prints as `CALL <operand>`), which calls the non-virtual `procObj::callPerNome`; `call` and
+  `callPerNome` share `chiama<bool>` (branch resolved at compile time) and the matching is in
+  `procParm::initParmsPerNome`. `pcodeCall`, `p_call` and `initParms` are untouched. Rules:
+  unnamed values fill parameters from the first, in order, even after a named one; named ones
+  go to their parameter; the rest get default or `nil`; a parameter given twice, an unknown
+  name, too many positionals, or names passed to a builtin/class are runtime errors. Check
+  any change on the call path with callgrind (`Ir` of `fib(22)` and a method-call loop);
+  `contextObj::slotDichiarato` is `always_inline` because gcc stopped inlining it into
+  `run()` when the file grew.
 - **Blocked names** (`purelexical.cpl` 17): a class blocks every module name its methods use,
   and no class in the hierarchy may have a member with a blocked name. The compiler's class
   scope now records its **members** (`scopeDichiara`; still no positions, `scopePosizione`
@@ -305,7 +319,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 86 of the 122 defined pcodes are implemented in `makePCode()`. The remaining 36 fall through
+Only 87 of the 122 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which prints `not impl!` and throws `domain_error`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
