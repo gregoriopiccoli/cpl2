@@ -1,0 +1,80 @@
+-- frame pre-dimensionato sul layout della funzione: gli slot dei var non ancora
+-- eseguiti restano invisibili, quindi il comportamento e' quello di prima
+
+var int x := 7
+
+-- lettura prima del var: x non e' ancora dichiarata nel frame, si legge quella del modulo
+proc prima()
+  ? 'prima: ',x
+  var int x := 1
+  ? 'dopo: ',x
+  x := x+1
+  ? 'locale: ',x
+end
+
+prima()
+? 'modulo: ',x
+
+-- var in un ramo non eseguito: lo slot resta vuoto, i nomi dopo hanno la posizione del testo
+proc ramo(bool b)
+  if b
+    var int z := 10
+    ? 'z=',z
+  end
+  var int w := 2
+  w := w*3
+  ? 'w=',w
+end
+
+ramo(false)
+ramo(true)
+ramo(false)
+
+-- due proc diverse alternate e una ricorsione: i frame riciclati servono funzioni diverse
+proc pa(int a)
+  var int va := a*10
+  ? 'pa ',a,' ',va
+end
+
+proc pb(str s)
+  var str vs := s+'!'
+  ? 'pb ',s,' ',vs
+end
+
+func int somma(int n)
+  var int r := 0
+  if n>0
+    r := n+somma(n-1)
+  end
+  result := r
+end
+
+pa(1)
+pb('x')
+pa(2)
+? somma(10)
+pb('y')
+
+-- metodo: parametro e locale nel frame, campo nell'istanza
+class Punto
+  var int px := 0
+  proc sposta(int d)
+    var int vecchio := px
+    px := px+d
+    ? vecchio,' -> ',px
+  end
+end
+
+var Punto p := Punto()
+p.sposta(3)
+p.sposta(4)
+
+-- default che legge un parametro precedente, e default non usato
+proc dflt(int a, int b:=a+1, int c:=b*2)
+  var int t := a+b+c
+  ? a,' ',b,' ',c,' ',t
+end
+
+dflt(1)
+dflt(1,5)
+dflt(1,5,0)

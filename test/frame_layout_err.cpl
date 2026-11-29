@@ -1,0 +1,33 @@
+/*
+
+   frame pre-dimensionato: i casi che devono ancora FALLIRE come prima, perche' uno slot del
+   layout non ancora dichiarato resta invisibile. Test di sola compilazione (nessun .out
+   accanto): ogni chiamata termina il programma, quindi la verifica resta a mano, una
+   chiamata alla volta, con le attese nei commenti.
+
+*/
+
+-- var eseguito due volte: la seconda volta lo slot e' gia' dichiarato
+proc doppio()
+  var int n := 0
+  while n<2
+    var int k := n
+    n := n+1
+  end
+end
+doppio()                                       // rifiutata: name already in context
+
+-- for su un nome del layout non ancora dichiarato
+proc forPrima()
+  for i := 1 to 3
+    ? i
+  end
+  var int i
+end
+forPrima()                                     // rifiutata: i: la variabile del for deve essere dichiarata nel contesto corrente
+
+-- default che legge un parametro successivo, non ancora dichiarato
+proc dopoDefault(int a:=b, int b:=1)
+  ? a
+end
+dopoDefault()                                  // rifiutata: b name not found

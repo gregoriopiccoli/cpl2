@@ -1,0 +1,18 @@
+prima: 7
+dopo: 1
+locale: 2
+modulo: 7
+w=6
+z=10
+w=6
+w=6
+pa 1 10
+pb x x!
+pa 2 20
+55
+pb y y!
+0 -> 3
+3 -> 7
+1 2 4 7
+1 5 10 16
+1 5 0 6

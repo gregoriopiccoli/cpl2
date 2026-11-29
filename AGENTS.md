@@ -161,20 +161,31 @@ Debug switches in `interpreter.cpp`:
 - `interpreter.cpp` `#include`s `gc.cpp` (generational mark & sweep; tunables at the top of
   `gc.cpp`) and `pcodes.h`/`pcodes.c`. `nanobench.h` is vendored.
 - Contexts (`contextObj`: modules, proc/func/method frames, classes, instances, builtins) are
-  **positional**: three parallel private vectors `valori`/`tipi`/`nomi` plus a
-  `posizioni` map (interned name -> position). Positions are assigned in order of entry
-  (declaration, `IMPORT` symbol, lazily materialized instance field), grow only at the tail and
-  never move, so keep indices, never pointers into the vectors. Subclasses go through the API
-  (`posizioneDi`, `aggiungi`, `slot`/`setSlot`, `storeSlot`, `tipoSlot`, `nomeSlot`,
-  `dimensione`, `svuota`) — it is what future `LOAD_LOCAL n`/`LOAD_MODULE n` pcodes will use.
-  A parameter context holds only parameters, so position j is parameter j. Container and
-  instance `print()` list names in position order. The map is still per context; a shared
-  layout per function/class/module is the next step (`purelexical.cpl` 15).
+  **positional**: two private vectors `valori`/`tipi` (value and declared type per position)
+  plus a **layout** (`struct layout`: `posizioni` map interned name -> position, and `nomi`).
+  A context uses its own layout (`proprio`), which grows at the tail in order of entry
+  (declaration, `IMPORT` symbol, lazily materialized instance field); positions never move, so
+  keep indices, never pointers into the vectors. Subclasses go through the API (`posizioneDi`,
+  `aggiungi`, `slot`/`setSlot`, `storeSlot`, `dichiaraSlot`, `tipoSlot`, `nomeSlot`,
+  `dimensione`, `svuota`, `prepara`). A parameter context holds only parameters, so position j
+  is parameter j. Container and instance `print()` list names in position order.
+- **Frames are pre-sized on a shared layout.** `makeProcOrFunc`, while skipping the body,
+  builds the function's layout (parameters, then the names of the body's `VAR`/`VAR_STORE` in
+  text order — `pcodeVarStore` reports `P_VAR`, both codes are checked) and stores it in the
+  `procObj` as a `shared_ptr<layout>`, copied by `methObj`/`methFuncObj`/`unbound*`.
+  `procObj::call` does `vars->prepara(layout)`: every slot exists from the start with the
+  sentinel **`theUninit`** (not `nil`), and `initParms` declares parameter j by position.
+  An undeclared slot is **invisible**: `posizioneDi` ignores it, so lookup by name goes on to
+  the `superlevel`, `isLocal` is false and a second `var` is still `name already in context`
+  — observable behaviour is unchanged (no hoisting). A name not in the shared layout
+  (hand-written p-code) makes the frame switch to a private copy (`layoutModificabile`).
+  The frame keeps a raw `const layout*`: fine while no frame outlives its call; closures will
+  need a `shared_ptr` there. Instances and modules still use their own layout.
 - Local names are positional in the p-code too: `LOAD_LOCAL <name> <pos>` / `STORE_LOCAL <name>
-  <pos>` (pcodes 118/119, both in `pcodejump[]`). At runtime the slot is used only if
-  `nomeSlot(pos)` of the current context is that very name, otherwise it falls back to
-  `load`/`store` by name — so the result is **always** the one of `LOAD`/`STORE`, and a wrong
-  position only costs speed (a `var` in an `if` branch not taken shifts the later ones).
+  <pos>` (pcodes 118/119, both in `pcodejump[]`). At runtime the slot is used only if it is
+  declared with that very name (`slotDichiarato`), otherwise it falls back to `load`/`store` by
+  name — so the result is **always** the one of `LOAD`/`STORE`, and a wrong position only
+  costs speed. With pre-sized frames the compiler's positions and the layout's coincide.
   `STORE_LOCAL` goes through `storeSlot` (int -> float promotion, `--typecheck`).
 - The compiler keeps a **scope stack** in `parserState` (`scopeApri`/`scopeChiudi`/
   `scopeDichiara`/`scopePosizione` in `parser.c`): one scope per func/proc/method body with

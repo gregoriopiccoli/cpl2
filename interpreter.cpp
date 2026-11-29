@@ -586,21 +586,49 @@ bool tipoCompatibile(const obj* tipo,const obj* valore);
 // il valore da memorizzare in un nome di quel tipo: un int dove serve un float diventa float
 obj* adattaTipo(const obj* tipo,obj* valore);
 
+// la forma di un contesto: i nomi e le loro posizioni. Un contesto ne ha uno proprio, il frame
+// di una chiamata usa quello della funzione (costruito una volta in makeProcOrFunc)
+struct layout {
+  ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
+  vector<int> nomi;                                     // nome internato per posizione
+};
+
+// il valore degli slot di un frame non ancora dichiarati: distinto da nil, che e' un valore
+// legittimo (var int x senza inizializzazione). Non esce mai su una pila: tutti gli accessi
+// per posizione passano da posizioneDi/slotDichiarato
+class uninitObj: public obj {
+public:
+  virtual string print() const override {return "<uninit>";}
+};
+lockgc_ptr<obj> theUninit{new uninitObj()};
+
 class contextObj : public obj {
 protected:
   contextObj* superlevel;                               // il contesto dove verranno cercate tutte le etichette non trovate in questo contesto
 private:
   // i nomi del contesto sono posizionali (purelexical.cpl 12 e 15): ogni nome ha una posizione,
-  // assegnata in ordine di ingresso e mai spostata; valore, tipo dichiarato e nome stanno nei
-  // tre vettori alla stessa posizione, la mappa lega il nome internato alla posizione.
-  // Le posizioni crescono solo in coda: chi le usa tiene l'indice, mai un puntatore nei vettori.
-  vector<obj*> valori;                                  // valore per posizione
+  // mai spostata; valore e tipo dichiarato stanno nei due vettori del contesto, il nome e la
+  // mappa nome -> posizione stanno nel LAYOUT (la forma del contesto).
+  // Moduli, classi, istanze, builtin e parametri usano il layout proprio, che cresce in coda
+  // in ordine di ingresso; il frame di una chiamata usa il layout della funzione, condiviso
+  // da tutte le chiamate, ed e' gia' dimensionato: gli slot non ancora dichiarati valgono
+  // theUninit e restano invisibili (posizioneDi li ignora).
+  // Chi usa le posizioni tiene l'indice, mai un puntatore nei vettori.
+  layout proprio;                                       // il layout del contesto, quando non e' condiviso
+  const layout* forma=&proprio;                         // il layout in uso: proprio o quello della funzione
+  vector<obj*> valori;                                  // valore per posizione (theUninit = non ancora dichiarato)
   vector<obj*> tipi;                                    // tipo dichiarato per posizione (theNil = senza tipo, come any)
-  vector<int> nomi;                                     // nome internato per posizione
-  ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
+  // prima di aggiungere a un layout condiviso se ne fa una copia privata: un nome che la
+  // funzione non dichiara nel testo (p-code scritto a mano) non deve finire nelle altre chiamate
+  layout& layoutModificabile() {
+	if (forma!=&proprio) {proprio=*forma;forma=&proprio;}
+	return proprio;
+  }
 public:
   contextObj();                                         // se non viene specificato un superlevel il superlevel sarà built-in
   explicit contextObj(contextObj* sl):superlevel{sl}{}  // il costruttore che specifica quale è il contesto che fa da superlevel
+  contextObj(const contextObj&)=delete;                 // forma punterebbe al layout proprio di un altro contesto
+  contextObj& operator=(const contextObj&)=delete;
   //
   virtual void trace(Tracer& t) override {
 	for(obj* o:valori) t(o);
@@ -609,26 +637,53 @@ public:
   //
   // --- accesso posizionale ---
   // la posizione del nome a questo livello (non risale il superlevel), -1 se non c'e'
+  // o se lo slot non e' ancora dichiarato
   int posizioneDi(int intern) const {
-	auto ff=posizioni.find(intern);
-	return ff!=posizioni.end()?ff->second:-1;
+	auto ff=forma->posizioni.find(intern);
+	if (ff==forma->posizioni.end()) return -1;
+	return valori[ff->second]!=theUninit?ff->second:-1;
   }
-  // aggiunge il nome in coda, senza adattamento ne' check di tipo: ritorna la posizione
+  // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
+  bool slotDichiarato(int pos,int intern) const {
+	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && valori[pos]!=theUninit;
+  }
+  // dichiara il nome, senza adattamento ne' check di tipo: ritorna la posizione.
+  // Nome del layout ancora non dichiarato: occupa il suo slot; nome nuovo: in coda.
   int aggiungi(int intern, obj* tipo, obj* valore) {
+	if (tipo==nullptr) tipo=theNil;                     // il tipo c'e' sempre: senza tipo dichiarato vale theNil
+	auto ff=forma->posizioni.find(intern);
+	if (ff!=forma->posizioni.end()) {
+	  int pos=ff->second;
+	  if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	  valori[pos]=valore;
+	  tipi[pos]=tipo;
+	  return pos;
+	}
+	layout& l=layoutModificabile();
 	int pos=(int)valori.size();
-	if (!posizioni.emplace(intern,pos).second) throw out_of_range("name already in context");
+	l.posizioni.emplace(intern,pos);
+	l.nomi.push_back(intern);
 	valori.push_back(valore);
-	tipi.push_back(tipo==nullptr?(obj*)theNil:tipo);    // il tipo c'e' sempre: senza tipo dichiarato vale theNil
-	nomi.push_back(intern);
+	tipi.push_back(tipo);
 	return pos;
   }
   obj* slot(int pos) const {return valori[pos];}
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
-  int nomeSlot(int pos) const {return nomi[pos];}
-  int dimensione() const {return (int)valori.size();}
+  int nomeSlot(int pos) const {return forma->nomi[pos];}
+  int dimensione() const {return (int)valori.size();}   // slot non dichiarati compresi
   // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
-  void svuota() {valori.clear();tipi.clear();nomi.clear();posizioni.clear();}
+  void svuota() {
+	valori.clear();tipi.clear();
+	proprio.posizioni.clear();proprio.nomi.clear();
+	forma=&proprio;
+  }
+  // frame di una chiamata: usa il layout della funzione, tutti gli slot ancora da dichiarare
+  void prepara(const layout* l) {
+	forma=l;
+	valori.assign(l->nomi.size(),theUninit);
+	tipi.assign(l->nomi.size(),theNil);
+  }
   //
   // il valore che fallisce il check di tipo: il nome in mezzo al messaggio per
   // dire dove e' successo, e la consegna come fa il container dei builtin col
@@ -660,10 +715,25 @@ public:
 	return pos>=0?valori[pos]:nullptr;
   }
   // assegna il nome di questo livello in posizione pos, con adattamento e check del tipo dichiarato
+  // dichiara lo slot pos (parametro di un frame preparato) con adattamento e check del tipo, senza ricerche
+  void dichiaraSlot(int pos, obj* tipo, obj* value) {
+	if (tipo==nullptr) tipo=theNil;
+	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
+	checkTipo(forma->nomi[pos],tipo,value);
+	valori[pos]=value;
+	tipi[pos]=tipo;
+  }
+  // il parametro j di un frame: nel layout della funzione i parametri sono le prime posizioni,
+  // nello stesso ordine; se lo slot j non e' quel nome (frame non preparato) si dichiara per nome
+  void dichiaraParametro(int j, int intern, obj* tipo, obj* value) {
+	if (j<(int)valori.size() && forma->nomi[j]==intern) dichiaraSlot(j,tipo,value);
+	else add(intern,tipo,value);
+  }
   void storeSlot(int pos, obj* value) {
 	obj* tipo=tipi[pos];
 	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
-	checkTipo(nomi[pos],tipo,value);
+	checkTipo(forma->nomi[pos],tipo,value);
 	valori[pos]=value;
   }
   virtual void store(int intern, obj* value) override {
@@ -679,7 +749,8 @@ public:
   string printNomi() const {
 	string s="";
 	for(int i=0;i<dimensione();i++)
-	  s+=","+tipi[i]->print()+" "+theStringIntern.get(nomi[i])+" ("+valori[i]->print()+")";
+	  if (valori[i]!=theUninit)                           // gli slot non ancora dichiarati non ci sono
+		s+=","+tipi[i]->print()+" "+theStringIntern.get(forma->nomi[i])+" ("+valori[i]->print()+")";
 	return s;
   }
   virtual string print() const override {return "container "+printNomi();}
@@ -911,14 +982,14 @@ public:
       p_load_local:{                                  // come pcodeLoadLocal::exec, senza la chiamata virtuale
 		const localpcode& l=static_cast<const localpcode&>(ppp);
 		int pos=l.getPos(),nome=l.getIntValue();
-		stack.push_back((pos>=0 && pos<context->dimensione() && context->nomeSlot(pos)==nome)?context->slot(pos):context->load(nome));
+		stack.push_back(context->slotDichiarato(pos,nome)?context->slot(pos):context->load(nome));
 		sp++;
 	  }
 	  goto endpcode;
       p_store_local:{                                 // come pcodeStoreLocal::exec
 		const localpcode& l=static_cast<const localpcode&>(ppp);
 		int pos=l.getPos(),nome=l.getIntValue();
-		if (pos>=0 && pos<context->dimensione() && context->nomeSlot(pos)==nome) context->storeSlot(pos,stack[sp]);
+		if (context->slotDichiarato(pos,nome)) context->storeSlot(pos,stack[sp]);
 		else context->store(nome,stack[sp]);
 	  }
 	  goto endpcode;
@@ -1077,6 +1148,9 @@ protected:
   contextObj* ctx;
   pcodeProgram& prg;
   procParm* prm;
+  // il layout del frame (parametri, poi i var del corpo in ordine di testo), condiviso da tutte
+  // le chiamate e dalle copie della funzione nei metodi; costruito in makeProcOrFunc
+  shared_ptr<layout> forma;
 public:
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
@@ -1085,7 +1159,9 @@ public:
   procObj*& operator=(procObj*&) = delete;
   procObj(procObj&) = delete;
   //
-  procParm* getParm() const {return prm;}               // la lista dei parametri, per risalire alla firma della func
+  procParm* getParm() const {return prm;}
+  void setLayout(shared_ptr<layout> l) {forma=std::move(l);}
+  const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
   contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
   //
   virtual void trace(Tracer& t) override {t(prm);t(ctx);}
@@ -1180,6 +1256,7 @@ void procObj::call(int parmCnt, interp& interpreter) {
   // setta l'interprete allo stato della procedura
   procVars* vars=mkVars();                        // crea il nuovo ambiente delle variabili che ha come contesto di base il modulo dove è stata definita la procedura 
   vars->lock();
+  if (forma) vars->prepara(forma.get());          // il frame nasce con tutti gli slot del layout, da dichiarare
   // ^--- func/proc shared_ptr<contextObj> vars=make_shared<contextObj>(*ctx); // crea il nuovo ambiente delle variabili che ha come contesto di base il modulo dove è stata definita la procedura
   // prg e contesto vanno settati prima di initParms, perché initParms può dover
   // valutare le espressioni dei parametri con valore di default
@@ -1210,7 +1287,7 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
 	if (j<parmCnt) {
-	  vars->add(p,tp,i.stack[sp+j]);                 // parametro passato: valore posizionale dallo stack
+	  vars->dichiaraParametro(j,p,tp,i.stack[sp+j]);                 // parametro passato: valore posizionale dallo stack
 	} else {
 	  // parametro non passato: se ha un default lo valuta, altrimenti nil
 	  pair<int,int> d=getDefaultExp(p);
@@ -1224,9 +1301,9 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 		i.sp--;
 		i.pc=retPc;
 		i.stop=false;
-		vars->add(p,tp,v);
+		vars->dichiaraParametro(j,p,tp,v);
 	  } else {
-		vars->add(p,tp,static_cast<obj*>(theNil));
+		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
 	  }
 	}
   }
@@ -1368,14 +1445,14 @@ void methFuncVars::reclaim(){
 
 class unboundMethObj: public procObj {
 public:
-  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;ctx=p->ctx;}
+  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;ctx=p->ctx;}
   virtual string print() const {return "<unbound methp "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound method ... ");}
 };
 
 class unboundMethFuncObj: public funcObj {
 public:
-  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;ctx=f->ctx;}
+  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;ctx=f->ctx;}
   virtual string print() const {return "<unbound methf "+result_type->print()+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
@@ -1391,7 +1468,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<procObj*>(orig));t(inst);procObj::trace(t);}
   //
-  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
+  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -1408,7 +1485,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methf "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -1983,7 +2060,7 @@ void pcodeStore::exec(interp& interpreter) const {
 // troverebbero lo stesso slot (i nomi sono unici per livello e ogni contesto cerca
 // prima al proprio livello): leggerlo per posizione da' lo stesso risultato
 static inline bool slotDelNome(const contextObj* c,int pos,int intern){
-  return pos>=0 && pos<c->dimensione() && c->nomeSlot(pos)==intern;
+  return c->slotDichiarato(pos,intern);
 }
 
 void pcodeLoadLocal::exec(interp& interpreter) const {
@@ -2391,12 +2468,26 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	ft->setRetType(resultType);
     interpreter.context->add(value,ft,f);      
   }
-  // --- salta il codice della procedura
+  // --- salta il codice della procedura, costruendo intanto il layout del frame:
+  // i parametri nell'ordine della firma, poi i nomi dei var del corpo nell'ordine del testo
+  // (il corpo non contiene altre func/proc/class, quindi il primo END* e' il suo)
+  procObj* po=p!=nullptr?p:static_cast<procObj*>(f);
+  procParm* pp=po->getParm();
+  shared_ptr<layout> l=make_shared<layout>();
+  auto aggiungiNome=[&l](int intern){
+	if (l->posizioni.emplace(intern,(int)l->nomi.size()).second) l->nomi.push_back(intern);
+  };
+  for(int q=0;q<pp->numParametri();q++) aggiungiNome(pp->nomeSlot(q));
   pc=interpreter.pc;
   //cout << "cerca fine proc " << pc << endl;
-  int c=interpreter.prg->get(pc++).getCode();
-  while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT)
-	c=interpreter.prg->get(pc++).getCode();
+  const pcode* pcd=&interpreter.prg->get(pc++);
+  int c=pcd->getCode();
+  while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
+	if (c==P_VAR || c==P_VAR_STORE) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due
+	pcd=&interpreter.prg->get(pc++);
+	c=pcd->getCode();
+  }
+  po->setLayout(l);
   interpreter.pc=pc-1;
   //cout << "finita dichiarazione: " << p->print() << endl;
 }
@@ -2713,6 +2804,7 @@ void releaseSysObjs(){
   theBoolType=nullptr;
   theFloatType=nullptr;
   theFloatSonda=nullptr;
+  theUninit=nullptr;
   theBuiltIn=nullptr;
   //
   c_1=nullptr;
