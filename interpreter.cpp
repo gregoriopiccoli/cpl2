@@ -749,7 +749,7 @@ public:
   //
   // il valore che fallisce il check di tipo: il nome in mezzo al messaggio per
   // dire dove e' successo, e la consegna come fa il container dei builtin col
-  // "name not found": messaggio su stdout e poi l'eccezione
+  // "name not found": l'eccezione, che main stampa con modulo e riga
   // inline: senza --typecheck/-c costa solo il test dell'opzione, la verifica vera e' fuori linea
   void checkTipo(int intern,const obj* tipo,const obj* valore) const {
 	if (tipocheckOpzione) checkTipoLento(intern,tipo,valore);
@@ -757,7 +757,6 @@ public:
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
 	if (!tipoCompatibile(tipo,valore)) {
 	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+tipo->print();
-	  cout << err << endl;
 	  throw domain_error(err);
 	}
   }
@@ -831,7 +830,6 @@ public:
 	obj* o=loadDirect(intern);
 	if (o!=nullptr) return o;
 	string err=theStringIntern.get(intern)+" name not found";
-	cout << err << endl;
 	throw out_of_range(err);
   }
   virtual void store(int intern, obj* value) override {
@@ -840,7 +838,6 @@ public:
 	  setSlot(pos,value);                                 // i builtin non controllano il tipo, come prima
 	} else {
 	  string err=theStringIntern.get(intern)+" name not found";
-	  cout << err << endl;
 	  throw out_of_range(err);
 	}
   }
@@ -859,6 +856,11 @@ class procContextObj : public contextObj {
 // --- il sistema ---
 
 int pcodeProgram::loadPcd(string fn){
+  {                                                       // nome di partenza: il file senza percorso ne' .pcd
+	size_t b=fn.find_last_of('/');
+	nome=b==string::npos?fn:fn.substr(b+1);
+	if (nome.size()>4 && nome.compare(nome.size()-4,4,".pcd")==0) nome.resize(nome.size()-4);
+  }
   ifstream pcd(fn);
   if (pcd.good()) {
 	char line[2000];
@@ -974,6 +976,28 @@ string sys::modulePathFor(const string& name, const string& baseDir) const {
 
 //#define PRINT_PCODE_EXECUTION
 
+// dove e' avvenuto l'errore a runtime: la registra il run() piu' interno attraversato
+// dall'eccezione (il primo, gli altri la trovano presa); main la usa per il messaggio
+struct posizioneErrore {
+  const pcodeProgram* prg=nullptr;
+  int pc=0;
+  bool presa=false;
+  void registra(const pcodeProgram* p,int c){if (!presa) {prg=p;pc=c;presa=true;}}
+  // la riga del sorgente: il primo LINE a ritroso da pc, 0 se non c'e'
+  int riga() const {
+	if (prg==nullptr) return 0;
+	for(int i=min(pc,prg->size()-1);i>=0;i--)
+	  if ((*prg)[i].getCode()==P_LINE) return (*prg)[i].getIntValue();
+	return 0;
+  }
+  // "<modulo>:<riga>: " oppure "<modulo>: " (riga sconosciuta); vuoto senza posizione
+  string prefisso() const {
+	if (prg==nullptr) return "";
+	int r=riga();
+	return prg->nome+(r>0?":"+to_string(r):"")+": ";
+  }
+} thePosizioneErrore;
+
 class interp {
 protected:
   // questo si può eliminare rendendo interp un oggetto GCed
@@ -1005,7 +1029,18 @@ public:
   
 #define RUN_WITH_SWITCH
 
+  // il run() piu' interno attraversato da un errore ne registra la posizione: qui prg e pc sono
+  // ancora quelli dell'istruzione che ha fallito (pc si incrementa dopo l'esecuzione). Il try sta
+  // fuori dal ciclo, in una funzione a parte: dentro il ciclo cambiava il codice generato (misurato)
   void run() {
+	try {
+	  ciclo();
+	} catch (...) {
+	  thePosizioneErrore.registra(prg,pc);
+	  throw;
+	}
+  }
+  __attribute__((noinline)) void ciclo() {
 #ifdef RUN_WITH_SWITCH
     static void* pcodejump[256];
     static bool initPcodeJumps=true;
@@ -1099,6 +1134,7 @@ moduleObj* sys::loadModule(string name) {
     delete prg;
     return nullptr;
   }
+  prg->nome = name;                                       // per i messaggi d'errore: il nome del modulo
   moduleObj* ctx = new moduleObj(name,prg);
   ctx->lock();
   modules[name] = ctx;
@@ -1428,7 +1464,6 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
   int pnp=numParametri();
   auto errore=[chiamato](const string& msg){
 	string err=msg+" calling "+theStringIntern.get(chiamato);
-	cout << err << endl;
 	throw domain_error(err);
   };
   // da dove arriva il valore di ogni parametro: nullptr = non passato (default o nil)
@@ -1720,7 +1755,6 @@ void classObj::expandBaseClasses(){
   // - lo stesso nome che arriva per due strade dalla stessa definizione (ereditarieta' a diamante) non e' un conflitto
   auto errore=[this](const string& msg){
 	string err="class "+getName()+": "+msg;
-	cout << err << endl;
 	throw domain_error(err);
   };
   // L'origine di un metodo e' il procObj stesso: addBaseClass/expand copiano il puntatore, quindi lo stesso
@@ -1788,7 +1822,6 @@ void classObj::checkNomiBloccati(){
 	for(auto& [k,c]:d->bloccati) bloccati.emplace(k,c);
   auto errore=[this](const string& msg){
 	string err="class "+getName()+": "+msg;
-	cout << err << endl;
 	throw domain_error(err);
   };
   // si controlla in ordine di posizione dei membri, per un messaggio deterministico
@@ -1848,7 +1881,6 @@ obj* instanceObj::load(int intern) {
   // l'istanza non fa piu' parte della catena dei metodi (ci pensano methVars/methFuncVars):
   // qui si arriva solo da obj.nome, e un nome che non e' dell'istanza e' un errore
   string err="name '"+theStringIntern.get(intern)+"' not found in istance of class "+theClass->getName();
-  cout << err << endl;
   throw out_of_range(err);
 }
 
@@ -1865,7 +1897,6 @@ bool instanceObj::storeDirect(int intern, obj* value){
 void instanceObj::store(int intern, obj* value){
   if (storeDirect(intern,value)) return;
   string err="name '"+theStringIntern.get(intern)+"' not found in istance of class "+theClass->getName();
-  cout << err << endl;
   throw out_of_range(err);
 }
 
@@ -2342,7 +2373,6 @@ void pcodeCallNamed::exec(interp& interpreter) const {
   procObj* p=dynamic_cast<procObj*>(interpreter.stack[interpreter.sp-n]);
   if (p==nullptr) {
 	string err="named parameters are allowed only calling proc, func or methods";
-	cout << err << endl;
 	throw domain_error(err);
   }
   p->callPerNome(n,interpreter);
@@ -2413,7 +2443,6 @@ void pcodeCase::exec(interp& interpreter) const {
 // for: fine e passo restano sullo stack per tutto il ciclo, la variabile sta nel contesto
 // corrente e viene riletta a ogni giro. Gli errori come checkTipo: messaggio e poi l'eccezione.
 static void forErrore(const string& err){
-  cout << err << endl;
   throw domain_error(err);
 }
 
@@ -2693,13 +2722,14 @@ void pcodeLine::exec(interp& interpreter) const {
 }
 
 void pcodeNotImpl::exec(interp& interpreter) const {
-  cout << "pcode:" << code << " " << pcodetxt[code] << " value:" << value << " not impl!" << endl;
-  throw domain_error("pcode not implemented");
+  // il dettaglio sta nel messaggio: main lo stampa con modulo e riga
+  string v=value;
+  throw domain_error("pcode not implemented: "+string(pcodetxt[code])+(v.empty()?"":" "+v)+" (pcode "+to_string(code)+")");
 }
 
 void pcodeToDo::exec(interp& interpreter) const {
-  cout << "ToDo: " << value << " (not yet implemented!)" << endl;
-  throw domain_error("program not implemented");
+  string v=value;
+  throw domain_error("program not implemented: ToDo "+v);
 }
 
 // il tipo puo' cambiare un valore assegnato? adattaTipo cambia solo gli int e solo in base al
@@ -3183,10 +3213,21 @@ int main(int argc, char** argv){
   } else {
     // D2: la derivazione resta qui, una volta sola, cosi' la tabella del bench mostra
     // il percorso realmente caricato e non quello digitato.
-    if (!benchOpzione)
-      rc=runModule(pcodePathFor(percorsi[0]));
-    else 
-      rc=benchPcd(pcodePathFor(percorsi[0]));
+    // un errore a runtime: una riga su stderr con modulo e riga, exit 1 (stdout resta al programma)
+    try {
+      if (!benchOpzione)
+        rc=runModule(pcodePathFor(percorsi[0]));
+      else 
+        rc=benchPcd(pcodePathFor(percorsi[0]));
+    } catch (const std::exception& e) {
+      cout.flush();
+      cerr << thePosizioneErrore.prefisso() << e.what() << endl;
+      rc=1;
+    } catch (...) {
+      cout.flush();
+      cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
+      rc=1;
+    }
   }
   if (gcOpzione) {
     cout << "--- status on exit ---\n";  

@@ -1,0 +1,39 @@
+/*
+
+   errori a runtime con modulo e riga: ogni caso termina il programma con una riga su stderr
+   "<modulo>:<riga>: <messaggio>" e exit 1, lo stdout resta all'output del programma. Test di
+   sola compilazione (nessun .out accanto): la verifica resta a mano, un caso alla volta (gli
+   altri commentati), con ./interpreter --typecheck test/errori_posizione.pcd. Il modulo si
+   chiama come il file: errori_posizione. L'errore in un modulo importato riporta il nome del
+   modulo importato e la riga nel suo sorgente.
+
+*/
+
+-- 1. nome inesistente nel programma principale
+? y                                   // errori_posizione:13: y name not found
+
+-- 2. dentro una funzione: la riga dell'istruzione nella funzione, non della chiamata
+func int f()
+  result := 1 + nil                   // errori_posizione:17: integer + with a non integer
+end
+? f()
+
+-- 3. binding dei parametri: la riga della chiamata
+proc p(int a, int b)
+end
+p(1,2,3)                              // errori_posizione:24: too many parameters calling ...
+
+-- 4. dopo il ritorno da una chiamata: la riga del chiamante
+func int g()
+  result := 1
+end
+? g() + nil                           // errori_posizione:30: integer + with a non integer
+
+-- 5. default di un parametro: la riga della dichiarazione
+proc d(int a := 1 + nil)              // errori_posizione:33: integer + with a non integer
+end
+d()
+
+-- 6. controllo di tipo con --typecheck: stdout contiene solo 1
+? 1
+var int x := "a"                      // errori_posizione:39: x: il valore a non e' compatibile con il tipo int

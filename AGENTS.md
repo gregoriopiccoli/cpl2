@@ -143,6 +143,18 @@ without running or measuring anything.
 `return r?0:1`, so `-b` exits **1** on a successful measurement and **0** on an unloadable
 file — the inverse of what `interpreter-cli` requires. Fixing it is a separate change.
 
+**Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
+**stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),
+then exit **1** (also with `--bench`); stdout keeps only what the program printed. Throw sites
+must **not** print (no `cout << err` before a `throw`). The position is recorded by the
+innermost `interp::run()` the exception crosses (`try` around `ciclo()`, the `noinline` loop:
+a `try` inside the loop made `fib(32)` ~2.5% slower), in `thePosizioneErrore` (first one wins):
+`prg`+`pc` of the failing instruction, line = first `LINE` going back from `pc`, module =
+`pcodeProgram::nome` (set by `sys::loadModule`). So an error in a body reports the line in the
+body, a parameter-binding error the line of the call (the call guard has already restored the
+caller's `pc`), an error after a call returns the caller's line — that is why
+`currentSourceLine` is not used.
+
 Debug switches in `interpreter.cpp`:
 - `#define PRINT_PCODE_EXECUTION` — per-instruction `pc / sp / obj` trace. Start here.
 - `#define RUN_WITH_SWITCH` — misnamed. When defined, `run()` uses a computed-goto fast path for
@@ -240,7 +252,7 @@ Debug switches in `interpreter.cpp`:
   recursion, use before declaration). `ref ::= ID`, `dottedid ::= ID`, the `for` test and
   `aexpr ::= ID ASSIGN expr` use them; `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name.
   `importid` carries its last component (`%type importid {char*}`). Old `.pcd` files still
-  run unchanged; a new `.pcd` on an old interpreter stops on `not impl!`.
+  run unchanged; a new `.pcd` on an old interpreter stops on `pcode not implemented`.
 - `LOAD_MODULE`/`STORE_MODULE` use the module slot only through
   `contextObj::moduloPerPosizione`, which returns the module when **all** hold: the frame is
   not a method's (`frameDiMetodo`, set by `methVars`/`methFuncVars`: there an instance field
@@ -320,7 +332,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 ## Don't assume a construct runs
 
 Only 87 of the 122 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
-to `pcodeNotImpl`, which prints `not impl!` and throws `domain_error`. These compile without
+to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
 and types (except the `float` type, `FLOAT_TYPE`, and float constants, which run),
@@ -374,7 +386,7 @@ matches the direction (step 0 is an error), stores the start in `i` and leaves e
 stack. The loop is `LABEL Ltest`, `LOAD i`, `FOR_TEST Lend` (pops the value, jumps out once it is
 past the end in the step's direction), body, `FOR_NEXT i` (`i:=i+step`), `GOTO Ltest`, `LABEL Lend`,
 `POP`, `POP`. `i` is re-read every iteration, so assigning it in the body affects the loop; after the
-loop it holds the first value past the end. Errors print on stdout and throw `domain_error`. Any
+loop it holds the first value past the end. Errors throw `domain_error` (reported as below). Any
 future statement that leaves a loop early (`break`, `return`) must pop end and step itself.
 
 `for each` runs on arrays, dicts and tuples (`for each v[,k] in x [with cond]`). The collection is

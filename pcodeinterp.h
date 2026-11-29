@@ -642,6 +642,7 @@ protected:
   vector<pcode*> prg;    // i pcode che costituiscono il programma
   vector<int> labelPos;  // la posizione delle label nel pcode, per effettuare i salti
 public:
+  string nome;           // il nome del modulo, per i messaggi d'errore (loadPcd: il file; loadModule: il modulo)
   virtual ~pcodeProgram(){release();}
   void add(pcode* p){
 	prg.push_back(p);
