@@ -22,6 +22,9 @@
     14. compilazione con le informazioni degli import
     15. nuova struttura dei contesti: vettore di valori + layout condiviso
     16. local e const: regole di accesso e di assegnazione
+    17. nomi bloccati: un nome, un solo significato nella gerarchia
+    18. override obbligatorio
+    19. implements nelle classi: sostituibilita' dichiarata
 
    ========================================================================================== */
 
@@ -886,4 +889,556 @@
      la sintassi attuale?
    - il pcode CONST attuale sparisce (sostituito da CONST_STORE); LOCAL va tolto dalla
      grammatica (attributo solo a compile time)?
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   17. NOMI BLOCCATI: UN NOME, UN SOLO SIGNIFICATO NELLA GERARCHIA
+
+   17.1 l'idea
+
+   Ogni classe esegue una specie di "import" dei nomi di modulo che usa: li lega nel
+   proprio dizionario e se li porta dietro. Una derivata NON PUO' riusare un nome bloccato
+   da un antenato: dichiararlo e' un errore.
+
+   La regola lessicale (sezione 4) risolve l'ambiguita' tra lettura dinamica e lettura
+   lessicale scegliendo una delle due; il blocco fa di piu': la ELIMINA. In un programma
+   accettato le due letture danno sempre lo stesso risultato, quindi chi programma non
+   deve nemmeno sapere quale regola segue il linguaggio: non puo' costruire qualcosa dal
+   comportamento ambiguo. La regola lessicale resta come scelta di implementazione (accessi
+   classificati, array posizionali, sezioni 12 e 15), con l'unica eccezione dei builtin
+   (17.3).
+
+   Precedente: C# vieta a una variabile locale di coprire un nome dello scope che la
+   racchiude (CS0136), per togliere l'ambiguita' invece di stabilire chi vince.
+
+   -- modulo m1
+   var int limite := 10
+   class B
+     func bool ok(int v) return v<limite end    -- B blocca limite (m1.limite)
+   end
+
+   -- modulo m2
+   import m1
+   class D(m1.B)
+     var int limite := 99                       -- KO alla creazione di D:
+   end                                          -- "limite" e' bloccato da m1.B (ok, riga 3)
+
+   17.2 la regola
+
+   In una gerarchia un nome nudo ha un solo significato, tranne i builtin. Una classe non
+   puo' dichiarare un nome che un antenato ha bloccato. Un antenato blocca:
+     a. ogni nome di modulo usato nei suoi metodi (anche nelle funzioni al volo scritte
+        dentro i metodi), local o no
+     b. ogni nome di modulo prenotato esplicitamente (17.5)
+     c. ogni proprio membro local
+   Ridefinire un membro NON local di un antenato resta un override (sezione 5).
+
+   I nomi bloccati si accumulano scendendo: D blocca i propri piu' quelli di tutti gli
+   antenati. Con l'eredita' multipla (class D(B1, B2)) si uniscono quelli di tutte le basi.
+
+   Le due direzioni della sezione 2 diventano entrambe errori visibili invece di catture
+   silenziose:
+   - 2.1 (verso il basso): la derivata dichiara un nome bloccato dalla base -> errore
+   - 2.2 (verso l'alto): D usa m2.soglia, quindi blocca soglia; se una nuova versione di
+     m1.B aggiunge un membro soglia, la creazione di D da' errore
+   L'avviso della sezione 6 ("nome legato a MODULE che esiste anche in un antenato")
+   diventa quindi un errore, e la questione 11.2 e' chiusa.
+
+   17.3 eccezione: i builtin si possono ridefinire
+
+   L'insieme dei builtin cresce con il linguaggio: se fossero bloccati, ogni nuovo builtin
+   romperebbe tutte le classi che hanno gia' un membro con quel nome.
+
+   class B                                      -- m1
+     func int n(str s) return len(s) end        -- builtin len: NON bloccato
+   end
+   class D(m1.B)                                -- m2
+     func int len() return 0 end                -- permesso
+   end
+   -- in B.n() len resta il builtin (lettura lessicale), nei metodi di D e' D.len
+
+   Conseguenza: la regola lessicale va comunque scritta nella definizione del linguaggio,
+   almeno per i builtin. Prezzo accettabile: i builtin sono noti a tutti.
+   Un modulo che dichiara un proprio len lo trasforma in un nome di modulo come gli altri,
+   quindi bloccato.
+
+   17.4 local
+
+   Un nome local di m1 si usa solo nel contesto di m1: una derivata in un altro modulo non
+   puo' leggerlo (sezione 16.1) e, se un antenato lo blocca, non puo' nemmeno dichiararne
+   uno proprio.
+
+   Nomi local di MODULO: se un metodo di B usa una var local di m1, il nome e' bloccato
+   come gli altri. Questo non contraddice la 16.1, perche' i due meccanismi sono separati:
+   - l'hash dell'interfaccia (sezione 14) decide se le ottimizzazioni sono valide: i local
+     restano FUORI, rinominare un local non costringe a riottimizzare chi importa
+   - la tabella dei nomi bloccati viaggia con la classe e si controlla alla creazione della
+     derivata (17.6), non tramite l'hash
+   Rinominare un local di m1 puo' al massimo far comparire un conflitto alla creazione di
+   D: e' l'errore visibile del blocco, non una cattura. Il messaggio rivela il nome
+   privato, ma e' lo stesso nome che l'autore di D ha appena scritto.
+
+   Membri local di CLASSE: senza il blocco sarebbero catturabili, perche' MEMBER si risolve
+   per nome sull'istanza (sezione 5):
+
+   class B                                      -- m1
+     var int segreto := 42 local
+     func int usa() return segreto end          -- MEMBER: polimorfico
+   end
+   class D(m1.B)                                -- m2: l'autore non sa di segreto
+     var int segreto := 0                       -- senza blocco: D().usa() leggerebbe 0
+   end                                          -- con il blocco: KO alla creazione di D
+
+   Alternativa scartata: slot separati come private in Java/C++ (segreto di B e segreto di
+   D sono due campi distinti). Funziona, ma lo stesso nome avrebbe due significati nella
+   gerarchia: proprio l'ambiguita' che il blocco vuole togliere.
+
+   17.5 prenotazione esplicita: mitigare il fragile base class problem
+
+   Con il blocco automatico ogni nome di modulo che una base comincia a usare in una nuova
+   versione puo' rompere le derivate esistenti (errore visibile, ma pur sempre una
+   rottura). L'autore della base puo' PRENOTARE in anticipo i nomi che prevede di usare:
+   diventano bloccati da subito, e chi deriva non li puo' scegliere.
+
+   class B
+     uses soglia, formatta                      -- sintassi da decidere (17.7)
+     func bool ok(int v) return v<limite end
+   end
+   -- bloccati: limite (automatico), soglia e formatta (prenotati)
+
+   - la prenotazione automatica e quella esplicita producono la stessa tabella: l'esplicita
+     aggiunge solo nomi non (ancora) usati
+   - si possono prenotare solo nomi che ESISTONO gia' nel modulo: altrimenti un errore di
+     battitura nella prenotazione passerebbe inosservato
+   - mitiga, non risolve: richiede che l'autore della base preveda i nomi futuri. Funziona
+     per un'evoluzione pianificata, non in generale. Nel caso non previsto resta l'errore
+     visibile alla creazione della derivata, che e' comunque preferibile alla cattura
+
+   17.6 implementazione
+
+   La tabella dei nomi bloccati
+   - per ogni nome: categoria (modulo, prenotato, membro local), classe che lo blocca,
+     metodo e riga del primo uso (dal LINE n del p-code), per un messaggio d'errore che
+     dica QUALE antenato blocca il nome e PERCHE'
+   - sta nel layout della classe (sezione 15), accanto alla mappa nome -> posizione
+   - e' prodotta dal compilatore insieme alla risoluzione dei nomi (backpatching, sezione
+     8): a fine classe si sa quali nomi sono finiti in MODULE
+   - va emessa nel .pcd con la definizione della classe, come l'elenco dei nomi presunti
+     ereditati (questione 11.5: stesso veicolo)
+
+   Il legame e' per RIFERIMENTO (lo slot del modulo), non per valore:
+   - un assegnamento successivo alla variabile di modulo (limite := 20) deve essere visto
+     dai metodi della classe
+   - con l'hoisting (sezione 7) la classe puo' essere creata prima che la variabile sia
+     inizializzata: copiando il valore si congelerebbe la sentinella "non inizializzata"
+   Solo per const e funzioni il valore si puo' copiare (base per l'inlining al
+   congelamento).
+
+   Dove si controlla
+   - alla creazione della classe (P_CLASS), quando le basi sono caricate: nello stesso
+     passaggio in cui si verificano i nomi presunti ereditati (sezione 6). Questi ultimi
+     saltano i nomi bloccati degli antenati che non sono membri (sono legami di modulo) e i
+     membri local
+   - gia' a compile time quando l'interfaccia della base e' disponibile (sezione 14); per
+     i local della base serve anche la sua tabella dei nomi bloccati, che va quindi
+     pubblicata nel .pcd accanto all'interfaccia ma FUORI dal suo hash
+   - al congelamento (sezione 10) l'analisi whole program trova tutti i conflitti
+
+   17.7 questioni aperte
+
+   - sintassi della prenotazione: import dentro la classe e' naturale ma import oggi carica
+     moduli; alternative: uses, reserve, o un attributo sulla classe
+   - nessuna via di fuga: se il nome bloccato fa parte dell'interfaccia pubblica di D,
+     rinominarlo rompe i chiamanti di D. Ogni via di fuga reintrodurrebbe l'ambiguita':
+     si accetta
+   - i nomi creati da import (q1) usati nei metodi: bloccati come gli altri nomi di modulo
+     (proposta)
+   - un caso che il blocco NON copre: la base aggiunge un membro non local con lo stesso
+     nome di un membro gia' presente nella derivata -> override involontario. Non e'
+     un'ambiguita' tra le due letture ma resta un fragile base class problem; la soluzione
+     nota e' una parola chiave override obbligatoria (C#, Kotlin, Swift), da valutare a
+     parte
+   - prenotazione di nomi non ancora esistenti nel modulo: vietata (17.5) o permessa con
+     un avviso?
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   18. OVERRIDE OBBLIGATORIO
+
+   18.1 il problema: l'override involontario
+
+   E' una delle forme del fragile base class problem: la base aggiunge, in una nuova
+   versione, un metodo con lo stesso nome di uno che la derivata aveva gia' per conto suo.
+   Il metodo della derivata diventa un override senza che nessuno l'abbia deciso, e la base
+   lo chiama credendo di chiamare il proprio. La sezione 17 non lo copre: non e'
+   un'ambiguita' tra lettura dinamica e lettura lessicale, e' un override che nessuno ha
+   voluto.
+
+   Come lo affrontano altri linguaggi:
+   - C++ (override, C++11) e Java (@Override): facoltativo, controlla solo i metodi
+     annotati. Un metodo NON annotato che diventa un override per caso non e' segnalato
+   - C# e Delphi: virtual nella base e override nella derivata obbligatori; un metodo con lo
+     stesso nome senza override NASCONDE quello della base (avviso, zittito da new /
+     reintroduce): la base continua a chiamare la propria versione
+   - Kotlin, Swift, Scala: override obbligatorio, la mancanza e' un errore
+
+   Scelta: override OBBLIGATORIO, la mancanza e' un ERRORE (Kotlin/Swift). Il nascondere di
+   C# e' scartato: il codice di B chiamerebbe B.m, quello di D chiamerebbe D.m, cioe' lo
+   stesso nome con due significati nella gerarchia, quello che la sezione 17 vieta.
+
+   18.2 la regola: una sola forma ammessa per ogni nome
+
+   Con la sezione 17, per ogni nome che D dichiara resta UNA SOLA forma ammessa:
+
+     il nome in un antenato e'...     in D senza override     in D con override
+     bloccato (17)                    errore                  errore
+     membro non local                 errore (manca override) override
+     assente                          membro nuovo            errore (override di niente)
+
+   - "manca override": l'override involontario. Se B aggiunge m e D aveva gia' un suo m,
+     la creazione di D da' errore: come nella sezione 17, errore visibile invece di un
+     comportamento diverso in silenzio
+   - "override di niente": il caso opposto. B rinomina o toglie m, e l'override di D
+     diventerebbe un metodo nuovo che la base non chiama piu' (codice morto senza nessun
+     segnale). E' l'unica meta' che @Override di Java copre
+
+   class Forma                                    -- m1
+     func float area() return 0.0 end
+     func str descrivi() return "area " + area() end
+   end
+   class Quadrato(m1.Forma)                       -- m2
+     var float lato := 2.0
+     func float area() override return lato*lato end   -- ok
+     func float perimetro() return 4*lato end          -- ok: nome nuovo
+     func str descrivi() return "quadrato" end         -- KO: manca override
+     func float volume() override return 0.0 end       -- KO: Forma non ha volume
+   end
+
+   (gli esempi delle sezioni 5 e 12.3 vanno letti con override sui metodi ridefiniti)
+
+   La tabella riguarda i metodi. Per un campo ereditato l'unica forma ammessa e' redef, per
+   restringerne il tipo (18.4); var e override sono errori.
+
+   18.3 sintassi
+
+   I modificatori di un metodo stanno dopo la firma, e abstract prende il posto del corpo:
+
+     funcdecl ::= funcname procparlist impl local observer EOL stm_list END.
+     funcdecl ::= funcname procparlist impl local ABSTRACT.
+
+   override va nella stessa posizione:  func float area() override
+
+     override ::= .
+     override ::= OVERRIDE.
+
+   piu' il token "override" in getTokenCodeFromString (parser.c). Diversamente da P_LOCAL e
+   P_CONST (emessi senza operando, il problema della sezione 16.0), NESSUN pcode a
+   runtime: e' un attributo del membro nella definizione della classe (nel layout, sezione
+   15), come local.
+
+   18.4 i campi: non si ridichiarano, si possono restringere con redef
+
+   override vale solo per func e proc. Un campo ereditato non si ridichiara con var, ne'
+   con override ne' senza: errore. Il corpo della classe gira alla creazione dell'istanza
+   (16.2), dopo quello della base: per cambiare il valore iniziale basta ASSEGNARE il campo
+   nel corpo di D.
+
+   class B                                        -- m1
+     var int limite := 10
+   end
+   class D(m1.B)                                  -- m2
+     limite := 99                                 -- ok: assegnamento al campo ereditato
+     var int limite := 99                         -- KO: campo ridichiarato
+   end
+
+   Se m2 ha anche una variabile di modulo limite, l'assegnamento nudo in D e' gia' un errore
+   per la sezione 17 (D userebbe un nome di modulo che e' membro di un antenato): serve la
+   qualificazione del membro (questione 11.1).
+
+   Restringere il tipo: redef. Una derivata puo' specializzare un campo ereditato con un
+   tipo piu' stretto (attributo covariante, come in Eiffel). Stesso significato di redef in
+   typedhole.cpl: restringere il tipo dichiarato di un nome gia' esistente.
+
+   class document; end
+   class documentOfItems(document); end
+   class a
+     var document d
+     proc imposta(document x) d := x end
+   end
+   class b(a)
+     redef documentOfItems d                      -- stesso slot, tipo piu' stretto
+   end
+
+   - non e' un campo nuovo: e' lo STESSO slot, quindi il nome mantiene un solo significato
+     (sezione 17)
+   - il tipo nuovo sta nel layout di b (sezione 15, tipo per posizione)
+   - le letture sono sempre sicure (chi si aspetta un document riceve un documentOfItems)
+   - le scritture si controllano contro il tipo del layout della classe dell'istanza, con
+     --typecheck, in contextObj::store: anche quella fatta dal codice di a su un'istanza
+     di b. b().imposta(document()) e' un errore di tipo a runtime; il checker statico,
+     che leggendo a non puo' sapere della restrizione, da' "non so"
+   - b non e' sostituibile ad a dove a scrive d: e' una scelta consapevole (18.5)
+
+   Problema dell'inizializzazione: il corpo di a gira prima di quello di b. Con
+   var document d := document() in a e --typecheck attivo, la creazione di b() fallirebbe
+   allo store di a. Vedi le questioni aperte (18.9).
+
+   18.5 firma: il metodo si identifica dal nome
+
+   Un metodo si identifica dal NOME, non dalla firma: niente overload, e l'override non deve
+   rispettare il principio di sostituzione di Liskov. Una derivata puo' specializzare i
+   parametri (covarianza, come in Eiffel) o cambiarne il numero.
+
+   Alla creazione della classe si controlla una cosa sola:
+   - una volta proc sempre proc: una proc non ridefinisce una func, ne' viceversa
+
+   Non si controllano:
+   - il numero dei parametri
+   - i tipi dei parametri e del risultato
+
+   class Animale
+     proc mangia(Cibo c) ... end
+   end
+   class Mucca(Animale)
+     proc mangia(Erba c) override ... end         -- ok: parametro piu' stretto
+     func int mangia(Erba c) override ... end     -- KO: era una proc
+   end
+
+   proc nutri(Animale a, Cibo c)
+     a.mangia(c)
+   end
+   nutri(Mucca(), Carne())                        -- errore di tipo all'ingresso di
+                                                  -- Mucca.mangia, con --typecheck
+
+   Gli errori arrivano a runtime con --typecheck: i controlli sui parametri all'ingresso
+   (checkTipo()) e sul risultato esistono gia'. Il checker statico, davanti a una chiamata
+   polimorfica che non puo' dimostrare, da' "non so" e lascia il controllo a runtime: e' la
+   tipizzazione graduale gia' in uso, senza parole chiave nuove (niente covariant alla Dart)
+   e senza regole di varianza.
+
+   Scelta di semplicita': le alternative sicure staticamente (generici alla Animale<F>,
+   tipi astratti alla Scala, Self che toglie il polimorfismo come Swift e Rust, eredita'
+   separata dal sottotipo come l'eredita' private del C++) costano molto di piu' nel
+   linguaggio.
+
+   18.6 abstract
+
+   Implementare un metodo abstract richiede override: il nome esiste nell'antenato, la
+   regola di 18.2 si applica cosi' com'e' (come Kotlin e C#). Inoltre:
+   - una classe con metodi abstract non implementati non si istanzia
+   - ridichiarare abstract un metodo concreto della base (override abstract): vietato per
+     ora
+
+   class Forma
+     func float area() abstract
+   end
+   class Cerchio(Forma)
+     var float r := 1.0
+     func float area() override return 3.14159*r*r end
+   end
+
+   18.7 eredita' multipla (risponde alla questione 11.4 per i metodi)
+
+   Se m e' un membro non local sia di B1 sia di B2:
+   - D lo ridefinisce con override: un solo override li copre entrambi (se m e' una proc in
+     una base e una func nell'altra, l'override e' impossibile: errore, 18.5)
+   - D non lo ridefinisce: errore di ambiguita' alla creazione di D
+   Niente "vince la prima base" alla Python: sarebbe un nome con due significati possibili.
+   Un campo presente in piu' basi e' sempre un errore (i campi non si ridichiarano, 18.4).
+
+   18.8 dove si controlla
+
+   - alla creazione della classe (P_CLASS), con le basi caricate: nello stesso passaggio
+     della verifica dei nomi presunti ereditati (sezione 6) e dei nomi bloccati (17). Una
+     sola scansione dei membri di D contro quelli degli antenati applica tutta la tabella
+     di 18.2, il controllo proc/func (18.5) e la validita' dei redef (18.4: il campo deve
+     esistere in un antenato e il tipo nuovo esserne un sottotipo)
+   - a compile time quando la base e' nello stesso modulo o la sua interfaccia e'
+     disponibile (sezione 14): l'interfaccia deve dire per ogni metodo se e' proc o func,
+     e per ogni campo il tipo dichiarato
+   - l'attributo override fa parte della definizione del membro ma NON dell'interfaccia
+     pubblicata: a chi importa interessa la firma, non come e' nata
+
+   18.9 questioni aperte
+
+   - inizializzazione di un campo ristretto con redef (18.4), due strade:
+     * verifica a fine costruzione: mentre girano i corpi delle classi lo slot si controlla
+       contro il tipo della classe che lo dichiara, a costruzione finita contro il tipo
+       stretto (il valore iniziale di a viene calcolato e poi sostituito)
+     * nessuna regola speciale: chi prevede derivate che restringono il campo lo lascia a
+       nil nella base (nil e' accettato da var document d)
+   - redef con valore iniziale (redef documentOfItems d := documentOfItems()): equivale a
+     un assegnamento nel corpo di b, o sostituisce l'inizializzatore di a?
+   - avviso alla creazione di b quando un metodo di un antenato SCRIVE un campo ristretto
+     (richiede una tabella dei campi scritti per classe, come quella dei nomi bloccati
+     della 17.6): utile o superfluo, visto che il checker da' comunque "non so"?
+   - CHIUSA: override per i membri delle interfacce (impl). Non serve: implements non
+     eredita nulla, quindi non c'e' niente da ridefinire (sezione 19)
+   - eredita' multipla: sintassi di inherited per scegliere la base (inherited(B1).m()?)
+   - override copre il lato della derivata. Il lato della base, cioe' quali metodi si
+     possono ridefinire (open/final, eventualmente con il confine del modulo come public/
+     open di Swift), appartiene alla fragilita' semantica (open recursion): da trattare a
+     parte
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   19. IMPLEMENTS NELLE CLASSI: SOSTITUIBILITA' DICHIARATA
+
+   19.1 stessa semantica di implements sulle funzioni
+
+   implements nelle classi ha la stessa semantica che ha sulle funzioni
+   (purefunctions.cpl 13): restringe i tipi in modo che la sostituzione sia verificabile
+   dal checker, ma non vincola l'implementazione.
+
+     func float manhattan(point x, point y) <distance> ...    -- funzione
+     class b <a> ... end                                       -- classe
+
+   class b <a> dichiara che b si puo' usare ovunque si usi un a, con le garanzie di a, ma
+   NON eredita nulla da a: ne' codice ne' campi. b deve esporre i membri di a e la sua
+   implementazione e' libera. Una classe qualunque fa da interfaccia: non serve un
+   costrutto interface separato.
+
+   Precedenti: Dart (ogni classe definisce un'interfaccia implicita, implements non
+   eredita nulla) e TypeScript (implements anche di una classe: controlla la forma).
+   Diversamente da Go, la conformita' e' DICHIARATA: conta la forma, ma vale solo per chi
+   la dichiara, e l'errore arriva sulla classe che sbaglia.
+
+   19.2 ereditarieta' e implements separano riuso e sottotipo
+
+                              class b(a)                     class b <a>
+     eredita codice e campi   si'                            no
+     sostituibilita'          NON garantita (18.5: nome,     GARANTITA e verificabile
+                              proc/func, il resto a runtime) dal checker
+     redef dei campi          si', tipo piu' stretto (18.4)  no
+     sezioni 17 e 18          si'                            no (non si eredita nulla)
+
+   E' la distinzione di Cook ("Inheritance is not subtyping", 1990) ottenuta senza un
+   costrutto nuovo: l'ereditarieta' serve a riusare codice e puo' specializzare in modo
+   non sostituibile (attributi e parametri covarianti); <a> e' la promessa di
+   sostituibilita'.
+
+   Le due cose si combinano: class b(a) <a> eredita da a E promette di restare
+   sostituibile. Per i membri ereditati da a valgono allora le regole strette di 19.3
+   invece di quelle permissive della 18.5. La stessa sottoclasse ha regole diverse secondo
+   che dichiari <a> o no: e' coerente, perche' la dichiarazione cambia la promessa.
+
+   19.3 cosa deve verificare <a>
+
+   Ogni membro non local di a, compresi quelli che a eredita dai suoi antenati, deve
+   esistere in b con queste regole.
+
+   Metodi (le regole di Liskov che la 18.5 non chiede all'ereditarieta'):
+   - stesso tipo di metodo: proc resta proc, func resta func
+   - stesso numero di parametri
+   - parametri uguali o piu' larghi (controvarianza): int in a, int|str o any in b
+   - parametri @ dello stesso tipo esatto (letti e scritti)
+   - risultato uguale o piu' stretto (covarianza): int|str in a, int in b; con i sottotipi
+     di typedhole.cpl anche positive al posto di int
+
+   Campi:
+   - un campo di a deve essere un campo di b (in cpl2 non ci sono getter che lo
+     sostituiscano)
+   - stesso tipo: un campo si legge e si scrive, quindi e' invariante. Per questo redef
+     (18.4) e' incompatibile con <a>: restringere un campo rompe la sostituibilita', che e'
+     proprio cio' che <a> promette
+
+   Leggi (gli invariant di a, gia' nella grammatica come classcmd):
+   - valgono anche per b
+   - il checker le usa come FATTI dentro il codice che riceve un a, come per distance
+     (purefunctions.cpl 13.3)
+   - stessi tre livelli di verifica: dimostrato, testato, runtime (purefunctions.cpl 13.4)
+
+   Effetti:
+   - un metodo di b puo' avere meno effetti di quello di a, mai di piu'
+     (purefunctions.cpl 13.3)
+
+   Test:
+   - un test scritto su a si applica a tutti gli implementatori conosciuti, compresi quelli
+     generati dall'LLM (purefunctions.cpl 13.7)
+
+   I membri local di a restano fuori: sono privati del modulo di a (16.1), chi implementa
+   da un altro modulo non potrebbe nemmeno conoscerli. (Dart li considera parte
+   dell'interfaccia anche se non implementabili, e la chiamata fallisce a runtime: e' il
+   caso da evitare.)
+
+   class Forma
+     func float area() abstract
+     invariant area()>=0
+   end
+   class Quadrato <Forma>                        -- non eredita nulla da Forma
+     var float lato := 1.0
+     func float area() return lato*lato end      -- niente override: non c'e' nulla da
+   end                                           -- ridefinire
+   class Strano <Forma>
+     func int area() return 1 end                -- ok solo se int e' sottotipo di float
+   end                                           -- (questione aperta 19.8)
+   class Sbagliato <Forma>
+     proc area() ... end                         -- KO: era una func
+   end
+
+   19.4 regole del tipo
+
+   - NOMINALE (come purefunctions.cpl 13.3): var Forma f := c() con c che ha la forma
+     giusta ma non dichiara <Forma> non e' accettato. Le leggi sono garantite solo per chi
+     le ha dichiarate
+   - EREDITATA: se d(b) e b <a>, anche d e' un a, e nei suoi override i membri di a
+     seguono le regole strette di 19.3
+   - TRANSITIVA sugli antenati di a: se a(z), allora b <a> e' anche uno z e deve esporne i
+     membri
+   - (b() is a) e' true; tipoIs() deve conoscere le conformita' dichiarate
+
+   19.5 il checker con la sola ereditarieta'
+
+   Con class b(a) senza <a>, assegnare un b a una variabile a e' accettato (b e' un a a
+   runtime, is lo conferma), ma sulle chiamate fatte tramite quella variabile il checker
+   da' "non so": la 18.5 permette a b di specializzare. Con <a> lo stesso codice diventa
+   dimostrabile.
+
+   proc stampa(Forma f)
+     ? f.area()           -- con Quadrato(Forma): "non so" sui tipi
+   end                    -- con Quadrato <Forma> o Quadrato(Forma) <Forma>: dimostrato
+
+   Chi vuole la verifica la chiede dichiarando la conformita'; chi non la vuole paga con un
+   "non so", non con un errore.
+
+   19.6 cosa NON si applica
+
+   - sezione 17 (nomi bloccati) e sezione 18 (override obbligatorio): il codice di a non
+     gira mai su un'istanza di b, non c'e' nulla da bloccare ne' da ridefinire. Questo
+     chiude la questione di 18.9 su override e impl
+   - con class b(p) <a> le sezioni 17 e 18 valgono solo verso p; un membro ereditato da p
+     puo' soddisfare anche l'interfaccia di a
+   - inherited in b non raggiunge a (non e' una base)
+
+   19.7 implementazione
+
+   - controllo alla creazione della classe (P_IMPLEMENTS), con a caricata: nello stesso
+     passaggio della sezione 6, della 17 e della 18
+   - a compile time quando l'interfaccia di a e' disponibile (sezione 14): l'interfaccia
+     deve pubblicare firme complete (parametri @ compresi), invarianti ed effetti
+   - una variabile a puo' contenere istanze di classi con layout del tutto diversi: in b un
+     campo non sta nella posizione che ha in a. Niente layout a prefisso (12.3), si passa
+     dall'inline cache (12.4), che regge il caso
+   - fragilita': se a aggiunge un membro, tutti gli implementatori falliscono alla
+     creazione, con un errore visibile. I metodi default di Java 8 risolvono il problema
+     ereditando codice dall'interfaccia, cioe' l'opposto di implements: si lascia l'errore
+   - oggi IMPLEMENTS non e' implementato nell'interprete (purefunctions.cpl 13.1): funzioni
+     e classi conviene farle insieme
+
+   19.8 questioni aperte
+
+   - int e' sottotipo di float per la covarianza del risultato? Oggi un int si promuove a
+     float solo all'assegnamento a un nome dichiarato float (adattaTipo()), e
+     (1 is float) e' false
+   - un campo di a soddisfatto in b da un campo const dello stesso tipo: ammesso? (b
+     rifiuterebbe le scritture che a permette: no, se a non e' const)
+   - con class b(a) <a> le regole strette valgono per tutti i membri di a o solo per quelli
+     che b ridefinisce? (I non ridefiniti sono quelli di a, quindi conformi per
+     costruzione, salvo i campi ristretti con redef: errore)
+   - abstract in a: una classe che dichiara <a> deve implementare i membri abstract di a,
+     ovviamente; deve anche poter dichiarare <a> una classe abstract, che delega
+     l'implementazione alle sue derivate?
    ------------------------------------------------------------------------------------------ */
