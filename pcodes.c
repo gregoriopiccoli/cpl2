@@ -183,6 +183,8 @@ int initpcodetxt(){
     pcodetxt[P_TODO]=(char*)"TODO"; //117
     pcodetxt[P_LOAD_LOCAL]=(char*)"LOAD_LOCAL"; //118
     pcodetxt[P_STORE_LOCAL]=(char*)"STORE_LOCAL"; //119
+    pcodetxt[P_LOAD_MODULE]=(char*)"LOAD_MODULE"; //120
+    pcodetxt[P_STORE_MODULE]=(char*)"STORE_MODULE"; //121
     
     return 1;
 }

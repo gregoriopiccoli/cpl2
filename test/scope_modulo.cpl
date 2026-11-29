@@ -1,0 +1,98 @@
+-- nomi del modulo per posizione: LOAD_LOCAL/STORE_LOCAL al livello del modulo,
+-- LOAD_MODULE/STORE_MODULE nelle func/proc; il risultato e' sempre quello dell'accesso per nome
+-- (il nome viene dopo qc_mod in ordine alfabetico: runtest compila prima il modulo importato)
+
+import qc_mod
+
+var int g := 0
+var float f := 0.5
+var int x := 7
+
+-- ricorsione: fib e' del modulo
+func int fib(int n)
+  if n<2
+    result:=1
+  else
+    result:=fib(n-1)+fib(n-2)
+  end
+end
+
+? fib(20)
+
+-- contatore globale letto e scritto da una proc, con promozione su un float del modulo
+proc incr(int d)
+  g := g+d
+  f := g
+  ? 'g=',g,' f=',f
+end
+
+incr(1)
+incr(2)
+? g,' ',f
+
+-- nome reso locale piu' avanti nel corpo: x e' del modulo finche' il var non viene eseguito
+proc ombra()
+  var int k := 0
+  while k<3
+    ? 'x=',x
+    if k=1
+      var int x := 100
+    end
+    k := k+1
+  end
+end
+
+ombra()
+? 'modulo x=',x
+
+-- metodo: il campo g nasconde il g del modulo, h resta quello del modulo
+var int h := 5
+class C
+  var int g := 99
+  proc m()
+    ? g,' ',h
+    g := g+1
+    h := h+1
+  end
+end
+
+var C c := C()
+c.m()
+c.m()
+? g,' ',h
+
+-- ricorsione mutua: pari chiama dispari, dichiarata dopo (resta per nome)
+func bool pari(int n)
+  if n=0
+    result := true
+  else
+    result := dispari(n-1)
+  end
+end
+
+func bool dispari(int n)
+  if n=0
+    result := false
+  else
+    result := pari(n-1)
+  end
+end
+
+? pari(10),' ',pari(7)
+
+-- simbolo di import usato al livello del modulo e da una proc
+qc_mod.cont := 10
+proc usaModulo()
+  qc_mod.cont := qc_mod.cont+qc_mod.passo
+  ? qc_mod.cont
+end
+usaModulo()
+? qc_mod.cont
+
+-- livello del modulo: cicli e assegnamenti
+var int i := 0, tot := 0
+while i<5
+  tot := tot+i
+  i := i+1
+end
+? tot

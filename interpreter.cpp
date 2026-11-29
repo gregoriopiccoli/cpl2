@@ -129,6 +129,8 @@ pcode* makePCode(int c,const char* s){
 	case P_LOAD:return new pcodeLoad(s);
 	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
+	case P_LOAD_MODULE:return new pcodeLoadModule(s);
+	case P_STORE_MODULE:return new pcodeStoreModule(s);
 	case P_LOADX:return new pcodeLoadX(s);
 	case P_SLICE:return new pcodeSlice();
 	case P_STORESLICE:return new pcodeStoreSlice();
@@ -591,6 +593,13 @@ obj* adattaTipo(const obj* tipo,obj* valore);
 struct layout {
   ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
   vector<int> nomi;                                     // nome internato per posizione
+  // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
+  // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
+  long id=++contatore;
+  layout()=default;
+  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},id{++contatore}{}   // una copia e' un layout diverso
+  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;id=++contatore;return *this;}
+  static inline long contatore=0;
 };
 
 // il valore degli slot di un frame non ancora dichiarati: distinto da nil, che e' un valore
@@ -605,6 +614,9 @@ lockgc_ptr<obj> theUninit{new uninitObj()};
 class contextObj : public obj {
 protected:
   contextObj* superlevel;                               // il contesto dove verranno cercate tutte le etichette non trovate in questo contesto
+  // il frame di un metodo cerca un nome nudo anche nell'istanza, prima del superlevel:
+  // LOAD_MODULE/STORE_MODULE non possono andare diretti al modulo
+  bool frameDiMetodo=false;
 private:
   // i nomi del contesto sono posizionali (purelexical.cpl 12 e 15): ogni nome ha una posizione,
   // mai spostata; valore e tipo dichiarato stanno nei due vettori del contesto, il nome e la
@@ -651,6 +663,20 @@ public:
   }
   // il layout dei nomi propri: le istanze di una classe usano quello della classe
   const layout* layoutProprio() const {return &proprio;}
+  // il modulo esterno, se leggere o assegnare il suo slot pos equivale a load/store del nome
+  // in questo contesto (LOAD_MODULE/STORE_MODULE, design D3): non un frame di metodo, layout
+  // condiviso senza il nome (verificato una volta per layout, idVerificato e' la cache del
+  // pcode), superlevel posizionale con il nome dichiarato in pos. Altrimenti nullptr.
+  contextObj* moduloPerPosizione(int pos,int intern,long& idVerificato) {
+	if (frameDiMetodo || forma==&proprio) return nullptr;
+	if (forma->id!=idVerificato) {
+	  if (forma->posizioni.find(intern)!=forma->posizioni.end()) return nullptr; // il nome puo' essere locale
+	  idVerificato=forma->id;
+	}
+	contextObj* m=superlevel;
+	if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
+	return m;
+  }
   // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
   bool slotDichiarato(int pos,int intern) const {
 	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && valori[pos]!=theUninit;
@@ -1402,7 +1428,7 @@ class methVars: public procVars {
 protected:
   instanceObj* inst;
 public:
-  methVars(instanceObj* i,contextObj* home):procVars{home}{inst=i;}
+  methVars(instanceObj* i,contextObj* home):procVars{home}{inst=i;frameDiMetodo=true;}
   //
   void trace(Tracer& t) override {t(inst);procVars::trace(t);}
   //
@@ -1435,7 +1461,7 @@ class methFuncVars: public funcVars {
 protected:
   instanceObj* inst;
 public:
-  methFuncVars(instanceObj* i,contextObj* home,obj* t):funcVars{home,t}{inst=i;}
+  methFuncVars(instanceObj* i,contextObj* home,obj* t):funcVars{home,t}{inst=i;frameDiMetodo=true;}
   //
   void trace(Tracer& t) override {t(inst);funcVars::trace(t);}
   //
@@ -2101,6 +2127,20 @@ void pcodeLoadLocal::exec(interp& interpreter) const {
   contextObj* c=interpreter.context;
   interpreter.sp++;
   interpreter.stack.push_back(slotDelNome(c,pos,value)?c->slot(pos):c->load(value));
+}
+
+void pcodeLoadModule::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  contextObj* m=c->moduloPerPosizione(pos,value,idVerificato);
+  interpreter.sp++;
+  interpreter.stack.push_back(m!=nullptr?m->slot(pos):c->load(value));
+}
+
+void pcodeStoreModule::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  contextObj* m=c->moduloPerPosizione(pos,value,idVerificato);
+  if (m!=nullptr) m->storeSlot(pos,interpreter.stack[interpreter.sp]);   // adattamento e check come STORE
+  else c->store(value,interpreter.stack[interpreter.sp]);
 }
 
 void pcodeStoreLocal::exec(interp& interpreter) const {

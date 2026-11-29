@@ -210,15 +210,31 @@ Debug switches in `interpreter.cpp`:
   costs speed. With pre-sized frames the compiler's positions and the layout's coincide.
   `STORE_LOCAL` goes through `storeSlot` (int -> float promotion, `--typecheck`).
 - The compiler keeps a **scope stack** in `parserState` (`scopeApri`/`scopeChiudi`/
-  `scopeDichiara`/`scopePosizione` in `parser.c`): one scope per func/proc/method body with
-  its frame names in text order (parameters, then each `var` name **after** its initializer),
-  a non-function scope for a class body and for an `event`'s parameters. `emitLoadNome`/
-  `emitStoreNome` emit `*_LOCAL` only for a name already declared in the **innermost** body,
-  else plain `LOAD`/`STORE` (module names, fields, use before declaration, module/class level).
-  `ref ::= ID`, `dottedid ::= ID`, the `for` test and `aexpr ::= ID ASSIGN expr` use them;
-  `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name. `importid` now carries its last component
-  (`%type importid {char*}`). Old `.pcd` files still run unchanged; a new `.pcd` on an old
-  interpreter stops on `not impl!`.
+  `scopeDichiara`/`scopePosizione`/`scopePosizioneModulo` in `parser.c`). `parse()` opens a
+  **module scope** (`SCOPE_MODULO`) at the bottom: the module's names in text order (`var`,
+  func/proc, class, the symbol of each `import`). Each func/proc/method body is a
+  `SCOPE_FUNZIONE` with its frame names (parameters, then each `var` name **after** its
+  initializer); a class body and an `event`'s parameters are `SCOPE_CLASSE` (nothing counted,
+  nothing positional; the grammar passes the literals 1/0). `emitLoadNome`/`emitStoreNome` emit:
+  `*_LOCAL` for a name already declared in the innermost function or module scope (so module
+  level code uses `LOAD_LOCAL`/`STORE_LOCAL` on the module context); `LOAD_MODULE`/
+  `STORE_MODULE <name> <pos>` (pcodes 120/121) when the stack is exactly [module, function] —
+  a func/proc of the module, **not a method** — and the module already declared the name;
+  else plain `LOAD`/`STORE` (methods, class bodies, names declared later such as mutual
+  recursion, use before declaration). `ref ::= ID`, `dottedid ::= ID`, the `for` test and
+  `aexpr ::= ID ASSIGN expr` use them; `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name.
+  `importid` carries its last component (`%type importid {char*}`). Old `.pcd` files still
+  run unchanged; a new `.pcd` on an old interpreter stops on `not impl!`.
+- `LOAD_MODULE`/`STORE_MODULE` use the module slot only through
+  `contextObj::moduloPerPosizione`, which returns the module when **all** hold: the frame is
+  not a method's (`frameDiMetodo`, set by `methVars`/`methFuncVars`: there an instance field
+  can hide a module name); the frame uses a shared layout that does not contain the name
+  (checked once per layout, the pcode remembers the layout's `id` — a never-reused number, not
+  the pointer; a `var` later in the body can make the name local); the `superlevel` is
+  positional and has the name declared at `pos`. Otherwise `load`/`store` by name, so the
+  result is always the one of `LOAD`/`STORE`. **Any future frame with a different lookup
+  chain (closures, `with`) must set `frameDiMetodo` or an equivalent flag.** Neither pcode is
+  in `pcodejump[]`: measured, no gain on `fib(32)` (its cost is the call, not the lookup).
 - `cli.c` is shared by **both** binaries and is `#include`d into the two translation units, the
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
@@ -255,7 +271,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 78 of the 118 defined pcodes are implemented in `makePCode()`. The remaining 40 fall through
+Only 80 of the 120 defined pcodes are implemented in `makePCode()`. The remaining 40 fall through
 to `pcodeNotImpl`, which prints `not impl!` and throws `domain_error`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants

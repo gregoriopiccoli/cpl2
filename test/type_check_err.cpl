@@ -55,3 +55,9 @@ proc assegnaX(any o)
   o.x := "a"                                   // rifiutata con STOREX (cache o per nome): x: il valore a non e' compatibile con il tipo int
 end
 assegnaX(px)
+
+var int gm := 0
+proc assegnaModulo()
+  gm := "a"                                    // rifiutata con STORE_MODULE: gm: il valore a non e' compatibile con il tipo int
+end
+assegnaModulo()

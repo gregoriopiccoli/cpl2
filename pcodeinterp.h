@@ -242,6 +242,23 @@ public:
   virtual string print() const override {return string(pcodetxt[code])+" "+theStringIntern.get(value)+" "+to_string(pos);}
 };
 
+// nome del modulo letto/assegnato dal corpo di una func/proc: lo slot del modulo si usa solo se
+// equivale all'accesso per nome (contextObj::moduloPerPosizione); idVerificato ricorda l'ultimo
+// layout di frame verificato senza il nome
+class pcodeLoadModule: public localpcode {
+  mutable long idVerificato=0;
+public:
+  explicit pcodeLoadModule(const string& v):localpcode(v){code=P_LOAD_MODULE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeStoreModule: public localpcode {
+  mutable long idVerificato=0;
+public:
+  explicit pcodeStoreModule(const string& v):localpcode(v){code=P_STORE_MODULE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoadLocal: public localpcode {
 public:
   explicit pcodeLoadLocal(const string& v):localpcode(v){code=P_LOAD_LOCAL;}

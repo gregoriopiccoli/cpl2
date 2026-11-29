@@ -343,13 +343,17 @@ void dispose(char** value){
 	*value=0;
 }
 
-// uno scope del compilatore: i nomi che il frame di una func/proc/metodo ricevera' a runtime,
-// nell'ordine del testo (parametri, var, func/proc/class annidate, simboli di import).
-// La posizione di un nome e' il suo indice: e' quella che LOAD_LOCAL/STORE_LOCAL portano
+// uno scope del compilatore: i nomi che il contesto ricevera' a runtime, nell'ordine del testo.
+// Corpo di func/proc/metodo: parametri e var (il frame). Livello del modulo, in fondo alla pila:
+// var, func/proc, class, simboli di import (il contesto del modulo). La posizione di un nome e'
+// il suo indice: e' quella che LOAD_LOCAL/STORE_LOCAL e LOAD_MODULE/STORE_MODULE portano
 // insieme al nome. Il corpo di una classe e' uno scope "non funzione": li' non si emettono
-// accessi locali e i nomi non si contano (i campi non stanno nel frame).
+// accessi posizionali e i nomi non si contano (i campi non stanno nel frame).
+#define SCOPE_CLASSE   0
+#define SCOPE_FUNZIONE 1
+#define SCOPE_MODULO   2
 typedef struct scope {
-	int funzione;       // 1 = corpo di func/proc/metodo, 0 = corpo di classe
+	int funzione;       // SCOPE_FUNZIONE = corpo di func/proc/metodo, SCOPE_MODULO = livello del modulo, SCOPE_CLASSE = corpo di classe
 	int n,cap;
 	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura)
 } scope;
@@ -358,7 +362,7 @@ typedef struct parserState {
 	int labelCnt;
 	int errors;
 	int lineNo;
-	scope* scopi;       // la pila degli scope aperti; vuota = livello del modulo
+	scope* scopi;       // la pila degli scope aperti; in fondo quello del modulo, aperto da parse()
 	int nScopi,capScopi;
 } parserState;
 
@@ -371,7 +375,7 @@ void initParserState(parserState* s){
 	s->capScopi=0;
 }
 
-// apre uno scope: di funzione (corpo di func/proc/metodo) o di classe
+// apre uno scope: SCOPE_FUNZIONE, SCOPE_MODULO o SCOPE_CLASSE
 void scopeApri(parserState* s,int funzione){
 	if (s->nScopi==s->capScopi){
 		s->capScopi=s->capScopi?s->capScopi*2:8;
@@ -398,14 +402,28 @@ void scopeLibera(parserState* s){
 	s->capScopi=0;
 }
 
-// la posizione del nome nello scope in cima se e' di funzione, altrimenti -1:
+// la posizione del nome in uno scope, -1 se non c'e'
+int scopeCerca(scope* sc,const char* nome){
+	for(int i=0;i<sc->n;i++) if (strcmp(sc->nomi[i],nome)==0) return i;
+	return -1;
+}
+
+// la posizione del nome nello scope in cima se e' di funzione o del modulo, altrimenti -1:
 // conta solo il corpo corrente, i locali di un corpo esterno restano accessi per nome
 int scopePosizione(parserState* s,const char* nome){
 	if (s->nScopi==0) return -1;
 	scope* sc=&s->scopi[s->nScopi-1];
-	if (!sc->funzione) return -1;
-	for(int i=0;i<sc->n;i++) if (strcmp(sc->nomi[i],nome)==0) return i;
-	return -1;
+	if (sc->funzione==SCOPE_CLASSE) return -1;
+	return scopeCerca(sc,nome);
+}
+
+// la posizione del nome nel modulo, se il codice e' nel corpo di una func/proc del modulo
+// (pila esattamente [modulo, funzione]: non un metodo, il cui scope sta sopra quello della
+// classe); -1 altrimenti o se il modulo non ha (ancora) dichiarato il nome
+int scopePosizioneModulo(parserState* s,const char* nome){
+	if (s->nScopi!=2) return -1;
+	if (s->scopi[0].funzione!=SCOPE_MODULO || s->scopi[1].funzione!=SCOPE_FUNZIONE) return -1;
+	return scopeCerca(&s->scopi[0],nome);
 }
 
 // il corpo corrente aggiunge il nome al suo frame: in coda, se non c'e' gia'
@@ -413,7 +431,7 @@ int scopePosizione(parserState* s,const char* nome){
 void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
 	scope* sc=&s->scopi[s->nScopi-1];
-	if (!sc->funzione || scopePosizione(s,nome)>=0) return;
+	if (sc->funzione==SCOPE_CLASSE || scopePosizione(s,nome)>=0) return;
 	if (sc->n==sc->cap){
 		sc->cap=sc->cap?sc->cap*2:8;
 		sc->nomi=realloc(sc->nomi,sc->cap*sizeof(char*));
@@ -462,18 +480,22 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	emit_i(P_FOREACH_NEXT,n->last);
 }
 
-// lettura/assegnamento di un nome nudo: LOAD_LOCAL/STORE_LOCAL "<nome> <pos>" se e' un
-// locale gia' dichiarato nel corpo corrente, altrimenti LOAD/STORE per nome
-void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,const char* nome){
+// lettura/assegnamento di un nome nudo: LOAD_LOCAL/STORE_LOCAL "<nome> <pos>" se e' gia'
+// dichiarato nel corpo corrente (o nel modulo, al livello del modulo), LOAD_MODULE/STORE_MODULE
+// se il codice e' in una func/proc del modulo e il modulo lo ha gia' dichiarato, altrimenti
+// LOAD/STORE per nome
+void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
+	int pcode=pcodeLocale;
 	int pos=scopePosizione(s,nome);
+	if (pos<0) {pcode=pcodeModulo;pos=scopePosizioneModulo(s,nome);}
 	if (pos<0) {emit_s(pcodeNome,nome);return;}
 	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione
 	sprintf(op,"%s %d",nome,pos);
-	emit_s(pcodeLocale,op);
+	emit_s(pcode,op);
 	free(op);
 }
-void emitLoadNome(parserState* s,const char* nome){emitAccessoNome(s,P_LOAD,P_LOAD_LOCAL,nome);}
-void emitStoreNome(parserState* s,const char* nome){emitAccessoNome(s,P_STORE,P_STORE_LOCAL,nome);}
+void emitLoadNome(parserState* s,const char* nome){emitAccessoNome(s,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,nome);}
+void emitStoreNome(parserState* s,const char* nome){emitAccessoNome(s,P_STORE,P_STORE_LOCAL,P_STORE_MODULE,nome);}
 
 #include "cpl2.c"
 
@@ -507,6 +529,7 @@ int parse(FILE* f){
     parserState sState;
     pParser = ParseAlloc(malloc);
     initParserState(&sState);
+    scopeApri(&sState,SCOPE_MODULO);       // il livello del modulo: i suoi nomi hanno posizioni come un frame
     //ParseTrace(stdout,"TRACE:");
     while (!feof(f) && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
 	  // setta il numero di riga per riportare la posizione degli errori
