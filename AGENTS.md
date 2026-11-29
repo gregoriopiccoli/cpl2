@@ -160,6 +160,16 @@ Debug switches in `interpreter.cpp`:
   emitted by `foreachTesta()` in `parser.c`, shared by the statement and both comprehensions.
 - `interpreter.cpp` `#include`s `gc.cpp` (generational mark & sweep; tunables at the top of
   `gc.cpp`) and `pcodes.h`/`pcodes.c`. `nanobench.h` is vendored.
+- Contexts (`contextObj`: modules, proc/func/method frames, classes, instances, builtins) are
+  **positional**: three parallel private vectors `valori`/`tipi`/`nomi` plus a
+  `posizioni` map (interned name -> position). Positions are assigned in order of entry
+  (declaration, `IMPORT` symbol, lazily materialized instance field), grow only at the tail and
+  never move, so keep indices, never pointers into the vectors. Subclasses go through the API
+  (`posizioneDi`, `aggiungi`, `slot`/`setSlot`, `storeSlot`, `tipoSlot`, `nomeSlot`,
+  `dimensione`, `svuota`) — it is what future `LOAD_LOCAL n`/`LOAD_MODULE n` pcodes will use.
+  A parameter context holds only parameters, so position j is parameter j. Container and
+  instance `print()` list names in position order. The map is still per context; a shared
+  layout per function/class/module is the next step (`purelexical.cpl` 15).
 - `cli.c` is shared by **both** binaries and is `#include`d into the two translation units, the
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and

@@ -587,16 +587,46 @@ obj* adattaTipo(const obj* tipo,obj* valore);
 class contextObj : public obj {
 protected:
   contextObj* superlevel;                               // il contesto dove verranno cercate tutte le etichette non trovate in questo contesto
-  ankerl::unordered_dense::map<int,obj*> objs;              
-  ankerl::unordered_dense::map<int,obj*> types;
+private:
+  // i nomi del contesto sono posizionali (purelexical.cpl 12 e 15): ogni nome ha una posizione,
+  // assegnata in ordine di ingresso e mai spostata; valore, tipo dichiarato e nome stanno nei
+  // tre vettori alla stessa posizione, la mappa lega il nome internato alla posizione.
+  // Le posizioni crescono solo in coda: chi le usa tiene l'indice, mai un puntatore nei vettori.
+  vector<obj*> valori;                                  // valore per posizione
+  vector<obj*> tipi;                                    // tipo dichiarato per posizione (theNil = senza tipo, come any)
+  vector<int> nomi;                                     // nome internato per posizione
+  ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
 public:
   contextObj();                                         // se non viene specificato un superlevel il superlevel sarà built-in
   explicit contextObj(contextObj* sl):superlevel{sl}{}  // il costruttore che specifica quale è il contesto che fa da superlevel
   //
   virtual void trace(Tracer& t) override {
-	for(auto const& [k,o]:objs) t(o);
-	for(auto const& [k,o]:types) t(o);
+	for(obj* o:valori) t(o);
+	for(obj* o:tipi) t(o);
   }	
+  //
+  // --- accesso posizionale ---
+  // la posizione del nome a questo livello (non risale il superlevel), -1 se non c'e'
+  int posizioneDi(int intern) const {
+	auto ff=posizioni.find(intern);
+	return ff!=posizioni.end()?ff->second:-1;
+  }
+  // aggiunge il nome in coda, senza adattamento ne' check di tipo: ritorna la posizione
+  int aggiungi(int intern, obj* tipo, obj* valore) {
+	int pos=(int)valori.size();
+	if (!posizioni.emplace(intern,pos).second) throw out_of_range("name already in context");
+	valori.push_back(valore);
+	tipi.push_back(tipo==nullptr?(obj*)theNil:tipo);    // il tipo c'e' sempre: senza tipo dichiarato vale theNil
+	nomi.push_back(intern);
+	return pos;
+  }
+  obj* slot(int pos) const {return valori[pos];}
+  void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
+  obj* tipoSlot(int pos) const {return tipi[pos];}
+  int nomeSlot(int pos) const {return nomi[pos];}
+  int dimensione() const {return (int)valori.size();}
+  // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
+  void svuota() {valori.clear();tipi.clear();nomi.clear();posizioni.clear();}
   //
   // il valore che fallisce il check di tipo: il nome in mezzo al messaggio per
   // dire dove e' successo, e la consegna come fa il container dei builtin col
@@ -610,18 +640,13 @@ public:
 	}
   }
   virtual void add(int intern, obj* type) {
-	auto ff=objs.find(intern);
-	if (ff!=objs.end()) throw out_of_range("name already in context");
-	objs[intern]=theNil;                                  // la dichiarazione senza inizializzazione parte nil: il NOT si controllo' alla prima assegnazione
-	types[intern]=type;
+	aggiungi(intern,type,theNil);                         // la dichiarazione senza inizializzazione parte nil: il NOT si controllo' alla prima assegnazione
   }
   virtual void add(int intern, obj* type, obj* value) {
-	auto ff=objs.find(intern);
-	if (ff!=objs.end()) throw out_of_range("name already in context");
+	if (posizioneDi(intern)>=0) throw out_of_range("name already in context");
 	value=adattaTipo(type,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(intern,type,value);                         // VAR_STORE e inizializzazione dei parametri: il valore deve stare nel tipo
-	objs[intern]=value;
-	types[intern]=type;
+	aggiungi(intern,type,value);
   }
   virtual obj* load(int intern) override {
     obj* o=loadDirect(intern);
@@ -629,34 +654,33 @@ public:
     return superlevel->load(intern);
   }
   virtual obj* loadDirect(int intern) {
-    auto ff=objs.find(intern);
-    if (ff!=objs.end()) return ff->second;
-    return nullptr;
+	int pos=posizioneDi(intern);
+	return pos>=0?valori[pos]:nullptr;
+  }
+  // assegna il nome di questo livello in posizione pos, con adattamento e check del tipo dichiarato
+  void storeSlot(int pos, obj* value) {
+	obj* tipo=tipi[pos];
+	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
+	checkTipo(nomi[pos],tipo,value);
+	valori[pos]=value;
   }
   virtual void store(int intern, obj* value) override {
-	auto ff=objs.find(intern);
-	if (ff!=objs.end()){
-	  auto ft=types.find(intern);                         // senza voce = senza tipo dichiarato: nessun controllo (come i tipi any)
-	  if (ft!=types.end()) {
-		value=adattaTipo(ft->second,value);               // un int in un float diventa float, anche senza --typecheck
-		checkTipo(intern,ft->second,value);
-	  }
-	  ff->second=value;	
-	} else {
-	  superlevel->store(intern,value);
-    }
+	int pos=posizioneDi(intern);
+	if (pos>=0) storeSlot(pos,value);
+	else superlevel->store(intern,value);
   }
   // il nome e' dichiarato in questo livello? non risale il superlevel (variabile del for)
-  bool isLocal(int intern) const {return objs.find(intern)!=objs.end();}
+  bool isLocal(int intern) const {return posizioneDi(intern)>=0;}
   // il contesto dove prosegue la ricerca: serve ai metodi per trovare il modulo della classe che li definisce
   contextObj* getSuperlevel() const {return superlevel;}
-  virtual string print() const override {
-	string s="container ";
-	for(auto& [k,t]:types){
-		s+=","+t->print()+" "+theStringIntern.get(k)+" ("+objs.at(k)->print()+")";
-	}
+  // i nomi in ordine di posizione: ",tipo nome (valore)" per ognuno
+  string printNomi() const {
+	string s="";
+	for(int i=0;i<dimensione();i++)
+	  s+=","+tipi[i]->print()+" "+theStringIntern.get(nomi[i])+" ("+valori[i]->print()+")";
 	return s;
   }
+  virtual string print() const override {return "container "+printNomi();}
   virtual string getName() const {return "???";}
 };
 
@@ -664,17 +688,16 @@ public:
 class builtInContainer : public contextObj {
 public:	
   virtual obj* load(int intern) override {
-	auto ff=objs.find(intern);  
-    if (ff!=objs.end()) 
-      return ff->second;
+	obj* o=loadDirect(intern);
+	if (o!=nullptr) return o;
 	string err=theStringIntern.get(intern)+" name not found";
 	cout << err << endl;
 	throw out_of_range(err);
   }
   virtual void store(int intern, obj* value) override {
-	auto ff=objs.find(intern);  
-	if (ff!=objs.end()){
-	  ff->second=value;
+	int pos=posizioneDi(intern);
+	if (pos>=0){
+	  setSlot(pos,value);                                 // i builtin non controllano il tipo, come prima
 	} else {
 	  string err=theStringIntern.get(intern)+" name not found";
 	  cout << err << endl;
@@ -756,13 +779,7 @@ public:
 };
 
 string moduleObj::print() const {
-	/*
-    string s="";
-	for(auto& [k,t]:types){
-	  s+=","+t->print()+" "+theStringIntern.get(k)+" ("+objs.at(k)->print()+")";
-	}  
-	return "<module "+name+">"+" "+s;
-	*/
+	//return "<module "+name+">"+" "+printNomi();
 	return "<module "+name+">";
 }
 
@@ -1003,22 +1020,18 @@ void showProcVarsRecycler(){cout << "ProcVars size:" << theProcVarsRecycler.size
 
 void procVars::reclaim(){
   superlevel=nullptr;
-  objs.clear();
-  types.clear();	
+  svuota();
   theProcVarsRecycler.add(this);
 }
 
 class procParm : public contextObj  {
 public:
-  vector<int> prmOrder;
+  // il contesto dei parametri contiene solo i parametri, dichiarati in ordine:
+  // la posizione j e' il parametro j (nomeSlot/tipoSlot), non serve un elenco a parte
   // bookkeeping dei default: per ogni parametro con valore di default memorizza
   // l'intervallo p-code [inizio espressione, posizione di ENDPARM_DEFAULT];
   // nessuna voce per il parametro = nessun default (sentinella)
   ankerl::unordered_dense::map<int,pair<int,int>> defExp;
-  void add(int intern, obj* type) override {
-	contextObj::add(intern,type);
-	prmOrder.push_back(intern);
-  }
   void setDefaultExp(int intern,int start,int end){defExp[intern]={start,end};}
   // intervallo dell'espressione di default del parametro, o {-1,-1} se non ha default
   pair<int,int> getDefaultExp(int intern) const {
@@ -1026,14 +1039,12 @@ public:
 	if (ff!=defExp.end()) return ff->second;
 	return {-1,-1};
   }
-  obj* tipoDi(int intern) const {                       // il tipo dichiarato del parametro, per costruire la firma
-	auto ff=types.find(intern);
-	return ff!=types.end()?(obj*)ff->second:(obj*)theNil;
-  }
+  int numParametri() const {return dimensione();}
+  obj* tipoParametro(int j) const {return tipoSlot(j);} // il tipo dichiarato del parametro j, per costruire la firma
   virtual string print() const override {
 	string s="";
-	for(int i=0;i<(int)prmOrder.size();i++){
-		s+=(i!=0?", ":"")+types.at(prmOrder[i])->print()+" "+theStringIntern.get(prmOrder[i]);
+	for(int i=0;i<dimensione();i++){
+		s+=(i!=0?", ":"")+tipoSlot(i)->print()+" "+theStringIntern.get(nomeSlot(i));
 	}
 	return s;
   }
@@ -1099,8 +1110,7 @@ void showFuncVarsRecycler(){cout << "FuncVars size:" << theFuncVarsRecycler.size
 
 void funcVars::reclaim() {
   superlevel=nullptr;
-  objs.clear();
-  types.clear();	
+  svuota();
   result_type=nullptr;
   result_value=nullptr;
   theFuncVarsRecycler.add(this);
@@ -1144,7 +1154,7 @@ procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
 };
 
 void procObj::call(int parmCnt, interp& interpreter) {
-  // cout << this->print() << " parametri:" << prm->prmOrder.size() << " parametri passati:" << parmCnt << endl; 	
+  // cout << this->print() << " parametri:" << prm->numParametri() << " parametri passati:" << parmCnt << endl; 	
   // salva lo stato dell'interprete
   int retPc=interpreter.pc;                                 // il program counter attuale
   pcodeProgram* retPrg=interpreter.prg;               // il programma che sta eseguendo l'interprete
@@ -1176,13 +1186,13 @@ void procObj::call(int parmCnt, interp& interpreter) {
 
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
-  int pnp=(int)prmOrder.size();
+  int pnp=numParametri();
   if (pnp<parmCnt) throw domain_error("too many parameters calling ... ");
   for(int j=0;j<pnp;j++){
-	int p=prmOrder[j];  
-	//cout << "parm:" << theStringIntern.get(p) << " type:" << types[p]->print() << " value:" << (j<parmCnt?i.stack[sp+j]->print():"nil") << endl;
+	int p=nomeSlot(j);
+	obj* tp=tipoSlot(j);
 	if (j<parmCnt) {
-	  vars->add(p,types[p],i.stack[sp+j]);                 // parametro passato: valore posizionale dallo stack
+	  vars->add(p,tp,i.stack[sp+j]);                 // parametro passato: valore posizionale dallo stack
 	} else {
 	  // parametro non passato: se ha un default lo valuta, altrimenti nil
 	  pair<int,int> d=getDefaultExp(p);
@@ -1196,9 +1206,9 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 		i.sp--;
 		i.pc=retPc;
 		i.stop=false;
-		vars->add(p,types[p],v);
+		vars->add(p,tp,v);
 	  } else {
-		vars->add(p,types[p],static_cast<obj*>(theNil));
+		vars->add(p,tp,static_cast<obj*>(theNil));
 	  }
 	}
   }
@@ -1218,7 +1228,7 @@ protected:
   friend class instanceObj;
   vector<classObj*> baseClasses;
   vector<classObj*> implementClasses;
-  // per ogni attributo (proprio o ereditato) la classe dove e' stato dichiarato, accanto a objs e types.
+  // per ogni attributo (proprio o ereditato) la classe dove e' stato dichiarato, accanto ai nomi del contesto.
   // I metodi non ci sono: la loro origine e' nel procObj stesso (getCtx()), condiviso con le classi derivate.
   ankerl::unordered_dense::map<int,classObj*> origini;
   int name;
@@ -1256,11 +1266,7 @@ public:
   virtual bool storeDirect(int intern, obj* value);
   //
   virtual string print() const override {
-    string s="";
-	for(auto& [k,t]:types){
-	  s+=","+t->print()+" "+theStringIntern.get(k)+" ("+objs.at(k)->print()+")";
-	}
-	return "<instance of "+theClass->getName()+"> ("+s+")" ;
+	return "<instance of "+theClass->getName()+"> ("+printNomi()+")" ;
   }
 };
 
@@ -1302,8 +1308,7 @@ recycler<methVars> theMethVarsRecycler;
 void methVars::reclaim(){
   inst=nullptr;
   superlevel=nullptr;
-  objs.clear();
-  types.clear();
+  svuota();
   theMethVarsRecycler.add(this);
 }
 
@@ -1337,8 +1342,7 @@ recycler<methFuncVars> theMethFuncVarsRecycler;
 void methFuncVars::reclaim(){
   inst=nullptr;
   superlevel=nullptr;
-  objs.clear();
-  types.clear();
+  svuota();
   result_type=nullptr;
   result_value=nullptr;
   theMethFuncVarsRecycler.add(this);
@@ -1401,9 +1405,9 @@ classObj::classObj(int n, contextObj* c):contextObj{c}{
 }
 
 obj* classObj::loadDirect(int intern) { 
-  auto fu=objs.find(intern);  // --- Questo è poco efficiente: continua a cercare quello che non viene trovato nella classe, costa un po' di più il passaggio dall'istanza al modulo
-  if (fu!=objs.end()){
-	obj* res=fu->second;  
+  int pos=posizioneDi(intern);  // --- Questo è poco efficiente: continua a cercare quello che non viene trovato nella classe, costa un po' di più il passaggio dall'istanza al modulo
+  if (pos>=0){
+	obj* res=slot(pos);
 	// trovato nella classe, crea nell'istanza
 	switch (res->procType()){
 	  case 0:return res;
@@ -1459,26 +1463,29 @@ void classObj::expandBaseClasses(){
   // i nomi definiti nella classe stessa, prima di aggiungere quelli ereditati;
   // gli attributi propri hanno come origine la classe stessa
   ankerl::unordered_dense::set<int> propri;
-  for(auto& [k,v]:objs){
+  for(int i=0;i<dimensione();i++){
+	int k=nomeSlot(i);
+	obj* v=slot(i);
 	propri.insert(k);
 	if (!eMetodo(v)) origini[k]=this;
   }
   for(classObj* d:baseClasses){
     // ora deve aggiungere tutto quello che trova nella classe base a questa nuova classe
     //cout << "class " << d->print() << endl;
-    for(auto& [k,v]:d->objs) {
+    // i nomi della base in ordine di posizione: quelli nuovi si aggiungono in coda
+    for(int i=0;i<d->dimensione();i++) {
+	  int k=d->nomeSlot(i);
+	  obj* v=d->slot(i);
 	  string nome=theStringIntern.get(k);
 	  bool metodo=eMetodo(v);
-	  auto ff=objs.find(k);
-	  if (ff==objs.end()){
+	  int pos=posizioneDi(k);
+	  if (pos<0){
         // nome nuovo: si eredita
-        //cout << nome << " value:" << v->print() << " type:" << d->types[k]->print() << endl;
-        objs[k]=v;
-        types[k]=d->types[k];
+        aggiungi(k,d->tipoSlot(i),v);
         if (!metodo) origini[k]=d->origini.at(k);
         continue;
 	  }
-	  obj* esistente=ff->second;
+	  obj* esistente=slot(pos);
 	  bool metodoEsistente=eMetodo(esistente);
 	  if (propri.count(k)){
 		// ridefinito nella classe: accettato solo se sono metodi tutti e due
@@ -1505,9 +1512,9 @@ void classObj::checkImplementClasses(){
   // deve controllare che tutte le cose presenti nelle classi implementate ci siano nella classe attuale
   for(auto& i:implementClasses) {
 	// cerca gli oggetti della classe implementata nella classe attuale  
-	for(auto& [k,v]:i->objs) {
-	  auto ff=objs.find(k);
-	  if (ff==objs.end()) {
+	for(int j=0;j<i->dimensione();j++) {
+	  int k=i->nomeSlot(j);
+	  if (!isLocal(k)) {
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
 		string err="class "+getName()+" do not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
@@ -1518,21 +1525,19 @@ void classObj::checkImplementClasses(){
 
 obj* instanceObj::loadDirect(int intern) {
   // cerca tra gli oggetti già creati, se non trova l'oggetto lo crea cercando la definizione nella classe
-  auto ff=objs.find(intern);  
-  if (ff!=objs.end()) return ff->second; // oggetto trovato nell'istanza
+  int pos=posizioneDi(intern);
+  if (pos>=0) return slot(pos); // oggetto trovato nell'istanza
   // --- non ha trovato l'oggetto nell'istanza, potrebbe essere nella classe
-  auto fu=theClass->objs.find(intern);  // --- Questo è poco efficiente: continua a cercare quello che non viene trovato nella classe, costa un po' di più il passaggio dall'istanza al modulo
-  if (fu!=theClass->objs.end()){
-	obj* res=fu->second;  
-	// trovato nella classe, crea nell'istanza
+  int pc=theClass->posizioneDi(intern);  // --- Questo è poco efficiente: continua a cercare quello che non viene trovato nella classe, costa un po' di più il passaggio dall'istanza al modulo
+  if (pc>=0){
+	obj* res=theClass->slot(pc);
+	// trovato nella classe, crea nell'istanza (in coda: le posizioni seguono l'ordine del primo accesso)
 	switch (res->procType()){
-	  case 0:objs[intern]=res;break;
-	  case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));objs[intern]=res;break;
-	  case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));objs[intern]=res;break;
+	  case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
+	  case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
     }
-	// bisogna ora mettere mettere il tipo della variabile/procedura
-	auto ft=theClass->types.find(intern);
-	types[intern]=ft->second;
+	// con il tipo della variabile/procedura dichiarato nella classe
+	aggiungi(intern,theClass->tipoSlot(pc),res);
 	return res;
   } 
   return nullptr;
@@ -1549,17 +1554,16 @@ obj* instanceObj::load(int intern) {
 }
 
 bool instanceObj::storeDirect(int intern, obj* value){
-  auto ff=objs.find(intern);
-  if (ff==objs.end()) {
+  int pos=posizioneDi(intern);
+  if (pos<0) {
 	// il nome non è già noto, prova a crearlo dalla classe
-	auto fu=theClass->objs.find(intern);
-	if (fu==theClass->objs.end()) return false;           // non e' un nome dell'istanza
+	int pc=theClass->posizioneDi(intern);
+	if (pc<0) return false;                               // non e' un nome dell'istanza
 	// trovato nella classe, lo creo sul posto
-	objs[intern]=fu->second;
-	types[intern]=theClass->types[intern];
+	pos=aggiungi(intern,theClass->tipoSlot(pc),theClass->slot(pc));
   }
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
-  contextObj::store(intern,value);
+  storeSlot(pos,value);
   return true;
 }
 
@@ -2340,13 +2344,13 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	// crea il tipo della procedura
 	procParm* pp=p->getParm();	
 	procType* pt=new procType();
-	for(const int& q:pp->prmOrder) pt->addPrmType(pp->tipoDi(q));
+	for(int q=0;q<pp->numParametri();q++) pt->addPrmType(pp->tipoParametro(q));
     interpreter.context->add(value,pt,p);
   } else {
 	// crea il tipo della funzione
 	procParm* pp=f->getParm();	
 	funcType* ft=new funcType();
-	for(const int& q:pp->prmOrder) ft->addPrmType(pp->tipoDi(q));
+	for(int q=0;q<pp->numParametri();q++) ft->addPrmType(pp->tipoParametro(q));
 	ft->setRetType(resultType);
     interpreter.context->add(value,ft,f);      
   }
