@@ -580,6 +580,25 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// nomi di modulo usati dai metodi della classe in costruzione (purelexical.cpl 17): li blocca
+// nella classe; operando "<nome> <nome> ...", internati una volta al caricamento
+class pcodeClassUse: public pcode {
+  vector<int> nomi;
+public:
+  explicit pcodeClassUse(const string& s){
+	code=P_CLASSUSE;
+	size_t i=0;
+	while (i<s.size()) {
+	  size_t j=s.find(' ',i);
+	  if (j==string::npos) j=s.size();
+	  if (j>i) nomi.push_back(theStringIntern.add(s.substr(i,j-i)));
+	  i=j+1;
+	}
+  }
+  virtual string print() const override {string r=pcodetxt[code];for(int n:nomi) r+=" "+theStringIntern.get(n);return r;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeEndClass: public pcode {
 public:
   pcodeEndClass(){code=P_ENDCLASS;}

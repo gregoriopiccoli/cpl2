@@ -143,7 +143,8 @@
 #define P_STORE_LOCAL 119 // assegna un nome locale del frame: operando "<nome> <pos>"
 #define P_LOAD_MODULE 120 // legge un nome del modulo da una func/proc: operando "<nome> <pos>"
 #define P_STORE_MODULE 121 // assegna un nome del modulo da una func/proc: operando "<nome> <pos>"
+#define P_CLASSUSE   122 // nomi di modulo usati dai metodi della classe (bloccati): operando "<nome> <nome> ..."
 
-#define MAX_PCODE    121  // ultimo codice usato da un pcode
+#define MAX_PCODE    122  // ultimo codice usato da un pcode
 
 // --- unused: 

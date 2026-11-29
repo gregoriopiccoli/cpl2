@@ -3297,7 +3297,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 27: /* classdecl ::= classname classinherit impl EOL classcmd_list END */
 #line 103 "cpl2.gram"
-{emit(P_ENDCLASS);scopeChiudi(sState);}
+{scopeChiudiClasse(sState);}
 #line 3301 "cpl2.c"
         break;
       case 28: /* classname ::= CLASS generic ID */

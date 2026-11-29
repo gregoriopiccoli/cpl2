@@ -251,6 +251,24 @@ Debug switches in `interpreter.cpp`:
   result is always the one of `LOAD`/`STORE`. **Any future frame with a different lookup
   chain (closures, `with`) must set `frameDiMetodo` or an equivalent flag.** Neither pcode is
   in `pcodejump[]`: measured, no gain on `fib(32)` (its cost is the call, not the lookup).
+- **Blocked names** (`purelexical.cpl` 17): a class blocks every module name its methods use,
+  and no class in the hierarchy may have a member with a blocked name. The compiler's class
+  scope now records its **members** (`scopeDichiara`; still no positions, `scopePosizione`
+  stays -1 for a class) and, in `usati`, every bare name a method uses that is not local to
+  the method (`emitAccessoNome` with a function scope directly above a class scope).
+  `scopeChiudiClasse` (the `classdecl` action) drops the members and parks the rest with the
+  buffer position of `ENDCLASS`; at the end of the source `inserisciClassUse` keeps the names
+  the **module** declares (also after the class: helper funcs, `var`, `import` symbols;
+  builtins are not module names) and inserts `CLASSUSE <name> <name> ...` (pcode 122) right
+  before `ENDCLASS`, last class first, with `emit_rotate`. A class that uses no module name
+  emits exactly the old p-code. At runtime `CLASSUSE` fills `classObj::bloccati` (name ->
+  blocking class); `pcodeEndClass` calls `checkNomiBloccati()` after `expandBaseClasses()`:
+  it merges the bases' tables (first wins: own names, then bases in order) and fails, like
+  the other class errors (stdout + `domain_error`), if a blocked name is a member, own or
+  inherited. Old `.pcd` files have no `CLASSUSE`, so their classes block nothing. **Not
+  covered:** builtins — a base method running on a derived instance still finds a derived
+  member named like a builtin (17.3 needs lexical builtin reads); explicit reservation
+  (17.5); `local` class members.
 - `cli.c` is shared by **both** binaries and is `#include`d into the two translation units, the
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
@@ -287,7 +305,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 80 of the 120 defined pcodes are implemented in `makePCode()`. The remaining 40 fall through
+Only 86 of the 122 defined pcodes are implemented in `makePCode()`. The remaining 36 fall through
 to `pcodeNotImpl`, which prints `not impl!` and throws `domain_error`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants

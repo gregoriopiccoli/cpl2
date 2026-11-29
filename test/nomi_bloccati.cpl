@@ -1,0 +1,37 @@
+-- nomi bloccati (purelexical.cpl 17): una classe blocca i nomi di modulo usati nei suoi metodi;
+-- qui solo gerarchie senza conflitti, i casi d'errore sono in nomi_bloccati_err.cpl
+var int limite := 10
+var int cont := 0
+
+class B
+  func bool ok(int v)
+    cont := cont+1                -- assegnamento a un nome di modulo: bloccato
+    result := v<limite+aiuto()    -- aiuto e' dichiarata piu' avanti: bloccata anche lei
+  end
+  proc saluto()
+    ? hello                       -- builtin: non bloccato
+  end
+end
+
+class D(B)
+  var int quota := 7              -- nomi diversi da quelli bloccati: nessun conflitto
+  func int doppio(int v)
+    result := v*2
+  end
+  func str hello()                -- ridefinisce il builtin usato da B: permesso
+    result := "D.hello"
+  end
+end
+
+func int aiuto()
+  result := 1
+end
+
+? B().ok(5)
+? D().ok(50)
+? D().doppio(D().quota)
+limite := 100                     -- il metodo vede il nome di modulo, non una copia
+? D().ok(50)
+? cont
+B().saluto()
+? D().hello()

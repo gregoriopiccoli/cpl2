@@ -355,8 +355,19 @@ void dispose(char** value){
 typedef struct scope {
 	int funzione;       // SCOPE_FUNZIONE = corpo di func/proc/metodo, SCOPE_MODULO = livello del modulo, SCOPE_CLASSE = corpo di classe
 	int n,cap;
-	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura)
+	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura); per una classe i membri
+	int nu,capu;
+	char** usati;       // solo classe: nomi non locali usati nei metodi, in ordine di primo uso (candidati al blocco)
 } scope;
+
+// una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
+// suoi membri; a fine sorgente si tengono quelli dichiarati dal modulo e si inserisce
+// CLASSUSE alla posizione pos del buffer (subito prima del suo ENDCLASS)
+typedef struct classeSospesa {
+	int pos;
+	int n;
+	char** nomi;
+} classeSospesa;
 
 typedef struct parserState {
 	int labelCnt;
@@ -364,6 +375,8 @@ typedef struct parserState {
 	int lineNo;
 	scope* scopi;       // la pila degli scope aperti; in fondo quello del modulo, aperto da parse()
 	int nScopi,capScopi;
+	classeSospesa* classi; // le classi chiuse, nell'ordine del sorgente (posizioni crescenti)
+	int nClassi,capClassi;
 } parserState;
 
 void initParserState(parserState* s){
@@ -373,6 +386,21 @@ void initParserState(parserState* s){
 	s->scopi=NULL;
 	s->nScopi=0;
 	s->capScopi=0;
+	s->classi=NULL;
+	s->nClassi=0;
+	s->capClassi=0;
+}
+
+// aggiunge una copia del nome in coda a un elenco di nomi, se non c'e' gia'
+void elencoAggiungi(char*** v,int* n,int* cap,const char* nome){
+	for(int i=0;i<*n;i++) if (strcmp((*v)[i],nome)==0) return;
+	if (*n==*cap){
+		*cap=*cap?*cap*2:8;
+		*v=realloc(*v,*cap*sizeof(char*));
+	}
+	(*v)[*n]=malloc(strlen(nome)+1);
+	strcpy((*v)[*n],nome);
+	(*n)++;
 }
 
 // apre uno scope: SCOPE_FUNZIONE, SCOPE_MODULO o SCOPE_CLASSE
@@ -384,6 +412,7 @@ void scopeApri(parserState* s,int funzione){
 	scope* sc=&s->scopi[s->nScopi++];
 	sc->funzione=funzione;
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
+	sc->nu=0;sc->capu=0;sc->usati=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -392,6 +421,8 @@ void scopeChiudi(parserState* s){
 	scope* sc=&s->scopi[--s->nScopi];
 	for(int i=0;i<sc->n;i++) free(sc->nomi[i]);
 	free(sc->nomi);
+	for(int i=0;i<sc->nu;i++) free(sc->usati[i]);
+	free(sc->usati);
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
@@ -400,6 +431,14 @@ void scopeLibera(parserState* s){
 	free(s->scopi);
 	s->scopi=NULL;
 	s->capScopi=0;
+	for(int c=0;c<s->nClassi;c++){
+		for(int i=0;i<s->classi[c].n;i++) free(s->classi[c].nomi[i]);
+		free(s->classi[c].nomi);
+	}
+	free(s->classi);
+	s->classi=NULL;
+	s->nClassi=0;
+	s->capClassi=0;
 }
 
 // la posizione del nome in uno scope, -1 se non c'e'
@@ -428,17 +467,17 @@ int scopePosizioneModulo(parserState* s,const char* nome){
 
 // il corpo corrente aggiunge il nome al suo frame: in coda, se non c'e' gia'
 // (a runtime una seconda dichiarazione e' un errore, un import ripetuto non aggiunge nulla)
+// Nello scope di una classe registra i membri (servono a escluderli dai nomi bloccati), ma senza
+// posizioni: scopePosizione continua a dare -1 per la classe.
 void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
 	scope* sc=&s->scopi[s->nScopi-1];
-	if (sc->funzione==SCOPE_CLASSE || scopePosizione(s,nome)>=0) return;
-	if (sc->n==sc->cap){
-		sc->cap=sc->cap?sc->cap*2:8;
-		sc->nomi=realloc(sc->nomi,sc->cap*sizeof(char*));
-	}
-	sc->nomi[sc->n]=malloc(strlen(nome)+1);
-	strcpy(sc->nomi[sc->n],nome);
-	sc->n++;
+	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
+}
+
+// il codice e' nel corpo di un metodo: in cima uno scope di funzione con sotto quello di una classe
+int scopeInMetodo(parserState* s){
+	return s->nScopi>=2 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-2].funzione==SCOPE_CLASSE;
 }
 
 typedef struct ifelseif {
@@ -465,6 +504,55 @@ typedef struct foreachloop {
 #include "pcodes.c"
 #include "emit.c"
 
+// fine del corpo di una classe (lo scope della classe e' in cima): mette tra le classi in sospeso i
+// nomi usati nei metodi che non sono membri della classe (anche se dichiarati dopo il metodo),
+// con la posizione del buffer dove andra' CLASSUSE, poi emette ENDCLASS e chiude lo scope
+void scopeChiudiClasse(parserState* s){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
+		scope* sc=&s->scopi[s->nScopi-1];
+		if (s->nClassi==s->capClassi){
+			s->capClassi=s->capClassi?s->capClassi*2:8;
+			s->classi=realloc(s->classi,s->capClassi*sizeof(classeSospesa));
+		}
+		classeSospesa* c=&s->classi[s->nClassi++];
+		c->pos=emit_pos();
+		c->n=0;
+		c->nomi=NULL;
+		int cap=0;
+		for(int i=0;i<sc->nu;i++)
+			if (scopeCerca(sc,sc->usati[i])<0) elencoAggiungi(&c->nomi,&c->n,&cap,sc->usati[i]);
+	}
+	emit(P_ENDCLASS);
+	scopeChiudi(s);
+}
+
+// fine sorgente, scope del modulo ancora aperto e completo: per ogni classe in sospeso tiene i nomi
+// dichiarati dal modulo (anche dopo la classe) e, se ne resta qualcuno, inserisce
+// "CLASSUSE nome nome ..." alla sua posizione. Dall'ultima alla prima: un inserimento sposta solo
+// quello che segue, quindi le posizioni delle classi precedenti restano valide.
+void inserisciClassUse(parserState* s){
+	if (s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	scope* modulo=&s->scopi[0];
+	for(int c=s->nClassi-1;c>=0;c--){
+		classeSospesa* cl=&s->classi[c];
+		int len=0;
+		for(int i=0;i<cl->n;i++) len+=strlen(cl->nomi[i])+1;
+		char* op=malloc(len+1);
+		op[0]='\0';
+		for(int i=0;i<cl->n;i++){
+			if (scopeCerca(modulo,cl->nomi[i])<0) continue;
+			if (op[0]) strcat(op," ");
+			strcat(op,cl->nomi[i]);
+		}
+		if (op[0]){
+			int fine=emit_pos();
+			emit_s(P_CLASSUSE,op);
+			emit_rotate(cl->pos,fine);       // [pos,fine) va dopo la nuova riga
+		}
+		free(op);
+	}
+}
+
 // testa del ciclo for each, comune allo statement e alle comprehension: la collezione (o le
 // due della visita parallela, n==2) e' gia' sullo stack, la trasforma in iteratore, registra le variabili (liberandone i nomi),
 // assegna le due label e apre il ciclo
@@ -487,6 +575,10 @@ void foreachTesta(foreachloop* n,parserState* sState){
 void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
 	int pcode=pcodeLocale;
 	int pos=scopePosizione(s,nome);
+	if (pos<0 && scopeInMetodo(s)){        // non locale in un metodo: candidato al blocco nella classe
+		scope* cl=&s->scopi[s->nScopi-2];
+		elencoAggiungi(&cl->usati,&cl->nu,&cl->capu,nome);
+	}
 	if (pos<0) {pcode=pcodeModulo;pos=scopePosizioneModulo(s,nome);}
 	if (pos<0) {emit_s(pcodeNome,nome);return;}
 	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione
@@ -556,6 +648,7 @@ int parse(FILE* f){
     Parse(pParser, 0, sToken, &sState);
     //stkl=stackLevel(pParser);
     ParseFree(pParser, free );
+    inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
     emit_flush();

@@ -1,0 +1,72 @@
+/*
+
+   nomi bloccati (purelexical.cpl 17): i casi che devono FALLIRE alla creazione della classe.
+   Test di sola compilazione (nessun .out accanto): il primo conflitto termina il programma,
+   quindi la verifica resta a mano, un caso alla volta (gli altri commentati), con le attese
+   nei commenti. Il modulo si chiama come il file: nomi_bloccati_err.
+
+   P-code atteso per la classe B (./asm): i nomi di modulo usati nei metodi, in ordine di primo
+   uso, subito prima di ENDCLASS; v (parametro) non c'e'
+
+     CLASS B
+     ...
+     CLASSUSE limite aiuto
+     ENDCLASS
+
+*/
+
+var int limite := 10
+
+class B
+  func bool ok(int v)
+    result := v<limite+aiuto()
+  end
+end
+
+-- 1. la derivata dichiara come attributo un nome bloccato dalla base
+class D1(B)
+  var int limite := 99
+end
+-- class nomi_bloccati_err.D1: name 'limite' is blocked by class nomi_bloccati_err.B (module name used in its methods)
+
+-- 2. la derivata dichiara come metodo un nome bloccato dalla base
+class D2(B)
+  func int aiuto()
+    result := 2
+  end
+end
+-- class nomi_bloccati_err.D2: name 'aiuto' is blocked by class nomi_bloccati_err.B (module name used in its methods)
+
+-- 3. il blocco arriva da un antenato indiretto
+class M(B)
+  proc p()
+  end
+end
+class D3(M)
+  var int limite := 1
+end
+-- class nomi_bloccati_err.D3: name 'limite' is blocked by class nomi_bloccati_err.B (module name used in its methods)
+
+-- 4. ereditarieta' multipla: un membro ereditato da un'altra base
+class B2
+  var int limite := 5
+end
+class D4(B, B2)
+end
+-- class nomi_bloccati_err.D4: name 'limite' is blocked by class nomi_bloccati_err.B (module name used in its methods)
+
+-- 5. la derivata usa come nome di modulo un membro della base
+var int soglia := 1
+class B3
+  var int soglia := 3
+end
+class D5(B3)
+  func int f()
+    result := soglia
+  end
+end
+-- class nomi_bloccati_err.D5: name 'soglia' is a module name used in its methods and a member of base class nomi_bloccati_err.B3
+
+func int aiuto()
+  result := 1
+end

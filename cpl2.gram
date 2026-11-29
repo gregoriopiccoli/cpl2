@@ -100,7 +100,7 @@ impl ::= LT dottedid_list(N) GT.                  {emit_i(P_IMPLEMENTS,N);}
 
 // --- classi ---
 
-classdecl ::= classname classinherit impl EOL classcmd_list END. {emit(P_ENDCLASS);scopeChiudi(sState);}
+classdecl ::= classname classinherit impl EOL classcmd_list END. {scopeChiudiClasse(sState);}
 
 classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);scopeApri(sState,0);dispose(&value);}
 

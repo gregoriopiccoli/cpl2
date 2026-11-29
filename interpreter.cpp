@@ -151,6 +151,7 @@ pcode* makePCode(int c,const char* s){
 	case P_INHERIT: return new pcodeInherit(atoi(s));
 	case P_IMPLEMENTS: return new pcodeImplements(atoi(s));
 	case P_ENDCLASS: return new pcodeEndClass();
+	case P_CLASSUSE: return new pcodeClassUse(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
@@ -970,6 +971,7 @@ protected:
   friend class pcodeInherit;
   friend class pcodeImplements;
   friend class pcodeEndClass;
+  friend class pcodeClassUse;
 public:
   vector<obj*> stack;
   int sp,pc,currentSourceLine;
@@ -1408,10 +1410,14 @@ protected:
   // per ogni attributo (proprio o ereditato) la classe dove e' stato dichiarato, accanto ai nomi del contesto.
   // I metodi non ci sono: la loro origine e' nel procObj stesso (getCtx()), condiviso con le classi derivate.
   ankerl::unordered_dense::map<int,classObj*> origini;
+  // nomi bloccati (purelexical.cpl 17): nome di modulo usato nei metodi -> classe che lo blocca
+  // (questa, da CLASSUSE, o un antenato, unito a ENDCLASS); nessuna classe della gerarchia puo'
+  // avere un membro con uno di questi nomi
+  ankerl::unordered_dense::map<int,classObj*> bloccati;
   int name;
 public:
   //
-  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
@@ -1424,6 +1430,8 @@ public:
   virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
   virtual void expandBaseClasses();
   virtual void checkImplementClasses();
+  void blocca(int intern){bloccati.emplace(intern,this);}
+  void checkNomiBloccati();
   //
 };
 	
@@ -1692,6 +1700,37 @@ void classObj::expandBaseClasses(){
   }
 }
 	
+void classObj::checkNomiBloccati(){
+  // dopo expandBaseClasses: il layout ha i membri propri e quelli ereditati. Si uniscono le tabelle
+  // delle basi (gia' complete: ognuna ha fatto lo stesso alla sua creazione); vince il primo, quindi
+  // i nomi propri (da CLASSUSE) e poi le basi in ordine di dichiarazione
+  for(classObj* d:baseClasses)
+	for(auto& [k,c]:d->bloccati) bloccati.emplace(k,c);
+  auto errore=[this](const string& msg){
+	string err="class "+getName()+": "+msg;
+	cout << err << endl;
+	throw domain_error(err);
+  };
+  // si controlla in ordine di posizione dei membri, per un messaggio deterministico
+  for(int i=0;i<dimensione();i++){
+	int k=nomeSlot(i);
+	auto it=bloccati.find(k);
+	if (it==bloccati.end()) continue;
+	string nome=theStringIntern.get(k);
+	classObj* c=it->second;
+	if (c!=this) errore("name '"+nome+"' is blocked by class "+c->getName()+" (module name used in its methods)");
+	// bloccato dalla classe stessa: il compilatore esclude i membri propri, quindi e' ereditato
+	obj* v=slot(i);
+	string origine=v->procType()!=0?dynamic_cast<const procObj*>(v)->getCtx()->getName():origini.at(k)->getName();
+	errore("name '"+nome+"' is a module name used in its methods and a member of base class "+origine);
+  }
+}
+
+void pcodeClassUse::exec(interp& interpreter) const {
+  classObj* c=interpreter.pending_class;
+  for(int n:nomi) c->blocca(n);
+}
+
 void classObj::checkImplementClasses(){
   // deve controllare che tutte le cose presenti nelle classi implementate ci siano nella classe attuale
   for(auto& i:implementClasses) {
@@ -2694,6 +2733,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   //cout << "end declaring class " << c->print() << endl;
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
+  c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
