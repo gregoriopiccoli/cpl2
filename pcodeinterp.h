@@ -255,6 +255,7 @@ public:
 };
 
 class pcodeLoadX: public interningpcode {
+  mutable int cachePos=-1;                               // cache in linea: posizione del nome l'ultima volta (exec e' const)
 public:
   explicit pcodeLoadX(const string& v):interningpcode(v){code=P_LOADX;}
   virtual void exec(interp& interpreter) const override;
@@ -279,6 +280,7 @@ public:
 };
 
 class pcodeStoreX: public interningpcode {
+  mutable int cachePos=-1;                               // cache in linea: posizione del nome l'ultima volta (exec e' const)
 public:
   explicit pcodeStoreX(const string& v):interningpcode(v){code=P_STOREX;}
   virtual void exec(interp& interpreter) const override;

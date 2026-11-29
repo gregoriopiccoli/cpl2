@@ -46,3 +46,12 @@ proc loc()
   li := "a"                                    // rifiutata con STORE_LOCAL li 0: li: il valore a non e' compatibile con il tipo int
 end
 loc()
+
+class Px
+  var int x := 1
+end
+var Px px := Px()
+proc assegnaX(any o)
+  o.x := "a"                                   // rifiutata con STOREX (cache o per nome): x: il valore a non e' compatibile con il tipo int
+end
+assegnaX(px)

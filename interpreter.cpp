@@ -628,6 +628,7 @@ public:
   contextObj();                                         // se non viene specificato un superlevel il superlevel sarà built-in
   explicit contextObj(contextObj* sl):superlevel{sl}{}  // il costruttore che specifica quale è il contesto che fa da superlevel
   contextObj(const contextObj&)=delete;                 // forma punterebbe al layout proprio di un altro contesto
+  virtual contextObj* contestoPosizionale() override {return this;}
   contextObj& operator=(const contextObj&)=delete;
   //
   virtual void trace(Tracer& t) override {
@@ -779,6 +780,7 @@ public:
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
 class builtInContainer : public contextObj {
 public:	
+  virtual contextObj* contestoPosizionale() override {return nullptr;} // store senza check di tipo: niente cache
   virtual obj* load(int intern) override {
 	obj* o=loadDirect(intern);
 	if (o!=nullptr) return o;
@@ -1351,6 +1353,7 @@ public:
   virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
+  virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
   virtual void call(int parmCnt,interp& interpreter) override; // crea un istanza di questa classe nello stack dell'interprete
@@ -2040,9 +2043,27 @@ void pcodeLoad::exec(interp& interpreter) const {
   interpreter.stack.push_back(interpreter.context->load(value));
 }
 
+// cache in linea (purelexical.cpl 13.3): la riga ricorda la posizione dove ha trovato il nome.
+// Se il contenitore ha quel nome, dichiarato, in quella posizione, lo slot e' proprio quello
+// che load/store per nome troverebbero (i nomi sono unici per livello): il risultato e'
+// sempre quello dell'accesso per nome, una posizione sbagliata costa solo la ricerca.
+// Dopo un accesso per nome si aggiorna la posizione, senza cercare di nuovo se quella
+// ricordata ha gia' il nome (istanza nuova con il campo appena materializzato).
+static inline void aggiornaCache(contextObj* c,int nome,int& cachePos){
+  if (cachePos>=0 && cachePos<c->dimensione() && c->nomeSlot(cachePos)==nome) return;
+  cachePos=c->posizioneDi(nome);                         // -1 se trovato risalendo (un builtin tramite un modulo)
+}
+
 void pcodeLoadX::exec(interp& interpreter) const {
   // il contenitore in cima allo stack viene sostituito dal valore del nome richiesto
-  interpreter.stack[interpreter.sp]=interpreter.stack[interpreter.sp]->load(value);
+  obj* o=interpreter.stack[interpreter.sp];
+  contextObj* c=o->contestoPosizionale();
+  if (c!=nullptr && c->slotDichiarato(cachePos,value)) {
+	interpreter.stack[interpreter.sp]=c->slot(cachePos);
+	return;
+  }
+  interpreter.stack[interpreter.sp]=o->load(value);
+  if (c!=nullptr) aggiornaCache(c,value,cachePos);
 }
 
 void pcodeSlice::exec(interp& interpreter) const {
@@ -2092,7 +2113,12 @@ void pcodeStoreX::exec(interp& interpreter) const {
   // layout: [..., contenitore(sp-1), valore(sp)]; il valore resta in cima come STORE
   obj* val=interpreter.stack[interpreter.sp];
   obj* cnt=interpreter.stack[interpreter.sp-1];
-  cnt->store(value,val);
+  contextObj* c=cnt->contestoPosizionale();
+  if (c!=nullptr && c->slotDichiarato(cachePos,value)) c->storeSlot(cachePos,val);   // stesse regole di store: adattamento e check
+  else {
+	cnt->store(value,val);
+	if (c!=nullptr) aggiornaCache(c,value,cachePos);
+  }
   interpreter.stack[interpreter.sp-1]=val;
   interpreter.stack.pop_back();
   interpreter.sp--;

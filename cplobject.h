@@ -11,8 +11,15 @@
  
 */
  
+class contextObj;   // i contenitori di nomi, definiti nell'interprete
+
 class obj : public GCObject {
 public:
+  // il contenitore leggibile per posizione: se un suo slot e' dichiarato con un nome, leggere o
+  // assegnare quello slot equivale a load/store di quel nome (cache di LOADX/STOREX).
+  // nullptr per tutti gli oggetti che non sono contenitori e per quelli il cui load/store
+  // non coincide con lo slot (classi: metodi non legati; builtin: assegnamento senza check)
+  virtual contextObj* contestoPosizionale() {return nullptr;}
   //  
   virtual string print() const override {throw domain_error("print not implemented");}
   virtual obj* load(int intern) {throw domain_error("load not implemented");}

@@ -1,0 +1,6 @@
+-- modulo di supporto per qualified_cache: deve venire prima in ordine di nome, cosi' runtest
+-- lo compila (e il suo .pcd e' pronto nella directory di appoggio) prima di chi lo importa
+var int cont := 0
+var int passo := 2
+var float f := 0.5
+var int x := 0

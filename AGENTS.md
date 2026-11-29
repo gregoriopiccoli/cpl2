@@ -189,8 +189,20 @@ Debug switches in `interpreter.cpp`:
   (methods bound as `methObj`/`methFuncObj`), with one name lookup only. So an instance prints
   its materialized members in class order, not in order of first access. Accesses by position
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
-  created — impossible from source (a class body can't see its own name). This is the
-  prerequisite for an inline cache in `LOADX`/`STOREX` (`purelexical.cpl` 13.3).
+  created — impossible from source (a class body can't see its own name). This is what makes
+  the `LOADX`/`STOREX` inline cache below hit across instances.
+- **`LOADX`/`STOREX` have an inline cache** (`purelexical.cpl` 13.3): each pcode object (one per
+  p-code line) keeps a `mutable int cachePos`. If the value on the stack answers
+  `contestoPosizionale()` (a virtual in `obj`, `nullptr` by default, `this` in `contextObj`)
+  and `slotDichiarato(cachePos,name)` holds, the slot is read / assigned with `storeSlot`
+  (promotion and `--typecheck` as `STORE`); otherwise `load`/`store` by name and the cache is
+  updated (no second lookup if the remembered position already has the name — a fresh instance
+  with the member just materialized). The check is the name in the slot, not the class: names
+  are unique per level, so a hit is exactly what the lookup by name would find, whatever
+  class, module or frame the line sees. `classObj` (its `loadDirect` wraps methods as unbound)
+  and `builtInContainer` (stores without type check) return `nullptr`: **any future container
+  whose `load`/`store` is not "the declared slot of this level" must do the same.** `LOADX`/
+  `STOREX` are not in `pcodejump[]` (measured ~2%, within noise).
 - Local names are positional in the p-code too: `LOAD_LOCAL <name> <pos>` / `STORE_LOCAL <name>
   <pos>` (pcodes 118/119, both in `pcodejump[]`). At runtime the slot is used only if it is
   declared with that very name (`slotDichiarato`), otherwise it falls back to `load`/`store` by
@@ -347,7 +359,7 @@ if loading fails. After a successful load, `IMPORT` also adds to the importing c
 symbol named after the last dotted component (`q1` for `q1`, `x` for `a.x`) whose value is the
 module context; first-wins if the name already exists, and no module name is copied unqualified.
 Module names are read and written through it (`q1.i`, `a.x:=5`) via `LOADX`/`STOREX`, which are
-now implemented. `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
+now implemented (with an inline cache, see "Wiring"). `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
 
 The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
 

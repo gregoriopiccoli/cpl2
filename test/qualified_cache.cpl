@@ -1,0 +1,72 @@
+-- cache in linea di LOADX/STOREX: ogni riga ricorda la posizione del nome, ma il risultato
+-- deve essere sempre quello dell'accesso per nome, qualunque contenitore la riga veda
+
+import qc_mod
+
+class A
+  var int x := 1
+  func int get()
+    result := x
+  end
+end
+
+class B
+  var str nome := "b"
+  var int x := 2
+  var float r := 0.0
+end
+
+-- stessa riga, istanze di classi diverse alternate (x in posizioni diverse)
+func int lx(any o)
+  result := o.x
+end
+? lx(A()),' ',lx(B()),' ',lx(A()),' ',lx(B())
+
+-- stessa riga, istanza e classe: metodo legato e non legato
+proc mostra(any o)
+  ? o.get
+end
+mostra(A())
+mostra(A)
+mostra(A())
+
+-- istanze nuove a ogni giro dalla stessa riga
+var int k := 0
+var A a
+var int tot := 0
+while k<5
+  a := A()
+  a.x := k
+  tot := tot+a.x
+  k := k+1
+end
+? tot
+
+-- stessa riga di STOREX su istanze di classi diverse e su un modulo
+proc scrivi(any o, int v)
+  o.x := v
+  ? o.x
+end
+scrivi(A(),3)
+scrivi(B(),4)
+scrivi(qc_mod,5)
+scrivi(A(),6)
+? qc_mod.x
+
+-- modulo letto e scritto in un ciclo
+k := 0
+while k<4
+  qc_mod.cont := qc_mod.cont+qc_mod.passo
+  k := k+1
+end
+? qc_mod.cont
+
+-- promozione int -> float su un nome di modulo e su un campo
+qc_mod.f := 3
+? qc_mod.f
+var B b := B()
+b.r := 2
+? b.r
+
+-- builtin raggiunto tramite il modulo
+? qc_mod.hello
