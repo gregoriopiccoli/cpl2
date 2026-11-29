@@ -1,5 +1,5 @@
 -- la stampa di un'istanza elenca i campi gia' materializzati in ordine di posizione,
--- cioe' nell'ordine del primo accesso (contesti posizionali)
+-- cioe' nell'ordine dei membri della classe, non in quello del primo accesso
 class P
   var int x := 1
   var str nome := "a"

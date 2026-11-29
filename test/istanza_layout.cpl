@@ -1,0 +1,62 @@
+-- le istanze usano il layout della classe: stesse posizioni per tutte le istanze, membri
+-- materializzati al primo accesso, stampa nell'ordine della classe (propri, poi ereditati)
+
+class A
+  var int x := 1
+  var str s := "a"
+  func int f()
+    result := x+10
+  end
+end
+
+class D(A)
+  var int y := 5
+  func int f()
+    result := y
+  end
+end
+
+var D d := D()
+? d.f()
+? d.s
+d.x := 7
+? d
+
+-- due istanze con accessi in ordine diverso: stesso ordine di stampa
+class C
+  var int a := 1
+  var int b := 2
+  var float r := 0.5
+  func int get()
+    result := a
+  end
+  proc incr(int n)
+    a := a+n
+    b := b+a
+  end
+end
+
+var C c1 := C()
+var C c2 := C()
+? c1.a
+? c2.b
+? c2.a
+? c1.b
+? c1
+? c2
+
+-- l'assegnamento su un'istanza non tocca l'altra
+c1.a := 5
+? c2.a
+? c1.get()
+? c2.get()
+
+-- metodo che legge e assegna i campi
+c2.incr(3)
+? c2.a,' ',c2.b
+
+-- promozione int -> float su un campo
+c1.r := 2
+? c1.r
+? c1
+? c2

@@ -639,27 +639,46 @@ public:
   // la posizione del nome a questo livello (non risale il superlevel), -1 se non c'e'
   // o se lo slot non e' ancora dichiarato
   int posizioneDi(int intern) const {
-	auto ff=forma->posizioni.find(intern);
-	if (ff==forma->posizioni.end()) return -1;
-	return valori[ff->second]!=theUninit?ff->second:-1;
+	int pos=posizioneNelLayout(intern);
+	return pos>=0 && pos<(int)valori.size() && valori[pos]!=theUninit?pos:-1;
   }
+  // la posizione del nome nel layout, anche se lo slot non e' ancora dichiarato; -1 se il nome
+  // non e' nel layout (le istanze materializzano cosi' un membro della classe)
+  int posizioneNelLayout(int intern) const {
+	auto ff=forma->posizioni.find(intern);
+	return ff!=forma->posizioni.end()?ff->second:-1;
+  }
+  // il layout dei nomi propri: le istanze di una classe usano quello della classe
+  const layout* layoutProprio() const {return &proprio;}
   // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
   bool slotDichiarato(int pos,int intern) const {
 	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && valori[pos]!=theUninit;
+  }
+  // i vettori coprono tutto il layout: se il layout e' cresciuto dopo la preparazione (un'istanza
+  // creata prima della fine della classe, solo da p-code scritto a mano) si allungano con slot vuoti
+  void estendiAlLayout() {
+	size_t n=forma->nomi.size();
+	if (valori.size()<n) {valori.resize(n,theUninit);tipi.resize(n,theNil);}
+  }
+  // dichiara lo slot pos del layout ancora vuoto, senza adattamento ne' check di tipo
+  // (materializzazione di un membro in un'istanza: il valore viene dalla classe)
+  void materializza(int pos, obj* tipo, obj* valore) {
+	if (pos>=(int)valori.size()) estendiAlLayout();
+	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	valori[pos]=valore;
+	tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;
   }
   // dichiara il nome, senza adattamento ne' check di tipo: ritorna la posizione.
   // Nome del layout ancora non dichiarato: occupa il suo slot; nome nuovo: in coda.
   int aggiungi(int intern, obj* tipo, obj* valore) {
 	if (tipo==nullptr) tipo=theNil;                     // il tipo c'e' sempre: senza tipo dichiarato vale theNil
-	auto ff=forma->posizioni.find(intern);
-	if (ff!=forma->posizioni.end()) {
-	  int pos=ff->second;
-	  if (valori[pos]!=theUninit) throw out_of_range("name already in context");
-	  valori[pos]=valore;
-	  tipi[pos]=tipo;
-	  return pos;
+	int lp=posizioneNelLayout(intern);
+	if (lp>=0) {
+	  materializza(lp,tipo,valore);
+	  return lp;
 	}
 	layout& l=layoutModificabile();
+	estendiAlLayout();                                  // la nuova posizione segue tutto il layout
 	int pos=(int)valori.size();
 	l.posizioni.emplace(intern,pos);
 	l.nomi.push_back(intern);
@@ -1353,7 +1372,9 @@ public:
   //
   virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
   //
-  instanceObj(classObj* c):contextObj{c->superlevel}{theClass=c;} // l'istanza vede il modulo della classe come sua base, cioè le procedure eseguite nell'istanza vedono quello che vede la classe come modulo
+  // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
+  // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
+  instanceObj(classObj* c):contextObj{c->superlevel}{theClass=c;prepara(c->layoutProprio());} // l'istanza vede il modulo della classe come sua base, cioè le procedure eseguite nell'istanza vedono quello che vede la classe come modulo
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
   virtual void store(int intern, obj* value) override;
@@ -1619,23 +1640,19 @@ void classObj::checkImplementClasses(){
 }
 
 obj* instanceObj::loadDirect(int intern) {
-  // cerca tra gli oggetti già creati, se non trova l'oggetto lo crea cercando la definizione nella classe
-  int pos=posizioneDi(intern);
-  if (pos>=0) return slot(pos); // oggetto trovato nell'istanza
-  // --- non ha trovato l'oggetto nell'istanza, potrebbe essere nella classe
-  int pc=theClass->posizioneDi(intern);  // --- Questo è poco efficiente: continua a cercare quello che non viene trovato nella classe, costa un po' di più il passaggio dall'istanza al modulo
-  if (pc>=0){
-	obj* res=theClass->slot(pc);
-	// trovato nella classe, crea nell'istanza (in coda: le posizioni seguono l'ordine del primo accesso)
-	switch (res->procType()){
-	  case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
-	  case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
-    }
-	// con il tipo della variabile/procedura dichiarato nella classe
-	aggiungi(intern,theClass->tipoSlot(pc),res);
-	return res;
-  } 
-  return nullptr;
+  // una sola ricerca, nel layout della classe: la posizione e' la stessa nell'istanza e nella classe
+  int pos=posizioneNelLayout(intern);
+  if (pos<0) return nullptr;                             // non e' un nome dell'istanza
+  if (pos<dimensione() && slot(pos)!=theUninit) return slot(pos); // gia' materializzato
+  // primo accesso: si materializza dalla stessa posizione della classe
+  obj* res=theClass->slot(pos);
+  switch (res->procType()){                              // un metodo va legato all'istanza
+	case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
+	case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
+  }
+  // con il tipo della variabile/procedura dichiarato nella classe
+  materializza(pos,theClass->tipoSlot(pos),res);
+  return res;
 }
 
 obj* instanceObj::load(int intern) {
@@ -1649,14 +1666,10 @@ obj* instanceObj::load(int intern) {
 }
 
 bool instanceObj::storeDirect(int intern, obj* value){
-  int pos=posizioneDi(intern);
-  if (pos<0) {
-	// il nome non è già noto, prova a crearlo dalla classe
-	int pc=theClass->posizioneDi(intern);
-	if (pc<0) return false;                               // non e' un nome dell'istanza
-	// trovato nella classe, lo creo sul posto
-	pos=aggiungi(intern,theClass->tipoSlot(pc),theClass->slot(pc));
-  }
+  int pos=posizioneNelLayout(intern);
+  if (pos<0) return false;                               // non e' un nome dell'istanza
+  if (pos>=dimensione() || slot(pos)==theUninit)
+	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
   storeSlot(pos,value);
   return true;
