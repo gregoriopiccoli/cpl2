@@ -146,7 +146,7 @@ file — the inverse of what `interpreter-cli` requires. Fixing it is a separate
 Debug switches in `interpreter.cpp`:
 - `#define PRINT_PCODE_EXECUTION` — per-instruction `pc / sp / obj` trace. Start here.
 - `#define RUN_WITH_SWITCH` — misnamed. When defined, `run()` uses a computed-goto fast path for
-  15 hot pcodes (`pcodejump[]`) and falls back to virtual `pcode::exec` via `default_pcode` for
+  17 hot pcodes (`pcodejump[]`) and falls back to virtual `pcode::exec` via `default_pcode` for
   everything else; when undefined it's a plain `prg[pc].exec()` loop. The duplicated dispatch is
   deliberate, don't "simplify" it away.
 
@@ -170,6 +170,22 @@ Debug switches in `interpreter.cpp`:
   A parameter context holds only parameters, so position j is parameter j. Container and
   instance `print()` list names in position order. The map is still per context; a shared
   layout per function/class/module is the next step (`purelexical.cpl` 15).
+- Local names are positional in the p-code too: `LOAD_LOCAL <name> <pos>` / `STORE_LOCAL <name>
+  <pos>` (pcodes 118/119, both in `pcodejump[]`). At runtime the slot is used only if
+  `nomeSlot(pos)` of the current context is that very name, otherwise it falls back to
+  `load`/`store` by name — so the result is **always** the one of `LOAD`/`STORE`, and a wrong
+  position only costs speed (a `var` in an `if` branch not taken shifts the later ones).
+  `STORE_LOCAL` goes through `storeSlot` (int -> float promotion, `--typecheck`).
+- The compiler keeps a **scope stack** in `parserState` (`scopeApri`/`scopeChiudi`/
+  `scopeDichiara`/`scopePosizione` in `parser.c`): one scope per func/proc/method body with
+  its frame names in text order (parameters, then each `var` name **after** its initializer),
+  a non-function scope for a class body and for an `event`'s parameters. `emitLoadNome`/
+  `emitStoreNome` emit `*_LOCAL` only for a name already declared in the **innermost** body,
+  else plain `LOAD`/`STORE` (module names, fields, use before declaration, module/class level).
+  `ref ::= ID`, `dottedid ::= ID`, the `for` test and `aexpr ::= ID ASSIGN expr` use them;
+  `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name. `importid` now carries its last component
+  (`%type importid {char*}`). Old `.pcd` files still run unchanged; a new `.pcd` on an old
+  interpreter stops on `not impl!`.
 - `cli.c` is shared by **both** binaries and is `#include`d into the two translation units, the
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
@@ -206,7 +222,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 76 of the 116 defined pcodes are implemented in `makePCode()`. The remaining 40 fall through
+Only 78 of the 118 defined pcodes are implemented in `makePCode()`. The remaining 40 fall through
 to `pcodeNotImpl`, which prints `not impl!` and throws `domain_error`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants

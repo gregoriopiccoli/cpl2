@@ -43,14 +43,16 @@ cmd ::= stm.
 // --- import ---
 
 import ::= IMPORT importid_list(N).               {emit_i(P_IMPORT,N);}
-import ::= FROM importid IMPORT importid_list(N). {emit_i(P_FROM,N);}
+import ::= FROM importid(I) IMPORT importid_list(N). {emit_i(P_FROM,N);dispose(&I);}
 
 %type importid_list {int}
-importid_list(N) ::= importid_list(P) COMMA importid. {N = P+1;}
-importid_list(N) ::= importid.                    {N = 1;}
+importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);dispose(&I);}
+importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);dispose(&I);}
 
-importid ::= ID(value).                           {emit_s(P_IMPORTID,value);dispose(&value);}
-importid ::= importid DOT ID(value).              {emit_s(P_IMPORTIDX,value);dispose(&value);}
+// il valore di importid e' l'ultimo componente del nome: e' il simbolo che IMPORT crea nel contesto
+%type importid {char*}
+importid(N) ::= ID(value).                        {emit_s(P_IMPORTID,value);N=value;}
+importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dispose(&P);N=value;}
 
 %type dottedid_list {int}
 dottedid_list(N) ::= dottedid_list(P) COMMA dottedid.   {N = P+1;}
@@ -58,16 +60,17 @@ dottedid_list(N) ::= dottedid.                    {N = 1;}
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl local observer EOL stm_list END. {emit(P_ENDFUNC);}
-funcdecl ::= funcname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);}
+funcdecl ::= funcname procparlist impl local observer EOL stm_list END. {emit(P_ENDFUNC);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl local observer EOL stm_list END. {emit(P_ENDPROC);}
-procdecl ::= procname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);}
-procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);}
+procdecl ::= procname procparlist impl local observer EOL stm_list END. {emit(P_ENDPROC);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
+procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 
-funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);dispose(&value);}
-procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);dispose(&value);}
-eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);dispose(&value);} // possono esserci evento con genericità?
+funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);scopeApri(sState,1);dispose(&value);}
+procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);scopeApri(sState,1);dispose(&value);}
+// un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
+eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);dispose(&value);} // possono esserci evento con genericità?
 
 procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
              
@@ -84,22 +87,22 @@ pardecl_list ::= .
 pardecl_list ::= pardecl.
 pardecl_list ::= pardecl_list COMMA pardecl.
              
-pardecl ::= type ID(value).                       {emit_s(P_PARM,value);dispose(&value);}     
-pardecl ::= type AT ID(value).                    {emit_s(P_PARM_REF,value);dispose(&value);}
+pardecl ::= type ID(value).                       {emit_s(P_PARM,value);scopeDichiara(sState,value);dispose(&value);}     
+pardecl ::= type AT ID(value).                    {emit_s(P_PARM_REF,value);scopeDichiara(sState,value);dispose(&value);}
 pardecl ::= pardecla ASSIGN expr.                 {emit(P_ENDPARM_DEFAULT);}     
-pardecla ::= type ID(value).                      {emit_s(P_PARM_DEFAULT,value);dispose(&value);}
+pardecla ::= type ID(value).                      {emit_s(P_PARM_DEFAULT,value);scopeDichiara(sState,value);dispose(&value);}
 //pardecl ::= type AT ID(value) ASSIGN expr.        {dispose(&value);} // si puo' fare un parametro per referenza inizializzato?
-pardecl ::= type ID(value) DOT DOT DOT.           {emit_s(P_PARM_VA,value);dispose(&value);}
-pardecl ::= type ID(value) MULT.                  {emit_s(P_PARM_VD,value);dispose(&value);}
+pardecl ::= type ID(value) DOT DOT DOT.           {emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
+pardecl ::= type ID(value) MULT.                  {emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
 
 impl ::= .
 impl ::= LT dottedid_list(N) GT.                  {emit_i(P_IMPLEMENTS,N);}
 
 // --- classi ---
 
-classdecl ::= classname classinherit impl EOL classcmd_list END. {emit(P_ENDCLASS);}
+classdecl ::= classname classinherit impl EOL classcmd_list END. {emit(P_ENDCLASS);scopeChiudi(sState);}
 
-classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);dispose(&value);}
+classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);scopeApri(sState,0);dispose(&value);}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);}
 classinherit ::= LPAR dottedid_list(N) RPAR.      {emit_i(P_INHERIT,N);}
@@ -164,10 +167,10 @@ stm ::= EOL.
 
 vardecl ::= VAR type var_list const local.        
 
-var_list ::= ID(value).                           {emit_s(P_VAR,value);dispose(&value);}
-var_list ::= ID(value) ASSIGN lexpr.              {emit_s(P_VAR_STORE,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value).            {emit_s(P_VAR,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value) ASSIGN lexpr. {emit_s(P_VAR_STORE,value);dispose(&value);}
+var_list ::= ID(value).                           {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= ID(value) ASSIGN lexpr.              {emit_s(P_VAR_STORE,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value).            {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value) ASSIGN lexpr. {emit_s(P_VAR_STORE,value);scopeDichiara(sState,value);dispose(&value);}
 
 // --- dichiarazione di tipo ---
 
@@ -194,7 +197,7 @@ btype ::= QUESTIONMARK.                           {emit(P_ANY_TYPE);}
 
 btype ::= dottedid.                               // {emit_s(P_COMMENT,"da fare user type");} non occorre fare niente, però qui c'è un nome utente che diventa tipo ...
 
-dottedid ::= ID(value).                           {emit_s(P_LOAD,value);dispose(&value);}         
+dottedid ::= ID(value).                           {emitLoadNome(sState,value);dispose(&value);}         
 dottedid ::= dottedid DOT ID(value).              {emit_s(P_LOADX,value);dispose(&value);}
 
 btype ::= ARRAY LSQ type RSQ.                     {emit(P_ARRAY_TYPE);}
@@ -243,7 +246,7 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 %type for_head {forloop}
 
 for_stm ::= for_head(N) stm_list END.                             {emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);}
-for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emit_s(P_LOAD,N.name);emit_i(P_FOR_TEST,N.last);}
+for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);}
 for_init(N) ::= FOR ID(value) ASSIGN expr TO expr.                {emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
 for_init(N) ::= FOR ID(value) ASSIGN expr TO expr STEP expr.      {emit_s(P_FOR_TO,value);N.name=value;}
 for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr.            {emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
@@ -353,7 +356,7 @@ assume_stm ::= ASSUME expr.
 expr ::= lexpr. 
 expr ::= aexpr.                    
        
-aexpr ::= ID(value) ASSIGN expr.                   {emit_s(P_STORE,value);dispose(&value);}
+aexpr ::= ID(value) ASSIGN expr.                   {emitStoreNome(sState,value);dispose(&value);}
 aexpr ::= RESULT ASSIGN expr.                      {emit(P_STORE_RESULT);}
 aexpr ::= ref DOT ID(value) ASSIGN expr.           {emit_s(P_STOREX,value);dispose(&value);}
 aexpr ::= ref LSQ expr RSQ ASSIGN expr.            {emit(P_STORESLICE);}
@@ -452,7 +455,7 @@ iif_then(N) ::= iif_test(P) expr COMMA.           {N=sState->labelCnt++;emit_i(P
 
 // --- riferimenti a variabili e chiamata di funzione ---
 
-ref ::= ID(value).                                {emit_s(P_LOAD,value);dispose(&value);}
+ref ::= ID(value).                                {emitLoadNome(sState,value);dispose(&value);}
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD.                                      {emit(P_OLD);} 
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 

@@ -127,6 +127,8 @@ pcode* makePCode(int c,const char* s){
 	case P_VAR:return new pcodeVar(s);
 	case P_VAR_STORE:return new pcodeVarStore(s);
 	case P_LOAD:return new pcodeLoad(s);
+	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
+	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
 	case P_LOADX:return new pcodeLoadX(s);
 	case P_SLICE:return new pcodeSlice();
 	case P_STORESLICE:return new pcodeStoreSlice();
@@ -876,6 +878,8 @@ public:
       pcodejump[P_LE]=&&p_le;
       pcodejump[P_POP]=&&p_pop;
       pcodejump[P_LOAD]=&&p_load;
+      pcodejump[P_LOAD_LOCAL]=&&p_load_local;
+      pcodejump[P_STORE_LOCAL]=&&p_store_local;
       pcodejump[P_INT_CONST]=&&p_int_const;
       pcodejump[P_STORE_RESULT]=&&p_store_result;    
       pcodejump[P_GOTO]=&&p_goto;
@@ -904,6 +908,20 @@ public:
       p_le:stack[sp-1]=stack[sp-1]->le(stack[sp]);stack.pop_back();sp--;goto endpcode;
       p_pop:stack.pop_back();sp--;goto endpcode;
       p_load:stack.push_back(context->load(ppp.getIntValue()));sp++;goto endpcode;
+      p_load_local:{                                  // come pcodeLoadLocal::exec, senza la chiamata virtuale
+		const localpcode& l=static_cast<const localpcode&>(ppp);
+		int pos=l.getPos(),nome=l.getIntValue();
+		stack.push_back((pos>=0 && pos<context->dimensione() && context->nomeSlot(pos)==nome)?context->slot(pos):context->load(nome));
+		sp++;
+	  }
+	  goto endpcode;
+      p_store_local:{                                 // come pcodeStoreLocal::exec
+		const localpcode& l=static_cast<const localpcode&>(ppp);
+		int pos=l.getPos(),nome=l.getIntValue();
+		if (pos>=0 && pos<context->dimensione() && context->nomeSlot(pos)==nome) context->storeSlot(pos,stack[sp]);
+		else context->store(nome,stack[sp]);
+	  }
+	  goto endpcode;
       p_int_const: stack.push_back(ppp.getObjValue()); sp++; goto endpcode;
       p_store_result:context->store_result(stack[sp]);goto endpcode;
       p_goto:pc=prg->getLabelPos(ppp.getIntValue());goto endpcode;
@@ -1959,6 +1977,25 @@ void pcodeStoreSlice::exec(interp& interpreter) const {
 
 void pcodeStore::exec(interp& interpreter) const {
   interpreter.context->store(value,interpreter.stack[interpreter.sp]);
+}
+
+// lo slot pos del contesto e' proprio il nome cercato? allora LOAD/STORE per nome
+// troverebbero lo stesso slot (i nomi sono unici per livello e ogni contesto cerca
+// prima al proprio livello): leggerlo per posizione da' lo stesso risultato
+static inline bool slotDelNome(const contextObj* c,int pos,int intern){
+  return pos>=0 && pos<c->dimensione() && c->nomeSlot(pos)==intern;
+}
+
+void pcodeLoadLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  interpreter.sp++;
+  interpreter.stack.push_back(slotDelNome(c,pos,value)?c->slot(pos):c->load(value));
+}
+
+void pcodeStoreLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  if (slotDelNome(c,pos,value)) c->storeSlot(pos,interpreter.stack[interpreter.sp]);  // adattamento e check di tipo come STORE
+  else c->store(value,interpreter.stack[interpreter.sp]);
 }
 
 void pcodeStoreX::exec(interp& interpreter) const {

@@ -139,6 +139,9 @@
 
 #define P_TODO       117
 
-#define MAX_PCODE    117  // ultimo codice usato da un pcode
+#define P_LOAD_LOCAL  118 // legge un nome locale del frame: operando "<nome> <pos>"
+#define P_STORE_LOCAL 119 // assegna un nome locale del frame: operando "<nome> <pos>"
+
+#define MAX_PCODE    119  // ultimo codice usato da un pcode
 
 // --- unused: 

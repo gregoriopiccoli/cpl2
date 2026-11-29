@@ -225,6 +225,35 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// accesso posizionale a un nome locale del frame: l'operando e' "<nome> <pos>".
+// Il nome internato sta in value, la posizione in pos. A runtime si usa la posizione
+// solo se li' c'e' proprio quel nome, altrimenti si cerca per nome come LOAD/STORE:
+// una posizione sbagliata rallenta, non sbaglia.
+class localpcode: public pcode {
+protected:
+  int pos;
+public:
+  explicit localpcode(const string& s){
+	size_t sp=s.find_last_of(' ');
+	value=theStringIntern.add(sp==string::npos?s:s.substr(0,sp));
+	pos=sp==string::npos?-1:atoi(s.c_str()+sp+1);    // senza posizione: sempre per nome
+  }
+  int getPos() const {return pos;}
+  virtual string print() const override {return string(pcodetxt[code])+" "+theStringIntern.get(value)+" "+to_string(pos);}
+};
+
+class pcodeLoadLocal: public localpcode {
+public:
+  explicit pcodeLoadLocal(const string& v):localpcode(v){code=P_LOAD_LOCAL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeStoreLocal: public localpcode {
+public:
+  explicit pcodeStoreLocal(const string& v):localpcode(v){code=P_STORE_LOCAL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoadX: public interningpcode {
 public:
   explicit pcodeLoadX(const string& v):interningpcode(v){code=P_LOADX;}

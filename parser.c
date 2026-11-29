@@ -343,16 +343,84 @@ void dispose(char** value){
 	*value=0;
 }
 
+// uno scope del compilatore: i nomi che il frame di una func/proc/metodo ricevera' a runtime,
+// nell'ordine del testo (parametri, var, func/proc/class annidate, simboli di import).
+// La posizione di un nome e' il suo indice: e' quella che LOAD_LOCAL/STORE_LOCAL portano
+// insieme al nome. Il corpo di una classe e' uno scope "non funzione": li' non si emettono
+// accessi locali e i nomi non si contano (i campi non stanno nel frame).
+typedef struct scope {
+	int funzione;       // 1 = corpo di func/proc/metodo, 0 = corpo di classe
+	int n,cap;
+	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura)
+} scope;
+
 typedef struct parserState {
 	int labelCnt;
 	int errors;
 	int lineNo;
+	scope* scopi;       // la pila degli scope aperti; vuota = livello del modulo
+	int nScopi,capScopi;
 } parserState;
 
 void initParserState(parserState* s){
 	s->labelCnt=0;
 	s->errors=0;
 	s->lineNo=0;
+	s->scopi=NULL;
+	s->nScopi=0;
+	s->capScopi=0;
+}
+
+// apre uno scope: di funzione (corpo di func/proc/metodo) o di classe
+void scopeApri(parserState* s,int funzione){
+	if (s->nScopi==s->capScopi){
+		s->capScopi=s->capScopi?s->capScopi*2:8;
+		s->scopi=realloc(s->scopi,s->capScopi*sizeof(scope));
+	}
+	scope* sc=&s->scopi[s->nScopi++];
+	sc->funzione=funzione;
+	sc->n=0;sc->cap=0;sc->nomi=NULL;
+}
+
+// chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
+void scopeChiudi(parserState* s){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[--s->nScopi];
+	for(int i=0;i<sc->n;i++) free(sc->nomi[i]);
+	free(sc->nomi);
+}
+
+// chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
+void scopeLibera(parserState* s){
+	while (s->nScopi>0) scopeChiudi(s);
+	free(s->scopi);
+	s->scopi=NULL;
+	s->capScopi=0;
+}
+
+// la posizione del nome nello scope in cima se e' di funzione, altrimenti -1:
+// conta solo il corpo corrente, i locali di un corpo esterno restano accessi per nome
+int scopePosizione(parserState* s,const char* nome){
+	if (s->nScopi==0) return -1;
+	scope* sc=&s->scopi[s->nScopi-1];
+	if (!sc->funzione) return -1;
+	for(int i=0;i<sc->n;i++) if (strcmp(sc->nomi[i],nome)==0) return i;
+	return -1;
+}
+
+// il corpo corrente aggiunge il nome al suo frame: in coda, se non c'e' gia'
+// (a runtime una seconda dichiarazione e' un errore, un import ripetuto non aggiunge nulla)
+void scopeDichiara(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	if (!sc->funzione || scopePosizione(s,nome)>=0) return;
+	if (sc->n==sc->cap){
+		sc->cap=sc->cap?sc->cap*2:8;
+		sc->nomi=realloc(sc->nomi,sc->cap*sizeof(char*));
+	}
+	sc->nomi[sc->n]=malloc(strlen(nome)+1);
+	strcpy(sc->nomi[sc->n],nome);
+	sc->n++;
 }
 
 typedef struct ifelseif {
@@ -393,6 +461,19 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	emit_i(P_LABEL,n->start);
 	emit_i(P_FOREACH_NEXT,n->last);
 }
+
+// lettura/assegnamento di un nome nudo: LOAD_LOCAL/STORE_LOCAL "<nome> <pos>" se e' un
+// locale gia' dichiarato nel corpo corrente, altrimenti LOAD/STORE per nome
+void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,const char* nome){
+	int pos=scopePosizione(s,nome);
+	if (pos<0) {emit_s(pcodeNome,nome);return;}
+	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione
+	sprintf(op,"%s %d",nome,pos);
+	emit_s(pcodeLocale,op);
+	free(op);
+}
+void emitLoadNome(parserState* s,const char* nome){emitAccessoNome(s,P_LOAD,P_LOAD_LOCAL,nome);}
+void emitStoreNome(parserState* s,const char* nome){emitAccessoNome(s,P_STORE,P_STORE_LOCAL,nome);}
 
 #include "cpl2.c"
 
@@ -452,6 +533,7 @@ int parse(FILE* f){
     Parse(pParser, 0, sToken, &sState);
     //stkl=stackLevel(pParser);
     ParseFree(pParser, free );
+    scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
     emit_flush();
     return sState.errors;

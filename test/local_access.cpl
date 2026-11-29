@@ -1,0 +1,91 @@
+-- accesso ai nomi locali con LOAD_LOCAL/STORE_LOCAL: il risultato deve essere
+-- sempre quello dell'accesso per nome (LOAD/STORE), anche quando la posizione
+-- calcolata dal compilatore non corrisponde a quella del frame
+
+var int g := 100
+
+-- func ricorsiva: n e' locale (LOAD_LOCAL n 0), fib e' del modulo (LOAD fib)
+func int fib(int n)
+  if n<2
+    result:=1
+  else
+    result:=fib(n-1)+fib(n-2)
+  end
+end
+
+? fib(20)
+
+-- proc con var e assegnamenti ai locali e a un nome del modulo
+proc somma(int a, int b)
+  var int s := 0, t := a
+  s := a+b
+  t := t*s
+  g := g+s
+  ? s,' ',t,' ',g
+end
+
+somma(3,4)
+? g
+
+-- un var in un ramo non eseguito sposta le posizioni dei nomi dichiarati dopo:
+-- la posizione non corrisponde e l'accesso torna per nome, con lo stesso risultato
+proc ramo(bool b)
+  if b
+    var int x := 1
+    ? 'x=',x
+  end
+  var int y := 2
+  ? 'y=',y
+  y := y+10
+  ? 'y=',y
+end
+
+ramo(false)
+ramo(true)
+
+-- metodo: il campo resta per nome, il parametro e il locale sono posizionali
+class Conto
+  var int saldo := 0
+  proc versa(int v)
+    var int prima := saldo
+    saldo := saldo+v
+    ? prima,' -> ',saldo
+  end
+  func int doppio()
+    var int d := saldo*2
+    result := d
+  end
+end
+
+var Conto c := Conto()
+c.versa(10)
+c.versa(5)
+? c.doppio()
+
+-- parametro con default che legge un parametro precedente
+proc q(int a, int b:=a*2)
+  ? a,' ',b
+end
+
+q(5)
+q(5,1)
+
+-- promozione int -> float con STORE_LOCAL
+proc fl()
+  var float f := 0.5
+  f := 1
+  ? f
+end
+
+fl()
+
+-- for su una variabile locale
+proc ciclo()
+  var int i := 0, tot := 0
+  for i := 1 to 4
+    tot := tot+i
+  end
+  ? i,' ',tot
+end
+
+ciclo()

@@ -1,0 +1,13 @@
+-- la stampa di un'istanza elenca i campi gia' materializzati in ordine di posizione,
+-- cioe' nell'ordine del primo accesso (contesti posizionali)
+class P
+  var int x := 1
+  var str nome := "a"
+  var int z := 3
+end
+var P p := P()
+? p.z
+? p.x
+? p
+p.nome := "b"
+? p

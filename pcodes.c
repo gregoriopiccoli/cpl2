@@ -181,6 +181,8 @@ int initpcodetxt(){
 	pcodetxt[P_IMPLEMENTS]=(char*)"IMPLEMENTS"; // 105
     
     pcodetxt[P_TODO]=(char*)"TODO"; //117
+    pcodetxt[P_LOAD_LOCAL]=(char*)"LOAD_LOCAL"; //118
+    pcodetxt[P_STORE_LOCAL]=(char*)"STORE_LOCAL"; //119
     
     return 1;
 }
