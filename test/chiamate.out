@@ -1,0 +1,21 @@
+125250
+  versa 7: 0 -> 7
+  stampa 6: w=7
+  doppio 3: y=6
+  calcola 3: base=6
+12
+7
+3 31
+3 4
+  versa 1: 7 -> 8
+  stampa 0: w=1
+  versa 2: 8 -> 10
+  stampa 1: w=2
+  versa 3: 10 -> 13
+  stampa 2: w=3
+  versa 4: 13 -> 17
+  stampa 3: w=4
+  versa 5: 17 -> 22
+  stampa 4: w=5
+105 22
+1.5 1.0

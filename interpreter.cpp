@@ -218,6 +218,7 @@ lockgc_ptr<obj> theStrType{new strType()};
 lockgc_ptr<obj> theBoolType{new boolType()};
 lockgc_ptr<obj> theFloatType{new floatType()};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
+lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
 const obj* intObj::getBaseType() const {return theIntType;}
 
@@ -734,8 +735,11 @@ public:
   // il valore che fallisce il check di tipo: il nome in mezzo al messaggio per
   // dire dove e' successo, e la consegna come fa il container dei builtin col
   // "name not found": messaggio su stdout e poi l'eccezione
+  // inline: senza --typecheck/-c costa solo il test dell'opzione, la verifica vera e' fuori linea
   void checkTipo(int intern,const obj* tipo,const obj* valore) const {
-	if (!tipocheckOpzione) return;                        // senza --typecheck/-c il runtime assegna senza controllare
+	if (tipocheckOpzione) checkTipoLento(intern,tipo,valore);
+  }
+  static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
 	if (!tipoCompatibile(tipo,valore)) {
 	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+tipo->print();
 	  cout << err << endl;
@@ -762,18 +766,19 @@ public:
   }
   // assegna il nome di questo livello in posizione pos, con adattamento e check del tipo dichiarato
   // dichiara lo slot pos (parametro di un frame preparato) con adattamento e check del tipo, senza ricerche
-  void dichiaraSlot(int pos, obj* tipo, obj* value) {
+  // adattabile=false: il tipo non puo' adattare nessun valore (precalcolato, vedi tipoAdattabile)
+  void dichiaraSlot(int pos, obj* tipo, obj* value, bool adattabile=true) {
 	if (tipo==nullptr) tipo=theNil;
 	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
-	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
+	if (adattabile) value=adattaTipo(tipo,value);         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(forma->nomi[pos],tipo,value);
 	valori[pos]=value;
 	tipi[pos]=tipo;
   }
   // il parametro j di un frame: nel layout della funzione i parametri sono le prime posizioni,
   // nello stesso ordine; se lo slot j non e' quel nome (frame non preparato) si dichiara per nome
-  void dichiaraParametro(int j, int intern, obj* tipo, obj* value) {
-	if (j<(int)valori.size() && forma->nomi[j]==intern) dichiaraSlot(j,tipo,value);
+  void dichiaraParametro(int j, int intern, obj* tipo, obj* value, bool adattabile=true) {
+	if (j<(int)valori.size() && forma->nomi[j]==intern) dichiaraSlot(j,tipo,value,adattabile);
 	else add(intern,tipo,value);
   }
   void storeSlot(int pos, obj* value) {
@@ -1141,27 +1146,48 @@ BUILTINEND(hello)
 
 // --- l'oggetto che implementa la procedura
 
+// i frame delle chiamate stanno in una pila per tipo, fuori dal ciclo del GC: le chiamate sono
+// annidate e nessun oggetto tiene un frame dopo il ritorno (niente closure), quindi il frame alla
+// profondita' n si riusa per la prossima chiamata a quella profondita'. I frame sono bloccati una
+// volta, quando vengono creati, e sbloccati solo a fine programma (liberaTutti): il GC li traccia
+// come radici ma non li registra ne' li spazza a ogni chiamata. Un frame inattivo e' vuoto.
+template <class T> class pilaFrame {
+  vector<T*> frame;                                     // un frame per profondita' raggiunta
+  size_t usati=0;                                       // frame[0..usati) sono in uso
+public:
+  // il frame libero alla profondita' corrente, o nullptr se va creato
+  T* prendi(){return usati<frame.size()?frame[usati++]:nullptr;}
+  // un frame appena creato: bloccato per sempre e messo in cima
+  void aggiungi(T* f){f->lock();frame.push_back(f);usati++;}
+  // il frame in cima torna libero (gia' svuotato dal chiamante)
+  void rilascia(T* f){assert(usati>0 && frame[usati-1]==f);(void)f;usati--;}
+  // fine programma: sblocca tutto, il GC distruggera' i frame
+  void liberaTutti(){assert(usati==0);for(T* f:frame) f->unlock();frame.clear();}
+};
+
 class procVars : public contextObj {
 public:	
   explicit procVars(contextObj* ctx):contextObj{ctx}{}
   virtual obj* getResult(){return theNil;}
   //
-  virtual void reclaim();
+  // fine della chiamata: il frame si svuota e torna alla pila del suo tipo
+  virtual void rilascia();
   virtual void recycle(contextObj* ctx){superlevel=ctx;}
 };
 
-recycler<procVars> theProcVarsRecycler;
+pilaFrame<procVars> thePilaProcVars;
 
-void showProcVarsRecycler(){cout << "ProcVars size:" << theProcVarsRecycler.size() << " recycled:" << theProcVarsRecycler.recycled << endl;}
-
-void procVars::reclaim(){
+void procVars::rilascia(){
   superlevel=nullptr;
   svuota();
-  theProcVarsRecycler.add(this);
+  thePilaProcVars.rilascia(this);
 }
 
 class procParm : public contextObj  {
 public:
+  // per ogni parametro: il suo tipo puo' adattare un valore (int -> float)? Calcolato una volta
+  // in makeProcOrFunc; senza voce (vettore vuoto) si adatta sempre, come prima
+  vector<char> adattabili;
   // il contesto dei parametri contiene solo i parametri, dichiarati in ordine:
   // la posizione j e' il parametro j (nomeSlot/tipoSlot), non serve un elenco a parte
   // bookkeeping dei default: per ogni parametro con valore di default memorizza
@@ -1217,9 +1243,11 @@ public:
   virtual string print() const override {return "<proc "+getName()+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override;
   virtual procVars* mkVars(){
-	procVars* r=theProcVarsRecycler.recycle();  
-	if (r!=nullptr) {r->recycle(ctx);stdGC().addRecycled(r);return r;}
-	return new procVars(ctx);
+	procVars* r=thePilaProcVars.prendi();
+	if (r!=nullptr) {r->recycle(ctx);return r;}
+	r=new procVars(ctx);
+	thePilaProcVars.aggiungi(r);
+	return r;
   }
   virtual int procType() override {return 1;}
 };
@@ -1229,32 +1257,33 @@ protected:
   obj* result_type;
   obj* result_value;
 public:	
-  funcVars(contextObj* ctx,obj* t):procVars{ctx},result_type{t},result_value{theNil}{}
+  bool result_adattabile=true;                          // il tipo del risultato puo' adattare un valore (precalcolato nella func)
+  funcVars(contextObj* ctx,obj* t,bool ad=true):procVars{ctx},result_type{t},result_value{theNil},result_adattabile{ad}{}
   //
   void trace(Tracer& t) override {t(result_value);t(result_type);procVars::trace(t);}
   //
   virtual void store_result(obj* value) override {
-	static const int resultIntern=theStringIntern.add("result");  // il nome nel messaggio del check, calcolato alla prima chiamata
-	value=adattaTipo(result_type,value);                    // func float con result:=1 restituisce 1.0
-	checkTipo(resultIntern,result_type,value);              // result:=... deve stare nel tipo di ritorno dichiarato della func
+	if (result_adattabile) value=adattaTipo(result_type,value); // func float con result:=1 restituisce 1.0
+	if (tipocheckOpzione) {                                 // result:=... deve stare nel tipo di ritorno dichiarato della func
+	  static const int resultIntern=theStringIntern.add("result");  // il nome nel messaggio del check
+	  checkTipoLento(resultIntern,result_type,value);
+	}
 	result_value=value;
   }
   virtual obj* getResult() override {return result_value;}
   //
-  virtual void reclaim();
-  virtual void recycle(contextObj* ctx,obj* t){superlevel=ctx;result_type=t;result_value=theNil;}
+  virtual void rilascia() override;
+  virtual void recycle(contextObj* ctx,obj* t,bool ad=true){superlevel=ctx;result_type=t;result_value=theNil;result_adattabile=ad;}
 };
 
-recycler<funcVars> theFuncVarsRecycler;
+pilaFrame<funcVars> thePilaFuncVars;
 
-void showFuncVarsRecycler(){cout << "FuncVars size:" << theFuncVarsRecycler.size() << " recycled:" << theFuncVarsRecycler.recycled << endl;}
-
-void funcVars::reclaim() {
+void funcVars::rilascia() {
   superlevel=nullptr;
   svuota();
   result_type=nullptr;
   result_value=nullptr;
-  theFuncVarsRecycler.add(this);
+  thePilaFuncVars.rilascia(this);
 }
 
 class funcObj: public procObj {
@@ -1262,7 +1291,9 @@ protected:
   friend class methFuncObj;
   friend class unboundMethFuncObj;
   obj* result_type;
+  bool risultatoAdattabile=true;                         // il tipo del risultato puo' adattare un valore? (makeProcOrFunc)
 public:  
+  void setRisultatoAdattabile(bool a){risultatoAdattabile=a;}
   funcObj(pcodeProgram& p,obj* t):procObj(p),result_type{t}{}
   funcObj(int n, interp& i, obj*& t):procObj(n,i),result_type{t}{}
   //
@@ -1271,9 +1302,11 @@ public:
   virtual  string getName()const override {return ctx->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<func "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars()override {
-	funcVars* r=theFuncVarsRecycler.recycle();  
-	if (r!=nullptr) {r->recycle(ctx,result_type);stdGC().addRecycled(r);return r;}
-	return new funcVars(ctx,result_type);
+	funcVars* r=thePilaFuncVars.prendi();
+	if (r!=nullptr) {r->recycle(ctx,result_type,risultatoAdattabile);return r;}
+	r=new funcVars(ctx,result_type,risultatoAdattabile);
+	thePilaFuncVars.aggiungi(r);
+	return r;
   }
   virtual int procType() override {return 2;}
 };
@@ -1294,37 +1327,38 @@ procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
   pc=i.pc; // setta il punto di partenza della procedura: dopo il blocco dei parametri
 };
 
+// a fine chiamata, normale o per eccezione: ripristina lo stato dell'interprete e rilascia il frame
+struct guardiaChiamata {
+  interp& in;
+  int pc;
+  pcodeProgram* prg;
+  contextObj* ctx;
+  procVars* vars;
+  ~guardiaChiamata(){
+	in.pc=pc;
+	in.prg=prg;
+	in.context=ctx;
+	in.stop=false;
+	vars->rilascia();                                        // svuotato e restituito alla pila del suo tipo
+  }
+};
+
 void procObj::call(int parmCnt, interp& interpreter) {
-  // cout << this->print() << " parametri:" << prm->numParametri() << " parametri passati:" << parmCnt << endl; 	
-  // salva lo stato dell'interprete
-  int retPc=interpreter.pc;                                 // il program counter attuale
-  pcodeProgram* retPrg=interpreter.prg;               // il programma che sta eseguendo l'interprete
-  contextObj* retCtx=interpreter.context;  // il contesto attuale dell'interprete
-  // setta l'interprete allo stato della procedura
-  procVars* vars=mkVars();                        // crea il nuovo ambiente delle variabili che ha come contesto di base il modulo dove è stata definita la procedura 
-  vars->lock();
-  if (forma) vars->prepara(forma.get());          // il frame nasce con tutti gli slot del layout, da dichiarare
-  // ^--- func/proc shared_ptr<contextObj> vars=make_shared<contextObj>(*ctx); // crea il nuovo ambiente delle variabili che ha come contesto di base il modulo dove è stata definita la procedura
+  // frame dalla pila del suo tipo (gia' bloccato), stato dell'interprete salvato nella guardia
+  procVars* vars=mkVars();                                   // il contesto di base e' il modulo dove e' stata definita la procedura
+  guardiaChiamata g{interpreter,interpreter.pc,interpreter.prg,interpreter.context,vars};
+  if (forma) vars->prepara(forma.get());                     // il frame nasce con tutti gli slot del layout, da dichiarare
   // prg e contesto vanno settati prima di initParms, perché initParms può dover
   // valutare le espressioni dei parametri con valore di default
   interpreter.context=vars;                                  // setta le variabili come nuovo contesto dell'interprete
   interpreter.prg=&prg;                                      // setta come programma il pcode della procedura
-  prm->initParms(vars,interpreter,parmCnt);                  // crea le variabili dalla lista dei parametri
-  // ora ha tolto dallo stack i parametri e sono state create delle variabili locali inizalizzate con i valori passati o con i loro valori di default
-  interpreter.pc=pc;                                         // mette il program counte alla posizione del codice della procedura    
-  // ora può interpretare i pcode della procedura
-  interpreter.run();
-  // mette un nil che è sempre il risultato di una procedura
-  interpreter.stack.pop_back(); // toglie l'oggetto procedura che è nella cima dello stack
+  prm->initParms(vars,interpreter,parmCnt);                  // dichiara i parametri: valori passati o default, tolti dallo stack
+  interpreter.pc=pc;                                         // mette il program counter alla posizione del codice della procedura
+  interpreter.run();                                         // esegue il corpo fino a ENDPROC/ENDFUNC
+  // al posto dell'oggetto procedura in cima allo stack, il risultato (nil per una proc)
+  interpreter.stack.pop_back();
   interpreter.stack.push_back(vars->getResult());
-  // ^--- func/proc interpreter.stack.push_back(theNil);
-  // rimette a posto lo stato dell'interprete a prima della chiamata
-  interpreter.pc=retPc;
-  interpreter.prg=retPrg;
-  interpreter.context=retCtx;
-  interpreter.stop=false;
-  vars->unlock();
-}
+}                                                            // la guardia ripristina lo stato e rilascia il frame
 
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
@@ -1334,7 +1368,8 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
 	if (j<parmCnt) {
-	  vars->dichiaraParametro(j,p,tp,i.stack[sp+j]);                 // parametro passato: valore posizionale dallo stack
+	  bool ad=j>=(int)adattabili.size() || adattabili[j];
+	  vars->dichiaraParametro(j,p,tp,i.stack[sp+j],ad);                 // parametro passato: valore posizionale dallo stack
 	} else {
 	  // parametro non passato: se ha un default lo valuta, altrimenti nil
 	  pair<int,int> d=getDefaultExp(p);
@@ -1348,7 +1383,7 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 		i.sp--;
 		i.pc=retPc;
 		i.stop=false;
-		vars->dichiaraParametro(j,p,tp,v);
+		vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
 	  } else {
 		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
 	  }
@@ -1444,24 +1479,24 @@ public:
 	if (inst->storeDirect(intern,value)) return;
 	this->superlevel->store(intern,value);
   }
-  void reclaim() override;
+  void rilascia() override;
   void recycle(instanceObj* i,contextObj* home){inst=i;superlevel=home;}
 };
 
-recycler<methVars> theMethVarsRecycler;
+pilaFrame<methVars> thePilaMethVars;
 
-void methVars::reclaim(){
+void methVars::rilascia(){
   inst=nullptr;
   superlevel=nullptr;
   svuota();
-  theMethVarsRecycler.add(this);
+  thePilaMethVars.rilascia(this);
 }
 
 class methFuncVars: public funcVars {
 protected:
   instanceObj* inst;
 public:
-  methFuncVars(instanceObj* i,contextObj* home,obj* t):funcVars{home,t}{inst=i;frameDiMetodo=true;}
+  methFuncVars(instanceObj* i,contextObj* home,obj* t,bool ad=true):funcVars{home,t,ad}{inst=i;frameDiMetodo=true;}
   //
   void trace(Tracer& t) override {t(inst);funcVars::trace(t);}
   //
@@ -1478,19 +1513,19 @@ public:
 	this->superlevel->store(intern,value);
   }
   //
-  void reclaim() override;
-  void recycle(instanceObj* i,contextObj* home,obj* t){inst=i;superlevel=home;result_type=t;result_value=theNil;}
+  void rilascia() override;
+  void recycle(instanceObj* i,contextObj* home,obj* t,bool ad=true){inst=i;superlevel=home;result_type=t;result_value=theNil;result_adattabile=ad;}
 };
 
-recycler<methFuncVars> theMethFuncVarsRecycler;
+pilaFrame<methFuncVars> thePilaMethFuncVars;
 
-void methFuncVars::reclaim(){
+void methFuncVars::rilascia(){
   inst=nullptr;
   superlevel=nullptr;
   svuota();
   result_type=nullptr;
   result_value=nullptr;
-  theMethFuncVarsRecycler.add(this);
+  thePilaMethFuncVars.rilascia(this);
 }
 
 class unboundMethObj: public procObj {
@@ -1502,7 +1537,7 @@ public:
 
 class unboundMethFuncObj: public funcObj {
 public:
-  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;ctx=f->ctx;}
+  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
   virtual string print() const {return "<unbound methf "+result_type->print()+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
@@ -1522,9 +1557,11 @@ public:
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
-	methVars* r=theMethVarsRecycler.recycle();
-	if (r!=nullptr) {r->recycle(inst,ctx);stdGC().addRecycled(r);return r;}
-	return new methVars(inst,ctx);
+	methVars* r=thePilaMethVars.prendi();
+	if (r!=nullptr) {r->recycle(inst,ctx);return r;}
+	r=new methVars(inst,ctx);
+	thePilaMethVars.aggiungi(r);
+	return r;
   }
 };
 
@@ -1535,13 +1572,15 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methf "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
-	methFuncVars* r=theMethFuncVarsRecycler.recycle();
-	if (r!=nullptr) {r->recycle(inst,ctx,result_type);stdGC().addRecycled(r);return r;}
-	return new methFuncVars(inst,ctx,result_type);
+	methFuncVars* r=thePilaMethFuncVars.prendi();
+	if (r!=nullptr) {r->recycle(inst,ctx,result_type,risultatoAdattabile);return r;}
+	r=new methFuncVars(inst,ctx,result_type,risultatoAdattabile);
+	thePilaMethFuncVars.aggiungi(r);
+	return r;
   }
 };
 
@@ -2529,6 +2568,12 @@ void pcodeToDo::exec(interp& interpreter) const {
   throw domain_error("program not implemented");
 }
 
+// il tipo puo' cambiare un valore assegnato? adattaTipo cambia solo gli int e solo in base al
+// tipo: se non adatta un int qualsiasi non adatta nulla, e si puo' non chiamarla
+bool tipoAdattabile(const obj* tipo){
+  return adattaTipo(tipo,theIntSonda)!=(obj*)theIntSonda;
+}
+
 void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj* resultType){
   int pc;
   //cout << "proc:" << theStringIntern.get(value) << " pc:" << interpreter.pc <<endl;
@@ -2567,6 +2612,10 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	c=pcd->getCode();
   }
   po->setLayout(l);
+  // per parametri e risultato: si adatta il valore solo se il tipo lo puo' cambiare
+  pp->adattabili.resize(pp->numParametri());
+  for(int q=0;q<pp->numParametri();q++) pp->adattabili[q]=tipoAdattabile(pp->tipoParametro(q));
+  if (f!=nullptr) f->setRisultatoAdattabile(tipoAdattabile(resultType));
   interpreter.pc=pc-1;
   //cout << "finita dichiarazione: " << p->print() << endl;
 }
@@ -2883,7 +2932,12 @@ void releaseSysObjs(){
   theBoolType=nullptr;
   theFloatType=nullptr;
   theFloatSonda=nullptr;
+  theIntSonda=nullptr;
   theUninit=nullptr;
+  thePilaProcVars.liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
+  thePilaFuncVars.liberaTutti();
+  thePilaMethVars.liberaTutti();
+  thePilaMethFuncVars.liberaTutti();
   theBuiltIn=nullptr;
   //
   c_1=nullptr;

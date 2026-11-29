@@ -1,0 +1,80 @@
+-- meccanismo di chiamata: i frame stanno in una pila per tipo e si riusano in ordine di
+-- annidamento; ogni livello deve vedere solo i propri nomi e ritrovarli al ritorno
+
+-- ricorsione profonda
+func int somma(int n)
+  if n=0
+    result := 0
+  else
+    result := n+somma(n-1)
+  end
+end
+
+? somma(500)
+
+-- metodo -> func -> proc -> metodo, ognuno con parametri e var propri
+class Conto
+  var int saldo := 0
+  proc versa(int v)
+    var int prima := saldo
+    saldo := saldo+v
+    ? '  versa ',v,': ',prima,' -> ',saldo
+  end
+  func int calcola(int k)
+    var int base := k*2
+    result := base+doppio(k)
+    ? '  calcola ',k,': base=',base
+  end
+end
+
+var Conto c := Conto()
+
+func int doppio(int x)
+  var int y := x+x
+  stampa(y)
+  ? '  doppio ',x,': y=',y
+  result := y
+end
+
+proc stampa(int z)
+  var int w := z+1
+  c.versa(w)
+  ? '  stampa ',z,': w=',w
+end
+
+? c.calcola(3)
+? c.saldo
+
+-- default che chiama una funzione con un proprio var
+func int dieci(int a)
+  var int t := a*10
+  result := t+1
+end
+
+proc conDefault(int a, int b:=dieci(a))
+  ? a,' ',b
+end
+
+conDefault(3)
+conDefault(3,4)
+
+-- proc e func alternate in un ciclo
+var int i := 0
+var int tot := 0
+while i<5
+  tot := tot+dieci(i)
+  stampa(i)
+  i := i+1
+end
+? tot,' ',c.saldo
+
+-- promozione int -> float su parametro e risultato
+func float media(float a, float b)
+  result := (a+b)/2
+end
+
+func float uno()
+  result := 1
+end
+
+? media(1,2),' ',uno()

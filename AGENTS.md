@@ -181,6 +181,22 @@ Debug switches in `interpreter.cpp`:
   (hand-written p-code) makes the frame switch to a private copy (`layoutModificabile`).
   The frame keeps a raw `const layout*`: fine while no frame outlives its call; closures will
   need a `shared_ptr` there. Modules still use their own layout.
+- **Call frames live in a LIFO stack per type** (`pilaFrame<T>`: `thePilaProcVars`,
+  `thePilaFuncVars`, `thePilaMethVars`, `thePilaMethFuncVars`), **outside the GC cycle**: a
+  frame is created (and locked, once) the first time a call reaches that depth for that type,
+  and reused by every later call at that depth; `mkVars()` takes it, `rilascia()` empties it
+  and gives it back. `procObj::call` holds a `guardiaChiamata` (RAII) that restores
+  `pc`/`prg`/`context`/`stop` and releases the frame on return **and on exceptions**. Idle
+  frames are empty, so they keep nothing alive; `releaseSysObjs` unlocks them all
+  (`liberaTutti`) so `--gc` lists no locked frame. There are no frame recyclers and no frame
+  `reclaim` any more. **This relies on no object holding a frame after its call** (no
+  closures, no func/proc/class declared inside a body): closures will have to copy the frame
+  or take it out of the stack.
+- Parameter binding and `result :=` skip `adattaTipo` when the declared type cannot change any
+  value: `makeProcOrFunc` computes `tipoAdattabile(tipo)` (does it adapt `theIntSonda`?) per
+  parameter (`procParm::adattabili`) and for a func's result (`funcObj::risultatoAdattabile`,
+  copied into the frame). `checkTipo` is inline (only tests `tipocheckOpzione`) and calls the
+  out-of-line `checkTipoLento`.
 - **Instances use their class's layout** (`prepara(c->layoutProprio())` in the `instanceObj`
   constructor): same positions in every instance of a class — own members in body order, then
   inherited ones in base order, as `expandBaseClasses` appends them — and no per-instance map.
