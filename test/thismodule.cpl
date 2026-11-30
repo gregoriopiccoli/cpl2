@@ -1,0 +1,131 @@
+-- thismodule: il modulo in cui e' scritto il codice. Ogni riga stampa il valore seguito
+-- da '=atteso', cosi' l'output si controlla a occhio. Il modulo si chiama come il file.
+var int x:=1
+
+? thismodule.x,'=1'
+? thismodule,'=<module thismodule>'
+
+-- assegnamento qualificato al livello del modulo
+thismodule.x:=2
+? x,'=2'
+thismodule.x:=1
+
+-- metodo con un campo che copre il nome del modulo: lettura e scrittura
+class aaa
+  var int x:=100
+  proc p()
+    ? x,'=100 ',thismodule.x,'=1'
+  end
+  proc scrivi()
+    x:=x+1
+    thismodule.x:=thismodule.x+10
+  end
+end
+
+aaa().p()
+
+var any a:=aaa()
+a.scrivi()
+a.scrivi()
+? a.x,'=102 ',x,'=21'
+x:=1
+
+-- il corpo della classe vede il modulo
+class bbb
+  var int y:=thismodule.x*10
+end
+? bbb().y,'=10'
+
+-- metodo ereditato nello stesso modulo: thismodule resta questo modulo
+class ccc(aaa)
+  proc q()
+    p()
+  end
+end
+ccc().q()
+
+-- coperto da un parametro
+func int fp(int x)
+  result:=x*100+thismodule.x
+end
+? fp(3),'=301'
+
+-- coperto da una variabile locale
+proc pl()
+  var int x:=5
+  ? x,'=5 ',thismodule.x,'=1'
+end
+pl()
+
+-- assegnamento da una proc con parametro omonimo
+proc imposta(int x)
+  thismodule.x:=x
+end
+imposta(7)
+? x,'=7'
+x:=1
+
+-- promozione int -> float sul nome del modulo
+var float f:=0.5
+proc pf()
+  thismodule.f:=3
+end
+pf()
+? f,'=3.0'
+
+-- chiamata qualificata, anche con un parametro che copre la func e con un parametro per nome
+func int doppio(int n)
+  result:=2*n
+end
+func int usa(int doppio)
+  result:=thismodule.doppio(21)+doppio
+end
+? usa(1),'=43'
+? thismodule.doppio(n:=4),'=8'
+
+-- ricorsione attraverso thismodule
+func int fatt(int n)
+  if n<2
+    result:=1
+  else
+    result:=n*thismodule.fatt(n-1)
+  end
+end
+? fatt(5),'=120'
+
+-- valore memorizzato e passato a una func
+func int leggi(any m)
+  result:=m.x
+end
+var any m:=thismodule
+? leggi(m),'=1'
+m.x:=4
+? x,'=4'
+x:=1
+
+-- un metodo che chiama una func del modulo che legge thismodule
+func int letto()
+  result:=thismodule.x
+end
+class ddd
+  var int x:=50
+  func int via()
+    result:=letto()+x
+  end
+end
+? ddd().via(),'=51'
+
+-- builtin raggiunto tramite il modulo
+? thismodule.hello,'=<hello: built-in function>'
+
+-- un nome usato solo come thismodule.nome non e' bloccato: la derivata puo' dichiararlo
+var int limite:=10
+class eee
+  func bool ok(int v)
+    result:=v<thismodule.limite
+  end
+end
+class fff(eee)
+  var int limite:=99
+end
+? fff().ok(50),'=false ',fff().limite,'=99'
