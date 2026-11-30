@@ -146,7 +146,8 @@
 #define P_CLASSUSE   122 // nomi di modulo usati dai metodi della classe (bloccati): operando "<nome> <nome> ..."
 #define P_THISMODULE 123 // spinge il contesto del modulo in cui e' scritto il codice (thismodule), senza operando
 #define P_THIS       124 // spinge l'istanza del metodo che esegue (this in un metodo), senza operando
+#define P_ENUM       125 // dichiara un'enum nel contesto corrente: operando "<nome> <valore> <valore> ..."
 
-#define MAX_PCODE    124  // ultimo codice usato da un pcode
+#define MAX_PCODE    125  // ultimo codice usato da un pcode
 
 // --- unused: 

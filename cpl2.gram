@@ -127,10 +127,12 @@ generic_list ::= generic_list COMMA ID(value).    {dispose(&value);}
 
 // --- enum ---
 
-enum ::= ENUM ID(value) enum_list.                {emit_s(P_COMMENT,"da fare enum ...");dispose(&value);}
+%type enum_list {char*}
 
-enum_list ::= ID(value).                          {dispose(&value);}
-enum_list ::= enum_list COMMA ID(value).          {dispose(&value);}
+enum ::= ENUM ID(value) enum_list(L).             {emitEnum(sState,value,L);dispose(&value);}
+
+enum_list(L) ::= ID(value).                       {L=enumAggiungi(NULL,value);dispose(&value);}
+enum_list(L) ::= enum_list(P) COMMA ID(value).    {L=enumAggiungi(P,value);dispose(&value);}
 
 // --- type ---
 
@@ -283,6 +285,7 @@ case_const ::= STR_CONST(value).                                  {emit_s(P_STR_
 case_const ::= TRUE.                                              {emit(P_TRUE);}
 case_const ::= FALSE.                                             {emit(P_FALSE);}
 case_const ::= NIL.                                               {emit(P_NIL);}
+case_const ::= dottedid DOT ID(value).                            {emit_s(P_LOADX,value);dispose(&value);}  // un valore qualificato: alfa.a1, C.colore.rosso
 
 // --- for each statement ---
 

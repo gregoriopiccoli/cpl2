@@ -593,6 +593,25 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 void emitLoadNome(parserState* s,const char* nome){emitAccessoNome(s,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,nome);}
 void emitStoreNome(parserState* s,const char* nome){emitAccessoNome(s,P_STORE,P_STORE_LOCAL,P_STORE_MODULE,nome);}
 
+// enum: i nomi dei valori si accumulano in una stringa "a1 a2 a3" (allocata, liberata da
+// emitEnum); il pcode ENUM ha operando "<nome> <valori>" e il nome entra nello scope corrente
+// (posizione nel modulo, membro nella classe)
+char* enumAggiungi(char* lista,const char* nome){
+	size_t n=lista?strlen(lista):0;
+	char* r=realloc(lista,n+strlen(nome)+2);
+	if (n>0) r[n++]=' ';
+	strcpy(r+n,nome);
+	return r;
+}
+void emitEnum(parserState* s,const char* nome,char* valori){
+	char* op=malloc(strlen(nome)+strlen(valori)+2);
+	sprintf(op,"%s %s",nome,valori);
+	emit_s(P_ENUM,op);
+	free(op);
+	free(valori);
+	scopeDichiara(s,nome);
+}
+
 // this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
 // in un metodo e' l'istanza (THIS); nel corpo di una classe fuori dai metodi e' un errore;
 // altrove (modulo, func/proc del modulo) e' il modulo, come thismodule

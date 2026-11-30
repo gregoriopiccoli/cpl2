@@ -331,7 +331,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 89 of the 124 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 90 of the 125 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
@@ -465,6 +465,28 @@ value being checked by future dependent types: `with_apri` raises `parserState::
 `this.x` is `LOADX`/`STOREX` on the instance (dynamic, sees derived members and overrides) and,
 like `thismodule.x`, never goes into `CLASSUSE`. `this` is reserved: `var int this`, `this :=
 x` are syntax errors. Fixture: `test/this_kw.cpl`.
+
+`enum` runs (it used to compile to a `COMMENT`). `enum alfa a1,a2,a3` emits `ENUM alfa a1 a2 a3`
+(pcode 125, names interned at load time, not in `pcodejump[]`), which creates an `enumType` with one
+`enumVal` per value and declares `alfa` in the current context with no declared type — the module,
+or the class being built, so a class enum is a member (`C.colore.rosso`, `c.colore`, bare in methods,
+inherited). The compiler declares the name in the scope (`emitEnum` in `parser.c`: module position,
+class member). `alfa.a1` is a plain `LOADX` on the `enumType` (no inline cache:
+`contestoPosizionale()` stays `nullptr`); an unknown value is `name 'a4' not found in enum alfa`,
+`alfa.a1 := x` is `enum alfa: i valori non si assegnano`, a repeated value fails at `ENUM`. A value
+prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never throw; `< <= >
+>=` throw `enum: solo = e <> sono ammessi`. As a type it has a branch in `tipoCompatibile`
+(`--typecheck`: only values of that enum, plus `nil` unless `not`) and in `tipoIs`. `for each`
+visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
+chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
+DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
+
+Parameter types are looked up in the declaring context: `procParm` is built with the declaring
+context as `superlevel` (it used to be the builtins, so `proc p(Px x)` with a class failed with
+`Px name not found`). An error in the parameter list no longer leaves `procObj::procObj`: it is
+stored in `theErroreParametri` and rethrown by `lanciaErroreParametri()` right after the `new` in
+`pcodeProc`/`pcodeFunc`, because an exception out of a `GCObject` constructor frees memory the GC
+still points to (that was a segfault at exit).
 
 The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
 

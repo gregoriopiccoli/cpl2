@@ -188,6 +188,7 @@ int initpcodetxt(){
     pcodetxt[P_CLASSUSE]=(char*)"CLASSUSE"; //122
     pcodetxt[P_THISMODULE]=(char*)"THISMODULE"; //123
     pcodetxt[P_THIS]=(char*)"THIS"; //124
+    pcodetxt[P_ENUM]=(char*)"ENUM"; //125
     
     return 1;
 }

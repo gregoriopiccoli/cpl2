@@ -1,0 +1,112 @@
+-- enum: un insieme chiuso di valori con nome. Ogni riga stampa il valore seguito da
+-- '=atteso'. L'assegnamento di un valore di un'altra enum (errore di tipo) e' in
+-- type_check_err.cpl.
+enum alfa a1,a2,a3
+enum beta b1,b2,b3
+
+var alfa a:=alfa.a1
+var beta b:=beta.b2
+
+if a=alfa.a1
+  ? 'a=alfa.a1'
+end
+
+-- stampa del tipo e dei valori
+? alfa,'=alfa'
+? a,'=alfa.a1'
+? b,'=beta.b2'
+
+-- confronto per identita': solo = e <>
+? a=alfa.a1,'=true'
+? a<>alfa.a2,'=true'
+? alfa.a1=beta.b1,'=false'
+? alfa.a1=1,'=false'
+? alfa.a1=nil,'=false'
+
+-- assegnamento accettato da --typecheck
+a:=alfa.a3
+? a,'=alfa.a3'
+
+-- tipo di un parametro e del risultato
+func alfa succ(alfa x)
+  switch x
+  case alfa.a1
+    result:=alfa.a2
+  case alfa.a2
+    result:=alfa.a3
+  else
+    result:=alfa.a1
+  end
+end
+? succ(alfa.a1),'=alfa.a2'
+? succ(alfa.a3),'=alfa.a1'
+
+-- unione con un altro tipo
+var alfa|int u:=3
+u:=alfa.a2
+? u,'=alfa.a2'
+
+-- is
+? (alfa.a2 is alfa),'=true'
+? (beta.b1 is alfa),'=false'
+? (nil is alfa),'=false'
+? is(b,beta),'=true'
+
+-- switch: piu' valori in un case, valore di un'altra enum va nell'else
+proc quale(any v)
+  switch v
+  case alfa.a1
+    ? 'uno','=uno'
+  case alfa.a2, alfa.a3
+    ? 'altri','=altri'
+  else
+    ? 'nessuno','=nessuno'
+  end
+end
+quale(alfa.a1)
+quale(alfa.a3)
+quale(beta.b1)
+
+-- for each: i valori in ordine di dichiarazione
+var any v
+var int n:=0
+for each v in alfa
+  n:=n+1
+  ? v
+end
+? n,'=3'
+
+-- comprehension con filtro
+? [v for each v in beta with v<>beta.b2],'=[beta.b1,beta.b3]'
+
+-- enum nel corpo di una classe: membro della classe, ereditato dalle derivate
+class C
+  enum colore rosso,verde
+  var colore c:=colore.verde
+  func bool verde()
+    var colore x:=colore.verde
+    result:=x=c
+  end
+end
+class D(C)
+end
+? C.colore.verde,'=colore.verde'
+? C().colore.rosso,'=colore.rosso'
+? C().verde(),'=true'
+? D.colore.rosso,'=colore.rosso'
+? D().c,'=colore.verde'
+
+-- il nome dell'enum letto da una func del modulo
+func alfa primo()
+  result:=alfa.a1
+end
+? primo(),'=alfa.a1'
+
+-- il tipo di un parametro si cerca nel contesto della dichiarazione: anche una classe
+class Px
+  var int x:=1
+end
+proc mostra(Px o)
+  ? o.x,'=1'
+end
+mostra(Px())

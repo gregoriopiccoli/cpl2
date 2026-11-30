@@ -625,6 +625,25 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// enum: dichiara nel contesto corrente un'enum con i suoi valori; operando "<nome> <valore> ...",
+// internati una volta al caricamento (il primo e' il nome dell'enum)
+class pcodeEnum: public pcode {
+  vector<int> nomi;
+public:
+  explicit pcodeEnum(const string& s){
+	code=P_ENUM;
+	size_t i=0;
+	while (i<s.size()) {
+	  size_t j=s.find(' ',i);
+	  if (j==string::npos) j=s.size();
+	  if (j>i) nomi.push_back(theStringIntern.add(s.substr(i,j-i)));
+	  i=j+1;
+	}
+  }
+  virtual string print() const override {string r=pcodetxt[code];for(int n:nomi) r+=" "+theStringIntern.get(n);return r;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeEndClass: public pcode {
 public:
   pcodeEndClass(){code=P_ENDCLASS;}

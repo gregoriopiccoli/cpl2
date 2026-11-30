@@ -155,6 +155,7 @@ pcode* makePCode(int c,const char* s){
 	case P_CLASSUSE: return new pcodeClassUse(s);
 	case P_THISMODULE: return new pcodeThisModule();
 	case P_THIS: return new pcodeThis();
+	case P_ENUM: return new pcodeEnum(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
@@ -514,6 +515,69 @@ public:
   virtual bool haChiave() const {return true;}
   virtual bool next(obj*& valore,obj*& chiave,interp& interpreter)=0;
   virtual string print() const override {return "<iteratore>";}
+};
+
+// --- enum ---
+// l'enum e' il tipo e il contenitore dei suoi valori: alfa.a1 e' un LOADX sull'enum. I valori
+// sono creati una volta alla dichiarazione (ENUM) e si confrontano per identita'.
+class enumVal;
+class enumType : public obj {
+  int nome;
+  vector<enumVal*> valori;                     // in ordine di dichiarazione
+  ankerl::unordered_dense::map<int,int> indice; // nome internato -> posizione in valori
+public:
+  explicit enumType(int n):nome{n}{}
+  virtual void trace(Tracer& t) override;
+  void aggiungiValore(int v);
+  const vector<enumVal*>& elementi() const {return valori;}
+  string nomeEnum() const {return theStringIntern.get(nome);}
+  virtual string print() const override {return nomeEnum();}   // come tipo: "... compatibile con il tipo alfa"
+  virtual obj* load(int intern) override {
+	auto it=indice.find(intern);
+	if (it==indice.end()) throw domain_error("name '"+theStringIntern.get(intern)+"' not found in enum "+nomeEnum());
+	return (obj*)valori[it->second];
+  }
+  virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": i valori non si assegnano");}
+  virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
+  virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
+};
+
+class enumVal : public obj {
+  enumType* tipo;
+  int nome;
+public:
+  enumVal(enumType* t,int n):tipo{t},nome{n}{}
+  virtual void trace(Tracer& t) override {t(tipo);}
+  const enumType* tipoEnum() const {return tipo;}
+  virtual string print() const override {return tipo->nomeEnum()+"."+theStringIntern.get(nome);}
+  virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
+  virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
+  virtual obj* lt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+  virtual obj* le(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+  virtual obj* ge(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+  virtual obj* gt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+};
+
+void enumType::trace(Tracer& t){for(enumVal* v:valori) t(v);}
+void enumType::aggiungiValore(int v){
+  if (indice.find(v)!=indice.end()) throw domain_error("enum "+nomeEnum()+": valore "+theStringIntern.get(v)+" ripetuto");
+  indice[v]=(int)valori.size();
+  valori.push_back(new enumVal(this,v));
+}
+
+// for each su un'enum: i valori in ordine, senza chiave (come le tuple)
+class enumIter : public iterObj {
+  enumType* en;
+  int pos=0;
+public:
+  explicit enumIter(enumType* e):en{e}{}
+  virtual void trace(Tracer& t) override {t(en);}
+  virtual bool haChiave() const override {return false;}
+  virtual bool next(obj*& valore,obj*&,interp&) override {
+	if (pos>=(int)en->elementi().size()) return false;
+	valore=en->elementi()[pos++];
+	return true;
+  }
 };
 
 static intObj* nuovoInt(int v){
@@ -1243,6 +1307,9 @@ void procVars::rilascia(){
 
 class procParm : public contextObj  {
 public:
+  // il superlevel e' il contesto che dichiara la func/proc: i tipi e i default dei parametri
+  // si cercano li' (una classe o un'enum come tipo di un parametro), come ogni altro nome
+  explicit procParm(contextObj* sl):contextObj{sl}{}
   // per ogni parametro: il suo tipo puo' adattare un valore (int -> float)? Calcolato una volta
   // in makeProcOrFunc; senza voce (vettore vuoto) si adatta sempre, come prima
   vector<char> adattabili;
@@ -1375,15 +1442,32 @@ public:
   virtual int procType() override {return 2;}
 };
 
+// l'errore della lista dei parametri di una func/proc in costruzione (vedi procObj::procObj)
+static std::exception_ptr theErroreParametri;
+static void lanciaErroreParametri(){
+  if (!theErroreParametri) return;
+  std::exception_ptr e=theErroreParametri;
+  theErroreParametri=nullptr;
+  std::rethrow_exception(e);
+}
+
 procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
-  prm=new procParm();
+  prm=new procParm(i.context);
   name=n;
   //prg=&i.prg; // tiene un puntatore al codice
   // ora può creare il blocco dei parametri, così viene creata una volta la struttura che poi servirà a processare i parametri dallo stack  
   contextObj* c=i.context;
   i.context=prm;
   i.pc++;                   // si sposta dall'istruzione PROC, trova la lista dei parametri che termina con ENDPARM
-  i.run();                  // eseguendo il codice della lista dei parametri riempie il contesto con nomi e tipi
+  try {
+    i.run();                // eseguendo il codice della lista dei parametri riempie il contesto con nomi e tipi
+  } catch (...) {
+    // un tipo inesistente: il contesto torna quello della dichiarazione e l'errore NON esce dal
+    // costruttore (l'oggetto e' gia' registrato nel GC: C++ ne libererebbe la memoria lasciando
+    // al GC un puntatore pendente). Lo rilancia lanciaErroreParametri() dopo la new.
+    i.context=c;
+    theErroreParametri=std::current_exception();
+  }
   // 
   i.context=c;            // ripristina il contesto di esecuzione dell'interprete
   i.stop=false;
@@ -1847,6 +1931,15 @@ void classObj::checkNomiBloccati(){
   }
 }
 
+// enum alfa a1,a2,...: crea l'enum e la dichiara nel contesto corrente (modulo o classe in
+// costruzione), senza tipo dichiarato, come una classe
+void pcodeEnum::exec(interp& interpreter) const {
+  enumType* e=new enumType(nomi[0]);
+  lockgc_ptr<enumType> tieni{e};                          // raggiungibile finche' non e' nel contesto
+  for(size_t i=1;i<nomi.size();i++) e->aggiungiValore(nomi[i]);
+  interpreter.context->add(nomi[0],theNil,e);
+}
+
 void pcodeClassUse::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   for(int n:nomi) c->blocca(n);
@@ -1937,6 +2030,10 @@ bool tipoCompatibile(const obj* tipo,const obj* valore){
   if (dynamic_cast<const tupleType*>(tipo)) return dynamic_cast<const tupleObj*>(valore)!=nullptr;
   if (dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo))
 	return dynamic_cast<const procObj*>(valore)!=nullptr;       // proc e func (una func e' anche un proc)
+  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
+	const enumVal* v=dynamic_cast<const enumVal*>(valore);
+	return v!=nullptr && v->tipoEnum()==e;
+  }
   return true;                                                   // tipo non riconosciuto: nessun controllo
 }
 
@@ -1993,10 +2090,15 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
 	return valore!=(const obj*)theNil && tipoIs(t->inter(),valore,visita);
   bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
 	tipo==(const obj*)theFloatType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
-	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo);
+	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
+	dynamic_cast<const enumType*>(tipo);
   if (!riconosciuto) throw domain_error("is: "+tipo->print()+" non e' un tipo");
   if (valore==(const obj*)theNil)                                // nil non e' di nessun tipo definito
 	return false;
+  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
+	const enumVal* v=dynamic_cast<const enumVal*>(valore);
+	return v!=nullptr && v->tipoEnum()==e;
+  }
   if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
@@ -2507,6 +2609,7 @@ static iterObj* nuovoIter(obj* c){
   if (arrayObj* a=dynamic_cast<arrayObj*>(c)) return new arrayIter(a);
   if (dictObj* d=dynamic_cast<dictObj*>(c)) return new dictIter(d);
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
+  if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
   forErrore("for each su un valore non iterabile: "+c->print());
   return nullptr;
 }
@@ -2555,7 +2658,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(theStringIntern.get(value)+": le tuple non hanno chiave");
+  if (!it->haChiave()) forErrore(theStringIntern.get(value)+(dynamic_cast<enumIter*>(it)?": le enum non hanno chiave":": le tuple non hanno chiave"));
   it->nomeChiave=value;
 }
 
@@ -2794,6 +2897,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 
 void pcodeProc::exec(interp& interpreter) const {
   procObj* p=new procObj(value,interpreter);
+  lanciaErroreParametri();
   makeProcOrFunc(interpreter,value,p,nullptr,nullptr);
 }
 
@@ -2802,6 +2906,7 @@ void pcodeFunc::exec(interp& interpreter) const {
   interpreter.stack.pop_back();t->lock();
   //cout << "declaring func " << t->print() << " " << theStringIntern.get(value) << "()" << endl;
   funcObj* f=new funcObj(value,interpreter,t);//f->lock();
+  if (theErroreParametri) {t->unlock();lanciaErroreParametri();}
   makeProcOrFunc(interpreter,value,nullptr,f,t);
   t->unlock();
 }

@@ -80,3 +80,20 @@ class Pt
 end
 Pt().assegna()
 Pt().leggi()
+
+enum ealfa a1,a2,a3
+enum ebeta b1,b2,b3
+var ealfa ea := ealfa.a1
+ea := ebeta.b3                                 // rifiutata: ea: il valore ebeta.b3 non e' compatibile con il tipo ealfa
+proc pEnum(ealfa x)
+  ? x
+end
+pEnum(1)                                       // rifiutata: x: il valore 1 non e' compatibile con il tipo ealfa
+var ealfa not en := nil                        // rifiutata: en: il valore nil non e' compatibile con il tipo not ealfa
+? ealfa.a4                                     // rifiutata: name 'a4' not found in enum ealfa
+ealfa.a1 := 3                                  // rifiutata: enum ealfa: i valori non si assegnano
+? ealfa.a1<ealfa.a2                            // rifiutata: enum: solo = e <> sono ammessi
+var any ev,ek
+for each ev,ek in ealfa                        // rifiutata: ek: le enum non hanno chiave
+end
+enum egamma g1,g2,g1                           // rifiutata: enum egamma: valore g1 ripetuto
