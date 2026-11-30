@@ -331,7 +331,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 88 of the 123 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 89 of the 124 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
@@ -450,6 +450,21 @@ method inherited from another module). `pcodeProgram::modulo` is set by `sys::lo
 `THISMODULE` throws `thismodule: il programma non appartiene a un modulo`. A name a method uses
 only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never goes through
 `emitAccessoNome`). Fixtures: `test/tm_mod.cpl`, `test/tm_uso.cpl`.
+
+`this` is a `ref` too, decided **at compile time** by `emitThis()` in `parser.c`: in a method
+(`scopeInMetodo`) it emits `THIS` (pcode 124, no operand, not in `pcodejump[]`), which pushes
+`interpreter.context->istanzaThis()` — the instance of the method frame (`methVars`/
+`methFuncVars` override the virtual, every other context returns `nullptr` and `THIS` throws
+`this: non e' dentro un metodo`; **any future frame that runs a method must override it**).
+Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
+`thismodule`. In a class body outside methods it is a compile error (`this fuori da un metodo nel
+corpo di una classe at line N!`, counted in the exit code). Inside the `with` predicate of a type
+(`type int with this>0 positive`, `var int with this<0 jj`) it still compiles to `LOAD this`, the
+value being checked by future dependent types: `with_apri` raises `parserState::inWithTipo`,
+`with_type` lowers it; the `with` of `for each`, comprehensions and `classcmd` don't touch it.
+`this.x` is `LOADX`/`STOREX` on the instance (dynamic, sees derived members and overrides) and,
+like `thismodule.x`, never goes into `CLASSUSE`. `this` is reserved: `var int this`, `this :=
+x` are syntax errors. Fixture: `test/this_kw.cpl`.
 
 The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
 

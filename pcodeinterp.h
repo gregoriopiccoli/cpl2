@@ -644,6 +644,13 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// this in un metodo: spinge l'istanza del frame del metodo
+class pcodeThis: public pcode {
+public:
+  pcodeThis(){code=P_THIS;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class contextObj;
 	
 class pcodeProgram {

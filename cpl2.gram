@@ -183,7 +183,8 @@ type ::= or_type(N).                              {emit_i(P_OR_TYPE,N);}
 or_type(N) ::= btype VBAR btype.                  {N = 2;}
 or_type(N) ::= or_type(P) VBAR btype.             {N = P+1;}
  
-with_type ::= WITH lexpr .
+with_type ::= with_apri lexpr .                   {sState->inWithTipo--;}
+with_apri ::= WITH.                               {sState->inWithTipo++;}  // nel predicato this e' il valore controllato
  
 btype ::= INT.                                    {emit(P_INT_TYPE);}
 btype ::= STR.                                    {emit(P_STR_TYPE);}
@@ -460,6 +461,7 @@ ref ::= RESULT.                                   {emit(P_LOAD_RESULT);}
 ref ::= OLD.                                      {emit(P_OLD);} 
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
 ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
+ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
 ref ::= AT ID(value).                             {emit_s(P_LOADREF,value);dispose(&value);}
 ref ::= ref DOT ID(value).                        {emit_s(P_LOADX,value);dispose(&value);}
 ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}

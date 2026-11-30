@@ -345,7 +345,10 @@
         grammatica oggi non ha ne' self ne' this come token; this compare solo nei
         predicati with) e per il modulo (modulo.x, gia' esistente con LOADX/STOREX)
         -> per il PROPRIO modulo: thismodule.x (change operatore-thismodule), lessicale,
-           non blocca il nome nella classe; per il membro la questione resta aperta
+           non blocca il nome nella classe
+        -> per il membro: this.x (change parola-chiave-this); this nel metodo e' l'istanza,
+           fuori dalle classi il modulo, nel corpo di classe un errore; nei predicati with
+           dei tipi resta il valore controllato
    11.2 l'avviso "nome legato a MODULE che esiste anche in un antenato": avviso o errore
         gia' in sviluppo?
    11.3 accesso a una var di modulo non ancora inizializzata: errore sempre, o permesso

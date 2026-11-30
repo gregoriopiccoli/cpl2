@@ -1,0 +1,116 @@
+-- this: in un metodo e' l'istanza, fuori dalle classi e' il modulo (come thismodule).
+-- Ogni riga stampa il valore seguito da '=atteso'. Il modulo si chiama come il file.
+var int x:=7
+var int g:=0
+
+-- fuori dalle classi: il modulo
+? this,'=<module this_kw>'
+? this.x,'=7'
+
+-- nome del modulo coperto da un parametro
+func int f(int x)
+  result:=x*100+this.x
+end
+? f(3),'=307'
+
+-- this e thismodule sono lo stesso modulo
+proc imposta()
+  this.g:=4
+end
+imposta()
+? thismodule.g,'=4'
+
+-- in un metodo: l'istanza
+class P
+  var int x:=1
+  var float fl:=0.5
+  func any me()
+    result:=this
+  end
+  proc set(int x)
+    this.x:=x
+  end
+  func int uno()
+    result:=1
+  end
+  func int due()
+    result:=this.uno()+1
+  end
+  proc promuovi()
+    this.fl:=2
+  end
+  proc reset()
+    azzera(this)
+  end
+  proc stampa()
+    ? this.x,'=',x
+  end
+end
+
+proc azzera(any o)
+  o.x:=0
+end
+
+var any p:=P()
+p.x:=5
+? p.me().x,'=5'
+p.set(9)
+? p.x,'=9'
+? P().due(),'=2'
+p.promuovi()
+? p.fl,'=2.0'
+p.stampa()
+p.reset()
+? p.x,'=0'
+
+-- ? this in un metodo stampa l'istanza come ? s: le due righe sono uguali
+class S
+  var int x:=1
+  proc mostra()
+    ? this
+  end
+end
+var any s:=S()
+? s.x,'=1'
+s.mostra()
+? s
+
+-- metodo ereditato: this e' l'istanza della derivata, e vede gli override
+class B
+  func any me()
+    result:=this
+  end
+  func str nome()
+    result:="B"
+  end
+  func str chi()
+    result:=this.nome()
+  end
+end
+class D(B)
+  var int k:=3
+  func str nome()
+    result:="D"
+  end
+end
+? D().me().k,'=3'
+? D().chi(),'=D'
+? B().chi(),'=B'
+
+-- un nome usato solo come this.nome non e' bloccato: la derivata puo' dichiararlo
+var int limite:=10
+class BL
+  func int l()
+    result:=this.limite
+  end
+end
+class DL(BL)
+  var int limite:=99
+end
+? DL().l(),'=99'
+
+-- nel predicato with di un tipo this resta il valore controllato: compila come prima
+-- (i tipi dipendenti non sono ancora eseguiti, qui si verifica solo che compili)
+proc mai()
+  var int with this<0 jj
+end

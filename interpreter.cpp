@@ -154,6 +154,7 @@ pcode* makePCode(int c,const char* s){
 	case P_ENDCLASS: return new pcodeEndClass();
 	case P_CLASSUSE: return new pcodeClassUse(s);
 	case P_THISMODULE: return new pcodeThisModule();
+	case P_THIS: return new pcodeThis();
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
@@ -656,6 +657,9 @@ public:
   explicit contextObj(contextObj* sl):superlevel{sl}{}  // il costruttore che specifica quale è il contesto che fa da superlevel
   contextObj(const contextObj&)=delete;                 // forma punterebbe al layout proprio di un altro contesto
   virtual contextObj* contestoPosizionale() override {return this;}
+  // this in un metodo (pcode THIS): l'istanza a cui e' legato il frame. Solo i frame dei metodi
+  // la danno; ogni futuro frame che esegue un metodo deve ridefinirlo
+  virtual obj* istanzaThis() const {return nullptr;}
   contextObj& operator=(const contextObj&)=delete;
   //
   virtual void trace(Tracer& t) override {
@@ -1589,6 +1593,7 @@ protected:
   instanceObj* inst;
 public:
   methVars(instanceObj* i,contextObj* home):procVars{home}{inst=i;frameDiMetodo=true;}
+  obj* istanzaThis() const override {return inst;}
   //
   void trace(Tracer& t) override {t(inst);procVars::trace(t);}
   //
@@ -1622,6 +1627,7 @@ protected:
   instanceObj* inst;
 public:
   methFuncVars(instanceObj* i,contextObj* home,obj* t,bool ad=true):funcVars{home,t,ad}{inst=i;frameDiMetodo=true;}
+  obj* istanzaThis() const override {return inst;}
   //
   void trace(Tracer& t) override {t(inst);funcVars::trace(t);}
   //
@@ -2877,6 +2883,14 @@ void pcodeThisModule::exec(interp& interpreter) const {
   if (m==nullptr) throw domain_error("thismodule: il programma non appartiene a un modulo");
   interpreter.sp++;
   interpreter.stack.push_back(m);
+}
+
+// this in un metodo: l'istanza del frame del metodo (il compilatore emette THIS solo nei metodi)
+void pcodeThis::exec(interp& interpreter) const {
+  obj* i=interpreter.context->istanzaThis();
+  if (i==nullptr) throw domain_error("this: non e' dentro un metodo");
+  interpreter.sp++;
+  interpreter.stack.push_back(i);
 }
 
 // ------------------------------------------------

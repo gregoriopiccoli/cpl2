@@ -139,6 +139,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"type")==0) return TOK_TYPE;
 		  if (strcmp(token,"try")==0) return TOK_TRY;
 		  if (strcmp(token,"thismodule")==0) return TOK_THISMODULE;
+		  if (strcmp(token,"this")==0) return TOK_THIS;
 		  break;
 		case 'u':
 		  if (strcmp(token,"until")==0) return TOK_UNTIL;
@@ -378,6 +379,7 @@ typedef struct parserState {
 	int nScopi,capScopi;
 	classeSospesa* classi; // le classi chiuse, nell'ordine del sorgente (posizioni crescenti)
 	int nClassi,capClassi;
+	int inWithTipo;     // >0 dentro il predicato with di un tipo: li' this e' il valore controllato
 } parserState;
 
 void initParserState(parserState* s){
@@ -390,6 +392,7 @@ void initParserState(parserState* s){
 	s->classi=NULL;
 	s->nClassi=0;
 	s->capClassi=0;
+	s->inWithTipo=0;
 }
 
 // aggiunge una copia del nome in coda a un elenco di nomi, se non c'e' gia'
@@ -589,6 +592,21 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 }
 void emitLoadNome(parserState* s,const char* nome){emitAccessoNome(s,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,nome);}
 void emitStoreNome(parserState* s,const char* nome){emitAccessoNome(s,P_STORE,P_STORE_LOCAL,P_STORE_MODULE,nome);}
+
+// this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
+// in un metodo e' l'istanza (THIS); nel corpo di una classe fuori dai metodi e' un errore;
+// altrove (modulo, func/proc del modulo) e' il modulo, come thismodule
+void emitThis(parserState* s){
+	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
+	if (scopeInMetodo(s)) {emit(P_THIS);return;}
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
+		diag("this fuori da un metodo nel corpo di una classe at line %d!\n",s->lineNo);
+		s->errors++;
+		emit(P_THIS);                          // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
+		return;
+	}
+	emit(P_THISMODULE);
+}
 
 #include "cpl2.c"
 

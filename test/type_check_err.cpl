@@ -68,3 +68,15 @@ end
 assegnaThismodule()
 
 ? thismodule.assente                           // rifiutata come la lettura per nome di un nome assente: assente name not found
+
+class Pt
+  var int x := 0
+  proc assegna()
+    this.x := "a"                              // rifiutata con THIS + STOREX, come p.x := "a": x: il valore a non e' compatibile con il tipo int
+  end
+  proc leggi()
+    ? this.k                                   // rifiutata come p.k: name 'k' not found in istance of class type_check_err.Pt
+  end
+end
+Pt().assegna()
+Pt().leggi()

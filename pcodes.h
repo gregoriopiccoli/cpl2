@@ -145,7 +145,8 @@
 #define P_STORE_MODULE 121 // assegna un nome del modulo da una func/proc: operando "<nome> <pos>"
 #define P_CLASSUSE   122 // nomi di modulo usati dai metodi della classe (bloccati): operando "<nome> <nome> ..."
 #define P_THISMODULE 123 // spinge il contesto del modulo in cui e' scritto il codice (thismodule), senza operando
+#define P_THIS       124 // spinge l'istanza del metodo che esegue (this in un metodo), senza operando
 
-#define MAX_PCODE    123  // ultimo codice usato da un pcode
+#define MAX_PCODE    124  // ultimo codice usato da un pcode
 
 // --- unused: 
