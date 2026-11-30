@@ -331,7 +331,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 87 of the 122 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 88 of the 123 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
@@ -436,6 +436,20 @@ symbol named after the last dotted component (`q1` for `q1`, `x` for `a.x`) whos
 module context; first-wins if the name already exists, and no module name is copied unqualified.
 Module names are read and written through it (`q1.i`, `a.x:=5`) via `LOADX`/`STOREX`, which are
 now implemented (with an inline cache, see "Wiring"). `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
+
+`thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
+that pushes the context of the module **the code is written in**: `thismodule.x`,
+`thismodule.x := 5`, `thismodule.f(1)`, `var any m := thismodule`, `? thismodule` (`<module
+name>`). It compiles to `THISMODULE` (pcode 123, no operand, not in `pcodejump[]`) followed by
+the usual `LOADX`/`STOREX`/`CALL`, so promotion, `--typecheck`, errors, builtins and the inline
+cache are those of `q1.x`. It reaches a module name hidden by a parameter, a local or an instance
+field. It is lexical by construction: the pcode pushes `interpreter.prg->modulo`, and `prg` is
+always the program of the running source (`guardiaChiamata` sets it on every call, also for a
+method inherited from another module). `pcodeProgram::modulo` is set by `sys::loadModule` and
+`runPCode`; **any new place that runs a `pcodeProgram` as a module must set it**, otherwise
+`THISMODULE` throws `thismodule: il programma non appartiene a un modulo`. A name a method uses
+only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never goes through
+`emitAccessoNome`). Fixtures: `test/tm_mod.cpl`, `test/tm_uso.cpl`.
 
 The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
 

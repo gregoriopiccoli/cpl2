@@ -1,0 +1,104 @@
+-- thismodule: il modulo in cui e' scritto il codice; raggiunge un nome di modulo coperto da
+-- un parametro, da un locale o da un campo d'istanza. Il modulo importato e' tm_mod.cpl
+import tm_mod
+
+var int x := 7
+var int g := 0
+var float f := 0.5
+var int soglia := 99
+var int limite := 5
+var int cont := 0
+
+-- valore: il modulo del sorgente, lo stesso oggetto del simbolo di import
+? thismodule
+? tm_mod.chi()
+tm_mod.n := 5
+? tm_mod.leggi()
+
+-- lessicale: il metodo ereditato da tm_mod.B vede tm_mod, quello scritto qui vede tm_uso
+class D(tm_mod.B)
+  func int t()
+    result := thismodule.soglia
+  end
+end
+? D().s()
+? D().t()
+
+-- coperto da un parametro
+func int fp(int x)
+  result := x*100+thismodule.x
+end
+? fp(3)
+
+-- coperto da una variabile locale
+proc pl()
+  var int x := 1
+  ? x, thismodule.x
+end
+pl()
+
+-- coperto da un campo d'istanza
+class C
+  var int limite := 50
+  func int l()
+    result := limite+thismodule.limite
+  end
+end
+? C().l()
+
+-- assegnamento da una proc con parametro omonimo
+proc set(int g)
+  thismodule.g := g
+end
+set(4)
+? g
+
+-- assegnamento da un metodo con campo omonimo
+class K
+  var int cont := 0
+  proc inc()
+    cont := cont+1
+    thismodule.cont := thismodule.cont+10
+  end
+end
+var any k := K()
+k.inc()
+k.inc()
+? k.cont, ' ', cont
+
+-- promozione int -> float su un nome del modulo
+proc pf()
+  thismodule.f := 3
+end
+pf()
+? f
+
+-- chiamata qualificata con un parametro che copre la func
+func int doppio(int n)
+  result := 2*n
+end
+func int usa(int doppio)
+  result := thismodule.doppio(21)+doppio
+end
+? usa(0)
+
+-- valore memorizzato e passato
+func int leggix(any m)
+  result := m.x
+end
+var any m := thismodule
+? leggix(m)
+
+-- builtin raggiunto tramite il modulo
+? thismodule.hello
+
+-- un nome usato solo come thismodule.nome non e' bloccato nella classe
+class BB
+  func bool ok(int v)
+    result := v<thismodule.limite
+  end
+end
+class DD(BB)
+  var int limite := 99
+end
+? DD().ok(50)

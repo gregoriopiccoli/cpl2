@@ -61,3 +61,10 @@ proc assegnaModulo()
   gm := "a"                                    // rifiutata con STORE_MODULE: gm: il valore a non e' compatibile con il tipo int
 end
 assegnaModulo()
+
+proc assegnaThismodule()
+  thismodule.gm := "a"                         // rifiutata con THISMODULE + STOREX, come gm := "a": gm: il valore a non e' compatibile con il tipo int
+end
+assegnaThismodule()
+
+? thismodule.assente                           // rifiutata come la lettura per nome di un nome assente: assente name not found

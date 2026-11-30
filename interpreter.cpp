@@ -153,6 +153,7 @@ pcode* makePCode(int c,const char* s){
 	case P_IMPLEMENTS: return new pcodeImplements(atoi(s));
 	case P_ENDCLASS: return new pcodeEndClass();
 	case P_CLASSUSE: return new pcodeClassUse(s);
+	case P_THISMODULE: return new pcodeThisModule();
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
@@ -1136,6 +1137,7 @@ moduleObj* sys::loadModule(string name) {
   }
   prg->nome = name;                                       // per i messaggi d'errore: il nome del modulo
   moduleObj* ctx = new moduleObj(name,prg);
+  prg->modulo = ctx;                                      // thismodule
   ctx->lock();
   modules[name] = ctx;
   try {
@@ -2868,6 +2870,15 @@ void pcodeStoreResult::exec(interp& interpreter) const {
   interpreter.context->store_result(interpreter.stack[interpreter.sp]);
 }
 
+// il modulo lessicale: prg e' sempre il programma del sorgente che esegue (guardiaChiamata lo
+// imposta a ogni chiamata, anche per i metodi ereditati da un altro modulo)
+void pcodeThisModule::exec(interp& interpreter) const {
+  contextObj* m=interpreter.prg->modulo;
+  if (m==nullptr) throw domain_error("thismodule: il programma non appartiene a un modulo");
+  interpreter.sp++;
+  interpreter.stack.push_back(m);
+}
+
 // ------------------------------------------------
 #define ANKERL_NANOBENCH_IMPLEMENT
 #include "nanobench.h"
@@ -3033,6 +3044,7 @@ string pcodePathFor(const string& arg){
 
 int runPCode(pcodeProgram& prg){
   lockgc_ptr<contextObj> ctx{new contextObj()};
+  prg.modulo=ctx;                                         // thismodule
   interp intp(ctx,&prg);
   intp.run();
   assert(intp.sp==-1);

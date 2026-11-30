@@ -186,6 +186,7 @@ int initpcodetxt(){
     pcodetxt[P_LOAD_MODULE]=(char*)"LOAD_MODULE"; //120
     pcodetxt[P_STORE_MODULE]=(char*)"STORE_MODULE"; //121
     pcodetxt[P_CLASSUSE]=(char*)"CLASSUSE"; //122
+    pcodetxt[P_THISMODULE]=(char*)"THISMODULE"; //123
     
     return 1;
 }

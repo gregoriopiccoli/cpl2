@@ -459,6 +459,7 @@ ref ::= ID(value).                                {emitLoadNome(sState,value);di
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD.                                      {emit(P_OLD);} 
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
+ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
 ref ::= AT ID(value).                             {emit_s(P_LOADREF,value);dispose(&value);}
 ref ::= ref DOT ID(value).                        {emit_s(P_LOADX,value);dispose(&value);}
 ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}

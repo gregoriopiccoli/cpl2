@@ -67,6 +67,17 @@ class D5(B3)
 end
 -- class nomi_bloccati_err.D5: name 'soglia' is a module name used in its methods and a member of base class nomi_bloccati_err.B3
 
+-- 6. thismodule: l'uso qualificato non blocca, ma lo stesso metodo usa anche il nome nudo
+class B6
+  func bool ok(int v)
+    result := v<thismodule.limite+limite
+  end
+end
+class D6(B6)
+  var int limite := 99
+end
+-- class nomi_bloccati_err.D6: name 'limite' is blocked by class nomi_bloccati_err.B6 (module name used in its methods)
+
 func int aiuto()
   result := 1
 end

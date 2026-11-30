@@ -1,0 +1,23 @@
+-- thismodule: modulo importato da tm_uso.cpl (il nome viene prima di tm_uso in ordine
+-- alfabetico: runtest compila prima questo modulo)
+var int n := 1
+var int soglia := 10
+
+-- thismodule e' il modulo in cui e' scritto, anche quando lo si chiama da un altro modulo
+func any chi()
+  result := thismodule
+end
+
+func int leggi()
+  result := thismodule.n
+end
+
+-- metodo che tm_uso eredita: thismodule resta tm_mod
+class B
+  func int s()
+    result := thismodule.soglia
+  end
+end
+
+? thismodule
+? leggi()

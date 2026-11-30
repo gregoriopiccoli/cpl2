@@ -138,6 +138,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"true")==0) return TOK_TRUE;
 		  if (strcmp(token,"type")==0) return TOK_TYPE;
 		  if (strcmp(token,"try")==0) return TOK_TRY;
+		  if (strcmp(token,"thismodule")==0) return TOK_THISMODULE;
 		  break;
 		case 'u':
 		  if (strcmp(token,"until")==0) return TOK_UNTIL;

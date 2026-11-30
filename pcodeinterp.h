@@ -636,6 +636,15 @@ public:
   pcodeStoreResult(){code=P_STORE_RESULT;}
   virtual void exec(interp& interpreter) const override;
 };
+
+// thismodule: spinge il modulo del sorgente che sta eseguendo (interpreter.prg->modulo)
+class pcodeThisModule: public pcode {
+public:
+  pcodeThisModule(){code=P_THISMODULE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class contextObj;
 	
 class pcodeProgram {
 protected:	
@@ -643,6 +652,10 @@ protected:
   vector<int> labelPos;  // la posizione delle label nel pcode, per effettuare i salti
 public:
   string nome;           // il nome del modulo, per i messaggi d'errore (loadPcd: il file; loadModule: il modulo)
+  // il contesto del modulo che esegue questo programma (thismodule): non posseduto, il modulo
+  // resta bloccato per tutta la vita del processo. Lo impostano sys::loadModule e runPCode;
+  // ogni altro punto che esegue un programma come modulo deve impostarlo.
+  contextObj* modulo=nullptr;
   virtual ~pcodeProgram(){release();}
   void add(pcode* p){
 	prg.push_back(p);
