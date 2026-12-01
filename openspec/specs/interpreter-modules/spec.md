@@ -5,7 +5,7 @@
 Definisce come l'interprete risolve, carica ed esegue i moduli p-code richiesti da un comando
 `import`, con una cache per nome e un contesto di esecuzione separato per ogni modulo.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Derivazione del percorso di un modulo dal nome
 

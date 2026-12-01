@@ -136,7 +136,7 @@ enum_list(L) ::= enum_list(P) COMMA ID(value).    {L=enumAggiungi(P,value);dispo
 
 // --- type ---
 
-typedecl ::= TYPE type ID(value).                 {emit_s(P_COMMENT,"da fare user type ...");dispose(&value);}
+typedecl ::= TYPE type ID(value).                 {emitTipoAlias(sState,value);dispose(&value);}
 
 // --- statements --- 
 

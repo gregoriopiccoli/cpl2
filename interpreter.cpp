@@ -156,6 +156,7 @@ pcode* makePCode(int c,const char* s){
 	case P_THISMODULE: return new pcodeThisModule();
 	case P_THIS: return new pcodeThis();
 	case P_ENUM: return new pcodeEnum(s);
+	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
@@ -1938,6 +1939,14 @@ void pcodeEnum::exec(interp& interpreter) const {
   lockgc_ptr<enumType> tieni{e};                          // raggiungibile finche' non e' nel contesto
   for(size_t i=1;i<nomi.size();i++) e->aggiungiValore(nomi[i]);
   interpreter.context->add(nomi[0],theNil,e);
+}
+
+// type <tipo> <nome>: il tipo e' in cima allo stack, il nome lo dichiara senza tipo dichiarato
+// (come una classe o un'enum: vale l'oggetto tipo, quindi btype lo usa come tipo)
+void pcodeTypeDecl::exec(interp& interpreter) const {
+  interpreter.context->add(value,theNil,interpreter.stack[interpreter.sp]);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
 }
 
 void pcodeClassUse::exec(interp& interpreter) const {

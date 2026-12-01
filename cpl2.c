@@ -3402,7 +3402,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 38: /* typedecl ::= TYPE type ID */
 #line 139 "cpl2.gram"
-{emit_s(P_COMMENT,"da fare user type ...");dispose(&yymsp[0].minor.yy0);}
+{emitTipoAlias(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
 #line 3407 "cpl2.c"
         break;
       case 41: /* var_list ::= ID */

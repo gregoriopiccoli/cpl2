@@ -147,7 +147,8 @@
 #define P_THISMODULE 123 // spinge il contesto del modulo in cui e' scritto il codice (thismodule), senza operando
 #define P_THIS       124 // spinge l'istanza del metodo che esegue (this in un metodo), senza operando
 #define P_ENUM       125 // dichiara un'enum nel contesto corrente: operando "<nome> <valore> <valore> ..."
+#define P_TYPEDECL   126 // dichiara un alias di tipo nel contesto corrente: operando "<nome>", il tipo e' in cima allo stack
 
-#define MAX_PCODE    125  // ultimo codice usato da un pcode
+#define MAX_PCODE    126  // ultimo codice usato da un pcode
 
 // --- unused: 

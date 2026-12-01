@@ -612,6 +612,14 @@ void emitEnum(parserState* s,const char* nome,char* valori){
 	scopeDichiara(s,nome);
 }
 
+// alias di tipo: il tipo e' gia' sullo stack (il nonterminale type l'ha emesso prima del nome),
+// il pcode TYPEDECL lo dichiara col nome; il nome entra nello scope corrente come gli altri
+// nomi del modulo (posizione, per LOAD_LOCAL/LOAD_MODULE degli usi successivi)
+void emitTipoAlias(parserState* s,const char* nome){
+	emit_s(P_TYPEDECL,nome);
+	scopeDichiara(s,nome);
+}
+
 // this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
 // in un metodo e' l'istanza (THIS); nel corpo di una classe fuori dai metodi e' un errore;
 // altrove (modulo, func/proc del modulo) e' il modulo, come thismodule

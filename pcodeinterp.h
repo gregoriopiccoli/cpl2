@@ -644,6 +644,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// alias di tipo: il tipo e' in cima allo stack, lo dichiara col nome dell'operando senza tipo
+// dichiarato (e' un valore come una classe o un'enum; il nome non si distingue dal tipo)
+class pcodeTypeDecl: public interningpcode {
+public:
+  explicit pcodeTypeDecl(const string& s):interningpcode(s){code=P_TYPEDECL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeEndClass: public pcode {
 public:
   pcodeEndClass(){code=P_ENDCLASS;}

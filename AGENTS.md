@@ -331,7 +331,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 90 of the 125 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 91 of the 126 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
@@ -480,6 +480,24 @@ prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never
 visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
 chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
 DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
+
+`type` runs (it used to compile to a `COMMENT`). `type <type-expr> <name>` at module level
+emits the type's p-code and then `TYPEDECL <name>` (126, name interned, not in `pcodejump[]`),
+which pops the type and declares `<name>` in the current context with no declared type: the
+name's value is the type object, so `btype ::= dottedid` loads it and every existing type rule
+applies unchanged. It is a transparent alias, not a new type: `type array[int] int_a` makes
+`int_a` indistinguishable from `array[int]` (prints `array[int]`; `--typecheck` and `is` use
+the underlying type; two aliases of the same type are equivalent). `emitTipoAlias` in
+`parser.c` adds the name to the scope, so later uses are `LOAD_LOCAL`/`LOAD_MODULE` while uses
+before the declaration are plain `LOAD`. Top-level only: `type` is in `cmd`, not in
+`classcmd`/`stm`, so in a class or function body it is a syntax error. After `import q`,
+`q.int_a` is `LOAD q` + `LOADX int_a`; a method using the bare name blocks it like any module
+name (`CLASSUSE`). Runtime errors as for `var`/`enum`: a name already present is `name already
+in context`, use before the declaration is `name not found`; the name stays reassignable. Not
+covered: nominal/distinct types, parameterized aliases, refined/dependent types (`with`, todo
+4: `type int with(...) positive` still binds the predicate, not the type), aliases in
+class/function bodies. Fixtures: `test/type_alias.cpl`, `test/type_alias_mod.cpl` +
+`test/type_alias_uso.cpl`, `test/type_alias_err.cpl`.
 
 Parameter types are looked up in the declaring context: `procParm` is built with the declaring
 context as `superlevel` (it used to be the builtins, so `proc p(Px x)` with a class failed with
