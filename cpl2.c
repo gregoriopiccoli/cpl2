@@ -16,7 +16,7 @@
 **
 ** The "lemon" program processes an LALR(1) input grammar file, then uses
 ** this template to construct a parser.  The "lemon" program inserts text
-** at each "%%" line.  Also, any "P-a-r-s-e" identifer prefix (without the
+** at each "%%" line.  Also, any "P-a-r-s-e" identifier prefix (without the
 ** interstitial "-" characters) contained in this template is changed into
 ** the value of the %name directive from the grammar.  Otherwise, the content
 ** of this template is copied straight through into the generate parser
@@ -164,6 +164,9 @@
 **    ParseARG_STORE     Code to store %extra_argument into yypParser
 **    ParseARG_FETCH     Code to extract %extra_argument from yypParser
 **    ParseCTX_*         As ParseARG_ except for %extra_context
+**    YYREALLOC          Name of the realloc() function to use
+**    YYFREE             Name of the free() function to use
+**    YYDYNSTACK         True if stack space should be extended on heap
 **    YYERRORSYMBOL      is the code number of the error symbol.  If not
 **                       defined, then do no error processing.
 **    YYNSTATE           the combined number of states.
@@ -177,6 +180,8 @@
 **    YY_NO_ACTION       The yy_action[] code for no-op
 **    YY_MIN_REDUCE      Minimum value for reduce actions
 **    YY_MAX_REDUCE      Maximum value for reduce actions
+**    YY_MIN_DSTRCTR     Minimum symbol value that has a destructor
+**    YY_MAX_DSTRCTR     Maximum symbol value that has a destructor
 */
 #ifndef INTERFACE
 # define INTERFACE 1
@@ -202,11 +207,22 @@ typedef union {
 #define ParseARG_PARAM ,sState
 #define ParseARG_FETCH parserState *sState=yypParser->sState;
 #define ParseARG_STORE yypParser->sState=sState;
+#undef YYREALLOC
+#define YYREALLOC realloc
+#undef YYFREE
+#define YYFREE free
+#undef YYDYNSTACK
+#define YYDYNSTACK 0
+#undef YYSIZELIMIT
+#define ParseCTX(P) 0
 #define ParseCTX_SDECL
 #define ParseCTX_PDECL
 #define ParseCTX_PARAM
 #define ParseCTX_FETCH
 #define ParseCTX_STORE
+#undef YYERRORSYMBOL
+#undef YYERRSYMDT
+#undef YYFALLBACK
 #define YYNSTATE             340
 #define YYNRULE              289
 #define YYNRULE_WITH_ACTION  211
@@ -219,6 +235,8 @@ typedef union {
 #define YY_NO_ACTION         852
 #define YY_MIN_REDUCE        853
 #define YY_MAX_REDUCE        1141
+#define YY_MIN_DSTRCTR       0
+#define YY_MAX_DSTRCTR       0
 /************* End control #defines *******************************************/
 #define YY_NLOOKAHEAD ((int)(sizeof(yy_lookahead)/sizeof(yy_lookahead[0])))
 
@@ -232,6 +250,22 @@ typedef union {
 */
 #ifndef yytestcase
 # define yytestcase(X)
+#endif
+
+/* Macro to determine if stack space has the ability to grow using
+** heap memory.
+*/
+#if YYSTACKDEPTH<=0 || YYDYNSTACK
+# define YYGROWABLESTACK 1
+#else
+# define YYGROWABLESTACK 0
+#endif
+
+/* Guarantee a minimum number of initial stack slots.
+*/
+#if YYSTACKDEPTH<=0
+# undef YYSTACKDEPTH
+# define YYSTACKDEPTH 2  /* Need a minimum stack size */
 #endif
 
 
@@ -1560,14 +1594,9 @@ struct yyParser {
 #endif
   ParseARG_SDECL                /* A place to hold %extra_argument */
   ParseCTX_SDECL                /* A place to hold %extra_context */
-#if YYSTACKDEPTH<=0
-  int yystksz;                  /* Current side of the stack */
-  yyStackEntry *yystack;        /* The parser's stack */
-  yyStackEntry yystk0;          /* First stack entry */
-#else
-  yyStackEntry yystack[YYSTACKDEPTH];  /* The parser's stack */
-  yyStackEntry *yystackEnd;            /* Last entry in the stack */
-#endif
+  yyStackEntry *yystackEnd;           /* Last entry in the stack */
+  yyStackEntry *yystack;              /* The parser stack */
+  yyStackEntry yystk0[YYSTACKDEPTH];  /* Initial stack space */
 };
 typedef struct yyParser yyParser;
 
@@ -2123,37 +2152,54 @@ static const char *const yyRuleName[] = {
 #endif /* NDEBUG */
 
 
-#if YYSTACKDEPTH<=0
+#if YYGROWABLESTACK
 /*
 ** Try to increase the size of the parser stack.  Return the number
 ** of errors.  Return 0 on success.
 */
 static int yyGrowStack(yyParser *p){
+  int oldSize = 1 + (int)(p->yystackEnd - p->yystack);
   int newSize;
   int idx;
   yyStackEntry *pNew;
-
-  newSize = p->yystksz*2 + 100;
-  idx = p->yytos ? (int)(p->yytos - p->yystack) : 0;
-  if( p->yystack==&p->yystk0 ){
-    pNew = malloc(newSize*sizeof(pNew[0]));
-    if( pNew ) pNew[0] = p->yystk0;
-  }else{
-    pNew = realloc(p->yystack, newSize*sizeof(pNew[0]));
-  }
-  if( pNew ){
-    p->yystack = pNew;
-    p->yytos = &p->yystack[idx];
-#ifndef NDEBUG
-    if( yyTraceFILE ){
-      fprintf(yyTraceFILE,"%sStack grows from %d to %d entries.\n",
-              yyTracePrompt, p->yystksz, newSize);
-    }
+#ifdef YYSIZELIMIT
+  int nLimit = YYSIZELIMIT(ParseCTX(p));
 #endif
-    p->yystksz = newSize;
+
+  newSize = oldSize*2 + 100;
+#ifdef YYSIZELIMIT
+  if( newSize>nLimit ){
+    newSize = nLimit;
+    if( newSize<=oldSize ) return 1;
   }
-  return pNew==0; 
+#endif
+  idx = (int)(p->yytos - p->yystack);
+  if( p->yystack==p->yystk0 ){
+    pNew = YYREALLOC(0, newSize*sizeof(pNew[0]), ParseCTX(p));
+    if( pNew==0 ) return 1;
+    memcpy(pNew, p->yystack, oldSize*sizeof(pNew[0]));
+  }else{
+    pNew = YYREALLOC(p->yystack, newSize*sizeof(pNew[0]), ParseCTX(p));
+    if( pNew==0 ) return 1;
+  }
+  p->yystack = pNew;
+  p->yytos = &p->yystack[idx];
+#ifndef NDEBUG
+  if( yyTraceFILE ){
+    fprintf(yyTraceFILE,"%sStack grows from %d to %d entries.\n",
+            yyTracePrompt, oldSize, newSize);
+  }
+#endif
+  p->yystackEnd = &p->yystack[newSize-1];
+  return 0;
 }
+#endif /* YYGROWABLESTACK */
+
+#if !YYGROWABLESTACK
+/* For builds that do no have a growable stack, yyGrowStack always
+** returns an error.
+*/
+# define yyGrowStack(X) 1
 #endif
 
 /* Datatype of the argument to the memory allocated passed as the
@@ -2173,24 +2219,14 @@ void ParseInit(void *yypRawParser ParseCTX_PDECL){
 #ifdef YYTRACKMAXSTACKDEPTH
   yypParser->yyhwm = 0;
 #endif
-#if YYSTACKDEPTH<=0
-  yypParser->yytos = NULL;
-  yypParser->yystack = NULL;
-  yypParser->yystksz = 0;
-  if( yyGrowStack(yypParser) ){
-    yypParser->yystack = &yypParser->yystk0;
-    yypParser->yystksz = 1;
-  }
-#endif
+  yypParser->yystack = yypParser->yystk0;
+  yypParser->yystackEnd = &yypParser->yystack[YYSTACKDEPTH-1];
 #ifndef YYNOERRORRECOVERY
   yypParser->yyerrcnt = -1;
 #endif
   yypParser->yytos = yypParser->yystack;
   yypParser->yystack[0].stateno = 0;
   yypParser->yystack[0].major = 0;
-#if YYSTACKDEPTH>0
-  yypParser->yystackEnd = &yypParser->yystack[YYSTACKDEPTH-1];
-#endif
 }
 
 #ifndef Parse_ENGINEALWAYSONSTACK
@@ -2275,9 +2311,28 @@ static void yy_pop_parser_stack(yyParser *pParser){
 */
 void ParseFinalize(void *p){
   yyParser *pParser = (yyParser*)p;
-  while( pParser->yytos>pParser->yystack ) yy_pop_parser_stack(pParser);
-#if YYSTACKDEPTH<=0
-  if( pParser->yystack!=&pParser->yystk0 ) free(pParser->yystack);
+
+  /* In-lined version of calling yy_pop_parser_stack() for each
+  ** element left in the stack */
+  yyStackEntry *yytos = pParser->yytos;
+  while( yytos>pParser->yystack ){
+#ifndef NDEBUG
+    if( yyTraceFILE ){
+      fprintf(yyTraceFILE,"%sPopping %s\n",
+        yyTracePrompt,
+        yyTokenName[yytos->major]);
+    }
+#endif
+    if( yytos->major>=YY_MIN_DSTRCTR ){
+      yy_destructor(pParser, yytos->major, &yytos->minor);
+    }
+    yytos--;
+  }
+
+#if YYGROWABLESTACK
+  if( pParser->yystack!=pParser->yystk0 ){
+    YYFREE(pParser->yystack, ParseCTX(pParser));
+  }
 #endif
 }
 
@@ -2502,25 +2557,19 @@ static void yy_shift(
     assert( yypParser->yyhwm == (int)(yypParser->yytos - yypParser->yystack) );
   }
 #endif
-#if YYSTACKDEPTH>0 
-  if( yypParser->yytos>yypParser->yystackEnd ){
-    yypParser->yytos--;
-    yyStackOverflow(yypParser);
-    return;
-  }
-#else
-  if( yypParser->yytos>=&yypParser->yystack[yypParser->yystksz] ){
+  yytos = yypParser->yytos;
+  if( yytos>yypParser->yystackEnd ){
     if( yyGrowStack(yypParser) ){
       yypParser->yytos--;
       yyStackOverflow(yypParser);
       return;
     }
+    yytos = yypParser->yytos;
+    assert( yytos <= yypParser->yystackEnd );
   }
-#endif
   if( yyNewState > YY_MAX_SHIFT ){
     yyNewState += YY_MIN_REDUCE - YY_MIN_SHIFTREDUCE;
   }
-  yytos = yypParser->yytos;
   yytos->stateno = yyNewState;
   yytos->major = yyMajor;
   yytos->minor.yy0 = yyMinor;
@@ -3157,40 +3206,40 @@ static YYACTIONTYPE yy_reduce(
       case 0: /* start ::= cmd_list */
 #line 28 "cpl2.gram"
 {int errs=sState->errors; emit_i(P_PCODEEND,errs);}
-#line 3160 "cpl2.c"
+#line 3210 "cpl2.c"
         break;
       case 1: /* import ::= IMPORT importid_list */
 #line 45 "cpl2.gram"
 {emit_i(P_IMPORT,yymsp[0].minor.yy322);}
-#line 3165 "cpl2.c"
+#line 3215 "cpl2.c"
         break;
       case 2: /* import ::= FROM importid IMPORT importid_list */
 #line 46 "cpl2.gram"
 {emit_i(P_FROM,yymsp[0].minor.yy322);dispose(&yymsp[-2].minor.yy0);}
-#line 3170 "cpl2.c"
+#line 3220 "cpl2.c"
         break;
       case 3: /* importid_list ::= importid_list COMMA importid */
 #line 49 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-2].minor.yy322+1;scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3175 "cpl2.c"
+#line 3225 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 4: /* importid_list ::= importid */
 #line 50 "cpl2.gram"
 {yylhsminor.yy322 = 1;scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3181 "cpl2.c"
+#line 3231 "cpl2.c"
   yymsp[0].minor.yy322 = yylhsminor.yy322;
         break;
       case 5: /* importid ::= ID */
 #line 54 "cpl2.gram"
 {emit_s(P_IMPORTID,yymsp[0].minor.yy0);yylhsminor.yy0=yymsp[0].minor.yy0;}
-#line 3187 "cpl2.c"
+#line 3237 "cpl2.c"
   yymsp[0].minor.yy0 = yylhsminor.yy0;
         break;
       case 6: /* importid ::= importid DOT ID */
 #line 55 "cpl2.gram"
 {emit_s(P_IMPORTIDX,yymsp[0].minor.yy0);dispose(&yymsp[-2].minor.yy0);yylhsminor.yy0=yymsp[0].minor.yy0;}
-#line 3193 "cpl2.c"
+#line 3243 "cpl2.c"
   yymsp[-2].minor.yy0 = yylhsminor.yy0;
         break;
       case 7: /* dottedid_list ::= dottedid_list COMMA dottedid */
@@ -3199,7 +3248,7 @@ static YYACTIONTYPE yy_reduce(
       case 117: /* print_list ::= print_list COMMA expr */ yytestcase(yyruleno==117);
 #line 58 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-2].minor.yy322+1;}
-#line 3202 "cpl2.c"
+#line 3252 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 8: /* dottedid_list ::= dottedid */
@@ -3207,113 +3256,113 @@ static YYACTIONTYPE yy_reduce(
       case 116: /* print_list ::= expr */ yytestcase(yyruleno==116);
 #line 59 "cpl2.gram"
 {yymsp[0].minor.yy322 = 1;}
-#line 3210 "cpl2.c"
+#line 3260 "cpl2.c"
         break;
       case 9: /* funcdecl ::= funcname procparlist impl local observer EOL stm_list END */
 #line 63 "cpl2.gram"
 {emit(P_ENDFUNC);scopeChiudi(sState);}
-#line 3215 "cpl2.c"
+#line 3265 "cpl2.c"
         break;
       case 10: /* funcdecl ::= funcname procparlist impl local ABSTRACT */
       case 12: /* procdecl ::= procname procparlist impl local ABSTRACT */ yytestcase(yyruleno==12);
 #line 64 "cpl2.gram"
 {emit(P_ABSTRACT);scopeChiudi(sState);}
-#line 3221 "cpl2.c"
+#line 3271 "cpl2.c"
         break;
       case 11: /* procdecl ::= procname procparlist impl local observer EOL stm_list END */
 #line 66 "cpl2.gram"
 {emit(P_ENDPROC);scopeChiudi(sState);}
-#line 3226 "cpl2.c"
+#line 3276 "cpl2.c"
         break;
       case 13: /* procdecl ::= eventname procparlist */
 #line 68 "cpl2.gram"
 {emit(P_EMITEVENT);scopeChiudi(sState);}
-#line 3231 "cpl2.c"
+#line 3281 "cpl2.c"
         break;
       case 14: /* funcname ::= FUNC generic type ID */
 #line 70 "cpl2.gram"
 {emit_s(P_FUNC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);dispose(&yymsp[0].minor.yy0);}
-#line 3236 "cpl2.c"
+#line 3286 "cpl2.c"
         break;
       case 15: /* procname ::= PROC generic ID */
 #line 71 "cpl2.gram"
 {emit_s(P_PROC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);dispose(&yymsp[0].minor.yy0);}
-#line 3241 "cpl2.c"
+#line 3291 "cpl2.c"
         break;
       case 16: /* eventname ::= EVENT ID */
 #line 73 "cpl2.gram"
 {emit_s(P_EVENT,yymsp[0].minor.yy0);scopeApri(sState,0);dispose(&yymsp[0].minor.yy0);}
-#line 3246 "cpl2.c"
+#line 3296 "cpl2.c"
         break;
       case 17: /* procparlist ::= LPAR pardecl_list RPAR */
 #line 75 "cpl2.gram"
 {emit(P_ENDPARM);}
-#line 3251 "cpl2.c"
+#line 3301 "cpl2.c"
         break;
       case 18: /* local ::= LOCAL */
 #line 78 "cpl2.gram"
 {emit(P_LOCAL);}
-#line 3256 "cpl2.c"
+#line 3306 "cpl2.c"
         break;
       case 19: /* const ::= CONST */
 #line 84 "cpl2.gram"
 {emit(P_CONST);}
-#line 3261 "cpl2.c"
+#line 3311 "cpl2.c"
         break;
       case 20: /* pardecl ::= type ID */
 #line 90 "cpl2.gram"
 {emit_s(P_PARM,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3266 "cpl2.c"
+#line 3316 "cpl2.c"
         break;
       case 21: /* pardecl ::= type AT ID */
 #line 91 "cpl2.gram"
 {emit_s(P_PARM_REF,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3271 "cpl2.c"
+#line 3321 "cpl2.c"
         break;
       case 22: /* pardecl ::= pardecla ASSIGN expr */
 #line 92 "cpl2.gram"
 {emit(P_ENDPARM_DEFAULT);}
-#line 3276 "cpl2.c"
+#line 3326 "cpl2.c"
         break;
       case 23: /* pardecla ::= type ID */
 #line 93 "cpl2.gram"
 {emit_s(P_PARM_DEFAULT,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3281 "cpl2.c"
+#line 3331 "cpl2.c"
         break;
       case 24: /* pardecl ::= type ID DOT DOT DOT */
 #line 95 "cpl2.gram"
 {emit_s(P_PARM_VA,yymsp[-3].minor.yy0);scopeDichiara(sState,yymsp[-3].minor.yy0);dispose(&yymsp[-3].minor.yy0);}
-#line 3286 "cpl2.c"
+#line 3336 "cpl2.c"
         break;
       case 25: /* pardecl ::= type ID MULT */
 #line 96 "cpl2.gram"
 {emit_s(P_PARM_VD,yymsp[-1].minor.yy0);scopeDichiara(sState,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
-#line 3291 "cpl2.c"
+#line 3341 "cpl2.c"
         break;
       case 26: /* impl ::= LT dottedid_list GT */
 #line 99 "cpl2.gram"
 {emit_i(P_IMPLEMENTS,yymsp[-1].minor.yy322);}
-#line 3296 "cpl2.c"
+#line 3346 "cpl2.c"
         break;
       case 27: /* classdecl ::= classname classinherit impl EOL classcmd_list END */
 #line 103 "cpl2.gram"
 {scopeChiudiClasse(sState);}
-#line 3301 "cpl2.c"
+#line 3351 "cpl2.c"
         break;
       case 28: /* classname ::= CLASS generic ID */
 #line 105 "cpl2.gram"
 {emit_s(P_CLASS,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,0);dispose(&yymsp[0].minor.yy0);}
-#line 3306 "cpl2.c"
+#line 3356 "cpl2.c"
         break;
       case 29: /* classinherit ::= */
 #line 107 "cpl2.gram"
 {emit_i(P_INHERIT,0);}
-#line 3311 "cpl2.c"
+#line 3361 "cpl2.c"
         break;
       case 30: /* classinherit ::= LPAR dottedid_list RPAR */
 #line 108 "cpl2.gram"
 {emit_i(P_INHERIT,yymsp[-1].minor.yy322);}
-#line 3316 "cpl2.c"
+#line 3366 "cpl2.c"
         break;
       case 31: /* classcmd ::= vardecl EOL */
       case 39: /* stm ::= expr EOL */ yytestcase(yyruleno==39);
@@ -3322,12 +3371,12 @@ static YYACTIONTYPE yy_reduce(
       case 91: /* else_tok ::= ELSE EOL */ yytestcase(yyruleno==91);
 #line 115 "cpl2.gram"
 {emit(P_POP);}
-#line 3325 "cpl2.c"
+#line 3375 "cpl2.c"
         break;
       case 32: /* generic ::= LSQ generic_list RSQ */
 #line 123 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare generics ...");}
-#line 3330 "cpl2.c"
+#line 3380 "cpl2.c"
         break;
       case 33: /* generic_list ::= ID */
       case 34: /* generic_list ::= generic_list COMMA ID */ yytestcase(yyruleno==34);
@@ -3335,243 +3384,243 @@ static YYACTIONTYPE yy_reduce(
       case 37: /* enum_list ::= enum_list COMMA ID */ yytestcase(yyruleno==37);
 #line 125 "cpl2.gram"
 {dispose(&yymsp[0].minor.yy0);}
-#line 3338 "cpl2.c"
+#line 3388 "cpl2.c"
         break;
       case 35: /* enum ::= ENUM ID enum_list */
 #line 130 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare enum ...");dispose(&yymsp[-1].minor.yy0);}
-#line 3343 "cpl2.c"
+#line 3393 "cpl2.c"
         break;
       case 38: /* typedecl ::= TYPE type ID */
 #line 137 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare user type ...");dispose(&yymsp[0].minor.yy0);}
-#line 3348 "cpl2.c"
+#line 3398 "cpl2.c"
         break;
       case 41: /* var_list ::= ID */
       case 43: /* var_list ::= var_list COMMA ID */ yytestcase(yyruleno==43);
 #line 170 "cpl2.gram"
 {emit_s(P_VAR,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3354 "cpl2.c"
+#line 3404 "cpl2.c"
         break;
       case 42: /* var_list ::= ID ASSIGN lexpr */
       case 44: /* var_list ::= var_list COMMA ID ASSIGN lexpr */ yytestcase(yyruleno==44);
 #line 171 "cpl2.gram"
 {emit_s(P_VAR_STORE,yymsp[-2].minor.yy0);scopeDichiara(sState,yymsp[-2].minor.yy0);dispose(&yymsp[-2].minor.yy0);}
-#line 3360 "cpl2.c"
+#line 3410 "cpl2.c"
         break;
       case 45: /* type ::= btype NOT */
 #line 178 "cpl2.gram"
 {emit(P_NOT_TYPE);}
-#line 3365 "cpl2.c"
+#line 3415 "cpl2.c"
         break;
       case 46: /* type ::= or_type */
 #line 181 "cpl2.gram"
 {emit_i(P_OR_TYPE,yymsp[0].minor.yy322);}
-#line 3370 "cpl2.c"
+#line 3420 "cpl2.c"
         break;
       case 47: /* or_type ::= btype VBAR btype */
 #line 183 "cpl2.gram"
 {yymsp[-2].minor.yy322 = 2;}
-#line 3375 "cpl2.c"
+#line 3425 "cpl2.c"
         break;
       case 49: /* btype ::= INT */
 #line 188 "cpl2.gram"
 {emit(P_INT_TYPE);}
-#line 3380 "cpl2.c"
+#line 3430 "cpl2.c"
         break;
       case 50: /* btype ::= STR */
 #line 189 "cpl2.gram"
 {emit(P_STR_TYPE);}
-#line 3385 "cpl2.c"
+#line 3435 "cpl2.c"
         break;
       case 51: /* btype ::= BOOL */
 #line 190 "cpl2.gram"
 {emit(P_BOOL_TYPE);}
-#line 3390 "cpl2.c"
+#line 3440 "cpl2.c"
         break;
       case 52: /* btype ::= FLOAT */
 #line 191 "cpl2.gram"
 {emit(P_FLOAT_TYPE);}
-#line 3395 "cpl2.c"
+#line 3445 "cpl2.c"
         break;
       case 53: /* btype ::= DATE */
 #line 192 "cpl2.gram"
 {emit(P_DATE_TYPE);}
-#line 3400 "cpl2.c"
+#line 3450 "cpl2.c"
         break;
       case 54: /* btype ::= TIME */
 #line 193 "cpl2.gram"
 {emit(P_TIME_TYPE);}
-#line 3405 "cpl2.c"
+#line 3455 "cpl2.c"
         break;
       case 55: /* btype ::= DATETIME */
 #line 194 "cpl2.gram"
 {emit(P_DATETIME_TYPE);}
-#line 3410 "cpl2.c"
+#line 3460 "cpl2.c"
         break;
       case 56: /* btype ::= ANY */
       case 57: /* btype ::= QUESTIONMARK */ yytestcase(yyruleno==57);
 #line 195 "cpl2.gram"
 {emit(P_ANY_TYPE);}
-#line 3416 "cpl2.c"
+#line 3466 "cpl2.c"
         break;
       case 58: /* dottedid ::= ID */
       case 172: /* ref ::= ID */ yytestcase(yyruleno==172);
 #line 200 "cpl2.gram"
 {emitLoadNome(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3422 "cpl2.c"
+#line 3472 "cpl2.c"
         break;
       case 59: /* dottedid ::= dottedid DOT ID */
       case 177: /* ref ::= ref DOT ID */ yytestcase(yyruleno==177);
 #line 201 "cpl2.gram"
 {emit_s(P_LOADX,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3428 "cpl2.c"
+#line 3478 "cpl2.c"
         break;
       case 60: /* btype ::= ARRAY LSQ type RSQ */
 #line 203 "cpl2.gram"
 {emit(P_ARRAY_TYPE);}
-#line 3433 "cpl2.c"
+#line 3483 "cpl2.c"
         break;
       case 61: /* btype ::= DICT LSQ type RSQ */
 #line 204 "cpl2.gram"
 {emit(P_DICT_TYPE);}
-#line 3438 "cpl2.c"
+#line 3488 "cpl2.c"
         break;
       case 62: /* btype ::= TUPLE LSQ type_list RSQ */
 #line 205 "cpl2.gram"
 {emit_i(P_TUPLE_TYPE,yymsp[-1].minor.yy322);}
-#line 3443 "cpl2.c"
+#line 3493 "cpl2.c"
         break;
       case 63: /* btype ::= LPAR type COLON type_list RPAR */
 #line 207 "cpl2.gram"
 {emit_i(P_FUNC_TYPE,yymsp[-1].minor.yy322);}
-#line 3448 "cpl2.c"
+#line 3498 "cpl2.c"
         break;
       case 64: /* btype ::= LPAR type COLON RPAR */
 #line 208 "cpl2.gram"
 {emit_i(P_FUNC_TYPE,0);}
-#line 3453 "cpl2.c"
+#line 3503 "cpl2.c"
         break;
       case 65: /* btype ::= LPAR type_list RPAR */
 #line 209 "cpl2.gram"
 {emit_i(P_PROC_TYPE,yymsp[-1].minor.yy322);}
-#line 3458 "cpl2.c"
+#line 3508 "cpl2.c"
         break;
       case 66: /* btype ::= LPAR RPAR */
 #line 210 "cpl2.gram"
 {emit_i(P_PROC_TYPE,0);}
-#line 3463 "cpl2.c"
+#line 3513 "cpl2.c"
         break;
       case 68: /* type_list ::= type ID */
 #line 213 "cpl2.gram"
 {yymsp[-1].minor.yy322 = 1;emit_s(P_PARMNAME,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3468 "cpl2.c"
+#line 3518 "cpl2.c"
         break;
       case 70: /* type_list ::= type_list COMMA type ID */
 #line 215 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-3].minor.yy322+1;emit_s(P_PARMNAME,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3473 "cpl2.c"
+#line 3523 "cpl2.c"
   yymsp[-3].minor.yy322 = yylhsminor.yy322;
         break;
       case 71: /* if_stm ::= ifelseif_list END */
 #line 228 "cpl2.gram"
 {emit_i(P_LABEL,yymsp[-1].minor.yy404.start);if(yymsp[-1].minor.yy404.start!=yymsp[-1].minor.yy404.last) emit_i(P_LABEL,yymsp[-1].minor.yy404.last);}
-#line 3479 "cpl2.c"
+#line 3529 "cpl2.c"
         break;
       case 72: /* if_stm ::= if_else stm_list END */
 #line 229 "cpl2.gram"
 {emit_i(P_LABEL,yymsp[-2].minor.yy404.start);}
-#line 3484 "cpl2.c"
+#line 3534 "cpl2.c"
         break;
       case 73: /* if_else ::= ifelseif_list ELSE EOL */
 #line 231 "cpl2.gram"
 {if(yymsp[-2].minor.yy404.start==yymsp[-2].minor.yy404.last) yymsp[-2].minor.yy404.start=sState->labelCnt++;emit_i(P_GOTO,yymsp[-2].minor.yy404.start);emit_i(P_LABEL,yymsp[-2].minor.yy404.last);}
-#line 3489 "cpl2.c"
+#line 3539 "cpl2.c"
         break;
       case 74: /* if_elseif ::= ifelseif_list ELSEIF */
 #line 232 "cpl2.gram"
 {if(yymsp[-1].minor.yy404.start==yymsp[-1].minor.yy404.last) yymsp[-1].minor.yy404.start=sState->labelCnt++;emit_i(P_GOTO,yymsp[-1].minor.yy404.start);emit_i(P_LABEL,yymsp[-1].minor.yy404.last);}
-#line 3494 "cpl2.c"
+#line 3544 "cpl2.c"
         break;
       case 75: /* ifelseif_list ::= if_elseif if_expr stm_list */
 #line 234 "cpl2.gram"
 {yylhsminor.yy404.start=yymsp[-2].minor.yy404.start;yylhsminor.yy404.last=yymsp[-1].minor.yy322;}
-#line 3499 "cpl2.c"
+#line 3549 "cpl2.c"
   yymsp[-2].minor.yy404 = yylhsminor.yy404;
         break;
       case 76: /* ifelseif_list ::= IF if_expr stm_list */
 #line 235 "cpl2.gram"
 {yymsp[-2].minor.yy404.start=yymsp[-1].minor.yy322;yymsp[-2].minor.yy404.last=yymsp[-1].minor.yy322;}
-#line 3505 "cpl2.c"
+#line 3555 "cpl2.c"
         break;
       case 77: /* if_expr ::= expr EOL */
 #line 237 "cpl2.gram"
 {yymsp[-1].minor.yy322=sState->labelCnt++;emit_i(P_IF_FALSE,yymsp[-1].minor.yy322);}
-#line 3510 "cpl2.c"
+#line 3560 "cpl2.c"
         break;
       case 78: /* for_stm ::= for_head stm_list END */
 #line 248 "cpl2.gram"
 {emit_s(P_FOR_NEXT,yymsp[-2].minor.yy154.name);emit_i(P_GOTO,yymsp[-2].minor.yy154.start);emit_i(P_LABEL,yymsp[-2].minor.yy154.last);emit(P_POP);emit(P_POP);dispose(&yymsp[-2].minor.yy154.name);}
-#line 3515 "cpl2.c"
+#line 3565 "cpl2.c"
         break;
       case 79: /* for_head ::= for_init EOL */
 #line 249 "cpl2.gram"
 {yylhsminor.yy154=yymsp[-1].minor.yy154;yylhsminor.yy154.start=sState->labelCnt++;yylhsminor.yy154.last=sState->labelCnt++;emit_i(P_LABEL,yylhsminor.yy154.start);emitLoadNome(sState,yylhsminor.yy154.name);emit_i(P_FOR_TEST,yylhsminor.yy154.last);}
-#line 3520 "cpl2.c"
+#line 3570 "cpl2.c"
   yymsp[-1].minor.yy154 = yylhsminor.yy154;
         break;
       case 80: /* for_init ::= FOR ID ASSIGN expr TO expr */
 #line 250 "cpl2.gram"
 {emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,yymsp[-4].minor.yy0);yymsp[-5].minor.yy154.name=yymsp[-4].minor.yy0;}
-#line 3526 "cpl2.c"
+#line 3576 "cpl2.c"
         break;
       case 81: /* for_init ::= FOR ID ASSIGN expr TO expr STEP expr */
 #line 251 "cpl2.gram"
 {emit_s(P_FOR_TO,yymsp[-6].minor.yy0);yymsp[-7].minor.yy154.name=yymsp[-6].minor.yy0;}
-#line 3531 "cpl2.c"
+#line 3581 "cpl2.c"
         break;
       case 82: /* for_init ::= FOR ID ASSIGN expr DOWNTO expr */
 #line 252 "cpl2.gram"
 {emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,yymsp[-4].minor.yy0);yymsp[-5].minor.yy154.name=yymsp[-4].minor.yy0;}
-#line 3536 "cpl2.c"
+#line 3586 "cpl2.c"
         break;
       case 83: /* for_init ::= FOR ID ASSIGN expr DOWNTO expr STEP expr */
 #line 253 "cpl2.gram"
 {emit_s(P_FOR_DOWNTO,yymsp[-6].minor.yy0);yymsp[-7].minor.yy154.name=yymsp[-6].minor.yy0;}
-#line 3541 "cpl2.c"
+#line 3591 "cpl2.c"
         break;
       case 84: /* switch_stm ::= switch_case_list case_else END */
       case 169: /* iif_fact ::= iif_then expr RPAR */ yytestcase(yyruleno==169);
 #line 264 "cpl2.gram"
 {emit_i(P_LABEL,yymsp[-2].minor.yy322);}
-#line 3547 "cpl2.c"
+#line 3597 "cpl2.c"
         break;
       case 85: /* switch_case_list ::= SWITCH expr EOL */
 #line 266 "cpl2.gram"
 {yymsp[-2].minor.yy322=sState->labelCnt++;}
-#line 3552 "cpl2.c"
+#line 3602 "cpl2.c"
         break;
       case 86: /* switch_case_list ::= switch_case_list case_head stm_list */
 #line 267 "cpl2.gram"
 {yylhsminor.yy322=yymsp[-2].minor.yy322;emit_i(P_GOTO,yylhsminor.yy322);emit_i(P_LABEL,yymsp[-1].minor.yy322);}
-#line 3557 "cpl2.c"
+#line 3607 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 87: /* case_head ::= case_test EOL */
 #line 269 "cpl2.gram"
 {yylhsminor.yy322=sState->labelCnt++;emit_i(P_GOTO,yylhsminor.yy322);emit_i(P_LABEL,yymsp[-1].minor.yy322);emit(P_POP);}
-#line 3563 "cpl2.c"
+#line 3613 "cpl2.c"
   yymsp[-1].minor.yy322 = yylhsminor.yy322;
         break;
       case 88: /* case_test ::= CASE case_const */
 #line 271 "cpl2.gram"
 {yymsp[-1].minor.yy322=sState->labelCnt++;emit_i(P_CASE,yymsp[-1].minor.yy322);}
-#line 3569 "cpl2.c"
+#line 3619 "cpl2.c"
         break;
       case 89: /* case_test ::= case_test COMMA case_const */
 #line 272 "cpl2.gram"
 {yylhsminor.yy322=yymsp[-2].minor.yy322;emit_i(P_CASE,yylhsminor.yy322);}
-#line 3574 "cpl2.c"
+#line 3624 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 92: /* case_const ::= INT_CONST */
@@ -3579,52 +3628,52 @@ static YYACTIONTYPE yy_reduce(
       case 160: /* fact ::= INT_CONST */ yytestcase(yyruleno==160);
 #line 278 "cpl2.gram"
 {emit_s(P_INT_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3582 "cpl2.c"
+#line 3632 "cpl2.c"
         break;
       case 93: /* case_const ::= MINUS INT_CONST */
 #line 279 "cpl2.gram"
 {char n[64];snprintf(n,sizeof(n),"-%s",yymsp[0].minor.yy0);emit_s(P_INT_CONST,n);dispose(&yymsp[0].minor.yy0);}
-#line 3587 "cpl2.c"
+#line 3637 "cpl2.c"
         break;
       case 95: /* case_const ::= STR_CONST */
       case 161: /* fact ::= STR_CONST */ yytestcase(yyruleno==161);
 #line 281 "cpl2.gram"
 {emit_s(P_STR_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3593 "cpl2.c"
+#line 3643 "cpl2.c"
         break;
       case 96: /* case_const ::= TRUE */
       case 163: /* fact ::= TRUE */ yytestcase(yyruleno==163);
 #line 282 "cpl2.gram"
 {emit(P_TRUE);}
-#line 3599 "cpl2.c"
+#line 3649 "cpl2.c"
         break;
       case 97: /* case_const ::= FALSE */
       case 164: /* fact ::= FALSE */ yytestcase(yyruleno==164);
 #line 283 "cpl2.gram"
 {emit(P_FALSE);}
-#line 3605 "cpl2.c"
+#line 3655 "cpl2.c"
         break;
       case 98: /* case_const ::= NIL */
       case 165: /* fact ::= NIL */ yytestcase(yyruleno==165);
 #line 284 "cpl2.gram"
 {emit(P_NIL);}
-#line 3611 "cpl2.c"
+#line 3661 "cpl2.c"
         break;
       case 99: /* foreach_stm ::= foreach_head stm_list END */
 #line 296 "cpl2.gram"
 {emit_i(P_GOTO,yymsp[-2].minor.yy419.start);emit_i(P_LABEL,yymsp[-2].minor.yy419.last);emit(P_POP);}
-#line 3616 "cpl2.c"
+#line 3666 "cpl2.c"
         break;
       case 100: /* foreach_head ::= foreach_src EOL */
 #line 297 "cpl2.gram"
 {yylhsminor.yy419=yymsp[-1].minor.yy419;}
-#line 3621 "cpl2.c"
+#line 3671 "cpl2.c"
   yymsp[-1].minor.yy419 = yylhsminor.yy419;
         break;
       case 101: /* foreach_head ::= foreach_src WITH expr EOL */
 #line 298 "cpl2.gram"
 {yylhsminor.yy419=yymsp[-3].minor.yy419;emit_i(P_IF_FALSE,yylhsminor.yy419.start);}
-#line 3627 "cpl2.c"
+#line 3677 "cpl2.c"
   yymsp[-3].minor.yy419 = yylhsminor.yy419;
         break;
       case 102: /* foreach_src ::= foreach_in expr */
@@ -3632,348 +3681,348 @@ static YYACTIONTYPE yy_reduce(
       case 204: /* dcompr_src ::= dcompr_in expr */ yytestcase(yyruleno==204);
 #line 299 "cpl2.gram"
 {yylhsminor.yy419=yymsp[-1].minor.yy419;foreachTesta(&yylhsminor.yy419,sState);}
-#line 3635 "cpl2.c"
+#line 3685 "cpl2.c"
   yymsp[-1].minor.yy419 = yylhsminor.yy419;
         break;
       case 103: /* foreach_in ::= FOR EACH ID IN */
 #line 300 "cpl2.gram"
 {yymsp[-3].minor.yy419.name=yymsp[-1].minor.yy0;yymsp[-3].minor.yy419.key=NULL;yymsp[-3].minor.yy419.n=1;}
-#line 3641 "cpl2.c"
+#line 3691 "cpl2.c"
         break;
       case 104: /* foreach_in ::= FOR EACH ID COMMA ID IN */
 #line 301 "cpl2.gram"
 {yymsp[-5].minor.yy419.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy419.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy419.n=1;}
-#line 3646 "cpl2.c"
+#line 3696 "cpl2.c"
         break;
       case 105: /* while_stm ::= while_expr stm_list END */
 #line 308 "cpl2.gram"
 {emit_i(P_GOTO,yymsp[-2].minor.yy404.start); emit_i(P_LABEL,yymsp[-2].minor.yy404.last);}
-#line 3651 "cpl2.c"
+#line 3701 "cpl2.c"
         break;
       case 106: /* while_expr ::= while_tok expr EOL */
 #line 309 "cpl2.gram"
 {yylhsminor.yy404.start=yymsp[-2].minor.yy322;yylhsminor.yy404.last=sState->labelCnt++;emit_i(P_IF_FALSE,yylhsminor.yy404.last);}
-#line 3656 "cpl2.c"
+#line 3706 "cpl2.c"
   yymsp[-2].minor.yy404 = yylhsminor.yy404;
         break;
       case 107: /* while_tok ::= WHILE */
       case 109: /* repeat_tok ::= REPEAT */ yytestcase(yyruleno==109);
 #line 310 "cpl2.gram"
 {yymsp[0].minor.yy322=sState->labelCnt++;emit_i(P_LABEL,yymsp[0].minor.yy322);}
-#line 3663 "cpl2.c"
+#line 3713 "cpl2.c"
         break;
       case 108: /* repeat_stm ::= repeat_tok stm_list UNTIL expr */
 #line 316 "cpl2.gram"
 {emit_i(P_IF_FALSE,yymsp[-3].minor.yy322);}
-#line 3668 "cpl2.c"
+#line 3718 "cpl2.c"
         break;
       case 110: /* trystart ::= TRY EOL */
 #line 323 "cpl2.gram"
 {emit(P_TRY);}
-#line 3673 "cpl2.c"
+#line 3723 "cpl2.c"
         break;
       case 111: /* catch_catch ::= CATCH LPAR type ID RPAR EOL stm_list */
 #line 326 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare catch ...");dispose(&yymsp[-3].minor.yy0);}
-#line 3678 "cpl2.c"
+#line 3728 "cpl2.c"
         break;
       case 112: /* raise_stm ::= RAISE */
 #line 330 "cpl2.gram"
 {emit_i(P_RAISE,0);}
-#line 3683 "cpl2.c"
+#line 3733 "cpl2.c"
         break;
       case 113: /* raise_stm ::= RAISE LPAR expr RPAR */
 #line 331 "cpl2.gram"
 {emit_i(P_RAISE,1);}
-#line 3688 "cpl2.c"
+#line 3738 "cpl2.c"
         break;
       case 114: /* raise_stm ::= RAISE LPAR expr COMMA RPAR */
 #line 332 "cpl2.gram"
 {emit_i(P_RAISE,2);}
-#line 3693 "cpl2.c"
+#line 3743 "cpl2.c"
         break;
       case 115: /* print_stm ::= QUESTIONMARK print_list */
 #line 336 "cpl2.gram"
 {emit_i(P_PRINT,yymsp[0].minor.yy322);}
-#line 3698 "cpl2.c"
+#line 3748 "cpl2.c"
         break;
       case 118: /* pre_stm ::= PRE expr */
 #line 343 "cpl2.gram"
 {emit_i(P_PRE,1);}
-#line 3703 "cpl2.c"
+#line 3753 "cpl2.c"
         break;
       case 119: /* pre_stm ::= PRE expr COLON expr */
 #line 344 "cpl2.gram"
 {emit_i(P_PRE,2);}
-#line 3708 "cpl2.c"
+#line 3758 "cpl2.c"
         break;
       case 120: /* post_stm ::= POST expr */
 #line 345 "cpl2.gram"
 {emit_i(P_POST,1);}
-#line 3713 "cpl2.c"
+#line 3763 "cpl2.c"
         break;
       case 121: /* post_stm ::= POST expr COLON expr */
 #line 346 "cpl2.gram"
 {emit_i(P_POST,2);}
-#line 3718 "cpl2.c"
+#line 3768 "cpl2.c"
         break;
       case 122: /* assert_stm ::= ASSERT expr */
 #line 347 "cpl2.gram"
 {emit_i(P_ASSERT,1);}
-#line 3723 "cpl2.c"
+#line 3773 "cpl2.c"
         break;
       case 123: /* assert_stm ::= ASSERT expr COLON expr */
 #line 348 "cpl2.gram"
 {emit_i(P_ASSERT,2);}
-#line 3728 "cpl2.c"
+#line 3778 "cpl2.c"
         break;
       case 124: /* invariant_stm ::= INVARIANT expr */
 #line 349 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare invariant ...");}
-#line 3733 "cpl2.c"
+#line 3783 "cpl2.c"
         break;
       case 125: /* aexpr ::= ID ASSIGN expr */
 #line 359 "cpl2.gram"
 {emitStoreNome(sState,yymsp[-2].minor.yy0);dispose(&yymsp[-2].minor.yy0);}
-#line 3738 "cpl2.c"
+#line 3788 "cpl2.c"
         break;
       case 126: /* aexpr ::= RESULT ASSIGN expr */
 #line 360 "cpl2.gram"
 {emit(P_STORE_RESULT);}
-#line 3743 "cpl2.c"
+#line 3793 "cpl2.c"
         break;
       case 127: /* aexpr ::= ref DOT ID ASSIGN expr */
 #line 361 "cpl2.gram"
 {emit_s(P_STOREX,yymsp[-2].minor.yy0);dispose(&yymsp[-2].minor.yy0);}
-#line 3748 "cpl2.c"
+#line 3798 "cpl2.c"
         break;
       case 128: /* aexpr ::= ref LSQ expr RSQ ASSIGN expr */
 #line 362 "cpl2.gram"
 {emit(P_STORESLICE);}
-#line 3753 "cpl2.c"
+#line 3803 "cpl2.c"
         break;
       case 129: /* lexpr ::= implies_short */
       case 130: /* oexpr ::= or_short */ yytestcase(yyruleno==130);
       case 131: /* lexpra ::= and_short */ yytestcase(yyruleno==131);
 #line 367 "cpl2.gram"
 {emit_i(P_LABEL,yymsp[0].minor.yy322);}
-#line 3760 "cpl2.c"
+#line 3810 "cpl2.c"
         break;
       case 132: /* implies_short ::= implies_short1 lexpr */
       case 134: /* or_short ::= or_short_or1 lexpra */ yytestcase(yyruleno==134);
       case 136: /* or_short ::= or_short_or2 lexpra */ yytestcase(yyruleno==136);
 #line 387 "cpl2.gram"
 {yylhsminor.yy322=yymsp[-1].minor.yy322;}
-#line 3767 "cpl2.c"
+#line 3817 "cpl2.c"
   yymsp[-1].minor.yy322 = yylhsminor.yy322;
         break;
       case 133: /* implies_short1 ::= oexpr IMPLIES */
 #line 388 "cpl2.gram"
 {yymsp[-1].minor.yy322 = sState->labelCnt++;emit(P_NOT);emit_i(P_IF_OR,yymsp[-1].minor.yy322);}
-#line 3773 "cpl2.c"
+#line 3823 "cpl2.c"
         break;
       case 135: /* or_short_or1 ::= lexpra OR */
 #line 391 "cpl2.gram"
 {yymsp[-1].minor.yy322 = sState->labelCnt++;emit_i(P_IF_OR,yymsp[-1].minor.yy322);}
-#line 3778 "cpl2.c"
+#line 3828 "cpl2.c"
         break;
       case 137: /* or_short_or2 ::= or_short OR */
 #line 393 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-1].minor.yy322;emit_i(P_IF_OR,yylhsminor.yy322);}
-#line 3783 "cpl2.c"
+#line 3833 "cpl2.c"
   yymsp[-1].minor.yy322 = yylhsminor.yy322;
         break;
       case 138: /* and_short ::= and_short_and1 rexpr */
       case 140: /* and_short ::= and_short_and2 rexpr */ yytestcase(yyruleno==140);
 #line 395 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-1].minor.yy322;}
-#line 3790 "cpl2.c"
+#line 3840 "cpl2.c"
   yymsp[-1].minor.yy322 = yylhsminor.yy322;
         break;
       case 139: /* and_short_and1 ::= rexpr AND */
 #line 396 "cpl2.gram"
 {yymsp[-1].minor.yy322 = sState->labelCnt++;emit_i(P_IF_AND,yymsp[-1].minor.yy322);}
-#line 3796 "cpl2.c"
+#line 3846 "cpl2.c"
         break;
       case 141: /* and_short_and2 ::= and_short AND */
 #line 398 "cpl2.gram"
 {yylhsminor.yy322 = yymsp[-1].minor.yy322;emit_i(P_IF_AND,yylhsminor.yy322);}
-#line 3801 "cpl2.c"
+#line 3851 "cpl2.c"
   yymsp[-1].minor.yy322 = yylhsminor.yy322;
         break;
       case 142: /* rexpr ::= term LT term */
 #line 403 "cpl2.gram"
 {emit(P_LT);}
-#line 3807 "cpl2.c"
+#line 3857 "cpl2.c"
         break;
       case 143: /* rexpr ::= term LE term */
 #line 404 "cpl2.gram"
 {emit(P_LE);}
-#line 3812 "cpl2.c"
+#line 3862 "cpl2.c"
         break;
       case 144: /* rexpr ::= term EQ term */
 #line 405 "cpl2.gram"
 {emit(P_EQ);}
-#line 3817 "cpl2.c"
+#line 3867 "cpl2.c"
         break;
       case 145: /* rexpr ::= term GE term */
 #line 406 "cpl2.gram"
 {emit(P_GE);}
-#line 3822 "cpl2.c"
+#line 3872 "cpl2.c"
         break;
       case 146: /* rexpr ::= term GT term */
 #line 407 "cpl2.gram"
 {emit(P_GT);}
-#line 3827 "cpl2.c"
+#line 3877 "cpl2.c"
         break;
       case 147: /* rexpr ::= term NE term */
 #line 408 "cpl2.gram"
 {emit(P_NE);}
-#line 3832 "cpl2.c"
+#line 3882 "cpl2.c"
         break;
       case 148: /* rexpr ::= term LT term LT term */
 #line 409 "cpl2.gram"
 {emit(P_LT_LT);}
-#line 3837 "cpl2.c"
+#line 3887 "cpl2.c"
         break;
       case 149: /* rexpr ::= term LE term LE term */
 #line 410 "cpl2.gram"
 {emit(P_LE_LE);}
-#line 3842 "cpl2.c"
+#line 3892 "cpl2.c"
         break;
       case 150: /* rexpr ::= term LT term LE term */
 #line 411 "cpl2.gram"
 {emit(P_LT_LE);}
-#line 3847 "cpl2.c"
+#line 3897 "cpl2.c"
         break;
       case 151: /* rexpr ::= term LE term LT term */
 #line 412 "cpl2.gram"
 {emit(P_LE_LT);}
-#line 3852 "cpl2.c"
+#line 3902 "cpl2.c"
         break;
       case 152: /* term ::= term PLUS mterm */
 #line 416 "cpl2.gram"
 {emit(P_PLUS);}
-#line 3857 "cpl2.c"
+#line 3907 "cpl2.c"
         break;
       case 153: /* term ::= term MINUS mterm */
 #line 417 "cpl2.gram"
 {emit(P_MINUS);}
-#line 3862 "cpl2.c"
+#line 3912 "cpl2.c"
         break;
       case 154: /* mterm ::= mterm MULT fact */
 #line 420 "cpl2.gram"
 {emit(P_MULT);}
-#line 3867 "cpl2.c"
+#line 3917 "cpl2.c"
         break;
       case 155: /* mterm ::= mterm DIV fact */
 #line 421 "cpl2.gram"
 {emit(P_DIV);}
-#line 3872 "cpl2.c"
+#line 3922 "cpl2.c"
         break;
       case 156: /* mterm ::= mterm MOD fact */
 #line 422 "cpl2.gram"
 {emit(P_MOD);}
-#line 3877 "cpl2.c"
+#line 3927 "cpl2.c"
         break;
       case 157: /* mterm ::= mterm IDIV fact */
 #line 423 "cpl2.gram"
 {emit(P_IDIV);}
-#line 3882 "cpl2.c"
+#line 3932 "cpl2.c"
         break;
       case 158: /* fact ::= NOT fact */
 #line 427 "cpl2.gram"
 {emit(P_NOT);}
-#line 3887 "cpl2.c"
+#line 3937 "cpl2.c"
         break;
       case 159: /* fact ::= MINUS fact */
 #line 428 "cpl2.gram"
 {emit(P_UMINUS);}
-#line 3892 "cpl2.c"
+#line 3942 "cpl2.c"
         break;
       case 162: /* fact ::= FLOAT_CONST */
 #line 433 "cpl2.gram"
 {emit_s(P_FLOAT_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3897 "cpl2.c"
+#line 3947 "cpl2.c"
         break;
       case 166: /* fact ::= IS LPAR expr COMMA type RPAR */
       case 167: /* fact ::= LPAR expr IS type RPAR */ yytestcase(yyruleno==167);
 #line 444 "cpl2.gram"
 {emit(P_IS);}
-#line 3903 "cpl2.c"
+#line 3953 "cpl2.c"
         break;
       case 168: /* fact ::= MINUS QUESTIONMARK STR_CONST */
 #line 448 "cpl2.gram"
 {emit_s(P_TODO,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3908 "cpl2.c"
+#line 3958 "cpl2.c"
         break;
       case 170: /* iif_test ::= IIF LPAR expr COMMA */
 #line 453 "cpl2.gram"
 {yymsp[-3].minor.yy322=sState->labelCnt++;emit_i(P_IF_FALSE,yymsp[-3].minor.yy322);}
-#line 3913 "cpl2.c"
+#line 3963 "cpl2.c"
         break;
       case 171: /* iif_then ::= iif_test expr COMMA */
 #line 454 "cpl2.gram"
 {yylhsminor.yy322=sState->labelCnt++;emit_i(P_GOTO,yylhsminor.yy322);emit_i(P_LABEL,yymsp[-2].minor.yy322);}
-#line 3918 "cpl2.c"
+#line 3968 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 173: /* ref ::= RESULT */
 #line 459 "cpl2.gram"
 {emit(P_LOAD_RESULT);}
-#line 3924 "cpl2.c"
+#line 3974 "cpl2.c"
         break;
       case 174: /* ref ::= OLD */
 #line 460 "cpl2.gram"
 {emit(P_OLD);}
-#line 3929 "cpl2.c"
+#line 3979 "cpl2.c"
         break;
       case 175: /* ref ::= INHERITED */
 #line 461 "cpl2.gram"
 {emit(P_LOAD_INHERITED);}
-#line 3934 "cpl2.c"
+#line 3984 "cpl2.c"
         break;
       case 176: /* ref ::= AT ID */
 #line 462 "cpl2.gram"
 {emit_s(P_LOADREF,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 3939 "cpl2.c"
+#line 3989 "cpl2.c"
         break;
       case 178: /* ref ::= ref LSQ expr RSQ */
 #line 464 "cpl2.gram"
 {emit(P_SLICE);}
-#line 3944 "cpl2.c"
+#line 3994 "cpl2.c"
         break;
       case 179: /* ref ::= ref LPAR par_list RPAR */
 #line 465 "cpl2.gram"
 {emit_i(P_CALL,yymsp[-1].minor.yy322);}
-#line 3949 "cpl2.c"
+#line 3999 "cpl2.c"
         break;
       case 180: /* par_list ::= */
 #line 469 "cpl2.gram"
 {yymsp[1].minor.yy322=0;}
-#line 3954 "cpl2.c"
+#line 4004 "cpl2.c"
         break;
       case 181: /* par_list ::= par_expr */
 #line 470 "cpl2.gram"
 {yylhsminor.yy322=yymsp[0].minor.yy322;}
-#line 3959 "cpl2.c"
+#line 4009 "cpl2.c"
   yymsp[0].minor.yy322 = yylhsminor.yy322;
         break;
       case 182: /* par_list ::= par_list COMMA par_expr */
 #line 471 "cpl2.gram"
 {yylhsminor.yy322=yymsp[-2].minor.yy322+yymsp[0].minor.yy322;if (yylhsminor.yy322>1000000) yylhsminor.yy322=1000000+yylhsminor.yy322%1000000;}
-#line 3965 "cpl2.c"
+#line 4015 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 183: /* par_expr ::= par_expr_named lexpr */
 #line 472 "cpl2.gram"
 {yymsp[-1].minor.yy322=1000002;}
-#line 3971 "cpl2.c"
+#line 4021 "cpl2.c"
         break;
       case 184: /* par_expr_named ::= ID ASSIGN */
 #line 473 "cpl2.gram"
 {emit_s(P_NAMEDPARM,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
-#line 3976 "cpl2.c"
+#line 4026 "cpl2.c"
         break;
       case 185: /* par_expr ::= lexpr */
       case 190: /* array_list ::= expr */ yytestcase(yyruleno==190);
@@ -3981,94 +4030,94 @@ static YYACTIONTYPE yy_reduce(
       case 210: /* tuple_list ::= expr */ yytestcase(yyruleno==210);
 #line 474 "cpl2.gram"
 {yymsp[0].minor.yy322=1;}
-#line 3984 "cpl2.c"
+#line 4034 "cpl2.c"
         break;
       case 186: /* lsq ::= LSQ */
       case 196: /* lbr ::= LBR */ yytestcase(yyruleno==196);
 #line 481 "cpl2.gram"
 {yymsp[0].minor.yy322=emit_pos();}
-#line 3990 "cpl2.c"
+#line 4040 "cpl2.c"
         break;
       case 187: /* array_const ::= lsq RSQ */
 #line 483 "cpl2.gram"
 {emit_i(P_ARRAY,0);}
-#line 3995 "cpl2.c"
+#line 4045 "cpl2.c"
         break;
       case 188: /* array_const ::= lsq array_list RSQ */
 #line 484 "cpl2.gram"
 {emit_i(P_ARRAY,yymsp[-1].minor.yy322);}
-#line 4000 "cpl2.c"
+#line 4050 "cpl2.c"
         break;
       case 189: /* array_list ::= array_list COMMA expr */
       case 200: /* dict_list ::= dict_list COMMA dict_list_elem */ yytestcase(yyruleno==200);
       case 209: /* tuple_list ::= tuple_list COMMA expr */ yytestcase(yyruleno==209);
 #line 485 "cpl2.gram"
 {yylhsminor.yy322=yymsp[-2].minor.yy322+1;}
-#line 4007 "cpl2.c"
+#line 4057 "cpl2.c"
   yymsp[-2].minor.yy322 = yylhsminor.yy322;
         break;
       case 191: /* array_compr ::= lsq expr compr_head RSQ */
 #line 495 "cpl2.gram"
 {emit_rotate(yymsp[-3].minor.yy322,yymsp[-1].minor.yy419.mark);emit(P_COMPR_APPEND);
                                                    emit_i(P_GOTO,yymsp[-1].minor.yy419.start);emit_i(P_LABEL,yymsp[-1].minor.yy419.last);emit(P_POP);}
-#line 4014 "cpl2.c"
+#line 4064 "cpl2.c"
         break;
       case 192: /* compr_head ::= compr_src */
       case 202: /* dcompr_head ::= dcompr_src */ yytestcase(yyruleno==202);
 #line 497 "cpl2.gram"
 {yylhsminor.yy419=yymsp[0].minor.yy419;}
-#line 4020 "cpl2.c"
+#line 4070 "cpl2.c"
   yymsp[0].minor.yy419 = yylhsminor.yy419;
         break;
       case 193: /* compr_head ::= compr_src WITH expr */
       case 203: /* dcompr_head ::= dcompr_src WITH expr */ yytestcase(yyruleno==203);
 #line 498 "cpl2.gram"
 {yylhsminor.yy419=yymsp[-2].minor.yy419;emit_i(P_IF_FALSE,yylhsminor.yy419.start);}
-#line 4027 "cpl2.c"
+#line 4077 "cpl2.c"
   yymsp[-2].minor.yy419 = yylhsminor.yy419;
         break;
       case 195: /* compr_in ::= foreach_in */
 #line 500 "cpl2.gram"
 {yylhsminor.yy419=yymsp[0].minor.yy419;yylhsminor.yy419.mark=emit_pos();emit_i(P_ARRAY,0);}
-#line 4033 "cpl2.c"
+#line 4083 "cpl2.c"
   yymsp[0].minor.yy419 = yylhsminor.yy419;
         break;
       case 197: /* dict_const ::= lbr RBR */
 #line 506 "cpl2.gram"
 {emit_i(P_DICT,0);}
-#line 4039 "cpl2.c"
+#line 4089 "cpl2.c"
         break;
       case 198: /* dict_const ::= lbr dict_list RBR */
 #line 507 "cpl2.gram"
 {emit_i(P_DICT,yymsp[-1].minor.yy322);}
-#line 4044 "cpl2.c"
+#line 4094 "cpl2.c"
         break;
       case 201: /* dict_compr ::= lbr expr COLON expr dcompr_head RBR */
 #line 525 "cpl2.gram"
 {emit_rotate(yymsp[-5].minor.yy322,yymsp[-1].minor.yy419.mark);emit_i(P_COMPR_APPEND,2);
                                                    emit_i(P_GOTO,yymsp[-1].minor.yy419.start);emit_i(P_LABEL,yymsp[-1].minor.yy419.last);emit(P_POP);}
-#line 4050 "cpl2.c"
+#line 4100 "cpl2.c"
         break;
       case 205: /* dcompr_src ::= dcompr_zip expr COLON expr */
 #line 530 "cpl2.gram"
 {yylhsminor.yy419=yymsp[-3].minor.yy419;foreachTesta(&yylhsminor.yy419,sState);}
-#line 4055 "cpl2.c"
+#line 4105 "cpl2.c"
   yymsp[-3].minor.yy419 = yylhsminor.yy419;
         break;
       case 206: /* dcompr_in ::= FOR EACH ID COMMA ID IN */
 #line 531 "cpl2.gram"
 {yymsp[-5].minor.yy419.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy419.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy419.n=1;yymsp[-5].minor.yy419.mark=emit_pos();emit_i(P_DICT,0);}
-#line 4061 "cpl2.c"
+#line 4111 "cpl2.c"
         break;
       case 207: /* dcompr_zip ::= FOR EACH ID COLON ID IN */
 #line 532 "cpl2.gram"
 {yymsp[-5].minor.yy419.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy419.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy419.n=2;yymsp[-5].minor.yy419.mark=emit_pos();emit_i(P_DICT,0);}
-#line 4066 "cpl2.c"
+#line 4116 "cpl2.c"
         break;
       case 208: /* tuple_const ::= VBAR tuple_list VBAR */
 #line 534 "cpl2.gram"
 {emit_i(P_TUPLE,yymsp[-1].minor.yy322);}
-#line 4071 "cpl2.c"
+#line 4121 "cpl2.c"
         break;
       default:
       /* (211) cmd_list ::= cmd_list cmd */ yytestcase(yyruleno==211);
@@ -4210,7 +4259,7 @@ static void yy_syntax_error(
 /************ Begin %syntax_error code ****************************************/
 #line 26 "cpl2.gram"
 diag("syntax error at line %d!\n",sState->lineNo);sState->errors++;
-#line 4213 "cpl2.c"
+#line 4263 "cpl2.c"
 /************ End %syntax_error code ******************************************/
   ParseARG_STORE /* Suppress warning about unused %extra_argument variable */
   ParseCTX_STORE
@@ -4331,19 +4380,12 @@ void Parse(
                   (int)(yypParser->yytos - yypParser->yystack));
         }
 #endif
-#if YYSTACKDEPTH>0 
         if( yypParser->yytos>=yypParser->yystackEnd ){
-          yyStackOverflow(yypParser);
-          break;
-        }
-#else
-        if( yypParser->yytos>=&yypParser->yystack[yypParser->yystksz-1] ){
           if( yyGrowStack(yypParser) ){
             yyStackOverflow(yypParser);
             break;
           }
         }
-#endif
       }
       yyact = yy_reduce(yypParser,yyruleno,yymajor,yyminor ParseCTX_PARAM);
     }else if( yyact <= YY_MAX_SHIFTREDUCE ){
