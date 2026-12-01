@@ -3,12 +3,12 @@ DA FARE: (15)
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
-8. fare parametri posizionali
 9. fare parametri per referenza
 4. la sintassi per i "tipi dipendenti"
 
 FATTO:
 
+8. fare parametri posizionali
 12. fare ridefinizione di metodi
 3. pCode delle classi
 10. fare esecuzione di import
