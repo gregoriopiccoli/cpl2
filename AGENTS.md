@@ -331,7 +331,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 91 of the 126 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 93 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
@@ -459,8 +459,8 @@ only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never g
 Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
 `thismodule`. In a class body outside methods it is a compile error (`this fuori da un metodo nel
 corpo di una classe at line N!`, counted in the exit code). Inside the `with` predicate of a type
-(`type int with this>0 positive`, `var int with this<0 jj`) it still compiles to `LOAD this`, the
-value being checked by future dependent types: `with_apri` raises `parserState::inWithTipo`,
+(`type int with this>0 positive`, `var int with this<0 jj`) it compiles to `LOAD this`, the value
+being checked by the predicate (see below): `with_apri` raises `parserState::inWithTipo`,
 `with_type` lowers it; the `with` of `for each`, comprehensions and `classcmd` don't touch it.
 `this.x` is `LOADX`/`STOREX` on the instance (dynamic, sees derived members and overrides) and,
 like `thismodule.x`, never goes into `CLASSUSE`. `this` is reserved: `var int this`, `this :=
@@ -494,10 +494,49 @@ before the declaration are plain `LOAD`. Top-level only: `type` is in `cmd`, not
 `q.int_a` is `LOAD q` + `LOADX int_a`; a method using the bare name blocks it like any module
 name (`CLASSUSE`). Runtime errors as for `var`/`enum`: a name already present is `name already
 in context`, use before the declaration is `name not found`; the name stays reassignable. Not
-covered: nominal/distinct types, parameterized aliases, refined/dependent types (`with`, todo
-4: `type int with(...) positive` still binds the predicate, not the type), aliases in
-class/function bodies. Fixtures: `test/type_alias.cpl`, `test/type_alias_mod.cpl` +
+covered: nominal/distinct types, parameterized aliases, aliases in class/function bodies. Types
+with `with` run (see the next paragraph), without closures in the predicate and without a
+recursion guard. Fixtures: `test/type_alias.cpl`, `test/type_alias_mod.cpl` +
 `test/type_alias_uso.cpl`, `test/type_alias_err.cpl`.
+
+Types with `with` run. `type <base> with <predicate> <name>` and `type <base> not with
+<predicate> <name>` are still aliases declaring `<name>` with no declared type; the value is a
+`withType` holding the base type, the predicate's p-code interval and the declaring `pcodeProgram`.
+The grammar emits `WITH_TYPE` **before** the predicate and `ENDWITH` after it (pcodes 127/128,
+`MAX_PCODE` 128, no operands, neither in `pcodejump[]`); for the `not` form `NOT_TYPE` comes
+before `WITH_TYPE`, so `not` wraps the `with` and the value's `print()` is `not int with(...)`.
+`pcodeWithType::exec` consumes the base, sets `start=pc+1`, finds the matching `ENDWITH` with a
+**depth-aware** scan (a predicate may itself contain a `WITH_TYPE` … `ENDWITH`, e.g. `is(e, int
+with …)`), builds the `withType` and sets `pc=end`, so the predicate is never executed at the
+declaration. `pcodeEndWith::exec` only sets `interpreter.stop`. `withType::trace()` follows only
+the base; `print()` prints the base followed by ` with(...)` (the predicate source is not in the
+`.pcd`). The `pcodeProgram*` and the module context are raw, non-GC pointers: modules live for the
+process and the main program lives during every check; `print()` never dereferences them.
+
+The predicate runs in a nested `interp::run()` from `withType::valuta`, with an RAII guard that
+saves and restores `pc`/`prg`/`context`/`stop` (also on exceptions) and a `lockgc_ptr` around the
+new `withContext` so the GC sees it. `withContext` has the declaring module as `superlevel`, so
+the predicate sees `this` plus the module's names but **no** enclosing frame. `this` is bound to
+the checked value by position, read-only: its `add`/`store` overrides throw `with: this non e'
+assegnabile` (source-level `this :=` is already a syntax error); module names stay assignable.
+The result is taken and popped from the stack and must be `theTrue`/`theFalse`, otherwise
+`with: il predicato non e' un bool`. There is no recursion guard, by design.
+
+Checking is `tipoCompatibile(const obj* tipo, const obj* valore, interp* i=nullptr)`: `nullptr`
+means **probe** and a `withType` is then just its base (no predicate); non-null means the real
+check — base first with the same `i`, and the predicate only if the base accepts, so a base
+rejection never runs it. `checkTipoLento` passes the file-scope `interp* interpCorrente`, which
+`interp::run()` sets to `this` and restores on exit (nested runs included); outside a run it is
+`nullptr` and a probe is the result. `adattaTipo`/`tipoAdattabile` keep the `nullptr` default, so
+the `int` -> `float` promotion looks only at the base and **never** runs the predicate, while the
+predicate sees the value already promoted (`var float with this>0 f := 1` prints `1.0` and the
+predicate sees `1.0`). Like the other types, the predicate is executed only under
+`--typecheck`/`-c`. `tipoIs` gained an `interp&`; its `withType` branch checks the base with the
+`is` rules and then always runs the predicate, even without `--typecheck`, so `? (5 is positivo)`
+is `true` and `? (-1 is positivo)` is `false`. `nil` follows the base first: a plain `with` whose
+base accepts `nil` runs the predicate with `this=nil` (`var int with this=nil t := nil` works);
+`not` rejects `nil` before any predicate. Fixtures: `test/with_types.cpl`,
+`test/with_types_stato.cpl`, `test/with_types_err.cpl`.
 
 Parameter types are looked up in the declaring context: `procParm` is built with the declaring
 context as `superlevel` (it used to be the builtins, so `proc p(Px x)` with a class failed with

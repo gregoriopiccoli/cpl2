@@ -4,9 +4,15 @@ DA FARE: (15)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
 9. fare parametri per referenza
-4. la sintassi per i "tipi dipendenti"
 
 FATTO:
+
+4. la sintassi per i "tipi dipendenti": `type <base> with <predicato> <nome>` e la variante `not`
+   girano. Il predicato e' p-code eseguito al controllo di tipo (con `--typecheck`), con `this`
+   legato al valore controllato in sola lettura e i nomi del modulo dichiarante visibili; `is`
+   lo valuta sempre. Restano fuori: le closure nel predicato (nessun frame esterno), una guardia
+   alla ricorsione e `require`/`ensure` (change with-types: `test/with_types.cpl`,
+   `test/with_types_stato.cpl`, `test/with_types_err.cpl`)
 
 8. fare parametri posizionali
 12. fare ridefinizione di metodi

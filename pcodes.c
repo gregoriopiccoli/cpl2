@@ -190,6 +190,8 @@ int initpcodetxt(){
     pcodetxt[P_THIS]=(char*)"THIS"; //124
     pcodetxt[P_ENUM]=(char*)"ENUM"; //125
     pcodetxt[P_TYPEDECL]=(char*)"TYPEDECL"; //126
+    pcodetxt[P_WITH_TYPE]=(char*)"WITH_TYPE"; //127
+    pcodetxt[P_ENDWITH]=(char*)"ENDWITH"; //128
     
     return 1;
 }

@@ -177,16 +177,18 @@ var_list ::= var_list COMMA ID(value) ASSIGN lexpr. {emit_s(P_VAR_STORE,value);s
 // --- dichiarazione di tipo ---
 
 type ::= btype.
-type ::= btype NOT.                               {emit(P_NOT_TYPE);}    // tipo che rifiuta il valore nil
+type ::= btype not_tipo.                          // tipo che rifiuta il valore nil
 type ::= btype with_type.                         // prova per tipi dipendenti, sottende una espressione che deve essere valida per poter assegnare  
-type ::= btype NOT with_type.                     // prova per tipi dipendenti, non acetta nil (diventa shortcut per this<>nil) e valuta il valoreche viene assegnato
+type ::= btype not_tipo with_type.                // prova per tipi dipendenti, non acetta nil (diventa shortcut per this<>nil) e valuta il valoreche viene assegnato
 type ::= or_type(N).                              {emit_i(P_OR_TYPE,N);}
+
+not_tipo ::= NOT.                                 {emit(P_NOT_TYPE);}    // il NOT del tipo, prima del predicato di un eventuale with
 
 or_type(N) ::= btype VBAR btype.                  {N = 2;}
 or_type(N) ::= or_type(P) VBAR btype.             {N = P+1;}
  
-with_type ::= with_apri lexpr .                   {sState->inWithTipo--;}
-with_apri ::= WITH.                               {sState->inWithTipo++;}  // nel predicato this e' il valore controllato
+with_type ::= with_apri lexpr .                   {emit(P_ENDWITH);sState->inWithTipo--;}
+with_apri ::= WITH.                               {sState->inWithTipo++;emit(P_WITH_TYPE);}  // nel predicato this e' il valore controllato
  
 btype ::= INT.                                    {emit(P_INT_TYPE);}
 btype ::= STR.                                    {emit(P_STR_TYPE);}

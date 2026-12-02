@@ -89,6 +89,10 @@ StringIntern theStringIntern;
 class interp;
 class obj;
 class classObj;
+// l'interprete che sta girando: serve al check di tipo per valutare il predicato di un tipo
+// con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
+// vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
+static interp* interpCorrente=nullptr;
 
 #include "pcodeinterp.h"
 #include "cplobject.h"
@@ -175,6 +179,8 @@ pcode* makePCode(int c,const char* s){
 	case P_PCODEEND:return new pcodePCodeEnd(atoi(s));
 	case P_ANY_TYPE:return new pcodeAnyType();
 	case P_NOT_TYPE:return new pcodeNotType();
+	case P_WITH_TYPE:return new pcodeWithType();
+	case P_ENDWITH:return new pcodeEndWith();
 	case P_IS:return new pcodeIs();
 	case P_INT_TYPE:return new pcodeIntType();
 	case P_BOOL_TYPE:return new pcodeBoolType();
@@ -334,6 +340,25 @@ public:
     explicit notType(obj* bt){ty=bt;}
     obj* inter() const {return ty;}                            // il tipo base avvolto dal NOT
     virtual string print() const override {return "not "+ty->print();}
+};
+
+// un tipo con with: il tipo base (gia' eventualmente notType) e l'intervallo di p-code del
+// predicato nel programma che lo contiene. Il predicato non viene eseguito alla definizione:
+// lo valuta tipoCompatibile/tipoIs quando serve, in una run() annidata, con this legato al
+// valore controllato. prg/modulo non sono figli GC (i moduli restano vivi per il processo).
+class withType : public obj {
+	obj* base;
+	int start,end;
+	pcodeProgram* prg;
+	contextObj* modulo;
+public:
+    virtual void trace(Tracer& t) override {t(base);}
+    //
+    withType(obj* b,int s,int e,pcodeProgram* p,contextObj* m):base{b},start{s},end{e},prg{p},modulo{m}{}
+    obj* tipoBase() const {return base;}
+    virtual string print() const override {return base->print()+" with(...)";}
+    // definita dopo la classe interp: esegue il predicato e dice se il valore lo passa
+    bool valuta(interp& i,const obj* valore) const;
 };
 
 class procType : public obj {
@@ -664,8 +689,10 @@ public:
 // compatibilita' fra il tipo dichiarato di una variabile e il valore che le viene
 // assegnato (check di tipo in STORE/VAR_STORE/inizializzazione dei parametri).
 // La definizione e' in fondo, dopo la dichiarazione di tutte le classi dei valori:
-// qui serve solo il prototipo perche' lo usano i metodi del contesto
-bool tipoCompatibile(const obj* tipo,const obj* valore);
+// qui serve solo il prototipo perche' lo usano i metodi del contesto.
+// i==nullptr: sonda (un tipo con with vale per il solo tipo base, nessun predicato);
+// i!=nullptr: verifica vera, il predicato viene eseguito.
+bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i=nullptr);
 // il valore da memorizzare in un nome di quel tipo: un int dove serve un float diventa float
 obj* adattaTipo(const obj* tipo,obj* valore);
 
@@ -825,7 +852,7 @@ public:
 	if (tipocheckOpzione) checkTipoLento(intern,tipo,valore);
   }
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
-	if (!tipoCompatibile(tipo,valore)) {
+	if (!tipoCompatibile(tipo,valore,interpCorrente)) {
 	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+tipo->print();
 	  throw domain_error(err);
 	}
@@ -890,6 +917,22 @@ public:
   }
   virtual string print() const override {return "container "+printNomi();}
   virtual string getName() const {return "???";}
+};
+
+// il contesto in cui gira il predicato di un tipo con with: this e' il valore controllato,
+// in sola lettura; ogni altro nome prosegue nel modulo dichiarante. Solo this e' locale,
+// quindi solo un assegnamento a this e' rifiutato (in sorgente e' gia' un errore di sintassi,
+// questo chiude il p-code scritto a mano). Un nome del modulo resta assegnabile come altrove.
+class withContext : public contextObj {
+public:
+  explicit withContext(contextObj* modulo):contextObj(modulo){}
+  // una dichiarazione dentro il predicato non ha senso (lexpr non dichiara): errore
+  virtual void add(int,obj*) override {throw domain_error("with: this non e' assegnabile");}
+  virtual void add(int,obj*,obj*) override {throw domain_error("with: this non e' assegnabile");}
+  virtual void store(int intern,obj* value) override {
+	if (posizioneDi(intern)>=0) throw domain_error("with: this non e' assegnabile");
+	contextObj::store(intern,value);                       // risale al modulo
+  }
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
@@ -1103,6 +1146,14 @@ public:
   // ancora quelli dell'istruzione che ha fallito (pc si incrementa dopo l'esecuzione). Il try sta
   // fuori dal ciclo, in una funzione a parte: dentro il ciclo cambiava il codice generato (misurato)
   void run() {
+	// interpCorrente e' l'interprete che sta girando (check di tipo del with): anche le run()
+	// annidate lo lasciano su questo, e l'uscita — normale o per eccezione — ripristina quello
+	// precedente
+	struct guardiaInterp {
+	  interp* precedente;
+	  guardiaInterp(interp* p):precedente{interpCorrente}{interpCorrente=p;}
+	  ~guardiaInterp(){interpCorrente=precedente;}
+	} guardiaThis{this};
 	try {
 	  ciclo();
 	} catch (...) {
@@ -1189,6 +1240,33 @@ public:
 	}
   }
 };
+
+// il predicato di un tipo con with gira in una run() annidata, in un contesto dedicato:
+// this e' il valore controllato, gli altri nomi si cercano nel modulo dichiarante. Lo stato
+// dell'interprete (pc/prg/context/stop) e' salvato e ripristinato anche sulle eccezioni.
+bool withType::valuta(interp& i,const obj* valore) const {
+  struct guardiaWith {
+	interp& in;
+	int pc;
+	pcodeProgram* prg;
+	contextObj* ctx;
+	bool stop;
+	~guardiaWith(){in.pc=pc;in.prg=prg;in.context=ctx;in.stop=stop;}
+  } guardia{i,i.pc,i.prg,i.context,i.stop};
+  lockgc_ptr<withContext> ctx{new withContext(modulo)};   // radice GC finche' dura il predicato
+  static const int thisIntern=theStringIntern.add("this");
+  ctx->aggiungi(thisIntern,theNil,const_cast<obj*>(valore)); // this: niente adattamento ne' check
+  i.context=ctx;
+  i.prg=prg;
+  i.pc=start;
+  i.stop=false;
+  i.run();                                                 // si ferma su ENDWITH
+  obj* r=i.stack[i.sp];
+  i.stack.pop_back();
+  i.sp--;
+  if (r!=theTrue && r!=theFalse) throw domain_error("with: il predicato non e' un bool");
+  return r==theTrue;
+}
 
 moduleObj* sys::loadModule(string name) {
   // cout << "module:" << name << endl;
@@ -2018,16 +2096,21 @@ void instanceObj::store(int intern, obj* value){
 // confrontano col dynamic_cast sul valore: e' il modo in cui gia' lavorano
 // check_int/check_str. I tipi che non sapremmo riconoscere (i nomi utente, per
 // ora) non bloccano niente.
-bool tipoCompatibile(const obj* tipo,const obj* valore){
+bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
   if (tipo==(const obj*)theNil || tipo==nullptr)                 // senza tipo dichiarato (any): accetta qualunque valore
 	return true;
   if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa
 	for(const obj* a:t->alts())
-	  if (a!=(const obj*)theNil && tipoCompatibile(a,valore)) return true;
+	  if (a!=(const obj*)theNil && tipoCompatibile(a,valore,i)) return true;
 	return false;
   }
   if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: rifiuta il valore nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoCompatibile(t->inter(),valore);
+	return valore!=(const obj*)theNil && tipoCompatibile(t->inter(),valore,i);
+  if (const withType* t=dynamic_cast<const withType*>(tipo)) {   // with: prima il tipo base, poi il predicato
+	if (!tipoCompatibile(t->tipoBase(),valore,i)) return false;  // base rifiutato: nessun predicato
+	if (i==nullptr) return true;                                 // sonda (adattaTipo): solo il tipo base
+	return t->valuta(*i,valore);
+  }
   if (valore==(const obj*)theNil)                                // senza NOT anche un tipo definito accetta il nil
 	return true;
   if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
@@ -2075,7 +2158,7 @@ obj* adattaTipo(const obj* tipo,obj* valore){
 //    true, il ciclo da solo non porta controesempi;
 //  - un tipo che non sappiamo riconoscere e' un errore, non una risposta.
 // proc e func si riconoscono come in tipoCompatibile, senza confrontare la firma.
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita);
+static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,interp& i);
 
 // scende in un contenitore: la coppia resta in visita finche' non e' finito il controllo dei figli
 template<typename F> static bool tipoIsDentro(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,F figli){
@@ -2087,16 +2170,20 @@ template<typename F> static bool tipoIsDentro(const obj* tipo,const obj* valore,
   return r;
 }
 
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita){
+static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,interp& intp){
   if (tipo==(const obj*)theNil)                                  // any: accetta qualunque valore, nil compreso
 	return true;
   if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa, any compreso
 	for(const obj* a:t->alts())
-	  if (tipoIs(a,valore,visita)) return true;
+	  if (tipoIs(a,valore,visita,intp)) return true;
 	return false;
   }
   if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: niente nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoIs(t->inter(),valore,visita);
+	return valore!=(const obj*)theNil && tipoIs(t->inter(),valore,visita,intp);
+  if (const withType* t=dynamic_cast<const withType*>(tipo)) {   // with: prima il tipo base (regole di is), poi il predicato
+	if (!tipoIs(t->tipoBase(),valore,visita,intp)) return false;
+	return t->valuta(intp,valore);
+  }
   bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
 	tipo==(const obj*)theFloatType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
 	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
@@ -2116,21 +2203,21 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
 	const arrayObj* a=dynamic_cast<const arrayObj*>(valore);
 	if (a==nullptr) return false;
 	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const obj* e:a->elementi()) if (!tipoIs(t->elem(),e,visita)) return false;
+	  for(const obj* e:a->elementi()) if (!tipoIs(t->elem(),e,visita,intp)) return false;
 	  return true;});
   }
   if (const dictType* t=dynamic_cast<const dictType*>(tipo)) {
 	const dictObj* d=dynamic_cast<const dictObj*>(valore);
 	if (d==nullptr) return false;
 	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const auto& [k,e]:d->elementi()) if (!tipoIs(t->elem(),e,visita)) return false;
+	  for(const auto& [k,e]:d->elementi()) if (!tipoIs(t->elem(),e,visita,intp)) return false;
 	  return true;});
   }
   if (const tupleType* t=dynamic_cast<const tupleType*>(tipo)) {
 	const tupleObj* u=dynamic_cast<const tupleObj*>(valore);
 	if (u==nullptr || u->elementi().size()!=t->tipi().size()) return false;
 	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(size_t i=0;i<t->tipi().size();i++) if (!tipoIs(t->tipi()[i],u->elementi()[i],visita)) return false;
+	  for(size_t i=0;i<t->tipi().size();i++) if (!tipoIs(t->tipi()[i],u->elementi()[i],visita,intp)) return false;
 	  return true;});
   }
   return dynamic_cast<const procObj*>(valore)!=nullptr;          // proc e func: resta solo questo caso
@@ -2141,7 +2228,7 @@ void pcodeIs::exec(interp& interpreter) const {
   const obj* tipo=interpreter.stack[interpreter.sp];
   const obj* valore=interpreter.stack[interpreter.sp-1];
   vector<pair<const obj*,const obj*>> visita;
-  bool r=tipoIs(tipo,valore,visita);
+  bool r=tipoIs(tipo,valore,visita,interpreter);
   interpreter.stack.pop_back();
   interpreter.sp--;
   interpreter.stack[interpreter.sp]=(r?theTrue:theFalse);
@@ -2755,6 +2842,30 @@ void pcodeAnyType::exec(interp& interpreter) const {
 void pcodeNotType::exec(interp& interpreter) const {
   // avvolge il tipo gia' in cima allo stack: dopo il NOT il tipo conta come non-nil
   interpreter.stack[interpreter.sp]=new notType(interpreter.stack[interpreter.sp]);
+}
+
+void pcodeWithType::exec(interp& interpreter) const {
+  // il tipo base e' gia' in cima allo stack: il predicato comincia subito dopo questo p-code
+  obj* base=interpreter.stack[interpreter.sp];
+  int start=interpreter.pc+1;
+  // cerca in avanti l'ENDWITH che chiude QUESTO with: i predicati possono annidare altri with
+  int e=start,depth=1;
+  int n=interpreter.prg->size();
+  while(e<n){
+	int c=(*interpreter.prg)[e].getCode();
+	if (c==P_WITH_TYPE) depth++;
+	else if (c==P_ENDWITH && --depth==0) break;
+	e++;
+  }
+  if (e>=n) throw domain_error("WITH_TYPE without ENDWITH");
+  interpreter.stack[interpreter.sp]=new withType(base,start,e,interpreter.prg,interpreter.prg->modulo);
+  // salta il predicato: il pc++ del ciclo di run() atterra subito dopo ENDWITH
+  interpreter.pc=e;
+}
+
+void pcodeEndWith::exec(interp& interpreter) const {
+  // marcatore di fine predicato: lo raggiunge solo la run() annidata che lo valuta
+  interpreter.stop=true;
 }
 
 void pcodeIntType::exec(interp& interpreter) const {

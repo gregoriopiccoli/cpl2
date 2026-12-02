@@ -473,6 +473,20 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// tipo con with: consuma il tipo base, cattura l'intervallo del predicato fino a ENDWITH e lo
+// salta; ENDWITH chiude il predicato e ne ferma la valutazione.
+class pcodeWithType: public pcode {
+public:
+  explicit pcodeWithType(){code=P_WITH_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeEndWith: public pcode {
+public:
+  explicit pcodeEndWith(){code=P_ENDWITH;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeIs: public pcode {
 public:
   explicit pcodeIs(){code=P_IS;}

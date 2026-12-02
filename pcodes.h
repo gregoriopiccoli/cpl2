@@ -148,7 +148,9 @@
 #define P_THIS       124 // spinge l'istanza del metodo che esegue (this in un metodo), senza operando
 #define P_ENUM       125 // dichiara un'enum nel contesto corrente: operando "<nome> <valore> <valore> ..."
 #define P_TYPEDECL   126 // dichiara un alias di tipo nel contesto corrente: operando "<nome>", il tipo e' in cima allo stack
+#define P_WITH_TYPE  127 // tipo con with: consuma il tipo base e salta il predicato fino a ENDWITH, senza operando
+#define P_ENDWITH    128 // fine del predicato di un tipo con with: ferma la valutazione, senza operando
 
-#define MAX_PCODE    126  // ultimo codice usato da un pcode
+#define MAX_PCODE    128  // ultimo codice usato da un pcode
 
 // --- unused: 
