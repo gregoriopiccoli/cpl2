@@ -1,0 +1,16 @@
+/*
+
+   errori a runtime dell'alias di tipo: ogni caso termina il programma con una riga su stderr
+   "<modulo>:<riga>: <messaggio>" e exit 1, lo stdout resta all'output del programma. Test di
+   sola compilazione (nessun .out accanto): la verifica resta a mano, un caso alla volta (gli
+   altri commentati), con ./interpreter --typecheck test/type_alias_err.pcd.
+
+*/
+
+-- 1. uso prima della dichiarazione
+? int_a                               // type_alias_err:11: int_a name not found
+type array[int] int_a
+
+-- 2. nome gia' presente
+-- var int int_a := 1
+-- type int int_a                     // type_alias_err:16: name already in context

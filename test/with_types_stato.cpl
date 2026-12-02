@@ -1,0 +1,31 @@
+-- il predicato e' rivalutato a ogni verifica, vede lo stato del modulo e ha effetti
+-- collaterali una sola volta per verifica (la suite lancia con --typecheck)
+
+var int soglia := 10
+var int controlli := 0
+
+func bool sotto(int v)
+  controlli := controlli+1
+  result := v<soglia
+end
+
+type int with sotto(this) piccolo
+
+var piccolo a := 5
+? controlli
+
+a := 9
+? controlli
+
+soglia := 3
+
+var piccolo b := 2
+? controlli
+
+b := 0
+? controlli
+
+? (1 is piccolo)
+? controlli
+
+? "fine"

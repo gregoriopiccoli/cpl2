@@ -1,0 +1,38 @@
+-- tipi con with: dichiarazione, stampa, assegnazione, parametro, result, is e nil.
+-- La suite lancia questo programma con --typecheck, quindi il predicato e' attivo.
+
+type int with this>0 positivo
+type int not with this>0 stretto
+
+? positivo
+? stretto
+
+-- assegnazione e inizializzazione controllate dal predicato
+var positivo x := 5
+? x
+x := 7
+? x
+
+-- is valuta sempre il tipo base e poi il predicato
+? (5 is positivo)
+? (-1 is positivo)
+? (0 is positivo)
+? (5 is stretto)
+? (nil is stretto)
+
+-- senza not il nil passa il tipo base e il predicato gira con this=nil
+var int with this=nil tutto_nil := nil
+? tutto_nil
+
+-- parametro e result passano dallo stesso controllo
+func int doppio(positivo p)
+  result := p*2
+end
+? doppio(3)
+
+func positivo meta()
+  result := 2
+end
+? meta()
+
+? "fine"
