@@ -292,15 +292,21 @@ void tokenize(scannerStatus* s){
 			diag("stringa non terminata\n");
 		}
 		tokenCode=TOK_STR_CONST;
-	} else if (nextch=='#') { // costante data: #YYYYMMDD
-		nextch=line[++i];        // consuma il '#', il testo del token e' solo YYYYMMDD
-		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){
-			if (nextch!='_') token[tokl++]=nextch;
+	} else if (nextch=='#') { // costante data: #...#, il token e' il letterale intero
+		token[tokl++]=nextch;   // '#'
+		nextch=line[++i];
+		while (i<l && nextch!='\n' && nextch!='\r'){
+			token[tokl++]=nextch;
+			if (nextch=='#'){   // '#' di chiusura: lo consuma e si ferma
+				nextch=line[++i];
+				break;
+			}
 			nextch=line[++i];
 		}
 		token[tokl]='\0';
 		tokenCode=TOK_DATE_CONST;
-		if (strchr(separators,nextch)==NULL)
+		// dopo il letterale serve un separatore; la fine della riga e' valida
+		if (nextch!='\0' && nextch!='\n' && nextch!='\r' && strchr(separators,nextch)==NULL)
 			diag("costante data terminata male\n");
 	} else if (strchr(numberchars,nextch)!=NULL) { // è un numero			
 		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){ // legge tutte le cifre che seguono, si possono usare i _ per separare le cifre
@@ -662,14 +668,47 @@ static int dateValida(const char* v){
 	return d>=1 && d<=mdays;
 }
 
-// emette DATE_CONST; se la data non e' valida segnala l'errore ma emette comunque
-// il p-code, per tenere bilanciata la pila del parser (vedi D2 del design)
-static void emitDateConst(parserState* s,const char* value){
-	if (!dateValida(value)){
-		diag("data non valida: #%s\n",value);
-		s->errors++;
+// riconosce un letterale data #...# in una delle quattro forme (YYYYMMDD,
+// YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD) e ne copia le otto cifre canoniche in
+// canon (9 byte). Il '#' finale e' obbligatorio e il separatore deve essere
+// uniforme (vedi D1 del design).
+static int dateLetterale(const char* v,char* canon){
+	size_t n=strlen(v);
+	if (n<2 || v[0]!='#' || v[n-1]!='#') return 0;
+	const char* body=v+1;
+	size_t bn=n-2;
+	int pos[8];
+	if (bn==8){
+		for(int i=0;i<8;i++) pos[i]=i;
+	} else if (bn==10){
+		char sep=body[4];
+		if ((sep!='-' && sep!='/' && sep!='.') || body[7]!=sep) return 0;
+		int p[8]={0,1,2,3,5,6,8,9};
+		for(int i=0;i<8;i++) pos[i]=p[i];
+	} else return 0;
+	for(int i=0;i<8;i++){
+		char c=body[pos[i]];
+		if (c<'0' || c>'9') return 0;
+		canon[i]=c;
 	}
-	emit_s(P_DATE_CONST,value);
+	canon[8]='\0';
+	return 1;
+}
+
+// emette DATE_CONST in forma canonica; se il letterale non e' valido segnala
+// l'errore ma emette comunque il p-code, per tenere bilanciata la pila del
+// parser (vedi D1 del design)
+static void emitDateConst(parserState* s,const char* value){
+	char canon[9];
+	if (!dateLetterale(value,canon) || !dateValida(canon)){
+		diag("data non valida: %s\n",value);
+		s->errors++;
+		// forma riconosciuta ma calendario sbagliato: emette la forma canonica;
+		// letterale non riconoscibile: emette il testo grezzo
+		emit_s(P_DATE_CONST,dateLetterale(value,canon)?canon:value);
+		return;
+	}
+	emit_s(P_DATE_CONST,canon);
 }
 
 #include "cpl2.c"

@@ -338,13 +338,17 @@ errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `a
 and types (except the `float` and `date` types, `FLOAT_TYPE`/`DATE_TYPE`, and float/date constants, which run),
 the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
 
-Date constants run: `#YYYYMMDD` (exactly eight digits, no separators) is scanned as `DATE_CONST`
-and emits `DATE_CONST YYYYMMDD`. The compiler validates the calendar date (month 1-12, day valid
-for the month, Gregorian leap year; year 0000 accepted) and reports `data non valida: #<testo>`
-counting it in the exit code, while still emitting the p-code to keep the parse stack balanced.
+Date constants run: a `#...#` literal (the final `#` is mandatory) in one of four fixed-width
+forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is scanned as
+`DATE_CONST` and emits the canonical `DATE_CONST YYYYMMDD`, eight digits and no separators.
+The separator must be uniform and is not stored; the old form without the final `#` is no longer
+accepted, while `datetime`/`clocktime` literals remain unimplemented. The compiler validates the
+calendar date (month 1-12, day valid for the month, Gregorian leap year; year 0000 accepted) and
+reports `data non valida: <letterale>` counting it in the exit code, while still emitting the
+p-code to keep the parse stack balanced.
 `DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
 so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
-padding (`#20261011` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
+padding (`#20261011#` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
 chronological order and throw `date <op> with a non date` for a non-date operand; other operators
 (arithmetic, unary minus, `not`) stay errors. `DATE_TYPE` pushes the `date` type singleton.
 `date` participates in `--typecheck`/`-c` like other base types (only date values, and `nil`
