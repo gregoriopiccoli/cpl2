@@ -117,6 +117,23 @@ public:
     double check_num(const obj* o,const char* msg) const;
 };
 
+class dateObj: public obj {
+public:
+    int anno,mese,giorno;
+    explicit dateObj(int y,int m,int d):anno{y},mese{m},giorno{d}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    //
+    virtual const obj* getBaseType() const override;
+    //
+    const dateObj* check_date(const obj* o,const char* msg) const;
+};
+
 // i singleton degli oggetti che non richiedono tante copie ...
 extern lockgc_ptr<obj> theTrue;
 extern lockgc_ptr<obj> theFalse;

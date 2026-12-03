@@ -119,6 +119,7 @@ pcode* makePCode(int c,const char* s){
 	case P_INT_CONST:return new pcodeIntConst(atoi(s));
 	case P_STR_CONST:return new pcodeStrConst(s);
 	case P_FLOAT_CONST:return new pcodeFloatConst(s);
+	case P_DATE_CONST:return new pcodeDateConst(s);
 	case P_IMPORTID:return new pcodeImportId(s);
 	case P_IMPORTIDX:return new pcodeImportIdx(s);
 	case P_IMPORT:return new pcodeImport(atoi(s));
@@ -185,6 +186,7 @@ pcode* makePCode(int c,const char* s){
 	case P_INT_TYPE:return new pcodeIntType();
 	case P_BOOL_TYPE:return new pcodeBoolType();
 	case P_FLOAT_TYPE:return new pcodeFloatType();
+	case P_DATE_TYPE:return new pcodeDateType();
 	case P_STR_TYPE:return new pcodeStrType();
 	case P_ARRAY_TYPE:return new pcodeArrayType();
 	case P_DICT_TYPE:return new pcodeDictType();
@@ -236,10 +238,16 @@ public:
     virtual string print() const override {return "float";}
 };
 
+class dateType: public obj {
+public:
+    virtual string print() const override {return "date";}
+};
+
 lockgc_ptr<obj> theIntType{new intType()};
 lockgc_ptr<obj> theStrType{new strType()};
 lockgc_ptr<obj> theBoolType{new boolType()};
 lockgc_ptr<obj> theFloatType{new floatType()};
+lockgc_ptr<obj> theDateType{new dateType()};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
@@ -248,6 +256,8 @@ const obj* intObj::getBaseType() const {return theIntType;}
 const obj* boolObj::getBaseType() const {return theBoolType;}
 
 const obj* floatObj::getBaseType() const {return theFloatType;}
+
+const obj* dateObj::getBaseType() const {return theDateType;}
 
 // un float resta com'e', un int viene promosso a double, il resto e' un errore
 double floatObj::check_num(const obj* o,const char* msg) const {
@@ -259,6 +269,33 @@ double floatObj::check_num(const obj* o,const char* msg) const {
 
 // l'operando e' il testo della costante come lo scrive il lexer (cifre.cifre, senza _)
 pcodeFloatConst::pcodeFloatConst(const string& v):spcode(v),theValue{new floatObj(strtod(v.c_str(),nullptr))}{code=P_FLOAT_CONST;}
+
+static bool dateValidaYmd(int y,int m,int d){
+  if (m<1 || m>12) return false;
+  int mdays;
+  if (m==2){
+    int leap=(y%4==0 && (y%100!=0 || y%400==0));
+    mdays=leap?29:28;
+  } else if (m==4 || m==6 || m==9 || m==11) mdays=30;
+  else mdays=31;
+  return d>=1 && d<=mdays;
+}
+
+static bool parseDateConst(const string& v,int& y,int& m,int& d){
+  if (v.size()!=8) return false;
+  for(char c:v) if (c<'0' || c>'9') return false;
+  y=(v[0]-'0')*1000+(v[1]-'0')*100+(v[2]-'0')*10+(v[3]-'0');
+  m=(v[4]-'0')*10+(v[5]-'0');
+  d=(v[6]-'0')*10+(v[7]-'0');
+  return dateValidaYmd(y,m,d);
+}
+
+pcodeDateConst::pcodeDateConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_DATE_CONST;
+  int y,m,d;
+  if (!parseDateConst(v,y,m,d)) throw domain_error("data non valida: #"+v);
+  theValue=new dateObj(y,m,d);
+}
 
 const intObj* intObj::check_int(const obj* o,const char* msg) const {
   if (o->getBaseType()!=theIntType) throw domain_error(msg);
@@ -2117,6 +2154,7 @@ bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
   if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
   if (dynamic_cast<const arrayType*>(tipo)) return dynamic_cast<const arrayObj*>(valore)!=nullptr;
   if (dynamic_cast<const dictType*>(tipo))  return dynamic_cast<const dictObj*>(valore)!=nullptr;
   if (dynamic_cast<const tupleType*>(tipo)) return dynamic_cast<const tupleObj*>(valore)!=nullptr;
@@ -2185,7 +2223,7 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
 	return t->valuta(intp,valore);
   }
   bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
-	tipo==(const obj*)theFloatType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
+	tipo==(const obj*)theFloatType || tipo==(const obj*)theDateType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
 	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
 	dynamic_cast<const enumType*>(tipo);
   if (!riconosciuto) throw domain_error("is: "+tipo->print()+" non e' un tipo");
@@ -2199,6 +2237,7 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
   if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
   if (const arrayType* t=dynamic_cast<const arrayType*>(tipo)) {
 	const arrayObj* a=dynamic_cast<const arrayObj*>(valore);
 	if (a==nullptr) return false;
@@ -2363,6 +2402,11 @@ void pcodeStrConst::exec(interp& interpreter) const {
 }
 
 void pcodeFloatConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
+void pcodeDateConst::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theValue);
 }
@@ -2883,6 +2927,11 @@ void pcodeFloatType::exec(interp& interpreter) const {
   interpreter.stack.push_back(theFloatType);
 }
 
+void pcodeDateType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theDateType);
+}
+
 void pcodeStrType::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theStrType);
@@ -3347,6 +3396,7 @@ void releaseSysObjs(){
   theStrType=nullptr;
   theBoolType=nullptr;
   theFloatType=nullptr;
+  theDateType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
   theUninit=nullptr;

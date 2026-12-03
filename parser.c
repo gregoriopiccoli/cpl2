@@ -292,6 +292,16 @@ void tokenize(scannerStatus* s){
 			diag("stringa non terminata\n");
 		}
 		tokenCode=TOK_STR_CONST;
+	} else if (nextch=='#') { // costante data: #YYYYMMDD
+		nextch=line[++i];        // consuma il '#', il testo del token e' solo YYYYMMDD
+		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){
+			if (nextch!='_') token[tokl++]=nextch;
+			nextch=line[++i];
+		}
+		token[tokl]='\0';
+		tokenCode=TOK_DATE_CONST;
+		if (strchr(separators,nextch)==NULL)
+			diag("costante data terminata male\n");
 	} else if (strchr(numberchars,nextch)!=NULL) { // è un numero			
 		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){ // legge tutte le cifre che seguono, si possono usare i _ per separare le cifre
 			if (nextch!='_') token[tokl++]=nextch; // se non è un _ lo mette nel testo del numero
@@ -635,6 +645,33 @@ void emitThis(parserState* s){
 	emit(P_THISMODULE);
 }
 
+// validazione calendario gregoriana di una data YYYYMMDD (otto cifre, senza #)
+static int dateValida(const char* v){
+	if (strlen(v)!=8) return 0;
+	for(int i=0;i<8;i++) if (v[i]<'0' || v[i]>'9') return 0;
+	int y=(v[0]-'0')*1000+(v[1]-'0')*100+(v[2]-'0')*10+(v[3]-'0');
+	int m=(v[4]-'0')*10+(v[5]-'0');
+	int d=(v[6]-'0')*10+(v[7]-'0');
+	if (m<1 || m>12) return 0;
+	int mdays;
+	if (m==2){
+		int leap=(y%4==0 && (y%100!=0 || y%400==0));
+		mdays=leap?29:28;
+	} else if (m==4 || m==6 || m==9 || m==11) mdays=30;
+	else mdays=31;
+	return d>=1 && d<=mdays;
+}
+
+// emette DATE_CONST; se la data non e' valida segnala l'errore ma emette comunque
+// il p-code, per tenere bilanciata la pila del parser (vedi D2 del design)
+static void emitDateConst(parserState* s,const char* value){
+	if (!dateValida(value)){
+		diag("data non valida: #%s\n",value);
+		s->errors++;
+	}
+	emit_s(P_DATE_CONST,value);
+}
+
 #include "cpl2.c"
 
 int stackLevel(yyParser* p){
@@ -679,7 +716,7 @@ int parse(FILE* f){
       while (GetNextToken(&s, &hTokenId, &sToken)){
         //printf("token = %s\n",sToken);
 		// i token che devono essere stampati sul p-code vanno salvati in memoria, possono essere processati dopo il prossimo token
-        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST|| hTokenId==TOK_ID) {
+        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST || hTokenId==TOK_DATE_CONST || hTokenId==TOK_ID) {
 		  char* sss=malloc(strlen(sToken)+1);strcpy(sss,sToken);sToken=sss;
 	    }
 	    Parse(pParser, hTokenId, sToken, &sState);

@@ -437,6 +437,7 @@ fact ::= iif_fact.
 fact ::= INT_CONST(value).                        {emit_s(P_INT_CONST,value);dispose(&value);}
 fact ::= STR_CONST(value).                        {emit_s(P_STR_CONST,value);dispose(&value);}
 fact ::= FLOAT_CONST(value).                      {emit_s(P_FLOAT_CONST,value);dispose(&value);}
+fact ::= DATE_CONST(value).                       {emitDateConst(sState,value);dispose(&value);}
 fact ::= TRUE.                                    {emit(P_TRUE);} 
 fact ::= FALSE.                                   {emit(P_FALSE);}
 fact ::= NIL.                                     {emit(P_NIL);}

@@ -187,6 +187,56 @@ string floatObj::print() const {
   return r;
 }
 
+const dateObj* dateObj::check_date(const obj* o,const char* msg) const {
+  const dateObj* oo=dynamic_cast<const dateObj*>(o);
+  if (oo==nullptr) throw domain_error(msg);
+  return oo;
+}
+
+string dateObj::print() const {
+  char buf[16];
+  snprintf(buf,sizeof(buf),"%04d-%02d-%02d",anno,mese,giorno);
+  return string(buf);
+}
+
+obj* dateObj::eq(const obj* o) const {
+  const dateObj* oo=check_date(o,"date = with a non date");
+  return (anno==oo->anno && mese==oo->mese && giorno==oo->giorno?theTrue:theFalse);
+}
+
+obj* dateObj::ne(const obj* o) const {
+  const dateObj* oo=check_date(o,"date <> with a non date");
+  return (anno!=oo->anno || mese!=oo->mese || giorno!=oo->giorno?theTrue:theFalse);
+}
+
+obj* dateObj::lt(const obj* o) const {
+  const dateObj* oo=check_date(o,"date < with a non date");
+  if (anno!=oo->anno) return (anno<oo->anno?theTrue:theFalse);
+  if (mese!=oo->mese) return (mese<oo->mese?theTrue:theFalse);
+  return (giorno<oo->giorno?theTrue:theFalse);
+}
+
+obj* dateObj::le(const obj* o) const {
+  const dateObj* oo=check_date(o,"date <= with a non date");
+  if (anno!=oo->anno) return (anno<oo->anno?theTrue:theFalse);
+  if (mese!=oo->mese) return (mese<oo->mese?theTrue:theFalse);
+  return (giorno<=oo->giorno?theTrue:theFalse);
+}
+
+obj* dateObj::gt(const obj* o) const {
+  const dateObj* oo=check_date(o,"date > with a non date");
+  if (anno!=oo->anno) return (anno>oo->anno?theTrue:theFalse);
+  if (mese!=oo->mese) return (mese>oo->mese?theTrue:theFalse);
+  return (giorno>oo->giorno?theTrue:theFalse);
+}
+
+obj* dateObj::ge(const obj* o) const {
+  const dateObj* oo=check_date(o,"date >= with a non date");
+  if (anno!=oo->anno) return (anno>oo->anno?theTrue:theFalse);
+  if (mese!=oo->mese) return (mese>oo->mese?theTrue:theFalse);
+  return (giorno>=oo->giorno?theTrue:theFalse);
+}
+
 // i singleton degli oggetti che non richiedono tante copie ...
 lockgc_ptr<obj> theTrue{new boolObj(true)};
 lockgc_ptr<obj> theFalse(new boolObj(false));

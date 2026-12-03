@@ -331,12 +331,24 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 93 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 95 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 33 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
-`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
-and types (except the `float` type, `FLOAT_TYPE`, and float constants, which run),
+`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, datetime/time/tuple constants
+and types (except the `float` and `date` types, `FLOAT_TYPE`/`DATE_TYPE`, and float/date constants, which run),
 the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
+
+Date constants run: `#YYYYMMDD` (exactly eight digits, no separators) is scanned as `DATE_CONST`
+and emits `DATE_CONST YYYYMMDD`. The compiler validates the calendar date (month 1-12, day valid
+for the month, Gregorian leap year; year 0000 accepted) and reports `data non valida: #<testo>`
+counting it in the exit code, while still emitting the p-code to keep the parse stack balanced.
+`DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
+so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
+padding (`#20261011` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
+chronological order and throw `date <op> with a non date` for a non-date operand; other operators
+(arithmetic, unary minus, `not`) stay errors. `DATE_TYPE` pushes the `date` type singleton.
+`date` participates in `--typecheck`/`-c` like other base types (only date values, and `nil`
+unless `not`) and in `is`/`(e is date)` with no conversion.
 
 Float constants run: `FLOAT_CONST 3.14` pushes a `floatObj` (a `double`) built once at load time
 with `strtod`, shared like the `INT_CONST` constant. It prints the shortest form that reads back
