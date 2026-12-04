@@ -35,7 +35,10 @@ Vedi `proposal.md` per la motivazione e le spec delta per il contratto.
 - Nessun check statico nel compilatore, nessuna novita' nel formato `.pcd`.
 - Nessun messaggio nuovo, nessun codice di uscita dedicato al rifiuto: con l'opzione,
   il rifiuto continua a stampare su stdout e a lanciare `domain_error` senza catch.
-- Nessun modo di spegnere il check una volta acceso (niente `--no-typecheck`).
+- Nessun modo di spegnere il check una volta acceso tramite opzione (niente
+  `--no-typecheck`). La sola eccezione arriva dalla change successiva `builtin-functions`:
+  il suo built-in `typecheck(false)` spegne il flag da sorgente, restituendo il valore
+  precedente, e si appoggia a `tipocheckOpzione` introdotto qui.
 - Le opzioni con valore restano fuori: `cli.c` le segnala gia' come errore per una
   `CLI_OPZIONE` (`-c=on` -> "non accetta un valore").
 - Niente cambiamenti nella deduzione del percorso, nella modalita' bench quando `-c` manca,

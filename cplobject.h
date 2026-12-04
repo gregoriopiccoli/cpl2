@@ -28,6 +28,11 @@ public:
   virtual void storeslice(obj* idx,obj* value) {throw domain_error("storeslice not implemented");}
   virtual void call(int parmCnt) {throw domain_error("call (without interpreter) not implemented");}
   virtual void call(int parmCnt,interp& interpreter){throw domain_error("call (with interpreter) not implemented");}
+  // ingresso delle chiamate con parametri per nome: proc/func/metodi e builtin lo implementano,
+  // gli altri oggetti ricevono l'errore di sempre
+  virtual void callPerNome(int parmCnt,interp& interpreter){
+    throw domain_error("named parameters are allowed only calling proc, func or methods");
+  }
   //
   virtual void store_result(obj* value) {throw domain_error("store result not implemented");}
   //

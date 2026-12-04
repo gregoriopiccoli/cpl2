@@ -31,9 +31,10 @@ Il cliente lo chiede a riga di comando: `--typecheck`, accorciato in `-c`, sull'
   istruzioni d'uso la elencano da sole, generate dalla tabella via `cliOpzioni()` (D8).
   `cli.c` non tocca nulla: la shape dell'opzione e' gia' quella che gestisce.
 - Fuori perimetro: check di tipo statico nel compilatore (nessuno esiste, e non serve per
-  quest'opus), messaggi o codici di uscita nuovi per i rifiuti, opzione per spegnere il check
-  da acceso, citazione del check nel sorgente o nell'`asm`, e ogni forma con valore
+  quest'opus), messaggi o codici di uscita nuovi per i rifiuti, e ogni forma con valore
   (`--typecheck=on`, `-c=on`: `cli.c` le segnala gia' come opzione senza valore richiesta male).
+  L'opzione per spegnere il check da acceso e la citazione del check nel sorgente arrivano con
+  la change successiva `builtin-functions` (built-in `typecheck`).
 
 ## Capabilities
 

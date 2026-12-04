@@ -3,5 +3,5 @@ false
 14
 true
 3
-<hello: built-in function>
-D.hello
+<typecheck: built-in function>
+D.typecheck

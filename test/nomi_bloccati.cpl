@@ -9,7 +9,7 @@ class B
     result := v<limite+aiuto()    -- aiuto e' dichiarata piu' avanti: bloccata anche lei
   end
   proc saluto()
-    ? hello                       -- builtin: non bloccato
+    ? typecheck                    -- builtin: non bloccato
   end
 end
 
@@ -18,8 +18,8 @@ class D(B)
   func int doppio(int v)
     result := v*2
   end
-  func str hello()                -- ridefinisce il builtin usato da B: permesso
-    result := "D.hello"
+  func str typecheck()            -- ridefinisce il builtin usato da B: permesso
+    result := "D.typecheck"
   end
 end
 
@@ -34,4 +34,4 @@ limite := 100                     -- il metodo vede il nome di modulo, non una c
 ? D().ok(50)
 ? cont
 B().saluto()
-? D().hello()
+? D().typecheck()

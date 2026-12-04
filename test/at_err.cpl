@@ -1,0 +1,17 @@
+/*
+
+   At/RAt: i casi che devono FALLIRE a runtime. Test di sola compilazione (nessun
+   .out accanto): ogni chiamata termina il programma, quindi la verifica resta a mano,
+   una chiamata alla volta, con le attese nei commenti.
+
+*/
+
+? At("a")                          // missing parameter 'source' calling At
+? At("a", "casa", 1, 2)            // too many parameters calling At
+? At(1, "casa")                    // At: il parametro 'find' non e' una str
+? At("a", "casa", true)            // At: il parametro 'occorrenza' non e' un int
+? At("", "casa")                   // At: find non puo' essere vuota
+? At("a", "casa", 0)               // At: occorrenza deve essere >= 1
+? RAt("a", "casa", -1)             // RAt: occorrenza deve essere >= 1
+? At(x:="a", source:="casa")       // parameter 'x' not found calling At
+? At("a", find:="b", source:="casa") // parameter 'find' passed twice calling At

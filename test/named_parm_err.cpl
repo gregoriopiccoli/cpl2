@@ -14,4 +14,6 @@ p(c:=1)                // parameter 'c' not found calling p
 p(1, a:=2)             // parameter 'a' passed twice calling p
 p(a:=1, a:=2)          // parameter 'a' passed twice calling p
 p(1, 2, 3, b:=4)       // too many parameters calling ...
-hello(x:=1)            // named parameters are allowed only calling proc, func or methods
+var int x := 1
+x(y:=1)                // named parameters are allowed only calling proc, func or methods
+typecheck(x:=true)     // parameter 'x' not found calling typecheck

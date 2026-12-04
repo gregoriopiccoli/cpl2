@@ -561,7 +561,24 @@ stored in `theErroreParametri` and rethrown by `lanciaErroreParametri()` right a
 `pcodeProc`/`pcodeFunc`, because an exception out of a `GCObject` constructor frees memory the GC
 still points to (that was a segfault at exit).
 
-The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
+Built-ins are registered in `theBuiltIn` with the `BUILTIN_ARGS(name,min,max,"p1",...)` ...
+`BUILTINEND(name)` pair (or `BUILTIN(name)` when it takes no parameter); `cppFunc` only supplies
+the `print()` that shows `<name: built-in function>`. The macro generates both `call` and `callPerNome`, which
+build a `builtinArgs`: it binds the arguments to the declared parameter names through
+`abbinaArgomenti` (the same helper `procParm::initParmsPerNome` uses, so positional/named rules
+and error messages are shared), checks that the mandatory ones are present and that the types
+are **strict** (`stringa`/`intero`/`booleano`, no conversion, a missing argument is not
+`false`), and `ritorna()` replaces the callee and its arguments with the single result. The body
+returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new` object), so a missing
+return is a compile error; `args.presente(j)` is how an optional parameter is told from one that
+was passed. Named calls reach a built-in because `obj::callPerNome` is now virtual (the default
+throws `named parameters are allowed only calling proc, func or methods`) and
+`pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are
+`typecheck([on])` (reads the check flag, or sets it to `on` and returns the previous value),
+`At(find,source,occorrenza:=1)` and `RAt(...)` (0-based byte index of the occurrence, overlapping
+occurrences counted, `-1` when absent). `hello` no longer exists. Fixtures:
+`test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
+`test/at_err.cpl`.
 
 ## Tests
 

@@ -50,8 +50,8 @@ var ? b:={1:100,"2":200,"alfa":"beta"}
 ? b["alfa"],' ',b[1],' ',b[2]
 b:={}
 ? b
-? hello
-? hello()
+? typecheck
+? typecheck()
 
 ? '-- varie dichierazioni di tipo --'
 

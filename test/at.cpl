@@ -1,0 +1,40 @@
+/*
+
+   At/RAt: indice 0-based della occorrenza, -1 se assente, occorrenze sovrapposte.
+   Le forme posizionali, per nome e miste usano lo stesso protocollo dei built-in.
+   Atteso (.out):
+
+     1
+     3
+     -1
+     1
+     -1
+     -1
+     3
+     1
+     1
+     1
+     3
+     2
+
+*/
+
+-- At: posizioni, seconda occorrenza, oltre la fine e sovrapposte
+? At("a","casa")
+? At("a","casa",2)
+? At("a","casa",3)
+? At("aa","aaaa",2)
+? At("a","")                   -- stringa vuota: nessuna occorrenza
+? At("z","casa")               -- nessuna occorrenza
+
+-- RAt cerca dalla fine
+? RAt("a","casa")
+? RAt("a","casa",2)
+? RAt("aa","aaaa",2)
+
+-- parametri per nome e misti
+? At(source:="casa", find:="a")
+? At("a", source:="casa", occorrenza:=2)
+
+-- il risultato e' un valore normale dentro un'espressione
+? At("a","casa")+1

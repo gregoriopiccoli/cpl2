@@ -1347,40 +1347,158 @@ int sys::execModule(string name){
   return ctx!=nullptr?1:0;
 }
 	
+// decide da dove arriva il valore di ogni parametro (nomi[j] = nome internato del parametro j):
+// fonte[j] = valore passato, nullptr = assente. Regole comuni a proc/func/metodi e built-in: un
+// valore senza nome va al primo parametro libero da sinistra, un nome al parametro con quel nome.
+// troppo e' il messaggio per i valori posizionali in eccesso: proc/func/metodi hanno il loro
+// storico "too many parameters calling ... ", i built-in nominano se stessi.
+static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& nomi,
+                                    const string& chiamato,const string& troppo){
+  int pnp=(int)nomi.size();
+  auto errore=[&chiamato](const string& msg){
+	string err=msg+" calling "+chiamato;
+	throw domain_error(err);
+  };
+  vector<obj*> fonte(pnp,nullptr);
+  int k=0;                                                 // prossimo parametro per posizione
+  for(int e=0;e<n;e++){
+	obj* o=i.stack[sp+e];
+	int j=-1;
+	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
+	  for(int t=0;t<pnp;t++) if (nomi[t]==m->nome) {j=t;break;}
+	  if (j<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
+	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
+	} else {
+	  if (k>=pnp) throw domain_error(troppo);
+	  j=k++;
+	}
+	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomi[j])+"' passed twice");
+	fonte[j]=o;
+  }
+  return fonte;
+}
+
 class cppFunc : public obj {
 protected:
   string name;
 public:  	
   virtual string print() const override {return "<"+name+": built-in function>";};
-  void getParms(int n, interp& i){
-	// da fare ...
-	// ... lettura e pop dei parametri ...
-	// alla fine toglie dallo stack l'oggetto della call  
-	i.stack.pop_back();  
-  };
 };
 
-#define BUILTIN(_fn_) class builtin_##_fn_ : public cppFunc { public: \
-  builtin_##_fn_(){name=#_fn_;/*lock();*/} \
-  virtual void call(int parmCnt,interp& interpreter) override { getParms(parmCnt,interpreter);		  
-#define BUILTINEND(_fn_) }}; \
-  int add_builtin_##_fn_=theBuiltIn->adx(theStringIntern.add(#_fn_),theNil,new builtin_##_fn_());
+// i nomi dei parametri di un built-in, internati una volta sola
+inline vector<int> nomiBuiltin(initializer_list<const char*> l){
+  vector<int> r;
+  for (auto s:l) r.push_back(theStringIntern.add(s));
+  return r;
+}
 
-/*	Esempio di traduzione per le funzioni c++ aggiunte ai builtin 
-class hello2 : public cppFunc {
-public:	
-  hello2(){name="hello2";lock();}
-  virtual void call(int parmCnt,interp& interpreter) override {
-	getParms(parmCnt,interpreter);  
-	interpreter.stack.push_back(new strObj("hello bult-in!"));
+// il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome),
+// controlla arita' e tipo stretto, e mette il risultato al posto del built-in sullo stack
+class builtinArgs {
+  interp& i;
+  int base;                                    // indice del built-in sullo stack
+  string nome;                                 // per i messaggi d'errore
+  vector<obj*> fonte;                          // fonte[j] = valore del parametro j, nullptr = assente
+public:
+  builtinArgs(interp& in,int cnt,bool perNome,int min,int max,
+              const string& n,const vector<int>& nomiTutti):
+    i(in),base{in.sp-cnt},nome{n}{
+    int pnp=(int)nomiTutti.size();
+    if (max<pnp) pnp=max;
+    vector<int> nomi(nomiTutti.begin(),nomiTutti.begin()+pnp);
+    if (perNome) {
+      fonte=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
+    } else {
+      if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
+      fonte.assign(pnp,nullptr);
+      for(int j=0;j<cnt;j++) fonte[j]=i.stack[base+1+j];
+    }
+    for(int j=0;j<min && j<pnp;j++)
+      if (fonte[j]==nullptr) throw domain_error("missing parameter '"+
+		theStringIntern.get(nomi[j])+"' calling "+nome);
+  }
+  bool presente(int j) const {return fonte[j]!=nullptr;}
+  bool booleano(int j,const char* p) const {
+	const boolObj* o=dynamic_cast<const boolObj*>(fonte[j]);
+	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' un bool");
+	return o->value;
+  }
+  int intero(int j,const char* p) const {
+	const intObj* o=dynamic_cast<const intObj*>(fonte[j]);
+	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' un int");
+	return o->value;
+  }
+  int interoOpzionale(int j,const char* p,int def) const {return presente(j)?intero(j,p):def;}
+  const string& stringa(int j,const char* p) const {
+	const strObj* o=dynamic_cast<const strObj*>(fonte[j]);
+	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' una str");
+	return o->value;
+  }
+  // il risultato sostituisce il built-in e gli argomenti: resta un solo valore
+  void ritorna(obj* r){
+	i.stack.resize(base+1);
+	i.stack[base]=r;
+	i.sp=base;
   }
 };
-int add_hello_builtin=theBuiltIn->adx(theStringIntern.add("hello2"),theNil,new hello2());
-*/
 
-BUILTIN(hello)
-  interpreter.stack.push_back(new strObj("hello bult-in!"));
-BUILTINEND(hello)
+#define BUILTIN_ARGS(_fn_,_min_,_max_,...) \
+  class builtin_##_fn_ : public cppFunc { \
+    static const vector<int>& nomi_(){ \
+      static const vector<int> n=nomiBuiltin({__VA_ARGS__}); return n; } \
+  public: \
+    builtin_##_fn_(){name=#_fn_;} \
+    void call(int cnt,interp& i) override {esegui(i,cnt,false);} \
+    void callPerNome(int cnt,interp& i) override {esegui(i,cnt,true);} \
+  private: \
+    void esegui(interp& i,int cnt,bool perNome){ \
+      builtinArgs args(i,cnt,perNome,_min_,_max_,name,nomi_()); \
+      args.ritorna(corpo(args)); \
+    } \
+    obj* corpo(builtinArgs& args) {
+
+#define BUILTINEND(_fn_) } }; \
+  int add_builtin_##_fn_=theBuiltIn->adx(theStringIntern.add(#_fn_),theNil,new builtin_##_fn_());
+
+#define BUILTIN(_fn_) BUILTIN_ARGS(_fn_,0,0)
+#define ARG_STR(_j_,_v_)   const string& _v_=args.stringa(_j_,#_v_)
+#define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
+#define RETURN_INT(_e_)    return new intObj(_e_)
+#define RETURN_NIL         return theNil
+
+// legge o imposta il flag del check di tipo: senza argomento non cambia nulla, con "on" lo
+// imposta e restituisce sempre il valore precedente
+BUILTIN_ARGS(typecheck,0,1,"on")
+  bool precedente=tipocheckOpzione!=0;
+  if (args.presente(0)) tipocheckOpzione=args.booleano(0,"on")?1:0;
+  RETURN_BOOL(precedente);
+BUILTINEND(typecheck)
+
+// l'indice 0-based della occ-esima occorrenza di find in source, contando anche quelle
+// sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca.
+static int cercaOccorrenza(const string& chi,const string& find,const string& source,
+                           int occ,bool daFine){
+  if (find.empty()) throw domain_error(chi+": find non puo' essere vuota");
+  if (occ<1)        throw domain_error(chi+": occorrenza deve essere >= 1");
+  size_t p = daFine ? source.rfind(find) : source.find(find);
+  for (int k=1; k<occ && p!=string::npos; ++k){
+	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
+	else        p = source.find(find,p+1);                    // +1: conta le sovrapposte
+  }
+  return p==string::npos ? -1 : (int)p;
+}
+
+BUILTIN_ARGS(At,2,3,"find","source","occorrenza")
+  ARG_STR(0,find);
+  ARG_STR(1,source);
+  RETURN_INT(cercaOccorrenza("At",find,source,args.interoOpzionale(2,"occorrenza",1),false));
+BUILTINEND(At)
+
+BUILTIN_ARGS(RAt,2,3,"find","source","occorrenza")
+  ARG_STR(0,find);
+  ARG_STR(1,source);
+  RETURN_INT(cercaOccorrenza("RAt",find,source,args.interoOpzionale(2,"occorrenza",1),true));
+BUILTINEND(RAt)
 
 // --- l'oggetto che implementa la procedura
 
@@ -1478,7 +1596,7 @@ public:
   procParm* getParm() const {return prm;}
   // ingresso delle chiamate con parametri per nome (pcodeCallNamed): stesso corpo di call, con
   // l'abbinamento per nome; non virtuale, proc/func/metodi cambiano solo mkVars()
-  void callPerNome(int n, interp& interpreter);
+  void callPerNome(int n, interp& interpreter) override;
   template<bool NOMI> void chiama(int cnt, interp& interpreter);
   void setLayout(shared_ptr<layout> l) {forma=std::move(l);}
   const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
@@ -1668,27 +1786,11 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato){
   int sp=i.sp-n+1;
   int pnp=numParametri();
-  auto errore=[chiamato](const string& msg){
-	string err=msg+" calling "+theStringIntern.get(chiamato);
-	throw domain_error(err);
-  };
+  vector<int> nomi(pnp);
+  for(int j=0;j<pnp;j++) nomi[j]=nomeSlot(j);
   // da dove arriva il valore di ogni parametro: nullptr = non passato (default o nil)
-  vector<obj*> fonte(pnp,nullptr);
-  int k=0;                                                 // prossimo parametro per posizione
-  for(int e=0;e<n;e++){
-	obj* o=i.stack[sp+e];
-	int j;
-	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
-	  j=posizioneDi(m->nome);
-	  if (j<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
-	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
-	} else {
-	  if (k>=pnp) throw domain_error("too many parameters calling ... ");
-	  j=k++;
-	}
-	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomeSlot(j))+"' passed twice");
-	fonte[j]=o;
-  }
+  vector<obj*> fonte=abbinaArgomenti(i,sp,n,nomi,theStringIntern.get(chiamato),
+                                     "too many parameters calling ... ");
   // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
@@ -2620,12 +2722,7 @@ void pcodeCall::exec(interp& interpreter) const {
 }
 
 void pcodeCallNamed::exec(interp& interpreter) const {
-  procObj* p=dynamic_cast<procObj*>(interpreter.stack[interpreter.sp-n]);
-  if (p==nullptr) {
-	string err="named parameters are allowed only calling proc, func or methods";
-	throw domain_error(err);
-  }
-  p->callPerNome(n,interpreter);
+  interpreter.stack[interpreter.sp-n]->callPerNome(n,interpreter);
 }
 
 void pcodeParm::exec(interp& interpreter) const {

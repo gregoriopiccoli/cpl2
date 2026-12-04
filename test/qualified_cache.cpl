@@ -69,4 +69,4 @@ b.r := 2
 ? b.r
 
 -- builtin raggiunto tramite il modulo
-? qc_mod.hello
+? qc_mod.typecheck
