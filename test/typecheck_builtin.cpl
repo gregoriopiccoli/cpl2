@@ -1,0 +1,33 @@
+/*
+
+   il built-in typecheck: legge il flag del check di tipo e, con l'argomento
+   opzionale "on", lo imposta restituendo il valore precedente. runtest esegue
+   sempre con --typecheck, quindi lo stato iniziale e' acceso. Atteso (.out):
+
+     true
+     false
+     false
+     true
+     true
+     false
+     pippo
+     false
+     true
+
+*/
+
+? typecheck()                  -- true: lo stato iniziale viene da --typecheck
+
+typecheck(false)               -- normalizza a spento, senza stampare il precedente
+? typecheck()                  -- false
+? typecheck(true)              -- restituisce false e accende
+? typecheck()                  -- true
+? typecheck(on:=false)         -- restituisce true e spegne
+? typecheck()                  -- false
+
+var int i := 1
+i := "pippo"                   -- check spento: l'assegnazione passa
+? i                            -- pippo
+
+? typecheck(true)              -- restituisce false e riaccende
+? typecheck()                  -- true

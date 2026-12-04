@@ -89,15 +89,17 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 ## Running a program — one path, plus options
 
-`./interpreter` takes **one path**: the p-code to run. There are two flags, each with two spellings:
-the benchmark one, written `--bench` or `-b`, and the help one, written `--help` or `-h`. Both may
-go **before or after** the path.
+`./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
+may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
+(report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni). `-b` e `-c` si possono
+combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
 ```sh
 ./compiler mio.cpl             # writes mio.pcd next to the source
 ./interpreter mio.pcd          # single run; the .pcd can be omitted: ./interpreter mio
 ./interpreter -b mio.pcd       # nanobench loop instead of a single run — ~30-60s for fib(34)
 ./interpreter --bench mio.pcd  # same thing, long spelling
+./interpreter -c mio.pcd       # esegue con il check di tipo acceso
 ./interpreter --help           # usage on stdout, exit 0
 ```
 
@@ -142,6 +144,12 @@ without running or measuring anything.
 **Known bug, not part of any change:** `benchPcd()` ends with `return r?1:0` where `runPcd()` uses
 `return r?0:1`, so `-b` exits **1** on a successful measurement and **0** on an unloadable
 file — the inverse of what `interpreter-cli` requires. Fixing it is a separate change.
+
+Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
+accende solo con `--typecheck`/`-c`: senza l'opzione un'assegnazione incompatibile non viene
+rifiutata. I collaudi manuali dei rami di rifiuto (commenti in `test/type_check.cpl` e
+`test/type_check_err.cpl`, voce 11 di `todo.md`) richiedono quindi `-c` nella riga; `runtest`
+passa `--typecheck` ai test completi (modalita' rigorosa).
 
 **Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
 **stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),

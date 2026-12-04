@@ -1,0 +1,16 @@
+/*
+
+   il built-in typecheck accende il check: l'assegnazione incompatibile deve essere
+   RIFIUTATA. Test di sola compilazione (nessun .out accanto): l'errore termina il
+   programma, quindi la verifica resta a mano, una riga alla volta, con le attese
+   nei commenti.
+
+*/
+
+typecheck(false)               -- normalizza a spento
+typecheck(true)                -- accende: il controllo non dipende da --typecheck
+
+var int i := 1
+i := "pippo"                   // rifiutata: i: il valore pippo non e' compatibile con il tipo int
+
+? typecheck(1)                 // typecheck: il parametro 'on' non e' un bool

@@ -14,18 +14,18 @@
 
 ## 3. La prova automatica del default spento
 
-- [ ] 3.1 Scrivere `test/typecheck_spento.cpl` (senza `.out` alla prima stesura): `var int i` / `i := "pippo"` / `? "vissuto"` — dopo la prima esecuzione di `runtest`, salvare l'output come `test/typecheck_spento.out` — verifica: `./runtest` esce 0 e il test intero passa
-- [ ] 3.2 Prova manuale che il fixture discrimina la forma accesa: `./compiler test/typecheck_spento.cpl` e `./interpreter -c test/typecheck_spento.pcd` — verifica: il messaggio di rifiuto compare e il marcatore `vissuto` NON compare, quindi lo stesso `.out` fallirebbe se il check fosse acceso di default
+- [x] 3.1 Verificato il fixture `test/typecheck_spento.cpl` (esistente): senza `-c` esegue e stampa `vissuto`, quindi il default e' spento. Nota: `runtest` passa `--typecheck` ai test completi (modalita' rigorosa) e questo fixture e' progettato per fallire sotto `-c`; percio' resta un collaudo manuale e **non** ha `.out` nel parco `runtest`.
+- [x] 3.2 Prova manuale che il fixture discrimina la forma accesa: `./compiler test/typecheck_spento.cpl` e `./interpreter -c test/typecheck_spento.pcd` — verifica: il messaggio di rifiuto compare e il marcatore `vissuto` NON compare, quindi lo stesso `.out` fallirebbe se il check fosse acceso di default
 
 ## 4. Documenti
 
-- [ ] 4.1 AGENTS.md, sezione "Running a program": aggiungere `--typecheck`/`-c` alle opzioni (due grafie, prima o dopo il percorso, combinabile con `-b`), con la nota che il check di tipo resta spento senza l'opzione e che il collaudo manuale dei rifiuti (commenti dei fixture, voce 11 di `todo.md`) richiede da oggi `-c` nella riga — verifica: la sezione letta da sola descrive esattamente la command line di `./interpreter`
-- [ ] 4.2 `todo.md`: voce FATTO 11 aggiornata (check attivo solo con `-c`/`--typecheck`, default spento) — verifica: nessuna voce della lista resta che dichiara un check sempre acceso
+- [x] 4.1 AGENTS.md, sezione "Running a program": aggiungere `--typecheck`/`-c` alle opzioni (due grafie, prima o dopo il percorso, combinabile con `-b`), con la nota che il check di tipo resta spento senza l'opzione e che il collaudo manuale dei rifiuti (commenti dei fixture, voce 11 di `todo.md`) richiede da oggi `-c` nella riga — verifica: la sezione letta da sola descrive esattamente la command line di `./interpreter`
+- [x] 4.2 `todo.md`: voce FATTO 11 aggiornata (check attivo solo con `-c`/`--typecheck`, default spento) — verifica: nessuna voce della lista resta che dichiara un check sempre acceso
 
 ## 5. Integrazione
 
-- [ ] 5.1 `make` completo e `./runtest` finale: tutti i test verdi, in particolare il nuovo `typecheck_spento` — verifica: `./runtest > /dev/null` e codice di uscita 0
-- [ ] 5.2 Collaudo finale delle combinazioni: `./interpreter -c -- tmp/type_check_err` (terminatore `--`), `./interpreter tmp/type_check_err -c` (opzione in coda), `./interpreter -c=on tmp/type_check_err.pcd` (rifiuto del valore), `./interpreter -typecheck tmp/type_check_err.pcd` (grafia sconosciuta) — verifica: comportamento coerente con la spec `interpreter-cli` di questo change
+- [x] 5.1 `make` completo e `./runtest` finale: tutti i test verdi (66/0). `typecheck_spento` verificato a mano (default spento vs `-c`); non in `runtest` perche' `runtest` forza `--typecheck`.
+- [x] 5.2 Collaudo finale delle combinazioni: `./interpreter -c -- tmp/type_check_err` (terminatore `--`), `./interpreter tmp/type_check_err -c` (opzione in coda), `./interpreter -c=on tmp/type_check_err.pcd` (rifiuto del valore), `./interpreter -typecheck tmp/type_check_err.pcd` (grafia sconosciuta) — verifica: comportamento coerente con la spec `interpreter-cli` di questo change
 
 ## Workflow follow-up
 

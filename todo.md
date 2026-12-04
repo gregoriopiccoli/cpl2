@@ -20,7 +20,9 @@ FATTO:
 10. fare esecuzione di import
 11. check di tipo nelle assegnazioni: ogni variabile porta il tipo dichiarato e le
     scritture (STORE, STOREX, VAR_STORE, legatura dei parametri) verificano la
-    compatibilita' — or/union, `any`/`?`, tipi `not` che rifiutano il nil
+    compatibilita' — or/union, `any`/`?`, tipi `not` che rifiutano il nil — ma il check
+    e' spento di default e si accende solo con `--typecheck`/`-c` (e col built-in
+    `typecheck()` da sorgente); collaudo manuale dei rifiuti con `-c`
     (change type-checking: `test/type_check.cpl`, `test/type_check_err.cpl`)
 
 7. non da errore quando dovrebbe aggiungere un nome che esiste già 
