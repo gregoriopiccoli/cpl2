@@ -65,6 +65,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"case")==0) return TOK_CASE;
 		  if (strcmp(token,"catch")==0) return TOK_CATCH;
 		  if (strcmp(token,"const")==0) return TOK_CONST;
+		  if (strcmp(token,"clocktime")==0) return TOK_TIME;
 		  break;  
 		case 'd':
 		  if (strcmp(token,"dict")==0) return TOK_DICT;
@@ -132,7 +133,6 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"step")==0) return TOK_STEP;
 		  break;
 		case 't':
-		  if (strcmp(token,"time")==0) return TOK_TIME;
 		  if (strcmp(token,"tuple")==0) return TOK_TUPLE;
 		  if (strcmp(token,"to")==0) return TOK_TO;
 		  if (strcmp(token,"true")==0) return TOK_TRUE;

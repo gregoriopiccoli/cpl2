@@ -1,0 +1,22 @@
+/*
+
+   il modulo nativo time: i casi che devono FALLIRE a runtime. Test di sola compilazione
+   (nessun .out accanto): ogni riga termina il programma, quindi la verifica resta a mano,
+   una riga alla volta (con import time davanti, salvo dove indicato), con le attese nei
+   commenti.
+
+*/
+
+import time
+
+time.Date := 5                     // time: i nomi di un modulo nativo non si assegnano
+? time.Date(nil)                   // Date: utc: il valore nil non e' compatibile con il tipo not bool
+? time.Date(1)                     // Date: utc: il valore 1 non e' compatibile con il tipo not bool
+import time                        // name already in context
+
+-- senza import time (riga da provare da sola):
+-- ? Milliseconds()                // Milliseconds name not found
+
+-- la cache in linea di STOREX non scavalca il rifiuto (riga da provare da sola, dopo import time):
+-- var int k := 0 / while k < 2 / ? time.Date / time.Date := 5 / k := k + 1 / end
+--                                 // time: i nomi di un modulo nativo non si assegnano

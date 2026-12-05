@@ -116,7 +116,7 @@ end
 ? ddd().via(),'=51'
 
 -- builtin raggiunto tramite il modulo
-? thismodule.typecheck,'=<func bool typecheck(bool on) -- built-in>'
+? thismodule.typecheck,'=<func bool builtin.typecheck(bool on) -- built-in>'
 
 -- un nome usato solo come thismodule.nome non e' bloccato: la derivata puo' dichiararlo
 var int limite:=10

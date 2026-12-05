@@ -15,7 +15,7 @@
      true
      true
      true
-     <func bool typecheck(bool on) -- built-in>
+     <func bool builtin.typecheck(bool on) -- built-in>
 
 */
 

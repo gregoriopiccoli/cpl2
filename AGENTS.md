@@ -342,7 +342,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 Only 95 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 33 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
-`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, datetime/time/tuple constants
+`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, datetime/clocktime/tuple constants
 and types (except the `float` and `date` types, `FLOAT_TYPE`/`DATE_TYPE`, and float/date constants, which run),
 the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
 
@@ -457,9 +457,30 @@ process lifetime. `IMPORT` validates the N string names on top of the stack, cal
 for each in order from bottom to top, removes them without printing, and raises `domain_error`
 if loading fails. After a successful load, `IMPORT` also adds to the importing context one
 symbol named after the last dotted component (`q1` for `q1`, `x` for `a.x`) whose value is the
-module context; first-wins if the name already exists, and no module name is copied unqualified.
+module context; if the name already exists (the same module imported twice, `import a.x` then
+`import b.x`, a `var` with that name) the import fails with `name already in context`, and no
+module name is copied unqualified.
 Module names are read and written through it (`q1.i`, `a.x:=5`) via `LOADX`/`STOREX`, which are
 now implemented (with an inline cache, see "Wiring"). `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
+
+**Native modules** are built-ins written in C++ that a program sees only after `import <name>`
+(the always-visible ones live in `theBuiltIn`, printed as module `builtin`). They are declared
+between `NATIVE_MODULE(time)` and `END_NATIVE_MODULE`, which open and close the namespace
+`nativo_time` redeclaring `bi_modulo`: `BUILTIN_FUNC`/`BUILTIN_PROC` and `END_BUILTIN` read
+`bi_modulo` lexically, so the same macros put a built-in either in `theBuiltIn` (file scope,
+`"builtin"`) or in the registry `moduliNativi()` (module name -> list of name and factory). The
+factories run only at the first `import`: `sys::loadModule` checks the registry **before**
+deriving the `.pcd` path, so a native module wins over a file with the same name (`import time`
+never reads `time.pcd`), and builds a `nativeModuleObj` (a `moduleObj` with no `pcodeProgram`,
+superlevel `theBuiltIn`, locked and cached like the others) with the GC paused while the
+factories allocate. Its `store()` throws `<module>: i nomi di un modulo nativo non si assegnano`
+and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache cannot bypass it.
+The first one is `time`: `time.Date(not bool utc:=false)` (today's `date`, local time zone or
+UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`; it no
+longer fits an `int` after about 24.8 days, not handled). `time` stopped being a reserved word
+for this: the unimplemented time-of-day type is spelled `clocktime` (`parser.c`, still
+`TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
+`.out` so that `runtest` compiles it first), `test/time_mod_err.cpl`.
 
 `thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
 that pushes the context of the module **the code is written in**: `thismodule.x`,
@@ -587,9 +608,11 @@ shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always*
 `--typecheck` (the C++ body needs the right type); the message is `checkTipoLento`'s with the
 built-in's name in front. `ritorna()` replaces the callee and its arguments with the single
 result; a func body returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new`
-object). `print()` shows the signature like a pcode func:
-`<func int At(not str find, not str source, not int occurrence:=1) -- built-in>` (defaults as
-cpl2 literals; a proc prints `<proc name(...) -- built-in>`). Named calls reach a built-in
+object). `print()` shows the signature like a pcode func, qualified with the module:
+`<func int builtin.At(not str find, not str source, not int occurrence:=1) -- built-in>`,
+`<func date time.Date(not bool utc:=false) -- built-in>` (defaults as cpl2 literals; a proc
+prints `<proc <module>.name(...) -- built-in>`). `builtin.` exists only in the printout: in
+source a built-in is a bare name, and error messages use the bare name (`At: ...`). Named calls reach a built-in
 because `obj::callPerNome` is now virtual (the default
 throws `named parameters are allowed only calling proc, func or methods`) and
 `pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are

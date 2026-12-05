@@ -116,7 +116,8 @@ dello stesso modulo non causa esecuzione ricorsiva.
 Dopo un caricamento riuscito, `import` SHALL creare nel contesto dell'importatore un simbolo il
 cui nome è l'ultimo componente del nome puntato importato (`q1` per `q1`, `x` per `a.x` o
 `a.b.x`) e il cui valore è il contesto del modulo. Il simbolo SHALL essere creato anche quando il
-modulo era già in cache.
+modulo era già in cache. Se il contesto dell'importatore ha già quel nome, anche per un `import`
+ripetuto, `import` SHALL fallire con `name already in context`.
 
 #### Scenario: Nome semplice
 
@@ -133,21 +134,22 @@ modulo era già in cache.
 #### Scenario: Doppio import
 
 - **WHEN** un programma esegue due volte `import q1`
-- **THEN** il simbolo `q1` esiste una sola volta e non viene sollevato alcun errore di nome già
-  presente
+- **THEN** il secondo `import` fallisce con `name already in context`
+
+#### Scenario: Nome locale già dichiarato
+
+- **WHEN** un programma dichiara `var int q1 := 1` e poi esegue `import q1`
+- **THEN** l'`import` fallisce con `name already in context`
 
 ### Requirement: Nomi del modulo raggiungibili solo dal simbolo
 
 `import` SHALL NOT copiare i nomi del modulo nel contesto dell'importatore: essi restano
-raggiungibili solo attraverso il simbolo del modulo. Se il contesto dell'importatore ha già un
-simbolo con il nome locale del modulo, `import` SHALL lasciarlo invariato e SHALL NOT sollevare
-un errore.
+raggiungibili solo attraverso il simbolo del modulo.
 
 #### Scenario: Due moduli con lo stesso nome locale
 
 - **WHEN** un programma importa `a.x` e poi `b.x`, ed entrambi i moduli sono caricabili
-- **THEN** il simbolo `x` resta quello creato dal primo import e il secondo modulo è comunque
-  caricato ed eseguito una sola volta
+- **THEN** il secondo `import` fallisce con `name already in context`
 
 #### Scenario: Nome del modulo usato senza il simbolo
 

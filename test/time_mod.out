@@ -1,0 +1,11 @@
+<module time>
+<func date time.Date(not bool utc:=false) -- built-in>
+<func int time.Milliseconds() -- built-in>
+true
+true
+true
+true
+true
+<module time>
+true
+<func bool builtin.typecheck(bool on) -- built-in>

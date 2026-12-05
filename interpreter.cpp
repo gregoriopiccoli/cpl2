@@ -48,6 +48,8 @@ FATTO:
 #include <cassert>
 #include <charconv>
 #include <optional>
+#include <chrono>
+#include <ctime>
 #include "ankler/unordered_dense.h"
 
 using namespace std;
@@ -1077,6 +1079,29 @@ string moduleObj::print() const {
 }
 
 
+// --- i moduli nativi: built-in in C++ visibili solo dopo import <modulo>
+
+// il registro: per ogni modulo nativo i suoi built-in, come (nome, fabbrica). Le fabbriche si
+// chiamano solo al primo import (sys::loadModule): prima nessun oggetto GC esiste senza radice.
+// Una static locale, cosi' il registro e' pronto qualunque sia l'ordine dell'inizializzazione
+// statica dei built-in che vi si iscrivono.
+typedef obj* (*fabbricaBuiltin)();
+inline ankerl::unordered_dense::map<string,vector<pair<string,fabbricaBuiltin>>>& moduliNativi(){
+  static ankerl::unordered_dense::map<string,vector<pair<string,fabbricaBuiltin>>> r;
+  return r;
+}
+
+// il contesto di un modulo nativo: nessun p-code, solo i built-in del registro. I nomi non si
+// assegnano, e senza contesto posizionale la cache in linea di STOREX non scavalca store()
+class nativeModuleObj: public moduleObj {
+public:
+  explicit nativeModuleObj(const string& n):moduleObj(n,nullptr){}
+  virtual contextObj* contestoPosizionale() override {return nullptr;}
+  virtual void store(int intern, obj* value) override {
+	throw domain_error(getName()+": i nomi di un modulo nativo non si assegnano");
+  }
+};
+
 class sys {
 public:
   // i moduli caricati
@@ -1312,6 +1337,18 @@ moduleObj* sys::loadModule(string name) {
   if (it != modules.end()) {
     return modules[name];
   }
+  // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome: il file non si cerca
+  auto nat = moduliNativi().find(name);
+  if (nat != moduliNativi().end()) {
+    moduleObj* ctx = new nativeModuleObj(name);
+    ctx->lock();
+    GC::get().pause();                                    // i built-in nascono qui, prima di essere nel contesto
+    for (auto& [nome,fabbrica] : nat->second)
+      ctx->add(theStringIntern.add(nome), theNil, fabbrica());
+    GC::get().resume();
+    modules[name] = ctx;
+    return ctx;
+  }
   string oldDir = currentDir;
   string modPath = modulePathFor(name, currentDir);
   pcodeProgram* prg = new pcodeProgram();
@@ -1381,6 +1418,20 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 
 // --- i built-in: funzioni e procedure scritte in C++
 
+// il modulo dei built-in definiti qui: "builtin" (sempre visibili) a livello di file; dentro
+// NATIVE_MODULE(nome) lo ridichiara il namespace, e i built-in vanno nel registro di quel modulo
+static const char* const bi_modulo="builtin";
+#define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_;
+#define END_NATIVE_MODULE }
+
+// END_BUILTIN: un built-in di builtin entra subito in theBuiltIn, uno di un modulo nativo nel
+// registro, come fabbrica chiamata al primo import
+inline int registraBuiltin(const char* modulo,const char* nome,fabbricaBuiltin f){
+  if (strcmp(modulo,"builtin")==0) return theBuiltIn->adx(theStringIntern.add(nome),theNil,f());
+  moduliNativi()[modulo].push_back({nome,f});
+  return 1;
+}
+
 // un parametro di un built-in, come lo dichiara la firma: nome, tipo cpl2 (anche not) e default
 // (nullptr = nessun default: assente vale nil, come nelle func pcode)
 struct parmBuiltin {
@@ -1400,6 +1451,7 @@ inline obj* defaultBuiltin(const char* v){return new strObj(v);}
 class cppFunc : public obj {
 protected:
   string name;
+  string modulo;                               // il modulo che lo espone: per la stampa
   obj* ritorno=nullptr;
   vector<int> nomi;                            // i nomi dei parametri, internati
   vector<obj*> tipi;                           // il tipo dichiarato del parametro j
@@ -1422,7 +1474,7 @@ public:
   }
   virtual string print() const override {
 	string s=ritorno?"<func "+ritorno->print()+" ":"<proc ";
-	s+=name+"(";
+	s+=modulo+"."+name+"(";
 	for (size_t j=0;j<nomi.size();j++) {
 	  if (j) s+=", ";
 	  s+=tipi[j]->print()+" "+theStringIntern.get(nomi[j]);
@@ -1534,6 +1586,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_RIT_int  theIntType.get()
 #define BI_RIT_str  theStrType.get()
 #define BI_RIT_bool theBoolType.get()
+#define BI_RIT_date theDateType.get()
 
 // percorrere la lista dei parametri: m(j,terna) per ogni terna, j = posizione
 #define BI_ESPANDI(...) __VA_ARGS__
@@ -1564,6 +1617,7 @@ inline optional<bool> biOptBool(obj* o){
   public: \
     builtin_##_fn_(){ \
       name=#_fn_; \
+      modulo=bi_modulo; \
       GC::get().pause(); \
       firma(_rit_,{BI_MAP(BI_FIRMA,_parms_)}); \
       GC::get().resume(); \
@@ -1584,7 +1638,7 @@ inline optional<bool> biOptBool(obj* o){
   BI_CLASSE(_fn_,nullptr,_parms_,void,corpo(args);args.ritorna(theNil))
 
 #define END_BUILTIN(_fn_) } }; \
-  int add_builtin_##_fn_=theBuiltIn->adx(theStringIntern.add(#_fn_),theNil,new builtin_##_fn_());
+  int add_builtin_##_fn_=registraBuiltin(bi_modulo,#_fn_,[]()->obj*{return new builtin_##_fn_();});
 
 #define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
 #define RETURN_INT(_e_)    return new intObj(_e_)
@@ -1619,6 +1673,31 @@ END_BUILTIN(At)
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
   RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
 END_BUILTIN(RAt)
+
+// --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
+
+// l'istante da cui conta Milliseconds: l'avvio del processo (inizializzazione statica)
+static const chrono::steady_clock::time_point theAvvio=chrono::steady_clock::now();
+
+NATIVE_MODULE(time)
+
+// la data corrente, del fuso locale o UTC
+BUILTIN_FUNC(date, Date, (P_NOTBOOL_DEF(utc, false)))
+  time_t ora=::time(nullptr);
+  struct tm t;
+  if (utc) gmtime_r(&ora,&t);
+  else     localtime_r(&ora,&t);
+  return new dateObj(t.tm_year+1900,t.tm_mon+1,t.tm_mday);
+END_BUILTIN(Date)
+
+// i millisecondi dall'avvio del processo, con un orologio monotono: dopo circa 24,8 giorni il
+// valore non sta piu' in un int (limite noto, non gestito)
+BUILTIN_FUNC(int, Milliseconds, ())
+  auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
+  RETURN_INT((int)ms.count());
+END_BUILTIN(Milliseconds)
+
+END_NATIVE_MODULE
 
 // --- l'oggetto che implementa la procedura
 
@@ -2666,7 +2745,8 @@ void pcodeImport::exec(interp& interpreter) const {
     // crea il simbolo del modulo con il nome locale (ultimo componente)
     size_t dot = modname.find_last_of('.');
     string localName = dot == string::npos ? modname : modname.substr(dot+1);
-    // first-wins
+    // un nome locale gia' presente (anche lo stesso modulo importato due volte) e' l'errore
+    // "name already in context" di add
     interpreter.context->add(theStringIntern.add(localName), theNil, modctx);
   }
   for (int j=0;j<n;j++) {

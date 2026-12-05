@@ -12,5 +12,5 @@
 1
 3
 2
-<func int At(not str find, not str source, not int occurrence:=1) -- built-in>
-<func int RAt(not str find, not str source, not int occurrence:=1) -- built-in>
+<func int builtin.At(not str find, not str source, not int occurrence:=1) -- built-in>
+<func int builtin.RAt(not str find, not str source, not int occurrence:=1) -- built-in>

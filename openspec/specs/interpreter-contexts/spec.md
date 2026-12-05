@@ -43,18 +43,23 @@ stesso risultato.
 - **WHEN** si esegue `var float f := 1` e poi `? f`
 - **THEN** viene stampato `1.0`, con e senza `--typecheck`
 
-### Requirement: Dichiarare due volte lo stesso nome nello stesso contenitore e' un errore
-Un contenitore SHALL rifiutare la dichiarazione di un nome gia' presente al suo livello,
-come oggi, senza assegnargli una seconda posizione. Un nome uguale in un contenitore
-esterno (superlevel) NON SHALL impedire la dichiarazione.
+### Requirement: Un nome gia' presente nello stesso contenitore non si dichiara di nuovo
+Un contenitore SHALL rifiutare la dichiarazione di un nome gia' presente al suo livello, con
+`var` o con il simbolo creato da `import`, con l'errore `name already in context` e senza
+assegnargli una seconda posizione. Un nome uguale in un contenitore esterno (superlevel) NON
+SHALL impedire la dichiarazione.
 
 #### Scenario: ridichiarazione nello stesso livello
 - **WHEN** un frame esegue `var int a` due volte
 - **THEN** l'esecuzione fallisce con `name already in context`
 
-#### Scenario: import di un nome gia' presente (first-wins)
+#### Scenario: import di un nome gia' presente
 - **WHEN** un modulo che ha gia' un simbolo `q1` esegue `import q1`
-- **THEN** il simbolo esistente resta invariato e alla stessa posizione
+- **THEN** l'esecuzione fallisce con `name already in context`
+
+#### Scenario: un nome del superlevel non impedisce la dichiarazione
+- **WHEN** un frame di una func dichiara `var int x` e il modulo ha gia' un `x`
+- **THEN** la dichiarazione riesce e il frame ha il suo `x`
 
 ### Requirement: Ricerca e assegnamento per nome mantengono la catena attuale
 Un nome non presente in un contenitore SHALL essere cercato e assegnato lungo la stessa
