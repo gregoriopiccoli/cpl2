@@ -13,6 +13,9 @@
      pippo
      false
      true
+     true
+     true
+     <func bool typecheck(bool on) -- built-in>
 
 */
 
@@ -31,3 +34,10 @@ i := "pippo"                   -- check spento: l'assegnazione passa
 
 ? typecheck(true)              -- restituisce false e riaccende
 ? typecheck()                  -- true
+
+-- nil vale come argomento assente: interroga senza cambiare
+? typecheck(nil)               -- true
+? typecheck()                  -- true
+
+-- la firma: stampata come quella di una func pcode
+? typecheck

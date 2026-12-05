@@ -3,5 +3,5 @@ false
 14
 true
 3
-<typecheck: built-in function>
+<func bool typecheck(bool on) -- built-in>
 D.typecheck

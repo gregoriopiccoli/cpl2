@@ -300,9 +300,9 @@ funzionare come per il tipo base da solo, con e senza `--typecheck`/`-c`.
 
 Il built-in `typecheck([on])` SHALL restituire il valore corrente del check di tipo. Con
 l'argomento opzionale `on`, di tipo `bool`, SHALL impostare il flag al valore di `on` e
-restituire il valore precedente; senza argomento SHALL NOT cambiare nulla. Lo stato iniziale è
-quello dell'opzione `--typecheck`/`-c`, e ogni modifica vale per le assegnazioni successive,
-anche nei moduli importati.
+restituire il valore precedente; senza argomento, o con `on` uguale a `nil`, SHALL NOT cambiare
+nulla. Lo stato iniziale è quello dell'opzione `--typecheck`/`-c`, e ogni modifica vale per le
+assegnazioni successive, anche nei moduli importati.
 
 #### Scenario: interrogazione a check spento
 - **WHEN** il programma eseguito senza `--typecheck`/`-c` esegue `? typecheck()`
@@ -328,6 +328,10 @@ anche nei moduli importati.
 - **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `? typecheck()` due volte
 - **THEN** stampa `true` e poi `true`
 
+#### Scenario: nil esplicito non cambia lo stato
+- **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `? typecheck(nil)` seguito da `? typecheck()`
+- **THEN** stampa `true` e poi `true`
+
 #### Scenario: il check spento dal built-in non rifiuta più
 - **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `typecheck(false)`, poi `var int i` e `i := "pippo"`, e infine `? i`
 - **THEN** l'assegnazione riesce e stampa `pippo`
@@ -338,5 +342,4 @@ anche nei moduli importati.
 
 #### Scenario: argomento non bool
 - **WHEN** il programma esegue `typecheck(1)`
-- **THEN** l'esecuzione fallisce con `typecheck: il parametro 'on' non e' un bool`
-
+- **THEN** l'esecuzione fallisce con `typecheck: on: il valore 1 non e' compatibile con il tipo bool`

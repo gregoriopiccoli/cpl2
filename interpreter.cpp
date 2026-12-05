@@ -47,6 +47,7 @@ FATTO:
 #include <vector>
 #include <cassert>
 #include <charconv>
+#include <optional>
 #include "ankler/unordered_dense.h"
 
 using namespace std;
@@ -1378,62 +1379,92 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
   return fonte;
 }
 
+// --- i built-in: funzioni e procedure scritte in C++
+
+// un parametro di un built-in, come lo dichiara la firma: nome, tipo cpl2 (anche not) e default
+// (nullptr = nessun default: assente vale nil, come nelle func pcode)
+struct parmBuiltin {
+  const char* nome;
+  obj* tipo;
+  obj* def;
+};
+
+// i default della firma: un valore C++ diventa l'oggetto cpl2 corrispondente
+inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
+inline obj* defaultBuiltin(int v){return new intObj(v);}
+inline obj* defaultBuiltin(bool v){return v?theTrue.get():theFalse.get();}
+inline obj* defaultBuiltin(const char* v){return new strObj(v);}
+
+// la parte comune dei built-in: il nome, la firma (tipo di ritorno, nullptr per una proc, e i
+// parametri) e la stampa che la mostra come fa una func pcode
 class cppFunc : public obj {
 protected:
   string name;
-public:  	
-  virtual string print() const override {return "<"+name+": built-in function>";};
+  obj* ritorno=nullptr;
+  vector<int> nomi;                            // i nomi dei parametri, internati
+  vector<obj*> tipi;                           // il tipo dichiarato del parametro j
+  vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
+  // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
+  // il built-in non e' ancora raggiungibile da theBuiltIn
+  void firma(obj* r,initializer_list<parmBuiltin> l){
+	ritorno=r;
+	for (auto& p:l) {
+	  nomi.push_back(theStringIntern.add(p.nome));
+	  tipi.push_back(p.tipo);
+	  defs.push_back(p.def);
+	}
+  }
+public:
+  virtual void trace(Tracer& t) override {
+	t(ritorno);
+	for (obj* o:tipi) t(o);
+	for (obj* o:defs) t(o);
+  }
+  virtual string print() const override {
+	string s=ritorno?"<func "+ritorno->print()+" ":"<proc ";
+	s+=name+"(";
+	for (size_t j=0;j<nomi.size();j++) {
+	  if (j) s+=", ";
+	  s+=tipi[j]->print()+" "+theStringIntern.get(nomi[j]);
+	  if (defs[j]) {
+		const strObj* so=dynamic_cast<const strObj*>(defs[j]);
+		s+=":="+(so?"\""+so->value+"\"":defs[j]->print());  // il default come letterale cpl2
+	  }
+	}
+	return s+") -- built-in>";
+  }
 };
 
-// i nomi dei parametri di un built-in, internati una volta sola
-inline vector<int> nomiBuiltin(initializer_list<const char*> l){
-  vector<int> r;
-  for (auto s:l) r.push_back(theStringIntern.add(s));
-  return r;
-}
-
-// il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome),
-// controlla arita' e tipo stretto, e mette il risultato al posto del built-in sullo stack
+// il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
+// parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
+// anche senza --typecheck: il corpo C++ ha bisogno del tipo giusto) e mette il risultato al
+// posto del built-in sullo stack
 class builtinArgs {
   interp& i;
   int base;                                    // indice del built-in sullo stack
-  string nome;                                 // per i messaggi d'errore
-  vector<obj*> fonte;                          // fonte[j] = valore del parametro j, nullptr = assente
+  vector<obj*> val;                            // val[j] = valore del parametro j, gia' controllato
 public:
-  builtinArgs(interp& in,int cnt,bool perNome,int min,int max,
-              const string& n,const vector<int>& nomiTutti):
-    i(in),base{in.sp-cnt},nome{n}{
-    int pnp=(int)nomiTutti.size();
-    if (max<pnp) pnp=max;
-    vector<int> nomi(nomiTutti.begin(),nomiTutti.begin()+pnp);
+  builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
+              const vector<obj*>& tipi,const vector<obj*>& defs):
+    i(in),base{in.sp-cnt}{
+    int pnp=(int)nomi.size();
     if (perNome) {
-      fonte=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
+      val=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
     } else {
       if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
-      fonte.assign(pnp,nullptr);
-      for(int j=0;j<cnt;j++) fonte[j]=i.stack[base+1+j];
+      val.assign(pnp,nullptr);
+      for(int j=0;j<cnt;j++) val[j]=i.stack[base+1+j];
     }
-    for(int j=0;j<min && j<pnp;j++)
-      if (fonte[j]==nullptr) throw domain_error("missing parameter '"+
-		theStringIntern.get(nomi[j])+"' calling "+nome);
+    for(int j=0;j<pnp;j++) {
+	  obj* v=val[j]!=nullptr?val[j]:(defs[j]!=nullptr?defs[j]:theNil.get());
+	  v=adattaTipo(tipi[j],v);
+	  if (!tipoCompatibile(tipi[j],v,interpCorrente))   // il messaggio di checkTipoLento, col built-in davanti
+		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": il valore "+v->print()+
+		                   " non e' compatibile con il tipo "+tipi[j]->print());
+	  val[j]=v;
+	}
   }
-  bool presente(int j) const {return fonte[j]!=nullptr;}
-  bool booleano(int j,const char* p) const {
-	const boolObj* o=dynamic_cast<const boolObj*>(fonte[j]);
-	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' un bool");
-	return o->value;
-  }
-  int intero(int j,const char* p) const {
-	const intObj* o=dynamic_cast<const intObj*>(fonte[j]);
-	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' un int");
-	return o->value;
-  }
-  int interoOpzionale(int j,const char* p,int def) const {return presente(j)?intero(j,p):def;}
-  const string& stringa(int j,const char* p) const {
-	const strObj* o=dynamic_cast<const strObj*>(fonte[j]);
-	if (o==nullptr) throw domain_error(nome+": il parametro '"+p+"' non e' una str");
-	return o->value;
-  }
+  obj* valore(int j) const {return val[j];}
   // il risultato sostituisce il built-in e gli argomenti: resta un solo valore
   void ritorna(obj* r){
 	i.stack.resize(base+1);
@@ -1442,37 +1473,130 @@ public:
   }
 };
 
-#define BUILTIN_ARGS(_fn_,_min_,_max_,...) \
+// lettura del valore di un parametro gia' controllato: i tipi not danno il valore C++, gli altri
+// un optional vuoto quando il parametro vale nil
+inline optional<int> biOptInt(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<intObj*>(o)->value;
+}
+inline optional<string> biOptStr(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<strObj*>(o)->value;
+}
+inline optional<bool> biOptBool(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<boolObj*>(o)->value;
+}
+
+// La firma di un built-in si scrive una volta, nella macro che lo definisce:
+//
+//   BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+//     RETURN_INT(...find...source...occurrence...);
+//   END_BUILTIN(At)
+//
+// Ogni P_* diventa una terna (nome, tipo, default); la lista viene percorsa due volte: una per la
+// tabella della firma (parmBuiltin{"find", <tipo>, <default>}, ...), una per le variabili del
+// corpo (const string& find=...; ...). Un parametro senza not accetta nil: nel corpo e' un
+// optional, vuoto quando vale nil. Al massimo 8 parametri.
+#define P_INT(_n_)            (_n_, bi_int,     nullptr)
+#define P_STR(_n_)            (_n_, bi_str,     nullptr)
+#define P_BOOL(_n_)           (_n_, bi_bool,    nullptr)
+#define P_NOTINT(_n_)         (_n_, bi_notint,  nullptr)
+#define P_NOTSTR(_n_)         (_n_, bi_notstr,  nullptr)
+#define P_NOTBOOL(_n_)        (_n_, bi_notbool, nullptr)
+#define P_INT_DEF(_n_,_d_)     (_n_, bi_int,     _d_)
+#define P_STR_DEF(_n_,_d_)     (_n_, bi_str,     _d_)
+#define P_BOOL_DEF(_n_,_d_)    (_n_, bi_bool,    _d_)
+#define P_NOTINT_DEF(_n_,_d_)  (_n_, bi_notint,  _d_)
+#define P_NOTSTR_DEF(_n_,_d_)  (_n_, bi_notstr,  _d_)
+#define P_NOTBOOL_DEF(_n_,_d_) (_n_, bi_notbool, _d_)
+
+// per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
+#define BI_TIPO_bi_int      theIntType.get()
+#define BI_TIPO_bi_str      theStrType.get()
+#define BI_TIPO_bi_bool     theBoolType.get()
+#define BI_TIPO_bi_notint   new notType(theIntType.get())
+#define BI_TIPO_bi_notstr   new notType(theStrType.get())
+#define BI_TIPO_bi_notbool  new notType(theBoolType.get())
+#define BI_CTIPO_bi_int     optional<int>
+#define BI_CTIPO_bi_str     optional<string>
+#define BI_CTIPO_bi_bool    optional<bool>
+#define BI_CTIPO_bi_notint  int
+#define BI_CTIPO_bi_notstr  const string&
+#define BI_CTIPO_bi_notbool bool
+#define BI_VAL_bi_int(_o_)     biOptInt(_o_)
+#define BI_VAL_bi_str(_o_)     biOptStr(_o_)
+#define BI_VAL_bi_bool(_o_)    biOptBool(_o_)
+#define BI_VAL_bi_notint(_o_)  static_cast<intObj*>(_o_)->value
+#define BI_VAL_bi_notstr(_o_)  static_cast<strObj*>(_o_)->value
+#define BI_VAL_bi_notbool(_o_) static_cast<boolObj*>(_o_)->value
+// il tipo di ritorno di BUILTIN_FUNC
+#define BI_RIT_int  theIntType.get()
+#define BI_RIT_str  theStrType.get()
+#define BI_RIT_bool theBoolType.get()
+
+// percorrere la lista dei parametri: m(j,terna) per ogni terna, j = posizione
+#define BI_ESPANDI(...) __VA_ARGS__
+#define BI_MAP0(m)
+#define BI_MAP1(m,a)               m(0,a)
+#define BI_MAP2(m,a,b)             BI_MAP1(m,a) m(1,b)
+#define BI_MAP3(m,a,b,c)           BI_MAP2(m,a,b) m(2,c)
+#define BI_MAP4(m,a,b,c,d)         BI_MAP3(m,a,b,c) m(3,d)
+#define BI_MAP5(m,a,b,c,d,e)       BI_MAP4(m,a,b,c,d) m(4,e)
+#define BI_MAP6(m,a,b,c,d,e,f)     BI_MAP5(m,a,b,c,d,e) m(5,f)
+#define BI_MAP7(m,a,b,c,d,e,f,g)   BI_MAP6(m,a,b,c,d,e,f) m(6,g)
+#define BI_MAP8(m,a,b,c,d,e,f,g,h) BI_MAP7(m,a,b,c,d,e,f,g) m(7,h)
+#define BI_SCEGLI(_0,_1,_2,_3,_4,_5,_6,_7,_8,N,...) N
+#define BI_MAP_(m,...) BI_SCEGLI(_0 __VA_OPT__(,) __VA_ARGS__,BI_MAP8,BI_MAP7,BI_MAP6,BI_MAP5,\
+                                 BI_MAP4,BI_MAP3,BI_MAP2,BI_MAP1,BI_MAP0)(m __VA_OPT__(,) __VA_ARGS__)
+#define BI_MAP(m,lista) BI_MAP_(m,BI_ESPANDI lista)
+// la voce della firma e la variabile del corpo di una terna
+#define BI_FIRMA(_j_,_t_) BI_FIRMA_ _t_
+#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_)},
+#define BI_VAR(_j_,_t_) BI_VAR_(_j_,BI_ESPANDI _t_)
+#define BI_VAR_(...) BI_VAR__(__VA_ARGS__)
+#define BI_VAR__(_j_,_n_,_k_,_d_) [[maybe_unused]] BI_CTIPO_##_k_ _n_=BI_VAL_##_k_(args.valore(_j_));
+
+// la classe del built-in: firma nel costruttore, chiamata posizionale e per nome, corpo; il
+// corpo di una func restituisce l'obj* del risultato, quello di una proc niente (resta nil)
+#define BI_CLASSE(_fn_,_rit_,_parms_,_tipocorpo_,_esegui_) \
   class builtin_##_fn_ : public cppFunc { \
-    static const vector<int>& nomi_(){ \
-      static const vector<int> n=nomiBuiltin({__VA_ARGS__}); return n; } \
   public: \
-    builtin_##_fn_(){name=#_fn_;} \
+    builtin_##_fn_(){ \
+      name=#_fn_; \
+      GC::get().pause(); \
+      firma(_rit_,{BI_MAP(BI_FIRMA,_parms_)}); \
+      GC::get().resume(); \
+    } \
     void call(int cnt,interp& i) override {esegui(i,cnt,false);} \
     void callPerNome(int cnt,interp& i) override {esegui(i,cnt,true);} \
   private: \
     void esegui(interp& i,int cnt,bool perNome){ \
-      builtinArgs args(i,cnt,perNome,_min_,_max_,name,nomi_()); \
-      args.ritorna(corpo(args)); \
+      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs); \
+      _esegui_; \
     } \
-    obj* corpo(builtinArgs& args) {
+    _tipocorpo_ corpo(builtinArgs& args) { \
+      BI_MAP(BI_VAR,_parms_)
 
-#define BUILTINEND(_fn_) } }; \
+#define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
+  BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(corpo(args)))
+#define BUILTIN_PROC(_fn_,_parms_) \
+  BI_CLASSE(_fn_,nullptr,_parms_,void,corpo(args);args.ritorna(theNil))
+
+#define END_BUILTIN(_fn_) } }; \
   int add_builtin_##_fn_=theBuiltIn->adx(theStringIntern.add(#_fn_),theNil,new builtin_##_fn_());
 
-#define BUILTIN(_fn_) BUILTIN_ARGS(_fn_,0,0)
-#define ARG_STR(_j_,_v_)   const string& _v_=args.stringa(_j_,#_v_)
 #define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
 #define RETURN_INT(_e_)    return new intObj(_e_)
 #define RETURN_NIL         return theNil
 
-// legge o imposta il flag del check di tipo: senza argomento non cambia nulla, con "on" lo
-// imposta e restituisce sempre il valore precedente
-BUILTIN_ARGS(typecheck,0,1,"on")
+// legge o imposta il flag del check di tipo: senza argomento (o con nil) non cambia nulla, con
+// on lo imposta; restituisce sempre il valore precedente
+BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
   bool precedente=tipocheckOpzione!=0;
-  if (args.presente(0)) tipocheckOpzione=args.booleano(0,"on")?1:0;
+  if (on) tipocheckOpzione=*on?1:0;
   RETURN_BOOL(precedente);
-BUILTINEND(typecheck)
+END_BUILTIN(typecheck)
 
 // l'indice 0-based della occ-esima occorrenza di find in source, contando anche quelle
 // sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca.
@@ -1488,17 +1612,13 @@ static int cercaOccorrenza(const string& chi,const string& find,const string& so
   return p==string::npos ? -1 : (int)p;
 }
 
-BUILTIN_ARGS(At,2,3,"find","source","occurrence")
-  ARG_STR(0,find);
-  ARG_STR(1,source);
-  RETURN_INT(cercaOccorrenza("At",find,source,args.interoOpzionale(2,"occurrence",1),false));
-BUILTINEND(At)
+BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("At",find,source,occurrence,false));
+END_BUILTIN(At)
 
-BUILTIN_ARGS(RAt,2,3,"find","source","occurrence")
-  ARG_STR(0,find);
-  ARG_STR(1,source);
-  RETURN_INT(cercaOccorrenza("RAt",find,source,args.interoOpzionale(2,"occurrence",1),true));
-BUILTINEND(RAt)
+BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
+END_BUILTIN(RAt)
 
 // --- l'oggetto che implementa la procedura
 

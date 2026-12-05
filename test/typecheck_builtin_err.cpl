@@ -13,4 +13,4 @@ typecheck(true)                -- accende: il controllo non dipende da --typeche
 var int i := 1
 i := "pippo"                   // rifiutata: i: il valore pippo non e' compatibile con il tipo int
 
-? typecheck(1)                 // typecheck: il parametro 'on' non e' un bool
+? typecheck(1)                 // typecheck: on: il valore 1 non e' compatibile con il tipo bool

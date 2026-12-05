@@ -7,3 +7,6 @@ false
 pippo
 false
 true
+true
+true
+<func bool typecheck(bool on) -- built-in>

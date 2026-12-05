@@ -11,4 +11,4 @@
 8
 3.0
 2.0
-<typecheck: built-in function>
+<func bool typecheck(bool on) -- built-in>

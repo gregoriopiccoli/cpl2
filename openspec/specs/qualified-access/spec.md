@@ -19,8 +19,8 @@ classe (un metodo non legato per i metodi). Un nome assente SHALL dare gli stess
 - **THEN** stampa `1`
 
 #### Scenario: builtin raggiunto tramite un modulo
-- **WHEN** il programma esegue `? modq.hello`
-- **THEN** stampa `<hello: built-in function>`
+- **WHEN** il programma esegue `? modq.typecheck`
+- **THEN** stampa `<func bool typecheck(bool on) -- built-in>`
 
 #### Scenario: metodo di una classe
 - **WHEN** `class A` dichiara `func int get()` e il programma esegue `? A.get`

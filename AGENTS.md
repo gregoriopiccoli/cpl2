@@ -569,20 +569,32 @@ stored in `theErroreParametri` and rethrown by `lanciaErroreParametri()` right a
 `pcodeProc`/`pcodeFunc`, because an exception out of a `GCObject` constructor frees memory the GC
 still points to (that was a segfault at exit).
 
-Built-ins are registered in `theBuiltIn` with the `BUILTIN_ARGS(name,min,max,"p1",...)` ...
-`BUILTINEND(name)` pair (or `BUILTIN(name)` when it takes no parameter); `cppFunc` only supplies
-the `print()` that shows `<name: built-in function>`. The macro generates both `call` and `callPerNome`, which
-build a `builtinArgs`: it binds the arguments to the declared parameter names through
-`abbinaArgomenti` (the same helper `procParm::initParmsPerNome` uses, so positional/named rules
-and error messages are shared), checks that the mandatory ones are present and that the types
-are **strict** (`stringa`/`intero`/`booleano`, no conversion, a missing argument is not
-`false`), and `ritorna()` replaces the callee and its arguments with the single result. The body
-returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new` object), so a missing
-return is a compile error; `args.presente(j)` is how an optional parameter is told from one that
-was passed. Named calls reach a built-in because `obj::callPerNome` is now virtual (the default
+Built-ins are registered in `theBuiltIn` and declared with their whole signature in one macro:
+`BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))` ...
+`END_BUILTIN(At)`, or `BUILTIN_PROC(name, (params))` ... `END_BUILTIN(name)` for one with no
+result (the body returns nothing and the call leaves `nil`, like a pcode proc; none exists yet).
+`BUILTIN_FUNC(int, x, ())` takes no parameter. Each `P_*` is a cpl2 type (`INT`/`STR`/`BOOL`, or
+the `NOT` forms that reject `nil`) plus a name and, with `_DEF`, a default; at most 8. The list
+is walked twice by the `BI_MAP` macros: once for the signature table in `cppFunc` (names, type
+objects, defaults, created once at registration with the GC paused) and once for the body's
+variables, already checked: the C++ value for a `NOT` parameter, a `std::optional` (empty for
+`nil`) otherwise. Parameters follow the pcode func rule: a parameter not passed is its default,
+or `nil`; an explicit `nil` stays `nil`; a mandatory parameter is a `NOT` one, so `At("a")` fails
+with `At: source: il valore nil non e' compatibile con il tipo not str` (there is no "missing
+parameter" error any more). `builtinArgs` binds through `abbinaArgomenti` (the same helper
+`procParm::initParmsPerNome` uses, so positional/named rules and those error messages are
+shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always**, also without
+`--typecheck` (the C++ body needs the right type); the message is `checkTipoLento`'s with the
+built-in's name in front. `ritorna()` replaces the callee and its arguments with the single
+result; a func body returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new`
+object). `print()` shows the signature like a pcode func:
+`<func int At(not str find, not str source, not int occurrence:=1) -- built-in>` (defaults as
+cpl2 literals; a proc prints `<proc name(...) -- built-in>`). Named calls reach a built-in
+because `obj::callPerNome` is now virtual (the default
 throws `named parameters are allowed only calling proc, func or methods`) and
 `pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are
-`typecheck([on])` (reads the check flag, or sets it to `on` and returns the previous value),
+`typecheck(bool on)` (reads the check flag, or sets it to `on` and returns the previous value;
+`nil` is the same as no argument),
 `At(find,source,occurrence:=1)` and `RAt(...)` (0-based byte index of the occurrence, overlapping
 occurrences counted, `-1` when absent). Every built-in parameter name is an English word (it is
 part of the interface through named calls: `At("a", "casa", occurrence:=2)`); the error

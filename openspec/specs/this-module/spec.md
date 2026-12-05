@@ -93,8 +93,8 @@ al modulo per nome e i builtin SHALL restare raggiungibili come da un modulo imp
 - **THEN** stampa `7`
 
 #### Scenario: builtin
-- **WHEN** il programma esegue `? thismodule.hello`
-- **THEN** stampa `<hello: built-in function>`
+- **WHEN** il programma esegue `? thismodule.typecheck`
+- **THEN** stampa `<func bool typecheck(bool on) -- built-in>`
 
 #### Scenario: nome assente
 - **WHEN** il modulo non dichiara `k` e il programma esegue `? thismodule.k`

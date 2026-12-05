@@ -24,7 +24,7 @@ nominano il built-in.
 - **THEN** stampa `1`
 
 #### Scenario: posizionale e per nome mescolati
-- **WHEN** il programma esegue `? At("a", source:="casa", occorrenza:=2)`
+- **WHEN** il programma esegue `? At("a", source:="casa", occurrence:=2)`
 - **THEN** stampa `3`
 
 #### Scenario: nome sconosciuto
@@ -37,14 +37,15 @@ nominano il built-in.
 
 ### Requirement: Un built-in controlla numero e tipo degli argomenti
 
-Un built-in SHALL rifiutare a runtime, senza eseguire il corpo, una chiamata con un parametro
-obbligatorio mancante, con più parametri del massimo, o con un argomento che non sia del tipo
-dichiarato. La verifica SHALL essere stretta: nessuna conversione tra `int`, `bool`, `str` o
-`nil`.
+Un built-in SHALL rifiutare a runtime, senza eseguire il corpo, una chiamata con più parametri
+del massimo o con un argomento, anche assente e quindi `nil`, che non sia compatibile con il
+tipo dichiarato nella firma. Il controllo SHALL valere anche senza `--typecheck`/`-c` e SHALL
+essere stretto: nessuna conversione tra `int`, `bool`, `str` o `nil`. Il messaggio SHALL essere
+quello delle func pcode preceduto dal nome del built-in.
 
 #### Scenario: parametro obbligatorio mancante
 - **WHEN** il programma esegue `At("a")`
-- **THEN** l'esecuzione fallisce con `missing parameter 'source' calling At`
+- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo not str`
 
 #### Scenario: troppi parametri
 - **WHEN** il programma esegue `At("a", "casa", 1, 2)`
@@ -52,11 +53,15 @@ dichiarato. La verifica SHALL essere stretta: nessuna conversione tra `int`, `bo
 
 #### Scenario: argomento di tipo sbagliato
 - **WHEN** il programma esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: il parametro 'find' non e' una str`
+- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo not str`
 
 #### Scenario: parametro opzionale di tipo sbagliato
 - **WHEN** il programma esegue `At("a", "casa", true)`
-- **THEN** l'esecuzione fallisce con `At: il parametro 'occorrenza' non e' un int`
+- **THEN** l'esecuzione fallisce con `At: occurrence: il valore true non e' compatibile con il tipo not int`
+
+#### Scenario: controllo attivo anche senza --typecheck
+- **WHEN** il programma eseguito senza `--typecheck`/`-c` esegue `At(1, "casa")`
+- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo not str`
 
 ### Requirement: Il risultato di un built-in sostituisce la chiamata
 
@@ -78,9 +83,9 @@ valore e le istruzioni successive trovino lo stack nello stato di prima.
 
 ### Requirement: At restituisce la posizione dell'occorrenza
 
-`At(find, source, occorrenza:=1)` SHALL restituire l'indice 0-based dell'inizio della
-`occorrenza`-esima presenza di `find` in `source`, contando anche le occorrenze sovrapposte, e
-`-1` se non esiste. `occorrenza` vale `1` quando è assente.
+`At(find, source, occurrence:=1)` SHALL restituire l'indice 0-based dell'inizio della
+`occurrence`-esima presenza di `find` in `source`, contando anche le occorrenze sovrapposte, e
+`-1` se non esiste. `occurrence` vale `1` quando è assente.
 
 #### Scenario: prima occorrenza
 - **WHEN** il programma esegue `? At("a","casa")`
@@ -108,9 +113,9 @@ valore e le istruzioni successive trovino lo stack nello stato di prima.
 
 ### Requirement: RAt restituisce l'occorrenza cercando dalla fine
 
-`RAt(find, source, occorrenza:=1)` SHALL restituire l'indice 0-based dell'inizio della
-`occorrenza`-esima presenza di `find` in `source`, cercando da destra e contando anche le
-occorrenze sovrapposte, e `-1` se non esiste. `occorrenza` vale `1` quando è assente.
+`RAt(find, source, occurrence:=1)` SHALL restituire l'indice 0-based dell'inizio della
+`occurrence`-esima presenza di `find` in `source`, cercando da destra e contando anche le
+occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è assente.
 
 #### Scenario: ultima occorrenza
 - **WHEN** il programma esegue `? RAt("a","casa")`
@@ -135,7 +140,7 @@ occorrenze sovrapposte, e `-1` se non esiste. `occorrenza` vale `1` quando è as
 ### Requirement: At e RAt rifiutano find vuota e occorrenza non positiva
 
 `At` e `RAt` SHALL fallire con un errore runtime quando `find` è la stringa vuota o quando
-`occorrenza` è minore di `1`.
+`occurrence` è minore di `1`.
 
 #### Scenario: find vuota
 - **WHEN** il programma esegue `At("","casa")`
@@ -143,11 +148,11 @@ occorrenze sovrapposte, e `-1` se non esiste. `occorrenza` vale `1` quando è as
 
 #### Scenario: occorrenza zero
 - **WHEN** il programma esegue `At("a","casa",0)`
-- **THEN** l'esecuzione fallisce con `At: occorrenza deve essere >= 1`
+- **THEN** l'esecuzione fallisce con `At: occurrence deve essere >= 1`
 
 #### Scenario: occorrenza negativa
 - **WHEN** il programma esegue `RAt("a","casa",-1)`
-- **THEN** l'esecuzione fallisce con `RAt: occorrenza deve essere >= 1`
+- **THEN** l'esecuzione fallisce con `RAt: occurrence deve essere >= 1`
 
 ### Requirement: Il built-in hello non è più disponibile
 
@@ -161,3 +166,76 @@ a runtime come un nome non trovato, a meno che il sorgente non dichiari un propr
 #### Scenario: hello dichiarato dal sorgente
 - **WHEN** il programma dichiara `func str hello()` che restituisce `"mio"` ed esegue `? hello()`
 - **THEN** stampa `mio`
+
+### Requirement: I nomi dei parametri dei built-in sono in inglese
+
+Ogni parametro dichiarato da un built-in SHALL avere un nome inglese; è il nome che si usa nelle
+chiamate per nome e che compare nei messaggi d'errore. Un nome italiano non SHALL essere
+accettato come alias.
+
+#### Scenario: terzo parametro di At per nome
+- **WHEN** il programma esegue `? At("a", "casa", occurrence:=2)`
+- **THEN** stampa `3`
+
+#### Scenario: terzo parametro di RAt per nome
+- **WHEN** il programma esegue `? RAt("a", "casa", occurrence:=2)`
+- **THEN** stampa `1`
+
+#### Scenario: il vecchio nome italiano non esiste più
+- **WHEN** il programma esegue `At("a", "casa", occorrenza:=2)`
+- **THEN** l'esecuzione fallisce con `parameter 'occorrenza' not found calling At`
+
+#### Scenario: typecheck mantiene il suo nome
+- **WHEN** il programma esegue `typecheck(on:=false)` e poi `? typecheck()`
+- **THEN** stampa `false`
+
+### Requirement: Un parametro non passato vale il suo default o nil
+
+Un parametro di un built-in che la chiamata non passa, né per posizione né per nome, SHALL
+valere il default dichiarato nella firma del built-in, oppure `nil` se non ne ha uno, come i
+parametri delle func pcode. Un `nil` passato esplicitamente SHALL essere un valore, non
+un'assenza: non prende il default.
+
+#### Scenario: opzionale assente prende il default
+- **WHEN** il programma esegue `? At("a","casa")`
+- **THEN** stampa `1`, come con `occurrence` uguale a `1`
+
+#### Scenario: nil esplicito su un parametro con default not
+- **WHEN** il programma esegue `At("a","casa",nil)`
+- **THEN** l'esecuzione fallisce con `At: occurrence: il valore nil non e' compatibile con il tipo not int`
+
+#### Scenario: parametro senza default assente
+- **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `? typecheck()`
+- **THEN** stampa `true`: `on` vale `nil` e il flag non cambia
+
+### Requirement: L'obbligatorietà di un parametro si dichiara col tipo not
+
+Un parametro di un built-in SHALL essere obbligatorio solo quando il suo tipo è `not`: assente
+e senza default vale `nil`, che il tipo `not` rifiuta con l'errore di tipo. Non SHALL esistere
+un errore separato di parametro mancante.
+
+#### Scenario: parametro not mancante
+- **WHEN** il programma esegue `At("a")`
+- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo not str`
+
+#### Scenario: tutti i parametri mancanti
+- **WHEN** il programma esegue `At()`
+- **THEN** l'esecuzione fallisce con `At: find: il valore nil non e' compatibile con il tipo not str`
+
+### Requirement: La stampa di un built-in mostra la sua firma
+
+Il valore di un built-in stampato con `?` SHALL mostrare la firma nella forma delle func pcode:
+`<func <tipo ritorno> <nome>(<tipo> <parametro>[:=<default>], ...) -- built-in>`, con i tipi
+scritti come li stampa una func pcode e il default scritto come letterale cpl2.
+
+#### Scenario: firma con parametri obbligatori e un default
+- **WHEN** il programma esegue `? At`
+- **THEN** stampa `<func int At(not str find, not str source, not int occurrence:=1) -- built-in>`
+
+#### Scenario: firma di RAt
+- **WHEN** il programma esegue `? RAt`
+- **THEN** stampa `<func int RAt(not str find, not str source, not int occurrence:=1) -- built-in>`
+
+#### Scenario: firma con un parametro che accetta nil
+- **WHEN** il programma esegue `? typecheck`
+- **THEN** stampa `<func bool typecheck(bool on) -- built-in>`
