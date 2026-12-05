@@ -414,3 +414,38 @@ intero. Il nome SHALL comparire nei messaggi d'errore runtime e nella stampa di 
 #### Scenario: nome da un'estensione corta
 - **WHEN** l'utente esegue `./interpreter -c pp.pc` e il programma assegna `"a"` a un `var int i` alla riga 2
 - **THEN** su stderr compare `pp:2: i: il valore a non e' compatibile con il tipo int`
+
+### Requirement: Misura e test liberano i moduli dopo ogni esecuzione
+
+Con `--bench`/`-b` ogni iterazione della misura, e con `--test`/`-t` ogni esecuzione di un
+p-code (singola o iterazione di una misura), SHALL terminare liberando tutti i moduli caricati:
+il programma principale, i moduli importati e i moduli nativi. Ogni esecuzione SHALL quindi
+ripartire con la cache dei moduli vuota, caricando ed eseguendo di nuovo programma e import.
+
+#### Scenario: gli import si rieseguono a ogni iterazione
+- **WHEN** l'utente esegue `./interpreter -b p.pcd` e `p` importa un modulo `a` che stampa `a`
+- **THEN** `a` compare una volta per ogni iterazione della misura
+
+#### Scenario: -t senza oggetti bloccati
+- **WHEN** l'utente esegue `./interpreter -t -g` con `cnt10000000.pcd` e `fib.pcd` presenti
+- **THEN** l'elenco degli oggetti bloccati a fine processo e' vuoto e nessun oggetto di `cnt10000000` o `fib` resta in memoria
+
+### Requirement: Codice d'uscita di --test
+
+Con `--test`/`-t` l'interprete SHALL uscire con codice 0 quando ogni esecuzione e misura di
+p-code della sequenza e' riuscita, e con codice 1 quando almeno un p-code non si e' potuto
+caricare (la sequenza continua) o quando un'esecuzione solleva un errore runtime. L'errore
+runtime SHALL essere riportato una volta su stderr come `<modulo>:<riga>: <messaggio>` e
+SHALL fermare la sequenza, senza terminare il processo in modo anomalo.
+
+#### Scenario: sequenza riuscita
+- **WHEN** l'utente esegue `./interpreter -t` con `cnt10000000.pcd` e `fib.pcd` validi nella directory corrente
+- **THEN** il codice di uscita e' 0
+
+#### Scenario: p-code mancanti
+- **WHEN** l'utente esegue `./interpreter -t` in una directory senza `cnt10000000.pcd` ne' `fib.pcd`
+- **THEN** su stderr compare `cannot open p-code file:` per ciascuno, le prove C++ vengono eseguite e il codice di uscita e' 1
+
+#### Scenario: errore runtime
+- **WHEN** l'utente esegue `./interpreter -t` e `cnt10000000.pcd` fallisce a runtime alla riga 2
+- **THEN** su stderr compare una riga `cnt10000000:2: <messaggio>`, la sequenza si ferma e il codice di uscita e' 1

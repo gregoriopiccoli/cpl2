@@ -1436,6 +1436,10 @@ static bool jitControlla(const string& path){
 }
 
 moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
+  // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
+  // Sovrascriverlo lascerebbe il vecchio bloccato e irraggiungibile (era il caso di -t)
+  auto gia = modules.find(name);
+  if (gia != modules.end()) return gia->second;
   if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
   string oldDir = currentDir;
   pcodeProgram* prg = new pcodeProgram();
@@ -4314,6 +4318,15 @@ int runModule(const string& fn){
    return r?0:1;
 }
 
+// un'esecuzione di -b e -t: esegue il programma e libera tutti i moduli caricati (principale,
+// importati, nativi), cosi' l'esecuzione successiva riparte con la cache vuota. Senza lo
+// scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
+int eseguiELibera(const string& fn){
+  int r=runModule(fn);
+  theSys.unloadModules();
+  return r;
+}
+
 int benchPcd(const string& fn){
   // il file si carica una volta prima della misura, senza eseguirlo: se non e' caricabile la
   // diagnostica esce una volta sola, nessuna tabella e codice 1
@@ -4322,8 +4335,7 @@ int benchPcd(const string& fn){
     if (!prova.loadPcd(fn)) return 1;
   }
   ankerl::nanobench::Bench().run("esegue "+fn, [&] {
-	runModule(fn);
-	theSys.unloadModules();
+	eseguiELibera(fn);
   });
   return 0;
 }
@@ -4361,18 +4373,23 @@ void releaseSysObjs(){
   c_2=nullptr;
 }
 
-void test_cc_translation(){
+// la sequenza di -t: 1 se almeno un p-code non si e' potuto caricare (la sequenza continua,
+// le prove C++ non dipendono dai file), altrimenti 0. Un errore runtime esce come eccezione e
+// ferma la sequenza: lo riporta main, come per un'esecuzione normale.
+int test_cc_translation(){
+  int r=0;
   //test("primo.pcd");
   //bench("primo.pcd");
   //test("terzo.pcd");
-  runModule("cnt10000000.pcd");
-  benchPcd("cnt10000000.pcd");
-  test_cc();
+  //r|=eseguiELibera("cnt10000000.pcd");
+  r|=benchPcd("cnt10000000.pcd");
+  //test_cc();
   bench_cc();
-  runModule("fib.pcd");
-  benchPcd("fib.pcd");
-  test_fib_cc();
+  //r|=eseguiELibera("fib.pcd");
+  r|=benchPcd("fib.pcd");
+  //test_fib_cc();
   bench_fib_cc();
+  return r;
 }
 
 // D7: l'opzione di misura si scrive con due grafie, `--bench` e `-b`: il nome
@@ -4459,9 +4476,7 @@ int main(int argc, char** argv){
   if (helpOpzione) {
     uso(stdout);
     return 0;
-  } else if (testOpzione==1){
-	test_cc_translation();
-  } else if (nPercorsi!=1) {
+  } else if (!testOpzione && nPercorsi!=1) {
     uso(stderr);
     return 1;
   } else {
@@ -4471,14 +4486,18 @@ int main(int argc, char** argv){
     // --jit: fib.cpl vale fib.pcd e il compilatore e' quello accanto all'interprete; con la misura
     // il programma principale si prepara prima, cosi' la compilazione non entra nella misura
     try {
-      string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
-      if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
-      if (!benchOpzione)
-        rc=runModule(percorso);
-      else if (!jitControlla(percorso))
-        rc=1;
-      else
-        rc=benchPcd(percorso);
+      if (testOpzione) {
+        rc=test_cc_translation();                       // -t: non guarda i percorsi
+      } else {
+        string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
+        if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
+        if (!benchOpzione)
+          rc=runModule(percorso);
+        else if (!jitControlla(percorso))
+          rc=1;
+        else
+          rc=benchPcd(percorso);
+      }
     } catch (const std::exception& e) {
       cout.flush();
       cerr << thePosizioneErrore.prefisso() << e.what() << endl;

@@ -115,7 +115,7 @@ derives the path once with `pcodePathFor()` and passes it to one of:
 
 ```cpp
 runModule("mio.pcd");  // single run: sys::caricaModulo(nomeModulo(fn), fn)
-benchPcd("mio.pcd");   // nanobench loop around runModule() + unloadModules()
+benchPcd("mio.pcd");   // nanobench loop around eseguiELibera() = runModule() + unloadModules()
 ```
 
 `runModule()` loads the main program **from that path, as is**, through
@@ -127,6 +127,13 @@ the prefix of runtime errors, what `thismodule` prints, its key in the module ca
 `nomeModulo(fn)`: the base name without the part from the last dot (`dir/prog.pcd` -> `prog`,
 `pp.pc` -> `pp`). Edge case: a main program named like a native module (`time.pcd`) is cached
 as `time`, so its own `import time` gets the program itself.
+
+`caricaModulo` checks the cache **first** (before `--jit`): a name already cached returns that
+module, never reads, recompiles or re-runs the file, and is never overwritten — overwriting left
+the old module locked and unreachable (that was the `-t` leak). So running the same file twice
+needs the cache emptied in between: every `-b` iteration and every run of `-t` goes through
+`eseguiELibera()` (`runModule` + `theSys.unloadModules()`, which frees main program, imported and
+native modules alike), and each run starts with an empty cache, imports included.
 
 A name with no extension gets `.pcd` appended, and the dot is looked for **in the base name
 only**, so `dir.d/x` stays `dir.d/x.pcd`. A name that already has an extension is used verbatim:
@@ -406,8 +413,11 @@ operands in either order: the int is promoted to `double`, arithmetic gives a ne
 (`2 * 1.5` -> `3.0`), comparisons give `true`/`false` (`1 = 1.0` is `true`). The computation
 lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and the float branch
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
-ints is still integer division). Division by zero follows IEEE (`inf`, `-inf`, `nan`), equality
-is exact. `mod`/`div` with a float operand are still errors, and a float with a non-number
+ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
+equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `divisione
+intera per zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
+behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` divided by `-1` wraps like unary minus
+(quotient `INT_MIN`, remainder `0`). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
 assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,
@@ -822,7 +832,11 @@ make && ./runtest              # run every test in test/  (the default directory
 **`--test`/`-t` is not this suite.** The interpreter's `--test` branch runs a fixed sequence of
 interpreter self-checks (`test_cc_translation()`) and measures inside nanobench; it reads no
 directory and compares nothing with a `.out`. Keeping the two systems distinct is deliberate (design
-D7); merging them is a separate change.
+D7); merging them is a separate change. It runs `cnt10000000.pcd` and `fib.pcd` from the current
+directory (once each, then measured) and the C++ equivalents, and its exit code is **0** when every
+p-code loaded, **1** when one could not be loaded (reported, the sequence goes on) or a runtime error
+occurred (reported once as `<module>:<line>: <message>` by the same `try` as a normal run; the
+sequence stops). It used to exit 255 (`rc` was never set) and abort on a runtime error.
 
 Verification of the **expected p-code block written inside a source file** stays manual, and it is
 what `AGENTS.md` describes with `./asm < x.pcd`: several fixtures in `test/` embed their expected

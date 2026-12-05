@@ -1,0 +1,26 @@
+/*
+
+   Divisione fra interi: /, div e mod con segni diversi (troncamento verso zero, come in C),
+   INT_MIN diviso -1 che fa il giro (quoziente INT_MIN, resto 0) e la divisione con un float,
+   che resta IEEE. La divisione intera per zero e' in int_div_err.cpl. L'atteso e' int_div.out.
+
+*/
+
+? 7 / 2
+? -7 / 2
+? 7 / -2
+? 7 div 2
+? -7 div 2
+? 7 mod 3
+? -7 mod 3
+? 7 mod -3
+? 5 / -1
+? 5 mod -1
+var int m := -2147483647 - 1
+? m
+? m / -1
+? m div -1
+? m mod -1
+? 1 / 0.0
+? -1 / 0.0
+? 1.0 / 0
