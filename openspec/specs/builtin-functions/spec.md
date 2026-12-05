@@ -83,9 +83,9 @@ valore e le istruzioni successive trovino lo stack nello stato di prima.
 
 ### Requirement: At restituisce la posizione dell'occorrenza
 
-`At(find, source, occurrence:=1)` SHALL restituire l'indice 0-based dell'inizio della
-`occurrence`-esima presenza di `find` in `source`, contando anche le occorrenze sovrapposte, e
-`-1` se non esiste. `occurrence` vale `1` quando è assente.
+`At(find, source, occurrence:=1)` SHALL restituire l'indice 0-based, in caratteri UTF-8,
+dell'inizio della `occurrence`-esima presenza di `find` in `source`, contando anche le
+occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è assente.
 
 #### Scenario: prima occorrenza
 - **WHEN** il programma esegue `? At("a","casa")`
@@ -111,10 +111,14 @@ valore e le istruzioni successive trovino lo stack nello stato di prima.
 - **WHEN** il programma esegue `? At("z","casa")`
 - **THEN** stampa `-1`
 
+#### Scenario: indice in caratteri
+- **WHEN** il programma esegue `? At("a","città casa")`
+- **THEN** stampa `7`, non l'indice in byte `8`
+
 ### Requirement: RAt restituisce l'occorrenza cercando dalla fine
 
-`RAt(find, source, occurrence:=1)` SHALL restituire l'indice 0-based dell'inizio della
-`occurrence`-esima presenza di `find` in `source`, cercando da destra e contando anche le
+`RAt(find, source, occurrence:=1)` SHALL restituire l'indice 0-based, in caratteri UTF-8,
+dell'inizio della `occurrence`-esima presenza di `find` in `source`, cercando da destra e contando anche le
 occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è assente.
 
 #### Scenario: ultima occorrenza
@@ -137,10 +141,15 @@ occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è as
 - **WHEN** il programma esegue `? RAt("z","casa")`
 - **THEN** stampa `-1`
 
+#### Scenario: indice in caratteri
+- **WHEN** il programma esegue `? RAt("a","città casa")`
+- **THEN** stampa `9`, non l'indice in byte `10`
+
 ### Requirement: At e RAt rifiutano find vuota e occorrenza non positiva
 
 `At` e `RAt` SHALL fallire con un errore runtime quando `find` è la stringa vuota o quando
-`occurrence` è minore di `1`.
+`occurrence` è minore di `1`, e con `<nome>: stringa UTF-8 non valida` quando `find` o `source`
+non sono UTF-8 valido.
 
 #### Scenario: find vuota
 - **WHEN** il programma esegue `At("","casa")`
@@ -153,6 +162,10 @@ occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è as
 #### Scenario: occorrenza negativa
 - **WHEN** il programma esegue `RAt("a","casa",-1)`
 - **THEN** l'esecuzione fallisce con `RAt: occurrence deve essere >= 1`
+
+#### Scenario: UTF-8 non valido
+- **WHEN** `source` contiene un byte che non forma un carattere UTF-8 valido e il programma esegue `At("a", source)`
+- **THEN** l'esecuzione fallisce con `At: stringa UTF-8 non valida`
 
 ### Requirement: Il built-in hello non è più disponibile
 

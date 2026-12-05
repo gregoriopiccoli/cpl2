@@ -1,0 +1,74 @@
+/*
+
+   I metodi di str: Left, Right, Substr, Len, Upper, Lower, Trim, At, RAt.
+   Contano caratteri UTF-8 (indici da 0); Upper/Lower convertono ASCII e Latin-1.
+   Il ricevente puo' essere una variabile, un letterale o un'espressione fra parentesi;
+   il metodo letto da un valore e' un valore (metodo legato). Gli errori sono in
+   str_methods_err.cpl. L'atteso e' str_methods.out.
+
+*/
+
+var str s := "pippo"
+
+-- Left, Right, Substr e i bordi
+? s.Left(3)
+? s.Right(2)
+? s.Substr(1,3)
+? s.Substr(2)                      -- count assente: fino alla fine
+? s.Substr(2,nil)                  -- nil come assente
+? s.Left(10)                       -- count oltre la fine
+? s.Right(10)
+? s.Substr(3,10)
+? s.Substr(9,2).Len()              -- start oltre la fine: stringa vuota
+? s.Left(0).Len()
+
+-- caratteri UTF-8, non byte
+var str c := "città"
+? c.Len()
+? c.Left(5)
+? c.Left(4)
+? c.Right(1)
+? c.Substr(4,1)
+
+-- Len, Upper, Lower, Trim
+? "".Len()
+? "perché è così".Upper()
+? "ÀÉÌ ok".Lower()
+? "ßÿ÷×".Upper()                  -- senza corrispondente nel Latin-1 o non lettere
+? "ÞþÐð".Lower()
+? "ÞþÐð".Upper()
+? "[" + "  pippo 	".Trim() + "]"     -- spazi e una tabulazione
+? "[" + " 	 ".Trim() + "]"
+? "[" + "a b".Trim() + "]"
+
+-- At e RAt: come metodi e come funzioni libere, in caratteri
+var str cc := "città casa"
+? cc.At("a")
+? cc.RAt("a")
+? cc.At("a",2)
+? At("a","città casa")
+? RAt("a","città casa")
+? "casa".RAt("a",2)
+? "aaaa".At("aa",2)                -- sovrapposte
+? "casa".At("z")
+
+-- ricevente letterale, espressione fra parentesi, catene
+var str a := "pip"
+var str b := "po"
+? "pippo".Left(3)
+? (a+b).Right(3)
+? "pippo".Left(3).Upper()
+? (a+b).Substr(1).Left(2).Len()
+
+-- parametri per nome, metodo come valore, stampa
+? s.Left(count:=2)
+? s.Substr(count:=2, start:=1)
+? cc.At(occurrence:=2, find:="a")
+var any f := s.Left
+? f(2)
+var any g := "casa".Upper
+? g()
+? s.Left
+? s.Substr
+? "x".At
+? s.Len() + 1

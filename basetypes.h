@@ -77,6 +77,9 @@ public:
   virtual obj* ge(const obj* o) const override;
   virtual obj* gt(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
+  // i metodi del tipo str (NATIVE_METHODS(str) in interpreter.cpp): load da' il metodo legato
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   //
    const strObj* check_str(const obj* o,const char* msg) const {const strObj* oo=dynamic_cast<const strObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
 };

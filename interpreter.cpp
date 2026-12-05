@@ -1093,6 +1093,22 @@ inline ankerl::unordered_dense::map<string,vector<pair<string,fabbricaBuiltin>>>
   return r;
 }
 
+// il registro dei metodi built-in per tipo (NATIVE_METHODS): per ogni tipo le fabbriche dei suoi
+// metodi e, dopo la prima ricerca, i metodi creati, per nome internato. Come per i moduli nativi
+// le fabbriche girano solo quando servono (prima ricerca di un metodo di quel tipo, a GC fermo);
+// i metodi creati restano bloccati fino a releaseSysObjs. Il registro si riempie solo
+// nell'inizializzazione statica: durante l'esecuzione non si aggiungono tipi.
+class cppFunc;
+struct tabellaMetodi {
+  vector<pair<string,fabbricaBuiltin>> fabbriche;
+  ankerl::unordered_dense::map<int,cppFunc*> metodi;
+  bool pronta=false;
+};
+inline ankerl::unordered_dense::map<string,tabellaMetodi>& metodiNativi(){
+  static ankerl::unordered_dense::map<string,tabellaMetodi> r;
+  return r;
+}
+
 // il contesto di un modulo nativo: nessun p-code, solo i built-in del registro. I nomi non si
 // assegnano, e senza contesto posizionale la cache in linea di STOREX non scavalca store()
 class nativeModuleObj: public moduleObj {
@@ -1458,12 +1474,30 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 // il modulo dei built-in definiti qui: "builtin" (sempre visibili) a livello di file; dentro
 // NATIVE_MODULE(nome) lo ridichiara il namespace, e i built-in vanno nel registro di quel modulo
 static const char* const bi_modulo="builtin";
+static const bool bi_metodi=false;
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_;
 #define END_NATIVE_MODULE }
 
+// i metodi di un tipo: NATIVE_METHODS(str) ... END_NATIVE_METHODS. Il namespace ridichiara
+// bi_modulo (il nome del tipo, per la stampa e il registro), bi_metodi (END_BUILTIN registra in
+// metodiNativi) e bi_self, che nel corpo da' il ricevente col suo tipo C++: per ogni tipo con
+// metodi serve una BI_SELF_<tipo>, come BI_VAL_* per i parametri
+#define BI_SELF_str(_o_) static_cast<const strObj*>(_o_)->value
+#define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
+  static const char* const bi_modulo=#_t_; \
+  static const bool bi_metodi=true; \
+  inline decltype(auto) bi_self(obj* o){return (BI_SELF_##_t_(o));}
+#define END_NATIVE_METHODS }
+// fuori da NATIVE_METHODS non c'e' ricevente: self e' un segnaposto mai usato
+inline int bi_self(obj*){return 0;}
+
 // END_BUILTIN: un built-in di builtin entra subito in theBuiltIn, uno di un modulo nativo nel
 // registro, come fabbrica chiamata al primo import
-inline int registraBuiltin(const char* modulo,const char* nome,fabbricaBuiltin f){
+inline int registraBuiltin(const char* modulo,bool metodo,const char* nome,fabbricaBuiltin f){
+  if (metodo) {
+	metodiNativi()[modulo].fabbriche.push_back({nome,f});
+	return 1;
+  }
   if (strcmp(modulo,"builtin")==0) return theBuiltIn->adx(theStringIntern.add(nome),theNil,f());
   moduliNativi()[modulo].push_back({nome,f});
   return 1;
@@ -1522,7 +1556,59 @@ public:
 	}
 	return s+") -- built-in>";
   }
+  // la chiamata di un metodo: come call/callPerNome, con il ricevente che il corpo vede come self
+  virtual void chiamaSu(obj* self,int cnt,interp& i,bool perNome)=0;
 };
+
+// un metodo built-in letto da un valore: il metodo e il suo ricevente. Si chiama come un
+// built-in (posizionale o per nome) e si stampa come il metodo
+class metodoLegato : public obj {
+  obj* ricevente;
+  cppFunc* metodo;
+public:
+  metodoLegato(obj* r,cppFunc* m):ricevente{r},metodo{m}{}
+  virtual void trace(Tracer& t) override {t(ricevente);t(metodo);}
+  virtual void call(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,false);}
+  virtual void callPerNome(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,true);}
+  virtual string print() const override {return metodo->print();}
+};
+
+// il metodo nome (internato) del tipo, nullptr se non c'e'. Alla prima ricerca di un tipo i
+// metodi si creano dalle fabbriche, a GC fermo, e si bloccano
+inline cppFunc* cercaMetodo(tabellaMetodi& t,int nome){
+  if (!t.pronta) {
+	GC::get().pause();
+	for (auto& [n,fabbrica] : t.fabbriche) {
+	  cppFunc* f=static_cast<cppFunc*>(fabbrica());
+	  f->lock();
+	  t.metodi[theStringIntern.add(n)]=f;
+	}
+	GC::get().resume();
+	t.pronta=true;
+  }
+  auto it=t.metodi.find(nome);
+  return it==t.metodi.end()?nullptr:it->second;
+}
+
+// a fine processo: i metodi creati si sbloccano, il registro torna come all'avvio
+inline void rilasciaMetodiNativi(){
+  for (auto& [tipo,t] : metodiNativi()) {
+	for (auto& [n,f] : t.metodi) f->unlock();
+	t.metodi.clear();
+	t.pronta=false;
+  }
+}
+
+// i metodi di str: la tabella si cerca una volta (il registro non cambia dopo l'avvio)
+obj* strObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["str"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("str: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void strObj::store(int,obj*){
+  throw domain_error("str: i metodi non si assegnano");
+}
 
 // il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
 // parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
@@ -1532,10 +1618,11 @@ class builtinArgs {
   interp& i;
   int base;                                    // indice del built-in sullo stack
   vector<obj*> val;                            // val[j] = valore del parametro j, gia' controllato
+  obj* self;                                   // il ricevente di un metodo, nullptr per un built-in
 public:
   builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
-              const vector<obj*>& tipi,const vector<obj*>& defs):
-    i(in),base{in.sp-cnt}{
+              const vector<obj*>& tipi,const vector<obj*>& defs,obj* ricevente=nullptr):
+    i(in),base{in.sp-cnt},self{ricevente}{
     int pnp=(int)nomi.size();
     if (perNome) {
       val=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
@@ -1554,6 +1641,7 @@ public:
 	}
   }
   obj* valore(int j) const {return val[j];}
+  obj* ricevente() const {return self;}
   // il risultato sostituisce il built-in e gli argomenti: resta un solo valore
   void ritorna(obj* r){
 	i.stack.resize(base+1);
@@ -1659,14 +1747,16 @@ inline optional<bool> biOptBool(obj* o){
       firma(_rit_,{BI_MAP(BI_FIRMA,_parms_)}); \
       GC::get().resume(); \
     } \
-    void call(int cnt,interp& i) override {esegui(i,cnt,false);} \
-    void callPerNome(int cnt,interp& i) override {esegui(i,cnt,true);} \
+    void call(int cnt,interp& i) override {esegui(i,cnt,false,nullptr);} \
+    void callPerNome(int cnt,interp& i) override {esegui(i,cnt,true,nullptr);} \
+    void chiamaSu(obj* r,int cnt,interp& i,bool perNome) override {esegui(i,cnt,perNome,r);} \
   private: \
-    void esegui(interp& i,int cnt,bool perNome){ \
-      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs); \
+    void esegui(interp& i,int cnt,bool perNome,obj* r){ \
+      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,r); \
       _esegui_; \
     } \
     _tipocorpo_ corpo(builtinArgs& args) { \
+      [[maybe_unused]] auto&& self=(bi_self)(args.ricevente()); /* fra parentesi: niente ADL */ \
       BI_MAP(BI_VAR,_parms_)
 
 #define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
@@ -1675,10 +1765,11 @@ inline optional<bool> biOptBool(obj* o){
   BI_CLASSE(_fn_,nullptr,_parms_,void,corpo(args);args.ritorna(theNil))
 
 #define END_BUILTIN(_fn_) } }; \
-  int add_builtin_##_fn_=registraBuiltin(bi_modulo,#_fn_,[]()->obj*{return new builtin_##_fn_();});
+  int add_builtin_##_fn_=registraBuiltin(bi_modulo,bi_metodi,#_fn_,[]()->obj*{return new builtin_##_fn_();});
 
 #define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
 #define RETURN_INT(_e_)    return new intObj(_e_)
+#define RETURN_STR(_e_)    return new strObj(_e_)
 #define RETURN_NIL         return theNil
 
 // legge o imposta il flag del check di tipo: senza argomento (o con nil) non cambia nulla, con
@@ -1689,18 +1780,110 @@ BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
   RETURN_BOOL(precedente);
 END_BUILTIN(typecheck)
 
-// l'indice 0-based della occ-esima occorrenza di find in source, contando anche quelle
-// sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca.
+// --- le stringhe come caratteri UTF-8: scritto a mano, senza locale ne' wchar_t, cosi' il
+// risultato e' lo stesso su ogni piattaforma
+
+// il carattere che inizia in s[i]: restituisce la sua lunghezza in byte e il code point in cp,
+// 0 se da li' non parte un carattere UTF-8 valido (continuazione isolata, sequenza troncata o
+// piu' lunga del necessario, surrogato, oltre U+10FFFF)
+static int utf8Carattere(const string& s,size_t i,char32_t& cp){
+  unsigned char c=s[i];
+  int n;
+  if (c<0x80)               {cp=c;return 1;}
+  else if ((c&0xE0)==0xC0)  {cp=c&0x1F;n=2;}
+  else if ((c&0xF0)==0xE0)  {cp=c&0x0F;n=3;}
+  else if ((c&0xF8)==0xF0)  {cp=c&0x07;n=4;}
+  else return 0;
+  if (i+n>s.size()) return 0;
+  for (int k=1;k<n;k++) {
+	unsigned char d=s[i+k];
+	if ((d&0xC0)!=0x80) return 0;
+	cp=(cp<<6)|(d&0x3F);
+  }
+  static const char32_t minimo[5]={0,0,0x80,0x800,0x10000};
+  if (cp<minimo[n] || cp>0x10FFFF || (cp>=0xD800 && cp<=0xDFFF)) return 0;
+  return n;
+}
+
+// il numero di caratteri di s; una stringa non valida fa fallire chi la usa
+static size_t utf8Conta(const string& s,const string& chi){
+  size_t n=0;
+  char32_t cp;
+  for (size_t i=0;i<s.size();n++) {
+	int l=utf8Carattere(s,i,cp);
+	if (l==0) throw domain_error(chi+": stringa UTF-8 non valida");
+	i+=l;
+  }
+  return n;
+}
+
+// l'offset in byte del carattere k (k = numero di caratteri: la fine della stringa); s e'
+// gia' stata validata, quindi basta saltare i byte di continuazione
+static size_t utf8Offset(const string& s,size_t k){
+  size_t i=0;
+  for (;i<s.size();i++) {
+	if (((unsigned char)s[i]&0xC0)==0x80) continue;
+	if (k==0) return i;
+	k--;
+  }
+  return i;
+}
+
+// il numero di caratteri nei primi b byte di una stringa valida
+static size_t utf8Caratteri(const string& s,size_t b){
+  size_t n=0;
+  for (size_t i=0;i<b;i++) if (((unsigned char)s[i]&0xC0)!=0x80) n++;
+  return n;
+}
+
+static void utf8Accoda(string& r,char32_t cp){
+  if (cp<0x80) r+=(char)cp;
+  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
+  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+}
+
+// maiuscole e minuscole: lettere ASCII e Latin-1 (U+00E0-U+00FE <-> U+00C0-U+00DE, tranne
+// U+00F7 e U+00D7 che non sono lettere); ogni altro carattere resta, anche ß e ÿ, che non hanno
+// il corrispondente nel Latin-1
+static char32_t latin1Maiuscola(char32_t c){
+  if (c>='a' && c<='z') return c-32;
+  if (c>=0xE0 && c<=0xFE && c!=0xF7) return c-32;
+  return c;
+}
+static char32_t latin1Minuscola(char32_t c){
+  if (c>='A' && c<='Z') return c+32;
+  if (c>=0xC0 && c<=0xDE && c!=0xD7) return c+32;
+  return c;
+}
+static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char32_t)){
+  utf8Conta(s,chi);
+  string r;
+  r.reserve(s.size());
+  char32_t cp;
+  for (size_t i=0;i<s.size();) {
+	i+=utf8Carattere(s,i,cp);
+	utf8Accoda(r,f(cp));
+  }
+  return r;
+}
+
+// l'indice 0-based, in caratteri, della occ-esima occorrenza di find in source, contando anche
+// quelle sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca. Si cerca in
+// byte e si converte: un find UTF-8 valido non combacia mai partendo da un byte di
+// continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
 static int cercaOccorrenza(const string& chi,const string& find,const string& source,
                            int occ,bool daFine){
   if (find.empty()) throw domain_error(chi+": find non puo' essere vuota");
   if (occ<1)        throw domain_error(chi+": occurrence deve essere >= 1");
+  utf8Conta(find,chi);
+  utf8Conta(source,chi);
   size_t p = daFine ? source.rfind(find) : source.find(find);
   for (int k=1; k<occ && p!=string::npos; ++k){
 	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
 	else        p = source.find(find,p+1);                    // +1: conta le sovrapposte
   }
-  return p==string::npos ? -1 : (int)p;
+  return p==string::npos ? -1 : (int)utf8Caratteri(source,p);
 }
 
 BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
@@ -1710,6 +1893,70 @@ END_BUILTIN(At)
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
   RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
 END_BUILTIN(RAt)
+
+// un argomento che conta caratteri non puo' essere negativo
+static void nonNegativo(const char* chi,const char* parametro,int v){
+  if (v<0) throw domain_error(string(chi)+": "+parametro+" negativo");
+}
+
+// --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
+
+NATIVE_METHODS(str)
+
+BUILTIN_FUNC(str, Left, (P_NOTINT(count)))
+  nonNegativo("Left","count",count);
+  size_t n=utf8Conta(self,"Left");
+  RETURN_STR(self.substr(0,utf8Offset(self,min((size_t)count,n))));
+END_BUILTIN(Left)
+
+BUILTIN_FUNC(str, Right, (P_NOTINT(count)))
+  nonNegativo("Right","count",count);
+  size_t n=utf8Conta(self,"Right");
+  RETURN_STR(self.substr(utf8Offset(self,n-min((size_t)count,n))));
+END_BUILTIN(Right)
+
+// count assente (o nil): fino alla fine; start oltre la fine: stringa vuota
+BUILTIN_FUNC(str, Substr, (P_NOTINT(start), P_INT(count)))
+  nonNegativo("Substr","start",start);
+  if (count) nonNegativo("Substr","count",*count);
+  size_t n=utf8Conta(self,"Substr");
+  size_t da=min((size_t)start,n);
+  size_t a=count?min(da+(size_t)*count,n):n;
+  size_t b=utf8Offset(self,da);
+  RETURN_STR(self.substr(b,utf8Offset(self,a)-b));
+END_BUILTIN(Substr)
+
+BUILTIN_FUNC(int, Len, ())
+  RETURN_INT((int)utf8Conta(self,"Len"));
+END_BUILTIN(Len)
+
+BUILTIN_FUNC(str, Upper, ())
+  RETURN_STR(utf8Converti(self,"Upper",latin1Maiuscola));
+END_BUILTIN(Upper)
+
+BUILTIN_FUNC(str, Lower, ())
+  RETURN_STR(utf8Converti(self,"Lower",latin1Minuscola));
+END_BUILTIN(Lower)
+
+// toglie ai due estremi spazi, tabulazioni, CR e LF (solo ASCII: si lavora sui byte)
+BUILTIN_FUNC(str, Trim, ())
+  utf8Conta(self,"Trim");
+  const char* spazi=" \t\r\n";
+  size_t a=self.find_first_not_of(spazi);
+  if (a==string::npos) RETURN_STR("");
+  RETURN_STR(self.substr(a,self.find_last_not_of(spazi)-a+1));
+END_BUILTIN(Trim)
+
+// At e RAt come metodi: il ricevente al posto di source
+BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("At",find,self,occurrence,false));
+END_BUILTIN(At)
+
+BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("RAt",find,self,occurrence,true));
+END_BUILTIN(RAt)
+
+END_NATIVE_METHODS
 
 // --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
 
@@ -3745,6 +3992,7 @@ void releaseSysObjs(){
   thePilaMethVars.liberaTutti();
   thePilaMethFuncVars.liberaTutti();
   theBuiltIn=nullptr;
+  rilasciaMetodiNativi();                                // i metodi built-in creati (NATIVE_METHODS)
   //
   c_1=nullptr;
   c_2=nullptr;

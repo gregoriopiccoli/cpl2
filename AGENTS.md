@@ -653,12 +653,43 @@ throws `named parameters are allowed only calling proc, func or methods`) and
 `pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are
 `typecheck(bool on)` (reads the check flag, or sets it to `on` and returns the previous value;
 `nil` is the same as no argument),
-`At(find,source,occurrence:=1)` and `RAt(...)` (0-based byte index of the occurrence, overlapping
+`At(find,source,occurrence:=1)` and `RAt(...)` (0-based **character** index — UTF-8, not bytes — of the occurrence, overlapping
 occurrences counted, `-1` when absent). Every built-in parameter name is an English word (it is
 part of the interface through named calls: `At("a", "casa", occurrence:=2)`); the error
 messages around it stay in Italian. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
 `test/at_err.cpl`.
+
+**Built-in methods** are built-ins registered for a **type** and called on a value:
+`s.Left(3)`. They are written with the same macros between `NATIVE_METHODS(str)` and
+`END_NATIVE_METHODS`, a namespace that redeclares `bi_modulo` (the type name), `bi_metodi=true`
+(so `END_BUILTIN` registers into `metodiNativi()`, type -> factories) and `bi_self`: in the body
+`self` is the receiver with its C++ type, read by `BI_SELF_<type>` (`const string&` for `str`;
+a new type needs its own `BI_SELF_*`). The body calls `(bi_self)(...)` in parentheses to stop
+ADL from finding the file-scope placeholder too. A type's factories run at the first lookup of
+one of its methods (`cercaMetodo`, GC paused), the `cppFunc`s stay locked until
+`releaseSysObjs` (`rilasciaMetodiNativi`). `strObj::load(name)` returns a new `metodoLegato`
+(receiver + `cppFunc`, both traced) whose `call`/`callPerNome` go to `cppFunc::chiamaSu`, so
+positional/named arguments, defaults, the always-on type check and the messages are those of
+the built-ins (bare method name: `Left: count negativo`); it prints as the method,
+`<func str str.Left(not int count) -- built-in>`, and is a value (`var any f := s.Left`). One
+allocation per method call: a `CALLX` pcode could avoid it if it ever shows in a profile.
+Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: i metodi non si assegnano`; a
+type with no methods (int, ...) keeps `load not implemented`.
+
+The methods of `str` are `Left(count)`, `Right(count)`, `Substr(start, int count)` (count
+absent or `nil`: to the end), `Len()`, `Upper()`, `Lower()`, `Trim()`, `At(find,
+occurrence:=1)`, `RAt(...)`. They count **UTF-8 characters**, 0-based, with a hand-written
+decoder (`utf8Carattere`/`utf8Conta`/`utf8Offset`, no locale, no `wchar_t`): an invalid string
+(receiver or `find`, also for the free `At`/`RAt`) is `<name>: stringa UTF-8 non valida`. A count
+past the end stops at the end, a start past the end gives `""`, a negative count/start is
+`<name>: <param> negativo`. `Upper`/`Lower` convert ASCII and Latin-1 letters (U+00E0–U+00FE <->
+U+00C0–U+00DE except ÷/×); `ß`, `ÿ` and everything else stay. `Trim` strips space, tab, CR, LF
+(cpl2 literals have **no escapes**: a tab in a literal is a real tab character). A string literal
+or a parenthesized expression can be the receiver (`ref ::= STR_CONST DOT ID`, `ref ::= LPAR
+expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alone is not a
+`ref`, so `"a"[0]` and `"a".x := 1` are still syntax errors. Fixtures: `test/str_methods.cpl`,
+`test/str_methods_err.cpl`.
 
 ## Checking `--jit` on Windows
 
