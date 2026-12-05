@@ -691,6 +691,43 @@ expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alo
 `ref`, so `"a"[0]` and `"a".x := 1` are still syntax errors. Fixtures: `test/str_methods.cpl`,
 `test/str_methods_err.cpl`.
 
+The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
+`Len()`, `Append(any value)` and `Insert(not int index, any value)` (procs: result `nil`; index
+`0..Len()`) and `Remove(not int index)` (func `any`: returns the removed element; index
+`0..Len()-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
+passed is `nil`, so `a.Append()` appends `nil`. Elements are **not** checked against the array's
+declared element type, not even with `--typecheck` (the array doesn't know it; `a[i] := x` doesn't
+check either). Arrays are visited live by `for each`, so an `Append` in the body lengthens the
+loop. `[1,2,3].Len()` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
+and **tuples** check the index (`indiceValido()`): valid from 0 to size-1, otherwise
+`array: index <i> fuori dai limiti` (`tuple: ...`), a normal runtime error; writing past the end
+does not grow the array (use `Append`). Fixtures: `test/index_bounds.cpl`,
+`test/index_bounds_err.cpl`. For these signatures the built-in macros
+gained the parameter kind `P_ANY(name)` (cpl2 type `any`, C++ `obj*`, accepts `nil`) and the
+result type `any` (`BUILTIN_FUNC(any, ...)`, `BI_RIT_any`). Fixtures: `test/array_methods.cpl`,
+`test/array_methods_err.cpl`.
+
+The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len()`, `Has(key)`,
+`Get(key, fallback)` (the value, or `fallback`/`nil` when the key is absent, no error),
+`Remove(key)` (returns the value; absent key: `Remove: <k>: key not found in dict`), `Keys()`
+(`array[str]`, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
+before `"9"`), `Values()` (`array[any]`, in `Keys()` order) and `Clear()`. The key goes through
+`print()` as in `d[k]`. The parameter is `fallback`, not `default`: the macros turn each
+parameter name into a C++ variable and `default` is reserved. `for each` on a dict keeps the
+hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len()` and
+`ToArray()` (`array[any]`, a copy); nothing changes a tuple's length. `{"a":1}.Len()` and
+`|1,2|.Len()` work (`ref ::= dict_const DOT ID`, `ref ::= tuple_const DOT ID`). For these the
+macros gained `P_NOTANY(name)` (any value but `nil`) and the result types `array_any`/
+`array_str` (`BUILTIN_FUNC(array_str, Keys, ())`: there is no bare `array` type in cpl2).
+Fixtures: `test/dict_methods.cpl`, `test/tuple_methods.cpl`, `test/dict_methods_err.cpl`.
+
+The type `any`/`?` **is `theNil`** at runtime, so every place that prints a type as a component
+goes through `stampaTipo(t)` (`any` for `theNil`, else `t->print()`): `array[...]`, `dict[...]`
+(it used to print `array[...]`), tuples, unions, `not`, func types, `with` bases, the signatures
+of pcode procs/funcs/methods (parameters and result) and of built-ins, and the type-check
+messages. Any new place that prints a type must use it. A bare alias still prints `nil`
+(`type any a` then `? a`): the value is `theNil` itself. Fixture: `test/type_print.cpl`.
+
 ## Checking `--jit` on Windows
 
 Only the `--jit` code is meant to be portable; it is verified by hand on a Windows machine with

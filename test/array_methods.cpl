@@ -1,0 +1,58 @@
+/*
+
+   I metodi di array: Len, Append, Insert, Remove. Indici da 0; Append e Insert
+   restituiscono nil, Remove l'elemento tolto. Gli elementi non si controllano
+   rispetto al tipo dichiarato dell'array (come a[i] := x). Gli errori sono in
+   array_methods_err.cpl. L'atteso e' array_methods.out.
+
+*/
+
+-- Len
+var array[int] a := [1,2,3]
+? a.Len()
+var array[int] e := []
+? e.Len()
+
+-- Append, anche nil e un valore di altro tipo; l'array e' condiviso
+var array[int] b := [1,2]
+b.Append(3)
+? b
+var array[int] c := b
+c.Append(4)
+? b
+var array[str] s := ["a"]
+s.Append("b")
+s.Append(nil)
+? s
+? s.Len()
+var array[int] x := [1]
+x.Append("x")
+? x
+
+-- Insert in testa, in mezzo, in fondo
+var array[int] d := [2,4]
+d.Insert(0,1)
+d.Insert(2,3)
+d.Insert(4,5)
+? d
+
+-- Remove restituisce l'elemento
+var array[int] r := [1,2,3]
+? r.Remove(1)
+? r
+? r.Remove(0) + r.Remove(0)
+? r.Len()
+
+-- parametri per nome, risultato nil di Append, letterale come ricevente
+var array[int] n := [1]
+n.Insert(value:=0, index:=0)
+? n
+? n.Append(2)
+? [1,2,3].Len()
+? ["a","bb"].Remove(1).Len()
+
+-- le firme
+? e.Len
+? e.Append
+? e.Insert
+? e.Remove

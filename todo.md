@@ -1,5 +1,8 @@
 DA FARE: (15)
 
+16. fare metodi di date: Year(),Month(),Day()
+17. fare metodi di dizionari: Len, Has
+18. fare clocktime e datetime
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità

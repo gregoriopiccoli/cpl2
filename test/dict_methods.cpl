@@ -1,0 +1,62 @@
+/*
+
+   I metodi di dict: Len, Has, Get, Remove, Keys, Values, Clear. La chiave e' la forma
+   stampata (come in d[k]); Keys e Values sono in ordine di chiave, byte per byte, quindi
+   l'output e' stabile. Gli errori sono in dict_methods_err.cpl. L'atteso e'
+   dict_methods.out.
+
+*/
+
+var dict[int] d := {"b":2,"c":3,"a":1}
+
+-- Len, Has, chiave non stringa
+? d.Len()
+? d.Has("a")
+? d.Has("z")
+var dict[int] e := {}
+e[1] := 5
+? e.Has("1")
+? e.Has(1)
+
+-- Get con e senza fallback
+? d.Get("a", 0)
+? d.Get("z", 0)
+? d.Get("z")
+? d.Len()
+
+-- Keys e Values ordinati, copie indipendenti
+? d.Keys()
+? d.Values()
+var dict[int] n := {}
+n[9] := 1
+n[10] := 2
+? n.Keys()
+var array[str] k := d.Keys()
+k.Append("z")
+? d.Len()
+
+-- Remove restituisce il valore
+? d.Remove("a")
+? d.Keys()
+
+-- Clear dentro un for each: le chiavi tolte non vengono visitate
+var dict[int] f := {"x":1,"y":2,"z":3}
+var int visite := 0
+var int v
+for each v in f
+  visite := visite + 1
+  f.Clear()
+end
+? visite
+? f.Len()
+
+-- letterale come ricevente, le firme
+? {"a":1,"b":2}.Len()
+? {"q":1,"p":2}.Keys()
+? d.Len
+? d.Has
+? d.Get
+? d.Remove
+? d.Keys
+? d.Values
+? d.Clear

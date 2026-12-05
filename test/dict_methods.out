@@ -1,0 +1,26 @@
+3
+true
+false
+true
+true
+1
+0
+nil
+3
+[a,b,c]
+[1,2,3]
+[10,9]
+3
+1
+[b,c]
+1
+0
+2
+[p,q]
+<func int dict.Len() -- built-in>
+<func bool dict.Has(not any key) -- built-in>
+<func any dict.Get(not any key, any fallback) -- built-in>
+<func any dict.Remove(not any key) -- built-in>
+<func array[str] dict.Keys() -- built-in>
+<func array[any] dict.Values() -- built-in>
+<proc dict.Clear() -- built-in>

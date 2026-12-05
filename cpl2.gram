@@ -469,9 +469,12 @@ ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);}
 ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
 ref ::= AT ID(value).                             {emit_s(P_LOADREF,value);dispose(&value);}
-// un letterale stringa o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3)
+// un letterale (stringa, array, dict, tupla) o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3), [1,2].Len()
 ref ::= STR_CONST(c) DOT ID(value).               {emit_s(P_STR_CONST,c);emit_s(P_LOADX,value);dispose(&c);dispose(&value);}
 ref ::= LPAR expr RPAR DOT ID(value).             {emit_s(P_LOADX,value);dispose(&value);}
+ref ::= array_const DOT ID(value).                {emit_s(P_LOADX,value);dispose(&value);}   // [1,2,3].Len()
+ref ::= dict_const DOT ID(value).                 {emit_s(P_LOADX,value);dispose(&value);}   // {"a":1}.Len()
+ref ::= tuple_const DOT ID(value).                {emit_s(P_LOADX,value);dispose(&value);}   // |1,2|.Len()
 ref ::= ref DOT ID(value).                        {emit_s(P_LOADX,value);dispose(&value);}
 ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}
 ref ::= ref LPAR par_list(N) RPAR.                {emit_i(P_CALL,N);}

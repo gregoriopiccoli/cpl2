@@ -316,6 +316,12 @@ double intObj::to_float(const obj* o,const char* msg) const {
 
 // --- i tipi composti
 
+// la stampa di un tipo dentro un tipo composto o una firma: il tipo any (?) e' theNil a runtime,
+// quindi stamperebbe nil; qui si sa che e' un tipo e si scrive any. Il valore nil resta nil.
+inline string stampaTipo(const obj* t){
+  return t==(const obj*)theNil.get()?"any":t->print();
+}
+
 class arrayType : public obj {
 	obj* atype;
 public:
@@ -323,7 +329,7 @@ public:
     //
     arrayType(obj* t){atype=t;};
     const obj* elem() const {return atype;}                    // il tipo degli elementi, per is
-    virtual string print() const override {string r="array["+atype->print()+"]";return r;}	
+    virtual string print() const override {string r="array["+stampaTipo(atype)+"]";return r;}	
 };
 
 class dictType : public obj {
@@ -333,7 +339,7 @@ public:
     //
     dictType(obj* t){dtype=t;};
     const obj* elem() const {return dtype;}                    // il tipo dei valori, per is
-    virtual string print() const override {string r="array["+dtype->print()+"]";return r;}	
+    virtual string print() const override {string r="dict["+stampaTipo(dtype)+"]";return r;}	
 };
 
 class tupleType : public obj {
@@ -348,7 +354,7 @@ public:
     virtual string print() const override {
 		string r="tuple[";
 		int p=1;
-		for(obj* t:types) {r+=(p==1?"":",")+t->print();p=0;}
+		for(obj* t:types) {r+=(p==1?"":",")+stampaTipo(t);p=0;}
 		r+="]";
 		return r;
 	  }
@@ -366,7 +372,7 @@ public:
     virtual string print() const override {
 		string r="";
 		int p=1;
-		for(obj* t:altTypes) {r+=(p==1?"":"|")+t->print();p=0;}
+		for(obj* t:altTypes) {r+=(p==1?"":"|")+stampaTipo(t);p=0;}
 		return r;
 	  }
 };
@@ -381,7 +387,7 @@ public:
     //
     explicit notType(obj* bt){ty=bt;}
     obj* inter() const {return ty;}                            // il tipo base avvolto dal NOT
-    virtual string print() const override {return "not "+ty->print();}
+    virtual string print() const override {return "not "+stampaTipo(ty);}
 };
 
 // un tipo con with: il tipo base (gia' eventualmente notType) e l'intervallo di p-code del
@@ -398,7 +404,7 @@ public:
     //
     withType(obj* b,int s,int e,pcodeProgram* p,contextObj* m):base{b},start{s},end{e},prg{p},modulo{m}{}
     obj* tipoBase() const {return base;}
-    virtual string print() const override {return base->print()+" with(...)";}
+    virtual string print() const override {return stampaTipo(base)+" with(...)";}
     // definita dopo la classe interp: esegue il predicato e dice se il valore lo passa
     bool valuta(interp& i,const obj* valore) const;
 };
@@ -414,7 +420,7 @@ public:
     virtual string print() const override {
 		string r="(";
 		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+t->print();p=0;}
+		for(obj* t:prmTypes) {r+=(p==1?"":", ")+stampaTipo(t);p=0;}
 		r+=")";
 		return r;
 	  }
@@ -431,15 +437,23 @@ public:
     virtual void addPrmType(obj* t){prmTypes.push_back(t);}
     virtual void setRetType(obj* t){retType=t;}
     virtual string print() const override {
-		string r="("+retType->print()+":";
+		string r="("+stampaTipo(retType)+":";
 		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+t->print();p=0;}
+		for(obj* t:prmTypes) {r+=(p==1?"":", ")+stampaTipo(t);p=0;}
 		r+=")";
 		return r;
 	  }
 };
 
 // --- gli array, le tuple e i dizionari
+
+// l'indice di a[i] per array e tuple: da 0 al numero di elementi meno uno, altrimenti errore a
+// runtime (prima si leggeva o scriveva fuori dal vettore: crash o memoria corrotta)
+inline size_t indiceValido(const vector<obj*>& a,int i,const char* chi){
+  if (i<0 || (size_t)i>=a.size())
+	throw domain_error(string(chi)+": index "+to_string(i)+" fuori dai limiti");
+  return (size_t)i;
+}
 
 class arrayObj: public obj {
 	vector<obj*> a;
@@ -452,17 +466,21 @@ public:
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr) 
-	      return a[pos->value];
+	      return a[indiceValido(a,pos->value,"array")];
 	    throw domain_error("slicing an array with a non integer index");
 	  };
+  // la scrittura non allunga: un indice oltre la fine e' un errore come in lettura (c'e' Append)
   virtual void storeslice(obj* idx,obj* value) override {
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[pos->value]=value;
+		  a[indiceValido(a,pos->value,"array")]=value;
 		} else {
 	      throw domain_error("storing in an array with a non integer index");
 	    }
 	  };
+  // i metodi del tipo array (NATIVE_METHODS(array)): load da' il metodo legato
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   virtual obj* append(obj* v){a.push_back(v);return v;};
   virtual obj* remove(int pos){obj* v=a[pos];a.erase(a.begin()+pos);return v;};
   virtual obj* insert(int pos,obj* v){a.insert(a.begin()+pos,v);return v;};
@@ -499,18 +517,21 @@ public:
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr)
-	      return a[pos->value];
+	      return a[indiceValido(a,pos->value,"tuple")];
 	    throw domain_error("slicing a tuple with a non integer index");
 	  };
   virtual void storeslice(obj* idx,obj* value) override {
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[pos->value]=value;
+		  a[indiceValido(a,pos->value,"tuple")]=value;
 		} else {
 	      throw domain_error("storing in a tuple with a non integer index");
 	    }
 	  };
   void setelem(int idx,obj* value){a[idx]=value;}
+  // i metodi del tipo tuple (NATIVE_METHODS(tuple))
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   int size() const {return a.size();}
   obj* elem(int idx) const {return a[idx];}
   const vector<obj*>& elementi() const {return a;}           // gli elementi in sola lettura, per is
@@ -555,6 +576,12 @@ public:
   // per il for each: le chiavi nell'ordine (non specificato) della hash map, e la ricerca che non inserisce
   void chiavi(vector<string>& k) const {k.reserve(map.size());for(const auto& [key,o]:map) k.push_back(key);}
   obj* trova(const string& key) const {auto ff=map.find(key);return ff==map.end()?nullptr:ff->second;}
+  // per i metodi di dict
+  size_t len() const {return map.size();}
+  bool cancella(const string& key){return map.erase(key)>0;}
+  void svuota(){map.clear();}
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   const ankerl::unordered_dense::map<string,obj*>& elementi() const {return map;} // chiavi e valori in sola lettura, per is
 };
 
@@ -895,7 +922,7 @@ public:
   }
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
 	if (!tipoCompatibile(tipo,valore,interpCorrente)) {
-	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+tipo->print();
+	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+stampaTipo(tipo);
 	  throw domain_error(err);
 	}
   }
@@ -954,7 +981,7 @@ public:
 	string s="";
 	for(int i=0;i<dimensione();i++)
 	  if (valori[i]!=theUninit)                           // gli slot non ancora dichiarati non ci sono
-		s+=","+tipi[i]->print()+" "+theStringIntern.get(forma->nomi[i])+" ("+valori[i]->print()+")";
+		s+=","+stampaTipo(tipi[i])+" "+theStringIntern.get(forma->nomi[i])+" ("+valori[i]->print()+")";
 	return s;
   }
   virtual string print() const override {return "container "+printNomi();}
@@ -1483,6 +1510,9 @@ static const bool bi_metodi=false;
 // metodiNativi) e bi_self, che nel corpo da' il ricevente col suo tipo C++: per ogni tipo con
 // metodi serve una BI_SELF_<tipo>, come BI_VAL_* per i parametri
 #define BI_SELF_str(_o_) static_cast<const strObj*>(_o_)->value
+#define BI_SELF_array(_o_) static_cast<arrayObj*>(_o_)
+#define BI_SELF_dict(_o_)  static_cast<dictObj*>(_o_)
+#define BI_SELF_tuple(_o_) static_cast<tupleObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -1544,11 +1574,11 @@ public:
 	for (obj* o:defs) t(o);
   }
   virtual string print() const override {
-	string s=ritorno?"<func "+ritorno->print()+" ":"<proc ";
+	string s=ritorno?"<func "+stampaTipo(ritorno)+" ":"<proc ";
 	s+=modulo+"."+name+"(";
 	for (size_t j=0;j<nomi.size();j++) {
 	  if (j) s+=", ";
-	  s+=tipi[j]->print()+" "+theStringIntern.get(nomi[j]);
+	  s+=stampaTipo(tipi[j])+" "+theStringIntern.get(nomi[j]);
 	  if (defs[j]) {
 		const strObj* so=dynamic_cast<const strObj*>(defs[j]);
 		s+=":="+(so?"\""+so->value+"\"":defs[j]->print());  // il default come letterale cpl2
@@ -1610,6 +1640,37 @@ void strObj::store(int,obj*){
   throw domain_error("str: i metodi non si assegnano");
 }
 
+// i metodi di array, come per str
+obj* arrayObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["array"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("array: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void arrayObj::store(int,obj*){
+  throw domain_error("array: i metodi non si assegnano");
+}
+
+// i metodi di dict e di tuple, come per array
+obj* dictObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["dict"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("dict: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void dictObj::store(int,obj*){
+  throw domain_error("dict: i metodi non si assegnano");
+}
+obj* tupleObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["tuple"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("tuple: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void tupleObj::store(int,obj*){
+  throw domain_error("tuple: i metodi non si assegnano");
+}
+
 // il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
 // parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
 // anche senza --typecheck: il corpo C++ ha bisogno del tipo giusto) e mette il risultato al
@@ -1636,7 +1697,7 @@ public:
 	  v=adattaTipo(tipi[j],v);
 	  if (!tipoCompatibile(tipi[j],v,interpCorrente))   // il messaggio di checkTipoLento, col built-in davanti
 		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": il valore "+v->print()+
-		                   " non e' compatibile con il tipo "+tipi[j]->print());
+		                   " non e' compatibile con il tipo "+stampaTipo(tipi[j]));
 	  val[j]=v;
 	}
   }
@@ -1687,6 +1748,8 @@ inline optional<bool> biOptBool(obj* o){
 #define P_NOTINT_DEF(_n_,_d_)  (_n_, bi_notint,  _d_)
 #define P_NOTSTR_DEF(_n_,_d_)  (_n_, bi_notstr,  _d_)
 #define P_NOTBOOL_DEF(_n_,_d_) (_n_, bi_notbool, _d_)
+#define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
+#define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
 
 // per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
 #define BI_TIPO_bi_int      theIntType.get()
@@ -1695,23 +1758,33 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notint   new notType(theIntType.get())
 #define BI_TIPO_bi_notstr   new notType(theStrType.get())
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
+#define BI_TIPO_bi_any      theNil.get()
+#define BI_TIPO_bi_notany   new notType(theNil.get())
 #define BI_CTIPO_bi_int     optional<int>
 #define BI_CTIPO_bi_str     optional<string>
 #define BI_CTIPO_bi_bool    optional<bool>
 #define BI_CTIPO_bi_notint  int
 #define BI_CTIPO_bi_notstr  const string&
 #define BI_CTIPO_bi_notbool bool
+#define BI_CTIPO_bi_any     obj*
+#define BI_CTIPO_bi_notany  obj*
 #define BI_VAL_bi_int(_o_)     biOptInt(_o_)
 #define BI_VAL_bi_str(_o_)     biOptStr(_o_)
 #define BI_VAL_bi_bool(_o_)    biOptBool(_o_)
 #define BI_VAL_bi_notint(_o_)  static_cast<intObj*>(_o_)->value
 #define BI_VAL_bi_notstr(_o_)  static_cast<strObj*>(_o_)->value
 #define BI_VAL_bi_notbool(_o_) static_cast<boolObj*>(_o_)->value
+#define BI_VAL_bi_any(_o_)     (_o_)
+#define BI_VAL_bi_notany(_o_)  (_o_)
 // il tipo di ritorno di BUILTIN_FUNC
 #define BI_RIT_int  theIntType.get()
 #define BI_RIT_str  theStrType.get()
 #define BI_RIT_bool theBoolType.get()
 #define BI_RIT_date theDateType.get()
+#define BI_RIT_any  theNil.get()
+// gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
+#define BI_RIT_array_any new arrayType(theNil.get())
+#define BI_RIT_array_str new arrayType(theStrType.get())
 
 // percorrere la lista dei parametri: m(j,terna) per ogni terna, j = posizione
 #define BI_ESPANDI(...) __VA_ARGS__
@@ -1958,6 +2031,105 @@ END_BUILTIN(RAt)
 
 END_NATIVE_METHODS
 
+// --- i metodi di array: a.Append(x); indici da 0, gli elementi non si controllano rispetto al
+// tipo dichiarato dell'array (come a[i] := x: l'array non lo conosce)
+
+NATIVE_METHODS(array)
+
+BUILTIN_FUNC(int, Len, ())
+  RETURN_INT(self->len());
+END_BUILTIN(Len)
+
+BUILTIN_PROC(Append, (P_ANY(value)))
+  self->append(value);
+END_BUILTIN(Append)
+
+// index da 0 a Len(): Len() aggiunge in fondo
+BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
+  if (index<0 || index>self->len()) throw domain_error("Insert: index fuori dai limiti");
+  self->insert(index,value);
+END_BUILTIN(Insert)
+
+// toglie l'elemento e lo restituisce
+BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
+  if (index<0 || index>=self->len()) throw domain_error("Remove: index fuori dai limiti");
+  return self->remove(index);
+END_BUILTIN(Remove)
+
+END_NATIVE_METHODS
+
+// --- i metodi di dict: la chiave e' la forma stampata, come in d[k]; Keys e Values in ordine di
+// chiave (std::string, byte per byte, senza locale). I valori non si controllano rispetto al
+// tipo dichiarato del dict, che il dict non conosce
+
+// le chiavi ordinate
+static vector<string> chiaviOrdinate(const dictObj* d){
+  vector<string> k;
+  d->chiavi(k);
+  sort(k.begin(),k.end());
+  return k;
+}
+
+NATIVE_METHODS(dict)
+
+BUILTIN_FUNC(int, Len, ())
+  RETURN_INT((int)self->len());
+END_BUILTIN(Len)
+
+BUILTIN_FUNC(bool, Has, (P_NOTANY(key)))
+  RETURN_BOOL(self->trova(key->print())!=nullptr);
+END_BUILTIN(Has)
+
+// fallback e non default: il nome diventa una variabile C++, e default e' riservata
+BUILTIN_FUNC(any, Get, (P_NOTANY(key), P_ANY(fallback)))
+  obj* v=self->trova(key->print());
+  return v!=nullptr?v:fallback;
+END_BUILTIN(Get)
+
+BUILTIN_FUNC(any, Remove, (P_NOTANY(key)))
+  string k=key->print();
+  obj* v=self->trova(k);
+  if (v==nullptr) throw domain_error("Remove: "+k+": key not found in dict");
+  self->cancella(k);
+  return v;
+END_BUILTIN(Remove)
+
+BUILTIN_FUNC(array_str, Keys, ())
+  vector<string> k=chiaviOrdinate(self);
+  arrayObj* r=new arrayObj();
+  for (const string& c:k) r->append(new strObj(c));
+  return r;
+END_BUILTIN(Keys)
+
+BUILTIN_FUNC(array_any, Values, ())
+  vector<string> k=chiaviOrdinate(self);
+  arrayObj* r=new arrayObj();
+  for (const string& c:k) r->append(self->trova(c));
+  return r;
+END_BUILTIN(Values)
+
+BUILTIN_PROC(Clear, ())
+  self->svuota();
+END_BUILTIN(Clear)
+
+END_NATIVE_METHODS
+
+// --- i metodi di tuple: la lunghezza fa parte del tipo, quindi nessun metodo la cambia
+
+NATIVE_METHODS(tuple)
+
+BUILTIN_FUNC(int, Len, ())
+  RETURN_INT(self->size());
+END_BUILTIN(Len)
+
+BUILTIN_FUNC(array_any, ToArray, ())
+  arrayObj* r=new arrayObj();
+  for (obj* o:self->elementi()) r->append(o);
+  return r;
+END_BUILTIN(ToArray)
+
+END_NATIVE_METHODS
+
 // --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
 
 // l'istante da cui conta Milliseconds: l'avvio del processo (inizializzazione statica)
@@ -2048,7 +2220,7 @@ public:
   virtual string print() const override {
 	string s="";
 	for(int i=0;i<dimensione();i++){
-		s+=(i!=0?", ":"")+tipoSlot(i)->print()+" "+theStringIntern.get(nomeSlot(i));
+		s+=(i!=0?", ":"")+stampaTipo(tipoSlot(i))+" "+theStringIntern.get(nomeSlot(i));
 	}
 	return s;
   }
@@ -2148,7 +2320,7 @@ public:
   virtual void trace(Tracer& t) override {t(result_type);procObj::trace(t);}
   //
   virtual  string getName()const override {return ctx->getName()+"."+theStringIntern.get(name);}
-  virtual string print() const override {return "<func "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
+  virtual string print() const override {return "<func "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars()override {
 	funcVars* r=thePilaFuncVars.prendi();
 	if (r!=nullptr) {r->recycle(ctx,result_type,risultatoAdattabile);return r;}
@@ -2454,7 +2626,7 @@ public:
 class unboundMethFuncObj: public funcObj {
 public:
   explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
-  virtual string print() const {return "<unbound methf "+result_type->print()+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
+  virtual string print() const {return "<unbound methf "+stampaTipo(result_type)+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
 
@@ -2490,7 +2662,7 @@ public:
   //
   explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
-  virtual string print() const override {return "<methf "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
+  virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
 	methFuncVars* r=thePilaMethFuncVars.prendi();
 	if (r!=nullptr) {r->recycle(inst,ctx,result_type,risultatoAdattabile);return r;}

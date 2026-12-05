@@ -1,0 +1,25 @@
+/*
+
+   Lettura e scrittura per indice di array e tuple: indici da 0 al numero di elementi
+   meno uno. Qui i casi validi (primo e ultimo elemento); gli indici fuori dai limiti
+   sono errori a runtime, in index_bounds_err.cpl. L'atteso e' index_bounds.out.
+
+*/
+
+var array[int] a := [10,20,30]
+? a[0]
+? a[2]
+a[0] := 11
+a[2] := 33
+? a
+? a[a.Len()-1]
+
+var tuple[int,str] t := |1,"uno"|
+? t[0]
+? t[1]
+t[1] := "UNO"
+? t
+
+var array[int] b := []
+b.Append(7)
+? b[0]
