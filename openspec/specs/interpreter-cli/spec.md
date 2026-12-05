@@ -11,12 +11,7 @@ caricare.
 
 ### Requirement: Selezione del file da eseguire
 L'interprete SHALL eseguire il p-code derivato dal percorso indicato come unico percorso
-della command line, e SHALL misurarlo quando l'opzione di misura e' presente. Le opzioni
-possono comparire prima o dopo il percorso e non sono contate come percorsi. Senza percorsi,
-con piu' di un percorso, o quando l'opzione di misura e' presente senza percorsi,
-l'interprete SHALL produrre le istruzioni d'uso su stderr e terminare con codice di uscita
-1, senza eseguire ne' misurare alcun programma, a meno che l'opzione di help sia presente: in
-quel caso vale il requisito sull'opzione di help.
+della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Esecuzione del file indicato
 - **WHEN** l'utente esegue `./interpreter fib.pcd` e `fib.pcd` e' un p-code valido
@@ -49,6 +44,32 @@ quel caso vale il requisito sull'opzione di help.
 #### Scenario: Flag scritto con due trattini
 - **WHEN** l'utente esegue `./interpreter --bench fib.pcd`
 - **THEN** l'interprete riconosce `--bench` come opzione e misura `fib.pcd`
+
+### Requirement: Le opzioni non contano come percorsi
+Le opzioni SHALL poter comparire prima o dopo il percorso, con lo stesso effetto, e SHALL NOT
+essere contate come percorsi.
+
+#### Scenario: opzione dopo il percorso
+- **WHEN** l'utente esegue `./interpreter x.pcd -c` e `x.pcd` e' un p-code valido
+- **THEN** l'interprete esegue `x.pcd` con il check di tipo acceso, come con `./interpreter -c x.pcd`
+
+#### Scenario: opzione che non e' un percorso
+- **WHEN** l'utente esegue `./interpreter x.pcd -g`
+- **THEN** l'interprete esegue `x.pcd` e poi stampa il report del GC, senza segnalare due percorsi
+
+### Requirement: Senza un solo percorso l'interprete non esegue niente
+Senza percorsi, con piu' di un percorso, o con l'opzione di misura senza percorsi, l'interprete
+SHALL produrre le istruzioni d'uso su stderr e terminare con codice di uscita 1, senza eseguire
+ne' misurare alcun programma, a meno che sia presente l'opzione di help: in quel caso vale il
+requisito sull'opzione di help.
+
+#### Scenario: solo un'opzione
+- **WHEN** l'utente esegue `./interpreter -c`
+- **THEN** l'interprete stampa le istruzioni d'uso su stderr, non esegue nessun programma e termina con codice di uscita 1
+
+#### Scenario: help con due percorsi
+- **WHEN** l'utente esegue `./interpreter -h primo.pcd fib.pcd`
+- **THEN** l'interprete stampa le istruzioni d'uso su stdout e termina con codice di uscita 0, senza eseguire nessun programma
 
 ### Requirement: Le istruzioni d'uso elencano le opzioni dichiarate
 Le istruzioni d'uso dell'interprete SHALL riportare, per ogni opzione che l'interprete
@@ -205,9 +226,7 @@ riconoscimento: ogni argomento successivo a `--` e' un percorso. `-` da solo non
 ### Requirement: Derivazione del percorso da caricare
 Il percorso caricato SHALL essere derivato dal nome di base del solo percorso indicato: se il
 nome di base non contiene alcun punto, ad esso SHALL essere accodato `.pcd`; se ne contiene
-uno, il percorso indicato SHALL essere usato invariato. Il punto SHALL essere cercato
-solo nel nome di base, mai nella directory, e la directory indicata SHALL essere
-conservata. Per l'esecuzione normale, l'interprete SHALL utilizzare la stessa regola di derivazione del percorso (`pcodePathFor`) e SHALL caricare/eseguire il file derivato usando il meccanismo di esecuzione del p-code (come `runPcd`), assicurando il corretto funzionamento dei comandi come `./interpreter q` anche quando il file `q.pcd` si trova accanto al sorgente.
+uno, il percorso indicato SHALL essere usato invariato.
 
 #### Scenario: Nome senza estensione
 - **WHEN** l'utente esegue `./interpreter fib` e il file `fib.pcd` esiste
@@ -233,11 +252,48 @@ conservata. Per l'esecuzione normale, l'interprete SHALL utilizzare la stessa re
 - **WHEN** l'utente esegue `./interpreter q` e il file `q.pcd` esiste nella directory corrente
 - **THEN** l'interprete lo carica ed esegue correttamente
 
+#### Scenario: estensione qualunque usata invariata
+- **WHEN** l'utente esegue `./interpreter y.txt` e `y.txt` non esiste
+- **THEN** su stderr compare `cannot open p-code file: y.txt`, senza cercare `y.pcd`, e il codice di uscita e' 1
+
+#### Scenario: nome di base corto con estensione
+- **WHEN** l'utente esegue `./interpreter x.pc` e `x.pc` contiene un p-code valido
+- **THEN** l'interprete carica ed esegue `x.pc`
+
+#### Scenario: file con il nome di un modulo nativo
+- **WHEN** l'utente esegue `./interpreter time.pcd` e `time.pcd` e' un programma che stampa `sono il file`
+- **THEN** l'interprete esegue il file e stampa `sono il file`, invece di caricare il modulo nativo `time`
+
+### Requirement: Il punto si cerca solo nel nome di base
+Per decidere se accodare `.pcd`, il punto SHALL essere cercato solo nel nome di base, mai nella
+directory, e la directory indicata SHALL essere conservata.
+
+#### Scenario: directory con un punto e nome senza
+- **WHEN** l'utente esegue `./interpreter a.b/c/x` e il file `a.b/c/x.pcd` esiste
+- **THEN** l'interprete carica ed esegue `a.b/c/x.pcd`
+
+#### Scenario: directory relativa esplicita
+- **WHEN** l'utente esegue `./interpreter ./x` e il file `x.pcd` esiste nella directory corrente
+- **THEN** l'interprete carica ed esegue `./x.pcd`
+
+### Requirement: Esecuzione e misura usano la stessa derivazione
+L'esecuzione normale e la misura SHALL caricare il file con la stessa regola di derivazione del
+percorso, e un file che non si apre SHALL essere segnalato con il percorso derivato.
+
+#### Scenario: misura di un nome senza estensione
+- **WHEN** l'utente esegue `./interpreter -b x` e il file `x.pcd` esiste
+- **THEN** l'interprete misura `x.pcd`
+
+#### Scenario: file derivato assente
+- **WHEN** l'utente esegue `./interpreter manca` e `manca.pcd` non esiste
+- **THEN** su stderr compare `cannot open p-code file: manca.pcd` e il codice di uscita e' 1
+
 ### Requirement: Diagnostica e codice di uscita per un file non caricabile
 Se il file derivato non puo' essere aperto, non e' un p-code compilato, oppure contiene
-errori di compilazione, l'interprete SHALL riportare la condizione su stderr identificando
-il percorso del file, SHALL NOT eseguire il programma e SHALL terminare con codice di uscita
-1. Tali diagnostiche SHALL NOT essere scritte sullo standard output.
+errori di compilazione o e' incompleto, anche quando ha solo l'intestazione, l'interprete SHALL
+riportare la condizione su stderr identificando il percorso del file, SHALL NOT eseguire il
+programma e SHALL terminare con codice di uscita 1. Tali diagnostiche SHALL NOT essere scritte
+sullo standard output, che senza `--gc` SHALL restare vuoto.
 
 #### Scenario: File inesistente
 - **WHEN** l'utente esegue `./interpreter non_esiste`
@@ -254,6 +310,14 @@ il percorso del file, SHALL NOT eseguire il programma e SHALL terminare con codi
 #### Scenario: L'output del programma resta su stdout
 - **WHEN** un p-code valido viene eseguito con successo e il programma stampa qualcosa
 - **THEN** l'output del programma compare sullo standard output, non viene dirottato e non viene mescolato alle diagnostiche
+
+#### Scenario: P-code incompleto con costanti
+- **WHEN** l'utente esegue `./interpreter t.pcd`, dove `t.pcd` contiene costanti intere e stringa ma non termina con `PCODEEND`
+- **THEN** su stderr compare `t.pcd has errors!`, lo standard output e' vuoto (nessun report del GC) e il codice di uscita e' 1
+
+#### Scenario: P-code con la sola intestazione
+- **WHEN** l'utente esegue `./interpreter h.pcd`, dove `h.pcd` contiene solo la riga di intestazione, con o senza a capo finale
+- **THEN** su stderr compare `h.pcd has errors!`, l'interprete non termina in modo anomalo e il codice di uscita e' 1
 
 ### Requirement: Codice di uscita in caso di esecuzione
 Quando il file caricato e' un p-code valido e il programma arriva in fondo, l'interprete
@@ -314,9 +378,9 @@ descritta nel requisito sulla derivazione.
 ### Requirement: Esito del caricamento in modalita' bench
 In modalita' bench il codice di uscita SHALL dipendere dal caricamento del file e non
 dalla misura: se il file e' caricabile l'interprete esegue la misura e termina con codice
-0, se non e' caricabile SHALL riportare su stderr la stessa diagnostica della modalita'
-normale, nominando il percorso derivato, SHALL NOT eseguire alcuna misura e SHALL terminare
-con codice di uscita 1.
+0, se non e' caricabile SHALL riportare su stderr, una volta sola, la stessa diagnostica della
+modalita' normale, nominando il percorso derivato, SHALL NOT eseguire alcuna misura e SHALL
+terminare con codice di uscita 1.
 
 #### Scenario: File inesistente
 - **WHEN** l'utente esegue `./interpreter -b non_esiste`
@@ -333,3 +397,20 @@ con codice di uscita 1.
 #### Scenario: La diagnostica non finisce su stdout
 - **WHEN** l'utente esegue `./interpreter -b non_esiste` e ridirige stderr su `/dev/null`
 - **THEN** lo standard output non contiene la diagnostica e non contiene alcuna tabella di misura
+
+#### Scenario: La diagnostica compare una volta sola
+- **WHEN** l'utente esegue `./interpreter -b non_esiste`
+- **THEN** su stderr il messaggio che indica che `non_esiste.pcd` non puo' essere aperto compare esattamente una volta
+
+### Requirement: Il nome di modulo del programma principale
+Il programma principale SHALL avere come nome di modulo il nome di base del percorso caricato
+senza l'estensione, cioe' senza la parte dall'ultimo punto in poi; senza punto, il nome di base
+intero. Il nome SHALL comparire nei messaggi d'errore runtime e nella stampa di `thismodule`.
+
+#### Scenario: nome da un percorso con estensione
+- **WHEN** l'utente esegue `./interpreter dir/prog.pcd` e il programma esegue `? thismodule`
+- **THEN** stampa `<module prog>`
+
+#### Scenario: nome da un'estensione corta
+- **WHEN** l'utente esegue `./interpreter -c pp.pc` e il programma assegna `"a"` a un `var int i` alla riga 2
+- **THEN** su stderr compare `pp:2: i: il valore a non e' compatibile con il tipo int`

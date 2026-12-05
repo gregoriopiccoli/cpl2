@@ -91,7 +91,8 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 `./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
 may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
-(report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni). `-b` e `-c` si possono
+(report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
+spelling: recompile stale sources, see below). `-b` e `-c` si possono
 combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
 ```sh
@@ -109,17 +110,28 @@ combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 line, so `./interpreter -h -z mio.pcd` still reports `-z` as unknown. Usage printed because of an
 error stays on **stderr** with exit **1**.
 
-Neither running nor benchmarking your own file requires editing `main()` any more. The two
-functions behind those two lines are:
+Neither running nor benchmarking your own file requires editing `main()` any more. `main()`
+derives the path once with `pcodePathFor()` and passes it to one of:
 
 ```cpp
-runPcd("mio.pcd");     // single run  (asserts the stack unwound to sp==-1)
-benchPcd("mio.pcd");   // nanobench loop around runPcd(), same exit code
+runModule("mio.pcd");  // single run: sys::caricaModulo(nomeModulo(fn), fn)
+benchPcd("mio.pcd");   // nanobench loop around runModule() + unloadModules()
 ```
+
+`runModule()` loads the main program **from that path, as is**, through
+`sys::caricaModulo(name, path)` — the same routine an `import` reaches after the cache, the
+native modules and `modulePathFor()` in `sys::loadModule(name)`. So the main program is never
+looked up by name: `./interpreter time.pcd` runs the file, not the native module `time`.
+(`runPcd()` still exists but nothing calls it.) The main program's module name —
+the prefix of runtime errors, what `thismodule` prints, its key in the module cache — is
+`nomeModulo(fn)`: the base name without the part from the last dot (`dir/prog.pcd` -> `prog`,
+`pp.pc` -> `pp`). Edge case: a main program named like a native module (`time.pcd`) is cached
+as `time`, so its own `import time` gets the program itself.
 
 A name with no extension gets `.pcd` appended, and the dot is looked for **in the base name
 only**, so `dir.d/x` stays `dir.d/x.pcd`. A name that already has an extension is used verbatim:
-`./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code.
+`./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code, and
+`./interpreter y.txt` reports `cannot open p-code file: y.txt`.
 
 Options are recognized anywhere on the line, long (`--bench`, `--help`) or short (`-b`, `-h`),
 and `--` ends option recognition so everything after it is a path. An argument starting with `-`
@@ -131,19 +143,31 @@ terminator.
 
 A file that can't be opened, isn't compiled p-code, or has compile errors prints the reason on
 stderr and exits 1 without running anything. The same holds with the benchmark flag: `benchPcd()`
-loads the file once before measuring, so an unloadable file prints no nanobench table. `main()` does
+first loads the file once with `pcodeProgram::loadPcd` (outside the measure, without running it)
+and returns 1 if that fails, so an unloadable file prints its diagnostic **once**, no nanobench
+table, exit 1; a loadable one is measured and exits 0. `main()` does
 **not** print the GC report by default: it is behind `--gc`/`-g` (`if (gcOpzione) { ... }`, just
 before `return rc`), and without that option the standard output is only the program's. With `--gc`
 it is printed afterwards in both modes, so `> out.txt` then captures the program output, the
 nanobench table *and* that report.
 
+**`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
+(equal dates: no compilation) or whose `.pcd` is missing — the main program and every module an
+`import` loads from a file (native modules such as `time` are never looked up). The main program
+may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another extension is used
+verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
+directory of the interpreter**, found from `argv[0]` (no directory in `argv[0]`: the current
+directory). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
+(stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (ne' manca.cpl)`, `jit:
+compilatore non trovato: <dir>/compiler`, `jit: compilazione di fib.cpl fallita` (for a module
+the import then fails as usual: `p:1: import failed: q1`). Each path is checked once per process
+(`theJitVerificati`, never emptied by `unloadModules`), and with `-b` the main program is prepared
+before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
+`.pcd` runs as is and `fib.cpl` is not accepted.
+
 Open work, see `todo.md`. Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
-
-**Known bug, not part of any change:** `benchPcd()` ends with `return r?1:0` where `runPcd()` uses
-`return r?0:1`, so `-b` exits **1** on a successful measurement and **0** on an unloadable
-file — the inverse of what `interpreter-cli` requires. Fixing it is a separate change.
 
 Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
 accende solo con `--typecheck`/`-c`: senza l'opzione un'assegnazione incompatibile non viene
@@ -315,11 +339,22 @@ Debug switches in `interpreter.cpp`:
 - An unknown option is an error, not a path: `./interpreter -h` and `compiler -x fib.cpl` report
   it on stderr and run nothing. The compiler stops the whole invocation for it (unlike an
   unreadable source, which is counted and skipped); the interpreter prints usage and exits 1.
+- `jit.cpp` holds `--jit` and is `#include`d by `interpreter.cpp` after `cli.c` (it is in the
+  Makefile prerequisites). It knows nothing about the interpreter: `jitPercorsoProgramma`
+  (main program name), `jitCompilatore(argv0)`, `jitPrepara(pcd, compiler)` returning a
+  `jitEsito`; the messages are written by `jitControlla()` in `interpreter.cpp`, called at the
+  top of `sys::caricaModulo` and from `main` before `benchPcd`. It must stay **portable to
+  Windows (MinGW-w64)**: the C++17 standard library for everything (`std::filesystem` for
+  paths and dates, `std::system` to run the compiler), and `_WIN32` branches only for the
+  name `compiler.exe`, the shell quoting (cmd.exe needs the whole command wrapped in an extra
+  pair of `"`) and the exit code of `std::system` (`WEXITSTATUS` on POSIX only).
 - `gc_test.cpp` is standalone (its own `GCObject` copy and `main`), not in the Makefile:
   `c++ -g -O2 gc_test.cpp -o gc_test && ./gc_test`. `cli_test.c` is standalone in the same way and
   is the only place the option-with-value form is exercised, since neither binary declares one:
   `cc -g -O2 cli_test.c -o cli_test && ./cli_test` (add `-x c++` to compile it as C++ and prove
-  the dual-language constraint). `test/gc_test.cpp` is a different, untracked variant — don't
+  the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
+  the real compiler in a temporary directory with a space in its name:
+  `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
   confuse them.
 
 ## Adding a p-code: four coordinated edits
@@ -624,6 +659,24 @@ part of the interface through named calls: `At("a", "casa", occurrence:=2)`); th
 messages around it stay in Italian. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
 `test/at_err.cpl`.
+
+## Checking `--jit` on Windows
+
+Only the `--jit` code is meant to be portable; it is verified by hand on a Windows machine with
+MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed):
+
+```bat
+gcc -O2 parser.c -o compiler.exe
+g++ -std=c++17 -O2 interpreter.cpp -o interpreter.exe
+g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
+jit_test.exe compiler.exe
+```
+
+Then try: `interpreter.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
+compilation), `interpreter.exe --jit fib.cpl`, a program in a directory with spaces
+(`interpreter.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a
+modified module, and an interpreter copied alone into another directory (`jit: compilatore non
+trovato: ...\compiler.exe`).
 
 ## Tests
 

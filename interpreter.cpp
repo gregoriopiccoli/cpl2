@@ -56,11 +56,13 @@ using namespace std;
 
 static int gcOpzione=0;
 static int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
+static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro .pcd prima di caricarli
 
 #include "gc.h"
 using namespace gc;
 
 #include "cli.c"
+#include "jit.cpp"
 
 // --- gestione della lista delle stringhe che fanno da identificatori, vengono poste in una lista e viene assegnato un numero progressivo
 
@@ -1018,7 +1020,7 @@ int pcodeProgram::loadPcd(string fn){
   if (pcd.good()) {
 	char line[2000];
 	string header="#cpl20.0.1";
-	prg.clear();
+	release();                                            // i pcode di un caricamento precedente si distruggono, non si dimenticano
 	unsigned char code=0;
 	pcd.getline(line,2000);
 	if (header.compare(line)!=0){
@@ -1040,9 +1042,9 @@ int pcodeProgram::loadPcd(string fn){
 	  }
 	  pcd.getline(line,2000);
     }
-    pcode* last=prg[prg.size()-1];
-    if (last->getCode()!=P_PCODEEND || last->getIntValue()!=0){
-	  prg.clear();
+    // un file con la sola intestazione non ha pcode: e' incompleto come uno senza PCODEEND
+    if (prg.empty() || prg.back()->getCode()!=P_PCODEEND || prg.back()->getIntValue()!=0){
+	  release();                                          // distrugge i pcode letti: sblocca le loro costanti
 	  prg.push_back(new pcodePCodeEnd(0));
 	  cerr << fn << " has errors!" << endl;
 	  return 0;
@@ -1112,6 +1114,7 @@ public:
   sys(): currentDir(".") {}
   virtual ~sys(){release();};
   moduleObj* loadModule(string name);
+  moduleObj* caricaModulo(const string& name, const string& path);
   void unloadModules();
   int execModule(string name);
   // 
@@ -1349,8 +1352,42 @@ moduleObj* sys::loadModule(string name) {
     modules[name] = ctx;
     return ctx;
   }
+  return caricaModulo(name, modulePathFor(name, currentDir));
+}
+
+// carica ed esegue il p-code di path come modulo di nome name, e lo mette in cache sotto quel
+// nome. Lo usano gli import (dopo cache e moduli nativi, con il percorso derivato dal nome) e il
+// programma principale (runModule), che passa il percorso scritto in command line cosi' com'e'.
+// --jit: il compilatore da lanciare (accanto all'interprete, da argv[0]) e i percorsi gia'
+// verificati. Ogni percorso si verifica una volta per processo: unloadModules (il ciclo della
+// misura) non svuota l'insieme, quindi le iterazioni non rifanno ne' stat ne' compilazioni.
+static std::filesystem::path theJitCompilatore;
+static ankerl::unordered_dense::set<string> theJitVerificati;
+
+// prepara il p-code di path con --jit (se non e' gia' stato verificato) e scrive il messaggio
+// degli esiti che impediscono il caricamento; false = non caricare
+static bool jitControlla(const string& path){
+  if (!jitOpzione || !theJitVerificati.insert(path).second) return true;
+  switch (jitPrepara(path,theJitCompilatore)) {
+	case jitEsito::pronto:
+	case jitEsito::compilato:
+	  return true;
+	case jitEsito::mancano:
+	  cerr << "cannot open p-code file: " << path << " (ne' " << jitSorgente(path).string() << ")" << endl;
+	  return false;
+	case jitEsito::senzaCompilatore:
+	  cerr << "jit: compilatore non trovato: " << theJitCompilatore.string() << endl;
+	  return false;
+	case jitEsito::compilazioneFallita:
+	  cerr << "jit: compilazione di " << jitSorgente(path).string() << " fallita" << endl;
+	  return false;
+  }
+  return false;
+}
+
+moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
+  if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
   string oldDir = currentDir;
-  string modPath = modulePathFor(name, currentDir);
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
   if (!loaded) {
@@ -3647,27 +3684,33 @@ int runPcd(const string& fn){
   return r?0:1;
 }
 
-string extractModName(const string& fn){
-  string res;
+// il nome di modulo del programma principale: il nome di base del percorso senza la parte
+// dall'ultimo punto (senza punto, il nome di base intero). Nei messaggi d'errore, in
+// thismodule e come chiave della cache dei moduli.
+string nomeModulo(const string& fn){
   size_t p=fn.rfind('/');
-  if (p==string::npos)
-    res=fn;
-  else
-    res=fn.substr(p+1);
-  return res.substr(0,res.length()-4);    
+  string base=p==string::npos?fn:fn.substr(p+1);
+  size_t punto=base.rfind('.');
+  return punto==string::npos?base:base.substr(0,punto);
 }
 	
 int runModule(const string& fn){
    // setta la directory di partenza	
    theSys.currentDir = theSys.dirOfPath(fn);
    if (theSys.currentDir.empty()) theSys.currentDir = ".";
-   string modname = extractModName(fn);
-   //cout << "path:" << theSys.currentDir << " fn:" << fn << " modname:" << modname << endl;   
-   int r=theSys.execModule(modname);
+   // dal percorso derivato in main, cosi' com'e': niente ricerca per nome, quindi niente modulo
+   // nativo omonimo e niente .pcd riaggiunto
+   int r=theSys.caricaModulo(nomeModulo(fn),fn)!=nullptr;
    return r?0:1;
 }
 
 int benchPcd(const string& fn){
+  // il file si carica una volta prima della misura, senza eseguirlo: se non e' caricabile la
+  // diagnostica esce una volta sola, nessuna tabella e codice 1
+  {
+    pcodeProgram prova;
+    if (!prova.loadPcd(fn)) return 1;
+  }
   ankerl::nanobench::Bench().run("esegue "+fn, [&] {
 	runModule(fn);
 	theSys.unloadModules();
@@ -3732,13 +3775,14 @@ void test_cc_translation(){
 static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
-#define N_OPT 5
+#define N_OPT 6
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"misura il file invece di eseguirlo una volta",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"stampa queste istruzioni d'uso",CLI_OPZIONE,&helpOpzione},
   {"test",'t',NULL,"esegue i test standard",CLI_OPZIONE,&testOpzione},
   {"gc",'g',NULL,"stampa il report del garbage collector",CLI_OPZIONE,&gcOpzione},
-  {"typecheck",'c',NULL,"accende il check di tipo nelle assegnazioni",CLI_OPZIONE,&tipocheckOpzione}
+  {"typecheck",'c',NULL,"accende il check di tipo nelle assegnazioni",CLI_OPZIONE,&tipocheckOpzione},
+  {"jit",0,NULL,"ricompila i .cpl piu' recenti del loro .pcd prima di caricarli",CLI_OPZIONE,&jitOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -3778,6 +3822,7 @@ int main(int argc, char** argv){
   testOpzione=0;
   gcOpzione=0;
   tipocheckOpzione=0;
+  jitOpzione=0;
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
@@ -3812,11 +3857,17 @@ int main(int argc, char** argv){
     // D2: la derivazione resta qui, una volta sola, cosi' la tabella del bench mostra
     // il percorso realmente caricato e non quello digitato.
     // un errore a runtime: una riga su stderr con modulo e riga, exit 1 (stdout resta al programma)
+    // --jit: fib.cpl vale fib.pcd e il compilatore e' quello accanto all'interprete; con la misura
+    // il programma principale si prepara prima, cosi' la compilazione non entra nella misura
     try {
+      string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
+      if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
       if (!benchOpzione)
-        rc=runModule(pcodePathFor(percorsi[0]));
-      else 
-        rc=benchPcd(pcodePathFor(percorsi[0]));
+        rc=runModule(percorso);
+      else if (!jitControlla(percorso))
+        rc=1;
+      else
+        rc=benchPcd(percorso);
     } catch (const std::exception& e) {
       cout.flush();
       cerr << thePosizioneErrore.prefisso() << e.what() << endl;
