@@ -45,7 +45,7 @@ quello delle func pcode preceduto dal nome del built-in.
 
 #### Scenario: parametro obbligatorio mancante
 - **WHEN** il programma esegue `At("a")`
-- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo str!`
 
 #### Scenario: troppi parametri
 - **WHEN** il programma esegue `At("a", "casa", 1, 2)`
@@ -53,15 +53,15 @@ quello delle func pcode preceduto dal nome del built-in.
 
 #### Scenario: argomento di tipo sbagliato
 - **WHEN** il programma esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
 
 #### Scenario: parametro opzionale di tipo sbagliato
 - **WHEN** il programma esegue `At("a", "casa", true)`
-- **THEN** l'esecuzione fallisce con `At: occurrence: il valore true non e' compatibile con il tipo not int`
+- **THEN** l'esecuzione fallisce con `At: occurrence: il valore true non e' compatibile con il tipo int!`
 
 #### Scenario: controllo attivo anche senza --typecheck
 - **WHEN** il programma eseguito senza `--typecheck`/`-c` esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
 
 ### Requirement: Il risultato di un built-in sostituisce la chiamata
 
@@ -215,7 +215,7 @@ un'assenza: non prende il default.
 
 #### Scenario: nil esplicito su un parametro con default not
 - **WHEN** il programma esegue `At("a","casa",nil)`
-- **THEN** l'esecuzione fallisce con `At: occurrence: il valore nil non e' compatibile con il tipo not int`
+- **THEN** l'esecuzione fallisce con `At: occurrence: il valore nil non e' compatibile con il tipo int!`
 
 #### Scenario: parametro senza default assente
 - **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `? typecheck()`
@@ -223,17 +223,17 @@ un'assenza: non prende il default.
 
 ### Requirement: L'obbligatorietà di un parametro si dichiara col tipo not
 
-Un parametro di un built-in SHALL essere obbligatorio solo quando il suo tipo è `not`: assente
-e senza default vale `nil`, che il tipo `not` rifiuta con l'errore di tipo. Non SHALL esistere
+Un parametro di un built-in SHALL essere obbligatorio solo quando il suo tipo è `T!` (che rifiuta `nil`): assente
+e senza default vale `nil`, che il tipo `T!` rifiuta con l'errore di tipo. Non SHALL esistere
 un errore separato di parametro mancante.
 
 #### Scenario: parametro not mancante
 - **WHEN** il programma esegue `At("a")`
-- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo str!`
 
 #### Scenario: tutti i parametri mancanti
 - **WHEN** il programma esegue `At()`
-- **THEN** l'esecuzione fallisce con `At: find: il valore nil non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: find: il valore nil non e' compatibile con il tipo str!`
 
 ### Requirement: La stampa di un built-in mostra la sua firma
 
@@ -246,11 +246,11 @@ utilizzabile nel sorgente.
 
 #### Scenario: firma con parametri obbligatori e un default
 - **WHEN** il programma esegue `? At`
-- **THEN** stampa `<func int builtin.At(not str find, not str source, not int occurrence:=1) -- built-in>`
+- **THEN** stampa `<func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`
 
 #### Scenario: firma di RAt
 - **WHEN** il programma esegue `? RAt`
-- **THEN** stampa `<func int builtin.RAt(not str find, not str source, not int occurrence:=1) -- built-in>`
+- **THEN** stampa `<func int builtin.RAt(str! find, str! source, int! occurrence:=1) -- built-in>`
 
 #### Scenario: firma con un parametro che accetta nil
 - **WHEN** il programma esegue `? typecheck`
@@ -262,4 +262,27 @@ utilizzabile nel sorgente.
 
 #### Scenario: i messaggi d'errore usano il nome semplice
 - **WHEN** il programma esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo not str`
+- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
+
+### Requirement: MakeDate costruisce una data dalle parti
+
+`MakeDate(int! year, int! month, int! day)` SHALL restituire la data con quell'anno,
+mese e giorno. Una combinazione che non è una data valida del calendario gregoriano, o un anno
+fuori da 0000–9999, SHALL far fallire l'esecuzione con
+`MakeDate: data non valida: <anno>-<mese>-<giorno>`.
+
+#### Scenario: data valida
+- **WHEN** il programma esegue `? MakeDate(2026, 10, 11)`
+- **THEN** stampa `2026-10-11`
+
+#### Scenario: parti calcolate
+- **WHEN** il programma esegue `var int m := 2` e `? MakeDate(2024, m, 29).DayOfWeek()`
+- **THEN** stampa `4`
+
+#### Scenario: data non valida
+- **WHEN** il programma esegue `? MakeDate(2026, 2, 30)`
+- **THEN** l'esecuzione fallisce con `MakeDate: data non valida: 2026-2-30`
+
+#### Scenario: firma
+- **WHEN** il programma esegue `? MakeDate`
+- **THEN** stampa `<func date builtin.MakeDate(int! year, int! month, int! day) -- built-in>`

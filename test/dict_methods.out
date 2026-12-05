@@ -18,9 +18,9 @@ nil
 2
 [p,q]
 <func int dict.Len() -- built-in>
-<func bool dict.Has(not any key) -- built-in>
-<func any dict.Get(not any key, any fallback) -- built-in>
-<func any dict.Remove(not any key) -- built-in>
+<func bool dict.Has(any! key) -- built-in>
+<func any dict.Get(any! key, any fallback) -- built-in>
+<func any dict.Remove(any! key) -- built-in>
 <func array[str] dict.Keys() -- built-in>
 <func array[any] dict.Values() -- built-in>
 <proc dict.Clear() -- built-in>

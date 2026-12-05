@@ -53,7 +53,7 @@ intero, una stringa, un booleano, un float, una data. Nessuna conversione SHALL 
 
 Il valore `nil` SHALL appartenere solo a `any` (scritto anche `?`) e ai tipi unione che hanno `any`
 fra le alternative; per ogni altro tipo `is` SHALL dare `false`. Questa regola SHALL valere solo per
-`is`: il check di tipo sulle assegnazioni SHALL continuare ad accettare `nil` nei tipi senza `not`.
+`is`: il check di tipo sulle assegnazioni SHALL continuare ad accettare `nil` nei tipi senza `!`.
 
 #### Scenario: nil e un tipo definito
 
@@ -81,7 +81,7 @@ Ogni valore, `nil` compreso, SHALL appartenere a `any`/`?`.
 
 ### Requirement: Tipo NOT
 
-Un valore SHALL appartenere a `<tipo> not` se non è `nil` e appartiene a `<tipo>`.
+Un valore SHALL appartenere a `<tipo>!` (scritto anche `<tipo> not`) se non è `nil` e appartiene a `<tipo>`.
 
 #### Scenario: NOT su un tipo semplice
 

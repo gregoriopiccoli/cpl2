@@ -29,8 +29,8 @@ valida`.
 
 ### Requirement: Left, Right e Substr estraggono una parte della stringa
 
-`Left(not int count)` SHALL restituire i primi `count` caratteri, `Right(not int count)` gli
-ultimi `count`, `Substr(not int start, int count)` i `count` caratteri da `start` (`count`
+`Left(int! count)` SHALL restituire i primi `count` caratteri, `Right(int! count)` gli
+ultimi `count`, `Substr(int! start, int count)` i `count` caratteri da `start` (`count`
 assente o `nil`: fino alla fine). Un `count` oltre la fine SHALL fermarsi alla fine, uno `start`
 oltre la fine SHALL dare la stringa vuota; un `count` o uno `start` negativo SHALL fallire con
 `<metodo>: <parametro> negativo`.
@@ -96,7 +96,7 @@ spazi, tabulazioni, CR e LF.
 
 ### Requirement: At e RAt come metodi
 
-`s.At(not str find, not int occurrence:=1)` e `s.RAt(...)` SHALL dare lo stesso risultato delle
+`s.At(str! find, int! occurrence:=1)` e `s.RAt(...)` SHALL dare lo stesso risultato delle
 funzioni libere `At(find, s, occurrence)` e `RAt(find, s, occurrence)`, con gli stessi errori
 per `find` vuota e `occurrence` minore di 1, il ricevente al posto di `source`.
 

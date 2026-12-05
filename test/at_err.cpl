@@ -7,12 +7,12 @@
 
 */
 
-? At("a")                          // At: source: il valore nil non e' compatibile con il tipo not str
-? At()                             // At: find: il valore nil non e' compatibile con il tipo not str
+? At("a")                          // At: source: il valore nil non e' compatibile con il tipo str!
+? At()                             // At: find: il valore nil non e' compatibile con il tipo str!
 ? At("a", "casa", 1, 2)            // too many parameters calling At
-? At(1, "casa")                    // At: find: il valore 1 non e' compatibile con il tipo not str
-? At("a", "casa", true)            // At: occurrence: il valore true non e' compatibile con il tipo not int
-? At("a", "casa", nil)             // At: occurrence: il valore nil non e' compatibile con il tipo not int
+? At(1, "casa")                    // At: find: il valore 1 non e' compatibile con il tipo str!
+? At("a", "casa", true)            // At: occurrence: il valore true non e' compatibile con il tipo int!
+? At("a", "casa", nil)             // At: occurrence: il valore nil non e' compatibile con il tipo int!
 ? At("", "casa")                   // At: find non puo' essere vuota
 ? At("a", "casa", 0)               // At: occurrence deve essere >= 1
 ? RAt("a", "casa", -1)             // RAt: occurrence deve essere >= 1

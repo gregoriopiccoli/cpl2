@@ -1,5 +1,5 @@
 int with(...)
-not int with(...)
+int! with(...)
 5
 7
 true

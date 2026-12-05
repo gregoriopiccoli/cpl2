@@ -1,7 +1,8 @@
 /*
 
    La stampa dei tipi: any (o ?) compare come any nelle firme e nei tipi composti,
-   dict[T] come dict[T]; il valore nil resta nil. L'atteso e' type_print.out.
+   dict[T] come dict[T], un tipo che rifiuta nil come T! (scritto T not o T!, anche
+   annidato e con un predicato); il valore nil resta nil. L'atteso e' type_print.out.
 
 */
 
@@ -28,6 +29,17 @@ type (any:int,any) ft
 ? ft
 type any not an
 ? an
+type array[str not] as
+? as
+type tuple[int!,str] tn
+? tn
+type dict[date not] dn
+? dn
+type int not with this>0 pos
+? pos
+proc pn(int not a, str! b:="x")
+end
+? pn
 
 class C
   func any m(? q)

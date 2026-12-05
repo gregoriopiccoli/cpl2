@@ -13,7 +13,7 @@ i := "pippo"                                   // rifiutata: il valore pippo non
 var int j := "pippo"                           // rifiutata alla inizializzazione
 
 var int not ni
-ni := nil                                      // rifiutata: il tipo not int rifiuta il nil
+ni := nil                                      // rifiutata: il tipo int! rifiuta il nil
 
 func int f(int x)
   result:=x+x
@@ -23,7 +23,7 @@ f("a")                                         // rifiutata alla chiamata: il va
 func int h(int! x)
   result:=x+x
 end
-h(nil)                                         // rifiutata alla chiamata: il tipo not int rifiuta il nil
+h(nil)                                         // rifiutata alla chiamata: il tipo int! rifiuta il nil
 
 var array[int] a := "pippo"                    // rifiutata: il valore pippo non e' compatibile col tipo array[int]
 
@@ -33,7 +33,7 @@ end
 r()
 
 func int! rn()
-  result:=nil                                  // rifiutata: result: il valore nil non e' compatibile con il tipo not int
+  result:=nil                                  // rifiutata: result: il valore nil non e' compatibile con il tipo int!
 end
 rn()
 
@@ -89,7 +89,7 @@ proc pEnum(ealfa x)
   ? x
 end
 pEnum(1)                                       // rifiutata: x: il valore 1 non e' compatibile con il tipo ealfa
-var ealfa not en := nil                        // rifiutata: en: il valore nil non e' compatibile con il tipo not ealfa
+var ealfa not en := nil                        // rifiutata: en: il valore nil non e' compatibile con il tipo ealfa!
 ? ealfa.a4                                     // rifiutata: name 'a4' not found in enum ealfa
 ealfa.a1 := 3                                  // rifiutata: enum ealfa: i valori non si assegnano
 ? ealfa.a1<ealfa.a2                            // rifiutata: enum: solo = e <> sono ammessi

@@ -39,7 +39,7 @@ parametro e non si passa.
 
 #### Scenario: tipo sbagliato
 - **WHEN** il programma esegue `? "pippo".Left("a")`
-- **THEN** l'esecuzione fallisce con `Left: count: il valore a non e' compatibile con il tipo not int`
+- **THEN** l'esecuzione fallisce con `Left: count: il valore a non e' compatibile con il tipo int!`
 
 #### Scenario: troppi argomenti
 - **WHEN** il programma esegue `? "pippo".Left(1,2)`
@@ -53,7 +53,7 @@ con il nome del tipo che lo espone al posto del modulo:
 
 #### Scenario: stampa di Left
 - **WHEN** il programma esegue `? "pippo".Left`
-- **THEN** stampa `<func str str.Left(not int count) -- built-in>`
+- **THEN** stampa `<func str str.Left(int! count) -- built-in>`
 
 ### Requirement: Un metodo inesistente o un'assegnazione sono errori
 

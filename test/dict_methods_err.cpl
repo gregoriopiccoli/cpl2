@@ -11,8 +11,8 @@ var dict[int] d := {"a":1}
 var tuple[int,int] t := |1,2|
 
 ? d.Remove("z")                    // Remove: z: key not found in dict
-? d.Has(nil)                       // Has: key: il valore nil non e' compatibile con il tipo not any
-? d.Get()                          // Get: key: il valore nil non e' compatibile con il tipo not any
+? d.Has(nil)                       // Has: key: il valore nil non e' compatibile con il tipo any!
+? d.Get()                          // Get: key: il valore nil non e' compatibile con il tipo any!
 ? d.Pippo()                        // dict: method 'Pippo' not found
 d.Len := 1                         // dict: i metodi non si assegnano
 ? d.Keys(1)                        // too many parameters calling Keys

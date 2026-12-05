@@ -39,7 +39,7 @@ ip
 9
 pi
 CASA
-<func str str.Left(not int count) -- built-in>
-<func str str.Substr(not int start, int count) -- built-in>
-<func int str.At(not str find, not int occurrence:=1) -- built-in>
+<func str str.Left(int! count) -- built-in>
+<func str str.Substr(int! start, int count) -- built-in>
+<func int str.At(str! find, int! occurrence:=1) -- built-in>
 6

@@ -64,8 +64,8 @@ MUST fail with an error. When the option is absent, no such check happens.
 
 ### Requirement: Type compatibility follows the type system rules
 While type checking is enabled via the interpreter's `--typecheck`/`-c` option, type
-compatibility SHALL respect nil/nullable semantics. A type declared as non-nil (e.g., using
-`NOT`) SHALL not accept `nil` values unless explicitly allowed by compatibility rules. Union
+compatibility SHALL respect nil/nullable semantics. A type declared as non-nil (e.g., `int!`, also
+written `int not`) SHALL not accept `nil` values unless explicitly allowed by compatibility rules. Union
 types (`|`) SHALL accept values compatible with any of the union members.
 
 #### Scenario: Nil assignment to non-nil type
@@ -79,7 +79,7 @@ types (`|`) SHALL accept values compatible with any of the union members.
 ### Requirement: Il tipo date accetta solo valori date
 
 Con `--typecheck`/`-c`, un nome dichiarato `date` (variabile, parametro o risultato di func) SHALL
-accettare solo valori `date`, oltre a `nil` quando il tipo non e' `not`. Ogni altro valore SHALL
+accettare solo valori `date`, oltre a `nil` quando il tipo non e' `date!`. Ogni altro valore SHALL
 essere rifiutato con il messaggio d'errore degli altri tipi, che nomina il valore e il tipo
 `date`. Senza `--typecheck` il controllo non SHALL essere applicato.
 
@@ -106,7 +106,7 @@ essere rifiutato con il messaggio d'errore degli altri tipi, che nomina il valor
 #### Scenario: Tipo not date e nil
 
 - **WHEN** con `--typecheck` viene eseguito `var date not nd := #20261011` seguito da `nd := nil`
-- **THEN** l'assegnazione di `nil` fallisce come per ogni altro tipo `not`
+- **THEN** l'assegnazione di `nil` fallisce come per ogni altro tipo `T!`
 
 #### Scenario: Unione con date
 
@@ -145,7 +145,7 @@ The system SHALL check type compatibility when a function assigns a value to its
 - **THEN** the assignment succeeds without any check, as for every other assignment
 
 ### Requirement: An int assigned to a float-typed name is promoted to float
-When an `int` value is assigned to a name whose declared type requires a float, the system SHALL store a float with the same numeric value instead of the int. A declared type requires a float when it is `float`, `not float`, or a union that has `float` among its alternatives and does not already accept the int as it is. The promotion SHALL apply to variable initialization and assignment, module names, proc/func parameters and a func's `result`.
+When an `int` value is assigned to a name whose declared type requires a float, the system SHALL store a float with the same numeric value instead of the int. A declared type requires a float when it is `float`, `float!`, or a union that has `float` among its alternatives and does not already accept the int as it is. The promotion SHALL apply to variable initialization and assignment, module names, proc/func parameters and a func's `result`.
 
 #### Scenario: Initialization of a float variable with an int
 - **WHEN** the program `var float f := 0` followed by `? f` and `? (f is float)` is executed
@@ -348,7 +348,9 @@ assegnazioni successive, anche nei moduli importati.
 
 Stampando un tipo, nelle firme di proc, func e built-in e nei tipi composti, il tipo `any` (o
 `?`) SHALL comparire come `any`, non come `nil`, e un tipo dizionario SHALL comparire come
-`dict[<tipo>]`. I valori `nil` SHALL continuare a stamparsi `nil`.
+`dict[<tipo>]`. Un tipo che rifiuta `nil` (scritto `T not` o `T!`) SHALL comparire come `T!`,
+anche dentro tipi composti, firme e messaggi d'errore. I valori `nil` SHALL continuare a
+stamparsi `nil`.
 
 #### Scenario: parametro any di una proc
 - **WHEN** il programma dichiara `proc p(any x, ? y)` e esegue `? p`
@@ -356,11 +358,23 @@ Stampando un tipo, nelle firme di proc, func e built-in e nei tipi composti, il 
 
 #### Scenario: tipi composti
 - **WHEN** il programma dichiara `type array[any] t`, `type tuple[int,any] u`, `type any|int w`, `type any not n` e li stampa
-- **THEN** stampa `array[any]`, `tuple[int,any]`, `any|int` e `not any`
+- **THEN** stampa `array[any]`, `tuple[int,any]`, `any|int` e `any!`
 
 #### Scenario: tipo dict
 - **WHEN** il programma dichiara `type dict[int] d` e esegue `? d`
 - **THEN** stampa `dict[int]`
+
+#### Scenario: tipo not stampato con il punto esclamativo
+- **WHEN** il programma dichiara `type int not a`, `type array[str not] b`, `type tuple[int!,str] c` e li stampa
+- **THEN** stampa `int!`, `array[str!]` e `tuple[int!,str]`
+
+#### Scenario: parametro not di una proc
+- **WHEN** il programma dichiara `proc p(int not x)` e esegue `? p`
+- **THEN** stampa `<proc <modulo>.p(int! x) -- pcode>`
+
+#### Scenario: messaggio del check di tipo
+- **WHEN** con `--typecheck` il programma esegue `var int not i := nil`
+- **THEN** il messaggio d'errore nomina il tipo come `int!`
 
 #### Scenario: il valore nil
 - **WHEN** il programma esegue `? nil`

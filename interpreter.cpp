@@ -387,7 +387,7 @@ public:
     //
     explicit notType(obj* bt){ty=bt;}
     obj* inter() const {return ty;}                            // il tipo base avvolto dal NOT
-    virtual string print() const override {return "not "+stampaTipo(ty);}
+    virtual string print() const override;                    // T!, dopo withType
 };
 
 // un tipo con with: il tipo base (gia' eventualmente notType) e l'intervallo di p-code del
@@ -408,6 +408,13 @@ public:
     // definita dopo la classe interp: esegue il predicato e dice se il valore lo passa
     bool valuta(interp& i,const obj* valore) const;
 };
+
+// un tipo che rifiuta nil si stampa come si scrive: int!, array[str!]. Con un predicato il ! va
+// sul tipo base (int! with(...)), non dopo il predicato.
+string notType::print() const {
+  if (auto w=dynamic_cast<const withType*>(ty)) return stampaTipo(w->tipoBase())+"! with(...)";
+  return stampaTipo(ty)+"!";
+}
 
 class procType : public obj {
     vector<obj*> prmTypes;
@@ -1513,6 +1520,7 @@ static const bool bi_metodi=false;
 #define BI_SELF_array(_o_) static_cast<arrayObj*>(_o_)
 #define BI_SELF_dict(_o_)  static_cast<dictObj*>(_o_)
 #define BI_SELF_tuple(_o_) static_cast<tupleObj*>(_o_)
+#define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -1670,6 +1678,15 @@ obj* tupleObj::load(int intern){
 void tupleObj::store(int,obj*){
   throw domain_error("tuple: i metodi non si assegnano");
 }
+obj* dateObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["date"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("date: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void dateObj::store(int,obj*){
+  throw domain_error("date: i metodi non si assegnano");
+}
 
 // il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
 // parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
@@ -1750,6 +1767,7 @@ inline optional<bool> biOptBool(obj* o){
 #define P_NOTBOOL_DEF(_n_,_d_) (_n_, bi_notbool, _d_)
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
 #define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
+#define P_NOTDATE(_n_)        (_n_, bi_notdate, nullptr)
 
 // per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
 #define BI_TIPO_bi_int      theIntType.get()
@@ -1760,6 +1778,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
 #define BI_TIPO_bi_any      theNil.get()
 #define BI_TIPO_bi_notany   new notType(theNil.get())
+#define BI_TIPO_bi_notdate  new notType(theDateType.get())
 #define BI_CTIPO_bi_int     optional<int>
 #define BI_CTIPO_bi_str     optional<string>
 #define BI_CTIPO_bi_bool    optional<bool>
@@ -1768,6 +1787,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_CTIPO_bi_notbool bool
 #define BI_CTIPO_bi_any     obj*
 #define BI_CTIPO_bi_notany  obj*
+#define BI_CTIPO_bi_notdate const dateObj*
 #define BI_VAL_bi_int(_o_)     biOptInt(_o_)
 #define BI_VAL_bi_str(_o_)     biOptStr(_o_)
 #define BI_VAL_bi_bool(_o_)    biOptBool(_o_)
@@ -1776,6 +1796,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_VAL_bi_notbool(_o_) static_cast<boolObj*>(_o_)->value
 #define BI_VAL_bi_any(_o_)     (_o_)
 #define BI_VAL_bi_notany(_o_)  (_o_)
+#define BI_VAL_bi_notdate(_o_) static_cast<const dateObj*>(_o_)
 // il tipo di ritorno di BUILTIN_FUNC
 #define BI_RIT_int  theIntType.get()
 #define BI_RIT_str  theStrType.get()
@@ -2129,6 +2150,176 @@ BUILTIN_FUNC(array_any, ToArray, ())
 END_BUILTIN(ToArray)
 
 END_NATIVE_METHODS
+
+// --- il calendario delle date: gregoriano proleptico, giorni dall'epoca 1970-01-01 con
+// l'algoritmo civile di Howard Hinnant (solo aritmetica intera: nessun fuso orario, nessun
+// <chrono> C++20, lo stesso risultato su ogni piattaforma, anno 0 compreso)
+
+static long long giorniDaCivile(long long y,int m,int d){
+  y-=m<=2;
+  const long long era=(y>=0?y:y-399)/400;
+  const long long yoe=y-era*400;                                   // [0, 399]
+  const long long doy=(153*(m+(m>2?-3:9))+2)/5+d-1;                // [0, 365]
+  const long long doe=yoe*365+yoe/4-yoe/100+doy;                   // [0, 146096]
+  return era*146097+doe-719468;
+}
+
+static void civileDaGiorni(long long z,long long& y,int& m,int& d){
+  z+=719468;
+  const long long era=(z>=0?z:z-146096)/146097;
+  const long long doe=z-era*146097;                                // [0, 146096]
+  const long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;     // [0, 399]
+  const long long doy=doe-(365*yoe+yoe/4-yoe/100);                 // [0, 365]
+  const long long mp=(5*doy+2)/153;                                // [0, 11]
+  d=(int)(doy-(153*mp+2)/5+1);
+  m=(int)(mp<10?mp+3:mp-9);
+  y=yoe+era*400+(m<=2);
+}
+
+static bool annoBisestile(long long y){return y%4==0 && (y%100!=0 || y%400==0);}
+
+static int giorniDelMese(long long y,int m){
+  static const int g[12]={31,28,31,30,31,30,31,31,30,31,30,31};
+  return m==2 && annoBisestile(y)?29:g[m-1];
+}
+
+// la data prodotta da un metodo: deve restare scrivibile come letterale (anni 0000-9999)
+static dateObj* nuovaData(const char* chi,long long y,int m,int d){
+  if (y<0 || y>9999) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  return new dateObj((int)y,m,d);
+}
+
+// mesi aggiunti: si lavora sul mese assoluto (divisione verso il basso anche per i negativi) e il
+// giorno che non esiste nel mese d'arrivo diventa l'ultimo del mese
+static dateObj* aggiungiMesi(const char* chi,const dateObj* x,long long mesi){
+  long long assoluto=(long long)x->anno*12+(x->mese-1)+mesi;
+  long long y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
+  int m=(int)(assoluto-y*12)+1;
+  if (y<0 || y>9999) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  return nuovaData(chi,y,m,min(x->giorno,giorniDelMese(y,m)));
+}
+
+static long long giorniDi(const dateObj* x){return giorniDaCivile(x->anno,x->mese,x->giorno);}
+
+// il giorno della settimana ISO: 1 = lunedi' ... 7 = domenica (1970-01-01 era un giovedi', 4);
+// lo usano DayOfWeek e Format
+static int giornoSettimanaIso(const dateObj* x){
+  long long g=giorniDi(x);
+  return (int)(((g%7)+7+3)%7)+1;
+}
+
+// i nomi per Format: italiani, minuscoli, scritti qui e non presi dal locale del sistema;
+// le abbreviazioni sono i primi tre caratteri, tutti ASCII
+static const char* const nomiMesi[12]={"gennaio","febbraio","marzo","aprile","maggio","giugno",
+  "luglio","agosto","settembre","ottobre","novembre","dicembre"};
+static const char* const nomiGiorni[7]={"lunedì","martedì","mercoledì","giovedì","venerdì",
+  "sabato","domenica"};
+
+static string dueCifre(int v){return (v<10?"0":"")+to_string(v);}
+
+// la data scritta secondo il pattern: a ogni posizione il token piu' lungo, [testo] copiato
+// senza parentesi, ogni altro byte copiato (token e parentesi sono ASCII, quindi i caratteri
+// UTF-8 multibyte passano intatti)
+static string formattaData(const dateObj* x,const string& p){
+  string r;
+  auto inizia=[&](size_t i,const char* t){return p.compare(i,strlen(t),t)==0;};
+  for (size_t i=0;i<p.size();) {
+	if (p[i]=='[') {
+	  size_t f=p.find(']',i+1);
+	  if (f==string::npos) throw domain_error("Format: [ non chiusa nel pattern");
+	  r.append(p,i+1,f-i-1);
+	  i=f+1;
+	}
+	else if (inizia(i,"YYYY")) {string a=to_string(x->anno);r+=string(4-min<size_t>(4,a.size()),'0')+a;i+=4;}
+	else if (inizia(i,"YY"))   {r+=dueCifre(x->anno%100);i+=2;}
+	else if (inizia(i,"MMMM")) {r+=nomiMesi[x->mese-1];i+=4;}
+	else if (inizia(i,"MMM"))  {r.append(nomiMesi[x->mese-1],3);i+=3;}
+	else if (inizia(i,"MM"))   {r+=dueCifre(x->mese);i+=2;}
+	else if (inizia(i,"M"))    {r+=to_string(x->mese);i+=1;}
+	else if (inizia(i,"DD"))   {r+=dueCifre(x->giorno);i+=2;}
+	else if (inizia(i,"D"))    {r+=to_string(x->giorno);i+=1;}
+	else if (inizia(i,"dddd")) {r+=nomiGiorni[giornoSettimanaIso(x)-1];i+=4;}
+	else if (inizia(i,"ddd"))  {r.append(nomiGiorni[giornoSettimanaIso(x)-1],3);i+=3;}
+	else r+=p[i++];
+  }
+  return r;
+}
+
+// --- i metodi di date: la data non cambia mai, i calcoli restituiscono una data nuova
+
+NATIVE_METHODS(date)
+
+BUILTIN_FUNC(int, Year, ())
+  RETURN_INT(self->anno);
+END_BUILTIN(Year)
+
+BUILTIN_FUNC(int, Month, ())
+  RETURN_INT(self->mese);
+END_BUILTIN(Month)
+
+BUILTIN_FUNC(int, Day, ())
+  RETURN_INT(self->giorno);
+END_BUILTIN(Day)
+
+// ISO: 1 = lunedi' ... 7 = domenica
+BUILTIN_FUNC(int, DayOfWeek, ())
+  RETURN_INT(giornoSettimanaIso(self));
+END_BUILTIN(DayOfWeek)
+
+BUILTIN_FUNC(int, DayOfYear, ())
+  RETURN_INT((int)(giorniDi(self)-giorniDaCivile(self->anno,1,1))+1);
+END_BUILTIN(DayOfYear)
+
+BUILTIN_FUNC(bool, IsLeapYear, ())
+  RETURN_BOOL(annoBisestile(self->anno));
+END_BUILTIN(IsLeapYear)
+
+BUILTIN_FUNC(int, DaysInMonth, ())
+  RETURN_INT(giorniDelMese(self->anno,self->mese));
+END_BUILTIN(DaysInMonth)
+
+BUILTIN_FUNC(date, AddDays, (P_NOTINT(days)))
+  long long y;
+  int m,d;
+  civileDaGiorni(giorniDi(self)+days,y,m,d);
+  return nuovaData("AddDays",y,m,d);
+END_BUILTIN(AddDays)
+
+BUILTIN_FUNC(date, AddMonths, (P_NOTINT(months)))
+  return aggiungiMesi("AddMonths",self,months);
+END_BUILTIN(AddMonths)
+
+BUILTIN_FUNC(date, AddYears, (P_NOTINT(years)))
+  return aggiungiMesi("AddYears",self,12LL*years);
+END_BUILTIN(AddYears)
+
+// giorni da questa data a other: negativo se other viene prima
+BUILTIN_FUNC(int, DaysTo, (P_NOTDATE(other)))
+  RETURN_INT((int)(giorniDi(other)-giorniDi(self)));
+END_BUILTIN(DaysTo)
+
+BUILTIN_FUNC(date, StartOfMonth, ())
+  return nuovaData("StartOfMonth",self->anno,self->mese,1);
+END_BUILTIN(StartOfMonth)
+
+BUILTIN_FUNC(date, EndOfMonth, ())
+  return nuovaData("EndOfMonth",self->anno,self->mese,giorniDelMese(self->anno,self->mese));
+END_BUILTIN(EndOfMonth)
+
+// senza pattern, o con nil, l'ISO: lo stesso testo della stampa
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD")))
+  RETURN_STR(formattaData(self,pattern?*pattern:string("YYYY-MM-DD")));
+END_BUILTIN(Format)
+
+END_NATIVE_METHODS
+
+// una data dalle parti: errore se non e' una data valida o l'anno e' fuori da 0000-9999 (il
+// messaggio riporta i tre interi come sono arrivati: un mese 13 non ha una forma con gli zeri)
+BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
+  if (year<0 || year>9999 || !dateValidaYmd(year,month,day))
+	throw domain_error("MakeDate: data non valida: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
+  return new dateObj(year,month,day);
+END_BUILTIN(MakeDate)
 
 // --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
 

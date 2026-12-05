@@ -16,8 +16,8 @@ var int i := 1
 ? s.Pippo()                        // str: method 'Pippo' not found
 s.Left := 1                        // str: i metodi non si assegnano
 ? i.Left(1)                        // load not implemented (int non ha metodi)
-? s.Left()                         // Left: count: il valore nil non e' compatibile con il tipo not int
-? s.Left("a")                      // Left: count: il valore a non e' compatibile con il tipo not int
+? s.Left()                         // Left: count: il valore nil non e' compatibile con il tipo int!
+? s.Left("a")                      // Left: count: il valore a non e' compatibile con il tipo int!
 ? s.Left(1,2)                      // too many parameters calling Left
 ? s.Left(-1)                       // Left: count negativo
 ? s.Right(-1)                      // Right: count negativo

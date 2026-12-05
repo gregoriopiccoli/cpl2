@@ -57,8 +57,8 @@ l'aritmetica e `not` su un valore enum SHALL essere errori a runtime.
 
 ### Requirement: il nome dell'enum e' un tipo
 Un'enum SHALL poter essere usata come tipo (variabili, parametri, risultato di func,
-alternativa di un'unione, `not alfa`). Con `--typecheck` un tipo `alfa` SHALL accettare solo i
-valori di `alfa` e `nil` (non con `not`), e rifiutare ogni altro valore con il messaggio
+alternativa di un'unione, `alfa!`). Con `--typecheck` un tipo `alfa` SHALL accettare solo i
+valori di `alfa` e `nil` (non con `alfa!`), e rifiutare ogni altro valore con il messaggio
 `<nome>: il valore <valore> non e' compatibile con il tipo alfa`. Senza `--typecheck` nessun
 controllo.
 
@@ -76,7 +76,7 @@ controllo.
 
 #### Scenario: not rifiuta nil
 - **WHEN** con `--typecheck` il programma esegue `var alfa not n := nil`
-- **THEN** l'esecuzione fallisce con l'errore di tipo come per gli altri tipi `not`
+- **THEN** l'esecuzione fallisce con l'errore di tipo come per gli altri tipi `T!`
 
 ### Requirement: is con un tipo enum
 `(e is alfa)` e `is(e, alfa)` SHALL valere `true` solo se `e` e' un valore di `alfa`; per un

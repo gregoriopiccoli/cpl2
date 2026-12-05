@@ -1,0 +1,36 @@
+04/10/2026
+3/3/26
+05
+0005
+domenica 4 ottobre 2026
+mar 3 mar
+mercoledì
+Data: 04.10
+4ata 04
+4·ott — 2026
+4]
+26Y d dd
+[]
+0005-01-09
+0005-01-09
+04-10
+gen gennaio
+feb febbraio
+mar marzo
+apr aprile
+mag maggio
+giu giugno
+lug luglio
+ago agosto
+set settembre
+ott ottobre
+nov novembre
+dic dicembre
+lun lunedì
+mar martedì
+mer mercoledì
+gio giovedì
+ven venerdì
+sab sabato
+dom domenica
+<func str date.Format(str pattern:="YYYY-MM-DD") -- built-in>

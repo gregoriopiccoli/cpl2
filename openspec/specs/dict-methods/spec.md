@@ -9,7 +9,7 @@ chiamati con la notazione dei metodi built-in, e il letterale dict come ricevent
 
 ### Requirement: Len, Has e Clear
 
-`d.Len()` SHALL restituire il numero di voci. `d.Has(not any key)` SHALL restituire `true` se
+`d.Len()` SHALL restituire il numero di voci. `d.Has(any! key)` SHALL restituire `true` se
 il dict ha una voce con la chiave `key`, confrontata come in `d[key]` (cioè sulla sua forma
 stampata), `false` altrimenti. `d.Clear()` SHALL togliere tutte le voci e restituire `nil`.
 
@@ -31,7 +31,7 @@ stampata), `false` altrimenti. `d.Clear()` SHALL togliere tutte le voci e restit
 
 ### Requirement: Get legge senza errore
 
-`d.Get(not any key, any fallback)` SHALL restituire il valore della chiave `key` se presente,
+`d.Get(any! key, any fallback)` SHALL restituire il valore della chiave `key` se presente,
 altrimenti `fallback` (`nil` se non passato), senza modificare il dict.
 
 #### Scenario: chiave presente
@@ -48,7 +48,7 @@ altrimenti `fallback` (`nil` se non passato), senza modificare il dict.
 
 ### Requirement: Remove toglie una voce e restituisce il valore
 
-`d.Remove(not any key)` SHALL togliere la voce con la chiave `key` e restituirne il valore. Una
+`d.Remove(any! key)` SHALL togliere la voce con la chiave `key` e restituirne il valore. Una
 chiave assente SHALL far fallire l'esecuzione con `Remove: <chiave>: key not found in dict`.
 
 #### Scenario: rimozione
@@ -85,18 +85,18 @@ Modificare gli array restituiti SHALL NOT modificare il dict.
 ### Requirement: Firme ed errori dei metodi di dict
 
 I metodi di `dict` SHALL seguire il protocollo dei metodi built-in e stamparsi con la loro firma
-(per esempio `<func any dict.Get(not any key, any fallback) -- built-in>`). Una chiave `nil` SHALL
-essere rifiutata come ogni argomento `not`. Un nome che non è un metodo SHALL fallire con
+(per esempio `<func any dict.Get(any! key, any fallback) -- built-in>`). Una chiave `nil` SHALL
+essere rifiutata come ogni argomento di tipo `T!`. Un nome che non è un metodo SHALL fallire con
 `dict: method '<nome>' not found`. I valori aggiunti o restituiti non si controllano rispetto al
 tipo dichiarato dei valori del dict.
 
 #### Scenario: stampa
 - **WHEN** il programma esegue `var dict[int] d := {}` e `? d.Get`
-- **THEN** stampa `<func any dict.Get(not any key, any fallback) -- built-in>`
+- **THEN** stampa `<func any dict.Get(any! key, any fallback) -- built-in>`
 
 #### Scenario: chiave nil
 - **WHEN** il programma esegue `var dict[int] d := {}` e `? d.Has(nil)`
-- **THEN** l'esecuzione fallisce con `Has: key: il valore nil non e' compatibile con il tipo not any`
+- **THEN** l'esecuzione fallisce con `Has: key: il valore nil non e' compatibile con il tipo any!`
 
 #### Scenario: metodo inesistente
 - **WHEN** il programma esegue `var dict[int] d := {}` e `? d.Pippo()`

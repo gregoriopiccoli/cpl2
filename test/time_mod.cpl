@@ -6,7 +6,7 @@
    native-modules). Atteso (.out):
 
      <module time>
-     <func date time.Date(not bool utc:=false) -- built-in>
+     <func date time.Date(bool! utc:=false) -- built-in>
      <func int time.Milliseconds() -- built-in>
      true
      true

@@ -1,0 +1,46 @@
+/*
+
+   Il metodo Format di date: token YYYY YY MMMM MMM MM M DD D dddd ddd (sempre il piu'
+   lungo), testo fra [ e ], ogni altro carattere copiato. Nomi italiani e minuscoli.
+   Senza pattern (o con nil) l'ISO. L'errore della [ non chiusa e' in date_methods_err.cpl.
+   L'atteso e' date_format.out.
+
+*/
+
+-- numeri, con e senza zeri
+? #2026-10-04#.Format("DD/MM/YYYY")
+? #2026-03-03#.Format("D/M/YY")
+? #0005-01-09#.Format("YY")
+? #0005-01-09#.Format("YYYY")
+
+-- nomi
+? #2026-10-04#.Format("dddd D MMMM YYYY")
+? #2026-03-03#.Format("ddd D MMM")
+? #2026-10-07#.Format("dddd")
+
+-- testo: fra parentesi, lettere interpretate, caratteri non ASCII, ] da sola
+? #2026-10-04#.Format("[Data:] DD.MM")
+? #2026-10-04#.Format("Data DD")
+? #2026-10-04#.Format("D·MMM — YYYY")
+? #2026-10-04#.Format("D]")
+? #2026-10-04#.Format("YYY d dd")
+? "[" + #2026-10-04#.Format("") + "]"
+
+-- senza pattern: l'ISO
+? #0005-01-09#.Format()
+? #0005-01-09#.Format(nil)
+? #2026-10-04#.Format(pattern:="DD-MM")
+
+-- tutti i mesi e tutti i giorni
+var date g := #2026-01-01#
+var int i
+for i := 0 to 11
+  ? g.AddMonths(i).Format("MMM MMMM")
+end
+var date l := #2026-10-05#
+for i := 0 to 6
+  ? l.AddDays(i).Format("ddd dddd")
+end
+
+-- la firma
+? #2026-10-04#.Format

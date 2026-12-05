@@ -18,5 +18,5 @@ a.Insert(-1,0)                     // Insert: index fuori dai limiti
 ? a.Pippo()                        // array: method 'Pippo' not found
 a.Len := 1                         // array: i metodi non si assegnano
 a.Append(1,2)                      // too many parameters calling Append
-a.Insert("a",1)                    // Insert: index: il valore a non e' compatibile con il tipo not int
-? a.Remove()                       // Remove: index: il valore nil non e' compatibile con il tipo not int
+a.Insert("a",1)                    // Insert: index: il valore a non e' compatibile con il tipo int!
+? a.Remove()                       // Remove: index: il valore nil non e' compatibile con il tipo int!

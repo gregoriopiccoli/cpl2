@@ -16,5 +16,5 @@ nil
 2
 <func int array.Len() -- built-in>
 <proc array.Append(any value) -- built-in>
-<proc array.Insert(not int index, any value) -- built-in>
-<func any array.Remove(not int index) -- built-in>
+<proc array.Insert(int! index, any value) -- built-in>
+<func any array.Remove(int! index) -- built-in>

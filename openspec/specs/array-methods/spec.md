@@ -34,7 +34,7 @@ modificando l'array stesso, e SHALL restituire `nil`.
 
 ### Requirement: Insert inserisce prima di una posizione
 
-`a.Insert(not int index, any value)` SHALL inserire `value` prima dell'elemento di indice
+`a.Insert(int! index, any value)` SHALL inserire `value` prima dell'elemento di indice
 `index` (0-based); `index` uguale a `a.Len()` SHALL aggiungere in fondo. Un `index` negativo o
 maggiore di `a.Len()` SHALL fallire con `Insert: index fuori dai limiti`. Restituisce `nil`.
 
@@ -52,7 +52,7 @@ maggiore di `a.Len()` SHALL fallire con `Insert: index fuori dai limiti`. Restit
 
 ### Requirement: Remove toglie e restituisce un elemento
 
-`a.Remove(not int index)` SHALL togliere l'elemento di indice `index` (0-based), spostando di
+`a.Remove(int! index)` SHALL togliere l'elemento di indice `index` (0-based), spostando di
 una posizione quelli successivi, e SHALL restituirlo. Un `index` negativo o non minore di
 `a.Len()` (anche su un array vuoto) SHALL fallire con `Remove: index fuori dai limiti`.
 
@@ -81,13 +81,13 @@ per l'array, nemmeno con `--typecheck`, come già avviene per `a[i] := x`.
 
 I metodi di `array` SHALL seguire il protocollo dei metodi built-in e stamparsi con la loro firma:
 `<func int array.Len() -- built-in>`, `<proc array.Append(any value) -- built-in>`,
-`<proc array.Insert(not int index, any value) -- built-in>`,
-`<func any array.Remove(not int index) -- built-in>`. Un nome che non è un metodo SHALL fallire
+`<proc array.Insert(int! index, any value) -- built-in>`,
+`<func any array.Remove(int! index) -- built-in>`. Un nome che non è un metodo SHALL fallire
 con `array: method '<nome>' not found`.
 
 #### Scenario: stampa
 - **WHEN** il programma esegue `var array[int] a := []` e `? a.Remove`
-- **THEN** stampa `<func any array.Remove(not int index) -- built-in>`
+- **THEN** stampa `<func any array.Remove(int! index) -- built-in>`
 
 #### Scenario: metodo inesistente
 - **WHEN** il programma esegue `var array[int] a := []` e `? a.Pippo()`

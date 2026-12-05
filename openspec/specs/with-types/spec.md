@@ -97,8 +97,8 @@ risultato non viene memorizzato.
 - **THEN** la prima assegnazione riesce e la seconda fallisce
 
 ### Requirement: nil e il tipo con with
-Un `with` senza `not` SHALL accettare `nil` se lo accetta il tipo base, valutando il predicato
-con `this = nil`. Un `not` SHALL rifiutare `nil` prima del predicato.
+Un `with` senza `!` SHALL accettare `nil` se lo accetta il tipo base, valutando il predicato
+con `this = nil`. Un tipo `T! with ...` SHALL rifiutare `nil` prima del predicato.
 
 #### Scenario: nil accettato dal tipo base
 - **WHEN** con `--typecheck` il programma esegue `var int with true x := nil`
@@ -123,7 +123,7 @@ runtime invece di accettare o rifiutare il valore.
 
 ### Requirement: Stampa del tipo con with
 La rappresentazione testuale di un tipo con `with` SHALL essere `<base> with(...)`, con il
-`not` davanti al tipo base quando c'e'.
+`!` subito dopo il tipo base quando c'e' (`int! with(...)`).
 
 #### Scenario: tipo semplice
 - **WHEN** il programma esegue `type int with this>0 positivo` e poi `? positivo`
@@ -131,4 +131,4 @@ La rappresentazione testuale di un tipo con `with` SHALL essere `<base> with(...
 
 #### Scenario: tipo con not
 - **WHEN** il programma esegue `type int not with true positivo` e poi `? positivo`
-- **THEN** stampa `not int with(...)`
+- **THEN** stampa `int! with(...)`

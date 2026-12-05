@@ -5,7 +5,7 @@
 -- ci si aspetta il primo dei rifiuti seguenti, in ordine di esecuzione:
 --   x: il valore -1 non e' compatibile con il tipo int with(...)
 -- e, commentando le righe precedenti una alla volta:
---   y: il valore 0 non e' compatibile con il tipo not int with(...)
+--   y: il valore 0 non e' compatibile con il tipo int! with(...)
 --   with: il predicato non e' un bool
 --   gt not implemented                      (il predicato su nil usa this>0)
 -- Senza --typecheck il programma invece prosegue: il predicato non viene eseguito.

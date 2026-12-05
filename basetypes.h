@@ -135,6 +135,9 @@ public:
     virtual const obj* getBaseType() const override;
     //
     const dateObj* check_date(const obj* o,const char* msg) const;
+    // i metodi del tipo date (NATIVE_METHODS(date) in interpreter.cpp): load da' il metodo legato
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
 };
 
 // i singleton degli oggetti che non richiedono tante copie ...

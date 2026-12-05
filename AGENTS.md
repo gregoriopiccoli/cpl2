@@ -395,7 +395,7 @@ padding (`#20261011#` -> `2026-10-11`). The six comparisons `= <> < <= > >=` wor
 chronological order and throw `date <op> with a non date` for a non-date operand; other operators
 (arithmetic, unary minus, `not`) stay errors. `DATE_TYPE` pushes the `date` type singleton.
 `date` participates in `--typecheck`/`-c` like other base types (only date values, and `nil`
-unless `not`) and in `is`/`(e is date)` with no conversion.
+unless `date!`) and in `is`/`(e is date)` with no conversion.
 
 Float constants run: `FLOAT_CONST 3.14` pushes a `floatObj` (a `double`) built once at load time
 with `strtod`, shared like the `INT_CONST` constant. It prints the shortest form that reads back
@@ -409,7 +409,7 @@ of `intObj`, which runs only after the int check fails, so `int op int` is uncha
 ints is still integer division). Division by zero follows IEEE (`inf`, `-inf`, `nan`), equality
 is exact. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
-assignment to a name whose declared type requires a float — `float`, `not float`, or a union
+assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,
 `var int|float x := 1` keeps the int): the value is replaced by a new `floatObj`, **with and
 without** `--typecheck`, in `VAR_STORE`, `STORE`/`STOREX`, parameters and `result`. It is
@@ -510,7 +510,7 @@ never reads `time.pcd`), and builds a `nativeModuleObj` (a `moduleObj` with no `
 superlevel `theBuiltIn`, locked and cached like the others) with the GC paused while the
 factories allocate. Its `store()` throws `<module>: i nomi di un modulo nativo non si assegnano`
 and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache cannot bypass it.
-The first one is `time`: `time.Date(not bool utc:=false)` (today's `date`, local time zone or
+The first one is `time`: `time.Date(bool! utc:=false)` (today's `date`, local time zone or
 UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`; it no
 longer fits an `int` after about 24.8 days, not handled). `time` stopped being a reserved word
 for this: the unimplemented time-of-day type is spelled `clocktime` (`parser.c`, still
@@ -556,7 +556,7 @@ class member). `alfa.a1` is a plain `LOADX` on the `enumType` (no inline cache:
 `alfa.a1 := x` is `enum alfa: i valori non si assegnano`, a repeated value fails at `ENUM`. A value
 prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never throw; `< <= >
 >=` throw `enum: solo = e <> sono ammessi`. As a type it has a branch in `tipoCompatibile`
-(`--typecheck`: only values of that enum, plus `nil` unless `not`) and in `tipoIs`. `for each`
+(`--typecheck`: only values of that enum, plus `nil` unless `alfa!`) and in `tipoIs`. `for each`
 visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
 chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
 DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
@@ -583,8 +583,9 @@ Types with `with` run. `type <base> with <predicate> <name>` and `type <base> no
 <predicate> <name>` are still aliases declaring `<name>` with no declared type; the value is a
 `withType` holding the base type, the predicate's p-code interval and the declaring `pcodeProgram`.
 The grammar emits `WITH_TYPE` **before** the predicate and `ENDWITH` after it (pcodes 127/128,
-`MAX_PCODE` 128, no operands, neither in `pcodejump[]`); for the `not` form `NOT_TYPE` comes
-before `WITH_TYPE`, so `not` wraps the `with` and the value's `print()` is `not int with(...)`.
+`MAX_PCODE` 128, no operands, neither in `pcodejump[]`); for the `!` form (`int not with`, `int! with`)
+`NOT_TYPE` comes before `WITH_TYPE`, so the not type wraps the `with` and the value's `print()` is
+`int! with(...)`.
 `pcodeWithType::exec` consumes the base, sets `start=pc+1`, finds the matching `ENDWITH` with a
 **depth-aware** scan (a predicate may itself contain a `WITH_TYPE` … `ENDWITH`, e.g. `is(e, int
 with …)`), builds the `withType` and sets `pc=end`, so the predicate is never executed at the
@@ -615,7 +616,7 @@ predicate sees `1.0`). Like the other types, the predicate is executed only unde
 `is` rules and then always runs the predicate, even without `--typecheck`, so `? (5 is positivo)`
 is `true` and `? (-1 is positivo)` is `false`. `nil` follows the base first: a plain `with` whose
 base accepts `nil` runs the predicate with `this=nil` (`var int with this=nil t := nil` works);
-`not` rejects `nil` before any predicate. Fixtures: `test/with_types.cpl`,
+a `T!` base rejects `nil` before any predicate. Fixtures: `test/with_types.cpl`,
 `test/with_types_stato.cpl`, `test/with_types_err.cpl`.
 
 Parameter types are looked up in the declaring context: `procParm` is built with the declaring
@@ -636,7 +637,7 @@ objects, defaults, created once at registration with the GC paused) and once for
 variables, already checked: the C++ value for a `NOT` parameter, a `std::optional` (empty for
 `nil`) otherwise. Parameters follow the pcode func rule: a parameter not passed is its default,
 or `nil`; an explicit `nil` stays `nil`; a mandatory parameter is a `NOT` one, so `At("a")` fails
-with `At: source: il valore nil non e' compatibile con il tipo not str` (there is no "missing
+with `At: source: il valore nil non e' compatibile con il tipo str!` (there is no "missing
 parameter" error any more). `builtinArgs` binds through `abbinaArgomenti` (the same helper
 `procParm::initParmsPerNome` uses, so positional/named rules and those error messages are
 shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always**, also without
@@ -644,8 +645,8 @@ shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always*
 built-in's name in front. `ritorna()` replaces the callee and its arguments with the single
 result; a func body returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new`
 object). `print()` shows the signature like a pcode func, qualified with the module:
-`<func int builtin.At(not str find, not str source, not int occurrence:=1) -- built-in>`,
-`<func date time.Date(not bool utc:=false) -- built-in>` (defaults as cpl2 literals; a proc
+`<func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`,
+`<func date time.Date(bool! utc:=false) -- built-in>` (defaults as cpl2 literals; a proc
 prints `<proc <module>.name(...) -- built-in>`). `builtin.` exists only in the printout: in
 source a built-in is a bare name, and error messages use the bare name (`At: ...`). Named calls reach a built-in
 because `obj::callPerNome` is now virtual (the default
@@ -672,7 +673,7 @@ one of its methods (`cercaMetodo`, GC paused), the `cppFunc`s stay locked until
 (receiver + `cppFunc`, both traced) whose `call`/`callPerNome` go to `cppFunc::chiamaSu`, so
 positional/named arguments, defaults, the always-on type check and the messages are those of
 the built-ins (bare method name: `Left: count negativo`); it prints as the method,
-`<func str str.Left(not int count) -- built-in>`, and is a value (`var any f := s.Left`). One
+`<func str str.Left(int! count) -- built-in>`, and is a value (`var any f := s.Left`). One
 allocation per method call: a `CALLX` pcode could avoid it if it ever shows in a profile.
 Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: i metodi non si assegnano`; a
 type with no methods (int, ...) keeps `load not implemented`.
@@ -692,8 +693,8 @@ expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alo
 `test/str_methods_err.cpl`.
 
 The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
-`Len()`, `Append(any value)` and `Insert(not int index, any value)` (procs: result `nil`; index
-`0..Len()`) and `Remove(not int index)` (func `any`: returns the removed element; index
+`Len()`, `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
+`0..Len()`) and `Remove(int! index)` (func `any`: returns the removed element; index
 `0..Len()-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
 passed is `nil`, so `a.Append()` appends `nil`. Elements are **not** checked against the array's
 declared element type, not even with `--typecheck` (the array doesn't know it; `a[i] := x` doesn't
@@ -721,11 +722,42 @@ macros gained `P_NOTANY(name)` (any value but `nil`) and the result types `array
 `array_str` (`BUILTIN_FUNC(array_str, Keys, ())`: there is no bare `array` type in cpl2).
 Fixtures: `test/dict_methods.cpl`, `test/tuple_methods.cpl`, `test/dict_methods_err.cpl`.
 
+The methods of `date` (`NATIVE_METHODS(date)`, receiver `const dateObj*`; a date never changes,
+calculations return a new one) are `Year()`, `Month()`, `Day()`, `DayOfWeek()` (**ISO**: 1 =
+Monday … 7 = Sunday), `DayOfYear()`, `IsLeapYear()`, `DaysInMonth()`, `AddDays(days)`,
+`AddMonths(months)`, `AddYears(years)` (a day that doesn't exist in the target month becomes its
+last day: `#2026-01-31#.AddMonths(1)` is `2026-02-28`), `DaysTo(other)` (negative if `other`
+comes first), `StartOfMonth()`, `EndOfMonth()`. Day arithmetic goes through days since
+1970-01-01 with Howard Hinnant's civil algorithm (`giorniDaCivile`/`civileDaGiorni`, integers
+only: no time zone, no C++20 `<chrono>`, year 0 included, proleptic Gregorian); months and years
+work on the absolute month in `long long`. Every produced date must stay in 0000–9999
+(`nuovaData`), otherwise `<name>: data fuori dall'intervallo 0000-9999`. The free built-in
+`MakeDate(year, month, day)` builds a date (`MakeDate: data non valida: 2026-2-30`, the three
+ints as given). `#2026-10-11#.Year()` works (`ref ::= DATE_CONST DOT ID`, through
+`emitDateConst`, so an invalid literal is still a compile error). Parameter kind `P_NOTDATE`.
+Checked against Python `datetime` on ~27k random dates. Not done: parsing (`ParseDate`),
+operators. Fixtures: `test/date_methods.cpl`, `test/date_methods_err.cpl`.
+
+`d.Format(str pattern:="YYYY-MM-DD")` writes a date with Moment.js-style tokens, always the
+longest one at each position: `YYYY`, `YY`, `MMMM`/`MMM` (month name full/3 letters), `MM`/`M`,
+`DD`/`D`, `dddd`/`ddd` (weekday name, ISO order from Monday). Text between `[` and `]` is copied
+verbatim (`[` without `]`: `Format: [ non chiusa nel pattern`), any other byte is copied, so
+non-ASCII passes untouched (tokens and brackets are ASCII). Capital `D`/`M`/`Y` outside brackets
+are tokens: `"Data DD"` gives `4ata 04`. Names are Italian, lower case, hard-coded
+(`nomiMesi`/`nomiGiorni`, no system locale). No pattern or `nil` gives the ISO form (same as
+`print`). Date tokens are upper case and weekday names lower case so that `HH`/`mm`/`ss` stay free
+for a future `datetime`/`clocktime`. `giornoSettimanaIso()` is shared by `DayOfWeek` and
+`Format`. Fixture: `test/date_format.cpl`.
+
 The type `any`/`?` **is `theNil`** at runtime, so every place that prints a type as a component
 goes through `stampaTipo(t)` (`any` for `theNil`, else `t->print()`): `array[...]`, `dict[...]`
-(it used to print `array[...]`), tuples, unions, `not`, func types, `with` bases, the signatures
+(it used to print `array[...]`), tuples, unions, `T!`, func types, `with` bases, the signatures
 of pcode procs/funcs/methods (parameters and result) and of built-ins, and the type-check
-messages. Any new place that prints a type must use it. A bare alias still prints `nil`
+messages. Any new place that prints a type must use it. A type
+that rejects `nil` prints as **`T!`** (`notType::print`): `int!`, `array[str!]`, `any!`, and with a
+predicate `int! with(...)` (the `!` sits on the base, not after the predicate); signatures and
+type-check messages follow (`il tipo int!`). In source `T not` and `T!` are synonyms, both still
+accepted. A bare alias still prints `nil`
 (`type any a` then `? a`): the value is `theNil` itself. Fixture: `test/type_print.cpl`.
 
 ## Checking `--jit` on Windows

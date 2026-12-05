@@ -10,8 +10,8 @@
 import time
 
 time.Date := 5                     // time: i nomi di un modulo nativo non si assegnano
-? time.Date(nil)                   // Date: utc: il valore nil non e' compatibile con il tipo not bool
-? time.Date(1)                     // Date: utc: il valore 1 non e' compatibile con il tipo not bool
+? time.Date(nil)                   // Date: utc: il valore nil non e' compatibile con il tipo bool!
+? time.Date(1)                     // Date: utc: il valore 1 non e' compatibile con il tipo bool!
 import time                        // name already in context
 
 -- senza import time (riga da provare da sola):

@@ -20,8 +20,8 @@
      2
      7
      9
-     <func int builtin.At(not str find, not str source, not int occurrence:=1) -- built-in>
-     <func int builtin.RAt(not str find, not str source, not int occurrence:=1) -- built-in>
+     <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
+     <func int builtin.RAt(str! find, str! source, int! occurrence:=1) -- built-in>
 
 */
 
