@@ -381,9 +381,9 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 95 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 33 fall through
+Only 96 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 32 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
+errors and then blow up at runtime: `class`/`end`/`end class`, `abstract`,
 `event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, datetime/clocktime/tuple constants
 and types (except the `float` and `date` types, `FLOAT_TYPE`/`DATE_TYPE`, and float/date constants, which run),
 the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
@@ -506,7 +506,22 @@ module context; if the name already exists (the same module imported twice, `imp
 `import b.x`, a `var` with that name) the import fails with `name already in context`, and no
 module name is copied unqualified.
 Module names are read and written through it (`q1.i`, `a.x:=5`) via `LOADX`/`STOREX`, which are
-now implemented (with an inline cache, see "Wiring"). `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
+now implemented (with an inline cache, see "Wiring").
+
+`from <module> import n1, ..., nk` runs. The p-code is unchanged (`IMPORTID`/`IMPORTIDX` for the
+module, one `IMPORTID` per name, `FROM k`); `pcodeFrom` loads the module exactly like `IMPORT`
+(`theSys.loadModule`: cache, native modules, relative path) but creates **no** module symbol: each
+name, in list order, is declared in the current context with the value **and declared type** it has
+in the module (`posizioneDi`/`slot`/`tipoSlot` on the module context, then `context->add`). It is a
+**copy**: `x := 5` in the importer doesn't change `a.x` and vice versa; funcs, classes, enums and
+types keep their own module, so an imported `f` still reads `a`'s `x`. Only names the module
+declares count (`posizioneDi` doesn't climb to `theBuiltIn`), re-exported import symbols included.
+The compiler already declares each name in the module scope (`fromid_list` in `cpl2.gram`), so later
+uses are `LOAD_LOCAL` and the positions match the order `FROM` adds them. The list takes simple
+names only (`from a import b.c` is a syntax error; the module may be dotted). Errors: `import
+failed: <module>`, `from <module>: name '<name>' not found`, `name already in context`; names added
+before a failing one stay. Not covered: `as`, `*`. Fixtures: `test/from_mod.cpl` (empty `.out`),
+`test/from_uso.cpl`, `test/from_err.cpl`.
 
 **Native modules** are built-ins written in C++ that a program sees only after `import <name>`
 (the always-visible ones live in `theBuiltIn`, printed as module `builtin`). They are declared

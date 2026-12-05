@@ -128,6 +128,7 @@ pcode* makePCode(int c,const char* s){
 	case P_IMPORTID:return new pcodeImportId(s);
 	case P_IMPORTIDX:return new pcodeImportIdx(s);
 	case P_IMPORT:return new pcodeImport(atoi(s));
+	case P_FROM:return new pcodeFrom(atoi(s));
 	case P_NIL:return new pcodeNil();
 	case P_TRUE:return new pcodeTrue();
 	case P_FALSE:return new pcodeFalse();
@@ -3401,6 +3402,36 @@ void pcodeImport::exec(interp& interpreter) const {
     interpreter.context->add(theStringIntern.add(localName), theNil, modctx);
   }
   for (int j=0;j<n;j++) {
+    interpreter.stack.pop_back();
+    interpreter.sp--;
+  }
+}
+
+// from <modulo> import n1,...,nk: sullo stack il nome del modulo e i k nomi (l'operando e' k).
+// Il modulo si carica come con import (cache, nativi, percorso relativo) ma il suo simbolo non
+// si crea: ogni nome, nell'ordine della lista (quello delle posizioni del compilatore), si
+// dichiara nel contesto corrente con il valore e il tipo dichiarato che ha nel modulo. E' una
+// copia: le assegnazioni successive da una parte non si vedono dall'altra. Si prendono solo i
+// nomi dichiarati nel modulo (posizioneDi non risale al superlevel: niente built-in).
+void pcodeFrom::exec(interp& interpreter) const {
+  int n=value;
+  if (n<1 || interpreter.sp<n) throw domain_error("from with too few names on the stack");
+  int base=interpreter.sp-n;
+  for (int i=base;i<=interpreter.sp;i++) {
+    if (dynamic_cast<const strObj*>(interpreter.stack[i])==nullptr)
+      throw domain_error("from with a non string name");
+  }
+  string modname=interpreter.stack[base]->print();
+  moduleObj* modctx=theSys.loadModule(modname);
+  if (modctx==nullptr) throw domain_error("import failed: " + modname);
+  for (int i=base+1;i<=interpreter.sp;i++) {
+    string nome=interpreter.stack[i]->print();
+    int intern=theStringIntern.add(nome);
+    int pos=modctx->posizioneDi(intern);
+    if (pos<0) throw domain_error("from "+modname+": name '"+nome+"' not found");
+    interpreter.context->add(intern, modctx->tipoSlot(pos), modctx->slot(pos));
+  }
+  for (int j=0;j<=n;j++) {
     interpreter.stack.pop_back();
     interpreter.sp--;
   }

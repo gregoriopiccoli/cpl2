@@ -43,7 +43,13 @@ cmd ::= stm.
 // --- import ---
 
 import ::= IMPORT importid_list(N).               {emit_i(P_IMPORT,N);}
-import ::= FROM importid(I) IMPORT importid_list(N). {emit_i(P_FROM,N);dispose(&I);}
+import ::= FROM importid(I) IMPORT fromid_list(N). {emit_i(P_FROM,N);dispose(&I);}
+
+// i nomi presi da un modulo con from: solo nomi semplici (from a import b.c e' un errore di
+// sintassi); ciascuno e' dichiarato nello scope del modulo, nell'ordine in cui FROM li aggiunge
+%type fromid_list {int}
+fromid_list(N) ::= fromid_list(P) COMMA ID(value). {N = P+1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);dispose(&value);}
+fromid_list(N) ::= ID(value).                     {N = 1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);dispose(&value);}
 
 %type importid_list {int}
 importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);dispose(&I);}

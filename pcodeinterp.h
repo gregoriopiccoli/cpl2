@@ -198,6 +198,12 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+class pcodeFrom: public ipcode {
+public:
+  explicit pcodeFrom(int v):ipcode(v){code=P_FROM;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeArray: public ipcode {
 public:
   explicit pcodeArray(int v):ipcode(v){code=P_ARRAY;}

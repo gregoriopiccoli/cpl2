@@ -1,0 +1,18 @@
+/*
+
+   Errori di from: ognuna delle righe seguenti interrompe il programma (codice 1). Test di sola
+   compilazione (nessun .out): le attese sono nei commenti e si verificano a mano una riga per
+   volta, con --typecheck e con from_mod.pcd accanto. Un modulo mancante scrive prima anche
+   "cannot open p-code file: ...manca.pcd", come per import.
+
+*/
+
+var int s
+from from_mod import x
+from from_mod import z                // from_err:12: from from_mod: name 'z' not found
+from from_mod import At               // from_err:13: from from_mod: name 'At' not found
+from from_mod import s                // from_err:14: name already in context
+from manca import w                   // from_err:15: import failed: manca
+x := "s"                              // from_err:16: x: il valore s non e' compatibile con il tipo int
+? from_mod.x                          // from_err:17: from_mod name not found
+from from_mod import x                // from_err:18: name already in context
