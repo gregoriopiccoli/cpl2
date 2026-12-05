@@ -1479,7 +1479,7 @@ BUILTINEND(typecheck)
 static int cercaOccorrenza(const string& chi,const string& find,const string& source,
                            int occ,bool daFine){
   if (find.empty()) throw domain_error(chi+": find non puo' essere vuota");
-  if (occ<1)        throw domain_error(chi+": occorrenza deve essere >= 1");
+  if (occ<1)        throw domain_error(chi+": occurrence deve essere >= 1");
   size_t p = daFine ? source.rfind(find) : source.find(find);
   for (int k=1; k<occ && p!=string::npos; ++k){
 	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
@@ -1488,16 +1488,16 @@ static int cercaOccorrenza(const string& chi,const string& find,const string& so
   return p==string::npos ? -1 : (int)p;
 }
 
-BUILTIN_ARGS(At,2,3,"find","source","occorrenza")
+BUILTIN_ARGS(At,2,3,"find","source","occurrence")
   ARG_STR(0,find);
   ARG_STR(1,source);
-  RETURN_INT(cercaOccorrenza("At",find,source,args.interoOpzionale(2,"occorrenza",1),false));
+  RETURN_INT(cercaOccorrenza("At",find,source,args.interoOpzionale(2,"occurrence",1),false));
 BUILTINEND(At)
 
-BUILTIN_ARGS(RAt,2,3,"find","source","occorrenza")
+BUILTIN_ARGS(RAt,2,3,"find","source","occurrence")
   ARG_STR(0,find);
   ARG_STR(1,source);
-  RETURN_INT(cercaOccorrenza("RAt",find,source,args.interoOpzionale(2,"occorrenza",1),true));
+  RETURN_INT(cercaOccorrenza("RAt",find,source,args.interoOpzionale(2,"occurrence",1),true));
 BUILTINEND(RAt)
 
 // --- l'oggetto che implementa la procedura
