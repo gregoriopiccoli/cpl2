@@ -118,7 +118,6 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"enum")==0) return TOK_ENUM;
 		  if (strcmp(token,"elseif")==0) return TOK_ELSEIF;
 		  if (strcmp(token,"event")==0) return TOK_EVENT;
-		  if (strcmp(token,"ensure")==0) return TOK_ENSURE;
 		 break;  
 		case 'f':
 		  if (strcmp(token,"func")==0) return TOK_FUNC;
@@ -162,7 +161,6 @@ int getTokenCodeFromString(const char* token){
 		case 'r':
 		  if (strcmp(token,"repeat")==0) return TOK_REPEAT;
 		  if (strcmp(token,"result")==0) return TOK_RESULT;
-		  if (strcmp(token,"require")==0) return TOK_REQUIRE;
 		  break;
 		case 's':
 		  if (strcmp(token,"str")==0) return TOK_STR;
@@ -516,6 +514,21 @@ typedef struct parserState {
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
 	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
 	char parVA[64],parVD[64]; // i variadici '...' e '*' gia' visti nella lista di parametri corrente ("" = nessuno)
+	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
+	int inizioTok;      // il prossimo token e' il primo di un'istruzione
+	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
+	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
+	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
+	int contrRiga,contrColonna,contrByte; // l'ultimo PRE/POST, per la riga del post spostato
+	int oldRiga,oldColonna,oldByte; // l'ultimo OLD: la diagnostica arriva alla riduzione
+	int corpoAperto;    // dentro il corpo di una func/proc/metodo (dopo la riga della firma)
+	int inizioCorpo;    // posizione del buffer all'inizio del corpo (dove vanno i salvataggi di old)
+	int inPost;         // si sta leggendo l'espressione di un post
+	int inizioPost;     // posizione del buffer all'inizio del post corrente
+	int* intervalli;    // coppie [inizio,fine) dei post (tipo 0) e dei salvataggi di old (tipo 1): terne
+	int nInt,capInt;
+	char** oldNomi;     // i nomi nascosti "old.x" gia' salvati nel corpo corrente
+	int nOld,capOld;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -543,6 +556,12 @@ void initParserState(parserState* s){
 	s->thisRiga=s->thisColonna=s->thisByte=0;
 	s->idRiga=s->idColonna=s->idByte=0;
 	s->parVA[0]=s->parVD[0]='\0';
+	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;
+	s->contrRiga=s->contrColonna=s->contrByte=0;
+	s->oldRiga=s->oldColonna=s->oldByte=0;
+	s->corpoAperto=0;s->inizioCorpo=0;s->inPost=0;s->inizioPost=0;
+	s->intervalli=NULL;s->nInt=0;s->capInt=0;
+	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
 	s->nPila=0;
 }
 
@@ -838,6 +857,130 @@ void parametroOrdine(parserState* s,const char* nome,int tipo){
 	if (tipo=='*' && !s->parVD[0]) snprintf(s->parVD,sizeof(s->parVD),"%s",nome);
 }
 
+// --- contratti: pre e post in testa al corpo di una func/proc/metodo
+//
+// La testa si riconosce sui token (una regola di grammatica andrebbe in conflitto con le righe
+// vuote, che sono istruzioni EOL): dopo la riga di firma di una func/proc con corpo la testa e'
+// aperta; la chiude il primo token di un'istruzione che non e' pre/post (righe vuote e di commento
+// non contano). Un pre/post a testa chiusa e' un errore posizionato sul token.
+static void testaCorpo(parserState* s,int codice,int riga,int colonna,int byte){
+	if (s->inizioTok && codice!=TOK_EOL) {
+		if (codice==TOK_PRE || codice==TOK_POST) {
+			s->contrRiga=riga;s->contrColonna=colonna;s->contrByte=byte;
+			if (!s->testa) {
+				diagPos(riga,colonna,"'%s' must be at the start of a func, proc or method body\n",codice==TOK_PRE?"pre":"post");
+				mostraSeCorrente(s,riga,byte);
+				s->errors++;
+			}
+		} else s->testa=0;
+		s->primoIstr=codice;
+	}
+	if (codice==TOK_ABSTRACT) s->abstractIstr=1;
+	if (codice==TOK_EOL) {
+		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC) && !s->abstractIstr) s->testa=1;
+		s->primoIstr=0;
+		s->abstractIstr=0;
+		s->inizioTok=1;
+	} else s->inizioTok=0;
+}
+
+// registra un intervallo [a,b) del buffer: tipo 0 un post, tipo 1 il salvataggio di un old
+static void intervallo(parserState* s,int tipo,int a,int b){
+	if (s->nInt+3>s->capInt){
+		s->capInt=s->capInt?s->capInt*2:24;
+		s->intervalli=realloc(s->intervalli,s->capInt*sizeof(int));
+	}
+	s->intervalli[s->nInt++]=tipo;
+	s->intervalli[s->nInt++]=a;
+	s->intervalli[s->nInt++]=b;
+}
+
+// inizio del corpo (fine della riga di firma): da qui si contano post e old
+void corpoApri(parserState* s){
+	s->corpoAperto=1;
+	s->inizioCorpo=emit_pos();
+	s->nInt=0;
+}
+
+// post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
+// un errore cita ancora la sua riga
+void postApri(parserState* s){
+	s->inPost++;
+	s->inizioPost=emit_pos();
+	emit_line(s->contrRiga,s->rigaTesto);
+}
+void postChiudi(parserState* s,int n){
+	emit_i(P_POST,n);
+	s->inPost--;
+	if (s->corpoAperto) intervallo(s,0,s->inizioPost,emit_pos());
+}
+
+// old.x nel post: la prima volta nel corpo emette (e registra per spostarlo all'inizio del corpo)
+// il salvataggio "ANY_TYPE, x, VAR_STORE old.x, POP" e dichiara il nome nascosto old.x; poi lo legge.
+// Il nome col punto non si puo' scrivere nel sorgente. x si legge qui, nella testa: vede i
+// parametri (anche per referenza), il modulo, i campi, non le variabili del corpo
+void emitOld(parserState* s,const char* nome){
+	if (!s->inPost) {
+		diagPos(s->oldRiga,s->oldColonna,"'old' can only be used in a post condition\n");
+		mostraSeCorrente(s,s->oldRiga,s->oldByte);
+		s->errors++;
+		emitLoadNome(s,nome);                  // la pila del p-code resta bilanciata
+		return;
+	}
+	char* nascosto=malloc(strlen(nome)+5);
+	sprintf(nascosto,"old.%s",nome);
+	int gia=0;
+	for(int i=0;i<s->nOld;i++) if (strcmp(s->oldNomi[i],nascosto)==0) gia=1;
+	if (!gia) {
+		int a=emit_pos();
+		emit(P_ANY_TYPE);
+		emitLoadNome(s,nome);
+		emit_s(P_VAR_STORE,nascosto);
+		emit(P_POP);
+		if (s->corpoAperto) intervallo(s,1,a,emit_pos());
+		scopeDichiara(s,nascosto);
+		elencoAggiungi(&s->oldNomi,&s->nOld,&s->capOld,nascosto);
+	}
+	emitLoadNome(s,nascosto);
+	free(nascosto);
+}
+
+// sposta [a,b) in fondo al buffer e aggiorna gli intervalli registrati: le posizioni dopo b
+// scendono, quelle dentro [a,b) (un salvataggio dentro un post) vanno in fondo con il blocco
+static void spostaInFondo(parserState* s,int a,int b){
+	int len=emit_pos();
+	if (b>=len) return;                        // gia' in fondo
+	emit_rotate(a,b);
+	for(int k=0;k<s->nInt;k+=3){
+		int* i=&s->intervalli[k+1];            // inizio: dentro se a<=i<b
+		int* f=&s->intervalli[k+2];            // fine: dentro se a<f<=b
+		if (*i>=b) *i-=b-a; else if (*i>=a) *i+=len-b;
+		if (*f>b) *f-=b-a; else if (*f>a) *f+=len-b;
+	}
+}
+
+// fine del corpo, prima di ENDFUNC/ENDPROC: i post vanno in fondo (nell'ordine in cui sono
+// scritti), poi i salvataggi di old vanno all'inizio del corpo, prima dei pre
+void contrattiChiudi(parserState* s){
+	for(int k=0;k<s->nInt;k+=3)
+		if (s->intervalli[k]==0) spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+	int primoSalv=-1;
+	for(int k=0;k<s->nInt;k+=3)
+		if (s->intervalli[k]==1) {
+			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+			if (primoSalv<0) primoSalv=k;
+		}
+	if (primoSalv>=0) {
+		int inizioSalv=s->intervalli[primoSalv+1];   // i salvataggi sono contigui in fondo
+		emit_rotate(s->inizioCorpo,inizioSalv);      // il corpo (pre, istruzioni, post) va dopo di loro
+	}
+	s->nInt=0;
+	for(int i=0;i<s->nOld;i++) free(s->oldNomi[i]);
+	s->nOld=0;
+	s->corpoAperto=0;
+	s->testa=0;
+}
+
 // l'azione %syntax_error della grammatica (definita dopo cpl2.c, vedi D3)
 void erroreSintassi(parserState* st,int major,const char* testo);
 
@@ -995,7 +1138,7 @@ static const char* testiToken[]={
 	[TOK_EACH]="'each'", [TOK_IN]="'in'", [TOK_WHILE]="'while'", [TOK_UNTIL]="'until'",
 	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
-	[TOK_INVARIANT]="'invariant'", [TOK_REQUIRE]="'require'", [TOK_ENSURE]="'ensure'",
+	[TOK_INVARIANT]="'invariant'",
 	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
 	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
@@ -1211,6 +1354,8 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
 	if (codice==TOK_ID) {st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;}
+	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
+	testaCorpo(st,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
 	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");

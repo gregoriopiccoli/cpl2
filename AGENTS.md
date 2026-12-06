@@ -532,13 +532,40 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 113 of the 131 defined pcodes are implemented in `makePCode()`. The remaining 18 fall through
+Only 117 of the 132 defined pcodes are implemented in `makePCode()`. The remaining 15 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`, `try`/`catch`/`raise`,
-`pre`/`post`, `local`, `observer`, `const`, `old`, reading `result` (`LOAD_RESULT`),
+`local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 `inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`class [T] ...` generics, `invariant`), so those fail at
 runtime too. Recount with the `case P_` labels of `makePCode()` when this list changes.
+
+Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
+**start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
+wherever `assert` is, and `result` is readable in a func body (`LOAD_RESULT` ->
+`obj::leggiRisultato()`, virtual, `funcVars` returns `result_value`, anything else throws `result:
+non e' dentro una func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`ASSUME`
+(132) are `pcodeAssert` with another `code`: `pre fallita`, `post: <msg>`, `assume fallito`,
+`<x>: la condizione non e' un bool`. The **head** is checked on tokens, not in the grammar (blank
+lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
+EOL of a statement starting with `func`/`proc` without `abstract` and closes it at the first
+statement token that is not `pre`/`post`; a `pre`/`post` with the head closed is `'pre' must be at
+the start of a func, proc or method body` (counted, p-code still emitted). **No runtime machinery
+for `post`**: there is no early exit from a body, so the compiler emits each `post` where it is
+written (`post_apri` records the start and emits a `LINE` of the post's line, `postChiudi` the end)
+and `contrattiChiudi()` (in the `funcdecl`/`procdecl` actions, before `ENDFUNC`/`ENDPROC`) moves the
+ranges to the end with `emit_rotate` (`spostaInFondo` keeps the other recorded ranges up to date).
+**A future `return` must jump to the posts** (a label before `ENDPROC`). `old.x` (`ref ::= OLD DOT
+ID`, only while `parserState::inPost`, else `'old' can only be used in a post condition`) declares
+the hidden local `old.x` (a dot: the source cannot write it) and emits, the first time, `ANY_TYPE,
+<read x>, VAR_STORE old.x, POP` — read in the head, so it sees parameters (by reference too),
+module names and fields, not body locals — which `contrattiChiudi` moves to the start of the body
+(`corpo_eol` records it: after `IMPLEMENTS`/`LOCAL`, before the `pre`s); then `LOAD_LOCAL old.x
+<pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
+(hidden names are declared before body vars, the saves come before them in the text). Functions
+without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
+`COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
+levels. Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
 
 Variadic parameters run: `T a ...` collects the positional values beyond the regular parameters,
 in call order, into an array marked `array[T]`; `T d*` collects the named values that are not a

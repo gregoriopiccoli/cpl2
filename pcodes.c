@@ -195,6 +195,7 @@ int initpcodetxt(){
     pcodetxt[P_LOAD_REF_LOCAL]=(char*)"LOAD_REF_LOCAL"; //129
     pcodetxt[P_STORE_REF_LOCAL]=(char*)"STORE_REF_LOCAL"; //130
     pcodetxt[P_PARM_REF_DEFAULT]=(char*)"PARM_REF_DEFAULT"; //131
+    pcodetxt[P_ASSUME]=(char*)"ASSUME"; //132
     
     return 1;
 }

@@ -122,6 +122,10 @@ pcode* makePCode(int c,const char* s){
 	case P_LT_LE:return new pcodeCatena(P_LT_LE,true,false);
 	case P_LE_LE:return new pcodeCatena(P_LE_LE,false,false);
 	case P_ASSERT:return new pcodeAssert(atoi(s));
+	case P_PRE:return new pcodeAssert(atoi(s),P_PRE);
+	case P_POST:return new pcodeAssert(atoi(s),P_POST);
+	case P_ASSUME:return new pcodeAssert(atoi(s),P_ASSUME);
+	case P_LOAD_RESULT:return new pcodeLoadResult();
 	case P_LE:return new pcodeLe();
 	case P_GE:return new pcodeGe();
 	case P_GT:return new pcodeGt();
@@ -2982,6 +2986,7 @@ public:
   //
   void trace(Tracer& t) override {t(result_value);t(result_type);procVars::trace(t);}
   //
+  virtual obj* leggiRisultato() override {return result_value;}
   virtual void store_result(obj* value) override {
 	if (result_adattabile) value=adattaTipo(result_type,value); // func float con result:=1 restituisce 1.0
 	if (tipocheckOpzione) {                                 // result:=... deve stare nel tipo di ritorno dichiarato della func
@@ -4214,9 +4219,16 @@ void pcodeAssert::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
   interpreter.sp--;
   if (cond==theTrue) return;
-  if (cond!=theFalse) throw domain_error("assert: la condizione non e' un bool");
-  if (msg!=nullptr) throw domain_error("assert: "+msg->print());
-  throw domain_error("assert fallito");
+  const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":"assert";
+  if (cond!=theFalse) throw domain_error(string(nome)+": la condizione non e' un bool");
+  if (msg!=nullptr) throw domain_error(string(nome)+": "+msg->print());
+  throw domain_error(string(nome)+(code==P_PRE||code==P_POST?" fallita":" fallito"));
+}
+
+// result letto nel corpo: il valore assegnato finora nel frame della func (nil se non ancora)
+void pcodeLoadResult::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(interpreter.context->leggiRisultato());
 }
 
 void pcodeLe::exec(interp& interpreter) const {

@@ -106,9 +106,16 @@ public:
 };
 
 // ASSERT n: n=1 solo la condizione, n=2 condizione e messaggio
+// assert, pre, post, assume: condizione [e messaggio] sullo stack, cambiano solo i messaggi
 class pcodeAssert: public ipcode {
 public:
-  explicit pcodeAssert(int v):ipcode(v){code=P_ASSERT;}
+  explicit pcodeAssert(int v,int c=P_ASSERT):ipcode(v){code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadResult: public pcode {
+public:
+  pcodeLoadResult(){code=P_LOAD_RESULT;}
   virtual void exec(interp& interpreter) const override;
 };
 

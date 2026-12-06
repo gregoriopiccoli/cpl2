@@ -36,6 +36,7 @@ public:
   }
   //
   virtual void store_result(obj* value) {throw domain_error("store result not implemented");}
+  virtual obj* leggiRisultato() {throw domain_error("result: non e' dentro una func");}  // result letto: lo ridefinisce il frame di una func
   //
   virtual obj* plus(const obj*) const {throw domain_error("plus not implemented");}
   virtual obj* minus(const obj*) const {throw domain_error("minus not implemented");}

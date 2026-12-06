@@ -1,0 +1,35 @@
+-- contratti: i rifiuti. Test compile-only (nessun .out): ogni riga commentata si verifica a mano
+-- togliendo il commento ed eseguendo con ./interpreter
+proc p(int i)
+  pre i>=0
+end
+proc q(int i)
+  pre i>=0 : "i negativo"
+end
+func int s(int x)
+  post result>x : "troppo piccolo"
+  result := x
+end
+proc r(int@ x)
+  post x>old.x
+  x := x-1
+end
+proc senzaresult()
+  -- ? result             -- result: non e' dentro una func
+end
+var int v := 1
+
+-- p(-1)                  -- pre fallita            (riga del pre)
+-- q(-2)                  -- pre: i negativo
+-- s(1)                   -- post: troppo piccolo   (riga del post, dopo il corpo)
+-- r(@v)                  -- post fallita
+-- assume 1>2             -- assume fallito
+-- assume 1>2 : "mai"     -- assume: mai
+-- assume 7               -- assume: la condizione non e' un bool
+-- senzaresult()          -- vedi sopra
+
+-- errori di compilazione (codice di uscita = numero di errori):
+-- pre e post solo in testa al corpo (a meta' corpo, dentro un if, a livello di modulo, dopo una
+-- func abstract): 'pre' must be at the start of a func, proc or method body
+-- var int a := old.v     -- 'old' can only be used in a post condition
+-- var int assume := 1    -- assume e' una parola riservata

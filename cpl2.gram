@@ -66,12 +66,14 @@ dottedid_list(N) ::= dottedid.                    {N = 1;}
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl local observer EOL stm_list END. {emit(P_ENDFUNC);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl local observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);scopeChiudi(sState);}
 funcdecl ::= funcname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl local observer EOL stm_list END. {emit(P_ENDPROC);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl local observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);scopeChiudi(sState);}
 procdecl ::= procname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
+// fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
+corpo_eol ::= EOL.                                {corpoApri(sState);}
 
 funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
 procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
@@ -167,8 +169,6 @@ stm ::= pre_stm EOL.
 stm ::= post_stm EOL.
 stm ::= invariant_stm EOL.
 stm ::= assert_stm EOL.
-stm ::= require_stm EOL.
-stm ::= ensure_stm EOL.
 stm ::= assume_stm EOL.
 stm ::= EOL.
 
@@ -355,14 +355,15 @@ print_list(N) ::= print_list(P) COMMA expr.       {N = P+1;}
 
 pre_stm ::= PRE expr.                            {emit_i(P_PRE,1);} 
 pre_stm ::= PRE expr COLON expr.                 {emit_i(P_PRE,2);} 
-post_stm ::= POST expr.                          {emit_i(P_POST,1);}
-post_stm ::= POST expr COLON expr.               {emit_i(P_POST,2);}
+// il post si emette dove e' scritto e in fondo al corpo lo si sposta prima di ENDFUNC/ENDPROC
+post_stm ::= post_apri expr.                     {postChiudi(sState,1);}
+post_stm ::= post_apri expr COLON expr.          {postChiudi(sState,2);}
+post_apri ::= POST.                              {postApri(sState);}
 assert_stm ::= ASSERT expr.                      {emit_i(P_ASSERT,1);}
 assert_stm ::= ASSERT expr COLON expr.           {emit_i(P_ASSERT,2);}
 invariant_stm ::= INVARIANT expr.                {emit_s(P_COMMENT,"da fare invariant ...");}
-require_stm ::= REQUIRE expr.
-ensure_stm ::= ENSURE expr.
-assume_stm ::= ASSUME expr.
+assume_stm ::= ASSUME expr.                      {emit_i(P_ASSUME,1);}
+assume_stm ::= ASSUME expr COLON expr.           {emit_i(P_ASSUME,2);}
 
 // --- espressioni con assegnazione ---
 
@@ -471,7 +472,7 @@ iif_then(N) ::= iif_test(P) expr COMMA.           {N=sState->labelCnt++;emit_i(P
 
 ref ::= ID(value).                                {emitLoadNome(sState,value);dispose(&value);}
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
-ref ::= OLD.                                      {emit(P_OLD);} 
+ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
 ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi

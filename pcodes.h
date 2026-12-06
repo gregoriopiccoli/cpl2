@@ -153,7 +153,8 @@
 #define P_LOAD_REF_LOCAL  129 // legge attraverso il parametro per referenza locale: operando "<nome> <pos>"
 #define P_STORE_REF_LOCAL 130 // scrive attraverso il parametro per referenza locale: operando "<nome> <pos>"
 #define P_PARM_REF_DEFAULT 131 // parametro per referenza con default (T@ x := espr): operando "<nome>", come PARM_DEFAULT
+#define P_ASSUME     132 // assume <cond> [: <msg>]: operando 1 o 2, controllato come ASSERT
 
-#define MAX_PCODE    131  // ultimo codice usato da un pcode
+#define MAX_PCODE    132  // ultimo codice usato da un pcode
 
 // --- unused: 
