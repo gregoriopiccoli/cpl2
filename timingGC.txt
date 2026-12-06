@@ -44,3 +44,36 @@ GC PARAM:   Time:                  GC Stats
 |      334,449,190.00 |                2.99 |    0.5% |      3.69 | `conta fino a 10000000 in cc`
 |    1,312,070,856.00 |                0.76 |    0.6% |     26.30 | `esegue fib.pcd`
 |      615,430,429.00 |                1.62 |    0.7% |      6.79 | `fib(34) in cc`
+
+
+
+# Velocità con check e senza
+
+|               ns/op |                op/s |    err% |     total | benchmark
+|--------------------:|--------------------:|--------:|----------:|:----------
+|      484,397,539.00 |                2.06 |    0.1% |      5.36 | `esegue fib.pcd` senza check di tipo
+|      603,015,991.00 |                1.66 |    0.1% |      6.67 | `esegue fib.pcd` con check di tipo
+
+
+
+
+
+
+
+# Velocità prima di tabella dei piccoli interi
+
+|               ns/op |                op/s |    err% |     total | benchmark
+|--------------------:|--------------------:|--------:|----------:|:----------
+|      344,862,488.00 |                2.90 |    0.2% |      3.84 | `esegue cnt10000000.pcd`
+|      341,546,210.00 |                2.93 |    0.7% |      3.78 | `conta fino a 10000000 in cc`
+|      521,125,833.00 |                1.92 |    0.3% |      5.76 | `esegue fib.pcd`
+|      574,428,149.00 |                1.74 |    0.3% |      6.57 | `fib(34) in cc`
+
+# Velocità con tabella dei piccoli interi
+
+|               ns/op |                op/s |    err% |     total | benchmark
+|--------------------:|--------------------:|--------:|----------:|:----------
+|      331,728,197.00 |                3.01 |    0.2% |      3.68 | `esegue cnt10000000.pcd`
+|      315,853,199.00 |                3.17 |    0.4% |      3.48 | `conta fino a 10000000 in cc`
+|      440,709,586.00 |                2.27 |    0.1% |      4.85 | `esegue fib.pcd`
+|      494,009,628.00 |                2.02 |    0.2% |      5.44 | `fib(34) in cc`

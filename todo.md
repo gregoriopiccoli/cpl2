@@ -1,6 +1,5 @@
-DA FARE: (20)
+DA FARE: (24)
 
-21. generare gli interi sempre con "makeInt"
 22. fare i parametri per referenza
 23. Init delle classi
 24. Clonare gli oggetti di classe nell'instanza
@@ -11,6 +10,7 @@ DA FARE: (20)
 
 FATTO:
 
+21. generare gli interi sempre con "makeInt"
 18. fare clocktime e datetime
 20. fare --jit
 19.  implementare  "from <module> import ..."
