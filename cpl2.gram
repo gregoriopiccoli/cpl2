@@ -507,6 +507,18 @@ array_const ::= lsq array_list(N) RSQ.            {emit_i(P_ARRAY,N);}
 array_list(N) ::= array_list(P) COMMA expr.       {N=P+1;}
 array_list(N) ::= expr.                           {N=1;}
 
+// costruttore tipizzato: array[int](1,2,3) e dict[int]("a":1,"b":2) creano un contenitore gia'
+// marcato. Il tipo si riduce (ed esce il suo p-code) prima degli argomenti, che sono sempre gli
+// elementi: ARRAY_TYPE, gli elementi, CALL n; DICT_TYPE, chiave e valore alternati, CALL 2n.
+// Con un alias di array basta la chiamata normale (ia(1,2)); per un dict alias no, perche' le
+// coppie k:v non sono una sintassi di chiamata.
+fact ::= ctor_array LPAR RPAR.                    {emit_i(P_CALL,0);}
+fact ::= ctor_array LPAR array_list(N) RPAR.      {emit_i(P_CALL,N);}
+fact ::= ctor_dict LPAR RPAR.                     {emit_i(P_CALL,0);}
+fact ::= ctor_dict LPAR dict_list(N) RPAR.        {emit_i(P_CALL,2*N);}
+ctor_array ::= ARRAY LSQ type RSQ.                {emit(P_ARRAY_TYPE);}
+ctor_dict ::= DICT LSQ type RSQ.                  {emit(P_DICT_TYPE);}
+
 // array comprehension: lo stesso ciclo del for each, con il risultato (ARRAY 0) sotto
 // l'iteratore. L'espressione arriva prima della collezione ma va eseguita nel ciclo: alla
 // fine il suo p-code [S,H.mark) viene spostato in fondo, dopo la testa e il with.

@@ -1,6 +1,9 @@
 DA FARE: (20)
 
-18. fare clocktime e datetime
+21. generare gli interi sempre con "makeInt"
+22. fare i parametri per referenza
+23. Init delle classi
+24. Clonare gli oggetti di classe nell'instanza
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
@@ -8,6 +11,7 @@ DA FARE: (20)
 
 FATTO:
 
+18. fare clocktime e datetime
 20. fare --jit
 19.  implementare  "from <module> import ..."
 16. fare metodi di date: Year(),Month(),Day()

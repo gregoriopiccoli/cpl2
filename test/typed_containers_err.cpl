@@ -1,0 +1,43 @@
+-- array e dict marcati: i rifiuti. Collaudo manuale, non eseguibile dalla suite (si fermerebbe
+-- al primo errore e non ha una .out da confrontare). Compila soltanto.
+--
+-- Con: ./compiler test/typed_containers_err.cpl && ./interpreter --typecheck test/typed_containers_err.pcd
+-- ci si aspetta il primo dei rifiuti seguenti, in ordine di esecuzione:
+--   typed_containers_err:25: a: il valore [x] non e' compatibile con il tipo array[int]
+-- e, commentando ogni volta la riga che fallisce:
+--   typed_containers_err:27: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:28: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:30: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:31: s: il valore [1] non e' compatibile con il tipo array[str]
+--   typed_containers_err:34: array[int]: il valore s non e' compatibile con il tipo int
+--   typed_containers_err:36: dict[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:22: array[str]: il valore 1 non e' compatibile con il tipo str
+--   typed_containers_err:39: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:40: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:41: dict[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:43: array[str]: il valore 1 non e' compatibile con il tipo str
+-- Senza --typecheck il programma arriva in fondo senza errori.
+
+proc p(array[str] v)
+  v.Append(1)                                -- l'argomento e' stato marcato array[str]
+end
+
+var array[int] a := ["x"]                    -- un elemento non entra: l'array resta aperto e lo slot lo rifiuta
+var array[int] b := [1]
+b[0] := "x"                                  -- scrittura per indice
+b.Append("x")                                -- Append
+var array[any] c := b
+c.Append("x")                                -- tramite un alias covariante: conta il tipo dell'oggetto
+var array[str] s := b                        -- array[int] non sta in array[str]
+var any x := []
+var array[int] ax := x
+x.Append("s")                                -- marcato attraverso un altro nome
+var dict[int] d := {}
+d["a"] := "x"                                -- dict
+p([])
+var array[array[int]] m := [[1]]
+m[0].Append("x")                             -- anche l'interno e' marcato
+var any k := array[int](1, "x")              -- costruttore tipizzato: elemento incompatibile
+var any kd := dict[int]("a":"x")             -- costruttore di dict
+var any ke := array[str]()
+ke.Append(1)                                 -- il vuoto tipizzato e' gia' marcato

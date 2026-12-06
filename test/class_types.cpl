@@ -1,0 +1,72 @@
+-- le classi come tipi (change modello-dei-tipi): un'istanza appartiene alla sua classe, alle
+-- classi da cui deriva ((a), transitivo) e a quelle di cui dichiara la conformita' (<a>,
+-- nominale, ereditata dalle derivate). Vale per il check di tipo (runtest usa --typecheck) e
+-- per is. Ogni riga stampa il risultato seguito da '=atteso'. I rifiuti sono in
+-- class_types_err.cpl.
+
+class A
+  var int a := 1
+end
+class B(A)
+end
+class C(B)
+end
+class D(A)
+end
+
+-- ereditarieta': una derivata, anche indiretta, sta nella base
+var A x := C()
+? (x is A),'=true'
+? (x is B),'=true'
+? (x is C),'=true'
+? (x is D),'=false'
+? (D() is A),'=true'
+? (A() is D),'=false'
+? x.a,'=1'
+
+-- conformita' dichiarata: Quadrato non eredita nulla da Forma, ma e' una Forma
+class Forma
+  var float lato
+end
+class Quadrato <Forma>
+  var float lato := 2.0
+end
+class Q2(Quadrato)
+end
+class Altra
+  var float lato
+end
+var Forma f := Quadrato()
+? (f is Forma),'=true'
+? f.lato,'=2.0'
+var Forma f2 := Q2()                         -- la conformita' passa alle derivate
+? (f2 is Forma),'=true'
+? (Altra() is Forma),'=false'                -- stessa forma, nessuna dichiarazione
+
+-- conformita' transitiva sugli antenati della classe implementata
+class Base
+end
+class Media(Base)
+end
+class Impl <Media>
+end
+var Base b := Impl()
+? (b is Base),'=true'
+
+-- nil: accettato da una variabile di classe senza !, ma non appartiene alla classe per is
+var A n := nil
+? n,'=nil'
+? (nil is A),'=false'
+
+-- un valore che non e' un'istanza, classi in un'unione e come parametro
+? (1 is A),'=false'
+? (A() is A|int),'=true'
+? (3 is A|int),'=true'
+proc p(A v)
+  ? v.a,'=1'
+end
+p(C())
+
+-- il nome della classe resta assegnabile a una variabile senza tipo
+var any k := A
+? (k() is A),'=true'

@@ -12,6 +12,7 @@
 */
  
 class contextObj;   // i contenitori di nomi, definiti nell'interprete
+class tipo;         // l'interfaccia dei tipi, definita nell'interprete
 
 class obj : public GCObject {
 public:
@@ -58,5 +59,9 @@ public:
   //
   virtual int procType() {return 0;}
   //
-  virtual const obj* getBaseType() const;
+  // il tipo del valore (int, la classe di un'istanza, ...): nullptr se il valore non ne ha uno
+  // materializzato. L'aritmetica lo confronta con i singleton dei tipi di base
+  virtual const obj* tipoDi() const;
+  // un tipo risponde con la sua interfaccia tipo; ogni altro oggetto con nullptr
+  virtual const tipo* comeTipo() const {return nullptr;}
 };

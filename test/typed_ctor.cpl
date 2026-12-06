@@ -1,0 +1,44 @@
+-- costruttore tipizzato (change modello-dei-tipi): array[E](...) e dict[E](k:v, ...) creano un
+-- contenitore gia' marcato. Gli argomenti sono sempre gli elementi; si controllano (con
+-- --typecheck, che runtest usa) e si promuovono come una scrittura. Ogni riga stampa il
+-- risultato seguito da '=atteso'. Il rifiuto di un elemento e' in typed_containers_err.cpl.
+
+-- array con elementi e vuoto
+var any a := array[int](1,2,3)
+? a,'=[1,2,3]'
+? (a is array[int]),'=true'
+var any v := array[str]()
+? v,'=[]'
+? (v is array[str]),'=true'
+? (v is array[int]),'=false'
+
+-- dict, con e senza coppie
+var any d := dict[int]("a":1, "b":2)
+? d["b"],'=2'
+? d.Keys(),'=[a,b]'
+? (d is dict[int]),'=true'
+? (dict[str]() is dict[str]),'=true'
+
+-- promozione degli elementi
+? array[float](1, 2),'=[1.0,2.0]'
+var any df := dict[float]("x":1)
+? df["x"],'=1.0'
+
+-- gli argomenti sono elementi, mai un contenitore da copiare; gli interni si marcano
+var any m := array[array[int]]([1])
+? m.Len(),'=1'
+? (m[0] is array[int]),'=true'
+
+-- marcato any: nessun controllo sugli elementi, ma per is conta il tipo
+var any n := array[any](1)
+n.Append("x")
+? n,'=[1,x]'
+? (array[any](1) is array[int]),'=false'
+
+-- tramite un alias di array: la chiamata normale
+type array[int] ia
+? (ia(1,2) is array[int]),'=true'
+? ia(),'=[]'
+
+-- tra parentesi diventa ricevente di un metodo
+? (array[int](4,5)).Len(),'=2'

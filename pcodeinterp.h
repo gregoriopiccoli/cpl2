@@ -604,6 +604,12 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+class pcodeParmName: public interningpcode {
+public:
+  explicit pcodeParmName(const string& v):interningpcode(v){code=P_PARMNAME;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLine: public ipcode {
 public:
   explicit pcodeLine(int v):ipcode(v){code=P_LINE;}

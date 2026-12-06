@@ -12,7 +12,7 @@ class interp;
 #include "cplobject.h"
 #include "basetypes.h"
 
-const obj* obj::getBaseType() const {return theNil;}
+const obj* obj::tipoDi() const {return nullptr;}
 
 recycler<intObj> theIntRecycler;
 

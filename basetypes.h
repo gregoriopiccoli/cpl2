@@ -42,7 +42,7 @@ public:
   virtual obj* gt(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
   //
-  virtual const obj* getBaseType() const override;
+  virtual const obj* tipoDi() const override;
   //
   virtual void reclaim() override;
   //
@@ -80,6 +80,7 @@ public:
   // i metodi del tipo str (NATIVE_METHODS(str) in interpreter.cpp): load da' il metodo legato
   virtual obj* load(int intern) override;
   virtual void store(int intern, obj* value) override;
+  virtual const obj* tipoDi() const override;
   //
    const strObj* check_str(const obj* o,const char* msg) const {const strObj* oo=dynamic_cast<const strObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
 };
@@ -91,7 +92,7 @@ public:
   virtual string print() const override {return (value?"true":"false");};
   virtual obj* eq(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
-  virtual const obj* getBaseType() const override;
+  virtual const obj* tipoDi() const override;
   //
   //const boolObj* check_bool(const obj* o,const char*  msg) const {const boolObj* oo=dynamic_cast<const boolObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
   const boolObj* check_bool(const obj* o,const char*  msg) const;
@@ -115,7 +116,7 @@ public:
     virtual obj* ne(const obj* o) const override;
     // mod e idiv restano quelli di obj: sono operazioni intere
     //
-    virtual const obj* getBaseType() const override;
+    virtual const obj* tipoDi() const override;
     //
     double check_num(const obj* o,const char* msg) const;
 };
@@ -132,7 +133,7 @@ public:
     virtual obj* gt(const obj* o) const override;
     virtual obj* ne(const obj* o) const override;
     //
-    virtual const obj* getBaseType() const override;
+    virtual const obj* tipoDi() const override;
     //
     const dateObj* check_date(const obj* o,const char* msg) const;
     // confronto cronologico con una data o un datetime (la data vale la sua mezzanotte): -1, 0, 1
@@ -154,7 +155,7 @@ public:
     virtual obj* ge(const obj* o) const override;
     virtual obj* gt(const obj* o) const override;
     virtual obj* ne(const obj* o) const override;
-    virtual const obj* getBaseType() const override;
+    virtual const obj* tipoDi() const override;
     // confronto cronologico con un datetime o una data (a mezzanotte): -1, 0, 1
     int confronta(const obj* o,const char* msg) const;
     // i metodi (NATIVE_METHODS(datetime) in interpreter.cpp): load da' il metodo legato
@@ -174,7 +175,7 @@ public:
     virtual obj* ge(const obj* o) const override;
     virtual obj* gt(const obj* o) const override;
     virtual obj* ne(const obj* o) const override;
-    virtual const obj* getBaseType() const override;
+    virtual const obj* tipoDi() const override;
     int confronta(const obj* o,const char* msg) const;
     // i metodi (NATIVE_METHODS(clocktime) in interpreter.cpp)
     virtual obj* load(int intern) override;

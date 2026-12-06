@@ -83,7 +83,7 @@ end
 ? "qualsiasi()=",qualsiasi()
 
 // --- variabile func: il tipo dichiarato e' la firma, il valore e' la func
-var (int:(int)) g := doppio
+var (int:int) g := doppio
 ? "g(9)=",g(9)
 g := doppio
 ? "g(8)=",g(8)

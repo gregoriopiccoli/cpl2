@@ -1,0 +1,44 @@
+-- i tipi funzione: i rifiuti. Collaudo manuale, non eseguibile dalla suite (si fermerebbe al
+-- primo errore e non ha una .out da confrontare). Compila soltanto.
+--
+-- Con: ./compiler test/func_types_err.cpl && ./interpreter --typecheck test/func_types_err.pcd
+-- ci si aspetta il primo dei rifiuti seguenti, in ordine di esecuzione:
+--   func_types_err:37: g1: il valore <func int func_types_err.f(int a, str b) -- pcode> non e' compatibile con il tipo (int:int)
+-- e, commentando ogni volta la riga che fallisce:
+--   func_types_err:38: g2: il valore <func int func_types_err.f0() -- pcode> non e' compatibile con il tipo (int:int)
+--   func_types_err:39: g3: il valore <proc func_types_err.pp(int with(...) a) -- pcode> non e' compatibile con il tipo (int)
+--   func_types_err:40: g4: il valore <func int|str func_types_err.fl(int a) -- pcode> non e' compatibile con il tipo (int:int)
+--   func_types_err:41: g5: il valore <proc func_types_err.p(int a) -- pcode> non e' compatibile con il tipo (int:int)
+--   func_types_err:42: g6: il valore <func int func_types_err.fa(int a) -- pcode> non e' compatibile con il tipo (int:int x)
+--   func_types_err:43: g7: il valore <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in> non e' compatibile con il tipo (int:str, str)
+--   func_types_err:44: g: il valore <proc func_types_err.p(int a) -- pcode> non e' compatibile con il tipo (int:int)
+-- Senza --typecheck il programma arriva in fondo senza errori.
+
+func int f(int a, str b)
+  result := a
+end
+func int f0()
+  result := 1
+end
+type int with this>0 positivo
+proc pp(positivo a)
+end
+func int|str fl(int a)
+  result := a
+end
+proc p(int a)
+end
+func int fa(int a)
+  result := a
+end
+proc usa((int: int) g)
+end
+
+var (int: int) g1 := f                       -- parametro in piu' senza default
+var (int: int) g2 := f0                      -- parametri in meno
+var (int) g3 := pp                           -- parametro piu' stretto
+var (int: int) g4 := fl                      -- risultato piu' largo
+var (int: int) g5 := p                       -- una proc dove serve una func
+var (int: int x) g6 := fa                    -- nome diverso
+var (int: str, str) g7 := At                 -- str non sta in str!
+usa(p)                                       -- anche come parametro

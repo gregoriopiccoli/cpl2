@@ -209,8 +209,9 @@ Debug switches in `interpreter.cpp`:
 - Grammar actions in `cpl2.gram` emit p-code directly through `emit()/emit_i()/emit_s()` in
   `emit.c`. `emit.c` and `pcodes.c` are shared with the interpreter. The `for each` loop head is
   emitted by `foreachTesta()` in `parser.c`, shared by the statement and both comprehensions.
-- `interpreter.cpp` `#include`s `gc.cpp` (generational mark & sweep; tunables at the top of
-  `gc.cpp`) and `pcodes.h`/`pcodes.c`. `nanobench.h` is vendored.
+- `interpreter.cpp` `#include`s `gc.h` (plain mark & sweep, no generations; the collect
+  threshold `GC_MIN_OBJS` is in `gccommon.h`) and `pcodes.h`/`pcodes.c`. `gc.cpp` is an old
+  variant that nothing includes any more. `nanobench.h` is vendored.
 - Contexts (`contextObj`: modules, proc/func/method frames, classes, instances, builtins) are
   **positional**: two private vectors `valori`/`tipi` (value and declared type per position)
   plus a **layout** (`struct layout`: `posizioni` map interned name -> position, and `nomi`).
@@ -364,6 +365,89 @@ Debug switches in `interpreter.cpp`:
   `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
   confuse them.
 
+## Type model
+
+The type check (`--typecheck`), the int -> float promotion and `is` share one model, in
+`interpreter.cpp` (section "il modello dei tipi"); there is no `dynamic_cast` in it.
+
+- A type is an `obj` that also implements the interface `tipo` (`genere()`, `ammetteNil()`,
+  `contieneValore(v, verifica&)`, `accettaSottotipo(s)`); `obj::comeTipo()` returns it, `nullptr`
+  for any other object. `tipo` does not derive from `obj`, so `classObj` (a `contextObj`) is a type
+  without inheriting `obj` twice. The base types are one class, `baseType` (`theIntType`, ...);
+  `any` is still `theNil` and is handled before asking the type.
+- Every value answers `tipoDi()`: the base type singleton (the arithmetic compares it, it replaced
+  `getBaseType`), the enum of an enum value, the class of an instance. Values with no type of
+  their own answer a sentinel that only tells the kind: `theArrayAperto`, `theDictAperto`,
+  `theTuplaValore`. A rule that must read another object's
+  structure checks `genere()` first and then `static_cast`s: each kind has exactly one class.
+- `staIn(T, v, verifica&)`: the value belongs to the type. `verifica` carries the mode:
+  `regolaIs` (nil before a leaf type: accepted by assignment, rejected by `is`; an `any`
+  alternative of a union counts only for `is`; a
+  `T` that is not a type is no check for assignment and `is: <T> non e' un tipo` for `is`), `intp`
+  (runs `with` predicates; `nullptr` = probe) and `visita` (cycles). `tipoCompatibile` and
+  `pcodeIs` are thin wrappers over it. Containers are the same for both: a marked array/dict is
+  judged by its type (`sottotipo`), an open one and a tuple element by element.
+- `sottotipo(S, T)`: `S <= T` between declared types. It handles any, identity, unions (every
+  alternative of S, some alternative of T), `T!` (S must exclude nil), `S!`, `with` (equal only by
+  identity) and then asks `T->accettaSottotipo(S)` (arrays/dicts covariant, tuples per position).
+- `adattaTipo` keeps the fast path (no type, `int`) inline and calls `promuoviSeFloat` (noinline:
+  its `verifica` slowed the fast path by ~3 instructions per store) for "an int that the type
+  does not accept but a float would" — asked through `staIn` with `theFloatSonda`.
+- Classes: `classObj` implements `tipo`; `derivaDa(a)` is `this == a`, or a base (`(a)`) or a
+  class in `implementClasses` (`<a>`) that `derivaDa(a)`: transitive, conformance inherited by
+  derived classes and extended to the ancestors of `a`. A class name is declared with **no**
+  declared type (like `enum`/`type`), otherwise `-c` would check the class against itself. Type
+  errors print the class in the long form (`<class modulo.Nome>`). Fixtures:
+  `test/class_types.cpl`, `test/class_types_err.cpl`.
+- Typed containers: `arrayObj`/`dictObj` have `obj* marchio` (traced): `nullptr` = **open**
+  (`tipoDi()` = `theArrayAperto`/`theDictAperto`, i.e. `array[any]`/`dict[any]`), otherwise the
+  `arrayType`/`dictType` it was **marked** with, forever. Literals (`ARRAY n`, `DICT n`) and
+  comprehensions are open. Marking happens in `adattaTipo` (so with and without `--typecheck`,
+  wherever a value is adapted to a slot: names, parameters, `result`, built-in arguments and
+  results): an open container meets a slot whose type has container alternatives of its kind
+  (`candidatiContenitore`, through unions/`!`/`with`, in order) and is marked with the first one
+  whose element type all its elements would fit after adaptation (`entra`: int -> float, nested
+  open containers markable, `with` predicates under `-c`); if none fits, under `-c` it stays open
+  and the slot check rejects it with the slot's message, without `-c` it is marked with the
+  first. `marca` sets the mark **before** adapting the elements (promotion, nested marking), so
+  a self-containing container stops. A slot `any` or untyped never marks; `array[any]` marks
+  `any`. `tipoAdattabile` is true for container types, so parameters/results of those types are
+  adapted. Writes go through `arrayObj::elemento`/`dictObj::elemento` (`a[i] :=`, `Append`,
+  `Insert`, `COMPR_APPEND`, `d[k] :=`): on a marked container `scriviElemento` adapts the value
+  and, under `-c`, checks it against the **object's** element type, message `array[int]: il valore
+  x non e' compatibile con il tipo int`; open or `any`: one pointer test. Built-ins: the return of
+  `BUILTIN_FUNC` is `adattaTipo(ritorno, ...)`, so `Keys()` comes out marked `array[str]`,
+  `Values()`/`ToArray()` `array[any]`. Tuples are never marked. Fixtures:
+  `test/typed_containers.cpl`, `test/typed_containers_err.cpl`.
+- Typed constructor: `array[int](1,2,3)`, `array[str]()`, `dict[int]("a":1, "b":2)`,
+  `dict[int]()` build a container already marked. Grammar: `fact ::= ctor_array LPAR
+  [array_list] RPAR` with `ctor_array ::= ARRAY LSQ type RSQ` (and the same with `ctor_dict`,
+  `dict_list`): the intermediate nonterminal makes `ARRAY_TYPE`/`DICT_TYPE` come out before the
+  arguments, then `CALL n` (array) or `CALL 2n` (dict, key and value alternated). No new pcode:
+  `arrayType::call`/`dictType::call` create the container, mark it with themselves, put it in
+  the type's stack slot **before** filling it (the GC sees it while `elemento()` allocates) and
+  write every argument through `elemento()` (promotion always, check under `-c`: `array[int]:
+  il valore x non e' compatibile con il tipo int`). Arguments are always elements, never a
+  container to copy (`array[array[int]]([1])` has one element, itself marked). An array alias is
+  called like any value (`type array[int] ia` then `ia(1,2)`); a dict alias is not, because
+  `k:v` is not call syntax (`di("a",1)` works but is not the documented form). The constructor
+  is a `fact`, not a `ref`: `array[int](1).Len()` and `dict[int]("a":1)["a"]` are syntax
+  errors, `(array[int](4,5)).Len()` works. Fixture: `test/typed_ctor.cpl`.
+- Signatures: one class, `firmaType` (it replaced `procType`/`funcType`), is both the type written
+  in the source (`(int, str)`, `(int: int x)`) and the type of a value: `makeProcOrFunc` builds one
+  per proc/func (names, types, `haDefault` from `getDefaultExp`, result), stores it in
+  `procObj::firmaT` (copied by `methObj`/`methFuncObj`/`unbound*`) and declares the name with it;
+  `cppFunc::firma()` builds one per built-in, `metodoLegato::tipoDi()` returns its method's. The
+  signature of a value prints without parameter names (`nascondiNomi`), as before; a written type
+  prints them. `firmaType::accettaSottotipo(s)`: a func fits where a proc is expected (not the
+  reverse); `s` has at least the type's parameters and the extra ones have a default; parameters
+  are contravariant and the result covariant (with `sottotipo`, so `str` does not fit a `str!`
+  parameter); a name given by the type must be the name of `s`'s parameter in that position.
+  `PARMNAME <name>` (pcode 82, it used to be `pcode not implemented`) wraps the type on top of the
+  stack in a `parametroNominato` that `PROC_TYPE`/`FUNC_TYPE` consume and `TUPLE_TYPE` unwraps
+  (a name in a tuple type does not count). `@`, `...` and `*` parameters don't run yet and have no
+  rule. Fixtures: `test/func_types.cpl`, `test/func_types_err.cpl`.
+
 ## Adding a p-code: four coordinated edits
 
 1. `pcodes.h` — `#define P_XXX n`; bump `MAX_PCODE` if it's now the highest (used by `asm.c`'s
@@ -373,8 +457,10 @@ Debug switches in `interpreter.cpp`:
 4. `interpreter.cpp` — a `pcodeXXX` class overriding `exec()` **and** a `case P_XXX:` in
    `makePCode()`. Only add it to `pcodejump[]` if it is genuinely hot.
 
-The Makefile rule is `asm: asm.c` only, so `make` does **not** rebuild `asm` after a `pcodes.h`/
-`pcodes.c` edit: `touch asm.c && make`, or the stale `asm` turns the new mnemonics into pcode 0.
+Every Makefile rule lists the files its translation unit includes (checked with `cc -MM`/
+`c++ -MM`; only the vendored `nanobench.h` and `ankler/` are left out), so after a `pcodes.h`/
+`pcodes.c` edit a plain `make` rebuilds `interpreter`, `compiler` and `asm` together. Keep it that
+way when a new file is `#include`d: a stale `asm` turns new mnemonics into pcode 0.
 
 The trailing `// 78` numeric comments in `pcodes.c` are hand-written and already stale — two
 entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h`.
@@ -422,8 +508,8 @@ comparisons are chronological between two values of the same type and between `d
 `datetime` in either order (`msIstante`: a date is its midnight); a `clocktime` against
 anything else, or a `datetime` against a non-date, throws `<type> <op> with a non <type>`;
 arithmetic stays an error. `DATETIME_TYPE`/`TIME_TYPE` push `theDateTimeType`/
-`theClockTimeType` (printed `datetime`/`clocktime`), branches in `tipoCompatibile` and
-`tipoIs` like `date`; no promotion (`var datetime x := #2026-10-11#` fails under `-c`; use
+`theClockTimeType` (printed `datetime`/`clocktime`), `baseType` singletons like `date` (see
+"Type model"); no promotion (`var datetime x := #2026-10-11#` fails under `-c`; use
 `d.WithTime()`). Methods: see below. Not done yet: `time.Now()`. Fixtures: `test/datetime.cpl`,
 `test/datetime_err.cpl`.
 
@@ -447,19 +533,22 @@ that has `float` and doesn't already accept the int (`var float|str x := 1` hold
 `var int|float x := 1` keeps the int): the value is replaced by a new `floatObj`, **with and
 without** `--typecheck`, in `VAR_STORE`, `STORE`/`STOREX`, parameters and `result`. It is
 `adattaTipo()`, called before `checkTipo()` in `contextObj::add`/`store` and
-`funcVars::store_result`; the elements of a typed array/dict/tuple are never promoted. Nothing
+`funcVars::store_result`; an int written into a marked array/dict whose element type requires a
+float is promoted the same way (see "Type model"), tuple elements never. Nothing
 becomes an int: `var int i := 1 + 0.5` is still rejected by `--typecheck`, `(1 is float)` is
 still `false`, and `case 1` does not match a `1.0` selector. A `for` whose variable is declared
 `float` now fails at `FOR_TEST` (the start is stored as a float).
 
 `is` runs, in both forms `is(e, T)` and `(e is T)` (`<e>`, `<T>`, `IS`: pops the type, replaces
-the value with `true`/`false`). Its rules are `tipoIs()`, deliberately **not** `tipoCompatibile()`
-(the assignment check, unchanged): `nil` belongs only to `any`/`?` (and to a union that has `any`
+the value with `true`/`false`). It is `staIn` with `verifica.regolaIs` set (see "Type model"),
+deliberately **not** the assignment rules: `nil` belongs only to `any`/`?` (and to a union that has `any`
 among its alternatives), so `(nil is int)` is `false` even though `var int i := nil` is accepted;
-containers are checked **deeply** — every array element, every dict value (keys are not checked),
-tuple arity and every position; a container that contains itself is handled (a value/type pair
-already being checked counts as `true`); proc/func types accept any proc/func, signatures are not
-compared. An operand that is not a type (a name used as type compiles to `LOAD`, so
+an **open** array/dict is checked **deeply** — every element, every dict value (keys are not
+checked) — while a **marked** one is judged by its type (`var array[any] a := [1]` is not
+`array[int]`); a tuple by arity and every position; a container that contains itself is handled (a value/type pair
+already being checked counts as `true`); a proc/func type contains the procs, funcs, bound
+methods and built-ins whose signature is a subtype of it (see "Type model"); a class contains its instances and those of the classes that derive from it or declare
+conformance to it (`classObj::derivaDa`). An operand that is not a type (a name used as type compiles to `LOAD`, so
 `var int mytype := 3` then `(1 is mytype)`) throws `domain_error` (`is: 3 non e' un tipo`).
 
 `switch` runs. The selector is evaluated once and stays on the stack; each `case` constant is
@@ -500,7 +589,7 @@ Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `
 `LABEL Lend`, `POP` — the result stays on the stack. The parser emits `e` before the collection,
 so the `array_compr` action moves its p-code into the loop with `emit_rotate()`; the start is
 marked by the `lsq` nonterminal shared with `array_const`. Variables follow the `for each` rules
-(declared in the current context, keep their last value); the result is an untyped array.
+(declared in the current context, keep their last value); the result is an open array.
 
 Dict comprehensions run in two forms, both with exactly two variables (the one-variable rules are
 commented out in `cpl2.gram`, so `{k:v for each x in a}` is a syntax error):
@@ -603,8 +692,8 @@ class member). `alfa.a1` is a plain `LOADX` on the `enumType` (no inline cache:
 `contestoPosizionale()` stays `nullptr`); an unknown value is `name 'a4' not found in enum alfa`,
 `alfa.a1 := x` is `enum alfa: i valori non si assegnano`, a repeated value fails at `ENUM`. A value
 prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never throw; `< <= >
->=` throw `enum: solo = e <> sono ammessi`. As a type it has a branch in `tipoCompatibile`
-(`--typecheck`: only values of that enum, plus `nil` unless `alfa!`) and in `tipoIs`. `for each`
+>=` throw `enum: solo = e <> sono ammessi`. As a type `enumType` implements the `tipo`
+interface (`--typecheck`: only values of that enum, plus `nil` unless `alfa!`; same for `is`). `for each`
 visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
 chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
 DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
@@ -660,8 +749,8 @@ rejection never runs it. `checkTipoLento` passes the file-scope `interp* interpC
 the `int` -> `float` promotion looks only at the base and **never** runs the predicate, while the
 predicate sees the value already promoted (`var float with this>0 f := 1` prints `1.0` and the
 predicate sees `1.0`). Like the other types, the predicate is executed only under
-`--typecheck`/`-c`. `tipoIs` gained an `interp&`; its `withType` branch checks the base with the
-`is` rules and then always runs the predicate, even without `--typecheck`, so `? (5 is positivo)`
+`--typecheck`/`-c`. `is` puts the running interpreter in `verifica.intp`, so `withType` checks the
+base with the `is` rules and then always runs the predicate, even without `--typecheck`, so `? (5 is positivo)`
 is `true` and `? (-1 is positivo)` is `false`. `nil` follows the base first: a plain `with` whose
 base accepts `nil` runs the predicate with `this=nil` (`var int with this=nil t := nil` works);
 a `T!` base rejects `nil` before any predicate. Fixtures: `test/with_types.cpl`,
@@ -744,9 +833,9 @@ The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SE
 `Len()`, `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
 `0..Len()`) and `Remove(int! index)` (func `any`: returns the removed element; index
 `0..Len()-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
-passed is `nil`, so `a.Append()` appends `nil`. Elements are **not** checked against the array's
-declared element type, not even with `--typecheck` (the array doesn't know it; `a[i] := x` doesn't
-check either). Arrays are visited live by `for each`, so an `Append` in the body lengthens the
+passed is `nil`, so `a.Append()` appends `nil`. On a marked array `Append`/`Insert` adapt and, under
+`--typecheck`, check the element like `a[i] := x` (see "Type model"); an open array takes anything.
+Arrays are visited live by `for each`, so an `Append` in the body lengthens the
 loop. `[1,2,3].Len()` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
 and **tuples** check the index (`indiceValido()`): valid from 0 to size-1, otherwise
 `array: index <i> fuori dai limiti` (`tuple: ...`), a normal runtime error; writing past the end
@@ -759,8 +848,8 @@ result type `any` (`BUILTIN_FUNC(any, ...)`, `BI_RIT_any`). Fixtures: `test/arra
 The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len()`, `Has(key)`,
 `Get(key, fallback)` (the value, or `fallback`/`nil` when the key is absent, no error),
 `Remove(key)` (returns the value; absent key: `Remove: <k>: key not found in dict`), `Keys()`
-(`array[str]`, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
-before `"9"`), `Values()` (`array[any]`, in `Keys()` order) and `Clear()`. The key goes through
+(`array[str]`, marked, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
+before `"9"`), `Values()` (`array[any]`, marked, in `Keys()` order) and `Clear()`. The key goes through
 `print()` as in `d[k]`. The parameter is `fallback`, not `default`: the macros turn each
 parameter name into a C++ variable and `default` is reserved. `for each` on a dict keeps the
 hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len()` and

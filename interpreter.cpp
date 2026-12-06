@@ -204,6 +204,7 @@ pcode* makePCode(int c,const char* s){
 	case P_OR_TYPE:return new pcodeOrType(atoi(s));
 	case P_PROC_TYPE:return new pcodeProcType(atoi(s));
 	case P_FUNC_TYPE:return new pcodeFuncType(atoi(s));
+	case P_PARMNAME:return new pcodeParmName(s);
 	case P_LINE:return new pcodeLine(atoi(s));
 	case P_STORE_RESULT:return new pcodeStoreResult();
 	case P_TODO:return new pcodeToDo(s);
@@ -226,68 +227,85 @@ pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new n
 
 pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{code=P_STR_CONST;}
 
-// --- i tipi di base
+// --- il modello dei tipi
 
-class intType: public obj {
-public:
-    virtual string print() const override {return "int";}
+// Un tipo e' un oggetto (obj) che implementa anche l'interfaccia tipo: obj::comeTipo() la
+// restituisce, e cosi' un tipo si riconosce senza dynamic_cast. L'interfaccia non deriva da obj,
+// cosi' anche una classe (classObj, un contextObj) puo' essere un tipo senza ereditare obj due
+// volte. Le regole vivono nei tipi; sopra di loro due funzioni libere (definite dopo tutti i tipi):
+//   staIn(T,v,c)    il valore v appartiene al tipo T (assegnazione o is, secondo c)
+//   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
+// any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
+
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM};
+
+// la modalita' di una verifica di appartenenza
+struct verifica {
+  bool regolaIs=false;                         // false: regole dell'assegnazione; true: regole di is
+  interp* intp=nullptr;                        // esegue i predicati dei with; nullptr = sonda, solo il tipo base
+  vector<pair<const obj*,const obj*>> visita;  // coppie valore/tipo in corso: le strutture cicliche
+  // il nil davanti a un tipo "foglia" (base, contenitore, enum, firma, classe): l'assegnazione
+  // lo accetta (senza !), is no (nil appartiene solo ad any)
+  bool nilFoglia() const {return !regolaIs;}
 };
 
-class strType: public obj {
+class tipo {
 public:
-    virtual string print() const override {return "str";}
+  virtual genereTipo genere() const=0;
+  // il tipo ammette nil? int si', int! no, un'unione se lo ammette un'alternativa
+  virtual bool ammetteNil() const {return true;}
+  // il valore v (anche nil) appartiene al tipo, secondo le regole di c
+  virtual bool contieneValore(const obj* v,verifica& c) const=0;
+  // s <= this: la chiama sottotipo() dopo i casi generali (any, unioni, not, with)
+  virtual bool accettaSottotipo(const obj* s) const=0;
 };
 
-class boolType: public obj {
+bool staIn(const obj* T,const obj* v,verifica& c);
+bool sottotipo(const obj* S,const obj* T);
+
+// --- i tipi di base: un oggetto per tipo (theIntType ...), il valore risponde con tipoDi()
+
+class baseType: public obj, public tipo {
+  const char* nome;
 public:
-    virtual string print() const override {return "bool";}
+  explicit baseType(const char* n):nome{n}{}
+  virtual string print() const override {return nome;}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::BASE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	return v->tipoDi()==this;
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {return s==this;}
 };
 
-class floatType: public obj {
-public:
-    virtual string print() const override {return "float";}
-};
-
-class dateType: public obj {
-public:
-    virtual string print() const override {return "date";}
-};
-
-class datetimeType: public obj {
-public:
-    virtual string print() const override {return "datetime";}
-};
-
-class clocktimeType: public obj {
-public:
-    virtual string print() const override {return "clocktime";}
-};
-
-lockgc_ptr<obj> theIntType{new intType()};
-lockgc_ptr<obj> theStrType{new strType()};
-lockgc_ptr<obj> theBoolType{new boolType()};
-lockgc_ptr<obj> theFloatType{new floatType()};
-lockgc_ptr<obj> theDateType{new dateType()};
-lockgc_ptr<obj> theDateTimeType{new datetimeType()};
-lockgc_ptr<obj> theClockTimeType{new clocktimeType()};
+lockgc_ptr<obj> theIntType{new baseType("int")};
+lockgc_ptr<obj> theStrType{new baseType("str")};
+lockgc_ptr<obj> theBoolType{new baseType("bool")};
+lockgc_ptr<obj> theFloatType{new baseType("float")};
+lockgc_ptr<obj> theDateType{new baseType("date")};
+lockgc_ptr<obj> theDateTimeType{new baseType("datetime")};
+lockgc_ptr<obj> theClockTimeType{new baseType("clocktime")};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
-const obj* intObj::getBaseType() const {return theIntType;}
+const obj* intObj::tipoDi() const {return theIntType;}
 
-const obj* boolObj::getBaseType() const {return theBoolType;}
+const obj* boolObj::tipoDi() const {return theBoolType;}
 
-const obj* floatObj::getBaseType() const {return theFloatType;}
+const obj* floatObj::tipoDi() const {return theFloatType;}
 
-const obj* dateObj::getBaseType() const {return theDateType;}
+const obj* dateObj::tipoDi() const {return theDateType;}
 
-const obj* datetimeObj::getBaseType() const {return theDateTimeType;}
+const obj* datetimeObj::tipoDi() const {return theDateTimeType;}
 
-const obj* clocktimeObj::getBaseType() const {return theClockTimeType;}
+const obj* clocktimeObj::tipoDi() const {return theClockTimeType;}
+
+const obj* strObj::tipoDi() const {return theStrType;}
 
 // un float resta com'e', un int viene promosso a double, il resto e' un errore
 double floatObj::check_num(const obj* o,const char* msg) const {
-  const obj* t=o->getBaseType();
+  const obj* t=o->tipoDi();
   if (t==theFloatType) return static_cast<const floatObj*>(o)->value;
   if (t==theIntType) return (double)static_cast<const intObj*>(o)->value;
   throw domain_error(msg);
@@ -351,14 +369,14 @@ pcodeDateTimeConst::pcodeDateTimeConst(const string& v):spcode(v),theValue{nullp
 }
 
 const intObj* intObj::check_int(const obj* o,const char* msg) const {
-  if (o->getBaseType()!=theIntType) throw domain_error(msg);
+  if (o->tipoDi()!=theIntType) throw domain_error(msg);
   return static_cast<const intObj*>(o);
 }
 
-bool intObj::is_int(const obj* o) const {return o->getBaseType()==theIntType;}
+bool intObj::is_int(const obj* o) const {return o->tipoDi()==theIntType;}
 
 double intObj::to_float(const obj* o,const char* msg) const {
-  if (o->getBaseType()!=theFloatType) throw domain_error(msg);
+  if (o->tipoDi()!=theFloatType) throw domain_error(msg);
   return static_cast<const floatObj*>(o)->value;
 }
 
@@ -370,29 +388,46 @@ inline string stampaTipo(const obj* t){
   return t==(const obj*)theNil.get()?"any":t->print();
 }
 
-class arrayType : public obj {
+class arrayType : public obj, public tipo {
 	obj* atype;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::ARRAY;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     virtual void trace(Tracer& t) override {t(atype);}
     //
     arrayType(obj* t){atype=t;};
     const obj* elem() const {return atype;}                    // il tipo degli elementi, per is
+    virtual void call(int cnt,interp& i) override;             // array[int](1,2): un array gia' marcato
     virtual string print() const override {string r="array["+stampaTipo(atype)+"]";return r;}	
 };
 
-class dictType : public obj {
+class dictType : public obj, public tipo {
 	obj* dtype;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::DICT;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     virtual void trace(Tracer& t) override {t(dtype);}
     //
     dictType(obj* t){dtype=t;};
     const obj* elem() const {return dtype;}                    // il tipo dei valori, per is
+    virtual void call(int cnt,interp& i) override;             // dict[int]("a",1): un dict gia' marcato
     virtual string print() const override {string r="dict["+stampaTipo(dtype)+"]";return r;}	
 };
 
-class tupleType : public obj {
+class tupleType : public obj, public tipo {
     vector<obj*> types;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::TUPLA;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     tupleType(){}
     //
     virtual void trace(Tracer& t) override {for(const auto& o:types) t(o);}
@@ -408,9 +443,15 @@ public:
 	  }
 };
 
-class orType : public obj {
+class orType : public obj, public tipo {
     vector<obj*> altTypes;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::UNIONE;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override;
+
     orType(){}
     //
     virtual void trace(Tracer& t) override {for(const auto& o:altTypes) t(o);}
@@ -427,9 +468,15 @@ public:
 
 // il tipo marcato con NOT nella dichiarazione: rifiuta il valore nil. Il tipo base
 // resta avvolto dentro, cosi' le regole di compatibilita' si applicano igualmente
-class notType : public obj {
+class notType : public obj, public tipo {
 	obj* ty;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::NOT;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override {return false;}
+
     //
     virtual void trace(Tracer& t) override {t(ty);}
     //
@@ -442,12 +489,18 @@ public:
 // predicato nel programma che lo contiene. Il predicato non viene eseguito alla definizione:
 // lo valuta tipoCompatibile/tipoIs quando serve, in una run() annidata, con this legato al
 // valore controllato. prg/modulo non sono figli GC (i moduli restano vivi per il processo).
-class withType : public obj {
+class withType : public obj, public tipo {
 	obj* base;
 	int start,end;
 	pcodeProgram* prg;
 	contextObj* modulo;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::WITH;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override;
+
     virtual void trace(Tracer& t) override {t(base);}
     //
     withType(obj* b,int s,int e,pcodeProgram* p,contextObj* m):base{b},start{s},end{e},prg{p},modulo{m}{}
@@ -460,45 +513,65 @@ public:
 // un tipo che rifiuta nil si stampa come si scrive: int!, array[str!]. Con un predicato il ! va
 // sul tipo base (int! with(...)), non dopo il predicato.
 string notType::print() const {
-  if (auto w=dynamic_cast<const withType*>(ty)) return stampaTipo(w->tipoBase())+"! with(...)";
+  const tipo* t=ty->comeTipo();
+  if (t!=nullptr && t->genere()==genereTipo::WITH) return stampaTipo(static_cast<const withType*>(ty)->tipoBase())+"! with(...)";
   return stampaTipo(ty)+"!";
 }
 
-class procType : public obj {
-    vector<obj*> prmTypes;
-public:
-    procType(){}
-    //
-    virtual void trace(Tracer& t) override {for(const auto& o:prmTypes) t(o);}
-    //
-    virtual void addPrmType(obj* t){prmTypes.push_back(t);}
-    virtual string print() const override {
-		string r="(";
-		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+stampaTipo(t);p=0;}
-		r+=")";
-		return r;
-	  }
+// La firma di una proc o di una func, che e' anche il tipo funzione che la descrive: (int, str)
+// per una proc, (int: int x) per una func. La stessa classe serve ai tipi scritti nel sorgente e
+// ai valori (tipoDi di proc/func, metodi legati, built-in): una funzione si sostituisce a un tipo
+// funzione se la sua firma ne e' sottotipo (accettaSottotipo). I default contano per l'arita',
+// un nome (-1 se assente) vincola il nome del parametro in quella posizione.
+struct parametroFirma {
+  int nome;                                    // internato, -1 = senza nome
+  obj* tipo;
+  bool haDefault;
 };
-	
-class funcType : public obj {
-    vector<obj*> prmTypes;
-    obj* retType;
+
+class firmaType : public obj, public tipo {
+    bool func;                                 // func o proc
+    vector<parametroFirma> parametri;
+    obj* risultato;                            // solo per una func
+    bool stampaNomi=true;                      // false per la firma di un valore: si stampa come prima, senza nomi
 public:
-    funcType(){}
+    explicit firmaType(bool f,obj* r=nullptr):func{f},risultato{r}{}
+    void nascondiNomi(){stampaNomi=false;}
     //
-    virtual void trace(Tracer& t) override {t(retType);for(const auto& o:prmTypes) t(o);}
+    virtual void trace(Tracer& t) override {if (risultato!=nullptr) t(risultato);for(auto& p:parametri) t(p.tipo);}
     //
-    virtual void addPrmType(obj* t){prmTypes.push_back(t);}
-    virtual void setRetType(obj* t){retType=t;}
+    void aggiungi(int nome,obj* tipo,bool haDefault){parametri.push_back({nome,tipo,haDefault});}
     virtual string print() const override {
-		string r="("+stampaTipo(retType)+":";
-		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+stampaTipo(t);p=0;}
-		r+=")";
-		return r;
+		string r=func?"("+stampaTipo(risultato)+":":"(";
+		for(size_t i=0;i<parametri.size();i++) {
+		  r+=(i==0?"":", ")+stampaTipo(parametri[i].tipo);
+		  if (stampaNomi && parametri[i].nome>=0) r+=" "+theStringIntern.get(parametri[i].nome);
+		}
+		return r+")";
 	  }
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::FIRMA;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
 };
+
+// il nome di un parametro in un tipo funzione ((int: int x)): PARMNAME avvolge il tipo in cima
+// allo stack e PROC_TYPE/FUNC_TYPE lo consumano (TUPLE_TYPE ignora il nome). Non e' mai un valore
+class parametroNominato : public obj {
+public:
+    int nome;
+    obj* tipo;
+    parametroNominato(int n,obj* t):nome{n},tipo{t}{}
+    virtual void trace(Tracer& t) override {t(tipo);}
+    virtual string print() const override {return "<parametro "+stampaTipo(tipo)+" "+theStringIntern.get(nome)+">";}
+};
+
+// i tipi dei valori che non hanno un tipo proprio: tipoDi() li restituisce perche' chi controlla
+// sappia di che genere e' il valore (array, dict, tupla) senza dynamic_cast.
+// Il genere e' quello dell'oggetto tipo; gli elementi e la firma si guardano nel valore.
+lockgc_ptr<obj> theArrayAperto{new arrayType(theNil.get())};   // un array senza tipo: array[any]
+lockgc_ptr<obj> theDictAperto{new dictType(theNil.get())};     // un dict senza tipo: dict[any]
+lockgc_ptr<obj> theTuplaValore{new tupleType()};               // una tupla: il tipo e' posizione per posizione
 
 // --- gli array, le tuple e i dizionari
 
@@ -510,13 +583,21 @@ inline size_t indiceValido(const vector<obj*>& a,int i,const char* chi){
   return (size_t)i;
 }
 
+// Un array porta il tipo dei suoi elementi (typed-containers): aperto (marchio nullptr, tipo
+// array[any]) finche' un'assegnazione a uno slot array[E] non lo marca, poi marcato per sempre con
+// l'arrayType dello slot. Le scritture (a[i]:=, Append, Insert, COMPR_APPEND) passano da
+// elemento(), che su un array marcato promuove e controlla il valore contro E.
 class arrayObj: public obj {
 	vector<obj*> a;
+	obj* marchio=nullptr;
 public:
   arrayObj(){}
   explicit arrayObj(const int& sz){resize(sz);}
   //
-  virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);}
+  virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);if (marchio!=nullptr) t(marchio);}
+  virtual const obj* tipoDi() const override {return marchio!=nullptr?marchio:theArrayAperto.get();}
+  void marca(obj* t){marchio=t;}
+  obj* elemento(obj* v);                       // il valore da scrivere, adattato e controllato (definita dopo)
   //
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
@@ -528,7 +609,8 @@ public:
   virtual void storeslice(obj* idx,obj* value) override {
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[indiceValido(a,pos->value,"array")]=value;
+		  size_t i=indiceValido(a,pos->value,"array");
+		  a[i]=elemento(value);
 		} else {
 	      throw domain_error("storing in an array with a non integer index");
 	    }
@@ -536,9 +618,9 @@ public:
   // i metodi del tipo array (NATIVE_METHODS(array)): load da' il metodo legato
   virtual obj* load(int intern) override;
   virtual void store(int intern, obj* value) override;
-  virtual obj* append(obj* v){a.push_back(v);return v;};
+  virtual obj* append(obj* v){v=elemento(v);a.push_back(v);return v;};
   virtual obj* remove(int pos){obj* v=a[pos];a.erase(a.begin()+pos);return v;};
-  virtual obj* insert(int pos,obj* v){a.insert(a.begin()+pos,v);return v;};
+  virtual obj* insert(int pos,obj* v){v=elemento(v);a.insert(a.begin()+pos,v);return v;};
   virtual int len(){return a.size();};
   virtual string print() const override;
   //
@@ -568,6 +650,7 @@ public:
   explicit tupleObj(const int& sz){a.resize(sz);}
   //
   virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);}
+  virtual const obj* tipoDi() const override {return theTuplaValore;}
   //
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
@@ -606,11 +689,18 @@ string tupleObj::print() const {
   return res;
 }
 
+// Un dict porta il tipo dei suoi valori, come un array (aperto o marcato): d[k]:= e COMPR_APPEND
+// passano da elemento(). Le chiavi restano stringhe senza tipo.
 class dictObj : public obj {
   ankerl::unordered_dense::map<string,obj*> map;
+  obj* marchio=nullptr;
 public:
   //
-  virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);}
+  virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);if (marchio!=nullptr) t(marchio);}
+  virtual const obj* tipoDi() const override {return marchio!=nullptr?marchio:theDictAperto.get();}
+  void marca(obj* t){marchio=t;}
+  obj* elemento(obj* v);                       // il valore da scrivere, adattato e controllato (definita dopo)
+  ankerl::unordered_dense::map<string,obj*>& valori(){return map;}   // per la marcatura
   //
   virtual obj* slice(const obj* idx) override {
 	 string key=idx->print();
@@ -622,7 +712,7 @@ public:
   };
   virtual void storeslice(obj* idx, obj* value) override {
 	 string key=idx->print(); 
-	 map[key]=value;
+	 map[key]=elemento(value);
   };
   virtual string print() const override;
   //
@@ -671,12 +761,16 @@ public:
 // l'enum e' il tipo e il contenitore dei suoi valori: alfa.a1 e' un LOADX sull'enum. I valori
 // sono creati una volta alla dichiarazione (ENUM) e si confrontano per identita'.
 class enumVal;
-class enumType : public obj {
+class enumType : public obj, public tipo {
   int nome;
   vector<enumVal*> valori;                     // in ordine di dichiarazione
   ankerl::unordered_dense::map<int,int> indice; // nome internato -> posizione in valori
 public:
   explicit enumType(int n):nome{n}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::ENUM;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
   virtual void trace(Tracer& t) override;
   void aggiungiValore(int v);
   const vector<enumVal*>& elementi() const {return valori;}
@@ -699,6 +793,7 @@ public:
   enumVal(enumType* t,int n):tipo{t},nome{n}{}
   virtual void trace(Tracer& t) override {t(tipo);}
   const enumType* tipoEnum() const {return tipo;}
+  virtual const obj* tipoDi() const override {return tipo;}
   virtual string print() const override {return tipo->nomeEnum()+"."+theStringIntern.get(nome);}
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
@@ -1619,18 +1714,24 @@ protected:
   vector<int> nomi;                            // i nomi dei parametri, internati
   vector<obj*> tipi;                           // il tipo dichiarato del parametro j
   vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
+  firmaType* tipoFirma=nullptr;                // la firma come tipo (tipoDi), come per le func pcode
   // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
   // il built-in non e' ancora raggiungibile da theBuiltIn
   void firma(obj* r,initializer_list<parmBuiltin> l){
 	ritorno=r;
+	tipoFirma=new firmaType(r!=nullptr,r);
+	tipoFirma->nascondiNomi();
 	for (auto& p:l) {
 	  nomi.push_back(theStringIntern.add(p.nome));
 	  tipi.push_back(p.tipo);
 	  defs.push_back(p.def);
+	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr);
 	}
   }
 public:
+  virtual const obj* tipoDi() const override {return tipoFirma;}
   virtual void trace(Tracer& t) override {
+	if (tipoFirma!=nullptr) t(tipoFirma);
 	t(ritorno);
 	for (obj* o:tipi) t(o);
 	for (obj* o:defs) t(o);
@@ -1660,6 +1761,7 @@ class metodoLegato : public obj {
 public:
   metodoLegato(obj* r,cppFunc* m):ricevente{r},metodo{m}{}
   virtual void trace(Tracer& t) override {t(ricevente);t(metodo);}
+  virtual const obj* tipoDi() const override {return metodo->tipoDi();}   // la firma del metodo, senza il ricevente
   virtual void call(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,false);}
   virtual void callPerNome(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,true);}
   virtual string print() const override {return metodo->print();}
@@ -1940,7 +2042,7 @@ inline optional<bool> biOptBool(obj* o){
       BI_MAP(BI_VAR,_parms_)
 
 #define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
-  BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(corpo(args)))
+  BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(adattaTipo(ritorno,corpo(args))))
 #define BUILTIN_PROC(_fn_,_parms_) \
   BI_CLASSE(_fn_,nullptr,_parms_,void,corpo(args);args.ritorna(theNil))
 
@@ -2138,8 +2240,8 @@ END_BUILTIN(RAt)
 
 END_NATIVE_METHODS
 
-// --- i metodi di array: a.Append(x); indici da 0, gli elementi non si controllano rispetto al
-// tipo dichiarato dell'array (come a[i] := x: l'array non lo conosce)
+// --- i metodi di array: a.Append(x); indici da 0. Append e Insert passano da arrayObj::elemento:
+// su un array marcato il valore si adatta e (con --typecheck) si controlla, come in a[i] := x
 
 NATIVE_METHODS(array)
 
@@ -2166,8 +2268,8 @@ END_BUILTIN(Remove)
 END_NATIVE_METHODS
 
 // --- i metodi di dict: la chiave e' la forma stampata, come in d[k]; Keys e Values in ordine di
-// chiave (std::string, byte per byte, senza locale). I valori non si controllano rispetto al
-// tipo dichiarato del dict, che il dict non conosce
+// chiave (std::string, byte per byte, senza locale). Keys e Values escono marcati con il tipo del
+// risultato (array[str], array[any]): lo fa il ritorno di BUILTIN_FUNC con adattaTipo
 
 // le chiavi ordinate
 static vector<string> chiaviOrdinate(const dictObj* d){
@@ -2759,6 +2861,8 @@ protected:
   // il layout del frame (parametri, poi i var del corpo in ordine di testo), condiviso da tutte
   // le chiamate e dalle copie della funzione nei metodi; costruito in makeProcOrFunc
   shared_ptr<layout> forma;
+  // la firma (il tipo della proc/func), costruita in makeProcOrFunc e condivisa dalle copie
+  firmaType* firmaT=nullptr;
 public:
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
@@ -2776,7 +2880,9 @@ public:
   const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
   contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
   //
-  virtual void trace(Tracer& t) override {t(prm);t(ctx);}
+  virtual void trace(Tracer& t) override {t(prm);t(ctx);if (firmaT!=nullptr) t(firmaT);}
+  virtual const obj* tipoDi() const override {return firmaT;}
+  void setFirma(firmaType* f){firmaT=f;}
   //
   virtual string getName() const {return ctx->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<proc "+getName()+"("+prm->print()+") -- pcode>";}
@@ -2999,7 +3105,9 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
 // la classe, che è un contenitore con tutti i suoi metodi e attributi
 // definisce il metodo "call" che crea una istanza della classe
 
-class classObj: public contextObj {
+// una classe e' anche un tipo: le sue istanze e quelle delle classi che ne derivano o ne
+// dichiarano la conformita' (derivaDa)
+class classObj: public contextObj, public tipo {
 protected:
   friend class instanceObj;
   vector<classObj*> baseClasses;
@@ -3029,7 +3137,18 @@ public:
   virtual void checkImplementClasses();
   void blocca(int intern){bloccati.emplace(intern,this);}
   void checkNomiBloccati();
-  //
+  // questa classe e' a, oppure deriva da a ((a)) o ne dichiara la conformita' (<a>), anche
+  // attraverso le basi e le classi di cui dichiara la conformita': transitivo
+  bool derivaDa(const classObj* a) const {
+	if (this==a) return true;
+	for(const classObj* b:baseClasses) if (b->derivaDa(a)) return true;
+	for(const classObj* i:implementClasses) if (i->derivaDa(a)) return true;
+	return false;
+  }
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::CLASSE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
 };
 	
 // istanza di una classe, oggetto creato "lazy"?
@@ -3040,6 +3159,7 @@ class instanceObj: public contextObj {
 public:
   //
   virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
+  virtual const obj* tipoDi() const override {return theClass;}
   //
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
@@ -3137,14 +3257,14 @@ void methFuncVars::rilascia(){
 
 class unboundMethObj: public procObj {
 public:
-  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;ctx=p->ctx;}
+  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;ctx=p->ctx;}
   virtual string print() const {return "<unbound methp "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound method ... ");}
 };
 
 class unboundMethFuncObj: public funcObj {
 public:
-  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
+  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
   virtual string print() const {return "<unbound methf "+stampaTipo(result_type)+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
@@ -3160,7 +3280,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<procObj*>(orig));t(inst);procObj::trace(t);}
   //
-  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
+  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -3179,7 +3299,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -3401,154 +3521,362 @@ void instanceObj::store(int intern, obj* value){
   throw out_of_range(err);
 }
 
-// --- le regole di compatibilita' fra il tipo dichiarato e il valore assegnato ---
+// --- il modello dei tipi: le due relazioni e le regole di ogni tipo ---
 
-// Il valore e' compatibile col tipo se ci sta dentro secondo le regole del
-// sistema dei tipi. Ogni ramo di tipo avvolto (not) e di tipo unione ricorre
-// sulle alternative cosi' le stesse regole valgono dentro. I tipi semplici si
-// confrontano col dynamic_cast sul valore: e' il modo in cui gia' lavorano
-// check_int/check_str. I tipi che non sapremmo riconoscere (i nomi utente, per
-// ora) non bloccano niente.
-bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
-  if (tipo==(const obj*)theNil || tipo==nullptr)                 // senza tipo dichiarato (any): accetta qualunque valore
+// Il valore v appartiene al tipo T. any (theNil o nessun tipo) accetta tutto; un T che non e' un
+// tipo (var int mytype := 3 usato come tipo) non blocca un'assegnazione ed e' un errore per is.
+// Il resto lo decide il tipo: le regole di assegnazione e di is differiscono solo dove lo dice
+// verifica (il nil davanti alle foglie, la profondita' nei contenitori, any nelle unioni).
+bool staIn(const obj* T,const obj* v,verifica& c){
+  if (T==nullptr || T==(const obj*)theNil) return true;
+  const tipo* t=T->comeTipo();
+  if (t==nullptr) {
+	if (c.regolaIs) throw domain_error("is: "+T->print()+" non e' un tipo");
 	return true;
-  if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa
-	for(const obj* a:t->alts())
-	  if (a!=(const obj*)theNil && tipoCompatibile(a,valore,i)) return true;
+  }
+  return t->contieneValore(v,c);
+}
+
+// S <= T fra tipi dichiarati. Prima i casi che non dipendono da T: any, identita', unioni, not
+// (escludere nil e' piu' stretto), with (si confrontano solo per identita': due predicati non si
+// confrontano); poi decide T.
+bool sottotipo(const obj* S,const obj* T){
+  if (T==nullptr || T==(const obj*)theNil) return true;
+  if (S==T) return true;
+  if (S==nullptr || S==(const obj*)theNil) return false;    // any e' sottotipo solo di any
+  const tipo* s=S->comeTipo();
+  const tipo* t=T->comeTipo();
+  if (s==nullptr || t==nullptr) return false;
+  if (s->genere()==genereTipo::UNIONE) {                    // ogni alternativa di S
+	for(const obj* a:static_cast<const orType*>(S)->alts()) if (!sottotipo(a,T)) return false;
+	return true;
+  }
+  if (t->genere()==genereTipo::UNIONE) {                    // almeno una alternativa di T
+	for(const obj* a:static_cast<const orType*>(T)->alts()) if (sottotipo(S,a)) return true;
 	return false;
   }
-  if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: rifiuta il valore nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoCompatibile(t->inter(),valore,i);
-  if (const withType* t=dynamic_cast<const withType*>(tipo)) {   // with: prima il tipo base, poi il predicato
-	if (!tipoCompatibile(t->tipoBase(),valore,i)) return false;  // base rifiutato: nessun predicato
-	if (i==nullptr) return true;                                 // sonda (adattaTipo): solo il tipo base
-	return t->valuta(*i,valore);
-  }
-  if (valore==(const obj*)theNil)                                // senza NOT anche un tipo definito accetta il nil
-	return true;
-  if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theDateTimeType) return dynamic_cast<const datetimeObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theClockTimeType) return dynamic_cast<const clocktimeObj*>(valore)!=nullptr;
-  if (dynamic_cast<const arrayType*>(tipo)) return dynamic_cast<const arrayObj*>(valore)!=nullptr;
-  if (dynamic_cast<const dictType*>(tipo))  return dynamic_cast<const dictObj*>(valore)!=nullptr;
-  if (dynamic_cast<const tupleType*>(tipo)) return dynamic_cast<const tupleObj*>(valore)!=nullptr;
-  if (dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo))
-	return dynamic_cast<const procObj*>(valore)!=nullptr;       // proc e func (una func e' anche un proc)
-  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
-	const enumVal* v=dynamic_cast<const enumVal*>(valore);
-	return v!=nullptr && v->tipoEnum()==e;
-  }
-  return true;                                                   // tipo non riconosciuto: nessun controllo
+  if (t->genere()==genereTipo::NOT) return !s->ammetteNil() && sottotipo(S,static_cast<const notType*>(T)->inter());
+  if (s->genere()==genereTipo::NOT) return sottotipo(static_cast<const notType*>(S)->inter(),T);
+  if (s->genere()==genereTipo::WITH) return sottotipo(static_cast<const withType*>(S)->tipoBase(),T);
+  if (t->genere()==genereTipo::WITH) return false;
+  return t->accettaSottotipo(S);
 }
 
-// --- la promozione int -> float nelle assegnazioni ---
-
-// Un int assegnato a un nome il cui tipo richiede un float diventa un float nuovo con
-// lo stesso valore: la variabile float contiene sempre un float. Il tipo richiede un
-// float se accetta un float ma non l'int cosi' com'e' (float, not float, un'unione con
-// float e senza int); la sonda float fa valere le regole di tipoCompatibile senza
-// duplicarle. Ogni altro valore torna invariato e lo giudica checkTipo.
-// I primi due confronti sono il percorso veloce delle variabili int e senza tipo.
-obj* adattaTipo(const obj* tipo,obj* valore){
-  if (tipo==(const obj*)theNil || tipo==nullptr || tipo==(const obj*)theIntType) return valore;
-  const intObj* i=dynamic_cast<const intObj*>(valore);
-  if (i==nullptr || tipoCompatibile(tipo,valore)) return valore;
-  if (!tipoCompatibile(tipo,theFloatSonda)) return valore;
-  return new floatObj((double)i->value);
+// il genere del tipo di un valore (ARRAY per un array, FIRMA per una proc, ...), BASE se non ne ha
+static genereTipo genereDi(const obj* v){
+  const obj* t=v->tipoDi();
+  const tipo* tt=t==nullptr?nullptr:t->comeTipo();
+  return tt==nullptr?genereTipo::BASE:tt->genere();
 }
 
-// --- le regole di appartenenza dell'operatore is ---
-
-// is risponde "il valore e' di questo tipo" e ha regole sue, diverse da quelle
-// di tipoCompatibile (che restano quelle delle assegnazioni):
-//  - nil appartiene solo ad any (?) e alle unioni che hanno any fra le
-//    alternative: (nil is int) e' false anche se var int i := nil e' accettato;
-//  - i contenitori si guardano in profondita': ogni elemento dell'array, ogni
-//    valore del dict, l'arita' e ogni posizione della tupla;
-//  - un contenitore puo' contenere se stesso (a[0]:=a): le coppie valore/tipo
-//    in corso di verifica stanno in visita e una coppia che si ripresenta vale
-//    true, il ciclo da solo non porta controesempi;
-//  - un tipo che non sappiamo riconoscere e' un errore, non una risposta.
-// proc e func si riconoscono come in tipoCompatibile, senza confrontare la firma.
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,interp& i);
-
-// scende in un contenitore: la coppia resta in visita finche' non e' finito il controllo dei figli
-template<typename F> static bool tipoIsDentro(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,F figli){
-  for(const auto& [v,t]:visita)
-	if (v==valore && t==tipo) return true;                       // gia' in verifica: struttura ciclica
-  visita.emplace_back(valore,tipo);
+// scende in un contenitore: la coppia resta in visita finche' non sono finiti i figli; una coppia
+// che si ripresenta (a[0]:=a) vale true, il ciclo da solo non porta controesempi
+template<typename F> static bool dentro(verifica& c,const obj* tipo,const obj* valore,F figli){
+  for(const auto& [v,t]:c.visita)
+	if (v==valore && t==tipo) return true;
+  c.visita.emplace_back(valore,tipo);
   bool r=figli();
-  visita.pop_back();
+  c.visita.pop_back();
   return r;
 }
 
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,interp& intp){
-  if (tipo==(const obj*)theNil)                                  // any: accetta qualunque valore, nil compreso
-	return true;
-  if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa, any compreso
-	for(const obj* a:t->alts())
-	  if (tipoIs(a,valore,visita,intp)) return true;
-	return false;
+// unione: basta un'alternativa. Nell'assegnazione un'alternativa any non conta (int|? accetta
+// int e nil, non una str); per is any accetta tutto, nil compreso.
+bool orType::contieneValore(const obj* v,verifica& c) const {
+  for(const obj* a:altTypes)
+	if ((c.regolaIs || a!=(const obj*)theNil) && staIn(a,v,c)) return true;
+  return false;
+}
+bool orType::ammetteNil() const {
+  for(const obj* a:altTypes){
+	if (a==(const obj*)theNil) return true;
+	const tipo* t=a->comeTipo();
+	if (t==nullptr || t->ammetteNil()) return true;
   }
-  if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: niente nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoIs(t->inter(),valore,visita,intp);
-  if (const withType* t=dynamic_cast<const withType*>(tipo)) {   // with: prima il tipo base (regole di is), poi il predicato
-	if (!tipoIs(t->tipoBase(),valore,visita,intp)) return false;
-	return t->valuta(intp,valore);
-  }
-  bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
-	tipo==(const obj*)theFloatType || tipo==(const obj*)theDateType || tipo==(const obj*)theDateTimeType ||
-	tipo==(const obj*)theClockTimeType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
-	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
-	dynamic_cast<const enumType*>(tipo);
-  if (!riconosciuto) throw domain_error("is: "+tipo->print()+" non e' un tipo");
-  if (valore==(const obj*)theNil)                                // nil non e' di nessun tipo definito
-	return false;
-  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
-	const enumVal* v=dynamic_cast<const enumVal*>(valore);
-	return v!=nullptr && v->tipoEnum()==e;
-  }
-  if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theDateTimeType) return dynamic_cast<const datetimeObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theClockTimeType) return dynamic_cast<const clocktimeObj*>(valore)!=nullptr;
-  if (const arrayType* t=dynamic_cast<const arrayType*>(tipo)) {
-	const arrayObj* a=dynamic_cast<const arrayObj*>(valore);
-	if (a==nullptr) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const obj* e:a->elementi()) if (!tipoIs(t->elem(),e,visita,intp)) return false;
-	  return true;});
-  }
-  if (const dictType* t=dynamic_cast<const dictType*>(tipo)) {
-	const dictObj* d=dynamic_cast<const dictObj*>(valore);
-	if (d==nullptr) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const auto& [k,e]:d->elementi()) if (!tipoIs(t->elem(),e,visita,intp)) return false;
-	  return true;});
-  }
-  if (const tupleType* t=dynamic_cast<const tupleType*>(tipo)) {
-	const tupleObj* u=dynamic_cast<const tupleObj*>(valore);
-	if (u==nullptr || u->elementi().size()!=t->tipi().size()) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(size_t i=0;i<t->tipi().size();i++) if (!tipoIs(t->tipi()[i],u->elementi()[i],visita,intp)) return false;
-	  return true;});
-  }
-  return dynamic_cast<const procObj*>(valore)!=nullptr;          // proc e func: resta solo questo caso
+  return false;
+}
+bool orType::accettaSottotipo(const obj*) const {return false;}   // le unioni le tratta sottotipo()
+
+// T!: niente nil, poi vale il tipo base
+bool notType::contieneValore(const obj* v,verifica& c) const {
+  return v!=(const obj*)theNil && staIn(ty,v,c);
+}
+bool notType::accettaSottotipo(const obj*) const {return false;}  // lo tratta sottotipo()
+
+// with: prima il tipo base, poi il predicato; una sonda (nessun interprete) guarda solo il base
+bool withType::contieneValore(const obj* v,verifica& c) const {
+  if (!staIn(base,v,c)) return false;                      // base rifiutato: nessun predicato
+  if (c.intp==nullptr) return true;
+  return valuta(*c.intp,v);
+}
+bool withType::ammetteNil() const {
+  const tipo* t=base->comeTipo();
+  return base==(const obj*)theNil || t==nullptr || t->ammetteNil();
+}
+bool withType::accettaSottotipo(const obj*) const {return false;} // solo per identita', in sottotipo()
+
+// array[E]: un array marcato si giudica dal suo tipo (array[E'] <= array[E]), uno aperto
+// guardando ogni elemento
+bool arrayType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::ARRAY) return false;
+  if (v->tipoDi()!=theArrayAperto) return sottotipo(v->tipoDi(),this);
+  const arrayObj* a=static_cast<const arrayObj*>(v);        // solo un arrayObj ha un tipo di genere ARRAY
+  return dentro(c,this,v,[&]{
+	for(const obj* e:a->elementi()) if (!staIn(atype,e,c)) return false;
+	return true;});
+}
+bool arrayType::accettaSottotipo(const obj* s) const {      // covariante
+  return s->comeTipo()->genere()==genereTipo::ARRAY && sottotipo(static_cast<const arrayType*>(s)->atype,atype);
 }
 
-// IS: in cima il tipo, sotto il valore; al loro posto resta il booleano
+// dict[E]: come array[E], sui valori (le chiavi no)
+bool dictType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::DICT) return false;
+  if (v->tipoDi()!=theDictAperto) return sottotipo(v->tipoDi(),this);
+  const dictObj* d=static_cast<const dictObj*>(v);
+  return dentro(c,this,v,[&]{
+	for(const auto& [k,e]:d->elementi()) if (!staIn(dtype,e,c)) return false;
+	return true;});
+}
+bool dictType::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::DICT && sottotipo(static_cast<const dictType*>(s)->dtype,dtype);
+}
+
+// tuple[A,B,...]: una tupla (immutabile, senza marchio) con l'arita' giusta e ogni posizione nel suo tipo
+bool tupleType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::TUPLA) return false;
+  const tupleObj* u=static_cast<const tupleObj*>(v);
+  if (u->elementi().size()!=types.size()) return false;
+  return dentro(c,this,v,[&]{
+	for(size_t i=0;i<types.size();i++) if (!staIn(types[i],u->elementi()[i],c)) return false;
+	return true;});
+}
+bool tupleType::accettaSottotipo(const obj* s) const {     // covariante posizione per posizione
+  if (s->comeTipo()->genere()!=genereTipo::TUPLA) return false;
+  const tupleType* st=static_cast<const tupleType*>(s);
+  if (st->types.size()!=types.size()) return false;
+  for(size_t i=0;i<types.size();i++) if (!sottotipo(st->types[i],types[i])) return false;
+  return true;
+}
+
+// proc e func: una funzione appartiene a un tipo funzione se la sua firma ne e' sottotipo
+bool firmaType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::FIRMA) return false;
+  return sottotipo(v->tipoDi(),this);
+}
+// s (la funzione) <= this (il tipo): chi chiama tramite this passa i parametri di this
+//  - una func va bene dove serve una proc (il risultato si ignora), non il contrario
+//  - s ha almeno i parametri di this, quelli in piu' hanno un default
+//  - parametri controvarianti (il tipo di this sta in quello di s), risultato covariante
+//  - un nome dato da this vincola il nome del parametro di s nella stessa posizione
+bool firmaType::accettaSottotipo(const obj* s) const {
+  if (s->comeTipo()->genere()!=genereTipo::FIRMA) return false;
+  const firmaType* f=static_cast<const firmaType*>(s);
+  if (func && !f->func) return false;
+  if (f->parametri.size()<parametri.size()) return false;
+  for(size_t i=parametri.size();i<f->parametri.size();i++) if (!f->parametri[i].haDefault) return false;
+  for(size_t i=0;i<parametri.size();i++){
+	if (!sottotipo(parametri[i].tipo,f->parametri[i].tipo)) return false;
+	if (parametri[i].nome>=0 && parametri[i].nome!=f->parametri[i].nome) return false;
+  }
+  return !func || sottotipo(f->risultato,risultato);
+}
+
+// classe: un'istanza di una classe che deriva da questa (vedi classObj::derivaDa)
+bool classObj::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::CLASSE) return false;
+  return static_cast<const classObj*>(v->tipoDi())->derivaDa(this);
+}
+bool classObj::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::CLASSE && static_cast<const classObj*>(s)->derivaDa(this);
+}
+
+// enum: solo i suoi valori
+bool enumType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return v->tipoDi()==this;
+}
+bool enumType::accettaSottotipo(const obj* s) const {return s==this;}
+
+// --- il check delle assegnazioni, la promozione int -> float, l'operatore is ---
+
+// il valore e' compatibile col tipo dichiarato (regole dell'assegnazione); i==nullptr e' una
+// sonda: un with vale come il suo tipo base, il predicato non gira
+bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
+  if (tipo==(const obj*)theNil || tipo==nullptr) return true;  // il percorso veloce: senza tipo
+  verifica c;
+  c.intp=i;
+  return staIn(tipo,valore,c);
+}
+
+// Un int assegnato a un nome il cui tipo richiede un float diventa un float nuovo con lo stesso
+// valore. Il tipo richiede un float se non accetta l'int cosi' com'e' ma accetterebbe un float:
+// la domanda si fa con un float qualsiasi (theFloatSonda), cosi' valgono le regole di staIn senza
+// duplicarle. Ogni altro valore torna invariato e lo giudica checkTipo.
+// La parte lenta sta in una funzione a se': la verifica (con il suo vector) non deve appesantire
+// il percorso veloce delle variabili senza tipo e int, che passa da qui a ogni assegnazione.
+static obj* promuoviSeFloat(const obj* tipo,obj* valore) __attribute__((noinline));
+static obj* promuoviSeFloat(const obj* tipo,obj* valore){
+  verifica sonda;
+  if (staIn(tipo,valore,sonda) || !staIn(tipo,theFloatSonda,sonda)) return valore;
+  return new floatObj((double)static_cast<const intObj*>(valore)->value);
+}
+// --- la marcatura dei contenitori (typed-containers)
+
+// le alternative di T del genere g (ARRAY o DICT), in ordine, attraverso unioni, not e with
+static void candidatiContenitore(const obj* T,genereTipo g,vector<const obj*>& out){
+  if (T==nullptr || T==(const obj*)theNil) return;
+  const tipo* t=T->comeTipo();
+  if (t==nullptr) return;
+  if (t->genere()==g) out.push_back(T);
+  else if (t->genere()==genereTipo::UNIONE) for(const obj* a:static_cast<const orType*>(T)->alts()) candidatiContenitore(a,g,out);
+  else if (t->genere()==genereTipo::NOT) candidatiContenitore(static_cast<const notType*>(T)->inter(),g,out);
+  else if (t->genere()==genereTipo::WITH) candidatiContenitore(static_cast<const withType*>(T)->tipoBase(),g,out);
+}
+
+// il tipo degli elementi di un arrayType/dictType
+static const obj* elementoDi(const obj* C){
+  return C->comeTipo()->genere()==genereTipo::ARRAY?static_cast<const arrayType*>(C)->elem():static_cast<const dictType*>(C)->elem();
+}
+
+static bool entraContenitore(const obj* C,const obj* v,verifica& c);
+
+// l'elemento e entrerebbe nel tipo E dopo l'adattamento: un int promosso a float, un contenitore
+// aperto marcato con un'alternativa di E; il resto come staIn
+static bool entra(const obj* E,const obj* e,verifica& c){
+  if (E==nullptr || E==(const obj*)theNil) return true;
+  const obj* t=e->tipoDi();
+  if (t==theIntType) {
+	if (staIn(E,e,c)) return true;
+	obj* p=promuoviSeFloat(E,const_cast<obj*>(e));
+	if (p==e) return false;
+	lockgc_ptr<obj> tieni{p};                               // un predicato puo' allocare
+	return staIn(E,p,c);
+  }
+  if (t==theArrayAperto || t==theDictAperto) {
+	vector<const obj*> cand;
+	candidatiContenitore(E,t==theArrayAperto?genereTipo::ARRAY:genereTipo::DICT,cand);
+	for(const obj* C:cand) if (entraContenitore(C,e,c)) return true;
+	return false;
+  }
+  return staIn(E,e,c);
+}
+
+// tutti gli elementi del contenitore aperto v entrerebbero nel tipo degli elementi di C
+static bool entraContenitore(const obj* C,const obj* v,verifica& c){
+  const obj* E=elementoDi(C);
+  return dentro(c,C,v,[&]{
+	if (C->comeTipo()->genere()==genereTipo::ARRAY) {
+	  for(const obj* e:static_cast<const arrayObj*>(v)->elementi()) if (!entra(E,e,c)) return false;
+	} else {
+	  for(const auto& [k,e]:static_cast<const dictObj*>(v)->elementi()) if (!entra(E,e,c)) return false;
+	}
+	return true;});
+}
+
+// marca v con il tipo C e adatta ogni elemento (promozione, marcatura dei contenitori annidati).
+// Il marchio si mette prima: un contenitore che contiene se stesso non e' piu' aperto quando ci
+// si ritorna sopra
+static void marca(const obj* C,obj* v){
+  const obj* E=elementoDi(C);
+  if (C->comeTipo()->genere()==genereTipo::ARRAY) {
+	arrayObj* a=static_cast<arrayObj*>(v);
+	a->marca(const_cast<obj*>(C));
+	if (E!=(const obj*)theNil) for(int i=0;i<a->len();i++) {obj* e=adattaTipo(E,a->sliceidx(i));a->storesliceidx(i,e);}
+  } else {
+	dictObj* d=static_cast<dictObj*>(v);
+	d->marca(const_cast<obj*>(C));
+	if (E!=(const obj*)theNil) for(auto& kv:d->valori()) kv.second=adattaTipo(E,kv.second);
+  }
+}
+
+// un contenitore aperto assegnato a uno slot di tipo T: si marca con la prima alternativa
+// contenitore di T in cui entrano tutti gli elementi; se non entra in nessuna, con --typecheck
+// resta aperto (lo rifiuta il check dello slot, con il suo messaggio), senza si marca con la
+// prima. Uno slot senza alternative di quel genere non lo marca.
+static obj* marcaContenitore(const obj* T,obj* v) __attribute__((noinline));
+static obj* marcaContenitore(const obj* T,obj* v){
+  vector<const obj*> cand;
+  candidatiContenitore(T,v->tipoDi()==theArrayAperto?genereTipo::ARRAY:genereTipo::DICT,cand);
+  if (cand.empty()) return v;
+  verifica c;
+  c.intp=tipocheckOpzione?interpCorrente:nullptr;
+  for(const obj* C:cand) if (entraContenitore(C,v,c)) {marca(C,v);return v;}
+  if (!tipocheckOpzione) marca(cand[0],v);
+  return v;
+}
+
+// il valore scritto in un contenitore marcato con elementi di tipo E: adattato come in un nome
+// e, con --typecheck, controllato; il messaggio nomina il tipo del contenitore
+// (il check e il messaggio stanno fuori linea: dentro, la cornice per la stringa costava ~20
+// istruzioni a ogni Append anche senza --typecheck)
+static void controllaElemento(const obj* contenitore,const obj* E,obj* v) __attribute__((noinline));
+static void controllaElemento(const obj* contenitore,const obj* E,obj* v){
+  if (!tipoCompatibile(E,v,interpCorrente))
+	throw domain_error(stampaTipo(contenitore)+": il valore "+v->print()+" non e' compatibile con il tipo "+stampaTipo(E));
+}
+static inline obj* scriviElemento(const obj* contenitore,const obj* E,obj* v){
+  if (E==(const obj*)theNil) return v;
+  if (E!=(const obj*)theIntType) v=adattaTipo(E,v);      // int non adatta niente: si risparmia la chiamata
+  if (tipocheckOpzione) controllaElemento(contenitore,E,v);
+  return v;
+}
+obj* arrayObj::elemento(obj* v){
+  return marchio==nullptr?v:scriviElemento(marchio,static_cast<const arrayType*>(marchio)->elem(),v);
+}
+obj* dictObj::elemento(obj* v){
+  return marchio==nullptr?v:scriviElemento(marchio,static_cast<const dictType*>(marchio)->elem(),v);
+}
+
+// il costruttore tipizzato: il tipo chiamato e' sotto gli argomenti, che sono sempre gli
+// elementi (per il dict chiave e valore alternati). Il contenitore nasce marcato e prende il
+// posto del tipo sullo stack prima di riempirlo, cosi' il GC lo vede mentre elemento() adatta
+// e controlla ogni valore come una scrittura (promozione sempre, check con --typecheck).
+void arrayType::call(int cnt,interp& i){
+  int base=i.sp-cnt;
+  arrayObj* a=new arrayObj();
+  a->marca(this);
+  i.stack[base]=a;
+  for(int k=base+1;k<=i.sp;k++) a->append(i.stack[k]);
+  i.stack.resize(base+1);
+  i.sp=base;
+}
+void dictType::call(int cnt,interp& i){
+  if (cnt%2!=0) throw domain_error(print()+": servono coppie chiave, valore");
+  int base=i.sp-cnt;
+  dictObj* d=new dictObj();
+  d->marca(this);
+  i.stack[base]=d;
+  for(int k=base+1;k<i.sp;k+=2) d->storekey(i.stack[k]->print(),d->elemento(i.stack[k+1]));
+  i.stack.resize(base+1);
+  i.sp=base;
+}
+
+// l'adattamento di un valore al tipo di uno slot, prima del check e anche senza --typecheck: un
+// int in un tipo che richiede un float diventa float, un contenitore aperto si marca
+obj* adattaTipo(const obj* tipo,obj* valore){
+  if (tipo==(const obj*)theNil || tipo==nullptr || tipo==(const obj*)theIntType) return valore;
+  const obj* t=valore->tipoDi();
+  if (t==theIntType) return promuoviSeFloat(tipo,valore);
+  if (t==theArrayAperto || t==theDictAperto) return marcaContenitore(tipo,valore);
+  return valore;
+}
+
+// IS: in cima il tipo, sotto il valore; al loro posto resta il booleano. Le regole di is
+// (verifica.regolaIs): nil appartiene solo ad any, i contenitori si guardano in profondita', un
+// operando che non e' un tipo e' un errore, i predicati dei with girano sempre.
 void pcodeIs::exec(interp& interpreter) const {
   const obj* tipo=interpreter.stack[interpreter.sp];
   const obj* valore=interpreter.stack[interpreter.sp-1];
-  vector<pair<const obj*,const obj*>> visita;
-  bool r=tipoIs(tipo,valore,visita,interpreter);
+  verifica c;
+  c.regolaIs=true;
+  c.intp=&interpreter;
+  bool r=staIn(tipo,valore,c);
   interpreter.stack.pop_back();
   interpreter.sp--;
   interpreter.stack[interpreter.sp]=(r?theTrue:theFalse);
@@ -4277,7 +4605,9 @@ void pcodeDictType::exec(interp& interpreter) const {
 void pcodeTupleType::exec(interp& interpreter) const {
   tupleType* t=new tupleType();
   for(int i=0;i<value;i++){
-	  t->addSubType(interpreter.stack[interpreter.sp-value+1+i]);
+	  obj* o=interpreter.stack[interpreter.sp-value+1+i];
+	  if (parametroNominato* m=dynamic_cast<parametroNominato*>(o)) o=m->tipo;   // tuple[int x]: il nome non conta
+	  t->addSubType(o);
   }
   for(int i=0;i<value-1;i++) interpreter.stack.pop_back();
   interpreter.sp-=(value-1);
@@ -4295,11 +4625,16 @@ void pcodeOrType::exec(interp& interpreter) const {
   //cout << t->print() << endl;
 }
 
+// un elemento di una lista di tipi: un tipo o un parametroNominato (PARMNAME)
+static void aggiungiParametro(firmaType* f,obj* o){
+  if (parametroNominato* m=dynamic_cast<parametroNominato*>(o)) f->aggiungi(m->nome,m->tipo,false);
+  else f->aggiungi(-1,o,false);
+}
+
+// PROC_TYPE n: gli n tipi dei parametri in cima allo stack diventano il tipo proc
 void pcodeProcType::exec(interp& interpreter) const {
-  procType* t=new procType();
-  for(int i=0;i<value;i++){
-	  t->addPrmType(interpreter.stack[interpreter.sp-value+1+i]);
-  }
+  firmaType* t=new firmaType(false);
+  for(int i=0;i<value;i++) aggiungiParametro(t,interpreter.stack[interpreter.sp-value+1+i]);
   if (value==0) {
     interpreter.sp++;
     interpreter.stack.push_back(t);
@@ -4308,19 +4643,20 @@ void pcodeProcType::exec(interp& interpreter) const {
     interpreter.sp-=(value-1);
     interpreter.stack[interpreter.sp]=t;
   }
-  //cout << t->print() << endl;
 }
 
+// FUNC_TYPE n: sotto gli n tipi dei parametri c'e' il tipo del risultato
 void pcodeFuncType::exec(interp& interpreter) const {
-  funcType* t=new funcType();
-  for(int i=0;i<value;i++){
-	  t->addPrmType(interpreter.stack[interpreter.sp-value+1+i]);
-  }
-  t->setRetType(interpreter.stack[interpreter.sp-value]);
+  firmaType* t=new firmaType(true,interpreter.stack[interpreter.sp-value]);
+  for(int i=0;i<value;i++) aggiungiParametro(t,interpreter.stack[interpreter.sp-value+1+i]);
   for(int i=0;i<value;i++) interpreter.stack.pop_back();
   interpreter.sp-=value;
   interpreter.stack[interpreter.sp]=t;
-  //cout << t->print() << endl;
+}
+
+// PARMNAME nome: il tipo in cima allo stack prende il nome del parametro
+void pcodeParmName::exec(interp& interpreter) const {
+  interpreter.stack[interpreter.sp]=new parametroNominato(value,interpreter.stack[interpreter.sp]);
 }
 
 void pcodeLine::exec(interp& interpreter) const {
@@ -4342,26 +4678,29 @@ void pcodeToDo::exec(interp& interpreter) const {
 // il tipo puo' cambiare un valore assegnato? adattaTipo cambia solo gli int e solo in base al
 // tipo: se non adatta un int qualsiasi non adatta nulla, e si puo' non chiamarla
 bool tipoAdattabile(const obj* tipo){
-  return adattaTipo(tipo,theIntSonda)!=(obj*)theIntSonda;
+  if (adattaTipo(tipo,theIntSonda)!=(obj*)theIntSonda) return true;   // promuove un int
+  vector<const obj*> cand;                                             // marca un contenitore
+  candidatiContenitore(tipo,genereTipo::ARRAY,cand);
+  candidatiContenitore(tipo,genereTipo::DICT,cand);
+  return !cand.empty();
 }
 
 void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj* resultType){
   int pc;
   //cout << "proc:" << theStringIntern.get(value) << " pc:" << interpreter.pc <<endl;
-  // --- aggiunge la procedura/funzione al contesto attuale
-  if (p!=nullptr){
-	// crea il tipo della procedura
-	procParm* pp=p->getParm();	
-	procType* pt=new procType();
-	for(int q=0;q<pp->numParametri();q++) pt->addPrmType(pp->tipoParametro(q));
-    interpreter.context->add(value,pt,p);
-  } else {
-	// crea il tipo della funzione
-	procParm* pp=f->getParm();	
-	funcType* ft=new funcType();
-	for(int q=0;q<pp->numParametri();q++) ft->addPrmType(pp->tipoParametro(q));
-	ft->setRetType(resultType);
-    interpreter.context->add(value,ft,f);      
+  // --- la firma (nomi, tipi, default dei parametri e risultato), che e' anche il tipo con cui la
+  // procedura/funzione si aggiunge al contesto attuale
+  {
+	procObj* q=p!=nullptr?p:static_cast<procObj*>(f);
+	procParm* pp=q->getParm();
+	firmaType* ft=new firmaType(f!=nullptr,f!=nullptr?resultType:nullptr);
+	ft->nascondiNomi();                                     // i nomi si vedono gia' nella stampa della funzione
+	for(int j=0;j<pp->numParametri();j++){
+	  int n=pp->nomeSlot(j);
+	  ft->aggiungi(n,pp->tipoParametro(j),pp->getDefaultExp(n).first>=0);
+	}
+	q->setFirma(ft);
+	interpreter.context->add(value,ft,q);
   }
   // --- salta il codice della procedura, costruendo intanto il layout del frame:
   // i parametri nell'ordine della firma, poi i nomi dei var del corpo nell'ordine del testo
@@ -4411,7 +4750,7 @@ void pcodeClass::exec(interp& interpreter) const {
   //cout << "declaring class " << theStringIntern.get(value) << endl;
   classObj* c=new classObj(value,interpreter.context);
   // aggiunge l'oggetto al modulo (container corrente)
-  interpreter.context->add(value,c,c); // il tipo è la classe stessa
+  interpreter.context->add(value,theNil,c); // senza tipo dichiarato, come enum e type: il valore e' la classe, non una sua istanza
   // salva la classe che evrrà segnata come contesto corrente dal pcode inherit, la lista delle classi da cui deriva viene valutata nel contesto corrente
   interpreter.pending_class=c;
 }
@@ -4742,6 +5081,9 @@ void releaseSysObjs(){
   theClockTimeType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
+  theArrayAperto=nullptr;
+  theDictAperto=nullptr;
+  theTuplaValore=nullptr;
   theUninit=nullptr;
   thePilaProcVars.liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
   thePilaFuncVars.liberaTutti();

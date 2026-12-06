@@ -1,9 +1,10 @@
 /*
 
    I metodi di array: Len, Append, Insert, Remove. Indici da 0; Append e Insert
-   restituiscono nil, Remove l'elemento tolto. Gli elementi non si controllano
-   rispetto al tipo dichiarato dell'array (come a[i] := x). Gli errori sono in
-   array_methods_err.cpl. L'atteso e' array_methods.out.
+   restituiscono nil, Remove l'elemento tolto. Un array aperto (in un nome senza
+   tipo) accetta qualunque elemento; uno marcato controlla e promuove gli elementi
+   (typed_containers.cpl). Gli errori sono in array_methods_err.cpl. L'atteso e'
+   array_methods.out.
 
 */
 
@@ -25,7 +26,7 @@ s.Append("b")
 s.Append(nil)
 ? s
 ? s.Len()
-var array[int] x := [1]
+var any x := [1]                             -- aperto: nessun tipo degli elementi
 x.Append("x")
 ? x
 

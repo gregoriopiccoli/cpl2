@@ -6,7 +6,7 @@ L
 @2
 K
 8in q1, i:
-\i
+•i 0
 s2
 @3
 @4
@@ -16,8 +16,8 @@ L
 xx
 }
 @5
-\x
-\x
+•x 0
+•x 0
  
 b
 @6
@@ -26,7 +26,7 @@ v
 @7
 @8
 8in q1, doppio(10)=
-\doppio
+•doppio 1
 710
 G1
 s2
