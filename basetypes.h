@@ -157,6 +157,9 @@ public:
     virtual const obj* getBaseType() const override;
     // confronto cronologico con un datetime o una data (a mezzanotte): -1, 0, 1
     int confronta(const obj* o,const char* msg) const;
+    // i metodi (NATIVE_METHODS(datetime) in interpreter.cpp): load da' il metodo legato
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
 };
 
 // un'ora del giorno: millisecondi dalla mezzanotte (0-86 399 999). Immutabile.
@@ -173,6 +176,9 @@ public:
     virtual obj* ne(const obj* o) const override;
     virtual const obj* getBaseType() const override;
     int confronta(const obj* o,const char* msg) const;
+    // i metodi (NATIVE_METHODS(clocktime) in interpreter.cpp)
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
 };
 
 // i singleton degli oggetti che non richiedono tante copie ...

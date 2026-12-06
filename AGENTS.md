@@ -423,9 +423,9 @@ comparisons are chronological between two values of the same type and between `d
 anything else, or a `datetime` against a non-date, throws `<type> <op> with a non <type>`;
 arithmetic stays an error. `DATETIME_TYPE`/`TIME_TYPE` push `theDateTimeType`/
 `theClockTimeType` (printed `datetime`/`clocktime`), branches in `tipoCompatibile` and
-`tipoIs` like `date`; no promotion (`var datetime x := #2026-10-11#` fails under `-c`). Not
-done yet: methods, `Format` with `HH`/`mm`/`ss`, `time.Now()`, constructors, built-in
-parameter kinds. Fixtures: `test/datetime.cpl`, `test/datetime_err.cpl`.
+`tipoIs` like `date`; no promotion (`var datetime x := #2026-10-11#` fails under `-c`; use
+`d.WithTime()`). Methods: see below. Not done yet: `time.Now()`. Fixtures: `test/datetime.cpl`,
+`test/datetime_err.cpl`.
 
 Float constants run: `FLOAT_CONST 3.14` pushes a `floatObj` (a `double`) built once at load time
 with `strtod`, shared like the `INT_CONST` constant. It prints the shortest form that reads back
@@ -794,8 +794,34 @@ non-ASCII passes untouched (tokens and brackets are ASCII). Capital `D`/`M`/`Y` 
 are tokens: `"Data DD"` gives `4ata 04`. Names are Italian, lower case, hard-coded
 (`nomiMesi`/`nomiGiorni`, no system locale). No pattern or `nil` gives the ISO form (same as
 `print`). Date tokens are upper case and weekday names lower case so that `HH`/`mm`/`ss` stay free
-for a future `datetime`/`clocktime`. `giornoSettimanaIso()` is shared by `DayOfWeek` and
+for `datetime`/`clocktime` (below). `giornoSettimanaIso()` is shared by `DayOfWeek` and
 `Format`. Fixture: `test/date_format.cpl`.
+
+The methods of `datetime` (`NATIVE_METHODS(datetime)`, receiver `const datetimeObj*`) are
+`Year()`, `Month()`, `Day()`, `Hour()`, `Minute()`, `Second()`, `Millisecond()`,
+`DayOfWeek()` (ISO), `DayOfYear()`, `IsLeapYear()`, `DaysInMonth()`, `Date()` (`date`),
+`Time()` (`clocktime`), `AddDays`/`AddMonths`/`AddYears` (the time stays; a missing day becomes
+the last of the month, `mesiAggiunti` shared with `date`), `AddHours`/`AddMinutes`/`AddSeconds`/
+`AddMilliseconds` (crossing days and years), `DaysTo`/`SecondsTo`/`MillisecondsTo(other)` and
+`Format(pattern:="YYYY-MM-DD HH:mm:ss")`. `istanteDiviso` splits the milliseconds into days (floor)
+and milliseconds of the day; every produced instant goes through `nuovoIstante` (years 0000-9999,
+else `<name>: data fuori dall'intervallo 0000-9999`). Distances are `other - this`, truncated
+towards zero (`DaysTo` counts whole elapsed days, not date changes: `Date().DaysTo` for those) and
+must fit a 32-bit `int` (`risultatoInt`: `<name>: risultato fuori dall'intervallo di int`; seconds
+overflow beyond ~68 years, milliseconds beyond ~24.8 days). `clocktime` (`NATIVE_METHODS
+(clocktime)`) has `Hour()`, `Minute()`, `Second()`, `Millisecond()`, `Add*` that **wrap around
+midnight** in both directions (`oraSpostata`, modulo 86 400 000), `SecondsTo`/`MillisecondsTo`
+(always fit) and `Format(pattern:="HH:mm:ss")`. `Format` is `formattaParti(partiTempo, pattern)`,
+shared with `date` (`formattaData` fills it): Moment tokens `HH`/`H`, `mm`/`m`, `ss`/`s`, `SSS`
+are active only for a value with a time, the date tokens only for one with a date, so
+`date.Format("HH")` and `clocktime.Format("YYYY")` copy them as text; no 12-hour tokens. The
+defaults have no milliseconds. `date.WithTime(clocktime t)` gives the `datetime` (no argument or
+`nil`: midnight). Free built-ins `MakeDateTime(year, month, day, hour:=0, minute:=0, second:=0,
+millisecond:=0)` and `MakeClockTime(hour, minute:=0, second:=0, millisecond:=0)` validate like
+the literals (`MakeClockTime: ora non valida: 24:0:0.0`, numbers as given). New macro kinds:
+`P_NOTDATETIME`, `P_NOTCLOCKTIME`, `P_CLOCKTIME` (nil -> `nullptr`), `BI_RIT_datetime`,
+`BI_RIT_clocktime`, `BI_SELF_datetime`, `BI_SELF_clocktime`. Checked against Python `datetime`
+on 39k random operations. Fixtures: `test/datetime_methods.cpl`, `test/datetime_methods_err.cpl`.
 
 The type `any`/`?` **is `theNil`** at runtime, so every place that prints a type as a component
 goes through `stampaTipo(t)` (`any` for `theNil`, else `t->print()`): `array[...]`, `dict[...]`

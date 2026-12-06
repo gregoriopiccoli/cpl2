@@ -1573,6 +1573,8 @@ static const bool bi_metodi=false;
 #define BI_SELF_dict(_o_)  static_cast<dictObj*>(_o_)
 #define BI_SELF_tuple(_o_) static_cast<tupleObj*>(_o_)
 #define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
+#define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
+#define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -1739,6 +1741,24 @@ obj* dateObj::load(int intern){
 void dateObj::store(int,obj*){
   throw domain_error("date: i metodi non si assegnano");
 }
+obj* datetimeObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["datetime"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("datetime: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void datetimeObj::store(int,obj*){
+  throw domain_error("datetime: i metodi non si assegnano");
+}
+obj* clocktimeObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["clocktime"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("clocktime: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+void clocktimeObj::store(int,obj*){
+  throw domain_error("clocktime: i metodi non si assegnano");
+}
 
 // il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
 // parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
@@ -1820,6 +1840,9 @@ inline optional<bool> biOptBool(obj* o){
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
 #define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
 #define P_NOTDATE(_n_)        (_n_, bi_notdate, nullptr)
+#define P_NOTDATETIME(_n_)    (_n_, bi_notdatetime, nullptr)
+#define P_NOTCLOCKTIME(_n_)   (_n_, bi_notclocktime, nullptr)
+#define P_CLOCKTIME(_n_)      (_n_, bi_clocktime, nullptr)    // accetta nil: nel corpo nullptr
 
 // per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
 #define BI_TIPO_bi_int      theIntType.get()
@@ -1831,6 +1854,9 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_any      theNil.get()
 #define BI_TIPO_bi_notany   new notType(theNil.get())
 #define BI_TIPO_bi_notdate  new notType(theDateType.get())
+#define BI_TIPO_bi_notdatetime  new notType(theDateTimeType.get())
+#define BI_TIPO_bi_notclocktime new notType(theClockTimeType.get())
+#define BI_TIPO_bi_clocktime    theClockTimeType.get()
 #define BI_CTIPO_bi_int     optional<int>
 #define BI_CTIPO_bi_str     optional<string>
 #define BI_CTIPO_bi_bool    optional<bool>
@@ -1840,6 +1866,9 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_CTIPO_bi_any     obj*
 #define BI_CTIPO_bi_notany  obj*
 #define BI_CTIPO_bi_notdate const dateObj*
+#define BI_CTIPO_bi_notdatetime  const datetimeObj*
+#define BI_CTIPO_bi_notclocktime const clocktimeObj*
+#define BI_CTIPO_bi_clocktime    const clocktimeObj*
 #define BI_VAL_bi_int(_o_)     biOptInt(_o_)
 #define BI_VAL_bi_str(_o_)     biOptStr(_o_)
 #define BI_VAL_bi_bool(_o_)    biOptBool(_o_)
@@ -1849,11 +1878,16 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_VAL_bi_any(_o_)     (_o_)
 #define BI_VAL_bi_notany(_o_)  (_o_)
 #define BI_VAL_bi_notdate(_o_) static_cast<const dateObj*>(_o_)
+#define BI_VAL_bi_notdatetime(_o_)  static_cast<const datetimeObj*>(_o_)
+#define BI_VAL_bi_notclocktime(_o_) static_cast<const clocktimeObj*>(_o_)
+#define BI_VAL_bi_clocktime(_o_)    ((_o_)==(obj*)theNil?nullptr:static_cast<const clocktimeObj*>(_o_))
 // il tipo di ritorno di BUILTIN_FUNC
 #define BI_RIT_int  theIntType.get()
 #define BI_RIT_str  theStrType.get()
 #define BI_RIT_bool theBoolType.get()
 #define BI_RIT_date theDateType.get()
+#define BI_RIT_datetime  theDateTimeType.get()
+#define BI_RIT_clocktime theClockTimeType.get()
 #define BI_RIT_any  theNil.get()
 // gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
 #define BI_RIT_array_any new arrayType(theNil.get())
@@ -2206,6 +2240,8 @@ END_NATIVE_METHODS
 // --- il calendario delle date: giorniDaCivile e civileDaGiorni sono in basetypes.cpp (li usano
 // anche i confronti fra date e datetime)
 
+static const long long MS_GIORNO=86400000;              // i millisecondi di un giorno
+
 static bool annoBisestile(long long y){return y%4==0 && (y%100!=0 || y%400==0);}
 
 static int giorniDelMese(long long y,int m){
@@ -2221,22 +2257,28 @@ static dateObj* nuovaData(const char* chi,long long y,int m,int d){
 
 // mesi aggiunti: si lavora sul mese assoluto (divisione verso il basso anche per i negativi) e il
 // giorno che non esiste nel mese d'arrivo diventa l'ultimo del mese
-static dateObj* aggiungiMesi(const char* chi,const dateObj* x,long long mesi){
-  long long assoluto=(long long)x->anno*12+(x->mese-1)+mesi;
-  long long y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
-  int m=(int)(assoluto-y*12)+1;
+static void mesiAggiunti(const char* chi,long long anno,int mese,int giorno,long long mesi,long long& y,int& m,int& d){
+  long long assoluto=anno*12+(mese-1)+mesi;
+  y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
+  m=(int)(assoluto-y*12)+1;
   if (y<0 || y>9999) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
-  return nuovaData(chi,y,m,min(x->giorno,giorniDelMese(y,m)));
+  d=min(giorno,giorniDelMese(y,m));
+}
+
+static dateObj* aggiungiMesi(const char* chi,const dateObj* x,long long mesi){
+  long long y;
+  int m,d;
+  mesiAggiunti(chi,x->anno,x->mese,x->giorno,mesi,y,m,d);
+  return nuovaData(chi,y,m,d);
 }
 
 static long long giorniDi(const dateObj* x){return giorniDaCivile(x->anno,x->mese,x->giorno);}
 
 // il giorno della settimana ISO: 1 = lunedi' ... 7 = domenica (1970-01-01 era un giovedi', 4);
 // lo usano DayOfWeek e Format
-static int giornoSettimanaIso(const dateObj* x){
-  long long g=giorniDi(x);
-  return (int)(((g%7)+7+3)%7)+1;
-}
+static int giornoIsoDaGiorni(long long g){return (int)(((g%7)+7+3)%7)+1;}
+
+static int giornoSettimanaIso(const dateObj* x){return giornoIsoDaGiorni(giorniDi(x));}
 
 // i nomi per Format: italiani, minuscoli, scritti qui e non presi dal locale del sistema;
 // le abbreviazioni sono i primi tre caratteri, tutti ASCII
@@ -2247,12 +2289,22 @@ static const char* const nomiGiorni[7]={"lunedì","martedì","mercoledì","giove
 
 static string dueCifre(int v){return (v<10?"0":"")+to_string(v);}
 
-// la data scritta secondo il pattern: a ogni posizione il token piu' lungo, [testo] copiato
+// le parti che Format sa scrivere: la data (se data e' vero) e l'ora del giorno (se ora e' vero)
+struct partiTempo {
+  long long anno=0;
+  int mese=1,giorno=1,iso=1;            // iso: giorno della settimana, 1 = lunedi'
+  int ms=0;                             // millisecondi dalla mezzanotte
+  bool data=false,ora=false;
+};
+
+// il valore scritto secondo il pattern: a ogni posizione il token piu' lungo, [testo] copiato
 // senza parentesi, ogni altro byte copiato (token e parentesi sono ASCII, quindi i caratteri
-// UTF-8 multibyte passano intatti)
-static string formattaData(const dateObj* x,const string& p){
+// UTF-8 multibyte passano intatti). I token di una parte assente restano testo: date.Format
+// copia HH e mm, clocktime.Format copia YYYY e DD.
+static string formattaParti(const partiTempo& x,const string& p){
   string r;
   auto inizia=[&](size_t i,const char* t){return p.compare(i,strlen(t),t)==0;};
+  int h=x.ms/3600000,mi=x.ms/60000%60,se=x.ms/1000%60,mm=x.ms%1000;
   for (size_t i=0;i<p.size();) {
 	if (p[i]=='[') {
 	  size_t f=p.find(']',i+1);
@@ -2260,19 +2312,32 @@ static string formattaData(const dateObj* x,const string& p){
 	  r.append(p,i+1,f-i-1);
 	  i=f+1;
 	}
-	else if (inizia(i,"YYYY")) {string a=to_string(x->anno);r+=string(4-min<size_t>(4,a.size()),'0')+a;i+=4;}
-	else if (inizia(i,"YY"))   {r+=dueCifre(x->anno%100);i+=2;}
-	else if (inizia(i,"MMMM")) {r+=nomiMesi[x->mese-1];i+=4;}
-	else if (inizia(i,"MMM"))  {r.append(nomiMesi[x->mese-1],3);i+=3;}
-	else if (inizia(i,"MM"))   {r+=dueCifre(x->mese);i+=2;}
-	else if (inizia(i,"M"))    {r+=to_string(x->mese);i+=1;}
-	else if (inizia(i,"DD"))   {r+=dueCifre(x->giorno);i+=2;}
-	else if (inizia(i,"D"))    {r+=to_string(x->giorno);i+=1;}
-	else if (inizia(i,"dddd")) {r+=nomiGiorni[giornoSettimanaIso(x)-1];i+=4;}
-	else if (inizia(i,"ddd"))  {r.append(nomiGiorni[giornoSettimanaIso(x)-1],3);i+=3;}
+	else if (x.data && inizia(i,"YYYY")) {string a=to_string(x.anno);r+=string(4-min<size_t>(4,a.size()),'0')+a;i+=4;}
+	else if (x.data && inizia(i,"YY"))   {r+=dueCifre((int)(x.anno%100));i+=2;}
+	else if (x.data && inizia(i,"MMMM")) {r+=nomiMesi[x.mese-1];i+=4;}
+	else if (x.data && inizia(i,"MMM"))  {r.append(nomiMesi[x.mese-1],3);i+=3;}
+	else if (x.data && inizia(i,"MM"))   {r+=dueCifre(x.mese);i+=2;}
+	else if (x.data && inizia(i,"M"))    {r+=to_string(x.mese);i+=1;}
+	else if (x.data && inizia(i,"DD"))   {r+=dueCifre(x.giorno);i+=2;}
+	else if (x.data && inizia(i,"D"))    {r+=to_string(x.giorno);i+=1;}
+	else if (x.data && inizia(i,"dddd")) {r+=nomiGiorni[x.iso-1];i+=4;}
+	else if (x.data && inizia(i,"ddd"))  {r.append(nomiGiorni[x.iso-1],3);i+=3;}
+	else if (x.ora && inizia(i,"HH"))    {r+=dueCifre(h);i+=2;}
+	else if (x.ora && inizia(i,"H"))     {r+=to_string(h);i+=1;}
+	else if (x.ora && inizia(i,"mm"))    {r+=dueCifre(mi);i+=2;}
+	else if (x.ora && inizia(i,"m"))     {r+=to_string(mi);i+=1;}
+	else if (x.ora && inizia(i,"ss"))    {r+=dueCifre(se);i+=2;}
+	else if (x.ora && inizia(i,"s"))     {r+=to_string(se);i+=1;}
+	else if (x.ora && inizia(i,"SSS"))   {r+=dueCifre(mm/10)+to_string(mm%10);i+=3;}
 	else r+=p[i++];
   }
   return r;
+}
+
+static string formattaData(const dateObj* x,const string& p){
+  partiTempo t;
+  t.anno=x->anno; t.mese=x->mese; t.giorno=x->giorno; t.iso=giornoSettimanaIso(x); t.data=true;
+  return formattaParti(t,p);
 }
 
 // --- i metodi di date: la data non cambia mai, i calcoli restituiscono una data nuova
@@ -2341,6 +2406,11 @@ BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD")))
   RETURN_STR(formattaData(self,pattern?*pattern:string("YYYY-MM-DD")));
 END_BUILTIN(Format)
 
+// il datetime di questa data all'ora t; senza t (o con nil) la mezzanotte
+BUILTIN_FUNC(datetime, WithTime, (P_CLOCKTIME(t)))
+  return new datetimeObj(giorniDi(self)*MS_GIORNO+(t?t->ms:0));
+END_BUILTIN(WithTime)
+
 END_NATIVE_METHODS
 
 // una data dalle parti: errore se non e' una data valida o l'anno e' fuori da 0000-9999 (il
@@ -2350,6 +2420,234 @@ BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
 	throw domain_error("MakeDate: data non valida: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
   return new dateObj(year,month,day);
 END_BUILTIN(MakeDate)
+
+// --- datetime e clocktime: un istante in millisecondi dal 1970-01-01 (anni 0000-9999) e un'ora
+// in millisecondi dalla mezzanotte. I valori non cambiano mai: i calcoli ne restituiscono di nuovi
+
+// gli istanti scrivibili come letterale: dal 0000-01-01 00:00 al 9999-12-31 23:59:59.999
+static const long long theIstanteMin=giorniDaCivile(0,1,1)*MS_GIORNO;
+static const long long theIstanteMax=(giorniDaCivile(9999,12,31)+1)*MS_GIORNO-1;
+
+static datetimeObj* nuovoIstante(const char* chi,long long ms){
+  if (ms<theIstanteMin || ms>theIstanteMax) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  return new datetimeObj(ms);
+}
+
+// una differenza deve stare in un int di cpl2 (32 bit)
+static int risultatoInt(const char* chi,long long v){
+  if (v<INT_MIN || v>INT_MAX) throw domain_error(string(chi)+": risultato fuori dall'intervallo di int");
+  return (int)v;
+}
+
+// un istante scomposto: il giorno dall'epoca (divisione verso il basso), la data e l'ora del giorno
+struct istanteDiviso {
+  long long giorni,anno;
+  int mese,giorno,ms;
+  explicit istanteDiviso(long long t){
+    giorni=t>=0?t/MS_GIORNO:-((-t+MS_GIORNO-1)/MS_GIORNO);
+    ms=(int)(t-giorni*MS_GIORNO);
+    civileDaGiorni(giorni,anno,mese,giorno);
+  }
+};
+
+// mesi aggiunti a un istante: la data come per date, l'ora resta
+static datetimeObj* istanteConMesi(const char* chi,const datetimeObj* x,long long mesi){
+  istanteDiviso p(x->ms);
+  long long y;
+  int m,d;
+  mesiAggiunti(chi,p.anno,p.mese,p.giorno,mesi,y,m,d);
+  return nuovoIstante(chi,giorniDaCivile(y,m,d)*MS_GIORNO+p.ms);
+}
+
+// un'ora spostata: modulo 24 ore, con il resto mai negativo
+static clocktimeObj* oraSpostata(const clocktimeObj* x,long long delta){
+  long long r=((x->ms+delta)%MS_GIORNO+MS_GIORNO)%MS_GIORNO;
+  return new clocktimeObj((int)r);
+}
+
+NATIVE_METHODS(datetime)
+
+BUILTIN_FUNC(int, Year, ())
+  RETURN_INT((int)istanteDiviso(self->ms).anno);
+END_BUILTIN(Year)
+
+BUILTIN_FUNC(int, Month, ())
+  RETURN_INT(istanteDiviso(self->ms).mese);
+END_BUILTIN(Month)
+
+BUILTIN_FUNC(int, Day, ())
+  RETURN_INT(istanteDiviso(self->ms).giorno);
+END_BUILTIN(Day)
+
+BUILTIN_FUNC(int, Hour, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/3600000);
+END_BUILTIN(Hour)
+
+BUILTIN_FUNC(int, Minute, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/60000%60);
+END_BUILTIN(Minute)
+
+BUILTIN_FUNC(int, Second, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/1000%60);
+END_BUILTIN(Second)
+
+BUILTIN_FUNC(int, Millisecond, ())
+  RETURN_INT(istanteDiviso(self->ms).ms%1000);
+END_BUILTIN(Millisecond)
+
+// ISO: 1 = lunedi' ... 7 = domenica
+BUILTIN_FUNC(int, DayOfWeek, ())
+  RETURN_INT(giornoIsoDaGiorni(istanteDiviso(self->ms).giorni));
+END_BUILTIN(DayOfWeek)
+
+BUILTIN_FUNC(int, DayOfYear, ())
+  istanteDiviso p(self->ms);
+  RETURN_INT((int)(p.giorni-giorniDaCivile(p.anno,1,1))+1);
+END_BUILTIN(DayOfYear)
+
+BUILTIN_FUNC(bool, IsLeapYear, ())
+  RETURN_BOOL(annoBisestile(istanteDiviso(self->ms).anno));
+END_BUILTIN(IsLeapYear)
+
+BUILTIN_FUNC(int, DaysInMonth, ())
+  istanteDiviso p(self->ms);
+  RETURN_INT(giorniDelMese(p.anno,p.mese));
+END_BUILTIN(DaysInMonth)
+
+BUILTIN_FUNC(date, Date, ())
+  istanteDiviso p(self->ms);
+  return new dateObj((int)p.anno,p.mese,p.giorno);
+END_BUILTIN(Date)
+
+BUILTIN_FUNC(clocktime, Time, ())
+  return new clocktimeObj(istanteDiviso(self->ms).ms);
+END_BUILTIN(Time)
+
+BUILTIN_FUNC(datetime, AddDays, (P_NOTINT(days)))
+  return nuovoIstante("AddDays",self->ms+(long long)days*MS_GIORNO);
+END_BUILTIN(AddDays)
+
+BUILTIN_FUNC(datetime, AddMonths, (P_NOTINT(months)))
+  return istanteConMesi("AddMonths",self,months);
+END_BUILTIN(AddMonths)
+
+BUILTIN_FUNC(datetime, AddYears, (P_NOTINT(years)))
+  return istanteConMesi("AddYears",self,12LL*years);
+END_BUILTIN(AddYears)
+
+BUILTIN_FUNC(datetime, AddHours, (P_NOTINT(hours)))
+  return nuovoIstante("AddHours",self->ms+(long long)hours*3600000);
+END_BUILTIN(AddHours)
+
+BUILTIN_FUNC(datetime, AddMinutes, (P_NOTINT(minutes)))
+  return nuovoIstante("AddMinutes",self->ms+(long long)minutes*60000);
+END_BUILTIN(AddMinutes)
+
+BUILTIN_FUNC(datetime, AddSeconds, (P_NOTINT(seconds)))
+  return nuovoIstante("AddSeconds",self->ms+(long long)seconds*1000);
+END_BUILTIN(AddSeconds)
+
+BUILTIN_FUNC(datetime, AddMilliseconds, (P_NOTINT(milliseconds)))
+  return nuovoIstante("AddMilliseconds",self->ms+milliseconds);
+END_BUILTIN(AddMilliseconds)
+
+// le distanze: da questo istante a other, negative se other viene prima, troncate verso zero;
+// DaysTo conta i giorni interi trascorsi
+BUILTIN_FUNC(int, DaysTo, (P_NOTDATETIME(other)))
+  RETURN_INT(risultatoInt("DaysTo",(other->ms-self->ms)/MS_GIORNO));
+END_BUILTIN(DaysTo)
+
+BUILTIN_FUNC(int, SecondsTo, (P_NOTDATETIME(other)))
+  RETURN_INT(risultatoInt("SecondsTo",(other->ms-self->ms)/1000));
+END_BUILTIN(SecondsTo)
+
+BUILTIN_FUNC(int, MillisecondsTo, (P_NOTDATETIME(other)))
+  RETURN_INT(risultatoInt("MillisecondsTo",other->ms-self->ms));
+END_BUILTIN(MillisecondsTo)
+
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD HH:mm:ss")))
+  istanteDiviso p(self->ms);
+  partiTempo t;
+  t.anno=p.anno; t.mese=p.mese; t.giorno=p.giorno; t.iso=giornoIsoDaGiorni(p.giorni); t.ms=p.ms;
+  t.data=t.ora=true;
+  RETURN_STR(formattaParti(t,pattern?*pattern:string("YYYY-MM-DD HH:mm:ss")));
+END_BUILTIN(Format)
+
+END_NATIVE_METHODS
+
+NATIVE_METHODS(clocktime)
+
+BUILTIN_FUNC(int, Hour, ())
+  RETURN_INT(self->ms/3600000);
+END_BUILTIN(Hour)
+
+BUILTIN_FUNC(int, Minute, ())
+  RETURN_INT(self->ms/60000%60);
+END_BUILTIN(Minute)
+
+BUILTIN_FUNC(int, Second, ())
+  RETURN_INT(self->ms/1000%60);
+END_BUILTIN(Second)
+
+BUILTIN_FUNC(int, Millisecond, ())
+  RETURN_INT(self->ms%1000);
+END_BUILTIN(Millisecond)
+
+// lo spostamento gira attorno alla mezzanotte, in entrambe le direzioni
+BUILTIN_FUNC(clocktime, AddHours, (P_NOTINT(hours)))
+  return oraSpostata(self,(long long)hours*3600000);
+END_BUILTIN(AddHours)
+
+BUILTIN_FUNC(clocktime, AddMinutes, (P_NOTINT(minutes)))
+  return oraSpostata(self,(long long)minutes*60000);
+END_BUILTIN(AddMinutes)
+
+BUILTIN_FUNC(clocktime, AddSeconds, (P_NOTINT(seconds)))
+  return oraSpostata(self,(long long)seconds*1000);
+END_BUILTIN(AddSeconds)
+
+BUILTIN_FUNC(clocktime, AddMilliseconds, (P_NOTINT(milliseconds)))
+  return oraSpostata(self,milliseconds);
+END_BUILTIN(AddMilliseconds)
+
+// dentro un giorno le distanze stanno sempre in un int
+BUILTIN_FUNC(int, SecondsTo, (P_NOTCLOCKTIME(other)))
+  RETURN_INT((other->ms-self->ms)/1000);
+END_BUILTIN(SecondsTo)
+
+BUILTIN_FUNC(int, MillisecondsTo, (P_NOTCLOCKTIME(other)))
+  RETURN_INT(other->ms-self->ms);
+END_BUILTIN(MillisecondsTo)
+
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "HH:mm:ss")))
+  partiTempo t;
+  t.ms=self->ms;
+  t.ora=true;
+  RETURN_STR(formattaParti(t,pattern?*pattern:string("HH:mm:ss")));
+END_BUILTIN(Format)
+
+END_NATIVE_METHODS
+
+// le parti in ingresso, scritte come sono arrivate nei messaggi d'errore
+static string partiOra(int h,int mi,int se,int ms){
+  return to_string(h)+":"+to_string(mi)+":"+to_string(se)+"."+to_string(ms);
+}
+static bool oraValidaParti(int h,int mi,int se,int ms){
+  return h>=0 && h<=23 && mi>=0 && mi<=59 && se>=0 && se<=59 && ms>=0 && ms<=999;
+}
+
+BUILTIN_FUNC(datetime, MakeDateTime, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day), P_NOTINT_DEF(hour, 0), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
+  if (year<0 || year>9999 || !dateValidaYmd(year,month,day) || !oraValidaParti(hour,minute,second,millisecond))
+	throw domain_error("MakeDateTime: data e ora non valida: "+to_string(year)+"-"+to_string(month)+"-"+
+	                   to_string(day)+" "+partiOra(hour,minute,second,millisecond));
+  return new datetimeObj(giorniDaCivile(year,month,day)*MS_GIORNO+((hour*60LL+minute)*60+second)*1000+millisecond);
+END_BUILTIN(MakeDateTime)
+
+BUILTIN_FUNC(clocktime, MakeClockTime, (P_NOTINT(hour), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
+  if (!oraValidaParti(hour,minute,second,millisecond))
+	throw domain_error("MakeClockTime: ora non valida: "+partiOra(hour,minute,second,millisecond));
+  return new clocktimeObj(((hour*60+minute)*60+second)*1000+millisecond);
+END_BUILTIN(MakeClockTime)
 
 // --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
 
