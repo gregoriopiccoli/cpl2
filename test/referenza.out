@@ -1,0 +1,24 @@
+101
+5
+3 2
+3 2
+3 0
+3 2
+11
+1
+1
+nil
+[9]
+[7,1]
+7
+7
+3
+6
+2
+14
+14
+2.0
+<proc referenza.divmod(int a, int b, int@ q, int@ r) -- pcode>
+<proc referenza.conta(int@ n) -- pcode>
+<methf int referenza.C.doppio(int@ m) -- pcode>
+false

@@ -192,6 +192,9 @@ int initpcodetxt(){
     pcodetxt[P_TYPEDECL]=(char*)"TYPEDECL"; //126
     pcodetxt[P_WITH_TYPE]=(char*)"WITH_TYPE"; //127
     pcodetxt[P_ENDWITH]=(char*)"ENDWITH"; //128
+    pcodetxt[P_LOAD_REF_LOCAL]=(char*)"LOAD_REF_LOCAL"; //129
+    pcodetxt[P_STORE_REF_LOCAL]=(char*)"STORE_REF_LOCAL"; //130
+    pcodetxt[P_PARM_REF_DEFAULT]=(char*)"PARM_REF_DEFAULT"; //131
     
     return 1;
 }

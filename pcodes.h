@@ -150,7 +150,10 @@
 #define P_TYPEDECL   126 // dichiara un alias di tipo nel contesto corrente: operando "<nome>", il tipo e' in cima allo stack
 #define P_WITH_TYPE  127 // tipo con with: consuma il tipo base e salta il predicato fino a ENDWITH, senza operando
 #define P_ENDWITH    128 // fine del predicato di un tipo con with: ferma la valutazione, senza operando
+#define P_LOAD_REF_LOCAL  129 // legge attraverso il parametro per referenza locale: operando "<nome> <pos>"
+#define P_STORE_REF_LOCAL 130 // scrive attraverso il parametro per referenza locale: operando "<nome> <pos>"
+#define P_PARM_REF_DEFAULT 131 // parametro per referenza con default (T@ x := espr): operando "<nome>", come PARM_DEFAULT
 
-#define MAX_PCODE    128  // ultimo codice usato da un pcode
+#define MAX_PCODE    131  // ultimo codice usato da un pcode
 
 // --- unused: 

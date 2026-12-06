@@ -1,0 +1,134 @@
+-- parametri per referenza: 'T@ x' nella dichiarazione, '@nome' alla chiamata
+
+proc p(int@ x)
+  x := x + 1
+end
+var int byref := 100
+p(@byref)
+? byref
+
+-- la scrittura si vede subito nella variabile del modulo
+proc q(int@ x)
+  x := 5
+  ? byref
+end
+q(@byref)
+
+-- due risultati
+proc divmod(int a, int b, int@ q, int@ r)
+  q := a div b
+  r := a mod b
+end
+var int x := 0
+var int y := 0
+divmod(17, 5, @x, @y)
+? x, ' ', y
+
+-- per nome, in qualsiasi ordine
+x := 0
+y := 0
+divmod(b:=5, r:=@y, a:=17, q:=@x)
+? x, ' ', y
+
+-- parametro di uscita non richiesto: variabile privata
+x := 0
+y := 0
+divmod(17, 5, @x)
+? x, ' ', y
+divmod(23, 7, r:=@y)
+? x, ' ', y
+
+-- default: il valore iniziale della variabile privata
+proc conta(int@ n := 10)
+  n := n + 1
+  ? n
+end
+var int v := 0
+conta()
+conta(@v)
+? v
+
+proc pn(any@ x)
+  ? x
+end
+pn()
+
+-- contenitore per referenza
+proc ap(array[int]@ a)
+  a := [9]
+end
+var array[int] arr := [1]
+ap(@arr)
+? arr
+
+-- uso del valore: metodi e indici sulla variabile del chiamante
+proc agg(array[int]@ a)
+  a.Append(a.Len())
+  a[0] := 7
+end
+agg(@arr)
+? arr
+
+-- referenza ripassata: punta sempre alla variabile originale
+proc a2(int@ w)
+  w := 7
+end
+proc a1(int@ z)
+  a2(@z)
+end
+a1(@v)
+? v
+
+-- una variabile privata ripassata
+proc a3(int@ z := 1)
+  a2(@z)
+  ? z
+end
+a3()
+
+-- variabile locale del chiamante
+proc loc()
+  var int k := 1
+  p(@k)
+  p(@k)
+  ? k
+end
+loc()
+
+-- variabile del modulo da una func
+func int incr()
+  p(@byref)
+  result := byref
+end
+? incr()
+
+-- campo d'istanza in un metodo, func con referenza
+class C
+  var int n := 1
+  proc cresci()
+    p(@n)
+  end
+  func int doppio(int@ m)
+    m := m * 2
+    result := m
+  end
+end
+var C c := C()
+c.cresci()
+? c.n
+? c.doppio(@v)
+? v
+
+-- promozione nella scrittura
+proc pf(float@ f)
+  f := 2
+end
+var float fl := 1.0
+pf(@fl)
+? fl
+
+-- stampa della firma e sottotipo
+? divmod
+? conta
+? c.doppio
+? is(p, (int))

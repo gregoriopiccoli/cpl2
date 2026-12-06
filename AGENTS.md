@@ -532,12 +532,11 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 108 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 20 fall through
+Only 113 of the 131 defined pcodes are implemented in `makePCode()`. The remaining 18 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`, `try`/`catch`/`raise`,
 `pre`/`post`, `local`, `observer`, `const`, `old`, reading `result` (`LOAD_RESULT`),
-`inherited` (`LOAD_INHERITED`), `@` references (`LOADREF`, `PARM_REF`), the `and`/`or`
-pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
+`inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`class [T] ...` generics, `invariant`), so those fail at
 runtime too. Recount with the `case P_` labels of `makePCode()` when this list changes.
 
@@ -557,7 +556,7 @@ register the slot with the **container type** (`arrayType(T)`/`dictType(T)`, bui
 `procParm::posVA`/`posVD`; `makeProcOrFunc` calls `calcolaLimite()` (`limite` = positional
 capacity: `numParametri()`, or the first variadic's position). `initParms` compares `parmCnt>limite`
 (a member, so positional calls without variadics pay nothing) and sends the overflow to the
-`noinline` `initParmsVariadici`; every not-passed parameter goes through the `noinline`
+`noinline` `initParmsLento`; every not-passed parameter goes through the `noinline`
 `valoreDefault` (default, empty marked container, or `nil`). **Keep `initParms` that small:**
 inlining the default evaluation or the variadic branches into it made gcc stop inlining
 `dichiaraParametro` (+1% `Ir` on `fib(22)`); measured after the change: `fib(22)` 57.6M -> 56.5M.
@@ -566,6 +565,39 @@ the extras. The signature prints `int a ...` / `any d*` (`firmaType`, `parametro
 `T ...`/`T*` without names) and `accettaSottotipo` skips the candidate's variadics (only regular
 parameters count; variadic subtyping, variadic built-ins, `...` in written func types and
 unpacking at the call are not done). Fixtures: `test/variadici.cpl`, `test/variadici_err.cpl`.
+
+Reference parameters run: `proc p(int@ x)` and `p(@v)` (also `p(x:=@v)`); every read/write of
+`x` in the body reads/writes the caller's `v` at once (a real reference, not copy-in/out). `@name`
+is allowed **only as a call argument** (`par_expr ::= AT ID`, `ref ::= AT ID` is gone, so `@v :=
+1` / `var any r := @v` are syntax errors) and gives the call the **named-parameters flag** (`CALL
+1000000+n`), so every call with a reference goes through `callPerNome` and positional calls never
+check for references. `LOADREF name` (`pcodeLoadRef`) walks the context chain like a read (frame,
+then the instance's fields in a method via `istanzaThis()`, materializing the field, then the
+`superlevel`s) and pushes a `refObj{contextObj* ctx; int pos}`; a slot already holding a `refObj`
+(a reference parameter) is passed on as is; builtins, classes, native modules, methods are `@<name>:
+not a variable`. The compiler marks reference parameters in the function scope
+(`scopeDichiaraRif`) and `emitAccessoNome` emits `LOAD_REF_LOCAL`/`STORE_REF_LOCAL <name> <pos>`
+(129/130, not in `pcodejump[]`) for them: the frame slot holds the `refObj`, the value is
+`ctx->slot(pos)`, a write is `ctx->storeSlot(pos, v)` (the caller variable's promotion and
+`-c` check; the message names the caller's variable). `LOAD_LOCAL`/`STORE_LOCAL` are untouched.
+Binding: `PARM_REF`/`PARM_REF_DEFAULT` (131, `T@ x := expr`, works like `PARM_DEFAULT`) set
+`procParm::perRif`; with any reference `calcolaLimite()` gives `limite=-1`, so every positional
+call goes to `initParmsLento`; `legaPassato` checks each passed value (`is by reference: pass @name`,
+`is not by reference`, and the declared types must be **equal** — `sottotipo` both ways, always,
+not only under `-c`: `parameter 'x' is int@, @f is float calling p`); `abbinaArgomenti` rejects a
+`refObj` for a non-reference parameter, a variadic or a built-in. A reference parameter **not
+passed** is bound to a private cell (a one-slot `contextObj` with the parameter's type, value =
+default or `nil`, declared like a non-passed parameter), so it is an optional output parameter
+(`divmod(17, 5, @q)`). `procParm::nomeProc` names the proc in the cold-path messages. A
+reference parameter as a `for`/`for each` variable is a runtime error at loop start (`forInit`,
+`foreachLocale`). The signature prints `int@ q` / `int@`; in `accettaSottotipo` a reference
+matches only a reference of equal type, and a reference parameter counts as having a default.
+**Inlining is fragile here**: a second `i.run()` call site in the cold path made gcc stop
+inlining `interp::run` into `procObj::call`, a second `storeSlot` site in `STORE_REF_LOCAL` made it
+stop inlining `storeSlot` into `instanceObj::storeDirect` (each ~+1% `Ir`); the default is
+evaluated only in `valutaDefault` (noinline) and `STORE_REF_LOCAL` has one `storeSlot`. Not done:
+`@a[i]`, `@o.field`, references in built-ins and in written func types (`(int@)`). Fixtures:
+`test/referenza.cpl`, `test/referenza_err.cpl`.
 
 Chained comparisons run: `a<b<c`, `a<=b<=c`, `a<b<=c`, `a<=b<c` (only three terms, only `<`/`<=`:
 `a<b<c<d` is a syntax error) emit the three terms and `LT_LT`/`LE_LE`/`LT_LE`/`LE_LT`

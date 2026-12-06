@@ -481,6 +481,8 @@ typedef struct scope {
 	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura); per una classe i membri
 	int nu,capu;
 	char** usati;       // solo classe: nomi non locali usati nei metodi, in ordine di primo uso (candidati al blocco)
+	int nr,capr;
+	char** rif;         // solo funzione: i parametri per referenza (letti e scritti con *_REF_LOCAL)
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -571,6 +573,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->funzione=funzione;
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
 	sc->nu=0;sc->capu=0;sc->usati=NULL;
+	sc->nr=0;sc->capr=0;sc->rif=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -581,6 +584,8 @@ void scopeChiudi(parserState* s){
 	free(sc->nomi);
 	for(int i=0;i<sc->nu;i++) free(sc->usati[i]);
 	free(sc->usati);
+	for(int i=0;i<sc->nr;i++) free(sc->rif[i]);
+	free(sc->rif);
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
@@ -631,6 +636,23 @@ void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
 	scope* sc=&s->scopi[s->nScopi-1];
 	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
+}
+
+// un parametro per referenza (T@ x): dichiarato come gli altri e ricordato, perche' le letture e
+// le scritture di x passino dalla referenza (LOAD_REF_LOCAL/STORE_REF_LOCAL)
+void scopeDichiaraRif(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
+	elencoAggiungi(&sc->rif,&sc->nr,&sc->capr,nome);
+}
+
+// il nome e' un parametro per referenza del corpo in cima
+static int scopeERif(parserState* s,const char* nome){
+	if (s->nScopi==0) return 0;
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<sc->nr;i++) if (strcmp(sc->rif[i],nome)==0) return 1;
+	return 0;
 }
 
 // il codice e' nel corpo di un metodo: in cima uno scope di funzione con sotto quello di una classe
@@ -737,6 +759,8 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 		scope* cl=&s->scopi[s->nScopi-2];
 		elencoAggiungi(&cl->usati,&cl->nu,&cl->capu,nome);
 	}
+	if (pos>=0 && scopeERif(s,nome))       // parametro per referenza: si passa dalla referenza
+		pcode=pcodeLocale==P_LOAD_LOCAL?P_LOAD_REF_LOCAL:P_STORE_REF_LOCAL;
 	if (pos<0) {pcode=pcodeModulo;pos=scopePosizioneModulo(s,nome);}
 	if (pos<0) {emit_s(pcodeNome,nome);return;}
 	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione

@@ -94,10 +94,11 @@ pardecl_list ::= pardecl.
 pardecl_list ::= pardecl_list COMMA pardecl.
              
 pardecl ::= type ID(value).                       {parametroOrdine(sState,value,0);emit_s(P_PARM,value);scopeDichiara(sState,value);dispose(&value);}     
-pardecl ::= type AT ID(value).                    {parametroOrdine(sState,value,0);emit_s(P_PARM_REF,value);scopeDichiara(sState,value);dispose(&value);}
+pardecl ::= type AT ID(value).                    {parametroOrdine(sState,value,0);emit_s(P_PARM_REF,value);scopeDichiaraRif(sState,value);dispose(&value);}
 pardecl ::= pardecla ASSIGN expr.                 {emit(P_ENDPARM_DEFAULT);}     
 pardecla ::= type ID(value).                      {parametroOrdine(sState,value,0);emit_s(P_PARM_DEFAULT,value);scopeDichiara(sState,value);dispose(&value);}
-//pardecl ::= type AT ID(value) ASSIGN expr.        {dispose(&value);} // si puo' fare un parametro per referenza inizializzato?
+pardecl ::= pardeclra ASSIGN expr.                {emit(P_ENDPARM_DEFAULT);}   // per referenza con default: il valore iniziale se non e' passato
+pardeclra ::= type AT ID(value).                  {parametroOrdine(sState,value,0);emit_s(P_PARM_REF_DEFAULT,value);scopeDichiaraRif(sState,value);dispose(&value);}
 pardecl ::= type ID(value) DOT DOT DOT.           {parametroOrdine(sState,value,'.');emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
 pardecl ::= type ID(value) MULT.                  {parametroOrdine(sState,value,'*');emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
 
@@ -474,7 +475,6 @@ ref ::= OLD.                                      {emit(P_OLD);}
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
 ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
-ref ::= AT ID(value).                             {emit_s(P_LOADREF,value);dispose(&value);}
 // un letterale (stringa, array, dict, tupla, data) o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3), [1,2].Len()
 ref ::= STR_CONST(c) DOT ID(value).               {emit_s(P_STR_CONST,c);emit_s(P_LOADX,value);dispose(&c);dispose(&value);}
 ref ::= LPAR expr RPAR DOT ID(value).             {emit_s(P_LOADX,value);dispose(&value);}
@@ -494,6 +494,10 @@ par_list(N) ::= par_list(P) COMMA par_expr(Q).    {N=P+Q;if (N>1000000) N=100000
 par_expr(N) ::= par_expr_named lexpr.             {N=1000002;}                      
 par_expr_named ::= ID(value) ASSIGN.              {emit_s(P_NAMEDPARM,value);dispose(&value);}       
 par_expr(N) ::= lexpr.                            {N=1;}
+// @nome solo come argomento: la chiamata prende il flag dei parametri per nome, cosi' passa da
+// callPerNome e il percorso posizionale non controlla le referenze
+par_expr(N) ::= AT ID(value).                     {emit_s(P_LOADREF,value);dispose(&value);N=1000001;}
+par_expr(N) ::= par_expr_named AT ID(value).      {emit_s(P_LOADREF,value);dispose(&value);N=1000002;}
 
 // --- costanti ARRAY, DIZIONARI e TUPLE
 

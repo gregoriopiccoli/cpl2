@@ -420,6 +420,36 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+class pcodeParmRef: public interningpcode {
+public:
+  explicit pcodeParmRef(const string& v):interningpcode(v){code=P_PARM_REF;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmRefDefault: public pcodeParmDefault {
+public:
+  explicit pcodeParmRefDefault(const string& v):pcodeParmDefault(v){code=P_PARM_REF_DEFAULT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadRef: public interningpcode {
+public:
+  explicit pcodeLoadRef(const string& v):interningpcode(v){code=P_LOADREF;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadRefLocal: public localpcode {
+public:
+  explicit pcodeLoadRefLocal(const string& v):localpcode(v){code=P_LOAD_REF_LOCAL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeStoreRefLocal: public localpcode {
+public:
+  explicit pcodeStoreRefLocal(const string& v):localpcode(v){code=P_STORE_REF_LOCAL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeIfFalse: public ipcode {
 public:
   explicit pcodeIfFalse(int v):ipcode(v){code=P_IF_FALSE;}

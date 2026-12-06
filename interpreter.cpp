@@ -162,6 +162,11 @@ pcode* makePCode(int c,const char* s){
 	case P_PARM:return new pcodeParm(s);
 	case P_PARM_DEFAULT:return new pcodeParmDefault(s);
 	case P_PARM_VA:return new pcodeParmVA(s);
+	case P_PARM_REF:return new pcodeParmRef(s);
+	case P_PARM_REF_DEFAULT:return new pcodeParmRefDefault(s);
+	case P_LOADREF:return new pcodeLoadRef(s);
+	case P_LOAD_REF_LOCAL:return new pcodeLoadRefLocal(s);
+	case P_STORE_REF_LOCAL:return new pcodeStoreRefLocal(s);
 	case P_PARM_VD:return new pcodeParmVD(s);
 	case P_ENDPARM:return new pcodeEndParm();
 	case P_ENDPARM_DEFAULT:return new pcodeEndParmDefault();
@@ -536,6 +541,7 @@ struct parametroFirma {
   obj* tipo;
   bool haDefault;
   char variadico;                              // 0 regolare, '.' per 'T ...', '*' per 'T*' (tipo = T)
+  bool perRif;                                 // T@: per referenza (tipo invariante nel sottotipo)
 };
 
 class firmaType : public obj, public tipo {
@@ -549,11 +555,12 @@ public:
     //
     virtual void trace(Tracer& t) override {if (risultato!=nullptr) t(risultato);for(auto& p:parametri) t(p.tipo);}
     //
-    void aggiungi(int nome,obj* tipo,bool haDefault,char variadico=0){parametri.push_back({nome,tipo,haDefault,variadico});}
+    void aggiungi(int nome,obj* tipo,bool haDefault,char variadico=0,bool perRif=false){parametri.push_back({nome,tipo,haDefault,variadico,perRif});}
     virtual string print() const override {
 		string r=func?"("+stampaTipo(risultato)+":":"(";
 		for(size_t i=0;i<parametri.size();i++) {
 		  r+=(i==0?"":", ")+stampaTipo(parametri[i].tipo);
+		  if (parametri[i].perRif) r+="@";
 		  if (stampaNomi && parametri[i].nome>=0) r+=" "+theStringIntern.get(parametri[i].nome);
 		  if (parametri[i].variadico=='.') r+=" ...";
 		  else if (parametri[i].variadico=='*') r+="*";
@@ -1160,6 +1167,19 @@ public:
   }
 };
 
+// una referenza (parametri-referenza): la variabile in posizione pos del contesto ctx. Esiste solo
+// come argomento di una chiamata (@nome) e nello slot del parametro per referenza durante la
+// chiamata, quindi ctx (un frame piu' in basso nella pila, un modulo, un'istanza, una cella) e'
+// sempre vivo; lo traccia comunque, per la cella privata di un parametro non passato
+class refObj : public obj {
+public:
+  contextObj* ctx;
+  int pos;
+  refObj(contextObj* c,int p):ctx{c},pos{p}{}
+  virtual void trace(Tracer& t) override {t(ctx);}
+  virtual string print() const override {return "<ref "+theStringIntern.get(ctx->nomeSlot(pos))+">";}
+};
+
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
 class builtInContainer : public contextObj {
 public:	
@@ -1636,7 +1656,8 @@ int sys::execModule(string name){
 static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& nomi,
                                     const string& chiamato,const string& troppo,
                                     int posVA=-1,int posVD=-1,vector<obj*>* extra=nullptr,
-                                    vector<pair<int,obj*>>* extraNomi=nullptr){
+                                    vector<pair<int,obj*>>* extraNomi=nullptr,
+                                    const vector<char>* perRif=nullptr){
   int pnp=(int)nomi.size();
   int limite=posVA>=0?posVA:(posVD>=0?posVD:pnp);    // i parametri riempiti per posizione
   auto errore=[&chiamato](const string& msg){
@@ -1656,17 +1677,23 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 		if (posVD<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
 		for(auto& [nn,vv]:*extraNomi)
 		  if (nn==m->nome) errore("parameter '"+theStringIntern.get(m->nome)+"' passed twice");
+		if (dynamic_cast<refObj*>(o)!=nullptr) errore("parameter '"+theStringIntern.get(nomi[posVD])+"' is not by reference");
 		extraNomi->push_back({m->nome,o});
 		continue;
 	  }
 	} else {
 	  if (k>=limite) {
 		if (posVA<0) throw domain_error(troppo);
+		if (dynamic_cast<refObj*>(o)!=nullptr) errore("parameter '"+theStringIntern.get(nomi[posVA])+"' is not by reference");
 		extra->push_back(o);
 		continue;
 	  }
 	  j=k++;
 	}
+	// una referenza solo a un parametro per referenza (i built-in non ne hanno: perRif nullptr);
+	// il contrario (valore senza @) lo controlla legaPassato
+	if (dynamic_cast<refObj*>(o)!=nullptr && (perRif==nullptr || j>=(int)perRif->size() || !(*perRif)[j]))
+	  errore("parameter '"+theStringIntern.get(nomi[j])+"' is not by reference");
 	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomi[j])+"' passed twice");
 	fonte[j]=o;
   }
@@ -2867,7 +2894,16 @@ public:
   // quanti valori si accettano per posizione: tutti i parametri, o quelli prima del primo
   // variadico. Calcolato in makeProcOrFunc; initParms confronta con questo (vedi D2)
   int limite=0;
-  void calcolaLimite(){limite=posVA>=0?posVA:(posVD>=0?posVD:numParametri());}
+  // parametri per referenza (parametri-referenza): perRif[j]!=0 per 'T@ x'; vuoto se nessuno.
+  // Con almeno una referenza limite=-1: ogni chiamata posizionale passa da initParmsLento
+  vector<char> perRif;
+  int nomeProc=-1;                     // per i messaggi del ramo lento (impostato in makeProcOrFunc)
+  bool eRif(int j) const {return j<(int)perRif.size() && perRif[j];}
+  void segnaRif(int j){if ((int)perRif.size()<=j) perRif.resize(j+1,0);perRif[j]=1;}
+  int limitePosizionali() const {return posVA>=0?posVA:(posVD>=0?posVD:numParametri());}
+  void calcolaLimite(){limite=perRif.empty()?limitePosizionali():-1;}
+  void legaPassato(procVars*& vars, int j, obj* v);
+  __attribute__((noinline)) bool valutaDefault(interp& i, int p);   // un valore passato al parametro j (controlli sulle referenze)
   // il tipo degli elementi di un variadico (lo slot ha array[T] / dict[T])
   const obj* tipoElementi(int j) const;
   virtual string print() const override {
@@ -2876,14 +2912,14 @@ public:
 		string n=theStringIntern.get(nomeSlot(i));
 		if (i==posVA) n+=" ...";
 		else if (i==posVD) n+="*";
-		s+=(i!=0?", ":"")+stampaTipo(i==posVA||i==posVD?tipoElementi(i):tipoSlot(i))+" "+n;
+		s+=(i!=0?", ":"")+stampaTipo(i==posVA||i==posVD?tipoElementi(i):tipoSlot(i))+(eRif(i)?"@ ":" ")+n;
 	}
 	return s;
   }
   void initParms(procVars*& vars, interp& i, int parmCnt);
   // i rami freddi di initParms, noinline: inlinati gonfiavano initParms e gcc smetteva di
   // inlinare dichiaraParametro nel percorso caldo (+1% di istruzioni su fib(22))
-  __attribute__((noinline)) void initParmsVariadici(procVars*& vars, interp& i, int parmCnt);
+  __attribute__((noinline)) void initParmsLento(procVars*& vars, interp& i, int parmCnt);
   __attribute__((noinline)) obj* valoreDefault(procVars*& vars, interp& i, int j);   // default, contenitore vuoto o nil
   // chiamata con parametri per nome: n elementi sullo stack (valori e marcatori NAMEDPARM)
   void initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato);
@@ -3070,8 +3106,8 @@ void procObj::callPerNome(int n, interp& interpreter) {chiama<true>(n,interprete
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
   // limite e' numParametri() senza variadici: lo stesso confronto di prima, letto da un membro;
-  // i valori in piu' per un variadico prendono il ramo freddo (vedi D2)
-  if (parmCnt>limite) {initParmsVariadici(vars,i,parmCnt);return;}
+  // i valori in piu' per un variadico e le proc con referenze (limite -1) prendono il ramo freddo
+  if (parmCnt>limite) {initParmsLento(vars,i,parmCnt);return;}
   int pnp=numParametri();
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
@@ -3107,17 +3143,23 @@ obj* procParm::valoreDefault(procVars*& vars, interp& i, int j){
 	vars->dichiaraParametro(j,p,tp,c,false);
 	return c;
   }
-  pair<int,int> d=getDefaultExp(p);
-  if (d.first>=0) {
-	int retPc=i.pc;
-	i.pc=d.first;
-	i.stop=false;
-	i.run();
+  if (eRif(j)) {
+	// per referenza non passato: una cella privata di tipo tp col default (o nil), dichiarata con le
+	// regole di un parametro non passato; il parametro e' una referenza alla cella
+	lockgc_ptr<contextObj> cella{new contextObj(nullptr)};
+	if (valutaDefault(i,p)) {
+	  cella->add(p,tp,i.stack[i.sp]);                  // il valore resta sullo stack mentre add alloca
+	  i.stack.pop_back();
+	  i.sp--;
+	} else cella->add(p,tp,theNil);
+	refObj* r=new refObj(cella.get(),0);
+	vars->dichiaraParametro(j,p,theNil,r,false);       // lo slot tiene la referenza: nessun check
+	return r;
+  }
+  if (valutaDefault(i,p)) {
 	obj* v=i.stack[i.sp];
 	i.stack.pop_back();
 	i.sp--;
-	i.pc=retPc;
-	i.stop=false;
 	vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
 	return v;
   }
@@ -3125,20 +3167,61 @@ obj* procParm::valoreDefault(procVars*& vars, interp& i, int j){
   return theNil;
 }
 
-// chiamata posizionale con piu' valori dei parametri regolari: senza '...' e' l'errore di sempre,
-// altrimenti i primi vanno ai regolari e gli altri, nell'ordine, nell'array del variadico
-void procParm::initParmsVariadici(procVars*& vars, interp& i, int parmCnt){
-  if (posVA<0) throw domain_error("too many parameters calling ... ");
+// calcola il default del parametro p, se ce l'ha, lasciandolo in cima allo stack. Una sola
+// chiamata di i.run() qui: con piu' punti di chiamata gcc smetteva di inlinare interp::run in
+// procObj::call (+1% di istruzioni su fib(22))
+bool procParm::valutaDefault(interp& i, int p){
+  pair<int,int> d=getDefaultExp(p);
+  if (d.first<0) return false;
+  int retPc=i.pc;
+  i.pc=d.first;
+  i.stop=false;
+  i.run();                                             // EndParmDefault ferma la valutazione
+  i.pc=retPc;
+  i.stop=false;
+  return true;
+}
+
+// un valore passato al parametro j: per referenza deve essere un @nome di una variabile del tipo
+// del parametro, altrimenti non deve esserlo (i controlli costano solo nei rami freddi)
+void procParm::legaPassato(procVars*& vars, int j, obj* v){
+  int p=nomeSlot(j);
+  obj* tp=tipoSlot(j);
+  refObj* r=dynamic_cast<refObj*>(v);
+  string chiamata=" calling "+theStringIntern.get(nomeProc);
+  if (!eRif(j)) {
+	if (r!=nullptr) throw domain_error("parameter '"+theStringIntern.get(p)+"' is not by reference"+chiamata);
+	vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
+	return;
+  }
+  if (r==nullptr) throw domain_error("parameter '"+theStringIntern.get(p)+"' is by reference: pass @name"+chiamata);
+  const obj* tv=r->ctx->tipoSlot(r->pos);
+  if (tv==nullptr) tv=theNil;
+  if (!sottotipo(tv,tp) || !sottotipo(tp,tv))
+	throw domain_error("parameter '"+theStringIntern.get(p)+"' is "+stampaTipo(tp)+"@, @"+
+	                   theStringIntern.get(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
+  vars->dichiaraParametro(j,p,theNil,r,false);         // lo slot tiene la referenza: nessun check
+}
+
+// il ramo freddo delle chiamate posizionali: piu' valori dei parametri regolari (senza '...' e'
+// l'errore di sempre, altrimenti gli altri vanno, nell'ordine, nell'array del variadico) o una
+// proc con parametri per referenza (limite -1), che controlla ogni valore
+void procParm::initParmsLento(procVars*& vars, interp& i, int parmCnt){
+  int lim=limitePosizionali();
+  if (parmCnt>lim && posVA<0) throw domain_error("too many parameters calling ... ");
   int sp=i.sp-parmCnt+1;
   int pnp=numParametri();
   for(int j=0;j<pnp;j++){
-	if (j<posVA) {
-	  bool ad=j>=(int)adattabili.size() || adattabili[j];
-	  vars->dichiaraParametro(j,nomeSlot(j),tipoSlot(j),i.stack[sp+j],ad);
+	if (j<lim && j<parmCnt) {
+	  legaPassato(vars,j,i.stack[sp+j]);
 	} else if (j==posVA) {
 	  arrayObj* a=static_cast<arrayObj*>(valoreDefault(vars,i,j));
-	  for(int k=posVA;k<parmCnt;k++) a->append(i.stack[sp+k]);   // append adatta e controlla
-	} else valoreDefault(vars,i,j);                              // il '*': vuoto
+	  for(int k=posVA;k<parmCnt;k++) {
+		if (dynamic_cast<refObj*>(i.stack[sp+k])!=nullptr)
+		  throw domain_error("parameter '"+theStringIntern.get(nomeSlot(j))+"' is not by reference calling "+theStringIntern.get(nomeProc));
+		a->append(i.stack[sp+k]);                          // append adatta e controlla
+	  }
+	} else valoreDefault(vars,i,j);                        // non passato, il '*' vuoto
   }
   for(int j=0;j<parmCnt;j++) i.stack.pop_back();
   i.sp-=parmCnt;
@@ -3153,7 +3236,7 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
   vector<obj*> extra;
   vector<pair<int,obj*>> extraNomi;
   vector<obj*> fonte=abbinaArgomenti(i,sp,n,nomi,theStringIntern.get(chiamato),
-                                     "too many parameters calling ... ",posVA,posVD,&extra,&extraNomi);
+                                     "too many parameters calling ... ",posVA,posVD,&extra,&extraNomi,&perRif);
   // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
@@ -3166,7 +3249,7 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
 	  dictObj* d=static_cast<dictObj*>(valoreDefault(vars,i,j));
 	  for(auto& [nn,v]:extraNomi) d->storekey(theStringIntern.get(nn),d->elemento(v));
 	} else if (fonte[j]!=nullptr) {
-	  vars->dichiaraParametro(j,p,tp,fonte[j],ad);
+	  legaPassato(vars,j,fonte[j]);
 	} else {
 	  valoreDefault(vars,i,j);
 	}
@@ -3841,6 +3924,9 @@ bool firmaType::accettaSottotipo(const obj* s) const {
   if (nf<parametri.size()) return false;
   for(size_t i=parametri.size();i<nf;i++) if (!f->parametri[i].haDefault) return false;
   for(size_t i=0;i<parametri.size();i++){
+	// per referenza solo con per referenza, e il tipo e' invariante (si legge e si scrive)
+	if (parametri[i].perRif!=f->parametri[i].perRif) return false;
+	if (parametri[i].perRif && !sottotipo(f->parametri[i].tipo,parametri[i].tipo)) return false;
 	if (!sottotipo(parametri[i].tipo,f->parametri[i].tipo)) return false;
 	if (parametri[i].nome>=0 && parametri[i].nome!=f->parametri[i].nome) return false;
   }
@@ -4473,6 +4559,70 @@ void pcodeParm::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
 }
 
+// per referenza (T@ x): registrato come PARM, il procParm ne ricorda la posizione
+void pcodeParmRef::exec(interp& interpreter) const {
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  pp->add(value,interpreter.stack[interpreter.sp]);
+  pp->segnaRif(pp->numParametri()-1);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+
+// per referenza con default (T@ x := espr): come PARM_DEFAULT, e la posizione per referenza
+void pcodeParmRefDefault::exec(interp& interpreter) const {
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  pcodeParmDefault::exec(interpreter);
+  pp->segnaRif(pp->numParametri()-1);
+}
+
+// @nome, argomento di una chiamata: la variabile che una lettura di nome troverebbe qui (frame,
+// campo dell'istanza in un metodo, livelli superiori). Una referenza gia' nello slot (il nome e'
+// un parametro per referenza) si ripassa com'e'
+void pcodeLoadRef::exec(interp& interpreter) const {
+  string n=theStringIntern.get(value);
+  for(contextObj* c=interpreter.context;c!=nullptr;c=c->getSuperlevel()){
+	int p=c->posizioneDi(value);
+	if (p<0) {
+	  obj* t=c->istanzaThis();                         // in un metodo, dopo i locali, i campi dell'istanza
+	  if (t==nullptr) continue;
+	  instanceObj* in=static_cast<instanceObj*>(t);
+	  obj* o=in->loadDirect(value);                    // materializza il campo
+	  if (o==nullptr) continue;
+	  if (o->procType()!=0 || dynamic_cast<methObj*>(o)!=nullptr || dynamic_cast<methFuncObj*>(o)!=nullptr)
+		throw domain_error("@"+n+": not a variable");
+	  c=in;
+	  p=in->posizioneDi(value);
+	}
+	if (c->contestoPosizionale()==nullptr) throw domain_error("@"+n+": not a variable");
+	obj* v=c->slot(p);
+	obj* r=dynamic_cast<refObj*>(v)!=nullptr?v:new refObj(c,p);
+	interpreter.sp++;
+	interpreter.stack.push_back(r);
+	return;
+  }
+  throw out_of_range(n+" name not found");
+}
+
+// lettura e scrittura di un parametro per referenza: lo slot (come LOAD_LOCAL) tiene la referenza,
+// si legge/scrive la variabile a cui punta, con le regole della variabile (storeSlot). Se lo slot
+// non contiene una referenza (p-code a mano) si comportano come LOAD_LOCAL/STORE_LOCAL
+void pcodeLoadRefLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  obj* v=slotDelNome(c,pos,value)?c->slot(pos):c->load(value);
+  if (refObj* r=dynamic_cast<refObj*>(v)) v=r->ctx->slot(r->pos);
+  interpreter.sp++;
+  interpreter.stack.push_back(v);
+}
+
+void pcodeStoreRefLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  obj* val=interpreter.stack[interpreter.sp];
+  obj* v=slotDelNome(c,pos,value)?c->slot(pos):c->load(value);
+  refObj* r=dynamic_cast<refObj*>(v);
+  if (r==nullptr) {c->store(value,val);return;}        // p-code a mano: come STORE per nome
+  r->ctx->storeSlot(r->pos,val);                       // un solo punto di chiamata (inlining di storeSlot altrove)
+}
+
 void pcodeParmDefault::exec(interp& interpreter) const {
   // registra il parametro come fa pcodeParm: consuma il tipo dalla cima dello stack
   interpreter.context->add(value,interpreter.stack[interpreter.sp]);
@@ -4554,6 +4704,7 @@ static void forErrore(const string& err){
 static void forInit(interp& interpreter,int nome,bool crescente){
   string n=theStringIntern.get(nome);
   if (!interpreter.context->isLocal(nome)) forErrore(n+": la variabile del for deve essere dichiarata nel contesto corrente");
+  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr) forErrore(n+": un parametro per referenza non puo' essere la variabile di un ciclo");
   obj* inizio=interpreter.stack[interpreter.sp-2];
   const intObj* fine=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp-1]);
   const intObj* passo=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp]);
@@ -4640,6 +4791,8 @@ static iterObj* foreachIter(interp& interpreter){
 static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
     forErrore(theStringIntern.get(nome)+": la variabile del for each deve essere dichiarata nel contesto corrente");
+  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
+    forErrore(theStringIntern.get(nome)+": un parametro per referenza non puo' essere la variabile di un ciclo");
 }
 
 // layout: [..., iteratore(sp)] invariato
@@ -4908,9 +5061,12 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	  int n=pp->nomeSlot(j);
 	  if (j==pp->posVA || j==pp->posVD)
 		ft->aggiungi(n,const_cast<obj*>(pp->tipoElementi(j)),false,j==pp->posVA?'.':'*');
+	  else if (pp->eRif(j))                               // un parametro per referenza si puo' sempre omettere
+		ft->aggiungi(n,pp->tipoParametro(j),true,0,true);
 	  else
 		ft->aggiungi(n,pp->tipoParametro(j),pp->getDefaultExp(n).first>=0);
 	}
+	pp->nomeProc=value;
 	pp->calcolaLimite();
 	q->setFirma(ft);
 	interpreter.context->add(value,ft,q);
