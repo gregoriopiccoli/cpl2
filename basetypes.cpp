@@ -215,43 +215,102 @@ string dateObj::print() const {
   return string(buf);
 }
 
-obj* dateObj::eq(const obj* o) const {
-  const dateObj* oo=check_date(o,"date = with a non date");
-  return (anno==oo->anno && mese==oo->mese && giorno==oo->giorno?theTrue:theFalse);
+// --- il calendario delle date: gregoriano proleptico, giorni dall'epoca 1970-01-01 con
+// l'algoritmo civile di Howard Hinnant (solo aritmetica intera: nessun fuso orario, nessun
+// <chrono> C++20, lo stesso risultato su ogni piattaforma, anno 0 compreso)
+
+static long long giorniDaCivile(long long y,int m,int d){
+  y-=m<=2;
+  const long long era=(y>=0?y:y-399)/400;
+  const long long yoe=y-era*400;                                   // [0, 399]
+  const long long doy=(153*(m+(m>2?-3:9))+2)/5+d-1;                // [0, 365]
+  const long long doe=yoe*365+yoe/4-yoe/100+doy;                   // [0, 146096]
+  return era*146097+doe-719468;
 }
 
-obj* dateObj::ne(const obj* o) const {
-  const dateObj* oo=check_date(o,"date <> with a non date");
-  return (anno!=oo->anno || mese!=oo->mese || giorno!=oo->giorno?theTrue:theFalse);
+static void civileDaGiorni(long long z,long long& y,int& m,int& d){
+  z+=719468;
+  const long long era=(z>=0?z:z-146096)/146097;
+  const long long doe=z-era*146097;                                // [0, 146096]
+  const long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;     // [0, 399]
+  const long long doy=doe-(365*yoe+yoe/4-yoe/100);                 // [0, 365]
+  const long long mp=(5*doy+2)/153;                                // [0, 11]
+  d=(int)(doy-(153*mp+2)/5+1);
+  m=(int)(mp<10?mp+3:mp-9);
+  y=yoe+era*400+(m<=2);
 }
 
-obj* dateObj::lt(const obj* o) const {
-  const dateObj* oo=check_date(o,"date < with a non date");
-  if (anno!=oo->anno) return (anno<oo->anno?theTrue:theFalse);
-  if (mese!=oo->mese) return (mese<oo->mese?theTrue:theFalse);
-  return (giorno<oo->giorno?theTrue:theFalse);
+// i millisecondi di un istante: una data vale la sua mezzanotte; false se o non e' ne' una data
+// ne' un datetime
+static bool msIstante(const obj* o,long long& ms){
+  if (const dateObj* d=dynamic_cast<const dateObj*>(o)) {
+    ms=giorniDaCivile(d->anno,d->mese,d->giorno)*86400000LL;
+    return true;
+  }
+  if (const datetimeObj* t=dynamic_cast<const datetimeObj*>(o)) {ms=t->ms;return true;}
+  return false;
 }
 
-obj* dateObj::le(const obj* o) const {
-  const dateObj* oo=check_date(o,"date <= with a non date");
-  if (anno!=oo->anno) return (anno<oo->anno?theTrue:theFalse);
-  if (mese!=oo->mese) return (mese<oo->mese?theTrue:theFalse);
-  return (giorno<=oo->giorno?theTrue:theFalse);
+static int segno(long long a,long long b){return a<b?-1:(a>b?1:0);}
+
+int dateObj::confronta(const obj* o,const char* msg) const {
+  long long altro;
+  if (!msIstante(o,altro)) throw domain_error(msg);
+  return segno(giorniDaCivile(anno,mese,giorno)*86400000LL,altro);
 }
 
-obj* dateObj::gt(const obj* o) const {
-  const dateObj* oo=check_date(o,"date > with a non date");
-  if (anno!=oo->anno) return (anno>oo->anno?theTrue:theFalse);
-  if (mese!=oo->mese) return (mese>oo->mese?theTrue:theFalse);
-  return (giorno>oo->giorno?theTrue:theFalse);
+obj* dateObj::eq(const obj* o) const {return confronta(o,"date = with a non date")==0?theTrue:theFalse;}
+obj* dateObj::ne(const obj* o) const {return confronta(o,"date <> with a non date")!=0?theTrue:theFalse;}
+obj* dateObj::lt(const obj* o) const {return confronta(o,"date < with a non date")<0?theTrue:theFalse;}
+obj* dateObj::le(const obj* o) const {return confronta(o,"date <= with a non date")<=0?theTrue:theFalse;}
+obj* dateObj::gt(const obj* o) const {return confronta(o,"date > with a non date")>0?theTrue:theFalse;}
+obj* dateObj::ge(const obj* o) const {return confronta(o,"date >= with a non date")>=0?theTrue:theFalse;}
+
+// YYYY-MM-DD HH:MM:SS, con .mmm solo se i millisecondi non sono zero
+static string stampaOra(long long msGiorno){
+  char buf[16];
+  int h=(int)(msGiorno/3600000),m=(int)(msGiorno/60000%60),s=(int)(msGiorno/1000%60),ms=(int)(msGiorno%1000);
+  if (ms) snprintf(buf,sizeof(buf),"%02d:%02d:%02d.%03d",h,m,s,ms);
+  else snprintf(buf,sizeof(buf),"%02d:%02d:%02d",h,m,s);
+  return string(buf);
 }
 
-obj* dateObj::ge(const obj* o) const {
-  const dateObj* oo=check_date(o,"date >= with a non date");
-  if (anno!=oo->anno) return (anno>oo->anno?theTrue:theFalse);
-  if (mese!=oo->mese) return (mese>oo->mese?theTrue:theFalse);
-  return (giorno>=oo->giorno?theTrue:theFalse);
+string datetimeObj::print() const {
+  long long giorni=ms>=0?ms/86400000:-((-ms+86399999)/86400000);   // divisione verso il basso
+  long long y; int m,d;
+  civileDaGiorni(giorni,y,m,d);
+  char buf[16];
+  snprintf(buf,sizeof(buf),"%04lld-%02d-%02d ",y,m,d);
+  return string(buf)+stampaOra(ms-giorni*86400000);
 }
+
+int datetimeObj::confronta(const obj* o,const char* msg) const {
+  long long altro;
+  if (!msIstante(o,altro)) throw domain_error(msg);
+  return segno(ms,altro);
+}
+
+obj* datetimeObj::eq(const obj* o) const {return confronta(o,"datetime = with a non datetime")==0?theTrue:theFalse;}
+obj* datetimeObj::ne(const obj* o) const {return confronta(o,"datetime <> with a non datetime")!=0?theTrue:theFalse;}
+obj* datetimeObj::lt(const obj* o) const {return confronta(o,"datetime < with a non datetime")<0?theTrue:theFalse;}
+obj* datetimeObj::le(const obj* o) const {return confronta(o,"datetime <= with a non datetime")<=0?theTrue:theFalse;}
+obj* datetimeObj::gt(const obj* o) const {return confronta(o,"datetime > with a non datetime")>0?theTrue:theFalse;}
+obj* datetimeObj::ge(const obj* o) const {return confronta(o,"datetime >= with a non datetime")>=0?theTrue:theFalse;}
+
+string clocktimeObj::print() const {return stampaOra(ms);}
+
+int clocktimeObj::confronta(const obj* o,const char* msg) const {
+  const clocktimeObj* oo=dynamic_cast<const clocktimeObj*>(o);
+  if (oo==nullptr) throw domain_error(msg);
+  return segno(ms,oo->ms);
+}
+
+obj* clocktimeObj::eq(const obj* o) const {return confronta(o,"clocktime = with a non clocktime")==0?theTrue:theFalse;}
+obj* clocktimeObj::ne(const obj* o) const {return confronta(o,"clocktime <> with a non clocktime")!=0?theTrue:theFalse;}
+obj* clocktimeObj::lt(const obj* o) const {return confronta(o,"clocktime < with a non clocktime")<0?theTrue:theFalse;}
+obj* clocktimeObj::le(const obj* o) const {return confronta(o,"clocktime <= with a non clocktime")<=0?theTrue:theFalse;}
+obj* clocktimeObj::gt(const obj* o) const {return confronta(o,"clocktime > with a non clocktime")>0?theTrue:theFalse;}
+obj* clocktimeObj::ge(const obj* o) const {return confronta(o,"clocktime >= with a non clocktime")>=0?theTrue:theFalse;}
 
 // i singleton degli oggetti che non richiedono tante copie ...
 lockgc_ptr<obj> theTrue{new boolObj(true)};

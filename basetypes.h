@@ -135,9 +135,44 @@ public:
     virtual const obj* getBaseType() const override;
     //
     const dateObj* check_date(const obj* o,const char* msg) const;
+    // confronto cronologico con una data o un datetime (la data vale la sua mezzanotte): -1, 0, 1
+    int confronta(const obj* o,const char* msg) const;
     // i metodi del tipo date (NATIVE_METHODS(date) in interpreter.cpp): load da' il metodo legato
     virtual obj* load(int intern) override;
     virtual void store(int intern, obj* value) override;
+};
+
+// un istante: millisecondi dal 1970-01-01 00:00 (anni 0000-9999, senza fuso orario). Immutabile.
+class datetimeObj: public obj {
+public:
+    long long ms;
+    explicit datetimeObj(long long m):ms{m}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    virtual const obj* getBaseType() const override;
+    // confronto cronologico con un datetime o una data (a mezzanotte): -1, 0, 1
+    int confronta(const obj* o,const char* msg) const;
+};
+
+// un'ora del giorno: millisecondi dalla mezzanotte (0-86 399 999). Immutabile.
+class clocktimeObj: public obj {
+public:
+    int ms;
+    explicit clocktimeObj(int m):ms{m}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    virtual const obj* getBaseType() const override;
+    int confronta(const obj* o,const char* msg) const;
 };
 
 // i singleton degli oggetti che non richiedono tante copie ...

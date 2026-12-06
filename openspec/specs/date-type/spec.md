@@ -99,7 +99,9 @@ Due valori `date` SHALL potersi confrontare con `=`, `<>`, `<`, `<=`, `>` e `>=`
 
 ### Requirement: Un confronto con un operando non data e' un errore
 
-Un operatore di confronto applicato a una data e a un valore che non e' una data SHALL interrompere il programma con un errore di runtime, senza produrre un valore booleano.
+Un operatore di confronto applicato a una data e a un valore che non e' una data ne' un
+`datetime` SHALL interrompere il programma con un errore di runtime, senza produrre un valore
+booleano. Con un `datetime` la data vale la sua mezzanotte.
 
 #### Scenario: Data a sinistra
 

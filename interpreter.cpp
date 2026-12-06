@@ -6,13 +6,10 @@ DA FARE:
   chiamata di metodo della classe base
   ridefinizione obbligatoria di metodi ereditati da due classi diverse
   separare prg e interp, fare due oggetti GCed
-  tipi definiti dall'utente
-  operazioni negli array
   check di tipo profondo nella is per proc/func
   check di tipo in assegnazione ad array e dizionari  
   come fare ! nel tipo or?
   trovare il modo di fare test su errori di compilazione
-  la print() di func/proc/class devono mettere il nome del modulo
   fare l'import di modulo del tipo a.b.c
   provare computed goto -- FATTO almeno in parte ed è più veloce! Ho dovuto anche cambiare la getIntValue dei pcode per evitare una chiamata virtuale
   GC parallelo?
@@ -23,6 +20,9 @@ DA FARE:
   Float e operazioni miste tra int e float
    
 FATTO:
+  la print() di func/proc/class devono mettere il nome del modulo
+  tipi definiti dall'utente
+  operazioni negli array
   ridefinizione di metodi (override)
   fatta la gestione corretta del modulo in cui viene eseguito un metodo
   fatta la cache di Int, frame di Funzioni, frame di Procedure: guadagnato il 20%! 
@@ -125,6 +125,8 @@ pcode* makePCode(int c,const char* s){
 	case P_STR_CONST:return new pcodeStrConst(s);
 	case P_FLOAT_CONST:return new pcodeFloatConst(s);
 	case P_DATE_CONST:return new pcodeDateConst(s);
+	case P_TIME_CONST:return new pcodeTimeConst(s);
+	case P_DATETIME_CONST:return new pcodeDateTimeConst(s);
 	case P_IMPORTID:return new pcodeImportId(s);
 	case P_IMPORTIDX:return new pcodeImportIdx(s);
 	case P_IMPORT:return new pcodeImport(atoi(s));
@@ -193,6 +195,8 @@ pcode* makePCode(int c,const char* s){
 	case P_BOOL_TYPE:return new pcodeBoolType();
 	case P_FLOAT_TYPE:return new pcodeFloatType();
 	case P_DATE_TYPE:return new pcodeDateType();
+	case P_DATETIME_TYPE:return new pcodeDateTimeType();
+	case P_TIME_TYPE:return new pcodeTimeType();
 	case P_STR_TYPE:return new pcodeStrType();
 	case P_ARRAY_TYPE:return new pcodeArrayType();
 	case P_DICT_TYPE:return new pcodeDictType();
@@ -249,11 +253,23 @@ public:
     virtual string print() const override {return "date";}
 };
 
+class datetimeType: public obj {
+public:
+    virtual string print() const override {return "datetime";}
+};
+
+class clocktimeType: public obj {
+public:
+    virtual string print() const override {return "clocktime";}
+};
+
 lockgc_ptr<obj> theIntType{new intType()};
 lockgc_ptr<obj> theStrType{new strType()};
 lockgc_ptr<obj> theBoolType{new boolType()};
 lockgc_ptr<obj> theFloatType{new floatType()};
 lockgc_ptr<obj> theDateType{new dateType()};
+lockgc_ptr<obj> theDateTimeType{new datetimeType()};
+lockgc_ptr<obj> theClockTimeType{new clocktimeType()};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
@@ -264,6 +280,10 @@ const obj* boolObj::getBaseType() const {return theBoolType;}
 const obj* floatObj::getBaseType() const {return theFloatType;}
 
 const obj* dateObj::getBaseType() const {return theDateType;}
+
+const obj* datetimeObj::getBaseType() const {return theDateTimeType;}
+
+const obj* clocktimeObj::getBaseType() const {return theClockTimeType;}
 
 // un float resta com'e', un int viene promosso a double, il resto e' un errore
 double floatObj::check_num(const obj* o,const char* msg) const {
@@ -301,6 +321,33 @@ pcodeDateConst::pcodeDateConst(const string& v):spcode(v),theValue{nullptr}{
   int y,m,d;
   if (!parseDateConst(v,y,m,d)) throw domain_error("data non valida: #"+v);
   theValue=new dateObj(y,m,d);
+}
+
+// l'ora canonica HHMMSSmmm (nove cifre) in millisecondi dalla mezzanotte; -1 se non e' valida
+static int parseTimeConst(const string& v){
+  if (v.size()!=9) return -1;
+  for(char c:v) if (c<'0' || c>'9') return -1;
+  int h=(v[0]-'0')*10+(v[1]-'0'), m=(v[2]-'0')*10+(v[3]-'0'), s=(v[4]-'0')*10+(v[5]-'0');
+  int ms=(v[6]-'0')*100+(v[7]-'0')*10+(v[8]-'0');
+  if (h>23 || m>59 || s>59) return -1;
+  return ((h*60+m)*60+s)*1000+ms;
+}
+
+// i letterali canonici del compilatore si validano di nuovo al caricamento: un .pcd scritto a
+// mano sbagliato fallisce qui, come DATE_CONST
+pcodeTimeConst::pcodeTimeConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_TIME_CONST;
+  int ms=parseTimeConst(v);
+  if (ms<0) throw domain_error("ora non valida: #"+v);
+  theValue=new clocktimeObj(ms);
+}
+
+pcodeDateTimeConst::pcodeDateTimeConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_DATETIME_CONST;
+  int y,m,d;
+  int ms=v.size()==17?parseTimeConst(v.substr(8)):-1;
+  if (ms<0 || !parseDateConst(v.substr(0,8),y,m,d)) throw domain_error("data e ora non valida: #"+v);
+  theValue=new datetimeObj(giorniDaCivile(y,m,d)*86400000LL+ms);
 }
 
 const intObj* intObj::check_int(const obj* o,const char* msg) const {
@@ -2156,30 +2203,8 @@ END_BUILTIN(ToArray)
 
 END_NATIVE_METHODS
 
-// --- il calendario delle date: gregoriano proleptico, giorni dall'epoca 1970-01-01 con
-// l'algoritmo civile di Howard Hinnant (solo aritmetica intera: nessun fuso orario, nessun
-// <chrono> C++20, lo stesso risultato su ogni piattaforma, anno 0 compreso)
-
-static long long giorniDaCivile(long long y,int m,int d){
-  y-=m<=2;
-  const long long era=(y>=0?y:y-399)/400;
-  const long long yoe=y-era*400;                                   // [0, 399]
-  const long long doy=(153*(m+(m>2?-3:9))+2)/5+d-1;                // [0, 365]
-  const long long doe=yoe*365+yoe/4-yoe/100+doy;                   // [0, 146096]
-  return era*146097+doe-719468;
-}
-
-static void civileDaGiorni(long long z,long long& y,int& m,int& d){
-  z+=719468;
-  const long long era=(z>=0?z:z-146096)/146097;
-  const long long doe=z-era*146097;                                // [0, 146096]
-  const long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;     // [0, 399]
-  const long long doy=doe-(365*yoe+yoe/4-yoe/100);                 // [0, 365]
-  const long long mp=(5*doy+2)/153;                                // [0, 11]
-  d=(int)(doy-(153*mp+2)/5+1);
-  m=(int)(mp<10?mp+3:mp-9);
-  y=yoe+era*400+(m<=2);
-}
+// --- il calendario delle date: giorniDaCivile e civileDaGiorni sono in basetypes.cpp (li usano
+// anche i confronti fra date e datetime)
 
 static bool annoBisestile(long long y){return y%4==0 && (y%100!=0 || y%400==0);}
 
@@ -3108,6 +3133,8 @@ bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
   if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theDateTimeType) return dynamic_cast<const datetimeObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theClockTimeType) return dynamic_cast<const clocktimeObj*>(valore)!=nullptr;
   if (dynamic_cast<const arrayType*>(tipo)) return dynamic_cast<const arrayObj*>(valore)!=nullptr;
   if (dynamic_cast<const dictType*>(tipo))  return dynamic_cast<const dictObj*>(valore)!=nullptr;
   if (dynamic_cast<const tupleType*>(tipo)) return dynamic_cast<const tupleObj*>(valore)!=nullptr;
@@ -3176,7 +3203,8 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
 	return t->valuta(intp,valore);
   }
   bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
-	tipo==(const obj*)theFloatType || tipo==(const obj*)theDateType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
+	tipo==(const obj*)theFloatType || tipo==(const obj*)theDateType || tipo==(const obj*)theDateTimeType ||
+	tipo==(const obj*)theClockTimeType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
 	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
 	dynamic_cast<const enumType*>(tipo);
   if (!riconosciuto) throw domain_error("is: "+tipo->print()+" non e' un tipo");
@@ -3191,6 +3219,8 @@ static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,cons
   if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
   if (tipo==(const obj*)theDateType)    return dynamic_cast<const dateObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theDateTimeType) return dynamic_cast<const datetimeObj*>(valore)!=nullptr;
+  if (tipo==(const obj*)theClockTimeType) return dynamic_cast<const clocktimeObj*>(valore)!=nullptr;
   if (const arrayType* t=dynamic_cast<const arrayType*>(tipo)) {
 	const arrayObj* a=dynamic_cast<const arrayObj*>(valore);
 	if (a==nullptr) return false;
@@ -3360,6 +3390,16 @@ void pcodeFloatConst::exec(interp& interpreter) const {
 }
 
 void pcodeDateConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
+void pcodeTimeConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
+void pcodeDateTimeConst::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theValue);
 }
@@ -3911,6 +3951,16 @@ void pcodeDateType::exec(interp& interpreter) const {
   interpreter.stack.push_back(theDateType);
 }
 
+void pcodeDateTimeType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theDateTimeType);
+}
+
+void pcodeTimeType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theClockTimeType);
+}
+
 void pcodeStrType::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theStrType);
@@ -4390,6 +4440,8 @@ void releaseSysObjs(){
   theBoolType=nullptr;
   theFloatType=nullptr;
   theDateType=nullptr;
+  theDateTimeType=nullptr;
+  theClockTimeType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
   theUninit=nullptr;

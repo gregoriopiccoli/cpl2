@@ -381,28 +381,51 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 96 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 32 fall through
+Only 100 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 28 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `class`/`end`/`end class`, `abstract`,
-`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, datetime/clocktime/tuple constants
-and types (except the `float` and `date` types, `FLOAT_TYPE`/`DATE_TYPE`, and float/date constants, which run),
+`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, tuple constants
+and types (except the `float`, `date`, `datetime` and `clocktime` types and constants, which run),
 the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
 
 Date constants run: a `#...#` literal (the final `#` is mandatory) in one of four fixed-width
 forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is scanned as
 `DATE_CONST` and emits the canonical `DATE_CONST YYYYMMDD`, eight digits and no separators.
 The separator must be uniform and is not stored; the old form without the final `#` is no longer
-accepted, while `datetime`/`clocktime` literals remain unimplemented. The compiler validates the
+accepted (`datetime`/`clocktime` literals: next paragraph). The compiler validates the
 calendar date (month 1-12, day valid for the month, Gregorian leap year; year 0000 accepted) and
 reports `data non valida: <letterale>` counting it in the exit code, while still emitting the
 p-code to keep the parse stack balanced.
 `DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
 so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
 padding (`#20261011#` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
-chronological order and throw `date <op> with a non date` for a non-date operand; other operators
+chronological order, also against a `datetime` (the date counts as its midnight), and throw
+`date <op> with a non date` for any other operand; other operators
 (arithmetic, unary minus, `not`) stay errors. `DATE_TYPE` pushes the `date` type singleton.
 `date` participates in `--typecheck`/`-c` like other base types (only date values, and `nil`
 unless `date!`) and in `is`/`(e is date)` with no conversion.
+
+`datetime` and `clocktime` literals run. The same `#...#` token (the lexer reads it whole,
+spaces included) is classified by `emitDateConst` in `parser.c`: a date (as above), a time —
+`HH:MM`, `HH:MM:SS`, `HH:MM:SS.mmm` or the compact `HHMM`, `HHMMSS`, `HHMMSS.mmm`
+(`oraParte`; milliseconds always 3 digits, only after the seconds) — or a date part, one space
+or `T`, and a time part, each in any of its forms (`#19610516T10:23#`). Hours 00-23, minutes and
+seconds 00-59 (`oraValida`: no `24:00`, no leap second). Output: `TIME_CONST HHMMSSmmm` (9
+digits) and `DATETIME_CONST YYYYMMDDHHMMSSmmm` (17), missing seconds/milliseconds as zeros.
+Errors (counted, p-code still emitted): `ora non valida: <lit>`, `data e ora non valida: <lit>`;
+an unrecognized literal is `ora non valida` if it contains `:`, else `data non valida`. At load
+time the constants are validated again and built once: `clocktimeObj` (`int` milliseconds of
+the day) and `datetimeObj` (`long long` milliseconds since 1970-01-01, via `giorniDaCivile`,
+which now lives in `basetypes.cpp` with `civileDaGiorni`). They print `HH:MM:SS` and
+`YYYY-MM-DD HH:MM:SS` (space separator, seconds always, `.mmm` only when non-zero). The six
+comparisons are chronological between two values of the same type and between `date` and
+`datetime` in either order (`msIstante`: a date is its midnight); a `clocktime` against
+anything else, or a `datetime` against a non-date, throws `<type> <op> with a non <type>`;
+arithmetic stays an error. `DATETIME_TYPE`/`TIME_TYPE` push `theDateTimeType`/
+`theClockTimeType` (printed `datetime`/`clocktime`), branches in `tipoCompatibile` and
+`tipoIs` like `date`; no promotion (`var datetime x := #2026-10-11#` fails under `-c`). Not
+done yet: methods, `Format` with `HH`/`mm`/`ss`, `time.Now()`, constructors, built-in
+parameter kinds. Fixtures: `test/datetime.cpl`, `test/datetime_err.cpl`.
 
 Float constants run: `FLOAT_CONST 3.14` pushes a `floatObj` (a `double`) built once at load time
 with `strtod`, shared like the `INT_CONST` constant. It prints the shortest form that reads back
@@ -538,7 +561,7 @@ and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache canno
 The first one is `time`: `time.Date(bool! utc:=false)` (today's `date`, local time zone or
 UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`; it no
 longer fits an `int` after about 24.8 days, not handled). `time` stopped being a reserved word
-for this: the unimplemented time-of-day type is spelled `clocktime` (`parser.c`, still
+for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
 `TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
 `.out` so that `runtest` compiles it first), `test/time_mod_err.cpl`.
 

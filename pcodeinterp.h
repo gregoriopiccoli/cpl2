@@ -171,6 +171,24 @@ public:
   virtual obj* getObjValue() const override {return theValue;}
 };
 
+class pcodeTimeConst: public spcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeTimeConst(const string& v);
+  virtual ~pcodeTimeConst() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+  virtual obj* getObjValue() const override {return theValue;}
+};
+
+class pcodeDateTimeConst: public spcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeDateTimeConst(const string& v);
+  virtual ~pcodeDateTimeConst() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+  virtual obj* getObjValue() const override {return theValue;}
+};
+
 class pcodeDateConst: public spcode {
   lockgc_ptr<obj> theValue;
 public:
@@ -523,6 +541,18 @@ public:
 class pcodeFloatType: public pcode {
 public:
   explicit pcodeFloatType(){code=P_FLOAT_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeDateTimeType: public pcode {
+public:
+  explicit pcodeDateTimeType(){code=P_DATETIME_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeTimeType: public pcode {
+public:
+  explicit pcodeTimeType(){code=P_TIME_TYPE;}
   virtual void exec(interp& interpreter) const override;
 };
 

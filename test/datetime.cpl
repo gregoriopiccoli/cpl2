@@ -1,0 +1,75 @@
+/*
+
+   I letterali e i tipi datetime e clocktime. Un letterale #...# e' una data, un'ora (HH:MM,
+   HH:MM:SS, HH:MM:SS.mmm e le compatte HHMM, HHMMSS, HHMMSS.mmm) o una data e un'ora separate da
+   uno spazio o da T, ciascuna parte in una delle sue forme. Si stampano con lo spazio e i secondi,
+   i millisecondi solo se non zero. Confronti cronologici, anche fra date e datetime (la data vale
+   la sua mezzanotte); is e check di tipo. Gli errori sono in datetime_err.cpl. L'atteso e'
+   datetime.out.
+
+*/
+
+var date     d1 := #20261011#
+? d1
+
+var datetime dt := #1961-05-16 10:23:15#
+var datetime dt3:= #1961-05-16 102315#
+var datetime dt4:= #1961/05/16 102315#
+var datetime dt5:= #1961.05.16 102315#
+var datetime dt2:= #19610516 10:23:15#
+var datetime dt1:= #19610516 102315#
+? dt
+? dt3
+? dt4
+? dt5
+? dt2
+? dt1
+
+var clocktime t  := #10:00:23#
+var clocktime t1 := #100023#
+? t
+? t1
+
+// T, senza secondi, millisecondi
+? #1961-05-16T10:23#
+? #19610516T1023#
+? #10:00#
+? #1000#
+? #10:00:23.250#
+? #100023.250#
+? #2026-10-11 23:59:59.999#
+? #0000-01-01 00:00#
+? #9999-12-31T23:59:59.999#
+
+// confronti
+? (#10:00# < #10:00:00.001#)
+? (#10:00# = #1000#)
+? (#23:59# >= #00:00#)
+? (#1961-05-16 10:00# > #1961-05-15 23:59#)
+? (dt = dt1)
+? (dt <> #1961-05-16 10:23:15.001#)
+
+// date e datetime: la data vale la sua mezzanotte, in entrambi gli ordini
+? (#2026-10-11# = #2026-10-11 00:00#)
+? (#2026-10-11 00:00:00.001# > #2026-10-11#)
+? (#2026-10-11# < #2026-10-11 00:00:00.001#)
+? (#2026-10-10 23:59:59.999# < #2026-10-11#)
+? (#2026-10-11# <= #2026-10-11T00:00#)
+? (#2026-10-12# <> #2026-10-11 10:00#)
+
+// is e tipi
+? (#10:00# is clocktime)
+? (#2026-10-11 10:00# is datetime)
+? (#2026-10-11# is datetime)
+? (#2026-10-11 10:00# is date)
+? (#10:00# is datetime)
+type datetime a
+? a
+type clocktime! b
+? b
+type array[datetime] c
+? c
+var datetime! dtn := #2000-02-29 12:00#
+? dtn
+var clocktime tn
+? tn

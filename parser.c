@@ -668,15 +668,10 @@ static int dateValida(const char* v){
 	return d>=1 && d<=mdays;
 }
 
-// riconosce un letterale data #...# in una delle quattro forme (YYYYMMDD,
-// YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD) e ne copia le otto cifre canoniche in
-// canon (9 byte). Il '#' finale e' obbligatorio e il separatore deve essere
-// uniforme (vedi D1 del design).
-static int dateLetterale(const char* v,char* canon){
-	size_t n=strlen(v);
-	if (n<2 || v[0]!='#' || v[n-1]!='#') return 0;
-	const char* body=v+1;
-	size_t bn=n-2;
+// riconosce la parte data di un letterale (body, lunghezza bn, senza #) in una delle quattro
+// forme (YYYYMMDD, YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD) e ne copia le otto cifre canoniche in
+// canon (9 byte). Il separatore deve essere uniforme (vedi D1 del design di date).
+static int dataParte(const char* body,size_t bn,char* canon){
 	int pos[8];
 	if (bn==8){
 		for(int i=0;i<8;i++) pos[i]=i;
@@ -695,20 +690,94 @@ static int dateLetterale(const char* v,char* canon){
 	return 1;
 }
 
-// emette DATE_CONST in forma canonica; se il letterale non e' valido segnala
-// l'errore ma emette comunque il p-code, per tenere bilanciata la pila del
-// parser (vedi D1 del design)
+// riconosce la parte ora (body, lunghezza bn) in una delle sei forme HHMM, HH:MM, HHMMSS,
+// HH:MM:SS, HHMMSS.mmm, HH:MM:SS.mmm e ne copia le nove cifre canoniche HHMMSSmmm in canon
+// (10 byte), con secondi e millisecondi mancanti a zero. Le lunghezze non coincidono con quelle
+// di una data se non per 8 e 10 caratteri, e li' i ':' e il '.' le distinguono.
+static int oraParte(const char* body,size_t bn,char* canon){
+	// per ogni forma: le posizioni delle cifre (-1 = cifra mancante, vale 0) e i separatori
+	static const struct {size_t n; int pos[9]; const char* sep;} forme[]={
+		{4, {0,1,2,3,-1,-1,-1,-1,-1}, "    "},
+		{5, {0,1,3,4,-1,-1,-1,-1,-1}, "  :  "},
+		{6, {0,1,2,3,4,5,-1,-1,-1}, "      "},
+		{8, {0,1,3,4,6,7,-1,-1,-1}, "  :  :  "},
+		{10,{0,1,2,3,4,5,7,8,9}, "      .   "},
+		{12,{0,1,3,4,6,7,9,10,11}, "  :  :  .   "},
+	};
+	for(size_t f=0;f<sizeof(forme)/sizeof(forme[0]);f++){
+		if (forme[f].n!=bn) continue;
+		for(size_t i=0;i<bn;i++)                         // i separatori devono essere al loro posto
+			if (forme[f].sep[i]!=' ' && body[i]!=forme[f].sep[i]) return 0;
+		for(int i=0;i<9;i++){
+			int p=forme[f].pos[i];
+			char c=p<0?'0':body[p];
+			if (c<'0' || c>'9') return 0;
+			canon[i]=c;
+		}
+		canon[9]='\0';
+		return 1;
+	}
+	return 0;
+}
+
+// validazione dell'ora canonica HHMMSSmmm: ore 00-23, minuti e secondi 00-59 (niente 24:00 ne'
+// secondo intercalare)
+static int oraValida(const char* v){
+	int h=(v[0]-'0')*10+(v[1]-'0');
+	int m=(v[2]-'0')*10+(v[3]-'0');
+	int s=(v[4]-'0')*10+(v[5]-'0');
+	return h<=23 && m<=59 && s<=59;
+}
+
+// emette la costante di un letterale #...#: una data (DATE_CONST YYYYMMDD), un'ora
+// (TIME_CONST HHMMSSmmm) o una data e ora separate da uno spazio o da T (DATETIME_CONST
+// YYYYMMDDHHMMSSmmm). Un letterale non valido e' segnalato e contato, ma il p-code si emette
+// comunque, per tenere bilanciata la pila del parser (vedi D1 del design di date): in forma
+// canonica se la forma e' riconosciuta, altrimenti con il testo grezzo.
 static void emitDateConst(parserState* s,const char* value){
-	char canon[9];
-	if (!dateLetterale(value,canon) || !dateValida(canon)){
-		diag("data non valida: %s\n",value);
-		s->errors++;
-		// forma riconosciuta ma calendario sbagliato: emette la forma canonica;
-		// letterale non riconoscibile: emette il testo grezzo
-		emit_s(P_DATE_CONST,dateLetterale(value,canon)?canon:value);
+	size_t n=strlen(value);
+	const char* body=value+1;
+	size_t bn=n>=2?n-2:0;
+	int chiuso=n>=2 && value[0]=='#' && value[n-1]=='#';
+	char data[9],ora[10];
+	// data e ora: la data compatta (8) o con separatori (10), poi lo spazio o la T
+	size_t lungData=0;
+	if (chiuso && bn>8 && (body[8]==' ' || body[8]=='T') && dataParte(body,8,data)) lungData=8;
+	else if (chiuso && bn>10 && (body[10]==' ' || body[10]=='T') && dataParte(body,10,data)) lungData=10;
+	if (lungData){
+		char canon[18];
+		int forma=oraParte(body+lungData+1,bn-lungData-1,ora);
+		if (forma) {strcpy(canon,data);strcat(canon,ora);}
+		if (!forma || !dateValida(data) || !oraValida(ora)){
+			diag("data e ora non valida: %s\n",value);
+			s->errors++;
+			emit_s(P_DATETIME_CONST,forma?canon:value);
+			return;
+		}
+		emit_s(P_DATETIME_CONST,canon);
 		return;
 	}
-	emit_s(P_DATE_CONST,canon);
+	if (chiuso && dataParte(body,bn,data)){
+		if (!dateValida(data)){
+			diag("data non valida: %s\n",value);
+			s->errors++;
+		}
+		emit_s(P_DATE_CONST,data);
+		return;
+	}
+	if (chiuso && oraParte(body,bn,ora)){
+		if (!oraValida(ora)){
+			diag("ora non valida: %s\n",value);
+			s->errors++;
+		}
+		emit_s(P_TIME_CONST,ora);
+		return;
+	}
+	// forma non riconosciuta: con un ':' e' un'ora scritta male, altrimenti una data
+	int ora_=strchr(value,':')!=NULL;
+	diag(ora_?"ora non valida: %s\n":"data non valida: %s\n",value);
+	s->errors++;
+	emit_s(ora_?P_TIME_CONST:P_DATE_CONST,value);
 }
 
 #include "cpl2.c"

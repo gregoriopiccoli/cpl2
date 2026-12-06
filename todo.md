@@ -1,7 +1,5 @@
-DA FARE: (15)
+DA FARE: (20)
 
-16. fare metodi di date: Year(),Month(),Day()
-17. fare metodi di dizionari: Len, Has
 18. fare clocktime e datetime
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
@@ -10,6 +8,10 @@ DA FARE: (15)
 
 FATTO:
 
+20. fare --jit
+19.  implementare  "from <module> import ..."
+16. fare metodi di date: Year(),Month(),Day()
+17. fare metodi di dizionari: Len, Has
 4. la sintassi per i "tipi dipendenti": `type <base> with <predicato> <nome>` e la variante `not`
    girano. Il predicato e' p-code eseguito al controllo di tipo (con `--typecheck`), con `this`
    legato al valore controllato in sola lettura e i nomi del modulo dichiarante visibili; `is`
