@@ -11,7 +11,7 @@ I letterali, i valori, la stampa, i confronti e i tipi `datetime` (istante: data
 Il compilatore SHALL riconoscere come costante `clocktime` un letterale `#...#` con un'ora nelle
 forme `HH:MM`, `HH:MM:SS`, `HH:MM:SS.mmm`, `HHMM`, `HHMMSS` o `HHMMSS.mmm` (millisecondi sempre
 di tre cifre) ed emettere `TIME_CONST` con nove cifre `HHMMSSmmm`, a zero le parti mancanti. Ore
-SHALL essere 00-23, minuti e secondi 00-59; altrimenti `ora non valida: <letterale>`, contato
+SHALL essere 00-23, minuti e secondi 00-59; altrimenti `invalid time: <letterale>`, contato
 nel codice d'uscita.
 
 #### Scenario: forme dell'ora
@@ -24,14 +24,14 @@ nel codice d'uscita.
 
 #### Scenario: valori fuori dai limiti
 - **WHEN** viene compilato `? #24:00#`, `? #10:60#`, `? #10:00:60#` o `? #10:00:23.25#`
-- **THEN** il compilatore segnala `ora non valida` e il codice di uscita non e' 0
+- **THEN** il compilatore segnala `invalid time` e il codice di uscita non e' 0
 
 ### Requirement: Letterale datetime
 
 Il compilatore SHALL riconoscere come costante `datetime` un letterale `#...#` formato da una
 data in una delle forme di `date`, un separatore che e' uno spazio o `T`, e un'ora nelle forme
 di `clocktime`, ed emettere `DATETIME_CONST` con 17 cifre `YYYYMMDDHHMMSSmmm`. Una parte non
-valida SHALL dare `data e ora non valida: <letterale>`, contato nel codice d'uscita.
+valida SHALL dare `invalid date and time: <letterale>`, contato nel codice d'uscita.
 
 #### Scenario: forme miste
 - **WHEN** vengono compilati `#1961-05-16 10:23:15#`, `#1961-05-16 102315#`, `#1961/05/16 102315#`, `#19610516 10:23:15#` e `#19610516T102315#`
@@ -43,7 +43,7 @@ valida SHALL dare `data e ora non valida: <letterale>`, contato nel codice d'usc
 
 #### Scenario: parte non valida
 - **WHEN** viene compilato `? #1961-02-30 10:00#` o `? #1961-05-16 25:00#`
-- **THEN** il compilatore segnala `data e ora non valida` e il codice di uscita non e' 0
+- **THEN** il compilatore segnala `invalid date and time` e il codice di uscita non e' 0
 
 ### Requirement: Stampa di datetime e clocktime
 

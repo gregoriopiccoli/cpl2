@@ -126,7 +126,7 @@ validazione di calendario del letterale da solo.
 
 #### Scenario: letterale non valido
 - **WHEN** il sorgente contiene `? #2026-02-30#.Year()`
-- **THEN** il compilatore segnala `data non valida: #2026-02-30#` e termina con un codice d'uscita diverso da 0
+- **THEN** il compilatore segnala `invalid date: #2026-02-30#` e termina con un codice d'uscita diverso da 0
 
 ### Requirement: Format sostituisce i token del pattern
 

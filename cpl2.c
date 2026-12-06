@@ -4716,7 +4716,7 @@ static void yy_syntax_error(
 #define TOKEN yyminor
 /************ Begin %syntax_error code ****************************************/
 #line 26 "cpl2.gram"
-diag("syntax error at line %d!\n",sState->lineNo);sState->errors++;
+erroreSintassi(sState,yymajor,TOKEN);
 #line 4721 "cpl2.c"
 /************ End %syntax_error code ******************************************/
   ParseARG_STORE /* Suppress warning about unused %extra_argument variable */

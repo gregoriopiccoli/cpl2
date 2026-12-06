@@ -106,7 +106,7 @@ p-code: il programma principale termina con codice di uscita 1, un `import` fall
 
 #### Scenario: errore di sintassi nel programma
 - **WHEN** `fib.cpl` contiene un errore di sintassi alla riga 3 ed è più recente di `fib.pcd`, e l'utente esegue `./interpreter --jit fib`
-- **THEN** su stderr compaiono `fib.cpl: syntax error at line 3!` e `jit: compilazione di fib.cpl fallita`, non viene eseguito niente e il codice di uscita è 1
+- **THEN** su stderr compaiono una riga che inizia con `fib.cpl:3:` e contiene `syntax error`, e poi `jit: compilazione di fib.cpl fallita`; non viene eseguito niente e il codice di uscita è 1
 
 #### Scenario: errore in un modulo importato
 - **WHEN** il programma importa `q1` e `q1.cpl`, più recente di `q1.pcd`, non compila

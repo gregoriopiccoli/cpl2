@@ -45,17 +45,9 @@ static const cliOpzione tabOpzioni[1]={{NULL,0,NULL,NULL,CLI_OPZIONE,NULL}};
 // diagnostica di una scansione fallita, come in parser.c: senza questa la
 // tabella vuota renderebbe un'opzione sconosciuta irriconoscibile nel messaggio
 static void diagOpzione(cliScansione* sc){
-	switch (sc->errore){
-		case CLI_ERRORE_VALORE:
-			fprintf(stderr,"l'opzione %s richiede un valore\n",sc->erroreNome);
-			break;
-		case CLI_ERRORE_NONVALORE:
-			fprintf(stderr,"l'opzione %s non accetta un valore: %s\n",sc->erroreNome,sc->erroreValore);
-			break;
-		default:
-			fprintf(stderr,"opzione sconosciuta: %s\n",sc->erroreNome);
-			break;
-	}
+	char msg[600];
+	cliMessaggioErrore(sc,msg,sizeof(msg));   // il testo e' in cli.c, uguale per tutti i programmi
+	fprintf(stderr,"%s\n",msg);
 }
 
 // struttura del rapporto del giro: due contatori decidono il codice di uscita,

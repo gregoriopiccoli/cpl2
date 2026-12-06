@@ -25,6 +25,43 @@ void diag(const char* fmt, ...){
 	va_end(args);
 }
 
+// colonna (da 1) del byte b di una riga: si contano i caratteri UTF-8, cioe' i byte che non sono
+// di continuazione (10xxxxxx)
+int colonnaDi(const char* testo,int b){
+	int c=1;
+	for(int i=0;i<b && testo[i];i++) if ((testo[i]&0xC0)!=0x80) c++;
+	return c;
+}
+
+// diagnostica che riguarda un punto del sorgente: "<sorgente>:<riga>:<colonna>: <messaggio>",
+// senza "<sorgente>:" in modalita' standard input (vedi D1)
+void diagPos(int riga,int colonna,const char* fmt, ...){
+	va_list args;
+	if (srcFile!=NULL)
+		fprintf(stderr,"%s:",srcFile);
+	fprintf(stderr,"%d:%d: ",riga,colonna);
+	va_start(args,fmt);
+	vfprintf(stderr,fmt,args);
+	va_end(args);
+}
+
+// la riga del sorgente preceduta da "<numero> | " e, sotto, il segno ^ al byte b. Del prefisso si
+// ricopiano le tabulazioni e ogni altro carattere UTF-8 diventa uno spazio, cosi' il segno resta
+// allineato a quello che il terminale mostra
+void mostraRiga(int riga,const char* testo,int b){
+	int n=(int)strlen(testo);
+	while (n>0 && (testo[n-1]=='\n' || testo[n-1]=='\r')) n--;
+	if (b>n) b=n;
+	int w=fprintf(stderr,"%d",riga);
+	fprintf(stderr," | %.*s\n",n,testo);
+	fprintf(stderr,"%*s | ",w,"");
+	for(int i=0;i<b;i++){
+		if (testo[i]=='\t') fputc('\t',stderr);
+		else if ((testo[i]&0xC0)!=0x80) fputc(' ',stderr);
+	}
+	fputs("^\n",stderr);
+}
+
 int getTokenCodeFromString(const char* token){
 	switch(token[0]){
 		case '>': return(TOK_GT);
@@ -163,24 +200,56 @@ int getTokenCodeFromString(const char* token){
   return TOK_ID;
 }
 
+// una struttura aperta: una parentesi ("(" chiusa da ")") o un blocco ("if" chiuso da "end"), con la
+// posizione dell'apertura. La colonna si calcola subito: quando serve la riga e' spesso un'altra.
+typedef struct apertura {
+	const char* testo;
+	const char* chiusura;
+	int riga,colonna;
+} apertura;
+
+// profondita' registrata delle pile di parentesi e blocchi; oltre si conta soltanto
+#define MAX_APERTE 256
+
 typedef struct scannerStatus{
 	const char* line;
 	int i,l;
 	char nextch;
 	char token[2000];
-	int tokenCode;	
-	// questi due valori devono essere gestiti al di fuori dell'inizializzazione della singola linea
-	int longComment; 
-	int lineNo;   
+	int tokenCode;
+	const char* base;    // inizio della riga vera: line si sposta dopo un commento /* */ chiuso nella riga
+	int inizio;          // byte d'inizio dell'ultimo token, contato da base
+	// questi valori devono essere gestiti al di fuori dell'inizializzazione della singola linea
+	int longComment;
+	int lineNo;
+	int errori;          // errori dello scanner: stringa non terminata, numero o data terminati male
+	// pila delle parentesi aperte (vedi D5): il fine riga e' sospeso finche' non e' vuota.
+	// nPar e' la profondita', le prime MAX_APERTE sono registrate in par
+	apertura par[MAX_APERTE];
 	int nPar;
+	int chiusaMale;      // l'ultima chiusura ha tolto una parentesi di un altro tipo: aperta, chiusaDa
+	apertura aperta;
+	char chiusaDa;
+	// pila dei blocchi aperti, solo per la nota di fine file (vedi D6)
+	apertura blocchi[MAX_APERTE];
+	int nBlocchi;
+	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
+	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
 } scannerStatus;
 
 void initScanner(scannerStatus* s){
     s->longComment=0;
     s->lineNo=0;
+    s->errori=0;
     s->nPar=0;
+    s->chiusaMale=0;
+    s->nBlocchi=0;
+    s->inizioIstr=1;
+    s->bloccoIstr=0;
+    s->base=NULL;
+    s->inizio=0;
 }
-	
+
 void initScannerLine(scannerStatus* s, const char* line){
 	s->line=line;
 	s->i=0;
@@ -188,9 +257,42 @@ void initScannerLine(scannerStatus* s, const char* line){
 	s->nextch=line[0];
 	s->token[0]='\0';
 	s->tokenCode=0;
-	// longComment, lineNo e nPar non si devono inzializzare, altrimenti si perdono al cambio linea!
+	// longComment, lineNo, le pile e base non si devono inzializzare, altrimenti si perdono al
+	// cambio linea (base la imposta parse(): qui si passa anche per il resto di una riga)
 }
-	
+
+// errore dello scanner sul token che inizia al byte s->inizio: posizione, riga con il segno, conteggio
+static void diagScanner(scannerStatus* s,const char* messaggio){
+	diagPos(s->lineNo,colonnaDi(s->base,s->inizio),"%s\n",messaggio);
+	mostraRiga(s->lineNo,s->base,s->inizio);
+	s->errori++;
+}
+
+// mette in cima a una pila di aperture
+static void apri(apertura* pila,int* n,const char* testo,const char* chiusura,int riga,int colonna){
+	if (*n<MAX_APERTE){
+		pila[*n].testo=testo;
+		pila[*n].chiusura=chiusura;
+		pila[*n].riga=riga;
+		pila[*n].colonna=colonna;
+	}
+	(*n)++;
+}
+
+// una parentesi di chiusura: senza aperture non cambia niente (e il fine riga non resta sospeso),
+// altrimenti toglie la cima; se la cima e' di un altro tipo la ricorda per la nota
+static void chiudiParentesi(scannerStatus* s,char c){
+	if (s->nPar==0) return;
+	s->nPar--;
+	if (s->nPar>=MAX_APERTE) return;
+	apertura* a=&s->par[s->nPar];
+	if (a->chiusura[0]!=c){
+		s->chiusaMale=1;
+		s->aperta=*a;
+		s->chiusaDa=c;
+	}
+}
+
 void tokenize(scannerStatus* s){
 	int i,l,tokl;
 	int tokenCode;
@@ -227,6 +329,7 @@ void tokenize(scannerStatus* s){
 		s->tokenCode=-1;
 		return;
 	} 
+	s->inizio=(int)(line+i-s->base);   // posizione del token (vedi D2)
 	// potrebbe esserci un commento lungo 
 	if (nextch=='/' && line[i+1]=='*') {
 		const char* p=strstr(line+i,"*/");
@@ -274,8 +377,10 @@ void tokenize(scannerStatus* s){
 		    return;				    
 		} else {
 			tokenCode=getTokenCodeFromString(token);
-			if (nextch=='(' || nextch=='[' || nextch=='{') s->nPar++;
-			if (nextch==')' || nextch==']' || nextch=='}') s->nPar--;
+			if (nextch=='(') apri(s->par,&s->nPar,"(",")",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch=='[') apri(s->par,&s->nPar,"[","]",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch=='{') apri(s->par,&s->nPar,"{","}",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch==')' || nextch==']' || nextch=='}') chiudiParentesi(s,nextch);
 		}
 		nextch=line[++i];
 	} else if (nextch=='"' || nextch=='\'') { // è una stringa
@@ -289,7 +394,7 @@ void tokenize(scannerStatus* s){
 			nextch=line[++i];
 		} else {
 			// ERR: stringa non terminata correttamente sulla stessa linea
-			diag("stringa non terminata\n");
+			diagScanner(s,"unterminated string");
 		}
 		tokenCode=TOK_STR_CONST;
 	} else if (nextch=='#') { // costante data: #...#, il token e' il letterale intero
@@ -307,7 +412,7 @@ void tokenize(scannerStatus* s){
 		tokenCode=TOK_DATE_CONST;
 		// dopo il letterale serve un separatore; la fine della riga e' valida
 		if (nextch!='\0' && nextch!='\n' && nextch!='\r' && strchr(separators,nextch)==NULL)
-			diag("costante data terminata male\n");
+			diagScanner(s,"malformed date literal");
 	} else if (strchr(numberchars,nextch)!=NULL) { // è un numero			
 		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){ // legge tutte le cifre che seguono, si possono usare i _ per separare le cifre
 			if (nextch!='_') token[tokl++]=nextch; // se non è un _ lo mette nel testo del numero
@@ -327,7 +432,7 @@ void tokenize(scannerStatus* s){
 		// qui bisogna controllare che nextchar sia un separatore
 		// ERR: il numero non è terminato in un separatore
 		if (strchr(separators,nextch)==NULL)
-			diag("numero terminato male\n");
+			diagScanner(s,"malformed number");
 			//  
 		token[tokl]='\0';
 	} else {
@@ -387,6 +492,9 @@ typedef struct classeSospesa {
 	char** nomi;
 } classeSospesa;
 
+// profondita' massima della copia della pila del parser (lemon ne usa al piu' YYSTACKDEPTH)
+#define MAX_PILA 256
+
 typedef struct parserState {
 	int labelCnt;
 	int errors;
@@ -396,6 +504,17 @@ typedef struct parserState {
 	classeSospesa* classi; // le classi chiuse, nell'ordine del sorgente (posizioni crescenti)
 	int nClassi,capClassi;
 	int inWithTipo;     // >0 dentro il predicato with di un tipo: li' this e' il valore controllato
+	// posizioni per le diagnostiche (vedi D2), copiate da parse() prima di ogni Parse()
+	scannerStatus* sc;  // lo scanner: pile delle parentesi e dei blocchi per le note
+	char rigaTesto[2000]; // il testo della riga corrente (lineNo)
+	int tokRiga,tokByte; // il token che il parser sta per ricevere
+	int prec1,prec2;    // i codici dei due token precedenti (prec1 l'ultimo), 0 se non ci sono
+	char precTesto[64]; // il testo del token precedente
+	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
+	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
+	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
+	int pila[MAX_PILA];
+	int nPila;
 } parserState;
 
 void initParserState(parserState* s){
@@ -409,6 +528,21 @@ void initParserState(parserState* s){
 	s->nClassi=0;
 	s->capClassi=0;
 	s->inWithTipo=0;
+	s->sc=NULL;
+	s->rigaTesto[0]='\0';
+	s->tokRiga=0;
+	s->tokByte=0;
+	s->prec1=0;
+	s->prec2=0;
+	s->precTesto[0]='\0';
+	s->dataRiga=s->dataColonna=s->dataByte=0;
+	s->thisRiga=s->thisColonna=s->thisByte=0;
+	s->nPila=0;
+}
+
+// riga con il segno per una diagnostica emessa alla riduzione: solo se il punto e' sulla riga corrente
+static void mostraSeCorrente(parserState* s,int riga,int byte){
+	if (riga==s->lineNo) mostraRiga(riga,s->rigaTesto,byte);
 }
 
 // aggiunge una copia del nome in coda a un elenco di nomi, se non c'e' gia'
@@ -643,13 +777,17 @@ void emitThis(parserState* s){
 	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
 	if (scopeInMetodo(s)) {emit(P_THIS);return;}
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
-		diag("this fuori da un metodo nel corpo di una classe at line %d!\n",s->lineNo);
+		diagPos(s->thisRiga,s->thisColonna,"this outside a method in a class body\n");
+		mostraSeCorrente(s,s->thisRiga,s->thisByte);
 		s->errors++;
 		emit(P_THIS);                          // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
 		return;
 	}
 	emit(P_THISMODULE);
 }
+
+// l'azione %syntax_error della grammatica (definita dopo cpl2.c, vedi D3)
+void erroreSintassi(parserState* st,int major,const char* testo);
 
 // validazione calendario gregoriana di una data YYYYMMDD (otto cifre, senza #)
 static int dateValida(const char* v){
@@ -749,7 +887,8 @@ static void emitDateConst(parserState* s,const char* value){
 		int forma=oraParte(body+lungData+1,bn-lungData-1,ora);
 		if (forma) {strcpy(canon,data);strcat(canon,ora);}
 		if (!forma || !dateValida(data) || !oraValida(ora)){
-			diag("data e ora non valida: %s\n",value);
+			diagPos(s->dataRiga,s->dataColonna,"invalid date and time: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
 			s->errors++;
 			emit_s(P_DATETIME_CONST,forma?canon:value);
 			return;
@@ -759,7 +898,8 @@ static void emitDateConst(parserState* s,const char* value){
 	}
 	if (chiuso && dataParte(body,bn,data)){
 		if (!dateValida(data)){
-			diag("data non valida: %s\n",value);
+			diagPos(s->dataRiga,s->dataColonna,"invalid date: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
 			s->errors++;
 		}
 		emit_s(P_DATE_CONST,data);
@@ -767,7 +907,8 @@ static void emitDateConst(parserState* s,const char* value){
 	}
 	if (chiuso && oraParte(body,bn,ora)){
 		if (!oraValida(ora)){
-			diag("ora non valida: %s\n",value);
+			diagPos(s->dataRiga,s->dataColonna,"invalid time: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
 			s->errors++;
 		}
 		emit_s(P_TIME_CONST,ora);
@@ -775,20 +916,262 @@ static void emitDateConst(parserState* s,const char* value){
 	}
 	// forma non riconosciuta: con un ':' e' un'ora scritta male, altrimenti una data
 	int ora_=strchr(value,':')!=NULL;
-	diag(ora_?"ora non valida: %s\n":"data non valida: %s\n",value);
+	diagPos(s->dataRiga,s->dataColonna,ora_?"invalid time: %s\n":"invalid date: %s\n",value);
+	mostraSeCorrente(s,s->dataRiga,s->dataByte);
 	s->errors++;
 	emit_s(ora_?P_TIME_CONST:P_DATE_CONST,value);
 }
 
+// testo di un token negli elenchi degli attesi (vedi D4). Un token nuovo va aggiunto qui,
+// altrimenti esce come "token <n>"
+static const char* testiToken[]={
+	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
+	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'",
+	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
+	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
+	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
+	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
+	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_NOT]="'not'",
+	[TOK_VBAR]="'|'", [TOK_INT]="'int'", [TOK_STR]="'str'", [TOK_BOOL]="'bool'",
+	[TOK_FLOAT]="'float'", [TOK_DATE]="'date'", [TOK_TIME]="'clocktime'",
+	[TOK_DATETIME]="'datetime'", [TOK_ANY]="'any'", [TOK_QUESTIONMARK]="'?'",
+	[TOK_ARRAY]="'array'", [TOK_DICT]="'dict'", [TOK_TUPLE]="'tuple'", [TOK_COLON]="':'",
+	[TOK_ELSE]="'else'", [TOK_ELSEIF]="'elseif'", [TOK_IF]="'if'", [TOK_FOR]="'for'",
+	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'",
+	[TOK_CASE]="'case'", [TOK_INT_CONST]="a number", [TOK_MINUS]="'-'", [TOK_PLUS]="'+'",
+	[TOK_STR_CONST]="a string", [TOK_TRUE]="'true'", [TOK_FALSE]="'false'", [TOK_NIL]="'nil'",
+	[TOK_EACH]="'each'", [TOK_IN]="'in'", [TOK_WHILE]="'while'", [TOK_UNTIL]="'until'",
+	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
+	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
+	[TOK_INVARIANT]="'invariant'", [TOK_REQUIRE]="'require'", [TOK_ENSURE]="'ensure'",
+	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='",
+	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
+	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
+	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
+	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
+};
+
+// il testo del codice t; "token <n>" per un codice senza testo in tabella (buf di almeno 16 byte)
+const char* testoToken(int t,char* buf){
+	if (t==0) return "end of file";
+	if (t>0 && t<(int)(sizeof(testiToken)/sizeof(testiToken[0])) && testiToken[t]!=NULL) return testiToken[t];
+	sprintf(buf,"token %d",t);
+	return buf;
+}
+
+// il token trovato a parole: simboli fra apici, parole riservate, nomi e costanti con il testo
+static void descriviTrovato(int major,const char* testo,char* out,size_t n){
+	char buf[16];
+	if (major==0) snprintf(out,n,"end of file");
+	else if (major==TOK_EOL) snprintf(out,n,testo!=NULL && testo[0]==';'?"';'":"end of line");
+	else if (major==TOK_ID) snprintf(out,n,"name '%s'",testo);
+	else if (major==TOK_INT_CONST || major==TOK_FLOAT_CONST) snprintf(out,n,"number %s",testo);
+	else if (major==TOK_STR_CONST) snprintf(out,n,"string \"%s\"",testo);
+	else if (major==TOK_DATE_CONST) snprintf(out,n,"date literal %s",testo);
+	else if (testo!=NULL && ((testo[0]>='a' && testo[0]<='z') || (testo[0]>='A' && testo[0]<='Z')))
+		snprintf(out,n,"reserved word '%s'",testo);
+	else if (testo!=NULL && testo[0]) snprintf(out,n,"'%s'",testo);
+	else snprintf(out,n,"%s",testoToken(major,buf));
+}
+
 #include "cpl2.c"
 
-int stackLevel(yyParser* p){
-    yyStackEntry* t=p->yytos;            
-    const yyStackEntry* s=p->yystack; 
-    //printf("yytos: %d %d\n",t->stateno,t->major);      
-    //printf("yyend: %d %d\n",s->stateno,s->major);      
-    int n=0;while(t>s) {t--;n++;}     
-    //printf("stk: %d \n",n);
+// D3: i token attesi si calcolano simulando il parser sulle tabelle di lemon, a partire dalla
+// copia della pila presa prima del token rifiutato. Il blocco si compila solo se lemon definisce
+// le macro della forma attesa; altrimenti il messaggio non elenca gli attesi.
+#if defined(YY_MIN_SHIFTREDUCE) && defined(YY_MIN_REDUCE) && defined(YY_ACCEPT_ACTION) && defined(YYNRULE_WITH_ACTION)
+#define ATTESI_DISPONIBILI 1
+#endif
+
+#ifdef ATTESI_DISPONIBILI
+// copia gli stati della pila del parser; troppo profonda: nessuna copia, nessun atteso
+static void copiaPila(yyParser* p,parserState* st){
+	int n=(int)(p->yytos-p->yystack)+1;
+	if (n>MAX_PILA) {st->nPila=0;return;}
+	for(int i=0;i<n;i++) st->pila[i]=p->yystack[i].stateno;
+	st->nPila=n;
+}
+
+// il parser, nello stato copiato, accetterebbe il terminale t? Le riduzioni tolgono gli stati
+// della parte destra e vanno allo stato del simbolo sinistro, come yy_reduce, senza eseguire
+// nessuna azione (niente p-code, niente scope); uno shift o l'accettazione dicono di si'.
+static int atteso(const parserState* st,int t){
+	int pila[MAX_PILA+1];
+	int n=st->nPila;
+	if (n<=0) return 0;
+	memcpy(pila,st->pila,(size_t)n*sizeof(int));
+	for(int passi=0;passi<10000;passi++){
+		int act=yy_find_shift_action((YYCODETYPE)t,(YYACTIONTYPE)pila[n-1]);
+		if (act>=YY_MIN_REDUCE){
+			int r=act-YY_MIN_REDUCE;
+			n+=yyRuleInfoNRhs[r];               // negativo: la lunghezza della parte destra
+			if (n<1 || n>=MAX_PILA) return 0;
+			pila[n]=yy_find_reduce_action((YYACTIONTYPE)pila[n-1],yyRuleInfoLhs[r]);
+			n++;
+			continue;
+		}
+		if (act<=YY_MAX_SHIFTREDUCE) return 1;
+		return act==YY_ACCEPT_ACTION;
+	}
+	return 0;
+}
+#define NTERMINALI YYNTOKEN
+#else
+static void copiaPila(yyParser* p,parserState* st){(void)p;st->nPila=0;}
+#define NTERMINALI (TOK_RBR+1)
+#endif
+
+// categorie degli attesi (vedi D4): se ci sono tutti i token del nucleo, i membri presenti
+// lasciano il posto al nome della categoria
+static const int nucleoEspr[]={TOK_INT_CONST,TOK_ID,TOK_LPAR,0};
+static const int membriEspr[]={TOK_INT_CONST,TOK_FLOAT_CONST,TOK_STR_CONST,TOK_DATE_CONST,TOK_ID,
+	TOK_LPAR,TOK_LSQ,TOK_LBR,TOK_VBAR,TOK_MINUS,TOK_PLUS,TOK_NOT,TOK_TRUE,TOK_FALSE,TOK_NIL,
+	TOK_THIS,TOK_THISMODULE,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,0};
+static const int nucleoTipo[]={TOK_INT,TOK_STR,TOK_ARRAY,0};
+static const int membriTipo[]={TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,TOK_TIME,TOK_DATETIME,
+	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_ID,TOK_LPAR,0};
+
+static int categoria(char* resto,const int* nucleo,const int* membri){
+	for(int i=0;nucleo[i];i++) if (!resto[nucleo[i]]) return 0;
+	for(int i=0;membri[i];i++) resto[membri[i]]=0;
+	return 1;
+}
+
+// scrive in out ", expected a, b or c" (al piu' sei voci, oltre ", ..."), vuoto senza attesi.
+// Ordine fisso: categorie, poi i token per codice, fine riga e fine file per ultimi.
+#define MAX_VOCI 6
+static void elencoAttesi(const char* att,char* out,size_t n){
+	char resto[NTERMINALI];
+	const char* voci[NTERMINALI+3];
+	char buf[NTERMINALI][16];
+	int nv=0;
+	memcpy(resto,att,NTERMINALI);
+	if (categoria(resto,nucleoEspr,membriEspr)) voci[nv++]="an expression";
+	if (categoria(resto,nucleoTipo,membriTipo)) voci[nv++]="a type";
+	if (resto[TOK_ID]) {voci[nv++]="a name";resto[TOK_ID]=0;}
+	for(int t=1;t<NTERMINALI;t++){
+		if (!resto[t] || t==TOK_EOL) continue;
+		const char* v=testoToken(t,buf[t]);
+		int doppio=0;
+		for(int j=0;j<nv;j++) if (strcmp(voci[j],v)==0) doppio=1;  // "a number" per int e float
+		if (!doppio) voci[nv++]=v;
+	}
+	if (resto[TOK_EOL]) voci[nv++]="end of line";
+	if (resto[0]) voci[nv++]="end of file";
+	out[0]='\0';
+	if (nv==0) return;
+	size_t l=0;
+	l+=snprintf(out+l,n-l,", expected ");
+	int quante=nv>MAX_VOCI?MAX_VOCI:nv;
+	for(int i=0;i<quante && l<n;i++){
+		const char* sep=i==0?"":(i==quante-1 && nv<=MAX_VOCI?" or ":", ");
+		l+=snprintf(out+l,n-l,"%s%s",sep,voci[i]);
+	}
+	if (nv>MAX_VOCI && l<n) snprintf(out+l,n-l,", ...");
+}
+
+static int parolaRiservata(int major,const char* testo){
+	return major!=TOK_ID && major!=0 && testo!=NULL &&
+		((testo[0]>='a' && testo[0]<='z') || (testo[0]>='A' && testo[0]<='Z'));
+}
+
+// l'azione %syntax_error: messaggio con posizione, token trovato e attesi, riga con il segno, le
+// note su parentesi e blocchi aperti, un suggerimento per gli sbagli frequenti (vedi D3-D7).
+// Conta un errore; note e suggerimento no (D9).
+void erroreSintassi(parserState* st,int major,const char* testo){
+	char att[NTERMINALI];
+	char trovato[300],attesi[600];
+	memset(att,0,sizeof(att));
+#ifdef ATTESI_DISPONIBILI
+	for(int t=0;t<NTERMINALI;t++) att[t]=(char)atteso(st,t);
+#endif
+	descriviTrovato(major,testo,trovato,sizeof(trovato));
+	elencoAttesi(att,attesi,sizeof(attesi));
+	int colonna=colonnaDi(st->rigaTesto,st->tokByte);
+	diagPos(st->tokRiga,colonna,"syntax error: unexpected %s%s\n",trovato,attesi);
+	mostraRiga(st->tokRiga,st->rigaTesto,st->tokByte);
+	scannerStatus* sc=st->sc;
+	if (sc!=NULL){
+		if (sc->chiusaMale)
+			diagPos(sc->aperta.riga,sc->aperta.colonna,"note: '%s' opened here is closed by '%c'\n",sc->aperta.testo,sc->chiusaDa);
+		if (sc->nPar>0 && sc->nPar<=MAX_APERTE){
+			apertura* a=&sc->par[sc->nPar-1];
+			// la parentesi appena aperta che e' essa stessa il token rifiutato non e' una nota
+			if (!(a->riga==st->tokRiga && a->colonna==colonna))
+				diagPos(a->riga,a->colonna,"note: '%s' opened here is still open\n",a->testo);
+		}
+		if (major==0 && sc->nBlocchi>0 && sc->nBlocchi<=MAX_APERTE){
+			apertura* b=&sc->blocchi[sc->nBlocchi-1];
+			diagPos(b->riga,b->colonna,"note: '%s' opened here has no matching '%s'\n",b->testo,b->chiusura);
+		}
+	}
+	if (major==TOK_EQ && att[TOK_ASSIGN])
+		fprintf(stderr,"hint: use ':=' to assign\n");
+	else if (parolaRiservata(major,testo) && att[TOK_ID])
+		fprintf(stderr,"hint: '%s' is a reserved word and cannot be used as a name\n",testo);
+	else if (major==TOK_ASSIGN && st->prec1==TOK_ID && st->prec2==TOK_VAR && att[TOK_ID])
+		fprintf(stderr,"hint: a declaration needs a type, e.g. var any %s := ...\n",st->precTesto);
+	st->errors++;
+}
+
+// la pila dei blocchi (vedi D6): il primo token di un'istruzione apre un blocco (if, for, while,
+// switch, try, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
+// da until) o chiude la cima (end, until); abstract nella stessa istruzione la richiude.
+static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int riga,int colonna){
+	if (s->inizioIstr){
+		switch(codice){
+			case TOK_IF: case TOK_FOR: case TOK_WHILE: case TOK_SWITCH: case TOK_TRY:
+			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: {
+				static const struct {int c; const char* t;} parole[]={{TOK_IF,"if"},{TOK_FOR,"for"},
+					{TOK_WHILE,"while"},{TOK_SWITCH,"switch"},{TOK_TRY,"try"},{TOK_FUNC,"func"},
+					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"}};
+				const char* t=testo;
+				for(size_t i=0;i<sizeof(parole)/sizeof(parole[0]);i++) if (parole[i].c==codice) t=parole[i].t;
+				apri(s->blocchi,&s->nBlocchi,t,"end",riga,colonna);
+				s->bloccoIstr=1;
+				break;
+			}
+			case TOK_REPEAT:
+				apri(s->blocchi,&s->nBlocchi,"repeat","until",riga,colonna);
+				s->bloccoIstr=1;
+				break;
+			case TOK_END: case TOK_UNTIL:
+				if (s->nBlocchi>0) s->nBlocchi--;
+				break;
+		}
+	} else if (codice==TOK_ABSTRACT && s->bloccoIstr){
+		if (s->nBlocchi>0) s->nBlocchi--;
+		s->bloccoIstr=0;
+	}
+	s->inizioIstr=(codice==TOK_EOL);
+	if (codice==TOK_EOL) s->bloccoIstr=0;
+}
+
+// passa un token al parser registrando prima, per le diagnostiche, la sua posizione, la pila del
+// parser, i blocchi e (dopo) i due token precedenti (vedi D2, D3)
+static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,char* testo,int riga,int byte){
+	char questo[64];
+	int colonna=colonnaDi(st->rigaTesto,byte);
+	st->tokRiga=riga;
+	st->tokByte=byte;
+	copiaPila(p,st);
+	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
+	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
+	tracciaBlocchi(s,codice,testo,riga,colonna);
+	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
+	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");
+	Parse(p,codice,testo,st);
+	st->prec2=st->prec1;
+	st->prec1=codice;
+	strcpy(st->precTesto,questo);
+	if (codice==TOK_EOL) s->chiusaMale=0;   // la nota "closed by" vale fino alla fine dell'istruzione
+}
+
+// lunghezza della riga senza "\r\n": il byte del fine riga
+static int fineRiga(const char* line){
+	int n=(int)strlen(line);
+	while (n>0 && (line[n-1]=='\n' || line[n-1]=='\r')) n--;
 	return n;
 }
 
@@ -804,7 +1187,6 @@ int parse(FILE* f){
     scannerStatus s;
     initScanner(&s);
     initScannerLine(&s,line);
-    //int stkl;
     // parte lemon
     char* sToken=0;
     int hTokenId;
@@ -812,38 +1194,38 @@ int parse(FILE* f){
     parserState sState;
     pParser = ParseAlloc(malloc);
     initParserState(&sState);
+    sState.sc=&s;
     scopeApri(&sState,SCOPE_MODULO);       // il livello del modulo: i suoi nomi hanno posizioni come un frame
     //ParseTrace(stdout,"TRACE:");
     while (!feof(f) && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
 	  // setta il numero di riga per riportare la posizione degli errori
 	  s.lineNo++;
 	  sState.lineNo++;
+	  strcpy(sState.rigaTesto,line);       // la riga resta mostrabile anche dopo la prossima fgets
 	  emit_line(s.lineNo,line);
 	  // inizializza la linea
-      initScannerLine(&s,line);		
+      initScannerLine(&s,line);
+      s.base=line;
       while (GetNextToken(&s, &hTokenId, &sToken)){
-        //printf("token = %s\n",sToken);
 		// i token che devono essere stampati sul p-code vanno salvati in memoria, possono essere processati dopo il prossimo token
         if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST || hTokenId==TOK_DATE_CONST || hTokenId==TOK_ID) {
 		  char* sss=malloc(strlen(sToken)+1);strcpy(sss,sToken);sToken=sss;
 	    }
-	    Parse(pParser, hTokenId, sToken, &sState);
+	    passaToken(pParser,&sState,&s,hTokenId,sToken,s.lineNo,s.inizio);
       }
       //terminata la linea, deve passare alla prossima
-      if (s.nPar==0) // il fine linea è sospeso quando le parentesi sono sbilanciate
-        Parse(pParser,TOK_EOL,"",&sState);
-      //stkl=stackLevel(pParser);
-      //if (stkl>3) printf("> ");
+      if (s.nPar==0) // il fine linea è sospeso quando ci sono parentesi aperte
+        passaToken(pParser,&sState,&s,TOK_EOL,"",s.lineNo,fineRiga(sState.rigaTesto));
       fgets(line,2000,f);
     }
-    Parse(pParser, 0, sToken, &sState);
-    //stkl=stackLevel(pParser);
+    // fine del file: nella posizione del fine riga dell'ultima riga letta
+    passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
     inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
     emit_flush();
-    return sState.errors;
+    return sState.errors+s.errori;
 }
 
 // restituisce l'ultimo '.' presente nel solo nome di base del percorso, NULL se
@@ -914,17 +1296,9 @@ static const cliOpzione tabOpzioni[1]={{NULL,0,NULL,NULL,CLI_OPZIONE,NULL}};
 // perche': senza questo la tabella vuota renderebbe "-x" e "--out" indistinguibili
 // fra loro.
 static void diagOpzione(cliScansione* sc){
-	switch (sc->errore) {
-		case CLI_ERRORE_VALORE:
-			diag("l'opzione %s richiede un valore\n",sc->erroreNome);
-			break;
-		case CLI_ERRORE_NONVALORE:
-			diag("l'opzione %s non accetta un valore: %s\n",sc->erroreNome,sc->erroreValore);
-			break;
-		default:
-			diag("opzione sconosciuta: %s\n",sc->erroreNome);
-			break;
-	}
+	char msg[600];
+	cliMessaggioErrore(sc,msg,sizeof(msg));   // il testo e' in cli.c, uguale per tutti i programmi
+	diag("%s\n",msg);
 }
 
 int main(int argc, char** argv){
@@ -978,10 +1352,10 @@ int main(int argc, char** argv){
 			emit_out=stdout;
 			continue;
 		}
-		// srcFile non deve mai essere quello del file precedente: nel ramo di
-		// errore non esiste un percorso risolto e il prefisso delle diagnostiche
-		// resta quello digitato, come prima della risoluzione
-		srcFile=arg;
+		// srcFile non deve mai essere quello del file precedente. Nel ramo di
+		// errore non esiste un percorso risolto e il messaggio nomina gia' i
+		// percorsi tentati, quindi esce senza prefisso: "cannot open source: ..."
+		srcFile=NULL;
 		fIn=openSource(arg,&resolved);
 		if (fIn==NULL) {
 			// openSource tenta anche il ripiego solo se errno e' ENOENT e il nome
@@ -989,9 +1363,9 @@ int main(int argc, char** argv){
 			// percorsi tentati sono due o uno solo: nel ramo dei permessi
 			// fib.cpl non e' mai stato provato e non va citato
 			if (errno==ENOENT && baseDot(arg)==NULL)
-				diag("impossibile aprire il sorgente: %s, %s.cpl: %s\n",arg,arg,strerror(errno));
+				diag("cannot open source: %s, %s.cpl: %s\n",arg,arg,strerror(errno));
 			else
-				diag("impossibile aprire il sorgente: %s: %s\n",arg,strerror(errno));
+				diag("cannot open source: %s: %s\n",arg,strerror(errno));
 			errors++;
 			continue;
 		}
@@ -1001,7 +1375,7 @@ int main(int argc, char** argv){
 		pcodePath(resolved,pcdPath);
 		fOut=fopen(pcdPath,"w");
 		if (fOut==NULL) {
-			diag("impossibile aprire il p-code: %s\n",strerror(errno));
+			diag("cannot open p-code: %s\n",strerror(errno));
 			fclose(fIn);
 			errors++;
 			continue;

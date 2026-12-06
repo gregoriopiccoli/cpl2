@@ -5173,19 +5173,9 @@ int main(int argc, char** argv){
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
-    switch (sc.errore) {
-      case CLI_ERRORE_VALORE:
-        cerr << "l'opzione " << sc.erroreNome << " richiede un valore" << endl;
-        break;
-      case CLI_ERRORE_NONVALORE:
-        cerr << "l'opzione " << sc.erroreNome << " non accetta un valore: " << sc.erroreValore << endl;
-        break;
-      case CLI_ERRORE_SCONOSCIUTA:
-        cerr << "opzione sconosciuta: " << sc.erroreNome << endl;
-        break;
-      default:
-        break;
-    }
+    char msg[600];
+    cliMessaggioErrore(&sc,msg,sizeof(msg)); // il testo e' in cli.c, uguale per tutti i programmi
+    cerr << msg << endl;
     uso(stderr);
     return 1;
   }

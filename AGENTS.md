@@ -46,18 +46,53 @@ make                # -> interpreter, compiler, asm, runtest   (no clean/test ta
   a failure other than "absent" (permissions) is **not** a fallback: `fib` unreadable reports `fib`,
   never silently compiles `fib.cpl`.
 - The **resolved** path — not the typed one — is what `srcFile` and `pcodePath()` receive, so
-  `./compiler fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl: ` and still writes
-  `fib.pcd` (same stem, so the output name never changes). The "cannot open" diagnostic names every
-  path that was actually tried, i.e. both `fib` and `fib.cpl` only when the fallback ran.
-- **Compiler exit code == parse error count**, summed over every source given, including sources
+  `./compiler fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl:` and still writes
+  `fib.pcd` (same stem, so the output name never changes). The `cannot open source: ...`
+  diagnostic has no prefix and names every path that was actually tried, i.e. both `fib` and
+  `fib.cpl` only when the fallback ran (`cannot open source: fib, fib.cpl: <reason>`); an
+  unwritable `.pcd` is `<source>: cannot open p-code: <reason>`.
+- **Compiler exit code == error count**, summed over every source given, including sources
   that couldn't be opened or whose `.pcd` couldn't be written (those are reported and skipped, the
-  run continues).
-- Diagnostics (`syntax error at line N!`, `stringa non terminata`, `numero terminato male`) go to
-  **stderr** with the source path as prefix (`b.cpl: syntax error at line 3!`); in stdin mode there
-  is no prefix. They are no longer baked into the `.pcd`, so the file only ever holds p-code — a
-  failed compile just stops early and leaves the p-code without `PCODEEND`.
-- All diagnostics go through `diag()` in `parser.c` (including the `%syntax_error` action in
-  `cpl2.gram`); the p-code destination is the global `emit_out` in `emit.c`.
+  run continues). Scanner errors (`unterminated string`, `malformed number`, `malformed date
+  literal`) count too; notes and hints never do.
+- Diagnostics are in **English** and go to **stderr**. One about a point of the source has the form
+  `<source>:<line>:<column>: <message>` (`<line>:<column>: ` in stdin mode; the column starts at 1
+  and counts UTF-8 characters), followed — when the point is on the line being read — by the line
+  as `N | <text>` and a `^` under the column (tabs of the prefix are copied, so it stays aligned).
+  They are no longer baked into the `.pcd`, so the file only ever holds p-code — a failed compile
+  just stops early and leaves the p-code without `PCODEEND`.
+- All diagnostics go through `diag()` (no position) or `diagPos()` + `mostraRiga()` in `parser.c`;
+  the p-code destination is the global `emit_out` in `emit.c`. Positions: the scanner records the
+  start byte of each token (`scannerStatus::inizio`, counted from `base`, the real line start);
+  `passaToken()` copies line and byte into `parserState` (`tokRiga`/`tokByte`; the end of line is
+  the byte after the text without `\r\n`, end of file the same on the last line read) together with
+  the current line text, the last two tokens and the position of the last `DATE_CONST`/`THIS`
+  (their diagnostics come from grammar actions, i.e. at the reduction, one token later).
+- **Syntax errors**: the `%syntax_error` action calls `erroreSintassi()`, which prints
+  `syntax error: unexpected <found>, expected <list>`. The found token is described in words
+  (`'='`, `end of line`, `end of file`, `reserved word 'class'`, `name 'x'`, `number 12`,
+  `string "ab"`, `date literal #...#`). The expected tokens come from a simulation on lemon's
+  tables (`atteso()`: shift/reduce through `yy_find_shift_action`, `yy_find_reduce_action`,
+  `yyRuleInfoLhs`/`yyRuleInfoNRhs`, no actions run) starting from a copy of the parser stack taken
+  by `passaToken()` **before** the token — the stack at `%syntax_error` time has already done the
+  default reductions. The block compiles only if lemon defines `YY_MIN_SHIFTREDUCE`,
+  `YY_MIN_REDUCE`, `YY_ACCEPT_ACTION` and `YYNRULE_WITH_ACTION` (`ATTESI_DISPONIBILI`); otherwise
+  the message stops at the found token. The list is summarized by category (`an expression`,
+  `a type`, `a name`: `nucleoEspr`/`membriEspr`, `nucleoTipo`/`membriTipo`), in fixed order, at
+  most six entries then `, ...`. Each token's text is in `testiToken[]` in `parser.c`: **a new
+  token must get a row there**, otherwise it prints as `token <n>`.
+- Notes after a syntax error: the scanner keeps a **stack of open brackets** (`scannerStatus::par`,
+  it replaced the `nPar` counter): the end of line is suspended while it is non-empty, a closing
+  bracket with an empty stack changes nothing (it used to switch the end of line off for the rest
+  of the file), a closing bracket of the wrong kind pops and is remembered until the end of the
+  statement (`note: '(' opened here is closed by ']'`); the innermost open one gives `note: '('
+  opened here is still open`. A **stack of blocks** (`tracciaBlocchi()`: the first token of a
+  statement — `if`, `for`, `while`, `switch`, `try`, `func`, `proc`, `class`, a class body's
+  `with`, closed by `end`; `repeat` closed by `until`; `abstract` in the same statement closes it)
+  is used only for `note: 'if' opened here has no matching 'end'` on an error at end of file. Then
+  at most one `hint:` line: `use ':=' to assign`, `'<word>' is a reserved word and cannot be used
+  as a name`, `a declaration needs a type, e.g. var any <name> := ...`. Inside lemon's
+  three-token silence window after an error nothing is printed; there is no error recovery.
 - The emit functions don't write straight to `emit_out`: they append to an in-memory buffer that
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
@@ -351,9 +386,12 @@ Debug switches in `interpreter.cpp`:
   the first compiler flag exists. Adding a flag means adding a row to that table; the usage text
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
-  supplies the options table and the positionals array.
-- An unknown option is an error, not a path: `./interpreter -h` and `compiler -x fib.cpl` report
-  it on stderr and run nothing. The compiler stops the whole invocation for it (unlike an
+  supplies the options table and the positionals array. The text of the three scan errors is in
+  `cliMessaggioErrore()` (written into the caller's buffer, English, the same in `compiler`,
+  `interpreter`, `asm` and `runtest`): `unknown option: -x`, `option --out requires a value`,
+  `option -c does not take a value: on` (the option is named without its `=value`).
+- An unknown option is an error, not a path: `./interpreter -z` and `compiler -x fib.cpl` report
+  it on stderr (`unknown option: -x`) and run nothing. The compiler stops the whole invocation for it (unlike an
   unreadable source, which is counted and skipped); the interpreter prints usage and exits 1.
 - `jit.cpp` holds `--jit` and is `#include`d by `interpreter.cpp` after `cli.c` (it is in the
   Makefile prerequisites). It knows nothing about the interpreter: `jitPercorsoProgramma`
@@ -488,7 +526,7 @@ forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is sc
 The separator must be uniform and is not stored; the old form without the final `#` is no longer
 accepted (`datetime`/`clocktime` literals: next paragraph). The compiler validates the
 calendar date (month 1-12, day valid for the month, Gregorian leap year; year 0000 accepted) and
-reports `data non valida: <letterale>` counting it in the exit code, while still emitting the
+reports `invalid date: <literal>` counting it in the exit code, while still emitting the
 p-code to keep the parse stack balanced.
 `DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
 so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
@@ -506,8 +544,8 @@ spaces included) is classified by `emitDateConst` in `parser.c`: a date (as abov
 or `T`, and a time part, each in any of its forms (`#19610516T10:23#`). Hours 00-23, minutes and
 seconds 00-59 (`oraValida`: no `24:00`, no leap second). Output: `TIME_CONST HHMMSSmmm` (9
 digits) and `DATETIME_CONST YYYYMMDDHHMMSSmmm` (17), missing seconds/milliseconds as zeros.
-Errors (counted, p-code still emitted): `ora non valida: <lit>`, `data e ora non valida: <lit>`;
-an unrecognized literal is `ora non valida` if it contains `:`, else `data non valida`. At load
+Errors (counted, p-code still emitted): `invalid time: <lit>`, `invalid date and time: <lit>`;
+an unrecognized literal is `invalid time` if it contains `:`, else `invalid date`. At load
 time the constants are validated again and built once: `clocktimeObj` (`int` milliseconds of
 the day) and `datetimeObj` (`long long` milliseconds since 1970-01-01, via `giorniDaCivile`,
 which now lives in `basetypes.cpp` with `civileDaGiorni`). They print `HH:MM:SS` and
@@ -682,8 +720,8 @@ only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never g
 `methFuncVars` override the virtual, every other context returns `nullptr` and `THIS` throws
 `this: non e' dentro un metodo`; **any future frame that runs a method must override it**).
 Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
-`thismodule`. In a class body outside methods it is a compile error (`this fuori da un metodo nel
-corpo di una classe at line N!`, counted in the exit code). Inside the `with` predicate of a type
+`thismodule`. In a class body outside methods it is a compile error (`<source>:<line>:<column>: this
+outside a method in a class body`, counted in the exit code). Inside the `with` predicate of a type
 (`type int with this>0 positive`, `var int with this<0 jj`) it compiles to `LOAD this`, the value
 being checked by the predicate (see below): `with_apri` raises `parserState::inWithTipo`,
 `with_type` lowers it; the `with` of `for each`, comprehensions and `classcmd` don't touch it.

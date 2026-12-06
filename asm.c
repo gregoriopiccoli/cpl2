@@ -71,7 +71,9 @@ int main(int argc,char** argv) {
   cliInizia(&sc,argc,argv);
   cliScansiona(&sc,tabOpzioni,1,pos,1);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
-    fprintf(stderr,"opzione sconosciuta: %s\n",sc.erroreNome);
+    char msg[600];
+    cliMessaggioErrore(&sc,msg,sizeof(msg)); // il testo e' in cli.c, uguale per tutti i programmi
+    fprintf(stderr,"%s\n",msg);
     return 1;
   }
   if (sc.nPosizionali>1) {

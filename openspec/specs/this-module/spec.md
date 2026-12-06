@@ -120,7 +120,7 @@ assegnamento nudo. Questi usi SHALL essere errori di sintassi del compilatore.
 
 #### Scenario: dichiarazione rifiutata
 - **WHEN** si compila un sorgente che contiene `var int thismodule := 1`
-- **THEN** il compilatore segnala `syntax error at line N!` su stderr ed esce con un codice diverso da 0
+- **THEN** il compilatore segnala su stderr `syntax error: unexpected reserved word 'thismodule'` ed esce con un codice diverso da 0
 
 #### Scenario: assegnamento nudo rifiutato
 - **WHEN** si compila un sorgente che contiene `thismodule := 1`

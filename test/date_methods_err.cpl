@@ -5,7 +5,7 @@
    resta a mano, una riga alla volta, con le attese nei commenti. Il controllo dei
    parametri dei metodi e' sempre attivo: le righe si provano anche senza -c.
    Un letterale non valido come ricevente (#2026-02-30#.Year()) e' invece un errore del
-   compilatore: data non valida: #2026-02-30#.
+   compilatore: invalid date: #2026-02-30#.
 
 */
 

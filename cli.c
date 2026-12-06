@@ -182,3 +182,24 @@ void cliOpzioni(const cliOpzione* tab,int n,FILE* out){
 		fprintf(out,"\n");
 	}
 }
+// il messaggio dell'errore di scansione, in inglese, scritto nel buffer del chiamante (il modulo
+// non alloca): e' lo stesso testo in tutti i programmi, che lo stampano ciascuno a modo suo (D8).
+// L'opzione si nomina senza l'eventuale "=valore": "-c=on" e' l'opzione -c con il valore on.
+void cliMessaggioErrore(const cliScansione* s,char* buf,size_t n){
+	const char* nome=s->erroreNome!=NULL?s->erroreNome:"";
+	int len=(int)cliNomeLen(nome);
+	switch (s->errore){
+		case CLI_ERRORE_VALORE:
+			snprintf(buf,n,"option %.*s requires a value",len,nome);
+			break;
+		case CLI_ERRORE_NONVALORE:
+			snprintf(buf,n,"option %.*s does not take a value: %s",len,nome,s->erroreValore!=NULL?s->erroreValore:"");
+			break;
+		case CLI_ERRORE_SCONOSCIUTA:
+			snprintf(buf,n,"unknown option: %s",nome);
+			break;
+		default:
+			if (n>0) buf[0]='\0';
+			break;
+	}
+}
