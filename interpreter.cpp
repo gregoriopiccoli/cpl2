@@ -94,6 +94,7 @@ StringIntern theStringIntern;
 class interp;
 class obj;
 class classObj;
+class instanceObj;
 // l'interprete che sta girando: serve al check di tipo per valutare il predicato di un tipo
 // con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
 // vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
@@ -3116,6 +3117,9 @@ protected:
   ankerl::unordered_dense::map<int,classObj*> bloccati;
   int name;
 public:
+  // posizioni dei metodi speciali Init, Slice, Storeslice (-1 se assenti), calcolate a ENDCLASS
+  // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
+  int posInit=-1,posSlice=-1,posStoreslice=-1;
   //
   virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
@@ -3124,6 +3128,9 @@ public:
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
   virtual void call(int parmCnt,interp& interpreter) override; // crea un istanza di questa classe nello stack dell'interprete
+  virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
+  void checkMetodiSpeciali();
+  obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
@@ -3164,6 +3171,8 @@ public:
   virtual void store(int intern, obj* value) override;
   // salva solo se il nome e' dell'istanza (gia' creato o dichiarato nella classe), senza risalire: false se non e' suo
   virtual bool storeDirect(int intern, obj* value);
+  virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
+  virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
   //
   virtual string print() const override {
 	return "<instance of "+theClass->getName()+"> ("+printNomi()+")" ;
@@ -3331,9 +3340,84 @@ obj* classObj::load(int intern) {
   throw domain_error("name '"+theStringIntern.get(intern)+"' not found in class "+getName());
 }
 
+// il metodo dello slot pos della classe (un metodo speciale, controllato da checkMetodiSpeciali)
+// legato all'istanza: lo slot dell'istanza non si materializza, quindi la sua stampa non cambia
+obj* classObj::legaMetodo(int pos,instanceObj* i){
+  obj* m=slot(pos);
+  if (m->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(m));
+  return new methObj(i,static_cast<const procObj*>(m));
+}
+
+// la costruzione con Init: stack [classe, argomenti...]. L'istanza va sullo stack al posto della
+// classe prima di allocare il metodo legato (cosi' il GC la vede), poi il metodo legato prende il
+// suo posto (l'istanza resta raggiungibile da li') e la chiamata toglie gli argomenti lasciando il
+// risultato, che si sostituisce con l'istanza
+template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
+  instanceObj* ist=new instanceObj(c);
+  in.stack[in.sp-n]=ist;
+  obj* m=c->legaMetodo(c->posInit,ist);
+  in.stack[in.sp-n]=m;
+  if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
+  in.stack[in.sp]=ist;
+}
+
 void classObj::call(int parmCnt,interp& interpreter){
+  if (posInit>=0) {costruisci<false>(this,parmCnt,interpreter);return;}
+  if (parmCnt>0) throw domain_error("class "+getName()+": senza Init il costruttore non accetta parametri");
   obj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
+}
+
+void classObj::callPerNome(int n,interp& interpreter){
+  if (posInit<0) throw domain_error("class "+getName()+": senza Init il costruttore non accetta parametri");
+  costruisci<true>(this,n,interpreter);
+}
+
+// a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): un membro Init deve
+// essere una proc, Slice una func con un parametro, Storeslice una proc con due; ne ricorda le
+// posizioni
+void classObj::checkMetodiSpeciali(){
+  static const int iInit=theStringIntern.add("Init");
+  static const int iSlice=theStringIntern.add("Slice");
+  static const int iStoreslice=theStringIntern.add("Storeslice");
+  auto controlla=[this](int intern,int tipoProc,int nParm,const char* msg)->int{
+	int pos=posizioneDi(intern);
+	if (pos<0) return -1;
+	obj* v=slot(pos);
+	if (v->procType()!=tipoProc || (nParm>=0 && static_cast<const procObj*>(v)->getParm()->numParametri()!=nParm))
+	  throw domain_error("class "+getName()+": "+msg);
+	return pos;
+  };
+  posInit=controlla(iInit,1,-1,"Init deve essere una proc");
+  posSlice=controlla(iSlice,2,1,"Slice deve essere una func con un parametro");
+  posStoreslice=controlla(iStoreslice,1,2,"Storeslice deve essere una proc con due parametri");
+}
+
+// c[i] e c[i]:=v su un'istanza: il metodo legato e gli argomenti vanno sullo stack
+// dell'interprete in esecuzione e la chiamata lascia il risultato al posto del metodo.
+// pcodeSlice/pcodeStoreSlice tengono contenitore e argomenti sullo stack durante la chiamata:
+// il GC li vede e sp resta coerente con la dimensione dello stack
+obj* instanceObj::slice(const obj* idx){
+  if (theClass->posSlice<0) throw domain_error("class "+theClass->getName()+": Slice non definito");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posSlice,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(const_cast<obj*>(idx));in.sp++;
+  m->call(1,in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+void instanceObj::storeslice(obj* idx,obj* value){
+  if (theClass->posStoreslice<0) throw domain_error("class "+theClass->getName()+": Storeslice non definito");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posStoreslice,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(idx);in.sp++;
+  in.stack.push_back(value);in.sp++;
+  m->call(2,in);
+  in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
 }
 
 void classObj::addBaseClass(classObj* d){
@@ -4182,11 +4266,14 @@ void pcodeLoadX::exec(interp& interpreter) const {
 }
 
 void pcodeSlice::exec(interp& interpreter) const {
-  const obj* idx=interpreter.stack[interpreter.sp--];
-  obj* cnt=interpreter.stack[interpreter.sp];
-  //cout << "cnt:" << cnt->print() << " idx:" << idx->print() << endl;
-  interpreter.stack[interpreter.sp]=cnt->slice(idx);
+  // contenitore e indice restano sullo stack durante slice(): un'istanza ci chiama Slice (vedi
+  // instanceObj::slice), che ha bisogno di uno stack coerente
+  const obj* idx=interpreter.stack[interpreter.sp];
+  obj* cnt=interpreter.stack[interpreter.sp-1];
+  obj* r=cnt->slice(idx);
   interpreter.stack.pop_back();
+  interpreter.sp--;
+  interpreter.stack[interpreter.sp]=r;
 }
 
 void pcodeStoreSlice::exec(interp& interpreter) const {
@@ -4802,6 +4889,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   //cout << "end declaring class " << c->print() << endl;
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
+  c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;

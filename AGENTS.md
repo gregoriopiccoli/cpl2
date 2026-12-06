@@ -302,6 +302,25 @@ Debug switches in `interpreter.cpp`:
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
   created — impossible from source (a class body can't see its own name). This is what makes
   the `LOADX`/`STOREX` inline cache below hit across instances.
+- **Special methods `Init`, `Slice`, `Storeslice`** (change metodi-speciali): `C(args)` creates
+  the instance and calls `Init` with the arguments (also by name, through
+  `classObj::callPerNome`), and its value is the instance; `c[i]` on an instance calls
+  `c.Slice(i)`, `c[i] := v` calls `c.Storeslice(i, v)`. At `ENDCLASS`, after
+  `expandBaseClasses()` (so inherited members count), `checkMetodiSpeciali()` requires `Init` to
+  be a proc, `Slice` a func with exactly one parameter, `Storeslice` a proc with exactly two
+  (`class <m>.C: Init deve essere una proc`, ...) and stores their positions in
+  `classObj::posInit`/`posSlice`/`posStoreslice` (-1 when absent): construction and indexing
+  never look the name up. `legaMetodo()` binds the method to the instance **without
+  materializing** the slot, so `? c` does not list `Init`; an explicit `c.Init(2)` goes through
+  `LOADX` like any method. Without `Init`, `C()` works as before and `C(1)`/`C(x:=1)` fail with
+  `class <m>.C: senza Init il costruttore non accetta parametri` (it used to ignore the argument
+  and leave the stack unbalanced, ending in an assertion). Without the method, indexing fails with
+  `class <m>.C: Slice non definito` / `Storeslice non definito`. `obj::slice`/`storeslice` get no
+  interpreter, so `instanceObj` uses `interpCorrente` and pushes method and arguments on its
+  stack; this needs `pcodeSlice`/`pcodeStoreSlice` to keep container and arguments **on** the
+  stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
+  (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
+  `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
 - **`LOADX`/`STOREX` have an inline cache** (`purelexical.cpl` 13.3): each pcode object (one per
   p-code line) keeps a `mutable int cachePos`. If the value on the stack answers
   `contestoPosizionale()` (a virtual in `obj`, `nullptr` by default, `this` in `contextObj`)
@@ -356,7 +375,7 @@ Debug switches in `interpreter.cpp`:
   `procParm::initParmsPerNome`. `pcodeCall`, `p_call` and `initParms` are untouched. Rules:
   unnamed values fill parameters from the first, in order, even after a named one; named ones
   go to their parameter; the rest get default or `nil`; a parameter given twice, an unknown
-  name, too many positionals, or names passed to a builtin/class are runtime errors. Check
+  name, too many positionals, or names passed to a class without `Init` are runtime errors. Check
   any change on the call path with callgrind (`Ir` of `fib(22)` and a method-call loop);
   `contextObj::slotDichiarato` is `always_inline` because gcc stopped inlining it into
   `run()` when the file grew.

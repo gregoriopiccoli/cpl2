@@ -1,0 +1,82 @@
+/*
+
+   I metodi speciali delle classi: Init e' il costruttore (C(...) crea l'istanza e chiama Init con
+   gli argomenti, anche per nome), Slice risponde a c[i], Storeslice a c[i] := v. Sono metodi
+   normali: si ereditano e si chiamano anche direttamente.
+
+*/
+
+class C
+  var int n
+  proc Init(int x := 7)
+    n := x
+  end
+end
+
+class D(C)
+end
+
+class E
+  var int n
+  proc Init(int a, int b)
+    n := a - b
+  end
+end
+
+// un vettore di dimensione fissa, come in deptypes.cpl
+class Vettore
+  var array[any] a
+  var int dim
+  proc Init(int d)
+    var int i
+    dim := d
+    a := []
+    for i := 0 to dim-1
+      a.Append(nil)
+    end
+  end
+  func any Slice(int i)
+    result := a[i]
+  end
+  proc Storeslice(int i, any x)
+    a[i] := x
+  end
+end
+
+// l'indice puo' essere qualunque valore, anche una tupla
+class Matrice
+  var dict[any] celle
+  proc Init()
+    celle := {}
+  end
+  func any Slice(tuple[int,int] p)
+    result := celle.Get(p.ToArray()[0]*100+p.ToArray()[1])
+  end
+  proc Storeslice(tuple[int,int] p, any x)
+    celle[p.ToArray()[0]*100+p.ToArray()[1]] := x
+  end
+end
+
+var any c := C(5)
+? c                            // Init non compare fra i membri stampati
+? c.n
+? C().n                        // default del parametro
+? D(3).n                       // Init ereditato
+c.Init(2)                      // chiamata diretta
+? c.n
+? E(b:=1, a:=10).n             // per nome
+? E(10, b:=4).n
+
+var any v := Vettore(3)
+? v.dim, ' ', v[0]
+v[1] := 10
+v[2] := "x"
+? v[1], ' ', v[2]
+? v.Slice(1)
+v.Storeslice(0, 1.5)
+? v[0]
+
+var any m := Matrice()
+m[|1,2|] := "a"
+m[|2,1|] := "b"
+? m[|1,2|], m[|2,1|], ' ', m[|3,3|]
