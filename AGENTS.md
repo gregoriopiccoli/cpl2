@@ -532,12 +532,55 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 100 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 28 fall through
+Only 108 of the 128 defined pcodes are implemented in `makePCode()`. The remaining 20 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `class`/`end`/`end class`, `abstract`,
-`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, tuple constants
-and types (except the `float`, `date`, `datetime` and `clocktime` types and constants, which run),
-the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
+errors and then blow up at runtime: `abstract`, `event`/`emitevent`, `try`/`catch`/`raise`,
+`pre`/`post`, `local`, `observer`, `const`, `old`, reading `result` (`LOAD_RESULT`),
+`inherited` (`LOAD_INHERITED`), `@` references (`LOADREF`, `PARM_REF`), the `and`/`or`
+pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
+still emits for unfinished constructs (`class [T] ...` generics, `invariant`), so those fail at
+runtime too. Recount with the `case P_` labels of `makePCode()` when this list changes.
+
+Variadic parameters run: `T a ...` collects the positional values beyond the regular parameters,
+in call order, into an array marked `array[T]`; `T d*` collects the named values that are not a
+regular parameter into a dict marked `dict[T]` (key = the name). Never `nil`: `[]`/`{}` when
+nothing is collected. Elements follow the typed-container rules (promotion always, check under
+`-c` with the container message). Passing a variadic by name is a runtime error, `parameter 'a'
+is variadic calling pa`; with `...` extra positionals are no longer `too many parameters`, with
+`*` an unknown name is no longer `not found`. Order is checked by the **compiler**
+(`parametroOrdine()` in `parser.c`, reset by `parametriInizio()` in the `funcname`/`procname`/
+`eventname` actions, position = the last `ID`, `parserState::idRiga`...): at most one `...` and
+one `*`, nothing regular after `...`, nothing after `*` (`only one '...' parameter is allowed`,
+`parameter 'b' follows the variadic parameter 'a'`, `... follows the named variadic parameter
+'d'`); a default on a variadic is a syntax error. Runtime: `PARM_VA`/`PARM_VD` (`dichiaraVariadico`)
+register the slot with the **container type** (`arrayType(T)`/`dictType(T)`, built once) and set
+`procParm::posVA`/`posVD`; `makeProcOrFunc` calls `calcolaLimite()` (`limite` = positional
+capacity: `numParametri()`, or the first variadic's position). `initParms` compares `parmCnt>limite`
+(a member, so positional calls without variadics pay nothing) and sends the overflow to the
+`noinline` `initParmsVariadici`; every not-passed parameter goes through the `noinline`
+`valoreDefault` (default, empty marked container, or `nil`). **Keep `initParms` that small:**
+inlining the default evaluation or the variadic branches into it made gcc stop inlining
+`dichiaraParametro` (+1% `Ir` on `fib(22)`); measured after the change: `fib(22)` 57.6M -> 56.5M.
+Named calls: `abbinaArgomenti` takes `posVA`/`posVD` (default -1, built-ins unchanged) and fills
+the extras. The signature prints `int a ...` / `any d*` (`firmaType`, `parametroFirma::variadico`;
+`T ...`/`T*` without names) and `accettaSottotipo` skips the candidate's variadics (only regular
+parameters count; variadic subtyping, variadic built-ins, `...` in written func types and
+unpacking at the call are not done). Fixtures: `test/variadici.cpl`, `test/variadici_err.cpl`.
+
+Chained comparisons run: `a<b<c`, `a<=b<=c`, `a<b<=c`, `a<=b<c` (only three terms, only `<`/`<=`:
+`a<b<c<d` is a syntax error) emit the three terms and `LT_LT`/`LE_LE`/`LT_LE`/`LE_LT`
+(`pcodeCatena`, the two operators as flags). The value is `true` when both comparisons hold; all
+three terms are evaluated once, left to right, with **no short circuit** (the second comparison is
+computed even when the first is false), and each comparison uses `lt`/`le` of the values, so
+types, int/float promotion and errors are those of `<`/`<=` alone. Fixture:
+`test/confronto_concatenato.cpl`.
+
+`assert <cond>` and `assert <cond> : <msg>` run (`ASSERT 1`/`ASSERT 2`, `pcodeAssert`, always on,
+with or without `-c`): a `true` condition does nothing, `false` is a runtime error on the line of
+the `assert` — `assert fallito`, or `assert: <msg>` with the message `print()`ed — and anything
+else is `assert: la condizione non e' un bool`. The message is evaluated even when the condition
+is true (the grammar emits it before `ASSERT`). It is a statement, not a call: `assert(c, "m")` is
+a syntax error. Fixtures: `test/assert.cpl`, `test/assert_err.cpl`.
 
 Date constants run: a `#...#` literal (the final `#` is mandatory) in one of four fixed-width
 forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is scanned as

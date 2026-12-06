@@ -1,0 +1,101 @@
+-- parametri variadici: 'T a ...' raccoglie i posizionali in piu' in un array[T],
+-- 'T d*' i parametri per nome non dichiarati in un dict[T]
+
+proc pa(int a ...)
+  ? a
+end
+pa(1,2,3)
+pa()
+
+proc pb(int x, int a ...)
+  ? x, ' ', a.Len(), ' ', is(a, array[int])
+end
+pb(5)
+pb(5, 6)
+
+proc pc(int x, int y:=7, int a ...)
+  ? x, ' ', y, ' ', a.Len()
+end
+pc(1)
+pc(1,2,3,4)
+
+proc pd(int d*)
+  ? d.Keys(), ' ', is(d, dict[int])
+end
+pd(a:=1, b:=2, c:=3)
+pd()
+
+proc pe(int x, any d*)
+  ? x, ' ', d.Keys()
+end
+pe(1, k:="v")
+pe(k:="v", x:=2)
+pe(3)
+
+proc pf(int i, str s, any a ..., any d*)
+  ? i, ' ', s, ' ', a, ' ', d.Keys(), ' ', d.Values()
+end
+pf(1, "x", 2, 3, z:=4)
+pf(1, "x")
+pf(s:="y", i:=2, w:=true)
+
+-- valori per nome e posizionali in piu' insieme
+pf(1, "x", 9, 8, z:=4, y:=5)
+
+-- promozione int -> float degli elementi
+proc pg(float a ...)
+  ? a
+end
+pg(1, 2.5)
+
+proc ph(float d*)
+  ? d["a"]
+end
+ph(a:=1)
+
+-- func e metodi
+func int somma(int a ...)
+  var any v
+  var int t := 0
+  for each v in a
+    t := t + v
+  end
+  result := t
+end
+? somma(1,2,3,4)
+? somma()
+
+class C
+  var int n := 0
+  proc Init(int a ...)
+    n := a.Len()
+  end
+  func int conta(any d*)
+    result := d.Len()
+  end
+end
+var C c := C(1,2,3)
+? c.n
+? c.conta(a:=1, b:=2)
+? C().n
+
+-- il variadico e' un array/dict come gli altri: si modifica nel corpo
+proc pm(int a ...)
+  a.Append(99)
+  ? a
+end
+pm(1)
+
+-- stampa della firma
+? pf
+? somma
+? c.conta
+
+-- sottotipo: contano solo i parametri regolari
+proc pv(int x, int a ...)
+end
+? is(pv, (int))
+? is(pv, (int, int))
+-- sotto -c una firma con variadico si assegna a un tipo funzione dei soli regolari
+var (int) fv := pv
+? fv

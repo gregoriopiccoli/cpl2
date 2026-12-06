@@ -117,6 +117,11 @@ pcode* makePCode(int c,const char* s){
 	case P_IDIV:return new pcodeIDiv();
 	case P_EQ:return new pcodeEq();
 	case P_LT:return new pcodeLt();
+	case P_LT_LT:return new pcodeCatena(P_LT_LT,true,true);
+	case P_LE_LT:return new pcodeCatena(P_LE_LT,false,true);
+	case P_LT_LE:return new pcodeCatena(P_LT_LE,true,false);
+	case P_LE_LE:return new pcodeCatena(P_LE_LE,false,false);
+	case P_ASSERT:return new pcodeAssert(atoi(s));
 	case P_LE:return new pcodeLe();
 	case P_GE:return new pcodeGe();
 	case P_GT:return new pcodeGt();
@@ -156,6 +161,8 @@ pcode* makePCode(int c,const char* s){
 	case P_NAMEDPARM:return new pcodeNamedParm(s);
 	case P_PARM:return new pcodeParm(s);
 	case P_PARM_DEFAULT:return new pcodeParmDefault(s);
+	case P_PARM_VA:return new pcodeParmVA(s);
+	case P_PARM_VD:return new pcodeParmVD(s);
 	case P_ENDPARM:return new pcodeEndParm();
 	case P_ENDPARM_DEFAULT:return new pcodeEndParmDefault();
 	case P_PROC:return new pcodeProc(s);
@@ -528,6 +535,7 @@ struct parametroFirma {
   int nome;                                    // internato, -1 = senza nome
   obj* tipo;
   bool haDefault;
+  char variadico;                              // 0 regolare, '.' per 'T ...', '*' per 'T*' (tipo = T)
 };
 
 class firmaType : public obj, public tipo {
@@ -541,12 +549,14 @@ public:
     //
     virtual void trace(Tracer& t) override {if (risultato!=nullptr) t(risultato);for(auto& p:parametri) t(p.tipo);}
     //
-    void aggiungi(int nome,obj* tipo,bool haDefault){parametri.push_back({nome,tipo,haDefault});}
+    void aggiungi(int nome,obj* tipo,bool haDefault,char variadico=0){parametri.push_back({nome,tipo,haDefault,variadico});}
     virtual string print() const override {
 		string r=func?"("+stampaTipo(risultato)+":":"(";
 		for(size_t i=0;i<parametri.size();i++) {
 		  r+=(i==0?"":", ")+stampaTipo(parametri[i].tipo);
 		  if (stampaNomi && parametri[i].nome>=0) r+=" "+theStringIntern.get(parametri[i].nome);
+		  if (parametri[i].variadico=='.') r+=" ...";
+		  else if (parametri[i].variadico=='*') r+="*";
 		}
 		return r+")";
 	  }
@@ -1620,9 +1630,15 @@ int sys::execModule(string name){
 // valore senza nome va al primo parametro libero da sinistra, un nome al parametro con quel nome.
 // troppo e' il messaggio per i valori posizionali in eccesso: proc/func/metodi hanno il loro
 // storico "too many parameters calling ... ", i built-in nominano se stessi.
+// Parametri variadici (solo proc/func/metodi, i built-in passano -1): con posVA>=0 i posizionali
+// oltre i regolari vanno in *extra, con posVD>=0 i nomi non dichiarati in *extraNomi; il nome di
+// un variadico non si puo' passare.
 static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& nomi,
-                                    const string& chiamato,const string& troppo){
+                                    const string& chiamato,const string& troppo,
+                                    int posVA=-1,int posVD=-1,vector<obj*>* extra=nullptr,
+                                    vector<pair<int,obj*>>* extraNomi=nullptr){
   int pnp=(int)nomi.size();
+  int limite=posVA>=0?posVA:(posVD>=0?posVD:pnp);    // i parametri riempiti per posizione
   auto errore=[&chiamato](const string& msg){
 	string err=msg+" calling "+chiamato;
 	throw domain_error(err);
@@ -1634,10 +1650,21 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 	int j=-1;
 	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
 	  for(int t=0;t<pnp;t++) if (nomi[t]==m->nome) {j=t;break;}
-	  if (j<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
+	  if (j>=0 && (j==posVA || j==posVD)) errore("parameter '"+theStringIntern.get(m->nome)+"' is variadic");
 	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
+	  if (j<0) {
+		if (posVD<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
+		for(auto& [nn,vv]:*extraNomi)
+		  if (nn==m->nome) errore("parameter '"+theStringIntern.get(m->nome)+"' passed twice");
+		extraNomi->push_back({m->nome,o});
+		continue;
+	  }
 	} else {
-	  if (k>=pnp) throw domain_error(troppo);
+	  if (k>=limite) {
+		if (posVA<0) throw domain_error(troppo);
+		extra->push_back(o);
+		continue;
+	  }
 	  j=k++;
 	}
 	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomi[j])+"' passed twice");
@@ -2834,14 +2861,30 @@ public:
   }
   int numParametri() const {return dimensione();}
   obj* tipoParametro(int j) const {return tipoSlot(j);} // il tipo dichiarato del parametro j, per costruire la firma
+  // parametri variadici (parametri-variadici): la posizione di 'T a ...' e di 'T d*', -1 se
+  // assenti. Il tipo dello slot e' il contenitore (array[T], dict[T]), costruito alla dichiarazione.
+  int posVA=-1,posVD=-1;
+  // quanti valori si accettano per posizione: tutti i parametri, o quelli prima del primo
+  // variadico. Calcolato in makeProcOrFunc; initParms confronta con questo (vedi D2)
+  int limite=0;
+  void calcolaLimite(){limite=posVA>=0?posVA:(posVD>=0?posVD:numParametri());}
+  // il tipo degli elementi di un variadico (lo slot ha array[T] / dict[T])
+  const obj* tipoElementi(int j) const;
   virtual string print() const override {
 	string s="";
 	for(int i=0;i<dimensione();i++){
-		s+=(i!=0?", ":"")+stampaTipo(tipoSlot(i))+" "+theStringIntern.get(nomeSlot(i));
+		string n=theStringIntern.get(nomeSlot(i));
+		if (i==posVA) n+=" ...";
+		else if (i==posVD) n+="*";
+		s+=(i!=0?", ":"")+stampaTipo(i==posVA||i==posVD?tipoElementi(i):tipoSlot(i))+" "+n;
 	}
 	return s;
   }
   void initParms(procVars*& vars, interp& i, int parmCnt);
+  // i rami freddi di initParms, noinline: inlinati gonfiavano initParms e gcc smetteva di
+  // inlinare dichiaraParametro nel percorso caldo (+1% di istruzioni su fib(22))
+  __attribute__((noinline)) void initParmsVariadici(procVars*& vars, interp& i, int parmCnt);
+  __attribute__((noinline)) obj* valoreDefault(procVars*& vars, interp& i, int j);   // default, contenitore vuoto o nil
   // chiamata con parametri per nome: n elementi sullo stack (valori e marcatori NAMEDPARM)
   void initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato);
 };
@@ -3026,8 +3069,10 @@ void procObj::callPerNome(int n, interp& interpreter) {chiama<true>(n,interprete
 
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
+  // limite e' numParametri() senza variadici: lo stesso confronto di prima, letto da un membro;
+  // i valori in piu' per un variadico prendono il ramo freddo (vedi D2)
+  if (parmCnt>limite) {initParmsVariadici(vars,i,parmCnt);return;}
   int pnp=numParametri();
-  if (pnp<parmCnt) throw domain_error("too many parameters calling ... ");
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
@@ -3035,22 +3080,7 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 	  bool ad=j>=(int)adattabili.size() || adattabili[j];
 	  vars->dichiaraParametro(j,p,tp,i.stack[sp+j],ad);                 // parametro passato: valore posizionale dallo stack
 	} else {
-	  // parametro non passato: se ha un default lo valuta, altrimenti nil
-	  pair<int,int> d=getDefaultExp(p);
-	  if (d.first>=0) {
-		int retPc=i.pc;
-		i.pc=d.first;                                      // i.pc all'inizio dell'espressione
-		i.stop=false;
-		i.run();                                           // EndParmDefault ferma la valutazione (default_pcode, non hot)
-		obj* v=i.stack[i.sp];                              // il valore calcolato è in cima allo stack
-		i.stack.pop_back();
-		i.sp--;
-		i.pc=retPc;
-		i.stop=false;
-		vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
-	  } else {
-		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
-	  }
+	  valoreDefault(vars,i,j);       // non passato: default, contenitore vuoto del variadico o nil
 	}
   }
   // sistema lo stack togliendo i valori dei parametri passati alla funzione 
@@ -3059,37 +3089,86 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   i.sp-=parmCnt;  
 }
 
+const obj* procParm::tipoElementi(int j) const {
+  const obj* t=tipoSlot(j);
+  return j==posVA?static_cast<const arrayType*>(t)->elem():static_cast<const dictType*>(t)->elem();
+}
+
+// dichiara il parametro j non passato: un variadico riceve il suo contenitore vuoto, gia' marcato
+// col tipo dello slot (e lo restituisce, per riempirlo dopo averlo legato: il GC lo vede dal
+// frame), un regolare il default o nil
+obj* procParm::valoreDefault(procVars*& vars, interp& i, int j){
+  int p=nomeSlot(j);
+  obj* tp=tipoSlot(j);
+  if (j==posVA || j==posVD) {
+	obj* c;
+	if (j==posVA) {arrayObj* a=new arrayObj();a->marca(tp);c=a;}
+	else {dictObj* d=new dictObj();d->marca(tp);c=d;}
+	vars->dichiaraParametro(j,p,tp,c,false);
+	return c;
+  }
+  pair<int,int> d=getDefaultExp(p);
+  if (d.first>=0) {
+	int retPc=i.pc;
+	i.pc=d.first;
+	i.stop=false;
+	i.run();
+	obj* v=i.stack[i.sp];
+	i.stack.pop_back();
+	i.sp--;
+	i.pc=retPc;
+	i.stop=false;
+	vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
+	return v;
+  }
+  vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
+  return theNil;
+}
+
+// chiamata posizionale con piu' valori dei parametri regolari: senza '...' e' l'errore di sempre,
+// altrimenti i primi vanno ai regolari e gli altri, nell'ordine, nell'array del variadico
+void procParm::initParmsVariadici(procVars*& vars, interp& i, int parmCnt){
+  if (posVA<0) throw domain_error("too many parameters calling ... ");
+  int sp=i.sp-parmCnt+1;
+  int pnp=numParametri();
+  for(int j=0;j<pnp;j++){
+	if (j<posVA) {
+	  bool ad=j>=(int)adattabili.size() || adattabili[j];
+	  vars->dichiaraParametro(j,nomeSlot(j),tipoSlot(j),i.stack[sp+j],ad);
+	} else if (j==posVA) {
+	  arrayObj* a=static_cast<arrayObj*>(valoreDefault(vars,i,j));
+	  for(int k=posVA;k<parmCnt;k++) a->append(i.stack[sp+k]);   // append adatta e controlla
+	} else valoreDefault(vars,i,j);                              // il '*': vuoto
+  }
+  for(int j=0;j<parmCnt;j++) i.stack.pop_back();
+  i.sp-=parmCnt;
+}
+
 void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato){
   int sp=i.sp-n+1;
   int pnp=numParametri();
   vector<int> nomi(pnp);
   for(int j=0;j<pnp;j++) nomi[j]=nomeSlot(j);
   // da dove arriva il valore di ogni parametro: nullptr = non passato (default o nil)
+  vector<obj*> extra;
+  vector<pair<int,obj*>> extraNomi;
   vector<obj*> fonte=abbinaArgomenti(i,sp,n,nomi,theStringIntern.get(chiamato),
-                                     "too many parameters calling ... ");
+                                     "too many parameters calling ... ",posVA,posVD,&extra,&extraNomi);
   // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
 	bool ad=j>=(int)adattabili.size() || adattabili[j];
-	if (fonte[j]!=nullptr) {
+	if (j==posVA) {
+	  arrayObj* a=static_cast<arrayObj*>(valoreDefault(vars,i,j));
+	  for(obj* v:extra) a->append(v);
+	} else if (j==posVD) {
+	  dictObj* d=static_cast<dictObj*>(valoreDefault(vars,i,j));
+	  for(auto& [nn,v]:extraNomi) d->storekey(theStringIntern.get(nn),d->elemento(v));
+	} else if (fonte[j]!=nullptr) {
 	  vars->dichiaraParametro(j,p,tp,fonte[j],ad);
 	} else {
-	  pair<int,int> d=getDefaultExp(p);
-	  if (d.first>=0) {
-		int retPc=i.pc;
-		i.pc=d.first;
-		i.stop=false;
-		i.run();
-		obj* v=i.stack[i.sp];
-		i.stack.pop_back();
-		i.sp--;
-		i.pc=retPc;
-		i.stop=false;
-		vars->dichiaraParametro(j,p,tp,v,ad);
-	  } else {
-		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
-	  }
+	  valoreDefault(vars,i,j);
 	}
   }
   for(int e=0;e<n;e++) i.stack.pop_back();
@@ -3756,8 +3835,11 @@ bool firmaType::accettaSottotipo(const obj* s) const {
   if (s->comeTipo()->genere()!=genereTipo::FIRMA) return false;
   const firmaType* f=static_cast<const firmaType*>(s);
   if (func && !f->func) return false;
-  if (f->parametri.size()<parametri.size()) return false;
-  for(size_t i=parametri.size();i<f->parametri.size();i++) if (!f->parametri[i].haDefault) return false;
+  // i variadici di s non contano (stanno dopo i regolari): si confrontano solo i regolari
+  size_t nf=f->parametri.size();
+  while (nf>0 && f->parametri[nf-1].variadico!=0) nf--;
+  if (nf<parametri.size()) return false;
+  for(size_t i=parametri.size();i<nf;i++) if (!f->parametri[i].haDefault) return false;
   for(size_t i=0;i<parametri.size();i++){
 	if (!sottotipo(parametri[i].tipo,f->parametri[i].tipo)) return false;
 	if (parametri[i].nome>=0 && parametri[i].nome!=f->parametri[i].nome) return false;
@@ -4021,6 +4103,34 @@ void pcodeLt::exec(interp& interpreter) const {
   const obj* obj1=interpreter.stack[interpreter.sp];
   interpreter.stack[interpreter.sp]=obj1->lt(obj2);
   interpreter.stack.pop_back();
+}
+
+// a b c sullo stack: vale a op1 b e b op2 c. Tutti e due i confronti si calcolano (i tre termini
+// sono gia' valutati): tipi, promozione ed errori sono quelli di < e <= scritti da soli
+void pcodeCatena::exec(interp& interpreter) const {
+  const obj* c=interpreter.stack[interpreter.sp];
+  const obj* b=interpreter.stack[interpreter.sp-1];
+  const obj* a=interpreter.stack[interpreter.sp-2];
+  const obj* r1=primoMinore?a->lt(b):a->le(b);
+  const obj* r2=secondoMinore?b->lt(c):b->le(c);
+  interpreter.stack.pop_back();
+  interpreter.stack.pop_back();
+  interpreter.sp-=2;
+  interpreter.stack[interpreter.sp]=(r1==theTrue && r2==theTrue)?theTrue:theFalse;
+}
+
+// assert: la condizione (e con n=2 il messaggio sopra di lei) si toglie dallo stack; vera prosegue,
+// falsa e' un errore a runtime riportato con la riga dell'assert
+void pcodeAssert::exec(interp& interpreter) const {
+  const obj* msg=nullptr;
+  if (value==2) {msg=interpreter.stack[interpreter.sp];interpreter.stack.pop_back();interpreter.sp--;}
+  const obj* cond=interpreter.stack[interpreter.sp];
+  interpreter.stack.pop_back();
+  interpreter.sp--;
+  if (cond==theTrue) return;
+  if (cond!=theFalse) throw domain_error("assert: la condizione non e' un bool");
+  if (msg!=nullptr) throw domain_error("assert: "+msg->print());
+  throw domain_error("assert fallito");
 }
 
 void pcodeLe::exec(interp& interpreter) const {
@@ -4379,6 +4489,23 @@ void pcodeParmDefault::exec(interp& interpreter) const {
   // di run() atterra subito dopo e l'espressione non viene valutata alla definizione
   interpreter.pc=e;
 }
+
+// i parametri variadici: come PARM, ma lo slot ha il tipo del contenitore (array[T] per 'T a ...',
+// dict[T] per 'T d*'), costruito qui una volta, e il procParm ne ricorda la posizione. L'ordine lo
+// controlla il compilatore; qui si rifiuta il p-code scritto a mano che non lo rispetta
+static void dichiaraVariadico(interp& interpreter,int nome,bool posizionale){
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  if (pp->posVD>=0 || (posizionale && pp->posVA>=0))
+	throw domain_error(string(posizionale?"PARM_VA":"PARM_VD")+": parametro variadico fuori posto: "+theStringIntern.get(nome));
+  obj* t=interpreter.stack[interpreter.sp];
+  obj* c=posizionale?static_cast<obj*>(new arrayType(t)):static_cast<obj*>(new dictType(t));
+  pp->add(nome,c);                       // t e' ancora sullo stack mentre si alloca il contenitore
+  (posizionale?pp->posVA:pp->posVD)=pp->numParametri()-1;
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+void pcodeParmVA::exec(interp& interpreter) const {dichiaraVariadico(interpreter,value,true);}
+void pcodeParmVD::exec(interp& interpreter) const {dichiaraVariadico(interpreter,value,false);}
 
 void pcodeEndParm::exec(interp& interpreter) const {
   interpreter.stop=true;
@@ -4779,8 +4906,12 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	ft->nascondiNomi();                                     // i nomi si vedono gia' nella stampa della funzione
 	for(int j=0;j<pp->numParametri();j++){
 	  int n=pp->nomeSlot(j);
-	  ft->aggiungi(n,pp->tipoParametro(j),pp->getDefaultExp(n).first>=0);
+	  if (j==pp->posVA || j==pp->posVD)
+		ft->aggiungi(n,const_cast<obj*>(pp->tipoElementi(j)),false,j==pp->posVA?'.':'*');
+	  else
+		ft->aggiungi(n,pp->tipoParametro(j),pp->getDefaultExp(n).first>=0);
 	}
+	pp->calcolaLimite();
 	q->setFirma(ft);
 	interpreter.context->add(value,ft,q);
   }

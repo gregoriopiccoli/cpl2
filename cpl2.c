@@ -3675,17 +3675,17 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 16: /* funcname ::= FUNC generic type ID */
 #line 76 "cpl2.gram"
-{emit_s(P_FUNC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);dispose(&yymsp[0].minor.yy0);}
+{emit_s(P_FUNC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);parametriInizio(sState);dispose(&yymsp[0].minor.yy0);}
 #line 3680 "cpl2.c"
         break;
       case 17: /* procname ::= PROC generic ID */
 #line 77 "cpl2.gram"
-{emit_s(P_PROC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);dispose(&yymsp[0].minor.yy0);}
+{emit_s(P_PROC,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);scopeApri(sState,1);parametriInizio(sState);dispose(&yymsp[0].minor.yy0);}
 #line 3685 "cpl2.c"
         break;
       case 18: /* eventname ::= EVENT ID */
 #line 79 "cpl2.gram"
-{emit_s(P_EVENT,yymsp[0].minor.yy0);scopeApri(sState,0);dispose(&yymsp[0].minor.yy0);}
+{emit_s(P_EVENT,yymsp[0].minor.yy0);scopeApri(sState,0);parametriInizio(sState);dispose(&yymsp[0].minor.yy0);}
 #line 3690 "cpl2.c"
         break;
       case 19: /* procparlist ::= LPAR pardecl_list RPAR */
@@ -3705,12 +3705,12 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 22: /* pardecl ::= type ID */
 #line 96 "cpl2.gram"
-{emit_s(P_PARM,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
+{parametroOrdine(sState,yymsp[0].minor.yy0,0);emit_s(P_PARM,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
 #line 3710 "cpl2.c"
         break;
       case 23: /* pardecl ::= type AT ID */
 #line 97 "cpl2.gram"
-{emit_s(P_PARM_REF,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
+{parametroOrdine(sState,yymsp[0].minor.yy0,0);emit_s(P_PARM_REF,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
 #line 3715 "cpl2.c"
         break;
       case 24: /* pardecl ::= pardecla ASSIGN expr */
@@ -3720,17 +3720,17 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 25: /* pardecla ::= type ID */
 #line 99 "cpl2.gram"
-{emit_s(P_PARM_DEFAULT,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
+{parametroOrdine(sState,yymsp[0].minor.yy0,0);emit_s(P_PARM_DEFAULT,yymsp[0].minor.yy0);scopeDichiara(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
 #line 3725 "cpl2.c"
         break;
       case 26: /* pardecl ::= type ID DOT DOT DOT */
 #line 101 "cpl2.gram"
-{emit_s(P_PARM_VA,yymsp[-3].minor.yy0);scopeDichiara(sState,yymsp[-3].minor.yy0);dispose(&yymsp[-3].minor.yy0);}
+{parametroOrdine(sState,yymsp[-3].minor.yy0,'.');emit_s(P_PARM_VA,yymsp[-3].minor.yy0);scopeDichiara(sState,yymsp[-3].minor.yy0);dispose(&yymsp[-3].minor.yy0);}
 #line 3730 "cpl2.c"
         break;
       case 27: /* pardecl ::= type ID MULT */
 #line 102 "cpl2.gram"
-{emit_s(P_PARM_VD,yymsp[-1].minor.yy0);scopeDichiara(sState,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
+{parametroOrdine(sState,yymsp[-1].minor.yy0,'*');emit_s(P_PARM_VD,yymsp[-1].minor.yy0);scopeDichiara(sState,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
 #line 3735 "cpl2.c"
         break;
       case 28: /* impl ::= LT dottedid_list GT */

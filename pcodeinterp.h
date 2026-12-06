@@ -96,6 +96,22 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// confronto concatenato a b c (LT_LT, LE_LT, LT_LE, LE_LE): primoMinore/secondoMinore dicono se
+// ciascuno dei due confronti e' < (altrimenti <=)
+class pcodeCatena: public pcode {
+  bool primoMinore,secondoMinore;
+public:
+  pcodeCatena(int c,bool primo,bool secondo):primoMinore{primo},secondoMinore{secondo}{code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// ASSERT n: n=1 solo la condizione, n=2 condizione e messaggio
+class pcodeAssert: public ipcode {
+public:
+  explicit pcodeAssert(int v):ipcode(v){code=P_ASSERT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLe: public pcode {
 public:
   pcodeLe(){code=P_LE;}
@@ -383,6 +399,18 @@ public:
 class pcodeParm: public interningpcode {
 public:
   explicit pcodeParm(const string& v):interningpcode(v){code=P_PARM;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmVA: public interningpcode {
+public:
+  explicit pcodeParmVA(const string& v):interningpcode(v){code=P_PARM_VA;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmVD: public interningpcode {
+public:
+  explicit pcodeParmVD(const string& v):interningpcode(v){code=P_PARM_VD;}
   virtual void exec(interp& interpreter) const override;
 };
 

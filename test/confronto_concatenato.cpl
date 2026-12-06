@@ -1,0 +1,39 @@
+/*
+
+   Il confronto concatenato a tre termini: a<b<c, a<=b<=c, a<b<=c, a<=b<c valgono true quando
+   valgono entrambi i confronti. I tre termini si valutano una volta, da sinistra a destra, senza
+   corto circuito; ogni confronto segue le regole di < e <= scritti da soli.
+
+*/
+
+var int idx := 3
+var int dim := 10
+var int contatore := 0
+
+func int conta()
+  contatore := contatore + 1
+  result := 5
+end
+
+func int stampa(int v)
+  ? "valuto ", v
+  result := v
+end
+
+? 0<=idx<dim
+? 0<=12<dim
+? 0<=-1<dim
+// le quattro forme sugli estremi
+? 1<1<2, ' ', 1<2<2, ' ', 1<2<3
+? 1<=1<=1, ' ', 2<=1<=3
+? 1<2<=2, ' ', 1<2<=1
+? 1<=1<2, ' ', 1<=2<2
+// il termine centrale si valuta una volta
+? 0<conta()<10
+? contatore
+// nessun corto circuito, ordine da sinistra a destra
+? stampa(5)<stampa(1)<stampa(9)
+// int e float misti, date, orari
+? 0<0.5<1, ' ', 1<1.0<2
+? #2026-01-01#<=#2026-06-15#<#2027-01-01#
+? #10:00#<#12:30#<=#12:30#

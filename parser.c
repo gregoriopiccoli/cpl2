@@ -512,6 +512,8 @@ typedef struct parserState {
 	char precTesto[64]; // il testo del token precedente
 	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
+	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
+	char parVA[64],parVD[64]; // i variadici '...' e '*' gia' visti nella lista di parametri corrente ("" = nessuno)
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -537,6 +539,8 @@ void initParserState(parserState* s){
 	s->precTesto[0]='\0';
 	s->dataRiga=s->dataColonna=s->dataByte=0;
 	s->thisRiga=s->thisColonna=s->thisByte=0;
+	s->idRiga=s->idColonna=s->idByte=0;
+	s->parVA[0]=s->parVD[0]='\0';
 	s->nPila=0;
 }
 
@@ -784,6 +788,30 @@ void emitThis(parserState* s){
 		return;
 	}
 	emit(P_THISMODULE);
+}
+
+// parametri variadici: ordine nella lista dei parametri. Al massimo un '...' e un '*', dopo il '...'
+// nessun parametro regolare, dopo il '*' niente. L'errore e' sul nome del parametro (l'ultimo ID:
+// la riduzione arriva con la virgola o la parentesi), il p-code si emette comunque.
+static void erroreParametro(parserState* s,const char* fmt,const char* a,const char* b){
+	diagPos(s->idRiga,s->idColonna,fmt,a,b);
+	mostraSeCorrente(s,s->idRiga,s->idByte);
+	s->errors++;
+}
+
+// all'apertura di una lista di parametri (nome di func, proc, evento)
+void parametriInizio(parserState* s){
+	s->parVA[0]=s->parVD[0]='\0';
+}
+
+// tipo: 0 regolare (anche con default), '.' variadico posizionale, '*' variadico nominato
+void parametroOrdine(parserState* s,const char* nome,int tipo){
+	if (tipo=='.' && s->parVA[0]) erroreParametro(s,"only one '...' parameter is allowed\n","","");
+	else if (tipo=='*' && s->parVD[0]) erroreParametro(s,"only one '*' parameter is allowed\n","","");
+	else if (s->parVD[0]) erroreParametro(s,"parameter '%s' follows the named variadic parameter '%s'\n",nome,s->parVD);
+	else if (tipo==0 && s->parVA[0]) erroreParametro(s,"parameter '%s' follows the variadic parameter '%s'\n",nome,s->parVA);
+	if (tipo=='.' && !s->parVA[0]) snprintf(s->parVA,sizeof(s->parVA),"%s",nome);
+	if (tipo=='*' && !s->parVD[0]) snprintf(s->parVD,sizeof(s->parVD),"%s",nome);
 }
 
 // l'azione %syntax_error della grammatica (definita dopo cpl2.c, vedi D3)
@@ -1158,6 +1186,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	copiaPila(p,st);
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
+	if (codice==TOK_ID) {st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;}
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
 	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");
