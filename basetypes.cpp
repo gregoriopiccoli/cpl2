@@ -16,6 +16,14 @@ const obj* obj::tipoDi() const {return nullptr;}
 
 recycler<intObj> theIntRecycler;
 
+// prima di ogni altro oggetto che possa chiamare nuovoInt (stessa unita' di traduzione: le
+// globali si inizializzano in ordine di testo)
+lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
+static const bool theInteriPiccoliPronti=[]{
+  for(int i=0;i<=INT_PICCOLO_MAX-INT_PICCOLO_MIN;i++) theInteriPiccoli[i]=new intObj(INT_PICCOLO_MIN+i);
+  return true;
+}();
+
 void intObj::reclaim(){
   theIntRecycler.add(this);
 }
@@ -25,28 +33,25 @@ void showIntCache(){cout << "intCache size:" << theIntRecycler.size() << " recyc
 obj* intObj::plus(const obj* o) const {
   if (!is_int(o)) return floatPlus(value,to_float(o,"integer + with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  if (theIntRecycler.size()>0) {intObj* v=theIntRecycler.get();v->value=value+oo->value;stdGC().addRecycled(v);return v;}
-  return new intObj(value+oo->value);
+  return nuovoInt(value+oo->value);
 }
 
 obj* intObj::minus(const obj* o) const {
   if (!is_int(o)) return floatMinus(value,to_float(o,"integer - with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  if (theIntRecycler.size()>0) {intObj* v=theIntRecycler.get();v->value=value-oo->value;stdGC().addRecycled(v);return v;}
-  return new intObj(value-oo->value);
+  return nuovoInt(value-oo->value);
 }
 
 obj* intObj::uminus() const {
   // negazione in aritmetica senza segno: -INT_MIN fa il giro senza comportamento indefinito
   int r=(int)(0u-(unsigned)value);
-  if (theIntRecycler.size()>0) {intObj* v=theIntRecycler.get();v->value=r;stdGC().addRecycled(v);return v;}
-  return new intObj(r);
+  return nuovoInt(r);
 }
 
 obj* intObj::mult(const obj* o) const {
   if (!is_int(o)) return floatMult(value,to_float(o,"integer * with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return new intObj(value*oo->value);
+  return nuovoInt(value*oo->value);
 }
 
 // quoziente e resto fra interi: il divisore 0 e' un errore runtime; INT_MIN diviso -1 fa il giro
@@ -66,17 +71,17 @@ static inline int restoIntero(int a,int b){
 obj* intObj::div(const obj* o) const {
   if (!is_int(o)) return floatDiv(value,to_float(o,"integer / with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return new intObj(quozienteIntero(value,oo->value));
+  return nuovoInt(quozienteIntero(value,oo->value));
 }
 
 obj* intObj::idiv(const obj* o) const {
   const intObj* oo=check_int(o,"integer idiv with a non integer");
-  return new intObj(quozienteIntero(value,oo->value));
+  return nuovoInt(quozienteIntero(value,oo->value));
 }
 
 obj* intObj::mod(const obj* o) const {
   const intObj* oo=check_int(o,"integer % with a non integer");
-  return new intObj(restoIntero(value,oo->value));
+  return nuovoInt(restoIntero(value,oo->value));
 }
 
 obj* nilObj::eq(const obj* o) const {

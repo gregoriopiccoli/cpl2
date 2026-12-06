@@ -32,5 +32,6 @@ public:
 	return r;
   }
   int size(){return objs.size();}
+  bool vuoto() const {return objs.empty();}     // per nuovoInt: confronta i puntatori, non calcola la dimensione
   T* recycle(){return (size()>0)?get():nullptr;}
 };

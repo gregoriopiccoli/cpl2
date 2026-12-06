@@ -23,6 +23,8 @@ public:
   virtual obj* eq(const obj*) const override;
 };
 
+// Un intero non si modifica mai dopo la creazione: lo stesso oggetto e' condiviso (costanti
+// INT_CONST, tabella degli interi piccoli). Si crea solo con nuovoInt(v), che e' qui sotto.
 class intObj:public obj {
 public:
   int value;
@@ -188,3 +190,20 @@ extern lockgc_ptr<obj> theFalse;
 extern lockgc_ptr<obj> theNil;
 
 extern recycler<intObj> theIntRecycler;
+
+// gli interi da INT_PICCOLO_MIN a INT_PICCOLO_MAX esistono una volta sola: creati all'avvio,
+// bloccati, rilasciati da releaseSysObjs alla fine di main (dopo non si usano piu')
+constexpr int INT_PICCOLO_MIN=-1;
+constexpr int INT_PICCOLO_MAX=20;
+extern lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
+
+// l'unico modo di creare un intero: la tabella, poi la lista di riciclo, poi new. Il confronto
+// senza segno copre i due estremi con un test solo; v-INT_PICCOLO_MIN si calcola solo dentro
+// l'intervallo, quindi senza overflow. always_inline: senza, gcc ne fa una funzione a parte e
+// ogni intero fuori tabella costa ~10 istruzioni in piu' (misurato su cnt).
+__attribute__((always_inline)) inline intObj* nuovoInt(int v){
+  if ((unsigned)v-(unsigned)INT_PICCOLO_MIN<=(unsigned)(INT_PICCOLO_MAX-INT_PICCOLO_MIN))
+    return theInteriPiccoli[v-INT_PICCOLO_MIN].get();
+  if (!theIntRecycler.vuoto()) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
+  return new intObj(v);
+}

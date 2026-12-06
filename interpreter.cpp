@@ -221,7 +221,7 @@ public:
   virtual string print() const override {return "<named parm "+theStringIntern.get(nome)+">";}
 };
 
-pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{new intObj(v)}{code=P_INT_CONST;}
+pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
 
 pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new nomeParmObj(value)}{code=P_NAMEDPARM;}
 
@@ -824,11 +824,6 @@ public:
 	return true;
   }
 };
-
-static intObj* nuovoInt(int v){
-  if (theIntRecycler.size()>0) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
-  return new intObj(v);
-}
 
 // array: visita viva per posizione, la lunghezza e' riletta a ogni passo
 class arrayIter : public iterObj {
@@ -1700,7 +1695,7 @@ struct parmBuiltin {
 
 // i default della firma: un valore C++ diventa l'oggetto cpl2 corrispondente
 inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
-inline obj* defaultBuiltin(int v){return new intObj(v);}
+inline obj* defaultBuiltin(int v){return nuovoInt(v);}
 inline obj* defaultBuiltin(bool v){return v?theTrue.get():theFalse.get();}
 inline obj* defaultBuiltin(const char* v){return new strObj(v);}
 
@@ -2050,7 +2045,7 @@ inline optional<bool> biOptBool(obj* o){
   int add_builtin_##_fn_=registraBuiltin(bi_modulo,bi_metodi,#_fn_,[]()->obj*{return new builtin_##_fn_();});
 
 #define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
-#define RETURN_INT(_e_)    return new intObj(_e_)
+#define RETURN_INT(_e_)    return nuovoInt(_e_)
 #define RETURN_STR(_e_)    return new strObj(_e_)
 #define RETURN_NIL         return theNil
 
@@ -5071,6 +5066,7 @@ void releaseSysObjs(){
   // 
   theNil=nullptr;
   theTrue=nullptr;
+  for(auto& p:theInteriPiccoli) p=nullptr;     // la tabella degli interi piccoli (nuovoInt non si usa piu')
   theFalse=nullptr;
   theIntType=nullptr;
   theStrType=nullptr;

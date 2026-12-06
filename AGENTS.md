@@ -244,6 +244,14 @@ Debug switches in `interpreter.cpp`:
   `reclaim` any more. **This relies on no object holding a frame after its call** (no
   closures, no func/proc/class declared inside a body): closures will have to copy the frame
   or take it out of the stack.
+- **Integers are created only with `nuovoInt(v)`** (`basetypes.h`, `always_inline`): values
+  from `INT_PICCOLO_MIN` to `INT_PICCOLO_MAX` (-1..20) come from the table `theInteriPiccoli`,
+  filled once at start-up (static init in `basetypes.cpp`, before anything that may call
+  `nuovoInt`) and released in `releaseSysObjs`; any other value from `theIntRecycler`, then
+  `new intObj`. So an `intObj` is **immutable and shared**: never write `value` of an existing one
+  (only `nuovoInt` does, on an object fresh from the recycler). The only `new intObj` left are the
+  table itself, `theIntSonda` and the C++ references of `-t`. Anything locked at exit that
+  `releaseSysObjs` forgets makes `main` print the GC report on stdout even without `--gc`.
 - Parameter binding and `result :=` skip `adattaTipo` when the declared type cannot change any
   value: `makeProcOrFunc` computes `tipoAdattabile(tipo)` (does it adapt `theIntSonda`?) per
   parameter (`procParm::adattabili`) and for a func's result (`funcObj::risultatoAdattabile`,
