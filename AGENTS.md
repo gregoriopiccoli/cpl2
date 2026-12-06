@@ -532,9 +532,9 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 117 of the 132 defined pcodes are implemented in `makePCode()`. The remaining 15 fall through
+Only 124 of the 136 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `abstract`, `event`/`emitevent`, `try`/`catch`/`raise`,
+errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 `inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`class [T] ...` generics, `invariant`), so those fail at
@@ -555,7 +555,8 @@ for `post`**: there is no early exit from a body, so the compiler emits each `po
 written (`post_apri` records the start and emits a `LINE` of the post's line, `postChiudi` the end)
 and `contrattiChiudi()` (in the `funcdecl`/`procdecl` actions, before `ENDFUNC`/`ENDPROC`) moves the
 ranges to the end with `emit_rotate` (`spostaInFondo` keeps the other recorded ranges up to date).
-**A future `return` must jump to the posts** (a label before `ENDPROC`). `old.x` (`ref ::= OLD DOT
+This is correct for good: a body is left only at `ENDPROC`/`ENDFUNC` or by an exception, because
+`return`/`break` are excluded from the language by design. `old.x` (`ref ::= OLD DOT
 ID`, only while `parserState::inPost`, else `'old' can only be used in a post condition`) declares
 the hidden local `old.x` (a dot: the source cannot write it) and emits, the first time, `ANY_TYPE,
 <read x>, VAR_STORE old.x, POP` — read in the head, so it sees parameters (by reference too),
@@ -566,6 +567,42 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
 `COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
 levels. Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+
+Exceptions run (change eccezioni): `try <body> [catch (T e) <body>]... [finally <body>] end` (at least
+one `catch` or the `finally`, else `'try' needs a catch or a finally`), `raise(v)`, `raise(v, msg)` and,
+only inside a `catch`, bare `raise` (else `'raise' without a value outside a catch`; `raise` is now a
+reserved word). Any value can be raised; every exception in flight is an **`error`** (`erroreObj`:
+`valore` — `nullptr` for a runtime error —, `messaggio`, `modulo`, `riga`), carried in C++ by
+`eccezioneCpl` (a `std::exception` holding a `lockgc_ptr`). `error` is a predefined name in
+`theBuiltIn` whose value is the type `theErrorType` (a `baseType`); `print()` of an error is its
+message; methods `Value()` (`nil` for a runtime error), `Message()`, `Module()`, `Line()`
+(`NATIVE_METHODS(error)`). `raise(v)` takes the message from `print()` of `v`, the position from
+`prg->nome` and the first `LINE` back from `pc`; `raise(e)` with an `error` rethrows it unchanged.
+P-code: `TRY "Lc Lf"`, body, `ENDTRY Lf`, `LABEL Lc`, per catch `<T> CATCH "e Ln"`, body, `ENDCATCH
+Lf`, `LABEL Ln`, then `LABEL Lf`, `FINALLY`, the finally body (empty when absent), `ENDFINALLY`
+(pcodes 133-136, none in `pcodejump[]`). **`pcodeTry::exec` runs the body in a nested
+`interp::ciclo()` inside a C++ `try`**: an error from any call depth unwinds by itself to the right
+`TRY`, so `run()`, calls and `pcodejump[]` are untouched and code without `try` pays nothing
+(callgrind: same `Ir` per call on `fib(22)` and a method loop; only ~6.7k instructions at start-up).
+On an error it builds the `error` (`erroreDaEccezione`: an `eccezioneCpl`'s own, or a new one with
+`what()` and the position from `thePosizioneErrore`, which it then resets), truncates the stack to the
+`TRY`'s `sp`, restores `context`/`prg`, pushes the error and runs the catches in a second nested
+`ciclo()`; an error there replaces the first. `ENDTRY`/`ENDCATCH`/`FINALLY` only set `stop` (`FINALLY`
+is reached inside the nested loop only when no catch matched); the outer loop then resumes after
+`FINALLY` with the pending error or `nil` on top, and `ENDFINALLY` rethrows a pending error. The
+`finally` is emitted once: the only exits are falling out and exceptions (no `return`/`break`, by
+design). `CATCH` pops the type: `error` takes everything and binds the error; any other type takes the
+exception if the thrown value (the error itself for a runtime error) is in it with the `is` rules
+(`staIn`, `regolaIs`), so derived/conforming classes match. The variable is declared by the catch
+(`aggiungi`, no check) or, if already declared at that level, gets the new value **and type**
+(`contextObj::ridichiara`): a catch rerun in a loop or two catches with the same name never fail,
+and `e` stays visible after the block. `makeProcOrFunc` adds the `CATCH` name to the frame layout;
+the compiler declares it in the scope at the `catch`. Bare `raise` rethrows
+`interp::erroriCatch.back()` (the error of the innermost catch being run, pushed by `pcodeTry`).
+`main` prints an uncaught `eccezioneCpl` with its error's module and line (so a rethrown error keeps
+its origin), other exceptions as before. Not done: `catch (T e) with ...`, stack traces, building an
+`error` without raising it, `catch` without a variable. Fixtures: `test/eccezioni.cpl`,
+`test/eccezioni_err.cpl`.
 
 Variadic parameters run: `T a ...` collects the positional values beyond the regular parameters,
 in call order, into an array marked `array[T]`; `T d*` collects the named values that are not a
@@ -734,8 +771,9 @@ matches the direction (step 0 is an error), stores the start in `i` and leaves e
 stack. The loop is `LABEL Ltest`, `LOAD i`, `FOR_TEST Lend` (pops the value, jumps out once it is
 past the end in the step's direction), body, `FOR_NEXT i` (`i:=i+step`), `GOTO Ltest`, `LABEL Lend`,
 `POP`, `POP`. `i` is re-read every iteration, so assigning it in the body affects the loop; after the
-loop it holds the first value past the end. Errors throw `domain_error` (reported as below). Any
-future statement that leaves a loop early (`break`, `return`) must pop end and step itself.
+loop it holds the first value past the end. Errors throw `domain_error` (reported as below). A loop
+is left only by falling out of it or by an exception: `break` and `return` are **excluded from the
+language by design** and must never be added.
 
 `for each` runs on arrays, dicts and tuples (`for each v[,k] in x [with cond]`). The collection is
 evaluated once and `FOREACH_INIT` replaces it on the stack with an internal iterator;
@@ -747,8 +785,9 @@ rule as `for`) and register it in the iterator; the loop is `LABEL Ltest`, `FORE
 (`FOREACH_KEY` on a tuple is an error); dict keys are always `str` (the dict stores `print()` of
 the key) and the **dict visiting order is unspecified** — the hash map's. The dict's keys are copied
 when the loop starts, so keys added in the body are not visited while values are read at visit
-time; arrays are visited live by position. Any other value is a runtime error. A future
-`break`/`return` must pop the iterator too.
+time; arrays are visited live by position. Any other value is a runtime error. (No
+`break`/`return`, by design: the iterator is popped at `Lend` or dropped with the stack by an
+exception.)
 
 Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `for each` loop:
 `ARRAY 0` (the result), the collection, the same loop head, `[<cond> IF_FALSE Ltest]`, `<e>`,

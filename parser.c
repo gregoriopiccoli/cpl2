@@ -161,6 +161,7 @@ int getTokenCodeFromString(const char* token){
 		case 'r':
 		  if (strcmp(token,"repeat")==0) return TOK_REPEAT;
 		  if (strcmp(token,"result")==0) return TOK_RESULT;
+		  if (strcmp(token,"raise")==0) return TOK_RAISE;
 		  break;
 		case 's':
 		  if (strcmp(token,"str")==0) return TOK_STR;
@@ -529,6 +530,12 @@ typedef struct parserState {
 	int nInt,capInt;
 	char** oldNomi;     // i nomi nascosti "old.x" gia' salvati nel corpo corrente
 	int nOld,capOld;
+	// eccezioni: la pila dei try aperti (etichette, catch, posizione del try per la diagnostica)
+	struct bloccoTry {int lc,lf,ln,nCatch,finally,riga,colonna,byte;}* tries;
+	int nTry,capTry;
+	int inCatch;        // profondita' dei catch che si stanno leggendo (raise senza valore)
+	int tryRiga,tryColonna,tryByte;     // l'ultimo TRY
+	int raiseRiga,raiseColonna,raiseByte; // l'ultimo RAISE
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -562,6 +569,9 @@ void initParserState(parserState* s){
 	s->corpoAperto=0;s->inizioCorpo=0;s->inPost=0;s->inizioPost=0;
 	s->intervalli=NULL;s->nInt=0;s->capInt=0;
 	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
+	s->tries=NULL;s->nTry=0;s->capTry=0;s->inCatch=0;
+	s->tryRiga=s->tryColonna=s->tryByte=0;
+	s->raiseRiga=s->raiseColonna=s->raiseByte=0;
 	s->nPila=0;
 }
 
@@ -981,6 +991,95 @@ void contrattiChiudi(parserState* s){
 	s->testa=0;
 }
 
+// --- eccezioni: try/catch/finally e raise (vedi la change eccezioni, D1)
+//
+//   TRY "Lc Lf"  corpo  ENDTRY Lf  LABEL Lc
+//   [ tipo CATCH "e Ln"  corpo  ENDCATCH Lf  LABEL Ln ]...
+//   LABEL Lf  FINALLY  corpo del finally  ENDFINALLY
+//
+// Il finally si emette una volta sola: da un blocco si esce solo per caduta o per eccezione
+// (return e break sono esclusi dal linguaggio).
+static void emitDueParti(int pcode,const char* a,int b){
+	char* op=malloc(strlen(a)+16);
+	sprintf(op,"%s %d",a,b);
+	emit_s(pcode,op);
+	free(op);
+}
+
+void tryApri(parserState* s){
+	if (s->nTry==s->capTry){
+		s->capTry=s->capTry?s->capTry*2:8;
+		s->tries=realloc(s->tries,s->capTry*sizeof(*s->tries));
+	}
+	struct bloccoTry* t=&s->tries[s->nTry++];
+	t->lc=s->labelCnt++;
+	t->lf=s->labelCnt++;
+	t->ln=-1;
+	t->nCatch=0;
+	t->finally=0;
+	t->riga=s->tryRiga;t->colonna=s->tryColonna;t->byte=s->tryByte;
+	char lc[16];
+	sprintf(lc,"%d",t->lc);
+	emitDueParti(P_TRY,lc,t->lf);
+}
+
+// fine del corpo del try: uscita normale verso il finally, poi l'arrivo delle eccezioni
+void tryFineCorpo(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	emit_i(P_ENDTRY,t->lf);
+	emit_i(P_LABEL,t->lc);
+}
+
+// catch (T e): il tipo e' gia' emesso; e e' dichiarata dal catch (nello scope, e a runtime da CATCH)
+void catchApri(parserState* s,const char* nome){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	t->ln=s->labelCnt++;
+	t->nCatch++;
+	emitDueParti(P_CATCH,nome,t->ln);
+	if (scopePosizione(s,nome)<0) scopeDichiara(s,nome);
+	s->inCatch++;
+}
+
+void catchChiudi(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	emit_i(P_ENDCATCH,t->lf);
+	emit_i(P_LABEL,t->ln);
+	s->inCatch--;
+}
+
+// inizio del finally (c=1) o finally assente (c=0): qui arrivano tutte le uscite del blocco
+void finallyApri(parserState* s,int c){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	t->finally=c;
+	emit_i(P_LABEL,t->lf);
+	emit(P_FINALLY);
+}
+
+void tryChiudi(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[--s->nTry];
+	emit(P_ENDFINALLY);
+	if (t->nCatch==0 && !t->finally){
+		diagPos(t->riga,t->colonna,"'try' needs a catch or a finally\n");
+		mostraSeCorrente(s,t->riga,t->byte);
+		s->errors++;
+	}
+}
+
+// raise senza valore: rilancia l'eccezione del catch che si sta eseguendo, quindi solo dentro un catch
+void raiseNudo(parserState* s){
+	if (s->inCatch==0){
+		diagPos(s->raiseRiga,s->raiseColonna,"'raise' without a value outside a catch\n");
+		mostraSeCorrente(s,s->raiseRiga,s->raiseByte);
+		s->errors++;
+	}
+	emit_i(P_RAISE,0);
+}
+
 // l'azione %syntax_error della grammatica (definita dopo cpl2.c, vedi D3)
 void erroreSintassi(parserState* st,int major,const char* testo);
 
@@ -1355,6 +1454,8 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
 	if (codice==TOK_ID) {st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;}
 	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
+	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
+	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
 	testaCorpo(st,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo

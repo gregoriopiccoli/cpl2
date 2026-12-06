@@ -113,6 +113,42 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// --- eccezioni (change eccezioni): vedi pcodeTry::exec
+// TRY "Lc Lf": spinge un gestore con le posizioni delle etichette Lc (i catch) e Lf (il finally)
+class pcodeTry: public pcode {
+  int lc,lf;
+public:
+  explicit pcodeTry(const string& s){code=P_TRY;lc=atoi(s.c_str());size_t b=s.find(' ');lf=b==string::npos?-1:atoi(s.c_str()+b+1);value=lc;}
+  virtual string print() const override {return string(pcodetxt[code])+" "+to_string(lc)+" "+to_string(lf);}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// ENDTRY Lf / ENDCATCH Lf: uscita normale dal corpo o da un catch verso il finally
+class pcodeEndTry: public ipcode {
+public:
+  explicit pcodeEndTry(int v,int c):ipcode(v){code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeFinally: public pcode {
+public:
+  pcodeFinally(){code=P_FINALLY;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeEndFinally: public pcode {
+public:
+  pcodeEndFinally(){code=P_ENDFINALLY;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// RAISE n: 0 rilancia l'eccezione del catch in corso, 1 valore, 2 valore e messaggio
+class pcodeRaise: public ipcode {
+public:
+  explicit pcodeRaise(int v):ipcode(v){code=P_RAISE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoadResult: public pcode {
 public:
   pcodeLoadResult(){code=P_LOAD_RESULT;}
@@ -301,6 +337,13 @@ public:
 // nome del modulo letto/assegnato dal corpo di una func/proc: lo slot del modulo si usa solo se
 // equivale all'accesso per nome (contextObj::moduloPerPosizione); idVerificato ricorda l'ultimo
 // layout di frame verificato senza il nome
+// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos
+class pcodeCatch: public localpcode {
+public:
+  explicit pcodeCatch(const string& v):localpcode(v){code=P_CATCH;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoadModule: public localpcode {
   mutable long idVerificato=0;
 public:

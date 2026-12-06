@@ -126,6 +126,13 @@ pcode* makePCode(int c,const char* s){
 	case P_POST:return new pcodeAssert(atoi(s),P_POST);
 	case P_ASSUME:return new pcodeAssert(atoi(s),P_ASSUME);
 	case P_LOAD_RESULT:return new pcodeLoadResult();
+	case P_TRY:return new pcodeTry(s);
+	case P_ENDTRY:return new pcodeEndTry(atoi(s),P_ENDTRY);
+	case P_CATCH:return new pcodeCatch(s);
+	case P_ENDCATCH:return new pcodeEndTry(atoi(s),P_ENDCATCH);
+	case P_FINALLY:return new pcodeFinally();
+	case P_ENDFINALLY:return new pcodeEndFinally();
+	case P_RAISE:return new pcodeRaise(atoi(s));
 	case P_LE:return new pcodeLe();
 	case P_GE:return new pcodeGe();
 	case P_GT:return new pcodeGt();
@@ -305,6 +312,32 @@ lockgc_ptr<obj> theDateTimeType{new baseType("datetime")};
 lockgc_ptr<obj> theClockTimeType{new baseType("clocktime")};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
+
+lockgc_ptr<obj> theErrorType{new baseType("error")};
+
+// un'eccezione in volo o presa: il valore lanciato (nullptr per un errore a runtime), il messaggio
+// e dove e' nata. print() e' il messaggio; i metodi sono in NATIVE_METHODS(error)
+class erroreObj: public obj {
+public:
+  obj* valore;
+  string messaggio,modulo;
+  int riga;
+  erroreObj(obj* v,const string& m,const string& mod,int r):valore{v},messaggio{m},modulo{mod},riga{r}{}
+  virtual void trace(Tracer& t) override {if (valore) t(valore);}
+  virtual string print() const override {return messaggio;}
+  virtual const obj* tipoDi() const override {return theErrorType;}
+  virtual obj* load(int intern) override;
+  virtual void store(int,obj*) override {throw domain_error("error: i metodi non si assegnano");}
+  // il valore che vede un catch con un tipo diverso da error: quello lanciato, o l'error stesso
+  obj* valoreCatch() {return valore!=nullptr?valore:this;}
+};
+
+// l'eccezione C++ che porta un error: il lock lo tiene vivo mentre vola
+struct eccezioneCpl: public std::exception {
+  lockgc_ptr<erroreObj> errore;
+  explicit eccezioneCpl(erroreObj* e):errore{e}{}
+  virtual const char* what() const noexcept override {return errore->messaggio.c_str();}
+};
 
 const obj* intObj::tipoDi() const {return theIntType;}
 
@@ -1063,6 +1096,8 @@ public:
 	return pos;
   }
   obj* slot(int pos) const {return valori[pos];}
+  // valore e tipo nuovi per uno slot gia' dichiarato, senza check (la variabile di un catch)
+  void ridichiara(int pos, obj* tipo, obj* v) {valori[pos]=v;tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;}
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
@@ -1207,6 +1242,8 @@ public:
 };
 
 lockgc_ptr<builtInContainer> theBuiltIn{new builtInContainer};
+// error e' un nome predefinito il cui valore e' il tipo (catch (error e) e' LOAD error)
+static const int theErrorRegistrato=theBuiltIn->adx(theStringIntern.add("error"),theNil,theErrorType);
 
 // il costruttore di un contesto che non specifica qual è il suo contesto di base riceve builtin come punto finale della ricerca
 contextObj::contextObj():superlevel{theBuiltIn}{};
@@ -1418,6 +1455,9 @@ public:
   contextObj* context;
   pcodeProgram* prg;
   bool stop;
+  // gli error dei catch in esecuzione, dal piu' esterno: raise senza valore rilancia l'ultimo.
+  // Stanno anche sullo stack (sotto il corpo del catch), quindi il GC li vede
+  vector<erroreObj*> erroriCatch;
 public:
   //
   explicit interp(contextObj* c, pcodeProgram* p):context{c},prg{p},stack_gc{new gc_array_<obj>(stack)}{init();}
@@ -1724,6 +1764,7 @@ static const bool bi_metodi=false;
 #define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
 #define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
 #define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
+#define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -1892,6 +1933,12 @@ obj* dateObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["date"];
   cppFunc* f=cercaMetodo(t,intern);
   if (f==nullptr) throw domain_error("date: method '"+theStringIntern.get(intern)+"' not found");
+  return new metodoLegato(this,f);
+}
+obj* erroreObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["error"];
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f==nullptr) throw domain_error("error: method '"+theStringIntern.get(intern)+"' not found");
   return new metodoLegato(this,f);
 }
 void dateObj::store(int,obj*){
@@ -2390,6 +2437,28 @@ BUILTIN_FUNC(array_any, ToArray, ())
   for (obj* o:self->elementi()) r->append(o);
   return r;
 END_BUILTIN(ToArray)
+
+END_NATIVE_METHODS
+
+// --- i metodi di error: il valore lanciato (nil per un errore a runtime), messaggio e posizione
+
+NATIVE_METHODS(error)
+
+BUILTIN_FUNC(any, Value, ())
+  return self->valore!=nullptr?self->valore:theNil.get();
+END_BUILTIN(Value)
+
+BUILTIN_FUNC(str, Message, ())
+  RETURN_STR(self->messaggio);
+END_BUILTIN(Message)
+
+BUILTIN_FUNC(str, Module, ())
+  RETURN_STR(self->modulo);
+END_BUILTIN(Module)
+
+BUILTIN_FUNC(int, Line, ())
+  RETURN_INT(self->riga);
+END_BUILTIN(Line)
 
 END_NATIVE_METHODS
 
@@ -4225,6 +4294,130 @@ void pcodeAssert::exec(interp& interpreter) const {
   throw domain_error(string(nome)+(code==P_PRE||code==P_POST?" fallita":" fallito"));
 }
 
+// --- eccezioni: vedi il p-code in tryApri (parser.c)
+
+erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e);
+
+// Il corpo del try e i catch girano in un ciclo() annidato dentro un try C++: un errore, anche da
+// chiamate a qualsiasi profondita', risale da solo fino al TRY che lo deve prendere, e run() e le
+// chiamate non pagano niente. ENDTRY, ENDCATCH e FINALLY fermano il ciclo annidato; poi si
+// riprende nel ciclo di fuori dall'istruzione dopo FINALLY, con in cima l'eccezione in sospeso
+// (l'error) o nil, che ENDFINALLY rilancia.
+void pcodeTry::exec(interp& in) const {
+  int sp=in.sp;
+  contextObj* ctx=in.context;
+  pcodeProgram* prg=in.prg;
+  int posFinally=prg->getLabelPos(lf);
+  while ((*prg)[posFinally].getCode()!=P_FINALLY) posFinally++;   // dopo LABEL Lf (e i LINE)
+  in.pc++;
+  try {
+	in.ciclo();                                       // il corpo, fino a ENDTRY
+	in.stack.push_back(theNil);                       // nessuna eccezione in sospeso
+	in.sp++;
+  } catch (...) {
+	erroreObj* err=erroreDaEccezione(in,std::current_exception());
+	in.stack.resize(sp+1);                            // lo stack torna com'era al TRY
+	in.sp=sp;
+	in.stack.push_back(err);
+	in.sp++;
+	in.context=ctx;
+	in.prg=prg;
+	in.pc=prg->getLabelPos(lc);
+	struct guardiaCatch {                             // l'error del catch in corso, per raise nudo
+	  interp& i;
+	  guardiaCatch(interp& x,erroreObj* e):i{x}{i.erroriCatch.push_back(e);}
+	  ~guardiaCatch(){i.erroriCatch.pop_back();}
+	} gc{in,err};
+	try {
+	  in.ciclo();                                     // i catch, fino a ENDCATCH o a FINALLY (nessun catch adatto)
+	} catch (...) {
+	  erroreObj* err2=erroreDaEccezione(in,std::current_exception());
+	  in.stack.resize(sp+1);                          // l'eccezione nel catch sostituisce quella presa
+	  in.sp=sp;
+	  in.stack.push_back(err2);
+	  in.sp++;
+	  in.context=ctx;
+	  in.prg=prg;
+	}
+  }
+  in.pc=posFinally;                                   // il ciclo di fuori prosegue dopo FINALLY
+  in.stop=false;
+}
+
+// l'error di un'eccezione presa: quello portato da eccezioneCpl, o uno nuovo per un errore a
+// runtime, con la posizione registrata da una run() interna o quella dell'istruzione fallita
+erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e){
+  erroreObj* err=nullptr;
+  try {
+	std::rethrow_exception(e);
+  } catch (const eccezioneCpl& x) {
+	err=x.errore.get();
+  } catch (...) {
+	posizioneErrore p=thePosizioneErrore;
+	if (!p.presa) {p.prg=in.prg;p.pc=in.pc;}
+	string msg="unknown error";
+	try {std::rethrow_exception(e);} catch (const std::exception& x) {msg=x.what();} catch (...) {}
+	err=new erroreObj(nullptr,msg,p.prg!=nullptr?p.prg->nome:"",p.riga());
+  }
+  thePosizioneErrore=posizioneErrore{};                 // l'errore e' preso: la posizione non serve piu'
+  return err;
+}
+
+// ENDTRY: fine normale del corpo; ENDCATCH: fine di un catch, l'error preso non e' in sospeso
+void pcodeEndTry::exec(interp& in) const {
+  if (code==P_ENDCATCH) in.stack[in.sp]=theNil;
+  in.stop=true;
+}
+
+// raggiunto solo nei catch quando nessuno prende l'eccezione: l'error resta in sospeso
+void pcodeFinally::exec(interp& in) const {
+  in.stop=true;
+}
+
+void pcodeEndFinally::exec(interp& in) const {
+  obj* v=in.stack[in.sp];
+  in.stack.pop_back();
+  in.sp--;
+  if (v!=theNil) throw eccezioneCpl(static_cast<erroreObj*>(v));
+}
+
+// il tipo in cima si consuma; se il valore dell'eccezione ci sta (regole di is) il catch la
+// prende e lega la variabile, altrimenti si salta al catch seguente. L'error resta sullo stack.
+void pcodeCatch::exec(interp& in) const {
+  obj* tipo=in.stack[in.sp];
+  in.stack.pop_back();
+  in.sp--;
+  erroreObj* err=static_cast<erroreObj*>(in.stack[in.sp]);
+  obj* v=err;
+  if (tipo!=theErrorType) {
+	v=err->valoreCatch();
+	verifica c;
+	c.regolaIs=true;
+	c.intp=&in;
+	if (!staIn(tipo,v,c)) {in.pc=in.prg->getLabelPos(pos);return;}
+  }
+  int p=in.context->posizioneDi(value);
+  if (p>=0) in.context->ridichiara(p,tipo,v);         // il catch rieseguito o un altro catch con lo stesso nome
+  else in.context->aggiungi(value,tipo,v);
+}
+
+// raise(v[, m]): l'error nasce qui (modulo e riga del raise); raise(e) con un error lo rilancia
+// invariato; raise nudo rilancia l'error del catch piu' interno in corso
+void pcodeRaise::exec(interp& in) const {
+  if (value==0) {
+	if (in.erroriCatch.empty()) throw domain_error("raise: nessuna eccezione da rilanciare");
+	throw eccezioneCpl(in.erroriCatch.back());
+  }
+  obj* v=in.stack[in.sp-(value==2?1:0)];
+  if (value==1 && v->tipoDi()==theErrorType) throw eccezioneCpl(static_cast<erroreObj*>(v));
+  string msg=value==2?in.stack[in.sp]->print():v->print();
+  posizioneErrore p;
+  p.prg=in.prg;
+  p.pc=in.pc;
+  erroreObj* err=new erroreObj(v,msg,in.prg->nome,p.riga());   // v e' ancora sullo stack: il GC lo vede
+  throw eccezioneCpl(err);
+}
+
 // result letto nel corpo: il valore assegnato finora nel frame della func (nil se non ancora)
 void pcodeLoadResult::exec(interp& interpreter) const {
   interpreter.sp++;
@@ -5098,7 +5291,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   const pcode* pcd=&interpreter.prg->get(pc++);
   int c=pcd->getCode();
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
-	if (c==P_VAR || c==P_VAR_STORE) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due
+	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
 	pcd=&interpreter.prg->get(pc++);
 	c=pcd->getCode();
   }
@@ -5462,6 +5655,7 @@ void releaseSysObjs(){
   theDateType=nullptr;
   theDateTimeType=nullptr;
   theClockTimeType=nullptr;
+  theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
   theArrayAperto=nullptr;
@@ -5594,6 +5788,14 @@ int main(int argc, char** argv){
         else
           rc=benchPcd(percorso);
       }
+    } catch (const eccezioneCpl& e) {
+      // un'eccezione del programma non presa: la posizione e' quella del suo error (un error
+      // rilanciato conserva la riga d'origine)
+      cout.flush();
+      const erroreObj* err=e.errore.get();
+      if (!err->modulo.empty()) cerr << err->modulo << (err->riga>0?":"+to_string(err->riga):"") << ": ";
+      cerr << err->messaggio << endl;
+      rc=1;
     } catch (const std::exception& e) {
       cout.flush();
       cerr << thePosizioneErrore.prefisso() << e.what() << endl;

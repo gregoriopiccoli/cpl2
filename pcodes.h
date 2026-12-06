@@ -154,7 +154,11 @@
 #define P_STORE_REF_LOCAL 130 // scrive attraverso il parametro per referenza locale: operando "<nome> <pos>"
 #define P_PARM_REF_DEFAULT 131 // parametro per referenza con default (T@ x := espr): operando "<nome>", come PARM_DEFAULT
 #define P_ASSUME     132 // assume <cond> [: <msg>]: operando 1 o 2, controllato come ASSERT
+#define P_ENDTRY     133 // fine normale del corpo di un try: spinge nil e salta al finally (operando: Lf)
+#define P_ENDCATCH   134 // fine di un catch: toglie l'eccezione, spinge nil e salta al finally (operando: Lf)
+#define P_FINALLY    135 // inizio del finally: toglie il gestore, in cima resta l'eccezione in sospeso o nil
+#define P_ENDFINALLY 136 // fine del finally: toglie il valore in sospeso e, se non e' nil, lo rilancia
 
-#define MAX_PCODE    132  // ultimo codice usato da un pcode
+#define MAX_PCODE    136  // ultimo codice usato da un pcode
 
 // --- unused: 

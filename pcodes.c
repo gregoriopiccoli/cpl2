@@ -196,6 +196,10 @@ int initpcodetxt(){
     pcodetxt[P_STORE_REF_LOCAL]=(char*)"STORE_REF_LOCAL"; //130
     pcodetxt[P_PARM_REF_DEFAULT]=(char*)"PARM_REF_DEFAULT"; //131
     pcodetxt[P_ASSUME]=(char*)"ASSUME"; //132
+    pcodetxt[P_ENDTRY]=(char*)"ENDTRY"; //133
+    pcodetxt[P_ENDCATCH]=(char*)"ENDCATCH"; //134
+    pcodetxt[P_FINALLY]=(char*)"FINALLY"; //135
+    pcodetxt[P_ENDFINALLY]=(char*)"ENDFINALLY"; //136
     
     return 1;
 }

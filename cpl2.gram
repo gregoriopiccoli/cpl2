@@ -331,18 +331,23 @@ repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P
 
 // --- try/catch statement ---
 
-try_catch_stm ::=  trystart stm_list catch_list finally END.
+// TRY "Lc Lf", corpo, ENDTRY Lf, LABEL Lc, i catch (tipo, CATCH "e Ln", corpo, ENDCATCH Lf,
+// LABEL Ln), LABEL Lf, FINALLY, corpo del finally (anche vuoto), ENDFINALLY: vedi tryApri e seguenti
+try_catch_stm ::= try_corpo catch_list finally_part END.  {tryChiudi(sState);}
 
-trystart ::= TRY EOL.                             {emit(P_TRY);}
+try_corpo ::= trystart stm_list.                  {tryFineCorpo(sState);}
+trystart ::= TRY EOL.                             {tryApri(sState);}
 catch_list ::= .
 catch_list ::= catch_list catch_catch.
-catch_catch ::= CATCH LPAR type ID(value) RPAR EOL stm_list. {emit_s(P_COMMENT,"da fare catch ...");dispose(&value);}
-finally ::= .
-finally ::= FINALLY EOL stm_list.
+catch_catch ::= catch_apri stm_list.              {catchChiudi(sState);}
+catch_apri ::= CATCH LPAR type ID(value) RPAR EOL. {catchApri(sState,value);dispose(&value);}
+finally_part ::= .                                {finallyApri(sState,0);}
+finally_part ::= finally_apri stm_list.
+finally_apri ::= FINALLY EOL.                     {finallyApri(sState,1);}
 
-raise_stm ::= RAISE.                              {emit_i(P_RAISE,0);}
+raise_stm ::= RAISE.                              {raiseNudo(sState);}
 raise_stm ::= RAISE LPAR expr RPAR.               {emit_i(P_RAISE,1);}
-raise_stm ::= RAISE LPAR expr COMMA RPAR.         {emit_i(P_RAISE,2);}
+raise_stm ::= RAISE LPAR expr COMMA expr RPAR.    {emit_i(P_RAISE,2);}  // valore e messaggio
 
 // --- print statement ---
 

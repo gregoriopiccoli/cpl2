@@ -1,0 +1,28 @@
+-- eccezioni non prese: si compila soltanto (runtest non lo esegue). Verifica a mano, una riga
+-- per volta togliendo il commento, con ./interpreter -c test/eccezioni_err.pcd (stderr, exit 1):
+--   raise("guasto")                       -> eccezioni_err:<riga>: guasto
+--   raise(404, "non trovato")             -> eccezioni_err:<riga>: non trovato
+--   ? 1 div 0                             -> eccezioni_err:<riga>: divisione intera per zero
+--   proc p() ... raise ... end            -> la riga del raise dentro p, non quella della chiamata
+--   catch che non prende: try raise(3) catch (str s) ... finally ? "f" end
+--                                         -> stampa f, poi eccezioni_err:<riga del raise>: 3
+--   rilancio: try ? 1 div 0 catch (error e) raise end
+--                                         -> la riga di 1 div 0 (l'error conserva la posizione)
+-- Errori di compilazione (in un file a parte):
+--   try / ? 1 / end                       -> 'try' needs a catch or a finally
+--   raise fuori da un catch               -> 'raise' without a value outside a catch
+proc p()
+  try
+    ? 1 div 0
+  catch (error e)
+    raise
+  end
+end
+try
+  raise(3)
+catch (str s)
+  ? s
+finally
+  ? "f"
+end
+p()
