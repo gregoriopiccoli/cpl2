@@ -1417,6 +1417,12 @@ string sys::modulePathFor(const string& name, const string& baseDir) const {
 
 // dove e' avvenuto l'errore a runtime: la registra il run() piu' interno attraversato
 // dall'eccezione (il primo, gli altri la trovano presa); main la usa per il messaggio
+// la condizione di if, elseif, while, until o di un with non e' un bool (IF_FALSE): fuori linea,
+// cosi' in ciclo() il ramo d'errore e' una sola chiamata
+[[noreturn]] __attribute__((noinline,cold)) static void condizioneNonBool(const obj* v){
+  throw domain_error("la condizione non e' un bool: "+v->print());
+}
+
 struct posizioneErrore {
   const pcodeProgram* prg=nullptr;
   int pc=0;
@@ -1551,7 +1557,7 @@ public:
       p_goto:pc=prg->getLabelPos(ppp.getIntValue());goto endpcode;
       p_if_false:{
 		const obj* v=stack[sp--];stack.pop_back();
-		if (v!=theTrue && v!= theFalse) throw out_of_range("if with a non boolean expression");
+		if (v!=theTrue && v!= theFalse) condizioneNonBool(v);
         if (v==theFalse) pc=prg->getLabelPos(ppp.getIntValue());
 	    }
         goto endpcode;
@@ -4889,7 +4895,7 @@ void pcodeEndFunc::exec(interp& interpreter) const {
 
 void pcodeIfFalse::exec(interp& interpreter) const {
   const obj* v=interpreter.stack[interpreter.sp];
-  if (v!=theTrue && v!= theFalse) throw out_of_range("if with a non boolean expression");
+  if (v!=theTrue && v!= theFalse) condizioneNonBool(v);
   interpreter.sp--;
   interpreter.stack.pop_back();
   if (v==theFalse) interpreter.pc=interpreter.prg->getLabelPos(value);

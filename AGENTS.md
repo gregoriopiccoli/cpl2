@@ -225,9 +225,16 @@ innermost `interp::run()` the exception crosses (`try` around `ciclo()`, the `no
 a `try` inside the loop made `fib(32)` ~2.5% slower), in `thePosizioneErrore` (first one wins):
 `prg`+`pc` of the failing instruction, line = first `LINE` going back from `pc`, module =
 `pcodeProgram::nome` (set by `sys::loadModule`). So an error in a body reports the line in the
-body, a parameter-binding error the line of the call (the call guard has already restored the
-caller's `pc`), an error after a call returns the caller's line — that is why
-`currentSourceLine` is not used.
+body, a parameter-binding error (incompatible value, unknown or repeated parameter, too many) the
+line of the call (the call guard has already restored the caller's `pc`), an error **inside a
+default expression** the line of the default and the declaring module (`valutaDefault` runs it in
+a nested `run()` on the declaring `prg`, like a body), an error after a call returns the caller's
+line — that is why `currentSourceLine` is not used. The compiler emits a line's `LINE` **after
+passing its first token** to lemon (`parse()` in `parser.c`): a rule ending with `EOL` is reduced
+only when lemon sees the next line's first token, so its p-code (`IF_FALSE` of `if`/`elseif`/
+`while`/`with`, `FOR_TEST`, `CATCH`) lands under its own line; lines without tokens emit no `LINE`.
+A condition that is not a bool is `la condizione non e' un bool: <value>` for every construct
+(`condizioneNonBool`, out of line).
 
 Debug switches in `interpreter.cpp`:
 - `#define PRINT_PCODE_EXECUTION` — per-instruction `pc / sp / obj` trace. Start here.
@@ -601,8 +608,7 @@ catch rerun in a loop or two catches with the same name never fail; a name decla
 (`var`, parameter, import...) is left alone and `CATCH` throws `name already in context`. `e` stays
 visible after the block, and a later `var e` at the same level is `name already in context`.
 `makeProcOrFunc` adds `e` and then `catch.e` to the frame layout; the compiler (`catchApri`)
-declares both in the scope in the same order, and emits a `LINE` of the catch's line before `CATCH`
-(the action is reduced after the next line's `LINE`), so its error cites the catch. Bare `raise` rethrows
+declares both in the scope in the same order. Bare `raise` rethrows
 `interp::erroriCatch.back()` (the error of the innermost catch being run, pushed by `pcodeTry`).
 `main` prints an uncaught `eccezioneCpl` with its error's module and line (so a rethrown error keeps
 its origin), other exceptions as before. Not done: `catch (T e) with ...`, stack traces, building an

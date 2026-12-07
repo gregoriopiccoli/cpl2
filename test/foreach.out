@@ -71,4 +71,4 @@ chiamata
 188: for each su un valore non iterabile: abc
 197: j: la variabile del for each deve essere dichiarata nel contesto corrente
 207: k: la variabile del for each deve essere dichiarata nel contesto corrente
-220: if with a non boolean expression
+219: la condizione non e' un bool: 1

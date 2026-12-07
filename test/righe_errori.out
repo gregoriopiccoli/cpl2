@@ -1,0 +1,12 @@
+17: la condizione non e' un bool: 1
+28: la condizione non e' un bool: nil
+37: la condizione non e' un bool: 1
+corpo
+48: la condizione non e' un bool: s
+55: la condizione non e' un bool: 1
+64: la condizione non e' un bool: 1
+72: la variabile del for deve essere int
+83: name already in context
+7: divisione intera per zero
+11: divisione intera per zero
+105: too many parameters calling ... 

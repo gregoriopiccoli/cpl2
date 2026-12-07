@@ -536,7 +536,6 @@ typedef struct parserState {
 	int inCatch;        // profondita' dei catch che si stanno leggendo (raise senza valore)
 	int tryRiga,tryColonna,tryByte;     // l'ultimo TRY
 	int raiseRiga,raiseColonna,raiseByte; // l'ultimo RAISE
-	int catchRiga;      // l'ultimo CATCH
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -573,7 +572,6 @@ void initParserState(parserState* s){
 	s->tries=NULL;s->nTry=0;s->capTry=0;s->inCatch=0;
 	s->tryRiga=s->tryColonna=s->tryByte=0;
 	s->raiseRiga=s->raiseColonna=s->raiseByte=0;
-	s->catchRiga=0;
 	s->nPila=0;
 }
 
@@ -1039,12 +1037,7 @@ void catchApri(parserState* s,const char* nome){
 	struct bloccoTry* t=&s->tries[s->nTry-1];
 	t->ln=s->labelCnt++;
 	t->nCatch++;
-	// l'azione si riduce dopo il primo token della riga seguente, gia' preceduto dal suo LINE: un
-	// errore di CATCH (name already in context) deve citare la riga del catch
-	int altraRiga=s->catchRiga!=s->lineNo;
-	if (altraRiga) emit_line(s->catchRiga,"");
 	emitDueParti(P_CATCH,nome,t->ln);
-	if (altraRiga) emit_line(s->lineNo,s->rigaTesto);
 	// e e il nome nascosto catch.e (il punto: il sorgente non lo puo' scrivere), che a runtime dice
 	// che lo slot e' di un catch; stesso ordine del layout costruito da makeProcOrFunc
 	if (scopePosizione(s,nome)<0) {
@@ -1470,7 +1463,6 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_ID) {st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;}
 	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
 	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
-	if (codice==TOK_CATCH) st->catchRiga=riga;
 	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
 	testaCorpo(st,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
@@ -1517,7 +1509,9 @@ int parse(FILE* f){
 	  s.lineNo++;
 	  sState.lineNo++;
 	  strcpy(sState.rigaTesto,line);       // la riga resta mostrabile anche dopo la prossima fgets
-	  emit_line(s.lineNo,line);
+	  // il LINE si emette dopo il primo token della riga: lemon riduce una regola che finisce con EOL
+	  // solo vedendo il token dopo, e quelle riduzioni emettono il codice della riga precedente
+	  int primoToken=1;
 	  // inizializza la linea
       initScannerLine(&s,line);
       s.base=line;
@@ -1527,6 +1521,7 @@ int parse(FILE* f){
 		  char* sss=malloc(strlen(sToken)+1);strcpy(sss,sToken);sToken=sss;
 	    }
 	    passaToken(pParser,&sState,&s,hTokenId,sToken,s.lineNo,s.inizio);
+	    if (primoToken) {emit_line(s.lineNo,line);primoToken=0;}
       }
       //terminata la linea, deve passare alla prossima
       if (s.nPar==0) // il fine linea è sospeso quando ci sono parentesi aperte

@@ -1,0 +1,109 @@
+-- le righe degli errori a runtime (change righe-degli-errori): ogni caso stampa la riga e il
+-- messaggio dell'errore preso. La riga attesa e' quella del costrutto, non quella del corpo che lo
+-- segue: il compilatore emette il LINE di una riga dopo il suo primo token.
+var int x := 1
+var int v
+var array[int] a := [1]
+proc p(int k := 1 div 0)
+  ? "p"
+end
+proc pm(int b,
+        int k := 1 div 0,
+        int c := 3)
+  ? "pm"
+end
+-- if
+try
+  if 1
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- elseif
+try
+  if x = 2
+    ? "no"
+  elseif nil
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- while
+try
+  while 1
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- until
+try
+  repeat
+    ? "corpo"
+  until "s"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- for each con with
+try
+  for each v in a with v
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- comprensione con with
+try
+  ? [v for each v in a with v]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- for con una variabile float
+var float f
+try
+  for f:=1 to 3
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- catch su una var
+try
+  try
+    raise(1)
+  catch (int x)
+    ? "corpo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- errore nel default: la riga del default, non quella della chiamata
+try
+  p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pm(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- errore di binding: la riga della chiamata
+try
+  p(1, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
