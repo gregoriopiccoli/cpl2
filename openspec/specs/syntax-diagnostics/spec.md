@@ -2,7 +2,10 @@
 
 ## Purpose
 
-TBD - created by archiving change diagnostica-sintassi. Update Purpose after archive.
+Fissa come il compilatore riporta un errore di sintassi: la posizione del token che il parser non
+accetta, la riga del sorgente con il segno sotto la colonna, il token trovato e quelli attesi
+descritti a parole, e le note e i suggerimenti che aiutano a trovare la causa (parentesi e blocchi
+rimasti aperti, `:=` al posto di `=`, parole riservate usate come nomi).
 
 ## Requirements
 
