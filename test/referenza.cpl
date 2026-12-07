@@ -63,7 +63,7 @@ ap(@arr)
 
 -- uso del valore: metodi e indici sulla variabile del chiamante
 proc agg(array[int]@ a)
-  a.Append(a.Len())
+  a.Append(a.Len)
   a[0] := 7
 end
 agg(@arr)

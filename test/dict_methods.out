@@ -17,18 +17,19 @@ nil
 0
 2
 [p,q]
-<func int dict.Len() -- built-in>
+2
+<func int dict.get_Len() -- built-in>
 <func bool dict.Has(any! key) -- built-in>
 <func any dict.Get(any! key, any fallback) -- built-in>
 <func any dict.Remove(any! key) -- built-in>
 <func array[str] dict.Keys() -- built-in>
 <func array[any] dict.Values() -- built-in>
 <proc dict.Clear() -- built-in>
-67: Remove: z: key not found in dict
-73: Has: key: il valore nil non e' compatibile con il tipo any!
-79: Get: key: il valore nil non e' compatibile con il tipo any!
-85: dict: method 'Pippo' not found
-91: dict: i metodi non si assegnano
-97: too many parameters calling Keys
-103: tuple: method 'Append' not found
-109: tuple: i metodi non si assegnano
+68: Remove: z: key not found in dict
+74: Has: key: il valore nil non e' compatibile con il tipo any!
+80: Get: key: il valore nil non e' compatibile con il tipo any!
+86: dict: method 'Pippo' not found
+92: dict: Len e' in sola lettura
+98: too many parameters calling Keys
+104: tuple: method 'Append' not found
+110: tuple: Len e' in sola lettura

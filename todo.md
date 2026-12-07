@@ -1,5 +1,9 @@
 DA FARE: (26)
 
+28. le altre proprieta' dei built-in come accessori get_X (Year, Month, Day, DayOfWeek, DayOfYear,
+    IsLeapYear, DaysInMonth, Hour, Minute, Second, Millisecond, Date, Time, Value, Message,
+    Module, Line); un messaggio piu' chiaro di "call (with interpreter) not implemented" quando
+    si chiama un valore non chiamabile (es. s.Len())
 27. accessori get_X/set_X anche sul nome nudo X nei metodi (ora solo o.X e this.X), e una coppia
     get/set che soddisfa un campo di un'interfaccia <a> (purelexical.cpl 1347)
 26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe

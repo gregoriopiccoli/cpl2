@@ -14,17 +14,18 @@
 nil
 3
 2
-<func int array.Len() -- built-in>
+0
+<func int array.get_Len() -- built-in>
 <proc array.Append(any value) -- built-in>
 <proc array.Insert(int! index, any value) -- built-in>
 <func any array.Remove(int! index) -- built-in>
-64: Insert: index fuori dai limiti
-70: Insert: index fuori dai limiti
-76: Remove: index fuori dai limiti
-82: Remove: index fuori dai limiti
-88: Remove: index fuori dai limiti
-94: array: method 'Pippo' not found
-100: array: i metodi non si assegnano
-106: too many parameters calling Append
-112: Insert: index: il valore a non e' compatibile con il tipo int!
-118: Remove: index: il valore nil non e' compatibile con il tipo int!
+65: Insert: index fuori dai limiti
+71: Insert: index fuori dai limiti
+77: Remove: index fuori dai limiti
+83: Remove: index fuori dai limiti
+89: Remove: index fuori dai limiti
+95: array: method 'Pippo' not found
+101: array: Len e' in sola lettura
+107: too many parameters calling Append
+113: Insert: index: il valore a non e' compatibile con il tipo int!
+119: Remove: index: il valore nil non e' compatibile con il tipo int!

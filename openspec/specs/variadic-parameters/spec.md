@@ -18,11 +18,11 @@ o `nil` come prima.
 - **THEN** stampa `[1,2,3]`
 
 #### Scenario: nessun valore in più
-- **WHEN** il programma dichiara `proc pb(int x, int a ...)` che stampa `x`, `a.Len()` e `is(a, array[int])`, e chiama `pb(5)`
+- **WHEN** il programma dichiara `proc pb(int x, int a ...)` che stampa `x`, `a.Len` e `is(a, array[int])`, e chiama `pb(5)`
 - **THEN** stampa `5`, `0` e `true`
 
 #### Scenario: regolari con default
-- **WHEN** il programma dichiara `proc pc(int x, int y:=7, int a ...)` che stampa `x`, `y`, `a.Len()`, e chiama `pc(1)` e poi `pc(1,2,3,4)`
+- **WHEN** il programma dichiara `proc pc(int x, int y:=7, int a ...)` che stampa `x`, `y`, `a.Len`, e chiama `pc(1)` e poi `pc(1,2,3,4)`
 - **THEN** la prima chiamata stampa `1`, `7`, `0` e la seconda `1`, `2`, `2`
 
 ### Requirement: Il variadico nominato raccoglie i nomi non dichiarati
@@ -45,7 +45,7 @@ passato come valore. Senza nomi non dichiarati `nome` SHALL essere un dict vuoto
 - **THEN** stampa `3` e `[]`
 
 #### Scenario: tutti i tipi di parametro insieme
-- **WHEN** il programma dichiara `proc pf(int i, str s, any a ..., any d*)` che stampa `i`, `s`, `a.Len()` e `d.Keys()`, e chiama `pf(1, "x", 2, 3, z:=4)`
+- **WHEN** il programma dichiara `proc pf(int i, str s, any a ..., any d*)` che stampa `i`, `s`, `a.Len` e `d.Keys()`, e chiama `pf(1, "x", 2, 3, z:=4)`
 - **THEN** stampa `1`, `x`, `2` e `[z]`
 
 ### Requirement: Gli elementi seguono le regole dei contenitori tipizzati

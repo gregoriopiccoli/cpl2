@@ -10,7 +10,7 @@
 var dict[int] d := {"b":2,"c":3,"a":1}
 
 -- Len, Has, chiave non stringa
-? d.Len()
+? d.Len
 ? d.Has("a")
 ? d.Has("z")
 var dict[int] e := {}
@@ -22,7 +22,7 @@ e[1] := 5
 ? d.Get("a", 0)
 ? d.Get("z", 0)
 ? d.Get("z")
-? d.Len()
+? d.Len
 
 -- Keys e Values ordinati, copie indipendenti
 ? d.Keys()
@@ -33,7 +33,7 @@ n[10] := 2
 ? n.Keys()
 var array[str] k := d.Keys()
 k.Append("z")
-? d.Len()
+? d.Len
 
 -- Remove restituisce il valore
 ? d.Remove("a")
@@ -48,12 +48,13 @@ for each v in f
   f.Clear()
 end
 ? visite
-? f.Len()
+? f.Len
 
 -- letterale come ricevente, le firme
-? {"a":1,"b":2}.Len()
+? {"a":1,"b":2}.Len
 ? {"q":1,"p":2}.Keys()
 ? d.Len
+? d.get_Len
 ? d.Has
 ? d.Get
 ? d.Remove

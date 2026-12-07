@@ -10,9 +10,9 @@
 
 -- Len
 var array[int] a := [1,2,3]
-? a.Len()
+? a.Len
 var array[int] e := []
-? e.Len()
+? e.Len
 
 -- Append, anche nil e un valore di altro tipo; l'array e' condiviso
 var array[int] b := [1,2]
@@ -25,7 +25,7 @@ var array[str] s := ["a"]
 s.Append("b")
 s.Append(nil)
 ? s
-? s.Len()
+? s.Len
 var any x := [1]                             -- aperto: nessun tipo degli elementi
 x.Append("x")
 ? x
@@ -42,18 +42,19 @@ var array[int] r := [1,2,3]
 ? r.Remove(1)
 ? r
 ? r.Remove(0) + r.Remove(0)
-? r.Len()
+? r.Len
 
 -- parametri per nome, risultato nil di Append, letterale come ricevente
 var array[int] n := [1]
 n.Insert(value:=0, index:=0)
 ? n
 ? n.Append(2)
-? [1,2,3].Len()
-? ["a","bb"].Remove(1).Len()
+? [1,2,3].Len
+? ["a","bb"].Remove(1).Len
 
--- le firme
+-- le firme (Len e' l'accessore di get_Len)
 ? e.Len
+? e.get_Len
 ? e.Append
 ? e.Insert
 ? e.Remove

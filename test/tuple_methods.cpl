@@ -7,13 +7,14 @@
 */
 
 var tuple[int,str] t := |1,"a"|
-? t.Len()
+? t.Len
 ? t.ToArray()
 var array[any] a := t.ToArray()
 a.Append(2)
 ? t
 ? a
-? |1,2,3|.Len()
+? |1,2,3|.Len
 ? |"x",nil|.ToArray()
 ? t.Len
+? t.get_Len
 ? t.ToArray

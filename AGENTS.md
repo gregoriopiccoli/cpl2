@@ -541,8 +541,8 @@ The type check (`--typecheck`), the int -> float promotion and `is` share one mo
   container to copy (`array[array[int]]([1])` has one element, itself marked). An array alias is
   called like any value (`type array[int] ia` then `ia(1,2)`); a dict alias is not, because
   `k:v` is not call syntax (`di("a",1)` works but is not the documented form). The constructor
-  is a `fact`, not a `ref`: `array[int](1).Len()` and `dict[int]("a":1)["a"]` are syntax
-  errors, `(array[int](4,5)).Len()` works. Fixture: `test/typed_ctor.cpl`.
+  is a `fact`, not a `ref`: `array[int](1).Len` and `dict[int]("a":1)["a"]` are syntax
+  errors, `(array[int](4,5)).Len` works. Fixture: `test/typed_ctor.cpl`.
 - Signatures: one class, `firmaType` (it replaced `procType`/`funcType`), is both the type written
   in the source (`(int, str)`, `(int: int x)`) and the type of a value: `makeProcOrFunc` builds one
   per proc/func (names, types, `haDefault` from `getDefaultExp`, result), stores it in
@@ -1068,10 +1068,23 @@ the built-ins (bare method name: `Left: count negativo`); it prints as the metho
 `<func str str.Left(int! count) -- built-in>`, and is a value (`var any f := s.Left`). One
 allocation per method call: a `CALLX` pcode could avoid it if it ever shows in a profile.
 Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: i metodi non si assegnano`; a
-type with no methods (int, ...) keeps `load not implemented`.
+type with no methods (int, ...) keeps `load not implemented`. Every `<tipo>Obj::load`/`store` of a
+type with methods goes through `caricaNativo`/`assegnaNativo`.
+
+**Built-in accessors** (change len-accessore), the rule of class accessors applied to built-ins:
+a built-in method named `get_<X>` with no parameters makes `v.X` run it at once
+(`eseguiAccessore`, `noinline`, on the stack of `interpCorrente` like `instanceObj::slice`,
+no `metodoLegato` allocated). `cercaMetodo` fills `tabellaMetodi::accessori` (X -> `cppFunc`)
+when it builds the table; `caricaNativo` tries the method `X` first, then the accessor, then the
+error, so other methods cost the same. `v.X := ...` on an accessor is `<tipo>: X e' in sola
+lettura`. `get_X` stays a method (`s.get_Len()`, printed `<func int str.get_Len() -- built-in>`;
+the protocol's messages name it `get_Len`, the body's own messages still say `Len:`). The only
+accessor so far is `Len` of `str`/`array`/`dict`/`tuple`: `s.Len`, not `s.Len()` (that calls an
+int: `call (with interpreter) not implemented`). Measured: a loop on `a.Len` ~20% fewer `Ir` than
+it took with `a.Len()`. Other properties (`Year`, `Hour`, `Message`, ...) are still methods.
 
 The methods of `str` are `Left(count)`, `Right(count)`, `Substr(start, int count)` (count
-absent or `nil`: to the end), `Len()`, `Upper()`, `Lower()`, `Trim()`, `At(find,
+absent or `nil`: to the end), `Len` (accessor), `Upper()`, `Lower()`, `Trim()`, `At(find,
 occurrence:=1)`, `RAt(...)`. They count **UTF-8 characters**, 0-based, with a hand-written
 decoder (`utf8Carattere`/`utf8Conta`/`utf8Offset`, no locale, no `wchar_t`): an invalid string
 (receiver or `find`, also for the free `At`/`RAt`) is `<name>: stringa UTF-8 non valida`. A count
@@ -1085,13 +1098,13 @@ expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alo
 `test/str_methods_err.cpl`.
 
 The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
-`Len()`, `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
-`0..Len()`) and `Remove(int! index)` (func `any`: returns the removed element; index
-`0..Len()-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
+`Len` (accessor), `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
+`0..Len`) and `Remove(int! index)` (func `any`: returns the removed element; index
+`0..Len-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
 passed is `nil`, so `a.Append()` appends `nil`. On a marked array `Append`/`Insert` adapt and, under
 `--typecheck`, check the element like `a[i] := x` (see "Type model"); an open array takes anything.
 Arrays are visited live by `for each`, so an `Append` in the body lengthens the
-loop. `[1,2,3].Len()` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
+loop. `[1,2,3].Len` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
 and **tuples** check the index (`indiceValido()`): valid from 0 to size-1, otherwise
 `array: index <i> fuori dai limiti` (`tuple: ...`), a normal runtime error; writing past the end
 does not grow the array (use `Append`). Fixtures: `test/index_bounds.cpl`,
@@ -1100,16 +1113,16 @@ gained the parameter kind `P_ANY(name)` (cpl2 type `any`, C++ `obj*`, accepts `n
 result type `any` (`BUILTIN_FUNC(any, ...)`, `BI_RIT_any`). Fixtures: `test/array_methods.cpl`,
 `test/array_methods_err.cpl`.
 
-The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len()`, `Has(key)`,
+The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len` (accessor), `Has(key)`,
 `Get(key, fallback)` (the value, or `fallback`/`nil` when the key is absent, no error),
 `Remove(key)` (returns the value; absent key: `Remove: <k>: key not found in dict`), `Keys()`
 (`array[str]`, marked, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
 before `"9"`), `Values()` (`array[any]`, marked, in `Keys()` order) and `Clear()`. The key goes through
 `print()` as in `d[k]`. The parameter is `fallback`, not `default`: the macros turn each
 parameter name into a C++ variable and `default` is reserved. `for each` on a dict keeps the
-hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len()` and
-`ToArray()` (`array[any]`, a copy); nothing changes a tuple's length. `{"a":1}.Len()` and
-`|1,2|.Len()` work (`ref ::= dict_const DOT ID`, `ref ::= tuple_const DOT ID`). For these the
+hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len` (accessor) and
+`ToArray()` (`array[any]`, a copy); nothing changes a tuple's length. `{"a":1}.Len` and
+`|1,2|.Len` work (`ref ::= dict_const DOT ID`, `ref ::= tuple_const DOT ID`). For these the
 macros gained `P_NOTANY(name)` (any value but `nil`) and the result types `array_any`/
 `array_str` (`BUILTIN_FUNC(array_str, Keys, ())`: there is no bare `array` type in cpl2).
 Fixtures: `test/dict_methods.cpl`, `test/tuple_methods.cpl`, `test/dict_methods_err.cpl`.

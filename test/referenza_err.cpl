@@ -14,4 +14,4 @@ p(v)
 -- errori di sintassi: @ e' ammesso solo come argomento di una chiamata
 -- @v := 1
 -- var any r := @v
--- ? @v.Len()
+-- ? @v.Len

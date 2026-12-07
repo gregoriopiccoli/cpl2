@@ -53,7 +53,7 @@ raddoppia(@v)
 
 -- old: un contenitore e' il valore, non una copia del contenuto
 proc aggiungi(array[int]@ a)
-  post a.Len()=old.a.Len()
+  post a.Len=old.a.Len
   a.Append(1)
 end
 var array[int] arr := [1]

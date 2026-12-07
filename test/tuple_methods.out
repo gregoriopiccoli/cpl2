@@ -4,5 +4,6 @@
 [1,a,2]
 3
 [x,nil]
-<func int tuple.Len() -- built-in>
+2
+<func int tuple.get_Len() -- built-in>
 <func array[any] tuple.ToArray() -- built-in>

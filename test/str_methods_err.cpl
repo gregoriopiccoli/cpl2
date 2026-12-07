@@ -7,7 +7,7 @@
    Atteso: su stderr  str_methods_err:15: str: method 'Pippo' not found  ed exit 1.
    Una stringa UTF-8 non valida non si scrive in un sorgente leggibile: il caso
    "<metodo>: stringa UTF-8 non valida" si prova a mano con un byte \xff inserito,
-   per esempio  printf 'var str s := "ab\xffc"\n? s.Len()\n'  (Len: stringa UTF-8 non valida).
+   per esempio  printf 'var str s := "ab\xffc"\n? s.Len\n'  (Len: stringa UTF-8 non valida).
 
 */
 

@@ -43,17 +43,21 @@ CASA
 <func str str.Substr(int! start, int count) -- built-in>
 <func int str.At(str! find, int! occurrence:=1) -- built-in>
 6
-79: str: method 'Pippo' not found
-85: str: i metodi non si assegnano
-91: load not implemented
-97: Left: count: il valore nil non e' compatibile con il tipo int!
-103: Left: count: il valore a non e' compatibile con il tipo int!
-109: too many parameters calling Left
-115: Left: count negativo
-121: Right: count negativo
-127: Substr: start negativo
-133: Substr: count negativo
-139: At: find non puo' essere vuota
-145: RAt: occurrence deve essere >= 1
-151: parameter 'source' not found calling At
-157: too many parameters calling Len
+5 5
+<func int str.get_Len() -- built-in>
+83: str: method 'Pippo' not found
+89: str: i metodi non si assegnano
+95: load not implemented
+101: Left: count: il valore nil non e' compatibile con il tipo int!
+107: Left: count: il valore a non e' compatibile con il tipo int!
+113: too many parameters calling Left
+119: Left: count negativo
+125: Right: count negativo
+131: Substr: start negativo
+137: Substr: count negativo
+143: At: find non puo' essere vuota
+149: RAt: occurrence deve essere >= 1
+155: parameter 'source' not found calling At
+161: too many parameters calling get_Len
+167: call (with interpreter) not implemented
+173: str: Len e' in sola lettura

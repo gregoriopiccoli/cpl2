@@ -2,19 +2,19 @@
 
 ## Purpose
 
-Definisce i metodi del tipo `dict` (`Len`, `Has`, `Get`, `Remove`, `Keys`, `Values`, `Clear`),
-chiamati con la notazione dei metodi built-in, e il letterale dict come ricevente.
+Definisce i metodi del tipo `dict` (`Has`, `Get`, `Remove`, `Keys`, `Values`, `Clear`), chiamati
+con la notazione dei metodi built-in, l'accessore `Len` (`d.Len`, metodo `get_Len`), e il letterale dict come ricevente.
 
 ## Requirements
 
 ### Requirement: Len, Has e Clear
 
-`d.Len()` SHALL restituire il numero di voci. `d.Has(any! key)` SHALL restituire `true` se
+`d.Len` SHALL valere il numero di voci (accessore di `get_Len()`). `d.Has(any! key)` SHALL restituire `true` se
 il dict ha una voce con la chiave `key`, confrontata come in `d[key]` (cioè sulla sua forma
 stampata), `false` altrimenti. `d.Clear()` SHALL togliere tutte le voci e restituire `nil`.
 
 #### Scenario: Len
-- **WHEN** il programma esegue `var dict[int] d := {"a":1,"b":2}` e `? d.Len()`
+- **WHEN** il programma esegue `var dict[int] d := {"a":1,"b":2}` e `? d.Len`
 - **THEN** stampa `2`
 
 #### Scenario: Has
@@ -26,7 +26,7 @@ stampata), `false` altrimenti. `d.Clear()` SHALL togliere tutte le voci e restit
 - **THEN** stampa `true`
 
 #### Scenario: Clear
-- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `d.Clear()` e `? d.Len()`
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `d.Clear()` e `? d.Len`
 - **THEN** stampa `0`
 
 ### Requirement: Get legge senza errore
@@ -43,7 +43,7 @@ altrimenti `fallback` (`nil` se non passato), senza modificare il dict.
 - **THEN** stampa `0`
 
 #### Scenario: chiave assente senza fallback
-- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `? d.Get("z")` e `? d.Len()`
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `? d.Get("z")` e `? d.Len`
 - **THEN** stampa `nil` e poi `1`
 
 ### Requirement: Remove toglie una voce e restituisce il valore
@@ -80,7 +80,7 @@ marcato `array[str]` e quello di `Values()` `array[any]` (vedi `typed-containers
 - **THEN** stampa `[10,9]`
 
 #### Scenario: copia indipendente
-- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `var array[str] k := d.Keys()`, `k.Append("z")` e `? d.Len()`
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `var array[str] k := d.Keys()`, `k.Append("z")` e `? d.Len`
 - **THEN** stampa `1`
 
 #### Scenario: Keys e' marcato array di str
@@ -112,5 +112,5 @@ tipo dichiarato dei valori del dict.
 Il compilatore SHALL accettare un letterale dict come ricevente di `.Nome`.
 
 #### Scenario: Len di un letterale
-- **WHEN** il programma esegue `? {"a":1,"b":2}.Len()`
+- **WHEN** il programma esegue `? {"a":1,"b":2}.Len`
 - **THEN** il sorgente compila senza errori e stampa `2`

@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Definisce i metodi del tipo `str` (`Left`, `Right`, `Substr`, `Len`, `Upper`, `Lower`, `Trim`,
-`At`, `RAt`), che contano caratteri UTF-8, e la sintassi che ammette un letterale o
+Definisce i metodi del tipo `str` (`Left`, `Right`, `Substr`, `Upper`, `Lower`, `Trim`, `At`,
+`RAt`) e l'accessore `Len` (`s.Len`, metodo `get_Len`), che contano caratteri UTF-8, e la sintassi che ammette un letterale o
 un'espressione fra parentesi come ricevente.
 
 ## Requirements
@@ -16,7 +16,7 @@ stringa che non è UTF-8 valido SHALL far fallire la chiamata con `<metodo>: str
 valida`.
 
 #### Scenario: lunghezza con accenti
-- **WHEN** il programma esegue `? "città".Len()`
+- **WHEN** il programma esegue `? "città".Len`
 - **THEN** stampa `5`
 
 #### Scenario: taglio su un carattere accentato
@@ -24,7 +24,7 @@ valida`.
 - **THEN** stampa `città`
 
 #### Scenario: UTF-8 non valido
-- **WHEN** il ricevente contiene un byte che non forma un carattere UTF-8 valido e il programma ne chiama `Len()`
+- **WHEN** il ricevente contiene un byte che non forma un carattere UTF-8 valido e il programma ne legge `Len`
 - **THEN** l'esecuzione fallisce con `Len: stringa UTF-8 non valida`
 
 ### Requirement: Left, Right e Substr estraggono una parte della stringa
@@ -56,7 +56,7 @@ oltre la fine SHALL dare la stringa vuota; un `count` o uno `start` negativo SHA
 - **THEN** stampa `pippo`
 
 #### Scenario: start oltre la fine
-- **WHEN** il programma esegue `? "pippo".Substr(9,2).Len()`
+- **WHEN** il programma esegue `? "pippo".Substr(9,2).Len`
 - **THEN** stampa `0`
 
 #### Scenario: count negativo
@@ -69,7 +69,7 @@ oltre la fine SHALL dare la stringa vuota; un `count` o uno `start` negativo SHA
 
 ### Requirement: Len, Upper, Lower e Trim
 
-`Len()` SHALL restituire il numero di caratteri. `Upper()` e `Lower()` SHALL convertire le
+`s.Len` SHALL valere il numero di caratteri (accessore di `get_Len()`: si scrive senza parentesi). `Upper()` e `Lower()` SHALL convertire le
 lettere ASCII e le lettere Latin-1 da `à`…`þ` a `À`…`Þ` e viceversa, tranne `÷`/`×`; ogni altro
 carattere, `ß` e `ÿ` compresi, SHALL restare invariato. `Trim()` SHALL togliere ai due estremi
 spazi, tabulazioni, CR e LF.
@@ -91,7 +91,7 @@ spazi, tabulazioni, CR e LF.
 - **THEN** stampa `[pippo]`
 
 #### Scenario: Len di una stringa vuota
-- **WHEN** il programma esegue `? "".Len()`
+- **WHEN** il programma esegue `? "".Len`
 - **THEN** stampa `0`
 
 ### Requirement: At e RAt come metodi

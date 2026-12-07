@@ -19,19 +19,19 @@ var str s := "pippo"
 ? s.Left(10)                       -- count oltre la fine
 ? s.Right(10)
 ? s.Substr(3,10)
-? s.Substr(9,2).Len()              -- start oltre la fine: stringa vuota
-? s.Left(0).Len()
+? s.Substr(9,2).Len              -- start oltre la fine: stringa vuota
+? s.Left(0).Len
 
 -- caratteri UTF-8, non byte
 var str c := "città"
-? c.Len()
+? c.Len
 ? c.Left(5)
 ? c.Left(4)
 ? c.Right(1)
 ? c.Substr(4,1)
 
 -- Len, Upper, Lower, Trim
-? "".Len()
+? "".Len
 ? "perché è così".Upper()
 ? "ÀÉÌ ok".Lower()
 ? "ßÿ÷×".Upper()                  -- senza corrispondente nel Latin-1 o non lettere
@@ -58,7 +58,7 @@ var str b := "po"
 ? "pippo".Left(3)
 ? (a+b).Right(3)
 ? "pippo".Left(3).Upper()
-? (a+b).Substr(1).Left(2).Len()
+? (a+b).Substr(1).Left(2).Len
 
 -- parametri per nome, metodo come valore, stampa
 ? s.Left(count:=2)
@@ -71,7 +71,11 @@ var any g := "casa".Upper
 ? s.Left
 ? s.Substr
 ? "x".At
-? s.Len() + 1
+? s.Len + 1
+
+-- Len e' l'accessore di get_Len: v.Len lo esegue, get_Len resta un metodo
+? "pippo".get_Len(), " ", "pippo".Len
+? s.get_Len
 
 -- errori a runtime (prima in str_methods_err.cpl)
 var int i := 1
@@ -154,7 +158,19 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  ? s.Len(1)
+  ? s.get_Len(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Len()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.Len := 1
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

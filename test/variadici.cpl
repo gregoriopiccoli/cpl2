@@ -8,13 +8,13 @@ pa(1,2,3)
 pa()
 
 proc pb(int x, int a ...)
-  ? x, ' ', a.Len(), ' ', is(a, array[int])
+  ? x, ' ', a.Len, ' ', is(a, array[int])
 end
 pb(5)
 pb(5, 6)
 
 proc pc(int x, int y:=7, int a ...)
-  ? x, ' ', y, ' ', a.Len()
+  ? x, ' ', y, ' ', a.Len
 end
 pc(1)
 pc(1,2,3,4)
@@ -68,10 +68,10 @@ end
 class C
   var int n := 0
   proc Init(int a ...)
-    n := a.Len()
+    n := a.Len
   end
   func int conta(any d*)
-    result := d.Len()
+    result := d.Len
   end
 end
 var C c := C(1,2,3)

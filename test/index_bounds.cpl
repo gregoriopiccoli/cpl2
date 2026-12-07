@@ -12,7 +12,7 @@ var array[int] a := [10,20,30]
 a[0] := 11
 a[2] := 33
 ? a
-? a[a.Len()-1]
+? a[a.Len-1]
 
 var tuple[int,str] t := |1,"uno"|
 ? t[0]

@@ -26,7 +26,7 @@ var any df := dict[float]("x":1)
 
 -- gli argomenti sono elementi, mai un contenitore da copiare; gli interni si marcano
 var any m := array[array[int]]([1])
-? m.Len(),'=1'
+? m.Len,'=1'
 ? (m[0] is array[int]),'=true'
 
 -- marcato any: nessun controllo sugli elementi, ma per is conta il tipo
@@ -41,4 +41,4 @@ type array[int] ia
 ? ia(),'=[]'
 
 -- tra parentesi diventa ricevente di un metodo
-? (array[int](4,5)).Len(),'=2'
+? (array[int](4,5)).Len,'=2'

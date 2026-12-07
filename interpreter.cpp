@@ -1346,6 +1346,8 @@ class cppFunc;
 struct tabellaMetodi {
   vector<pair<string,fabbricaBuiltin>> fabbriche;
   ankerl::unordered_dense::map<int,cppFunc*> metodi;
+  // accessori (change len-accessore): X -> il metodo get_X senza parametri, come per le classi
+  ankerl::unordered_dense::map<int,cppFunc*> accessori;
   bool pronta=false;
 };
 inline ankerl::unordered_dense::map<string,tabellaMetodi>& metodiNativi(){
@@ -1808,6 +1810,8 @@ inline obj* defaultBuiltin(const char* v){return new strObj(v);}
 // la parte comune dei built-in: il nome, la firma (tipo di ritorno, nullptr per una proc, e i
 // parametri) e la stampa che la mostra come fa una func pcode
 class cppFunc : public obj {
+public:
+  int numParametri() const {return (int)nomi.size();}     // per riconoscere gli accessori get_X
 protected:
   string name;
   string modulo;                               // il modulo che lo espone: per la stampa
@@ -1877,6 +1881,8 @@ inline cppFunc* cercaMetodo(tabellaMetodi& t,int nome){
 	  cppFunc* f=static_cast<cppFunc*>(fabbrica());
 	  f->lock();
 	  t.metodi[theStringIntern.add(n)]=f;
+	  if (n.size()>4 && n.compare(0,4,"get_")==0 && f->numParametri()==0)
+		t.accessori[theStringIntern.add(n.substr(4))]=f;   // v.X vale get_X()
 	}
 	GC::get().resume();
 	t.pronta=true;
@@ -1890,83 +1896,97 @@ inline void rilasciaMetodiNativi(){
   for (auto& [tipo,t] : metodiNativi()) {
 	for (auto& [n,f] : t.metodi) f->unlock();
 	t.metodi.clear();
+	t.accessori.clear();
 	t.pronta=false;
   }
+}
+
+// v.X per un accessore built-in: get_X eseguito subito sul ricevente, sulla pila dell'interprete in
+// esecuzione come instanceObj::slice (il ricevente resta sotto, nella pila di LOADX, e il GC lo vede).
+// Fuori linea: la lettura di un metodo non lo attraversa
+static __attribute__((noinline)) obj* eseguiAccessore(obj* ricevente,cppFunc* f){
+  interp& in=*interpCorrente;
+  in.stack.push_back(ricevente);in.sp++;                  // al posto del chiamato: chiamaSu lo sostituisce col risultato
+  f->chiamaSu(ricevente,0,in,false);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+// v.Nome su un valore con metodi built-in: il metodo legato, oppure l'accessore get_Nome eseguito,
+// oppure l'errore. Lo stesso per tutti i tipi con NATIVE_METHODS
+static obj* caricaNativo(tabellaMetodi& t,const char* tipo,obj* self,int intern){
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f!=nullptr) return new metodoLegato(self,f);
+  auto it=t.accessori.find(intern);                       // cercaMetodo ha gia' reso pronta la tabella
+  if (it!=t.accessori.end()) return eseguiAccessore(self,it->second);
+  throw domain_error(string(tipo)+": method '"+theStringIntern.get(intern)+"' not found");
+}
+
+// v.Nome := x: un accessore built-in e' in sola lettura, un metodo non si assegna
+[[noreturn]] static void assegnaNativo(tabellaMetodi& t,const char* tipo,int intern){
+  cercaMetodo(t,intern);                                   // rende pronta la tabella
+  if (t.accessori.count(intern)) throw domain_error(string(tipo)+": "+theStringIntern.get(intern)+" e' in sola lettura");
+  throw domain_error(string(tipo)+": i metodi non si assegnano");
 }
 
 // i metodi di str: la tabella si cerca una volta (il registro non cambia dopo l'avvio)
 obj* strObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["str"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("str: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"str",this,intern);
 }
-void strObj::store(int,obj*){
-  throw domain_error("str: i metodi non si assegnano");
+void strObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["str"],"str",intern);
 }
 
 // i metodi di array, come per str
 obj* arrayObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["array"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("array: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"array",this,intern);
 }
-void arrayObj::store(int,obj*){
-  throw domain_error("array: i metodi non si assegnano");
+void arrayObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["array"],"array",intern);
 }
 
 // i metodi di dict e di tuple, come per array
 obj* dictObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["dict"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("dict: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"dict",this,intern);
 }
-void dictObj::store(int,obj*){
-  throw domain_error("dict: i metodi non si assegnano");
+void dictObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["dict"],"dict",intern);
 }
 obj* tupleObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["tuple"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("tuple: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"tuple",this,intern);
 }
-void tupleObj::store(int,obj*){
-  throw domain_error("tuple: i metodi non si assegnano");
+void tupleObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["tuple"],"tuple",intern);
 }
 obj* dateObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["date"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("date: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"date",this,intern);
 }
 obj* erroreObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["error"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("error: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"error",this,intern);
 }
-void dateObj::store(int,obj*){
-  throw domain_error("date: i metodi non si assegnano");
+void dateObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["date"],"date",intern);
 }
 obj* datetimeObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["datetime"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("datetime: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"datetime",this,intern);
 }
-void datetimeObj::store(int,obj*){
-  throw domain_error("datetime: i metodi non si assegnano");
+void datetimeObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["datetime"],"datetime",intern);
 }
 obj* clocktimeObj::load(int intern){
   static tabellaMetodi& t=metodiNativi()["clocktime"];
-  cppFunc* f=cercaMetodo(t,intern);
-  if (f==nullptr) throw domain_error("clocktime: method '"+theStringIntern.get(intern)+"' not found");
-  return new metodoLegato(this,f);
+  return caricaNativo(t,"clocktime",this,intern);
 }
-void clocktimeObj::store(int,obj*){
-  throw domain_error("clocktime: i metodi non si assegnano");
+void clocktimeObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["clocktime"],"clocktime",intern);
 }
 
 // il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
@@ -2315,9 +2335,9 @@ BUILTIN_FUNC(str, Substr, (P_NOTINT(start), P_INT(count)))
   RETURN_STR(self.substr(b,utf8Offset(self,a)-b));
 END_BUILTIN(Substr)
 
-BUILTIN_FUNC(int, Len, ())
+BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT((int)utf8Conta(self,"Len"));
-END_BUILTIN(Len)
+END_BUILTIN(get_Len)
 
 BUILTIN_FUNC(str, Upper, ())
   RETURN_STR(utf8Converti(self,"Upper",latin1Maiuscola));
@@ -2352,9 +2372,9 @@ END_NATIVE_METHODS
 
 NATIVE_METHODS(array)
 
-BUILTIN_FUNC(int, Len, ())
+BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT(self->len());
-END_BUILTIN(Len)
+END_BUILTIN(get_Len)
 
 BUILTIN_PROC(Append, (P_ANY(value)))
   self->append(value);
@@ -2388,9 +2408,9 @@ static vector<string> chiaviOrdinate(const dictObj* d){
 
 NATIVE_METHODS(dict)
 
-BUILTIN_FUNC(int, Len, ())
+BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT((int)self->len());
-END_BUILTIN(Len)
+END_BUILTIN(get_Len)
 
 BUILTIN_FUNC(bool, Has, (P_NOTANY(key)))
   RETURN_BOOL(self->trova(key->print())!=nullptr);
@@ -2434,9 +2454,9 @@ END_NATIVE_METHODS
 
 NATIVE_METHODS(tuple)
 
-BUILTIN_FUNC(int, Len, ())
+BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT(self->size());
-END_BUILTIN(Len)
+END_BUILTIN(get_Len)
 
 BUILTIN_FUNC(array_any, ToArray, ())
   arrayObj* r=new arrayObj();

@@ -178,7 +178,7 @@ promozione delle scritture.
 
 #### Scenario: Gli argomenti sono elementi
 
-- **WHEN** viene eseguito `var any m := array[array[int]]([1])` seguito da `? m.Len()`
+- **WHEN** viene eseguito `var any m := array[array[int]]([1])` seguito da `? m.Len`
 - **THEN** l'output e' `1`
 
 #### Scenario: Tramite un alias
