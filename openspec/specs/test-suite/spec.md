@@ -210,7 +210,7 @@ interrompere il giro.
 ### Requirement: I messaggi sulle opzioni di runtest sono in inglese
 Un errore nella riga di comando di `runtest` SHALL essere segnalato su stderr con uno dei messaggi
 `unknown option: <opzione>`, `option <opzione> requires a value`,
-`option <opzione> does not take a value: <valore>`, gli stessi degli altri programmi del progetto.
+`option <opzione> does not take a value: <value>`, gli stessi degli altri programmi del progetto.
 
 #### Scenario: opzione sconosciuta
 - **WHEN** l'utente esegue `./runtest -z`
@@ -224,7 +224,7 @@ ne controlla messaggio e riga.
 
 #### Scenario: un caso convertito
 - **WHEN** `test/int_div.cpl` contiene il caso `? 1 / 0` in un `try` con la sentinella e il `catch` descritto
-- **THEN** `runtest` passa se `test/int_div.out` contiene `<riga>: divisione intera per zero` e fallisce se l'errore non scatta più (compare `NON FALLITO`)
+- **THEN** `runtest` passa se `test/int_div.out` contiene `<riga>: integer division by zero` e fallisce se l'errore non scatta più (compare `NON FALLITO`)
 
 ### Requirement: x_err.cpl tiene solo i casi manuali
 Il file `x_err.cpl` SHALL restare un test di sola compilazione con i soli casi che un `try` non può

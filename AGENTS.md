@@ -2,7 +2,8 @@
 
 Compiler + interpreter for a new language (`cpl2`). Flat single project: no packages, no CI,
 no README, no formatters. Sources at the repo root; code comments, grammar notes and commit
-messages are in Italian — keep them that way.
+messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
+runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 ## Build
 
@@ -200,8 +201,8 @@ may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another ext
 verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
 directory of the interpreter**, found from `argv[0]` (no directory in `argv[0]`: the current
 directory). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
-(stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (ne' manca.cpl)`, `jit:
-compilatore non trovato: <dir>/compiler`, `jit: compilazione di fib.cpl fallita` (for a module
+(stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (nor manca.cpl)`, `jit:
+compiler not found: <dir>/compiler`, `jit: compilation of fib.cpl failed` (for a module
 the import then fails as usual: `p:1: import failed: q1`). Each path is checked once per process
 (`theJitVerificati`, never emptied by `unloadModules`), and with `-b` the main program is prepared
 before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
@@ -233,7 +234,7 @@ line — that is why `currentSourceLine` is not used. The compiler emits a line'
 passing its first token** to lemon (`parse()` in `parser.c`): a rule ending with `EOL` is reduced
 only when lemon sees the next line's first token, so its p-code (`IF_FALSE` of `if`/`elseif`/
 `while`/`with`, `FOR_TEST`, `CATCH`) lands under its own line; lines without tokens emit no `LINE`.
-A condition that is not a bool is `la condizione non e' un bool: <value>` for every construct
+A condition that is not a bool is `the condition is not a bool: <value>` for every construct
 (`condizioneNonBool`, out of line).
 
 Debug switches in `interpreter.cpp`:
@@ -315,14 +316,14 @@ Debug switches in `interpreter.cpp`:
   `c.Slice(i)`, `c[i] := v` calls `c.Storeslice(i, v)`. At `ENDCLASS`, after
   `expandBaseClasses()` (so inherited members count), `checkMetodiSpeciali()` requires `Init` to
   be a proc, `Slice` a func with exactly one parameter, `Storeslice` a proc with exactly two
-  (`class <m>.C: Init deve essere una proc`, ...) and stores their positions in
+  (`class <m>.C: Init must be a proc`, ...) and stores their positions in
   `classObj::posInit`/`posSlice`/`posStoreslice` (-1 when absent): construction and indexing
   never look the name up. `legaMetodo()` binds the method to the instance **without
   materializing** the slot; an explicit `c.Init(2)` goes through
   `LOADX` like any method. Without `Init`, `C()` works as before and `C(1)`/`C(x:=1)` fail with
-  `class <m>.C: senza Init il costruttore non accetta parametri` (it used to ignore the argument
+  `class <m>.C: without Init the constructor takes no parameters` (it used to ignore the argument
   and leave the stack unbalanced, ending in an assertion). Without the method, indexing fails with
-  `class <m>.C: Slice non definito` / `Storeslice non definito`. `obj::slice`/`storeslice` get no
+  `class <m>.C: Slice not defined` / `Storeslice not defined`. `obj::slice`/`storeslice` get no
   interpreter, so `instanceObj` uses `interpCorrente` and pushes method and arguments on its
   stack; this needs `pcodeSlice`/`pcodeStoreSlice` to keep container and arguments **on** the
   stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
@@ -333,13 +334,13 @@ Debug switches in `interpreter.cpp`:
   `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
   members included) for names `get_<X>`/`set_<X>` (non-empty `X`) and fills `classObj::accessori`
   (intern of `X` -> `{get, set}` positions, -1 when absent); errors (`domain_error`): `class <m>.C:
-  get_x deve essere una func senza parametri`, `set_x deve essere una proc con un parametro` (not
-  variadic, not `@`), `x e' sia un membro sia un accessore` (also when a derived class adds `x`),
-  `get_x e set_x hanno tipi diversi (int, int|str)` (result and parameter, `sottotipo` both ways).
+  get_x must be a func with no parameters`, `set_x must be a proc with one parameter` (not
+  variadic, not `@`), `x is both a member and an accessor` (also when a derived class adds `x`),
+  `get_x and set_x have different types (int, int|str)` (result and parameter, `sottotipo` both ways).
   Runtime: only the branch of `instanceObj::load`/`store` where the name is not a member (it used
   to be the error) tries the table, in the `noinline` `leggiAccessore`/`scriviAccessore`, which
   call the method like `instanceObj::slice` (`legaMetodo`, stack of `interpCorrente`); a missing
-  half is `class <m>.C: x e' in sola lettura` / `in sola scrittura`. A bare `x` in a method does
+  half is `class <m>.C: x is read-only` / `is write-only`. A bare `x` in a method does
   **not** use accessors (`methVars` goes through `loadDirect`/`storeDirect`, unchanged), nor does
   `C.x` on the class; `get_x()`/`set_x(v)` stay plain methods. The `LOADX`/`STOREX` inline cache
   never hits an accessor (no slot named `X`): each access is a lookup plus the call. Callgrind:
@@ -427,8 +428,7 @@ Debug switches in `interpreter.cpp`:
 - **Spread `x!`** (change ribaltamento): as a call argument, on any expression (`par_expr ::=
   lexpr NOT`, no lemon conflict), an array or tuple becomes its elements as positional
   arguments, a dict one `key := value` named argument per entry; any number per call, mixed
-  with plain, named and `@v` arguments; anything else (`nil` too) is `ribaltamento: <v> non e'
-  un array, una tupla o un dict`. The `CALL` operand is now `flags*1000000 + items`, flags as
+  with plain, named and `@v` arguments; anything else (`nil` too) is `spread: <v> is not an array, a tuple or a dict`. The `CALL` operand is now `flags*1000000 + items`, flags as
   bits (1 = named/references, 2 = spread; `par_list` ORs them, so calls without `!` emit the
   very same p-code — checked with `cmp` on every fixture). `RIBALTA` (137, `MAX_PCODE` 137, no
   operand, not in `pcodejump[]`) wraps the top value in a `ribaltaObj`; `makePCode` turns a
@@ -511,7 +511,7 @@ The type check (`--typecheck`), the int -> float promotion and `is` share one mo
 - `staIn(T, v, verifica&)`: the value belongs to the type. `verifica` carries the mode:
   `regolaIs` (nil before a leaf type: accepted by assignment, rejected by `is`; an `any`
   alternative of a union counts only for `is`; a
-  `T` that is not a type is no check for assignment and `is: <T> non e' un tipo` for `is`), `intp`
+  `T` that is not a type is no check for assignment and `is: <T> is not a type` for `is`), `intp`
   (runs `with` predicates; `nullptr` = probe) and `visita` (cycles). `tipoCompatibile` and
   `pcodeIs` are thin wrappers over it. Containers are the same for both: a marked array/dict is
   judged by its type (`sottotipo`), an open one and a tuple element by element.
@@ -542,8 +542,7 @@ The type check (`--typecheck`), the int -> float promotion and `is` share one mo
   `any`. `tipoAdattabile` is true for container types, so parameters/results of those types are
   adapted. Writes go through `arrayObj::elemento`/`dictObj::elemento` (`a[i] :=`, `Append`,
   `Insert`, `COMPR_APPEND`, `d[k] :=`): on a marked container `scriviElemento` adapts the value
-  and, under `-c`, checks it against the **object's** element type, message `array[int]: il valore
-  x non e' compatibile con il tipo int`; open or `any`: one pointer test. Built-ins: the return of
+  and, under `-c`, checks it against the **object's** element type, message `array[int]: value x is not compatible with type int`; open or `any`: one pointer test. Built-ins: the return of
   `BUILTIN_FUNC` is `adattaTipo(ritorno, ...)`, so `Keys()` comes out marked `array[str]`,
   `Values()`/`ToArray()` `array[any]`. Tuples are never marked. Fixtures:
   `test/typed_containers.cpl`, `test/typed_containers_err.cpl`.
@@ -555,7 +554,7 @@ The type check (`--typecheck`), the int -> float promotion and `is` share one mo
   `arrayType::call`/`dictType::call` create the container, mark it with themselves, put it in
   the type's stack slot **before** filling it (the GC sees it while `elemento()` allocates) and
   write every argument through `elemento()` (promotion always, check under `-c`: `array[int]:
-  il valore x non e' compatibile con il tipo int`). Arguments are always elements, never a
+  value x is not compatible with type int`). Arguments are always elements, never a
   container to copy (`array[array[int]]([1])` has one element, itself marked). An array alias is
   called like any value (`type array[int] ia` then `ia(1,2)`); a dict alias is not, because
   `k:v` is not call syntax (`di("a",1)` works but is not the documented form). The constructor
@@ -608,8 +607,8 @@ Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <ms
 wherever `assert` is, and `result` is readable in a func body (`LOAD_RESULT` ->
 `obj::leggiRisultato()`, virtual, `funcVars` returns `result_value`, anything else throws `result:
 non e' dentro una func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`ASSUME`
-(132) are `pcodeAssert` with another `code`: `pre fallita`, `post: <msg>`, `assume fallito`,
-`<x>: la condizione non e' un bool`. The **head** is checked on tokens, not in the grammar (blank
+(132) are `pcodeAssert` with another `code`: `pre failed`, `post: <msg>`, `assume failed`,
+`<x>: the condition is not a bool`. The **head** is checked on tokens, not in the grammar (blank
 lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
 EOL of a statement starting with `func`/`proc` without `abstract` and closes it at the first
 statement token that is not `pre`/`post`; a `pre`/`post` with the head closed is `'pre' must be at
@@ -740,8 +739,8 @@ types, int/float promotion and errors are those of `<`/`<=` alone. Fixture:
 
 `assert <cond>` and `assert <cond> : <msg>` run (`ASSERT 1`/`ASSERT 2`, `pcodeAssert`, always on,
 with or without `-c`): a `true` condition does nothing, `false` is a runtime error on the line of
-the `assert` — `assert fallito`, or `assert: <msg>` with the message `print()`ed — and anything
-else is `assert: la condizione non e' un bool`. The message is evaluated even when the condition
+the `assert` — `assert failed`, or `assert: <msg>` with the message `print()`ed — and anything
+else is `assert: the condition is not a bool`. The message is evaluated even when the condition
 is true (the grammar emits it before `ASSERT`). It is a statement, not a call: `assert(c, "m")` is
 a syntax error. Fixtures: `test/assert.cpl`, `test/assert_err.cpl`.
 
@@ -794,8 +793,7 @@ operands in either order: the int is promoted to `double`, arithmetic gives a ne
 lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and the float branch
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
 ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
-equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `divisione
-intera per zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
+equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
 behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` divided by `-1` wraps like unary minus
 (quotient `INT_MIN`, remainder `0`). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
@@ -820,7 +818,7 @@ checked) — while a **marked** one is judged by its type (`var array[any] a := 
 already being checked counts as `true`); a proc/func type contains the procs, funcs, bound
 methods and built-ins whose signature is a subtype of it (see "Type model"); a class contains its instances and those of the classes that derive from it or declare
 conformance to it (`classObj::derivaDa`). An operand that is not a type (a name used as type compiles to `LOAD`, so
-`var int mytype := 3` then `(1 is mytype)`) throws `domain_error` (`is: 3 non e' un tipo`).
+`var int mytype := 3` then `(1 is mytype)`) throws `domain_error` (`is: 3 is not a type`).
 
 `switch` runs. The selector is evaluated once and stays on the stack; each `case` constant is
 `<const>` + `CASE Lbody` (pops the constant, jumps if equal, keeps the selector; a constant of a
@@ -918,7 +916,7 @@ factories run only at the first `import`: `sys::loadModule` checks the registry 
 deriving the `.pcd` path, so a native module wins over a file with the same name (`import time`
 never reads `time.pcd`), and builds a `nativeModuleObj` (a `moduleObj` with no `pcodeProgram`,
 superlevel `theBuiltIn`, locked and cached like the others) with the GC paused while the
-factories allocate. Its `store()` throws `<module>: i nomi di un modulo nativo non si assegnano`
+factories allocate. Its `store()` throws `<module>: names of a native module cannot be assigned`
 and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache cannot bypass it.
 The first one is `time`: `time.Date(bool! utc:=false)` (today's `date`, local time zone or
 UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`; it no
@@ -937,7 +935,7 @@ field. It is lexical by construction: the pcode pushes `interpreter.prg->modulo`
 always the program of the running source (`guardiaChiamata` sets it on every call, also for a
 method inherited from another module). `pcodeProgram::modulo` is set by `sys::loadModule` and
 `runPCode`; **any new place that runs a `pcodeProgram` as a module must set it**, otherwise
-`THISMODULE` throws `thismodule: il programma non appartiene a un modulo`. A name a method uses
+`THISMODULE` throws `thismodule: the program does not belong to a module`. A name a method uses
 only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never goes through
 `emitAccessoNome`). Fixtures: `test/tm_mod.cpl`, `test/tm_uso.cpl`.
 
@@ -945,7 +943,7 @@ only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never g
 (`scopeInMetodo`) it emits `THIS` (pcode 124, no operand, not in `pcodejump[]`), which pushes
 `interpreter.context->istanzaThis()` — the instance of the method frame (`methVars`/
 `methFuncVars` override the virtual, every other context returns `nullptr` and `THIS` throws
-`this: non e' dentro un metodo`; **any future frame that runs a method must override it**).
+`this: not inside a method`; **any future frame that runs a method must override it**).
 Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
 `thismodule`. In a class body outside methods it is a compile error (`<source>:<line>:<column>: this
 outside a method in a class body`, counted in the exit code). Inside the `with` predicate of a type
@@ -963,12 +961,11 @@ or the class being built, so a class enum is a member (`C.colore.rosso`, `c.colo
 inherited). The compiler declares the name in the scope (`emitEnum` in `parser.c`: module position,
 class member). `alfa.a1` is a plain `LOADX` on the `enumType` (no inline cache:
 `contestoPosizionale()` stays `nullptr`); an unknown value is `name 'a4' not found in enum alfa`,
-`alfa.a1 := x` is `enum alfa: i valori non si assegnano`, a repeated value fails at `ENUM`. A value
+`alfa.a1 := x` is `enum alfa: values cannot be assigned`, a repeated value fails at `ENUM`. A value
 prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never throw; `< <= >
->=` throw `enum: solo = e <> sono ammessi`. As a type `enumType` implements the `tipo`
+>=` throw `enum: only = and <> are allowed`. As a type `enumType` implements the `tipo`
 interface (`--typecheck`: only values of that enum, plus `nil` unless `alfa!`; same for `is`). `for each`
-visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
-chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
+visits the values in declaration order through `enumIter` (no key: `<k>: enums have no key`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
 DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
 
 `type` runs (it used to compile to a `COMMENT`). `type <type-expr> <name>` at module level
@@ -1008,10 +1005,9 @@ The predicate runs in a nested `interp::run()` from `withType::valuta`, with an 
 saves and restores `pc`/`prg`/`context`/`stop` (also on exceptions) and a `lockgc_ptr` around the
 new `withContext` so the GC sees it. `withContext` has the declaring module as `superlevel`, so
 the predicate sees `this` plus the module's names but **no** enclosing frame. `this` is bound to
-the checked value by position, read-only: its `add`/`store` overrides throw `with: this non e'
-assegnabile` (source-level `this :=` is already a syntax error); module names stay assignable.
+the checked value by position, read-only: its `add`/`store` overrides throw `with: this cannot be assigned` (source-level `this :=` is already a syntax error); module names stay assignable.
 The result is taken and popped from the stack and must be `theTrue`/`theFalse`, otherwise
-`with: il predicato non e' un bool`. There is no recursion guard, by design.
+`with: the predicate is not a bool`. There is no recursion guard, by design.
 
 Checking is `tipoCompatibile(const obj* tipo, const obj* valore, interp* i=nullptr)`: `nullptr`
 means **probe** and a `withType` is then just its base (no predicate); non-null means the real
@@ -1047,7 +1043,7 @@ objects, defaults, created once at registration with the GC paused) and once for
 variables, already checked: the C++ value for a `NOT` parameter, a `std::optional` (empty for
 `nil`) otherwise. Parameters follow the pcode func rule: a parameter not passed is its default,
 or `nil`; an explicit `nil` stays `nil`; a mandatory parameter is a `NOT` one, so `At("a")` fails
-with `At: source: il valore nil non e' compatibile con il tipo str!` (there is no "missing
+with `At: source: value nil is not compatible with type str!` (there is no "missing
 parameter" error any more). `builtinArgs` binds through `abbinaArgomenti` (the same helper
 `procParm::initParmsPerNome` uses, so positional/named rules and those error messages are
 shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always**, also without
@@ -1066,8 +1062,8 @@ throws `named parameters are allowed only calling proc, func or methods`) and
 `nil` is the same as no argument),
 `At(find,source,occurrence:=1)` and `RAt(...)` (0-based **character** index — UTF-8, not bytes — of the occurrence, overlapping
 occurrences counted, `-1` when absent). Every built-in parameter name is an English word (it is
-part of the interface through named calls: `At("a", "casa", occurrence:=2)`); the error
-messages around it stay in Italian. `hello` no longer exists. Fixtures:
+part of the interface through named calls: `At("a", "casa", occurrence:=2)`), like every
+diagnostic and runtime error message. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
 `test/at_err.cpl`.
 
@@ -1082,10 +1078,10 @@ one of its methods (`cercaMetodo`, GC paused), the `cppFunc`s stay locked until
 `releaseSysObjs` (`rilasciaMetodiNativi`). `strObj::load(name)` returns a new `metodoLegato`
 (receiver + `cppFunc`, both traced) whose `call`/`callPerNome` go to `cppFunc::chiamaSu`, so
 positional/named arguments, defaults, the always-on type check and the messages are those of
-the built-ins (bare method name: `Left: count negativo`); it prints as the method,
+the built-ins (bare method name: `Left: count is negative`); it prints as the method,
 `<func str str.Left(int! count) -- built-in>`, and is a value (`var any f := s.Left`). One
 allocation per method call: a `CALLX` pcode could avoid it if it ever shows in a profile.
-Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: i metodi non si assegnano`; a
+Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: methods cannot be assigned`; a
 type with no methods (int, ...) keeps `load not implemented`. Every `<tipo>Obj::load`/`store` of a
 type with methods goes through `caricaNativo`/`assegnaNativo`.
 
@@ -1094,8 +1090,7 @@ a built-in method named `get_<X>` with no parameters makes `v.X` run it at once
 (`eseguiAccessore`, `noinline`, on the stack of `interpCorrente` like `instanceObj::slice`,
 no `metodoLegato` allocated). `cercaMetodo` fills `tabellaMetodi::accessori` (X -> `cppFunc`)
 when it builds the table; `caricaNativo` tries the method `X` first, then the accessor, then the
-error, so other methods cost the same. `v.X := ...` on an accessor is `<tipo>: X e' in sola
-lettura`. `get_X` stays a method (`s.get_Len()`, printed `<func int str.get_Len() -- built-in>`;
+error, so other methods cost the same. `v.X := ...` on an accessor is `<tipo>: X is read-only`. `get_X` stays a method (`s.get_Len()`, printed `<func int str.get_Len() -- built-in>`;
 the protocol's messages name it `get_Len`, the body's own messages still say `Len:`). The only
 accessor so far is `Len` of `str`/`array`/`dict`/`tuple`: `s.Len`, not `s.Len()` (that calls an
 int: `call (with interpreter) not implemented`). Measured: a loop on `a.Len` ~20% fewer `Ir` than
@@ -1105,9 +1100,9 @@ The methods of `str` are `Left(count)`, `Right(count)`, `Substr(start, int count
 absent or `nil`: to the end), `Len` (accessor), `Upper()`, `Lower()`, `Trim()`, `At(find,
 occurrence:=1)`, `RAt(...)`. They count **UTF-8 characters**, 0-based, with a hand-written
 decoder (`utf8Carattere`/`utf8Conta`/`utf8Offset`, no locale, no `wchar_t`): an invalid string
-(receiver or `find`, also for the free `At`/`RAt`) is `<name>: stringa UTF-8 non valida`. A count
+(receiver or `find`, also for the free `At`/`RAt`) is `<name>: invalid UTF-8 string`. A count
 past the end stops at the end, a start past the end gives `""`, a negative count/start is
-`<name>: <param> negativo`. `Upper`/`Lower` convert ASCII and Latin-1 letters (U+00E0–U+00FE <->
+`<name>: <param> is negative`. `Upper`/`Lower` convert ASCII and Latin-1 letters (U+00E0–U+00FE <->
 U+00C0–U+00DE except ÷/×); `ß`, `ÿ` and everything else stay. `Trim` strips space, tab, CR, LF
 (cpl2 literals have **no escapes**: a tab in a literal is a real tab character). A string literal
 or a parenthesized expression can be the receiver (`ref ::= STR_CONST DOT ID`, `ref ::= LPAR
@@ -1118,13 +1113,13 @@ expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alo
 The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
 `Len` (accessor), `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
 `0..Len`) and `Remove(int! index)` (func `any`: returns the removed element; index
-`0..Len-1`); an index out of range is `<name>: index fuori dai limiti`. A parameter `any` not
+`0..Len-1`); an index out of range is `<name>: index out of range`. A parameter `any` not
 passed is `nil`, so `a.Append()` appends `nil`. On a marked array `Append`/`Insert` adapt and, under
 `--typecheck`, check the element like `a[i] := x` (see "Type model"); an open array takes anything.
 Arrays are visited live by `for each`, so an `Append` in the body lengthens the
 loop. `[1,2,3].Len` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
 and **tuples** check the index (`indiceValido()`): valid from 0 to size-1, otherwise
-`array: index <i> fuori dai limiti` (`tuple: ...`), a normal runtime error; writing past the end
+`array: index <i> out of range` (`tuple: ...`), a normal runtime error; writing past the end
 does not grow the array (use `Append`). Fixtures: `test/index_bounds.cpl`,
 `test/index_bounds_err.cpl`. For these signatures the built-in macros
 gained the parameter kind `P_ANY(name)` (cpl2 type `any`, C++ `obj*`, accepts `nil`) and the
@@ -1154,8 +1149,8 @@ comes first), `StartOfMonth()`, `EndOfMonth()`. Day arithmetic goes through days
 1970-01-01 with Howard Hinnant's civil algorithm (`giorniDaCivile`/`civileDaGiorni`, integers
 only: no time zone, no C++20 `<chrono>`, year 0 included, proleptic Gregorian); months and years
 work on the absolute month in `long long`. Every produced date must stay in 0000–9999
-(`nuovaData`), otherwise `<name>: data fuori dall'intervallo 0000-9999`. The free built-in
-`MakeDate(year, month, day)` builds a date (`MakeDate: data non valida: 2026-2-30`, the three
+(`nuovaData`), otherwise `<name>: date out of range 0000-9999`. The free built-in
+`MakeDate(year, month, day)` builds a date (`MakeDate: invalid date: 2026-2-30`, the three
 ints as given). `#2026-10-11#.Year()` works (`ref ::= DATE_CONST DOT ID`, through
 `emitDateConst`, so an invalid literal is still a compile error). Parameter kind `P_NOTDATE`.
 Checked against Python `datetime` on ~27k random dates. Not done: parsing (`ParseDate`),
@@ -1164,7 +1159,7 @@ operators. Fixtures: `test/date_methods.cpl`, `test/date_methods_err.cpl`.
 `d.Format(str pattern:="YYYY-MM-DD")` writes a date with Moment.js-style tokens, always the
 longest one at each position: `YYYY`, `YY`, `MMMM`/`MMM` (month name full/3 letters), `MM`/`M`,
 `DD`/`D`, `dddd`/`ddd` (weekday name, ISO order from Monday). Text between `[` and `]` is copied
-verbatim (`[` without `]`: `Format: [ non chiusa nel pattern`), any other byte is copied, so
+verbatim (`[` without `]`: `Format: unclosed [ in pattern`), any other byte is copied, so
 non-ASCII passes untouched (tokens and brackets are ASCII). Capital `D`/`M`/`Y` outside brackets
 are tokens: `"Data DD"` gives `4ata 04`. Names are Italian, lower case, hard-coded
 (`nomiMesi`/`nomiGiorni`, no system locale). No pattern or `nil` gives the ISO form (same as
@@ -1180,9 +1175,9 @@ the last of the month, `mesiAggiunti` shared with `date`), `AddHours`/`AddMinute
 `AddMilliseconds` (crossing days and years), `DaysTo`/`SecondsTo`/`MillisecondsTo(other)` and
 `Format(pattern:="YYYY-MM-DD HH:mm:ss")`. `istanteDiviso` splits the milliseconds into days (floor)
 and milliseconds of the day; every produced instant goes through `nuovoIstante` (years 0000-9999,
-else `<name>: data fuori dall'intervallo 0000-9999`). Distances are `other - this`, truncated
+else `<name>: date out of range 0000-9999`). Distances are `other - this`, truncated
 towards zero (`DaysTo` counts whole elapsed days, not date changes: `Date().DaysTo` for those) and
-must fit a 32-bit `int` (`risultatoInt`: `<name>: risultato fuori dall'intervallo di int`; seconds
+must fit a 32-bit `int` (`risultatoInt`: `<name>: result out of int range`; seconds
 overflow beyond ~68 years, milliseconds beyond ~24.8 days). `clocktime` (`NATIVE_METHODS
 (clocktime)`) has `Hour()`, `Minute()`, `Second()`, `Millisecond()`, `Add*` that **wrap around
 midnight** in both directions (`oraSpostata`, modulo 86 400 000), `SecondsTo`/`MillisecondsTo`
@@ -1193,7 +1188,7 @@ are active only for a value with a time, the date tokens only for one with a dat
 defaults have no milliseconds. `date.WithTime(clocktime t)` gives the `datetime` (no argument or
 `nil`: midnight). Free built-ins `MakeDateTime(year, month, day, hour:=0, minute:=0, second:=0,
 millisecond:=0)` and `MakeClockTime(hour, minute:=0, second:=0, millisecond:=0)` validate like
-the literals (`MakeClockTime: ora non valida: 24:0:0.0`, numbers as given). New macro kinds:
+the literals (`MakeClockTime: invalid time: 24:0:0.0`, numbers as given). New macro kinds:
 `P_NOTDATETIME`, `P_NOTCLOCKTIME`, `P_CLOCKTIME` (nil -> `nullptr`), `BI_RIT_datetime`,
 `BI_RIT_clocktime`, `BI_SELF_datetime`, `BI_SELF_clocktime`. Checked against Python `datetime`
 on 39k random operations. Fixtures: `test/datetime_methods.cpl`, `test/datetime_methods_err.cpl`.
@@ -1224,8 +1219,7 @@ jit_test.exe compiler.exe
 Then try: `interpreter.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
 compilation), `interpreter.exe --jit fib.cpl`, a program in a directory with spaces
 (`interpreter.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a
-modified module, and an interpreter copied alone into another directory (`jit: compilatore non
-trovato: ...\compiler.exe`).
+modified module, and an interpreter copied alone into another directory (`jit: compiler not found: ...\compiler.exe`).
 
 ## Tests
 

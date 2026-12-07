@@ -60,7 +60,7 @@ stesso risultato.
 
 #### Scenario: assegnamento con check di tipo invariato
 - **WHEN** con `--typecheck` si esegue `var int i := 1` e poi `i := "a"`
-- **THEN** l'assegnamento e' rifiutato con lo stesso messaggio di oggi (`i: il valore a non e' compatibile con il tipo int`)
+- **THEN** l'assegnamento e' rifiutato con lo stesso messaggio di oggi (`i: value a is not compatible with type int`)
 
 #### Scenario: promozione int -> float invariata
 - **WHEN** si esegue `var float f := 1` e poi `? f`
@@ -118,7 +118,7 @@ inizializzato.
 
 #### Scenario: istanza in un messaggio d'errore
 - **WHEN** nel modulo `m`, con `--typecheck`, si assegna un'istanza di `A` con il campo `a` gia' letto a una variabile dichiarata `D`, con `D` classe non legata ad `A`
-- **THEN** il messaggio e' `<nome>: il valore <instance of m.A> non e' compatibile con il tipo <class m.D>`, senza la lista dei campi
+- **THEN** il messaggio e' `<nome>: value <instance of m.A> is not compatible with type <class m.D>`, senza la lista dei campi
 
 ### Requirement: I frame riciclati ripartono vuoti
 Un frame di proc/func/metodo restituito al riciclatore SHALL ripartire senza nomi dichiarati,

@@ -35,7 +35,7 @@ del fuso orario locale del processo quando `utc` è `false`, quella UTC quando `
 
 #### Scenario: utc non può essere nil
 - **WHEN** il programma esegue `import time` e poi `time.Date(nil)`
-- **THEN** l'esecuzione fallisce con `Date: utc: il valore nil non e' compatibile con il tipo bool!`
+- **THEN** l'esecuzione fallisce con `Date: utc: value nil is not compatible with type bool!`
 
 #### Scenario: firma
 - **WHEN** il programma esegue `import time` e poi `? time.Date`

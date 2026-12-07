@@ -4,7 +4,7 @@
 --
 -- Con: ./compiler test/typed_containers_err.cpl && ./interpreter --typecheck test/typed_containers_err.pcd
 -- ci si aspetta su stderr
---   typed_containers_err:11: array[int]: il valore x non e' compatibile con il tipo int
+--   typed_containers_err:11: array[int]: value x is not compatible with type int
 -- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
 
 var array[int] b := [1]

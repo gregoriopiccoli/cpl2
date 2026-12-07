@@ -24,13 +24,13 @@ la condizione vale `true`, con e senza `--typecheck`.
 
 Quando la condizione vale `false`, l'esecuzione SHALL fallire con un errore a runtime riportato come
 gli altri (`<modulo>:<riga>: <messaggio>` su stderr, codice d'uscita 1, riga dell'`assert`): il
-messaggio SHALL essere `assert fallito` nella forma senza messaggio, e `assert: <testo>` nella
+messaggio SHALL essere `assert failed` nella forma senza messaggio, e `assert: <testo>` nella
 forma `assert <condizione> : <messaggio>`, dove `<testo>` e' il valore del messaggio come lo
 stamperebbe `?`.
 
 #### Scenario: senza messaggio
 - **WHEN** la riga 3 di `a.cpl` e' `assert 1>2`
-- **THEN** l'esecuzione fallisce con `a:3: assert fallito` e il codice d'uscita e' 1
+- **THEN** l'esecuzione fallisce con `a:3: assert failed` e il codice d'uscita e' 1
 
 #### Scenario: con messaggio
 - **WHEN** la riga 4 di `a.cpl` e' `assert 0<=12<10 : "Out of bounds"`
@@ -47,8 +47,8 @@ stamperebbe `?`.
 ### Requirement: La condizione di un assert e' un bool
 
 Una condizione che non vale `true` ne' `false` (compreso `nil`) SHALL far fallire l'esecuzione con
-`assert: la condizione non e' un bool`.
+`assert: the condition is not a bool`.
 
 #### Scenario: condizione intera
 - **WHEN** il programma esegue `assert 1`
-- **THEN** l'esecuzione fallisce con `assert: la condizione non e' un bool`
+- **THEN** l'esecuzione fallisce con `assert: the condition is not a bool`

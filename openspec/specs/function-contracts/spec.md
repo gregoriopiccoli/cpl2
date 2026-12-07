@@ -27,9 +27,8 @@ un corpo SHALL essere un errore di compilazione posizionato e contato nel codice
 ### Requirement: Il pre si controlla all'ingresso
 Ogni `pre` SHALL essere valutato a ogni chiamata, dopo il binding dei parametri e prima della prima
 istruzione del corpo, nell'ordine in cui è scritto. Se la condizione è `false` la chiamata SHALL
-fallire con un errore a runtime sulla riga del `pre`: `pre fallita`, oppure `pre: <msg>` con il
-messaggio stampato. Una condizione che non è un `bool` SHALL essere `pre: la condizione non e' un
-bool`.
+fallire con un errore a runtime sulla riga del `pre`: `pre failed`, oppure `pre: <msg>` con il
+messaggio stampato. Una condizione che non è un `bool` SHALL essere `pre: the condition is not a bool`.
 
 #### Scenario: pre soddisfatta
 - **WHEN** `proc p(int i)` ha `pre i>=0` e stampa `i`, e il programma chiama `p(3)`
@@ -37,7 +36,7 @@ bool`.
 
 #### Scenario: pre violata
 - **WHEN** il programma chiama `p(-1)` con lo stesso `p`
-- **THEN** l'esecuzione fallisce con `pre fallita` sulla riga del `pre`, senza stampare nulla
+- **THEN** l'esecuzione fallisce con `pre failed` sulla riga del `pre`, senza stampare nulla
 
 #### Scenario: pre con messaggio
 - **WHEN** `proc q(int i)` ha `pre i>=0 : "i negativo"` e il programma chiama `q(-2)`
@@ -47,8 +46,8 @@ bool`.
 Ogni `post` SHALL essere valutato a ogni uscita normale dal corpo, dopo l'ultima istruzione,
 nell'ordine in cui è scritto, nello stesso contesto del corpo (parametri e variabili locali con i
 valori finali). Se la condizione è `false` la chiamata SHALL fallire con un errore a runtime sulla
-riga del `post`: `post fallita`, oppure `post: <msg>`. Una condizione che non è un `bool` SHALL
-essere `post: la condizione non e' un bool`. Un'uscita per errore a runtime non valuta i `post`.
+riga del `post`: `post failed`, oppure `post: <msg>`. Una condizione che non è un `bool` SHALL
+essere `post: the condition is not a bool`. Un'uscita per errore a runtime non valuta i `post`.
 
 #### Scenario: post soddisfatta
 - **WHEN** `func int quadrato(int x)` ha `post result>=0` e corpo `result := x*x`, e il programma esegue `? quadrato(-3)`
@@ -79,7 +78,7 @@ essere un errore di compilazione (`'old' can only be used in a post condition`).
 
 #### Scenario: post violata con old
 - **WHEN** `proc rotta(int@ x)` ha `post x>old.x` e corpo `x := x-1`
-- **THEN** la chiamata fallisce con `post fallita`
+- **THEN** la chiamata fallisce con `post failed`
 
 #### Scenario: old fuori dal post
 - **WHEN** si compila `var int a := old.b`

@@ -13,5 +13,5 @@ nil 6 41 3 7 5
 1 nil 2 [1,2,3]
 1.0
 nil
-109: s: il valore x non e' compatibile con il tipo int
-122: divisione intera per zero
+109: s: value x is not compatible with type int
+122: integer division by zero

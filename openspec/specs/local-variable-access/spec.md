@@ -100,7 +100,7 @@ check di tipo con `--typecheck`, ricerca per nome quando la posizione non corris
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` in una proc `var int i := 0` e poi `i := "a"`
-- **THEN** l'esecuzione fallisce con `i: il valore a non e' compatibile con il tipo int`, come con `STORE`
+- **THEN** l'esecuzione fallisce con `i: value a is not compatible with type int`, come con `STORE`
 
 ### Requirement: asm mostra e riconverte i nuovi pcode
 `./asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` (es.
@@ -158,7 +158,7 @@ frame e' di un metodo o quando la posizione non corrisponde.
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` il modulo dichiara `var int g := 0` e una proc assegna `g := "a"`
-- **THEN** l'esecuzione fallisce con `g: il valore a non e' compatibile con il tipo int`, come con `STORE`
+- **THEN** l'esecuzione fallisce con `g: value a is not compatible with type int`, come con `STORE`
 
 ### Requirement: asm mostra LOAD_MODULE e STORE_MODULE
 `./asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` e la conversione

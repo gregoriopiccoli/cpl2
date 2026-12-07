@@ -76,7 +76,7 @@ dell'espressione.
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` il modulo dichiara `var int g := 0` e una proc esegue `thismodule.g := "a"`
-- **THEN** l'esecuzione fallisce con lo stesso messaggio di `g := "a"` (`g: il valore a non e' compatibile con il tipo int`)
+- **THEN** l'esecuzione fallisce con lo stesso messaggio di `g := "a"` (`g: value a is not compatible with type int`)
 
 ### Requirement: thismodule si comporta come un riferimento
 `thismodule` SHALL essere usabile ovunque e' ammesso un riferimento: qualificato in lettura o

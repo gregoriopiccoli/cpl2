@@ -6,11 +6,11 @@
 uno
 |1,UNO|
 7
-32: array: index 5 fuori dai limiti
-38: array: index -1 fuori dai limiti
-44: array: index 0 fuori dai limiti
-50: array: index -1 fuori dai limiti
-56: array: index 2 fuori dai limiti
-62: tuple: index 5 fuori dai limiti
-68: tuple: index 2 fuori dai limiti
-74: tuple: index -1 fuori dai limiti
+32: array: index 5 out of range
+38: array: index -1 out of range
+44: array: index 0 out of range
+50: array: index -1 out of range
+56: array: index 2 out of range
+62: tuple: index 5 out of range
+68: tuple: index 2 out of range
+74: tuple: index -1 out of range

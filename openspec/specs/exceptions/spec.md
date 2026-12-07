@@ -14,7 +14,7 @@ istruzioni del corpo già eseguite restano eseguite.
 
 #### Scenario: errore a runtime preso
 - **WHEN** il programma esegue `try`, `? 1 div 0`, `? "non stampato"`, `catch (error e)`, `? "preso: ", e.Message()`, `end`, `? "dopo"`
-- **THEN** stampa `preso: divisione intera per zero` e poi `dopo`
+- **THEN** stampa `preso: integer division by zero` e poi `dopo`
 
 #### Scenario: eccezione da una chiamata annidata
 - **WHEN** `proc b()` esegue `raise("da b")`, `proc a()` chiama `b()`, e il programma chiama `a()` dentro un `try` con `catch (str s)` che stampa `s`
@@ -127,7 +127,7 @@ posizione).
 
 #### Scenario: errore a runtime non preso
 - **WHEN** il programma esegue `? 1 div 0` fuori da ogni `try`
-- **THEN** il messaggio è quello di prima: `<modulo>:<riga>: divisione intera per zero`
+- **THEN** il messaggio è quello di prima: `<modulo>:<riga>: integer division by zero`
 
 ### Requirement: try senza catch né finally
 Il compilatore SHALL rifiutare un `try` senza `catch` e senza `finally`: `'try' needs a catch or

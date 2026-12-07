@@ -60,11 +60,11 @@ tipizzati. Il parametro dentro il corpo SHALL avere tipo dichiarato `array[T]` (
 
 #### Scenario: valore incompatibile sotto check
 - **WHEN** il programma, eseguito con `--typecheck`, chiama `pa(1, "x")` con `proc pa(int a ...)`
-- **THEN** l'esecuzione fallisce con `array[int]: il valore x non e' compatibile con il tipo int`, senza eseguire il corpo
+- **THEN** l'esecuzione fallisce con `array[int]: value x is not compatible with type int`, senza eseguire il corpo
 
 #### Scenario: valore incompatibile nel dict sotto check
 - **WHEN** il programma, eseguito con `--typecheck`, chiama `pd(a:="x")` con `proc pd(int d*)`
-- **THEN** l'esecuzione fallisce con `dict[int]: il valore x non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `dict[int]: value x is not compatible with type int`
 
 ### Requirement: Il nome di un variadico non si passa per nome
 Una chiamata che passa per nome un parametro variadico (`...` o `*`) SHALL fallire con un errore a

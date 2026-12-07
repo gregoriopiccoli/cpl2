@@ -4,7 +4,7 @@
 --
 -- Con: ./compiler test/func_types_err.cpl && ./interpreter --typecheck test/func_types_err.pcd
 -- ci si aspetta su stderr
---   func_types_err:13: g1: il valore <func int func_types_err.f(int a, str b) -- pcode> non e' compatibile con il tipo (int:int)
+--   func_types_err:13: g1: value <func int func_types_err.f(int a, str b) -- pcode> is not compatible with type (int:int)
 -- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
 
 func int f(int a, str b)

@@ -74,9 +74,9 @@ due
 altro
 1
 2
-121: nondich: la variabile del for deve essere dichiarata nel contesto corrente
-130: i: la variabile del for deve essere dichiarata nel contesto corrente
-142: i: il passo del for con to deve essere positivo
-151: i: il passo del for con to deve essere positivo
-160: i: il passo del for con downto deve essere negativo
-169: i: inizio, fine e passo del for devono essere int
+121: nondich: the for variable must be declared in the current context
+130: i: the for variable must be declared in the current context
+142: i: the for step with to must be positive
+151: i: the for step with to must be positive
+160: i: the for step with downto must be negative
+169: i: for start, end and step must be int

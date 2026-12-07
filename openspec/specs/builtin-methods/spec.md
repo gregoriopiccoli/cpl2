@@ -39,7 +39,7 @@ parametro e non si passa.
 
 #### Scenario: tipo sbagliato
 - **WHEN** il programma esegue `? "pippo".Left("a")`
-- **THEN** l'esecuzione fallisce con `Left: count: il valore a non e' compatibile con il tipo int!`
+- **THEN** l'esecuzione fallisce con `Left: count: value a is not compatible with type int!`
 
 #### Scenario: troppi argomenti
 - **WHEN** il programma esegue `? "pippo".Left(1,2)`
@@ -59,7 +59,7 @@ con il nome del tipo che lo espone al posto del modulo:
 
 Leggere da un valore con metodi un nome che non è un suo metodo né un suo accessore SHALL fallire
 con `<tipo>: method '<nome>' not found`. Assegnare un nome su un tale valore (`v.Nome := x`) SHALL
-fallire con `<tipo>: i metodi non si assegnano`, oppure con `<tipo>: <nome> e' in sola lettura`
+fallire con `<tipo>: methods cannot be assigned`, oppure con `<tipo>: <nome> is read-only`
 quando `<nome>` è un accessore. I valori di un tipo senza metodi registrati SHALL comportarsi
 come prima di questa capability.
 
@@ -69,11 +69,11 @@ come prima di questa capability.
 
 #### Scenario: assegnazione
 - **WHEN** il programma esegue `var str s := "pippo"` e `s.Left := 1`
-- **THEN** l'esecuzione fallisce con `str: i metodi non si assegnano`
+- **THEN** l'esecuzione fallisce con `str: methods cannot be assigned`
 
 #### Scenario: assegnazione a un accessore
 - **WHEN** il programma esegue `var str s := "pippo"` e `s.Len := 1`
-- **THEN** l'esecuzione fallisce con `str: Len e' in sola lettura`
+- **THEN** l'esecuzione fallisce con `str: Len is read-only`
 
 #### Scenario: tipo senza metodi
 - **WHEN** il programma esegue `var int i := 1` e `? i.Left(1)`

@@ -9,9 +9,9 @@ true
 <module time>
 true
 <func bool builtin.typecheck(bool on) -- built-in>
-49: time: i nomi di un modulo nativo non si assegnano
-55: Date: utc: il valore nil non e' compatibile con il tipo bool!
-61: Date: utc: il valore 1 non e' compatibile con il tipo bool!
+49: time: names of a native module cannot be assigned
+55: Date: utc: value nil is not compatible with type bool!
+61: Date: utc: value 1 is not compatible with type bool!
 67: Milliseconds name not found
-75: time: i nomi di un modulo nativo non si assegnano
-75: time: i nomi di un modulo nativo non si assegnano
+75: time: names of a native module cannot be assigned
+75: time: names of a native module cannot be assigned

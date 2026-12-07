@@ -24,15 +24,15 @@ false=false
 true=true
 |1,a|=|1,a|
 true=true
-102: ra: il valore [x] non e' compatibile con il tipo array[int]
-108: array[int]: il valore x non e' compatibile con il tipo int
-114: array[int]: il valore x non e' compatibile con il tipo int
-120: array[int]: il valore x non e' compatibile con il tipo int
-126: rs: il valore [1] non e' compatibile con il tipo array[str]
-132: array[int]: il valore s non e' compatibile con il tipo int
-138: dict[int]: il valore x non e' compatibile con il tipo int
-91: array[str]: il valore 1 non e' compatibile con il tipo str
-150: array[int]: il valore x non e' compatibile con il tipo int
-156: array[int]: il valore x non e' compatibile con il tipo int
-162: dict[int]: il valore x non e' compatibile con il tipo int
-168: array[str]: il valore 1 non e' compatibile con il tipo str
+102: ra: value [x] is not compatible with type array[int]
+108: array[int]: value x is not compatible with type int
+114: array[int]: value x is not compatible with type int
+120: array[int]: value x is not compatible with type int
+126: rs: value [1] is not compatible with type array[str]
+132: array[int]: value s is not compatible with type int
+138: dict[int]: value x is not compatible with type int
+91: array[str]: value 1 is not compatible with type str
+150: array[int]: value x is not compatible with type int
+156: array[int]: value x is not compatible with type int
+162: dict[int]: value x is not compatible with type int
+168: array[str]: value 1 is not compatible with type str

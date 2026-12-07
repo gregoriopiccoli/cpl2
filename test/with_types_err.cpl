@@ -4,7 +4,7 @@
 --
 -- Con: ./compiler test/with_types_err.cpl && ./interpreter --typecheck test/with_types_err.pcd
 -- ci si aspetta su stderr
---   with_types_err:11: x: il valore -1 non e' compatibile con il tipo int with(...)
+--   with_types_err:11: x: value -1 is not compatible with type int with(...)
 -- e l'uscita 1. Senza --typecheck il programma invece prosegue: il predicato non viene eseguito.
 
 type int with this>0 positivo

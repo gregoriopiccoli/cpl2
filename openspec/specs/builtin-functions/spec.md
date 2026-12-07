@@ -45,7 +45,7 @@ quello delle func pcode preceduto dal nome del built-in.
 
 #### Scenario: parametro obbligatorio mancante
 - **WHEN** il programma esegue `At("a")`
-- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: source: value nil is not compatible with type str!`
 
 #### Scenario: troppi parametri
 - **WHEN** il programma esegue `At("a", "casa", 1, 2)`
@@ -53,15 +53,15 @@ quello delle func pcode preceduto dal nome del built-in.
 
 #### Scenario: argomento di tipo sbagliato
 - **WHEN** il programma esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: find: value 1 is not compatible with type str!`
 
 #### Scenario: parametro opzionale di tipo sbagliato
 - **WHEN** il programma esegue `At("a", "casa", true)`
-- **THEN** l'esecuzione fallisce con `At: occurrence: il valore true non e' compatibile con il tipo int!`
+- **THEN** l'esecuzione fallisce con `At: occurrence: value true is not compatible with type int!`
 
 #### Scenario: controllo attivo anche senza --typecheck
 - **WHEN** il programma eseguito senza `--typecheck`/`-c` esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: find: value 1 is not compatible with type str!`
 
 ### Requirement: Il risultato di un built-in sostituisce la chiamata
 
@@ -148,24 +148,24 @@ occorrenze sovrapposte, e `-1` se non esiste. `occurrence` vale `1` quando è as
 ### Requirement: At e RAt rifiutano find vuota e occorrenza non positiva
 
 `At` e `RAt` SHALL fallire con un errore runtime quando `find` è la stringa vuota o quando
-`occurrence` è minore di `1`, e con `<nome>: stringa UTF-8 non valida` quando `find` o `source`
+`occurrence` è minore di `1`, e con `<nome>: invalid UTF-8 string` quando `find` o `source`
 non sono UTF-8 valido.
 
 #### Scenario: find vuota
 - **WHEN** il programma esegue `At("","casa")`
-- **THEN** l'esecuzione fallisce con `At: find non puo' essere vuota`
+- **THEN** l'esecuzione fallisce con `At: find cannot be empty`
 
 #### Scenario: occorrenza zero
 - **WHEN** il programma esegue `At("a","casa",0)`
-- **THEN** l'esecuzione fallisce con `At: occurrence deve essere >= 1`
+- **THEN** l'esecuzione fallisce con `At: occurrence must be >= 1`
 
 #### Scenario: occorrenza negativa
 - **WHEN** il programma esegue `RAt("a","casa",-1)`
-- **THEN** l'esecuzione fallisce con `RAt: occurrence deve essere >= 1`
+- **THEN** l'esecuzione fallisce con `RAt: occurrence must be >= 1`
 
 #### Scenario: UTF-8 non valido
 - **WHEN** `source` contiene un byte che non forma un carattere UTF-8 valido e il programma esegue `At("a", source)`
-- **THEN** l'esecuzione fallisce con `At: stringa UTF-8 non valida`
+- **THEN** l'esecuzione fallisce con `At: invalid UTF-8 string`
 
 ### Requirement: Il built-in hello non è più disponibile
 
@@ -215,7 +215,7 @@ un'assenza: non prende il default.
 
 #### Scenario: nil esplicito su un parametro con default not
 - **WHEN** il programma esegue `At("a","casa",nil)`
-- **THEN** l'esecuzione fallisce con `At: occurrence: il valore nil non e' compatibile con il tipo int!`
+- **THEN** l'esecuzione fallisce con `At: occurrence: value nil is not compatible with type int!`
 
 #### Scenario: parametro senza default assente
 - **WHEN** il programma eseguito con `--typecheck`/`-c` esegue `? typecheck()`
@@ -229,11 +229,11 @@ un errore separato di parametro mancante.
 
 #### Scenario: parametro not mancante
 - **WHEN** il programma esegue `At("a")`
-- **THEN** l'esecuzione fallisce con `At: source: il valore nil non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: source: value nil is not compatible with type str!`
 
 #### Scenario: tutti i parametri mancanti
 - **WHEN** il programma esegue `At()`
-- **THEN** l'esecuzione fallisce con `At: find: il valore nil non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: find: value nil is not compatible with type str!`
 
 ### Requirement: La stampa di un built-in mostra la sua firma
 
@@ -262,14 +262,14 @@ utilizzabile nel sorgente.
 
 #### Scenario: i messaggi d'errore usano il nome semplice
 - **WHEN** il programma esegue `At(1, "casa")`
-- **THEN** l'esecuzione fallisce con `At: find: il valore 1 non e' compatibile con il tipo str!`
+- **THEN** l'esecuzione fallisce con `At: find: value 1 is not compatible with type str!`
 
 ### Requirement: MakeDate costruisce una data dalle parti
 
 `MakeDate(int! year, int! month, int! day)` SHALL restituire la data con quell'anno,
 mese e giorno. Una combinazione che non è una data valida del calendario gregoriano, o un anno
 fuori da 0000–9999, SHALL far fallire l'esecuzione con
-`MakeDate: data non valida: <anno>-<mese>-<giorno>`.
+`MakeDate: invalid date: <anno>-<mese>-<giorno>`.
 
 #### Scenario: data valida
 - **WHEN** il programma esegue `? MakeDate(2026, 10, 11)`
@@ -281,7 +281,7 @@ fuori da 0000–9999, SHALL far fallire l'esecuzione con
 
 #### Scenario: data non valida
 - **WHEN** il programma esegue `? MakeDate(2026, 2, 30)`
-- **THEN** l'esecuzione fallisce con `MakeDate: data non valida: 2026-2-30`
+- **THEN** l'esecuzione fallisce con `MakeDate: invalid date: 2026-2-30`
 
 #### Scenario: firma
 - **WHEN** il programma esegue `? MakeDate`
@@ -292,8 +292,8 @@ fuori da 0000–9999, SHALL far fallire l'esecuzione con
 `MakeDateTime(year, month, day, hour:=0, minute:=0, second:=0, millisecond:=0)` SHALL dare un
 `datetime` e `MakeClockTime(hour, minute:=0, second:=0, millisecond:=0)` un `clocktime`, con i
 limiti dei letterali (anni 0000-9999, ore 0-23, minuti e secondi 0-59, millisecondi 0-999).
-Parti non valide SHALL dare `MakeDateTime: data e ora non valida: <parti>` o
-`MakeClockTime: ora non valida: <parti>`, con i numeri come dati.
+Parti non valide SHALL dare `MakeDateTime: invalid date and time: <parti>` o
+`MakeClockTime: invalid time: <parti>`, con i numeri come dati.
 
 #### Scenario: costruzione
 - **WHEN** il programma esegue `? MakeDateTime(2026, 10, 11, 9, 5)` e `? MakeClockTime(23, 59, 59, 999)`
@@ -301,4 +301,4 @@ Parti non valide SHALL dare `MakeDateTime: data e ora non valida: <parti>` o
 
 #### Scenario: parti non valide
 - **WHEN** il programma esegue `? MakeClockTime(24)`
-- **THEN** l'esecuzione fallisce con `MakeClockTime: ora non valida: 24:0:0.0`
+- **THEN** l'esecuzione fallisce con `MakeClockTime: invalid time: 24:0:0.0`

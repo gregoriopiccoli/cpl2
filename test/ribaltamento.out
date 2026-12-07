@@ -16,8 +16,8 @@ x=9 a=0 b=7
 <instance of ribaltamento.V>
 pi
 2
-88: ribaltamento: 3 non e' un array, una tupla o un dict
-95: ribaltamento: nil non e' un array, una tupla o un dict
+88: spread: 3 is not an array, a tuple or a dict
+95: spread: nil is not an array, a tuple or a dict
 101: parameter 'a' passed twice calling pn
 107: too many parameters calling ... 
 113: parameter 'z' not found calling pn

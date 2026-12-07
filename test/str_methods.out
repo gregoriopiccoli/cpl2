@@ -46,18 +46,18 @@ CASA
 5 5
 <func int str.get_Len() -- built-in>
 83: str: method 'Pippo' not found
-89: str: i metodi non si assegnano
+89: str: methods cannot be assigned
 95: load not implemented
-101: Left: count: il valore nil non e' compatibile con il tipo int!
-107: Left: count: il valore a non e' compatibile con il tipo int!
+101: Left: count: value nil is not compatible with type int!
+107: Left: count: value a is not compatible with type int!
 113: too many parameters calling Left
-119: Left: count negativo
-125: Right: count negativo
-131: Substr: start negativo
-137: Substr: count negativo
-143: At: find non puo' essere vuota
-149: RAt: occurrence deve essere >= 1
+119: Left: count is negative
+125: Right: count is negative
+131: Substr: start is negative
+137: Substr: count is negative
+143: At: find cannot be empty
+149: RAt: occurrence must be >= 1
 155: parameter 'source' not found calling At
 161: too many parameters calling get_Len
 167: call (with interpreter) not implemented
-173: str: Len e' in sola lettura
+173: str: Len is read-only

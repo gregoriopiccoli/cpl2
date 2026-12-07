@@ -87,15 +87,15 @@ l'ultimo giorno del mese della data.
 ### Requirement: Il risultato resta nell'intervallo dei letterali
 
 Un metodo che produrrebbe una data con anno fuori da 0000–9999 SHALL fallire con
-`<metodo>: data fuori dall'intervallo 0000-9999`.
+`<metodo>: date out of range 0000-9999`.
 
 #### Scenario: oltre l'ultimo giorno
 - **WHEN** il programma esegue `? #9999-12-31#.AddDays(1)`
-- **THEN** l'esecuzione fallisce con `AddDays: data fuori dall'intervallo 0000-9999`
+- **THEN** l'esecuzione fallisce con `AddDays: date out of range 0000-9999`
 
 #### Scenario: prima del primo giorno
 - **WHEN** il programma esegue `? #0000-01-01#.AddMonths(-1)`
-- **THEN** l'esecuzione fallisce con `AddMonths: data fuori dall'intervallo 0000-9999`
+- **THEN** l'esecuzione fallisce con `AddMonths: date out of range 0000-9999`
 
 ### Requirement: Firme ed errori dei metodi di date
 
@@ -109,7 +109,7 @@ SHALL fallire con `date: method '<nome>' not found`.
 
 #### Scenario: argomento non data
 - **WHEN** il programma esegue `? #2026-10-11#.DaysTo(3)`
-- **THEN** l'esecuzione fallisce con `DaysTo: other: il valore 3 non e' compatibile con il tipo date!`
+- **THEN** l'esecuzione fallisce con `DaysTo: other: value 3 is not compatible with type date!`
 
 #### Scenario: metodo inesistente
 - **WHEN** il programma esegue `? #2026-10-11#.Hour()`
@@ -205,11 +205,11 @@ venerdì sabato domenica`; le forme abbreviate SHALL essere le prime tre lettere
 ### Requirement: Una parentesi non chiusa è un errore
 
 Una `[` nel pattern senza una `]` successiva SHALL far fallire l'esecuzione con
-`Format: [ non chiusa nel pattern`. Una `]` senza `[` SHALL essere copiata come testo.
+`Format: unclosed [ in pattern`. Una `]` senza `[` SHALL essere copiata come testo.
 
 #### Scenario: parentesi aperta
 - **WHEN** il programma esegue `? #2026-10-04#.Format("[giorno D")`
-- **THEN** l'esecuzione fallisce con `Format: [ non chiusa nel pattern`
+- **THEN** l'esecuzione fallisce con `Format: unclosed [ in pattern`
 
 #### Scenario: parentesi chiusa da sola
 - **WHEN** il programma esegue `? #2026-10-04#.Format("D]")`

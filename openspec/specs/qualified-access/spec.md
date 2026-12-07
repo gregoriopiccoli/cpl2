@@ -45,7 +45,7 @@ secondo il tipo dichiarato, check di tipo con `--typecheck`, stessi errori per u
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` un'istanza ha `var int x` e il programma esegue `p.x := "a"`
-- **THEN** l'esecuzione fallisce con `x: il valore a non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `x: value a is not compatible with type int`
 
 ### Requirement: La cache in linea non cambia il risultato
 Ogni riga di p-code `LOADX`/`STOREX` MAY ricordare una posizione per evitare la ricerca per

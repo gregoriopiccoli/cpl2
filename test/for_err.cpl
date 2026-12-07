@@ -6,10 +6,10 @@
    fondo, dentro try/catch, e li controlla runtest.
 
    Verifica a mano: ./interpreter --typecheck test/for_err.pcd scrive su stderr
-     for_err:13: j: la variabile del for deve essere dichiarata nel contesto corrente
+     for_err:13: j: the for variable must be declared in the current context
    e esce con 1; il corpo non viene eseguito.
 
 */
-for j:=1 to 3                                  // rifiutato: j: la variabile del for deve essere dichiarata nel contesto corrente
+for j:=1 to 3                                  // rifiutato: j: the for variable must be declared in the current context
   ? 'corpo'
 end

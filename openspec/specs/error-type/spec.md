@@ -18,7 +18,7 @@ messaggio.
 
 #### Scenario: stampa
 - **WHEN** un `catch (error e)` preso da `1 div 0` esegue `? e`
-- **THEN** stampa `divisione intera per zero`
+- **THEN** stampa `integer division by zero`
 
 ### Requirement: I metodi di error
 Un `error` SHALL avere i metodi `Value()` (il valore lanciato, `nil` per un errore a runtime),

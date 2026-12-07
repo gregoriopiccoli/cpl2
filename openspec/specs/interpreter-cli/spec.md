@@ -413,7 +413,7 @@ intero. Il nome SHALL comparire nei messaggi d'errore runtime e nella stampa di 
 
 #### Scenario: nome da un'estensione corta
 - **WHEN** l'utente esegue `./interpreter -c pp.pc` e il programma assegna `"a"` a un `var int i` alla riga 2
-- **THEN** su stderr compare `pp:2: i: il valore a non e' compatibile con il tipo int`
+- **THEN** su stderr compare `pp:2: i: value a is not compatible with type int`
 
 ### Requirement: Misura e test liberano i moduli dopo ogni esecuzione
 
@@ -453,7 +453,7 @@ SHALL fermare la sequenza, senza terminare il processo in modo anomalo.
 ### Requirement: I messaggi sulle opzioni dell'interprete sono in inglese
 Un errore nella riga di comando dell'interprete SHALL essere segnalato su stderr, prima delle
 istruzioni d'uso, con uno dei messaggi `unknown option: <opzione>`,
-`option <opzione> requires a value`, `option <opzione> does not take a value: <valore>`, gli stessi
+`option <opzione> requires a value`, `option <opzione> does not take a value: <value>`, gli stessi
 del compilatore. Le istruzioni d'uso e gli altri messaggi dell'interprete non cambiano.
 
 #### Scenario: opzione sconosciuta

@@ -29,7 +29,7 @@ modificare la tupla. Le tuple non hanno metodi che ne cambiano la lunghezza.
 
 I metodi di `tuple` SHALL seguire il protocollo dei metodi built-in e stamparsi con la loro
 firma (`<func int tuple.get_Len() -- built-in>`, `<func array[any] tuple.ToArray() -- built-in>`). Un nome
-che non è un metodo SHALL fallire con `tuple: method '<nome>' not found`; `t.Len := x` SHALL fallire con `tuple: Len e' in sola lettura`.
+che non è un metodo SHALL fallire con `tuple: method '<nome>' not found`; `t.Len := x` SHALL fallire con `tuple: Len is read-only`.
 
 #### Scenario: stampa
 - **WHEN** il programma esegue `var tuple[int,int] t := |1,2|` e `? t.ToArray`

@@ -9,10 +9,10 @@
    - un errore non preso (caso rappresentativo): con
        ./compiler test/type_check_err.cpl && ./interpreter --typecheck test/type_check_err.pcd
      ci si aspetta su stderr
-       type_check_err:21: i: il valore pippo non e' compatibile con il tipo int
+       type_check_err:21: i: value pippo is not compatible with type int
      e l'uscita 1 (senza --typecheck l'assegnazione non viene rifiutata);
    - una dichiarazione che fallisce a runtime: commentando la riga 21 ci si aspetta
-       type_check_err:23: enum egamma: valore g1 ripetuto
+       type_check_err:23: enum egamma: repeated value g1
      e l'uscita 1.
 
 */

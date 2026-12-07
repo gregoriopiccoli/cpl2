@@ -1699,7 +1699,7 @@ int main(int argc, char** argv){
 	int nSorgenti=0;
 	int i;
 	if (sorgenti==NULL) {
-		fprintf(stderr,"memoria insufficiente per gli argomenti\n");
+		fprintf(stderr,"out of memory for the arguments\n");
 		return 1;
 	}
 	cliInizia(&sc,argc,argv);

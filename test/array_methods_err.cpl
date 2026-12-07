@@ -4,9 +4,9 @@
    ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di
    stampa di un errore: test di sola compilazione (nessun .out), si verifica a mano (il
    controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
-   Atteso: su stderr  array_methods_err:12: Insert: index fuori dai limiti  ed exit 1.
+   Atteso: su stderr  array_methods_err:12: Insert: index out of range  ed exit 1.
 
 */
 
 var array[int] a := [1,2]
-a.Insert(3,0)                      // array_methods_err:12: Insert: index fuori dai limiti
+a.Insert(3,0)                      // array_methods_err:12: Insert: index out of range

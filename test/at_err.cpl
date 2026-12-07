@@ -4,9 +4,9 @@
    Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di un
    errore: test di sola compilazione (nessun .out), si verifica a mano (il controllo dei
    parametri dei built-in e' sempre attivo, anche senza -c).
-   Atteso: su stderr  at_err:12: At: source: il valore nil non e' compatibile con il tipo str!
+   Atteso: su stderr  at_err:12: At: source: value nil is not compatible with type str!
    ed exit 1.
 
 */
 
-? At("a")                          // at_err:12: At: source: il valore nil non e' compatibile con il tipo str!
+? At("a")                          // at_err:12: At: source: value nil is not compatible with type str!

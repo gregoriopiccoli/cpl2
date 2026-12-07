@@ -49,7 +49,7 @@ il metodo sull'istanza.
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` `class P` dichiara `var int x := 0` e un suo metodo esegue `this.x := "a"`
-- **THEN** l'esecuzione fallisce con `x: il valore a non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `x: value a is not compatible with type int`
 
 #### Scenario: membro assente
 - **WHEN** un metodo di `class P`, che non ha `k`, esegue `? this.k`

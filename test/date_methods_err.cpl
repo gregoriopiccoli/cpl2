@@ -4,7 +4,7 @@
    devono fallire a runtime sono in fondo a date_methods.cpl, ciascuno in un try. Qui resta
    un solo caso rappresentativo, non preso: termina il programma con exit 1 e su stderr
 
-     date_methods_err:16: AddDays: data fuori dall'intervallo 0000-9999
+     date_methods_err:16: AddDays: date out of range 0000-9999
 
    Un letterale non valido come ricevente (#2026-02-30#.Year()) e' invece un errore del
    compilatore: invalid date: #2026-02-30#.
@@ -13,4 +13,4 @@
 
 var date fine := #9999-12-31#
 
-? fine.AddDays(1)                  // date_methods_err:16: AddDays: data fuori dall'intervallo 0000-9999
+? fine.AddDays(1)                  // date_methods_err:16: AddDays: date out of range 0000-9999

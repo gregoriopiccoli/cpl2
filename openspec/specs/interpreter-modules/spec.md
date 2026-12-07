@@ -202,7 +202,7 @@ essere una copia: un'assegnazione nell'importatore non cambia il modulo e viceve
 
 #### Scenario: tipo copiato
 - **WHEN** con `--typecheck`, dopo `from a import x` con `x` dichiarata `int` nel modulo, il programma esegue `x := "s"`
-- **THEN** l'esecuzione fallisce con `x: il valore s non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `x: value s is not compatible with type int`
 
 #### Scenario: classe, enum e tipo
 - **WHEN** il modulo dichiara una classe `C`, `enum colore rosso,verde` e `type int! intero`, e il programma li importa con `from`

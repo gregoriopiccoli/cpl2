@@ -66,9 +66,9 @@ chiamata
 3
 -- for each con molte allocazioni nel corpo --
 6
-170: k: le tuple non hanno chiave
-179: for each su un valore non iterabile: 5
-188: for each su un valore non iterabile: abc
-197: j: la variabile del for each deve essere dichiarata nel contesto corrente
-207: k: la variabile del for each deve essere dichiarata nel contesto corrente
-219: la condizione non e' un bool: 1
+170: k: tuples have no key
+179: for each on a non-iterable value: 5
+188: for each on a non-iterable value: abc
+197: j: the for each variable must be declared in the current context
+207: k: the for each variable must be declared in the current context
+219: the condition is not a bool: 1

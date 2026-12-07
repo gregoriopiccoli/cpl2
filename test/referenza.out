@@ -31,5 +31,5 @@ false
 188: parameter 'find' is not by reference calling At
 194: @At: not a variable
 200: nessuno name not found
-144: x: un parametro per referenza non puo' essere la variabile di un ciclo
-148: v: il valore s non e' compatibile con il tipo int
+144: x: a reference parameter cannot be a loop variable
+148: v: value s is not compatible with type int

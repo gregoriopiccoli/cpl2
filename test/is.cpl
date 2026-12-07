@@ -7,7 +7,7 @@
    Il caso d'errore salta i test automatici (interrompe il programma) e si
    verifica a mano:
 
-   var int mytype := 3  /  ? (1 is mytype)  -> is: 3 non e' un tipo
+   var int mytype := 3  /  ? (1 is mytype)  -> is: 3 is not a type
 
 */
 

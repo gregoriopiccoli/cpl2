@@ -1297,7 +1297,6 @@ un errore di runtime, senza produrre un valore.
 - **THEN** l'esecuzione termina con un errore di runtime e non stampa alcun valore per quella
   riga
 
-
 ### Requirement: Esecuzione del p-code WITH_TYPE
 
 L'interprete SHALL eseguire il p-code `WITH_TYPE`, che riceve il tipo base in cima allo stack di
@@ -1357,17 +1356,17 @@ codici.
 ### Requirement: Divisione intera per zero
 
 Quando entrambi gli operandi sono interi e il divisore e' `0`, `DIV` (`/`), `IDIV` (`div`) e
-`MOD` (`mod`) SHALL interrompere il programma con l'errore runtime `divisione intera per zero`,
-riportato su stderr come `<modulo>:<riga>: divisione intera per zero` con codice di uscita 1.
+`MOD` (`mod`) SHALL interrompere il programma con l'errore runtime `integer division by zero`,
+riportato su stderr come `<modulo>:<riga>: integer division by zero` con codice di uscita 1.
 Con un operando float la divisione SHALL restare quella IEEE.
 
 #### Scenario: barra fra interi
 - **WHEN** il programma `p` esegue `? 1` e alla riga 2 `? 1 / 0`
-- **THEN** l'output e' `1`, su stderr compare `p:2: divisione intera per zero` e il codice di uscita e' 1
+- **THEN** l'output e' `1`, su stderr compare `p:2: integer division by zero` e il codice di uscita e' 1
 
 #### Scenario: div e mod
 - **WHEN** il programma esegue `var int z := 0` e poi `? 7 div z`, oppure `? 7 mod z`
-- **THEN** l'esecuzione fallisce con `divisione intera per zero`
+- **THEN** l'esecuzione fallisce con `integer division by zero`
 
 #### Scenario: divisore float
 - **WHEN** il programma esegue `? 1 / 0.0`

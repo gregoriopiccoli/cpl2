@@ -4,7 +4,7 @@
 -- D. un'eccezione non presa: ./interpreter -c test/eccezioni_err.pcd stampa "nel try" e f su stdout, poi
 --    su stderr  eccezioni_err:15: 3  (la riga del raise, non quella dell'end) ed esce con 1.
 --    Lo stesso formato per un errore a runtime non preso (? 1 div 0 -> eccezioni_err:<riga>:
---    divisione intera per zero) e per un error rilanciato, che conserva la riga d'origine.
+--    integer division by zero) e per un error rilanciato, che conserva la riga d'origine.
 --
 -- C. errori di compilazione (in un file a parte):
 --   try / ? 1 / end                       -> 'try' needs a catch or a finally

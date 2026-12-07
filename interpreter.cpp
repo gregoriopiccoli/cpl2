@@ -337,7 +337,7 @@ public:
   virtual string print() const override {return messaggio;}
   virtual const obj* tipoDi() const override {return theErrorType;}
   virtual obj* load(int intern) override;
-  virtual void store(int,obj*) override {throw domain_error("error: i metodi non si assegnano");}
+  virtual void store(int,obj*) override {throw domain_error("error: methods cannot be assigned");}
   // il valore che vede un catch con un tipo diverso da error: quello lanciato, o l'error stesso
   obj* valoreCatch() {return valore!=nullptr?valore:this;}
 };
@@ -397,7 +397,7 @@ static bool parseDateConst(const string& v,int& y,int& m,int& d){
 pcodeDateConst::pcodeDateConst(const string& v):spcode(v),theValue{nullptr}{
   code=P_DATE_CONST;
   int y,m,d;
-  if (!parseDateConst(v,y,m,d)) throw domain_error("data non valida: #"+v);
+  if (!parseDateConst(v,y,m,d)) throw domain_error("invalid date: #"+v);
   theValue=new dateObj(y,m,d);
 }
 
@@ -416,7 +416,7 @@ static int parseTimeConst(const string& v){
 pcodeTimeConst::pcodeTimeConst(const string& v):spcode(v),theValue{nullptr}{
   code=P_TIME_CONST;
   int ms=parseTimeConst(v);
-  if (ms<0) throw domain_error("ora non valida: #"+v);
+  if (ms<0) throw domain_error("invalid time: #"+v);
   theValue=new clocktimeObj(ms);
 }
 
@@ -424,7 +424,7 @@ pcodeDateTimeConst::pcodeDateTimeConst(const string& v):spcode(v),theValue{nullp
   code=P_DATETIME_CONST;
   int y,m,d;
   int ms=v.size()==17?parseTimeConst(v.substr(8)):-1;
-  if (ms<0 || !parseDateConst(v.substr(0,8),y,m,d)) throw domain_error("data e ora non valida: #"+v);
+  if (ms<0 || !parseDateConst(v.substr(0,8),y,m,d)) throw domain_error("invalid date and time: #"+v);
   theValue=new datetimeObj(giorniDaCivile(y,m,d)*86400000LL+ms);
 }
 
@@ -628,7 +628,7 @@ public:
     obj* tipo;
     parametroNominato(int n,obj* t):nome{n},tipo{t}{}
     virtual void trace(Tracer& t) override {t(tipo);}
-    virtual string print() const override {return "<parametro "+stampaTipo(tipo)+" "+theStringIntern.get(nome)+">";}
+    virtual string print() const override {return "<parameter "+stampaTipo(tipo)+" "+theStringIntern.get(nome)+">";}
 };
 
 // i tipi dei valori che non hanno un tipo proprio: tipoDi() li restituisce perche' chi controlla
@@ -644,7 +644,7 @@ lockgc_ptr<obj> theTuplaValore{new tupleType()};               // una tupla: il 
 // runtime (prima si leggeva o scriveva fuori dal vettore: crash o memoria corrotta)
 inline size_t indiceValido(const vector<obj*>& a,int i,const char* chi){
   if (i<0 || (size_t)i>=a.size())
-	throw domain_error(string(chi)+": index "+to_string(i)+" fuori dai limiti");
+	throw domain_error(string(chi)+": index "+to_string(i)+" out of range");
   return (size_t)i;
 }
 
@@ -846,7 +846,7 @@ public:
 	if (it==indice.end()) throw domain_error("name '"+theStringIntern.get(intern)+"' not found in enum "+nomeEnum());
 	return (obj*)valori[it->second];
   }
-  virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": i valori non si assegnano");}
+  virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": values cannot be assigned");}
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
 };
@@ -862,15 +862,15 @@ public:
   virtual string print() const override {return tipo->nomeEnum()+"."+theStringIntern.get(nome);}
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
-  virtual obj* lt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* le(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* ge(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* gt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+  virtual obj* lt(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* le(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* ge(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* gt(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
 };
 
 void enumType::trace(Tracer& t){for(enumVal* v:valori) t(v);}
 void enumType::aggiungiValore(int v){
-  if (indice.find(v)!=indice.end()) throw domain_error("enum "+nomeEnum()+": valore "+theStringIntern.get(v)+" ripetuto");
+  if (indice.find(v)!=indice.end()) throw domain_error("enum "+nomeEnum()+": repeated value "+theStringIntern.get(v));
   indice[v]=(int)valori.size();
   valori.push_back(new enumVal(this,v));
 }
@@ -1134,7 +1134,7 @@ public:
   }
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
 	if (!tipoCompatibile(tipo,valore,interpCorrente)) {
-	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+stampaTipo(tipo);
+	  string err=theStringIntern.get(intern)+": value "+valore->print()+" is not compatible with type "+stampaTipo(tipo);
 	  throw domain_error(err);
 	}
   }
@@ -1208,10 +1208,10 @@ class withContext : public contextObj {
 public:
   explicit withContext(contextObj* modulo):contextObj(modulo){}
   // una dichiarazione dentro il predicato non ha senso (lexpr non dichiara): errore
-  virtual void add(int,obj*) override {throw domain_error("with: this non e' assegnabile");}
-  virtual void add(int,obj*,obj*) override {throw domain_error("with: this non e' assegnabile");}
+  virtual void add(int,obj*) override {throw domain_error("with: this cannot be assigned");}
+  virtual void add(int,obj*,obj*) override {throw domain_error("with: this cannot be assigned");}
   virtual void store(int intern,obj* value) override {
-	if (posizioneDi(intern)>=0) throw domain_error("with: this non e' assegnabile");
+	if (posizioneDi(intern)>=0) throw domain_error("with: this cannot be assigned");
 	contextObj::store(intern,value);                       // risale al modulo
   }
 };
@@ -1372,7 +1372,7 @@ public:
   explicit nativeModuleObj(const string& n):moduleObj(n,nullptr){}
   virtual contextObj* contestoPosizionale() override {return nullptr;}
   virtual void store(int intern, obj* value) override {
-	throw domain_error(getName()+": i nomi di un modulo nativo non si assegnano");
+	throw domain_error(getName()+": names of a native module cannot be assigned");
   }
 };
 
@@ -1432,7 +1432,7 @@ string sys::modulePathFor(const string& name, const string& baseDir) const {
 // la condizione di if, elseif, while, until o di un with non e' un bool (IF_FALSE): fuori linea,
 // cosi' in ciclo() il ramo d'errore e' una sola chiamata
 [[noreturn]] __attribute__((noinline,cold)) static void condizioneNonBool(const obj* v){
-  throw domain_error("la condizione non e' un bool: "+v->print());
+  throw domain_error("the condition is not a bool: "+v->print());
 }
 
 struct posizioneErrore {
@@ -1611,7 +1611,7 @@ bool withType::valuta(interp& i,const obj* valore) const {
   obj* r=i.stack[i.sp];
   i.stack.pop_back();
   i.sp--;
-  if (r!=theTrue && r!=theFalse) throw domain_error("with: il predicato non e' un bool");
+  if (r!=theTrue && r!=theFalse) throw domain_error("with: the predicate is not a bool");
   return r==theTrue;
 }
 
@@ -1654,13 +1654,13 @@ static bool jitControlla(const string& path){
 	case jitEsito::compilato:
 	  return true;
 	case jitEsito::mancano:
-	  cerr << "cannot open p-code file: " << path << " (ne' " << jitSorgente(path).string() << ")" << endl;
+	  cerr << "cannot open p-code file: " << path << " (nor " << jitSorgente(path).string() << ")" << endl;
 	  return false;
 	case jitEsito::senzaCompilatore:
-	  cerr << "jit: compilatore non trovato: " << theJitCompilatore.string() << endl;
+	  cerr << "jit: compiler not found: " << theJitCompilatore.string() << endl;
 	  return false;
 	case jitEsito::compilazioneFallita:
-	  cerr << "jit: compilazione di " << jitSorgente(path).string() << " fallita" << endl;
+	  cerr << "jit: compilation of " << jitSorgente(path).string() << " failed" << endl;
 	  return false;
   }
   return false;
@@ -1936,8 +1936,8 @@ static obj* caricaNativo(tabellaMetodi& t,const char* tipo,obj* self,int intern)
 // v.Nome := x: un accessore built-in e' in sola lettura, un metodo non si assegna
 [[noreturn]] static void assegnaNativo(tabellaMetodi& t,const char* tipo,int intern){
   cercaMetodo(t,intern);                                   // rende pronta la tabella
-  if (t.accessori.count(intern)) throw domain_error(string(tipo)+": "+theStringIntern.get(intern)+" e' in sola lettura");
-  throw domain_error(string(tipo)+": i metodi non si assegnano");
+  if (t.accessori.count(intern)) throw domain_error(string(tipo)+": "+theStringIntern.get(intern)+" is read-only");
+  throw domain_error(string(tipo)+": methods cannot be assigned");
 }
 
 // i metodi di str: la tabella si cerca una volta (il registro non cambia dopo l'avvio)
@@ -2024,8 +2024,8 @@ public:
 	  obj* v=val[j]!=nullptr?val[j]:(defs[j]!=nullptr?defs[j]:theNil.get());
 	  v=adattaTipo(tipi[j],v);
 	  if (!tipoCompatibile(tipi[j],v,interpCorrente))   // il messaggio di checkTipoLento, col built-in davanti
-		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": il valore "+v->print()+
-		                   " non e' compatibile con il tipo "+stampaTipo(tipi[j]));
+		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": value "+v->print()+
+		                   " is not compatible with type "+stampaTipo(tipi[j]));
 	  val[j]=v;
 	}
   }
@@ -2230,7 +2230,7 @@ static size_t utf8Conta(const string& s,const string& chi){
   char32_t cp;
   for (size_t i=0;i<s.size();n++) {
 	int l=utf8Carattere(s,i,cp);
-	if (l==0) throw domain_error(chi+": stringa UTF-8 non valida");
+	if (l==0) throw domain_error(chi+": invalid UTF-8 string");
 	i+=l;
   }
   return n;
@@ -2293,8 +2293,8 @@ static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char3
 // continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
 static int cercaOccorrenza(const string& chi,const string& find,const string& source,
                            int occ,bool daFine){
-  if (find.empty()) throw domain_error(chi+": find non puo' essere vuota");
-  if (occ<1)        throw domain_error(chi+": occurrence deve essere >= 1");
+  if (find.empty()) throw domain_error(chi+": find cannot be empty");
+  if (occ<1)        throw domain_error(chi+": occurrence must be >= 1");
   utf8Conta(find,chi);
   utf8Conta(source,chi);
   size_t p = daFine ? source.rfind(find) : source.find(find);
@@ -2315,7 +2315,7 @@ END_BUILTIN(RAt)
 
 // un argomento che conta caratteri non puo' essere negativo
 static void nonNegativo(const char* chi,const char* parametro,int v){
-  if (v<0) throw domain_error(string(chi)+": "+parametro+" negativo");
+  if (v<0) throw domain_error(string(chi)+": "+parametro+" is negative");
 }
 
 // --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
@@ -2392,13 +2392,13 @@ END_BUILTIN(Append)
 
 // index da 0 a Len(): Len() aggiunge in fondo
 BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
-  if (index<0 || index>self->len()) throw domain_error("Insert: index fuori dai limiti");
+  if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
   self->insert(index,value);
 END_BUILTIN(Insert)
 
 // toglie l'elemento e lo restituisce
 BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
-  if (index<0 || index>=self->len()) throw domain_error("Remove: index fuori dai limiti");
+  if (index<0 || index>=self->len()) throw domain_error("Remove: index out of range");
   return self->remove(index);
 END_BUILTIN(Remove)
 
@@ -2512,7 +2512,7 @@ static int giorniDelMese(long long y,int m){
 
 // la data prodotta da un metodo: deve restare scrivibile come letterale (anni 0000-9999)
 static dateObj* nuovaData(const char* chi,long long y,int m,int d){
-  if (y<0 || y>9999) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  if (y<0 || y>9999) throw domain_error(string(chi)+": date out of range 0000-9999");
   return new dateObj((int)y,m,d);
 }
 
@@ -2522,7 +2522,7 @@ static void mesiAggiunti(const char* chi,long long anno,int mese,int giorno,long
   long long assoluto=anno*12+(mese-1)+mesi;
   y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
   m=(int)(assoluto-y*12)+1;
-  if (y<0 || y>9999) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  if (y<0 || y>9999) throw domain_error(string(chi)+": date out of range 0000-9999");
   d=min(giorno,giorniDelMese(y,m));
 }
 
@@ -2569,7 +2569,7 @@ static string formattaParti(const partiTempo& x,const string& p){
   for (size_t i=0;i<p.size();) {
 	if (p[i]=='[') {
 	  size_t f=p.find(']',i+1);
-	  if (f==string::npos) throw domain_error("Format: [ non chiusa nel pattern");
+	  if (f==string::npos) throw domain_error("Format: unclosed [ in pattern");
 	  r.append(p,i+1,f-i-1);
 	  i=f+1;
 	}
@@ -2678,7 +2678,7 @@ END_NATIVE_METHODS
 // messaggio riporta i tre interi come sono arrivati: un mese 13 non ha una forma con gli zeri)
 BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
   if (year<0 || year>9999 || !dateValidaYmd(year,month,day))
-	throw domain_error("MakeDate: data non valida: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
+	throw domain_error("MakeDate: invalid date: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
   return new dateObj(year,month,day);
 END_BUILTIN(MakeDate)
 
@@ -2690,13 +2690,13 @@ static const long long theIstanteMin=giorniDaCivile(0,1,1)*MS_GIORNO;
 static const long long theIstanteMax=(giorniDaCivile(9999,12,31)+1)*MS_GIORNO-1;
 
 static datetimeObj* nuovoIstante(const char* chi,long long ms){
-  if (ms<theIstanteMin || ms>theIstanteMax) throw domain_error(string(chi)+": data fuori dall'intervallo 0000-9999");
+  if (ms<theIstanteMin || ms>theIstanteMax) throw domain_error(string(chi)+": date out of range 0000-9999");
   return new datetimeObj(ms);
 }
 
 // una differenza deve stare in un int di cpl2 (32 bit)
 static int risultatoInt(const char* chi,long long v){
-  if (v<INT_MIN || v>INT_MAX) throw domain_error(string(chi)+": risultato fuori dall'intervallo di int");
+  if (v<INT_MIN || v>INT_MAX) throw domain_error(string(chi)+": result out of int range");
   return (int)v;
 }
 
@@ -2899,14 +2899,14 @@ static bool oraValidaParti(int h,int mi,int se,int ms){
 
 BUILTIN_FUNC(datetime, MakeDateTime, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day), P_NOTINT_DEF(hour, 0), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
   if (year<0 || year>9999 || !dateValidaYmd(year,month,day) || !oraValidaParti(hour,minute,second,millisecond))
-	throw domain_error("MakeDateTime: data e ora non valida: "+to_string(year)+"-"+to_string(month)+"-"+
+	throw domain_error("MakeDateTime: invalid date and time: "+to_string(year)+"-"+to_string(month)+"-"+
 	                   to_string(day)+" "+partiOra(hour,minute,second,millisecond));
   return new datetimeObj(giorniDaCivile(year,month,day)*MS_GIORNO+((hour*60LL+minute)*60+second)*1000+millisecond);
 END_BUILTIN(MakeDateTime)
 
 BUILTIN_FUNC(clocktime, MakeClockTime, (P_NOTINT(hour), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
   if (!oraValidaParti(hour,minute,second,millisecond))
-	throw domain_error("MakeClockTime: ora non valida: "+partiOra(hour,minute,second,millisecond));
+	throw domain_error("MakeClockTime: invalid time: "+partiOra(hour,minute,second,millisecond));
   return new clocktimeObj(((hour*60+minute)*60+second)*1000+millisecond);
 END_BUILTIN(MakeClockTime)
 
@@ -3679,14 +3679,14 @@ template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
 
 void classObj::call(int parmCnt,interp& interpreter){
   if (posInit>=0) {costruisci<false>(this,parmCnt,interpreter);return;}
-  if (parmCnt>0) throw domain_error("class "+getName()+": senza Init il costruttore non accetta parametri");
+  if (parmCnt>0) throw domain_error("class "+getName()+": without Init the constructor takes no parameters");
   instanceObj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
   if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
 }
 
 void classObj::callPerNome(int n,interp& interpreter){
-  if (posInit<0) throw domain_error("class "+getName()+": senza Init il costruttore non accetta parametri");
+  if (posInit<0) throw domain_error("class "+getName()+": without Init the constructor takes no parameters");
   costruisci<true>(this,n,interpreter);
 }
 
@@ -3705,9 +3705,9 @@ void classObj::checkMetodiSpeciali(){
 	  throw domain_error("class "+getName()+": "+msg);
 	return pos;
   };
-  posInit=controlla(iInit,1,-1,"Init deve essere una proc");
-  posSlice=controlla(iSlice,2,1,"Slice deve essere una func con un parametro");
-  posStoreslice=controlla(iStoreslice,1,2,"Storeslice deve essere una proc con due parametri");
+  posInit=controlla(iInit,1,-1,"Init must be a proc");
+  posSlice=controlla(iSlice,2,1,"Slice must be a func with one parameter");
+  posStoreslice=controlla(iStoreslice,1,2,"Storeslice must be a proc with two parameters");
 }
 
 // a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): ogni membro get_X deve
@@ -3722,24 +3722,24 @@ void classObj::checkAccessori(){
 	obj* v=slot(pos);
 	if (get) {
 	  if (v->procType()!=2 || static_cast<const procObj*>(v)->getParm()->numParametri()!=0)
-		throw domain_error("class "+getName()+": "+n+" deve essere una func senza parametri");
+		throw domain_error("class "+getName()+": "+n+" must be a func with no parameters");
 	} else {
 	  const procParm* pp=v->procType()==1?static_cast<const procObj*>(v)->getParm():nullptr;
 	  if (pp==nullptr || pp->numParametri()!=1 || pp->posVA>=0 || pp->posVD>=0 || pp->eRif(0))
-		throw domain_error("class "+getName()+": "+n+" deve essere una proc con un parametro");
+		throw domain_error("class "+getName()+": "+n+" must be a proc with one parameter");
 	}
 	accessore& a=accessori[theStringIntern.add(n.substr(4))];
 	(get?a.get:a.set)=pos;
   }
   for(auto& [x,a]:accessori){
 	const string nx=theStringIntern.get(x);
-	if (posizioneDi(x)>=0) throw domain_error("class "+getName()+": "+nx+" e' sia un membro sia un accessore");
+	if (posizioneDi(x)>=0) throw domain_error("class "+getName()+": "+nx+" is both a member and an accessor");
 	if (a.get>=0 && a.set>=0) {
 	  obj* tg=static_cast<const funcObj*>(slot(a.get))->tipoRisultato();
 	  obj* ts=static_cast<const procObj*>(slot(a.set))->getParm()->tipoParametro(0);
 	  if (!sottotipo(tg,ts) || !sottotipo(ts,tg)) {
 		auto stampa=[](const obj* t){return t==nullptr?string("any"):stampaTipo(t);};
-		throw domain_error("class "+getName()+": get_"+nx+" e set_"+nx+" hanno tipi diversi ("+stampa(tg)+", "+stampa(ts)+")");
+		throw domain_error("class "+getName()+": get_"+nx+" and set_"+nx+" have different types ("+stampa(tg)+", "+stampa(ts)+")");
 	  }
 	}
   }
@@ -3750,7 +3750,7 @@ void classObj::checkAccessori(){
 // pcodeSlice/pcodeStoreSlice tengono contenitore e argomenti sullo stack durante la chiamata:
 // il GC li vede e sp resta coerente con la dimensione dello stack
 obj* instanceObj::slice(const obj* idx){
-  if (theClass->posSlice<0) throw domain_error("class "+theClass->getName()+": Slice non definito");
+  if (theClass->posSlice<0) throw domain_error("class "+theClass->getName()+": Slice not defined");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(theClass->posSlice,this);
   in.stack.push_back(m);in.sp++;
@@ -3762,7 +3762,7 @@ obj* instanceObj::slice(const obj* idx){
 }
 
 void instanceObj::storeslice(obj* idx,obj* value){
-  if (theClass->posStoreslice<0) throw domain_error("class "+theClass->getName()+": Storeslice non definito");
+  if (theClass->posStoreslice<0) throw domain_error("class "+theClass->getName()+": Storeslice not defined");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(theClass->posStoreslice,this);
   in.stack.push_back(m);in.sp++;
@@ -3935,7 +3935,7 @@ obj* instanceObj::loadDirect(int intern) {
 __attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
   auto it=theClass->accessori.find(intern);
   if (it==theClass->accessori.end()) return nullptr;
-  if (it->second.get<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" e' in sola scrittura");
+  if (it->second.get<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is write-only");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(it->second.get,this);
   in.stack.push_back(m);in.sp++;
@@ -3948,7 +3948,7 @@ __attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
 __attribute__((noinline)) bool instanceObj::scriviAccessore(int intern,obj* value){
   auto it=theClass->accessori.find(intern);
   if (it==theClass->accessori.end()) return false;
-  if (it->second.set<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" e' in sola lettura");
+  if (it->second.set<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is read-only");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(it->second.set,this);
   in.stack.push_back(m);in.sp++;
@@ -3996,7 +3996,7 @@ bool staIn(const obj* T,const obj* v,verifica& c){
   if (T==nullptr || T==(const obj*)theNil) return true;
   const tipo* t=T->comeTipo();
   if (t==nullptr) {
-	if (c.regolaIs) throw domain_error("is: "+T->print()+" non e' un tipo");
+	if (c.regolaIs) throw domain_error("is: "+T->print()+" is not a type");
 	return true;
   }
   return t->contieneValore(v,c);
@@ -4289,7 +4289,7 @@ static obj* marcaContenitore(const obj* T,obj* v){
 static void controllaElemento(const obj* contenitore,const obj* E,obj* v) __attribute__((noinline));
 static void controllaElemento(const obj* contenitore,const obj* E,obj* v){
   if (!tipoCompatibile(E,v,interpCorrente))
-	throw domain_error(stampaTipo(contenitore)+": il valore "+v->print()+" non e' compatibile con il tipo "+stampaTipo(E));
+	throw domain_error(stampaTipo(contenitore)+": value "+v->print()+" is not compatible with type "+stampaTipo(E));
 }
 static inline obj* scriviElemento(const obj* contenitore,const obj* E,obj* v){
   if (E==(const obj*)theNil) return v;
@@ -4318,7 +4318,7 @@ void arrayType::call(int cnt,interp& i){
   i.sp=base;
 }
 void dictType::call(int cnt,interp& i){
-  if (cnt%2!=0) throw domain_error(print()+": servono coppie chiave, valore");
+  if (cnt%2!=0) throw domain_error(print()+": key, value pairs required");
   int base=i.sp-cnt;
   dictObj* d=new dictObj();
   d->marca(this);
@@ -4439,9 +4439,9 @@ void pcodeAssert::exec(interp& interpreter) const {
   interpreter.sp--;
   if (cond==theTrue) return;
   const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":"assert";
-  if (cond!=theFalse) throw domain_error(string(nome)+": la condizione non e' un bool");
+  if (cond!=theFalse) throw domain_error(string(nome)+": the condition is not a bool");
   if (msg!=nullptr) throw domain_error(string(nome)+": "+msg->print());
-  throw domain_error(string(nome)+(code==P_PRE||code==P_POST?" fallita":" fallito"));
+  throw domain_error(string(nome)+" failed");
 }
 
 // --- eccezioni: vedi il p-code in tryApri (parser.c)
@@ -4562,7 +4562,7 @@ void pcodeCatch::exec(interp& in) const {
 // invariato; raise nudo rilancia l'error del catch piu' interno in corso
 void pcodeRaise::exec(interp& in) const {
   if (value==0) {
-	if (in.erroriCatch.empty()) throw domain_error("raise: nessuna eccezione da rilanciare");
+	if (in.erroriCatch.empty()) throw domain_error("raise: no exception to re-raise");
 	throw eccezioneCpl(in.erroriCatch.back());
   }
   obj* v=in.stack[in.sp-(value==2?1:0)];
@@ -4946,7 +4946,7 @@ void pcodeCallRibalta::exec(interp& in) const {
 		metti(e);
 		perNome=true;
 	  }
-	} else throw domain_error("ribaltamento: "+v->print()+" non e' un array, una tupla o un dict");
+	} else throw domain_error("spread: "+v->print()+" is not an array, a tuple or a dict");
   }
   const int m=in.sp-(base+n);                              // gli argomenti espansi
   for(int j=1;j<=m;j++) in.stack[base+j]=in.stack[base+n+j];
@@ -5051,7 +5051,7 @@ void pcodeParmDefault::exec(interp& interpreter) const {
 static void dichiaraVariadico(interp& interpreter,int nome,bool posizionale){
   procParm* pp=static_cast<procParm*>(interpreter.context);
   if (pp->posVD>=0 || (posizionale && pp->posVA>=0))
-	throw domain_error(string(posizionale?"PARM_VA":"PARM_VD")+": parametro variadico fuori posto: "+theStringIntern.get(nome));
+	throw domain_error(string(posizionale?"PARM_VA":"PARM_VD")+": misplaced variadic parameter: "+theStringIntern.get(nome));
   obj* t=interpreter.stack[interpreter.sp];
   obj* c=posizionale?static_cast<obj*>(new arrayType(t)):static_cast<obj*>(new dictType(t));
   pp->add(nome,c);                       // t e' ancora sullo stack mentre si alloca il contenitore
@@ -5108,15 +5108,15 @@ static void forErrore(const string& err){
 // layout: [..., inizio(sp-2), fine(sp-1), passo(sp)] -> [..., fine, passo]; la variabile vale inizio
 static void forInit(interp& interpreter,int nome,bool crescente){
   string n=theStringIntern.get(nome);
-  if (!interpreter.context->isLocal(nome)) forErrore(n+": la variabile del for deve essere dichiarata nel contesto corrente");
-  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr) forErrore(n+": un parametro per referenza non puo' essere la variabile di un ciclo");
+  if (!interpreter.context->isLocal(nome)) forErrore(n+": the for variable must be declared in the current context");
+  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr) forErrore(n+": a reference parameter cannot be a loop variable");
   obj* inizio=interpreter.stack[interpreter.sp-2];
   const intObj* fine=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp-1]);
   const intObj* passo=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   if (dynamic_cast<const intObj*>(inizio)==nullptr || fine==nullptr || passo==nullptr)
-    forErrore(n+": inizio, fine e passo del for devono essere int");
-  if (crescente && passo->value<=0) forErrore(n+": il passo del for con to deve essere positivo");
-  if (!crescente && passo->value>=0) forErrore(n+": il passo del for con downto deve essere negativo");
+    forErrore(n+": for start, end and step must be int");
+  if (crescente && passo->value<=0) forErrore(n+": the for step with to must be positive");
+  if (!crescente && passo->value>=0) forErrore(n+": the for step with downto must be negative");
   interpreter.context->store(nome,inizio);
   interpreter.stack[interpreter.sp-2]=interpreter.stack[interpreter.sp-1];
   interpreter.stack[interpreter.sp-1]=interpreter.stack[interpreter.sp];
@@ -5137,7 +5137,7 @@ void pcodeForTest::exec(interp& interpreter) const {
   const intObj* v=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   interpreter.sp--;
   interpreter.stack.pop_back();
-  if (v==nullptr) forErrore("la variabile del for deve essere int");
+  if (v==nullptr) forErrore("the for variable must be int");
   const intObj* fine=static_cast<const intObj*>(interpreter.stack[interpreter.sp-1]);
   const intObj* passo=static_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   if (passo->value>0 ? v->value>fine->value : v->value<fine->value)
@@ -5147,7 +5147,7 @@ void pcodeForTest::exec(interp& interpreter) const {
 // layout: [..., fine, passo(sp)] invariato; variabile := variabile + passo
 void pcodeForNext::exec(interp& interpreter) const {
   obj* v=interpreter.context->load(value);
-  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(theStringIntern.get(value)+": la variabile del for deve essere int");
+  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(theStringIntern.get(value)+": the for variable must be int");
   interpreter.context->store(value,v->plus(interpreter.stack[interpreter.sp]));
 }
 
@@ -5160,7 +5160,7 @@ static iterObj* nuovoIter(obj* c){
   if (dictObj* d=dynamic_cast<dictObj*>(c)) return new dictIter(d);
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
-  forErrore("for each su un valore non iterabile: "+c->print());
+  forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
 }
 
@@ -5168,7 +5168,7 @@ bool zipIter::next(obj*& valore,obj*& chiave,interp& interpreter){
   obj* k=nullptr;
   bool ha=a->next(valore,k,interpreter);
   bool hb=b->next(chiave,k,interpreter);
-  if (ha!=hb) forErrore("for each parallelo su collezioni di lunghezze diverse");
+  if (ha!=hb) forErrore("parallel for each on collections of different lengths");
   return ha;
 }
 
@@ -5195,9 +5195,9 @@ static iterObj* foreachIter(interp& interpreter){
 
 static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
-    forErrore(theStringIntern.get(nome)+": la variabile del for each deve essere dichiarata nel contesto corrente");
+    forErrore(theStringIntern.get(nome)+": the for each variable must be declared in the current context");
   if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
-    forErrore(theStringIntern.get(nome)+": un parametro per referenza non puo' essere la variabile di un ciclo");
+    forErrore(theStringIntern.get(nome)+": a reference parameter cannot be a loop variable");
 }
 
 // layout: [..., iteratore(sp)] invariato
@@ -5210,7 +5210,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(theStringIntern.get(value)+(dynamic_cast<enumIter*>(it)?": le enum non hanno chiave":": le tuple non hanno chiave"));
+  if (!it->haChiave()) forErrore(theStringIntern.get(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":": tuples have no key"));
   it->nomeChiave=value;
 }
 
@@ -5599,7 +5599,7 @@ void pcodeStoreResult::exec(interp& interpreter) const {
 // imposta a ogni chiamata, anche per i metodi ereditati da un altro modulo)
 void pcodeThisModule::exec(interp& interpreter) const {
   contextObj* m=interpreter.prg->modulo;
-  if (m==nullptr) throw domain_error("thismodule: il programma non appartiene a un modulo");
+  if (m==nullptr) throw domain_error("thismodule: the program does not belong to a module");
   interpreter.sp++;
   interpreter.stack.push_back(m);
 }
@@ -5607,7 +5607,7 @@ void pcodeThisModule::exec(interp& interpreter) const {
 // this in un metodo: l'istanza del frame del metodo (il compilatore emette THIS solo nei metodi)
 void pcodeThis::exec(interp& interpreter) const {
   obj* i=interpreter.context->istanzaThis();
-  if (i==nullptr) throw domain_error("this: non e' dentro un metodo");
+  if (i==nullptr) throw domain_error("this: not inside a method");
   interpreter.sp++;
   interpreter.stack.push_back(i);
 }
@@ -5831,14 +5831,14 @@ int benchPcd(const string& fn){
     pcodeProgram prova;
     if (!prova.loadPcd(fn)) return 1;
   }
-  ankerl::nanobench::Bench().run("esegue "+fn, [&] {
+  ankerl::nanobench::Bench().run("run "+fn, [&] {
 	eseguiELibera(fn);
   });
   return 0;
 }
 
 int bench_cc(){
-  ankerl::nanobench::Bench().run("conta fino a 10000000 in cc", [&] {
+  ankerl::nanobench::Bench().run("count to 10000000 in cc", [&] {
 	test_cc();
   });
   return 0;
@@ -5909,12 +5909,12 @@ static int helpOpzione=0;
 static int testOpzione=0;
 #define N_OPT 6
 static const cliOpzione tabOpzioni[N_OPT]={
-  {"bench",'b',NULL,"misura il file invece di eseguirlo una volta",CLI_OPZIONE,&benchOpzione},
-  {"help",'h',NULL,"stampa queste istruzioni d'uso",CLI_OPZIONE,&helpOpzione},
-  {"test",'t',NULL,"esegue i test standard",CLI_OPZIONE,&testOpzione},
-  {"gc",'g',NULL,"stampa il report del garbage collector",CLI_OPZIONE,&gcOpzione},
-  {"typecheck",'c',NULL,"accende il check di tipo nelle assegnazioni",CLI_OPZIONE,&tipocheckOpzione},
-  {"jit",0,NULL,"ricompila i .cpl piu' recenti del loro .pcd prima di caricarli",CLI_OPZIONE,&jitOpzione}
+  {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
+  {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
+  {"test",'t',NULL,"run the standard tests",CLI_OPZIONE,&testOpzione},
+  {"gc",'g',NULL,"print the garbage collector report",CLI_OPZIONE,&gcOpzione},
+  {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
+  {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -5925,10 +5925,10 @@ static const cliOpzione tabOpzioni[N_OPT]={
 // (codice 0). Per questo `uso()` riceve il FILE* su cui scrivere e non sceglie da
 // se', e `cliOpzioni()` riceve lo stesso puntatore.
 static void uso(FILE* out){
-  fprintf(out,"uso: interpreter [opzioni] <file.pcd>\n");
+  fprintf(out,"usage: interpreter [options] <file.pcd>\n");
   cliOpzioni(tabOpzioni,N_OPT,out);
-  fprintf(out,"  un nome senza estensione viene completato con .pcd\n");
-  fprintf(out,"  dopo -- ogni argomento e' un percorso\n");
+  fprintf(out,"  a name without extension gets .pcd appended\n");
+  fprintf(out,"  after -- every argument is a path\n");
 }
 
 // D1: tre controlli in sequenza, e non uno. Prima gli errori della scansione (opzione

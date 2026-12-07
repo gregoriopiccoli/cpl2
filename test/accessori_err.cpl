@@ -5,18 +5,18 @@
    accessori.cpl. Qui restano le forme sbagliate, che fermano la definizione della classe e quindi
    non stanno in un try (si provano a mano in un sorgente a parte):
 
-     class C ... func int get_x(int k) ...           -> class <m>.C: get_x deve essere una func senza parametri
-     class C ... var int get_x                       -> class <m>.C: get_x deve essere una func senza parametri
-     class C ... func int set_x(int n) ...           -> class <m>.C: set_x deve essere una proc con un parametro
-     class C ... proc set_v(int a ...) ...           -> class <m>.C: set_v deve essere una proc con un parametro
-     class C ... proc set_v(int@ a) ...              -> class <m>.C: set_v deve essere una proc con un parametro
-     class C ... var int x ... func int get_x() ...  -> class <m>.C: x e' sia un membro sia un accessore
+     class C ... func int get_x(int k) ...           -> class <m>.C: get_x must be a func with no parameters
+     class C ... var int get_x                       -> class <m>.C: get_x must be a func with no parameters
+     class C ... func int set_x(int n) ...           -> class <m>.C: set_x must be a proc with one parameter
+     class C ... proc set_v(int a ...) ...           -> class <m>.C: set_v must be a proc with one parameter
+     class C ... proc set_v(int@ a) ...              -> class <m>.C: set_v must be a proc with one parameter
+     class C ... var int x ... func int get_x() ...  -> class <m>.C: x is both a member and an accessor
      class B ... func int get_x() ...
-     class D(B) ... var int x                        -> class <m>.D: x e' sia un membro sia un accessore (B resta valida)
+     class D(B) ... var int x                        -> class <m>.D: x is both a member and an accessor (B resta valida)
      class C ... func int get_x() ... proc set_x(int|str n) ...
-                                                     -> class <m>.C: get_x e set_x hanno tipi diversi (int, int|str)
+                                                     -> class <m>.C: get_x and set_x have different types (int, int|str)
      class B ... func int get_x() ...
-     class D(B) ... proc set_x(str s) ...            -> class <m>.D: get_x e set_x hanno tipi diversi (int, str)
+     class D(B) ... proc set_x(str s) ...            -> class <m>.D: get_x and set_x have different types (int, str)
 
    e un caso non preso, sotto.
 
@@ -29,7 +29,7 @@ class B
 end
 
 // caso non preso: ./interpreter accessori_err.pcd scrive su stderr
-//   accessori_err:36: class accessori_err.D: x e' sia un membro sia un accessore
+//   accessori_err:36: class accessori_err.D: x is both a member and an accessor
 // ed esce con 1
 class D(B)
   var int x

@@ -23,7 +23,7 @@ contenitore, alias, operando di `is`). Il predicato SHALL essere un'espressione 
 
 #### Scenario: valore rifiutato
 - **WHEN** con `--typecheck` il programma esegue `var int with this>0 x := -1`
-- **THEN** l'esecuzione fallisce con `x: il valore -1 non e' compatibile con il tipo int with(...)`
+- **THEN** l'esecuzione fallisce con `x: value -1 is not compatible with type int with(...)`
 
 ### Requirement: Il predicato non viene eseguito alla dichiarazione
 La dichiarazione di un tipo con `with` SHALL registrare il predicato senza valutarlo. Un

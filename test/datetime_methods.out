@@ -56,19 +56,19 @@ true
 2026-10-11 10:00:00
 76: datetime: method 'Pippo' not found
 82: clocktime: method 'Hour2' not found
-88: datetime: i metodi non si assegnano
-94: clocktime: i metodi non si assegnano
-100: AddHours: data fuori dall'intervallo 0000-9999
-106: AddMilliseconds: data fuori dall'intervallo 0000-9999
-112: AddMonths: data fuori dall'intervallo 0000-9999
-118: SecondsTo: risultato fuori dall'intervallo di int
-124: MillisecondsTo: risultato fuori dall'intervallo di int
-130: DaysTo: other: il valore 2026-10-11 non e' compatibile con il tipo datetime!
-136: SecondsTo: other: il valore 2026-10-11 10:00:00 non e' compatibile con il tipo clocktime!
-142: AddHours: hours: il valore nil non e' compatibile con il tipo int!
-148: WithTime: t: il valore 2026-10-11 10:00:00 non e' compatibile con il tipo clocktime
-154: MakeClockTime: ora non valida: 24:0:0.0
-160: MakeClockTime: ora non valida: 10:-1:0.0
-166: MakeDateTime: data e ora non valida: 2026-2-30 0:0:0.0
-172: MakeDateTime: data e ora non valida: 2026-2-3 10:0:0.1000
-178: Format: [ non chiusa nel pattern
+88: datetime: methods cannot be assigned
+94: clocktime: methods cannot be assigned
+100: AddHours: date out of range 0000-9999
+106: AddMilliseconds: date out of range 0000-9999
+112: AddMonths: date out of range 0000-9999
+118: SecondsTo: result out of int range
+124: MillisecondsTo: result out of int range
+130: DaysTo: other: value 2026-10-11 is not compatible with type datetime!
+136: SecondsTo: other: value 2026-10-11 10:00:00 is not compatible with type clocktime!
+142: AddHours: hours: value nil is not compatible with type int!
+148: WithTime: t: value 2026-10-11 10:00:00 is not compatible with type clocktime
+154: MakeClockTime: invalid time: 24:0:0.0
+160: MakeClockTime: invalid time: 10:-1:0.0
+166: MakeDateTime: invalid date and time: 2026-2-30 0:0:0.0
+172: MakeDateTime: invalid date and time: 2026-2-3 10:0:0.1000
+178: Format: unclosed [ in pattern

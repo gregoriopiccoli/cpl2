@@ -36,4 +36,4 @@ d()
 
 -- 6. controllo di tipo con --typecheck: stdout contiene solo 1
 ? 1
-var int x := "a"                      // errori_posizione:39: x: il valore a non e' compatibile con il tipo int
+var int x := "a"                      // errori_posizione:39: x: value a is not compatible with type int

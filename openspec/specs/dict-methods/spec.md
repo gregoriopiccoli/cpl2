@@ -101,7 +101,7 @@ tipo dichiarato dei valori del dict.
 
 #### Scenario: chiave nil
 - **WHEN** il programma esegue `var dict[int] d := {}` e `? d.Has(nil)`
-- **THEN** l'esecuzione fallisce con `Has: key: il valore nil non e' compatibile con il tipo any!`
+- **THEN** l'esecuzione fallisce con `Has: key: value nil is not compatible with type any!`
 
 #### Scenario: metodo inesistente
 - **WHEN** il programma esegue `var dict[int] d := {}` e `? d.Pippo()`

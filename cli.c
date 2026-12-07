@@ -177,7 +177,7 @@ void cliOpzioni(const cliOpzione* tab,int n,FILE* out){
 		// l'alias si scrive con un solo trattino, quindi va stampato con il
 		// trattino: e' la grafia che l'utente scrive, non il nome interno
 		if (tab[k].alias!=NULL){fprintf(out,"%s-%s",primo?"":", ",tab[k].alias);primo=0;}
-		if (tab[k].tipo==CLI_VALORE) fprintf(out," <valore>");
+		if (tab[k].tipo==CLI_VALORE) fprintf(out," <value>");
 		if (tab[k].descrizione!=NULL) fprintf(out,"  %s",tab[k].descrizione);
 		fprintf(out,"\n");
 	}

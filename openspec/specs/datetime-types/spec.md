@@ -90,7 +90,7 @@ promossa a `datetime` in un'assegnazione.
 
 #### Scenario: check di tipo
 - **WHEN** con `--typecheck` il programma esegue `var datetime x := #2026-10-11#`
-- **THEN** l'esecuzione fallisce con `x: il valore 2026-10-11 non e' compatibile con il tipo datetime`
+- **THEN** l'esecuzione fallisce con `x: value 2026-10-11 is not compatible with type datetime`
 
 #### Scenario: stampa del tipo
 - **WHEN** il programma dichiara `type datetime a` e `type clocktime! b` e li stampa

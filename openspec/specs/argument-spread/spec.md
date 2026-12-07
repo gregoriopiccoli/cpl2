@@ -95,16 +95,15 @@ chiamabile che non accetta argomenti per nome.
 ### Requirement: Ribaltare altro e' un errore
 
 `x!` su un valore che non e' un array, una tupla o un dict, `nil` compreso, SHALL fallire a
-runtime sulla riga della chiamata con `ribaltamento: <valore> non e' un array, una tupla o un
-dict`, senza chiamare.
+runtime sulla riga della chiamata con `spread: <value> is not an array, a tuple or a dict`, senza chiamare.
 
 #### Scenario: intero
 - **WHEN** il programma esegue `p(3!)`
-- **THEN** l'esecuzione fallisce con `ribaltamento: 3 non e' un array, una tupla o un dict`
+- **THEN** l'esecuzione fallisce con `spread: 3 is not an array, a tuple or a dict`
 
 #### Scenario: nil
 - **WHEN** il programma esegue `var any n` e `p(n!)`
-- **THEN** l'esecuzione fallisce con `ribaltamento: nil non e' un array, una tupla o un dict`
+- **THEN** l'esecuzione fallisce con `spread: nil is not an array, a tuple or a dict`
 
 ### Requirement: Le chiamate senza ribaltamento non cambiano
 

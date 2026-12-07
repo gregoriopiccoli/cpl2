@@ -7,7 +7,7 @@ proc p(int i)
 end
 
 -- caso non preso: ./interpreter contratti_err.pcd scrive su stderr (la riga e' quella del pre)
---   contratti_err:6: pre fallita
+--   contratti_err:6: pre failed
 -- ed esce con 1
 p(-1)
 

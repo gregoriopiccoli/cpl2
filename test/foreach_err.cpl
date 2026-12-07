@@ -6,11 +6,11 @@
    booleano) sono ora in foreach.cpl, in fondo, dentro try/catch, e li controlla runtest.
 
    Verifica a mano: ./interpreter --typecheck test/foreach_err.pcd scrive su stderr
-     foreach_err:14: k: le tuple non hanno chiave
+     foreach_err:14: k: tuples have no key
    e esce con 1; il corpo non viene eseguito.
 
 */
 var int v,k
-for each v,k in |1,2|                          // rifiutato: k: le tuple non hanno chiave
+for each v,k in |1,2|                          // rifiutato: k: tuples have no key
   ? 'corpo'
 end

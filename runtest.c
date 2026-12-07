@@ -62,7 +62,7 @@ typedef struct {
 // una riga del rapporto per un test fallito: il nome va su stderr insieme al
 // motivo, e il conteggio sale qui, cosi' il codice di uscita segue da solo
 static void fallito(rapporto* rap,const char* nome,const char* motivo){
-	fprintf(stderr,"FALLITO %s: %s\n",nome,motivo);
+	fprintf(stderr,"FAILED %s: %s\n",nome,motivo);
 	rap->falliti++;
 }
 
@@ -130,7 +130,7 @@ static int raccogli(const char* dirTest,raccolta* rc){
 	rc->test=NULL;rc->nTest=0;rc->orfani=NULL;rc->nOrfani=0;
 	rc->soloCompilazione=NULL;rc->nSoloCompilazione=0;
 	if (d==NULL){
-		fprintf(stderr,"runtest: impossibile aprire la directory %s: %s\n",dirTest,strerror(errno));
+		fprintf(stderr,"runtest: cannot open directory %s: %s\n",dirTest,strerror(errno));
 		return -1;
 	}
 	while ((e=readdir(d))!=NULL){
@@ -170,7 +170,7 @@ static int raccogli(const char* dirTest,raccolta* rc){
 
 memoria:
 	closedir(d);
-	fprintf(stderr,"runtest: memoria insufficiente per raccogliere i test\n");
+	fprintf(stderr,"runtest: out of memory while collecting the tests\n");
 	liberaElenco(rc->test,rc->nTest);
 	liberaElenco(rc->orfani,rc->nOrfani);
 	liberaElenco(rc->soloCompilazione,rc->nSoloCompilazione);
@@ -191,7 +191,7 @@ static int creaAppoggio(char* buf,size_t dim){
 	if (tmp==NULL||tmp[0]=='\0') tmp="/tmp";
 	snprintf(buf,dim,"%s/runtest-XXXXXX",tmp);
 	if (mkdtemp(buf)==NULL){
-		fprintf(stderr,"runtest: impossibile creare la directory di appoggio %s: %s\n",buf,strerror(errno));
+		fprintf(stderr,"runtest: cannot create the scratch directory %s: %s\n",buf,strerror(errno));
 		return -1;
 	}
 	return 0;
@@ -212,7 +212,7 @@ static void rimuoviAppoggio(const char* dir){
 	}
 	closedir(d);
 	if (rmdir(dir)!=0)
-		fprintf(stderr,"runtest: attenzione: non riesco a rimuovere %s: %s\n",dir,strerror(errno));
+		fprintf(stderr,"runtest: warning: cannot remove %s: %s\n",dir,strerror(errno));
 }
 
 // copia il sorgente nella directory di appoggio: e' la copia a tenere intatta la
@@ -301,7 +301,7 @@ static size_t prossimaRiga(const char* b,size_t dim,size_t* da){
 static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,size_t nb){
 	size_t ia=0,ib=0;
 	int mostrate=0;
-	fprintf(stderr,"  differenza fra il .out atteso e l'output ottenuto:\n");
+	fprintf(stderr,"  differences between the expected .out and the actual output:\n");
 	while (ia<na||ib<nb){
 		size_t sa=ia,sb=ib;
 		size_t la=prossimaRiga(atteso,na,&ia);
@@ -309,16 +309,16 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 		// le righe che combaciano non interessano; quando un file e' finito la
 		// sua riga "mancante" va comunque mostrata dall'altro lato
 		if (sa<na&&sb<nb&&la==lb&&memcmp(atteso+sa,ottenuto+sb,la)==0) continue;
-		if (sa<na) fprintf(stderr,"  - atteso : %.*s\n",(int)la,atteso+sa);
-		if (sb<nb) fprintf(stderr,"  + ottenuto: %.*s\n",(int)lb,ottenuto+sb);
+		if (sa<na) fprintf(stderr,"  - expected: %.*s\n",(int)la,atteso+sa);
+		if (sb<nb) fprintf(stderr,"  + actual  : %.*s\n",(int)lb,ottenuto+sb);
 		mostrate++;
-		if (mostrate>=10){fprintf(stderr,"  ... altre differenze\n");break;}
+		if (mostrate>=10){fprintf(stderr,"  ... more differences\n");break;}
 	}
 	// righe identiche ma byte diversi (per esempio il ritorno a capo finale):
 	// la differenza va detta lo stesso, altrimenti il fallimento resta senza
 	// nessuna spiegazione visibile
 	if (mostrate==0)
-		fprintf(stderr,"  stesse righe ma byte diversi: atteso %ld, ottenuto %ld\n",(long)na,(long)nb);
+		fprintf(stderr,"  same lines but different bytes: expected %ld, actual %ld\n",(long)na,(long)nb);
 }
 
 // ------------------------------------------------------------------
@@ -341,7 +341,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	snprintf(src,sizeof src,"%s/%s.cpl",dirTest,nome);
 	snprintf(dst,sizeof dst,"%s/%s.cpl",appoggio,nome);
 	if (copiaFile(src,dst)!=0){
-		snprintf(motivo,sizeof motivo,"impossibile copiare il sorgente: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"cannot copy the source: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -349,15 +349,15 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// compilazione con il binario, come farebbe l'utente dalla command line
 	// (D2): se il binario non si puo' eseguire, il motivo finisce nel rapporto
 	if (access("./compiler",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"binario ./compiler non eseguibile: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"./compiler binary not executable: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
 	snprintf(cmd,sizeof cmd,"./compiler '%s'",dst);
 	rc=esegui(cmd);
 	if (rc!=0){
-		if (rc<0) snprintf(motivo,sizeof motivo,"compilazione terminata in modo anomalo");
-		else snprintf(motivo,sizeof motivo,"compilazione fallita (codice %d)",rc);
+		if (rc<0) snprintf(motivo,sizeof motivo,"compilation terminated abnormally");
+		else snprintf(motivo,sizeof motivo,"compilation failed (code %d)",rc);
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -367,7 +367,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// compilazione")
 	if (soloCompilazione){
 		rap->superati++;
-		fprintf(stderr,"SUPERATO %s\n",nome);
+		fprintf(stderr,"PASSED %s\n",nome);
 		return;
 	}
 
@@ -377,7 +377,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// passata, cosi' i test girano nella modalita' piu' rigorosa e un'assegnazione
 	// rifiutata fa fallire il test con il codice di uscita dell'interprete
 	if (access("./interpreter",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"binario ./interpreter non eseguibile: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"./interpreter binary not executable: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -390,8 +390,8 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	snprintf(cmd,sizeof cmd,"./interpreter --typecheck --jit '%s/%s'",appoggio,nome);
 	rc=eseguiCatturando(cmd,catturato);
 	if (rc!=0){
-		if (rc<0) snprintf(motivo,sizeof motivo,"esecuzione terminata in modo anomalo");
-		else snprintf(motivo,sizeof motivo,"esecuzione fallita (codice %d)",rc);
+		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
+		else snprintf(motivo,sizeof motivo,"run failed (code %d)",rc);
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -404,12 +404,12 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		char* a=leggiFile(atteso,&na);
 		char* b=leggiFile(catturato,&nb);
 		if (a==NULL||b==NULL){
-			fallito(rap,nome,"impossibile leggere il .out o l'output catturato");
+			fallito(rap,nome,"cannot read the .out or the captured output");
 		}else if (na==nb&&memcmp(a,b,na)==0){
 			rap->superati++;
-			fprintf(stderr,"SUPERATO %s\n",nome);
+			fprintf(stderr,"PASSED %s\n",nome);
 		}else{
-			fallito(rap,nome,"output diverso dal .out");
+			fallito(rap,nome,"output differs from the .out");
 			mostraDifferenza(a,na,b,nb);
 		}
 		free(a);
@@ -436,7 +436,7 @@ int main(int argc,char** argv){
 		return 1;
 	}
 	if (nPos>1){
-		fprintf(stderr,"runtest accetta al piu' una directory\n");
+		fprintf(stderr,"runtest takes at most one directory\n");
 		return 1;
 	}
 	if (nPos==1) dirTest=pos[0];
@@ -447,7 +447,7 @@ int main(int argc,char** argv){
 	// e' un output atteso che nessuno verifica piu' (requisito "Output atteso
 	// senza sorgente")
 	for (k=0;k<rc.nOrfani;k++)
-		fallito(&rap,rc.orfani[k],"output atteso senza .cpl corrispondente");
+		fallito(&rap,rc.orfani[k],"expected output without a matching .cpl");
 
 	// la directory di appoggio del giro: creata prima di eseguire, rimossa alla
 	// fine con tutto il suo contenuto, anche in presenza di fallimenti (D5)
@@ -488,6 +488,6 @@ int main(int argc,char** argv){
 	liberaElenco(rc.orfani,rc.nOrfani);
 	liberaElenco(rc.soloCompilazione,rc.nSoloCompilazione);
 
-	fprintf(stderr,"runtest: superati %d, falliti %d\n",rap.superati,rap.falliti);
+	fprintf(stderr,"runtest: %d passed, %d failed\n",rap.superati,rap.falliti);
 	return rap.falliti?1:0;
 }

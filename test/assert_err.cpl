@@ -7,6 +7,6 @@
 */
 
 // caso non preso: ./interpreter assert_err.pcd scrive su stderr
-//   assert_err:12: assert fallito
+//   assert_err:12: assert failed
 // ed esce con 1
 assert 1>2

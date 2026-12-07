@@ -35,7 +35,7 @@ alternativa di un'unione, `T!` (o `T not`) e operando di `is`.
 
 #### Scenario: valore incompatibile con il tipo sottostante
 - **WHEN** con `--typecheck` il programma dichiara `type array[int] int_a` ed esegue `var int_a x := 5`
-- **THEN** l'esecuzione fallisce con `x: il valore 5 non e' compatibile con il tipo array[int]`
+- **THEN** l'esecuzione fallisce con `x: value 5 is not compatible with type array[int]`
 
 #### Scenario: unione e not
 - **WHEN** con `--typecheck` il programma dichiara `type int|str u` e `type int not positivo` ed esegue `var u x := "a"` e `var positivo n := nil`

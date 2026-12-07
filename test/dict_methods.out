@@ -26,10 +26,10 @@ nil
 <func array[any] dict.Values() -- built-in>
 <proc dict.Clear() -- built-in>
 68: Remove: z: key not found in dict
-74: Has: key: il valore nil non e' compatibile con il tipo any!
-80: Get: key: il valore nil non e' compatibile con il tipo any!
+74: Has: key: value nil is not compatible with type any!
+80: Get: key: value nil is not compatible with type any!
 86: dict: method 'Pippo' not found
-92: dict: Len e' in sola lettura
+92: dict: Len is read-only
 98: too many parameters calling Keys
 104: tuple: method 'Append' not found
-110: tuple: Len e' in sola lettura
+110: tuple: Len is read-only

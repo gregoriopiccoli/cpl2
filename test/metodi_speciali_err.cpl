@@ -5,10 +5,10 @@
    sbagliate, che fermano la definizione della classe e quindi non stanno in un try (si provano a
    mano in un sorgente a parte):
 
-     class C ... func int Init() ...                 -> class <m>.C: Init deve essere una proc
-     class C ... var int Init                        -> class <m>.C: Init deve essere una proc
-     class C ... func any Slice(int i, int j) ...    -> class <m>.C: Slice deve essere una func con un parametro
-     class C ... proc Storeslice(int i) ...          -> class <m>.C: Storeslice deve essere una proc con due parametri
+     class C ... func int Init() ...                 -> class <m>.C: Init must be a proc
+     class C ... var int Init                        -> class <m>.C: Init must be a proc
+     class C ... func any Slice(int i, int j) ...    -> class <m>.C: Slice must be a func with one parameter
+     class C ... proc Storeslice(int i) ...          -> class <m>.C: Storeslice must be a proc with two parameters
 
    e un caso non preso, sotto.
 
@@ -18,6 +18,6 @@ class Vuota
 end
 
 // caso non preso: ./interpreter metodi_speciali_err.pcd scrive su stderr
-//   metodi_speciali_err:23: class metodi_speciali_err.Vuota: senza Init il costruttore non accetta parametri
+//   metodi_speciali_err:23: class metodi_speciali_err.Vuota: without Init the constructor takes no parameters
 // ed esce con 1
 Vuota(1)

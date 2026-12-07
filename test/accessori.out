@@ -6,9 +6,9 @@ D B
 2.0
 1 5
 <instance of accessori.S>
-85: class accessori.S: r e' in sola lettura
-91: class accessori.S: w e' in sola scrittura
+85: class accessori.S: r is read-only
+91: class accessori.S: w is write-only
 97: name 'k' not found in istance of class accessori.S
-103: n: il valore a non e' compatibile con il tipo int
+103: n: value a is not compatible with type int
 115: z name not found
-128: divisione intera per zero
+128: integer division by zero

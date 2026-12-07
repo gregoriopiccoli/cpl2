@@ -57,13 +57,13 @@ obj* intObj::mult(const obj* o) const {
 // quoziente e resto fra interi: il divisore 0 e' un errore runtime; INT_MIN diviso -1 fa il giro
 // (quoziente INT_MIN, resto 0) come il meno unario, invece del comportamento indefinito del C++
 static inline int quozienteIntero(int a,int b){
-  if (b==0) throw domain_error("divisione intera per zero");
+  if (b==0) throw domain_error("integer division by zero");
   if (b==-1) return (int)(0u-(unsigned)a);
   return a/b;
 }
 
 static inline int restoIntero(int a,int b){
-  if (b==0) throw domain_error("divisione intera per zero");
+  if (b==0) throw domain_error("integer division by zero");
   if (b==-1) return 0;
   return a%b;
 }

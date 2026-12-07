@@ -140,7 +140,7 @@ The system SHALL check type compatibility when a function assigns a value to its
 
 #### Scenario: Incompatible result assignment
 - **WHEN** type checking is enabled and a function declared `func int f()` executes `result := "pippo"`
-- **THEN** the assignment fails with a type error reporting `result: il valore pippo non e' compatibile con il tipo int`, and the program stops
+- **THEN** the assignment fails with a type error reporting `result: value pippo is not compatible with type int`, and the program stops
 
 #### Scenario: Union return type
 - **WHEN** type checking is enabled and a function declared `func int|str f()` assigns either an `int` or a `str` to `result`
@@ -221,11 +221,11 @@ The system SHALL NOT convert any other value on assignment: a float assigned to 
 
 #### Scenario: Float assigned to an int variable
 - **WHEN** type checking is enabled and the program `var int i := 1.5` is executed
-- **THEN** the assignment fails with a type error reporting `i: il valore 1.5 non e' compatibile con il tipo int`
+- **THEN** the assignment fails with a type error reporting `i: value 1.5 is not compatible with type int`
 
 #### Scenario: String assigned to a float variable
 - **WHEN** type checking is enabled and the program `var float f := "a"` is executed
-- **THEN** the assignment fails with a type error reporting `f: il valore a non e' compatibile con il tipo float`
+- **THEN** the assignment fails with a type error reporting `f: value a is not compatible with type float`
 
 #### Scenario: Elements of a typed array are not promoted
 - **WHEN** the program `var array[int] a := [1.5]` followed by `? a` is executed without type checking
@@ -367,7 +367,7 @@ assegnazioni successive, anche nei moduli importati.
 
 #### Scenario: argomento non bool
 - **WHEN** il programma esegue `typecheck(1)`
-- **THEN** l'esecuzione fallisce con `typecheck: on: il valore 1 non e' compatibile con il tipo bool`
+- **THEN** l'esecuzione fallisce con `typecheck: on: value 1 is not compatible with type bool`
 
 ### Requirement: La stampa di un tipo mostra any e dict
 
