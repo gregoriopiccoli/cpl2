@@ -1,5 +1,6 @@
 DA FARE: (26)
 
+29. ribaltamento x! anche nei costruttori tipizzati (array[int](a!), dict[int](d!)), se servira'
 28. le altre proprieta' dei built-in come accessori get_X (Year, Month, Day, DayOfWeek, DayOfYear,
     IsLeapYear, DaysInMonth, Hour, Minute, Second, Millisecond, Date, Time, Value, Message,
     Module, Line); un messaggio piu' chiaro di "call (with interpreter) not implemented" quando

@@ -158,7 +158,8 @@
 #define P_ENDCATCH   134 // fine di un catch: toglie l'eccezione, spinge nil e salta al finally (operando: Lf)
 #define P_FINALLY    135 // inizio del finally: toglie il gestore, in cima resta l'eccezione in sospeso o nil
 #define P_ENDFINALLY 136 // fine del finally: toglie il valore in sospeso e, se non e' nil, lo rilancia
+#define P_RIBALTA    137 // x! come argomento: avvolge il valore in cima in un marcatore, espanso dalla CALL
 
-#define MAX_PCODE    136  // ultimo codice usato da un pcode
+#define MAX_PCODE    137  // ultimo codice usato da un pcode
 
 // --- unused: 

@@ -424,6 +424,24 @@ Debug switches in `interpreter.cpp`:
   any change on the call path with callgrind (`Ir` of `fib(22)` and a method-call loop);
   `contextObj::slotDichiarato` is `always_inline` because gcc stopped inlining it into
   `run()` when the file grew.
+- **Spread `x!`** (change ribaltamento): as a call argument, on any expression (`par_expr ::=
+  lexpr NOT`, no lemon conflict), an array or tuple becomes its elements as positional
+  arguments, a dict one `key := value` named argument per entry; any number per call, mixed
+  with plain, named and `@v` arguments; anything else (`nil` too) is `ribaltamento: <v> non e'
+  un array, una tupla o un dict`. The `CALL` operand is now `flags*1000000 + items`, flags as
+  bits (1 = named/references, 2 = spread; `par_list` ORs them, so calls without `!` emit the
+  very same p-code — checked with `cmp` on every fixture). `RIBALTA` (137, `MAX_PCODE` 137, no
+  operand, not in `pcodejump[]`) wraps the top value in a `ribaltaObj`; `makePCode` turns a
+  `CALL` >= 2000000 into `pcodeCallRibalta` (internal code `P_CALL_RIBALTA` 251, prints as
+  `CALL <operand>`), whose out-of-line `exec` copies the arguments to the top of the stack
+  expanding the markers (originals stay below while new `nomeParmObj`s are allocated, so the
+  GC sees them), moves the block down and calls `callPerNome(n')` if a name or a `refObj` is
+  left, else `call(n')` — so `V([]!)` works on a class without `Init` and a purely positional
+  spread uses the positional path. After the expansion every rule and message is that of the
+  equivalent written call (`too many parameters calling ... ` for a positional overflow).
+  `pcodeCall`/`pcodeCallNamed` are untouched (callgrind: same per-call `Ir`). Not in typed
+  constructors (`array[int](a!)` is a syntax error: they take `array_list`). Fixture:
+  `test/ribaltamento.cpl`.
 - **Blocked names** (`purelexical.cpl` 17): a class blocks every module name its methods use,
   and no class in the hierarchy may have a member with a blocked name. The compiler's class
   scope now records its **members** (`scopeDichiara`; still no positions, `scopePosizione`
@@ -577,7 +595,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 124 of the 136 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
+Only 125 of the 137 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),

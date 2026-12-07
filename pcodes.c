@@ -200,6 +200,7 @@ int initpcodetxt(){
     pcodetxt[P_ENDCATCH]=(char*)"ENDCATCH"; //134
     pcodetxt[P_FINALLY]=(char*)"FINALLY"; //135
     pcodetxt[P_ENDFINALLY]=(char*)"ENDFINALLY"; //136
+    pcodetxt[P_RIBALTA]=(char*)"RIBALTA"; //137
     
     return 1;
 }

@@ -168,7 +168,8 @@ pcode* makePCode(int c,const char* s){
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
-	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_RIBALTA) return new pcodeCallRibalta(v);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_RIBALTA:return new pcodeRibalta();
 	case P_NAMEDPARM:return new pcodeNamedParm(s);
 	case P_PARM:return new pcodeParm(s);
 	case P_PARM_DEFAULT:return new pcodeParmDefault(s);
@@ -243,6 +244,15 @@ public:
   int nome;
   explicit nomeParmObj(int n):nome{n}{}
   virtual string print() const override {return "<named parm "+theStringIntern.get(nome)+">";}
+};
+
+// marcatore di un argomento x!: sta sullo stack solo tra RIBALTA e la CALL, che lo espande
+class ribaltaObj: public obj {
+public:
+  obj* valore;
+  explicit ribaltaObj(obj* v):valore{v}{}
+  virtual void trace(Tracer& t) override {t(valore);}
+  virtual string print() const override {return "<spread "+valore->print()+">";}
 };
 
 pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
@@ -4901,6 +4911,49 @@ void pcodeCall::exec(interp& interpreter) const {
 
 void pcodeCallNamed::exec(interp& interpreter) const {
   interpreter.stack[interpreter.sp-n]->callPerNome(n,interpreter);
+}
+
+void pcodeRibalta::exec(interp& interpreter) const {
+  interpreter.stack[interpreter.sp]=new ribaltaObj(interpreter.stack[interpreter.sp]);
+}
+
+// CALL con almeno un x!: gli argomenti si ricopiano in fondo alla pila espandendo i marcatori
+// (array/tupla -> elementi, dict -> NAMEDPARM chiave + valore), gli originali restano sotto
+// finche' si allocano i marcatori dei nomi (il GC li vede), poi il blocco espanso prende il loro
+// posto. Se non restano nomi ne' referenze la chiamata e' posizionale: call, non callPerNome
+void pcodeCallRibalta::exec(interp& in) const {
+  const int base=in.sp-n;                                  // il chiamato
+  bool perNome=false;
+  auto metti=[&in](obj* o){in.stack.push_back(o);in.sp++;};
+  for(int i=1;i<=n;i++){
+	obj* o=in.stack[base+i];
+	ribaltaObj* r=dynamic_cast<ribaltaObj*>(o);
+	if (r==nullptr) {
+	  if (dynamic_cast<nomeParmObj*>(o)!=nullptr || dynamic_cast<refObj*>(o)!=nullptr) perNome=true;
+	  metti(o);
+	  continue;
+	}
+	obj* v=r->valore;
+	const tipo* t=v->tipoDi()!=nullptr?v->tipoDi()->comeTipo():nullptr;
+	genereTipo g=t!=nullptr?t->genere():genereTipo::BASE;
+	if (g==genereTipo::ARRAY) {
+	  for(obj* e:static_cast<arrayObj*>(v)->elementi()) metti(e);
+	} else if (g==genereTipo::TUPLA) {
+	  for(obj* e:static_cast<tupleObj*>(v)->elementi()) metti(e);
+	} else if (g==genereTipo::DICT) {
+	  for(auto& [k,e]:static_cast<dictObj*>(v)->valori()){
+		metti(new nomeParmObj(theStringIntern.add(k)));
+		metti(e);
+		perNome=true;
+	  }
+	} else throw domain_error("ribaltamento: "+v->print()+" non e' un array, una tupla o un dict");
+  }
+  const int m=in.sp-(base+n);                              // gli argomenti espansi
+  for(int j=1;j<=m;j++) in.stack[base+j]=in.stack[base+n+j];
+  in.stack.resize(base+1+m);
+  in.sp=base+m;
+  if (perNome) in.stack[base]->callPerNome(m,in);
+  else in.stack[base]->call(m,in);
 }
 
 void pcodeParm::exec(interp& interpreter) const {

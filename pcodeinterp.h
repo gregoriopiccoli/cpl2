@@ -448,6 +448,26 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// ribaltamento (change ribaltamento): CALL con operando >= CALL_CON_RIBALTA ha fra gli argomenti
+// almeno un marcatore di RIBALTA, espanso prima della chiamata. Codice interno come P_CALL_NAMED:
+// le chiamate senza x! non cambiano classe
+const int CALL_CON_RIBALTA=2000000;
+#define P_CALL_RIBALTA 251
+class pcodeCallRibalta: public ipcode {
+  int n;
+public:
+  explicit pcodeCallRibalta(int v):ipcode(v),n{v%CALL_CON_NOMI}{code=P_CALL_RIBALTA;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+to_string(value);}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// RIBALTA: il valore in cima diventa il marcatore che la CALL espande
+class pcodeRibalta: public pcode {
+public:
+  pcodeRibalta(){code=P_RIBALTA;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeParm: public interningpcode {
 public:
   explicit pcodeParm(const string& v):interningpcode(v){code=P_PARM;}
