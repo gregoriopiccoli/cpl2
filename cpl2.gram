@@ -482,6 +482,7 @@ ref ::= RESULT.                                   {emit(P_LOAD_RESULT);}
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
 ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
+ref ::= BUILTIN.                                  {emit(P_BUILTIN_MOD);}  // il contesto dei built-in
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
 // un letterale (stringa, array, dict, tupla, data) o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3), [1,2].Len()
 ref ::= STR_CONST(c) DOT ID(value).               {emit_s(P_STR_CONST,c);emit_s(P_LOADX,value);dispose(&c);dispose(&value);}
@@ -491,6 +492,14 @@ ref ::= dict_const DOT ID(value).                 {emit_s(P_LOADX,value);dispose
 ref ::= tuple_const DOT ID(value).                {emit_s(P_LOADX,value);dispose(&value);}   // |1,2|.Len()
 ref ::= DATE_CONST(c) DOT ID(value).              {emitDateConst(sState,c);emit_s(P_LOADX,value);dispose(&c);dispose(&value);}   // #2026-10-11#.Year()
 ref ::= ref DOT ID(value).                        {emit_s(P_LOADX,value);dispose(&value);}
+// v.Dict: i nomi definiti dal valore (Dict e' una parola riservata, solo in lettura)
+ref ::= STR_CONST(c) DOT DICTNOMI.                {emit_s(P_STR_CONST,c);emit(P_NOMI);dispose(&c);}
+ref ::= LPAR expr RPAR DOT DICTNOMI.              {emit(P_NOMI);}
+ref ::= array_const DOT DICTNOMI.                 {emit(P_NOMI);}
+ref ::= dict_const DOT DICTNOMI.                  {emit(P_NOMI);}
+ref ::= tuple_const DOT DICTNOMI.                 {emit(P_NOMI);}
+ref ::= DATE_CONST(c) DOT DICTNOMI.               {emitDateConst(sState,c);emit(P_NOMI);dispose(&c);}
+ref ::= ref DOT DICTNOMI.                         {emit(P_NOMI);}
 ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}
 ref ::= ref LPAR par_list(N) RPAR.                {emit_i(P_CALL,N);}
 

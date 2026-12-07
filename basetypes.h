@@ -69,6 +69,7 @@ static obj* floatNe(double a,double b);
 
 class strObj:public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "str";}   // v.Dict: i suoi metodi built-in
   string value;
   explicit strObj(const string& v):value{v}{}
   virtual string print() const override {return value;}
@@ -125,6 +126,7 @@ public:
 
 class dateObj: public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "date";}   // v.Dict: i suoi metodi built-in
     int anno,mese,giorno;
     explicit dateObj(int y,int m,int d):anno{y},mese{m},giorno{d}{}
     virtual string print() const override;
@@ -148,6 +150,7 @@ public:
 // un istante: millisecondi dal 1970-01-01 00:00 (anni 0000-9999, senza fuso orario). Immutabile.
 class datetimeObj: public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "datetime";}   // v.Dict: i suoi metodi built-in
     long long ms;
     explicit datetimeObj(long long m):ms{m}{}
     virtual string print() const override;
@@ -168,6 +171,7 @@ public:
 // un'ora del giorno: millisecondi dalla mezzanotte (0-86 399 999). Immutabile.
 class clocktimeObj: public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "clocktime";}   // v.Dict: i suoi metodi built-in
     int ms;
     explicit clocktimeObj(int m):ms{m}{}
     virtual string print() const override;

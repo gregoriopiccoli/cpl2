@@ -160,6 +160,8 @@
 #define P_ENDFINALLY 136 // fine del finally: toglie il valore in sospeso e, se non e' nil, lo rilancia
 #define P_RIBALTA    137 // x! come argomento: avvolge il valore in cima in un marcatore, espanso dalla CALL
 
-#define MAX_PCODE    137  // ultimo codice usato da un pcode
+#define P_NOMI       138 // v.Dict: sostituisce il valore in cima con l'array[str] dei suoi nomi
+#define P_BUILTIN_MOD 139 // builtin: spinge il contesto dei built-in
+#define MAX_PCODE    139  // ultimo codice usato da un pcode
 
 // --- unused: 

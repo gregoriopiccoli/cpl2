@@ -1,0 +1,130 @@
+/*
+
+   L'accessore Dict: l'array[str] dei nomi definiti da un valore (istanze e classi con gli
+   ereditati, moduli, moduli nativi, builtin, enum, metodi built-in dei tipi). L'ordine non e'
+   specificato: si stampa ordinato con ordinati(), che passa da un dict e da Keys().
+   Poi il modulo builtin: accesso qualificato, stampa, nomi non assegnabili.
+
+*/
+
+import nomi_dict_mod
+
+func any ordinati(any a)
+  var any v
+  var any k
+  var any d := {v:true for each v,k in a}
+  result := d.Keys()
+end
+
+// istanza e classe: attributi e metodi, ereditati compresi; niente campi.init, get_x com'e'
+class B
+  var int b
+  func int fb()
+    result := 1
+  end
+end
+class C(B)
+  var int a := 1
+  proc Init()
+  end
+  func int get_x()
+    result := 2
+  end
+  proc mostra()
+    ? this.Dict.Len
+  end
+end
+var C c := C()
+? ordinati(c.Dict)
+? ordinati(C.Dict)
+? C.Dict.Len = c.Dict.Len
+c.mostra()
+
+// moduli
+? ordinati(nomi_dict_mod.Dict)
+import time
+? ordinati(time.Dict)
+var any bi := ordinati(builtin.Dict)
+? bi
+var int k
+var any tm := thismodule.Dict
+? ordinati(tm)
+
+// enum
+enum alfa a1, a2, a3
+? ordinati(alfa.Dict), " ", alfa.a1.Dict
+? ordinati(nomi_dict_mod.colore.Dict)
+
+// valori built-in
+? ordinati("abc".Dict)
+? ordinati([1,2].Dict)
+? ordinati({"a":1}.Dict)
+? ordinati(|1,2|.Dict)
+? ordinati(#2026-10-11#.Dict)
+? ordinati(#2026-10-11 10:00#.Dict).Len, " ", ordinati(#10:00#.Dict).Len
+var int n := 3
+var any z
+var float fl := 1.5
+? n.Dict, " ", z.Dict, " ", fl.Dict, " ", (true).Dict, " ", ordinati.Dict
+? (n.Dict is array[str]), " ", (thismodule.Dict is array[str])
+var any copia := "abc".Dict
+copia.Append("x")
+? "abc".Dict.Len = copia.Len - 1
+? ("abc" + "d").Dict.Len
+
+// un catch dichiara anche catch.e, che non compare
+try
+  raise("x")
+catch (error err)
+  ? ordinati(err.Dict)
+end
+var any dopo := thismodule.Dict
+? ordinati(dopo).Len - ordinati(tm).Len
+
+// builtin
+? builtin
+? builtin.At("s", "casa")
+func int At(int x)
+  result := x
+end
+? At(7), " ", builtin.At("a", "casa"), " ", builtin.At(find:="a", source:="casa", occurrence:=2)
+class D
+  var int RAt := 9
+  func int usa()
+    result := RAt + builtin.RAt("a", "casa")
+  end
+end
+? D().usa()
+proc locale()
+  var int MakeDateTime := 1
+  MakeDateTime := 2
+  ? MakeDateTime
+end
+locale()
+
+-- errori a runtime
+try
+  ? builtin.Pippo
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  builtin.At := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  MakeDate := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? MakeDate(2026, 1, 2)
+try
+  nonDichiarato := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

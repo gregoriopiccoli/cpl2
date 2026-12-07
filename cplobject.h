@@ -65,4 +65,8 @@ public:
   virtual const obj* tipoDi() const;
   // un tipo risponde con la sua interfaccia tipo; ogni altro oggetto con nullptr
   virtual const tipo* comeTipo() const {return nullptr;}
+  // v.Dict (change nomi-dict): i nomi definiti dal valore, come interi internati. Di base i
+  // metodi built-in del tipo, quello di nomeTipoMetodi() (nullptr: il tipo non ne ha)
+  virtual void nomiDefiniti(std::vector<int>& nomi) const;
+  virtual const char* nomeTipoMetodi() const {return nullptr;}
 };

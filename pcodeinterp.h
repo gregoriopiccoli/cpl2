@@ -872,6 +872,20 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// v.Dict: sostituisce il valore in cima con l'array[str] dei suoi nomi definiti
+class pcodeNomi: public pcode {
+public:
+  pcodeNomi(){code=P_NOMI;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// builtin: spinge il contesto dei built-in
+class pcodeBuiltinMod: public pcode {
+public:
+  pcodeBuiltinMod(){code=P_BUILTIN_MOD;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 // this in un metodo: spinge l'istanza del frame del metodo
 class pcodeThis: public pcode {
 public:

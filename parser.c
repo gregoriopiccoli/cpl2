@@ -96,6 +96,7 @@ int getTokenCodeFromString(const char* token){
 		  break;
 		case 'b':
 		  if (strcmp(token,"bool")==0) return TOK_BOOL;
+		  if (strcmp(token,"builtin")==0) return TOK_BUILTIN;
 		  break;  
 		case 'c':
 		  if (strcmp(token,"class")==0) return TOK_CLASS;
@@ -111,6 +112,9 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"downto")==0) return TOK_DOWNTO;
 		  if (strcmp(token,"div")==0) return TOK_IDIV;
   		  break;  
+		case 'D':
+		  if (strcmp(token,"Dict")==0) return TOK_DICTNOMI;   // l'accessore dei nomi definiti
+		  break;
 		case 'e':
 		  if (strcmp(token,"end")==0) return TOK_END;
 		  if (strcmp(token,"else")==0) return TOK_ELSE;
@@ -1327,6 +1331,7 @@ static const char* testiToken[]={
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
 	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
+	[TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
 };
 
 // il testo del codice t; "token <n>" per un codice senza testo in tabella (buf di almeno 16 byte)
@@ -1404,7 +1409,7 @@ static void copiaPila(yyParser* p,parserState* st){(void)p;st->nPila=0;}
 static const int nucleoEspr[]={TOK_INT_CONST,TOK_ID,TOK_LPAR,0};
 static const int membriEspr[]={TOK_INT_CONST,TOK_FLOAT_CONST,TOK_STR_CONST,TOK_DATE_CONST,TOK_ID,
 	TOK_LPAR,TOK_LSQ,TOK_LBR,TOK_VBAR,TOK_MINUS,TOK_PLUS,TOK_NOT,TOK_TRUE,TOK_FALSE,TOK_NIL,
-	TOK_THIS,TOK_THISMODULE,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,0};
+	TOK_THIS,TOK_THISMODULE,TOK_BUILTIN,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,0};
 static const int nucleoTipo[]={TOK_INT,TOK_STR,TOK_ARRAY,0};
 static const int membriTipo[]={TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,TOK_TIME,TOK_DATETIME,
 	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_ID,TOK_LPAR,0};

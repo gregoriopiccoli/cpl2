@@ -1,0 +1,26 @@
+/*
+
+   Dict e builtin sono parole riservate. Test di sola compilazione (nessun .out): i casi sbagliati
+   sono errori di sintassi, provati a mano in un sorgente a parte (exit 1):
+
+     var int Dict             -> 1:9: syntax error: unexpected reserved word 'Dict', expected a name, 'with', 'not' or '|'
+                                 hint: 'Dict' is a reserved word and cannot be used as a name
+     o.Dict := 1              -> 2:8: syntax error: unexpected ':=', expected '.', '(', '*', '<', '>', '[', ...
+     class K
+       func int Dict() ...    -> 2:12: syntax error: unexpected reserved word 'Dict', expected a name, 'with', 'not' or '|'
+                                 hint: 'Dict' is a reserved word and cannot be used as a name
+     var any builtin          -> 1:9: syntax error: unexpected reserved word 'builtin', expected a name, 'with', 'not' or '|'
+                                 hint: 'builtin' is a reserved word and cannot be used as a name
+     builtin := 1             -> 1:9: syntax error: unexpected ':=', expected '.', '(', '*', '<', '>', '[', ...
+
+   Un caso non preso a runtime (exit 1):
+
+     At := 5                  -> nomi_dict_err:26: builtin: names of a native module cannot be assigned
+
+   Sotto: dict e Dict restano distinti.
+
+*/
+
+var dict[int] d := {"a":1}
+? d.Dict
+At := 5

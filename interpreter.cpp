@@ -192,6 +192,8 @@ pcode* makePCode(int c,const char* s){
 	case P_ENDCLASS: return new pcodeEndClass();
 	case P_CLASSUSE: return new pcodeClassUse(s);
 	case P_THISMODULE: return new pcodeThisModule();
+	case P_NOMI: return new pcodeNomi();
+	case P_BUILTIN_MOD: return new pcodeBuiltinMod();
 	case P_THIS: return new pcodeThis();
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
@@ -329,6 +331,7 @@ lockgc_ptr<obj> theErrorType{new baseType("error")};
 // e dove e' nata. print() e' il messaggio; i metodi sono in NATIVE_METHODS(error)
 class erroreObj: public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "error";}   // v.Dict: i suoi metodi built-in
   obj* valore;
   string messaggio,modulo;
   int riga;
@@ -653,6 +656,8 @@ inline size_t indiceValido(const vector<obj*>& a,int i,const char* chi){
 // l'arrayType dello slot. Le scritture (a[i]:=, Append, Insert, COMPR_APPEND) passano da
 // elemento(), che su un array marcato promuove e controlla il valore contro E.
 class arrayObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "array";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
 	obj* marchio=nullptr;
 public:
@@ -710,6 +715,8 @@ string arrayObj::print() const {
 }
 
 class tupleObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "tuple";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
 public:
   explicit tupleObj(const int& sz){a.resize(sz);}
@@ -757,6 +764,8 @@ string tupleObj::print() const {
 // Un dict porta il tipo dei suoi valori, come un array (aperto o marcato): d[k]:= e COMPR_APPEND
 // passano da elemento(). Le chiavi restano stringhe senza tipo.
 class dictObj : public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "dict";}   // v.Dict: i suoi metodi built-in
   ankerl::unordered_dense::map<string,obj*> map;
   obj* marchio=nullptr;
 public:
@@ -847,6 +856,7 @@ public:
 	return (obj*)valori[it->second];
   }
   virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": values cannot be assigned");}
+  virtual void nomiDefiniti(vector<int>& n) const override;   // v.Dict: i valori
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
 };
@@ -862,6 +872,7 @@ public:
   virtual string print() const override {return tipo->nomeEnum()+"."+theStringIntern.get(nome);}
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
+  int nomeValore() const {return nome;}
   virtual obj* lt(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
   virtual obj* le(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
   virtual obj* ge(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
@@ -1111,6 +1122,11 @@ public:
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
+  const layout* layoutInUso() const {return forma;}
+  // v.Dict: i nomi degli slot dichiarati (un nome del layout non ancora dichiarato e' invisibile)
+  virtual void nomiDefiniti(vector<int>& n) const override {
+	for (size_t p=0;p<valori.size();p++) if (valori[p]!=theUninit) n.push_back(forma->nomi[p]);
+  }
   int dimensione() const {return (int)valori.size();}   // slot non dichiarati compresi
   // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
   void svuota() {
@@ -1239,15 +1255,13 @@ public:
 	string err=theStringIntern.get(intern)+" name not found";
 	throw out_of_range(err);
   }
+  // i nomi dei built-in non si assegnano (change nomi-dict): ne' builtin.At := 1 ne' At := 5 quando
+  // nessun contesto piu' interno dichiara At (prima sostituiva il built-in per tutto il processo)
   virtual void store(int intern, obj* value) override {
-	int pos=posizioneDi(intern);
-	if (pos>=0){
-	  setSlot(pos,value);                                 // i builtin non controllano il tipo, come prima
-	} else {
-	  string err=theStringIntern.get(intern)+" name not found";
-	  throw out_of_range(err);
-	}
+	if (posizioneDi(intern)<0) throw out_of_range(theStringIntern.get(intern)+" name not found");
+	throw domain_error("builtin: names of a native module cannot be assigned");
   }
+  virtual string print() const override {return "<module builtin>";}
   int adx(int intern, obj* type, obj* value){add(intern,type,value);return 1;} // funzione per caricare le procedure c++ nei builtin
 };
 
@@ -3448,6 +3462,11 @@ public:
   //
   virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
   virtual const obj* tipoDi() const override {return theClass;}
+  // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
+  virtual void nomiDefiniti(vector<int>& n) const override {
+	const layout* l=layoutInUso();
+	n.insert(n.end(),l->nomi.begin(),l->nomi.end());
+  }
   //
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
@@ -5597,6 +5616,44 @@ void pcodeStoreResult::exec(interp& interpreter) const {
 
 // il modulo lessicale: prg e' sempre il programma del sorgente che esegue (guardiaChiamata lo
 // imposta a ogni chiamata, anche per i metodi ereditati da un altro modulo)
+// v.Dict di base: i metodi built-in del tipo, letti dalle fabbriche (la tabella non si prepara)
+void obj::nomiDefiniti(vector<int>& n) const {
+  const char* t=nomeTipoMetodi();
+  if (t==nullptr) return;
+  auto it=metodiNativi().find(t);
+  if (it==metodiNativi().end()) return;
+  for (auto& [nome,fabbrica]:it->second.fabbriche) n.push_back(theStringIntern.add(nome));
+}
+
+void enumType::nomiDefiniti(vector<int>& n) const {
+  for (const enumVal* v:valori) n.push_back(v->nomeValore());
+}
+
+// v.Dict: l'array marcato array[str] dei nomi, senza Dict e senza i nomi nascosti (con un punto),
+// ognuno una volta. L'array prende il posto del valore in pila prima di riempirlo (GC)
+lockgc_ptr<obj> theTipoNomi;                               // array[str], creato al primo v.Dict
+void pcodeNomi::exec(interp& interpreter) const {
+  if (theTipoNomi.get()==nullptr) theTipoNomi=new arrayType(theStrType.get());
+  static const int nomeDict=theStringIntern.add("Dict");
+  vector<int> nomi;
+  interpreter.stack[interpreter.sp]->nomiDefiniti(nomi);
+  arrayObj* r=new arrayObj();
+  r->marca(theTipoNomi.get());
+  interpreter.stack[interpreter.sp]=r;
+  ankerl::unordered_dense::set<int> visti;
+  for (int i:nomi) {
+	if (i==nomeDict || !visti.insert(i).second) continue;
+	const string& t=theStringIntern.get(i);
+	if (t.find('.')!=string::npos) continue;
+	r->append(new strObj(t));
+  }
+}
+
+void pcodeBuiltinMod::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theBuiltIn.get());
+}
+
 void pcodeThisModule::exec(interp& interpreter) const {
   contextObj* m=interpreter.prg->modulo;
   if (m==nullptr) throw domain_error("thismodule: the program does not belong to a module");
@@ -5854,6 +5911,7 @@ void releaseSysObjs(){
   theFalse=nullptr;
   theIntType=nullptr;
   theStrType=nullptr;
+  theTipoNomi=nullptr;
   theBoolType=nullptr;
   theFloatType=nullptr;
   theDateType=nullptr;

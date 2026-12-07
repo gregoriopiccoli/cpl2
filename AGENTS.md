@@ -594,7 +594,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 125 of the 137 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
+Only 127 of the 139 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -938,6 +938,32 @@ method inherited from another module). `pcodeProgram::modulo` is set by `sys::lo
 `THISMODULE` throws `thismodule: the program does not belong to a module`. A name a method uses
 only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never goes through
 `emitAccessoNome`). Fixtures: `test/tm_mod.cpl`, `test/tm_uso.cpl`.
+
+`builtin` (a reserved word, `TOK_BUILTIN`) is a `ref` that pushes `theBuiltIn` (`BUILTIN_MOD`, pcode
+139, no operand, not in `pcodejump[]`): `builtin.At("a","casa")` reaches a built-in even when a
+module, frame or instance name hides it, `? builtin` prints `<module builtin>`
+(`builtInContainer::print`). Built-in names **cannot be assigned** (change nomi-dict):
+`builtInContainer::store` throws `builtin: names of a native module cannot be assigned` for a
+declared name — so also a bare `At := 5` that no inner context declares, which used to replace the
+built-in for the whole process — and keeps `<name> name not found` for any other name.
+
+`v.Dict` (change nomi-dict) is a read-only accessor on **every** value: a new `array[str]` (marked,
+type `theTipoNomi`, created at the first use, released in `releaseSysObjs`) with the names the
+value defines, order unspecified. `Dict` is a reserved word (`TOK_DICTNOMI`, case-sensitive:
+`dict` is the type), so it can't be declared or assigned and no object can have a member `Dict`;
+the grammar has a `... DOT DICTNOMI` twin of every read form `... DOT ID` of `ref`, emitting `NOMI`
+(138, `MAX_PCODE` 139, no operand, not in `pcodejump[]`) instead of `LOADX`, so `LOADX`, its cache
+and `caricaNativo` are untouched. `pcodeNomi` calls the virtual `obj::nomiDefiniti(vector<int>&)`
+and drops `Dict`, repeats and names with a dot (`campi.init`, `catch.e`, `old.x`):
+`contextObj` gives the names of its declared slots (modules, native modules, `builtin`, classes:
+own and inherited members), `instanceObj` every name of its class layout (materialized or not),
+`enumType` its values; the default (`obj`) gives the built-in methods of the type named by the
+virtual `nomeTipoMetodi()` (`"str"`, `"array"`, `"dict"`, `"tuple"`, `"date"`, `"datetime"`,
+`"clocktime"`, `"error"`; `nullptr` = none, so `int`, `nil`, procs, types give `[]`), read from
+`metodiNativi()[t].fabbriche` without preparing the table: accessors appear as `get_Len`, class
+accessors as `get_x`/`set_x`. **A type that gets built-in methods must override
+`nomeTipoMetodi()`.** Fixtures: `test/nomi_dict.cpl` (+ `test/nomi_dict_mod.cpl`, empty `.out`),
+`test/nomi_dict_err.cpl`.
 
 `this` is a `ref` too, decided **at compile time** by `emitThis()` in `parser.c`: in a method
 (`scopeInMetodo`) it emits `THIS` (pcode 124, no operand, not in `pcodejump[]`), which pushes

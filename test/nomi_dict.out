@@ -1,0 +1,32 @@
+[Init,a,b,fb,get_x,mostra]
+[Init,a,b,fb,get_x,mostra]
+true
+6
+[colore,f,i]
+[Date,Milliseconds]
+[At,MakeClockTime,MakeDate,MakeDateTime,RAt,error,typecheck]
+[B,C,bi,c,k,nomi_dict_mod,ordinati,time]
+[a1,a2,a3] []
+[rosso,verde]
+[At,Left,Lower,RAt,Right,Substr,Trim,Upper,get_Len]
+[Append,Insert,Remove,get_Len]
+[Clear,Get,Has,Keys,Remove,Values,get_Len]
+[ToArray,get_Len]
+[AddDays,AddMonths,AddYears,Day,DayOfWeek,DayOfYear,DaysInMonth,DaysTo,EndOfMonth,Format,IsLeapYear,Month,StartOfMonth,WithTime,Year]
+24 11
+[] [] [] [] []
+true true
+true
+9
+[Line,Message,Module,Value]
+7
+<module builtin>
+2
+7 1 3
+12
+2
+107: Pippo name not found
+113: builtin: names of a native module cannot be assigned
+119: builtin: names of a native module cannot be assigned
+2026-01-02
+126: nonDichiarato name not found

@@ -89,6 +89,8 @@
 #define TOK_OLD                             89
 #define TOK_INHERITED                       90
 #define TOK_THISMODULE                      91
-#define TOK_THIS                            92
-#define TOK_LBR                             93
-#define TOK_RBR                             94
+#define TOK_BUILTIN                         92
+#define TOK_THIS                            93
+#define TOK_DICTNOMI                        94
+#define TOK_LBR                             95
+#define TOK_RBR                             96

@@ -201,6 +201,8 @@ int initpcodetxt(){
     pcodetxt[P_FINALLY]=(char*)"FINALLY"; //135
     pcodetxt[P_ENDFINALLY]=(char*)"ENDFINALLY"; //136
     pcodetxt[P_RIBALTA]=(char*)"RIBALTA"; //137
+    pcodetxt[P_NOMI]=(char*)"NOMI"; //138
+    pcodetxt[P_BUILTIN_MOD]=(char*)"BUILTIN_MOD"; //139
     
     return 1;
 }
