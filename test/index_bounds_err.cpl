@@ -1,21 +1,11 @@
 /*
 
-   Indici fuori dai limiti: i casi che devono FALLIRE a runtime (prima: crash o memoria
-   corrotta). Test di sola compilazione (nessun .out accanto): ogni riga termina il
-   programma, quindi la verifica resta a mano, una riga alla volta, con le attese nei
-   commenti. L'errore riporta la riga come ogni errore a runtime: <modulo>:<riga>: ...
+   Indici fuori dai limiti: i casi a runtime sono in index_bounds.cpl, in fondo, ciascuno
+   in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di
+   un errore: test di sola compilazione (nessun .out), si verifica a mano.
+   Atteso: su stderr  index_bounds_err:11: array: index 5 fuori dai limiti  ed exit 1.
 
 */
 
 var array[int] a := [1,2]
-var array[int] e := []
-var tuple[int,int] t := |1,2|
-
-? a[5]                             // array: index 5 fuori dai limiti
-? a[-1]                            // array: index -1 fuori dai limiti
-? e[0]                             // array: index 0 fuori dai limiti
-a[-1] := 3                         // array: index -1 fuori dai limiti
-a[2] := 3                          // array: index 2 fuori dai limiti
-? t[5]                             // tuple: index 5 fuori dai limiti
-t[2] := 3                          // tuple: index 2 fuori dai limiti
-? t[-1]                            // tuple: index -1 fuori dai limiti
+? a[5]                             // index_bounds_err:11: array: index 5 fuori dai limiti

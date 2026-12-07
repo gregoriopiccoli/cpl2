@@ -110,3 +110,65 @@ assume 2>1 : "mai"
 var int require := 1
 var int ensure := 2
 ? require + ensure
+
+-- errori a runtime (prima in contratti_err.cpl)
+-- p e q sono quelle sopra: hanno gli stessi pre
+func int s(int x)
+  post result>x : "troppo piccolo"
+  result := x
+end
+proc r(int@ x)
+  post x>old.x
+  x := x-1
+end
+proc senzaresult()
+  ? result
+end
+try
+  p(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  q(-2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r(@v)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assume 1>2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assume 1>2 : "mai"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assume 7
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  senzaresult()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

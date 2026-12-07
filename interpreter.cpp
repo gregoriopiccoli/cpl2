@@ -4397,8 +4397,15 @@ void pcodeCatch::exec(interp& in) const {
 	if (!staIn(tipo,v,c)) {in.pc=in.prg->getLabelPos(pos);return;}
   }
   int p=in.context->posizioneDi(value);
-  if (p>=0) in.context->ridichiara(p,tipo,v);         // il catch rieseguito o un altro catch con lo stesso nome
-  else in.context->aggiungi(value,tipo,v);
+  if (p>=0) {
+	// il catch rieseguito o un altro catch con lo stesso nome; un nome dichiarato da altro (var,
+	// parametro, import...) non si tocca
+	if (in.context->posizioneDi(nascosto)<0) throw out_of_range("name already in context");
+	in.context->ridichiara(p,tipo,v);
+  } else {
+	in.context->aggiungi(value,tipo,v);
+	in.context->aggiungi(nascosto,theNil,theNil);
+  }
 }
 
 // raise(v[, m]): l'error nasce qui (modulo e riga del raise); raise(e) con un error lo rilancia
@@ -5292,6 +5299,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   int c=pcd->getCode();
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
 	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
+	if (c==P_CATCH) aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // e subito dopo il suo nome nascosto
 	pcd=&interpreter.prg->get(pc++);
 	c=pcd->getCode();
   }

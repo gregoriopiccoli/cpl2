@@ -1,34 +1,15 @@
--- le classi come tipi: i rifiuti. Collaudo manuale, non eseguibile dalla suite (si
--- fermerebbe al primo errore e non ha una .out da confrontare). Compila soltanto.
+-- le classi come tipi: il caso rappresentativo di un rifiuto non preso. Compila soltanto.
+-- Tutti gli altri rifiuti (inizializzazioni, parametro, nil in A!) sono in fondo a
+-- class_types.cpl, ciascuno in un try.
 --
 -- Con: ./compiler test/class_types_err.cpl && ./interpreter --typecheck test/class_types_err.pcd
--- ci si aspetta il primo dei rifiuti seguenti, in ordine di esecuzione:
---   class_types_err:29: x: il valore 5 non e' compatibile con il tipo <class class_types_err.Px>
--- e, commentando ogni volta la riga che fallisce:
---   class_types_err:30: y: il valore <instance of class_types_err.A> () non e' compatibile con il tipo <class class_types_err.D>
---   class_types_err:31: g: il valore <instance of class_types_err.Altra> () non e' compatibile con il tipo <class class_types_err.Forma>
---   class_types_err:33: v: il valore <instance of class_types_err.D> () non e' compatibile con il tipo <class class_types_err.B>
---   class_types_err:34: r: il valore nil non e' compatibile con il tipo <class class_types_err.A>!
--- Senza --typecheck il programma arriva in fondo senza errori.
+-- ci si aspetta su stderr
+--   class_types_err:15: y: il valore <instance of class_types_err.A> () non e' compatibile con il tipo <class class_types_err.D>
+-- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
 
-class Px
-end
 class A
-end
-class B(A)
 end
 class D(A)
 end
-class Forma
-end
-class Altra
-end
-proc p(B v)
-end
 
-var Px x := 5                                -- un intero non e' un'istanza
 var D y := A()                               -- la base non sta nella derivata
-var Forma g := Altra()                       -- stessa forma, nessuna conformita' dichiarata
-var A! r := A()
-p(D())                                       -- parametro: D deriva da A, non da B
-r := nil                                     -- A! rifiuta nil

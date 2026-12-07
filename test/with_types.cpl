@@ -36,3 +36,33 @@ end
 ? meta()
 
 ? "fine"
+
+-- errori a runtime (prima in with_types_err.cpl)
+-- positivo e stretto sono quelli dichiarati sopra; la x del vecchio file si chiama xn
+-- (x e' gia' usata sopra)
+type int with this+1 strano
+
+try
+  var positivo xn := -1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var stretto y := 0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var strano z := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int with this>0 v := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

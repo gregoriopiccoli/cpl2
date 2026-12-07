@@ -22,3 +22,14 @@ nil
 <proc referenza.conta(int@ n) -- pcode>
 <methf int referenza.C.doppio(int@ m) -- pcode>
 false
+152: parameter 'x' is int@, @f is float calling p
+158: parameter 'x' is by reference: pass @name calling p
+164: parameter 'x' is by reference: pass @name calling p
+170: parameter 'x' is not by reference calling n
+176: parameter 'a' is not by reference calling va
+182: parameter 'd' is not by reference calling vd
+188: parameter 'find' is not by reference calling At
+194: @At: not a variable
+200: nessuno name not found
+144: x: un parametro per referenza non puo' essere la variabile di un ciclo
+148: v: il valore s non e' compatibile con il tipo int

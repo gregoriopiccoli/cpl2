@@ -10,3 +10,5 @@ true
 true
 true
 <func bool builtin.typecheck(bool on) -- built-in>
+48: i: il valore pippo non e' compatibile con il tipo int
+54: typecheck: on: il valore 1 non e' compatibile con il tipo bool

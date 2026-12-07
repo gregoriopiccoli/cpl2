@@ -1,19 +1,14 @@
 /*
 
-   parametri per nome: i casi che devono FALLIRE a runtime. Test di sola compilazione
-   (nessun .out accanto): ogni chiamata termina il programma, quindi la verifica resta a mano,
-   una chiamata alla volta, con le attese nei commenti.
+   parametri per nome: test di sola compilazione (nessun .out accanto). I casi che devono
+   fallire a runtime sono in fondo a named_parm.cpl, ciascuno in un try. Qui resta un solo
+   caso rappresentativo, non preso: termina il programma con exit 1 e su stderr
+
+     named_parm_err:14: parameter 'c' not found calling p
 
 */
 
 proc p(int a, int b)
   ? 'a=',a,' b=',b
 end
-
-p(c:=1)                // parameter 'c' not found calling p
-p(1, a:=2)             // parameter 'a' passed twice calling p
-p(a:=1, a:=2)          // parameter 'a' passed twice calling p
-p(1, 2, 3, b:=4)       // too many parameters calling ...
-var int x := 1
-x(y:=1)                // named parameters are allowed only calling proc, func or methods
-typecheck(x:=true)     // parameter 'x' not found calling typecheck
+p(c:=1)                // named_parm_err:14: parameter 'c' not found calling p

@@ -213,9 +213,9 @@ without running or measuring anything.
 
 Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
 accende solo con `--typecheck`/`-c`: senza l'opzione un'assegnazione incompatibile non viene
-rifiutata. I collaudi manuali dei rami di rifiuto (commenti in `test/type_check.cpl` e
-`test/type_check_err.cpl`, voce 11 di `todo.md`) richiedono quindi `-c` nella riga; `runtest`
-passa `--typecheck` ai test completi (modalita' rigorosa).
+rifiutata. I rami di rifiuto stanno in fondo a `test/type_check.cpl` dentro `try`/`catch`, e
+`runtest` passa `--typecheck` ai test completi (modalita' rigorosa); i casi manuali rimasti in
+`test/type_check_err.cpl` richiedono `-c` nella riga.
 
 **Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
 **stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),
@@ -594,10 +594,15 @@ is reached inside the nested loop only when no catch matched); the outer loop th
 design). `CATCH` pops the type: `error` takes everything and binds the error; any other type takes the
 exception if the thrown value (the error itself for a runtime error) is in it with the `is` rules
 (`staIn`, `regolaIs`), so derived/conforming classes match. The variable is declared by the catch
-(`aggiungi`, no check) or, if already declared at that level, gets the new value **and type**
-(`contextObj::ridichiara`): a catch rerun in a loop or two catches with the same name never fail,
-and `e` stays visible after the block. `makeProcOrFunc` adds the `CATCH` name to the frame layout;
-the compiler declares it in the scope at the `catch`. Bare `raise` rethrows
+(`aggiungi`, no check) together with the hidden name `catch.e` (a dot, like `old.x`: the source
+cannot write it), which marks the slot as a catch's. If `e` is already declared at that level, a
+catch's slot (`catch.e` declared) gets the new value **and type** (`contextObj::ridichiara`), so a
+catch rerun in a loop or two catches with the same name never fail; a name declared by anything else
+(`var`, parameter, import...) is left alone and `CATCH` throws `name already in context`. `e` stays
+visible after the block, and a later `var e` at the same level is `name already in context`.
+`makeProcOrFunc` adds `e` and then `catch.e` to the frame layout; the compiler (`catchApri`)
+declares both in the scope in the same order, and emits a `LINE` of the catch's line before `CATCH`
+(the action is reduced after the next line's `LINE`), so its error cites the catch. Bare `raise` rethrows
 `interp::erroriCatch.back()` (the error of the innermost catch being run, pushed by `pcodeTry`).
 `main` prints an uncaught `eccezioneCpl` with its error's module and line (so a rethrown error keeps
 its origin), other exceptions as before. Not done: `catch (T e) with ...`, stack traces, building an
@@ -1156,6 +1161,13 @@ Every `.cpl` in the directory it scans is a test, in one of two forms:
   binary, runs the resulting p-code with the `interpreter` binary, captures the **standard output**
   of that single run and compares it with the `.out` **byte for byte** — no trimming, no whitespace
   tolerance, no normalisation. Identical output passes, anything else fails.
+- **Runtime error cases live in the full test of their feature** (change errori-nei-test): at the
+  end of `x.cpl`, under `-- errori a runtime (prima in x_err.cpl)`, one block per case — `try`, the
+  failing statement, `? "NON FALLITO"`, `catch (error err)`, `? err.Line(), ": ", err.Message()`,
+  `end` — so `runtest` checks message and line. `x_err.cpl` stays compile-only and keeps only what a
+  `try` cannot take, verified by hand: declarations failing at runtime (`class`, `type`, `enum`,
+  `import`/`from`: not allowed in a `try` body), compiler errors (in comments), and one uncaught
+  case with the expected stderr line and exit 1. A new feature's error cases follow the same split.
 - `<name>.cpl` with **no** `<name>.out` is a **compile-only test**: `runtest` compiles it with
   `compiler` and that is the whole test — it is never run through `interpreter`. Exit 0 from the
   compiler counts it as passed, anything else counts it as failed (named on stderr like any other
@@ -1185,8 +1197,8 @@ make && ./runtest              # run every test in test/  (the default directory
 - Full tests always run with **type checking on**: the command is `./interpreter --typecheck`,
   the only option `runtest` passes (no `--bench`, no `--gc`) and there is no switch to turn it
   off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
-  as "esecuzione fallita" before any comparison — which is why the rejection cases stay in the
-  compile-only `test/type_check_err.cpl` and are verified by hand.
+  as "esecuzione fallita" before any comparison — which is why the rejection cases are wrapped in
+  `try`/`catch` (see above): under `runtest` they are verified with the check on.
 
 **`--test`/`-t` is not this suite.** The interpreter's `--test` branch runs a fixed sequence of
 interpreter self-checks (`test_cc_translation()`) and measures inside nanobench; it reads no

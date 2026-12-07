@@ -2,7 +2,7 @@
 
    I metodi di dict: Len, Has, Get, Remove, Keys, Values, Clear. La chiave e' la forma
    stampata (come in d[k]); Keys e Values sono in ordine di chiave, byte per byte, quindi
-   l'output e' stabile. Gli errori sono in dict_methods_err.cpl. L'atteso e'
+   l'output e' stabile. Gli errori a runtime sono in fondo al file. L'atteso e'
    dict_methods.out.
 
 */
@@ -60,3 +60,54 @@ end
 ? d.Keys
 ? d.Values
 ? d.Clear
+
+-- errori a runtime (prima in dict_methods_err.cpl)
+var tuple[int,int] t := |1,2|
+try
+  ? d.Remove("z")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Has(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Get()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  d.Len := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Keys(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.Append(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  t.Len := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

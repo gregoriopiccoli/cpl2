@@ -2,7 +2,7 @@
 
    il built-in typecheck: legge il flag del check di tipo e, con l'argomento
    opzionale "on", lo imposta restituendo il valore precedente. runtest esegue
-   sempre con --typecheck, quindi lo stato iniziale e' acceso. Atteso (.out):
+   sempre con --typecheck, quindi lo stato iniziale e' acceso. Atteso (.out, poi gli errori in fondo):
 
      true
      false
@@ -41,3 +41,18 @@ i := "pippo"                   -- check spento: l'assegnazione passa
 
 -- la firma: stampata come quella di una func pcode
 ? typecheck
+
+-- errori a runtime (prima in typecheck_builtin_err.cpl)
+typecheck(true)                -- il check acceso dal built-in, non da --typecheck
+try
+  i := "pippo"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? typecheck(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

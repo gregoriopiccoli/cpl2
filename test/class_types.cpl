@@ -2,7 +2,7 @@
 -- classi da cui deriva ((a), transitivo) e a quelle di cui dichiara la conformita' (<a>,
 -- nominale, ereditata dalle derivate). Vale per il check di tipo (runtest usa --typecheck) e
 -- per is. Ogni riga stampa il risultato seguito da '=atteso'. I rifiuti sono in
--- class_types_err.cpl.
+-- fondo al file (class_types_err.cpl tiene solo un errore non preso).
 
 class A
   var int a := 1
@@ -70,3 +70,43 @@ p(C())
 -- il nome della classe resta assegnabile a una variabile senza tipo
 var any k := A
 ? (k() is A),'=true'
+
+-- errori a runtime (prima in class_types_err.cpl)
+-- si riusano le classi A, B, D, Forma, Altra dichiarate sopra; la variabile x del vecchio file
+-- si chiama xp e la proc p si chiama pb (x e p sono gia' usati sopra)
+class Px
+end
+proc pb(B v)
+end
+var A! r := A()
+
+try
+  var Px xp := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var D y := A()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var Forma g := Altra()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pb(D())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

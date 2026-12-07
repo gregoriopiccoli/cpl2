@@ -42,3 +42,40 @@ import time_imp
 
 -- i built-in sempre presenti si raggiungono anche dal modulo nativo, come da ogni modulo
 ? time.typecheck
+
+-- errori a runtime (prima in time_mod_err.cpl)
+var int k := 0
+try
+  time.Date := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? time.Date(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? time.Date(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Milliseconds()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un try per giro: al secondo giro STOREX passa dalla cache in linea, che non scavalca il rifiuto
+while k < 2
+  try
+    time.Date := 5
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+  k := k + 1
+end

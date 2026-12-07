@@ -17,3 +17,8 @@ true=true
 true=true
 1=1
 true=true
+84: xp: il valore 5 non e' compatibile con il tipo <class class_types.Px>
+90: y: il valore <instance of class_types.A> () non e' compatibile con il tipo <class class_types.D>
+96: g: il valore <instance of class_types.Altra> () non e' compatibile con il tipo <class class_types.Forma>
+102: v: il valore <instance of class_types.D> () non e' compatibile con il tipo <class class_types.B>
+108: r: il valore nil non e' compatibile con il tipo <class class_types.A>!

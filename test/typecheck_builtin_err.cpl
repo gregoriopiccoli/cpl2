@@ -1,16 +1,15 @@
 /*
 
-   il built-in typecheck accende il check: l'assegnazione incompatibile deve essere
-   RIFIUTATA. Test di sola compilazione (nessun .out accanto): l'errore termina il
-   programma, quindi la verifica resta a mano, una riga alla volta, con le attese
-   nei commenti.
+   il built-in typecheck accende il check: i casi rifiutati sono in typecheck_builtin.cpl,
+   in fondo, ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il
+   percorso di stampa di un errore: test di sola compilazione (nessun .out), si verifica a
+   mano, anche senza -c (il controllo lo accende il built-in).
+   Atteso: su stderr
+     typecheck_builtin_err:15: i: il valore pippo non e' compatibile con il tipo int
+   ed exit 1.
 
 */
 
-typecheck(false)               -- normalizza a spento
 typecheck(true)                -- accende: il controllo non dipende da --typecheck
-
 var int i := 1
-i := "pippo"                   // rifiutata: i: il valore pippo non e' compatibile con il tipo int
-
-? typecheck(1)                 // typecheck: on: il valore 1 non e' compatibile con il tipo bool
+i := "pippo"                   // typecheck_builtin_err:15: i: il valore pippo non e' compatibile con il tipo int

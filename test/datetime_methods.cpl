@@ -2,7 +2,7 @@
 
    I metodi di datetime e clocktime: parti, Date/Time, spostamenti (clocktime gira attorno alla
    mezzanotte), distanze troncate verso zero, Format con i token dell'ora (HH H mm m ss s SSS),
-   date.WithTime, MakeDateTime e MakeClockTime. Gli errori sono in datetime_methods_err.cpl.
+   date.WithTime, MakeDateTime e MakeClockTime. Gli errori a runtime sono in fondo.
    L'atteso e' datetime_methods.out.
 
 */
@@ -68,3 +68,115 @@ var any f := #2026-10-11 10:00#.AddDays
 ? MakeDateTime(2000, 2, 29, millisecond:=1)
 ? (MakeDateTime(2026, 10, 11) = #2026-10-11#)
 ? #2026-10-11 10:00#.Date().WithTime(#2026-10-11 10:00#.Time())
+
+-- errori a runtime (prima in datetime_methods_err.cpl)
+var datetime dt := #2026-10-11 10:00#
+var clocktime t := #10:00#
+try
+  ? dt.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.Hour2()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  dt.Year := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  t.Hour := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #9999-12-31 23:00#.AddHours(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #0000-01-01 00:00#.AddMilliseconds(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #9999-12-31 10:00#.AddMonths(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? dt.MillisecondsTo(#2026-11-11 10:00#)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? dt.DaysTo(#2026-10-11#)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.SecondsTo(dt)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? dt.AddHours()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-10-11#.WithTime(dt)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeClockTime(24)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeClockTime(10, -1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 2, 30)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 2, 3, 10, 0, 0, 1000)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.Format("[HH")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

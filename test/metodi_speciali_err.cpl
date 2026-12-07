@@ -1,43 +1,23 @@
 /*
 
-   Errori dei metodi speciali delle classi. Test di sola compilazione (nessun .out): ognuna delle
-   righe sotto la riga "-- prove" interrompe il programma (codice 1); si verificano a mano una per
-   volta, togliendo il commento davanti alla riga, con ./interpreter -c. Le forme sbagliate si
-   provano in un sorgente a parte, perche' fermano la definizione della classe:
+   Errori dei metodi speciali delle classi. Test di sola compilazione (nessun .out): le chiamate
+   che falliscono sono casi try/catch in fondo a metodi_speciali.cpl. Qui restano le forme
+   sbagliate, che fermano la definizione della classe e quindi non stanno in un try (si provano a
+   mano in un sorgente a parte):
 
      class C ... func int Init() ...                 -> class <m>.C: Init deve essere una proc
      class C ... var int Init                        -> class <m>.C: Init deve essere una proc
      class C ... func any Slice(int i, int j) ...    -> class <m>.C: Slice deve essere una func con un parametro
      class C ... proc Storeslice(int i) ...          -> class <m>.C: Storeslice deve essere una proc con due parametri
 
+   e un caso non preso, sotto.
+
 */
 
 class Vuota
 end
 
-class Coppia
-  var int n
-  proc Init(int a, int b)
-    n := a - b
-  end
-end
-
-class Rotta
-  var int n
-  proc Init()
-    n := 1 div 0               // metodi_speciali_err:28: divisione intera per zero
-  end
-end
-
-var any c := Vuota()
-
--- prove
-// Vuota(1)                    // metodi_speciali_err:35: class metodi_speciali_err.Vuota: senza Init il costruttore non accetta parametri
-// Vuota(x:=1)                 // metodi_speciali_err:36: class metodi_speciali_err.Vuota: senza Init il costruttore non accetta parametri
-// ? c[0]                      // metodi_speciali_err:37: class metodi_speciali_err.Vuota: Slice non definito
-// c[0] := 1                   // metodi_speciali_err:38: class metodi_speciali_err.Vuota: Storeslice non definito
-// Coppia(z:=1)                // metodi_speciali_err:39: parameter 'z' not found calling Init
-// Coppia(1, a:=2)             // metodi_speciali_err:40: parameter 'a' passed twice calling Init
-// Coppia(1, 2, 3)             // metodi_speciali_err:41: too many parameters calling ... (il testo storico delle chiamate posizionali)
-// Coppia("a", 1)              // metodi_speciali_err:42: a: il valore a non e' compatibile con il tipo int
-// Rotta()                     // metodi_speciali_err:28: divisione intera per zero
+// caso non preso: ./interpreter metodi_speciali_err.pcd scrive su stderr
+//   metodi_speciali_err:23: class metodi_speciali_err.Vuota: senza Init il costruttore non accetta parametri
+// ed esce con 1
+Vuota(1)

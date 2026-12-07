@@ -3,7 +3,7 @@
    I metodi di array: Len, Append, Insert, Remove. Indici da 0; Append e Insert
    restituiscono nil, Remove l'elemento tolto. Un array aperto (in un nome senza
    tipo) accetta qualunque elemento; uno marcato controlla e promuove gli elementi
-   (typed_containers.cpl). Gli errori sono in array_methods_err.cpl. L'atteso e'
+   (typed_containers.cpl). Gli errori a runtime sono in fondo al file. L'atteso e'
    array_methods.out.
 
 */
@@ -57,3 +57,66 @@ n.Insert(value:=0, index:=0)
 ? e.Append
 ? e.Insert
 ? e.Remove
+
+-- errori a runtime (prima in array_methods_err.cpl)
+var array[int] ab := [1,2]
+try
+  ab.Insert(3,0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab.Insert(-1,0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? e.Remove(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ab.Remove(2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ab.Remove(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ab.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab.Len := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab.Append(1,2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab.Insert("a",1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ab.Remove()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

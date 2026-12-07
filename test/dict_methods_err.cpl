@@ -1,20 +1,12 @@
 /*
 
-   I metodi di dict e di tuple: i casi che devono FALLIRE a runtime. Test di sola
-   compilazione (nessun .out accanto): ogni riga termina il programma, quindi la verifica
-   resta a mano, una riga alla volta, con le attese nei commenti. Il controllo dei
-   parametri dei metodi e' sempre attivo: le righe si provano anche senza -c.
+   I metodi di dict e di tuple: i casi che falliscono a runtime sono in dict_methods.cpl,
+   in fondo, ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il
+   percorso di stampa di un errore: test di sola compilazione (nessun .out), si verifica a
+   mano (il controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
+   Atteso: su stderr  dict_methods_err:12: Remove: z: key not found in dict  ed exit 1.
 
 */
 
 var dict[int] d := {"a":1}
-var tuple[int,int] t := |1,2|
-
-? d.Remove("z")                    // Remove: z: key not found in dict
-? d.Has(nil)                       // Has: key: il valore nil non e' compatibile con il tipo any!
-? d.Get()                          // Get: key: il valore nil non e' compatibile con il tipo any!
-? d.Pippo()                        // dict: method 'Pippo' not found
-d.Len := 1                         // dict: i metodi non si assegnano
-? d.Keys(1)                        // too many parameters calling Keys
-? t.Append(3)                      // tuple: method 'Append' not found
-t.Len := 3                         // tuple: i metodi non si assegnano
+? d.Remove("z")                    // dict_methods_err:12: Remove: z: key not found in dict

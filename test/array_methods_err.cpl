@@ -1,22 +1,12 @@
 /*
 
-   I metodi di array: i casi che devono FALLIRE a runtime. Test di sola compilazione
-   (nessun .out accanto): ogni riga termina il programma, quindi la verifica resta a
-   mano, una riga alla volta, con le attese nei commenti. Il controllo dei parametri
-   dei metodi e' sempre attivo: le righe si provano anche senza -c.
+   I metodi di array: i casi che falliscono a runtime sono in array_methods.cpl, in fondo,
+   ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di
+   stampa di un errore: test di sola compilazione (nessun .out), si verifica a mano (il
+   controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
+   Atteso: su stderr  array_methods_err:12: Insert: index fuori dai limiti  ed exit 1.
 
 */
 
 var array[int] a := [1,2]
-var array[int] e := []
-
-a.Insert(3,0)                      // Insert: index fuori dai limiti
-a.Insert(-1,0)                     // Insert: index fuori dai limiti
-? e.Remove(0)                      // Remove: index fuori dai limiti
-? a.Remove(2)                      // Remove: index fuori dai limiti
-? a.Remove(-1)                     // Remove: index fuori dai limiti
-? a.Pippo()                        // array: method 'Pippo' not found
-a.Len := 1                         // array: i metodi non si assegnano
-a.Append(1,2)                      // too many parameters calling Append
-a.Insert("a",1)                    // Insert: index: il valore a non e' compatibile con il tipo int!
-? a.Remove()                       // Remove: index: il valore nil non e' compatibile con il tipo int!
+a.Insert(3,0)                      // array_methods_err:12: Insert: index fuori dai limiti

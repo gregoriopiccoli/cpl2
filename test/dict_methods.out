@@ -24,3 +24,11 @@ nil
 <func array[str] dict.Keys() -- built-in>
 <func array[any] dict.Values() -- built-in>
 <proc dict.Clear() -- built-in>
+67: Remove: z: key not found in dict
+73: Has: key: il valore nil non e' compatibile con il tipo any!
+79: Get: key: il valore nil non e' compatibile con il tipo any!
+85: dict: method 'Pippo' not found
+91: dict: i metodi non si assegnano
+97: too many parameters calling Keys
+103: tuple: method 'Append' not found
+109: tuple: i metodi non si assegnano

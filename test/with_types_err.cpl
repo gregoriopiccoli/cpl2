@@ -1,27 +1,12 @@
--- Collaudo manuale dei rifiuti, non eseguibile dalla suite (che si fermerebbe al primo
--- errore e non ha una .out da confrontare). Compila soltanto.
+-- tipi con with: il caso rappresentativo di un rifiuto non preso. Compila soltanto.
+-- Gli altri rifiuti (int! with, predicato che non e' un bool, predicato su nil con this>0)
+-- sono in fondo a with_types.cpl, ciascuno in un try.
 --
 -- Con: ./compiler test/with_types_err.cpl && ./interpreter --typecheck test/with_types_err.pcd
--- ci si aspetta il primo dei rifiuti seguenti, in ordine di esecuzione:
---   x: il valore -1 non e' compatibile con il tipo int with(...)
--- e, commentando le righe precedenti una alla volta:
---   y: il valore 0 non e' compatibile con il tipo int! with(...)
---   with: il predicato non e' un bool
---   gt not implemented                      (il predicato su nil usa this>0)
--- Senza --typecheck il programma invece prosegue: il predicato non viene eseguito.
+-- ci si aspetta su stderr
+--   with_types_err:11: x: il valore -1 non e' compatibile con il tipo int with(...)
+-- e l'uscita 1. Senza --typecheck il programma invece prosegue: il predicato non viene eseguito.
 
 type int with this>0 positivo
-type int not with this>0 stretto
-type int with this+1 strano
-
 var positivo x := -1
 ? x
-
-var stretto y := 0
-? y
-
-var strano z := 5
-? z
-
-var int with this>0 v := nil
-? v

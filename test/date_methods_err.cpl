@@ -1,30 +1,16 @@
 /*
 
-   I metodi di date e MakeDate: i casi che devono FALLIRE a runtime. Test di sola
-   compilazione (nessun .out accanto): ogni riga termina il programma, quindi la verifica
-   resta a mano, una riga alla volta, con le attese nei commenti. Il controllo dei
-   parametri dei metodi e' sempre attivo: le righe si provano anche senza -c.
+   I metodi di date e MakeDate: test di sola compilazione (nessun .out accanto). I casi che
+   devono fallire a runtime sono in fondo a date_methods.cpl, ciascuno in un try. Qui resta
+   un solo caso rappresentativo, non preso: termina il programma con exit 1 e su stderr
+
+     date_methods_err:16: AddDays: data fuori dall'intervallo 0000-9999
+
    Un letterale non valido come ricevente (#2026-02-30#.Year()) e' invece un errore del
    compilatore: invalid date: #2026-02-30#.
 
 */
 
-var date d := #2026-10-11#
 var date fine := #9999-12-31#
-var date inizio := #0000-01-01#
 
-? fine.AddDays(1)                  // AddDays: data fuori dall'intervallo 0000-9999
-? inizio.AddDays(-1)               // AddDays: data fuori dall'intervallo 0000-9999
-? inizio.AddMonths(-1)             // AddMonths: data fuori dall'intervallo 0000-9999
-? fine.AddYears(1)                 // AddYears: data fuori dall'intervallo 0000-9999
-? d.AddDays(2147483647)            // AddDays: data fuori dall'intervallo 0000-9999
-? d.DaysTo(3)                      // DaysTo: other: il valore 3 non e' compatibile con il tipo date!
-? d.DaysTo()                       // DaysTo: other: il valore nil non e' compatibile con il tipo date!
-? d.Hour()                         // date: method 'Hour' not found
-d.Year := 1                        // date: i metodi non si assegnano
-? MakeDate(2026, 2, 30)            // MakeDate: data non valida: 2026-2-30
-? MakeDate(2026, 13, 1)            // MakeDate: data non valida: 2026-13-1
-? MakeDate(10000, 1, 1)            // MakeDate: data non valida: 10000-1-1
-? MakeDate(2026, 1)                // MakeDate: day: il valore nil non e' compatibile con il tipo int!
-? d.Format("[giorno D")            // Format: [ non chiusa nel pattern
-? d.Format(3)                      // Format: pattern: il valore 3 non e' compatibile con il tipo str
+? fine.AddDays(1)                  // date_methods_err:16: AddDays: data fuori dall'intervallo 0000-9999

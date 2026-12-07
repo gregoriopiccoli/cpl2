@@ -30,3 +30,21 @@ x := 5
 from time import Date, Milliseconds
 ? (Date() is date)
 ? (Milliseconds() >= 0)
+
+-- errori a runtime (prima in from_err.cpl)
+
+-- x e' una copia con il tipo dichiarato del modulo (int)
+try
+  x := "s"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- from non crea il simbolo del modulo (from_mod qui e' importato anche con import: si usa time)
+try
+  ? time.Date
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

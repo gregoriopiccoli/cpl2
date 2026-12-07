@@ -41,3 +41,42 @@ class C
   end
 end
 ? C().diff(b:=1, a:=10),' 9'
+
+-- errori a runtime (prima in named_parm_err.cpl)
+var int x := 1
+try
+  p(c:=1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(1, a:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(a:=1, a:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(1, 2, 3, b:=4)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  x(y:=1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  typecheck(x:=true)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

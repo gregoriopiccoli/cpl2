@@ -2,7 +2,7 @@
 -- aperto (array[any]/dict[any]); il primo assegnamento a uno slot array[E]/dict[E] lo marca E
 -- (vuoto, o con tutti gli elementi in E), poi le scritture si controllano (con --typecheck, che
 -- runtest usa) e si promuovono (sempre) contro il tipo dell'OGGETTO. Ogni riga stampa il
--- risultato seguito da '=atteso'. I rifiuti sono in typed_containers_err.cpl.
+-- risultato seguito da '=atteso'. I rifiuti sono in fondo al file.
 --
 -- Senza --typecheck (verificato a mano): var array[int] w := ["x"] marca w array[int] senza
 -- errori, ? w stampa [x] e ? (w is array[int]) stampa true.
@@ -84,3 +84,89 @@ var array[array[any]|int] cm := cyc
 var tuple[int,str] t := |1,"a"|
 ? t,'=|1,a|'
 ? (t is tuple[int|str, any]),'=true'
+
+-- errori a runtime (prima in typed_containers_err.cpl)
+-- i nomi del vecchio file sono gia' usati sopra: qui prendono il prefisso r (a -> ra, p -> rp, ...)
+proc rp(array[str] v)
+  v.Append(1)                                -- l'argomento e' stato marcato array[str]
+end
+var array[int] rb := [1]
+var array[any] rc := rb
+var any rx := []
+var array[int] rax := rx
+var dict[int] rd := {}
+var array[array[int]] rm := [[1]]
+var any rke := array[str]()
+
+try
+  var array[int] ra := ["x"]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rb[0] := "x"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rb.Append("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rc.Append("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var array[str] rs := rb
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rx.Append("s")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rd["a"] := "x"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rp([])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rm[0].Append("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any rk := array[int](1, "x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any rkd := dict[int]("a":"x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rke.Append(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -3,7 +3,7 @@
    I metodi di date (la data non cambia: i calcoli restituiscono una data nuova) e il
    built-in MakeDate. DayOfWeek e' ISO (1 = lunedi' ... 7 = domenica); AddMonths/AddYears
    portano all'ultimo giorno del mese un giorno che nel mese d'arrivo non esiste. Gli
-   errori sono in date_methods_err.cpl. L'atteso e' date_methods.out.
+   errori a runtime sono in fondo, in try. L'atteso e' date_methods.out.
 
 */
 
@@ -55,3 +55,97 @@ var int m := 2
 ? d.AddMonths
 ? d.IsLeapYear
 ? MakeDate
+
+-- errori a runtime (prima in date_methods_err.cpl)
+var date fine := #9999-12-31#
+var date inizio := #0000-01-01#
+try
+  ? fine.AddDays(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? inizio.AddDays(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? inizio.AddMonths(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? fine.AddYears(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.AddDays(2147483647)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.DaysTo(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.DaysTo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Hour()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  d.Year := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 2, 30)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 13, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(10000, 1, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Format("[giorno D")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Format(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

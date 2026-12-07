@@ -337,10 +337,12 @@ public:
 // nome del modulo letto/assegnato dal corpo di una func/proc: lo slot del modulo si usa solo se
 // equivale all'accesso per nome (contextObj::moduloPerPosizione); idVerificato ricorda l'ultimo
 // layout di frame verificato senza il nome
-// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos
+// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos;
+// nascosto e' il nome "catch.e", dichiarato accanto a e: lo slot e' di un catch
 class pcodeCatch: public localpcode {
 public:
-  explicit pcodeCatch(const string& v):localpcode(v){code=P_CATCH;}
+  int nascosto;
+  explicit pcodeCatch(const string& v):localpcode(v){code=P_CATCH;nascosto=theStringIntern.add("catch."+theStringIntern.get(value));}
   virtual void exec(interp& interpreter) const override;
 };
 

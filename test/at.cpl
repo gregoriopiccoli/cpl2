@@ -2,7 +2,7 @@
 
    At/RAt: indice 0-based della occorrenza, -1 se assente, occorrenze sovrapposte.
    Le forme posizionali, per nome e miste usano lo stesso protocollo dei built-in.
-   Atteso (.out):
+   Atteso (.out), prima dei casi di errore in fondo al file:
 
      1
      3
@@ -54,3 +54,77 @@
 -- la firma: stampata come quella di una func pcode
 ? At
 ? RAt
+
+-- errori a runtime (prima in at_err.cpl)
+try
+  ? At("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", "casa", 1, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At(1, "casa")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", "casa", true)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", "casa", nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("", "casa")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", "casa", 0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? RAt("a", "casa", -1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", "casa", occorrenza:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At(x:="a", source:="casa")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? At("a", find:="b", source:="casa")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

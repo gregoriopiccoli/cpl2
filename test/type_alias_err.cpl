@@ -1,16 +1,18 @@
 /*
 
-   errori a runtime dell'alias di tipo: ogni caso termina il programma con una riga su stderr
-   "<modulo>:<riga>: <messaggio>" e exit 1, lo stdout resta all'output del programma. Test di
-   sola compilazione (nessun .out accanto): la verifica resta a mano, un caso alla volta (gli
-   altri commentati), con ./interpreter --typecheck test/type_alias_err.pcd.
+   errori a runtime dell'alias di tipo. Test di sola compilazione (nessun .out accanto).
+   Contiene un caso rappresentativo NON preso (categoria D, attivo) e la dichiarazione di tipo
+   che fallisce (categoria B, commentata: una dichiarazione non puo' stare in un try), da
+   verificare a mano un caso alla volta con ./interpreter --typecheck test/type_alias_err.pcd:
+   una riga su stderr "<modulo>:<riga>: <messaggio>" e exit 1. L'uso prima della dichiarazione
+   e' anche in type_alias.cpl, in fondo, dentro try/catch, e lo controlla runtest.
 
 */
 
--- 1. uso prima della dichiarazione
-? int_a                               // type_alias_err:11: int_a name not found
+-- 1. uso prima della dichiarazione (D)
+? int_a                               // type_alias_err:13: int_a name not found
 type array[int] int_a
 
--- 2. nome gia' presente
+-- 2. nome gia' presente (B; da attivare commentando entrambe le righe del caso 1)
 -- var int int_a := 1
--- type int int_a                     // type_alias_err:16: name already in context
+-- type int int_a                     // type_alias_err:18: name already in context

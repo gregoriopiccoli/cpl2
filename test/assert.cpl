@@ -1,7 +1,7 @@
 /*
 
    assert <condizione> e assert <condizione> : <messaggio>: con la condizione vera non fanno
-   niente. I casi che interrompono il programma sono in assert_err.cpl.
+   niente. I casi che interrompono il programma sono in fondo, dentro try/catch.
 
 */
 
@@ -36,3 +36,53 @@ v[1] := 10
 v[9] := "fine"
 ? v[0], ' ', v[1], ' ', v[9]
 ? "dopo"
+
+-- errori a runtime (prima in assert_err.cpl)
+try
+  assert 1>2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert 0<=12<10 : "Out of bounds"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert false : 42
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert nil : "x"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? v[20]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01#<1<2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1<2<"a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

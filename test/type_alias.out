@@ -13,3 +13,4 @@ tuple[int,str]
 array[tuple[int,str]]
 3
 true
+51: int_dopo name not found

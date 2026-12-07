@@ -19,3 +19,11 @@ true=true
 false=false
 true=true
 true=true
+89: h1: il valore <func int func_types.fab(int a, str b) -- pcode> non e' compatibile con il tipo (int:int)
+95: h2: il valore <func int func_types.f0() -- pcode> non e' compatibile con il tipo (int:int)
+101: h3: il valore <proc func_types.pp(int with(...) a) -- pcode> non e' compatibile con il tipo (int)
+107: h4: il valore <func int|str func_types.fl(int a) -- pcode> non e' compatibile con il tipo (int:int)
+113: h5: il valore <proc func_types.p(int a) -- pcode> non e' compatibile con il tipo (int:int)
+119: h6: il valore <func int func_types.fa(int a) -- pcode> non e' compatibile con il tipo (int:int x)
+125: h7: il valore <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in> non e' compatibile con il tipo (int:str, str)
+131: g: il valore <proc func_types.p(int a) -- pcode> non e' compatibile con il tipo (int:int)

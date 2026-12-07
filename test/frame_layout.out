@@ -16,3 +16,6 @@ pb y y!
 1 2 4 7
 1 5 10 16
 1 5 0 6
+88: name already in context
+95: i: la variabile del for deve essere dichiarata nel contesto corrente
+102: b name not found

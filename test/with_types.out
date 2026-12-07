@@ -11,3 +11,7 @@ nil
 6
 2
 fine
+46: xn: il valore -1 non e' compatibile con il tipo int with(...)
+52: y: il valore 0 non e' compatibile con il tipo int! with(...)
+58: with: il predicato non e' un bool
+64: gt not implemented

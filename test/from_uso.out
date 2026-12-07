@@ -10,3 +10,5 @@ nil
 5
 true
 true
+38: x: il valore s non e' compatibile con il tipo int
+46: time name not found

@@ -3,7 +3,7 @@
 -- tipo (quelli in piu' con un default), parametri controvarianti, risultato covariante, i nomi
 -- dati dal tipo vincolano i nomi, una func va bene dove serve una proc. Vale per il check di
 -- tipo (runtest usa --typecheck) e per is. Ogni riga stampa il risultato seguito da '=atteso'.
--- I rifiuti sono in func_types_err.cpl.
+-- I rifiuti sono in fondo al file.
 
 func int f(int x)
   result := x*10
@@ -67,3 +67,69 @@ var any m := "abc".Left
 
 -- un nome nella lista di una tupla non conta
 ? (|1,2| is tuple[int x, int y]),'=true'
+
+-- errori a runtime (prima in func_types_err.cpl)
+-- positivo, pp e fl sono quelli dichiarati sopra; la f del vecchio file si chiama fab e le
+-- variabili g1..g7 si chiamano h1..h7 (f, g2, g3, g4, g5 sono gia' usati sopra)
+func int fab(int a, str b)
+  result := a
+end
+func int f0()
+  result := 1
+end
+proc p(int a)
+end
+func int fa(int a)
+  result := a
+end
+proc usa((int: int) g)
+end
+
+try
+  var (int: int) h1 := fab
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h2 := f0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int) h3 := pp
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h4 := fl
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h5 := p
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int x) h6 := fa
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: str, str) h7 := At
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  usa(p)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -3,8 +3,8 @@
    I metodi di str: Left, Right, Substr, Len, Upper, Lower, Trim, At, RAt.
    Contano caratteri UTF-8 (indici da 0); Upper/Lower convertono ASCII e Latin-1.
    Il ricevente puo' essere una variabile, un letterale o un'espressione fra parentesi;
-   il metodo letto da un valore e' un valore (metodo legato). Gli errori sono in
-   str_methods_err.cpl. L'atteso e' str_methods.out.
+   il metodo letto da un valore e' un valore (metodo legato). Gli errori a runtime sono
+   in fondo al file. L'atteso e' str_methods.out.
 
 */
 
@@ -72,3 +72,90 @@ var any g := "casa".Upper
 ? s.Substr
 ? "x".At
 ? s.Len() + 1
+
+-- errori a runtime (prima in str_methods_err.cpl)
+var int i := 1
+try
+  ? s.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.Left := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? i.Left(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Left()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Left("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Left(1,2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Left(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Right(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Substr(-1,2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Substr(1,-2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.At("")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.RAt("p",0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.At("p", source:="x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.Len(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

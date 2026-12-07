@@ -16,3 +16,15 @@
 9
 <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
 <func int builtin.RAt(str! find, str! source, int! occurrence:=1) -- built-in>
+60: At: source: il valore nil non e' compatibile con il tipo str!
+66: At: find: il valore nil non e' compatibile con il tipo str!
+72: too many parameters calling At
+78: At: find: il valore 1 non e' compatibile con il tipo str!
+84: At: occurrence: il valore true non e' compatibile con il tipo int!
+90: At: occurrence: il valore nil non e' compatibile con il tipo int!
+96: At: find non puo' essere vuota
+102: At: occurrence deve essere >= 1
+108: RAt: occurrence deve essere >= 1
+114: parameter 'occorrenza' not found calling At
+120: parameter 'x' not found calling At
+126: parameter 'find' passed twice calling At

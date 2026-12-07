@@ -194,3 +194,25 @@ for z:=1 to 20000
   end
 end
 ? cnt
+-- il catch non sovrascrive una variabile dichiarata da altro
+var array[int] vv := []
+try
+  try
+    raise(1)
+  catch (int vv)
+    ? "non preso"
+  end
+catch (error x)
+  ? x.Message(), " ", x.Line()
+end
+? vv
+try
+  raise(3)
+catch (int solocatch)
+  ? solocatch
+end
+try
+  var int solocatch := 1
+catch (error x)
+  ? x.Message(), " ", x.Line()
+end

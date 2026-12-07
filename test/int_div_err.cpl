@@ -1,14 +1,10 @@
 /*
 
-   Divisione intera per zero: ognuna delle righe seguenti interrompe il programma con un errore
-   runtime (codice 1). Test di sola compilazione (nessun .out): le attese sono nei commenti e si
-   verificano a mano una riga per volta, con la var z.
+   Divisione intera per zero: i casi a runtime sono in int_div.cpl, in fondo, ciascuno in un
+   try. Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di un
+   errore: test di sola compilazione (nessun .out), si verifica a mano.
+   Atteso: su stderr  int_div_err:10: divisione intera per zero  ed exit 1.
 
 */
 
-var int z := 0
 ? 1 / 0                            // int_div_err:10: divisione intera per zero
-? 7 / z                            // int_div_err:11: divisione intera per zero
-? 7 div z                          // int_div_err:12: divisione intera per zero
-? 7 mod z                          // int_div_err:13: divisione intera per zero
-? 0 / 0                            // int_div_err:14: divisione intera per zero

@@ -1,34 +1,15 @@
--- parametri per referenza: i rifiuti a runtime. Test compile-only (nessun .out): ogni riga commentata
--- si verifica a mano togliendo il commento ed eseguendo con ./interpreter (-c dove indicato)
+-- parametri per referenza: test compile-only (nessun .out). I rifiuti a runtime sono casi
+-- try/catch in fondo a referenza.cpl; qui restano gli errori di sintassi (nei commenti) e un caso
+-- non preso, che si verifica a mano.
+
 proc p(int@ x)
 end
-proc n(int x)
-end
-proc va(int a ...)
-end
-proc vd(int d*)
-end
-proc ciclo(int@ x)
-  -- for x:=1 to 3        -- x: un parametro per referenza non puo' essere la variabile di un ciclo
-  -- end
-end
-proc scrive(int@ x)
-  -- x := "s"             -- (solo con -c) v: il valore s non e' compatibile con il tipo int
-end
 var int v := 1
-var float f := 1.0
 
--- p(@f)                  -- parameter 'x' is int@, @f is float calling p   (anche senza -c)
--- p(v)                   -- parameter 'x' is by reference: pass @name calling p
--- p(x:=v)                -- parameter 'x' is by reference: pass @name calling p
--- n(@v)                  -- parameter 'x' is not by reference calling n
--- va(1, @v)              -- parameter 'a' is not by reference calling va
--- vd(k:=@v)              -- parameter 'd' is not by reference calling vd
--- ? At(@v, "a")          -- parameter 'find' is not by reference calling At
--- p(@At)                 -- @At: not a variable
--- p(@nessuno)            -- nessuno name not found
--- ciclo(@v)              -- vedi sopra
--- scrive(@v)             -- vedi sopra
+-- caso non preso: ./interpreter referenza_err.pcd scrive su stderr
+--   referenza_err:12: parameter 'x' is by reference: pass @name calling p
+-- ed esce con 1
+p(v)
 
 -- errori di sintassi: @ e' ammesso solo come argomento di una chiamata
 -- @v := 1

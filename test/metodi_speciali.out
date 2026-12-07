@@ -10,3 +10,12 @@
 10
 1.5
 ab nil
+105: class metodi_speciali.Vuota: senza Init il costruttore non accetta parametri
+111: class metodi_speciali.Vuota: senza Init il costruttore non accetta parametri
+117: class metodi_speciali.Vuota: Slice non definito
+123: class metodi_speciali.Vuota: Storeslice non definito
+129: parameter 'z' not found calling Init
+135: parameter 'a' passed twice calling Init
+141: too many parameters calling ... 
+147: a: il valore a non e' compatibile con il tipo int
+98: divisione intera per zero

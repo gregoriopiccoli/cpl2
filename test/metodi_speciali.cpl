@@ -80,3 +80,78 @@ var any m := Matrice()
 m[|1,2|] := "a"
 m[|2,1|] := "b"
 ? m[|1,2|], m[|2,1|], ' ', m[|3,3|]
+
+-- errori a runtime (prima in metodi_speciali_err.cpl)
+class Vuota
+end
+
+class Coppia
+  var int n
+  proc Init(int a, int b)
+    n := a - b
+  end
+end
+
+class Rotta
+  var int n
+  proc Init()
+    n := 1 div 0
+  end
+end
+
+var any vu := Vuota()
+
+try
+  Vuota(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Vuota(x:=1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vu[0]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  vu[0] := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Coppia(z:=1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Coppia(1, a:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Coppia(1, 2, 3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Coppia("a", 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Rotta()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -78,3 +78,48 @@ end
 dflt(1)
 dflt(1,5)
 dflt(1,5,0)
+
+-- errori a runtime (prima in frame_layout_err.cpl)
+
+-- var eseguito due volte: la seconda volta lo slot e' gia' dichiarato
+proc doppio()
+  var int n := 0
+  while n<2
+    var int k := n
+    n := n+1
+  end
+end
+
+-- for su un nome del layout non ancora dichiarato
+proc forPrima()
+  for i := 1 to 3
+    ? i
+  end
+  var int i
+end
+
+-- default che legge un parametro successivo, non ancora dichiarato
+proc dopoDefault(int a:=b, int b:=1)
+  ? a
+end
+
+try
+  doppio()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  forPrima()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  dopoDefault()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

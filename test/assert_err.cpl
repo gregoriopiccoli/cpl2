@@ -1,32 +1,12 @@
 /*
 
-   Errori di assert e del confronto concatenato. Test di sola compilazione (nessun .out): ognuna
-   delle righe sotto "-- prove" interrompe il programma (codice 1); si verificano a mano una per
-   volta, togliendo il commento davanti alla riga, con ./interpreter (anche con -c).
+   Errori di assert e del confronto concatenato. Test di sola compilazione (nessun .out): i casi
+   che interrompono il programma sono casi try/catch in fondo a assert.cpl; qui resta un solo caso
+   non preso, che si verifica a mano.
 
 */
 
-class Vettore
-  var array[any] a
-  var int dim
-  proc Init(int d)
-    dim := d
-    a := [nil, nil, nil]
-  end
-  func any Slice(int idx)
-    assert 0<=idx<dim : "Out of bounds"       // assert_err:17: assert: Out of bounds
-    result := a[idx]
-  end
-end
-
-var any v := Vettore(3)
-
--- prove
-// assert 1>2                              // assert_err:25: assert fallito
-// assert 0<=12<10 : "Out of bounds"       // assert_err:26: assert: Out of bounds
-// assert false : 42                       // assert_err:27: assert: 42
-// assert 1                                // assert_err:28: assert: la condizione non e' un bool
-// assert nil : "x"                        // assert_err:29: assert: la condizione non e' un bool
-// ? v[20]                                 // assert_err:17: assert: Out of bounds
-// ? #2026-01-01#<1<2                      // assert_err:31: date < with a non date
-// ? 1<2<"a"                               // assert_err:32: int op < with a non int (lo stesso errore di 2<"a")
+// caso non preso: ./interpreter assert_err.pcd scrive su stderr
+//   assert_err:12: assert fallito
+// ed esce con 1
+assert 1>2

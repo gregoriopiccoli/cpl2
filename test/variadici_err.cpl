@@ -1,22 +1,14 @@
--- parametri variadici: i rifiuti a runtime. Test compile-only (nessun .out): ogni riga commentata
--- si verifica a mano togliendo il commento ed eseguendo con ./interpreter -c
+-- parametri variadici: test compile-only (nessun .out). I rifiuti a runtime sono casi try/catch
+-- in fondo a variadici.cpl; qui restano gli errori del compilatore (nei commenti) e un caso non
+-- preso, che si verifica a mano.
+
 proc pa(int a ...)
 end
-proc pd(int d*)
-end
-proc r(int a, int x ...)
-end
-proc q(int a)
-end
 
--- pa(a:=[1,2])        -- parameter 'a' is variadic calling pa
--- pd(d:=1)            -- parameter 'd' is variadic calling pd
--- r(1, x:=2)          -- parameter 'x' is variadic calling r
--- pa(1, "x")          -- array[int]: il valore x non e' compatibile con il tipo int   (solo con -c)
--- pd(a:="x")          -- dict[int]: il valore x non e' compatibile con il tipo int    (solo con -c)
--- pd(a:=1, a:=2)      -- parameter 'a' passed twice calling pd
--- r(1, 2, 3, k:=4)    -- parameter 'k' not found calling r       (r non ha un variadico nominato)
--- q(1, 2)             -- too many parameters calling ...         (q non ha un variadico posizionale)
+-- caso non preso: ./interpreter variadici_err.pcd scrive su stderr
+--   variadici_err:11: parameter 'a' is variadic calling pa
+-- ed esce con 1
+pa(a:=[1,2])
 
 -- gli errori d'ordine sono del compilatore (codice di uscita = numero di errori):
 -- proc p1(int a ..., int b)      -- parameter 'b' follows the variadic parameter 'a'

@@ -43,3 +43,14 @@ type int numero
 var numero q := 3
 ? q
 ? (q is numero)
+
+-- errori a runtime (prima in type_alias_err.cpl)
+
+-- uso prima della dichiarazione
+try
+  ? int_dopo
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+type array[int] int_dopo

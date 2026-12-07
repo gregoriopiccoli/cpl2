@@ -31,3 +31,18 @@ false
 <func date date.AddMonths(int! months) -- built-in>
 <func bool date.IsLeapYear() -- built-in>
 <func date builtin.MakeDate(int! year, int! month, int! day) -- built-in>
+63: AddDays: data fuori dall'intervallo 0000-9999
+69: AddDays: data fuori dall'intervallo 0000-9999
+75: AddMonths: data fuori dall'intervallo 0000-9999
+81: AddYears: data fuori dall'intervallo 0000-9999
+87: AddDays: data fuori dall'intervallo 0000-9999
+93: DaysTo: other: il valore 3 non e' compatibile con il tipo date!
+99: DaysTo: other: il valore nil non e' compatibile con il tipo date!
+105: date: method 'Hour' not found
+111: date: i metodi non si assegnano
+117: MakeDate: data non valida: 2026-2-30
+123: MakeDate: data non valida: 2026-13-1
+129: MakeDate: data non valida: 10000-1-1
+135: MakeDate: day: il valore nil non e' compatibile con il tipo int!
+141: Format: [ non chiusa nel pattern
+147: Format: pattern: il valore 3 non e' compatibile con il tipo str

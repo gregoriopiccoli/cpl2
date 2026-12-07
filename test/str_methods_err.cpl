@@ -1,29 +1,15 @@
 /*
 
-   I metodi di str: i casi che devono FALLIRE a runtime. Test di sola compilazione
-   (nessun .out accanto): ogni riga termina il programma, quindi la verifica resta a
-   mano, una riga alla volta, con le attese nei commenti. Il controllo dei parametri
-   dei metodi e' sempre attivo: le righe si provano anche senza -c.
+   I metodi di str: i casi che falliscono a runtime sono in str_methods.cpl, in fondo,
+   ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di
+   stampa di un errore: test di sola compilazione (nessun .out), si verifica a mano (il
+   controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
+   Atteso: su stderr  str_methods_err:15: str: method 'Pippo' not found  ed exit 1.
    Una stringa UTF-8 non valida non si scrive in un sorgente leggibile: il caso
-   "<metodo>: stringa UTF-8 non valida" si prova con un byte \xff inserito a mano,
+   "<metodo>: stringa UTF-8 non valida" si prova a mano con un byte \xff inserito,
    per esempio  printf 'var str s := "ab\xffc"\n? s.Len()\n'  (Len: stringa UTF-8 non valida).
 
 */
 
 var str s := "pippo"
-var int i := 1
-
-? s.Pippo()                        // str: method 'Pippo' not found
-s.Left := 1                        // str: i metodi non si assegnano
-? i.Left(1)                        // load not implemented (int non ha metodi)
-? s.Left()                         // Left: count: il valore nil non e' compatibile con il tipo int!
-? s.Left("a")                      // Left: count: il valore a non e' compatibile con il tipo int!
-? s.Left(1,2)                      // too many parameters calling Left
-? s.Left(-1)                       // Left: count negativo
-? s.Right(-1)                      // Right: count negativo
-? s.Substr(-1,2)                   // Substr: start negativo
-? s.Substr(1,-2)                   // Substr: count negativo
-? s.At("")                         // At: find non puo' essere vuota
-? s.RAt("p",0)                     // RAt: occurrence deve essere >= 1
-? s.At("p", source:="x")           // parameter 'source' not found calling At
-? s.Len(1)                         // too many parameters calling Len
+? s.Pippo()                        // str_methods_err:15: str: method 'Pippo' not found

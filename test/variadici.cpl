@@ -99,3 +99,57 @@ end
 -- sotto -c una firma con variadico si assegna a un tipo funzione dei soli regolari
 var (int) fv := pv
 ? fv
+
+-- errori a runtime (prima in variadici_err.cpl)
+proc r(int a, int x ...)
+end
+proc q(int a)
+end
+try
+  pa(a:=[1,2])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pd(d:=1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r(1, x:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pa(1, "x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pd(a:="x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pd(a:=1, a:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r(1, 2, 3, k:=4)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  q(1, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

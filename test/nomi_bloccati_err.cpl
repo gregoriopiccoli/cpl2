@@ -1,6 +1,9 @@
 /*
 
    nomi bloccati (purelexical.cpl 17): i casi che devono FALLIRE alla creazione della classe.
+   Sono tutti di categoria B (una dichiarazione di classe non puo' stare in un try), quindi
+   nessun caso e' passato in nomi_bloccati.cpl; il primo, attivo, fa anche da caso
+   rappresentativo non preso (stderr e exit 1).
    Test di sola compilazione (nessun .out accanto): il primo conflitto termina il programma,
    quindi la verifica resta a mano, un caso alla volta (gli altri commentati), con le attese
    nei commenti. Il modulo si chiama come il file: nomi_bloccati_err.

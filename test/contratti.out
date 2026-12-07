@@ -11,3 +11,11 @@ nil
 1.0
 assume ok
 3
+4: pre fallita
+13: pre: i negativo
+117: post: troppo piccolo
+121: post fallita
+152: assume fallito
+158: assume: mai
+164: assume: la condizione non e' un bool
+125: result: non e' dentro una func

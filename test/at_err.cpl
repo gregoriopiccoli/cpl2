@@ -1,21 +1,12 @@
 /*
 
-   At/RAt: i casi che devono FALLIRE a runtime. Test di sola compilazione (nessun
-   .out accanto): ogni chiamata termina il programma, quindi la verifica resta a mano,
-   una chiamata alla volta, con le attese nei commenti. Il controllo dei parametri dei
-   built-in e' sempre attivo: le righe si provano anche senza -c.
+   At/RAt: i casi che falliscono a runtime sono in at.cpl, in fondo, ciascuno in un try.
+   Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di un
+   errore: test di sola compilazione (nessun .out), si verifica a mano (il controllo dei
+   parametri dei built-in e' sempre attivo, anche senza -c).
+   Atteso: su stderr  at_err:12: At: source: il valore nil non e' compatibile con il tipo str!
+   ed exit 1.
 
 */
 
-? At("a")                          // At: source: il valore nil non e' compatibile con il tipo str!
-? At()                             // At: find: il valore nil non e' compatibile con il tipo str!
-? At("a", "casa", 1, 2)            // too many parameters calling At
-? At(1, "casa")                    // At: find: il valore 1 non e' compatibile con il tipo str!
-? At("a", "casa", true)            // At: occurrence: il valore true non e' compatibile con il tipo int!
-? At("a", "casa", nil)             // At: occurrence: il valore nil non e' compatibile con il tipo int!
-? At("", "casa")                   // At: find non puo' essere vuota
-? At("a", "casa", 0)               // At: occurrence deve essere >= 1
-? RAt("a", "casa", -1)             // RAt: occurrence deve essere >= 1
-? At("a", "casa", occorrenza:=2)    // parameter 'occorrenza' not found calling At
-? At(x:="a", source:="casa")       // parameter 'x' not found calling At
-? At("a", find:="b", source:="casa") // parameter 'find' passed twice calling At
+? At("a")                          // at_err:12: At: source: il valore nil non e' compatibile con il tipo str!
