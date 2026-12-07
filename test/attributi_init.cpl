@@ -45,7 +45,7 @@ class D(B)
   var int d := b + 1
 end
 var D dd := D()
-? dd.d, " ", dd
+? dd.d, " ", dd.b, " ", dd
 
 -- diamante: l'inizializzatore di B2 gira una volta sola
 contatore := 0
@@ -61,7 +61,7 @@ end
 class X(L, R)
 end
 var X xx := X()
-? "diamante: ", contatore, " ", xx
+? "diamante: ", contatore, " ", xx.l, " ", xx.id, " ", xx.r, " ", xx
 
 -- un altro attributo, this, il modulo, un attributo successivo (ancora nil)
 class Vede

@@ -58,7 +58,7 @@ class Matrice
 end
 
 var any c := C(5)
-? c                            // Init non compare fra i membri stampati
+? c                            // solo la classe, nessun membro
 ? c.n
 ? C().n                        // default del parametro
 ? D(3).n                       // Init ereditato

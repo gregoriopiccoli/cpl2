@@ -5,8 +5,8 @@ Init vede 100
 5
 Init vede 100
 6
-2 <instance of attributi_init.D> (,int d (2),int b (1))
-diamante: 1 <instance of attributi_init.X> (,int l (10),int id (1),int r (20))
+2 1 <instance of attributi_init.D>
+diamante: 1 10 1 20 <instance of attributi_init.X>
 nil 6 41 3 7 5
 9
 42 3

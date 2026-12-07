@@ -46,8 +46,8 @@ corpo, poi quelli ereditati, uguali per tutte le istanze della classe e indipend
 in cui i membri vengono usati.
 
 #### Scenario: stampa nell'ordine della classe
-- **WHEN** `class P` dichiara `var int x := 1`, `var str nome := "a"` e `var int z := 3`, il programma crea `var P p := P()`, legge `p.z`, poi `p.x`, e stampa `? p`
-- **THEN** stampa `<instance of <modulo>.P> (,int x (1),int z (3))`, con `x` prima di `z`
+- **WHEN** `class P` dichiara `var int x := 1`, `var str nome := "a"` e `var int z := 3`, il programma crea `var P p := P()`, legge `p.z`, poi `p.x`, assegna `p.nome := "b"` e stampa `? p.x, p.nome, p.z`
+- **THEN** stampa `1b3`
 
 #### Scenario: stesse posizioni in ogni istanza
 - **WHEN** due istanze della stessa classe usano i membri in ordine diverso
@@ -98,18 +98,27 @@ errori per i nomi non trovati.
 - **THEN** viene stampato `<nome> name not found` e l'esecuzione fallisce, come oggi
 
 ### Requirement: Il contenuto di un contenitore si stampa in ordine di posizione
-La rappresentazione stampabile di un contenitore che elenca i suoi nomi (container
-generico, istanza) SHALL elencarli in ordine di posizione, e non nell'ordine interno di una
-tabella hash. Per un'istanza i campi sono quelli gia' materializzati, nell'ordine delle
-posizioni della classe, indipendentemente dall'ordine in cui sono stati letti o assegnati.
+La rappresentazione stampabile di un contenitore che elenca i suoi nomi (il container
+generico) SHALL elencarli in ordine di posizione, e non nell'ordine interno di una tabella hash.
+Un'istanza SHALL NOT elencare i suoi membri: si stampa `<instance of <modulo>.<Classe>>`, con la
+classe qualificata dal modulo che la dichiara, qualunque membro sia stato letto, assegnato o
+inizializzato.
 
 #### Scenario: stampa di un'istanza
-- **WHEN** di un'istanza di `class P` (campi `x`, `nome`, `z`) si leggono `p.z` e poi `p.x`, e si esegue `? p`
-- **THEN** viene stampato `<instance of <modulo>.P> (,int x (1),int z (3))`, sempre in quest'ordine
+- **WHEN** di un'istanza di `class P` del modulo `m` (campi `x`, `nome`, `z`) si leggono `p.z` e poi `p.x`, e si esegue `? p`
+- **THEN** viene stampato `<instance of m.P>`
+
+#### Scenario: stampa di un'istanza appena creata
+- **WHEN** il modulo `m` esegue `? P()`
+- **THEN** viene stampato `<instance of m.P>`, la stessa riga di un'istanza di cui sono stati usati i membri
 
 #### Scenario: stampa di un'istanza di una classe derivata
-- **WHEN** `class D(A)` dichiara `var int y` e `func int f()`, `A` dichiara `var int x`, `var str s` e `func int f()`, e di un'istanza di `D` si chiamano `d.f()` (che legge `y`), poi si leggono `d.s`, si assegna `d.x` e si esegue `? d`
-- **THEN** i membri compaiono nell'ordine `y`, `f`, `x`, `s`: prima i propri nell'ordine del corpo, poi gli ereditati nell'ordine della base
+- **WHEN** `class D(A)` e' dichiarata nel modulo `m`, e di un'istanza di `D` si chiamano metodi, si leggono e si assegnano campi propri ed ereditati, e si esegue `? d`
+- **THEN** viene stampato `<instance of m.D>`
+
+#### Scenario: istanza in un messaggio d'errore
+- **WHEN** nel modulo `m`, con `--typecheck`, si assegna un'istanza di `A` con il campo `a` gia' letto a una variabile dichiarata `D`, con `D` classe non legata ad `A`
+- **THEN** il messaggio e' `<nome>: il valore <instance of m.A> non e' compatibile con il tipo <class m.D>`, senza la lista dei campi
 
 ### Requirement: I frame riciclati ripartono vuoti
 Un frame di proc/func/metodo restituito al riciclatore SHALL ripartire senza nomi dichiarati,

@@ -110,8 +110,8 @@ SHALL fallire con un errore a runtime: `class <C>: Init deve essere una proc`,
 ### Requirement: I metodi speciali sono metodi normali
 
 `Init`, `Slice` e `Storeslice` SHALL ereditarsi e ridefinirsi come gli altri metodi e SHALL poter
-essere chiamati direttamente su un'istanza. Costruire un'istanza SHALL NOT aggiungere `Init` ai
-membri che la sua stampa elenca.
+essere chiamati direttamente su un'istanza. Un'istanza costruita con `Init` SHALL stamparsi come
+ogni altra istanza della sua classe.
 
 #### Scenario: Init ereditato
 - **WHEN** `class D(C)` non dichiara `Init` e `C` ha `proc Init(int x)`, e il programma esegue `? D(3).n`
@@ -122,5 +122,5 @@ membri che la sua stampa elenca.
 - **THEN** stampa `2`
 
 #### Scenario: stampa dell'istanza
-- **WHEN** il programma esegue `var any c := C(5)` e `? c` senza aver letto altri membri
-- **THEN** la stampa non elenca `Init`
+- **WHEN** la classe `C` del modulo `m` ha `Init` e il programma esegue `var any c := C(5)` e `? c`
+- **THEN** stampa `<instance of m.C>`

@@ -1,5 +1,7 @@
 DA FARE: (24)
 
+26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe
+    stampano `<instance of m.C>`, quindi finiscono sotto la stessa chiave
 25. variabili definite in un blocco
 24. Clonare gli oggetti di classe nell'instanza
 13. fare ridefinizione di variabili (cambio tipo)

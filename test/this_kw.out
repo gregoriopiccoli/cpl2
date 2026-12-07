@@ -9,8 +9,8 @@
 9=9
 0=0
 1=1
-<instance of this_kw.S> (,int x (1),() mostra (<methp this_kw.S.mostra() -- pcode>))
-<instance of this_kw.S> (,int x (1),() mostra (<methp this_kw.S.mostra() -- pcode>))
+<instance of this_kw.S>
+<instance of this_kw.S>
 3=3
 D=D
 B=B

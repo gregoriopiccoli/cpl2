@@ -3424,7 +3424,7 @@ public:
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
   //
   virtual string print() const override {
-	return "<instance of "+theClass->getName()+"> ("+printNomi()+")" ;
+	return "<instance of "+theClass->getName()+">" ;
   }
 };
 

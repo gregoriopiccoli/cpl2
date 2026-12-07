@@ -262,7 +262,8 @@ Debug switches in `interpreter.cpp`:
   keep indices, never pointers into the vectors. Subclasses go through the API (`posizioneDi`,
   `aggiungi`, `slot`/`setSlot`, `storeSlot`, `dichiaraSlot`, `tipoSlot`, `nomeSlot`,
   `dimensione`, `svuota`, `prepara`). A parameter context holds only parameters, so position j
-  is parameter j. Container and instance `print()` list declared names in position order.
+  is parameter j. A generic container's `print()` lists declared names in position order; an instance prints
+  only `<instance of <module>.<Class>>`, never its members (change stampa-istanza).
 - **Frames are pre-sized on a shared layout.** `makeProcOrFunc`, while skipping the body,
   builds the function's layout (parameters, then the names of the body's `VAR`/`VAR_STORE` in
   text order — `pcodeVarStore` reports `P_VAR`, both codes are checked) and stores it in the
@@ -304,8 +305,7 @@ Debug switches in `interpreter.cpp`:
   inherited ones in base order, as `expandBaseClasses` appends them — and no per-instance map.
   Members are still **materialized lazily**: a slot is `theUninit` until the first read or
   write, then `loadDirect`/`storeDirect` fill it from the class slot at the **same position**
-  (methods bound as `methObj`/`methFuncObj`), with one name lookup only. So an instance prints
-  its materialized members in class order, not in order of first access. Accesses by position
+  (methods bound as `methObj`/`methFuncObj`), with one name lookup only. Accesses by position
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
   created — impossible from source (a class body can't see its own name). This is what makes
   the `LOADX`/`STOREX` inline cache below hit across instances.
@@ -318,7 +318,7 @@ Debug switches in `interpreter.cpp`:
   (`class <m>.C: Init deve essere una proc`, ...) and stores their positions in
   `classObj::posInit`/`posSlice`/`posStoreslice` (-1 when absent): construction and indexing
   never look the name up. `legaMetodo()` binds the method to the instance **without
-  materializing** the slot, so `? c` does not list `Init`; an explicit `c.Init(2)` goes through
+  materializing** the slot; an explicit `c.Init(2)` goes through
   `LOADX` like any method. Without `Init`, `C()` works as before and `C(1)`/`C(x:=1)` fail with
   `class <m>.C: senza Init il costruttore non accetta parametri` (it used to ignore the argument
   and leave the stack unbalanced, ending in an assertion). Without the method, indexing fails with
@@ -346,7 +346,7 @@ Debug switches in `interpreter.cpp`:
   empty (one `methObj` per class, called with 0 arguments, as `instanceObj::slice`). So
   initializers see earlier attributes (a later one is still `nil`), methods, `this` and module
   names, not `Init`'s parameters; an error stops the construction (`Init` does not run) and
-  reports the initializer's line; a new instance prints its initialized attributes at once.
+  reports the initializer's line.
   Cost: one empty-vector test per construction, calls unchanged. Fixture:
   `test/attributi_init.cpl`.
 - **`LOADX`/`STOREX` have an inline cache** (`purelexical.cpl` 13.3): each pcode object (one per

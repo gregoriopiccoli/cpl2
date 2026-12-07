@@ -23,7 +23,7 @@ chiamato.
 
 #### Scenario: stampa
 - **WHEN** nel modulo `this_kw` un metodo di `class P` con `var int x := 1` esegue `? this`
-- **THEN** stampa la stessa riga che stampa `? p` per quell'istanza (`<instance of this_kw.P> (,int x (1))` se `x` e' gia' materializzato)
+- **THEN** stampa la stessa riga che stampa `? p` per quell'istanza, `<instance of this_kw.P>`
 
 ### Requirement: this.nome accede ai membri dell'istanza
 `this.nome` e `this.nome := valore` in un metodo SHALL leggere e assegnare il membro

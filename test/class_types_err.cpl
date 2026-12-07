@@ -4,7 +4,7 @@
 --
 -- Con: ./compiler test/class_types_err.cpl && ./interpreter --typecheck test/class_types_err.pcd
 -- ci si aspetta su stderr
---   class_types_err:15: y: il valore <instance of class_types_err.A> () non e' compatibile con il tipo <class class_types_err.D>
+--   class_types_err:15: y: il valore <instance of class_types_err.A> non e' compatibile con il tipo <class class_types_err.D>
 -- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
 
 class A
