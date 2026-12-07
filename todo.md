@@ -1,5 +1,7 @@
-DA FARE: (24)
+DA FARE: (26)
 
+27. accessori get_X/set_X anche sul nome nudo X nei metodi (ora solo o.X e this.X), e una coppia
+    get/set che soddisfa un campo di un'interfaccia <a> (purelexical.cpl 1347)
 26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe
     stampano `<instance of m.C>`, quindi finiscono sotto la stessa chiave
 25. variabili definite in un blocco

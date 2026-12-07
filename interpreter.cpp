@@ -3094,6 +3094,7 @@ protected:
   bool risultatoAdattabile=true;                         // il tipo del risultato puo' adattare un valore? (makeProcOrFunc)
 public:  
   void setRisultatoAdattabile(bool a){risultatoAdattabile=a;}
+  obj* tipoRisultato() const {return result_type;}        // il tipo dichiarato del risultato (accessori)
   funcObj(pcodeProgram& p,obj* t):procObj(p),result_type{t}{}
   funcObj(int n, interp& i, obj*& t):procObj(n,i),result_type{t}{}
   //
@@ -3362,6 +3363,12 @@ public:
   // posizioni dei metodi speciali Init, Slice, Storeslice (-1 se assenti), calcolate a ENDCLASS
   // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
   int posInit=-1,posSlice=-1,posStoreslice=-1;
+  // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
+  // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
+  // instanceObj::load/store dove il nome non e' un membro
+  struct accessore {int get=-1,set=-1;};
+  ankerl::unordered_dense::map<int,accessore> accessori;
+  void checkAccessori();
   // inizializzatori degli attributi: il metodo nascosto campi.init della classe (nullptr se non ne
   // ha) e le classi della gerarchia che ne hanno uno, basi prima delle derivate, ognuna una volta
   // sola (diamante); calcolati a ENDCLASS, eseguiti da eseguiInizializzatori a ogni costruzione
@@ -3422,6 +3429,8 @@ public:
   virtual bool storeDirect(int intern, obj* value);
   virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
+  obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
+  bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
   virtual string print() const override {
 	return "<instance of "+theClass->getName()+">" ;
@@ -3671,6 +3680,41 @@ void classObj::checkMetodiSpeciali(){
   posStoreslice=controlla(iStoreslice,1,2,"Storeslice deve essere una proc con due parametri");
 }
 
+// a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): ogni membro get_X deve
+// essere una func senza parametri, ogni set_X una proc con un parametro regolare; nessun membro X
+// accanto a un suo accessore; get_X e set_X insieme hanno lo stesso tipo. Ne ricorda le posizioni
+void classObj::checkAccessori(){
+  accessori.clear();
+  for(int pos=0;pos<dimensione();pos++){
+	const string n=theStringIntern.get(nomeSlot(pos));    // copia: add() sotto puo' spostare le stringhe
+	bool get=n.compare(0,4,"get_")==0, set=n.compare(0,4,"set_")==0;
+	if ((!get && !set) || n.size()==4) continue;
+	obj* v=slot(pos);
+	if (get) {
+	  if (v->procType()!=2 || static_cast<const procObj*>(v)->getParm()->numParametri()!=0)
+		throw domain_error("class "+getName()+": "+n+" deve essere una func senza parametri");
+	} else {
+	  const procParm* pp=v->procType()==1?static_cast<const procObj*>(v)->getParm():nullptr;
+	  if (pp==nullptr || pp->numParametri()!=1 || pp->posVA>=0 || pp->posVD>=0 || pp->eRif(0))
+		throw domain_error("class "+getName()+": "+n+" deve essere una proc con un parametro");
+	}
+	accessore& a=accessori[theStringIntern.add(n.substr(4))];
+	(get?a.get:a.set)=pos;
+  }
+  for(auto& [x,a]:accessori){
+	const string nx=theStringIntern.get(x);
+	if (posizioneDi(x)>=0) throw domain_error("class "+getName()+": "+nx+" e' sia un membro sia un accessore");
+	if (a.get>=0 && a.set>=0) {
+	  obj* tg=static_cast<const funcObj*>(slot(a.get))->tipoRisultato();
+	  obj* ts=static_cast<const procObj*>(slot(a.set))->getParm()->tipoParametro(0);
+	  if (!sottotipo(tg,ts) || !sottotipo(ts,tg)) {
+		auto stampa=[](const obj* t){return t==nullptr?string("any"):stampaTipo(t);};
+		throw domain_error("class "+getName()+": get_"+nx+" e set_"+nx+" hanno tipi diversi ("+stampa(tg)+", "+stampa(ts)+")");
+	  }
+	}
+  }
+}
+
 // c[i] e c[i]:=v su un'istanza: il metodo legato e gli argomenti vanno sullo stack
 // dell'interprete in esecuzione e la chiamata lascia il risultato al posto del metodo.
 // pcodeSlice/pcodeStoreSlice tengono contenitore e argomenti sullo stack durante la chiamata:
@@ -3855,8 +3899,39 @@ obj* instanceObj::loadDirect(int intern) {
   return res;
 }
 
+// o.X / o.X:=v quando X non e' un membro (change accessori): get_X o set_X della classe, chiamato
+// come Slice sullo stack dell'interprete in esecuzione (l'istanza e' ancora sotto, il GC la vede).
+// Fuori linea: il ramo comune di load/store (un membro) non cambia
+__attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
+  auto it=theClass->accessori.find(intern);
+  if (it==theClass->accessori.end()) return nullptr;
+  if (it->second.get<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" e' in sola scrittura");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(it->second.get,this);
+  in.stack.push_back(m);in.sp++;
+  m->call(0,in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+__attribute__((noinline)) bool instanceObj::scriviAccessore(int intern,obj* value){
+  auto it=theClass->accessori.find(intern);
+  if (it==theClass->accessori.end()) return false;
+  if (it->second.set<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" e' in sola lettura");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(it->second.set,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(value);in.sp++;
+  m->call(1,in);
+  in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
+  return true;
+}
+
 obj* instanceObj::load(int intern) {
   obj* o=loadDirect(intern);
+  if (o!=nullptr) return o;
+  o=leggiAccessore(intern);
   if (o!=nullptr) return o;
   // l'istanza non fa piu' parte della catena dei metodi (ci pensano methVars/methFuncVars):
   // qui si arriva solo da obj.nome, e un nome che non e' dell'istanza e' un errore
@@ -3876,6 +3951,7 @@ bool instanceObj::storeDirect(int intern, obj* value){
 
 void instanceObj::store(int intern, obj* value){
   if (storeDirect(intern,value)) return;
+  if (scriviAccessore(intern,value)) return;
   string err="name '"+theStringIntern.get(intern)+"' not found in istance of class "+theClass->getName();
   throw out_of_range(err);
 }
@@ -5436,6 +5512,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   c->calcolaInizializzatori();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
+  c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni
   c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;

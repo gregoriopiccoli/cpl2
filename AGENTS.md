@@ -328,6 +328,23 @@ Debug switches in `interpreter.cpp`:
   stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
   (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
   `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
+- **Accessors `get_X`/`set_X`** (change accessori): on an instance, `o.X`/`this.X` with no member
+  `X` calls `get_X()`, `o.X := v` calls `set_X(v)` (the expression's value stays `v`). At
+  `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
+  members included) for names `get_<X>`/`set_<X>` (non-empty `X`) and fills `classObj::accessori`
+  (intern of `X` -> `{get, set}` positions, -1 when absent); errors (`domain_error`): `class <m>.C:
+  get_x deve essere una func senza parametri`, `set_x deve essere una proc con un parametro` (not
+  variadic, not `@`), `x e' sia un membro sia un accessore` (also when a derived class adds `x`),
+  `get_x e set_x hanno tipi diversi (int, int|str)` (result and parameter, `sottotipo` both ways).
+  Runtime: only the branch of `instanceObj::load`/`store` where the name is not a member (it used
+  to be the error) tries the table, in the `noinline` `leggiAccessore`/`scriviAccessore`, which
+  call the method like `instanceObj::slice` (`legaMetodo`, stack of `interpCorrente`); a missing
+  half is `class <m>.C: x e' in sola lettura` / `in sola scrittura`. A bare `x` in a method does
+  **not** use accessors (`methVars` goes through `loadDirect`/`storeDirect`, unchanged), nor does
+  `C.x` on the class; `get_x()`/`set_x(v)` stay plain methods. The `LOADX`/`STOREX` inline cache
+  never hits an accessor (no slot named `X`): each access is a lookup plus the call. Callgrind:
+  same per-call `Ir` on `fib(22)` and a method/field loop. Fixtures: `test/accessori.cpl`,
+  `test/accessori_err.cpl`.
 - **Attribute initializers run per instance, before `Init`** (change inizializzatori-attributi).
   In a class body `var T x := e` emits `VAR x` in the body (so `C.x` read from the class is `nil`)
   and an interval `LINE <line>`, `<e>`, `STORE x`, `POP` that `campiInitChiudi()` (`classdecl`
