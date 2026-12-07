@@ -1461,7 +1461,17 @@ static int parolaRiservata(int major,const char* testo){
 // l'azione %syntax_error: messaggio con posizione, token trovato e attesi, riga con il segno, le
 // note su parentesi e blocchi aperti, un suggerimento per gli sbagli frequenti (vedi D3-D7).
 // Conta un errore; note e suggerimento no (D9).
+// --repl (sessione interattiva dell'interprete): un input che finisce con un blocco o una
+// parentesi ancora aperti e' un pezzo incompleto, non un errore. Si segnala con il codice di
+// uscita 2, senza stampare niente
+static int replOpzione=0;
+static int replIncompleto=0;
+
 void erroreSintassi(parserState* st,int major,const char* testo){
+	if (replOpzione && major==0 && st->errors==0 && st->sc!=NULL && (st->sc->nBlocchi>0 || st->sc->nPar>0)) {
+		replIncompleto=1;
+		return;
+	}
 	char att[NTERMINALI];
 	char trovato[300],attesi[600];
 	memset(att,0,sizeof(att));
@@ -1675,12 +1685,19 @@ FILE* openSource(const char* arg, const char** resolved){
 	return NULL;
 }
 
-// D6: la tabella delle opzioni del compilatore parte vuota, e non e' una difesa.
-// Il ciclo condiviso gira lo stesso e quindi un argomento che comincia con "-" e
-// non e' il solo "-" non arriva piu' fra i sorgenti. La riga inerte serve solo a
-// dare al ciclo una tabella su cui camminare: quando arrivera' il primo flag, il
-// posto in cui scriverlo e' gia' qui.
-static const cliOpzione tabOpzioni[1]={{NULL,0,NULL,NULL,CLI_OPZIONE,NULL}};
+// D6: le opzioni del compilatore. Un argomento che comincia con "-" e non e' il solo "-"
+// non arriva mai fra i sorgenti. La prima (change repl) e' --repl, usata dalla sessione
+// interattiva dell'interprete per sapere se un pezzo e' completo.
+#define N_OPT 1
+static const cliOpzione tabOpzioni[N_OPT]={
+	{"repl",0,NULL,"exit with 2, printing nothing, when the input ends inside an open block or bracket",CLI_OPZIONE,&replOpzione}
+};
+
+// il codice di uscita: il numero di errori; con --repl 0 (compilato), 1 (errori), 2 (incompleto)
+static int codiceUscita(int errors){
+	if (!replOpzione) return errors;
+	return errors?1:(replIncompleto?2:0);
+}
 
 // la diagnostica dell'errore di scansione dice quale opzione e' stata rifiutata e
 // perche': senza questo la tabella vuota renderebbe "-x" e "--out" indistinguibili
@@ -1708,7 +1725,7 @@ int main(int argc, char** argv){
 		return 1;
 	}
 	cliInizia(&sc,argc,argv);
-	nSorgenti=cliScansiona(&sc,tabOpzioni,1,sorgenti,maxArg);
+	nSorgenti=cliScansiona(&sc,tabOpzioni,N_OPT,sorgenti,maxArg);
 	if (sc.errore!=CLI_ERRORE_NESSUNO) {
 		// un'opzione sconosciuta riguarda tutta l'invocazione, quindi nessun
 		// sorgente viene tradotto: e' diverso da un sorgente che non si puo'
@@ -1725,7 +1742,7 @@ int main(int argc, char** argv){
 		emit_out=stdout;
 		errors=parse(stdin);
 		free(sorgenti);
-		return errors;
+		return codiceUscita(errors);
 	}
 	for (i=0;i<nSorgenti;i++) {
 		const char* arg=sorgenti[i];
@@ -1777,5 +1794,5 @@ int main(int argc, char** argv){
 		fclose(fOut);
 	}
 	free(sorgenti);
-	return errors;
+	return codiceUscita(errors);
 }

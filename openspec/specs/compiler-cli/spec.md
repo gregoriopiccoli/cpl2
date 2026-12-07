@@ -67,7 +67,7 @@ tradotti.
 
 #### Scenario: Le opzioni dichiarate non sono ancora accettate dal compilatore
 - **WHEN** l'utente esegue `compiler --bench fib.cpl`
-- **THEN** il compilatore segnala `--bench` come opzione sconosciuta, perche' l'opzione di misura appartiene all'interprete e il compilatore non ne dichiara nessuna
+- **THEN** il compilatore segnala `--bench` come opzione sconosciuta, perche' l'opzione di misura appartiene all'interprete e il compilatore dichiara solo `--repl`
 
 ### Requirement: Risoluzione implicita di `.cpl` per un nome senza estensione
 Quando il nome di base del percorso indicato in command line non contiene alcun punto e quel
@@ -184,8 +184,9 @@ percorso originariamente digitato.
 - **THEN** su stderr compare `unterminated string` con il prefisso `fib.cpl:`
 
 ### Requirement: Codice di uscita pari al totale degli errori
-Il codice di uscita del compilatore SHALL essere il numero totale di errori di
-compilazione riscontrati, sommato su tutti i file elaborati.
+Senza l'opzione `--repl`, il codice di uscita del compilatore SHALL essere il numero totale di
+errori di compilazione riscontrati, sommato su tutti i file elaborati. Con `--repl` vale il
+requisito sull'opzione `--repl`.
 
 #### Scenario: Nessun errore
 - **WHEN** tutti i sorgenti indicati compilano senza errori
@@ -244,3 +245,31 @@ Un errore nella riga di comando del compilatore SHALL essere segnalato con uno d
 #### Scenario: opzione sconosciuta
 - **WHEN** l'utente esegue `compiler -x fib.cpl`
 - **THEN** su stderr compare `unknown option: -x` e il codice di uscita e' 1
+
+### Requirement: Opzione `--repl` per i pezzi della sessione interattiva
+
+Il compilatore SHALL riconoscere l'opzione `--repl`, senza grafia corta e senza valore. Con
+`--repl` SHALL terminare con codice di uscita 0 se non ci sono errori e con 1 se ce n'e' almeno uno,
+stampando le diagnostiche come senza l'opzione. L'opzione SHALL NOT cambiare il p-code prodotto.
+
+#### Scenario: errore vero
+- **WHEN** lo standard input di `compiler --repl` contiene `var int y = 3`
+- **THEN** su stderr compare l'errore di sintassi e il codice di uscita e' 1
+
+#### Scenario: pezzo completo
+- **WHEN** lo standard input di `compiler --repl` contiene `? 1`
+- **THEN** stderr e' vuoto, lo standard output e' lo stesso p-code di `compiler` senza opzioni e il codice di uscita e' 0
+
+### Requirement: Con `--repl` un pezzo incompleto e' segnalato dal codice di uscita
+
+Con `--repl`, quando l'input finisce mentre un blocco o una parentesi sono ancora aperti e l'unico
+errore e' quello alla fine dell'input, il compilatore SHALL NOT stampare alcuna diagnostica e SHALL
+terminare con codice di uscita 2.
+
+#### Scenario: blocco aperto
+- **WHEN** l'utente esegue `compiler --repl` con lo standard input che contiene solo `if true`
+- **THEN** stderr e' vuoto e il codice di uscita e' 2
+
+#### Scenario: parentesi aperta
+- **WHEN** lo standard input di `compiler --repl` contiene solo `? (1 +`
+- **THEN** stderr e' vuoto e il codice di uscita e' 2

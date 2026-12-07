@@ -63,6 +63,12 @@ using namespace gc;
 
 #include "cli.c"
 #include "jit.cpp"
+#ifdef _WIN32
+#include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
+#else
+#include <unistd.h>             // isatty, unlink, rmdir, _exit
+#endif
+#include <csignal>              // Ctrl-C nella sessione interattiva
 
 // --- gestione della lista delle stringhe che fanno da identificatori, vengono poste in una lista e viene assegnato un numero progressivo
 
@@ -1680,6 +1686,15 @@ static bool jitControlla(const string& path){
   return false;
 }
 
+// esegue un programma nel contesto di un modulo: il caricamento di un modulo e i pezzi della
+// sessione interattiva. Una sola chiamata a interp::run() per entrambi: un punto di chiamata in
+// piu' fa smettere gcc di inlinare run() in procObj::call (+1% Ir su fib(22), misurato)
+__attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProgram* prg){
+  interp intp(ctx, prg);
+  intp.run();
+  assert(intp.sp == -1);
+}
+
 moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
   // Sovrascriverlo lascerebbe il vecchio bloccato e irraggiungibile (era il caso di -t)
@@ -1701,9 +1716,7 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   try {
     currentDir = dirOfPath(modPath);
     if (currentDir.empty()) currentDir = ".";
-    interp intp(ctx, prg);
-    intp.run();
-    assert(intp.sp == -1);
+    eseguiProgramma(ctx, prg);
     currentDir = oldDir;
   } catch (...) {
     currentDir = oldDir;
@@ -5881,6 +5894,191 @@ int eseguiELibera(const string& fn){
   return r;
 }
 
+// un errore a runtime non preso: una riga su stderr con modulo e riga (stdout resta al programma).
+// Lo usano main e la sessione interattiva; azzera la posizione, cosi' l'errore successivo
+// (il pezzo seguente della sessione) prende la sua
+static void riportaErrore(std::exception_ptr ep){
+  cout.flush();
+  try {
+    std::rethrow_exception(ep);
+  } catch (const eccezioneCpl& e) {
+    // un'eccezione del programma non presa: la posizione e' quella del suo error (un error
+    // rilanciato conserva la riga d'origine)
+    const erroreObj* err=e.errore.get();
+    if (!err->modulo.empty()) cerr << err->modulo << (err->riga>0?":"+to_string(err->riga):"") << ": ";
+    cerr << err->messaggio << endl;
+  } catch (const std::exception& e) {
+    cerr << thePosizioneErrore.prefisso() << e.what() << endl;
+  } catch (...) {
+    cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
+  }
+  thePosizioneErrore=posizioneErrore{};
+}
+
+// --- la sessione interattiva (change repl) ---
+// Legge lo standard input a righe e le accumula in un pezzo; dopo ogni riga il pezzo si compila
+// con `compiler --repl` (jitCompilaPezzo): 0 = completo, si esegue nel contesto del modulo e si
+// svuota; 1 = errori (gia' stampati dal compilatore), si scarta; 2 = incompleto, si legge un'altra
+// riga. I programmi dei pezzi restano fino alla fine: func e classi dichiarate in un pezzo puntano
+// al suo programma.
+static vector<pcodeProgram*> theProgrammiSessione;
+
+static bool staTerminale(){
+#ifdef _WIN32
+  return _isatty(_fileno(stdin));
+#else
+  return isatty(0);
+#endif
+}
+
+static void eseguiPezzo(moduleObj* ctx,const string& pcd,const string& dir){
+  pcodeProgram* prg=new pcodeProgram();
+  if (!prg->loadPcd(pcd)) {delete prg;return;}
+  prg->nome=ctx->getName();
+  prg->modulo=ctx;
+  theProgrammiSessione.push_back(prg);
+  string vecchia=theSys.currentDir;
+  theSys.currentDir=dir;                                  // gli import relativi al programma
+  try {
+    eseguiProgramma(ctx,prg);
+  } catch (...) {
+    riportaErrore(std::current_exception());
+  }
+  theSys.currentDir=vecchia;
+}
+
+// Ctrl-C nella sessione (change repl-uscita). Il gestore conosce la fase: in lettura alza solo
+// theInterrotto (la lettura bloccata torna con EINTR: niente SA_RESTART) e la sessione scarta il
+// pezzo; in compilazione std::system ignora SIGINT e il compilatore muore (jitCompilaPezzo: -2);
+// in esecuzione rimuove i file della sessione ed esce con 130, usando solo funzioni ammesse in un
+// gestore di segnale e percorsi preparati prima. Su Windows il gestore gira in un altro thread e
+// non interrompe la lettura: pulisce ed esce con 130 in ogni fase.
+enum faseSessione {FASE_LETTURA, FASE_COMPILAZIONE, FASE_ESECUZIONE};
+static volatile sig_atomic_t theFaseSessione=FASE_LETTURA;
+static volatile sig_atomic_t theInterrotto=0;
+static char theFileSessione[3][4096];                    // pezzo.cpl, pezzo.pcd, la directory
+
+static void ripulisciSessioneEdEsci(){
+#ifdef _WIN32
+  std::error_code ec;
+  std::filesystem::remove_all(theFileSessione[2],ec);
+#else
+  unlink(theFileSessione[0]);
+  unlink(theFileSessione[1]);
+  rmdir(theFileSessione[2]);
+#endif
+  _exit(130);
+}
+
+static void gestoreInterruzione(int){
+#ifdef _WIN32
+  ripulisciSessioneEdEsci();
+#else
+  if (theFaseSessione==FASE_ESECUZIONE) ripulisciSessioneEdEsci();
+  theInterrotto=1;
+#endif
+}
+
+static int sessione(moduleObj* ctx,const std::filesystem::path& compilatore,const string& dir){
+  namespace fs=std::filesystem;
+  std::error_code ec;
+  fs::path tmp=fs::temp_directory_path(ec)/("cpl2-repl-"+to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(tmp,ec);
+  if (ec) {
+    cerr << "cannot create the scratch directory: " << tmp.string() << endl;
+    return 1;
+  }
+  fs::path cpl=tmp/"pezzo.cpl", pcd=tmp/"pezzo.pcd";
+  auto scrivi=[&](const string& testo){
+    std::ofstream f(cpl,std::ios::binary|std::ios::trunc);
+    f << testo;
+  };
+  snprintf(theFileSessione[0],sizeof(theFileSessione[0]),"%s",cpl.string().c_str());
+  snprintf(theFileSessione[1],sizeof(theFileSessione[1]),"%s",pcd.string().c_str());
+  snprintf(theFileSessione[2],sizeof(theFileSessione[2]),"%s",tmp.string().c_str());
+  theFaseSessione=FASE_LETTURA;
+  theInterrotto=0;
+#ifdef _WIN32
+  auto vecchioGestore=signal(SIGINT,gestoreInterruzione);
+#else
+  struct sigaction nuovo{},vecchio{};
+  nuovo.sa_handler=gestoreInterruzione;
+  sigemptyset(&nuovo.sa_mask);
+  nuovo.sa_flags=0;                                      // niente SA_RESTART: la lettura si interrompe
+  sigaction(SIGINT,&nuovo,&vecchio);
+#endif
+  bool tty=staTerminale();
+  if (tty) {
+#ifdef _WIN32
+    cerr << "cpl2 interactive session: type :quit or Ctrl-Z to exit" << endl;
+#else
+    cerr << "cpl2 interactive session: type :quit or Ctrl-D to exit" << endl;
+#endif
+  }
+  string pezzo,riga;
+  auto scarta=[&](){                                     // Ctrl-C: via il pezzo, di nuovo il prompt
+    pezzo.clear();
+    theInterrotto=0;
+    if (tty) {cout << endl;cout.flush();}
+  };
+  while (true) {
+    if (tty) {cout << (pezzo.empty()?"cpl2> ":"...> ");cout.flush();}
+    theFaseSessione=FASE_LETTURA;
+    if (!std::getline(std::cin,riga)) {
+      if (theInterrotto) {                               // una lettura interrotta, non la fine
+        std::cin.clear();
+        clearerr(stdin);
+        scarta();
+        continue;
+      }
+      break;
+    }
+    if (theInterrotto) {scarta();continue;}
+    if (pezzo.empty()) {
+      size_t a=riga.find_first_not_of(" \t\r");
+      if (a==string::npos) continue;
+      if (riga[a]==':') {                                // un comando della sessione, non cpl2
+        size_t b=riga.find_last_not_of(" \t\r");
+        string comando=riga.substr(a,b-a+1);
+        if (comando==":quit") break;
+        cerr << "unknown session command: " << comando << endl;
+        continue;
+      }
+    }
+    pezzo+=riga+"\n";
+    scrivi(pezzo);
+    theFaseSessione=FASE_COMPILAZIONE;
+    int r=jitCompilaPezzo(compilatore,cpl,pcd);
+    if (r==-2 || theInterrotto) {scarta();continue;}     // compilatore interrotto da Ctrl-C
+    if (r==2) continue;                                  // incompleto: un'altra riga
+    pezzo.clear();
+    if (r==0) {
+      theFaseSessione=FASE_ESECUZIONE;
+      eseguiPezzo(ctx,pcd.string(),dir);
+    }
+    else if (r<0) cerr << "cannot run the compiler: " << compilatore.string() << endl;
+  }
+  theFaseSessione=FASE_COMPILAZIONE;
+  if (!pezzo.empty()) {                                  // incompleto alla fine: il suo errore
+    scrivi(pezzo);
+    jitCompilaPezzo(compilatore,cpl,pcd,false);
+  }
+  if (tty) cout << endl;
+#ifdef _WIN32
+  signal(SIGINT,vecchioGestore);
+#else
+  sigaction(SIGINT,&vecchio,nullptr);
+#endif
+  fs::remove_all(tmp,ec);
+  return 0;
+}
+
+// alla fine della sessione: i programmi dei pezzi, come moduleObj::release fa con il suo
+static void rilasciaProgrammiSessione(){
+  for (pcodeProgram* p:theProgrammiSessione) {p->release();delete p;}
+  theProgrammiSessione.clear();
+}
+
 int benchPcd(const string& fn){
   // il file si carica una volta prima della misura, senza eseguirlo: se non e' caricabile la
   // diagnostica esce una volta sola, nessuna tabella e codice 1
@@ -5965,14 +6163,16 @@ int test_cc_translation(){
 static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
-#define N_OPT 6
+static int interattivoOpzione=0;
+#define N_OPT 7
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
   {"test",'t',NULL,"run the standard tests",CLI_OPZIONE,&testOpzione},
   {"gc",'g',NULL,"print the garbage collector report",CLI_OPZIONE,&gcOpzione},
   {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
-  {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione}
+  {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
+  {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -6013,6 +6213,7 @@ int main(int argc, char** argv){
   gcOpzione=0;
   tipocheckOpzione=0;
   jitOpzione=0;
+  interattivoOpzione=0;
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
@@ -6028,9 +6229,46 @@ int main(int argc, char** argv){
   if (helpOpzione) {
     uso(stdout);
     return 0;
-  } else if (!testOpzione && nPercorsi!=1) {
+  } else if (interattivoOpzione && benchOpzione) {
+    cerr << "-i and -b cannot be combined" << endl;
     uso(stderr);
     return 1;
+  } else if (!testOpzione && !(interattivoOpzione?nPercorsi<=1:nPercorsi==1)) {
+    uso(stderr);
+    return 1;
+  } else if (interattivoOpzione && !testOpzione) {
+    // la sessione: il compilatore si cerca prima di eseguire qualsiasi cosa
+    std::filesystem::path comp=jitCompilatore(argv[0]);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(comp,ec)) {
+      cerr << "jit: compiler not found: " << comp.string() << endl;
+      return 1;
+    }
+    if (jitOpzione) theJitCompilatore=comp;
+    moduleObj* ctx=nullptr;
+    string dir=".";
+    if (nPercorsi==1) {
+      // il programma come senza -i; dopo un errore a runtime il modulo e' gia' in cache
+      string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
+      try {
+        rc=runModule(percorso);
+      } catch (...) {
+        riportaErrore(std::current_exception());
+        rc=0;
+      }
+      auto it=theSys.modules.find(nomeModulo(percorso));
+      if (rc!=0 || it==theSys.modules.end()) rc=1;      // non caricato: niente sessione
+      else {
+        ctx=it->second;
+        dir=theSys.dirOfPath(percorso);
+        if (dir.empty()) dir=".";
+      }
+    } else {
+      ctx=new moduleObj("stdin",nullptr);
+      ctx->lock();
+      theSys.modules["stdin"]=ctx;
+    }
+    if (ctx!=nullptr) rc=sessione(ctx,comp,dir);
   } else {
     // D2: la derivazione resta qui, una volta sola, cosi' la tabella del bench mostra
     // il percorso realmente caricato e non quello digitato.
@@ -6050,21 +6288,8 @@ int main(int argc, char** argv){
         else
           rc=benchPcd(percorso);
       }
-    } catch (const eccezioneCpl& e) {
-      // un'eccezione del programma non presa: la posizione e' quella del suo error (un error
-      // rilanciato conserva la riga d'origine)
-      cout.flush();
-      const erroreObj* err=e.errore.get();
-      if (!err->modulo.empty()) cerr << err->modulo << (err->riga>0?":"+to_string(err->riga):"") << ": ";
-      cerr << err->messaggio << endl;
-      rc=1;
-    } catch (const std::exception& e) {
-      cout.flush();
-      cerr << thePosizioneErrore.prefisso() << e.what() << endl;
-      rc=1;
     } catch (...) {
-      cout.flush();
-      cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
+      riportaErrore(std::current_exception());
       rc=1;
     }
   }
@@ -6075,6 +6300,7 @@ int main(int argc, char** argv){
     //stdGC().collect(0);
     //stdGC().stats();
   }
+  rilasciaProgrammiSessione();
   releaseSysObjs();
   stdGC().collectFull();
   if (gcOpzione || stdGC().size()){

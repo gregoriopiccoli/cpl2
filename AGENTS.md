@@ -55,7 +55,10 @@ make                # -> interpreter, compiler, asm, runtest   (no clean/test ta
 - **Compiler exit code == error count**, summed over every source given, including sources
   that couldn't be opened or whose `.pcd` couldn't be written (those are reported and skipped, the
   run continues). Scanner errors (`unterminated string`, `malformed number`, `malformed date
-  literal`) count too; notes and hints never do.
+  literal`) count too; notes and hints never do. **Exception: `--repl`** (the compiler's only
+  option, for the interactive session): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
+  open block or bracket (`erroreSintassi` at end of file with `nBlocchi`/`nPar` > 0 and no earlier
+  error: nothing printed, nothing counted). The p-code is the same with or without it.
 - Diagnostics are in **English** and go to **stderr**. One about a point of the source has the form
   `<source>:<line>:<column>: <message>` (`<line>:<column>: ` in stdin mode; the column starts at 1
   and counts UTF-8 characters), followed — when the point is on the line being read — by the line
@@ -128,7 +131,7 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 `./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
 may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
 (report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
-spelling: recompile stale sources, see below). `-b` e `-c` si possono
+spelling: recompile stale sources, see below), `--interactive`/`-i` (the session, see below). `-b` e `-c` si possono
 combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
 ```sh
@@ -193,6 +196,39 @@ table, exit 1; a loadable one is measured and exits 0. `main()` does
 before `return rc`), and without that option the standard output is only the program's. With `--gc`
 it is printed afterwards in both modes, so `> out.txt` then captures the program output, the
 nanobench table *and* that report.
+
+**`--interactive`/`-i`** (change repl) opens an interactive session: `./interpreter -i` on an empty
+module named `stdin`, `./interpreter -i prog.pcd` after running `prog` in `prog`'s module (also when
+`prog` stopped on a runtime error: the module is cached before it runs; a file that doesn't load is
+exit 1, no session). Zero or one path; `-i -b` is `-i and -b cannot be combined` + usage, exit 1;
+it combines with `-c`, `--jit`, `--gc`. `sessione()` reads stdin a line at a time into a **piece**
+and after every line runs `compiler --repl < pezzo.cpl > pezzo.pcd` in a temporary directory
+(`jitCompilaPezzo` in `jit.cpp`, the compiler found like `--jit`'s, checked before anything runs:
+`jit: compiler not found: ...`, exit 1): 2 = read another line, 1 = drop the piece (the compiler
+already printed `<line>:<col>:` diagnostics), 0 = `eseguiPezzo`: a new `pcodeProgram` with `nome`/
+`modulo` of the session module, run through `eseguiProgramma` — the **same** noinline function
+`caricaModulo` uses, because a second `interp::run()` call site made gcc stop inlining `run` into
+`procObj::call` (+1% `Ir` on `fib(22)`, measured). Runtime errors go through `riportaErrore`
+(shared with `main`, resets `thePosizioneErrore`); the piece's effects before the error stay. Piece
+programs live in `theProgrammiSessione` until the end (funcs/classes point to them) and are released
+before `releaseSysObjs`. No echo (print with `?`), language rules unchanged (`name already in
+context`), lines count from 1 in each piece, `import` relative to the program's directory (or `.`),
+prompts `cpl2> `/`...> ` on stdout only when stdin is a terminal (`isatty`/`_isatty`), so
+`./interpreter -i < script.cpl` prints only the program's output; end of input ends the session with
+0 (a pending incomplete piece is compiled without `--repl` to print its error). No line editing: use
+`rlwrap`. **Leaving** (change repl-uscita): `:quit` exits with 0. A line read with an empty piece
+whose first non-blank character is `:` is a **session command**, never compiled (`unknown session
+command: :x` for anything else); a line continuing a piece always goes to the compiler (inside an
+open bracket a line may start with `:`). On a terminal the session first prints `cpl2 interactive
+session: type :quit or Ctrl-D to exit` on **stderr** (`Ctrl-Z` on Windows). Ctrl-C: `sessione()`
+installs a SIGINT handler (`sigaction` without `SA_RESTART`, restored at the end, so runs without
+`-i` are untouched) that knows the phase (`theFaseSessione`): while reading it sets `theInterrotto`
+(the read fails with `EINTR`: `cin.clear()`, `clearerr(stdin)`) and the piece is dropped, back to
+`cpl2> `; while compiling `std::system` ignores SIGINT and the killed compiler makes
+`jitCompilaPezzo` return -2 (same drop); while a piece runs the handler removes the session files
+with `unlink`/`rmdir` (paths prepared in `theFileSessione`) and `_exit(130)`. On Windows the handler
+runs in another thread and always cleans up and exits with 130. Names from earlier pieces compile to `LOAD`/`STORE` by name, and a class only blocks
+(`CLASSUSE`) the module names of its own piece. Tested by `repl_test.sh`.
 
 **`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
 (equal dates: no compilation) or whose `.pcd` is missing — the main program and every module an
@@ -464,8 +500,7 @@ Debug switches in `interpreter.cpp`:
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
   nothing about either tool's vocabulary. Each tool declares its own `cliOpzione` table —
-  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has an intentionally empty one until
-  the first compiler flag exists. Adding a flag means adding a row to that table; the usage text
+  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl` (long spelling only). Adding a flag means adding a row to that table; the usage text
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
   supplies the options table and the positionals array. The text of the three scan errors is in
@@ -486,12 +521,13 @@ Debug switches in `interpreter.cpp`:
   pair of `"`) and the exit code of `std::system` (`WEXITSTATUS` on POSIX only).
 - `gc_test.cpp` is standalone (its own `GCObject` copy and `main`), not in the Makefile:
   `c++ -g -O2 gc_test.cpp -o gc_test && ./gc_test`. `cli_test.c` is standalone in the same way and
-  is the only place the option-with-value form is exercised, since neither binary declares one:
+  is the only place the option-with-value form is exercised, since no binary declares one:
   `cc -g -O2 cli_test.c -o cli_test && ./cli_test` (add `-x c++` to compile it as C++ and prove
   the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
   the real compiler in a temporary directory with a space in its name:
   `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
-  confuse them.
+  confuse them. `repl_test.sh` (not in the Makefile) checks the interactive session and
+  `compiler --repl` with input from files: `make && ./repl_test.sh`.
 
 ## Type model
 
