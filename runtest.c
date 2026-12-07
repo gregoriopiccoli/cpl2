@@ -387,7 +387,18 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// --jit: un modulo importato senza .pcd (o con il .cpl piu' recente) si
 	// compila dal suo sorgente con ./compiler, qualunque sia il nome o il tipo del
 	// suo test; il programma principale e' gia' aggiornato e non si ricompila
-	snprintf(cmd,sizeof cmd,"./interpreter --typecheck --jit '%s/%s'",appoggio,nome);
+	// l'interprete gira con la directory di appoggio come directory corrente (change
+	// modulo-file): i file che il programma scrive con un percorso relativo finiscono li' e
+	// vengono rimossi con essa. Il percorso dell'interprete e' assoluto, cosi' --jit trova il
+	// compilatore accanto; la ridirezione e' fuori dalla subshell, relativa alla directory di
+	// runtest come il resto
+	char radice[PERCORSO];
+	if (getcwd(radice,sizeof radice)==NULL){
+		snprintf(motivo,sizeof motivo,"cannot read the current directory: %s",strerror(errno));
+		fallito(rap,nome,motivo);
+		return;
+	}
+	snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck --jit '%s')",appoggio,radice,nome);
 	rc=eseguiCatturando(cmd,catturato);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");

@@ -961,6 +961,28 @@ for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
 `TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
 `.out`; `runtest` compiles imported modules with `--jit`, so the order no longer matters), `test/time_mod_err.cpl`.
 
+The native module **`file`** (change modulo-file): text files. `file.File` is a type
+(`fileType`, a `baseType` named `File` whose `call` with no arguments replaces itself on the stack
+with a closed `fileObj`; arguments: `file.File: the constructor takes no parameters`), registered in
+`moduliNativi()["file"]` by a hand-written factory returning the singleton `theFileType` (released
+in `releaseSysObjs`): a native module name may be any object, not only a built-in. `fileObj` holds a
+`FILE*` (`nullptr` = closed), the name and the mode; it prints `<File a.txt r>`/`<File closed>`,
+its methods are `NATIVE_METHODS(File)` (`BI_SELF_File`), and its **destructor closes the file**, so
+a `File` left open is flushed and closed when the GC collects it and at the end of the program.
+Methods: `Open(name, mode:="r")` (proc: errors `Open: invalid mode: x`, `Open: cannot open <name>:
+<strerror>`, `Open: the file is already open`), `Close()` (nothing on a closed file), `Read()` (the
+next line without `\n` and a `\r` before it; the last line also without `\n`; `Read: end of file`),
+`ReadAll()` (to the end, `""` at the end), `Write(text)`, `WriteLine(text)` (adds `\n`), `Eof()`
+(looks one character ahead: true on an empty file before any read). Reading a closed or writing
+file is `<method>: the file is not open for reading`, writing a closed or reading one `... not open
+for writing`. Modes `"r"`, `"w"` (create/truncate), `"a"` (create/append), always opened in binary
+(`"rb"`...: no `\n` translation on Windows). Module functions: `Open(name, mode:="r")` returns a
+`File` or **`nil`** when `fopen` fails (an invalid mode is still an error; `BI_RIT_File`),
+`Exist(name)` (true only for a regular file), `Size(name)` (bytes, `-1` if not a regular file,
+`Size: result out of int range` beyond `INT_MAX`), both through `std::filesystem` with
+`error_code`. Relative paths are relative to the process's current directory. Fixture:
+`test/file_mod.cpl` (`\r\n` and the GC closing were checked by hand: cpl2 strings have no escapes).
+
 `thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
 that pushes the context of the module **the code is written in**: `thismodule.x`,
 `thismodule.x := 5`, `thismodule.f(1)`, `var any m := thismodule`, `? thismodule` (`<module
@@ -1320,7 +1342,9 @@ make && ./runtest              # run every test in test/  (the default directory
 - Exit code: **0** when every test passed, **1** when at least one failed (or an orphan `.out` was
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
-  `mkdtemp()` directory, removed at the end of the run even when tests failed. Only the `.cpl` files
+  `mkdtemp()` directory — and a full test's interpreter **runs with that directory as its current
+  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --typecheck --jit '<name>')`, change modulo-file),
+  so files a program writes with a relative path end up there too — removed at the end of the run even when tests failed. Only the `.cpl` files
   are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
   runs is the one `runtest` just compiled.
 - **Imported modules are compiled by `--jit`** (change runtest-jit): full tests run with

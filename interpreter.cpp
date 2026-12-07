@@ -44,6 +44,8 @@ FATTO:
 #include <fstream>
 #include <string>
 #include <cstring>
+#include <cerrno>
+#include <climits>
 #include <vector>
 #include <cassert>
 #include <charconv>
@@ -1795,6 +1797,11 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 // NATIVE_MODULE(nome) lo ridichiara il namespace, e i built-in vanno nel registro di quel modulo
 static const char* const bi_modulo="builtin";
 static const bool bi_metodi=false;
+// il modulo file (change modulo-file): il tipo e i valori, definiti dopo il modulo time
+class fileObj;
+class fileType;
+extern lockgc_ptr<fileType> theFileType;
+
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_;
 #define END_NATIVE_MODULE }
 
@@ -1809,6 +1816,7 @@ static const bool bi_metodi=false;
 #define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
 #define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
 #define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
+#define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
@@ -2154,6 +2162,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_RIT_date theDateType.get()
 #define BI_RIT_datetime  theDateTimeType.get()
 #define BI_RIT_clocktime theClockTimeType.get()
+#define BI_RIT_File theFileType.get()
 #define BI_RIT_any  theNil.get()
 // gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
 #define BI_RIT_array_any new arrayType(theNil.get())
@@ -2959,6 +2968,160 @@ BUILTIN_FUNC(int, Milliseconds, ())
   auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
   RETURN_INT((int)ms.count());
 END_BUILTIN(Milliseconds)
+
+END_NATIVE_MODULE
+
+// --- il modulo nativo file (change modulo-file): import file, file.File, file.Open, file.Exist,
+// file.Size. File di testo, aperti sempre in modo binario (su Windows nessuna traduzione di \n;
+// in lettura \r\n si toglie a mano)
+
+// un file: FILE* nullptr = chiuso. Il distruttore lo chiude (fclose scrive il buffer): un File
+// dimenticato aperto si chiude quando il GC lo raccoglie, e comunque a fine programma
+class fileObj: public obj {
+public:
+  FILE* f=nullptr;
+  string nome;
+  char modo=0;                                           // 'r', 'w', 'a'
+  virtual ~fileObj(){chiudi();}
+  void chiudi(){if (f!=nullptr) {fclose(f);f=nullptr;}}
+  virtual const obj* tipoDi() const override;
+  virtual const char* nomeTipoMetodi() const override {return "File";}
+  virtual string print() const override {
+	if (f==nullptr) return "<File closed>";
+	return "<File "+nome+" "+string(1,modo)+">";
+  }
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["File"];
+	return caricaNativo(t,"File",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["File"];
+	assegnaNativo(t,"File",intern);
+  }
+};
+
+// il tipo file.File: un tipo foglia come int (baseType), che chiamato senza argomenti crea un file
+// chiuso al posto suo sulla pila
+class fileType: public baseType {
+public:
+  fileType():baseType("File"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("file.File: the constructor takes no parameters");
+	i.stack[i.sp]=new fileObj();
+  }
+};
+lockgc_ptr<fileType> theFileType{new fileType()};
+const obj* fileObj::tipoDi() const {return theFileType.get();}
+
+// il modo di fopen: un modo sbagliato e' un errore di programma, sempre un'eccezione
+static const char* modoFile(const string& modo){
+  if (modo=="r") return "rb";
+  if (modo=="w") return "wb";
+  if (modo=="a") return "ab";
+  throw domain_error("Open: invalid mode: "+modo);
+}
+
+// il file aperto in lettura (o l'errore del metodo chi)
+static FILE* perLeggere(fileObj* s,const char* chi){
+  if (s->f==nullptr || s->modo!='r') throw domain_error(string(chi)+": the file is not open for reading");
+  return s->f;
+}
+static FILE* perScrivere(fileObj* s,const char* chi){
+  if (s->f==nullptr || s->modo=='r') throw domain_error(string(chi)+": the file is not open for writing");
+  return s->f;
+}
+// niente piu' da leggere: guarda avanti un carattere
+static bool fineFile(FILE* f){
+  int c=getc(f);
+  if (c==EOF) return true;
+  ungetc(c,f);
+  return false;
+}
+
+NATIVE_METHODS(File)
+
+BUILTIN_PROC(Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  if (self->f!=nullptr) throw domain_error("Open: the file is already open");
+  const char* m=modoFile(mode);
+  FILE* f=fopen(name.c_str(),m);
+  if (f==nullptr) throw domain_error("Open: cannot open "+name+": "+strerror(errno));
+  self->f=f;
+  self->nome=name;
+  self->modo=mode[0];
+END_BUILTIN(Open)
+
+BUILTIN_PROC(Close, ())
+  self->chiudi();
+END_BUILTIN(Close)
+
+BUILTIN_FUNC(bool, Eof, ())
+  RETURN_BOOL(fineFile(perLeggere(self,"Eof")));
+END_BUILTIN(Eof)
+
+// la riga seguente, senza \n e senza un \r che lo precede; l'ultima anche senza \n
+BUILTIN_FUNC(str, Read, ())
+  FILE* f=perLeggere(self,"Read");
+  if (fineFile(f)) throw domain_error("Read: end of file");
+  string r;
+  int c;
+  while ((c=getc(f))!=EOF && c!='\n') r+=(char)c;
+  if (c=='\n' && !r.empty() && r.back()=='\r') r.pop_back();
+  RETURN_STR(r);
+END_BUILTIN(Read)
+
+BUILTIN_FUNC(str, ReadAll, ())
+  FILE* f=perLeggere(self,"ReadAll");
+  string r;
+  char buf[8192];
+  size_t n;
+  while ((n=fread(buf,1,sizeof buf,f))>0) r.append(buf,n);
+  RETURN_STR(r);
+END_BUILTIN(ReadAll)
+
+BUILTIN_PROC(Write, (P_NOTSTR(text)))
+  FILE* f=perScrivere(self,"Write");
+  fwrite(text.data(),1,text.size(),f);
+END_BUILTIN(Write)
+
+BUILTIN_PROC(WriteLine, (P_NOTSTR(text)))
+  FILE* f=perScrivere(self,"WriteLine");
+  fwrite(text.data(),1,text.size(),f);
+  putc('\n',f);
+END_BUILTIN(WriteLine)
+
+END_NATIVE_METHODS
+
+NATIVE_MODULE(file)
+
+// un File aperto, o nil se il sistema non apre il file (un modo sbagliato resta un errore)
+BUILTIN_FUNC(File, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  const char* m=modoFile(mode);
+  FILE* f=fopen(name.c_str(),m);
+  if (f==nullptr) RETURN_NIL;
+  fileObj* o=new fileObj();
+  o->f=f;
+  o->nome=name;
+  o->modo=mode[0];
+  return o;
+END_BUILTIN(Open)
+
+// solo i file regolari: una directory non e' un file di testo
+BUILTIN_FUNC(bool, Exist, (P_NOTSTR(name)))
+  std::error_code ec;
+  RETURN_BOOL(std::filesystem::is_regular_file(name,ec));
+END_BUILTIN(Exist)
+
+BUILTIN_FUNC(int, Size, (P_NOTSTR(name)))
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(name,ec)) RETURN_INT(-1);
+  auto n=std::filesystem::file_size(name,ec);
+  if (ec) RETURN_INT(-1);
+  if (n>(uintmax_t)INT_MAX) throw domain_error("Size: result out of int range");
+  RETURN_INT((int)n);
+END_BUILTIN(Size)
+
+// il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
+static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
 
 END_NATIVE_MODULE
 
@@ -6115,6 +6278,7 @@ void releaseSysObjs(){
   theDateType=nullptr;
   theDateTimeType=nullptr;
   theClockTimeType=nullptr;
+  theFileType=nullptr;
   theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
