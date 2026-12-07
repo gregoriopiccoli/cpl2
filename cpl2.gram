@@ -109,7 +109,7 @@ impl ::= LT dottedid_list(N) GT.                  {emit_i(P_IMPLEMENTS,N);}
 
 // --- classi ---
 
-classdecl ::= classname classinherit impl EOL classcmd_list END. {scopeChiudiClasse(sState);}
+classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
 classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);scopeApri(sState,0);dispose(&value);}
 
@@ -177,9 +177,11 @@ stm ::= EOL.
 vardecl ::= VAR type var_list const local.        
 
 var_list ::= ID(value).                           {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
-var_list ::= ID(value) ASSIGN lexpr.              {emit_s(P_VAR_STORE,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= ID(value) var_init_apri lexpr.       {varInitChiudi(sState,value);dispose(&value);}
 var_list ::= var_list COMMA ID(value).            {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value) ASSIGN lexpr. {emit_s(P_VAR_STORE,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value) var_init_apri lexpr. {varInitChiudi(sState,value);dispose(&value);}
+// in un corpo di classe l'inizializzatore va nel metodo nascosto campi.init (vedi varInitApri in parser.c)
+var_init_apri ::= ASSIGN.                         {varInitApri(sState);}
 
 // --- dichiarazione di tipo ---
 

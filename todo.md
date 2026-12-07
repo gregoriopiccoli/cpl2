@@ -5,10 +5,10 @@ DA FARE: (24)
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
-9. fare try-catch e usarlo anche per il check degli errori
 
 FATTO:
 
+9. fare try-catch e usarlo anche per il check degli errori
 22. fare i parametri per referenza
 23. Init delle classi
 21. generare gli interi sempre con "makeInt"

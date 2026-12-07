@@ -3362,8 +3362,15 @@ public:
   // posizioni dei metodi speciali Init, Slice, Storeslice (-1 se assenti), calcolate a ENDCLASS
   // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
   int posInit=-1,posSlice=-1,posStoreslice=-1;
+  // inizializzatori degli attributi: il metodo nascosto campi.init della classe (nullptr se non ne
+  // ha) e le classi della gerarchia che ne hanno uno, basi prima delle derivate, ognuna una volta
+  // sola (diamante); calcolati a ENDCLASS, eseguiti da eseguiInizializzatori a ogni costruzione
+  procObj* campi=nullptr;
+  vector<classObj*> inizializzatori;
+  void cercaCampi();
+  void calcolaInizializzatori();
   //
-  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
@@ -3590,6 +3597,33 @@ obj* classObj::legaMetodo(int pos,instanceObj* i){
   return new methObj(i,static_cast<const procObj*>(m));
 }
 
+// gli inizializzatori degli attributi della gerarchia sull'istanza appena creata (gia' sullo stack,
+// quindi vista dal GC): per ogni classe dell'elenco il suo campi.init legato all'istanza, chiamato
+// senza argomenti in cima allo stack come in instanceObj::slice. Un errore interrompe la costruzione
+static __attribute__((noinline)) void eseguiInizializzatori(classObj* c,instanceObj* ist,interp& in){
+  for(classObj* k:c->inizializzatori){
+	obj* m=new methObj(ist,k->campi);
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	in.stack.pop_back();in.sp--;                          // il risultato (nil) della proc
+  }
+}
+
+// prima di expandBaseClasses: il campi.init proprio (le basi non lo trasmettono)
+void classObj::cercaCampi(){
+  static const int iCampi=theStringIntern.add("campi.init");
+  int pos=posizioneDi(iCampi);
+  if (pos>=0 && slot(pos)->procType()==1) campi=static_cast<procObj*>(slot(pos));
+}
+
+// dopo expandBaseClasses: per ogni base gli elementi del suo elenco non ancora presenti, poi questa
+void classObj::calcolaInizializzatori(){
+  for(classObj* b:baseClasses)
+	for(classObj* k:b->inizializzatori)
+	  if (std::find(inizializzatori.begin(),inizializzatori.end(),k)==inizializzatori.end()) inizializzatori.push_back(k);
+  if (campi) inizializzatori.push_back(this);
+}
+
 // la costruzione con Init: stack [classe, argomenti...]. L'istanza va sullo stack al posto della
 // classe prima di allocare il metodo legato (cosi' il GC la vede), poi il metodo legato prende il
 // suo posto (l'istanza resta raggiungibile da li') e la chiamata toglie gli argomenti lasciando il
@@ -3597,6 +3631,7 @@ obj* classObj::legaMetodo(int pos,instanceObj* i){
 template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
   instanceObj* ist=new instanceObj(c);
   in.stack[in.sp-n]=ist;
+  if (!c->inizializzatori.empty()) eseguiInizializzatori(c,ist,in);
   obj* m=c->legaMetodo(c->posInit,ist);
   in.stack[in.sp-n]=m;
   if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
@@ -3606,8 +3641,9 @@ template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
 void classObj::call(int parmCnt,interp& interpreter){
   if (posInit>=0) {costruisci<false>(this,parmCnt,interpreter);return;}
   if (parmCnt>0) throw domain_error("class "+getName()+": senza Init il costruttore non accetta parametri");
-  obj* theInstance=new instanceObj(this);
+  instanceObj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
+  if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
 }
 
 void classObj::callPerNome(int n,interp& interpreter){
@@ -3708,6 +3744,7 @@ void classObj::expandBaseClasses(){
 	  int k=d->nomeSlot(i);
 	  obj* v=d->slot(i);
 	  string nome=theStringIntern.get(k);
+	  if (nome.find('.')!=string::npos) continue;           // nomi nascosti (campi.init): ogni classe ha i suoi
 	  bool metodo=eMetodo(v);
 	  int pos=posizioneDi(k);
 	  if (pos<0){
@@ -3792,6 +3829,7 @@ void classObj::checkImplementClasses(){
 	// cerca gli oggetti della classe implementata nella classe attuale  
 	for(int j=0;j<i->dimensione();j++) {
 	  int k=i->nomeSlot(j);
+	  if (theStringIntern.get(k).find('.')!=string::npos) continue; // nomi nascosti (campi.init)
 	  if (!isLocal(k)) {
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
 		string err="class "+getName()+" do not implement "+i->getName()+"."+theStringIntern.get(k);
@@ -5393,7 +5431,9 @@ void pcodeImplements::exec(interp& interpreter) const {
 void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   //cout << "end declaring class " << c->print() << endl;
+  c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
+  c->calcolaInizializzatori();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkImplementClasses();

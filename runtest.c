@@ -17,6 +17,8 @@
 // sorgente viene copiato in una directory temporanea (mkdtemp, schema in
 // TMPDIR) che alla fine del giro viene rimossa con tutto il suo contenuto,
 // anche in caso di fallimenti (D5). La directory dei test non viene toccata.
+// Nell'appoggio si copiano solo i .cpl, mai i .pcd di test/: i moduli importati
+// li compila --jit dell'interprete dal loro sorgente (change runtest-jit).
 //
 // Il rapporto finisce interamente su stderr (D6), perche' il codice di uscita —
 // 0 se e solo se nessun test e' fallito — deve restare leggibile da uno script
@@ -381,8 +383,11 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	}
 	snprintf(catturato,sizeof catturato,"%s/%s.stdout",appoggio,nome);
 	// il .pcd glielo si da senza estensione: e' l'interprete ad aggiungere
-	// ".pcd", sempre sul file appena prodotto dal compilatore (D2, 3.2)
-	snprintf(cmd,sizeof cmd,"./interpreter --typecheck '%s/%s'",appoggio,nome);
+	// ".pcd", sempre sul file appena prodotto dal compilatore (D2, 3.2).
+	// --jit: un modulo importato senza .pcd (o con il .cpl piu' recente) si
+	// compila dal suo sorgente con ./compiler, qualunque sia il nome o il tipo del
+	// suo test; il programma principale e' gia' aggiornato e non si ricompila
+	snprintf(cmd,sizeof cmd,"./interpreter --typecheck --jit '%s/%s'",appoggio,nome);
 	rc=eseguiCatturando(cmd,catturato);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"esecuzione terminata in modo anomalo");
@@ -452,13 +457,16 @@ int main(int argc,char** argv){
 		liberaElenco(rc.soloCompilazione,rc.nSoloCompilazione);
 		return 1;
 	}
+	// solo i sorgenti, cosi' ogni import li trova accanto a se': un .pcd lasciato in
+	// test/ da una compilazione vecchia non entra mai nel giro, e copiato avrebbe una
+	// data nuova che lo farebbe sembrare aggiornato a --jit
 	{
 		DIR* d2=opendir(dirTest);
 		if (d2!=NULL){
 			struct dirent* e;
 			while((e=readdir(d2))!=NULL){
 				if (strcmp(e->d_name,".")==0||strcmp(e->d_name,"..")==0) continue;
-				if (finisceCon(e->d_name,".cpl")||finisceCon(e->d_name,".pcd")){
+				if (finisceCon(e->d_name,".cpl")){
 					char s[1024],t[1024];
 					snprintf(s,sizeof s,"%s/%s",dirTest,e->d_name);
 					snprintf(t,sizeof t,"%s/%s",appoggio,e->d_name);

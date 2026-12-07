@@ -536,6 +536,11 @@ typedef struct parserState {
 	int inCatch;        // profondita' dei catch che si stanno leggendo (raise senza valore)
 	int tryRiga,tryColonna,tryByte;     // l'ultimo TRY
 	int raiseRiga,raiseColonna,raiseByte; // l'ultimo RAISE
+	// inizializzatori degli attributi di una classe (vedi la change inizializzatori-attributi)
+	int initAttivo;     // si sta leggendo l'espressione di un inizializzatore in un corpo di classe
+	int initInizio;     // posizione del buffer all'inizio del suo intervallo
+	int* initInt;       // coppie [inizio,fine) degli intervalli della classe corrente, nell'ordine del testo
+	int nInitInt,capInitInt;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -552,6 +557,11 @@ void initParserState(parserState* s){
 	s->nClassi=0;
 	s->capClassi=0;
 	s->inWithTipo=0;
+	s->initAttivo=0;
+	s->initInizio=0;
+	s->initInt=NULL;
+	s->nInitInt=0;
+	s->capInitInt=0;
 	s->sc=NULL;
 	s->rigaTesto[0]='\0';
 	s->tokRiga=0;
@@ -733,6 +743,71 @@ void scopeChiudiClasse(parserState* s){
 	}
 	emit(P_ENDCLASS);
 	scopeChiudi(s);
+}
+
+// --- inizializzatori degli attributi (vedi la change inizializzatori-attributi, D1)
+//
+// In un corpo di classe "var T x := e" emette nel corpo "VAR x" (lo slot della classe vale nil) e
+// un intervallo "LINE <riga>  <e>  STORE x  POP" che alla chiusura della classe va nel metodo
+// nascosto "PROC campi.init ENDPARM ... ENDPROC", eseguito per ogni istanza prima di Init.
+// L'espressione si compila in uno scope di funzione sopra quello della classe, cioe' come il corpo
+// di un metodo: this e' THIS, i nomi del modulo finiscono in CLASSUSE. Fuori dalle classi non
+// cambia niente (VAR_STORE).
+
+// ASSIGN di un var_list: in una classe apre l'intervallo
+void varInitApri(parserState* s){
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	s->initAttivo=1;
+	s->initInizio=emit_pos();
+	emit_line(s->lineNo,s->rigaTesto);
+	scopeApri(s,SCOPE_FUNZIONE);
+}
+
+// fine dell'inizializzatore di nome
+void varInitChiudi(parserState* s,const char* nome){
+	if (!s->initAttivo) {
+		emit_s(P_VAR_STORE,nome);
+		scopeDichiara(s,nome);
+		return;
+	}
+	s->initAttivo=0;
+	scopeChiudi(s);                            // lo scope di funzione dell'espressione
+	emit_s(P_STORE,nome);
+	emit(P_POP);
+	int fine=emit_pos();
+	emit_s(P_VAR,nome);
+	emit_rotate(s->initInizio,fine);           // VAR x davanti all'intervallo
+	int a=s->initInizio+(emit_pos()-fine);
+	if (s->nInitInt+2>s->capInitInt){
+		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
+		s->initInt=realloc(s->initInt,s->capInitInt*sizeof(int));
+	}
+	s->initInt[s->nInitInt++]=a;
+	s->initInt[s->nInitInt++]=emit_pos();
+	scopeDichiara(s,nome);
+}
+
+// fine del corpo della classe, prima di ENDCLASS: gli intervalli vanno in fondo nell'ordine del
+// testo dentro "PROC campi.init ENDPARM ... ENDPROC", e il tutto prima della LINE della riga di
+// end (l'ultima emessa), cosi' gli errori di ENDCLASS citano ancora quella riga
+void campiInitChiudi(parserState* s){
+	if (s->nInitInt==0) return;
+	int linea=emit_ultimaLinea;
+	for(int k=0;k<s->nInitInt;k+=2){
+		int a=s->initInt[k],b=s->initInt[k+1];
+		emit_rotate(a,b);
+		for(int j=k+2;j<s->nInitInt;j++) if (s->initInt[j]>=b) s->initInt[j]-=b-a;
+		if (linea>=b) linea-=b-a;
+	}
+	int inizio=emit_pos();
+	for(int k=0;k<s->nInitInt;k+=2) inizio-=s->initInt[k+1]-s->initInt[k];
+	int testa=emit_pos();
+	emit_s(P_PROC,"campi.init");
+	emit(P_ENDPARM);
+	emit_rotate(inizio,testa);                 // l'intestazione davanti agli intervalli
+	emit(P_ENDPROC);
+	if (linea>=0 && linea<inizio) emit_rotate(linea,inizio); // la LINE di end (e cio' che segue) dopo il metodo
+	s->nInitInt=0;
 }
 
 // fine sorgente, scope del modulo ancora aperto e completo: per ogni classe in sospeso tiene i nomi

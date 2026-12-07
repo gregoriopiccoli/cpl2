@@ -328,6 +328,27 @@ Debug switches in `interpreter.cpp`:
   stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
   (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
   `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
+- **Attribute initializers run per instance, before `Init`** (change inizializzatori-attributi).
+  In a class body `var T x := e` emits `VAR x` in the body (so `C.x` read from the class is `nil`)
+  and an interval `LINE <line>`, `<e>`, `STORE x`, `POP` that `campiInitChiudi()` (`classdecl`
+  action, before `scopeChiudiClasse`) moves, in text order, into the hidden method `PROC
+  campi.init` `ENDPARM` ... `ENDPROC` at the end of the class body, placed before the `LINE` of
+  the `end` line (`emit_ultimaLinea` in `emit.c`) so `ENDCLASS` errors keep that line. The
+  nonterminal `var_init_apri ::= ASSIGN` (`varInitApri`) opens a function scope over the class
+  scope while `e` is compiled, so `e` compiles like a method body (`THIS`, module names into
+  `CLASSUSE`, attributes by name); outside classes it does nothing (`VAR_STORE`, same p-code).
+  A class without initializers emits the old p-code. Runtime: at `ENDCLASS`, **before**
+  `expandBaseClasses`, `cercaCampi()` stores the own `campi.init` in `classObj::campi`; dotted
+  names are not inherited nor required by `<I>`; `calcolaInizializzatori()` builds
+  `inizializzatori` (each base's list without repeats, then the class itself: bases first, each
+  class once in a diamond). `costruisci` and the no-`Init` path of `classObj::call`, with the
+  instance already on the stack, call the `noinline` `eseguiInizializzatori` when the list is not
+  empty (one `methObj` per class, called with 0 arguments, as `instanceObj::slice`). So
+  initializers see earlier attributes (a later one is still `nil`), methods, `this` and module
+  names, not `Init`'s parameters; an error stops the construction (`Init` does not run) and
+  reports the initializer's line; a new instance prints its initialized attributes at once.
+  Cost: one empty-vector test per construction, calls unchanged. Fixture:
+  `test/attributi_init.cpl`.
 - **`LOADX`/`STOREX` have an inline cache** (`purelexical.cpl` 13.3): each pcode object (one per
   p-code line) keeps a `mutable int cachePos`. If the value on the stack answers
   `contestoPosizionale()` (a virtual in `obj`, `nullptr` by default, `this` in `contextObj`)
@@ -869,7 +890,7 @@ UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_
 longer fits an `int` after about 24.8 days, not handled). `time` stopped being a reserved word
 for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
 `TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
-`.out` so that `runtest` compiles it first), `test/time_mod_err.cpl`.
+`.out`; `runtest` compiles imported modules with `--jit`, so the order no longer matters), `test/time_mod_err.cpl`.
 
 `thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
 that pushes the context of the module **the code is written in**: `thismodule.x`,
@@ -1195,14 +1216,21 @@ make && ./runtest              # run every test in test/  (the default directory
 - Exit code: **0** when every test passed, **1** when at least one failed (or an orphan `.out` was
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
-  `mkdtemp()` directory, removed at the end of the run even when tests failed. A pre-existing `.pcd`
-  in `test/` is neither read nor touched — the p-code a test runs is the one `runtest` just compiled.
+  `mkdtemp()` directory, removed at the end of the run even when tests failed. Only the `.cpl` files
+  are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
+  runs is the one `runtest` just compiled.
+- **Imported modules are compiled by `--jit`** (change runtest-jit): full tests run with
+  `./interpreter --typecheck --jit`, so a module without a `.pcd` in the temporary directory is
+  compiled from its `.cpl` by `./compiler` at the first `import`, whatever its name and whether it
+  has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
+  does not compile makes its importers fail ("esecuzione fallita"; the first shows the compiler's
+  diagnostics, later ones `<x>.pcd has errors!`, since the compiler leaves a partial `.pcd`).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.
-- Full tests always run with **type checking on**: the command is `./interpreter --typecheck`,
-  the only option `runtest` passes (no `--bench`, no `--gc`) and there is no switch to turn it
-  off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
+- Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit`,
+  the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
+  check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
   as "esecuzione fallita" before any comparison — which is why the rejection cases are wrapped in
   `try`/`catch` (see above): under `runtest` they are verified with the check on.
 

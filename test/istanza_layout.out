@@ -5,12 +5,12 @@ a
 2
 1
 2
-<instance of istanza_layout.C> (,int a (1),int b (2))
-<instance of istanza_layout.C> (,int a (1),int b (2))
+<instance of istanza_layout.C> (,int a (1),int b (2),float r (0.5))
+<instance of istanza_layout.C> (,int a (1),int b (2),float r (0.5))
 1
 5
 1
 4 6
 2.0
 <instance of istanza_layout.C> (,int a (5),int b (2),float r (2.0),(int:) get (<methf int istanza_layout.C.get() -- pcode>))
-<instance of istanza_layout.C> (,int a (4),int b (6),(int:) get (<methf int istanza_layout.C.get() -- pcode>),(int) incr (<methp istanza_layout.C.incr(int n) -- pcode>))
+<instance of istanza_layout.C> (,int a (4),int b (6),float r (0.5),(int:) get (<methf int istanza_layout.C.get() -- pcode>),(int) incr (<methp istanza_layout.C.incr(int n) -- pcode>))

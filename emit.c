@@ -77,7 +77,10 @@ void emit_s(int pcode, const char* v){
 	  emit_printf("%c%s\n",(char)(pcode+31),v);
 }
 
+int emit_ultimaLinea=-1;    // posizione nel buffer dell'ultima LINE emessa
+
 void emit_line(int v, const char* line){
+	emit_ultimaLinea=emit_pos();
 	if (emit_asm)
 	  emit_printf("%s %d --- %s",pcodetxt[P_LINE],v,line);
 	else
