@@ -1,0 +1,18 @@
+65 97 32 48
+232 8364 128512
+Ab[ ]
+uno
+due
+è € 😀
+1 1 3
+true
+A 90
+<func int builtin.Asc(str! text) -- built-in>
+<func str builtin.Chr(int! code) -- built-in>
+29: Asc: empty string
+35: Chr: invalid code: -1
+41: Chr: invalid code: 1114112
+47: Chr: invalid code: 55296
+53: Chr: invalid code: 57343
+59: Chr: code: value nil is not compatible with type int!
+65: Asc: text: value nil is not compatible with type str!

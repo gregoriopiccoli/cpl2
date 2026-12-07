@@ -1145,7 +1145,12 @@ throws `named parameters are allowed only calling proc, func or methods`) and
 `typecheck(bool on)` (reads the check flag, or sets it to `on` and returns the previous value;
 `nil` is the same as no argument),
 `At(find,source,occurrence:=1)` and `RAt(...)` (0-based **character** index — UTF-8, not bytes — of the occurrence, overlapping
-occurrences counted, `-1` when absent). Every built-in parameter name is an English word (it is
+occurrences counted, `-1` when absent). `Asc(text)` gives the code of the first character as `int` and
+`Chr(code)` the one-character string of a code (change asc-chr): the **Unicode code point**, UTF-8
+encoded (`utf8Carattere`/`utf8Codifica`), so 0-127 are the ASCII codes and `Chr(10)` is the only way
+to put a newline (or `Chr(13)`, `Chr(9)`) in a string, literals having no escapes; errors `Asc:
+empty string`, `Asc: invalid UTF-8 string`, `Chr: invalid code: <n>` (negative, above 1114111, or a
+surrogate 55296-57343). Fixture: `test/asc_chr.cpl`. Every built-in parameter name is an English word (it is
 part of the interface through named calls: `At("a", "casa", occurrence:=2)`), like every
 diagnostic and runtime error message. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,

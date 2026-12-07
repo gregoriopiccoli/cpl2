@@ -2260,6 +2260,16 @@ static int utf8Carattere(const string& s,size_t i,char32_t& cp){
   return n;
 }
 
+// la codifica UTF-8 di un code point gia' valido (0..0x10FFFF, niente surrogati): 1-4 byte
+static string utf8Codifica(char32_t cp){
+  string r;
+  if (cp<0x80) r+=(char)cp;
+  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
+  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  return r;
+}
+
 // il numero di caratteri di s; una stringa non valida fa fallire chi la usa
 static size_t utf8Conta(const string& s,const string& chi){
   size_t n=0;
@@ -2348,6 +2358,22 @@ END_BUILTIN(At)
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
   RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
 END_BUILTIN(RAt)
+
+// il codice del primo carattere: ASCII per 0-127, il code point Unicode oltre (le stringhe sono
+// UTF-8, change asc-chr); i caratteri dopo il primo si ignorano
+BUILTIN_FUNC(int, Asc, (P_NOTSTR(text)))
+  if (text.empty()) throw domain_error("Asc: empty string");
+  char32_t cp;
+  if (utf8Carattere(text,0,cp)==0) throw domain_error("Asc: invalid UTF-8 string");
+  RETURN_INT((int)cp);
+END_BUILTIN(Asc)
+
+// il carattere di un codice, in UTF-8: 0..0x10FFFF senza i surrogati
+BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
+  if (code<0 || code>0x10FFFF || (code>=0xD800 && code<=0xDFFF))
+    throw domain_error("Chr: invalid code: "+to_string(code));
+  RETURN_STR(utf8Codifica((char32_t)code));
+END_BUILTIN(Chr)
 
 // un argomento che conta caratteri non puo' essere negativo
 static void nonNegativo(const char* chi,const char* parametro,int v){

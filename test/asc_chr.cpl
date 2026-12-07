@@ -1,0 +1,69 @@
+/*
+
+   I built-in Asc e Chr: il codice del primo carattere e il carattere di un codice. Le stringhe sono
+   UTF-8, quindi il codice e' il code point Unicode (per 0-127 coincide con l'ASCII).
+
+*/
+
+? Asc("A"), " ", Asc("abc"), " ", Asc(" "), " ", Asc("0")
+? Asc("è"), " ", Asc("€"), " ", Asc("😀")
+? Chr(65), Chr(98), "[", Chr(32), "]"
+? "uno" + Chr(10) + "due"
+? Chr(232), " ", Chr(8364), " ", Chr(128512)
+? Chr(232).Len, " ", Chr(128512).Len, " ", ("a" + Chr(9) + "b").Len
+var any n
+var any ok := true
+for each n in [0, 1, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111]
+  if Asc(Chr(n)) <> n
+    ok := false
+    ? "diverso: ", n
+  end
+end
+? ok
+? Chr(code:=65), " ", Asc(text:="Z")
+? Asc
+? Chr
+
+-- errori a runtime
+try
+  ? Asc("")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(1114112)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(55296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(57343)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Asc(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
