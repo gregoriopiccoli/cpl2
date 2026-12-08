@@ -4696,7 +4696,10 @@ void pcodeIDiv::exec(interp& interpreter) const {
 void pcodeEq::exec(interp& interpreter) const {
   const obj* obj2=interpreter.stack[interpreter.sp--];
   const obj* obj1=interpreter.stack[interpreter.sp];
-  interpreter.stack[interpreter.sp]=obj1->eq(obj2);
+  // con un nil il confronto e' sempre definito, per ogni tipo (change uguaglianza-nil). Il nil a
+  // sinistra lo risolve nilObj::eq (e il suo ne di default, not eq): qui basta il nil a destra
+  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1==obj2?theTrue:theFalse;
+  else interpreter.stack[interpreter.sp]=obj1->eq(obj2);
   interpreter.stack.pop_back();
 }
 
@@ -4905,7 +4908,8 @@ void pcodeGt::exec(interp& interpreter) const {
 void pcodeNe::exec(interp& interpreter) const {
   const obj* obj2=interpreter.stack[interpreter.sp--];
   const obj* obj1=interpreter.stack[interpreter.sp];
-  interpreter.stack[interpreter.sp]=obj1->ne(obj2);
+  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1!=obj2?theTrue:theFalse;
+  else interpreter.stack[interpreter.sp]=obj1->ne(obj2);
   interpreter.stack.pop_back();
 }
 

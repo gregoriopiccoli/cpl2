@@ -884,6 +884,15 @@ evaluated only in `valutaDefault` (noinline) and `STORE_REF_LOCAL` has one `stor
 `@a[i]`, `@o.field`, references in built-ins and in written func types (`(int@)`). Fixtures:
 `test/referenza.cpl`, `test/referenza_err.cpl`.
 
+`=` and `<>` with nil (change uguaglianza-nil): when the **right** operand is `nil`, `pcodeEq`/
+`pcodeNe` answer by pointer comparison without calling `eq`/`ne`, so `x = nil`/`x <> nil` work for
+every value (int, str, date, array, instance, function...); a nil on the left is `nilObj::eq`. The
+default `obj::ne` is `not eq` (it was `ne not implemented`), used by values without their own `<>`
+(nil, and those whose `eq` fails anyway: `[1] <> [1]` is `eq not implemented`). Two non-nil values
+of incompatible kinds are still an error (`1 = "1"`, `"a" <> 1`). The int messages name the operator
+(`int op <> / <= / >= / > with a non int`; they all said `<`). Cost: +6 `Ir` per `=` (measured on a
+loop doing `i = 7`), `fib(22)` unchanged. Fixture: `test/uguaglianza.cpl`.
+
 Chained comparisons run: `a<b<c`, `a<=b<=c`, `a<b<=c`, `a<=b<c` (only three terms, only `<`/`<=`:
 `a<b<c<d` is a syntax error) emit the three terms and `LT_LT`/`LE_LE`/`LT_LE`/`LE_LT`
 (`pcodeCatena`, the two operators as flags). The value is `true` when both comparisons hold; all
@@ -1473,10 +1482,9 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   arbitrary there). Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
   `STORESLICE`, `is` with a complex type: an arbitrary result, module variables arbitrary, path
   approximate.
-- **`=`/`<>` follow the interpreter**: `nil = x` is defined (true only for nil), `x = nil` with an
-  int or bool `x` is a runtime error (`int op = with a non int`), and `x <> nil` is an error for
-  every `x` (`int op < with a non int`, `ne not implemented` for nil). So nil is excluded with `(x
-  is int)` or `nil = x`, never with `x <> nil`.
+- **`=`/`<>` follow the interpreter**: with a nil operand they are always defined (no
+  obligation); an int or bool on the left with a non-nil value of another kind is an `operand`
+  error; an int against a float, or an opaque left operand, gives an unknown result.
 - **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
   unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
   input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation

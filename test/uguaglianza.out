@@ -1,0 +1,19 @@
+false true false true
+true false true false
+false true false true false
+true false true false true
+true true true
+true true
+true
+2
+y vuoto
+39: int op = with a non int
+45: str <> with a non str
+51: int op <> with a non int
+57: int op <= with a non int
+63: int op >= with a non int
+69: int op > with a non int
+75: int op < with a non int
+81: bool = with a non bool
+87: eq not implemented
+28: pre failed

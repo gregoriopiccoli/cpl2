@@ -1,0 +1,97 @@
+/*
+
+   = e <> con nil (change uguaglianza-nil): con almeno un operando nil il confronto e' sempre
+   definito, per ogni tipo; x <> y e' not (x = y); fra tipi incompatibili non nil resta un errore
+   (in fondo, nei try, con i messaggi che nominano l'operatore). L'atteso e' uguaglianza.out.
+
+*/
+
+-- int
+var int x := 5
+? x = nil, " ", x <> nil, " ", nil = x, " ", nil <> x
+x := nil
+? x = nil, " ", x <> nil, " ", nil = nil, " ", nil <> nil
+
+-- altri tipi
+class C
+end
+? "a" = nil, " ", #2026-01-01# <> nil, " ", [1] = nil, " ", true <> nil, " ", C() = nil
+? nil <> |1, 2|, " ", {"a": 1} = nil, " ", 1.5 <> nil, " ", nil = C, " ", At <> nil
+
+-- <> coerente con =
+? (1 <> 1) = not (1 = 1), " ", (1 <> 2) = not (1 = 2), " ", (1 <> 1.0) = not (1 = 1.0)
+? ("a" <> "a") = not ("a" = "a"), " ", (true <> false) = not (true = false)
+? (#2026-01-01# <> #2026-01-02#) = not (#2026-01-01# = #2026-01-02#)
+
+-- in un pre e in un if
+func int inc(int n)
+  pre n <> nil
+  result := n + 1
+end
+? inc(1)
+var int y
+if y = nil
+  ? "y vuoto"
+end
+
+-- errori a runtime
+try
+  ? 1 = "1"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? "a" <> 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 <> "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 <= "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 >= "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 > "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 < "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? true = 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? [1] <> [1]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? inc(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -1,8 +1,7 @@
 /*
 
-   verify: operandi nil (operandi.cpl: nil e' una parola riservata, non un nome di modulo). Uno slot int senza ! puo' essere nil, e + con nil e' un errore.
-   Nota: x <> nil e' un errore runtime per ogni x (int op < with a non int, ne not implemented),
-   quindi nil si esclude con (x is int).
+   verify: operandi nil (operandi.cpl: nil e' una parola riservata, non un nome di modulo).
+   Uno slot int senza ! puo' essere nil, e + con nil e' un errore.
 
 */
 
@@ -11,17 +10,22 @@ func int inc(int x)
 end
 
 func int inc2(int x)
-  pre (x is int) and x < 9223372036854775807
+  pre x <> nil and x < 9223372036854775807
   result := x + 1
 end
 
--- nil = x e' definito; x = nil con x intero no
+-- con nil = e <> sono sempre definiti (change uguaglianza-nil): nessun obbligo
 func bool vuoto(int x)
   result := nil = x
 end
 
 func bool vuoto2(int x)
-  result := x = nil
+  result := x <> nil
+end
+
+-- fra un int e un bool e' ancora un errore
+func bool misto(int x, bool b)
+  result := x = b
 end
 
 -- la condizione di un if deve essere un bool

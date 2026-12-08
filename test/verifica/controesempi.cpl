@@ -29,7 +29,7 @@ prova(aritmetica.quadrato, -9223372036854775807)
 -- operandi
 prova(operandi.inc, nil)
 prova(operandi.inc, 9223372036854775807)
-prova(operandi.vuoto2, -9223372036854775808)
+prova(operandi.misto, 0, false)
 prova(operandi.se, nil)
 -- tipi
 prova(tipi.nilInIntN)

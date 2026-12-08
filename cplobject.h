@@ -51,7 +51,8 @@ public:
   virtual obj* eq(const obj*) const {throw domain_error("eq not implemented");}
   virtual obj* ge(const obj*) const {throw domain_error("ge not implemented");}
   virtual obj* gt(const obj*) const {throw domain_error("gt not implemented");}
-  virtual obj* ne(const obj*) const {throw domain_error("ne not implemented");}
+  // x <> y e' not (x = y) per i valori che non definiscono un proprio <> (change uguaglianza-nil)
+  virtual obj* ne(const obj* o) const;
   //
   //virtual shared_ptr<obj> _or() {throw domain_error("or not implemented");}
   //virtual shared_ptr<obj> _and() {throw domain_error("and not implemented");}

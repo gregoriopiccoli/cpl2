@@ -95,6 +95,10 @@ obj* intObj::mod(const obj* o) const {
   return nuovoInt(restoIntero(value,oo->value));
 }
 
+obj* obj::ne(const obj* o) const {
+  return eq(o)==theTrue?theFalse:theTrue;
+}
+
 obj* nilObj::eq(const obj* o) const {
   return (o==theNil?theTrue:theFalse);
 }
@@ -112,25 +116,25 @@ obj* intObj::lt(const obj* o) const {
 }
 
 obj* intObj::le(const obj* o) const {
-  if (!is_int(o)) return floatLe(value,to_float(o,"int op < with a non int"));
+  if (!is_int(o)) return floatLe(value,to_float(o,"int op <= with a non int"));
   const intObj* oo=static_cast<const intObj*>(o);
   return (value <= oo->value?theTrue:theFalse);
 }
 
 obj* intObj::ge(const obj* o) const {
-  if (!is_int(o)) return floatGe(value,to_float(o,"int op < with a non int"));
+  if (!is_int(o)) return floatGe(value,to_float(o,"int op >= with a non int"));
   const intObj* oo=static_cast<const intObj*>(o);
   return (value >= oo->value?theTrue:theFalse);
 }
 
 obj* intObj::gt(const obj* o) const {
-  if (!is_int(o)) return floatGt(value,to_float(o,"int op < with a non int"));
+  if (!is_int(o)) return floatGt(value,to_float(o,"int op > with a non int"));
   const intObj* oo=static_cast<const intObj*>(o);
   return (value > oo->value?theTrue:theFalse);
 }
 
 obj* intObj::ne(const obj* o) const {
-  if (!is_int(o)) return floatNe(value,to_float(o,"int op < with a non int"));
+  if (!is_int(o)) return floatNe(value,to_float(o,"int op <> with a non int"));
   const intObj* oo=static_cast<const intObj*>(o);
   return (value != oo->value?theTrue:theFalse);
 }

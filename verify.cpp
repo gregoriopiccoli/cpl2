@@ -699,20 +699,20 @@ struct Esec {
     return v;
   }
 
+  // = e <>: con un nil sono sempre definiti (change uguaglianza-nil); un int o un bool a sinistra
+  // con un valore non nil di altro tipo e' un errore (un float a destra di un int no: sconosciuto)
   Val uguale(bool diverso,const Val& a,const Val& b){
-    bool approx=a.approx || b.approx || a.opaco;
-    string ii=eAnd(tagE(a,1),tagE(b,1)), bb=eAnd(tagE(a,2),tagE(b,2));
-    string cattivo=eOr(eAnd(tagE(a,1),eOr(tagE(b,0),tagE(b,2))),eAnd(tagE(a,2),eNot(tagE(b,2))));
-    string ok=eOr(ii,bb);
-    if (diverso) cattivo=eOr(cattivo,tagE(a,0));
-    else ok=eOr(ok,tagE(a,0));
+    bool approx=a.approx || b.approx || a.opaco || b.opaco;
+    string conNil=eOr(tagE(a,0),tagE(b,0));
+    string ok=eOr(conNil,eOr(eAnd(tagE(a,1),tagE(b,1)),eAnd(tagE(a,2),tagE(b,2))));
+    string cattivo=eOr(eAnd(tagE(a,1),tagE(b,2)),eAnd(tagE(a,2),eOr(tagE(b,1),tagE(b,3))));
     operando(ok,cattivo,approx);
-    string fresco=a.opaco?C().nuovo("Bool","b"):"false";
-    string eqI=eEq(a.i,b.i), eqB=eEq(a.b,b.b);
-    string r;
-    if (diverso) r=eIte(tagE(a,1),eNot(eqI),eIte(tagE(a,2),eNot(eqB),fresco));
-    else r=eIte(tagE(a,0),tagE(b,0),eIte(tagE(a,1),eqI,eIte(tagE(a,2),eqB,fresco)));
-    return vBool(C().def("Bool",r),a.approx || b.approx || a.opaco);
+    string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
+    string r=eIte(conNil,eAnd(tagE(a,0),tagE(b,0)),
+             eIte(eAnd(tagE(a,1),tagE(b,1)),eEq(a.i,b.i),
+             eIte(eAnd(tagE(a,2),tagE(b,2)),eEq(a.b,b.b),fresco)));
+    if (diverso) r=eNot(r);
+    return vBool(C().def("Bool",r),approx);
   }
 
   // ---- chiamate (D5)
