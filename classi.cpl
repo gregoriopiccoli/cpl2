@@ -60,7 +60,7 @@
 
    -- modulo geometria
    var int creati := 0 local                  -- condiviso da tutte le istanze, privato
-   var int MAX_PUNTI := 1000 const            -- costante legata al tipo
+   const int MAX_PUNTI := 1000                -- costante legata al tipo
 
    func Punto origine()                       -- costruttore alternativo
      return Punto()
@@ -78,7 +78,7 @@
    - STATO CONDIVISO: una variabile di modulo e' unica; i metodi la vedono per la regola
      lessicale (livello MODULE della catena, purelexical.cpl 4)
    - PRIVATEZZA: local la rende invisibile fuori dal modulo (purelexical.cpl 16.1)
-   - COSTANTI: var ... const nel modulo (purelexical.cpl 16.2)
+   - COSTANTI: const ... nel modulo (purelexical.cpl 16.2, change variabili-const)
    - COSTRUTTORI ALTERNATIVI: funzioni di modulo che restituiscono un'istanza
    - EFFETTI: le variabili di modulo hanno gia' modifies modulo.var (purefunctions.cpl)
    - LAYOUT: posizione nota a compile time (MODULE n, purelexical.cpl 12, 15)

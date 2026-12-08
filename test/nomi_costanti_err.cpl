@@ -1,0 +1,31 @@
+-- nomi dichiarati costanti: casi che un try non prende (compile-only, verificati a mano)
+--
+-- Errori di compilazione (uno per sorgente, exit 1):
+--   func int f() ... end  poi  f := nil
+--     -> <src>:4:1: 'f' is a constant and cannot be assigned
+--   dentro il corpo di f:  f := nil                 -> 'f' is a constant and cannot be assigned
+--   type int with this>0 positivo  poi  positivo := nil
+--     -> 'positivo' is a constant and cannot be assigned
+--   import m  poi  m := 1                           -> 'm' is a constant and cannot be assigned
+--   proc p() end  poi  for p := 1 to 3              -> 'p' is a constant and cannot be assigned
+--   class c end  poi  for each c in [1]             -> 'c' is a constant and cannot be assigned
+--   class c end, proc r(any@ y) end  poi  r(@c)     -> 'c' is a constant and cannot be passed by reference
+--   thismodule.f := nil (f func del modulo)         -> 'f' is a constant and cannot be assigned
+--   in un metodo della classe che dichiara func int mm() / enum stato:
+--     mm := nil    -> 'mm' is a constant and cannot be assigned
+--     stato := nil -> 'stato' is a constant and cannot be assigned
+--     x := x + 1 su un attributo var int x: nessun errore
+--
+-- Caso non catturato: il compilatore non vede f quando compila p (dichiarata dopo), quindi
+-- l'assegnazione va per nome e la ferma l'interprete:
+--   ./interpreter nomi_costanti_err
+--   stderr: nomi_costanti_err:26: f: a constant cannot be assigned
+--   exit 1
+
+proc p()
+  f := nil
+end
+func int f()
+  result := 1
+end
+p()

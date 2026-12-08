@@ -2,8 +2,8 @@
 
 ## Purpose
 Fissa la sintassi dei generici di cpl2: i parametri di tipo di func, proc e class, i loro vincoli,
-i tipi nominali con argomenti nell'ereditarietà e nella conformità, e che cosa il compilatore ne
-fa finché la semantica non c'è.
+i tipi nominali con argomenti nell'ereditarietà e nella conformità, il generico istanziato usato
+come tipo, e che cosa il compilatore ne fa finché la semantica non c'è.
 
 ## Requirements
 

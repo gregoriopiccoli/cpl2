@@ -805,6 +805,16 @@
 
    16.2 const: "solo alla dichiarazione", con un pcode dedicato
 
+   REALIZZATO (change variabili-const) in modo diverso da quanto discusso qui sotto:
+   - sintassi: const al posto di var (const int k := 10), non in coda alla lista;
+     var ... const e' ora un errore di sintassi
+   - p-code: VAR_STORE k (o BLOCK_VAR_STORE k.<n>) seguito da CONST k, niente CONST_STORE
+   - il flag sta nel layout; il controllo non e' in storeSlot (percorso caldo): il
+     compilatore rifiuta ogni assegnazione che compilerebbe per posizione, l'interprete
+     controlla solo i percorsi per nome, STOREX, LOADREF e from
+   - const superficiale; campi di classe const non ancora (errore di compilazione)
+   La discussione che segue resta come storia delle alternative.
+
    CONST_STORE x al posto di VAR_STORE x: dichiara la variabile, la assegna e la marca
    come costante IN UN'UNICA ISTRUZIONE, CON IL NOME. Risolve il problema del CONST di
    oggi, emesso dopo la lista e senza operando.

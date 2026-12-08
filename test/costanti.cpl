@@ -1,0 +1,112 @@
+-- costanti (change variabili-const): const T x := e
+-- errori di compilazione e caso non catturato: test/costanti_err.cpl
+
+import costanti_mod
+import costanti_mod2
+
+-- dichiarazione e lettura
+const int kk := 10, jj := kk + 1
+? kk, jj
+
+-- promozione come var
+const float f := 1
+? f
+
+-- in una proc, chiamata due volte (la costante si dichiara a ogni chiamata)
+proc p()
+  const str s := "a"
+  ? s
+end
+p()
+p()
+
+-- in un metodo
+class cl
+  func int m()
+    const int q := 1
+    result := q
+  end
+end
+? cl().m()
+
+-- const superficiale: il contenuto si cambia
+const array[int] a := [1,2]
+a[0] := 9
+a.Append(3)
+? a
+
+-- in un ciclo si ridichiara a ogni giro
+var int i
+for i := 1 to 3
+  const int d := i * 2
+  ? d
+end
+
+-- from: una var resta assegnabile, una costante resta costante (sotto)
+from costanti_mod import j, c
+j := 2
+? j, costanti_mod.j
+
+-- per referenza: una var di modulo si passa, una costante no (sotto)
+proc r(int@ x)
+  x := x + 1
+end
+var int v := 1
+r(@v)
+? v
+
+-- usata prima della dichiarazione (la proc e' compilata prima della const)
+proc tardi()
+  w := 5
+end
+const int w := 1
+
+-- in un metodo un @nome non locale si risolve a runtime
+class rc
+  proc vai()
+    r(@w)
+  end
+end
+
+-- errori a runtime (casi che il compilatore non vede)
+try
+  costanti_mod.k := 2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? costanti_mod.k
+-- stessa riga, moduli diversi: k e' nella stessa posizione, costante solo nel primo
+var any mods := [costanti_mod2, costanti_mod]
+var any m
+var int n := 0
+while n < 2
+  m := mods[n]
+  try
+    m.k := 5
+    ? "assegnato ", n
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+  n := n + 1
+end
+try
+  tardi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? w
+try
+  c := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? c
+try
+  rc().vai()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

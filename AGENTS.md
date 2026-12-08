@@ -663,10 +663,10 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 129 of the 141 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
+Only 130 of the 141 defined pcodes are implemented in `makePCode()`. The remaining 11 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
-`local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
+`local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 `inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`invariant`, and every generic form: type parameters
 `func [T1, T2]`/`proc [T]`/`class [T]`, their constraints `[T<a, m.b[int]>]`, generic names with
@@ -676,6 +676,51 @@ first, so an undeclared one fails with `name not found` before the `COMMENT` (ch
 vincoli-generici: grammar only, `nomtipo`/`targ_list` and `btype ::= dottedid LSQ targ_list RSQ`
 in `cpl2.gram`; fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_`
 labels of `makePCode()` when this list changes.
+
+Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
+`--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
+every name needs a value (`constant 'b' needs a value`), `const` in a class body (outside methods)
+is `const is not allowed in a class body`, and the old `var ... const` is a syntax error. The
+compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
+as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
+(`layout::costante`, `mutable`: in a function frame the shared layout gets the same bit at every
+call; `contextObj::costanteSlot`/`marcaCostante`). The const is **shallow**: `a[0] := 9` and
+`a.Append(1)` on a constant array work. **Invariant: no write by position (`STORE_LOCAL`,
+`STORE_MODULE`, `STORE_REF_LOCAL`, the `STORE_LOCAL` fast path in `run()`) ever reaches a
+constant**, so `storeSlot` checks nothing. The compiler guarantees it: the scope records constant
+names (`scope::cost`) and every assignment that would compile by position is an error, `'k' is a
+constant and cannot be assigned` (`assegna_id ::= ID ASSIGN`, `for_var ::= FOR ID ASSIGN`, the
+`for each`/comprehension heads, `thismodule.k :=` through `assegna_x` and
+`parserState::fineThismodule`) or `'k' is a constant and cannot be passed by reference` (`@k`);
+names taken with `from` (`scope::est`) are always **assigned by name** (`STORE`), because the
+compiler cannot know whether they are constant in their module. The interpreter checks only the
+by-name paths: `contextObj::store` (so `STORE`, the fallbacks, `FOR_TO`/`FOR_NEXT`, the
+interactive session, a name used before its declaration), `foreachLocale`, the `STOREX` cache
+**hit** too (same line, different modules with the same position: +5 `Ir` per `STOREX`, measured),
+`LOADREF` (`@k: a constant cannot be passed by reference`) and `FROM` (the copy stays constant);
+the message is `k: a constant cannot be assigned` (`erroreCostante`, `noinline`/`cold`).
+`BLOCK_VAR_STORE` redeclares a constant (a new loop turn). `svuota()` does **not** clear the bits
+(it is on every call: +2/+3 `Ir` per call, measured); `aggiungi` resets the bit of a reused
+position. **Any new pcode that writes by position must keep the invariant.** Not done: constant
+class fields, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
+`test/costanti_mod.cpl`, `test/costanti_mod2.cpl`, empty `.out`), `test/costanti_err.cpl`.
+
+Declared names are constants too (change nomi-dichiarati-costanti): the names declared by `func`,
+`proc`, `class`, `type`, `enum`, the symbol an `import` adds, and in a class the methods and class
+`enum`s (in the class, its instances and the derived classes); `var` attributes stay assignable.
+Same rules and messages as `const`. No `CONST` is emitted and the p-code is unchanged: the
+declaring pcode marks the name itself right after `add` (`marcaCostanteNome`, in `makeProcOrFunc`,
+`CLASS`, `TYPEDECL`, `ENUM`, `IMPORT`), so old `.pcd` files get the rule too. **Keep the `add` call
+in those pcodes**: a `dichiaraCostante` wrapping `add` left `add` with fewer direct callers and gcc
+inlined it into `initParms` (+0.7% `Ir` on `fib(22)`, measured). `expandBaseClasses` copies the bit
+to an inherited member; `instanceObj::storeDirect` (a bare member name written in a method, `o.m
+:=` missing the cache) checks it, after materializing: +5 `Ir` per attribute write from a method,
+measured (calls unchanged). Compiler: `nomeCostante()` adds the name to the top scope's `cost`
+(`funcname`, `procname`, `classname`, `importid_list`, `emitEnum`, `emitTipoAlias`, no p-code), and
+`controllaAssegnabile` also rejects, in a method, a non-local name in the `cost` of the enclosing
+class (a method or enum of the class itself; inherited ones are caught at runtime). A callback is a
+variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` (+
+`test/nomi_costanti_mod.cpl`, empty `.out`), `test/nomi_costanti_err.cpl`.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
@@ -1104,7 +1149,8 @@ before the declaration are plain `LOAD`. Top-level only: `type` is in `cmd`, not
 `classcmd`/`stm`, so in a class or function body it is a syntax error. After `import q`,
 `q.int_a` is `LOAD q` + `LOADX int_a`; a method using the bare name blocks it like any module
 name (`CLASSUSE`). Runtime errors as for `var`/`enum`: a name already present is `name already
-in context`, use before the declaration is `name not found`; the name stays reassignable. Not
+in context`, use before the declaration is `name not found`; the name is a constant (change
+nomi-dichiarati-costanti). Not
 covered: nominal/distinct types, parameterized aliases, aliases in class/function bodies. Types
 with `with` run (see the next paragraph), without closures in the predicate and without a
 recursion guard. Fixtures: `test/type_alias.cpl`, `test/type_alias_mod.cpl` +

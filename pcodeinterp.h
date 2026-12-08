@@ -325,6 +325,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// const (change variabili-const): segna come costante il nome appena dichiarato da VAR_STORE/
+// BLOCK_VAR_STORE nel contesto corrente; nessun effetto sulla pila
+class pcodeConst: public interningpcode {
+public:
+  explicit pcodeConst(const string& v):interningpcode(v){code=P_CONST;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoad: public interningpcode {
 public:
   explicit pcodeLoad(const string& v):interningpcode(v){code=P_LOAD;}

@@ -494,6 +494,13 @@ typedef struct scope {
 	int nv,capv,capn;
 	char** vis;         // le var dei blocchi aperti, nell'ordine del testo: il nome scritto ...
 	char** nas;         // ... e il nome nascosto
+	// costanti (change variabili-const): i nomi dichiarati con const (per una var di blocco il nome
+	// nascosto); solo modulo: i nomi presi con from, che potrebbero essere costanti nel modulo
+	// d'origine e quindi si assegnano sempre per nome (STORE), dove l'interprete li controlla
+	int nc,capc;
+	char** cost;
+	int ne,cape;
+	char** est;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -525,6 +532,9 @@ typedef struct parserState {
 	char precTesto[64]; // il testo del token precedente
 	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
+	int constRiga,constColonna,constByte; // l'ultimo CONST
+	int inConst;        // si sta leggendo la lista di una dichiarazione const
+	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
 	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
 	int idPrecRiga,idPrecColonna,idPrecByte; // l'ID prima di quello (vedi ultimoId)
 	int varRiga,varColonna,varByte; // il nome di una var con inizializzazione (vedi varInitApri)
@@ -586,6 +596,9 @@ void initParserState(parserState* s){
 	s->precTesto[0]='\0';
 	s->dataRiga=s->dataColonna=s->dataByte=0;
 	s->thisRiga=s->thisColonna=s->thisByte=0;
+	s->constRiga=s->constColonna=s->constByte=0;
+	s->inConst=0;
+	s->fineThismodule=-1;
 	s->idRiga=s->idColonna=s->idByte=0;
 	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
 	s->varRiga=s->varColonna=s->varByte=0;
@@ -633,6 +646,8 @@ void scopeApri(parserState* s,int funzione){
 	sc->nr=0;sc->capr=0;sc->rif=NULL;
 	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
 	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
+	sc->nc=0;sc->capc=0;sc->cost=NULL;
+	sc->ne=0;sc->cape=0;sc->est=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -649,6 +664,10 @@ void scopeChiudi(parserState* s){
 	free(sc->vis);
 	free(sc->nas);
 	free(sc->blocchi);
+	for(int i=0;i<sc->nc;i++) free(sc->cost[i]);
+	free(sc->cost);
+	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
+	free(sc->est);
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
@@ -842,6 +861,104 @@ typedef struct foreachloop {
 #include "pcodes.c"
 #include "emit.c"
 
+// --- costanti (change variabili-const)
+//
+// const T x := e emette VAR_STORE x (o BLOCK_VAR_STORE x.<n>) seguito da CONST x, e ricorda x come
+// costante nello scope. Ogni assegnazione che si compilerebbe per posizione (STORE_LOCAL,
+// STORE_MODULE, STORE_REF_LOCAL) a una costante e' un errore qui: cosi' a runtime le scritture per
+// posizione non toccano mai una costante e non devono controllarla. Il resto (accessi qualificati,
+// nomi per nome) lo controlla l'interprete.
+
+static int elencoHa(char** v,int n,const char* nome){
+	for(int i=0;i<n;i++) if (strcmp(v[i],nome)==0) return 1;
+	return 0;
+}
+
+// CONST: la lista che segue e' costante; in un corpo di classe e' un errore (campi const: non ancora)
+void constApri(parserState* s){
+	s->inConst=1;
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) {
+		diagPos(s->constRiga,s->constColonna,"const is not allowed in a class body\n");
+		mostraSeCorrente(s,s->constRiga,s->constByte);
+		s->errors++;
+	}
+}
+void constChiudi(parserState* s){s->inConst=0;}
+
+// il nome (gia' dichiarato nello scope in cima, eventualmente nascosto) e' una costante
+static void costanteDichiara(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,nome);
+	emit_s(P_CONST,nome);
+}
+
+// un nome preso con from (nello scope del modulo)
+void scopeDichiaraEsterno(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->est,&sc->ne,&sc->cape,nome);
+}
+
+// lo scope in cui un'assegnazione al nome scritto si compilerebbe per posizione (le stesse
+// condizioni di emitAccessoNome), NULL se si compilerebbe per nome; *ris = il nome risolto
+// un nome dichiarato da func, proc, class, type, enum o import e' costante (change
+// nomi-dichiarati-costanti): entra nella lista delle costanti dello scope in cima, senza p-code
+// (il pcode della dichiarazione lo marca da se' a runtime). In una classe: i metodi e gli enum.
+void nomeCostante(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,nome);
+}
+
+static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris){
+	nome=nomeRisolto(s,nome);
+	*ris=nome;
+	if (scopePosizione(s,nome)>=0) return &s->scopi[s->nScopi-1];
+	if (scopePosizioneModulo(s,nome)>=0) return &s->scopi[0];
+	return NULL;
+}
+
+// il nome scritto, assegnato qui, e' una costante visibile al compilatore? Se si', errore alla
+// posizione data. perRif: passato come @nome
+static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
+	const char* r;
+	scope* sc=scopeDellAccesso(s,nome,&r);
+	// in un metodo, un nome non locale che e' un metodo o un enum della classe che lo contiene
+	if (!sc && scopeInMetodo(s)) sc=&s->scopi[s->nScopi-2];
+	if (!sc || !elencoHa(sc->cost,sc->nc,r)) return;
+	if (perRif) diagPos(riga,colonna,"'%s' is a constant and cannot be passed by reference\n",nome);
+	else diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// come sopra, alla posizione dell'ultimo ID letto (azioni ridotte subito dopo il nome)
+void controllaAssegnabileId(parserState* s,const char* nome,int perRif){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	controllaAssegnabile(s,nome,perRif,riga,colonna,byte);
+}
+
+// le variabili di un for each o di una comprehension (ridotte a IN: l'ultimo ID e' l'ultima variabile)
+void controllaForeach(parserState* s,const char* nome,const char* chiave){
+	controllaAssegnabileId(s,nome,0);
+	if (chiave) controllaAssegnabileId(s,chiave,0);
+}
+
+// thismodule.k := ... (o this.k fuori dalle classi): il ref appena compilato e' solo THISMODULE
+// (nessun p-code dopo) e k e' una costante del modulo
+void controllaStoreX(parserState* s,const char* nome){
+	if (s->fineThismodule!=emit_pos() || s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	scope* m=&s->scopi[0];
+	if (!elencoHa(m->cost,m->nc,nome)) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
 // fine del corpo di una classe (lo scope della classe e' in cima): mette tra le classi in sospeso i
 // nomi usati nei metodi che non sono membri della classe (anche se dichiarati dopo il metodo),
 // con la posizione del buffer dove andra' CLASSUSE, poi emette ENDCLASS e chiude lo scope
@@ -877,6 +994,11 @@ void scopeChiudiClasse(parserState* s){
 void varSenzaValore(parserState* s,const char* nome){
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
+	if (s->inConst) {
+		diagPos(riga,colonna,"constant '%s' needs a value\n",nome);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
 	char* nascosto=variabileDiBlocco(s,nome,riga,colonna,byte);
 	if (nascosto) {
 		emit_s(P_BLOCK_VAR,nascosto);
@@ -904,11 +1026,13 @@ void varInitChiudi(parserState* s,const char* nome){
 		char* nascosto=variabileDiBlocco(s,nome,s->varRiga,s->varColonna,s->varByte);
 		if (nascosto) {
 			emit_s(P_BLOCK_VAR_STORE,nascosto);
+			if (s->inConst) costanteDichiara(s,nascosto);
 			free(nascosto);
 			return;
 		}
 		emit_s(P_VAR_STORE,nome);
 		scopeDichiara(s,nome);
+		if (s->inConst) costanteDichiara(s,nome);
 		return;
 	}
 	s->initAttivo=0;
@@ -1008,6 +1132,10 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 	if (pos>=0 && scopeERif(s,nome))       // parametro per referenza: si passa dalla referenza
 		pcode=pcodeLocale==P_LOAD_LOCAL?P_LOAD_REF_LOCAL:P_STORE_REF_LOCAL;
 	if (pos<0) {pcode=pcodeModulo;pos=scopePosizioneModulo(s,nome);}
+	// un nome di from si assegna per nome: puo' essere una costante del modulo d'origine
+	if (pos>=0 && pcodeNome==P_STORE && s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO
+	    && elencoHa(s->scopi[0].est,s->scopi[0].ne,nome)
+	    && (pcode==pcodeModulo || s->nScopi==1)) pos=-1;
 	if (pos<0) {emit_s(pcodeNome,nome);return;}
 	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione
 	sprintf(op,"%s %d",nome,pos);
@@ -1034,6 +1162,7 @@ void emitEnum(parserState* s,const char* nome,char* valori){
 	free(op);
 	free(valori);
 	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
 }
 
 // alias di tipo: il tipo e' gia' sullo stack (il nonterminale type l'ha emesso prima del nome),
@@ -1042,6 +1171,7 @@ void emitEnum(parserState* s,const char* nome,char* valori){
 void emitTipoAlias(parserState* s,const char* nome){
 	emit_s(P_TYPEDECL,nome);
 	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
 }
 
 // this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
@@ -1058,6 +1188,7 @@ void emitThis(parserState* s){
 		return;
 	}
 	emit(P_THISMODULE);
+	s->fineThismodule=emit_pos();
 }
 
 // parametri variadici: ordine nella lista dei parametri. Al massimo un '...' e un '*', dopo il '...'
@@ -1699,6 +1830,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	copiaPila(p,st);
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
+	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
 	if (codice==TOK_ID) {
 		st->idPrecRiga=st->idRiga;st->idPrecColonna=st->idColonna;st->idPrecByte=st->idByte;
 		st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;

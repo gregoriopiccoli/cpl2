@@ -48,12 +48,12 @@ import ::= FROM importid(I) IMPORT fromid_list(N). {emit_i(P_FROM,N);dispose(&I)
 // i nomi presi da un modulo con from: solo nomi semplici (from a import b.c e' un errore di
 // sintassi); ciascuno e' dichiarato nello scope del modulo, nell'ordine in cui FROM li aggiunge
 %type fromid_list {int}
-fromid_list(N) ::= fromid_list(P) COMMA ID(value). {N = P+1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);dispose(&value);}
-fromid_list(N) ::= ID(value).                     {N = 1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);dispose(&value);}
+fromid_list(N) ::= fromid_list(P) COMMA ID(value). {N = P+1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);scopeDichiaraEsterno(sState,value);dispose(&value);}
+fromid_list(N) ::= ID(value).                     {N = 1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);scopeDichiaraEsterno(sState,value);dispose(&value);}
 
 %type importid_list {int}
-importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);dispose(&I);}
-importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);dispose(&I);}
+importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);nomeCostante(sState,I);dispose(&I);}
+importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);nomeCostante(sState,I);dispose(&I);}
 
 // il valore di importid e' l'ultimo componente del nome: e' il simbolo che IMPORT crea nel contesto
 %type importid {char*}
@@ -71,8 +71,8 @@ procdecl ::= eventname procparlist.                                     {emit(P_
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -84,8 +84,6 @@ local ::= LOCAL.                                  {emit(P_LOCAL);}
 observer ::=.
 observer ::= OBSERVER.
              
-const ::= .
-const ::= CONST.                                  {emit(P_CONST);}
              
 pardecl_list ::= .
 pardecl_list ::= pardecl.
@@ -107,7 +105,7 @@ impl ::= LT nomtipo_list(N) GT.                   {emit_i(P_IMPLEMENTS,N);}
 
 classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
-classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);scopeApri(sState,0);dispose(&value);}
+classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,0);dispose(&value);}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);}
 classinherit ::= LPAR nomtipo_list(N) RPAR.       {emit_i(P_INHERIT,N);}
@@ -192,7 +190,10 @@ stm ::= EOL.
 
 // --- dichiarazione di variabili ---
 
-vardecl ::= VAR type var_list const local.        
+vardecl ::= VAR type var_list local.
+// const T x := e (change variabili-const): ogni nome ha un valore e diventa costante (CONST x)
+vardecl ::= const_apri type var_list local.       {constChiudi(sState);}
+const_apri ::= CONST.                             {constApri(sState);}
 
 var_list ::= ID(value).                           {varSenzaValore(sState,value);dispose(&value);}
 var_list ::= ID(value) var_init_apri lexpr.       {varInitChiudi(sState,value);dispose(&value);}
@@ -279,10 +280,12 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 
 for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);}
 for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);bloccoApri(sState);}
-for_init(N) ::= FOR ID(value) ASSIGN expr TO expr.                {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr TO expr STEP expr.      {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr.            {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr STEP expr.  {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_DOWNTO,value);N.name=value;}
+%type for_var {char*}
+for_var(N) ::= FOR ID(value) ASSIGN.                              {controllaAssegnabileId(sState,value,0);N=value;}
+for_init(N) ::= for_var(value) expr TO expr.                      {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
+for_init(N) ::= for_var(value) expr TO expr STEP expr.      {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_TO,value);N.name=value;}
+for_init(N) ::= for_var(value) expr DOWNTO expr.            {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
+for_init(N) ::= for_var(value) expr DOWNTO expr STEP expr.  {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_DOWNTO,value);N.name=value;}
 
 // --- switch statement ---
 // il selettore resta sullo stack durante i CASE; ogni corpo (e l'else, anche implicito)
@@ -330,8 +333,8 @@ foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);emi
 foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);}
 foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);}
 foreach_src(N) ::= foreach_in(P) expr.                 {N=P;foreachTesta(&N,sState);}
-foreach_in(N) ::= FOR EACH ID(value) IN.               {N.name=value;N.key=NULL;N.n=1;}
-foreach_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN. {N.name=value;N.key=chiave;N.n=1;}
+foreach_in(N) ::= FOR EACH ID(value) IN.               {controllaForeach(sState,value,NULL);N.name=value;N.key=NULL;N.n=1;}
+foreach_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN. {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=1;}
 
 // --- while statement ---
 
@@ -395,10 +398,16 @@ assume_stm ::= ASSUME expr COLON expr.           {emit_i(P_ASSUME,2);}
 expr ::= lexpr. 
 expr ::= aexpr.                    
        
-aexpr ::= ID(value) ASSIGN expr.                   {emitStoreNome(sState,value);dispose(&value);}
+aexpr ::= assegna_id(N) expr.                     {emitStoreNome(sState,N);dispose(&N);}
 aexpr ::= RESULT ASSIGN expr.                      {emit(P_STORE_RESULT);}
-aexpr ::= ref DOT ID(value) ASSIGN expr.           {emit_s(P_STOREX,value);dispose(&value);}
+aexpr ::= assegna_x(N) expr.                      {emit_s(P_STOREX,N);dispose(&N);}
 aexpr ::= ref LSQ expr RSQ ASSIGN expr.            {emit(P_STORESLICE);}
+// le teste delle assegnazioni: ridotte prima del valore, quando la posizione del nome e' ancora nota
+// (una costante non si assegna, vedi variabili-const)
+%type assegna_id {char*}
+%type assegna_x {char*}
+assegna_id(N) ::= ID(value) ASSIGN.                {controllaAssegnabileId(sState,value,0);N=value;}
+assegna_x(N) ::= ref DOT ID(value) ASSIGN.         {controllaStoreX(sState,value);N=value;}
 
 // --- espressioni logiche ---
 // precedenza crescente: IMPLIES (lexpr) < OR (oexpr) < AND (lexpra) < relazionali (rexpr)
@@ -499,7 +508,7 @@ ref ::= ID(value).                                {emitLoadNome(sState,value);di
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
-ref ::= THISMODULE.                               {emit(P_THISMODULE);}   // il modulo in cui e' scritto il codice
+ref ::= THISMODULE.                               {emit(P_THISMODULE);sState->fineThismodule=emit_pos();}   // il modulo in cui e' scritto il codice
 ref ::= BUILTIN.                                  {emit(P_BUILTIN_MOD);}  // il contesto dei built-in
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
 // un letterale (stringa, array, dict, tupla, data) o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3), [1,2].Len()
@@ -535,8 +544,8 @@ par_expr(N) ::= lexpr.                            {N=1;}
 par_expr(N) ::= lexpr NOT.                        {emit(P_RIBALTA);N=3000001;}
 // @nome solo come argomento: la chiamata prende il flag dei parametri per nome, cosi' passa da
 // callPerNome e il percorso posizionale non controlla le referenze
-par_expr(N) ::= AT ID(value).                     {emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000001;}
-par_expr(N) ::= par_expr_named AT ID(value).      {emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000002;}
+par_expr(N) ::= AT ID(value).                     {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000001;}
+par_expr(N) ::= par_expr_named AT ID(value).      {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000002;}
 
 // --- costanti ARRAY, DIZIONARI e TUPLE
 
@@ -605,8 +614,8 @@ dcompr_head(N) ::= dcompr_src(P).                 {N=P;}
 dcompr_head(N) ::= dcompr_src(P) WITH expr.       {N=P;emit_i(P_IF_FALSE,N.start);}
 dcompr_src(N) ::= dcompr_in(P) expr.              {N=P;foreachTesta(&N,sState);}
 dcompr_src(N) ::= dcompr_zip(P) expr COLON expr.  {N=P;foreachTesta(&N,sState);}
-dcompr_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN.  {N.name=value;N.key=chiave;N.n=1;N.mark=emit_pos();emit_i(P_DICT,0);}
-dcompr_zip(N) ::= FOR EACH ID(value) COLON ID(chiave) IN. {N.name=value;N.key=chiave;N.n=2;N.mark=emit_pos();emit_i(P_DICT,0);}
+dcompr_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN.  {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=1;N.mark=emit_pos();emit_i(P_DICT,0);}
+dcompr_zip(N) ::= FOR EACH ID(value) COLON ID(chiave) IN. {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=2;N.mark=emit_pos();emit_i(P_DICT,0);}
 
 tuple_const ::= VBAR tuple_list(N) VBAR.          {emit_i(P_TUPLE,N);}
 tuple_list(N) ::= tuple_list(P) COMMA expr.       {N=P+1;}

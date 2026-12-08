@@ -62,7 +62,8 @@ class ccc <intf>
   invariant i<j and k<j
 end
 
-var int i:=0,j:=0 const
+var int i:=0
+const int j:=0
 -- pre e post solo in testa al corpo di una func/proc/metodo (change contratti)
 proc incrementa()
   pre i=0

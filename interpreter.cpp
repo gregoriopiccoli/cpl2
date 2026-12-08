@@ -110,6 +110,12 @@ string nomeVisibile(int intern){
   throw out_of_range(nomeVisibile(intern)+": name already in context");
 }
 
+// assegnazione a una costante (change variabili-const): solo dai percorsi per nome e da STOREX,
+// fuori linea come erroreGiaDichiarato
+[[noreturn]] __attribute__((noinline,cold)) void erroreCostante(int intern){
+  throw domain_error(nomeVisibile(intern)+": a constant cannot be assigned");
+}
+
 // --- il pcode
 
 #include "pcodes.h"
@@ -182,6 +188,7 @@ pcode* makePCode(int c,const char* s){
 	case P_VAR_STORE:return new pcodeVarStore(s);
 	case P_BLOCK_VAR:return new pcodeBlockVar(s);
 	case P_BLOCK_VAR_STORE:return new pcodeBlockVarStore(s);
+	case P_CONST:return new pcodeConst(s);
 	case P_LOAD:return new pcodeLoad(s);
 	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
@@ -1017,12 +1024,16 @@ obj* adattaTipo(const obj* tipo,obj* valore);
 struct layout {
   ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
   vector<int> nomi;                                     // nome internato per posizione
+  // le posizioni costanti (change variabili-const): 1 = const; puo' essere piu' corto di nomi
+  // (le posizioni oltre la fine non sono costanti). mutable: CONST lo scrive anche nel layout
+  // condiviso di una funzione, sempre lo stesso bit per lo stesso nome (idempotente)
+  mutable vector<char> costante;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
   long id=++contatore;
   layout()=default;
-  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},id{++contatore}{}   // una copia e' un layout diverso
-  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;id=++contatore;return *this;}
+  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},costante{l.costante},id{++contatore}{}   // una copia e' un layout diverso
+  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;costante=l.costante;id=++contatore;return *this;}
   static inline long contatore=0;
 };
 
@@ -1138,6 +1149,7 @@ public:
 	int pos=(int)valori.size();
 	l.posizioni.emplace(intern,pos);
 	l.nomi.push_back(intern);
+	if ((size_t)pos<l.costante.size()) l.costante[pos]=0;   // bit rimasto da prima di svuota
 	valori.push_back(valore);
 	tipi.push_back(tipo);
 	return pos;
@@ -1148,6 +1160,17 @@ public:
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
+  // la posizione e' una costante? (nel layout: vale per ogni frame della stessa funzione)
+  bool costanteSlot(int pos) const {return (size_t)pos<forma->costante.size() && forma->costante[pos];}  // pos<0: falso
+  void marcaCostante(int pos) {
+	vector<char>& c=forma->costante;
+	if ((int)c.size()<=pos) c.resize(forma->nomi.size()>(size_t)pos?forma->nomi.size():pos+1,0);
+	c[pos]=1;
+  }
+  // un nome appena dichiarato da func, proc, class, type, enum o import e' costante: il pcode lo marca da se'
+  // dopo add. Non una dichiaraCostante che chiama add: con meno chiamanti diretti di add gcc lo inlinava in
+  // initParms (+0.7% di Ir su fib(22), misurato)
+  void marcaCostanteNome(int intern) {marcaCostante(posizioneDi(intern));}
   const layout* layoutInUso() const {return forma;}
   // v.Dict: i nomi degli slot dichiarati (un nome del layout non ancora dichiarato e' invisibile)
   virtual void nomiDefiniti(vector<int>& n) const override {
@@ -1157,8 +1180,8 @@ public:
   // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
   void svuota() {
 	valori.clear();tipi.clear();
-	proprio.posizioni.clear();proprio.nomi.clear();
-	forma=&proprio;
+	proprio.posizioni.clear();proprio.nomi.clear();     // costante no: e' sul percorso di ogni chiamata;
+	forma=&proprio;                                     // aggiungi azzera il bit di una posizione riusata
   }
   // frame di una chiamata: usa il layout della funzione, tutti gli slot ancora da dichiarare
   void prepara(const layout* l) {
@@ -1223,7 +1246,10 @@ public:
   }
   virtual void store(int intern, obj* value) override {
 	int pos=posizioneDi(intern);
-	if (pos>=0) storeSlot(pos,value);
+	if (pos>=0) {
+	  if (costanteSlot(pos)) erroreCostante(intern);
+	  storeSlot(pos,value);
+	}
 	else superlevel->store(intern,value);
   }
   // il nome e' dichiarato in questo livello? non risale il superlevel (variabile del for)
@@ -4063,6 +4089,7 @@ void classObj::expandBaseClasses(){
 	  if (pos<0){
         // nome nuovo: si eredita
         aggiungi(k,d->tipoSlot(i),v);
+        if (d->costanteSlot(i)) marcaCostante(posizioneDi(k));  // un metodo o un enum ereditato resta costante
         if (!metodo) origini[k]=d->origini.at(k);
         continue;
 	  }
@@ -4121,12 +4148,14 @@ void pcodeEnum::exec(interp& interpreter) const {
   lockgc_ptr<enumType> tieni{e};                          // raggiungibile finche' non e' nel contesto
   for(size_t i=1;i<nomi.size();i++) e->aggiungiValore(nomi[i]);
   interpreter.context->add(nomi[0],theNil,e);
+  interpreter.context->marcaCostanteNome(nomi[0]);
 }
 
 // type <tipo> <nome>: il tipo e' in cima allo stack, il nome lo dichiara senza tipo dichiarato
 // (come una classe o un'enum: vale l'oggetto tipo, quindi btype lo usa come tipo)
 void pcodeTypeDecl::exec(interp& interpreter) const {
   interpreter.context->add(value,theNil,interpreter.stack[interpreter.sp]);
+  interpreter.context->marcaCostanteNome(value);
   interpreter.sp--;
   interpreter.stack.pop_back();
 }
@@ -4213,6 +4242,7 @@ bool instanceObj::storeDirect(int intern, obj* value){
   if (pos<0) return false;                               // non e' un nome dell'istanza
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
+  if (costanteSlot(pos)) erroreCostante(intern);         // un metodo o un enum della classe (layout della classe)
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
   storeSlot(pos,value);
   return true;
@@ -4948,7 +4978,9 @@ void pcodeImport::exec(interp& interpreter) const {
     string localName = dot == string::npos ? modname : modname.substr(dot+1);
     // un nome locale gia' presente (anche lo stesso modulo importato due volte) e' l'errore
     // "name already in context" di add
-    interpreter.context->add(theStringIntern.add(localName), theNil, modctx);
+    int simbolo=theStringIntern.add(localName);
+    interpreter.context->add(simbolo, theNil, modctx);
+    interpreter.context->marcaCostanteNome(simbolo);         // il simbolo di un import e' costante
   }
   for (int j=0;j<n;j++) {
     interpreter.stack.pop_back();
@@ -4979,6 +5011,7 @@ void pcodeFrom::exec(interp& interpreter) const {
     int pos=modctx->posizioneDi(intern);
     if (pos<0) throw domain_error("from "+modname+": name '"+nome+"' not found");
     interpreter.context->add(intern, modctx->tipoSlot(pos), modctx->slot(pos));
+    if (modctx->costanteSlot(pos)) interpreter.context->marcaCostante(interpreter.context->posizioneDi(intern));  // la copia resta costante
   }
   for (int j=0;j<=n;j++) {
     interpreter.stack.pop_back();
@@ -5064,6 +5097,12 @@ void pcodeBlockVarStore::exec(interp& interpreter) const {
   dichiaraBlocco(interpreter,value,interpreter.stack[interpreter.sp-1],interpreter.stack[interpreter.sp],true);
   interpreter.sp--;
   interpreter.stack.pop_back();
+}
+
+void pcodeConst::exec(interp& interpreter) const {
+  int p=interpreter.context->posizioneDi(value);
+  if (p<0) throw out_of_range(theStringIntern.get(value)+" name not found");
+  interpreter.context->marcaCostante(p);
 }
 
 void pcodeLoad::exec(interp& interpreter) const {
@@ -5159,7 +5198,10 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* val=interpreter.stack[interpreter.sp];
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
-  if (c!=nullptr && c->slotDichiarato(cachePos,value)) c->storeSlot(cachePos,val);   // stesse regole di store: adattamento e check
+  if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
+	if (c->costanteSlot(cachePos)) erroreCostante(value);  // stessa riga, contesti diversi: il bit e' del contesto
+	c->storeSlot(cachePos,val);
+  }
   else {
 	cnt->store(value,val);
 	if (c!=nullptr) aggiornaCache(c,value,cachePos);
@@ -5270,6 +5312,7 @@ void pcodeLoadRef::exec(interp& interpreter) const {
 	  p=in->posizioneDi(value);
 	}
 	if (c->contestoPosizionale()==nullptr) throw domain_error("@"+n+": not a variable");
+	if (c->costanteSlot(p)) throw domain_error("@"+nomeVisibile(value)+": a constant cannot be passed by reference");
 	obj* v=c->slot(p);
 	obj* r=dynamic_cast<refObj*>(v)!=nullptr?v:new refObj(c,p);
 	interpreter.sp++;
@@ -5467,6 +5510,7 @@ static iterObj* foreachIter(interp& interpreter){
 static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
     forErrore(nomeVisibile(nome)+": the for each variable must be declared in the current context");
+  if (interpreter.context->costanteSlot(interpreter.context->posizioneDi(nome))) erroreCostante(nome);
   if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
     forErrore(nomeVisibile(nome)+": a reference parameter cannot be a loop variable");
 }
@@ -5746,6 +5790,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	pp->calcolaLimite();
 	q->setFirma(ft);
 	interpreter.context->add(value,ft,q);
+	interpreter.context->marcaCostanteNome(value);
   }
   // --- salta il codice della procedura, costruendo intanto il layout del frame:
   // i parametri nell'ordine della firma, poi i nomi dei var del corpo nell'ordine del testo
@@ -5799,6 +5844,7 @@ void pcodeClass::exec(interp& interpreter) const {
   classObj* c=new classObj(value,interpreter.context);
   // aggiunge l'oggetto al modulo (container corrente)
   interpreter.context->add(value,theNil,c); // senza tipo dichiarato, come enum e type: il valore e' la classe, non una sua istanza
+  interpreter.context->marcaCostanteNome(value);           // il nome di una classe e' costante
   // salva la classe che evrrà segnata come contesto corrente dal pcode inherit, la lista delle classi da cui deriva viene valutata nel contesto corrente
   interpreter.pending_class=c;
 }

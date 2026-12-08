@@ -1,0 +1,4 @@
+-- modulo per test/costanti.cpl: una costante, una var e una costante da prendere con from
+const int k := 1
+var int j := 1
+const int c := 7

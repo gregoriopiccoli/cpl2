@@ -1,0 +1,111 @@
+-- nomi dichiarati costanti (change nomi-dichiarati-costanti): func, proc, class, type, enum,
+-- il simbolo di import, i metodi e gli enum di classe
+-- errori di compilazione e caso non catturato: test/nomi_costanti_err.cpl
+
+import nomi_costanti_mod
+from nomi_costanti_mod import g
+
+-- una proc compilata prima delle dichiarazioni: il compilatore non vede i nomi, li assegna per nome
+proc tardi()
+  h := nil
+end
+proc tardiEnum()
+  thismodule.colore := nil
+end
+
+func int h()
+  result := 1
+end
+enum colore rosso, verde
+
+class b
+  enum stato on, off
+  var int x := 1
+  func int m()
+    result := 2
+  end
+  proc inc()
+    x := x + 1
+  end
+end
+class d(b)
+  proc cambia()
+    m := nil
+  end
+end
+
+-- un attributo resta assegnabile, anche da un metodo
+var b o := b()
+o.inc()
+? o.x
+o.x := 5
+? o.x
+
+-- una func si assegna a una variabile, che resta assegnabile
+var any fv := h
+? fv()
+fv := g
+? fv()
+
+-- errori a runtime
+try
+  nomi_costanti_mod.f := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? nomi_costanti_mod.f()
+try
+  tardi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? h()
+try
+  tardiEnum()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  g := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? g()
+try
+  o.m := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? o.m()
+-- dopo una lettura il metodo e' materializzato nell'istanza: resta costante
+var b o2 := b()
+? o2.m()
+try
+  o2.m := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  d().cambia()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  b().stato := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  b.m := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
