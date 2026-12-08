@@ -33,36 +33,36 @@ void showIntCache(){cout << "intCache size:" << theIntRecycler.size() << " recyc
 obj* intObj::plus(const obj* o) const {
   if (!is_int(o)) return floatPlus(value,to_float(o,"integer + with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt(value+oo->value);
+  return nuovoInt((int64_t)((uint64_t)value+(uint64_t)oo->value));   // giro definito a 64 bit
 }
 
 obj* intObj::minus(const obj* o) const {
   if (!is_int(o)) return floatMinus(value,to_float(o,"integer - with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt(value-oo->value);
+  return nuovoInt((int64_t)((uint64_t)value-(uint64_t)oo->value));   // giro definito a 64 bit
 }
 
 obj* intObj::uminus() const {
   // negazione in aritmetica senza segno: -INT_MIN fa il giro senza comportamento indefinito
-  int r=(int)(0u-(unsigned)value);
+  int64_t r=(int64_t)(0u-(uint64_t)value);
   return nuovoInt(r);
 }
 
 obj* intObj::mult(const obj* o) const {
   if (!is_int(o)) return floatMult(value,to_float(o,"integer * with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt(value*oo->value);
+  return nuovoInt((int64_t)((uint64_t)value*(uint64_t)oo->value));   // giro definito a 64 bit
 }
 
 // quoziente e resto fra interi: il divisore 0 e' un errore runtime; INT_MIN diviso -1 fa il giro
 // (quoziente INT_MIN, resto 0) come il meno unario, invece del comportamento indefinito del C++
-static inline int quozienteIntero(int a,int b){
+static inline int64_t quozienteIntero(int64_t a,int64_t b){
   if (b==0) throw domain_error("integer division by zero");
-  if (b==-1) return (int)(0u-(unsigned)a);
+  if (b==-1) return (int64_t)(0u-(uint64_t)a);
   return a/b;
 }
 
-static inline int restoIntero(int a,int b){
+static inline int64_t restoIntero(int64_t a,int64_t b){
   if (b==0) throw domain_error("integer division by zero");
   if (b==-1) return 0;
   return a%b;

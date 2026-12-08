@@ -61,14 +61,14 @@ true
 100: AddHours: date out of range 0000-9999
 106: AddMilliseconds: date out of range 0000-9999
 112: AddMonths: date out of range 0000-9999
-118: SecondsTo: result out of int range
-124: MillisecondsTo: result out of int range
-130: DaysTo: other: value 2026-10-11 is not compatible with type datetime!
-136: SecondsTo: other: value 2026-10-11 10:00:00 is not compatible with type clocktime!
-142: AddHours: hours: value nil is not compatible with type int!
-148: WithTime: t: value 2026-10-11 10:00:00 is not compatible with type clocktime
-154: MakeClockTime: invalid time: 24:0:0.0
-160: MakeClockTime: invalid time: 10:-1:0.0
-166: MakeDateTime: invalid date and time: 2026-2-30 0:0:0.0
-172: MakeDateTime: invalid date and time: 2026-2-3 10:0:0.1000
-178: Format: unclosed [ in pattern
+2398377600
+2678400000
+121: DaysTo: other: value 2026-10-11 is not compatible with type datetime!
+127: SecondsTo: other: value 2026-10-11 10:00:00 is not compatible with type clocktime!
+133: AddHours: hours: value nil is not compatible with type int!
+139: WithTime: t: value 2026-10-11 10:00:00 is not compatible with type clocktime
+145: MakeClockTime: invalid time: 24:0:0.0
+151: MakeClockTime: invalid time: 10:-1:0.0
+157: MakeDateTime: invalid date and time: 2026-2-30 0:0:0.0
+163: MakeDateTime: invalid date and time: 2026-2-3 10:0:0.1000
+169: Format: unclosed [ in pattern

@@ -27,8 +27,8 @@ public:
 // INT_CONST, tabella degli interi piccoli). Si crea solo con nuovoInt(v), che e' qui sotto.
 class intObj:public obj {
 public:
-  int value;
-  explicit intObj(int v){value=v;}
+  int64_t value;                                        // a 64 bit (change interi-64-bit)
+  explicit intObj(int64_t v){value=v;}
   virtual string print() const override {return to_string(value);}
   virtual obj* plus(const obj* o) const override;
   virtual obj* minus(const obj* o) const override;
@@ -205,8 +205,8 @@ extern lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
 // senza segno copre i due estremi con un test solo; v-INT_PICCOLO_MIN si calcola solo dentro
 // l'intervallo, quindi senza overflow. always_inline: senza, gcc ne fa una funzione a parte e
 // ogni intero fuori tabella costa ~10 istruzioni in piu' (misurato su cnt).
-__attribute__((always_inline)) inline intObj* nuovoInt(int v){
-  if ((unsigned)v-(unsigned)INT_PICCOLO_MIN<=(unsigned)(INT_PICCOLO_MAX-INT_PICCOLO_MIN))
+__attribute__((always_inline)) inline intObj* nuovoInt(int64_t v){
+  if ((uint64_t)v-(uint64_t)INT_PICCOLO_MIN<=(uint64_t)(INT_PICCOLO_MAX-INT_PICCOLO_MIN))
     return theInteriPiccoli[v-INT_PICCOLO_MIN].get();
   if (!theIntRecycler.vuoto()) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
   return new intObj(v);

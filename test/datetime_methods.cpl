@@ -114,18 +114,9 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
-try
-  ? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)
-  ? "NON FALLITO"
-catch (error err)
-  ? err.Line(), ": ", err.Message()
-end
-try
-  ? dt.MillisecondsTo(#2026-11-11 10:00#)
-  ? "NON FALLITO"
-catch (error err)
-  ? err.Line(), ": ", err.Message()
-end
+-- con gli interi a 64 bit (change interi-64-bit) le distanze non escono piu' dall'int
+? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)
+? dt.MillisecondsTo(#2026-11-11 10:00#)
 try
   ? dt.DaysTo(#2026-10-11#)
   ? "NON FALLITO"

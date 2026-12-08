@@ -60,8 +60,8 @@ durata modulo 24 ore, girando attorno alla mezzanotte in entrambe le direzioni.
 `DaysTo(other)`, `SecondsTo(other)` e `MillisecondsTo(other)` di un `datetime`, e `SecondsTo`,
 `MillisecondsTo` di un `clocktime`, SHALL dare il tempo da questo valore a `other` (negativo se
 `other` viene prima), troncato verso zero. Per `datetime` `DaysTo` conta i giorni interi
-trascorsi. Un risultato che non sta in un `int` a 32 bit SHALL essere l'errore
-`<metodo>: result out of int range`.
+trascorsi. Il risultato SHALL essere sempre esatto: con le date in `0000-9999` ogni distanza, anche
+in millisecondi, sta in un `int` a 64 bit.
 
 #### Scenario: differenze di un datetime
 - **WHEN** il programma esegue con `x := #2026-10-11 10:30:15.250#` e `y := #2026-10-12 09:00#` `? x.DaysTo(y)`, `? x.SecondsTo(y)`, `? x.MillisecondsTo(y)` e `? y.SecondsTo(x)`
@@ -73,7 +73,7 @@ trascorsi. Un risultato che non sta in un `int` a 32 bit SHALL essere l'errore
 
 #### Scenario: oltre l'int
 - **WHEN** il programma esegue `? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)`
-- **THEN** l'esecuzione fallisce con `SecondsTo: result out of int range`
+- **THEN** stampa `2398377600`
 
 ### Requirement: Format di datetime e clocktime
 

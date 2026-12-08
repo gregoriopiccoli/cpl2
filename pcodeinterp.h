@@ -206,7 +206,7 @@ public:
 class pcodeIntConst: public ipcode {
   lockgc_ptr<obj> theValue;	
 public:
-  explicit pcodeIntConst(int v);
+  explicit pcodeIntConst(int64_t v);
   virtual ~pcodeIntConst() override {theValue=nullptr;}
   virtual void exec(interp& interpreter) const override;
   virtual obj* getObjValue() const override {return theValue;}

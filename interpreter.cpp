@@ -168,7 +168,7 @@ pcode* makePCode(int c,const char* s){
 	case P_GT:return new pcodeGt();
 	case P_NE:return new pcodeNe();
 	case P_POP:return new pcodePop();
-	case P_INT_CONST:return new pcodeIntConst(atoi(s));
+	case P_INT_CONST:return new pcodeIntConst(strtoll(s,nullptr,10));   // a 64 bit (interi-64-bit)
 	case P_STR_CONST:return new pcodeStrConst(s);
 	case P_FLOAT_CONST:return new pcodeFloatConst(s);
 	case P_DATE_CONST:return new pcodeDateConst(s);
@@ -290,7 +290,8 @@ public:
   virtual string print() const override {return "<spread "+valore->print()+">";}
 };
 
-pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
+// l'operando int del pcode serve solo alla traccia: il valore e' theValue, a 64 bit
+pcodeIntConst::pcodeIntConst(int64_t v):ipcode((int)v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
 
 pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new nomeParmObj(value)}{code=P_NAMEDPARM;}
 
@@ -678,7 +679,7 @@ lockgc_ptr<obj> theTuplaValore{new tupleType()};               // una tupla: il 
 
 // l'indice di a[i] per array e tuple: da 0 al numero di elementi meno uno, altrimenti errore a
 // runtime (prima si leggeva o scriveva fuori dal vettore: crash o memoria corrotta)
-inline size_t indiceValido(const vector<obj*>& a,int i,const char* chi){
+inline size_t indiceValido(const vector<obj*>& a,int64_t i,const char* chi){
   if (i<0 || (size_t)i>=a.size())
 	throw domain_error(string(chi)+": index "+to_string(i)+" out of range");
   return (size_t)i;
@@ -2120,7 +2121,7 @@ public:
 
 // lettura del valore di un parametro gia' controllato: i tipi not danno il valore C++, gli altri
 // un optional vuoto quando il parametro vale nil
-inline optional<int> biOptInt(obj* o){
+inline optional<int64_t> biOptInt(obj* o){
   if (o==(obj*)theNil) return nullopt;
   return static_cast<intObj*>(o)->value;
 }
@@ -2175,10 +2176,10 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notdatetime  new notType(theDateTimeType.get())
 #define BI_TIPO_bi_notclocktime new notType(theClockTimeType.get())
 #define BI_TIPO_bi_clocktime    theClockTimeType.get()
-#define BI_CTIPO_bi_int     optional<int>
+#define BI_CTIPO_bi_int     optional<int64_t>
 #define BI_CTIPO_bi_str     optional<string>
 #define BI_CTIPO_bi_bool    optional<bool>
-#define BI_CTIPO_bi_notint  int
+#define BI_CTIPO_bi_notint  int64_t
 #define BI_CTIPO_bi_notstr  const string&
 #define BI_CTIPO_bi_notbool bool
 #define BI_CTIPO_bi_any     obj*
@@ -2382,13 +2383,13 @@ static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char3
 // byte e si converte: un find UTF-8 valido non combacia mai partendo da un byte di
 // continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
 static int cercaOccorrenza(const string& chi,const string& find,const string& source,
-                           int occ,bool daFine){
+                           int64_t occ,bool daFine){
   if (find.empty()) throw domain_error(chi+": find cannot be empty");
   if (occ<1)        throw domain_error(chi+": occurrence must be >= 1");
   utf8Conta(find,chi);
   utf8Conta(source,chi);
   size_t p = daFine ? source.rfind(find) : source.find(find);
-  for (int k=1; k<occ && p!=string::npos; ++k){
+  for (int64_t k=1; k<occ && p!=string::npos; ++k){
 	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
 	else        p = source.find(find,p+1);                    // +1: conta le sovrapposte
   }
@@ -2420,7 +2421,7 @@ BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
 END_BUILTIN(Chr)
 
 // un argomento che conta caratteri non puo' essere negativo
-static void nonNegativo(const char* chi,const char* parametro,int v){
+static void nonNegativo(const char* chi,const char* parametro,int64_t v){
   if (v<0) throw domain_error(string(chi)+": "+parametro+" is negative");
 }
 
@@ -2499,13 +2500,13 @@ END_BUILTIN(Append)
 // index da 0 a Len(): Len() aggiunge in fondo
 BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
   if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
-  self->insert(index,value);
+  self->insert((int)index,value);                         // controllato: sta in un int
 END_BUILTIN(Insert)
 
 // toglie l'elemento e lo restituisce
 BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
   if (index<0 || index>=self->len()) throw domain_error("Remove: index out of range");
-  return self->remove(index);
+  return self->remove((int)index);                        // controllato: sta in un int
 END_BUILTIN(Remove)
 
 END_NATIVE_METHODS
@@ -2624,6 +2625,16 @@ static dateObj* nuovaData(const char* chi,long long y,int m,int d){
 
 // mesi aggiunti: si lavora sul mese assoluto (divisione verso il basso anche per i negativi) e il
 // giorno che non esiste nel mese d'arrivo diventa l'ultimo del mese
+// uno spostamento di date/istanti che porta di sicuro fuori da 0000-9999: l'errore prima del
+// calcolo, che con un argomento a 64 bit potrebbe traboccare anche in long long (interi-64-bit).
+// I limiti sono un po' oltre l'ampiezza di 0000-9999 nell'unita' dell'argomento
+static void spostamentoAmmesso(const char* chi,int64_t v,int64_t limite){
+  if (v>limite || v<-limite) throw domain_error(string(chi)+": date out of range 0000-9999");
+}
+constexpr int64_t LIM_GIORNI=3700000;                  // 0000-9999: circa 3.652.425 giorni
+constexpr int64_t LIM_MESI=LIM_GIORNI/28;
+constexpr int64_t LIM_ANNI=LIM_MESI/12;
+
 static void mesiAggiunti(const char* chi,long long anno,int mese,int giorno,long long mesi,long long& y,int& m,int& d){
   long long assoluto=anno*12+(mese-1)+mesi;
   y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
@@ -2743,15 +2754,18 @@ END_BUILTIN(DaysInMonth)
 BUILTIN_FUNC(date, AddDays, (P_NOTINT(days)))
   long long y;
   int m,d;
+  spostamentoAmmesso("AddDays",days,LIM_GIORNI);
   civileDaGiorni(giorniDi(self)+days,y,m,d);
   return nuovaData("AddDays",y,m,d);
 END_BUILTIN(AddDays)
 
 BUILTIN_FUNC(date, AddMonths, (P_NOTINT(months)))
+  spostamentoAmmesso("AddMonths",months,LIM_MESI);
   return aggiungiMesi("AddMonths",self,months);
 END_BUILTIN(AddMonths)
 
 BUILTIN_FUNC(date, AddYears, (P_NOTINT(years)))
+  spostamentoAmmesso("AddYears",years,LIM_ANNI);
   return aggiungiMesi("AddYears",self,12LL*years);
 END_BUILTIN(AddYears)
 
@@ -2783,9 +2797,9 @@ END_NATIVE_METHODS
 // una data dalle parti: errore se non e' una data valida o l'anno e' fuori da 0000-9999 (il
 // messaggio riporta i tre interi come sono arrivati: un mese 13 non ha una forma con gli zeri)
 BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
-  if (year<0 || year>9999 || !dateValidaYmd(year,month,day))
+  if (year<0 || year>9999 || month<1 || month>12 || day<1 || day>31 || !dateValidaYmd((int)year,(int)month,(int)day))
 	throw domain_error("MakeDate: invalid date: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
-  return new dateObj(year,month,day);
+  return new dateObj((int)year,(int)month,(int)day);
 END_BUILTIN(MakeDate)
 
 // --- datetime e clocktime: un istante in millisecondi dal 1970-01-01 (anni 0000-9999) e un'ora
@@ -2798,12 +2812,6 @@ static const long long theIstanteMax=(giorniDaCivile(9999,12,31)+1)*MS_GIORNO-1;
 static datetimeObj* nuovoIstante(const char* chi,long long ms){
   if (ms<theIstanteMin || ms>theIstanteMax) throw domain_error(string(chi)+": date out of range 0000-9999");
   return new datetimeObj(ms);
-}
-
-// una differenza deve stare in un int di cpl2 (32 bit)
-static int risultatoInt(const char* chi,long long v){
-  if (v<INT_MIN || v>INT_MAX) throw domain_error(string(chi)+": result out of int range");
-  return (int)v;
 }
 
 // un istante scomposto: il giorno dall'epoca (divisione verso il basso), la data e l'ora del giorno
@@ -2891,45 +2899,52 @@ BUILTIN_FUNC(clocktime, Time, ())
 END_BUILTIN(Time)
 
 BUILTIN_FUNC(datetime, AddDays, (P_NOTINT(days)))
+  spostamentoAmmesso("AddDays",days,LIM_GIORNI);
   return nuovoIstante("AddDays",self->ms+(long long)days*MS_GIORNO);
 END_BUILTIN(AddDays)
 
 BUILTIN_FUNC(datetime, AddMonths, (P_NOTINT(months)))
+  spostamentoAmmesso("AddMonths",months,LIM_MESI);
   return istanteConMesi("AddMonths",self,months);
 END_BUILTIN(AddMonths)
 
 BUILTIN_FUNC(datetime, AddYears, (P_NOTINT(years)))
+  spostamentoAmmesso("AddYears",years,LIM_ANNI);
   return istanteConMesi("AddYears",self,12LL*years);
 END_BUILTIN(AddYears)
 
 BUILTIN_FUNC(datetime, AddHours, (P_NOTINT(hours)))
+  spostamentoAmmesso("AddHours",hours,LIM_GIORNI*24);
   return nuovoIstante("AddHours",self->ms+(long long)hours*3600000);
 END_BUILTIN(AddHours)
 
 BUILTIN_FUNC(datetime, AddMinutes, (P_NOTINT(minutes)))
+  spostamentoAmmesso("AddMinutes",minutes,LIM_GIORNI*1440);
   return nuovoIstante("AddMinutes",self->ms+(long long)minutes*60000);
 END_BUILTIN(AddMinutes)
 
 BUILTIN_FUNC(datetime, AddSeconds, (P_NOTINT(seconds)))
+  spostamentoAmmesso("AddSeconds",seconds,LIM_GIORNI*86400);
   return nuovoIstante("AddSeconds",self->ms+(long long)seconds*1000);
 END_BUILTIN(AddSeconds)
 
 BUILTIN_FUNC(datetime, AddMilliseconds, (P_NOTINT(milliseconds)))
+  spostamentoAmmesso("AddMilliseconds",milliseconds,LIM_GIORNI*MS_GIORNO);
   return nuovoIstante("AddMilliseconds",self->ms+milliseconds);
 END_BUILTIN(AddMilliseconds)
 
 // le distanze: da questo istante a other, negative se other viene prima, troncate verso zero;
 // DaysTo conta i giorni interi trascorsi
 BUILTIN_FUNC(int, DaysTo, (P_NOTDATETIME(other)))
-  RETURN_INT(risultatoInt("DaysTo",(other->ms-self->ms)/MS_GIORNO));
+  RETURN_INT((other->ms-self->ms)/MS_GIORNO);            // fra 0000 e 9999 ogni distanza sta in 64 bit
 END_BUILTIN(DaysTo)
 
 BUILTIN_FUNC(int, SecondsTo, (P_NOTDATETIME(other)))
-  RETURN_INT(risultatoInt("SecondsTo",(other->ms-self->ms)/1000));
+  RETURN_INT((other->ms-self->ms)/1000);
 END_BUILTIN(SecondsTo)
 
 BUILTIN_FUNC(int, MillisecondsTo, (P_NOTDATETIME(other)))
-  RETURN_INT(risultatoInt("MillisecondsTo",other->ms-self->ms));
+  RETURN_INT(other->ms-self->ms);
 END_BUILTIN(MillisecondsTo)
 
 BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD HH:mm:ss")))
@@ -2962,22 +2977,21 @@ END_BUILTIN(Millisecond)
 
 // lo spostamento gira attorno alla mezzanotte, in entrambe le direzioni
 BUILTIN_FUNC(clocktime, AddHours, (P_NOTINT(hours)))
-  return oraSpostata(self,(long long)hours*3600000);
+  return oraSpostata(self,(long long)(hours%24)*3600000);       // il modulo prima: niente trabocco
 END_BUILTIN(AddHours)
 
 BUILTIN_FUNC(clocktime, AddMinutes, (P_NOTINT(minutes)))
-  return oraSpostata(self,(long long)minutes*60000);
+  return oraSpostata(self,(long long)(minutes%1440)*60000);
 END_BUILTIN(AddMinutes)
 
 BUILTIN_FUNC(clocktime, AddSeconds, (P_NOTINT(seconds)))
-  return oraSpostata(self,(long long)seconds*1000);
+  return oraSpostata(self,(long long)(seconds%86400)*1000);
 END_BUILTIN(AddSeconds)
 
 BUILTIN_FUNC(clocktime, AddMilliseconds, (P_NOTINT(milliseconds)))
-  return oraSpostata(self,milliseconds);
+  return oraSpostata(self,milliseconds%MS_GIORNO);
 END_BUILTIN(AddMilliseconds)
 
-// dentro un giorno le distanze stanno sempre in un int
 BUILTIN_FUNC(int, SecondsTo, (P_NOTCLOCKTIME(other)))
   RETURN_INT((other->ms-self->ms)/1000);
 END_BUILTIN(SecondsTo)
@@ -2996,24 +3010,25 @@ END_BUILTIN(Format)
 END_NATIVE_METHODS
 
 // le parti in ingresso, scritte come sono arrivate nei messaggi d'errore
-static string partiOra(int h,int mi,int se,int ms){
+static string partiOra(int64_t h,int64_t mi,int64_t se,int64_t ms){
   return to_string(h)+":"+to_string(mi)+":"+to_string(se)+"."+to_string(ms);
 }
-static bool oraValidaParti(int h,int mi,int se,int ms){
+static bool oraValidaParti(int64_t h,int64_t mi,int64_t se,int64_t ms){
   return h>=0 && h<=23 && mi>=0 && mi<=59 && se>=0 && se<=59 && ms>=0 && ms<=999;
 }
 
 BUILTIN_FUNC(datetime, MakeDateTime, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day), P_NOTINT_DEF(hour, 0), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
-  if (year<0 || year>9999 || !dateValidaYmd(year,month,day) || !oraValidaParti(hour,minute,second,millisecond))
+  if (year<0 || year>9999 || month<1 || month>12 || day<1 || day>31 || !dateValidaYmd((int)year,(int)month,(int)day) ||
+      !oraValidaParti(hour,minute,second,millisecond))
 	throw domain_error("MakeDateTime: invalid date and time: "+to_string(year)+"-"+to_string(month)+"-"+
 	                   to_string(day)+" "+partiOra(hour,minute,second,millisecond));
-  return new datetimeObj(giorniDaCivile(year,month,day)*MS_GIORNO+((hour*60LL+minute)*60+second)*1000+millisecond);
+  return new datetimeObj(giorniDaCivile(year,(int)month,(int)day)*MS_GIORNO+((hour*60LL+minute)*60+second)*1000+millisecond);
 END_BUILTIN(MakeDateTime)
 
 BUILTIN_FUNC(clocktime, MakeClockTime, (P_NOTINT(hour), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
   if (!oraValidaParti(hour,minute,second,millisecond))
 	throw domain_error("MakeClockTime: invalid time: "+partiOra(hour,minute,second,millisecond));
-  return new clocktimeObj(((hour*60+minute)*60+second)*1000+millisecond);
+  return new clocktimeObj((int)(((hour*60+minute)*60+second)*1000+millisecond));   // validata: sta in un giorno
 END_BUILTIN(MakeClockTime)
 
 // --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
@@ -3032,11 +3047,10 @@ BUILTIN_FUNC(date, Date, (P_NOTBOOL_DEF(utc, false)))
   return new dateObj(t.tm_year+1900,t.tm_mon+1,t.tm_mday);
 END_BUILTIN(Date)
 
-// i millisecondi dall'avvio del processo, con un orologio monotono: dopo circa 24,8 giorni il
-// valore non sta piu' in un int (limite noto, non gestito)
+// i millisecondi dall'avvio del processo, con un orologio monotono (a 64 bit: nessun limite pratico)
 BUILTIN_FUNC(int, Milliseconds, ())
   auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
-  RETURN_INT((int)ms.count());
+  RETURN_INT((int64_t)ms.count());
 END_BUILTIN(Milliseconds)
 
 END_NATIVE_MODULE
@@ -3186,8 +3200,7 @@ BUILTIN_FUNC(int, Size, (P_NOTSTR(name)))
   if (!std::filesystem::is_regular_file(name,ec)) RETURN_INT(-1);
   auto n=std::filesystem::file_size(name,ec);
   if (ec) RETURN_INT(-1);
-  if (n>(uintmax_t)INT_MAX) throw domain_error("Size: result out of int range");
-  RETURN_INT((int)n);
+  RETURN_INT((int64_t)n);                                 // un int a 64 bit: nessun limite pratico
 END_BUILTIN(Size)
 
 // il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica

@@ -1,7 +1,7 @@
 /*
 
    Divisione fra interi: /, div e mod con segni diversi (troncamento verso zero, come in C),
-   INT_MIN diviso -1 che fa il giro (quoziente INT_MIN, resto 0) e la divisione con un float,
+   INT_MIN (a 64 bit) diviso -1 che fa il giro (quoziente INT_MIN, resto 0) e la divisione con un float,
    che resta IEEE. La divisione intera per zero e' in fondo al file, nei try. L'atteso e' int_div.out.
 
 */
@@ -16,7 +16,7 @@
 ? 7 mod -3
 ? 5 / -1
 ? 5 mod -1
-var int m := -2147483647 - 1
+var int m := -9223372036854775807 - 1
 ? m
 ? m / -1
 ? m div -1

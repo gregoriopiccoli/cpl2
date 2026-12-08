@@ -324,7 +324,23 @@ Debug switches in `interpreter.cpp`:
   `reclaim` any more. **This relies on no object holding a frame after its call** (no
   closures, no func/proc/class declared inside a body): closures will have to copy the frame
   or take it out of the stack.
-- **Integers are created only with `nuovoInt(v)`** (`basetypes.h`, `always_inline`): values
+- **`int` is a signed 64-bit integer** (change interi-64-bit): `intObj::value` is `int64_t`,
+  `-9223372036854775808..9223372036854775807`; there is no other integer type. `+ - *`, unary
+  minus and `INT_MIN / -1` wrap modulo 2^64, computed through `uint64_t` (no C++ undefined
+  behaviour); `INT_CONST` is read with `strtoll`, while the pcode's own `int` operand is only for
+  the trace. Built-in `int` parameters are `int64_t` (`BI_CTIPO_bi_int`/`bi_notint`) and each body
+  checks the range it needs **before** narrowing or computing (`indiceValido(int64_t)`, `Chr`,
+  `MakeDate*` check month/day before `dateValidaYmd(int...)`, `Insert`/`Remove`; date/instant shifts
+  go through `spostamentoAmmesso` with `LIM_GIORNI`/`LIM_MESI`/`LIM_ANNI`, because
+  `days*MS_GIORNO` would overflow `long long`; `clocktime` `Add*` reduce modulo the day first).
+  Found with a temporary `-Wconversion` build: re-run it (`c++ -fsyntax-only -Wconversion
+  interpreter.cpp`, look for `int64_t` to `int`) when adding a built-in with an `int` parameter.
+  Measured: `sizeof(intObj)` 24 bytes before and after (the `int` already took 8 bytes of
+  alignment), `fib(22)` 56.109.879 -> 56.196.819 `Ir` (+0.15%), an arithmetic loop +0.22%, same
+  wall-clock time. On x86 before Ice Lake 64-bit `idiv` is slower: not measured. A float operand
+  converts the int to `double`, which rounds beyond 2^53 (`9007199254740993 * 1.0` is
+  `9007199254740992.0`). Fixture: `test/int64.cpl`.
+- **Integers are created only with `nuovoInt(v)`** (`basetypes.h`, `always_inline`, `int64_t`): values
   from `INT_PICCOLO_MIN` to `INT_PICCOLO_MAX` (-1..20) come from the table `theInteriPiccoli`,
   filled once at start-up (static init in `basetypes.cpp`, before anything that may call
   `nuovoInt`) and released in `releaseSysObjs`; any other value from `theIntRecycler`, then
@@ -915,8 +931,8 @@ lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and 
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
 ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
 equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
-behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` divided by `-1` wraps like unary minus
-(quotient `INT_MIN`, remainder `0`). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
+behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` wraps like
+unary minus (quotient `INT_MIN`, remainder `0`). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
 assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,
@@ -1040,8 +1056,8 @@ superlevel `theBuiltIn`, locked and cached like the others) with the GC paused w
 factories allocate. Its `store()` throws `<module>: names of a native module cannot be assigned`
 and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache cannot bypass it.
 The first one is `time`: `time.Date(bool! utc:=false)` (today's `date`, local time zone or
-UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`; it no
-longer fits an `int` after about 24.8 days, not handled). `time` stopped being a reserved word
+UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`, 64-bit:
+no practical limit). `time` stopped being a reserved word
 for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
 `TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
 `.out`; `runtest` compiles imported modules with `--jit`, so the order no longer matters), `test/time_mod_err.cpl`.
@@ -1064,7 +1080,7 @@ for writing`. Modes `"r"`, `"w"` (create/truncate), `"a"` (create/append), alway
 (`"rb"`...: no `\n` translation on Windows). Module functions: `Open(name, mode:="r")` returns a
 `File` or **`nil`** when `fopen` fails (an invalid mode is still an error; `BI_RIT_File`),
 `Exist(name)` (true only for a regular file), `Size(name)` (bytes, `-1` if not a regular file,
-`Size: result out of int range` beyond `INT_MAX`), both through `std::filesystem` with
+64-bit: no practical limit), both through `std::filesystem` with
 `error_code`. Relative paths are relative to the process's current directory. Fixture:
 `test/file_mod.cpl` (`\r\n` and the GC closing were checked by hand: cpl2 strings have no escapes).
 
@@ -1351,9 +1367,9 @@ the last of the month, `mesiAggiunti` shared with `date`), `AddHours`/`AddMinute
 `Format(pattern:="YYYY-MM-DD HH:mm:ss")`. `istanteDiviso` splits the milliseconds into days (floor)
 and milliseconds of the day; every produced instant goes through `nuovoIstante` (years 0000-9999,
 else `<name>: date out of range 0000-9999`). Distances are `other - this`, truncated
-towards zero (`DaysTo` counts whole elapsed days, not date changes: `Date().DaysTo` for those) and
-must fit a 32-bit `int` (`risultatoInt`: `<name>: result out of int range`; seconds
-overflow beyond ~68 years, milliseconds beyond ~24.8 days). `clocktime` (`NATIVE_METHODS
+towards zero (`DaysTo` counts whole elapsed days, not date changes: `Date().DaysTo` for those);
+with 64-bit ints every distance between 0000 and 9999 fits, milliseconds included (`risultatoInt`
+is gone). `clocktime` (`NATIVE_METHODS
 (clocktime)`) has `Hour()`, `Minute()`, `Second()`, `Millisecond()`, `Add*` that **wrap around
 midnight** in both directions (`oraSpostata`, modulo 86 400 000), `SecondsTo`/`MillisecondsTo`
 (always fit) and `Format(pattern:="HH:mm:ss")`. `Format` is `formattaParti(partiTempo, pattern)`,
