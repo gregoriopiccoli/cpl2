@@ -60,10 +60,6 @@ importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I)
 importid(N) ::= ID(value).                        {emit_s(P_IMPORTID,value);N=value;}
 importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dispose(&P);N=value;}
 
-%type dottedid_list {int}
-dottedid_list(N) ::= dottedid_list(P) COMMA dottedid.   {N = P+1;}
-dottedid_list(N) ::= dottedid.                    {N = 1;}
-
 // --- funzioni, procedure ed eventi ---
 
 funcdecl ::= funcname procparlist impl local observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);scopeChiudi(sState);}
@@ -105,7 +101,7 @@ pardecl ::= type ID(value) DOT DOT DOT.           {parametroOrdine(sState,value,
 pardecl ::= type ID(value) MULT.                  {parametroOrdine(sState,value,'*');emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
 
 impl ::= .
-impl ::= LT dottedid_list(N) GT.                  {emit_i(P_IMPLEMENTS,N);}
+impl ::= LT nomtipo_list(N) GT.                   {emit_i(P_IMPLEMENTS,N);}
 
 // --- classi ---
 
@@ -114,7 +110,7 @@ classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiud
 classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);scopeApri(sState,0);dispose(&value);}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);}
-classinherit ::= LPAR dottedid_list(N) RPAR.      {emit_i(P_INHERIT,N);}
+classinherit ::= LPAR nomtipo_list(N) RPAR.       {emit_i(P_INHERIT,N);}
  
 classcmd_list ::=.
 classcmd_list ::= classcmd_list classcmd.
@@ -128,11 +124,31 @@ classcmd ::= EOL.
 
 classcmd ::= WITH expr EOL classcmd_list END EOL.
 
+// tipi nominali: un nome, eventualmente con argomenti (un generico istanziato); usati
+// nell'ereditarieta', nella conformita' e nei vincoli dei parametri di tipo
+%type nomtipo_list {int}
+nomtipo_list(N) ::= nomtipo_list(P) COMMA nomtipo. {N = P+1;}
+nomtipo_list(N) ::= nomtipo.                      {N = 1;}
+
+nomtipo ::= dottedid.
+nomtipo ::= dottedid LSQ targ_list RSQ.           {emit_s(P_COMMENT,"da fare generics ...");}
+
+// un generico istanziato e' anche un tipo: var, parametri, argomenti di altri generici, unioni
+btype ::= dottedid LSQ targ_list RSQ.             {emit_s(P_COMMENT,"da fare generics ...");}
+
+// argomenti di un generico: tipi completi; niente nome dopo il tipo (non e' type_list)
+targ_list ::= type.
+targ_list ::= targ_list COMMA type.
+
 generic ::=.
 generic ::= LSQ generic_list RSQ.                 {emit_s(P_COMMENT,"da fare generics ...");}
              
-generic_list ::= ID(value).                       {dispose(&value);}
-generic_list ::= generic_list COMMA ID(value).    {dispose(&value);}
+generic_list ::= generic_par.
+generic_list ::= generic_list COMMA generic_par.
+
+// un parametro di tipo, con il vincolo opzionale: i tipi da cui deve derivare
+generic_par ::= ID(value).                        {dispose(&value);}
+generic_par ::= ID(value) LT nomtipo_list GT.     {dispose(&value);}
 
 // --- enum ---
 

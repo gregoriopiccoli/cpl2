@@ -1,0 +1,69 @@
+/*
+   Sintassi dei generici: parametri di tipo, vincoli, tipi nominali con argomenti nella
+   conformita' e nell'ereditarieta', generici istanziati come tipi (change vincoli-generici).
+   Solo grammatica: test compile-only (senza .out). A runtime si ferma sul primo COMMENT
+   ("pcode not implemented: # da fare generics ...").
+
+   Errori di sintassi, verificati a mano (codice d'uscita 1):
+     proc [] p()                -> unexpected ']', expected a name
+     proc [T<>] p()             -> unexpected '<>', expected ',', '<' or ']'
+     proc [T<int|float>] p()    -> unexpected reserved word 'int', expected a name
+     class mia <aaa[int x]>     -> unexpected name 'x', expected ',', 'with', ']', 'not' or '|'
+     class mia <aaa[]>          -> unexpected ']', expected a type
+     proc [T int] p()           -> unexpected reserved word 'int', expected ',', '<' or ']'
+*/
+
+-- parametri senza vincolo
+func [T1, T2] int f1()
+  result := 0
+end
+
+-- un vincolo semplice, mescolato a un parametro senza
+func [T1<sortable>, T2] int f2()
+  result := 0
+end
+
+-- piu' vincoli, nome qualificato
+proc [K<m.ord, stampabile>, V] p1()
+end
+
+-- un generico istanziato nel vincolo
+proc [T<aa[base], bb>] p2()
+end
+
+-- argomenti annidati e con predicato
+proc [T<aa[bb[int], int with this>0]>] p3()
+end
+
+-- conformita' di una classe e di una func a un generico istanziato
+class c1 <aaa[int]>
+end
+
+func int rev(int a, int b) <compare[int]>
+  result := 0
+end
+
+-- ereditarieta' e conformita' insieme, con nomi qualificati e piu' argomenti
+class c2(aaa[int], m.bbb[str, any]) <ccc[int]>
+end
+
+-- un generico istanziato come argomento di un altro, anche in un'unione o in un array
+class c4 <aa[bb[int]|str, array[cc[int]]]>
+end
+
+-- un generico istanziato e' un tipo: var, parametri, contenitori, unioni, is, alias, firme
+var aa[int] v1
+var array[aa[int]]|str v2
+var any v3 := (1 is aa[int])
+type m.aa[int] alias1
+var (aa[int]: bb[str]) v4
+proc p4(aa[int] a, m.bb[str]! b)
+end
+
+-- classe generica con vincolo e un metodo vincolato
+var int x := 0
+class [T<ordinabile>] c3
+  func [U<x>] int m()
+    result := 0
+  end
+end

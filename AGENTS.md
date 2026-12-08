@@ -668,8 +668,14 @@ to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCO
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 `inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
-still emits for unfinished constructs (`class [T] ...` generics, `invariant`), so those fail at
-runtime too. Recount with the `case P_` labels of `makePCode()` when this list changes.
+still emits for unfinished constructs (`invariant`, and every generic form: type parameters
+`func [T1, T2]`/`proc [T]`/`class [T]`, their constraints `[T<a, m.b[int]>]`, generic names with
+arguments in conformance `<a[int]>` and inheritance `(a[int])`, and a generic used as a type,
+`var a[int] x`, `array[a[int]]`, ...), so those fail at runtime too. The names they cite are read
+first, so an undeclared one fails with `name not found` before the `COMMENT` (change
+vincoli-generici: grammar only, `nomtipo`/`targ_list` and `btype ::= dottedid LSQ targ_list RSQ`
+in `cpl2.gram`; fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_`
+labels of `makePCode()` when this list changes.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
