@@ -1,0 +1,35 @@
+/*
+
+   verify: pre come ipotesi, post come obblighi, old., assume, assert, switch.
+
+*/
+
+func int f(int! a)
+  post result > a
+  result := a
+end
+
+func int succ(int! a)
+  pre a < 9223372036854775807
+  post result = old.a + 1
+  result := a + 1
+end
+
+proc scambia(int! a)
+  switch a
+  case 1, 2
+    assert a < 3
+  case 3
+    assert a = 3
+  else
+    assert a > 3
+  end
+end
+
+proc assunto(int! a)
+  assume a > 10
+  assert a > 5
+end
+
+assert 1 = 1
+assert 2 * 3 = 6

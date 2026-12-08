@@ -1,0 +1,24 @@
+/*
+
+   verify: solo obblighi dimostrabili. Senza --all l'uscita e' solo il riepilogo, codice 0.
+
+*/
+
+func int maxi(int! a, int! b)
+  post result >= a and result >= b
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+
+func int ass(int! x)
+  pre x > -9223372036854775808
+  post result >= 0
+  if x < 0
+    result := -x
+  else
+    result := x
+  end
+end

@@ -1,0 +1,14 @@
+aritmetica:21: integer overflow
+aritmetica:39: integer division by zero
+aritmetica:39: integer overflow
+aritmetica:53: integer overflow
+operandi:10: plus not implemented
+operandi:10: integer overflow
+operandi:24: int op = with a non int
+operandi:29: the condition is not a bool: nil
+tipi:8: y: value nil is not compatible with type int!
+tipi:12: b: value 1 is not compatible with type bool
+tipi:27: result: value nil is not compatible with type int!
+chiamate:10: pre failed
+contratti:8: post failed
+contratti:25: assert failed

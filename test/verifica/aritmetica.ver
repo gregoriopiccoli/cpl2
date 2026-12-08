@@ -1,0 +1,16 @@
+aritmetica:9: post proved
+aritmetica:19: post proved
+aritmetica:21: overflow refuted
+  counterexample: x = -9223372036854775808
+aritmetica:30: post proved
+aritmetica:32: overflow proved
+aritmetica:39: division by zero refuted
+  counterexample: a = -9223372036854775808, b = 0
+aritmetica:39: overflow refuted
+  counterexample: a = -9223372036854775808, b = -1
+aritmetica:44: division by zero proved
+aritmetica:48: overflow proved
+aritmetica:49: overflow proved
+aritmetica:53: overflow refuted
+  counterexample: n = -9223372036854775807
+verify: 7 proved, 4 refuted, 0 not proved

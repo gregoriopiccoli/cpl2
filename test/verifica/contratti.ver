@@ -1,0 +1,14 @@
+contratti:8: post refuted
+  counterexample: a = -9223372036854775808
+contratti:14: overflow proved
+contratti:14: post proved
+contratti:15: overflow proved
+contratti:21: assert proved
+contratti:23: assert proved
+contratti:25: assert refuted
+  counterexample: a = -9187351898489880594
+contratti:31: assert proved
+contratti:34: assert proved
+contratti:35: overflow proved
+contratti:35: assert proved
+verify: 9 proved, 2 refuted, 0 not proved

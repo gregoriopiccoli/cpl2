@@ -1,0 +1,42 @@
+/*
+
+   verify: ogni obbligo confutato nelle fixture di test/verifica, eseguito con i valori del suo
+   controesempio (change verificatore-contratti, D8). L'interprete, con -c, deve fallire nel punto
+   dell'obbligo con il messaggio del controllo corrispondente: e' il controllo che i "refuted"
+   non sono falsi allarmi. L'assert di modulo di rifiutato.cpl lo controlla verify_test.sh.
+
+*/
+import aritmetica
+import operandi
+import tipi
+import chiamate
+import contratti
+
+proc prova(any f, any a ...)
+  try
+    ? f(a!)
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Module(), ":", err.Line(), ": ", err.Message()
+  end
+end
+
+-- aritmetica
+prova(aritmetica.ass, -9223372036854775808)
+prova(aritmetica.dividi, -9223372036854775808, 0)
+prova(aritmetica.dividi, -9223372036854775808, -1)
+prova(aritmetica.quadrato, -9223372036854775807)
+-- operandi
+prova(operandi.inc, nil)
+prova(operandi.inc, 9223372036854775807)
+prova(operandi.vuoto2, -9223372036854775808)
+prova(operandi.se, nil)
+-- tipi
+prova(tipi.nilInIntN)
+prova(tipi.intInBool)
+prova(tipi.risultato, nil)
+-- chiamate
+prova(chiamate.preViolato)
+-- contratti
+prova(contratti.f, -9223372036854775808)
+prova(contratti.scambia, -9187351898489880594)

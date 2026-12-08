@@ -1,0 +1,23 @@
+chiamate:11: division by zero proved
+chiamate:11: overflow proved
+chiamate:15: post proved
+chiamate:24: pre of dividi refuted
+chiamate:29: pre of dividi proved
+chiamate:33: type of m proved
+chiamate:34: operand proved
+chiamate:34: assert proved
+chiamate:38: type of ms not proved
+chiamate:39: operand not proved
+chiamate:39: assert not proved
+chiamate:51: operand proved
+chiamate:51: assert not proved
+  possible counterexample: g = nil
+chiamate:57: operand proved
+chiamate:57: post proved
+chiamate:61: overflow proved
+chiamate:61: pre of somma proved
+chiamate:61: operand proved
+chiamate:61: overflow not proved
+  possible counterexample: n = 1000
+chiamate:61: type of result proved
+verify: 14 proved, 1 refuted, 5 not proved

@@ -8,13 +8,14 @@ runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new messa
 ## Build
 
 ```sh
-make                # -> interpreter, compiler, asm, runtest   (no clean/test target)
+make                # -> interpreter, compiler, asm, runtest, verify   (no clean/test target)
 ```
 
 - `interpreter` = `c++ -g -O2 interpreter.cpp` (~5s, needs C++)
 - `compiler`    = `cc parser.c`
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
+- `verify`      = `c++ -g -O2 verify.cpp` (the contract verifier, see "`verify`"; needs `z3` only to run)
 - `lemon` must be installed; **any version will do.** The project pins no lemon version and never
   will — regenerate with whatever `lemon` is installed. Differences in the generated template
   boilerplate are not a problem: a newer lemon rewrites ~300 unrelated lines of `cpl2.c` and that's
@@ -1411,6 +1412,90 @@ predicate `int! with(...)` (the `!` sits on the base, not after the predicate); 
 type-check messages follow (`il tipo int!`). In source `T not` and `T!` are synonyms, both still
 accepted. A bare alias still prints `nil`
 (`type any a` then `? a`): the value is `theNil` itself. Fixture: `test/type_print.cpl`.
+
+## `verify`: the contract verifier
+
+`./verify [--all] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
+appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
+or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:
+cannot open p-code file: x.pcd`, `verify: x is not cpl2 p-code`, `verify: x has errors` (no
+`PCODEEND`), `verify: solver not found: z3`, `verify: solver error: ...`, an unknown option
+(+ usage). Report on stdout, in line order: `<module>:<line>: <obligation> <outcome>` for every
+obligation `refuted` or `not proved` (with `--all` also `proved`), then `  counterexample: a = 5,
+b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
+<r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
+
+Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each resolved call),
+`overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
+`operand` (an operand that makes the operation a runtime error: nil or a bool in arithmetic and `<
+<= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
+see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`: `VAR_STORE`,
+stores, `result :=`, arguments of a resolved call; `VAR` without a value is not checked, like the
+interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `ABSTRACT`, `EVENT`,
+`LOCAL`, `COMMENT` (generics), an unbalanced stack. **`proved` must never be wrong** for a run
+with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
+the solver found inputs reaching the failure on a path with no approximation.
+
+How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cli.c`):
+- **Units**: the module code (skipping func/proc/class bodies) and every `FUNC`/`PROC` up to its
+  `ENDFUNC`/`ENDPROC` (methods too, named `C.m`). The module unit runs first and records the
+  declared types of module variables (`tipiModulo`, `valoriModulo`). Each unit is verified alone:
+  parameters are inputs of their declared type, `pre`s are hypotheses, a module variable read by
+  a function is any value of its type (approximate). Header (`dividiInUnita`): result type =
+  type pcodes between the previous `LINE` and `FUNC`; the head `[corpo, testaFine)` = `old.` saves
+  and `pre`s (all `PRE`s are at the start, the compiler enforces it); the tail `[codaInizio, fine)`
+  = the `post`s, moved to the end by the compiler, found walking back from the first `POST`
+  (`inizioEspressione`, `IF_AND`/`IF_OR` segments skipped whole; if it fails, calls just don't use
+  the posts).
+- **Values** (`Val`): a triple of SMT terms `tag` (0 nil, 1 int, 2 bool, 3 anything else),
+  `i`, `b`, plus `approx` (may differ from a real run) and `opaco` (tag may be 3). Every non-atomic
+  term gets a named constant defined by an axiom (`Ctx::def`), so merges never blow up. Strings,
+  floats, dates, containers, objects are tag 3. Types (`Ty`): `int`, `int!`, `bool`, `bool!`, `any`,
+  other base types and containers (`T_OTHER`), and `T_UNK` (unions, `with`, aliases, classes: a
+  store there gives a fresh value and counts as a call, since a `with` predicate runs code).
+  A variable has a declared type (checks writes) and a values type (`tv`: `int!` declared with
+  `var int! x` and no value may still be nil).
+- **Paths**: one state, forks at conditional jumps, merge (`ite` on the path conditions) at each
+  `LABEL`. After every implicit check the path assumes no error (the run would have stopped).
+  Loops: a `LABEL` reached by a backward `GOTO`/`IF_FALSE` is a loop head: the variables written
+  in the loop (and, if it calls anything, the module variables and `@` parameters) become any value
+  of their type, and the path is approximate. `for`: `FOR_TEST` gives `i <= end` (`>=` with a
+  negative step) in the body. `for each`: the iteration variables are any value. `try`: the body
+  runs on the current state; catches and the code after `finally` start from the entry state with
+  everything the `try` writes made arbitrary.
+- **Calls**: `CALL n` (no flags) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
+  (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
+  obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
+  `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,
+  the result a fresh value of the result type **or nil** (a func may never assign `result`), and
+  the callee's tail re-run (`M_CODA`: `POST`s are hypotheses; parameters the body writes are
+  arbitrary there). Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
+  `STORESLICE`, `is` with a complex type: an arbitrary result, module variables arbitrary, path
+  approximate.
+- **`=`/`<>` follow the interpreter**: `nil = x` is defined (true only for nil), `x = nil` with an
+  int or bool `x` is a runtime error (`int op = with a non int`), and `x <> nil` is an error for
+  every `x` (`int op < with a non int`, `ne not implemented` for nil). So nil is excluded with `(x
+  is int)` or `nil = x`, never with `x <> nil`.
+- **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
+  unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
+  input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation
+  only knows when it surely fails (`cattivo`, e.g. an operand that may be a float) a second query on
+  `cattivo` decides; else not proved. Nonlinear arithmetic (`*`, `div` of two variables) is left to
+  the solver (no `set-logic`).
+- **Adding a pcode**: give it a row in `effetto()` (stack effect) — then it is opaque and counts
+  as a call, which is always sound — or model it in `passo()`. A pcode with no row stops the unit
+  (`unsupported`).
+- `VERIFY_UNITA=1 ./verify x` lists the units with their head and tail on stderr (debug).
+
+Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
+(it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
+counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
+the matching message; `rifiutato.cpl` checks a module-level refutation. `make && ./verify_test.sh`
+(exit 2 without `z3`). The counterexample values come from z3 (4.13.3 here): another solver or
+version may print others, and the `.ver` files must then be regenerated after checking them.
+Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
+named/spread arguments, removing proved checks from the `.pcd`.
 
 ## Checking `--jit` on Windows
 
