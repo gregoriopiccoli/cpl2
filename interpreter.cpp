@@ -104,6 +104,12 @@ string nomeVisibile(int intern){
   return s.substr(0,p);
 }
 
+// un nome dichiarato due volte nello stesso contesto: fuori linea, perche' dichiaraSlot sta sul
+// percorso delle chiamate e la costruzione del messaggio non deve toccarne l'inlining
+[[noreturn]] __attribute__((noinline,cold)) void erroreGiaDichiarato(int intern){
+  throw out_of_range(nomeVisibile(intern)+": name already in context");
+}
+
 // --- il pcode
 
 #include "pcodes.h"
@@ -1114,7 +1120,7 @@ public:
   // (materializzazione di un membro in un'istanza: il valore viene dalla classe)
   void materializza(int pos, obj* tipo, obj* valore) {
 	if (pos>=(int)valori.size()) estendiAlLayout();
-	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	if (valori[pos]!=theUninit) erroreGiaDichiarato(forma->nomi[pos]);
 	valori[pos]=valore;
 	tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;
   }
@@ -1178,7 +1184,7 @@ public:
 	aggiungi(intern,type,theNil);                         // la dichiarazione senza inizializzazione parte nil: il NOT si controllo' alla prima assegnazione
   }
   virtual void add(int intern, obj* type, obj* value) {
-	if (posizioneDi(intern)>=0) throw out_of_range("name already in context");
+	if (posizioneDi(intern)>=0) erroreGiaDichiarato(intern);
 	value=adattaTipo(type,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(intern,type,value);                         // VAR_STORE e inizializzazione dei parametri: il valore deve stare nel tipo
 	aggiungi(intern,type,value);
@@ -1197,7 +1203,7 @@ public:
   // adattabile=false: il tipo non puo' adattare nessun valore (precalcolato, vedi tipoAdattabile)
   void dichiaraSlot(int pos, obj* tipo, obj* value, bool adattabile=true) {
 	if (tipo==nullptr) tipo=theNil;
-	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	if (valori[pos]!=theUninit) erroreGiaDichiarato(forma->nomi[pos]);
 	if (adattabile) value=adattaTipo(tipo,value);         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(forma->nomi[pos],tipo,value);
 	valori[pos]=value;
@@ -4790,7 +4796,7 @@ void pcodeCatch::exec(interp& in) const {
   if (p>=0) {
 	// il catch rieseguito o un altro catch con lo stesso nome; un nome dichiarato da altro (var,
 	// parametro, import...) non si tocca
-	if (in.context->posizioneDi(nascosto)<0) throw out_of_range("name already in context");
+	if (in.context->posizioneDi(nascosto)<0) erroreGiaDichiarato(value);
 	in.context->ridichiara(p,tipo,v);
   } else {
 	in.context->aggiungi(value,tipo,v);

@@ -14,6 +14,6 @@ var int s
 from from_mod import x
 from from_mod import z                // from_err:15: from from_mod: name 'z' not found
 from from_mod import At               // from_err:16: from from_mod: name 'At' not found
-from from_mod import s                // from_err:17: name already in context
+from from_mod import s                // from_err:17: s: name already in context
 from manca import w                   // from_err:18: import failed: manca
-from from_mod import x                // from_err:19: name already in context
+from from_mod import x                // from_err:19: x: name already in context

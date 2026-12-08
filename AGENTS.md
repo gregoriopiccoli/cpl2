@@ -466,6 +466,10 @@ Debug switches in `interpreter.cpp`:
   level). At module level a block var in a branch not taken shifts the runtime positions of later
   module names (modules have no pre-sized layout): `LOAD_LOCAL` then falls back to the lookup by name,
   correct but slower. Fixtures: `test/scope_blocco.cpl`, `test/scope_blocco_err.cpl`.
+- The runtime error for a name declared twice in the same context names it: `x: name already in
+  context` (`var`, `import` symbol, `from`, `type`, `enum`, parameters, materialized members, the
+  old-p-code `catch`). All throw sites call `erroreGiaDichiarato(intern)`, `noinline`/`cold`, because
+  `dichiaraSlot` is on the call path (callgrind: same `Ir` on `fib(22)`).
 - `LOAD_MODULE`/`STORE_MODULE` use the module slot only through
   `contextObj::moduloPerPosizione`, which returns the module when **all** hold: the frame is
   not a method's (`frameDiMetodo`, set by `methVars`/`methFuncVars`: there an instance field

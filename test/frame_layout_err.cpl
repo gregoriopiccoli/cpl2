@@ -2,22 +2,20 @@
 
    frame pre-dimensionato: un caso rappresentativo di errore a runtime NON preso
    (categoria D). Test di sola compilazione (nessun .out accanto). I casi che devono ancora
-   fallire come prima (var eseguito due volte, for su un nome del layout non ancora
-   dichiarato, default che legge un parametro successivo) sono ora in frame_layout.cpl, in
+   fallire come prima (for su un nome del layout non ancora dichiarato, default che legge
+   un parametro successivo) sono ora in frame_layout.cpl, in
    fondo, dentro try/catch, e li controlla runtest.
 
    Verifica a mano: ./interpreter --typecheck test/frame_layout_err.pcd scrive su stderr
-     frame_layout_err:19: name already in context
-   (la riga del var nel corpo) e esce con 1.
+     frame_layout_err:19: k: name already in context
+   (la riga del secondo var) e esce con 1.
 
 */
 
--- var eseguito due volte: la seconda volta lo slot e' gia' dichiarato
+-- var eseguito due volte nello stesso corpo (una var di un blocco invece si ridichiara)
 proc doppio()
   var int n := 0
-  while n<2
-    var int k := n
-    n := n+1
-  end
+  var int k := n
+  var int k := n+1
 end
-doppio()                                       // rifiutata: name already in context
+doppio()                                       // rifiutata: k: name already in context

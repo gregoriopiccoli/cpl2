@@ -7,9 +7,9 @@
    dello stesso modulo, che non puo' stare in un try: e' anche il caso rappresentativo non
    preso, termina il programma con exit 1 e su stderr
 
-     time_mod_err:15: name already in context
+     time_mod_err:15: time: name already in context
 
 */
 
 import time
-import time                        // time_mod_err:15: name already in context
+import time                        // time_mod_err:15: time: name already in context

@@ -15,4 +15,4 @@ type array[int] int_a
 
 -- 2. nome gia' presente (B; da attivare commentando entrambe le righe del caso 1)
 -- var int int_a := 1
--- type int int_a                     // type_alias_err:18: name already in context
+-- type int int_a                     // type_alias_err:18: int_a: name already in context
