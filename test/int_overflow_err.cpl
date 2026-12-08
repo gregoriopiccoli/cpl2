@@ -1,0 +1,28 @@
+/*
+
+   Interi senza trabocco: casi che un try non prende (compile-only, verificati a mano).
+
+   Errori di compilazione (contati nel codice d'uscita):
+     ? 99999999999999999999
+       -> <src>:1:3: integer constant out of range: 99999999999999999999
+     var int x := 9223372036854775808
+       -> <src>:1:14: integer constant out of range: 9223372036854775808
+     ? 0 - 9223372036854775808   (meno binario)
+       -> <src>:1:7: integer constant out of range: 9223372036854775808
+     case 9223372036854775808     (case senza meno)
+       -> integer constant out of range: 9223372036854775808
+     case -99999999999999999999
+       -> integer constant out of range: 99999999999999999999
+
+   P-code scritto a mano con INT_CONST 99999999999999999999 (o 12x):
+     ./interpreter h.pcd   -> stderr: h.pcd has errors!   exit 1
+
+   Caso non catturato:
+     ./interpreter int_overflow_err
+     stderr: int_overflow_err:28: integer overflow
+     exit 1
+
+*/
+
+var int x := 9223372036854775807
+? x + 1

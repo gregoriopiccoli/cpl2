@@ -1,33 +1,32 @@
 2147483648 9223372032559808512 -2147483649
 9223372036854775807 -9223372036854775808
 5000000000
--9223372036854775808
--9223372036854775808
 9007199254740992.0
 abc abc bc
 -1 -1
 17:00:00 02:47:04.193
 2398377600
 315569519999999
-32: Chr: invalid code: 4294967361
-38: array: index 4294967296 out of range
-44: array: index -4294967296 out of range
-50: Insert: index out of range
-56: Remove: index out of range
-63: tuple: index 4294967296 out of range
-69: Left: count is negative
-75: AddDays: date out of range 0000-9999
-81: AddMonths: date out of range 0000-9999
-87: AddYears: date out of range 0000-9999
-93: AddDays: date out of range 0000-9999
-99: AddMonths: date out of range 0000-9999
-105: AddYears: date out of range 0000-9999
-111: AddHours: date out of range 0000-9999
-117: AddMinutes: date out of range 0000-9999
-123: AddSeconds: date out of range 0000-9999
-129: AddMilliseconds: date out of range 0000-9999
-135: MakeDate: invalid date: 4294969322-1-1
-141: MakeDate: invalid date: 2026-4294967297-1
-147: MakeDateTime: invalid date and time: 2026-1-4294967297 0:0:0.0
-153: MakeDateTime: invalid date and time: 2026-1-1 4294967306:0:0.0
-159: MakeClockTime: invalid time: 10:4294967296:0.0
+29: integer overflow
+35: Chr: invalid code: 4294967361
+41: array: index 4294967296 out of range
+47: array: index -4294967296 out of range
+53: Insert: index out of range
+59: Remove: index out of range
+66: tuple: index 4294967296 out of range
+72: Left: count is negative
+78: AddDays: date out of range 0000-9999
+84: AddMonths: date out of range 0000-9999
+90: AddYears: date out of range 0000-9999
+96: AddDays: date out of range 0000-9999
+102: AddMonths: date out of range 0000-9999
+108: AddYears: date out of range 0000-9999
+114: AddHours: date out of range 0000-9999
+120: AddMinutes: date out of range 0000-9999
+126: AddSeconds: date out of range 0000-9999
+132: AddMilliseconds: date out of range 0000-9999
+138: MakeDate: invalid date: 4294969322-1-1
+144: MakeDate: invalid date: 2026-4294967297-1
+150: MakeDateTime: invalid date and time: 2026-1-4294967297 0:0:0.0
+156: MakeDateTime: invalid date and time: 2026-1-1 4294967306:0:0.0
+162: MakeClockTime: invalid time: 10:4294967296:0.0

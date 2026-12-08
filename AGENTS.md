@@ -325,10 +325,26 @@ Debug switches in `interpreter.cpp`:
   closures, no func/proc/class declared inside a body): closures will have to copy the frame
   or take it out of the stack.
 - **`int` is a signed 64-bit integer** (change interi-64-bit): `intObj::value` is `int64_t`,
-  `-9223372036854775808..9223372036854775807`; there is no other integer type. `+ - *`, unary
-  minus and `INT_MIN / -1` wrap modulo 2^64, computed through `uint64_t` (no C++ undefined
-  behaviour); `INT_CONST` is read with `strtoll`, while the pcode's own `int` operand is only for
-  the trace. Built-in `int` parameters are `int64_t` (`BI_CTIPO_bi_int`/`bi_notint`) and each body
+  `-9223372036854775808..9223372036854775807`; there is no other integer type. **No wrap-around**
+  (change interi-senza-trabocco): `+ - *` between ints (`__builtin_*_overflow`), unary minus of
+  `INT_MIN` and `INT_MIN / -1`, `div -1` are the runtime error `integer overflow`
+  (`erroreTrabocco`, `noreturn`/`noinline`/`cold`, in `basetypes.cpp`); `INT_MIN mod -1` is `0`.
+  `FOR_NEXT` uses `plus`, so a `for` up to the maximum stops with `integer overflow` after its last
+  turn (reported on the `end` line, where `FOR_NEXT` is). Measured: `fib(22)` +1.565 `Ir` (start-up
+  only), an arithmetic loop +2 `Ir` per turn of ~7 operations, same wall-clock time. `INT_CONST` is
+  read with `strtoll`; `loadPcd` rejects an operand that is not a decimal integer fitting 64 bits
+  (`intConstValida`: `<file> has errors!`). The pcode's own `int` operand is only for the trace.
+  **Literals** are checked by the compiler on the text (`letteraleIntero` in `parser.c`):
+  beyond `9223372036854775807` it is `integer constant out of range: <literal>` (counted), except
+  `9223372036854775808` as the operand of unary minus, which compiles to `INT_CONST
+  -9223372036854775808` with no `UMINUS`: `emitIntConst` leaves it **pending**
+  (`parserState::intMinPendente`, buffer range, position), `emitMenoUnario` (action of `fact ::=
+  MINUS fact`) rewrites it with `emit_tronca` when it is the last pcode emitted, and `passaToken`
+  reports a pending one still there after the `Parse` call of a later token (lemon reduces `fact
+  ::= INT_CONST` as a shift-reduce, at the literal's own call: hence the token counter `nToken`).
+  So `-(9223372036854775808)` is accepted, `0 - 9223372036854775808` is not. `case_const` checks
+  in its own action (`emitCaseIntConst`, the minus is in the rule). A dedicated rule `fact ::= MINUS
+  INT_CONST` was tried: 32 reduce/reduce conflicts. Built-in `int` parameters are `int64_t` (`BI_CTIPO_bi_int`/`bi_notint`) and each body
   checks the range it needs **before** narrowing or computing (`indiceValido(int64_t)`, `Chr`,
   `MakeDate*` check month/day before `dateValidaYmd(int...)`, `Insert`/`Remove`; date/instant shifts
   go through `spostamentoAmmesso` with `LIM_GIORNI`/`LIM_MESI`/`LIM_ANNI`, because
@@ -339,7 +355,8 @@ Debug switches in `interpreter.cpp`:
   alignment), `fib(22)` 56.109.879 -> 56.196.819 `Ir` (+0.15%), an arithmetic loop +0.22%, same
   wall-clock time. On x86 before Ice Lake 64-bit `idiv` is slower: not measured. A float operand
   converts the int to `double`, which rounds beyond 2^53 (`9007199254740993 * 1.0` is
-  `9007199254740992.0`). Fixture: `test/int64.cpl`.
+  `9007199254740992.0`). Fixtures: `test/int64.cpl`, `test/int_overflow.cpl`,
+  `test/int_overflow_err.cpl`.
 - **Integers are created only with `nuovoInt(v)`** (`basetypes.h`, `always_inline`, `int64_t`): values
   from `INT_PICCOLO_MIN` to `INT_PICCOLO_MAX` (-1..20) come from the table `theInteriPiccoli`,
   filled once at start-up (static init in `basetypes.cpp`, before anything that may call
@@ -931,8 +948,8 @@ lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and 
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
 ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
 equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
-behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` wraps like
-unary minus (quotient `INT_MIN`, remainder `0`). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
+behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` is `integer
+overflow` like unary minus (remainder `0`; see "`int` is a signed 64-bit integer"). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
 assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,

@@ -50,6 +50,11 @@ void emit_rotate(int from, int mid){
 	free(tmp);
 }
 
+// tronca il buffer a pos (una posizione presa con emit_pos): toglie il p-code emesso dopo
+void emit_tronca(int pos){
+	if (pos>=0 && pos<=emit_len) emit_len=pos;
+}
+
 // scrive su emit_out quanto accumulato e svuota il buffer
 void emit_flush(void){
 	if (emit_len>0) fwrite(emit_buf,1,emit_len,emit_out);

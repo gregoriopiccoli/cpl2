@@ -9,14 +9,14 @@
 -5
 0
 -9223372036854775808
--9223372036854775808
--9223372036854775808
 0
 inf
 -inf
 inf
-31: integer division by zero
-37: integer division by zero
-43: integer division by zero
-49: integer division by zero
-55: integer division by zero
+28: integer overflow
+34: integer overflow
+41: integer division by zero
+47: integer division by zero
+53: integer division by zero
+59: integer division by zero
+65: integer division by zero

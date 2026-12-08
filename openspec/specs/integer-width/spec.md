@@ -1,8 +1,9 @@
 # integer-width Specification
 
 ## Purpose
-Definisce l'intero di cpl2: un solo tipo `int`, con segno a 64 bit, i suoi letterali, il
-comportamento fuori intervallo, i parametri interi dei built-in e la conversione verso float.
+Definisce l'intero di cpl2: un solo tipo `int`, con segno a 64 bit, i suoi letterali, i
+parametri interi dei built-in e la conversione verso float. Il comportamento fuori intervallo è in
+`integer-overflow`.
 
 ## Requirements
 
@@ -17,14 +18,6 @@ operazioni fra interi SHALL dare il risultato esatto quando sta in questo interv
 #### Scenario: gli estremi
 - **WHEN** un programma esegue `? 9223372036854775807` e `? -9223372036854775807 - 1`
 - **THEN** stampa `9223372036854775807` e `-9223372036854775808`
-
-### Requirement: Il giro a 64 bit è definito
-Finché il trabocco non è un errore (change `interi-senza-trabocco`), un risultato fuori intervallo
-SHALL fare il giro modulo 2^64, calcolato senza comportamento indefinito in C++.
-
-#### Scenario: massimo più uno
-- **WHEN** un programma esegue `var int x := 9223372036854775807` e `? x + 1`
-- **THEN** stampa `-9223372036854775808`
 
 ### Requirement: I letterali interi sono a 64 bit
 Un letterale intero fino a `9223372036854775807` SHALL compilare e caricarsi con il suo valore

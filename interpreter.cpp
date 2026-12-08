@@ -291,6 +291,14 @@ public:
 };
 
 // l'operando int del pcode serve solo alla traccia: il valore e' theValue, a 64 bit
+// l'operando di INT_CONST: un intero decimale con segno che sta in 64 bit, e nient'altro
+static bool intConstValida(const char* s){
+  errno=0;
+  char* fine=nullptr;
+  strtoll(s,&fine,10);
+  return errno==0 && fine!=s && *fine=='\0';
+}
+
 pcodeIntConst::pcodeIntConst(int64_t v):ipcode((int)v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
 
 pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new nomeParmObj(value)}{code=P_NAMEDPARM;}
@@ -1350,10 +1358,12 @@ int pcodeProgram::loadPcd(string fn){
 	  return 0;
 	}
 	pcd.getline(line,2000);
+	bool malformato=false;                                // un INT_CONST fuori da 64 bit (interi-senza-trabocco)
 	while (!pcd.eof() && code!=P_PCODEEND) {
       code=((unsigned char)line[0])-31;
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
+      if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       pcode* p=makePCode(code,line+1);
       prg.push_back(p);
       // gestione delle label
@@ -1364,7 +1374,7 @@ int pcodeProgram::loadPcd(string fn){
 	  pcd.getline(line,2000);
     }
     // un file con la sola intestazione non ha pcode: e' incompleto come uno senza PCODEEND
-    if (prg.empty() || prg.back()->getCode()!=P_PCODEEND || prg.back()->getIntValue()!=0){
+    if (malformato || prg.empty() || prg.back()->getCode()!=P_PCODEEND || prg.back()->getIntValue()!=0){
 	  release();                                          // distrugge i pcode letti: sblocca le loro costanti
 	  prg.push_back(new pcodePCodeEnd(0));
 	  cerr << fn << " has errors!" << endl;

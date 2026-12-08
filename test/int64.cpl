@@ -1,7 +1,7 @@
 /*
 
-   Interi a 64 bit (change interi-64-bit): estremi, letterali oltre i 32 bit, il giro (provvisorio,
-   finche' il trabocco non diventa un errore), la conversione verso float oltre 2^53, e i built-in
+   Interi a 64 bit (change interi-64-bit): estremi, letterali oltre i 32 bit, il trabocco (un
+   errore dalla change interi-senza-trabocco, prima faceva il giro: i casi sono in fondo), la conversione verso float oltre 2^53, e i built-in
    con un parametro int che ricevono un valore oltre i 32 bit senza troncarlo. L'atteso e' int64.out.
 
 */
@@ -11,10 +11,7 @@
 var int y := 5000000000
 ? y
 
--- il giro a 64 bit, definito
 var int x := 9223372036854775807
-? x + 1
-? -(x + 1)
 
 -- con un float l'intero diventa double: oltre 2^53 si arrotonda
 ? 9007199254740993 * 1.0
@@ -28,6 +25,12 @@ var int x := 9223372036854775807
 
 -- errori a runtime
 var array[int] a := [1]
+try
+  ? x + 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
 try
   ? Chr(4294967361)
   ? "NON FALLITO"

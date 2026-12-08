@@ -30,35 +30,46 @@ void intObj::reclaim(){
 
 void showIntCache(){cout << "intCache size:" << theIntRecycler.size() << " recycled:" << theIntRecycler.recycled << endl;}
 
+// un risultato intero fuori da 64 bit e' un errore runtime (change interi-senza-trabocco), come la
+// divisione per zero; fuori linea e fredda: il percorso normale resta l'operazione e un salto
+[[noreturn]] __attribute__((noinline,cold)) static void erroreTrabocco(){
+  throw domain_error("integer overflow");
+}
+
 obj* intObj::plus(const obj* o) const {
   if (!is_int(o)) return floatPlus(value,to_float(o,"integer + with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt((int64_t)((uint64_t)value+(uint64_t)oo->value));   // giro definito a 64 bit
+  int64_t r;
+  if (__builtin_add_overflow(value,oo->value,&r)) erroreTrabocco();
+  return nuovoInt(r);
 }
 
 obj* intObj::minus(const obj* o) const {
   if (!is_int(o)) return floatMinus(value,to_float(o,"integer - with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt((int64_t)((uint64_t)value-(uint64_t)oo->value));   // giro definito a 64 bit
+  int64_t r;
+  if (__builtin_sub_overflow(value,oo->value,&r)) erroreTrabocco();
+  return nuovoInt(r);
 }
 
 obj* intObj::uminus() const {
-  // negazione in aritmetica senza segno: -INT_MIN fa il giro senza comportamento indefinito
-  int64_t r=(int64_t)(0u-(uint64_t)value);
-  return nuovoInt(r);
+  if (value==INT64_MIN) erroreTrabocco();               // -INT_MIN non sta in 64 bit
+  return nuovoInt(-value);
 }
 
 obj* intObj::mult(const obj* o) const {
   if (!is_int(o)) return floatMult(value,to_float(o,"integer * with a non integer"));
   const intObj* oo=static_cast<const intObj*>(o);
-  return nuovoInt((int64_t)((uint64_t)value*(uint64_t)oo->value));   // giro definito a 64 bit
+  int64_t r;
+  if (__builtin_mul_overflow(value,oo->value,&r)) erroreTrabocco();
+  return nuovoInt(r);
 }
 
-// quoziente e resto fra interi: il divisore 0 e' un errore runtime; INT_MIN diviso -1 fa il giro
-// (quoziente INT_MIN, resto 0) come il meno unario, invece del comportamento indefinito del C++
+// quoziente e resto fra interi: il divisore 0 e' un errore runtime; INT_MIN diviso -1 trabocca
+// (il quoziente 2^63 non sta in 64 bit), il resto e' 0 (il risultato matematico)
 static inline int64_t quozienteIntero(int64_t a,int64_t b){
   if (b==0) throw domain_error("integer division by zero");
-  if (b==-1) return (int64_t)(0u-(uint64_t)a);
+  if (b==-1) {if (a==INT64_MIN) erroreTrabocco(); return -a;}
   return a/b;
 }
 

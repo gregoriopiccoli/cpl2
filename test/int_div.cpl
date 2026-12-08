@@ -1,7 +1,7 @@
 /*
 
    Divisione fra interi: /, div e mod con segni diversi (troncamento verso zero, come in C),
-   INT_MIN (a 64 bit) diviso -1 che fa il giro (quoziente INT_MIN, resto 0) e la divisione con un float,
+   INT_MIN (a 64 bit) diviso -1 (resto 0; il quoziente trabocca: in fondo, nei try) e la divisione con un float,
    che resta IEEE. La divisione intera per zero e' in fondo al file, nei try. L'atteso e' int_div.out.
 
 */
@@ -18,14 +18,24 @@
 ? 5 mod -1
 var int m := -9223372036854775807 - 1
 ? m
-? m / -1
-? m div -1
 ? m mod -1
 ? 1 / 0.0
 ? -1 / 0.0
 ? 1.0 / 0
 
 -- errori a runtime (prima in int_div_err.cpl)
+try
+  ? m / -1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? m div -1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
 var int z := 0
 try
   ? 1 / 0

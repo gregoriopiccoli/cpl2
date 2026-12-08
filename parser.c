@@ -535,6 +535,11 @@ typedef struct parserState {
 	int constRiga,constColonna,constByte; // l'ultimo CONST
 	int inConst;        // si sta leggendo la lista di una dichiarazione const
 	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
+	int nToken;         // token passati a lemon finora (passaToken)
+	int intRiga,intColonna,intByte; // l'ultimo INT_CONST letto
+	// il letterale 9223372036854775808 e' ammesso solo dopo il meno unario (interi-senza-trabocco):
+	// resta in sospeso dall'azione di fact ::= INT_CONST finche' MINUS fact non lo riscrive
+	int intMinPendente,intMinToken,intMinInizio,intMinFine,intMinRiga,intMinColonna,intMinByte;
 	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
 	int idPrecRiga,idPrecColonna,idPrecByte; // l'ID prima di quello (vedi ultimoId)
 	int varRiga,varColonna,varByte; // il nome di una var con inizializzazione (vedi varInitApri)
@@ -598,6 +603,9 @@ void initParserState(parserState* s){
 	s->thisRiga=s->thisColonna=s->thisByte=0;
 	s->constRiga=s->constColonna=s->constByte=0;
 	s->inConst=0;
+	s->nToken=0;
+	s->intRiga=s->intColonna=s->intByte=0;
+	s->intMinPendente=0;
 	s->fineThismodule=-1;
 	s->idRiga=s->idColonna=s->idByte=0;
 	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
@@ -1163,6 +1171,69 @@ void emitEnum(parserState* s,const char* nome,char* valori){
 	free(valori);
 	scopeDichiara(s,nome);
 	nomeCostante(s,nome);
+}
+
+// --- letterali interi (change interi-senza-trabocco): devono stare in un int a 64 bit.
+// Il confronto e' sul testo, senza zeri iniziali: 0 dentro, 1 il minimo cambiato di segno, 2 fuori
+#define INT_MASSIMO "9223372036854775807"
+#define INT_MINIMO_ASSOLUTO "9223372036854775808"
+static int letteraleIntero(const char* v){
+	size_t n;
+	int c;
+	while (v[0]=='0' && v[1]!='\0') v++;
+	n=strlen(v);
+	if (n<strlen(INT_MASSIMO)) return 0;
+	if (n>strlen(INT_MASSIMO)) return 2;
+	c=strcmp(v,INT_MASSIMO);
+	if (c<=0) return 0;
+	return strcmp(v,INT_MINIMO_ASSOLUTO)==0?1:2;
+}
+
+static void erroreLetterale(parserState* s,const char* v,int riga,int colonna,int byte){
+	diagPos(riga,colonna,"integer constant out of range: %s\n",v);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+static void intMinFuoriIntervallo(parserState* s){
+	s->intMinPendente=0;
+	erroreLetterale(s,INT_MINIMO_ASSOLUTO,s->intMinRiga,s->intMinColonna,s->intMinByte);
+}
+
+// fact ::= INT_CONST: un letterale oltre il massimo e' un errore, il minimo cambiato di segno
+// resta in sospeso (il p-code si emette comunque, per non sbilanciare la pila del parser)
+void emitIntConst(parserState* s,const char* v){
+	int k=letteraleIntero(v);
+	if (k==2) erroreLetterale(s,v,s->intRiga,s->intColonna,s->intByte);
+	if (k==1) {
+		s->intMinPendente=1;
+		s->intMinToken=s->nToken;
+		s->intMinRiga=s->intRiga;s->intMinColonna=s->intColonna;s->intMinByte=s->intByte;
+		s->intMinInizio=emit_pos();
+	}
+	emit_s(P_INT_CONST,v);
+	if (k==1) s->intMinFine=emit_pos();
+}
+
+// fact ::= MINUS fact: se il fact e' il letterale in sospeso, si riscrive come il minimo
+// (INT_CONST -9223372036854775808, senza UMINUS); altrimenti UMINUS
+void emitMenoUnario(parserState* s){
+	if (s->intMinPendente && s->intMinFine==emit_pos()) {
+		s->intMinPendente=0;
+		emit_tronca(s->intMinInizio);
+		emit_s(P_INT_CONST,"-" INT_MINIMO_ASSOLUTO);
+		return;
+	}
+	emit(P_UMINUS);
+}
+
+// case_const: il segno e' nella regola, quindi si controlla subito (meno: il minimo e' ammesso)
+void emitCaseIntConst(parserState* s,const char* v,int meno){
+	char n[64];
+	int k=letteraleIntero(v);
+	if (k==2 || (k==1 && !meno)) erroreLetterale(s,v,s->intRiga,s->intColonna,s->intByte);
+	snprintf(n,sizeof(n),"%s%s",meno?"-":"",v);
+	emit_s(P_INT_CONST,n);
 }
 
 // alias di tipo: il tipo e' gia' sullo stack (il nonterminale type l'ha emesso prima del nome),
@@ -1831,6 +1902,8 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
+	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
+	st->nToken++;
 	if (codice==TOK_ID) {
 		st->idPrecRiga=st->idRiga;st->idPrecColonna=st->idColonna;st->idPrecByte=st->idByte;
 		st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;
@@ -1843,6 +1916,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
 	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");
 	Parse(p,codice,testo,st);
+	if (st->intMinPendente && st->intMinToken!=st->nToken) intMinFuoriIntervallo(st);   // nessun meno unario lo ha preso
 	st->prec2=st->prec1;
 	st->prec1=codice;
 	strcpy(st->precTesto,questo);

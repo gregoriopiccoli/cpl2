@@ -310,9 +310,9 @@ case_else ::= .                                                   {emit(P_POP);}
 case_else ::= else_tok stm_list.                                  {bloccoChiudi(sState);}
 else_tok ::= ELSE EOL.                                            {emit(P_POP);bloccoApri(sState);}
 
-case_const ::= INT_CONST(value).                                  {emit_s(P_INT_CONST,value);dispose(&value);}
-case_const ::= MINUS INT_CONST(value).                            {char n[64];snprintf(n,sizeof(n),"-%s",value);emit_s(P_INT_CONST,n);dispose(&value);}
-case_const ::= PLUS INT_CONST(value).                             {emit_s(P_INT_CONST,value);dispose(&value);}
+case_const ::= INT_CONST(value).                                  {emitCaseIntConst(sState,value,0);dispose(&value);}
+case_const ::= MINUS INT_CONST(value).                            {emitCaseIntConst(sState,value,1);dispose(&value);}
+case_const ::= PLUS INT_CONST(value).                             {emitCaseIntConst(sState,value,0);dispose(&value);}
 case_const ::= STR_CONST(value).                                  {emit_s(P_STR_CONST,value);dispose(&value);}
 case_const ::= TRUE.                                              {emit(P_TRUE);}
 case_const ::= FALSE.                                             {emit(P_FALSE);}
@@ -473,10 +473,10 @@ mterm ::= mterm IDIV fact.                        {emit(P_IDIV);}
 // --- elementi base delle espressioni ---
 
 fact ::= NOT fact.                                {emit(P_NOT);} 
-fact ::= MINUS fact.                              {emit(P_UMINUS);} 
+fact ::= MINUS fact.                              {emitMenoUnario(sState);} 
 fact ::= PLUS fact.                               // + unario: convenzione della grammatica, nessun p-code e nessun controllo di tipo (a differenza di UMINUS)
 fact ::= iif_fact.
-fact ::= INT_CONST(value).                        {emit_s(P_INT_CONST,value);dispose(&value);}
+fact ::= INT_CONST(value).                        {emitIntConst(sState,value);dispose(&value);}
 fact ::= STR_CONST(value).                        {emit_s(P_STR_CONST,value);dispose(&value);}
 fact ::= FLOAT_CONST(value).                      {emit_s(P_FLOAT_CONST,value);dispose(&value);}
 fact ::= DATE_CONST(value).                       {emitDateConst(sState,value);dispose(&value);}

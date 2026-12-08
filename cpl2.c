@@ -4034,55 +4034,54 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 105: /* case_const ::= INT_CONST */
       case 107: /* case_const ::= PLUS INT_CONST */ yytestcase(yyruleno==107);
-      case 185: /* fact ::= INT_CONST */ yytestcase(yyruleno==185);
 #line 313 "cpl2.gram"
-{emit_s(P_INT_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4041 "cpl2.c"
+{emitCaseIntConst(sState,yymsp[0].minor.yy0,0);dispose(&yymsp[0].minor.yy0);}
+#line 4040 "cpl2.c"
         break;
       case 106: /* case_const ::= MINUS INT_CONST */
 #line 314 "cpl2.gram"
-{char n[64];snprintf(n,sizeof(n),"-%s",yymsp[0].minor.yy0);emit_s(P_INT_CONST,n);dispose(&yymsp[0].minor.yy0);}
-#line 4046 "cpl2.c"
+{emitCaseIntConst(sState,yymsp[0].minor.yy0,1);dispose(&yymsp[0].minor.yy0);}
+#line 4045 "cpl2.c"
         break;
       case 108: /* case_const ::= STR_CONST */
       case 186: /* fact ::= STR_CONST */ yytestcase(yyruleno==186);
 #line 316 "cpl2.gram"
 {emit_s(P_STR_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4052 "cpl2.c"
+#line 4051 "cpl2.c"
         break;
       case 109: /* case_const ::= TRUE */
       case 189: /* fact ::= TRUE */ yytestcase(yyruleno==189);
 #line 317 "cpl2.gram"
 {emit(P_TRUE);}
-#line 4058 "cpl2.c"
+#line 4057 "cpl2.c"
         break;
       case 110: /* case_const ::= FALSE */
       case 190: /* fact ::= FALSE */ yytestcase(yyruleno==190);
 #line 318 "cpl2.gram"
 {emit(P_FALSE);}
-#line 4064 "cpl2.c"
+#line 4063 "cpl2.c"
         break;
       case 111: /* case_const ::= NIL */
       case 191: /* fact ::= NIL */ yytestcase(yyruleno==191);
 #line 319 "cpl2.gram"
 {emit(P_NIL);}
-#line 4070 "cpl2.c"
+#line 4069 "cpl2.c"
         break;
       case 113: /* foreach_stm ::= foreach_head stm_list END */
 #line 332 "cpl2.gram"
 {bloccoChiudi(sState);emit_i(P_GOTO,yymsp[-2].minor.yy319.start);emit_i(P_LABEL,yymsp[-2].minor.yy319.last);emit(P_POP);}
-#line 4075 "cpl2.c"
+#line 4074 "cpl2.c"
         break;
       case 114: /* foreach_head ::= foreach_src EOL */
 #line 333 "cpl2.gram"
 {yylhsminor.yy319=yymsp[-1].minor.yy319;bloccoApri(sState);}
-#line 4080 "cpl2.c"
+#line 4079 "cpl2.c"
   yymsp[-1].minor.yy319 = yylhsminor.yy319;
         break;
       case 115: /* foreach_head ::= foreach_src WITH expr EOL */
 #line 334 "cpl2.gram"
 {yylhsminor.yy319=yymsp[-3].minor.yy319;emit_i(P_IF_FALSE,yylhsminor.yy319.start);bloccoApri(sState);}
-#line 4086 "cpl2.c"
+#line 4085 "cpl2.c"
   yymsp[-3].minor.yy319 = yylhsminor.yy319;
         break;
       case 116: /* foreach_src ::= foreach_in expr */
@@ -4090,396 +4089,401 @@ static YYACTIONTYPE yy_reduce(
       case 254: /* dcompr_src ::= dcompr_in expr */ yytestcase(yyruleno==254);
 #line 335 "cpl2.gram"
 {yylhsminor.yy319=yymsp[-1].minor.yy319;foreachTesta(&yylhsminor.yy319,sState);}
-#line 4094 "cpl2.c"
+#line 4093 "cpl2.c"
   yymsp[-1].minor.yy319 = yylhsminor.yy319;
         break;
       case 117: /* foreach_in ::= FOR EACH ID IN */
 #line 336 "cpl2.gram"
 {controllaForeach(sState,yymsp[-1].minor.yy0,NULL);yymsp[-3].minor.yy319.name=yymsp[-1].minor.yy0;yymsp[-3].minor.yy319.key=NULL;yymsp[-3].minor.yy319.n=1;}
-#line 4100 "cpl2.c"
+#line 4099 "cpl2.c"
         break;
       case 118: /* foreach_in ::= FOR EACH ID COMMA ID IN */
 #line 337 "cpl2.gram"
 {controllaForeach(sState,yymsp[-3].minor.yy0,yymsp[-1].minor.yy0);yymsp[-5].minor.yy319.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy319.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy319.n=1;}
-#line 4105 "cpl2.c"
+#line 4104 "cpl2.c"
         break;
       case 119: /* while_stm ::= while_expr stm_list END */
 #line 344 "cpl2.gram"
 {bloccoChiudi(sState);emit_i(P_GOTO,yymsp[-2].minor.yy312.start); emit_i(P_LABEL,yymsp[-2].minor.yy312.last);}
-#line 4110 "cpl2.c"
+#line 4109 "cpl2.c"
         break;
       case 120: /* while_expr ::= while_tok expr EOL */
 #line 345 "cpl2.gram"
 {yylhsminor.yy312.start=yymsp[-2].minor.yy436;yylhsminor.yy312.last=sState->labelCnt++;emit_i(P_IF_FALSE,yylhsminor.yy312.last);bloccoApri(sState);}
-#line 4115 "cpl2.c"
+#line 4114 "cpl2.c"
   yymsp[-2].minor.yy312 = yylhsminor.yy312;
         break;
       case 121: /* while_tok ::= WHILE */
 #line 346 "cpl2.gram"
 {yymsp[0].minor.yy436=sState->labelCnt++;emit_i(P_LABEL,yymsp[0].minor.yy436);}
-#line 4121 "cpl2.c"
+#line 4120 "cpl2.c"
         break;
       case 122: /* repeat_stm ::= repeat_tok stm_list UNTIL expr */
 #line 352 "cpl2.gram"
 {bloccoChiudi(sState);emit_i(P_IF_FALSE,yymsp[-3].minor.yy436);}
-#line 4126 "cpl2.c"
+#line 4125 "cpl2.c"
         break;
       case 123: /* repeat_tok ::= REPEAT */
 #line 353 "cpl2.gram"
 {yymsp[0].minor.yy436=sState->labelCnt++;emit_i(P_LABEL,yymsp[0].minor.yy436);bloccoApri(sState);}
-#line 4131 "cpl2.c"
+#line 4130 "cpl2.c"
         break;
       case 124: /* try_catch_stm ::= try_corpo catch_list finally_part END */
 #line 359 "cpl2.gram"
 {tryChiudi(sState);}
-#line 4136 "cpl2.c"
+#line 4135 "cpl2.c"
         break;
       case 125: /* try_corpo ::= trystart stm_list */
 #line 361 "cpl2.gram"
 {bloccoChiudi(sState);tryFineCorpo(sState);}
-#line 4141 "cpl2.c"
+#line 4140 "cpl2.c"
         break;
       case 126: /* trystart ::= TRY EOL */
 #line 362 "cpl2.gram"
 {tryApri(sState);bloccoApri(sState);}
-#line 4146 "cpl2.c"
+#line 4145 "cpl2.c"
         break;
       case 127: /* catch_catch ::= catch_apri stm_list */
 #line 365 "cpl2.gram"
 {bloccoChiudi(sState);catchChiudi(sState);}
-#line 4151 "cpl2.c"
+#line 4150 "cpl2.c"
         break;
       case 128: /* catch_apri ::= CATCH LPAR type ID RPAR EOL */
 #line 366 "cpl2.gram"
 {catchApri(sState,yymsp[-2].minor.yy0);dispose(&yymsp[-2].minor.yy0);}
-#line 4156 "cpl2.c"
+#line 4155 "cpl2.c"
         break;
       case 129: /* finally_part ::= */
 #line 367 "cpl2.gram"
 {finallyApri(sState,0);}
-#line 4161 "cpl2.c"
+#line 4160 "cpl2.c"
         break;
       case 131: /* finally_apri ::= FINALLY EOL */
 #line 369 "cpl2.gram"
 {finallyApri(sState,1);bloccoApri(sState);}
-#line 4166 "cpl2.c"
+#line 4165 "cpl2.c"
         break;
       case 132: /* raise_stm ::= RAISE */
 #line 371 "cpl2.gram"
 {raiseNudo(sState);}
-#line 4171 "cpl2.c"
+#line 4170 "cpl2.c"
         break;
       case 133: /* raise_stm ::= RAISE LPAR expr RPAR */
 #line 372 "cpl2.gram"
 {emit_i(P_RAISE,1);}
-#line 4176 "cpl2.c"
+#line 4175 "cpl2.c"
         break;
       case 134: /* raise_stm ::= RAISE LPAR expr COMMA expr RPAR */
 #line 373 "cpl2.gram"
 {emit_i(P_RAISE,2);}
-#line 4181 "cpl2.c"
+#line 4180 "cpl2.c"
         break;
       case 135: /* print_stm ::= QUESTIONMARK print_list */
 #line 377 "cpl2.gram"
 {emit_i(P_PRINT,yymsp[0].minor.yy436);}
-#line 4186 "cpl2.c"
+#line 4185 "cpl2.c"
         break;
       case 138: /* pre_stm ::= PRE expr */
 #line 384 "cpl2.gram"
 {emit_i(P_PRE,1);}
-#line 4191 "cpl2.c"
+#line 4190 "cpl2.c"
         break;
       case 139: /* pre_stm ::= PRE expr COLON expr */
 #line 385 "cpl2.gram"
 {emit_i(P_PRE,2);}
-#line 4196 "cpl2.c"
+#line 4195 "cpl2.c"
         break;
       case 140: /* post_stm ::= post_apri expr */
 #line 387 "cpl2.gram"
 {postChiudi(sState,1);}
-#line 4201 "cpl2.c"
+#line 4200 "cpl2.c"
         break;
       case 141: /* post_stm ::= post_apri expr COLON expr */
 #line 388 "cpl2.gram"
 {postChiudi(sState,2);}
-#line 4206 "cpl2.c"
+#line 4205 "cpl2.c"
         break;
       case 142: /* post_apri ::= POST */
 #line 389 "cpl2.gram"
 {postApri(sState);}
-#line 4211 "cpl2.c"
+#line 4210 "cpl2.c"
         break;
       case 143: /* assert_stm ::= ASSERT expr */
 #line 390 "cpl2.gram"
 {emit_i(P_ASSERT,1);}
-#line 4216 "cpl2.c"
+#line 4215 "cpl2.c"
         break;
       case 144: /* assert_stm ::= ASSERT expr COLON expr */
 #line 391 "cpl2.gram"
 {emit_i(P_ASSERT,2);}
-#line 4221 "cpl2.c"
+#line 4220 "cpl2.c"
         break;
       case 145: /* invariant_stm ::= INVARIANT expr */
 #line 392 "cpl2.gram"
 {emit_s(P_COMMENT,"da fare invariant ...");}
-#line 4226 "cpl2.c"
+#line 4225 "cpl2.c"
         break;
       case 146: /* assume_stm ::= ASSUME expr */
 #line 393 "cpl2.gram"
 {emit_i(P_ASSUME,1);}
-#line 4231 "cpl2.c"
+#line 4230 "cpl2.c"
         break;
       case 147: /* assume_stm ::= ASSUME expr COLON expr */
 #line 394 "cpl2.gram"
 {emit_i(P_ASSUME,2);}
-#line 4236 "cpl2.c"
+#line 4235 "cpl2.c"
         break;
       case 148: /* aexpr ::= assegna_id expr */
 #line 401 "cpl2.gram"
 {emitStoreNome(sState,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
-#line 4241 "cpl2.c"
+#line 4240 "cpl2.c"
         break;
       case 149: /* aexpr ::= RESULT ASSIGN expr */
 #line 402 "cpl2.gram"
 {emit(P_STORE_RESULT);}
-#line 4246 "cpl2.c"
+#line 4245 "cpl2.c"
         break;
       case 150: /* aexpr ::= assegna_x expr */
 #line 403 "cpl2.gram"
 {emit_s(P_STOREX,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
-#line 4251 "cpl2.c"
+#line 4250 "cpl2.c"
         break;
       case 151: /* aexpr ::= ref LSQ expr RSQ ASSIGN expr */
 #line 404 "cpl2.gram"
 {emit(P_STORESLICE);}
-#line 4256 "cpl2.c"
+#line 4255 "cpl2.c"
         break;
       case 152: /* assegna_id ::= ID ASSIGN */
 #line 409 "cpl2.gram"
 {controllaAssegnabileId(sState,yymsp[-1].minor.yy0,0);yylhsminor.yy0=yymsp[-1].minor.yy0;}
-#line 4261 "cpl2.c"
+#line 4260 "cpl2.c"
   yymsp[-1].minor.yy0 = yylhsminor.yy0;
         break;
       case 153: /* assegna_x ::= ref DOT ID ASSIGN */
 #line 410 "cpl2.gram"
 {controllaStoreX(sState,yymsp[-1].minor.yy0);yymsp[-3].minor.yy0=yymsp[-1].minor.yy0;}
-#line 4267 "cpl2.c"
+#line 4266 "cpl2.c"
         break;
       case 154: /* lexpr ::= implies_short */
       case 155: /* oexpr ::= or_short */ yytestcase(yyruleno==155);
       case 156: /* lexpra ::= and_short */ yytestcase(yyruleno==156);
 #line 415 "cpl2.gram"
 {emit_i(P_LABEL,yymsp[0].minor.yy436);}
-#line 4274 "cpl2.c"
+#line 4273 "cpl2.c"
         break;
       case 157: /* implies_short ::= implies_short1 lexpr */
       case 159: /* or_short ::= or_short_or1 lexpra */ yytestcase(yyruleno==159);
       case 161: /* or_short ::= or_short_or2 lexpra */ yytestcase(yyruleno==161);
 #line 435 "cpl2.gram"
 {yylhsminor.yy436=yymsp[-1].minor.yy436;}
-#line 4281 "cpl2.c"
+#line 4280 "cpl2.c"
   yymsp[-1].minor.yy436 = yylhsminor.yy436;
         break;
       case 158: /* implies_short1 ::= oexpr IMPLIES */
 #line 436 "cpl2.gram"
 {yymsp[-1].minor.yy436 = sState->labelCnt++;emit(P_NOT);emit_i(P_IF_OR,yymsp[-1].minor.yy436);}
-#line 4287 "cpl2.c"
+#line 4286 "cpl2.c"
         break;
       case 160: /* or_short_or1 ::= lexpra OR */
 #line 439 "cpl2.gram"
 {yymsp[-1].minor.yy436 = sState->labelCnt++;emit_i(P_IF_OR,yymsp[-1].minor.yy436);}
-#line 4292 "cpl2.c"
+#line 4291 "cpl2.c"
         break;
       case 162: /* or_short_or2 ::= or_short OR */
 #line 441 "cpl2.gram"
 {yylhsminor.yy436 = yymsp[-1].minor.yy436;emit_i(P_IF_OR,yylhsminor.yy436);}
-#line 4297 "cpl2.c"
+#line 4296 "cpl2.c"
   yymsp[-1].minor.yy436 = yylhsminor.yy436;
         break;
       case 163: /* and_short ::= and_short_and1 rexpr */
       case 165: /* and_short ::= and_short_and2 rexpr */ yytestcase(yyruleno==165);
 #line 443 "cpl2.gram"
 {yylhsminor.yy436 = yymsp[-1].minor.yy436;}
-#line 4304 "cpl2.c"
+#line 4303 "cpl2.c"
   yymsp[-1].minor.yy436 = yylhsminor.yy436;
         break;
       case 164: /* and_short_and1 ::= rexpr AND */
 #line 444 "cpl2.gram"
 {yymsp[-1].minor.yy436 = sState->labelCnt++;emit_i(P_IF_AND,yymsp[-1].minor.yy436);}
-#line 4310 "cpl2.c"
+#line 4309 "cpl2.c"
         break;
       case 166: /* and_short_and2 ::= and_short AND */
 #line 446 "cpl2.gram"
 {yylhsminor.yy436 = yymsp[-1].minor.yy436;emit_i(P_IF_AND,yylhsminor.yy436);}
-#line 4315 "cpl2.c"
+#line 4314 "cpl2.c"
   yymsp[-1].minor.yy436 = yylhsminor.yy436;
         break;
       case 167: /* rexpr ::= term LT term */
 #line 451 "cpl2.gram"
 {emit(P_LT);}
-#line 4321 "cpl2.c"
+#line 4320 "cpl2.c"
         break;
       case 168: /* rexpr ::= term LE term */
 #line 452 "cpl2.gram"
 {emit(P_LE);}
-#line 4326 "cpl2.c"
+#line 4325 "cpl2.c"
         break;
       case 169: /* rexpr ::= term EQ term */
 #line 453 "cpl2.gram"
 {emit(P_EQ);}
-#line 4331 "cpl2.c"
+#line 4330 "cpl2.c"
         break;
       case 170: /* rexpr ::= term GE term */
 #line 454 "cpl2.gram"
 {emit(P_GE);}
-#line 4336 "cpl2.c"
+#line 4335 "cpl2.c"
         break;
       case 171: /* rexpr ::= term GT term */
 #line 455 "cpl2.gram"
 {emit(P_GT);}
-#line 4341 "cpl2.c"
+#line 4340 "cpl2.c"
         break;
       case 172: /* rexpr ::= term NE term */
 #line 456 "cpl2.gram"
 {emit(P_NE);}
-#line 4346 "cpl2.c"
+#line 4345 "cpl2.c"
         break;
       case 173: /* rexpr ::= term LT term LT term */
 #line 457 "cpl2.gram"
 {emit(P_LT_LT);}
-#line 4351 "cpl2.c"
+#line 4350 "cpl2.c"
         break;
       case 174: /* rexpr ::= term LE term LE term */
 #line 458 "cpl2.gram"
 {emit(P_LE_LE);}
-#line 4356 "cpl2.c"
+#line 4355 "cpl2.c"
         break;
       case 175: /* rexpr ::= term LT term LE term */
 #line 459 "cpl2.gram"
 {emit(P_LT_LE);}
-#line 4361 "cpl2.c"
+#line 4360 "cpl2.c"
         break;
       case 176: /* rexpr ::= term LE term LT term */
 #line 460 "cpl2.gram"
 {emit(P_LE_LT);}
-#line 4366 "cpl2.c"
+#line 4365 "cpl2.c"
         break;
       case 177: /* term ::= term PLUS mterm */
 #line 464 "cpl2.gram"
 {emit(P_PLUS);}
-#line 4371 "cpl2.c"
+#line 4370 "cpl2.c"
         break;
       case 178: /* term ::= term MINUS mterm */
 #line 465 "cpl2.gram"
 {emit(P_MINUS);}
-#line 4376 "cpl2.c"
+#line 4375 "cpl2.c"
         break;
       case 179: /* mterm ::= mterm MULT fact */
 #line 468 "cpl2.gram"
 {emit(P_MULT);}
-#line 4381 "cpl2.c"
+#line 4380 "cpl2.c"
         break;
       case 180: /* mterm ::= mterm DIV fact */
 #line 469 "cpl2.gram"
 {emit(P_DIV);}
-#line 4386 "cpl2.c"
+#line 4385 "cpl2.c"
         break;
       case 181: /* mterm ::= mterm MOD fact */
 #line 470 "cpl2.gram"
 {emit(P_MOD);}
-#line 4391 "cpl2.c"
+#line 4390 "cpl2.c"
         break;
       case 182: /* mterm ::= mterm IDIV fact */
 #line 471 "cpl2.gram"
 {emit(P_IDIV);}
-#line 4396 "cpl2.c"
+#line 4395 "cpl2.c"
         break;
       case 183: /* fact ::= NOT fact */
 #line 475 "cpl2.gram"
 {emit(P_NOT);}
-#line 4401 "cpl2.c"
+#line 4400 "cpl2.c"
         break;
       case 184: /* fact ::= MINUS fact */
 #line 476 "cpl2.gram"
-{emit(P_UMINUS);}
-#line 4406 "cpl2.c"
+{emitMenoUnario(sState);}
+#line 4405 "cpl2.c"
+        break;
+      case 185: /* fact ::= INT_CONST */
+#line 479 "cpl2.gram"
+{emitIntConst(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
+#line 4410 "cpl2.c"
         break;
       case 187: /* fact ::= FLOAT_CONST */
 #line 481 "cpl2.gram"
 {emit_s(P_FLOAT_CONST,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4411 "cpl2.c"
+#line 4415 "cpl2.c"
         break;
       case 188: /* fact ::= DATE_CONST */
 #line 482 "cpl2.gram"
 {emitDateConst(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4416 "cpl2.c"
+#line 4420 "cpl2.c"
         break;
       case 192: /* fact ::= IS LPAR expr COMMA type RPAR */
       case 193: /* fact ::= LPAR expr IS type RPAR */ yytestcase(yyruleno==193);
 #line 493 "cpl2.gram"
 {emit(P_IS);}
-#line 4422 "cpl2.c"
+#line 4426 "cpl2.c"
         break;
       case 194: /* fact ::= MINUS QUESTIONMARK STR_CONST */
 #line 497 "cpl2.gram"
 {emit_s(P_TODO,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4427 "cpl2.c"
+#line 4431 "cpl2.c"
         break;
       case 196: /* iif_test ::= IIF LPAR expr COMMA */
 #line 502 "cpl2.gram"
 {yymsp[-3].minor.yy436=sState->labelCnt++;emit_i(P_IF_FALSE,yymsp[-3].minor.yy436);}
-#line 4432 "cpl2.c"
+#line 4436 "cpl2.c"
         break;
       case 197: /* iif_then ::= iif_test expr COMMA */
 #line 503 "cpl2.gram"
 {yylhsminor.yy436=sState->labelCnt++;emit_i(P_GOTO,yylhsminor.yy436);emit_i(P_LABEL,yymsp[-2].minor.yy436);}
-#line 4437 "cpl2.c"
+#line 4441 "cpl2.c"
   yymsp[-2].minor.yy436 = yylhsminor.yy436;
         break;
       case 199: /* ref ::= RESULT */
 #line 508 "cpl2.gram"
 {emit(P_LOAD_RESULT);}
-#line 4443 "cpl2.c"
+#line 4447 "cpl2.c"
         break;
       case 200: /* ref ::= OLD DOT ID */
 #line 509 "cpl2.gram"
 {emitOld(sState,yymsp[0].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4448 "cpl2.c"
+#line 4452 "cpl2.c"
         break;
       case 201: /* ref ::= INHERITED */
 #line 510 "cpl2.gram"
 {emit(P_LOAD_INHERITED);}
-#line 4453 "cpl2.c"
+#line 4457 "cpl2.c"
         break;
       case 202: /* ref ::= THISMODULE */
 #line 511 "cpl2.gram"
 {emit(P_THISMODULE);sState->fineThismodule=emit_pos();}
-#line 4458 "cpl2.c"
+#line 4462 "cpl2.c"
         break;
       case 203: /* ref ::= BUILTIN */
 #line 512 "cpl2.gram"
 {emit(P_BUILTIN_MOD);}
-#line 4463 "cpl2.c"
+#line 4467 "cpl2.c"
         break;
       case 204: /* ref ::= THIS */
 #line 513 "cpl2.gram"
 {emitThis(sState);}
-#line 4468 "cpl2.c"
+#line 4472 "cpl2.c"
         break;
       case 205: /* ref ::= STR_CONST DOT ID */
 #line 515 "cpl2.gram"
 {emit_s(P_STR_CONST,yymsp[-2].minor.yy0);emit_s(P_LOADX,yymsp[0].minor.yy0);dispose(&yymsp[-2].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4473 "cpl2.c"
+#line 4477 "cpl2.c"
         break;
       case 210: /* ref ::= DATE_CONST DOT ID */
 #line 520 "cpl2.gram"
 {emitDateConst(sState,yymsp[-2].minor.yy0);emit_s(P_LOADX,yymsp[0].minor.yy0);dispose(&yymsp[-2].minor.yy0);dispose(&yymsp[0].minor.yy0);}
-#line 4478 "cpl2.c"
+#line 4482 "cpl2.c"
         break;
       case 212: /* ref ::= STR_CONST DOT DICTNOMI */
 #line 523 "cpl2.gram"
 {emit_s(P_STR_CONST,yymsp[-2].minor.yy0);emit(P_NOMI);dispose(&yymsp[-2].minor.yy0);}
-#line 4483 "cpl2.c"
+#line 4487 "cpl2.c"
         break;
       case 213: /* ref ::= LPAR expr RPAR DOT DICTNOMI */
       case 214: /* ref ::= array_const DOT DICTNOMI */ yytestcase(yyruleno==214);
@@ -4488,50 +4492,50 @@ static YYACTIONTYPE yy_reduce(
       case 218: /* ref ::= ref DOT DICTNOMI */ yytestcase(yyruleno==218);
 #line 524 "cpl2.gram"
 {emit(P_NOMI);}
-#line 4492 "cpl2.c"
+#line 4496 "cpl2.c"
         break;
       case 217: /* ref ::= DATE_CONST DOT DICTNOMI */
 #line 528 "cpl2.gram"
 {emitDateConst(sState,yymsp[-2].minor.yy0);emit(P_NOMI);dispose(&yymsp[-2].minor.yy0);}
-#line 4497 "cpl2.c"
+#line 4501 "cpl2.c"
         break;
       case 219: /* ref ::= ref LSQ expr RSQ */
 #line 530 "cpl2.gram"
 {emit(P_SLICE);}
-#line 4502 "cpl2.c"
+#line 4506 "cpl2.c"
         break;
       case 220: /* ref ::= ref LPAR par_list RPAR */
       case 236: /* fact ::= ctor_array LPAR array_list RPAR */ yytestcase(yyruleno==236);
 #line 531 "cpl2.gram"
 {emit_i(P_CALL,yymsp[-1].minor.yy436);}
-#line 4508 "cpl2.c"
+#line 4512 "cpl2.c"
         break;
       case 221: /* par_list ::= */
 #line 535 "cpl2.gram"
 {yymsp[1].minor.yy436=0;}
-#line 4513 "cpl2.c"
+#line 4517 "cpl2.c"
         break;
       case 222: /* par_list ::= par_expr */
 #line 536 "cpl2.gram"
 {yylhsminor.yy436=yymsp[0].minor.yy436;}
-#line 4518 "cpl2.c"
+#line 4522 "cpl2.c"
   yymsp[0].minor.yy436 = yylhsminor.yy436;
         break;
       case 223: /* par_list ::= par_list COMMA par_expr */
 #line 539 "cpl2.gram"
 {yylhsminor.yy436=((yymsp[-2].minor.yy436/1000000)|(yymsp[0].minor.yy436/1000000))*1000000+yymsp[-2].minor.yy436%1000000+yymsp[0].minor.yy436%1000000;}
-#line 4524 "cpl2.c"
+#line 4528 "cpl2.c"
   yymsp[-2].minor.yy436 = yylhsminor.yy436;
         break;
       case 224: /* par_expr ::= par_expr_named lexpr */
 #line 540 "cpl2.gram"
 {yymsp[-1].minor.yy436=1000002;}
-#line 4530 "cpl2.c"
+#line 4534 "cpl2.c"
         break;
       case 225: /* par_expr_named ::= ID ASSIGN */
 #line 541 "cpl2.gram"
 {emit_s(P_NAMEDPARM,yymsp[-1].minor.yy0);dispose(&yymsp[-1].minor.yy0);}
-#line 4535 "cpl2.c"
+#line 4539 "cpl2.c"
         break;
       case 226: /* par_expr ::= lexpr */
       case 234: /* array_list ::= expr */ yytestcase(yyruleno==234);
@@ -4539,120 +4543,120 @@ static YYACTIONTYPE yy_reduce(
       case 260: /* tuple_list ::= expr */ yytestcase(yyruleno==260);
 #line 542 "cpl2.gram"
 {yymsp[0].minor.yy436=1;}
-#line 4543 "cpl2.c"
+#line 4547 "cpl2.c"
         break;
       case 227: /* par_expr ::= lexpr NOT */
 #line 544 "cpl2.gram"
 {emit(P_RIBALTA);yymsp[-1].minor.yy436=3000001;}
-#line 4548 "cpl2.c"
+#line 4552 "cpl2.c"
         break;
       case 228: /* par_expr ::= AT ID */
 #line 547 "cpl2.gram"
 {controllaAssegnabileId(sState,yymsp[0].minor.yy0,1);emit_s(P_LOADREF,nomeRisolto(sState,yymsp[0].minor.yy0));dispose(&yymsp[0].minor.yy0);yymsp[-1].minor.yy436=1000001;}
-#line 4553 "cpl2.c"
+#line 4557 "cpl2.c"
         break;
       case 229: /* par_expr ::= par_expr_named AT ID */
 #line 548 "cpl2.gram"
 {controllaAssegnabileId(sState,yymsp[0].minor.yy0,1);emit_s(P_LOADREF,nomeRisolto(sState,yymsp[0].minor.yy0));dispose(&yymsp[0].minor.yy0);yymsp[-2].minor.yy436=1000002;}
-#line 4558 "cpl2.c"
+#line 4562 "cpl2.c"
         break;
       case 230: /* lsq ::= LSQ */
       case 246: /* lbr ::= LBR */ yytestcase(yyruleno==246);
 #line 555 "cpl2.gram"
 {yymsp[0].minor.yy436=emit_pos();}
-#line 4564 "cpl2.c"
+#line 4568 "cpl2.c"
         break;
       case 231: /* array_const ::= lsq RSQ */
 #line 557 "cpl2.gram"
 {emit_i(P_ARRAY,0);}
-#line 4569 "cpl2.c"
+#line 4573 "cpl2.c"
         break;
       case 232: /* array_const ::= lsq array_list RSQ */
 #line 558 "cpl2.gram"
 {emit_i(P_ARRAY,yymsp[-1].minor.yy436);}
-#line 4574 "cpl2.c"
+#line 4578 "cpl2.c"
         break;
       case 233: /* array_list ::= array_list COMMA expr */
       case 250: /* dict_list ::= dict_list COMMA dict_list_elem */ yytestcase(yyruleno==250);
       case 259: /* tuple_list ::= tuple_list COMMA expr */ yytestcase(yyruleno==259);
 #line 559 "cpl2.gram"
 {yylhsminor.yy436=yymsp[-2].minor.yy436+1;}
-#line 4581 "cpl2.c"
+#line 4585 "cpl2.c"
   yymsp[-2].minor.yy436 = yylhsminor.yy436;
         break;
       case 235: /* fact ::= ctor_array LPAR RPAR */
       case 237: /* fact ::= ctor_dict LPAR RPAR */ yytestcase(yyruleno==237);
 #line 567 "cpl2.gram"
 {emit_i(P_CALL,0);}
-#line 4588 "cpl2.c"
+#line 4592 "cpl2.c"
         break;
       case 238: /* fact ::= ctor_dict LPAR dict_list RPAR */
 #line 570 "cpl2.gram"
 {emit_i(P_CALL,2*yymsp[-1].minor.yy436);}
-#line 4593 "cpl2.c"
+#line 4597 "cpl2.c"
         break;
       case 241: /* array_compr ::= lsq expr compr_head RSQ */
 #line 581 "cpl2.gram"
 {emit_rotate(yymsp[-3].minor.yy436,yymsp[-1].minor.yy319.mark);emit(P_COMPR_APPEND);
                                                    emit_i(P_GOTO,yymsp[-1].minor.yy319.start);emit_i(P_LABEL,yymsp[-1].minor.yy319.last);emit(P_POP);}
-#line 4599 "cpl2.c"
+#line 4603 "cpl2.c"
         break;
       case 242: /* compr_head ::= compr_src */
       case 252: /* dcompr_head ::= dcompr_src */ yytestcase(yyruleno==252);
 #line 583 "cpl2.gram"
 {yylhsminor.yy319=yymsp[0].minor.yy319;}
-#line 4605 "cpl2.c"
+#line 4609 "cpl2.c"
   yymsp[0].minor.yy319 = yylhsminor.yy319;
         break;
       case 243: /* compr_head ::= compr_src WITH expr */
       case 253: /* dcompr_head ::= dcompr_src WITH expr */ yytestcase(yyruleno==253);
 #line 584 "cpl2.gram"
 {yylhsminor.yy319=yymsp[-2].minor.yy319;emit_i(P_IF_FALSE,yylhsminor.yy319.start);}
-#line 4612 "cpl2.c"
+#line 4616 "cpl2.c"
   yymsp[-2].minor.yy319 = yylhsminor.yy319;
         break;
       case 245: /* compr_in ::= foreach_in */
 #line 586 "cpl2.gram"
 {yylhsminor.yy319=yymsp[0].minor.yy319;yylhsminor.yy319.mark=emit_pos();emit_i(P_ARRAY,0);}
-#line 4618 "cpl2.c"
+#line 4622 "cpl2.c"
   yymsp[0].minor.yy319 = yylhsminor.yy319;
         break;
       case 247: /* dict_const ::= lbr RBR */
 #line 592 "cpl2.gram"
 {emit_i(P_DICT,0);}
-#line 4624 "cpl2.c"
+#line 4628 "cpl2.c"
         break;
       case 248: /* dict_const ::= lbr dict_list RBR */
 #line 593 "cpl2.gram"
 {emit_i(P_DICT,yymsp[-1].minor.yy436);}
-#line 4629 "cpl2.c"
+#line 4633 "cpl2.c"
         break;
       case 251: /* dict_compr ::= lbr expr COLON expr dcompr_head RBR */
 #line 611 "cpl2.gram"
 {emit_rotate(yymsp[-5].minor.yy436,yymsp[-1].minor.yy319.mark);emit_i(P_COMPR_APPEND,2);
                                                    emit_i(P_GOTO,yymsp[-1].minor.yy319.start);emit_i(P_LABEL,yymsp[-1].minor.yy319.last);emit(P_POP);}
-#line 4635 "cpl2.c"
+#line 4639 "cpl2.c"
         break;
       case 255: /* dcompr_src ::= dcompr_zip expr COLON expr */
 #line 616 "cpl2.gram"
 {yylhsminor.yy319=yymsp[-3].minor.yy319;foreachTesta(&yylhsminor.yy319,sState);}
-#line 4640 "cpl2.c"
+#line 4644 "cpl2.c"
   yymsp[-3].minor.yy319 = yylhsminor.yy319;
         break;
       case 256: /* dcompr_in ::= FOR EACH ID COMMA ID IN */
 #line 617 "cpl2.gram"
 {controllaForeach(sState,yymsp[-3].minor.yy0,yymsp[-1].minor.yy0);yymsp[-5].minor.yy319.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy319.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy319.n=1;yymsp[-5].minor.yy319.mark=emit_pos();emit_i(P_DICT,0);}
-#line 4646 "cpl2.c"
+#line 4650 "cpl2.c"
         break;
       case 257: /* dcompr_zip ::= FOR EACH ID COLON ID IN */
 #line 618 "cpl2.gram"
 {controllaForeach(sState,yymsp[-3].minor.yy0,yymsp[-1].minor.yy0);yymsp[-5].minor.yy319.name=yymsp[-3].minor.yy0;yymsp[-5].minor.yy319.key=yymsp[-1].minor.yy0;yymsp[-5].minor.yy319.n=2;yymsp[-5].minor.yy319.mark=emit_pos();emit_i(P_DICT,0);}
-#line 4651 "cpl2.c"
+#line 4655 "cpl2.c"
         break;
       case 258: /* tuple_const ::= VBAR tuple_list VBAR */
 #line 620 "cpl2.gram"
 {emit_i(P_TUPLE,yymsp[-1].minor.yy436);}
-#line 4656 "cpl2.c"
+#line 4660 "cpl2.c"
         break;
       default:
       /* (261) cmd_list ::= cmd_list cmd */ yytestcase(yyruleno==261);
@@ -4789,7 +4793,7 @@ static void yy_syntax_error(
 /************ Begin %syntax_error code ****************************************/
 #line 26 "cpl2.gram"
 erroreSintassi(sState,yymajor,TOKEN);
-#line 4793 "cpl2.c"
+#line 4797 "cpl2.c"
 /************ End %syntax_error code ******************************************/
   ParseARG_STORE /* Suppress warning about unused %extra_argument variable */
   ParseCTX_STORE
