@@ -194,25 +194,19 @@ for z:=1 to 20000
   end
 end
 ? cnt
--- il catch non sovrascrive una variabile dichiarata da altro
-var array[int] vv := []
-try
-  try
-    raise(1)
-  catch (int vv)
-    ? "non preso"
-  end
-catch (error x)
-  ? x.Message(), " ", x.Line()
-end
-? vv
+-- la variabile di un catch e' del suo blocco (change scope-di-blocco): dopo l'end non c'e' piu' e
+-- il nome si puo' dichiarare; un catch con il nome di una var di fuori e' un errore di compilazione
+-- (eccezioni_err.cpl)
 try
   raise(3)
 catch (int solocatch)
   ? solocatch
 end
 try
-  var int solocatch := 1
+  ? solocatch
+  ? "NON FALLITO"
 catch (error x)
   ? x.Message(), " ", x.Line()
 end
+var int solocatch := 1
+? solocatch

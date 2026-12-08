@@ -311,6 +311,20 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// le var di un blocco (change scope-di-blocco): il nome e' quello nascosto "x.<n>", dichiarato solo da
+// questa istruzione, quindi se c'e' gia' (giro successivo di un ciclo) prende tipo e valore nuovi
+class pcodeBlockVar: public interningpcode {
+public:
+  explicit pcodeBlockVar(const string& v):interningpcode(v){code=P_BLOCK_VAR;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeBlockVarStore: public interningpcode {
+public:
+  explicit pcodeBlockVarStore(const string& v):interningpcode(v){code=P_BLOCK_VAR_STORE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoad: public interningpcode {
 public:
   explicit pcodeLoad(const string& v):interningpcode(v){code=P_LOAD;}
@@ -337,12 +351,18 @@ public:
 // nome del modulo letto/assegnato dal corpo di una func/proc: lo slot del modulo si usa solo se
 // equivale all'accesso per nome (contextObj::moduloPerPosizione); idVerificato ricorda l'ultimo
 // layout di frame verificato senza il nome
-// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos;
-// nascosto e' il nome "catch.e", dichiarato accanto a e: lo slot e' di un catch
+// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos.
+// Il compilatore emette il nome nascosto della variabile del blocco ("e.<n>", con il punto: change
+// scope-di-blocco), e allora nascosto e' 0; nel p-code vecchio il nome e' e, e nascosto e' il nome
+// "catch.e", dichiarato accanto a e: lo slot e' di un catch
 class pcodeCatch: public localpcode {
 public:
   int nascosto;
-  explicit pcodeCatch(const string& v):localpcode(v){code=P_CATCH;nascosto=theStringIntern.add("catch."+theStringIntern.get(value));}
+  explicit pcodeCatch(const string& v):localpcode(v){
+	code=P_CATCH;
+	string n=theStringIntern.get(value);
+	nascosto=n.find('.')!=string::npos?0:theStringIntern.add("catch."+n);
+  }
   virtual void exec(interp& interpreter) const override;
 };
 

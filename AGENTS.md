@@ -437,6 +437,35 @@ Debug switches in `interpreter.cpp`:
   `aexpr ::= ID ASSIGN expr` use them; `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name.
   `importid` carries its last component (`%type importid {char*}`). Old `.pcd` files still
   run unchanged; a new `.pcd` on an old interpreter stops on `pcode not implemented`.
+- **Block scopes** (change scope-di-blocco) exist **only in the compiler**. The branches of
+  `if`/`elseif`/`else` and `switch` (`case`, `else`) and the bodies of `while`, `repeat` (the
+  `until` condition included), `for`, `for each`, `try`, `catch`, `finally` are blocks: the head's
+  action calls `bloccoApri`, the action after the body `bloccoChiudi` (`cpl2.gram`). A function or
+  module scope keeps the stack of open blocks (`scope::blocchi`) and the pairs written name /
+  hidden name of their vars (`vis`/`nas`). A `var x` in an open block (`varSenzaValore`,
+  `varInitChiudi` -> `variabileDiBlocco`) gets the hidden name `x.<n>` (`n` counts per source,
+  `parserState::nNascosti`), declared in the scope like any var (so it has a frame/module position)
+  and emitted as `BLOCK_VAR`/`BLOCK_VAR_STORE` (140/141, not in `pcodejump[]`): like `VAR`/
+  `VAR_STORE`, but a name already declared gets the new type and value (`dichiaraBlocco`), which is
+  what lets a loop body declare a var on every turn (it used to be `name already in context` on the
+  second turn). `nomeRisolto` maps a written name to the hidden one of the innermost open block that
+  has it; `emitAccessoNome`, `FOR_TO`/`FOR_DOWNTO`/`FOR_NEXT` (`nomeRisoltoCopia` in `for_init`),
+  `foreachTesta` and `LOADREF` use it, so reads and writes are the usual `LOAD_LOCAL x.1 <pos>`:
+  **no runtime cost** (callgrind: same `Ir` on `fib(22)` and the method loop; the p-code of a source
+  without block vars is byte-identical). A var in a loop body costs one `BLOCK_VAR_STORE` per turn
+  (a lookup by name: ~100 `Ir` more than an assignment). Compile errors (counted, position of the name
+  through `ultimoId`, which uses `idPrec*` when the lookahead token is itself an `ID`): `name 'x' is
+  already declared in this block`, `name 'x' is already declared outside this block` (an outer open
+  block or a name the same function/module scope declared so far, parameters included; inside a
+  func a module name does **not** count, like a func-level `var`). A name declared after the block
+  is free (`if ... var int x ... end` then `var int x`). In the interactive session the compiler does
+  not see earlier pieces, so a block var named like a module var of an earlier piece silently hides
+  it in the block. Runtime messages that name a variable use `nomeVisibile(intern)` (drops a
+  `.<digits>` suffix: check of type, `for`/`for each`, references); `Dict` already skips dotted
+  names. The value stays in the slot after the block (until the call returns; for good at module
+  level). At module level a block var in a branch not taken shifts the runtime positions of later
+  module names (modules have no pre-sized layout): `LOAD_LOCAL` then falls back to the lookup by name,
+  correct but slower. Fixtures: `test/scope_blocco.cpl`, `test/scope_blocco_err.cpl`.
 - `LOAD_MODULE`/`STORE_MODULE` use the module slot only through
   `contextObj::moduloPerPosizione`, which returns the module when **all** hold: the frame is
   not a method's (`frameDiMetodo`, set by `methVars`/`methFuncVars`: there an instance field
@@ -630,7 +659,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 127 of the 139 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
+Only 129 of the 141 defined pcodes are implemented in `makePCode()`. The remaining 12 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `const`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -691,15 +720,16 @@ is reached inside the nested loop only when no catch matched); the outer loop th
 `finally` is emitted once: the only exits are falling out and exceptions (no `return`/`break`, by
 design). `CATCH` pops the type: `error` takes everything and binds the error; any other type takes the
 exception if the thrown value (the error itself for a runtime error) is in it with the `is` rules
-(`staIn`, `regolaIs`), so derived/conforming classes match. The variable is declared by the catch
-(`aggiungi`, no check) together with the hidden name `catch.e` (a dot, like `old.x`: the source
-cannot write it), which marks the slot as a catch's. If `e` is already declared at that level, a
-catch's slot (`catch.e` declared) gets the new value **and type** (`contextObj::ridichiara`), so a
-catch rerun in a loop or two catches with the same name never fail; a name declared by anything else
-(`var`, parameter, import...) is left alone and `CATCH` throws `name already in context`. `e` stays
-visible after the block, and a later `var e` at the same level is `name already in context`.
-`makeProcOrFunc` adds `e` and then `catch.e` to the frame layout; the compiler (`catchApri`)
-declares both in the scope in the same order. Bare `raise` rethrows
+(`staIn`, `regolaIs`), so derived/conforming classes match. The variable is a **block variable of
+the catch** (change scope-di-blocco, see "Block scopes"): `catchApri` opens the catch's block and the
+compiler emits `CATCH "e.<n> Ln"` with the hidden name; `CATCH` declares it (`aggiungi`, no check)
+or, already declared (the catch rerun in a loop), gives it the new value **and type**
+(`contextObj::ridichiara`). So `e` is visible only in the catch body, a later `var e` is fine, and a
+`catch (T e)` with an `e` declared outside in the same body is the compile error `name 'e' is
+already declared outside this block`. Old p-code (a `CATCH` name without a dot) keeps the old rule:
+the hidden name `catch.e` declared next to `e` marks the slot as a catch's (`pcodeCatch::nascosto`,
+0 for a new name), `makeProcOrFunc` adds it after `e`, and a name declared by anything else is
+`name already in context`. Bare `raise` rethrows
 `interp::erroriCatch.back()` (the error of the innermost catch being run, pushed by `pcodeTry`).
 `main` prints an uncaught `eccezioneCpl` with its error's module and line (so a rethrown error keeps
 its origin), other exceptions as before. Not done: `catch (T e) with ...`, stack traces, building an
@@ -1010,7 +1040,7 @@ type `theTipoNomi`, created at the first use, released in `releaseSysObjs`) with
 value defines, order unspecified. `Dict` is a reserved word (`TOK_DICTNOMI`, case-sensitive:
 `dict` is the type), so it can't be declared or assigned and no object can have a member `Dict`;
 the grammar has a `... DOT DICTNOMI` twin of every read form `... DOT ID` of `ref`, emitting `NOMI`
-(138, `MAX_PCODE` 139, no operand, not in `pcodejump[]`) instead of `LOADX`, so `LOADX`, its cache
+(138, no operand, not in `pcodejump[]`) instead of `LOADX`, so `LOADX`, its cache
 and `caricaNativo` are untouched. `pcodeNomi` calls the virtual `obj::nomiDefiniti(vector<int>&)`
 and drops `Dict`, repeats and names with a dot (`campi.init`, `catch.e`, `old.x`):
 `contextObj` gives the names of its declared slots (modules, native modules, `builtin`, classes:

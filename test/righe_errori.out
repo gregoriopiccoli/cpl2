@@ -6,7 +6,6 @@ corpo
 55: the condition is not a bool: 1
 64: the condition is not a bool: 1
 72: the for variable must be int
-83: name already in context
 7: integer division by zero
 11: integer division by zero
-105: too many parameters calling ... 
+94: too many parameters calling ... 

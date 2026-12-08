@@ -94,6 +94,16 @@ public:
 // --- il singleton che gestisce la lista degli identificatori
 StringIntern theStringIntern;
 
+// il nome come e' scritto nel sorgente, per i messaggi: una variabile di blocco ha il nome nascosto
+// "x.<n>" (change scope-di-blocco), da cui si toglie il suffisso di sole cifre (old.x resta old.x)
+string nomeVisibile(int intern){
+  string s=theStringIntern.get(intern);
+  size_t p=s.find_last_of('.');
+  if (p==string::npos || p+1==s.size()) return s;
+  for(size_t i=p+1;i<s.size();i++) if (s[i]<'0' || s[i]>'9') return s;
+  return s.substr(0,p);
+}
+
 // --- il pcode
 
 #include "pcodes.h"
@@ -164,6 +174,8 @@ pcode* makePCode(int c,const char* s){
 	case P_TUPLE:return new pcodeTuple(atoi(s));
 	case P_VAR:return new pcodeVar(s);
 	case P_VAR_STORE:return new pcodeVarStore(s);
+	case P_BLOCK_VAR:return new pcodeBlockVar(s);
+	case P_BLOCK_VAR_STORE:return new pcodeBlockVarStore(s);
 	case P_LOAD:return new pcodeLoad(s);
 	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
@@ -1158,7 +1170,7 @@ public:
   }
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
 	if (!tipoCompatibile(tipo,valore,interpCorrente)) {
-	  string err=theStringIntern.get(intern)+": value "+valore->print()+" is not compatible with type "+stampaTipo(tipo);
+	  string err=nomeVisibile(intern)+": value "+valore->print()+" is not compatible with type "+stampaTipo(tipo);
 	  throw domain_error(err);
 	}
   }
@@ -1250,7 +1262,7 @@ public:
   int pos;
   refObj(contextObj* c,int p):ctx{c},pos{p}{}
   virtual void trace(Tracer& t) override {t(ctx);}
-  virtual string print() const override {return "<ref "+theStringIntern.get(ctx->nomeSlot(pos))+">";}
+  virtual string print() const override {return "<ref "+nomeVisibile(ctx->nomeSlot(pos))+">";}
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
@@ -3526,7 +3538,7 @@ void procParm::legaPassato(procVars*& vars, int j, obj* v){
   if (tv==nullptr) tv=theNil;
   if (!sottotipo(tv,tp) || !sottotipo(tp,tv))
 	throw domain_error("parameter '"+theStringIntern.get(p)+"' is "+stampaTipo(tp)+"@, @"+
-	                   theStringIntern.get(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
+	                   nomeVisibile(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
   vars->dichiaraParametro(j,p,theNil,r,false);         // lo slot tiene la referenza: nessun check
 }
 
@@ -4768,6 +4780,13 @@ void pcodeCatch::exec(interp& in) const {
 	if (!staIn(tipo,v,c)) {in.pc=in.prg->getLabelPos(pos);return;}
   }
   int p=in.context->posizioneDi(value);
+  if (nascosto==0) {
+	// variabile del blocco del catch (change scope-di-blocco): nome nascosto "e.<n>", dichiarato
+	// solo da questo catch; rieseguito (in un ciclo) prende tipo e valore nuovi
+	if (p>=0) in.context->ridichiara(p,tipo,v); else in.context->aggiungi(value,tipo,v);
+	return;
+  }
+  // p-code vecchio: il nome nascosto catch.e accanto a e dice che lo slot e' di un catch
   if (p>=0) {
 	// il catch rieseguito o un altro catch con lo stesso nome; un nome dichiarato da altro (var,
 	// parametro, import...) non si tocca
@@ -5012,6 +5031,31 @@ void pcodeVar::exec(interp& interpreter) const {
 
 void pcodeVarStore::exec(interp& interpreter) const {
   interpreter.context->add(value,interpreter.stack[interpreter.sp-1],interpreter.stack[interpreter.sp]);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+
+// una var di un blocco: la prima volta come VAR/VAR_STORE; se il nome nascosto c'e' gia' (il giro
+// successivo di un ciclo) tipo e valore nuovi, con promozione e check di tipo come VAR_STORE
+static void dichiaraBlocco(interp& in,int nome,obj* tipo,obj* v,bool conValore){
+  int p=in.context->posizioneDi(nome);
+  if (p<0) {
+	if (conValore) in.context->add(nome,tipo,v); else in.context->add(nome,tipo);
+	return;
+  }
+  if (conValore) {
+	v=adattaTipo(tipo,v);
+	in.context->checkTipo(nome,tipo,v);
+  } else v=theNil;
+  in.context->ridichiara(p,tipo,v);
+}
+
+void pcodeBlockVar::exec(interp& interpreter) const {
+  dichiaraBlocco(interpreter,value,interpreter.stack[interpreter.sp],nullptr,false);
+}
+
+void pcodeBlockVarStore::exec(interp& interpreter) const {
+  dichiaraBlocco(interpreter,value,interpreter.stack[interpreter.sp-1],interpreter.stack[interpreter.sp],true);
   interpreter.sp--;
   interpreter.stack.pop_back();
 }
@@ -5328,7 +5372,7 @@ static void forErrore(const string& err){
 
 // layout: [..., inizio(sp-2), fine(sp-1), passo(sp)] -> [..., fine, passo]; la variabile vale inizio
 static void forInit(interp& interpreter,int nome,bool crescente){
-  string n=theStringIntern.get(nome);
+  string n=nomeVisibile(nome);
   if (!interpreter.context->isLocal(nome)) forErrore(n+": the for variable must be declared in the current context");
   if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr) forErrore(n+": a reference parameter cannot be a loop variable");
   obj* inizio=interpreter.stack[interpreter.sp-2];
@@ -5368,7 +5412,7 @@ void pcodeForTest::exec(interp& interpreter) const {
 // layout: [..., fine, passo(sp)] invariato; variabile := variabile + passo
 void pcodeForNext::exec(interp& interpreter) const {
   obj* v=interpreter.context->load(value);
-  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(theStringIntern.get(value)+": the for variable must be int");
+  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(nomeVisibile(value)+": the for variable must be int");
   interpreter.context->store(value,v->plus(interpreter.stack[interpreter.sp]));
 }
 
@@ -5416,9 +5460,9 @@ static iterObj* foreachIter(interp& interpreter){
 
 static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
-    forErrore(theStringIntern.get(nome)+": the for each variable must be declared in the current context");
+    forErrore(nomeVisibile(nome)+": the for each variable must be declared in the current context");
   if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
-    forErrore(theStringIntern.get(nome)+": a reference parameter cannot be a loop variable");
+    forErrore(nomeVisibile(nome)+": a reference parameter cannot be a loop variable");
 }
 
 // layout: [..., iteratore(sp)] invariato
@@ -5431,7 +5475,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(theStringIntern.get(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":": tuples have no key"));
+  if (!it->haChiave()) forErrore(nomeVisibile(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":": tuples have no key"));
   it->nomeChiave=value;
 }
 
@@ -5712,8 +5756,10 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   const pcode* pcd=&interpreter.prg->get(pc++);
   int c=pcd->getCode();
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
-	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
-	if (c==P_CATCH) aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // e subito dopo il suo nome nascosto
+	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE)
+	  aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
+	if (c==P_CATCH && static_cast<const pcodeCatch*>(pcd)->nascosto!=0)
+	  aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // p-code vecchio: subito dopo il nome nascosto catch.e
 	pcd=&interpreter.prg->get(pc++);
 	c=pcd->getCode();
   }

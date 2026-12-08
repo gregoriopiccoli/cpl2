@@ -9,6 +9,8 @@
 -- C. errori di compilazione (in un file a parte):
 --   try / ? 1 / end                       -> 'try' needs a catch or a finally
 --   raise fuori da un catch               -> 'raise' without a value outside a catch
+--   var array[int] vv := [] / try / raise(1) / catch (int vv) / end
+--                                         -> <riga>:<colonna>: name 'vv' is already declared outside this block
 
 try
   ? "nel try"

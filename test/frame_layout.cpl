@@ -81,11 +81,13 @@ dflt(1,5,0)
 
 -- errori a runtime (prima in frame_layout_err.cpl)
 
--- var eseguito due volte: la seconda volta lo slot e' gia' dichiarato
+-- var nel corpo di un ciclo: variabile del blocco, si ridichiara a ogni giro (change
+-- scope-di-blocco; prima la seconda volta era name already in context)
 proc doppio()
   var int n := 0
   while n<2
     var int k := n
+    ? k
     n := n+1
   end
 end
@@ -103,12 +105,7 @@ proc dopoDefault(int a:=b, int b:=1)
   ? a
 end
 
-try
-  doppio()
-  ? "NON FALLITO"
-catch (error err)
-  ? err.Line(), ": ", err.Message()
-end
+doppio()
 
 try
   forPrima()

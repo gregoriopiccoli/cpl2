@@ -486,6 +486,14 @@ typedef struct scope {
 	char** usati;       // solo classe: nomi non locali usati nei metodi, in ordine di primo uso (candidati al blocco)
 	int nr,capr;
 	char** rif;         // solo funzione: i parametri per referenza (letti e scritti con *_REF_LOCAL)
+	// scope di blocco (change scope-di-blocco): i blocchi aperti di un corpo o del modulo (rami di
+	// if e switch, corpi dei cicli, di try, catch e finally). Le loro var hanno nel frame un nome
+	// nascosto "x.<n>" (gia' in nomi, con la sua posizione); qui la corrispondenza dal nome scritto
+	int nb,capb;
+	int* blocchi;       // per ogni blocco aperto, dal piu' esterno, l'indice in vis/nas della sua prima var
+	int nv,capv,capn;
+	char** vis;         // le var dei blocchi aperti, nell'ordine del testo: il nome scritto ...
+	char** nas;         // ... e il nome nascosto
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -518,6 +526,9 @@ typedef struct parserState {
 	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
 	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
+	int idPrecRiga,idPrecColonna,idPrecByte; // l'ID prima di quello (vedi ultimoId)
+	int varRiga,varColonna,varByte; // il nome di una var con inizializzazione (vedi varInitApri)
+	int nNascosti;      // i nomi nascosti "x.<n>" delle var di blocco gia' dati nel sorgente
 	char parVA[64],parVD[64]; // i variadici '...' e '*' gia' visti nella lista di parametri corrente ("" = nessuno)
 	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
@@ -576,6 +587,9 @@ void initParserState(parserState* s){
 	s->dataRiga=s->dataColonna=s->dataByte=0;
 	s->thisRiga=s->thisColonna=s->thisByte=0;
 	s->idRiga=s->idColonna=s->idByte=0;
+	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
+	s->varRiga=s->varColonna=s->varByte=0;
+	s->nNascosti=0;
 	s->parVA[0]=s->parVD[0]='\0';
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
@@ -617,6 +631,8 @@ void scopeApri(parserState* s,int funzione){
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
 	sc->nu=0;sc->capu=0;sc->usati=NULL;
 	sc->nr=0;sc->capr=0;sc->rif=NULL;
+	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
+	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -629,6 +645,10 @@ void scopeChiudi(parserState* s){
 	free(sc->usati);
 	for(int i=0;i<sc->nr;i++) free(sc->rif[i]);
 	free(sc->rif);
+	for(int i=0;i<sc->nv;i++) {free(sc->vis[i]);free(sc->nas[i]);}
+	free(sc->vis);
+	free(sc->nas);
+	free(sc->blocchi);
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
@@ -698,6 +718,101 @@ static int scopeERif(parserState* s,const char* nome){
 	return 0;
 }
 
+// --- scope di blocco (change scope-di-blocco)
+//
+// Un blocco esiste solo qui: una var dichiarata in un blocco riceve il nome nascosto "x.<n>" (il
+// punto: il sorgente non lo puo' scrivere), che entra nel frame (o nel modulo) come le altre var, con
+// la sua posizione; finche' il blocco e' aperto ogni uso di x si compila con quel nome. Chiuso il
+// blocco, x torna libero. A runtime nessun costo: gli accessi sono gli stessi LOAD_LOCAL/STORE_LOCAL.
+
+// lo scope dei blocchi: il corpo o il modulo in cima (un corpo di classe non ha blocchi)
+static scope* scopeBlocchi(parserState* s){
+	if (s->nScopi==0) return NULL;
+	scope* sc=&s->scopi[s->nScopi-1];
+	return sc->funzione==SCOPE_CLASSE?NULL:sc;
+}
+
+// apre un blocco: nell'azione della testa (if_expr, while_expr, for_head, ...)
+void bloccoApri(parserState* s){
+	scope* sc=scopeBlocchi(s);
+	if (!sc) return;
+	if (sc->nb==sc->capb){
+		sc->capb=sc->capb?sc->capb*2:8;
+		sc->blocchi=realloc(sc->blocchi,sc->capb*sizeof(int));
+	}
+	sc->blocchi[sc->nb++]=sc->nv;
+}
+
+// chiude il blocco piu' interno: le sue var non si risolvono piu' (restano nel frame con il nome
+// nascosto); senza blocchi aperti (dopo un errore di sintassi) non fa nulla
+void bloccoChiudi(parserState* s){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return;
+	int da=sc->blocchi[--sc->nb];
+	for(int i=da;i<sc->nv;i++) {free(sc->vis[i]);free(sc->nas[i]);}
+	sc->nv=da;
+}
+
+// il nome con cui si compila un nome scritto: quello nascosto se e' una var di un blocco aperto
+// (dal piu' interno), altrimenti lo stesso
+const char* nomeRisolto(parserState* s,const char* nome){
+	scope* sc=scopeBlocchi(s);
+	if (!sc) return nome;
+	for(int i=sc->nv-1;i>=0;i--) if (strcmp(sc->vis[i],nome)==0) return sc->nas[i];
+	return nome;
+}
+
+// come nomeRisolto per un nome allocato che viaggia in un nonterminale (variabile di un for):
+// se cambia, lo libera e ne ritorna una copia del nome nascosto
+char* nomeRisoltoCopia(parserState* s,char* nome){
+	const char* r=nomeRisolto(s,nome);
+	if (r==nome) return nome;
+	char* c=malloc(strlen(r)+1);
+	strcpy(c,r);
+	free(nome);
+	return c;
+}
+
+// la posizione del nome appena letto: se il token che il parser sta per ricevere (con cui arriva la
+// riduzione) e' a sua volta un ID, il nome e' quello prima
+static void ultimoId(parserState* s,int* riga,int* colonna,int* byte){
+	if (s->idRiga==s->tokRiga && s->idByte==s->tokByte) {*riga=s->idPrecRiga;*colonna=s->idPrecColonna;*byte=s->idPrecByte;}
+	else {*riga=s->idRiga;*colonna=s->idColonna;*byte=s->idByte;}
+}
+
+// una var (o la variabile di un catch) in un blocco aperto: controlla che il nome non sia gia'
+// dichiarato nel blocco o fuori (blocchi esterni, corpo, parametri, modulo: niente shadowing),
+// la registra e ritorna il nome nascosto, da liberare; NULL se non c'e' un blocco aperto
+static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colonna,int byte){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return NULL;
+	int inizio=sc->blocchi[sc->nb-1];
+	const char* dove=NULL;
+	for(int i=sc->nv-1;i>=0 && !dove;i--)
+		if (strcmp(sc->vis[i],nome)==0) dove=i>=inizio?"in this block":"outside this block";
+	if (!dove && scopeCerca(sc,nome)>=0) dove="outside this block";
+	if (dove) {
+		diagPos(riga,colonna,"name '%s' is already declared %s\n",nome,dove);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
+	char* nascosto=malloc(strlen(nome)+16);
+	sprintf(nascosto,"%s.%d",nome,++s->nNascosti);
+	scopeDichiara(s,nascosto);
+	if (sc->nv==sc->capv){
+		sc->capv=sc->capv?sc->capv*2:8;
+		sc->vis=realloc(sc->vis,sc->capv*sizeof(char*));
+		sc->nas=realloc(sc->nas,sc->capv*sizeof(char*));
+	}
+	sc->vis[sc->nv]=malloc(strlen(nome)+1);
+	strcpy(sc->vis[sc->nv],nome);
+	sc->nas[sc->nv]=malloc(strlen(nascosto)+1);
+	strcpy(sc->nas[sc->nv],nascosto);
+	sc->nv++;
+	return nascosto;
+}
+
+
 // il codice e' nel corpo di un metodo: in cima uno scope di funzione con sotto quello di una classe
 int scopeInMetodo(parserState* s){
 	return s->nScopi>=2 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-2].funzione==SCOPE_CLASSE;
@@ -758,8 +873,23 @@ void scopeChiudiClasse(parserState* s){
 // di un metodo: this e' THIS, i nomi del modulo finiscono in CLASSUSE. Fuori dalle classi non
 // cambia niente (VAR_STORE).
 
+// var x senza inizializzazione (var_list): VAR, o BLOCK_VAR con il nome nascosto in un blocco
+void varSenzaValore(parserState* s,const char* nome){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	char* nascosto=variabileDiBlocco(s,nome,riga,colonna,byte);
+	if (nascosto) {
+		emit_s(P_BLOCK_VAR,nascosto);
+		free(nascosto);
+		return;
+	}
+	emit_s(P_VAR,nome);
+	scopeDichiara(s,nome);
+}
+
 // ASSIGN di un var_list: in una classe apre l'intervallo
 void varInitApri(parserState* s){
+	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
 	s->initAttivo=1;
 	s->initInizio=emit_pos();
@@ -770,6 +900,13 @@ void varInitApri(parserState* s){
 // fine dell'inizializzatore di nome
 void varInitChiudi(parserState* s,const char* nome){
 	if (!s->initAttivo) {
+		// il nome si dichiara dopo l'inizializzatore (var x := x legge la x di fuori)
+		char* nascosto=variabileDiBlocco(s,nome,s->varRiga,s->varColonna,s->varByte);
+		if (nascosto) {
+			emit_s(P_BLOCK_VAR_STORE,nascosto);
+			free(nascosto);
+			return;
+		}
 		emit_s(P_VAR_STORE,nome);
 		scopeDichiara(s,nome);
 		return;
@@ -846,8 +983,8 @@ void inserisciClassUse(parserState* s){
 // assegna le due label e apre il ciclo
 void foreachTesta(foreachloop* n,parserState* sState){
 	if (n->n==2) emit_i(P_FOREACH_INIT,2); else emit(P_FOREACH_INIT);
-	emit_s(P_FOREACH_VAR,n->name);
-	if (n->key) emit_s(P_FOREACH_KEY,n->key);
+	emit_s(P_FOREACH_VAR,nomeRisolto(sState,n->name));
+	if (n->key) emit_s(P_FOREACH_KEY,nomeRisolto(sState,n->key));
 	dispose(&n->name);
 	if (n->key) dispose(&n->key);
 	n->start=sState->labelCnt++;
@@ -861,6 +998,7 @@ void foreachTesta(foreachloop* n,parserState* sState){
 // se il codice e' in una func/proc del modulo e il modulo lo ha gia' dichiarato, altrimenti
 // LOAD/STORE per nome
 void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
+	nome=nomeRisolto(s,nome);               // una var di un blocco aperto: il suo nome nascosto
 	int pcode=pcodeLocale;
 	int pos=scopePosizione(s,nome);
 	if (pos<0 && scopeInMetodo(s)){        // non locale in un metodo: candidato al blocco nella classe
@@ -1116,9 +1254,20 @@ void catchApri(parserState* s,const char* nome){
 	struct bloccoTry* t=&s->tries[s->nTry-1];
 	t->ln=s->labelCnt++;
 	t->nCatch++;
+	// la variabile e' del blocco del catch, aperto qui (lo chiude catch_catch): nome nascosto e.<n>
+	bloccoApri(s);
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	char* blocco=variabileDiBlocco(s,nome,riga,colonna,byte);
+	if (blocco) {
+		emitDueParti(P_CATCH,blocco,t->ln);
+		free(blocco);
+		s->inCatch++;
+		return;
+	}
 	emitDueParti(P_CATCH,nome,t->ln);
-	// e e il nome nascosto catch.e (il punto: il sorgente non lo puo' scrivere), che a runtime dice
-	// che lo slot e' di un catch; stesso ordine del layout costruito da makeProcOrFunc
+	// senza scope di blocco (non succede: try e' un'istruzione di un corpo o del modulo) la regola
+	// vecchia: e e il nome nascosto catch.e, che a runtime dice che lo slot e' di un catch
 	if (scopePosizione(s,nome)<0) {
 		char* nascosto=malloc(strlen(nome)+7);
 		sprintf(nascosto,"catch.%s",nome);
@@ -1550,7 +1699,10 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	copiaPila(p,st);
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
-	if (codice==TOK_ID) {st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;}
+	if (codice==TOK_ID) {
+		st->idPrecRiga=st->idRiga;st->idPrecColonna=st->idColonna;st->idPrecByte=st->idByte;
+		st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;
+	}
 	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
 	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
 	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}

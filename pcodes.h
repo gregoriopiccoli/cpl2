@@ -162,6 +162,8 @@
 
 #define P_NOMI       138 // v.Dict: sostituisce il valore in cima con l'array[str] dei suoi nomi
 #define P_BUILTIN_MOD 139 // builtin: spinge il contesto dei built-in
-#define MAX_PCODE    139  // ultimo codice usato da un pcode
+#define P_BLOCK_VAR  140 // var di un blocco senza valore: dichiara, o ridichiara (giro successivo di un ciclo)
+#define P_BLOCK_VAR_STORE 141 // var di un blocco con valore: come VAR_STORE, ma ridichiara
+#define MAX_PCODE    141  // ultimo codice usato da un pcode
 
 // --- unused: 

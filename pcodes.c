@@ -203,6 +203,8 @@ int initpcodetxt(){
     pcodetxt[P_RIBALTA]=(char*)"RIBALTA"; //137
     pcodetxt[P_NOMI]=(char*)"NOMI"; //138
     pcodetxt[P_BUILTIN_MOD]=(char*)"BUILTIN_MOD"; //139
+    pcodetxt[P_BLOCK_VAR]=(char*)"BLOCK_VAR"; //140
+    pcodetxt[P_BLOCK_VAR_STORE]=(char*)"BLOCK_VAR_STORE"; //141
     
     return 1;
 }

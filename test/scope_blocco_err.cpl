@@ -1,0 +1,25 @@
+-- scope di blocco: i casi manuali. Test di sola compilazione (runtest non lo esegue); i casi che un
+-- try puo' prendere stanno in scope_blocco.cpl. Restano qui:
+--
+-- C. errori di compilazione (in un file a parte), contati nel codice d'uscita:
+--   var int x := 1 / if true / var int x := 2 / end
+--                      -> 3:11: name 'x' is already declared outside this block
+--   while i < 1 / var int z / var str z := "a" / end
+--                      -> name 'z' is already declared in this block
+--   proc p(int a) / if true / var int a / end / end      (un parametro)
+--                      -> name 'a' is already declared outside this block
+--   while true / var int u / if true / var int u := 1 / end / end   (un blocco esterno)
+--                      -> name 'u' is already declared outside this block
+--   var array[int] vv := [] / try / raise(1) / catch (int vv) / end   (la variabile di un catch)
+--                      -> 4:12: name 'vv' is already declared outside this block
+--   var int a := 1, b := a, a   in un blocco
+--                      -> name 'a' is already declared in this block
+--
+-- D. un errore non preso: ./interpreter -c test/scope_blocco_err.pcd stampa 1 su stdout, poi su
+--    stderr  scope_blocco_err:25: fuori name not found  ed esce con 1.
+
+if true
+  var int fuori := 1
+  ? fuori
+end
+? fuori

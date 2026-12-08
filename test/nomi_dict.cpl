@@ -72,7 +72,7 @@ copia.Append("x")
 ? "abc".Dict.Len = copia.Len - 1
 ? ("abc" + "d").Dict.Len
 
-// un catch dichiara anche catch.e, che non compare
+// la variabile di un catch e' del suo blocco (nome nascosto err.<n>, con il punto): non compare
 try
   raise("x")
 catch (error err)

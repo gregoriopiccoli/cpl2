@@ -30,7 +30,7 @@ incr(1)
 incr(2)
 ? g,' ',f
 
--- nome reso locale piu' avanti nel corpo: x e' del modulo finche' il var non viene eseguito
+-- var x in un blocco: vale solo nel blocco (change scope-di-blocco), fuori x resta quella del modulo
 proc ombra()
   var int k := 0
   while k<3

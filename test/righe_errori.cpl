@@ -76,17 +76,6 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
--- catch su una var
-try
-  try
-    raise(1)
-  catch (int x)
-    ? "corpo"
-  end
-  ? "NON FALLITO"
-catch (error err)
-  ? err.Line(), ": ", err.Message()
-end
 -- errore nel default: la riga del default, non quella della chiamata
 try
   p()

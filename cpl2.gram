@@ -153,6 +153,8 @@ stm_list ::= stm_list stm.
 stm_list ::= .
 
 // statement che costiuiscono un blocco e possono avere nuove variabili all'interno
+// (change scope-di-blocco) rami e corpi sono blocchi: la testa apre (bloccoApri), l'azione dopo il
+// corpo chiude (bloccoChiudi); una var dichiarata dentro vale fino alla fine del blocco
 stm ::= if_stm EOL.
 stm ::= switch_stm EOL.
 stm ::= for_stm EOL.
@@ -176,9 +178,9 @@ stm ::= EOL.
 
 vardecl ::= VAR type var_list const local.        
 
-var_list ::= ID(value).                           {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= ID(value).                           {varSenzaValore(sState,value);dispose(&value);}
 var_list ::= ID(value) var_init_apri lexpr.       {varInitChiudi(sState,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value).            {emit_s(P_VAR,value);scopeDichiara(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value).            {varSenzaValore(sState,value);dispose(&value);}
 var_list ::= var_list COMMA ID(value) var_init_apri lexpr. {varInitChiudi(sState,value);dispose(&value);}
 // in un corpo di classe l'inizializzatore va nel metodo nascosto campi.init (vedi varInitApri in parser.c)
 var_init_apri ::= ASSIGN.                         {varInitApri(sState);}
@@ -240,15 +242,15 @@ type_list(N) ::= type_list(P) COMMA type ID(value). {N = P+1;emit_s(P_PARMNAME,v
 %type if_expr       {int}
 
 if_stm ::= ifelseif_list(N) END.                  {emit_i(P_LABEL,N.start);if(N.start!=N.last) emit_i(P_LABEL,N.last);}
-if_stm ::= if_else(N) stm_list END.               {emit_i(P_LABEL,N.start);}
+if_stm ::= if_else(N) stm_list END.               {bloccoChiudi(sState);emit_i(P_LABEL,N.start);}
 
-if_else(N) ::= ifelseif_list(N) ELSE EOL.         {if(N.start==N.last) N.start=sState->labelCnt++;emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);}
+if_else(N) ::= ifelseif_list(N) ELSE EOL.         {if(N.start==N.last) N.start=sState->labelCnt++;emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);bloccoApri(sState);}
 if_elseif(N) ::= ifelseif_list(N) ELSEIF.         {if(N.start==N.last) N.start=sState->labelCnt++;emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);}
 
-ifelseif_list(N) ::= if_elseif(NN) if_expr(P) stm_list. {N.start=NN.start;N.last=P;}
-ifelseif_list(N) ::= IF if_expr(P) stm_list.      {N.start=P;N.last=P;} 
+ifelseif_list(N) ::= if_elseif(NN) if_expr(P) stm_list. {bloccoChiudi(sState);N.start=NN.start;N.last=P;}
+ifelseif_list(N) ::= IF if_expr(P) stm_list.      {bloccoChiudi(sState);N.start=P;N.last=P;} 
  
-if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P_IF_FALSE,N);}
+if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P_IF_FALSE,N);bloccoApri(sState);}
 
 // --- for statement ---
 
@@ -259,12 +261,12 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 %type for_init {forloop}
 %type for_head {forloop}
 
-for_stm ::= for_head(N) stm_list END.                             {emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);}
-for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);}
-for_init(N) ::= FOR ID(value) ASSIGN expr TO expr.                {emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr TO expr STEP expr.      {emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr.            {emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
-for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr STEP expr.  {emit_s(P_FOR_DOWNTO,value);N.name=value;}
+for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);}
+for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);bloccoApri(sState);}
+for_init(N) ::= FOR ID(value) ASSIGN expr TO expr.                {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
+for_init(N) ::= FOR ID(value) ASSIGN expr TO expr STEP expr.      {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_TO,value);N.name=value;}
+for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr.            {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
+for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr STEP expr.  {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_DOWNTO,value);N.name=value;}
 
 // --- switch statement ---
 // il selettore resta sullo stack durante i CASE; ogni corpo (e l'else, anche implicito)
@@ -278,16 +280,16 @@ for_init(N) ::= FOR ID(value) ASSIGN expr DOWNTO expr STEP expr.  {emit_s(P_FOR_
 switch_stm ::= switch_case_list(N) case_else END.                {emit_i(P_LABEL,N);}
 
 switch_case_list(N) ::= SWITCH expr EOL.                          {N=sState->labelCnt++;}
-switch_case_list(N) ::= switch_case_list(P) case_head(H) stm_list. {N=P;emit_i(P_GOTO,N);emit_i(P_LABEL,H);}
+switch_case_list(N) ::= switch_case_list(P) case_head(H) stm_list. {bloccoChiudi(sState);N=P;emit_i(P_GOTO,N);emit_i(P_LABEL,H);}
 
-case_head(N) ::= case_test(T) EOL.                                {N=sState->labelCnt++;emit_i(P_GOTO,N);emit_i(P_LABEL,T);emit(P_POP);}
+case_head(N) ::= case_test(T) EOL.                                {N=sState->labelCnt++;emit_i(P_GOTO,N);emit_i(P_LABEL,T);emit(P_POP);bloccoApri(sState);}
 
 case_test(N) ::= CASE case_const.                                 {N=sState->labelCnt++;emit_i(P_CASE,N);}
 case_test(N) ::= case_test(P) COMMA case_const.                   {N=P;emit_i(P_CASE,N);}
 
 case_else ::= .                                                   {emit(P_POP);}
-case_else ::= else_tok stm_list.
-else_tok ::= ELSE EOL.                                            {emit(P_POP);}
+case_else ::= else_tok stm_list.                                  {bloccoChiudi(sState);}
+else_tok ::= ELSE EOL.                                            {emit(P_POP);bloccoApri(sState);}
 
 case_const ::= INT_CONST(value).                                  {emit_s(P_INT_CONST,value);dispose(&value);}
 case_const ::= MINUS INT_CONST(value).                            {char n[64];snprintf(n,sizeof(n),"-%s",value);emit_s(P_INT_CONST,n);dispose(&value);}
@@ -308,9 +310,9 @@ case_const ::= dottedid DOT ID(value).                            {emit_s(P_LOAD
 %type foreach_src  {foreachloop}
 %type foreach_head {foreachloop}
 
-foreach_stm ::= foreach_head(N) stm_list END.          {emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);}
-foreach_head(N) ::= foreach_src(P) EOL.                {N=P;}
-foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);}
+foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);}
+foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);}
+foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);}
 foreach_src(N) ::= foreach_in(P) expr.                 {N=P;foreachTesta(&N,sState);}
 foreach_in(N) ::= FOR EACH ID(value) IN.               {N.name=value;N.key=NULL;N.n=1;}
 foreach_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN. {N.name=value;N.key=chiave;N.n=1;}
@@ -320,16 +322,16 @@ foreach_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN. {N.name=value;N.key=ch
 %type while_expr {ifelseif}
 %type while_tok {int}
 
-while_stm ::= while_expr(N) stm_list END.         {emit_i(P_GOTO,N.start); emit_i(P_LABEL,N.last);} 
-while_expr(N) ::= while_tok(P) expr EOL.          {N.start=P;N.last=sState->labelCnt++;emit_i(P_IF_FALSE,N.last);}
+while_stm ::= while_expr(N) stm_list END.         {bloccoChiudi(sState);emit_i(P_GOTO,N.start); emit_i(P_LABEL,N.last);} 
+while_expr(N) ::= while_tok(P) expr EOL.          {N.start=P;N.last=sState->labelCnt++;emit_i(P_IF_FALSE,N.last);bloccoApri(sState);}
 while_tok(N) ::= WHILE.                           {N=sState->labelCnt++;emit_i(P_LABEL,N);}
 
 // --- repeat statement ---
 
 %type repeat_tok {int}
 
-repeat_stm ::= repeat_tok(N) stm_list UNTIL expr. {emit_i(P_IF_FALSE,N);}              
-repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P_LABEL,N);}
+repeat_stm ::= repeat_tok(N) stm_list UNTIL expr. {bloccoChiudi(sState);emit_i(P_IF_FALSE,N);}  // until vede le var del corpo              
+repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P_LABEL,N);bloccoApri(sState);}
 
 // --- try/catch statement ---
 
@@ -337,15 +339,15 @@ repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P
 // LABEL Ln), LABEL Lf, FINALLY, corpo del finally (anche vuoto), ENDFINALLY: vedi tryApri e seguenti
 try_catch_stm ::= try_corpo catch_list finally_part END.  {tryChiudi(sState);}
 
-try_corpo ::= trystart stm_list.                  {tryFineCorpo(sState);}
-trystart ::= TRY EOL.                             {tryApri(sState);}
+try_corpo ::= trystart stm_list.                  {bloccoChiudi(sState);tryFineCorpo(sState);}
+trystart ::= TRY EOL.                             {tryApri(sState);bloccoApri(sState);}
 catch_list ::= .
 catch_list ::= catch_list catch_catch.
-catch_catch ::= catch_apri stm_list.              {catchChiudi(sState);}
+catch_catch ::= catch_apri stm_list.              {bloccoChiudi(sState);catchChiudi(sState);}  // il blocco lo apre catchApri
 catch_apri ::= CATCH LPAR type ID(value) RPAR EOL. {catchApri(sState,value);dispose(&value);}
 finally_part ::= .                                {finallyApri(sState,0);}
-finally_part ::= finally_apri stm_list.
-finally_apri ::= FINALLY EOL.                     {finallyApri(sState,1);}
+finally_part ::= finally_apri stm_list.           {bloccoChiudi(sState);}
+finally_apri ::= FINALLY EOL.                     {finallyApri(sState,1);bloccoApri(sState);}
 
 raise_stm ::= RAISE.                              {raiseNudo(sState);}
 raise_stm ::= RAISE LPAR expr RPAR.               {emit_i(P_RAISE,1);}
@@ -517,8 +519,8 @@ par_expr(N) ::= lexpr.                            {N=1;}
 par_expr(N) ::= lexpr NOT.                        {emit(P_RIBALTA);N=3000001;}
 // @nome solo come argomento: la chiamata prende il flag dei parametri per nome, cosi' passa da
 // callPerNome e il percorso posizionale non controlla le referenze
-par_expr(N) ::= AT ID(value).                     {emit_s(P_LOADREF,value);dispose(&value);N=1000001;}
-par_expr(N) ::= par_expr_named AT ID(value).      {emit_s(P_LOADREF,value);dispose(&value);N=1000002;}
+par_expr(N) ::= AT ID(value).                     {emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000001;}
+par_expr(N) ::= par_expr_named AT ID(value).      {emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000002;}
 
 // --- costanti ARRAY, DIZIONARI e TUPLE
 
