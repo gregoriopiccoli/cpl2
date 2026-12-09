@@ -198,7 +198,7 @@ extern recycler<intObj> theIntRecycler;
 // gli interi da INT_PICCOLO_MIN a INT_PICCOLO_MAX esistono una volta sola: creati all'avvio,
 // bloccati, rilasciati da releaseSysObjs alla fine di main (dopo non si usano piu')
 constexpr int INT_PICCOLO_MIN=-1;
-constexpr int INT_PICCOLO_MAX=20;
+constexpr int INT_PICCOLO_MAX=100;
 extern lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
 
 // l'unico modo di creare un intero: la tabella, poi la lista di riciclo, poi new. Il confronto

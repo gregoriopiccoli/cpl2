@@ -4270,7 +4270,7 @@ void classObj::checkImplementClasses(){
 	  if (theStringIntern.get(k).find('.')!=string::npos) continue; // nomi nascosti (campi.init)
 	  if (!isLocal(k)) {
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
-		string err="class "+getName()+" do not implement "+i->getName()+"."+theStringIntern.get(k);
+		string err="class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
 	  }
 	}

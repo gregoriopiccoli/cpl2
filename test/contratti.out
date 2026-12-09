@@ -18,4 +18,4 @@ assume ok
 152: assume failed
 158: assume: mai
 164: assume: the condition is not a bool
-125: result: non e' dentro una func
+125: result: not inside a func

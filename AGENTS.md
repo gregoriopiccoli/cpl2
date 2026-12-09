@@ -806,8 +806,8 @@ variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
 wherever `assert` is, and `result` is readable in a func body (`LOAD_RESULT` ->
-`obj::leggiRisultato()`, virtual, `funcVars` returns `result_value`, anything else throws `result:
-non e' dentro una func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`ASSUME`
+`obj::leggiRisultato()`, virtual, `funcVars` returns `result_value`, anything else throws `result: not
+inside a func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`ASSUME`
 (132) are `pcodeAssert` with another `code`: `pre failed`, `post: <msg>`, `assume failed`,
 `<x>: the condition is not a bool`. The **head** is checked on tokens, not in the grammar (blank
 lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
@@ -924,8 +924,8 @@ is variadic calling pa`; with `...` extra positionals are no longer `too many pa
 (`parametroOrdine()` in `parser.c`, reset by `parametriInizio()` in the `funcname`/`procname`/
 `eventname` actions, position = the last `ID`, `parserState::idRiga`...): at most one `...` and
 one `*`, nothing regular after `...`, nothing after `*` (`only one '...' parameter is allowed`,
-`parameter 'b' follows the variadic parameter 'a'`, `... follows the named variadic parameter
-'d'`); a default on a variadic is a syntax error. Runtime: `PARM_VA`/`PARM_VD` (`dichiaraVariadico`)
+`parameter 'b' follows the variadic parameter 'a'`, `parameter 'a' follows the named variadic
+parameter 'd'`, also for a `...` after `*`); a default on a variadic is a syntax error. Runtime: `PARM_VA`/`PARM_VD` (`dichiaraVariadico`)
 register the slot with the **container type** (`arrayType(T)`/`dictType(T)`, built once) and set
 `procParm::posVA`/`posVD`; `makeProcOrFunc` calls `calcolaLimite()` (`limite` = positional
 capacity: `numParametri()`, or the first variadic's position). `initParms` compares `parmCnt>limite`

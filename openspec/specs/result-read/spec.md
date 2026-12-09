@@ -26,8 +26,8 @@ su quel valore.
 
 ### Requirement: result fuori da una func
 `result` letto in una proc, a livello di modulo o nel corpo di una classe SHALL essere un errore a
-runtime: `result: non e' dentro una func`.
+runtime: `result: not inside a func`.
 
 #### Scenario: result in una proc
 - **WHEN** `proc p()` esegue `? result` ed è chiamata
-- **THEN** l'esecuzione fallisce con `result: non e' dentro una func`
+- **THEN** l'esecuzione fallisce con `result: not inside a func`
