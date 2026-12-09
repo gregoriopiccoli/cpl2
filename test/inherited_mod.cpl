@@ -1,0 +1,6 @@
+-- modulo importato da inherited.cpl: una base in un altro modulo
+class A
+  func int f()
+    result := 1
+  end
+end

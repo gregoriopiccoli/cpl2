@@ -889,8 +889,10 @@ end
      exists v in a : v = x
      all point z : d(x,y) + d(y,z) >= d(x,z)          tutti i valori di un tipo (leggi)
 
-   Il tipo della variabile e' facoltativo sulle collezioni e sugli intervalli, obbligatorio
-   quando il dominio e' il tipo stesso.
+   Il tipo della variabile e' OBBLIGATORIO (change quantificatori): la variabile e' sempre
+   nuova, e per la regola di 15.5 un tipo nella testa dichiara. Quindi
+     all int v in a : v > 0      e non      all v in a : v > 0
+   Fatti collezioni e intervalli; il dominio tipo resta da fare.
 
    all ed exists sono PREDICATI, come and/or/not, non cicli: for each e' un'istruzione che
    esegue comandi, una comprehension un'espressione che costruisce un array, all/exists

@@ -219,6 +219,7 @@
        funzioni di modulo si appoggiano al costruttore principale: va definito
    7.3 inherited: confermare che resta l'unico accesso "alla classe" ammesso, sempre
        eseguito sull'istanza corrente
+       (eseguito sull'istanza corrente: fatto con la change chiamata-ereditata)
    7.4 la classe come valore: passarla come parametro serve solo per creare istanze
        (chiamata) e per i controlli di tipo (is)? Oppure basta passare una funzione (3.2)?
    ------------------------------------------------------------------------------------------ */

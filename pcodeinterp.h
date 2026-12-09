@@ -933,6 +933,15 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// inherited (change chiamata-ereditata): operando "<classe> <metodo>", la classe e il metodo in cui
+// e' scritto; spinge un inheritedObj sull'istanza del frame
+class pcodeLoadInherited: public spcode {
+public:
+  int classe,metodo;                       // interni dei due nomi
+  explicit pcodeLoadInherited(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
 // this in un metodo: spinge l'istanza del frame del metodo
 class pcodeThis: public pcode {
 public:

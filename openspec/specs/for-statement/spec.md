@@ -98,8 +98,7 @@ Nella forma senza tipo (`for i := ...`) la variabile di ciclo SHALL essere già 
 contesto corrente (il modulo per il codice di livello esterno, la funzione o procedura per il codice
 nel suo corpo). Se il nome non è dichiarato nel contesto corrente, anche se esiste in un livello
 superiore, il programma SHALL interrompersi con un errore che nomina la variabile, prima di eseguire
-il corpo. Nella forma con il tipo (`for int i := ...`) la variabile è dichiarata dal `for` stesso
-(capability `loop-variable-declaration`).
+il corpo.
 
 #### Scenario: Variabile dichiarata nel modulo
 
@@ -123,6 +122,11 @@ il corpo. Nella forma con il tipo (`for int i := ...`) la variabile è dichiarat
   `i`, esegue `for i:=1 to 3`
 - **THEN** il corpo non viene eseguito e il programma si interrompe con un messaggio che contiene
   `i`
+
+### Requirement: Variabile di ciclo dichiarata dal for
+
+Nella forma con il tipo (`for int i := ...`) la variabile SHALL essere dichiarata dal `for` stesso
+(capability `loop-variable-declaration`).
 
 #### Scenario: Variabile dichiarata dal for
 

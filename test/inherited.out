@@ -1,0 +1,17 @@
+p in derivata i:10
+p di base i:11
+6
+2.0
+2.0
+BA
+2 2
+G
+11
+H
+G
+21
+<inherited inherited.RB.p>
+43
+88: inherited: no base class of inherited.N defines q
+91: inherited: x is not a method
+104: inherited: p is ambiguous in inherited.Z

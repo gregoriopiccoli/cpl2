@@ -709,11 +709,11 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 133 of the 144 defined pcodes are implemented in `makePCode()`. The remaining 11 fall through
+Only 134 of the 144 defined pcodes are implemented in `makePCode()`. The remaining 10 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
-`inherited` (`LOAD_INHERITED`), the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
+the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`invariant`, and every generic form: type parameters
 `func [T1, T2]`/`proc [T]`/`class [T]`, their constraints `[T<a, m.b[int]>]`, generic names with
 arguments in conformance `<a[int]>` and inheritance `(a[int])`, and a generic used as a type,
@@ -722,6 +722,29 @@ first, so an undeclared one fails with `name not found` before the `COMMENT` (ch
 vincoli-generici: grammar only, `nomtipo`/`targ_list` and `btype ::= dottedid LSQ targ_list RSQ`
 in `cpl2.gram`; fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_`
 labels of `makePCode()` when this list changes.
+
+**`inherited`** (change chiamata-ereditata): in a method, `inherited(args)` calls the version of the
+same method defined in the **bases of the class the method is written in** (not the instance's
+class: `A <- B <- D` with `B.area` calling `inherited.area()` runs `A.area` on a `D`, no recursion),
+and `inherited.m(args)` any method of those bases; both on the current instance, with positional,
+named, `@v` and `x!` arguments; a func gives its result (`Init` can call the base's `Init`).
+Compiler: the scope of a class keeps its name and whether it has bases (`scopeNome`, `scopeBasi`),
+the scope of a function its name and whether it is an attribute initializer; `emitInherited` emits
+`LOAD_INHERITED "<Class> <method>"` or the counted errors `inherited outside a method` (module,
+module func, class body, attribute initializer) and `inherited in a class without base classes`.
+Runtime: `pcodeLoadInherited` looks the class up by name in `prg->modulo` (lexical like
+`THISMODULE`; class names are constants) and pushes an `inheritedObj` (instance, class, method;
+traced; `contestoPosizionale()` `nullptr`). Its `call`/`callPerNome` replace it on the stack with the
+method found by `classObj::metodoDelleBasi` bound to the instance and call it; `load` (`LOADX`) gives
+the bound method `m`; `store` is `inherited: names cannot be assigned`. `metodoDelleBasi` looks in
+each base's own slot (already the version visible there, `expandBaseClasses`): `inherited: no base
+class of <m>.C defines p`, `inherited: x is not a method`, `inherited: p is ambiguous in <m>.C` (two
+bases with different methods; the same method through two paths is fine). The frame and
+`procObj::call` are untouched (callgrind: same `Ir` per call on `fib(22)` and a method loop); a
+`LOAD_INHERITED` without operand (old p-code) is still `pcode not implemented`. `verify`: opaque (row
+in `effetto()`). Not done: choosing the base with multiple inheritance (`inherited(B1).p()`),
+accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl`, empty `.out`),
+`test/inherited_err.cpl`, `test/verifica/inherited.cpl`.
 
 Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
 `--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
@@ -815,6 +838,28 @@ are compiled at the head, before the block's `var`s exist, so `beginChiudi` rewr
 directly in the block: `post k = 5` then `var int k := 5` sees the final `k`. Same runtime messages as
 function contracts; an exit by exception skips the posts. Programs without `begin` have the same
 p-code. Fixtures: `test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
+
+**Quantifiers `all`/`exists`** (change quantificatori): boolean expressions over a collection or an
+int range, `all int v in a : p`, `all int v, int i in a : p` (value and key, like `for each v, k`),
+`exists int i := a to b [step s] : p`, `downto` too (the step follows the `for` rules: with `downto`
+it must be written negative). The variable is **always declared** by the head, type mandatory (no
+type is a syntax error; with two variables both or neither, else the `for each` error): a block
+variable of a head block, visible only in the predicate (not in the collection nor in the bounds),
+gone afterwards. Short circuit like `and`/`or` (`all` stops at the first false, `exists` at the first
+true), empty domain `true`/`false`, a non-bool predicate is `the condition is not a bool: <v>`.
+Grammar: `lexpr ::= quant_testa lexpr` (no lemon conflicts), so the predicate extends to the right
+like the second operand of `implies`; as an operand of `and`/`or`/a comparison it needs parentheses
+(hint `put 'all ...' in parentheses to use it as an operand`). `quant_q` opens the head block,
+`testa_var`/`testa_nome` are those of the loop heads, `foreachVariabili`/`foreachTesta`/
+`forVariabile` activate the variables, `quantIntervallo`/`quantFine` in `parser.c` emit the rest.
+**No new pcode**: the `for each` loop (`FOREACH_*`) or the `for` loop (`FOR_TO`/`FOR_DOWNTO`,
+`FOR_TEST`, `FOR_NEXT`) plus `IF_FALSE` to an exit that pops the iterator (or end and step) and
+pushes `FALSE`/`TRUE`; the natural end pushes the other one. `all` and `exists` are reserved words.
+`verify` needs nothing: the backward `GOTO` makes the loop head approximate, so the result is an
+unknown bool (obligations depending on it are `not proved`, never `proved`/`refuted`), and the
+variable is any value of its declared type. Not done: the type domain (`all point z : ...`), SMT
+quantifiers, library predicates (`Sorted`, `Permutation`), `old` copying contents. Fixtures:
+`test/quantificatori.cpl`, `test/quantificatori_err.cpl`, `test/verifica/quantificatori.cpl`.
 
 Exceptions run (change eccezioni): `try <body> [catch (T e) <body>]... [finally <body>] end` (at least
 one `catch` or the `finally`, else `'try' needs a catch or a finally`), `raise(v)`, `raise(v, msg)` and,

@@ -1,0 +1,29 @@
+-- quantificatori all ed exists: casi che un try non puo' prendere (change quantificatori).
+-- Compile-only: gli errori di compilazione sono in commento, verificati a mano.
+
+-- testa senza tipo: il tipo e' obbligatorio
+--   ? all v in [1] : v > 0
+--   1:9: syntax error: unexpected reserved word 'in', expected a name, ',', '.', 'with', '[', 'not', ...
+
+-- due variabili, una sola con il tipo
+--   var int k
+--   ? all int v, k in [1] : true
+--   2:14: declare both 'v' and 'k' in the loop head, or neither
+
+-- nome gia' dichiarato nel modulo (o, in una func, come parametro)
+--   var int v := 1
+--   ? all int v in [1] : v > 0
+--   2:11: name 'v' is already declared outside this block
+
+-- all/exists sono parole riservate
+--   var int all := 1
+--   1:9: syntax error: unexpected reserved word 'all', expected a name, 'with', 'not' or '|'
+--   hint: 'all' is a reserved word and cannot be used as a name
+
+-- come operando di and senza parentesi
+--   ? true and all int w in [1] : true
+--   1:12: syntax error: unexpected reserved word 'all', expected an expression
+--   hint: put 'all ...' in parentheses to use it as an operand
+
+-- uncaught: stderr "quantificatori_err:29: the condition is not a bool: 1", exit 1
+? all int v in [1] : v

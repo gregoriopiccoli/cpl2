@@ -297,7 +297,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
       pop=3; push=1; return true;
     case P_NIL: case P_TRUE: case P_FALSE: case P_INT_CONST: case P_STR_CONST: case P_FLOAT_CONST:
     case P_DATE_CONST: case P_DATETIME_CONST: case P_TIME_CONST: case P_LOAD: case P_LOAD_LOCAL:
-    case P_LOAD_MODULE: case P_LOAD_RESULT: case P_LOAD_REF_LOCAL: case P_LOADREF: case P_THIS:
+    case P_LOAD_MODULE: case P_LOAD_RESULT: case P_LOAD_REF_LOCAL: case P_LOADREF: case P_THIS: case P_LOAD_INHERITED:
     case P_THISMODULE: case P_BUILTIN_MOD: case P_NAMEDPARM: case P_IMPORTID:
     case P_INT_TYPE: case P_STR_TYPE: case P_BOOL_TYPE: case P_FLOAT_TYPE: case P_DATE_TYPE:
     case P_DATETIME_TYPE: case P_TIME_TYPE: case P_ANY_TYPE:

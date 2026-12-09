@@ -71,8 +71,8 @@ procdecl ::= eventname procparlist.                                     {emit(P_
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -105,10 +105,10 @@ impl ::= LT nomtipo_list(N) GT.                   {emit_i(P_IMPLEMENTS,N);}
 
 classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
-classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,0);dispose(&value);}
+classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,0);scopeNome(sState,value);dispose(&value);}
 
-classinherit ::= .                                {emit_i(P_INHERIT,0);}
-classinherit ::= LPAR nomtipo_list(N) RPAR.       {emit_i(P_INHERIT,N);}
+classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
+classinherit ::= LPAR nomtipo_list(N) RPAR.       {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
  
 classcmd_list ::=.
 classcmd_list ::= classcmd_list classcmd.
@@ -557,7 +557,7 @@ iif_then(N) ::= iif_test(P) expr COMMA.           {N=sState->labelCnt++;emit_i(P
 ref ::= ID(value).                                {emitLoadNome(sState,value);dispose(&value);}
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
-ref ::= INHERITED.                                {emit(P_LOAD_INHERITED);} 
+ref ::= INHERITED.                                {emitInherited(sState);}   // la base della classe in cui e' scritto (change chiamata-ereditata)
 ref ::= THISMODULE.                               {emit(P_THISMODULE);sState->fineThismodule=emit_pos();}   // il modulo in cui e' scritto il codice
 ref ::= BUILTIN.                                  {emit(P_BUILTIN_MOD);}  // il contesto dei built-in
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
@@ -677,3 +677,28 @@ tuple_const ::= VBAR tuple_list(N) VBAR.          {emit_i(P_TUPLE,N);}
 tuple_list(N) ::= tuple_list(P) COMMA expr.       {N=P+1;}
 tuple_list(N) ::= expr.                           {N=1;}
 
+
+// --- quantificatori all ed exists (change quantificatori) ---
+// all T v in x : p, all T v, U k in x : p, all T i := a to|downto b [step s] : p, e exists: un
+// predicato, non un ciclo. Prefisso di lexpr: il predicato si estende a destra come il secondo
+// operando di implies. quant_q apre il blocco di testa, testa_var riserva la variabile (BLOCK_VAR
+// prima della collezione), quant_testa la attiva e apre il ciclo del for each o del for, la fine
+// lascia TRUE o FALSE e chiude il blocco (quantFine). Il tipo e' obbligatorio.
+%type quant_q     {int}
+%type quant_in    {quantif}
+%type quant_da    {quantDa}
+%type quant_testa {quantif}
+
+lexpr ::= quant_testa(Q) lexpr.                                     {quantFine(sState,&Q);}
+quant_testa(N) ::= quant_in(P) expr COLON.                          {N=P;foreachTesta(&N.f,sState);}
+quant_testa(N) ::= quant_da(P) expr TO expr COLON.                  {quantIntervallo(sState,&N,&P,1,0);}
+quant_testa(N) ::= quant_da(P) expr TO expr STEP expr COLON.        {quantIntervallo(sState,&N,&P,0,0);}
+quant_testa(N) ::= quant_da(P) expr DOWNTO expr COLON.              {quantIntervallo(sState,&N,&P,1,1);}
+quant_testa(N) ::= quant_da(P) expr DOWNTO expr STEP expr COLON.    {quantIntervallo(sState,&N,&P,0,1);}
+quant_in(N) ::= quant_q(Q) testa_var(V) IN.                         {N.esiste=Q;N.intervallo=0;foreachVariabili(sState,&N.f,0,1,&V,NULL);}
+quant_in(N) ::= quant_q(Q) testa_var(V) COMMA testa_var(K) IN.      {N.esiste=Q;N.intervallo=0;foreachVariabili(sState,&N.f,0,1,&V,&K);}
+quant_in(N) ::= quant_q(Q) testa_var(V) COMMA testa_nome(K) IN.     {N.esiste=Q;N.intervallo=0;foreachVariabili(sState,&N.f,0,1,&V,&K);}
+quant_in(N) ::= quant_q(Q) testa_nome(V) COMMA testa_var(K) IN.     {N.esiste=Q;N.intervallo=0;foreachVariabili(sState,&N.f,0,1,&V,&K);}
+quant_da(N) ::= quant_q(Q) testa_var(V) ASSIGN.                     {N.esiste=Q;N.v=V;}
+quant_q(N) ::= ALL.                                                 {N=0;bloccoApri(sState);}
+quant_q(N) ::= EXISTS.                                              {N=1;bloccoApri(sState);}

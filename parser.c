@@ -88,6 +88,7 @@ int getTokenCodeFromString(const char* token){
 		case '@': return(TOK_AT);
 		case 'a':
 		  if (strcmp(token,"and")==0) return TOK_AND;
+		  if (strcmp(token,"all")==0) return TOK_ALL;
 		  if (strcmp(token,"array")==0) return TOK_ARRAY;
 		  if (strcmp(token,"any")==0) return TOK_ANY;	
 		  if (strcmp(token,"abstract")==0) return TOK_ABSTRACT;	  
@@ -120,6 +121,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"end")==0) return TOK_END;
 		  if (strcmp(token,"else")==0) return TOK_ELSE;
 		  if (strcmp(token,"each")==0) return TOK_EACH;
+		  if (strcmp(token,"exists")==0) return TOK_EXISTS;
 		  if (strcmp(token,"enum")==0) return TOK_ENUM;
 		  if (strcmp(token,"elseif")==0) return TOK_ELSEIF;
 		  if (strcmp(token,"event")==0) return TOK_EVENT;
@@ -502,6 +504,11 @@ typedef struct scope {
 	char** cost;
 	int ne,cape;
 	char** est;
+	// inherited (change chiamata-ereditata): classe -> il suo nome e se ha basi; funzione -> il nome
+	// del metodo e se e' l'inizializzatore di un attributo (campi.init, non un metodo per chi scrive)
+	char* nome;
+	int haBasi;
+	int inizializzatore;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -533,6 +540,7 @@ typedef struct parserState {
 	char precTesto[64]; // il testo del token precedente
 	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
+	int inhRiga,inhColonna,inhByte;    // l'ultimo INHERITED, idem
 	int constRiga,constColonna,constByte; // l'ultimo CONST
 	int inConst;        // si sta leggendo la lista di una dichiarazione const
 	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
@@ -606,6 +614,7 @@ void initParserState(parserState* s){
 	s->precTesto[0]='\0';
 	s->dataRiga=s->dataColonna=s->dataByte=0;
 	s->thisRiga=s->thisColonna=s->thisByte=0;
+	s->inhRiga=s->inhColonna=s->inhByte=0;
 	s->constRiga=s->constColonna=s->constByte=0;
 	s->inConst=0;
 	s->nToken=0;
@@ -660,6 +669,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
 	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
 	sc->nc=0;sc->capc=0;sc->cost=NULL;
+	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 }
 
@@ -681,6 +691,20 @@ void scopeChiudi(parserState* s){
 	free(sc->cost);
 	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
 	free(sc->est);
+	free(sc->nome);
+}
+
+// il nome della classe o del metodo dello scope corrente (per inherited)
+void scopeNome(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	free(sc->nome);
+	sc->nome=strdup(nome);
+}
+
+// classinherit: la classe corrente ha n basi
+void scopeBasi(parserState* s,int n){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) s->scopi[s->nScopi-1].haBasi=n>0;
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
@@ -903,6 +927,22 @@ typedef struct foreachloop {
 	char* vis[2];       // variabili dichiarate: nome scritto e nome nascosto (NULL se senza tipo),
 	char* nas[2];       // liberati da foreachFine
 } foreachloop;
+
+// un quantificatore all/exists (change quantificatori): su una collezione usa il ciclo del for each
+// (f), su un intervallo quello del for (nome, lt, lfine)
+typedef struct quantif {
+	int esiste;         // 1 exists, 0 all
+	int intervallo;     // 1 intervallo di interi, 0 collezione
+	foreachloop f;
+	char* nome;         // intervallo: la variabile (nome nascosto), liberata alla fine
+	int lt,lfine;       // intervallo: label del test e di fine
+} quantif;
+
+// la testa di un quantificatore su un intervallo, prima degli estremi
+typedef struct quantDa {
+	int esiste;
+	varTesta v;
+} quantDa;
 		
 #include "cli.c"
 #include "pcodes.c"
@@ -1064,6 +1104,7 @@ void varInitApri(parserState* s){
 	s->initInizio=emit_pos();
 	emit_line(s->lineNo,s->rigaTesto);
 	scopeApri(s,SCOPE_FUNZIONE);
+	s->scopi[s->nScopi-1].inizializzatore=1;
 }
 
 // fine dell'inizializzatore di nome
@@ -1267,6 +1308,59 @@ void foreachFine(parserState* s,foreachloop* n){
 	}
 }
 
+// --- quantificatori all ed exists (change quantificatori, D2)
+
+void emitLoadNome(parserState* s,const char* nome);
+
+// intervallo: gli estremi (e il passo) sono sulla pila; manca il passo: 1 o -1. Attiva la
+// variabile ed emette FOR_TO/FOR_DOWNTO e il test del for
+void quantIntervallo(parserState* s,quantif* q,quantDa* d,int senzaPasso,int giu){
+	q->esiste=d->esiste;
+	q->intervallo=1;
+	if (senzaPasso) emit_s(P_INT_CONST,giu?"-1":"1");
+	q->nome=forVariabile(s,&d->v);
+	emit_s(giu?P_FOR_DOWNTO:P_FOR_TO,q->nome);
+	q->lt=s->labelCnt++;
+	q->lfine=s->labelCnt++;
+	emit_i(P_LABEL,q->lt);
+	emitLoadNome(s,q->nome);
+	emit_i(P_FOR_TEST,q->lfine);
+}
+
+// dopo il predicato: all esce con FALSE al primo falso, exists con TRUE al primo vero; a fine
+// dominio il contrario. Le uscite tolgono l'iteratore (POP) o fine e passo del for (POP POP)
+void quantFine(parserState* s,quantif* q){
+	int lt=q->intervallo?q->lt:q->f.start;
+	int lfine=q->intervallo?q->lfine:q->f.last;
+	int lsalto=s->labelCnt++;              // all: il predicato e' falso; exists: e' falso, si continua
+	int lesito=s->labelCnt++;
+	int pop=q->intervallo?2:1;
+	emit_i(P_IF_FALSE,lsalto);
+	if (!q->esiste) {                       // vero: si continua
+		if (q->intervallo) emit_s(P_FOR_NEXT,q->nome);
+		emit_i(P_GOTO,lt);
+		emit_i(P_LABEL,lsalto);
+		for(int i=0;i<pop;i++) emit(P_POP);
+		emit(P_FALSE);
+	} else {                                // vero: trovato
+		for(int i=0;i<pop;i++) emit(P_POP);
+		emit(P_TRUE);
+		emit_i(P_GOTO,lesito);
+		emit_i(P_LABEL,lsalto);
+		if (q->intervallo) emit_s(P_FOR_NEXT,q->nome);
+		emit_i(P_GOTO,lt);
+	}
+	if (!q->esiste) emit_i(P_GOTO,lesito);
+	emit_i(P_LABEL,lfine);
+	for(int i=0;i<pop;i++) emit(P_POP);
+	emit(q->esiste?P_FALSE:P_TRUE);
+	emit_i(P_LABEL,lesito);
+	if (q->intervallo) {
+		bloccoChiudi(s);
+		free(q->nome);
+	} else foreachFine(s,&q->f);
+}
+
 // lsq/lbr: l'inizio di una comprehension (o di una costante)
 marcaCompr comprMarca(parserState* s){
 	marcaCompr m;
@@ -1466,6 +1560,27 @@ void emitTipoAlias(parserState* s,const char* nome){
 // this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
 // in un metodo e' l'istanza (THIS); nel corpo di una classe fuori dai metodi e' un errore;
 // altrove (modulo, func/proc del modulo) e' il modulo, come thismodule
+// inherited (change chiamata-ereditata): LOAD_INHERITED "<classe> <metodo>", la classe e il metodo
+// in cui e' scritto, cosi' la base e' risolta lessicalmente (purelexical.cpl 13.6)
+void emitInherited(parserState* s){
+	const char* errore=NULL;
+	scope* m=NULL;
+	scope* c=NULL;
+	if (scopeInMetodo(s)) {m=&s->scopi[s->nScopi-1];c=&s->scopi[s->nScopi-2];}
+	if (m==NULL || m->inizializzatore || m->nome==NULL || c->nome==NULL) errore="inherited outside a method";
+	else if (!c->haBasi) errore="inherited in a class without base classes";
+	if (errore!=NULL){
+		diagPos(s->inhRiga,s->inhColonna,"%s\n",errore);
+		mostraSeCorrente(s,s->inhRiga,s->inhByte);
+		s->errors++;
+		emit_s(P_LOAD_INHERITED,"");           // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
+		return;
+	}
+	char op[512];
+	snprintf(op,sizeof(op),"%s %s",c->nome,m->nome);
+	emit_s(P_LOAD_INHERITED,op);
+}
+
 void emitThis(parserState* s){
 	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
 	if (scopeInMetodo(s)) {emit(P_THIS);return;}
@@ -1937,7 +2052,7 @@ static const char* testiToken[]={
 	[TOK_DATETIME]="'datetime'", [TOK_ANY]="'any'", [TOK_QUESTIONMARK]="'?'",
 	[TOK_ARRAY]="'array'", [TOK_DICT]="'dict'", [TOK_TUPLE]="'tuple'", [TOK_COLON]="':'",
 	[TOK_ELSE]="'else'", [TOK_ELSEIF]="'elseif'", [TOK_IF]="'if'", [TOK_FOR]="'for'",
-	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'", [TOK_BEGIN]="'begin'",
+	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'", [TOK_BEGIN]="'begin'", [TOK_ALL]="'all'", [TOK_EXISTS]="'exists'",
 	[TOK_CASE]="'case'", [TOK_INT_CONST]="a number", [TOK_MINUS]="'-'", [TOK_PLUS]="'+'",
 	[TOK_STR_CONST]="a string", [TOK_TRUE]="'true'", [TOK_FALSE]="'false'", [TOK_NIL]="'nil'",
 	[TOK_EACH]="'each'", [TOK_IN]="'in'", [TOK_WHILE]="'while'", [TOK_UNTIL]="'until'",
@@ -2119,6 +2234,9 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 	}
 	if (major==TOK_EQ && att[TOK_ASSIGN])
 		fprintf(stderr,"hint: use ':=' to assign\n");
+	else if ((major==TOK_ALL || major==TOK_EXISTS) && att[TOK_LPAR])
+		// un quantificatore come operando di un operatore: si estende a destra, va fra parentesi
+		fprintf(stderr,"hint: put '%s ...' in parentheses to use it as an operand\n",testo);
 	else if (parolaRiservata(major,testo) && att[TOK_ID])
 		fprintf(stderr,"hint: '%s' is a reserved word and cannot be used as a name\n",testo);
 	else if (major==TOK_ASSIGN && st->prec1==TOK_ID && st->prec2==TOK_VAR && att[TOK_ID])
@@ -2169,6 +2287,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	copiaPila(p,st);
 	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
+	if (codice==TOK_INHERITED) {st->inhRiga=riga;st->inhColonna=colonna;st->inhByte=byte;}
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
 	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
 	st->nToken++;

@@ -1,0 +1,33 @@
+-- inherited: casi che un try non puo' prendere (change chiamata-ereditata).
+-- Compile-only: gli errori di compilazione sono in commento, verificati a mano.
+
+-- fuori da un metodo (modulo, func del modulo, inizializzatore di attributo)
+--   proc p()
+--     inherited()
+--   end
+--   2:3: inherited outside a method
+--
+--   class A
+--   end
+--   class B(A)
+--     var int x := inherited.f()
+--   end
+--   4:16: inherited outside a method
+
+-- in una classe senza basi
+--   class A
+--     proc p()
+--       inherited()
+--     end
+--   end
+--   3:5: inherited in a class without base classes
+
+-- uncaught: stderr "inherited_err:30: inherited: no base class of inherited_err.B defines q", exit 1
+class A
+end
+class B(A)
+  proc q()
+    inherited()
+  end
+end
+B().q()

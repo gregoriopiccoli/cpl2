@@ -128,8 +128,6 @@ Nella forma senza tipo la variabile del valore e, se presente, quella della chia
 dichiarate nel contesto corrente (il modulo per il codice di livello esterno, la funzione o procedura
 per il suo corpo). Un nome non dichiarato nel contesto corrente, anche se visibile da un livello
 superiore, SHALL interrompere il programma con un errore che lo nomina, prima della prima iterazione.
-Nella forma con il tipo (`for each int v, int k in ...`) le variabili sono dichiarate dal `for each`
-stesso (capability `loop-variable-declaration`).
 
 #### Scenario: Variabili dichiarate nel modulo
 
@@ -149,6 +147,11 @@ stesso (capability `loop-variable-declaration`).
   `for each v,k in [1]`
 - **THEN** il corpo non viene eseguito e il programma si interrompe con un messaggio che contiene
   `k`
+
+### Requirement: Variabili dichiarate dal for each
+
+Nella forma con il tipo (`for each int v, int k in ...`) le variabili SHALL essere dichiarate dal
+`for each` stesso (capability `loop-variable-declaration`).
 
 #### Scenario: Variabili dichiarate dal for each
 

@@ -1,0 +1,4 @@
+inherited:9: operand not proved
+inherited:9: overflow not proved
+inherited:9: type of result not proved
+verify: 0 proved, 0 refuted, 3 not proved

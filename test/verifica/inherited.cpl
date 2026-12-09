@@ -1,0 +1,11 @@
+-- inherited in verify: una chiamata opaca, l'unita' non si ferma (change chiamata-ereditata)
+class A
+  func int! f()
+    result := 1
+  end
+end
+class B(A)
+  func int! f()
+    result := inherited() + 1
+  end
+end

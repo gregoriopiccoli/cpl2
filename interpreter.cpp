@@ -228,6 +228,8 @@ pcode* makePCode(int c,const char* s){
 	case P_NOMI: return new pcodeNomi();
 	case P_BUILTIN_MOD: return new pcodeBuiltinMod();
 	case P_THIS: return new pcodeThis();
+	case P_LOAD_INHERITED: if (strchr(s,' ')==nullptr) return new pcodeNotImpl(c,s);  // p-code vecchio: senza operando
+	  return new pcodeLoadInherited(s);
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -3703,6 +3705,7 @@ public:
   virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
   void checkMetodiSpeciali();
   obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
+  obj* metodoDelleBasi(int intern,instanceObj* i);         // inherited: il metodo delle basi legato all'istanza
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
@@ -3926,6 +3929,51 @@ obj* classObj::legaMetodo(int pos,instanceObj* i){
   if (m->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(m));
   return new methObj(i,static_cast<const procObj*>(m));
 }
+
+// inherited (change chiamata-ereditata): il metodo intern definito nelle basi di questa classe (la
+// classe in cui inherited e' scritto), legato all'istanza. Lo slot di una base ha gia' la versione
+// visibile in quella base, propria o ereditata (expandBaseClasses). Lo stesso metodo arrivato per due
+// strade non e' ambiguo
+__attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj* i){
+  obj* trovato=nullptr;
+  string nome=theStringIntern.get(intern);
+  for(classObj* b:baseClasses){
+	int pos=b->posizioneDi(intern);
+	if (pos<0) continue;
+	obj* v=b->slot(pos);
+	if (v->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
+	if (trovato!=nullptr && trovato!=v) throw domain_error("inherited: "+nome+" is ambiguous in "+getName());
+	trovato=v;
+  }
+  if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
+  if (trovato->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(trovato));
+  return new methObj(i,static_cast<const procObj*>(trovato));
+}
+
+// il valore di inherited: istanza, classe lessicale e metodo in cui e' scritto. Chiamato
+// (inherited(args)) prende il posto del metodo omonimo delle basi; letto (inherited.m) da' il
+// metodo m delle basi. Non e' un contesto posizionale: la cache di LOADX non lo tocca
+class inheritedObj: public obj {
+  instanceObj* inst;
+  classObj* classe;
+  int metodo;
+public:
+  inheritedObj(instanceObj* i,classObj* c,int m):inst(i),classe(c),metodo(m){}
+  virtual void trace(Tracer& t) override {t(inst);t(classe);}
+  virtual string print() const override {return "<inherited "+classe->getName()+"."+theStringIntern.get(metodo)+">";}
+  virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst);}
+  virtual void store(int,obj*) override {throw domain_error("inherited: names cannot be assigned");}
+  virtual void call(int parmCnt,interp& in) override {
+	obj* m=classe->metodoDelleBasi(metodo,inst);
+	in.stack[in.sp-parmCnt]=m;                            // al posto di inherited, sotto gli argomenti
+	m->call(parmCnt,in);
+  }
+  virtual void callPerNome(int parmCnt,interp& in) override {
+	obj* m=classe->metodoDelleBasi(metodo,inst);
+	in.stack[in.sp-parmCnt]=m;
+	m->callPerNome(parmCnt,in);
+  }
+};
 
 // gli inizializzatori degli attributi della gerarchia sull'istanza appena creata (gia' sullo stack,
 // quindi vista dal GC): per ogni classe dell'elenco il suo campi.init legato all'istanza, chiamato
@@ -6005,6 +6053,27 @@ void pcodeThisModule::exec(interp& interpreter) const {
   if (m==nullptr) throw domain_error("thismodule: the program does not belong to a module");
   interpreter.sp++;
   interpreter.stack.push_back(m);
+}
+
+pcodeLoadInherited::pcodeLoadInherited(const string& s):spcode(s){
+  code=P_LOAD_INHERITED;
+  size_t sp=s.find(' ');
+  classe=theStringIntern.add(s.substr(0,sp));
+  metodo=theStringIntern.add(s.substr(sp+1));
+}
+
+// inherited: la classe si cerca nel modulo del sorgente (lessicale, come THISMODULE; i nomi di
+// classe sono costanti), l'istanza nel frame del metodo
+void pcodeLoadInherited::exec(interp& interpreter) const {
+  contextObj* m=interpreter.prg->modulo;
+  obj* i=interpreter.context->istanzaThis();
+  if (m==nullptr || i==nullptr) throw domain_error("inherited: not inside a method");
+  int pos=m->posizioneDi(classe);
+  classObj* c=pos<0?nullptr:dynamic_cast<classObj*>(m->slot(pos));
+  if (c==nullptr) throw domain_error("inherited: class "+theStringIntern.get(classe)+" not found");
+  obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo);
+  interpreter.sp++;
+  interpreter.stack.push_back(r);
 }
 
 // this in un metodo: l'istanza del frame del metodo (il compilatore emette THIS solo nei metodi)

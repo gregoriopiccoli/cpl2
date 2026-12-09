@@ -165,9 +165,6 @@ Nella forma senza tipo le due variabili, in entrambe le forme, SHALL seguire le 
 `for each`: devono essere dichiarate nel contesto corrente (altrimenti errore a runtime che nomina la
 variabile), la comprehension non le dichiara e dopo l'espressione SHALL contenere l'ultimo valore
 assegnato (invariate con zero elementi). Con `--typecheck` l'assegnazione segue le regole di `STORE`.
-Nella forma con il tipo (`{ke:ve for each int v, str k in x}`, `{ke:ve for each int v : str w in A :
-B}`) la comprehension dichiara le due variabili, visibili solo in `ke`, `ve` e nella condizione
-`with` (capability `loop-variable-declaration`).
 
 #### Scenario: Valore dopo la comprehension
 
@@ -178,6 +175,12 @@ B}`) la comprehension dichiara le due variabili, visibili solo in `ke`, `ve` e n
 
 - **WHEN** viene eseguito `? {z:1 for each y:z in [1] : [2]}` con `y` dichiarata e `z` no
 - **THEN** il programma stampa un errore che contiene `z` e termina con exit diverso da 0
+
+### Requirement: Variabili dichiarate dalle dict comprehension
+
+Nella forma con il tipo (`{ke:ve for each int v, str k in x}`, `{ke:ve for each int v : str w in A :
+B}`) la comprehension SHALL dichiarare le due variabili, visibili solo in `ke`, `ve` e nella
+condizione `with` (capability `loop-variable-declaration`).
 
 #### Scenario: Variabili dichiarate dalla comprehension
 

@@ -232,3 +232,26 @@ contiene, e SHALL NOT essere ipotesi all'ingresso della funzione.
 #### Scenario: post della funzione dopo un blocco con post
 - **WHEN** `func int h(int! a)` ha `post result = a` e nel corpo un `begin` con `post true`, poi `result := a`, e il modulo esegue `var int! m := h(3)` e `assert m = 3`
 - **THEN** l'`assert` è `proved`
+
+### Requirement: I quantificatori sono approssimati
+`verify` SHALL attraversare un quantificatore `all`/`exists` come un ciclo: il suo risultato SHALL
+essere un bool sconosciuto su un percorso approssimato, e gli obblighi del predicato SHALL essere
+verificati con la variabile del quantificatore come valore qualunque del suo tipo dichiarato. Un
+quantificatore SHALL NOT fermare l'unità con `unsupported` e SHALL NOT far dichiarare `proved` o
+`refuted` un obbligo che dipende dal suo risultato.
+
+#### Scenario: post con all
+- **WHEN** si verifica `func array[int] f(array[int] a)` con `post all int v in result : v > 0` e corpo `result := a`
+- **THEN** l'obbligo `post` è `not proved` e `verify` termina senza `unsupported`
+
+#### Scenario: obbligo nel predicato
+- **WHEN** si verifica `func bool g(array[int!] a)` con corpo `result := all int! v in a : v + 1 > v`
+- **THEN** l'obbligo `operand` di `v + 1` non compare fra i `not proved` (la variabile non è nil)
+
+### Requirement: inherited è una chiamata opaca
+`verify` SHALL trattare `LOAD_INHERITED` come un valore sconosciuto con gli effetti di una chiamata
+(variabili del modulo arbitrarie, percorso approssimato), senza fermare l'unità con `unsupported`.
+
+#### Scenario: metodo con inherited
+- **WHEN** si verifica una classe il cui metodo `f()` ritorna `inherited() + 1`
+- **THEN** l'unità del metodo non riporta `unsupported LOAD_INHERITED`

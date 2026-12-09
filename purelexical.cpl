@@ -576,6 +576,8 @@
    -- D().area() esegue B.area(); se inherited fosse risolto sulla classe dinamica (D),
    -- la base di D e' B -> inherited.area() richiama B.area() -> ricorsione infinita.
    -- Risolto lessicalmente (B e' la classe del metodo) -> A.area(): corretto.
+   FATTO (change chiamata-ereditata): il compilatore emette LOAD_INHERITED "<classe> <metodo>",
+   la classe e' cercata nel modulo del sorgente; inherited(args) e inherited.m(args).
 
    CONFLITTO DI NOMI: in questo file la categoria dei nomi "presunti ereditati" si chiama
    INHERITED (sezioni 4, 6, 9), ma inherited e' gia' una parola del linguaggio con un altro

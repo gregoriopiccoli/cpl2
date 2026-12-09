@@ -95,3 +95,5 @@
 #define TOK_DICTNOMI                        95
 #define TOK_LBR                             96
 #define TOK_RBR                             97
+#define TOK_ALL                             98
+#define TOK_EXISTS                          99
