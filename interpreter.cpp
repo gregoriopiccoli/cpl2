@@ -3705,7 +3705,7 @@ public:
   virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
   void checkMetodiSpeciali();
   obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
-  obj* metodoDelleBasi(int intern,instanceObj* i);         // inherited: il metodo delle basi legato all'istanza
+  obj* metodoDelleBasi(int intern,instanceObj* i,int base=-1); // inherited: il metodo delle basi (o della base indicata) legato all'istanza
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
@@ -3934,16 +3934,37 @@ obj* classObj::legaMetodo(int pos,instanceObj* i){
 // classe in cui inherited e' scritto), legato all'istanza. Lo slot di una base ha gia' la versione
 // visibile in quella base, propria o ereditata (expandBaseClasses). Lo stesso metodo arrivato per due
 // strade non e' ambiguo
-__attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj* i){
+// Con base>=0 (X.m, change chiamata-base-qualificata) si guarda solo quella base. Nel messaggio di
+// ambiguita' le basi col nome semplice se sono nel modulo della classe, altrimenti <modulo>.<nome>
+__attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj* i,int base){
   obj* trovato=nullptr;
   string nome=theStringIntern.get(intern);
-  for(classObj* b:baseClasses){
+  if (base>=0){
+	if (base>=(int)baseClasses.size()) throw domain_error("inherited: invalid base");
+	classObj* b=baseClasses[base];
 	int pos=b->posizioneDi(intern);
-	if (pos<0) continue;
-	obj* v=b->slot(pos);
-	if (v->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
-	if (trovato!=nullptr && trovato!=v) throw domain_error("inherited: "+nome+" is ambiguous in "+getName());
-	trovato=v;
+	if (pos<0) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
+	trovato=b->slot(pos);
+	if (trovato->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
+  } else {
+	vector<classObj*> definite;
+	for(classObj* b:baseClasses){
+	  int pos=b->posizioneDi(intern);
+	  if (pos<0) continue;
+	  obj* v=b->slot(pos);
+	  if (v->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
+	  if (trovato!=nullptr && trovato!=v) definite.push_back(b);
+	  else if (trovato==nullptr) {trovato=v;definite.push_back(b);}
+	}
+	if (definite.size()>1){
+	  string r;
+	  for(size_t k=0;k<definite.size();k++){
+		classObj* b=definite[k];
+		string n=b->getSuperlevel()==getSuperlevel()?theStringIntern.get(b->name):b->getName();
+		r+=(k==0?"":k+1==definite.size()?" or ":", ")+n+"."+nome;
+	  }
+	  throw domain_error("inherited: "+nome+" is ambiguous in "+getName()+": call "+r);
+	}
   }
   if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
   if (trovato->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(trovato));
@@ -3957,19 +3978,20 @@ class inheritedObj: public obj {
   instanceObj* inst;
   classObj* classe;
   int metodo;
+  int base;                                               // -1: tutte le basi; X.m: la base X
 public:
-  inheritedObj(instanceObj* i,classObj* c,int m):inst(i),classe(c),metodo(m){}
+  inheritedObj(instanceObj* i,classObj* c,int m,int b):inst(i),classe(c),metodo(m),base(b){}
   virtual void trace(Tracer& t) override {t(inst);t(classe);}
   virtual string print() const override {return "<inherited "+classe->getName()+"."+theStringIntern.get(metodo)+">";}
-  virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst);}
+  virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst,base);}
   virtual void store(int,obj*) override {throw domain_error("inherited: names cannot be assigned");}
   virtual void call(int parmCnt,interp& in) override {
-	obj* m=classe->metodoDelleBasi(metodo,inst);
+	obj* m=classe->metodoDelleBasi(metodo,inst,base);
 	in.stack[in.sp-parmCnt]=m;                            // al posto di inherited, sotto gli argomenti
 	m->call(parmCnt,in);
   }
   virtual void callPerNome(int parmCnt,interp& in) override {
-	obj* m=classe->metodoDelleBasi(metodo,inst);
+	obj* m=classe->metodoDelleBasi(metodo,inst,base);
 	in.stack[in.sp-parmCnt]=m;
 	m->callPerNome(parmCnt,in);
   }
@@ -6058,8 +6080,10 @@ void pcodeThisModule::exec(interp& interpreter) const {
 pcodeLoadInherited::pcodeLoadInherited(const string& s):spcode(s){
   code=P_LOAD_INHERITED;
   size_t sp=s.find(' ');
+  size_t sp2=s.find(' ',sp+1);
   classe=theStringIntern.add(s.substr(0,sp));
-  metodo=theStringIntern.add(s.substr(sp+1));
+  metodo=theStringIntern.add(s.substr(sp+1,sp2==string::npos?string::npos:sp2-sp-1));
+  if (sp2!=string::npos) base=atoi(s.c_str()+sp2+1);
 }
 
 // inherited: la classe si cerca nel modulo del sorgente (lessicale, come THISMODULE; i nomi di
@@ -6071,7 +6095,7 @@ void pcodeLoadInherited::exec(interp& interpreter) const {
   int pos=m->posizioneDi(classe);
   classObj* c=pos<0?nullptr:dynamic_cast<classObj*>(m->slot(pos));
   if (c==nullptr) throw domain_error("inherited: class "+theStringIntern.get(classe)+" not found");
-  obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo);
+  obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo,base);
   interpreter.sp++;
   interpreter.stack.push_back(r);
 }

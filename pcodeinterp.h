@@ -938,6 +938,7 @@ public:
 class pcodeLoadInherited: public spcode {
 public:
   int classe,metodo;                       // interni dei due nomi
+  int base=-1;                             // terzo campo: la base indicata (X.m, change chiamata-base-qualificata)
   explicit pcodeLoadInherited(const string& s);
   virtual void exec(interp& interpreter) const override;
 };

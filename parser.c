@@ -509,6 +509,9 @@ typedef struct scope {
 	char* nome;
 	int haBasi;
 	int inizializzatore;
+	// solo classe (change chiamata-base-qualificata): le basi come sono scritte, in ordine
+	int nbasi,capbasi;
+	char** basi;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -541,6 +544,13 @@ typedef struct parserState {
 	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
 	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
 	int inhRiga,inhColonna,inhByte;    // l'ultimo INHERITED, idem
+	// change chiamata-base-qualificata: il testo dell'ultimo dottedid (a.b.c), per le basi di una
+	// classe, e la catena di nomi dell'ultimo ref (X, m.A) con l'intervallo emesso
+	char catena[256];
+	char refTesto[256];
+	int refInizio,refFine;             // refFine -1: nessuna catena (o interrotta)
+	int refLocale;                     // il primo nome e' locale nel metodo
+	int refNu;                         // nomi usati della classe prima della catena
 	int constRiga,constColonna,constByte; // l'ultimo CONST
 	int inConst;        // si sta leggendo la lista di una dichiarazione const
 	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
@@ -615,6 +625,7 @@ void initParserState(parserState* s){
 	s->dataRiga=s->dataColonna=s->dataByte=0;
 	s->thisRiga=s->thisColonna=s->thisByte=0;
 	s->inhRiga=s->inhColonna=s->inhByte=0;
+	s->catena[0]=0;s->refTesto[0]=0;s->refInizio=0;s->refFine=-1;s->refLocale=0;s->refNu=0;
 	s->constRiga=s->constColonna=s->constByte=0;
 	s->inConst=0;
 	s->nToken=0;
@@ -670,6 +681,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
 	sc->nc=0;sc->capc=0;sc->cost=NULL;
 	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
+	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 }
 
@@ -692,6 +704,8 @@ void scopeChiudi(parserState* s){
 	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
 	free(sc->est);
 	free(sc->nome);
+	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
+	free(sc->basi);
 }
 
 // il nome della classe o del metodo dello scope corrente (per inherited)
@@ -1579,6 +1593,59 @@ void emitInherited(parserState* s){
 	char op[512];
 	snprintf(op,sizeof(op),"%s %s",c->nome,m->nome);
 	emit_s(P_LOAD_INHERITED,op);
+}
+
+// --- chiamata qualificata con la base (change chiamata-base-qualificata)
+
+void catenaInizia(parserState* s,const char* nome){snprintf(s->catena,sizeof(s->catena),"%s",nome);}
+void catenaAggiungi(parserState* s,const char* nome){
+	size_t n=strlen(s->catena);
+	snprintf(s->catena+n,sizeof(s->catena)-n,".%s",nome);
+}
+
+// base_nome: la base appena letta (il testo dell'ultimo dottedid) nello scope della classe
+void scopeBase(parserState* s){
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->basi,&sc->nbasi,&sc->capbasi,s->catena);
+}
+
+// ref ::= ID: la lettura del nome, ricordando dove comincia la catena
+void refCatenaInizia(parserState* s,const char* nome){
+	s->refInizio=emit_pos();
+	s->refLocale=scopePosizione(s,nomeRisolto(s,nome))>=0;
+	s->refNu=scopeInMetodo(s)?s->scopi[s->nScopi-2].nu:0;
+	emitLoadNome(s,nome);
+	snprintf(s->refTesto,sizeof(s->refTesto),"%s",nome);
+	s->refFine=emit_pos();
+}
+
+// ref ::= ref DOT ID: se il ref e' la catena appena letta (niente emesso dopo), non locale, scritta
+// come una base della classe del metodo, la lettura si sostituisce con LOAD_INHERITED sulla base
+void refCatenaPunto(parserState* s,const char* nome){
+	int continua=s->refFine>=0 && s->refFine==emit_pos();
+	if (continua && !s->refLocale && scopeInMetodo(s)){
+		scope* m=&s->scopi[s->nScopi-1];
+		scope* c=&s->scopi[s->nScopi-2];
+		if (!m->inizializzatore && m->nome!=NULL && c->nome!=NULL)
+			for(int k=0;k<c->nbasi;k++) if (strcmp(c->basi[k],s->refTesto)==0){
+				emit_tronca(s->refInizio);
+				for(int i=s->refNu;i<c->nu;i++) free(c->usati[i]);   // X (o m) non e' un uso del nome del modulo
+				if (c->nu>s->refNu) c->nu=s->refNu;
+				char op[600];
+				snprintf(op,sizeof(op),"%s %s %d",c->nome,m->nome,k);
+				emit_s(P_LOAD_INHERITED,op);
+				emit_s(P_LOADX,nome);
+				s->refFine=-1;
+				return;
+			}
+	}
+	emit_s(P_LOADX,nome);
+	if (continua){
+		size_t n=strlen(s->refTesto);
+		snprintf(s->refTesto+n,sizeof(s->refTesto)-n,".%s",nome);
+		s->refFine=emit_pos();
+	} else s->refFine=-1;
 }
 
 void emitThis(parserState* s){

@@ -738,8 +738,20 @@ traced; `contestoPosizionale()` `nullptr`). Its `call`/`callPerNome` replace it 
 method found by `classObj::metodoDelleBasi` bound to the instance and call it; `load` (`LOADX`) gives
 the bound method `m`; `store` is `inherited: names cannot be assigned`. `metodoDelleBasi` looks in
 each base's own slot (already the version visible there, `expandBaseClasses`): `inherited: no base
-class of <m>.C defines p`, `inherited: x is not a method`, `inherited: p is ambiguous in <m>.C` (two
-bases with different methods; the same method through two paths is fine). The frame and
+class of <m>.C defines p`, `inherited: x is not a method`, `inherited: p is ambiguous in <m>.C: call
+A1.p or A2.p` (two bases with different methods; the same method through two paths is fine; a base in
+another module is named `<module>.<name>`).
+**Qualified call** (change chiamata-base-qualificata): in a method of `C`, `X.m` / `X.m(args)` with
+`X` written in `C`'s base list (dotted too, `m.A`) and not local to the method is the method of that
+base bound to the instance (`d2.p(i)` in `class ddd(derivata, d2)`). Decided by the compiler:
+`base_list`/`base_nome` record the bases as written (`scope::basi`, text of the `dottedid` from
+`catenaInizia`/`catenaAggiungi`); `ref ::= ID` (`refCatenaInizia`) remembers the emitted range of the
+name chain, and `ref ::= ref DOT ID` (`refCatenaPunto`), when the chain is the one just emitted and is
+a base, replaces it with `emit_tronca` by `LOAD_INHERITED "<C> <method> <k>"` (`k` = position in the
+base list) + `LOADX m`, and drops the chain from the class's used names (no `CLASSUSE X`). At runtime
+the third field restricts `metodoDelleBasi` to `baseClasses[k]` (`inherited: <m>.X does not define
+q`). Elsewhere (module, module funcs, attribute initializers, a class without `X` among its direct
+bases: an indirect ancestor does not count) `X.m` is the old class access, same p-code. The frame and
 `procObj::call` are untouched (callgrind: same `Ir` per call on `fib(22)` and a method loop); a
 `LOAD_INHERITED` without operand (old p-code) is still `pcode not implemented`. `verify`: opaque (row
 in `effetto()`). Not done: choosing the base with multiple inheritance (`inherited(B1).p()`),

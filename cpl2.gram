@@ -108,7 +108,13 @@ classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiud
 classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,0);scopeNome(sState,value);dispose(&value);}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
-classinherit ::= LPAR nomtipo_list(N) RPAR.       {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
+classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
+// le basi come sono scritte (change chiamata-base-qualificata): base_nome le registra nello scope
+// della classe, per riconoscere X.m in un metodo
+%type base_list {int}
+base_list(N) ::= base_list(P) COMMA base_nome.     {N = P+1;}
+base_list(N) ::= base_nome.                       {N = 1;}
+base_nome ::= nomtipo.                            {scopeBase(sState);}
  
 classcmd_list ::=.
 classcmd_list ::= classcmd_list classcmd.
@@ -231,8 +237,8 @@ btype ::= QUESTIONMARK.                           {emit(P_ANY_TYPE);}
 
 btype ::= dottedid.                               // {emit_s(P_COMMENT,"da fare user type");} non occorre fare niente, però qui c'è un nome utente che diventa tipo ...
 
-dottedid ::= ID(value).                           {emitLoadNome(sState,value);dispose(&value);}         
-dottedid ::= dottedid DOT ID(value).              {emit_s(P_LOADX,value);dispose(&value);}
+dottedid ::= ID(value).                           {emitLoadNome(sState,value);catenaInizia(sState,value);dispose(&value);}         
+dottedid ::= dottedid DOT ID(value).              {emit_s(P_LOADX,value);catenaAggiungi(sState,value);dispose(&value);}
 
 btype ::= ARRAY LSQ type RSQ.                     {emit(P_ARRAY_TYPE);}
 btype ::= DICT LSQ type RSQ.                      {emit(P_DICT_TYPE);}
@@ -554,7 +560,7 @@ iif_then(N) ::= iif_test(P) expr COMMA.           {N=sState->labelCnt++;emit_i(P
 
 // --- riferimenti a variabili e chiamata di funzione ---
 
-ref ::= ID(value).                                {emitLoadNome(sState,value);dispose(&value);}
+ref ::= ID(value).                                {refCatenaInizia(sState,value);dispose(&value);}
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emitInherited(sState);}   // la base della classe in cui e' scritto (change chiamata-ereditata)
@@ -568,7 +574,7 @@ ref ::= array_const DOT ID(value).                {emit_s(P_LOADX,value);dispose
 ref ::= dict_const DOT ID(value).                 {emit_s(P_LOADX,value);dispose(&value);}   // {"a":1}.Len()
 ref ::= tuple_const DOT ID(value).                {emit_s(P_LOADX,value);dispose(&value);}   // |1,2|.Len()
 ref ::= DATE_CONST(c) DOT ID(value).              {emitDateConst(sState,c);emit_s(P_LOADX,value);dispose(&c);dispose(&value);}   // #2026-10-11#.Year()
-ref ::= ref DOT ID(value).                        {emit_s(P_LOADX,value);dispose(&value);}
+ref ::= ref DOT ID(value).                        {refCatenaPunto(sState,value);dispose(&value);}   // X.m con X una base: chiamata qualificata
 // v.Dict: i nomi definiti dal valore (Dict e' una parola riservata, solo in lettura)
 ref ::= STR_CONST(c) DOT DICTNOMI.                {emit_s(P_STR_CONST,c);emit(P_NOMI);dispose(&c);}
 ref ::= LPAR expr RPAR DOT DICTNOMI.              {emit(P_NOMI);}

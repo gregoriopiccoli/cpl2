@@ -130,6 +130,73 @@ var int v := 0
 RB().r(@v)
 ? v
 
+-- chiamata qualificata con una base diretta (change chiamata-base-qualificata)
+class qbase
+  proc p(int i)
+    ? 'p di qbase i:', i
+  end
+  func int f()
+    result := 100
+  end
+end
+class qderivata(qbase)
+  proc p(int i)
+    ? 'p in qderivata i:', i
+    inherited(i + 1)
+  end
+end
+class qd2(qbase)
+  var int x := 7
+  proc p(int i)
+    ? 'p in qd2 i:', i
+  end
+end
+class qaltro
+  func int f()
+    result := 5
+  end
+end
+class qddd(qderivata, qd2)
+  proc p(int i)
+    ? 'p in qddd i:', i
+    qderivata.p(i)
+    qd2.p(i)
+  end
+  func int g()
+    result := qd2.f() + 1
+  end
+  func int valore()
+    var any h := qd2.f
+    result := h()
+  end
+  func int nascosto()
+    var any qd2 := qaltro()
+    result := qd2.f()
+  end
+  proc q()
+    qd2.q()
+  end
+  func int leggi()
+    result := qd2.x
+  end
+  proc lontano()
+    qbase.p(1)
+  end
+end
+qddd().p(1)
+? qddd().g(), " ", qddd().valore(), " ", qddd().nascosto()
+class QM(inherited_mod.A)
+  func int f()
+    result := inherited_mod.A.f() + 10
+  end
+end
+? QM().f()
+class qdd2(qderivata, qd2)
+  proc p(int i)
+    inherited(i)
+  end
+end
+
 -- errori a runtime (prima in inherited_err.cpl)
 try
   N(1).q()
@@ -145,6 +212,31 @@ catch (error err)
 end
 try
   Z().p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  qdd2().p(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  qddd().q()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? qddd().leggi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un antenato non diretto non qualifica: resta l'accesso alla classe
+try
+  qddd().lontano()
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()
