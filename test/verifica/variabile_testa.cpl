@@ -1,0 +1,18 @@
+-- variabile dichiarata nella testa di un for each (change variabile-nella-testa): a ogni giro ha un
+-- valore del tipo dichiarato (con --typecheck il FOREACH_NEXT lo controlla), quindi int! non e' nil
+-- e l'operando di v + 1 non e' nemmeno un obbligo; con int puo' essere nil.
+
+func int f(array[int!] a)
+  result := 0
+  for each int! v in a
+    assert v <> nil
+    result := v + 1
+  end
+end
+
+func int g(array[int] a)
+  result := 0
+  for each int v in a
+    assert v <> nil
+  end
+end

@@ -1,0 +1,17 @@
+blocchi:12: overflow proved
+blocchi:12: post proved
+blocchi:13: overflow proved
+blocchi:21: pre refuted
+  counterexample: a = nil
+blocchi:23: operand proved
+blocchi:30: post proved
+blocchi:32: pre refuted
+  counterexample: a = 1
+blocchi:36: pre of g proved
+blocchi:36: type of gg proved
+blocchi:40: post proved
+blocchi:42: post proved
+blocchi:46: type of m proved
+blocchi:47: operand proved
+blocchi:47: assert proved
+verify: 12 proved, 2 refuted, 0 not proved

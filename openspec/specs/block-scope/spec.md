@@ -11,8 +11,8 @@ runtime.
 ### Requirement: I blocchi sono scope delle variabili
 Una `var` dichiarata in un blocco SHALL essere visibile dalla dichiarazione alla fine del blocco.
 Sono blocchi: i rami di `if`/`elseif`/`else`, i corpi di `while`, `repeat`, `for`, `for each`, i
-rami di `switch` (`case`, `else`), i corpi di `try`, `catch`, `finally`. La condizione di `until`
-SHALL vedere le variabili del corpo del `repeat`.
+rami di `switch` (`case`, `else`), i corpi di `try`, `catch`, `finally`, il corpo di `begin`. La
+condizione di `until` SHALL vedere le variabili del corpo del `repeat`.
 
 #### Scenario: dichiarazione dopo il blocco
 - **WHEN** un programma contiene `if true`, `var int x := 100`, `else`, `var int y := 200`, `end` e poi `var int x, y` e `? x, y`
@@ -29,6 +29,10 @@ SHALL vedere le variabili del corpo del `repeat`.
 #### Scenario: until vede il corpo
 - **WHEN** un `repeat` dichiara `var int k := i` e termina con `until k >= 3`
 - **THEN** il ciclo termina quando `k` vale 3
+
+#### Scenario: begin
+- **WHEN** un `begin` dichiara `var int w := 1` e dopo l'`end` il programma dichiara `var str w := "a"` e lo stampa
+- **THEN** la compilazione riesce e viene stampato `a`
 
 ### Requirement: Dichiarare in un ciclo
 Una variabile dichiarata nel corpo di un ciclo SHALL essere dichiarata di nuovo a ogni giro senza

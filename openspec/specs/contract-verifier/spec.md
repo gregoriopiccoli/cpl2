@@ -187,3 +187,48 @@ non-violazione.
 #### Scenario: verifica contro l'interprete
 - **WHEN** per ogni fixture di `test/verifica/` con un obbligo `refuted` si esegue il programma con il controesempio
 - **THEN** l'interprete fallisce nel punto dell'obbligo, con il messaggio del controllo corrispondente
+
+### Requirement: Il test di tipo di switch type
+`verify` SHALL modellare `CASE_TYPE` come `IS`: con i tipi `int`, `int!`, `bool`, `bool!` e `any` il
+ramo di un `case` SHALL sapere che il selettore ha quel tipo (e i rami successivi che non lo ha); con
+gli altri tipi il test SHALL essere un valore booleano sconosciuto e il percorso approssimato. Quando il
+selettore è la lettura di una variabile, il fatto vale per la variabile finché non viene riassegnata.
+
+#### Scenario: ramo int di un int|bool
+- **WHEN** si verifica `func int f(int|bool v)` con corpo `switch type v`, `case int`, `result := v + 0`, `else`, `result := 0`, `end`
+- **THEN** l'obbligo `operand` di `v + 0` è `proved`
+
+#### Scenario: tipo non modellato
+- **WHEN** lo stesso `switch type` ha `case str` al posto di `case int`, e nel ramo `result := 1`
+- **THEN** `verify` termina senza errori e gli obblighi del ramo sono verificati su un percorso approssimato
+
+### Requirement: I contratti dei blocchi begin sono obblighi
+Nell'unità che contiene un blocco `begin` (la funzione o il codice del modulo), ogni `pre` del blocco
+SHALL essere un obbligo `pre` nel punto in cui si entra nel blocco, e ogni `post` del blocco un
+obbligo `post` all'uscita dal blocco, con `old.x` uguale al valore di `x` all'ingresso del blocco.
+Dopo un obbligo il percorso SHALL proseguire assumendolo vero, come per gli altri obblighi.
+
+#### Scenario: pre del blocco confutato
+- **WHEN** si verifica un modulo con `var int! n := 0`, `begin`, `pre n > 0`, `? n`, `end`
+- **THEN** il rapporto contiene `<modulo>:<riga del pre>: pre refuted`
+
+#### Scenario: post del blocco dimostrato
+- **WHEN** si verifica `func int f(int! a)` con `pre a < 100` e corpo `var int! b := a`, `begin`, `post b = old.b + 1`, `b := b + 1`, `end`, `result := b`
+- **THEN** l'obbligo `post` del blocco è `proved`
+
+#### Scenario: il pre del blocco come ipotesi dopo
+- **WHEN** si verifica `func bool f(int a)` con corpo `begin`, `pre a <> nil`, `end`, `result := a < 3`
+- **THEN** l'obbligo `pre` del blocco è `refuted` con `counterexample: a = nil` e l'obbligo `operand` di `a < 3` è `proved`
+
+### Requirement: I contratti dei blocchi non sono testa o coda della funzione
+I `pre` e i `post` di un blocco `begin` SHALL NOT far parte della testa (i `pre` usati come `pre of f`
+alle chiamate) né della coda (i `post` usati come ipotesi dopo le chiamate) della funzione che lo
+contiene, e SHALL NOT essere ipotesi all'ingresso della funzione.
+
+#### Scenario: un blocco nel corpo di una funzione chiamata
+- **WHEN** `func int g(int! a)` ha `pre a > 0`, `post result > 0` e nel corpo un `begin` con `pre a > 5`, e il modulo esegue `var int! gg := g(6)`
+- **THEN** il rapporto contiene `pre of g proved` e nella funzione `g` l'obbligo `pre` del blocco è `refuted` con `counterexample: a = <n>` e `n` tra 1 e 5
+
+#### Scenario: post della funzione dopo un blocco con post
+- **WHEN** `func int h(int! a)` ha `post result = a` e nel corpo un `begin` con `post true`, poi `result := a`, e il modulo esegue `var int! m := h(3)` e `assert m = 3`
+- **THEN** l'`assert` è `proved`

@@ -1,0 +1,7 @@
+-- il pre di un blocco begin confutato a livello del modulo (change blocco-begin): l'interprete deve
+-- fermarsi qui con "pre failed" (lo controlla verify_test.sh, come rifiutato.cpl)
+var int! n := 0
+begin
+  pre n > 0
+  ? n
+end

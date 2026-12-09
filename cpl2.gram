@@ -172,6 +172,7 @@ stm_list ::= .
 stm ::= if_stm EOL.
 stm ::= switch_stm EOL.
 stm ::= for_stm EOL.
+stm ::= begin_stm EOL.
 stm ::= foreach_stm EOL.
 stm ::= while_stm EOL.
 stm ::= repeat_stm EOL.
@@ -269,6 +270,14 @@ ifelseif_list(N) ::= IF if_expr(P) stm_list.      {bloccoChiudi(sState);N.start=
  
 if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P_IF_FALSE,N);bloccoApri(sState);}
 
+// --- blocco begin (change blocco-begin) ---
+// begin ["etichetta"] ... end: BEGIN <etichetta>, il corpo, ENDBEGIN. Blocco (scope) con una
+// cornice dei contratti propria: pre e post in testa (testaCorpo apre la testa dopo begin), post
+// spostati in fondo al blocco, old.x.<n> salvati all'inizio (beginChiudi).
+begin_stm ::= begin_apri stm_list END.                            {beginChiudi(sState);}
+begin_apri ::= BEGIN EOL.                                         {beginApri(sState,NULL);}
+begin_apri ::= BEGIN STR_CONST(value) EOL.                        {beginApri(sState,value);dispose(&value);}
+
 // --- for statement ---
 
 // fine e passo restano sullo stack per tutto il ciclo (tolti dai due POP finali), la
@@ -278,14 +287,17 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 %type for_init {forloop}
 %type for_head {forloop}
 
-for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);}
+for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);if (N.testa) bloccoChiudi(sState);}
 for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);bloccoApri(sState);}
-%type for_var {char*}
-for_var(N) ::= FOR ID(value) ASSIGN.                              {controllaAssegnabileId(sState,value,0);N=value;}
-for_init(N) ::= for_var(value) expr TO expr.                      {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= for_var(value) expr TO expr STEP expr.      {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_TO,value);N.name=value;}
-for_init(N) ::= for_var(value) expr DOWNTO expr.            {value=nomeRisoltoCopia(sState,value);emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,value);N.name=value;}
-for_init(N) ::= for_var(value) expr DOWNTO expr STEP expr.  {value=nomeRisoltoCopia(sState,value);emit_s(P_FOR_DOWNTO,value);N.name=value;}
+// for int i := ... (change variabile-nella-testa): blocco di testa, i riservata con BLOCK_VAR i.<n>
+// subito (consuma il tipo) e visibile solo dopo inizio, fine e passo (forVariabile)
+%type for_var {varTesta}
+for_var(N) ::= FOR ID(value) ASSIGN.                              {controllaAssegnabileId(sState,value,0);N.vis=value;N.nas=NULL;}
+for_var(N) ::= FOR type ID(value) ASSIGN.                         {N=forTesta(sState,value);}
+for_init(N) ::= for_var(V) expr TO expr.                    {N.testa=V.nas!=NULL;N.name=forVariabile(sState,&V);emit_s(P_INT_CONST,"1");emit_s(P_FOR_TO,N.name);}
+for_init(N) ::= for_var(V) expr TO expr STEP expr.          {N.testa=V.nas!=NULL;N.name=forVariabile(sState,&V);emit_s(P_FOR_TO,N.name);}
+for_init(N) ::= for_var(V) expr DOWNTO expr.                {N.testa=V.nas!=NULL;N.name=forVariabile(sState,&V);emit_s(P_INT_CONST,"-1");emit_s(P_FOR_DOWNTO,N.name);}
+for_init(N) ::= for_var(V) expr DOWNTO expr STEP expr.      {N.testa=V.nas!=NULL;N.name=forVariabile(sState,&V);emit_s(P_FOR_DOWNTO,N.name);}
 
 // --- switch statement ---
 // il selettore resta sullo stack durante i CASE; ogni corpo (e l'else, anche implicito)
@@ -319,6 +331,29 @@ case_const ::= FALSE.                                             {emit(P_FALSE)
 case_const ::= NIL.                                               {emit(P_NIL);}
 case_const ::= dottedid DOT ID(value).                            {emit_s(P_LOADX,value);dispose(&value);}  // un valore qualificato: alfa.a1, C.colore.rosso
 
+// --- switch type (change switch-type) ---
+// come lo switch per valore, ma ogni case elenca tipi: <tipo> CASE_TYPE Lbody (salta se il
+// selettore appartiene al tipo con le regole di is). case nil e' NIL + CASE (il valore nil, che
+// con le regole di is appartiene solo ad any). case_else e' lo stesso dello switch.
+
+%type type_case_list {int}
+%type type_case_head {int}
+%type type_case_test {int}
+%type case_tipo      {int}
+
+switch_stm ::= type_case_list(N) case_else END.                  {emit_i(P_LABEL,N);}
+
+type_case_list(N) ::= SWITCH TYPE expr EOL.                        {N=sState->labelCnt++;}
+type_case_list(N) ::= type_case_list(P) type_case_head(H) stm_list. {bloccoChiudi(sState);N=P;emit_i(P_GOTO,N);emit_i(P_LABEL,H);}
+
+type_case_head(N) ::= type_case_test(T) EOL.                       {N=sState->labelCnt++;emit_i(P_GOTO,N);emit_i(P_LABEL,T);emit(P_POP);bloccoApri(sState);}
+
+type_case_test(N) ::= CASE case_tipo(F).                           {N=sState->labelCnt++;emit_i(F?P_CASE:P_CASE_TYPE,N);}
+type_case_test(N) ::= type_case_test(P) COMMA case_tipo(F).        {N=P;emit_i(F?P_CASE:P_CASE_TYPE,N);}
+
+case_tipo(F) ::= type.                                             {F=0;}
+case_tipo(F) ::= NIL.                                              {emit(P_NIL);F=1;}
+
 // --- for each statement ---
 
 // l'iteratore resta sullo stack per tutto il ciclo (tolto dal POP finale); i nomi arrivano
@@ -329,12 +364,27 @@ case_const ::= dottedid DOT ID(value).                            {emit_s(P_LOAD
 %type foreach_src  {foreachloop}
 %type foreach_head {foreachloop}
 
-foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);}
+foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);foreachFine(sState,&N);}
 foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);}
 foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);}
 foreach_src(N) ::= foreach_in(P) expr.                 {N=P;foreachTesta(&N,sState);}
-foreach_in(N) ::= FOR EACH ID(value) IN.               {controllaForeach(sState,value,NULL);N.name=value;N.key=NULL;N.n=1;}
-foreach_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN. {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=1;}
+
+// for_each apre sempre il blocco di testa (chiuso da foreachFine) e segna dove finisce
+// l'espressione di una comprehension. Con il tipo (testa_var) le variabili sono dichiarate dalla
+// testa: entrambe o nessuna (le forme miste sono regole proprie che danno l'errore).
+%type for_each  {int}
+%type testa_var {varTesta}
+%type testa_nome {varTesta}
+for_each(N) ::= FOR EACH.                              {N=emit_pos();bloccoApri(sState);}
+testa_var(N) ::= type ID(value).                       {N=testaVar(sState,value);}
+testa_nome(N) ::= ID(value).                           {N=testaNome(sState,value);}
+
+foreach_in(N) ::= for_each(M) ID(value) IN.                          {varTesta v=testaNome(sState,value);foreachVariabili(sState,&N,M,1,&v,NULL);}
+foreach_in(N) ::= for_each(M) testa_nome(V) COMMA ID(chiave) IN.     {varTesta k=testaNome(sState,chiave);foreachVariabili(sState,&N,M,1,&V,&k);}
+foreach_in(N) ::= for_each(M) testa_var(V) IN.                       {foreachVariabili(sState,&N,M,1,&V,NULL);}
+foreach_in(N) ::= for_each(M) testa_var(V) COMMA testa_var(K) IN.    {foreachVariabili(sState,&N,M,1,&V,&K);}
+foreach_in(N) ::= for_each(M) testa_var(V) COMMA testa_nome(K) IN.   {foreachVariabili(sState,&N,M,1,&V,&K);}
+foreach_in(N) ::= for_each(M) testa_nome(V) COMMA testa_var(K) IN.   {foreachVariabili(sState,&N,M,1,&V,&K);}
 
 // --- while statement ---
 
@@ -551,8 +601,8 @@ par_expr(N) ::= par_expr_named AT ID(value).      {controllaAssegnabileId(sState
 
 // lsq e' comune a costante e comprehension, cosi' dopo la '[' non c'e' niente da scegliere;
 // si riduce prima che esca il p-code del contenuto e ne segna l'inizio nel buffer di emit.c
-%type lsq {int}
-lsq(N) ::= LSQ.                                   {N=emit_pos();}
+%type lsq {marcaCompr}
+lsq(N) ::= LSQ.                                   {N=comprMarca(sState);}
 
 array_const ::= lsq RSQ.                          {emit_i(P_ARRAY,0);}
 array_const ::= lsq array_list(N) RSQ.            {emit_i(P_ARRAY,N);}  
@@ -578,16 +628,16 @@ ctor_dict ::= DICT LSQ type RSQ.                  {emit(P_DICT_TYPE);}
 %type compr_src  {foreachloop}
 %type compr_head {foreachloop}
 
-array_compr ::= lsq(S) expr compr_head(H) RSQ.    {emit_rotate(S,H.mark);emit(P_COMPR_APPEND);
-                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);}
+array_compr ::= lsq(S) expr compr_head(H) RSQ.    {comprSposta(sState,&S,&H);emit(P_COMPR_APPEND);
+                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);foreachFine(sState,&H);}
 compr_head(N) ::= compr_src(P).                   {N=P;}
 compr_head(N) ::= compr_src(P) WITH expr.         {N=P;emit_i(P_IF_FALSE,N.start);}
 compr_src(N) ::= compr_in(P) expr.                {N=P;foreachTesta(&N,sState);}
-compr_in(N) ::= foreach_in(P).                    {N=P;N.mark=emit_pos();emit_i(P_ARRAY,0);}
+compr_in(N) ::= foreach_in(P).                    {N=P;emit_i(P_ARRAY,0);}
 
 // lbr come lsq: comune a costante e comprehension, segna l'inizio del p-code di chiave e valore
-%type lbr {int}
-lbr(N) ::= LBR.                                   {N=emit_pos();}
+%type lbr {marcaCompr}
+lbr(N) ::= LBR.                                   {N=comprMarca(sState);}
 
 dict_const ::= lbr RBR.                           {emit_i(P_DICT,0);}
 dict_const ::= lbr dict_list(N) RBR.              {emit_i(P_DICT,N);}
@@ -608,14 +658,20 @@ dict_list_elem ::= expr COLON expr.               //{emit_s(P_STR_CONST,value);d
 %type dcompr_src  {foreachloop}
 %type dcompr_head {foreachloop}
 
-dict_compr ::= lbr(S) expr COLON expr dcompr_head(H) RBR. {emit_rotate(S,H.mark);emit_i(P_COMPR_APPEND,2);
-                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);}
+dict_compr ::= lbr(S) expr COLON expr dcompr_head(H) RBR. {comprSposta(sState,&S,&H);emit_i(P_COMPR_APPEND,2);
+                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);foreachFine(sState,&H);}
 dcompr_head(N) ::= dcompr_src(P).                 {N=P;}
 dcompr_head(N) ::= dcompr_src(P) WITH expr.       {N=P;emit_i(P_IF_FALSE,N.start);}
 dcompr_src(N) ::= dcompr_in(P) expr.              {N=P;foreachTesta(&N,sState);}
 dcompr_src(N) ::= dcompr_zip(P) expr COLON expr.  {N=P;foreachTesta(&N,sState);}
-dcompr_in(N) ::= FOR EACH ID(value) COMMA ID(chiave) IN.  {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=1;N.mark=emit_pos();emit_i(P_DICT,0);}
-dcompr_zip(N) ::= FOR EACH ID(value) COLON ID(chiave) IN. {controllaForeach(sState,value,chiave);N.name=value;N.key=chiave;N.n=2;N.mark=emit_pos();emit_i(P_DICT,0);}
+dcompr_in(N) ::= for_each(M) testa_nome(V) COMMA ID(chiave) IN.    {varTesta k=testaNome(sState,chiave);foreachVariabili(sState,&N,M,1,&V,&k);emit_i(P_DICT,0);}
+dcompr_in(N) ::= for_each(M) testa_var(V) COMMA testa_var(K) IN.    {foreachVariabili(sState,&N,M,1,&V,&K);emit_i(P_DICT,0);}
+dcompr_in(N) ::= for_each(M) testa_var(V) COMMA testa_nome(K) IN.   {foreachVariabili(sState,&N,M,1,&V,&K);emit_i(P_DICT,0);}
+dcompr_in(N) ::= for_each(M) testa_nome(V) COMMA testa_var(K) IN.   {foreachVariabili(sState,&N,M,1,&V,&K);emit_i(P_DICT,0);}
+dcompr_zip(N) ::= for_each(M) testa_nome(V) COLON ID(chiave) IN.    {varTesta k=testaNome(sState,chiave);foreachVariabili(sState,&N,M,2,&V,&k);emit_i(P_DICT,0);}
+dcompr_zip(N) ::= for_each(M) testa_var(V) COLON testa_var(K) IN.   {foreachVariabili(sState,&N,M,2,&V,&K);emit_i(P_DICT,0);}
+dcompr_zip(N) ::= for_each(M) testa_var(V) COLON testa_nome(K) IN.  {foreachVariabili(sState,&N,M,2,&V,&K);emit_i(P_DICT,0);}
+dcompr_zip(N) ::= for_each(M) testa_nome(V) COLON testa_var(K) IN.  {foreachVariabili(sState,&N,M,2,&V,&K);emit_i(P_DICT,0);}
 
 tuple_const ::= VBAR tuple_list(N) VBAR.          {emit_i(P_TUPLE,N);}
 tuple_list(N) ::= tuple_list(P) COMMA expr.       {N=P+1;}

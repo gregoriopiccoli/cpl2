@@ -1,0 +1,30 @@
+-- switch type (change switch-type): CASE_TYPE come IS. Nel ramo case int il selettore, e quindi
+-- la variabile letta, e' un int: l'operando di v + 0 e' dimostrato (senza lo switch type sarebbe
+-- "not proved", v puo' essere nil o un bool). Con un tipo non modellato (str) il test e' opaco.
+
+func int f(int|bool v)
+  switch type v
+    case int
+      result := v + 0
+    else
+      result := 0
+  end
+end
+
+func int g(int|bool v)
+  switch type v
+    case str
+      result := 1
+    else
+      result := 0
+  end
+end
+
+func int h(int|bool v)
+  switch type v
+    case bool, nil
+      result := 0
+    case int!
+      result := v mod 2
+  end
+end

@@ -164,6 +164,9 @@
 #define P_BUILTIN_MOD 139 // builtin: spinge il contesto dei built-in
 #define P_BLOCK_VAR  140 // var di un blocco senza valore: dichiara, o ridichiara (giro successivo di un ciclo)
 #define P_BLOCK_VAR_STORE 141 // var di un blocco con valore: come VAR_STORE, ma ridichiara
-#define MAX_PCODE    141  // ultimo codice usato da un pcode
+#define P_CASE_TYPE  142 // case di switch type: toglie il tipo, salta se il selettore (che resta) gli appartiene (regole di is)
+#define P_BEGIN      143 // inizio di un blocco begin (operando: l'etichetta); a runtime non fa niente
+#define P_ENDBEGIN   144 // fine di un blocco begin; a runtime non fa niente (segnano il blocco per verify)
+#define MAX_PCODE    144  // ultimo codice usato da un pcode
 
 // --- unused: 

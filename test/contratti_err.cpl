@@ -13,6 +13,6 @@ p(-1)
 
 -- errori di compilazione (codice di uscita = numero di errori):
 -- pre e post solo in testa al corpo (a meta' corpo, dentro un if, a livello di modulo, dopo una
--- func abstract): 'pre' must be at the start of a func, proc or method body
+-- func abstract): 'pre' must be at the start of a func, proc, method or begin block
 -- var int a := old.v     -- 'old' can only be used in a post condition
 -- var int assume := 1    -- assume e' una parola riservata

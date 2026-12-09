@@ -11,6 +11,7 @@ import operandi
 import tipi
 import chiamate
 import contratti
+import blocchi
 
 proc prova(any f, any a ...)
   try
@@ -40,3 +41,6 @@ prova(chiamate.preViolato)
 -- contratti
 prova(contratti.f, -9223372036854775808)
 prova(contratti.scambia, -9187351898489880594)
+-- blocchi begin
+prova(blocchi.ff, nil)
+prova(blocchi.g, 1)

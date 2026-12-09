@@ -473,7 +473,7 @@ Debug switches in `interpreter.cpp`:
   run unchanged; a new `.pcd` on an old interpreter stops on `pcode not implemented`.
 - **Block scopes** (change scope-di-blocco) exist **only in the compiler**. The branches of
   `if`/`elseif`/`else` and `switch` (`case`, `else`) and the bodies of `while`, `repeat` (the
-  `until` condition included), `for`, `for each`, `try`, `catch`, `finally` are blocks: the head's
+  `until` condition included), `for`, `for each`, `try`, `catch`, `finally`, `begin` are blocks: the head's
   action calls `bloccoApri`, the action after the body `bloccoChiudi` (`cpl2.gram`). A function or
   module scope keeps the stack of open blocks (`scope::blocchi`) and the pairs written name /
   hidden name of their vars (`vis`/`nas`). A `var x` in an open block (`varSenzaValore`,
@@ -500,6 +500,15 @@ Debug switches in `interpreter.cpp`:
   level). At module level a block var in a branch not taken shifts the runtime positions of later
   module names (modules have no pre-sized layout): `LOAD_LOCAL` then falls back to the lookup by name,
   correct but slower. Fixtures: `test/scope_blocco.cpl`, `test/scope_blocco_err.cpl`.
+  **Loop heads** (change variabile-nella-testa) are blocks too: `for each` and the comprehensions
+  always open a **head block** in `for_each ::= FOR EACH` (closed by `foreachFine`), `for` only with
+  a type (`forTesta`, closed in the `for_stm` action); it wraps head, `with` and body. A variable
+  declared in a head (`for int i`, `for each int v, str k`, `[e for each int v in a]`) is split in
+  two steps: `variabileRiserva` (conflicts, hidden name, scope position) at the head, emitting
+  `BLOCK_VAR v.<n>` + `POP` right away (it consumes the type just emitted, before the collection at
+  runtime, harmless: the collection can't name it), and `bloccoAttiva` (the `vis`/`nas` pair) only
+  after the collection (`foreachTesta`) or start/end/step (`forVariabile`), so those don't see it.
+  `variabileDiBlocco` = both steps.
 - The runtime error for a name declared twice in the same context names it: `x: name already in
   context` (`var`, `import` symbol, `from`, `type`, `enum`, parameters, materialized members, the
   old-p-code `catch`). All throw sites call `erroreGiaDichiarato(intern)`, `noinline`/`cold`, because
@@ -687,6 +696,9 @@ The type check (`--typecheck`), the int -> float promotion and `is` share one mo
 4. `interpreter.cpp` — a `pcodeXXX` class overriding `exec()` **and** a `case P_XXX:` in
    `makePCode()`. Only add it to `pcodejump[]` if it is genuinely hot.
 
+A new pcode whose operand names a **variable** read or written by name must also go into
+`pcodeRiscritto()` in `parser.c`, or a comprehension with a typed head won't rewrite it.
+
 Every Makefile rule lists the files its translation unit includes (checked with `cc -MM`/
 `c++ -MM`; only the vendored `nanobench.h` and `ankler/` are left out), so after a `pcodes.h`/
 `pcodes.c` edit a plain `make` rebuilds `interpreter`, `compiler` and `asm` together. Keep it that
@@ -697,7 +709,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 130 of the 141 defined pcodes are implemented in `makePCode()`. The remaining 11 fall through
+Only 133 of the 144 defined pcodes are implemented in `makePCode()`. The remaining 11 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -764,9 +776,10 @@ non e' dentro una func`). `require`/`ensure` are gone (plain names now). `PRE`/`
 (132) are `pcodeAssert` with another `code`: `pre failed`, `post: <msg>`, `assume failed`,
 `<x>: the condition is not a bool`. The **head** is checked on tokens, not in the grammar (blank
 lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
-EOL of a statement starting with `func`/`proc` without `abstract` and closes it at the first
-statement token that is not `pre`/`post`; a `pre`/`post` with the head closed is `'pre' must be at
-the start of a func, proc or method body` (counted, p-code still emitted). **No runtime machinery
+EOL of a statement starting with `func`/`proc` without `abstract` (or `begin`, see below) and
+closes it at the first statement token that is not `pre`/`post`; a `pre`/`post` with the head
+closed is `'pre' must be at the start of a func, proc, method or begin block` (counted, p-code
+still emitted). **No runtime machinery
 for `post`**: there is no early exit from a body, so the compiler emits each `post` where it is
 written (`post_apri` records the start and emits a `LINE` of the post's line, `postChiudi` the end)
 and `contrattiChiudi()` (in the `funcdecl`/`procdecl` actions, before `ENDFUNC`/`ENDPROC`) moves the
@@ -783,6 +796,25 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
 `COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
 levels. Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+
+**`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
+wherever one is (module, bodies, nested), with `pre`/`post` at its head and its own `old`. `begin`
+is a reserved word (`TOK_BEGIN`, in `tracciaBlocchi`: `'begin' opened here has no matching 'end'`,
+`--repl` exit 2). P-code: `BEGIN <label>` (143, label as operand, empty when absent), the body,
+`ENDBEGIN` (144); both do nothing at runtime (`pcodeBegin`/`pcodeEndBegin`, not in
+`pcodejump[]`): they mark the block for `verify`. The block is a block scope. Contracts use the same
+machinery as functions, but the state is now a **stack of frames** (`parserState::cornici`:
+body start, base index into `intervalli` and `oldNomi`, block flag, id): `corpoApri`/`beginApri`
+push (`corniceApri`), `contrattiChiudi`/`beginChiudi` pop (`corniceChiudi`, which works only on the
+frame's own ranges; the outer frame's ranges all lie before an inner frame's start). The block's
+posts go to the end of the block, its `old` saves to its start right after `BEGIN`, before the
+`pre`s. `old.x` in a block is `old.x.<id>` saved with `BLOCK_VAR_STORE` (a block in a loop saves
+again every turn; distinct from the function's `old.x`; `nomeVisibile` hides the suffix). The posts
+are compiled at the head, before the block's `var`s exist, so `beginChiudi` rewrites them
+(`riscriviCoda`, shared with the comprehensions) with the hidden names of the vars declared
+directly in the block: `post k = 5` then `var int k := 5` sees the final `k`. Same runtime messages as
+function contracts; an exit by exception skips the posts. Programs without `begin` have the same
+p-code. Fixtures: `test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
 
 Exceptions run (change eccezioni): `try <body> [catch (T e) <body>]... [finally <body>] end` (at least
 one `catch` or the `finally`, else `'try' needs a catch or a finally`), `raise(v)`, `raise(v, msg)` and,
@@ -992,6 +1024,21 @@ first matching `case` wins. `case -1` emits a single `INT_CONST -1`, not `UMINUS
 emits plain `INT_CONST 1` (unary plus emits no p-code anywhere; in a `case` only an integer
 may follow it).
 
+`switch type <expr>` runs (change switch-type): same shape as `switch`, but each `case` lists
+**types** (any type expression: base, `T!`, unions, `array[...]`, tuples, signatures, classes,
+enums, aliases, `with` types, `m.T`) or `nil`, and the first `case` with a type the selector belongs
+to wins. Membership is **`is`'s rule** (`staIn` with `regolaIs` and the running interpreter, as
+`catch`): `nil` belongs only to `any`, open containers are checked element by element, derived and
+conforming classes match, a `with` predicate always runs. Each type compiles to `<type>` +
+`CASE_TYPE Lbody` (142, `pcodeCaseType`, not in `pcodejump[]`: pops the type, jumps if the selector
+— which stays — belongs to it); `case nil` is `NIL` + the usual `CASE`. A `case` value that is not a
+type is `switch type: <v> is not a type` on the `case` line, only when that `case` is tried (`any`
+as `theNil` is a type). Grammar: its own head `SWITCH TYPE expr EOL` and `type_case_*` rules
+sharing `switch_stm`/`case_else` (no lemon conflicts); a constant in a `switch type` (`expected a
+type or 'nil'`) and a type in a `switch` are syntax errors; the `switch` p-code is unchanged.
+Branches are blocks. Not done: binding a narrowed variable (`case int i`), exhaustiveness and
+unreachable-`case` checks. Fixtures: `test/switch_type.cpl`, `test/switch_type_err.cpl`.
+
 `for` runs (`to`/`downto`, with or without `step`). Start, end and step are evaluated once, in that
 order (a missing step is `INT_CONST 1` for `to`, `INT_CONST -1` for `downto`), then
 `FOR_TO i`/`FOR_DOWNTO i` checks that `i` is declared **in the current context** (not just visible
@@ -1003,6 +1050,14 @@ past the end in the step's direction), body, `FOR_NEXT i` (`i:=i+step`), `GOTO L
 loop it holds the first value past the end. Errors throw `domain_error` (reported as below). A loop
 is left only by falling out of it or by an exception: `break` and `return` are **excluded from the
 language by design** and must never be added.
+
+`for int i := ...` (change variabile-nella-testa) declares `i` itself: a block variable of a head
+block wrapping the loop (see "Block scopes"), `BLOCK_VAR i.<n>` before the start expression,
+`FOR_TO`/`FOR_NEXT i.<n>`; `i` is visible in the body only, not in start/end/step, and does not
+exist after the `end` (`? i` is `name not found`). A name already declared in the body or module so
+far is `name 'i' is already declared outside this block`; in a func a module name does not count.
+`for float x := ...` fails like a `for` on a `float` variable. Fixtures: `test/variabile_testa.cpl`,
+`test/variabile_testa_err.cpl`.
 
 `for each` runs on arrays, dicts and tuples (`for each v[,k] in x [with cond]`). The collection is
 evaluated once and `FOREACH_INIT` replaces it on the stack with an internal iterator;
@@ -1018,6 +1073,14 @@ time; arrays are visited live by position. Any other value is a runtime error. (
 `break`/`return`, by design: the iterator is popped at `Lend` or dropped with the stack by an
 exception.)
 
+`for each int v[, str k] in x` (change variabile-nella-testa) declares the variables itself, like
+`for int i`: visible in `with` and body, not in the collection nor after the `end`; each turn
+assigns with `STORE`'s rules (promotion, `--typecheck` message naming `v`, not `v.<n>`). With two
+variables **both or neither** have a type: the mixed forms are their own rules (`foreach_in`,
+`dcompr_in`, `dcompr_zip`, through `foreachVariabili`) and give `declare both 'v' and 'k' in the
+loop head, or neither` (counted, at the untyped name); two equal names are `already declared in
+this block`. Without types the p-code is byte-identical to before.
+
 Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `for each` loop:
 `ARRAY 0` (the result), the collection, the same loop head, `[<cond> IF_FALSE Ltest]`, `<e>`,
 `COMPR_APPEND` (appends the top value to the array under the iterator and pops it), `GOTO Ltest`,
@@ -1025,6 +1088,19 @@ Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `
 so the `array_compr` action moves its p-code into the loop with `emit_rotate()`; the start is
 marked by the `lsq` nonterminal shared with `array_const`. Variables follow the `for each` rules
 (declared in the current context, keep their last value); the result is an open array.
+With a type in the head (`[v * 2 for each int v in a]`, also both dict forms) the comprehension
+declares the variables, visible in the expression and `with` only. The expression is compiled
+**before** the head, so its accesses name the written `v`: `comprSposta` (instead of the plain
+`emit_rotate`) moves `[S, mark)` to the end and re-emits it line by line, replacing in `LOAD`,
+`LOAD_LOCAL`, `LOAD_MODULE` (-> `LOAD_LOCAL v.<n> <pos>`), `STORE`, `STORE_LOCAL`, `STORE_MODULE`
+(-> `STORE_LOCAL`), `LOADREF`, `FOREACH_VAR`, `FOREACH_KEY` the operand equal to `v` with the hidden
+name (`pcodeRiscritto`); `mark` now comes from `for_each`, before the head's type and `BLOCK_VAR`.
+A nested comprehension that declared its own `v` was already rewritten (`v.<k>`), one without a type
+uses the new `v`. In a method the class's `usati` entries for `v` added since `lsq`/`lbr`
+(`marcaCompr::nu`) are dropped, so no `CLASSUSE v`. Known limit: assignability checks already ran on
+the expression, so `[v := 1 for each int v in a]` in a func with a module constant `v` is `'v' is a
+constant` (rename). A typed comprehension inside the expression of a typed one makes compiler and
+frame positions diverge for the inner variable (`LOAD_LOCAL` falls back to the lookup by name).
 
 Dict comprehensions run in two forms, both with exactly two variables (the one-variable rules are
 commented out in `cpl2.gram`, so `{k:v for each x in a}` is a syntax error):
@@ -1470,7 +1546,8 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   Loops: a `LABEL` reached by a backward `GOTO`/`IF_FALSE` is a loop head: the variables written
   in the loop (and, if it calls anything, the module variables and `@` parameters) become any value
   of their type, and the path is approximate. `for`: `FOR_TEST` gives `i <= end` (`>=` with a
-  negative step) in the body. `for each`: the iteration variables are any value. `try`: the body
+  negative step) in the body. `for each`: the iteration variables are any value of their
+  **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil). `try`: the body
   runs on the current state; catches and the code after `finally` start from the entry state with
   everything the `try` writes made arbitrary.
 - **Calls**: `CALL n` (no flags) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
@@ -1482,6 +1559,18 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   arbitrary there). Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
   `STORESLICE`, `is` with a complex type: an arbitrary result, module variables arbitrary, path
   approximate.
+- **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
+  depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
+  a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
+  assumed afterwards. `dividiInUnita` skips block pcodes when computing a function's head and tail,
+  so block contracts are neither `pre of f` nor hypotheses after a call. The block is verified
+  inline, not as a separate unit. `BEGIN`/`ENDBEGIN` are no-ops in `passo()` (a row in `effetto()`
+  alone would make them opaque). Tests: `test/verifica/blocchi.cpl`, `blocchi_modulo.cpl` (a
+  module-level refutation, checked by `verify_test.sh` like `rifiutato.cpl`).
+- **`CASE_TYPE`** (`switch type`) is modelled as `IS` (`appartiene()`, shared): `int`/`int!`/
+  `bool`/`bool!`/`any` jump on the selector's tag, so in a `case int` branch the variable read as
+  selector is known to be an int until it is reassigned; any other type is an unknown bool, with the
+  effects of a call and an approximate path. Test: `test/verifica/switch_type.cpl`.
 - **`=`/`<>` follow the interpreter**: with a nil operand they are always defined (no
   obligation); an int or bool on the left with a non-nil value of another kind is an `operand`
   error; an int against a float, or an opaque left operand, gives an unknown result.

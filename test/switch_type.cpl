@@ -1,0 +1,162 @@
+-- switch type: il ramo del primo case che elenca un tipo a cui il valore appartiene (regole di is)
+
+class A
+end
+class B(A)
+end
+class C <A>
+end
+enum colore rosso, verde
+type int with this > 0 positivo
+
+proc che(any v)
+  switch type v
+    case int
+      ? 'int'
+    case str
+      ? 'str'
+    case float, bool
+      ? 'float o bool'
+    case nil
+      ? 'nil'
+    else
+      ? 'altro'
+  end
+end
+
+? '-- unione e piu tipi in un case --'
+var any x
+for each x in [5, "a", 2.5, true, nil, [1]]
+  che(x)
+end
+
+? '-- il primo che corrisponde --'
+switch type 5
+  case any
+    ? 'any'
+  case int
+    ? 'int'
+end
+
+? '-- nessuna corrispondenza senza else --'
+switch type true
+  case int
+    ? 'int'
+end
+? 'dopo'
+
+? '-- selettore valutato una volta --'
+func str rumoroso()
+  ? 'valuto'
+  result := "s"
+end
+switch type rumoroso()
+  case int
+    ? 'int'
+  case float
+    ? 'float'
+  case str
+    ? 'str'
+end
+
+? '-- nil: non e un int; case nil --'
+var int|str u
+switch type u
+  case int
+    ? 'int'
+  else
+    ? 'altro'
+end
+switch type u
+  case int, nil
+    ? 'int o nil'
+end
+switch type u
+  case any
+    ? 'any prende anche nil'
+end
+
+? '-- classi derivate e conformi --'
+switch type B()
+  case A
+    ? 'B e un A'
+end
+switch type C()
+  case B
+    ? 'C e un B'
+  case A
+    ? 'C e conforme ad A'
+end
+
+? '-- tipo con predicato --'
+var int k
+for each k in [-1, 2]
+  switch type k
+    case positivo
+      ? 'positivo'
+    case int
+      ? 'int'
+  end
+end
+
+? '-- contenitori aperti e marcati --'
+switch type [1, 2]
+  case array[str]
+    ? 'array[str]'
+  case array[int]
+    ? 'array[int]'
+end
+var array[any] am := [1]
+switch type am
+  case array[int]
+    ? 'array[int]'
+  case array[any]
+    ? 'array[any]'
+end
+
+? '-- enum --'
+switch type colore.verde
+  case int
+    ? 'int'
+  case colore
+    ? 'colore'
+end
+
+? '-- annidati, stesso nome in due rami --'
+var any y
+for each y in [1, "a", 2]
+  switch type y
+    case int
+      var int z := y
+      switch type z
+        case str
+          ? 'mai'
+        case int
+          ? 'int ', z
+      end
+    case str
+      var str z := y
+      ? 'str ', z
+  end
+end
+
+-- errori a runtime (prima in switch_type_err.cpl)
+var int t := 3
+try
+  switch type "a"
+    case int
+      ? 1
+    case t
+      ? 2
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- lo stesso switch: il case t non viene provato
+switch type 5
+  case int
+    ? 'int, case t non provato'
+  case t
+    ? 2
+end

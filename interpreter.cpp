@@ -232,6 +232,7 @@ pcode* makePCode(int c,const char* s){
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
+	case P_CASE_TYPE:return new pcodeCaseType(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
 	case P_FOR_DOWNTO:return new pcodeForDownto(s);
 	case P_FOR_TEST:return new pcodeForTest(atoi(s));
@@ -250,6 +251,8 @@ pcode* makePCode(int c,const char* s){
 	case P_NOT_TYPE:return new pcodeNotType();
 	case P_WITH_TYPE:return new pcodeWithType();
 	case P_ENDWITH:return new pcodeEndWith();
+	case P_BEGIN:return new pcodeBegin(s);
+	case P_ENDBEGIN:return new pcodeEndBegin();
 	case P_IS:return new pcodeIs();
 	case P_INT_TYPE:return new pcodeIntType();
 	case P_BOOL_TYPE:return new pcodeBoolType();
@@ -5438,6 +5441,22 @@ void pcodeCase::exec(interp& interpreter) const {
   const obj* sel=interpreter.stack[interpreter.sp];
   if (typeid(*sel)==typeid(*c) && sel->eq(c)==theTrue)
     interpreter.pc=interpreter.prg->getLabelPos(value);
+}
+
+// switch type: le regole di is (staIn con regolaIs, i predicati with girano), ma un case che non e'
+// un tipo ha il suo messaggio; any (theNil, anche come alias) e' un tipo
+void pcodeCaseType::exec(interp& interpreter) const {
+  const obj* t=interpreter.stack[interpreter.sp];
+  const obj* sel=interpreter.stack[interpreter.sp-1];
+  if (t!=(const obj*)theNil && t->comeTipo()==nullptr)
+    throw domain_error("switch type: "+t->print()+" is not a type");
+  verifica c;
+  c.regolaIs=true;
+  c.intp=&interpreter;
+  bool r=staIn(t,sel,c);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+  if (r) interpreter.pc=interpreter.prg->getLabelPos(value);
 }
 
 // for: fine e passo restano sullo stack per tutto il ciclo, la variabile sta nel contesto

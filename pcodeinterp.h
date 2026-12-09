@@ -562,6 +562,13 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// case di switch type: toglie il tipo, salta se il selettore (che resta) gli appartiene
+class pcodeCaseType: public ipcode {
+public:
+  explicit pcodeCaseType(int v):ipcode(v){code=P_CASE_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeForTo: public interningpcode {
 public:
   explicit pcodeForTo(const string& v):interningpcode(v){code=P_FOR_TO;}
@@ -670,6 +677,18 @@ class pcodeWithType: public pcode {
 public:
   explicit pcodeWithType(){code=P_WITH_TYPE;}
   virtual void exec(interp& interpreter) const override;
+};
+
+// begin ["etichetta"] ... end: i due segni del blocco non fanno niente a runtime
+class pcodeBegin: public spcode {
+public:
+  explicit pcodeBegin(const string& s):spcode(s){code=P_BEGIN;}
+  virtual void exec(interp&) const override {}
+};
+class pcodeEndBegin: public pcode {
+public:
+  explicit pcodeEndBegin(){code=P_ENDBEGIN;}
+  virtual void exec(interp&) const override {}
 };
 
 class pcodeEndWith: public pcode {

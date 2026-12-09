@@ -1,0 +1,25 @@
+-- begin senza contratti --
+1
+2
+3
+x
+4
+5
+2
+4
+-- pre e post --
+2
+6
+k ok
+-- old --
+3
+2
+3
+91: pre failed
+100: pre: zero deve essere positivo
+109: pre: the condition is not a bool
+117: post: troppo poco
+126: post failed
+135: post: the condition is not a bool
+145: x
+156: fuori name not found

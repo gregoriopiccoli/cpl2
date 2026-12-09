@@ -44,10 +44,11 @@ static vector<Ins> prg;
 static map<int,int> posLabel;            // numero di LABEL -> indice
 static map<int,vector<int>> saltiVerso;  // numero di LABEL -> indici dei salti che la raggiungono
 static vector<int> fineDi;               // FUNC/PROC/CLASS/WITH_TYPE/TRY -> indice della fine
+static vector<int> inBlocco;             // profondita' dei blocchi begin (BEGIN...ENDBEGIN) di ogni pcode
 static string nomeModulo;
 
 static bool eSalto(int c){
-  return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE ||
+  return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE || c==P_CASE_TYPE ||
          c==P_FOR_TEST || c==P_FOREACH_NEXT;
 }
 
@@ -284,7 +285,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
   pop=0; push=0;
   switch (x.code) {
     case P_LINE: case P_CONST: case P_ENUM: case P_CLASSUSE: case P_FOREACH_VAR: case P_FOREACH_KEY:
-    case P_FOR_NEXT: return true;
+    case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: return true;
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
     case P_EQ: case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX:
       pop=2; push=1; return true;
@@ -487,6 +488,19 @@ struct Esec {
       ++it;
     }
     st.approx=true;
+  }
+
+  // v appartiene al tipo t (regole di is), per IS e CASE_TYPE: int, int!, bool, bool!, any si
+  // decidono sul tag; gli altri tipi danno un booleano sconosciuto, come una chiamata (un with
+  // esegue codice)
+  string appartiene(const Val& v,const Val& t,bool& approx){
+    approx=v.approx;
+    if (t.tipo && (t.ty==T_INT || t.ty==T_INTN)) return tagE(v,1);
+    if (t.tipo && (t.ty==T_BOOL || t.ty==T_BOOLN)) return tagE(v,2);
+    if (t.tipo && t.ty==T_ANY) return "true";
+    effetti();
+    approx=true;
+    return C().nuovo("Bool","b");
   }
 
   // s con le variabili di w (e, se mod, quelle toccate da una chiamata) qualunque
@@ -798,7 +812,7 @@ struct Esec {
   void esegui(int a,int b){
     // teste dei cicli: LABEL raggiunte da un salto all'indietro
     for (int k=a;k<b;k++) if (eSalto(prg[k].code)) {
-      long long l=prg[k].code==P_CASE || prg[k].code==P_FOR_TEST || prg[k].code==P_FOREACH_NEXT ||
+      long long l=prg[k].code==P_CASE || prg[k].code==P_CASE_TYPE || prg[k].code==P_FOR_TEST || prg[k].code==P_FOREACH_NEXT ||
                   prg[k].code==P_GOTO || prg[k].code==P_IF_FALSE || prg[k].code==P_IF_AND || prg[k].code==P_IF_OR?prg[k].n:0;
       auto p=posLabel.find((int)l);
       if (p!=posLabel.end() && p->second<k && p->second>=a) {
@@ -996,10 +1010,18 @@ struct Esec {
       }
       case P_IS: {
         Val t=pop(), v=pop();
-        if (t.tipo && (t.ty==T_INT || t.ty==T_INTN)) push(vBool(tagE(v,1),v.approx));
-        else if (t.tipo && (t.ty==T_BOOL || t.ty==T_BOOLN)) push(vBool(tagE(v,2),v.approx));
-        else if (t.tipo && t.ty==T_ANY) push(vBool("true",v.approx));
-        else { effetti(); push(vBool(C().nuovo("Bool","b"),true)); }
+        bool approx;
+        string c=appartiene(v,t,approx);
+        push(vBool(c,approx));
+        return;
+      }
+      case P_CASE_TYPE: {
+        // switch type: come IS, ma il selettore resta sulla pila e si salta se appartiene
+        Val t=pop();
+        Val& s=cima();
+        bool approx;
+        string c=appartiene(s,t,approx);
+        salta((int)x.n,k,c,approx);
         return;
       }
       case P_IF_FALSE: {
@@ -1042,7 +1064,10 @@ struct Esec {
           if (modo==M_CODA) assumi(ok);
           else obbligo("post",ok,eNot(ok),true,approx);
         } else if (x.code==P_PRE) {
-          if (modo==M_TESTA) obbligo("pre of "+nomeChiamata,ok,eNot(ok),true,approx);
+          // il pre di un blocco begin e' un obbligo dove si entra nel blocco (testa e coda di una
+          // funzione non contengono blocchi)
+          if (inBlocco[k]>0) { if (modo==M_UNITA) obbligo("pre",ok,eNot(ok),true,approx); else assumi(ok); }
+          else if (modo==M_TESTA) obbligo("pre of "+nomeChiamata,ok,eNot(ok),true,approx);
           else assumi(ok);
         } else assumi(ok);
         return;
@@ -1090,9 +1115,11 @@ struct Esec {
       case P_FOREACH_VAR: case P_FOREACH_KEY: foreachNomi[st.pila.size()].push_back(nome); return;
       case P_FOREACH_NEXT: {
         salta((int)x.n,k,C().nuovo("Bool","b"),true);
+        // ogni giro assegna con le regole di STORE: con --typecheck il valore e' del tipo
+        // dichiarato (for each int! v: mai nil, anche se BLOCK_VAR lo dichiara senza valore)
         for (const string& n:foreachNomi[st.pila.size()]) {
           auto it=st.vars.find(n);
-          if (it!=st.vars.end()) it->second.v=nuovoDi(C(),it->second.tv,true);
+          if (it!=st.vars.end()) it->second.v=nuovoDi(C(),it->second.t,true);
         }
         return;
       }
@@ -1109,6 +1136,7 @@ struct Esec {
       case P_RAISE: for (long long j=0;j<x.n;j++) pop(); st.vivo=false; return;
       case P_TYPEDECL: pop(); return;
       case P_ENUM: return;
+      case P_BEGIN: case P_ENDBEGIN: return;    // segnano il blocco: nessun effetto (inBlocco)
       case P_IMPORT: case P_FROM: {
         int po,pu; effetto(x,po,pu);
         for (int j=0;j<po;j++) pop();
@@ -1178,6 +1206,12 @@ static int inizioEspressione(int fineEsclusa,int bisogno,int limite){
 static void dividiInUnita(){
   fineDi.assign(prg.size(),0);
   for (int k=0;k<(int)prg.size();k++) fineDi[k]=fineCorrispondente(k);
+  inBlocco.assign(prg.size(),0);
+  for (int k=0,d=0;k<(int)prg.size();k++) {
+    if (prg[k].code==P_BEGIN) d++;
+    inBlocco[k]=d;
+    if (prg[k].code==P_ENDBEGIN && d>0) d--;
+  }
   int classe=-1, fineClasse=-1;
   string nomeClasse;
   for (int k=0;k<(int)prg.size();k++) {
@@ -1221,6 +1255,7 @@ static void dividiInUnita(){
     u.testaFine=u.corpo;
     int primoPost=-1;
     for (int q=u.corpo;q<u.fine;q++) {
+      if (inBlocco[q]>0) continue;                 // pre, post e old dei blocchi begin: non della funzione
       if (prg[q].code==P_PRE) u.testaFine=max(u.testaFine,q+1);
       if (prg[q].code==P_VAR_STORE && prg[q].op.compare(0,4,"old.")==0 && q+1<u.fine && prg[q+1].code==P_POP)
         u.testaFine=max(u.testaFine,q+2);

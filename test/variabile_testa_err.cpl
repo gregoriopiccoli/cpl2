@@ -1,0 +1,36 @@
+-- variabile dichiarata nella testa dei cicli: errori del compilatore, verificati a mano (il test
+-- e' compile-only, i casi sono in commento). Gli errori a runtime sono in fondo a variabile_testa.cpl.
+--
+-- un nome gia' dichiarato:
+--   var int i := 0
+--   for int i := 1 to 3
+-- e1.cpl:2:9: name 'i' is already declared outside this block
+--
+-- due for annidati con lo stesso nome:
+--   for int i := 1 to 2
+--     for int i := 1 to 2
+-- e2.cpl:2:11: name 'i' is already declared outside this block
+--
+-- forme miste (una sola delle due variabili con il tipo):
+--   var int k
+--   for each int v, k in [1]
+-- e3.cpl:2:17: declare both 'v' and 'k' in the loop head, or neither
+--   var int v
+--   for each v, int k in [1]
+-- e3b.cpl:2:10: declare both 'v' and 'k' in the loop head, or neither
+--   var int v
+--   ? [v for each v, int k in [1]]
+-- e4.cpl:2:15: declare both 'v' and 'k' in the loop head, or neither
+--
+-- una var nel corpo con il nome della variabile di testa:
+--   for each int v in [1]
+--     var int v := 2
+-- e5.cpl:2:11: name 'v' is already declared outside this block
+--
+-- due variabili con lo stesso nome nella stessa testa:
+--   for each int v, str v in [1]
+-- e6.cpl:1:21: name 'v' is already declared in this block
+
+for each int v in [1]
+  ? v
+end

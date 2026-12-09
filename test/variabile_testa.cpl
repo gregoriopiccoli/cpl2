@@ -1,0 +1,159 @@
+-- variabile dichiarata nella testa di for, for each e comprehension: un tipo prima del nome
+-- dichiara una variabile che vive solo nel ciclo (change variabile-nella-testa)
+
+? '-- for --'
+for int i := 1 to 3
+  ? i
+end
+for int i := 10 downto 1 step -4
+  ? i
+end
+for int i := 1 to 5 step 2
+  ? i
+end
+for int i := 1 to 2
+  for int j := 1 to 2
+    ? i, j
+  end
+end
+-- un ciclo successivo dichiara lo stesso nome, anche con un altro tipo
+for int i := 1 to 2
+  ? i
+end
+for each str i in ["a"]
+  ? i
+end
+-- l'inizio legge un nome esterno
+var int base := 7
+for int n := base to base + 1
+  ? n
+end
+-- un nome del modulo dentro una proc
+var int m := 9
+proc conta()
+  for int m := 1 to 2
+    ? m
+  end
+end
+conta()
+? m
+
+? '-- for each --'
+for each str s, int p in ["alfa", "beta"]
+  ? p, ":", s
+end
+for each int v, int k in [5]
+  ? k, v
+end
+for each int v, str k in {"a": 1}
+  ? k, v
+end
+for each int v in |1, 2|
+  ? v
+end
+for each int v in [1, 2, 3] with v <> 2
+  ? v
+end
+for each float f in [1, 2]
+  ? f
+end
+for each int! v in [4]
+  var int doppio := v * 2
+  ? doppio
+end
+for each int|str v in [4, "x"]
+  ? v
+end
+-- la collezione vede il nome del modulo
+var array[int] w := [3, 4]
+func array[int] piu1()
+  result := [w + 1 for each int w in w]
+end
+? piu1()
+proc stampa()
+  for each int w in w
+    ? w
+  end
+end
+stampa()
+
+? '-- comprehension --'
+? [v * 2 for each int v in [1, 2, 3]]
+? [k * 10 + v for each int v, int k in [5, 6]]
+? [v for each int v in [1, 2, 3] with v > 1]
+? {k:v for each int v, int k in [7]}
+? {y:x for each int x : str y in [1, 2] : ["a", "b"]}
+? {k:v * 2 for each int v, str k in {"a": 1} with v > 0}
+-- annidate: interna con il tipo e lo stesso nome
+var array[int] a := [1, 2]
+? [[v for each int v in [v, 10]] for each int v in a]
+-- interna senza tipo che usa la variabile esterna
+var int z
+? [[z for each z in [v]] for each int v in a]
+-- interna con il tipo dentro l'espressione di una con il tipo
+? [[u + v for each int u in [100]] for each int v in a]
+-- @v in una chiamata nell'espressione
+proc incr(int@ x)
+  x := x + 1
+end
+func int dopo(int@ x)
+  incr(@x)
+  result := x
+end
+? [dopo(@v) for each int v in a]
+-- dentro un metodo, con un nome del modulo uguale
+var int q := 5
+class C
+  func array[int] m(array[int] b)
+    result := [q + 1 for each int q in b]
+  end
+end
+? C().m([1])
+-- in un post
+func array[int] doppi(array[int] b)
+  post [x for each int x in result with x < 0] = nil or true
+  result := [x * 2 for each int x in b]
+end
+? doppi([3, 4])
+
+-- errori a runtime (prima in variabile_testa_err.cpl)
+for each int v in [1, 2]
+end
+try
+  ? v
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+for int i := 1 to 10
+end
+try
+  ? i
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? [r * 10 for each int r in [1, 2]]
+try
+  ? r
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  for float x := 1 to 3
+    ? x
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- runtest passa --typecheck: il messaggio nomina v, non il nome nascosto
+try
+  for each int v in [1, "a"]
+    ? v
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

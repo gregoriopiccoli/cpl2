@@ -12,3 +12,5 @@ tipi:27: result: value nil is not compatible with type int!
 chiamate:10: pre failed
 contratti:8: post failed
 contratti:25: assert failed
+blocchi:21: pre failed
+blocchi:32: pre failed

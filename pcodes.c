@@ -205,6 +205,9 @@ int initpcodetxt(){
     pcodetxt[P_BUILTIN_MOD]=(char*)"BUILTIN_MOD"; //139
     pcodetxt[P_BLOCK_VAR]=(char*)"BLOCK_VAR"; //140
     pcodetxt[P_BLOCK_VAR_STORE]=(char*)"BLOCK_VAR_STORE"; //141
+    pcodetxt[P_CASE_TYPE]=(char*)"CASE_TYPE"; //142
+    pcodetxt[P_BEGIN]=(char*)"BEGIN"; //143
+    pcodetxt[P_ENDBEGIN]=(char*)"ENDBEGIN"; //144
     
     return 1;
 }

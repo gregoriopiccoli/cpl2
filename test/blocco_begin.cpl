@@ -1,0 +1,160 @@
+-- blocco begin ["etichetta"] ... end: istruzioni con pre e post propri e uno scope di blocco
+-- (change blocco-begin)
+
+? '-- begin senza contratti --'
+begin
+  ? 1
+  ? 2
+end
+? 3
+proc annidati()
+  begin "esterno"
+    begin "interno"
+      ? "x"
+    end
+  end
+end
+annidati()
+-- var del blocco; lo stesso nome dopo il blocco
+begin
+  var int z := 4
+  ? z
+end
+var int z := 5
+? z
+-- in un ciclo: la var del blocco si ridichiara a ogni giro
+var int g
+for g := 1 to 2
+  begin
+    var int doppio := g * 2
+    ? doppio
+  end
+end
+
+? '-- pre e post --'
+var int n := 2
+begin
+  pre n > 0
+  ? n
+end
+var int t := 0
+begin
+  post t = 6
+  t := 1 + 2 + 3
+end
+? t
+-- il post vede le var del blocco con i valori finali
+begin "finale"
+  pre n = 2 : "n vale 2"
+  post k = 5 : "k vale 5"
+  var int k := 4
+  k := k + 1
+end
+? 'k ok'
+
+? '-- old --'
+var int c := 0
+for g := 1 to 3
+  begin
+    post c = old.c + 1
+    c := c + 1
+  end
+end
+? c
+-- old della funzione e del blocco sullo stesso nome
+proc due(int@ x)
+  post x = old.x + 2
+  x := x + 1
+  begin
+    post x = old.x + 1
+    x := x + 1
+  end
+end
+var int m := 0
+due(@m)
+? m
+-- blocchi annidati con old in entrambi
+begin "fuori"
+  post c = old.c
+  begin "dentro"
+    post c = old.c + 1
+    c := c + 1
+  end
+  c := c - 1
+end
+? c
+
+-- errori a runtime (prima in blocco_begin_err.cpl)
+var int zero := 0
+try
+  begin
+    pre zero > 0
+    ? zero
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    pre zero > 0 : "zero deve essere positivo"
+    ? zero
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    pre 1
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    post t > 100 : "troppo poco"
+    t := 0
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    post c = old.c + 2
+    c := c + 1
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    post "s"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un'uscita per errore non valuta il post
+try
+  begin
+    post false
+    raise("x")
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- la var del blocco non esiste dopo l'end
+begin
+  var int fuori := 1
+end
+try
+  ? fuori
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

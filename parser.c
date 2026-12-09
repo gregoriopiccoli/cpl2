@@ -97,6 +97,7 @@ int getTokenCodeFromString(const char* token){
 		case 'b':
 		  if (strcmp(token,"bool")==0) return TOK_BOOL;
 		  if (strcmp(token,"builtin")==0) return TOK_BUILTIN;
+		  if (strcmp(token,"begin")==0) return TOK_BEGIN;
 		  break;  
 		case 'c':
 		  if (strcmp(token,"class")==0) return TOK_CLASS;
@@ -552,8 +553,12 @@ typedef struct parserState {
 	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
 	int contrRiga,contrColonna,contrByte; // l'ultimo PRE/POST, per la riga del post spostato
 	int oldRiga,oldColonna,oldByte; // l'ultimo OLD: la diagnostica arriva alla riduzione
-	int corpoAperto;    // dentro il corpo di una func/proc/metodo (dopo la riga della firma)
-	int inizioCorpo;    // posizione del buffer all'inizio del corpo (dove vanno i salvataggi di old)
+	// la pila delle cornici dei contratti (change blocco-begin): il corpo di una func/proc/metodo e
+	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
+	// old), i propri intervalli e old dall'indice base in poi, e per un blocco un numero proprio
+	// che rende unici i suoi old (old.x.<n>)
+	struct cornice {int inizio,baseInt,baseOld,blocco,id;}* cornici;
+	int nCornici,capCornici;
 	int inPost;         // si sta leggendo l'espressione di un post
 	int inizioPost;     // posizione del buffer all'inizio del post corrente
 	int* intervalli;    // coppie [inizio,fine) dei post (tipo 0) e dei salvataggi di old (tipo 1): terne
@@ -615,7 +620,7 @@ void initParserState(parserState* s){
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
-	s->corpoAperto=0;s->inizioCorpo=0;s->inPost=0;s->inizioPost=0;
+	s->cornici=NULL;s->nCornici=0;s->capCornici=0;s->inPost=0;s->inizioPost=0;
 	s->intervalli=NULL;s->nInt=0;s->capInt=0;
 	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
 	s->tries=NULL;s->nTry=0;s->capTry=0;s->inCatch=0;
@@ -807,10 +812,11 @@ static void ultimoId(parserState* s,int* riga,int* colonna,int* byte){
 	else {*riga=s->idRiga;*colonna=s->idColonna;*byte=s->idByte;}
 }
 
-// una var (o la variabile di un catch) in un blocco aperto: controlla che il nome non sia gia'
-// dichiarato nel blocco o fuori (blocchi esterni, corpo, parametri, modulo: niente shadowing),
-// la registra e ritorna il nome nascosto, da liberare; NULL se non c'e' un blocco aperto
-static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colonna,int byte){
+// riserva una variabile del blocco aperto piu' interno: controlla che il nome non sia gia'
+// dichiarato nel blocco o fuori (blocchi esterni, corpo, parametri, modulo: niente shadowing), crea
+// il nome nascosto e lo dichiara nello scope (ne fissa la posizione), ma non lo rende visibile:
+// lo fa bloccoAttiva. Ritorna il nome nascosto, da liberare; NULL se non c'e' un blocco aperto
+static char* variabileRiserva(parserState* s,const char* nome,int riga,int colonna,int byte){
 	scope* sc=scopeBlocchi(s);
 	if (!sc || sc->nb==0) return NULL;
 	int inizio=sc->blocchi[sc->nb-1];
@@ -826,6 +832,13 @@ static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colo
 	char* nascosto=malloc(strlen(nome)+16);
 	sprintf(nascosto,"%s.%d",nome,++s->nNascosti);
 	scopeDichiara(s,nascosto);
+	return nascosto;
+}
+
+// rende visibile nel blocco aperto piu' interno la variabile nome, gia' riservata come nascosto
+static void bloccoAttiva(parserState* s,const char* nome,const char* nascosto){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return;
 	if (sc->nv==sc->capv){
 		sc->capv=sc->capv?sc->capv*2:8;
 		sc->vis=realloc(sc->vis,sc->capv*sizeof(char*));
@@ -836,6 +849,13 @@ static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colo
 	sc->nas[sc->nv]=malloc(strlen(nascosto)+1);
 	strcpy(sc->nas[sc->nv],nascosto);
 	sc->nv++;
+}
+
+// una var (o la variabile di un catch) in un blocco aperto: riservata e subito visibile; ritorna il
+// nome nascosto, da liberare; NULL se non c'e' un blocco aperto
+static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colonna,int byte){
+	char* nascosto=variabileRiserva(s,nome,riga,colonna,byte);
+	if (nascosto) bloccoAttiva(s,nome,nascosto);
 	return nascosto;
 }
 
@@ -854,7 +874,23 @@ typedef struct forloop {
 	int start;          // label del test
 	int last;           // label di uscita
 	char* name;         // variabile di ciclo, liberata alla fine del for
+	int testa;          // la variabile e' dichiarata nella testa: c'e' un blocco di testa da chiudere
 } forloop;
+
+// una variabile nella testa di un ciclo (change variabile-nella-testa): il nome scritto e, se e'
+// dichiarata con il tipo, il nome nascosto riservato (NULL senza tipo); la posizione del nome
+typedef struct varTesta {
+	char* vis;
+	char* nas;
+	int riga,colonna,byte;
+} varTesta;
+
+// l'inizio di una comprehension (lsq/lbr): posizione nel buffer e, in un metodo, quanti nomi usati
+// aveva la classe (-1 fuori dai metodi), per togliere quelli della variabile dichiarata nella testa
+typedef struct marcaCompr {
+	int pos;
+	int nu;
+} marcaCompr;
 
 typedef struct foreachloop {
 	int start;          // label del test
@@ -863,6 +899,9 @@ typedef struct foreachloop {
 	char* key;          // variabile della chiave, NULL se assente
 	int mark;           // comprehension: posizione nel buffer della fine dell'espressione
 	int n;              // numero di collezioni: 1, o 2 per la visita parallela (dict comprehension)
+	int testa;          // almeno una variabile e' dichiarata nella testa
+	char* vis[2];       // variabili dichiarate: nome scritto e nome nascosto (NULL se senza tipo),
+	char* nas[2];       // liberati da foreachFine
 } foreachloop;
 		
 #include "cli.c"
@@ -1114,6 +1153,8 @@ void inserisciClassUse(parserState* s){
 // due della visita parallela, n==2) e' gia' sullo stack, la trasforma in iteratore, registra le variabili (liberandone i nomi),
 // assegna le due label e apre il ciclo
 void foreachTesta(foreachloop* n,parserState* sState){
+	// le variabili dichiarate nella testa diventano visibili adesso, dopo la collezione
+	for(int i=0;i<2;i++) if (n->testa && n->vis[i]) bloccoAttiva(sState,n->vis[i],n->nas[i]);
 	if (n->n==2) emit_i(P_FOREACH_INIT,2); else emit(P_FOREACH_INIT);
 	emit_s(P_FOREACH_VAR,nomeRisolto(sState,n->name));
 	if (n->key) emit_s(P_FOREACH_KEY,nomeRisolto(sState,n->key));
@@ -1123,6 +1164,183 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	n->last=sState->labelCnt++;
 	emit_i(P_LABEL,n->start);
 	emit_i(P_FOREACH_NEXT,n->last);
+}
+
+// --- variabili dichiarate nella testa dei cicli (change variabile-nella-testa)
+//
+// "for int i := ...", "for each int v, str k in ...", e le stesse teste nelle comprehension: la
+// variabile e' una variabile di blocco del blocco di testa, che avvolge testa e corpo (for each e
+// comprehension lo aprono sempre, in for_each; for solo con il tipo). La testa la riserva (nome
+// nascosto, posizione) ed emette subito BLOCK_VAR, che consuma il tipo appena emesso; diventa
+// visibile solo dopo la collezione (foreachTesta) o dopo inizio/fine/passo (forVariabile).
+
+// type ID nella testa: riserva il nome ed emette BLOCK_VAR e POP (il tipo e' in cima alla pila)
+varTesta testaVar(parserState* s,char* nome){
+	varTesta v;
+	ultimoId(s,&v.riga,&v.colonna,&v.byte);
+	v.vis=nome;
+	v.nas=variabileRiserva(s,nome,v.riga,v.colonna,v.byte);
+	if (v.nas) emit_s(P_BLOCK_VAR,v.nas);
+	else {                                  // nessuno scope di blocco (non succede): il nome scritto
+		emit_s(P_VAR,nome);
+		v.nas=malloc(strlen(nome)+1);
+		strcpy(v.nas,nome);
+	}
+	emit(P_POP);                            // il tipo: BLOCK_VAR, come VAR, lo lascia sulla pila
+	return v;
+}
+
+// un nome senza tipo nella testa, con la sua posizione (serve all'errore delle forme miste)
+varTesta testaNome(parserState* s,char* nome){
+	varTesta v;
+	ultimoId(s,&v.riga,&v.colonna,&v.byte);
+	v.vis=nome;
+	v.nas=NULL;
+	return v;
+}
+
+// for con il tipo: il blocco di testa e la variabile riservata
+varTesta forTesta(parserState* s,char* nome){
+	bloccoApri(s);
+	return testaVar(s,nome);
+}
+
+// il nome con cui il for usa la variabile (FOR_TO, FOR_NEXT): con il tipo la rende visibile e
+// ritorna il nascosto, senza il nome risolto come prima; il nome scritto e' liberato
+char* forVariabile(parserState* s,varTesta* v){
+	if (!v->nas) return nomeRisoltoCopia(s,v->vis);
+	bloccoAttiva(s,v->vis,v->nas);
+	free(v->vis);
+	return v->nas;
+}
+
+static char* copiaNome(const char* n){
+	char* c=malloc(strlen(n)+1);
+	strcpy(c,n);
+	return c;
+}
+
+// la testa di un for each o di una comprehension con le variabili v e k (k NULL se una sola):
+// dichiarate entrambe, nessuna, o una sola (errore: si prosegue con il tipo dove c'e').
+// mark: la posizione di for_each, dove finisce l'espressione di una comprehension
+void foreachVariabili(parserState* s,foreachloop* n,int mark,int nColl,varTesta* v,varTesta* k){
+	n->mark=mark;
+	n->n=nColl;
+	n->testa=v->nas || (k && k->nas);
+	n->vis[0]=n->vis[1]=n->nas[0]=n->nas[1]=NULL;
+	if (!n->testa) {                        // la forma di sempre
+		controllaForeach(s,v->vis,k?k->vis:NULL);
+		n->name=v->vis;
+		n->key=k?k->vis:NULL;
+		return;
+	}
+	if (k && (!v->nas || !k->nas)) {
+		varTesta* senza=v->nas?k:v;
+		diagPos(senza->riga,senza->colonna,"declare both '%s' and '%s' in the loop head, or neither\n",v->vis,k->vis);
+		mostraSeCorrente(s,senza->riga,senza->byte);
+		s->errors++;
+	}
+	if (k && v->nas && k->nas && strcmp(v->vis,k->vis)==0) {
+		diagPos(k->riga,k->colonna,"name '%s' is already declared in this block\n",k->vis);
+		mostraSeCorrente(s,k->riga,k->byte);
+		s->errors++;
+	}
+	varTesta* var[2]={v,k};
+	char** dest[2]={&n->name,&n->key};
+	for(int i=0;i<2;i++) {
+		if (!var[i]) {*dest[i]=NULL;continue;}
+		if (var[i]->nas) {
+			n->vis[i]=var[i]->vis;
+			n->nas[i]=var[i]->nas;
+			*dest[i]=copiaNome(var[i]->nas);
+		} else *dest[i]=var[i]->vis;    // forma mista: il nome esistente
+	}
+}
+
+// fine di un for each o di una comprehension: chiude il blocco di testa, libera i nomi
+void foreachFine(parserState* s,foreachloop* n){
+	bloccoChiudi(s);
+	for(int i=0;i<2;i++) {
+		if (n->vis[i]) free(n->vis[i]);
+		if (n->nas[i]) free(n->nas[i]);
+		n->vis[i]=n->nas[i]=NULL;
+	}
+}
+
+// lsq/lbr: l'inizio di una comprehension (o di una costante)
+marcaCompr comprMarca(parserState* s){
+	marcaCompr m;
+	m.pos=emit_pos();
+	m.nu=scopeInMetodo(s)?s->scopi[s->nScopi-2].nu:-1;
+	return m;
+}
+
+// i pcode dell'espressione che accedono a una variabile per nome: il nuovo pcode con il nome
+// nascosto (LOAD_LOCAL/STORE_LOCAL con la posizione, gli altri con il nome), 0 se non si tocca.
+// Un pcode nuovo che porta un nome di variabile va aggiunto qui (vedi AGENTS.md)
+static int pcodeRiscritto(int c){
+	switch (c) {
+		case P_LOAD: case P_LOAD_LOCAL: case P_LOAD_MODULE: return P_LOAD_LOCAL;
+		case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE: return P_STORE_LOCAL;
+		case P_LOADREF: return P_LOADREF;
+		case P_FOREACH_VAR: return P_FOREACH_VAR;
+		case P_FOREACH_KEY: return P_FOREACH_KEY;
+	}
+	return 0;
+}
+
+// riemette la coda del buffer [da, fine) riga per riga, con i nomi vis[i] (NULL: saltato) dei
+// pcode di pcodeRiscritto sostituiti dai nascosti nas[i]
+static void riscriviCoda(parserState* s,int da,char** vis,char** nas,int nv){
+	int n=emit_len-da;
+	if (n<=0) return;
+	char* testo=malloc(n+1);
+	memcpy(testo,emit_buf+da,n);
+	testo[n]=0;
+	emit_tronca(da);
+	for(char* r=testo;*r;) {
+		char* fine=strchr(r,'\n');
+		int lun=fine?(int)(fine-r)+1:(int)strlen(r);
+		int c=(unsigned char)r[0]-31;
+		int nuovo=pcodeRiscritto(c);
+		int fatto=0;
+		if (nuovo) {
+			const char* op=r+1;
+			int lnome=0;
+			while (op[lnome] && op[lnome]!=' ' && op[lnome]!='\n') lnome++;
+			for(int i=0;i<nv && !fatto;i++) {
+				if (!vis[i] || (int)strlen(vis[i])!=lnome || strncmp(op,vis[i],lnome)!=0) continue;
+				int pos=scopePosizione(s,nas[i]);
+				if (nuovo==P_LOAD_LOCAL || nuovo==P_STORE_LOCAL) {
+					if (pos>=0) emit_printf("%c%s %d\n",(char)(nuovo+31),nas[i],pos);
+					else emit_s(nuovo==P_LOAD_LOCAL?P_LOAD:P_STORE,nas[i]);
+				} else emit_s(nuovo,nas[i]);
+				fatto=1;
+			}
+		}
+		if (!fatto) emit_printf("%.*s",lun,r);
+		r+=lun;
+	}
+	free(testo);
+}
+
+// fine di una comprehension: porta l'espressione [S,mark) nel ciclo, in fondo al buffer. Con le
+// variabili dichiarate nella testa l'espressione, compilata prima della testa, le nomina con il
+// nome scritto: la si riemette con il nome nascosto (vedi il design, D3), e in un metodo si tolgono
+// dai nomi usati della classe quelli aggiunti per loro
+void comprSposta(parserState* s,marcaCompr* S,foreachloop* h){
+	emit_rotate(S->pos,h->mark);
+	if (!h->testa) return;
+	riscriviCoda(s,emit_len-(h->mark-S->pos),h->vis,h->nas,2);
+	if (S->nu>=0 && scopeInMetodo(s)) {     // i nomi usati della classe aggiunti dall'espressione
+		scope* cl=&s->scopi[s->nScopi-2];
+		int j=S->nu;
+		for(int i=S->nu;i<cl->nu;i++) {
+			int via=(h->vis[0] && strcmp(cl->usati[i],h->vis[0])==0) || (h->vis[1] && strcmp(cl->usati[i],h->vis[1])==0);
+			if (via) free(cl->usati[i]); else cl->usati[j++]=cl->usati[i];
+		}
+		cl->nu=j;
+	}
 }
 
 // lettura/assegnamento di un nome nudo: LOAD_LOCAL/STORE_LOCAL "<nome> <pos>" se e' gia'
@@ -1297,7 +1515,7 @@ static void testaCorpo(parserState* s,int codice,int riga,int colonna,int byte){
 		if (codice==TOK_PRE || codice==TOK_POST) {
 			s->contrRiga=riga;s->contrColonna=colonna;s->contrByte=byte;
 			if (!s->testa) {
-				diagPos(riga,colonna,"'%s' must be at the start of a func, proc or method body\n",codice==TOK_PRE?"pre":"post");
+				diagPos(riga,colonna,"'%s' must be at the start of a func, proc, method or begin block\n",codice==TOK_PRE?"pre":"post");
 				mostraSeCorrente(s,riga,byte);
 				s->errors++;
 			}
@@ -1306,7 +1524,7 @@ static void testaCorpo(parserState* s,int codice,int riga,int colonna,int byte){
 	}
 	if (codice==TOK_ABSTRACT) s->abstractIstr=1;
 	if (codice==TOK_EOL) {
-		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC) && !s->abstractIstr) s->testa=1;
+		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN) && !s->abstractIstr) s->testa=1;
 		s->primoIstr=0;
 		s->abstractIstr=0;
 		s->inizioTok=1;
@@ -1324,11 +1542,30 @@ static void intervallo(parserState* s,int tipo,int a,int b){
 	s->intervalli[s->nInt++]=b;
 }
 
-// inizio del corpo (fine della riga di firma): da qui si contano post e old
+// apre una cornice dei contratti: da qui si contano post e old
+static void corniceApri(parserState* s,int blocco){
+	if (s->nCornici==s->capCornici){
+		s->capCornici=s->capCornici?s->capCornici*2:8;
+		s->cornici=realloc(s->cornici,s->capCornici*sizeof(*s->cornici));
+	}
+	struct cornice* c=&s->cornici[s->nCornici++];
+	c->inizio=emit_pos();
+	c->baseInt=s->nInt;
+	c->baseOld=s->nOld;
+	c->blocco=blocco;
+	c->id=blocco?++s->nNascosti:0;
+}
+
+// inizio del corpo (fine della riga di firma)
 void corpoApri(parserState* s){
-	s->corpoAperto=1;
-	s->inizioCorpo=emit_pos();
-	s->nInt=0;
+	corniceApri(s,0);
+}
+
+// begin ["etichetta"]: BEGIN, il blocco (scope) e la sua cornice dei contratti
+void beginApri(parserState* s,const char* etichetta){
+	emit_s(P_BEGIN,etichetta?etichetta:"");
+	bloccoApri(s);
+	corniceApri(s,1);
 }
 
 // post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
@@ -1341,7 +1578,7 @@ void postApri(parserState* s){
 void postChiudi(parserState* s,int n){
 	emit_i(P_POST,n);
 	s->inPost--;
-	if (s->corpoAperto) intervallo(s,0,s->inizioPost,emit_pos());
+	if (s->nCornici>0) intervallo(s,0,s->inizioPost,emit_pos());
 }
 
 // old.x nel post: la prima volta nel corpo emette (e registra per spostarlo all'inizio del corpo)
@@ -1356,17 +1593,20 @@ void emitOld(parserState* s,const char* nome){
 		emitLoadNome(s,nome);                  // la pila del p-code resta bilanciata
 		return;
 	}
-	char* nascosto=malloc(strlen(nome)+5);
-	sprintf(nascosto,"old.%s",nome);
+	// in un blocco begin old.x.<n>, salvato con BLOCK_VAR_STORE: il blocco puo' girare in un ciclo
+	struct cornice* c=s->nCornici>0?&s->cornici[s->nCornici-1]:NULL;
+	int blocco=c && c->blocco;
+	char* nascosto=malloc(strlen(nome)+20);
+	if (blocco) sprintf(nascosto,"old.%s.%d",nome,c->id); else sprintf(nascosto,"old.%s",nome);
 	int gia=0;
-	for(int i=0;i<s->nOld;i++) if (strcmp(s->oldNomi[i],nascosto)==0) gia=1;
+	for(int i=c?c->baseOld:0;i<s->nOld;i++) if (strcmp(s->oldNomi[i],nascosto)==0) gia=1;
 	if (!gia) {
 		int a=emit_pos();
 		emit(P_ANY_TYPE);
 		emitLoadNome(s,nome);
-		emit_s(P_VAR_STORE,nascosto);
+		emit_s(blocco?P_BLOCK_VAR_STORE:P_VAR_STORE,nascosto);
 		emit(P_POP);
-		if (s->corpoAperto) intervallo(s,1,a,emit_pos());
+		if (c) intervallo(s,1,a,emit_pos());
 		scopeDichiara(s,nascosto);
 		elencoAggiungi(&s->oldNomi,&s->nOld,&s->capOld,nascosto);
 	}
@@ -1388,26 +1628,54 @@ static void spostaInFondo(parserState* s,int a,int b){
 	}
 }
 
-// fine del corpo, prima di ENDFUNC/ENDPROC: i post vanno in fondo (nell'ordine in cui sono
-// scritti), poi i salvataggi di old vanno all'inizio del corpo, prima dei pre
-void contrattiChiudi(parserState* s){
-	for(int k=0;k<s->nInt;k+=3)
-		if (s->intervalli[k]==0) spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+// fine della cornice in cima (prima di ENDFUNC/ENDPROC, o di ENDBEGIN): i post vanno in fondo
+// (nell'ordine in cui sono scritti), poi i salvataggi di old all'inizio del corpo, prima dei pre.
+// Ritorna dove cominciano i post, ora in fondo al buffer (la fine se non ce ne sono)
+static int corniceChiudi(parserState* s){
+	if (s->nCornici==0) return emit_pos();
+	struct cornice* c=&s->cornici[s->nCornici-1];
+	int primoPost=-1;
+	for(int k=c->baseInt;k<s->nInt;k+=3)
+		if (s->intervalli[k]==0) {
+			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+			if (primoPost<0) primoPost=k;
+		}
 	int primoSalv=-1;
-	for(int k=0;k<s->nInt;k+=3)
+	for(int k=c->baseInt;k<s->nInt;k+=3)
 		if (s->intervalli[k]==1) {
 			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
 			if (primoSalv<0) primoSalv=k;
 		}
+	int lunPost=0;
+	if (primoPost>=0) lunPost=(primoSalv>=0?s->intervalli[primoSalv+1]:emit_pos())-s->intervalli[primoPost+1];
 	if (primoSalv>=0) {
 		int inizioSalv=s->intervalli[primoSalv+1];   // i salvataggi sono contigui in fondo
-		emit_rotate(s->inizioCorpo,inizioSalv);      // il corpo (pre, istruzioni, post) va dopo di loro
+		emit_rotate(c->inizio,inizioSalv);           // il corpo (pre, istruzioni, post) va dopo di loro
 	}
-	s->nInt=0;
-	for(int i=0;i<s->nOld;i++) free(s->oldNomi[i]);
-	s->nOld=0;
-	s->corpoAperto=0;
+	s->nInt=c->baseInt;
+	for(int i=c->baseOld;i<s->nOld;i++) free(s->oldNomi[i]);
+	s->nOld=c->baseOld;
+	s->nCornici--;
 	s->testa=0;
+	return emit_pos()-lunPost;
+}
+
+void contrattiChiudi(parserState* s){
+	corniceChiudi(s);
+}
+
+// end di un blocco begin: i contratti del blocco, poi i post (compilati in testa, prima delle var
+// del blocco) riscritti con i nomi nascosti delle var dichiarate nel blocco, che a fine blocco
+// vedono con i valori finali; poi la chiusura dello scope e ENDBEGIN
+void beginChiudi(parserState* s){
+	int inizioPost=corniceChiudi(s);
+	scope* sc=scopeBlocchi(s);
+	if (sc && sc->nb>0 && inizioPost<emit_pos()) {
+		int da=sc->blocchi[sc->nb-1];
+		if (sc->nv>da) riscriviCoda(s,inizioPost,sc->vis+da,sc->nas+da,sc->nv-da);
+	}
+	bloccoChiudi(s);
+	emit(P_ENDBEGIN);
 }
 
 // --- eccezioni: try/catch/finally e raise (vedi la change eccezioni, D1)
@@ -1669,7 +1937,7 @@ static const char* testiToken[]={
 	[TOK_DATETIME]="'datetime'", [TOK_ANY]="'any'", [TOK_QUESTIONMARK]="'?'",
 	[TOK_ARRAY]="'array'", [TOK_DICT]="'dict'", [TOK_TUPLE]="'tuple'", [TOK_COLON]="':'",
 	[TOK_ELSE]="'else'", [TOK_ELSEIF]="'elseif'", [TOK_IF]="'if'", [TOK_FOR]="'for'",
-	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'",
+	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'", [TOK_BEGIN]="'begin'",
 	[TOK_CASE]="'case'", [TOK_INT_CONST]="a number", [TOK_MINUS]="'-'", [TOK_PLUS]="'+'",
 	[TOK_STR_CONST]="a string", [TOK_TRUE]="'true'", [TOK_FALSE]="'false'", [TOK_NIL]="'nil'",
 	[TOK_EACH]="'each'", [TOK_IN]="'in'", [TOK_WHILE]="'while'", [TOK_UNTIL]="'until'",
@@ -1859,16 +2127,16 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 }
 
 // la pila dei blocchi (vedi D6): il primo token di un'istruzione apre un blocco (if, for, while,
-// switch, try, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
+// switch, try, begin, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
 // da until) o chiude la cima (end, until); abstract nella stessa istruzione la richiude.
 static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int riga,int colonna){
 	if (s->inizioIstr){
 		switch(codice){
 			case TOK_IF: case TOK_FOR: case TOK_WHILE: case TOK_SWITCH: case TOK_TRY:
-			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: {
+			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: case TOK_BEGIN: {
 				static const struct {int c; const char* t;} parole[]={{TOK_IF,"if"},{TOK_FOR,"for"},
 					{TOK_WHILE,"while"},{TOK_SWITCH,"switch"},{TOK_TRY,"try"},{TOK_FUNC,"func"},
-					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"}};
+					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"},{TOK_BEGIN,"begin"}};
 				const char* t=testo;
 				for(size_t i=0;i<sizeof(parole)/sizeof(parole[0]);i++) if (parole[i].c==codice) t=parole[i].t;
 				apri(s->blocchi,&s->nBlocchi,t,"end",riga,colonna);
