@@ -167,6 +167,10 @@
 #define P_CASE_TYPE  142 // case di switch type: toglie il tipo, salta se il selettore (che resta) gli appartiene (regole di is)
 #define P_BEGIN      143 // inizio di un blocco begin (operando: l'etichetta); a runtime non fa niente
 #define P_ENDBEGIN   144 // fine di un blocco begin; a runtime non fa niente (segnano il blocco per verify)
-#define MAX_PCODE    144  // ultimo codice usato da un pcode
+#define P_GENERIC_CLASS 145 // classe generica (operando: "nome T:k U:j", k vincoli per parametro): toglie i vincoli, dichiara il template, salta il corpo
+#define P_GENERIC_INST 146 // istanziazione (operando: n argomenti): sotto gli n tipi c'e' il template, li sostituisce con la classe istanziata
+#define P_LOAD_PARTIPO 147 // parametro di tipo in un metodo (operando: "classe T"): lessicale, quello della classe in cui e' scritto
+#define P_GENERIC_FUNC 148 // func/proc generica del modulo (operando: "T:k U:j", k vincoli in pila): dichiara il template
+#define MAX_PCODE    148  // ultimo codice usato da un pcode
 
 // --- unused: 

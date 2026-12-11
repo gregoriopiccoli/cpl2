@@ -252,6 +252,68 @@ Una firma accetta una funzione se:
 Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri sono in
 `docs/parametri in cpl2.md`.
 
+### 6.1 Funzioni generiche
+
+Una `func` o una `proc` del modulo può avere **parametri di tipo**, scritti fra `[` e `]` dopo
+`func`/`proc`. Da sola è un **template**; con gli argomenti di tipo, sempre scritti, diventa una
+funzione vera:
+
+```
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo                                -- <generic func m.primo[T]>
+? primo[int]([7, 8])                   -- 7
+? primo[str]                           -- <func str m.primo[str](array[str] a) -- pcode>
+var (int: array[int]) g := primo[int]
+```
+
+- **La firma usa gli argomenti:** in `primo[int]` il parametro è un `array[int]` e il risultato un
+  `int`, con la promozione e, con `-c`, il controllo di tipo.
+- **`T` nel corpo** vale l'argomento (`var T x`, `(v is T)`), anche se il modulo ha un nome `T`; non
+  si può assegnare né ridichiarare.
+- **Ricorsione:** nel corpo il nome della funzione è la stessa istanziazione, `primo(...)` chiama
+  `primo[int]`.
+- **Cache:** argomenti uguali (anche un alias dello stesso tipo) danno la stessa funzione.
+- **Vincoli:** `func [T<ordinabile>]` accetta solo argomenti che stanno in `ordinabile`.
+- **Argomenti:** come per le classi generiche, un'unione o un `T!` si passano attraverso un alias
+  `type`.
+
+In un ciclo conviene assegnare l'istanziazione a una variabile, perché ogni `primo[int]` scritto
+cerca nella cache. Anche i metodi possono essere generici (`docs/classi in cpl2.md`, sezione 7.4).
+
+**Inferenza.** Senza argomenti di tipo, la chiamata li deduce dai valori degli argomenti, a runtime,
+e poi è la stessa chiamata con gli argomenti scritti:
+
+```
+? primo([7, 8])                        -- 7: T = int, dagli elementi
+func [T] T max(T a, T b)
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+? max(1, 2.5)                          -- 2.5: int e float danno float
+```
+
+- **Il tipo di un valore:** `int`, `str`, la classe di un'istanza, il marchio di un array marcato;
+  un array aperto passato a un parametro `T` dà `array[any]`, a un parametro `array[T]` dà il tipo
+  dei suoi elementi.
+- **La struttura:** `array[T]`, `dict[T]` (i valori), `tuple[T, U]`, `T!`, `pila[T]` (da
+  un'istanza di `pila[int]` o di una sua derivata), i variadici `T a ...` e `T d*`, `@v` (il tipo
+  dichiarato della variabile). Unioni, firme e `with` non danno informazione.
+- **Niente informazione:** `nil`, un array vuoto, un parametro non passato. Un parametro di tipo
+  senza informazione è un errore: `cannot infer T of func m.crea: give its type arguments`.
+- **Conflitti:** i tipi dedotti per lo stesso parametro devono coincidere (tranne `int` con
+  `float`), altrimenti `cannot infer T of func m.max: int and str`. Due classi diverse sono un
+  conflitto anche se una deriva dall'altra: si scrive `max[forma](a, b)`.
+- **Tutto o niente:** o si scrivono tutti gli argomenti di tipo o li si deduce tutti.
+
+Una chiamata inferita costa circa il doppio di una con gli argomenti scritti; in un ciclo stretto
+conviene assegnare l'istanziazione a una variabile. Il costruttore di una classe generica non
+inferisce: `pila()` resta un errore.
+
 ---
 
 ## 7. Classi ed enum come tipi
@@ -272,6 +334,10 @@ Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri 
 
   Le classi sono tipi **nominali**: due classi con gli stessi membri restano diverse. Vedi
   `docs/classi in cpl2.md`.
+- **Classi generiche.** `class [T] pila` è un template; `pila[int]` è una classe vera, usabile come
+  ogni altra: `var pila[int] p`, `array[pila[str]]`, `(p is pila[int])`. Istanziazioni con argomenti
+  uguali sono la stessa classe; `pila[int]` non sta in `pila[any]`. Vedi `docs/classi in cpl2.md`,
+  sezione 7.
 - **Enum.** `enum colore rosso, verde` crea un tipo con i suoi valori, `colore.rosso`. Un valore di
   enum appartiene solo alla sua enum. Si confronta solo con `=`/`<>` (per identità); `<` e gli altri
   confronti sono un errore.
@@ -443,7 +509,8 @@ in `T`"):
 
 ## 14. Cosa non c'è ancora
 
-- **Generici:** `func [T]`, `class [T]`, `array[a[int]]` si compilano ma non si eseguono.
+- **Inferenza:** non c'è per il costruttore delle classi generiche, né dal tipo atteso del
+  risultato (`var int x := crea()`).
 - **Restringimento nei rami:** in `switch type` (`case int i`) non c'è.
 - **Tipi distinti:** solo alias trasparenti, e alias con parametri.
 - **`switch type`:** mancano i controlli di completezza e dei `case` irraggiungibili.

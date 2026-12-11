@@ -71,8 +71,8 @@ procdecl ::= eventname procparlist.                                     {emit(P_
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -105,7 +105,7 @@ impl ::= LT nomtipo_list(N) GT.                   {emit_i(P_IMPLEMENTS,N);}
 
 classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
-classname ::= CLASS generic ID(value).            {emit_s(P_CLASS,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,0);scopeNome(sState,value);dispose(&value);}
+classname ::= CLASS cgeneric ID(value).           {classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
 classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
@@ -135,24 +135,32 @@ nomtipo_list(N) ::= nomtipo_list(P) COMMA nomtipo. {N = P+1;}
 nomtipo_list(N) ::= nomtipo.                      {N = 1;}
 
 nomtipo ::= dottedid.
-nomtipo ::= dottedid LSQ targ_list RSQ.           {emit_s(P_COMMENT,"da fare generics ...");}
+nomtipo ::= nomgen LSQ targ_list(N) RSQ.          {emit_i(P_GENERIC_INST,N);catenaRipristina(sState);}
+// il nome di un generico istanziato in una base: gli argomenti (anche generici) sovrascrivono la
+// catena del nome, che base_nome registra (chiamata qualificata, change classi-generiche)
+nomgen ::= dottedid.                              {catenaSalva(sState);}
 
 // un generico istanziato e' anche un tipo: var, parametri, argomenti di altri generici, unioni
-btype ::= dottedid LSQ targ_list RSQ.             {emit_s(P_COMMENT,"da fare generics ...");}
+btype ::= dottedid LSQ targ_list(N) RSQ.          {emit_i(P_GENERIC_INST,N);}
 
 // argomenti di un generico: tipi completi; niente nome dopo il tipo (non e' type_list)
-targ_list ::= type.
-targ_list ::= targ_list COMMA type.
+%type targ_list {int}
+targ_list(N) ::= type.                            {N = 1;}
+targ_list(N) ::= targ_list(P) COMMA type.         {N = P+1;}
 
 generic ::=.
-generic ::= LSQ generic_list RSQ.                 {emit_s(P_COMMENT,"da fare generics ...");}
+generic ::= LSQ generic_list RSQ.                 {genericoFunzione(sState);}   // GENERIC_FUNC al modulo, COMMENT nei metodi (change funzioni-generiche)
+
+// i parametri di tipo di una classe: li usa classeApri (change classi-generiche)
+cgeneric ::=.
+cgeneric ::= LSQ generic_list RSQ.
              
 generic_list ::= generic_par.
 generic_list ::= generic_list COMMA generic_par.
 
 // un parametro di tipo, con il vincolo opzionale: i tipi da cui deve derivare
-generic_par ::= ID(value).                        {dispose(&value);}
-generic_par ::= ID(value) LT nomtipo_list GT.     {dispose(&value);}
+generic_par ::= ID(value).                        {parTipoAggiungi(sState,value,0);dispose(&value);}
+generic_par ::= ID(value) LT nomtipo_list(N) GT.  {parTipoAggiungi(sState,value,N);dispose(&value);}
 
 // --- enum ---
 
@@ -583,7 +591,24 @@ ref ::= dict_const DOT DICTNOMI.                  {emit(P_NOMI);}
 ref ::= tuple_const DOT DICTNOMI.                 {emit(P_NOMI);}
 ref ::= DATE_CONST(c) DOT DICTNOMI.               {emitDateConst(sState,c);emit(P_NOMI);dispose(&c);}
 ref ::= ref DOT DICTNOMI.                         {emit(P_NOMI);}
-ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}
+ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}   // anche mia[punto]: l'indice di un template istanzia
+// istanziazione di una classe generica in un'espressione (change classi-generiche): un tipo che
+// comincia con una parola riservata, o piu' argomenti; il primo argomento puo' essere un'espressione
+ref ::= ref LSQ kwt RSQ.                          {emit_i(P_GENERIC_INST,1);}
+ref ::= ref LSQ kwt COMMA targ_list(N) RSQ.       {emit_i(P_GENERIC_INST,N+1);}
+ref ::= ref LSQ expr COMMA targ_list(N) RSQ.      {emit_i(P_GENERIC_INST,N+1);}
+kwt ::= INT.                                      {emit(P_INT_TYPE);}
+kwt ::= STR.                                      {emit(P_STR_TYPE);}
+kwt ::= BOOL.                                     {emit(P_BOOL_TYPE);}
+kwt ::= FLOAT.                                    {emit(P_FLOAT_TYPE);}
+kwt ::= DATE.                                     {emit(P_DATE_TYPE);}
+kwt ::= TIME.                                     {emit(P_TIME_TYPE);}
+kwt ::= DATETIME.                                 {emit(P_DATETIME_TYPE);}
+kwt ::= ANY.                                      {emit(P_ANY_TYPE);}
+kwt ::= QUESTIONMARK.                             {emit(P_ANY_TYPE);}
+kwt ::= ARRAY LSQ type RSQ.                       {emit(P_ARRAY_TYPE);}
+kwt ::= DICT LSQ type RSQ.                        {emit(P_DICT_TYPE);}
+kwt ::= TUPLE LSQ type_list(N) RSQ.               {emit_i(P_TUPLE_TYPE,N);}
 ref ::= ref LPAR par_list(N) RPAR.                {emit_i(P_CALL,N);}
 
 %type par_expr {int}

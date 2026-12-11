@@ -505,12 +505,126 @@ Derivazione e conformità a confronto:
 
 ---
 
-## 7. Cosa non c'è ancora
+## 7. Classi generiche
+
+Una classe può avere **parametri di tipo**, scritti fra `[` e `]` dopo `class`:
+
+```
+class [T] pila
+  var array[T] elementi := []
+  proc metti(T x)
+    elementi.Append(x)
+  end
+  func T togli()
+    result := elementi.Remove(elementi.Len - 1)
+  end
+end
+var pila[int] p := pila[int]()
+p.metti(1)
+p.metti(2)
+? p.togli(), " ", p, " ", p.T          -- 2 <instance of m.pila[int]> int
+```
+
+### 7.1 Template e istanziazione
+
+- **Template.** `pila` da sola è un **template**, non una classe: si stampa `<generic class m.pila[T]>`
+  e il suo corpo non gira alla dichiarazione.
+- **Istanziazione.** `pila[int]` è una classe vera: il corpo gira la prima volta che serve, con `T`
+  uguale a `int`. Così `elementi` è un `array[int]` marcato, il parametro di `metti` è un `int` e,
+  con `-c`, `p.metti("a")` è un errore.
+- **Identità.** Le istanziazioni sono in cache: `pila[int]` scritto due volte è la stessa classe.
+  `pila[int]` e `pila[any]` sono classi diverse e non derivano l'una dall'altra (nessuna varianza).
+- **`T` è un membro costante** dell'istanziazione: `p.T` e `pila[int].T` valgono `int`, `T` compare
+  in `Dict` e non si può assegnare.
+
+Si istanzia ovunque serve un tipo e nelle espressioni:
+
+| scrittura | dove |
+|---|---|
+| `var pila[int] p`, `proc f(pila[str] q)`, `array[pila[int]]` | come tipo |
+| `class C(pila[int])`, `class C <pila[int]>` | come base o conformità |
+| `pila[int]()`, `pila[punto]()`, `coppia[int, str]()` | in un'espressione |
+
+In un'espressione l'argomento può essere un tipo che comincia con una parola riservata (`int`,
+`array[str]`, `tuple[...]`...) o un nome che vale un tipo (`pila[punto]`). Unioni, `T!`, `with` e
+firme si passano attraverso un alias: `type pila[int|str] misto`, poi `misto()`.
+
+Usare il template senza argomenti è un errore (`class m.pila is generic: give its type arguments`),
+come darne il numero sbagliato o darli a una classe normale (`class m.C is not generic`).
+
+### 7.2 `T` nei metodi
+
+Nei metodi `T` è sempre quello della classe **in cui il metodo è scritto**, anche su un'istanza di
+una derivata che ha un suo `T`, o che eredita da due generiche:
+
+```
+class [T] A
+  func any ta()
+    result := T
+  end
+end
+class [T] B
+  func any tb()
+    result := T
+  end
+end
+class C(A[int], B[str])
+end
+var C c := C()
+? c.ta(), " ", c.tb()                   -- int str
+```
+
+### 7.3 Ereditarietà e vincoli
+
+- **Basi istanziate.** Una classe generica può derivare da un'istanziazione, anche con i propri
+  parametri: `class [T] pila_contata(pila[T])`. Una classe normale eredita i parametri della base
+  come membri: `class pila_int(pila[int])` ha `T` uguale a `int`. `inherited` e la chiamata
+  qualificata `pila.metti(x)` funzionano anche qui.
+- **Vincoli.** `[T<ordinabile>]` accetta solo argomenti che stanno nel tipo `ordinabile`, per esempio
+  le sue classi derivate. Un argomento diverso è un errore all'istanziazione: `class m.lista: int
+  does not satisfy the constraint m.ordinabile of T`.
+- **Ricorsione.** Una classe generica può usare sé stessa: `class [T] nodo` con dentro `var nodo[T]
+  prossimo`.
+
+### 7.4 Metodi generici
+
+Anche un metodo può avere parametri di tipo, come una func del modulo (`docs/tipi in cpl2.md`,
+sezione 6.1). Gli argomenti di tipo si scrivono o si lasciano inferire dai valori:
+
+```
+class scatola
+  var str U := "campo"
+  func [U] U primo(array[U] a)
+    result := a[0]
+  end
+  func [U] bool e(any v)
+    result := (v is U)
+  end
+end
+var scatola s := scatola()
+? s.primo[int]([7, 8])                 -- 7
+? s.e[str](1), " ", s.U                -- false campo
+? s.primo                              -- <generic func m.scatola.primo[U]>
+? s.primo(["x"])                       -- x: U = str, inferito
+```
+
+- **`U` nel corpo** vale l'argomento, anche se la classe ha un campo `U`. In una classe generica il
+  metodo vede sia `T` della classe sia i suoi parametri: `class [T] B` con `proc [U] p()` dentro.
+- **Ridefinizione:** un metodo generico si ridefinisce con un metodo generico. Ridefinirlo con un
+  metodo normale (o il contrario) è un errore alla fine della classe: `class m.B: f is generic in
+  m.A but not in m.B`.
+- **Ricorsione:** `m[U](x)` (o `m(x)`, inferito) nel corpo chiama il metodo dell'istanza, quindi la
+  versione ridefinita in una classe derivata.
+- **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
+  argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
+  essere generici (`class m.C: Init cannot be generic`).
+
+## 8. Cosa non c'è ancora
 
 - **`abstract`:** i metodi astratti si compilano, ma a runtime danno `pcode not implemented`.
 - **`local` sui membri:** la visibilità ristretta al modulo non c'è.
 - **`invariant` di classe:** si compila come commento.
-- **Generici:** `class [T] C` si compila ma non si esegue.
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
   dalla base diretta che lo contiene.
 - **Interfacce:** non controllano la firma dei metodi; l'eredità dei contratti (`pre`/`post`) delle

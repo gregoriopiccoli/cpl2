@@ -1,0 +1,157 @@
+-- metodi generici (change metodi-generici): template membro della classe, binding all'istanza,
+-- U lessicale, ricorsione dinamica, inherited, classi generiche; gli errori a runtime in fondo
+class punto
+end
+class ord
+end
+class num(ord)
+end
+
+-- template, binding, cache, metodo non legato
+class C
+  var int k := 5
+  var str U := "campo"                    -- un campo con il nome del parametro: nel metodo vince U
+  func [U] U m(U x)
+    ? "k = ", k
+    result := x
+  end
+  func [U] bool e(any v)
+    result := (v is U)
+  end
+  proc [U] metti(U x)
+    ? x, " ", U
+  end
+  func [U] int conta(array[U] a, int i)
+    if i >= a.Len
+      result := 0
+    else
+      result := 1 + conta[U](a, i + 1)
+    end
+  end
+  func [U<ord>] int vinc(U x)
+    result := 1
+  end
+end
+? C.m, " ", C().m
+var C c := C()
+? c.m[str]("a")
+? c.m[int]
+? C.m[int]
+type int intero
+? c.m[intero]
+? c.e[int](1), " ", c.e[str](1), " ", c.U, " ", c.e[punto](punto())
+c.metti[float](2)
+c.metti[punto](nil)
+? c.conta[int]([1, 2, 3], 0)
+? c.vinc[num](num())
+var (int: int) g := c.m[int]
+? g(7)
+
+-- in una classe generica: T della classe e U del metodo
+class [T] B
+  proc [U] p()
+    ? T, " ", U
+  end
+  func [U] dict[U] crea(T chiave, U valore)
+    result := {}
+    result["" + chiave] := valore
+  end
+end
+? B[int].p
+B[int]().p[str]()
+B[punto]().p[array[int]]()
+? B[str]().crea[float]("a", 1)
+
+-- ricorsione dinamica e inherited
+class A
+  func [U] str chi()
+    result := "A"
+  end
+  func [U] str usa()
+    result := chi[U]()
+  end
+  func [U] str m(U x)
+    result := "A " + x
+  end
+end
+class D(A)
+  func [U] str chi()
+    result := "D"
+  end
+  func [U] str m(U x)
+    result := "D " + inherited(x)
+  end
+  func str prova()
+    result := inherited.m[str]("y") + " " + A.m[str]("w")
+  end
+end
+? A().usa[int](), " ", D().usa[int](), " ", D().m[str]("z"), " ", D().prova()
+
+-- lo stesso template arrivato per due strade (diamante)
+class E1(A)
+end
+class E2(A)
+end
+class E3(E1, E2)
+end
+? E3().m[str]("x")
+
+-- molte istanze (il GC lavora mentre si legano e si istanziano)
+var int somma := 0
+for int i := 1 to 300
+  var C x := C()
+  somma := somma + x.conta[int]([1, 2], 0)
+end
+? somma
+
+-- errori a runtime (prima in metodi_generici_err.cpl)
+class Q
+  proc q()
+  end
+end
+class A2
+  func [U, V] str m(U x)
+    result := "A2"
+  end
+end
+class D2(A2)
+  func [U] str m(U x)
+    result := inherited(x)
+  end
+end
+try
+  ? c.m(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.m[int, str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.vinc[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Q().q[int]()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.metti[int]("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? D2().m[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

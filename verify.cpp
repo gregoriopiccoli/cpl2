@@ -65,6 +65,14 @@ static string primaParola(const string& s){
   return p==string::npos?s:s.substr(0,p);
 }
 
+// GENERIC_CLASS "mia T:k U:j" (o GENERIC_FUNC "T:k U:j"): il numero totale dei vincoli (k+j), sulla
+// pila prima del pcode
+static int vincoliGenerico(const string& s){
+  int t=0;
+  for (size_t p=s.find(':');p!=string::npos;p=s.find(':',p+1)) t+=atoi(s.c_str()+p+1);
+  return t;
+}
+
 static string secondaParola(const string& s){
   size_t p=s.find(' ');
   if (p==string::npos) return "";
@@ -273,7 +281,14 @@ struct Unita {
 };
 
 static vector<Unita> unita;
-static map<string,int> funcModulo;    // func/proc del modulo (non metodi) -> unita'
+static map<string,int> funcModulo;    // func/proc del modulo (non metodi, non generiche) -> unita'
+
+// il FUNC/PROC dichiarato da un GENERIC_FUNC in k (change funzioni-generiche), -1 se non c'e'
+static int funzioneGenerica(int k){
+  for (int g=k+1;g<(int)prg.size();g++)
+    if (prg[g].code==P_FUNC || prg[g].code==P_PROC) return g;
+  return -1;
+}
 static map<string,Ty> tipiModulo;     // variabili del modulo -> tipo dichiarato
 static map<string,Ty> valoriModulo;   // variabili del modulo -> tipo dei valori possibili (nil se dichiarate senza valore)
 
@@ -298,6 +313,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_NIL: case P_TRUE: case P_FALSE: case P_INT_CONST: case P_STR_CONST: case P_FLOAT_CONST:
     case P_DATE_CONST: case P_DATETIME_CONST: case P_TIME_CONST: case P_LOAD: case P_LOAD_LOCAL:
     case P_LOAD_MODULE: case P_LOAD_RESULT: case P_LOAD_REF_LOCAL: case P_LOADREF: case P_THIS: case P_LOAD_INHERITED:
+    case P_LOAD_PARTIPO:
     case P_THISMODULE: case P_BUILTIN_MOD: case P_NAMEDPARM: case P_IMPORTID:
     case P_INT_TYPE: case P_STR_TYPE: case P_BOOL_TYPE: case P_FLOAT_TYPE: case P_DATE_TYPE:
     case P_DATETIME_TYPE: case P_TIME_TYPE: case P_ANY_TYPE:
@@ -313,6 +329,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_IMPLEMENTS: case P_INHERIT: case P_RAISE:
       pop=(int)n; return true;
     case P_FROM: pop=(int)n+1; return true;
+    case P_GENERIC_INST: pop=(int)n+1; push=1; return true;
     case P_COMPR_APPEND: pop=x.op=="2"?2:1; return true;
     case P_FOREACH_INIT: pop=x.op=="2"?2:1; push=1; return true;
   }
@@ -347,7 +364,16 @@ static bool valutaTipi(int a,int b,vector<Ty>& pila){
         k=fineDi[k];
         break;
       case P_LOAD: case P_LOAD_LOCAL: case P_LOAD_MODULE: pila.push_back(T_UNK); break;
+      case P_LOAD_PARTIPO: pila.push_back(T_UNK); break;      // T di una classe o U di un metodo generico
       case P_LOADX: if (pila.empty()) return false; pila.back()=T_UNK; break;
+      case P_GENERIC_INST: {                                  // mia[int]: un tipo sconosciuto
+        int pop,push;
+        effetto(x,pop,push);
+        if ((int)pila.size()<pop) return false;
+        pila.resize(pila.size()-pop);
+        pila.push_back(T_UNK);
+        break;
+      }
       default: return false;
     }
   }
@@ -877,8 +903,24 @@ struct Esec {
         k=fineDi[k];
         continue;
       }
-      if (x.code==P_CLASS) {
-        if (st.vivo) { Var v; v.cost=true; v.v=vOpaco(); st.vars[x.op]=v; }
+      if (x.code==P_GENERIC_FUNC) {
+        // una func/proc generica (change funzioni-generiche): toglie i vincoli, dichiara il template
+        // (opaco: le chiamate alle istanziazioni non sono risolte); firma e corpo non girano qui
+        int g=funzioneGenerica(k);
+        if (g<0) interrompi("GENERIC_FUNC");
+        if (st.vivo) {
+          for (int j=vincoliGenerico(x.op);j>0;j--) pop();
+          Var v; v.cost=true; v.v=vOpaco(); st.vars[prg[g].op]=v;
+        }
+        k=fineDi[g];
+        continue;
+      }
+      if (x.code==P_CLASS || x.code==P_GENERIC_CLASS) {
+        // una classe generica (change classi-generiche): toglie i vincoli, dichiara il template
+        if (st.vivo) {
+          if (x.code==P_GENERIC_CLASS) for (int j=vincoliGenerico(x.op);j>0;j--) pop();
+          Var v; v.cost=true; v.v=vOpaco(); st.vars[primaParola(x.op)]=v;
+        }
         k=fineDi[k];
         continue;
       }
@@ -1162,7 +1204,7 @@ static int fineCorrispondente(int k){
   int c=prg[k].code;
   int apre, chiude1, chiude2=-1;
   if (c==P_FUNC || c==P_PROC) { apre=-1; chiude1=P_ENDFUNC; chiude2=P_ENDPROC; }
-  else if (c==P_CLASS) { apre=P_CLASS; chiude1=P_ENDCLASS; }
+  else if (c==P_CLASS || c==P_GENERIC_CLASS) { apre=c; chiude1=P_ENDCLASS; }
   else if (c==P_WITH_TYPE) { apre=P_WITH_TYPE; chiude1=P_ENDWITH; }
   else if (c==P_TRY) { apre=P_TRY; chiude1=P_ENDFINALLY; }
   else return k;
@@ -1214,8 +1256,11 @@ static void dividiInUnita(){
   }
   int classe=-1, fineClasse=-1;
   string nomeClasse;
+  set<int> generiche;                              // i FUNC/PROC di un GENERIC_FUNC
+  for (int k=0;k<(int)prg.size();k++)
+    if (prg[k].code==P_GENERIC_FUNC) { int g=funzioneGenerica(k); if (g>=0) generiche.insert(g); }
   for (int k=0;k<(int)prg.size();k++) {
-    if (prg[k].code==P_CLASS) { classe=k; fineClasse=fineDi[k]; nomeClasse=prg[k].op; }
+    if (prg[k].code==P_CLASS || prg[k].code==P_GENERIC_CLASS) { classe=k; fineClasse=fineDi[k]; nomeClasse=primaParola(prg[k].op); }
     if (k>fineClasse) classe=-1;
     if (prg[k].code!=P_FUNC && prg[k].code!=P_PROC) continue;
     Unita u;
@@ -1227,7 +1272,7 @@ static void dividiInUnita(){
     if (u.func) {
       int s=k-1;
       while (s>=0 && prg[s].code!=P_LINE && prg[s].code!=P_ENDFUNC && prg[s].code!=P_ENDPROC &&
-             prg[s].code!=P_INHERIT && prg[s].code!=P_POP) s--;
+             prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
       vector<Ty> p;
       if (valutaTipi(s+1,k,p) && !p.empty()) u.ris=p.back();
     }
@@ -1271,7 +1316,7 @@ static void dividiInUnita(){
     bool mod=false;
     scritti(u.corpo,u.codaInizio,true,u.scrittiCorpo,mod);
     unita.push_back(u);
-    if (!u.metodo) funcModulo[prg[k].op]=(int)unita.size()-1;
+    if (!u.metodo && !generiche.count(k)) funcModulo[prg[k].op]=(int)unita.size()-1;
   }
 }
 

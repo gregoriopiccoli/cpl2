@@ -1,0 +1,8 @@
+-- modulo per funzioni_generiche.cpl: un template importato si istanzia con i nomi del suo modulo
+var int base := 10
+func [T] T id(T x)
+  result := x
+end
+func [T] int piu(T x)
+  result := x + base
+end

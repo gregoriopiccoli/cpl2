@@ -1,0 +1,29 @@
+<generic class classi_generiche.mia[T]>
+3 <instance of classi_generiche.mia[int]> <class classi_generiche.mia[int]> int 3 int
+true false
+2.0 [T,x,Init,get,tipo]
+true false
+<class classi_generiche.coppia[classi_generiche.punto, int]> <class classi_generiche.coppia[int, classi_generiche.punto]> int
+<class classi_generiche.mia[array[str]]> <class classi_generiche.mia[classi_generiche.punto]>
+<class classi_generiche.mia[int|str]>
+str int
+int str int
+true int int
+str true
+der/base/base
+<class classi_generiche.lista[classi_generiche.numero]>
+true
+[1.0]
+str
+<instance of classi_generiche.conpunto>
+classi_generiche_mod <class classi_generiche_mod.mia[int]>
+130: class classi_generiche.mia takes 1 type arguments, got 2
+136: class classi_generiche.mia is generic: give its type arguments
+143: class classi_generiche.mia: 5 is not a type
+149: T: a constant cannot be assigned
+155: v: value a is not compatible with type int
+161: class classi_generiche.lista: int does not satisfy the constraint classi_generiche.ordinabile of T
+167: array[float]: value z is not compatible with type float
+172: class classi_generiche.cattiva[int]: int is not a class
+181: class classi_generiche.lista is generic: give its type arguments
+187: class classi_generiche.punto is not generic

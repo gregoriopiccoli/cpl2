@@ -1,0 +1,38 @@
+<generic func funzioni_generiche.primo[T]>
+7
+<func str funzioni_generiche.primo[str](array[str] a) -- pcode>
+[a]
+<generic proc funzioni_generiche.mostra[T]>
+<instance of funzioni_generiche.punto>
+4
+<func int funzioni_generiche.primo[int](array[int] a) -- pcode> <func int funzioni_generiche.primo[int](array[int] a) -- pcode> <func int funzioni_generiche.primo[int](array[int] a) -- pcode>
+1.0
+s <func int|str funzioni_generiche.id[int|str](int|str x) -- pcode>
+true false true
+2.0 float
+nil <class funzioni_generiche.punto>
+1 int
+{k:<instance of funzioni_generiche.punto>}
+a str
+{k:2.0}
+3 1
+1b 2
+y 1
+3 0
+3.0
+0 0
+3 <func int funzioni_generiche_mod.id[int](int x) -- pcode>
+15
+200 30
+134: cannot infer T of func funzioni_generiche.primo: give its type arguments
+140: func funzioni_generiche.primo takes 1 type arguments, got 2
+146: func funzioni_generiche.primo: 5 is not a type
+152: func funzioni_generiche.normale is not generic
+158: proc funzioni_generiche.normale_p is not generic
+130: nonce name not found
+130: nonce name not found
+176: x: value a is not compatible with type int
+182: func funzioni_generiche.vinc: int does not satisfy the constraint funzioni_generiche.ordinabile of T
+188: parameter 'y' not found calling mostra[int]
+194: func funzioni_generiche.primo is generic: give its type arguments
+83: pre failed

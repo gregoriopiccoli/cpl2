@@ -96,27 +96,35 @@ alias `type`, elementi di `array`/`dict`/`tuple`, alternative di un'unione, `!`,
 - **WHEN** si compila `type m.aa[int] alias1`
 - **THEN** il compilatore termina con codice d'uscita 0
 
-### Requirement: Le forme generiche compilano ma non girano
-Finché la semantica dei generici non c'è, il p-code di una dichiarazione con parametri di tipo e di
-ogni tipo nominale con argomenti SHALL contenere un `COMMENT`. I nomi citati si leggono prima del
-`COMMENT` (un nome che non esiste dà `name not found`). L'esecuzione SHALL fermarsi con
-`pcode not implemented` prima di creare la func, la proc, la classe o la variabile.
+### Requirement: Le forme generiche girano
+Classi, func, proc e metodi con parametri di tipo e i tipi nominali con argomenti SHALL girare con la
+semantica di `generic-classes`, `generic-functions` e `generic-methods`; nessuno SHALL emettere un
+`COMMENT`. I nomi citati nei vincoli e negli argomenti SHALL essere letti prima, quindi un nome che
+non esiste dà `name not found`.
 
 #### Scenario: classe conforme a un generico
 - **WHEN** si compila ed esegue un programma con `class aaa`, `end`, `class mia <aaa[int]>`, `end`
-- **THEN** l'esecuzione termina con codice d'uscita 1 e su stderr una riga che contiene `pcode not implemented:` e `da fare generics`
+- **THEN** l'esecuzione termina con codice d'uscita 1 e su stderr una riga che contiene `class m.aaa is not generic`
+
+#### Scenario: metodo generico con vincolo
+- **WHEN** si compila ed esegue un programma con `class sortable`, `end`, `class c`, `func [T<sortable>] int f()`, `result := 0`, `end`, `end`, `? "dopo"`
+- **THEN** stampa `dopo` e l'esecuzione termina con codice d'uscita 0
 
 #### Scenario: func con vincolo
-- **WHEN** si compila ed esegue un programma con `class sortable`, `end`, `func [T<sortable>] int f()`, `result := 0`, `end`
-- **THEN** l'esecuzione termina con codice d'uscita 1 e su stderr una riga che contiene `pcode not implemented:` e `da fare generics`
+- **WHEN** si compila ed esegue un programma con `class sortable`, `end`, `func [T<sortable>] int f()`, `result := 0`, `end`, `? "dopo"`
+- **THEN** stampa `dopo` e l'esecuzione termina con codice d'uscita 0
 
 #### Scenario: variabile di tipo generico
 - **WHEN** si compila ed esegue un programma con `class aa`, `end`, `var aa[int] x`, `? "dopo"`
-- **THEN** l'esecuzione termina con codice d'uscita 1, su stderr `pcode not implemented:` e su stdout niente
+- **THEN** l'esecuzione termina con codice d'uscita 1, su stderr `class m.aa is not generic` e su stdout niente
 
 #### Scenario: nome del vincolo inesistente
 - **WHEN** si compila ed esegue un programma con solo `class mia <aaa[int]>`, `end`
 - **THEN** l'esecuzione termina con codice d'uscita 1 e su stderr `aaa name not found`
+
+#### Scenario: classe generica dichiarata
+- **WHEN** si compila ed esegue un programma con `class [T] mia`, `end`, `? "dopo"`
+- **THEN** stampa `dopo` e l'esecuzione termina con codice d'uscita 0
 
 ### Requirement: Il p-code senza generici non cambia
 Un sorgente che non usa parametri di tipo né generici istanziati SHALL produrre lo stesso

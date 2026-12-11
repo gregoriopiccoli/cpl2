@@ -1,8 +1,11 @@
 /*
    Sintassi dei generici: parametri di tipo, vincoli, tipi nominali con argomenti nella
    conformita' e nell'ereditarieta', generici istanziati come tipi (change vincoli-generici).
-   Solo grammatica: test compile-only (senza .out). A runtime si ferma sul primo COMMENT
-   ("pcode not implemented: # da fare generics ...").
+   Test compile-only (senza .out). Le classi generiche e i tipi con argomenti girano dalla change
+   classi-generiche (vedi classi_generiche.cpl), le func e proc generiche del modulo dalla change
+   funzioni-generiche (vedi funzioni_generiche.cpl), i metodi generici dalla change metodi-generici
+   (vedi metodi_generici.cpl): qui i nomi citati non esistono, quindi a runtime si ferma al primo
+   nome mancante (sortable).
 
    Errori di sintassi, verificati a mano (codice d'uscita 1):
      proc [] p()                -> unexpected ']', expected a name

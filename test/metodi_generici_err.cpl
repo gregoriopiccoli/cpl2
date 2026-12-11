@@ -1,0 +1,33 @@
+/*
+   Metodi generici: i casi che un try non puo' prendere (change metodi-generici). Test compile-only
+   (senza .out); i casi a runtime presi da try sono in fondo a metodi_generici.cpl.
+
+   Errori a runtime a ENDCLASS, verificati a mano (codice d'uscita 1, una riga su stderr):
+     class A / func [U] int f() ... / end, class B(A) / func int f() ... / end
+         -> m:10: class m.B: f is generic in m.A but not in m.B
+     class A / func int f() ... / end, class B(A) / func [U] int f() ... / end
+         -> m:10: class m.B: f is generic in m.B but not in m.A
+     class C / proc [U] Init() / end / end
+         -> m:4: class m.C: Init cannot be generic
+     class C / func [U] int get_x() ... / end
+         -> m:5: class m.C: get_x cannot be generic
+     class A / proc [U] p() ..., class B / proc [U] p() ..., class D(A, B) / end
+         -> m:10: class m.D: method 'p' inherited from m.A and m.B must be redefined in the class
+
+   Errori di compilazione, verificati a mano:
+     class C / proc [U] p() / U := 1 / end / end     -> 'U' is a constant and cannot be assigned
+     class C / proc [U] p() / var int U / end / end  -> 'U' is a type parameter and cannot be declared
+*/
+
+-- il caso non preso: un metodo generico ridefinito come normale (codice d'uscita 1)
+class A
+  func [U] int f()
+    result := 0
+  end
+end
+class B(A)
+  func int f()
+    result := 1
+  end
+end
+? "non stampato"

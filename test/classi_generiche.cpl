@@ -1,0 +1,191 @@
+-- classi generiche (change classi-generiche): template, istanziazione e cache, parametri di tipo
+-- come membri costanti e lessicali nei metodi, ereditarieta', inherited, vincoli, espressioni
+class [T] mia
+  var T x
+  proc Init(T v)
+    x := v
+  end
+  func T get()
+    result := x
+  end
+  func any tipo()
+    var T y := x
+    result := T
+  end
+end
+? mia
+var mia[int] m := mia[int](3)
+? m.x, " ", m, " ", mia[int], " ", m.T, " ", m.get(), " ", m.tipo()
+? (m is mia[int]), " ", (m is mia[str])
+-- promozione dal parametro di tipo, Dict
+var mia[float] f := mia[float](2)
+? f.x, " ", f.Dict
+-- identita' strutturale, nessuna varianza
+var any a := mia[array[int]](nil)
+? (a is mia[array[int]]), " ", (a is mia[any])
+
+-- argomenti nelle espressioni: parola riservata, classe, piu' argomenti, alias per le unioni
+class [K, V] coppia
+end
+class punto
+end
+? coppia[punto, int], " ", coppia[int, punto], " ", coppia[str, int].V
+? mia[array[str]], " ", mia[punto]
+type mia[int|str] mis
+? mis
+
+-- T lessicale: una derivata con un T diverso, due basi generiche
+class [T] D(mia[str])
+end
+var D[int] d := D[int]("s")
+? d.tipo(), " ", d.T
+class [T] A
+  func any ta()
+    result := T
+  end
+end
+class [T] B
+  func any tb()
+    result := T
+  end
+end
+class C(A[int], B[str])
+end
+var C c := C()
+? c.ta(), " ", c.tb(), " ", c.T
+
+-- ereditarieta': generica da generica, classe normale da un'istanziazione
+class [T] figlia(mia[T])
+end
+var figlia[int] fg := figlia[int](4)
+? (fg is mia[int]), " ", fg.T, " ", fg.tipo()
+class C2(mia[str])
+end
+? C2("z").T, " ", (C2("z") is mia[str])
+
+-- inherited e chiamata qualificata in una generica
+class [T] base
+  func str nome()
+    result := "base"
+  end
+end
+class [T] der(base[T])
+  func str nome()
+    result := "der/" + inherited() + "/" + base.nome()
+  end
+end
+? der[int]().nome()
+
+-- vincoli
+class ordinabile
+end
+class numero(ordinabile)
+end
+class [T<ordinabile>] lista
+  var array[T] el := []
+end
+? lista[numero]
+
+-- ricorsione, contenitori marcati, istanziazione dentro il corpo di un'altra classe
+class [T] nodo
+  var T v
+  var nodo[T] prossimo
+end
+var nodo[int] n := nodo[int]()
+n.prossimo := nodo[int]()
+? (n.prossimo is nodo[int])
+class [T] pila
+  var array[T] el := []
+  proc metti(T x)
+    el.Append(x)
+  end
+end
+var pila[float] p := pila[float]()
+p.metti(1)
+? p.el
+class [T] interna
+  var lista[numero] l
+end
+class esterna(interna[str])
+  var mia[int] c
+end
+? esterna().T
+
+-- un tipo classe in un corpo di classe (risale al modulo mentre il corpo gira)
+class conpunto
+  var punto pp
+  proc sposta(punto q)
+    pp := q
+  end
+end
+? conpunto()
+
+-- un template importato vede i nomi del suo modulo
+import classi_generiche_mod
+var str nome := "classi_generiche"
+? classi_generiche_mod.mia[int]().da(), " ", classi_generiche_mod.mia[int]
+
+-- errori a runtime (prima in classi_generiche_err.cpl)
+try
+  ? mia[int, str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  mia()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var int k := 5
+try
+  ? mia[k]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  m.T := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? mia[int]("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? lista[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p.el.Append("z")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class [T] cattiva(T)
+end
+try
+  ? cattiva[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? (1 is lista)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? punto[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -60,6 +60,8 @@ public:
   virtual obj* is(const obj*) {throw domain_error("is not implemented");}
   //
   virtual int procType() {return 0;}
+  // un template di metodo generico (change metodi-generici): l'istanza lo lega al primo accesso
+  virtual bool templateDiMetodo() const {return false;}
   //
   // il tipo del valore (int, la classe di un'istanza, ...): nullptr se il valore non ne ha uno
   // materializzato. L'aritmetica lo confronta con i singleton dei tipi di base

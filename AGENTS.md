@@ -709,19 +709,163 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 134 of the 144 defined pcodes are implemented in `makePCode()`. The remaining 10 fall through
+Only 138 of the 148 defined pcodes are implemented in `makePCode()`. The remaining 10 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
-still emits for unfinished constructs (`invariant`, and every generic form: type parameters
-`func [T1, T2]`/`proc [T]`/`class [T]`, their constraints `[T<a, m.b[int]>]`, generic names with
-arguments in conformance `<a[int]>` and inheritance `(a[int])`, and a generic used as a type,
-`var a[int] x`, `array[a[int]]`, ...), so those fail at runtime too. The names they cite are read
-first, so an undeclared one fails with `name not found` before the `COMMENT` (change
-vincoli-generici: grammar only, `nomtipo`/`targ_list` and `btype ::= dottedid LSQ targ_list RSQ`
-in `cpl2.gram`; fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_`
-labels of `makePCode()` when this list changes.
+still emits for unfinished constructs (`invariant`), so those fail at runtime too. Generic
+**classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
+constraint grammar is change vincoli-generici, fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_` labels of
+`makePCode()` when this list changes.
+
+**Generic classes** (change classi-generiche): `class [T, U<ordinabile>] mia` emits `GENERIC_CLASS
+"mia T:0 U:1"` (145; the constraints' p-code before it, `k` per parameter) instead of `CLASS`; it
+pops the constraints, declares `mia` (constant) as a `templateObj` (traced: constraints and the
+cache) and skips the body up to its `ENDCLASS` (classes do not nest). An instantiation `mia[A, B]`
+— `GENERIC_INST n` (146; template under the `n` types) from `btype`/`nomtipo ::= dottedid LSQ
+targ_list RSQ` and from the expression rules `ref ::= ref LSQ kwt RSQ`, `ref LSQ kwt COMMA targ_list
+RSQ`, `ref LSQ expr COMMA targ_list RSQ` (`kwt` = a type starting with a reserved word; zero lemon
+conflicts), or `SLICE` on a template (`mia[punto]`, `templateObj::slice`) — goes through
+`templateObj::istanzia`: checks count (`class m.mia takes 1 type arguments, got 2`), that each
+argument is a type (`class m.mia: 5 is not a type`) and the constraints with `sottotipo` (`class
+m.lista: int does not satisfy the constraint m.ordinabile of T`), looks in the cache (arguments
+equal with `sottotipo` both ways: `mia[int]` twice is the same class; no variance), else creates a
+`classObj` named `mia[int]` (`<class m.mia[int]>`; a class argument by its qualified name) in the
+declaring module, adds each parameter as a first, constant member (`classObj::parametriTipo`, so
+`m.T` and `mia[int].T` read it, `Dict` lists it), sets `classObj::origine`, puts it in the cache
+**before** the body (so `var nodo[T] next` inside `nodo` does not recurse; removed again if the body
+fails) and runs the body (`GENERIC_CLASS`+1 .. `ENDCLASS`) through `eseguiCorpoClasse` ->
+`eseguiProgramma` (the existing `noinline` one, extended with a start and a class: a **fresh
+`interp`**, so the caller's `pending_class`/`saved_ctx` stay intact and there is no new `run()`
+call site) with the class as context; `interp::istanziando` makes `ENDCLASS` stop that run. A
+template used without arguments (base, conformance, call, a real type check: `-c`, `is`, `switch
+type`) is `class m.mia is generic: give its type arguments` (`erroreSeTemplate`, `comeClasseBase`
+in `INHERIT`/`IMPLEMENTS`, which now also reject a non-class: `class m.mia[int]: int is not a
+class`); arguments to a plain class are `class m.C is not generic`. In a **method** (and in
+attribute initializers and the methods' parameter types) a type parameter of the enclosing class
+compiles to `LOAD_PARTIPO "mia T"` (147; `emitAccessoNome`, `scope::partipo`; the compiler declares
+the parameters as constant class members, so `T := ...` is a compile error): with an instance it
+finds the template by name in `prg->modulo` (like `LOAD_INHERITED`) and its instantiation in the
+instance's hierarchy (`classeDelTemplate`; two different ones: `T is ambiguous in m.D: it inherits
+...`), so `T` is **lexical**; without an instance (the parameter types, evaluated while the body
+runs) it is read by name from the class. `expandBaseClasses` inherits a base's type parameter when
+the name is new and skips it when the class already has a type parameter with that name (own or
+from an earlier base), so `class [T] B(mia[T])` and `class C(A[int], B[str])` are fine.
+`LOAD_INHERITED` resolves a template to its instantiation the same way; `nomgen ::= dottedid`
+saves the chain text (`catenaSalva`/`catenaRipristina`) so `base_nome` records `mia`, not the last
+argument, for the qualified call. **A class body now sees module names**: `classObj::load` climbs
+to the `superlevel` while `inCostruzione` (from `CLASS`/instantiation to `ENDCLASS`): before, `var
+punto p` or `proc m(punto q)` in a class failed with `name 'punto' not found in class`; after
+`ENDCLASS`, `C.x` keeps its error. `verify`: `GENERIC_CLASS` like `CLASS` (units `mia.m`),
+`GENERIC_INST`/`LOAD_PARTIPO` opaque. Callgrind: same instructions per call (`fib(22)` and a method
+loop differ by one alignment `nop` per call in `procObj::call`, the only change in its disassembly).
+Not done: inference for constructors, variance, constraints naming the parameters, `|`/`!`/
+`with`/signatures written directly as arguments in an expression (use a `type` alias), two `with`
+types written alike are two classes. Fixtures: `test/classi_generiche.cpl` (+
+`test/classi_generiche_mod.cpl`, empty `.out`), `test/classi_generiche_err.cpl`,
+`test/verifica/classi_generiche.cpl`.
+
+**Generic funcs and procs** (change funzioni-generiche), module level only, explicit type arguments
+only. `func [T, U<ord>] R f(...)` emits `GENERIC_FUNC "T:0 U:1"` (148, `MAX_PCODE` 148; the action of
+`generic`, `genericoFunzione` in `parser.c`, when the only scope is the module; in a class the old
+`COMMENT`) **before** the result type: the name is not known yet, so `pcodeGenericFunc` finds the
+next `FUNC`/`PROC` (a result type never contains one) and its `ENDFUNC`/`ENDPROC`, pops the
+constraints, declares the name (constant) as a `templateObj` with `genere` `FUNZIONE`/`PROCEDURA`
+(one class for classes and functions: checks, cache, messages `func m.f ...`, `call`/`slice`/
+`GENERIC_INST` shared; the cache entry is `{argomenti, risultato, contesto}`) and jumps to the end:
+neither the signature nor the body run. `f[int]` (the expression rules of generic classes, or `SLICE`)
+goes through `istanziaFunzione`: a `contestoTipi` (a `contextObj` above the declaring module,
+`getName()` = the module's, `trasparente()`) holding each parameter as a constant, then
+`eseguiProgramma(ctx, prg, inizio, nullptr, true)` runs from the result type in a **fresh `interp`**
+with `dichiarando` (at the end of `interp`'s fields), so `FUNC`/`PROC` declares the func **in that
+context** and stops the run. The func is renamed `max[int]` (`procObj::rinomina`: name and
+`procParm::nomeProc`; the key in the context stays `max`) and cached only on success (a failing
+signature is reported each time). The frame's `superlevel` is the `procObj::ctx`, i.e. the context
+of the parameters, so **`T` and recursion need no new pcode**: the compiler emits `T` by name
+(`parametroDiTipoFunz`: the pending `parTipo` while the result type compiles, then
+`scope::partipo` of the function, copied by `parTipoFunzione` in `funcname`/`procname`), and `max`
+in the body finds the instantiation itself before the template. Compile errors: `'T' is a constant
+and cannot be assigned` (`controllaAssegnabile`), `'T' is a type parameter and cannot be declared`
+(`controllaNonParTipo`, from `scopeDichiara` and `variabileRiserva`: `var`, parameters, loop
+variables). `LOAD_MODULE`/`STORE_MODULE` in the body: `moduloPerPosizione` fails on the context of
+the parameters and calls the `noinline` `moduloOltre` **only in the failing branch**: if the
+`superlevel` is `trasparente()` and does not have the name (linear scan: T, U, the func's name)
+it checks the module below. Measured: `fib(22)` 55.19M -> 54.91M `Ir`, the method loop 335.90M ->
+335.70M (layout effects, not a gain of the change); a module name read in a generic body costs ~53
+`Ir` more than in a plain func; `max[int](x)` written inside a loop costs ~530 `Ir` per turn (the
+cache lookup with `sottotipo`): assign the instantiation to a variable. `GENERIC_INST` on a plain
+func is `func m.f is not generic` (`proc m.p ...`). `=` between funcs is not defined (`eq not
+implemented`), so the cache is visible only in the printed name. `verify`: `GENERIC_FUNC` in the
+module unit pops the constraints, declares an opaque value and skips to the end
+(`funzioneGenerica`); the function is a unit with `T` unknown, never in `funcModulo` (calls to the
+template and to instantiations stay unresolved). Not done: `|`/`!`
+written directly as arguments (use a `type` alias). Fixtures: `test/funzioni_generiche.cpl` (+
+`test/funzioni_generiche_mod.cpl`, empty `.out`), `test/funzioni_generiche_err.cpl`,
+`test/verifica/funzioni_generiche.cpl`.
+
+**Generic methods** (change metodi-generici): `func [U] U m(U x)` / `proc [U] p()` in a class body
+(also in a generic class) emit `GENERIC_FUNC` like a module func (`genericoFunzione` no longer emits
+`COMMENT` there); in the method `U` compiles to `LOAD_PARTIPO "U"` (one word, `scope::partipo` of
+the function; the class's own `T` stays `LOAD_PARTIPO "C T"`), so a field named `U` does not hide it.
+Runtime: `pcodeGenericFunc` sets `templateObj::metodo` when the context is a class
+(`templateDiMetodo()`, a virtual in `obj`, `cplobject.h`): the template is a member, constant,
+inherited and overridable like a method. `instanceObj::loadDirect` binds it to the instance as a
+`templateLegato` (instance + template, traced; `call` is `... is generic: give its type arguments`),
+whose `GENERIC_INST`/`slice` instantiate through the shared cache and bind the result as
+`methObj`/`methFuncObj`; `C.m[int]` from the class gives the unbound method (`istanziaValore`). The
+instantiation runs in a `contestoTipi` whose `homeMetodo()` (virtual in `contextObj`, `superlevel`
+by default) is itself: `methObj`/`methFuncObj` take `ctx=p->ctx->homeMetodo()` (it used to be the
+`superlevel`, i.e. the module), so the frame sees `U`; after the declaration
+`dopoDichiarazioneMetodo()` moves the `contestoTipi`'s `superlevel` from the class to the class's
+`superlevel`. `LOAD_PARTIPO "U"` climbs from the context to the first `trasparente()` one. Recursion
+`m[U](x)` is dynamic (`LOADX` on `this`, so an override in a derived class runs). `inherited(x)` in a
+generic method instantiates the base's template with the same type arguments (`inheritedObj::
+metodoDaChiamare`, from the `contestoTipi` above the frame; elsewhere `inherited(x)` on a generic
+base method is the "is generic" error), `inherited.m[str](x)` and `A.m[str](x)` work as written. At
+`ENDCLASS`: an override generic on one side only is `class m.B: f is generic in m.A but not in m.B`
+(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice` and accessors cannot be generic
+(`class m.C: Init cannot be generic`); the same template reached through two bases (diamond) is one
+method, two different ones must be redefined. `verify`: the method is a unit with `U` unknown
+(`valutaTipi` takes `LOAD_PARTIPO` and `GENERIC_INST` as unknown types), calls to instantiations are
+opaque. Callgrind: `fib(22)` 54.905.485 -> 54.907.040 `Ir`, the method loop 335.699.960 ->
+335.901.538 (~1 `Ir` per field read in `loadDirect`, its new `default` branch). Not done: generic
+`Init`/accessors, `invariant`. Fixtures: `test/metodi_generici.cpl`,
+`test/metodi_generici_err.cpl`, `test/verifica/metodi_generici.cpl`.
+
+**Inference of type arguments** (change inferenza-generici), at runtime only (the compiler knows no
+types; grammar, p-code and `verify` are unchanged): a func/proc/method template **called** without
+type arguments infers them from the argument values. `templateObj::call`/`callPerNome` (a class
+template keeps `is generic: give its type arguments`) and `templateLegato::call`/`callPerNome` call
+`templateObj::inferisci(n, i, perNome)`, put the instantiation (`istanziaValore`, or the bound
+method) in place of the template and call it, so cache, constraints, promotion and `-c` are those of
+the explicit call. **Schema**: at the first inferred call `schemaFirma()` runs the header like
+`istanziaFunzione`, with each type parameter bound to a `variabileTipo` (genre `SEGNAPOSTO`, new in
+`genereTipo`; `contieneValore`/`accettaSottotipo` false, so the declaration's probes deduce nothing)
+and keeps the declared func's `firmaType` in `templateObj::schema` (traced, not in the cache) plus
+`abbina` (names, `perRif`, `posVA`/`posVD`, the two message strings, computed once). `istanzia` with an
+argument that contains a placeholder (`contieneSegnaposto`, recursive) returns a `modelloIstanza`
+(template + arguments, the other `segnaposto` class, told apart by `segnaposto::variabile`) before
+constraints and cache. **Matching** (`legamiTipo`): `deduci(P, value)` binds a `variabileTipo` to the
+value's `tipoDi()` (a tuple: a `tupleType` of its elements' types, locked in `vivi`), goes through
+`T!`, `array[T]`/`dict[T]` (a marked container through `deduciTipo` on the mark, an open one element
+by element), `tuple[...]` by position, a model from an instance (`deduciModello`: the class of the
+hierarchy whose `origine` is the model's template, its type parameter members through `deduciTipo`);
+unions, signatures, `with` and `nil` give nothing. `@v`: `deduciTipo` on the variable's declared type
+(`tipoSlot`). Bindings must be equal (`sottotipo` both ways), `int` with `float` gives `float`, else
+`cannot infer T of func m.f: int and str` (`nomeArgomento`); an unbound parameter is `cannot infer T
+of func m.f: give its type arguments`. Positional calls fill the parameters without
+`abbinaArgomenti` (no `dynamic_cast` per argument); named ones use it, so its messages name the
+template (`parameter 'y' not found calling p`). `inheritedObj::metodoDaChiamare` outside an
+instantiated generic method returns the bound template (it used to be the error), which infers at
+the call; inside one it still reuses the current arguments. Cost: an inferred `id(i)` ~1.060 `Ir`,
+`id[int](i)` ~590, `g(i)` with `g := id[int]` ~5; `fib(22)` 54.907.040 -> 54.965.312 and the method
+loop 335.901.538 -> 336.102.438, one alignment `nop` per call in `procObj::call` (the only change in
+its disassembly). **`vector::assign` must not get another call site**: `fonte.assign(...)` in
+`inferisci` made gcc stop inlining it into `procObj::call` (+0.9% `Ir` on `fib(22)`, measured).
+Not done: inference for generic class constructors, partially written type arguments, unions or
+common ancestors on a conflict, inference from the expected result type, a per-call-site cache.
+Fixtures: `test/inferenza_generici.cpl`.
 
 **`inherited`** (change chiamata-ereditata): in a method, `inherited(args)` calls the version of the
 same method defined in the **bases of the class the method is written in** (not the instance's

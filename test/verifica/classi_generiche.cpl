@@ -1,0 +1,22 @@
+-- classi generiche in verify (change classi-generiche): il template e le istanziazioni sono opachi,
+-- i metodi sono unita' (con T sconosciuto) e il codice del modulo non si ferma
+class ordinabile
+end
+class [T<ordinabile>, U] coppia
+  var T a
+  func int! conta(int! n)
+    pre n >= 0
+    post result > n
+    var T x := a
+    result := n + 1
+  end
+end
+class numero(ordinabile)
+end
+var coppia[numero, int] c := coppia[numero, int]()
+var any t := coppia[numero, int]
+func int! doppio(int! k)
+  pre k < 1000 and k > -1000
+  result := k * 2
+end
+assert doppio(3) = 6

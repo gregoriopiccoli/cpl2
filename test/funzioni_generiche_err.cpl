@@ -1,0 +1,22 @@
+/*
+   Func e proc generiche: i casi che un try non puo' prendere (change funzioni-generiche). Test
+   compile-only (senza .out); i casi a runtime presi da try sono in fondo a funzioni_generiche.cpl.
+
+   I metodi generici girano dalla change metodi-generici (vedi metodi_generici.cpl).
+
+   Errori di compilazione, verificati a mano:
+     proc [T] p() / T := 1 / end              -> 'T' is a constant and cannot be assigned
+     proc [T] p() / var int T / end           -> 'T' is a type parameter and cannot be declared
+     proc [T] p(int T) / end                  -> 'T' is a type parameter and cannot be declared
+     proc [T] p() / for each int T in [1] / end / end
+                                              -> 'T' is a type parameter and cannot be declared
+     proc [T] q(int@ x) ... p(@T)               -> 'T' is a constant and cannot be passed by reference
+     func [T] T f(T x) / ... / end, f := 1    -> 'f' is a constant and cannot be assigned
+*/
+
+-- il caso non preso: il template chiamato senza argomenti di tipo (codice d'uscita 1)
+func [T] T id(T x)
+  result := x
+end
+? id(1)
+? "non stampato"

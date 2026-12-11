@@ -943,6 +943,40 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// classi generiche (change classi-generiche). GENERIC_CLASS "mia T:k U:j": toglie i vincoli (k per T,
+// poi j per U), dichiara il template e salta il corpo fino al suo ENDCLASS
+class pcodeGenericClass: public spcode {
+public:
+  int nome;
+  vector<int> parametri,nVincoli;
+  explicit pcodeGenericClass(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+// GENERIC_FUNC "T:k U:j" (change funzioni-generiche): toglie i vincoli, dichiara il nome del FUNC/PROC
+// che segue come template e salta fino al suo ENDFUNC/ENDPROC
+class pcodeGenericFunc: public spcode {
+public:
+  vector<int> parametri,nVincoli;
+  explicit pcodeGenericFunc(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+// GENERIC_INST n: sotto gli n tipi in cima c'e' il template; li sostituisce con la classe istanziata
+class pcodeGenericInst: public ipcode {
+public:
+  explicit pcodeGenericInst(int v):ipcode(v){code=P_GENERIC_INST;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// LOAD_PARTIPO "classe T": il parametro di tipo T della classe (generica) in cui e' scritto il metodo
+class pcodeLoadPartipo: public spcode {
+public:
+  int classe,parametro;
+  explicit pcodeLoadPartipo(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
 // this in un metodo: spinge l'istanza del frame del metodo
 class pcodeThis: public pcode {
 public:

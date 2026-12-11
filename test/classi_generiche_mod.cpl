@@ -1,0 +1,8 @@
+-- modulo per classi_generiche.cpl: un template importato si istanzia con i nomi del suo modulo
+var str nome := "classi_generiche_mod"
+class [T] mia
+  var T x
+  func str da()
+    result := nome
+  end
+end

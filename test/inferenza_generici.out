@@ -1,0 +1,40 @@
+7 a
+7
+<func int inferenza_generici.primo[int](array[int] a) -- pcode>
+1.5 float 2
+3 int 0
+array[any]
+int
+str
+tuple[int,str]
+<class inferenza_generici.punto>
+colore
+nil
+float
+array[any]
+int str
+int
+str
+str
+float
+3 2
+2
+int
+nil
+int
+2.5 3.0 b
+9
+a 3
+A y A w | B A z
+600
+143: cannot infer T of func inferenza_generici.max: int and str
+149: cannot infer T of func inferenza_generici.primo: int and str
+155: cannot infer T of func inferenza_generici.max: inferenza_generici.A and inferenza_generici.D
+161: cannot infer T of func inferenza_generici.crea: give its type arguments
+167: cannot infer T of func inferenza_generici.primo: give its type arguments
+173: cannot infer T of func inferenza_generici.id: give its type arguments
+179: cannot infer U of func inferenza_generici.C.m: give its type arguments
+185: class inferenza_generici.pila is generic: give its type arguments
+191: func inferenza_generici.vincolato: int does not satisfy the constraint inferenza_generici.ord of T
+197: parameter 'y' not found calling p
+203: too many parameters calling p

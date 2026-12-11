@@ -208,6 +208,10 @@ int initpcodetxt(){
     pcodetxt[P_CASE_TYPE]=(char*)"CASE_TYPE"; //142
     pcodetxt[P_BEGIN]=(char*)"BEGIN"; //143
     pcodetxt[P_ENDBEGIN]=(char*)"ENDBEGIN"; //144
+    pcodetxt[P_GENERIC_CLASS]=(char*)"GENERIC_CLASS"; //145
+    pcodetxt[P_GENERIC_INST]=(char*)"GENERIC_INST"; //146
+    pcodetxt[P_LOAD_PARTIPO]=(char*)"LOAD_PARTIPO"; //147
+    pcodetxt[P_GENERIC_FUNC]=(char*)"GENERIC_FUNC"; //148
     
     return 1;
 }

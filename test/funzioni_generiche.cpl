@@ -1,0 +1,204 @@
+-- func e proc generiche del modulo (change funzioni-generiche): template, istanziazione esplicita,
+-- cache, T nel corpo, ricorsione, vincoli, template importati; gli errori a runtime in fondo
+import funzioni_generiche_mod
+var int T := 5                            -- un nome del modulo uguale al parametro: nel corpo vince T
+class punto
+end
+class ordinabile
+end
+class num(ordinabile)
+end
+
+-- template e istanziazione
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo
+? primo[int]([7, 8])
+? primo[str]
+? primo[array[str]]([["a"]])
+proc [T] mostra(T x)
+  ? x
+end
+? mostra
+mostra[punto](punto())
+var (int: array[int]) g := primo[int]
+? g([4])
+
+-- cache: la stessa istanziazione due volte e argomenti uguali per sottotipo
+var any a1 := primo[int]
+var any a2 := primo[int]
+type int intero
+? a1, " ", a2, " ", primo[intero]
+
+-- la firma usa l'argomento: promozione e check di tipo
+func [T] T id(T x)
+  result := x
+end
+? id[float](1)
+type int|str misto
+? id[misto]("s"), " ", id[misto]
+
+-- T nel corpo: is, var, stampa
+func [T] bool accetta(any v)
+  result := (v is T)
+end
+? accetta[int](1), " ", accetta[str](1), " ", accetta[str]("a")
+proc [T] tipo(any v)
+  var T x := v
+  ? x, " ", T
+end
+tipo[float](2)
+tipo[punto](nil)
+
+-- due parametri, anche classe
+func [K, V] dict[V] crea(K chiave, V valore)
+  result := {}
+  result["k"] := valore
+  ? chiave, " ", K
+end
+? crea[int, punto](1, punto())
+? crea[str, float]("a", 2)
+
+-- ricorsione: il nome nel corpo e' l'istanziazione stessa
+func [T] int conta(array[T] a, int i)
+  if i >= a.Len
+    result := 0
+  else
+    result := 1 + conta(a, i + 1)
+  end
+end
+? conta[int]([1, 2, 3], 0), " ", conta[str](["a"], 0)
+
+-- nomi del modulo nel corpo (anche assegnati)
+var int chiamate := 0
+func [T] T conto(T x)
+  chiamate := chiamate + 1
+  result := x
+end
+? conto[int](1), conto[str]("b"), " ", chiamate
+
+-- parametri per nome, default, variadici, @, contratti
+func [T] T scegli(T a, T b, bool primo:=true)
+  pre a <> nil
+  post result <> nil
+  if primo
+    result := a
+  else
+    result := b
+  end
+end
+? scegli[str]("x", "y", primo:=false), " ", scegli[int](1, 2)
+func [T] int quanti(T a ...)
+  result := a.Len
+end
+? quanti[int](1, 2, 3), " ", quanti[str]()
+proc [T] metti_in(T@ dove, T v)
+  dove := v
+end
+var float f := 0.5
+metti_in[float](@f, 3)
+? f
+
+-- vincoli
+func [T<ordinabile>] int vinc(T x)
+  result := 0
+end
+? vinc[num](num()), " ", vinc[ordinabile](nil)
+
+-- template importato: istanziato nel suo modulo
+? funzioni_generiche_mod.id[int](3), " ", funzioni_generiche_mod.id[int]
+? funzioni_generiche_mod.piu[int](5)
+
+-- molte istanziazioni (il GC lavora mentre si dichiarano)
+var array[any] tutte := []
+for int i := 1 to 200
+  var array[int] a := []
+  for int j := 1 to 30
+    a.Append(j)
+  end
+  tutte.Append(primo[array[int]]([a])[29])
+end
+? tutte.Len, " ", tutte[0]
+
+-- errori a runtime (prima in funzioni_generiche_err.cpl)
+func int normale()
+  result := 1
+end
+proc normale_p()
+end
+proc [T] nonc(nonce x)
+end
+var int k := 5
+try
+  ? primo([])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? primo[int, str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? primo[k]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? normale[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? normale_p[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  nonc[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  nonc[int](1)                            -- non e' in cache: lo stesso errore
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  mostra[int]("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vinc[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  mostra[int](y:=2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any v := (1 is primo)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? scegli[str](nil, "y")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

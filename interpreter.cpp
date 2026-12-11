@@ -125,6 +125,7 @@ class interp;
 class obj;
 class classObj;
 class instanceObj;
+class templateObj;
 // l'interprete che sta girando: serve al check di tipo per valutare il predicato di un tipo
 // con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
 // vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
@@ -230,6 +231,10 @@ pcode* makePCode(int c,const char* s){
 	case P_THIS: return new pcodeThis();
 	case P_LOAD_INHERITED: if (strchr(s,' ')==nullptr) return new pcodeNotImpl(c,s);  // p-code vecchio: senza operando
 	  return new pcodeLoadInherited(s);
+	case P_GENERIC_CLASS: return new pcodeGenericClass(s);
+	case P_GENERIC_FUNC:return new pcodeGenericFunc(s);
+	case P_GENERIC_INST: return new pcodeGenericInst(atoi(s));
+	case P_LOAD_PARTIPO: return new pcodeLoadPartipo(s);
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -320,7 +325,8 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 //   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
 // any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
 
-enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM};
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,
+                       SEGNAPOSTO};   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
 struct verifica {
@@ -653,6 +659,8 @@ public:
     virtual void trace(Tracer& t) override {if (risultato!=nullptr) t(risultato);for(auto& p:parametri) t(p.tipo);}
     //
     void aggiungi(int nome,obj* tipo,bool haDefault,char variadico=0,bool perRif=false){parametri.push_back({nome,tipo,haDefault,variadico,perRif});}
+    const vector<parametroFirma>& elenco() const {return parametri;}   // per l'inferenza dei generici
+    obj* risultatoFirma() const {return risultato;}
     virtual string print() const override {
 		string r=func?"("+stampaTipo(risultato)+":":"(";
 		for(size_t i=0;i<parametri.size();i++) {
@@ -1126,9 +1134,12 @@ public:
 	  idVerificato=forma->id;
 	}
 	contextObj* m=superlevel;
-	if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
+	if (m==nullptr) return nullptr;
+	if (m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return moduloOltre(m,pos,intern);
 	return m;
   }
+  static contextObj* moduloOltre(contextObj* m,int pos,int intern);   // attraverso il contesto dei parametri di una func generica
+  virtual bool trasparente() const {return false;}       // il contesto dei parametri di tipo (contestoTipi)
   // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
   // always_inline: e' nel percorso caldo di LOAD_LOCAL/STORE_LOCAL in run(), e gcc smette di
   // inlinarlo quando interpreter.cpp cresce (misurato con callgrind)
@@ -1270,6 +1281,10 @@ public:
   bool isLocal(int intern) const {return posizioneDi(intern)>=0;}
   // il contesto dove prosegue la ricerca: serve ai metodi per trovare il modulo della classe che li definisce
   contextObj* getSuperlevel() const {return superlevel;}
+  // la home del frame di un metodo dichiarato in questo contesto: per una classe il suo superlevel
+  // (il frame cerca nell'istanza, poi nel modulo); il contesto dei parametri di un metodo generico
+  // istanziato e' la home stessa (change metodi-generici)
+  virtual contextObj* homeMetodo() {return superlevel;}
   // i nomi in ordine di posizione: ",tipo nome (valore)" per ognuno
   string printNomi() const {
 	string s="";
@@ -1544,7 +1559,9 @@ protected:
   // questo blocco si potrebbe eliminare usando lo stack
   contextObj* saved_ctx; 
   classObj* pending_class;
+
   friend class pcodeClass; 
+
   friend class pcodeInherit;
   friend class pcodeImplements;
   friend class pcodeEndClass;
@@ -1558,6 +1575,14 @@ public:
   // gli error dei catch in esecuzione, dal piu' esterno: raise senza valore rilancia l'ultimo.
   // Stanno anche sullo stack (sotto il corpo del catch), quindi il GC li vede
   vector<erroreObj*> erroriCatch;
+  // corpo di una classe istanziata (change classi-generiche): ENDCLASS ferma la run(). In fondo:
+  // in mezzo ai campi caldi ne sposterebbe gli offset
+  bool istanziando=false;
+  // prepara l'interprete a eseguire il corpo della classe istanziata c dalla posizione inizio
+  void preparaIstanza(classObj* c,int inizio){pc=inizio;pending_class=c;saved_ctx=context;istanziando=true;}
+  // dichiarazione di una func/proc generica istanziata (change funzioni-generiche): FUNC/PROC ferma la run()
+  bool dichiarando=false;
+  void preparaDichiarazione(int inizio){pc=inizio;dichiarando=true;}
 public:
   //
   explicit interp(contextObj* c, pcodeProgram* p):context{c},prg{p},stack_gc{new gc_array_<obj>(stack)}{init();}
@@ -1751,11 +1776,14 @@ static bool jitControlla(const string& path){
 // esegue un programma nel contesto di un modulo: il caricamento di un modulo e i pezzi della
 // sessione interattiva. Una sola chiamata a interp::run() per entrambi: un punto di chiamata in
 // piu' fa smettere gcc di inlinare run() in procObj::call (+1% Ir su fib(22), misurato)
-__attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProgram* prg){
+__attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProgram* prg, int inizio=0, classObj* classe=nullptr, bool dichiarazione=false){
   interp intp(ctx, prg);
+  if (classe) intp.preparaIstanza(classe,inizio);         // corpo di una classe istanziata (change classi-generiche)
+  if (dichiarazione) intp.preparaDichiarazione(inizio);   // firma di una func generica istanziata (change funzioni-generiche)
   intp.run();
   assert(intp.sp == -1);
 }
+
 
 moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
@@ -3351,6 +3379,8 @@ public:
   void setLayout(shared_ptr<layout> l) {forma=std::move(l);}
   const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
   contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
+  // il nome stampato e nei messaggi di un'istanziazione di una func generica (max[int])
+  void rinomina(int n) {name=n;prm->nomeProc=n;}
   //
   virtual void trace(Tracer& t) override {t(prm);t(ctx);if (firmaT!=nullptr) t(firmaT);}
   virtual const obj* tipoDi() const override {return firmaT;}
@@ -3692,10 +3722,17 @@ public:
   // sola (diamante); calcolati a ENDCLASS, eseguiti da eseguiInizializzatori a ogni costruzione
   procObj* campi=nullptr;
   vector<classObj*> inizializzatori;
+  // classi generiche (change classi-generiche): il template da cui e' istanziata (nullptr per una
+  // classe normale) e i nomi dei suoi parametri di tipo, propri ed ereditati (membri costanti)
+  obj* origine=nullptr;                    // un templateObj (definito dopo)
+  // il corpo della classe sta girando (da CLASS, o dall'istanziazione, a ENDCLASS): un nome che la
+  // classe non ha si cerca nel modulo (tipi degli attributi e dei parametri, basi istanziate)
+  bool inCostruzione=true;
+  ankerl::unordered_dense::set<int> parametriTipo;
   void cercaCampi();
   void calcolaInizializzatori();
   //
-  virtual void trace(Tracer& t) override {if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
@@ -3709,6 +3746,7 @@ public:
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
+  const vector<classObj*>& basi() const {return baseClasses;}
   virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
   virtual void expandBaseClasses();
   virtual void checkImplementClasses();
@@ -3727,7 +3765,200 @@ public:
   virtual bool contieneValore(const obj* v,verifica& c) const override;
   virtual bool accettaSottotipo(const obj* s) const override;
 };
-	
+
+// --- classi generiche (change classi-generiche) ---
+//
+// class [T, U] mia dichiara un template: il corpo (dopo GENERIC_CLASS, fino a ENDCLASS) non gira alla
+// dichiarazione. Ogni istanziazione mia[int, str] lo esegue una volta in una classe nuova, in cui i
+// parametri sono i primi membri, costanti; le classi istanziate restano in cache (argomenti uguali
+// con sottotipo nei due sensi: la stessa classe).
+class templateObj: public obj {
+public:
+  int nome;                                 // interno del nome
+  vector<int> parametri;                    // interni dei parametri di tipo
+  vector<vector<obj*>> vincoli;             // per parametro: i tipi a cui l'argomento deve appartenere
+  pcodeProgram* prg;                        // il programma e l'inizio del corpo; il modulo dichiarante
+  int inizio;                               // (puntatori grezzi come in withType: i moduli vivono quanto il processo)
+  contextObj* modulo;
+  // classe, func o proc (change funzioni-generiche): cambia solo come si produce l'istanziazione
+  enum {CLASSE,FUNZIONE,PROCEDURA} genere=CLASSE;
+  bool metodo=false;                                       // func/proc dichiarata in una classe (change metodi-generici)
+  virtual bool templateDiMetodo() const override {return metodo;}
+  // l'istanziazione: la classe, o la func/proc con il suo contesto dei parametri di tipo
+  struct istanza {vector<obj*> argomenti; obj* risultato; contextObj* contesto;};
+  vector<istanza> cache;
+  firmaType* schema=nullptr;                // la firma con i segnaposti, per l'inferenza (change inferenza-generici)
+  struct {                                  // dallo schema, calcolati una volta: l'abbinamento degli argomenti
+	vector<int> nomi;
+	vector<char> perRif;
+	int posVA=-1,posVD=-1;
+	string chiamato,troppo;
+  } abbina;
+  //
+  virtual void trace(Tracer& t) override {
+	if (schema) t(schema);
+	for(auto& v:vincoli) for(obj* o:v) t(o);
+	for(auto& i:cache) {for(obj* o:i.argomenti) t(o);t(i.risultato);if (i.contesto) t(i.contesto);}
+  }
+  const char* parola() const {return genere==CLASSE?"class":genere==FUNZIONE?"func":"proc";}
+  string nomeLungo() const {return modulo->getName()+"."+theStringIntern.get(nome);}
+  virtual string print() const override {
+	string r=string("<generic ")+parola()+" "+nomeLungo()+"[";
+	for(size_t i=0;i<parametri.size();i++) r+=(i?", ":"")+theStringIntern.get(parametri[i]);
+	return r+"]>";
+  }
+  [[noreturn]] void erroreGenerico() const {throw domain_error(string(parola())+" "+nomeLungo()+" is generic: give its type arguments");}
+  virtual void call(int n,interp& i) override;           // senza argomenti di tipo: li inferisce
+  virtual void callPerNome(int n,interp& i) override;
+  virtual obj* slice(const obj* idx) override {return istanziaValore(vector<obj*>{const_cast<obj*>(idx)});}
+  // gli argomenti di tipo dedotti dagli n elementi in cima alla pila (change inferenza-generici)
+  vector<obj*> inferisci(int n,interp& i,bool perNome);
+  obj* istanzia(const vector<obj*>& argomenti);           // la classe, o la func grezza
+  obj* istanziaValore(const vector<obj*>& argomenti);     // come valore: un metodo letto dalla classe e' non legato
+private:
+  firmaType* schemaFirma();
+  classObj* istanziaClasse(const vector<obj*>& argomenti,const string& n);
+  obj* istanziaFunzione(const vector<obj*>& argomenti,const string& n);
+};
+
+// un tipo nel nome di una classe istanziata o in un messaggio: una classe con il suo nome qualificato
+static string nomeArgomento(const obj* a){
+  const classObj* c=dynamic_cast<const classObj*>(a);
+  return c?c->getName():stampaTipo(a);
+}
+
+// esegue il corpo di una classe istanziata (definita dopo interp)
+void eseguiCorpoClasse(classObj* c,pcodeProgram* prg,int inizio);
+
+bool contieneSegnaposto(const obj* t);
+obj* nuovoModello(templateObj* t,const vector<obj*>& argomenti);
+
+obj* templateObj::istanzia(const vector<obj*>& argomenti){
+  // nello schema di una firma (inferenza): pila[T] con T da dedurre e' un modello, niente vincoli ne' cache
+  for(obj* a:argomenti) if (contieneSegnaposto(a)) return nuovoModello(this,argomenti);
+  string p=parola();
+  if (argomenti.size()!=parametri.size())
+	throw domain_error(p+" "+nomeLungo()+" takes "+to_string(parametri.size())+" type arguments, got "+to_string(argomenti.size()));
+  for(size_t i=0;i<argomenti.size();i++) {
+	obj* a=argomenti[i];
+	if (a!=(obj*)theNil && a->comeTipo()==nullptr) throw domain_error(p+" "+nomeLungo()+": "+a->print()+" is not a type");
+	for(obj* v:vincoli[i])
+	  if (!sottotipo(a,v))
+		throw domain_error(p+" "+nomeLungo()+": "+nomeArgomento(a)+" does not satisfy the constraint "+nomeArgomento(v)+" of "+theStringIntern.get(parametri[i]));
+  }
+  for(auto& i:cache) {
+	bool uguali=true;
+	for(size_t k=0;k<argomenti.size() && uguali;k++) uguali=sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
+	if (uguali) return i.risultato;
+  }
+  string n=theStringIntern.get(nome)+"[";
+  for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+nomeArgomento(argomenti[i]);
+  n+="]";
+  if (genere!=CLASSE) return istanziaFunzione(argomenti,n);
+  return istanziaClasse(argomenti,n);
+}
+
+classObj* templateObj::istanziaClasse(const vector<obj*>& argomenti,const string& n){
+  classObj* c=new classObj(theStringIntern.add(n),modulo);
+  c->origine=this;
+  cache.push_back({argomenti,c,nullptr});                  // prima del corpo: nodo[T] dentro nodo la trova
+  for(size_t i=0;i<parametri.size();i++) {
+	c->aggiungi(parametri[i],theNil,argomenti[i]);         // senza tipo dichiarato, come il nome di una classe
+	c->marcaCostanteNome(parametri[i]);
+	c->parametriTipo.insert(parametri[i]);
+  }
+  try {
+	eseguiCorpoClasse(c,prg,inizio);
+  } catch (...) {
+	for(size_t i=0;i<cache.size();i++) if (cache[i].risultato==c) {cache.erase(cache.begin()+i);break;}
+	throw;
+  }
+  return c;
+}
+
+// il corpo di una classe istanziata: dall'inizio (subito dopo GENERIC_CLASS) all'ENDCLASS, con la
+// classe come contesto, cosi' le basi vedono i parametri di tipo (class [T] B(mia[T])); in un
+// interprete nuovo (pending_class di chi istanzia resta intatto), da eseguiProgramma, che e' gia'
+// noinline: nessun altro punto di chiamata di run()
+void eseguiCorpoClasse(classObj* c,pcodeProgram* prg,int inizio){
+  eseguiProgramma(c,prg,inizio,c);
+}
+
+// --- funzioni generiche (change funzioni-generiche, D3) ---
+
+// il contesto dei parametri di tipo di un'istanziazione di func/proc: T e il nome della funzione
+// (l'istanziazione stessa, per la ricorsione), sopra il modulo dichiarante. Il frame della
+// funzione lo ha come superlevel. Trasparente per LOAD_MODULE/STORE_MODULE (moduloOltre)
+class contestoTipi: public contextObj {
+  contextObj* proprietario;                                // modulo o classe: il nome della func e' qualificato da lui
+public:
+  vector<obj*> argomenti;                                  // gli argomenti di tipo (inherited in un metodo generico)
+  explicit contestoTipi(contextObj* dichiarante,const vector<obj*>& a):contextObj(dichiarante),proprietario{dichiarante},argomenti{a}{}
+  virtual void trace(Tracer& t) override {t(proprietario);for(obj* o:argomenti) t(o);contextObj::trace(t);}
+  virtual string getName() const override {return proprietario->getName();}   // la func si stampa m.max[int], m.C.m[int]
+  virtual string print() const override {return "<type parameters of "+proprietario->getName()+">";}
+  virtual bool trasparente() const override {return true;}
+  virtual contextObj* homeMetodo() override {return this;}
+  // metodo generico: dichiarato, il corpo cerca come un metodo (frame, istanza, poi il modulo), non nella classe
+  void dopoDichiarazioneMetodo() {superlevel=proprietario->getSuperlevel();}
+};
+
+// la firma rieseguita con i parametri legati: dal tipo del risultato al FUNC/PROC, in un interprete
+// nuovo (eseguiProgramma, nessun altro punto di chiamata di run()) con il contesto dei parametri;
+// FUNC/PROC dichiara li' il nome e ferma la run(). In cache solo se riesce
+obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n){
+  lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,argomenti)};
+  for(size_t i=0;i<parametri.size();i++) {
+	ctx->aggiungi(parametri[i],theNil,argomenti[i]);       // senza tipo dichiarato, come il nome di una classe
+	ctx->marcaCostanteNome(parametri[i]);
+  }
+  eseguiProgramma(ctx.get(),prg,inizio,nullptr,true);
+  if (metodo) ctx->dopoDichiarazioneMetodo();
+  int pos=ctx->posizioneDi(nome);
+  procObj* f=pos<0?nullptr:dynamic_cast<procObj*>(ctx->slot(pos));
+  if (f==nullptr) throw domain_error(string(parola())+" "+nomeLungo()+": the declaration did not produce a "+parola());
+  f->rinomina(theStringIntern.add(n));
+  cache.push_back({argomenti,f,ctx.get()});
+  return f;
+}
+
+// moduloPerPosizione, ramo che fallisce: un frame di una func generica ha sopra il contesto dei
+// parametri di tipo; se quello non ha il nome, si guarda il modulo sotto (D5)
+__attribute__((noinline)) contextObj* contextObj::moduloOltre(contextObj* m,int pos,int intern){
+  if (!m->trasparente()) return nullptr;
+  for(int n:m->forma->nomi) if (n==intern) return nullptr;  // pochi nomi: T, U, il nome della funzione
+  m=m->superlevel;
+  if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
+  return m;
+}
+
+// la classe istanziata dal template t nella gerarchia di k (k stessa o una base, a ogni livello);
+// due diverse sono ambigue
+static classObj* classeDelTemplate(classObj* k,templateObj* t,int parametro){
+  classObj* trovata=nullptr;
+  vector<classObj*> da={k};
+  ankerl::unordered_dense::set<classObj*> viste;
+  while (!da.empty()) {
+	classObj* c=da.back();
+	da.pop_back();
+	if (!viste.insert(c).second) continue;
+	if (c->origine==(obj*)t) {
+	  if (trovata && trovata!=c)
+		throw domain_error(theStringIntern.get(parametro)+" is ambiguous in "+k->getName()+": it inherits "+trovata->getName()+" and "+c->getName());
+	  trovata=c;
+	}
+	for(classObj* b:c->basi()) da.push_back(b);
+  }
+  if (!trovata) throw domain_error("class "+k->getName()+" does not derive from "+t->nomeLungo());
+  return trovata;
+}
+
+// un template usato come tipo da un controllo vero (-c, is, switch type)
+__attribute__((noinline,cold)) static void erroreSeTemplate(const obj* T){
+  const templateObj* t=dynamic_cast<const templateObj*>(T);
+  if (t) t->erroreGenerico();
+}
+
 // istanza di una classe, oggetto creato "lazy"?
 class instanceObj: public contextObj {
   friend class methObj;	
@@ -3737,6 +3968,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
   virtual const obj* tipoDi() const override {return theClass;}
+  classObj* classe() const {return theClass;}
   // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
   virtual void nomiDefiniti(vector<int>& n) const override {
 	const layout* l=layoutInUso();
@@ -3866,7 +4098,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<procObj*>(orig));t(inst);procObj::trace(t);}
   //
-  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
+  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -3885,7 +4117,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -3896,6 +4128,312 @@ public:
 	return r;
   }
 };
+
+// un template di metodo generico letto da un'istanza (change metodi-generici, D3): l'istanziazione
+// si lega all'istanza; chiamato senza argomenti di tipo e' l'errore "is generic"
+// --- inferenza degli argomenti di tipo (change inferenza-generici)
+
+// un parametro di tipo da dedurre, nello schema della firma di un template: non contiene niente,
+// cosi' le sonde della dichiarazione (tipoAdattabile) non deducono niente
+// il genere SEGNAPOSTO ha due classi: variabile (T) o modello (pila[T]); le distingue il campo
+class segnaposto: public obj, public tipo {
+public:
+  const bool variabile;
+  explicit segnaposto(bool v):variabile{v}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::SEGNAPOSTO;}
+  virtual bool contieneValore(const obj*,verifica&) const override {return false;}
+  virtual bool accettaSottotipo(const obj*) const override {return false;}
+};
+
+class variabileTipo: public segnaposto {
+public:
+  int indice;                                              // posizione nei parametri del template
+  int nome;
+  variabileTipo(int i,int n):segnaposto{true},indice{i},nome{n}{}
+  virtual string print() const override {return theStringIntern.get(nome);}
+};
+
+// pila[T] nello schema: il template di classe con gli argomenti, alcuni da dedurre (D2)
+class modelloIstanza: public segnaposto {
+public:
+  templateObj* t;
+  vector<obj*> argomenti;
+  modelloIstanza(templateObj* tt,const vector<obj*>& a):segnaposto{false},t{tt},argomenti{a}{}
+  virtual void trace(Tracer& tr) override {tr(t);for(obj* o:argomenti) tr(o);}
+  virtual string print() const override {
+	string r=t->nomeLungo()+"[";
+	for(size_t i=0;i<argomenti.size();i++) r+=(i?", ":"")+stampaTipo(argomenti[i]);
+	return r+"]";
+  }
+};
+
+obj* nuovoModello(templateObj* t,const vector<obj*>& argomenti){return new modelloIstanza(t,argomenti);}
+
+// il tipo t contiene un parametro da dedurre?
+bool contieneSegnaposto(const obj* t){
+  const tipo* tp=t?t->comeTipo():nullptr;
+  if (tp==nullptr) return false;
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO: return true;
+	case genereTipo::ARRAY: return contieneSegnaposto(static_cast<const arrayType*>(t)->elem());
+	case genereTipo::DICT: return contieneSegnaposto(static_cast<const dictType*>(t)->elem());
+	case genereTipo::NOT: return contieneSegnaposto(static_cast<const notType*>(t)->inter());
+	case genereTipo::WITH: return contieneSegnaposto(static_cast<const withType*>(t)->tipoBase());
+	case genereTipo::TUPLA:
+	  for(const obj* o:static_cast<const tupleType*>(t)->tipi()) if (contieneSegnaposto(o)) return true;
+	  return false;
+	case genereTipo::UNIONE:
+	  for(const obj* o:static_cast<const orType*>(t)->alts()) if (contieneSegnaposto(o)) return true;
+	  return false;
+	case genereTipo::FIRMA: {
+	  const firmaType* f=static_cast<const firmaType*>(t);
+	  for(auto& p:f->elenco()) if (contieneSegnaposto(p.tipo)) return true;
+	  return contieneSegnaposto(f->risultatoFirma());
+	}
+	default: return false;
+  }
+}
+
+// lo schema: l'intestazione eseguita una volta con ogni parametro legato a un segnaposto (D1);
+// la func dichiarata non va in cache, se ne tiene la firma
+firmaType* templateObj::schemaFirma(){
+  if (schema!=nullptr) return schema;
+  lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,vector<obj*>{})};
+  for(size_t i=0;i<parametri.size();i++) {
+	obj* v=new variabileTipo((int)i,parametri[i]);
+	ctx->argomenti.push_back(v);                           // tracciato dal contesto
+	ctx->aggiungi(parametri[i],theNil,v);
+	ctx->marcaCostanteNome(parametri[i]);
+  }
+  eseguiProgramma(ctx.get(),prg,inizio,nullptr,true);
+  int pos=ctx->posizioneDi(nome);
+  procObj* f=pos<0?nullptr:dynamic_cast<procObj*>(ctx->slot(pos));
+  const obj* ft=f?f->tipoDi():nullptr;                    // la firma della func dichiarata
+  if (ft==nullptr || dynamic_cast<const firmaType*>(ft)==nullptr)
+	throw domain_error(string(parola())+" "+nomeLungo()+": the declaration did not produce a "+parola());
+  firmaType* s=const_cast<firmaType*>(static_cast<const firmaType*>(ft));
+  const vector<parametroFirma>& ps=s->elenco();
+  abbina.nomi.clear();
+  abbina.perRif.clear();
+  for(size_t j=0;j<ps.size();j++) {
+	abbina.nomi.push_back(ps[j].nome);
+	abbina.perRif.push_back(ps[j].perRif);
+	if (ps[j].variadico=='.') abbina.posVA=(int)j;
+	if (ps[j].variadico=='*') abbina.posVD=(int)j;
+  }
+  abbina.chiamato=theStringIntern.get(nome);
+  abbina.troppo="too many parameters calling "+abbina.chiamato;
+  schema=s;
+  return schema;
+}
+
+// i legami in corso: per parametro il tipo dedotto (nullptr = nessuna informazione); i tipi
+// costruiti al momento (tuple) restano bloccati finche' l'istanziazione non li ha in cache
+struct legamiTipo {
+  templateObj* t;
+  vector<obj*> v;
+  vector<lockgc_ptr<obj>> vivi;
+  void lega(int k,obj* ty) {
+	obj* c=v[k];
+	if (c==nullptr) {v[k]=ty;return;}
+	if (sottotipo(c,ty) && sottotipo(ty,c)) return;
+	bool cInt=sottotipo(c,theIntType.get()) && sottotipo(theIntType.get(),c);
+	bool cFloat=sottotipo(c,theFloatType.get()) && sottotipo(theFloatType.get(),c);
+	bool tInt=sottotipo(ty,theIntType.get()) && sottotipo(theIntType.get(),ty);
+	bool tFloat=sottotipo(ty,theFloatType.get()) && sottotipo(theFloatType.get(),ty);
+	if ((cInt && tFloat) || (cFloat && tInt)) {v[k]=theFloatType.get();return;}
+	throw domain_error("cannot infer "+theStringIntern.get(t->parametri[k])+" of "+t->parola()+" "+t->nomeLungo()+": "+
+	                   nomeArgomento(c)+" and "+nomeArgomento(ty));
+  }
+  // il tipo di un valore: tipoDi(), per una tupla la tupla dei tipi dei suoi elementi
+  obj* tipoValore(obj* x) {
+	if (x->tipoDi()==theTuplaValore.get()) {
+	  tupleObj* tu=static_cast<tupleObj*>(x);
+	  lockgc_ptr<obj> tt{new tupleType()};
+	  vivi.push_back(tt);
+	  for(obj* e:tu->a) static_cast<tupleType*>(tt.get())->addSubType(e==(obj*)theNil?theNil.get():tipoValore(e));
+	  return tt.get();
+	}
+	return const_cast<obj*>(x->tipoDi());
+  }
+  void deduci(const obj* P,obj* x);
+  void deduciTipo(const obj* P,const obj* S);
+  void deduciModello(const modelloIstanza* m,classObj* k);
+};
+
+// dal valore x per il tipo del parametro P (D3)
+void legamiTipo::deduci(const obj* P,obj* x){
+  if (x==(obj*)theNil) return;
+  const tipo* tp=P?P->comeTipo():nullptr;
+  if (tp==nullptr) return;
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO:
+	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,tipoValore(x));
+	  else if (instanceObj* in=dynamic_cast<instanceObj*>(x)) deduciModello(static_cast<const modelloIstanza*>(P),in->classe());
+	  return;
+	case genereTipo::NOT: deduci(static_cast<const notType*>(P)->inter(),x); return;
+	case genereTipo::ARRAY:
+	  if (arrayObj* a=dynamic_cast<arrayObj*>(x)) {
+		const obj* E=static_cast<const arrayType*>(P)->elem();
+		if (a->marchio!=nullptr) deduciTipo(E,static_cast<const arrayType*>(a->marchio)->elem());
+		else for(obj* e:a->a) deduci(E,e);
+	  }
+	  return;
+	case genereTipo::DICT:
+	  if (dictObj* d=dynamic_cast<dictObj*>(x)) {
+		const obj* E=static_cast<const dictType*>(P)->elem();
+		if (d->marchio!=nullptr) deduciTipo(E,static_cast<const dictType*>(d->marchio)->elem());
+		else for(auto& [k,e]:d->valori()) deduci(E,e);
+	  }
+	  return;
+	case genereTipo::TUPLA:
+	  if (tupleObj* tu=dynamic_cast<tupleObj*>(x)) {
+		const vector<obj*>& ts=static_cast<const tupleType*>(P)->tipi();
+		if (ts.size()==tu->a.size()) for(size_t i=0;i<ts.size();i++) deduci(ts[i],tu->a[i]);
+	  }
+	  return;
+	default: return;                                       // unioni, firme, with, tipi senza parametri
+  }
+}
+
+// dal tipo S (marchio, tipo dichiarato di @v, argomento di una classe istanziata) per il tipo P
+void legamiTipo::deduciTipo(const obj* P,const obj* S){
+  const tipo* tp=P?P->comeTipo():nullptr;
+  if (tp==nullptr || S==nullptr) return;
+  const tipo* ts=S->comeTipo();
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO:
+	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,const_cast<obj*>(S));
+	  else if (const classObj* k=dynamic_cast<const classObj*>(S)) deduciModello(static_cast<const modelloIstanza*>(P),const_cast<classObj*>(k));
+	  return;
+	case genereTipo::NOT:
+	  deduciTipo(static_cast<const notType*>(P)->inter(),ts && ts->genere()==genereTipo::NOT?static_cast<const notType*>(S)->inter():S);
+	  return;
+	case genereTipo::ARRAY:
+	  if (ts && ts->genere()==genereTipo::ARRAY) deduciTipo(static_cast<const arrayType*>(P)->elem(),static_cast<const arrayType*>(S)->elem());
+	  return;
+	case genereTipo::DICT:
+	  if (ts && ts->genere()==genereTipo::DICT) deduciTipo(static_cast<const dictType*>(P)->elem(),static_cast<const dictType*>(S)->elem());
+	  return;
+	case genereTipo::TUPLA:
+	  if (ts && ts->genere()==genereTipo::TUPLA) {
+		const vector<obj*>& a=static_cast<const tupleType*>(P)->tipi();
+		const vector<obj*>& b=static_cast<const tupleType*>(S)->tipi();
+		if (a.size()==b.size()) for(size_t i=0;i<a.size();i++) deduciTipo(a[i],b[i]);
+	  }
+	  return;
+	default: return;
+  }
+}
+
+// pila[T] da un'istanza di classe k: la classe della gerarchia di k istanziata dal template del
+// modello (la prima trovata), e i suoi argomenti per ciascun argomento del modello
+void legamiTipo::deduciModello(const modelloIstanza* m,classObj* k){
+  vector<classObj*> da={k};
+  ankerl::unordered_dense::set<classObj*> viste;
+  while (!da.empty()) {
+	classObj* c=da.back();
+	da.pop_back();
+	if (!viste.insert(c).second) continue;
+	if (c->origine==(obj*)m->t) {
+	  for(size_t i=0;i<m->argomenti.size() && i<m->t->parametri.size();i++) {
+		int pos=c->posizioneDi(m->t->parametri[i]);
+		if (pos>=0) deduciTipo(m->argomenti[i],c->slot(pos));
+	  }
+	  return;
+	}
+	for(classObj* b:c->basi()) da.push_back(b);
+  }
+}
+
+// la chiamata senza argomenti di tipo (D4): abbina gli elementi della pila ai parametri dello schema,
+// deduce, e da' gli argomenti per istanzia
+vector<obj*> templateObj::inferisci(int n,interp& i,bool perNome){
+  firmaType* f=schemaFirma();
+  const vector<parametroFirma>& ps=f->elenco();
+  int posVA=abbina.posVA,posVD=abbina.posVD;
+  vector<obj*> extra;
+  vector<pair<int,obj*>> extraNomi;
+  // resize, non assign ne' il costruttore con il valore: un altro punto di chiamata di quelle funzioni
+  // cambia come gcc le espande in procObj::call (assign: +0.9% Ir su fib(22), misurato)
+  vector<obj*> fonte;
+  if (!perNome) fonte.resize(ps.size());
+  if (perNome) fonte=abbinaArgomenti(i,i.sp-n+1,n,abbina.nomi,abbina.chiamato,abbina.troppo,
+                                     posVA,posVD,&extra,&extraNomi,&abbina.perRif);
+  else {                                                   // per posizione: come initParms, senza nomi ne' referenze
+	int limite=posVA>=0?posVA:(posVD>=0?posVD:(int)ps.size());
+	for(int e=0;e<n;e++) {
+	  obj* x=i.stack[i.sp-n+1+e];
+	  if (e<limite) fonte[e]=x;
+	  else if (posVA>=0) extra.push_back(x);
+	  else throw domain_error(abbina.troppo);
+	}
+  }
+  legamiTipo L{this,vector<obj*>(parametri.size(),nullptr),{}};
+  for(size_t j=0;j<ps.size();j++) {
+	obj* x=fonte[j];
+	if (x==nullptr) continue;
+	if (ps[j].perRif) {                                    // @v: il tipo dichiarato della variabile
+	  if (refObj* r=dynamic_cast<refObj*>(x)) L.deduciTipo(ps[j].tipo,r->ctx->tipoSlot(r->pos));
+	} else L.deduci(ps[j].tipo,x);
+  }
+  if (posVA>=0) for(obj* x:extra) L.deduci(ps[posVA].tipo,x);
+  if (posVD>=0) for(auto& [k,x]:extraNomi) L.deduci(ps[posVD].tipo,x);
+  for(size_t k=0;k<parametri.size();k++)
+	if (L.v[k]==nullptr)
+	  throw domain_error("cannot infer "+theStringIntern.get(parametri[k])+" of "+parola()+" "+nomeLungo()+": give its type arguments");
+  return L.v;
+}
+
+// un template letto per nome e chiamato: la func (o il metodo non legato) istanziata al suo posto
+__attribute__((noinline)) void templateObj::call(int n,interp& i){
+  if (genere==CLASSE) erroreGenerico();
+  obj* f=istanziaValore(inferisci(n,i,false));
+  i.stack[i.sp-n]=f;
+  f->call(n,i);
+}
+__attribute__((noinline)) void templateObj::callPerNome(int n,interp& i){
+  if (genere==CLASSE) erroreGenerico();
+  obj* f=istanziaValore(inferisci(n,i,true));
+  i.stack[i.sp-n]=f;
+  f->callPerNome(n,i);
+}
+
+class templateLegato: public obj {
+public:
+  instanceObj* inst;
+  templateObj* t;
+  templateLegato(instanceObj* i,templateObj* tt):inst{i},t{tt}{}
+  virtual void trace(Tracer& tr) override {tr(inst);tr(t);}
+  virtual string print() const override {return t->print();}
+  // chiamato senza argomenti di tipo: inferiti dagli argomenti (change inferenza-generici)
+  virtual void call(int n,interp& i) override {
+	obj* f=istanzia(t->inferisci(n,i,false));
+	i.stack[i.sp-n]=f;                                    // il metodo legato al posto del template
+	f->call(n,i);
+  }
+  virtual void callPerNome(int n,interp& i) override {
+	obj* f=istanzia(t->inferisci(n,i,true));
+	i.stack[i.sp-n]=f;
+	f->callPerNome(n,i);
+  }
+  virtual obj* slice(const obj* idx) override {return istanzia(vector<obj*>{const_cast<obj*>(idx)});}
+  obj* istanzia(const vector<obj*>& argomenti) {return lega(t->istanzia(argomenti));}
+  obj* lega(obj* f) {
+	if (f->procType()==2) return new methFuncObj(inst,static_cast<const funcObj*>(f));
+	return new methObj(inst,static_cast<const procObj*>(f));
+  }
+};
+
+// come valore: un'istanziazione di un template di metodo letto dalla classe (C.m[int]) e' non legata
+obj* templateObj::istanziaValore(const vector<obj*>& argomenti){
+  obj* r=istanzia(argomenti);
+  if (!metodo || r->procType()==0) return r;              // un modello resta tale
+  classObj* c=static_cast<classObj*>(modulo);
+  if (r->procType()==2) return new unboundMethFuncObj(static_cast<const funcObj*>(r),c);
+  return new unboundMethObj(static_cast<const procObj*>(r),c);
+}
 
 classObj::classObj(int n, contextObj* c):contextObj{c}{
   name=n;
@@ -3918,7 +4456,7 @@ obj* classObj::loadDirect(int intern) {
 obj* classObj::load(int intern) { 
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
-  //return contextObj::load(intern);
+  if (inCostruzione) return superlevel->load(intern);     // dal corpo della classe: il modulo
   throw domain_error("name '"+theStringIntern.get(intern)+"' not found in class "+getName());
 }
 
@@ -3945,14 +4483,14 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	int pos=b->posizioneDi(intern);
 	if (pos<0) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
 	trovato=b->slot(pos);
-	if (trovato->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
+	if (trovato->procType()==0 && !trovato->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
   } else {
 	vector<classObj*> definite;
 	for(classObj* b:baseClasses){
 	  int pos=b->posizioneDi(intern);
 	  if (pos<0) continue;
 	  obj* v=b->slot(pos);
-	  if (v->procType()==0) throw domain_error("inherited: "+nome+" is not a method");
+	  if (v->procType()==0 && !v->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
 	  if (trovato!=nullptr && trovato!=v) definite.push_back(b);
 	  else if (trovato==nullptr) {trovato=v;definite.push_back(b);}
 	}
@@ -3967,6 +4505,7 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	}
   }
   if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
+  if (trovato->templateDiMetodo()) return new templateLegato(i,static_cast<templateObj*>(trovato));
   if (trovato->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(trovato));
   return new methObj(i,static_cast<const procObj*>(trovato));
 }
@@ -3986,14 +4525,26 @@ public:
   virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst,base);}
   virtual void store(int,obj*) override {throw domain_error("inherited: names cannot be assigned");}
   virtual void call(int parmCnt,interp& in) override {
-	obj* m=classe->metodoDelleBasi(metodo,inst,base);
+	obj* m=metodoDaChiamare(in);
 	in.stack[in.sp-parmCnt]=m;                            // al posto di inherited, sotto gli argomenti
 	m->call(parmCnt,in);
   }
   virtual void callPerNome(int parmCnt,interp& in) override {
-	obj* m=classe->metodoDelleBasi(metodo,inst,base);
+	obj* m=metodoDaChiamare(in);
 	in.stack[in.sp-parmCnt]=m;
 	m->callPerNome(parmCnt,in);
+  }
+  // il metodo omonimo delle basi; se e' generico e si e' in un metodo generico istanziato, istanziato
+  // con gli stessi argomenti di tipo (change metodi-generici, D4)
+  obj* metodoDaChiamare(interp& in) {
+	obj* m=classe->metodoDelleBasi(metodo,inst,base);
+	templateLegato* tl=dynamic_cast<templateLegato*>(m);
+	if (tl==nullptr) return m;
+	contextObj* home=in.context->getSuperlevel();
+	contestoTipi* ct=home && home->trasparente()?static_cast<contestoTipi*>(home):nullptr;
+	if (ct==nullptr) return tl;                            // fuori da un metodo generico: inferisce alla chiamata
+	lockgc_ptr<templateLegato> vivo{tl};                  // non e' sulla pila mentre l'istanziazione alloca
+	return tl->istanzia(ct->argomenti);
   }
 };
 
@@ -4062,6 +4613,7 @@ void classObj::checkMetodiSpeciali(){
 	int pos=posizioneDi(intern);
 	if (pos<0) return -1;
 	obj* v=slot(pos);
+	if (v->templateDiMetodo()) throw domain_error("class "+getName()+": "+theStringIntern.get(intern)+" cannot be generic");
 	if (v->procType()!=tipoProc || (nParm>=0 && static_cast<const procObj*>(v)->getParm()->numParametri()!=nParm))
 	  throw domain_error("class "+getName()+": "+msg);
 	return pos;
@@ -4081,6 +4633,7 @@ void classObj::checkAccessori(){
 	bool get=n.compare(0,4,"get_")==0, set=n.compare(0,4,"set_")==0;
 	if ((!get && !set) || n.size()==4) continue;
 	obj* v=slot(pos);
+	if (v->templateDiMetodo()) throw domain_error("class "+getName()+": "+n+" cannot be generic");
 	if (get) {
 	  if (v->procType()!=2 || static_cast<const procObj*>(v)->getParm()->numParametri()!=0)
 		throw domain_error("class "+getName()+": "+n+" must be a func with no parameters");
@@ -4156,9 +4709,11 @@ void classObj::expandBaseClasses(){
   // L'origine di un metodo e' il procObj stesso: addBaseClass/expand copiano il puntatore, quindi lo stesso
   // metodo arrivato per due strade e' lo stesso oggetto, e getCtx() e' la classe che lo ha definito.
   // L'origine di un attributo e' in origini: il valore iniziale non lo identifica (theNil e le costanti sono condivisi).
-  auto eMetodo=[](obj* o){return o->procType()!=0;};
+  // un template di metodo generico (change metodi-generici) e' un metodo: origine il template stesso
+  auto eMetodo=[](obj* o){return o->procType()!=0 || o->templateDiMetodo();};
   // dove e' stato definito il nome k che vale o nella classe c (per i messaggi)
   auto daDove=[&](obj* o,classObj* c,int k)->string{
+	if (o->templateDiMetodo()) return static_cast<templateObj*>(o)->modulo->getName();
 	if (eMetodo(o)) return dynamic_cast<const procObj*>(o)->getCtx()->getName();
 	return c->origini.at(k)->getName();
   };
@@ -4182,6 +4737,18 @@ void classObj::expandBaseClasses(){
 	  if (nome.find('.')!=string::npos) continue;           // nomi nascosti (campi.init): ogni classe ha i suoi
 	  bool metodo=eMetodo(v);
 	  int pos=posizioneDi(k);
+	  // un parametro di tipo della base (change classi-generiche): si eredita se il nome e' nuovo,
+	  // altrimenti vale quello che c'e' gia' se e' anch'esso un parametro di tipo (proprio o di una
+	  // base precedente); i metodi della base leggono il suo con LOAD_PARTIPO
+	  if (d->parametriTipo.count(k) && (pos<0 || parametriTipo.count(k))) {
+		if (pos<0) {
+		  aggiungi(k,d->tipoSlot(i),v);
+		  marcaCostante(posizioneDi(k));
+		  parametriTipo.insert(k);
+		  origini[k]=d->origini.at(k);
+		}
+		continue;
+	  }
 	  if (pos<0){
         // nome nuovo: si eredita
         aggiungi(k,d->tipoSlot(i),v);
@@ -4195,6 +4762,11 @@ void classObj::expandBaseClasses(){
 		// ridefinito nella classe: accettato solo se sono metodi tutti e due
 		if (!metodo) errore("attribute '"+nome+"' already defined in base class "+d->getName());
 		if (!metodoEsistente) errore("'"+nome+"' is a method in base class "+d->getName()+" and cannot be redefined as an attribute");
+		// generico da una parte sola: o.m[int] su un riferimento della base fallirebbe a runtime
+		if (v->templateDiMetodo()!=esistente->templateDiMetodo()) {
+		  if (v->templateDiMetodo()) errore(nome+" is generic in "+daDove(v,d,k)+" but not in "+getName());
+		  errore(nome+" is generic in "+getName()+" but not in "+daDove(v,d,k));
+		}
 		continue;
 	  }
 	  // gia' ereditato da un'altra classe base
@@ -4287,6 +4859,8 @@ obj* instanceObj::loadDirect(int intern) {
   switch (res->procType()){                              // un metodo va legato all'istanza
 	case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
 	case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
+	default:                                             // un metodo generico: il template legato
+	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
   }
   // con il tipo della variabile/procedura dichiarato nella classe
   materializza(pos,theClass->tipoSlot(pos),res);
@@ -4361,6 +4935,7 @@ bool staIn(const obj* T,const obj* v,verifica& c){
   if (T==nullptr || T==(const obj*)theNil) return true;
   const tipo* t=T->comeTipo();
   if (t==nullptr) {
+	if (c.regolaIs || c.intp) erroreSeTemplate(T);       // un template come tipo, in un controllo vero
 	if (c.regolaIs) throw domain_error("is: "+T->print()+" is not a type");
 	return true;
   }
@@ -5518,8 +6093,10 @@ void pcodeCase::exec(interp& interpreter) const {
 void pcodeCaseType::exec(interp& interpreter) const {
   const obj* t=interpreter.stack[interpreter.sp];
   const obj* sel=interpreter.stack[interpreter.sp-1];
-  if (t!=(const obj*)theNil && t->comeTipo()==nullptr)
+  if (t!=(const obj*)theNil && t->comeTipo()==nullptr) {
+    erroreSeTemplate(t);
     throw domain_error("switch type: "+t->print()+" is not a type");
+  }
   verifica c;
   c.regolaIs=true;
   c.intp=&interpreter;
@@ -5943,6 +6520,7 @@ void pcodeProc::exec(interp& interpreter) const {
   procObj* p=new procObj(value,interpreter);
   lanciaErroreParametri();
   makeProcOrFunc(interpreter,value,p,nullptr,nullptr);
+  if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una proc generica: basta la dichiarazione
 }
 
 void pcodeFunc::exec(interp& interpreter) const {
@@ -5953,6 +6531,7 @@ void pcodeFunc::exec(interp& interpreter) const {
   if (theErroreParametri) {t->unlock();lanciaErroreParametri();}
   makeProcOrFunc(interpreter,value,nullptr,f,t);
   t->unlock();
+  if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una func generica: basta la dichiarazione
 }
 
 void pcodeClass::exec(interp& interpreter) const {
@@ -5977,13 +6556,21 @@ bool implementsFollow(interp& interpreter){
   return res;
 }
 
+// una base o una classe di conformita' deve essere una classe (un template vuole gli argomenti)
+static classObj* comeClasseBase(classObj* c,obj* v){
+  classObj* d=dynamic_cast<classObj*>(v);
+  if (d) return d;
+  erroreSeTemplate(v);
+  throw domain_error("class "+c->getName()+": "+stampaTipo(v)+" is not a class");
+}
+
 void pcodeInherit::exec(interp& interpreter) const {
   //cout << "inherit " << value << endl;	
   // mette la lista delle classi da cui deriva 
   classObj* c=interpreter.pending_class;
   int i;
   for(i=0;i<value;i++){
-	classObj* d=static_cast<classObj*>(interpreter.stack[interpreter.sp-value+1+i]);
+	classObj* d=comeClasseBase(c,interpreter.stack[interpreter.sp-value+1+i]);
     c->addBaseClass(d); 
   }
   // toglie le classi dallo stack
@@ -6001,7 +6588,7 @@ void pcodeImplements::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   int i;
   for(i=0;i<value;i++){
-	classObj* d=static_cast<classObj*>(interpreter.stack[interpreter.sp-value+1+i]);
+	classObj* d=comeClasseBase(c,interpreter.stack[interpreter.sp-value+1+i]);
     c->addImplementClass(d); 
   }
   // toglie le classi dallo stack
@@ -6024,6 +6611,8 @@ void pcodeEndClass::exec(interp& interpreter) const {
   c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
+  c->inCostruzione=false;
+  if (interpreter.istanziando) interpreter.stop=true;     // fine del corpo di una classe istanziata
 }
 
 void pcodeStoreResult::exec(interp& interpreter) const {
@@ -6094,8 +6683,159 @@ void pcodeLoadInherited::exec(interp& interpreter) const {
   if (m==nullptr || i==nullptr) throw domain_error("inherited: not inside a method");
   int pos=m->posizioneDi(classe);
   classObj* c=pos<0?nullptr:dynamic_cast<classObj*>(m->slot(pos));
+  if (c==nullptr && pos>=0) {              // un metodo di una classe generica: la sua istanziazione
+	templateObj* t=dynamic_cast<templateObj*>(m->slot(pos));
+	if (t) c=classeDelTemplate(static_cast<instanceObj*>(i)->classe(),t,metodo);
+  }
   if (c==nullptr) throw domain_error("inherited: class "+theStringIntern.get(classe)+" not found");
   obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo,base);
+  interpreter.sp++;
+  interpreter.stack.push_back(r);
+}
+
+// --- classi generiche (change classi-generiche) ---
+
+pcodeGenericClass::pcodeGenericClass(const string& s):spcode(s){
+  code=P_GENERIC_CLASS;
+  size_t p=s.find(' ');
+  nome=theStringIntern.add(s.substr(0,p));
+  while (p!=string::npos) {
+	size_t q=s.find(' ',p+1);
+	string par=s.substr(p+1,q==string::npos?string::npos:q-p-1);
+	size_t d=par.rfind(':');
+	parametri.push_back(theStringIntern.add(par.substr(0,d)));
+	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	p=q;
+  }
+}
+
+void pcodeGenericClass::exec(interp& interpreter) const {
+  templateObj* t=new templateObj();
+  t->nome=nome;
+  t->parametri=parametri;
+  t->prg=interpreter.prg;
+  t->inizio=interpreter.pc+1;
+  t->modulo=interpreter.context;
+  // i vincoli sono sulla pila, parametro per parametro: il template li prende prima di toglierli
+  int tot=0;
+  for(int k:nVincoli) tot+=k;
+  int base=interpreter.sp-tot+1;
+  for(size_t i=0;i<parametri.size();i++) {
+	vector<obj*> v;
+	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
+	t->vincoli.push_back(v);
+  }
+  interpreter.context->add(nome,theNil,t);                 // senza tipo dichiarato, come una classe
+  interpreter.context->marcaCostanteNome(nome);
+  for(int k=0;k<tot;k++) interpreter.stack.pop_back();
+  interpreter.sp-=tot;
+  // salta il corpo: le classi non si annidano, il primo ENDCLASS e' il suo
+  int e=interpreter.pc+1,n=interpreter.prg->size();
+  while (e<n && (*interpreter.prg)[e].getCode()!=P_ENDCLASS) e++;
+  if (e>=n) throw domain_error("GENERIC_CLASS without ENDCLASS");
+  interpreter.pc=e;                                        // il pc++ di run() va dopo ENDCLASS
+}
+
+pcodeGenericFunc::pcodeGenericFunc(const string& s):spcode(s){
+  code=P_GENERIC_FUNC;
+  size_t p=0;
+  while (p<s.size()) {
+	size_t q=s.find(' ',p);
+	string par=s.substr(p,q==string::npos?string::npos:q-p);
+	size_t d=par.rfind(':');
+	parametri.push_back(theStringIntern.add(par.substr(0,d)));
+	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	p=q==string::npos?s.size():q+1;
+  }
+}
+
+void pcodeGenericFunc::exec(interp& interpreter) const {
+  // il FUNC/PROC che segue (il tipo del risultato non ne contiene: le firme usano FUNC_TYPE/PROC_TYPE)
+  // e la sua fine (i corpi non contengono altre funzioni)
+  pcodeProgram& prg=*interpreter.prg;
+  int n=prg.size(),d=interpreter.pc+1;
+  while (d<n && prg[d].getCode()!=P_FUNC && prg[d].getCode()!=P_PROC) d++;
+  if (d>=n) throw domain_error("GENERIC_FUNC without FUNC or PROC");
+  bool func=prg[d].getCode()==P_FUNC;
+  int e=d+1;
+  while (e<n && prg[e].getCode()!=(func?P_ENDFUNC:P_ENDPROC)) e++;
+  if (e>=n) throw domain_error("GENERIC_FUNC without ENDFUNC or ENDPROC");
+  templateObj* t=new templateObj();
+  t->genere=func?templateObj::FUNZIONE:templateObj::PROCEDURA;
+  t->metodo=dynamic_cast<classObj*>(interpreter.context)!=nullptr;   // nel corpo di una classe: un metodo generico
+  t->nome=prg[d].getIntValue();
+  t->parametri=parametri;
+  t->prg=interpreter.prg;
+  t->inizio=interpreter.pc+1;
+  t->modulo=interpreter.context;
+  int tot=0;
+  for(int k:nVincoli) tot+=k;
+  int base=interpreter.sp-tot+1;
+  for(size_t i=0;i<parametri.size();i++) {
+	vector<obj*> v;
+	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
+	t->vincoli.push_back(v);
+  }
+  interpreter.context->add(t->nome,theNil,t);              // senza tipo dichiarato, come una classe
+  interpreter.context->marcaCostanteNome(t->nome);
+  for(int k=0;k<tot;k++) interpreter.stack.pop_back();
+  interpreter.sp-=tot;
+  interpreter.pc=e;                                        // il pc++ di run() va dopo ENDFUNC/ENDPROC
+}
+
+void pcodeGenericInst::exec(interp& interpreter) const {
+  int n=value;
+  obj* g=interpreter.stack[interpreter.sp-n];
+  templateObj* t=dynamic_cast<templateObj*>(g);
+  templateLegato* tl=t?nullptr:dynamic_cast<templateLegato*>(g);
+  if (t==nullptr && tl==nullptr) {
+	classObj* c=dynamic_cast<classObj*>(g);
+	if (c) throw domain_error("class "+c->getName()+" is not generic");
+	procObj* f=dynamic_cast<procObj*>(g);
+	if (f) throw domain_error(string(dynamic_cast<funcObj*>(g)?"func ":"proc ")+f->getName()+" is not generic");
+	throw domain_error(g->print()+" is not generic");
+  }
+  vector<obj*> argomenti(interpreter.stack.begin()+interpreter.sp-n+1,interpreter.stack.begin()+interpreter.sp+1);
+  obj* c=tl?tl->istanzia(argomenti):t->istanziaValore(argomenti);  // template e argomenti restano in pila: il GC li vede
+  for(int k=0;k<n;k++) interpreter.stack.pop_back();
+  interpreter.sp-=n;
+  interpreter.stack[interpreter.sp]=c;
+}
+
+pcodeLoadPartipo::pcodeLoadPartipo(const string& s):spcode(s){
+  code=P_LOAD_PARTIPO;
+  size_t p=s.find(' ');
+  if (p==string::npos) {classe=-1;parametro=theStringIntern.add(s);return;}  // "U": parametro di un metodo generico
+  classe=theStringIntern.add(s.substr(0,p));
+  parametro=theStringIntern.add(s.substr(p+1));
+}
+
+// senza istanza (i tipi dei parametri di un metodo, valutati mentre gira il corpo della classe
+// istanziata) T si legge per nome; in un metodo e' quello della classe in cui e' scritto, trovata
+// come in inherited: il template per nome nel modulo, poi la sua istanziazione nella gerarchia
+void pcodeLoadPartipo::exec(interp& interpreter) const {
+  obj* r;
+  if (classe<0) {                                         // U di un metodo generico: il primo contesto dei parametri risalendo
+	contextObj* c=interpreter.context;
+	while (c!=nullptr && !c->trasparente()) c=c->getSuperlevel();
+	int pos=c?c->posizioneDi(parametro):-1;
+	if (pos<0) throw domain_error(theStringIntern.get(parametro)+": type parameter not found");
+	interpreter.sp++;
+	interpreter.stack.push_back(c->slot(pos));
+	return;
+  }
+  obj* i=interpreter.context->istanzaThis();
+  if (i==nullptr) r=interpreter.context->load(parametro);
+  else {
+	contextObj* m=interpreter.prg->modulo;
+	int pos=m?m->posizioneDi(classe):-1;
+	templateObj* t=pos<0?nullptr:dynamic_cast<templateObj*>(m->slot(pos));
+	if (t==nullptr) r=interpreter.context->load(parametro);   // non un template (p-code scritto a mano)
+	else {
+	  classObj* c=classeDelTemplate(static_cast<instanceObj*>(i)->classe(),t,parametro);
+	  r=c->slot(c->posizioneDi(parametro));
+	}
+  }
   interpreter.sp++;
   interpreter.stack.push_back(r);
 }

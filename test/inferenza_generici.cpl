@@ -1,0 +1,207 @@
+-- inferenza degli argomenti di tipo (change inferenza-generici): un template chiamato senza
+-- argomenti di tipo li deduce dai valori; gli errori a runtime in fondo
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo([7, 8]), " ", primo(["a"])
+? primo([7])
+? primo[int]                                   -- la stessa istanziazione, in cache
+proc [T] p(T x, int k := 0)
+  ? x, " ", T, " ", k
+end
+p(k := 2, x := 1.5)
+p(3)
+
+-- il tipo dato da un valore
+proc [T] nome(T x)
+  ? T
+end
+class punto
+end
+type int intero
+nome([1, 2])
+nome(5)
+nome("s")
+nome(|1, "a"|)
+nome(punto())
+enum colore rosso, verde
+nome(colore.verde)
+var any v := primo([nil, 3])
+? v
+
+-- la struttura del parametro
+proc [T] nomea(array[T] a)
+  ? T
+end
+var array[float] f := [1.5]
+nomea(f)
+nomea([[1]])
+proc [K, V] due(dict[K] d, tuple[K, V] t)
+  ? K, " ", V
+end
+due({"a": 1}, |2, "x"|)
+class [T] pila
+end
+class pila_s(pila[str])
+end
+proc [T] elem(pila[T] p)
+  ? T
+end
+elem(pila[int]())
+elem(pila_s())
+proc [T] annidato(pila[array[T]] p)
+  ? T
+end
+annidato(pila[array[str]]())
+proc [T] nonnil(T! x)
+  ? T
+end
+nonnil(2.5)
+func [T] int quanti(T a ...)
+  result := a.Len
+end
+? quanti(1, 2, 3), " ", quanti(1, 2.5)
+func [T] int nomi(T d*)
+  result := d.Len
+end
+? nomi(a := "x", b := "y")
+proc [T] azzera(T@ x)
+  ? T
+  x := nil
+end
+var int k := 3
+azzera(@k)
+? k
+proc [T] unione(T|str x, T y)
+  ? T
+end
+unione("a", 1)
+
+-- i legami devono coincidere: int e float danno float
+func [T] T max(T a, T b)
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+? max(1, 2.5), " ", max(3, 2.5), " ", max("a", "b")
+var intero i1 := 4
+? max(i1, 9)
+
+-- metodi
+class C
+  var str U := "campo"
+  func [U] U m(U x)
+    result := x
+  end
+  func [U] int conta(array[U] a, int i)
+    if i >= a.Len
+      result := 0
+    else
+      result := 1 + conta(a, i + 1)
+    end
+  end
+end
+? C().m("a"), " ", C().conta([1, 2, 3], 0)
+class A
+  func [U] str m(U x)
+    result := "A " + x
+  end
+end
+class B(A)
+  func str n()
+    result := inherited.m("y") + " " + A.m("w")
+  end
+  func [U] str m(U x)
+    result := "B " + inherited(x)            -- in un metodo generico: gli argomenti correnti
+  end
+end
+? B().n(), " | ", B().m("z")
+
+-- molte chiamate inferite (il GC lavora fra schema, legami e istanziazioni)
+var int somma := 0
+for int j := 1 to 300
+  somma := somma + quanti(|j, "a"|, |j, "b"|) + primo([j]) - j
+end
+? somma
+
+-- errori a runtime
+class D(A)
+end
+func [T] T crea()
+end
+class ord
+end
+func [T<ord>] int vincolato(T x)
+  result := 0
+end
+func [T] T id(T x)
+  result := x
+end
+try
+  ? max(1, "a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? primo([1, "a"])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any x := max(A(), D())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? crea()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? primo([])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? id(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? C().m(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any pp := pila()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vincolato(5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(y := 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(1, 2, 3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

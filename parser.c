@@ -512,6 +512,9 @@ typedef struct scope {
 	// solo classe (change chiamata-base-qualificata): le basi come sono scritte, in ordine
 	int nbasi,capbasi;
 	char** basi;
+	// solo classe (change classi-generiche): i parametri di tipo; nei metodi si leggono con LOAD_PARTIPO
+	int npt,cappt;
+	char** partipo;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -597,6 +600,12 @@ typedef struct parserState {
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
+	// i parametri di tipo appena letti ("T:k", k vincoli), per classeApri (change classi-generiche)
+	char** parTipo;
+	int nParTipo,capParTipo;
+	int parTipoFunz;                       // parTipo e' di una func/proc generica in attesa di funcname/procname
+	char** catSalv;     // catene salvate da catenaSalva
+	int nCatSalv,capCatSalv;
 } parserState;
 
 void initParserState(parserState* s){
@@ -647,6 +656,8 @@ void initParserState(parserState* s){
 	s->tryRiga=s->tryColonna=s->tryByte=0;
 	s->raiseRiga=s->raiseColonna=s->raiseByte=0;
 	s->nPila=0;
+	s->parTipo=NULL;s->nParTipo=0;s->capParTipo=0;
+	s->catSalv=NULL;s->nCatSalv=0;s->capCatSalv=0;
 }
 
 // riga con il segno per una diagnostica emessa alla riduzione: solo se il punto e' sulla riga corrente
@@ -682,6 +693,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nc=0;sc->capc=0;sc->cost=NULL;
 	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
 	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
+	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 }
 
@@ -706,6 +718,8 @@ void scopeChiudi(parserState* s){
 	free(sc->nome);
 	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
 	free(sc->basi);
+	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
+	free(sc->partipo);
 }
 
 // il nome della classe o del metodo dello scope corrente (per inherited)
@@ -722,6 +736,7 @@ void scopeBasi(parserState* s,int n){
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
+void parTipoSvuota(parserState* s);
 void scopeLibera(parserState* s){
 	while (s->nScopi>0) scopeChiudi(s);
 	free(s->scopi);
@@ -733,6 +748,15 @@ void scopeLibera(parserState* s){
 	}
 	free(s->classi);
 	s->classi=NULL;
+	parTipoSvuota(s);
+	s->parTipoFunz=0;
+	free(s->parTipo);
+	s->parTipo=NULL;
+	s->capParTipo=0;
+	while (s->nCatSalv>0) free(s->catSalv[--s->nCatSalv]);
+	free(s->catSalv);
+	s->catSalv=NULL;
+	s->capCatSalv=0;
 	s->nClassi=0;
 	s->capClassi=0;
 }
@@ -765,8 +789,10 @@ int scopePosizioneModulo(parserState* s,const char* nome){
 // (a runtime una seconda dichiarazione e' un errore, un import ripetuto non aggiunge nulla)
 // Nello scope di una classe registra i membri (servono a escluderli dai nomi bloccati), ma senza
 // posizioni: scopePosizione continua a dare -1 per la classe.
+static void controllaNonParTipo(parserState* s,const char* nome);
 void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
+	controllaNonParTipo(s,nome);
 	scope* sc=&s->scopi[s->nScopi-1];
 	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
 }
@@ -862,6 +888,7 @@ static char* variabileRiserva(parserState* s,const char* nome,int riga,int colon
 	for(int i=sc->nv-1;i>=0 && !dove;i--)
 		if (strcmp(sc->vis[i],nome)==0) dove=i>=inizio?"in this block":"outside this block";
 	if (!dove && scopeCerca(sc,nome)>=0) dove="outside this block";
+	if (!dove) controllaNonParTipo(s,nome);
 	if (dove) {
 		diagPos(riga,colonna,"name '%s' is already declared %s\n",nome,dove);
 		mostraSeCorrente(s,riga,byte);
@@ -1012,6 +1039,119 @@ void nomeCostante(parserState* s,const char* nome){
 	elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,nome);
 }
 
+// --- classi generiche (change classi-generiche)
+//
+// I parametri di tipo letti da generic_par ("T:k", k = numero di vincoli, gia' emessi) aspettano qui
+// l'azione di classname; func e proc generiche li scartano (restano un COMMENT).
+void parTipoAggiungi(parserState* s,const char* nome,int vincoli){
+	if (s->nParTipo==s->capParTipo){
+		s->capParTipo=s->capParTipo?s->capParTipo*2:4;
+		s->parTipo=realloc(s->parTipo,s->capParTipo*sizeof(char*));
+	}
+	char* t=malloc(strlen(nome)+16);
+	sprintf(t,"%s:%d",nome,vincoli);
+	s->parTipo[s->nParTipo++]=t;
+}
+
+void parTipoSvuota(parserState* s){
+	for(int i=0;i<s->nParTipo;i++) free(s->parTipo[i]);
+	s->nParTipo=0;
+}
+
+// --- funzioni generiche (change funzioni-generiche, D1/D4)
+//
+// generic di una func/proc: al modulo o in una classe (metodo generico, change metodi-generici)
+// emette GENERIC_FUNC "T:k U:j" e lascia i parametri a funcname/procname (parTipoFunzione)
+void genericoFunzione(parserState* s){
+	int modulo=s->nScopi==1 && s->scopi[0].funzione==SCOPE_MODULO;
+	int classe=s->nScopi==2 && s->scopi[1].funzione==SCOPE_CLASSE;
+	if (!modulo && !classe) {               // non dovrebbe accadere: le func stanno al modulo o nelle classi
+		emit_s(P_COMMENT,"da fare generics ...");
+		parTipoSvuota(s);
+		return;
+	}
+	int l=1;
+	for(int i=0;i<s->nParTipo;i++) l+=strlen(s->parTipo[i])+1;
+	char* op=malloc(l);
+	op[0]=0;
+	for(int i=0;i<s->nParTipo;i++) {if (i) strcat(op," ");strcat(op,s->parTipo[i]);}
+	emit_s(P_GENERIC_FUNC,op);
+	free(op);
+	s->parTipoFunz=1;                       // il tipo del risultato legge T per nome
+}
+
+// funcname/procname, con lo scope della funzione appena aperto: i parametri di tipo in partipo
+void parTipoFunzione(parserState* s){
+	if (!s->parTipoFunz) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<s->nParTipo;i++) {
+		char* t=s->parTipo[i];
+		*strrchr(t,':')=0;
+		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);
+	}
+	parTipoSvuota(s);
+	s->parTipoFunz=0;
+}
+
+// il nome e' un parametro di tipo della func/proc generica che si sta compilando (firma o corpo)
+static int parametroDiTipoFunz(parserState* s,const char* nome){
+	if (s->parTipoFunz) {
+		size_t n=strlen(nome);
+		for(int i=0;i<s->nParTipo;i++)
+			if (strncmp(s->parTipo[i],nome,n)==0 && s->parTipo[i][n]==':') return 1;
+		return 0;
+	}
+	if (s->nScopi<2) return 0;
+	scope* sc=&s->scopi[s->nScopi-1];
+	return sc->funzione==SCOPE_FUNZIONE && elencoHa(sc->partipo,sc->npt,nome);
+}
+
+// un nome dichiarato nella funzione (var, parametro, variabile di ciclo) non puo' essere un
+// parametro di tipo
+static void controllaNonParTipo(parserState* s,const char* nome){
+	if (s->parTipoFunz || !parametroDiTipoFunz(s,nome)) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"'%s' is a type parameter and cannot be declared\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// classname: CLASS nome, o GENERIC_CLASS "nome T:k U:j" con i parametri di tipo, che nello scope
+// della classe sono membri costanti e parametri (LOAD_PARTIPO nei metodi)
+void classeApri(parserState* s,const char* nome){
+	if (s->nParTipo==0) emit_s(P_CLASS,nome);
+	else {
+		int l=strlen(nome)+1;
+		for(int i=0;i<s->nParTipo;i++) l+=strlen(s->parTipo[i])+1;
+		char* op=malloc(l);
+		strcpy(op,nome);
+		for(int i=0;i<s->nParTipo;i++) {strcat(op," ");strcat(op,s->parTipo[i]);}
+		emit_s(P_GENERIC_CLASS,op);
+		free(op);
+	}
+	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
+	scopeApri(s,SCOPE_CLASSE);
+	scopeNome(s,nome);
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<s->nParTipo;i++) {
+		char* t=s->parTipo[i];
+		*strrchr(t,':')=0;                  // solo il nome
+		scopeDichiara(s,t);
+		nomeCostante(s,t);
+		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);
+	}
+	parTipoSvuota(s);
+}
+
+// il nome e' un parametro di tipo della classe che contiene il metodo in cima
+static int parametroDiTipo(parserState* s,const char* nome){
+	if (!scopeInMetodo(s)) return 0;
+	scope* cl=&s->scopi[s->nScopi-2];
+	return elencoHa(cl->partipo,cl->npt,nome);
+}
+
 static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris){
 	nome=nomeRisolto(s,nome);
 	*ris=nome;
@@ -1025,9 +1165,10 @@ static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris)
 static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
 	const char* r;
 	scope* sc=scopeDellAccesso(s,nome,&r);
+	int parTipo=sc==NULL && parametroDiTipoFunz(s,nome);  // T di una func, U di un metodo: costanti
 	// in un metodo, un nome non locale che e' un metodo o un enum della classe che lo contiene
 	if (!sc && scopeInMetodo(s)) sc=&s->scopi[s->nScopi-2];
-	if (!sc || !elencoHa(sc->cost,sc->nc,r)) return;
+	if (!parTipo && (!sc || !elencoHa(sc->cost,sc->nc,r))) return;
 	if (perRif) diagPos(riga,colonna,"'%s' is a constant and cannot be passed by reference\n",nome);
 	else diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
 	mostraSeCorrente(s,riga,byte);
@@ -1458,7 +1599,22 @@ void comprSposta(parserState* s,marcaCompr* S,foreachloop* h){
 void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
 	nome=nomeRisolto(s,nome);               // una var di un blocco aperto: il suo nome nascosto
 	int pcode=pcodeLocale;
+	// T di una func generica (firma o corpo): sempre per nome, lo trova il contesto dei parametri;
+	// U di un metodo generico: LOAD_PARTIPO "U", lessicale (un campo dell'istanza non lo nasconde)
+	if (parametroDiTipoFunz(s,nome)) {
+		int metodo=s->parTipoFunz?s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE:scopeInMetodo(s);
+		emit_s(metodo && pcodeNome==P_LOAD?P_LOAD_PARTIPO:pcodeNome,nome);
+		return;
+	}
 	int pos=scopePosizione(s,nome);
+	if (pos<0 && pcodeNome==P_LOAD && parametroDiTipo(s,nome)){   // T in un metodo: lessicale
+		scope* cl=&s->scopi[s->nScopi-2];
+		char* op=malloc(strlen(cl->nome)+strlen(nome)+2);
+		sprintf(op,"%s %s",cl->nome,nome);
+		emit_s(P_LOAD_PARTIPO,op);
+		free(op);
+		return;
+	}
 	if (pos<0 && scopeInMetodo(s)){        // non locale in un metodo: candidato al blocco nella classe
 		scope* cl=&s->scopi[s->nScopi-2];
 		elencoAggiungi(&cl->usati,&cl->nu,&cl->capu,nome);
@@ -1601,6 +1757,22 @@ void catenaInizia(parserState* s,const char* nome){snprintf(s->catena,sizeof(s->
 void catenaAggiungi(parserState* s,const char* nome){
 	size_t n=strlen(s->catena);
 	snprintf(s->catena+n,sizeof(s->catena)-n,".%s",nome);
+}
+
+// il testo della catena del nome di un generico, salvato prima dei suoi argomenti e ripristinato dopo
+// (una pila: gli argomenti possono essere a loro volta generici)
+void catenaSalva(parserState* s){
+	if (s->nCatSalv==s->capCatSalv){
+		s->capCatSalv=s->capCatSalv?s->capCatSalv*2:4;
+		s->catSalv=realloc(s->catSalv,s->capCatSalv*sizeof(char*));
+	}
+	s->catSalv[s->nCatSalv++]=strdup(s->catena);
+}
+void catenaRipristina(parserState* s){
+	if (s->nCatSalv==0) return;
+	char* c=s->catSalv[--s->nCatSalv];
+	snprintf(s->catena,sizeof(s->catena),"%s",c);
+	free(c);
 }
 
 // base_nome: la base appena letta (il testo dell'ultimo dottedid) nello scope della classe
