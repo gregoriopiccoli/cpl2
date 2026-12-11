@@ -18,9 +18,12 @@ int str
 A D D A z A y A w
 A x
 600
-123: cannot infer U of func metodi_generici.C.m: give its type arguments
-129: func metodi_generici.C.m takes 1 type arguments, got 2
-135: func metodi_generici.C.vinc: int does not satisfy the constraint metodi_generici.ord of U
-141: proc metodi_generici.Q.q is not generic
-147: x: value a is not compatible with type int
-119: func metodi_generici.A2.m takes 2 type arguments, got 1
+D2 <class metodi_generici.s0>
+A2 <class metodi_generici.s0>
+131: cannot infer U of func metodi_generici.C.m: give its type arguments
+137: func metodi_generici.C.m takes 1 type arguments, got 2
+143: func metodi_generici.C.vinc: int does not satisfy the constraint metodi_generici.ord of U
+149: proc metodi_generici.Q.q is not generic
+155: x: value a is not compatible with type int
+D2 <class metodi_generici.x0>
+126: proc metodi_generici.A2.p: metodi_generici.x0 does not satisfy the constraint metodi_generici.s0 of U

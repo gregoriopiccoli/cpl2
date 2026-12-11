@@ -14,6 +14,18 @@
      class A / proc [U] p() ..., class B / proc [U] p() ..., class D(A, B) / end
          -> m:10: class m.D: method 'p' inherited from m.A and m.B must be redefined in the class
 
+   Ridefinizioni (change controlli-vincoli), verificati a mano:
+     class s / end, class s2(s) / end, class A / proc [U<s>] p() ..., class B(A) / proc [U<s2>] p() ...
+         -> m:12: class m.B: the constraint m.s2 of U in p is narrower than in m.A
+     class s / end, class A / proc [U] p() ..., class B(A) / proc [U<s>] p() ...
+         -> m:10: class m.B: the constraint m.s of U in p is narrower than in m.A
+     class A / proc [U] p() ..., class B(A) / proc [U, V] p() ...
+         -> m:8: class m.B: p takes 1 type parameters in m.A but 2 in m.B
+     class A1 / proc [U<s>] p() ..., class A2 / proc [U<s2>] p() ..., class D(A1, A2) / proc [U<s2>] p() ...
+         -> m:17: class m.D: the constraint m.s2 of U in p is narrower than in m.A1
+     class [T] A / proc [U<T>] p() ..., class C(A[s]) / proc [U<s2>] p() ...
+         -> m:19: class m.C: the constraint m.s2 of U in p is narrower than in m.A[m.s]
+
    Errori di compilazione, verificati a mano:
      class C / proc [U] p() / U := 1 / end / end     -> 'U' is a constant and cannot be assigned
      class C / proc [U] p() / var int U / end / end  -> 'U' is a type parameter and cannot be declared

@@ -109,16 +109,24 @@ class Q
   proc q()
   end
 end
+-- una ridefinizione puo' allargare il vincolo (change controlli-vincoli); inherited oltre il vincolo
+-- della base fallisce con il vincolo della base
+class s0
+end
+class x0
+end
 class A2
-  func [U, V] str m(U x)
-    result := "A2"
+  proc [U<s0>] p()
+    ? "A2 ", U
   end
 end
 class D2(A2)
-  func [U] str m(U x)
-    result := inherited(x)
+  proc [U] p()
+    ? "D2 ", U
+    inherited()
   end
 end
+D2().p[s0]()
 try
   ? c.m(nil)
   ? "NON FALLITO"
@@ -150,7 +158,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  ? D2().m[int](1)
+  D2().p[x0]()
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

@@ -826,7 +826,16 @@ base method is the "is generic" error), `inherited.m[str](x)` and `A.m[str](x)` 
 `ENDCLASS`: an override generic on one side only is `class m.B: f is generic in m.A but not in m.B`
 (or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice` and accessors cannot be generic
 (`class m.C: Init cannot be generic`); the same template reached through two bases (diamond) is one
-method, two different ones must be redefined. `verify`: the method is a unit with `U` unknown
+method, two different ones must be redefined. **Constraints are checked** (change controlli-vincoli):
+at the declaration, `controllaVincoli` (`GENERIC_CLASS`/`GENERIC_FUNC`, before the name is
+declared; through unions and `T!`) rejects a template (`class m.pila is generic: give its type
+arguments`), a non-type (`proc m.f: 3 is not a type`) and a `with` type (`proc m.f: a with type
+cannot be a constraint`); at `ENDCLASS`, `expandBaseClasses` requires a redefined generic method to
+have the same number of type parameters (`class m.B: p takes 1 type parameters in m.A but 2 in
+m.B`) and constraints equal or wider than each direct base's (every constraint of the
+redefinition is a supertype of one of the base's: `class m.B: the constraint m.s2 of U in p is
+narrower than in m.A`); `inherited()` beyond the base's constraint stays the runtime constraint
+error. `verify`: the method is a unit with `U` unknown
 (`valutaTipi` takes `LOAD_PARTIPO` and `GENERIC_INST` as unknown types), calls to instantiations are
 opaque. Callgrind: `fib(22)` 54.905.485 -> 54.907.040 `Ir`, the method loop 335.699.960 ->
 335.901.538 (~1 `Ir` per field read in `loadDirect`, its new `default` branch). Not done: generic

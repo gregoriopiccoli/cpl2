@@ -17,13 +17,15 @@ true
 str
 <instance of classi_generiche.conpunto>
 classi_generiche_mod <class classi_generiche_mod.mia[int]>
-130: class classi_generiche.mia takes 1 type arguments, got 2
-136: class classi_generiche.mia is generic: give its type arguments
-143: class classi_generiche.mia: 5 is not a type
-149: T: a constant cannot be assigned
-155: v: value a is not compatible with type int
-161: class classi_generiche.lista: int does not satisfy the constraint classi_generiche.ordinabile of T
-167: array[float]: value z is not compatible with type float
-172: class classi_generiche.cattiva[int]: int is not a class
-181: class classi_generiche.lista is generic: give its type arguments
-187: class classi_generiche.punto is not generic
+<class classi_generiche.listav[classi_generiche.piv]>
+<class classi_generiche.listau[classi_generiche.piv]>
+146: class classi_generiche.mia takes 1 type arguments, got 2
+152: class classi_generiche.mia is generic: give its type arguments
+159: class classi_generiche.mia: 5 is not a type
+165: T: a constant cannot be assigned
+171: v: value a is not compatible with type int
+177: class classi_generiche.lista: int does not satisfy the constraint classi_generiche.ordinabile of T
+183: array[float]: value z is not compatible with type float
+188: class classi_generiche.cattiva[int]: int is not a class
+197: class classi_generiche.lista is generic: give its type arguments
+203: class classi_generiche.punto is not generic

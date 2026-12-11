@@ -24,15 +24,16 @@ y 1
 3 <func int funzioni_generiche_mod.id[int](int x) -- pcode>
 15
 200 30
-134: cannot infer T of func funzioni_generiche.primo: give its type arguments
-140: func funzioni_generiche.primo takes 1 type arguments, got 2
-146: func funzioni_generiche.primo: 5 is not a type
-152: func funzioni_generiche.normale is not generic
-158: proc funzioni_generiche.normale_p is not generic
-130: nonce name not found
-130: nonce name not found
-176: x: value a is not compatible with type int
-182: func funzioni_generiche.vinc: int does not satisfy the constraint funzioni_generiche.ordinabile of T
-188: parameter 'y' not found calling mostra[int]
-194: func funzioni_generiche.primo is generic: give its type arguments
+pv <class funzioni_generiche.sv>
+143: cannot infer T of func funzioni_generiche.primo: give its type arguments
+149: func funzioni_generiche.primo takes 1 type arguments, got 2
+155: func funzioni_generiche.primo: 5 is not a type
+161: func funzioni_generiche.normale is not generic
+167: proc funzioni_generiche.normale_p is not generic
+139: nonce name not found
+139: nonce name not found
+185: x: value a is not compatible with type int
+191: func funzioni_generiche.vinc: int does not satisfy the constraint funzioni_generiche.ordinabile of T
+197: parameter 'y' not found calling mostra[int]
+203: func funzioni_generiche.primo is generic: give its type arguments
 83: pre failed

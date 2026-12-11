@@ -4767,6 +4767,22 @@ void classObj::expandBaseClasses(){
 		  if (v->templateDiMetodo()) errore(nome+" is generic in "+daDove(v,d,k)+" but not in "+getName());
 		  errore(nome+" is generic in "+getName()+" but not in "+daDove(v,d,k));
 		}
+		// due template: stesso numero di parametri, vincoli uguali o piu' larghi (change controlli-vincoli, D2)
+		if (v->templateDiMetodo()) {
+		  const templateObj* tb=static_cast<const templateObj*>(v);
+		  const templateObj* tr=static_cast<const templateObj*>(esistente);
+		  if (tb->parametri.size()!=tr->parametri.size())
+			errore(nome+" takes "+to_string(tb->parametri.size())+" type parameters in "+daDove(v,d,k)+
+			       " but "+to_string(tr->parametri.size())+" in "+getName());
+		  for(size_t i=0;i<tr->parametri.size();i++)
+			for(obj* w:tr->vincoli[i]) {
+			  bool coperto=false;
+			  for(obj* vb:tb->vincoli[i]) if (sottotipo(vb,w)) {coperto=true;break;}
+			  if (!coperto)
+				errore("the constraint "+nomeArgomento(w)+" of "+theStringIntern.get(tr->parametri[i])+" in "+nome+
+				       " is narrower than in "+daDove(v,d,k));
+			}
+		}
 		continue;
 	  }
 	  // gia' ereditato da un'altra classe base
@@ -6709,6 +6725,24 @@ pcodeGenericClass::pcodeGenericClass(const string& s):spcode(s){
   }
 }
 
+// i vincoli di un template alla dichiarazione (change controlli-vincoli, D1): un template, un valore
+// che non e' un tipo o un tipo with non si soddisfano mai; si guarda anche dentro unioni e T!
+__attribute__((noinline)) static void controllaVincolo(const templateObj* t,const obj* v){
+  if (v==(obj*)theNil) return;                             // any: ogni argomento ci sta
+  if (const templateObj* g=dynamic_cast<const templateObj*>(v)) g->erroreGenerico();
+  const tipo* tp=v->comeTipo();
+  if (tp==nullptr) throw domain_error(string(t->parola())+" "+t->nomeLungo()+": "+v->print()+" is not a type");
+  switch (tp->genere()) {
+	case genereTipo::WITH: throw domain_error(string(t->parola())+" "+t->nomeLungo()+": a with type cannot be a constraint");
+	case genereTipo::NOT: controllaVincolo(t,static_cast<const notType*>(v)->inter()); return;
+	case genereTipo::UNIONE: for(const obj* a:static_cast<const orType*>(v)->alts()) controllaVincolo(t,a); return;
+	default: return;
+  }
+}
+static void controllaVincoli(const templateObj* t){
+  for(auto& vv:t->vincoli) for(obj* v:vv) controllaVincolo(t,v);
+}
+
 void pcodeGenericClass::exec(interp& interpreter) const {
   templateObj* t=new templateObj();
   t->nome=nome;
@@ -6725,6 +6759,7 @@ void pcodeGenericClass::exec(interp& interpreter) const {
 	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
 	t->vincoli.push_back(v);
   }
+  controllaVincoli(t);                                     // prima di dichiarare il nome
   interpreter.context->add(nome,theNil,t);                 // senza tipo dichiarato, come una classe
   interpreter.context->marcaCostanteNome(nome);
   for(int k=0;k<tot;k++) interpreter.stack.pop_back();
@@ -6776,6 +6811,7 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
 	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
 	t->vincoli.push_back(v);
   }
+  controllaVincoli(t);                                     // prima di dichiarare il nome
   interpreter.context->add(t->nome,theNil,t);              // senza tipo dichiarato, come una classe
   interpreter.context->marcaCostanteNome(t->nome);
   for(int k=0;k<tot;k++) interpreter.stack.pop_back();

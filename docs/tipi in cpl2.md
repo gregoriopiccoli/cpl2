@@ -254,6 +254,8 @@ Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri 
 
 ### 6.1 Funzioni generiche
 
+Il manuale completo dei generici è `docs/generici in cpl2.md`.
+
 Una `func` o una `proc` del modulo può avere **parametri di tipo**, scritti fra `[` e `]` dopo
 `func`/`proc`. Da sola è un **template**; con gli argomenti di tipo, sempre scritti, diventa una
 funzione vera:

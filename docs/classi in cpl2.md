@@ -507,6 +507,7 @@ Derivazione e conformità a confronto:
 
 ## 7. Classi generiche
 
+Il manuale completo dei generici (classi, funzioni, metodi, inferenza) è `docs/generici in cpl2.md`.
 Una classe può avere **parametri di tipo**, scritti fra `[` e `]` dopo `class`:
 
 ```

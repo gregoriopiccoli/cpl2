@@ -4,6 +4,14 @@
 
    I metodi generici girano dalla change metodi-generici (vedi metodi_generici.cpl).
 
+   Vincoli controllati alla dichiarazione (change controlli-vincoli), verificati a mano:
+     var int k := 3 / proc [T<k>] f() / end
+         -> m:2: proc m.f: 3 is not a type
+     class s / end / type s with this <> nil pieno / type pieno|int misto / func [T<misto>] int f() ...
+         -> m:5: func m.f: a with type cannot be a constraint
+     class s / end / type s! with this <> nil nn / proc [T<nn>] f() / end
+         -> m:4: proc m.f: a with type cannot be a constraint
+
    Errori di compilazione, verificati a mano:
      proc [T] p() / T := 1 / end              -> 'T' is a constant and cannot be assigned
      proc [T] p() / var int T / end           -> 'T' is a type parameter and cannot be declared

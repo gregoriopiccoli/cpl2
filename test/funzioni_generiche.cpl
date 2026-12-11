@@ -121,6 +121,15 @@ for int i := 1 to 200
 end
 ? tutte.Len, " ", tutte[0]
 
+-- vincoli validi (change controlli-vincoli): un'unione di una classe e di int
+class sv
+end
+type sv|int svi
+proc [T<sv, svi>] pv()
+  ? "pv ", T
+end
+pv[sv]()
+
 -- errori a runtime (prima in funzioni_generiche_err.cpl)
 func int normale()
   result := 1

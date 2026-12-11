@@ -125,6 +125,22 @@ import classi_generiche_mod
 var str nome := "classi_generiche"
 ? classi_generiche_mod.mia[int]().da(), " ", classi_generiche_mod.mia[int]
 
+-- vincoli validi (change controlli-vincoli): un'istanziazione, un'unione di classi, any
+class [T] pilav
+end
+class piv(pilav[int])
+end
+class [T<pilav[int]>] listav
+end
+? listav[piv]
+class sv
+end
+type sv|piv svp
+type any qualunque
+class [T<svp, qualunque>] listau
+end
+? listau[piv]
+
 -- errori a runtime (prima in classi_generiche_err.cpl)
 try
   ? mia[int, str]
