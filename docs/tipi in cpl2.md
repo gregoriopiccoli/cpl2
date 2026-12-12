@@ -277,7 +277,9 @@ var (int: array[int]) g := primo[int]
 - **Ricorsione:** nel corpo il nome della funzione è la stessa istanziazione, `primo(...)` chiama
   `primo[int]`.
 - **Cache:** argomenti uguali (anche un alias dello stesso tipo) danno la stessa funzione.
-- **Vincoli:** `func [T<ordinabile>]` accetta solo argomenti che stanno in `ordinabile`.
+- **Vincoli:** `func [T<ordinabile>]` accetta solo argomenti di tipo che sono sottotipi di
+  `ordinabile` (sezione 12): `ordinabile`, le classi che ne derivano o che vi sono conformi. Il
+  dettaglio per ogni genere di tipo è in `docs/generici in cpl2.md`, sezione 7.1.
 - **Argomenti:** come per le classi generiche, un'unione o un `T!` si passano attraverso un alias
   `type`.
 
@@ -483,10 +485,12 @@ Gli array e i dict non si confrontano con `=` (solo con `nil`).
 
 ## 12. Sottotipi
 
-Fra tipi dichiarati (parametri di una firma, contenitori, alias) vale `S <= T` ("ogni valore di `S` sta
-in `T`"):
+Fra tipi dichiarati (parametri di una firma, contenitori, alias, argomenti di tipo rispetto ai vincoli
+dei generici) vale `S <= T` ("ogni valore di `S` sta in `T`"):
 
-- **`any`.** Ogni tipo sta in `any`.
+- **`any`.** Ogni tipo sta in `any`; `any` sta solo in `any`.
+- **Tipi di base.** Solo nello stesso tipo: `int` non sta in `float` (la promozione vale per i
+  valori, non fra tipi).
 - **Unioni.** `S1|S2 <= T` se entrambe le alternative stanno in `T`; `S <= T1|T2` se `S` sta in una
   delle due.
 - **`!`.** `S <= T!` solo se anche `S` esclude `nil`: `str` non sta in `str!`.
@@ -494,7 +498,8 @@ in `T`"):
   posizione per posizione.
 - **Classi.** Una classe derivata, o conforme con `<I>`, sta nella base.
 - **Firme.** Le regole della sezione 6.
-- **`with`.** Due tipi `with` sono uguali solo se sono lo stesso tipo.
+- **`with`.** `S with ... <= T` se `S <= T` (il predicato restringe soltanto); `S <= T with ...` solo se
+  sono lo stesso tipo: due predicati non si confrontano.
 
 ---
 
@@ -506,6 +511,9 @@ in `T`"):
 - Le firme dei valori si stampano senza i nomi dei parametri: `(any:int, any)`. Le funzioni si stampano
   con i nomi: `<func int m.doppio(int n) -- pcode>`.
 - Le classi si stampano `<class m.Forma>`, i messaggi di tipo usano la stessa forma lunga.
+- Nei nomi delle istanziazioni e nei messaggi dei generici una classe si scrive `m.Forma`, anche
+  dentro un tipo composto: `<class m.pila[array[m.punto]]>`, `m.numero|m.altro does not satisfy the
+  constraint m.ordinabile of T`.
 
 ---
 

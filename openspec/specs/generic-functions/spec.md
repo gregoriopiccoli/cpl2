@@ -101,7 +101,8 @@ l'istanziazione stessa, così una chiamata ricorsiva usa gli stessi argomenti di
 
 ### Requirement: I vincoli si controllano all'istanziazione
 Un parametro con vincoli (`[T<ordinabile>]`) SHALL accettare solo argomenti che stanno in ogni tipo
-del vincolo (sottotipo). Altrimenti l'istanziazione SHALL fallire con `func <modulo>.<nome>: <arg>
+del vincolo (sottotipo), con le regole della capability `generic-classes` (requisito "Vincoli dei
+parametri di tipo"). Altrimenti l'istanziazione SHALL fallire con `func <modulo>.<nome>: <arg>
 does not satisfy the constraint <vincolo> of <T>` (`proc ...` per una proc).
 
 #### Scenario: vincolo violato

@@ -29,3 +29,5 @@ classi_generiche_mod <class classi_generiche_mod.mia[int]>
 188: class classi_generiche.cattiva[int]: int is not a class
 197: class classi_generiche.lista is generic: give its type arguments
 203: class classi_generiche.punto is not generic
+211: class classi_generiche.lista: classi_generiche.numero|classi_generiche.punto does not satisfy the constraint classi_generiche.ordinabile of T
+<class classi_generiche.mia[array[classi_generiche.punto]]>

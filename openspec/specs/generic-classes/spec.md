@@ -133,10 +133,21 @@ argomenti separati da virgole. Unioni, `!`, `with` e firme si passano attraverso
 - **WHEN** si esegue `class [T] mia`, `end`, `type mia[int|str] mis`, `? mis`
 - **THEN** stampa `<class m.mia[int|str]>`
 
+#### Scenario: classe dentro un tipo composto
+- **WHEN** si esegue `class punto`, `end`, `class [T] mia`, `end`, `? mia[array[punto]]`
+- **THEN** stampa `<class m.mia[array[m.punto]]>`: nel nome dell'istanziazione e nei messaggi dei generici una classe si scrive `m.punto` anche dentro unioni, `T!`, contenitori, tuple e firme
+
 ### Requirement: Vincoli dei parametri di tipo
 Un parametro con vincolo `T<V1, ..., Vk>` SHALL accettare solo argomenti che sono sottotipi di ogni
-`Vi`. I vincoli si valutano alla dichiarazione del template; un argomento che non li rispetta è un
-errore all'istanziazione: `class m.mia: <A> does not satisfy the constraint <Vi> of T`.
+`Vi` (la relazione `S <= T` fra tipi dichiarati): una classe se è `Vi`, ne deriva anche
+indirettamente o vi è conforme (`<Vi>`); un tipo di base solo se è lo stesso tipo (`int` non rispetta
+`float`); `any` solo se il vincolo è `any`; un'unione se ogni alternativa rispetta `Vi`; con un
+vincolo unione basta un'alternativa; con un vincolo `V!` l'argomento deve escludere `nil`; un tipo
+`with` conta per il suo tipo base; contenitori covarianti e tuple posizione per posizione;
+un'istanziazione come ogni classe, senza varianza. I vincoli si valutano alla dichiarazione del
+template; il controllo si ripete a ogni istanziazione, prima della cache, e non riguarda il corpo
+(che non è controllato rispetto al vincolo). Un argomento che non li rispetta è un errore
+all'istanziazione: `class m.mia: <A> does not satisfy the constraint <Vi> of T`.
 
 #### Scenario: vincolo rispettato
 - **WHEN** si esegue `class ordinabile`, `end`, `class numero(ordinabile)`, `end`, `class [T<ordinabile>] lista`, `end`, `? lista[numero]`
@@ -145,6 +156,22 @@ errore all'istanziazione: `class m.mia: <A> does not satisfy the constraint <Vi>
 #### Scenario: vincolo violato
 - **WHEN** con le stesse classi si esegue `? lista[int]` dentro un `try` che stampa il messaggio
 - **THEN** stampa `class m.lista: int does not satisfy the constraint m.ordinabile of T`
+
+#### Scenario: classe conforme e derivata indiretta
+- **WHEN** con le stesse classi e `class intero(numero)`, `end`, `class conforme <ordinabile>`, `end` si esegue `? lista[intero]`, `? lista[conforme]`
+- **THEN** stampa `<class m.lista[m.intero]>` e `<class m.lista[m.conforme]>`
+
+#### Scenario: unione come argomento
+- **WHEN** con le stesse classi e `class altro`, `end`, `type numero|altro na` si esegue `? lista[na]` dentro un `try` che stampa il messaggio
+- **THEN** stampa `class m.lista: m.numero|m.altro does not satisfy the constraint m.ordinabile of T`
+
+#### Scenario: tipo di base
+- **WHEN** si esegue `type float reale`, `class [T<reale>] r`, `end`, `? r[float]`, poi `? r[int]` dentro un `try` che stampa il messaggio
+- **THEN** stampa `<class m.r[float]>` e `class m.r: int does not satisfy the constraint float of T`
+
+#### Scenario: il vincolo non controlla il corpo
+- **WHEN** con `class numero(ordinabile)` che ha `func int extra()` (`result := 42`) si esegue `func [T<ordinabile>] int usa(T x)`, `result := x.extra()`, `end`, `? usa(numero())`, poi `? usa(ordinabile())`
+- **THEN** stampa `42`, poi l'errore a runtime `name 'extra' not found in istance of class m.ordinabile`
 
 ### Requirement: Template senza argomenti
 Un template usato senza argomenti come base o conformità, chiamato, o usato come tipo da un controllo

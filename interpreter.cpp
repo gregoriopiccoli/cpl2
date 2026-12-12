@@ -3694,6 +3694,10 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
 
 // una classe e' anche un tipo: le sue istanze e quelle delle classi che ne derivano o ne
 // dichiarano la conformita' (derivaDa)
+// vero mentre nomeArgomento stampa un tipo: una classe si stampa m.C invece di <class m.C>, anche
+// come componente (m.A|m.B, array[m.C]), come nei nomi delle istanziazioni e nei messaggi dei generici
+static bool theNomiCorti=false;
+
 class classObj: public contextObj, public tipo {
 protected:
   friend class instanceObj;
@@ -3744,7 +3748,7 @@ public:
   obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
   obj* metodoDelleBasi(int intern,instanceObj* i,int base=-1); // inherited: il metodo delle basi (o della base indicata) legato all'istanza
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
-  virtual string print() const override {return "<class "+getName()+">";}
+  virtual string print() const override {return theNomiCorti?getName():"<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
   const vector<classObj*>& basi() const {return baseClasses;}
   virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
@@ -3823,8 +3827,13 @@ private:
 
 // un tipo nel nome di una classe istanziata o in un messaggio: una classe con il suo nome qualificato
 static string nomeArgomento(const obj* a){
-  const classObj* c=dynamic_cast<const classObj*>(a);
-  return c?c->getName():stampaTipo(a);
+  bool prima=theNomiCorti;                                 // anche dentro unioni, T!, array[...], firme
+  theNomiCorti=true;
+  try {
+	string r=stampaTipo(a);
+	theNomiCorti=prima;
+	return r;
+  } catch (...) {theNomiCorti=prima;throw;}
 }
 
 // esegue il corpo di una classe istanziata (definita dopo interp)

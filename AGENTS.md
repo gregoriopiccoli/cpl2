@@ -728,11 +728,16 @@ targ_list RSQ` and from the expression rules `ref ::= ref LSQ kwt RSQ`, `ref LSQ
 RSQ`, `ref LSQ expr COMMA targ_list RSQ` (`kwt` = a type starting with a reserved word; zero lemon
 conflicts), or `SLICE` on a template (`mia[punto]`, `templateObj::slice`) — goes through
 `templateObj::istanzia`: checks count (`class m.mia takes 1 type arguments, got 2`), that each
-argument is a type (`class m.mia: 5 is not a type`) and the constraints with `sottotipo` (`class
-m.lista: int does not satisfy the constraint m.ordinabile of T`), looks in the cache (arguments
-equal with `sottotipo` both ways: `mia[int]` twice is the same class; no variance), else creates a
-`classObj` named `mia[int]` (`<class m.mia[int]>`; a class argument by its qualified name) in the
-declaring module, adds each parameter as a first, constant member (`classObj::parametriTipo`, so
+argument is a type (`class m.mia: 5 is not a type`) and the constraints, `sottotipo(argument,
+constraint)` for each one (`class m.lista: int does not satisfy the constraint m.ordinabile of T`;
+derived and conforming classes pass, a union only if every alternative does, `int` does not pass
+`float`), on **every** instantiation, before the cache; a constraint is not an interface: the body
+is not checked against it. Then it looks in the cache (arguments equal with `sottotipo` both ways:
+`mia[int]` twice is the same class, `mia[numero|intero]` is `mia[numero]` when `intero` derives
+from `numero`; no variance), else creates a `classObj` named `mia[int]` (`<class m.mia[int]>`; a
+class argument by its qualified name, also inside a composite type: `mia[array[m.punto]]`,
+`m.A|m.B`: `nomeArgomento` sets `theNomiCorti`, which makes `classObj::print` give `getName()`;
+the generics' messages use it too) in the declaring module, adds each parameter as a first, constant member (`classObj::parametriTipo`, so
 `m.T` and `mia[int].T` read it, `Dict` lists it), sets `classObj::origine`, puts it in the cache
 **before** the body (so `var nodo[T] next` inside `nodo` does not recurse; removed again if the body
 fails) and runs the body (`GENERIC_CLASS`+1 .. `ENDCLASS`) through `eseguiCorpoClasse` ->

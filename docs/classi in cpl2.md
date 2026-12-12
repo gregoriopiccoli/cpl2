@@ -534,6 +534,8 @@ p.metti(2)
   uguale a `int`. Così `elementi` è un `array[int]` marcato, il parametro di `metti` è un `int` e,
   con `-c`, `p.metti("a")` è un errore.
 - **Identità.** Le istanziazioni sono in cache: `pila[int]` scritto due volte è la stessa classe.
+  Il nome dell'istanziazione scrive le classi argomento nella forma `m.punto`, anche dentro un tipo
+  composto: `<class m.pila[m.punto]>`, `<class m.pila[array[m.punto]]>`.
   `pila[int]` e `pila[any]` sono classi diverse e non derivano l'una dall'altra (nessuna varianza).
 - **`T` è un membro costante** dell'istanziazione: `p.T` e `pila[int].T` valgono `int`, `T` compare
   in `Dict` e non si può assegnare.
@@ -581,9 +583,13 @@ var C c := C()
   parametri: `class [T] pila_contata(pila[T])`. Una classe normale eredita i parametri della base
   come membri: `class pila_int(pila[int])` ha `T` uguale a `int`. `inherited` e la chiamata
   qualificata `pila.metti(x)` funzionano anche qui.
-- **Vincoli.** `[T<ordinabile>]` accetta solo argomenti che stanno nel tipo `ordinabile`, per esempio
-  le sue classi derivate. Un argomento diverso è un errore all'istanziazione: `class m.lista: int
-  does not satisfy the constraint m.ordinabile of T`.
+- **Vincoli.** `[T<ordinabile>]` accetta solo argomenti di tipo che sono sottotipi di `ordinabile`:
+  `ordinabile` stessa, le classi che ne derivano, anche indirettamente, e quelle conformi
+  (`class c <ordinabile>`). Con un vincolo `pila[int]` vanno bene `pila[int]` e le classi che ne
+  derivano, non `pila[any]`. Un'unione come argomento va bene solo se ogni alternativa rispetta il
+  vincolo. Un argomento diverso è un errore all'istanziazione: `class m.lista: int does not satisfy
+  the constraint m.ordinabile of T`, `class m.lista: m.numero|m.altro does not satisfy ...`. Le
+  regole per ogni genere di tipo sono in `docs/generici in cpl2.md`, sezione 7.1.
 - **Ricorsione.** Una classe generica può usare sé stessa: `class [T] nodo` con dentro `var nodo[T]
   prossimo`.
 

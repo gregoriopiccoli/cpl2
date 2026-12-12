@@ -205,3 +205,12 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+-- nomi corti delle classi anche dentro i tipi composti (nomeArgomento)
+type numero|punto nup
+try
+  ? lista[nup]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? mia[array[punto]]
