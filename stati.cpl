@@ -1,11 +1,12 @@
-enum FStatus Opened,Closed
-enum FMode R,W,RW
 
 class File
   
+  enum FStatus Opened,Closed
+  enum FMode R,W,RW
+  
   var FStatus status:=FStatus.Closed local
   
-  with status=FStatus.Closed Closed
+  with status=FStatus.Closed   Closed
     //
     func bool open(str! fn, str m:="r") 
       pre m="w" or m="r"
@@ -16,7 +17,7 @@ class File
     //       
   end
   
-  with status=FStatus.Opened   Opened
+  with (status=FStatus.Opened) Opened
     // 
     var FMode mode local
     func int  tell()
@@ -24,13 +25,13 @@ class File
     func bool eof()
     end
     //
-    with mode=FMode.R or mode=FMode.RW  Readable
+    with (mode=FMode.R or mode=FMode.RW)  Readable
       //
       func str! read()
       end
       //        
     end  
-    with mode=FMode.W or mode=FMode.RW  Writable
+    with (mode=FMode.W or mode=FMode.RW)  Writable
       //
       func bool write(str! s)
       end
@@ -41,7 +42,7 @@ end
   
 func File open(str fn, str mode)
   pre mode="w" or mode="r"
-  post result<>nil implies ((result is File::Opened) and ((mode="w" and (result is File::Writable) and (result is File::Readable)) or (mode="r" and (result is File::Readable))))
+  post result<>nil implies ((result is File.Opened) and ((mode="w" and (result is File.Writable) and (result is File.Readable)) or (mode="r" and (result is File.Readable))))
 end
   
 /* ==========================================================================================
@@ -286,16 +287,20 @@ end
    incondizionata, codice del chiamante piu' lineare. Le due forme possono convivere
    (Open che solleva, TryOpen che restituisce bool).
 
-   5.3 status e' assegnabile da fuori -> DECISO: local
-   (implementato dalla change openspec nomi-locali: regole, messaggi e costi misurati in AGENTS.md)
+   5.3 status e' assegnabile da fuori -> DECISO e IMPLEMENTATO: local
+   (change openspec nomi-locali, archiviata come 2026-12-12-nomi-locali; spec in
+   openspec/specs/local-names; regole, messaggi e costi misurati in AGENTS.md, "Local names";
+   test in test/nomi_locali.cpl, test/nomi_locali_err.cpl)
    f.status := FStatus.Opened aggira tutto. Lo stato deve essere scrivibile solo dai
    metodi della classe. Possibilita' considerate:
    - regola implicita: un campo letto da una guardia with/state della classe e'
      scrivibile solo da this
    - modificatore esplicito: readonly var FStatus status (leggibile da fuori, scrivibile
      solo dai metodi)
-   - local (scelta): la parola esiste gia' nella grammatica (vardecl ::= VAR type
-     var_list local, e dopo i parametri di func/proc) ma P_LOCAL non e' implementato.
+   - local (scelta): la parola esisteva gia' nella grammatica (vardecl ::= VAR type
+     var_list local, e dopo i parametri di func/proc) ma P_LOCAL non era implementato.
+     Ora il compilatore emette LOCAL "a b" dopo la dichiarazione e l'interprete marca i
+     nomi con un bit nel layout.
 
    Regola: un nome local si raggiunge SOLO come nome nudo, mai con il punto.
      var FStatus status := FStatus.Closed local
@@ -317,33 +322,36 @@ end
    - thismodule.x: errore anche dentro q1 (e' LOADX, come this.x)
    - from q1 import x: errore (passa da FROM, va controllato a parte)
    - v.Dict (NOMI) non elenca i nomi local, ne' di un'istanza ne' di un modulo
+   - local e' ammesso solo al livello del modulo (fuori dai blocchi) e nel corpo di una
+     classe; altrove e' un errore di compilazione: "'local' is allowed only at module
+     level and in a class body"
 
-   Messaggi (da decidere): "x is local to <m>.File", "x is local to module q1".
-   Il compilatore puo' anticipare l'errore per this.x e thismodule.x (conosce i nomi
-   local dello scope della classe e del modulo); o.x in generale resta a runtime.
+   Messaggi (decisi): "x is local to class <m>.File" (la classe dell'oggetto raggiunto:
+   this.x su un membro ereditato nomina la derivata), "x is local to module q1".
+   Il compilatore anticipa l'errore per this.x e thismodule.x quando conosce il nome come
+   local nello scope ("'x' is local: use the bare name"); o.x in generale resta a runtime.
 
-   Possibile estensione: la sola lettura con gli accessori. Oggi var T x local piu'
+   Possibile estensione (NON fatta): la sola lettura con gli accessori. Oggi var T x local piu'
    func T get_x() e' "x is both a member and an accessor"; se un membro local non
    contasse per quella regola, o.x da fuori chiamerebbe get_x() e il nome nudo dentro i
    metodi leggerebbe il campo.
 
-   Costo a runtime (stima, da misurare con callgrind su fib(22) e sul ciclo metodo/campo):
-   - nome nudo nei metodi e nel modulo, chiamate: invariati (nessun controllo nuovo)
-   - STOREX, hit della inline cache: oggi legge gia' layout::costante[pos]. Se il vettore
-     diventa un vettore di flag (bit const, bit local), un solo test copre entrambi:
-     costo invariato, il ramo che distingue il messaggio e' freddo
-   - LOADX, hit della cache: serve un test nuovo (stessa riga, contesti diversi: o.x con
-     o di classi o moduli diversi, stessa posizione e stesso nome, local in uno solo).
-     Stima ~+5 Ir per LOADX, come il bit const su STOREX. Se si vedesse: alternativa a
-     costo zero, nel layout lo slot local registra un nome "marcato" (intern con un bit)
-     in nomi[pos], cosi' slotDichiarato(cachePos, x) fallisce da solo per LOADX; ma i
-     LOAD_LOCAL per posizione dei nomi local devono usare il nome marcato (compilatore)
-   - LOADX/STOREX senza hit (load/store per nome): il controllo va nel ramo per nome di
-     instanceObj/moduleObj chiamato da LOADX/STOREX, non in contextObj::load (che serve
-     anche al nome nudo): gia' lento, costo trascurabile
+   Costo a runtime (misurato con callgrind, avvio compreso):
+   - nome nudo nei metodi e nel modulo, chiamate: invariati (nessun controllo nuovo);
+     fib(22) 68.535.319 -> 68.538.481 Ir
+   - layout::costante e' diventato layout::flag (bit FLAG_COSTANTE e FLAG_LOCALE): sull'hit
+     della inline cache di STOREX il test a un byte che c'era copre entrambi, costo invariato
+   - LOADX, hit della cache: un test nuovo senza controllo dei limiti (flag non e' mai piu'
+     corto di nomi). Ciclo di 2 chiamate di metodo: 569.990.472 -> 570.993.769 Ir, ~+2,5 Ir
+     per LOADX; ciclo di c.x, q.y, c.x := : 332.720.079 -> 335.124.022, ~+4 Ir per accesso
+     con il punto. La prima versione costava ~+10 Ir: costruire la stringa del messaggio in
+     LOADX gli dava un frame con canary a ogni esecuzione; ora la costruisce la funzione
+     fredda erroreLocale. Il "nome marcato" (alternativa a costo zero) non e' servito
+   - LOADX/STOREX senza hit: controllo nel ramo per nome (controllaLocale), gia' lento
+   - C.x: controllo in classObj::load/store solo dopo ENDCLASS
    - FROM, NOMI: freddi
-   - inherited.m(...) (LOADX su inheritedObj) deve poter raggiungere un metodo local
-     della base: e' l'istanza corrente
+   - inherited.m(...) raggiunge un metodo local della base (inheritedObj non passa da
+     instanceObj::load)
 
    5.4 cosa vuol dire un campo dentro una guardia quando la guardia e' falsa
    - leggere f.mode con il file chiuso: errore (la guardia e' un pre della lettura) o il
@@ -367,6 +375,58 @@ end
    (state Writable := status=FStatus.Opened and mode<>FMode.R); il secondo scrive il
    predicato una volta sola, nel punto in cui si legge. Anche le guardie annidate hanno un
    nome: File:Readable <= File:Opened <= File.
+
+   5.5.a with senza nome, anche annidati (discussione del 2026-12-12)
+   Premessa fissata: un with con nome nella classe dichiara un sottotipo, File.Opened, che
+   e' un membro costante della classe (ereditato, non omonimo di campi o metodi) e vale in
+   ogni posizione di tipo (is, var, parametri, switch type, unioni, -c). Sull'istanza
+   (f.Opened, this.Opened, Opened nudo in un metodo) e' un getter in sola lettura che
+   valuta il predicato del with: f.Opened e (f is File.Opened) sono la stessa domanda.
+
+   Un with senza nome al primo livello e' solo una guardia: chi chiama f.write(...) non ha
+   modo di sapere prima se puo' farlo. Ripetere il predicato non si puo' (i campi di stato
+   sono local, 5.3), resta try/catch, e pre/post/parametri non lo sanno esprimere. Quindi
+   senza nome su campi local i metodi del blocco non si chiamano in sicurezza da fuori.
+
+   Con i with annidati (la classe File in cima al file) un with esterno senza nome cambia
+   ruolo: e' un fattore comune, raccoglie un pezzo di predicato (status=Opened) e i membri
+   condivisi (mode, tell, eof). Togliendo il nome Opened:
+   - gli stati interni non cambiano: il predicato di un with annidato e' la congiunzione
+     con quello esterno, File.Readable = status=Opened and (mode=R or mode=RW)
+   - "aperto" diventa l'unione File.Readable|File.Writable (l'idea iniziale: open
+     restituisce Readable o Writable, che vuol dire aperto). Si perde brevita':
+       tipo       File.Opened        ->  File.Readable|File.Writable (o un alias type)
+       getter     f.Opened           ->  f.Readable or f.Writable
+       messaggio  tell: f is not File.Opened  ->  tell: f is not File.Readable|File.Writable
+
+   Il punto critico e' la COPERTURA: l'unione degli interni vale lo stato esterno solo se
+   status=Opened implica Readable or Writable. Altrimenti ci sono oggetti nello stato
+   esterno che non sono in nessuno stato con nome: tell() ed eof() si possono chiamare ma
+   nessun tipo o contratto lo esprime (di nuovo la guardia anonima). Nell'esempio:
+   - FMode R, W, RW: sui valori dell'enum la copertura c'e'
+   - ma var FMode mode local non ha valore iniziale, quindi e' nil, che non e' ne'
+     Readable ne' Writable: un file aperto con mode nil e' nel buco. Serve FMode! o un
+     post di open che garantisca mode (5.4). Con Opened con nome il buco resta, ma e'
+     esprimibile (File.Opened e non File.Readable)
+   - lo stesso succederebbe aggiungendo FMode.A senza un with Appendable
+   La copertura non la controllano compilatore e interprete (predicati arbitrari); verify
+   si', nei casi come questo (enum e confronti, dominio finito): "esterno implica unione
+   degli interni" e' una query SMT banale, un obbligo "coverage of File".
+
+   Regole possibili:
+   1. nome sempre obbligatorio: semplice e robusto, costa una parola (qui Opened, che e'
+      anche il nome piu' naturale). La grammatica di oggi (classcmd ::= WITH expr EOL
+      classcmd_list END EOL) non ha nome, ma non e' mai stata implementata a runtime
+   2. senza nome solo se contiene with con nome: e' un fattore comune, i suoi membri
+      diretti si raggiungono con l'unione degli interni, la copertura e' un obbligo di
+      verify; a runtime un oggetto nel buco da' "tell: f is in no named state of File"
+   3. il with anonimo prende come tipo implicito l'unione degli interni: la 2 con un nome
+      generato, stessi problemi di copertura e un nome che il programmatore non ha scritto
+   La 2 e' elegante quando lo stato esterno esiste solo per raggruppare. Consigliata la 1:
+   Opened ha membri propri (tell, eof, mode) ed e' uno stato vero; il nome rende il buco
+   di nil esprimibile invece di nasconderlo; passare dalla 1 alla 2 e' compatibile, il
+   contrario no. Se si sceglie la 2, l'obbligo di copertura in verify e' parte della
+   regola: senza, il buco si apre proprio dove i campi sono local.
 
    5.6 guardie sovrapposte e metodi omonimi
    Se close compare sia in Closed (non fa nulla) sia in Opened: e' un dispatch per stato?
@@ -475,8 +535,8 @@ end
    8.a separatore del tipo di stato: File:Opened, File.Opened o alias (type File with
        Opened opened_file)? (3.3)
    8.b stati con nome: "state X := pred" separato o "with pred as X"? (5.5)
-   8.c protezione dei campi di stato: DECISO, local (niente LOADX/STOREX, this compreso;
-       vale anche per i moduli e per from ... import) (5.3)
+   8.c protezione dei campi di stato: DECISO e IMPLEMENTATO, local (niente LOADX/STOREX,
+       this compreso; vale anche per i moduli e per from ... import) (5.3)
    8.d campi dentro una guardia: leggibili fuori stato? inizializzati quando? (5.4)
    8.e metodi omonimi in guardie diverse: dispatch per stato o errore? (5.6)
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
@@ -485,4 +545,6 @@ end
    8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
    8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
+   8.i with senza nome: nome sempre obbligatorio (consigliato) o ammesso per un with che
+       contiene with con nome, con la copertura come obbligo di verify? (5.5.a)
    ------------------------------------------------------------------------------------------ */

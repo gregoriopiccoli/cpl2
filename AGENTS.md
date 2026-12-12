@@ -922,8 +922,9 @@ every name needs a value (`constant 'b' needs a value`), `const` in a class body
 is `const is not allowed in a class body`, and the old `var ... const` is a syntax error. The
 compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
 as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
-(`layout::costante`, `mutable`: in a function frame the shared layout gets the same bit at every
-call; `contextObj::costanteSlot`/`marcaCostante`). The const is **shallow**: `a[0] := 9` and
+(the bit `FLAG_COSTANTE` of `layout::flag`, `mutable`: in a function frame the shared layout gets
+the same bit at every call; `contextObj::costanteSlot`/`marcaCostante`; the same vector holds
+`FLAG_LOCALE`, see "Local names"). The const is **shallow**: `a[0] := 9` and
 `a.Append(1)` on a constant array work. **Invariant: no write by position (`STORE_LOCAL`,
 `STORE_MODULE`, `STORE_REF_LOCAL`, the `STORE_LOCAL` fast path in `run()`) ever reaches a
 constant**, so `storeSlot` checks nothing. The compiler guarantees it: the scope records constant
@@ -995,8 +996,10 @@ every execution (~+10 `Ir` per `LOADX`, measured). Callgrind (start-up included)
 `LOADX`); a loop of `c.x`, `q.y`, `c.x :=` 332.720.079 -> 335.124.022 (~+4 `Ir` per dotted access).
 `verify`: `LOCAL` is a no-op (it used to stop the unit as `unsupported LOCAL`). Not done: read-only
 through accessors (`var T x local` + `get_x` is still `x is both a member and an accessor`), local
-type parameters. Fixtures: `test/nomi_locali.cpl` (+ `test/nomi_locali_mod.cpl`, empty `.out`),
-`test/nomi_locali_err.cpl`.
+type parameters, a `.ver` for `verify` (`test/verifica/` has no `local` case: it needs `z3`). Spec:
+`openspec/specs/local-names` (plus a requirement each in `defined-names` and `interpreter-modules`;
+the change is archived as `2026-12-12-nomi-locali`). Fixtures: `test/nomi_locali.cpl` (+
+`test/nomi_locali_mod.cpl`, empty `.out`), `test/nomi_locali_err.cpl`.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
@@ -1770,7 +1773,7 @@ Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each 
 see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`: `VAR_STORE`,
 stores, `result :=`, arguments of a resolved call; `VAR` without a value is not checked, like the
 interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `ABSTRACT`, `EVENT`,
-`LOCAL`, `COMMENT` (generics), an unbalanced stack. **`proved` must never be wrong** for a run
+`COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
 with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
 the solver found inputs reaching the failure on a path with no approximation.
 
