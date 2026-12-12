@@ -300,7 +300,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
   pop=0; push=0;
   switch (x.code) {
     case P_LINE: case P_CONST: case P_ENUM: case P_CLASSUSE: case P_FOREACH_VAR: case P_FOREACH_KEY:
-    case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: return true;
+    case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: return true;
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
     case P_EQ: case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX:
       pop=2; push=1; return true;
@@ -1179,6 +1179,7 @@ struct Esec {
       case P_TYPEDECL: pop(); return;
       case P_ENUM: return;
       case P_BEGIN: case P_ENDBEGIN: return;    // segnano il blocco: nessun effetto (inBlocco)
+      case P_LOCAL: return;                     // nomi-locali: vale solo per gli accessi con il punto
       case P_IMPORT: case P_FROM: {
         int po,pu; effetto(x,po,pu);
         for (int j=0;j<po;j++) pop();

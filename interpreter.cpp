@@ -116,6 +116,12 @@ string nomeVisibile(int intern){
   throw domain_error(nomeVisibile(intern)+": a constant cannot be assigned");
 }
 
+// un nome local raggiunto con il punto (change nomi-locali): <dove> e' "class m.C" o "module q1".
+// Riceve il contesto e non la stringa: costruirla nel chiamante (LOADX) gli dava un frame con
+// canary a ogni esecuzione
+class contextObj;
+[[noreturn]] __attribute__((noinline,cold)) void erroreLocale(int intern,const contextObj* c);
+
 // --- il pcode
 
 #include "pcodes.h"
@@ -190,6 +196,7 @@ pcode* makePCode(int c,const char* s){
 	case P_BLOCK_VAR:return new pcodeBlockVar(s);
 	case P_BLOCK_VAR_STORE:return new pcodeBlockVarStore(s);
 	case P_CONST:return new pcodeConst(s);
+	case P_LOCAL:if (*s) return new pcodeLocal(s); else return new pcodeNotImpl(P_LOCAL,s);
 	case P_LOAD:return new pcodeLoad(s);
 	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
@@ -1046,16 +1053,17 @@ obj* adattaTipo(const obj* tipo,obj* valore);
 struct layout {
   ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
   vector<int> nomi;                                     // nome internato per posizione
-  // le posizioni costanti (change variabili-const): 1 = const; puo' essere piu' corto di nomi
-  // (le posizioni oltre la fine non sono costanti). mutable: CONST lo scrive anche nel layout
-  // condiviso di una funzione, sempre lo stesso bit per lo stesso nome (idempotente)
-  mutable vector<char> costante;
+  // i flag per posizione: FLAG_COSTANTE (change variabili-const), FLAG_LOCALE (change nomi-locali);
+  // puo' essere piu' corto di nomi (le posizioni oltre la fine non hanno flag). mutable: CONST lo
+  // scrive anche nel layout condiviso di una funzione, sempre lo stesso bit per lo stesso nome
+  static constexpr char FLAG_COSTANTE=1, FLAG_LOCALE=2;
+  mutable vector<char> flag;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
   long id=++contatore;
   layout()=default;
-  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},costante{l.costante},id{++contatore}{}   // una copia e' un layout diverso
-  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;costante=l.costante;id=++contatore;return *this;}
+  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},flag{l.flag},id{++contatore}{}   // una copia e' un layout diverso
+  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;flag=l.flag;id=++contatore;return *this;}
   static inline long contatore=0;
 };
 
@@ -1174,7 +1182,8 @@ public:
 	int pos=(int)valori.size();
 	l.posizioni.emplace(intern,pos);
 	l.nomi.push_back(intern);
-	if ((size_t)pos<l.costante.size()) l.costante[pos]=0;   // bit rimasto da prima di svuota
+	if ((size_t)pos<l.flag.size()) l.flag[pos]=0;       // bit rimasti da prima di svuota
+	else l.flag.push_back(0);                           // flag mai piu' corto di nomi (localeSlotHit)
 	valori.push_back(valore);
 	tipi.push_back(tipo);
 	return pos;
@@ -1186,12 +1195,20 @@ public:
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
   // la posizione e' una costante? (nel layout: vale per ogni frame della stessa funzione)
-  bool costanteSlot(int pos) const {return (size_t)pos<forma->costante.size() && forma->costante[pos];}  // pos<0: falso
-  void marcaCostante(int pos) {
-	vector<char>& c=forma->costante;
+  char flagSlot(int pos) const {return (size_t)pos<forma->flag.size()?forma->flag[pos]:0;}  // pos<0: nessuno
+  bool costanteSlot(int pos) const {return flagSlot(pos)&layout::FLAG_COSTANTE;}
+  bool localeSlot(int pos) const {return flagSlot(pos)&layout::FLAG_LOCALE;}
+  // per l'hit di LOADX: pos e' una posizione del layout (slotDichiarato) e flag non e' mai piu' corto
+  // di nomi (aggiungi e il layout dei frame lo allungano insieme), quindi senza controllo dei limiti
+  bool localeSlotHit(int pos) const {return forma->flag[pos]&layout::FLAG_LOCALE;}
+  void marcaFlag(int pos,char f) {
+	vector<char>& c=forma->flag;
 	if ((int)c.size()<=pos) c.resize(forma->nomi.size()>(size_t)pos?forma->nomi.size():pos+1,0);
-	c[pos]=1;
+	c[pos]|=f;
   }
+  void marcaCostante(int pos) {marcaFlag(pos,layout::FLAG_COSTANTE);}
+  // un nome local raggiunto con il punto (LOADX/STOREX, FROM): per il messaggio
+  virtual string descriviLocale() const {return "module "+getName();}
   // un nome appena dichiarato da func, proc, class, type, enum o import e' costante: il pcode lo marca da se'
   // dopo add. Non una dichiaraCostante che chiama add: con meno chiamanti diretti di add gcc lo inlinava in
   // initParms (+0.7% di Ir su fib(22), misurato)
@@ -1199,7 +1216,7 @@ public:
   const layout* layoutInUso() const {return forma;}
   // v.Dict: i nomi degli slot dichiarati (un nome del layout non ancora dichiarato e' invisibile)
   virtual void nomiDefiniti(vector<int>& n) const override {
-	for (size_t p=0;p<valori.size();p++) if (valori[p]!=theUninit) n.push_back(forma->nomi[p]);
+	for (size_t p=0;p<valori.size();p++) if (valori[p]!=theUninit && !localeSlot((int)p)) n.push_back(forma->nomi[p]);
   }
   int dimensione() const {return (int)valori.size();}   // slot non dichiarati compresi
   // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
@@ -3742,6 +3759,8 @@ public:
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
+  virtual void store(int intern, obj* value) override;   // C.x := v: un membro local no (nomi-locali)
+  virtual string descriviLocale() const override {return "class "+getName();}
   virtual void call(int parmCnt,interp& interpreter) override; // crea un istanza di questa classe nello stack dell'interprete
   virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
   void checkMetodiSpeciali();
@@ -3981,8 +4000,9 @@ public:
   // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
   virtual void nomiDefiniti(vector<int>& n) const override {
 	const layout* l=layoutInUso();
-	n.insert(n.end(),l->nomi.begin(),l->nomi.end());
+	for (size_t p=0;p<l->nomi.size();p++) if (!localeSlot((int)p)) n.push_back(l->nomi[p]);
   }
+  virtual string descriviLocale() const override;
   //
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
@@ -4462,11 +4482,24 @@ obj* classObj::loadDirect(int intern) {
   return nullptr;
 }
 
+// C.x dopo ENDCLASS arriva solo da un accesso con il punto: un membro local e' un errore
+// (change nomi-locali). Durante la costruzione il corpo della classe usa i nomi nudi
+static inline void classeLocale(const classObj* c,int intern){
+  int p=c->posizioneNelLayout(intern);
+  if (p>=0 && c->localeSlot(p)) erroreLocale(intern,c);
+}
+
 obj* classObj::load(int intern) { 
+  if (!inCostruzione) classeLocale(this,intern);
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
   if (inCostruzione) return superlevel->load(intern);     // dal corpo della classe: il modulo
   throw domain_error("name '"+theStringIntern.get(intern)+"' not found in class "+getName());
+}
+
+void classObj::store(int intern, obj* value) {
+  if (!inCostruzione) classeLocale(this,intern);
+  contextObj::store(intern,value);
 }
 
 // il metodo dello slot pos della classe (un metodo speciale, controllato da checkMetodiSpeciali)
@@ -4761,7 +4794,7 @@ void classObj::expandBaseClasses(){
 	  if (pos<0){
         // nome nuovo: si eredita
         aggiungi(k,d->tipoSlot(i),v);
-        if (d->costanteSlot(i)) marcaCostante(posizioneDi(k));  // un metodo o un enum ereditato resta costante
+        if (d->flagSlot(i)) marcaFlag(posizioneDi(k),d->flagSlot(i));  // un metodo o un enum ereditato resta costante, un membro local resta local
         if (!metodo) origini[k]=d->origini.at(k);
         continue;
 	  }
@@ -4873,6 +4906,8 @@ void classObj::checkImplementClasses(){
 	}
   }
 }
+
+string instanceObj::descriviLocale() const {return "class "+theClass->getName();}
 
 obj* instanceObj::loadDirect(int intern) {
   // una sola ricerca, nel layout della classe: la posizione e' la stessa nell'istanza e nella classe
@@ -5710,6 +5745,7 @@ void pcodeFrom::exec(interp& interpreter) const {
     int intern=theStringIntern.add(nome);
     int pos=modctx->posizioneDi(intern);
     if (pos<0) throw domain_error("from "+modname+": name '"+nome+"' not found");
+    if (modctx->localeSlot(pos)) erroreLocale(intern,modctx);
     interpreter.context->add(intern, modctx->tipoSlot(pos), modctx->slot(pos));
     if (modctx->costanteSlot(pos)) interpreter.context->marcaCostante(interpreter.context->posizioneDi(intern));  // la copia resta costante
   }
@@ -5799,6 +5835,19 @@ void pcodeBlockVarStore::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
 }
 
+// LOCAL (change nomi-locali): segna i nomi nel modulo o nella classe in costruzione
+void pcodeLocal::exec(interp& interpreter) const {
+  contextObj* ctx=interpreter.context;
+  classObj* cl=dynamic_cast<classObj*>(ctx);
+  if (!(cl!=nullptr ? cl->inCostruzione : dynamic_cast<moduleObj*>(ctx)!=nullptr))
+	throw domain_error("local is allowed only at module level and in a class body");
+  for (int n:nomi) {
+	int p=ctx->posizioneDi(n);
+	if (p<0) throw out_of_range(theStringIntern.get(n)+" name not found");
+	ctx->marcaFlag(p,layout::FLAG_LOCALE);
+  }
+}
+
 void pcodeConst::exec(interp& interpreter) const {
   int p=interpreter.context->posizioneDi(value);
   if (p<0) throw out_of_range(theStringIntern.get(value)+" name not found");
@@ -5816,6 +5865,23 @@ void pcodeLoad::exec(interp& interpreter) const {
 // sempre quello dell'accesso per nome, una posizione sbagliata costa solo la ricerca.
 // Dopo un accesso per nome si aggiorna la posizione, senza cercare di nuovo se quella
 // ricordata ha gia' il nome (istanza nuova con il campo appena materializzato).
+// LOADX/STOREX senza la cache su un contesto posizionale (moduli, istanze): un nome local del
+// layout, anche non ancora materializzato, non si raggiunge con il punto (change nomi-locali)
+static inline void controllaLocale(contextObj* c,int nome){
+  int pos=c->posizioneNelLayout(nome);
+  if (pos>=0 && c->localeSlot(pos)) erroreLocale(nome,c);
+}
+
+// STOREX sull'hit della cache con un flag acceso: un local o una costante (fuori linea)
+[[noreturn]] __attribute__((noinline,cold)) static void erroreFlagStoreX(contextObj* c,int pos,int nome){
+  if (c->localeSlot(pos)) erroreLocale(nome,c);
+  erroreCostante(nome);
+}
+
+void erroreLocale(int intern,const contextObj* c){
+  throw domain_error(nomeVisibile(intern)+" is local to "+c->descriviLocale());
+}
+
 static inline void aggiornaCache(contextObj* c,int nome,int& cachePos){
   if (cachePos>=0 && cachePos<c->dimensione() && c->nomeSlot(cachePos)==nome) return;
   cachePos=c->posizioneDi(nome);                         // -1 se trovato risalendo (un builtin tramite un modulo)
@@ -5826,9 +5892,11 @@ void pcodeLoadX::exec(interp& interpreter) const {
   obj* o=interpreter.stack[interpreter.sp];
   contextObj* c=o->contestoPosizionale();
   if (c!=nullptr && c->slotDichiarato(cachePos,value)) {
+	if (c->localeSlotHit(cachePos)) erroreLocale(value,c);  // stessa riga, contesti diversi
 	interpreter.stack[interpreter.sp]=c->slot(cachePos);
 	return;
   }
+  if (c!=nullptr) controllaLocale(c,value);
   interpreter.stack[interpreter.sp]=o->load(value);
   if (c!=nullptr) aggiornaCache(c,value,cachePos);
 }
@@ -5899,10 +5967,11 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
   if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
-	if (c->costanteSlot(cachePos)) erroreCostante(value);  // stessa riga, contesti diversi: il bit e' del contesto
+	if (c->flagSlot(cachePos)) erroreFlagStoreX(c,cachePos,value);  // stessa riga, contesti diversi: i bit sono del contesto
 	c->storeSlot(cachePos,val);
   }
   else {
+	if (c!=nullptr) controllaLocale(c,value);
 	cnt->store(value,val);
 	if (c!=nullptr) aggiornaCache(c,value,cachePos);
   }
@@ -6517,7 +6586,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   procParm* pp=po->getParm();
   shared_ptr<layout> l=make_shared<layout>();
   auto aggiungiNome=[&l](int intern){
-	if (l->posizioni.emplace(intern,(int)l->nomi.size()).second) l->nomi.push_back(intern);
+	if (l->posizioni.emplace(intern,(int)l->nomi.size()).second) {l->nomi.push_back(intern);l->flag.push_back(0);}
   };
   for(int q=0;q<pp->numParametri();q++) aggiungiNome(pp->nomeSlot(q));
   pc=interpreter.pc;

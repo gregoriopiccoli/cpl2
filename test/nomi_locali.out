@@ -1,0 +1,31 @@
+2
+3
+10
+10
+3
+4
+24
+6
+27
+4
+4
+4
+3
+4
+8
+86: x is local to class nomi_locali.C
+92: x is local to class nomi_locali.C
+98: a is local to class nomi_locali.C
+22: x is local to class nomi_locali.C
+110: p is local to class nomi_locali.C
+116: segreto is local to class nomi_locali.C
+122: x is local to class nomi_locali.C
+128: x is local to class nomi_locali.C
+38: x is local to class nomi_locali.D
+140: segreto is local to class nomi_locali.E
+146: x is local to module nomi_locali_mod
+152: x is local to module nomi_locali_mod
+158: k is local to module nomi_locali_mod
+164: doppio is local to module nomi_locali_mod
+74: x is local to class nomi_locali.C
+77: x is local to class nomi_locali.C

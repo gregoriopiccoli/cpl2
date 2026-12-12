@@ -1,0 +1,180 @@
+-- nomi local (change nomi-locali): un nome local si raggiunge solo come nome nudo, mai con il
+-- punto (o.x, this.x, C.x, q.x, thismodule.x, from ... import). Errori di compilazione e il from
+-- non catturato in test/nomi_locali_err.cpl
+import nomi_locali_mod
+
+-- membri di classe: nome nudo nei metodi della classe e delle derivate
+class C
+  var int x := 1 local
+  var int a := 1, b := 2 local
+  var int pubblico := 10
+  func int inc()
+    x := x + 1
+    result := x
+  end
+  func int segreto() local
+    result := 7 + a
+  end
+  func int usa()
+    result := segreto() + b
+  end
+  func int somma(C altro)
+    result := x + altro.x
+  end
+  proc p() local
+  end
+end
+var C c := C()
+? c.inc()
+? c.inc()
+? c.usa()
+? c.pubblico
+
+class D(C)
+  func int leggi()
+    result := x + b
+  end
+  func int prova()
+    result := this.x
+  end
+end
+? D().leggi()
+
+-- inherited raggiunge un metodo local della base, anche di un altro modulo
+class E(nomi_locali_mod.B)
+  func int f()
+    result := inherited.base() + segreto
+  end
+end
+? E().f()
+
+-- nomi di modulo: nome nudo nel modulo, anche dalle sue func
+? nomi_locali_mod.g()
+? nomi_locali_mod.y
+nomi_locali_mod.incrementa()
+? nomi_locali_mod.g()
+
+-- Dict non elenca i local
+? c.Dict.Len
+? C.Dict.Len
+? nomi_locali_mod.Dict.Len
+
+-- un local del modulo corrente: nome nudo
+var int m := 3 local
+func int leggiM()
+  result := m
+end
+? leggiM()
+
+-- stessa riga, oggetti diversi: pubblico in uno, local nell'altro (cache di LOADX/STOREX)
+class P
+  var int x := 4
+end
+func int leggiX(any o)
+  result := o.x
+end
+proc scriviX(any o)
+  o.x := 8
+end
+? leggiX(P())
+var P pp := P()
+scriviX(pp)
+? pp.x
+
+-- errori a runtime (prima in nomi_locali_err.cpl)
+try
+  ? c.x
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.x := 2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? C().a
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.somma(C())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.segreto()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? C.x
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  C.x := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? D().prova()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? E().segreto
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? nomi_locali_mod.x
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  nomi_locali_mod.x := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? nomi_locali_mod.k
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? nomi_locali_mod.doppio()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? leggiX(c)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  scriviX(c)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

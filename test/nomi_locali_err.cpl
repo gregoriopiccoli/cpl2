@@ -1,0 +1,42 @@
+/*
+   Nomi local (change nomi-locali): test compile-only. I casi qui sotto sono errori di
+   compilazione o un errore a runtime non catturato, verificati a mano; quelli catturabili
+   stanno in fondo a test/nomi_locali.cpl.
+
+   Errori di compilazione (codice d'uscita 1), ognuno in un sorgente a parte:
+     func int f() / var int y := 1 local / result := y / end
+                                             -> 2:18: 'local' is allowed only at module level and in a class body
+     if true / var int y := 1 local / end    -> 2:18: 'local' is allowed only at module level and in a class body
+     class C / var int x local / proc p() / this.x := 1 / end / end
+                                             -> 4:10: 'x' is local: use the bare name
+     class C / var int x local / func int g() / result := this.x / end / end
+                                             -> 4:20: 'x' is local: use the bare name
+     class C / proc q() local / end / proc p() / this.q() / end / end
+                                             -> 5:10: 'q' is local: use the bare name
+     var int x := 1 local / ? thismodule.x   -> 2:14: 'x' is local: use the bare name
+     var int x := 1 local / thismodule.x := 2
+                                             -> 2:12: 'x' is local: use the bare name
+     var int x := 1 local / ? this.x         -> 2:8: 'x' is local: use the bare name
+
+   Errore a runtime non catturato (from non sta in un try; stderr, codice d'uscita 1):
+     from nomi_locali_mod import y, x        -> u2:1: x is local to module nomi_locali_mod
+                                                (y resta dichiarato)
+*/
+
+-- quello che compila: local su var, const, func, proc, attributi e metodi
+var int a, b := 2 local
+const int k := 3 local
+func int f() local
+  result := a
+end
+proc p() local
+end
+class C
+  var int x := 1 local
+  func int g() local
+    result := x
+  end
+  proc h()
+    x := g()
+  end
+end

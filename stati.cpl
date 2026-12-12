@@ -3,33 +3,46 @@ enum FMode R,W,RW
 
 class File
   
-  var FStatus status:=FStatus.Closed
-  //
-  with status=FStatus.Closed
+  var FStatus status:=FStatus.Closed local
+  
+  with status=FStatus.Closed Closed
     //
-    func bool open(str! fn); end
-    //        ----
+    func bool open(str! fn, str m:="r") 
+      pre m="w" or m="r"
+      post result and Opened or not result and Closed
+      post Opened and m="w" implies (Writable and Readable)
+      post Opened and m="r" implies Readable
+    end
+    //       
   end
-  with status=FStatus.Opened
+  
+  with status=FStatus.Opened   Opened
     // 
-    var FMode mode
-    func int  tell(); end
-    func bool eof(); end
+    var FMode mode local
+    func int  tell()
+    end
+    func bool eof()
+    end
     //
-    with mode=FMode.R or mode=FMode.RW 
+    with mode=FMode.R or mode=FMode.RW  Readable
       //
-      func str! read(); end
-      //        ----
+      func str! read()
+      end
+      //        
     end  
-    with mode=FMode.W or mode=FMode.RW 
+    with mode=FMode.W or mode=FMode.RW  Writable
       //
-      func bool write(str! s); end
-      //        -----
+      func bool write(str! s)
+      end
+      //        
     end  
   end
 end
   
-
+func File open(str fn, str mode)
+  pre mode="w" or mode="r"
+  post result<>nil implies ((result is File::Opened) and ((mode="w" and (result is File::Writable) and (result is File::Readable)) or (mode="r" and (result is File::Readable))))
+end
   
 /* ==========================================================================================
 
@@ -273,15 +286,64 @@ end
    incondizionata, codice del chiamante piu' lineare. Le due forme possono convivere
    (Open che solleva, TryOpen che restituisce bool).
 
-   5.3 status e' assegnabile da fuori
+   5.3 status e' assegnabile da fuori -> DECISO: local
+   (implementato dalla change openspec nomi-locali: regole, messaggi e costi misurati in AGENTS.md)
    f.status := FStatus.Opened aggira tutto. Lo stato deve essere scrivibile solo dai
-   metodi della classe; oggi cpl2 non ha nulla del genere (local non e' implementato).
-   Possibilita':
+   metodi della classe. Possibilita' considerate:
    - regola implicita: un campo letto da una guardia with/state della classe e'
      scrivibile solo da this
    - modificatore esplicito: readonly var FStatus status (leggibile da fuori, scrivibile
      solo dai metodi)
-   Vale anche per mode e per ogni campo che compare in un predicato di stato.
+   - local (scelta): la parola esiste gia' nella grammatica (vardecl ::= VAR type
+     var_list local, e dopo i parametri di func/proc) ma P_LOCAL non e' implementato.
+
+   Regola: un nome local si raggiunge SOLO come nome nudo, mai con il punto.
+     var FStatus status := FStatus.Closed local
+   - nei metodi della classe e delle derivate: status (nome nudo) si legge e si scrive;
+     passa da LOAD/STORE -> methVars -> loadDirect/storeDirect, non da LOADX
+   - f.status, f.status := ..., altro.status (un'altra istanza della stessa classe) e
+     anche this.status: errore. Tutto cio' che passa da LOADX/STOREX e' vietato, this
+     compreso: local e' una regola forte e semplice
+   - vale per i campi e per i metodi (proc p() local: metodo privato, chiamabile solo
+     come p() dentro la classe)
+   E' il private di Ruby (visibile alla classe e alle derivate, solo sull'istanza
+   corrente), piu' stretto del protected di C++ (che permette altro.x).
+   Da fuori lo stato si interroga per nome: f.Opened (bool), (f is File::Opened) (tipo).
+   status e mode sono implementazione, quindi non serve nemmeno la sola lettura.
+
+   La stessa regola vale per i moduli: var int x local in q1 e' visibile nel codice di
+   q1 (nome nudo, anche dalle sue func), non da chi importa:
+   - q1.x, q1.x := ... (LOADX/STOREX): errore
+   - thismodule.x: errore anche dentro q1 (e' LOADX, come this.x)
+   - from q1 import x: errore (passa da FROM, va controllato a parte)
+   - v.Dict (NOMI) non elenca i nomi local, ne' di un'istanza ne' di un modulo
+
+   Messaggi (da decidere): "x is local to <m>.File", "x is local to module q1".
+   Il compilatore puo' anticipare l'errore per this.x e thismodule.x (conosce i nomi
+   local dello scope della classe e del modulo); o.x in generale resta a runtime.
+
+   Possibile estensione: la sola lettura con gli accessori. Oggi var T x local piu'
+   func T get_x() e' "x is both a member and an accessor"; se un membro local non
+   contasse per quella regola, o.x da fuori chiamerebbe get_x() e il nome nudo dentro i
+   metodi leggerebbe il campo.
+
+   Costo a runtime (stima, da misurare con callgrind su fib(22) e sul ciclo metodo/campo):
+   - nome nudo nei metodi e nel modulo, chiamate: invariati (nessun controllo nuovo)
+   - STOREX, hit della inline cache: oggi legge gia' layout::costante[pos]. Se il vettore
+     diventa un vettore di flag (bit const, bit local), un solo test copre entrambi:
+     costo invariato, il ramo che distingue il messaggio e' freddo
+   - LOADX, hit della cache: serve un test nuovo (stessa riga, contesti diversi: o.x con
+     o di classi o moduli diversi, stessa posizione e stesso nome, local in uno solo).
+     Stima ~+5 Ir per LOADX, come il bit const su STOREX. Se si vedesse: alternativa a
+     costo zero, nel layout lo slot local registra un nome "marcato" (intern con un bit)
+     in nomi[pos], cosi' slotDichiarato(cachePos, x) fallisce da solo per LOADX; ma i
+     LOAD_LOCAL per posizione dei nomi local devono usare il nome marcato (compilatore)
+   - LOADX/STOREX senza hit (load/store per nome): il controllo va nel ramo per nome di
+     instanceObj/moduleObj chiamato da LOADX/STOREX, non in contextObj::load (che serve
+     anche al nome nudo): gia' lento, costo trascurabile
+   - FROM, NOMI: freddi
+   - inherited.m(...) (LOADX su inheritedObj) deve poter raggiungere un metodo local
+     della base: e' l'istanza corrente
 
    5.4 cosa vuol dire un campo dentro una guardia quando la guardia e' falsa
    - leggere f.mode con il file chiuso: errore (la guardia e' un pre della lettura) o il
@@ -334,8 +396,8 @@ end
    enum FMode R, W, RW
 
    class File
-     readonly var FStatus status := FStatus.Closed      -- 5.3: scrivibile solo da this
-     readonly var FMode   mode   := FMode.R             -- fuori dal with, come typedhole 2
+     var FStatus status := FStatus.Closed local         -- 5.3: solo nome nudo nei metodi
+     var FMode   mode   := FMode.R local                -- fuori dal with, come typedhole 2
 
      state Closed   := status = FStatus.Closed           -- 5.5: stati con nome
      state Opened   := status = FStatus.Opened
@@ -413,7 +475,8 @@ end
    8.a separatore del tipo di stato: File:Opened, File.Opened o alias (type File with
        Opened opened_file)? (3.3)
    8.b stati con nome: "state X := pred" separato o "with pred as X"? (5.5)
-   8.c protezione dei campi di stato: regola implicita o readonly esplicito? (5.3)
+   8.c protezione dei campi di stato: DECISO, local (niente LOADX/STOREX, this compreso;
+       vale anche per i moduli e per from ... import) (5.3)
    8.d campi dentro una guardia: leggibili fuori stato? inizializzati quando? (5.4)
    8.e metodi omonimi in guardie diverse: dispatch per stato o errore? (5.6)
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata

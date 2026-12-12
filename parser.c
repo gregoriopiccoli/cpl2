@@ -515,6 +515,10 @@ typedef struct scope {
 	// solo classe (change classi-generiche): i parametri di tipo; nei metodi si leggono con LOAD_PARTIPO
 	int npt,cappt;
 	char** partipo;
+	// modulo e classe (change nomi-locali): i nomi dichiarati local, raggiungibili solo come nome
+	// nudo; this.x / thismodule.x su uno di questi e' un errore di compilazione
+	int nl,capl;
+	char** locali;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -557,6 +561,10 @@ typedef struct parserState {
 	int constRiga,constColonna,constByte; // l'ultimo CONST
 	int inConst;        // si sta leggendo la lista di una dichiarazione const
 	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
+	int fineThis;       // idem per l'ultimo THIS emesso in un metodo (change nomi-locali)
+	int localRiga,localColonna,localByte; // l'ultimo LOCAL
+	char** nomiDecl;    // i nomi scritti della lista di var/const che si sta leggendo (per LOCAL)
+	int nNomiDecl,capNomiDecl;
 	int nToken;         // token passati a lemon finora (passaToken)
 	int intRiga,intColonna,intByte; // l'ultimo INT_CONST letto
 	// il letterale 9223372036854775808 e' ammesso solo dopo il meno unario (interi-senza-trabocco):
@@ -641,6 +649,9 @@ void initParserState(parserState* s){
 	s->intRiga=s->intColonna=s->intByte=0;
 	s->intMinPendente=0;
 	s->fineThismodule=-1;
+	s->fineThis=-1;
+	s->localRiga=s->localColonna=s->localByte=0;
+	s->nomiDecl=NULL;s->nNomiDecl=0;s->capNomiDecl=0;
 	s->idRiga=s->idColonna=s->idByte=0;
 	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
 	s->varRiga=s->varColonna=s->varByte=0;
@@ -695,6 +706,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
 	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
+	sc->nl=0;sc->capl=0;sc->locali=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -720,6 +732,8 @@ void scopeChiudi(parserState* s){
 	free(sc->basi);
 	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
 	free(sc->partipo);
+	for(int i=0;i<sc->nl;i++) free(sc->locali[i]);
+	free(sc->locali);
 }
 
 // il nome della classe o del metodo dello scope corrente (per inherited)
@@ -748,6 +762,9 @@ void scopeLibera(parserState* s){
 	}
 	free(s->classi);
 	s->classi=NULL;
+	for(int i=0;i<s->nNomiDecl;i++) free(s->nomiDecl[i]);
+	free(s->nomiDecl);
+	s->nomiDecl=NULL;s->nNomiDecl=0;s->capNomiDecl=0;
 	parTipoSvuota(s);
 	s->parTipoFunz=0;
 	free(s->parTipo);
@@ -1190,7 +1207,9 @@ void controllaForeach(parserState* s,const char* nome,const char* chiave){
 
 // thismodule.k := ... (o this.k fuori dalle classi): il ref appena compilato e' solo THISMODULE
 // (nessun p-code dopo) e k e' una costante del modulo
+static void controllaLocalePunto(parserState* s,const char* nome);
 void controllaStoreX(parserState* s,const char* nome){
+	controllaLocalePunto(s,nome);
 	if (s->fineThismodule!=emit_pos() || s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
 	scope* m=&s->scopi[0];
 	if (!elencoHa(m->cost,m->nc,nome)) return;
@@ -1794,7 +1813,9 @@ void refCatenaInizia(parserState* s,const char* nome){
 
 // ref ::= ref DOT ID: se il ref e' la catena appena letta (niente emesso dopo), non locale, scritta
 // come una base della classe del metodo, la lettura si sostituisce con LOAD_INHERITED sulla base
+static void controllaLocalePunto(parserState* s,const char* nome);
 void refCatenaPunto(parserState* s,const char* nome){
+	controllaLocalePunto(s,nome);
 	int continua=s->refFine>=0 && s->refFine==emit_pos();
 	if (continua && !s->refLocale && scopeInMetodo(s)){
 		scope* m=&s->scopi[s->nScopi-1];
@@ -1820,9 +1841,75 @@ void refCatenaPunto(parserState* s,const char* nome){
 	} else s->refFine=-1;
 }
 
+// --- nomi local (change nomi-locali)
+//
+// local dopo var/const o dopo i parametri di func/proc: il nome si raggiunge solo come nome nudo.
+// Ammesso al livello del modulo fuori dai blocchi e nel corpo di una classe; il p-code e' LOCAL con
+// i nomi come operando, emesso dopo la dichiarazione (per func e proc dopo ENDFUNC/ENDPROC).
+
+// un nome della lista di var/const che si sta leggendo
+void varNomeRaccogli(parserState* s,const char* nome){
+	elencoAggiungi(&s->nomiDecl,&s->nNomiDecl,&s->capNomiDecl,nome);
+}
+
+// lo scope di indice i ammette local? (modulo senza blocchi aperti, o classe); altrimenti l'errore
+static int localeAmmesso(parserState* s,int i){
+	if (i>=0 && i<s->nScopi){
+		scope* sc=&s->scopi[i];
+		if (sc->funzione==SCOPE_CLASSE || (sc->funzione==SCOPE_MODULO && sc->nb==0)) return 1;
+	}
+	diagPos(s->localRiga,s->localColonna,"'local' is allowed only at module level and in a class body\n");
+	mostraSeCorrente(s,s->localRiga,s->localByte);
+	s->errors++;
+	return 0;
+}
+
+// fine di una dichiarazione var/const: con local emette LOCAL "a b" e ricorda i nomi nello scope
+void varLocaleChiudi(parserState* s,int locale){
+	if (locale && s->nNomiDecl>0 && localeAmmesso(s,s->nScopi-1)){
+		scope* sc=&s->scopi[s->nScopi-1];
+		size_t len=1;
+		for(int i=0;i<s->nNomiDecl;i++) len+=strlen(s->nomiDecl[i])+1;
+		char* op=malloc(len);
+		op[0]='\0';
+		for(int i=0;i<s->nNomiDecl;i++){
+			if (i>0) strcat(op," ");
+			strcat(op,s->nomiDecl[i]);
+			elencoAggiungi(&sc->locali,&sc->nl,&sc->capl,s->nomiDecl[i]);
+		}
+		emit_s(P_LOCAL,op);
+		free(op);
+	}
+	for(int i=0;i<s->nNomiDecl;i++) free(s->nomiDecl[i]);
+	s->nNomiDecl=0;
+}
+
+// fine di una func/proc (lo scope della funzione e' ancora in cima): con local emette LOCAL f
+void funzioneLocaleChiudi(parserState* s,int locale){
+	if (!locale || s->nScopi<2) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->nome==NULL || !localeAmmesso(s,s->nScopi-2)) return;
+	scope* sc=&s->scopi[s->nScopi-2];
+	elencoAggiungi(&sc->locali,&sc->nl,&sc->capl,f->nome);
+	emit_s(P_LOCAL,f->nome);
+}
+
+// ref DOT nome subito dopo THIS (in un metodo) o THISMODULE: errore se il nome e' local
+static void controllaLocalePunto(parserState* s,const char* nome){
+	scope* sc=NULL;
+	if (s->fineThis>=0 && s->fineThis==emit_pos() && scopeInMetodo(s)) sc=&s->scopi[s->nScopi-2];
+	else if (s->fineThismodule>=0 && s->fineThismodule==emit_pos() && s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO) sc=&s->scopi[0];
+	if (sc==NULL || !elencoHa(sc->locali,sc->nl,nome)) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"'%s' is local: use the bare name\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
 void emitThis(parserState* s){
 	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
-	if (scopeInMetodo(s)) {emit(P_THIS);return;}
+	if (scopeInMetodo(s)) {emit(P_THIS);s->fineThis=emit_pos();return;}
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
 		diagPos(s->thisRiga,s->thisColonna,"this outside a method in a class body\n");
 		mostraSeCorrente(s,s->thisRiga,s->thisByte);
@@ -2528,6 +2615,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
 	if (codice==TOK_INHERITED) {st->inhRiga=riga;st->inhColonna=colonna;st->inhByte=byte;}
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
+	if (codice==TOK_LOCAL) {st->localRiga=riga;st->localColonna=colonna;st->localByte=byte;}
 	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
 	st->nToken++;
 	if (codice==TOK_ID) {

@@ -709,10 +709,10 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 138 of the 148 defined pcodes are implemented in `makePCode()`. The remaining 10 fall through
+Only 139 of the 148 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
-`local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
+`observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`invariant`), so those fail at runtime too. Generic
 **classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
@@ -960,6 +960,43 @@ measured (calls unchanged). Compiler: `nomeCostante()` adds the name to the top 
 class (a method or enum of the class itself; inherited ones are caught at runtime). A callback is a
 variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` (+
 `test/nomi_costanti_mod.cpl`, empty `.out`), `test/nomi_costanti_err.cpl`.
+
+**Local names** (change nomi-locali): `local` after a `var`/`const` list or after the parameters of a
+func/proc makes the names reachable **only as bare names**, never with a dot. In a class the methods
+of the class and of derived classes use them bare (`x`, `p()`); `o.x`, `altro.x` (another instance of
+the same class), **`this.x`**, `C.x`, read, write or call, are the runtime error `x is local to class
+<m>.<C>` (the class of the object reached, so `this.x` on an inherited member names the derived
+class). In a module the module's code uses them bare; `q1.x`, `q1.x := v`, `q1.f()`, `thismodule.x`
+and `from q1 import x` are `x is local to module q1` (names listed before it in the `from` stay
+declared). `v.Dict` skips them; `inherited()`/`inherited.m()` reach a local method of the base
+(`inheritedObj` does not go through `instanceObj::load`). `local` is allowed only at module level
+outside blocks and in a class body: elsewhere `'local' is allowed only at module level and in a class
+body` (counted). The compiler also rejects `this.x` in a method and `thismodule.x` (and `this.x`
+outside classes) on a name its scope already knows as local (`scope::locali`): `'x' is local: use the
+bare name` (counted; `fineThis`/`fineThismodule`, checked in `refCatenaPunto` and `controllaStoreX`).
+P-code: `LOCAL "<name> <name> ..."` (79, not in `pcodejump[]`) emitted **after** the declaration
+(`varLocaleChiudi` with the names collected by `var_list`, after `CONST`; `funzioneLocaleChiudi` after
+`ENDFUNC`/`ENDPROC`/`ABSTRACT`); `local` is now a typed nonterminal and emits nothing. A `LOCAL`
+without operand (old p-code) is still `pcode not implemented`; sources without `local` emit the same
+p-code. Runtime: `layout::costante` became `layout::flag` (`FLAG_COSTANTE`, `FLAG_LOCALE`;
+`flagSlot`/`costanteSlot`/`localeSlot`/`marcaFlag`), copied by `expandBaseClasses`; `pcodeLocal`
+marks the names in the module or in the class being built (instances share the class layout), else
+`local is allowed only at module level and in a class body`. **No check on bare names**: the check is
+only on the dotted paths. `LOADX` hit: `localeSlotHit(cachePos)` (no bounds check: `flag` is never
+shorter than `nomi`, `aggiungi` and the frame layout of `makeProcOrFunc` grow them together — keep it
+so); `STOREX` hit: the existing one-byte test now covers both bits (`erroreFlagStoreX`, cold); a miss
+on a positional context (`controllaLocale`, by layout, also not yet materialized members) before
+`load`/`store`; `classObj::load`/`store` when not `inCostruzione` (`C.x`; after `ENDCLASS` only
+`LOAD_PARTIPO` without an instance reaches it by name, never for a local); `FROM`; `nomiDefiniti`.
+`erroreLocale(intern, contextObj*)` is `noinline`/`cold` and builds the message from the virtual
+`descriviLocale()` itself: building the `std::string` in `LOADX` gave it a stack-protected frame on
+every execution (~+10 `Ir` per `LOADX`, measured). Callgrind (start-up included): `fib(22)`
+68.535.319 -> 68.538.481; a loop of 2 method calls 569.990.472 -> 570.993.769 (~+2.5 `Ir` per
+`LOADX`); a loop of `c.x`, `q.y`, `c.x :=` 332.720.079 -> 335.124.022 (~+4 `Ir` per dotted access).
+`verify`: `LOCAL` is a no-op (it used to stop the unit as `unsupported LOCAL`). Not done: read-only
+through accessors (`var T x local` + `get_x` is still `x is both a member and an accessor`), local
+type parameters. Fixtures: `test/nomi_locali.cpl` (+ `test/nomi_locali_mod.cpl`, empty `.out`),
+`test/nomi_locali_err.cpl`.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`

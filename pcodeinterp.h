@@ -873,6 +873,26 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// local (change nomi-locali): i nomi appena dichiarati nel modulo o nella classe in costruzione si
+// raggiungono solo come nome nudo; operando "<nome> <nome> ...", internati al caricamento. Senza
+// operando (p-code vecchio) resta pcode not implemented
+class pcodeLocal: public pcode {
+  vector<int> nomi;
+public:
+  explicit pcodeLocal(const string& s){
+	code=P_LOCAL;
+	size_t i=0;
+	while (i<s.size()) {
+	  size_t j=s.find(' ',i);
+	  if (j==string::npos) j=s.size();
+	  if (j>i) nomi.push_back(theStringIntern.add(s.substr(i,j-i)));
+	  i=j+1;
+	}
+  }
+  virtual string print() const override {string r=pcodetxt[code];for(int n:nomi) r+=" "+theStringIntern.get(n);return r;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 // enum: dichiara nel contesto corrente un'enum con i suoi valori; operando "<nome> <valore> ...",
 // internati una volta al caricamento (il primo e' il nome dell'enum)
 class pcodeEnum: public pcode {

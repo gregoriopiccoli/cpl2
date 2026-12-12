@@ -62,11 +62,11 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl local observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);scopeChiudi(sState);}
-funcdecl ::= funcname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl local(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl local(L) ABSTRACT.               {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl local observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);scopeChiudi(sState);}
-procdecl ::= procname procparlist impl local ABSTRACT.                  {emit(P_ABSTRACT);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl local(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl local(L) ABSTRACT.               {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
@@ -78,8 +78,9 @@ eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeAp
 
 procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
              
-local ::=.
-local ::= LOCAL.                                  {emit(P_LOCAL);}
+%type local {int}
+local(N) ::=.                                     {N=0;}
+local(N) ::= LOCAL.                               {N=1;}   // nomi-locali: LOCAL con i nomi si emette alla fine della dichiarazione
 
 observer ::=.
 observer ::= OBSERVER.
@@ -205,15 +206,15 @@ stm ::= EOL.
 
 // --- dichiarazione di variabili ---
 
-vardecl ::= VAR type var_list local.
+vardecl ::= VAR type var_list local(L).            {varLocaleChiudi(sState,L);}
 // const T x := e (change variabili-const): ogni nome ha un valore e diventa costante (CONST x)
-vardecl ::= const_apri type var_list local.       {constChiudi(sState);}
+vardecl ::= const_apri type var_list local(L).    {constChiudi(sState);varLocaleChiudi(sState,L);}
 const_apri ::= CONST.                             {constApri(sState);}
 
-var_list ::= ID(value).                           {varSenzaValore(sState,value);dispose(&value);}
-var_list ::= ID(value) var_init_apri lexpr.       {varInitChiudi(sState,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value).            {varSenzaValore(sState,value);dispose(&value);}
-var_list ::= var_list COMMA ID(value) var_init_apri lexpr. {varInitChiudi(sState,value);dispose(&value);}
+var_list ::= ID(value).                           {varSenzaValore(sState,value);varNomeRaccogli(sState,value);dispose(&value);}
+var_list ::= ID(value) var_init_apri lexpr.       {varInitChiudi(sState,value);varNomeRaccogli(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value).            {varSenzaValore(sState,value);varNomeRaccogli(sState,value);dispose(&value);}
+var_list ::= var_list COMMA ID(value) var_init_apri lexpr. {varInitChiudi(sState,value);varNomeRaccogli(sState,value);dispose(&value);}
 // in un corpo di classe l'inizializzatore va nel metodo nascosto campi.init (vedi varInitApri in parser.c)
 var_init_apri ::= ASSIGN.                         {varInitApri(sState);}
 

@@ -1,0 +1,19 @@
+-- modulo per test/nomi_locali.cpl (change nomi-locali): nomi local e pubblici
+var int x := 5 local
+const int k := 9 local
+var int y := 6
+func int doppio() local
+  result := x * 2
+end
+func int g()
+  result := doppio() + x + k
+end
+proc incrementa()
+  x := x + 1
+end
+class B
+  var int segreto := 1 local
+  func int base() local
+    result := 3
+  end
+end
