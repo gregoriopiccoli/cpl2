@@ -34,6 +34,7 @@ b
 K
 v
 @12
+™xxx
 
 @13
 @14
@@ -54,42 +55,42 @@ v
 
 @19
 @20
-\base
-\base
+•base 1
+•base 1
 G0
 [b
 @21
 K
-\b
+•b 3
 _p
 G0
 @22
 K
-\b
+•b 3
 _f
 G0
 8=1
 s2
 @23
 @24
-\derived
-\derived
+•derived 2
+•derived 2
 G0
 [d
 @25
 K
-\d
+•d 4
 _p
 G0
 @26
 K
-\d
+•d 4
 _f
 G0
 8=1
 s2
 @27
-\d
+•d 4
 _g
 G0
 8=100

@@ -1,0 +1,13 @@
+/*
+
+   il nome di modulo del programma principale: il nome di base del file senza la parte
+   dall'ultimo punto (qui nome_modulo, da nome_modulo.pcd). Prima si toglievano sempre le
+   ultime 4 lettere, e il programma si cercava per nome invece che dal percorso. Lo stesso
+   nome fa da prefisso ai messaggi d'errore runtime (nome_modulo:<riga>: ...): da provare a
+   mano, perche' runtest confronta solo stdout. Atteso (.out):
+
+     <module nome_modulo>
+
+*/
+
+? thismodule

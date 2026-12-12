@@ -1,0 +1,129 @@
+-- inizializzatori degli attributi: valutati per ogni istanza, prima di Init
+var int contatore := 0
+func int prossimo()
+  contatore := contatore + 1
+  result := contatore
+end
+
+-- un contenitore per istanza
+class Lista
+  var array[int] lista := []
+end
+var Lista l1 := Lista()
+var Lista l2 := Lista()
+l1.lista.Append(7)
+? l1.lista, " ", l2.lista
+
+-- un effetto per costruzione; la dichiarazione della classe non esegue niente
+class Conta
+  var int n := prossimo()
+end
+? "dopo la classe: ", contatore
+var Conta k1 := Conta()
+var Conta k2 := Conta()
+var Conta k3 := Conta()
+? "dopo tre istanze: ", contatore, " ", k1.n, k2.n, k3.n
+
+-- Init vede i valori iniziali, poi li cambia
+class ConInit
+  var int x := 100
+  proc Init(int k)
+    ? "Init vede ", x
+    x := k
+  end
+end
+var ConInit ci := ConInit(5)
+? ci.x
+var ConInit cn := ConInit(k:=6)
+? cn.x
+
+-- prima la base, poi la derivata
+class B
+  var int b := 1
+end
+class D(B)
+  var int d := b + 1
+end
+var D dd := D()
+? dd.d, " ", dd.b, " ", dd
+
+-- diamante: l'inizializzatore di B2 gira una volta sola
+contatore := 0
+class B2
+  var int id := prossimo()
+end
+class L(B2)
+  var int l := 10
+end
+class R(B2)
+  var int r := 20
+end
+class X(L, R)
+end
+var X xx := X()
+? "diamante: ", contatore, " ", xx.l, " ", xx.id, " ", xx.r, " ", xx
+
+-- un altro attributo, this, il modulo, un attributo successivo (ancora nil)
+class Vede
+  var any prima := dopo
+  var int x := 3
+  var int doppio := x * 2
+  var any io := this
+  var int n := prossimo()
+  var int dopo := 5
+  var int m := this.Metodo()
+  func int Metodo()
+    result := doppio + 1
+  end
+end
+contatore := 40
+var Vede v := Vede()
+? v.prima, " ", v.doppio, " ", v.n, " ", v.io.x, " ", v.m, " ", v.dopo
+v.x := 9
+? v.io.x
+var Vede v2 := Vede()
+? v2.n, " ", v2.x
+
+-- piu' righe e piu' nomi in una var
+class Righe
+  var int a := 1, b, c := a + 1
+  var array[int] t := [a,
+    c,
+    3]
+end
+var Righe rr := Righe()
+? rr.a, " ", rr.b, " ", rr.c, " ", rr.t
+
+-- la promozione int -> float vale anche qui
+class Prom
+  var float f := 1
+end
+? Prom().f
+
+-- la classe ha solo la dichiarazione
+? ConInit.x
+
+-- errori a runtime
+-- un inizializzatore di tipo sbagliato (con -c): la riga e' quella dell'inizializzatore, Init non gira
+class Sbagliata
+  var int s := "x"
+  proc Init()
+    ? "NON DOVREBBE GIRARE"
+  end
+end
+try
+  var Sbagliata sb := Sbagliata()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un errore nell'espressione: anche senza Init
+class Divide
+  var int q := 1 div 0
+end
+try
+  var Divide dv := Divide()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

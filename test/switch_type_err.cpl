@@ -1,0 +1,32 @@
+-- switch type: errori del compilatore (verificati a mano, qui in commento perche' il test e' compile-only)
+--
+-- una costante in uno switch type:
+--   var any v := 1
+--   switch type v
+--   case 1
+--     ? 1
+--   end
+-- e1.cpl:3:6: syntax error: unexpected number 1, expected a type or 'nil'
+--
+-- un tipo in uno switch per valore:
+--   var any v := 1
+--   switch v
+--   case int
+--     ? 1
+--   end
+-- e2.cpl:3:6: syntax error: unexpected reserved word 'int', expected a name, a number, '-', '+', a string, 'true', ...
+-- hint: 'int' is a reserved word and cannot be used as a name
+--
+-- il listato (./asm) di switch type v / case int, nil / ? 1 / end contiene, con la stessa label:
+--   INT_TYPE
+--   CASE_TYPE 1
+--   NIL
+--   CASE 1
+--
+-- il case che non e' un tipo e' un errore a runtime: in fondo a switch_type.cpl, in try/catch
+
+var any v := 1
+switch type v
+  case int
+    ? 1
+end

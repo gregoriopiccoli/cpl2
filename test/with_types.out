@@ -1,0 +1,17 @@
+int with(...)
+int! with(...)
+5
+7
+true
+false
+false
+true
+false
+nil
+6
+2
+fine
+46: xn: value -1 is not compatible with type int with(...)
+52: y: value 0 is not compatible with type int! with(...)
+58: with: the predicate is not a bool
+64: gt not implemented

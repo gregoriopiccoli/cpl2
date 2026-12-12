@@ -1,0 +1,205 @@
+-- scope di blocco (change scope-di-blocco): una var dichiarata in un blocco (rami di if e switch,
+-- corpi di while, repeat, for, for each, try, catch, finally) vale fino alla fine del blocco.
+-- Gli errori di compilazione (shadowing, doppia dichiarazione) sono in scope_blocco_err.cpl.
+
+-- il caso di q.cpl: dopo l'end i nomi sono liberi
+if true
+  var int x := 100
+  ? x
+else
+  var int y := 200
+end
+var int x, y
+? x, y
+
+-- lo stesso nome in due rami, con tipi diversi
+proc rami(bool b)
+  if b
+    var int v := 1
+    ? v
+  elseif not b
+    var str v := "due"
+    ? v
+  else
+    var float v := 3.5
+    ? v
+  end
+end
+rami(true)
+rami(false)
+
+-- var nel corpo di un ciclo: ridichiarata a ogni giro
+var int i := 0
+while i < 3
+  var int z := i * 10
+  ? z
+  i := i + 1
+end
+-- senza valore torna nil a ogni giro
+var int j
+for j := 1 to 2
+  var int w
+  ? w
+  w := j
+end
+-- repeat: until vede le var del corpo
+i := 0
+repeat
+  var int k := i
+  i := i + 1
+until k >= 2
+? i
+-- for each, con la promozione int -> float a ogni giro
+for each i in [1, 2]
+  var float f := i
+  ? f
+end
+
+-- blocchi annidati, e lo stesso nome in blocchi fratelli
+proc annidati()
+  var int n := 0
+  while n < 2
+    if n = 0
+      var int a := 10
+      while a < 12
+        var int b := a + 1
+        ? a, " ", b
+        a := b
+      end
+    else
+      var int a := 20
+      ? a
+    end
+    n := n + 1
+  end
+end
+annidati()
+
+-- switch: ogni ramo e' un blocco
+proc scelta(int s)
+  switch s
+  case 1
+    var str t := "uno"
+    ? t
+  case 2
+    var str t := "due"
+    ? t
+  else
+    var str t := "altro"
+    ? t
+  end
+end
+scelta(1)
+scelta(2)
+scelta(3)
+
+-- try, catch, finally: tre blocchi; la variabile del catch e' del suo blocco
+try
+  var int dentro := 1
+  ? dentro
+  raise("x")
+catch (str e)
+  var int dentro := 2
+  ? e, dentro
+finally
+  var int dentro := 3
+  ? dentro
+end
+var str e := "fuori"
+? e
+-- due catch con lo stesso nome in un ciclo
+for j := 1 to 2
+  try
+    if j = 1
+      raise("a")
+    else
+      raise(j)
+    end
+  catch (str ex)
+    ? "str ", ex
+  catch (int ex)
+    ? "int ", ex
+  end
+end
+
+-- variabile di blocco come variabile di un for e di un for each, anche nella comprehension
+if true
+  var int c
+  for c := 1 to 3
+    ? c
+  end
+  var any el
+  var any ch
+  for each el, ch in {"a": 1}
+    ? ch, el
+  end
+  ? [el * 2 for each el in [1, 2, 3]]
+end
+
+-- passata per referenza
+proc metti(int@ r)
+  r := 7
+end
+if true
+  var int q := 0
+  metti(@q)
+  ? q
+end
+
+-- in una func, dentro un blocco: il nome di una var del modulo si puo' usare (non e' lo stesso corpo)
+var int m := 5
+func int usaM()
+  if true
+    var int m := 50
+    result := m
+  end
+end
+? usaM(), " ", m
+
+-- Dict non mostra i nomi nascosti
+if true
+  var int nascosta := 1
+end
+var bool trovata := false
+var str nome
+for each nome in thismodule.Dict
+  if nome.Left(8) = "nascosta"
+    trovata := true
+  end
+end
+? trovata
+
+-- errori a runtime
+-- fuori dal blocco il nome non esiste
+if true
+  var int solo := 1
+end
+try
+  ? solo
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- il messaggio del check di tipo usa il nome scritto
+try
+  if true
+    var int tc := 1
+    var any s := "a"
+    tc := s
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- e quello della variabile di un for
+try
+  if true
+    var any fs
+    for fs := 1 to 2
+      fs := "x"
+    end
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -2,16 +2,11 @@
 
    check di tipo: le assegnazioni compatibili passano. I rami del check
    che invece devono rifiutare (tipo errato, nil in un tipo NOT, parametri
-   passati col tipo sbagliato) saltano i test automatici: una assegnazione
-   rifiutata interrompe il programma, quindi non e' confrontabile col .out
-   di una sola esecuzione. La verifica dei rifiuti resta a mano:
-
-   var int i := 5      /  i := "pippo"      -> il valore pippo non e' compatibile con il tipo int
-   var int i := "pippo"                     -> idem, all'inizializzazione
-   var int not ni      /  ni := nil         -> il valore nil non e' compatibile con il tipo not int
-   func int f(int x)   /  f("a")            -> il valore a non e' compatibile con il tipo int
-   func int f(int not x) / f(nil)           -> il valore nil non e' compatibile con il tipo not int
-   func int f()        /  result:="pippo"   -> result: il valore pippo non e' compatibile con il tipo int
+   passati col tipo sbagliato, result, enum, this, thismodule) sono in fondo
+   al file, ciascuno in un try che stampa riga e messaggio dell'errore preso
+   (runtest usa --typecheck, quindi i rifiuti sono attivi). In
+   type_check_err.cpl restano la enum con un valore ripetuto e un errore
+   non preso.
 
 */
 
@@ -83,7 +78,202 @@ end
 ? "qualsiasi()=",qualsiasi()
 
 // --- variabile func: il tipo dichiarato e' la firma, il valore e' la func
-var (int:(int)) g := doppio
+var (int:int) g := doppio
 ? "g(9)=",g(9)
 g := doppio
 ? "g(8)=",g(8)
+
+-- errori a runtime (prima in type_check_err.cpl)
+-- i nomi gia' dichiarati sopra (i, ni) si riusano; l'array del vecchio caso a si chiama aa
+func int f(int x)
+  result:=x+x
+end
+func int h(int! x)
+  result:=x+x
+end
+func int r()
+  result:="pippo"
+end
+func int! rn()
+  result:=nil
+end
+proc loc()
+  var int li := 0
+  li := "a"
+end
+class Px
+  var int x := 1
+end
+var Px px := Px()
+proc assegnaX(any o)
+  o.x := "a"
+end
+var int gm := 0
+proc assegnaModulo()
+  gm := "a"
+end
+proc assegnaThismodule()
+  thismodule.gm := "a"
+end
+class Pt
+  var int x := 0
+  proc assegna()
+    this.x := "a"
+  end
+  proc leggi()
+    ? this.k
+  end
+end
+enum ealfa a1,a2,a3
+enum ebeta b1,b2,b3
+var ealfa ea := ealfa.a1
+proc pEnum(ealfa x)
+  ? x
+end
+var any ev,ek
+
+try
+  i := "pippo"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int j := "pippo"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ni := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  h(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var array[int] aa := "pippo"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  rn()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int fl := 1.5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var float fs := "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  loc()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assegnaX(px)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assegnaModulo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assegnaThismodule()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? thismodule.assente
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Pt().assegna()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Pt().leggi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ea := ebeta.b3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pEnum(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var ealfa not en := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ealfa.a4
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ealfa.a1 := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ealfa.a1<ealfa.a2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  for each ev,ek in ealfa
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

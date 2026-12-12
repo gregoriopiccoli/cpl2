@@ -90,7 +90,7 @@ var any m := thismodule
 ? leggix(m)
 
 -- builtin raggiunto tramite il modulo
-? thismodule.hello
+? thismodule.typecheck
 
 -- un nome usato solo come thismodule.nome non e' bloccato nella classe
 class BB

@@ -1,0 +1,176 @@
+/*
+
+   Il modulo nativo file: il tipo File (Open, Close, Read, ReadAll, Write, WriteLine, Eof) e le
+   funzioni file.Open (File o nil), file.Exist, file.Size. runtest esegue il test nella sua directory
+   temporanea, quindi i file scritti qui non restano. Le stringhe cpl2 non hanno sequenze di
+   escape: il \r\n e la chiusura dal GC di un file dimenticato aperto si provano a mano.
+
+*/
+
+import file
+
+func any ordinati(any a)
+  var any v
+  var any k
+  var any d := {v:true for each v,k in a}
+  result := d.Keys()
+end
+
+// costruzione, tipo, stampa
+var file.File f := file.File()
+? f, " ", (f is file.File), " ", (3 is file.File)
+? file.File
+
+// scrittura, accodamento, lettura di tutto
+f.Open("a.txt", "w")
+? f
+f.WriteLine("uno")
+f.Write("du")
+f.Close()
+f.Close()
+? f
+f.Open("a.txt", "a")
+f.WriteLine("e")
+f.WriteLine("tre")
+f.Write("quattro")
+f.Close()
+f.Open("a.txt")
+? "[", f.ReadAll(), "]"
+? f.Eof(), " [", f.ReadAll(), "]"
+f.Close()
+
+// lettura a righe, ultima riga senza a capo
+f.Open("a.txt")
+while not f.Eof()
+  ? "<", f.Read(), ">"
+end
+f.Close()
+
+// una riga e poi il resto
+f.Open("a.txt", mode:="r")
+? f.Read()
+? "[", f.ReadAll(), "]"
+f.Close()
+
+// file vuoto
+f.Open("vuoto.txt", "w")
+f.Close()
+f.Open("vuoto.txt")
+? f.Eof(), " [", f.ReadAll(), "]"
+f.Close()
+
+// la funzione del modulo
+var any g := file.Open("b.txt", "w")
+? g, " ", (g is file.File)
+g.WriteLine("bi")
+g.Close()
+g := file.Open("b.txt")
+? g.Read(), " ", g.Eof()
+g.Close()
+? file.Open("non_esiste.txt")
+var file.File h := file.Open(name:="b.txt")
+? h
+h.Close()
+
+// Exist e Size
+? file.Exist("a.txt"), " ", file.Size("a.txt")
+? file.Exist("vuoto.txt"), " ", file.Size("vuoto.txt")
+? file.Exist("manca.txt"), " ", file.Size("manca.txt")
+? file.Exist("."), " ", file.Size(".")
+
+// i nomi e le firme
+? ordinati(file.Dict)
+? ordinati(file.File().Dict)
+? file.Open
+? f.ReadAll
+
+-- errori a runtime
+try
+  f.Open("a.txt", "x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? file.Open("a.txt", "rw")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f.Open("non_esiste.txt")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message().Left(34)
+end
+f.Open("a.txt", "a")
+try
+  f.Open("a.txt")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? f.Read()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? f.Eof()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+f.Close()
+try
+  ? f.ReadAll()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f.Write("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+f.Open("a.txt")
+try
+  f.WriteLine("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+f.ReadAll()
+try
+  ? f.Read()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+f.Close()
+try
+  var any x := file.File(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var file.File y := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  file.Exist := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -1,0 +1,10 @@
+/*
+
+   Divisione intera per zero: i casi a runtime sono in int_div.cpl, in fondo, ciascuno in un
+   try. Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di un
+   errore: test di sola compilazione (nessun .out), si verifica a mano.
+   Atteso: su stderr  int_div_err:10: integer division by zero  ed exit 1.
+
+*/
+
+? 1 / 0                            // int_div_err:10: integer division by zero

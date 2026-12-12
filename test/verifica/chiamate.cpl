@@ -1,0 +1,63 @@
+/*
+
+   verify: le chiamate a func/proc dello stesso modulo usano il contratto (pre come obbligo,
+   post come ipotesi); le altre chiamate danno un valore qualunque e toccano le variabili di modulo.
+
+*/
+import time
+
+func int dividi(int! a, int! b)
+  pre b > 0
+  result := a div b
+end
+
+func int maxi(int! a, int! b)
+  post result >= a and result >= b
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+
+proc preViolato()
+  ? dividi(1, 0)
+end
+
+proc preRispettato(int! n)
+  pre n > 0
+  ? dividi(10, n)
+end
+
+proc postUsato()
+  var int m := maxi(3, 5)
+  assert m >= 5
+end
+
+proc nonRisolta()
+  var int ms := time.Milliseconds()
+  assert ms >= 0
+end
+
+var int g := 1
+
+proc p()
+  g := 2
+end
+
+proc effetti()
+  g := 1
+  p()
+  assert g = 1
+end
+
+-- ricorsione: il contratto della funzione stessa
+func int somma(int! n)
+  pre 0 <= n <= 1000
+  post result >= n
+  if n = 0
+    result := 0
+  else
+    result := n + somma(n - 1)
+  end
+end

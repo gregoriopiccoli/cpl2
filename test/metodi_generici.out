@@ -1,0 +1,29 @@
+<generic func metodi_generici.C.m[U]> <generic func metodi_generici.C.m[U]>
+k = 5
+a
+<methf int metodi_generici.C.m[int](int x) -- pcode>
+<unbound methf int metodi_generici.C.m[int](int x) -- pcode>
+<methf int metodi_generici.C.m[int](int x) -- pcode>
+true false campo true
+2.0 float
+nil <class metodi_generici.punto>
+3
+1
+k = 5
+7
+<generic proc metodi_generici.B[int].p[U]>
+int str
+<class metodi_generici.punto> array[int]
+{a:1.0}
+A D D A z A y A w
+A x
+600
+D2 <class metodi_generici.s0>
+A2 <class metodi_generici.s0>
+131: cannot infer U of func metodi_generici.C.m: give its type arguments
+137: func metodi_generici.C.m takes 1 type arguments, got 2
+143: func metodi_generici.C.vinc: int does not satisfy the constraint metodi_generici.ord of U
+149: proc metodi_generici.Q.q is not generic
+155: x: value a is not compatible with type int
+D2 <class metodi_generici.x0>
+126: proc metodi_generici.A2.p: metodi_generici.x0 does not satisfy the constraint metodi_generici.s0 of U

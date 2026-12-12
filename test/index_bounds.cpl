@@ -1,0 +1,78 @@
+/*
+
+   Lettura e scrittura per indice di array e tuple: indici da 0 al numero di elementi
+   meno uno. Qui i casi validi (primo e ultimo elemento); gli indici fuori dai limiti
+   sono errori a runtime, in fondo al file (nei try). L'atteso e' index_bounds.out.
+
+*/
+
+var array[int] a := [10,20,30]
+? a[0]
+? a[2]
+a[0] := 11
+a[2] := 33
+? a
+? a[a.Len-1]
+
+var tuple[int,str] t := |1,"uno"|
+? t[0]
+? t[1]
+t[1] := "UNO"
+? t
+
+var array[int] b := []
+b.Append(7)
+? b[0]
+
+-- errori a runtime (prima in index_bounds_err.cpl)
+var array[int] ab := [1,2]
+var array[int] ae := []
+var tuple[int,int] tb := |1,2|
+try
+  ? ab[5]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ab[-1]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ae[0]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab[-1] := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab[2] := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? tb[5]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  tb[2] := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? tb[-1]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

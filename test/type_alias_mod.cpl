@@ -1,0 +1,3 @@
+// modulo importato: dichiara l'alias, che l'importatore usa come type_alias_mod.int_a
+type array[int] int_a
+? int_a

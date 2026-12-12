@@ -1,5 +1,5 @@
 -- le istanze usano il layout della classe: stesse posizioni per tutte le istanze, membri
--- materializzati al primo accesso, stampa nell'ordine della classe (propri, poi ereditati)
+-- materializzati al primo accesso; i campi propri ed ereditati si leggono in ogni ordine
 
 class A
   var int x := 1
@@ -20,9 +20,10 @@ var D d := D()
 ? d.f()
 ? d.s
 d.x := 7
+? d.y, ' ', d.x, ' ', d.s, ' ', d.f()
 ? d
 
--- due istanze con accessi in ordine diverso: stesso ordine di stampa
+-- due istanze con accessi in ordine diverso: stessi valori
 class C
   var int a := 1
   var int b := 2
@@ -42,8 +43,8 @@ var C c2 := C()
 ? c2.b
 ? c2.a
 ? c1.b
-? c1
-? c2
+? c1.a, ' ', c1.b, ' ', c1.r
+? c2.a, ' ', c2.b, ' ', c2.r
 
 -- l'assegnamento su un'istanza non tocca l'altra
 c1.a := 5
@@ -58,5 +59,6 @@ c2.incr(3)
 -- promozione int -> float su un campo
 c1.r := 2
 ? c1.r
+? c1.a, ' ', c1.b, ' ', c1.r
+? c2.a, ' ', c2.b, ' ', c2.r
 ? c1
-? c2

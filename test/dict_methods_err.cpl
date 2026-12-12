@@ -1,0 +1,12 @@
+/*
+
+   I metodi di dict e di tuple: i casi che falliscono a runtime sono in dict_methods.cpl,
+   in fondo, ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il
+   percorso di stampa di un errore: test di sola compilazione (nessun .out), si verifica a
+   mano (il controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
+   Atteso: su stderr  dict_methods_err:12: Remove: z: key not found in dict  ed exit 1.
+
+*/
+
+var dict[int] d := {"a":1}
+? d.Remove("z")                    // dict_methods_err:12: Remove: z: key not found in dict

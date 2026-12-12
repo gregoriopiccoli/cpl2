@@ -1,0 +1,24 @@
+true=true
+true=true
+true=true
+false=false
+true=true
+false=false
+1=1
+true=true
+2.0=2.0
+true=true
+false=false
+true=true
+nil=nil
+false=false
+false=false
+true=true
+true=true
+1=1
+true=true
+84: xp: value 5 is not compatible with type <class class_types.Px>
+90: y: value <instance of class_types.A> is not compatible with type <class class_types.D>
+96: g: value <instance of class_types.Altra> is not compatible with type <class class_types.Forma>
+102: v: value <instance of class_types.D> is not compatible with type <class class_types.B>
+108: r: value nil is not compatible with type <class class_types.A>!

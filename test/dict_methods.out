@@ -1,0 +1,35 @@
+3
+true
+false
+true
+true
+1
+0
+nil
+3
+[a,b,c]
+[1,2,3]
+[10,9]
+3
+1
+[b,c]
+1
+0
+2
+[p,q]
+2
+<func int dict.get_Len() -- built-in>
+<func bool dict.Has(any! key) -- built-in>
+<func any dict.Get(any! key, any fallback) -- built-in>
+<func any dict.Remove(any! key) -- built-in>
+<func array[str] dict.Keys() -- built-in>
+<func array[any] dict.Values() -- built-in>
+<proc dict.Clear() -- built-in>
+68: Remove: z: key not found in dict
+74: Has: key: value nil is not compatible with type any!
+80: Get: key: value nil is not compatible with type any!
+86: dict: method 'Pippo' not found
+92: dict: Len is read-only
+98: too many parameters calling Keys
+104: tuple: method 'Append' not found
+110: tuple: Len is read-only

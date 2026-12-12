@@ -7,7 +7,7 @@
    Il caso d'errore salta i test automatici (interrompe il programma) e si
    verifica a mano:
 
-   var int mytype := 3  /  ? (1 is mytype)  -> is: 3 non e' un tipo
+   var int mytype := 3  /  ? (1 is mytype)  -> is: 3 is not a type
 
 */
 
@@ -86,7 +86,7 @@ end
 ? (f is (int:int))
 ? (1 is (int:int))
 
--- un array che contiene se stesso
-var array[?] a := [1]
+-- un array (aperto: in un nome senza tipo) che contiene se stesso
+var any a := [1]
 a[0] := a
 ? (a is array[array[?]|int])

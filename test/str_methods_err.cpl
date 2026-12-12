@@ -1,0 +1,15 @@
+/*
+
+   I metodi di str: i casi che falliscono a runtime sono in str_methods.cpl, in fondo,
+   ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di
+   stampa di un errore: test di sola compilazione (nessun .out), si verifica a mano (il
+   controllo dei parametri dei metodi e' sempre attivo, anche senza -c).
+   Atteso: su stderr  str_methods_err:15: str: method 'Pippo' not found  ed exit 1.
+   Una stringa UTF-8 non valida non si scrive in un sorgente leggibile: il caso
+   "<metodo>: stringa UTF-8 non valida" si prova a mano con un byte \xff inserito,
+   per esempio  printf 'var str s := "ab\xffc"\n? s.Len\n'  (Len: stringa UTF-8 non valida).
+
+*/
+
+var str s := "pippo"
+? s.Pippo()                        // str_methods_err:15: str: method 'Pippo' not found

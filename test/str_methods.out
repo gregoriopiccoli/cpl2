@@ -1,0 +1,63 @@
+pip
+po
+ipp
+ppo
+ppo
+pippo
+pippo
+po
+0
+0
+5
+città
+citt
+à
+à
+0
+PERCHÉ È COSÌ
+àéì ok
+ßÿ÷×
+þþðð
+ÞÞÐÐ
+[pippo]
+[]
+[a b]
+7
+9
+9
+7
+9
+1
+1
+-1
+pip
+ppo
+PIP
+2
+pi
+ip
+9
+pi
+CASA
+<func str str.Left(int! count) -- built-in>
+<func str str.Substr(int! start, int count) -- built-in>
+<func int str.At(str! find, int! occurrence:=1) -- built-in>
+6
+5 5
+<func int str.get_Len() -- built-in>
+83: str: method 'Pippo' not found
+89: str: methods cannot be assigned
+95: load not implemented
+101: Left: count: value nil is not compatible with type int!
+107: Left: count: value a is not compatible with type int!
+113: too many parameters calling Left
+119: Left: count is negative
+125: Right: count is negative
+131: Substr: start is negative
+137: Substr: count is negative
+143: At: find cannot be empty
+149: RAt: occurrence must be >= 1
+155: parameter 'source' not found calling At
+161: too many parameters calling get_Len
+167: call (with interpreter) not implemented
+173: str: Len is read-only

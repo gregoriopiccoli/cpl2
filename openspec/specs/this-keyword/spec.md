@@ -23,7 +23,7 @@ chiamato.
 
 #### Scenario: stampa
 - **WHEN** nel modulo `this_kw` un metodo di `class P` con `var int x := 1` esegue `? this`
-- **THEN** stampa la stessa riga che stampa `? p` per quell'istanza (`<instance of this_kw.P> (,int x (1))` se `x` e' gia' materializzato)
+- **THEN** stampa la stessa riga che stampa `? p` per quell'istanza, `<instance of this_kw.P>`
 
 ### Requirement: this.nome accede ai membri dell'istanza
 `this.nome` e `this.nome := valore` in un metodo SHALL leggere e assegnare il membro
@@ -49,7 +49,7 @@ il metodo sull'istanza.
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` `class P` dichiara `var int x := 0` e un suo metodo esegue `this.x := "a"`
-- **THEN** l'esecuzione fallisce con `x: il valore a non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `x: value a is not compatible with type int`
 
 #### Scenario: membro assente
 - **WHEN** un metodo di `class P`, che non ha `k`, esegue `? this.k`
@@ -83,12 +83,12 @@ scrittura e chiamata).
 
 ### Requirement: this nel corpo di una classe e' un errore di compilazione
 Nel corpo di una classe, fuori da un metodo (inizializzatori dei campi, comandi del corpo),
-`this` SHALL essere rifiutato dal compilatore con un messaggio su stderr che indica la riga,
-e SHALL contare come errore nel codice d'uscita.
+`this` SHALL essere rifiutato dal compilatore con un messaggio su stderr che indica riga e colonna
+di `this`, e SHALL contare come errore nel codice d'uscita.
 
 #### Scenario: inizializzatore di un campo
 - **WHEN** si compila `class C` con `var any me := this`
-- **THEN** il compilatore scrive su stderr `this fuori da un metodo nel corpo di una classe at line N!` (con il prefisso del sorgente) ed esce con un codice diverso da 0
+- **THEN** il compilatore scrive su stderr `<sorgente>:<riga>:<colonna>: this outside a method in a class body` ed esce con un codice diverso da 0
 
 ### Requirement: nei predicati with dei tipi this resta il valore controllato
 Dentro il predicato `with` di un tipo (`type T with ...`, `var T with ... nome`), `this` SHALL
@@ -117,7 +117,7 @@ essere il destinatario di un assegnamento nudo: questi usi SHALL essere errori d
 
 #### Scenario: dichiarazione rifiutata
 - **WHEN** si compila `var int this := 1`
-- **THEN** il compilatore segnala `syntax error at line N!` ed esce con un codice diverso da 0
+- **THEN** il compilatore segnala `syntax error: unexpected reserved word 'this'` ed esce con un codice diverso da 0
 
 #### Scenario: assegnamento nudo rifiutato
 - **WHEN** un metodo contiene `this := nil`

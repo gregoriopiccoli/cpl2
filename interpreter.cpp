@@ -6,13 +6,10 @@ DA FARE:
   chiamata di metodo della classe base
   ridefinizione obbligatoria di metodi ereditati da due classi diverse
   separare prg e interp, fare due oggetti GCed
-  tipi definiti dall'utente
-  operazioni negli array
   check di tipo profondo nella is per proc/func
   check di tipo in assegnazione ad array e dizionari  
   come fare ! nel tipo or?
   trovare il modo di fare test su errori di compilazione
-  la print() di func/proc/class devono mettere il nome del modulo
   fare l'import di modulo del tipo a.b.c
   provare computed goto -- FATTO almeno in parte ed è più veloce! Ho dovuto anche cambiare la getIntValue dei pcode per evitare una chiamata virtuale
   GC parallelo?
@@ -23,6 +20,9 @@ DA FARE:
   Float e operazioni miste tra int e float
    
 FATTO:
+  la print() di func/proc/class devono mettere il nome del modulo
+  tipi definiti dall'utente
+  operazioni negli array
   ridefinizione di metodi (override)
   fatta la gestione corretta del modulo in cui viene eseguito un metodo
   fatta la cache di Int, frame di Funzioni, frame di Procedure: guadagnato il 20%! 
@@ -44,20 +44,33 @@ FATTO:
 #include <fstream>
 #include <string>
 #include <cstring>
+#include <cerrno>
+#include <climits>
 #include <vector>
 #include <cassert>
 #include <charconv>
+#include <optional>
+#include <chrono>
+#include <ctime>
 #include "ankler/unordered_dense.h"
 
 using namespace std;
 
 static int gcOpzione=0;
 static int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
+static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro .pcd prima di caricarli
 
 #include "gc.h"
 using namespace gc;
 
 #include "cli.c"
+#include "jit.cpp"
+#ifdef _WIN32
+#include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
+#else
+#include <unistd.h>             // isatty, unlink, rmdir, _exit
+#endif
+#include <csignal>              // Ctrl-C nella sessione interattiva
 
 // --- gestione della lista delle stringhe che fanno da identificatori, vengono poste in una lista e viene assegnato un numero progressivo
 
@@ -81,6 +94,28 @@ public:
 // --- il singleton che gestisce la lista degli identificatori
 StringIntern theStringIntern;
 
+// il nome come e' scritto nel sorgente, per i messaggi: una variabile di blocco ha il nome nascosto
+// "x.<n>" (change scope-di-blocco), da cui si toglie il suffisso di sole cifre (old.x resta old.x)
+string nomeVisibile(int intern){
+  string s=theStringIntern.get(intern);
+  size_t p=s.find_last_of('.');
+  if (p==string::npos || p+1==s.size()) return s;
+  for(size_t i=p+1;i<s.size();i++) if (s[i]<'0' || s[i]>'9') return s;
+  return s.substr(0,p);
+}
+
+// un nome dichiarato due volte nello stesso contesto: fuori linea, perche' dichiaraSlot sta sul
+// percorso delle chiamate e la costruzione del messaggio non deve toccarne l'inlining
+[[noreturn]] __attribute__((noinline,cold)) void erroreGiaDichiarato(int intern){
+  throw out_of_range(nomeVisibile(intern)+": name already in context");
+}
+
+// assegnazione a una costante (change variabili-const): solo dai percorsi per nome e da STOREX,
+// fuori linea come erroreGiaDichiarato
+[[noreturn]] __attribute__((noinline,cold)) void erroreCostante(int intern){
+  throw domain_error(nomeVisibile(intern)+": a constant cannot be assigned");
+}
+
 // --- il pcode
 
 #include "pcodes.h"
@@ -89,6 +124,12 @@ StringIntern theStringIntern;
 class interp;
 class obj;
 class classObj;
+class instanceObj;
+class templateObj;
+// l'interprete che sta girando: serve al check di tipo per valutare il predicato di un tipo
+// con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
+// vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
+static interp* interpCorrente=nullptr;
 
 #include "pcodeinterp.h"
 #include "cplobject.h"
@@ -107,17 +148,37 @@ pcode* makePCode(int c,const char* s){
 	case P_IDIV:return new pcodeIDiv();
 	case P_EQ:return new pcodeEq();
 	case P_LT:return new pcodeLt();
+	case P_LT_LT:return new pcodeCatena(P_LT_LT,true,true);
+	case P_LE_LT:return new pcodeCatena(P_LE_LT,false,true);
+	case P_LT_LE:return new pcodeCatena(P_LT_LE,true,false);
+	case P_LE_LE:return new pcodeCatena(P_LE_LE,false,false);
+	case P_ASSERT:return new pcodeAssert(atoi(s));
+	case P_PRE:return new pcodeAssert(atoi(s),P_PRE);
+	case P_POST:return new pcodeAssert(atoi(s),P_POST);
+	case P_ASSUME:return new pcodeAssert(atoi(s),P_ASSUME);
+	case P_LOAD_RESULT:return new pcodeLoadResult();
+	case P_TRY:return new pcodeTry(s);
+	case P_ENDTRY:return new pcodeEndTry(atoi(s),P_ENDTRY);
+	case P_CATCH:return new pcodeCatch(s);
+	case P_ENDCATCH:return new pcodeEndTry(atoi(s),P_ENDCATCH);
+	case P_FINALLY:return new pcodeFinally();
+	case P_ENDFINALLY:return new pcodeEndFinally();
+	case P_RAISE:return new pcodeRaise(atoi(s));
 	case P_LE:return new pcodeLe();
 	case P_GE:return new pcodeGe();
 	case P_GT:return new pcodeGt();
 	case P_NE:return new pcodeNe();
 	case P_POP:return new pcodePop();
-	case P_INT_CONST:return new pcodeIntConst(atoi(s));
+	case P_INT_CONST:return new pcodeIntConst(strtoll(s,nullptr,10));   // a 64 bit (interi-64-bit)
 	case P_STR_CONST:return new pcodeStrConst(s);
 	case P_FLOAT_CONST:return new pcodeFloatConst(s);
+	case P_DATE_CONST:return new pcodeDateConst(s);
+	case P_TIME_CONST:return new pcodeTimeConst(s);
+	case P_DATETIME_CONST:return new pcodeDateTimeConst(s);
 	case P_IMPORTID:return new pcodeImportId(s);
 	case P_IMPORTIDX:return new pcodeImportIdx(s);
 	case P_IMPORT:return new pcodeImport(atoi(s));
+	case P_FROM:return new pcodeFrom(atoi(s));
 	case P_NIL:return new pcodeNil();
 	case P_TRUE:return new pcodeTrue();
 	case P_FALSE:return new pcodeFalse();
@@ -126,6 +187,9 @@ pcode* makePCode(int c,const char* s){
 	case P_TUPLE:return new pcodeTuple(atoi(s));
 	case P_VAR:return new pcodeVar(s);
 	case P_VAR_STORE:return new pcodeVarStore(s);
+	case P_BLOCK_VAR:return new pcodeBlockVar(s);
+	case P_BLOCK_VAR_STORE:return new pcodeBlockVarStore(s);
+	case P_CONST:return new pcodeConst(s);
 	case P_LOAD:return new pcodeLoad(s);
 	case P_LOAD_LOCAL:return new pcodeLoadLocal(s);
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
@@ -138,10 +202,18 @@ pcode* makePCode(int c,const char* s){
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
-	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_RIBALTA) return new pcodeCallRibalta(v);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_RIBALTA:return new pcodeRibalta();
 	case P_NAMEDPARM:return new pcodeNamedParm(s);
 	case P_PARM:return new pcodeParm(s);
 	case P_PARM_DEFAULT:return new pcodeParmDefault(s);
+	case P_PARM_VA:return new pcodeParmVA(s);
+	case P_PARM_REF:return new pcodeParmRef(s);
+	case P_PARM_REF_DEFAULT:return new pcodeParmRefDefault(s);
+	case P_LOADREF:return new pcodeLoadRef(s);
+	case P_LOAD_REF_LOCAL:return new pcodeLoadRefLocal(s);
+	case P_STORE_REF_LOCAL:return new pcodeStoreRefLocal(s);
+	case P_PARM_VD:return new pcodeParmVD(s);
 	case P_ENDPARM:return new pcodeEndParm();
 	case P_ENDPARM_DEFAULT:return new pcodeEndParmDefault();
 	case P_PROC:return new pcodeProc(s);
@@ -154,10 +226,20 @@ pcode* makePCode(int c,const char* s){
 	case P_ENDCLASS: return new pcodeEndClass();
 	case P_CLASSUSE: return new pcodeClassUse(s);
 	case P_THISMODULE: return new pcodeThisModule();
+	case P_NOMI: return new pcodeNomi();
+	case P_BUILTIN_MOD: return new pcodeBuiltinMod();
 	case P_THIS: return new pcodeThis();
+	case P_LOAD_INHERITED: if (strchr(s,' ')==nullptr) return new pcodeNotImpl(c,s);  // p-code vecchio: senza operando
+	  return new pcodeLoadInherited(s);
+	case P_GENERIC_CLASS: return new pcodeGenericClass(s);
+	case P_GENERIC_FUNC:return new pcodeGenericFunc(s);
+	case P_GENERIC_INST: return new pcodeGenericInst(atoi(s));
+	case P_LOAD_PARTIPO: return new pcodeLoadPartipo(s);
 	case P_ENUM: return new pcodeEnum(s);
+	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
+	case P_CASE_TYPE:return new pcodeCaseType(atoi(s));
 	case P_FOR_TO:return new pcodeForTo(s);
 	case P_FOR_DOWNTO:return new pcodeForDownto(s);
 	case P_FOR_TEST:return new pcodeForTest(atoi(s));
@@ -174,10 +256,17 @@ pcode* makePCode(int c,const char* s){
 	case P_PCODEEND:return new pcodePCodeEnd(atoi(s));
 	case P_ANY_TYPE:return new pcodeAnyType();
 	case P_NOT_TYPE:return new pcodeNotType();
+	case P_WITH_TYPE:return new pcodeWithType();
+	case P_ENDWITH:return new pcodeEndWith();
+	case P_BEGIN:return new pcodeBegin(s);
+	case P_ENDBEGIN:return new pcodeEndBegin();
 	case P_IS:return new pcodeIs();
 	case P_INT_TYPE:return new pcodeIntType();
 	case P_BOOL_TYPE:return new pcodeBoolType();
 	case P_FLOAT_TYPE:return new pcodeFloatType();
+	case P_DATE_TYPE:return new pcodeDateType();
+	case P_DATETIME_TYPE:return new pcodeDateTimeType();
+	case P_TIME_TYPE:return new pcodeTimeType();
 	case P_STR_TYPE:return new pcodeStrType();
 	case P_ARRAY_TYPE:return new pcodeArrayType();
 	case P_DICT_TYPE:return new pcodeDictType();
@@ -185,6 +274,7 @@ pcode* makePCode(int c,const char* s){
 	case P_OR_TYPE:return new pcodeOrType(atoi(s));
 	case P_PROC_TYPE:return new pcodeProcType(atoi(s));
 	case P_FUNC_TYPE:return new pcodeFuncType(atoi(s));
+	case P_PARMNAME:return new pcodeParmName(s);
 	case P_LINE:return new pcodeLine(atoi(s));
 	case P_STORE_RESULT:return new pcodeStoreResult();
 	case P_TODO:return new pcodeToDo(s);
@@ -201,50 +291,137 @@ public:
   virtual string print() const override {return "<named parm "+theStringIntern.get(nome)+">";}
 };
 
-pcodeIntConst::pcodeIntConst(int v):ipcode(v),theValue{new intObj(v)}{code=P_INT_CONST;}
+// marcatore di un argomento x!: sta sullo stack solo tra RIBALTA e la CALL, che lo espande
+class ribaltaObj: public obj {
+public:
+  obj* valore;
+  explicit ribaltaObj(obj* v):valore{v}{}
+  virtual void trace(Tracer& t) override {t(valore);}
+  virtual string print() const override {return "<spread "+valore->print()+">";}
+};
+
+// l'operando int del pcode serve solo alla traccia: il valore e' theValue, a 64 bit
+// l'operando di INT_CONST: un intero decimale con segno che sta in 64 bit, e nient'altro
+static bool intConstValida(const char* s){
+  errno=0;
+  char* fine=nullptr;
+  strtoll(s,&fine,10);
+  return errno==0 && fine!=s && *fine=='\0';
+}
+
+pcodeIntConst::pcodeIntConst(int64_t v):ipcode((int)v),theValue{nuovoInt(v)}{code=P_INT_CONST;}
 
 pcodeNamedParm::pcodeNamedParm(const string& v):interningpcode(v),theValue{new nomeParmObj(value)}{code=P_NAMEDPARM;}
 
 pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{code=P_STR_CONST;}
 
-// --- i tipi di base
+// --- il modello dei tipi
 
-class intType: public obj {
-public:
-    virtual string print() const override {return "int";}
+// Un tipo e' un oggetto (obj) che implementa anche l'interfaccia tipo: obj::comeTipo() la
+// restituisce, e cosi' un tipo si riconosce senza dynamic_cast. L'interfaccia non deriva da obj,
+// cosi' anche una classe (classObj, un contextObj) puo' essere un tipo senza ereditare obj due
+// volte. Le regole vivono nei tipi; sopra di loro due funzioni libere (definite dopo tutti i tipi):
+//   staIn(T,v,c)    il valore v appartiene al tipo T (assegnazione o is, secondo c)
+//   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
+// any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
+
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,
+                       SEGNAPOSTO};   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
+
+// la modalita' di una verifica di appartenenza
+struct verifica {
+  bool regolaIs=false;                         // false: regole dell'assegnazione; true: regole di is
+  interp* intp=nullptr;                        // esegue i predicati dei with; nullptr = sonda, solo il tipo base
+  vector<pair<const obj*,const obj*>> visita;  // coppie valore/tipo in corso: le strutture cicliche
+  // il nil davanti a un tipo "foglia" (base, contenitore, enum, firma, classe): l'assegnazione
+  // lo accetta (senza !), is no (nil appartiene solo ad any)
+  bool nilFoglia() const {return !regolaIs;}
 };
 
-class strType: public obj {
+class tipo {
 public:
-    virtual string print() const override {return "str";}
+  virtual genereTipo genere() const=0;
+  // il tipo ammette nil? int si', int! no, un'unione se lo ammette un'alternativa
+  virtual bool ammetteNil() const {return true;}
+  // il valore v (anche nil) appartiene al tipo, secondo le regole di c
+  virtual bool contieneValore(const obj* v,verifica& c) const=0;
+  // s <= this: la chiama sottotipo() dopo i casi generali (any, unioni, not, with)
+  virtual bool accettaSottotipo(const obj* s) const=0;
 };
 
-class boolType: public obj {
+bool staIn(const obj* T,const obj* v,verifica& c);
+bool sottotipo(const obj* S,const obj* T);
+
+// --- i tipi di base: un oggetto per tipo (theIntType ...), il valore risponde con tipoDi()
+
+class baseType: public obj, public tipo {
+  const char* nome;
 public:
-    virtual string print() const override {return "bool";}
+  explicit baseType(const char* n):nome{n}{}
+  virtual string print() const override {return nome;}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::BASE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	return v->tipoDi()==this;
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {return s==this;}
 };
 
-class floatType: public obj {
-public:
-    virtual string print() const override {return "float";}
-};
-
-lockgc_ptr<obj> theIntType{new intType()};
-lockgc_ptr<obj> theStrType{new strType()};
-lockgc_ptr<obj> theBoolType{new boolType()};
-lockgc_ptr<obj> theFloatType{new floatType()};
+lockgc_ptr<obj> theIntType{new baseType("int")};
+lockgc_ptr<obj> theStrType{new baseType("str")};
+lockgc_ptr<obj> theBoolType{new baseType("bool")};
+lockgc_ptr<obj> theFloatType{new baseType("float")};
+lockgc_ptr<obj> theDateType{new baseType("date")};
+lockgc_ptr<obj> theDateTimeType{new baseType("datetime")};
+lockgc_ptr<obj> theClockTimeType{new baseType("clocktime")};
 lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi: adattaTipo lo usa per chiedere se il tipo accetta un float
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
-const obj* intObj::getBaseType() const {return theIntType;}
+lockgc_ptr<obj> theErrorType{new baseType("error")};
 
-const obj* boolObj::getBaseType() const {return theBoolType;}
+// un'eccezione in volo o presa: il valore lanciato (nullptr per un errore a runtime), il messaggio
+// e dove e' nata. print() e' il messaggio; i metodi sono in NATIVE_METHODS(error)
+class erroreObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "error";}   // v.Dict: i suoi metodi built-in
+  obj* valore;
+  string messaggio,modulo;
+  int riga;
+  erroreObj(obj* v,const string& m,const string& mod,int r):valore{v},messaggio{m},modulo{mod},riga{r}{}
+  virtual void trace(Tracer& t) override {if (valore) t(valore);}
+  virtual string print() const override {return messaggio;}
+  virtual const obj* tipoDi() const override {return theErrorType;}
+  virtual obj* load(int intern) override;
+  virtual void store(int,obj*) override {throw domain_error("error: methods cannot be assigned");}
+  // il valore che vede un catch con un tipo diverso da error: quello lanciato, o l'error stesso
+  obj* valoreCatch() {return valore!=nullptr?valore:this;}
+};
 
-const obj* floatObj::getBaseType() const {return theFloatType;}
+// l'eccezione C++ che porta un error: il lock lo tiene vivo mentre vola
+struct eccezioneCpl: public std::exception {
+  lockgc_ptr<erroreObj> errore;
+  explicit eccezioneCpl(erroreObj* e):errore{e}{}
+  virtual const char* what() const noexcept override {return errore->messaggio.c_str();}
+};
+
+const obj* intObj::tipoDi() const {return theIntType;}
+
+const obj* boolObj::tipoDi() const {return theBoolType;}
+
+const obj* floatObj::tipoDi() const {return theFloatType;}
+
+const obj* dateObj::tipoDi() const {return theDateType;}
+
+const obj* datetimeObj::tipoDi() const {return theDateTimeType;}
+
+const obj* clocktimeObj::tipoDi() const {return theClockTimeType;}
+
+const obj* strObj::tipoDi() const {return theStrType;}
 
 // un float resta com'e', un int viene promosso a double, il resto e' un errore
 double floatObj::check_num(const obj* o,const char* msg) const {
-  const obj* t=o->getBaseType();
+  const obj* t=o->tipoDi();
   if (t==theFloatType) return static_cast<const floatObj*>(o)->value;
   if (t==theIntType) return (double)static_cast<const intObj*>(o)->value;
   throw domain_error(msg);
@@ -253,43 +430,120 @@ double floatObj::check_num(const obj* o,const char* msg) const {
 // l'operando e' il testo della costante come lo scrive il lexer (cifre.cifre, senza _)
 pcodeFloatConst::pcodeFloatConst(const string& v):spcode(v),theValue{new floatObj(strtod(v.c_str(),nullptr))}{code=P_FLOAT_CONST;}
 
+static bool dateValidaYmd(int y,int m,int d){
+  if (m<1 || m>12) return false;
+  int mdays;
+  if (m==2){
+    int leap=(y%4==0 && (y%100!=0 || y%400==0));
+    mdays=leap?29:28;
+  } else if (m==4 || m==6 || m==9 || m==11) mdays=30;
+  else mdays=31;
+  return d>=1 && d<=mdays;
+}
+
+static bool parseDateConst(const string& v,int& y,int& m,int& d){
+  if (v.size()!=8) return false;
+  for(char c:v) if (c<'0' || c>'9') return false;
+  y=(v[0]-'0')*1000+(v[1]-'0')*100+(v[2]-'0')*10+(v[3]-'0');
+  m=(v[4]-'0')*10+(v[5]-'0');
+  d=(v[6]-'0')*10+(v[7]-'0');
+  return dateValidaYmd(y,m,d);
+}
+
+pcodeDateConst::pcodeDateConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_DATE_CONST;
+  int y,m,d;
+  if (!parseDateConst(v,y,m,d)) throw domain_error("invalid date: #"+v);
+  theValue=new dateObj(y,m,d);
+}
+
+// l'ora canonica HHMMSSmmm (nove cifre) in millisecondi dalla mezzanotte; -1 se non e' valida
+static int parseTimeConst(const string& v){
+  if (v.size()!=9) return -1;
+  for(char c:v) if (c<'0' || c>'9') return -1;
+  int h=(v[0]-'0')*10+(v[1]-'0'), m=(v[2]-'0')*10+(v[3]-'0'), s=(v[4]-'0')*10+(v[5]-'0');
+  int ms=(v[6]-'0')*100+(v[7]-'0')*10+(v[8]-'0');
+  if (h>23 || m>59 || s>59) return -1;
+  return ((h*60+m)*60+s)*1000+ms;
+}
+
+// i letterali canonici del compilatore si validano di nuovo al caricamento: un .pcd scritto a
+// mano sbagliato fallisce qui, come DATE_CONST
+pcodeTimeConst::pcodeTimeConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_TIME_CONST;
+  int ms=parseTimeConst(v);
+  if (ms<0) throw domain_error("invalid time: #"+v);
+  theValue=new clocktimeObj(ms);
+}
+
+pcodeDateTimeConst::pcodeDateTimeConst(const string& v):spcode(v),theValue{nullptr}{
+  code=P_DATETIME_CONST;
+  int y,m,d;
+  int ms=v.size()==17?parseTimeConst(v.substr(8)):-1;
+  if (ms<0 || !parseDateConst(v.substr(0,8),y,m,d)) throw domain_error("invalid date and time: #"+v);
+  theValue=new datetimeObj(giorniDaCivile(y,m,d)*86400000LL+ms);
+}
+
 const intObj* intObj::check_int(const obj* o,const char* msg) const {
-  if (o->getBaseType()!=theIntType) throw domain_error(msg);
+  if (o->tipoDi()!=theIntType) throw domain_error(msg);
   return static_cast<const intObj*>(o);
 }
 
-bool intObj::is_int(const obj* o) const {return o->getBaseType()==theIntType;}
+bool intObj::is_int(const obj* o) const {return o->tipoDi()==theIntType;}
 
 double intObj::to_float(const obj* o,const char* msg) const {
-  if (o->getBaseType()!=theFloatType) throw domain_error(msg);
+  if (o->tipoDi()!=theFloatType) throw domain_error(msg);
   return static_cast<const floatObj*>(o)->value;
 }
 
 // --- i tipi composti
 
-class arrayType : public obj {
+// la stampa di un tipo dentro un tipo composto o una firma: il tipo any (?) e' theNil a runtime,
+// quindi stamperebbe nil; qui si sa che e' un tipo e si scrive any. Il valore nil resta nil.
+inline string stampaTipo(const obj* t){
+  return t==(const obj*)theNil.get()?"any":t->print();
+}
+
+class arrayType : public obj, public tipo {
 	obj* atype;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::ARRAY;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     virtual void trace(Tracer& t) override {t(atype);}
     //
     arrayType(obj* t){atype=t;};
     const obj* elem() const {return atype;}                    // il tipo degli elementi, per is
-    virtual string print() const override {string r="array["+atype->print()+"]";return r;}	
+    virtual void call(int cnt,interp& i) override;             // array[int](1,2): un array gia' marcato
+    virtual string print() const override {string r="array["+stampaTipo(atype)+"]";return r;}	
 };
 
-class dictType : public obj {
+class dictType : public obj, public tipo {
 	obj* dtype;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::DICT;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     virtual void trace(Tracer& t) override {t(dtype);}
     //
     dictType(obj* t){dtype=t;};
     const obj* elem() const {return dtype;}                    // il tipo dei valori, per is
-    virtual string print() const override {string r="array["+dtype->print()+"]";return r;}	
+    virtual void call(int cnt,interp& i) override;             // dict[int]("a",1): un dict gia' marcato
+    virtual string print() const override {string r="dict["+stampaTipo(dtype)+"]";return r;}	
 };
 
-class tupleType : public obj {
+class tupleType : public obj, public tipo {
     vector<obj*> types;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::TUPLA;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+
     tupleType(){}
     //
     virtual void trace(Tracer& t) override {for(const auto& o:types) t(o);}
@@ -299,15 +553,21 @@ public:
     virtual string print() const override {
 		string r="tuple[";
 		int p=1;
-		for(obj* t:types) {r+=(p==1?"":",")+t->print();p=0;}
+		for(obj* t:types) {r+=(p==1?"":",")+stampaTipo(t);p=0;}
 		r+="]";
 		return r;
 	  }
 };
 
-class orType : public obj {
+class orType : public obj, public tipo {
     vector<obj*> altTypes;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::UNIONE;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override;
+
     orType(){}
     //
     virtual void trace(Tracer& t) override {for(const auto& o:altTypes) t(o);}
@@ -317,87 +577,175 @@ public:
     virtual string print() const override {
 		string r="";
 		int p=1;
-		for(obj* t:altTypes) {r+=(p==1?"":"|")+t->print();p=0;}
+		for(obj* t:altTypes) {r+=(p==1?"":"|")+stampaTipo(t);p=0;}
 		return r;
 	  }
 };
 
 // il tipo marcato con NOT nella dichiarazione: rifiuta il valore nil. Il tipo base
 // resta avvolto dentro, cosi' le regole di compatibilita' si applicano igualmente
-class notType : public obj {
+class notType : public obj, public tipo {
 	obj* ty;
 public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::NOT;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override {return false;}
+
     //
     virtual void trace(Tracer& t) override {t(ty);}
     //
     explicit notType(obj* bt){ty=bt;}
     obj* inter() const {return ty;}                            // il tipo base avvolto dal NOT
-    virtual string print() const override {return "not "+ty->print();}
+    virtual string print() const override;                    // T!, dopo withType
 };
 
-class procType : public obj {
-    vector<obj*> prmTypes;
+// un tipo con with: il tipo base (gia' eventualmente notType) e l'intervallo di p-code del
+// predicato nel programma che lo contiene. Il predicato non viene eseguito alla definizione:
+// lo valuta tipoCompatibile/tipoIs quando serve, in una run() annidata, con this legato al
+// valore controllato. prg/modulo non sono figli GC (i moduli restano vivi per il processo).
+class withType : public obj, public tipo {
+	obj* base;
+	int start,end;
+	pcodeProgram* prg;
+	contextObj* modulo;
 public:
-    procType(){}
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::WITH;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual bool ammetteNil() const override;
+
+    virtual void trace(Tracer& t) override {t(base);}
     //
-    virtual void trace(Tracer& t) override {for(const auto& o:prmTypes) t(o);}
-    //
-    virtual void addPrmType(obj* t){prmTypes.push_back(t);}
-    virtual string print() const override {
-		string r="(";
-		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+t->print();p=0;}
-		r+=")";
-		return r;
-	  }
+    withType(obj* b,int s,int e,pcodeProgram* p,contextObj* m):base{b},start{s},end{e},prg{p},modulo{m}{}
+    obj* tipoBase() const {return base;}
+    virtual string print() const override {return stampaTipo(base)+" with(...)";}
+    // definita dopo la classe interp: esegue il predicato e dice se il valore lo passa
+    bool valuta(interp& i,const obj* valore) const;
 };
-	
-class funcType : public obj {
-    vector<obj*> prmTypes;
-    obj* retType;
+
+// un tipo che rifiuta nil si stampa come si scrive: int!, array[str!]. Con un predicato il ! va
+// sul tipo base (int! with(...)), non dopo il predicato.
+string notType::print() const {
+  const tipo* t=ty->comeTipo();
+  if (t!=nullptr && t->genere()==genereTipo::WITH) return stampaTipo(static_cast<const withType*>(ty)->tipoBase())+"! with(...)";
+  return stampaTipo(ty)+"!";
+}
+
+// La firma di una proc o di una func, che e' anche il tipo funzione che la descrive: (int, str)
+// per una proc, (int: int x) per una func. La stessa classe serve ai tipi scritti nel sorgente e
+// ai valori (tipoDi di proc/func, metodi legati, built-in): una funzione si sostituisce a un tipo
+// funzione se la sua firma ne e' sottotipo (accettaSottotipo). I default contano per l'arita',
+// un nome (-1 se assente) vincola il nome del parametro in quella posizione.
+struct parametroFirma {
+  int nome;                                    // internato, -1 = senza nome
+  obj* tipo;
+  bool haDefault;
+  char variadico;                              // 0 regolare, '.' per 'T ...', '*' per 'T*' (tipo = T)
+  bool perRif;                                 // T@: per referenza (tipo invariante nel sottotipo)
+};
+
+class firmaType : public obj, public tipo {
+    bool func;                                 // func o proc
+    vector<parametroFirma> parametri;
+    obj* risultato;                            // solo per una func
+    bool stampaNomi=true;                      // false per la firma di un valore: si stampa come prima, senza nomi
 public:
-    funcType(){}
+    explicit firmaType(bool f,obj* r=nullptr):func{f},risultato{r}{}
+    void nascondiNomi(){stampaNomi=false;}
     //
-    virtual void trace(Tracer& t) override {t(retType);for(const auto& o:prmTypes) t(o);}
+    virtual void trace(Tracer& t) override {if (risultato!=nullptr) t(risultato);for(auto& p:parametri) t(p.tipo);}
     //
-    virtual void addPrmType(obj* t){prmTypes.push_back(t);}
-    virtual void setRetType(obj* t){retType=t;}
+    void aggiungi(int nome,obj* tipo,bool haDefault,char variadico=0,bool perRif=false){parametri.push_back({nome,tipo,haDefault,variadico,perRif});}
+    const vector<parametroFirma>& elenco() const {return parametri;}   // per l'inferenza dei generici
+    obj* risultatoFirma() const {return risultato;}
     virtual string print() const override {
-		string r="("+retType->print()+":";
-		int p=1;
-		for(obj* t:prmTypes) {r+=(p==1?"":", ")+t->print();p=0;}
-		r+=")";
-		return r;
+		string r=func?"("+stampaTipo(risultato)+":":"(";
+		for(size_t i=0;i<parametri.size();i++) {
+		  r+=(i==0?"":", ")+stampaTipo(parametri[i].tipo);
+		  if (parametri[i].perRif) r+="@";
+		  if (stampaNomi && parametri[i].nome>=0) r+=" "+theStringIntern.get(parametri[i].nome);
+		  if (parametri[i].variadico=='.') r+=" ...";
+		  else if (parametri[i].variadico=='*') r+="*";
+		}
+		return r+")";
 	  }
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::FIRMA;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
 };
+
+// il nome di un parametro in un tipo funzione ((int: int x)): PARMNAME avvolge il tipo in cima
+// allo stack e PROC_TYPE/FUNC_TYPE lo consumano (TUPLE_TYPE ignora il nome). Non e' mai un valore
+class parametroNominato : public obj {
+public:
+    int nome;
+    obj* tipo;
+    parametroNominato(int n,obj* t):nome{n},tipo{t}{}
+    virtual void trace(Tracer& t) override {t(tipo);}
+    virtual string print() const override {return "<parameter "+stampaTipo(tipo)+" "+theStringIntern.get(nome)+">";}
+};
+
+// i tipi dei valori che non hanno un tipo proprio: tipoDi() li restituisce perche' chi controlla
+// sappia di che genere e' il valore (array, dict, tupla) senza dynamic_cast.
+// Il genere e' quello dell'oggetto tipo; gli elementi e la firma si guardano nel valore.
+lockgc_ptr<obj> theArrayAperto{new arrayType(theNil.get())};   // un array senza tipo: array[any]
+lockgc_ptr<obj> theDictAperto{new dictType(theNil.get())};     // un dict senza tipo: dict[any]
+lockgc_ptr<obj> theTuplaValore{new tupleType()};               // una tupla: il tipo e' posizione per posizione
 
 // --- gli array, le tuple e i dizionari
 
+// l'indice di a[i] per array e tuple: da 0 al numero di elementi meno uno, altrimenti errore a
+// runtime (prima si leggeva o scriveva fuori dal vettore: crash o memoria corrotta)
+inline size_t indiceValido(const vector<obj*>& a,int64_t i,const char* chi){
+  if (i<0 || (size_t)i>=a.size())
+	throw domain_error(string(chi)+": index "+to_string(i)+" out of range");
+  return (size_t)i;
+}
+
+// Un array porta il tipo dei suoi elementi (typed-containers): aperto (marchio nullptr, tipo
+// array[any]) finche' un'assegnazione a uno slot array[E] non lo marca, poi marcato per sempre con
+// l'arrayType dello slot. Le scritture (a[i]:=, Append, Insert, COMPR_APPEND) passano da
+// elemento(), che su un array marcato promuove e controlla il valore contro E.
 class arrayObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "array";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
+	obj* marchio=nullptr;
 public:
   arrayObj(){}
   explicit arrayObj(const int& sz){resize(sz);}
   //
-  virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);}
+  virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);if (marchio!=nullptr) t(marchio);}
+  virtual const obj* tipoDi() const override {return marchio!=nullptr?marchio:theArrayAperto.get();}
+  void marca(obj* t){marchio=t;}
+  obj* elemento(obj* v);                       // il valore da scrivere, adattato e controllato (definita dopo)
   //
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr) 
-	      return a[pos->value];
+	      return a[indiceValido(a,pos->value,"array")];
 	    throw domain_error("slicing an array with a non integer index");
 	  };
+  // la scrittura non allunga: un indice oltre la fine e' un errore come in lettura (c'e' Append)
   virtual void storeslice(obj* idx,obj* value) override {
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[pos->value]=value;
+		  size_t i=indiceValido(a,pos->value,"array");
+		  a[i]=elemento(value);
 		} else {
 	      throw domain_error("storing in an array with a non integer index");
 	    }
 	  };
-  virtual obj* append(obj* v){a.push_back(v);return v;};
+  // i metodi del tipo array (NATIVE_METHODS(array)): load da' il metodo legato
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
+  virtual obj* append(obj* v){v=elemento(v);a.push_back(v);return v;};
   virtual obj* remove(int pos){obj* v=a[pos];a.erase(a.begin()+pos);return v;};
-  virtual obj* insert(int pos,obj* v){a.insert(a.begin()+pos,v);return v;};
+  virtual obj* insert(int pos,obj* v){v=elemento(v);a.insert(a.begin()+pos,v);return v;};
   virtual int len(){return a.size();};
   virtual string print() const override;
   //
@@ -422,27 +770,33 @@ string arrayObj::print() const {
 }
 
 class tupleObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "tuple";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
 public:
   explicit tupleObj(const int& sz){a.resize(sz);}
   //
   virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);}
+  virtual const obj* tipoDi() const override {return theTuplaValore;}
   //
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr)
-	      return a[pos->value];
+	      return a[indiceValido(a,pos->value,"tuple")];
 	    throw domain_error("slicing a tuple with a non integer index");
 	  };
   virtual void storeslice(obj* idx,obj* value) override {
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[pos->value]=value;
+		  a[indiceValido(a,pos->value,"tuple")]=value;
 		} else {
 	      throw domain_error("storing in a tuple with a non integer index");
 	    }
 	  };
   void setelem(int idx,obj* value){a[idx]=value;}
+  // i metodi del tipo tuple (NATIVE_METHODS(tuple))
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   int size() const {return a.size();}
   obj* elem(int idx) const {return a[idx];}
   const vector<obj*>& elementi() const {return a;}           // gli elementi in sola lettura, per is
@@ -462,11 +816,20 @@ string tupleObj::print() const {
   return res;
 }
 
+// Un dict porta il tipo dei suoi valori, come un array (aperto o marcato): d[k]:= e COMPR_APPEND
+// passano da elemento(). Le chiavi restano stringhe senza tipo.
 class dictObj : public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "dict";}   // v.Dict: i suoi metodi built-in
   ankerl::unordered_dense::map<string,obj*> map;
+  obj* marchio=nullptr;
 public:
   //
-  virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);}
+  virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);if (marchio!=nullptr) t(marchio);}
+  virtual const obj* tipoDi() const override {return marchio!=nullptr?marchio:theDictAperto.get();}
+  void marca(obj* t){marchio=t;}
+  obj* elemento(obj* v);                       // il valore da scrivere, adattato e controllato (definita dopo)
+  ankerl::unordered_dense::map<string,obj*>& valori(){return map;}   // per la marcatura
   //
   virtual obj* slice(const obj* idx) override {
 	 string key=idx->print();
@@ -478,7 +841,7 @@ public:
   };
   virtual void storeslice(obj* idx, obj* value) override {
 	 string key=idx->print(); 
-	 map[key]=value;
+	 map[key]=elemento(value);
   };
   virtual string print() const override;
   //
@@ -487,6 +850,12 @@ public:
   // per il for each: le chiavi nell'ordine (non specificato) della hash map, e la ricerca che non inserisce
   void chiavi(vector<string>& k) const {k.reserve(map.size());for(const auto& [key,o]:map) k.push_back(key);}
   obj* trova(const string& key) const {auto ff=map.find(key);return ff==map.end()?nullptr:ff->second;}
+  // per i metodi di dict
+  size_t len() const {return map.size();}
+  bool cancella(const string& key){return map.erase(key)>0;}
+  void svuota(){map.clear();}
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
   const ankerl::unordered_dense::map<string,obj*>& elementi() const {return map;} // chiavi e valori in sola lettura, per is
 };
 
@@ -521,12 +890,16 @@ public:
 // l'enum e' il tipo e il contenitore dei suoi valori: alfa.a1 e' un LOADX sull'enum. I valori
 // sono creati una volta alla dichiarazione (ENUM) e si confrontano per identita'.
 class enumVal;
-class enumType : public obj {
+class enumType : public obj, public tipo {
   int nome;
   vector<enumVal*> valori;                     // in ordine di dichiarazione
   ankerl::unordered_dense::map<int,int> indice; // nome internato -> posizione in valori
 public:
   explicit enumType(int n):nome{n}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::ENUM;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
   virtual void trace(Tracer& t) override;
   void aggiungiValore(int v);
   const vector<enumVal*>& elementi() const {return valori;}
@@ -537,7 +910,8 @@ public:
 	if (it==indice.end()) throw domain_error("name '"+theStringIntern.get(intern)+"' not found in enum "+nomeEnum());
 	return (obj*)valori[it->second];
   }
-  virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": i valori non si assegnano");}
+  virtual void store(int,obj*) override {throw domain_error("enum "+nomeEnum()+": values cannot be assigned");}
+  virtual void nomiDefiniti(vector<int>& n) const override;   // v.Dict: i valori
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
 };
@@ -549,18 +923,20 @@ public:
   enumVal(enumType* t,int n):tipo{t},nome{n}{}
   virtual void trace(Tracer& t) override {t(tipo);}
   const enumType* tipoEnum() const {return tipo;}
+  virtual const obj* tipoDi() const override {return tipo;}
   virtual string print() const override {return tipo->nomeEnum()+"."+theStringIntern.get(nome);}
   virtual obj* eq(const obj* o) const override {return o==this?theTrue:theFalse;}
   virtual obj* ne(const obj* o) const override {return o!=this?theTrue:theFalse;}
-  virtual obj* lt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* le(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* ge(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
-  virtual obj* gt(const obj*) const override {throw domain_error("enum: solo = e <> sono ammessi");}
+  int nomeValore() const {return nome;}
+  virtual obj* lt(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* le(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* ge(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
+  virtual obj* gt(const obj*) const override {throw domain_error("enum: only = and <> are allowed");}
 };
 
 void enumType::trace(Tracer& t){for(enumVal* v:valori) t(v);}
 void enumType::aggiungiValore(int v){
-  if (indice.find(v)!=indice.end()) throw domain_error("enum "+nomeEnum()+": valore "+theStringIntern.get(v)+" ripetuto");
+  if (indice.find(v)!=indice.end()) throw domain_error("enum "+nomeEnum()+": repeated value "+theStringIntern.get(v));
   indice[v]=(int)valori.size();
   valori.push_back(new enumVal(this,v));
 }
@@ -579,11 +955,6 @@ public:
 	return true;
   }
 };
-
-static intObj* nuovoInt(int v){
-  if (theIntRecycler.size()>0) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
-  return new intObj(v);
-}
 
 // array: visita viva per posizione, la lunghezza e' riletta a ogni passo
 class arrayIter : public iterObj {
@@ -663,8 +1034,10 @@ public:
 // compatibilita' fra il tipo dichiarato di una variabile e il valore che le viene
 // assegnato (check di tipo in STORE/VAR_STORE/inizializzazione dei parametri).
 // La definizione e' in fondo, dopo la dichiarazione di tutte le classi dei valori:
-// qui serve solo il prototipo perche' lo usano i metodi del contesto
-bool tipoCompatibile(const obj* tipo,const obj* valore);
+// qui serve solo il prototipo perche' lo usano i metodi del contesto.
+// i==nullptr: sonda (un tipo con with vale per il solo tipo base, nessun predicato);
+// i!=nullptr: verifica vera, il predicato viene eseguito.
+bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i=nullptr);
 // il valore da memorizzare in un nome di quel tipo: un int dove serve un float diventa float
 obj* adattaTipo(const obj* tipo,obj* valore);
 
@@ -673,12 +1046,16 @@ obj* adattaTipo(const obj* tipo,obj* valore);
 struct layout {
   ankerl::unordered_dense::map<int,int> posizioni;      // nome internato -> posizione
   vector<int> nomi;                                     // nome internato per posizione
+  // le posizioni costanti (change variabili-const): 1 = const; puo' essere piu' corto di nomi
+  // (le posizioni oltre la fine non sono costanti). mutable: CONST lo scrive anche nel layout
+  // condiviso di una funzione, sempre lo stesso bit per lo stesso nome (idempotente)
+  mutable vector<char> costante;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
   long id=++contatore;
   layout()=default;
-  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},id{++contatore}{}   // una copia e' un layout diverso
-  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;id=++contatore;return *this;}
+  layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},costante{l.costante},id{++contatore}{}   // una copia e' un layout diverso
+  layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;costante=l.costante;id=++contatore;return *this;}
   static inline long contatore=0;
 };
 
@@ -757,9 +1134,12 @@ public:
 	  idVerificato=forma->id;
 	}
 	contextObj* m=superlevel;
-	if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
+	if (m==nullptr) return nullptr;
+	if (m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return moduloOltre(m,pos,intern);
 	return m;
   }
+  static contextObj* moduloOltre(contextObj* m,int pos,int intern);   // attraverso il contesto dei parametri di una func generica
+  virtual bool trasparente() const {return false;}       // il contesto dei parametri di tipo (contestoTipi)
   // lo slot pos e' dichiarato con quel nome? (LOAD_LOCAL/STORE_LOCAL)
   // always_inline: e' nel percorso caldo di LOAD_LOCAL/STORE_LOCAL in run(), e gcc smette di
   // inlinarlo quando interpreter.cpp cresce (misurato con callgrind)
@@ -776,7 +1156,7 @@ public:
   // (materializzazione di un membro in un'istanza: il valore viene dalla classe)
   void materializza(int pos, obj* tipo, obj* valore) {
 	if (pos>=(int)valori.size()) estendiAlLayout();
-	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	if (valori[pos]!=theUninit) erroreGiaDichiarato(forma->nomi[pos]);
 	valori[pos]=valore;
 	tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;
   }
@@ -794,20 +1174,39 @@ public:
 	int pos=(int)valori.size();
 	l.posizioni.emplace(intern,pos);
 	l.nomi.push_back(intern);
+	if ((size_t)pos<l.costante.size()) l.costante[pos]=0;   // bit rimasto da prima di svuota
 	valori.push_back(valore);
 	tipi.push_back(tipo);
 	return pos;
   }
   obj* slot(int pos) const {return valori[pos];}
+  // valore e tipo nuovi per uno slot gia' dichiarato, senza check (la variabile di un catch)
+  void ridichiara(int pos, obj* tipo, obj* v) {valori[pos]=v;tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;}
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
+  // la posizione e' una costante? (nel layout: vale per ogni frame della stessa funzione)
+  bool costanteSlot(int pos) const {return (size_t)pos<forma->costante.size() && forma->costante[pos];}  // pos<0: falso
+  void marcaCostante(int pos) {
+	vector<char>& c=forma->costante;
+	if ((int)c.size()<=pos) c.resize(forma->nomi.size()>(size_t)pos?forma->nomi.size():pos+1,0);
+	c[pos]=1;
+  }
+  // un nome appena dichiarato da func, proc, class, type, enum o import e' costante: il pcode lo marca da se'
+  // dopo add. Non una dichiaraCostante che chiama add: con meno chiamanti diretti di add gcc lo inlinava in
+  // initParms (+0.7% di Ir su fib(22), misurato)
+  void marcaCostanteNome(int intern) {marcaCostante(posizioneDi(intern));}
+  const layout* layoutInUso() const {return forma;}
+  // v.Dict: i nomi degli slot dichiarati (un nome del layout non ancora dichiarato e' invisibile)
+  virtual void nomiDefiniti(vector<int>& n) const override {
+	for (size_t p=0;p<valori.size();p++) if (valori[p]!=theUninit) n.push_back(forma->nomi[p]);
+  }
   int dimensione() const {return (int)valori.size();}   // slot non dichiarati compresi
   // il contesto torna senza nomi (frame riciclati): i vettori tengono la capacita'
   void svuota() {
 	valori.clear();tipi.clear();
-	proprio.posizioni.clear();proprio.nomi.clear();
-	forma=&proprio;
+	proprio.posizioni.clear();proprio.nomi.clear();     // costante no: e' sul percorso di ogni chiamata;
+	forma=&proprio;                                     // aggiungi azzera il bit di una posizione riusata
   }
   // frame di una chiamata: usa il layout della funzione, tutti gli slot ancora da dichiarare
   void prepara(const layout* l) {
@@ -824,8 +1223,8 @@ public:
 	if (tipocheckOpzione) checkTipoLento(intern,tipo,valore);
   }
   static void checkTipoLento(int intern,const obj* tipo,const obj* valore) __attribute__((noinline)) {
-	if (!tipoCompatibile(tipo,valore)) {
-	  string err=theStringIntern.get(intern)+": il valore "+valore->print()+" non e' compatibile con il tipo "+tipo->print();
+	if (!tipoCompatibile(tipo,valore,interpCorrente)) {
+	  string err=nomeVisibile(intern)+": value "+valore->print()+" is not compatible with type "+stampaTipo(tipo);
 	  throw domain_error(err);
 	}
   }
@@ -833,7 +1232,7 @@ public:
 	aggiungi(intern,type,theNil);                         // la dichiarazione senza inizializzazione parte nil: il NOT si controllo' alla prima assegnazione
   }
   virtual void add(int intern, obj* type, obj* value) {
-	if (posizioneDi(intern)>=0) throw out_of_range("name already in context");
+	if (posizioneDi(intern)>=0) erroreGiaDichiarato(intern);
 	value=adattaTipo(type,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(intern,type,value);                         // VAR_STORE e inizializzazione dei parametri: il valore deve stare nel tipo
 	aggiungi(intern,type,value);
@@ -852,7 +1251,7 @@ public:
   // adattabile=false: il tipo non puo' adattare nessun valore (precalcolato, vedi tipoAdattabile)
   void dichiaraSlot(int pos, obj* tipo, obj* value, bool adattabile=true) {
 	if (tipo==nullptr) tipo=theNil;
-	if (valori[pos]!=theUninit) throw out_of_range("name already in context");
+	if (valori[pos]!=theUninit) erroreGiaDichiarato(forma->nomi[pos]);
 	if (adattabile) value=adattaTipo(tipo,value);         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(forma->nomi[pos],tipo,value);
 	valori[pos]=value;
@@ -872,23 +1271,59 @@ public:
   }
   virtual void store(int intern, obj* value) override {
 	int pos=posizioneDi(intern);
-	if (pos>=0) storeSlot(pos,value);
+	if (pos>=0) {
+	  if (costanteSlot(pos)) erroreCostante(intern);
+	  storeSlot(pos,value);
+	}
 	else superlevel->store(intern,value);
   }
   // il nome e' dichiarato in questo livello? non risale il superlevel (variabile del for)
   bool isLocal(int intern) const {return posizioneDi(intern)>=0;}
   // il contesto dove prosegue la ricerca: serve ai metodi per trovare il modulo della classe che li definisce
   contextObj* getSuperlevel() const {return superlevel;}
+  // la home del frame di un metodo dichiarato in questo contesto: per una classe il suo superlevel
+  // (il frame cerca nell'istanza, poi nel modulo); il contesto dei parametri di un metodo generico
+  // istanziato e' la home stessa (change metodi-generici)
+  virtual contextObj* homeMetodo() {return superlevel;}
   // i nomi in ordine di posizione: ",tipo nome (valore)" per ognuno
   string printNomi() const {
 	string s="";
 	for(int i=0;i<dimensione();i++)
 	  if (valori[i]!=theUninit)                           // gli slot non ancora dichiarati non ci sono
-		s+=","+tipi[i]->print()+" "+theStringIntern.get(forma->nomi[i])+" ("+valori[i]->print()+")";
+		s+=","+stampaTipo(tipi[i])+" "+theStringIntern.get(forma->nomi[i])+" ("+valori[i]->print()+")";
 	return s;
   }
   virtual string print() const override {return "container "+printNomi();}
   virtual string getName() const {return "???";}
+};
+
+// il contesto in cui gira il predicato di un tipo con with: this e' il valore controllato,
+// in sola lettura; ogni altro nome prosegue nel modulo dichiarante. Solo this e' locale,
+// quindi solo un assegnamento a this e' rifiutato (in sorgente e' gia' un errore di sintassi,
+// questo chiude il p-code scritto a mano). Un nome del modulo resta assegnabile come altrove.
+class withContext : public contextObj {
+public:
+  explicit withContext(contextObj* modulo):contextObj(modulo){}
+  // una dichiarazione dentro il predicato non ha senso (lexpr non dichiara): errore
+  virtual void add(int,obj*) override {throw domain_error("with: this cannot be assigned");}
+  virtual void add(int,obj*,obj*) override {throw domain_error("with: this cannot be assigned");}
+  virtual void store(int intern,obj* value) override {
+	if (posizioneDi(intern)>=0) throw domain_error("with: this cannot be assigned");
+	contextObj::store(intern,value);                       // risale al modulo
+  }
+};
+
+// una referenza (parametri-referenza): la variabile in posizione pos del contesto ctx. Esiste solo
+// come argomento di una chiamata (@nome) e nello slot del parametro per referenza durante la
+// chiamata, quindi ctx (un frame piu' in basso nella pila, un modulo, un'istanza, una cella) e'
+// sempre vivo; lo traccia comunque, per la cella privata di un parametro non passato
+class refObj : public obj {
+public:
+  contextObj* ctx;
+  int pos;
+  refObj(contextObj* c,int p):ctx{c},pos{p}{}
+  virtual void trace(Tracer& t) override {t(ctx);}
+  virtual string print() const override {return "<ref "+nomeVisibile(ctx->nomeSlot(pos))+">";}
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
@@ -901,19 +1336,19 @@ public:
 	string err=theStringIntern.get(intern)+" name not found";
 	throw out_of_range(err);
   }
+  // i nomi dei built-in non si assegnano (change nomi-dict): ne' builtin.At := 1 ne' At := 5 quando
+  // nessun contesto piu' interno dichiara At (prima sostituiva il built-in per tutto il processo)
   virtual void store(int intern, obj* value) override {
-	int pos=posizioneDi(intern);
-	if (pos>=0){
-	  setSlot(pos,value);                                 // i builtin non controllano il tipo, come prima
-	} else {
-	  string err=theStringIntern.get(intern)+" name not found";
-	  throw out_of_range(err);
-	}
+	if (posizioneDi(intern)<0) throw out_of_range(theStringIntern.get(intern)+" name not found");
+	throw domain_error("builtin: names of a native module cannot be assigned");
   }
+  virtual string print() const override {return "<module builtin>";}
   int adx(int intern, obj* type, obj* value){add(intern,type,value);return 1;} // funzione per caricare le procedure c++ nei builtin
 };
 
 lockgc_ptr<builtInContainer> theBuiltIn{new builtInContainer};
+// error e' un nome predefinito il cui valore e' il tipo (catch (error e) e' LOAD error)
+static const int theErrorRegistrato=theBuiltIn->adx(theStringIntern.add("error"),theNil,theErrorType);
 
 // il costruttore di un contesto che non specifica qual è il suo contesto di base riceve builtin come punto finale della ricerca
 contextObj::contextObj():superlevel{theBuiltIn}{};
@@ -934,7 +1369,7 @@ int pcodeProgram::loadPcd(string fn){
   if (pcd.good()) {
 	char line[2000];
 	string header="#cpl20.0.1";
-	prg.clear();
+	release();                                            // i pcode di un caricamento precedente si distruggono, non si dimenticano
 	unsigned char code=0;
 	pcd.getline(line,2000);
 	if (header.compare(line)!=0){
@@ -943,10 +1378,12 @@ int pcodeProgram::loadPcd(string fn){
 	  return 0;
 	}
 	pcd.getline(line,2000);
+	bool malformato=false;                                // un INT_CONST fuori da 64 bit (interi-senza-trabocco)
 	while (!pcd.eof() && code!=P_PCODEEND) {
       code=((unsigned char)line[0])-31;
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
+      if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       pcode* p=makePCode(code,line+1);
       prg.push_back(p);
       // gestione delle label
@@ -956,9 +1393,9 @@ int pcodeProgram::loadPcd(string fn){
 	  }
 	  pcd.getline(line,2000);
     }
-    pcode* last=prg[prg.size()-1];
-    if (last->getCode()!=P_PCODEEND || last->getIntValue()!=0){
-	  prg.clear();
+    // un file con la sola intestazione non ha pcode: e' incompleto come uno senza PCODEEND
+    if (malformato || prg.empty() || prg.back()->getCode()!=P_PCODEEND || prg.back()->getIntValue()!=0){
+	  release();                                          // distrugge i pcode letti: sblocca le loro costanti
 	  prg.push_back(new pcodePCodeEnd(0));
 	  cerr << fn << " has errors!" << endl;
 	  return 0;
@@ -995,6 +1432,47 @@ string moduleObj::print() const {
 }
 
 
+// --- i moduli nativi: built-in in C++ visibili solo dopo import <modulo>
+
+// il registro: per ogni modulo nativo i suoi built-in, come (nome, fabbrica). Le fabbriche si
+// chiamano solo al primo import (sys::loadModule): prima nessun oggetto GC esiste senza radice.
+// Una static locale, cosi' il registro e' pronto qualunque sia l'ordine dell'inizializzazione
+// statica dei built-in che vi si iscrivono.
+typedef obj* (*fabbricaBuiltin)();
+inline ankerl::unordered_dense::map<string,vector<pair<string,fabbricaBuiltin>>>& moduliNativi(){
+  static ankerl::unordered_dense::map<string,vector<pair<string,fabbricaBuiltin>>> r;
+  return r;
+}
+
+// il registro dei metodi built-in per tipo (NATIVE_METHODS): per ogni tipo le fabbriche dei suoi
+// metodi e, dopo la prima ricerca, i metodi creati, per nome internato. Come per i moduli nativi
+// le fabbriche girano solo quando servono (prima ricerca di un metodo di quel tipo, a GC fermo);
+// i metodi creati restano bloccati fino a releaseSysObjs. Il registro si riempie solo
+// nell'inizializzazione statica: durante l'esecuzione non si aggiungono tipi.
+class cppFunc;
+struct tabellaMetodi {
+  vector<pair<string,fabbricaBuiltin>> fabbriche;
+  ankerl::unordered_dense::map<int,cppFunc*> metodi;
+  // accessori (change len-accessore): X -> il metodo get_X senza parametri, come per le classi
+  ankerl::unordered_dense::map<int,cppFunc*> accessori;
+  bool pronta=false;
+};
+inline ankerl::unordered_dense::map<string,tabellaMetodi>& metodiNativi(){
+  static ankerl::unordered_dense::map<string,tabellaMetodi> r;
+  return r;
+}
+
+// il contesto di un modulo nativo: nessun p-code, solo i built-in del registro. I nomi non si
+// assegnano, e senza contesto posizionale la cache in linea di STOREX non scavalca store()
+class nativeModuleObj: public moduleObj {
+public:
+  explicit nativeModuleObj(const string& n):moduleObj(n,nullptr){}
+  virtual contextObj* contestoPosizionale() override {return nullptr;}
+  virtual void store(int intern, obj* value) override {
+	throw domain_error(getName()+": names of a native module cannot be assigned");
+  }
+};
+
 class sys {
 public:
   // i moduli caricati
@@ -1005,6 +1483,7 @@ public:
   sys(): currentDir(".") {}
   virtual ~sys(){release();};
   moduleObj* loadModule(string name);
+  moduleObj* caricaModulo(const string& name, const string& path);
   void unloadModules();
   int execModule(string name);
   // 
@@ -1047,6 +1526,12 @@ string sys::modulePathFor(const string& name, const string& baseDir) const {
 
 // dove e' avvenuto l'errore a runtime: la registra il run() piu' interno attraversato
 // dall'eccezione (il primo, gli altri la trovano presa); main la usa per il messaggio
+// la condizione di if, elseif, while, until o di un with non e' un bool (IF_FALSE): fuori linea,
+// cosi' in ciclo() il ramo d'errore e' una sola chiamata
+[[noreturn]] __attribute__((noinline,cold)) static void condizioneNonBool(const obj* v){
+  throw domain_error("the condition is not a bool: "+v->print());
+}
+
 struct posizioneErrore {
   const pcodeProgram* prg=nullptr;
   int pc=0;
@@ -1074,7 +1559,9 @@ protected:
   // questo blocco si potrebbe eliminare usando lo stack
   contextObj* saved_ctx; 
   classObj* pending_class;
+
   friend class pcodeClass; 
+
   friend class pcodeInherit;
   friend class pcodeImplements;
   friend class pcodeEndClass;
@@ -1085,6 +1572,17 @@ public:
   contextObj* context;
   pcodeProgram* prg;
   bool stop;
+  // gli error dei catch in esecuzione, dal piu' esterno: raise senza valore rilancia l'ultimo.
+  // Stanno anche sullo stack (sotto il corpo del catch), quindi il GC li vede
+  vector<erroreObj*> erroriCatch;
+  // corpo di una classe istanziata (change classi-generiche): ENDCLASS ferma la run(). In fondo:
+  // in mezzo ai campi caldi ne sposterebbe gli offset
+  bool istanziando=false;
+  // prepara l'interprete a eseguire il corpo della classe istanziata c dalla posizione inizio
+  void preparaIstanza(classObj* c,int inizio){pc=inizio;pending_class=c;saved_ctx=context;istanziando=true;}
+  // dichiarazione di una func/proc generica istanziata (change funzioni-generiche): FUNC/PROC ferma la run()
+  bool dichiarando=false;
+  void preparaDichiarazione(int inizio){pc=inizio;dichiarando=true;}
 public:
   //
   explicit interp(contextObj* c, pcodeProgram* p):context{c},prg{p},stack_gc{new gc_array_<obj>(stack)}{init();}
@@ -1102,6 +1600,14 @@ public:
   // ancora quelli dell'istruzione che ha fallito (pc si incrementa dopo l'esecuzione). Il try sta
   // fuori dal ciclo, in una funzione a parte: dentro il ciclo cambiava il codice generato (misurato)
   void run() {
+	// interpCorrente e' l'interprete che sta girando (check di tipo del with): anche le run()
+	// annidate lo lasciano su questo, e l'uscita — normale o per eccezione — ripristina quello
+	// precedente
+	struct guardiaInterp {
+	  interp* precedente;
+	  guardiaInterp(interp* p):precedente{interpCorrente}{interpCorrente=p;}
+	  ~guardiaInterp(){interpCorrente=precedente;}
+	} guardiaThis{this};
 	try {
 	  ciclo();
 	} catch (...) {
@@ -1170,7 +1676,7 @@ public:
       p_goto:pc=prg->getLabelPos(ppp.getIntValue());goto endpcode;
       p_if_false:{
 		const obj* v=stack[sp--];stack.pop_back();
-		if (v!=theTrue && v!= theFalse) throw out_of_range("if with a non boolean expression");
+		if (v!=theTrue && v!= theFalse) condizioneNonBool(v);
         if (v==theFalse) pc=prg->getLabelPos(ppp.getIntValue());
 	    }
         goto endpcode;
@@ -1189,14 +1695,103 @@ public:
   }
 };
 
+// il predicato di un tipo con with gira in una run() annidata, in un contesto dedicato:
+// this e' il valore controllato, gli altri nomi si cercano nel modulo dichiarante. Lo stato
+// dell'interprete (pc/prg/context/stop) e' salvato e ripristinato anche sulle eccezioni.
+bool withType::valuta(interp& i,const obj* valore) const {
+  struct guardiaWith {
+	interp& in;
+	int pc;
+	pcodeProgram* prg;
+	contextObj* ctx;
+	bool stop;
+	~guardiaWith(){in.pc=pc;in.prg=prg;in.context=ctx;in.stop=stop;}
+  } guardia{i,i.pc,i.prg,i.context,i.stop};
+  lockgc_ptr<withContext> ctx{new withContext(modulo)};   // radice GC finche' dura il predicato
+  static const int thisIntern=theStringIntern.add("this");
+  ctx->aggiungi(thisIntern,theNil,const_cast<obj*>(valore)); // this: niente adattamento ne' check
+  i.context=ctx;
+  i.prg=prg;
+  i.pc=start;
+  i.stop=false;
+  i.run();                                                 // si ferma su ENDWITH
+  obj* r=i.stack[i.sp];
+  i.stack.pop_back();
+  i.sp--;
+  if (r!=theTrue && r!=theFalse) throw domain_error("with: the predicate is not a bool");
+  return r==theTrue;
+}
+
 moduleObj* sys::loadModule(string name) {
   // cout << "module:" << name << endl;
   auto it = modules.find(name);
   if (it != modules.end()) {
     return modules[name];
   }
+  // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome: il file non si cerca
+  auto nat = moduliNativi().find(name);
+  if (nat != moduliNativi().end()) {
+    moduleObj* ctx = new nativeModuleObj(name);
+    ctx->lock();
+    GC::get().pause();                                    // i built-in nascono qui, prima di essere nel contesto
+    for (auto& [nome,fabbrica] : nat->second)
+      ctx->add(theStringIntern.add(nome), theNil, fabbrica());
+    GC::get().resume();
+    modules[name] = ctx;
+    return ctx;
+  }
+  return caricaModulo(name, modulePathFor(name, currentDir));
+}
+
+// carica ed esegue il p-code di path come modulo di nome name, e lo mette in cache sotto quel
+// nome. Lo usano gli import (dopo cache e moduli nativi, con il percorso derivato dal nome) e il
+// programma principale (runModule), che passa il percorso scritto in command line cosi' com'e'.
+// --jit: il compilatore da lanciare (accanto all'interprete, da argv[0]) e i percorsi gia'
+// verificati. Ogni percorso si verifica una volta per processo: unloadModules (il ciclo della
+// misura) non svuota l'insieme, quindi le iterazioni non rifanno ne' stat ne' compilazioni.
+static std::filesystem::path theJitCompilatore;
+static ankerl::unordered_dense::set<string> theJitVerificati;
+
+// prepara il p-code di path con --jit (se non e' gia' stato verificato) e scrive il messaggio
+// degli esiti che impediscono il caricamento; false = non caricare
+static bool jitControlla(const string& path){
+  if (!jitOpzione || !theJitVerificati.insert(path).second) return true;
+  switch (jitPrepara(path,theJitCompilatore)) {
+	case jitEsito::pronto:
+	case jitEsito::compilato:
+	  return true;
+	case jitEsito::mancano:
+	  cerr << "cannot open p-code file: " << path << " (nor " << jitSorgente(path).string() << ")" << endl;
+	  return false;
+	case jitEsito::senzaCompilatore:
+	  cerr << "jit: compiler not found: " << theJitCompilatore.string() << endl;
+	  return false;
+	case jitEsito::compilazioneFallita:
+	  cerr << "jit: compilation of " << jitSorgente(path).string() << " failed" << endl;
+	  return false;
+  }
+  return false;
+}
+
+// esegue un programma nel contesto di un modulo: il caricamento di un modulo e i pezzi della
+// sessione interattiva. Una sola chiamata a interp::run() per entrambi: un punto di chiamata in
+// piu' fa smettere gcc di inlinare run() in procObj::call (+1% Ir su fib(22), misurato)
+__attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProgram* prg, int inizio=0, classObj* classe=nullptr, bool dichiarazione=false){
+  interp intp(ctx, prg);
+  if (classe) intp.preparaIstanza(classe,inizio);         // corpo di una classe istanziata (change classi-generiche)
+  if (dichiarazione) intp.preparaDichiarazione(inizio);   // firma di una func generica istanziata (change funzioni-generiche)
+  intp.run();
+  assert(intp.sp == -1);
+}
+
+
+moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
+  // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
+  // Sovrascriverlo lascerebbe il vecchio bloccato e irraggiungibile (era il caso di -t)
+  auto gia = modules.find(name);
+  if (gia != modules.end()) return gia->second;
+  if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
   string oldDir = currentDir;
-  string modPath = modulePathFor(name, currentDir);
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
   if (!loaded) {
@@ -1211,9 +1806,7 @@ moduleObj* sys::loadModule(string name) {
   try {
     currentDir = dirOfPath(modPath);
     if (currentDir.empty()) currentDir = ".";
-    interp intp(ctx, prg);
-    intp.run();
-    assert(intp.sp == -1);
+    eseguiProgramma(ctx, prg);
     currentDir = oldDir;
   } catch (...) {
     currentDir = oldDir;
@@ -1231,40 +1824,1432 @@ int sys::execModule(string name){
   return ctx!=nullptr?1:0;
 }
 	
+// decide da dove arriva il valore di ogni parametro (nomi[j] = nome internato del parametro j):
+// fonte[j] = valore passato, nullptr = assente. Regole comuni a proc/func/metodi e built-in: un
+// valore senza nome va al primo parametro libero da sinistra, un nome al parametro con quel nome.
+// troppo e' il messaggio per i valori posizionali in eccesso: proc/func/metodi hanno il loro
+// storico "too many parameters calling ... ", i built-in nominano se stessi.
+// Parametri variadici (solo proc/func/metodi, i built-in passano -1): con posVA>=0 i posizionali
+// oltre i regolari vanno in *extra, con posVD>=0 i nomi non dichiarati in *extraNomi; il nome di
+// un variadico non si puo' passare.
+static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& nomi,
+                                    const string& chiamato,const string& troppo,
+                                    int posVA=-1,int posVD=-1,vector<obj*>* extra=nullptr,
+                                    vector<pair<int,obj*>>* extraNomi=nullptr,
+                                    const vector<char>* perRif=nullptr){
+  int pnp=(int)nomi.size();
+  int limite=posVA>=0?posVA:(posVD>=0?posVD:pnp);    // i parametri riempiti per posizione
+  auto errore=[&chiamato](const string& msg){
+	string err=msg+" calling "+chiamato;
+	throw domain_error(err);
+  };
+  vector<obj*> fonte(pnp,nullptr);
+  int k=0;                                                 // prossimo parametro per posizione
+  for(int e=0;e<n;e++){
+	obj* o=i.stack[sp+e];
+	int j=-1;
+	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
+	  for(int t=0;t<pnp;t++) if (nomi[t]==m->nome) {j=t;break;}
+	  if (j>=0 && (j==posVA || j==posVD)) errore("parameter '"+theStringIntern.get(m->nome)+"' is variadic");
+	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
+	  if (j<0) {
+		if (posVD<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
+		for(auto& [nn,vv]:*extraNomi)
+		  if (nn==m->nome) errore("parameter '"+theStringIntern.get(m->nome)+"' passed twice");
+		if (dynamic_cast<refObj*>(o)!=nullptr) errore("parameter '"+theStringIntern.get(nomi[posVD])+"' is not by reference");
+		extraNomi->push_back({m->nome,o});
+		continue;
+	  }
+	} else {
+	  if (k>=limite) {
+		if (posVA<0) throw domain_error(troppo);
+		if (dynamic_cast<refObj*>(o)!=nullptr) errore("parameter '"+theStringIntern.get(nomi[posVA])+"' is not by reference");
+		extra->push_back(o);
+		continue;
+	  }
+	  j=k++;
+	}
+	// una referenza solo a un parametro per referenza (i built-in non ne hanno: perRif nullptr);
+	// il contrario (valore senza @) lo controlla legaPassato
+	if (dynamic_cast<refObj*>(o)!=nullptr && (perRif==nullptr || j>=(int)perRif->size() || !(*perRif)[j]))
+	  errore("parameter '"+theStringIntern.get(nomi[j])+"' is not by reference");
+	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomi[j])+"' passed twice");
+	fonte[j]=o;
+  }
+  return fonte;
+}
+
+// --- i built-in: funzioni e procedure scritte in C++
+
+// il modulo dei built-in definiti qui: "builtin" (sempre visibili) a livello di file; dentro
+// NATIVE_MODULE(nome) lo ridichiara il namespace, e i built-in vanno nel registro di quel modulo
+static const char* const bi_modulo="builtin";
+static const bool bi_metodi=false;
+// il modulo file (change modulo-file): il tipo e i valori, definiti dopo il modulo time
+class fileObj;
+class fileType;
+extern lockgc_ptr<fileType> theFileType;
+
+#define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_;
+#define END_NATIVE_MODULE }
+
+// i metodi di un tipo: NATIVE_METHODS(str) ... END_NATIVE_METHODS. Il namespace ridichiara
+// bi_modulo (il nome del tipo, per la stampa e il registro), bi_metodi (END_BUILTIN registra in
+// metodiNativi) e bi_self, che nel corpo da' il ricevente col suo tipo C++: per ogni tipo con
+// metodi serve una BI_SELF_<tipo>, come BI_VAL_* per i parametri
+#define BI_SELF_str(_o_) static_cast<const strObj*>(_o_)->value
+#define BI_SELF_array(_o_) static_cast<arrayObj*>(_o_)
+#define BI_SELF_dict(_o_)  static_cast<dictObj*>(_o_)
+#define BI_SELF_tuple(_o_) static_cast<tupleObj*>(_o_)
+#define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
+#define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
+#define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
+#define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
+#define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
+#define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
+  static const char* const bi_modulo=#_t_; \
+  static const bool bi_metodi=true; \
+  inline decltype(auto) bi_self(obj* o){return (BI_SELF_##_t_(o));}
+#define END_NATIVE_METHODS }
+// fuori da NATIVE_METHODS non c'e' ricevente: self e' un segnaposto mai usato
+inline int bi_self(obj*){return 0;}
+
+// END_BUILTIN: un built-in di builtin entra subito in theBuiltIn, uno di un modulo nativo nel
+// registro, come fabbrica chiamata al primo import
+inline int registraBuiltin(const char* modulo,bool metodo,const char* nome,fabbricaBuiltin f){
+  if (metodo) {
+	metodiNativi()[modulo].fabbriche.push_back({nome,f});
+	return 1;
+  }
+  if (strcmp(modulo,"builtin")==0) return theBuiltIn->adx(theStringIntern.add(nome),theNil,f());
+  moduliNativi()[modulo].push_back({nome,f});
+  return 1;
+}
+
+// un parametro di un built-in, come lo dichiara la firma: nome, tipo cpl2 (anche not) e default
+// (nullptr = nessun default: assente vale nil, come nelle func pcode)
+struct parmBuiltin {
+  const char* nome;
+  obj* tipo;
+  obj* def;
+};
+
+// i default della firma: un valore C++ diventa l'oggetto cpl2 corrispondente
+inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
+inline obj* defaultBuiltin(int v){return nuovoInt(v);}
+inline obj* defaultBuiltin(bool v){return v?theTrue.get():theFalse.get();}
+inline obj* defaultBuiltin(const char* v){return new strObj(v);}
+
+// la parte comune dei built-in: il nome, la firma (tipo di ritorno, nullptr per una proc, e i
+// parametri) e la stampa che la mostra come fa una func pcode
 class cppFunc : public obj {
+public:
+  int numParametri() const {return (int)nomi.size();}     // per riconoscere gli accessori get_X
 protected:
   string name;
-public:  	
-  virtual string print() const override {return "<"+name+": built-in function>";};
-  void getParms(int n, interp& i){
-	// da fare ...
-	// ... lettura e pop dei parametri ...
-	// alla fine toglie dallo stack l'oggetto della call  
-	i.stack.pop_back();  
-  };
+  string modulo;                               // il modulo che lo espone: per la stampa
+  obj* ritorno=nullptr;
+  vector<int> nomi;                            // i nomi dei parametri, internati
+  vector<obj*> tipi;                           // il tipo dichiarato del parametro j
+  vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
+  firmaType* tipoFirma=nullptr;                // la firma come tipo (tipoDi), come per le func pcode
+  // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
+  // il built-in non e' ancora raggiungibile da theBuiltIn
+  void firma(obj* r,initializer_list<parmBuiltin> l){
+	ritorno=r;
+	tipoFirma=new firmaType(r!=nullptr,r);
+	tipoFirma->nascondiNomi();
+	for (auto& p:l) {
+	  nomi.push_back(theStringIntern.add(p.nome));
+	  tipi.push_back(p.tipo);
+	  defs.push_back(p.def);
+	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr);
+	}
+  }
+public:
+  virtual const obj* tipoDi() const override {return tipoFirma;}
+  virtual void trace(Tracer& t) override {
+	if (tipoFirma!=nullptr) t(tipoFirma);
+	t(ritorno);
+	for (obj* o:tipi) t(o);
+	for (obj* o:defs) t(o);
+  }
+  virtual string print() const override {
+	string s=ritorno?"<func "+stampaTipo(ritorno)+" ":"<proc ";
+	s+=modulo+"."+name+"(";
+	for (size_t j=0;j<nomi.size();j++) {
+	  if (j) s+=", ";
+	  s+=stampaTipo(tipi[j])+" "+theStringIntern.get(nomi[j]);
+	  if (defs[j]) {
+		const strObj* so=dynamic_cast<const strObj*>(defs[j]);
+		s+=":="+(so?"\""+so->value+"\"":defs[j]->print());  // il default come letterale cpl2
+	  }
+	}
+	return s+") -- built-in>";
+  }
+  // la chiamata di un metodo: come call/callPerNome, con il ricevente che il corpo vede come self
+  virtual void chiamaSu(obj* self,int cnt,interp& i,bool perNome)=0;
 };
 
-#define BUILTIN(_fn_) class builtin_##_fn_ : public cppFunc { public: \
-  builtin_##_fn_(){name=#_fn_;/*lock();*/} \
-  virtual void call(int parmCnt,interp& interpreter) override { getParms(parmCnt,interpreter);		  
-#define BUILTINEND(_fn_) }}; \
-  int add_builtin_##_fn_=theBuiltIn->adx(theStringIntern.add(#_fn_),theNil,new builtin_##_fn_());
+// un metodo built-in letto da un valore: il metodo e il suo ricevente. Si chiama come un
+// built-in (posizionale o per nome) e si stampa come il metodo
+class metodoLegato : public obj {
+  obj* ricevente;
+  cppFunc* metodo;
+public:
+  metodoLegato(obj* r,cppFunc* m):ricevente{r},metodo{m}{}
+  virtual void trace(Tracer& t) override {t(ricevente);t(metodo);}
+  virtual const obj* tipoDi() const override {return metodo->tipoDi();}   // la firma del metodo, senza il ricevente
+  virtual void call(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,false);}
+  virtual void callPerNome(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,true);}
+  virtual string print() const override {return metodo->print();}
+};
 
-/*	Esempio di traduzione per le funzioni c++ aggiunte ai builtin 
-class hello2 : public cppFunc {
-public:	
-  hello2(){name="hello2";lock();}
-  virtual void call(int parmCnt,interp& interpreter) override {
-	getParms(parmCnt,interpreter);  
-	interpreter.stack.push_back(new strObj("hello bult-in!"));
+// il metodo nome (internato) del tipo, nullptr se non c'e'. Alla prima ricerca di un tipo i
+// metodi si creano dalle fabbriche, a GC fermo, e si bloccano
+inline cppFunc* cercaMetodo(tabellaMetodi& t,int nome){
+  if (!t.pronta) {
+	GC::get().pause();
+	for (auto& [n,fabbrica] : t.fabbriche) {
+	  cppFunc* f=static_cast<cppFunc*>(fabbrica());
+	  f->lock();
+	  t.metodi[theStringIntern.add(n)]=f;
+	  if (n.size()>4 && n.compare(0,4,"get_")==0 && f->numParametri()==0)
+		t.accessori[theStringIntern.add(n.substr(4))]=f;   // v.X vale get_X()
+	}
+	GC::get().resume();
+	t.pronta=true;
+  }
+  auto it=t.metodi.find(nome);
+  return it==t.metodi.end()?nullptr:it->second;
+}
+
+// a fine processo: i metodi creati si sbloccano, il registro torna come all'avvio
+inline void rilasciaMetodiNativi(){
+  for (auto& [tipo,t] : metodiNativi()) {
+	for (auto& [n,f] : t.metodi) f->unlock();
+	t.metodi.clear();
+	t.accessori.clear();
+	t.pronta=false;
+  }
+}
+
+// v.X per un accessore built-in: get_X eseguito subito sul ricevente, sulla pila dell'interprete in
+// esecuzione come instanceObj::slice (il ricevente resta sotto, nella pila di LOADX, e il GC lo vede).
+// Fuori linea: la lettura di un metodo non lo attraversa
+static __attribute__((noinline)) obj* eseguiAccessore(obj* ricevente,cppFunc* f){
+  interp& in=*interpCorrente;
+  in.stack.push_back(ricevente);in.sp++;                  // al posto del chiamato: chiamaSu lo sostituisce col risultato
+  f->chiamaSu(ricevente,0,in,false);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+// v.Nome su un valore con metodi built-in: il metodo legato, oppure l'accessore get_Nome eseguito,
+// oppure l'errore. Lo stesso per tutti i tipi con NATIVE_METHODS
+static obj* caricaNativo(tabellaMetodi& t,const char* tipo,obj* self,int intern){
+  cppFunc* f=cercaMetodo(t,intern);
+  if (f!=nullptr) return new metodoLegato(self,f);
+  auto it=t.accessori.find(intern);                       // cercaMetodo ha gia' reso pronta la tabella
+  if (it!=t.accessori.end()) return eseguiAccessore(self,it->second);
+  throw domain_error(string(tipo)+": method '"+theStringIntern.get(intern)+"' not found");
+}
+
+// v.Nome := x: un accessore built-in e' in sola lettura, un metodo non si assegna
+[[noreturn]] static void assegnaNativo(tabellaMetodi& t,const char* tipo,int intern){
+  cercaMetodo(t,intern);                                   // rende pronta la tabella
+  if (t.accessori.count(intern)) throw domain_error(string(tipo)+": "+theStringIntern.get(intern)+" is read-only");
+  throw domain_error(string(tipo)+": methods cannot be assigned");
+}
+
+// i metodi di str: la tabella si cerca una volta (il registro non cambia dopo l'avvio)
+obj* strObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["str"];
+  return caricaNativo(t,"str",this,intern);
+}
+void strObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["str"],"str",intern);
+}
+
+// i metodi di array, come per str
+obj* arrayObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["array"];
+  return caricaNativo(t,"array",this,intern);
+}
+void arrayObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["array"],"array",intern);
+}
+
+// i metodi di dict e di tuple, come per array
+obj* dictObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["dict"];
+  return caricaNativo(t,"dict",this,intern);
+}
+void dictObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["dict"],"dict",intern);
+}
+obj* tupleObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["tuple"];
+  return caricaNativo(t,"tuple",this,intern);
+}
+void tupleObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["tuple"],"tuple",intern);
+}
+obj* dateObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["date"];
+  return caricaNativo(t,"date",this,intern);
+}
+obj* erroreObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["error"];
+  return caricaNativo(t,"error",this,intern);
+}
+void dateObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["date"],"date",intern);
+}
+obj* datetimeObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["datetime"];
+  return caricaNativo(t,"datetime",this,intern);
+}
+void datetimeObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["datetime"],"datetime",intern);
+}
+obj* clocktimeObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["clocktime"];
+  return caricaNativo(t,"clocktime",this,intern);
+}
+void clocktimeObj::store(int intern,obj*){
+  assegnaNativo(metodiNativi()["clocktime"],"clocktime",intern);
+}
+
+// il protocollo di chiamata di un built-in: abbina gli argomenti (posizionali o per nome) ai
+// parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
+// anche senza --typecheck: il corpo C++ ha bisogno del tipo giusto) e mette il risultato al
+// posto del built-in sullo stack
+class builtinArgs {
+  interp& i;
+  int base;                                    // indice del built-in sullo stack
+  vector<obj*> val;                            // val[j] = valore del parametro j, gia' controllato
+  obj* self;                                   // il ricevente di un metodo, nullptr per un built-in
+public:
+  builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
+              const vector<obj*>& tipi,const vector<obj*>& defs,obj* ricevente=nullptr):
+    i(in),base{in.sp-cnt},self{ricevente}{
+    int pnp=(int)nomi.size();
+    if (perNome) {
+      val=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
+    } else {
+      if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
+      val.assign(pnp,nullptr);
+      for(int j=0;j<cnt;j++) val[j]=i.stack[base+1+j];
+    }
+    for(int j=0;j<pnp;j++) {
+	  obj* v=val[j]!=nullptr?val[j]:(defs[j]!=nullptr?defs[j]:theNil.get());
+	  v=adattaTipo(tipi[j],v);
+	  if (!tipoCompatibile(tipi[j],v,interpCorrente))   // il messaggio di checkTipoLento, col built-in davanti
+		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": value "+v->print()+
+		                   " is not compatible with type "+stampaTipo(tipi[j]));
+	  val[j]=v;
+	}
+  }
+  obj* valore(int j) const {return val[j];}
+  obj* ricevente() const {return self;}
+  // il risultato sostituisce il built-in e gli argomenti: resta un solo valore
+  void ritorna(obj* r){
+	i.stack.resize(base+1);
+	i.stack[base]=r;
+	i.sp=base;
   }
 };
-int add_hello_builtin=theBuiltIn->adx(theStringIntern.add("hello2"),theNil,new hello2());
-*/
 
-BUILTIN(hello)
-  interpreter.stack.push_back(new strObj("hello bult-in!"));
-BUILTINEND(hello)
+// lettura del valore di un parametro gia' controllato: i tipi not danno il valore C++, gli altri
+// un optional vuoto quando il parametro vale nil
+inline optional<int64_t> biOptInt(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<intObj*>(o)->value;
+}
+inline optional<string> biOptStr(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<strObj*>(o)->value;
+}
+inline optional<bool> biOptBool(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<boolObj*>(o)->value;
+}
+
+// La firma di un built-in si scrive una volta, nella macro che lo definisce:
+//
+//   BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+//     RETURN_INT(...find...source...occurrence...);
+//   END_BUILTIN(At)
+//
+// Ogni P_* diventa una terna (nome, tipo, default); la lista viene percorsa due volte: una per la
+// tabella della firma (parmBuiltin{"find", <tipo>, <default>}, ...), una per le variabili del
+// corpo (const string& find=...; ...). Un parametro senza not accetta nil: nel corpo e' un
+// optional, vuoto quando vale nil. Al massimo 8 parametri.
+#define P_INT(_n_)            (_n_, bi_int,     nullptr)
+#define P_STR(_n_)            (_n_, bi_str,     nullptr)
+#define P_BOOL(_n_)           (_n_, bi_bool,    nullptr)
+#define P_NOTINT(_n_)         (_n_, bi_notint,  nullptr)
+#define P_NOTSTR(_n_)         (_n_, bi_notstr,  nullptr)
+#define P_NOTBOOL(_n_)        (_n_, bi_notbool, nullptr)
+#define P_INT_DEF(_n_,_d_)     (_n_, bi_int,     _d_)
+#define P_STR_DEF(_n_,_d_)     (_n_, bi_str,     _d_)
+#define P_BOOL_DEF(_n_,_d_)    (_n_, bi_bool,    _d_)
+#define P_NOTINT_DEF(_n_,_d_)  (_n_, bi_notint,  _d_)
+#define P_NOTSTR_DEF(_n_,_d_)  (_n_, bi_notstr,  _d_)
+#define P_NOTBOOL_DEF(_n_,_d_) (_n_, bi_notbool, _d_)
+#define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
+#define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
+#define P_NOTDATE(_n_)        (_n_, bi_notdate, nullptr)
+#define P_NOTDATETIME(_n_)    (_n_, bi_notdatetime, nullptr)
+#define P_NOTCLOCKTIME(_n_)   (_n_, bi_notclocktime, nullptr)
+#define P_CLOCKTIME(_n_)      (_n_, bi_clocktime, nullptr)    // accetta nil: nel corpo nullptr
+
+// per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
+#define BI_TIPO_bi_int      theIntType.get()
+#define BI_TIPO_bi_str      theStrType.get()
+#define BI_TIPO_bi_bool     theBoolType.get()
+#define BI_TIPO_bi_notint   new notType(theIntType.get())
+#define BI_TIPO_bi_notstr   new notType(theStrType.get())
+#define BI_TIPO_bi_notbool  new notType(theBoolType.get())
+#define BI_TIPO_bi_any      theNil.get()
+#define BI_TIPO_bi_notany   new notType(theNil.get())
+#define BI_TIPO_bi_notdate  new notType(theDateType.get())
+#define BI_TIPO_bi_notdatetime  new notType(theDateTimeType.get())
+#define BI_TIPO_bi_notclocktime new notType(theClockTimeType.get())
+#define BI_TIPO_bi_clocktime    theClockTimeType.get()
+#define BI_CTIPO_bi_int     optional<int64_t>
+#define BI_CTIPO_bi_str     optional<string>
+#define BI_CTIPO_bi_bool    optional<bool>
+#define BI_CTIPO_bi_notint  int64_t
+#define BI_CTIPO_bi_notstr  const string&
+#define BI_CTIPO_bi_notbool bool
+#define BI_CTIPO_bi_any     obj*
+#define BI_CTIPO_bi_notany  obj*
+#define BI_CTIPO_bi_notdate const dateObj*
+#define BI_CTIPO_bi_notdatetime  const datetimeObj*
+#define BI_CTIPO_bi_notclocktime const clocktimeObj*
+#define BI_CTIPO_bi_clocktime    const clocktimeObj*
+#define BI_VAL_bi_int(_o_)     biOptInt(_o_)
+#define BI_VAL_bi_str(_o_)     biOptStr(_o_)
+#define BI_VAL_bi_bool(_o_)    biOptBool(_o_)
+#define BI_VAL_bi_notint(_o_)  static_cast<intObj*>(_o_)->value
+#define BI_VAL_bi_notstr(_o_)  static_cast<strObj*>(_o_)->value
+#define BI_VAL_bi_notbool(_o_) static_cast<boolObj*>(_o_)->value
+#define BI_VAL_bi_any(_o_)     (_o_)
+#define BI_VAL_bi_notany(_o_)  (_o_)
+#define BI_VAL_bi_notdate(_o_) static_cast<const dateObj*>(_o_)
+#define BI_VAL_bi_notdatetime(_o_)  static_cast<const datetimeObj*>(_o_)
+#define BI_VAL_bi_notclocktime(_o_) static_cast<const clocktimeObj*>(_o_)
+#define BI_VAL_bi_clocktime(_o_)    ((_o_)==(obj*)theNil?nullptr:static_cast<const clocktimeObj*>(_o_))
+// il tipo di ritorno di BUILTIN_FUNC
+#define BI_RIT_int  theIntType.get()
+#define BI_RIT_str  theStrType.get()
+#define BI_RIT_bool theBoolType.get()
+#define BI_RIT_date theDateType.get()
+#define BI_RIT_datetime  theDateTimeType.get()
+#define BI_RIT_clocktime theClockTimeType.get()
+#define BI_RIT_File theFileType.get()
+#define BI_RIT_any  theNil.get()
+// gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
+#define BI_RIT_array_any new arrayType(theNil.get())
+#define BI_RIT_array_str new arrayType(theStrType.get())
+
+// percorrere la lista dei parametri: m(j,terna) per ogni terna, j = posizione
+#define BI_ESPANDI(...) __VA_ARGS__
+#define BI_MAP0(m)
+#define BI_MAP1(m,a)               m(0,a)
+#define BI_MAP2(m,a,b)             BI_MAP1(m,a) m(1,b)
+#define BI_MAP3(m,a,b,c)           BI_MAP2(m,a,b) m(2,c)
+#define BI_MAP4(m,a,b,c,d)         BI_MAP3(m,a,b,c) m(3,d)
+#define BI_MAP5(m,a,b,c,d,e)       BI_MAP4(m,a,b,c,d) m(4,e)
+#define BI_MAP6(m,a,b,c,d,e,f)     BI_MAP5(m,a,b,c,d,e) m(5,f)
+#define BI_MAP7(m,a,b,c,d,e,f,g)   BI_MAP6(m,a,b,c,d,e,f) m(6,g)
+#define BI_MAP8(m,a,b,c,d,e,f,g,h) BI_MAP7(m,a,b,c,d,e,f,g) m(7,h)
+#define BI_SCEGLI(_0,_1,_2,_3,_4,_5,_6,_7,_8,N,...) N
+#define BI_MAP_(m,...) BI_SCEGLI(_0 __VA_OPT__(,) __VA_ARGS__,BI_MAP8,BI_MAP7,BI_MAP6,BI_MAP5,\
+                                 BI_MAP4,BI_MAP3,BI_MAP2,BI_MAP1,BI_MAP0)(m __VA_OPT__(,) __VA_ARGS__)
+#define BI_MAP(m,lista) BI_MAP_(m,BI_ESPANDI lista)
+// la voce della firma e la variabile del corpo di una terna
+#define BI_FIRMA(_j_,_t_) BI_FIRMA_ _t_
+#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_)},
+#define BI_VAR(_j_,_t_) BI_VAR_(_j_,BI_ESPANDI _t_)
+#define BI_VAR_(...) BI_VAR__(__VA_ARGS__)
+#define BI_VAR__(_j_,_n_,_k_,_d_) [[maybe_unused]] BI_CTIPO_##_k_ _n_=BI_VAL_##_k_(args.valore(_j_));
+
+// la classe del built-in: firma nel costruttore, chiamata posizionale e per nome, corpo; il
+// corpo di una func restituisce l'obj* del risultato, quello di una proc niente (resta nil)
+#define BI_CLASSE(_fn_,_rit_,_parms_,_tipocorpo_,_esegui_) \
+  class builtin_##_fn_ : public cppFunc { \
+  public: \
+    builtin_##_fn_(){ \
+      name=#_fn_; \
+      modulo=bi_modulo; \
+      GC::get().pause(); \
+      firma(_rit_,{BI_MAP(BI_FIRMA,_parms_)}); \
+      GC::get().resume(); \
+    } \
+    void call(int cnt,interp& i) override {esegui(i,cnt,false,nullptr);} \
+    void callPerNome(int cnt,interp& i) override {esegui(i,cnt,true,nullptr);} \
+    void chiamaSu(obj* r,int cnt,interp& i,bool perNome) override {esegui(i,cnt,perNome,r);} \
+  private: \
+    void esegui(interp& i,int cnt,bool perNome,obj* r){ \
+      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,r); \
+      _esegui_; \
+    } \
+    _tipocorpo_ corpo(builtinArgs& args) { \
+      [[maybe_unused]] auto&& self=(bi_self)(args.ricevente()); /* fra parentesi: niente ADL */ \
+      BI_MAP(BI_VAR,_parms_)
+
+#define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
+  BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(adattaTipo(ritorno,corpo(args))))
+#define BUILTIN_PROC(_fn_,_parms_) \
+  BI_CLASSE(_fn_,nullptr,_parms_,void,corpo(args);args.ritorna(theNil))
+
+#define END_BUILTIN(_fn_) } }; \
+  int add_builtin_##_fn_=registraBuiltin(bi_modulo,bi_metodi,#_fn_,[]()->obj*{return new builtin_##_fn_();});
+
+#define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
+#define RETURN_INT(_e_)    return nuovoInt(_e_)
+#define RETURN_STR(_e_)    return new strObj(_e_)
+#define RETURN_NIL         return theNil
+
+// legge o imposta il flag del check di tipo: senza argomento (o con nil) non cambia nulla, con
+// on lo imposta; restituisce sempre il valore precedente
+BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
+  bool precedente=tipocheckOpzione!=0;
+  if (on) tipocheckOpzione=*on?1:0;
+  RETURN_BOOL(precedente);
+END_BUILTIN(typecheck)
+
+// --- le stringhe come caratteri UTF-8: scritto a mano, senza locale ne' wchar_t, cosi' il
+// risultato e' lo stesso su ogni piattaforma
+
+// il carattere che inizia in s[i]: restituisce la sua lunghezza in byte e il code point in cp,
+// 0 se da li' non parte un carattere UTF-8 valido (continuazione isolata, sequenza troncata o
+// piu' lunga del necessario, surrogato, oltre U+10FFFF)
+static int utf8Carattere(const string& s,size_t i,char32_t& cp){
+  unsigned char c=s[i];
+  int n;
+  if (c<0x80)               {cp=c;return 1;}
+  else if ((c&0xE0)==0xC0)  {cp=c&0x1F;n=2;}
+  else if ((c&0xF0)==0xE0)  {cp=c&0x0F;n=3;}
+  else if ((c&0xF8)==0xF0)  {cp=c&0x07;n=4;}
+  else return 0;
+  if (i+n>s.size()) return 0;
+  for (int k=1;k<n;k++) {
+	unsigned char d=s[i+k];
+	if ((d&0xC0)!=0x80) return 0;
+	cp=(cp<<6)|(d&0x3F);
+  }
+  static const char32_t minimo[5]={0,0,0x80,0x800,0x10000};
+  if (cp<minimo[n] || cp>0x10FFFF || (cp>=0xD800 && cp<=0xDFFF)) return 0;
+  return n;
+}
+
+// la codifica UTF-8 di un code point gia' valido (0..0x10FFFF, niente surrogati): 1-4 byte
+static string utf8Codifica(char32_t cp){
+  string r;
+  if (cp<0x80) r+=(char)cp;
+  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
+  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  return r;
+}
+
+// il numero di caratteri di s; una stringa non valida fa fallire chi la usa
+static size_t utf8Conta(const string& s,const string& chi){
+  size_t n=0;
+  char32_t cp;
+  for (size_t i=0;i<s.size();n++) {
+	int l=utf8Carattere(s,i,cp);
+	if (l==0) throw domain_error(chi+": invalid UTF-8 string");
+	i+=l;
+  }
+  return n;
+}
+
+// l'offset in byte del carattere k (k = numero di caratteri: la fine della stringa); s e'
+// gia' stata validata, quindi basta saltare i byte di continuazione
+static size_t utf8Offset(const string& s,size_t k){
+  size_t i=0;
+  for (;i<s.size();i++) {
+	if (((unsigned char)s[i]&0xC0)==0x80) continue;
+	if (k==0) return i;
+	k--;
+  }
+  return i;
+}
+
+// il numero di caratteri nei primi b byte di una stringa valida
+static size_t utf8Caratteri(const string& s,size_t b){
+  size_t n=0;
+  for (size_t i=0;i<b;i++) if (((unsigned char)s[i]&0xC0)!=0x80) n++;
+  return n;
+}
+
+static void utf8Accoda(string& r,char32_t cp){
+  if (cp<0x80) r+=(char)cp;
+  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
+  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
+}
+
+// maiuscole e minuscole: lettere ASCII e Latin-1 (U+00E0-U+00FE <-> U+00C0-U+00DE, tranne
+// U+00F7 e U+00D7 che non sono lettere); ogni altro carattere resta, anche ß e ÿ, che non hanno
+// il corrispondente nel Latin-1
+static char32_t latin1Maiuscola(char32_t c){
+  if (c>='a' && c<='z') return c-32;
+  if (c>=0xE0 && c<=0xFE && c!=0xF7) return c-32;
+  return c;
+}
+static char32_t latin1Minuscola(char32_t c){
+  if (c>='A' && c<='Z') return c+32;
+  if (c>=0xC0 && c<=0xDE && c!=0xD7) return c+32;
+  return c;
+}
+static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char32_t)){
+  utf8Conta(s,chi);
+  string r;
+  r.reserve(s.size());
+  char32_t cp;
+  for (size_t i=0;i<s.size();) {
+	i+=utf8Carattere(s,i,cp);
+	utf8Accoda(r,f(cp));
+  }
+  return r;
+}
+
+// l'indice 0-based, in caratteri, della occ-esima occorrenza di find in source, contando anche
+// quelle sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca. Si cerca in
+// byte e si converte: un find UTF-8 valido non combacia mai partendo da un byte di
+// continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
+static int cercaOccorrenza(const string& chi,const string& find,const string& source,
+                           int64_t occ,bool daFine){
+  if (find.empty()) throw domain_error(chi+": find cannot be empty");
+  if (occ<1)        throw domain_error(chi+": occurrence must be >= 1");
+  utf8Conta(find,chi);
+  utf8Conta(source,chi);
+  size_t p = daFine ? source.rfind(find) : source.find(find);
+  for (int64_t k=1; k<occ && p!=string::npos; ++k){
+	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
+	else        p = source.find(find,p+1);                    // +1: conta le sovrapposte
+  }
+  return p==string::npos ? -1 : (int)utf8Caratteri(source,p);
+}
+
+BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("At",find,source,occurrence,false));
+END_BUILTIN(At)
+
+BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
+END_BUILTIN(RAt)
+
+// il codice del primo carattere: ASCII per 0-127, il code point Unicode oltre (le stringhe sono
+// UTF-8, change asc-chr); i caratteri dopo il primo si ignorano
+BUILTIN_FUNC(int, Asc, (P_NOTSTR(text)))
+  if (text.empty()) throw domain_error("Asc: empty string");
+  char32_t cp;
+  if (utf8Carattere(text,0,cp)==0) throw domain_error("Asc: invalid UTF-8 string");
+  RETURN_INT((int)cp);
+END_BUILTIN(Asc)
+
+// il carattere di un codice, in UTF-8: 0..0x10FFFF senza i surrogati
+BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
+  if (code<0 || code>0x10FFFF || (code>=0xD800 && code<=0xDFFF))
+    throw domain_error("Chr: invalid code: "+to_string(code));
+  RETURN_STR(utf8Codifica((char32_t)code));
+END_BUILTIN(Chr)
+
+// un argomento che conta caratteri non puo' essere negativo
+static void nonNegativo(const char* chi,const char* parametro,int64_t v){
+  if (v<0) throw domain_error(string(chi)+": "+parametro+" is negative");
+}
+
+// --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
+
+NATIVE_METHODS(str)
+
+BUILTIN_FUNC(str, Left, (P_NOTINT(count)))
+  nonNegativo("Left","count",count);
+  size_t n=utf8Conta(self,"Left");
+  RETURN_STR(self.substr(0,utf8Offset(self,min((size_t)count,n))));
+END_BUILTIN(Left)
+
+BUILTIN_FUNC(str, Right, (P_NOTINT(count)))
+  nonNegativo("Right","count",count);
+  size_t n=utf8Conta(self,"Right");
+  RETURN_STR(self.substr(utf8Offset(self,n-min((size_t)count,n))));
+END_BUILTIN(Right)
+
+// count assente (o nil): fino alla fine; start oltre la fine: stringa vuota
+BUILTIN_FUNC(str, Substr, (P_NOTINT(start), P_INT(count)))
+  nonNegativo("Substr","start",start);
+  if (count) nonNegativo("Substr","count",*count);
+  size_t n=utf8Conta(self,"Substr");
+  size_t da=min((size_t)start,n);
+  size_t a=count?min(da+(size_t)*count,n):n;
+  size_t b=utf8Offset(self,da);
+  RETURN_STR(self.substr(b,utf8Offset(self,a)-b));
+END_BUILTIN(Substr)
+
+BUILTIN_FUNC(int, get_Len, ())
+  RETURN_INT((int)utf8Conta(self,"Len"));
+END_BUILTIN(get_Len)
+
+BUILTIN_FUNC(str, Upper, ())
+  RETURN_STR(utf8Converti(self,"Upper",latin1Maiuscola));
+END_BUILTIN(Upper)
+
+BUILTIN_FUNC(str, Lower, ())
+  RETURN_STR(utf8Converti(self,"Lower",latin1Minuscola));
+END_BUILTIN(Lower)
+
+// toglie ai due estremi spazi, tabulazioni, CR e LF (solo ASCII: si lavora sui byte)
+BUILTIN_FUNC(str, Trim, ())
+  utf8Conta(self,"Trim");
+  const char* spazi=" \t\r\n";
+  size_t a=self.find_first_not_of(spazi);
+  if (a==string::npos) RETURN_STR("");
+  RETURN_STR(self.substr(a,self.find_last_not_of(spazi)-a+1));
+END_BUILTIN(Trim)
+
+// At e RAt come metodi: il ricevente al posto di source
+BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("At",find,self,occurrence,false));
+END_BUILTIN(At)
+
+BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
+  RETURN_INT(cercaOccorrenza("RAt",find,self,occurrence,true));
+END_BUILTIN(RAt)
+
+END_NATIVE_METHODS
+
+// --- i metodi di array: a.Append(x); indici da 0. Append e Insert passano da arrayObj::elemento:
+// su un array marcato il valore si adatta e (con --typecheck) si controlla, come in a[i] := x
+
+NATIVE_METHODS(array)
+
+BUILTIN_FUNC(int, get_Len, ())
+  RETURN_INT(self->len());
+END_BUILTIN(get_Len)
+
+BUILTIN_PROC(Append, (P_ANY(value)))
+  self->append(value);
+END_BUILTIN(Append)
+
+// index da 0 a Len(): Len() aggiunge in fondo
+BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
+  if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
+  self->insert((int)index,value);                         // controllato: sta in un int
+END_BUILTIN(Insert)
+
+// toglie l'elemento e lo restituisce
+BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
+  if (index<0 || index>=self->len()) throw domain_error("Remove: index out of range");
+  return self->remove((int)index);                        // controllato: sta in un int
+END_BUILTIN(Remove)
+
+END_NATIVE_METHODS
+
+// --- i metodi di dict: la chiave e' la forma stampata, come in d[k]; Keys e Values in ordine di
+// chiave (std::string, byte per byte, senza locale). Keys e Values escono marcati con il tipo del
+// risultato (array[str], array[any]): lo fa il ritorno di BUILTIN_FUNC con adattaTipo
+
+// le chiavi ordinate
+static vector<string> chiaviOrdinate(const dictObj* d){
+  vector<string> k;
+  d->chiavi(k);
+  sort(k.begin(),k.end());
+  return k;
+}
+
+NATIVE_METHODS(dict)
+
+BUILTIN_FUNC(int, get_Len, ())
+  RETURN_INT((int)self->len());
+END_BUILTIN(get_Len)
+
+BUILTIN_FUNC(bool, Has, (P_NOTANY(key)))
+  RETURN_BOOL(self->trova(key->print())!=nullptr);
+END_BUILTIN(Has)
+
+// fallback e non default: il nome diventa una variabile C++, e default e' riservata
+BUILTIN_FUNC(any, Get, (P_NOTANY(key), P_ANY(fallback)))
+  obj* v=self->trova(key->print());
+  return v!=nullptr?v:fallback;
+END_BUILTIN(Get)
+
+BUILTIN_FUNC(any, Remove, (P_NOTANY(key)))
+  string k=key->print();
+  obj* v=self->trova(k);
+  if (v==nullptr) throw domain_error("Remove: "+k+": key not found in dict");
+  self->cancella(k);
+  return v;
+END_BUILTIN(Remove)
+
+BUILTIN_FUNC(array_str, Keys, ())
+  vector<string> k=chiaviOrdinate(self);
+  arrayObj* r=new arrayObj();
+  for (const string& c:k) r->append(new strObj(c));
+  return r;
+END_BUILTIN(Keys)
+
+BUILTIN_FUNC(array_any, Values, ())
+  vector<string> k=chiaviOrdinate(self);
+  arrayObj* r=new arrayObj();
+  for (const string& c:k) r->append(self->trova(c));
+  return r;
+END_BUILTIN(Values)
+
+BUILTIN_PROC(Clear, ())
+  self->svuota();
+END_BUILTIN(Clear)
+
+END_NATIVE_METHODS
+
+// --- i metodi di tuple: la lunghezza fa parte del tipo, quindi nessun metodo la cambia
+
+NATIVE_METHODS(tuple)
+
+BUILTIN_FUNC(int, get_Len, ())
+  RETURN_INT(self->size());
+END_BUILTIN(get_Len)
+
+BUILTIN_FUNC(array_any, ToArray, ())
+  arrayObj* r=new arrayObj();
+  for (obj* o:self->elementi()) r->append(o);
+  return r;
+END_BUILTIN(ToArray)
+
+END_NATIVE_METHODS
+
+// --- i metodi di error: il valore lanciato (nil per un errore a runtime), messaggio e posizione
+
+NATIVE_METHODS(error)
+
+BUILTIN_FUNC(any, Value, ())
+  return self->valore!=nullptr?self->valore:theNil.get();
+END_BUILTIN(Value)
+
+BUILTIN_FUNC(str, Message, ())
+  RETURN_STR(self->messaggio);
+END_BUILTIN(Message)
+
+BUILTIN_FUNC(str, Module, ())
+  RETURN_STR(self->modulo);
+END_BUILTIN(Module)
+
+BUILTIN_FUNC(int, Line, ())
+  RETURN_INT(self->riga);
+END_BUILTIN(Line)
+
+END_NATIVE_METHODS
+
+// --- il calendario delle date: giorniDaCivile e civileDaGiorni sono in basetypes.cpp (li usano
+// anche i confronti fra date e datetime)
+
+static const long long MS_GIORNO=86400000;              // i millisecondi di un giorno
+
+static bool annoBisestile(long long y){return y%4==0 && (y%100!=0 || y%400==0);}
+
+static int giorniDelMese(long long y,int m){
+  static const int g[12]={31,28,31,30,31,30,31,31,30,31,30,31};
+  return m==2 && annoBisestile(y)?29:g[m-1];
+}
+
+// la data prodotta da un metodo: deve restare scrivibile come letterale (anni 0000-9999)
+static dateObj* nuovaData(const char* chi,long long y,int m,int d){
+  if (y<0 || y>9999) throw domain_error(string(chi)+": date out of range 0000-9999");
+  return new dateObj((int)y,m,d);
+}
+
+// mesi aggiunti: si lavora sul mese assoluto (divisione verso il basso anche per i negativi) e il
+// giorno che non esiste nel mese d'arrivo diventa l'ultimo del mese
+// uno spostamento di date/istanti che porta di sicuro fuori da 0000-9999: l'errore prima del
+// calcolo, che con un argomento a 64 bit potrebbe traboccare anche in long long (interi-64-bit).
+// I limiti sono un po' oltre l'ampiezza di 0000-9999 nell'unita' dell'argomento
+static void spostamentoAmmesso(const char* chi,int64_t v,int64_t limite){
+  if (v>limite || v<-limite) throw domain_error(string(chi)+": date out of range 0000-9999");
+}
+constexpr int64_t LIM_GIORNI=3700000;                  // 0000-9999: circa 3.652.425 giorni
+constexpr int64_t LIM_MESI=LIM_GIORNI/28;
+constexpr int64_t LIM_ANNI=LIM_MESI/12;
+
+static void mesiAggiunti(const char* chi,long long anno,int mese,int giorno,long long mesi,long long& y,int& m,int& d){
+  long long assoluto=anno*12+(mese-1)+mesi;
+  y=assoluto>=0?assoluto/12:-((-assoluto+11)/12);
+  m=(int)(assoluto-y*12)+1;
+  if (y<0 || y>9999) throw domain_error(string(chi)+": date out of range 0000-9999");
+  d=min(giorno,giorniDelMese(y,m));
+}
+
+static dateObj* aggiungiMesi(const char* chi,const dateObj* x,long long mesi){
+  long long y;
+  int m,d;
+  mesiAggiunti(chi,x->anno,x->mese,x->giorno,mesi,y,m,d);
+  return nuovaData(chi,y,m,d);
+}
+
+static long long giorniDi(const dateObj* x){return giorniDaCivile(x->anno,x->mese,x->giorno);}
+
+// il giorno della settimana ISO: 1 = lunedi' ... 7 = domenica (1970-01-01 era un giovedi', 4);
+// lo usano DayOfWeek e Format
+static int giornoIsoDaGiorni(long long g){return (int)(((g%7)+7+3)%7)+1;}
+
+static int giornoSettimanaIso(const dateObj* x){return giornoIsoDaGiorni(giorniDi(x));}
+
+// i nomi per Format: italiani, minuscoli, scritti qui e non presi dal locale del sistema;
+// le abbreviazioni sono i primi tre caratteri, tutti ASCII
+static const char* const nomiMesi[12]={"gennaio","febbraio","marzo","aprile","maggio","giugno",
+  "luglio","agosto","settembre","ottobre","novembre","dicembre"};
+static const char* const nomiGiorni[7]={"lunedì","martedì","mercoledì","giovedì","venerdì",
+  "sabato","domenica"};
+
+static string dueCifre(int v){return (v<10?"0":"")+to_string(v);}
+
+// le parti che Format sa scrivere: la data (se data e' vero) e l'ora del giorno (se ora e' vero)
+struct partiTempo {
+  long long anno=0;
+  int mese=1,giorno=1,iso=1;            // iso: giorno della settimana, 1 = lunedi'
+  int ms=0;                             // millisecondi dalla mezzanotte
+  bool data=false,ora=false;
+};
+
+// il valore scritto secondo il pattern: a ogni posizione il token piu' lungo, [testo] copiato
+// senza parentesi, ogni altro byte copiato (token e parentesi sono ASCII, quindi i caratteri
+// UTF-8 multibyte passano intatti). I token di una parte assente restano testo: date.Format
+// copia HH e mm, clocktime.Format copia YYYY e DD.
+static string formattaParti(const partiTempo& x,const string& p){
+  string r;
+  auto inizia=[&](size_t i,const char* t){return p.compare(i,strlen(t),t)==0;};
+  int h=x.ms/3600000,mi=x.ms/60000%60,se=x.ms/1000%60,mm=x.ms%1000;
+  for (size_t i=0;i<p.size();) {
+	if (p[i]=='[') {
+	  size_t f=p.find(']',i+1);
+	  if (f==string::npos) throw domain_error("Format: unclosed [ in pattern");
+	  r.append(p,i+1,f-i-1);
+	  i=f+1;
+	}
+	else if (x.data && inizia(i,"YYYY")) {string a=to_string(x.anno);r+=string(4-min<size_t>(4,a.size()),'0')+a;i+=4;}
+	else if (x.data && inizia(i,"YY"))   {r+=dueCifre((int)(x.anno%100));i+=2;}
+	else if (x.data && inizia(i,"MMMM")) {r+=nomiMesi[x.mese-1];i+=4;}
+	else if (x.data && inizia(i,"MMM"))  {r.append(nomiMesi[x.mese-1],3);i+=3;}
+	else if (x.data && inizia(i,"MM"))   {r+=dueCifre(x.mese);i+=2;}
+	else if (x.data && inizia(i,"M"))    {r+=to_string(x.mese);i+=1;}
+	else if (x.data && inizia(i,"DD"))   {r+=dueCifre(x.giorno);i+=2;}
+	else if (x.data && inizia(i,"D"))    {r+=to_string(x.giorno);i+=1;}
+	else if (x.data && inizia(i,"dddd")) {r+=nomiGiorni[x.iso-1];i+=4;}
+	else if (x.data && inizia(i,"ddd"))  {r.append(nomiGiorni[x.iso-1],3);i+=3;}
+	else if (x.ora && inizia(i,"HH"))    {r+=dueCifre(h);i+=2;}
+	else if (x.ora && inizia(i,"H"))     {r+=to_string(h);i+=1;}
+	else if (x.ora && inizia(i,"mm"))    {r+=dueCifre(mi);i+=2;}
+	else if (x.ora && inizia(i,"m"))     {r+=to_string(mi);i+=1;}
+	else if (x.ora && inizia(i,"ss"))    {r+=dueCifre(se);i+=2;}
+	else if (x.ora && inizia(i,"s"))     {r+=to_string(se);i+=1;}
+	else if (x.ora && inizia(i,"SSS"))   {r+=dueCifre(mm/10)+to_string(mm%10);i+=3;}
+	else r+=p[i++];
+  }
+  return r;
+}
+
+static string formattaData(const dateObj* x,const string& p){
+  partiTempo t;
+  t.anno=x->anno; t.mese=x->mese; t.giorno=x->giorno; t.iso=giornoSettimanaIso(x); t.data=true;
+  return formattaParti(t,p);
+}
+
+// --- i metodi di date: la data non cambia mai, i calcoli restituiscono una data nuova
+
+NATIVE_METHODS(date)
+
+BUILTIN_FUNC(int, Year, ())
+  RETURN_INT(self->anno);
+END_BUILTIN(Year)
+
+BUILTIN_FUNC(int, Month, ())
+  RETURN_INT(self->mese);
+END_BUILTIN(Month)
+
+BUILTIN_FUNC(int, Day, ())
+  RETURN_INT(self->giorno);
+END_BUILTIN(Day)
+
+// ISO: 1 = lunedi' ... 7 = domenica
+BUILTIN_FUNC(int, DayOfWeek, ())
+  RETURN_INT(giornoSettimanaIso(self));
+END_BUILTIN(DayOfWeek)
+
+BUILTIN_FUNC(int, DayOfYear, ())
+  RETURN_INT((int)(giorniDi(self)-giorniDaCivile(self->anno,1,1))+1);
+END_BUILTIN(DayOfYear)
+
+BUILTIN_FUNC(bool, IsLeapYear, ())
+  RETURN_BOOL(annoBisestile(self->anno));
+END_BUILTIN(IsLeapYear)
+
+BUILTIN_FUNC(int, DaysInMonth, ())
+  RETURN_INT(giorniDelMese(self->anno,self->mese));
+END_BUILTIN(DaysInMonth)
+
+BUILTIN_FUNC(date, AddDays, (P_NOTINT(days)))
+  long long y;
+  int m,d;
+  spostamentoAmmesso("AddDays",days,LIM_GIORNI);
+  civileDaGiorni(giorniDi(self)+days,y,m,d);
+  return nuovaData("AddDays",y,m,d);
+END_BUILTIN(AddDays)
+
+BUILTIN_FUNC(date, AddMonths, (P_NOTINT(months)))
+  spostamentoAmmesso("AddMonths",months,LIM_MESI);
+  return aggiungiMesi("AddMonths",self,months);
+END_BUILTIN(AddMonths)
+
+BUILTIN_FUNC(date, AddYears, (P_NOTINT(years)))
+  spostamentoAmmesso("AddYears",years,LIM_ANNI);
+  return aggiungiMesi("AddYears",self,12LL*years);
+END_BUILTIN(AddYears)
+
+// giorni da questa data a other: negativo se other viene prima
+BUILTIN_FUNC(int, DaysTo, (P_NOTDATE(other)))
+  RETURN_INT((int)(giorniDi(other)-giorniDi(self)));
+END_BUILTIN(DaysTo)
+
+BUILTIN_FUNC(date, StartOfMonth, ())
+  return nuovaData("StartOfMonth",self->anno,self->mese,1);
+END_BUILTIN(StartOfMonth)
+
+BUILTIN_FUNC(date, EndOfMonth, ())
+  return nuovaData("EndOfMonth",self->anno,self->mese,giorniDelMese(self->anno,self->mese));
+END_BUILTIN(EndOfMonth)
+
+// senza pattern, o con nil, l'ISO: lo stesso testo della stampa
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD")))
+  RETURN_STR(formattaData(self,pattern?*pattern:string("YYYY-MM-DD")));
+END_BUILTIN(Format)
+
+// il datetime di questa data all'ora t; senza t (o con nil) la mezzanotte
+BUILTIN_FUNC(datetime, WithTime, (P_CLOCKTIME(t)))
+  return new datetimeObj(giorniDi(self)*MS_GIORNO+(t?t->ms:0));
+END_BUILTIN(WithTime)
+
+END_NATIVE_METHODS
+
+// una data dalle parti: errore se non e' una data valida o l'anno e' fuori da 0000-9999 (il
+// messaggio riporta i tre interi come sono arrivati: un mese 13 non ha una forma con gli zeri)
+BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
+  if (year<0 || year>9999 || month<1 || month>12 || day<1 || day>31 || !dateValidaYmd((int)year,(int)month,(int)day))
+	throw domain_error("MakeDate: invalid date: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
+  return new dateObj((int)year,(int)month,(int)day);
+END_BUILTIN(MakeDate)
+
+// --- datetime e clocktime: un istante in millisecondi dal 1970-01-01 (anni 0000-9999) e un'ora
+// in millisecondi dalla mezzanotte. I valori non cambiano mai: i calcoli ne restituiscono di nuovi
+
+// gli istanti scrivibili come letterale: dal 0000-01-01 00:00 al 9999-12-31 23:59:59.999
+static const long long theIstanteMin=giorniDaCivile(0,1,1)*MS_GIORNO;
+static const long long theIstanteMax=(giorniDaCivile(9999,12,31)+1)*MS_GIORNO-1;
+
+static datetimeObj* nuovoIstante(const char* chi,long long ms){
+  if (ms<theIstanteMin || ms>theIstanteMax) throw domain_error(string(chi)+": date out of range 0000-9999");
+  return new datetimeObj(ms);
+}
+
+// un istante scomposto: il giorno dall'epoca (divisione verso il basso), la data e l'ora del giorno
+struct istanteDiviso {
+  long long giorni,anno;
+  int mese,giorno,ms;
+  explicit istanteDiviso(long long t){
+    giorni=t>=0?t/MS_GIORNO:-((-t+MS_GIORNO-1)/MS_GIORNO);
+    ms=(int)(t-giorni*MS_GIORNO);
+    civileDaGiorni(giorni,anno,mese,giorno);
+  }
+};
+
+// mesi aggiunti a un istante: la data come per date, l'ora resta
+static datetimeObj* istanteConMesi(const char* chi,const datetimeObj* x,long long mesi){
+  istanteDiviso p(x->ms);
+  long long y;
+  int m,d;
+  mesiAggiunti(chi,p.anno,p.mese,p.giorno,mesi,y,m,d);
+  return nuovoIstante(chi,giorniDaCivile(y,m,d)*MS_GIORNO+p.ms);
+}
+
+// un'ora spostata: modulo 24 ore, con il resto mai negativo
+static clocktimeObj* oraSpostata(const clocktimeObj* x,long long delta){
+  long long r=((x->ms+delta)%MS_GIORNO+MS_GIORNO)%MS_GIORNO;
+  return new clocktimeObj((int)r);
+}
+
+NATIVE_METHODS(datetime)
+
+BUILTIN_FUNC(int, Year, ())
+  RETURN_INT((int)istanteDiviso(self->ms).anno);
+END_BUILTIN(Year)
+
+BUILTIN_FUNC(int, Month, ())
+  RETURN_INT(istanteDiviso(self->ms).mese);
+END_BUILTIN(Month)
+
+BUILTIN_FUNC(int, Day, ())
+  RETURN_INT(istanteDiviso(self->ms).giorno);
+END_BUILTIN(Day)
+
+BUILTIN_FUNC(int, Hour, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/3600000);
+END_BUILTIN(Hour)
+
+BUILTIN_FUNC(int, Minute, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/60000%60);
+END_BUILTIN(Minute)
+
+BUILTIN_FUNC(int, Second, ())
+  RETURN_INT(istanteDiviso(self->ms).ms/1000%60);
+END_BUILTIN(Second)
+
+BUILTIN_FUNC(int, Millisecond, ())
+  RETURN_INT(istanteDiviso(self->ms).ms%1000);
+END_BUILTIN(Millisecond)
+
+// ISO: 1 = lunedi' ... 7 = domenica
+BUILTIN_FUNC(int, DayOfWeek, ())
+  RETURN_INT(giornoIsoDaGiorni(istanteDiviso(self->ms).giorni));
+END_BUILTIN(DayOfWeek)
+
+BUILTIN_FUNC(int, DayOfYear, ())
+  istanteDiviso p(self->ms);
+  RETURN_INT((int)(p.giorni-giorniDaCivile(p.anno,1,1))+1);
+END_BUILTIN(DayOfYear)
+
+BUILTIN_FUNC(bool, IsLeapYear, ())
+  RETURN_BOOL(annoBisestile(istanteDiviso(self->ms).anno));
+END_BUILTIN(IsLeapYear)
+
+BUILTIN_FUNC(int, DaysInMonth, ())
+  istanteDiviso p(self->ms);
+  RETURN_INT(giorniDelMese(p.anno,p.mese));
+END_BUILTIN(DaysInMonth)
+
+BUILTIN_FUNC(date, Date, ())
+  istanteDiviso p(self->ms);
+  return new dateObj((int)p.anno,p.mese,p.giorno);
+END_BUILTIN(Date)
+
+BUILTIN_FUNC(clocktime, Time, ())
+  return new clocktimeObj(istanteDiviso(self->ms).ms);
+END_BUILTIN(Time)
+
+BUILTIN_FUNC(datetime, AddDays, (P_NOTINT(days)))
+  spostamentoAmmesso("AddDays",days,LIM_GIORNI);
+  return nuovoIstante("AddDays",self->ms+(long long)days*MS_GIORNO);
+END_BUILTIN(AddDays)
+
+BUILTIN_FUNC(datetime, AddMonths, (P_NOTINT(months)))
+  spostamentoAmmesso("AddMonths",months,LIM_MESI);
+  return istanteConMesi("AddMonths",self,months);
+END_BUILTIN(AddMonths)
+
+BUILTIN_FUNC(datetime, AddYears, (P_NOTINT(years)))
+  spostamentoAmmesso("AddYears",years,LIM_ANNI);
+  return istanteConMesi("AddYears",self,12LL*years);
+END_BUILTIN(AddYears)
+
+BUILTIN_FUNC(datetime, AddHours, (P_NOTINT(hours)))
+  spostamentoAmmesso("AddHours",hours,LIM_GIORNI*24);
+  return nuovoIstante("AddHours",self->ms+(long long)hours*3600000);
+END_BUILTIN(AddHours)
+
+BUILTIN_FUNC(datetime, AddMinutes, (P_NOTINT(minutes)))
+  spostamentoAmmesso("AddMinutes",minutes,LIM_GIORNI*1440);
+  return nuovoIstante("AddMinutes",self->ms+(long long)minutes*60000);
+END_BUILTIN(AddMinutes)
+
+BUILTIN_FUNC(datetime, AddSeconds, (P_NOTINT(seconds)))
+  spostamentoAmmesso("AddSeconds",seconds,LIM_GIORNI*86400);
+  return nuovoIstante("AddSeconds",self->ms+(long long)seconds*1000);
+END_BUILTIN(AddSeconds)
+
+BUILTIN_FUNC(datetime, AddMilliseconds, (P_NOTINT(milliseconds)))
+  spostamentoAmmesso("AddMilliseconds",milliseconds,LIM_GIORNI*MS_GIORNO);
+  return nuovoIstante("AddMilliseconds",self->ms+milliseconds);
+END_BUILTIN(AddMilliseconds)
+
+// le distanze: da questo istante a other, negative se other viene prima, troncate verso zero;
+// DaysTo conta i giorni interi trascorsi
+BUILTIN_FUNC(int, DaysTo, (P_NOTDATETIME(other)))
+  RETURN_INT((other->ms-self->ms)/MS_GIORNO);            // fra 0000 e 9999 ogni distanza sta in 64 bit
+END_BUILTIN(DaysTo)
+
+BUILTIN_FUNC(int, SecondsTo, (P_NOTDATETIME(other)))
+  RETURN_INT((other->ms-self->ms)/1000);
+END_BUILTIN(SecondsTo)
+
+BUILTIN_FUNC(int, MillisecondsTo, (P_NOTDATETIME(other)))
+  RETURN_INT(other->ms-self->ms);
+END_BUILTIN(MillisecondsTo)
+
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "YYYY-MM-DD HH:mm:ss")))
+  istanteDiviso p(self->ms);
+  partiTempo t;
+  t.anno=p.anno; t.mese=p.mese; t.giorno=p.giorno; t.iso=giornoIsoDaGiorni(p.giorni); t.ms=p.ms;
+  t.data=t.ora=true;
+  RETURN_STR(formattaParti(t,pattern?*pattern:string("YYYY-MM-DD HH:mm:ss")));
+END_BUILTIN(Format)
+
+END_NATIVE_METHODS
+
+NATIVE_METHODS(clocktime)
+
+BUILTIN_FUNC(int, Hour, ())
+  RETURN_INT(self->ms/3600000);
+END_BUILTIN(Hour)
+
+BUILTIN_FUNC(int, Minute, ())
+  RETURN_INT(self->ms/60000%60);
+END_BUILTIN(Minute)
+
+BUILTIN_FUNC(int, Second, ())
+  RETURN_INT(self->ms/1000%60);
+END_BUILTIN(Second)
+
+BUILTIN_FUNC(int, Millisecond, ())
+  RETURN_INT(self->ms%1000);
+END_BUILTIN(Millisecond)
+
+// lo spostamento gira attorno alla mezzanotte, in entrambe le direzioni
+BUILTIN_FUNC(clocktime, AddHours, (P_NOTINT(hours)))
+  return oraSpostata(self,(long long)(hours%24)*3600000);       // il modulo prima: niente trabocco
+END_BUILTIN(AddHours)
+
+BUILTIN_FUNC(clocktime, AddMinutes, (P_NOTINT(minutes)))
+  return oraSpostata(self,(long long)(minutes%1440)*60000);
+END_BUILTIN(AddMinutes)
+
+BUILTIN_FUNC(clocktime, AddSeconds, (P_NOTINT(seconds)))
+  return oraSpostata(self,(long long)(seconds%86400)*1000);
+END_BUILTIN(AddSeconds)
+
+BUILTIN_FUNC(clocktime, AddMilliseconds, (P_NOTINT(milliseconds)))
+  return oraSpostata(self,milliseconds%MS_GIORNO);
+END_BUILTIN(AddMilliseconds)
+
+BUILTIN_FUNC(int, SecondsTo, (P_NOTCLOCKTIME(other)))
+  RETURN_INT((other->ms-self->ms)/1000);
+END_BUILTIN(SecondsTo)
+
+BUILTIN_FUNC(int, MillisecondsTo, (P_NOTCLOCKTIME(other)))
+  RETURN_INT(other->ms-self->ms);
+END_BUILTIN(MillisecondsTo)
+
+BUILTIN_FUNC(str, Format, (P_STR_DEF(pattern, "HH:mm:ss")))
+  partiTempo t;
+  t.ms=self->ms;
+  t.ora=true;
+  RETURN_STR(formattaParti(t,pattern?*pattern:string("HH:mm:ss")));
+END_BUILTIN(Format)
+
+END_NATIVE_METHODS
+
+// le parti in ingresso, scritte come sono arrivate nei messaggi d'errore
+static string partiOra(int64_t h,int64_t mi,int64_t se,int64_t ms){
+  return to_string(h)+":"+to_string(mi)+":"+to_string(se)+"."+to_string(ms);
+}
+static bool oraValidaParti(int64_t h,int64_t mi,int64_t se,int64_t ms){
+  return h>=0 && h<=23 && mi>=0 && mi<=59 && se>=0 && se<=59 && ms>=0 && ms<=999;
+}
+
+BUILTIN_FUNC(datetime, MakeDateTime, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day), P_NOTINT_DEF(hour, 0), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
+  if (year<0 || year>9999 || month<1 || month>12 || day<1 || day>31 || !dateValidaYmd((int)year,(int)month,(int)day) ||
+      !oraValidaParti(hour,minute,second,millisecond))
+	throw domain_error("MakeDateTime: invalid date and time: "+to_string(year)+"-"+to_string(month)+"-"+
+	                   to_string(day)+" "+partiOra(hour,minute,second,millisecond));
+  return new datetimeObj(giorniDaCivile(year,(int)month,(int)day)*MS_GIORNO+((hour*60LL+minute)*60+second)*1000+millisecond);
+END_BUILTIN(MakeDateTime)
+
+BUILTIN_FUNC(clocktime, MakeClockTime, (P_NOTINT(hour), P_NOTINT_DEF(minute, 0), P_NOTINT_DEF(second, 0), P_NOTINT_DEF(millisecond, 0)))
+  if (!oraValidaParti(hour,minute,second,millisecond))
+	throw domain_error("MakeClockTime: invalid time: "+partiOra(hour,minute,second,millisecond));
+  return new clocktimeObj((int)(((hour*60+minute)*60+second)*1000+millisecond));   // validata: sta in un giorno
+END_BUILTIN(MakeClockTime)
+
+// --- il modulo nativo time: import time, poi time.Date(), time.Milliseconds()
+
+// l'istante da cui conta Milliseconds: l'avvio del processo (inizializzazione statica)
+static const chrono::steady_clock::time_point theAvvio=chrono::steady_clock::now();
+
+NATIVE_MODULE(time)
+
+// la data corrente, del fuso locale o UTC
+BUILTIN_FUNC(date, Date, (P_NOTBOOL_DEF(utc, false)))
+  time_t ora=::time(nullptr);
+  struct tm t;
+  if (utc) gmtime_r(&ora,&t);
+  else     localtime_r(&ora,&t);
+  return new dateObj(t.tm_year+1900,t.tm_mon+1,t.tm_mday);
+END_BUILTIN(Date)
+
+// i millisecondi dall'avvio del processo, con un orologio monotono (a 64 bit: nessun limite pratico)
+BUILTIN_FUNC(int, Milliseconds, ())
+  auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
+  RETURN_INT((int64_t)ms.count());
+END_BUILTIN(Milliseconds)
+
+END_NATIVE_MODULE
+
+// --- il modulo nativo file (change modulo-file): import file, file.File, file.Open, file.Exist,
+// file.Size. File di testo, aperti sempre in modo binario (su Windows nessuna traduzione di \n;
+// in lettura \r\n si toglie a mano)
+
+// un file: FILE* nullptr = chiuso. Il distruttore lo chiude (fclose scrive il buffer): un File
+// dimenticato aperto si chiude quando il GC lo raccoglie, e comunque a fine programma
+class fileObj: public obj {
+public:
+  FILE* f=nullptr;
+  string nome;
+  char modo=0;                                           // 'r', 'w', 'a'
+  virtual ~fileObj(){chiudi();}
+  void chiudi(){if (f!=nullptr) {fclose(f);f=nullptr;}}
+  virtual const obj* tipoDi() const override;
+  virtual const char* nomeTipoMetodi() const override {return "File";}
+  virtual string print() const override {
+	if (f==nullptr) return "<File closed>";
+	return "<File "+nome+" "+string(1,modo)+">";
+  }
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["File"];
+	return caricaNativo(t,"File",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["File"];
+	assegnaNativo(t,"File",intern);
+  }
+};
+
+// il tipo file.File: un tipo foglia come int (baseType), che chiamato senza argomenti crea un file
+// chiuso al posto suo sulla pila
+class fileType: public baseType {
+public:
+  fileType():baseType("File"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("file.File: the constructor takes no parameters");
+	i.stack[i.sp]=new fileObj();
+  }
+};
+lockgc_ptr<fileType> theFileType{new fileType()};
+const obj* fileObj::tipoDi() const {return theFileType.get();}
+
+// il modo di fopen: un modo sbagliato e' un errore di programma, sempre un'eccezione
+static const char* modoFile(const string& modo){
+  if (modo=="r") return "rb";
+  if (modo=="w") return "wb";
+  if (modo=="a") return "ab";
+  throw domain_error("Open: invalid mode: "+modo);
+}
+
+// il file aperto in lettura (o l'errore del metodo chi)
+static FILE* perLeggere(fileObj* s,const char* chi){
+  if (s->f==nullptr || s->modo!='r') throw domain_error(string(chi)+": the file is not open for reading");
+  return s->f;
+}
+static FILE* perScrivere(fileObj* s,const char* chi){
+  if (s->f==nullptr || s->modo=='r') throw domain_error(string(chi)+": the file is not open for writing");
+  return s->f;
+}
+// niente piu' da leggere: guarda avanti un carattere
+static bool fineFile(FILE* f){
+  int c=getc(f);
+  if (c==EOF) return true;
+  ungetc(c,f);
+  return false;
+}
+
+NATIVE_METHODS(File)
+
+BUILTIN_PROC(Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  if (self->f!=nullptr) throw domain_error("Open: the file is already open");
+  const char* m=modoFile(mode);
+  FILE* f=fopen(name.c_str(),m);
+  if (f==nullptr) throw domain_error("Open: cannot open "+name+": "+strerror(errno));
+  self->f=f;
+  self->nome=name;
+  self->modo=mode[0];
+END_BUILTIN(Open)
+
+BUILTIN_PROC(Close, ())
+  self->chiudi();
+END_BUILTIN(Close)
+
+BUILTIN_FUNC(bool, Eof, ())
+  RETURN_BOOL(fineFile(perLeggere(self,"Eof")));
+END_BUILTIN(Eof)
+
+// la riga seguente, senza \n e senza un \r che lo precede; l'ultima anche senza \n
+BUILTIN_FUNC(str, Read, ())
+  FILE* f=perLeggere(self,"Read");
+  if (fineFile(f)) throw domain_error("Read: end of file");
+  string r;
+  int c;
+  while ((c=getc(f))!=EOF && c!='\n') r+=(char)c;
+  if (c=='\n' && !r.empty() && r.back()=='\r') r.pop_back();
+  RETURN_STR(r);
+END_BUILTIN(Read)
+
+BUILTIN_FUNC(str, ReadAll, ())
+  FILE* f=perLeggere(self,"ReadAll");
+  string r;
+  char buf[8192];
+  size_t n;
+  while ((n=fread(buf,1,sizeof buf,f))>0) r.append(buf,n);
+  RETURN_STR(r);
+END_BUILTIN(ReadAll)
+
+BUILTIN_PROC(Write, (P_NOTSTR(text)))
+  FILE* f=perScrivere(self,"Write");
+  fwrite(text.data(),1,text.size(),f);
+END_BUILTIN(Write)
+
+BUILTIN_PROC(WriteLine, (P_NOTSTR(text)))
+  FILE* f=perScrivere(self,"WriteLine");
+  fwrite(text.data(),1,text.size(),f);
+  putc('\n',f);
+END_BUILTIN(WriteLine)
+
+END_NATIVE_METHODS
+
+NATIVE_MODULE(file)
+
+// un File aperto, o nil se il sistema non apre il file (un modo sbagliato resta un errore)
+BUILTIN_FUNC(File, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  const char* m=modoFile(mode);
+  FILE* f=fopen(name.c_str(),m);
+  if (f==nullptr) RETURN_NIL;
+  fileObj* o=new fileObj();
+  o->f=f;
+  o->nome=name;
+  o->modo=mode[0];
+  return o;
+END_BUILTIN(Open)
+
+// solo i file regolari: una directory non e' un file di testo
+BUILTIN_FUNC(bool, Exist, (P_NOTSTR(name)))
+  std::error_code ec;
+  RETURN_BOOL(std::filesystem::is_regular_file(name,ec));
+END_BUILTIN(Exist)
+
+BUILTIN_FUNC(int, Size, (P_NOTSTR(name)))
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(name,ec)) RETURN_INT(-1);
+  auto n=std::filesystem::file_size(name,ec);
+  if (ec) RETURN_INT(-1);
+  RETURN_INT((int64_t)n);                                 // un int a 64 bit: nessun limite pratico
+END_BUILTIN(Size)
+
+// il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
+static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
+
+END_NATIVE_MODULE
 
 // --- l'oggetto che implementa la procedura
 
@@ -1328,14 +3313,39 @@ public:
   }
   int numParametri() const {return dimensione();}
   obj* tipoParametro(int j) const {return tipoSlot(j);} // il tipo dichiarato del parametro j, per costruire la firma
+  // parametri variadici (parametri-variadici): la posizione di 'T a ...' e di 'T d*', -1 se
+  // assenti. Il tipo dello slot e' il contenitore (array[T], dict[T]), costruito alla dichiarazione.
+  int posVA=-1,posVD=-1;
+  // quanti valori si accettano per posizione: tutti i parametri, o quelli prima del primo
+  // variadico. Calcolato in makeProcOrFunc; initParms confronta con questo (vedi D2)
+  int limite=0;
+  // parametri per referenza (parametri-referenza): perRif[j]!=0 per 'T@ x'; vuoto se nessuno.
+  // Con almeno una referenza limite=-1: ogni chiamata posizionale passa da initParmsLento
+  vector<char> perRif;
+  int nomeProc=-1;                     // per i messaggi del ramo lento (impostato in makeProcOrFunc)
+  bool eRif(int j) const {return j<(int)perRif.size() && perRif[j];}
+  void segnaRif(int j){if ((int)perRif.size()<=j) perRif.resize(j+1,0);perRif[j]=1;}
+  int limitePosizionali() const {return posVA>=0?posVA:(posVD>=0?posVD:numParametri());}
+  void calcolaLimite(){limite=perRif.empty()?limitePosizionali():-1;}
+  void legaPassato(procVars*& vars, int j, obj* v);
+  __attribute__((noinline)) bool valutaDefault(interp& i, int p);   // un valore passato al parametro j (controlli sulle referenze)
+  // il tipo degli elementi di un variadico (lo slot ha array[T] / dict[T])
+  const obj* tipoElementi(int j) const;
   virtual string print() const override {
 	string s="";
 	for(int i=0;i<dimensione();i++){
-		s+=(i!=0?", ":"")+tipoSlot(i)->print()+" "+theStringIntern.get(nomeSlot(i));
+		string n=theStringIntern.get(nomeSlot(i));
+		if (i==posVA) n+=" ...";
+		else if (i==posVD) n+="*";
+		s+=(i!=0?", ":"")+stampaTipo(i==posVA||i==posVD?tipoElementi(i):tipoSlot(i))+(eRif(i)?"@ ":" ")+n;
 	}
 	return s;
   }
   void initParms(procVars*& vars, interp& i, int parmCnt);
+  // i rami freddi di initParms, noinline: inlinati gonfiavano initParms e gcc smetteva di
+  // inlinare dichiaraParametro nel percorso caldo (+1% di istruzioni su fib(22))
+  __attribute__((noinline)) void initParmsLento(procVars*& vars, interp& i, int parmCnt);
+  __attribute__((noinline)) obj* valoreDefault(procVars*& vars, interp& i, int j);   // default, contenitore vuoto o nil
   // chiamata con parametri per nome: n elementi sullo stack (valori e marcatori NAMEDPARM)
   void initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato);
 };
@@ -1351,6 +3361,8 @@ protected:
   // il layout del frame (parametri, poi i var del corpo in ordine di testo), condiviso da tutte
   // le chiamate e dalle copie della funzione nei metodi; costruito in makeProcOrFunc
   shared_ptr<layout> forma;
+  // la firma (il tipo della proc/func), costruita in makeProcOrFunc e condivisa dalle copie
+  firmaType* firmaT=nullptr;
 public:
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
@@ -1362,13 +3374,17 @@ public:
   procParm* getParm() const {return prm;}
   // ingresso delle chiamate con parametri per nome (pcodeCallNamed): stesso corpo di call, con
   // l'abbinamento per nome; non virtuale, proc/func/metodi cambiano solo mkVars()
-  void callPerNome(int n, interp& interpreter);
+  void callPerNome(int n, interp& interpreter) override;
   template<bool NOMI> void chiama(int cnt, interp& interpreter);
   void setLayout(shared_ptr<layout> l) {forma=std::move(l);}
   const layout* getLayout() const {return forma.get();}               // la lista dei parametri, per risalire alla firma della func
   contextObj* getCtx() const {return ctx;}              // dove e' stata dichiarata: per un metodo e' la classe che lo definisce
+  // il nome stampato e nei messaggi di un'istanziazione di una func generica (max[int])
+  void rinomina(int n) {name=n;prm->nomeProc=n;}
   //
-  virtual void trace(Tracer& t) override {t(prm);t(ctx);}
+  virtual void trace(Tracer& t) override {t(prm);t(ctx);if (firmaT!=nullptr) t(firmaT);}
+  virtual const obj* tipoDi() const override {return firmaT;}
+  void setFirma(firmaType* f){firmaT=f;}
   //
   virtual string getName() const {return ctx->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<proc "+getName()+"("+prm->print()+") -- pcode>";}
@@ -1393,6 +3409,7 @@ public:
   //
   void trace(Tracer& t) override {t(result_value);t(result_type);procVars::trace(t);}
   //
+  virtual obj* leggiRisultato() override {return result_value;}
   virtual void store_result(obj* value) override {
 	if (result_adattabile) value=adattaTipo(result_type,value); // func float con result:=1 restituisce 1.0
 	if (tipocheckOpzione) {                                 // result:=... deve stare nel tipo di ritorno dichiarato della func
@@ -1425,13 +3442,14 @@ protected:
   bool risultatoAdattabile=true;                         // il tipo del risultato puo' adattare un valore? (makeProcOrFunc)
 public:  
   void setRisultatoAdattabile(bool a){risultatoAdattabile=a;}
+  obj* tipoRisultato() const {return result_type;}        // il tipo dichiarato del risultato (accessori)
   funcObj(pcodeProgram& p,obj* t):procObj(p),result_type{t}{}
   funcObj(int n, interp& i, obj*& t):procObj(n,i),result_type{t}{}
   //
   virtual void trace(Tracer& t) override {t(result_type);procObj::trace(t);}
   //
   virtual  string getName()const override {return ctx->getName()+"."+theStringIntern.get(name);}
-  virtual string print() const override {return "<func "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
+  virtual string print() const override {return "<func "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars()override {
 	funcVars* r=thePilaFuncVars.prendi();
 	if (r!=nullptr) {r->recycle(ctx,result_type,risultatoAdattabile);return r;}
@@ -1516,8 +3534,10 @@ void procObj::callPerNome(int n, interp& interpreter) {chiama<true>(n,interprete
 
 void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   int sp=i.sp-parmCnt+1;
+  // limite e' numParametri() senza variadici: lo stesso confronto di prima, letto da un membro;
+  // i valori in piu' per un variadico e le proc con referenze (limite -1) prendono il ramo freddo
+  if (parmCnt>limite) {initParmsLento(vars,i,parmCnt);return;}
   int pnp=numParametri();
-  if (pnp<parmCnt) throw domain_error("too many parameters calling ... ");
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
@@ -1525,22 +3545,7 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
 	  bool ad=j>=(int)adattabili.size() || adattabili[j];
 	  vars->dichiaraParametro(j,p,tp,i.stack[sp+j],ad);                 // parametro passato: valore posizionale dallo stack
 	} else {
-	  // parametro non passato: se ha un default lo valuta, altrimenti nil
-	  pair<int,int> d=getDefaultExp(p);
-	  if (d.first>=0) {
-		int retPc=i.pc;
-		i.pc=d.first;                                      // i.pc all'inizio dell'espressione
-		i.stop=false;
-		i.run();                                           // EndParmDefault ferma la valutazione (default_pcode, non hot)
-		obj* v=i.stack[i.sp];                              // il valore calcolato è in cima allo stack
-		i.stack.pop_back();
-		i.sp--;
-		i.pc=retPc;
-		i.stop=false;
-		vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
-	  } else {
-		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
-	  }
+	  valoreDefault(vars,i,j);       // non passato: default, contenitore vuoto del variadico o nil
 	}
   }
   // sistema lo stack togliendo i valori dei parametri passati alla funzione 
@@ -1549,53 +3554,133 @@ void procParm::initParms(procVars*& vars, interp& i, int parmCnt){
   i.sp-=parmCnt;  
 }
 
+const obj* procParm::tipoElementi(int j) const {
+  const obj* t=tipoSlot(j);
+  return j==posVA?static_cast<const arrayType*>(t)->elem():static_cast<const dictType*>(t)->elem();
+}
+
+// dichiara il parametro j non passato: un variadico riceve il suo contenitore vuoto, gia' marcato
+// col tipo dello slot (e lo restituisce, per riempirlo dopo averlo legato: il GC lo vede dal
+// frame), un regolare il default o nil
+obj* procParm::valoreDefault(procVars*& vars, interp& i, int j){
+  int p=nomeSlot(j);
+  obj* tp=tipoSlot(j);
+  if (j==posVA || j==posVD) {
+	obj* c;
+	if (j==posVA) {arrayObj* a=new arrayObj();a->marca(tp);c=a;}
+	else {dictObj* d=new dictObj();d->marca(tp);c=d;}
+	vars->dichiaraParametro(j,p,tp,c,false);
+	return c;
+  }
+  if (eRif(j)) {
+	// per referenza non passato: una cella privata di tipo tp col default (o nil), dichiarata con le
+	// regole di un parametro non passato; il parametro e' una referenza alla cella
+	lockgc_ptr<contextObj> cella{new contextObj(nullptr)};
+	if (valutaDefault(i,p)) {
+	  cella->add(p,tp,i.stack[i.sp]);                  // il valore resta sullo stack mentre add alloca
+	  i.stack.pop_back();
+	  i.sp--;
+	} else cella->add(p,tp,theNil);
+	refObj* r=new refObj(cella.get(),0);
+	vars->dichiaraParametro(j,p,theNil,r,false);       // lo slot tiene la referenza: nessun check
+	return r;
+  }
+  if (valutaDefault(i,p)) {
+	obj* v=i.stack[i.sp];
+	i.stack.pop_back();
+	i.sp--;
+	vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
+	return v;
+  }
+  vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
+  return theNil;
+}
+
+// calcola il default del parametro p, se ce l'ha, lasciandolo in cima allo stack. Una sola
+// chiamata di i.run() qui: con piu' punti di chiamata gcc smetteva di inlinare interp::run in
+// procObj::call (+1% di istruzioni su fib(22))
+bool procParm::valutaDefault(interp& i, int p){
+  pair<int,int> d=getDefaultExp(p);
+  if (d.first<0) return false;
+  int retPc=i.pc;
+  i.pc=d.first;
+  i.stop=false;
+  i.run();                                             // EndParmDefault ferma la valutazione
+  i.pc=retPc;
+  i.stop=false;
+  return true;
+}
+
+// un valore passato al parametro j: per referenza deve essere un @nome di una variabile del tipo
+// del parametro, altrimenti non deve esserlo (i controlli costano solo nei rami freddi)
+void procParm::legaPassato(procVars*& vars, int j, obj* v){
+  int p=nomeSlot(j);
+  obj* tp=tipoSlot(j);
+  refObj* r=dynamic_cast<refObj*>(v);
+  string chiamata=" calling "+theStringIntern.get(nomeProc);
+  if (!eRif(j)) {
+	if (r!=nullptr) throw domain_error("parameter '"+theStringIntern.get(p)+"' is not by reference"+chiamata);
+	vars->dichiaraParametro(j,p,tp,v,j>=(int)adattabili.size() || adattabili[j]);
+	return;
+  }
+  if (r==nullptr) throw domain_error("parameter '"+theStringIntern.get(p)+"' is by reference: pass @name"+chiamata);
+  const obj* tv=r->ctx->tipoSlot(r->pos);
+  if (tv==nullptr) tv=theNil;
+  if (!sottotipo(tv,tp) || !sottotipo(tp,tv))
+	throw domain_error("parameter '"+theStringIntern.get(p)+"' is "+stampaTipo(tp)+"@, @"+
+	                   nomeVisibile(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
+  vars->dichiaraParametro(j,p,theNil,r,false);         // lo slot tiene la referenza: nessun check
+}
+
+// il ramo freddo delle chiamate posizionali: piu' valori dei parametri regolari (senza '...' e'
+// l'errore di sempre, altrimenti gli altri vanno, nell'ordine, nell'array del variadico) o una
+// proc con parametri per referenza (limite -1), che controlla ogni valore
+void procParm::initParmsLento(procVars*& vars, interp& i, int parmCnt){
+  int lim=limitePosizionali();
+  if (parmCnt>lim && posVA<0) throw domain_error("too many parameters calling ... ");
+  int sp=i.sp-parmCnt+1;
+  int pnp=numParametri();
+  for(int j=0;j<pnp;j++){
+	if (j<lim && j<parmCnt) {
+	  legaPassato(vars,j,i.stack[sp+j]);
+	} else if (j==posVA) {
+	  arrayObj* a=static_cast<arrayObj*>(valoreDefault(vars,i,j));
+	  for(int k=posVA;k<parmCnt;k++) {
+		if (dynamic_cast<refObj*>(i.stack[sp+k])!=nullptr)
+		  throw domain_error("parameter '"+theStringIntern.get(nomeSlot(j))+"' is not by reference calling "+theStringIntern.get(nomeProc));
+		a->append(i.stack[sp+k]);                          // append adatta e controlla
+	  }
+	} else valoreDefault(vars,i,j);                        // non passato, il '*' vuoto
+  }
+  for(int j=0;j<parmCnt;j++) i.stack.pop_back();
+  i.sp-=parmCnt;
+}
+
 void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato){
   int sp=i.sp-n+1;
   int pnp=numParametri();
-  auto errore=[chiamato](const string& msg){
-	string err=msg+" calling "+theStringIntern.get(chiamato);
-	throw domain_error(err);
-  };
+  vector<int> nomi(pnp);
+  for(int j=0;j<pnp;j++) nomi[j]=nomeSlot(j);
   // da dove arriva il valore di ogni parametro: nullptr = non passato (default o nil)
-  vector<obj*> fonte(pnp,nullptr);
-  int k=0;                                                 // prossimo parametro per posizione
-  for(int e=0;e<n;e++){
-	obj* o=i.stack[sp+e];
-	int j;
-	if (nomeParmObj* m=dynamic_cast<nomeParmObj*>(o)) {
-	  j=posizioneDi(m->nome);
-	  if (j<0) errore("parameter '"+theStringIntern.get(m->nome)+"' not found");
-	  o=i.stack[sp+(++e)];                                 // il valore segue il nome
-	} else {
-	  if (k>=pnp) throw domain_error("too many parameters calling ... ");
-	  j=k++;
-	}
-	if (fonte[j]!=nullptr) errore("parameter '"+theStringIntern.get(nomeSlot(j))+"' passed twice");
-	fonte[j]=o;
-  }
+  vector<obj*> extra;
+  vector<pair<int,obj*>> extraNomi;
+  vector<obj*> fonte=abbinaArgomenti(i,sp,n,nomi,theStringIntern.get(chiamato),
+                                     "too many parameters calling ... ",posVA,posVD,&extra,&extraNomi,&perRif);
   // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
 	obj* tp=tipoSlot(j);
 	bool ad=j>=(int)adattabili.size() || adattabili[j];
-	if (fonte[j]!=nullptr) {
-	  vars->dichiaraParametro(j,p,tp,fonte[j],ad);
+	if (j==posVA) {
+	  arrayObj* a=static_cast<arrayObj*>(valoreDefault(vars,i,j));
+	  for(obj* v:extra) a->append(v);
+	} else if (j==posVD) {
+	  dictObj* d=static_cast<dictObj*>(valoreDefault(vars,i,j));
+	  for(auto& [nn,v]:extraNomi) d->storekey(theStringIntern.get(nn),d->elemento(v));
+	} else if (fonte[j]!=nullptr) {
+	  legaPassato(vars,j,fonte[j]);
 	} else {
-	  pair<int,int> d=getDefaultExp(p);
-	  if (d.first>=0) {
-		int retPc=i.pc;
-		i.pc=d.first;
-		i.stop=false;
-		i.run();
-		obj* v=i.stack[i.sp];
-		i.stack.pop_back();
-		i.sp--;
-		i.pc=retPc;
-		i.stop=false;
-		vars->dichiaraParametro(j,p,tp,v,ad);
-	  } else {
-		vars->dichiaraParametro(j,p,tp,static_cast<obj*>(theNil));
-	  }
+	  valoreDefault(vars,i,j);
 	}
   }
   for(int e=0;e<n;e++) i.stack.pop_back();
@@ -1607,7 +3692,13 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
 // la classe, che è un contenitore con tutti i suoi metodi e attributi
 // definisce il metodo "call" che crea una istanza della classe
 
-class classObj: public contextObj {
+// una classe e' anche un tipo: le sue istanze e quelle delle classi che ne derivano o ne
+// dichiarano la conformita' (derivaDa)
+// vero mentre nomeArgomento stampa un tipo: una classe si stampa m.C invece di <class m.C>, anche
+// come componente (m.A|m.B, array[m.C]), come nei nomi delle istanziazioni e nei messaggi dei generici
+static bool theNomiCorti=false;
+
+class classObj: public contextObj, public tipo {
 protected:
   friend class instanceObj;
   vector<classObj*> baseClasses;
@@ -1621,25 +3712,262 @@ protected:
   ankerl::unordered_dense::map<int,classObj*> bloccati;
   int name;
 public:
+  // posizioni dei metodi speciali Init, Slice, Storeslice (-1 se assenti), calcolate a ENDCLASS
+  // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
+  int posInit=-1,posSlice=-1,posStoreslice=-1;
+  // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
+  // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
+  // instanceObj::load/store dove il nome non e' un membro
+  struct accessore {int get=-1,set=-1;};
+  ankerl::unordered_dense::map<int,accessore> accessori;
+  void checkAccessori();
+  // inizializzatori degli attributi: il metodo nascosto campi.init della classe (nullptr se non ne
+  // ha) e le classi della gerarchia che ne hanno uno, basi prima delle derivate, ognuna una volta
+  // sola (diamante); calcolati a ENDCLASS, eseguiti da eseguiInizializzatori a ogni costruzione
+  procObj* campi=nullptr;
+  vector<classObj*> inizializzatori;
+  // classi generiche (change classi-generiche): il template da cui e' istanziata (nullptr per una
+  // classe normale) e i nomi dei suoi parametri di tipo, propri ed ereditati (membri costanti)
+  obj* origine=nullptr;                    // un templateObj (definito dopo)
+  // il corpo della classe sta girando (da CLASS, o dall'istanziazione, a ENDCLASS): un nome che la
+  // classe non ha si cerca nel modulo (tipi degli attributi e dei parametri, basi istanziate)
+  bool inCostruzione=true;
+  ankerl::unordered_dense::set<int> parametriTipo;
+  void cercaCampi();
+  void calcolaInizializzatori();
   //
-  virtual void trace(Tracer& t) override {for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
   virtual void call(int parmCnt,interp& interpreter) override; // crea un istanza di questa classe nello stack dell'interprete
+  virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
+  void checkMetodiSpeciali();
+  obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
+  obj* metodoDelleBasi(int intern,instanceObj* i,int base=-1); // inherited: il metodo delle basi (o della base indicata) legato all'istanza
   virtual string getName() const override {return superlevel->getName()+"."+theStringIntern.get(name);}
-  virtual string print() const override {return "<class "+getName()+">";}
+  virtual string print() const override {return theNomiCorti?getName():"<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
+  const vector<classObj*>& basi() const {return baseClasses;}
   virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
   virtual void expandBaseClasses();
   virtual void checkImplementClasses();
   void blocca(int intern){bloccati.emplace(intern,this);}
   void checkNomiBloccati();
-  //
+  // questa classe e' a, oppure deriva da a ((a)) o ne dichiara la conformita' (<a>), anche
+  // attraverso le basi e le classi di cui dichiara la conformita': transitivo
+  bool derivaDa(const classObj* a) const {
+	if (this==a) return true;
+	for(const classObj* b:baseClasses) if (b->derivaDa(a)) return true;
+	for(const classObj* i:implementClasses) if (i->derivaDa(a)) return true;
+	return false;
+  }
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::CLASSE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
 };
-	
+
+// --- classi generiche (change classi-generiche) ---
+//
+// class [T, U] mia dichiara un template: il corpo (dopo GENERIC_CLASS, fino a ENDCLASS) non gira alla
+// dichiarazione. Ogni istanziazione mia[int, str] lo esegue una volta in una classe nuova, in cui i
+// parametri sono i primi membri, costanti; le classi istanziate restano in cache (argomenti uguali
+// con sottotipo nei due sensi: la stessa classe).
+class templateObj: public obj {
+public:
+  int nome;                                 // interno del nome
+  vector<int> parametri;                    // interni dei parametri di tipo
+  vector<vector<obj*>> vincoli;             // per parametro: i tipi a cui l'argomento deve appartenere
+  pcodeProgram* prg;                        // il programma e l'inizio del corpo; il modulo dichiarante
+  int inizio;                               // (puntatori grezzi come in withType: i moduli vivono quanto il processo)
+  contextObj* modulo;
+  // classe, func o proc (change funzioni-generiche): cambia solo come si produce l'istanziazione
+  enum {CLASSE,FUNZIONE,PROCEDURA} genere=CLASSE;
+  bool metodo=false;                                       // func/proc dichiarata in una classe (change metodi-generici)
+  virtual bool templateDiMetodo() const override {return metodo;}
+  // l'istanziazione: la classe, o la func/proc con il suo contesto dei parametri di tipo
+  struct istanza {vector<obj*> argomenti; obj* risultato; contextObj* contesto;};
+  vector<istanza> cache;
+  firmaType* schema=nullptr;                // la firma con i segnaposti, per l'inferenza (change inferenza-generici)
+  struct {                                  // dallo schema, calcolati una volta: l'abbinamento degli argomenti
+	vector<int> nomi;
+	vector<char> perRif;
+	int posVA=-1,posVD=-1;
+	string chiamato,troppo;
+  } abbina;
+  //
+  virtual void trace(Tracer& t) override {
+	if (schema) t(schema);
+	for(auto& v:vincoli) for(obj* o:v) t(o);
+	for(auto& i:cache) {for(obj* o:i.argomenti) t(o);t(i.risultato);if (i.contesto) t(i.contesto);}
+  }
+  const char* parola() const {return genere==CLASSE?"class":genere==FUNZIONE?"func":"proc";}
+  string nomeLungo() const {return modulo->getName()+"."+theStringIntern.get(nome);}
+  virtual string print() const override {
+	string r=string("<generic ")+parola()+" "+nomeLungo()+"[";
+	for(size_t i=0;i<parametri.size();i++) r+=(i?", ":"")+theStringIntern.get(parametri[i]);
+	return r+"]>";
+  }
+  [[noreturn]] void erroreGenerico() const {throw domain_error(string(parola())+" "+nomeLungo()+" is generic: give its type arguments");}
+  virtual void call(int n,interp& i) override;           // senza argomenti di tipo: li inferisce
+  virtual void callPerNome(int n,interp& i) override;
+  virtual obj* slice(const obj* idx) override {return istanziaValore(vector<obj*>{const_cast<obj*>(idx)});}
+  // gli argomenti di tipo dedotti dagli n elementi in cima alla pila (change inferenza-generici)
+  vector<obj*> inferisci(int n,interp& i,bool perNome);
+  obj* istanzia(const vector<obj*>& argomenti);           // la classe, o la func grezza
+  obj* istanziaValore(const vector<obj*>& argomenti);     // come valore: un metodo letto dalla classe e' non legato
+private:
+  firmaType* schemaFirma();
+  classObj* istanziaClasse(const vector<obj*>& argomenti,const string& n);
+  obj* istanziaFunzione(const vector<obj*>& argomenti,const string& n);
+};
+
+// un tipo nel nome di una classe istanziata o in un messaggio: una classe con il suo nome qualificato
+static string nomeArgomento(const obj* a){
+  bool prima=theNomiCorti;                                 // anche dentro unioni, T!, array[...], firme
+  theNomiCorti=true;
+  try {
+	string r=stampaTipo(a);
+	theNomiCorti=prima;
+	return r;
+  } catch (...) {theNomiCorti=prima;throw;}
+}
+
+// esegue il corpo di una classe istanziata (definita dopo interp)
+void eseguiCorpoClasse(classObj* c,pcodeProgram* prg,int inizio);
+
+bool contieneSegnaposto(const obj* t);
+obj* nuovoModello(templateObj* t,const vector<obj*>& argomenti);
+
+obj* templateObj::istanzia(const vector<obj*>& argomenti){
+  // nello schema di una firma (inferenza): pila[T] con T da dedurre e' un modello, niente vincoli ne' cache
+  for(obj* a:argomenti) if (contieneSegnaposto(a)) return nuovoModello(this,argomenti);
+  string p=parola();
+  if (argomenti.size()!=parametri.size())
+	throw domain_error(p+" "+nomeLungo()+" takes "+to_string(parametri.size())+" type arguments, got "+to_string(argomenti.size()));
+  for(size_t i=0;i<argomenti.size();i++) {
+	obj* a=argomenti[i];
+	if (a!=(obj*)theNil && a->comeTipo()==nullptr) throw domain_error(p+" "+nomeLungo()+": "+a->print()+" is not a type");
+	for(obj* v:vincoli[i])
+	  if (!sottotipo(a,v))
+		throw domain_error(p+" "+nomeLungo()+": "+nomeArgomento(a)+" does not satisfy the constraint "+nomeArgomento(v)+" of "+theStringIntern.get(parametri[i]));
+  }
+  for(auto& i:cache) {
+	bool uguali=true;
+	for(size_t k=0;k<argomenti.size() && uguali;k++) uguali=sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
+	if (uguali) return i.risultato;
+  }
+  string n=theStringIntern.get(nome)+"[";
+  for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+nomeArgomento(argomenti[i]);
+  n+="]";
+  if (genere!=CLASSE) return istanziaFunzione(argomenti,n);
+  return istanziaClasse(argomenti,n);
+}
+
+classObj* templateObj::istanziaClasse(const vector<obj*>& argomenti,const string& n){
+  classObj* c=new classObj(theStringIntern.add(n),modulo);
+  c->origine=this;
+  cache.push_back({argomenti,c,nullptr});                  // prima del corpo: nodo[T] dentro nodo la trova
+  for(size_t i=0;i<parametri.size();i++) {
+	c->aggiungi(parametri[i],theNil,argomenti[i]);         // senza tipo dichiarato, come il nome di una classe
+	c->marcaCostanteNome(parametri[i]);
+	c->parametriTipo.insert(parametri[i]);
+  }
+  try {
+	eseguiCorpoClasse(c,prg,inizio);
+  } catch (...) {
+	for(size_t i=0;i<cache.size();i++) if (cache[i].risultato==c) {cache.erase(cache.begin()+i);break;}
+	throw;
+  }
+  return c;
+}
+
+// il corpo di una classe istanziata: dall'inizio (subito dopo GENERIC_CLASS) all'ENDCLASS, con la
+// classe come contesto, cosi' le basi vedono i parametri di tipo (class [T] B(mia[T])); in un
+// interprete nuovo (pending_class di chi istanzia resta intatto), da eseguiProgramma, che e' gia'
+// noinline: nessun altro punto di chiamata di run()
+void eseguiCorpoClasse(classObj* c,pcodeProgram* prg,int inizio){
+  eseguiProgramma(c,prg,inizio,c);
+}
+
+// --- funzioni generiche (change funzioni-generiche, D3) ---
+
+// il contesto dei parametri di tipo di un'istanziazione di func/proc: T e il nome della funzione
+// (l'istanziazione stessa, per la ricorsione), sopra il modulo dichiarante. Il frame della
+// funzione lo ha come superlevel. Trasparente per LOAD_MODULE/STORE_MODULE (moduloOltre)
+class contestoTipi: public contextObj {
+  contextObj* proprietario;                                // modulo o classe: il nome della func e' qualificato da lui
+public:
+  vector<obj*> argomenti;                                  // gli argomenti di tipo (inherited in un metodo generico)
+  explicit contestoTipi(contextObj* dichiarante,const vector<obj*>& a):contextObj(dichiarante),proprietario{dichiarante},argomenti{a}{}
+  virtual void trace(Tracer& t) override {t(proprietario);for(obj* o:argomenti) t(o);contextObj::trace(t);}
+  virtual string getName() const override {return proprietario->getName();}   // la func si stampa m.max[int], m.C.m[int]
+  virtual string print() const override {return "<type parameters of "+proprietario->getName()+">";}
+  virtual bool trasparente() const override {return true;}
+  virtual contextObj* homeMetodo() override {return this;}
+  // metodo generico: dichiarato, il corpo cerca come un metodo (frame, istanza, poi il modulo), non nella classe
+  void dopoDichiarazioneMetodo() {superlevel=proprietario->getSuperlevel();}
+};
+
+// la firma rieseguita con i parametri legati: dal tipo del risultato al FUNC/PROC, in un interprete
+// nuovo (eseguiProgramma, nessun altro punto di chiamata di run()) con il contesto dei parametri;
+// FUNC/PROC dichiara li' il nome e ferma la run(). In cache solo se riesce
+obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n){
+  lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,argomenti)};
+  for(size_t i=0;i<parametri.size();i++) {
+	ctx->aggiungi(parametri[i],theNil,argomenti[i]);       // senza tipo dichiarato, come il nome di una classe
+	ctx->marcaCostanteNome(parametri[i]);
+  }
+  eseguiProgramma(ctx.get(),prg,inizio,nullptr,true);
+  if (metodo) ctx->dopoDichiarazioneMetodo();
+  int pos=ctx->posizioneDi(nome);
+  procObj* f=pos<0?nullptr:dynamic_cast<procObj*>(ctx->slot(pos));
+  if (f==nullptr) throw domain_error(string(parola())+" "+nomeLungo()+": the declaration did not produce a "+parola());
+  f->rinomina(theStringIntern.add(n));
+  cache.push_back({argomenti,f,ctx.get()});
+  return f;
+}
+
+// moduloPerPosizione, ramo che fallisce: un frame di una func generica ha sopra il contesto dei
+// parametri di tipo; se quello non ha il nome, si guarda il modulo sotto (D5)
+__attribute__((noinline)) contextObj* contextObj::moduloOltre(contextObj* m,int pos,int intern){
+  if (!m->trasparente()) return nullptr;
+  for(int n:m->forma->nomi) if (n==intern) return nullptr;  // pochi nomi: T, U, il nome della funzione
+  m=m->superlevel;
+  if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
+  return m;
+}
+
+// la classe istanziata dal template t nella gerarchia di k (k stessa o una base, a ogni livello);
+// due diverse sono ambigue
+static classObj* classeDelTemplate(classObj* k,templateObj* t,int parametro){
+  classObj* trovata=nullptr;
+  vector<classObj*> da={k};
+  ankerl::unordered_dense::set<classObj*> viste;
+  while (!da.empty()) {
+	classObj* c=da.back();
+	da.pop_back();
+	if (!viste.insert(c).second) continue;
+	if (c->origine==(obj*)t) {
+	  if (trovata && trovata!=c)
+		throw domain_error(theStringIntern.get(parametro)+" is ambiguous in "+k->getName()+": it inherits "+trovata->getName()+" and "+c->getName());
+	  trovata=c;
+	}
+	for(classObj* b:c->basi()) da.push_back(b);
+  }
+  if (!trovata) throw domain_error("class "+k->getName()+" does not derive from "+t->nomeLungo());
+  return trovata;
+}
+
+// un template usato come tipo da un controllo vero (-c, is, switch type)
+__attribute__((noinline,cold)) static void erroreSeTemplate(const obj* T){
+  const templateObj* t=dynamic_cast<const templateObj*>(T);
+  if (t) t->erroreGenerico();
+}
+
 // istanza di una classe, oggetto creato "lazy"?
 class instanceObj: public contextObj {
   friend class methObj;	
@@ -1648,6 +3976,13 @@ class instanceObj: public contextObj {
 public:
   //
   virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
+  virtual const obj* tipoDi() const override {return theClass;}
+  classObj* classe() const {return theClass;}
+  // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
+  virtual void nomiDefiniti(vector<int>& n) const override {
+	const layout* l=layoutInUso();
+	n.insert(n.end(),l->nomi.begin(),l->nomi.end());
+  }
   //
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
@@ -1657,9 +3992,13 @@ public:
   virtual void store(int intern, obj* value) override;
   // salva solo se il nome e' dell'istanza (gia' creato o dichiarato nella classe), senza risalire: false se non e' suo
   virtual bool storeDirect(int intern, obj* value);
+  virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
+  virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
+  obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
+  bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
   virtual string print() const override {
-	return "<instance of "+theClass->getName()+"> ("+printNomi()+")" ;
+	return "<instance of "+theClass->getName()+">" ;
   }
 };
 
@@ -1745,15 +4084,15 @@ void methFuncVars::rilascia(){
 
 class unboundMethObj: public procObj {
 public:
-  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;ctx=p->ctx;}
+  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;ctx=p->ctx;}
   virtual string print() const {return "<unbound methp "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound method ... ");}
 };
 
 class unboundMethFuncObj: public funcObj {
 public:
-  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
-  virtual string print() const {return "<unbound methf "+result_type->print()+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
+  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
+  virtual string print() const {return "<unbound methf "+stampaTipo(result_type)+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
 
@@ -1768,7 +4107,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<procObj*>(orig));t(inst);procObj::trace(t);}
   //
-  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;orig=p;inst=i;ctx=p->ctx->getSuperlevel();}
+  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -1787,9 +4126,9 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->getSuperlevel();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();}
   virtual string getName() const override {return orig->getName();}
-  virtual string print() const override {return "<methf "+result_type->print()+" "+getName()+"("+prm->print()+") -- pcode>";}
+  virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
 	methFuncVars* r=thePilaMethFuncVars.prendi();
 	if (r!=nullptr) {r->recycle(inst,ctx,result_type,risultatoAdattabile);return r;}
@@ -1798,6 +4137,312 @@ public:
 	return r;
   }
 };
+
+// un template di metodo generico letto da un'istanza (change metodi-generici, D3): l'istanziazione
+// si lega all'istanza; chiamato senza argomenti di tipo e' l'errore "is generic"
+// --- inferenza degli argomenti di tipo (change inferenza-generici)
+
+// un parametro di tipo da dedurre, nello schema della firma di un template: non contiene niente,
+// cosi' le sonde della dichiarazione (tipoAdattabile) non deducono niente
+// il genere SEGNAPOSTO ha due classi: variabile (T) o modello (pila[T]); le distingue il campo
+class segnaposto: public obj, public tipo {
+public:
+  const bool variabile;
+  explicit segnaposto(bool v):variabile{v}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::SEGNAPOSTO;}
+  virtual bool contieneValore(const obj*,verifica&) const override {return false;}
+  virtual bool accettaSottotipo(const obj*) const override {return false;}
+};
+
+class variabileTipo: public segnaposto {
+public:
+  int indice;                                              // posizione nei parametri del template
+  int nome;
+  variabileTipo(int i,int n):segnaposto{true},indice{i},nome{n}{}
+  virtual string print() const override {return theStringIntern.get(nome);}
+};
+
+// pila[T] nello schema: il template di classe con gli argomenti, alcuni da dedurre (D2)
+class modelloIstanza: public segnaposto {
+public:
+  templateObj* t;
+  vector<obj*> argomenti;
+  modelloIstanza(templateObj* tt,const vector<obj*>& a):segnaposto{false},t{tt},argomenti{a}{}
+  virtual void trace(Tracer& tr) override {tr(t);for(obj* o:argomenti) tr(o);}
+  virtual string print() const override {
+	string r=t->nomeLungo()+"[";
+	for(size_t i=0;i<argomenti.size();i++) r+=(i?", ":"")+stampaTipo(argomenti[i]);
+	return r+"]";
+  }
+};
+
+obj* nuovoModello(templateObj* t,const vector<obj*>& argomenti){return new modelloIstanza(t,argomenti);}
+
+// il tipo t contiene un parametro da dedurre?
+bool contieneSegnaposto(const obj* t){
+  const tipo* tp=t?t->comeTipo():nullptr;
+  if (tp==nullptr) return false;
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO: return true;
+	case genereTipo::ARRAY: return contieneSegnaposto(static_cast<const arrayType*>(t)->elem());
+	case genereTipo::DICT: return contieneSegnaposto(static_cast<const dictType*>(t)->elem());
+	case genereTipo::NOT: return contieneSegnaposto(static_cast<const notType*>(t)->inter());
+	case genereTipo::WITH: return contieneSegnaposto(static_cast<const withType*>(t)->tipoBase());
+	case genereTipo::TUPLA:
+	  for(const obj* o:static_cast<const tupleType*>(t)->tipi()) if (contieneSegnaposto(o)) return true;
+	  return false;
+	case genereTipo::UNIONE:
+	  for(const obj* o:static_cast<const orType*>(t)->alts()) if (contieneSegnaposto(o)) return true;
+	  return false;
+	case genereTipo::FIRMA: {
+	  const firmaType* f=static_cast<const firmaType*>(t);
+	  for(auto& p:f->elenco()) if (contieneSegnaposto(p.tipo)) return true;
+	  return contieneSegnaposto(f->risultatoFirma());
+	}
+	default: return false;
+  }
+}
+
+// lo schema: l'intestazione eseguita una volta con ogni parametro legato a un segnaposto (D1);
+// la func dichiarata non va in cache, se ne tiene la firma
+firmaType* templateObj::schemaFirma(){
+  if (schema!=nullptr) return schema;
+  lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,vector<obj*>{})};
+  for(size_t i=0;i<parametri.size();i++) {
+	obj* v=new variabileTipo((int)i,parametri[i]);
+	ctx->argomenti.push_back(v);                           // tracciato dal contesto
+	ctx->aggiungi(parametri[i],theNil,v);
+	ctx->marcaCostanteNome(parametri[i]);
+  }
+  eseguiProgramma(ctx.get(),prg,inizio,nullptr,true);
+  int pos=ctx->posizioneDi(nome);
+  procObj* f=pos<0?nullptr:dynamic_cast<procObj*>(ctx->slot(pos));
+  const obj* ft=f?f->tipoDi():nullptr;                    // la firma della func dichiarata
+  if (ft==nullptr || dynamic_cast<const firmaType*>(ft)==nullptr)
+	throw domain_error(string(parola())+" "+nomeLungo()+": the declaration did not produce a "+parola());
+  firmaType* s=const_cast<firmaType*>(static_cast<const firmaType*>(ft));
+  const vector<parametroFirma>& ps=s->elenco();
+  abbina.nomi.clear();
+  abbina.perRif.clear();
+  for(size_t j=0;j<ps.size();j++) {
+	abbina.nomi.push_back(ps[j].nome);
+	abbina.perRif.push_back(ps[j].perRif);
+	if (ps[j].variadico=='.') abbina.posVA=(int)j;
+	if (ps[j].variadico=='*') abbina.posVD=(int)j;
+  }
+  abbina.chiamato=theStringIntern.get(nome);
+  abbina.troppo="too many parameters calling "+abbina.chiamato;
+  schema=s;
+  return schema;
+}
+
+// i legami in corso: per parametro il tipo dedotto (nullptr = nessuna informazione); i tipi
+// costruiti al momento (tuple) restano bloccati finche' l'istanziazione non li ha in cache
+struct legamiTipo {
+  templateObj* t;
+  vector<obj*> v;
+  vector<lockgc_ptr<obj>> vivi;
+  void lega(int k,obj* ty) {
+	obj* c=v[k];
+	if (c==nullptr) {v[k]=ty;return;}
+	if (sottotipo(c,ty) && sottotipo(ty,c)) return;
+	bool cInt=sottotipo(c,theIntType.get()) && sottotipo(theIntType.get(),c);
+	bool cFloat=sottotipo(c,theFloatType.get()) && sottotipo(theFloatType.get(),c);
+	bool tInt=sottotipo(ty,theIntType.get()) && sottotipo(theIntType.get(),ty);
+	bool tFloat=sottotipo(ty,theFloatType.get()) && sottotipo(theFloatType.get(),ty);
+	if ((cInt && tFloat) || (cFloat && tInt)) {v[k]=theFloatType.get();return;}
+	throw domain_error("cannot infer "+theStringIntern.get(t->parametri[k])+" of "+t->parola()+" "+t->nomeLungo()+": "+
+	                   nomeArgomento(c)+" and "+nomeArgomento(ty));
+  }
+  // il tipo di un valore: tipoDi(), per una tupla la tupla dei tipi dei suoi elementi
+  obj* tipoValore(obj* x) {
+	if (x->tipoDi()==theTuplaValore.get()) {
+	  tupleObj* tu=static_cast<tupleObj*>(x);
+	  lockgc_ptr<obj> tt{new tupleType()};
+	  vivi.push_back(tt);
+	  for(obj* e:tu->a) static_cast<tupleType*>(tt.get())->addSubType(e==(obj*)theNil?theNil.get():tipoValore(e));
+	  return tt.get();
+	}
+	return const_cast<obj*>(x->tipoDi());
+  }
+  void deduci(const obj* P,obj* x);
+  void deduciTipo(const obj* P,const obj* S);
+  void deduciModello(const modelloIstanza* m,classObj* k);
+};
+
+// dal valore x per il tipo del parametro P (D3)
+void legamiTipo::deduci(const obj* P,obj* x){
+  if (x==(obj*)theNil) return;
+  const tipo* tp=P?P->comeTipo():nullptr;
+  if (tp==nullptr) return;
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO:
+	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,tipoValore(x));
+	  else if (instanceObj* in=dynamic_cast<instanceObj*>(x)) deduciModello(static_cast<const modelloIstanza*>(P),in->classe());
+	  return;
+	case genereTipo::NOT: deduci(static_cast<const notType*>(P)->inter(),x); return;
+	case genereTipo::ARRAY:
+	  if (arrayObj* a=dynamic_cast<arrayObj*>(x)) {
+		const obj* E=static_cast<const arrayType*>(P)->elem();
+		if (a->marchio!=nullptr) deduciTipo(E,static_cast<const arrayType*>(a->marchio)->elem());
+		else for(obj* e:a->a) deduci(E,e);
+	  }
+	  return;
+	case genereTipo::DICT:
+	  if (dictObj* d=dynamic_cast<dictObj*>(x)) {
+		const obj* E=static_cast<const dictType*>(P)->elem();
+		if (d->marchio!=nullptr) deduciTipo(E,static_cast<const dictType*>(d->marchio)->elem());
+		else for(auto& [k,e]:d->valori()) deduci(E,e);
+	  }
+	  return;
+	case genereTipo::TUPLA:
+	  if (tupleObj* tu=dynamic_cast<tupleObj*>(x)) {
+		const vector<obj*>& ts=static_cast<const tupleType*>(P)->tipi();
+		if (ts.size()==tu->a.size()) for(size_t i=0;i<ts.size();i++) deduci(ts[i],tu->a[i]);
+	  }
+	  return;
+	default: return;                                       // unioni, firme, with, tipi senza parametri
+  }
+}
+
+// dal tipo S (marchio, tipo dichiarato di @v, argomento di una classe istanziata) per il tipo P
+void legamiTipo::deduciTipo(const obj* P,const obj* S){
+  const tipo* tp=P?P->comeTipo():nullptr;
+  if (tp==nullptr || S==nullptr) return;
+  const tipo* ts=S->comeTipo();
+  switch (tp->genere()) {
+	case genereTipo::SEGNAPOSTO:
+	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,const_cast<obj*>(S));
+	  else if (const classObj* k=dynamic_cast<const classObj*>(S)) deduciModello(static_cast<const modelloIstanza*>(P),const_cast<classObj*>(k));
+	  return;
+	case genereTipo::NOT:
+	  deduciTipo(static_cast<const notType*>(P)->inter(),ts && ts->genere()==genereTipo::NOT?static_cast<const notType*>(S)->inter():S);
+	  return;
+	case genereTipo::ARRAY:
+	  if (ts && ts->genere()==genereTipo::ARRAY) deduciTipo(static_cast<const arrayType*>(P)->elem(),static_cast<const arrayType*>(S)->elem());
+	  return;
+	case genereTipo::DICT:
+	  if (ts && ts->genere()==genereTipo::DICT) deduciTipo(static_cast<const dictType*>(P)->elem(),static_cast<const dictType*>(S)->elem());
+	  return;
+	case genereTipo::TUPLA:
+	  if (ts && ts->genere()==genereTipo::TUPLA) {
+		const vector<obj*>& a=static_cast<const tupleType*>(P)->tipi();
+		const vector<obj*>& b=static_cast<const tupleType*>(S)->tipi();
+		if (a.size()==b.size()) for(size_t i=0;i<a.size();i++) deduciTipo(a[i],b[i]);
+	  }
+	  return;
+	default: return;
+  }
+}
+
+// pila[T] da un'istanza di classe k: la classe della gerarchia di k istanziata dal template del
+// modello (la prima trovata), e i suoi argomenti per ciascun argomento del modello
+void legamiTipo::deduciModello(const modelloIstanza* m,classObj* k){
+  vector<classObj*> da={k};
+  ankerl::unordered_dense::set<classObj*> viste;
+  while (!da.empty()) {
+	classObj* c=da.back();
+	da.pop_back();
+	if (!viste.insert(c).second) continue;
+	if (c->origine==(obj*)m->t) {
+	  for(size_t i=0;i<m->argomenti.size() && i<m->t->parametri.size();i++) {
+		int pos=c->posizioneDi(m->t->parametri[i]);
+		if (pos>=0) deduciTipo(m->argomenti[i],c->slot(pos));
+	  }
+	  return;
+	}
+	for(classObj* b:c->basi()) da.push_back(b);
+  }
+}
+
+// la chiamata senza argomenti di tipo (D4): abbina gli elementi della pila ai parametri dello schema,
+// deduce, e da' gli argomenti per istanzia
+vector<obj*> templateObj::inferisci(int n,interp& i,bool perNome){
+  firmaType* f=schemaFirma();
+  const vector<parametroFirma>& ps=f->elenco();
+  int posVA=abbina.posVA,posVD=abbina.posVD;
+  vector<obj*> extra;
+  vector<pair<int,obj*>> extraNomi;
+  // resize, non assign ne' il costruttore con il valore: un altro punto di chiamata di quelle funzioni
+  // cambia come gcc le espande in procObj::call (assign: +0.9% Ir su fib(22), misurato)
+  vector<obj*> fonte;
+  if (!perNome) fonte.resize(ps.size());
+  if (perNome) fonte=abbinaArgomenti(i,i.sp-n+1,n,abbina.nomi,abbina.chiamato,abbina.troppo,
+                                     posVA,posVD,&extra,&extraNomi,&abbina.perRif);
+  else {                                                   // per posizione: come initParms, senza nomi ne' referenze
+	int limite=posVA>=0?posVA:(posVD>=0?posVD:(int)ps.size());
+	for(int e=0;e<n;e++) {
+	  obj* x=i.stack[i.sp-n+1+e];
+	  if (e<limite) fonte[e]=x;
+	  else if (posVA>=0) extra.push_back(x);
+	  else throw domain_error(abbina.troppo);
+	}
+  }
+  legamiTipo L{this,vector<obj*>(parametri.size(),nullptr),{}};
+  for(size_t j=0;j<ps.size();j++) {
+	obj* x=fonte[j];
+	if (x==nullptr) continue;
+	if (ps[j].perRif) {                                    // @v: il tipo dichiarato della variabile
+	  if (refObj* r=dynamic_cast<refObj*>(x)) L.deduciTipo(ps[j].tipo,r->ctx->tipoSlot(r->pos));
+	} else L.deduci(ps[j].tipo,x);
+  }
+  if (posVA>=0) for(obj* x:extra) L.deduci(ps[posVA].tipo,x);
+  if (posVD>=0) for(auto& [k,x]:extraNomi) L.deduci(ps[posVD].tipo,x);
+  for(size_t k=0;k<parametri.size();k++)
+	if (L.v[k]==nullptr)
+	  throw domain_error("cannot infer "+theStringIntern.get(parametri[k])+" of "+parola()+" "+nomeLungo()+": give its type arguments");
+  return L.v;
+}
+
+// un template letto per nome e chiamato: la func (o il metodo non legato) istanziata al suo posto
+__attribute__((noinline)) void templateObj::call(int n,interp& i){
+  if (genere==CLASSE) erroreGenerico();
+  obj* f=istanziaValore(inferisci(n,i,false));
+  i.stack[i.sp-n]=f;
+  f->call(n,i);
+}
+__attribute__((noinline)) void templateObj::callPerNome(int n,interp& i){
+  if (genere==CLASSE) erroreGenerico();
+  obj* f=istanziaValore(inferisci(n,i,true));
+  i.stack[i.sp-n]=f;
+  f->callPerNome(n,i);
+}
+
+class templateLegato: public obj {
+public:
+  instanceObj* inst;
+  templateObj* t;
+  templateLegato(instanceObj* i,templateObj* tt):inst{i},t{tt}{}
+  virtual void trace(Tracer& tr) override {tr(inst);tr(t);}
+  virtual string print() const override {return t->print();}
+  // chiamato senza argomenti di tipo: inferiti dagli argomenti (change inferenza-generici)
+  virtual void call(int n,interp& i) override {
+	obj* f=istanzia(t->inferisci(n,i,false));
+	i.stack[i.sp-n]=f;                                    // il metodo legato al posto del template
+	f->call(n,i);
+  }
+  virtual void callPerNome(int n,interp& i) override {
+	obj* f=istanzia(t->inferisci(n,i,true));
+	i.stack[i.sp-n]=f;
+	f->callPerNome(n,i);
+  }
+  virtual obj* slice(const obj* idx) override {return istanzia(vector<obj*>{const_cast<obj*>(idx)});}
+  obj* istanzia(const vector<obj*>& argomenti) {return lega(t->istanzia(argomenti));}
+  obj* lega(obj* f) {
+	if (f->procType()==2) return new methFuncObj(inst,static_cast<const funcObj*>(f));
+	return new methObj(inst,static_cast<const procObj*>(f));
+  }
+};
+
+// come valore: un'istanziazione di un template di metodo letto dalla classe (C.m[int]) e' non legata
+obj* templateObj::istanziaValore(const vector<obj*>& argomenti){
+  obj* r=istanzia(argomenti);
+  if (!metodo || r->procType()==0) return r;              // un modello resta tale
+  classObj* c=static_cast<classObj*>(modulo);
+  if (r->procType()==2) return new unboundMethFuncObj(static_cast<const funcObj*>(r),c);
+  return new unboundMethObj(static_cast<const procObj*>(r),c);
+}
 
 classObj::classObj(int n, contextObj* c):contextObj{c}{
   name=n;
@@ -1820,13 +4465,234 @@ obj* classObj::loadDirect(int intern) {
 obj* classObj::load(int intern) { 
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
-  //return contextObj::load(intern);
+  if (inCostruzione) return superlevel->load(intern);     // dal corpo della classe: il modulo
   throw domain_error("name '"+theStringIntern.get(intern)+"' not found in class "+getName());
 }
 
+// il metodo dello slot pos della classe (un metodo speciale, controllato da checkMetodiSpeciali)
+// legato all'istanza: lo slot dell'istanza non si materializza, quindi la sua stampa non cambia
+obj* classObj::legaMetodo(int pos,instanceObj* i){
+  obj* m=slot(pos);
+  if (m->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(m));
+  return new methObj(i,static_cast<const procObj*>(m));
+}
+
+// inherited (change chiamata-ereditata): il metodo intern definito nelle basi di questa classe (la
+// classe in cui inherited e' scritto), legato all'istanza. Lo slot di una base ha gia' la versione
+// visibile in quella base, propria o ereditata (expandBaseClasses). Lo stesso metodo arrivato per due
+// strade non e' ambiguo
+// Con base>=0 (X.m, change chiamata-base-qualificata) si guarda solo quella base. Nel messaggio di
+// ambiguita' le basi col nome semplice se sono nel modulo della classe, altrimenti <modulo>.<nome>
+__attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj* i,int base){
+  obj* trovato=nullptr;
+  string nome=theStringIntern.get(intern);
+  if (base>=0){
+	if (base>=(int)baseClasses.size()) throw domain_error("inherited: invalid base");
+	classObj* b=baseClasses[base];
+	int pos=b->posizioneDi(intern);
+	if (pos<0) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
+	trovato=b->slot(pos);
+	if (trovato->procType()==0 && !trovato->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
+  } else {
+	vector<classObj*> definite;
+	for(classObj* b:baseClasses){
+	  int pos=b->posizioneDi(intern);
+	  if (pos<0) continue;
+	  obj* v=b->slot(pos);
+	  if (v->procType()==0 && !v->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
+	  if (trovato!=nullptr && trovato!=v) definite.push_back(b);
+	  else if (trovato==nullptr) {trovato=v;definite.push_back(b);}
+	}
+	if (definite.size()>1){
+	  string r;
+	  for(size_t k=0;k<definite.size();k++){
+		classObj* b=definite[k];
+		string n=b->getSuperlevel()==getSuperlevel()?theStringIntern.get(b->name):b->getName();
+		r+=(k==0?"":k+1==definite.size()?" or ":", ")+n+"."+nome;
+	  }
+	  throw domain_error("inherited: "+nome+" is ambiguous in "+getName()+": call "+r);
+	}
+  }
+  if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
+  if (trovato->templateDiMetodo()) return new templateLegato(i,static_cast<templateObj*>(trovato));
+  if (trovato->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(trovato));
+  return new methObj(i,static_cast<const procObj*>(trovato));
+}
+
+// il valore di inherited: istanza, classe lessicale e metodo in cui e' scritto. Chiamato
+// (inherited(args)) prende il posto del metodo omonimo delle basi; letto (inherited.m) da' il
+// metodo m delle basi. Non e' un contesto posizionale: la cache di LOADX non lo tocca
+class inheritedObj: public obj {
+  instanceObj* inst;
+  classObj* classe;
+  int metodo;
+  int base;                                               // -1: tutte le basi; X.m: la base X
+public:
+  inheritedObj(instanceObj* i,classObj* c,int m,int b):inst(i),classe(c),metodo(m),base(b){}
+  virtual void trace(Tracer& t) override {t(inst);t(classe);}
+  virtual string print() const override {return "<inherited "+classe->getName()+"."+theStringIntern.get(metodo)+">";}
+  virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst,base);}
+  virtual void store(int,obj*) override {throw domain_error("inherited: names cannot be assigned");}
+  virtual void call(int parmCnt,interp& in) override {
+	obj* m=metodoDaChiamare(in);
+	in.stack[in.sp-parmCnt]=m;                            // al posto di inherited, sotto gli argomenti
+	m->call(parmCnt,in);
+  }
+  virtual void callPerNome(int parmCnt,interp& in) override {
+	obj* m=metodoDaChiamare(in);
+	in.stack[in.sp-parmCnt]=m;
+	m->callPerNome(parmCnt,in);
+  }
+  // il metodo omonimo delle basi; se e' generico e si e' in un metodo generico istanziato, istanziato
+  // con gli stessi argomenti di tipo (change metodi-generici, D4)
+  obj* metodoDaChiamare(interp& in) {
+	obj* m=classe->metodoDelleBasi(metodo,inst,base);
+	templateLegato* tl=dynamic_cast<templateLegato*>(m);
+	if (tl==nullptr) return m;
+	contextObj* home=in.context->getSuperlevel();
+	contestoTipi* ct=home && home->trasparente()?static_cast<contestoTipi*>(home):nullptr;
+	if (ct==nullptr) return tl;                            // fuori da un metodo generico: inferisce alla chiamata
+	lockgc_ptr<templateLegato> vivo{tl};                  // non e' sulla pila mentre l'istanziazione alloca
+	return tl->istanzia(ct->argomenti);
+  }
+};
+
+// gli inizializzatori degli attributi della gerarchia sull'istanza appena creata (gia' sullo stack,
+// quindi vista dal GC): per ogni classe dell'elenco il suo campi.init legato all'istanza, chiamato
+// senza argomenti in cima allo stack come in instanceObj::slice. Un errore interrompe la costruzione
+static __attribute__((noinline)) void eseguiInizializzatori(classObj* c,instanceObj* ist,interp& in){
+  for(classObj* k:c->inizializzatori){
+	obj* m=new methObj(ist,k->campi);
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	in.stack.pop_back();in.sp--;                          // il risultato (nil) della proc
+  }
+}
+
+// prima di expandBaseClasses: il campi.init proprio (le basi non lo trasmettono)
+void classObj::cercaCampi(){
+  static const int iCampi=theStringIntern.add("campi.init");
+  int pos=posizioneDi(iCampi);
+  if (pos>=0 && slot(pos)->procType()==1) campi=static_cast<procObj*>(slot(pos));
+}
+
+// dopo expandBaseClasses: per ogni base gli elementi del suo elenco non ancora presenti, poi questa
+void classObj::calcolaInizializzatori(){
+  for(classObj* b:baseClasses)
+	for(classObj* k:b->inizializzatori)
+	  if (std::find(inizializzatori.begin(),inizializzatori.end(),k)==inizializzatori.end()) inizializzatori.push_back(k);
+  if (campi) inizializzatori.push_back(this);
+}
+
+// la costruzione con Init: stack [classe, argomenti...]. L'istanza va sullo stack al posto della
+// classe prima di allocare il metodo legato (cosi' il GC la vede), poi il metodo legato prende il
+// suo posto (l'istanza resta raggiungibile da li') e la chiamata toglie gli argomenti lasciando il
+// risultato, che si sostituisce con l'istanza
+template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
+  instanceObj* ist=new instanceObj(c);
+  in.stack[in.sp-n]=ist;
+  if (!c->inizializzatori.empty()) eseguiInizializzatori(c,ist,in);
+  obj* m=c->legaMetodo(c->posInit,ist);
+  in.stack[in.sp-n]=m;
+  if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
+  in.stack[in.sp]=ist;
+}
+
 void classObj::call(int parmCnt,interp& interpreter){
-  obj* theInstance=new instanceObj(this);
+  if (posInit>=0) {costruisci<false>(this,parmCnt,interpreter);return;}
+  if (parmCnt>0) throw domain_error("class "+getName()+": without Init the constructor takes no parameters");
+  instanceObj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
+  if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
+}
+
+void classObj::callPerNome(int n,interp& interpreter){
+  if (posInit<0) throw domain_error("class "+getName()+": without Init the constructor takes no parameters");
+  costruisci<true>(this,n,interpreter);
+}
+
+// a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): un membro Init deve
+// essere una proc, Slice una func con un parametro, Storeslice una proc con due; ne ricorda le
+// posizioni
+void classObj::checkMetodiSpeciali(){
+  static const int iInit=theStringIntern.add("Init");
+  static const int iSlice=theStringIntern.add("Slice");
+  static const int iStoreslice=theStringIntern.add("Storeslice");
+  auto controlla=[this](int intern,int tipoProc,int nParm,const char* msg)->int{
+	int pos=posizioneDi(intern);
+	if (pos<0) return -1;
+	obj* v=slot(pos);
+	if (v->templateDiMetodo()) throw domain_error("class "+getName()+": "+theStringIntern.get(intern)+" cannot be generic");
+	if (v->procType()!=tipoProc || (nParm>=0 && static_cast<const procObj*>(v)->getParm()->numParametri()!=nParm))
+	  throw domain_error("class "+getName()+": "+msg);
+	return pos;
+  };
+  posInit=controlla(iInit,1,-1,"Init must be a proc");
+  posSlice=controlla(iSlice,2,1,"Slice must be a func with one parameter");
+  posStoreslice=controlla(iStoreslice,1,2,"Storeslice must be a proc with two parameters");
+}
+
+// a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): ogni membro get_X deve
+// essere una func senza parametri, ogni set_X una proc con un parametro regolare; nessun membro X
+// accanto a un suo accessore; get_X e set_X insieme hanno lo stesso tipo. Ne ricorda le posizioni
+void classObj::checkAccessori(){
+  accessori.clear();
+  for(int pos=0;pos<dimensione();pos++){
+	const string n=theStringIntern.get(nomeSlot(pos));    // copia: add() sotto puo' spostare le stringhe
+	bool get=n.compare(0,4,"get_")==0, set=n.compare(0,4,"set_")==0;
+	if ((!get && !set) || n.size()==4) continue;
+	obj* v=slot(pos);
+	if (v->templateDiMetodo()) throw domain_error("class "+getName()+": "+n+" cannot be generic");
+	if (get) {
+	  if (v->procType()!=2 || static_cast<const procObj*>(v)->getParm()->numParametri()!=0)
+		throw domain_error("class "+getName()+": "+n+" must be a func with no parameters");
+	} else {
+	  const procParm* pp=v->procType()==1?static_cast<const procObj*>(v)->getParm():nullptr;
+	  if (pp==nullptr || pp->numParametri()!=1 || pp->posVA>=0 || pp->posVD>=0 || pp->eRif(0))
+		throw domain_error("class "+getName()+": "+n+" must be a proc with one parameter");
+	}
+	accessore& a=accessori[theStringIntern.add(n.substr(4))];
+	(get?a.get:a.set)=pos;
+  }
+  for(auto& [x,a]:accessori){
+	const string nx=theStringIntern.get(x);
+	if (posizioneDi(x)>=0) throw domain_error("class "+getName()+": "+nx+" is both a member and an accessor");
+	if (a.get>=0 && a.set>=0) {
+	  obj* tg=static_cast<const funcObj*>(slot(a.get))->tipoRisultato();
+	  obj* ts=static_cast<const procObj*>(slot(a.set))->getParm()->tipoParametro(0);
+	  if (!sottotipo(tg,ts) || !sottotipo(ts,tg)) {
+		auto stampa=[](const obj* t){return t==nullptr?string("any"):stampaTipo(t);};
+		throw domain_error("class "+getName()+": get_"+nx+" and set_"+nx+" have different types ("+stampa(tg)+", "+stampa(ts)+")");
+	  }
+	}
+  }
+}
+
+// c[i] e c[i]:=v su un'istanza: il metodo legato e gli argomenti vanno sullo stack
+// dell'interprete in esecuzione e la chiamata lascia il risultato al posto del metodo.
+// pcodeSlice/pcodeStoreSlice tengono contenitore e argomenti sullo stack durante la chiamata:
+// il GC li vede e sp resta coerente con la dimensione dello stack
+obj* instanceObj::slice(const obj* idx){
+  if (theClass->posSlice<0) throw domain_error("class "+theClass->getName()+": Slice not defined");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posSlice,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(const_cast<obj*>(idx));in.sp++;
+  m->call(1,in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+void instanceObj::storeslice(obj* idx,obj* value){
+  if (theClass->posStoreslice<0) throw domain_error("class "+theClass->getName()+": Storeslice not defined");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posStoreslice,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(idx);in.sp++;
+  in.stack.push_back(value);in.sp++;
+  m->call(2,in);
+  in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
 }
 
 void classObj::addBaseClass(classObj* d){
@@ -1852,9 +4718,11 @@ void classObj::expandBaseClasses(){
   // L'origine di un metodo e' il procObj stesso: addBaseClass/expand copiano il puntatore, quindi lo stesso
   // metodo arrivato per due strade e' lo stesso oggetto, e getCtx() e' la classe che lo ha definito.
   // L'origine di un attributo e' in origini: il valore iniziale non lo identifica (theNil e le costanti sono condivisi).
-  auto eMetodo=[](obj* o){return o->procType()!=0;};
+  // un template di metodo generico (change metodi-generici) e' un metodo: origine il template stesso
+  auto eMetodo=[](obj* o){return o->procType()!=0 || o->templateDiMetodo();};
   // dove e' stato definito il nome k che vale o nella classe c (per i messaggi)
   auto daDove=[&](obj* o,classObj* c,int k)->string{
+	if (o->templateDiMetodo()) return static_cast<templateObj*>(o)->modulo->getName();
 	if (eMetodo(o)) return dynamic_cast<const procObj*>(o)->getCtx()->getName();
 	return c->origini.at(k)->getName();
   };
@@ -1875,11 +4743,25 @@ void classObj::expandBaseClasses(){
 	  int k=d->nomeSlot(i);
 	  obj* v=d->slot(i);
 	  string nome=theStringIntern.get(k);
+	  if (nome.find('.')!=string::npos) continue;           // nomi nascosti (campi.init): ogni classe ha i suoi
 	  bool metodo=eMetodo(v);
 	  int pos=posizioneDi(k);
+	  // un parametro di tipo della base (change classi-generiche): si eredita se il nome e' nuovo,
+	  // altrimenti vale quello che c'e' gia' se e' anch'esso un parametro di tipo (proprio o di una
+	  // base precedente); i metodi della base leggono il suo con LOAD_PARTIPO
+	  if (d->parametriTipo.count(k) && (pos<0 || parametriTipo.count(k))) {
+		if (pos<0) {
+		  aggiungi(k,d->tipoSlot(i),v);
+		  marcaCostante(posizioneDi(k));
+		  parametriTipo.insert(k);
+		  origini[k]=d->origini.at(k);
+		}
+		continue;
+	  }
 	  if (pos<0){
         // nome nuovo: si eredita
         aggiungi(k,d->tipoSlot(i),v);
+        if (d->costanteSlot(i)) marcaCostante(posizioneDi(k));  // un metodo o un enum ereditato resta costante
         if (!metodo) origini[k]=d->origini.at(k);
         continue;
 	  }
@@ -1889,6 +4771,27 @@ void classObj::expandBaseClasses(){
 		// ridefinito nella classe: accettato solo se sono metodi tutti e due
 		if (!metodo) errore("attribute '"+nome+"' already defined in base class "+d->getName());
 		if (!metodoEsistente) errore("'"+nome+"' is a method in base class "+d->getName()+" and cannot be redefined as an attribute");
+		// generico da una parte sola: o.m[int] su un riferimento della base fallirebbe a runtime
+		if (v->templateDiMetodo()!=esistente->templateDiMetodo()) {
+		  if (v->templateDiMetodo()) errore(nome+" is generic in "+daDove(v,d,k)+" but not in "+getName());
+		  errore(nome+" is generic in "+getName()+" but not in "+daDove(v,d,k));
+		}
+		// due template: stesso numero di parametri, vincoli uguali o piu' larghi (change controlli-vincoli, D2)
+		if (v->templateDiMetodo()) {
+		  const templateObj* tb=static_cast<const templateObj*>(v);
+		  const templateObj* tr=static_cast<const templateObj*>(esistente);
+		  if (tb->parametri.size()!=tr->parametri.size())
+			errore(nome+" takes "+to_string(tb->parametri.size())+" type parameters in "+daDove(v,d,k)+
+			       " but "+to_string(tr->parametri.size())+" in "+getName());
+		  for(size_t i=0;i<tr->parametri.size();i++)
+			for(obj* w:tr->vincoli[i]) {
+			  bool coperto=false;
+			  for(obj* vb:tb->vincoli[i]) if (sottotipo(vb,w)) {coperto=true;break;}
+			  if (!coperto)
+				errore("the constraint "+nomeArgomento(w)+" of "+theStringIntern.get(tr->parametri[i])+" in "+nome+
+				       " is narrower than in "+daDove(v,d,k));
+			}
+		}
 		continue;
 	  }
 	  // gia' ereditato da un'altra classe base
@@ -1938,6 +4841,16 @@ void pcodeEnum::exec(interp& interpreter) const {
   lockgc_ptr<enumType> tieni{e};                          // raggiungibile finche' non e' nel contesto
   for(size_t i=1;i<nomi.size();i++) e->aggiungiValore(nomi[i]);
   interpreter.context->add(nomi[0],theNil,e);
+  interpreter.context->marcaCostanteNome(nomi[0]);
+}
+
+// type <tipo> <nome>: il tipo e' in cima allo stack, il nome lo dichiara senza tipo dichiarato
+// (come una classe o un'enum: vale l'oggetto tipo, quindi btype lo usa come tipo)
+void pcodeTypeDecl::exec(interp& interpreter) const {
+  interpreter.context->add(value,theNil,interpreter.stack[interpreter.sp]);
+  interpreter.context->marcaCostanteNome(value);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
 }
 
 void pcodeClassUse::exec(interp& interpreter) const {
@@ -1951,9 +4864,10 @@ void classObj::checkImplementClasses(){
 	// cerca gli oggetti della classe implementata nella classe attuale  
 	for(int j=0;j<i->dimensione();j++) {
 	  int k=i->nomeSlot(j);
+	  if (theStringIntern.get(k).find('.')!=string::npos) continue; // nomi nascosti (campi.init)
 	  if (!isLocal(k)) {
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
-		string err="class "+getName()+" do not implement "+i->getName()+"."+theStringIntern.get(k);
+		string err="class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
 	  }
 	}
@@ -1970,14 +4884,47 @@ obj* instanceObj::loadDirect(int intern) {
   switch (res->procType()){                              // un metodo va legato all'istanza
 	case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
 	case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
+	default:                                             // un metodo generico: il template legato
+	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
   }
   // con il tipo della variabile/procedura dichiarato nella classe
   materializza(pos,theClass->tipoSlot(pos),res);
   return res;
 }
 
+// o.X / o.X:=v quando X non e' un membro (change accessori): get_X o set_X della classe, chiamato
+// come Slice sullo stack dell'interprete in esecuzione (l'istanza e' ancora sotto, il GC la vede).
+// Fuori linea: il ramo comune di load/store (un membro) non cambia
+__attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
+  auto it=theClass->accessori.find(intern);
+  if (it==theClass->accessori.end()) return nullptr;
+  if (it->second.get<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is write-only");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(it->second.get,this);
+  in.stack.push_back(m);in.sp++;
+  m->call(0,in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+
+__attribute__((noinline)) bool instanceObj::scriviAccessore(int intern,obj* value){
+  auto it=theClass->accessori.find(intern);
+  if (it==theClass->accessori.end()) return false;
+  if (it->second.set<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is read-only");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(it->second.set,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(value);in.sp++;
+  m->call(1,in);
+  in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
+  return true;
+}
+
 obj* instanceObj::load(int intern) {
   obj* o=loadDirect(intern);
+  if (o!=nullptr) return o;
+  o=leggiAccessore(intern);
   if (o!=nullptr) return o;
   // l'istanza non fa piu' parte della catena dei metodi (ci pensano methVars/methFuncVars):
   // qui si arriva solo da obj.nome, e un nome che non e' dell'istanza e' un errore
@@ -1990,6 +4937,7 @@ bool instanceObj::storeDirect(int intern, obj* value){
   if (pos<0) return false;                               // non e' un nome dell'istanza
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
+  if (costanteSlot(pos)) erroreCostante(intern);         // un metodo o un enum della classe (layout della classe)
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
   storeSlot(pos,value);
   return true;
@@ -1997,142 +4945,374 @@ bool instanceObj::storeDirect(int intern, obj* value){
 
 void instanceObj::store(int intern, obj* value){
   if (storeDirect(intern,value)) return;
+  if (scriviAccessore(intern,value)) return;
   string err="name '"+theStringIntern.get(intern)+"' not found in istance of class "+theClass->getName();
   throw out_of_range(err);
 }
 
-// --- le regole di compatibilita' fra il tipo dichiarato e il valore assegnato ---
+// --- il modello dei tipi: le due relazioni e le regole di ogni tipo ---
 
-// Il valore e' compatibile col tipo se ci sta dentro secondo le regole del
-// sistema dei tipi. Ogni ramo di tipo avvolto (not) e di tipo unione ricorre
-// sulle alternative cosi' le stesse regole valgono dentro. I tipi semplici si
-// confrontano col dynamic_cast sul valore: e' il modo in cui gia' lavorano
-// check_int/check_str. I tipi che non sapremmo riconoscere (i nomi utente, per
-// ora) non bloccano niente.
-bool tipoCompatibile(const obj* tipo,const obj* valore){
-  if (tipo==(const obj*)theNil || tipo==nullptr)                 // senza tipo dichiarato (any): accetta qualunque valore
+// Il valore v appartiene al tipo T. any (theNil o nessun tipo) accetta tutto; un T che non e' un
+// tipo (var int mytype := 3 usato come tipo) non blocca un'assegnazione ed e' un errore per is.
+// Il resto lo decide il tipo: le regole di assegnazione e di is differiscono solo dove lo dice
+// verifica (il nil davanti alle foglie, la profondita' nei contenitori, any nelle unioni).
+bool staIn(const obj* T,const obj* v,verifica& c){
+  if (T==nullptr || T==(const obj*)theNil) return true;
+  const tipo* t=T->comeTipo();
+  if (t==nullptr) {
+	if (c.regolaIs || c.intp) erroreSeTemplate(T);       // un template come tipo, in un controllo vero
+	if (c.regolaIs) throw domain_error("is: "+T->print()+" is not a type");
 	return true;
-  if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa
-	for(const obj* a:t->alts())
-	  if (a!=(const obj*)theNil && tipoCompatibile(a,valore)) return true;
+  }
+  return t->contieneValore(v,c);
+}
+
+// S <= T fra tipi dichiarati. Prima i casi che non dipendono da T: any, identita', unioni, not
+// (escludere nil e' piu' stretto), with (si confrontano solo per identita': due predicati non si
+// confrontano); poi decide T.
+bool sottotipo(const obj* S,const obj* T){
+  if (T==nullptr || T==(const obj*)theNil) return true;
+  if (S==T) return true;
+  if (S==nullptr || S==(const obj*)theNil) return false;    // any e' sottotipo solo di any
+  const tipo* s=S->comeTipo();
+  const tipo* t=T->comeTipo();
+  if (s==nullptr || t==nullptr) return false;
+  if (s->genere()==genereTipo::UNIONE) {                    // ogni alternativa di S
+	for(const obj* a:static_cast<const orType*>(S)->alts()) if (!sottotipo(a,T)) return false;
+	return true;
+  }
+  if (t->genere()==genereTipo::UNIONE) {                    // almeno una alternativa di T
+	for(const obj* a:static_cast<const orType*>(T)->alts()) if (sottotipo(S,a)) return true;
 	return false;
   }
-  if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: rifiuta il valore nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoCompatibile(t->inter(),valore);
-  if (valore==(const obj*)theNil)                                // senza NOT anche un tipo definito accetta il nil
-	return true;
-  if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
-  if (dynamic_cast<const arrayType*>(tipo)) return dynamic_cast<const arrayObj*>(valore)!=nullptr;
-  if (dynamic_cast<const dictType*>(tipo))  return dynamic_cast<const dictObj*>(valore)!=nullptr;
-  if (dynamic_cast<const tupleType*>(tipo)) return dynamic_cast<const tupleObj*>(valore)!=nullptr;
-  if (dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo))
-	return dynamic_cast<const procObj*>(valore)!=nullptr;       // proc e func (una func e' anche un proc)
-  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
-	const enumVal* v=dynamic_cast<const enumVal*>(valore);
-	return v!=nullptr && v->tipoEnum()==e;
-  }
-  return true;                                                   // tipo non riconosciuto: nessun controllo
+  if (t->genere()==genereTipo::NOT) return !s->ammetteNil() && sottotipo(S,static_cast<const notType*>(T)->inter());
+  if (s->genere()==genereTipo::NOT) return sottotipo(static_cast<const notType*>(S)->inter(),T);
+  if (s->genere()==genereTipo::WITH) return sottotipo(static_cast<const withType*>(S)->tipoBase(),T);
+  if (t->genere()==genereTipo::WITH) return false;
+  return t->accettaSottotipo(S);
 }
 
-// --- la promozione int -> float nelle assegnazioni ---
-
-// Un int assegnato a un nome il cui tipo richiede un float diventa un float nuovo con
-// lo stesso valore: la variabile float contiene sempre un float. Il tipo richiede un
-// float se accetta un float ma non l'int cosi' com'e' (float, not float, un'unione con
-// float e senza int); la sonda float fa valere le regole di tipoCompatibile senza
-// duplicarle. Ogni altro valore torna invariato e lo giudica checkTipo.
-// I primi due confronti sono il percorso veloce delle variabili int e senza tipo.
-obj* adattaTipo(const obj* tipo,obj* valore){
-  if (tipo==(const obj*)theNil || tipo==nullptr || tipo==(const obj*)theIntType) return valore;
-  const intObj* i=dynamic_cast<const intObj*>(valore);
-  if (i==nullptr || tipoCompatibile(tipo,valore)) return valore;
-  if (!tipoCompatibile(tipo,theFloatSonda)) return valore;
-  return new floatObj((double)i->value);
+// il genere del tipo di un valore (ARRAY per un array, FIRMA per una proc, ...), BASE se non ne ha
+static genereTipo genereDi(const obj* v){
+  const obj* t=v->tipoDi();
+  const tipo* tt=t==nullptr?nullptr:t->comeTipo();
+  return tt==nullptr?genereTipo::BASE:tt->genere();
 }
 
-// --- le regole di appartenenza dell'operatore is ---
-
-// is risponde "il valore e' di questo tipo" e ha regole sue, diverse da quelle
-// di tipoCompatibile (che restano quelle delle assegnazioni):
-//  - nil appartiene solo ad any (?) e alle unioni che hanno any fra le
-//    alternative: (nil is int) e' false anche se var int i := nil e' accettato;
-//  - i contenitori si guardano in profondita': ogni elemento dell'array, ogni
-//    valore del dict, l'arita' e ogni posizione della tupla;
-//  - un contenitore puo' contenere se stesso (a[0]:=a): le coppie valore/tipo
-//    in corso di verifica stanno in visita e una coppia che si ripresenta vale
-//    true, il ciclo da solo non porta controesempi;
-//  - un tipo che non sappiamo riconoscere e' un errore, non una risposta.
-// proc e func si riconoscono come in tipoCompatibile, senza confrontare la firma.
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita);
-
-// scende in un contenitore: la coppia resta in visita finche' non e' finito il controllo dei figli
-template<typename F> static bool tipoIsDentro(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita,F figli){
-  for(const auto& [v,t]:visita)
-	if (v==valore && t==tipo) return true;                       // gia' in verifica: struttura ciclica
-  visita.emplace_back(valore,tipo);
+// scende in un contenitore: la coppia resta in visita finche' non sono finiti i figli; una coppia
+// che si ripresenta (a[0]:=a) vale true, il ciclo da solo non porta controesempi
+template<typename F> static bool dentro(verifica& c,const obj* tipo,const obj* valore,F figli){
+  for(const auto& [v,t]:c.visita)
+	if (v==valore && t==tipo) return true;
+  c.visita.emplace_back(valore,tipo);
   bool r=figli();
-  visita.pop_back();
+  c.visita.pop_back();
   return r;
 }
 
-static bool tipoIs(const obj* tipo,const obj* valore,vector<pair<const obj*,const obj*>>& visita){
-  if (tipo==(const obj*)theNil)                                  // any: accetta qualunque valore, nil compreso
-	return true;
-  if (const orType* t=dynamic_cast<const orType*>(tipo)) {       // tipo unione: basta una alternativa, any compreso
-	for(const obj* a:t->alts())
-	  if (tipoIs(a,valore,visita)) return true;
-	return false;
+// unione: basta un'alternativa. Nell'assegnazione un'alternativa any non conta (int|? accetta
+// int e nil, non una str); per is any accetta tutto, nil compreso.
+bool orType::contieneValore(const obj* v,verifica& c) const {
+  for(const obj* a:altTypes)
+	if ((c.regolaIs || a!=(const obj*)theNil) && staIn(a,v,c)) return true;
+  return false;
+}
+bool orType::ammetteNil() const {
+  for(const obj* a:altTypes){
+	if (a==(const obj*)theNil) return true;
+	const tipo* t=a->comeTipo();
+	if (t==nullptr || t->ammetteNil()) return true;
   }
-  if (const notType* t=dynamic_cast<const notType*>(tipo))       // tipo NOT: niente nil e poi vale il tipo base
-	return valore!=(const obj*)theNil && tipoIs(t->inter(),valore,visita);
-  bool riconosciuto=tipo==(const obj*)theIntType || tipo==(const obj*)theStrType || tipo==(const obj*)theBoolType ||
-	tipo==(const obj*)theFloatType || dynamic_cast<const arrayType*>(tipo) || dynamic_cast<const dictType*>(tipo) ||
-	dynamic_cast<const tupleType*>(tipo) || dynamic_cast<const procType*>(tipo) || dynamic_cast<const funcType*>(tipo) ||
-	dynamic_cast<const enumType*>(tipo);
-  if (!riconosciuto) throw domain_error("is: "+tipo->print()+" non e' un tipo");
-  if (valore==(const obj*)theNil)                                // nil non e' di nessun tipo definito
-	return false;
-  if (const enumType* e=dynamic_cast<const enumType*>(tipo)) {   // enum: solo i suoi valori
-	const enumVal* v=dynamic_cast<const enumVal*>(valore);
-	return v!=nullptr && v->tipoEnum()==e;
-  }
-  if (tipo==(const obj*)theIntType)     return dynamic_cast<const intObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theStrType)     return dynamic_cast<const strObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theBoolType)    return dynamic_cast<const boolObj*>(valore)!=nullptr;
-  if (tipo==(const obj*)theFloatType)   return dynamic_cast<const floatObj*>(valore)!=nullptr;
-  if (const arrayType* t=dynamic_cast<const arrayType*>(tipo)) {
-	const arrayObj* a=dynamic_cast<const arrayObj*>(valore);
-	if (a==nullptr) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const obj* e:a->elementi()) if (!tipoIs(t->elem(),e,visita)) return false;
-	  return true;});
-  }
-  if (const dictType* t=dynamic_cast<const dictType*>(tipo)) {
-	const dictObj* d=dynamic_cast<const dictObj*>(valore);
-	if (d==nullptr) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(const auto& [k,e]:d->elementi()) if (!tipoIs(t->elem(),e,visita)) return false;
-	  return true;});
-  }
-  if (const tupleType* t=dynamic_cast<const tupleType*>(tipo)) {
-	const tupleObj* u=dynamic_cast<const tupleObj*>(valore);
-	if (u==nullptr || u->elementi().size()!=t->tipi().size()) return false;
-	return tipoIsDentro(tipo,valore,visita,[&]{
-	  for(size_t i=0;i<t->tipi().size();i++) if (!tipoIs(t->tipi()[i],u->elementi()[i],visita)) return false;
-	  return true;});
-  }
-  return dynamic_cast<const procObj*>(valore)!=nullptr;          // proc e func: resta solo questo caso
+  return false;
+}
+bool orType::accettaSottotipo(const obj*) const {return false;}   // le unioni le tratta sottotipo()
+
+// T!: niente nil, poi vale il tipo base
+bool notType::contieneValore(const obj* v,verifica& c) const {
+  return v!=(const obj*)theNil && staIn(ty,v,c);
+}
+bool notType::accettaSottotipo(const obj*) const {return false;}  // lo tratta sottotipo()
+
+// with: prima il tipo base, poi il predicato; una sonda (nessun interprete) guarda solo il base
+bool withType::contieneValore(const obj* v,verifica& c) const {
+  if (!staIn(base,v,c)) return false;                      // base rifiutato: nessun predicato
+  if (c.intp==nullptr) return true;
+  return valuta(*c.intp,v);
+}
+bool withType::ammetteNil() const {
+  const tipo* t=base->comeTipo();
+  return base==(const obj*)theNil || t==nullptr || t->ammetteNil();
+}
+bool withType::accettaSottotipo(const obj*) const {return false;} // solo per identita', in sottotipo()
+
+// array[E]: un array marcato si giudica dal suo tipo (array[E'] <= array[E]), uno aperto
+// guardando ogni elemento
+bool arrayType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::ARRAY) return false;
+  if (v->tipoDi()!=theArrayAperto) return sottotipo(v->tipoDi(),this);
+  const arrayObj* a=static_cast<const arrayObj*>(v);        // solo un arrayObj ha un tipo di genere ARRAY
+  return dentro(c,this,v,[&]{
+	for(const obj* e:a->elementi()) if (!staIn(atype,e,c)) return false;
+	return true;});
+}
+bool arrayType::accettaSottotipo(const obj* s) const {      // covariante
+  return s->comeTipo()->genere()==genereTipo::ARRAY && sottotipo(static_cast<const arrayType*>(s)->atype,atype);
 }
 
-// IS: in cima il tipo, sotto il valore; al loro posto resta il booleano
+// dict[E]: come array[E], sui valori (le chiavi no)
+bool dictType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::DICT) return false;
+  if (v->tipoDi()!=theDictAperto) return sottotipo(v->tipoDi(),this);
+  const dictObj* d=static_cast<const dictObj*>(v);
+  return dentro(c,this,v,[&]{
+	for(const auto& [k,e]:d->elementi()) if (!staIn(dtype,e,c)) return false;
+	return true;});
+}
+bool dictType::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::DICT && sottotipo(static_cast<const dictType*>(s)->dtype,dtype);
+}
+
+// tuple[A,B,...]: una tupla (immutabile, senza marchio) con l'arita' giusta e ogni posizione nel suo tipo
+bool tupleType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::TUPLA) return false;
+  const tupleObj* u=static_cast<const tupleObj*>(v);
+  if (u->elementi().size()!=types.size()) return false;
+  return dentro(c,this,v,[&]{
+	for(size_t i=0;i<types.size();i++) if (!staIn(types[i],u->elementi()[i],c)) return false;
+	return true;});
+}
+bool tupleType::accettaSottotipo(const obj* s) const {     // covariante posizione per posizione
+  if (s->comeTipo()->genere()!=genereTipo::TUPLA) return false;
+  const tupleType* st=static_cast<const tupleType*>(s);
+  if (st->types.size()!=types.size()) return false;
+  for(size_t i=0;i<types.size();i++) if (!sottotipo(st->types[i],types[i])) return false;
+  return true;
+}
+
+// proc e func: una funzione appartiene a un tipo funzione se la sua firma ne e' sottotipo
+bool firmaType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::FIRMA) return false;
+  return sottotipo(v->tipoDi(),this);
+}
+// s (la funzione) <= this (il tipo): chi chiama tramite this passa i parametri di this
+//  - una func va bene dove serve una proc (il risultato si ignora), non il contrario
+//  - s ha almeno i parametri di this, quelli in piu' hanno un default
+//  - parametri controvarianti (il tipo di this sta in quello di s), risultato covariante
+//  - un nome dato da this vincola il nome del parametro di s nella stessa posizione
+bool firmaType::accettaSottotipo(const obj* s) const {
+  if (s->comeTipo()->genere()!=genereTipo::FIRMA) return false;
+  const firmaType* f=static_cast<const firmaType*>(s);
+  if (func && !f->func) return false;
+  // i variadici di s non contano (stanno dopo i regolari): si confrontano solo i regolari
+  size_t nf=f->parametri.size();
+  while (nf>0 && f->parametri[nf-1].variadico!=0) nf--;
+  if (nf<parametri.size()) return false;
+  for(size_t i=parametri.size();i<nf;i++) if (!f->parametri[i].haDefault) return false;
+  for(size_t i=0;i<parametri.size();i++){
+	// per referenza solo con per referenza, e il tipo e' invariante (si legge e si scrive)
+	if (parametri[i].perRif!=f->parametri[i].perRif) return false;
+	if (parametri[i].perRif && !sottotipo(f->parametri[i].tipo,parametri[i].tipo)) return false;
+	if (!sottotipo(parametri[i].tipo,f->parametri[i].tipo)) return false;
+	if (parametri[i].nome>=0 && parametri[i].nome!=f->parametri[i].nome) return false;
+  }
+  return !func || sottotipo(f->risultato,risultato);
+}
+
+// classe: un'istanza di una classe che deriva da questa (vedi classObj::derivaDa)
+bool classObj::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)!=genereTipo::CLASSE) return false;
+  return static_cast<const classObj*>(v->tipoDi())->derivaDa(this);
+}
+bool classObj::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::CLASSE && static_cast<const classObj*>(s)->derivaDa(this);
+}
+
+// enum: solo i suoi valori
+bool enumType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return v->tipoDi()==this;
+}
+bool enumType::accettaSottotipo(const obj* s) const {return s==this;}
+
+// --- il check delle assegnazioni, la promozione int -> float, l'operatore is ---
+
+// il valore e' compatibile col tipo dichiarato (regole dell'assegnazione); i==nullptr e' una
+// sonda: un with vale come il suo tipo base, il predicato non gira
+bool tipoCompatibile(const obj* tipo,const obj* valore,interp* i){
+  if (tipo==(const obj*)theNil || tipo==nullptr) return true;  // il percorso veloce: senza tipo
+  verifica c;
+  c.intp=i;
+  return staIn(tipo,valore,c);
+}
+
+// Un int assegnato a un nome il cui tipo richiede un float diventa un float nuovo con lo stesso
+// valore. Il tipo richiede un float se non accetta l'int cosi' com'e' ma accetterebbe un float:
+// la domanda si fa con un float qualsiasi (theFloatSonda), cosi' valgono le regole di staIn senza
+// duplicarle. Ogni altro valore torna invariato e lo giudica checkTipo.
+// La parte lenta sta in una funzione a se': la verifica (con il suo vector) non deve appesantire
+// il percorso veloce delle variabili senza tipo e int, che passa da qui a ogni assegnazione.
+static obj* promuoviSeFloat(const obj* tipo,obj* valore) __attribute__((noinline));
+static obj* promuoviSeFloat(const obj* tipo,obj* valore){
+  verifica sonda;
+  if (staIn(tipo,valore,sonda) || !staIn(tipo,theFloatSonda,sonda)) return valore;
+  return new floatObj((double)static_cast<const intObj*>(valore)->value);
+}
+// --- la marcatura dei contenitori (typed-containers)
+
+// le alternative di T del genere g (ARRAY o DICT), in ordine, attraverso unioni, not e with
+static void candidatiContenitore(const obj* T,genereTipo g,vector<const obj*>& out){
+  if (T==nullptr || T==(const obj*)theNil) return;
+  const tipo* t=T->comeTipo();
+  if (t==nullptr) return;
+  if (t->genere()==g) out.push_back(T);
+  else if (t->genere()==genereTipo::UNIONE) for(const obj* a:static_cast<const orType*>(T)->alts()) candidatiContenitore(a,g,out);
+  else if (t->genere()==genereTipo::NOT) candidatiContenitore(static_cast<const notType*>(T)->inter(),g,out);
+  else if (t->genere()==genereTipo::WITH) candidatiContenitore(static_cast<const withType*>(T)->tipoBase(),g,out);
+}
+
+// il tipo degli elementi di un arrayType/dictType
+static const obj* elementoDi(const obj* C){
+  return C->comeTipo()->genere()==genereTipo::ARRAY?static_cast<const arrayType*>(C)->elem():static_cast<const dictType*>(C)->elem();
+}
+
+static bool entraContenitore(const obj* C,const obj* v,verifica& c);
+
+// l'elemento e entrerebbe nel tipo E dopo l'adattamento: un int promosso a float, un contenitore
+// aperto marcato con un'alternativa di E; il resto come staIn
+static bool entra(const obj* E,const obj* e,verifica& c){
+  if (E==nullptr || E==(const obj*)theNil) return true;
+  const obj* t=e->tipoDi();
+  if (t==theIntType) {
+	if (staIn(E,e,c)) return true;
+	obj* p=promuoviSeFloat(E,const_cast<obj*>(e));
+	if (p==e) return false;
+	lockgc_ptr<obj> tieni{p};                               // un predicato puo' allocare
+	return staIn(E,p,c);
+  }
+  if (t==theArrayAperto || t==theDictAperto) {
+	vector<const obj*> cand;
+	candidatiContenitore(E,t==theArrayAperto?genereTipo::ARRAY:genereTipo::DICT,cand);
+	for(const obj* C:cand) if (entraContenitore(C,e,c)) return true;
+	return false;
+  }
+  return staIn(E,e,c);
+}
+
+// tutti gli elementi del contenitore aperto v entrerebbero nel tipo degli elementi di C
+static bool entraContenitore(const obj* C,const obj* v,verifica& c){
+  const obj* E=elementoDi(C);
+  return dentro(c,C,v,[&]{
+	if (C->comeTipo()->genere()==genereTipo::ARRAY) {
+	  for(const obj* e:static_cast<const arrayObj*>(v)->elementi()) if (!entra(E,e,c)) return false;
+	} else {
+	  for(const auto& [k,e]:static_cast<const dictObj*>(v)->elementi()) if (!entra(E,e,c)) return false;
+	}
+	return true;});
+}
+
+// marca v con il tipo C e adatta ogni elemento (promozione, marcatura dei contenitori annidati).
+// Il marchio si mette prima: un contenitore che contiene se stesso non e' piu' aperto quando ci
+// si ritorna sopra
+static void marca(const obj* C,obj* v){
+  const obj* E=elementoDi(C);
+  if (C->comeTipo()->genere()==genereTipo::ARRAY) {
+	arrayObj* a=static_cast<arrayObj*>(v);
+	a->marca(const_cast<obj*>(C));
+	if (E!=(const obj*)theNil) for(int i=0;i<a->len();i++) {obj* e=adattaTipo(E,a->sliceidx(i));a->storesliceidx(i,e);}
+  } else {
+	dictObj* d=static_cast<dictObj*>(v);
+	d->marca(const_cast<obj*>(C));
+	if (E!=(const obj*)theNil) for(auto& kv:d->valori()) kv.second=adattaTipo(E,kv.second);
+  }
+}
+
+// un contenitore aperto assegnato a uno slot di tipo T: si marca con la prima alternativa
+// contenitore di T in cui entrano tutti gli elementi; se non entra in nessuna, con --typecheck
+// resta aperto (lo rifiuta il check dello slot, con il suo messaggio), senza si marca con la
+// prima. Uno slot senza alternative di quel genere non lo marca.
+static obj* marcaContenitore(const obj* T,obj* v) __attribute__((noinline));
+static obj* marcaContenitore(const obj* T,obj* v){
+  vector<const obj*> cand;
+  candidatiContenitore(T,v->tipoDi()==theArrayAperto?genereTipo::ARRAY:genereTipo::DICT,cand);
+  if (cand.empty()) return v;
+  verifica c;
+  c.intp=tipocheckOpzione?interpCorrente:nullptr;
+  for(const obj* C:cand) if (entraContenitore(C,v,c)) {marca(C,v);return v;}
+  if (!tipocheckOpzione) marca(cand[0],v);
+  return v;
+}
+
+// il valore scritto in un contenitore marcato con elementi di tipo E: adattato come in un nome
+// e, con --typecheck, controllato; il messaggio nomina il tipo del contenitore
+// (il check e il messaggio stanno fuori linea: dentro, la cornice per la stringa costava ~20
+// istruzioni a ogni Append anche senza --typecheck)
+static void controllaElemento(const obj* contenitore,const obj* E,obj* v) __attribute__((noinline));
+static void controllaElemento(const obj* contenitore,const obj* E,obj* v){
+  if (!tipoCompatibile(E,v,interpCorrente))
+	throw domain_error(stampaTipo(contenitore)+": value "+v->print()+" is not compatible with type "+stampaTipo(E));
+}
+static inline obj* scriviElemento(const obj* contenitore,const obj* E,obj* v){
+  if (E==(const obj*)theNil) return v;
+  if (E!=(const obj*)theIntType) v=adattaTipo(E,v);      // int non adatta niente: si risparmia la chiamata
+  if (tipocheckOpzione) controllaElemento(contenitore,E,v);
+  return v;
+}
+obj* arrayObj::elemento(obj* v){
+  return marchio==nullptr?v:scriviElemento(marchio,static_cast<const arrayType*>(marchio)->elem(),v);
+}
+obj* dictObj::elemento(obj* v){
+  return marchio==nullptr?v:scriviElemento(marchio,static_cast<const dictType*>(marchio)->elem(),v);
+}
+
+// il costruttore tipizzato: il tipo chiamato e' sotto gli argomenti, che sono sempre gli
+// elementi (per il dict chiave e valore alternati). Il contenitore nasce marcato e prende il
+// posto del tipo sullo stack prima di riempirlo, cosi' il GC lo vede mentre elemento() adatta
+// e controlla ogni valore come una scrittura (promozione sempre, check con --typecheck).
+void arrayType::call(int cnt,interp& i){
+  int base=i.sp-cnt;
+  arrayObj* a=new arrayObj();
+  a->marca(this);
+  i.stack[base]=a;
+  for(int k=base+1;k<=i.sp;k++) a->append(i.stack[k]);
+  i.stack.resize(base+1);
+  i.sp=base;
+}
+void dictType::call(int cnt,interp& i){
+  if (cnt%2!=0) throw domain_error(print()+": key, value pairs required");
+  int base=i.sp-cnt;
+  dictObj* d=new dictObj();
+  d->marca(this);
+  i.stack[base]=d;
+  for(int k=base+1;k<i.sp;k+=2) d->storekey(i.stack[k]->print(),d->elemento(i.stack[k+1]));
+  i.stack.resize(base+1);
+  i.sp=base;
+}
+
+// l'adattamento di un valore al tipo di uno slot, prima del check e anche senza --typecheck: un
+// int in un tipo che richiede un float diventa float, un contenitore aperto si marca
+obj* adattaTipo(const obj* tipo,obj* valore){
+  if (tipo==(const obj*)theNil || tipo==nullptr || tipo==(const obj*)theIntType) return valore;
+  const obj* t=valore->tipoDi();
+  if (t==theIntType) return promuoviSeFloat(tipo,valore);
+  if (t==theArrayAperto || t==theDictAperto) return marcaContenitore(tipo,valore);
+  return valore;
+}
+
+// IS: in cima il tipo, sotto il valore; al loro posto resta il booleano. Le regole di is
+// (verifica.regolaIs): nil appartiene solo ad any, i contenitori si guardano in profondita', un
+// operando che non e' un tipo e' un errore, i predicati dei with girano sempre.
 void pcodeIs::exec(interp& interpreter) const {
   const obj* tipo=interpreter.stack[interpreter.sp];
   const obj* valore=interpreter.stack[interpreter.sp-1];
-  vector<pair<const obj*,const obj*>> visita;
-  bool r=tipoIs(tipo,valore,visita);
+  verifica c;
+  c.regolaIs=true;
+  c.intp=&interpreter;
+  bool r=staIn(tipo,valore,c);
   interpreter.stack.pop_back();
   interpreter.sp--;
   interpreter.stack[interpreter.sp]=(r?theTrue:theFalse);
@@ -2189,7 +5369,10 @@ void pcodeIDiv::exec(interp& interpreter) const {
 void pcodeEq::exec(interp& interpreter) const {
   const obj* obj2=interpreter.stack[interpreter.sp--];
   const obj* obj1=interpreter.stack[interpreter.sp];
-  interpreter.stack[interpreter.sp]=obj1->eq(obj2);
+  // con un nil il confronto e' sempre definito, per ogni tipo (change uguaglianza-nil). Il nil a
+  // sinistra lo risolve nilObj::eq (e il suo ne di default, not eq): qui basta il nil a destra
+  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1==obj2?theTrue:theFalse;
+  else interpreter.stack[interpreter.sp]=obj1->eq(obj2);
   interpreter.stack.pop_back();
 }
 
@@ -2198,6 +5381,179 @@ void pcodeLt::exec(interp& interpreter) const {
   const obj* obj1=interpreter.stack[interpreter.sp];
   interpreter.stack[interpreter.sp]=obj1->lt(obj2);
   interpreter.stack.pop_back();
+}
+
+// a b c sullo stack: vale a op1 b e b op2 c. Tutti e due i confronti si calcolano (i tre termini
+// sono gia' valutati): tipi, promozione ed errori sono quelli di < e <= scritti da soli
+void pcodeCatena::exec(interp& interpreter) const {
+  const obj* c=interpreter.stack[interpreter.sp];
+  const obj* b=interpreter.stack[interpreter.sp-1];
+  const obj* a=interpreter.stack[interpreter.sp-2];
+  const obj* r1=primoMinore?a->lt(b):a->le(b);
+  const obj* r2=secondoMinore?b->lt(c):b->le(c);
+  interpreter.stack.pop_back();
+  interpreter.stack.pop_back();
+  interpreter.sp-=2;
+  interpreter.stack[interpreter.sp]=(r1==theTrue && r2==theTrue)?theTrue:theFalse;
+}
+
+// assert: la condizione (e con n=2 il messaggio sopra di lei) si toglie dallo stack; vera prosegue,
+// falsa e' un errore a runtime riportato con la riga dell'assert
+void pcodeAssert::exec(interp& interpreter) const {
+  const obj* msg=nullptr;
+  if (value==2) {msg=interpreter.stack[interpreter.sp];interpreter.stack.pop_back();interpreter.sp--;}
+  const obj* cond=interpreter.stack[interpreter.sp];
+  interpreter.stack.pop_back();
+  interpreter.sp--;
+  if (cond==theTrue) return;
+  const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":"assert";
+  if (cond!=theFalse) throw domain_error(string(nome)+": the condition is not a bool");
+  if (msg!=nullptr) throw domain_error(string(nome)+": "+msg->print());
+  throw domain_error(string(nome)+" failed");
+}
+
+// --- eccezioni: vedi il p-code in tryApri (parser.c)
+
+erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e);
+
+// Il corpo del try e i catch girano in un ciclo() annidato dentro un try C++: un errore, anche da
+// chiamate a qualsiasi profondita', risale da solo fino al TRY che lo deve prendere, e run() e le
+// chiamate non pagano niente. ENDTRY, ENDCATCH e FINALLY fermano il ciclo annidato; poi si
+// riprende nel ciclo di fuori dall'istruzione dopo FINALLY, con in cima l'eccezione in sospeso
+// (l'error) o nil, che ENDFINALLY rilancia.
+void pcodeTry::exec(interp& in) const {
+  int sp=in.sp;
+  contextObj* ctx=in.context;
+  pcodeProgram* prg=in.prg;
+  int posFinally=prg->getLabelPos(lf);
+  while ((*prg)[posFinally].getCode()!=P_FINALLY) posFinally++;   // dopo LABEL Lf (e i LINE)
+  in.pc++;
+  try {
+	in.ciclo();                                       // il corpo, fino a ENDTRY
+	in.stack.push_back(theNil);                       // nessuna eccezione in sospeso
+	in.sp++;
+  } catch (...) {
+	erroreObj* err=erroreDaEccezione(in,std::current_exception());
+	in.stack.resize(sp+1);                            // lo stack torna com'era al TRY
+	in.sp=sp;
+	in.stack.push_back(err);
+	in.sp++;
+	in.context=ctx;
+	in.prg=prg;
+	in.pc=prg->getLabelPos(lc);
+	struct guardiaCatch {                             // l'error del catch in corso, per raise nudo
+	  interp& i;
+	  guardiaCatch(interp& x,erroreObj* e):i{x}{i.erroriCatch.push_back(e);}
+	  ~guardiaCatch(){i.erroriCatch.pop_back();}
+	} gc{in,err};
+	try {
+	  in.ciclo();                                     // i catch, fino a ENDCATCH o a FINALLY (nessun catch adatto)
+	} catch (...) {
+	  erroreObj* err2=erroreDaEccezione(in,std::current_exception());
+	  in.stack.resize(sp+1);                          // l'eccezione nel catch sostituisce quella presa
+	  in.sp=sp;
+	  in.stack.push_back(err2);
+	  in.sp++;
+	  in.context=ctx;
+	  in.prg=prg;
+	}
+  }
+  in.pc=posFinally;                                   // il ciclo di fuori prosegue dopo FINALLY
+  in.stop=false;
+}
+
+// l'error di un'eccezione presa: quello portato da eccezioneCpl, o uno nuovo per un errore a
+// runtime, con la posizione registrata da una run() interna o quella dell'istruzione fallita
+erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e){
+  erroreObj* err=nullptr;
+  try {
+	std::rethrow_exception(e);
+  } catch (const eccezioneCpl& x) {
+	err=x.errore.get();
+  } catch (...) {
+	posizioneErrore p=thePosizioneErrore;
+	if (!p.presa) {p.prg=in.prg;p.pc=in.pc;}
+	string msg="unknown error";
+	try {std::rethrow_exception(e);} catch (const std::exception& x) {msg=x.what();} catch (...) {}
+	err=new erroreObj(nullptr,msg,p.prg!=nullptr?p.prg->nome:"",p.riga());
+  }
+  thePosizioneErrore=posizioneErrore{};                 // l'errore e' preso: la posizione non serve piu'
+  return err;
+}
+
+// ENDTRY: fine normale del corpo; ENDCATCH: fine di un catch, l'error preso non e' in sospeso
+void pcodeEndTry::exec(interp& in) const {
+  if (code==P_ENDCATCH) in.stack[in.sp]=theNil;
+  in.stop=true;
+}
+
+// raggiunto solo nei catch quando nessuno prende l'eccezione: l'error resta in sospeso
+void pcodeFinally::exec(interp& in) const {
+  in.stop=true;
+}
+
+void pcodeEndFinally::exec(interp& in) const {
+  obj* v=in.stack[in.sp];
+  in.stack.pop_back();
+  in.sp--;
+  if (v!=theNil) throw eccezioneCpl(static_cast<erroreObj*>(v));
+}
+
+// il tipo in cima si consuma; se il valore dell'eccezione ci sta (regole di is) il catch la
+// prende e lega la variabile, altrimenti si salta al catch seguente. L'error resta sullo stack.
+void pcodeCatch::exec(interp& in) const {
+  obj* tipo=in.stack[in.sp];
+  in.stack.pop_back();
+  in.sp--;
+  erroreObj* err=static_cast<erroreObj*>(in.stack[in.sp]);
+  obj* v=err;
+  if (tipo!=theErrorType) {
+	v=err->valoreCatch();
+	verifica c;
+	c.regolaIs=true;
+	c.intp=&in;
+	if (!staIn(tipo,v,c)) {in.pc=in.prg->getLabelPos(pos);return;}
+  }
+  int p=in.context->posizioneDi(value);
+  if (nascosto==0) {
+	// variabile del blocco del catch (change scope-di-blocco): nome nascosto "e.<n>", dichiarato
+	// solo da questo catch; rieseguito (in un ciclo) prende tipo e valore nuovi
+	if (p>=0) in.context->ridichiara(p,tipo,v); else in.context->aggiungi(value,tipo,v);
+	return;
+  }
+  // p-code vecchio: il nome nascosto catch.e accanto a e dice che lo slot e' di un catch
+  if (p>=0) {
+	// il catch rieseguito o un altro catch con lo stesso nome; un nome dichiarato da altro (var,
+	// parametro, import...) non si tocca
+	if (in.context->posizioneDi(nascosto)<0) erroreGiaDichiarato(value);
+	in.context->ridichiara(p,tipo,v);
+  } else {
+	in.context->aggiungi(value,tipo,v);
+	in.context->aggiungi(nascosto,theNil,theNil);
+  }
+}
+
+// raise(v[, m]): l'error nasce qui (modulo e riga del raise); raise(e) con un error lo rilancia
+// invariato; raise nudo rilancia l'error del catch piu' interno in corso
+void pcodeRaise::exec(interp& in) const {
+  if (value==0) {
+	if (in.erroriCatch.empty()) throw domain_error("raise: no exception to re-raise");
+	throw eccezioneCpl(in.erroriCatch.back());
+  }
+  obj* v=in.stack[in.sp-(value==2?1:0)];
+  if (value==1 && v->tipoDi()==theErrorType) throw eccezioneCpl(static_cast<erroreObj*>(v));
+  string msg=value==2?in.stack[in.sp]->print():v->print();
+  posizioneErrore p;
+  p.prg=in.prg;
+  p.pc=in.pc;
+  erroreObj* err=new erroreObj(v,msg,in.prg->nome,p.riga());   // v e' ancora sullo stack: il GC lo vede
+  throw eccezioneCpl(err);
+}
+
+// result letto nel corpo: il valore assegnato finora nel frame della func (nil se non ancora)
+void pcodeLoadResult::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(interpreter.context->leggiRisultato());
 }
 
 void pcodeLe::exec(interp& interpreter) const {
@@ -2225,7 +5581,8 @@ void pcodeGt::exec(interp& interpreter) const {
 void pcodeNe::exec(interp& interpreter) const {
   const obj* obj2=interpreter.stack[interpreter.sp--];
   const obj* obj1=interpreter.stack[interpreter.sp];
-  interpreter.stack[interpreter.sp]=obj1->ne(obj2);
+  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1!=obj2?theTrue:theFalse;
+  else interpreter.stack[interpreter.sp]=obj1->ne(obj2);
   interpreter.stack.pop_back();
 }
 
@@ -2271,6 +5628,21 @@ void pcodeFloatConst::exec(interp& interpreter) const {
   interpreter.stack.push_back(theValue);
 }
 
+void pcodeDateConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
+void pcodeTimeConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
+void pcodeDateTimeConst::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theValue);
+}
+
 void pcodeImportId::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(new strObj(value));
@@ -2304,10 +5676,44 @@ void pcodeImport::exec(interp& interpreter) const {
     // crea il simbolo del modulo con il nome locale (ultimo componente)
     size_t dot = modname.find_last_of('.');
     string localName = dot == string::npos ? modname : modname.substr(dot+1);
-    // first-wins
-    interpreter.context->add(theStringIntern.add(localName), theNil, modctx);
+    // un nome locale gia' presente (anche lo stesso modulo importato due volte) e' l'errore
+    // "name already in context" di add
+    int simbolo=theStringIntern.add(localName);
+    interpreter.context->add(simbolo, theNil, modctx);
+    interpreter.context->marcaCostanteNome(simbolo);         // il simbolo di un import e' costante
   }
   for (int j=0;j<n;j++) {
+    interpreter.stack.pop_back();
+    interpreter.sp--;
+  }
+}
+
+// from <modulo> import n1,...,nk: sullo stack il nome del modulo e i k nomi (l'operando e' k).
+// Il modulo si carica come con import (cache, nativi, percorso relativo) ma il suo simbolo non
+// si crea: ogni nome, nell'ordine della lista (quello delle posizioni del compilatore), si
+// dichiara nel contesto corrente con il valore e il tipo dichiarato che ha nel modulo. E' una
+// copia: le assegnazioni successive da una parte non si vedono dall'altra. Si prendono solo i
+// nomi dichiarati nel modulo (posizioneDi non risale al superlevel: niente built-in).
+void pcodeFrom::exec(interp& interpreter) const {
+  int n=value;
+  if (n<1 || interpreter.sp<n) throw domain_error("from with too few names on the stack");
+  int base=interpreter.sp-n;
+  for (int i=base;i<=interpreter.sp;i++) {
+    if (dynamic_cast<const strObj*>(interpreter.stack[i])==nullptr)
+      throw domain_error("from with a non string name");
+  }
+  string modname=interpreter.stack[base]->print();
+  moduleObj* modctx=theSys.loadModule(modname);
+  if (modctx==nullptr) throw domain_error("import failed: " + modname);
+  for (int i=base+1;i<=interpreter.sp;i++) {
+    string nome=interpreter.stack[i]->print();
+    int intern=theStringIntern.add(nome);
+    int pos=modctx->posizioneDi(intern);
+    if (pos<0) throw domain_error("from "+modname+": name '"+nome+"' not found");
+    interpreter.context->add(intern, modctx->tipoSlot(pos), modctx->slot(pos));
+    if (modctx->costanteSlot(pos)) interpreter.context->marcaCostante(interpreter.context->posizioneDi(intern));  // la copia resta costante
+  }
+  for (int j=0;j<=n;j++) {
     interpreter.stack.pop_back();
     interpreter.sp--;
   }
@@ -2368,6 +5774,37 @@ void pcodeVarStore::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
 }
 
+// una var di un blocco: la prima volta come VAR/VAR_STORE; se il nome nascosto c'e' gia' (il giro
+// successivo di un ciclo) tipo e valore nuovi, con promozione e check di tipo come VAR_STORE
+static void dichiaraBlocco(interp& in,int nome,obj* tipo,obj* v,bool conValore){
+  int p=in.context->posizioneDi(nome);
+  if (p<0) {
+	if (conValore) in.context->add(nome,tipo,v); else in.context->add(nome,tipo);
+	return;
+  }
+  if (conValore) {
+	v=adattaTipo(tipo,v);
+	in.context->checkTipo(nome,tipo,v);
+  } else v=theNil;
+  in.context->ridichiara(p,tipo,v);
+}
+
+void pcodeBlockVar::exec(interp& interpreter) const {
+  dichiaraBlocco(interpreter,value,interpreter.stack[interpreter.sp],nullptr,false);
+}
+
+void pcodeBlockVarStore::exec(interp& interpreter) const {
+  dichiaraBlocco(interpreter,value,interpreter.stack[interpreter.sp-1],interpreter.stack[interpreter.sp],true);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+
+void pcodeConst::exec(interp& interpreter) const {
+  int p=interpreter.context->posizioneDi(value);
+  if (p<0) throw out_of_range(theStringIntern.get(value)+" name not found");
+  interpreter.context->marcaCostante(p);
+}
+
 void pcodeLoad::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(interpreter.context->load(value));
@@ -2397,11 +5834,14 @@ void pcodeLoadX::exec(interp& interpreter) const {
 }
 
 void pcodeSlice::exec(interp& interpreter) const {
-  const obj* idx=interpreter.stack[interpreter.sp--];
-  obj* cnt=interpreter.stack[interpreter.sp];
-  //cout << "cnt:" << cnt->print() << " idx:" << idx->print() << endl;
-  interpreter.stack[interpreter.sp]=cnt->slice(idx);
+  // contenitore e indice restano sullo stack durante slice(): un'istanza ci chiama Slice (vedi
+  // instanceObj::slice), che ha bisogno di uno stack coerente
+  const obj* idx=interpreter.stack[interpreter.sp];
+  obj* cnt=interpreter.stack[interpreter.sp-1];
+  obj* r=cnt->slice(idx);
   interpreter.stack.pop_back();
+  interpreter.sp--;
+  interpreter.stack[interpreter.sp]=r;
 }
 
 void pcodeStoreSlice::exec(interp& interpreter) const {
@@ -2458,7 +5898,10 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* val=interpreter.stack[interpreter.sp];
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
-  if (c!=nullptr && c->slotDichiarato(cachePos,value)) c->storeSlot(cachePos,val);   // stesse regole di store: adattamento e check
+  if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
+	if (c->costanteSlot(cachePos)) erroreCostante(value);  // stessa riga, contesti diversi: il bit e' del contesto
+	c->storeSlot(cachePos,val);
+  }
   else {
 	cnt->store(value,val);
 	if (c!=nullptr) aggiornaCache(c,value,cachePos);
@@ -2480,12 +5923,50 @@ void pcodeCall::exec(interp& interpreter) const {
 }
 
 void pcodeCallNamed::exec(interp& interpreter) const {
-  procObj* p=dynamic_cast<procObj*>(interpreter.stack[interpreter.sp-n]);
-  if (p==nullptr) {
-	string err="named parameters are allowed only calling proc, func or methods";
-	throw domain_error(err);
+  interpreter.stack[interpreter.sp-n]->callPerNome(n,interpreter);
+}
+
+void pcodeRibalta::exec(interp& interpreter) const {
+  interpreter.stack[interpreter.sp]=new ribaltaObj(interpreter.stack[interpreter.sp]);
+}
+
+// CALL con almeno un x!: gli argomenti si ricopiano in fondo alla pila espandendo i marcatori
+// (array/tupla -> elementi, dict -> NAMEDPARM chiave + valore), gli originali restano sotto
+// finche' si allocano i marcatori dei nomi (il GC li vede), poi il blocco espanso prende il loro
+// posto. Se non restano nomi ne' referenze la chiamata e' posizionale: call, non callPerNome
+void pcodeCallRibalta::exec(interp& in) const {
+  const int base=in.sp-n;                                  // il chiamato
+  bool perNome=false;
+  auto metti=[&in](obj* o){in.stack.push_back(o);in.sp++;};
+  for(int i=1;i<=n;i++){
+	obj* o=in.stack[base+i];
+	ribaltaObj* r=dynamic_cast<ribaltaObj*>(o);
+	if (r==nullptr) {
+	  if (dynamic_cast<nomeParmObj*>(o)!=nullptr || dynamic_cast<refObj*>(o)!=nullptr) perNome=true;
+	  metti(o);
+	  continue;
+	}
+	obj* v=r->valore;
+	const tipo* t=v->tipoDi()!=nullptr?v->tipoDi()->comeTipo():nullptr;
+	genereTipo g=t!=nullptr?t->genere():genereTipo::BASE;
+	if (g==genereTipo::ARRAY) {
+	  for(obj* e:static_cast<arrayObj*>(v)->elementi()) metti(e);
+	} else if (g==genereTipo::TUPLA) {
+	  for(obj* e:static_cast<tupleObj*>(v)->elementi()) metti(e);
+	} else if (g==genereTipo::DICT) {
+	  for(auto& [k,e]:static_cast<dictObj*>(v)->valori()){
+		metti(new nomeParmObj(theStringIntern.add(k)));
+		metti(e);
+		perNome=true;
+	  }
+	} else throw domain_error("spread: "+v->print()+" is not an array, a tuple or a dict");
   }
-  p->callPerNome(n,interpreter);
+  const int m=in.sp-(base+n);                              // gli argomenti espansi
+  for(int j=1;j<=m;j++) in.stack[base+j]=in.stack[base+n+j];
+  in.stack.resize(base+1+m);
+  in.sp=base+m;
+  if (perNome) in.stack[base]->callPerNome(m,in);
+  else in.stack[base]->call(m,in);
 }
 
 void pcodeParm::exec(interp& interpreter) const {
@@ -2494,6 +5975,71 @@ void pcodeParm::exec(interp& interpreter) const {
   interpreter.context->add(value,interpreter.stack[interpreter.sp]);
   interpreter.sp--;
   interpreter.stack.pop_back();
+}
+
+// per referenza (T@ x): registrato come PARM, il procParm ne ricorda la posizione
+void pcodeParmRef::exec(interp& interpreter) const {
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  pp->add(value,interpreter.stack[interpreter.sp]);
+  pp->segnaRif(pp->numParametri()-1);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+
+// per referenza con default (T@ x := espr): come PARM_DEFAULT, e la posizione per referenza
+void pcodeParmRefDefault::exec(interp& interpreter) const {
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  pcodeParmDefault::exec(interpreter);
+  pp->segnaRif(pp->numParametri()-1);
+}
+
+// @nome, argomento di una chiamata: la variabile che una lettura di nome troverebbe qui (frame,
+// campo dell'istanza in un metodo, livelli superiori). Una referenza gia' nello slot (il nome e'
+// un parametro per referenza) si ripassa com'e'
+void pcodeLoadRef::exec(interp& interpreter) const {
+  string n=theStringIntern.get(value);
+  for(contextObj* c=interpreter.context;c!=nullptr;c=c->getSuperlevel()){
+	int p=c->posizioneDi(value);
+	if (p<0) {
+	  obj* t=c->istanzaThis();                         // in un metodo, dopo i locali, i campi dell'istanza
+	  if (t==nullptr) continue;
+	  instanceObj* in=static_cast<instanceObj*>(t);
+	  obj* o=in->loadDirect(value);                    // materializza il campo
+	  if (o==nullptr) continue;
+	  if (o->procType()!=0 || dynamic_cast<methObj*>(o)!=nullptr || dynamic_cast<methFuncObj*>(o)!=nullptr)
+		throw domain_error("@"+n+": not a variable");
+	  c=in;
+	  p=in->posizioneDi(value);
+	}
+	if (c->contestoPosizionale()==nullptr) throw domain_error("@"+n+": not a variable");
+	if (c->costanteSlot(p)) throw domain_error("@"+nomeVisibile(value)+": a constant cannot be passed by reference");
+	obj* v=c->slot(p);
+	obj* r=dynamic_cast<refObj*>(v)!=nullptr?v:new refObj(c,p);
+	interpreter.sp++;
+	interpreter.stack.push_back(r);
+	return;
+  }
+  throw out_of_range(n+" name not found");
+}
+
+// lettura e scrittura di un parametro per referenza: lo slot (come LOAD_LOCAL) tiene la referenza,
+// si legge/scrive la variabile a cui punta, con le regole della variabile (storeSlot). Se lo slot
+// non contiene una referenza (p-code a mano) si comportano come LOAD_LOCAL/STORE_LOCAL
+void pcodeLoadRefLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  obj* v=slotDelNome(c,pos,value)?c->slot(pos):c->load(value);
+  if (refObj* r=dynamic_cast<refObj*>(v)) v=r->ctx->slot(r->pos);
+  interpreter.sp++;
+  interpreter.stack.push_back(v);
+}
+
+void pcodeStoreRefLocal::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  obj* val=interpreter.stack[interpreter.sp];
+  obj* v=slotDelNome(c,pos,value)?c->slot(pos):c->load(value);
+  refObj* r=dynamic_cast<refObj*>(v);
+  if (r==nullptr) {c->store(value,val);return;}        // p-code a mano: come STORE per nome
+  r->ctx->storeSlot(r->pos,val);                       // un solo punto di chiamata (inlining di storeSlot altrove)
 }
 
 void pcodeParmDefault::exec(interp& interpreter) const {
@@ -2512,6 +6058,23 @@ void pcodeParmDefault::exec(interp& interpreter) const {
   // di run() atterra subito dopo e l'espressione non viene valutata alla definizione
   interpreter.pc=e;
 }
+
+// i parametri variadici: come PARM, ma lo slot ha il tipo del contenitore (array[T] per 'T a ...',
+// dict[T] per 'T d*'), costruito qui una volta, e il procParm ne ricorda la posizione. L'ordine lo
+// controlla il compilatore; qui si rifiuta il p-code scritto a mano che non lo rispetta
+static void dichiaraVariadico(interp& interpreter,int nome,bool posizionale){
+  procParm* pp=static_cast<procParm*>(interpreter.context);
+  if (pp->posVD>=0 || (posizionale && pp->posVA>=0))
+	throw domain_error(string(posizionale?"PARM_VA":"PARM_VD")+": misplaced variadic parameter: "+theStringIntern.get(nome));
+  obj* t=interpreter.stack[interpreter.sp];
+  obj* c=posizionale?static_cast<obj*>(new arrayType(t)):static_cast<obj*>(new dictType(t));
+  pp->add(nome,c);                       // t e' ancora sullo stack mentre si alloca il contenitore
+  (posizionale?pp->posVA:pp->posVD)=pp->numParametri()-1;
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+}
+void pcodeParmVA::exec(interp& interpreter) const {dichiaraVariadico(interpreter,value,true);}
+void pcodeParmVD::exec(interp& interpreter) const {dichiaraVariadico(interpreter,value,false);}
 
 void pcodeEndParm::exec(interp& interpreter) const {
   interpreter.stop=true;
@@ -2533,7 +6096,7 @@ void pcodeEndFunc::exec(interp& interpreter) const {
 
 void pcodeIfFalse::exec(interp& interpreter) const {
   const obj* v=interpreter.stack[interpreter.sp];
-  if (v!=theTrue && v!= theFalse) throw out_of_range("if with a non boolean expression");
+  if (v!=theTrue && v!= theFalse) condizioneNonBool(v);
   interpreter.sp--;
   interpreter.stack.pop_back();
   if (v==theFalse) interpreter.pc=interpreter.prg->getLabelPos(value);
@@ -2550,6 +6113,24 @@ void pcodeCase::exec(interp& interpreter) const {
     interpreter.pc=interpreter.prg->getLabelPos(value);
 }
 
+// switch type: le regole di is (staIn con regolaIs, i predicati with girano), ma un case che non e'
+// un tipo ha il suo messaggio; any (theNil, anche come alias) e' un tipo
+void pcodeCaseType::exec(interp& interpreter) const {
+  const obj* t=interpreter.stack[interpreter.sp];
+  const obj* sel=interpreter.stack[interpreter.sp-1];
+  if (t!=(const obj*)theNil && t->comeTipo()==nullptr) {
+    erroreSeTemplate(t);
+    throw domain_error("switch type: "+t->print()+" is not a type");
+  }
+  verifica c;
+  c.regolaIs=true;
+  c.intp=&interpreter;
+  bool r=staIn(t,sel,c);
+  interpreter.sp--;
+  interpreter.stack.pop_back();
+  if (r) interpreter.pc=interpreter.prg->getLabelPos(value);
+}
+
 // for: fine e passo restano sullo stack per tutto il ciclo, la variabile sta nel contesto
 // corrente e viene riletta a ogni giro. Gli errori come checkTipo: messaggio e poi l'eccezione.
 static void forErrore(const string& err){
@@ -2558,15 +6139,16 @@ static void forErrore(const string& err){
 
 // layout: [..., inizio(sp-2), fine(sp-1), passo(sp)] -> [..., fine, passo]; la variabile vale inizio
 static void forInit(interp& interpreter,int nome,bool crescente){
-  string n=theStringIntern.get(nome);
-  if (!interpreter.context->isLocal(nome)) forErrore(n+": la variabile del for deve essere dichiarata nel contesto corrente");
+  string n=nomeVisibile(nome);
+  if (!interpreter.context->isLocal(nome)) forErrore(n+": the for variable must be declared in the current context");
+  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr) forErrore(n+": a reference parameter cannot be a loop variable");
   obj* inizio=interpreter.stack[interpreter.sp-2];
   const intObj* fine=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp-1]);
   const intObj* passo=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   if (dynamic_cast<const intObj*>(inizio)==nullptr || fine==nullptr || passo==nullptr)
-    forErrore(n+": inizio, fine e passo del for devono essere int");
-  if (crescente && passo->value<=0) forErrore(n+": il passo del for con to deve essere positivo");
-  if (!crescente && passo->value>=0) forErrore(n+": il passo del for con downto deve essere negativo");
+    forErrore(n+": for start, end and step must be int");
+  if (crescente && passo->value<=0) forErrore(n+": the for step with to must be positive");
+  if (!crescente && passo->value>=0) forErrore(n+": the for step with downto must be negative");
   interpreter.context->store(nome,inizio);
   interpreter.stack[interpreter.sp-2]=interpreter.stack[interpreter.sp-1];
   interpreter.stack[interpreter.sp-1]=interpreter.stack[interpreter.sp];
@@ -2587,7 +6169,7 @@ void pcodeForTest::exec(interp& interpreter) const {
   const intObj* v=dynamic_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   interpreter.sp--;
   interpreter.stack.pop_back();
-  if (v==nullptr) forErrore("la variabile del for deve essere int");
+  if (v==nullptr) forErrore("the for variable must be int");
   const intObj* fine=static_cast<const intObj*>(interpreter.stack[interpreter.sp-1]);
   const intObj* passo=static_cast<const intObj*>(interpreter.stack[interpreter.sp]);
   if (passo->value>0 ? v->value>fine->value : v->value<fine->value)
@@ -2597,7 +6179,7 @@ void pcodeForTest::exec(interp& interpreter) const {
 // layout: [..., fine, passo(sp)] invariato; variabile := variabile + passo
 void pcodeForNext::exec(interp& interpreter) const {
   obj* v=interpreter.context->load(value);
-  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(theStringIntern.get(value)+": la variabile del for deve essere int");
+  if (dynamic_cast<const intObj*>(v)==nullptr) forErrore(nomeVisibile(value)+": the for variable must be int");
   interpreter.context->store(value,v->plus(interpreter.stack[interpreter.sp]));
 }
 
@@ -2610,7 +6192,7 @@ static iterObj* nuovoIter(obj* c){
   if (dictObj* d=dynamic_cast<dictObj*>(c)) return new dictIter(d);
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
-  forErrore("for each su un valore non iterabile: "+c->print());
+  forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
 }
 
@@ -2618,7 +6200,7 @@ bool zipIter::next(obj*& valore,obj*& chiave,interp& interpreter){
   obj* k=nullptr;
   bool ha=a->next(valore,k,interpreter);
   bool hb=b->next(chiave,k,interpreter);
-  if (ha!=hb) forErrore("for each parallelo su collezioni di lunghezze diverse");
+  if (ha!=hb) forErrore("parallel for each on collections of different lengths");
   return ha;
 }
 
@@ -2645,7 +6227,10 @@ static iterObj* foreachIter(interp& interpreter){
 
 static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
-    forErrore(theStringIntern.get(nome)+": la variabile del for each deve essere dichiarata nel contesto corrente");
+    forErrore(nomeVisibile(nome)+": the for each variable must be declared in the current context");
+  if (interpreter.context->costanteSlot(interpreter.context->posizioneDi(nome))) erroreCostante(nome);
+  if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
+    forErrore(nomeVisibile(nome)+": a reference parameter cannot be a loop variable");
 }
 
 // layout: [..., iteratore(sp)] invariato
@@ -2658,7 +6243,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(theStringIntern.get(value)+(dynamic_cast<enumIter*>(it)?": le enum non hanno chiave":": le tuple non hanno chiave"));
+  if (!it->haChiave()) forErrore(nomeVisibile(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":": tuples have no key"));
   it->nomeChiave=value;
 }
 
@@ -2748,6 +6333,30 @@ void pcodeNotType::exec(interp& interpreter) const {
   interpreter.stack[interpreter.sp]=new notType(interpreter.stack[interpreter.sp]);
 }
 
+void pcodeWithType::exec(interp& interpreter) const {
+  // il tipo base e' gia' in cima allo stack: il predicato comincia subito dopo questo p-code
+  obj* base=interpreter.stack[interpreter.sp];
+  int start=interpreter.pc+1;
+  // cerca in avanti l'ENDWITH che chiude QUESTO with: i predicati possono annidare altri with
+  int e=start,depth=1;
+  int n=interpreter.prg->size();
+  while(e<n){
+	int c=(*interpreter.prg)[e].getCode();
+	if (c==P_WITH_TYPE) depth++;
+	else if (c==P_ENDWITH && --depth==0) break;
+	e++;
+  }
+  if (e>=n) throw domain_error("WITH_TYPE without ENDWITH");
+  interpreter.stack[interpreter.sp]=new withType(base,start,e,interpreter.prg,interpreter.prg->modulo);
+  // salta il predicato: il pc++ del ciclo di run() atterra subito dopo ENDWITH
+  interpreter.pc=e;
+}
+
+void pcodeEndWith::exec(interp& interpreter) const {
+  // marcatore di fine predicato: lo raggiunge solo la run() annidata che lo valuta
+  interpreter.stop=true;
+}
+
 void pcodeIntType::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theIntType);
@@ -2761,6 +6370,21 @@ void pcodeBoolType::exec(interp& interpreter) const {
 void pcodeFloatType::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theFloatType);
+}
+
+void pcodeDateType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theDateType);
+}
+
+void pcodeDateTimeType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theDateTimeType);
+}
+
+void pcodeTimeType::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theClockTimeType);
 }
 
 void pcodeStrType::exec(interp& interpreter) const {
@@ -2781,7 +6405,9 @@ void pcodeDictType::exec(interp& interpreter) const {
 void pcodeTupleType::exec(interp& interpreter) const {
   tupleType* t=new tupleType();
   for(int i=0;i<value;i++){
-	  t->addSubType(interpreter.stack[interpreter.sp-value+1+i]);
+	  obj* o=interpreter.stack[interpreter.sp-value+1+i];
+	  if (parametroNominato* m=dynamic_cast<parametroNominato*>(o)) o=m->tipo;   // tuple[int x]: il nome non conta
+	  t->addSubType(o);
   }
   for(int i=0;i<value-1;i++) interpreter.stack.pop_back();
   interpreter.sp-=(value-1);
@@ -2799,11 +6425,16 @@ void pcodeOrType::exec(interp& interpreter) const {
   //cout << t->print() << endl;
 }
 
+// un elemento di una lista di tipi: un tipo o un parametroNominato (PARMNAME)
+static void aggiungiParametro(firmaType* f,obj* o){
+  if (parametroNominato* m=dynamic_cast<parametroNominato*>(o)) f->aggiungi(m->nome,m->tipo,false);
+  else f->aggiungi(-1,o,false);
+}
+
+// PROC_TYPE n: gli n tipi dei parametri in cima allo stack diventano il tipo proc
 void pcodeProcType::exec(interp& interpreter) const {
-  procType* t=new procType();
-  for(int i=0;i<value;i++){
-	  t->addPrmType(interpreter.stack[interpreter.sp-value+1+i]);
-  }
+  firmaType* t=new firmaType(false);
+  for(int i=0;i<value;i++) aggiungiParametro(t,interpreter.stack[interpreter.sp-value+1+i]);
   if (value==0) {
     interpreter.sp++;
     interpreter.stack.push_back(t);
@@ -2812,19 +6443,20 @@ void pcodeProcType::exec(interp& interpreter) const {
     interpreter.sp-=(value-1);
     interpreter.stack[interpreter.sp]=t;
   }
-  //cout << t->print() << endl;
 }
 
+// FUNC_TYPE n: sotto gli n tipi dei parametri c'e' il tipo del risultato
 void pcodeFuncType::exec(interp& interpreter) const {
-  funcType* t=new funcType();
-  for(int i=0;i<value;i++){
-	  t->addPrmType(interpreter.stack[interpreter.sp-value+1+i]);
-  }
-  t->setRetType(interpreter.stack[interpreter.sp-value]);
+  firmaType* t=new firmaType(true,interpreter.stack[interpreter.sp-value]);
+  for(int i=0;i<value;i++) aggiungiParametro(t,interpreter.stack[interpreter.sp-value+1+i]);
   for(int i=0;i<value;i++) interpreter.stack.pop_back();
   interpreter.sp-=value;
   interpreter.stack[interpreter.sp]=t;
-  //cout << t->print() << endl;
+}
+
+// PARMNAME nome: il tipo in cima allo stack prende il nome del parametro
+void pcodeParmName::exec(interp& interpreter) const {
+  interpreter.stack[interpreter.sp]=new parametroNominato(value,interpreter.stack[interpreter.sp]);
 }
 
 void pcodeLine::exec(interp& interpreter) const {
@@ -2846,26 +6478,37 @@ void pcodeToDo::exec(interp& interpreter) const {
 // il tipo puo' cambiare un valore assegnato? adattaTipo cambia solo gli int e solo in base al
 // tipo: se non adatta un int qualsiasi non adatta nulla, e si puo' non chiamarla
 bool tipoAdattabile(const obj* tipo){
-  return adattaTipo(tipo,theIntSonda)!=(obj*)theIntSonda;
+  if (adattaTipo(tipo,theIntSonda)!=(obj*)theIntSonda) return true;   // promuove un int
+  vector<const obj*> cand;                                             // marca un contenitore
+  candidatiContenitore(tipo,genereTipo::ARRAY,cand);
+  candidatiContenitore(tipo,genereTipo::DICT,cand);
+  return !cand.empty();
 }
 
 void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj* resultType){
   int pc;
   //cout << "proc:" << theStringIntern.get(value) << " pc:" << interpreter.pc <<endl;
-  // --- aggiunge la procedura/funzione al contesto attuale
-  if (p!=nullptr){
-	// crea il tipo della procedura
-	procParm* pp=p->getParm();	
-	procType* pt=new procType();
-	for(int q=0;q<pp->numParametri();q++) pt->addPrmType(pp->tipoParametro(q));
-    interpreter.context->add(value,pt,p);
-  } else {
-	// crea il tipo della funzione
-	procParm* pp=f->getParm();	
-	funcType* ft=new funcType();
-	for(int q=0;q<pp->numParametri();q++) ft->addPrmType(pp->tipoParametro(q));
-	ft->setRetType(resultType);
-    interpreter.context->add(value,ft,f);      
+  // --- la firma (nomi, tipi, default dei parametri e risultato), che e' anche il tipo con cui la
+  // procedura/funzione si aggiunge al contesto attuale
+  {
+	procObj* q=p!=nullptr?p:static_cast<procObj*>(f);
+	procParm* pp=q->getParm();
+	firmaType* ft=new firmaType(f!=nullptr,f!=nullptr?resultType:nullptr);
+	ft->nascondiNomi();                                     // i nomi si vedono gia' nella stampa della funzione
+	for(int j=0;j<pp->numParametri();j++){
+	  int n=pp->nomeSlot(j);
+	  if (j==pp->posVA || j==pp->posVD)
+		ft->aggiungi(n,const_cast<obj*>(pp->tipoElementi(j)),false,j==pp->posVA?'.':'*');
+	  else if (pp->eRif(j))                               // un parametro per referenza si puo' sempre omettere
+		ft->aggiungi(n,pp->tipoParametro(j),true,0,true);
+	  else
+		ft->aggiungi(n,pp->tipoParametro(j),pp->getDefaultExp(n).first>=0);
+	}
+	pp->nomeProc=value;
+	pp->calcolaLimite();
+	q->setFirma(ft);
+	interpreter.context->add(value,ft,q);
+	interpreter.context->marcaCostanteNome(value);
   }
   // --- salta il codice della procedura, costruendo intanto il layout del frame:
   // i parametri nell'ordine della firma, poi i nomi dei var del corpo nell'ordine del testo
@@ -2882,7 +6525,10 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   const pcode* pcd=&interpreter.prg->get(pc++);
   int c=pcd->getCode();
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
-	if (c==P_VAR || c==P_VAR_STORE) aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due
+	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE)
+	  aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
+	if (c==P_CATCH && static_cast<const pcodeCatch*>(pcd)->nascosto!=0)
+	  aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // p-code vecchio: subito dopo il nome nascosto catch.e
 	pcd=&interpreter.prg->get(pc++);
 	c=pcd->getCode();
   }
@@ -2899,6 +6545,7 @@ void pcodeProc::exec(interp& interpreter) const {
   procObj* p=new procObj(value,interpreter);
   lanciaErroreParametri();
   makeProcOrFunc(interpreter,value,p,nullptr,nullptr);
+  if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una proc generica: basta la dichiarazione
 }
 
 void pcodeFunc::exec(interp& interpreter) const {
@@ -2909,13 +6556,15 @@ void pcodeFunc::exec(interp& interpreter) const {
   if (theErroreParametri) {t->unlock();lanciaErroreParametri();}
   makeProcOrFunc(interpreter,value,nullptr,f,t);
   t->unlock();
+  if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una func generica: basta la dichiarazione
 }
 
 void pcodeClass::exec(interp& interpreter) const {
   //cout << "declaring class " << theStringIntern.get(value) << endl;
   classObj* c=new classObj(value,interpreter.context);
   // aggiunge l'oggetto al modulo (container corrente)
-  interpreter.context->add(value,c,c); // il tipo è la classe stessa
+  interpreter.context->add(value,theNil,c); // senza tipo dichiarato, come enum e type: il valore e' la classe, non una sua istanza
+  interpreter.context->marcaCostanteNome(value);           // il nome di una classe e' costante
   // salva la classe che evrrà segnata come contesto corrente dal pcode inherit, la lista delle classi da cui deriva viene valutata nel contesto corrente
   interpreter.pending_class=c;
 }
@@ -2932,13 +6581,21 @@ bool implementsFollow(interp& interpreter){
   return res;
 }
 
+// una base o una classe di conformita' deve essere una classe (un template vuole gli argomenti)
+static classObj* comeClasseBase(classObj* c,obj* v){
+  classObj* d=dynamic_cast<classObj*>(v);
+  if (d) return d;
+  erroreSeTemplate(v);
+  throw domain_error("class "+c->getName()+": "+stampaTipo(v)+" is not a class");
+}
+
 void pcodeInherit::exec(interp& interpreter) const {
   //cout << "inherit " << value << endl;	
   // mette la lista delle classi da cui deriva 
   classObj* c=interpreter.pending_class;
   int i;
   for(i=0;i<value;i++){
-	classObj* d=static_cast<classObj*>(interpreter.stack[interpreter.sp-value+1+i]);
+	classObj* d=comeClasseBase(c,interpreter.stack[interpreter.sp-value+1+i]);
     c->addBaseClass(d); 
   }
   // toglie le classi dallo stack
@@ -2956,7 +6613,7 @@ void pcodeImplements::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   int i;
   for(i=0;i<value;i++){
-	classObj* d=static_cast<classObj*>(interpreter.stack[interpreter.sp-value+1+i]);
+	classObj* d=comeClasseBase(c,interpreter.stack[interpreter.sp-value+1+i]);
     c->addImplementClass(d); 
   }
   // toglie le classi dallo stack
@@ -2970,11 +6627,17 @@ void pcodeImplements::exec(interp& interpreter) const {
 void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   //cout << "end declaring class " << c->print() << endl;
+  c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
+  c->calcolaInizializzatori();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
+  c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
+  c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni
   c->checkImplementClasses();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
+  c->inCostruzione=false;
+  if (interpreter.istanziando) interpreter.stop=true;     // fine del corpo di una classe istanziata
 }
 
 void pcodeStoreResult::exec(interp& interpreter) const {
@@ -2983,17 +6646,249 @@ void pcodeStoreResult::exec(interp& interpreter) const {
 
 // il modulo lessicale: prg e' sempre il programma del sorgente che esegue (guardiaChiamata lo
 // imposta a ogni chiamata, anche per i metodi ereditati da un altro modulo)
+// v.Dict di base: i metodi built-in del tipo, letti dalle fabbriche (la tabella non si prepara)
+void obj::nomiDefiniti(vector<int>& n) const {
+  const char* t=nomeTipoMetodi();
+  if (t==nullptr) return;
+  auto it=metodiNativi().find(t);
+  if (it==metodiNativi().end()) return;
+  for (auto& [nome,fabbrica]:it->second.fabbriche) n.push_back(theStringIntern.add(nome));
+}
+
+void enumType::nomiDefiniti(vector<int>& n) const {
+  for (const enumVal* v:valori) n.push_back(v->nomeValore());
+}
+
+// v.Dict: l'array marcato array[str] dei nomi, senza Dict e senza i nomi nascosti (con un punto),
+// ognuno una volta. L'array prende il posto del valore in pila prima di riempirlo (GC)
+lockgc_ptr<obj> theTipoNomi;                               // array[str], creato al primo v.Dict
+void pcodeNomi::exec(interp& interpreter) const {
+  if (theTipoNomi.get()==nullptr) theTipoNomi=new arrayType(theStrType.get());
+  static const int nomeDict=theStringIntern.add("Dict");
+  vector<int> nomi;
+  interpreter.stack[interpreter.sp]->nomiDefiniti(nomi);
+  arrayObj* r=new arrayObj();
+  r->marca(theTipoNomi.get());
+  interpreter.stack[interpreter.sp]=r;
+  ankerl::unordered_dense::set<int> visti;
+  for (int i:nomi) {
+	if (i==nomeDict || !visti.insert(i).second) continue;
+	const string& t=theStringIntern.get(i);
+	if (t.find('.')!=string::npos) continue;
+	r->append(new strObj(t));
+  }
+}
+
+void pcodeBuiltinMod::exec(interp& interpreter) const {
+  interpreter.sp++;
+  interpreter.stack.push_back(theBuiltIn.get());
+}
+
 void pcodeThisModule::exec(interp& interpreter) const {
   contextObj* m=interpreter.prg->modulo;
-  if (m==nullptr) throw domain_error("thismodule: il programma non appartiene a un modulo");
+  if (m==nullptr) throw domain_error("thismodule: the program does not belong to a module");
   interpreter.sp++;
   interpreter.stack.push_back(m);
+}
+
+pcodeLoadInherited::pcodeLoadInherited(const string& s):spcode(s){
+  code=P_LOAD_INHERITED;
+  size_t sp=s.find(' ');
+  size_t sp2=s.find(' ',sp+1);
+  classe=theStringIntern.add(s.substr(0,sp));
+  metodo=theStringIntern.add(s.substr(sp+1,sp2==string::npos?string::npos:sp2-sp-1));
+  if (sp2!=string::npos) base=atoi(s.c_str()+sp2+1);
+}
+
+// inherited: la classe si cerca nel modulo del sorgente (lessicale, come THISMODULE; i nomi di
+// classe sono costanti), l'istanza nel frame del metodo
+void pcodeLoadInherited::exec(interp& interpreter) const {
+  contextObj* m=interpreter.prg->modulo;
+  obj* i=interpreter.context->istanzaThis();
+  if (m==nullptr || i==nullptr) throw domain_error("inherited: not inside a method");
+  int pos=m->posizioneDi(classe);
+  classObj* c=pos<0?nullptr:dynamic_cast<classObj*>(m->slot(pos));
+  if (c==nullptr && pos>=0) {              // un metodo di una classe generica: la sua istanziazione
+	templateObj* t=dynamic_cast<templateObj*>(m->slot(pos));
+	if (t) c=classeDelTemplate(static_cast<instanceObj*>(i)->classe(),t,metodo);
+  }
+  if (c==nullptr) throw domain_error("inherited: class "+theStringIntern.get(classe)+" not found");
+  obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo,base);
+  interpreter.sp++;
+  interpreter.stack.push_back(r);
+}
+
+// --- classi generiche (change classi-generiche) ---
+
+pcodeGenericClass::pcodeGenericClass(const string& s):spcode(s){
+  code=P_GENERIC_CLASS;
+  size_t p=s.find(' ');
+  nome=theStringIntern.add(s.substr(0,p));
+  while (p!=string::npos) {
+	size_t q=s.find(' ',p+1);
+	string par=s.substr(p+1,q==string::npos?string::npos:q-p-1);
+	size_t d=par.rfind(':');
+	parametri.push_back(theStringIntern.add(par.substr(0,d)));
+	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	p=q;
+  }
+}
+
+// i vincoli di un template alla dichiarazione (change controlli-vincoli, D1): un template, un valore
+// che non e' un tipo o un tipo with non si soddisfano mai; si guarda anche dentro unioni e T!
+__attribute__((noinline)) static void controllaVincolo(const templateObj* t,const obj* v){
+  if (v==(obj*)theNil) return;                             // any: ogni argomento ci sta
+  if (const templateObj* g=dynamic_cast<const templateObj*>(v)) g->erroreGenerico();
+  const tipo* tp=v->comeTipo();
+  if (tp==nullptr) throw domain_error(string(t->parola())+" "+t->nomeLungo()+": "+v->print()+" is not a type");
+  switch (tp->genere()) {
+	case genereTipo::WITH: throw domain_error(string(t->parola())+" "+t->nomeLungo()+": a with type cannot be a constraint");
+	case genereTipo::NOT: controllaVincolo(t,static_cast<const notType*>(v)->inter()); return;
+	case genereTipo::UNIONE: for(const obj* a:static_cast<const orType*>(v)->alts()) controllaVincolo(t,a); return;
+	default: return;
+  }
+}
+static void controllaVincoli(const templateObj* t){
+  for(auto& vv:t->vincoli) for(obj* v:vv) controllaVincolo(t,v);
+}
+
+void pcodeGenericClass::exec(interp& interpreter) const {
+  templateObj* t=new templateObj();
+  t->nome=nome;
+  t->parametri=parametri;
+  t->prg=interpreter.prg;
+  t->inizio=interpreter.pc+1;
+  t->modulo=interpreter.context;
+  // i vincoli sono sulla pila, parametro per parametro: il template li prende prima di toglierli
+  int tot=0;
+  for(int k:nVincoli) tot+=k;
+  int base=interpreter.sp-tot+1;
+  for(size_t i=0;i<parametri.size();i++) {
+	vector<obj*> v;
+	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
+	t->vincoli.push_back(v);
+  }
+  controllaVincoli(t);                                     // prima di dichiarare il nome
+  interpreter.context->add(nome,theNil,t);                 // senza tipo dichiarato, come una classe
+  interpreter.context->marcaCostanteNome(nome);
+  for(int k=0;k<tot;k++) interpreter.stack.pop_back();
+  interpreter.sp-=tot;
+  // salta il corpo: le classi non si annidano, il primo ENDCLASS e' il suo
+  int e=interpreter.pc+1,n=interpreter.prg->size();
+  while (e<n && (*interpreter.prg)[e].getCode()!=P_ENDCLASS) e++;
+  if (e>=n) throw domain_error("GENERIC_CLASS without ENDCLASS");
+  interpreter.pc=e;                                        // il pc++ di run() va dopo ENDCLASS
+}
+
+pcodeGenericFunc::pcodeGenericFunc(const string& s):spcode(s){
+  code=P_GENERIC_FUNC;
+  size_t p=0;
+  while (p<s.size()) {
+	size_t q=s.find(' ',p);
+	string par=s.substr(p,q==string::npos?string::npos:q-p);
+	size_t d=par.rfind(':');
+	parametri.push_back(theStringIntern.add(par.substr(0,d)));
+	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	p=q==string::npos?s.size():q+1;
+  }
+}
+
+void pcodeGenericFunc::exec(interp& interpreter) const {
+  // il FUNC/PROC che segue (il tipo del risultato non ne contiene: le firme usano FUNC_TYPE/PROC_TYPE)
+  // e la sua fine (i corpi non contengono altre funzioni)
+  pcodeProgram& prg=*interpreter.prg;
+  int n=prg.size(),d=interpreter.pc+1;
+  while (d<n && prg[d].getCode()!=P_FUNC && prg[d].getCode()!=P_PROC) d++;
+  if (d>=n) throw domain_error("GENERIC_FUNC without FUNC or PROC");
+  bool func=prg[d].getCode()==P_FUNC;
+  int e=d+1;
+  while (e<n && prg[e].getCode()!=(func?P_ENDFUNC:P_ENDPROC)) e++;
+  if (e>=n) throw domain_error("GENERIC_FUNC without ENDFUNC or ENDPROC");
+  templateObj* t=new templateObj();
+  t->genere=func?templateObj::FUNZIONE:templateObj::PROCEDURA;
+  t->metodo=dynamic_cast<classObj*>(interpreter.context)!=nullptr;   // nel corpo di una classe: un metodo generico
+  t->nome=prg[d].getIntValue();
+  t->parametri=parametri;
+  t->prg=interpreter.prg;
+  t->inizio=interpreter.pc+1;
+  t->modulo=interpreter.context;
+  int tot=0;
+  for(int k:nVincoli) tot+=k;
+  int base=interpreter.sp-tot+1;
+  for(size_t i=0;i<parametri.size();i++) {
+	vector<obj*> v;
+	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
+	t->vincoli.push_back(v);
+  }
+  controllaVincoli(t);                                     // prima di dichiarare il nome
+  interpreter.context->add(t->nome,theNil,t);              // senza tipo dichiarato, come una classe
+  interpreter.context->marcaCostanteNome(t->nome);
+  for(int k=0;k<tot;k++) interpreter.stack.pop_back();
+  interpreter.sp-=tot;
+  interpreter.pc=e;                                        // il pc++ di run() va dopo ENDFUNC/ENDPROC
+}
+
+void pcodeGenericInst::exec(interp& interpreter) const {
+  int n=value;
+  obj* g=interpreter.stack[interpreter.sp-n];
+  templateObj* t=dynamic_cast<templateObj*>(g);
+  templateLegato* tl=t?nullptr:dynamic_cast<templateLegato*>(g);
+  if (t==nullptr && tl==nullptr) {
+	classObj* c=dynamic_cast<classObj*>(g);
+	if (c) throw domain_error("class "+c->getName()+" is not generic");
+	procObj* f=dynamic_cast<procObj*>(g);
+	if (f) throw domain_error(string(dynamic_cast<funcObj*>(g)?"func ":"proc ")+f->getName()+" is not generic");
+	throw domain_error(g->print()+" is not generic");
+  }
+  vector<obj*> argomenti(interpreter.stack.begin()+interpreter.sp-n+1,interpreter.stack.begin()+interpreter.sp+1);
+  obj* c=tl?tl->istanzia(argomenti):t->istanziaValore(argomenti);  // template e argomenti restano in pila: il GC li vede
+  for(int k=0;k<n;k++) interpreter.stack.pop_back();
+  interpreter.sp-=n;
+  interpreter.stack[interpreter.sp]=c;
+}
+
+pcodeLoadPartipo::pcodeLoadPartipo(const string& s):spcode(s){
+  code=P_LOAD_PARTIPO;
+  size_t p=s.find(' ');
+  if (p==string::npos) {classe=-1;parametro=theStringIntern.add(s);return;}  // "U": parametro di un metodo generico
+  classe=theStringIntern.add(s.substr(0,p));
+  parametro=theStringIntern.add(s.substr(p+1));
+}
+
+// senza istanza (i tipi dei parametri di un metodo, valutati mentre gira il corpo della classe
+// istanziata) T si legge per nome; in un metodo e' quello della classe in cui e' scritto, trovata
+// come in inherited: il template per nome nel modulo, poi la sua istanziazione nella gerarchia
+void pcodeLoadPartipo::exec(interp& interpreter) const {
+  obj* r;
+  if (classe<0) {                                         // U di un metodo generico: il primo contesto dei parametri risalendo
+	contextObj* c=interpreter.context;
+	while (c!=nullptr && !c->trasparente()) c=c->getSuperlevel();
+	int pos=c?c->posizioneDi(parametro):-1;
+	if (pos<0) throw domain_error(theStringIntern.get(parametro)+": type parameter not found");
+	interpreter.sp++;
+	interpreter.stack.push_back(c->slot(pos));
+	return;
+  }
+  obj* i=interpreter.context->istanzaThis();
+  if (i==nullptr) r=interpreter.context->load(parametro);
+  else {
+	contextObj* m=interpreter.prg->modulo;
+	int pos=m?m->posizioneDi(classe):-1;
+	templateObj* t=pos<0?nullptr:dynamic_cast<templateObj*>(m->slot(pos));
+	if (t==nullptr) r=interpreter.context->load(parametro);   // non un template (p-code scritto a mano)
+	else {
+	  classObj* c=classeDelTemplate(static_cast<instanceObj*>(i)->classe(),t,parametro);
+	  r=c->slot(c->posizioneDi(parametro));
+	}
+  }
+  interpreter.sp++;
+  interpreter.stack.push_back(r);
 }
 
 // this in un metodo: l'istanza del frame del metodo (il compilatore emette THIS solo nei metodi)
 void pcodeThis::exec(interp& interpreter) const {
   obj* i=interpreter.context->istanzaThis();
-  if (i==nullptr) throw domain_error("this: non e' dentro un metodo");
+  if (i==nullptr) throw domain_error("this: not inside a method");
   interpreter.sp++;
   interpreter.stack.push_back(i);
 }
@@ -3181,36 +7076,235 @@ int runPcd(const string& fn){
   return r?0:1;
 }
 
-string extractModName(const string& fn){
-  string res;
+// il nome di modulo del programma principale: il nome di base del percorso senza la parte
+// dall'ultimo punto (senza punto, il nome di base intero). Nei messaggi d'errore, in
+// thismodule e come chiave della cache dei moduli.
+string nomeModulo(const string& fn){
   size_t p=fn.rfind('/');
-  if (p==string::npos)
-    res=fn;
-  else
-    res=fn.substr(p+1);
-  return res.substr(0,res.length()-4);    
+  string base=p==string::npos?fn:fn.substr(p+1);
+  size_t punto=base.rfind('.');
+  return punto==string::npos?base:base.substr(0,punto);
 }
 	
 int runModule(const string& fn){
    // setta la directory di partenza	
    theSys.currentDir = theSys.dirOfPath(fn);
    if (theSys.currentDir.empty()) theSys.currentDir = ".";
-   string modname = extractModName(fn);
-   //cout << "path:" << theSys.currentDir << " fn:" << fn << " modname:" << modname << endl;   
-   int r=theSys.execModule(modname);
+   // dal percorso derivato in main, cosi' com'e': niente ricerca per nome, quindi niente modulo
+   // nativo omonimo e niente .pcd riaggiunto
+   int r=theSys.caricaModulo(nomeModulo(fn),fn)!=nullptr;
    return r?0:1;
 }
 
+// un'esecuzione di -b e -t: esegue il programma e libera tutti i moduli caricati (principale,
+// importati, nativi), cosi' l'esecuzione successiva riparte con la cache vuota. Senza lo
+// scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
+int eseguiELibera(const string& fn){
+  int r=runModule(fn);
+  theSys.unloadModules();
+  return r;
+}
+
+// un errore a runtime non preso: una riga su stderr con modulo e riga (stdout resta al programma).
+// Lo usano main e la sessione interattiva; azzera la posizione, cosi' l'errore successivo
+// (il pezzo seguente della sessione) prende la sua
+static void riportaErrore(std::exception_ptr ep){
+  cout.flush();
+  try {
+    std::rethrow_exception(ep);
+  } catch (const eccezioneCpl& e) {
+    // un'eccezione del programma non presa: la posizione e' quella del suo error (un error
+    // rilanciato conserva la riga d'origine)
+    const erroreObj* err=e.errore.get();
+    if (!err->modulo.empty()) cerr << err->modulo << (err->riga>0?":"+to_string(err->riga):"") << ": ";
+    cerr << err->messaggio << endl;
+  } catch (const std::exception& e) {
+    cerr << thePosizioneErrore.prefisso() << e.what() << endl;
+  } catch (...) {
+    cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
+  }
+  thePosizioneErrore=posizioneErrore{};
+}
+
+// --- la sessione interattiva (change repl) ---
+// Legge lo standard input a righe e le accumula in un pezzo; dopo ogni riga il pezzo si compila
+// con `compiler --repl` (jitCompilaPezzo): 0 = completo, si esegue nel contesto del modulo e si
+// svuota; 1 = errori (gia' stampati dal compilatore), si scarta; 2 = incompleto, si legge un'altra
+// riga. I programmi dei pezzi restano fino alla fine: func e classi dichiarate in un pezzo puntano
+// al suo programma.
+static vector<pcodeProgram*> theProgrammiSessione;
+
+static bool staTerminale(){
+#ifdef _WIN32
+  return _isatty(_fileno(stdin));
+#else
+  return isatty(0);
+#endif
+}
+
+static void eseguiPezzo(moduleObj* ctx,const string& pcd,const string& dir){
+  pcodeProgram* prg=new pcodeProgram();
+  if (!prg->loadPcd(pcd)) {delete prg;return;}
+  prg->nome=ctx->getName();
+  prg->modulo=ctx;
+  theProgrammiSessione.push_back(prg);
+  string vecchia=theSys.currentDir;
+  theSys.currentDir=dir;                                  // gli import relativi al programma
+  try {
+    eseguiProgramma(ctx,prg);
+  } catch (...) {
+    riportaErrore(std::current_exception());
+  }
+  theSys.currentDir=vecchia;
+}
+
+// Ctrl-C nella sessione (change repl-uscita). Il gestore conosce la fase: in lettura alza solo
+// theInterrotto (la lettura bloccata torna con EINTR: niente SA_RESTART) e la sessione scarta il
+// pezzo; in compilazione std::system ignora SIGINT e il compilatore muore (jitCompilaPezzo: -2);
+// in esecuzione rimuove i file della sessione ed esce con 130, usando solo funzioni ammesse in un
+// gestore di segnale e percorsi preparati prima. Su Windows il gestore gira in un altro thread e
+// non interrompe la lettura: pulisce ed esce con 130 in ogni fase.
+enum faseSessione {FASE_LETTURA, FASE_COMPILAZIONE, FASE_ESECUZIONE};
+static volatile sig_atomic_t theFaseSessione=FASE_LETTURA;
+static volatile sig_atomic_t theInterrotto=0;
+static char theFileSessione[3][4096];                    // pezzo.cpl, pezzo.pcd, la directory
+
+static void ripulisciSessioneEdEsci(){
+#ifdef _WIN32
+  std::error_code ec;
+  std::filesystem::remove_all(theFileSessione[2],ec);
+#else
+  unlink(theFileSessione[0]);
+  unlink(theFileSessione[1]);
+  rmdir(theFileSessione[2]);
+#endif
+  _exit(130);
+}
+
+static void gestoreInterruzione(int){
+#ifdef _WIN32
+  ripulisciSessioneEdEsci();
+#else
+  if (theFaseSessione==FASE_ESECUZIONE) ripulisciSessioneEdEsci();
+  theInterrotto=1;
+#endif
+}
+
+static int sessione(moduleObj* ctx,const std::filesystem::path& compilatore,const string& dir){
+  namespace fs=std::filesystem;
+  std::error_code ec;
+  fs::path tmp=fs::temp_directory_path(ec)/("cpl2-repl-"+to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(tmp,ec);
+  if (ec) {
+    cerr << "cannot create the scratch directory: " << tmp.string() << endl;
+    return 1;
+  }
+  fs::path cpl=tmp/"pezzo.cpl", pcd=tmp/"pezzo.pcd";
+  auto scrivi=[&](const string& testo){
+    std::ofstream f(cpl,std::ios::binary|std::ios::trunc);
+    f << testo;
+  };
+  snprintf(theFileSessione[0],sizeof(theFileSessione[0]),"%s",cpl.string().c_str());
+  snprintf(theFileSessione[1],sizeof(theFileSessione[1]),"%s",pcd.string().c_str());
+  snprintf(theFileSessione[2],sizeof(theFileSessione[2]),"%s",tmp.string().c_str());
+  theFaseSessione=FASE_LETTURA;
+  theInterrotto=0;
+#ifdef _WIN32
+  auto vecchioGestore=signal(SIGINT,gestoreInterruzione);
+#else
+  struct sigaction nuovo{},vecchio{};
+  nuovo.sa_handler=gestoreInterruzione;
+  sigemptyset(&nuovo.sa_mask);
+  nuovo.sa_flags=0;                                      // niente SA_RESTART: la lettura si interrompe
+  sigaction(SIGINT,&nuovo,&vecchio);
+#endif
+  bool tty=staTerminale();
+  if (tty) {
+#ifdef _WIN32
+    cerr << "cpl2 interactive session: type :quit or Ctrl-Z to exit" << endl;
+#else
+    cerr << "cpl2 interactive session: type :quit or Ctrl-D to exit" << endl;
+#endif
+  }
+  string pezzo,riga;
+  auto scarta=[&](){                                     // Ctrl-C: via il pezzo, di nuovo il prompt
+    pezzo.clear();
+    theInterrotto=0;
+    if (tty) {cout << endl;cout.flush();}
+  };
+  while (true) {
+    if (tty) {cout << (pezzo.empty()?"cpl2> ":"...> ");cout.flush();}
+    theFaseSessione=FASE_LETTURA;
+    if (!std::getline(std::cin,riga)) {
+      if (theInterrotto) {                               // una lettura interrotta, non la fine
+        std::cin.clear();
+        clearerr(stdin);
+        scarta();
+        continue;
+      }
+      break;
+    }
+    if (theInterrotto) {scarta();continue;}
+    if (pezzo.empty()) {
+      size_t a=riga.find_first_not_of(" \t\r");
+      if (a==string::npos) continue;
+      if (riga[a]==':') {                                // un comando della sessione, non cpl2
+        size_t b=riga.find_last_not_of(" \t\r");
+        string comando=riga.substr(a,b-a+1);
+        if (comando==":quit") break;
+        cerr << "unknown session command: " << comando << endl;
+        continue;
+      }
+    }
+    pezzo+=riga+"\n";
+    scrivi(pezzo);
+    theFaseSessione=FASE_COMPILAZIONE;
+    int r=jitCompilaPezzo(compilatore,cpl,pcd);
+    if (r==-2 || theInterrotto) {scarta();continue;}     // compilatore interrotto da Ctrl-C
+    if (r==2) continue;                                  // incompleto: un'altra riga
+    pezzo.clear();
+    if (r==0) {
+      theFaseSessione=FASE_ESECUZIONE;
+      eseguiPezzo(ctx,pcd.string(),dir);
+    }
+    else if (r<0) cerr << "cannot run the compiler: " << compilatore.string() << endl;
+  }
+  theFaseSessione=FASE_COMPILAZIONE;
+  if (!pezzo.empty()) {                                  // incompleto alla fine: il suo errore
+    scrivi(pezzo);
+    jitCompilaPezzo(compilatore,cpl,pcd,false);
+  }
+  if (tty) cout << endl;
+#ifdef _WIN32
+  signal(SIGINT,vecchioGestore);
+#else
+  sigaction(SIGINT,&vecchio,nullptr);
+#endif
+  fs::remove_all(tmp,ec);
+  return 0;
+}
+
+// alla fine della sessione: i programmi dei pezzi, come moduleObj::release fa con il suo
+static void rilasciaProgrammiSessione(){
+  for (pcodeProgram* p:theProgrammiSessione) {p->release();delete p;}
+  theProgrammiSessione.clear();
+}
+
 int benchPcd(const string& fn){
-  ankerl::nanobench::Bench().run("esegue "+fn, [&] {
-	runModule(fn);
-	theSys.unloadModules();
+  // il file si carica una volta prima della misura, senza eseguirlo: se non e' caricabile la
+  // diagnostica esce una volta sola, nessuna tabella e codice 1
+  {
+    pcodeProgram prova;
+    if (!prova.loadPcd(fn)) return 1;
+  }
+  ankerl::nanobench::Bench().run("run "+fn, [&] {
+	eseguiELibera(fn);
   });
   return 0;
 }
 
 int bench_cc(){
-  ankerl::nanobench::Bench().run("conta fino a 10000000 in cc", [&] {
+  ankerl::nanobench::Bench().run("count to 10000000 in cc", [&] {
 	test_cc();
   });
   return 0;
@@ -3222,36 +7316,52 @@ void releaseSysObjs(){
   // 
   theNil=nullptr;
   theTrue=nullptr;
+  for(auto& p:theInteriPiccoli) p=nullptr;     // la tabella degli interi piccoli (nuovoInt non si usa piu')
   theFalse=nullptr;
   theIntType=nullptr;
   theStrType=nullptr;
+  theTipoNomi=nullptr;
   theBoolType=nullptr;
   theFloatType=nullptr;
+  theDateType=nullptr;
+  theDateTimeType=nullptr;
+  theClockTimeType=nullptr;
+  theFileType=nullptr;
+  theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
+  theArrayAperto=nullptr;
+  theDictAperto=nullptr;
+  theTuplaValore=nullptr;
   theUninit=nullptr;
   thePilaProcVars.liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
   thePilaFuncVars.liberaTutti();
   thePilaMethVars.liberaTutti();
   thePilaMethFuncVars.liberaTutti();
   theBuiltIn=nullptr;
+  rilasciaMetodiNativi();                                // i metodi built-in creati (NATIVE_METHODS)
   //
   c_1=nullptr;
   c_2=nullptr;
 }
 
-void test_cc_translation(){
+// la sequenza di -t: 1 se almeno un p-code non si e' potuto caricare (la sequenza continua,
+// le prove C++ non dipendono dai file), altrimenti 0. Un errore runtime esce come eccezione e
+// ferma la sequenza: lo riporta main, come per un'esecuzione normale.
+int test_cc_translation(){
+  int r=0;
   //test("primo.pcd");
   //bench("primo.pcd");
   //test("terzo.pcd");
-  runModule("cnt10000000.pcd");
-  benchPcd("cnt10000000.pcd");
-  test_cc();
+  //r|=eseguiELibera("cnt10000000.pcd");
+  r|=benchPcd("cnt10000000.pcd");
+  //test_cc();
   bench_cc();
-  runModule("fib.pcd");
-  benchPcd("fib.pcd");
-  test_fib_cc();
+  //r|=eseguiELibera("fib.pcd");
+  r|=benchPcd("fib.pcd");
+  //test_fib_cc();
   bench_fib_cc();
+  return r;
 }
 
 // D7: l'opzione di misura si scrive con due grafie, `--bench` e `-b`: il nome
@@ -3265,13 +7375,16 @@ void test_cc_translation(){
 static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
-#define N_OPT 5
+static int interattivoOpzione=0;
+#define N_OPT 7
 static const cliOpzione tabOpzioni[N_OPT]={
-  {"bench",'b',NULL,"misura il file invece di eseguirlo una volta",CLI_OPZIONE,&benchOpzione},
-  {"help",'h',NULL,"stampa queste istruzioni d'uso",CLI_OPZIONE,&helpOpzione},
-  {"test",'t',NULL,"esegue i test standard",CLI_OPZIONE,&testOpzione},
-  {"gc",'g',NULL,"stampa il report del garbage collector",CLI_OPZIONE,&gcOpzione},
-  {"typecheck",'c',NULL,"accende il check di tipo nelle assegnazioni",CLI_OPZIONE,&tipocheckOpzione}
+  {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
+  {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
+  {"test",'t',NULL,"run the standard tests",CLI_OPZIONE,&testOpzione},
+  {"gc",'g',NULL,"print the garbage collector report",CLI_OPZIONE,&gcOpzione},
+  {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
+  {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
+  {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -3282,10 +7395,10 @@ static const cliOpzione tabOpzioni[N_OPT]={
 // (codice 0). Per questo `uso()` riceve il FILE* su cui scrivere e non sceglie da
 // se', e `cliOpzioni()` riceve lo stesso puntatore.
 static void uso(FILE* out){
-  fprintf(out,"uso: interpreter [opzioni] <file.pcd>\n");
+  fprintf(out,"usage: interpreter [options] <file.pcd>\n");
   cliOpzioni(tabOpzioni,N_OPT,out);
-  fprintf(out,"  un nome senza estensione viene completato con .pcd\n");
-  fprintf(out,"  dopo -- ogni argomento e' un percorso\n");
+  fprintf(out,"  a name without extension gets .pcd appended\n");
+  fprintf(out,"  after -- every argument is a path\n");
 }
 
 // D1: tre controlli in sequenza, e non uno. Prima gli errori della scansione (opzione
@@ -3311,22 +7424,14 @@ int main(int argc, char** argv){
   testOpzione=0;
   gcOpzione=0;
   tipocheckOpzione=0;
+  jitOpzione=0;
+  interattivoOpzione=0;
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
-    switch (sc.errore) {
-      case CLI_ERRORE_VALORE:
-        cerr << "l'opzione " << sc.erroreNome << " richiede un valore" << endl;
-        break;
-      case CLI_ERRORE_NONVALORE:
-        cerr << "l'opzione " << sc.erroreNome << " non accetta un valore: " << sc.erroreValore << endl;
-        break;
-      case CLI_ERRORE_SCONOSCIUTA:
-        cerr << "opzione sconosciuta: " << sc.erroreNome << endl;
-        break;
-      default:
-        break;
-    }
+    char msg[600];
+    cliMessaggioErrore(&sc,msg,sizeof(msg)); // il testo e' in cli.c, uguale per tutti i programmi
+    cerr << msg << endl;
     uso(stderr);
     return 1;
   }
@@ -3336,27 +7441,67 @@ int main(int argc, char** argv){
   if (helpOpzione) {
     uso(stdout);
     return 0;
-  } else if (testOpzione==1){
-	test_cc_translation();
-  } else if (nPercorsi!=1) {
+  } else if (interattivoOpzione && benchOpzione) {
+    cerr << "-i and -b cannot be combined" << endl;
     uso(stderr);
     return 1;
+  } else if (!testOpzione && !(interattivoOpzione?nPercorsi<=1:nPercorsi==1)) {
+    uso(stderr);
+    return 1;
+  } else if (interattivoOpzione && !testOpzione) {
+    // la sessione: il compilatore si cerca prima di eseguire qualsiasi cosa
+    std::filesystem::path comp=jitCompilatore(argv[0]);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(comp,ec)) {
+      cerr << "jit: compiler not found: " << comp.string() << endl;
+      return 1;
+    }
+    if (jitOpzione) theJitCompilatore=comp;
+    moduleObj* ctx=nullptr;
+    string dir=".";
+    if (nPercorsi==1) {
+      // il programma come senza -i; dopo un errore a runtime il modulo e' gia' in cache
+      string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
+      try {
+        rc=runModule(percorso);
+      } catch (...) {
+        riportaErrore(std::current_exception());
+        rc=0;
+      }
+      auto it=theSys.modules.find(nomeModulo(percorso));
+      if (rc!=0 || it==theSys.modules.end()) rc=1;      // non caricato: niente sessione
+      else {
+        ctx=it->second;
+        dir=theSys.dirOfPath(percorso);
+        if (dir.empty()) dir=".";
+      }
+    } else {
+      ctx=new moduleObj("stdin",nullptr);
+      ctx->lock();
+      theSys.modules["stdin"]=ctx;
+    }
+    if (ctx!=nullptr) rc=sessione(ctx,comp,dir);
   } else {
     // D2: la derivazione resta qui, una volta sola, cosi' la tabella del bench mostra
     // il percorso realmente caricato e non quello digitato.
     // un errore a runtime: una riga su stderr con modulo e riga, exit 1 (stdout resta al programma)
+    // --jit: fib.cpl vale fib.pcd e il compilatore e' quello accanto all'interprete; con la misura
+    // il programma principale si prepara prima, cosi' la compilazione non entra nella misura
     try {
-      if (!benchOpzione)
-        rc=runModule(pcodePathFor(percorsi[0]));
-      else 
-        rc=benchPcd(pcodePathFor(percorsi[0]));
-    } catch (const std::exception& e) {
-      cout.flush();
-      cerr << thePosizioneErrore.prefisso() << e.what() << endl;
-      rc=1;
+      if (testOpzione) {
+        rc=test_cc_translation();                       // -t: non guarda i percorsi
+      } else {
+        string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
+        if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
+        if (!benchOpzione)
+          rc=runModule(percorso);
+        else if (!jitControlla(percorso))
+          rc=1;
+        else
+          rc=benchPcd(percorso);
+      }
     } catch (...) {
-      cout.flush();
-      cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
+      riportaErrore(std::current_exception());
       rc=1;
     }
   }
@@ -3367,6 +7512,7 @@ int main(int argc, char** argv){
     //stdGC().collect(0);
     //stdGC().stats();
   }
+  rilasciaProgrammiSessione();
   releaseSysObjs();
   stdGC().collectFull();
   if (gcOpzione || stdGC().size()){

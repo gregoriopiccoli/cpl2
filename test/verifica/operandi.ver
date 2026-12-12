@@ -1,0 +1,14 @@
+operandi:9: operand refuted
+  counterexample: x = nil
+operandi:9: overflow refuted
+  counterexample: x = 9223372036854775807
+operandi:9: type of result proved
+operandi:13: operand proved
+operandi:14: operand proved
+operandi:14: overflow proved
+operandi:14: type of result proved
+operandi:28: operand refuted
+  counterexample: x = 0, b = false
+operandi:33: operand refuted
+  counterexample: b = nil
+verify: 5 proved, 4 refuted, 0 not proved

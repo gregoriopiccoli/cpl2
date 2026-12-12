@@ -1,0 +1,6 @@
+switch_type:8: operand proved
+switch_type:8: overflow proved
+switch_type:8: type of result proved
+switch_type:28: operand proved
+switch_type:28: type of result proved
+verify: 5 proved, 0 refuted, 0 not proved

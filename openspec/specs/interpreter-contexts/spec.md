@@ -12,11 +12,8 @@ che ogni nome abbia una posizione stabile su cui i futuri accessi posizionali po
 Un contenitore SHALL assegnare a ogni nome che vi entra (dichiarazione, parametro, simbolo
 creato da IMPORT, nome ereditato in una classe) una
 posizione intera, in ordine di ingresso a partire da 0. Le posizioni SHALL crescere solo in
-coda e un nome SHALL mantenere la sua posizione per tutta la vita del contenitore.
-Fa eccezione il frame di una chiamata di func, proc o metodo: le sue posizioni SHALL essere
-quelle del layout della funzione, cioe' i parametri nell'ordine della firma seguiti dai nomi
-dei `var` del corpo nell'ordine del testo, indipendentemente dall'ordine di esecuzione.
-Fa eccezione anche l'istanza di una classe: le sue posizioni SHALL essere quelle della classe.
+coda e un nome SHALL mantenere la sua posizione per tutta la vita del contenitore, salvo le
+eccezioni del frame di una chiamata e dell'istanza di una classe.
 
 #### Scenario: posizioni in ordine di dichiarazione
 - **WHEN** un frame dichiara nell'ordine `a`, `b`, `c`
@@ -30,6 +27,32 @@ Fa eccezione anche l'istanza di una classe: le sue posizioni SHALL essere quelle
 - **WHEN** `proc p(bool b)` contiene `if b` / `var int x := 1` / `end` e poi `var int y := 2`, ed e' chiamata con `false`
 - **THEN** nel frame `y` ha posizione 2 (quella del testo) e la sua lettura compilata come `LOAD_LOCAL y 2` usa direttamente lo slot
 
+### Requirement: Il frame di una chiamata usa il layout della funzione
+Nel frame di una chiamata di func, proc o metodo le posizioni SHALL essere quelle del layout
+della funzione: i parametri nell'ordine della firma, seguiti dai nomi dei `var` del corpo
+nell'ordine del testo, indipendentemente dall'ordine di esecuzione.
+
+#### Scenario: parametri prima dei var del corpo
+- **WHEN** `func int f(int a, int b)` dichiara nel corpo `var int s := a+b` ed e' chiamata
+- **THEN** nel frame `a`, `b` e `s` hanno posizione 0, 1 e 2, e la lettura di `s` compilata come `LOAD_LOCAL s 2` usa direttamente lo slot
+
+#### Scenario: ordine del testo, non dell'esecuzione
+- **WHEN** `proc p(bool b)` contiene `var int x := 1` dentro un `if b` e poi `var int y := 2`, ed e' chiamata con `true`
+- **THEN** nel frame `x` ha posizione 1 e `y` posizione 2, come quando e' chiamata con `false`
+
+### Requirement: Un'istanza usa le posizioni della sua classe
+Le posizioni di un'istanza SHALL essere quelle della sua classe: i membri propri nell'ordine del
+corpo, poi quelli ereditati, uguali per tutte le istanze della classe e indipendenti dall'ordine
+in cui i membri vengono usati.
+
+#### Scenario: stampa nell'ordine della classe
+- **WHEN** `class P` dichiara `var int x := 1`, `var str nome := "a"` e `var int z := 3`, il programma crea `var P p := P()`, legge `p.z`, poi `p.x`, assegna `p.nome := "b"` e stampa `? p.x, p.nome, p.z`
+- **THEN** stampa `1b3`
+
+#### Scenario: stesse posizioni in ogni istanza
+- **WHEN** due istanze della stessa classe usano i membri in ordine diverso
+- **THEN** ogni membro ha la stessa posizione in entrambe
+
 ### Requirement: Valore e tipo dichiarato sono associati alla stessa posizione
 Per ogni posizione il contenitore SHALL conservare il valore corrente e il tipo dichiarato
 del nome. Leggere, assegnare e controllare il tipo per nome o per posizione SHALL dare lo
@@ -37,24 +60,29 @@ stesso risultato.
 
 #### Scenario: assegnamento con check di tipo invariato
 - **WHEN** con `--typecheck` si esegue `var int i := 1` e poi `i := "a"`
-- **THEN** l'assegnamento e' rifiutato con lo stesso messaggio di oggi (`i: il valore a non e' compatibile con il tipo int`)
+- **THEN** l'assegnamento e' rifiutato con lo stesso messaggio di oggi (`i: value a is not compatible with type int`)
 
 #### Scenario: promozione int -> float invariata
 - **WHEN** si esegue `var float f := 1` e poi `? f`
 - **THEN** viene stampato `1.0`, con e senza `--typecheck`
 
-### Requirement: Dichiarare due volte lo stesso nome nello stesso contenitore e' un errore
-Un contenitore SHALL rifiutare la dichiarazione di un nome gia' presente al suo livello,
-come oggi, senza assegnargli una seconda posizione. Un nome uguale in un contenitore
-esterno (superlevel) NON SHALL impedire la dichiarazione.
+### Requirement: Un nome gia' presente nello stesso contenitore non si dichiara di nuovo
+Un contenitore SHALL rifiutare la dichiarazione di un nome gia' presente al suo livello, con
+`var` o con il simbolo creato da `import`, con l'errore `name already in context` e senza
+assegnargli una seconda posizione. Un nome uguale in un contenitore esterno (superlevel) NON
+SHALL impedire la dichiarazione.
 
 #### Scenario: ridichiarazione nello stesso livello
 - **WHEN** un frame esegue `var int a` due volte
 - **THEN** l'esecuzione fallisce con `name already in context`
 
-#### Scenario: import di un nome gia' presente (first-wins)
+#### Scenario: import di un nome gia' presente
 - **WHEN** un modulo che ha gia' un simbolo `q1` esegue `import q1`
-- **THEN** il simbolo esistente resta invariato e alla stessa posizione
+- **THEN** l'esecuzione fallisce con `name already in context`
+
+#### Scenario: un nome del superlevel non impedisce la dichiarazione
+- **WHEN** un frame di una func dichiara `var int x` e il modulo ha gia' un `x`
+- **THEN** la dichiarazione riesce e il frame ha il suo `x`
 
 ### Requirement: Ricerca e assegnamento per nome mantengono la catena attuale
 Un nome non presente in un contenitore SHALL essere cercato e assegnato lungo la stessa
@@ -70,18 +98,27 @@ errori per i nomi non trovati.
 - **THEN** viene stampato `<nome> name not found` e l'esecuzione fallisce, come oggi
 
 ### Requirement: Il contenuto di un contenitore si stampa in ordine di posizione
-La rappresentazione stampabile di un contenitore che elenca i suoi nomi (container
-generico, istanza) SHALL elencarli in ordine di posizione, e non nell'ordine interno di una
-tabella hash. Per un'istanza i campi sono quelli gia' materializzati, nell'ordine delle
-posizioni della classe, indipendentemente dall'ordine in cui sono stati letti o assegnati.
+La rappresentazione stampabile di un contenitore che elenca i suoi nomi (il container
+generico) SHALL elencarli in ordine di posizione, e non nell'ordine interno di una tabella hash.
+Un'istanza SHALL NOT elencare i suoi membri: si stampa `<instance of <modulo>.<Classe>>`, con la
+classe qualificata dal modulo che la dichiara, qualunque membro sia stato letto, assegnato o
+inizializzato.
 
 #### Scenario: stampa di un'istanza
-- **WHEN** di un'istanza di `class P` (campi `x`, `nome`, `z`) si leggono `p.z` e poi `p.x`, e si esegue `? p`
-- **THEN** viene stampato `<instance of <modulo>.P> (,int x (1),int z (3))`, sempre in quest'ordine
+- **WHEN** di un'istanza di `class P` del modulo `m` (campi `x`, `nome`, `z`) si leggono `p.z` e poi `p.x`, e si esegue `? p`
+- **THEN** viene stampato `<instance of m.P>`
+
+#### Scenario: stampa di un'istanza appena creata
+- **WHEN** il modulo `m` esegue `? P()`
+- **THEN** viene stampato `<instance of m.P>`, la stessa riga di un'istanza di cui sono stati usati i membri
 
 #### Scenario: stampa di un'istanza di una classe derivata
-- **WHEN** `class D(A)` dichiara `var int y` e `func int f()`, `A` dichiara `var int x`, `var str s` e `func int f()`, e di un'istanza di `D` si chiamano `d.f()` (che legge `y`), poi si leggono `d.s`, si assegna `d.x` e si esegue `? d`
-- **THEN** i membri compaiono nell'ordine `y`, `f`, `x`, `s`: prima i propri nell'ordine del corpo, poi gli ereditati nell'ordine della base
+- **WHEN** `class D(A)` e' dichiarata nel modulo `m`, e di un'istanza di `D` si chiamano metodi, si leggono e si assegnano campi propri ed ereditati, e si esegue `? d`
+- **THEN** viene stampato `<instance of m.D>`
+
+#### Scenario: istanza in un messaggio d'errore
+- **WHEN** nel modulo `m`, con `--typecheck`, si assegna un'istanza di `A` con il campo `a` gia' letto a una variabile dichiarata `D`, con `D` classe non legata ad `A`
+- **THEN** il messaggio e' `<nome>: value <instance of m.A> is not compatible with type <class m.D>`, senza la lista dei campi
 
 ### Requirement: I frame riciclati ripartono vuoti
 Un frame di proc/func/metodo restituito al riciclatore SHALL ripartire senza nomi dichiarati,

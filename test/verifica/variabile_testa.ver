@@ -1,0 +1,6 @@
+variabile_testa:8: assert proved
+variabile_testa:9: overflow not proved
+  possible counterexample: a = nil
+variabile_testa:16: assert not proved
+  possible counterexample: a = nil
+verify: 1 proved, 0 refuted, 2 not proved

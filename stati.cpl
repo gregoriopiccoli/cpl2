@@ -1,0 +1,425 @@
+enum FStatus Opened,Closed
+enum FMode R,W,RW
+
+class File
+  
+  var FStatus status:=FStatus.Closed
+  //
+  with status=FStatus.Closed
+    //
+    func bool open(str! fn); end
+    //        ----
+  end
+  with status=FStatus.Opened
+    // 
+    var FMode mode
+    func int  tell(); end
+    func bool eof(); end
+    //
+    with mode=FMode.R or mode=FMode.RW 
+      //
+      func str! read(); end
+      //        ----
+    end  
+    with mode=FMode.W or mode=FMode.RW 
+      //
+      func bool write(str! s); end
+      //        -----
+    end  
+  end
+end
+  
+
+  
+/* ==========================================================================================
+
+   STATI DEGLI OGGETTI (TYPESTATE): CRITICA DELL'ESEMPIO QUI SOPRA
+
+   Tutto e' dentro commenti: e' sintassi proposta, non ancora nella grammatica.
+   Raccolto dalla discussione del 2026-12-12. Collegato a typedhole.cpl (sezioni 2 "stati
+   nelle classi", 3 "redef", 8 "questioni aperte"), che contiene gia' molte delle risposte:
+   qui sotto le richiamo invece di ripeterle.
+
+   Indice
+     0. principio: lo stato fa parte del tipo
+     1. cosa fanno gli altri linguaggi
+     2. cosa c'e' oggi in cpl2
+     3. le due idee confrontate: classi separate + redef / tipo qualificato File:Stato
+     4. cosa funziona bene nell'esempio
+     5. problemi dell'esempio, dal piu' grave
+     6. una revisione possibile
+     7. cosa serve a verify
+     8. questioni aperte
+
+   ========================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------
+   0. PRINCIPIO: LO STATO FA PARTE DEL TIPO
+
+   cpl2 e' sempre tipizzato. Interprete e verify conoscono i tipi e ci ragionano: quello
+   che verify dimostra non costa nulla, quello che non dimostra diventa un controllo a
+   runtime, spegnibile per efficienza quando test e verifiche danno abbastanza fiducia
+   (oggi -c accende i check: va invertito, change separata).
+
+   Lo stato di un oggetto e' quindi un sottotipo come gli altri:
+
+     File:Opened <= File          (un File aperto e' un File)
+
+   e il controllo dello stato alla chiamata di un metodo e' un check come quello di
+   int! o di un with: dimostrato -> sparisce, non so -> controllo a runtime.
+
+   Il punto difficile non e' dichiarare la macchina a stati, e' l'ALIASING:
+
+     var File f := File()
+     var any  g := f            -- alias
+     g.Open("a.txt")            -- lo stato cambia passando da g...
+     f.Read()                   -- ...cosa sa il checker su f?
+
+   (stesso problema di typedhole.cpl 3.9: il sottotipo e' della VARIABILE, lo stato e'
+   dell'OGGETTO)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. COSA FANNO GLI ALTRI LINGUAGGI
+
+   Nome tecnico: typestate (Strom e Yemini, 1986).
+
+   Rust (pattern typestate)   File<Closed>, File<Open>; open(self) -> File<Open> consuma il
+                              valore vecchio. Alias impossibile per ownership. Statico.
+   Plaid (CMU)                gli stati sono classi, this <- Open cambia la classe; ogni stato
+                              ha campi propri. Permessi unique/shared/immutable. Statico.
+   Obsidian (CMU)             state Open { ... } nel contratto, File@Open >> Closed nei
+                              parametri. Riferimenti Owned/Unowned.
+   Vault/Fugue (Microsoft)    chiavi lineari sulle API.
+   Mungo (Java)               protocollo in un file separato.
+   Eiffel, Dafny, SPARK       nessun costrutto: require is_open / ensure not is_open;
+                              Eiffel controlla a runtime, Dafny dimostra.
+   TypeScript, Kotlin         narrowing (asserts this is OpenFile, smart cast dopo un if);
+                              non sound in presenza di alias.
+   Python, Smalltalk          obj.__class__ = X, become: ; solo dinamico.
+
+   Due famiglie:
+   - lo stato nel TIPO (Rust, Plaid, Obsidian): potente, ma vuole l'ownership
+   - lo stato come proprieta' su cui ragionano i CONTRATTI (Eiffel, Dafny): non tocca il
+     sistema dei tipi e affida la prova a un prover
+
+   cpl2 puo' stare in mezzo: stati con nome come sottotipi (prima famiglia), ma una
+   transizione e' una coppia pre/post sullo stato (seconda famiglia), che verify sa gia'
+   trattare. Con un alias lo stato diventa "non so" -> check a runtime: sound, meno potente
+   dell'ownership.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. COSA C'E' OGGI IN CPL2
+
+   - la grammatica ha gia' "classcmd ::= WITH expr EOL classcmd_list END EOL" (cpl2.gram:129)
+     ma senza azione: il file qui sopra compila, il with emette la condizione (LOAD status,
+     LOAD FStatus, LOADX Closed, EQ) e poi i membri come se non ci fosse, lasciando un bool
+     sullo stack del corpo della classe. La sintassi era prevista, la semantica e' da fare.
+   - tipi with: "type File with this.status=FStatus.Opened opened_file" funziona gia', ma
+     il predicato e' controllato solo all'ASSEGNAMENTO. Un oggetto che cambia stato dopo
+     rende falso il tipo dichiarato della variabile: i tipi raffinati presuppongono valori
+     immutabili, il typestate esiste proprio perche' gli oggetti non lo sono.
+   - pre/post/old nei metodi, e verify che usa pre come obbligazione alla chiamata e post
+     come ipotesi dopo. Ma verify oggi tratta le istanze come opache (LOADX, CALL di metodo
+     -> path approssimato) e risolve solo le chiamate a func/proc del modulo.
+   - switch type e is: la forma giusta per restringere lo stato (case File:Opened).
+   - layout delle istanze: posizioni fisse per classe (prima i membri propri, poi gli
+     ereditati) e inline cache di LOADX/STOREX. Cambiare la classe di un oggetto a runtime
+     (Plaid, become:) significherebbe rimappare i campi; uno stato che e' solo un campo
+     enum no.
+   - eccezioni: se un metodo di transizione solleva, lo stato puo' restare quello di
+     partenza senza meccanismi nuovi.
+   - il modulo nativo file: File con Open/Close/Read/Eof, controlli di stato scritti a mano
+     ("Read: the file is not open for reading"). Primo banco di prova naturale.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. LE DUE IDEE CONFRONTATE
+
+   3.1 classi separate e redef (cambio della classe dell'oggetto)
+
+   class File
+     var str nome
+   end
+   class ClosedFile(File)
+     proc Open(str n)
+       nome := n
+       redef OpenedFile           -- this cambia classe
+     end
+   end
+   class OpenedFile(File)
+     var int handle               -- esiste solo da aperto
+     func str Read() ... end
+     proc Close()
+       redef ClosedFile
+     end
+   end
+
+   var ClosedFile f := ClosedFile()
+   f.Open("a.txt")
+   ? f.Read()      -- ??? f e' dichiarata ClosedFile, l'oggetto ora e' un OpenedFile
+
+   Si rompe sull'ultima riga: redef cambia la classe dell'OGGETTO, la VARIABILE resta
+   dichiarata ClosedFile. Le uscite riportano tutte all'idea 3.2:
+   - dichiarare var File f e restringere con switch type/is prima di ogni uso (pesante)
+   - Open dichiara il suo effetto (proc Open(...) redef OpenedFile): e' una transizione
+   - verso quali classi si puo' fare redef? libero -> verify non ragiona; elenco chiuso ->
+     e' la lista degli stati
+   Pro: campi e metodi propri per stato, Read su ClosedFile non esiste, Close con un corpo
+   diverso per stato senza if.
+   Contro nell'interprete: il layout mette prima i membri propri, quindi nome sta in
+   posizione 0 in ClosedFile e 1 in OpenedFile; redef dovrebbe rimappare per nome sullo
+   stesso oggetto (gli alias devono vedere il cambio), e la inline cache mancherebbe dopo
+   ogni transizione.
+
+   NB: in typedhole.cpl "redef" ha un altro significato (cambio del sottotipo dichiarato
+   di una VARIABILE, sezione 3): li' il problema della variabile e' risolto proprio da
+   redef. Se si sceglie 3.2, il nome redef resta libero per quell'uso.
+
+   3.2 tipo qualificato File:Stato ed elenco degli stati
+
+   class File
+     states Closed, Opened initial Closed
+     ...
+     proc Open(str n)   Closed -> Opened
+     func str Read()    in Opened
+     proc Close()       Opened -> Closed
+   end
+
+   proc copia(File:Opened src, File:Opened dst)     -- lo stato nel parametro = un pre
+   ...
+   switch type f
+     case File:Opened
+       f.Close()
+     case File:Closed
+       ? "gia' chiuso"
+   end
+
+   Confronto:
+                              3.1 redef                  3.2 File:Stato
+     elenco chiuso stati      da aggiungere              per costruzione
+     switch type esaustivo    difficile                  naturale
+     layout istanze           rimappato a ogni redef     invariato
+     contratti e verify       redef -> transizione       transizione = pre/post
+     campi per stato          si'                        (si' con i with: sezione 4)
+     corpo diverso per stato  si', polimorfismo          switch type this nel corpo
+     sottotipo                OpenedFile <= File         File:Opened <= File
+
+   Scelta consigliata: 3.2. L'esempio con i with (e typedhole.cpl 2) e' una 3.2 piu'
+   generale: gli stati sono predicati sui campi, e la lista finita e' il caso con un enum.
+
+   3.3 sintassi del separatore
+   ":" e' gia' usato in assert c : msg, nei dict k:v, nella comprehension parallela
+   v:w in A : B, nei quantificatori all ... : p. Nelle posizioni di tipo (var, parametri)
+   va bene; dentro un'espressione ({"a": x is File:Opened}, assert (f is File:Opened) : "m")
+   le parentesi risolvono, ma lemon va verificato.
+   Alternativa: File.Opened, gli stati come membri della classe come gli enum di classe
+   (C.colore.rosso): ereditati, file.File.Opened e LOADX gia' funzionano, nessuna
+   grammatica nuova. Svantaggio: si legge come un accesso a membro, non come un tipo
+   raffinato. typedhole.cpl 2 usava invece un alias: type File with Opened opened_file.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. COSA FUNZIONA BENE NELL'ESEMPIO
+
+   - lo stato e' un campo normale (un enum): nessun concetto nuovo a runtime, e un dominio
+     finito e' l'ideale per un solver SMT
+   - i with annidati danno stati gerarchici e prodotti di stati: Opened x {R, W, RW}.
+     Risolve le transizioni che dipendono dagli argomenti (il modo di apertura e' un
+     secondo asse di stato)
+   - campi per stato: var FMode mode dentro with status=Opened recupera il vantaggio
+     principale di 3.1 senza cambiare layout (lo slot c'e' sempre, e' l'accesso a essere
+     protetto). typedhole.cpl 2 lo prevede gia' ("with vale anche per i campi")
+   - le guardie sono predicati, stessa famiglia dei tipi with: gli stati finiti sono il caso
+     semplice, il meccanismo resta generale (with handle > 0)
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. PROBLEMI DELL'ESEMPIO, DAL PIU' GRAVE
+
+   5.1 non ci sono transizioni
+   L'esempio dice in quale stato si puo' chiamare un metodo, non dove si arriva. open non
+   dice che porta in Opened ne' quale mode imposta (e non ha un parametro per il modo);
+   manca close: aperto, il file non torna piu' Closed. Senza transizioni verify non segue
+   lo stato tra due chiamate e ogni read dopo un open resta "non so".
+   typedhole.cpl 2 ha gia' la risposta: "-> Opened" dichiarato sul metodo, verificato sul
+   corpo; un metodo senza freccia lascia lo stato invariato.
+   Lettura come contratto: "S -> T" equivale a pre (this is File:S) + post (this is File:T),
+   quindi verify lo tratta con la macchina che ha gia'. I casi che la freccia non esprime
+   si scrivono come post espliciti:
+
+     proc Open(str n, FMode m)   Closed -> Opened
+       post mode = m
+
+   5.2 open restituisce bool: lo stato dipende dal risultato
+   Gia' aperta in typedhole.cpl 8.4. Decisione presa in purefunctions.cpl 1: niente
+   Command-Query Separation, open() puo' dire se il file e' stato aperto. Allora va
+   dichiarato:
+
+     func bool open(str! fn, FMode m)
+       post result implies status = FStatus.Opened
+       post not result implies status = FStatus.Closed
+
+   oppure in forma compatta "-> Opened when result, Closed otherwise" (typedhole.cpl 8.4).
+   verify restringe lo stato dentro "if f.open(...)".
+   Alternativa: open solleva se fallisce, lo stato resta Closed, transizione
+   incondizionata, codice del chiamante piu' lineare. Le due forme possono convivere
+   (Open che solleva, TryOpen che restituisce bool).
+
+   5.3 status e' assegnabile da fuori
+   f.status := FStatus.Opened aggira tutto. Lo stato deve essere scrivibile solo dai
+   metodi della classe; oggi cpl2 non ha nulla del genere (local non e' implementato).
+   Possibilita':
+   - regola implicita: un campo letto da una guardia with/state della classe e'
+     scrivibile solo da this
+   - modificatore esplicito: readonly var FStatus status (leggibile da fuori, scrivibile
+     solo dai metodi)
+   Vale anche per mode e per ogni campo che compare in un predicato di stato.
+
+   5.4 cosa vuol dire un campo dentro una guardia quando la guardia e' falsa
+   - leggere f.mode con il file chiuso: errore (la guardia e' un pre della lettura) o il
+     valore vecchio?
+   - l'inizializzatore (var FMode mode := ...): gira alla costruzione anche se lo stato
+     iniziale e' Closed, o alla transizione verso Opened?
+   - chi garantisce che mode sia valido entrando in Opened? Serve un obbligo: "ogni
+     transizione verso Opened assegna mode", controllato da verify (o all'uscita del
+     metodo a runtime).
+   Nota: typedhole.cpl 2 tiene mode FUORI dal with (sempre valido, default R) e mette
+   dentro solo position; e' piu' semplice.
+
+   5.5 gli stati non hanno nome come tipi
+   Per File:Opened nei parametri e in switch type serve un nome. Due modi:
+   - typedhole.cpl 2: dichiarazione separata, poi with con il nome
+       state Opened := status=FStatus.Opened
+       with Opened ... end
+   - nome sulla guardia stessa:
+       with status=FStatus.Opened as Opened ... end
+   Il primo permette di riusare lo stesso stato in piu' guardie e combinarli
+   (state Writable := status=FStatus.Opened and mode<>FMode.R); il secondo scrive il
+   predicato una volta sola, nel punto in cui si legge. Anche le guardie annidate hanno un
+   nome: File:Readable <= File:Opened <= File.
+
+   5.6 guardie sovrapposte e metodi omonimi
+   Se close compare sia in Closed (non fa nulla) sia in Opened: e' un dispatch per stato?
+   Vince la prima guardia vera, o e' un errore se due guardie possono essere vere insieme?
+   Con gli enum la disgiunzione si dimostra facilmente, con predicati generici no.
+   Proposta: lo stesso nome in piu' guardie e' ammesso solo se le guardie sono disgiunte
+   (dimostrato da verify, altrimenti controllato alla chiamata).
+
+   5.7 dettagli
+   - mode=FMode.R or mode=FMode.RW si ripete e mescola stato e permessi: due stati con nome
+     (Readable, Writable) bastano, e RW e' lo stato in cui valgono entrambi
+   - i metodi sono minuscoli, i built-in e il modulo file usano Open/Read/Eof: se la classe
+     deve sostituire file.File conviene allinearsi
+   - fine file: oggi Read in fondo e' l'errore "Read: end of file". Con gli stati eof()
+     potrebbe restringere ("if not f.eof()" rende read lecito): servirebbe uno stato AtEnd
+     o un post su eof (post result = (status = AtEnd))
+   - "; end" su una riga: compila, ma solo come segnaposto
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. UNA REVISIONE POSSIBILE
+
+   I punti 5.1, 5.2, 5.3 e 5.5 applicati (sintassi di transizione e nomi da decidere):
+
+   enum FStatus Opened, Closed
+   enum FMode R, W, RW
+
+   class File
+     readonly var FStatus status := FStatus.Closed      -- 5.3: scrivibile solo da this
+     readonly var FMode   mode   := FMode.R             -- fuori dal with, come typedhole 2
+
+     state Closed   := status = FStatus.Closed           -- 5.5: stati con nome
+     state Opened   := status = FStatus.Opened
+     state Readable := status = FStatus.Opened and mode <> FMode.W
+     state Writable := status = FStatus.Opened and mode <> FMode.R
+
+     with Closed
+       func bool Open(str! fn, FMode m := FMode.R)       -- 5.2: lo stato dipende da result
+         post result implies (status = FStatus.Opened and mode = m)
+         post not result implies status = FStatus.Closed
+         ...
+       end
+     end
+
+     with Opened
+       var int position                                  -- campo valido solo da aperto
+       func int Tell()
+       func bool Eof()
+       proc Close()   -> Closed                          -- 5.1: transizione
+     end
+
+     with Readable
+       func str! Read()
+     end
+     with Writable
+       proc Write(str! s)
+     end
+   end
+
+   proc copia(File:Readable src, File:Writable dst)
+     repeat
+       dst.Write(src.Read())
+     until src.Eof()
+   end
+
+   var File f := File()           -- verify: f e' File:Closed (stato iniziale, 8.6 typedhole)
+   if f.Open("a.txt")
+     ? f.Read()                   -- dimostrato: nel ramo f e' File:Readable
+     f.Close()
+   end
+   ? f.Read()                     -- confutato (o check a runtime: "Read requires Readable")
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. COSA SERVE A VERIFY
+
+   Oggi le istanze sono opache. Per il typestate verify dovrebbe associare a ogni variabile
+   che contiene un'istanza i termini SMT dei campi letti dai predicati di stato (status,
+   mode), e:
+   - su x.m(...) con m risolto: obbligazione "guardia di m vale su x", poi assumere i post
+     (transizione) e rendere arbitrari i campi che m scrive
+   - su una chiamata opaca che riceve x, o su un alias: campi arbitrari -> "non so", mai un
+     "dimostrato" sbagliato
+   - dentro un metodo: seguire lo stato di this lungo i percorsi, per provare i post delle
+     transizioni
+   Il passo difficile e' "m risolto": serve la classe di x, cioe' il tipo dichiarato della
+   variabile (var File f). Una sottoclasse puo' ridefinire m, ma con la regola di Liskov di
+   typedhole.cpl 2 (la derivata non restringe la guardia) e i contratti ereditati,
+   ragionare sul tipo dichiarato e' corretto.
+
+   A runtime: la guardia e' il predicato ricalcolato sui campi all'ingresso del metodo
+   (typedhole.cpl 3.9: "il with Opened di read() ricalcola il predicato"), quindi un alias
+   non dimostrato viene comunque preso. Con un enum costa un confronto; si spegne insieme
+   agli altri check.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   8. QUESTIONI APERTE
+
+   Quelle gia' in typedhole.cpl 8 (8.2 sintassi delle transizioni, 8.3 esclusivita' degli
+   alias, 8.4 transizioni condizionali, 8.6 stato iniziale) piu':
+
+   8.a separatore del tipo di stato: File:Opened, File.Opened o alias (type File with
+       Opened opened_file)? (3.3)
+   8.b stati con nome: "state X := pred" separato o "with pred as X"? (5.5)
+   8.c protezione dei campi di stato: regola implicita o readonly esplicito? (5.3)
+   8.d campi dentro una guardia: leggibili fuori stato? inizializzati quando? (5.4)
+   8.e metodi omonimi in guardie diverse: dispatch per stato o errore? (5.6)
+   8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
+       dal post/freccia) o transizione implicita all'uscita del metodo? Con i predicati sui
+       campi la prima e' naturale: la freccia diventa solo un contratto
+   8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
+   8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
+       (typedhole.cpl 3.6) o ricontrollato a ogni uso?
+   ------------------------------------------------------------------------------------------ */

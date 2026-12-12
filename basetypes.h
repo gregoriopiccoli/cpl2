@@ -23,10 +23,12 @@ public:
   virtual obj* eq(const obj*) const override;
 };
 
+// Un intero non si modifica mai dopo la creazione: lo stesso oggetto e' condiviso (costanti
+// INT_CONST, tabella degli interi piccoli). Si crea solo con nuovoInt(v), che e' qui sotto.
 class intObj:public obj {
 public:
-  int value;
-  explicit intObj(int v){value=v;}
+  int64_t value;                                        // a 64 bit (change interi-64-bit)
+  explicit intObj(int64_t v){value=v;}
   virtual string print() const override {return to_string(value);}
   virtual obj* plus(const obj* o) const override;
   virtual obj* minus(const obj* o) const override;
@@ -42,7 +44,7 @@ public:
   virtual obj* gt(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
   //
-  virtual const obj* getBaseType() const override;
+  virtual const obj* tipoDi() const override;
   //
   virtual void reclaim() override;
   //
@@ -67,6 +69,7 @@ static obj* floatNe(double a,double b);
 
 class strObj:public obj {
 public:
+  virtual const char* nomeTipoMetodi() const override {return "str";}   // v.Dict: i suoi metodi built-in
   string value;
   explicit strObj(const string& v):value{v}{}
   virtual string print() const override {return value;}
@@ -77,6 +80,10 @@ public:
   virtual obj* ge(const obj* o) const override;
   virtual obj* gt(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
+  // i metodi del tipo str (NATIVE_METHODS(str) in interpreter.cpp): load da' il metodo legato
+  virtual obj* load(int intern) override;
+  virtual void store(int intern, obj* value) override;
+  virtual const obj* tipoDi() const override;
   //
    const strObj* check_str(const obj* o,const char* msg) const {const strObj* oo=dynamic_cast<const strObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
 };
@@ -88,7 +95,7 @@ public:
   virtual string print() const override {return (value?"true":"false");};
   virtual obj* eq(const obj* o) const override;
   virtual obj* ne(const obj* o) const override;
-  virtual const obj* getBaseType() const override;
+  virtual const obj* tipoDi() const override;
   //
   //const boolObj* check_bool(const obj* o,const char*  msg) const {const boolObj* oo=dynamic_cast<const boolObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
   const boolObj* check_bool(const obj* o,const char*  msg) const;
@@ -112,9 +119,73 @@ public:
     virtual obj* ne(const obj* o) const override;
     // mod e idiv restano quelli di obj: sono operazioni intere
     //
-    virtual const obj* getBaseType() const override;
+    virtual const obj* tipoDi() const override;
     //
     double check_num(const obj* o,const char* msg) const;
+};
+
+class dateObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "date";}   // v.Dict: i suoi metodi built-in
+    int anno,mese,giorno;
+    explicit dateObj(int y,int m,int d):anno{y},mese{m},giorno{d}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    //
+    virtual const obj* tipoDi() const override;
+    //
+    const dateObj* check_date(const obj* o,const char* msg) const;
+    // confronto cronologico con una data o un datetime (la data vale la sua mezzanotte): -1, 0, 1
+    int confronta(const obj* o,const char* msg) const;
+    // i metodi del tipo date (NATIVE_METHODS(date) in interpreter.cpp): load da' il metodo legato
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
+};
+
+// un istante: millisecondi dal 1970-01-01 00:00 (anni 0000-9999, senza fuso orario). Immutabile.
+class datetimeObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "datetime";}   // v.Dict: i suoi metodi built-in
+    long long ms;
+    explicit datetimeObj(long long m):ms{m}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    virtual const obj* tipoDi() const override;
+    // confronto cronologico con un datetime o una data (a mezzanotte): -1, 0, 1
+    int confronta(const obj* o,const char* msg) const;
+    // i metodi (NATIVE_METHODS(datetime) in interpreter.cpp): load da' il metodo legato
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
+};
+
+// un'ora del giorno: millisecondi dalla mezzanotte (0-86 399 999). Immutabile.
+class clocktimeObj: public obj {
+public:
+  virtual const char* nomeTipoMetodi() const override {return "clocktime";}   // v.Dict: i suoi metodi built-in
+    int ms;
+    explicit clocktimeObj(int m):ms{m}{}
+    virtual string print() const override;
+    virtual obj* eq(const obj* o) const override;
+    virtual obj* lt(const obj* o) const override;
+    virtual obj* le(const obj* o) const override;
+    virtual obj* ge(const obj* o) const override;
+    virtual obj* gt(const obj* o) const override;
+    virtual obj* ne(const obj* o) const override;
+    virtual const obj* tipoDi() const override;
+    int confronta(const obj* o,const char* msg) const;
+    // i metodi (NATIVE_METHODS(clocktime) in interpreter.cpp)
+    virtual obj* load(int intern) override;
+    virtual void store(int intern, obj* value) override;
 };
 
 // i singleton degli oggetti che non richiedono tante copie ...
@@ -123,3 +194,20 @@ extern lockgc_ptr<obj> theFalse;
 extern lockgc_ptr<obj> theNil;
 
 extern recycler<intObj> theIntRecycler;
+
+// gli interi da INT_PICCOLO_MIN a INT_PICCOLO_MAX esistono una volta sola: creati all'avvio,
+// bloccati, rilasciati da releaseSysObjs alla fine di main (dopo non si usano piu')
+constexpr int INT_PICCOLO_MIN=-1;
+constexpr int INT_PICCOLO_MAX=100;
+extern lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
+
+// l'unico modo di creare un intero: la tabella, poi la lista di riciclo, poi new. Il confronto
+// senza segno copre i due estremi con un test solo; v-INT_PICCOLO_MIN si calcola solo dentro
+// l'intervallo, quindi senza overflow. always_inline: senza, gcc ne fa una funzione a parte e
+// ogni intero fuori tabella costa ~10 istruzioni in piu' (misurato su cnt).
+__attribute__((always_inline)) inline intObj* nuovoInt(int64_t v){
+  if ((uint64_t)v-(uint64_t)INT_PICCOLO_MIN<=(uint64_t)(INT_PICCOLO_MAX-INT_PICCOLO_MIN))
+    return theInteriPiccoli[v-INT_PICCOLO_MIN].get();
+  if (!theIntRecycler.vuoto()) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
+  return new intObj(v);
+}

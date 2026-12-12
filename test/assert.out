@@ -1,0 +1,10 @@
+nil 10 fine
+dopo
+42: assert failed
+48: assert: Out of bounds
+54: assert: 42
+60: assert: the condition is not a bool
+66: assert: the condition is not a bool
+25: assert: Out of bounds
+78: date < with a non date
+84: int op < with a non int

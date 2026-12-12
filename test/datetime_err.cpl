@@ -1,0 +1,15 @@
+/*
+
+   Errori di datetime e clocktime: test di sola compilazione (nessun .out). I casi che devono
+   fallire a runtime sono in fondo a datetime.cpl, ciascuno in un try. Qui resta un solo caso
+   rappresentativo, non preso: termina il programma con exit 1 e su stderr
+
+     datetime_err:15: clocktime < with a non clocktime
+
+   I letterali non validi sono errori di compilazione e si provano a parte: #24:00#, #10:60#,
+   #10:00:60#, #10:00:23.25# danno "invalid time"; #1961-02-30 10:00#, #1961-05-16 25:00#,
+   #1961-05-16  10:00# danno "invalid date and time".
+
+*/
+
+? (#10:00# < #2026-10-11#)                      // datetime_err:15: clocktime < with a non clocktime

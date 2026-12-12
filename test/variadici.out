@@ -1,0 +1,37 @@
+[1,2,3]
+[]
+5 0 true
+5 1 true
+1 7 0
+1 2 2
+[a,b,c] true
+[] true
+1 [k]
+2 [k]
+3 []
+1 x [2,3] [z] [4]
+1 x [] [] []
+2 y [] [w] [true]
+1 x [9,8] [y,z] [5,4]
+[1.0,2.5]
+1.0
+10
+0
+3
+2
+0
+[1,99]
+<proc variadici.pf(int i, str s, any a ..., any d*) -- pcode>
+<func int variadici.somma(int a ...) -- pcode>
+<methf int variadici.C.conta(any d*) -- pcode>
+true
+false
+<proc variadici.pv(int x, int a ...) -- pcode>
+109: parameter 'a' is variadic calling pa
+115: parameter 'd' is variadic calling pd
+121: parameter 'x' is variadic calling r
+127: array[int]: value x is not compatible with type int
+133: dict[int]: value x is not compatible with type int
+139: parameter 'a' passed twice calling pd
+145: parameter 'k' not found calling r
+151: too many parameters calling ... 

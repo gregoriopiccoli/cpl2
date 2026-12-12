@@ -1,0 +1,2 @@
+-- modulo per test/costanti.cpl: k nella stessa posizione di costanti_mod, ma non costante
+var int k

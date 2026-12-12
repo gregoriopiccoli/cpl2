@@ -1,0 +1,22 @@
+-- eccezioni: i casi manuali. Test di sola compilazione (runtest non lo esegue); i casi che un try
+-- puo' prendere stanno in eccezioni.cpl. Restano qui:
+--
+-- D. un'eccezione non presa: ./interpreter -c test/eccezioni_err.pcd stampa "nel try" e f su stdout, poi
+--    su stderr  eccezioni_err:15: 3  (la riga del raise, non quella dell'end) ed esce con 1.
+--    Lo stesso formato per un errore a runtime non preso (? 1 div 0 -> eccezioni_err:<riga>:
+--    integer division by zero) e per un error rilanciato, che conserva la riga d'origine.
+--
+-- C. errori di compilazione (in un file a parte):
+--   try / ? 1 / end                       -> 'try' needs a catch or a finally
+--   raise fuori da un catch               -> 'raise' without a value outside a catch
+--   var array[int] vv := [] / try / raise(1) / catch (int vv) / end
+--                                         -> <riga>:<colonna>: name 'vv' is already declared outside this block
+
+try
+  ? "nel try"
+  raise(3)
+catch (str s)
+  ? s
+finally
+  ? "f"
+end

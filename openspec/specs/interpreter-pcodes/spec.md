@@ -694,14 +694,9 @@ I p-code SHALL avere i nomi testuali `FOR_TO`, `FOR_DOWNTO`, `FOR_TEST` e `FOR_N
 - **THEN** il listato contiene le righe `FOR_TO i`, `FOR_TEST <n>` e `FOR_NEXT i`
 
 ### Requirement: Esecuzione del p-code FOREACH_INIT
-
-L'interprete SHALL eseguire `FOREACH_INIT` sostituendo la collezione in cima allo stack con un
-iteratore posizionato prima del primo elemento: la profondità dello stack non cambia. Una
-collezione che non è array, dizionario o tupla SHALL sollevare un errore. Con l'operando `2`
-`FOREACH_INIT` SHALL invece sostituire le **due** collezioni in cima allo stack (la prima sotto, la
-seconda in cima) con un unico iteratore parallelo su entrambe: la profondità diminuisce di 1, ognuna
-delle due deve essere array, dizionario o tupla, e l'iteratore ammette `FOREACH_KEY` anche quando una
-delle due è una tupla. Senza operando (o con `0`) il comportamento è quello a una collezione.
+L'interprete SHALL eseguire `FOREACH_INIT`, senza operando (o con `0`), sostituendo la collezione
+in cima allo stack con un iteratore posizionato prima del primo elemento: la profondità dello stack
+non cambia. Una collezione che non è array, dizionario o tupla SHALL sollevare un errore.
 
 #### Scenario: Inizializzazione su un array
 
@@ -722,6 +717,24 @@ delle due è una tupla. Senza operando (o con `0`) il comportamento è quello a 
 #### Scenario: Iteratore parallelo su un valore non iterabile
 
 - **WHEN** viene eseguito `FOREACH_INIT 2` con lo stack `[..., [1], 5]`
+- **THEN** viene sollevato l'errore del `for each` su un valore non iterabile
+
+### Requirement: FOREACH_INIT 2 crea un iteratore parallelo
+Con l'operando `2` `FOREACH_INIT` SHALL sostituire le due collezioni in cima allo stack (la prima
+sotto, la seconda in cima) con un unico iteratore parallelo su entrambe: la profondità diminuisce
+di 1, ognuna delle due SHALL essere array, dizionario o tupla, e l'iteratore SHALL ammettere
+`FOREACH_KEY` anche quando una delle due è una tupla.
+
+#### Scenario: iteratore parallelo su un dizionario e un array
+- **WHEN** viene eseguito `FOREACH_INIT 2` con lo stack `[..., {a:1}, [5]]`
+- **THEN** lo stack diventa `[..., <iteratore>]` e la profondità è diminuita di 1
+
+#### Scenario: chiave ammessa con una tupla
+- **WHEN** dopo `FOREACH_INIT 2` con lo stack `[..., (1,2), [3,4]]` viene eseguito `FOREACH_KEY k`
+- **THEN** non viene sollevato alcun errore e `k` è registrata come chiave dell'iteratore
+
+#### Scenario: prima collezione non iterabile
+- **WHEN** viene eseguito `FOREACH_INIT 2` con lo stack `[..., 5, [1]]`
 - **THEN** viene sollevato l'errore del `for each` su un valore non iterabile
 
 ### Requirement: Esecuzione dei p-code FOREACH_VAR e FOREACH_KEY
@@ -755,14 +768,10 @@ nome non è dichiarato nel contesto corrente (anche se visibile da un livello su
 - **THEN** viene sollevato un errore
 
 ### Requirement: Esecuzione del p-code FOREACH_NEXT
-
 L'interprete SHALL eseguire `FOREACH_NEXT`, il cui operando intero è una label, con un iteratore in
 cima allo stack: se non restano elementi SHALL saltare alla label; altrimenti SHALL avanzare
 all'elemento successivo e assegnarne valore e chiave alle variabili registrate, con le regole di
-`STORE`. Lo stack SHALL restare invariato in entrambi i casi. Su un iteratore parallelo il valore
-SHALL essere l'elemento della prima collezione e la chiave l'elemento della seconda; SHALL saltare
-alla label quando entrambe sono finite e SHALL sollevare un errore di lunghezze diverse quando ne è
-finita una sola.
+`STORE`. Lo stack SHALL restare invariato in entrambi i casi.
 
 #### Scenario: Elemento disponibile
 
@@ -787,6 +796,19 @@ finita una sola.
 
 - **WHEN** viene eseguito `FOREACH_NEXT 3` su un iteratore parallelo di `[7]` e `["a","b"]` dopo
   che ha già restituito la prima coppia
+- **THEN** viene sollevato un errore di lunghezze diverse e l'esecuzione non salta alla `LABEL 3`
+
+### Requirement: FOREACH_NEXT su un iteratore parallelo
+Su un iteratore parallelo `FOREACH_NEXT` SHALL assegnare come valore l'elemento della prima
+collezione e come chiave l'elemento della seconda; SHALL saltare alla label quando entrambe sono
+finite e SHALL sollevare un errore di lunghezze diverse quando ne è finita una sola.
+
+#### Scenario: entrambe finite
+- **WHEN** viene eseguito `FOREACH_NEXT 3` su un iteratore parallelo di `[7]` e `["a"]` dopo che ha già restituito la prima coppia
+- **THEN** l'esecuzione prosegue dalla posizione della `LABEL 3` e lo stack è invariato
+
+#### Scenario: prima collezione più lunga
+- **WHEN** viene eseguito `FOREACH_NEXT 3` su un iteratore parallelo di `[7,8]` e `["a"]` dopo che ha già restituito la prima coppia
 - **THEN** viene sollevato un errore di lunghezze diverse e l'esecuzione non salta alla `LABEL 3`
 
 ### Requirement: Sicurezza GC dell'iteratore
@@ -831,13 +853,9 @@ listato li riconosca.
   `FOREACH_NEXT <n>`
 
 ### Requirement: Esecuzione del p-code COMPR_APPEND
-
 L'interprete SHALL eseguire `COMPR_APPEND`, senza operando, con lo stack che contiene in cima un
 valore, sotto di esso un iteratore e sotto ancora un array: SHALL aggiungere il valore in fondo a
-quell'array e toglierlo dallo stack, lasciando array e iteratore al loro posto. Con l'operando `2`
-lo stack SHALL contenere in cima un valore, sotto una chiave, sotto un iteratore e sotto ancora un
-dizionario: SHALL inserire nel dizionario la coppia (chiave convertita in stringa come nella costante
-dizionario, l'eventuale valore precedente sostituito) e togliere chiave e valore dallo stack.
+quell'array e toglierlo dallo stack, lasciando array e iteratore al loro posto.
 
 #### Scenario: Aggiunta di un elemento
 
@@ -855,6 +873,20 @@ dizionario, l'eventuale valore precedente sostituito) e togliere chiave e valore
 
 - **WHEN** viene eseguito `COMPR_APPEND 2` con lo stack `[..., {a:1}, <iteratore>, "a", 2]`
 - **THEN** il dizionario diventa `{a:2}`
+
+### Requirement: COMPR_APPEND 2 inserisce una coppia nel dizionario
+Con l'operando `2` lo stack SHALL contenere in cima un valore, sotto una chiave, sotto un
+iteratore e sotto ancora un dizionario: `COMPR_APPEND 2` SHALL inserire nel dizionario la coppia,
+con la chiave convertita in stringa come nella costante dizionario e l'eventuale valore
+precedente sostituito, e togliere chiave e valore dallo stack.
+
+#### Scenario: chiave non stringa
+- **WHEN** viene eseguito `COMPR_APPEND 2` con lo stack `[..., {}, <iteratore>, 1, "x"]`
+- **THEN** il dizionario ha la chiave `"1"` con valore `"x"`, come in `{1:"x"}`, e la profondità diminuisce di 2
+
+#### Scenario: due chiavi diverse
+- **WHEN** viene eseguito `COMPR_APPEND 2` due volte, con le coppie `"a", 1` e `"b", 2`
+- **THEN** il dizionario contiene entrambe le coppie
 
 ### Requirement: COMPR_APPEND riconosciuto da interprete e asm
 
@@ -902,6 +934,82 @@ contiene `IS` non SHALL terminare con l'errore `pcode not implemented`.
 
 - **WHEN** viene eseguito il `.pcd` compilato da `? (1 is int)`
 - **THEN** l'output è `true` e non compare `not impl!`
+
+### Requirement: Esecuzione del p-code DATE_TYPE
+
+L'interprete SHALL eseguire il p-code `DATE_TYPE`, p-code senza operando, spingendo in cima allo
+stack di esecuzione l'oggetto tipo che rappresenta il tipo `date`. La profondita' dello stack
+SHALL aumentare di 1.
+
+#### Scenario: Tipo date
+
+- **WHEN** viene eseguito `DATE_TYPE`
+- **THEN** lo stack di esecuzione contiene in cima l'oggetto tipo `date`
+
+#### Scenario: Effetto sullo stack
+
+- **WHEN** viene eseguito `DATE_TYPE` su uno stack di esecuzione a una certa profondita'
+- **THEN** la profondita' aumenta di 1 e in cima c'e' il tipo `date`
+
+#### Scenario: Il tipo stampa il suo nome
+
+- **WHEN** viene stampato l'oggetto tipo prodotto da `DATE_TYPE`
+- **THEN** la rappresentazione testuale e' `date`
+
+### Requirement: Esecuzione del p-code DATE_CONST
+
+L'interprete SHALL eseguire il p-code `DATE_CONST`, il cui operando e' la data come otto cifre
+`YYYYMMDD` cosi' come la scrive il compilatore, spingendo in cima allo stack di esecuzione un
+valore data con quell'anno, mese e giorno. La profondita' dello stack SHALL aumentare di 1.
+
+#### Scenario: Costante data
+
+- **WHEN** viene eseguito `? #20261011`
+- **THEN** l'output e' `2026-10-11`
+
+#### Scenario: Effetto sullo stack
+
+- **WHEN** viene eseguito `DATE_CONST 20261011` con lo stack a una certa profondita'
+- **THEN** la profondita' aumenta di 1 e in cima c'e' la data `2026-10-11`
+
+### Requirement: DATE_CONST e' condivisa e valida al caricamento
+
+Il valore di `DATE_CONST` SHALL essere costruito una volta sola al caricamento del p-code e
+condiviso a ogni esecuzione dell'istruzione; nessuna operazione SHALL modificarlo. Un operando
+che non e' una data di calendario valida SHALL essere un errore a runtime riportato da `main`
+come gli altri, senza eseguire il programma.
+
+#### Scenario: La costante non viene modificata
+
+- **WHEN** lo stesso p-code `DATE_CONST 20261011` viene eseguito piu' volte e il valore e'
+  confrontato o assegnato a una variabile
+- **THEN** ogni esecuzione produce lo stesso valore `2026-10-11`
+
+#### Scenario: Operando non valido in un p-code scritto a mano
+
+- **WHEN** un `.pcd` scritto a mano contiene `DATE_CONST 20261301`
+- **THEN** l'esecuzione fallisce con un errore a runtime e il programma non parte
+
+### Requirement: DATE_TYPE e DATE_CONST non sono piu' p-code non implementati
+
+L'interprete SHALL riconoscere `DATE_TYPE` e `DATE_CONST` nella fabbrica dei p-code:
+l'esecuzione di un `.pcd` che li contiene non SHALL terminare con l'errore
+`pcode not implemented`.
+
+#### Scenario: Programma con una costante data
+
+- **WHEN** viene eseguito il `.pcd` compilato da `var date d := #20261011` seguito da `? d`
+- **THEN** l'esecuzione termina con exit 0 e l'output e' `2026-10-11`
+
+### Requirement: Rappresentazione leggibile dei p-code della data
+
+`asm` SHALL rappresentare `DATE_TYPE` senza operando e `DATE_CONST` con l'operando di otto
+cifre, cosi' come sono nel `.pcd`.
+
+#### Scenario: Listing di un programma con una data
+
+- **WHEN** si legge con `./asm` il p-code compilato da `var date d := #20261011`
+- **THEN** il listing contiene `DATE_TYPE` e `DATE_CONST 20261011`
 
 ### Requirement: Esecuzione del p-code FLOAT_TYPE
 
@@ -1188,3 +1296,88 @@ un errore di runtime, senza produrre un valore.
 - **WHEN** viene eseguito il programma `? 5 div 2.0`
 - **THEN** l'esecuzione termina con un errore di runtime e non stampa alcun valore per quella
   riga
+
+### Requirement: Esecuzione del p-code WITH_TYPE
+
+L'interprete SHALL eseguire il p-code `WITH_TYPE`, che riceve il tipo base in cima allo stack di
+esecuzione. SHALL costruire un oggetto tipo con `with` che tiene il tipo base e l'intervallo di
+p-code del predicato, lo SHALL lasciare al posto del tipo base, e SHALL saltare il predicato
+portando il program counter oltre l'`ENDWITH` corrispondente. L'inizio dell'intervallo SHALL
+essere l'istruzione subito dopo `WITH_TYPE`.
+
+#### Scenario: Costruzione del tipo con with
+
+- **WHEN** viene eseguito `INT_TYPE` seguito da `WITH_TYPE` e dal predicato `LOAD this`, `INT_CONST 0`, `GT`, `ENDWITH` quando lo stack contiene il tipo `int`
+- **THEN** in cima allo stack resta un unico oggetto tipo con `with`, con tipo base `int`, e il predicato non viene eseguito
+
+#### Scenario: Salto del predicato
+
+- **WHEN** viene eseguito `WITH_TYPE` con un predicato che stampa e le istruzioni successive all'`ENDWITH` continuano il programma
+- **THEN** il predicato non stampa niente e l'esecuzione riprende dall'istruzione dopo `ENDWITH`
+
+### Requirement: WITH_TYPE trova l'ENDWITH anche annidato
+
+La ricerca dell'`ENDWITH` da parte di `WITH_TYPE` SHALL tenere conto dei `WITH_TYPE` annidati
+dentro il predicato, fermandosi solo all'`ENDWITH` che chiude il `WITH_TYPE` corrente. Se
+l'`ENDWITH` non esiste, l'esecuzione SHALL fermarsi con un errore a runtime.
+
+#### Scenario: WITH_TYPE annidato
+
+- **WHEN** il predicato contiene a sua volta un `WITH_TYPE` ... `ENDWITH`
+- **THEN** il primo `WITH_TYPE` si ferma al proprio `ENDWITH`, non a quello annidato
+
+#### Scenario: ENDWITH mancante
+
+- **WHEN** viene eseguito un `WITH_TYPE` senza un `ENDWITH` corrispondente nel programma
+- **THEN** l'esecuzione fallisce con un errore a runtime che nomina `WITH_TYPE` e `ENDWITH`
+
+### Requirement: Esecuzione del p-code ENDWITH
+
+L'interprete SHALL eseguire il p-code `ENDWITH` fermando la valutazione in corso, senza toccare lo
+stack di esecuzione: il valore del predicato resta in cima. `ENDWITH` viene raggiunto solo
+durante la valutazione di un predicato; durante l'esecuzione normale il `WITH_TYPE` lo salta.
+
+#### Scenario: Fine del predicato
+
+- **WHEN** la valutazione di un predicato raggiunge `ENDWITH`
+- **THEN** l'esecuzione si ferma, lo stack non cambia e il valore del predicato resta in cima
+
+### Requirement: WITH_TYPE e ENDWITH nella rappresentazione leggibile
+
+`asm` SHALL riconoscere i p-code `WITH_TYPE` e `ENDWITH` e SHALL stamparli con quei nomi nella
+rappresentazione leggibile del p-code; la conversione inversa SHALL li ritradurre negli stessi
+codici.
+
+#### Scenario: Elenco leggibile
+
+- **WHEN** un programma contiene un tipo con `with` compilato e lo si passa ad `asm`
+- **THEN** l'elenco mostra `WITH_TYPE` e `ENDWITH` sui rispettivi p-code
+
+### Requirement: Divisione intera per zero
+
+Quando entrambi gli operandi sono interi e il divisore e' `0`, `DIV` (`/`), `IDIV` (`div`) e
+`MOD` (`mod`) SHALL interrompere il programma con l'errore runtime `integer division by zero`,
+riportato su stderr come `<modulo>:<riga>: integer division by zero` con codice di uscita 1.
+Con un operando float la divisione SHALL restare quella IEEE.
+
+#### Scenario: barra fra interi
+- **WHEN** il programma `p` esegue `? 1` e alla riga 2 `? 1 / 0`
+- **THEN** l'output e' `1`, su stderr compare `p:2: integer division by zero` e il codice di uscita e' 1
+
+#### Scenario: div e mod
+- **WHEN** il programma esegue `var int z := 0` e poi `? 7 div z`, oppure `? 7 mod z`
+- **THEN** l'esecuzione fallisce con `integer division by zero`
+
+#### Scenario: divisore float
+- **WHEN** il programma esegue `? 1 / 0.0`
+- **THEN** stampa `inf` senza errori
+
+### Requirement: Overflow della divisione intera
+
+`INT_MIN / -1` e `INT_MIN div -1` SHALL interrompere il programma con l'errore runtime
+`integer overflow` (il quoziente `9223372036854775808` non sta in un `int`); `INT_MIN mod -1`
+SHALL dare `0`, il resto matematico, senza errore.
+
+#### Scenario: INT_MIN diviso -1
+- **WHEN** il programma esegue `var int m := -9223372036854775807 - 1` e poi, ciascuno in un `try`, `? m / -1` e `? m div -1`, e infine `? m mod -1`
+- **THEN** i due `catch` ricevono `integer overflow` e l'ultima istruzione stampa `0`

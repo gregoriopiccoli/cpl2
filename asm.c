@@ -71,13 +71,15 @@ int main(int argc,char** argv) {
   cliInizia(&sc,argc,argv);
   cliScansiona(&sc,tabOpzioni,1,pos,1);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
-    fprintf(stderr,"opzione sconosciuta: %s\n",sc.erroreNome);
+    char msg[600];
+    cliMessaggioErrore(&sc,msg,sizeof(msg)); // il testo e' in cli.c, uguale per tutti i programmi
+    fprintf(stderr,"%s\n",msg);
     return 1;
   }
   if (sc.nPosizionali>1) {
     // pos[] tiene solo il primo percorso: gli altri sono nominati da argv, che
     // e' l'ordine in cui sono stati digitati
-    fprintf(stderr,"un file alla volta: non posso leggere %s e %s insieme\n",pos[0],argv[argc-1]);
+    fprintf(stderr,"one file at a time: cannot read %s and %s together\n",pos[0],argv[argc-1]);
     return 1;
   }
   // nessun percorso, o il solo "-": il percorso di sempre, lo standard input
@@ -100,7 +102,7 @@ int main(int argc,char** argv) {
     }
   }
   if (f==NULL) {
-    fprintf(stderr,"impossibile aprire il file: %s: %s\n",pos[0],strerror(errno));
+    fprintf(stderr,"cannot open file: %s: %s\n",pos[0],strerror(errno));
     return 1;
   }
   rc=cpl2asm(f);

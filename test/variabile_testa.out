@@ -1,0 +1,59 @@
+-- for --
+1
+2
+3
+10
+6
+2
+1
+3
+5
+11
+12
+21
+22
+1
+2
+a
+7
+8
+1
+2
+9
+-- for each --
+0:alfa
+1:beta
+05
+a1
+1
+2
+1
+3
+1.0
+2.0
+8
+4
+x
+[4,5]
+3
+4
+-- comprehension --
+[2,4,6]
+[5,16]
+[2,3]
+{0:7}
+{a:1,b:2}
+{a:2}
+[[1,10],[2,10]]
+[[1],[2]]
+[[101],[102]]
+[2,3]
+[2]
+[6,8]
+123: v name not found
+131: i name not found
+[10,20]
+138: r name not found
+144: the for variable must be int
+1
+153: v: value a is not compatible with type int

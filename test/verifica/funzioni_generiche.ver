@@ -1,0 +1,14 @@
+funzioni_generiche:7: post proved
+funzioni_generiche:9: overflow not proved
+  possible counterexample: x = nil, n = 9223372036854775807
+funzioni_generiche:13: operand not proved
+  possible counterexample: x = <other value>
+funzioni_generiche:13: assert not proved
+  possible counterexample: x = nil
+funzioni_generiche:16: type of r not proved
+funzioni_generiche:18: overflow proved
+funzioni_generiche:19: overflow proved
+funzioni_generiche:21: pre of doppio proved
+funzioni_generiche:21: operand proved
+funzioni_generiche:21: assert not proved
+verify: 5 proved, 0 refuted, 5 not proved

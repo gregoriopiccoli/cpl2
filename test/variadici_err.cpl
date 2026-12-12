@@ -1,0 +1,17 @@
+-- parametri variadici: test compile-only (nessun .out). I rifiuti a runtime sono casi try/catch
+-- in fondo a variadici.cpl; qui restano gli errori del compilatore (nei commenti) e un caso non
+-- preso, che si verifica a mano.
+
+proc pa(int a ...)
+end
+
+-- caso non preso: ./interpreter variadici_err.pcd scrive su stderr
+--   variadici_err:11: parameter 'a' is variadic calling pa
+-- ed esce con 1
+pa(a:=[1,2])
+
+-- gli errori d'ordine sono del compilatore (codice di uscita = numero di errori):
+-- proc p1(int a ..., int b)      -- parameter 'b' follows the variadic parameter 'a'
+-- proc p2(int d*, int a ...)     -- parameter 'a' follows the named variadic parameter 'd'
+-- proc p3(int a ..., int b ...)  -- only one '...' parameter is allowed
+-- proc p4(int c*, int d*)        -- only one '*' parameter is allowed

@@ -17,6 +17,8 @@
 // sorgente viene copiato in una directory temporanea (mkdtemp, schema in
 // TMPDIR) che alla fine del giro viene rimossa con tutto il suo contenuto,
 // anche in caso di fallimenti (D5). La directory dei test non viene toccata.
+// Nell'appoggio si copiano solo i .cpl, mai i .pcd di test/: i moduli importati
+// li compila --jit dell'interprete dal loro sorgente (change runtest-jit).
 //
 // Il rapporto finisce interamente su stderr (D6), perche' il codice di uscita —
 // 0 se e solo se nessun test e' fallito — deve restare leggibile da uno script
@@ -45,17 +47,9 @@ static const cliOpzione tabOpzioni[1]={{NULL,0,NULL,NULL,CLI_OPZIONE,NULL}};
 // diagnostica di una scansione fallita, come in parser.c: senza questa la
 // tabella vuota renderebbe un'opzione sconosciuta irriconoscibile nel messaggio
 static void diagOpzione(cliScansione* sc){
-	switch (sc->errore){
-		case CLI_ERRORE_VALORE:
-			fprintf(stderr,"l'opzione %s richiede un valore\n",sc->erroreNome);
-			break;
-		case CLI_ERRORE_NONVALORE:
-			fprintf(stderr,"l'opzione %s non accetta un valore: %s\n",sc->erroreNome,sc->erroreValore);
-			break;
-		default:
-			fprintf(stderr,"opzione sconosciuta: %s\n",sc->erroreNome);
-			break;
-	}
+	char msg[600];
+	cliMessaggioErrore(sc,msg,sizeof(msg));   // il testo e' in cli.c, uguale per tutti i programmi
+	fprintf(stderr,"%s\n",msg);
 }
 
 // struttura del rapporto del giro: due contatori decidono il codice di uscita,
@@ -68,7 +62,7 @@ typedef struct {
 // una riga del rapporto per un test fallito: il nome va su stderr insieme al
 // motivo, e il conteggio sale qui, cosi' il codice di uscita segue da solo
 static void fallito(rapporto* rap,const char* nome,const char* motivo){
-	fprintf(stderr,"FALLITO %s: %s\n",nome,motivo);
+	fprintf(stderr,"FAILED %s: %s\n",nome,motivo);
 	rap->falliti++;
 }
 
@@ -136,7 +130,7 @@ static int raccogli(const char* dirTest,raccolta* rc){
 	rc->test=NULL;rc->nTest=0;rc->orfani=NULL;rc->nOrfani=0;
 	rc->soloCompilazione=NULL;rc->nSoloCompilazione=0;
 	if (d==NULL){
-		fprintf(stderr,"runtest: impossibile aprire la directory %s: %s\n",dirTest,strerror(errno));
+		fprintf(stderr,"runtest: cannot open directory %s: %s\n",dirTest,strerror(errno));
 		return -1;
 	}
 	while ((e=readdir(d))!=NULL){
@@ -176,7 +170,7 @@ static int raccogli(const char* dirTest,raccolta* rc){
 
 memoria:
 	closedir(d);
-	fprintf(stderr,"runtest: memoria insufficiente per raccogliere i test\n");
+	fprintf(stderr,"runtest: out of memory while collecting the tests\n");
 	liberaElenco(rc->test,rc->nTest);
 	liberaElenco(rc->orfani,rc->nOrfani);
 	liberaElenco(rc->soloCompilazione,rc->nSoloCompilazione);
@@ -197,7 +191,7 @@ static int creaAppoggio(char* buf,size_t dim){
 	if (tmp==NULL||tmp[0]=='\0') tmp="/tmp";
 	snprintf(buf,dim,"%s/runtest-XXXXXX",tmp);
 	if (mkdtemp(buf)==NULL){
-		fprintf(stderr,"runtest: impossibile creare la directory di appoggio %s: %s\n",buf,strerror(errno));
+		fprintf(stderr,"runtest: cannot create the scratch directory %s: %s\n",buf,strerror(errno));
 		return -1;
 	}
 	return 0;
@@ -218,7 +212,7 @@ static void rimuoviAppoggio(const char* dir){
 	}
 	closedir(d);
 	if (rmdir(dir)!=0)
-		fprintf(stderr,"runtest: attenzione: non riesco a rimuovere %s: %s\n",dir,strerror(errno));
+		fprintf(stderr,"runtest: warning: cannot remove %s: %s\n",dir,strerror(errno));
 }
 
 // copia il sorgente nella directory di appoggio: e' la copia a tenere intatta la
@@ -307,7 +301,7 @@ static size_t prossimaRiga(const char* b,size_t dim,size_t* da){
 static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,size_t nb){
 	size_t ia=0,ib=0;
 	int mostrate=0;
-	fprintf(stderr,"  differenza fra il .out atteso e l'output ottenuto:\n");
+	fprintf(stderr,"  differences between the expected .out and the actual output:\n");
 	while (ia<na||ib<nb){
 		size_t sa=ia,sb=ib;
 		size_t la=prossimaRiga(atteso,na,&ia);
@@ -315,16 +309,16 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 		// le righe che combaciano non interessano; quando un file e' finito la
 		// sua riga "mancante" va comunque mostrata dall'altro lato
 		if (sa<na&&sb<nb&&la==lb&&memcmp(atteso+sa,ottenuto+sb,la)==0) continue;
-		if (sa<na) fprintf(stderr,"  - atteso : %.*s\n",(int)la,atteso+sa);
-		if (sb<nb) fprintf(stderr,"  + ottenuto: %.*s\n",(int)lb,ottenuto+sb);
+		if (sa<na) fprintf(stderr,"  - expected: %.*s\n",(int)la,atteso+sa);
+		if (sb<nb) fprintf(stderr,"  + actual  : %.*s\n",(int)lb,ottenuto+sb);
 		mostrate++;
-		if (mostrate>=10){fprintf(stderr,"  ... altre differenze\n");break;}
+		if (mostrate>=10){fprintf(stderr,"  ... more differences\n");break;}
 	}
 	// righe identiche ma byte diversi (per esempio il ritorno a capo finale):
 	// la differenza va detta lo stesso, altrimenti il fallimento resta senza
 	// nessuna spiegazione visibile
 	if (mostrate==0)
-		fprintf(stderr,"  stesse righe ma byte diversi: atteso %ld, ottenuto %ld\n",(long)na,(long)nb);
+		fprintf(stderr,"  same lines but different bytes: expected %ld, actual %ld\n",(long)na,(long)nb);
 }
 
 // ------------------------------------------------------------------
@@ -347,7 +341,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	snprintf(src,sizeof src,"%s/%s.cpl",dirTest,nome);
 	snprintf(dst,sizeof dst,"%s/%s.cpl",appoggio,nome);
 	if (copiaFile(src,dst)!=0){
-		snprintf(motivo,sizeof motivo,"impossibile copiare il sorgente: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"cannot copy the source: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -355,15 +349,15 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// compilazione con il binario, come farebbe l'utente dalla command line
 	// (D2): se il binario non si puo' eseguire, il motivo finisce nel rapporto
 	if (access("./compiler",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"binario ./compiler non eseguibile: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"./compiler binary not executable: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
 	snprintf(cmd,sizeof cmd,"./compiler '%s'",dst);
 	rc=esegui(cmd);
 	if (rc!=0){
-		if (rc<0) snprintf(motivo,sizeof motivo,"compilazione terminata in modo anomalo");
-		else snprintf(motivo,sizeof motivo,"compilazione fallita (codice %d)",rc);
+		if (rc<0) snprintf(motivo,sizeof motivo,"compilation terminated abnormally");
+		else snprintf(motivo,sizeof motivo,"compilation failed (code %d)",rc);
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -373,7 +367,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// compilazione")
 	if (soloCompilazione){
 		rap->superati++;
-		fprintf(stderr,"SUPERATO %s\n",nome);
+		fprintf(stderr,"PASSED %s\n",nome);
 		return;
 	}
 
@@ -383,18 +377,32 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// passata, cosi' i test girano nella modalita' piu' rigorosa e un'assegnazione
 	// rifiutata fa fallire il test con il codice di uscita dell'interprete
 	if (access("./interpreter",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"binario ./interpreter non eseguibile: %s",strerror(errno));
+		snprintf(motivo,sizeof motivo,"./interpreter binary not executable: %s",strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
 	snprintf(catturato,sizeof catturato,"%s/%s.stdout",appoggio,nome);
 	// il .pcd glielo si da senza estensione: e' l'interprete ad aggiungere
-	// ".pcd", sempre sul file appena prodotto dal compilatore (D2, 3.2)
-	snprintf(cmd,sizeof cmd,"./interpreter --typecheck '%s/%s'",appoggio,nome);
+	// ".pcd", sempre sul file appena prodotto dal compilatore (D2, 3.2).
+	// --jit: un modulo importato senza .pcd (o con il .cpl piu' recente) si
+	// compila dal suo sorgente con ./compiler, qualunque sia il nome o il tipo del
+	// suo test; il programma principale e' gia' aggiornato e non si ricompila
+	// l'interprete gira con la directory di appoggio come directory corrente (change
+	// modulo-file): i file che il programma scrive con un percorso relativo finiscono li' e
+	// vengono rimossi con essa. Il percorso dell'interprete e' assoluto, cosi' --jit trova il
+	// compilatore accanto; la ridirezione e' fuori dalla subshell, relativa alla directory di
+	// runtest come il resto
+	char radice[PERCORSO];
+	if (getcwd(radice,sizeof radice)==NULL){
+		snprintf(motivo,sizeof motivo,"cannot read the current directory: %s",strerror(errno));
+		fallito(rap,nome,motivo);
+		return;
+	}
+	snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck --jit '%s')",appoggio,radice,nome);
 	rc=eseguiCatturando(cmd,catturato);
 	if (rc!=0){
-		if (rc<0) snprintf(motivo,sizeof motivo,"esecuzione terminata in modo anomalo");
-		else snprintf(motivo,sizeof motivo,"esecuzione fallita (codice %d)",rc);
+		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
+		else snprintf(motivo,sizeof motivo,"run failed (code %d)",rc);
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -407,12 +415,12 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		char* a=leggiFile(atteso,&na);
 		char* b=leggiFile(catturato,&nb);
 		if (a==NULL||b==NULL){
-			fallito(rap,nome,"impossibile leggere il .out o l'output catturato");
+			fallito(rap,nome,"cannot read the .out or the captured output");
 		}else if (na==nb&&memcmp(a,b,na)==0){
 			rap->superati++;
-			fprintf(stderr,"SUPERATO %s\n",nome);
+			fprintf(stderr,"PASSED %s\n",nome);
 		}else{
-			fallito(rap,nome,"output diverso dal .out");
+			fallito(rap,nome,"output differs from the .out");
 			mostraDifferenza(a,na,b,nb);
 		}
 		free(a);
@@ -439,7 +447,7 @@ int main(int argc,char** argv){
 		return 1;
 	}
 	if (nPos>1){
-		fprintf(stderr,"runtest accetta al piu' una directory\n");
+		fprintf(stderr,"runtest takes at most one directory\n");
 		return 1;
 	}
 	if (nPos==1) dirTest=pos[0];
@@ -450,7 +458,7 @@ int main(int argc,char** argv){
 	// e' un output atteso che nessuno verifica piu' (requisito "Output atteso
 	// senza sorgente")
 	for (k=0;k<rc.nOrfani;k++)
-		fallito(&rap,rc.orfani[k],"output atteso senza .cpl corrispondente");
+		fallito(&rap,rc.orfani[k],"expected output without a matching .cpl");
 
 	// la directory di appoggio del giro: creata prima di eseguire, rimossa alla
 	// fine con tutto il suo contenuto, anche in presenza di fallimenti (D5)
@@ -460,13 +468,16 @@ int main(int argc,char** argv){
 		liberaElenco(rc.soloCompilazione,rc.nSoloCompilazione);
 		return 1;
 	}
+	// solo i sorgenti, cosi' ogni import li trova accanto a se': un .pcd lasciato in
+	// test/ da una compilazione vecchia non entra mai nel giro, e copiato avrebbe una
+	// data nuova che lo farebbe sembrare aggiornato a --jit
 	{
 		DIR* d2=opendir(dirTest);
 		if (d2!=NULL){
 			struct dirent* e;
 			while((e=readdir(d2))!=NULL){
 				if (strcmp(e->d_name,".")==0||strcmp(e->d_name,"..")==0) continue;
-				if (finisceCon(e->d_name,".cpl")||finisceCon(e->d_name,".pcd")){
+				if (finisceCon(e->d_name,".cpl")){
 					char s[1024],t[1024];
 					snprintf(s,sizeof s,"%s/%s",dirTest,e->d_name);
 					snprintf(t,sizeof t,"%s/%s",appoggio,e->d_name);
@@ -488,6 +499,6 @@ int main(int argc,char** argv){
 	liberaElenco(rc.orfani,rc.nOrfani);
 	liberaElenco(rc.soloCompilazione,rc.nSoloCompilazione);
 
-	fprintf(stderr,"runtest: superati %d, falliti %d\n",rap.superati,rap.falliti);
+	fprintf(stderr,"runtest: %d passed, %d failed\n",rap.superati,rap.falliti);
 	return rap.falliti?1:0;
 }

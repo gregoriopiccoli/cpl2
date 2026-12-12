@@ -1,0 +1,5 @@
+// l'alias di un modulo importato si usa qualificato, senza copiarlo
+import type_alias_mod
+var type_alias_mod.int_a x := [4,5]
+? x
+? (x is type_alias_mod.int_a)

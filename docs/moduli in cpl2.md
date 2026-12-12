@@ -1,0 +1,342 @@
+# I moduli in cpl2
+
+Questo manuale descrive i moduli di cpl2:
+
+- cos'è un modulo e come si chiama;
+- `import` e l'accesso qualificato;
+- `from ... import`;
+- i moduli nativi (`time`, `file`) e `builtin`;
+- `thismodule`;
+- come si trovano e si compilano i file;
+- gli import circolari e gli errori.
+
+Ogni esempio è stato eseguito: gli output e i messaggi riportati sono quelli reali.
+
+---
+
+## 1. Cos'è un modulo
+
+**Ogni sorgente è un modulo.** `contatore.cpl`, compilato in `contatore.pcd`, è il modulo
+`contatore`. Contiene tutto quello che si dichiara al suo livello: variabili, costanti, funzioni,
+procedure, classi, enum, tipi (`type`) e i simboli dei moduli che importa.
+
+- **Il programma principale** è anch'esso un modulo. Il suo nome è quello del file senza estensione:
+  `./interpreter dir/prog.pcd` → modulo `prog`. Il nome compare negli errori a runtime
+  (`prog:12: ...`) e nella stampa (`<module prog>`).
+- **Nomi con il punto.** Un modulo in una sottocartella ha il nome con il punto: `geo/forme.cpl` è
+  `geo.forme`.
+- **Livello del modulo.** Il codice scritto fuori da funzioni e classi è il **codice del modulo**:
+  gira una volta, la prima volta che il modulo viene caricato.
+
+---
+
+## 2. `import`
+
+```
+-- geo/forme.cpl
+? "carico geo.forme"
+var int lati := 4
+const float PI := 3.14159
+func float area(float r)
+  result := PI * r * r
+end
+class Quadrato
+  var float lato := 1.0
+  func float area()
+    result := lato * lato
+  end
+end
+enum colore rosso, verde
+type array[float] misure
+```
+
+```
+-- contatore.cpl
+? "carico contatore"
+var int n := 0
+proc incr()
+  n := n + 1
+end
+```
+
+```
+-- main.cpl
+import geo.forme
+import contatore
+? forme.lati, " ", forme.area(1.0)
+var forme.Quadrato q := forme.Quadrato()
+? q.area(), " ", forme.colore.verde
+var forme.misure m := [1, 2]
+? m
+forme.lati := 6
+? forme.lati
+contatore.incr()
+contatore.incr()
+? contatore.n
+```
+
+Output:
+
+```
+carico geo.forme
+carico contatore
+4 3.14159
+1.0 colore.verde
+[1.0,2.0]
+6
+2
+```
+
+### 2.1 Cosa fa `import`
+
+1. **Trova e carica** il `.pcd` del modulo (sezione 7).
+2. **Esegue il codice del modulo una sola volta**, nel suo contesto, la prima volta che un qualunque
+   modulo lo importa. Gli import successivi, anche da altri moduli, trovano il modulo già pronto in una
+   cache e non lo rieseguono.
+3. **Aggiunge un simbolo** al modulo che importa, con il nome dell'**ultimo componente**:
+   `import geo.forme` → `forme`; `import contatore` → `contatore`. Il simbolo vale il modulo stesso, ed
+   è una costante.
+
+`import a, b.c` importa più moduli in una riga.
+
+### 2.2 Accesso qualificato
+
+Attraverso il simbolo si raggiungono tutti i nomi del modulo:
+
+| scrittura | significato |
+|---|---|
+| `forme.lati` | legge la variabile del modulo |
+| `forme.lati := 6` | la **scrive**: il cambiamento è visto da tutti, il modulo è uno solo |
+| `forme.area(1.0)` | chiama una funzione del modulo |
+| `forme.Quadrato()` | crea un'istanza di una sua classe |
+| `var forme.Quadrato q`, `var forme.misure m` | usa una sua classe o un suo tipo come tipo |
+| `class Mia(forme.Quadrato)` | deriva da una sua classe |
+| `forme.colore.verde` | un valore di una sua enum |
+
+- **Costanti.** Le costanti e i nomi dichiarati di un modulo (funzioni, classi, enum, tipi, simboli di
+  import) non si assegnano da fuori: `forme.PI := 3.0` → `PI: a constant cannot be assigned`,
+  `forme.area := 1` → `area: a constant cannot be assigned`.
+- **Nomi inesistenti.** Un nome che il modulo non ha è un errore: `forme.nonce` → `nonce name not
+  found`.
+
+Non esiste `import *` e non esiste un modo di nascondere un nome a chi importa: `local` si compila ma non
+si esegue ancora.
+
+### 2.3 Le funzioni restano del loro modulo
+
+Una funzione o una classe di un modulo vede **i nomi del modulo in cui è scritta**, da chiunque sia
+chiamata. In `forme.area` il nome `PI` è sempre il `PI` di `geo.forme`, anche se chi chiama ha un suo
+`PI`. Lo stesso vale per i metodi di una classe importata, anche quando sono ereditati da una classe di
+un altro modulo.
+
+### 2.4 Dove si scrive `import`
+
+- **Solo al livello del modulo.** Dentro una funzione, un metodo o un `try` è un errore di sintassi.
+  Di solito si mette in testa al file, ma si può scrivere più avanti: il modulo viene caricato quando
+  l'esecuzione arriva all'`import`.
+- **Nomi unici.** Il simbolo è un nome come gli altri: due import con lo stesso ultimo componente, o un
+  import con il nome di una variabile, sono l'errore `contatore: name already in context`. Anche
+  importare due volte lo stesso modulo nello stesso file dà questo errore.
+
+---
+
+## 3. `from ... import`
+
+`from contatore import n, incr` dichiara `n` e `incr` direttamente nel modulo che importa, senza il
+simbolo `contatore`:
+
+```
+contatore.incr()       -- (contatore.n vale ora 2)
+from contatore import n, incr
+incr()
+? n, " ", contatore.n      -- 2 3
+n := 100
+? contatore.n              -- 3
+```
+
+- **Copia, non legame.** Ogni nome è **una copia** del valore e del tipo dichiarato che aveva nel
+  modulo **in quel momento**. Assegnare `n` non cambia `contatore.n`, e il contrario. Per seguire una
+  variabile che cambia si usa l'accesso qualificato.
+- **Funzioni e classi** copiate restano del loro modulo: `incr()` incrementa ancora `contatore.n`.
+- **Costanti.** Una costante del modulo resta costante anche nella copia: `from geo.forme import PI`,
+  poi `PI := 1.0` → `PI: a constant cannot be assigned`.
+- **Caricamento.** Il modulo si carica come con `import` (una volta sola), ma il suo simbolo non viene
+  aggiunto. Se serve anche quello, si scrivono tutte e due le righe.
+- **Cosa si può copiare.** Solo nomi semplici, che il modulo dichiara (anche i simboli dei moduli che
+  importa a sua volta). `from geo import forme` non importa un sottomodulo: cerca `geo.pcd`.
+- **Errori:**
+  - `from contatore: name 'nonce' not found`;
+  - `name already in context`;
+  - `import failed: <modulo>`.
+
+  I nomi della lista aggiunti prima di quello che fallisce restano.
+
+`as` e `*` non ci sono.
+
+---
+
+## 4. Moduli nativi
+
+Alcuni moduli sono scritti in C++ dentro l'interprete. Si importano allo stesso modo, ma non hanno un
+file:
+
+| modulo | contenuto |
+|---|---|
+| `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
+| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
+
+```
+import time
+? time.Milliseconds() >= 0          -- true
+from time import Date
+```
+
+- Un modulo nativo **vince su un file con lo stesso nome**: `import time` non legge mai `time.pcd`.
+- I suoi nomi non si assegnano: `time.Date := 1` → `time: names of a native module cannot be assigned`.
+
+### 4.1 `builtin`
+
+Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `MakeDate`, `typecheck`, ...) stanno nel modulo
+`builtin`. Non serve importarlo. La parola riservata `builtin` lo raggiunge anche quando un nome del
+programma nasconde un built-in: `builtin.At("a", "casa")`. I nomi dei built-in non si possono
+assegnare.
+
+---
+
+## 5. `thismodule`
+
+`thismodule` è il modulo **in cui il codice è scritto**, come valore:
+
+```
+? thismodule        -- <module main>
+```
+
+Serve a raggiungere un nome del modulo nascosto da un parametro, da una variabile locale o da un
+attributo dell'istanza:
+
+```
+var int x := 1
+proc p(int x)
+  thismodule.x := x      -- scrive la x del modulo, non il parametro
+end
+```
+
+- **Lessicale.** In una funzione importata da un altro modulo, `thismodule` è il modulo della funzione,
+  non quello di chi chiama.
+- **`this` fuori dalle classi.** Al livello del modulo e nelle sue funzioni `this` vale come
+  `thismodule`.
+
+---
+
+## 6. Nomi del modulo e classi
+
+Una classe **blocca** i nomi del modulo che i suoi metodi usano: nessuna classe della gerarchia, anche
+in un altro modulo, può avere un membro con quel nome (`name 'x' is blocked by class m.A`). Vedi
+`docs/classi in cpl2.md`, sezione 1.4. I nomi usati solo come `thismodule.x` non bloccano niente.
+
+---
+
+## 7. Dove si trovano i moduli e come si compilano
+
+### 7.1 Il percorso
+
+`import geo.forme` cerca il file `geo/forme.pcd`: i punti diventano separatori di cartella e si aggiunge
+`.pcd`. La ricerca parte dalla **cartella del modulo che contiene l'`import`**, non dalla cartella
+corrente. Quindi `./interpreter mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
+cartella lo si lanci.
+
+Prima del file si controllano:
+
+1. la cache dei moduli già caricati;
+2. i moduli nativi (`time`, `file`).
+
+### 7.2 Compilare
+
+Ogni modulo è compilato a parte (un `.pcd` per ogni `.cpl`):
+
+```sh
+./compiler main.cpl geo/forme.cpl contatore.cpl
+./interpreter main
+```
+
+Con `--jit` l'interprete compila da solo ogni `.cpl` più recente del suo `.pcd`, o senza `.pcd`: il
+programma e ogni modulo che un `import` carica da file.
+
+```sh
+./interpreter --jit main      # compila main, geo/forme e contatore se servono
+```
+
+Un modulo che non compila fa fallire l'import (`jit: compilation of x.cpl failed`, poi `import failed:
+x`). `runtest` usa `--jit`, quindi i moduli importati dai test si compilano da soli.
+
+### 7.3 Moduli e prestazioni
+
+L'accesso qualificato (`forme.lati`) usa una cache in linea nel p-code: la prima volta si cerca il nome,
+le successive si va diretti alla sua posizione.
+
+---
+
+## 8. Import circolari
+
+Un modulo è messo nella cache **prima** di eseguire il suo codice. Quindi un import circolare non
+ricorre all'infinito: trova il modulo **a metà**, con i nomi dichiarati fino a quel punto.
+
+```
+-- ca.cpl                          -- cb.cpl
+? "inizio ca"                      ? "inizio cb"
+var int x := 1                     import ca
+import cb                          var int y := 2
+? "fine ca, cb.y = ", cb.y         ? "cb vede ca.x = ", ca.x
+```
+
+`./interpreter ca` stampa:
+
+```
+inizio ca
+inizio cb
+cb vede ca.x = 1
+fine ca, cb.y = 2
+```
+
+Se `ca` dichiarasse `x` **dopo** `import cb`, `cb` non lo troverebbe (`x name not found`). Un modulo che
+importa sé stesso trova sé stesso, senza rieseguirsi. Conviene evitare i cicli, o tenere le
+dichiarazioni prima degli `import`.
+
+Il programma principale è in cache con il suo nome: se si chiama come un modulo nativo (`time.pcd`), un
+suo `import time` trova sé stesso.
+
+---
+
+## 9. Errori
+
+| situazione | errore |
+|---|---|
+| il file del modulo non c'è | `cannot open p-code file: manca.pcd`, poi `import failed: manca` |
+| il simbolo esiste già | `contatore: name already in context` |
+| un nome che il modulo non ha | `nonce name not found` |
+| assegnare una costante o un nome dichiarato di un altro modulo | `PI: a constant cannot be assigned` |
+| `from` con un nome che non c'è | `from contatore: name 'nonce' not found` |
+| assegnare un nome di un modulo nativo | `time: names of a native module cannot be assigned` |
+| `import` dentro una funzione o un `try` | errore di sintassi |
+
+Un errore durante il codice di un modulo importato è riportato con il nome e la riga di **quel**
+modulo (`geo.forme:7: ...`).
+
+---
+
+## 10. Il modulo nella sessione interattiva
+
+`./interpreter -i` lavora in un modulo vuoto di nome `stdin`. `./interpreter -i prog` lavora nel modulo
+`prog`, dopo averlo eseguito. Gli `import` della sessione si cercano nella cartella del programma (o
+nella cartella corrente).
+
+---
+
+## 11. Cosa non c'è ancora
+
+- `local`: nomi visibili solo nel modulo.
+- `from m import x as y`, `from m import *`.
+- Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
+  rileggerli.
+- `verify` fra moduli: le chiamate a funzioni di altri moduli sono opache.
+- Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa).

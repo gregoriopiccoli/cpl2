@@ -1,0 +1,11 @@
+/*
+
+   Indici fuori dai limiti: i casi a runtime sono in index_bounds.cpl, in fondo, ciascuno
+   in un try. Qui resta un solo caso rappresentativo NON preso, per il percorso di stampa di
+   un errore: test di sola compilazione (nessun .out), si verifica a mano.
+   Atteso: su stderr  index_bounds_err:11: array: index 5 out of range  ed exit 1.
+
+*/
+
+var array[int] a := [1,2]
+? a[5]                             // index_bounds_err:11: array: index 5 out of range

@@ -1,5 +1,7 @@
 import c,c3
 
+from c3 import beta
+
 ? c.ccc
 ? c.c
 
@@ -21,7 +23,7 @@ var c.ccc aa:=c.ccc()
 ? c3.alfa().addi(10)
 ? c3.beta().addkkk(1)
 
-class gamma(c3.beta)
+class gamma(beta)
 end
 
 ? gamma().addkkk

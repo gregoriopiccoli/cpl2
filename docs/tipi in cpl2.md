@@ -1,0 +1,529 @@
+# I tipi in cpl2
+
+Questo manuale descrive i tipi di cpl2:
+
+- i tipi base e i letterali;
+- `nil` e i tipi che lo rifiutano;
+- le unioni, i contenitori, le firme delle funzioni, le classi e le enum;
+- gli alias e i tipi con predicato (`with`);
+- quando e come i tipi vengono controllati;
+- `is` e `switch type`.
+
+Ogni esempio è stato eseguito con l'interprete: gli output e i messaggi riportati sono quelli reali.
+Nei messaggi `m` sta per il nome del modulo.
+
+---
+
+## 1. L'idea in breve
+
+- **Valori e variabili.** Ogni **valore** ha un tipo: un intero è un `int`, un'istanza ha la sua
+  classe. Ogni **variabile** (anche un parametro, un risultato o un elemento di un contenitore
+  tipato) ha un **tipo dichiarato**, obbligatorio: `var int x`, `var any y`.
+- **Promozione.** Il tipo dichiarato **adatta sempre** il valore: un `int` assegnato a un `float`
+  diventa un `float`, e un array aperto assegnato a un `array[int]` viene marcato.
+- **Controllo.** Il tipo dichiarato **controlla** il valore solo con `--typecheck` / `-c`: senza
+  l'opzione un'assegnazione incompatibile passa. `runtest` usa sempre `-c`.
+- **Operatori.** Controllano **sempre** i tipi dei loro operandi: `1 + "a"` è un errore con o senza
+  `-c`.
+- **`verify`.** Usa i tipi dichiarati per dimostrare che certi errori non possono capitare (vedi
+  `docs/contratti in cpl2.md`).
+
+```
+var int x := "a"
+? x
+-- senza -c:  a
+-- con -c:    m:1: x: value a is not compatible with type int
+```
+
+---
+
+## 2. I tipi base
+
+| tipo | valori | letterali |
+|---|---|---|
+| `int` | interi con segno a 64 bit | `42`, `-7` |
+| `float` | numeri in virgola mobile (`double`) | `3.14`, `2.0` (niente esponente: `1e3` non è un letterale) |
+| `str` | stringhe UTF-8 | `"testo"`, `'testo'` |
+| `bool` | `true`, `false` | `true`, `false` |
+| `date` | date da 0000 a 9999 | `#2026-12-09#` (anche `#20261209#`, `#2026/12/09#`, `#2026.12.09#`) |
+| `datetime` | data e ora al millisecondo | `#2026-12-09 10:30#`, `#2026-12-09T10:30:15.250#` |
+| `clocktime` | ora del giorno | `#10:30#`, `#10:30:15#`, `#103015.250#` |
+| `any` (o `?`) | qualunque valore, `nil` compreso | — |
+
+```
+var int i := 9223372036854775807
+var float f := 1                  -- promosso: 1.0
+var str s := "città"
+var date d := #2026-12-09#
+var datetime dt := #2026-12-09 10:30#
+var clocktime ct := #10:30:15#
+? i, " ", f, " ", s, " ", d, " ", dt, " ", ct
+-- 9223372036854775807 1.0 città 2026-12-09 2026-12-09 10:30:00 10:30:15
+```
+
+Ci sono anche due tipi predefiniti fuori da questa tabella: `error`, il tipo delle eccezioni (vedi
+`catch`), e `file.File`, dal modulo nativo `file`.
+
+### 2.1 `int`
+
+- È **l'unico tipo intero**: niente `long`, `byte` o senza segno. Va da
+  `-9223372036854775808` a `9223372036854775807`.
+- **Non trabocca:** `+ - *`, il meno unario, `div` e la divisione che uscirebbero dall'intervallo sono
+  l'errore a runtime `integer overflow`, mai un risultato sbagliato. Anche un `for` che arriva al
+  massimo si ferma così.
+- **Divisione fra interi:** `/` fra due `int` è la **divisione intera**, come `div`; `mod` è il resto.
+  Dividere per zero è `integer division by zero`.
+
+  ```
+  ? 7 / 2, " ", 7 / 2.0, " ", 7 div 2, " ", 7 mod 2     -- 3 3.5 3 1
+  ```
+
+- **Letterali:** un letterale oltre il massimo è un errore di compilazione (`integer constant out of
+  range`), con l'eccezione di `-9223372036854775808`.
+
+### 2.2 `float` e la promozione
+
+- **Operatori misti.** Fra un `int` e un `float` l'intero diventa un `float`: `2 * 1.5` vale `3.0` e
+  `1 = 1.0` vale `true`. Oltre 2^53 la conversione arrotonda.
+- **Divisione per zero.** Fra float segue IEEE: `inf`, `-inf`, `nan`.
+- **Stampa.** Un float si stampa nella forma più corta che si rilegge uguale, sempre con il punto:
+  `2.0`.
+- **Promozione nelle assegnazioni.** Un `int` diventa `float` quando è assegnato a una variabile, a un
+  parametro, a un risultato o a un elemento il cui tipo richiede un float. Succede **con e senza**
+  `-c`:
+  - `float`, `float!`;
+  - un'unione che contiene `float` ma non accetta già l'intero: `var float|str x := 1` vale `1.0`,
+    `var int|float x := 1` resta `1`.
+
+  Il contrario non c'è: `var int i := 1.5` è un errore con `-c`.
+
+### 2.3 `str`
+
+- **UTF-8, contata in caratteri.** I metodi (`Len`, `Left`, `Substr`, `At`...) contano i **caratteri**,
+  non i byte.
+- **Niente sequenze di escape** nei letterali: un tab scritto è un tab, e per un a capo si usa `Chr(10)`.
+- **Concatenazione** con `+`, solo fra stringhe: `"a" + 1` è `str + with a non str`.
+- **Confronti** `< <= > >=` byte per byte.
+
+### 2.4 Date e ore
+
+- **Confronti.** `date`, `datetime` e `clocktime` si confrontano con `= <> < <= > >=` in ordine
+  cronologico. Una `date` contro un `datetime` conta come la sua mezzanotte.
+- **Niente aritmetica:** `#2026-01-01# + 1` è un errore. Si usano i metodi `AddDays`, `AddMonths`,
+  `DaysTo`, `Format`...
+- **Niente promozione** fra loro: `d.WithTime(t)` costruisce il `datetime`.
+
+### 2.5 `bool`
+
+Le condizioni (`if`, `while`, `and`, `or`, `not`, `assert`, ...) vogliono un `bool`: un altro valore è
+l'errore `the condition is not a bool: <v>`. Non esiste conversione implicita da numeri o stringhe.
+
+---
+
+## 3. `nil` e i tipi `T!`
+
+`nil` è "nessun valore". Una variabile dichiarata senza valore vale `nil`, e così un parametro non
+passato senza default.
+
+- **Ogni tipo ammette `nil`** in assegnazione: `var int x := nil` va bene anche con `-c`.
+- **`T!` rifiuta `nil`** (si scrive anche `T not`):
+
+  ```
+  var int! x := nil
+  -- con -c: m:1: x: value nil is not compatible with type int!
+  ```
+
+  Si annida (`array[str!]`, `tuple[int!, str]`) e vale anche per `any!`, cioè qualunque valore ma non
+  `nil`. Un tipo che rifiuta `nil` si **stampa** sempre come `T!`.
+- **`is` è più severo.** `nil` appartiene **solo** ad `any` (o a un'unione che contiene `any`), quindi
+  `(nil is int)` è `false` anche se `var int x := nil` è accettato. Vedi sezione 10.
+- **`=` e `<>` con `nil` a destra** funzionano con qualunque valore: `x = nil`, `x <> nil`.
+
+`T!` è il modo di dire **obbligatorio**, per i parametri, e aiuta molto `verify`: un `int!` non
+richiede di dimostrare "non è `nil`" a ogni operazione.
+
+---
+
+## 4. Unioni: `T1|T2`
+
+```
+var int|str u := 5
+u := "cinque"          -- ammesso
+? (5 is int|str), " ", (5.0 is int|str)     -- true false
+```
+
+Un valore appartiene all'unione se appartiene a una delle alternative. Le operazioni su un valore di
+tipo unione non sono controllate dal compilatore: `u + 1` fallisce a runtime se `u` è una stringa. Per
+trattare i casi si usa `switch type` (sezione 10.2).
+
+---
+
+## 5. Contenitori
+
+| tipo | letterale | note |
+|---|---|---|
+| `array[T]` | `[1, 2, 3]` | indici da 0, `a[i]`, `a.Len`, `Append`, `Insert`, `Remove` |
+| `dict[T]` | `{"a": 1, "b": 2}` | chiavi **sempre stringhe** (la chiave è `print()` del valore usato), `d[k]`, `Keys()`, `Has()`... |
+| `tuple[T1, T2, ...]` | `\|1, "uno"\|` | lunghezza fissa, `t[i]`, tipo per posizione |
+
+`T` è il tipo degli elementi (dei valori per un dict). `array[any]` / `dict[any]` accettano tutto.
+
+### 5.1 Aperti e marcati
+
+Un contenitore è **aperto** o **marcato**:
+
+- **Aperto.** Un letterale (`[1, 2]`) o una comprehension produce un contenitore aperto, che non ha un
+  tipo proprio: accetta qualunque elemento.
+- **Marcato.** Quando un contenitore aperto è assegnato a una variabile, a un parametro o a un
+  risultato di tipo contenitore, viene **marcato** con quel tipo **per sempre**. Il marchio sta
+  **nell'oggetto**, non nella variabile. Succede con e senza `-c`, e gli elementi vengono adattati:
+
+  ```
+  var array[float] af := [1, 2]
+  ? af                         -- [1.0,2.0]
+  ```
+
+- **Scritture in un contenitore marcato.** `a[i] :=`, `Append`, `Insert`, `d[k] :=` adattano il valore
+  e, con `-c`, lo controllano con il tipo **dell'oggetto**. Questo vale anche quando l'oggetto si
+  raggiunge da una variabile più generica:
+
+  ```
+  var array[int] a := [1]
+  var array[any] b := a        -- stesso oggetto, marcato array[int]
+  b.Append("z")
+  -- con -c: m:3: array[int]: value z is not compatible with type int
+  ```
+
+  Per questo un `array[int]` può stare dove serve un `array[any]` (covarianza) senza rischi: il
+  contenitore difende comunque il suo tipo.
+- **Tuple.** Non si marcano mai: si controllano posizione per posizione.
+
+### 5.2 Costruttori tipati
+
+`array[int](1, 2, 3)`, `array[str]()`, `dict[int]("a": 1, "b": 2)`, `dict[int]()` creano un contenitore
+**già marcato**. Gli argomenti sono sempre elementi, mai un contenitore da copiare.
+
+```
+? array[int](1, 2, 3), " ", dict[str]("a": "x")      -- [1,2,3] {a:x}
+```
+
+### 5.3 `is` sui contenitori
+
+- **Marcato:** si giudica dal suo tipo.
+- **Aperto:** si controlla elemento per elemento (per un dict i valori, non le chiavi).
+
+```
+? ([1, 2] is array[int]), " ", ([1, "a"] is array[int])     -- true false
+var array[any] aa := [1]
+? (aa is array[int])          -- false: e' marcato array[any]
+```
+
+---
+
+## 6. Funzioni come valori: le firme
+
+Una `proc` o una `func` è un valore, con un tipo che è la sua **firma**:
+
+| firma | significato |
+|---|---|
+| `(int, str)` | una `proc` con due parametri `int` e `str` |
+| `(str: int)` | una `func` che riceve un `int` e ritorna una `str` (il risultato va **prima** di `:`) |
+| `(int:)` | una `func` senza parametri che ritorna un `int` |
+| `(int: int n)` | il parametro in quella posizione si deve chiamare `n` |
+| `()` | una `proc` senza parametri |
+
+```
+func int doppio(int n)
+  result := n * 2
+end
+var (int: int) g := doppio
+? (doppio is (int: int)), " ", (doppio is (str: int)), " ", (doppio is (int))
+-- true false true
+```
+
+Una firma accetta una funzione se:
+
+- **Ruolo:** una `func` va dove si aspetta una `proc` (il risultato si ignora), il contrario no;
+- **Parametri:** la funzione ha almeno i parametri della firma, e quelli in più hanno un default;
+- **Tipi:** i parametri sono **controvarianti** (la funzione accetta almeno quello che la firma
+  promette di passare), il risultato **covariante**;
+- **Nomi:** quelli scritti nella firma devono coincidere.
+
+Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri sono in
+`docs/parametri in cpl2.md`.
+
+### 6.1 Funzioni generiche
+
+Il manuale completo dei generici è `docs/generici in cpl2.md`.
+
+Una `func` o una `proc` del modulo può avere **parametri di tipo**, scritti fra `[` e `]` dopo
+`func`/`proc`. Da sola è un **template**; con gli argomenti di tipo, sempre scritti, diventa una
+funzione vera:
+
+```
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo                                -- <generic func m.primo[T]>
+? primo[int]([7, 8])                   -- 7
+? primo[str]                           -- <func str m.primo[str](array[str] a) -- pcode>
+var (int: array[int]) g := primo[int]
+```
+
+- **La firma usa gli argomenti:** in `primo[int]` il parametro è un `array[int]` e il risultato un
+  `int`, con la promozione e, con `-c`, il controllo di tipo.
+- **`T` nel corpo** vale l'argomento (`var T x`, `(v is T)`), anche se il modulo ha un nome `T`; non
+  si può assegnare né ridichiarare.
+- **Ricorsione:** nel corpo il nome della funzione è la stessa istanziazione, `primo(...)` chiama
+  `primo[int]`.
+- **Cache:** argomenti uguali (anche un alias dello stesso tipo) danno la stessa funzione.
+- **Vincoli:** `func [T<ordinabile>]` accetta solo argomenti di tipo che sono sottotipi di
+  `ordinabile` (sezione 12): `ordinabile`, le classi che ne derivano o che vi sono conformi. Il
+  dettaglio per ogni genere di tipo è in `docs/generici in cpl2.md`, sezione 7.1.
+- **Argomenti:** come per le classi generiche, un'unione o un `T!` si passano attraverso un alias
+  `type`.
+
+In un ciclo conviene assegnare l'istanziazione a una variabile, perché ogni `primo[int]` scritto
+cerca nella cache. Anche i metodi possono essere generici (`docs/classi in cpl2.md`, sezione 7.4).
+
+**Inferenza.** Senza argomenti di tipo, la chiamata li deduce dai valori degli argomenti, a runtime,
+e poi è la stessa chiamata con gli argomenti scritti:
+
+```
+? primo([7, 8])                        -- 7: T = int, dagli elementi
+func [T] T max(T a, T b)
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+? max(1, 2.5)                          -- 2.5: int e float danno float
+```
+
+- **Il tipo di un valore:** `int`, `str`, la classe di un'istanza, il marchio di un array marcato;
+  un array aperto passato a un parametro `T` dà `array[any]`, a un parametro `array[T]` dà il tipo
+  dei suoi elementi.
+- **La struttura:** `array[T]`, `dict[T]` (i valori), `tuple[T, U]`, `T!`, `pila[T]` (da
+  un'istanza di `pila[int]` o di una sua derivata), i variadici `T a ...` e `T d*`, `@v` (il tipo
+  dichiarato della variabile). Unioni, firme e `with` non danno informazione.
+- **Niente informazione:** `nil`, un array vuoto, un parametro non passato. Un parametro di tipo
+  senza informazione è un errore: `cannot infer T of func m.crea: give its type arguments`.
+- **Conflitti:** i tipi dedotti per lo stesso parametro devono coincidere (tranne `int` con
+  `float`), altrimenti `cannot infer T of func m.max: int and str`. Due classi diverse sono un
+  conflitto anche se una deriva dall'altra: si scrive `max[forma](a, b)`.
+- **Tutto o niente:** o si scrivono tutti gli argomenti di tipo o li si deduce tutti.
+
+Una chiamata inferita costa circa il doppio di una con gli argomenti scritti; in un ciclo stretto
+conviene assegnare l'istanziazione a una variabile. Il costruttore di una classe generica non
+inferisce: `pila()` resta un errore.
+
+---
+
+## 7. Classi ed enum come tipi
+
+- **Classi.** Una classe è un tipo. Un'istanza appartiene:
+  - alla sua classe;
+  - alle classi da cui deriva, anche indirettamente;
+  - a quelle di cui dichiara la conformità (`<I>`), regola ereditata dalle derivate.
+
+  ```
+  class Forma
+  end
+  class Quadrato(Forma)
+  end
+  var Forma fq := Quadrato()
+  ? fq, " ", Forma           -- <instance of m.Quadrato> <class m.Forma>
+  ```
+
+  Le classi sono tipi **nominali**: due classi con gli stessi membri restano diverse. Vedi
+  `docs/classi in cpl2.md`.
+- **Classi generiche.** `class [T] pila` è un template; `pila[int]` è una classe vera, usabile come
+  ogni altra: `var pila[int] p`, `array[pila[str]]`, `(p is pila[int])`. Istanziazioni con argomenti
+  uguali sono la stessa classe; `pila[int]` non sta in `pila[any]`. Vedi `docs/classi in cpl2.md`,
+  sezione 7.
+- **Enum.** `enum colore rosso, verde` crea un tipo con i suoi valori, `colore.rosso`. Un valore di
+  enum appartiene solo alla sua enum. Si confronta solo con `=`/`<>` (per identità); `<` e gli altri
+  confronti sono un errore.
+
+---
+
+## 8. Alias: `type`
+
+`type <tipo> <nome>` dà un nome a un tipo, a livello di modulo:
+
+```
+type array[str] nomi
+type int|str numero_o_testo
+var nomi n := ["a"]
+? nomi                         -- array[str]
+```
+
+- **Trasparente.** È un alias, non un tipo nuovo: `nomi` è indistinguibile da `array[str]` (si stampa
+  così, `is` e `-c` usano il tipo sottostante). Tipi distinti (`type ... new`) non ci sono.
+- **Dove.** Solo al livello del modulo, non nelle classi né nelle funzioni. Il nome è una costante.
+- **Da un altro modulo:** `q.nomi` dopo `import q`.
+
+---
+
+## 9. Tipi con predicato: `with`
+
+```
+type int with this > 0 positivo
+type int! with this > 0 positivo_obbligatorio
+type int not with this > 0 positivo2         -- uguale al precedente
+? (5 is positivo), " ", (-1 is positivo)     -- true false
+```
+
+Un tipo `with` è un tipo base più un **predicato** su `this`, il valore da controllare. Il predicato
+si scrive anche direttamente nella dichiarazione: `var int with this < 0 negativo`.
+
+- **Ordine dei controlli.** Prima la base, poi il predicato, solo se la base accetta.
+- **Quando gira il predicato:**
+  - nelle **assegnazioni** solo con `-c`:
+
+    ```
+    var positivo p := -3
+    -- con -c: m:2: p: value -3 is not compatible with type int with(...)
+    ```
+
+  - con **`is` e `switch type`** gira **sempre**, anche senza `-c`;
+  - la **promozione** non lo esegue mai: guarda solo la base, e il predicato vede il valore già
+    promosso.
+- **Cosa vede.** Il predicato vede `this` (che non si può assegnare) e i nomi del modulo che lo
+  dichiara, non le variabili locali di chi lo usa. Deve valere un `bool`, altrimenti `with: the
+  predicate is not a bool`.
+- **`nil`.** Con una base che ammette `nil` il predicato gira con `this = nil`; una base `T!` rifiuta
+  `nil` prima del predicato.
+- **Stampa.** Un tipo `with` si stampa `int with(...)`: il testo del predicato non è nel p-code.
+
+---
+
+## 10. `is` e `switch type`
+
+### 10.1 `is`
+
+`(e is T)` o `is(e, T)` vale `true` se il valore di `e` appartiene al tipo `T`.
+
+```
+? (1 is int), " ", (1 is float), " ", (nil is int), " ", (nil is any)
+-- true false false true
+```
+
+Le regole di `is` sono **più severe** di quelle dell'assegnazione:
+
+- **`nil`.** Appartiene solo ad `any`.
+- **Nessuna promozione.** `(1 is float)` è `false`.
+- **Contenitori.** Gli aperti si controllano elemento per elemento, i marcati dal loro tipo.
+- **Predicati.** Un tipo `with` esegue sempre il predicato.
+- **Classi.** Contano la derivazione e la conformità.
+- **Errore.** Un operando che non è un tipo è l'errore `is: 3 is not a type`.
+
+### 10.2 `switch type`
+
+Sceglie un ramo secondo il tipo del valore, con le regole di `is`; vince il primo `case` che combacia:
+
+```
+proc descrivi(int|str|array[int] v)
+  switch type v
+  case int
+    ? "intero ", v + 1
+  case str
+    ? "stringa ", v.Upper()
+  case nil
+    ? "niente"
+  else
+    ? "altro ", v
+  end
+end
+descrivi(1)          -- intero 2
+descrivi("ciao")     -- stringa CIAO
+descrivi(nil)        -- niente
+descrivi([1, 2])     -- altro [1,2]
+```
+
+- Un `case` può elencare più tipi.
+- `case nil` è il caso del valore mancante.
+- Nel ramo la variabile resta del suo tipo dichiarato. Il restringimento automatico (`case int i`) non
+  c'è ancora.
+
+---
+
+## 11. Quando i tipi sono controllati
+
+| dove | senza `-c` | con `-c` |
+|---|---|---|
+| `var T x := e`, `x := e` | si adatta (promozione, marchio) | si adatta e si controlla |
+| parametri, `result :=` | si adatta | si adatta e si controlla |
+| elementi di un contenitore marcato | si adatta | si adatta e si controlla |
+| predicato di un tipo `with` in un'assegnazione | non gira | gira |
+| parametri dei **built-in** | si adatta e si controlla **sempre** | uguale |
+| parametri **per riferimento** (`T@`) | tipi **uguali**, sempre | uguale |
+| operatori (`+`, `<`, `and`, ...) | controllano sempre gli operandi | uguale |
+| condizioni (`if`, `while`, ...) | devono essere `bool`, sempre | uguale |
+| `is`, `switch type`, `catch (T e)` | regole di `is`, sempre | uguale |
+
+Il controllo si può leggere e cambiare dal programma con il built-in `typecheck()` (senza argomento:
+lo stato attuale; `typecheck(true)`: lo accende e ritorna lo stato precedente).
+
+### 11.1 Gli errori degli operatori
+
+```
+? 1 + "a"                  -- integer + with a non integer
+? "a" + 1                  -- str + with a non str
+? 1 = "1"                  -- int op = with a non int
+? 1 = nil                  -- false   (nil a destra: sempre ammesso)
+? true + 1                 -- plus not implemented
+? 1 and true               -- and with a non boolean expression
+? [1] = [1]                -- eq not implemented
+? 9223372036854775807 + 1  -- integer overflow
+```
+
+Gli array e i dict non si confrontano con `=` (solo con `nil`).
+
+---
+
+## 12. Sottotipi
+
+Fra tipi dichiarati (parametri di una firma, contenitori, alias, argomenti di tipo rispetto ai vincoli
+dei generici) vale `S <= T` ("ogni valore di `S` sta in `T`"):
+
+- **`any`.** Ogni tipo sta in `any`; `any` sta solo in `any`.
+- **Tipi di base.** Solo nello stesso tipo: `int` non sta in `float` (la promozione vale per i
+  valori, non fra tipi).
+- **Unioni.** `S1|S2 <= T` se entrambe le alternative stanno in `T`; `S <= T1|T2` se `S` sta in una
+  delle due.
+- **`!`.** `S <= T!` solo se anche `S` esclude `nil`: `str` non sta in `str!`.
+- **Contenitori.** `array[S] <= array[T]` e `dict[S] <= dict[T]` se `S <= T` (covarianti); le tuple
+  posizione per posizione.
+- **Classi.** Una classe derivata, o conforme con `<I>`, sta nella base.
+- **Firme.** Le regole della sezione 6.
+- **`with`.** `S with ... <= T` se `S <= T` (il predicato restringe soltanto); `S <= T with ...` solo se
+  sono lo stesso tipo: due predicati non si confrontano.
+
+---
+
+## 13. Come si stampano i tipi
+
+- `any` si stampa `any`, anche se scritto `?`; un alias di `any` stampato da solo vale `nil`.
+- Un tipo che rifiuta `nil` si stampa `T!`, anche se scritto `T not`: `int!`, `array[str!]`, `int!
+  with(...)`.
+- Le firme dei valori si stampano senza i nomi dei parametri: `(any:int, any)`. Le funzioni si stampano
+  con i nomi: `<func int m.doppio(int n) -- pcode>`.
+- Le classi si stampano `<class m.Forma>`, i messaggi di tipo usano la stessa forma lunga.
+- Nei nomi delle istanziazioni e nei messaggi dei generici una classe si scrive `m.Forma`, anche
+  dentro un tipo composto: `<class m.pila[array[m.punto]]>`, `m.numero|m.altro does not satisfy the
+  constraint m.ordinabile of T`.
+
+---
+
+## 14. Cosa non c'è ancora
+
+- **Inferenza:** non c'è per il costruttore delle classi generiche, né dal tipo atteso del
+  risultato (`var int x := crea()`).
+- **Restringimento nei rami:** in `switch type` (`case int i`) non c'è.
+- **Tipi distinti:** solo alias trasparenti, e alias con parametri.
+- **`switch type`:** mancano i controlli di completezza e dei `case` irraggiungibili.
+- **Aritmetica con le date:** non c'è.
+- **Firme:** `...`, `*` e `@` non si possono scrivere in una firma.
+- **`verify`:** modella solo `int` e `bool`; gli altri tipi sono valori sconosciuti.

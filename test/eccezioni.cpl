@@ -1,0 +1,212 @@
+-- eccezioni: try/catch/finally e raise (change eccezioni)
+-- errore a runtime preso, metodi di error, is
+try
+  ? 1 div 0
+  ? "non stampato"
+catch (error e)
+  ? "preso: ", e.Message()
+  ? e.Value(), " ", e.Module(), " ", e.Line()
+  ? e
+  ? is(e, error), " ", is(5, error)
+end
+? "dopo"
+proc b()
+  raise("da b")
+end
+proc a()
+  b()
+end
+try
+  a()
+catch (str s)
+  ? s
+end
+var int i
+for i:=1 to 3
+  try
+    raise(i)
+  catch (int n)
+    ? n
+  end
+end
+try
+  raise(5)
+catch (str s)
+  ? "str"
+catch (int n)
+  ? "int ", n
+catch (any x)
+  ? "any"
+end
+class Base
+end
+class Derivata(Base)
+end
+try
+  raise(Derivata())
+catch (Base bb)
+  ? "base preso"
+end
+try
+  try
+    raise(5)
+  catch (str s)
+    ? "no"
+  end
+catch (int n)
+  ? "esterno ", n
+end
+for i:=1 to 4
+  try
+    if i mod 2 = 0
+      raise("a")
+    else
+      raise(i)
+    end
+  catch (str e)
+    ? "s ", e
+  catch (int e)
+    ? "i ", e
+  end
+end
+try
+  ? "corpo"
+finally
+  ? "fine"
+end
+try
+  try
+    raise("x")
+  finally
+    ? "pulizia"
+  end
+catch (str s)
+  ? s
+end
+try
+  try
+    raise(1)
+  catch (int n)
+    raise("dal catch")
+  finally
+    ? "pulizia"
+  end
+catch (str s)
+  ? s
+end
+try
+  try
+    raise("primo")
+  finally
+    raise("secondo")
+  end
+catch (str s)
+  ? s
+end
+try
+  raise(404, "non trovato")
+catch (error e)
+  ? e.Value(), " ", e.Message(), " ", e.Line()
+end
+try
+  try
+    raise(7)
+  catch (int n)
+    raise
+  end
+catch (int m)
+  ? "rilancio ", m
+end
+try
+  try
+    ? 1 div 0
+  catch (error e)
+    raise(e)
+  end
+catch (error e2)
+  ? "rilanciato ", e2.Line()
+end
+-- try in func, metodi, for e for each interrotti, ricorsione, molte eccezioni
+func int f(int x)
+  var int k
+  try
+    for k:=1 to 10
+      if k = x
+        raise(k * 100)
+      end
+    end
+    result := 0
+  catch (int n)
+    result := n
+  end
+end
+? f(3), " ", f(20)
+func int g(array[int] a)
+  var int v
+  var int t := 0
+  try
+    for each v in a
+      t := t + 10 div v
+    end
+  catch (error e)
+    t := -1
+  end
+  result := t
+end
+? g([1,2,5]), " ", g([1,0,5])
+class C
+  var int n := 0
+  proc Init(int k)
+    n := k
+  end
+  func int Div(int d)
+    try
+      result := n div d
+    catch (error e)
+      result := -99
+    finally
+      n := n + 1
+    end
+  end
+end
+var C c := C(10)
+? c.Div(2), " ", c.Div(0), " ", c.n
+func int rec(int d)
+  if d = 0
+    raise("fondo")
+  end
+  result := rec(d - 1)
+end
+var int z
+for z:=1 to 3
+  try
+    ? rec(50)
+  catch (str s)
+    ? s, " ", z
+  end
+end
+var int cnt := 0
+for z:=1 to 20000
+  try
+    raise(|z, "abc", [z]|)
+  catch (tuple[int, str, array[int]] t)
+    cnt := cnt + 1
+  end
+end
+? cnt
+-- la variabile di un catch e' del suo blocco (change scope-di-blocco): dopo l'end non c'e' piu' e
+-- il nome si puo' dichiarare; un catch con il nome di una var di fuori e' un errore di compilazione
+-- (eccezioni_err.cpl)
+try
+  raise(3)
+catch (int solocatch)
+  ? solocatch
+end
+try
+  ? solocatch
+  ? "NON FALLITO"
+catch (error x)
+  ? x.Message(), " ", x.Line()
+end
+var int solocatch := 1
+? solocatch

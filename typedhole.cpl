@@ -329,6 +329,10 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    Senza ensure e modifies il meccanismo e' debole: l'LLM soddisfa vincoli deboli in modo
    banale o tocca variabili che non doveva.
 
+   CORRETTO (vedi 4.8): le clausole non stanno sul buco ma sul BLOCCO CON CONTRATTO che lo
+   contiene, e ensure diventa post: funzioni, blocchi e buchi usano lo stesso vocabolario
+   (pre, post, modifies, uses, example/test). Un -? da solo resta possibile (4.12).
+
    4.2 contesto del prompt, costruito dal compilatore esteso
    - nomi visibili con categoria e tipo (vedi sezione 5)
    - fatti noti in quel punto (i=100, f e' opened_file, ...)
@@ -339,6 +343,18 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    genera -> compila -> verifica -> errori all'LLM -> ripete (con un massimo di tentativi).
    Si accetta solo codice che passa il checker (ed eventualmente runtest).
 
+   - i controesempi del checker (verify li stampa gia': "counterexample: a = ...") tornano
+     all'LLM come casi concreti che falliscono, piu' utili del solo messaggio, e diventano
+     test del buco: una rigenerazione futura non puo' ricadere nello stesso errore
+   - l'LLM produce codice E PROVA: invarianti di ciclo e assert intermedi (lemmi). Sono
+     innocui per costruzione: dimostrati aiutano (un post che dipende da un ciclo passa da
+     "non so" a dimostrato), non dimostrati si scartano e si rigenera. Oggi verify rende
+     arbitrario tutto cio' che un ciclo scrive: le invarianti sono il pezzo che manca, e
+     l'invariant dei cicli oggi compila ancora in COMMENT
+   - diagnostica leggibile dalla macchina: un --json di compiler e verify, con obblighi
+     identificati in modo stabile, posizione e controesempio strutturato; serve al ciclo e
+     al resoconto 4.6 ("dimostrato prima, non dimostrato ora" diventa un confronto)
+
    4.4 livello di verifica piu' severo dentro i buchi
    - l'LLM modifica SOLO la regione del buco: contratto e contesto sono in sola lettura
      (difesa contro "aggiusto il test invece del codice")
@@ -347,6 +363,20 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    - un "non so" del checker NON diventa in silenzio un check a runtime: e' riportato al
      programmatore come obbligo non dimostrato, da accettare o rifiutare esplicitamente
    - effetti: buco puro per default, le capacita' si concedono con uses
+   - le vie di fuga che cpl2 ha oggi, da chiudere dentro i buchi:
+       catch (error e)         prende tutto: trasforma un controllo fallito in un risultato
+                               silenziosamente sbagliato (per il checker un errore catturato
+                               e' un percorso valido). Vietato o limitato a tipi precisi
+       typecheck(false)        spegne i controlli a meta' esecuzione: vietato
+       scrivere la variabile   in cpl2 cambia il ciclo; vietandolo ogni for termina per
+         di un for nel corpo   costruzione
+       while e ricorsione      solo con decreases (purefunctions.cpl 7): verify dimostra la
+                               correttezza PARZIALE, un ciclo infinito "soddisfa" ogni post
+       import                  solo se concesso da uses (import file = io, import time)
+       builtin., thismodule.x :=, .Dict
+                               vie per raggiungere nomi fuori dal frame: caso per caso
+     L'assenza di return/break (per disegno) aiuta: ogni corpo e ogni blocco ha una sola
+     uscita normale
 
    4.5 stanare i malintesi (specifica incompleta)
    - esempi nel buco (example)
@@ -356,6 +386,65 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    - generazione differenziale: due generazioni indipendenti confrontate su input casuali
      che rispettano i vincoli d'ingresso; se divergono la richiesta e' ambigua e si chiede
      al programmatore di stringere la specifica
+   - il rischio maggiore non e' il codice sbagliato rispetto alla specifica, ma la
+     SPECIFICA sbagliata o debole, che il checker non vede. Controlli meccanici:
+       vacuita'      un pre insoddisfacibile rende dimostrato qualunque cosa: il checker
+                     chiede al solver se i pre sono soddisfacibili, e segnala un post che si
+                     dimostra anche con il corpo vuoto
+       mutanti       si altera il codice accettato (< in <=, +1 in +0, un ramo tolto): un
+                     mutante che soddisfa ancora tutti i post e i test vuol dire che la
+                     specifica non distingue il codice giusto da quello sbagliato, e il
+                     resoconto lo dice ("la specifica non vieta di perdere l'ultimo elemento")
+       due fasi      dalla descrizione l'LLM propone prima SOLO pre/post/esempi, il
+                     programmatore li approva, poi una SECONDA generazione, che non vede il
+                     ragionamento della prima, scrive il codice: lo stesso malinteso nella
+                     specifica e nel codice nessun checker lo trova
+       anti-esempi   senza codice: per ogni example il sistema genera uscite SBAGLIATE
+                     (un elemento in meno, due scambiati, un valore cambiato) e chiede al
+                     solver se i post le rifiutano. Un post che accetta ordinati = [] per
+                     dati = [3,1,2] e' debole, e lo si scopre PRIMA di generare il codice
+       triangolo     (come Clover, Sun et al. 2023) tre controlli tra descrizione, post e
+                     codice: post-codice lo dimostra il checker; un LLM che NON vede la
+                     descrizione ricostruisce cosa fa il blocco dai soli post, e un altro dal
+                     solo codice; se le tre versioni non coincidono qualcosa e' stato
+                     frainteso. Due lati su tre sono euristici, ma trovano proprio i
+                     malintesi di interpretazione
+       ripetizione   un post che e' sintatticamente il corpo (result = a*b+c per
+                     result := a*b+c) e' vero ma non controlla niente di indipendente: il
+                     resoconto lo segnala (per funzioni banali va bene)
+
+   4.5.1 un LLM sa scrivere pre/post significativi?
+
+   Si', ma CORRETTI piu' che COMPLETI (in linea con nl2postcond, Endres et al. FSE 2024, che
+   misura proprio la differenza tra post corretti e post che distinguono i mutanti):
+
+     cosa                                  LLM     perche'
+     ------------------------------------  ------  ----------------------------------------
+     post "di forma" (Len, intervalli,     bene    sono la parte esplicita della descrizione
+     segno, nil)
+     post corretti ma deboli               spesso  "ordinato" senza "permutazione": va bene
+                                                   anche []
+     post che ripetono il codice           spesso  veri, ma non indipendenti
+     pre troppo forti                      a volte rendono il corpo facile
+     frame (modifies) completo             male    dimentica cosa NON deve cambiare
+     proprieta' relazionali (old, somme,   medio   dipende da cosa il linguaggio dei
+     quantificatori)                               contratti lascia scrivere
+
+   - il limite vero oggi e' cpl2, non l'LLM: senza quantificatori, implies, predicati ghost
+     e multinsiemi "ordinato" e "permutazione di" non si possono scrivere, e verify modella
+     solo interi e booleani. L'LLM e' COSTRETTO a post deboli. Il linguaggio dei contratti
+     viene prima (8.9)
+   - pre troppo forti: nel mondo chiuso del congelamento ogni chiamante deve dimostrare il
+     pre, e un blocco begin deve dimostrarlo nel codice sopra di lui. Un pre rafforzato per
+     facilitarsi il corpo SPOSTA l'obbligo sui chiamanti e li' diventa "pre of f refuted" o
+     "not proved": il trucco si scopre da solo
+   - il programmatore rivede la SPECIFICA, non il codice: tre righe di post si leggono,
+     cinquanta righe generate no. Funziona solo se i post sono leggibili: altro argomento
+     per quantificatori e predicati ghost con nomi parlanti (ordinato(a)) invece di
+     formule lunghe
+   - conclusione: pre/post dell'LLM sono una BOZZA da approvare, non una garanzia. Il
+     sistema non si fida della specifica piu' che del codice: ne MISURA la forza
+     (anti-esempi, mutanti, vacuita') e la mostra al programmatore
 
    4.6 resoconto prima dell'accettazione
      obblighi dimostrati
@@ -379,6 +468,137 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    verita'; le build restano deterministiche. Il buco sopravvive nel p-code come pcode
    esplicito (id + posizione nel sorgente) per il checker; servono i numeri di riga nel
    p-code.
+
+   4.8 il blocco con contratto (DECISO: costrutto generale)
+
+   Un blocco con i suoi pre/post/modifies, usabile ovunque si scrive un'istruzione. Non e'
+   legato ai buchi: serve anche al codice scritto a mano (una sezione di una funzione lunga,
+   verificata a parte) e resta dopo che un buco e' stato svolto: il codice dell'LLM sta
+   dentro il blocco, sotto il contratto, che e' fuori dalla regione generata e quindi in
+   sola lettura (4.4).
+
+   DECISO: il blocco si apre con begin e si chiude con end; l'etichetta tra virgolette dopo
+   begin e' facoltativa (serve a nominare il blocco nel resoconto di verify e nei messaggi;
+   senza etichetta il blocco si indica con la riga del begin). begin diventa una parola
+   riservata.
+
+   begin "etichetta"          begin
+     pre ...                    pre ...
+     post ...                   post ...
+     modifies ...               modifies ...
+     <istruzioni>               <istruzioni>
+   end                        end
+
+   var int array dati := leggiDati()
+   var int array ordinati := []
+
+   begin "ordina"                          -- l'etichetta e' facoltativa: anche solo begin
+     pre  dati.Len > 0
+     post ordinati.Len = dati.Len
+     post ordinato(ordinati)
+     modifies ordinati
+     -? "ordina dati in modo crescente senza perdere elementi"
+   end
+
+   ? ordinati[0]
+
+   Regole, quasi tutte prese da cio' che c'e' gia' per le funzioni:
+   - le clausole stanno solo all'inizio del blocco (righe vuote e commenti ammessi), come i
+     pre/post in testa a un corpo: il compilatore ha gia' il meccanismo (testaCorpo)
+   - i post si valutano all'uscita: il blocco si lascia solo arrivando a end o con
+     un'eccezione (niente return/break, per disegno), quindi il compilatore li sposta in
+     fondo con emit_rotate come fa contrattiChiudi; con un'eccezione i post non si valutano
+   - old.x vale il valore di x all'ingresso del BLOCCO: e' il locale nascosto old.x dei
+     post, salvato all'inizio del blocco invece che all'inizio della funzione
+   - le variabili dichiarate dentro sono variabili di blocco (change scope-di-blocco) e
+     spariscono all'uscita: per "restituire" qualcosa il blocco modifica una variabile
+     esterna, che deve essere in modifies
+   - modifies si controlla sui nomi, come per le funzioni (purefunctions.cpl 3): una
+     scrittura fuori dalla lista e' un errore, e cosi' si intercettano i refusi
+   - a runtime il blocco gira INLINE, nello stesso contesto: nessuna chiamata, nessun
+     frame; costano solo i suoi controlli, che il congelamento toglie quando sono dimostrati
+
+   p-code: LINE, i pre (PRE), i salvataggi old.x, il corpo, i post (POST) spostati in fondo.
+   Nessun pcode nuovo per il blocco in se'; il blocco va pero' riconoscibile nel p-code
+   (inizio, fine, clausole) perche' il checker lo tratti come una unita' (4.9).
+
+   4.9 il checker: lo scheletro si dimostra prima dei buchi
+
+   Il blocco si verifica in DUE pezzi separati:
+
+     funzione o modulo che contiene il blocco    il blocco da solo (una unita' in piu')
+     ----------------------------------------    -------------------------------------
+     ...                                         ingressi: le variabili visibili, ognuna
+     obbligo: i pre del blocco                   un valore qualunque del suo tipo
+     modifies -> valori arbitrari del tipo       ipotesi: i pre
+     ipotesi: i post del blocco                  obblighi: i post, modifies rispettato
+     ...il resto si dimostra usando i post
+
+   A sinistra il blocco e' trattato come una CHIAMATA RISOLTA: e' lo stesso meccanismo che
+   verify usa gia' per le chiamate (testa del chiamato con i pre, frame, coda con i post
+   come ipotesi). Il corpo non serve, quindi:
+   - uno scheletro pieno di buchi non svolti si verifica GIA', "a meno dei buchi": se i
+     contratti dei buchi sono giusti, il programma e' corretto
+   - quando un buco viene svolto (dall'LLM o a mano) si verifica solo la sua unita'; il
+     resto non si tocca finche' il contratto non cambia (l'hash k di 4.7)
+   - il congelamento (sezione 7) pretende che non resti nessun buco non svolto: le
+     dimostrazioni "a meno dei buchi" diventano piene
+   - il resoconto di verify ha un esito in piu': proved assuming holes
+
+   Lo stesso vale per un blocco scritto a mano: una funzione lunga si verifica per pezzi,
+   e un pezzo che cambia si riverifica da solo.
+
+   4.10 sotto-buchi: raffinamento passo per passo
+
+   Davanti a un buco grosso l'LLM puo' non scrivere tutto il codice: scrive una struttura
+   di blocchi piu' piccoli, ognuno con pre/post e un -?. Il checker controlla SUBITO che i
+   post dei sotto-blocchi bastino a dimostrare il post del padre, prima che vengano
+   riempiti (4.9, lato sinistro). E' il raffinamento a passi di Wirth, con ogni passo
+   verificato, e la scomposizione proposta dall'LLM e' qualcosa che il programmatore vede e
+   approva prima del codice.
+
+   begin "ordina"
+     post ordinato(ordinati) and permutazione(ordinati, dati)
+     modifies ordinati
+     begin "dividi"        pre ... post ... modifies ...   -?   -- contratti proposti dall'LLM
+     begin "ordina parti"  pre ... post ... modifies ...   -?   -- checker: bastano per il
+     begin "fondi"         pre ... post ... modifies ...   -?   -- post di "ordina"?
+   end                                                       -- si': si svolgono uno a uno
+
+   (scritto compatto per brevita': ogni sotto-blocco ha la forma di 4.8)
+
+   4.11 un buco non svolto a runtime
+
+   Si esegue tutto il programma che non arriva al buco: un -? non svolto compila in un
+   pcode che, se eseguito, e' l'errore runtime "hole not filled: <descrizione>" alla riga
+   del buco (un error come gli altri: catturabile da try/catch, con il modulo e la riga).
+   Cosi' si scrive la struttura, la si esegue, e la si sviluppa un buco alla volta.
+
+   Idea: un buco non svolto con example fa da STUB. Se a runtime gli ingressi coincidono con
+   quelli di un esempio, invece dell'errore applica l'uscita dell'esempio: si esegue piu'
+   programma prima di svolgere il buco, e gli esempi restano test quando lo si svolge.
+   Idea lontana: per contratti semplici (interi, booleani) il solver potrebbe TROVARE valori
+   che soddisfano i post ed eseguire il buco "per specifica".
+
+   4.12 un -? fuori da un blocco con contratto
+
+   Resta possibile, ed e' comodo per abbozzare. Ma non ha frame: per il checker puo'
+   modificare tutto il visibile, e tutto cio' che viene dopo finisce in "non so". Regola:
+   ammesso in sviluppo, segnalato da verify, vietato al congelamento.
+
+   4.13 l'architettura sopra le funzioni
+
+   I vincoli visti fin qui stanno DENTRO funzioni, blocchi e classi. Per un ambiente in cui
+   l'LLM non puo' uscire dall'architettura serve anche il livello sopra:
+   - dipendenze tra moduli: un modulo dichiara da chi puo' dipendere o chi puo' importarlo
+     (strati: dominio non importa file); si controlla al congelamento, dove la chiusura
+     degli import e' nota
+   - visibilita': local esiste nella grammatica ma non gira (P_LOCAL non e' implementato).
+     Con local funzionante un buco vede solo l'interfaccia pubblica degli altri moduli, e
+     il contesto del prompt (4.2) diventa piu' piccolo e piu' preciso
+   - classi: liskov / not liskov e le invarianti di classe (purefunctions.cpl 14) sono gia'
+     vincoli d'architettura: un buco che aggiunge una sottoclasse a una catena liskov ne
+     eredita gli obblighi
    ------------------------------------------------------------------------------------------ */
 
 
@@ -547,5 +767,12 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    8.9 linguaggio dei predicati in ensure dei buchi: come esprimere "ordinato" o
        "permutazione di" restando nel frammento decidibile (predicati di libreria con
        significato noto al checker?)
+   8.10 DECISO: il blocco con contratto si apre con begin, l'etichetta e' facoltativa (4.8)
+   8.11 un -? svolto dentro un blocco: le clausole del blocco entrano nell'hash k (4.7)?
+        Direi di si': cambiare il contratto deve far riverificare il codice prodotto
+   8.12 stub da example (4.11): solo uguaglianza esatta degli ingressi? Quali variabili
+        sono "ingressi" di un blocco: quelle lette, quelle nominate negli esempi?
+   8.13 dipendenze tra moduli (4.13): dichiarate nel modulo stesso o in un file di
+        architettura a parte, comune a tutto il programma?
    ------------------------------------------------------------------------------------------ */
 

@@ -1,0 +1,173 @@
+/*
+
+   I metodi di datetime e clocktime: parti, Date/Time, spostamenti (clocktime gira attorno alla
+   mezzanotte), distanze troncate verso zero, Format con i token dell'ora (HH H mm m ss s SSS),
+   date.WithTime, MakeDateTime e MakeClockTime. Gli errori a runtime sono in fondo.
+   L'atteso e' datetime_methods.out.
+
+*/
+
+var datetime x := #2026-10-11 10:30:15.250#
+? x.Year()
+? x.Month()
+? x.Day()
+? x.Hour()
+? x.Minute()
+? x.Second()
+? x.Millisecond()
+? x.DayOfWeek()
+? x.DayOfYear()
+? #2026-10-11 10:30#.Date()
+? #2026-10-11 10:30#.Time()
+? #23:59:58.007#.Hour()
+? #23:59:58.007#.Minute()
+? #23:59:58.007#.Second()
+? #23:59:58.007#.Millisecond()
+? #2026-01-31 08:15#.AddMonths(1)
+? #2024-01-31 23:30#.AddHours(1)
+? #2024-01-01 00:00#.AddMilliseconds(-1)
+? #23:00#.AddHours(2)
+? #00:30#.AddHours(-1)
+? #10:00#.AddMinutes(1500)
+var datetime y := #2026-10-12 09:00#
+? x.DaysTo(y)
+? x.SecondsTo(y)
+? x.MillisecondsTo(y)
+? y.SecondsTo(x)
+? #10:00#.SecondsTo(#09:59:30#)
+? #2026-10-11 09:05:07.030#.Format("DD/MM/YYYY H:mm:ss.SSS")
+? #2026-10-11 09:05:07.030#.Format()
+? #09:05#.Format()
+? #2026-10-11#.Format("YYYY HH:mm")
+? #10:00#.AddHours
+? #2026-10-11#.WithTime(#10:30#)
+? #2026-10-11#.WithTime()
+? (#2026-10-11#.WithTime() = #2026-10-11#)
+? MakeDateTime(2026, 10, 11, 9, 5)
+? MakeClockTime(23, 59, 59, 999)
+? MakeDateTime
+? #2026-10-11 10:00#.Format("dddd D MMMM YYYY, [ore] HH:mm")
+? #10:00#.Format("YYYY-MM-DD HH")
+? #2026-10-11 10:00#.IsLeapYear()
+? #2024-02-10 10:00#.DaysInMonth()
+? #2024-02-29 12:00#.AddYears(1)
+? #2026-10-11 10:00#.AddSeconds(-36000)
+? #2026-10-11 10:00#.AddDays(-1)
+? #10:00#.AddSeconds(-1)
+? #10:00#.AddMilliseconds(86400001)
+? #10:00#.MillisecondsTo(#09:00#)
+? #23:59:59.999#.MillisecondsTo(#00:00#)
+
+// argomenti per nome, valore metodo, Format con nil
+? #10:00#.AddHours(hours:=3)
+var any f := #2026-10-11 10:00#.AddDays
+? f(2)
+? #2026-10-11 10:00#.Format(nil)
+? #2026-10-11#.WithTime(nil)
+? MakeClockTime(7, second:=5)
+? MakeDateTime(2000, 2, 29, millisecond:=1)
+? (MakeDateTime(2026, 10, 11) = #2026-10-11#)
+? #2026-10-11 10:00#.Date().WithTime(#2026-10-11 10:00#.Time())
+
+-- errori a runtime (prima in datetime_methods_err.cpl)
+var datetime dt := #2026-10-11 10:00#
+var clocktime t := #10:00#
+try
+  ? dt.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.Hour2()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  dt.Year := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  t.Hour := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #9999-12-31 23:00#.AddHours(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #0000-01-01 00:00#.AddMilliseconds(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #9999-12-31 10:00#.AddMonths(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- con gli interi a 64 bit (change interi-64-bit) le distanze non escono piu' dall'int
+? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)
+? dt.MillisecondsTo(#2026-11-11 10:00#)
+try
+  ? dt.DaysTo(#2026-10-11#)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.SecondsTo(dt)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? dt.AddHours()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-10-11#.WithTime(dt)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeClockTime(24)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeClockTime(10, -1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 2, 30)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 2, 3, 10, 0, 0, 1000)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? t.Format("[HH")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

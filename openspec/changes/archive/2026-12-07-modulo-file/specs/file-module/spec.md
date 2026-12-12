@@ -1,0 +1,136 @@
+# Spec Delta
+
+## Purpose
+
+Definisce il modulo nativo `file`: il tipo `File` per leggere e scrivere file di testo a righe o per
+intero, l'apertura che restituisce `nil` quando fallisce, e le funzioni `Exist` e `Size` sul file
+system.
+
+## ADDED Requirements
+
+### Requirement: Il modulo file e il tipo File
+
+Dopo `import file`, `file.File` SHALL essere un tipo: `file.File()` SHALL creare un file chiuso,
+`var file.File f` SHALL dichiarare una variabile di quel tipo, `(f is file.File)` SHALL valere `true`
+per un valore creato dal modulo, e con `--typecheck` un altro valore SHALL essere rifiutato. Un
+`File` SHALL stampare `<File <nome> <modo>>` quando e' aperto e `<File closed>` quando e' chiuso.
+Chiamare `file.File` con argomenti SHALL essere un errore a runtime.
+
+#### Scenario: costruzione e tipo
+- **WHEN** il programma esegue `import file`, `var file.File f := file.File()` e `? f, " ", (f is file.File)`
+- **THEN** stampa `<File closed> true`
+
+#### Scenario: tipo rifiutato
+- **WHEN** con `--typecheck` il programma esegue `var file.File g := 3`
+- **THEN** l'esecuzione fallisce con un errore di tipo
+
+### Requirement: Aprire con il metodo Open
+
+`f.Open(name, mode:="r")` SHALL aprire il file `name` nel modo indicato: `"r"` per leggere, `"w"`
+per scrivere creando il file o svuotandolo, `"a"` per scrivere in fondo creandolo se manca. Un modo
+diverso SHALL essere l'errore `Open: invalid mode: <modo>`. Un file che il sistema non apre SHALL
+essere l'errore `Open: cannot open <nome>: <motivo>`. `Open` su un file gia' aperto SHALL essere
+l'errore `Open: the file is already open`.
+
+#### Scenario: file assente
+- **WHEN** il programma esegue `f.Open("non_esiste.txt")`
+- **THEN** l'esecuzione fallisce con un errore che inizia con `Open: cannot open non_esiste.txt: `
+
+#### Scenario: modo non valido
+- **WHEN** il programma esegue `f.Open("a.txt", "x")`
+- **THEN** l'esecuzione fallisce con `Open: invalid mode: x`
+
+### Requirement: Aprire con la funzione del modulo
+
+`file.Open(name, mode:="r")` SHALL restituire un `File` aperto, o `nil` quando il sistema non apre il
+file. Un modo non valido SHALL essere l'errore `Open: invalid mode: <modo>`, come per il metodo.
+
+#### Scenario: apertura riuscita
+- **WHEN** il programma esegue `var any g := file.Open("a.txt", "w")` e `? g`
+- **THEN** stampa `<File a.txt w>`
+
+#### Scenario: apertura fallita
+- **WHEN** il programma esegue `? file.Open("non_esiste.txt")`
+- **THEN** stampa `nil`
+
+### Requirement: Scrivere
+
+`f.Write(s)` SHALL scrivere la stringa `s` cosi' com'e' e `f.WriteLine(s)` SHALL scrivere `s`
+seguita da `\n`, su un file aperto in `"w"` o `"a"`. Su un file chiuso o aperto in lettura SHALL
+essere l'errore `<metodo>: the file is not open for writing`.
+
+#### Scenario: scrittura e accodamento
+- **WHEN** il programma apre `a.txt` in `"w"`, esegue `WriteLine("uno")` e `Write("du")`, chiude, apre in `"a"`, esegue `WriteLine("e")`, chiude, e poi legge tutto con `ReadAll()`
+- **THEN** il testo letto e' `uno\ndue\n`
+
+#### Scenario: scrittura su un file in lettura
+- **WHEN** il programma apre un file esistente in `"r"` ed esegue `Write("x")`
+- **THEN** l'esecuzione fallisce con `Write: the file is not open for writing`
+
+### Requirement: Leggere a righe
+
+`f.Read()` SHALL restituire la riga seguente senza il `\n` finale e senza un `\r` che lo precede.
+L'ultima riga SHALL essere letta anche se non finisce con `\n`. `f.Eof()` SHALL valere `true` quando
+non resta niente da leggere e `false` altrimenti, anche prima della prima `Read`. `Read` quando
+`Eof()` e' `true` SHALL essere l'errore `Read: end of file`. `Read`, `ReadAll` ed `Eof` su un file
+chiuso o aperto in scrittura SHALL essere l'errore `<metodo>: the file is not open for reading`.
+
+#### Scenario: ciclo di lettura
+- **WHEN** `a.txt` contiene `uno\r\ndue\ntre` e il programma esegue `while not f.Eof()` con `? f.Read()` nel corpo
+- **THEN** stampa `uno`, `due` e `tre` su tre righe
+
+#### Scenario: file vuoto
+- **WHEN** il programma apre in lettura un file vuoto ed esegue `? f.Eof()`
+- **THEN** stampa `true`
+
+#### Scenario: oltre la fine
+- **WHEN** dopo l'ultima riga il programma esegue `f.Read()`
+- **THEN** l'esecuzione fallisce con `Read: end of file`
+
+### Requirement: Leggere tutto
+
+`f.ReadAll()` SHALL restituire tutto il testo dalla posizione corrente alla fine, senza
+trasformazioni, e `""` quando non resta niente; dopo, `Eof()` SHALL valere `true`.
+
+#### Scenario: dopo una riga
+- **WHEN** `a.txt` contiene `uno\ndue\n` e il programma esegue `f.Read()` e poi `f.ReadAll()`
+- **THEN** `ReadAll` restituisce `due\n`
+
+### Requirement: Chiudere
+
+`f.Close()` SHALL chiudere il file, scrivendo quanto resta; su un file chiuso SHALL NOT fare niente.
+Dopo `Close`, `f.Open` SHALL poter riaprire lo stesso oggetto. Un `File` aperto che il programma non
+raggiunge piu' SHALL essere chiuso quando il garbage collector lo raccoglie, e comunque alla fine del
+programma, scrivendo quanto resta.
+
+#### Scenario: doppia chiusura
+- **WHEN** il programma esegue `f.Close()` due volte
+- **THEN** non c'e' alcun errore
+
+#### Scenario: file dimenticato aperto
+- **WHEN** un programma apre `b.txt` in `"w"`, esegue `WriteLine("x")` e termina senza `Close`, e un secondo programma legge `b.txt`
+- **THEN** il secondo programma legge `x`
+
+### Requirement: Exist e Size
+
+`file.Exist(name)` SHALL valere `true` se `name` e' un file regolare e `false` altrimenti (anche per
+una directory). `file.Size(name)` SHALL restituire la dimensione in byte di un file regolare e `-1`
+per un nome che non e' un file regolare; una dimensione che non sta in un `int` SHALL essere l'errore
+`Size: result out of int range`.
+
+#### Scenario: file esistente
+- **WHEN** `a.txt` contiene `uno\n` e il programma esegue `? file.Exist("a.txt"), " ", file.Size("a.txt")`
+- **THEN** stampa `true 4`
+
+#### Scenario: nome assente e directory
+- **WHEN** il programma esegue `? file.Exist("manca.txt"), " ", file.Size("manca.txt"), " ", file.Exist(".")`
+- **THEN** stampa `false -1 false`
+
+### Requirement: I nomi del modulo e del tipo
+
+`file.Dict` SHALL contenere `File`, `Open`, `Exist` e `Size`. Il `Dict` di un `File` SHALL contenere
+i nomi dei suoi metodi: `Open`, `Close`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`.
+
+#### Scenario: nomi
+- **WHEN** il programma stampa ordinati `file.Dict` e `file.File().Dict`
+- **THEN** compaiono esattamente i nomi elencati

@@ -1,0 +1,35 @@
+-- unione e piu tipi in un case --
+int
+str
+float o bool
+float o bool
+nil
+altro
+-- il primo che corrisponde --
+any
+-- nessuna corrispondenza senza else --
+dopo
+-- selettore valutato una volta --
+valuto
+str
+-- nil: non e un int; case nil --
+altro
+int o nil
+any prende anche nil
+-- classi derivate e conformi --
+B e un A
+C e conforme ad A
+-- tipo con predicato --
+int
+positivo
+-- contenitori aperti e marcati --
+array[int]
+array[any]
+-- enum --
+colore
+-- annidati, stesso nome in due rami --
+int 1
+str a
+int 2
+149: switch type: 3 is not a type
+int, case t non provato

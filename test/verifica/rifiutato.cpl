@@ -1,0 +1,9 @@
+/*
+
+   verify: un assert falso nel codice di modulo (codice d'uscita 1); quello che segue e'
+   irraggiungibile.
+
+*/
+
+assert 1 = 2
+assert 1 = 1

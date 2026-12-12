@@ -1,0 +1,15 @@
+-- le classi come tipi: il caso rappresentativo di un rifiuto non preso. Compila soltanto.
+-- Tutti gli altri rifiuti (inizializzazioni, parametro, nil in A!) sono in fondo a
+-- class_types.cpl, ciascuno in un try.
+--
+-- Con: ./compiler test/class_types_err.cpl && ./interpreter --typecheck test/class_types_err.pcd
+-- ci si aspetta su stderr
+--   class_types_err:15: y: value <instance of class_types_err.A> is not compatible with type <class class_types_err.D>
+-- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
+
+class A
+end
+class D(A)
+end
+
+var D y := A()                               -- la base non sta nella derivata

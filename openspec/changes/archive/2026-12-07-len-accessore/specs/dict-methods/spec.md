@@ -1,0 +1,78 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Len, Has e Clear
+
+`d.Len` SHALL valere il numero di voci (accessore di `get_Len()`). `d.Has(any! key)` SHALL restituire `true` se
+il dict ha una voce con la chiave `key`, confrontata come in `d[key]` (cioè sulla sua forma
+stampata), `false` altrimenti. `d.Clear()` SHALL togliere tutte le voci e restituire `nil`.
+
+#### Scenario: Len
+- **WHEN** il programma esegue `var dict[int] d := {"a":1,"b":2}` e `? d.Len`
+- **THEN** stampa `2`
+
+#### Scenario: Has
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `? d.Has("a")` e `? d.Has("z")`
+- **THEN** stampa `true` e poi `false`
+
+#### Scenario: chiave non stringa
+- **WHEN** il programma esegue `var dict[int] d := {}`, `d[1] := 5` e `? d.Has("1")`
+- **THEN** stampa `true`
+
+#### Scenario: Clear
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `d.Clear()` e `? d.Len`
+- **THEN** stampa `0`
+
+### Requirement: Get legge senza errore
+
+`d.Get(any! key, any fallback)` SHALL restituire il valore della chiave `key` se presente,
+altrimenti `fallback` (`nil` se non passato), senza modificare il dict.
+
+#### Scenario: chiave presente
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}` e `? d.Get("a", 0)`
+- **THEN** stampa `1`
+
+#### Scenario: chiave assente con fallback
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}` e `? d.Get("z", 0)`
+- **THEN** stampa `0`
+
+#### Scenario: chiave assente senza fallback
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `? d.Get("z")` e `? d.Len`
+- **THEN** stampa `nil` e poi `1`
+
+### Requirement: Keys e Values in ordine di chiave
+
+`d.Keys()` SHALL restituire un array nuovo con le chiavi (stringhe) ordinate in ordine
+crescente, confrontando le stringhe byte per byte (non in ordine numerico né secondo la lingua).
+`d.Values()` SHALL restituire un array nuovo con i valori nell'ordine delle chiavi di `Keys()`.
+Modificare gli array restituiti SHALL NOT modificare il dict. L'array di `Keys()` SHALL essere
+marcato `array[str]` e quello di `Values()` `array[any]` (vedi `typed-containers`).
+
+#### Scenario: chiavi ordinate
+- **WHEN** il programma esegue `var dict[int] d := {"b":2,"c":3,"a":1}` e `? d.Keys()`
+- **THEN** stampa `[a,b,c]`
+
+#### Scenario: valori nell'ordine delle chiavi
+- **WHEN** il programma esegue `var dict[int] d := {"b":2,"c":3,"a":1}` e `? d.Values()`
+- **THEN** stampa `[1,2,3]`
+
+#### Scenario: ordine byte per byte
+- **WHEN** il programma esegue `var dict[int] d := {}`, `d[9] := 1`, `d[10] := 2` e `? d.Keys()`
+- **THEN** stampa `[10,9]`
+
+#### Scenario: copia indipendente
+- **WHEN** il programma esegue `var dict[int] d := {"a":1}`, `var array[str] k := d.Keys()`, `k.Append("z")` e `? d.Len`
+- **THEN** stampa `1`
+
+#### Scenario: Keys e' marcato array di str
+- **WHEN** il programma, eseguito con `--typecheck`, esegue `var dict[int] d := {"a":1}`, `var any k := d.Keys()` e `k.Append(1)`
+- **THEN** l'esecuzione si ferma con un errore di tipo
+
+### Requirement: Un letterale dict come ricevente
+
+Il compilatore SHALL accettare un letterale dict come ricevente di `.Nome`.
+
+#### Scenario: Len di un letterale
+- **WHEN** il programma esegue `? {"a":1,"b":2}.Len`
+- **THEN** il sorgente compila senza errori e stampa `2`

@@ -1,0 +1,14 @@
+true
+false
+false
+true
+true
+false
+pippo
+false
+true
+true
+true
+<func bool builtin.typecheck(bool on) -- built-in>
+48: i: value pippo is not compatible with type int
+54: typecheck: on: value 1 is not compatible with type bool

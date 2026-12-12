@@ -37,6 +37,9 @@ end
     11. cosa ci guadagna il congelamento
     12. questioni aperte
     13. funzioni astratte, leggi e test (l'esempio di distance in testa al file)
+    14. liskov e not liskov: la sostituibilita' dichiarata dalla classe
+    15. il linguaggio dei contratti: quantificatori, predicati di libreria, old,
+        variabili dichiarate nella testa di for, for each e comprehension
 
    ========================================================================================== */
 
@@ -166,6 +169,30 @@ end
    modifica niente), e tutto il resto dedotto. Meno espressivo, ma copre i casi che servono
    al checker. (observer NON va usato per questo: e' gia' legato a event/emitevent.)
 
+   DECISO: reads e modifies si possono scrivere ESPLICITAMENTE anche quando il checker
+   saprebbe dedurli. La lista e' ridondante di proposito: serve a trovare gli errori di
+   battitura e le scritture involontarie, come una dichiarazione di tipo. Corpo e lista
+   vengono confrontati:
+
+   var int totale := 0
+   var int totali := 0
+   proc somma(int v) modifies totale
+     totali := totali + v                      -- errore: totali non e' in modifies
+   end
+
+   proc azzera() modifies totlae               -- errore: totlae non esiste
+     totale := 0
+   end
+
+   - le scritture e le letture DIRETTE sono nomi: il controllo lo puo' fare gia' il
+     compilatore, con la pila di scope (sa quali nomi sono del modulo, quali parametri,
+     quali campi della classe)
+   - quelle che passano per altre chiamate le controlla il checker, con gli effetti
+     dichiarati o dedotti dei chiamati (sezione 5)
+   - un nome nella lista che il corpo non tocca: errore, avviso o ammesso? (12.11)
+     Ammetterlo serve a una base liskov che riserva un effetto alle ridefinizioni
+     (sezione 14)
+
    emits <eventi>     emette segnali (sezione 9b)
    ------------------------------------------------------------------------------------------ */
 
@@ -223,7 +250,9 @@ end
                      in sviluppo: accettata; al congelamento: deve essere risolto
 
    Dove la dichiarazione e' OBBLIGATORIA (la deduzione non basta):
-   - metodi abstract e metodi che possono essere ridefiniti: la base non vede le derivate
+   - metodi abstract e metodi di classi liskov (sezione 14): la base non vede le derivate,
+     e chi chiama attraverso la base si fida della dichiarazione della base. Nelle classi
+     senza liskov la chiamata a un metodo ridefinibile resta "non so" (bersaglio ignoto)
    - parametri di tipo funzione (map deve sapere se f e' pura, sezione 9)
    - interfaccia di un modulo congelato: gli effetti diventano parte della firma
    - funzioni usate nei predicati (with, state, ensure): devono essere pure (o reads)
@@ -284,6 +313,14 @@ end
    Le ghost sono anche il modo per esprimere nei buchi -? predicati come "ordinato" o
    "permutazione di" (typedhole.cpl, questione 8.9): una libreria di ghost con significato
    noto al checker.
+
+   AGGIORNATO (sezione 15): con i quantificatori ordinato si scrive come espressione,
+   senza ciclo, e i predicati piu' comuni (Sorted, Permutation, ...) diventano built-in
+   con significato noto al solver. Le ghost restano per i predicati del programma.
+
+   ghost func bool ordinato(int array a) pure
+     result := all int i := 0 to a.Len-2 : a[i] <= a[i+1]
+   end
    ------------------------------------------------------------------------------------------ */
 
 
@@ -416,7 +453,9 @@ end
      con modifies il checker lo verifica senza leggere il corpo dei chiamanti
    - ereditarieta' (Liskov): una ridefinizione puo' avere MENO effetti della base, mai di
      piu'. Se la base dichiara totale() reads self.righe, la derivata non puo' fare I/O
-     dentro totale()
+     dentro totale(). CORRETTO: la regola NON vale per tutte le classi, solo per le classi
+     liskov e i loro discendenti (sezione 14); l'esempio sotto e' un errore se Conto e'
+     dichiarata liskov
 
    class Conto
      var int saldo
@@ -445,6 +484,56 @@ end
    - interfaccia del modulo: gli effetti fanno parte della firma pubblicata, con hash;
      un modulo nativo C/C++ deve dichiarare (e rispettare) gli stessi effetti
    - le ghost spariscono, le spec restano solo come documentazione verificata
+
+   11.1 il congelamento come pacchetto (proposta)
+
+   Si verifica INSIEME un gruppo di .pcd: il programma principale e la chiusura dei suoi
+   import (IMPORT/FROM), esclusi i moduli nativi. Un import che non si trova e' un errore:
+   il mondo deve essere chiuso. Il risultato e' un unico .zip con il p-code riscritto, che
+   l'interprete esegue cosi' com'e' (./interpreter prog.zip: sys::loadModule cerca i moduli
+   dentro lo zip; niente --jit, il pacchetto non cambia).
+
+     a.cpl  b.cpl  main.cpl
+       |      |      |          compiler, come oggi
+       v      v      v
+     a.pcd  b.pcd  main.pcd
+        \     |     /
+         v    v    v
+       verify sull'insieme  ->  chiusura degli import, una unita' per funzione
+             |
+             +-- obblighi di ogni unita' (i pre come ipotesi)
+             +-- a ogni chiamata risolta: "pre of f" e tipi degli argomenti
+             +-- obblighi delle classi liskov (sezione 14)
+             +-- per ogni pcode: TUTTI i suoi obblighi dimostrati, su tutti i percorsi?
+             v
+         main.zip  (p-code senza i controlli dimostrati, manifesto con hash)
+
+   La verifica resta MODULARE: ogni funzione si dimostra una volta, contro il suo contratto.
+   Il mondo chiuso serve solo a conoscere TUTTI i chiamanti e TUTTI gli scrittori:
+   - pre e tipi dei parametri di f: DUE INGRESSI. Le chiamate risolte con "pre of f" e tipi
+     dimostrati entrano dopo la testa (niente PRE, niente controllo dei parametri); le
+     altre vie (f usata come valore, parametri per nome, spread, metodi non risolti)
+     entrano dalla testa. Cosi' nessun programma e' rifiutato: cio' che non si dimostra
+     resta controllato
+   - post e assert dimostrati spariscono, condizione compresa, se la condizione e' pura
+     (sezione 4: valutarla o no non deve cambiare niente); con loro i salvataggi old.x
+     rimasti senza uso
+   - assume resta acceso finche' non e' dimostrato: e' il controllo che rende vere le
+     dimostrazioni che lo usano
+   - variabili di modulo: tutte le scritture da altri moduli (STOREX) sono visibili
+   - effetti: per le chiamate dirette il checker li DEDUCE dal corpo; le dichiarazioni
+     servono dove il bersaglio non si vede (metodi di classi liskov, sezione 14; parametri
+     di tipo funzione, sezione 9), oltre che contro gli errori di battitura (sezione 3)
+
+   Premessa: oggi verify dimostra per un'esecuzione con --typecheck. Un controllo tolto su
+   un valore del tipo sbagliato non e' solo un risultato sbagliato, puo' essere
+   comportamento indefinito in C++ (static_cast). Nel pacchetto quindi i controlli NON
+   dimostrati dovrebbero restare accesi anche senza -c, e typecheck(false) non dovrebbe
+   poterli spegnere (12.14).
+
+   Cosa resta comunque acceso: i controlli dentro i built-in (indici, Left: count is
+   negative, ...), gli operandi opachi (stringhe, float, contenitori finche' verify non li
+   modella), tutto cio' che e' "non so".
    ------------------------------------------------------------------------------------------ */
 
 
@@ -464,6 +553,25 @@ end
    12.7 ghost/spec: due parole o una sola, con il checker che decide se e' eseguibile?
    12.8 eventi: gli osservatori possono modificare l'oggetto che emette (rientranza)?
         E gli effetti consentiti si dichiarano sull'evento (proposta 9b) o altrove?
+   12.9  grafia del contrario di liskov: "not liskov" (segue "int not", "not with" e usa
+         token che esistono), "nonliskov", altro? ("non-liskov" lo scanner lo legge come
+         non - liskov)
+   12.10 una clausola dichiarata (reads, modifies, pure, liskov) che il checker non
+         confuta ma neanche dimostra: il pacchetto si fa comunque senza usarla (i
+         chiamanti tengono i controlli) o non si fa? Proposta: confutata = errore, non
+         dimostrata = ignorata. Un controllo a runtime di modifies non e' praticabile
+   12.11 un nome in modifies/reads che il corpo non tocca: errore (piu' utile contro i
+         refusi), avviso, o ammesso (serve alle basi liskov, sezione 14)?
+   12.12 ereditarieta' multipla: in D(A, B) con A liskov e B senza modificatore, D e'
+         liskov (14.5). Le ridefinizioni in D dei metodi di B devono rispettare anche i
+         contratti di B? Chi chiama attraverso una variabile B non puo' comunque fidarsi
+         (gli altri discendenti di B non hanno obblighi): serve solo se "tutto diventa
+         liskov" deve valere anche verso B
+   12.13 interfacce di classe <I> liskov: chi dichiara conformita' a I ne rispetta i
+         contratti, come un'implementazione <distance> le leggi (sezione 13)?
+   12.14 nel pacchetto (11.1) i controlli non dimostrati restano accesi anche senza -c, e
+         typecheck(false) e' vietato o senza effetto? Oppure il pacchetto si esegue solo
+         con -c?
    ------------------------------------------------------------------------------------------ */
 
 
@@ -498,6 +606,8 @@ end
 
    riga 6: z non e' un parametro: va dichiarata con tipo e quantificatore
              invariant for each point z: distance(x,y)+distance(y,z)>=distance(x,z)
+           DECISO (sezione 15): il quantificatore e' all, con il tipo come dominio
+             invariant all point z : distance(x,y)+distance(y,z) >= distance(x,z)
 
    13.3 regole
 
@@ -643,8 +753,270 @@ end
    lettore umano faticasse a distinguere i due casi.
 
    Questioni aperte:
-   - sintassi delle variabili in piu' nelle leggi ("for each point z:" o altro)
+   - DECISO: le variabili in piu' nelle leggi si scrivono con all (sezione 15):
+     invariant all point z : ...
    - interfacce di classe con leggi (es. un Insieme con le leggi di add/contains, tipi di
      dati astratti algebrici): prevederle adesso o restare sulle funzioni?
    - i test stanno accanto all'implementazione o in un modulo di test separato?
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   14. liskov E not liskov: LA SOSTITUIBILITA' DICHIARATA DALLA CLASSE
+
+   DECISO: la regola di Liskov NON vale per tutte le classi. Ogni classe dichiara come i
+   suoi discendenti possono prendere il suo posto, con un modificatore dopo l'intestazione
+   (dopo l'eventuale (basi) e <interfacce>):
+
+     class A not liskov      i discendenti NON prendono il posto di A: ereditare da A e'
+                             solo riuso di codice, non sottotipo
+     class B(A) liskov       i discendenti prendono il posto di B e ne RISPETTANO i
+                             contratti (pre, post, effetti)
+     class C(B)              senza modificatore: come oggi, i discendenti prendono il posto
+                             di C ma senza garanzie sui contratti
+
+   (Grafia da decidere, 12.9: "non-liskov" non e' un nome per lo scanner.)
+
+   14.1 cosa cambia per i tipi
+
+   Oggi D e' sottotipo di A quando classObj::derivaDa(A): A stessa, una base o una classe
+   di conformita', transitivamente. not liskov taglia la catena in A:
+
+     class A not liskov
+     class B(A) liskov
+     class C(B)
+     class D(C)
+
+     D <= C <= B, ma B non e' <= A, e quindi neanche C e D.
+
+     var A a := B()          -- --typecheck: rifiutato
+     ? (B() is A)            -- false
+     catch (A e)             -- non prende un B sollevato
+
+   derivaDa e' condiviso da assegnazioni, is e catch (il modello dei tipi): cambiandolo li'
+   le tre cose restano coerenti. I membri ereditati, i metodi e CLASSUSE non cambiano:
+   B eredita tutto da A, solo non puo' stare al suo posto.
+
+   14.2 cosa cambia per il checker
+
+     o : C, C liskov         o.m(x) puo' andare a C.m o a una ridefinizione, ma tutte
+                             rispettano il contratto di C.m: il chiamante usa quello
+                             (pre of C.m, post di C.m, effetti di C.m)
+     o : A, A not liskov     o e' esattamente un A: o.m(x) va SEMPRE ad A.m, e si risolve
+                             come una chiamata diretta (contratto ed effetti dedotti)
+     o : C, C senza mod.     bersaglio ignoto: "non so", pre e tipi restano controllati
+                             (ingresso normale, 11.1)
+
+   Attenzione a this: dentro un metodo di A, this puo' essere un discendente (B eredita
+   A.n e lo esegue su un B). this.m(x) in A.n va a B.m se B lo ridefinisce, anche se A e'
+   not liskov: not liskov dice chi puo' stare in una variabile A, non chi esegue i metodi
+   di A. Per this vale la regola della classe in cui il metodo e' scritto solo se la
+   classe e' liskov.
+
+   14.3 gli obblighi di una classe liskov
+
+   Per ogni metodo m di una classe liskov L e ogni sua ridefinizione in un discendente D
+   (si verificano a ENDCLASS di D, in pratica al congelamento, quando tutte le classi sono
+   note):
+
+     pre_L(m)                 ==>  pre_D(m)       il pre si puo' solo indebolire
+     pre_L(m) and post_D(m)   ==>  post_L(m)      il post si puo' solo rafforzare
+     effetti_D(m) contenuti in effetti_L(m)       reads, modifies, pure (sezione 10)
+     parametri controvarianti, risultato covariante: lo fa gia' firmaType
+
+   Sono implicazioni tra formule: interrogazioni al solver come gli altri obblighi.
+   Le invarianti di classe di L (quando ci saranno) valgono anche in D.
+
+   14.4 la catena: liskov "da un certo punto in avanti"
+
+   I modificatori si leggono dalla radice verso le foglie. Una catena puo' diventare liskov
+   a meta' (B sopra): da li' in giu' tutti i discendenti sono liskov, che lo scrivano o no
+   (scriverlo e' ammesso e ridondante). Non si torna indietro: un discendente di una classe
+   liskov che si dichiara not liskov e' un errore, perche' romperebbe la sostituibilita'
+   promessa dall'antenato.
+
+     class A not liskov
+     class B(A)              -- senza modificatore; non e' sottotipo di A (A taglia)
+     class C(B) liskov       -- da qui in avanti liskov
+     class D(C)              -- liskov anche se non lo scrive
+     class E(D) not liskov   -- errore
+
+   14.5 ereditarieta' multipla
+
+   DECISO: basta una base liskov perche' tutto diventi liskov.
+
+     class A liskov
+     class B
+     class D(A, B)           -- D e' liskov, e lo sono i suoi discendenti
+
+   D rispetta i contratti di A sui metodi di A che ridefinisce; se debba rispettare anche
+   quelli di B e' la questione 12.12. Con una base not liskov, D(N, A) con N not liskov e
+   A liskov, D e' liskov e sottotipo di A, ma non di N.
+
+   14.6 legami con il resto
+
+   - sezione 10: "una ridefinizione puo' avere meno effetti della base" vale solo dentro
+     le catene liskov
+   - sezione 13: un'implementazione <distance> e' gia' liskov per costruzione (rispetta le
+     leggi dell'astratta); le interfacce di classe <I> potrebbero esserlo allo stesso modo
+     (12.13)
+   - sezione 11.1: liskov e not liskov sono cio' che permette al pacchetto di risolvere le
+     chiamate a metodo e quindi di spegnerne i controlli; senza modificatore la chiamata
+     resta controllata, e il programma funziona come oggi
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   15. IL LINGUAGGIO DEI CONTRATTI: QUANTIFICATORI, PREDICATI DI LIBRERIA, old
+
+   Cosa c'e' gia' dentro pre/post/assert: qualunque espressione, con and/or/not in
+   cortocircuito, implies (gia' nella grammatica, associativo a destra, in cortocircuito),
+   confronti anche concatenati (0 <= i < n), is, .Len, indici, result, old.x, chiamate.
+   E i tipi with, che sono contratti travestiti: un parametro int with this>0 e' un pre.
+
+   Per l'esempio canonico (ordinare) mancano tre cose:
+
+     post ordinato(result)            -> un QUANTIFICATORE
+     post permutazione(result, a)     -> un MULTINSIEME (conteggio degli elementi)
+     proc ordinaSulPosto(int array a)
+       post permutazione(a, old.a)    -> un old che FOTOGRAFI il contenuto
+
+   15.1 quantificatori (DECISO: forma A)
+
+     all v in a : v > 0                              elementi di una collezione
+     all v, i in a : v >= i                          valore e chiave, come for each v,k
+     all int i := 0 to a.Len-2 : a[i] <= a[i+1]      intervallo di interi, come il for
+     exists v in a : v = x
+     all point z : d(x,y) + d(y,z) >= d(x,z)          tutti i valori di un tipo (leggi)
+
+   Il tipo della variabile e' OBBLIGATORIO (change quantificatori): la variabile e' sempre
+   nuova, e per la regola di 15.5 un tipo nella testa dichiara. Quindi
+     all int v in a : v > 0      e non      all v in a : v > 0
+   Fatti collezioni e intervalli; il dominio tipo resta da fare.
+
+   all ed exists sono PREDICATI, come and/or/not, non cicli: for each e' un'istruzione che
+   esegue comandi, una comprehension un'espressione che costruisce un array, all/exists
+   un'espressione che vale true o false:
+
+     all v in [3, 5, 8] : v > 0       ==  3 > 0 and 5 > 0 and 8 > 0
+     exists v in [3, 5, 8] : v = 5    ==  3 = 5 or  5 = 5 or  8 = 5
+
+   - cortocircuito come and/or: all si ferma al primo falso, exists al primo vero
+   - collezione vuota: all e' true, exists e' false (gli elementi neutri di and e or)
+   - un predicato non bool e' l'errore di and/or: the condition is not a bool
+   - la variabile e' DICHIARATA dal quantificatore ed esiste solo dentro il predicato: un
+     nome nascosto come le variabili di blocco (i.<n>), nessun effetto sul contesto
+     (diverso da for each e dalle comprehension, che oggi vogliono la variabile dichiarata
+     prima)
+   - gli errori dentro il predicato valgono come ovunque (indice fuori range); si
+     proteggono con i limiti giusti o con implies, che e' in cortocircuito:
+       all int i := 0 to n : i < a.Len implies a[i] > 0
+   - la forma non assomiglia di proposito a for each: e' un predicato, non un ciclo
+
+   I tre domini sono diversi per esecuzione e prova:
+
+     dominio              eseguibile?  per il solver
+     -------------------  -----------  ---------------------------------------------
+     collezione           si', O(n)    array + lunghezza
+     intervallo di int    si', O(n)    indici con limiti lineari che confrontano
+                                       elementi: frammento decidibile ("array property
+                                       fragment", Bradley-Manna-Sipma)
+     tipo                 NO           solo prova o test su campioni (sezione 13): e'
+                                       una spec nel senso della sezione 6
+
+   Sui primi due la verifica graduale funziona come sempre: un quantificatore non
+   dimostrato resta un controllo a runtime, che costa un giro sulla collezione, e il
+   congelamento lo toglie quando e' dimostrato.
+
+   15.2 predicati di libreria con significato noto al solver (proposta)
+
+   Anche con i quantificatori, permutazione scritta a mano e' lunga e illeggibile. Una
+   piccola libreria di built-in:
+
+     Sorted(a)  Permutation(a, b)  Count(a, x)  Sum(a)  Min(a)  Max(a)
+     Contains(a, x)  Unique(a)
+
+   - leggibili da chi rivede la specifica (typedhole.cpl 4.5.1): ordinato(a), non una
+     formula di tre righe
+   - eseguibili in C++, veloci
+   - assiomatizzati per il solver, che conosce array e multinsiemi: non deve ricostruire
+     la definizione da un ciclo
+   - built-in normali, usabili anche nel codice (Sum serve anche fuori dai contratti);
+     nomi in inglese come tutti i built-in
+
+   15.3 old deve fotografare il contenuto
+
+   Oggi old.x salva il VALORE, non una copia del contenuto. Per un array modificato sul
+   posto old.a e a sono lo stesso oggetto:
+
+     proc ordinaSulPosto(int array a)
+       post Permutation(a, old.a)      -- sempre vero: e' Permutation(a, a)!
+     end
+
+   Per i contenitori serve una fotografia: costa O(n), ma solo quando un post la usa e
+   finche' il post non e' dimostrato (il congelamento la toglie con il post).
+   E old(espressione): old(a.Len) costa O(1) e basta spesso; old(a[i]) dentro un
+   quantificatore richiede la fotografia.
+
+   15.4 fili aperti
+
+   - purezza dei contratti: una condizione che chiama una funzione con effetti cambia il
+     comportamento a seconda che i controlli siano accesi o no, e non si puo' togliere al
+     congelamento. Regola naturale: nei contratti solo funzioni pure (dichiarate o
+     dedotte), quantificatori e predicati di libreria
+   - modifies sui contenitori: modifies a vuol dire "riassegno il nome a" o "cambio il
+     contenuto dell'array"? Con gli alias (typedhole.cpl 3.9) il contenuto puo' cambiare
+     anche attraverso un altro nome. E' il punto piu' difficile
+   - verify oggi modella solo interi e booleani: array (teoria degli array di SMT, con la
+     lunghezza) e stringhe (z3 ha la teoria delle stringhe) sono il passo successivo
+
+   15.5 variabile dichiarata nella testa di for, for each e comprehension (DECISO)
+
+   Regola unica: un TIPO nella testa dichiara una variabile che vive solo nel ciclo o
+   nell'espressione. E' gia' la regola di catch (T e) e di all/exists (15.1).
+
+     for int i := 1 to 10                              -- come all int i := 0 to n : ...
+       ? i
+     end
+
+     for each int i in [1, 2, 3]
+       ? i
+     end
+
+     for each str s, int p in ["alfa", "beta", "gamma"]   -- s elemento, p indice 0,1,2
+       ? p, ": ", s
+     end
+
+     var int array doppi := [v * 2 for each int v in a]   -- v esiste solo qui dentro
+
+   - con il tipo e' una dichiarazione, senza tipo e' una variabile esistente come oggi:
+     nessun codice esistente cambia significato. Come ogni dichiarazione di cpl2 ha sempre
+     un tipo: for each any v in a quando il tipo non interessa
+   - nella forma v, k di for each si puo' dichiarare uno solo dei due o entrambi?
+     (da decidere: la proposta e' entrambi o nessuno, per non mescolare le due regole)
+
+                          variabile dichiarata prima      dichiarata nella testa
+                          ---------------------------     ---------------------------
+     visibilita'          tutto il contesto               solo il ciclo / l'espressione
+                                                          (compresa la condizione with)
+     dopo il ciclo        ha l'ultimo valore              non esiste piu'
+     ogni giro (-c)       store con le regole di STORE    uguale, con il tipo della testa
+     ciclo nel ciclo      la stessa variabile, condivisa  una variabile per ciclo
+
+   Il guadagno maggiore e' sulle comprehension: oggi vogliono la variabile dichiarata
+   PRIMA, scomodo per un'espressione, e la lasciano in giro dopo. Con il tipo nella testa
+   si comportano come all.
+
+   Per il compilatore:
+   - nessun pcode nuovo (probabilmente): il blocco del ciclo si apre prima della testa,
+     e prima di FOR_TO / FOREACH_INIT si emette la dichiarazione della variabile nascosta
+     (<tipo> BLOCK_VAR i.<n>) una volta sola; poi FOR_TO i.<n> / FOREACH_VAR i.<n> come
+     oggi, che vogliono la variabile nel contesto corrente e la trovano. E' il meccanismo
+     di catchApri (variabile di blocco con nome nascosto)
+   - rischio: la grammatica. Dopo for each un ID puo' essere il nome (for each v in a) o un
+     tipo (for each Punto p in ps). Lemon decide dal token successivo (ID -> tipo, IN o
+     COMMA -> nome), ma i tipi composti (array[int], a.b) vanno provati con lemon prima di
+     darlo per certo. Per il for (FOR ID ASSIGN contro FOR tipo ID ASSIGN) idem
+   - per verify e' un guadagno: le variabili di for each oggi sono "un valore qualunque",
+     con for each int! v in a il tipo dichiarato e' informazione in piu'
    ------------------------------------------------------------------------------------------ */

@@ -96,6 +96,65 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// confronto concatenato a b c (LT_LT, LE_LT, LT_LE, LE_LE): primoMinore/secondoMinore dicono se
+// ciascuno dei due confronti e' < (altrimenti <=)
+class pcodeCatena: public pcode {
+  bool primoMinore,secondoMinore;
+public:
+  pcodeCatena(int c,bool primo,bool secondo):primoMinore{primo},secondoMinore{secondo}{code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// ASSERT n: n=1 solo la condizione, n=2 condizione e messaggio
+// assert, pre, post, assume: condizione [e messaggio] sullo stack, cambiano solo i messaggi
+class pcodeAssert: public ipcode {
+public:
+  explicit pcodeAssert(int v,int c=P_ASSERT):ipcode(v){code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// --- eccezioni (change eccezioni): vedi pcodeTry::exec
+// TRY "Lc Lf": spinge un gestore con le posizioni delle etichette Lc (i catch) e Lf (il finally)
+class pcodeTry: public pcode {
+  int lc,lf;
+public:
+  explicit pcodeTry(const string& s){code=P_TRY;lc=atoi(s.c_str());size_t b=s.find(' ');lf=b==string::npos?-1:atoi(s.c_str()+b+1);value=lc;}
+  virtual string print() const override {return string(pcodetxt[code])+" "+to_string(lc)+" "+to_string(lf);}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// ENDTRY Lf / ENDCATCH Lf: uscita normale dal corpo o da un catch verso il finally
+class pcodeEndTry: public ipcode {
+public:
+  explicit pcodeEndTry(int v,int c):ipcode(v){code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeFinally: public pcode {
+public:
+  pcodeFinally(){code=P_FINALLY;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeEndFinally: public pcode {
+public:
+  pcodeEndFinally(){code=P_ENDFINALLY;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// RAISE n: 0 rilancia l'eccezione del catch in corso, 1 valore, 2 valore e messaggio
+class pcodeRaise: public ipcode {
+public:
+  explicit pcodeRaise(int v):ipcode(v){code=P_RAISE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadResult: public pcode {
+public:
+  pcodeLoadResult(){code=P_LOAD_RESULT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLe: public pcode {
 public:
   pcodeLe(){code=P_LE;}
@@ -147,7 +206,7 @@ public:
 class pcodeIntConst: public ipcode {
   lockgc_ptr<obj> theValue;	
 public:
-  explicit pcodeIntConst(int v);
+  explicit pcodeIntConst(int64_t v);
   virtual ~pcodeIntConst() override {theValue=nullptr;}
   virtual void exec(interp& interpreter) const override;
   virtual obj* getObjValue() const override {return theValue;}
@@ -171,6 +230,33 @@ public:
   virtual obj* getObjValue() const override {return theValue;}
 };
 
+class pcodeTimeConst: public spcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeTimeConst(const string& v);
+  virtual ~pcodeTimeConst() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+  virtual obj* getObjValue() const override {return theValue;}
+};
+
+class pcodeDateTimeConst: public spcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeDateTimeConst(const string& v);
+  virtual ~pcodeDateTimeConst() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+  virtual obj* getObjValue() const override {return theValue;}
+};
+
+class pcodeDateConst: public spcode {
+  lockgc_ptr<obj> theValue;
+public:
+  explicit pcodeDateConst(const string& v);
+  virtual ~pcodeDateConst() override {theValue=nullptr;}
+  virtual void exec(interp& interpreter) const override;
+  virtual obj* getObjValue() const override {return theValue;}
+};
+
 class pcodeImportId: public spcode {
 public:
   explicit pcodeImportId(const string& v):spcode(v){code=P_IMPORTID;}
@@ -186,6 +272,12 @@ public:
 class pcodeImport: public ipcode {
 public:
   explicit pcodeImport(int v):ipcode(v){code=P_IMPORT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeFrom: public ipcode {
+public:
+  explicit pcodeFrom(int v):ipcode(v){code=P_FROM;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -219,6 +311,28 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// le var di un blocco (change scope-di-blocco): il nome e' quello nascosto "x.<n>", dichiarato solo da
+// questa istruzione, quindi se c'e' gia' (giro successivo di un ciclo) prende tipo e valore nuovi
+class pcodeBlockVar: public interningpcode {
+public:
+  explicit pcodeBlockVar(const string& v):interningpcode(v){code=P_BLOCK_VAR;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeBlockVarStore: public interningpcode {
+public:
+  explicit pcodeBlockVarStore(const string& v):interningpcode(v){code=P_BLOCK_VAR_STORE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// const (change variabili-const): segna come costante il nome appena dichiarato da VAR_STORE/
+// BLOCK_VAR_STORE nel contesto corrente; nessun effetto sulla pila
+class pcodeConst: public interningpcode {
+public:
+  explicit pcodeConst(const string& v):interningpcode(v){code=P_CONST;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoad: public interningpcode {
 public:
   explicit pcodeLoad(const string& v):interningpcode(v){code=P_LOAD;}
@@ -245,6 +359,21 @@ public:
 // nome del modulo letto/assegnato dal corpo di una func/proc: lo slot del modulo si usa solo se
 // equivale all'accesso per nome (contextObj::moduloPerPosizione); idVerificato ricorda l'ultimo
 // layout di frame verificato senza il nome
+// CATCH "e Ln": il nome della variabile in value, l'etichetta del catch seguente in pos.
+// Il compilatore emette il nome nascosto della variabile del blocco ("e.<n>", con il punto: change
+// scope-di-blocco), e allora nascosto e' 0; nel p-code vecchio il nome e' e, e nascosto e' il nome
+// "catch.e", dichiarato accanto a e: lo slot e' di un catch
+class pcodeCatch: public localpcode {
+public:
+  int nascosto;
+  explicit pcodeCatch(const string& v):localpcode(v){
+	code=P_CATCH;
+	string n=theStringIntern.get(value);
+	nascosto=n.find('.')!=string::npos?0:theStringIntern.add("catch."+n);
+  }
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLoadModule: public localpcode {
   mutable long idVerificato=0;
 public:
@@ -347,15 +476,77 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// ribaltamento (change ribaltamento): CALL con operando >= CALL_CON_RIBALTA ha fra gli argomenti
+// almeno un marcatore di RIBALTA, espanso prima della chiamata. Codice interno come P_CALL_NAMED:
+// le chiamate senza x! non cambiano classe
+const int CALL_CON_RIBALTA=2000000;
+#define P_CALL_RIBALTA 251
+class pcodeCallRibalta: public ipcode {
+  int n;
+public:
+  explicit pcodeCallRibalta(int v):ipcode(v),n{v%CALL_CON_NOMI}{code=P_CALL_RIBALTA;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+to_string(value);}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// RIBALTA: il valore in cima diventa il marcatore che la CALL espande
+class pcodeRibalta: public pcode {
+public:
+  pcodeRibalta(){code=P_RIBALTA;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeParm: public interningpcode {
 public:
   explicit pcodeParm(const string& v):interningpcode(v){code=P_PARM;}
   virtual void exec(interp& interpreter) const override;
 };
 
+class pcodeParmVA: public interningpcode {
+public:
+  explicit pcodeParmVA(const string& v):interningpcode(v){code=P_PARM_VA;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmVD: public interningpcode {
+public:
+  explicit pcodeParmVD(const string& v):interningpcode(v){code=P_PARM_VD;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeParmDefault: public interningpcode {
 public:
   explicit pcodeParmDefault(const string& v):interningpcode(v){code=P_PARM_DEFAULT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmRef: public interningpcode {
+public:
+  explicit pcodeParmRef(const string& v):interningpcode(v){code=P_PARM_REF;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmRefDefault: public pcodeParmDefault {
+public:
+  explicit pcodeParmRefDefault(const string& v):pcodeParmDefault(v){code=P_PARM_REF_DEFAULT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadRef: public interningpcode {
+public:
+  explicit pcodeLoadRef(const string& v):interningpcode(v){code=P_LOADREF;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLoadRefLocal: public localpcode {
+public:
+  explicit pcodeLoadRefLocal(const string& v):localpcode(v){code=P_LOAD_REF_LOCAL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeStoreRefLocal: public localpcode {
+public:
+  explicit pcodeStoreRefLocal(const string& v):localpcode(v){code=P_STORE_REF_LOCAL;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -368,6 +559,13 @@ public:
 class pcodeCase: public ipcode {
 public:
   explicit pcodeCase(int v):ipcode(v){code=P_CASE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// case di switch type: toglie il tipo, salta se il selettore (che resta) gli appartiene
+class pcodeCaseType: public ipcode {
+public:
+  explicit pcodeCaseType(int v):ipcode(v){code=P_CASE_TYPE;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -473,6 +671,32 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// tipo con with: consuma il tipo base, cattura l'intervallo del predicato fino a ENDWITH e lo
+// salta; ENDWITH chiude il predicato e ne ferma la valutazione.
+class pcodeWithType: public pcode {
+public:
+  explicit pcodeWithType(){code=P_WITH_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// begin ["etichetta"] ... end: i due segni del blocco non fanno niente a runtime
+class pcodeBegin: public spcode {
+public:
+  explicit pcodeBegin(const string& s):spcode(s){code=P_BEGIN;}
+  virtual void exec(interp&) const override {}
+};
+class pcodeEndBegin: public pcode {
+public:
+  explicit pcodeEndBegin(){code=P_ENDBEGIN;}
+  virtual void exec(interp&) const override {}
+};
+
+class pcodeEndWith: public pcode {
+public:
+  explicit pcodeEndWith(){code=P_ENDWITH;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeIs: public pcode {
 public:
   explicit pcodeIs(){code=P_IS;}
@@ -494,6 +718,24 @@ public:
 class pcodeFloatType: public pcode {
 public:
   explicit pcodeFloatType(){code=P_FLOAT_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeDateTimeType: public pcode {
+public:
+  explicit pcodeDateTimeType(){code=P_DATETIME_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeTimeType: public pcode {
+public:
+  explicit pcodeTimeType(){code=P_TIME_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeDateType: public pcode {
+public:
+  explicit pcodeDateType(){code=P_DATE_TYPE;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -536,6 +778,12 @@ public:
 class pcodeFuncType: public ipcode {
 public:
   explicit pcodeFuncType(int v):ipcode(v){code=P_FUNC_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeParmName: public interningpcode {
+public:
+  explicit pcodeParmName(const string& v):interningpcode(v){code=P_PARMNAME;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -644,6 +892,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// alias di tipo: il tipo e' in cima allo stack, lo dichiara col nome dell'operando senza tipo
+// dichiarato (e' un valore come una classe o un'enum; il nome non si distingue dal tipo)
+class pcodeTypeDecl: public interningpcode {
+public:
+  explicit pcodeTypeDecl(const string& s):interningpcode(s){code=P_TYPEDECL;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeEndClass: public pcode {
 public:
   pcodeEndClass(){code=P_ENDCLASS;}
@@ -660,6 +916,64 @@ public:
 class pcodeThisModule: public pcode {
 public:
   pcodeThisModule(){code=P_THISMODULE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// v.Dict: sostituisce il valore in cima con l'array[str] dei suoi nomi definiti
+class pcodeNomi: public pcode {
+public:
+  pcodeNomi(){code=P_NOMI;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// builtin: spinge il contesto dei built-in
+class pcodeBuiltinMod: public pcode {
+public:
+  pcodeBuiltinMod(){code=P_BUILTIN_MOD;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// inherited (change chiamata-ereditata): operando "<classe> <metodo>", la classe e il metodo in cui
+// e' scritto; spinge un inheritedObj sull'istanza del frame
+class pcodeLoadInherited: public spcode {
+public:
+  int classe,metodo;                       // interni dei due nomi
+  int base=-1;                             // terzo campo: la base indicata (X.m, change chiamata-base-qualificata)
+  explicit pcodeLoadInherited(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+// classi generiche (change classi-generiche). GENERIC_CLASS "mia T:k U:j": toglie i vincoli (k per T,
+// poi j per U), dichiara il template e salta il corpo fino al suo ENDCLASS
+class pcodeGenericClass: public spcode {
+public:
+  int nome;
+  vector<int> parametri,nVincoli;
+  explicit pcodeGenericClass(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+// GENERIC_FUNC "T:k U:j" (change funzioni-generiche): toglie i vincoli, dichiara il nome del FUNC/PROC
+// che segue come template e salta fino al suo ENDFUNC/ENDPROC
+class pcodeGenericFunc: public spcode {
+public:
+  vector<int> parametri,nVincoli;
+  explicit pcodeGenericFunc(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+// GENERIC_INST n: sotto gli n tipi in cima c'e' il template; li sostituisce con la classe istanziata
+class pcodeGenericInst: public ipcode {
+public:
+  explicit pcodeGenericInst(int v):ipcode(v){code=P_GENERIC_INST;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// LOAD_PARTIPO "classe T": il parametro di tipo T della classe (generica) in cui e' scritto il metodo
+class pcodeLoadPartipo: public spcode {
+public:
+  int classe,parametro;
+  explicit pcodeLoadPartipo(const string& s);
   virtual void exec(interp& interpreter) const override;
 };
 

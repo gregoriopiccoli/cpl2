@@ -12,6 +12,7 @@
 */
  
 class contextObj;   // i contenitori di nomi, definiti nell'interprete
+class tipo;         // l'interfaccia dei tipi, definita nell'interprete
 
 class obj : public GCObject {
 public:
@@ -28,8 +29,14 @@ public:
   virtual void storeslice(obj* idx,obj* value) {throw domain_error("storeslice not implemented");}
   virtual void call(int parmCnt) {throw domain_error("call (without interpreter) not implemented");}
   virtual void call(int parmCnt,interp& interpreter){throw domain_error("call (with interpreter) not implemented");}
+  // ingresso delle chiamate con parametri per nome: proc/func/metodi e builtin lo implementano,
+  // gli altri oggetti ricevono l'errore di sempre
+  virtual void callPerNome(int parmCnt,interp& interpreter){
+    throw domain_error("named parameters are allowed only calling proc, func or methods");
+  }
   //
   virtual void store_result(obj* value) {throw domain_error("store result not implemented");}
+  virtual obj* leggiRisultato() {throw domain_error("result: not inside a func");}  // result letto: lo ridefinisce il frame di una func
   //
   virtual obj* plus(const obj*) const {throw domain_error("plus not implemented");}
   virtual obj* minus(const obj*) const {throw domain_error("minus not implemented");}
@@ -44,7 +51,8 @@ public:
   virtual obj* eq(const obj*) const {throw domain_error("eq not implemented");}
   virtual obj* ge(const obj*) const {throw domain_error("ge not implemented");}
   virtual obj* gt(const obj*) const {throw domain_error("gt not implemented");}
-  virtual obj* ne(const obj*) const {throw domain_error("ne not implemented");}
+  // x <> y e' not (x = y) per i valori che non definiscono un proprio <> (change uguaglianza-nil)
+  virtual obj* ne(const obj* o) const;
   //
   //virtual shared_ptr<obj> _or() {throw domain_error("or not implemented");}
   //virtual shared_ptr<obj> _and() {throw domain_error("and not implemented");}
@@ -52,6 +60,16 @@ public:
   virtual obj* is(const obj*) {throw domain_error("is not implemented");}
   //
   virtual int procType() {return 0;}
+  // un template di metodo generico (change metodi-generici): l'istanza lo lega al primo accesso
+  virtual bool templateDiMetodo() const {return false;}
   //
-  virtual const obj* getBaseType() const;
+  // il tipo del valore (int, la classe di un'istanza, ...): nullptr se il valore non ne ha uno
+  // materializzato. L'aritmetica lo confronta con i singleton dei tipi di base
+  virtual const obj* tipoDi() const;
+  // un tipo risponde con la sua interfaccia tipo; ogni altro oggetto con nullptr
+  virtual const tipo* comeTipo() const {return nullptr;}
+  // v.Dict (change nomi-dict): i nomi definiti dal valore, come interi internati. Di base i
+  // metodi built-in del tipo, quello di nomeTipoMetodi() (nullptr: il tipo non ne ha)
+  virtual void nomiDefiniti(std::vector<int>& nomi) const;
+  virtual const char* nomeTipoMetodi() const {return nullptr;}
 };

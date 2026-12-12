@@ -1,0 +1,54 @@
+/*
+
+   verify: obblighi aritmetici (overflow, division by zero) e post di funzioni con un ramo.
+   L'atteso di ./verify --all e' aritmetica.ver; i casi confutati si eseguono in controesempi.cpl.
+
+*/
+
+func int maxi(int! a, int! b)
+  post result >= a and result >= b
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+
+-- il meno unario del minimo trabocca
+func int ass(int! x)
+  post result >= 0
+  if x < 0
+    result := -x
+  else
+    result := x
+  end
+end
+
+-- il pre lo esclude
+func int ass2(int! x)
+  pre x > -9223372036854775808
+  post result >= 0
+  if x < 0
+    result := -x
+  else
+    result := x
+  end
+end
+
+func int dividi(int! a, int! b)
+  result := a div b
+end
+
+func int resto(int! a, int! b)
+  pre b <> 0
+  result := a mod b
+end
+
+func int doppio(int! n)
+  pre -4611686018427387904 <= n < 4611686018427387904
+  result := n * 2
+end
+
+func int quadrato(int! n)
+  result := n * n
+end

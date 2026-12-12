@@ -2,18 +2,20 @@
 
 Compiler + interpreter for a new language (`cpl2`). Flat single project: no packages, no CI,
 no README, no formatters. Sources at the repo root; code comments, grammar notes and commit
-messages are in Italian — keep them that way.
+messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
+runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 ## Build
 
 ```sh
-make                # -> interpreter, compiler, asm, runtest   (no clean/test target)
+make                # -> interpreter, compiler, asm, runtest, verify   (no clean/test target)
 ```
 
 - `interpreter` = `c++ -g -O2 interpreter.cpp` (~5s, needs C++)
 - `compiler`    = `cc parser.c`
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
+- `verify`      = `c++ -g -O2 verify.cpp` (the contract verifier, see "`verify`"; needs `z3` only to run)
 - `lemon` must be installed; **any version will do.** The project pins no lemon version and never
   will — regenerate with whatever `lemon` is installed. Differences in the generated template
   boilerplate are not a problem: a newer lemon rewrites ~300 unrelated lines of `cpl2.c` and that's
@@ -46,18 +48,56 @@ make                # -> interpreter, compiler, asm, runtest   (no clean/test ta
   a failure other than "absent" (permissions) is **not** a fallback: `fib` unreadable reports `fib`,
   never silently compiles `fib.cpl`.
 - The **resolved** path — not the typed one — is what `srcFile` and `pcodePath()` receive, so
-  `./compiler fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl: ` and still writes
-  `fib.pcd` (same stem, so the output name never changes). The "cannot open" diagnostic names every
-  path that was actually tried, i.e. both `fib` and `fib.cpl` only when the fallback ran.
-- **Compiler exit code == parse error count**, summed over every source given, including sources
+  `./compiler fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl:` and still writes
+  `fib.pcd` (same stem, so the output name never changes). The `cannot open source: ...`
+  diagnostic has no prefix and names every path that was actually tried, i.e. both `fib` and
+  `fib.cpl` only when the fallback ran (`cannot open source: fib, fib.cpl: <reason>`); an
+  unwritable `.pcd` is `<source>: cannot open p-code: <reason>`.
+- **Compiler exit code == error count**, summed over every source given, including sources
   that couldn't be opened or whose `.pcd` couldn't be written (those are reported and skipped, the
-  run continues).
-- Diagnostics (`syntax error at line N!`, `stringa non terminata`, `numero terminato male`) go to
-  **stderr** with the source path as prefix (`b.cpl: syntax error at line 3!`); in stdin mode there
-  is no prefix. They are no longer baked into the `.pcd`, so the file only ever holds p-code — a
-  failed compile just stops early and leaves the p-code without `PCODEEND`.
-- All diagnostics go through `diag()` in `parser.c` (including the `%syntax_error` action in
-  `cpl2.gram`); the p-code destination is the global `emit_out` in `emit.c`.
+  run continues). Scanner errors (`unterminated string`, `malformed number`, `malformed date
+  literal`) count too; notes and hints never do. **Exception: `--repl`** (the compiler's only
+  option, for the interactive session): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
+  open block or bracket (`erroreSintassi` at end of file with `nBlocchi`/`nPar` > 0 and no earlier
+  error: nothing printed, nothing counted). The p-code is the same with or without it.
+- Diagnostics are in **English** and go to **stderr**. One about a point of the source has the form
+  `<source>:<line>:<column>: <message>` (`<line>:<column>: ` in stdin mode; the column starts at 1
+  and counts UTF-8 characters), followed — when the point is on the line being read — by the line
+  as `N | <text>` and a `^` under the column (tabs of the prefix are copied, so it stays aligned).
+  They are no longer baked into the `.pcd`, so the file only ever holds p-code — a failed compile
+  just stops early and leaves the p-code without `PCODEEND`.
+- All diagnostics go through `diag()` (no position) or `diagPos()` + `mostraRiga()` in `parser.c`;
+  the p-code destination is the global `emit_out` in `emit.c`. Positions: the scanner records the
+  start byte of each token (`scannerStatus::inizio`, counted from `base`, the real line start);
+  `passaToken()` copies line and byte into `parserState` (`tokRiga`/`tokByte`; the end of line is
+  the byte after the text without `\r\n`, end of file the same on the last line read) together with
+  the current line text, the last two tokens and the position of the last `DATE_CONST`/`THIS`
+  (their diagnostics come from grammar actions, i.e. at the reduction, one token later).
+- **Syntax errors**: the `%syntax_error` action calls `erroreSintassi()`, which prints
+  `syntax error: unexpected <found>, expected <list>`. The found token is described in words
+  (`'='`, `end of line`, `end of file`, `reserved word 'class'`, `name 'x'`, `number 12`,
+  `string "ab"`, `date literal #...#`). The expected tokens come from a simulation on lemon's
+  tables (`atteso()`: shift/reduce through `yy_find_shift_action`, `yy_find_reduce_action`,
+  `yyRuleInfoLhs`/`yyRuleInfoNRhs`, no actions run) starting from a copy of the parser stack taken
+  by `passaToken()` **before** the token — the stack at `%syntax_error` time has already done the
+  default reductions. The block compiles only if lemon defines `YY_MIN_SHIFTREDUCE`,
+  `YY_MIN_REDUCE`, `YY_ACCEPT_ACTION` and `YYNRULE_WITH_ACTION` (`ATTESI_DISPONIBILI`); otherwise
+  the message stops at the found token. The list is summarized by category (`an expression`,
+  `a type`, `a name`: `nucleoEspr`/`membriEspr`, `nucleoTipo`/`membriTipo`), in fixed order, at
+  most six entries then `, ...`. Each token's text is in `testiToken[]` in `parser.c`: **a new
+  token must get a row there**, otherwise it prints as `token <n>`.
+- Notes after a syntax error: the scanner keeps a **stack of open brackets** (`scannerStatus::par`,
+  it replaced the `nPar` counter): the end of line is suspended while it is non-empty, a closing
+  bracket with an empty stack changes nothing (it used to switch the end of line off for the rest
+  of the file), a closing bracket of the wrong kind pops and is remembered until the end of the
+  statement (`note: '(' opened here is closed by ']'`); the innermost open one gives `note: '('
+  opened here is still open`. A **stack of blocks** (`tracciaBlocchi()`: the first token of a
+  statement — `if`, `for`, `while`, `switch`, `try`, `func`, `proc`, `class`, a class body's
+  `with`, closed by `end`; `repeat` closed by `until`; `abstract` in the same statement closes it)
+  is used only for `note: 'if' opened here has no matching 'end'` on an error at end of file. Then
+  at most one `hint:` line: `use ':=' to assign`, `'<word>' is a reserved word and cannot be used
+  as a name`, `a declaration needs a type, e.g. var any <name> := ...`. Inside lemon's
+  three-token silence window after an error nothing is printed; there is no error recovery.
 - The emit functions don't write straight to `emit_out`: they append to an in-memory buffer that
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
@@ -89,15 +129,18 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 ## Running a program — one path, plus options
 
-`./interpreter` takes **one path**: the p-code to run. There are two flags, each with two spellings:
-the benchmark one, written `--bench` or `-b`, and the help one, written `--help` or `-h`. Both may
-go **before or after** the path.
+`./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
+may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
+(report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
+spelling: recompile stale sources, see below), `--interactive`/`-i` (the session, see below). `-b` e `-c` si possono
+combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
 ```sh
 ./compiler mio.cpl             # writes mio.pcd next to the source
 ./interpreter mio.pcd          # single run; the .pcd can be omitted: ./interpreter mio
 ./interpreter -b mio.pcd       # nanobench loop instead of a single run — ~30-60s for fib(34)
 ./interpreter --bench mio.pcd  # same thing, long spelling
+./interpreter -c mio.pcd       # esegue con il check di tipo acceso
 ./interpreter --help           # usage on stdout, exit 0
 ```
 
@@ -107,17 +150,35 @@ go **before or after** the path.
 line, so `./interpreter -h -z mio.pcd` still reports `-z` as unknown. Usage printed because of an
 error stays on **stderr** with exit **1**.
 
-Neither running nor benchmarking your own file requires editing `main()` any more. The two
-functions behind those two lines are:
+Neither running nor benchmarking your own file requires editing `main()` any more. `main()`
+derives the path once with `pcodePathFor()` and passes it to one of:
 
 ```cpp
-runPcd("mio.pcd");     // single run  (asserts the stack unwound to sp==-1)
-benchPcd("mio.pcd");   // nanobench loop around runPcd(), same exit code
+runModule("mio.pcd");  // single run: sys::caricaModulo(nomeModulo(fn), fn)
+benchPcd("mio.pcd");   // nanobench loop around eseguiELibera() = runModule() + unloadModules()
 ```
+
+`runModule()` loads the main program **from that path, as is**, through
+`sys::caricaModulo(name, path)` — the same routine an `import` reaches after the cache, the
+native modules and `modulePathFor()` in `sys::loadModule(name)`. So the main program is never
+looked up by name: `./interpreter time.pcd` runs the file, not the native module `time`.
+(`runPcd()` still exists but nothing calls it.) The main program's module name —
+the prefix of runtime errors, what `thismodule` prints, its key in the module cache — is
+`nomeModulo(fn)`: the base name without the part from the last dot (`dir/prog.pcd` -> `prog`,
+`pp.pc` -> `pp`). Edge case: a main program named like a native module (`time.pcd`) is cached
+as `time`, so its own `import time` gets the program itself.
+
+`caricaModulo` checks the cache **first** (before `--jit`): a name already cached returns that
+module, never reads, recompiles or re-runs the file, and is never overwritten — overwriting left
+the old module locked and unreachable (that was the `-t` leak). So running the same file twice
+needs the cache emptied in between: every `-b` iteration and every run of `-t` goes through
+`eseguiELibera()` (`runModule` + `theSys.unloadModules()`, which frees main program, imported and
+native modules alike), and each run starts with an empty cache, imports included.
 
 A name with no extension gets `.pcd` appended, and the dot is looked for **in the base name
 only**, so `dir.d/x` stays `dir.d/x.pcd`. A name that already has an extension is used verbatim:
-`./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code.
+`./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code, and
+`./interpreter y.txt` reports `cannot open p-code file: y.txt`.
 
 Options are recognized anywhere on the line, long (`--bench`, `--help`) or short (`-b`, `-h`),
 and `--` ends option recognition so everything after it is a path. An argument starting with `-`
@@ -129,19 +190,70 @@ terminator.
 
 A file that can't be opened, isn't compiled p-code, or has compile errors prints the reason on
 stderr and exits 1 without running anything. The same holds with the benchmark flag: `benchPcd()`
-loads the file once before measuring, so an unloadable file prints no nanobench table. `main()` does
+first loads the file once with `pcodeProgram::loadPcd` (outside the measure, without running it)
+and returns 1 if that fails, so an unloadable file prints its diagnostic **once**, no nanobench
+table, exit 1; a loadable one is measured and exits 0. `main()` does
 **not** print the GC report by default: it is behind `--gc`/`-g` (`if (gcOpzione) { ... }`, just
 before `return rc`), and without that option the standard output is only the program's. With `--gc`
 it is printed afterwards in both modes, so `> out.txt` then captures the program output, the
 nanobench table *and* that report.
 
+**`--interactive`/`-i`** (change repl) opens an interactive session: `./interpreter -i` on an empty
+module named `stdin`, `./interpreter -i prog.pcd` after running `prog` in `prog`'s module (also when
+`prog` stopped on a runtime error: the module is cached before it runs; a file that doesn't load is
+exit 1, no session). Zero or one path; `-i -b` is `-i and -b cannot be combined` + usage, exit 1;
+it combines with `-c`, `--jit`, `--gc`. `sessione()` reads stdin a line at a time into a **piece**
+and after every line runs `compiler --repl < pezzo.cpl > pezzo.pcd` in a temporary directory
+(`jitCompilaPezzo` in `jit.cpp`, the compiler found like `--jit`'s, checked before anything runs:
+`jit: compiler not found: ...`, exit 1): 2 = read another line, 1 = drop the piece (the compiler
+already printed `<line>:<col>:` diagnostics), 0 = `eseguiPezzo`: a new `pcodeProgram` with `nome`/
+`modulo` of the session module, run through `eseguiProgramma` — the **same** noinline function
+`caricaModulo` uses, because a second `interp::run()` call site made gcc stop inlining `run` into
+`procObj::call` (+1% `Ir` on `fib(22)`, measured). Runtime errors go through `riportaErrore`
+(shared with `main`, resets `thePosizioneErrore`); the piece's effects before the error stay. Piece
+programs live in `theProgrammiSessione` until the end (funcs/classes point to them) and are released
+before `releaseSysObjs`. No echo (print with `?`), language rules unchanged (`name already in
+context`), lines count from 1 in each piece, `import` relative to the program's directory (or `.`),
+prompts `cpl2> `/`...> ` on stdout only when stdin is a terminal (`isatty`/`_isatty`), so
+`./interpreter -i < script.cpl` prints only the program's output; end of input ends the session with
+0 (a pending incomplete piece is compiled without `--repl` to print its error). No line editing: use
+`rlwrap`. **Leaving** (change repl-uscita): `:quit` exits with 0. A line read with an empty piece
+whose first non-blank character is `:` is a **session command**, never compiled (`unknown session
+command: :x` for anything else); a line continuing a piece always goes to the compiler (inside an
+open bracket a line may start with `:`). On a terminal the session first prints `cpl2 interactive
+session: type :quit or Ctrl-D to exit` on **stderr** (`Ctrl-Z` on Windows). Ctrl-C: `sessione()`
+installs a SIGINT handler (`sigaction` without `SA_RESTART`, restored at the end, so runs without
+`-i` are untouched) that knows the phase (`theFaseSessione`): while reading it sets `theInterrotto`
+(the read fails with `EINTR`: `cin.clear()`, `clearerr(stdin)`) and the piece is dropped, back to
+`cpl2> `; while compiling `std::system` ignores SIGINT and the killed compiler makes
+`jitCompilaPezzo` return -2 (same drop); while a piece runs the handler removes the session files
+with `unlink`/`rmdir` (paths prepared in `theFileSessione`) and `_exit(130)`. On Windows the handler
+runs in another thread and always cleans up and exits with 130. Names from earlier pieces compile to `LOAD`/`STORE` by name, and a class only blocks
+(`CLASSUSE`) the module names of its own piece. Tested by `repl_test.sh`.
+
+**`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
+(equal dates: no compilation) or whose `.pcd` is missing — the main program and every module an
+`import` loads from a file (native modules such as `time` are never looked up). The main program
+may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another extension is used
+verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
+directory of the interpreter**, found from `argv[0]` (no directory in `argv[0]`: the current
+directory). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
+(stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (nor manca.cpl)`, `jit:
+compiler not found: <dir>/compiler`, `jit: compilation of fib.cpl failed` (for a module
+the import then fails as usual: `p:1: import failed: q1`). Each path is checked once per process
+(`theJitVerificati`, never emptied by `unloadModules`), and with `-b` the main program is prepared
+before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
+`.pcd` runs as is and `fib.cpl` is not accepted.
+
 Open work, see `todo.md`. Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
-**Known bug, not part of any change:** `benchPcd()` ends with `return r?1:0` where `runPcd()` uses
-`return r?0:1`, so `-b` exits **1** on a successful measurement and **0** on an unloadable
-file — the inverse of what `interpreter-cli` requires. Fixing it is a separate change.
+Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
+accende solo con `--typecheck`/`-c`: senza l'opzione un'assegnazione incompatibile non viene
+rifiutata. I rami di rifiuto stanno in fondo a `test/type_check.cpl` dentro `try`/`catch`, e
+`runtest` passa `--typecheck` ai test completi (modalita' rigorosa); i casi manuali rimasti in
+`test/type_check_err.cpl` richiedono `-c` nella riga.
 
 **Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
 **stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),
@@ -151,9 +263,16 @@ innermost `interp::run()` the exception crosses (`try` around `ciclo()`, the `no
 a `try` inside the loop made `fib(32)` ~2.5% slower), in `thePosizioneErrore` (first one wins):
 `prg`+`pc` of the failing instruction, line = first `LINE` going back from `pc`, module =
 `pcodeProgram::nome` (set by `sys::loadModule`). So an error in a body reports the line in the
-body, a parameter-binding error the line of the call (the call guard has already restored the
-caller's `pc`), an error after a call returns the caller's line — that is why
-`currentSourceLine` is not used.
+body, a parameter-binding error (incompatible value, unknown or repeated parameter, too many) the
+line of the call (the call guard has already restored the caller's `pc`), an error **inside a
+default expression** the line of the default and the declaring module (`valutaDefault` runs it in
+a nested `run()` on the declaring `prg`, like a body), an error after a call returns the caller's
+line — that is why `currentSourceLine` is not used. The compiler emits a line's `LINE` **after
+passing its first token** to lemon (`parse()` in `parser.c`): a rule ending with `EOL` is reduced
+only when lemon sees the next line's first token, so its p-code (`IF_FALSE` of `if`/`elseif`/
+`while`/`with`, `FOR_TEST`, `CATCH`) lands under its own line; lines without tokens emit no `LINE`.
+A condition that is not a bool is `the condition is not a bool: <value>` for every construct
+(`condizioneNonBool`, out of line).
 
 Debug switches in `interpreter.cpp`:
 - `#define PRINT_PCODE_EXECUTION` — per-instruction `pc / sp / obj` trace. Start here.
@@ -170,8 +289,9 @@ Debug switches in `interpreter.cpp`:
 - Grammar actions in `cpl2.gram` emit p-code directly through `emit()/emit_i()/emit_s()` in
   `emit.c`. `emit.c` and `pcodes.c` are shared with the interpreter. The `for each` loop head is
   emitted by `foreachTesta()` in `parser.c`, shared by the statement and both comprehensions.
-- `interpreter.cpp` `#include`s `gc.cpp` (generational mark & sweep; tunables at the top of
-  `gc.cpp`) and `pcodes.h`/`pcodes.c`. `nanobench.h` is vendored.
+- `interpreter.cpp` `#include`s `gc.h` (plain mark & sweep, no generations; the collect
+  threshold `GC_MIN_OBJS` is in `gccommon.h`) and `pcodes.h`/`pcodes.c`. `gc.cpp` is an old
+  variant that nothing includes any more. `nanobench.h` is vendored.
 - Contexts (`contextObj`: modules, proc/func/method frames, classes, instances, builtins) are
   **positional**: two private vectors `valori`/`tipi` (value and declared type per position)
   plus a **layout** (`struct layout`: `posizioni` map interned name -> position, and `nomi`).
@@ -180,7 +300,8 @@ Debug switches in `interpreter.cpp`:
   keep indices, never pointers into the vectors. Subclasses go through the API (`posizioneDi`,
   `aggiungi`, `slot`/`setSlot`, `storeSlot`, `dichiaraSlot`, `tipoSlot`, `nomeSlot`,
   `dimensione`, `svuota`, `prepara`). A parameter context holds only parameters, so position j
-  is parameter j. Container and instance `print()` list declared names in position order.
+  is parameter j. A generic container's `print()` lists declared names in position order; an instance prints
+  only `<instance of <module>.<Class>>`, never its members (change stampa-istanza).
 - **Frames are pre-sized on a shared layout.** `makeProcOrFunc`, while skipping the body,
   builds the function's layout (parameters, then the names of the body's `VAR`/`VAR_STORE` in
   text order — `pcodeVarStore` reports `P_VAR`, both codes are checked) and stores it in the
@@ -204,6 +325,47 @@ Debug switches in `interpreter.cpp`:
   `reclaim` any more. **This relies on no object holding a frame after its call** (no
   closures, no func/proc/class declared inside a body): closures will have to copy the frame
   or take it out of the stack.
+- **`int` is a signed 64-bit integer** (change interi-64-bit): `intObj::value` is `int64_t`,
+  `-9223372036854775808..9223372036854775807`; there is no other integer type. **No wrap-around**
+  (change interi-senza-trabocco): `+ - *` between ints (`__builtin_*_overflow`), unary minus of
+  `INT_MIN` and `INT_MIN / -1`, `div -1` are the runtime error `integer overflow`
+  (`erroreTrabocco`, `noreturn`/`noinline`/`cold`, in `basetypes.cpp`); `INT_MIN mod -1` is `0`.
+  `FOR_NEXT` uses `plus`, so a `for` up to the maximum stops with `integer overflow` after its last
+  turn (reported on the `end` line, where `FOR_NEXT` is). Measured: `fib(22)` +1.565 `Ir` (start-up
+  only), an arithmetic loop +2 `Ir` per turn of ~7 operations, same wall-clock time. `INT_CONST` is
+  read with `strtoll`; `loadPcd` rejects an operand that is not a decimal integer fitting 64 bits
+  (`intConstValida`: `<file> has errors!`). The pcode's own `int` operand is only for the trace.
+  **Literals** are checked by the compiler on the text (`letteraleIntero` in `parser.c`):
+  beyond `9223372036854775807` it is `integer constant out of range: <literal>` (counted), except
+  `9223372036854775808` as the operand of unary minus, which compiles to `INT_CONST
+  -9223372036854775808` with no `UMINUS`: `emitIntConst` leaves it **pending**
+  (`parserState::intMinPendente`, buffer range, position), `emitMenoUnario` (action of `fact ::=
+  MINUS fact`) rewrites it with `emit_tronca` when it is the last pcode emitted, and `passaToken`
+  reports a pending one still there after the `Parse` call of a later token (lemon reduces `fact
+  ::= INT_CONST` as a shift-reduce, at the literal's own call: hence the token counter `nToken`).
+  So `-(9223372036854775808)` is accepted, `0 - 9223372036854775808` is not. `case_const` checks
+  in its own action (`emitCaseIntConst`, the minus is in the rule). A dedicated rule `fact ::= MINUS
+  INT_CONST` was tried: 32 reduce/reduce conflicts. Built-in `int` parameters are `int64_t` (`BI_CTIPO_bi_int`/`bi_notint`) and each body
+  checks the range it needs **before** narrowing or computing (`indiceValido(int64_t)`, `Chr`,
+  `MakeDate*` check month/day before `dateValidaYmd(int...)`, `Insert`/`Remove`; date/instant shifts
+  go through `spostamentoAmmesso` with `LIM_GIORNI`/`LIM_MESI`/`LIM_ANNI`, because
+  `days*MS_GIORNO` would overflow `long long`; `clocktime` `Add*` reduce modulo the day first).
+  Found with a temporary `-Wconversion` build: re-run it (`c++ -fsyntax-only -Wconversion
+  interpreter.cpp`, look for `int64_t` to `int`) when adding a built-in with an `int` parameter.
+  Measured: `sizeof(intObj)` 24 bytes before and after (the `int` already took 8 bytes of
+  alignment), `fib(22)` 56.109.879 -> 56.196.819 `Ir` (+0.15%), an arithmetic loop +0.22%, same
+  wall-clock time. On x86 before Ice Lake 64-bit `idiv` is slower: not measured. A float operand
+  converts the int to `double`, which rounds beyond 2^53 (`9007199254740993 * 1.0` is
+  `9007199254740992.0`). Fixtures: `test/int64.cpl`, `test/int_overflow.cpl`,
+  `test/int_overflow_err.cpl`.
+- **Integers are created only with `nuovoInt(v)`** (`basetypes.h`, `always_inline`, `int64_t`): values
+  from `INT_PICCOLO_MIN` to `INT_PICCOLO_MAX` (-1..20) come from the table `theInteriPiccoli`,
+  filled once at start-up (static init in `basetypes.cpp`, before anything that may call
+  `nuovoInt`) and released in `releaseSysObjs`; any other value from `theIntRecycler`, then
+  `new intObj`. So an `intObj` is **immutable and shared**: never write `value` of an existing one
+  (only `nuovoInt` does, on an object fresh from the recycler). The only `new intObj` left are the
+  table itself, `theIntSonda` and the C++ references of `-t`. Anything locked at exit that
+  `releaseSysObjs` forgets makes `main` print the GC report on stdout even without `--gc`.
 - Parameter binding and `result :=` skip `adattaTipo` when the declared type cannot change any
   value: `makeProcOrFunc` computes `tipoAdattabile(tipo)` (does it adapt `theIntSonda`?) per
   parameter (`procParm::adattabili`) and for a func's result (`funcObj::risultatoAdattabile`,
@@ -214,11 +376,67 @@ Debug switches in `interpreter.cpp`:
   inherited ones in base order, as `expandBaseClasses` appends them — and no per-instance map.
   Members are still **materialized lazily**: a slot is `theUninit` until the first read or
   write, then `loadDirect`/`storeDirect` fill it from the class slot at the **same position**
-  (methods bound as `methObj`/`methFuncObj`), with one name lookup only. So an instance prints
-  its materialized members in class order, not in order of first access. Accesses by position
+  (methods bound as `methObj`/`methFuncObj`), with one name lookup only. Accesses by position
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
   created — impossible from source (a class body can't see its own name). This is what makes
   the `LOADX`/`STOREX` inline cache below hit across instances.
+- **Special methods `Init`, `Slice`, `Storeslice`** (change metodi-speciali): `C(args)` creates
+  the instance and calls `Init` with the arguments (also by name, through
+  `classObj::callPerNome`), and its value is the instance; `c[i]` on an instance calls
+  `c.Slice(i)`, `c[i] := v` calls `c.Storeslice(i, v)`. At `ENDCLASS`, after
+  `expandBaseClasses()` (so inherited members count), `checkMetodiSpeciali()` requires `Init` to
+  be a proc, `Slice` a func with exactly one parameter, `Storeslice` a proc with exactly two
+  (`class <m>.C: Init must be a proc`, ...) and stores their positions in
+  `classObj::posInit`/`posSlice`/`posStoreslice` (-1 when absent): construction and indexing
+  never look the name up. `legaMetodo()` binds the method to the instance **without
+  materializing** the slot; an explicit `c.Init(2)` goes through
+  `LOADX` like any method. Without `Init`, `C()` works as before and `C(1)`/`C(x:=1)` fail with
+  `class <m>.C: without Init the constructor takes no parameters` (it used to ignore the argument
+  and leave the stack unbalanced, ending in an assertion). Without the method, indexing fails with
+  `class <m>.C: Slice not defined` / `Storeslice not defined`. `obj::slice`/`storeslice` get no
+  interpreter, so `instanceObj` uses `interpCorrente` and pushes method and arguments on its
+  stack; this needs `pcodeSlice`/`pcodeStoreSlice` to keep container and arguments **on** the
+  stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
+  (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
+  `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
+- **Accessors `get_X`/`set_X`** (change accessori): on an instance, `o.X`/`this.X` with no member
+  `X` calls `get_X()`, `o.X := v` calls `set_X(v)` (the expression's value stays `v`). At
+  `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
+  members included) for names `get_<X>`/`set_<X>` (non-empty `X`) and fills `classObj::accessori`
+  (intern of `X` -> `{get, set}` positions, -1 when absent); errors (`domain_error`): `class <m>.C:
+  get_x must be a func with no parameters`, `set_x must be a proc with one parameter` (not
+  variadic, not `@`), `x is both a member and an accessor` (also when a derived class adds `x`),
+  `get_x and set_x have different types (int, int|str)` (result and parameter, `sottotipo` both ways).
+  Runtime: only the branch of `instanceObj::load`/`store` where the name is not a member (it used
+  to be the error) tries the table, in the `noinline` `leggiAccessore`/`scriviAccessore`, which
+  call the method like `instanceObj::slice` (`legaMetodo`, stack of `interpCorrente`); a missing
+  half is `class <m>.C: x is read-only` / `is write-only`. A bare `x` in a method does
+  **not** use accessors (`methVars` goes through `loadDirect`/`storeDirect`, unchanged), nor does
+  `C.x` on the class; `get_x()`/`set_x(v)` stay plain methods. The `LOADX`/`STOREX` inline cache
+  never hits an accessor (no slot named `X`): each access is a lookup plus the call. Callgrind:
+  same per-call `Ir` on `fib(22)` and a method/field loop. Fixtures: `test/accessori.cpl`,
+  `test/accessori_err.cpl`.
+- **Attribute initializers run per instance, before `Init`** (change inizializzatori-attributi).
+  In a class body `var T x := e` emits `VAR x` in the body (so `C.x` read from the class is `nil`)
+  and an interval `LINE <line>`, `<e>`, `STORE x`, `POP` that `campiInitChiudi()` (`classdecl`
+  action, before `scopeChiudiClasse`) moves, in text order, into the hidden method `PROC
+  campi.init` `ENDPARM` ... `ENDPROC` at the end of the class body, placed before the `LINE` of
+  the `end` line (`emit_ultimaLinea` in `emit.c`) so `ENDCLASS` errors keep that line. The
+  nonterminal `var_init_apri ::= ASSIGN` (`varInitApri`) opens a function scope over the class
+  scope while `e` is compiled, so `e` compiles like a method body (`THIS`, module names into
+  `CLASSUSE`, attributes by name); outside classes it does nothing (`VAR_STORE`, same p-code).
+  A class without initializers emits the old p-code. Runtime: at `ENDCLASS`, **before**
+  `expandBaseClasses`, `cercaCampi()` stores the own `campi.init` in `classObj::campi`; dotted
+  names are not inherited nor required by `<I>`; `calcolaInizializzatori()` builds
+  `inizializzatori` (each base's list without repeats, then the class itself: bases first, each
+  class once in a diamond). `costruisci` and the no-`Init` path of `classObj::call`, with the
+  instance already on the stack, call the `noinline` `eseguiInizializzatori` when the list is not
+  empty (one `methObj` per class, called with 0 arguments, as `instanceObj::slice`). So
+  initializers see earlier attributes (a later one is still `nil`), methods, `this` and module
+  names, not `Init`'s parameters; an error stops the construction (`Init` does not run) and
+  reports the initializer's line.
+  Cost: one empty-vector test per construction, calls unchanged. Fixture:
+  `test/attributi_init.cpl`.
 - **`LOADX`/`STOREX` have an inline cache** (`purelexical.cpl` 13.3): each pcode object (one per
   p-code line) keeps a `mutable int cachePos`. If the value on the stack answers
   `contestoPosizionale()` (a virtual in `obj`, `nullptr` by default, `this` in `contextObj`)
@@ -253,6 +471,48 @@ Debug switches in `interpreter.cpp`:
   `aexpr ::= ID ASSIGN expr` use them; `FOR_TO`/`FOR_NEXT`/`FOREACH_*` stay by name.
   `importid` carries its last component (`%type importid {char*}`). Old `.pcd` files still
   run unchanged; a new `.pcd` on an old interpreter stops on `pcode not implemented`.
+- **Block scopes** (change scope-di-blocco) exist **only in the compiler**. The branches of
+  `if`/`elseif`/`else` and `switch` (`case`, `else`) and the bodies of `while`, `repeat` (the
+  `until` condition included), `for`, `for each`, `try`, `catch`, `finally`, `begin` are blocks: the head's
+  action calls `bloccoApri`, the action after the body `bloccoChiudi` (`cpl2.gram`). A function or
+  module scope keeps the stack of open blocks (`scope::blocchi`) and the pairs written name /
+  hidden name of their vars (`vis`/`nas`). A `var x` in an open block (`varSenzaValore`,
+  `varInitChiudi` -> `variabileDiBlocco`) gets the hidden name `x.<n>` (`n` counts per source,
+  `parserState::nNascosti`), declared in the scope like any var (so it has a frame/module position)
+  and emitted as `BLOCK_VAR`/`BLOCK_VAR_STORE` (140/141, not in `pcodejump[]`): like `VAR`/
+  `VAR_STORE`, but a name already declared gets the new type and value (`dichiaraBlocco`), which is
+  what lets a loop body declare a var on every turn (it used to be `name already in context` on the
+  second turn). `nomeRisolto` maps a written name to the hidden one of the innermost open block that
+  has it; `emitAccessoNome`, `FOR_TO`/`FOR_DOWNTO`/`FOR_NEXT` (`nomeRisoltoCopia` in `for_init`),
+  `foreachTesta` and `LOADREF` use it, so reads and writes are the usual `LOAD_LOCAL x.1 <pos>`:
+  **no runtime cost** (callgrind: same `Ir` on `fib(22)` and the method loop; the p-code of a source
+  without block vars is byte-identical). A var in a loop body costs one `BLOCK_VAR_STORE` per turn
+  (a lookup by name: ~100 `Ir` more than an assignment). Compile errors (counted, position of the name
+  through `ultimoId`, which uses `idPrec*` when the lookahead token is itself an `ID`): `name 'x' is
+  already declared in this block`, `name 'x' is already declared outside this block` (an outer open
+  block or a name the same function/module scope declared so far, parameters included; inside a
+  func a module name does **not** count, like a func-level `var`). A name declared after the block
+  is free (`if ... var int x ... end` then `var int x`). In the interactive session the compiler does
+  not see earlier pieces, so a block var named like a module var of an earlier piece silently hides
+  it in the block. Runtime messages that name a variable use `nomeVisibile(intern)` (drops a
+  `.<digits>` suffix: check of type, `for`/`for each`, references); `Dict` already skips dotted
+  names. The value stays in the slot after the block (until the call returns; for good at module
+  level). At module level a block var in a branch not taken shifts the runtime positions of later
+  module names (modules have no pre-sized layout): `LOAD_LOCAL` then falls back to the lookup by name,
+  correct but slower. Fixtures: `test/scope_blocco.cpl`, `test/scope_blocco_err.cpl`.
+  **Loop heads** (change variabile-nella-testa) are blocks too: `for each` and the comprehensions
+  always open a **head block** in `for_each ::= FOR EACH` (closed by `foreachFine`), `for` only with
+  a type (`forTesta`, closed in the `for_stm` action); it wraps head, `with` and body. A variable
+  declared in a head (`for int i`, `for each int v, str k`, `[e for each int v in a]`) is split in
+  two steps: `variabileRiserva` (conflicts, hidden name, scope position) at the head, emitting
+  `BLOCK_VAR v.<n>` + `POP` right away (it consumes the type just emitted, before the collection at
+  runtime, harmless: the collection can't name it), and `bloccoAttiva` (the `vis`/`nas` pair) only
+  after the collection (`foreachTesta`) or start/end/step (`forVariabile`), so those don't see it.
+  `variabileDiBlocco` = both steps.
+- The runtime error for a name declared twice in the same context names it: `x: name already in
+  context` (`var`, `import` symbol, `from`, `type`, `enum`, parameters, materialized members, the
+  old-p-code `catch`). All throw sites call `erroreGiaDichiarato(intern)`, `noinline`/`cold`, because
+  `dichiaraSlot` is on the call path (callgrind: same `Ir` on `fib(22)`).
 - `LOAD_MODULE`/`STORE_MODULE` use the module slot only through
   `contextObj::moduloPerPosizione`, which returns the module when **all** hold: the frame is
   not a method's (`frameDiMetodo`, set by `methVars`/`methFuncVars`: there an instance field
@@ -273,10 +533,27 @@ Debug switches in `interpreter.cpp`:
   `procParm::initParmsPerNome`. `pcodeCall`, `p_call` and `initParms` are untouched. Rules:
   unnamed values fill parameters from the first, in order, even after a named one; named ones
   go to their parameter; the rest get default or `nil`; a parameter given twice, an unknown
-  name, too many positionals, or names passed to a builtin/class are runtime errors. Check
+  name, too many positionals, or names passed to a class without `Init` are runtime errors. Check
   any change on the call path with callgrind (`Ir` of `fib(22)` and a method-call loop);
   `contextObj::slotDichiarato` is `always_inline` because gcc stopped inlining it into
   `run()` when the file grew.
+- **Spread `x!`** (change ribaltamento): as a call argument, on any expression (`par_expr ::=
+  lexpr NOT`, no lemon conflict), an array or tuple becomes its elements as positional
+  arguments, a dict one `key := value` named argument per entry; any number per call, mixed
+  with plain, named and `@v` arguments; anything else (`nil` too) is `spread: <v> is not an array, a tuple or a dict`. The `CALL` operand is now `flags*1000000 + items`, flags as
+  bits (1 = named/references, 2 = spread; `par_list` ORs them, so calls without `!` emit the
+  very same p-code — checked with `cmp` on every fixture). `RIBALTA` (137, `MAX_PCODE` 137, no
+  operand, not in `pcodejump[]`) wraps the top value in a `ribaltaObj`; `makePCode` turns a
+  `CALL` >= 2000000 into `pcodeCallRibalta` (internal code `P_CALL_RIBALTA` 251, prints as
+  `CALL <operand>`), whose out-of-line `exec` copies the arguments to the top of the stack
+  expanding the markers (originals stay below while new `nomeParmObj`s are allocated, so the
+  GC sees them), moves the block down and calls `callPerNome(n')` if a name or a `refObj` is
+  left, else `call(n')` — so `V([]!)` works on a class without `Init` and a purely positional
+  spread uses the positional path. After the expansion every rule and message is that of the
+  equivalent written call (`too many parameters calling ... ` for a positional overflow).
+  `pcodeCall`/`pcodeCallNamed` are untouched (callgrind: same per-call `Ir`). Not in typed
+  constructors (`array[int](a!)` is a syntax error: they take `array_list`). Fixture:
+  `test/ribaltamento.cpl`.
 - **Blocked names** (`purelexical.cpl` 17): a class blocks every module name its methods use,
   and no class in the hierarchy may have a member with a blocked name. The compiler's class
   scope now records its **members** (`scopeDichiara`; still no positions, `scopePosizione`
@@ -299,20 +576,116 @@ Debug switches in `interpreter.cpp`:
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
   nothing about either tool's vocabulary. Each tool declares its own `cliOpzione` table —
-  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has an intentionally empty one until
-  the first compiler flag exists. Adding a flag means adding a row to that table; the usage text
+  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl` (long spelling only). Adding a flag means adding a row to that table; the usage text
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
-  supplies the options table and the positionals array.
-- An unknown option is an error, not a path: `./interpreter -h` and `compiler -x fib.cpl` report
-  it on stderr and run nothing. The compiler stops the whole invocation for it (unlike an
+  supplies the options table and the positionals array. The text of the three scan errors is in
+  `cliMessaggioErrore()` (written into the caller's buffer, English, the same in `compiler`,
+  `interpreter`, `asm` and `runtest`): `unknown option: -x`, `option --out requires a value`,
+  `option -c does not take a value: on` (the option is named without its `=value`).
+- An unknown option is an error, not a path: `./interpreter -z` and `compiler -x fib.cpl` report
+  it on stderr (`unknown option: -x`) and run nothing. The compiler stops the whole invocation for it (unlike an
   unreadable source, which is counted and skipped); the interpreter prints usage and exits 1.
+- `jit.cpp` holds `--jit` and is `#include`d by `interpreter.cpp` after `cli.c` (it is in the
+  Makefile prerequisites). It knows nothing about the interpreter: `jitPercorsoProgramma`
+  (main program name), `jitCompilatore(argv0)`, `jitPrepara(pcd, compiler)` returning a
+  `jitEsito`; the messages are written by `jitControlla()` in `interpreter.cpp`, called at the
+  top of `sys::caricaModulo` and from `main` before `benchPcd`. It must stay **portable to
+  Windows (MinGW-w64)**: the C++17 standard library for everything (`std::filesystem` for
+  paths and dates, `std::system` to run the compiler), and `_WIN32` branches only for the
+  name `compiler.exe`, the shell quoting (cmd.exe needs the whole command wrapped in an extra
+  pair of `"`) and the exit code of `std::system` (`WEXITSTATUS` on POSIX only).
 - `gc_test.cpp` is standalone (its own `GCObject` copy and `main`), not in the Makefile:
   `c++ -g -O2 gc_test.cpp -o gc_test && ./gc_test`. `cli_test.c` is standalone in the same way and
-  is the only place the option-with-value form is exercised, since neither binary declares one:
+  is the only place the option-with-value form is exercised, since no binary declares one:
   `cc -g -O2 cli_test.c -o cli_test && ./cli_test` (add `-x c++` to compile it as C++ and prove
-  the dual-language constraint). `test/gc_test.cpp` is a different, untracked variant — don't
-  confuse them.
+  the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
+  the real compiler in a temporary directory with a space in its name:
+  `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
+  confuse them. `repl_test.sh` (not in the Makefile) checks the interactive session and
+  `compiler --repl` with input from files: `make && ./repl_test.sh`.
+
+## Type model
+
+The type check (`--typecheck`), the int -> float promotion and `is` share one model, in
+`interpreter.cpp` (section "il modello dei tipi"); there is no `dynamic_cast` in it.
+
+- A type is an `obj` that also implements the interface `tipo` (`genere()`, `ammetteNil()`,
+  `contieneValore(v, verifica&)`, `accettaSottotipo(s)`); `obj::comeTipo()` returns it, `nullptr`
+  for any other object. `tipo` does not derive from `obj`, so `classObj` (a `contextObj`) is a type
+  without inheriting `obj` twice. The base types are one class, `baseType` (`theIntType`, ...);
+  `any` is still `theNil` and is handled before asking the type.
+- Every value answers `tipoDi()`: the base type singleton (the arithmetic compares it, it replaced
+  `getBaseType`), the enum of an enum value, the class of an instance. Values with no type of
+  their own answer a sentinel that only tells the kind: `theArrayAperto`, `theDictAperto`,
+  `theTuplaValore`. A rule that must read another object's
+  structure checks `genere()` first and then `static_cast`s: each kind has exactly one class.
+- `staIn(T, v, verifica&)`: the value belongs to the type. `verifica` carries the mode:
+  `regolaIs` (nil before a leaf type: accepted by assignment, rejected by `is`; an `any`
+  alternative of a union counts only for `is`; a
+  `T` that is not a type is no check for assignment and `is: <T> is not a type` for `is`), `intp`
+  (runs `with` predicates; `nullptr` = probe) and `visita` (cycles). `tipoCompatibile` and
+  `pcodeIs` are thin wrappers over it. Containers are the same for both: a marked array/dict is
+  judged by its type (`sottotipo`), an open one and a tuple element by element.
+- `sottotipo(S, T)`: `S <= T` between declared types. It handles any, identity, unions (every
+  alternative of S, some alternative of T), `T!` (S must exclude nil), `S!`, `with` (equal only by
+  identity) and then asks `T->accettaSottotipo(S)` (arrays/dicts covariant, tuples per position).
+- `adattaTipo` keeps the fast path (no type, `int`) inline and calls `promuoviSeFloat` (noinline:
+  its `verifica` slowed the fast path by ~3 instructions per store) for "an int that the type
+  does not accept but a float would" — asked through `staIn` with `theFloatSonda`.
+- Classes: `classObj` implements `tipo`; `derivaDa(a)` is `this == a`, or a base (`(a)`) or a
+  class in `implementClasses` (`<a>`) that `derivaDa(a)`: transitive, conformance inherited by
+  derived classes and extended to the ancestors of `a`. A class name is declared with **no**
+  declared type (like `enum`/`type`), otherwise `-c` would check the class against itself. Type
+  errors print the class in the long form (`<class modulo.Nome>`). Fixtures:
+  `test/class_types.cpl`, `test/class_types_err.cpl`.
+- Typed containers: `arrayObj`/`dictObj` have `obj* marchio` (traced): `nullptr` = **open**
+  (`tipoDi()` = `theArrayAperto`/`theDictAperto`, i.e. `array[any]`/`dict[any]`), otherwise the
+  `arrayType`/`dictType` it was **marked** with, forever. Literals (`ARRAY n`, `DICT n`) and
+  comprehensions are open. Marking happens in `adattaTipo` (so with and without `--typecheck`,
+  wherever a value is adapted to a slot: names, parameters, `result`, built-in arguments and
+  results): an open container meets a slot whose type has container alternatives of its kind
+  (`candidatiContenitore`, through unions/`!`/`with`, in order) and is marked with the first one
+  whose element type all its elements would fit after adaptation (`entra`: int -> float, nested
+  open containers markable, `with` predicates under `-c`); if none fits, under `-c` it stays open
+  and the slot check rejects it with the slot's message, without `-c` it is marked with the
+  first. `marca` sets the mark **before** adapting the elements (promotion, nested marking), so
+  a self-containing container stops. A slot `any` or untyped never marks; `array[any]` marks
+  `any`. `tipoAdattabile` is true for container types, so parameters/results of those types are
+  adapted. Writes go through `arrayObj::elemento`/`dictObj::elemento` (`a[i] :=`, `Append`,
+  `Insert`, `COMPR_APPEND`, `d[k] :=`): on a marked container `scriviElemento` adapts the value
+  and, under `-c`, checks it against the **object's** element type, message `array[int]: value x is not compatible with type int`; open or `any`: one pointer test. Built-ins: the return of
+  `BUILTIN_FUNC` is `adattaTipo(ritorno, ...)`, so `Keys()` comes out marked `array[str]`,
+  `Values()`/`ToArray()` `array[any]`. Tuples are never marked. Fixtures:
+  `test/typed_containers.cpl`, `test/typed_containers_err.cpl`.
+- Typed constructor: `array[int](1,2,3)`, `array[str]()`, `dict[int]("a":1, "b":2)`,
+  `dict[int]()` build a container already marked. Grammar: `fact ::= ctor_array LPAR
+  [array_list] RPAR` with `ctor_array ::= ARRAY LSQ type RSQ` (and the same with `ctor_dict`,
+  `dict_list`): the intermediate nonterminal makes `ARRAY_TYPE`/`DICT_TYPE` come out before the
+  arguments, then `CALL n` (array) or `CALL 2n` (dict, key and value alternated). No new pcode:
+  `arrayType::call`/`dictType::call` create the container, mark it with themselves, put it in
+  the type's stack slot **before** filling it (the GC sees it while `elemento()` allocates) and
+  write every argument through `elemento()` (promotion always, check under `-c`: `array[int]:
+  value x is not compatible with type int`). Arguments are always elements, never a
+  container to copy (`array[array[int]]([1])` has one element, itself marked). An array alias is
+  called like any value (`type array[int] ia` then `ia(1,2)`); a dict alias is not, because
+  `k:v` is not call syntax (`di("a",1)` works but is not the documented form). The constructor
+  is a `fact`, not a `ref`: `array[int](1).Len` and `dict[int]("a":1)["a"]` are syntax
+  errors, `(array[int](4,5)).Len` works. Fixture: `test/typed_ctor.cpl`.
+- Signatures: one class, `firmaType` (it replaced `procType`/`funcType`), is both the type written
+  in the source (`(int, str)`, `(int: int x)`) and the type of a value: `makeProcOrFunc` builds one
+  per proc/func (names, types, `haDefault` from `getDefaultExp`, result), stores it in
+  `procObj::firmaT` (copied by `methObj`/`methFuncObj`/`unbound*`) and declares the name with it;
+  `cppFunc::firma()` builds one per built-in, `metodoLegato::tipoDi()` returns its method's. The
+  signature of a value prints without parameter names (`nascondiNomi`), as before; a written type
+  prints them. `firmaType::accettaSottotipo(s)`: a func fits where a proc is expected (not the
+  reverse); `s` has at least the type's parameters and the extra ones have a default; parameters
+  are contravariant and the result covariant (with `sottotipo`, so `str` does not fit a `str!`
+  parameter); a name given by the type must be the name of `s`'s parameter in that position.
+  `PARMNAME <name>` (pcode 82, it used to be `pcode not implemented`) wraps the type on top of the
+  stack in a `parametroNominato` that `PROC_TYPE`/`FUNC_TYPE` consume and `TUPLE_TYPE` unwraps
+  (a name in a tuple type does not count). `@`, `...` and `*` parameters don't run yet and have no
+  rule. Fixtures: `test/func_types.cpl`, `test/func_types_err.cpl`.
 
 ## Adding a p-code: four coordinated edits
 
@@ -323,20 +696,503 @@ Debug switches in `interpreter.cpp`:
 4. `interpreter.cpp` — a `pcodeXXX` class overriding `exec()` **and** a `case P_XXX:` in
    `makePCode()`. Only add it to `pcodejump[]` if it is genuinely hot.
 
-The Makefile rule is `asm: asm.c` only, so `make` does **not** rebuild `asm` after a `pcodes.h`/
-`pcodes.c` edit: `touch asm.c && make`, or the stale `asm` turns the new mnemonics into pcode 0.
+A new pcode whose operand names a **variable** read or written by name must also go into
+`pcodeRiscritto()` in `parser.c`, or a comprehension with a typed head won't rewrite it.
+
+Every Makefile rule lists the files its translation unit includes (checked with `cc -MM`/
+`c++ -MM`; only the vendored `nanobench.h` and `ankler/` are left out), so after a `pcodes.h`/
+`pcodes.c` edit a plain `make` rebuilds `interpreter`, `compiler` and `asm` together. Keep it that
+way when a new file is `#include`d: a stale `asm` turns new mnemonics into pcode 0.
 
 The trailing `// 78` numeric comments in `pcodes.c` are hand-written and already stale — two
 entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h`.
 
 ## Don't assume a construct runs
 
-Only 90 of the 125 defined pcodes are implemented in `makePCode()`. The remaining 35 fall through
+Only 138 of the 148 defined pcodes are implemented in `makePCode()`. The remaining 10 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `from`/`FROM`, `class`/`end`/`end class`, `abstract`,
-`event`/`emitevent`, `try`/`catch`/`raise`, `pre`/`post`/`assert`, date/time/tuple constants
-and types (except the `float` type, `FLOAT_TYPE`, and float constants, which run),
-the `and`/`or` pcodes, `P_IF_TRUE`, and slice.
+errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
+`local`, `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
+the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
+still emits for unfinished constructs (`invariant`), so those fail at runtime too. Generic
+**classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
+constraint grammar is change vincoli-generici, fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_` labels of
+`makePCode()` when this list changes.
+
+**Generic classes** (change classi-generiche): `class [T, U<ordinabile>] mia` emits `GENERIC_CLASS
+"mia T:0 U:1"` (145; the constraints' p-code before it, `k` per parameter) instead of `CLASS`; it
+pops the constraints, declares `mia` (constant) as a `templateObj` (traced: constraints and the
+cache) and skips the body up to its `ENDCLASS` (classes do not nest). An instantiation `mia[A, B]`
+— `GENERIC_INST n` (146; template under the `n` types) from `btype`/`nomtipo ::= dottedid LSQ
+targ_list RSQ` and from the expression rules `ref ::= ref LSQ kwt RSQ`, `ref LSQ kwt COMMA targ_list
+RSQ`, `ref LSQ expr COMMA targ_list RSQ` (`kwt` = a type starting with a reserved word; zero lemon
+conflicts), or `SLICE` on a template (`mia[punto]`, `templateObj::slice`) — goes through
+`templateObj::istanzia`: checks count (`class m.mia takes 1 type arguments, got 2`), that each
+argument is a type (`class m.mia: 5 is not a type`) and the constraints, `sottotipo(argument,
+constraint)` for each one (`class m.lista: int does not satisfy the constraint m.ordinabile of T`;
+derived and conforming classes pass, a union only if every alternative does, `int` does not pass
+`float`), on **every** instantiation, before the cache; a constraint is not an interface: the body
+is not checked against it. Then it looks in the cache (arguments equal with `sottotipo` both ways:
+`mia[int]` twice is the same class, `mia[numero|intero]` is `mia[numero]` when `intero` derives
+from `numero`; no variance), else creates a `classObj` named `mia[int]` (`<class m.mia[int]>`; a
+class argument by its qualified name, also inside a composite type: `mia[array[m.punto]]`,
+`m.A|m.B`: `nomeArgomento` sets `theNomiCorti`, which makes `classObj::print` give `getName()`;
+the generics' messages use it too) in the declaring module, adds each parameter as a first, constant member (`classObj::parametriTipo`, so
+`m.T` and `mia[int].T` read it, `Dict` lists it), sets `classObj::origine`, puts it in the cache
+**before** the body (so `var nodo[T] next` inside `nodo` does not recurse; removed again if the body
+fails) and runs the body (`GENERIC_CLASS`+1 .. `ENDCLASS`) through `eseguiCorpoClasse` ->
+`eseguiProgramma` (the existing `noinline` one, extended with a start and a class: a **fresh
+`interp`**, so the caller's `pending_class`/`saved_ctx` stay intact and there is no new `run()`
+call site) with the class as context; `interp::istanziando` makes `ENDCLASS` stop that run. A
+template used without arguments (base, conformance, call, a real type check: `-c`, `is`, `switch
+type`) is `class m.mia is generic: give its type arguments` (`erroreSeTemplate`, `comeClasseBase`
+in `INHERIT`/`IMPLEMENTS`, which now also reject a non-class: `class m.mia[int]: int is not a
+class`); arguments to a plain class are `class m.C is not generic`. In a **method** (and in
+attribute initializers and the methods' parameter types) a type parameter of the enclosing class
+compiles to `LOAD_PARTIPO "mia T"` (147; `emitAccessoNome`, `scope::partipo`; the compiler declares
+the parameters as constant class members, so `T := ...` is a compile error): with an instance it
+finds the template by name in `prg->modulo` (like `LOAD_INHERITED`) and its instantiation in the
+instance's hierarchy (`classeDelTemplate`; two different ones: `T is ambiguous in m.D: it inherits
+...`), so `T` is **lexical**; without an instance (the parameter types, evaluated while the body
+runs) it is read by name from the class. `expandBaseClasses` inherits a base's type parameter when
+the name is new and skips it when the class already has a type parameter with that name (own or
+from an earlier base), so `class [T] B(mia[T])` and `class C(A[int], B[str])` are fine.
+`LOAD_INHERITED` resolves a template to its instantiation the same way; `nomgen ::= dottedid`
+saves the chain text (`catenaSalva`/`catenaRipristina`) so `base_nome` records `mia`, not the last
+argument, for the qualified call. **A class body now sees module names**: `classObj::load` climbs
+to the `superlevel` while `inCostruzione` (from `CLASS`/instantiation to `ENDCLASS`): before, `var
+punto p` or `proc m(punto q)` in a class failed with `name 'punto' not found in class`; after
+`ENDCLASS`, `C.x` keeps its error. `verify`: `GENERIC_CLASS` like `CLASS` (units `mia.m`),
+`GENERIC_INST`/`LOAD_PARTIPO` opaque. Callgrind: same instructions per call (`fib(22)` and a method
+loop differ by one alignment `nop` per call in `procObj::call`, the only change in its disassembly).
+Not done: inference for constructors, variance, constraints naming the parameters, `|`/`!`/
+`with`/signatures written directly as arguments in an expression (use a `type` alias), two `with`
+types written alike are two classes. Fixtures: `test/classi_generiche.cpl` (+
+`test/classi_generiche_mod.cpl`, empty `.out`), `test/classi_generiche_err.cpl`,
+`test/verifica/classi_generiche.cpl`.
+
+**Generic funcs and procs** (change funzioni-generiche), module level only, explicit type arguments
+only. `func [T, U<ord>] R f(...)` emits `GENERIC_FUNC "T:0 U:1"` (148, `MAX_PCODE` 148; the action of
+`generic`, `genericoFunzione` in `parser.c`, when the only scope is the module; in a class the old
+`COMMENT`) **before** the result type: the name is not known yet, so `pcodeGenericFunc` finds the
+next `FUNC`/`PROC` (a result type never contains one) and its `ENDFUNC`/`ENDPROC`, pops the
+constraints, declares the name (constant) as a `templateObj` with `genere` `FUNZIONE`/`PROCEDURA`
+(one class for classes and functions: checks, cache, messages `func m.f ...`, `call`/`slice`/
+`GENERIC_INST` shared; the cache entry is `{argomenti, risultato, contesto}`) and jumps to the end:
+neither the signature nor the body run. `f[int]` (the expression rules of generic classes, or `SLICE`)
+goes through `istanziaFunzione`: a `contestoTipi` (a `contextObj` above the declaring module,
+`getName()` = the module's, `trasparente()`) holding each parameter as a constant, then
+`eseguiProgramma(ctx, prg, inizio, nullptr, true)` runs from the result type in a **fresh `interp`**
+with `dichiarando` (at the end of `interp`'s fields), so `FUNC`/`PROC` declares the func **in that
+context** and stops the run. The func is renamed `max[int]` (`procObj::rinomina`: name and
+`procParm::nomeProc`; the key in the context stays `max`) and cached only on success (a failing
+signature is reported each time). The frame's `superlevel` is the `procObj::ctx`, i.e. the context
+of the parameters, so **`T` and recursion need no new pcode**: the compiler emits `T` by name
+(`parametroDiTipoFunz`: the pending `parTipo` while the result type compiles, then
+`scope::partipo` of the function, copied by `parTipoFunzione` in `funcname`/`procname`), and `max`
+in the body finds the instantiation itself before the template. Compile errors: `'T' is a constant
+and cannot be assigned` (`controllaAssegnabile`), `'T' is a type parameter and cannot be declared`
+(`controllaNonParTipo`, from `scopeDichiara` and `variabileRiserva`: `var`, parameters, loop
+variables). `LOAD_MODULE`/`STORE_MODULE` in the body: `moduloPerPosizione` fails on the context of
+the parameters and calls the `noinline` `moduloOltre` **only in the failing branch**: if the
+`superlevel` is `trasparente()` and does not have the name (linear scan: T, U, the func's name)
+it checks the module below. Measured: `fib(22)` 55.19M -> 54.91M `Ir`, the method loop 335.90M ->
+335.70M (layout effects, not a gain of the change); a module name read in a generic body costs ~53
+`Ir` more than in a plain func; `max[int](x)` written inside a loop costs ~530 `Ir` per turn (the
+cache lookup with `sottotipo`): assign the instantiation to a variable. `GENERIC_INST` on a plain
+func is `func m.f is not generic` (`proc m.p ...`). `=` between funcs is not defined (`eq not
+implemented`), so the cache is visible only in the printed name. `verify`: `GENERIC_FUNC` in the
+module unit pops the constraints, declares an opaque value and skips to the end
+(`funzioneGenerica`); the function is a unit with `T` unknown, never in `funcModulo` (calls to the
+template and to instantiations stay unresolved). Not done: `|`/`!`
+written directly as arguments (use a `type` alias). Fixtures: `test/funzioni_generiche.cpl` (+
+`test/funzioni_generiche_mod.cpl`, empty `.out`), `test/funzioni_generiche_err.cpl`,
+`test/verifica/funzioni_generiche.cpl`.
+
+**Generic methods** (change metodi-generici): `func [U] U m(U x)` / `proc [U] p()` in a class body
+(also in a generic class) emit `GENERIC_FUNC` like a module func (`genericoFunzione` no longer emits
+`COMMENT` there); in the method `U` compiles to `LOAD_PARTIPO "U"` (one word, `scope::partipo` of
+the function; the class's own `T` stays `LOAD_PARTIPO "C T"`), so a field named `U` does not hide it.
+Runtime: `pcodeGenericFunc` sets `templateObj::metodo` when the context is a class
+(`templateDiMetodo()`, a virtual in `obj`, `cplobject.h`): the template is a member, constant,
+inherited and overridable like a method. `instanceObj::loadDirect` binds it to the instance as a
+`templateLegato` (instance + template, traced; `call` is `... is generic: give its type arguments`),
+whose `GENERIC_INST`/`slice` instantiate through the shared cache and bind the result as
+`methObj`/`methFuncObj`; `C.m[int]` from the class gives the unbound method (`istanziaValore`). The
+instantiation runs in a `contestoTipi` whose `homeMetodo()` (virtual in `contextObj`, `superlevel`
+by default) is itself: `methObj`/`methFuncObj` take `ctx=p->ctx->homeMetodo()` (it used to be the
+`superlevel`, i.e. the module), so the frame sees `U`; after the declaration
+`dopoDichiarazioneMetodo()` moves the `contestoTipi`'s `superlevel` from the class to the class's
+`superlevel`. `LOAD_PARTIPO "U"` climbs from the context to the first `trasparente()` one. Recursion
+`m[U](x)` is dynamic (`LOADX` on `this`, so an override in a derived class runs). `inherited(x)` in a
+generic method instantiates the base's template with the same type arguments (`inheritedObj::
+metodoDaChiamare`, from the `contestoTipi` above the frame; elsewhere `inherited(x)` on a generic
+base method is the "is generic" error), `inherited.m[str](x)` and `A.m[str](x)` work as written. At
+`ENDCLASS`: an override generic on one side only is `class m.B: f is generic in m.A but not in m.B`
+(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice` and accessors cannot be generic
+(`class m.C: Init cannot be generic`); the same template reached through two bases (diamond) is one
+method, two different ones must be redefined. **Constraints are checked** (change controlli-vincoli):
+at the declaration, `controllaVincoli` (`GENERIC_CLASS`/`GENERIC_FUNC`, before the name is
+declared; through unions and `T!`) rejects a template (`class m.pila is generic: give its type
+arguments`), a non-type (`proc m.f: 3 is not a type`) and a `with` type (`proc m.f: a with type
+cannot be a constraint`); at `ENDCLASS`, `expandBaseClasses` requires a redefined generic method to
+have the same number of type parameters (`class m.B: p takes 1 type parameters in m.A but 2 in
+m.B`) and constraints equal or wider than each direct base's (every constraint of the
+redefinition is a supertype of one of the base's: `class m.B: the constraint m.s2 of U in p is
+narrower than in m.A`); `inherited()` beyond the base's constraint stays the runtime constraint
+error. `verify`: the method is a unit with `U` unknown
+(`valutaTipi` takes `LOAD_PARTIPO` and `GENERIC_INST` as unknown types), calls to instantiations are
+opaque. Callgrind: `fib(22)` 54.905.485 -> 54.907.040 `Ir`, the method loop 335.699.960 ->
+335.901.538 (~1 `Ir` per field read in `loadDirect`, its new `default` branch). Not done: generic
+`Init`/accessors, `invariant`. Fixtures: `test/metodi_generici.cpl`,
+`test/metodi_generici_err.cpl`, `test/verifica/metodi_generici.cpl`.
+
+**Inference of type arguments** (change inferenza-generici), at runtime only (the compiler knows no
+types; grammar, p-code and `verify` are unchanged): a func/proc/method template **called** without
+type arguments infers them from the argument values. `templateObj::call`/`callPerNome` (a class
+template keeps `is generic: give its type arguments`) and `templateLegato::call`/`callPerNome` call
+`templateObj::inferisci(n, i, perNome)`, put the instantiation (`istanziaValore`, or the bound
+method) in place of the template and call it, so cache, constraints, promotion and `-c` are those of
+the explicit call. **Schema**: at the first inferred call `schemaFirma()` runs the header like
+`istanziaFunzione`, with each type parameter bound to a `variabileTipo` (genre `SEGNAPOSTO`, new in
+`genereTipo`; `contieneValore`/`accettaSottotipo` false, so the declaration's probes deduce nothing)
+and keeps the declared func's `firmaType` in `templateObj::schema` (traced, not in the cache) plus
+`abbina` (names, `perRif`, `posVA`/`posVD`, the two message strings, computed once). `istanzia` with an
+argument that contains a placeholder (`contieneSegnaposto`, recursive) returns a `modelloIstanza`
+(template + arguments, the other `segnaposto` class, told apart by `segnaposto::variabile`) before
+constraints and cache. **Matching** (`legamiTipo`): `deduci(P, value)` binds a `variabileTipo` to the
+value's `tipoDi()` (a tuple: a `tupleType` of its elements' types, locked in `vivi`), goes through
+`T!`, `array[T]`/`dict[T]` (a marked container through `deduciTipo` on the mark, an open one element
+by element), `tuple[...]` by position, a model from an instance (`deduciModello`: the class of the
+hierarchy whose `origine` is the model's template, its type parameter members through `deduciTipo`);
+unions, signatures, `with` and `nil` give nothing. `@v`: `deduciTipo` on the variable's declared type
+(`tipoSlot`). Bindings must be equal (`sottotipo` both ways), `int` with `float` gives `float`, else
+`cannot infer T of func m.f: int and str` (`nomeArgomento`); an unbound parameter is `cannot infer T
+of func m.f: give its type arguments`. Positional calls fill the parameters without
+`abbinaArgomenti` (no `dynamic_cast` per argument); named ones use it, so its messages name the
+template (`parameter 'y' not found calling p`). `inheritedObj::metodoDaChiamare` outside an
+instantiated generic method returns the bound template (it used to be the error), which infers at
+the call; inside one it still reuses the current arguments. Cost: an inferred `id(i)` ~1.060 `Ir`,
+`id[int](i)` ~590, `g(i)` with `g := id[int]` ~5; `fib(22)` 54.907.040 -> 54.965.312 and the method
+loop 335.901.538 -> 336.102.438, one alignment `nop` per call in `procObj::call` (the only change in
+its disassembly). **`vector::assign` must not get another call site**: `fonte.assign(...)` in
+`inferisci` made gcc stop inlining it into `procObj::call` (+0.9% `Ir` on `fib(22)`, measured).
+Not done: inference for generic class constructors, partially written type arguments, unions or
+common ancestors on a conflict, inference from the expected result type, a per-call-site cache.
+Fixtures: `test/inferenza_generici.cpl`.
+
+**`inherited`** (change chiamata-ereditata): in a method, `inherited(args)` calls the version of the
+same method defined in the **bases of the class the method is written in** (not the instance's
+class: `A <- B <- D` with `B.area` calling `inherited.area()` runs `A.area` on a `D`, no recursion),
+and `inherited.m(args)` any method of those bases; both on the current instance, with positional,
+named, `@v` and `x!` arguments; a func gives its result (`Init` can call the base's `Init`).
+Compiler: the scope of a class keeps its name and whether it has bases (`scopeNome`, `scopeBasi`),
+the scope of a function its name and whether it is an attribute initializer; `emitInherited` emits
+`LOAD_INHERITED "<Class> <method>"` or the counted errors `inherited outside a method` (module,
+module func, class body, attribute initializer) and `inherited in a class without base classes`.
+Runtime: `pcodeLoadInherited` looks the class up by name in `prg->modulo` (lexical like
+`THISMODULE`; class names are constants) and pushes an `inheritedObj` (instance, class, method;
+traced; `contestoPosizionale()` `nullptr`). Its `call`/`callPerNome` replace it on the stack with the
+method found by `classObj::metodoDelleBasi` bound to the instance and call it; `load` (`LOADX`) gives
+the bound method `m`; `store` is `inherited: names cannot be assigned`. `metodoDelleBasi` looks in
+each base's own slot (already the version visible there, `expandBaseClasses`): `inherited: no base
+class of <m>.C defines p`, `inherited: x is not a method`, `inherited: p is ambiguous in <m>.C: call
+A1.p or A2.p` (two bases with different methods; the same method through two paths is fine; a base in
+another module is named `<module>.<name>`).
+**Qualified call** (change chiamata-base-qualificata): in a method of `C`, `X.m` / `X.m(args)` with
+`X` written in `C`'s base list (dotted too, `m.A`) and not local to the method is the method of that
+base bound to the instance (`d2.p(i)` in `class ddd(derivata, d2)`). Decided by the compiler:
+`base_list`/`base_nome` record the bases as written (`scope::basi`, text of the `dottedid` from
+`catenaInizia`/`catenaAggiungi`); `ref ::= ID` (`refCatenaInizia`) remembers the emitted range of the
+name chain, and `ref ::= ref DOT ID` (`refCatenaPunto`), when the chain is the one just emitted and is
+a base, replaces it with `emit_tronca` by `LOAD_INHERITED "<C> <method> <k>"` (`k` = position in the
+base list) + `LOADX m`, and drops the chain from the class's used names (no `CLASSUSE X`). At runtime
+the third field restricts `metodoDelleBasi` to `baseClasses[k]` (`inherited: <m>.X does not define
+q`). Elsewhere (module, module funcs, attribute initializers, a class without `X` among its direct
+bases: an indirect ancestor does not count) `X.m` is the old class access, same p-code. The frame and
+`procObj::call` are untouched (callgrind: same `Ir` per call on `fib(22)` and a method loop); a
+`LOAD_INHERITED` without operand (old p-code) is still `pcode not implemented`. `verify`: opaque (row
+in `effetto()`). Not done: choosing the base with multiple inheritance (`inherited(B1).p()`),
+accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl`, empty `.out`),
+`test/inherited_err.cpl`, `test/verifica/inherited.cpl`.
+
+Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
+`--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
+every name needs a value (`constant 'b' needs a value`), `const` in a class body (outside methods)
+is `const is not allowed in a class body`, and the old `var ... const` is a syntax error. The
+compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
+as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
+(`layout::costante`, `mutable`: in a function frame the shared layout gets the same bit at every
+call; `contextObj::costanteSlot`/`marcaCostante`). The const is **shallow**: `a[0] := 9` and
+`a.Append(1)` on a constant array work. **Invariant: no write by position (`STORE_LOCAL`,
+`STORE_MODULE`, `STORE_REF_LOCAL`, the `STORE_LOCAL` fast path in `run()`) ever reaches a
+constant**, so `storeSlot` checks nothing. The compiler guarantees it: the scope records constant
+names (`scope::cost`) and every assignment that would compile by position is an error, `'k' is a
+constant and cannot be assigned` (`assegna_id ::= ID ASSIGN`, `for_var ::= FOR ID ASSIGN`, the
+`for each`/comprehension heads, `thismodule.k :=` through `assegna_x` and
+`parserState::fineThismodule`) or `'k' is a constant and cannot be passed by reference` (`@k`);
+names taken with `from` (`scope::est`) are always **assigned by name** (`STORE`), because the
+compiler cannot know whether they are constant in their module. The interpreter checks only the
+by-name paths: `contextObj::store` (so `STORE`, the fallbacks, `FOR_TO`/`FOR_NEXT`, the
+interactive session, a name used before its declaration), `foreachLocale`, the `STOREX` cache
+**hit** too (same line, different modules with the same position: +5 `Ir` per `STOREX`, measured),
+`LOADREF` (`@k: a constant cannot be passed by reference`) and `FROM` (the copy stays constant);
+the message is `k: a constant cannot be assigned` (`erroreCostante`, `noinline`/`cold`).
+`BLOCK_VAR_STORE` redeclares a constant (a new loop turn). `svuota()` does **not** clear the bits
+(it is on every call: +2/+3 `Ir` per call, measured); `aggiungi` resets the bit of a reused
+position. **Any new pcode that writes by position must keep the invariant.** Not done: constant
+class fields, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
+`test/costanti_mod.cpl`, `test/costanti_mod2.cpl`, empty `.out`), `test/costanti_err.cpl`.
+
+Declared names are constants too (change nomi-dichiarati-costanti): the names declared by `func`,
+`proc`, `class`, `type`, `enum`, the symbol an `import` adds, and in a class the methods and class
+`enum`s (in the class, its instances and the derived classes); `var` attributes stay assignable.
+Same rules and messages as `const`. No `CONST` is emitted and the p-code is unchanged: the
+declaring pcode marks the name itself right after `add` (`marcaCostanteNome`, in `makeProcOrFunc`,
+`CLASS`, `TYPEDECL`, `ENUM`, `IMPORT`), so old `.pcd` files get the rule too. **Keep the `add` call
+in those pcodes**: a `dichiaraCostante` wrapping `add` left `add` with fewer direct callers and gcc
+inlined it into `initParms` (+0.7% `Ir` on `fib(22)`, measured). `expandBaseClasses` copies the bit
+to an inherited member; `instanceObj::storeDirect` (a bare member name written in a method, `o.m
+:=` missing the cache) checks it, after materializing: +5 `Ir` per attribute write from a method,
+measured (calls unchanged). Compiler: `nomeCostante()` adds the name to the top scope's `cost`
+(`funcname`, `procname`, `classname`, `importid_list`, `emitEnum`, `emitTipoAlias`, no p-code), and
+`controllaAssegnabile` also rejects, in a method, a non-local name in the `cost` of the enclosing
+class (a method or enum of the class itself; inherited ones are caught at runtime). A callback is a
+variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` (+
+`test/nomi_costanti_mod.cpl`, empty `.out`), `test/nomi_costanti_err.cpl`.
+
+Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
+**start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
+wherever `assert` is, and `result` is readable in a func body (`LOAD_RESULT` ->
+`obj::leggiRisultato()`, virtual, `funcVars` returns `result_value`, anything else throws `result: not
+inside a func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`ASSUME`
+(132) are `pcodeAssert` with another `code`: `pre failed`, `post: <msg>`, `assume failed`,
+`<x>: the condition is not a bool`. The **head** is checked on tokens, not in the grammar (blank
+lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
+EOL of a statement starting with `func`/`proc` without `abstract` (or `begin`, see below) and
+closes it at the first statement token that is not `pre`/`post`; a `pre`/`post` with the head
+closed is `'pre' must be at the start of a func, proc, method or begin block` (counted, p-code
+still emitted). **No runtime machinery
+for `post`**: there is no early exit from a body, so the compiler emits each `post` where it is
+written (`post_apri` records the start and emits a `LINE` of the post's line, `postChiudi` the end)
+and `contrattiChiudi()` (in the `funcdecl`/`procdecl` actions, before `ENDFUNC`/`ENDPROC`) moves the
+ranges to the end with `emit_rotate` (`spostaInFondo` keeps the other recorded ranges up to date).
+This is correct for good: a body is left only at `ENDPROC`/`ENDFUNC` or by an exception, because
+`return`/`break` are excluded from the language by design. `old.x` (`ref ::= OLD DOT
+ID`, only while `parserState::inPost`, else `'old' can only be used in a post condition`) declares
+the hidden local `old.x` (a dot: the source cannot write it) and emits, the first time, `ANY_TYPE,
+<read x>, VAR_STORE old.x, POP` — read in the head, so it sees parameters (by reference too),
+module names and fields, not body locals — which `contrattiChiudi` moves to the start of the body
+(`corpo_eol` records it: after `IMPLEMENTS`/`LOCAL`, before the `pre`s); then `LOAD_LOCAL old.x
+<pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
+(hidden names are declared before body vars, the saves come before them in the text). Functions
+without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
+`COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
+levels. Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+
+**`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
+wherever one is (module, bodies, nested), with `pre`/`post` at its head and its own `old`. `begin`
+is a reserved word (`TOK_BEGIN`, in `tracciaBlocchi`: `'begin' opened here has no matching 'end'`,
+`--repl` exit 2). P-code: `BEGIN <label>` (143, label as operand, empty when absent), the body,
+`ENDBEGIN` (144); both do nothing at runtime (`pcodeBegin`/`pcodeEndBegin`, not in
+`pcodejump[]`): they mark the block for `verify`. The block is a block scope. Contracts use the same
+machinery as functions, but the state is now a **stack of frames** (`parserState::cornici`:
+body start, base index into `intervalli` and `oldNomi`, block flag, id): `corpoApri`/`beginApri`
+push (`corniceApri`), `contrattiChiudi`/`beginChiudi` pop (`corniceChiudi`, which works only on the
+frame's own ranges; the outer frame's ranges all lie before an inner frame's start). The block's
+posts go to the end of the block, its `old` saves to its start right after `BEGIN`, before the
+`pre`s. `old.x` in a block is `old.x.<id>` saved with `BLOCK_VAR_STORE` (a block in a loop saves
+again every turn; distinct from the function's `old.x`; `nomeVisibile` hides the suffix). The posts
+are compiled at the head, before the block's `var`s exist, so `beginChiudi` rewrites them
+(`riscriviCoda`, shared with the comprehensions) with the hidden names of the vars declared
+directly in the block: `post k = 5` then `var int k := 5` sees the final `k`. Same runtime messages as
+function contracts; an exit by exception skips the posts. Programs without `begin` have the same
+p-code. Fixtures: `test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
+
+**Quantifiers `all`/`exists`** (change quantificatori): boolean expressions over a collection or an
+int range, `all int v in a : p`, `all int v, int i in a : p` (value and key, like `for each v, k`),
+`exists int i := a to b [step s] : p`, `downto` too (the step follows the `for` rules: with `downto`
+it must be written negative). The variable is **always declared** by the head, type mandatory (no
+type is a syntax error; with two variables both or neither, else the `for each` error): a block
+variable of a head block, visible only in the predicate (not in the collection nor in the bounds),
+gone afterwards. Short circuit like `and`/`or` (`all` stops at the first false, `exists` at the first
+true), empty domain `true`/`false`, a non-bool predicate is `the condition is not a bool: <v>`.
+Grammar: `lexpr ::= quant_testa lexpr` (no lemon conflicts), so the predicate extends to the right
+like the second operand of `implies`; as an operand of `and`/`or`/a comparison it needs parentheses
+(hint `put 'all ...' in parentheses to use it as an operand`). `quant_q` opens the head block,
+`testa_var`/`testa_nome` are those of the loop heads, `foreachVariabili`/`foreachTesta`/
+`forVariabile` activate the variables, `quantIntervallo`/`quantFine` in `parser.c` emit the rest.
+**No new pcode**: the `for each` loop (`FOREACH_*`) or the `for` loop (`FOR_TO`/`FOR_DOWNTO`,
+`FOR_TEST`, `FOR_NEXT`) plus `IF_FALSE` to an exit that pops the iterator (or end and step) and
+pushes `FALSE`/`TRUE`; the natural end pushes the other one. `all` and `exists` are reserved words.
+`verify` needs nothing: the backward `GOTO` makes the loop head approximate, so the result is an
+unknown bool (obligations depending on it are `not proved`, never `proved`/`refuted`), and the
+variable is any value of its declared type. Not done: the type domain (`all point z : ...`), SMT
+quantifiers, library predicates (`Sorted`, `Permutation`), `old` copying contents. Fixtures:
+`test/quantificatori.cpl`, `test/quantificatori_err.cpl`, `test/verifica/quantificatori.cpl`.
+
+Exceptions run (change eccezioni): `try <body> [catch (T e) <body>]... [finally <body>] end` (at least
+one `catch` or the `finally`, else `'try' needs a catch or a finally`), `raise(v)`, `raise(v, msg)` and,
+only inside a `catch`, bare `raise` (else `'raise' without a value outside a catch`; `raise` is now a
+reserved word). Any value can be raised; every exception in flight is an **`error`** (`erroreObj`:
+`valore` — `nullptr` for a runtime error —, `messaggio`, `modulo`, `riga`), carried in C++ by
+`eccezioneCpl` (a `std::exception` holding a `lockgc_ptr`). `error` is a predefined name in
+`theBuiltIn` whose value is the type `theErrorType` (a `baseType`); `print()` of an error is its
+message; methods `Value()` (`nil` for a runtime error), `Message()`, `Module()`, `Line()`
+(`NATIVE_METHODS(error)`). `raise(v)` takes the message from `print()` of `v`, the position from
+`prg->nome` and the first `LINE` back from `pc`; `raise(e)` with an `error` rethrows it unchanged.
+P-code: `TRY "Lc Lf"`, body, `ENDTRY Lf`, `LABEL Lc`, per catch `<T> CATCH "e Ln"`, body, `ENDCATCH
+Lf`, `LABEL Ln`, then `LABEL Lf`, `FINALLY`, the finally body (empty when absent), `ENDFINALLY`
+(pcodes 133-136, none in `pcodejump[]`). **`pcodeTry::exec` runs the body in a nested
+`interp::ciclo()` inside a C++ `try`**: an error from any call depth unwinds by itself to the right
+`TRY`, so `run()`, calls and `pcodejump[]` are untouched and code without `try` pays nothing
+(callgrind: same `Ir` per call on `fib(22)` and a method loop; only ~6.7k instructions at start-up).
+On an error it builds the `error` (`erroreDaEccezione`: an `eccezioneCpl`'s own, or a new one with
+`what()` and the position from `thePosizioneErrore`, which it then resets), truncates the stack to the
+`TRY`'s `sp`, restores `context`/`prg`, pushes the error and runs the catches in a second nested
+`ciclo()`; an error there replaces the first. `ENDTRY`/`ENDCATCH`/`FINALLY` only set `stop` (`FINALLY`
+is reached inside the nested loop only when no catch matched); the outer loop then resumes after
+`FINALLY` with the pending error or `nil` on top, and `ENDFINALLY` rethrows a pending error. The
+`finally` is emitted once: the only exits are falling out and exceptions (no `return`/`break`, by
+design). `CATCH` pops the type: `error` takes everything and binds the error; any other type takes the
+exception if the thrown value (the error itself for a runtime error) is in it with the `is` rules
+(`staIn`, `regolaIs`), so derived/conforming classes match. The variable is a **block variable of
+the catch** (change scope-di-blocco, see "Block scopes"): `catchApri` opens the catch's block and the
+compiler emits `CATCH "e.<n> Ln"` with the hidden name; `CATCH` declares it (`aggiungi`, no check)
+or, already declared (the catch rerun in a loop), gives it the new value **and type**
+(`contextObj::ridichiara`). So `e` is visible only in the catch body, a later `var e` is fine, and a
+`catch (T e)` with an `e` declared outside in the same body is the compile error `name 'e' is
+already declared outside this block`. Old p-code (a `CATCH` name without a dot) keeps the old rule:
+the hidden name `catch.e` declared next to `e` marks the slot as a catch's (`pcodeCatch::nascosto`,
+0 for a new name), `makeProcOrFunc` adds it after `e`, and a name declared by anything else is
+`name already in context`. Bare `raise` rethrows
+`interp::erroriCatch.back()` (the error of the innermost catch being run, pushed by `pcodeTry`).
+`main` prints an uncaught `eccezioneCpl` with its error's module and line (so a rethrown error keeps
+its origin), other exceptions as before. Not done: `catch (T e) with ...`, stack traces, building an
+`error` without raising it, `catch` without a variable. Fixtures: `test/eccezioni.cpl`,
+`test/eccezioni_err.cpl`.
+
+Variadic parameters run: `T a ...` collects the positional values beyond the regular parameters,
+in call order, into an array marked `array[T]`; `T d*` collects the named values that are not a
+regular parameter into a dict marked `dict[T]` (key = the name). Never `nil`: `[]`/`{}` when
+nothing is collected. Elements follow the typed-container rules (promotion always, check under
+`-c` with the container message). Passing a variadic by name is a runtime error, `parameter 'a'
+is variadic calling pa`; with `...` extra positionals are no longer `too many parameters`, with
+`*` an unknown name is no longer `not found`. Order is checked by the **compiler**
+(`parametroOrdine()` in `parser.c`, reset by `parametriInizio()` in the `funcname`/`procname`/
+`eventname` actions, position = the last `ID`, `parserState::idRiga`...): at most one `...` and
+one `*`, nothing regular after `...`, nothing after `*` (`only one '...' parameter is allowed`,
+`parameter 'b' follows the variadic parameter 'a'`, `parameter 'a' follows the named variadic
+parameter 'd'`, also for a `...` after `*`); a default on a variadic is a syntax error. Runtime: `PARM_VA`/`PARM_VD` (`dichiaraVariadico`)
+register the slot with the **container type** (`arrayType(T)`/`dictType(T)`, built once) and set
+`procParm::posVA`/`posVD`; `makeProcOrFunc` calls `calcolaLimite()` (`limite` = positional
+capacity: `numParametri()`, or the first variadic's position). `initParms` compares `parmCnt>limite`
+(a member, so positional calls without variadics pay nothing) and sends the overflow to the
+`noinline` `initParmsLento`; every not-passed parameter goes through the `noinline`
+`valoreDefault` (default, empty marked container, or `nil`). **Keep `initParms` that small:**
+inlining the default evaluation or the variadic branches into it made gcc stop inlining
+`dichiaraParametro` (+1% `Ir` on `fib(22)`); measured after the change: `fib(22)` 57.6M -> 56.5M.
+Named calls: `abbinaArgomenti` takes `posVA`/`posVD` (default -1, built-ins unchanged) and fills
+the extras. The signature prints `int a ...` / `any d*` (`firmaType`, `parametroFirma::variadico`;
+`T ...`/`T*` without names) and `accettaSottotipo` skips the candidate's variadics (only regular
+parameters count; variadic subtyping, variadic built-ins, `...` in written func types and
+unpacking at the call are not done). Fixtures: `test/variadici.cpl`, `test/variadici_err.cpl`.
+
+Reference parameters run: `proc p(int@ x)` and `p(@v)` (also `p(x:=@v)`); every read/write of
+`x` in the body reads/writes the caller's `v` at once (a real reference, not copy-in/out). `@name`
+is allowed **only as a call argument** (`par_expr ::= AT ID`, `ref ::= AT ID` is gone, so `@v :=
+1` / `var any r := @v` are syntax errors) and gives the call the **named-parameters flag** (`CALL
+1000000+n`), so every call with a reference goes through `callPerNome` and positional calls never
+check for references. `LOADREF name` (`pcodeLoadRef`) walks the context chain like a read (frame,
+then the instance's fields in a method via `istanzaThis()`, materializing the field, then the
+`superlevel`s) and pushes a `refObj{contextObj* ctx; int pos}`; a slot already holding a `refObj`
+(a reference parameter) is passed on as is; builtins, classes, native modules, methods are `@<name>:
+not a variable`. The compiler marks reference parameters in the function scope
+(`scopeDichiaraRif`) and `emitAccessoNome` emits `LOAD_REF_LOCAL`/`STORE_REF_LOCAL <name> <pos>`
+(129/130, not in `pcodejump[]`) for them: the frame slot holds the `refObj`, the value is
+`ctx->slot(pos)`, a write is `ctx->storeSlot(pos, v)` (the caller variable's promotion and
+`-c` check; the message names the caller's variable). `LOAD_LOCAL`/`STORE_LOCAL` are untouched.
+Binding: `PARM_REF`/`PARM_REF_DEFAULT` (131, `T@ x := expr`, works like `PARM_DEFAULT`) set
+`procParm::perRif`; with any reference `calcolaLimite()` gives `limite=-1`, so every positional
+call goes to `initParmsLento`; `legaPassato` checks each passed value (`is by reference: pass @name`,
+`is not by reference`, and the declared types must be **equal** — `sottotipo` both ways, always,
+not only under `-c`: `parameter 'x' is int@, @f is float calling p`); `abbinaArgomenti` rejects a
+`refObj` for a non-reference parameter, a variadic or a built-in. A reference parameter **not
+passed** is bound to a private cell (a one-slot `contextObj` with the parameter's type, value =
+default or `nil`, declared like a non-passed parameter), so it is an optional output parameter
+(`divmod(17, 5, @q)`). `procParm::nomeProc` names the proc in the cold-path messages. A
+reference parameter as a `for`/`for each` variable is a runtime error at loop start (`forInit`,
+`foreachLocale`). The signature prints `int@ q` / `int@`; in `accettaSottotipo` a reference
+matches only a reference of equal type, and a reference parameter counts as having a default.
+**Inlining is fragile here**: a second `i.run()` call site in the cold path made gcc stop
+inlining `interp::run` into `procObj::call`, a second `storeSlot` site in `STORE_REF_LOCAL` made it
+stop inlining `storeSlot` into `instanceObj::storeDirect` (each ~+1% `Ir`); the default is
+evaluated only in `valutaDefault` (noinline) and `STORE_REF_LOCAL` has one `storeSlot`. Not done:
+`@a[i]`, `@o.field`, references in built-ins and in written func types (`(int@)`). Fixtures:
+`test/referenza.cpl`, `test/referenza_err.cpl`.
+
+`=` and `<>` with nil (change uguaglianza-nil): when the **right** operand is `nil`, `pcodeEq`/
+`pcodeNe` answer by pointer comparison without calling `eq`/`ne`, so `x = nil`/`x <> nil` work for
+every value (int, str, date, array, instance, function...); a nil on the left is `nilObj::eq`. The
+default `obj::ne` is `not eq` (it was `ne not implemented`), used by values without their own `<>`
+(nil, and those whose `eq` fails anyway: `[1] <> [1]` is `eq not implemented`). Two non-nil values
+of incompatible kinds are still an error (`1 = "1"`, `"a" <> 1`). The int messages name the operator
+(`int op <> / <= / >= / > with a non int`; they all said `<`). Cost: +6 `Ir` per `=` (measured on a
+loop doing `i = 7`), `fib(22)` unchanged. Fixture: `test/uguaglianza.cpl`.
+
+Chained comparisons run: `a<b<c`, `a<=b<=c`, `a<b<=c`, `a<=b<c` (only three terms, only `<`/`<=`:
+`a<b<c<d` is a syntax error) emit the three terms and `LT_LT`/`LE_LE`/`LT_LE`/`LE_LT`
+(`pcodeCatena`, the two operators as flags). The value is `true` when both comparisons hold; all
+three terms are evaluated once, left to right, with **no short circuit** (the second comparison is
+computed even when the first is false), and each comparison uses `lt`/`le` of the values, so
+types, int/float promotion and errors are those of `<`/`<=` alone. Fixture:
+`test/confronto_concatenato.cpl`.
+
+`assert <cond>` and `assert <cond> : <msg>` run (`ASSERT 1`/`ASSERT 2`, `pcodeAssert`, always on,
+with or without `-c`): a `true` condition does nothing, `false` is a runtime error on the line of
+the `assert` — `assert failed`, or `assert: <msg>` with the message `print()`ed — and anything
+else is `assert: the condition is not a bool`. The message is evaluated even when the condition
+is true (the grammar emits it before `ASSERT`). It is a statement, not a call: `assert(c, "m")` is
+a syntax error. Fixtures: `test/assert.cpl`, `test/assert_err.cpl`.
+
+Date constants run: a `#...#` literal (the final `#` is mandatory) in one of four fixed-width
+forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is scanned as
+`DATE_CONST` and emits the canonical `DATE_CONST YYYYMMDD`, eight digits and no separators.
+The separator must be uniform and is not stored; the old form without the final `#` is no longer
+accepted (`datetime`/`clocktime` literals: next paragraph). The compiler validates the
+calendar date (month 1-12, day valid for the month, Gregorian leap year; year 0000 accepted) and
+reports `invalid date: <literal>` counting it in the exit code, while still emitting the
+p-code to keep the parse stack balanced.
+`DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
+so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
+padding (`#20261011#` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
+chronological order, also against a `datetime` (the date counts as its midnight), and throw
+`date <op> with a non date` for any other operand; other operators
+(arithmetic, unary minus, `not`) stay errors. `DATE_TYPE` pushes the `date` type singleton.
+`date` participates in `--typecheck`/`-c` like other base types (only date values, and `nil`
+unless `date!`) and in `is`/`(e is date)` with no conversion.
+
+`datetime` and `clocktime` literals run. The same `#...#` token (the lexer reads it whole,
+spaces included) is classified by `emitDateConst` in `parser.c`: a date (as above), a time —
+`HH:MM`, `HH:MM:SS`, `HH:MM:SS.mmm` or the compact `HHMM`, `HHMMSS`, `HHMMSS.mmm`
+(`oraParte`; milliseconds always 3 digits, only after the seconds) — or a date part, one space
+or `T`, and a time part, each in any of its forms (`#19610516T10:23#`). Hours 00-23, minutes and
+seconds 00-59 (`oraValida`: no `24:00`, no leap second). Output: `TIME_CONST HHMMSSmmm` (9
+digits) and `DATETIME_CONST YYYYMMDDHHMMSSmmm` (17), missing seconds/milliseconds as zeros.
+Errors (counted, p-code still emitted): `invalid time: <lit>`, `invalid date and time: <lit>`;
+an unrecognized literal is `invalid time` if it contains `:`, else `invalid date`. At load
+time the constants are validated again and built once: `clocktimeObj` (`int` milliseconds of
+the day) and `datetimeObj` (`long long` milliseconds since 1970-01-01, via `giorniDaCivile`,
+which now lives in `basetypes.cpp` with `civileDaGiorni`). They print `HH:MM:SS` and
+`YYYY-MM-DD HH:MM:SS` (space separator, seconds always, `.mmm` only when non-zero). The six
+comparisons are chronological between two values of the same type and between `date` and
+`datetime` in either order (`msIstante`: a date is its midnight); a `clocktime` against
+anything else, or a `datetime` against a non-date, throws `<type> <op> with a non <type>`;
+arithmetic stays an error. `DATETIME_TYPE`/`TIME_TYPE` push `theDateTimeType`/
+`theClockTimeType` (printed `datetime`/`clocktime`), `baseType` singletons like `date` (see
+"Type model"); no promotion (`var datetime x := #2026-10-11#` fails under `-c`; use
+`d.WithTime()`). Methods: see below. Not done yet: `time.Now()`. Fixtures: `test/datetime.cpl`,
+`test/datetime_err.cpl`.
 
 Float constants run: `FLOAT_CONST 3.14` pushes a `floatObj` (a `double`) built once at load time
 with `strtod`, shared like the `INT_CONST` constant. It prints the shortest form that reads back
@@ -347,28 +1203,33 @@ operands in either order: the int is promoted to `double`, arithmetic gives a ne
 (`2 * 1.5` -> `3.0`), comparisons give `true`/`false` (`1 = 1.0` is `true`). The computation
 lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and the float branch
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
-ints is still integer division). Division by zero follows IEEE (`inf`, `-inf`, `nan`), equality
-is exact. `mod`/`div` with a float operand are still errors, and a float with a non-number
+ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
+equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
+behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` is `integer
+overflow` like unary minus (remainder `0`; see "`int` is a signed 64-bit integer"). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
-assignment to a name whose declared type requires a float — `float`, `not float`, or a union
+assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,
 `var int|float x := 1` keeps the int): the value is replaced by a new `floatObj`, **with and
 without** `--typecheck`, in `VAR_STORE`, `STORE`/`STOREX`, parameters and `result`. It is
 `adattaTipo()`, called before `checkTipo()` in `contextObj::add`/`store` and
-`funcVars::store_result`; the elements of a typed array/dict/tuple are never promoted. Nothing
+`funcVars::store_result`; an int written into a marked array/dict whose element type requires a
+float is promoted the same way (see "Type model"), tuple elements never. Nothing
 becomes an int: `var int i := 1 + 0.5` is still rejected by `--typecheck`, `(1 is float)` is
 still `false`, and `case 1` does not match a `1.0` selector. A `for` whose variable is declared
 `float` now fails at `FOR_TEST` (the start is stored as a float).
 
 `is` runs, in both forms `is(e, T)` and `(e is T)` (`<e>`, `<T>`, `IS`: pops the type, replaces
-the value with `true`/`false`). Its rules are `tipoIs()`, deliberately **not** `tipoCompatibile()`
-(the assignment check, unchanged): `nil` belongs only to `any`/`?` (and to a union that has `any`
+the value with `true`/`false`). It is `staIn` with `verifica.regolaIs` set (see "Type model"),
+deliberately **not** the assignment rules: `nil` belongs only to `any`/`?` (and to a union that has `any`
 among its alternatives), so `(nil is int)` is `false` even though `var int i := nil` is accepted;
-containers are checked **deeply** — every array element, every dict value (keys are not checked),
-tuple arity and every position; a container that contains itself is handled (a value/type pair
-already being checked counts as `true`); proc/func types accept any proc/func, signatures are not
-compared. An operand that is not a type (a name used as type compiles to `LOAD`, so
-`var int mytype := 3` then `(1 is mytype)`) throws `domain_error` (`is: 3 non e' un tipo`).
+an **open** array/dict is checked **deeply** — every element, every dict value (keys are not
+checked) — while a **marked** one is judged by its type (`var array[any] a := [1]` is not
+`array[int]`); a tuple by arity and every position; a container that contains itself is handled (a value/type pair
+already being checked counts as `true`); a proc/func type contains the procs, funcs, bound
+methods and built-ins whose signature is a subtype of it (see "Type model"); a class contains its instances and those of the classes that derive from it or declare
+conformance to it (`classObj::derivaDa`). An operand that is not a type (a name used as type compiles to `LOAD`, so
+`var int mytype := 3` then `(1 is mytype)`) throws `domain_error` (`is: 3 is not a type`).
 
 `switch` runs. The selector is evaluated once and stays on the stack; each `case` constant is
 `<const>` + `CASE Lbody` (pops the constant, jumps if equal, keeps the selector; a constant of a
@@ -378,6 +1239,21 @@ first matching `case` wins. `case -1` emits a single `INT_CONST -1`, not `UMINUS
 emits plain `INT_CONST 1` (unary plus emits no p-code anywhere; in a `case` only an integer
 may follow it).
 
+`switch type <expr>` runs (change switch-type): same shape as `switch`, but each `case` lists
+**types** (any type expression: base, `T!`, unions, `array[...]`, tuples, signatures, classes,
+enums, aliases, `with` types, `m.T`) or `nil`, and the first `case` with a type the selector belongs
+to wins. Membership is **`is`'s rule** (`staIn` with `regolaIs` and the running interpreter, as
+`catch`): `nil` belongs only to `any`, open containers are checked element by element, derived and
+conforming classes match, a `with` predicate always runs. Each type compiles to `<type>` +
+`CASE_TYPE Lbody` (142, `pcodeCaseType`, not in `pcodejump[]`: pops the type, jumps if the selector
+— which stays — belongs to it); `case nil` is `NIL` + the usual `CASE`. A `case` value that is not a
+type is `switch type: <v> is not a type` on the `case` line, only when that `case` is tried (`any`
+as `theNil` is a type). Grammar: its own head `SWITCH TYPE expr EOL` and `type_case_*` rules
+sharing `switch_stm`/`case_else` (no lemon conflicts); a constant in a `switch type` (`expected a
+type or 'nil'`) and a type in a `switch` are syntax errors; the `switch` p-code is unchanged.
+Branches are blocks. Not done: binding a narrowed variable (`case int i`), exhaustiveness and
+unreachable-`case` checks. Fixtures: `test/switch_type.cpl`, `test/switch_type_err.cpl`.
+
 `for` runs (`to`/`downto`, with or without `step`). Start, end and step are evaluated once, in that
 order (a missing step is `INT_CONST 1` for `to`, `INT_CONST -1` for `downto`), then
 `FOR_TO i`/`FOR_DOWNTO i` checks that `i` is declared **in the current context** (not just visible
@@ -386,8 +1262,17 @@ matches the direction (step 0 is an error), stores the start in `i` and leaves e
 stack. The loop is `LABEL Ltest`, `LOAD i`, `FOR_TEST Lend` (pops the value, jumps out once it is
 past the end in the step's direction), body, `FOR_NEXT i` (`i:=i+step`), `GOTO Ltest`, `LABEL Lend`,
 `POP`, `POP`. `i` is re-read every iteration, so assigning it in the body affects the loop; after the
-loop it holds the first value past the end. Errors throw `domain_error` (reported as below). Any
-future statement that leaves a loop early (`break`, `return`) must pop end and step itself.
+loop it holds the first value past the end. Errors throw `domain_error` (reported as below). A loop
+is left only by falling out of it or by an exception: `break` and `return` are **excluded from the
+language by design** and must never be added.
+
+`for int i := ...` (change variabile-nella-testa) declares `i` itself: a block variable of a head
+block wrapping the loop (see "Block scopes"), `BLOCK_VAR i.<n>` before the start expression,
+`FOR_TO`/`FOR_NEXT i.<n>`; `i` is visible in the body only, not in start/end/step, and does not
+exist after the `end` (`? i` is `name not found`). A name already declared in the body or module so
+far is `name 'i' is already declared outside this block`; in a func a module name does not count.
+`for float x := ...` fails like a `for` on a `float` variable. Fixtures: `test/variabile_testa.cpl`,
+`test/variabile_testa_err.cpl`.
 
 `for each` runs on arrays, dicts and tuples (`for each v[,k] in x [with cond]`). The collection is
 evaluated once and `FOREACH_INIT` replaces it on the stack with an internal iterator;
@@ -399,8 +1284,17 @@ rule as `for`) and register it in the iterator; the loop is `LABEL Ltest`, `FORE
 (`FOREACH_KEY` on a tuple is an error); dict keys are always `str` (the dict stores `print()` of
 the key) and the **dict visiting order is unspecified** — the hash map's. The dict's keys are copied
 when the loop starts, so keys added in the body are not visited while values are read at visit
-time; arrays are visited live by position. Any other value is a runtime error. A future
-`break`/`return` must pop the iterator too.
+time; arrays are visited live by position. Any other value is a runtime error. (No
+`break`/`return`, by design: the iterator is popped at `Lend` or dropped with the stack by an
+exception.)
+
+`for each int v[, str k] in x` (change variabile-nella-testa) declares the variables itself, like
+`for int i`: visible in `with` and body, not in the collection nor after the `end`; each turn
+assigns with `STORE`'s rules (promotion, `--typecheck` message naming `v`, not `v.<n>`). With two
+variables **both or neither** have a type: the mixed forms are their own rules (`foreach_in`,
+`dcompr_in`, `dcompr_zip`, through `foreachVariabili`) and give `declare both 'v' and 'k' in the
+loop head, or neither` (counted, at the untyped name); two equal names are `already declared in
+this block`. Without types the p-code is byte-identical to before.
 
 Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `for each` loop:
 `ARRAY 0` (the result), the collection, the same loop head, `[<cond> IF_FALSE Ltest]`, `<e>`,
@@ -408,7 +1302,20 @@ Array comprehensions run (`[e for each v[,k] in x [with cond]]`) and reuse the `
 `LABEL Lend`, `POP` — the result stays on the stack. The parser emits `e` before the collection,
 so the `array_compr` action moves its p-code into the loop with `emit_rotate()`; the start is
 marked by the `lsq` nonterminal shared with `array_const`. Variables follow the `for each` rules
-(declared in the current context, keep their last value); the result is an untyped array.
+(declared in the current context, keep their last value); the result is an open array.
+With a type in the head (`[v * 2 for each int v in a]`, also both dict forms) the comprehension
+declares the variables, visible in the expression and `with` only. The expression is compiled
+**before** the head, so its accesses name the written `v`: `comprSposta` (instead of the plain
+`emit_rotate`) moves `[S, mark)` to the end and re-emits it line by line, replacing in `LOAD`,
+`LOAD_LOCAL`, `LOAD_MODULE` (-> `LOAD_LOCAL v.<n> <pos>`), `STORE`, `STORE_LOCAL`, `STORE_MODULE`
+(-> `STORE_LOCAL`), `LOADREF`, `FOREACH_VAR`, `FOREACH_KEY` the operand equal to `v` with the hidden
+name (`pcodeRiscritto`); `mark` now comes from `for_each`, before the head's type and `BLOCK_VAR`.
+A nested comprehension that declared its own `v` was already rewritten (`v.<k>`), one without a type
+uses the new `v`. In a method the class's `usati` entries for `v` added since `lsq`/`lbr`
+(`marcaCompr::nu`) are dropped, so no `CLASSUSE v`. Known limit: assignability checks already ran on
+the expression, so `[v := 1 for each int v in a]` in a func with a module constant `v` is `'v' is a
+constant` (rename). A typed comprehension inside the expression of a typed one makes compiler and
+frame positions diverge for the inner variable (`LOAD_LOCAL` falls back to the lookup by name).
 
 Dict comprehensions run in two forms, both with exactly two variables (the one-variable rules are
 commented out in `cpl2.gram`, so `{k:v for each x in a}` is a syntax error):
@@ -433,9 +1340,67 @@ process lifetime. `IMPORT` validates the N string names on top of the stack, cal
 for each in order from bottom to top, removes them without printing, and raises `domain_error`
 if loading fails. After a successful load, `IMPORT` also adds to the importing context one
 symbol named after the last dotted component (`q1` for `q1`, `x` for `a.x`) whose value is the
-module context; first-wins if the name already exists, and no module name is copied unqualified.
+module context; if the name already exists (the same module imported twice, `import a.x` then
+`import b.x`, a `var` with that name) the import fails with `name already in context`, and no
+module name is copied unqualified.
 Module names are read and written through it (`q1.i`, `a.x:=5`) via `LOADX`/`STOREX`, which are
-now implemented (with an inline cache, see "Wiring"). `from ... import ...` still ends in `P_FROM` and `pcodeNotImpl`.
+now implemented (with an inline cache, see "Wiring").
+
+`from <module> import n1, ..., nk` runs. The p-code is unchanged (`IMPORTID`/`IMPORTIDX` for the
+module, one `IMPORTID` per name, `FROM k`); `pcodeFrom` loads the module exactly like `IMPORT`
+(`theSys.loadModule`: cache, native modules, relative path) but creates **no** module symbol: each
+name, in list order, is declared in the current context with the value **and declared type** it has
+in the module (`posizioneDi`/`slot`/`tipoSlot` on the module context, then `context->add`). It is a
+**copy**: `x := 5` in the importer doesn't change `a.x` and vice versa; funcs, classes, enums and
+types keep their own module, so an imported `f` still reads `a`'s `x`. Only names the module
+declares count (`posizioneDi` doesn't climb to `theBuiltIn`), re-exported import symbols included.
+The compiler already declares each name in the module scope (`fromid_list` in `cpl2.gram`), so later
+uses are `LOAD_LOCAL` and the positions match the order `FROM` adds them. The list takes simple
+names only (`from a import b.c` is a syntax error; the module may be dotted). Errors: `import
+failed: <module>`, `from <module>: name '<name>' not found`, `name already in context`; names added
+before a failing one stay. Not covered: `as`, `*`. Fixtures: `test/from_mod.cpl` (empty `.out`),
+`test/from_uso.cpl`, `test/from_err.cpl`.
+
+**Native modules** are built-ins written in C++ that a program sees only after `import <name>`
+(the always-visible ones live in `theBuiltIn`, printed as module `builtin`). They are declared
+between `NATIVE_MODULE(time)` and `END_NATIVE_MODULE`, which open and close the namespace
+`nativo_time` redeclaring `bi_modulo`: `BUILTIN_FUNC`/`BUILTIN_PROC` and `END_BUILTIN` read
+`bi_modulo` lexically, so the same macros put a built-in either in `theBuiltIn` (file scope,
+`"builtin"`) or in the registry `moduliNativi()` (module name -> list of name and factory). The
+factories run only at the first `import`: `sys::loadModule` checks the registry **before**
+deriving the `.pcd` path, so a native module wins over a file with the same name (`import time`
+never reads `time.pcd`), and builds a `nativeModuleObj` (a `moduleObj` with no `pcodeProgram`,
+superlevel `theBuiltIn`, locked and cached like the others) with the GC paused while the
+factories allocate. Its `store()` throws `<module>: names of a native module cannot be assigned`
+and its `contestoPosizionale()` is `nullptr`, so the `STOREX` inline cache cannot bypass it.
+The first one is `time`: `time.Date(bool! utc:=false)` (today's `date`, local time zone or
+UTC) and `time.Milliseconds()` (`int` milliseconds since process start, `steady_clock`, 64-bit:
+no practical limit). `time` stopped being a reserved word
+for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
+`TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
+`.out`; `runtest` compiles imported modules with `--jit`, so the order no longer matters), `test/time_mod_err.cpl`.
+
+The native module **`file`** (change modulo-file): text files. `file.File` is a type
+(`fileType`, a `baseType` named `File` whose `call` with no arguments replaces itself on the stack
+with a closed `fileObj`; arguments: `file.File: the constructor takes no parameters`), registered in
+`moduliNativi()["file"]` by a hand-written factory returning the singleton `theFileType` (released
+in `releaseSysObjs`): a native module name may be any object, not only a built-in. `fileObj` holds a
+`FILE*` (`nullptr` = closed), the name and the mode; it prints `<File a.txt r>`/`<File closed>`,
+its methods are `NATIVE_METHODS(File)` (`BI_SELF_File`), and its **destructor closes the file**, so
+a `File` left open is flushed and closed when the GC collects it and at the end of the program.
+Methods: `Open(name, mode:="r")` (proc: errors `Open: invalid mode: x`, `Open: cannot open <name>:
+<strerror>`, `Open: the file is already open`), `Close()` (nothing on a closed file), `Read()` (the
+next line without `\n` and a `\r` before it; the last line also without `\n`; `Read: end of file`),
+`ReadAll()` (to the end, `""` at the end), `Write(text)`, `WriteLine(text)` (adds `\n`), `Eof()`
+(looks one character ahead: true on an empty file before any read). Reading a closed or writing
+file is `<method>: the file is not open for reading`, writing a closed or reading one `... not open
+for writing`. Modes `"r"`, `"w"` (create/truncate), `"a"` (create/append), always opened in binary
+(`"rb"`...: no `\n` translation on Windows). Module functions: `Open(name, mode:="r")` returns a
+`File` or **`nil`** when `fopen` fails (an invalid mode is still an error; `BI_RIT_File`),
+`Exist(name)` (true only for a regular file), `Size(name)` (bytes, `-1` if not a regular file,
+64-bit: no practical limit), both through `std::filesystem` with
+`error_code`. Relative paths are relative to the process's current directory. Fixture:
+`test/file_mod.cpl` (`\r\n` and the GC closing were checked by hand: cpl2 strings have no escapes).
 
 `thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
 that pushes the context of the module **the code is written in**: `thismodule.x`,
@@ -447,20 +1412,46 @@ field. It is lexical by construction: the pcode pushes `interpreter.prg->modulo`
 always the program of the running source (`guardiaChiamata` sets it on every call, also for a
 method inherited from another module). `pcodeProgram::modulo` is set by `sys::loadModule` and
 `runPCode`; **any new place that runs a `pcodeProgram` as a module must set it**, otherwise
-`THISMODULE` throws `thismodule: il programma non appartiene a un modulo`. A name a method uses
+`THISMODULE` throws `thismodule: the program does not belong to a module`. A name a method uses
 only as `thismodule.nome` is not blocked in the class (no `CLASSUSE`: it never goes through
 `emitAccessoNome`). Fixtures: `test/tm_mod.cpl`, `test/tm_uso.cpl`.
+
+`builtin` (a reserved word, `TOK_BUILTIN`) is a `ref` that pushes `theBuiltIn` (`BUILTIN_MOD`, pcode
+139, no operand, not in `pcodejump[]`): `builtin.At("a","casa")` reaches a built-in even when a
+module, frame or instance name hides it, `? builtin` prints `<module builtin>`
+(`builtInContainer::print`). Built-in names **cannot be assigned** (change nomi-dict):
+`builtInContainer::store` throws `builtin: names of a native module cannot be assigned` for a
+declared name — so also a bare `At := 5` that no inner context declares, which used to replace the
+built-in for the whole process — and keeps `<name> name not found` for any other name.
+
+`v.Dict` (change nomi-dict) is a read-only accessor on **every** value: a new `array[str]` (marked,
+type `theTipoNomi`, created at the first use, released in `releaseSysObjs`) with the names the
+value defines, order unspecified. `Dict` is a reserved word (`TOK_DICTNOMI`, case-sensitive:
+`dict` is the type), so it can't be declared or assigned and no object can have a member `Dict`;
+the grammar has a `... DOT DICTNOMI` twin of every read form `... DOT ID` of `ref`, emitting `NOMI`
+(138, no operand, not in `pcodejump[]`) instead of `LOADX`, so `LOADX`, its cache
+and `caricaNativo` are untouched. `pcodeNomi` calls the virtual `obj::nomiDefiniti(vector<int>&)`
+and drops `Dict`, repeats and names with a dot (`campi.init`, `catch.e`, `old.x`):
+`contextObj` gives the names of its declared slots (modules, native modules, `builtin`, classes:
+own and inherited members), `instanceObj` every name of its class layout (materialized or not),
+`enumType` its values; the default (`obj`) gives the built-in methods of the type named by the
+virtual `nomeTipoMetodi()` (`"str"`, `"array"`, `"dict"`, `"tuple"`, `"date"`, `"datetime"`,
+`"clocktime"`, `"error"`; `nullptr` = none, so `int`, `nil`, procs, types give `[]`), read from
+`metodiNativi()[t].fabbriche` without preparing the table: accessors appear as `get_Len`, class
+accessors as `get_x`/`set_x`. **A type that gets built-in methods must override
+`nomeTipoMetodi()`.** Fixtures: `test/nomi_dict.cpl` (+ `test/nomi_dict_mod.cpl`, empty `.out`),
+`test/nomi_dict_err.cpl`.
 
 `this` is a `ref` too, decided **at compile time** by `emitThis()` in `parser.c`: in a method
 (`scopeInMetodo`) it emits `THIS` (pcode 124, no operand, not in `pcodejump[]`), which pushes
 `interpreter.context->istanzaThis()` — the instance of the method frame (`methVars`/
 `methFuncVars` override the virtual, every other context returns `nullptr` and `THIS` throws
-`this: non e' dentro un metodo`; **any future frame that runs a method must override it**).
+`this: not inside a method`; **any future frame that runs a method must override it**).
 Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
-`thismodule`. In a class body outside methods it is a compile error (`this fuori da un metodo nel
-corpo di una classe at line N!`, counted in the exit code). Inside the `with` predicate of a type
-(`type int with this>0 positive`, `var int with this<0 jj`) it still compiles to `LOAD this`, the
-value being checked by future dependent types: `with_apri` raises `parserState::inWithTipo`,
+`thismodule`. In a class body outside methods it is a compile error (`<source>:<line>:<column>: this
+outside a method in a class body`, counted in the exit code). Inside the `with` predicate of a type
+(`type int with this>0 positive`, `var int with this<0 jj`) it compiles to `LOAD this`, the value
+being checked by the predicate (see below): `with_apri` raises `parserState::inWithTipo`,
 `with_type` lowers it; the `with` of `for each`, comprehensions and `classcmd` don't touch it.
 `this.x` is `LOADX`/`STOREX` on the instance (dynamic, sees derived members and overrides) and,
 like `thismodule.x`, never goes into `CLASSUSE`. `this` is reserved: `var int this`, `this :=
@@ -473,13 +1464,70 @@ or the class being built, so a class enum is a member (`C.colore.rosso`, `c.colo
 inherited). The compiler declares the name in the scope (`emitEnum` in `parser.c`: module position,
 class member). `alfa.a1` is a plain `LOADX` on the `enumType` (no inline cache:
 `contestoPosizionale()` stays `nullptr`); an unknown value is `name 'a4' not found in enum alfa`,
-`alfa.a1 := x` is `enum alfa: i valori non si assegnano`, a repeated value fails at `ENUM`. A value
+`alfa.a1 := x` is `enum alfa: values cannot be assigned`, a repeated value fails at `ENUM`. A value
 prints `alfa.a1`, the type prints `alfa`. `=`/`<>` compare by identity and never throw; `< <= >
->=` throw `enum: solo = e <> sono ammessi`. As a type it has a branch in `tipoCompatibile`
-(`--typecheck`: only values of that enum, plus `nil` unless `not`) and in `tipoIs`. `for each`
-visits the values in declaration order through `enumIter` (no key: `<k>: le enum non hanno
-chiave`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
+>=` throw `enum: only = and <> are allowed`. As a type `enumType` implements the `tipo`
+interface (`--typecheck`: only values of that enum, plus `nil` unless `alfa!`; same for `is`). `for each`
+visits the values in declaration order through `enumIter` (no key: `<k>: enums have no key`). `case` also takes a qualified reference with at least one dot (`case_const ::= dottedid
 DOT ID`: `case alfa.a1`, `case C.colore.rosso`); `case x` is still a syntax error.
+
+`type` runs (it used to compile to a `COMMENT`). `type <type-expr> <name>` at module level
+emits the type's p-code and then `TYPEDECL <name>` (126, name interned, not in `pcodejump[]`),
+which pops the type and declares `<name>` in the current context with no declared type: the
+name's value is the type object, so `btype ::= dottedid` loads it and every existing type rule
+applies unchanged. It is a transparent alias, not a new type: `type array[int] int_a` makes
+`int_a` indistinguishable from `array[int]` (prints `array[int]`; `--typecheck` and `is` use
+the underlying type; two aliases of the same type are equivalent). `emitTipoAlias` in
+`parser.c` adds the name to the scope, so later uses are `LOAD_LOCAL`/`LOAD_MODULE` while uses
+before the declaration are plain `LOAD`. Top-level only: `type` is in `cmd`, not in
+`classcmd`/`stm`, so in a class or function body it is a syntax error. After `import q`,
+`q.int_a` is `LOAD q` + `LOADX int_a`; a method using the bare name blocks it like any module
+name (`CLASSUSE`). Runtime errors as for `var`/`enum`: a name already present is `name already
+in context`, use before the declaration is `name not found`; the name is a constant (change
+nomi-dichiarati-costanti). Not
+covered: nominal/distinct types, parameterized aliases, aliases in class/function bodies. Types
+with `with` run (see the next paragraph), without closures in the predicate and without a
+recursion guard. Fixtures: `test/type_alias.cpl`, `test/type_alias_mod.cpl` +
+`test/type_alias_uso.cpl`, `test/type_alias_err.cpl`.
+
+Types with `with` run. `type <base> with <predicate> <name>` and `type <base> not with
+<predicate> <name>` are still aliases declaring `<name>` with no declared type; the value is a
+`withType` holding the base type, the predicate's p-code interval and the declaring `pcodeProgram`.
+The grammar emits `WITH_TYPE` **before** the predicate and `ENDWITH` after it (pcodes 127/128,
+`MAX_PCODE` 128, no operands, neither in `pcodejump[]`); for the `!` form (`int not with`, `int! with`)
+`NOT_TYPE` comes before `WITH_TYPE`, so the not type wraps the `with` and the value's `print()` is
+`int! with(...)`.
+`pcodeWithType::exec` consumes the base, sets `start=pc+1`, finds the matching `ENDWITH` with a
+**depth-aware** scan (a predicate may itself contain a `WITH_TYPE` … `ENDWITH`, e.g. `is(e, int
+with …)`), builds the `withType` and sets `pc=end`, so the predicate is never executed at the
+declaration. `pcodeEndWith::exec` only sets `interpreter.stop`. `withType::trace()` follows only
+the base; `print()` prints the base followed by ` with(...)` (the predicate source is not in the
+`.pcd`). The `pcodeProgram*` and the module context are raw, non-GC pointers: modules live for the
+process and the main program lives during every check; `print()` never dereferences them.
+
+The predicate runs in a nested `interp::run()` from `withType::valuta`, with an RAII guard that
+saves and restores `pc`/`prg`/`context`/`stop` (also on exceptions) and a `lockgc_ptr` around the
+new `withContext` so the GC sees it. `withContext` has the declaring module as `superlevel`, so
+the predicate sees `this` plus the module's names but **no** enclosing frame. `this` is bound to
+the checked value by position, read-only: its `add`/`store` overrides throw `with: this cannot be assigned` (source-level `this :=` is already a syntax error); module names stay assignable.
+The result is taken and popped from the stack and must be `theTrue`/`theFalse`, otherwise
+`with: the predicate is not a bool`. There is no recursion guard, by design.
+
+Checking is `tipoCompatibile(const obj* tipo, const obj* valore, interp* i=nullptr)`: `nullptr`
+means **probe** and a `withType` is then just its base (no predicate); non-null means the real
+check — base first with the same `i`, and the predicate only if the base accepts, so a base
+rejection never runs it. `checkTipoLento` passes the file-scope `interp* interpCorrente`, which
+`interp::run()` sets to `this` and restores on exit (nested runs included); outside a run it is
+`nullptr` and a probe is the result. `adattaTipo`/`tipoAdattabile` keep the `nullptr` default, so
+the `int` -> `float` promotion looks only at the base and **never** runs the predicate, while the
+predicate sees the value already promoted (`var float with this>0 f := 1` prints `1.0` and the
+predicate sees `1.0`). Like the other types, the predicate is executed only under
+`--typecheck`/`-c`. `is` puts the running interpreter in `verifica.intp`, so `withType` checks the
+base with the `is` rules and then always runs the predicate, even without `--typecheck`, so `? (5 is positivo)`
+is `true` and `? (-1 is positivo)` is `false`. `nil` follows the base first: a plain `with` whose
+base accepts `nil` runs the predicate with `this=nil` (`var int with this=nil t := nil` works);
+a `T!` base rejects `nil` before any predicate. Fixtures: `test/with_types.cpl`,
+`test/with_types_stato.cpl`, `test/with_types_err.cpl`.
 
 Parameter types are looked up in the declaring context: `procParm` is built with the declaring
 context as `superlevel` (it used to be the builtins, so `proc p(Px x)` with a class failed with
@@ -488,7 +1536,295 @@ stored in `theErroreParametri` and rethrown by `lanciaErroreParametri()` right a
 `pcodeProc`/`pcodeFunc`, because an exception out of a `GCObject` constructor frees memory the GC
 still points to (that was a segfault at exit).
 
-The only builtin is `hello` (registered through the `BUILTIN()` macro in `interpreter.cpp`).
+Built-ins are registered in `theBuiltIn` and declared with their whole signature in one macro:
+`BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))` ...
+`END_BUILTIN(At)`, or `BUILTIN_PROC(name, (params))` ... `END_BUILTIN(name)` for one with no
+result (the body returns nothing and the call leaves `nil`, like a pcode proc; none exists yet).
+`BUILTIN_FUNC(int, x, ())` takes no parameter. Each `P_*` is a cpl2 type (`INT`/`STR`/`BOOL`, or
+the `NOT` forms that reject `nil`) plus a name and, with `_DEF`, a default; at most 8. The list
+is walked twice by the `BI_MAP` macros: once for the signature table in `cppFunc` (names, type
+objects, defaults, created once at registration with the GC paused) and once for the body's
+variables, already checked: the C++ value for a `NOT` parameter, a `std::optional` (empty for
+`nil`) otherwise. Parameters follow the pcode func rule: a parameter not passed is its default,
+or `nil`; an explicit `nil` stays `nil`; a mandatory parameter is a `NOT` one, so `At("a")` fails
+with `At: source: value nil is not compatible with type str!` (there is no "missing
+parameter" error any more). `builtinArgs` binds through `abbinaArgomenti` (the same helper
+`procParm::initParmsPerNome` uses, so positional/named rules and those error messages are
+shared), then runs `adattaTipo` + `tipoCompatibile` on every parameter **always**, also without
+`--typecheck` (the C++ body needs the right type); the message is `checkTipoLento`'s with the
+built-in's name in front. `ritorna()` replaces the callee and its arguments with the single
+result; a func body returns an `obj*` (`RETURN_INT`, `RETURN_BOOL`, `RETURN_NIL`, or a `new`
+object). `print()` shows the signature like a pcode func, qualified with the module:
+`<func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`,
+`<func date time.Date(bool! utc:=false) -- built-in>` (defaults as cpl2 literals; a proc
+prints `<proc <module>.name(...) -- built-in>`). `builtin.` exists only in the printout: in
+source a built-in is a bare name, and error messages use the bare name (`At: ...`). Named calls reach a built-in
+because `obj::callPerNome` is now virtual (the default
+throws `named parameters are allowed only calling proc, func or methods`) and
+`pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are
+`typecheck(bool on)` (reads the check flag, or sets it to `on` and returns the previous value;
+`nil` is the same as no argument),
+`At(find,source,occurrence:=1)` and `RAt(...)` (0-based **character** index — UTF-8, not bytes — of the occurrence, overlapping
+occurrences counted, `-1` when absent). `Asc(text)` gives the code of the first character as `int` and
+`Chr(code)` the one-character string of a code (change asc-chr): the **Unicode code point**, UTF-8
+encoded (`utf8Carattere`/`utf8Codifica`), so 0-127 are the ASCII codes and `Chr(10)` is the only way
+to put a newline (or `Chr(13)`, `Chr(9)`) in a string, literals having no escapes; errors `Asc:
+empty string`, `Asc: invalid UTF-8 string`, `Chr: invalid code: <n>` (negative, above 1114111, or a
+surrogate 55296-57343). Fixture: `test/asc_chr.cpl`. Every built-in parameter name is an English word (it is
+part of the interface through named calls: `At("a", "casa", occurrence:=2)`), like every
+diagnostic and runtime error message. `hello` no longer exists. Fixtures:
+`test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
+`test/at_err.cpl`.
+
+**Built-in methods** are built-ins registered for a **type** and called on a value:
+`s.Left(3)`. They are written with the same macros between `NATIVE_METHODS(str)` and
+`END_NATIVE_METHODS`, a namespace that redeclares `bi_modulo` (the type name), `bi_metodi=true`
+(so `END_BUILTIN` registers into `metodiNativi()`, type -> factories) and `bi_self`: in the body
+`self` is the receiver with its C++ type, read by `BI_SELF_<type>` (`const string&` for `str`;
+a new type needs its own `BI_SELF_*`). The body calls `(bi_self)(...)` in parentheses to stop
+ADL from finding the file-scope placeholder too. A type's factories run at the first lookup of
+one of its methods (`cercaMetodo`, GC paused), the `cppFunc`s stay locked until
+`releaseSysObjs` (`rilasciaMetodiNativi`). `strObj::load(name)` returns a new `metodoLegato`
+(receiver + `cppFunc`, both traced) whose `call`/`callPerNome` go to `cppFunc::chiamaSu`, so
+positional/named arguments, defaults, the always-on type check and the messages are those of
+the built-ins (bare method name: `Left: count is negative`); it prints as the method,
+`<func str str.Left(int! count) -- built-in>`, and is a value (`var any f := s.Left`). One
+allocation per method call: a `CALLX` pcode could avoid it if it ever shows in a profile.
+Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: methods cannot be assigned`; a
+type with no methods (int, ...) keeps `load not implemented`. Every `<tipo>Obj::load`/`store` of a
+type with methods goes through `caricaNativo`/`assegnaNativo`.
+
+**Built-in accessors** (change len-accessore), the rule of class accessors applied to built-ins:
+a built-in method named `get_<X>` with no parameters makes `v.X` run it at once
+(`eseguiAccessore`, `noinline`, on the stack of `interpCorrente` like `instanceObj::slice`,
+no `metodoLegato` allocated). `cercaMetodo` fills `tabellaMetodi::accessori` (X -> `cppFunc`)
+when it builds the table; `caricaNativo` tries the method `X` first, then the accessor, then the
+error, so other methods cost the same. `v.X := ...` on an accessor is `<tipo>: X is read-only`. `get_X` stays a method (`s.get_Len()`, printed `<func int str.get_Len() -- built-in>`;
+the protocol's messages name it `get_Len`, the body's own messages still say `Len:`). The only
+accessor so far is `Len` of `str`/`array`/`dict`/`tuple`: `s.Len`, not `s.Len()` (that calls an
+int: `call (with interpreter) not implemented`). Measured: a loop on `a.Len` ~20% fewer `Ir` than
+it took with `a.Len()`. Other properties (`Year`, `Hour`, `Message`, ...) are still methods.
+
+The methods of `str` are `Left(count)`, `Right(count)`, `Substr(start, int count)` (count
+absent or `nil`: to the end), `Len` (accessor), `Upper()`, `Lower()`, `Trim()`, `At(find,
+occurrence:=1)`, `RAt(...)`. They count **UTF-8 characters**, 0-based, with a hand-written
+decoder (`utf8Carattere`/`utf8Conta`/`utf8Offset`, no locale, no `wchar_t`): an invalid string
+(receiver or `find`, also for the free `At`/`RAt`) is `<name>: invalid UTF-8 string`. A count
+past the end stops at the end, a start past the end gives `""`, a negative count/start is
+`<name>: <param> is negative`. `Upper`/`Lower` convert ASCII and Latin-1 letters (U+00E0–U+00FE <->
+U+00C0–U+00DE except ÷/×); `ß`, `ÿ` and everything else stay. `Trim` strips space, tab, CR, LF
+(cpl2 literals have **no escapes**: a tab in a literal is a real tab character). A string literal
+or a parenthesized expression can be the receiver (`ref ::= STR_CONST DOT ID`, `ref ::= LPAR
+expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alone is not a
+`ref`, so `"a"[0]` and `"a".x := 1` are still syntax errors. Fixtures: `test/str_methods.cpl`,
+`test/str_methods_err.cpl`.
+
+The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
+`Len` (accessor), `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
+`0..Len`) and `Remove(int! index)` (func `any`: returns the removed element; index
+`0..Len-1`); an index out of range is `<name>: index out of range`. A parameter `any` not
+passed is `nil`, so `a.Append()` appends `nil`. On a marked array `Append`/`Insert` adapt and, under
+`--typecheck`, check the element like `a[i] := x` (see "Type model"); an open array takes anything.
+Arrays are visited live by `for each`, so an `Append` in the body lengthens the
+loop. `[1,2,3].Len` works (`ref ::= array_const DOT ID`). `a[i]` and `a[i] := x` on arrays
+and **tuples** check the index (`indiceValido()`): valid from 0 to size-1, otherwise
+`array: index <i> out of range` (`tuple: ...`), a normal runtime error; writing past the end
+does not grow the array (use `Append`). Fixtures: `test/index_bounds.cpl`,
+`test/index_bounds_err.cpl`. For these signatures the built-in macros
+gained the parameter kind `P_ANY(name)` (cpl2 type `any`, C++ `obj*`, accepts `nil`) and the
+result type `any` (`BUILTIN_FUNC(any, ...)`, `BI_RIT_any`). Fixtures: `test/array_methods.cpl`,
+`test/array_methods_err.cpl`.
+
+The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len` (accessor), `Has(key)`,
+`Get(key, fallback)` (the value, or `fallback`/`nil` when the key is absent, no error),
+`Remove(key)` (returns the value; absent key: `Remove: <k>: key not found in dict`), `Keys()`
+(`array[str]`, marked, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
+before `"9"`), `Values()` (`array[any]`, marked, in `Keys()` order) and `Clear()`. The key goes through
+`print()` as in `d[k]`. The parameter is `fallback`, not `default`: the macros turn each
+parameter name into a C++ variable and `default` is reserved. `for each` on a dict keeps the
+hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len` (accessor) and
+`ToArray()` (`array[any]`, a copy); nothing changes a tuple's length. `{"a":1}.Len` and
+`|1,2|.Len` work (`ref ::= dict_const DOT ID`, `ref ::= tuple_const DOT ID`). For these the
+macros gained `P_NOTANY(name)` (any value but `nil`) and the result types `array_any`/
+`array_str` (`BUILTIN_FUNC(array_str, Keys, ())`: there is no bare `array` type in cpl2).
+Fixtures: `test/dict_methods.cpl`, `test/tuple_methods.cpl`, `test/dict_methods_err.cpl`.
+
+The methods of `date` (`NATIVE_METHODS(date)`, receiver `const dateObj*`; a date never changes,
+calculations return a new one) are `Year()`, `Month()`, `Day()`, `DayOfWeek()` (**ISO**: 1 =
+Monday … 7 = Sunday), `DayOfYear()`, `IsLeapYear()`, `DaysInMonth()`, `AddDays(days)`,
+`AddMonths(months)`, `AddYears(years)` (a day that doesn't exist in the target month becomes its
+last day: `#2026-01-31#.AddMonths(1)` is `2026-02-28`), `DaysTo(other)` (negative if `other`
+comes first), `StartOfMonth()`, `EndOfMonth()`. Day arithmetic goes through days since
+1970-01-01 with Howard Hinnant's civil algorithm (`giorniDaCivile`/`civileDaGiorni`, integers
+only: no time zone, no C++20 `<chrono>`, year 0 included, proleptic Gregorian); months and years
+work on the absolute month in `long long`. Every produced date must stay in 0000–9999
+(`nuovaData`), otherwise `<name>: date out of range 0000-9999`. The free built-in
+`MakeDate(year, month, day)` builds a date (`MakeDate: invalid date: 2026-2-30`, the three
+ints as given). `#2026-10-11#.Year()` works (`ref ::= DATE_CONST DOT ID`, through
+`emitDateConst`, so an invalid literal is still a compile error). Parameter kind `P_NOTDATE`.
+Checked against Python `datetime` on ~27k random dates. Not done: parsing (`ParseDate`),
+operators. Fixtures: `test/date_methods.cpl`, `test/date_methods_err.cpl`.
+
+`d.Format(str pattern:="YYYY-MM-DD")` writes a date with Moment.js-style tokens, always the
+longest one at each position: `YYYY`, `YY`, `MMMM`/`MMM` (month name full/3 letters), `MM`/`M`,
+`DD`/`D`, `dddd`/`ddd` (weekday name, ISO order from Monday). Text between `[` and `]` is copied
+verbatim (`[` without `]`: `Format: unclosed [ in pattern`), any other byte is copied, so
+non-ASCII passes untouched (tokens and brackets are ASCII). Capital `D`/`M`/`Y` outside brackets
+are tokens: `"Data DD"` gives `4ata 04`. Names are Italian, lower case, hard-coded
+(`nomiMesi`/`nomiGiorni`, no system locale). No pattern or `nil` gives the ISO form (same as
+`print`). Date tokens are upper case and weekday names lower case so that `HH`/`mm`/`ss` stay free
+for `datetime`/`clocktime` (below). `giornoSettimanaIso()` is shared by `DayOfWeek` and
+`Format`. Fixture: `test/date_format.cpl`.
+
+The methods of `datetime` (`NATIVE_METHODS(datetime)`, receiver `const datetimeObj*`) are
+`Year()`, `Month()`, `Day()`, `Hour()`, `Minute()`, `Second()`, `Millisecond()`,
+`DayOfWeek()` (ISO), `DayOfYear()`, `IsLeapYear()`, `DaysInMonth()`, `Date()` (`date`),
+`Time()` (`clocktime`), `AddDays`/`AddMonths`/`AddYears` (the time stays; a missing day becomes
+the last of the month, `mesiAggiunti` shared with `date`), `AddHours`/`AddMinutes`/`AddSeconds`/
+`AddMilliseconds` (crossing days and years), `DaysTo`/`SecondsTo`/`MillisecondsTo(other)` and
+`Format(pattern:="YYYY-MM-DD HH:mm:ss")`. `istanteDiviso` splits the milliseconds into days (floor)
+and milliseconds of the day; every produced instant goes through `nuovoIstante` (years 0000-9999,
+else `<name>: date out of range 0000-9999`). Distances are `other - this`, truncated
+towards zero (`DaysTo` counts whole elapsed days, not date changes: `Date().DaysTo` for those);
+with 64-bit ints every distance between 0000 and 9999 fits, milliseconds included (`risultatoInt`
+is gone). `clocktime` (`NATIVE_METHODS
+(clocktime)`) has `Hour()`, `Minute()`, `Second()`, `Millisecond()`, `Add*` that **wrap around
+midnight** in both directions (`oraSpostata`, modulo 86 400 000), `SecondsTo`/`MillisecondsTo`
+(always fit) and `Format(pattern:="HH:mm:ss")`. `Format` is `formattaParti(partiTempo, pattern)`,
+shared with `date` (`formattaData` fills it): Moment tokens `HH`/`H`, `mm`/`m`, `ss`/`s`, `SSS`
+are active only for a value with a time, the date tokens only for one with a date, so
+`date.Format("HH")` and `clocktime.Format("YYYY")` copy them as text; no 12-hour tokens. The
+defaults have no milliseconds. `date.WithTime(clocktime t)` gives the `datetime` (no argument or
+`nil`: midnight). Free built-ins `MakeDateTime(year, month, day, hour:=0, minute:=0, second:=0,
+millisecond:=0)` and `MakeClockTime(hour, minute:=0, second:=0, millisecond:=0)` validate like
+the literals (`MakeClockTime: invalid time: 24:0:0.0`, numbers as given). New macro kinds:
+`P_NOTDATETIME`, `P_NOTCLOCKTIME`, `P_CLOCKTIME` (nil -> `nullptr`), `BI_RIT_datetime`,
+`BI_RIT_clocktime`, `BI_SELF_datetime`, `BI_SELF_clocktime`. Checked against Python `datetime`
+on 39k random operations. Fixtures: `test/datetime_methods.cpl`, `test/datetime_methods_err.cpl`.
+
+The type `any`/`?` **is `theNil`** at runtime, so every place that prints a type as a component
+goes through `stampaTipo(t)` (`any` for `theNil`, else `t->print()`): `array[...]`, `dict[...]`
+(it used to print `array[...]`), tuples, unions, `T!`, func types, `with` bases, the signatures
+of pcode procs/funcs/methods (parameters and result) and of built-ins, and the type-check
+messages. Any new place that prints a type must use it. A type
+that rejects `nil` prints as **`T!`** (`notType::print`): `int!`, `array[str!]`, `any!`, and with a
+predicate `int! with(...)` (the `!` sits on the base, not after the predicate); signatures and
+type-check messages follow (`il tipo int!`). In source `T not` and `T!` are synonyms, both still
+accepted. A bare alias still prints `nil`
+(`type any a` then `? a`): the value is `theNil` itself. Fixture: `test/type_print.cpl`.
+
+## `verify`: the contract verifier
+
+`./verify [--all] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
+appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
+or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:
+cannot open p-code file: x.pcd`, `verify: x is not cpl2 p-code`, `verify: x has errors` (no
+`PCODEEND`), `verify: solver not found: z3`, `verify: solver error: ...`, an unknown option
+(+ usage). Report on stdout, in line order: `<module>:<line>: <obligation> <outcome>` for every
+obligation `refuted` or `not proved` (with `--all` also `proved`), then `  counterexample: a = 5,
+b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
+<r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
+
+Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each resolved call),
+`overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
+`operand` (an operand that makes the operation a runtime error: nil or a bool in arithmetic and `<
+<= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
+see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`: `VAR_STORE`,
+stores, `result :=`, arguments of a resolved call; `VAR` without a value is not checked, like the
+interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `ABSTRACT`, `EVENT`,
+`LOCAL`, `COMMENT` (generics), an unbalanced stack. **`proved` must never be wrong** for a run
+with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
+the solver found inputs reaching the failure on a path with no approximation.
+
+How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cli.c`):
+- **Units**: the module code (skipping func/proc/class bodies) and every `FUNC`/`PROC` up to its
+  `ENDFUNC`/`ENDPROC` (methods too, named `C.m`). The module unit runs first and records the
+  declared types of module variables (`tipiModulo`, `valoriModulo`). Each unit is verified alone:
+  parameters are inputs of their declared type, `pre`s are hypotheses, a module variable read by
+  a function is any value of its type (approximate). Header (`dividiInUnita`): result type =
+  type pcodes between the previous `LINE` and `FUNC`; the head `[corpo, testaFine)` = `old.` saves
+  and `pre`s (all `PRE`s are at the start, the compiler enforces it); the tail `[codaInizio, fine)`
+  = the `post`s, moved to the end by the compiler, found walking back from the first `POST`
+  (`inizioEspressione`, `IF_AND`/`IF_OR` segments skipped whole; if it fails, calls just don't use
+  the posts).
+- **Values** (`Val`): a triple of SMT terms `tag` (0 nil, 1 int, 2 bool, 3 anything else),
+  `i`, `b`, plus `approx` (may differ from a real run) and `opaco` (tag may be 3). Every non-atomic
+  term gets a named constant defined by an axiom (`Ctx::def`), so merges never blow up. Strings,
+  floats, dates, containers, objects are tag 3. Types (`Ty`): `int`, `int!`, `bool`, `bool!`, `any`,
+  other base types and containers (`T_OTHER`), and `T_UNK` (unions, `with`, aliases, classes: a
+  store there gives a fresh value and counts as a call, since a `with` predicate runs code).
+  A variable has a declared type (checks writes) and a values type (`tv`: `int!` declared with
+  `var int! x` and no value may still be nil).
+- **Paths**: one state, forks at conditional jumps, merge (`ite` on the path conditions) at each
+  `LABEL`. After every implicit check the path assumes no error (the run would have stopped).
+  Loops: a `LABEL` reached by a backward `GOTO`/`IF_FALSE` is a loop head: the variables written
+  in the loop (and, if it calls anything, the module variables and `@` parameters) become any value
+  of their type, and the path is approximate. `for`: `FOR_TEST` gives `i <= end` (`>=` with a
+  negative step) in the body. `for each`: the iteration variables are any value of their
+  **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil). `try`: the body
+  runs on the current state; catches and the code after `finally` start from the entry state with
+  everything the `try` writes made arbitrary.
+- **Calls**: `CALL n` (no flags) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
+  (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
+  obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
+  `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,
+  the result a fresh value of the result type **or nil** (a func may never assign `result`), and
+  the callee's tail re-run (`M_CODA`: `POST`s are hypotheses; parameters the body writes are
+  arbitrary there). Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
+  `STORESLICE`, `is` with a complex type: an arbitrary result, module variables arbitrary, path
+  approximate.
+- **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
+  depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
+  a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
+  assumed afterwards. `dividiInUnita` skips block pcodes when computing a function's head and tail,
+  so block contracts are neither `pre of f` nor hypotheses after a call. The block is verified
+  inline, not as a separate unit. `BEGIN`/`ENDBEGIN` are no-ops in `passo()` (a row in `effetto()`
+  alone would make them opaque). Tests: `test/verifica/blocchi.cpl`, `blocchi_modulo.cpl` (a
+  module-level refutation, checked by `verify_test.sh` like `rifiutato.cpl`).
+- **`CASE_TYPE`** (`switch type`) is modelled as `IS` (`appartiene()`, shared): `int`/`int!`/
+  `bool`/`bool!`/`any` jump on the selector's tag, so in a `case int` branch the variable read as
+  selector is known to be an int until it is reassigned; any other type is an unknown bool, with the
+  effects of a call and an approximate path. Test: `test/verifica/switch_type.cpl`.
+- **`=`/`<>` follow the interpreter**: with a nil operand they are always defined (no
+  obligation); an int or bool on the left with a non-nil value of another kind is an `operand`
+  error; an int against a float, or an opaque left operand, gives an unknown result.
+- **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
+  unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
+  input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation
+  only knows when it surely fails (`cattivo`, e.g. an operand that may be a float) a second query on
+  `cattivo` decides; else not proved. Nonlinear arithmetic (`*`, `div` of two variables) is left to
+  the solver (no `set-logic`).
+- **Adding a pcode**: give it a row in `effetto()` (stack effect) — then it is opaque and counts
+  as a call, which is always sound — or model it in `passo()`. A pcode with no row stops the unit
+  (`unsupported`).
+- `VERIFY_UNITA=1 ./verify x` lists the units with their head and tail on stderr (debug).
+
+Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
+(it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
+counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
+the matching message; `rifiutato.cpl` checks a module-level refutation. `make && ./verify_test.sh`
+(exit 2 without `z3`). The counterexample values come from z3 (4.13.3 here): another solver or
+version may print others, and the `.ver` files must then be regenerated after checking them.
+Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
+named/spread arguments, removing proved checks from the `.pcd`.
+
+## Checking `--jit` on Windows
+
+Only the `--jit` code is meant to be portable; it is verified by hand on a Windows machine with
+MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed):
+
+```bat
+gcc -O2 parser.c -o compiler.exe
+g++ -std=c++17 -O2 interpreter.cpp -o interpreter.exe
+g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
+jit_test.exe compiler.exe
+```
+
+Then try: `interpreter.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
+compilation), `interpreter.exe --jit fib.cpl`, a program in a directory with spaces
+(`interpreter.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a
+modified module, and an interpreter copied alone into another directory (`jit: compiler not found: ...\compiler.exe`).
 
 ## Tests
 
@@ -499,6 +1835,13 @@ Every `.cpl` in the directory it scans is a test, in one of two forms:
   binary, runs the resulting p-code with the `interpreter` binary, captures the **standard output**
   of that single run and compares it with the `.out` **byte for byte** — no trimming, no whitespace
   tolerance, no normalisation. Identical output passes, anything else fails.
+- **Runtime error cases live in the full test of their feature** (change errori-nei-test): at the
+  end of `x.cpl`, under `-- errori a runtime (prima in x_err.cpl)`, one block per case — `try`, the
+  failing statement, `? "NON FALLITO"`, `catch (error err)`, `? err.Line(), ": ", err.Message()`,
+  `end` — so `runtest` checks message and line. `x_err.cpl` stays compile-only and keeps only what a
+  `try` cannot take, verified by hand: declarations failing at runtime (`class`, `type`, `enum`,
+  `import`/`from`: not allowed in a `try` body), compiler errors (in comments), and one uncaught
+  case with the expected stderr line and exit 1. A new feature's error cases follow the same split.
 - `<name>.cpl` with **no** `<name>.out` is a **compile-only test**: `runtest` compiles it with
   `compiler` and that is the whole test — it is never run through `interpreter`. Exit 0 from the
   compiler counts it as passed, anything else counts it as failed (named on stderr like any other
@@ -520,21 +1863,34 @@ make && ./runtest              # run every test in test/  (the default directory
 - Exit code: **0** when every test passed, **1** when at least one failed (or an orphan `.out` was
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
-  `mkdtemp()` directory, removed at the end of the run even when tests failed. A pre-existing `.pcd`
-  in `test/` is neither read nor touched — the p-code a test runs is the one `runtest` just compiled.
+  `mkdtemp()` directory — and a full test's interpreter **runs with that directory as its current
+  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --typecheck --jit '<name>')`, change modulo-file),
+  so files a program writes with a relative path end up there too — removed at the end of the run even when tests failed. Only the `.cpl` files
+  are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
+  runs is the one `runtest` just compiled.
+- **Imported modules are compiled by `--jit`** (change runtest-jit): full tests run with
+  `./interpreter --typecheck --jit`, so a module without a `.pcd` in the temporary directory is
+  compiled from its `.cpl` by `./compiler` at the first `import`, whatever its name and whether it
+  has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
+  does not compile makes its importers fail ("esecuzione fallita"; the first shows the compiler's
+  diagnostics, later ones `<x>.pcd has errors!`, since the compiler leaves a partial `.pcd`).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.
-- Full tests always run with **type checking on**: the command is `./interpreter --typecheck`,
-  the only option `runtest` passes (no `--bench`, no `--gc`) and there is no switch to turn it
-  off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
-  as "esecuzione fallita" before any comparison — which is why the rejection cases stay in the
-  compile-only `test/type_check_err.cpl` and are verified by hand.
+- Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit`,
+  the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
+  check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
+  as "esecuzione fallita" before any comparison — which is why the rejection cases are wrapped in
+  `try`/`catch` (see above): under `runtest` they are verified with the check on.
 
 **`--test`/`-t` is not this suite.** The interpreter's `--test` branch runs a fixed sequence of
 interpreter self-checks (`test_cc_translation()`) and measures inside nanobench; it reads no
 directory and compares nothing with a `.out`. Keeping the two systems distinct is deliberate (design
-D7); merging them is a separate change.
+D7); merging them is a separate change. It runs `cnt10000000.pcd` and `fib.pcd` from the current
+directory (once each, then measured) and the C++ equivalents, and its exit code is **0** when every
+p-code loaded, **1** when one could not be loaded (reported, the sequence goes on) or a runtime error
+occurred (reported once as `<module>:<line>: <message>` by the same `try` as a normal run; the
+sequence stops). It used to exit 255 (`rc` was never set) and abort on a runtime error.
 
 Verification of the **expected p-code block written inside a source file** stays manual, and it is
 what `AGENTS.md` describes with `./asm < x.pcd`: several fixtures in `test/` embed their expected

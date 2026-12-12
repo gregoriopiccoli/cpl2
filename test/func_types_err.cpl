@@ -1,0 +1,13 @@
+-- i tipi funzione: il caso rappresentativo di un rifiuto non preso. Compila soltanto.
+-- Tutti gli altri rifiuti (arita', parametri piu' stretti, risultato piu' largo, proc al posto
+-- di func, nomi, built-in, parametro) sono in fondo a func_types.cpl, ciascuno in un try.
+--
+-- Con: ./compiler test/func_types_err.cpl && ./interpreter --typecheck test/func_types_err.pcd
+-- ci si aspetta su stderr
+--   func_types_err:13: g1: value <func int func_types_err.f(int a, str b) -- pcode> is not compatible with type (int:int)
+-- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.
+
+func int f(int a, str b)
+  result := a
+end
+var (int: int) g1 := f                       -- parametro in piu' senza default

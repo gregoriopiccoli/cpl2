@@ -1,0 +1,18 @@
+<proc type_print.p(any x, any y) -- pcode>
+<func any type_print.f(any x, any! y) -- pcode>
+array[any]
+dict[int]
+dict[any]
+tuple[int,any]
+any|int
+(any:int, any)
+any!
+array[str!]
+tuple[int!,str]
+dict[date!]
+int! with(...)
+<proc type_print.pn(int! a, str! b) -- pcode>
+<methf any type_print.C.m(any q) -- pcode>
+<unbound methf any type_print.C.m(any q) -- pcode>
+nil
+nil

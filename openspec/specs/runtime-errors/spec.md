@@ -33,6 +33,14 @@ conteneva l'istruzione che ha fallito, `<riga>` è la riga del sorgente di quell
 - **WHEN** alla riga 8 il programma esegue `? f() + nil` e l'errore nasce dopo che `f` è tornata
 - **THEN** il messaggio riporta la riga 8, non l'ultima riga eseguita dentro `f`
 
+#### Scenario: condizione di un if o di un while
+- **WHEN** alla riga 2 il programma esegue `if 1` (o `while 1`, o `for each v in a with v`) e il corpo comincia alla riga 3
+- **THEN** il messaggio riporta la riga 2
+
+#### Scenario: errore nel default di un parametro
+- **WHEN** alla riga 4 è dichiarata `proc p(int a := 1 div 0)` e alla riga 9 il programma chiama `p()`
+- **THEN** il messaggio riporta la riga 4, quella del default, e non la riga della chiamata
+
 ### Requirement: Un errore a runtime termina con codice 1 e lascia lo stdout al programma
 Dopo un errore a runtime l'interprete SHALL terminare con codice di uscita 1, anche con
 `--bench`. Il messaggio d'errore SHALL NOT comparire sullo standard output, che SHALL contenere
@@ -59,3 +67,16 @@ dal programma.
 #### Scenario: nessuna istruzione in più
 - **WHEN** si misura con callgrind l'interprete su `fib(22)` e su un programma di chiamate di metodi, prima e dopo la modifica, con lo stesso p-code
 - **THEN** le istruzioni delle funzioni dell'interprete non superano quelle di prima e il totale cresce al più del costo fisso del linker dinamico, uguale per i due programmi
+
+### Requirement: Una condizione non booleana
+Una condizione di `if`, `elseif`, `while`, `until` o del `with` di un `for each` o di una comprensione
+che non vale `true` o `false` SHALL essere l'errore `the condition is not a bool: <value>`, con il
+valore stampato, qualunque sia il costrutto.
+
+#### Scenario: while con un intero
+- **WHEN** il programma esegue `while 1`
+- **THEN** l'errore è `the condition is not a bool: 1`
+
+#### Scenario: with di un for each con nil
+- **WHEN** il programma esegue `for each v in [nil] with v`
+- **THEN** l'errore è `the condition is not a bool: nil`

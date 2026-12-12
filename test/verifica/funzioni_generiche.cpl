@@ -1,0 +1,21 @@
+-- func generiche in verify (change funzioni-generiche): il template e le istanziazioni sono opachi,
+-- la func e' un'unita' con T sconosciuto, le chiamate al template non sono risolte
+class ordinabile
+end
+func [T<ordinabile>] int! conta(T x, int! n)
+  pre n >= 0
+  post result > n
+  var T y := x
+  result := n + 1
+end
+func [T] T id(T x)
+  result := x
+  assert id(x) = x
+end
+var any f := conta[ordinabile]
+var int r := conta[ordinabile](nil, 3)
+func int! doppio(int! k)
+  pre k < 1000 and k > -1000
+  result := k * 2
+end
+assert doppio(3) = 6

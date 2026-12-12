@@ -1,0 +1,15 @@
+/*
+
+   il modulo nativo time: test di sola compilazione (nessun .out accanto). I casi che devono
+   fallire a runtime e sono istruzioni (assegnare un nome del modulo, argomenti sbagliati,
+   Milliseconds senza il prefisso time., la cache di STOREX) sono in fondo a time_mod.cpl,
+   ciascuno in un try. Qui resta la dichiarazione che fallisce a runtime, un secondo import
+   dello stesso modulo, che non puo' stare in un try: e' anche il caso rappresentativo non
+   preso, termina il programma con exit 1 e su stderr
+
+     time_mod_err:15: time: name already in context
+
+*/
+
+import time
+import time                        // time_mod_err:15: time: name already in context

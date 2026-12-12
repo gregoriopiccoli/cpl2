@@ -1,0 +1,136 @@
+/*
+
+   Gli accessori: o.X senza un membro X chiama get_X(), o.X := v chiama set_X(v). Valgono solo
+   nell'accesso qualificato (o.X, this.X), non sul nome nudo nei metodi. get_X e set_X restano
+   metodi normali.
+
+*/
+
+class C
+  var int v := 3
+  func int get_doppio()
+    result := v*2
+  end
+  func int get_x()
+    result := v
+  end
+  proc set_x(int n)
+    v := n+1
+  end
+  proc mostra()
+    ? "this: ", this.doppio, " ", this.get_doppio()
+    this.x := 10
+  end
+end
+
+// getter calcolato e chiamata diretta
+var C c := C()
+? c.doppio, " ", c.get_doppio()
+
+// setter con getter
+c.x := 4
+? c.x, " ", c.v
+
+// tramite this
+c.mostra()
+? c.x
+
+// accessore ereditato e ridefinito
+class B
+  func str get_nome()
+    result := "B"
+  end
+end
+class D(B)
+  func str get_nome()
+    result := "D"
+  end
+end
+var B b := D()
+? b.nome, " ", B().nome
+
+// promozione int -> float nel setter
+class F
+  var float f
+  func float get_g()
+    result := f
+  end
+  proc set_g(float g)
+    f := g
+  end
+end
+var F ff := F()
+ff.g := 2
+? ff.g
+
+// sola lettura, sola scrittura
+class S
+  var int ultimo
+  func int get_r()
+    result := 1
+  end
+  proc set_w(int n)
+    ultimo := n
+  end
+end
+var S s := S()
+s.w := 5
+? s.r, " ", s.ultimo
+
+// l'istanza non elenca gli accessori fra i membri
+? s
+
+-- errori a runtime (prima in accessori_err.cpl)
+try
+  s.r := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.w
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? s.k
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.x := "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+// nome nudo in un metodo: non usa l'accessore
+class N
+  func int get_z()
+    result := 1
+  end
+  proc leggi()
+    ? z
+  end
+end
+try
+  N().leggi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+// errore nel corpo dell'accessore: la riga e' quella del corpo
+class E
+  func int get_e()
+    result := 1 div 0
+  end
+end
+try
+  ? E().e
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

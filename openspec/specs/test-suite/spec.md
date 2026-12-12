@@ -48,8 +48,9 @@ nominandolo, e SHALL contare come fallimento del giro di test.
 
 Per ogni test `runtest` SHALL compilare il file `.cpl` con il binario `compiler`, come farebbe
 l'utente dalla command line, e SHALL eseguire con il binario `interpreter` il p-code prodotto dal
-compilatore, con il check di tipo nelle assegnazioni acceso (opzione `--typecheck`). `runtest`
-SHALL catturare l'output dell'esecuzione per confrontarlo con il file `.out`.
+compilatore, con il check di tipo nelle assegnazioni acceso (opzione `--typecheck`) e la
+ricompilazione dei moduli importati (opzione `--jit`). `runtest` SHALL catturare l'output
+dell'esecuzione per confrontarlo con il file `.out`.
 
 #### Scenario: Compilazione del sorgente
 
@@ -69,7 +70,7 @@ SHALL catturare l'output dell'esecuzione per confrontarlo con il file `.out`.
 #### Scenario: Check di tipo acceso
 
 - **WHEN** `runtest` esegue il p-code di un test completo
-- **THEN** l'interprete gira con il check di tipo acceso, esattamente come `./interpreter --typecheck` sul `.pcd` del test, senza che l'utente debba passare alcuna opzione a `runtest`
+- **THEN** l'interprete gira con il check di tipo acceso, esattamente come `./interpreter --typecheck --jit` sul `.pcd` del test, senza che l'utente debba passare alcuna opzione a `runtest`
 
 #### Scenario: Assegnazione rifiutata dal check di tipo
 
@@ -205,3 +206,55 @@ interrompere il giro.
 
 - **WHEN** la directory dei test contiene sia una coppia `.cpl`/`.out` sia un `.cpl` senza `.out`, entrambi validi
 - **THEN** il primo viene compilato, eseguito e confrontato con il `.out`, il secondo viene solo compilato, e il rapporto li conta entrambi fra i superati
+
+### Requirement: I messaggi sulle opzioni di runtest sono in inglese
+Un errore nella riga di comando di `runtest` SHALL essere segnalato su stderr con uno dei messaggi
+`unknown option: <opzione>`, `option <opzione> requires a value`,
+`option <opzione> does not take a value: <value>`, gli stessi degli altri programmi del progetto.
+
+#### Scenario: opzione sconosciuta
+- **WHEN** l'utente esegue `./runtest -z`
+- **THEN** su stderr compare `unknown option: -z` e il codice di uscita non e' 0
+
+### Requirement: I casi di errore a runtime sono test eseguiti
+Ogni caso che deve fallire a runtime con un'istruzione che un `try` può contenere SHALL stare nel test
+completo della sua funzionalità (`x.cpl` con `x.out`), in un `try` che dopo l'istruzione stampa
+`NON FALLITO` e con un `catch (error err)` che stampa `err.Line()` e `err.Message()`, così `runtest`
+ne controlla messaggio e riga.
+
+#### Scenario: un caso convertito
+- **WHEN** `test/int_div.cpl` contiene il caso `? 1 / 0` in un `try` con la sentinella e il `catch` descritto
+- **THEN** `runtest` passa se `test/int_div.out` contiene `<riga>: integer division by zero` e fallisce se l'errore non scatta più (compare `NON FALLITO`)
+
+### Requirement: x_err.cpl tiene solo i casi manuali
+Il file `x_err.cpl` SHALL restare un test di sola compilazione con i soli casi che un `try` non può
+prendere, verificati a mano: gli errori di una dichiarazione (`class`, `type`, `enum`, `import`,
+`from`), gli errori del compilatore e un errore non preso con l'uscita attesa su stderr.
+
+#### Scenario: un caso che resta manuale
+- **WHEN** un caso fallisce solo alla creazione di una classe (nomi bloccati)
+- **THEN** resta in `test/nomi_bloccati_err.cpl` con l'attesa nel commento, e `runtest` lo compila soltanto
+
+### Requirement: I moduli importati si compilano dal sorgente
+Un modulo importato da un test SHALL essere eseguito dal p-code compilato durante il giro dal suo
+`.cpl`, qualunque sia il suo nome e che abbia o no un `.out`; un `.pcd` presente nella directory dei
+test SHALL NOT essere letto.
+
+#### Scenario: modulo di sola compilazione
+- **WHEN** il test completo `q` importa `q1`, che non ha un `.out`, e nella directory dei test non c'e' `q1.pcd`
+- **THEN** `q` e' superato
+
+#### Scenario: .pcd vecchio nella directory dei test
+- **WHEN** nella directory dei test c'e' un `q1.pcd` compilato da un sorgente diverso da `q1.cpl`
+- **THEN** `q` esegue il p-code di `q1.cpl` e l'esito non cambia
+
+### Requirement: Un test completo gira nella directory temporanea
+
+`runtest` SHALL eseguire l'interprete di ogni test completo con la directory temporanea del giro come
+directory corrente, cosi' che i file che il programma crea con un percorso relativo finiscano li' e
+vengano rimossi con essa. La directory di test e quella da cui si lancia `runtest` SHALL NOT ricevere
+file scritti dai programmi.
+
+#### Scenario: file scritto da un test
+- **WHEN** un test completo scrive `prova.txt` con il modulo `file` e `runtest` termina
+- **THEN** ne' la directory di test ne' la directory corrente di `runtest` contengono `prova.txt`

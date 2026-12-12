@@ -1,0 +1,166 @@
+/*
+
+   Interi a 64 bit (change interi-64-bit): estremi, letterali oltre i 32 bit, il trabocco (un
+   errore dalla change interi-senza-trabocco, prima faceva il giro: i casi sono in fondo), la conversione verso float oltre 2^53, e i built-in
+   con un parametro int che ricevono un valore oltre i 32 bit senza troncarlo. L'atteso e' int64.out.
+
+*/
+
+? 2147483647 + 1, " ", 4294967296 * 2147483647, " ", -2147483647 - 2
+? 9223372036854775807, " ", -9223372036854775807 - 1
+var int y := 5000000000
+? y
+
+var int x := 9223372036854775807
+
+-- con un float l'intero diventa double: oltre 2^53 si arrotonda
+? 9007199254740993 * 1.0
+
+-- built-in con argomenti oltre i 32 bit
+? "abc".Left(4294967296), " ", "abc".Right(4294967296), " ", "abc".Substr(1, 4294967296)
+? At("a", "aaa", occurrence:=4294967296), " ", "aaa".RAt("a", occurrence:=4294967296)
+? #10:00#.AddHours(9223372036854775807), " ", #10:00#.AddMilliseconds(-9223372036854775807)
+? #1950-01-01 00:00#.SecondsTo(#2026-01-01 00:00#)
+? #0000-01-01 00:00#.MillisecondsTo(#9999-12-31 23:59:59.999#)
+
+-- errori a runtime
+var array[int] a := [1]
+try
+  ? x + 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Chr(4294967361)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? a[4294967296]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  a[-4294967296] := 2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  a.Insert(4294967296, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? a.Remove(4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var tuple[int,int] t := |1, 2|
+try
+  ? t[4294967296]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? "abc".Left(-4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01#.AddDays(9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01#.AddMonths(-9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01#.AddYears(4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddDays(4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddMonths(4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddYears(4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddHours(9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddMinutes(-9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddSeconds(9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01 10:00#.AddMilliseconds(9223372036854775807)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(4294969322, 1, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 4294967297, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 1, 4294967297)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDateTime(2026, 1, 1, hour:=4294967306)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeClockTime(10, minute:=4294967296)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

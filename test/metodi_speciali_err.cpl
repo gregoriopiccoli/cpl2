@@ -1,0 +1,23 @@
+/*
+
+   Errori dei metodi speciali delle classi. Test di sola compilazione (nessun .out): le chiamate
+   che falliscono sono casi try/catch in fondo a metodi_speciali.cpl. Qui restano le forme
+   sbagliate, che fermano la definizione della classe e quindi non stanno in un try (si provano a
+   mano in un sorgente a parte):
+
+     class C ... func int Init() ...                 -> class <m>.C: Init must be a proc
+     class C ... var int Init                        -> class <m>.C: Init must be a proc
+     class C ... func any Slice(int i, int j) ...    -> class <m>.C: Slice must be a func with one parameter
+     class C ... proc Storeslice(int i) ...          -> class <m>.C: Storeslice must be a proc with two parameters
+
+   e un caso non preso, sotto.
+
+*/
+
+class Vuota
+end
+
+// caso non preso: ./interpreter metodi_speciali_err.pcd scrive su stderr
+//   metodi_speciali_err:23: class metodi_speciali_err.Vuota: without Init the constructor takes no parameters
+// ed esce con 1
+Vuota(1)

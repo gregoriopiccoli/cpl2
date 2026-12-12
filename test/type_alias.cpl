@@ -1,0 +1,56 @@
+// alias trasparente: int_a vale array[int], e si comporta come array[int] ovunque
+type array[int] int_a
+? int_a
+
+// variabile, stampa e is (profondo: [1,"a"] non e' un array[int])
+var int_a x := [1,2]
+? x
+? (x is int_a)
+? ([1,"a"] is int_a)
+
+// parametro
+proc p(int_a v)
+  ? v
+end
+p([3])
+
+// unione e not
+type int|str u
+var u a := 1
+? a
+var u b := "s"
+? b
+type int not positivo
+var positivo n := 5
+? n
+
+// alias di un alias: int_b vale ancora array[int]
+type int_a int_b
+? int_b
+var int_b y := [7]
+? y
+
+// due alias dello stesso tipo sono lo stesso tipo
+type array[int] int_a2
+? (x is int_a2)
+
+// tipi composti e tipo di base
+type tuple[int,str] coppia
+? coppia
+type array[tuple[int,str]] t
+? t
+type int numero
+var numero q := 3
+? q
+? (q is numero)
+
+-- errori a runtime (prima in type_alias_err.cpl)
+
+-- uso prima della dichiarazione
+try
+  ? int_dopo
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+type array[int] int_dopo

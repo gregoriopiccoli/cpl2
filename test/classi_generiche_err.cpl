@@ -1,0 +1,37 @@
+/*
+   Classi generiche: i casi che un try non puo' prendere (change classi-generiche). Test
+   compile-only (senza .out); i casi a runtime presi da try sono in fondo a classi_generiche.cpl.
+
+   Errori a runtime, verificati a mano (codice d'uscita 1, una riga su stderr):
+     class [T] mia / end / class C(mia) / end
+         -> m:3: class m.mia is generic: give its type arguments
+     class C / end / var C[int] x
+         -> m:3: class m.C is not generic
+     class aaa / end / class mia <aaa[int]> / end
+         -> m:3: class m.aaa is not generic
+     class [T] mia / end / var mia m := 1          (solo con -c)
+         -> m:3: class m.mia is generic: give its type arguments
+     class [T] A / func any t() / result := T / end / end, class D(A[int], A[str]) / end
+         -> m:6: class m.D: method 't' inherited from m.A[int] and m.A[str] must be redefined in the class
+     ... class [T] X(A[T]) / end, class D(X[int], A[str]) che ridefinisce t, e X.t() su un D
+         -> m:3: T is ambiguous in m.D: it inherits m.A[str] and m.A[int]
+
+   Vincoli controllati alla dichiarazione (change controlli-vincoli), verificati a mano:
+     class [T] pila / end / class [T<pila>] lista / end
+         -> m:3: class m.pila is generic: give its type arguments
+     var int k := 3 / class [T<k>] lista / end
+         -> m:2: class m.lista: 3 is not a type
+     class s / end / type s with this <> nil pieno / class [T<pieno>] lista / end
+         -> m:4: class m.lista: a with type cannot be a constraint
+
+   Errori di compilazione, verificati a mano:
+     class [T] mia / proc p() / T := 1 / end / end
+         -> 'T' is a constant and cannot be assigned
+*/
+
+-- il caso non preso: una base senza argomenti (codice d'uscita 1)
+class [T] mia
+end
+class C(mia)
+end
+? "non stampato"

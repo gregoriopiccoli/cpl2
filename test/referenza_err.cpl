@@ -1,0 +1,17 @@
+-- parametri per referenza: test compile-only (nessun .out). I rifiuti a runtime sono casi
+-- try/catch in fondo a referenza.cpl; qui restano gli errori di sintassi (nei commenti) e un caso
+-- non preso, che si verifica a mano.
+
+proc p(int@ x)
+end
+var int v := 1
+
+-- caso non preso: ./interpreter referenza_err.pcd scrive su stderr
+--   referenza_err:12: parameter 'x' is by reference: pass @name calling p
+-- ed esce con 1
+p(v)
+
+-- errori di sintassi: @ e' ammesso solo come argomento di una chiamata
+-- @v := 1
+-- var any r := @v
+-- ? @v.Len

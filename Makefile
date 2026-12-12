@@ -1,6 +1,6 @@
-all: interpreter compiler asm runtest
+all: interpreter compiler asm runtest verify
 
-interpreter: interpreter.cpp pcodes.c pcodes.h cli.c gc.h gccommon.h basetypes.cpp recycler.h
+interpreter: interpreter.cpp pcodes.c pcodes.h cli.c jit.cpp gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
 	c++ -g -O2 interpreter.cpp -o interpreter
 
 compiler: parser.c cpl2.c cpl2.h pcodes.h pcodes.c emit.c cli.c
@@ -14,3 +14,6 @@ asm: asm.c pcodes.h pcodes.c emit.c cli.c
 
 runtest: runtest.c cli.c
 	cc runtest.c -o runtest
+
+verify: verify.cpp pcodes.h pcodes.c cli.c
+	c++ -g -O2 verify.cpp -o verify

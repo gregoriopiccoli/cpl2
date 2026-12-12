@@ -1,0 +1,132 @@
+-- quantificatori all ed exists: predicati su una collezione o su un intervallo di interi, con la
+-- variabile dichiarata nella testa (change quantificatori)
+
+? '-- collezioni --'
+? all int v in [3, 5, 8] : v > 0
+? all int v in [3, -5, 8] : v > 0
+? exists int v in [3, 5, 8] : v = 5
+? exists int v in [3, 5, 8] : v = 7
+? all int v, int i in [0, 1, 2] : v = i
+? exists int v, str k in {"a": 1, "b": 2} : k = "b" and v = 2
+? all int v, str k in {"a": 1, "b": 2} : v < 2
+? all any v in |1, "a"| : v <> nil
+enum colore rosso, verde
+? exists colore c in colore : c = colore.verde
+
+? '-- intervalli --'
+var array[int] a := [1, 2, 2, 7]
+? all int i := 0 to a.Len - 2 : a[i] <= a[i + 1]
+? all int i := 0 to 2 step 2 : a[i] < 2
+? exists int i := 10 downto 0 step -3 : i = 4
+? exists int i := 10 downto 0 step -3 : i = 5
+? exists int i := 5 downto 1 : i * i = 9
+? all int i := 1 to 3 : i <> 2
+
+? '-- cortocircuito --'
+func bool vede(int x)
+  ? x
+  result := x < 2
+end
+? all int v in [1, 2, 3] : vede(v)
+? exists int v in [5, 1, 0] : not vede(v)
+var array[int] b := [5]
+? all int i := 0 to 3 : i < b.Len implies b[i] > 0
+
+? '-- vuoti --'
+? all int v in [] : false
+? exists int v in [] : true
+? all int i := 1 to 0 : false
+? exists int i := 0 downto 1 : true
+
+? '-- annidati e precedenza --'
+? all int i := 0 to 2 : exists int j := 0 to 2 : i + j = 2
+? all int i := 0 to 2 : exists int j := 0 to 1 : i + j = 2
+? all int v in [1, 2] : v > 0 and v < 2
+? (all int v in [1, 2] : v > 0) and true
+? not (exists int v in [1, 2] : v > 5)
+? true implies all int v in [1] : v = 1
+
+? '-- visibilita --'
+var array[int] w := [3, 4]
+func bool tutti()
+  result := all int w in w : w > 2
+end
+? tutti()
+func int conta(array[int] x)
+  result := 0
+  if all int v in x : v > 0
+    result := 1
+  end
+  var bool ok := exists int v in x : v = 4
+  if ok
+    result := result + 2
+  end
+end
+? conta([4, 5]), " ", conta([-4]), " ", conta([1])
+
+? '-- contratti --'
+func array[int] doppi(array[int] x)
+  pre all int v in x : v >= 0
+  post all int i := 0 to x.Len - 1 : result[i] = x[i] * 2
+  result := [v * 2 for each int v in x]
+end
+? doppi([1, 2])
+proc aggiungi(array[int] x, int n)
+  post all int i := old.x.Len to x.Len - 1 : x[i] = n
+  x.Append(n)
+  x.Append(n)
+end
+var array[int] y := [1]
+aggiungi(y, 7)
+? y
+assert exists int v in y : v = 7
+begin
+  post all int v in y : v > 0
+  y.Append(3)
+end
+? y
+class C
+  var array[int] dati := [2, 4]
+  func bool pari()
+    result := all int v in dati : v mod 2 = 0
+  end
+end
+? C().pari()
+
+-- errori a runtime (prima in quantificatori_err.cpl)
+func bool pre_falso(array[int] x)
+  pre all int v in x : v >= 0
+  result := true
+end
+try
+  ? all int v in [1] : v
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- runtest passa --typecheck: il messaggio nomina v, non il nome nascosto
+try
+  ? all int v in [1, "a"] : true
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? all int i := 0 to 3 : b[i] > 0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? pre_falso([-1])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? all int v in [1] : true
+  ? v
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

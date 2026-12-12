@@ -25,6 +25,43 @@ void diag(const char* fmt, ...){
 	va_end(args);
 }
 
+// colonna (da 1) del byte b di una riga: si contano i caratteri UTF-8, cioe' i byte che non sono
+// di continuazione (10xxxxxx)
+int colonnaDi(const char* testo,int b){
+	int c=1;
+	for(int i=0;i<b && testo[i];i++) if ((testo[i]&0xC0)!=0x80) c++;
+	return c;
+}
+
+// diagnostica che riguarda un punto del sorgente: "<sorgente>:<riga>:<colonna>: <messaggio>",
+// senza "<sorgente>:" in modalita' standard input (vedi D1)
+void diagPos(int riga,int colonna,const char* fmt, ...){
+	va_list args;
+	if (srcFile!=NULL)
+		fprintf(stderr,"%s:",srcFile);
+	fprintf(stderr,"%d:%d: ",riga,colonna);
+	va_start(args,fmt);
+	vfprintf(stderr,fmt,args);
+	va_end(args);
+}
+
+// la riga del sorgente preceduta da "<numero> | " e, sotto, il segno ^ al byte b. Del prefisso si
+// ricopiano le tabulazioni e ogni altro carattere UTF-8 diventa uno spazio, cosi' il segno resta
+// allineato a quello che il terminale mostra
+void mostraRiga(int riga,const char* testo,int b){
+	int n=(int)strlen(testo);
+	while (n>0 && (testo[n-1]=='\n' || testo[n-1]=='\r')) n--;
+	if (b>n) b=n;
+	int w=fprintf(stderr,"%d",riga);
+	fprintf(stderr," | %.*s\n",n,testo);
+	fprintf(stderr,"%*s | ",w,"");
+	for(int i=0;i<b;i++){
+		if (testo[i]=='\t') fputc('\t',stderr);
+		else if ((testo[i]&0xC0)!=0x80) fputc(' ',stderr);
+	}
+	fputs("^\n",stderr);
+}
+
 int getTokenCodeFromString(const char* token){
 	switch(token[0]){
 		case '>': return(TOK_GT);
@@ -51,6 +88,7 @@ int getTokenCodeFromString(const char* token){
 		case '@': return(TOK_AT);
 		case 'a':
 		  if (strcmp(token,"and")==0) return TOK_AND;
+		  if (strcmp(token,"all")==0) return TOK_ALL;
 		  if (strcmp(token,"array")==0) return TOK_ARRAY;
 		  if (strcmp(token,"any")==0) return TOK_ANY;	
 		  if (strcmp(token,"abstract")==0) return TOK_ABSTRACT;	  
@@ -59,12 +97,15 @@ int getTokenCodeFromString(const char* token){
 		  break;
 		case 'b':
 		  if (strcmp(token,"bool")==0) return TOK_BOOL;
+		  if (strcmp(token,"builtin")==0) return TOK_BUILTIN;
+		  if (strcmp(token,"begin")==0) return TOK_BEGIN;
 		  break;  
 		case 'c':
 		  if (strcmp(token,"class")==0) return TOK_CLASS;
 		  if (strcmp(token,"case")==0) return TOK_CASE;
 		  if (strcmp(token,"catch")==0) return TOK_CATCH;
 		  if (strcmp(token,"const")==0) return TOK_CONST;
+		  if (strcmp(token,"clocktime")==0) return TOK_TIME;
 		  break;  
 		case 'd':
 		  if (strcmp(token,"dict")==0) return TOK_DICT;
@@ -73,14 +114,17 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"downto")==0) return TOK_DOWNTO;
 		  if (strcmp(token,"div")==0) return TOK_IDIV;
   		  break;  
+		case 'D':
+		  if (strcmp(token,"Dict")==0) return TOK_DICTNOMI;   // l'accessore dei nomi definiti
+		  break;
 		case 'e':
 		  if (strcmp(token,"end")==0) return TOK_END;
 		  if (strcmp(token,"else")==0) return TOK_ELSE;
 		  if (strcmp(token,"each")==0) return TOK_EACH;
+		  if (strcmp(token,"exists")==0) return TOK_EXISTS;
 		  if (strcmp(token,"enum")==0) return TOK_ENUM;
 		  if (strcmp(token,"elseif")==0) return TOK_ELSEIF;
 		  if (strcmp(token,"event")==0) return TOK_EVENT;
-		  if (strcmp(token,"ensure")==0) return TOK_ENSURE;
 		 break;  
 		case 'f':
 		  if (strcmp(token,"func")==0) return TOK_FUNC;
@@ -124,7 +168,7 @@ int getTokenCodeFromString(const char* token){
 		case 'r':
 		  if (strcmp(token,"repeat")==0) return TOK_REPEAT;
 		  if (strcmp(token,"result")==0) return TOK_RESULT;
-		  if (strcmp(token,"require")==0) return TOK_REQUIRE;
+		  if (strcmp(token,"raise")==0) return TOK_RAISE;
 		  break;
 		case 's':
 		  if (strcmp(token,"str")==0) return TOK_STR;
@@ -132,7 +176,6 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"step")==0) return TOK_STEP;
 		  break;
 		case 't':
-		  if (strcmp(token,"time")==0) return TOK_TIME;
 		  if (strcmp(token,"tuple")==0) return TOK_TUPLE;
 		  if (strcmp(token,"to")==0) return TOK_TO;
 		  if (strcmp(token,"true")==0) return TOK_TRUE;
@@ -163,24 +206,56 @@ int getTokenCodeFromString(const char* token){
   return TOK_ID;
 }
 
+// una struttura aperta: una parentesi ("(" chiusa da ")") o un blocco ("if" chiuso da "end"), con la
+// posizione dell'apertura. La colonna si calcola subito: quando serve la riga e' spesso un'altra.
+typedef struct apertura {
+	const char* testo;
+	const char* chiusura;
+	int riga,colonna;
+} apertura;
+
+// profondita' registrata delle pile di parentesi e blocchi; oltre si conta soltanto
+#define MAX_APERTE 256
+
 typedef struct scannerStatus{
 	const char* line;
 	int i,l;
 	char nextch;
 	char token[2000];
-	int tokenCode;	
-	// questi due valori devono essere gestiti al di fuori dell'inizializzazione della singola linea
-	int longComment; 
-	int lineNo;   
+	int tokenCode;
+	const char* base;    // inizio della riga vera: line si sposta dopo un commento /* */ chiuso nella riga
+	int inizio;          // byte d'inizio dell'ultimo token, contato da base
+	// questi valori devono essere gestiti al di fuori dell'inizializzazione della singola linea
+	int longComment;
+	int lineNo;
+	int errori;          // errori dello scanner: stringa non terminata, numero o data terminati male
+	// pila delle parentesi aperte (vedi D5): il fine riga e' sospeso finche' non e' vuota.
+	// nPar e' la profondita', le prime MAX_APERTE sono registrate in par
+	apertura par[MAX_APERTE];
 	int nPar;
+	int chiusaMale;      // l'ultima chiusura ha tolto una parentesi di un altro tipo: aperta, chiusaDa
+	apertura aperta;
+	char chiusaDa;
+	// pila dei blocchi aperti, solo per la nota di fine file (vedi D6)
+	apertura blocchi[MAX_APERTE];
+	int nBlocchi;
+	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
+	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
 } scannerStatus;
 
 void initScanner(scannerStatus* s){
     s->longComment=0;
     s->lineNo=0;
+    s->errori=0;
     s->nPar=0;
+    s->chiusaMale=0;
+    s->nBlocchi=0;
+    s->inizioIstr=1;
+    s->bloccoIstr=0;
+    s->base=NULL;
+    s->inizio=0;
 }
-	
+
 void initScannerLine(scannerStatus* s, const char* line){
 	s->line=line;
 	s->i=0;
@@ -188,9 +263,42 @@ void initScannerLine(scannerStatus* s, const char* line){
 	s->nextch=line[0];
 	s->token[0]='\0';
 	s->tokenCode=0;
-	// longComment, lineNo e nPar non si devono inzializzare, altrimenti si perdono al cambio linea!
+	// longComment, lineNo, le pile e base non si devono inzializzare, altrimenti si perdono al
+	// cambio linea (base la imposta parse(): qui si passa anche per il resto di una riga)
 }
-	
+
+// errore dello scanner sul token che inizia al byte s->inizio: posizione, riga con il segno, conteggio
+static void diagScanner(scannerStatus* s,const char* messaggio){
+	diagPos(s->lineNo,colonnaDi(s->base,s->inizio),"%s\n",messaggio);
+	mostraRiga(s->lineNo,s->base,s->inizio);
+	s->errori++;
+}
+
+// mette in cima a una pila di aperture
+static void apri(apertura* pila,int* n,const char* testo,const char* chiusura,int riga,int colonna){
+	if (*n<MAX_APERTE){
+		pila[*n].testo=testo;
+		pila[*n].chiusura=chiusura;
+		pila[*n].riga=riga;
+		pila[*n].colonna=colonna;
+	}
+	(*n)++;
+}
+
+// una parentesi di chiusura: senza aperture non cambia niente (e il fine riga non resta sospeso),
+// altrimenti toglie la cima; se la cima e' di un altro tipo la ricorda per la nota
+static void chiudiParentesi(scannerStatus* s,char c){
+	if (s->nPar==0) return;
+	s->nPar--;
+	if (s->nPar>=MAX_APERTE) return;
+	apertura* a=&s->par[s->nPar];
+	if (a->chiusura[0]!=c){
+		s->chiusaMale=1;
+		s->aperta=*a;
+		s->chiusaDa=c;
+	}
+}
+
 void tokenize(scannerStatus* s){
 	int i,l,tokl;
 	int tokenCode;
@@ -227,6 +335,7 @@ void tokenize(scannerStatus* s){
 		s->tokenCode=-1;
 		return;
 	} 
+	s->inizio=(int)(line+i-s->base);   // posizione del token (vedi D2)
 	// potrebbe esserci un commento lungo 
 	if (nextch=='/' && line[i+1]=='*') {
 		const char* p=strstr(line+i,"*/");
@@ -274,8 +383,10 @@ void tokenize(scannerStatus* s){
 		    return;				    
 		} else {
 			tokenCode=getTokenCodeFromString(token);
-			if (nextch=='(' || nextch=='[' || nextch=='{') s->nPar++;
-			if (nextch==')' || nextch==']' || nextch=='}') s->nPar--;
+			if (nextch=='(') apri(s->par,&s->nPar,"(",")",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch=='[') apri(s->par,&s->nPar,"[","]",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch=='{') apri(s->par,&s->nPar,"{","}",s->lineNo,colonnaDi(s->base,s->inizio));
+			if (nextch==')' || nextch==']' || nextch=='}') chiudiParentesi(s,nextch);
 		}
 		nextch=line[++i];
 	} else if (nextch=='"' || nextch=='\'') { // è una stringa
@@ -289,9 +400,25 @@ void tokenize(scannerStatus* s){
 			nextch=line[++i];
 		} else {
 			// ERR: stringa non terminata correttamente sulla stessa linea
-			diag("stringa non terminata\n");
+			diagScanner(s,"unterminated string");
 		}
 		tokenCode=TOK_STR_CONST;
+	} else if (nextch=='#') { // costante data: #...#, il token e' il letterale intero
+		token[tokl++]=nextch;   // '#'
+		nextch=line[++i];
+		while (i<l && nextch!='\n' && nextch!='\r'){
+			token[tokl++]=nextch;
+			if (nextch=='#'){   // '#' di chiusura: lo consuma e si ferma
+				nextch=line[++i];
+				break;
+			}
+			nextch=line[++i];
+		}
+		token[tokl]='\0';
+		tokenCode=TOK_DATE_CONST;
+		// dopo il letterale serve un separatore; la fine della riga e' valida
+		if (nextch!='\0' && nextch!='\n' && nextch!='\r' && strchr(separators,nextch)==NULL)
+			diagScanner(s,"malformed date literal");
 	} else if (strchr(numberchars,nextch)!=NULL) { // è un numero			
 		while (strchr(numberchars,nextch)!=NULL || nextch=='_'){ // legge tutte le cifre che seguono, si possono usare i _ per separare le cifre
 			if (nextch!='_') token[tokl++]=nextch; // se non è un _ lo mette nel testo del numero
@@ -311,7 +438,7 @@ void tokenize(scannerStatus* s){
 		// qui bisogna controllare che nextchar sia un separatore
 		// ERR: il numero non è terminato in un separatore
 		if (strchr(separators,nextch)==NULL)
-			diag("numero terminato male\n");
+			diagScanner(s,"malformed number");
 			//  
 		token[tokl]='\0';
 	} else {
@@ -360,6 +487,34 @@ typedef struct scope {
 	char** nomi;        // nomi del frame, in ordine di posizione (copie, liberate alla chiusura); per una classe i membri
 	int nu,capu;
 	char** usati;       // solo classe: nomi non locali usati nei metodi, in ordine di primo uso (candidati al blocco)
+	int nr,capr;
+	char** rif;         // solo funzione: i parametri per referenza (letti e scritti con *_REF_LOCAL)
+	// scope di blocco (change scope-di-blocco): i blocchi aperti di un corpo o del modulo (rami di
+	// if e switch, corpi dei cicli, di try, catch e finally). Le loro var hanno nel frame un nome
+	// nascosto "x.<n>" (gia' in nomi, con la sua posizione); qui la corrispondenza dal nome scritto
+	int nb,capb;
+	int* blocchi;       // per ogni blocco aperto, dal piu' esterno, l'indice in vis/nas della sua prima var
+	int nv,capv,capn;
+	char** vis;         // le var dei blocchi aperti, nell'ordine del testo: il nome scritto ...
+	char** nas;         // ... e il nome nascosto
+	// costanti (change variabili-const): i nomi dichiarati con const (per una var di blocco il nome
+	// nascosto); solo modulo: i nomi presi con from, che potrebbero essere costanti nel modulo
+	// d'origine e quindi si assegnano sempre per nome (STORE), dove l'interprete li controlla
+	int nc,capc;
+	char** cost;
+	int ne,cape;
+	char** est;
+	// inherited (change chiamata-ereditata): classe -> il suo nome e se ha basi; funzione -> il nome
+	// del metodo e se e' l'inizializzatore di un attributo (campi.init, non un metodo per chi scrive)
+	char* nome;
+	int haBasi;
+	int inizializzatore;
+	// solo classe (change chiamata-base-qualificata): le basi come sono scritte, in ordine
+	int nbasi,capbasi;
+	char** basi;
+	// solo classe (change classi-generiche): i parametri di tipo; nei metodi si leggono con LOAD_PARTIPO
+	int npt,cappt;
+	char** partipo;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -371,6 +526,9 @@ typedef struct classeSospesa {
 	char** nomi;
 } classeSospesa;
 
+// profondita' massima della copia della pila del parser (lemon ne usa al piu' YYSTACKDEPTH)
+#define MAX_PILA 256
+
 typedef struct parserState {
 	int labelCnt;
 	int errors;
@@ -380,6 +538,74 @@ typedef struct parserState {
 	classeSospesa* classi; // le classi chiuse, nell'ordine del sorgente (posizioni crescenti)
 	int nClassi,capClassi;
 	int inWithTipo;     // >0 dentro il predicato with di un tipo: li' this e' il valore controllato
+	// posizioni per le diagnostiche (vedi D2), copiate da parse() prima di ogni Parse()
+	scannerStatus* sc;  // lo scanner: pile delle parentesi e dei blocchi per le note
+	char rigaTesto[2000]; // il testo della riga corrente (lineNo)
+	int tokRiga,tokByte; // il token che il parser sta per ricevere
+	int prec1,prec2;    // i codici dei due token precedenti (prec1 l'ultimo), 0 se non ci sono
+	char precTesto[64]; // il testo del token precedente
+	int dataRiga,dataColonna,dataByte; // l'ultimo DATE_CONST: le sue diagnostiche arrivano alla riduzione
+	int thisRiga,thisColonna,thisByte; // l'ultimo THIS, idem
+	int inhRiga,inhColonna,inhByte;    // l'ultimo INHERITED, idem
+	// change chiamata-base-qualificata: il testo dell'ultimo dottedid (a.b.c), per le basi di una
+	// classe, e la catena di nomi dell'ultimo ref (X, m.A) con l'intervallo emesso
+	char catena[256];
+	char refTesto[256];
+	int refInizio,refFine;             // refFine -1: nessuna catena (o interrotta)
+	int refLocale;                     // il primo nome e' locale nel metodo
+	int refNu;                         // nomi usati della classe prima della catena
+	int constRiga,constColonna,constByte; // l'ultimo CONST
+	int inConst;        // si sta leggendo la lista di una dichiarazione const
+	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
+	int nToken;         // token passati a lemon finora (passaToken)
+	int intRiga,intColonna,intByte; // l'ultimo INT_CONST letto
+	// il letterale 9223372036854775808 e' ammesso solo dopo il meno unario (interi-senza-trabocco):
+	// resta in sospeso dall'azione di fact ::= INT_CONST finche' MINUS fact non lo riscrive
+	int intMinPendente,intMinToken,intMinInizio,intMinFine,intMinRiga,intMinColonna,intMinByte;
+	int idRiga,idColonna,idByte; // l'ultimo ID: il nome di un parametro, diagnosticato alla riduzione
+	int idPrecRiga,idPrecColonna,idPrecByte; // l'ID prima di quello (vedi ultimoId)
+	int varRiga,varColonna,varByte; // il nome di una var con inizializzazione (vedi varInitApri)
+	int nNascosti;      // i nomi nascosti "x.<n>" delle var di blocco gia' dati nel sorgente
+	char parVA[64],parVD[64]; // i variadici '...' e '*' gia' visti nella lista di parametri corrente ("" = nessuno)
+	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
+	int inizioTok;      // il prossimo token e' il primo di un'istruzione
+	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
+	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
+	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
+	int contrRiga,contrColonna,contrByte; // l'ultimo PRE/POST, per la riga del post spostato
+	int oldRiga,oldColonna,oldByte; // l'ultimo OLD: la diagnostica arriva alla riduzione
+	// la pila delle cornici dei contratti (change blocco-begin): il corpo di una func/proc/metodo e
+	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
+	// old), i propri intervalli e old dall'indice base in poi, e per un blocco un numero proprio
+	// che rende unici i suoi old (old.x.<n>)
+	struct cornice {int inizio,baseInt,baseOld,blocco,id;}* cornici;
+	int nCornici,capCornici;
+	int inPost;         // si sta leggendo l'espressione di un post
+	int inizioPost;     // posizione del buffer all'inizio del post corrente
+	int* intervalli;    // coppie [inizio,fine) dei post (tipo 0) e dei salvataggi di old (tipo 1): terne
+	int nInt,capInt;
+	char** oldNomi;     // i nomi nascosti "old.x" gia' salvati nel corpo corrente
+	int nOld,capOld;
+	// eccezioni: la pila dei try aperti (etichette, catch, posizione del try per la diagnostica)
+	struct bloccoTry {int lc,lf,ln,nCatch,finally,riga,colonna,byte;}* tries;
+	int nTry,capTry;
+	int inCatch;        // profondita' dei catch che si stanno leggendo (raise senza valore)
+	int tryRiga,tryColonna,tryByte;     // l'ultimo TRY
+	int raiseRiga,raiseColonna,raiseByte; // l'ultimo RAISE
+	// inizializzatori degli attributi di una classe (vedi la change inizializzatori-attributi)
+	int initAttivo;     // si sta leggendo l'espressione di un inizializzatore in un corpo di classe
+	int initInizio;     // posizione del buffer all'inizio del suo intervallo
+	int* initInt;       // coppie [inizio,fine) degli intervalli della classe corrente, nell'ordine del testo
+	int nInitInt,capInitInt;
+	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
+	int pila[MAX_PILA];
+	int nPila;
+	// i parametri di tipo appena letti ("T:k", k vincoli), per classeApri (change classi-generiche)
+	char** parTipo;
+	int nParTipo,capParTipo;
+	int parTipoFunz;                       // parTipo e' di una func/proc generica in attesa di funcname/procname
+	char** catSalv;     // catene salvate da catenaSalva
+	int nCatSalv,capCatSalv;
 } parserState;
 
 void initParserState(parserState* s){
@@ -393,6 +619,50 @@ void initParserState(parserState* s){
 	s->nClassi=0;
 	s->capClassi=0;
 	s->inWithTipo=0;
+	s->initAttivo=0;
+	s->initInizio=0;
+	s->initInt=NULL;
+	s->nInitInt=0;
+	s->capInitInt=0;
+	s->sc=NULL;
+	s->rigaTesto[0]='\0';
+	s->tokRiga=0;
+	s->tokByte=0;
+	s->prec1=0;
+	s->prec2=0;
+	s->precTesto[0]='\0';
+	s->dataRiga=s->dataColonna=s->dataByte=0;
+	s->thisRiga=s->thisColonna=s->thisByte=0;
+	s->inhRiga=s->inhColonna=s->inhByte=0;
+	s->catena[0]=0;s->refTesto[0]=0;s->refInizio=0;s->refFine=-1;s->refLocale=0;s->refNu=0;
+	s->constRiga=s->constColonna=s->constByte=0;
+	s->inConst=0;
+	s->nToken=0;
+	s->intRiga=s->intColonna=s->intByte=0;
+	s->intMinPendente=0;
+	s->fineThismodule=-1;
+	s->idRiga=s->idColonna=s->idByte=0;
+	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
+	s->varRiga=s->varColonna=s->varByte=0;
+	s->nNascosti=0;
+	s->parVA[0]=s->parVD[0]='\0';
+	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;
+	s->contrRiga=s->contrColonna=s->contrByte=0;
+	s->oldRiga=s->oldColonna=s->oldByte=0;
+	s->cornici=NULL;s->nCornici=0;s->capCornici=0;s->inPost=0;s->inizioPost=0;
+	s->intervalli=NULL;s->nInt=0;s->capInt=0;
+	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
+	s->tries=NULL;s->nTry=0;s->capTry=0;s->inCatch=0;
+	s->tryRiga=s->tryColonna=s->tryByte=0;
+	s->raiseRiga=s->raiseColonna=s->raiseByte=0;
+	s->nPila=0;
+	s->parTipo=NULL;s->nParTipo=0;s->capParTipo=0;
+	s->catSalv=NULL;s->nCatSalv=0;s->capCatSalv=0;
+}
+
+// riga con il segno per una diagnostica emessa alla riduzione: solo se il punto e' sulla riga corrente
+static void mostraSeCorrente(parserState* s,int riga,int byte){
+	if (riga==s->lineNo) mostraRiga(riga,s->rigaTesto,byte);
 }
 
 // aggiunge una copia del nome in coda a un elenco di nomi, se non c'e' gia'
@@ -417,6 +687,14 @@ void scopeApri(parserState* s,int funzione){
 	sc->funzione=funzione;
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
 	sc->nu=0;sc->capu=0;sc->usati=NULL;
+	sc->nr=0;sc->capr=0;sc->rif=NULL;
+	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
+	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
+	sc->nc=0;sc->capc=0;sc->cost=NULL;
+	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
+	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
+	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
+	sc->ne=0;sc->cape=0;sc->est=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -427,9 +705,38 @@ void scopeChiudi(parserState* s){
 	free(sc->nomi);
 	for(int i=0;i<sc->nu;i++) free(sc->usati[i]);
 	free(sc->usati);
+	for(int i=0;i<sc->nr;i++) free(sc->rif[i]);
+	free(sc->rif);
+	for(int i=0;i<sc->nv;i++) {free(sc->vis[i]);free(sc->nas[i]);}
+	free(sc->vis);
+	free(sc->nas);
+	free(sc->blocchi);
+	for(int i=0;i<sc->nc;i++) free(sc->cost[i]);
+	free(sc->cost);
+	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
+	free(sc->est);
+	free(sc->nome);
+	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
+	free(sc->basi);
+	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
+	free(sc->partipo);
+}
+
+// il nome della classe o del metodo dello scope corrente (per inherited)
+void scopeNome(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	free(sc->nome);
+	sc->nome=strdup(nome);
+}
+
+// classinherit: la classe corrente ha n basi
+void scopeBasi(parserState* s,int n){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) s->scopi[s->nScopi-1].haBasi=n>0;
 }
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
+void parTipoSvuota(parserState* s);
 void scopeLibera(parserState* s){
 	while (s->nScopi>0) scopeChiudi(s);
 	free(s->scopi);
@@ -441,6 +748,15 @@ void scopeLibera(parserState* s){
 	}
 	free(s->classi);
 	s->classi=NULL;
+	parTipoSvuota(s);
+	s->parTipoFunz=0;
+	free(s->parTipo);
+	s->parTipo=NULL;
+	s->capParTipo=0;
+	while (s->nCatSalv>0) free(s->catSalv[--s->nCatSalv]);
+	free(s->catSalv);
+	s->catSalv=NULL;
+	s->capCatSalv=0;
 	s->nClassi=0;
 	s->capClassi=0;
 }
@@ -473,11 +789,141 @@ int scopePosizioneModulo(parserState* s,const char* nome){
 // (a runtime una seconda dichiarazione e' un errore, un import ripetuto non aggiunge nulla)
 // Nello scope di una classe registra i membri (servono a escluderli dai nomi bloccati), ma senza
 // posizioni: scopePosizione continua a dare -1 per la classe.
+static void controllaNonParTipo(parserState* s,const char* nome);
 void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
+	controllaNonParTipo(s,nome);
 	scope* sc=&s->scopi[s->nScopi-1];
 	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
 }
+
+// un parametro per referenza (T@ x): dichiarato come gli altri e ricordato, perche' le letture e
+// le scritture di x passino dalla referenza (LOAD_REF_LOCAL/STORE_REF_LOCAL)
+void scopeDichiaraRif(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
+	elencoAggiungi(&sc->rif,&sc->nr,&sc->capr,nome);
+}
+
+// il nome e' un parametro per referenza del corpo in cima
+static int scopeERif(parserState* s,const char* nome){
+	if (s->nScopi==0) return 0;
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<sc->nr;i++) if (strcmp(sc->rif[i],nome)==0) return 1;
+	return 0;
+}
+
+// --- scope di blocco (change scope-di-blocco)
+//
+// Un blocco esiste solo qui: una var dichiarata in un blocco riceve il nome nascosto "x.<n>" (il
+// punto: il sorgente non lo puo' scrivere), che entra nel frame (o nel modulo) come le altre var, con
+// la sua posizione; finche' il blocco e' aperto ogni uso di x si compila con quel nome. Chiuso il
+// blocco, x torna libero. A runtime nessun costo: gli accessi sono gli stessi LOAD_LOCAL/STORE_LOCAL.
+
+// lo scope dei blocchi: il corpo o il modulo in cima (un corpo di classe non ha blocchi)
+static scope* scopeBlocchi(parserState* s){
+	if (s->nScopi==0) return NULL;
+	scope* sc=&s->scopi[s->nScopi-1];
+	return sc->funzione==SCOPE_CLASSE?NULL:sc;
+}
+
+// apre un blocco: nell'azione della testa (if_expr, while_expr, for_head, ...)
+void bloccoApri(parserState* s){
+	scope* sc=scopeBlocchi(s);
+	if (!sc) return;
+	if (sc->nb==sc->capb){
+		sc->capb=sc->capb?sc->capb*2:8;
+		sc->blocchi=realloc(sc->blocchi,sc->capb*sizeof(int));
+	}
+	sc->blocchi[sc->nb++]=sc->nv;
+}
+
+// chiude il blocco piu' interno: le sue var non si risolvono piu' (restano nel frame con il nome
+// nascosto); senza blocchi aperti (dopo un errore di sintassi) non fa nulla
+void bloccoChiudi(parserState* s){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return;
+	int da=sc->blocchi[--sc->nb];
+	for(int i=da;i<sc->nv;i++) {free(sc->vis[i]);free(sc->nas[i]);}
+	sc->nv=da;
+}
+
+// il nome con cui si compila un nome scritto: quello nascosto se e' una var di un blocco aperto
+// (dal piu' interno), altrimenti lo stesso
+const char* nomeRisolto(parserState* s,const char* nome){
+	scope* sc=scopeBlocchi(s);
+	if (!sc) return nome;
+	for(int i=sc->nv-1;i>=0;i--) if (strcmp(sc->vis[i],nome)==0) return sc->nas[i];
+	return nome;
+}
+
+// come nomeRisolto per un nome allocato che viaggia in un nonterminale (variabile di un for):
+// se cambia, lo libera e ne ritorna una copia del nome nascosto
+char* nomeRisoltoCopia(parserState* s,char* nome){
+	const char* r=nomeRisolto(s,nome);
+	if (r==nome) return nome;
+	char* c=malloc(strlen(r)+1);
+	strcpy(c,r);
+	free(nome);
+	return c;
+}
+
+// la posizione del nome appena letto: se il token che il parser sta per ricevere (con cui arriva la
+// riduzione) e' a sua volta un ID, il nome e' quello prima
+static void ultimoId(parserState* s,int* riga,int* colonna,int* byte){
+	if (s->idRiga==s->tokRiga && s->idByte==s->tokByte) {*riga=s->idPrecRiga;*colonna=s->idPrecColonna;*byte=s->idPrecByte;}
+	else {*riga=s->idRiga;*colonna=s->idColonna;*byte=s->idByte;}
+}
+
+// riserva una variabile del blocco aperto piu' interno: controlla che il nome non sia gia'
+// dichiarato nel blocco o fuori (blocchi esterni, corpo, parametri, modulo: niente shadowing), crea
+// il nome nascosto e lo dichiara nello scope (ne fissa la posizione), ma non lo rende visibile:
+// lo fa bloccoAttiva. Ritorna il nome nascosto, da liberare; NULL se non c'e' un blocco aperto
+static char* variabileRiserva(parserState* s,const char* nome,int riga,int colonna,int byte){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return NULL;
+	int inizio=sc->blocchi[sc->nb-1];
+	const char* dove=NULL;
+	for(int i=sc->nv-1;i>=0 && !dove;i--)
+		if (strcmp(sc->vis[i],nome)==0) dove=i>=inizio?"in this block":"outside this block";
+	if (!dove && scopeCerca(sc,nome)>=0) dove="outside this block";
+	if (!dove) controllaNonParTipo(s,nome);
+	if (dove) {
+		diagPos(riga,colonna,"name '%s' is already declared %s\n",nome,dove);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
+	char* nascosto=malloc(strlen(nome)+16);
+	sprintf(nascosto,"%s.%d",nome,++s->nNascosti);
+	scopeDichiara(s,nascosto);
+	return nascosto;
+}
+
+// rende visibile nel blocco aperto piu' interno la variabile nome, gia' riservata come nascosto
+static void bloccoAttiva(parserState* s,const char* nome,const char* nascosto){
+	scope* sc=scopeBlocchi(s);
+	if (!sc || sc->nb==0) return;
+	if (sc->nv==sc->capv){
+		sc->capv=sc->capv?sc->capv*2:8;
+		sc->vis=realloc(sc->vis,sc->capv*sizeof(char*));
+		sc->nas=realloc(sc->nas,sc->capv*sizeof(char*));
+	}
+	sc->vis[sc->nv]=malloc(strlen(nome)+1);
+	strcpy(sc->vis[sc->nv],nome);
+	sc->nas[sc->nv]=malloc(strlen(nascosto)+1);
+	strcpy(sc->nas[sc->nv],nascosto);
+	sc->nv++;
+}
+
+// una var (o la variabile di un catch) in un blocco aperto: riservata e subito visibile; ritorna il
+// nome nascosto, da liberare; NULL se non c'e' un blocco aperto
+static char* variabileDiBlocco(parserState* s,const char* nome,int riga,int colonna,int byte){
+	char* nascosto=variabileRiserva(s,nome,riga,colonna,byte);
+	if (nascosto) bloccoAttiva(s,nome,nascosto);
+	return nascosto;
+}
+
 
 // il codice e' nel corpo di un metodo: in cima uno scope di funzione con sotto quello di una classe
 int scopeInMetodo(parserState* s){
@@ -493,7 +939,23 @@ typedef struct forloop {
 	int start;          // label del test
 	int last;           // label di uscita
 	char* name;         // variabile di ciclo, liberata alla fine del for
+	int testa;          // la variabile e' dichiarata nella testa: c'e' un blocco di testa da chiudere
 } forloop;
+
+// una variabile nella testa di un ciclo (change variabile-nella-testa): il nome scritto e, se e'
+// dichiarata con il tipo, il nome nascosto riservato (NULL senza tipo); la posizione del nome
+typedef struct varTesta {
+	char* vis;
+	char* nas;
+	int riga,colonna,byte;
+} varTesta;
+
+// l'inizio di una comprehension (lsq/lbr): posizione nel buffer e, in un metodo, quanti nomi usati
+// aveva la classe (-1 fuori dai metodi), per togliere quelli della variabile dichiarata nella testa
+typedef struct marcaCompr {
+	int pos;
+	int nu;
+} marcaCompr;
 
 typedef struct foreachloop {
 	int start;          // label del test
@@ -502,11 +964,242 @@ typedef struct foreachloop {
 	char* key;          // variabile della chiave, NULL se assente
 	int mark;           // comprehension: posizione nel buffer della fine dell'espressione
 	int n;              // numero di collezioni: 1, o 2 per la visita parallela (dict comprehension)
+	int testa;          // almeno una variabile e' dichiarata nella testa
+	char* vis[2];       // variabili dichiarate: nome scritto e nome nascosto (NULL se senza tipo),
+	char* nas[2];       // liberati da foreachFine
 } foreachloop;
+
+// un quantificatore all/exists (change quantificatori): su una collezione usa il ciclo del for each
+// (f), su un intervallo quello del for (nome, lt, lfine)
+typedef struct quantif {
+	int esiste;         // 1 exists, 0 all
+	int intervallo;     // 1 intervallo di interi, 0 collezione
+	foreachloop f;
+	char* nome;         // intervallo: la variabile (nome nascosto), liberata alla fine
+	int lt,lfine;       // intervallo: label del test e di fine
+} quantif;
+
+// la testa di un quantificatore su un intervallo, prima degli estremi
+typedef struct quantDa {
+	int esiste;
+	varTesta v;
+} quantDa;
 		
 #include "cli.c"
 #include "pcodes.c"
 #include "emit.c"
+
+// --- costanti (change variabili-const)
+//
+// const T x := e emette VAR_STORE x (o BLOCK_VAR_STORE x.<n>) seguito da CONST x, e ricorda x come
+// costante nello scope. Ogni assegnazione che si compilerebbe per posizione (STORE_LOCAL,
+// STORE_MODULE, STORE_REF_LOCAL) a una costante e' un errore qui: cosi' a runtime le scritture per
+// posizione non toccano mai una costante e non devono controllarla. Il resto (accessi qualificati,
+// nomi per nome) lo controlla l'interprete.
+
+static int elencoHa(char** v,int n,const char* nome){
+	for(int i=0;i<n;i++) if (strcmp(v[i],nome)==0) return 1;
+	return 0;
+}
+
+// CONST: la lista che segue e' costante; in un corpo di classe e' un errore (campi const: non ancora)
+void constApri(parserState* s){
+	s->inConst=1;
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) {
+		diagPos(s->constRiga,s->constColonna,"const is not allowed in a class body\n");
+		mostraSeCorrente(s,s->constRiga,s->constByte);
+		s->errors++;
+	}
+}
+void constChiudi(parserState* s){s->inConst=0;}
+
+// il nome (gia' dichiarato nello scope in cima, eventualmente nascosto) e' una costante
+static void costanteDichiara(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,nome);
+	emit_s(P_CONST,nome);
+}
+
+// un nome preso con from (nello scope del modulo)
+void scopeDichiaraEsterno(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->est,&sc->ne,&sc->cape,nome);
+}
+
+// lo scope in cui un'assegnazione al nome scritto si compilerebbe per posizione (le stesse
+// condizioni di emitAccessoNome), NULL se si compilerebbe per nome; *ris = il nome risolto
+// un nome dichiarato da func, proc, class, type, enum o import e' costante (change
+// nomi-dichiarati-costanti): entra nella lista delle costanti dello scope in cima, senza p-code
+// (il pcode della dichiarazione lo marca da se' a runtime). In una classe: i metodi e gli enum.
+void nomeCostante(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,nome);
+}
+
+// --- classi generiche (change classi-generiche)
+//
+// I parametri di tipo letti da generic_par ("T:k", k = numero di vincoli, gia' emessi) aspettano qui
+// l'azione di classname; func e proc generiche li scartano (restano un COMMENT).
+void parTipoAggiungi(parserState* s,const char* nome,int vincoli){
+	if (s->nParTipo==s->capParTipo){
+		s->capParTipo=s->capParTipo?s->capParTipo*2:4;
+		s->parTipo=realloc(s->parTipo,s->capParTipo*sizeof(char*));
+	}
+	char* t=malloc(strlen(nome)+16);
+	sprintf(t,"%s:%d",nome,vincoli);
+	s->parTipo[s->nParTipo++]=t;
+}
+
+void parTipoSvuota(parserState* s){
+	for(int i=0;i<s->nParTipo;i++) free(s->parTipo[i]);
+	s->nParTipo=0;
+}
+
+// --- funzioni generiche (change funzioni-generiche, D1/D4)
+//
+// generic di una func/proc: al modulo o in una classe (metodo generico, change metodi-generici)
+// emette GENERIC_FUNC "T:k U:j" e lascia i parametri a funcname/procname (parTipoFunzione)
+void genericoFunzione(parserState* s){
+	int modulo=s->nScopi==1 && s->scopi[0].funzione==SCOPE_MODULO;
+	int classe=s->nScopi==2 && s->scopi[1].funzione==SCOPE_CLASSE;
+	if (!modulo && !classe) {               // non dovrebbe accadere: le func stanno al modulo o nelle classi
+		emit_s(P_COMMENT,"da fare generics ...");
+		parTipoSvuota(s);
+		return;
+	}
+	int l=1;
+	for(int i=0;i<s->nParTipo;i++) l+=strlen(s->parTipo[i])+1;
+	char* op=malloc(l);
+	op[0]=0;
+	for(int i=0;i<s->nParTipo;i++) {if (i) strcat(op," ");strcat(op,s->parTipo[i]);}
+	emit_s(P_GENERIC_FUNC,op);
+	free(op);
+	s->parTipoFunz=1;                       // il tipo del risultato legge T per nome
+}
+
+// funcname/procname, con lo scope della funzione appena aperto: i parametri di tipo in partipo
+void parTipoFunzione(parserState* s){
+	if (!s->parTipoFunz) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<s->nParTipo;i++) {
+		char* t=s->parTipo[i];
+		*strrchr(t,':')=0;
+		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);
+	}
+	parTipoSvuota(s);
+	s->parTipoFunz=0;
+}
+
+// il nome e' un parametro di tipo della func/proc generica che si sta compilando (firma o corpo)
+static int parametroDiTipoFunz(parserState* s,const char* nome){
+	if (s->parTipoFunz) {
+		size_t n=strlen(nome);
+		for(int i=0;i<s->nParTipo;i++)
+			if (strncmp(s->parTipo[i],nome,n)==0 && s->parTipo[i][n]==':') return 1;
+		return 0;
+	}
+	if (s->nScopi<2) return 0;
+	scope* sc=&s->scopi[s->nScopi-1];
+	return sc->funzione==SCOPE_FUNZIONE && elencoHa(sc->partipo,sc->npt,nome);
+}
+
+// un nome dichiarato nella funzione (var, parametro, variabile di ciclo) non puo' essere un
+// parametro di tipo
+static void controllaNonParTipo(parserState* s,const char* nome){
+	if (s->parTipoFunz || !parametroDiTipoFunz(s,nome)) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"'%s' is a type parameter and cannot be declared\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// classname: CLASS nome, o GENERIC_CLASS "nome T:k U:j" con i parametri di tipo, che nello scope
+// della classe sono membri costanti e parametri (LOAD_PARTIPO nei metodi)
+void classeApri(parserState* s,const char* nome){
+	if (s->nParTipo==0) emit_s(P_CLASS,nome);
+	else {
+		int l=strlen(nome)+1;
+		for(int i=0;i<s->nParTipo;i++) l+=strlen(s->parTipo[i])+1;
+		char* op=malloc(l);
+		strcpy(op,nome);
+		for(int i=0;i<s->nParTipo;i++) {strcat(op," ");strcat(op,s->parTipo[i]);}
+		emit_s(P_GENERIC_CLASS,op);
+		free(op);
+	}
+	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
+	scopeApri(s,SCOPE_CLASSE);
+	scopeNome(s,nome);
+	scope* sc=&s->scopi[s->nScopi-1];
+	for(int i=0;i<s->nParTipo;i++) {
+		char* t=s->parTipo[i];
+		*strrchr(t,':')=0;                  // solo il nome
+		scopeDichiara(s,t);
+		nomeCostante(s,t);
+		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);
+	}
+	parTipoSvuota(s);
+}
+
+// il nome e' un parametro di tipo della classe che contiene il metodo in cima
+static int parametroDiTipo(parserState* s,const char* nome){
+	if (!scopeInMetodo(s)) return 0;
+	scope* cl=&s->scopi[s->nScopi-2];
+	return elencoHa(cl->partipo,cl->npt,nome);
+}
+
+static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris){
+	nome=nomeRisolto(s,nome);
+	*ris=nome;
+	if (scopePosizione(s,nome)>=0) return &s->scopi[s->nScopi-1];
+	if (scopePosizioneModulo(s,nome)>=0) return &s->scopi[0];
+	return NULL;
+}
+
+// il nome scritto, assegnato qui, e' una costante visibile al compilatore? Se si', errore alla
+// posizione data. perRif: passato come @nome
+static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
+	const char* r;
+	scope* sc=scopeDellAccesso(s,nome,&r);
+	int parTipo=sc==NULL && parametroDiTipoFunz(s,nome);  // T di una func, U di un metodo: costanti
+	// in un metodo, un nome non locale che e' un metodo o un enum della classe che lo contiene
+	if (!sc && scopeInMetodo(s)) sc=&s->scopi[s->nScopi-2];
+	if (!parTipo && (!sc || !elencoHa(sc->cost,sc->nc,r))) return;
+	if (perRif) diagPos(riga,colonna,"'%s' is a constant and cannot be passed by reference\n",nome);
+	else diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// come sopra, alla posizione dell'ultimo ID letto (azioni ridotte subito dopo il nome)
+void controllaAssegnabileId(parserState* s,const char* nome,int perRif){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	controllaAssegnabile(s,nome,perRif,riga,colonna,byte);
+}
+
+// le variabili di un for each o di una comprehension (ridotte a IN: l'ultimo ID e' l'ultima variabile)
+void controllaForeach(parserState* s,const char* nome,const char* chiave){
+	controllaAssegnabileId(s,nome,0);
+	if (chiave) controllaAssegnabileId(s,chiave,0);
+}
+
+// thismodule.k := ... (o this.k fuori dalle classi): il ref appena compilato e' solo THISMODULE
+// (nessun p-code dopo) e k e' una costante del modulo
+void controllaStoreX(parserState* s,const char* nome){
+	if (s->fineThismodule!=emit_pos() || s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	scope* m=&s->scopi[0];
+	if (!elencoHa(m->cost,m->nc,nome)) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
 
 // fine del corpo di una classe (lo scope della classe e' in cima): mette tra le classi in sospeso i
 // nomi usati nei metodi che non sono membri della classe (anche se dichiarati dopo il metodo),
@@ -528,6 +1221,101 @@ void scopeChiudiClasse(parserState* s){
 	}
 	emit(P_ENDCLASS);
 	scopeChiudi(s);
+}
+
+// --- inizializzatori degli attributi (vedi la change inizializzatori-attributi, D1)
+//
+// In un corpo di classe "var T x := e" emette nel corpo "VAR x" (lo slot della classe vale nil) e
+// un intervallo "LINE <riga>  <e>  STORE x  POP" che alla chiusura della classe va nel metodo
+// nascosto "PROC campi.init ENDPARM ... ENDPROC", eseguito per ogni istanza prima di Init.
+// L'espressione si compila in uno scope di funzione sopra quello della classe, cioe' come il corpo
+// di un metodo: this e' THIS, i nomi del modulo finiscono in CLASSUSE. Fuori dalle classi non
+// cambia niente (VAR_STORE).
+
+// var x senza inizializzazione (var_list): VAR, o BLOCK_VAR con il nome nascosto in un blocco
+void varSenzaValore(parserState* s,const char* nome){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	if (s->inConst) {
+		diagPos(riga,colonna,"constant '%s' needs a value\n",nome);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
+	char* nascosto=variabileDiBlocco(s,nome,riga,colonna,byte);
+	if (nascosto) {
+		emit_s(P_BLOCK_VAR,nascosto);
+		free(nascosto);
+		return;
+	}
+	emit_s(P_VAR,nome);
+	scopeDichiara(s,nome);
+}
+
+// ASSIGN di un var_list: in una classe apre l'intervallo
+void varInitApri(parserState* s){
+	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	s->initAttivo=1;
+	s->initInizio=emit_pos();
+	emit_line(s->lineNo,s->rigaTesto);
+	scopeApri(s,SCOPE_FUNZIONE);
+	s->scopi[s->nScopi-1].inizializzatore=1;
+}
+
+// fine dell'inizializzatore di nome
+void varInitChiudi(parserState* s,const char* nome){
+	if (!s->initAttivo) {
+		// il nome si dichiara dopo l'inizializzatore (var x := x legge la x di fuori)
+		char* nascosto=variabileDiBlocco(s,nome,s->varRiga,s->varColonna,s->varByte);
+		if (nascosto) {
+			emit_s(P_BLOCK_VAR_STORE,nascosto);
+			if (s->inConst) costanteDichiara(s,nascosto);
+			free(nascosto);
+			return;
+		}
+		emit_s(P_VAR_STORE,nome);
+		scopeDichiara(s,nome);
+		if (s->inConst) costanteDichiara(s,nome);
+		return;
+	}
+	s->initAttivo=0;
+	scopeChiudi(s);                            // lo scope di funzione dell'espressione
+	emit_s(P_STORE,nome);
+	emit(P_POP);
+	int fine=emit_pos();
+	emit_s(P_VAR,nome);
+	emit_rotate(s->initInizio,fine);           // VAR x davanti all'intervallo
+	int a=s->initInizio+(emit_pos()-fine);
+	if (s->nInitInt+2>s->capInitInt){
+		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
+		s->initInt=realloc(s->initInt,s->capInitInt*sizeof(int));
+	}
+	s->initInt[s->nInitInt++]=a;
+	s->initInt[s->nInitInt++]=emit_pos();
+	scopeDichiara(s,nome);
+}
+
+// fine del corpo della classe, prima di ENDCLASS: gli intervalli vanno in fondo nell'ordine del
+// testo dentro "PROC campi.init ENDPARM ... ENDPROC", e il tutto prima della LINE della riga di
+// end (l'ultima emessa), cosi' gli errori di ENDCLASS citano ancora quella riga
+void campiInitChiudi(parserState* s){
+	if (s->nInitInt==0) return;
+	int linea=emit_ultimaLinea;
+	for(int k=0;k<s->nInitInt;k+=2){
+		int a=s->initInt[k],b=s->initInt[k+1];
+		emit_rotate(a,b);
+		for(int j=k+2;j<s->nInitInt;j++) if (s->initInt[j]>=b) s->initInt[j]-=b-a;
+		if (linea>=b) linea-=b-a;
+	}
+	int inizio=emit_pos();
+	for(int k=0;k<s->nInitInt;k+=2) inizio-=s->initInt[k+1]-s->initInt[k];
+	int testa=emit_pos();
+	emit_s(P_PROC,"campi.init");
+	emit(P_ENDPARM);
+	emit_rotate(inizio,testa);                 // l'intestazione davanti agli intervalli
+	emit(P_ENDPROC);
+	if (linea>=0 && linea<inizio) emit_rotate(linea,inizio); // la LINE di end (e cio' che segue) dopo il metodo
+	s->nInitInt=0;
 }
 
 // fine sorgente, scope del modulo ancora aperto e completo: per ogni classe in sospeso tiene i nomi
@@ -561,9 +1349,11 @@ void inserisciClassUse(parserState* s){
 // due della visita parallela, n==2) e' gia' sullo stack, la trasforma in iteratore, registra le variabili (liberandone i nomi),
 // assegna le due label e apre il ciclo
 void foreachTesta(foreachloop* n,parserState* sState){
+	// le variabili dichiarate nella testa diventano visibili adesso, dopo la collezione
+	for(int i=0;i<2;i++) if (n->testa && n->vis[i]) bloccoAttiva(sState,n->vis[i],n->nas[i]);
 	if (n->n==2) emit_i(P_FOREACH_INIT,2); else emit(P_FOREACH_INIT);
-	emit_s(P_FOREACH_VAR,n->name);
-	if (n->key) emit_s(P_FOREACH_KEY,n->key);
+	emit_s(P_FOREACH_VAR,nomeRisolto(sState,n->name));
+	if (n->key) emit_s(P_FOREACH_KEY,nomeRisolto(sState,n->key));
 	dispose(&n->name);
 	if (n->key) dispose(&n->key);
 	n->start=sState->labelCnt++;
@@ -572,18 +1362,270 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	emit_i(P_FOREACH_NEXT,n->last);
 }
 
+// --- variabili dichiarate nella testa dei cicli (change variabile-nella-testa)
+//
+// "for int i := ...", "for each int v, str k in ...", e le stesse teste nelle comprehension: la
+// variabile e' una variabile di blocco del blocco di testa, che avvolge testa e corpo (for each e
+// comprehension lo aprono sempre, in for_each; for solo con il tipo). La testa la riserva (nome
+// nascosto, posizione) ed emette subito BLOCK_VAR, che consuma il tipo appena emesso; diventa
+// visibile solo dopo la collezione (foreachTesta) o dopo inizio/fine/passo (forVariabile).
+
+// type ID nella testa: riserva il nome ed emette BLOCK_VAR e POP (il tipo e' in cima alla pila)
+varTesta testaVar(parserState* s,char* nome){
+	varTesta v;
+	ultimoId(s,&v.riga,&v.colonna,&v.byte);
+	v.vis=nome;
+	v.nas=variabileRiserva(s,nome,v.riga,v.colonna,v.byte);
+	if (v.nas) emit_s(P_BLOCK_VAR,v.nas);
+	else {                                  // nessuno scope di blocco (non succede): il nome scritto
+		emit_s(P_VAR,nome);
+		v.nas=malloc(strlen(nome)+1);
+		strcpy(v.nas,nome);
+	}
+	emit(P_POP);                            // il tipo: BLOCK_VAR, come VAR, lo lascia sulla pila
+	return v;
+}
+
+// un nome senza tipo nella testa, con la sua posizione (serve all'errore delle forme miste)
+varTesta testaNome(parserState* s,char* nome){
+	varTesta v;
+	ultimoId(s,&v.riga,&v.colonna,&v.byte);
+	v.vis=nome;
+	v.nas=NULL;
+	return v;
+}
+
+// for con il tipo: il blocco di testa e la variabile riservata
+varTesta forTesta(parserState* s,char* nome){
+	bloccoApri(s);
+	return testaVar(s,nome);
+}
+
+// il nome con cui il for usa la variabile (FOR_TO, FOR_NEXT): con il tipo la rende visibile e
+// ritorna il nascosto, senza il nome risolto come prima; il nome scritto e' liberato
+char* forVariabile(parserState* s,varTesta* v){
+	if (!v->nas) return nomeRisoltoCopia(s,v->vis);
+	bloccoAttiva(s,v->vis,v->nas);
+	free(v->vis);
+	return v->nas;
+}
+
+static char* copiaNome(const char* n){
+	char* c=malloc(strlen(n)+1);
+	strcpy(c,n);
+	return c;
+}
+
+// la testa di un for each o di una comprehension con le variabili v e k (k NULL se una sola):
+// dichiarate entrambe, nessuna, o una sola (errore: si prosegue con il tipo dove c'e').
+// mark: la posizione di for_each, dove finisce l'espressione di una comprehension
+void foreachVariabili(parserState* s,foreachloop* n,int mark,int nColl,varTesta* v,varTesta* k){
+	n->mark=mark;
+	n->n=nColl;
+	n->testa=v->nas || (k && k->nas);
+	n->vis[0]=n->vis[1]=n->nas[0]=n->nas[1]=NULL;
+	if (!n->testa) {                        // la forma di sempre
+		controllaForeach(s,v->vis,k?k->vis:NULL);
+		n->name=v->vis;
+		n->key=k?k->vis:NULL;
+		return;
+	}
+	if (k && (!v->nas || !k->nas)) {
+		varTesta* senza=v->nas?k:v;
+		diagPos(senza->riga,senza->colonna,"declare both '%s' and '%s' in the loop head, or neither\n",v->vis,k->vis);
+		mostraSeCorrente(s,senza->riga,senza->byte);
+		s->errors++;
+	}
+	if (k && v->nas && k->nas && strcmp(v->vis,k->vis)==0) {
+		diagPos(k->riga,k->colonna,"name '%s' is already declared in this block\n",k->vis);
+		mostraSeCorrente(s,k->riga,k->byte);
+		s->errors++;
+	}
+	varTesta* var[2]={v,k};
+	char** dest[2]={&n->name,&n->key};
+	for(int i=0;i<2;i++) {
+		if (!var[i]) {*dest[i]=NULL;continue;}
+		if (var[i]->nas) {
+			n->vis[i]=var[i]->vis;
+			n->nas[i]=var[i]->nas;
+			*dest[i]=copiaNome(var[i]->nas);
+		} else *dest[i]=var[i]->vis;    // forma mista: il nome esistente
+	}
+}
+
+// fine di un for each o di una comprehension: chiude il blocco di testa, libera i nomi
+void foreachFine(parserState* s,foreachloop* n){
+	bloccoChiudi(s);
+	for(int i=0;i<2;i++) {
+		if (n->vis[i]) free(n->vis[i]);
+		if (n->nas[i]) free(n->nas[i]);
+		n->vis[i]=n->nas[i]=NULL;
+	}
+}
+
+// --- quantificatori all ed exists (change quantificatori, D2)
+
+void emitLoadNome(parserState* s,const char* nome);
+
+// intervallo: gli estremi (e il passo) sono sulla pila; manca il passo: 1 o -1. Attiva la
+// variabile ed emette FOR_TO/FOR_DOWNTO e il test del for
+void quantIntervallo(parserState* s,quantif* q,quantDa* d,int senzaPasso,int giu){
+	q->esiste=d->esiste;
+	q->intervallo=1;
+	if (senzaPasso) emit_s(P_INT_CONST,giu?"-1":"1");
+	q->nome=forVariabile(s,&d->v);
+	emit_s(giu?P_FOR_DOWNTO:P_FOR_TO,q->nome);
+	q->lt=s->labelCnt++;
+	q->lfine=s->labelCnt++;
+	emit_i(P_LABEL,q->lt);
+	emitLoadNome(s,q->nome);
+	emit_i(P_FOR_TEST,q->lfine);
+}
+
+// dopo il predicato: all esce con FALSE al primo falso, exists con TRUE al primo vero; a fine
+// dominio il contrario. Le uscite tolgono l'iteratore (POP) o fine e passo del for (POP POP)
+void quantFine(parserState* s,quantif* q){
+	int lt=q->intervallo?q->lt:q->f.start;
+	int lfine=q->intervallo?q->lfine:q->f.last;
+	int lsalto=s->labelCnt++;              // all: il predicato e' falso; exists: e' falso, si continua
+	int lesito=s->labelCnt++;
+	int pop=q->intervallo?2:1;
+	emit_i(P_IF_FALSE,lsalto);
+	if (!q->esiste) {                       // vero: si continua
+		if (q->intervallo) emit_s(P_FOR_NEXT,q->nome);
+		emit_i(P_GOTO,lt);
+		emit_i(P_LABEL,lsalto);
+		for(int i=0;i<pop;i++) emit(P_POP);
+		emit(P_FALSE);
+	} else {                                // vero: trovato
+		for(int i=0;i<pop;i++) emit(P_POP);
+		emit(P_TRUE);
+		emit_i(P_GOTO,lesito);
+		emit_i(P_LABEL,lsalto);
+		if (q->intervallo) emit_s(P_FOR_NEXT,q->nome);
+		emit_i(P_GOTO,lt);
+	}
+	if (!q->esiste) emit_i(P_GOTO,lesito);
+	emit_i(P_LABEL,lfine);
+	for(int i=0;i<pop;i++) emit(P_POP);
+	emit(q->esiste?P_FALSE:P_TRUE);
+	emit_i(P_LABEL,lesito);
+	if (q->intervallo) {
+		bloccoChiudi(s);
+		free(q->nome);
+	} else foreachFine(s,&q->f);
+}
+
+// lsq/lbr: l'inizio di una comprehension (o di una costante)
+marcaCompr comprMarca(parserState* s){
+	marcaCompr m;
+	m.pos=emit_pos();
+	m.nu=scopeInMetodo(s)?s->scopi[s->nScopi-2].nu:-1;
+	return m;
+}
+
+// i pcode dell'espressione che accedono a una variabile per nome: il nuovo pcode con il nome
+// nascosto (LOAD_LOCAL/STORE_LOCAL con la posizione, gli altri con il nome), 0 se non si tocca.
+// Un pcode nuovo che porta un nome di variabile va aggiunto qui (vedi AGENTS.md)
+static int pcodeRiscritto(int c){
+	switch (c) {
+		case P_LOAD: case P_LOAD_LOCAL: case P_LOAD_MODULE: return P_LOAD_LOCAL;
+		case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE: return P_STORE_LOCAL;
+		case P_LOADREF: return P_LOADREF;
+		case P_FOREACH_VAR: return P_FOREACH_VAR;
+		case P_FOREACH_KEY: return P_FOREACH_KEY;
+	}
+	return 0;
+}
+
+// riemette la coda del buffer [da, fine) riga per riga, con i nomi vis[i] (NULL: saltato) dei
+// pcode di pcodeRiscritto sostituiti dai nascosti nas[i]
+static void riscriviCoda(parserState* s,int da,char** vis,char** nas,int nv){
+	int n=emit_len-da;
+	if (n<=0) return;
+	char* testo=malloc(n+1);
+	memcpy(testo,emit_buf+da,n);
+	testo[n]=0;
+	emit_tronca(da);
+	for(char* r=testo;*r;) {
+		char* fine=strchr(r,'\n');
+		int lun=fine?(int)(fine-r)+1:(int)strlen(r);
+		int c=(unsigned char)r[0]-31;
+		int nuovo=pcodeRiscritto(c);
+		int fatto=0;
+		if (nuovo) {
+			const char* op=r+1;
+			int lnome=0;
+			while (op[lnome] && op[lnome]!=' ' && op[lnome]!='\n') lnome++;
+			for(int i=0;i<nv && !fatto;i++) {
+				if (!vis[i] || (int)strlen(vis[i])!=lnome || strncmp(op,vis[i],lnome)!=0) continue;
+				int pos=scopePosizione(s,nas[i]);
+				if (nuovo==P_LOAD_LOCAL || nuovo==P_STORE_LOCAL) {
+					if (pos>=0) emit_printf("%c%s %d\n",(char)(nuovo+31),nas[i],pos);
+					else emit_s(nuovo==P_LOAD_LOCAL?P_LOAD:P_STORE,nas[i]);
+				} else emit_s(nuovo,nas[i]);
+				fatto=1;
+			}
+		}
+		if (!fatto) emit_printf("%.*s",lun,r);
+		r+=lun;
+	}
+	free(testo);
+}
+
+// fine di una comprehension: porta l'espressione [S,mark) nel ciclo, in fondo al buffer. Con le
+// variabili dichiarate nella testa l'espressione, compilata prima della testa, le nomina con il
+// nome scritto: la si riemette con il nome nascosto (vedi il design, D3), e in un metodo si tolgono
+// dai nomi usati della classe quelli aggiunti per loro
+void comprSposta(parserState* s,marcaCompr* S,foreachloop* h){
+	emit_rotate(S->pos,h->mark);
+	if (!h->testa) return;
+	riscriviCoda(s,emit_len-(h->mark-S->pos),h->vis,h->nas,2);
+	if (S->nu>=0 && scopeInMetodo(s)) {     // i nomi usati della classe aggiunti dall'espressione
+		scope* cl=&s->scopi[s->nScopi-2];
+		int j=S->nu;
+		for(int i=S->nu;i<cl->nu;i++) {
+			int via=(h->vis[0] && strcmp(cl->usati[i],h->vis[0])==0) || (h->vis[1] && strcmp(cl->usati[i],h->vis[1])==0);
+			if (via) free(cl->usati[i]); else cl->usati[j++]=cl->usati[i];
+		}
+		cl->nu=j;
+	}
+}
+
 // lettura/assegnamento di un nome nudo: LOAD_LOCAL/STORE_LOCAL "<nome> <pos>" se e' gia'
 // dichiarato nel corpo corrente (o nel modulo, al livello del modulo), LOAD_MODULE/STORE_MODULE
 // se il codice e' in una func/proc del modulo e il modulo lo ha gia' dichiarato, altrimenti
 // LOAD/STORE per nome
 void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
+	nome=nomeRisolto(s,nome);               // una var di un blocco aperto: il suo nome nascosto
 	int pcode=pcodeLocale;
+	// T di una func generica (firma o corpo): sempre per nome, lo trova il contesto dei parametri;
+	// U di un metodo generico: LOAD_PARTIPO "U", lessicale (un campo dell'istanza non lo nasconde)
+	if (parametroDiTipoFunz(s,nome)) {
+		int metodo=s->parTipoFunz?s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE:scopeInMetodo(s);
+		emit_s(metodo && pcodeNome==P_LOAD?P_LOAD_PARTIPO:pcodeNome,nome);
+		return;
+	}
 	int pos=scopePosizione(s,nome);
+	if (pos<0 && pcodeNome==P_LOAD && parametroDiTipo(s,nome)){   // T in un metodo: lessicale
+		scope* cl=&s->scopi[s->nScopi-2];
+		char* op=malloc(strlen(cl->nome)+strlen(nome)+2);
+		sprintf(op,"%s %s",cl->nome,nome);
+		emit_s(P_LOAD_PARTIPO,op);
+		free(op);
+		return;
+	}
 	if (pos<0 && scopeInMetodo(s)){        // non locale in un metodo: candidato al blocco nella classe
 		scope* cl=&s->scopi[s->nScopi-2];
 		elencoAggiungi(&cl->usati,&cl->nu,&cl->capu,nome);
 	}
+	if (pos>=0 && scopeERif(s,nome))       // parametro per referenza: si passa dalla referenza
+		pcode=pcodeLocale==P_LOAD_LOCAL?P_LOAD_REF_LOCAL:P_STORE_REF_LOCAL;
 	if (pos<0) {pcode=pcodeModulo;pos=scopePosizioneModulo(s,nome);}
+	// un nome di from si assegna per nome: puo' essere una costante del modulo d'origine
+	if (pos>=0 && pcodeNome==P_STORE && s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO
+	    && elencoHa(s->scopi[0].est,s->scopi[0].ne,nome)
+	    && (pcode==pcodeModulo || s->nScopi==1)) pos=-1;
 	if (pos<0) {emit_s(pcodeNome,nome);return;}
 	char* op=malloc(strlen(nome)+16);       // nome, spazio, posizione
 	sprintf(op,"%s %d",nome,pos);
@@ -610,32 +1652,907 @@ void emitEnum(parserState* s,const char* nome,char* valori){
 	free(op);
 	free(valori);
 	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
+}
+
+// --- letterali interi (change interi-senza-trabocco): devono stare in un int a 64 bit.
+// Il confronto e' sul testo, senza zeri iniziali: 0 dentro, 1 il minimo cambiato di segno, 2 fuori
+#define INT_MASSIMO "9223372036854775807"
+#define INT_MINIMO_ASSOLUTO "9223372036854775808"
+static int letteraleIntero(const char* v){
+	size_t n;
+	int c;
+	while (v[0]=='0' && v[1]!='\0') v++;
+	n=strlen(v);
+	if (n<strlen(INT_MASSIMO)) return 0;
+	if (n>strlen(INT_MASSIMO)) return 2;
+	c=strcmp(v,INT_MASSIMO);
+	if (c<=0) return 0;
+	return strcmp(v,INT_MINIMO_ASSOLUTO)==0?1:2;
+}
+
+static void erroreLetterale(parserState* s,const char* v,int riga,int colonna,int byte){
+	diagPos(riga,colonna,"integer constant out of range: %s\n",v);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+static void intMinFuoriIntervallo(parserState* s){
+	s->intMinPendente=0;
+	erroreLetterale(s,INT_MINIMO_ASSOLUTO,s->intMinRiga,s->intMinColonna,s->intMinByte);
+}
+
+// fact ::= INT_CONST: un letterale oltre il massimo e' un errore, il minimo cambiato di segno
+// resta in sospeso (il p-code si emette comunque, per non sbilanciare la pila del parser)
+void emitIntConst(parserState* s,const char* v){
+	int k=letteraleIntero(v);
+	if (k==2) erroreLetterale(s,v,s->intRiga,s->intColonna,s->intByte);
+	if (k==1) {
+		s->intMinPendente=1;
+		s->intMinToken=s->nToken;
+		s->intMinRiga=s->intRiga;s->intMinColonna=s->intColonna;s->intMinByte=s->intByte;
+		s->intMinInizio=emit_pos();
+	}
+	emit_s(P_INT_CONST,v);
+	if (k==1) s->intMinFine=emit_pos();
+}
+
+// fact ::= MINUS fact: se il fact e' il letterale in sospeso, si riscrive come il minimo
+// (INT_CONST -9223372036854775808, senza UMINUS); altrimenti UMINUS
+void emitMenoUnario(parserState* s){
+	if (s->intMinPendente && s->intMinFine==emit_pos()) {
+		s->intMinPendente=0;
+		emit_tronca(s->intMinInizio);
+		emit_s(P_INT_CONST,"-" INT_MINIMO_ASSOLUTO);
+		return;
+	}
+	emit(P_UMINUS);
+}
+
+// case_const: il segno e' nella regola, quindi si controlla subito (meno: il minimo e' ammesso)
+void emitCaseIntConst(parserState* s,const char* v,int meno){
+	char n[64];
+	int k=letteraleIntero(v);
+	if (k==2 || (k==1 && !meno)) erroreLetterale(s,v,s->intRiga,s->intColonna,s->intByte);
+	snprintf(n,sizeof(n),"%s%s",meno?"-":"",v);
+	emit_s(P_INT_CONST,n);
+}
+
+// alias di tipo: il tipo e' gia' sullo stack (il nonterminale type l'ha emesso prima del nome),
+// il pcode TYPEDECL lo dichiara col nome; il nome entra nello scope corrente come gli altri
+// nomi del modulo (posizione, per LOAD_LOCAL/LOAD_MODULE degli usi successivi)
+void emitTipoAlias(parserState* s,const char* nome){
+	emit_s(P_TYPEDECL,nome);
+	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
 }
 
 // this: nel predicato with di un tipo e' il valore controllato (lettura del nome, come prima);
 // in un metodo e' l'istanza (THIS); nel corpo di una classe fuori dai metodi e' un errore;
 // altrove (modulo, func/proc del modulo) e' il modulo, come thismodule
+// inherited (change chiamata-ereditata): LOAD_INHERITED "<classe> <metodo>", la classe e il metodo
+// in cui e' scritto, cosi' la base e' risolta lessicalmente (purelexical.cpl 13.6)
+void emitInherited(parserState* s){
+	const char* errore=NULL;
+	scope* m=NULL;
+	scope* c=NULL;
+	if (scopeInMetodo(s)) {m=&s->scopi[s->nScopi-1];c=&s->scopi[s->nScopi-2];}
+	if (m==NULL || m->inizializzatore || m->nome==NULL || c->nome==NULL) errore="inherited outside a method";
+	else if (!c->haBasi) errore="inherited in a class without base classes";
+	if (errore!=NULL){
+		diagPos(s->inhRiga,s->inhColonna,"%s\n",errore);
+		mostraSeCorrente(s,s->inhRiga,s->inhByte);
+		s->errors++;
+		emit_s(P_LOAD_INHERITED,"");           // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
+		return;
+	}
+	char op[512];
+	snprintf(op,sizeof(op),"%s %s",c->nome,m->nome);
+	emit_s(P_LOAD_INHERITED,op);
+}
+
+// --- chiamata qualificata con la base (change chiamata-base-qualificata)
+
+void catenaInizia(parserState* s,const char* nome){snprintf(s->catena,sizeof(s->catena),"%s",nome);}
+void catenaAggiungi(parserState* s,const char* nome){
+	size_t n=strlen(s->catena);
+	snprintf(s->catena+n,sizeof(s->catena)-n,".%s",nome);
+}
+
+// il testo della catena del nome di un generico, salvato prima dei suoi argomenti e ripristinato dopo
+// (una pila: gli argomenti possono essere a loro volta generici)
+void catenaSalva(parserState* s){
+	if (s->nCatSalv==s->capCatSalv){
+		s->capCatSalv=s->capCatSalv?s->capCatSalv*2:4;
+		s->catSalv=realloc(s->catSalv,s->capCatSalv*sizeof(char*));
+	}
+	s->catSalv[s->nCatSalv++]=strdup(s->catena);
+}
+void catenaRipristina(parserState* s){
+	if (s->nCatSalv==0) return;
+	char* c=s->catSalv[--s->nCatSalv];
+	snprintf(s->catena,sizeof(s->catena),"%s",c);
+	free(c);
+}
+
+// base_nome: la base appena letta (il testo dell'ultimo dottedid) nello scope della classe
+void scopeBase(parserState* s){
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	scope* sc=&s->scopi[s->nScopi-1];
+	elencoAggiungi(&sc->basi,&sc->nbasi,&sc->capbasi,s->catena);
+}
+
+// ref ::= ID: la lettura del nome, ricordando dove comincia la catena
+void refCatenaInizia(parserState* s,const char* nome){
+	s->refInizio=emit_pos();
+	s->refLocale=scopePosizione(s,nomeRisolto(s,nome))>=0;
+	s->refNu=scopeInMetodo(s)?s->scopi[s->nScopi-2].nu:0;
+	emitLoadNome(s,nome);
+	snprintf(s->refTesto,sizeof(s->refTesto),"%s",nome);
+	s->refFine=emit_pos();
+}
+
+// ref ::= ref DOT ID: se il ref e' la catena appena letta (niente emesso dopo), non locale, scritta
+// come una base della classe del metodo, la lettura si sostituisce con LOAD_INHERITED sulla base
+void refCatenaPunto(parserState* s,const char* nome){
+	int continua=s->refFine>=0 && s->refFine==emit_pos();
+	if (continua && !s->refLocale && scopeInMetodo(s)){
+		scope* m=&s->scopi[s->nScopi-1];
+		scope* c=&s->scopi[s->nScopi-2];
+		if (!m->inizializzatore && m->nome!=NULL && c->nome!=NULL)
+			for(int k=0;k<c->nbasi;k++) if (strcmp(c->basi[k],s->refTesto)==0){
+				emit_tronca(s->refInizio);
+				for(int i=s->refNu;i<c->nu;i++) free(c->usati[i]);   // X (o m) non e' un uso del nome del modulo
+				if (c->nu>s->refNu) c->nu=s->refNu;
+				char op[600];
+				snprintf(op,sizeof(op),"%s %s %d",c->nome,m->nome,k);
+				emit_s(P_LOAD_INHERITED,op);
+				emit_s(P_LOADX,nome);
+				s->refFine=-1;
+				return;
+			}
+	}
+	emit_s(P_LOADX,nome);
+	if (continua){
+		size_t n=strlen(s->refTesto);
+		snprintf(s->refTesto+n,sizeof(s->refTesto)-n,".%s",nome);
+		s->refFine=emit_pos();
+	} else s->refFine=-1;
+}
+
 void emitThis(parserState* s){
 	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
 	if (scopeInMetodo(s)) {emit(P_THIS);return;}
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
-		diag("this fuori da un metodo nel corpo di una classe at line %d!\n",s->lineNo);
+		diagPos(s->thisRiga,s->thisColonna,"this outside a method in a class body\n");
+		mostraSeCorrente(s,s->thisRiga,s->thisByte);
 		s->errors++;
 		emit(P_THIS);                          // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
 		return;
 	}
 	emit(P_THISMODULE);
+	s->fineThismodule=emit_pos();
+}
+
+// parametri variadici: ordine nella lista dei parametri. Al massimo un '...' e un '*', dopo il '...'
+// nessun parametro regolare, dopo il '*' niente. L'errore e' sul nome del parametro (l'ultimo ID:
+// la riduzione arriva con la virgola o la parentesi), il p-code si emette comunque.
+static void erroreParametro(parserState* s,const char* fmt,const char* a,const char* b){
+	diagPos(s->idRiga,s->idColonna,fmt,a,b);
+	mostraSeCorrente(s,s->idRiga,s->idByte);
+	s->errors++;
+}
+
+// all'apertura di una lista di parametri (nome di func, proc, evento)
+void parametriInizio(parserState* s){
+	s->parVA[0]=s->parVD[0]='\0';
+}
+
+// tipo: 0 regolare (anche con default), '.' variadico posizionale, '*' variadico nominato
+void parametroOrdine(parserState* s,const char* nome,int tipo){
+	if (tipo=='.' && s->parVA[0]) erroreParametro(s,"only one '...' parameter is allowed\n","","");
+	else if (tipo=='*' && s->parVD[0]) erroreParametro(s,"only one '*' parameter is allowed\n","","");
+	else if (s->parVD[0]) erroreParametro(s,"parameter '%s' follows the named variadic parameter '%s'\n",nome,s->parVD);
+	else if (tipo==0 && s->parVA[0]) erroreParametro(s,"parameter '%s' follows the variadic parameter '%s'\n",nome,s->parVA);
+	if (tipo=='.' && !s->parVA[0]) snprintf(s->parVA,sizeof(s->parVA),"%s",nome);
+	if (tipo=='*' && !s->parVD[0]) snprintf(s->parVD,sizeof(s->parVD),"%s",nome);
+}
+
+// --- contratti: pre e post in testa al corpo di una func/proc/metodo
+//
+// La testa si riconosce sui token (una regola di grammatica andrebbe in conflitto con le righe
+// vuote, che sono istruzioni EOL): dopo la riga di firma di una func/proc con corpo la testa e'
+// aperta; la chiude il primo token di un'istruzione che non e' pre/post (righe vuote e di commento
+// non contano). Un pre/post a testa chiusa e' un errore posizionato sul token.
+static void testaCorpo(parserState* s,int codice,int riga,int colonna,int byte){
+	if (s->inizioTok && codice!=TOK_EOL) {
+		if (codice==TOK_PRE || codice==TOK_POST) {
+			s->contrRiga=riga;s->contrColonna=colonna;s->contrByte=byte;
+			if (!s->testa) {
+				diagPos(riga,colonna,"'%s' must be at the start of a func, proc, method or begin block\n",codice==TOK_PRE?"pre":"post");
+				mostraSeCorrente(s,riga,byte);
+				s->errors++;
+			}
+		} else s->testa=0;
+		s->primoIstr=codice;
+	}
+	if (codice==TOK_ABSTRACT) s->abstractIstr=1;
+	if (codice==TOK_EOL) {
+		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN) && !s->abstractIstr) s->testa=1;
+		s->primoIstr=0;
+		s->abstractIstr=0;
+		s->inizioTok=1;
+	} else s->inizioTok=0;
+}
+
+// registra un intervallo [a,b) del buffer: tipo 0 un post, tipo 1 il salvataggio di un old
+static void intervallo(parserState* s,int tipo,int a,int b){
+	if (s->nInt+3>s->capInt){
+		s->capInt=s->capInt?s->capInt*2:24;
+		s->intervalli=realloc(s->intervalli,s->capInt*sizeof(int));
+	}
+	s->intervalli[s->nInt++]=tipo;
+	s->intervalli[s->nInt++]=a;
+	s->intervalli[s->nInt++]=b;
+}
+
+// apre una cornice dei contratti: da qui si contano post e old
+static void corniceApri(parserState* s,int blocco){
+	if (s->nCornici==s->capCornici){
+		s->capCornici=s->capCornici?s->capCornici*2:8;
+		s->cornici=realloc(s->cornici,s->capCornici*sizeof(*s->cornici));
+	}
+	struct cornice* c=&s->cornici[s->nCornici++];
+	c->inizio=emit_pos();
+	c->baseInt=s->nInt;
+	c->baseOld=s->nOld;
+	c->blocco=blocco;
+	c->id=blocco?++s->nNascosti:0;
+}
+
+// inizio del corpo (fine della riga di firma)
+void corpoApri(parserState* s){
+	corniceApri(s,0);
+}
+
+// begin ["etichetta"]: BEGIN, il blocco (scope) e la sua cornice dei contratti
+void beginApri(parserState* s,const char* etichetta){
+	emit_s(P_BEGIN,etichetta?etichetta:"");
+	bloccoApri(s);
+	corniceApri(s,1);
+}
+
+// post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
+// un errore cita ancora la sua riga
+void postApri(parserState* s){
+	s->inPost++;
+	s->inizioPost=emit_pos();
+	emit_line(s->contrRiga,s->rigaTesto);
+}
+void postChiudi(parserState* s,int n){
+	emit_i(P_POST,n);
+	s->inPost--;
+	if (s->nCornici>0) intervallo(s,0,s->inizioPost,emit_pos());
+}
+
+// old.x nel post: la prima volta nel corpo emette (e registra per spostarlo all'inizio del corpo)
+// il salvataggio "ANY_TYPE, x, VAR_STORE old.x, POP" e dichiara il nome nascosto old.x; poi lo legge.
+// Il nome col punto non si puo' scrivere nel sorgente. x si legge qui, nella testa: vede i
+// parametri (anche per referenza), il modulo, i campi, non le variabili del corpo
+void emitOld(parserState* s,const char* nome){
+	if (!s->inPost) {
+		diagPos(s->oldRiga,s->oldColonna,"'old' can only be used in a post condition\n");
+		mostraSeCorrente(s,s->oldRiga,s->oldByte);
+		s->errors++;
+		emitLoadNome(s,nome);                  // la pila del p-code resta bilanciata
+		return;
+	}
+	// in un blocco begin old.x.<n>, salvato con BLOCK_VAR_STORE: il blocco puo' girare in un ciclo
+	struct cornice* c=s->nCornici>0?&s->cornici[s->nCornici-1]:NULL;
+	int blocco=c && c->blocco;
+	char* nascosto=malloc(strlen(nome)+20);
+	if (blocco) sprintf(nascosto,"old.%s.%d",nome,c->id); else sprintf(nascosto,"old.%s",nome);
+	int gia=0;
+	for(int i=c?c->baseOld:0;i<s->nOld;i++) if (strcmp(s->oldNomi[i],nascosto)==0) gia=1;
+	if (!gia) {
+		int a=emit_pos();
+		emit(P_ANY_TYPE);
+		emitLoadNome(s,nome);
+		emit_s(blocco?P_BLOCK_VAR_STORE:P_VAR_STORE,nascosto);
+		emit(P_POP);
+		if (c) intervallo(s,1,a,emit_pos());
+		scopeDichiara(s,nascosto);
+		elencoAggiungi(&s->oldNomi,&s->nOld,&s->capOld,nascosto);
+	}
+	emitLoadNome(s,nascosto);
+	free(nascosto);
+}
+
+// sposta [a,b) in fondo al buffer e aggiorna gli intervalli registrati: le posizioni dopo b
+// scendono, quelle dentro [a,b) (un salvataggio dentro un post) vanno in fondo con il blocco
+static void spostaInFondo(parserState* s,int a,int b){
+	int len=emit_pos();
+	if (b>=len) return;                        // gia' in fondo
+	emit_rotate(a,b);
+	for(int k=0;k<s->nInt;k+=3){
+		int* i=&s->intervalli[k+1];            // inizio: dentro se a<=i<b
+		int* f=&s->intervalli[k+2];            // fine: dentro se a<f<=b
+		if (*i>=b) *i-=b-a; else if (*i>=a) *i+=len-b;
+		if (*f>b) *f-=b-a; else if (*f>a) *f+=len-b;
+	}
+}
+
+// fine della cornice in cima (prima di ENDFUNC/ENDPROC, o di ENDBEGIN): i post vanno in fondo
+// (nell'ordine in cui sono scritti), poi i salvataggi di old all'inizio del corpo, prima dei pre.
+// Ritorna dove cominciano i post, ora in fondo al buffer (la fine se non ce ne sono)
+static int corniceChiudi(parserState* s){
+	if (s->nCornici==0) return emit_pos();
+	struct cornice* c=&s->cornici[s->nCornici-1];
+	int primoPost=-1;
+	for(int k=c->baseInt;k<s->nInt;k+=3)
+		if (s->intervalli[k]==0) {
+			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+			if (primoPost<0) primoPost=k;
+		}
+	int primoSalv=-1;
+	for(int k=c->baseInt;k<s->nInt;k+=3)
+		if (s->intervalli[k]==1) {
+			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
+			if (primoSalv<0) primoSalv=k;
+		}
+	int lunPost=0;
+	if (primoPost>=0) lunPost=(primoSalv>=0?s->intervalli[primoSalv+1]:emit_pos())-s->intervalli[primoPost+1];
+	if (primoSalv>=0) {
+		int inizioSalv=s->intervalli[primoSalv+1];   // i salvataggi sono contigui in fondo
+		emit_rotate(c->inizio,inizioSalv);           // il corpo (pre, istruzioni, post) va dopo di loro
+	}
+	s->nInt=c->baseInt;
+	for(int i=c->baseOld;i<s->nOld;i++) free(s->oldNomi[i]);
+	s->nOld=c->baseOld;
+	s->nCornici--;
+	s->testa=0;
+	return emit_pos()-lunPost;
+}
+
+void contrattiChiudi(parserState* s){
+	corniceChiudi(s);
+}
+
+// end di un blocco begin: i contratti del blocco, poi i post (compilati in testa, prima delle var
+// del blocco) riscritti con i nomi nascosti delle var dichiarate nel blocco, che a fine blocco
+// vedono con i valori finali; poi la chiusura dello scope e ENDBEGIN
+void beginChiudi(parserState* s){
+	int inizioPost=corniceChiudi(s);
+	scope* sc=scopeBlocchi(s);
+	if (sc && sc->nb>0 && inizioPost<emit_pos()) {
+		int da=sc->blocchi[sc->nb-1];
+		if (sc->nv>da) riscriviCoda(s,inizioPost,sc->vis+da,sc->nas+da,sc->nv-da);
+	}
+	bloccoChiudi(s);
+	emit(P_ENDBEGIN);
+}
+
+// --- eccezioni: try/catch/finally e raise (vedi la change eccezioni, D1)
+//
+//   TRY "Lc Lf"  corpo  ENDTRY Lf  LABEL Lc
+//   [ tipo CATCH "e Ln"  corpo  ENDCATCH Lf  LABEL Ln ]...
+//   LABEL Lf  FINALLY  corpo del finally  ENDFINALLY
+//
+// Il finally si emette una volta sola: da un blocco si esce solo per caduta o per eccezione
+// (return e break sono esclusi dal linguaggio).
+static void emitDueParti(int pcode,const char* a,int b){
+	char* op=malloc(strlen(a)+16);
+	sprintf(op,"%s %d",a,b);
+	emit_s(pcode,op);
+	free(op);
+}
+
+void tryApri(parserState* s){
+	if (s->nTry==s->capTry){
+		s->capTry=s->capTry?s->capTry*2:8;
+		s->tries=realloc(s->tries,s->capTry*sizeof(*s->tries));
+	}
+	struct bloccoTry* t=&s->tries[s->nTry++];
+	t->lc=s->labelCnt++;
+	t->lf=s->labelCnt++;
+	t->ln=-1;
+	t->nCatch=0;
+	t->finally=0;
+	t->riga=s->tryRiga;t->colonna=s->tryColonna;t->byte=s->tryByte;
+	char lc[16];
+	sprintf(lc,"%d",t->lc);
+	emitDueParti(P_TRY,lc,t->lf);
+}
+
+// fine del corpo del try: uscita normale verso il finally, poi l'arrivo delle eccezioni
+void tryFineCorpo(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	emit_i(P_ENDTRY,t->lf);
+	emit_i(P_LABEL,t->lc);
+}
+
+// catch (T e): il tipo e' gia' emesso; e e' dichiarata dal catch (nello scope, e a runtime da CATCH)
+void catchApri(parserState* s,const char* nome){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	t->ln=s->labelCnt++;
+	t->nCatch++;
+	// la variabile e' del blocco del catch, aperto qui (lo chiude catch_catch): nome nascosto e.<n>
+	bloccoApri(s);
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	char* blocco=variabileDiBlocco(s,nome,riga,colonna,byte);
+	if (blocco) {
+		emitDueParti(P_CATCH,blocco,t->ln);
+		free(blocco);
+		s->inCatch++;
+		return;
+	}
+	emitDueParti(P_CATCH,nome,t->ln);
+	// senza scope di blocco (non succede: try e' un'istruzione di un corpo o del modulo) la regola
+	// vecchia: e e il nome nascosto catch.e, che a runtime dice che lo slot e' di un catch
+	if (scopePosizione(s,nome)<0) {
+		char* nascosto=malloc(strlen(nome)+7);
+		sprintf(nascosto,"catch.%s",nome);
+		scopeDichiara(s,nome);
+		scopeDichiara(s,nascosto);
+		free(nascosto);
+	}
+	s->inCatch++;
+}
+
+void catchChiudi(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	emit_i(P_ENDCATCH,t->lf);
+	emit_i(P_LABEL,t->ln);
+	s->inCatch--;
+}
+
+// inizio del finally (c=1) o finally assente (c=0): qui arrivano tutte le uscite del blocco
+void finallyApri(parserState* s,int c){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[s->nTry-1];
+	t->finally=c;
+	emit_i(P_LABEL,t->lf);
+	emit(P_FINALLY);
+}
+
+void tryChiudi(parserState* s){
+	if (s->nTry==0) return;
+	struct bloccoTry* t=&s->tries[--s->nTry];
+	emit(P_ENDFINALLY);
+	if (t->nCatch==0 && !t->finally){
+		diagPos(t->riga,t->colonna,"'try' needs a catch or a finally\n");
+		mostraSeCorrente(s,t->riga,t->byte);
+		s->errors++;
+	}
+}
+
+// raise senza valore: rilancia l'eccezione del catch che si sta eseguendo, quindi solo dentro un catch
+void raiseNudo(parserState* s){
+	if (s->inCatch==0){
+		diagPos(s->raiseRiga,s->raiseColonna,"'raise' without a value outside a catch\n");
+		mostraSeCorrente(s,s->raiseRiga,s->raiseByte);
+		s->errors++;
+	}
+	emit_i(P_RAISE,0);
+}
+
+// l'azione %syntax_error della grammatica (definita dopo cpl2.c, vedi D3)
+void erroreSintassi(parserState* st,int major,const char* testo);
+
+// validazione calendario gregoriana di una data YYYYMMDD (otto cifre, senza #)
+static int dateValida(const char* v){
+	if (strlen(v)!=8) return 0;
+	for(int i=0;i<8;i++) if (v[i]<'0' || v[i]>'9') return 0;
+	int y=(v[0]-'0')*1000+(v[1]-'0')*100+(v[2]-'0')*10+(v[3]-'0');
+	int m=(v[4]-'0')*10+(v[5]-'0');
+	int d=(v[6]-'0')*10+(v[7]-'0');
+	if (m<1 || m>12) return 0;
+	int mdays;
+	if (m==2){
+		int leap=(y%4==0 && (y%100!=0 || y%400==0));
+		mdays=leap?29:28;
+	} else if (m==4 || m==6 || m==9 || m==11) mdays=30;
+	else mdays=31;
+	return d>=1 && d<=mdays;
+}
+
+// riconosce la parte data di un letterale (body, lunghezza bn, senza #) in una delle quattro
+// forme (YYYYMMDD, YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD) e ne copia le otto cifre canoniche in
+// canon (9 byte). Il separatore deve essere uniforme (vedi D1 del design di date).
+static int dataParte(const char* body,size_t bn,char* canon){
+	int pos[8];
+	if (bn==8){
+		for(int i=0;i<8;i++) pos[i]=i;
+	} else if (bn==10){
+		char sep=body[4];
+		if ((sep!='-' && sep!='/' && sep!='.') || body[7]!=sep) return 0;
+		int p[8]={0,1,2,3,5,6,8,9};
+		for(int i=0;i<8;i++) pos[i]=p[i];
+	} else return 0;
+	for(int i=0;i<8;i++){
+		char c=body[pos[i]];
+		if (c<'0' || c>'9') return 0;
+		canon[i]=c;
+	}
+	canon[8]='\0';
+	return 1;
+}
+
+// riconosce la parte ora (body, lunghezza bn) in una delle sei forme HHMM, HH:MM, HHMMSS,
+// HH:MM:SS, HHMMSS.mmm, HH:MM:SS.mmm e ne copia le nove cifre canoniche HHMMSSmmm in canon
+// (10 byte), con secondi e millisecondi mancanti a zero. Le lunghezze non coincidono con quelle
+// di una data se non per 8 e 10 caratteri, e li' i ':' e il '.' le distinguono.
+static int oraParte(const char* body,size_t bn,char* canon){
+	// per ogni forma: le posizioni delle cifre (-1 = cifra mancante, vale 0) e i separatori
+	static const struct {size_t n; int pos[9]; const char* sep;} forme[]={
+		{4, {0,1,2,3,-1,-1,-1,-1,-1}, "    "},
+		{5, {0,1,3,4,-1,-1,-1,-1,-1}, "  :  "},
+		{6, {0,1,2,3,4,5,-1,-1,-1}, "      "},
+		{8, {0,1,3,4,6,7,-1,-1,-1}, "  :  :  "},
+		{10,{0,1,2,3,4,5,7,8,9}, "      .   "},
+		{12,{0,1,3,4,6,7,9,10,11}, "  :  :  .   "},
+	};
+	for(size_t f=0;f<sizeof(forme)/sizeof(forme[0]);f++){
+		if (forme[f].n!=bn) continue;
+		for(size_t i=0;i<bn;i++)                         // i separatori devono essere al loro posto
+			if (forme[f].sep[i]!=' ' && body[i]!=forme[f].sep[i]) return 0;
+		for(int i=0;i<9;i++){
+			int p=forme[f].pos[i];
+			char c=p<0?'0':body[p];
+			if (c<'0' || c>'9') return 0;
+			canon[i]=c;
+		}
+		canon[9]='\0';
+		return 1;
+	}
+	return 0;
+}
+
+// validazione dell'ora canonica HHMMSSmmm: ore 00-23, minuti e secondi 00-59 (niente 24:00 ne'
+// secondo intercalare)
+static int oraValida(const char* v){
+	int h=(v[0]-'0')*10+(v[1]-'0');
+	int m=(v[2]-'0')*10+(v[3]-'0');
+	int s=(v[4]-'0')*10+(v[5]-'0');
+	return h<=23 && m<=59 && s<=59;
+}
+
+// emette la costante di un letterale #...#: una data (DATE_CONST YYYYMMDD), un'ora
+// (TIME_CONST HHMMSSmmm) o una data e ora separate da uno spazio o da T (DATETIME_CONST
+// YYYYMMDDHHMMSSmmm). Un letterale non valido e' segnalato e contato, ma il p-code si emette
+// comunque, per tenere bilanciata la pila del parser (vedi D1 del design di date): in forma
+// canonica se la forma e' riconosciuta, altrimenti con il testo grezzo.
+static void emitDateConst(parserState* s,const char* value){
+	size_t n=strlen(value);
+	const char* body=value+1;
+	size_t bn=n>=2?n-2:0;
+	int chiuso=n>=2 && value[0]=='#' && value[n-1]=='#';
+	char data[9],ora[10];
+	// data e ora: la data compatta (8) o con separatori (10), poi lo spazio o la T
+	size_t lungData=0;
+	if (chiuso && bn>8 && (body[8]==' ' || body[8]=='T') && dataParte(body,8,data)) lungData=8;
+	else if (chiuso && bn>10 && (body[10]==' ' || body[10]=='T') && dataParte(body,10,data)) lungData=10;
+	if (lungData){
+		char canon[18];
+		int forma=oraParte(body+lungData+1,bn-lungData-1,ora);
+		if (forma) {strcpy(canon,data);strcat(canon,ora);}
+		if (!forma || !dateValida(data) || !oraValida(ora)){
+			diagPos(s->dataRiga,s->dataColonna,"invalid date and time: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
+			s->errors++;
+			emit_s(P_DATETIME_CONST,forma?canon:value);
+			return;
+		}
+		emit_s(P_DATETIME_CONST,canon);
+		return;
+	}
+	if (chiuso && dataParte(body,bn,data)){
+		if (!dateValida(data)){
+			diagPos(s->dataRiga,s->dataColonna,"invalid date: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
+			s->errors++;
+		}
+		emit_s(P_DATE_CONST,data);
+		return;
+	}
+	if (chiuso && oraParte(body,bn,ora)){
+		if (!oraValida(ora)){
+			diagPos(s->dataRiga,s->dataColonna,"invalid time: %s\n",value);
+			mostraSeCorrente(s,s->dataRiga,s->dataByte);
+			s->errors++;
+		}
+		emit_s(P_TIME_CONST,ora);
+		return;
+	}
+	// forma non riconosciuta: con un ':' e' un'ora scritta male, altrimenti una data
+	int ora_=strchr(value,':')!=NULL;
+	diagPos(s->dataRiga,s->dataColonna,ora_?"invalid time: %s\n":"invalid date: %s\n",value);
+	mostraSeCorrente(s,s->dataRiga,s->dataByte);
+	s->errors++;
+	emit_s(ora_?P_TIME_CONST:P_DATE_CONST,value);
+}
+
+// testo di un token negli elenchi degli attesi (vedi D4). Un token nuovo va aggiunto qui,
+// altrimenti esce come "token <n>"
+static const char* testiToken[]={
+	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
+	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'",
+	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
+	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
+	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
+	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
+	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_NOT]="'not'",
+	[TOK_VBAR]="'|'", [TOK_INT]="'int'", [TOK_STR]="'str'", [TOK_BOOL]="'bool'",
+	[TOK_FLOAT]="'float'", [TOK_DATE]="'date'", [TOK_TIME]="'clocktime'",
+	[TOK_DATETIME]="'datetime'", [TOK_ANY]="'any'", [TOK_QUESTIONMARK]="'?'",
+	[TOK_ARRAY]="'array'", [TOK_DICT]="'dict'", [TOK_TUPLE]="'tuple'", [TOK_COLON]="':'",
+	[TOK_ELSE]="'else'", [TOK_ELSEIF]="'elseif'", [TOK_IF]="'if'", [TOK_FOR]="'for'",
+	[TOK_TO]="'to'", [TOK_STEP]="'step'", [TOK_DOWNTO]="'downto'", [TOK_SWITCH]="'switch'", [TOK_BEGIN]="'begin'", [TOK_ALL]="'all'", [TOK_EXISTS]="'exists'",
+	[TOK_CASE]="'case'", [TOK_INT_CONST]="a number", [TOK_MINUS]="'-'", [TOK_PLUS]="'+'",
+	[TOK_STR_CONST]="a string", [TOK_TRUE]="'true'", [TOK_FALSE]="'false'", [TOK_NIL]="'nil'",
+	[TOK_EACH]="'each'", [TOK_IN]="'in'", [TOK_WHILE]="'while'", [TOK_UNTIL]="'until'",
+	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
+	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
+	[TOK_INVARIANT]="'invariant'",
+	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='",
+	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
+	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
+	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
+	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
+	[TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
+};
+
+// il testo del codice t; "token <n>" per un codice senza testo in tabella (buf di almeno 16 byte)
+const char* testoToken(int t,char* buf){
+	if (t==0) return "end of file";
+	if (t>0 && t<(int)(sizeof(testiToken)/sizeof(testiToken[0])) && testiToken[t]!=NULL) return testiToken[t];
+	sprintf(buf,"token %d",t);
+	return buf;
+}
+
+// il token trovato a parole: simboli fra apici, parole riservate, nomi e costanti con il testo
+static void descriviTrovato(int major,const char* testo,char* out,size_t n){
+	char buf[16];
+	if (major==0) snprintf(out,n,"end of file");
+	else if (major==TOK_EOL) snprintf(out,n,testo!=NULL && testo[0]==';'?"';'":"end of line");
+	else if (major==TOK_ID) snprintf(out,n,"name '%s'",testo);
+	else if (major==TOK_INT_CONST || major==TOK_FLOAT_CONST) snprintf(out,n,"number %s",testo);
+	else if (major==TOK_STR_CONST) snprintf(out,n,"string \"%s\"",testo);
+	else if (major==TOK_DATE_CONST) snprintf(out,n,"date literal %s",testo);
+	else if (testo!=NULL && ((testo[0]>='a' && testo[0]<='z') || (testo[0]>='A' && testo[0]<='Z')))
+		snprintf(out,n,"reserved word '%s'",testo);
+	else if (testo!=NULL && testo[0]) snprintf(out,n,"'%s'",testo);
+	else snprintf(out,n,"%s",testoToken(major,buf));
 }
 
 #include "cpl2.c"
 
-int stackLevel(yyParser* p){
-    yyStackEntry* t=p->yytos;            
-    const yyStackEntry* s=p->yystack; 
-    //printf("yytos: %d %d\n",t->stateno,t->major);      
-    //printf("yyend: %d %d\n",s->stateno,s->major);      
-    int n=0;while(t>s) {t--;n++;}     
-    //printf("stk: %d \n",n);
+// D3: i token attesi si calcolano simulando il parser sulle tabelle di lemon, a partire dalla
+// copia della pila presa prima del token rifiutato. Il blocco si compila solo se lemon definisce
+// le macro della forma attesa; altrimenti il messaggio non elenca gli attesi.
+#if defined(YY_MIN_SHIFTREDUCE) && defined(YY_MIN_REDUCE) && defined(YY_ACCEPT_ACTION) && defined(YYNRULE_WITH_ACTION)
+#define ATTESI_DISPONIBILI 1
+#endif
+
+#ifdef ATTESI_DISPONIBILI
+// copia gli stati della pila del parser; troppo profonda: nessuna copia, nessun atteso
+static void copiaPila(yyParser* p,parserState* st){
+	int n=(int)(p->yytos-p->yystack)+1;
+	if (n>MAX_PILA) {st->nPila=0;return;}
+	for(int i=0;i<n;i++) st->pila[i]=p->yystack[i].stateno;
+	st->nPila=n;
+}
+
+// il parser, nello stato copiato, accetterebbe il terminale t? Le riduzioni tolgono gli stati
+// della parte destra e vanno allo stato del simbolo sinistro, come yy_reduce, senza eseguire
+// nessuna azione (niente p-code, niente scope); uno shift o l'accettazione dicono di si'.
+static int atteso(const parserState* st,int t){
+	int pila[MAX_PILA+1];
+	int n=st->nPila;
+	if (n<=0) return 0;
+	memcpy(pila,st->pila,(size_t)n*sizeof(int));
+	for(int passi=0;passi<10000;passi++){
+		int act=yy_find_shift_action((YYCODETYPE)t,(YYACTIONTYPE)pila[n-1]);
+		if (act>=YY_MIN_REDUCE){
+			int r=act-YY_MIN_REDUCE;
+			n+=yyRuleInfoNRhs[r];               // negativo: la lunghezza della parte destra
+			if (n<1 || n>=MAX_PILA) return 0;
+			pila[n]=yy_find_reduce_action((YYACTIONTYPE)pila[n-1],yyRuleInfoLhs[r]);
+			n++;
+			continue;
+		}
+		if (act<=YY_MAX_SHIFTREDUCE) return 1;
+		return act==YY_ACCEPT_ACTION;
+	}
+	return 0;
+}
+#define NTERMINALI YYNTOKEN
+#else
+static void copiaPila(yyParser* p,parserState* st){(void)p;st->nPila=0;}
+#define NTERMINALI (TOK_RBR+1)
+#endif
+
+// categorie degli attesi (vedi D4): se ci sono tutti i token del nucleo, i membri presenti
+// lasciano il posto al nome della categoria
+static const int nucleoEspr[]={TOK_INT_CONST,TOK_ID,TOK_LPAR,0};
+static const int membriEspr[]={TOK_INT_CONST,TOK_FLOAT_CONST,TOK_STR_CONST,TOK_DATE_CONST,TOK_ID,
+	TOK_LPAR,TOK_LSQ,TOK_LBR,TOK_VBAR,TOK_MINUS,TOK_PLUS,TOK_NOT,TOK_TRUE,TOK_FALSE,TOK_NIL,
+	TOK_THIS,TOK_THISMODULE,TOK_BUILTIN,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,TOK_ALL,TOK_EXISTS,0};
+static const int nucleoTipo[]={TOK_INT,TOK_STR,TOK_ARRAY,0};
+static const int membriTipo[]={TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,TOK_TIME,TOK_DATETIME,
+	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_ID,TOK_LPAR,0};
+
+static int categoria(char* resto,const int* nucleo,const int* membri){
+	for(int i=0;nucleo[i];i++) if (!resto[nucleo[i]]) return 0;
+	for(int i=0;membri[i];i++) resto[membri[i]]=0;
+	return 1;
+}
+
+// scrive in out ", expected a, b or c" (al piu' sei voci, oltre ", ..."), vuoto senza attesi.
+// Ordine fisso: categorie, poi i token per codice, fine riga e fine file per ultimi.
+#define MAX_VOCI 6
+static void elencoAttesi(const char* att,char* out,size_t n){
+	char resto[NTERMINALI];
+	const char* voci[NTERMINALI+3];
+	char buf[NTERMINALI][16];
+	int nv=0;
+	memcpy(resto,att,NTERMINALI);
+	if (categoria(resto,nucleoEspr,membriEspr)) voci[nv++]="an expression";
+	if (categoria(resto,nucleoTipo,membriTipo)) voci[nv++]="a type";
+	if (resto[TOK_ID]) {voci[nv++]="a name";resto[TOK_ID]=0;}
+	for(int t=1;t<NTERMINALI;t++){
+		if (!resto[t] || t==TOK_EOL) continue;
+		const char* v=testoToken(t,buf[t]);
+		int doppio=0;
+		for(int j=0;j<nv;j++) if (strcmp(voci[j],v)==0) doppio=1;  // "a number" per int e float
+		if (!doppio) voci[nv++]=v;
+	}
+	if (resto[TOK_EOL]) voci[nv++]="end of line";
+	if (resto[0]) voci[nv++]="end of file";
+	out[0]='\0';
+	if (nv==0) return;
+	size_t l=0;
+	l+=snprintf(out+l,n-l,", expected ");
+	int quante=nv>MAX_VOCI?MAX_VOCI:nv;
+	for(int i=0;i<quante && l<n;i++){
+		const char* sep=i==0?"":(i==quante-1 && nv<=MAX_VOCI?" or ":", ");
+		l+=snprintf(out+l,n-l,"%s%s",sep,voci[i]);
+	}
+	if (nv>MAX_VOCI && l<n) snprintf(out+l,n-l,", ...");
+}
+
+static int parolaRiservata(int major,const char* testo){
+	return major!=TOK_ID && major!=0 && testo!=NULL &&
+		((testo[0]>='a' && testo[0]<='z') || (testo[0]>='A' && testo[0]<='Z'));
+}
+
+// l'azione %syntax_error: messaggio con posizione, token trovato e attesi, riga con il segno, le
+// note su parentesi e blocchi aperti, un suggerimento per gli sbagli frequenti (vedi D3-D7).
+// Conta un errore; note e suggerimento no (D9).
+// --repl (sessione interattiva dell'interprete): un input che finisce con un blocco o una
+// parentesi ancora aperti e' un pezzo incompleto, non un errore. Si segnala con il codice di
+// uscita 2, senza stampare niente
+static int replOpzione=0;
+static int replIncompleto=0;
+
+void erroreSintassi(parserState* st,int major,const char* testo){
+	if (replOpzione && major==0 && st->errors==0 && st->sc!=NULL && (st->sc->nBlocchi>0 || st->sc->nPar>0)) {
+		replIncompleto=1;
+		return;
+	}
+	char att[NTERMINALI];
+	char trovato[300],attesi[600];
+	memset(att,0,sizeof(att));
+#ifdef ATTESI_DISPONIBILI
+	for(int t=0;t<NTERMINALI;t++) att[t]=(char)atteso(st,t);
+#endif
+	descriviTrovato(major,testo,trovato,sizeof(trovato));
+	elencoAttesi(att,attesi,sizeof(attesi));
+	int colonna=colonnaDi(st->rigaTesto,st->tokByte);
+	diagPos(st->tokRiga,colonna,"syntax error: unexpected %s%s\n",trovato,attesi);
+	mostraRiga(st->tokRiga,st->rigaTesto,st->tokByte);
+	scannerStatus* sc=st->sc;
+	if (sc!=NULL){
+		if (sc->chiusaMale)
+			diagPos(sc->aperta.riga,sc->aperta.colonna,"note: '%s' opened here is closed by '%c'\n",sc->aperta.testo,sc->chiusaDa);
+		if (sc->nPar>0 && sc->nPar<=MAX_APERTE){
+			apertura* a=&sc->par[sc->nPar-1];
+			// la parentesi appena aperta che e' essa stessa il token rifiutato non e' una nota
+			if (!(a->riga==st->tokRiga && a->colonna==colonna))
+				diagPos(a->riga,a->colonna,"note: '%s' opened here is still open\n",a->testo);
+		}
+		if (major==0 && sc->nBlocchi>0 && sc->nBlocchi<=MAX_APERTE){
+			apertura* b=&sc->blocchi[sc->nBlocchi-1];
+			diagPos(b->riga,b->colonna,"note: '%s' opened here has no matching '%s'\n",b->testo,b->chiusura);
+		}
+	}
+	if (major==TOK_EQ && att[TOK_ASSIGN])
+		fprintf(stderr,"hint: use ':=' to assign\n");
+	else if ((major==TOK_ALL || major==TOK_EXISTS) && att[TOK_LPAR])
+		// un quantificatore come operando di un operatore: si estende a destra, va fra parentesi
+		fprintf(stderr,"hint: put '%s ...' in parentheses to use it as an operand\n",testo);
+	else if (parolaRiservata(major,testo) && att[TOK_ID])
+		fprintf(stderr,"hint: '%s' is a reserved word and cannot be used as a name\n",testo);
+	else if (major==TOK_ASSIGN && st->prec1==TOK_ID && st->prec2==TOK_VAR && att[TOK_ID])
+		fprintf(stderr,"hint: a declaration needs a type, e.g. var any %s := ...\n",st->precTesto);
+	st->errors++;
+}
+
+// la pila dei blocchi (vedi D6): il primo token di un'istruzione apre un blocco (if, for, while,
+// switch, try, begin, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
+// da until) o chiude la cima (end, until); abstract nella stessa istruzione la richiude.
+static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int riga,int colonna){
+	if (s->inizioIstr){
+		switch(codice){
+			case TOK_IF: case TOK_FOR: case TOK_WHILE: case TOK_SWITCH: case TOK_TRY:
+			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: case TOK_BEGIN: {
+				static const struct {int c; const char* t;} parole[]={{TOK_IF,"if"},{TOK_FOR,"for"},
+					{TOK_WHILE,"while"},{TOK_SWITCH,"switch"},{TOK_TRY,"try"},{TOK_FUNC,"func"},
+					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"},{TOK_BEGIN,"begin"}};
+				const char* t=testo;
+				for(size_t i=0;i<sizeof(parole)/sizeof(parole[0]);i++) if (parole[i].c==codice) t=parole[i].t;
+				apri(s->blocchi,&s->nBlocchi,t,"end",riga,colonna);
+				s->bloccoIstr=1;
+				break;
+			}
+			case TOK_REPEAT:
+				apri(s->blocchi,&s->nBlocchi,"repeat","until",riga,colonna);
+				s->bloccoIstr=1;
+				break;
+			case TOK_END: case TOK_UNTIL:
+				if (s->nBlocchi>0) s->nBlocchi--;
+				break;
+		}
+	} else if (codice==TOK_ABSTRACT && s->bloccoIstr){
+		if (s->nBlocchi>0) s->nBlocchi--;
+		s->bloccoIstr=0;
+	}
+	s->inizioIstr=(codice==TOK_EOL);
+	if (codice==TOK_EOL) s->bloccoIstr=0;
+}
+
+// passa un token al parser registrando prima, per le diagnostiche, la sua posizione, la pila del
+// parser, i blocchi e (dopo) i due token precedenti (vedi D2, D3)
+static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,char* testo,int riga,int byte){
+	char questo[64];
+	int colonna=colonnaDi(st->rigaTesto,byte);
+	st->tokRiga=riga;
+	st->tokByte=byte;
+	copiaPila(p,st);
+	if (codice==TOK_DATE_CONST) {st->dataRiga=riga;st->dataColonna=colonna;st->dataByte=byte;}
+	if (codice==TOK_THIS) {st->thisRiga=riga;st->thisColonna=colonna;st->thisByte=byte;}
+	if (codice==TOK_INHERITED) {st->inhRiga=riga;st->inhColonna=colonna;st->inhByte=byte;}
+	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
+	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
+	st->nToken++;
+	if (codice==TOK_ID) {
+		st->idPrecRiga=st->idRiga;st->idPrecColonna=st->idColonna;st->idPrecByte=st->idByte;
+		st->idRiga=riga;st->idColonna=colonna;st->idByte=byte;
+	}
+	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
+	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
+	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
+	testaCorpo(st,codice,riga,colonna,byte);
+	tracciaBlocchi(s,codice,testo,riga,colonna);
+	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
+	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");
+	Parse(p,codice,testo,st);
+	if (st->intMinPendente && st->intMinToken!=st->nToken) intMinFuoriIntervallo(st);   // nessun meno unario lo ha preso
+	st->prec2=st->prec1;
+	st->prec1=codice;
+	strcpy(st->precTesto,questo);
+	if (codice==TOK_EOL) s->chiusaMale=0;   // la nota "closed by" vale fino alla fine dell'istruzione
+}
+
+// lunghezza della riga senza "\r\n": il byte del fine riga
+static int fineRiga(const char* line){
+	int n=(int)strlen(line);
+	while (n>0 && (line[n-1]=='\n' || line[n-1]=='\r')) n--;
 	return n;
 }
 
@@ -651,7 +2568,6 @@ int parse(FILE* f){
     scannerStatus s;
     initScanner(&s);
     initScannerLine(&s,line);
-    //int stkl;
     // parte lemon
     char* sToken=0;
     int hTokenId;
@@ -659,38 +2575,41 @@ int parse(FILE* f){
     parserState sState;
     pParser = ParseAlloc(malloc);
     initParserState(&sState);
+    sState.sc=&s;
     scopeApri(&sState,SCOPE_MODULO);       // il livello del modulo: i suoi nomi hanno posizioni come un frame
     //ParseTrace(stdout,"TRACE:");
     while (!feof(f) && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
 	  // setta il numero di riga per riportare la posizione degli errori
 	  s.lineNo++;
 	  sState.lineNo++;
-	  emit_line(s.lineNo,line);
+	  strcpy(sState.rigaTesto,line);       // la riga resta mostrabile anche dopo la prossima fgets
+	  // il LINE si emette dopo il primo token della riga: lemon riduce una regola che finisce con EOL
+	  // solo vedendo il token dopo, e quelle riduzioni emettono il codice della riga precedente
+	  int primoToken=1;
 	  // inizializza la linea
-      initScannerLine(&s,line);		
+      initScannerLine(&s,line);
+      s.base=line;
       while (GetNextToken(&s, &hTokenId, &sToken)){
-        //printf("token = %s\n",sToken);
 		// i token che devono essere stampati sul p-code vanno salvati in memoria, possono essere processati dopo il prossimo token
-        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST|| hTokenId==TOK_ID) {
+        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST || hTokenId==TOK_DATE_CONST || hTokenId==TOK_ID) {
 		  char* sss=malloc(strlen(sToken)+1);strcpy(sss,sToken);sToken=sss;
 	    }
-	    Parse(pParser, hTokenId, sToken, &sState);
+	    passaToken(pParser,&sState,&s,hTokenId,sToken,s.lineNo,s.inizio);
+	    if (primoToken) {emit_line(s.lineNo,line);primoToken=0;}
       }
       //terminata la linea, deve passare alla prossima
-      if (s.nPar==0) // il fine linea è sospeso quando le parentesi sono sbilanciate
-        Parse(pParser,TOK_EOL,"",&sState);
-      //stkl=stackLevel(pParser);
-      //if (stkl>3) printf("> ");
+      if (s.nPar==0) // il fine linea è sospeso quando ci sono parentesi aperte
+        passaToken(pParser,&sState,&s,TOK_EOL,"",s.lineNo,fineRiga(sState.rigaTesto));
       fgets(line,2000,f);
     }
-    Parse(pParser, 0, sToken, &sState);
-    //stkl=stackLevel(pParser);
+    // fine del file: nella posizione del fine riga dell'ultima riga letta
+    passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
     inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
     emit_flush();
-    return sState.errors;
+    return sState.errors+s.errori;
 }
 
 // restituisce l'ultimo '.' presente nel solo nome di base del percorso, NULL se
@@ -750,28 +2669,27 @@ FILE* openSource(const char* arg, const char** resolved){
 	return NULL;
 }
 
-// D6: la tabella delle opzioni del compilatore parte vuota, e non e' una difesa.
-// Il ciclo condiviso gira lo stesso e quindi un argomento che comincia con "-" e
-// non e' il solo "-" non arriva piu' fra i sorgenti. La riga inerte serve solo a
-// dare al ciclo una tabella su cui camminare: quando arrivera' il primo flag, il
-// posto in cui scriverlo e' gia' qui.
-static const cliOpzione tabOpzioni[1]={{NULL,0,NULL,NULL,CLI_OPZIONE,NULL}};
+// D6: le opzioni del compilatore. Un argomento che comincia con "-" e non e' il solo "-"
+// non arriva mai fra i sorgenti. La prima (change repl) e' --repl, usata dalla sessione
+// interattiva dell'interprete per sapere se un pezzo e' completo.
+#define N_OPT 1
+static const cliOpzione tabOpzioni[N_OPT]={
+	{"repl",0,NULL,"exit with 2, printing nothing, when the input ends inside an open block or bracket",CLI_OPZIONE,&replOpzione}
+};
+
+// il codice di uscita: il numero di errori; con --repl 0 (compilato), 1 (errori), 2 (incompleto)
+static int codiceUscita(int errors){
+	if (!replOpzione) return errors;
+	return errors?1:(replIncompleto?2:0);
+}
 
 // la diagnostica dell'errore di scansione dice quale opzione e' stata rifiutata e
 // perche': senza questo la tabella vuota renderebbe "-x" e "--out" indistinguibili
 // fra loro.
 static void diagOpzione(cliScansione* sc){
-	switch (sc->errore) {
-		case CLI_ERRORE_VALORE:
-			diag("l'opzione %s richiede un valore\n",sc->erroreNome);
-			break;
-		case CLI_ERRORE_NONVALORE:
-			diag("l'opzione %s non accetta un valore: %s\n",sc->erroreNome,sc->erroreValore);
-			break;
-		default:
-			diag("opzione sconosciuta: %s\n",sc->erroreNome);
-			break;
-	}
+	char msg[600];
+	cliMessaggioErrore(sc,msg,sizeof(msg));   // il testo e' in cli.c, uguale per tutti i programmi
+	diag("%s\n",msg);
 }
 
 int main(int argc, char** argv){
@@ -787,11 +2705,11 @@ int main(int argc, char** argv){
 	int nSorgenti=0;
 	int i;
 	if (sorgenti==NULL) {
-		fprintf(stderr,"memoria insufficiente per gli argomenti\n");
+		fprintf(stderr,"out of memory for the arguments\n");
 		return 1;
 	}
 	cliInizia(&sc,argc,argv);
-	nSorgenti=cliScansiona(&sc,tabOpzioni,1,sorgenti,maxArg);
+	nSorgenti=cliScansiona(&sc,tabOpzioni,N_OPT,sorgenti,maxArg);
 	if (sc.errore!=CLI_ERRORE_NESSUNO) {
 		// un'opzione sconosciuta riguarda tutta l'invocazione, quindi nessun
 		// sorgente viene tradotto: e' diverso da un sorgente che non si puo'
@@ -808,7 +2726,7 @@ int main(int argc, char** argv){
 		emit_out=stdout;
 		errors=parse(stdin);
 		free(sorgenti);
-		return errors;
+		return codiceUscita(errors);
 	}
 	for (i=0;i<nSorgenti;i++) {
 		const char* arg=sorgenti[i];
@@ -825,10 +2743,10 @@ int main(int argc, char** argv){
 			emit_out=stdout;
 			continue;
 		}
-		// srcFile non deve mai essere quello del file precedente: nel ramo di
-		// errore non esiste un percorso risolto e il prefisso delle diagnostiche
-		// resta quello digitato, come prima della risoluzione
-		srcFile=arg;
+		// srcFile non deve mai essere quello del file precedente. Nel ramo di
+		// errore non esiste un percorso risolto e il messaggio nomina gia' i
+		// percorsi tentati, quindi esce senza prefisso: "cannot open source: ..."
+		srcFile=NULL;
 		fIn=openSource(arg,&resolved);
 		if (fIn==NULL) {
 			// openSource tenta anche il ripiego solo se errno e' ENOENT e il nome
@@ -836,9 +2754,9 @@ int main(int argc, char** argv){
 			// percorsi tentati sono due o uno solo: nel ramo dei permessi
 			// fib.cpl non e' mai stato provato e non va citato
 			if (errno==ENOENT && baseDot(arg)==NULL)
-				diag("impossibile aprire il sorgente: %s, %s.cpl: %s\n",arg,arg,strerror(errno));
+				diag("cannot open source: %s, %s.cpl: %s\n",arg,arg,strerror(errno));
 			else
-				diag("impossibile aprire il sorgente: %s: %s\n",arg,strerror(errno));
+				diag("cannot open source: %s: %s\n",arg,strerror(errno));
 			errors++;
 			continue;
 		}
@@ -848,7 +2766,7 @@ int main(int argc, char** argv){
 		pcodePath(resolved,pcdPath);
 		fOut=fopen(pcdPath,"w");
 		if (fOut==NULL) {
-			diag("impossibile aprire il p-code: %s\n",strerror(errno));
+			diag("cannot open p-code: %s\n",strerror(errno));
 			fclose(fIn);
 			errors++;
 			continue;
@@ -860,5 +2778,5 @@ int main(int argc, char** argv){
 		fclose(fOut);
 	}
 	free(sorgenti);
-	return errors;
+	return codiceUscita(errors);
 }

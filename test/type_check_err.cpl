@@ -1,99 +1,23 @@
 /*
 
-   check di tipo: i rami che il runtime deve RIFIUTARE. Test di sola compilazione
-   (nessun .out accanto): le assegnazioni sbagliate fanno terminare il programma,
-   quindi non ci sono output attesi da confrontare; contano soltanto il compilare le
-   forme. La verifica dei rifiuti resta a mano, le attese sono nei commenti.
+   check di tipo: cio' che non puo' stare in un try. Test di sola compilazione
+   (nessun .out accanto). Tutti i rifiuti che sono istruzioni ordinarie
+   (assegnazioni, inizializzazioni, chiamate, result, enum, this, thismodule)
+   sono ora in fondo a type_check.cpl, eseguiti da runtest dentro un try.
+
+   Qui restano:
+   - un errore non preso (caso rappresentativo): con
+       ./compiler test/type_check_err.cpl && ./interpreter --typecheck test/type_check_err.pcd
+     ci si aspetta su stderr
+       type_check_err:21: i: value pippo is not compatible with type int
+     e l'uscita 1 (senza --typecheck l'assegnazione non viene rifiutata);
+   - una dichiarazione che fallisce a runtime: commentando la riga 21 ci si aspetta
+       type_check_err:23: enum egamma: repeated value g1
+     e l'uscita 1.
 
 */
 
 var int i := 5
-i := "pippo"                                   // rifiutata: il valore pippo non e' compatibile con il tipo int
+i := "pippo"                                   // non preso: il programma termina qui
 
-var int j := "pippo"                           // rifiutata alla inizializzazione
-
-var int not ni
-ni := nil                                      // rifiutata: il tipo not int rifiuta il nil
-
-func int f(int x)
-  result:=x+x
-end
-f("a")                                         // rifiutata alla chiamata: il valore a non e' compatibile col tipo int
-
-func int h(int! x)
-  result:=x+x
-end
-h(nil)                                         // rifiutata alla chiamata: il tipo not int rifiuta il nil
-
-var array[int] a := "pippo"                    // rifiutata: il valore pippo non e' compatibile col tipo array[int]
-
-func int r()
-  result:="pippo"                              // rifiutata: result: il valore pippo non e' compatibile con il tipo int
-end
-r()
-
-func int! rn()
-  result:=nil                                  // rifiutata: result: il valore nil non e' compatibile con il tipo not int
-end
-rn()
-
-var int fl := 1.5                              // rifiutata: il float non diventa int, il valore 1.5 non e' compatibile con il tipo int
-
-var float fs := "a"                            // rifiutata: solo l'int diventa float, il valore a non e' compatibile con il tipo float
-
-proc loc()
-  var int li := 0
-  li := "a"                                    // rifiutata con STORE_LOCAL li 0: li: il valore a non e' compatibile con il tipo int
-end
-loc()
-
-class Px
-  var int x := 1
-end
-var Px px := Px()
-proc assegnaX(any o)
-  o.x := "a"                                   // rifiutata con STOREX (cache o per nome): x: il valore a non e' compatibile con il tipo int
-end
-assegnaX(px)
-
-var int gm := 0
-proc assegnaModulo()
-  gm := "a"                                    // rifiutata con STORE_MODULE: gm: il valore a non e' compatibile con il tipo int
-end
-assegnaModulo()
-
-proc assegnaThismodule()
-  thismodule.gm := "a"                         // rifiutata con THISMODULE + STOREX, come gm := "a": gm: il valore a non e' compatibile con il tipo int
-end
-assegnaThismodule()
-
-? thismodule.assente                           // rifiutata come la lettura per nome di un nome assente: assente name not found
-
-class Pt
-  var int x := 0
-  proc assegna()
-    this.x := "a"                              // rifiutata con THIS + STOREX, come p.x := "a": x: il valore a non e' compatibile con il tipo int
-  end
-  proc leggi()
-    ? this.k                                   // rifiutata come p.k: name 'k' not found in istance of class type_check_err.Pt
-  end
-end
-Pt().assegna()
-Pt().leggi()
-
-enum ealfa a1,a2,a3
-enum ebeta b1,b2,b3
-var ealfa ea := ealfa.a1
-ea := ebeta.b3                                 // rifiutata: ea: il valore ebeta.b3 non e' compatibile con il tipo ealfa
-proc pEnum(ealfa x)
-  ? x
-end
-pEnum(1)                                       // rifiutata: x: il valore 1 non e' compatibile con il tipo ealfa
-var ealfa not en := nil                        // rifiutata: en: il valore nil non e' compatibile con il tipo not ealfa
-? ealfa.a4                                     // rifiutata: name 'a4' not found in enum ealfa
-ealfa.a1 := 3                                  // rifiutata: enum ealfa: i valori non si assegnano
-? ealfa.a1<ealfa.a2                            // rifiutata: enum: solo = e <> sono ammessi
-var any ev,ek
-for each ev,ek in ealfa                        // rifiutata: ek: le enum non hanno chiave
-end
 enum egamma g1,g2,g1                           // rifiutata: enum egamma: valore g1 ripetuto

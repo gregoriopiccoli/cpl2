@@ -1,0 +1,117 @@
+/*
+
+   Il ribaltamento x! negli argomenti di una chiamata: un array o una tupla diventano argomenti
+   posizionali, un dict argomenti per nome (chiave := valore). Piu' ribaltamenti per chiamata,
+   insieme ad argomenti normali, per nome e per referenza; poi valgono le regole dei parametri
+   per nome.
+
+*/
+
+proc p(any a, any b, any c)
+  ? "a=", a, " b=", b, " c=", c
+end
+
+proc pn(int a := 0, int b := 0)
+  ? "a=", a, " b=", b
+end
+
+proc q()
+  ? "q"
+end
+
+func any lista()
+  result := [1,2]
+end
+
+// array e tupla
+var any a := [1,2,3]
+p(a!)
+p(1, [2,3]!)
+p(lista()!, 3)
+p(|1,2,3|!)
+p((a)!)
+q([]!)
+
+// dict
+var any d := {"a":10,"b":200}
+pn(d!)
+pn({"b":5}!)
+
+// piu' ribaltamenti, anche dello stesso tipo
+p([1]!, [2,3]!)
+proc r(any x, int a := 0, int b := 0)
+  ? "x=", x, " a=", a, " b=", b
+end
+r([1]!, {"b":2}!)
+r(b:=7, [9]!)
+
+// con una referenza
+proc incr(int@ v, int k := 1)
+  v := v + k
+end
+var int n := 1
+incr(@n, {"k":5}!)
+? n
+
+// variadici
+proc v(int a, any d*)
+  ? a, " ", d
+end
+v({"a":1,"z":2}!)
+proc w(int x, int r ...)
+  ? x, " ", r
+end
+w([1,2,3]!)
+
+// metodo di classe, costruttore con Init, classe senza Init
+class C
+  var int n
+  proc Init(int x)
+    n := x
+  end
+  func int somma(int y, int z)
+    result := n + y + z
+  end
+end
+var C c := C([5]!)
+? c.n, " ", c.somma([1,2]!), " ", c.somma({"z":10,"y":1}!)
+class V
+end
+? V([]!)
+
+// metodo built-in e built-in per nome
+? "pippo".Left([2]!)
+? At({"find":"p","source":"pippo","occurrence":2}!)
+
+-- errori a runtime
+try
+  p(3!)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any nn
+  p(nn!)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pn(a:=1, {"a":2}!)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p([1,2,3,4]!)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pn({"z":1}!)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

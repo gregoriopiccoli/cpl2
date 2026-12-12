@@ -1,0 +1,135 @@
+-- i tipi funzione (change modello-dei-tipi): una proc, una func, un metodo legato o un built-in
+-- appartiene a un tipo funzione se la sua firma ne e' sottotipo. Regole: almeno i parametri del
+-- tipo (quelli in piu' con un default), parametri controvarianti, risultato covariante, i nomi
+-- dati dal tipo vincolano i nomi, una func va bene dove serve una proc. Vale per il check di
+-- tipo (runtest usa --typecheck) e per is. Ogni riga stampa il risultato seguito da '=atteso'.
+-- I rifiuti sono in fondo al file.
+
+func int f(int x)
+  result := x*10
+end
+func int f2(int a, str b:="x")
+  result := a+1
+end
+proc pl(int|str a)
+  ? a,'=7'
+end
+func int|str fl(int a)
+  result := a
+end
+type int with this>0 positivo
+proc pp(positivo a)
+end
+class A
+  func int get(int k)
+    result := k*2
+  end
+end
+
+-- arita' e default
+var (int: int) g := f2
+? g(4),'=5'
+? (f2 is (int:int)),'=true'
+? (f2 is (int:int, str)),'=true'
+? (f is (int:int, str)),'=false'           -- un parametro in meno
+
+-- parametri controvarianti, risultato covariante
+var (int) p1 := pl
+p1(7)
+? (pl is (str)),'=true'
+? (pp is (int)),'=false'                   -- positivo e' piu' stretto di int
+var (any: int) g2 := f
+? g2(1),'=10'
+? (fl is (int:int)),'=false'               -- int|str e' piu' largo di int
+? (fl is (int|str:int)),'=true'
+
+-- una func dove serve una proc, non il contrario
+var (int) p2 := f
+? (f is (int)),'=true'
+? (pl is (int:int)),'=false'
+
+-- i nomi del tipo
+var (int: int x) g3 := f
+? g3(x:=4),'=40'
+? (f2 is (int:int x)),'=false'
+? (f is (int:int)),'=true'                 -- un tipo senza nomi non vincola
+type (int:int x) conNome
+? conNome,'=(int:int x)'                     -- il tipo scritto si stampa con i nomi
+
+-- metodi legati e built-in hanno una firma
+var (int: int) g4 := A().get
+? g4(5),'=10'
+var (int: str!, str!) g5 := At
+? g5("a","casa"),'=1'
+? (At is (int: str, str)),'=false'         -- str non sta in str!, il parametro di At
+var any m := "abc".Left
+? (m is (str: int!)),'=true'
+
+-- un nome nella lista di una tupla non conta
+? (|1,2| is tuple[int x, int y]),'=true'
+
+-- errori a runtime (prima in func_types_err.cpl)
+-- positivo, pp e fl sono quelli dichiarati sopra; la f del vecchio file si chiama fab e le
+-- variabili g1..g7 si chiamano h1..h7 (f, g2, g3, g4, g5 sono gia' usati sopra)
+func int fab(int a, str b)
+  result := a
+end
+func int f0()
+  result := 1
+end
+proc p(int a)
+end
+func int fa(int a)
+  result := a
+end
+proc usa((int: int) g)
+end
+
+try
+  var (int: int) h1 := fab
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h2 := f0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int) h3 := pp
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h4 := fl
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int) h5 := p
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: int x) h6 := fa
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var (int: str, str) h7 := At
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  usa(p)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -1,0 +1,34 @@
+/*
+
+   verify: obblighi di tipo sulle scritture in slot int, int!, bool, bool!.
+
+*/
+
+proc nilInIntN()
+  var int! y := nil
+end
+
+proc intInBool()
+  var bool b := 1
+end
+
+-- un valore opaco: non dimostrato
+proc opaco()
+  var str s := "a"
+  var int n := s.Len
+end
+
+-- senza valore: VAR non controlla il tipo
+proc senzaValore()
+  var int! i
+end
+
+func int! risultato(int x)
+  result := x
+end
+
+proc parametri(int! a, bool b)
+  var int! c := a
+  var bool d := b
+  var int e := a
+end

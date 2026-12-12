@@ -1,0 +1,151 @@
+/*
+
+   I metodi di date (la data non cambia: i calcoli restituiscono una data nuova) e il
+   built-in MakeDate. DayOfWeek e' ISO (1 = lunedi' ... 7 = domenica); AddMonths/AddYears
+   portano all'ultimo giorno del mese un giorno che nel mese d'arrivo non esiste. Gli
+   errori a runtime sono in fondo, in try. L'atteso e' date_methods.out.
+
+*/
+
+var date d := #2026-10-11#
+
+-- le parti
+? d.Year()
+? d.Month()
+? d.Day()
+? d.DayOfWeek()
+? #2000-01-01#.DayOfWeek()
+? #2024-12-31#.DayOfYear()
+? #2000-01-01#.IsLeapYear()
+? #1900-01-01#.IsLeapYear()
+? #2024-02-10#.DaysInMonth()
+? #2026-04-10#.DaysInMonth()
+
+-- spostare una data
+? #2026-12-30#.AddDays(3)
+? #2024-03-01#.AddDays(-1)
+? #2026-01-31#.AddMonths(1)
+? #2026-03-15#.AddMonths(-14)
+? #2024-02-29#.AddYears(1)
+var date e := d.AddDays(1)
+? d
+? e
+
+-- distanza, inizio e fine mese
+? #2026-02-01#.DaysTo(#2026-03-01#)
+? #2026-12-25#.DaysTo(#2026-01-01#)
+? #2024-02-10#.StartOfMonth()
+? #2024-02-10#.EndOfMonth()
+
+-- i bordi dell'intervallo
+? #0000-01-01#.DayOfWeek()
+? #0000-01-01#.AddDays(366)
+? #9999-12-30#.AddDays(1)
+
+-- MakeDate, anche con parti calcolate
+? MakeDate(2026, 10, 11)
+var int m := 2
+? MakeDate(2024, m, 29).DayOfWeek()
+? MakeDate(year:=2026, day:=1, month:=1)
+
+-- letterali nelle altre forme, le firme
+? #2026/10/11#.Year()
+? #20261011#.Month()
+? d.DaysTo
+? d.AddMonths
+? d.IsLeapYear
+? MakeDate
+
+-- errori a runtime (prima in date_methods_err.cpl)
+var date fine := #9999-12-31#
+var date inizio := #0000-01-01#
+try
+  ? fine.AddDays(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? inizio.AddDays(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? inizio.AddMonths(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? fine.AddYears(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.AddDays(2147483647)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.DaysTo(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.DaysTo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Hour()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  d.Year := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 2, 30)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 13, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(10000, 1, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? MakeDate(2026, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Format("[giorno D")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? d.Format(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

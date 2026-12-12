@@ -1,0 +1,27 @@
+p in derivata i:10
+p di base i:11
+6
+2.0
+2.0
+BA
+2 2
+G
+11
+H
+G
+21
+<inherited inherited.RB.p>
+43
+p in qddd i:1
+p in qderivata i:1
+p di qbase i:2
+p in qd2 i:1
+101 100 5
+11
+88: inherited: no base class of inherited.N defines q
+91: inherited: x is not a method
+104: inherited: p is ambiguous in inherited.Z: call Z1.p or Z2.p
+196: inherited: p is ambiguous in inherited.qdd2: call qderivata.p or qd2.p
+177: inherited: inherited.qd2 does not define q
+180: inherited: x is not a method
+183: calling unbound method ... 

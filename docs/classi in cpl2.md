@@ -1,0 +1,640 @@
+# Le classi in cpl2
+
+Questo manuale descrive le classi come funzionano oggi in cpl2. Gli argomenti sono:
+
+- dichiarare una classe e creare le istanze;
+- la derivazione e la ridefinizione dei metodi;
+- la chiamata della versione della base (`inherited` e la chiamata qualificata);
+- l'ereditarietà multipla e il "diamante";
+- la conformità a un'interfaccia (`<I>`).
+
+Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali.
+
+---
+
+## 1. Dichiarare una classe
+
+Una classe contiene **attributi** (`var`) e **metodi** (`proc` e `func`):
+
+```
+class Punto
+  var float x := 0.0
+  var float y := 0.0
+  proc Init(float x, float y)
+    this.x := x
+    this.y := y
+  end
+  func float norma2()
+    result := x * x + y * y
+  end
+  proc sposta(float dx, float dy)
+    x := x + dx
+    y := y + dy
+  end
+end
+
+var Punto p := Punto(3, 4)
+? p.norma2()            -- 25.0
+p.sposta(1, 1)
+? p.x, " ", p.y         -- 4.0 5.0
+? p                     -- <instance of e1.Punto>
+? (p is Punto)          -- true
+```
+
+### 1.1 Istanze e costruttore `Init`
+
+- `Punto(args)` crea un'istanza e chiama il suo `Init` con gli argomenti. Il valore dell'espressione
+  è l'istanza.
+- `Init` deve essere una `proc`, altrimenti `class m.Punto: Init must be a proc`.
+- Gli argomenti seguono le regole di ogni chiamata: posizionali, per nome (`Punto(y := 1, x := 2)`),
+  con default, `x!`. Un parametro non passato vale il suo default, o `nil`.
+- Senza `Init`, `Punto()` crea l'istanza; `Punto(1)` è un errore: `without Init the constructor takes
+  no parameters`.
+- L'`Init` della base **non** viene chiamato da solo: una derivata con il suo `Init` lo chiama con
+  `inherited(...)` (sezione 3). Una derivata senza `Init` eredita quello della base come ogni altro
+  metodo.
+
+### 1.2 Attributi e inizializzatori
+
+`var T x := e` in una classe è un **inizializzatore**: l'espressione si calcola **per ogni istanza**,
+alla creazione, **prima** di `Init`, nell'ordine del testo.
+
+- Un inizializzatore vede gli attributi precedenti (quelli successivi valgono ancora `nil`), i metodi,
+  `this` e i nomi del modulo. Non vede i parametri di `Init`.
+- Un errore in un inizializzatore ferma la costruzione: `Init` non parte.
+- Nella gerarchia gli inizializzatori girano **dalle basi alla derivata**, e ogni classe **una sola
+  volta**, anche nel diamante (sezione 5).
+- Letto dalla classe (`Punto.x`), un attributo vale `nil`: il valore esiste solo nelle istanze.
+
+```
+class Contatore
+  var int n := 0
+  var int doppio := n * 2     -- vede n, gia' inizializzato
+end
+? Contatore().doppio          -- 0
+```
+
+### 1.3 Nomi dentro un metodo
+
+Un nome semplice in un metodo si cerca in quest'ordine:
+
+1. i parametri e le variabili locali del metodo;
+2. gli attributi e i metodi dell'istanza (anche ereditati);
+3. i nomi del modulo in cui il metodo è scritto.
+
+Quindi `x := x + dx` in `sposta` scrive l'attributo. `this.x` è la stessa cosa scritta per esteso, e
+serve quando un parametro ha lo stesso nome (`this.x := x` in `Init`). Per raggiungere un nome del
+modulo nascosto da un attributo si usa `thismodule.nome`.
+
+- `this` esiste solo nei metodi. Nel corpo della classe fuori dai metodi è un errore di compilazione:
+  `this outside a method in a class body`.
+- Un metodo chiamato per nome da un altro metodo è quello della **classe dell'istanza**: il dispatch è
+  dinamico (sezione 2.2).
+
+### 1.4 Nomi bloccati
+
+Una classe "blocca" i nomi del modulo che i suoi metodi usano: nessuna classe della gerarchia può avere
+un membro con quel nome. Senza questa regola un metodo della base finirebbe a leggere l'attributo
+della derivata invece della variabile del modulo.
+
+```
+var int contatore := 0
+class A
+  proc p()
+    contatore := contatore + 1      -- usa il nome del modulo
+  end
+end
+class B(A)
+  var int contatore                  -- errore
+end
+-- class B: name 'contatore' is blocked by class A (module name used in its methods)
+```
+
+### 1.5 Metodi speciali e accessori
+
+- **Indicizzazione:**
+  - `c[i]` su un'istanza chiama `c.Slice(i)`, che deve essere una `func` con un solo parametro;
+  - `c[i] := v` chiama `c.Storeslice(i, v)`, che deve essere una `proc` con due parametri.
+- **Accessori:** `o.X` su un'istanza **senza** membro `X` chiama `get_X()`, e `o.X := v` chiama
+  `set_X(v)`.
+  - `get_X` deve essere una `func` senza parametri e `set_X` una `proc` con un parametro, con lo stesso
+    tipo.
+  - Se ne manca una delle due, la proprietà è `read-only` o `write-only`.
+  - `X` non può essere anche un membro.
+
+```
+class Termometro
+  var int n := 0
+  func int get_valore()
+    result := n
+  end
+  proc set_valore(int v)
+    n := v
+  end
+end
+var Termometro t := Termometro()
+t.valore := 5
+? t.valore            -- 5
+```
+
+### 1.6 Altro nel corpo della classe
+
+- **Enum:** `enum colore rosso, verde` in una classe è un membro: si legge come `C.colore.rosso` o
+  `c.colore`, e viene ereditato.
+- **Costanti:** i metodi e le enum di una classe sono costanti, nella classe, nelle istanze e nelle
+  derivate. `o.m := ...` dà `m: a constant cannot be assigned`. Gli attributi `var` restano
+  assegnabili. `const` nel corpo della classe non è ammesso.
+
+### 1.7 La classe come tipo
+
+Una classe è un tipo: `var Punto p`, i parametri `(Punto q)`, `is`.
+
+- Un'istanza appartiene alla sua classe, alle classi da cui deriva (anche indirettamente) e a quelle di
+  cui dichiara la conformità (sezione 6).
+- `nil` è accettato in una variabile `Punto` (non in `Punto!`), ma `(nil is Punto)` è `false`.
+- Con `--typecheck` un'assegnazione di un'istanza di un'altra classe è rifiutata. Il messaggio usa la
+  forma lunga `<class modulo.Punto>`.
+
+---
+
+## 2. Derivazione
+
+`class B(A)` dichiara `B` derivata da `A`. `B` **eredita** tutti i membri di `A` (attributi, metodi,
+enum), compresi quelli che `A` ha ereditato a sua volta.
+
+```
+class Animale
+  var str nome := "?"
+  proc Init(str nome)
+    this.nome := nome
+  end
+  func str verso()
+    result := "..."
+  end
+  func str descrivi()
+    result := nome + " fa " + verso()
+  end
+end
+class Cane(Animale)
+  func str verso()
+    result := "bau"
+  end
+end
+
+? Cane("Fido").descrivi()        -- Fido fa bau
+```
+
+`Cane` eredita `nome`, `Init` e `descrivi`, e **ridefinisce** `verso`.
+
+### 2.1 Cosa si può ridefinire
+
+| nella derivata | nella base | esito |
+|---|---|---|
+| metodo `p` | metodo `p` | ridefinizione: vale quello della derivata |
+| attributo `x` | attributo `x` | errore: `attribute 'x' already defined in base class A` |
+| attributo `p` | metodo `p` | errore: `'p' is a method in base class A and cannot be redefined as an attribute` |
+| metodo `x` | attributo `x` | errore: `attribute 'x' already defined in base class A` |
+
+La firma del metodo ridefinito non viene controllata: per la classe conta solo il nome.
+
+### 2.2 Dispatch dinamico
+
+Un metodo della base che chiama un altro metodo per nome ottiene la versione della **classe
+dell'istanza**. Nell'esempio sopra `Animale.descrivi` chiama `verso()`, e su un `Cane` risponde
+`Cane.verso`. È questo che rende utile la ridefinizione.
+
+### 2.3 La derivata è anche la base
+
+```
+var Animale a := Cane("Rex")     -- ammesso anche con --typecheck
+? (a is Cane), " ", (a is Animale)  -- true true
+```
+
+---
+
+## 3. Chiamare la versione della base: `inherited`
+
+Una derivata che ridefinisce un metodo spesso vuole **estendere** la versione della base, non
+sostituirla. In un metodo ci sono due forme:
+
+| forma | significato |
+|---|---|
+| `inherited(args)` | la versione della base **dello stesso metodo** in cui si è |
+| `inherited.m(args)` | il metodo `m` della base, anche se la classe lo ridefinisce |
+
+Entrambe girano sull'**istanza corrente**. Accettano argomenti posizionali, per nome, `@v` e `x!`. Una
+`func` restituisce il suo risultato.
+
+```
+class Cucciolo(Cane)
+  func str verso()
+    result := inherited() + " (piano)"            -- Cane.verso
+  end
+  func str descrivi()
+    result := "il cucciolo " + inherited.descrivi()  -- Animale.descrivi
+  end
+end
+
+? Cucciolo("Rex").descrivi()     -- il cucciolo Rex fa bau (piano)
+```
+
+`Animale.descrivi`, chiamato con `inherited.descrivi()`, chiama a sua volta `verso()`: il dispatch resta
+dinamico e risponde `Cucciolo.verso`.
+
+### 3.1 Il costruttore della base
+
+```
+class Persona
+  var str nome
+  proc Init(str nome)
+    this.nome := nome
+  end
+end
+class Studente(Persona)
+  var int matricola
+  proc Init(str nome, int matricola)
+    inherited(nome)                    -- Persona.Init
+    this.matricola := matricola
+  end
+end
+var Studente s := Studente("Anna", 123)
+? s.nome, " ", s.matricola            -- Anna 123
+```
+
+### 3.2 Quale base: quella della classe in cui è scritto
+
+`inherited` si risolve sulla classe **in cui il metodo è scritto**, non su quella dell'istanza. Con
+`A ← B ← D`:
+
+```
+class A
+  func float area()
+    result := 1.0
+  end
+end
+class B(A)
+  func float area()
+    result := inherited.area() + 1.0     -- scritto in B: la base e' A
+  end
+end
+class D(B)
+end
+? D().area()      -- 2.0
+```
+
+`D().area()` esegue `B.area`. Se `inherited` si risolvesse sulla classe dell'istanza (`D`), la sua base
+sarebbe `B` e `B.area` richiamerebbe sé stesso all'infinito.
+
+Il metodo trovato in una base è la versione **visibile in quella base**: propria, o ereditata dal
+nonno. Una classe e la sua base possono stare in moduli diversi (`class M(m.A)`).
+
+### 3.3 Errori
+
+| situazione | errore |
+|---|---|
+| `inherited` fuori da un metodo (modulo, func del modulo, inizializzatore di attributo) | compilazione: `inherited outside a method` |
+| `inherited` in una classe senza basi | compilazione: `inherited in a class without base classes` |
+| nessuna base ha il metodo | runtime: `inherited: no base class of m.B defines q` |
+| il nome nella base è un attributo (`inherited.x`) | runtime: `inherited: x is not a method` |
+| due basi hanno metodi diversi con quel nome | runtime: `inherited: p is ambiguous in m.C: call A1.p or A2.p` (sezione 4.1) |
+
+---
+
+## 4. Ereditarietà multipla
+
+Una classe può avere più basi: `class C(A, B)`. Eredita i membri di tutte, con queste regole:
+
+| il nome arriva da | esito |
+|---|---|
+| una sola base | si eredita |
+| due basi, **la stessa definizione** (arrivata per due strade) | si eredita una volta: nessun conflitto |
+| due basi, due **metodi diversi** | errore, **a meno che `C` lo ridefinisca**: `method 'p' inherited from A and B must be redefined in the class` |
+| due basi, due **attributi diversi** | errore: `attribute 'x' inherited from both A and B` |
+| due basi, un metodo e un attributo | errore: `'x' inherited from A and B as both a method and an attribute` |
+
+Un'istanza di `C` appartiene sia ad `A` che a `B` (`is`, `--typecheck`).
+
+### 4.1 Scegliere la base: la chiamata qualificata `X.m`
+
+Se `C` ridefinisce `p` e due basi hanno ciascuna il suo `p`, `inherited(...)` non sa quale versione
+chiamare ed è un errore. Il messaggio suggerisce la soluzione: **qualificare con il nome della base**.
+
+In un metodo di `C`, `X.m(args)` chiama sull'istanza corrente la versione di `m` della base `X`, quando:
+
+- `X` è scritto **nell'elenco delle basi** di `C` (anche con il punto: `class C(m.A)` → `m.A.f()`);
+- `X` **non è un nome locale** del metodo. Una variabile o un parametro con quel nome restano una
+  variabile.
+
+`X.m` senza chiamata è il metodo legato all'istanza (`var any f := X.m`).
+
+Fuori da questi casi `X.m` è l'accesso alla classe di sempre: nel modulo, negli inizializzatori, in una
+classe che non ha `X` fra le basi **dirette**. Un antenato non diretto non qualifica: si raggiunge
+attraverso la base che lo contiene.
+
+Errori della forma qualificata: `inherited: m.X does not define q`, `inherited: x is not a method`.
+
+---
+
+## 5. Il diamante
+
+Il diamante si forma quando due basi di una classe derivano a loro volta da una base comune:
+
+```
+            Dispositivo
+            /         \
+      Stampante     Scanner
+            \         /
+          Multifunzione
+```
+
+```
+class Dispositivo
+  var int accensioni := 0
+  var str stato := "spento"
+  proc accendi()
+    accensioni := accensioni + 1
+    stato := "acceso"
+    ? "Dispositivo.accendi"
+  end
+  func str info()
+    result := "dispositivo " + stato
+  end
+end
+class Stampante(Dispositivo)
+  proc accendi()
+    inherited()
+    ? "Stampante: carta pronta"
+  end
+end
+class Scanner(Dispositivo)
+  proc accendi()
+    inherited()
+    ? "Scanner: lampada calda"
+  end
+end
+class Multifunzione(Stampante, Scanner)
+  proc accendi()                     -- obbligatorio: Stampante e Scanner hanno due accendi diversi
+    Stampante.accendi()
+    Scanner.accendi()
+  end
+end
+
+var Multifunzione m := Multifunzione()
+m.accendi()
+? m.accensioni
+? m.info()
+```
+
+Output:
+
+```
+Dispositivo.accendi
+Stampante: carta pronta
+Dispositivo.accendi
+Scanner: lampada calda
+2
+dispositivo acceso
+```
+
+Cosa succede nel diamante:
+
+1. **Gli attributi della base comune esistono una volta sola.** `accensioni` e `stato` arrivano a
+   `Multifunzione` per due strade, ma sono la stessa definizione: l'istanza ha **un** `accensioni`. Per
+   questo arriva a 2.
+2. **I metodi non ridefiniti arrivano una volta sola.** `info` viene da `Dispositivo` per due strade, è
+   lo stesso metodo, e non serve ridefinirlo.
+3. **I metodi ridefiniti nei due rami vanno ridefiniti.** `Stampante.accendi` e `Scanner.accendi` sono
+   diversi: senza un `accendi` in `Multifunzione` la classe non si crea.
+4. **`inherited()` è ambiguo**, e si sceglie con la chiamata qualificata:
+
+   ```
+   class MF2(Stampante, Scanner)
+     proc accendi()
+       inherited()
+     end
+   end
+   -- inherited: accendi is ambiguous in m.MF2: call Stampante.accendi or Scanner.accendi
+   ```
+5. **Il metodo della base comune può girare due volte.** Nell'esempio `Dispositivo.accendi` viene
+   eseguito sia dal ramo di `Stampante` che da quello di `Scanner`. È il comportamento di C++ e di
+   Eiffel, mentre Python lo evita con un ordine di risoluzione (C3) e un `super()` cooperativo. In
+   cpl2 sta a chi scrive la classe in fondo decidere: per esempio chiamare `Stampante.accendi()` e,
+   per lo scanner, un metodo che non risale alla base comune.
+6. **Gli inizializzatori girano una volta per classe**, dalle basi alla derivata:
+
+   ```
+   class D0
+     var int a := traccia("D0")
+   end
+   class D1(D0)
+     var int b := traccia("D1")
+   end
+   class D2(D0)
+     var int c := traccia("D2")
+   end
+   class D3(D1, D2)
+     var int d := traccia("D3")
+     proc Init()
+       ? "Init di D3"
+     end
+   end
+   var D3 x := D3()
+   ```
+   Output:
+   ```
+   inizializzo D0
+   inizializzo D1
+   inizializzo D2
+   inizializzo D3
+   Init di D3
+   ```
+   `D0` è inizializzato una volta sola, anche se è la base di due basi. Gli `Init` invece sono metodi:
+   se `D1.Init` e `D2.Init` chiamano entrambi `inherited(...)`, `D0.Init` gira due volte (punto 5).
+
+---
+
+## 6. Conformità a un'interfaccia: `<I>`
+
+`class Q <I>` dichiara che `Q` **è un** `I` senza ereditare niente da `I`. È un contratto nominale:
+
+- `Q` deve avere **ogni nome** di `I`, propri o ereditati. Altrimenti, alla creazione della classe:
+  `class m.Rotto does not implement m.Forma.area`;
+- `Q` **non eredita** niente da `I`: né attributi, né metodi, né valori iniziali;
+- un'istanza di `Q` appartiene a `I` per `is` e per `--typecheck`, quindi si può usare dove si aspetta
+  un `I`.
+
+```
+class Forma
+  func float area()
+    result := 0.0
+  end
+  var str nome
+end
+class Quadrato <Forma>
+  var float lato := 2.0
+  var str nome := "quadrato"
+  func float area()
+    result := lato * lato
+  end
+end
+
+var Forma f := Quadrato()
+? f.area(), " ", f.nome            -- 4.0 quadrato
+? (f is Forma), " ", (f is Quadrato)   -- true true
+```
+
+Regole:
+
+- **Transitiva sugli antenati.** `class Impl <Media>`, con `Media(Base)`, rende un `Impl` anche un
+  `Base`.
+- **Ereditata dalle derivate.** Una derivata di `Quadrato` è una `Forma` anche senza scriverlo.
+- **Combinabile con le basi.** `class C(A, B) <I, J>`: prima le basi, poi le interfacce.
+- **Controlla i nomi, non le firme.** `area` deve esistere in `Q`, ma il suo tipo non viene confrontato
+  con quello di `Forma.area`.
+- **Nominale.** Una classe con gli stessi membri ma senza `<Forma>` non è una `Forma`.
+
+Derivazione e conformità a confronto:
+
+| | `class B(A)` | `class B <A>` |
+|---|---|---|
+| `B` è un `A` (`is`, `--typecheck`) | sì | sì |
+| `B` riceve i membri di `A` | sì | no |
+| `B` deve avere i nomi di `A` | (li ha, ereditati) | sì, scritti o ereditati da una base |
+| conflitti di nomi fra più `A` | regole della sezione 4 | nessuno: niente si eredita |
+| `inherited` e `A.m(...)` raggiungono `A` | sì | no |
+
+---
+
+## 7. Classi generiche
+
+Il manuale completo dei generici (classi, funzioni, metodi, inferenza) è `docs/generici in cpl2.md`.
+Una classe può avere **parametri di tipo**, scritti fra `[` e `]` dopo `class`:
+
+```
+class [T] pila
+  var array[T] elementi := []
+  proc metti(T x)
+    elementi.Append(x)
+  end
+  func T togli()
+    result := elementi.Remove(elementi.Len - 1)
+  end
+end
+var pila[int] p := pila[int]()
+p.metti(1)
+p.metti(2)
+? p.togli(), " ", p, " ", p.T          -- 2 <instance of m.pila[int]> int
+```
+
+### 7.1 Template e istanziazione
+
+- **Template.** `pila` da sola è un **template**, non una classe: si stampa `<generic class m.pila[T]>`
+  e il suo corpo non gira alla dichiarazione.
+- **Istanziazione.** `pila[int]` è una classe vera: il corpo gira la prima volta che serve, con `T`
+  uguale a `int`. Così `elementi` è un `array[int]` marcato, il parametro di `metti` è un `int` e,
+  con `-c`, `p.metti("a")` è un errore.
+- **Identità.** Le istanziazioni sono in cache: `pila[int]` scritto due volte è la stessa classe.
+  Il nome dell'istanziazione scrive le classi argomento nella forma `m.punto`, anche dentro un tipo
+  composto: `<class m.pila[m.punto]>`, `<class m.pila[array[m.punto]]>`.
+  `pila[int]` e `pila[any]` sono classi diverse e non derivano l'una dall'altra (nessuna varianza).
+- **`T` è un membro costante** dell'istanziazione: `p.T` e `pila[int].T` valgono `int`, `T` compare
+  in `Dict` e non si può assegnare.
+
+Si istanzia ovunque serve un tipo e nelle espressioni:
+
+| scrittura | dove |
+|---|---|
+| `var pila[int] p`, `proc f(pila[str] q)`, `array[pila[int]]` | come tipo |
+| `class C(pila[int])`, `class C <pila[int]>` | come base o conformità |
+| `pila[int]()`, `pila[punto]()`, `coppia[int, str]()` | in un'espressione |
+
+In un'espressione l'argomento può essere un tipo che comincia con una parola riservata (`int`,
+`array[str]`, `tuple[...]`...) o un nome che vale un tipo (`pila[punto]`). Unioni, `T!`, `with` e
+firme si passano attraverso un alias: `type pila[int|str] misto`, poi `misto()`.
+
+Usare il template senza argomenti è un errore (`class m.pila is generic: give its type arguments`),
+come darne il numero sbagliato o darli a una classe normale (`class m.C is not generic`).
+
+### 7.2 `T` nei metodi
+
+Nei metodi `T` è sempre quello della classe **in cui il metodo è scritto**, anche su un'istanza di
+una derivata che ha un suo `T`, o che eredita da due generiche:
+
+```
+class [T] A
+  func any ta()
+    result := T
+  end
+end
+class [T] B
+  func any tb()
+    result := T
+  end
+end
+class C(A[int], B[str])
+end
+var C c := C()
+? c.ta(), " ", c.tb()                   -- int str
+```
+
+### 7.3 Ereditarietà e vincoli
+
+- **Basi istanziate.** Una classe generica può derivare da un'istanziazione, anche con i propri
+  parametri: `class [T] pila_contata(pila[T])`. Una classe normale eredita i parametri della base
+  come membri: `class pila_int(pila[int])` ha `T` uguale a `int`. `inherited` e la chiamata
+  qualificata `pila.metti(x)` funzionano anche qui.
+- **Vincoli.** `[T<ordinabile>]` accetta solo argomenti di tipo che sono sottotipi di `ordinabile`:
+  `ordinabile` stessa, le classi che ne derivano, anche indirettamente, e quelle conformi
+  (`class c <ordinabile>`). Con un vincolo `pila[int]` vanno bene `pila[int]` e le classi che ne
+  derivano, non `pila[any]`. Un'unione come argomento va bene solo se ogni alternativa rispetta il
+  vincolo. Un argomento diverso è un errore all'istanziazione: `class m.lista: int does not satisfy
+  the constraint m.ordinabile of T`, `class m.lista: m.numero|m.altro does not satisfy ...`. Le
+  regole per ogni genere di tipo sono in `docs/generici in cpl2.md`, sezione 7.1.
+- **Ricorsione.** Una classe generica può usare sé stessa: `class [T] nodo` con dentro `var nodo[T]
+  prossimo`.
+
+### 7.4 Metodi generici
+
+Anche un metodo può avere parametri di tipo, come una func del modulo (`docs/tipi in cpl2.md`,
+sezione 6.1). Gli argomenti di tipo si scrivono o si lasciano inferire dai valori:
+
+```
+class scatola
+  var str U := "campo"
+  func [U] U primo(array[U] a)
+    result := a[0]
+  end
+  func [U] bool e(any v)
+    result := (v is U)
+  end
+end
+var scatola s := scatola()
+? s.primo[int]([7, 8])                 -- 7
+? s.e[str](1), " ", s.U                -- false campo
+? s.primo                              -- <generic func m.scatola.primo[U]>
+? s.primo(["x"])                       -- x: U = str, inferito
+```
+
+- **`U` nel corpo** vale l'argomento, anche se la classe ha un campo `U`. In una classe generica il
+  metodo vede sia `T` della classe sia i suoi parametri: `class [T] B` con `proc [U] p()` dentro.
+- **Ridefinizione:** un metodo generico si ridefinisce con un metodo generico. Ridefinirlo con un
+  metodo normale (o il contrario) è un errore alla fine della classe: `class m.B: f is generic in
+  m.A but not in m.B`.
+- **Ricorsione:** `m[U](x)` (o `m(x)`, inferito) nel corpo chiama il metodo dell'istanza, quindi la
+  versione ridefinita in una classe derivata.
+- **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
+  argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
+  essere generici (`class m.C: Init cannot be generic`).
+
+## 8. Cosa non c'è ancora
+
+- **`abstract`:** i metodi astratti si compilano, ma a runtime danno `pcode not implemented`.
+- **`local` sui membri:** la visibilità ristretta al modulo non c'è.
+- **`invariant` di classe:** si compila come commento.
+- **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
+  dalla base diretta che lo contiene.
+- **Interfacce:** non controllano la firma dei metodi; l'eredità dei contratti (`pre`/`post`) delle
+  interfacce non c'è.
+- **Accesso statico alla classe:** è da vietare (`classi.cpl`). Oggi `Punto.x` vale `nil` e
+  `Punto.m(...)` dà `calling unbound method`, tranne che nella chiamata qualificata della sezione 4.1.

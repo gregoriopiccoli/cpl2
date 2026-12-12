@@ -1,0 +1,88 @@
+/*
+
+   assert <condizione> e assert <condizione> : <messaggio>: con la condizione vera non fanno
+   niente. I casi che interrompono il programma sono in fondo, dentro try/catch.
+
+*/
+
+assert 1<2
+assert 1<2 : "mai"
+assert true
+
+// il vettore di deptypes.cpl, con la dimensione passata a Init
+class Vettore
+  var array[any] a
+  var int dim
+  proc Init(int d)
+    var int i
+    dim := d
+    a := []
+    for i := 0 to dim-1
+      a.Append(nil)
+    end
+  end
+  func any Slice(int idx)
+    assert 0<=idx<dim : "Out of bounds"
+    result := a[idx]
+  end
+  proc Storeslice(int idx, any value)
+    assert 0<=idx<dim : "Out of bounds"
+    a[idx] := value
+  end
+end
+
+var any v := Vettore(10)
+v[1] := 10
+v[9] := "fine"
+? v[0], ' ', v[1], ' ', v[9]
+? "dopo"
+
+-- errori a runtime (prima in assert_err.cpl)
+try
+  assert 1>2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert 0<=12<10 : "Out of bounds"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert false : 42
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert nil : "x"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? v[20]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? #2026-01-01#<1<2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1<2<"a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

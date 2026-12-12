@@ -1,0 +1,16 @@
+// modulo usato da from_uso.cpl e from_err.cpl con from from_mod import ...: dichiara una
+// variabile, una funzione che la legge, una classe, un'enum e un tipo. Non stampa niente (il
+// .out vuoto fa compilare il modulo da runtest prima dei programmi che lo importano).
+var int x := 1
+var str s
+func int f(int k)
+  result := k + x
+end
+class C
+  var int v := 10
+  func int doppio()
+    result := v * 2
+  end
+end
+enum colore rosso, verde
+type int! intero

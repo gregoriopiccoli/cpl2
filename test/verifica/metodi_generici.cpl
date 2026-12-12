@@ -1,0 +1,21 @@
+-- metodi generici in verify (change metodi-generici): il metodo e' un'unita' (C.m) con U
+-- sconosciuto, le chiamate alle istanziazioni sono opache e il codice del modulo non si ferma
+class ord
+end
+class [T] C
+  var int n := 0
+  func [U<ord>] int! conta(U x, int! k)
+    pre k >= 0
+    post result > k
+    var U y := x
+    var T z
+    result := k + 1
+  end
+end
+var C[int] c := C[int]()
+var int r := c.conta[ord](nil, 3)
+func int! doppio(int! k)
+  pre k < 1000 and k > -1000
+  result := k * 2
+end
+assert doppio(3) = 6

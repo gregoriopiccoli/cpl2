@@ -1,0 +1,12 @@
+-- tipi con with: il caso rappresentativo di un rifiuto non preso. Compila soltanto.
+-- Gli altri rifiuti (int! with, predicato che non e' un bool, predicato su nil con this>0)
+-- sono in fondo a with_types.cpl, ciascuno in un try.
+--
+-- Con: ./compiler test/with_types_err.cpl && ./interpreter --typecheck test/with_types_err.pcd
+-- ci si aspetta su stderr
+--   with_types_err:11: x: value -1 is not compatible with type int with(...)
+-- e l'uscita 1. Senza --typecheck il programma invece prosegue: il predicato non viene eseguito.
+
+type int with this>0 positivo
+var positivo x := -1
+? x

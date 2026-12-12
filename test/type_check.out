@@ -16,3 +16,27 @@ vuota()=nil
 qualsiasi()=ciao
 g(9)=18
 g(8)=16
+136: i: value pippo is not compatible with type int
+142: j: value pippo is not compatible with type int
+148: ni: value nil is not compatible with type int!
+154: x: value a is not compatible with type int
+160: x: value nil is not compatible with type int!
+166: aa: value pippo is not compatible with type array[int]
+95: result: value pippo is not compatible with type int
+98: result: value nil is not compatible with type int!
+184: fl: value 1.5 is not compatible with type int
+190: fs: value a is not compatible with type float
+102: li: value a is not compatible with type int
+109: x: value a is not compatible with type int
+113: gm: value a is not compatible with type int
+116: gm: value a is not compatible with type int
+220: assente name not found
+121: x: value a is not compatible with type int
+124: name 'k' not found in istance of class type_check.Pt
+238: ea: value ebeta.b3 is not compatible with type ealfa
+244: x: value 1 is not compatible with type ealfa
+250: en: value nil is not compatible with type ealfa!
+256: name 'a4' not found in enum ealfa
+262: enum ealfa: values cannot be assigned
+268: enum: only = and <> are allowed
+274: ek: enums have no key

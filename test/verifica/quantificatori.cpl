@@ -1,0 +1,24 @@
+-- quantificatori nei contratti: verify li attraversa come un ciclo, l'esito e' approssimato
+-- (change quantificatori)
+
+func array[int] f(array[int] a)
+  post all int v in result : v > 0
+  result := a
+end
+
+func bool g(array[int!] a)
+  result := all int! v in a : v + 1 > v
+end
+
+func bool h(int! n)
+  pre n >= 0
+  result := exists int i := 0 to n : i * 2 = n
+  assert result or n mod 2 = 1
+end
+
+func int k(int! n)
+  pre all int i := 0 to n : i >= 0
+  result := n + 1
+end
+
+var int z := k(3)

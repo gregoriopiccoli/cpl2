@@ -1,0 +1,9 @@
+classi_generiche:9: post proved
+classi_generiche:11: overflow not proved
+  possible counterexample: n = 9223372036854775807
+classi_generiche:19: overflow proved
+classi_generiche:20: overflow proved
+classi_generiche:22: pre of doppio proved
+classi_generiche:22: operand proved
+classi_generiche:22: assert not proved
+verify: 5 proved, 0 refuted, 2 not proved

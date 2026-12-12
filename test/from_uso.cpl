@@ -1,0 +1,50 @@
+/*
+
+   from <modulo> import <nomi>: ogni nome e' una copia (valore e tipo dichiarato) del nome del
+   modulo, senza il simbolo del modulo. Si importano variabili, funzioni, classi, enum, tipi e i
+   nomi di un modulo nativo. L'atteso e' from_uso.out.
+
+*/
+
+from from_mod import x, f, C, colore, intero, s
+? x
+? f(2)
+var C c := C()
+? c.doppio()
+? colore.rosso
+? intero
+? s
+
+// copia, non legame: il modulo e il nome importato si assegnano separatamente
+import from_mod
+from_mod.x := 7
+? x
+? f(2)
+x := 5
+? from_mod.x
+
+// i nomi importati sono nomi del modulo corrente: anche thismodule li vede
+? thismodule.x
+
+// un modulo nativo
+from time import Date, Milliseconds
+? (Date() is date)
+? (Milliseconds() >= 0)
+
+-- errori a runtime (prima in from_err.cpl)
+
+-- x e' una copia con il tipo dichiarato del modulo (int)
+try
+  x := "s"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- from non crea il simbolo del modulo (from_mod qui e' importato anche con import: si usa time)
+try
+  ? time.Date
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

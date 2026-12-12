@@ -1,0 +1,6 @@
+-- modulo importato da nomi_dict.cpl (test completo senza output): i suoi nomi per q.Dict
+var int i := 1
+func int f()
+  result := i
+end
+enum colore rosso, verde

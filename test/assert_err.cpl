@@ -1,0 +1,12 @@
+/*
+
+   Errori di assert e del confronto concatenato. Test di sola compilazione (nessun .out): i casi
+   che interrompono il programma sono casi try/catch in fondo a assert.cpl; qui resta un solo caso
+   non preso, che si verifica a mano.
+
+*/
+
+// caso non preso: ./interpreter assert_err.pcd scrive su stderr
+//   assert_err:12: assert failed
+// ed esce con 1
+assert 1>2

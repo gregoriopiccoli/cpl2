@@ -1,0 +1,21 @@
+3
+8
+9
+k=2
+2
+10
+[1,1]
+30 70
+10
+nil
+1.0
+assume ok
+3
+4: pre failed
+13: pre: i negativo
+117: post: troppo piccolo
+121: post failed
+152: assume failed
+158: assume: mai
+164: assume: the condition is not a bool
+125: result: not inside a func

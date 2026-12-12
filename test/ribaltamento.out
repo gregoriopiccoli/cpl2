@@ -1,0 +1,23 @@
+a=1 b=2 c=3
+a=1 b=2 c=3
+a=1 b=2 c=3
+a=1 b=2 c=3
+a=1 b=2 c=3
+q
+a=10 b=200
+a=0 b=5
+a=1 b=2 c=3
+x=1 a=0 b=2
+x=9 a=0 b=7
+6
+1 {z:2}
+1 [2,3]
+5 8 16
+<instance of ribaltamento.V>
+pi
+2
+88: spread: 3 is not an array, a tuple or a dict
+95: spread: nil is not an array, a tuple or a dict
+101: parameter 'a' passed twice calling pn
+107: too many parameters calling ... 
+113: parameter 'z' not found calling pn

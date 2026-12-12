@@ -76,7 +76,7 @@ dell'espressione.
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` il modulo dichiara `var int g := 0` e una proc esegue `thismodule.g := "a"`
-- **THEN** l'esecuzione fallisce con lo stesso messaggio di `g := "a"` (`g: il valore a non e' compatibile con il tipo int`)
+- **THEN** l'esecuzione fallisce con lo stesso messaggio di `g := "a"` (`g: value a is not compatible with type int`)
 
 ### Requirement: thismodule si comporta come un riferimento
 `thismodule` SHALL essere usabile ovunque e' ammesso un riferimento: qualificato in lettura o
@@ -93,8 +93,8 @@ al modulo per nome e i builtin SHALL restare raggiungibili come da un modulo imp
 - **THEN** stampa `7`
 
 #### Scenario: builtin
-- **WHEN** il programma esegue `? thismodule.hello`
-- **THEN** stampa `<hello: built-in function>`
+- **WHEN** il programma esegue `? thismodule.typecheck`
+- **THEN** stampa `<func bool builtin.typecheck(bool on) -- built-in>`
 
 #### Scenario: nome assente
 - **WHEN** il modulo non dichiara `k` e il programma esegue `? thismodule.k`
@@ -120,7 +120,7 @@ assegnamento nudo. Questi usi SHALL essere errori di sintassi del compilatore.
 
 #### Scenario: dichiarazione rifiutata
 - **WHEN** si compila un sorgente che contiene `var int thismodule := 1`
-- **THEN** il compilatore segnala `syntax error at line N!` su stderr ed esce con un codice diverso da 0
+- **THEN** il compilatore segnala su stderr `syntax error: unexpected reserved word 'thismodule'` ed esce con un codice diverso da 0
 
 #### Scenario: assegnamento nudo rifiutato
 - **WHEN** si compila un sorgente che contiene `thismodule := 1`

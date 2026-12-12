@@ -1,0 +1,15 @@
+/*
+
+   il built-in typecheck accende il check: i casi rifiutati sono in typecheck_builtin.cpl,
+   in fondo, ciascuno in un try. Qui resta un solo caso rappresentativo NON preso, per il
+   percorso di stampa di un errore: test di sola compilazione (nessun .out), si verifica a
+   mano, anche senza -c (il controllo lo accende il built-in).
+   Atteso: su stderr
+     typecheck_builtin_err:15: i: value pippo is not compatible with type int
+   ed exit 1.
+
+*/
+
+typecheck(true)                -- accende: il controllo non dipende da --typecheck
+var int i := 1
+i := "pippo"                   // typecheck_builtin_err:15: i: value pippo is not compatible with type int

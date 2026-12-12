@@ -1,0 +1,50 @@
+-- collezioni --
+true
+false
+true
+false
+true
+true
+false
+true
+true
+-- intervalli --
+true
+false
+true
+false
+true
+false
+-- cortocircuito --
+1
+2
+false
+5
+true
+true
+-- vuoti --
+true
+false
+true
+false
+-- annidati e precedenza --
+true
+false
+false
+true
+true
+true
+-- visibilita --
+true
+3 0 1
+-- contratti --
+[2,4]
+[1,7,7]
+[1,7,7,3]
+true
+102: the condition is not a bool: 1
+109: v: value a is not compatible with type int
+115: array: index 1 out of range
+98: pre failed
+true
+128: v name not found

@@ -1,0 +1,9 @@
+2
+[1,a]
+|1,a|
+[1,a,2]
+3
+[x,nil]
+2
+<func int tuple.get_Len() -- built-in>
+<func array[any] tuple.ToArray() -- built-in>

@@ -164,3 +164,62 @@ for each i in [1,2,3]
   n:=n+i
 end
 ? n
+
+-- errori a runtime (prima in foreach_err.cpl)
+try
+  for each v,k in |1,2|
+    ? 'corpo'
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  for each v in 5
+    ? 'corpo'
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  for each s in 'abc'
+    ? 'corpo'
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  for each j in [1,2]
+    ? 'corpo'
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+proc p()
+  var int w
+  for each w,k in [1]
+    ? 'corpo'
+  end
+end
+try
+  p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  for each v in [1] with v
+    ? 'corpo'
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

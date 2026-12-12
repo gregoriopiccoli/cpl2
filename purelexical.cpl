@@ -576,6 +576,8 @@
    -- D().area() esegue B.area(); se inherited fosse risolto sulla classe dinamica (D),
    -- la base di D e' B -> inherited.area() richiama B.area() -> ricorsione infinita.
    -- Risolto lessicalmente (B e' la classe del metodo) -> A.area(): corretto.
+   FATTO (change chiamata-ereditata): il compilatore emette LOAD_INHERITED "<classe> <metodo>",
+   la classe e' cercata nel modulo del sorgente; inherited(args) e inherited.m(args).
 
    CONFLITTO DI NOMI: in questo file la categoria dei nomi "presunti ereditati" si chiama
    INHERITED (sezioni 4, 6, 9), ma inherited e' gia' una parola del linguaggio con un altro
@@ -804,6 +806,16 @@
    chi importa il modulo.
 
    16.2 const: "solo alla dichiarazione", con un pcode dedicato
+
+   REALIZZATO (change variabili-const) in modo diverso da quanto discusso qui sotto:
+   - sintassi: const al posto di var (const int k := 10), non in coda alla lista;
+     var ... const e' ora un errore di sintassi
+   - p-code: VAR_STORE k (o BLOCK_VAR_STORE k.<n>) seguito da CONST k, niente CONST_STORE
+   - il flag sta nel layout; il controllo non e' in storeSlot (percorso caldo): il
+     compilatore rifiuta ogni assegnazione che compilerebbe per posizione, l'interprete
+     controlla solo i percorsi per nome, STOREX, LOADREF e from
+   - const superficiale; campi di classe const non ancora (errore di compilazione)
+   La discussione che segue resta come storia delle alternative.
 
    CONST_STORE x al posto di VAR_STORE x: dichiara la variabile, la assegna e la marca
    come costante IN UN'UNICA ISTRUZIONE, CON IL NOME. Risolve il problema del CONST di

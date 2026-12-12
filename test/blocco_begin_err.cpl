@@ -1,0 +1,44 @@
+-- blocco begin: errori del compilatore, verificati a mano (il test e' compile-only, i casi sono in
+-- commento). Gli errori a runtime sono in fondo a blocco_begin.cpl.
+--
+-- un pre a meta' di un begin:
+--   begin
+--     ? 1
+--     pre true
+--   end
+-- e1.cpl:3:3: 'pre' must be at the start of a func, proc, method or begin block
+--
+-- un post a livello del modulo, fuori da ogni blocco:
+--   post true
+-- e2.cpl:1:1: 'post' must be at the start of a func, proc, method or begin block
+--
+-- begin e' una parola riservata:
+--   var int begin := 1
+-- e4.cpl:1:9: syntax error: unexpected reserved word 'begin', expected a name, 'with', 'not' or '|'
+-- hint: 'begin' is a reserved word and cannot be used as a name
+--
+-- un begin senza end:
+--   begin "x"
+--     ? 1
+-- e5.cpl:2:6: syntax error: unexpected end of file, expected an expression, 'end', 'var', 'const', '?', 'if', ...
+-- e5.cpl:1:1: note: 'begin' opened here has no matching 'end'
+--
+-- una var del blocco con un nome gia' dichiarato fuori:
+--   var int z
+--   begin
+--     var int z := 1
+--   end
+-- e6.cpl:3:11: name 'z' is already declared outside this block
+--
+-- il listato (./asm) di begin "ordina" / ? 1 / end:
+--   LINE 1
+--   BEGIN ordina
+--   LINE 2
+--   INT_CONST 1
+--   PRINT 1
+--   LINE 3
+--   ENDBEGIN
+
+begin "ordina"
+  ? 1
+end

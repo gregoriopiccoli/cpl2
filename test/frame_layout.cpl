@@ -78,3 +78,45 @@ end
 dflt(1)
 dflt(1,5)
 dflt(1,5,0)
+
+-- errori a runtime (prima in frame_layout_err.cpl)
+
+-- var nel corpo di un ciclo: variabile del blocco, si ridichiara a ogni giro (change
+-- scope-di-blocco; prima la seconda volta era name already in context)
+proc doppio()
+  var int n := 0
+  while n<2
+    var int k := n
+    ? k
+    n := n+1
+  end
+end
+
+-- for su un nome del layout non ancora dichiarato
+proc forPrima()
+  for i := 1 to 3
+    ? i
+  end
+  var int i
+end
+
+-- default che legge un parametro successivo, non ancora dichiarato
+proc dopoDefault(int a:=b, int b:=1)
+  ? a
+end
+
+doppio()
+
+try
+  forPrima()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+try
+  dopoDefault()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

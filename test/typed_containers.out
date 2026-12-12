@@ -1,0 +1,38 @@
+true=true
+false=false
+[1]=[1]
+true=true
+[1,s]=[1,s]
+true=true
+false=false
+true=true
+true=true
+true=true
+[1.0,2.5]=[1.0,2.5]
+[1.0,2.5,3.0]=[1.0,2.5,3.0]
+[0.0,1.0,2.5,3.0]=[0.0,1.0,2.5,3.0]
+[0.0,7.0,2.5,3.0]=[0.0,7.0,2.5,3.0]
+true=true
+[[1],[2,3,4]]=[[1],[2,3,4]]
+[1.0]=[1.0]
+2=2
+false=false
+1.0=1.0
+true=true
+true=true
+false=false
+true=true
+|1,a|=|1,a|
+true=true
+102: ra: value [x] is not compatible with type array[int]
+108: array[int]: value x is not compatible with type int
+114: array[int]: value x is not compatible with type int
+120: array[int]: value x is not compatible with type int
+126: rs: value [1] is not compatible with type array[str]
+132: array[int]: value s is not compatible with type int
+138: dict[int]: value x is not compatible with type int
+91: array[str]: value 1 is not compatible with type str
+150: array[int]: value x is not compatible with type int
+156: array[int]: value x is not compatible with type int
+162: dict[int]: value x is not compatible with type int
+168: array[str]: value 1 is not compatible with type str

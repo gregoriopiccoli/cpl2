@@ -1,0 +1,48 @@
+2026
+10
+11
+7
+6
+366
+true
+false
+29
+30
+2027-01-02
+2024-02-29
+2026-02-28
+2025-01-15
+2025-02-28
+2026-10-11
+2026-10-12
+28
+-358
+2024-02-01
+2024-02-29
+6
+0001-01-01
+9999-12-31
+2026-10-11
+4
+2026-01-01
+2026
+10
+<func int date.DaysTo(date! other) -- built-in>
+<func date date.AddMonths(int! months) -- built-in>
+<func bool date.IsLeapYear() -- built-in>
+<func date builtin.MakeDate(int! year, int! month, int! day) -- built-in>
+63: AddDays: date out of range 0000-9999
+69: AddDays: date out of range 0000-9999
+75: AddMonths: date out of range 0000-9999
+81: AddYears: date out of range 0000-9999
+87: AddDays: date out of range 0000-9999
+93: DaysTo: other: value 3 is not compatible with type date!
+99: DaysTo: other: value nil is not compatible with type date!
+105: date: method 'Hour' not found
+111: date: methods cannot be assigned
+117: MakeDate: invalid date: 2026-2-30
+123: MakeDate: invalid date: 2026-13-1
+129: MakeDate: invalid date: 10000-1-1
+135: MakeDate: day: value nil is not compatible with type int!
+141: Format: unclosed [ in pattern
+147: Format: pattern: value 3 is not compatible with type str

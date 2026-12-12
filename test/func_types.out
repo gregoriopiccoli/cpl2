@@ -1,0 +1,29 @@
+5=5
+true=true
+true=true
+false=false
+7=7
+true=true
+false=false
+10=10
+false=false
+true=true
+true=true
+false=false
+40=40
+false=false
+true=true
+(int:int x)=(int:int x)
+10=10
+1=1
+false=false
+true=true
+true=true
+89: h1: value <func int func_types.fab(int a, str b) -- pcode> is not compatible with type (int:int)
+95: h2: value <func int func_types.f0() -- pcode> is not compatible with type (int:int)
+101: h3: value <proc func_types.pp(int with(...) a) -- pcode> is not compatible with type (int)
+107: h4: value <func int|str func_types.fl(int a) -- pcode> is not compatible with type (int:int)
+113: h5: value <proc func_types.p(int a) -- pcode> is not compatible with type (int:int)
+119: h6: value <func int func_types.fa(int a) -- pcode> is not compatible with type (int:int x)
+125: h7: value <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in> is not compatible with type (int:str, str)
+131: g: value <proc func_types.p(int a) -- pcode> is not compatible with type (int:int)

@@ -1,20 +1,46 @@
-DA FARE: (15)
+DA FARE: (26)
 
+29. ribaltamento x! anche nei costruttori tipizzati (array[int](a!), dict[int](d!)), se servira'
+28. le altre proprieta' dei built-in come accessori get_X (Year, Month, Day, DayOfWeek, DayOfYear,
+    IsLeapYear, DaysInMonth, Hour, Minute, Second, Millisecond, Date, Time, Value, Message,
+    Module, Line); un messaggio piu' chiaro di "call (with interpreter) not implemented" quando
+    si chiama un valore non chiamabile (es. s.Len())
+27. accessori get_X/set_X anche sul nome nudo X nei metodi (ora solo o.X e this.X), e una coppia
+    get/set che soddisfa un campo di un'interfaccia <a> (purelexical.cpl 1347)
+26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe
+    stampano `<instance of m.C>`, quindi finiscono sotto la stessa chiave
+25. variabili definite in un blocco
 13. fare ridefinizione di variabili (cambio tipo)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
-8. fare parametri posizionali
-9. fare parametri per referenza
-4. la sintassi per i "tipi dipendenti"
 
 FATTO:
 
+9. fare try-catch e usarlo anche per il check degli errori
+22. fare i parametri per referenza
+23. Init delle classi
+21. generare gli interi sempre con "makeInt"
+18. fare clocktime e datetime
+20. fare --jit
+19.  implementare  "from <module> import ..."
+16. fare metodi di date: Year(),Month(),Day()
+17. fare metodi di dizionari: Len, Has
+4. la sintassi per i "tipi dipendenti": `type <base> with <predicato> <nome>` e la variante `not`
+   girano. Il predicato e' p-code eseguito al controllo di tipo (con `--typecheck`), con `this`
+   legato al valore controllato in sola lettura e i nomi del modulo dichiarante visibili; `is`
+   lo valuta sempre. Restano fuori: le closure nel predicato (nessun frame esterno), una guardia
+   alla ricorsione e `require`/`ensure` (change with-types: `test/with_types.cpl`,
+   `test/with_types_stato.cpl`, `test/with_types_err.cpl`)
+
+8. fare parametri posizionali
 12. fare ridefinizione di metodi
 3. pCode delle classi
 10. fare esecuzione di import
 11. check di tipo nelle assegnazioni: ogni variabile porta il tipo dichiarato e le
     scritture (STORE, STOREX, VAR_STORE, legatura dei parametri) verificano la
-    compatibilita' — or/union, `any`/`?`, tipi `not` che rifiutano il nil
+    compatibilita' — or/union, `any`/`?`, tipi `not` che rifiutano il nil — ma il check
+    e' spento di default e si accende solo con `--typecheck`/`-c` (e col built-in
+    `typecheck()` da sorgente); collaudo manuale dei rifiuti con `-c`
     (change type-checking: `test/type_check.cpl`, `test/type_check_err.cpl`)
 
 7. non da errore quando dovrebbe aggiungere un nome che esiste già 

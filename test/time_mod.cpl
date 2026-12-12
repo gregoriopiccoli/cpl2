@@ -1,0 +1,81 @@
+/*
+
+   il modulo nativo time: visibile solo dopo import time. Data e millisecondi cambiano a
+   ogni esecuzione, quindi si stampano solo invarianti: il tipo, la monotonia, le firme.
+   La data esatta e la misura di un'attesa si verificano a mano (vedi la change
+   native-modules). Atteso (.out):
+
+     <module time>
+     <func date time.Date(bool! utc:=false) -- built-in>
+     <func int time.Milliseconds() -- built-in>
+     true
+     true
+     true
+     true
+     true
+     <module time>
+     true
+     <func bool builtin.typecheck(bool on) -- built-in>
+
+*/
+
+import time
+
+? time
+? time.Date
+? time.Milliseconds
+
+? (time.Date() is date)
+? (time.Date(utc:=true) is date)
+? (time.Date(false) is date)
+? (time.Milliseconds() is int)
+
+-- i millisecondi non arretrano
+var int a := time.Milliseconds()
+var int b := time.Milliseconds()
+? (b >= a)
+
+-- un modulo che importa time: il simbolo time esiste anche nel suo contesto
+import time_imp
+? time_imp.time
+? (time_imp.adesso() >= b)
+
+-- i built-in sempre presenti si raggiungono anche dal modulo nativo, come da ogni modulo
+? time.typecheck
+
+-- errori a runtime (prima in time_mod_err.cpl)
+var int k := 0
+try
+  time.Date := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? time.Date(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? time.Date(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Milliseconds()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un try per giro: al secondo giro STOREX passa dalla cache in linea, che non scavalca il rifiuto
+while k < 2
+  try
+    time.Date := 5
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+  k := k + 1
+end

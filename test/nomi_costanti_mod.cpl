@@ -1,0 +1,7 @@
+-- modulo per test/nomi_costanti.cpl: una func da assegnare qualificata e da prendere con from
+func int f()
+  result := 7
+end
+func int g()
+  result := 8
+end

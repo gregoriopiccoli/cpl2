@@ -1,0 +1,7 @@
+tipi:8: type of y refuted
+tipi:12: type of b refuted
+tipi:18: type of n not proved
+tipi:27: type of result refuted
+  counterexample: x = nil
+tipi:32: type of d proved
+verify: 1 proved, 3 refuted, 1 not proved

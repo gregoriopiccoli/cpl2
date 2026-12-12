@@ -15,5 +15,5 @@
 1=1
 4=4
 51=51
-<hello: built-in function>=<hello: built-in function>
+<func bool builtin.typecheck(bool on) -- built-in>=<func bool builtin.typecheck(bool on) -- built-in>
 false=false 99=99

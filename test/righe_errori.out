@@ -1,0 +1,11 @@
+17: the condition is not a bool: 1
+28: the condition is not a bool: nil
+37: the condition is not a bool: 1
+corpo
+48: the condition is not a bool: s
+55: the condition is not a bool: 1
+64: the condition is not a bool: 1
+72: the for variable must be int
+7: integer division by zero
+11: integer division by zero
+94: too many parameters calling ... 

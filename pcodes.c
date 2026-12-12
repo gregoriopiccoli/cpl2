@@ -189,6 +189,29 @@ int initpcodetxt(){
     pcodetxt[P_THISMODULE]=(char*)"THISMODULE"; //123
     pcodetxt[P_THIS]=(char*)"THIS"; //124
     pcodetxt[P_ENUM]=(char*)"ENUM"; //125
+    pcodetxt[P_TYPEDECL]=(char*)"TYPEDECL"; //126
+    pcodetxt[P_WITH_TYPE]=(char*)"WITH_TYPE"; //127
+    pcodetxt[P_ENDWITH]=(char*)"ENDWITH"; //128
+    pcodetxt[P_LOAD_REF_LOCAL]=(char*)"LOAD_REF_LOCAL"; //129
+    pcodetxt[P_STORE_REF_LOCAL]=(char*)"STORE_REF_LOCAL"; //130
+    pcodetxt[P_PARM_REF_DEFAULT]=(char*)"PARM_REF_DEFAULT"; //131
+    pcodetxt[P_ASSUME]=(char*)"ASSUME"; //132
+    pcodetxt[P_ENDTRY]=(char*)"ENDTRY"; //133
+    pcodetxt[P_ENDCATCH]=(char*)"ENDCATCH"; //134
+    pcodetxt[P_FINALLY]=(char*)"FINALLY"; //135
+    pcodetxt[P_ENDFINALLY]=(char*)"ENDFINALLY"; //136
+    pcodetxt[P_RIBALTA]=(char*)"RIBALTA"; //137
+    pcodetxt[P_NOMI]=(char*)"NOMI"; //138
+    pcodetxt[P_BUILTIN_MOD]=(char*)"BUILTIN_MOD"; //139
+    pcodetxt[P_BLOCK_VAR]=(char*)"BLOCK_VAR"; //140
+    pcodetxt[P_BLOCK_VAR_STORE]=(char*)"BLOCK_VAR_STORE"; //141
+    pcodetxt[P_CASE_TYPE]=(char*)"CASE_TYPE"; //142
+    pcodetxt[P_BEGIN]=(char*)"BEGIN"; //143
+    pcodetxt[P_ENDBEGIN]=(char*)"ENDBEGIN"; //144
+    pcodetxt[P_GENERIC_CLASS]=(char*)"GENERIC_CLASS"; //145
+    pcodetxt[P_GENERIC_INST]=(char*)"GENERIC_INST"; //146
+    pcodetxt[P_LOAD_PARTIPO]=(char*)"LOAD_PARTIPO"; //147
+    pcodetxt[P_GENERIC_FUNC]=(char*)"GENERIC_FUNC"; //148
     
     return 1;
 }

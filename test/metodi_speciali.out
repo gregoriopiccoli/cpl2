@@ -1,0 +1,21 @@
+<instance of metodi_speciali.C>
+5
+7
+3
+2
+9
+6
+3 nil
+10 x
+10
+1.5
+ab nil
+105: class metodi_speciali.Vuota: without Init the constructor takes no parameters
+111: class metodi_speciali.Vuota: without Init the constructor takes no parameters
+117: class metodi_speciali.Vuota: Slice not defined
+123: class metodi_speciali.Vuota: Storeslice not defined
+129: parameter 'z' not found calling Init
+135: parameter 'a' passed twice calling Init
+141: too many parameters calling ... 
+147: a: value a is not compatible with type int
+98: integer division by zero

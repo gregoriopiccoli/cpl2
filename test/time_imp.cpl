@@ -1,0 +1,7 @@
+-- modulo importato da time_mod.cpl (test completo senza output: runtest lo compila prima di
+-- time_mod, in ordine di nome): importa a sua volta il modulo nativo time
+import time
+
+func int adesso()
+  result := time.Milliseconds()
+end

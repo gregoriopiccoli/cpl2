@@ -1,0 +1,24 @@
+quantificatori:5: operand not proved
+  possible counterexample: a = nil
+quantificatori:5: post not proved
+  possible counterexample: a = nil
+quantificatori:10: overflow not proved
+  possible counterexample: a = nil
+quantificatori:15: operand proved
+quantificatori:15: overflow not proved
+  possible counterexample: n = 4611686018427387904
+quantificatori:15: operand proved
+quantificatori:15: operand proved
+quantificatori:15: overflow proved
+quantificatori:15: type of i proved
+quantificatori:16: assert not proved
+  possible counterexample: n = 2
+quantificatori:20: operand proved
+quantificatori:20: operand proved
+quantificatori:20: overflow not proved
+  possible counterexample: n = 9223372036854775807
+quantificatori:20: type of i proved
+quantificatori:21: overflow proved
+quantificatori:24: pre of k not proved
+quantificatori:24: type of z proved
+verify: 10 proved, 0 refuted, 7 not proved

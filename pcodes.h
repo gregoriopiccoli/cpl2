@@ -147,7 +147,30 @@
 #define P_THISMODULE 123 // spinge il contesto del modulo in cui e' scritto il codice (thismodule), senza operando
 #define P_THIS       124 // spinge l'istanza del metodo che esegue (this in un metodo), senza operando
 #define P_ENUM       125 // dichiara un'enum nel contesto corrente: operando "<nome> <valore> <valore> ..."
+#define P_TYPEDECL   126 // dichiara un alias di tipo nel contesto corrente: operando "<nome>", il tipo e' in cima allo stack
+#define P_WITH_TYPE  127 // tipo con with: consuma il tipo base e salta il predicato fino a ENDWITH, senza operando
+#define P_ENDWITH    128 // fine del predicato di un tipo con with: ferma la valutazione, senza operando
+#define P_LOAD_REF_LOCAL  129 // legge attraverso il parametro per referenza locale: operando "<nome> <pos>"
+#define P_STORE_REF_LOCAL 130 // scrive attraverso il parametro per referenza locale: operando "<nome> <pos>"
+#define P_PARM_REF_DEFAULT 131 // parametro per referenza con default (T@ x := espr): operando "<nome>", come PARM_DEFAULT
+#define P_ASSUME     132 // assume <cond> [: <msg>]: operando 1 o 2, controllato come ASSERT
+#define P_ENDTRY     133 // fine normale del corpo di un try: spinge nil e salta al finally (operando: Lf)
+#define P_ENDCATCH   134 // fine di un catch: toglie l'eccezione, spinge nil e salta al finally (operando: Lf)
+#define P_FINALLY    135 // inizio del finally: toglie il gestore, in cima resta l'eccezione in sospeso o nil
+#define P_ENDFINALLY 136 // fine del finally: toglie il valore in sospeso e, se non e' nil, lo rilancia
+#define P_RIBALTA    137 // x! come argomento: avvolge il valore in cima in un marcatore, espanso dalla CALL
 
-#define MAX_PCODE    125  // ultimo codice usato da un pcode
+#define P_NOMI       138 // v.Dict: sostituisce il valore in cima con l'array[str] dei suoi nomi
+#define P_BUILTIN_MOD 139 // builtin: spinge il contesto dei built-in
+#define P_BLOCK_VAR  140 // var di un blocco senza valore: dichiara, o ridichiara (giro successivo di un ciclo)
+#define P_BLOCK_VAR_STORE 141 // var di un blocco con valore: come VAR_STORE, ma ridichiara
+#define P_CASE_TYPE  142 // case di switch type: toglie il tipo, salta se il selettore (che resta) gli appartiene (regole di is)
+#define P_BEGIN      143 // inizio di un blocco begin (operando: l'etichetta); a runtime non fa niente
+#define P_ENDBEGIN   144 // fine di un blocco begin; a runtime non fa niente (segnano il blocco per verify)
+#define P_GENERIC_CLASS 145 // classe generica (operando: "nome T:k U:j", k vincoli per parametro): toglie i vincoli, dichiara il template, salta il corpo
+#define P_GENERIC_INST 146 // istanziazione (operando: n argomenti): sotto gli n tipi c'e' il template, li sostituisce con la classe istanziata
+#define P_LOAD_PARTIPO 147 // parametro di tipo in un metodo (operando: "classe T"): lessicale, quello della classe in cui e' scritto
+#define P_GENERIC_FUNC 148 // func/proc generica del modulo (operando: "T:k U:j", k vincoli in pila): dichiara il template
+#define MAX_PCODE    148  // ultimo codice usato da un pcode
 
 // --- unused: 

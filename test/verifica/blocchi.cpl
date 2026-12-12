@@ -1,0 +1,47 @@
+-- blocchi begin (change blocco-begin): pre e post di un blocco sono obblighi nell'unita' che lo
+-- contiene, dove si entra e si esce dal blocco; non sono testa o coda della funzione.
+
+-- il pre di un blocco confutato a livello del modulo e' in blocchi_modulo.cpl (il modulo si
+-- fermerebbe all'import di controesempi.cpl)
+
+-- post del blocco dimostrato, con old
+func int f(int! a)
+  pre a < 100
+  var int! b := a
+  begin
+    post b = old.b + 1
+    b := b + 1
+  end
+  result := b
+end
+
+-- il pre del blocco e' un obbligo, poi un'ipotesi
+func bool ff(int a)
+  begin
+    pre a <> nil
+  end
+  result := a < 3
+end
+
+-- un blocco nel corpo di una funzione chiamata: il suo pre non e' un pre di g (chiamata con 6, cosi'
+-- il modulo gira all'import di controesempi.cpl; il pre del blocco resta confutato con a fra 1 e 5)
+func int g(int! a)
+  pre a > 0
+  post result > 0
+  begin
+    pre a > 5
+  end
+  result := a
+end
+var int! gg := g(6)
+
+-- il post della funzione dopo un blocco con post: la coda e' solo quello della funzione
+func int h(int! a)
+  post result = a
+  begin
+    post true
+  end
+  result := a
+end
+var int! m := h(3)
+assert m = 3

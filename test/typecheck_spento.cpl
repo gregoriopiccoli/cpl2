@@ -1,0 +1,15 @@
+/*
+
+   check di tipo --typecheck/-c: il default e' spento, quindi un'assegnazione
+   incompatibile NON interrompe il programma. Il run assegna una stringa a una
+   variabile int senza essere fermato, e il marcatore a fondo file esce soltanto se il
+   check non e' partito. Con `./interpreter -c` il rifiuto interrompe il run e
+   questo marcatore non esce mai. Atteso (.out):
+
+     vissuto
+
+*/
+
+var int i
+i := "pippo"
+? "vissuto"

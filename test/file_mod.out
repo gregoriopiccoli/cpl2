@@ -1,0 +1,44 @@
+<File closed> true false
+File
+<File a.txt w>
+<File closed>
+[uno
+due
+tre
+quattro]
+true []
+<uno>
+<due>
+<tre>
+<quattro>
+uno
+[due
+tre
+quattro]
+true []
+<File b.txt w> true
+bi true
+nil
+<File b.txt r>
+true 19
+true 0
+false -1
+false -1
+[Exist,File,Open,Size]
+[Close,Eof,Open,Read,ReadAll,Write,WriteLine]
+<func File file.Open(str! name, str! mode:="r") -- built-in>
+<func str File.ReadAll() -- built-in>
+89: Open: invalid mode: x
+95: Open: invalid mode: rw
+101: Open: cannot open non_esiste.txt: 
+108: Open: the file is already open
+114: Read: the file is not open for reading
+120: Eof: the file is not open for reading
+127: ReadAll: the file is not open for reading
+133: Write: the file is not open for writing
+140: WriteLine: the file is not open for writing
+147: Read: end of file
+154: file.File: the constructor takes no parameters
+160: y: value 3 is not compatible with type File
+166: File: method 'Pippo' not found
+172: file: names of a native module cannot be assigned

@@ -1,0 +1,18 @@
+-- contratti: test compile-only (nessun .out). I rifiuti a runtime sono casi try/catch in fondo a
+-- contratti.cpl; qui restano gli errori di compilazione (nei commenti) e un caso non preso, che si
+-- verifica a mano.
+
+proc p(int i)
+  pre i>=0
+end
+
+-- caso non preso: ./interpreter contratti_err.pcd scrive su stderr (la riga e' quella del pre)
+--   contratti_err:6: pre failed
+-- ed esce con 1
+p(-1)
+
+-- errori di compilazione (codice di uscita = numero di errori):
+-- pre e post solo in testa al corpo (a meta' corpo, dentro un if, a livello di modulo, dopo una
+-- func abstract): 'pre' must be at the start of a func, proc, method or begin block
+-- var int a := old.v     -- 'old' can only be used in a post condition
+-- var int assume := 1    -- assume e' una parola riservata

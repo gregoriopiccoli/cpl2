@@ -1,0 +1,13 @@
+/*
+
+   Errori dei metodi di datetime e clocktime: test di sola compilazione (nessun .out). I casi
+   che devono fallire a runtime sono in fondo a datetime_methods.cpl, ciascuno in un try. Qui
+   resta un solo caso rappresentativo, non preso: termina il programma con exit 1 e su stderr
+
+     datetime_methods_err:13: datetime: method 'Pippo' not found
+
+*/
+
+var datetime dt := #2026-10-11 10:00#
+
+? dt.Pippo()                               // datetime_methods_err:13: datetime: method 'Pippo' not found

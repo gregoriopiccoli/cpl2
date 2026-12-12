@@ -74,3 +74,9 @@ due
 altro
 1
 2
+121: nondich: the for variable must be declared in the current context
+130: i: the for variable must be declared in the current context
+142: i: the for step with to must be positive
+151: i: the for step with to must be positive
+160: i: the for step with downto must be negative
+169: i: for start, end and step must be int

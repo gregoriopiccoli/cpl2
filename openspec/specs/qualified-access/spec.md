@@ -19,8 +19,8 @@ classe (un metodo non legato per i metodi). Un nome assente SHALL dare gli stess
 - **THEN** stampa `1`
 
 #### Scenario: builtin raggiunto tramite un modulo
-- **WHEN** il programma esegue `? modq.hello`
-- **THEN** stampa `<hello: built-in function>`
+- **WHEN** il programma esegue `? modq.typecheck`
+- **THEN** stampa `<func bool builtin.typecheck(bool on) -- built-in>`
 
 #### Scenario: metodo di una classe
 - **WHEN** `class A` dichiara `func int get()` e il programma esegue `? A.get`
@@ -45,7 +45,7 @@ secondo il tipo dichiarato, check di tipo con `--typecheck`, stessi errori per u
 
 #### Scenario: assegnamento rifiutato
 - **WHEN** con `--typecheck` un'istanza ha `var int x` e il programma esegue `p.x := "a"`
-- **THEN** l'esecuzione fallisce con `x: il valore a non e' compatibile con il tipo int`
+- **THEN** l'esecuzione fallisce con `x: value a is not compatible with type int`
 
 ### Requirement: La cache in linea non cambia il risultato
 Ogni riga di p-code `LOADX`/`STOREX` MAY ricordare una posizione per evitare la ricerca per
