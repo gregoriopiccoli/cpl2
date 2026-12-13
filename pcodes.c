@@ -212,6 +212,9 @@ int initpcodetxt(){
     pcodetxt[P_GENERIC_INST]=(char*)"GENERIC_INST"; //146
     pcodetxt[P_LOAD_PARTIPO]=(char*)"LOAD_PARTIPO"; //147
     pcodetxt[P_GENERIC_FUNC]=(char*)"GENERIC_FUNC"; //148
+    pcodetxt[P_CLASS_WITH]=(char*)"CLASS_WITH"; //149
+    pcodetxt[P_GUARD]=(char*)"GUARD"; //150
+    pcodetxt[P_STATE_PRE]=(char*)"STATE_PRE"; //151
     
     return 1;
 }

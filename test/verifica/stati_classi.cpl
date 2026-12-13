@@ -1,0 +1,11 @@
+-- stati delle classi in verify (change stati-classi): CLASS_WITH e GUARD non hanno effetto,
+-- STATE_PRE e' un controllo opaco della testa; la condizione with.<k> e' un'unita' come le altre
+class C
+  var int h
+  with h > 0 Pronto
+    var int dato
+    proc metti(int v)
+      dato := v
+    end
+  end
+end

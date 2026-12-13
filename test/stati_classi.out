@@ -1,0 +1,40 @@
+-- File
+true false
+true false true
+stati_classi.File.Opened stati_classi.File.Readable
+true
+true true false
+riga di a.txt
+false
+riga di b.txt
+scrivo x
+chiuso
+-- C
+true false
+true 40
+33
+false
+w
+-- D
+11 true true true 0
+0
+-- generici
+false
+true 4 true stati_classi.pila[int].Piena
+33
+46: write: the instance is not in state stati_classi.File.Writable
+41: read: the instance is not in state stati_classi.File.Opened
+36: close: the instance is not in state stati_classi.File.Opened
+52: mode: the instance is not in state stati_classi.File.Opened
+207: Opened: a constant cannot be assigned
+false
+214: g: value <instance of stati_classi.File> is not compatible with type stati_classi.File.Readable
+91: dato: the instance is not in state stati_classi.C.Pronto
+94: dato: the instance is not in state stati_classi.C.Pronto
+234: dato: the instance is not in state stati_classi.C.Pronto
+234: dato: the instance is not in state stati_classi.C.Pronto
+82: w: the instance is not in the with state of line 81 of stati_classi.C
+248: with: the condition is not a bool: nil
+72: metti: the instance is not in state stati_classi.C.Pronto
+118: top: the instance is not in state stati_classi.pila[int].Piena
+267: func stati_classi.quanto: stati_classi.C does not satisfy the constraint stati_classi.C.Pronto of T

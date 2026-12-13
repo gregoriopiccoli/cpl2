@@ -519,6 +519,11 @@ typedef struct scope {
 	// nudo; this.x / thismodule.x su uno di questi e' un errore di compilazione
 	int nl,capl;
 	char** locali;
+	// solo classe (change stati-classi): i blocchi with aperti (il loro numero k, dal piu' esterno)
+	// e quanti with ha gia' la classe; k numera le funzioni nascoste with.<k>
+	int nw,capw;
+	int* withPila;
+	int withConta;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -605,6 +610,8 @@ typedef struct parserState {
 	int initInizio;     // posizione del buffer all'inizio del suo intervallo
 	int* initInt;       // coppie [inizio,fine) degli intervalli della classe corrente, nell'ordine del testo
 	int nInitInt,capInitInt;
+	// stati delle classi (change stati-classi): la condizione del with che si sta leggendo
+	int withInizio,withRiga;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -617,6 +624,7 @@ typedef struct parserState {
 } parserState;
 
 void initParserState(parserState* s){
+	s->withInizio=0;s->withRiga=0;
 	s->labelCnt=0;
 	s->errors=0;
 	s->lineNo=0;
@@ -707,6 +715,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
+	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -734,6 +743,7 @@ void scopeChiudi(parserState* s){
 	free(sc->partipo);
 	for(int i=0;i<sc->nl;i++) free(sc->locali[i]);
 	free(sc->locali);
+	free(sc->withPila);
 }
 
 // il nome della classe o del metodo dello scope corrente (per inherited)
@@ -1270,9 +1280,103 @@ void varSenzaValore(parserState* s,const char* nome){
 	scopeDichiara(s,nome);
 }
 
+// --- stati delle classi (change stati-classi)
+//
+// "with <cond> [Nome]" in un corpo di classe: la condizione si compila in uno scope di funzione
+// sopra quello della classe (come un inizializzatore: this, campi e metodi col nome nudo) e si
+// avvolge sul posto nella funzione nascosta "BOOL_TYPE FUNC with.<k> ENDPARM ... STORE_RESULT POP
+// ENDFUNC"; segue "CLASS_WITH k padre riga [Nome]". I metodi del blocco cominciano con
+// "STATE_PRE Classe k", le var del blocco sono seguite da "GUARD k nomi".
+
+// lo scope della classe se ha un with aperto, altrimenti NULL; i = indice dello scope
+static scope* classeInWith(parserState* s,int i){
+	if (i<0 || i>=s->nScopi) return NULL;
+	scope* c=&s->scopi[i];
+	return c->funzione==SCOPE_CLASSE && c->nw>0?c:NULL;
+}
+
+void withClasseApri(parserState* s){
+	s->withRiga=s->lineNo;
+	s->withInizio=emit_pos();
+	emit_line(s->lineNo,s->rigaTesto);
+	scopeApri(s,SCOPE_FUNZIONE);
+	s->scopi[s->nScopi-1].inizializzatore=1;   // inherited non ha senso nella condizione
+}
+
+void withClasseTesta(parserState* s,const char* nome){
+	scopeChiudi(s);                            // lo scope di funzione della condizione
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	scope* c=&s->scopi[s->nScopi-1];
+	int k=++c->withConta;
+	int padre=c->nw>0?c->withPila[c->nw-1]:0;
+	emit(P_STORE_RESULT);
+	emit(P_POP);
+	emit(P_ENDFUNC);
+	int fine=emit_pos();
+	char op[300];
+	snprintf(op,sizeof op,"with.%d",k);
+	emit(P_BOOL_TYPE);
+	emit_s(P_FUNC,op);
+	emit(P_ENDPARM);
+	emit_rotate(s->withInizio,fine);           // l'intestazione davanti alla condizione
+	if (nome) snprintf(op,sizeof op,"%d %d %d %s",k,padre,s->withRiga,nome);
+	else snprintf(op,sizeof op,"%d %d %d",k,padre,s->withRiga);
+	emit_s(P_CLASS_WITH,op);
+	if (nome) {scopeDichiara(s,nome);nomeCostante(s,nome);}
+	if (c->nw==c->capw){
+		c->capw=c->capw?c->capw*2:4;
+		c->withPila=realloc(c->withPila,c->capw*sizeof(int));
+	}
+	c->withPila[c->nw++]=k;
+}
+
+// end del blocco with
+void withClasseChiudi(parserState* s){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE && s->scopi[s->nScopi-1].nw>0)
+		s->scopi[s->nScopi-1].nw--;
+}
+
+// funcname/procname, prima di aprire lo scope del metodo: Init non puo' stare in un with
+void withNomeMetodo(parserState* s,const char* nome){
+	if (strcmp(nome,"Init")!=0 || classeInWith(s,s->nScopi-1)==NULL) return;
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	diagPos(riga,colonna,"Init cannot be inside a with\n");
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// inizio del corpo di un metodo dentro un with: il pre implicito, prima di tutto il resto
+static void withPreMetodo(parserState* s){
+	scope* c=classeInWith(s,s->nScopi-2);
+	scope* f=&s->scopi[s->nScopi-1];
+	if (c==NULL || f->funzione!=SCOPE_FUNZIONE || c->nome==NULL || f->nome==NULL) return;
+	char op[600];
+	snprintf(op,sizeof op,"%s %d %s",c->nome,c->withPila[c->nw-1],f->nome);
+	emit_s(P_STATE_PRE,op);
+}
+
+// fine di una var in un with: GUARD k nomi
+static void withGuardia(parserState* s){
+	scope* c=classeInWith(s,s->nScopi-1);
+	if (c==NULL || s->nNomiDecl==0) return;
+	size_t len=16;
+	for(int i=0;i<s->nNomiDecl;i++) len+=strlen(s->nomiDecl[i])+1;
+	char* op=malloc(len);
+	snprintf(op,len,"%d",c->withPila[c->nw-1]);
+	for(int i=0;i<s->nNomiDecl;i++){strcat(op," ");strcat(op,s->nomiDecl[i]);}
+	emit_s(P_GUARD,op);
+	free(op);
+}
+
 // ASSIGN di un var_list: in una classe apre l'intervallo
 void varInitApri(parserState* s){
 	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
+	if (classeInWith(s,s->nScopi-1)) {         // change stati-classi
+		diagPos(s->varRiga,s->varColonna,"an attribute inside a with cannot have an initializer\n");
+		mostraSeCorrente(s,s->varRiga,s->varByte);
+		s->errors++;
+	}
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
 	s->initAttivo=1;
 	s->initInizio=emit_pos();
@@ -1901,6 +2005,7 @@ void varLocaleChiudi(parserState* s,int locale){
 		emit_s(P_LOCAL,op);
 		free(op);
 	}
+	withGuardia(s);                            // change stati-classi
 	for(int i=0;i<s->nNomiDecl;i++) free(s->nomiDecl[i]);
 	s->nNomiDecl=0;
 }
@@ -2020,6 +2125,7 @@ static void corniceApri(parserState* s,int blocco){
 
 // inizio del corpo (fine della riga di firma)
 void corpoApri(parserState* s){
+	withPreMetodo(s);                          // change stati-classi: prima dei salvataggi di old e dei pre
 	corniceApri(s,0);
 }
 

@@ -245,6 +245,9 @@ pcode* makePCode(int c,const char* s){
 	case P_GENERIC_FUNC:return new pcodeGenericFunc(s);
 	case P_GENERIC_INST: return new pcodeGenericInst(atoi(s));
 	case P_LOAD_PARTIPO: return new pcodeLoadPartipo(s);
+	case P_CLASS_WITH: return new pcodeClassWith(s);
+	case P_GUARD: return new pcodeGuard(s);
+	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -336,7 +339,8 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 // any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
 
 enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,
-                       SEGNAPOSTO};   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
+                       SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
+                       STATO};       // uno stato con nome di una classe (change stati-classi)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
 struct verifica {
@@ -1060,6 +1064,7 @@ struct layout {
   // puo' essere piu' corto di nomi (le posizioni oltre la fine non hanno flag). mutable: CONST lo
   // scrive anche nel layout condiviso di una funzione, sempre lo stesso bit per lo stesso nome
   static constexpr char FLAG_COSTANTE=1, FLAG_LOCALE=2;
+  static constexpr char FLAG_GUARDATO=4;  // un attributo dentro un with (change stati-classi): si scrive solo nello stato
   mutable vector<char> flag;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
@@ -3388,6 +3393,7 @@ protected:
   // la firma (il tipo della proc/func), costruita in makeProcOrFunc e condivisa dalle copie
   firmaType* firmaT=nullptr;
 public:
+  bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
   virtual ~procObj() override {}
@@ -3757,10 +3763,20 @@ public:
   // classe non ha si cerca nel modulo (tipi degli attributi e dei parametri, basi istanziate)
   bool inCostruzione=true;
   ankerl::unordered_dense::set<int> parametriTipo;
+  // stati (change stati-classi): k -> il blocco with (il padre, 0 al primo livello; la riga; il nome,
+  // -1 senza; la funzione nascosta with.<k> che ne calcola la condizione propria, presa da
+  // cercaStati prima di ereditare); gli attributi protetti -> il k del loro blocco
+  struct stato {int padre=0,riga=0,nome=-1;procObj* pred=nullptr;};
+  ankerl::unordered_dense::map<int,stato> stati;
+  ankerl::unordered_dense::map<int,int> guardie;
+  void cercaStati();
+  int statoVale(int k,instanceObj* ist,interp& in);       // il primo stato falso della catena di k, 0 se vale
+  string descriviStato(int k) const;
+  void controllaGuardia(int intern,instanceObj* ist);      // scrittura di un attributo protetto
   void cercaCampi();
   void calcolaInizializzatori();
   //
-  virtual void trace(Tracer& t) override {if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {for(auto& [k,s]:stati) if (s.pred) t(s.pred);if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
@@ -4022,6 +4038,7 @@ public:
   virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
   obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
+  obj* leggiStato(obj* st);                                // o.S con S stato della classe: true/false
   bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
   virtual string print() const override {
@@ -4616,6 +4633,84 @@ void classObj::cercaCampi(){
   if (pos>=0 && slot(pos)->procType()==1) campi=static_cast<procObj*>(slot(pos));
 }
 
+// --- stati delle classi (change stati-classi) ---
+
+// lo stato con nome k della classe come tipo: contiene le istanze della classe (o derivate) per cui
+// la catena di k vale; una sonda (nessun interprete) guarda solo la classe, come withType
+class statoType: public obj, public tipo {
+public:
+  classObj* classe;
+  int k;
+  statoType(classObj* c,int kk):classe{c},k{kk}{}
+  virtual void trace(Tracer& t) override {t(classe);}
+  virtual bool statoDiClasse() const override {return true;}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::STATO;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	if (!classe->contieneValore(v,c)) return false;
+	if (c.intp==nullptr) return true;
+	return classe->statoVale(k,const_cast<instanceObj*>(static_cast<const instanceObj*>(v)),*c.intp)==0;
+  }
+  // S <= this: uno stato della stessa classe uguale a questo o annidato in esso
+  virtual bool accettaSottotipo(const obj* s) const override {
+	if (s->comeTipo()->genere()!=genereTipo::STATO) return false;
+	const statoType* st=static_cast<const statoType*>(s);
+	if (st->classe!=classe) return false;
+	for(int j=st->k;j!=0;j=classe->stati.at(j).padre) if (j==k) return true;
+	return false;
+  }
+  virtual string print() const override {return classe->getName()+"."+theStringIntern.get(classe->stati.at(k).nome);}
+};
+
+void classObj::cercaStati(){
+  for(auto& [k,s]:stati){
+	int pos=posizioneDi(theStringIntern.add("with."+to_string(k)));
+	if (pos>=0 && slot(pos)->procType()==2) s.pred=static_cast<procObj*>(slot(pos));
+  }
+}
+
+string classObj::descriviStato(int k) const {
+  const stato& s=stati.at(k);
+  if (s.nome>=0) return "state "+getName()+"."+theStringIntern.get(s.nome);
+  return "the with state of line "+to_string(s.riga)+" of "+getName();
+}
+
+// la catena di k dall'esterno: ogni condizione e' la sua with.<k> legata all'istanza, chiamata senza
+// argomenti in cima allo stack come in eseguiInizializzatori; il primo k falso, 0 se valgono tutte
+__attribute__((noinline)) int classObj::statoVale(int k,instanceObj* ist,interp& in){
+  int catena[64];
+  int n=0;
+  for(int j=k;j!=0 && n<64;j=stati.at(j).padre) catena[n++]=j;
+  for(int q=n-1;q>=0;q--){
+	const stato& s=stati.at(catena[q]);
+	if (s.pred==nullptr) throw domain_error("class "+getName()+": with condition not found");
+	obj* m=new methFuncObj(ist,static_cast<const funcObj*>(s.pred));
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	obj* r=in.stack[in.sp];
+	in.stack.pop_back();in.sp--;
+	if (r==theFalse) return catena[q];
+	if (r!=theTrue) throw domain_error("with: the condition is not a bool: "+r->print());
+  }
+  return 0;
+}
+
+// o.x := v con x protetto: lo stato del blocco della classe che dichiara x deve valere
+__attribute__((noinline)) void classObj::controllaGuardia(int intern,instanceObj* ist){
+  auto o=origini.find(intern);
+  classObj* c=o==origini.end()?this:o->second;
+  auto g=c->guardie.find(intern);
+  if (g==c->guardie.end()) return;
+  int f=c->statoVale(g->second,ist,*interpCorrente);
+  if (f!=0) throw domain_error(nomeVisibile(intern)+": the instance is not in "+c->descriviStato(f));
+}
+
+__attribute__((noinline)) obj* instanceObj::leggiStato(obj* st){
+  statoType* s=static_cast<statoType*>(st);
+  return s->classe->statoVale(s->k,this,*interpCorrente)==0?(obj*)theTrue:(obj*)theFalse;
+}
+
 // dopo expandBaseClasses: per ogni base gli elementi del suo elenco non ancora presenti, poi questa
 void classObj::calcolaInizializzatori(){
   for(classObj* b:baseClasses)
@@ -4811,6 +4906,9 @@ void classObj::expandBaseClasses(){
 		// ridefinito nella classe: accettato solo se sono metodi tutti e due
 		if (!metodo) errore("attribute '"+nome+"' already defined in base class "+d->getName());
 		if (!metodoEsistente) errore("'"+nome+"' is a method in base class "+d->getName()+" and cannot be redefined as an attribute");
+		// change stati-classi: una ridefinizione puo' solo allargare lo stato
+		if (esistente->procType()!=0 && static_cast<const procObj*>(esistente)->protetto)
+		  errore(nome+" redefines a method inside a with: a redefinition can only widen the state");
 		// generico da una parte sola: o.m[int] su un riferimento della base fallirebbe a runtime
 		if (v->templateDiMetodo()!=esistente->templateDiMetodo()) {
 		  if (v->templateDiMetodo()) errore(nome+" is generic in "+daDove(v,d,k)+" but not in "+getName());
@@ -4928,6 +5026,7 @@ obj* instanceObj::loadDirect(int intern) {
 	case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
 	default:                                             // un metodo generico: il template legato
 	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
+	  else if (res->statoDiClasse()) return leggiStato(res); // uno stato: il predicato, mai materializzato
   }
   // con il tipo della variabile/procedura dichiarato nella classe
   materializza(pos,theClass->tipoSlot(pos),res);
@@ -4977,9 +5076,15 @@ obj* instanceObj::load(int intern) {
 bool instanceObj::storeDirect(int intern, obj* value){
   int pos=posizioneNelLayout(intern);
   if (pos<0) return false;                               // non e' un nome dell'istanza
+  // un metodo o un enum della classe (layout della classe), o uno stato: prima di materializzare,
+  // perche' uno stato materializzato smetterebbe di essere un predicato; un attributo protetto
+  // da un with si scrive solo nello stato (change stati-classi)
+  if (char f=flagSlot(pos)) {
+	if (f&layout::FLAG_COSTANTE) erroreCostante(intern);
+	if (f&layout::FLAG_GUARDATO) theClass->controllaGuardia(intern,this);
+  }
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
-  if (costanteSlot(pos)) erroreCostante(intern);         // un metodo o un enum della classe (layout della classe)
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
   storeSlot(pos,value);
   return true;
@@ -5171,7 +5276,9 @@ bool classObj::contieneValore(const obj* v,verifica& c) const {
   return static_cast<const classObj*>(v->tipoDi())->derivaDa(this);
 }
 bool classObj::accettaSottotipo(const obj* s) const {
-  return s->comeTipo()->genere()==genereTipo::CLASSE && static_cast<const classObj*>(s)->derivaDa(this);
+  genereTipo g=s->comeTipo()->genere();
+  if (g==genereTipo::STATO) return static_cast<const statoType*>(s)->classe->derivaDa(this);  // change stati-classi
+  return g==genereTipo::CLASSE && static_cast<const classObj*>(s)->derivaDa(this);
 }
 
 // enum: solo i suoi valori
@@ -5879,10 +5986,13 @@ static inline void controllaLocale(contextObj* c,int nome){
   if (pos>=0 && c->localeSlot(pos)) erroreLocale(nome,c);
 }
 
-// STOREX sull'hit della cache con un flag acceso: un local o una costante (fuori linea)
-[[noreturn]] __attribute__((noinline,cold)) static void erroreFlagStoreX(contextObj* c,int pos,int nome){
+// STOREX sull'hit della cache con un flag acceso: un local o una costante (errore), o un attributo
+// protetto da uno stato (change stati-classi: si controlla lo stato e si torna a scrivere)
+__attribute__((noinline,cold)) static void flagStoreX(contextObj* c,int pos,int nome){
   if (c->localeSlot(pos)) erroreLocale(nome,c);
-  erroreCostante(nome);
+  if (c->costanteSlot(pos)) erroreCostante(nome);
+  instanceObj* i=static_cast<instanceObj*>(c);           // solo un'istanza ha attributi protetti
+  i->classe()->controllaGuardia(nome,i);
 }
 
 void erroreLocale(int intern,const contextObj* c){
@@ -5974,7 +6084,7 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
   if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
-	if (c->flagSlot(cachePos)) erroreFlagStoreX(c,cachePos,value);  // stessa riga, contesti diversi: i bit sono del contesto
+	if (c->flagSlot(cachePos)) flagStoreX(c,cachePos,value);  // stessa riga, contesti diversi: i bit sono del contesto
 	c->storeSlot(cachePos,val);
   }
   else {
@@ -6603,6 +6713,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
 	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE)
 	  aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
+	if (c==P_STATE_PRE) po->protetto=true;
 	if (c==P_CATCH && static_cast<const pcodeCatch*>(pcd)->nascosto!=0)
 	  aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // p-code vecchio: subito dopo il nome nascosto catch.e
 	pcd=&interpreter.prg->get(pc++);
@@ -6704,6 +6815,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   //cout << "end declaring class " << c->print() << endl;
   c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
+  if (!c->stati.empty()) c->cercaStati();                  // idem per le condizioni with.<k> (change stati-classi)
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
   c->calcolaInizializzatori();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
@@ -6792,6 +6904,73 @@ void pcodeLoadInherited::exec(interp& interpreter) const {
   obj* r=new inheritedObj(static_cast<instanceObj*>(i),c,metodo,base);
   interpreter.sp++;
   interpreter.stack.push_back(r);
+}
+
+// --- stati delle classi (change stati-classi) ---
+
+pcodeClassWith::pcodeClassWith(const string& s):spcode(s){
+  code=P_CLASS_WITH;
+  char nm[256]="";
+  int letti=sscanf(s.c_str(),"%d %d %d %255s",&k,&padre,&riga,nm);
+  if (letti==4) nome=theStringIntern.add(nm);
+}
+
+void pcodeClassWith::exec(interp& interpreter) const {
+  classObj* c=dynamic_cast<classObj*>(interpreter.context);
+  if (c==nullptr || !c->inCostruzione) throw domain_error("with: not inside a class body");
+  classObj::stato& st=c->stati[k];
+  st.padre=padre;st.riga=riga;st.nome=nome;
+  if (nome<0) return;
+  c->add(nome,theNil,new statoType(c,k));                  // senza tipo dichiarato, come enum e type
+  c->marcaCostanteNome(nome);
+}
+
+pcodeGuard::pcodeGuard(const string& s):spcode(s){
+  code=P_GUARD;
+  size_t i=s.find(' ');
+  k=atoi(s.c_str());
+  while (i!=string::npos && i<s.size()) {
+	size_t j=s.find(' ',i+1);
+	string n=s.substr(i+1,j==string::npos?string::npos:j-i-1);
+	if (!n.empty()) nomi.push_back(theStringIntern.add(n));
+	i=j;
+  }
+}
+
+void pcodeGuard::exec(interp& interpreter) const {
+  classObj* c=dynamic_cast<classObj*>(interpreter.context);
+  if (c==nullptr || !c->inCostruzione) throw domain_error("with: not inside a class body");
+  for(int n:nomi){
+	int p=c->posizioneDi(n);
+	if (p<0) throw out_of_range(theStringIntern.get(n)+" name not found");
+	c->marcaFlag(p,layout::FLAG_GUARDATO);
+	c->guardie[n]=k;
+  }
+}
+
+pcodeStatePre::pcodeStatePre(const string& s):spcode(s){
+  code=P_STATE_PRE;
+  char cl[256]="",me[256]="";
+  k=0;
+  sscanf(s.c_str(),"%255s %d %255s",cl,&k,me);
+  classe=theStringIntern.add(cl);
+  metodo=theStringIntern.add(me);
+}
+
+// la classe come per inherited (lessicale, il template risolto sull'istanza), l'istanza del frame
+void pcodeStatePre::exec(interp& interpreter) const {
+  contextObj* m=interpreter.prg->modulo;
+  obj* i=interpreter.context->istanzaThis();
+  if (m==nullptr || i==nullptr) throw domain_error("with: not inside a method");
+  int pos=m->posizioneDi(classe);
+  classObj* c=pos<0?nullptr:dynamic_cast<classObj*>(m->slot(pos));
+  if (c==nullptr && pos>=0) {
+	templateObj* t=dynamic_cast<templateObj*>(m->slot(pos));
+	if (t) c=classeDelTemplate(static_cast<instanceObj*>(i)->classe(),t,metodo);
+  }
+  if (c==nullptr) throw domain_error("with: class "+theStringIntern.get(classe)+" not found");
+  int f=c->statoVale(k,static_cast<instanceObj*>(i),interpreter);
+  if (f!=0) throw domain_error(theStringIntern.get(metodo)+": the instance is not in "+c->descriviStato(f));
 }
 
 // --- classi generiche (change classi-generiche) ---

@@ -62,6 +62,8 @@ public:
   virtual int procType() {return 0;}
   // un template di metodo generico (change metodi-generici): l'istanza lo lega al primo accesso
   virtual bool templateDiMetodo() const {return false;}
+  // uno stato con nome di una classe (change stati-classi): sull'istanza e' un predicato
+  virtual bool statoDiClasse() const {return false;}
   //
   // il tipo del valore (int, la classe di un'istanza, ...): nullptr se il valore non ne ha uno
   // materializzato. L'aritmetica lo confronta con i singleton dei tipi di base

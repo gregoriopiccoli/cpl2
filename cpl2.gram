@@ -71,8 +71,8 @@ procdecl ::= eventname procparlist.                                     {emit(P_
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -127,7 +127,12 @@ classcmd ::= enum EOL.
 classcmd ::= invariant_stm EOL.
 classcmd ::= EOL.
 
-classcmd ::= WITH expr EOL classcmd_list END EOL.
+// stati delle classi (change stati-classi): with <condizione> [Nome], il nome facoltativo dopo la
+// condizione; la condizione diventa la funzione nascosta with.<k> (withClasseTesta in parser.c)
+classcmd ::= with_testa classcmd_list END EOL.    {withClasseChiudi(sState);}
+with_testa ::= with_classe_apri expr EOL.         {withClasseTesta(sState,NULL);}
+with_testa ::= with_classe_apri expr ID(value) EOL. {withClasseTesta(sState,value);dispose(&value);}
+with_classe_apri ::= WITH.                        {withClasseApri(sState);}
 
 // tipi nominali: un nome, eventualmente con argomenti (un generico istanziato); usati
 // nell'ereditarieta', nella conformita' e nei vincoli dei parametri di tipo

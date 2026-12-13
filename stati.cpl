@@ -50,6 +50,12 @@ end
    STATI DEGLI OGGETTI (TYPESTATE): CRITICA DELL'ESEMPIO QUI SOPRA
 
    Tutto e' dentro commenti: e' sintassi proposta, non ancora nella grammatica.
+   AGGIORNAMENTO (2026-12-13, change stati-classi): il with in una classe e' IMPLEMENTATO
+   come in 5.8 (nome facoltativo dopo la condizione, Classe.Stato come tipo, predicato
+   sull'istanza, pre implicito, attributi protetti in scrittura) e l'esempio qui sopra
+   compila. Vedi AGENTS.md "Class states" e test/stati_classi.cpl. Restano aperti: le
+   transizioni dichiarate (5.1), il restringimento dopo un if, gli obblighi di verify (7),
+   i sotto-stati di una derivata (proposta 6), le funzioni pure (proposta 2).
    Raccolto dalla discussione del 2026-12-12. Collegato a typedhole.cpl (sezioni 2 "stati
    nelle classi", 3 "redef", 8 "questioni aperte"), che contiene gia' molte delle risposte:
    qui sotto le richiamo invece di ripeterle.
@@ -451,7 +457,8 @@ end
      o un post su eof (post result = (status = AtEnd))
    - "; end" su una riga: compila, ma solo come segnaposto
 
-   5.8 cosa fa un with in una classe (decisioni del 2026-12-13)
+   5.8 cosa fa un with in una classe (decisioni del 2026-12-13; IMPLEMENTATO nella change
+       stati-classi, salvo dove e' indicato)
    Ogni with con nome in una classe fa due cose:
    a) stabilisce un SOTTOTIPO, File.Opened (5.5.a), che dipende dai valori dei campi e non
       dalla classe dell'oggetto: l'oggetto resta un File ed entra in File.Opened o ne esce
@@ -485,7 +492,14 @@ end
    Il with resta il modo naturale per legare un metodo a uno stato, il pre esplicito quello
    per tutto il resto.
 
-   Proposte (da confermare):
+   Proposte (1, 3, 4 e 5 DECISE e IMPLEMENTATE nella change stati-classi, con queste scelte:
+   1: un metodo dentro un with non puo' ridefinire un metodo ereditato, fuori puo' sempre;
+   3: vietati solo Init e gli inizializzatori degli attributi del blocco; 4: STATE_PRE e'
+   il primo pcode del corpo, prima dei salvataggi di old e dei pre; 5: il messaggio e'
+   "read: the instance is not in state m.File.Opened" e cade sulla riga della dichiarazione
+   del metodo, come i pre espliciti, non su quella della chiamata. Il nome dello stato e'
+   facoltativo: senza nome il with e' solo una guardia, "... not in the with state of line
+   7 of m.C". 5.4/8.d: si protegge solo la scrittura dei campi, la lettura e' libera):
    1. ridefinizione nelle derivate (Liskov, come i vincoli dei metodi generici: "uguali o
       piu' larghi"): il pre di una ridefinizione puo' solo allargarsi. La derivata puo'
       mettere read() fuori da ogni with o in un with piu' largo, non in uno piu' stretto.
@@ -494,8 +508,11 @@ end
       contratti non c'e': AGENTS.md "contracts of interfaces and their inheritance")
    2. il predicato e' puro: si valuta a ogni chiamata protetta, a ogni is e a ogni getter;
       con effetti collaterali il risultato dipenderebbe da quante volte lo si controlla.
-      Solo letture di campi, costanti e operatori, niente chiamate; controllabile dal
-      compilatore come this nei predicati dei tipi with
+      DECISO (2026-12-13): le chiamate restano ammesse nella condizione. Con una change
+      successiva si potranno chiamare solo funzioni PURE, segnate da un modificatore come
+      local, limitate ai loro parametri, che non possono mai essere per referenza; il
+      controllo sara' che la funzione chiamata sia pura. Nella change stati-classi nessun
+      controllo
    3. metodi speciali: Init non puo' stare in un with (l'oggetto non esiste ancora);
       Slice/Storeslice e get_X/set_X dentro un with sono naturali (f.X protetto dallo
       stato), oppure si vietano tutti per semplicita', come "Init cannot be generic"

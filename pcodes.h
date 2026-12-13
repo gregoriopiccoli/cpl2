@@ -171,7 +171,10 @@
 #define P_GENERIC_INST 146 // istanziazione (operando: n argomenti): sotto gli n tipi c'e' il template, li sostituisce con la classe istanziata
 #define P_LOAD_PARTIPO 147 // parametro di tipo in un metodo (operando: "classe T"): lessicale, quello della classe in cui e' scritto
 #define P_GENERIC_FUNC 148 // func/proc generica del modulo (operando: "T:k U:j", k vincoli in pila): dichiara il template
-#define MAX_PCODE    148  // ultimo codice usato da un pcode
+#define P_CLASS_WITH 149 // stato di una classe (change stati-classi; operando: "k padre riga [Nome]")
+#define P_GUARD      150 // attributi protetti da uno stato (operando: "k x1 x2 ...")
+#define P_STATE_PRE  151 // pre implicito di un metodo in uno stato (operando: "Classe k")
+#define MAX_PCODE    151  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

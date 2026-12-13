@@ -5,6 +5,30 @@ no README, no formatters. Sources at the repo root; code comments, grammar notes
 messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
+## Constraint: the interpreter runs p-code of every earlier version
+
+A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
+`./interpreter prog.pcd`, without `--jit` and without recompiling, with the behaviour it had
+when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer allowed, and
+`--jit` is not the answer: it needs the source, which a user may not have. So, for every change:
+
+- **A change that alters the p-code format** — a different operand of an existing pcode, a pcode
+  that changes meaning, a removed pcode, a different header — must bump `PCODE_VERSIONE` in
+  `pcodes.h` **and** teach the interpreter to load the previous versions: `loadPcd` accepts a
+  table of known versions and translates the old forms at load time (an old operand parsed the old
+  way, an old pcode mapped to its new equivalent), so `run()` and the hot paths never see
+  versions. `verify` should accept them too, or at least reject them with a clear message.
+- **Only adding** new pcodes (as `stati-classi` did with 149-151) needs no bump: old p-code never
+  contains them and runs unchanged. If in doubt whether a change alters the format, it does: bump.
+- The design of the change must say how each earlier version is loaded, and the change must
+  **test** it: keep a `.pcd` compiled with the previous version (written by the old compiler, not
+  regenerated) among the fixtures and check that the new interpreter runs it with the same output.
+  `runtest` copies and compiles only `.cpl` files, so the first change that bumps the version must
+  also give `runtest` (or a script beside it) a way to run such a kept `.pcd`.
+- The only exception was `0.0.1` -> `0.0.2` (change formato-call), done while cpl2 was unpublished:
+  `0.0.1` p-code is still rejected and must be recompiled (`--jit` does it when the `.cpl` is
+  there). An old `fib.pcd` failing that way is this exception, not a bug.
+
 ## Build
 
 ```sh
@@ -108,8 +132,8 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   is `<file>: p-code version 0.0.1, expected 0.0.2` (interpreter: exit 1, `import failed` for a
   module; `verify`: `verify: <file>: ...`, exit 2); any other first line keeps `not a compiled cpl2
   file ...` / `is not cpl2 p-code`. **Rule from 0.0.2 on: whoever changes the p-code format bumps
-  `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** (e.g. a table of
-  accepted versions in `loadPcd`, translating changed pcodes at load time). The only exception was
+  `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** — see "Constraint:
+  the interpreter runs p-code of every earlier version" at the top. The only exception was
   0.0.1 -> 0.0.2, done while cpl2 was unpublished: 0.0.1 p-code is rejected (`--jit` recompiles it).
   Spec: `openspec/specs/pcode-format` (plus a requirement in `jit-compilation`); the change is
   archived as `2026-12-13-formato-call`.
@@ -258,9 +282,8 @@ before `benchPcd`, so compilation is never measured. Without `--jit` nothing cha
 `.pcd` runs as is and `fib.cpl` is not accepted.
 
 Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`):
-`typedhole.cpl` and `stati.cpl` (object states/typestate, `with` in a class: decisions and open
-questions; the example code at the top of `stati.cpl` uses the proposed `File::Opened` syntax and
-does not compile), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
+`typedhole.cpl` and `stati.cpl` (object states/typestate: decisions and open questions; the
+`with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
 done). Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
@@ -734,7 +757,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 139 of the 148 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
+Only 142 of the 151 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1025,6 +1048,55 @@ type parameters, a `.ver` for `verify` (`test/verifica/` has no `local` case: it
 `openspec/specs/local-names` (plus a requirement each in `defined-names` and `interpreter-modules`;
 the change is archived as `2026-12-12-nomi-locali`). Fixtures: `test/nomi_locali.cpl` (+
 `test/nomi_locali_mod.cpl`, empty `.out`), `test/nomi_locali_err.cpl`.
+
+**Class states** (change stati-classi): in a class body `with <cond> [Name] ... end` (nestable)
+declares a **state**. The condition is compiled like a method body (`withClasseApri` opens a
+function scope over the class, as `varInitApri`) and wrapped **in place** into the hidden func
+`BOOL_TYPE FUNC with.<k> ENDPARM ... STORE_RESULT POP ENDFUNC` (`withClasseTesta`; `k` counts the
+class's withs from 1; dotted name: never inherited, not in `Dict`), followed by `CLASS_WITH "<k>
+<parent k> <line> [Name]"` (149). A method inside the block starts with `STATE_PRE "<Class> <k>
+<method>"` (151, emitted by `corpoApri` before the `old` saves and the `pre`s), a `var` inside it is
+followed by `GUARD "<k> <names>"` (150, after `LOCAL`); none in `pcodejump[]`. The condition may
+call funcs and methods (no purity check yet: a later change will allow only `pure` funcs); an effect
+is repeated at every check. Compile errors (counted): `Init cannot be inside a with`, `an attribute
+inside a with cannot have an initializer`. Runtime: `CLASS_WITH` fills `classObj::stati` (`k` ->
+parent, line, name) and, with a name, declares the constant member `Name` whose value is a
+`statoType` (class + k, genre `STATO`); `cercaStati()` at `ENDCLASS` before `expandBaseClasses`
+takes each own `with.<k>`. `classObj::statoVale(k, ist, interp)` (`noinline`) evaluates the chain
+from the outermost, calling each `with.<k>` as a `methFuncObj` on the stack like
+`eseguiInizializzatori`, and returns the first false `k` (0 = in state); a non-bool is `with: the
+condition is not a bool: <v>`. Messages: `<method>: the instance is not in state <m>.<C>.<Name>`, or
+`... not in the with state of line <n> of <m>.<C>` for an unnamed one (the first false state of the
+chain; the line of a `STATE_PRE` error is the method's declaration). **Implicit pre**: `STATE_PRE`
+finds the class by name in `prg->modulo` like `LOAD_INHERITED` (a template resolved on the instance)
+and checks only at entry, so a transition inside the body works; every way of calling goes through
+it (dotted, bare, method value, `inherited`). **Type**: `C.Name` (also through an alias, `type
+pila[int] pi` then `pi.Piena`) is a type: `statoType::contieneValore` = the class plus, with an
+interpreter, the chain (a probe sees only the class); `accettaSottotipo` = a state of the same class
+equal or nested; `classObj::accettaSottotipo` accepts its derived classes' states. So `is`, `switch
+type`, `-c` on parameters and generic constraints (`func [T<C.Pronto>]`) work; the answer is the one
+of the moment. **Predicate**: in `instanceObj::loadDirect` a class slot that `statoDiClasse()`
+(virtual in `obj`, `cplobject.h`) gives `true`/`false` from `leggiStato` and is **never
+materialized**; `o.Name := v` is `Name: a constant cannot be assigned`, and `storeDirect` now checks
+the flags **before** materializing. **Guarded attributes**: `GUARD` marks `FLAG_GUARDATO` (4) in the
+class layout (inherited with the other bits) and `classObj::guardie` (name -> k);
+`instanceObj::storeDirect` and the `STOREX` hit (`flagStoreX`, it replaced `erroreFlagStoreX` and
+returns after a passed check) call `controllaGuardia` (the declaring class from `origini`): `<attr>:
+the instance is not in state ...`. Reads are free. Write order matters in a transition (`status`
+first, then `mode`; on close `mode` first). **Redefinitions**: `makeProcOrFunc` sets
+`procObj::protetto` when the body has `STATE_PRE`; in `expandBaseClasses` a protected own method
+replacing an inherited one is `class <m>.D: p redefines a method inside a with: a redefinition can
+only widen the state` (an unprotected redefinition is always fine). A name already declared is
+`<x>: name already in context`. `verify`: `CLASS_WITH`/`GUARD` no-ops, `STATE_PRE` opaque and part
+of the head (`testaFine`), `with.<k>` a unit like others. Cost: classes without `with` emit the same
+p-code (all fixtures byte-identical); callgrind `fib(22)` 68.540.024 -> 68.541.098, method loop
+604.009.426 -> 604.007.134, `o.x :=` loop 283.159.377 -> 283.159.201; a protected call or write
+costs ~1.330 `Ir` per chain level (the hidden call). No p-code version bump (new pcodes only). Not
+done: `verify` obligations `state of f`, `CALL <n> V`, declared transitions, narrowing after `if
+f.Opened`, sub-states declared by a derived class, native types, a recursion guard (a condition
+calling a method of its own state recurses forever). Fixtures: `test/stati_classi.cpl`,
+`test/stati_classi_err.cpl`, `test/verifica/stati_classi.cpl` (its `.ver` written without z3: the
+only obligation is on an approximate path). Design notes: `stati.cpl`.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
@@ -1517,7 +1589,7 @@ Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is
 outside a method in a class body`, counted in the exit code). Inside the `with` predicate of a type
 (`type int with this>0 positive`, `var int with this<0 jj`) it compiles to `LOAD this`, the value
 being checked by the predicate (see below): `with_apri` raises `parserState::inWithTipo`,
-`with_type` lowers it; the `with` of `for each`, comprehensions and `classcmd` don't touch it.
+`with_type` lowers it; the `with` of `for each`, comprehensions and class states don't touch it.
 `this.x` is `LOADX`/`STOREX` on the instance (dynamic, sees derived members and overrides) and,
 like `thismodule.x`, never goes into `CLASSUSE`. `this` is reserved: `var int this`, `this :=
 x` are syntax errors. Fixture: `test/this_kw.cpl`.

@@ -18,6 +18,6 @@ chiamate:61: overflow proved
 chiamate:61: pre of somma proved
 chiamate:61: operand proved
 chiamate:61: overflow not proved
-  possible counterexample: n = 1000
+  possible counterexample: n = 1
 chiamate:61: type of result proved
 verify: 14 proved, 1 refuted, 5 not proved

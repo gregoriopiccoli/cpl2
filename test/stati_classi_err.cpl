@@ -1,0 +1,53 @@
+-- stati delle classi (change stati-classi): i casi che un try non prende. Compile-only: i casi
+-- vanno provati a mano, uno alla volta, togliendo il commento.
+-- Gli errori a runtime che un try prende sono in fondo a stati_classi.cpl.
+
+class A
+  var int h
+  proc p()
+  end
+end
+
+-- una ridefinizione dentro un with restringerebbe lo stato: fallisce alla definizione della classe
+-- class B(A)
+--   with h > 0 Positivo
+--     proc p()
+--     end
+--   end
+-- end
+-- atteso su stderr: stati_classi_err:<riga dell'end>: class stati_classi_err.B: p redefines a method inside a with: a redefinition can only widen the state  (exit 1)
+
+-- uno stato con il nome di un membro: fallisce alla definizione della classe
+-- class E
+--   var int h
+--   with h > 0 close
+--   end
+--   proc close()
+--   end
+-- end
+-- atteso: stati_classi_err:<riga di proc close>: close: name already in context  (exit 1)
+
+-- errori del compilatore (contati nel codice d'uscita):
+-- class F
+--   var int h
+--   with h > 0 Pronto
+--     proc Init()
+--     end
+--     var int x := 3
+--   end
+-- end
+-- atteso:
+--   stati_classi_err.cpl:<r>:10: Init cannot be inside a with
+--   stati_classi_err.cpl:<r>:13: an attribute inside a with cannot have an initializer
+
+-- un caso non preso: la chiamata fuori stato termina il programma
+class G
+  var int h := 0
+  with h > 0 Pronto
+    proc p()
+    end
+  end
+end
+var G g := G()
+-- g.p()
+-- atteso su stderr: stati_classi_err:<riga di proc p>: p: the instance is not in state stati_classi_err.G.Pronto  (exit 1)

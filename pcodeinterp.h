@@ -1024,6 +1024,31 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// stati delle classi (change stati-classi)
+// CLASS_WITH "k padre riga [Nome]": registra lo stato k nella classe in costruzione; con il nome
+// dichiara il membro costante Nome, il tipo dello stato
+class pcodeClassWith: public spcode {
+public:
+  int k,padre,riga,nome=-1;
+  explicit pcodeClassWith(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+// GUARD "k x y": gli attributi x, y si scrivono solo nello stato k
+class pcodeGuard: public spcode {
+public:
+  int k;
+  vector<int> nomi;
+  explicit pcodeGuard(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+// STATE_PRE "Classe k metodo": il pre implicito di un metodo nello stato k della classe
+class pcodeStatePre: public spcode {
+public:
+  int classe,k,metodo;
+  explicit pcodeStatePre(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
 // LOAD_PARTIPO "classe T": il parametro di tipo T della classe (generica) in cui e' scritto il metodo
 class pcodeLoadPartipo: public spcode {
 public:

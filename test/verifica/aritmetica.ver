@@ -12,5 +12,5 @@ aritmetica:44: division by zero proved
 aritmetica:48: overflow proved
 aritmetica:49: overflow proved
 aritmetica:53: overflow refuted
-  counterexample: n = -9223372036854775807
+  counterexample: n = -9223372036854775808
 verify: 7 proved, 4 refuted, 0 not proved

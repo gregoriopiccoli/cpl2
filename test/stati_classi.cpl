@@ -1,0 +1,271 @@
+-- stati delle classi (change stati-classi): with <condizione> [Nome] in un corpo di classe.
+-- Uno stato con nome e' un sottotipo della classe (C.Nome) e un predicato sull'istanza; i metodi
+-- del blocco hanno un pre implicito (le condizioni dall'esterno), gli attributi del blocco si
+-- scrivono solo nello stato
+
+func bool valido(int h)
+  result := h > 0
+end
+
+-- il file di stati.cpl, con i corpi
+class File
+  enum FStatus Opened,Closed
+  enum FMode R,W,RW
+  var FStatus status local
+  var str nome
+  proc Init()
+    status := FStatus.Closed
+  end
+  with status=FStatus.Closed Closed
+    func bool open(str! fn, str m:="r")
+      pre m="w" or m="r"
+      post result and Opened or not result and Closed
+      post Opened and m="r" implies Readable
+      status := FStatus.Opened
+      if m="r"
+        mode := FMode.R
+      else
+        mode := FMode.RW
+      end
+      nome := fn
+      result := true
+    end
+  end
+  with status=FStatus.Opened Opened
+    var FMode mode local
+    proc close()
+      mode := nil
+      status := FStatus.Closed
+    end
+    with mode=FMode.R or mode=FMode.RW Readable
+      func str! read()
+        result := "riga di "+nome
+      end
+    end
+    with mode=FMode.W or mode=FMode.RW Writable
+      proc write(str! s)
+        ? "scrivo ", s
+      end
+    end
+  end
+  proc forza()
+    mode := FMode.W
+  end
+end
+
+proc leggi(File.Readable g)
+  ? g.read()
+end
+
+-- condizioni che chiamano una func del modulo e un metodo, stati annidati, uno stato senza nome
+class C
+  var int h
+  var any strano
+  proc Init(int x)
+    h := x
+  end
+  func bool positivo()
+    result := h > 0
+  end
+  with valido(h) Pronto
+    var int dato
+    proc metti(int v)
+      dato := v
+    end
+    with positivo() and dato <> nil and dato > 10 Grande
+      func int doppio()
+        result := dato * 2
+      end
+    end
+  end
+  with h < 0
+    proc w()
+      ? "w"
+    end
+  end
+  with strano Strano
+    proc s()
+    end
+  end
+  proc rompi()
+    dato := 1
+  end
+  proc rompi2()
+    this.dato := 1
+  end
+end
+
+-- una derivata: eredita stati e protezioni; una ridefinizione fuori dai with allarga lo stato
+class D(C)
+  proc metti(int v)
+    inherited(v + 1)
+  end
+  func int doppio()
+    result := 0
+  end
+end
+
+-- un generico con uno stato, e un vincolo che e' uno stato
+class [T] pila
+  var array[T] el
+  proc Init()
+    el := []
+  end
+  proc push(T v)
+    el.Append(v)
+  end
+  with el.Len > 0 Piena
+    func T top()
+      result := el[el.Len - 1]
+    end
+  end
+end
+type pila[int] pi
+
+func [T<C.Pronto>] int quanto(T x)
+  result := x.dato
+end
+
+? "-- File"
+var File f := File()
+? f.Closed, " ", f.Opened
+? (f is File.Closed), " ", (f is File.Opened), " ", (f is File)
+? File.Opened, " ", File.Readable
+? f.open("a.txt")
+? f.Opened, " ", f.Readable, " ", f.Writable
+? f.read()
+f.close()
+? f.Opened
+f.open("b.txt", "w")
+leggi(f)
+f.write("x")
+f.close()
+switch type f
+case File.Opened
+  ? "aperto"
+case File.Closed
+  ? "chiuso"
+end
+
+? "-- C"
+var C c := C(3)
+? c.Pronto, " ", c.Grande
+c.metti(20)
+? c.Grande, " ", c.doppio()
+for int i := 1 to 3
+  c.dato := 30 + i
+end
+? c.dato
+c.h := -1
+? c.Pronto
+c.w()
+
+? "-- D"
+var D d := D(5)
+d.metti(10)
+? d.dato, " ", d.Grande, " ", (d is C.Grande), " ", (d is C.Pronto), " ", d.doppio()
+d.h := -5
+? d.doppio()
+
+? "-- generici"
+var pila[int] p := pila[int]()
+? p.Piena
+p.push(4)
+? p.Piena, " ", p.top(), " ", (p is pi.Piena), " ", pi.Piena
+c.h := 3
+? quanto[C.Grande](c)
+
+-- errori a runtime (prima in stati_classi_err.cpl)
+var File g := File()
+g.open("c.txt")
+try
+  g.write("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+g.close()
+try
+  ? g.read()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  g.close()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  g.forza()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  g.Opened := true
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? g.Opened
+try
+  leggi(g)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+c.h := -1
+try
+  c.rompi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.rompi2()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+for int k := 1 to 2
+  try
+    c.dato := 5
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+end
+c.h := 1
+try
+  c.w()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.Strano
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  d.metti(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var pila[int] q := pila[int]()
+try
+  ? q.top()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? quanto[C](c)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
