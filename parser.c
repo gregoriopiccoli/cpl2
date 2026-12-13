@@ -1069,14 +1069,10 @@ static int elencoHa(char** v,int n,const char* nome){
 	return 0;
 }
 
-// CONST: la lista che segue e' costante; in un corpo di classe e' un errore (campi const: non ancora)
+// CONST: la lista che segue e' costante. In un corpo di classe (change costanti-classe) e' una
+// costante di classe: varInitApri non sposta l'espressione in campi.init, che si valuta nel corpo
 void constApri(parserState* s){
 	s->inConst=1;
-	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) {
-		diagPos(s->constRiga,s->constColonna,"const is not allowed in a class body\n");
-		mostraSeCorrente(s,s->constRiga,s->constByte);
-		s->errors++;
-	}
 }
 void constChiudi(parserState* s){s->inConst=0;}
 
@@ -1424,11 +1420,12 @@ static void withGuardia(parserState* s){
 void varInitApri(parserState* s){
 	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
 	if (classeInWith(s,s->nScopi-1)) {         // change stati-classi
-		diagPos(s->varRiga,s->varColonna,"an attribute inside a with cannot have an initializer\n");
+		diagPos(s->varRiga,s->varColonna,s->inConst?"a class constant cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
 		mostraSeCorrente(s,s->varRiga,s->varByte);
 		s->errors++;
 	}
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
+	if (s->inConst) return;                    // costante di classe: VAR_STORE e CONST nel corpo della classe
 	s->initAttivo=1;
 	s->initInizio=emit_pos();
 	emit_line(s->lineNo,s->rigaTesto);

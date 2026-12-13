@@ -1,0 +1,86 @@
+-- costanti di classe (change costanti-classe): const nel corpo di una classe, fuori dai metodi.
+-- Il valore si calcola una volta, alla costruzione della classe (per ogni istanziazione in una
+-- generica), e vale per la classe, per le istanze e per le derivate; si da' solo nella
+-- dichiarazione (niente assegnazioni, neanche in Init)
+const int BASE := 10
+
+class C
+  const int MIN := BASE + 1, MAX := MIN * 2      -- nomi del modulo e costanti precedenti
+  const float SCALA := 2                         -- promozione come per var
+  const str SEGRETO := "s" local
+  var int x := MAX                               -- un attributo letto all'inizializzazione
+  func int doppio()
+    result := 2 * MAX
+  end
+  func str segreto()
+    result := SEGRETO
+  end
+  func int leggiThis()
+    result := this.MIN
+  end
+end
+
+class D(C)
+  func int triplo()
+    result := 3 * MAX
+  end
+end
+
+class [T] G
+  const any tipo := T
+end
+
+var C c := C()
+? C.MIN, " ", C.MAX, " ", C.SCALA
+? c.MIN, " ", c.MAX, " ", c.x, " ", c.doppio(), " ", c.leggiThis(), " ", c.segreto()
+? D.MAX, " ", D().MAX, " ", D().triplo()
+? G[int].tipo, " ", G[str]().tipo
+? c.Dict.Len, " ", C.Dict.Len
+
+-- const in un metodo resta locale al metodo
+class M
+  func int m()
+    const int k := 1
+    result := k
+  end
+end
+? M().m()
+
+-- errori a runtime (le scritture qualificate e la lettura di una local)
+try
+  c.MAX := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  C.MAX := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  D().MIN := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? c.SEGRETO
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+class W
+  const int k := 5
+  proc scrivi()
+    this.k := 6
+  end
+end
+try
+  W().scrivi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

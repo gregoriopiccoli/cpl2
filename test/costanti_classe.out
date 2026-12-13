@@ -1,0 +1,11 @@
+11 22 2.0
+11 22 22 44 11 s
+22 22 66
+int str
+7 7
+1
+51: MAX: a constant cannot be assigned
+57: MAX: a constant cannot be assigned
+63: MIN: a constant cannot be assigned
+69: SEGRETO is local to class costanti_classe.C
+78: k: a constant cannot be assigned

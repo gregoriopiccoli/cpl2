@@ -1,0 +1,22 @@
+/*
+   Costanti di classe (change costanti-classe): test compile-only, verificato a mano. I casi
+   catturabili stanno in fondo a test/costanti_classe.cpl.
+
+   Errori di compilazione (codice d'uscita 1), ognuno in un sorgente a parte:
+     class C / const int k / end             -> 2:11: constant 'k' needs a value
+     class C / const int MAX := 100 / proc Init() / MAX := 5 / end / end
+                                             -> 4:1: 'MAX' is a constant and cannot be assigned
+     class C / var bool ok := true / with ok Aperto / const int k := 1 / end / end
+                                             -> 4:11: a class constant cannot be inside a with
+
+   Errore a runtime non catturato (una dichiarazione di classe non sta in un try): una derivata
+   che ridefinisce una costante della base. Atteso su stderr, codice d'uscita 1:
+     costanti_classe_err:22: class costanti_classe_err.D: attribute 'MAX' already defined in base class costanti_classe_err.C
+*/
+
+class C
+  const int MAX := 100
+end
+class D(C)
+  const int MAX := 200
+end

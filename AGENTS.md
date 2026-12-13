@@ -991,8 +991,8 @@ accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl
 
 Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
 `--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
-every name needs a value (`constant 'b' needs a value`), `const` in a class body (outside methods)
-is `const is not allowed in a class body`, and the old `var ... const` is a syntax error. The
+every name needs a value (`constant 'b' needs a value`), `const` in a class body is a class
+constant (see "Class constants" below), and the old `var ... const` is a syntax error. The
 compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
 as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
 (the bit `FLAG_COSTANTE` of `layout::flag`, `mutable`: in a function frame the shared layout gets
@@ -1014,9 +1014,32 @@ interactive session, a name used before its declaration), `foreachLocale`, the `
 the message is `k: a constant cannot be assigned` (`erroreCostante`, `noinline`/`cold`).
 `BLOCK_VAR_STORE` redeclares a constant (a new loop turn). `svuota()` does **not** clear the bits
 (it is on every call: +2/+3 `Ir` per call, measured); `aggiungi` resets the bit of a reused
-position. **Any new pcode that writes by position must keep the invariant.** Not done: constant
-class fields, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
+position. **Any new pcode that writes by position must keep the invariant.** Not done: per-object
+constant fields set by `Init`, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
 `test/costanti_mod.cpl`, `test/costanti_mod2.cpl`, empty `.out`), `test/costanti_err.cpl`.
+
+**Class constants** (change costanti-classe): `const T k := e, ...` in a class body, outside
+methods, is a constant **of the class**: its value is computed **once**, while the class is built
+(once per instantiation in a generic class), and is the same for `C.k`, every instance `c.k`, the
+bare `k` in methods and derived classes. Compiler only: `constApri` no longer rejects a class scope,
+and `varInitApri` does not open the `campi.init` interval for a `const` list, so the expression
+stays in the class body (compiled in the class scope: names by `LOAD`, so earlier constants, module
+names — `classObj::load` climbs while `inCostruzione` — and a generic's `T`; no `CLASSUSE`; `this`
+is the class-body error; a `var` attribute read there is `nil`) and `varInitChiudi` emits `VAR_STORE
+k` + `CONST k` + the name in the class scope's `cost`. Runtime unchanged, the mechanism of class
+`enum`s and methods: value in the class slot, `FLAG_COSTANTE` in the class layout shared by the
+instances, `loadDirect` materializes the class slot's value, `storeDirect`/the `STOREX` hit/
+`contextObj::store` reject `c.k :=`, `this.k :=`, `C.k :=` (`k: a constant cannot be assigned`).
+The value is given **only in the declaration**: no value is `constant 'k' needs a value`, `k := v`
+in a method (`Init` included) is `'k' is a constant and cannot be assigned` (`controllaAssegnabile`),
+both counted. `local` works as for `var`; a derived class declaring the same name is the attribute
+error `class <m>.D: attribute 'k' already defined in base class <m>.C`; inside a class `with` it is
+`a class constant cannot be inside a with` (counted). No new pcode, no p-code version bump (the
+compiler used to reject this source, every fixture compiles to the same p-code), `verify` reads the
+constants as opaque fields. Not done: per-object constants fixed by `Init` (`deptypes.cpl` §2),
+redefining a constant in a derived class, a compile-time error for `this.k :=`. Spec:
+`openspec/specs/constant-variables` (the change is archived as `2026-12-14-costanti-classe`). Fixtures:
+`test/costanti_classe.cpl`, `test/costanti_classe_err.cpl`.
 
 Declared names are constants too (change nomi-dichiarati-costanti): the names declared by `func`,
 `proc`, `class`, `type`, `enum`, the symbol an `import` adds, and in a class the methods and class

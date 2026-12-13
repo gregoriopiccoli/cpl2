@@ -1,0 +1,201 @@
+
+class [T,int dim] vector  // int dim diventa un valore costante attributo della classe
+  //
+  var array[T] a local
+  //          
+  proc Init(T values ...)
+    var int i,l:=values.Len()
+    if l>dim
+      raise("too many elements constructing vector")
+    end  
+    a:=[]
+    for i:=0 to dim-1     // qui usa "dim"
+      a.Append(iif(i<l,values[i],nil))
+    end  
+  end
+  func T Slice(int idx)
+    if not(0<=idx<dim) 
+      raise("Out of bounds")
+    end  
+    result:=a[idx]
+  end
+  proc Storeslice(int idx, T value)
+    if not(0<=idx<dim) 
+      raise("Out of bounds")
+    end  
+    a[idx]:=value
+  end
+end
+
+var vector[int,10] v1
+var vector[int,10] v2:=vector[int,10]()   
+
+? v1,' ',v1[0]
+v1[1]:=10
+
+-- si riesce a fare questo controllo? cioè che "n" sia lo stesso per i due parametri?
+proc [T,int n] p(vector[T,n] a, vector[T,n] b)
+end
+
+
+/* ------------------------------------------------------------------------------------------
+   PARAMETRI VALORE NEI GENERICI ("tipi dipendenti" controllati a runtime)
+   note di progetto del 2026-12-14, da riprendere per l'implementazione
+
+   1. COSA SI VUOLE
+
+   Fra i parametri di un generico non solo tipi (eventualmente vincolati) ma anche valori:
+   class [T, int dim] vector. Nell'esempio sopra dim e' una costante letta dai metodi (Init,
+   Slice, Storeslice) e vector[int,10] e vector[int,20] sono tipi diversi.
+
+   2. DUE SIGNIFICATI POSSIBILI: SI SCEGLIE A
+
+   A. un valore per ISTANZIAZIONE, dentro il tipo: vector[int,10] e' una classe, tutte le sue
+      istanze hanno dim=10. E' std::array<T,N> del C++, ma in cpl2 l'istanziazione avviene a
+      runtime (GENERIC_INST), quindi vector[int,n] con n variabile funziona: crea (o trova
+      nella cache) la classe vector[int,10]. Tipi dipendenti controllati dinamicamente.
+   B. un valore per OGGETTO, fissato da Init: non e' parte del tipo, e' un attributo costante
+      assegnato una volta in costruzione. Mancano i campi costanti per oggetto (le costanti di
+      classe ci sono, change costanti-classe, ma il valore si da' solo nella dichiarazione,
+      non in Init) e il tipo non potrebbe nominare la dimensione se non con un with. E'
+      un'altra funzionalita' (campi const fissati da Init).
+
+   L'esempio (vector[int,10] scritto nel tipo) e' A; le note che seguono parlano di A.
+
+   3. COSA SERVE (quasi tutto c'e' gia': in cpl2 i tipi sono valori a runtime, GENERIC_INST n
+      riceve n oggetti dalla pila e un intero e' solo un altro oggetto)
+
+   runtime (templateObj):
+   - istanzia: per un parametro valore non "e' un tipo" ma "il valore sta nel tipo
+     dichiarato" (staIn con l'interprete): un tipo with da' un vincolo sul valore senza
+     altro meccanismo, class [T, int with this>0 dim] vector
+   - cache: tipi confrontati con sottotipo nei due versi (come oggi), valori con
+     l'uguaglianza
+   - nome della classe: vector[int,10] (nomeArgomento stampa il valore; una stringa fra
+     virgolette)
+   - membro: come T, il parametro diventa un membro costante dell'istanziazione
+     (parametriTipo), con valore 10 e tipo dichiarato int; vector[int,10].dim lo legge
+
+   metodi: nessun meccanismo nuovo. Il compilatore tratta dim come T: LOAD_PARTIPO
+   "vector dim", lessicale, trovato nella gerarchia dell'istanza (classeDelTemplate).
+   dim := ... e' gia' un errore di compilazione (i parametri sono membri costanti).
+
+   p-code: l'operando di GENERIC_CLASS (e di GENERIC_FUNC) ha una forma nuova per il
+   parametro valore, preceduta dal p-code del suo tipo come gia' si fa per i vincoli, per
+   esempio "vector T:0 dim=1". Il p-code vecchio non la contiene mai (come una nuova lettera
+   di flag di CALL): nessun cambio di PCODE_VERSIONE.
+
+   grammatica (la parte delicata):
+   - generic_par ::= type ID (int dim). type puo' cominciare con ID, ma il token che segue
+     distingue: un altro ID (parametro valore), , o ] (tipo), < (vincolo). Da provare con
+     lemon; un tipo with come tipo del parametro rischia conflitti (finisce con
+     un'espressione seguita da un ID): eventualmente solo con un alias (type int with this>0
+     positivo, poi class [T, positivo dim] vector)
+   - argomenti: un NOME funziona gia' (in posizione di tipo n compila in LOAD n: vector[int,n]
+     passa il valore senza toccare la grammatica). Per i LETTERALI regole nuove in
+     targ_list: INT_CONST, MINUS INT_CONST, STR_CONST, TRUE, FALSE (e le date?). Un'espressione
+     qualsiasi, vector[int, n+1], si scontra con i tipi firma (int, str) e con le regole di
+     ref: per un valore calcolato prima una const, oppure una sintassi apposta (da decidere)
+
+   tipi ammessi per un parametro valore: immutabili e con un'uguaglianza affidabile: int,
+   str, bool, date/datetime/clocktime, valori di enum. Esclusi float (l'uguaglianza esatta
+   rende fragile la cache: 0.1+0.2) e i contenitori (modificabili).
+
+   costo: niente sui percorsi caldi, tutto in istanzia (una volta per istanziazione grazie
+   alla cache). verify: GENERIC_INST e LOAD_PARTIPO sono gia' opachi, dim e' un int
+   qualsiasi; piu' avanti potrebbe sapere almeno che ha il tipo dichiarato.
+
+   con -c: var vector[int,10] v := vector[int,20]() e' rifiutato (classi diverse).
+
+   4. IL CONTROLLO DI UNIFORMITA' (la domanda in fondo all'esempio): SI PUO'
+
+     proc p(vector[int,n] a, vector[int,n] b)       -- n lo stesso per a e b
+
+   E' esattamente cio' che fa gia' l'inferenza dei generici (change inferenza-generici) per i
+   tipi: func [T] T max(T a, T b) con max(1, "a") e' "cannot infer T of func m.max: int and
+   str". Basta che n sia un parametro valore di p:
+
+     proc [int n] p(vector[int,n] a, vector[int,n] b)
+       ? n                                          -- n e' visibile nel corpo
+     end
+
+     p(v1, v2)        -- n dedotto da a (10) e da b (10): va
+     p(v1, v3)        -- v3 : vector[int,20]: errore, 10 e 20
+     p[10](v1, v2)    -- esplicito: n=10, a e b controllati come parametri vector[int,10]
+
+   la forma dell'esempio, proc [T,int n] p(vector[T,n] a, vector[T,n] b), e' la stessa cosa con
+   anche T dedotto: da a e da b si deducono T (dal membro T dell'istanziazione, come oggi) e n.
+   Attenzione: per i TIPI l'inferenza allarga int e float a float, quindi p(vi, vf) con
+   vi : vector[int,10] e vf : vector[float,10] deduce T=float, n=10 e istanzia p[float,10];
+   poi a (un vector[int,10]) non e' un vector[float,10] (classi diverse, nessuna varianza):
+   con -c e' rifiutato dal check del parametro, senza -c passa. Da decidere se per gli
+   argomenti di un modello (T dentro vector[T,n]) l'inferenza debba essere stretta anche per
+   i tipi, cosi' l'errore arriva sempre e con un messaggio di inferenza.
+
+   come funziona con il codice di oggi:
+   - schemaFirma esegue l'intestazione con ogni parametro legato a una variabileTipo: anche n
+     (il controllo "il valore sta nel tipo dichiarato" va saltato per un segnaposto, come gia'
+     per i vincoli: istanzia restituisce un modelloIstanza prima dei controlli)
+   - vector[int,n] nello schema e' quindi un modelloIstanza (template + argomenti con un
+     segnaposto)
+   - deduci su un'istanza: deduciModello trova nella gerarchia la classe la cui origine e' il
+     template e legge i suoi membri parametro; per un parametro valore lega il VALORE (10)
+     invece del tipo
+   - legami: per i valori l'uguaglianza stretta (per i tipi oggi int e float danno float: per
+     i valori niente allargamenti)
+   - messaggio: oggi sarebbe "cannot infer n of proc m.p: 10 and 20"; meglio uno apposta,
+     tipo "p: b is vector[int,20], but n is 10 from a" (da decidere)
+
+   il controllo c'e' SEMPRE nella forma inferita, anche senza -c: l'inferenza lega sempre.
+   Nella forma esplicita p[10](v1, v3) l'errore viene dal check dei parametri, quindi solo
+   con -c (come ogni altro tipo di parametro).
+
+   costo: una chiamata inferita costa ~1.000 Ir in piu' (la deduzione ogni volta, poi la
+   cache); in un ciclo meglio istanziare una volta: var any q := p[10].
+
+   forma implicita, come scritta nell'esempio (n senza [int n]): il compilatore dovrebbe
+   capire che un nome sconosciuto dentro gli argomenti di un tipo dei parametri e' un nuovo
+   parametro valore (come gli argomenti impliciti di Idris/Agda). Contro: un errore di
+   battitura diventa un parametro; il compilatore non conosce tutti i nomi del modulo (quelli
+   dichiarati dopo, e nella sessione interattiva quelli dei pezzi precedenti); il tipo di n
+   va dedotto (dal tipo del parametro dim di vector, noto solo a runtime). Proposta: prima la
+   forma esplicita proc [int n] p(...); l'implicita eventualmente dopo come zucchero.
+
+   controllo statico: verify potrebbe dimostrare l'uniformita' al sito di chiamata quando sa
+   da dove vengono v1 e v2 (oggi GENERIC_INST e' opaco): un obbligo "type of b" con i valori
+   dei parametri. Lontano.
+
+   5. ESTENSIONI (in ordine di difficolta')
+
+   - vincoli sui valori: class [T, int with this>0 dim] vector (con with, gia' coperto in 3)
+   - funzioni generiche con parametri valore senza classi: func [int n] array[int] zeri()
+   - risultato dipendente dai parametri valore:
+       func [T, int n, int m] vector[T,n+m] concat(vector[T,n] a, vector[T,m] b)
+     a runtime funziona (il tipo del risultato si valuta nel contestoTipi dove n e m sono
+     noti), ma servono le espressioni negli argomenti di un tipo (problema di grammatica, 3)
+   - dimensioni che si combinano (l'esempio classico):
+       func [int r, int k, int c] matrice[r,c] mul(matrice[r,k] a, matrice[k,c] b)
+     k uniforme fra a e b, il risultato r x c: e' il controllo di 4 con piu' parametri
+   - inferenza per i costruttori: vector(1,2,3) che deduce T=int e dim=3 (oggi l'inferenza
+     non c'e' per i costruttori dei generici neanche per i tipi)
+
+   6. NOTE SULL'ESEMPIO
+
+   - var vector[int,10] v1 non costruisce niente: v1 vale nil, quindi v1[0] e v1[1]:=10
+     falliscono. Serve := vector[int,10]() come per v2
+   - values.Len() va scritto values.Len (Len e' un accessore: values.Len() chiama un int)
+   - il resto andrebbe cosi' com'e': iif e' a cortocircuito, quindi values[i] non e' valutato
+     quando i>=l; dim in Init, Slice e Storeslice diventa LOAD_PARTIPO e trova 10 nella
+     classe dell'istanza
+
+   7. QUESTIONI APERTE
+
+   - confermare A (dim nel tipo, uguale per tutte le istanze di vector[int,10])
+   - i tipi ammessi per un parametro valore (int, str, bool, date/ore, enum; no float, no
+     contenitori)
+   - parametri valore anche nelle funzioni generiche subito, o prima solo nelle classi?
+     (l'uniformita' di 4 richiede le funzioni: senza, p non ha un n)
+   - la sintassi per un argomento calcolato (vector[int, n+1])
+   - il messaggio dell'errore di uniformita'
+   - la forma implicita (n senza dichiararlo) come zucchero, si' o no
+   ------------------------------------------------------------------------------------------ */

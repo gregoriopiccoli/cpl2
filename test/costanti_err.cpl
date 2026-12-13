@@ -6,7 +6,6 @@
    Errori di compilazione (codice d'uscita 1), ognuno in un sorgente a parte:
      const int a := 1, b                     -> 1:19: constant 'b' needs a value
      var int k := 10 const                   -> syntax error: unexpected reserved word 'const', ...
-     class c / const int k := 1 / end        -> 2:1: const is not allowed in a class body
      const int k := 1 / k := 2               -> 2:1: 'k' is a constant and cannot be assigned
      const int k := 1 / proc p() / k := 2 / end
                                              -> 3:1: 'k' is a constant and cannot be assigned
