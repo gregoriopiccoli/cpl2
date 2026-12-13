@@ -111,6 +111,8 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** (e.g. a table of
   accepted versions in `loadPcd`, translating changed pcodes at load time). The only exception was
   0.0.1 -> 0.0.2, done while cpl2 was unpublished: 0.0.1 p-code is rejected (`--jit` recompiles it).
+  Spec: `openspec/specs/pcode-format` (plus a requirement in `jit-compilation`); the change is
+  archived as `2026-12-13-formato-call`.
 - File format: one p-code per line, first char = `pcode + 31`, rest of line = operand (int or
   string). Note `P_PLUS` (1) encodes as a leading space.
 - Last line must be `PCODEEND 0`, otherwise `loadPcd` prints `<file> has errors!` and runs nothing.
@@ -255,7 +257,12 @@ the import then fails as usual: `p:1: import failed: q1`). Each path is checked 
 before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
 `.pcd` runs as is and `fib.cpl` is not accepted.
 
-Open work, see `todo.md`. Plain `./interpreter` is **not** a smoke test: with no arguments, with
+Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`):
+`typedhole.cpl` and `stati.cpl` (object states/typestate, `with` in a class: decisions and open
+questions; the example code at the top of `stati.cpl` uses the proposed `File::Opened` syntax and
+does not compile), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
+entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
+done). Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
@@ -542,7 +549,9 @@ Debug switches in `interpreter.cpp`:
   (`unisciArgomenti`), and `emitCall` writes the string; a call without flags is the plain
   `CALL <n>` of before. `leggiOperandoCall` (`pcodeinterp.h`) parses it once at load time, both
   for `makePCode` and for `loadPcd`, which marks a malformed operand (`CALL 2 X`, `CALL N`, `CALL 1
-  NN`) as `<file> has errors!`. `NAMEDPARM` pushes a `nomeParmObj` marker built once at load time.
+  NN`) as `<file> has errors!`. Callgrind, same programs before and after: `fib(22)` +1.657 `Ir`,
+  a method loop +1.886, a loop of named calls +1.649, all start-up (nothing per call:
+  `pcodeCall::exec` is unchanged). `NAMEDPARM` pushes a `nomeParmObj` marker built once at load time.
   **Positional calls must not pay for this**: `makePCode` turns a `CALL` with `N` into a
   `pcodeCallNamed` (internal code `P_CALL_NAMED` 250, never emitted, not in `pcodejump[]`,
   prints as `CALL <operand>`), which calls the non-virtual `procObj::callPerNome`; `call` and
@@ -1863,7 +1872,10 @@ the matching message; `rifiutato.cpl` checks a module-level refutation. `make &&
 (exit 2 without `z3`). The counterexample values come from z3 (4.13.3 here): another solver or
 version may print others, and the `.ver` files must then be regenerated after checking them.
 Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
-named/spread arguments, removing proved checks from the `.pcd`.
+named/spread arguments, removing proved checks from the `.pcd` (planned in
+`verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
+proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`
+resolves it like one without flags, so a rewritten `.pcd` stays verifiable).
 
 ## Checking `--jit` on Windows
 

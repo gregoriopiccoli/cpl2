@@ -147,6 +147,11 @@ end
      enum no.
    - eccezioni: se un metodo di transizione solleva, lo stato puo' restare quello di
      partenza senza meccanismi nuovi.
+   - il posto per spegnere un controllo dimostrato a una chiamata: con la change formato-call
+     (2026-12-13, p-code 0.0.2) l'operando di CALL e' "<n>" piu' le lettere dei flag (N nomi o
+     referenze, S spread) e la lettera V, "chiamata verificata", e' gia' riservata: l'interprete
+     la accetta e per ora la esegue come la CALL senza V. E' l'ingresso "unchecked" di
+     verifica_ottimizzazioni.cpl (sezioni 2 e 3), che salta pre e tipi dei parametri.
    - il modulo nativo file: File con Open/Close/Read/Eof, controlli di stato scritti a mano
      ("Read: the file is not open for reading"). Primo banco di prova naturale.
    ------------------------------------------------------------------------------------------ */
@@ -498,7 +503,9 @@ end
       f.read, poi f.close(), poi m() fallisce. Il controllo va nella chiamata del metodo
       legato, e vale per inherited.read() e per la chiamata qualificata A.read(). I metodi
       fuori dai with non pagano nulla: un flag nel procObj testato solo sul ramo dei metodi
-      protetti, da misurare con callgrind
+      protetti, da misurare con callgrind. Il pre implicito sta nella testa del corpo
+      insieme ai pre espliciti, prima di loro: cosi' una CALL <n> V (chiamata verificata,
+      formato-call) li salta tutti insieme, senza un secondo meccanismo
    5. messaggio: "read: f is not File.Readable", sulla riga della chiamata come gli errori
       di binding dei parametri; con i nomi obbligatori (5.5.a) e' sempre esprimibile
    6. una derivata puo' dichiarare nuovi with sui propri campi; resta aperto se possa
@@ -506,7 +513,9 @@ end
       Opened): oggi non c'e' sintassi, si puo' rimandare
    7. verify: ogni chiamata a un metodo protetto e' un obbligo "state of f" (il predicato
       sul ricevitore); con enum e confronti il dominio e' finito e si dimostra, ed e' il
-      modo per spegnere a runtime i controlli dimostrati (sezione 0)
+      modo per spegnere a runtime i controlli dimostrati (sezione 0): verify riscrive la
+      CALL in CALL <n> V solo se a quella chiamata "state of f", i pre e i tipi degli
+      argomenti sono tutti proved (tutto o niente, verifica_ottimizzazioni.cpl 3)
    Resta aperto 5.4/8.d: se anche l'accesso a un CAMPO del blocco (mode) abbia il pre.
    ------------------------------------------------------------------------------------------ */
 
@@ -586,7 +595,11 @@ end
    A runtime: la guardia e' il predicato ricalcolato sui campi all'ingresso del metodo
    (typedhole.cpl 3.9: "il with Opened di read() ricalcola il predicato"), quindi un alias
    non dimostrato viene comunque preso. Con un enum costa un confronto; si spegne insieme
-   agli altri check.
+   agli altri check: la CALL di un metodo protetto dimostrato diventa CALL <n> V (formato
+   del p-code 0.0.2, change formato-call) ed entra dopo la testa, saltando il pre dello stato
+   con i pre espliciti. Per i metodi serve prima che verify risolva LOADX e che valga la
+   regola di Liskov (verifica_ottimizzazioni.cpl 6 e 8): finche' non e' cosi', il controllo
+   resta. Una CALL con nomi o spread (N, S) non si riscrive.
    ------------------------------------------------------------------------------------------ */
 
 
