@@ -175,7 +175,8 @@
 #define P_GUARD      150 // attributi protetti da uno stato (operando: "k x1 x2 ...")
 #define P_STATE_PRE  151 // pre implicito di un metodo in uno stato (operando: "Classe k")
 #define P_PURE       152 // primo pcode del corpo di una funzione pura (change funzioni-pure)
-#define MAX_PCODE    152  // ultimo codice usato da un pcode
+#define P_STORE_INIT 153 // inizializzatore di un attributo const: scrive nell'istanza anche se costante (change costanti-attributo)
+#define MAX_PCODE    153  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

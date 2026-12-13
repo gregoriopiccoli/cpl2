@@ -1069,8 +1069,9 @@ static int elencoHa(char** v,int n,const char* nome){
 	return 0;
 }
 
-// CONST: la lista che segue e' costante. In un corpo di classe (change costanti-classe) e' una
-// costante di classe: varInitApri non sposta l'espressione in campi.init, che si valuta nel corpo
+// CONST: la lista che segue e' costante. In un corpo di classe e' un attributo costante (change
+// costanti-attributo): l'inizializzatore va in campi.init come per var, con STORE_INIT, e CONST
+// marca il nome nel layout della classe
 void constApri(parserState* s){
 	s->inConst=1;
 }
@@ -1420,12 +1421,11 @@ static void withGuardia(parserState* s){
 void varInitApri(parserState* s){
 	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
 	if (classeInWith(s,s->nScopi-1)) {         // change stati-classi
-		diagPos(s->varRiga,s->varColonna,s->inConst?"a class constant cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
+		diagPos(s->varRiga,s->varColonna,s->inConst?"a constant attribute cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
 		mostraSeCorrente(s,s->varRiga,s->varByte);
 		s->errors++;
 	}
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
-	if (s->inConst) return;                    // costante di classe: VAR_STORE e CONST nel corpo della classe
 	s->initAttivo=1;
 	s->initInizio=emit_pos();
 	emit_line(s->lineNo,s->rigaTesto);
@@ -1451,11 +1451,14 @@ void varInitChiudi(parserState* s,const char* nome){
 	}
 	s->initAttivo=0;
 	scopeChiudi(s);                            // lo scope di funzione dell'espressione
-	emit_s(P_STORE,nome);
+	// un attributo const (change costanti-attributo): STORE_INIT scrive anche se il nome e' costante;
+	// CONST nel corpo della classe, dopo VAR, marca il nome nel layout della classe
+	emit_s(s->inConst?P_STORE_INIT:P_STORE,nome);
 	emit(P_POP);
 	int fine=emit_pos();
 	emit_s(P_VAR,nome);
-	emit_rotate(s->initInizio,fine);           // VAR x davanti all'intervallo
+	if (s->inConst) emit_s(P_CONST,nome);
+	emit_rotate(s->initInizio,fine);           // VAR x (e CONST x) davanti all'intervallo
 	int a=s->initInizio+(emit_pos()-fine);
 	if (s->nInitInt+2>s->capInitInt){
 		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
@@ -1464,6 +1467,7 @@ void varInitChiudi(parserState* s,const char* nome){
 	s->initInt[s->nInitInt++]=a;
 	s->initInt[s->nInitInt++]=emit_pos();
 	scopeDichiara(s,nome);
+	if (s->inConst) nomeCostante(s,nome);     // nel cost della classe: x := ... in un metodo e' un errore
 }
 
 // fine del corpo della classe, prima di ENDCLASS: gli intervalli vanno in fondo nell'ordine del
@@ -1705,6 +1709,7 @@ static int pcodeRiscritto(int c){
 		case P_LOADREF: return P_LOADREF;
 		case P_FOREACH_VAR: return P_FOREACH_VAR;
 		case P_FOREACH_KEY: return P_FOREACH_KEY;
+		// STORE_INIT no: nomina sempre un attributo, mai una variabile della testa di una comprehension
 	}
 	return 0;
 }

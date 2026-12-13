@@ -762,7 +762,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 144 of the 152 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 145 of the 153 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -991,8 +991,8 @@ accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl
 
 Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
 `--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
-every name needs a value (`constant 'b' needs a value`), `const` in a class body is a class
-constant (see "Class constants" below), and the old `var ... const` is a syntax error. The
+every name needs a value (`constant 'b' needs a value`), `const` in a class body is a constant
+attribute (see "Constant attributes" below), and the old `var ... const` is a syntax error. The
 compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
 as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
 (the bit `FLAG_COSTANTE` of `layout::flag`, `mutable`: in a function frame the shared layout gets
@@ -1018,28 +1018,32 @@ position. **Any new pcode that writes by position must keep the invariant.** Not
 constant fields set by `Init`, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
 `test/costanti_mod.cpl`, `test/costanti_mod2.cpl`, empty `.out`), `test/costanti_err.cpl`.
 
-**Class constants** (change costanti-classe): `const T k := e, ...` in a class body, outside
-methods, is a constant **of the class**: its value is computed **once**, while the class is built
-(once per instantiation in a generic class), and is the same for `C.k`, every instance `c.k`, the
-bare `k` in methods and derived classes. Compiler only: `constApri` no longer rejects a class scope,
-and `varInitApri` does not open the `campi.init` interval for a `const` list, so the expression
-stays in the class body (compiled in the class scope: names by `LOAD`, so earlier constants, module
-names — `classObj::load` climbs while `inCostruzione` — and a generic's `T`; no `CLASSUSE`; `this`
-is the class-body error; a `var` attribute read there is `nil`) and `varInitChiudi` emits `VAR_STORE
-k` + `CONST k` + the name in the class scope's `cost`. Runtime unchanged, the mechanism of class
-`enum`s and methods: value in the class slot, `FLAG_COSTANTE` in the class layout shared by the
-instances, `loadDirect` materializes the class slot's value, `storeDirect`/the `STOREX` hit/
-`contextObj::store` reject `c.k :=`, `this.k :=`, `C.k :=` (`k: a constant cannot be assigned`).
-The value is given **only in the declaration**: no value is `constant 'k' needs a value`, `k := v`
-in a method (`Init` included) is `'k' is a constant and cannot be assigned` (`controllaAssegnabile`),
-both counted. `local` works as for `var`; a derived class declaring the same name is the attribute
-error `class <m>.D: attribute 'k' already defined in base class <m>.C`; inside a class `with` it is
-`a class constant cannot be inside a with` (counted). No new pcode, no p-code version bump (the
-compiler used to reject this source, every fixture compiles to the same p-code), `verify` reads the
-constants as opaque fields. Not done: per-object constants fixed by `Init` (`deptypes.cpl` §2),
-redefining a constant in a derived class, a compile-time error for `this.k :=`. Spec:
-`openspec/specs/constant-variables` (the change is archived as `2026-12-14-costanti-classe`). Fixtures:
-`test/costanti_classe.cpl`, `test/costanti_classe_err.cpl`.
+**Constant attributes** (change costanti-attributo, it replaced costanti-classe): `const T k := e,
+...` in a class body, outside methods, is an attribute like `var` — the initializer runs **per
+instance**, before `Init`, in text order with the `var` ones, seeing `this`, earlier attributes,
+methods, module names and type parameters, and an error stops the construction — that can no longer
+be assigned afterwards. Compiler (`varInitChiudi`): the same `campi.init` interval as a `var`, but
+`STORE_INIT k` (153, not in `pcodejump[]`) instead of `STORE k`, `VAR k` + `CONST k` in the class
+body (so the class layout has `FLAG_COSTANTE` from the start) and the name in the class scope's
+`cost`. `STORE_INIT` (`pcodeStoreInit`) writes into `istanzaThis()` ignoring the bit
+(`instanceObj::inizializzaCostante`: materializes like `storeDirect`, then `storeSlot`, so
+promotion and `--typecheck`; `noinline` and away from `storeDirect`, because another `storeSlot`
+caller there already broke its inlining); the compiler emits it only inside `campi.init`, a dotted
+name the source can neither write nor call, and it is **not** in `pcodeRiscritto` (it names an
+attribute, never a comprehension variable). Every other write goes through the existing checks:
+`k := v` in a method, `Init` included, is the compile error `'k' is a constant and cannot be
+assigned` (`controllaAssegnabile`), `o.k :=`, `this.k :=`, `C.k :=` the runtime error `k: a
+constant cannot be assigned` (`storeDirect`, the `STOREX` hit, `contextObj::store`). The value is
+given **only in the declaration** (`constant 'k' needs a value`); `C.k` read from the class is
+`nil`, as for a `var`; `local` works as for `var`; a derived class declaring the same name is the
+attribute error `class <m>.D: attribute 'k' already defined in base class <m>.C`; inside a class
+`with` it is `a constant attribute cannot be inside a with` (counted). No p-code version bump (one
+new pcode). Callgrind: `fib(22)` 55.296.140 -> 55.296.309, a method/attribute loop 467.144.253 ->
+467.144.434 (start-up only). `verify`: `STORE_INIT` is opaque (row in `effetto()`). Not done: a
+value assigned in `Init` (`deptypes.cpl` §2), redefining a constant attribute in a derived class, a
+compile-time error for `this.k :=`, a constant read from the class (use a module `const`). Spec:
+`openspec/specs/constant-variables` (the change is archived as `2026-12-14-costanti-attributo`). Fixtures: `test/costanti_classe.cpl`,
+`test/costanti_classe_err.cpl`.
 
 Declared names are constants too (change nomi-dichiarati-costanti): the names declared by `func`,
 `proc`, `class`, `type`, `enum`, the symbol an `import` adds, and in a class the methods and class

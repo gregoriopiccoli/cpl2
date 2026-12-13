@@ -79,8 +79,9 @@
      lessicale (livello MODULE della catena, purelexical.cpl 4)
    - PRIVATEZZA: local la rende invisibile fuori dal modulo (purelexical.cpl 16.1)
    - COSTANTI: const ... nel modulo (purelexical.cpl 16.2, change variabili-const)
-     o nella classe: const int MAX := 1000 nel corpo e' una costante di classe, uguale per
-     tutte le istanze, letta come C.MAX, c.MAX o MAX nei metodi (change costanti-classe)
+     Nella classe const e' un attributo costante (change costanti-attributo): inizializzato per
+     istanza come un var, poi non assegnabile; C.x vale nil, quindi una costante letta dalla
+     classe resta nel modulo
    - COSTRUTTORI ALTERNATIVI: funzioni di modulo che restituiscono un'istanza
    - EFFETTI: le variabili di modulo hanno gia' modifies modulo.var (purefunctions.cpl)
    - LAYOUT: posizione nota a compile time (MODULE n, purelexical.cpl 12, 15)

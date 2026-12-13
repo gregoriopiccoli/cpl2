@@ -7,7 +7,7 @@
      class C / const int MAX := 100 / proc Init() / MAX := 5 / end / end
                                              -> 4:1: 'MAX' is a constant and cannot be assigned
      class C / var bool ok := true / with ok Aperto / const int k := 1 / end / end
-                                             -> 4:11: a class constant cannot be inside a with
+                                             -> 4:11: a constant attribute cannot be inside a with
 
    Errore a runtime non catturato (una dichiarazione di classe non sta in un try): una derivata
    che ridefinisce una costante della base. Atteso su stderr, codice d'uscita 1:

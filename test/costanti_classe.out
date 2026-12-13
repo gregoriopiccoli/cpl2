@@ -1,11 +1,14 @@
-11 22 2.0
-11 22 22 44 11 s
-22 22 66
+0 1 0 2 2.0
+101 103 3 1 s
+2 1002
 int str
-7 7
+nil
+8
 1
-51: MAX: a constant cannot be assigned
-57: MAX: a constant cannot be assigned
-63: MIN: a constant cannot be assigned
-69: SEGRETO is local to class costanti_classe.C
-78: k: a constant cannot be assigned
+60: id: a constant cannot be assigned
+66: id: a constant cannot be assigned
+72: altro: a constant cannot be assigned
+78: id: a constant cannot be assigned
+84: segreto is local to class costanti_classe.C
+93: k: a constant cannot be assigned
+105: integer division by zero

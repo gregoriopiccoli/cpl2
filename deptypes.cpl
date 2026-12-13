@@ -55,10 +55,10 @@ end
       runtime (GENERIC_INST), quindi vector[int,n] con n variabile funziona: crea (o trova
       nella cache) la classe vector[int,10]. Tipi dipendenti controllati dinamicamente.
    B. un valore per OGGETTO, fissato da Init: non e' parte del tipo, e' un attributo costante
-      assegnato una volta in costruzione. Mancano i campi costanti per oggetto (le costanti di
-      classe ci sono, change costanti-classe, ma il valore si da' solo nella dichiarazione,
-      non in Init) e il tipo non potrebbe nominare la dimensione se non con un with. E'
-      un'altra funzionalita' (campi const fissati da Init).
+      assegnato una volta in costruzione. Gli attributi const ci sono (change
+      costanti-attributo: inizializzati per istanza, poi non assegnabili), ma il valore si da'
+      solo nella dichiarazione, non in Init, e il tipo non potrebbe nominare la dimensione se
+      non con un with. E' un'altra funzionalita' (attributi const fissati da Init).
 
    L'esempio (vector[int,10] scritto nel tipo) e' A; le note che seguono parlano di A.
 

@@ -425,6 +425,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// STORE_INIT x: in campi.init, l'inizializzatore di un attributo const (change costanti-attributo).
+// Come STORE ma solo sull'istanza del metodo e senza il controllo della costante: e' la sola scrittura
+class pcodeStoreInit: public interningpcode {
+public:
+  explicit pcodeStoreInit(const string& v):interningpcode(v){code=P_STORE_INIT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeStoreX: public interningpcode {
   mutable int cachePos=-1;                               // cache in linea: posizione del nome l'ultima volta (exec e' const)
 public:

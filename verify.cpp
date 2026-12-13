@@ -311,6 +311,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
       pop=2; push=1; return true;
     case P_UMINUS: case P_NOT: case P_LOADX: case P_NOMI: case P_RIBALTA: case P_PARMNAME:
     case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE: case P_STORE_RESULT: case P_STORE_REF_LOCAL:
+    case P_STORE_INIT:
     case P_VAR: case P_BLOCK_VAR: case P_NOT_TYPE: case P_ARRAY_TYPE: case P_DICT_TYPE: case P_IMPORTIDX:
       pop=1; push=1; return true;
     case P_LT_LT: case P_LE_LT: case P_LT_LE: case P_LE_LE: case P_STORESLICE:

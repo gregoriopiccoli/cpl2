@@ -814,8 +814,9 @@
    - il flag sta nel layout; il controllo non e' in storeSlot (percorso caldo): il
      compilatore rifiuta ogni assegnazione che compilerebbe per posizione, l'interprete
      controlla solo i percorsi per nome, STOREX, LOADREF e from
-   - const superficiale; nel corpo di una classe const e' una costante di classe, valore solo
-     nella dichiarazione (change costanti-classe); i campi const per oggetto non ancora
+   - const superficiale; nel corpo di una classe const e' un attributo costante: inizializzato
+     per istanza come un var, poi non assegnabile, valore solo nella dichiarazione (change
+     costanti-attributo); il valore dato da Init non ancora
    La discussione che segue resta come storia delle alternative.
 
    CONST_STORE x al posto di VAR_STORE x: dichiara la variabile, la assegna e la marca

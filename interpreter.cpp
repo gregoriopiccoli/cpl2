@@ -206,6 +206,7 @@ pcode* makePCode(int c,const char* s){
 	case P_SLICE:return new pcodeSlice();
 	case P_STORESLICE:return new pcodeStoreSlice();
 	case P_STORE:return new pcodeStore(s);
+	case P_STORE_INIT:return new pcodeStoreInit(s);
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
@@ -4069,6 +4070,7 @@ public:
   virtual void store(int intern, obj* value) override;
   // salva solo se il nome e' dell'istanza (gia' creato o dichiarato nella classe), senza risalire: false se non e' suo
   virtual bool storeDirect(int intern, obj* value);
+  void inizializzaCostante(int intern, obj* value);   // STORE_INIT (change costanti-attributo)
   virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
   obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
@@ -5132,6 +5134,16 @@ bool instanceObj::storeDirect(int intern, obj* value){
   return true;
 }
 
+// STORE_INIT: la scrittura dell'inizializzatore di un attributo const, l'unica che ignora il flag.
+// Fuori linea e lontana da storeDirect: un altro chiamante di storeSlot li' ha cambiato l'inlining
+__attribute__((noinline)) void instanceObj::inizializzaCostante(int intern, obj* value){
+  int pos=posizioneNelLayout(intern);
+  if (pos<0) throw domain_error("STORE_INIT: "+theStringIntern.get(intern)+" is not an attribute of "+theClass->getName());
+  if (pos>=dimensione() || slot(pos)==theUninit)
+	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos));
+  storeSlot(pos,value);
+}
+
 void instanceObj::store(int intern, obj* value){
   if (storeDirect(intern,value)) return;
   if (scriviAccessore(intern,value)) return;
@@ -6085,6 +6097,12 @@ void pcodeStoreSlice::exec(interp& interpreter) const {
 
 void pcodeStore::exec(interp& interpreter) const {
   interpreter.context->store(value,interpreter.stack[interpreter.sp]);
+}
+
+void pcodeStoreInit::exec(interp& interpreter) const {
+  obj* i=interpreter.context->istanzaThis();
+  if (i==nullptr) throw domain_error("STORE_INIT: not inside a method");
+  static_cast<instanceObj*>(i)->inizializzaCostante(value,interpreter.stack[interpreter.sp]);
 }
 
 // lo slot pos del contesto e' proprio il nome cercato? allora LOAD/STORE per nome
