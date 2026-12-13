@@ -49,13 +49,14 @@ end
 
    STATI DEGLI OGGETTI (TYPESTATE): CRITICA DELL'ESEMPIO QUI SOPRA
 
-   Tutto e' dentro commenti: e' sintassi proposta, non ancora nella grammatica.
-   AGGIORNAMENTO (2026-12-13, change stati-classi): il with in una classe e' IMPLEMENTATO
-   come in 5.8 (nome facoltativo dopo la condizione, Classe.Stato come tipo, predicato
-   sull'istanza, pre implicito, attributi protetti in scrittura) e l'esempio qui sopra
-   compila. Vedi AGENTS.md "Class states" e test/stati_classi.cpl. Restano aperti: le
-   transizioni dichiarate (5.1), il restringimento dopo un if, gli obblighi di verify (7),
-   i sotto-stati di una derivata (proposta 6), le funzioni pure (proposta 2).
+   STATO AL 2026-12-13: il with in una classe e' IMPLEMENTATO (change stati-classi, archiviata
+   come openspec/changes/archive/2026-12-13-stati-classi, spec openspec/specs/class-states;
+   regole, messaggi e costi in AGENTS.md "Class states"; test in test/stati_classi.cpl,
+   test/stati_classi_err.cpl, test/verifica/stati_classi.cpl). L'esempio qui sopra compila e
+   gira. Riepilogo nella sezione 9. Le sintassi nei commenti che seguono con File:Opened,
+   File::Opened, state X := ..., with ... as X e la freccia S -> T sono PROPOSTE SCARTATE o
+   ancora aperte: la sintassi adottata e' "with <condizione> [Nome]" e il tipo si scrive
+   File.Opened.
    Raccolto dalla discussione del 2026-12-12. Collegato a typedhole.cpl (sezioni 2 "stati
    nelle classi", 3 "redef", 8 "questioni aperte"), che contiene gia' molte delle risposte:
    qui sotto le richiamo invece di ripeterle.
@@ -70,6 +71,7 @@ end
      6. una revisione possibile
      7. cosa serve a verify
      8. questioni aperte
+     9. cosa e' implementato (change stati-classi)
 
    ========================================================================================== */
 
@@ -135,10 +137,9 @@ end
 /* ------------------------------------------------------------------------------------------
    2. COSA C'E' OGGI IN CPL2
 
-   - la grammatica ha gia' "classcmd ::= WITH expr EOL classcmd_list END EOL" (cpl2.gram:129)
-     ma senza azione: il file qui sopra compila, il with emette la condizione (LOAD status,
-     LOAD FStatus, LOADX Closed, EQ) e poi i membri come se non ci fosse, lasciando un bool
-     sullo stack del corpo della classe. La sintassi era prevista, la semantica e' da fare.
+   - (prima della change stati-classi) la grammatica aveva "classcmd ::= WITH expr EOL
+     classcmd_list END EOL" senza azione: il with emetteva la condizione e lasciava un bool
+     sullo stack del corpo della classe. ORA IMPLEMENTATO: vedi la sezione 9.
    - tipi with: "type File with this.status=FStatus.Opened opened_file" funziona gia', ma
      il predicato e' controllato solo all'ASSEGNAMENTO. Un oggetto che cambia stato dopo
      rende falso il tipo dichiarato della variabile: i tipi raffinati presuppongono valori
@@ -146,7 +147,8 @@ end
    - pre/post/old nei metodi, e verify che usa pre come obbligazione alla chiamata e post
      come ipotesi dopo. Ma verify oggi tratta le istanze come opache (LOADX, CALL di metodo
      -> path approssimato) e risolve solo le chiamate a func/proc del modulo.
-   - switch type e is: la forma giusta per restringere lo stato (case File:Opened).
+   - switch type e is: la forma giusta per restringere lo stato (case File.Opened: funziona,
+     sezione 9; il restringimento della variabile nel ramo invece no).
    - layout delle istanze: posizioni fisse per classe (prima i membri propri, poi gli
      ereditati) e inline cache di LOADX/STOREX. Cambiare la classe di un oggetto a runtime
      (Plaid, become:) significherebbe rimappare i campi; uno stato che e' solo un campo
@@ -247,6 +249,9 @@ end
    (C.colore.rosso): ereditati, file.File.Opened e LOADX gia' funzionano, nessuna
    grammatica nuova. Svantaggio: si legge come un accesso a membro, non come un tipo
    raffinato. typedhole.cpl 2 usava invece un alias: type File with Opened opened_file.
+   -> DECISO e IMPLEMENTATO (stati-classi): File.Opened, un membro costante della classe,
+   ereditato; con un generico serve un alias (type pila[int] pi, poi pi.Piena), perche'
+   pila[int].Piena non e' sintassi valida.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -324,7 +329,7 @@ end
      come p() dentro la classe)
    E' il private di Ruby (visibile alla classe e alle derivate, solo sull'istanza
    corrente), piu' stretto del protected di C++ (che permette altro.x).
-   Da fuori lo stato si interroga per nome: f.Opened (bool), (f is File::Opened) (tipo).
+   Da fuori lo stato si interroga per nome: f.Opened (bool), (f is File.Opened) (tipo).
    status e mode sono implementazione, quindi non serve nemmeno la sola lettura.
 
    La stessa regola vale per i moduli: var int x local in q1 e' visibile nel codice di
@@ -374,6 +379,13 @@ end
      metodo a runtime).
    Nota: typedhole.cpl 2 tiene mode FUORI dal with (sempre valido, default R) e mette
    dentro solo position; e' piu' semplice.
+   -> DECISO e IMPLEMENTATO (stati-classi): la lettura e' libera (da' il valore corrente, anche
+   vecchio); la SCRITTURA di un attributo del blocco fuori stato e' un errore ("mode: the
+   instance is not in state m.File.Opened"); un attributo del blocco non puo' avere un
+   inizializzatore (errore di compilazione), quindi vale nil finche' un metodo non lo assegna.
+   Resta aperto l'obbligo "ogni transizione verso Opened assegna mode" (verify, sezione 7):
+   nell'implementazione l'ordine delle assegnazioni conta (prima status, poi mode; in
+   chiusura prima mode, poi status).
 
    5.5 gli stati non hanno nome come tipi
    Per File:Opened nei parametri e in switch type serve un nome. Due modi:
@@ -386,6 +398,8 @@ end
    (state Writable := status=FStatus.Opened and mode<>FMode.R); il secondo scrive il
    predicato una volta sola, nel punto in cui si legge. Anche le guardie annidate hanno un
    nome: File:Readable <= File:Opened <= File.
+   -> DECISO e IMPLEMENTATO (stati-classi): il nome segue la condizione, senza parole nuove:
+   "with status=FStatus.Opened Opened"; File.Readable <= File.Opened <= File.
 
    5.5.a with senza nome, anche annidati (discussione del 2026-12-12)
    Premessa fissata: un with con nome nella classe dichiara un sottotipo, File.Opened, che
@@ -438,6 +452,11 @@ end
    di nil esprimibile invece di nasconderlo; passare dalla 1 alla 2 e' compatibile, il
    contrario no. Se si sceglie la 2, l'obbligo di copertura in verify e' parte della
    regola: senza, il buco si apre proprio dove i campi sono local.
+   -> DECISO e IMPLEMENTATO (stati-classi): il nome e' FACOLTATIVO, ma un with senza nome e'
+   solo una guardia (pre implicito e protezione degli attributi, messaggio "... not in the with
+   state of line 7 of m.C"), senza tipo ne' unione implicita degli interni: ne' la regola 2 ne'
+   la 3. Un with senza nome che contiene with con nome si puo' scrivere: gli stati interni sono
+   la congiunzione con la sua condizione. La copertura non e' controllata.
 
    5.6 guardie sovrapposte e metodi omonimi
    Se close compare sia in Closed (non fa nulla) sia in Opened: e' un dispatch per stato?
@@ -516,6 +535,8 @@ end
    3. metodi speciali: Init non puo' stare in un with (l'oggetto non esiste ancora);
       Slice/Storeslice e get_X/set_X dentro un with sono naturali (f.X protetto dallo
       stato), oppure si vietano tutti per semplicita', come "Init cannot be generic"
+      -> nell'implementazione e' vietato solo Init; Slice/Storeslice e gli accessori in un
+      with sono ammessi e hanno il pre implicito come ogni metodo (non c'e' un test dedicato)
    4. il pre si controlla alla CHIAMATA, non quando si prende il metodo: var any m :=
       f.read, poi f.close(), poi m() fallisce. Il controllo va nella chiamata del metodo
       legato, e vale per inherited.read() e per la chiamata qualificata A.read(). I metodi
@@ -525,22 +546,28 @@ end
       formato-call) li salta tutti insieme, senza un secondo meccanismo
    5. messaggio: "read: f is not File.Readable", sulla riga della chiamata come gli errori
       di binding dei parametri; con i nomi obbligatori (5.5.a) e' sempre esprimibile
+      -> implementato diversamente: "read: the instance is not in state m.File.Readable" (il
+      primo stato falso della catena), sulla riga della dichiarazione del metodo
    6. una derivata puo' dichiarare nuovi with sui propri campi; resta aperto se possa
       annidarne uno dentro uno stato della base (un sotto-stato di Opened senza riscrivere
-      Opened): oggi non c'e' sintassi, si puo' rimandare
+      Opened): oggi non c'e' sintassi, si puo' rimandare -> NON FATTO
    7. verify: ogni chiamata a un metodo protetto e' un obbligo "state of f" (il predicato
       sul ricevitore); con enum e confronti il dominio e' finito e si dimostra, ed e' il
       modo per spegnere a runtime i controlli dimostrati (sezione 0): verify riscrive la
       CALL in CALL <n> V solo se a quella chiamata "state of f", i pre e i tipi degli
       argomenti sono tutti proved (tutto o niente, verifica_ottimizzazioni.cpl 3)
-   Resta aperto 5.4/8.d: se anche l'accesso a un CAMPO del blocco (mode) abbia il pre.
+      -> NON FATTO: oggi STATE_PRE e' opaco per verify e fa parte della testa del metodo
+   5.4/8.d: DECISO, la scrittura di un campo del blocco ha il pre, la lettura no.
    ------------------------------------------------------------------------------------------ */
 
 
 /* ------------------------------------------------------------------------------------------
    6. UNA REVISIONE POSSIBILE
 
-   I punti 5.1, 5.2, 5.3 e 5.5 applicati (sintassi di transizione e nomi da decidere):
+   I punti 5.1, 5.2, 5.3 e 5.5 applicati (sintassi di transizione e nomi da decidere).
+   NB: e' la proposta di partenza, superata dalla sezione 9: non ci sono "state X := ...",
+   ne' la freccia "-> Closed", ne' File:Readable; si scrive "with <cond> Nome" e File.Readable,
+   e la transizione e' l'assegnazione dei campi nel corpo, descritta dai post.
 
    enum FStatus Opened, Closed
    enum FMode R, W, RW
@@ -611,7 +638,9 @@ end
 
    A runtime: la guardia e' il predicato ricalcolato sui campi all'ingresso del metodo
    (typedhole.cpl 3.9: "il with Opened di read() ricalcola il predicato"), quindi un alias
-   non dimostrato viene comunque preso. Con un enum costa un confronto; si spegne insieme
+   non dimostrato viene comunque preso. IMPLEMENTATO (STATE_PRE): non costa un confronto ma una
+   chiamata alla funzione nascosta with.<k> per livello della catena, ~1.330 Ir misurati con
+   callgrind (una chiamata protetta o una scrittura protetta); si spegnera' insieme
    agli altri check: la CALL di un metodo protetto dimostrato diventa CALL <n> V (formato
    del p-code 0.0.2, change formato-call) ed entra dopo la testa, saltando il pre dello stato
    con i pre espliciti. Per i metodi serve prima che verify risolva LOADX e che valga la
@@ -626,24 +655,77 @@ end
    Quelle gia' in typedhole.cpl 8 (8.2 sintassi delle transizioni, 8.3 esclusivita' degli
    alias, 8.4 transizioni condizionali, 8.6 stato iniziale) piu':
 
-   8.a separatore del tipo di stato: File:Opened, File.Opened o alias (type File with
-       Opened opened_file)? (3.3)
-   8.b stati con nome: "state X := pred" separato o "with pred as X"? (5.5)
+   8.a separatore del tipo di stato: DECISO e IMPLEMENTATO, File.Opened (3.3)
+   8.b stati con nome: DECISO e IMPLEMENTATO, "with pred X" (5.5)
    8.c protezione dei campi di stato: DECISO e IMPLEMENTATO, local (niente LOADX/STOREX,
        this compreso; vale anche per i moduli e per from ... import) (5.3)
-   8.d campi dentro una guardia: leggibili fuori stato? inizializzati quando? (5.4)
+   8.d campi dentro una guardia: DECISO e IMPLEMENTATO, leggibili sempre, scrivibili solo
+       nello stato, senza inizializzatore (5.4)
    8.e metodi omonimi in guardie diverse: DECISO, errore (name already in context) (5.6, 5.8)
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
        dal post/freccia) o transizione implicita all'uscita del metodo? Con i predicati sui
        campi la prima e' naturale: la freccia diventa solo un contratto
+       -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso); la freccia non esiste
    8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
    8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
-   8.i with senza nome: nome sempre obbligatorio (consigliato) o ammesso per un with che
-       contiene with con nome, con la copertura come obbligo di verify? (5.5.a)
-   8.j pre delle ridefinizioni: solo piu' larghi (Liskov)? controllo per nomi di stato a
-       ENDCLASS, il resto a verify (5.8, proposta 1)
-   8.k predicato di un with puro (niente chiamate)? metodi speciali e accessori in un with?
-       (5.8, proposte 2 e 3)
+       -> oggi var File.Opened g := f si controlla (con -c) solo all'assegnazione, come i
+       tipi with: dopo f.close() g resta dichiarata File.Opened. Ancora APERTA
+   8.i with senza nome: DECISO e IMPLEMENTATO, ammesso come sola guardia (5.5.a)
+   8.j pre delle ridefinizioni: DECISO e IMPLEMENTATO in forma semplice, un metodo dentro un
+       with non ridefinisce un metodo ereditato (5.8, proposta 1); il resto a verify
+   8.k predicato di un with puro: chiamate AMMESSE per ora, le funzioni pure in una change
+       successiva; metodi speciali: vietato solo Init (5.8, proposte 2 e 3)
    8.l sotto-stati dichiarati in una derivata dentro uno stato della base? (5.8, proposta 6)
+   ------------------------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------------------------------
+   9. COSA E' IMPLEMENTATO (change stati-classi, 2026-12-13)
+
+   Sintassi: nel corpo di una classe "with <condizione> [Nome] ... end", annidabile; il nome
+   segue la condizione. Dentro: metodi e var (senza inizializzatore), altri with.
+
+     class File
+       var FStatus status local
+       with status=FStatus.Closed Closed
+         func bool open(str! fn, str m:="r") ... end
+       end
+       with status=FStatus.Opened Opened
+         var FMode mode local
+         proc close() ... end
+         with mode=FMode.R or mode=FMode.RW Readable
+           func str! read() ... end
+         end
+       end
+     end
+
+   Cosa fa:
+   - TIPO: File.Opened e' un sottotipo di File (File.Readable <= File.Opened <= File). Vale in
+     is, switch type, nei parametri con -c, nei vincoli dei generici (func [T<C.Pronto>]).
+     La risposta e' quella del momento (il predicato si rivaluta)
+   - PREDICATO: f.Opened, this.Opened, Opened nudo danno true/false; f.Opened := x e' "Opened:
+     a constant cannot be assigned"
+   - PRE IMPLICITO: un metodo del blocco controlla all'ingresso la congiunzione delle condizioni
+     dei with che lo contengono, dall'esterno, prima dei pre espliciti; per ogni via di
+     chiamata (punto, nome nudo, metodo preso come valore, inherited). "read: the instance is
+     not in state m.File.Readable" sul primo stato falso; senza nome "... not in the with state
+     of line 7 of m.C"
+   - ATTRIBUTI: si scrivono solo nello stato ("mode: the instance is not in state ..."), si
+     leggono sempre
+   - RIDEFINIZIONI: un metodo dentro un with non puo' ridefinire un metodo ereditato; fuori puo'
+   - ERRORI DI COMPILAZIONE: "Init cannot be inside a with", "an attribute inside a with
+     cannot have an initializer". Nomi doppi fra stati e membri: "name already in context"
+   - la condizione puo' chiamare funzioni e metodi (nessun controllo di purezza per ora);
+     una condizione che chiama un metodo del proprio stato ricorre all'infinito
+
+   Come: ogni condizione diventa la funzione nascosta with.<k> nel corpo della classe; pcode
+   nuovi CLASS_WITH (149), GUARD (150), STATE_PRE (151); bit FLAG_GUARDATO nel layout. Senza
+   with il p-code e' identico e il costo invariato; un controllo costa ~1.330 Ir. Versione del
+   p-code invariata (0.0.2). verify: STATE_PRE e' opaco e parte della testa del metodo.
+
+   NON FATTO: transizioni dichiarate (5.1), restringimento dopo "if f.Opened" o in un ramo di
+   switch type, obblighi di verify "state of f" e CALL <n> V (7), copertura degli stati
+   (5.5.a), sotto-stati in una derivata (5.8 proposta 6), funzioni pure (5.8 proposta 2),
+   stati dei tipi nativi (8.g), il tipo di una variabile che resta vero dopo una transizione
+   (8.h), una guardia contro la ricorsione.
    ------------------------------------------------------------------------------------------ */

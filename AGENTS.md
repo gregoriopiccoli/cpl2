@@ -262,7 +262,8 @@ installs a SIGINT handler (`sigaction` without `SA_RESTART`, restored at the end
 `jitCompilaPezzo` return -2 (same drop); while a piece runs the handler removes the session files
 with `unlink`/`rmdir` (paths prepared in `theFileSessione`) and `_exit(130)`. On Windows the handler
 runs in another thread and always cleans up and exits with 130. Names from earlier pieces compile to `LOAD`/`STORE` by name, and a class only blocks
-(`CLASSUSE`) the module names of its own piece. Tested by `repl_test.sh`.
+(`CLASSUSE`) the module names of its own piece. `repl_test.sh`, which was meant to test it, is not
+in the repository (it was never committed): check the session by hand.
 
 **`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
 (equal dates: no compilation), whose `.pcd` is missing or whose first line is not the current
@@ -650,8 +651,9 @@ Debug switches in `interpreter.cpp`:
   the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
   the real compiler in a temporary directory with a space in its name:
   `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
-  confuse them. `repl_test.sh` (not in the Makefile) checks the interactive session and
-  `compiler --repl` with input from files: `make && ./repl_test.sh`.
+  confuse them. `repl_test.sh` and `verify_test.sh`, cited by earlier versions of this file, are
+  **not in the repository** (never committed): the interactive session and `compiler --repl` are
+  checked by hand, `verify` as described in "`verify`: the contract verifier".
 
 ## Type model
 
@@ -1920,7 +1922,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   so block contracts are neither `pre of f` nor hypotheses after a call. The block is verified
   inline, not as a separate unit. `BEGIN`/`ENDBEGIN` are no-ops in `passo()` (a row in `effetto()`
   alone would make them opaque). Tests: `test/verifica/blocchi.cpl`, `blocchi_modulo.cpl` (a
-  module-level refutation, checked by `verify_test.sh` like `rifiutato.cpl`).
+  module-level refutation, checked by hand like `rifiutato.cpl`, see "Tests" below).
 - **`CASE_TYPE`** (`switch type`) is modelled as `IS` (`appartiene()`, shared): `int`/`int!`/
   `bool`/`bool!`/`any` jump on the selector's tag, so in a `case int` branch the variable read as
   selector is known to be an int until it is reassigned; any other type is an unknown bool, with the
@@ -1942,14 +1944,24 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
 Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
 (it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
-the matching message; `rifiutato.cpl` checks a module-level refutation. `make && ./verify_test.sh`
-(exit 2 without `z3`). The counterexample values come from z3 (4.13.3 here): another solver or
-version may print others, and the `.ver` files must then be regenerated after checking them.
+the matching message; `rifiutato.cpl` and `blocchi_modulo.cpl` check a module-level refutation
+(`verify` exit 1). There is no script (`verify_test.sh` was never committed): compile each
+`<x>.cpl` in a scratch copy of the directory, run `./verify --all <x>.pcd`, compare the stdout
+with `<x>.ver`, and run `./interpreter -c --jit controesempi.cpl` against `controesempi.out`. The
+counterexample values come from z3: the `.ver` files were made with 4.13.3 and, on 2026-12-13,
+checked with **4.8.12**, the version installed here: every outcome is the same, only three
+counterexample values differ, and `aritmetica.ver`, `chiamate.ver`, `contratti.ver` (with the two
+values in `controesempi.cpl`) were regenerated with 4.8.12 after running the new values through
+the interpreter. Another solver or version may print others again: regenerate after checking.
 Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
 named/spread arguments, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`
-resolves it like one without flags, so a rewritten `.pcd` stays verifiable).
+resolves it like one without flags, so a rewritten `.pcd` stays verifiable). Two things stand in
+the way of the unchecked entry, both in `verifica_ottimizzazioni.cpl`: the head of a body is
+`STATE_PRE` (methods inside a `with`), then the `old` saves, then the `pre`s, so one second
+entry point after the last `PRE` would also skip the `old` saves (9.g: move them after the
+`pre`s); and `STATE_PRE` is opaque for `verify` (no `state of f` obligation yet).
 
 ## Checking `--jit` on Windows
 
@@ -2049,4 +2061,5 @@ a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference bloc
 - The compiler drops each `.pcd` next to its source, so compiling a fixture also litters `test/`
   (`test/simple_class.pcd`, ...). Still build output — don't commit it.
 - `tmp/` holds scratch copies of `gc.cpp`/`interpreter.cpp`. Ignore it.
-- HEAD is currently detached; local branches `main` and `with_GC` mirror origin.
+- Work happens on the branch `with_GC` (checked out); `main` is the main branch. Commits are made
+  by the project owner: never commit, and don't offer to.
