@@ -1,0 +1,782 @@
+# I generici in cpl2
+
+Questo manuale descrive i generici come funzionano oggi in cpl2. Gli argomenti sono:
+
+- le classi generiche;
+- le func e proc generiche del modulo;
+- i metodi generici;
+- gli argomenti di tipo scritti esplicitamente;
+- l'inferenza degli argomenti di tipo;
+- i vincoli;
+- gli errori e le prestazioni.
+
+Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali. Negli
+output `m` è il nome del modulo, cioè del file senza estensione.
+
+---
+
+## 1. L'idea: template e istanziazione
+
+Una classe, una func, una proc o un metodo possono avere **parametri di tipo**, scritti fra `[` e
+`]` subito dopo `class`, `func` o `proc`:
+
+```
+class [T] pila ...
+func [T] T primo(array[T] a) ...
+func [K, V] ... (più parametri, separati da virgole)
+```
+
+Un generico da solo è un **template**: non è ancora una classe o una funzione vera, e il suo corpo
+non gira alla dichiarazione. Diventa vero quando si danno gli **argomenti di tipo**:
+
+```
+pila[int]            -- una classe vera, con T = int
+primo[str]           -- una func vera, con T = str
+```
+
+Questa operazione si chiama **istanziazione**. Gli argomenti di tipo si possono scrivere
+(sezione 5) oppure, per func, proc e metodi, lasciar dedurre dai valori passati (sezione 6).
+
+| | template | istanziazione |
+|---|---|---|
+| si stampa | `<generic class m.pila[T]>` | `<class m.pila[int]>` |
+| si usa come tipo | no | sì |
+| si chiama | solo func, proc e metodi, con l'inferenza | sì |
+
+Le istanziazioni sono **in cache**: `pila[int]` scritto due volte è la stessa classe, e `primo[int]`
+è sempre la stessa func. Argomenti equivalenti, anche attraverso un alias (`type int intero`, poi
+`pila[intero]`), danno la stessa istanziazione.
+
+---
+
+## 2. Classi generiche
+
+```
+class [T] pila
+  var array[T] elementi := []
+  proc metti(T x)
+    elementi.Append(x)
+  end
+  func T togli()
+    result := elementi.Remove(elementi.Len - 1)
+  end
+  func int quanti()
+    result := elementi.Len
+  end
+end
+? pila                                 -- <generic class m.pila[T]>
+var pila[int] p := pila[int]()
+p.metti(1)
+p.metti(2)
+? p.togli(), " ", p.quanti(), " ", p.T  -- 2 1 int
+? pila[int]                            -- <class m.pila[int]>
+var pila[str] ps := pila[str]()
+ps.metti("a")
+? ps.togli()                           -- a
+```
+
+- **Il corpo gira con `T` legato.** In `pila[int]` l'attributo `elementi` è un `array[int]` marcato,
+  il parametro di `metti` è un `int` e, con `-c`, `p.metti("a")` è un errore di tipo.
+- **`T` è un membro costante** dell'istanziazione: `p.T` e `pila[int].T` valgono `int`, `T` compare
+  in `Dict` e non si può assegnare.
+- **Nei metodi** `T` è sempre quello della classe in cui il metodo è scritto, anche su un'istanza di
+  una classe derivata che ha un suo `T` (`docs/classi in cpl2.md`, sezione 7.2).
+- **Nessuna varianza:** `pila[int]` e `pila[any]` sono classi diverse e nessuna deriva dall'altra.
+
+### 2.1 Più parametri, ricorsione
+
+```
+class [K, V] coppia
+  var K chiave
+  var V valore
+  proc Init(K k, V v)
+    chiave := k
+    valore := v
+  end
+end
+var coppia[str, int] c := coppia[str, int]("eta", 42)
+? c.chiave, " ", c.valore              -- eta 42
+
+class [T] nodo
+  var T valore
+  var nodo[T] prossimo                 -- una classe generica può usare sé stessa
+end
+var nodo[int] n := nodo[int]()
+n.valore := 1
+n.prossimo := nodo[int]()
+n.prossimo.valore := 2
+? n.valore + n.prossimo.valore         -- 3
+```
+
+### 2.2 Ereditarietà
+
+Una classe può derivare da un'istanziazione. Una classe generica può passare i propri parametri alla
+base, una classe normale li fissa:
+
+```
+class [T] pila_contata(pila[T])
+  var int contatore := 0
+  proc metti(T x)
+    contatore := contatore + 1
+    inherited(x)
+  end
+end
+class pila_int(pila[int])
+end
+var pila_contata[str] q := pila_contata[str]()
+q.metti("x")
+q.metti("y")
+? q.contatore, " ", q.elementi, " ", pila_int().T   -- 2 [x,y] int
+```
+
+`pila_int` eredita `T` dalla base come membro, con valore `int`.
+
+---
+
+## 3. Func e proc generiche
+
+Una `func` o una `proc` **del modulo** può avere parametri di tipo. I parametri di tipo valgono nella
+firma (parametri e risultato) e nel corpo:
+
+```
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo                                -- <generic func m.primo[T]>
+? primo[int]([7, 8])                   -- 7
+? primo[str]                           -- <func str m.primo[str](array[str] a) -- pcode>
+var (str: array[str]) g := primo[str]  -- un'istanziazione è un valore come ogni func
+? g(["x", "y"])                        -- x
+
+func [T] array[T] ripeti(T x, int n)
+  result := []
+  for int i := 1 to n
+    result.Append(x)
+  end
+end
+var array[str] r := ripeti[str]("ab", 3)
+? r, " ", (r is array[str])            -- [ab,ab,ab] true
+
+proc [T] mostra(T x)
+  ? T, ": ", x
+end
+mostra[float](2)                       -- float: 2.0  (l'int è promosso)
+
+func [T] int conta(array[T] a, T x)
+  result := 0
+  for each T v in a                    -- T si usa come ogni tipo
+    if v = x
+      result := result + 1
+    end
+  end
+end
+? conta[int]([1, 2, 1], 1)             -- 2
+```
+
+- **La firma usa gli argomenti:** in `primo[int]` il parametro è un `array[int]` e il risultato un
+  `int`, con la promozione e, con `-c`, il controllo di tipo.
+- **`T` nel corpo** vale l'argomento (`var T x`, `(v is T)`, `for each T v`), anche se il modulo ha
+  un nome `T`. Non si può assegnare né ridichiarare.
+- **Ricorsione:** nel corpo il nome della funzione è la stessa istanziazione, quindi `primo(...)`
+  dentro `primo[int]` chiama `primo[int]`.
+- **Da un altro modulo:** `import g` e poi `g.id[int](3)`: l'istanziazione vede i nomi del modulo
+  che dichiara il template e si stampa con il suo nome (`g.id[int]`).
+
+---
+
+## 4. Metodi generici
+
+Anche un metodo, in una classe normale o generica, può avere parametri di tipo. Si chiama su
+un'istanza; l'istanziazione è legata all'istanza:
+
+```
+class scatola
+  var any contenuto
+  func [U] U come()
+    result := contenuto
+  end
+  func [U] bool e()
+    result := (contenuto is U)
+  end
+end
+var scatola s := scatola()
+s.contenuto := 5
+? s.come[int](), " ", s.e[int](), " ", s.e[str]()   -- 5 true false
+? s.come, " ", scatola.come[int]
+-- <generic func m.scatola.come[U]> <unbound methf int m.scatola.come[int]() -- pcode>
+```
+
+In una classe generica il metodo vede sia `T` della classe sia i suoi parametri:
+
+```
+class [T] lista
+  var array[T] el := []
+  proc metti(T x)
+    el.Append(x)
+  end
+  func [U] array[U] mappa((U: T) f)
+    result := []
+    for each T x in el
+      result.Append(f(x))
+    end
+  end
+end
+func float meta(int x)
+  result := x / 2.0
+end
+var lista[int] l := lista[int]()
+l.metti(1)
+l.metti(2)
+? l.mappa[float](meta)                 -- [0.5,1.0]
+```
+
+- **`U` è lessicale:** nel corpo vale l'argomento dell'istanziazione, anche se l'istanza ha un campo
+  `U`.
+- **Ridefinizione:** un metodo generico si ridefinisce con un metodo generico, e la chiamata segue
+  la classe dell'istanza come per ogni metodo:
+
+  ```
+  class forma
+    func [U] str descrivi(U x)
+      result := "forma " + x
+    end
+  end
+  class cerchio(forma)
+    func [U] str descrivi(U x)
+      result := "cerchio, " + inherited(x)
+    end
+  end
+  var forma f := cerchio()
+  ? f.descrivi[str]("rossa")           -- cerchio, forma rossa
+  ```
+
+  Ridefinirlo con un metodo normale, o il contrario, è un errore alla fine della classe: `class
+  m.B: f is generic in m.A but not in m.B`.
+- **`inherited(x)`** in un metodo generico chiama la versione della base con **gli stessi argomenti
+  di tipo**. `inherited.m[str](x)` e la chiamata qualificata `A.m[str](x)` danno il metodo della base
+  legato all'istanza.
+- **Ricorsione:** `m[U](x)` nel corpo chiama il metodo dell'istanza, quindi la versione ridefinita in
+  una derivata.
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
+  essere generici (`class m.C: Init cannot be generic`).
+
+---
+
+## 5. Argomenti di tipo espliciti
+
+Gli argomenti si scrivono fra `[` e `]` dopo il nome, ovunque serva un tipo e nelle espressioni:
+
+| scrittura | dove |
+|---|---|
+| `var pila[int] p`, `proc f(pila[str] q)`, `array[pila[int]]` | come tipo |
+| `class C(pila[int])`, `class C <pila[int]>` | come base o conformità |
+| `pila[int]()`, `coppia[str, int]("a", 1)` | creare un'istanza |
+| `primo[int]`, `primo[int]([7])`, `s.come[int]()` | istanziare o chiamare una func o un metodo |
+
+Un argomento può essere ogni tipo: un tipo di base, una classe (`pila[punto]`), un'altra
+istanziazione (`pila[pila[int]]`), `array[...]`, `dict[...]`, `tuple[...]`. Un'**unione**, un `T!`,
+un tipo `with` o una firma, in un'espressione, si passano attraverso un alias `type`:
+
+```
+type pila[int|str] mista
+var mista m := mista()
+m.metti(1)
+m.metti("a")
+? m.elementi                           -- [1,a]
+```
+
+O si scrivono **tutti** gli argomenti di tipo, o nessuno (e allora si inferiscono, sezione 6).
+
+---
+
+## 6. Inferenza degli argomenti di tipo
+
+Una func, una proc o un metodo generico chiamato **senza** argomenti di tipo li deduce dai valori
+degli argomenti, a runtime. Poi la chiamata è esattamente quella con gli argomenti scritti: stessa
+istanziazione in cache, stessi vincoli, stessa promozione, stesso controllo di tipo con `-c`.
+
+```
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+? primo([7, 8]), " ", primo(["a", "b"])        -- 7 a
+? primo[int]                                   -- <func int m.primo[int](array[int] a) -- pcode>
+
+func [T] T max(T a, T b)
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+? max(3, 9), " ", max("pera", "mela"), " ", max(1, 2.5)   -- 9 pera 2.5
+```
+
+La seconda riga mostra che `primo([7, 8])` ha creato la stessa `primo[int]` che si ottiene
+scrivendola.
+
+### 6.1 Il tipo dato da un valore
+
+Un argomento passato a un parametro scritto `T` dà a `T` **il tipo del valore**:
+
+```
+proc [T] tipo(T x)
+  ? T
+end
+tipo(5)                                -- int
+tipo("s")                              -- str
+tipo([1, 2])                           -- array[any]
+tipo(|1, "a"|)                         -- tuple[int,str]
+```
+
+| valore | tipo dato |
+|---|---|
+| `5`, `"s"`, `2.5`, `true`, una data | il suo tipo di base |
+| un'istanza | la sua classe (non le basi) |
+| un valore di enum | l'enum |
+| un array o dict **marcato** (`var array[float] a`) | il suo tipo (`array[float]`) |
+| un array o dict **aperto** (`[1, 2]`, `{"a": 1}`) | `array[any]`, `dict[any]` |
+| una tupla | la tupla dei tipi dei suoi elementi |
+| `nil` | **nessuna informazione** |
+
+### 6.2 Dentro la struttura del parametro
+
+Quando `T` sta dentro il tipo del parametro, l'inferenza scende nella struttura:
+
+```
+var array[float] af := [1.5]
+proc [T] elementi(array[T] a)
+  ? T
+end
+elementi([1, 2])                       -- int         (dagli elementi dell'array aperto)
+elementi(af)                           -- float       (dal tipo dell'array marcato)
+elementi([[1], [2]])                   -- array[any]  (gli elementi sono array aperti)
+
+class [T] pila
+end
+class pila_testi(pila[str])
+end
+proc [T] contenuto(pila[T] p)
+  ? T
+end
+contenuto(pila[int]())                 -- int
+contenuto(pila_testi())                -- str  (anche da una classe derivata)
+
+proc [K, V] coppia(dict[K] d, tuple[K, V] t)
+  ? K, " ", V
+end
+coppia({"a": 1}, |2, "x"|)             -- int str
+```
+
+| tipo del parametro | da dove viene `T` |
+|---|---|
+| `T` | il tipo del valore (6.1) |
+| `T!` | come `T` |
+| `array[T]`, `dict[T]` | dal tipo di un contenitore marcato; da ogni elemento (valore, per un dict) di uno aperto |
+| `tuple[T, U]` | da una tupla della stessa lunghezza, posizione per posizione |
+| `pila[T]` (classe generica) | da un'istanza di `pila[x]` o di una classe che ne deriva |
+| `T valori ...`, `T d*` (variadici) | da ogni valore raccolto |
+| `T@ x` con `@v` | dal tipo **dichiarato** della variabile `v` |
+| unioni, firme, tipi `with` | nessuna informazione |
+
+Altri esempi: variadici, riferimenti e parametri per nome.
+
+```
+func [T] int quanti(T valori ...)
+  result := valori.Len
+end
+? quanti(1, 2, 3)                      -- 3
+
+proc [T] azzera(T@ x)
+  ? T
+  x := nil
+end
+var int k := 3
+azzera(@k)                             -- int
+
+proc [T] p(T x, int volte := 1)
+  ? x, " ", volte
+end
+p(volte := 2, x := "ciao")             -- ciao 2
+```
+
+Gli elementi `nil` non danno informazione, ma non la impediscono:
+
+```
+var any v := primo([nil, 3])           -- T = int, dal 3
+? v                                    -- nil
+```
+
+### 6.3 I conflitti
+
+Se più argomenti danno informazione sullo stesso parametro, i tipi devono **coincidere**. L'unica
+eccezione è `int` con `float`, che dà `float`, come la promozione: `max(1, 2.5)` è `max[float]`.
+
+Ogni altro conflitto è un errore; l'inferenza non sceglie unioni né antenati comuni:
+
+```
+? max(1, "a")      -- cannot infer T of func m.max: int and str
+? primo([1, "a"])  -- cannot infer T of func m.primo: int and str
+```
+
+Due classi diverse sono un conflitto anche se una deriva dall'altra: con `class B(A)`, `max(A(),
+B())` dà `cannot infer T of func m.max: m.A and m.B`. In quel caso si scrive l'argomento:
+`max[A](A(), B())`.
+
+### 6.4 Quando non si può inferire
+
+Un parametro di tipo su cui nessun argomento dà informazione è un errore:
+
+```
+func [T] T crea()
+end
+? crea()           -- cannot infer T of func m.crea: give its type arguments
+? primo([])        -- cannot infer T of func m.primo: give its type arguments
+? max(nil, nil)    -- cannot infer T of func m.max: give its type arguments
+```
+
+Succede quando `T` compare solo nel risultato, quando gli argomenti sono `nil` o contenitori vuoti,
+quando il parametro non è passato e quando `T` sta solo dentro un'unione, una firma o un `with`. La
+soluzione è sempre la stessa: scrivere gli argomenti (`crea[int]()`).
+
+### 6.5 Metodi e `inherited`
+
+Anche i metodi generici inferiscono: su un'istanza, nel corpo (ricorsione), con `inherited.m(x)` e
+con la chiamata qualificata `A.m(x)`.
+
+```
+class C
+  func [U] int conta(array[U] a, int i)
+    if i >= a.Len
+      result := 0
+    else
+      result := 1 + conta(a, i + 1)    -- U inferito di nuovo a ogni chiamata
+    end
+  end
+  func [U] U identita(U x)
+    result := x
+  end
+end
+? C().conta([1, 2, 3], 0), " ", C().identita("x")   -- 3 x
+
+class A
+  func [U] str m(U x)
+    result := "A " + x
+  end
+end
+class B(A)
+  func [U] str m(U x)
+    result := "B " + inherited(x)      -- gli stessi argomenti di tipo di questa chiamata
+  end
+  func str n()
+    result := inherited.m("y") + ", " + A.m("w")    -- inferiti
+  end
+end
+? B().m("z"), " | ", B().n()           -- B A z | A y, A w
+```
+
+In un metodo generico istanziato `inherited(x)` **non** inferisce: riusa gli argomenti di tipo della
+chiamata in corso.
+
+### 6.6 Cosa non inferisce
+
+- **Il costruttore di una classe generica:** `pila()` resta l'errore `class m.pila is generic: give
+  its type arguments`. Si scrive `pila[int]()`.
+- **Il tipo atteso del risultato:** in `var int x := crea()` il `var int` non dice niente a `crea`.
+- **Un uso come tipo:** `(1 is primo)` è `func m.primo is generic: give its type arguments`.
+
+### 6.7 L'inferenza dipende dai valori
+
+L'inferenza guarda il valore che arriva, non il tipo dichiarato della variabile (salvo `@v`). Con
+`var any x`, `id(x)` istanzia `id[int]` se `x` vale `5` e `id[str]` se vale `"a"`. In un programma
+che passa valori di tipi diversi nascono più istanziazioni, tutte in cache.
+
+---
+
+## 7. Vincoli
+
+Un parametro di tipo può avere un **vincolo**, scritto con `<`: l'argomento deve stare nel tipo del
+vincolo, per esempio essere una sua classe derivata. Vale per classi, func, proc e metodi, con gli
+argomenti scritti e con quelli inferiti:
+
+```
+class ordinabile
+  func int confronta(any altro)
+    result := 0
+  end
+end
+class numero(ordinabile)
+  var int v
+  proc Init(int x)
+    v := x
+  end
+  func int confronta(any altro)
+    result := v - altro.v
+  end
+end
+func [T<ordinabile>] T massimo(array[T] a)
+  result := a[0]
+  for each T x in a
+    if x.confronta(result) > 0
+      result := x
+    end
+  end
+end
+? massimo[numero]([numero(3), numero(7), numero(5)]).v     -- 7
+class [T<ordinabile>] ordinata
+end
+var ordinata[numero] o := ordinata[numero]()
+? o.T                                  -- <class m.numero>
+```
+
+Un argomento che non rispetta il vincolo è un errore all'istanziazione:
+
+```
+? massimo[int]([1])   -- func m.massimo: int does not satisfy the constraint m.ordinabile of T
+```
+
+Con l'inferenza vale lo stesso. `massimo([numero(3)])` funziona perché la classe dedotta è
+`numero`; `massimo([1])` dà lo stesso errore di `massimo[int]`.
+
+Un parametro può avere più vincoli, `[T<a, b>]`: l'argomento deve rispettarli **tutti**. Un vincolo
+è un nome: una classe, un'istanziazione (`[T<pila[int]>]`), un alias. Per un tipo di base o
+un'unione si passa da un alias (`type float reale`, poi `[T<reale>]`).
+
+### 7.1 Quali argomenti rispettano un vincolo
+
+All'istanziazione ogni argomento di tipo si confronta con ogni vincolo del suo parametro: l'argomento
+deve essere un **sottotipo** del vincolo, con la stessa relazione che decide se una firma o un
+contenitore marcato entra in un altro (`docs/tipi in cpl2.md`). Non si guarda nessun valore: si
+confrontano due tipi.
+
+```
+class ordinabile
+end
+class numero(ordinabile)
+end
+class intero(numero)
+end
+class conforme <ordinabile>
+end
+class altro
+end
+class [T<ordinabile>] ord
+end
+? ord[numero].T, " ", ord[intero].T, " ", ord[conforme].T, " ", ord[ordinabile].T
+-- <class m.numero> <class m.intero> <class m.conforme> <class m.ordinabile>
+? ord[altro]   -- class m.ord: m.altro does not satisfy the constraint m.ordinabile of T
+? ord[any]     -- class m.ord: any does not satisfy the constraint m.ordinabile of T
+```
+
+| argomento | rispetta il vincolo `V` quando |
+|---|---|
+| una classe | è `V`, ne deriva (anche indirettamente) o dichiara conformità a `V` (`<V>`), anche attraverso una base |
+| un tipo di base | è lo stesso tipo: `int` **non** rispetta un vincolo `float` (la promozione vale per i valori, non per i tipi) |
+| `any` | solo se il vincolo è `any` |
+| un'unione `A\|B` | **ogni** alternativa rispetta `V` |
+| qualunque, con un vincolo unione `A\|B` | rispetta **almeno una** alternativa |
+| qualunque, con un vincolo `V!` | esclude `nil` e rispetta `V`: `int!` rispetta `int!`, `int` no |
+| `T!` | `T` rispetta `V` |
+| un tipo `with` | il suo tipo base rispetta `V` (il predicato non conta) |
+| `array[E]`, `dict[E]` | il vincolo è dello stesso genere e `E` rispetta il suo elemento: `array[numero]` rispetta `array[ordinabile]`, `array[any]` no |
+| `tuple[...]` | stessa lunghezza, posizione per posizione |
+| un'istanziazione | come ogni classe: con il vincolo `pila[int]` vanno bene `pila[int]` e le classi che ne derivano (`class pila_int(pila[int])`), `pila[any]` no (nessuna varianza) |
+| una firma | entra nella firma del vincolo con le regole delle firme (parametri controvarianti, risultato covariante) |
+
+Gli argomenti che non sono classi si passano attraverso un alias, come i vincoli:
+
+```
+type float reale
+proc [T<reale>] pr()
+  ? T
+end
+pr[float]()                            -- float
+pr[int]()      -- proc m.pr: int does not satisfy the constraint float of T
+
+type int|str testo_o_numero
+proc [T<testo_o_numero>] pu()
+  ? T
+end
+pu[int]()                              -- int
+pu[testo_o_numero]()                   -- int|str
+type int|str|float tre
+pu[tre]()      -- proc m.pu: int|str|float does not satisfy the constraint int|str of T
+type numero|altro na
+? ord[na]      -- class m.ord: m.numero|m.altro does not satisfy the constraint m.ordinabile of T
+
+type int! obbligatorio
+proc [T<obbligatorio>] pb()
+  ? T
+end
+pb[obbligatorio]()                     -- int!
+pb[int]()      -- proc m.pb: int does not satisfy the constraint int! of T
+```
+
+Con più vincoli l'argomento deve rispettarli tutti, quindi di solito è una classe che deriva da
+ognuno:
+
+```
+proc [T<ordinabile, altro>] due()
+end
+class entrambi(numero, altro)
+end
+due[entrambi]()                        -- va bene
+due[numero]()  -- proc m.due: m.numero does not satisfy the constraint m.altro of T
+```
+
+Alcune conseguenze:
+
+- **Il controllo si fa a ogni istanziazione**, prima di cercare nella cache: anche `ord[numero]`
+  scritto per la seconda volta ricontrolla il vincolo (è un confronto fra tipi, non esegue codice).
+- **Argomenti equivalenti danno la stessa istanziazione.** Con `type numero|intero ni`, `ord[ni]` è
+  `ord[numero]`: `intero` deriva da `numero`, quindi i due tipi sono sottotipi l'uno dell'altro e la
+  cache restituisce la classe già creata (`ord[ni].T` stampa `<class m.numero>`).
+- **Con l'inferenza** il vincolo si controlla sul tipo dedotto (6.1): `id(intero())` con `func
+  [T<ordinabile>] T id(T x)` istanzia `id[m.intero]`, `id(5)` dà `func m.id: int does not satisfy the
+  constraint m.ordinabile of T`. Poiché un'istanza dà la sua classe e non le basi, il vincolo è
+  rispettato da ogni istanza di una classe che deriva da quella del vincolo.
+- **Il vincolo non è un'interfaccia controllata nel corpo.** Il corpo gira con le regole di sempre:
+  un metodo che il vincolo non ha si può chiamare, e fallisce solo a runtime su un argomento che non
+  lo ha.
+
+  ```
+  class numero(ordinabile)
+    func int extra()
+      result := 42
+    end
+  end
+  func [T<ordinabile>] int usa(T x)
+    result := x.extra()
+  end
+  ? usa(numero())                      -- 42
+  ? usa(ordinabile())   -- name 'extra' not found in istance of class m.ordinabile
+  ```
+
+### 7.2 Controlli alla dichiarazione
+
+I vincoli si valutano quando il template viene dichiarato, e lì si controlla che possano essere
+soddisfatti. Sono errori alla dichiarazione, anche come alternativa di un'unione o dentro un `T!`:
+
+| vincolo | messaggio |
+|---|---|
+| un template senza argomenti (`[T<pila>]`) | `class m.pila is generic: give its type arguments` |
+| un valore che non è un tipo (`[T<k>]`, `k` = 3) | `proc m.f: 3 is not a type` |
+| un tipo `with` | `proc m.f: a with type cannot be a constraint` |
+
+Un tipo `with` controlla dei valori, non dei tipi: fra tipi è uguale solo a sé stesso, quindi
+nessun argomento lo rispetterebbe. Poiché i vincoli si valutano alla dichiarazione, la classe del
+vincolo deve essere già dichiarata.
+
+### 7.3 Vincoli e ridefinizioni
+
+Un metodo generico che ridefinisce quello di una base deve avere lo **stesso numero di parametri di
+tipo**, e per ogni parametro può **allargare** il vincolo, non restringerlo: chi usa un riferimento
+della base deve poter passare tutti gli argomenti che la base accetta.
+
+```
+class s
+end
+class s2(s)
+end
+class A
+  proc [U<s2>] p()
+    ? "A"
+  end
+end
+class B(A)
+  proc [U<s>] p()                      -- più largo: va bene
+    ? "B"
+  end
+end
+var A x := B()
+x.p[s2]()                              -- B
+```
+
+Ogni vincolo della ridefinizione deve essere un supertipo di un vincolo della base; togliere un
+vincolo va sempre bene, aggiungerlo no. Il controllo si fa alla fine della classe, rispetto a ogni
+base diretta:
+
+```
+class C(A)
+  proc [U<s2>] p()  -- va bene: uguale
+  end
+end
+class D(B)
+  proc [U<s2>] p()  -- class m.D: the constraint m.s2 of U in p is narrower than in m.B
+  end
+end
+```
+
+Il prezzo dell'allargare: se la ridefinizione chiama `inherited()` con un argomento che la base non
+accetta (qui `B().p[s]()` con un `inherited()` nel corpo di `B.p`), l'errore è quello del vincolo
+della base, a runtime: `proc m.A.p: m.s does not satisfy the constraint m.s2 of U`. La ridefinizione che allarga deve gestire da sé i tipi in più.
+
+---
+
+## 8. Errori
+
+Errori a runtime (con `m` il modulo):
+
+| situazione | messaggio |
+|---|---|
+| template usato come classe, tipo o costruttore | `class m.pila is generic: give its type arguments` |
+| numero sbagliato di argomenti | `class m.pila takes 1 type arguments, got 2` |
+| argomento che non è un tipo (`primo[k]`, `k` = 5) | `func m.primo: 5 is not a type` |
+| argomenti a qualcosa che non è generico | `class m.C is not generic`, `func m.f is not generic` |
+| vincolo non rispettato | `func m.vinc: int does not satisfy the constraint m.ord of T` |
+| vincolo che è un template | `class m.pila is generic: give its type arguments` |
+| vincolo che non è un tipo | `proc m.f: 3 is not a type` |
+| vincolo `with` | `proc m.f: a with type cannot be a constraint` |
+| ridefinizione con un vincolo più stretto | `class m.B: the constraint m.s2 of U in p is narrower than in m.A` |
+| ridefinizione con un altro numero di parametri | `class m.B: p takes 1 type parameters in m.A but 2 in m.B` |
+| conflitto nell'inferenza | `cannot infer T of func m.max: int and str` |
+| nessuna informazione per l'inferenza | `cannot infer T of func m.crea: give its type arguments` |
+| metodo generico ridefinito come normale (o il contrario) | `class m.B: f is generic in m.A but not in m.B` |
+| metodo speciale generico | `class m.C: Init cannot be generic` |
+
+Per un metodo il nome è qualificato dalla classe: `cannot infer U of func m.C.m: give its type
+arguments`.
+
+Errori di compilazione:
+
+| sorgente | messaggio |
+|---|---|
+| `T := 1` in un generico | `'T' is a constant and cannot be assigned` |
+| `var int T` o un parametro chiamato `T` | `'T' is a type parameter and cannot be declared` |
+
+---
+
+## 9. Prestazioni
+
+- **Una chiamata normale non paga niente** per i generici.
+- **Ogni `primo[int]` scritto in un'espressione** cerca l'istanziazione nella cache, e ogni chiamata
+  inferita in più deduce gli argomenti: circa il doppio di una chiamata con gli argomenti scritti.
+- In un ciclo stretto conviene istanziare una volta e chiamare la variabile:
+
+```
+func [T] T id(T x)
+  result := x
+end
+var any g := id[int]                   -- una sola istanziazione
+var int s := 0
+for int i := 1 to 3
+  s := s + g(i)
+end
+? s                                    -- 6
+```
+
+---
+
+## 10. Cosa non c'è ancora
+
+- **Inferenza** per il costruttore delle classi generiche e dal tipo atteso del risultato;
+  argomenti di tipo scritti in parte.
+- **Varianza:** `pila[int]` non è un `pila[any]`.
+- **Vincoli che nominano i parametri** (`[T, U<pila[T]>]`).
+- **Unioni, `T!`, `with` e firme scritti direttamente** come argomenti in un'espressione: si passa
+  da un alias `type`.
+- **Generici nelle interfacce:** `<I>` non controlla le firme dei metodi, generici o no.
+- **`verify`:** le chiamate ai template e alle istanziazioni restano opache, e un metodo generico è
+  verificato con il parametro di tipo sconosciuto.
+
+Altri dettagli: `docs/classi in cpl2.md` (sezione 7) e `docs/tipi in cpl2.md` (sezione 6.1).
