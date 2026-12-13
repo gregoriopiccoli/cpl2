@@ -18,8 +18,9 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
   table of known versions and translates the old forms at load time (an old operand parsed the old
   way, an old pcode mapped to its new equivalent), so `run()` and the hot paths never see
   versions. `verify` should accept them too, or at least reject them with a clear message.
-- **Only adding** new pcodes (as `stati-classi` did with 149-151) needs no bump: old p-code never
-  contains them and runs unchanged. If in doubt whether a change alters the format, it does: bump.
+- **Only adding** new pcodes (as `stati-classi` did with 149-151) or a new `CALL` flag letter
+  (`funzioni-pure`: `PURE` 152 and `P`) needs no bump: old p-code never contains them and runs
+  unchanged. If in doubt whether a change alters the format, it does: bump.
 - The design of the change must say how each earlier version is loaded, and the change must
   **test** it: keep a `.pcd` compiled with the previous version (written by the old compiler, not
   regenerated) among the fixtures and check that the new interpreter runs it with the same output.
@@ -286,7 +287,8 @@ Open work, see `todo.md`. Design notes (comments only, not fixtures, never run b
 `typedhole.cpl` and `stati.cpl` (object states/typestate: decisions and open questions; the
 `with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
-done). Plain `./interpreter` is **not** a smoke test: with no arguments, with
+done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
+functions"; `reads`/`modifies`, inference, ghost functions are ideas). Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
@@ -568,7 +570,8 @@ Debug switches in `interpreter.cpp`:
   the value and `CALL <n> N`, n = stack items (values and names). **The `CALL` operand** (change
   formato-call) is `<n>` plus, when needed, a space and flag letters in any order, each at most
   once: `N` names or references, `S` spread, `V` verified call (reserved for `verify`, never
-  emitted, runs as the same `CALL` without `V`). In the grammar `par_expr`/`par_list` carry the
+  emitted, runs as the same `CALL` without `V`), `P` call in a pure context (change funzioni-pure,
+  see "Pure functions"; written last, `CALL 3 NP`). In the grammar `par_expr`/`par_list` carry the
   count in the low bits and `CALL_FLAG_NOMI`/`CALL_FLAG_RIBALTA` (`parser.c`) in high bits
   (`unisciArgomenti`), and `emitCall` writes the string; a call without flags is the plain
   `CALL <n>` of before. `leggiOperandoCall` (`pcodeinterp.h`) parses it once at load time, both
@@ -759,7 +762,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 142 of the 151 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
+Only 143 of the 152 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1059,8 +1062,8 @@ class's withs from 1; dotted name: never inherited, not in `Dict`), followed by 
 <parent k> <line> [Name]"` (149). A method inside the block starts with `STATE_PRE "<Class> <k>
 <method>"` (151, emitted by `corpoApri` before the `old` saves and the `pre`s), a `var` inside it is
 followed by `GUARD "<k> <names>"` (150, after `LOCAL`); none in `pcodejump[]`. The condition may
-call funcs and methods (no purity check yet: a later change will allow only `pure` funcs); an effect
-is repeated at every check. Compile errors (counted): `Init cannot be inside a with`, `an attribute
+call only **pure** funcs and methods: its calls carry the `P` flag (change funzioni-pure, see "Pure
+functions"), so a non-pure callee is `<f> is not pure` on the `with` line. Compile errors (counted): `Init cannot be inside a with`, `an attribute
 inside a with cannot have an initializer`. Runtime: `CLASS_WITH` fills `classObj::stati` (`k` ->
 parent, line, name) and, with a name, declares the constant member `Name` whose value is a
 `statoType` (class + k, genre `STATO`); `cercaStati()` at `ENDCLASS` before `expandBaseClasses`
@@ -1102,6 +1105,51 @@ only obligation is on an approximate path; same result with z3 4.8.12). Design n
 Spec: `openspec/specs/class-states` (plus a requirement in `contract-verifier`); the change is
 archived as `2026-12-13-stati-classi`.
 
+**Pure functions** (change funzioni-pure): `pure` after the parameters of a func/proc/method, where
+`local` goes (both allowed, any order, each once: `'pure' is repeated`; nonterminal `modif_funz`,
+bit 1 local, bit 2 pure, `modificatoreFunzione` in `parser.c`; `pure` is reserved, `TOK_PURE`).
+**Compiler** (only in the body of a pure function: `scope::pura`, the top scope): `a pure func|proc
+cannot have reference parameters` (at `pure`), a bare name read must be local, a member of the class
+(a method), a type parameter, or a module name in `cost`/`est`; a module variable is `'x' is a module
+variable: a pure func cannot read it` (`controllaLetturaPura`, from `emitAccessoNome`; a name the
+module has not declared yet goes to `puriDiff` and is checked by `controllaPuriDifferiti` at the end
+of the source, without the line text); a write to a non-local bare name (`controllaAssegnabile`,
+so `:=`, `for`/`for each` heads) or `this.x :=` (`controllaStoreX`) is `'x' cannot be assigned in a
+pure func`; `@v` is `'@v' cannot be passed in a pure func`; `?` (position of a `?` first in its
+statement) and `thismodule` (and `this` outside classes) are errors too. In a pure method `this`
+is a read-only parameter (fields read, not written). `corpoApri` emits **`PURE`** (152, no operand,
+not in `pcodejump[]`, no-op) as the first pcode of the body, before `STATE_PRE`. **Calls in a pure
+context get the `P` flag** (`emitCall(parserState*, int)`, `contestoPuro`): the body of a pure
+function, the condition of a class `with` (`scope::chiamatePure`, set by `withClasseApri`), the
+expressions of `pre`/`post`/`assert`/`assume` anywhere (`parserState::inContratto`, raised by
+`pre_apri`/`post_apri`/`assert_apri`/`assume_apri`). Typed constructors keep `CALL <n>`. **Runtime**:
+`makePCode` builds the `CALL` it would build without `P` and wraps it in `pcodeCallPura` (internal
+code `P_CALL_PURA` 252, never emitted: with `P_CALL` the fast path of `run()` would skip the check),
+whose `exec` asks the callee `obj::chiamataPura()` (virtual, `cplobject.h`, default `false`) before
+the arguments are bound, else `erroreNonPuro` (`noinline`/`cold`): `<name> is not pure`
+(`nomeChiamata()`, virtual). Pure: `procObj::pura` (set by `makeProcOrFunc` on `PURE`, copied by
+`methObj`/`methFuncObj`/`unbound*`), `cppFunc::pura` (from the lexical `bi_puro`: `true` at file
+scope, `false` in `NATIVE_MODULE` (time, file), in `NATIVE_METHODS(File)` and for `typecheck`, in
+the namespace `impuro_typecheck`; container mutators stay pure), `metodoLegato` (its `cppFunc`),
+`arrayType`/`dictType`, `classObj` (no initializers and `Init` absent or pure), `templateObj::pura`
+(`PURE` between `FUNC` and `ENDFUNC`, set by `pcodeGenericFunc`), `templateLegato`, `inheritedObj`
+(the method it would call). `expandBaseClasses`: a non-pure redefinition of a pure method is `class
+<m>.<C>: <f> redefines a pure method and must be pure`. `verify`: `PURE` row in `effetto()` and
+no-op in `passo()`, `P` does not stop resolving a call. A `.pcd` compiled before has neither `PURE`
+nor `P` and runs as before (no purity checks). Cost (callgrind): `fib(22)` 68.541.158 -> 68.545.492,
+method loop 604.007.194 -> 604.011.326 (start-up; `procObj::call` differs only in vtable offsets);
+a `P` call ~51 `Ir` more than a plain one (check, `PURE`, no fast path). **Not done**: mutation of
+objects (`a[i] :=`, `o.x :=` on another object, `Append` on a parameter), implicit calls in a pure
+context (accessors, `Slice`/`Storeslice`, `with` type predicates, implicit state pre, attribute
+initializers), reading another module's variables through `q.x`, `from` names (read like
+constants), `pure` in written func types, `reads`/`modifies`, effect inference. Known limit: in a
+pure method an inherited field named like a module variable is reported as the module variable; in
+the interactive session names of earlier pieces are accepted. Fixtures: `test/funzioni_pure.cpl`,
+`test/funzioni_pure_err.cpl`, `test/verifica/funzioni_pure.cpl`. Design notes: `purefunctions.cpl`.
+Spec: `openspec/specs/pure-functions` (plus a requirement each in `class-states`, `function-contracts`,
+`assert-statement`, `assume-statement`, `pcode-format`, `contract-verifier`); the change is archived
+as `2026-12-13-funzioni-pure`.
+
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
 wherever `assert` is, and `result` is readable in a func body (`LOAD_RESULT` ->
@@ -1129,7 +1177,8 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 (hidden names are declared before body vars, the saves come before them in the text). Functions
 without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
 `COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
-levels. Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+levels. The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
+pure (`<f> is not pure`, see "Pure functions"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
 
 **`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
 wherever one is (module, bodies, nested), with `pre`/`post` at its head and its own `old`. `begin`
@@ -1294,7 +1343,8 @@ with or without `-c`): a `true` condition does nothing, `false` is a runtime err
 the `assert` — `assert failed`, or `assert: <msg>` with the message `print()`ed — and anything
 else is `assert: the condition is not a bool`. The message is evaluated even when the condition
 is true (the grammar emits it before `ASSERT`). It is a statement, not a call: `assert(c, "m")` is
-a syntax error. Fixtures: `test/assert.cpl`, `test/assert_err.cpl`.
+a syntax error. Calls in the condition and in the message carry the `P` flag (change funzioni-pure):
+a non-pure callee is `<f> is not pure`. Fixtures: `test/assert.cpl`, `test/assert_err.cpl`.
 
 Date constants run: a `#...#` literal (the final `#` is mandatory) in one of four fixed-width
 forms — `#YYYYMMDD#`, `#YYYY-MM-DD#`, `#YYYY/MM/DD#`, `#YYYY.MM.DD#` — is scanned as
@@ -1704,7 +1754,9 @@ because `obj::callPerNome` is now virtual (the default
 throws `named parameters are allowed only calling proc, func or methods`) and
 `pcodeCallNamed::exec` simply dispatches it; `procObj` overrides it. The built-ins are
 `typecheck(bool on)` (reads the check flag, or sets it to `on` and returns the previous value;
-`nil` is the same as no argument),
+`nil` is the same as no argument; the only built-in of `theBuiltIn` that is **not pure**, change
+funzioni-pure: the functions of the native modules `time`/`file` and the methods of `File` are not
+pure either, every other built-in and built-in method is),
 `At(find,source,occurrence:=1)` and `RAt(...)` (0-based **character** index — UTF-8, not bytes — of the occurrence, overlapping
 occurrences counted, `-1` when absent). `Asc(text)` gives the code of the first character as `int` and
 `Chr(code)` the one-character string of a code (change asc-chr): the **Unicode code point**, UTF-8
@@ -1906,7 +1958,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil). `try`: the body
   runs on the current state; catches and the code after `finally` start from the entry state with
   everything the `try` writes made arbitrary.
-- **Calls**: `CALL n` (no `N`/`S` flag; `V` does not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
+- **Calls**: `CALL n` (no `N`/`S` flag; `V` and `P` do not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
   (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
   obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
   `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,

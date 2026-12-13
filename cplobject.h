@@ -64,6 +64,10 @@ public:
   virtual bool templateDiMetodo() const {return false;}
   // uno stato con nome di una classe (change stati-classi): sull'istanza e' un predicato
   virtual bool statoDiClasse() const {return false;}
+  // change funzioni-pure: il valore, chiamato, e' puro (una CALL con il flag P lo controlla) e il
+  // nome con cui l'errore lo cita
+  virtual bool chiamataPura() const {return false;}
+  virtual string nomeChiamata() const {return print();}
   //
   // il tipo del valore (int, la classe di un'istanza, ...): nullptr se il valore non ne ha uno
   // materializzato. L'aritmetica lo confronta con i singleton dei tipi di base

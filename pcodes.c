@@ -215,6 +215,7 @@ int initpcodetxt(){
     pcodetxt[P_CLASS_WITH]=(char*)"CLASS_WITH"; //149
     pcodetxt[P_GUARD]=(char*)"GUARD"; //150
     pcodetxt[P_STATE_PRE]=(char*)"STATE_PRE"; //151
+    pcodetxt[P_PURE]=(char*)"PURE"; //152
     
     return 1;
 }

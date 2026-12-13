@@ -174,7 +174,8 @@
 #define P_CLASS_WITH 149 // stato di una classe (change stati-classi; operando: "k padre riga [Nome]")
 #define P_GUARD      150 // attributi protetti da uno stato (operando: "k x1 x2 ...")
 #define P_STATE_PRE  151 // pre implicito di un metodo in uno stato (operando: "Classe k")
-#define MAX_PCODE    151  // ultimo codice usato da un pcode
+#define P_PURE       152 // primo pcode del corpo di una funzione pura (change funzioni-pure)
+#define MAX_PCODE    152  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

@@ -53,7 +53,9 @@ end
    come openspec/changes/archive/2026-12-13-stati-classi, spec openspec/specs/class-states;
    regole, messaggi e costi in AGENTS.md "Class states"; test in test/stati_classi.cpl,
    test/stati_classi_err.cpl, test/verifica/stati_classi.cpl). L'esempio qui sopra compila e
-   gira. Riepilogo nella sezione 9. Le sintassi nei commenti che seguono con File:Opened,
+   gira. Riepilogo nella sezione 9. Con la change funzioni-pure (archiviata come
+   2026-12-13-funzioni-pure, spec openspec/specs/pure-functions, AGENTS.md "Pure functions") le
+   condizioni dei with possono chiamare solo funzioni e metodi dichiarati pure. Le sintassi nei commenti che seguono con File:Opened,
    File::Opened, state X := ..., with ... as X e la freccia S -> T sono PROPOSTE SCARTATE o
    ancora aperte: la sintassi adottata e' "with <condizione> [Nome]" e il tipo si scrive
    File.Opened.
@@ -157,7 +159,7 @@ end
      partenza senza meccanismi nuovi.
    - il posto per spegnere un controllo dimostrato a una chiamata: con la change formato-call
      (2026-12-13, p-code 0.0.2) l'operando di CALL e' "<n>" piu' le lettere dei flag (N nomi o
-     referenze, S spread) e la lettera V, "chiamata verificata", e' gia' riservata: l'interprete
+     referenze, S spread, P chiamata in un contesto puro: change funzioni-pure) e la lettera V, "chiamata verificata", e' gia' riservata: l'interprete
      la accetta e per ora la esegue come la CALL senza V. E' l'ingresso "unchecked" di
      verifica_ottimizzazioni.cpl (sezioni 2 e 3), che salta pre e tipi dei parametri.
    - il modulo nativo file: File con Open/Close/Read/Eof, controlli di stato scritti a mano
@@ -532,6 +534,9 @@ end
       local, limitate ai loro parametri, che non possono mai essere per referenza; il
       controllo sara' che la funzione chiamata sia pura. Nella change stati-classi nessun
       controllo
+      -> IMPLEMENTATO (change funzioni-pure, 2026-12-13): le chiamate della condizione hanno il
+      flag P e a runtime il chiamato deve essere pure ("valido is not pure"); un metodo pure
+      legge i campi di this ma non li scrive
    3. metodi speciali: Init non puo' stare in un with (l'oggetto non esiste ancora);
       Slice/Storeslice e get_X/set_X dentro un with sono naturali (f.X protetto dallo
       stato), oppure si vietano tutti per semplicita', come "Init cannot be generic"
@@ -674,8 +679,8 @@ end
    8.i with senza nome: DECISO e IMPLEMENTATO, ammesso come sola guardia (5.5.a)
    8.j pre delle ridefinizioni: DECISO e IMPLEMENTATO in forma semplice, un metodo dentro un
        with non ridefinisce un metodo ereditato (5.8, proposta 1); il resto a verify
-   8.k predicato di un with puro: chiamate AMMESSE per ora, le funzioni pure in una change
-       successiva; metodi speciali: vietato solo Init (5.8, proposte 2 e 3)
+   8.k predicato di un with puro: IMPLEMENTATO (funzioni-pure), si chiamano solo funzioni e
+       metodi pure, controllati a runtime; metodi speciali: vietato solo Init (5.8, proposte 2 e 3)
    8.l sotto-stati dichiarati in una derivata dentro uno stato della base? (5.8, proposta 6)
    ------------------------------------------------------------------------------------------ */
 
@@ -715,17 +720,25 @@ end
    - RIDEFINIZIONI: un metodo dentro un with non puo' ridefinire un metodo ereditato; fuori puo'
    - ERRORI DI COMPILAZIONE: "Init cannot be inside a with", "an attribute inside a with
      cannot have an initializer". Nomi doppi fra stati e membri: "name already in context"
-   - la condizione puo' chiamare funzioni e metodi (nessun controllo di purezza per ora);
-     una condizione che chiama un metodo del proprio stato ricorre all'infinito
+   - la condizione puo' chiamare solo funzioni e metodi pure (change funzioni-pure: flag P della
+     CALL, "<f> is not pure" sulla riga del with, controllato a runtime prima di legare gli
+     argomenti); in un metodo pure this si legge e non si scrive, quindi il metodo puo' servire
+     da condizione. Una condizione che chiama un metodo pure del proprio stato ricorre ancora
+     all'infinito (il pure non lo impedisce)
+   - un metodo pure dentro un with comincia con PURE e poi STATE_PRE: il pre implicito resta,
+     ed e' una chiamata implicita che non passa dal controllo di purezza
 
    Come: ogni condizione diventa la funzione nascosta with.<k> nel corpo della classe; pcode
    nuovi CLASS_WITH (149), GUARD (150), STATE_PRE (151); bit FLAG_GUARDATO nel layout. Senza
    with il p-code e' identico e il costo invariato; un controllo costa ~1.330 Ir. Versione del
    p-code invariata (0.0.2). verify: STATE_PRE e' opaco e parte della testa del metodo.
+   funzioni-pure ha aggiunto il pcode PURE (152) e il flag P, anche lei senza cambiare versione:
+   un .pcd compilato prima non ha P e le sue condizioni non controllano la purezza.
 
    NON FATTO: transizioni dichiarate (5.1), restringimento dopo "if f.Opened" o in un ramo di
    switch type, obblighi di verify "state of f" e CALL <n> V (7), copertura degli stati
-   (5.5.a), sotto-stati in una derivata (5.8 proposta 6), funzioni pure (5.8 proposta 2),
+   (5.5.a), sotto-stati in una derivata (5.8 proposta 6),
    stati dei tipi nativi (8.g), il tipo di una variabile che resta vero dopo una transizione
-   (8.h), una guardia contro la ricorsione.
+   (8.h), una guardia contro la ricorsione, la purezza delle chiamate implicite (accessori,
+   Slice, predicati dei tipi with usati nella condizione).
    ------------------------------------------------------------------------------------------ */

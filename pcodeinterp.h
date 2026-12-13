@@ -447,8 +447,9 @@ public:
 // operando di CALL (change formato-call): "<n>" elementi sulla pila dopo il chiamato e, se
 // servono, uno spazio e le lettere dei flag, in qualunque ordine e al piu' una volta ciascuna:
 // N = parametri per nome o referenze, S = ribaltamento x!, V = chiamata verificata (prevista dal
-// formato, per ora eseguita come la stessa CALL senza V). Si legge una volta, al caricamento
-const unsigned CALL_NOMI=1, CALL_RIBALTA=2, CALL_VERIFICATA=4;
+// formato, per ora eseguita come la stessa CALL senza V), P = chiamata in un contesto puro (change
+// funzioni-pure: il chiamato deve essere puro). Si legge una volta, al caricamento
+const unsigned CALL_NOMI=1, CALL_RIBALTA=2, CALL_VERIFICATA=4, CALL_PURA=8;
 inline bool leggiOperandoCall(const char* s,int& n,unsigned& flag){
   n=0;flag=0;
   if (*s<'0' || *s>'9') return false;
@@ -458,7 +459,7 @@ inline bool leggiOperandoCall(const char* s,int& n,unsigned& flag){
   if (*s=='\0') return true;
   if (*s++!=' ' || *s=='\0') return false;
   for (;*s;s++) {
-    unsigned f=*s=='N'?CALL_NOMI:*s=='S'?CALL_RIBALTA:*s=='V'?CALL_VERIFICATA:0;
+    unsigned f=*s=='N'?CALL_NOMI:*s=='S'?CALL_RIBALTA:*s=='V'?CALL_VERIFICATA:*s=='P'?CALL_PURA:0;
     if (!f || (flag&f)) return false;
     flag|=f;
   }
@@ -472,6 +473,7 @@ inline string operandoCall(int n,unsigned flag){
     if (flag&CALL_NOMI) r+='N';
     if (flag&CALL_RIBALTA) r+='S';
     if (flag&CALL_VERIFICATA) r+='V';
+    if (flag&CALL_PURA) r+='P';
   }
   return r;
 }
@@ -522,6 +524,28 @@ public:
   explicit pcodeCallRibalta(int v,unsigned f):ipcode(v),n{v},flag{f}{code=P_CALL_RIBALTA;}
   virtual string print() const override {return string(pcodetxt[P_CALL])+" "+operandoCall(n,flag);}
   virtual void exec(interp& interpreter) const override;
+};
+
+// chiamata in un contesto puro (change funzioni-pure, flag P): controlla che il chiamato sia puro,
+// poi esegue la CALL che si avrebbe senza P (normale, per nome o con ribaltamento). Codice interno
+// come P_CALL_NAMED: con P_CALL il percorso veloce di run() salterebbe il controllo
+#define P_CALL_PURA 252
+class pcodeCallPura: public ipcode {
+  int n;
+  unsigned flag;
+  const pcode* interna;
+public:
+  explicit pcodeCallPura(int v,unsigned f,const pcode* i):ipcode(v),n{v},flag{f},interna{i}{code=P_CALL_PURA;}
+  virtual ~pcodeCallPura() override {delete interna;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+operandoCall(n,flag);}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// PURE: primo pcode del corpo di una funzione pura; lo legge makeProcOrFunc, a runtime non fa nulla
+class pcodePure: public pcode {
+public:
+  pcodePure(){code=P_PURE;}
+  virtual void exec(interp&) const override {}
 };
 
 // RIBALTA: il valore in cima diventa il marcatore che la CALL espande

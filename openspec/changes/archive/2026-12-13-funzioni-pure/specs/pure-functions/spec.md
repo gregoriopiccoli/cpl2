@@ -1,0 +1,174 @@
+## Purpose
+
+Le funzioni pure: func, proc e metodi dichiarati `pure`, il cui risultato dipende solo dai
+parametri (e, per un metodo, dall'istanza letta) e che non scrivono stato esterno. Il compilatore
+controlla il corpo; le chiamate fatte in un contesto puro (il corpo di una funzione pura, i
+contratti, `assert`/`assume`, le condizioni degli stati) controllano a runtime che il chiamato sia
+puro.
+
+## ADDED Requirements
+
+### Requirement: Il modificatore pure
+
+`pure` SHALL essere ammesso dopo i parametri di una func o di una proc (anche metodo), nella
+posizione di `local`, da solo o insieme a `local` in qualunque ordine, ciascuno al più una volta;
+ripetuto SHALL essere l'errore di compilazione contato `'pure' is repeated`. `pure` SHALL essere
+una parola riservata. Il p-code di un sorgente che non usa `pure` né contratti, `assert`, `assume`
+o stati con chiamate SHALL restare identico.
+
+#### Scenario: func pura
+- **WHEN** si esegue `func int quadrato(int n) pure`, `result := n * n`, `end`, `? quadrato(4)`
+- **THEN** l'output è `16`
+
+#### Scenario: pure e local
+- **WHEN** si compilano al livello di modulo `func int f(int n) pure local` e `func int g(int n) local pure`
+- **THEN** la compilazione riesce e `f` e `g` sono pure e local
+
+#### Scenario: pure come nome
+- **WHEN** si compila `var int pure := 1`
+- **THEN** è un errore di sintassi
+
+### Requirement: Una funzione pura non ha referenze
+
+Un parametro per referenza (`T@ x`) di una funzione pura SHALL essere l'errore di compilazione
+contato `a pure func cannot have reference parameters` (`a pure proc ...` per una proc). Un
+argomento `@v` in una chiamata scritta nel corpo di una funzione pura SHALL essere l'errore
+contato `'@v' cannot be passed in a pure func`.
+
+#### Scenario: parametro per referenza
+- **WHEN** si compila `proc p(int@ x) pure`, `end`
+- **THEN** il compilatore esce con codice 1 e riporta `a pure proc cannot have reference parameters`
+
+### Requirement: Una funzione pura legge solo i suoi nomi e le costanti
+
+Nel corpo di una funzione pura (contratti compresi) un nome nudo letto SHALL essere un parametro,
+una variabile del corpo (anche di blocco, di una testa di ciclo, `old.x`, `result`), un nome che il
+modulo dichiara costante (func, proc, class, enum, type, const, simbolo di `import`) o un nome che
+il modulo non dichiara (un built-in). Una variabile di modulo SHALL essere l'errore di
+compilazione contato `'x' is a module variable: a pure func cannot read it`.
+
+#### Scenario: costante e funzione del modulo
+- **WHEN** si esegue `const int K := 3`, `func int f(int n) pure`, `result := doppio(n) + K`, `end`, `func int doppio(int n) pure`, `result := 2 * n`, `end`, `? f(1)`
+- **THEN** l'output è `5`
+
+#### Scenario: variabile di modulo
+- **WHEN** si compila `var int k := 3`, `func int f(int n) pure`, `result := n + k`, `end`
+- **THEN** il compilatore esce con codice 1 e riporta alla riga 3 `'k' is a module variable: a pure func cannot read it`
+
+### Requirement: I nomi dichiarati dopo si controllano a fine sorgente
+
+Un nome letto in una funzione pura e dichiarato dal modulo solo più avanti SHALL essere
+controllato alla fine del sorgente con la regola delle letture, riportato alla riga dell'uso.
+`thismodule` (e `this` fuori dalle classi) in una funzione pura SHALL essere l'errore contato
+`thismodule cannot be used in a pure func`.
+
+#### Scenario: funzione dichiarata dopo
+- **WHEN** si esegue `func int f(int n) pure`, `result := g(n)`, `end`, `func int g(int n) pure`, `result := n + 1`, `end`, `? f(1)`
+- **THEN** l'output è `2`
+
+#### Scenario: variabile dichiarata dopo
+- **WHEN** si compila `func int f(int n) pure`, `result := n + k`, `end`, `var int k := 3`
+- **THEN** il compilatore esce con codice 1 e riporta alla riga 2 lo stesso errore
+
+#### Scenario: variabili locali e cicli
+- **WHEN** si esegue una func pura che dichiara `var int s := 0`, somma con `for int i := 1 to n` e assegna `result := s`, chiamata con `n = 4`
+- **THEN** il risultato è `10`
+
+### Requirement: Una funzione pura scrive solo i suoi nomi
+
+Nel corpo di una funzione pura un'assegnazione (anche di un `for` o `for each` senza tipo) a un
+nome nudo che non è un parametro né una variabile del corpo SHALL essere l'errore di
+compilazione contato `'x' cannot be assigned in a pure func`. La stampa `?` SHALL essere l'errore
+contato `'?' cannot be used in a pure func`.
+
+#### Scenario: scrittura di una variabile di modulo
+- **WHEN** si compila `var int k := 0`, `proc p() pure`, `k := 1`, `end`
+- **THEN** il compilatore esce con codice 1 e riporta alla riga 3 `'k' cannot be assigned in a pure func`
+
+#### Scenario: stampa
+- **WHEN** si compila `proc p(int n) pure`, `? n`, `end`
+- **THEN** il compilatore esce con codice 1 e riporta alla riga 2 `'?' cannot be used in a pure func`
+
+### Requirement: Un metodo puro legge l'istanza
+
+In un metodo `pure` l'istanza SHALL valere come un parametro in sola lettura: i campi (anche
+ereditati) e `this.x` si leggono, i metodi si chiamano (con il controllo di purezza a runtime),
+ma un'assegnazione a un campo, nudo o con `this.x :=`, SHALL essere l'errore di compilazione
+contato `'x' cannot be assigned in a pure func`.
+
+#### Scenario: metodo che legge un campo
+- **WHEN** si esegue una classe con `var int n` e `func bool vuota() pure`, `result := n = 0`, `end`, e `? C().vuota()` dopo che `Init` ha posto `n := 0`
+- **THEN** l'output è `true`
+
+#### Scenario: metodo che scrive un campo
+- **WHEN** si compila un metodo `proc azzera() pure` che contiene `n := 0`, con `n` campo della classe
+- **THEN** il compilatore esce con codice 1 e riporta `'n' cannot be assigned in a pure func`
+
+### Requirement: Le chiamate in un contesto puro controllano il chiamato
+
+Ogni chiamata scritta nel corpo di una funzione pura SHALL controllare a runtime, prima di
+eseguire il chiamato e prima di legare gli argomenti, che il chiamato sia puro; se non lo è SHALL
+essere l'errore a runtime `<nome> is not pure`, alla riga della chiamata. Le chiamate fuori da un
+contesto puro SHALL restare quelle di prima, senza controllo.
+
+#### Scenario: parametro di tipo funzione
+- **WHEN** si esegue `func int applica((int: int) f, int x) pure`, `result := f(x)`, `end`, con `doppio` pura e `incr` non pura, `? applica(doppio, 2)`, poi `applica(incr, 2)` in un `try`
+- **THEN** il primo stampa `4` e il secondo dà l'errore `incr is not pure` alla riga di `f(x)`
+
+#### Scenario: funzione non pura nel corpo
+- **WHEN** una func pura chiama `g(1)`, con `g` func senza `pure`
+- **THEN** la compilazione riesce e la chiamata dà a runtime `g is not pure`
+
+#### Scenario: built-in con effetti
+- **WHEN** una func pura chiama `typecheck(true)`
+- **THEN** a runtime è l'errore `typecheck is not pure`
+
+#### Scenario: built-in puro
+- **WHEN** una func pura chiama `s.Upper()` e `At("a", s)`
+- **THEN** le chiamate riescono
+
+### Requirement: Che cosa è puro
+
+Per il controllo a runtime SHALL essere puri: una func, proc o metodo dichiarati `pure` (anche
+presi come valore, legati a un'istanza, raggiunti con `inherited`, o istanze di un generico
+dichiarato `pure`), un built-in puro, un costruttore di contenitore tipizzato, una classe senza
+`Init` e senza inizializzatori di attributi o il cui `Init` è puro. Nient'altro è puro.
+
+#### Scenario: metodo legato e costruttore
+- **WHEN** una func pura chiama `c.v()`, con `v` metodo `pure`, e `C()`, con `C` senza `Init` né inizializzatori
+- **THEN** le chiamate riescono
+
+#### Scenario: classe con Init non puro
+- **WHEN** un `assert` chiama `D()`, con `D` che ha un `Init` senza `pure`
+- **THEN** è l'errore a runtime `D is not pure`
+
+### Requirement: Built-in puri
+
+I built-in SHALL essere puri, tranne `typecheck`, le funzioni dei moduli nativi `time` e `file`,
+il costruttore `file.File()` e i metodi di `File`. I metodi che modificano un contenitore
+(`Append`, `Insert`, `Remove`, `Clear`) SHALL restare puri: la modifica degli oggetti non è
+controllata in questa versione.
+
+#### Scenario: tempo
+- **WHEN** un `assert` chiama `time.Milliseconds()`
+- **THEN** a runtime è l'errore `Milliseconds is not pure`
+
+### Requirement: Le ridefinizioni restano pure
+
+A `ENDCLASS`, un metodo che ridefinisce un metodo ereditato dichiarato `pure` senza essere `pure`
+SHALL essere l'errore `class <m>.<C>: <f> redefines a pure method and must be pure`. Una
+ridefinizione `pure` di un metodo non `pure` SHALL essere ammessa.
+
+#### Scenario: ridefinizione non pura
+- **WHEN** si esegue il modulo `m` con `class A` che ha `func int v() pure` e `class B(A)` che lo ridefinisce senza `pure`
+- **THEN** la definizione di `B` fallisce con `class m.B: v redefines a pure method and must be pure`
+
+### Requirement: Nessun costo per le funzioni normali
+
+Le chiamate senza il flag di purezza SHALL eseguire lo stesso codice di prima del cambio; il costo
+misurato con callgrind su `fib(22)` e su un ciclo di chiamate di metodi SHALL restare lo stesso a
+meno del rumore di avvio.
+
+#### Scenario: fib
+- **WHEN** si misura `fib(22)` con callgrind prima e dopo il cambio
+- **THEN** il numero di istruzioni per chiamata è lo stesso

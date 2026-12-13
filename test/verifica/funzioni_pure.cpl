@@ -1,0 +1,16 @@
+-- verify e le funzioni pure (change funzioni-pure): PURE in testa al corpo non ha effetto e il
+-- flag P della CALL (le chiamate negli assert e nel corpo di una funzione pura) non impedisce di
+-- risolvere la chiamata
+func int! f(int! n) pure
+  pre n >= 0
+  post result = n
+  result := n
+end
+func int! g(int! n) pure
+  pre n >= 1
+  post result >= 0
+  result := f(n - 1)
+end
+var int y := f(2)
+assert f(3) = 3
+assert g(1) >= 0

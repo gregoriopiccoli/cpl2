@@ -1,0 +1,18 @@
+16 5 true true
+12
+CIAO!a
+4
+5 x
+true false
+7 1 true
+true
+begin
+55: incr is not pure
+160: conta is not pure
+166: conta is not pure
+151: conta is not pure
+178: typecheck is not pure
+184: Milliseconds is not pure
+190: ConInit is not pure
+196: ConCampo is not pure
+147: losco is not pure

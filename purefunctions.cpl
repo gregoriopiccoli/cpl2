@@ -20,6 +20,20 @@ end
 
    Tutto e' dentro commenti: e' sintassi proposta, non ancora nella grammatica.
    Collegato a typedhole.cpl (verifica graduale, with, state, redef, buchi -?).
+   STATO AL 2026-12-13: e' IMPLEMENTATO il primo passo, la sola parola pure (change funzioni-pure,
+   spec openspec/specs/pure-functions, AGENTS.md "Pure functions"): pure dopo i parametri come
+   local; il compilatore vieta nel corpo referenze, letture di variabili del modulo, scritture
+   di nomi non locali, ? e thismodule; un metodo pure legge this (il "reads self" della sezione
+   10) ma non lo scrive; le chiamate nel corpo, nei contratti, in assert/assume e nelle condizioni
+   dei with di classe controllano a runtime che il chiamato sia pure (flag P della CALL, "<f> is
+   not pure"); una ridefinizione di un metodo pure deve essere pure. Archiviata come
+   openspec/changes/archive/2026-12-13-funzioni-pure; test in test/funzioni_pure.cpl,
+   test/funzioni_pure_err.cpl, test/verifica/funzioni_pure.cpl. NON FATTO: la modifica di
+   oggetti ricevuti (sezione 4: ordinaSulPosto oggi passa), reads/modifies/uses (sezione 3), la
+   deduzione (5), ghost, terminazione, closure, i tipi funzione pure (9), i const di valore
+   mutabile (oggi un const di modulo si legge sempre), le chiamate implicite (accessori, Slice,
+   predicati dei tipi with, inizializzatori), la lettura di variabili di altri moduli con q.x.
+   Le sezioni che seguono restano le idee di partenza; le note "OGGI" dicono cosa ne e' stato.
 
    Indice
      0. perche' interessa sapere gli effetti di una funzione
@@ -103,6 +117,13 @@ end
    func bool open(str! fn) modifies self      -- un comando che risponde: ammesso
      ...
    end
+
+   OGGI (funzioni-pure): la regola e' "funcname procparlist impl modif_funz observer corpo_eol
+   ...": modif_funz accetta local e pure, in qualunque ordine, ciascuna una volta ("'pure' is
+   repeated"), e observer resta dopo. pure e' una parola riservata. Un parametro @ in una funzione pura e'
+   un errore di compilazione ("a pure func cannot have reference parameters"), come previsto
+   dall'appiglio qui sopra. I const: oggi una funzione pura legge ogni const del modulo, anche
+   un array (const superficiale): la restrizione ai valori immutabili non e' fatta.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -194,6 +215,10 @@ end
      (sezione 14)
 
    emits <eventi>     emette segnali (sezione 9b)
+
+   OGGI (funzioni-pure): c'e' solo pure, nella posizione proposta qui (dopo i parametri, con
+   local). reads/modifies/uses/raises/decreases/ghost non ci sono; raises non serve a pure:
+   una funzione pura puo' sollevare (raise, errori a runtime).
    ------------------------------------------------------------------------------------------ */
 
 
@@ -233,6 +258,22 @@ end
      contatore := contatore + 1                -- KO: scrive una variabile di modulo
      return contatore
    end
+
+   OGGI (funzioni-pure), il compilatore:
+   - ammette: parametri e var locali (anche assegnati), cicli e comprehension, oggetti nuovi
+     modificati (a.Append(s) su un array creato nel corpo), costanti del modulo e nomi
+     dichiarati (func, proc, class, type, enum, simboli di import, nomi presi con from), i
+     parametri di tipo dei generici, in un metodo i membri della classe letti
+   - rifiuta: leggere una variabile del modulo ("'k' is a module variable: a pure func cannot
+     read it", anche se dichiarata dopo: controllo a fine sorgente), assegnare un nome non
+     locale o un campo ("'n' cannot be assigned in a pure func", anche this.n :=), @v, ?,
+     thismodule
+   - NON rifiuta ancora ordinaSulPosto: a[0] := 1 su un parametro, o.x := su un altro oggetto,
+     a.Append(v) su un parametro passano. Controllarlo a costo zero per le funzioni normali
+     non e' stato trovato: e' rimandato
+   - chiamare funzioni non pure: non lo vede il compilatore (non conosce il chiamato) ma
+     l'interprete, a ogni chiamata, con il flag P; fare I/O vuol dire chiamare built-in non
+     puri (time, file, File, typecheck) o usare ?, quindi e' coperto
    ------------------------------------------------------------------------------------------ */
 
 
@@ -267,6 +308,16 @@ end
 
    type int with (somma(this,1)>0) quasipos     -- ok: il checker ha dedotto somma pura
    type int with (stampa(this)) strano          -- KO: predicato con effetti
+
+   OGGI (funzioni-pure): solo DICHIARATI, niente deduzione; il "non so" del checker e' sostituito
+   da un controllo a runtime alla chiamata (flag P: "<f> is not pure"), che funziona anche per
+   chiamati non noti alla compilazione. Senza clausola una funzione e' non pura: somma qui sopra,
+   chiamata in un contratto, va dichiarata pure. Delle dichiarazioni obbligatorie: i metodi
+   ridefiniti (una ridefinizione di un metodo pure deve essere pure, per tutte le classi, non
+   solo liskov), i parametri di tipo funzione (controllati alla chiamata, non nel tipo), i
+   predicati: le condizioni dei with di classe, pre, post, assert e assume chiamano solo
+   funzioni pure; i predicati dei tipi with ("type int with ...") NO, non sono ancora un
+   contesto puro.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -404,6 +455,13 @@ end
    var int fattore := 3
    var b := map(a, func(int v): int => v*fattore)    -- pura: fattore copiato alla creazione
    var c := map(a, func(int v): int => leggi(v))     -- KO se leggi non e' pura
+
+   OGGI (funzioni-pure): pure nel tipo funzione non c'e'. Una funzione pura puo' ricevere
+   (int: int) f e chiamarla: la chiamata ha il flag P e l'interprete rifiuta un f non puro al
+   momento della chiamata ("incr is not pure"), non al passaggio del parametro. Tutti i valori
+   chiamabili rispondono: func/proc e metodi (pure dichiarato), built-in e metodi built-in,
+   costruttori tipizzati (array[int](...)), classi (pure se senza inizializzatori e con Init
+   assente o pure), generici e inherited.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -470,6 +528,13 @@ end
        return saldo
      end
    end
+
+   OGGI (funzioni-pure e stati-classi): lo state di questa sezione e' il with nella classe, e la
+   sua condizione puo' chiamare solo funzioni e metodi pure (non reads self: un metodo pure legge
+   gia' i campi di this, che e' un parametro implicito in sola lettura). La regola di Liskov e'
+   fatta solo per pure, e per TUTTE le classi: a ENDCLASS una ridefinizione non pura di un
+   metodo pure e' "class m.C: v redefines a pure method and must be pure". inherited() in un
+   metodo pure si puo' chiamare se il metodo della base e' pure.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -545,7 +610,7 @@ end
    12.2 DECISO: observer = osservatore di eventi (event/emitevent), const = assegnata alla
         dichiarazione e mai piu' alterata. Non si riusano per la purezza.
    12.3 vocabolario completo (pure/reads/modifies/uses/raises/decreases/ghost/spec) o
-        minimale (pure/reads + deduzione)?
+        minimale (pure/reads + deduzione)? Intanto c'e' solo pure (funzioni-pure)
    12.4 granularita' di reads/modifies: oggetto intero (self) o singolo campo
         (self.position)? Il campo e' piu' preciso ma piu' verboso.
    12.5 raises e' un effetto da dichiarare o tutte le funzioni possono sollevare?
@@ -559,7 +624,9 @@ end
    12.10 una clausola dichiarata (reads, modifies, pure, liskov) che il checker non
          confuta ma neanche dimostra: il pacchetto si fa comunque senza usarla (i
          chiamanti tengono i controlli) o non si fa? Proposta: confutata = errore, non
-         dimostrata = ignorata. Un controllo a runtime di modifies non e' praticabile
+         dimostrata = ignorata. Un controllo a runtime di modifies non e' praticabile.
+         Per pure oggi non serve il checker: il corpo lo controlla il compilatore, le
+         chiamate l'interprete (flag P), tranne la modifica di oggetti
    12.11 un nome in modifies/reads che il corpo non tocca: errore (piu' utile contro i
          refusi), avviso, o ammesso (serve alle basi liskov, sezione 14)?
    12.12 ereditarieta' multipla: in D(A, B) con A liskov e B senza modificatore, D e'
@@ -963,7 +1030,9 @@ end
    - purezza dei contratti: una condizione che chiama una funzione con effetti cambia il
      comportamento a seconda che i controlli siano accesi o no, e non si puo' togliere al
      congelamento. Regola naturale: nei contratti solo funzioni pure (dichiarate o
-     dedotte), quantificatori e predicati di libreria
+     dedotte), quantificatori e predicati di libreria. FATTO (funzioni-pure) per le dichiarate:
+     le chiamate in pre/post/assert/assume hanno il flag P; restano le chiamate implicite
+     (accessori, Slice, predicati dei tipi with) e la modifica di oggetti
    - modifies sui contenitori: modifies a vuol dire "riassegno il nome a" o "cambio il
      contenuto dell'array"? Con gli alias (typedhole.cpl 3.9) il contenuto puo' cambiare
      anche attraverso un altro nome. E' il punto piu' difficile

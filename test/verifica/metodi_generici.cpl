@@ -14,7 +14,7 @@ class [T] C
 end
 var C[int] c := C[int]()
 var int r := c.conta[ord](nil, 3)
-func int! doppio(int! k)
+func int! doppio(int! k) pure
   pre k < 1000 and k > -1000
   result := k * 2
 end

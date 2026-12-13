@@ -164,6 +164,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"proc")==0) return TOK_PROC;
 		  if (strcmp(token,"pre")==0) return TOK_PRE;
 		  if (strcmp(token,"post")==0) return TOK_POST;
+		  if (strcmp(token,"pure")==0) return TOK_PURE;
 		  break;
 		case 'r':
 		  if (strcmp(token,"repeat")==0) return TOK_REPEAT;
@@ -524,6 +525,9 @@ typedef struct scope {
 	int nw,capw;
 	int* withPila;
 	int withConta;
+	// solo funzione (change funzioni-pure): pura = dichiarata pure (controlli sui nomi, PURE in testa,
+	// chiamate marcate P); chiamatePure = la condizione di un with di classe (solo chiamate marcate)
+	int pura,chiamatePure;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -612,6 +616,16 @@ typedef struct parserState {
 	int nInitInt,capInitInt;
 	// stati delle classi (change stati-classi): la condizione del with che si sta leggendo
 	int withInizio,withRiga;
+	// funzioni pure (change funzioni-pure): profondita' delle espressioni di pre/post/assert/assume
+	// (le chiamate vi si marcano P), posizioni degli ultimi PURE, ? a inizio istruzione e
+	// THISMODULE, e i nomi letti da una funzione pura non ancora dichiarati, controllati a fine sorgente
+	int inContratto;
+	int funzProc;       // l'ultimo FUNC o PROC letto: i messaggi dicono func o proc
+	int pureRiga,pureColonna,pureByte;
+	int stampaRiga,stampaColonna,stampaByte;
+	int tmRiga,tmColonna,tmByte;
+	struct nomePuro {char* nome;int riga,colonna;}* puriDiff;
+	int nPuriDiff,capPuriDiff;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
 	int nPila;
@@ -625,6 +639,11 @@ typedef struct parserState {
 
 void initParserState(parserState* s){
 	s->withInizio=0;s->withRiga=0;
+	s->inContratto=0;s->funzProc=0;
+	s->pureRiga=s->pureColonna=s->pureByte=0;
+	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
+	s->tmRiga=s->tmColonna=s->tmByte=0;
+	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
 	s->labelCnt=0;
 	s->errors=0;
 	s->lineNo=0;
@@ -716,6 +735,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;
+	sc->pura=0;sc->chiamatePure=0;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -1189,8 +1209,10 @@ static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris)
 
 // il nome scritto, assegnato qui, e' una costante visibile al compilatore? Se si', errore alla
 // posizione data. perRif: passato come @nome
+static void controllaScritturaPura(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte);
 static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
 	const char* r;
+	controllaScritturaPura(s,nome,perRif,riga,colonna,byte);
 	scope* sc=scopeDellAccesso(s,nome,&r);
 	int parTipo=sc==NULL && parametroDiTipoFunz(s,nome);  // T di una func, U di un metodo: costanti
 	// in un metodo, un nome non locale che e' un metodo o un enum della classe che lo contiene
@@ -1218,8 +1240,16 @@ void controllaForeach(parserState* s,const char* nome,const char* chiave){
 // thismodule.k := ... (o this.k fuori dalle classi): il ref appena compilato e' solo THISMODULE
 // (nessun p-code dopo) e k e' una costante del modulo
 static void controllaLocalePunto(parserState* s,const char* nome);
+static int scopePuro(parserState* s);
 void controllaStoreX(parserState* s,const char* nome){
 	controllaLocalePunto(s,nome);
+	if (scopePuro(s) && s->fineThis>=0 && s->fineThis==emit_pos()) {   // this.x := in una funzione pura
+		int riga,colonna,byte;
+		ultimoId(s,&riga,&colonna,&byte);
+		diagPos(riga,colonna,"'%s' cannot be assigned in a pure func\n",nome);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
 	if (s->fineThismodule!=emit_pos() || s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
 	scope* m=&s->scopi[0];
 	if (!elencoHa(m->cost,m->nc,nome)) return;
@@ -1301,6 +1331,7 @@ void withClasseApri(parserState* s){
 	emit_line(s->lineNo,s->rigaTesto);
 	scopeApri(s,SCOPE_FUNZIONE);
 	s->scopi[s->nScopi-1].inizializzatore=1;   // inherited non ha senso nella condizione
+	s->scopi[s->nScopi-1].chiamatePure=1;      // change funzioni-pure: la condizione chiama solo funzioni pure
 }
 
 void withClasseTesta(parserState* s,const char* nome){
@@ -1719,6 +1750,7 @@ void comprSposta(parserState* s,marcaCompr* S,foreachloop* h){
 // dichiarato nel corpo corrente (o nel modulo, al livello del modulo), LOAD_MODULE/STORE_MODULE
 // se il codice e' in una func/proc del modulo e il modulo lo ha gia' dichiarato, altrimenti
 // LOAD/STORE per nome
+static void controllaLetturaPura(parserState* s,const char* nome);
 void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModulo,const char* nome){
 	nome=nomeRisolto(s,nome);               // una var di un blocco aperto: il suo nome nascosto
 	int pcode=pcodeLocale;
@@ -1730,6 +1762,7 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 		return;
 	}
 	int pos=scopePosizione(s,nome);
+	if (pos<0 && pcodeNome==P_LOAD && !parametroDiTipo(s,nome)) controllaLetturaPura(s,nome);
 	if (pos<0 && pcodeNome==P_LOAD && parametroDiTipo(s,nome)){   // T in un metodo: lessicale
 		scope* cl=&s->scopi[s->nScopi-2];
 		char* op=malloc(strlen(cl->nome)+strlen(nome)+2);
@@ -1833,11 +1866,13 @@ int unisciArgomenti(int a,int b){
 }
 
 // CALL senza flag e' quella di sempre (emit_i); con i flag l'operando e' una stringa
-void emitCall(int v){
+static int contestoPuro(parserState* s);
+void emitCall(parserState* s,int v){
 	int n=v&CALL_CONTEGGIO;
-	if (!(v&~CALL_CONTEGGIO)) {emit_i(P_CALL,n);return;}
+	int pura=contestoPuro(s);
+	if (!(v&~CALL_CONTEGGIO) && !pura) {emit_i(P_CALL,n);return;}
 	char op[32];
-	snprintf(op,sizeof op,"%d %s%s",n,(v&CALL_FLAG_NOMI)?"N":"",(v&CALL_FLAG_RIBALTA)?"S":"");
+	snprintf(op,sizeof op,"%d %s%s%s",n,(v&CALL_FLAG_NOMI)?"N":"",(v&CALL_FLAG_RIBALTA)?"S":"",pura?"P":"");
 	emit_s(P_CALL,op);
 }
 
@@ -2033,6 +2068,7 @@ static void controllaLocalePunto(parserState* s,const char* nome){
 	s->errors++;
 }
 
+void thismodulePuro(parserState* s,int riga,int colonna,int byte);
 void emitThis(parserState* s){
 	if (s->inWithTipo>0) {emitLoadNome(s,"this");return;}
 	if (scopeInMetodo(s)) {emit(P_THIS);s->fineThis=emit_pos();return;}
@@ -2043,6 +2079,7 @@ void emitThis(parserState* s){
 		emit(P_THIS);                          // la pila del p-code resta bilanciata; il .pcd non arriva a PCODEEND
 		return;
 	}
+	thismodulePuro(s,s->thisRiga,s->thisColonna,s->thisByte);
 	emit(P_THISMODULE);
 	s->fineThismodule=emit_pos();
 }
@@ -2124,7 +2161,108 @@ static void corniceApri(parserState* s,int blocco){
 }
 
 // inizio del corpo (fine della riga di firma)
+// --- funzioni pure (change funzioni-pure) ---
+
+// lo scope in cima e' il corpo di una funzione dichiarata pure
+static int scopePuro(parserState* s){
+	return s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-1].pura;
+}
+// le chiamate si marcano P: corpo di una funzione pura, condizione di un with di classe,
+// espressione di pre/post/assert/assume
+static int contestoPuro(parserState* s){
+	if (s->inContratto>0) return 1;
+	if (s->nScopi==0) return 0;
+	scope* t=&s->scopi[s->nScopi-1];
+	return t->funzione==SCOPE_FUNZIONE && (t->pura || t->chiamatePure);
+}
+void contrattoApri(parserState* s){s->inContratto++;}
+void contrattoChiudi(parserState* s){if (s->inContratto>0) s->inContratto--;}
+
+static void errorePuro(parserState* s,int riga,int colonna,int byte,const char* msg,const char* nome){
+	diagPos(riga,colonna,msg,nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+
+// modificatori dopo i parametri: bit 1 local, bit 2 pure, ciascuno al piu' una volta
+int modificatoreFunzione(parserState* s,int m,int bit){
+	int riga=bit==1?s->localRiga:s->pureRiga,colonna=bit==1?s->localColonna:s->pureColonna;
+	int byte=bit==1?s->localByte:s->pureByte;
+	if (m&bit) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n",bit==1?"local":"pure");return m;}
+	if (bit==2 && s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE){
+		scope* f=&s->scopi[s->nScopi-1];
+		f->pura=1;
+		if (f->nr>0) errorePuro(s,riga,colonna,byte,"a pure %s cannot have reference parameters\n",s->funzProc==TOK_PROC?"proc":"func");
+	}
+	return m|bit;
+}
+
+// lettura di un nome nudo non locale in una funzione pura: membri della classe (metodo), parametri
+// di tipo e nomi costanti del modulo si', variabili del modulo no; un nome che il modulo non ha
+// ancora dichiarato si controlla a fine sorgente
+static void controllaLetturaPura(parserState* s,const char* nome){
+	if (!scopePuro(s)) return;
+	if (parametroDiTipoFunz(s,nome)) return;
+	if (scopeInMetodo(s)){
+		scope* cl=&s->scopi[s->nScopi-2];
+		for(int i=0;i<cl->n;i++) if (strcmp(cl->nomi[i],nome)==0) return;
+	}
+	if (s->scopi[0].funzione!=SCOPE_MODULO) return;
+	scope* m=&s->scopi[0];
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	if (scopeCerca(m,nome)>=0){
+		if (elencoHa(m->cost,m->nc,nome) || elencoHa(m->est,m->ne,nome)) return;
+		errorePuro(s,riga,colonna,byte,"'%s' is a module variable: a pure func cannot read it\n",nome);
+		return;
+	}
+	if (s->nPuriDiff==s->capPuriDiff){
+		s->capPuriDiff=s->capPuriDiff?s->capPuriDiff*2:8;
+		s->puriDiff=realloc(s->puriDiff,s->capPuriDiff*sizeof(*s->puriDiff));
+	}
+	s->puriDiff[s->nPuriDiff].nome=malloc(strlen(nome)+1);
+	strcpy(s->puriDiff[s->nPuriDiff].nome,nome);
+	s->puriDiff[s->nPuriDiff].riga=riga;
+	s->puriDiff[s->nPuriDiff].colonna=colonna;
+	s->nPuriDiff++;
+}
+
+// a fine sorgente: un nome letto da una funzione pura e dichiarato dopo come variabile del modulo
+void controllaPuriDifferiti(parserState* s){
+	for(int i=0;i<s->nPuriDiff;i++){
+		const char* nome=s->puriDiff[i].nome;
+		if (s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO && scopeCerca(&s->scopi[0],nome)>=0){
+			scope* m=&s->scopi[0];
+			if (!elencoHa(m->cost,m->nc,nome) && !elencoHa(m->est,m->ne,nome)){
+				diagPos(s->puriDiff[i].riga,s->puriDiff[i].colonna,"'%s' is a module variable: a pure func cannot read it\n",nome);
+				s->errors++;
+			}
+		}
+		free(s->puriDiff[i].nome);
+	}
+	free(s->puriDiff);
+	s->puriDiff=NULL;s->nPuriDiff=s->capPuriDiff=0;
+}
+
+// scrittura (o @nome) di un nome nudo in una funzione pura: solo i nomi del corpo
+static void controllaScritturaPura(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
+	if (!scopePuro(s)) return;
+	if (perRif) {errorePuro(s,riga,colonna,byte,"'@%s' cannot be passed in a pure func\n",nome);return;}
+	if (scopePosizione(s,nomeRisolto(s,nome))<0) errorePuro(s,riga,colonna,byte,"'%s' cannot be assigned in a pure func\n",nome);
+}
+
+// ? (stampa) in una funzione pura
+void stampaPura(parserState* s){
+	if (scopePuro(s)) errorePuro(s,s->stampaRiga,s->stampaColonna,s->stampaByte,"'%s' cannot be used in a pure func\n","?");
+}
+// thismodule (anche this fuori dalle classi) in una funzione pura
+void thismodulePuro(parserState* s,int riga,int colonna,int byte){
+	if (scopePuro(s)) errorePuro(s,riga,colonna,byte,"%s cannot be used in a pure func\n","thismodule");
+}
+void thismoduleRef(parserState* s){thismodulePuro(s,s->tmRiga,s->tmColonna,s->tmByte);}
+
 void corpoApri(parserState* s){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].pura) emit(P_PURE);   // change funzioni-pure: la testata
 	withPreMetodo(s);                          // change stati-classi: prima dei salvataggi di old e dei pre
 	corniceApri(s,0);
 }
@@ -2496,7 +2634,7 @@ static const char* testiToken[]={
 	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
 	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'",
 	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
-	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
+	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
 	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
 	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
 	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_NOT]="'not'",
@@ -2743,6 +2881,10 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_INHERITED) {st->inhRiga=riga;st->inhColonna=colonna;st->inhByte=byte;}
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
 	if (codice==TOK_LOCAL) {st->localRiga=riga;st->localColonna=colonna;st->localByte=byte;}
+	if (codice==TOK_FUNC || codice==TOK_PROC) st->funzProc=codice;
+	if (codice==TOK_PURE) {st->pureRiga=riga;st->pureColonna=colonna;st->pureByte=byte;}
+	if (codice==TOK_THISMODULE) {st->tmRiga=riga;st->tmColonna=colonna;st->tmByte=byte;}
+	if (codice==TOK_QUESTIONMARK && st->inizioTok) {st->stampaRiga=riga;st->stampaColonna=colonna;st->stampaByte=byte;}
 	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
 	st->nToken++;
 	if (codice==TOK_ID) {
@@ -2820,6 +2962,7 @@ int parse(FILE* f){
     // fine del file: nella posizione del fine riga dell'ultima riga letta
     passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
+    controllaPuriDifferiti(&sState);        // change funzioni-pure: i nomi letti prima della dichiarazione
     inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out

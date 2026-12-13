@@ -1,0 +1,206 @@
+-- funzioni pure (change funzioni-pure): pure dopo i parametri, come local. Il corpo legge solo
+-- parametri, variabili locali e nomi costanti del modulo; le chiamate nel corpo, nei contratti, in
+-- assert/assume e nelle condizioni dei with di classe controllano a runtime che il chiamato sia puro
+import time
+
+const int K := 3
+
+func int quadrato(int n) pure
+  result := n * n
+end
+
+-- costanti e funzioni del modulo, anche dichiarate dopo (ricorsione mutua)
+func int f(int n) pure
+  result := doppio(n) + K
+end
+func int doppio(int n) pure
+  result := 2 * n
+end
+func bool pari(int n) pure
+  if n = 0
+    result := true
+  else
+    result := dispari(n - 1)
+  end
+end
+func bool dispari(int n) pure
+  if n = 0
+    result := false
+  else
+    result := pari(n - 1)
+  end
+end
+
+-- variabili locali, cicli, comprehension, oggetti nuovi modificati
+func int somma(int n) pure local
+  var int s := 0
+  for int i := 1 to n
+    s := s + i
+  end
+  for each int v in [x * 2 for each int x in [1, 2]]
+    s := s + v
+  end
+  var array[int] a := []
+  a.Append(s)
+  result := a[0]
+end
+
+-- built-in puri
+func str maiuscole(str s) pure
+  result := s.Upper() + Chr(33) + "ab".Left(1)
+end
+
+-- un parametro di tipo funzione: controllato a runtime
+func int applica((int: int) g, int x) pure
+  result := g(x)
+end
+func int incr(int n)
+  result := n + 1
+end
+
+-- generici puri, con argomenti scritti e inferiti
+func [T] T id(T x) pure
+  result := x
+end
+
+-- una proc pura
+proc niente(int n) pure
+  var int x := n
+end
+
+-- metodi puri: l'istanza si legge, non si scrive
+class Pila
+  var array[int] el
+  proc Init()
+    el := []
+  end
+  func bool vuota() pure
+    result := el.Len = 0
+  end
+  func int cima() pure
+    pre not vuota()
+    result := el[el.Len - 1]
+  end
+  proc metti(int v)
+    el.Append(v)
+  end
+  with not vuota() Piena
+    func int quanti() pure
+      result := this.el.Len
+    end
+  end
+end
+class Pila2(Pila)
+  func bool vuota() pure
+    result := inherited()
+  end
+end
+
+class Vuota
+end
+
+? quadrato(4), " ", f(1), " ", pari(10), " ", dispari(7)
+? somma(3)
+? maiuscole("ciao")
+? applica(doppio, 2)
+? id(5), " ", id[str]("x")
+niente(1)
+var Pila p := Pila()
+? p.vuota(), " ", (p is Pila.Piena)
+p.metti(7)
+? p.cima(), " ", p.quanti(), " ", (p is Pila.Piena)
+? Pila2().vuota()
+
+-- contratti e assert con funzioni pure, costruttori puri
+func bool positivo(int n) pure
+  result := n > 0
+end
+proc usa(int x)
+  pre positivo(x)
+  post positivo(x) and Vuota() <> nil
+end
+usa(3)
+assert doppio(3) = 6 : "doppio " + Chr(48)
+assume quadrato(2) = 4
+assert (array[int](1, 2)).Len = 2
+begin
+  pre positivo(1)
+  ? "begin"
+end
+
+-- errori a runtime (prima in funzioni_pure_err.cpl)
+func int conta()
+  result := 1
+end
+class ConInit
+  proc Init()
+  end
+end
+class ConCampo
+  var int x := 1
+end
+func bool losco(int h)
+  result := h > 0
+end
+class Strana
+  var int h := 1
+  with losco(h) Ok
+  end
+end
+proc dopo(int x)
+  post conta() > 0
+end
+try
+  ? applica(incr, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert conta() = 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assume conta() = 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  dopo(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert typecheck() or true
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert time.Milliseconds() >= 0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert ConInit() <> nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert ConCampo() <> nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? (Strana() is Strana.Ok)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

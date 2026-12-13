@@ -3,7 +3,7 @@
 -- del blocco hanno un pre implicito (le condizioni dall'esterno), gli attributi del blocco si
 -- scrivono solo nello stato
 
-func bool valido(int h)
+func bool valido(int h) pure
   result := h > 0
 end
 
@@ -64,7 +64,7 @@ class C
   proc Init(int x)
     h := x
   end
-  func bool positivo()
+  func bool positivo() pure
     result := h > 0
   end
   with valido(h) Pronto

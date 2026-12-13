@@ -210,6 +210,10 @@ pcode* makePCode(int c,const char* s){
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
 	case P_CALL:{int n;unsigned f;leggiOperandoCall(s,n,f);  // un operando malformato lo scarta loadPcd
+	  if (f&CALL_PURA) {
+		const pcode* i=f&CALL_RIBALTA?(pcode*)new pcodeCallRibalta(n,f):f&CALL_NOMI?(pcode*)new pcodeCallNamed(n,f):(pcode*)new pcodeCall(n,f);
+		return new pcodeCallPura(n,f,i);
+	  }
 	  if (f&CALL_RIBALTA) return new pcodeCallRibalta(n,f);
 	  if (f&CALL_NOMI) return new pcodeCallNamed(n,f);
 	  return new pcodeCall(n,f);}
@@ -248,6 +252,7 @@ pcode* makePCode(int c,const char* s){
 	case P_CLASS_WITH: return new pcodeClassWith(s);
 	case P_GUARD: return new pcodeGuard(s);
 	case P_STATE_PRE: return new pcodeStatePre(s);
+	case P_PURE: return new pcodePure();
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -530,6 +535,7 @@ public:
     //
     arrayType(obj* t){atype=t;};
     const obj* elem() const {return atype;}                    // il tipo degli elementi, per is
+    virtual bool chiamataPura() const override {return true;}  // costruttore tipizzato (change funzioni-pure)
     virtual void call(int cnt,interp& i) override;             // array[int](1,2): un array gia' marcato
     virtual string print() const override {string r="array["+stampaTipo(atype)+"]";return r;}	
 };
@@ -546,6 +552,7 @@ public:
     //
     dictType(obj* t){dtype=t;};
     const obj* elem() const {return dtype;}                    // il tipo dei valori, per is
+    virtual bool chiamataPura() const override {return true;}
     virtual void call(int cnt,interp& i) override;             // dict[int]("a",1): un dict gia' marcato
     virtual string print() const override {string r="dict["+stampaTipo(dtype)+"]";return r;}	
 };
@@ -1914,12 +1921,16 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 // NATIVE_MODULE(nome) lo ridichiara il namespace, e i built-in vanno nel registro di quel modulo
 static const char* const bi_modulo="builtin";
 static const bool bi_metodi=false;
+// change funzioni-pure: i built-in sono puri, tranne quelli dei namespace che ridichiarano bi_puro
+// (i moduli nativi time e file, i metodi di File, typecheck)
+static const bool bi_puro=true;
 // il modulo file (change modulo-file): il tipo e i valori, definiti dopo il modulo time
 class fileObj;
 class fileType;
 extern lockgc_ptr<fileType> theFileType;
 
-#define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_;
+// i moduli nativi (oggi time e file) hanno effetti esterni o leggono stato: non puri
+#define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=false;
 #define END_NATIVE_MODULE }
 
 // i metodi di un tipo: NATIVE_METHODS(str) ... END_NATIVE_METHODS. Il namespace ridichiara
@@ -1982,6 +1993,7 @@ protected:
   vector<obj*> tipi;                           // il tipo dichiarato del parametro j
   vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
   firmaType* tipoFirma=nullptr;                // la firma come tipo (tipoDi), come per le func pcode
+  bool pura=true;                              // change funzioni-pure: da bi_puro alla registrazione
   // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
   // il built-in non e' ancora raggiungibile da theBuiltIn
   void firma(obj* r,initializer_list<parmBuiltin> l){
@@ -1997,6 +2009,8 @@ protected:
   }
 public:
   virtual const obj* tipoDi() const override {return tipoFirma;}
+  virtual bool chiamataPura() const override {return pura;}
+  virtual string nomeChiamata() const override {return name;}
   virtual void trace(Tracer& t) override {
 	if (tipoFirma!=nullptr) t(tipoFirma);
 	t(ritorno);
@@ -2032,6 +2046,8 @@ public:
   virtual void call(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,false);}
   virtual void callPerNome(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,true);}
   virtual string print() const override {return metodo->print();}
+  virtual bool chiamataPura() const override {return metodo->chiamataPura();}
+  virtual string nomeChiamata() const override {return metodo->nomeChiamata();}
 };
 
 // il metodo nome (internato) del tipo, nullptr se non c'e'. Alla prima ricerca di un tipo i
@@ -2315,6 +2331,7 @@ inline optional<bool> biOptBool(obj* o){
     builtin_##_fn_(){ \
       name=#_fn_; \
       modulo=bi_modulo; \
+      pura=bi_puro; \
       GC::get().pause(); \
       firma(_rit_,{BI_MAP(BI_FIRMA,_parms_)}); \
       GC::get().resume(); \
@@ -2346,11 +2363,14 @@ inline optional<bool> biOptBool(obj* o){
 
 // legge o imposta il flag del check di tipo: senza argomento (o con nil) non cambia nulla, con
 // on lo imposta; restituisce sempre il valore precedente
+namespace impuro_typecheck {            // change funzioni-pure: cambia lo stato globale, non e' puro
+static const bool bi_puro=false;
 BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
   bool precedente=tipocheckOpzione!=0;
   if (on) tipocheckOpzione=*on?1:0;
   RETURN_BOOL(precedente);
 END_BUILTIN(typecheck)
+}
 
 // --- le stringhe come caratteri UTF-8: scritto a mano, senza locale ne' wchar_t, cosi' il
 // risultato e' lo stesso su ogni piattaforma
@@ -3195,6 +3215,7 @@ static bool fineFile(FILE* f){
 }
 
 NATIVE_METHODS(File)
+static const bool bi_puro=false;        // change funzioni-pure: I/O
 
 BUILTIN_PROC(Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
   if (self->f!=nullptr) throw domain_error("Open: the file is already open");
@@ -3394,6 +3415,9 @@ protected:
   firmaType* firmaT=nullptr;
 public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
+  bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
+  virtual bool chiamataPura() const override {return pura;}
+  virtual string nomeChiamata() const override {return theStringIntern.get(name);}
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
   virtual ~procObj() override {}
@@ -3785,6 +3809,12 @@ public:
   virtual void store(int intern, obj* value) override;   // C.x := v: un membro local no (nomi-locali)
   virtual string descriviLocale() const override {return "class "+getName();}
   virtual void call(int parmCnt,interp& interpreter) override; // crea un istanza di questa classe nello stack dell'interprete
+  // change funzioni-pure: la costruzione e' pura senza inizializzatori e con Init assente o puro
+  virtual bool chiamataPura() const override {
+	if (!inizializzatori.empty()) return false;
+	return posInit<0 || const_cast<classObj*>(this)->slot(posInit)->chiamataPura();
+  }
+  virtual string nomeChiamata() const override {return theStringIntern.get(name);}
   virtual void callPerNome(int n,interp& interpreter) override; // idem, con i parametri per nome per Init
   void checkMetodiSpeciali();
   obj* legaMetodo(int pos,instanceObj* i);                  // il metodo dello slot pos legato all'istanza, senza materializzarlo
@@ -3830,6 +3860,9 @@ public:
   enum {CLASSE,FUNZIONE,PROCEDURA} genere=CLASSE;
   bool metodo=false;                                       // func/proc dichiarata in una classe (change metodi-generici)
   virtual bool templateDiMetodo() const override {return metodo;}
+  bool pura=false;                                         // il corpo comincia con PURE (change funzioni-pure)
+  virtual bool chiamataPura() const override {return pura;}
+  virtual string nomeChiamata() const override {return theStringIntern.get(nome);}
   // l'istanziazione: la classe, o la func/proc con il suo contesto dei parametri di tipo
   struct istanza {vector<obj*> argomenti; obj* risultato; contextObj* contesto;};
   vector<istanza> cache;
@@ -4128,14 +4161,14 @@ void methFuncVars::rilascia(){
 
 class unboundMethObj: public procObj {
 public:
-  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;ctx=p->ctx;}
+  explicit unboundMethObj(const procObj* p,classObj* c):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;ctx=p->ctx;pura=p->pura;}
   virtual string print() const {return "<unbound methp "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound method ... ");}
 };
 
 class unboundMethFuncObj: public funcObj {
 public:
-  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;}
+  explicit unboundMethFuncObj(const funcObj* f,classObj* c):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;ctx=f->ctx;pura=f->pura;}
   virtual string print() const {return "<unbound methf "+stampaTipo(result_type)+" "+ctx->getName()+"."+theStringIntern.get(name)+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override {throw domain_error("calling unbound methodf ... ");}
 };
@@ -4151,7 +4184,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<procObj*>(orig));t(inst);procObj::trace(t);}
   //
-  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();}
+  explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();pura=p->pura;}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -4170,7 +4203,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(const_cast<funcObj*>(orig));t(inst);funcObj::trace(t);}
   //
-  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();}
+  explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();pura=f->pura;}
   virtual string getName() const override {return orig->getName();}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -4458,6 +4491,8 @@ public:
   instanceObj* inst;
   templateObj* t;
   templateLegato(instanceObj* i,templateObj* tt):inst{i},t{tt}{}
+  virtual bool chiamataPura() const override {return t->chiamataPura();}
+  virtual string nomeChiamata() const override {return t->nomeChiamata();}
   virtual void trace(Tracer& tr) override {tr(inst);tr(t);}
   virtual string print() const override {return t->print();}
   // chiamato senza argomenti di tipo: inferiti dagli argomenti (change inferenza-generici)
@@ -4590,6 +4625,9 @@ public:
   virtual string print() const override {return "<inherited "+classe->getName()+"."+theStringIntern.get(metodo)+">";}
   virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst,base);}
   virtual void store(int,obj*) override {throw domain_error("inherited: names cannot be assigned");}
+  // change funzioni-pure: e' puro il metodo che chiamerebbe
+  virtual bool chiamataPura() const override {return classe->metodoDelleBasi(metodo,inst,base)->chiamataPura();}
+  virtual string nomeChiamata() const override {return theStringIntern.get(metodo);}
   virtual void call(int parmCnt,interp& in) override {
 	obj* m=metodoDaChiamare(in);
 	in.stack[in.sp-parmCnt]=m;                            // al posto di inherited, sotto gli argomenti
@@ -4909,6 +4947,9 @@ void classObj::expandBaseClasses(){
 		// change stati-classi: una ridefinizione puo' solo allargare lo stato
 		if (esistente->procType()!=0 && static_cast<const procObj*>(esistente)->protetto)
 		  errore(nome+" redefines a method inside a with: a redefinition can only widen the state");
+		// change funzioni-pure: la ridefinizione di un metodo puro resta pura
+		if (v->chiamataPura() && !esistente->chiamataPura())
+		  errore(nome+" redefines a pure method and must be pure");
 		// generico da una parte sola: o.m[int] su un riferimento della base fallirebbe a runtime
 		if (v->templateDiMetodo()!=esistente->templateDiMetodo()) {
 		  if (v->templateDiMetodo()) errore(nome+" is generic in "+daDove(v,d,k)+" but not in "+getName());
@@ -6108,6 +6149,15 @@ void pcodeCall::exec(interp& interpreter) const {
   interpreter.stack[interpreter.sp-value]->call(value,interpreter);
 }
 
+// change funzioni-pure: la chiamata in un contesto puro di un valore non puro
+[[noreturn]] static __attribute__((noinline,cold)) void erroreNonPuro(const obj* o){
+  throw domain_error(o->nomeChiamata()+" is not pure");
+}
+void pcodeCallPura::exec(interp& interpreter) const {
+  if (!interpreter.stack[interpreter.sp-n]->chiamataPura()) erroreNonPuro(interpreter.stack[interpreter.sp-n]);
+  interna->exec(interpreter);
+}
+
 void pcodeCallNamed::exec(interp& interpreter) const {
   interpreter.stack[interpreter.sp-n]->callPerNome(n,interpreter);
 }
@@ -6714,6 +6764,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE)
 	  aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
 	if (c==P_STATE_PRE) po->protetto=true;
+	if (c==P_PURE) po->pura=true;
 	if (c==P_CATCH && static_cast<const pcodeCatch*>(pcd)->nascosto!=0)
 	  aggiungiNome(static_cast<const pcodeCatch*>(pcd)->nascosto);       // p-code vecchio: subito dopo il nome nascosto catch.e
 	pcd=&interpreter.prg->get(pc++);
@@ -7063,6 +7114,7 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
   t->genere=func?templateObj::FUNZIONE:templateObj::PROCEDURA;
   t->metodo=dynamic_cast<classObj*>(interpreter.context)!=nullptr;   // nel corpo di una classe: un metodo generico
   t->nome=prg[d].getIntValue();
+  for(int q=d+1;q<e;q++) if (prg[q].getCode()==P_PURE) {t->pura=true;break;}   // i corpi non contengono altre funzioni
   t->parametri=parametri;
   t->prg=interpreter.prg;
   t->inizio=interpreter.pc+1;

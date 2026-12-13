@@ -62,11 +62,11 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl local(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
-funcdecl ::= funcname procparlist impl local(L) ABSTRACT.               {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl local(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
-procdecl ::= procname procparlist impl local(L) ABSTRACT.               {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
 corpo_eol ::= EOL.                                {corpoApri(sState);}
@@ -81,6 +81,13 @@ procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
 %type local {int}
 local(N) ::=.                                     {N=0;}
 local(N) ::= LOCAL.                               {N=1;}   // nomi-locali: LOCAL con i nomi si emette alla fine della dichiarazione
+
+// modificatori dopo i parametri di func/proc: local (bit 1) e pure (bit 2, change funzioni-pure),
+// in qualunque ordine, ciascuno al piu' una volta; pure segna subito lo scope della funzione
+%type modif_funz {int}
+modif_funz(N) ::=.                                {N=0;}
+modif_funz(N) ::= modif_funz(P) LOCAL.            {N=modificatoreFunzione(sState,P,1);}
+modif_funz(N) ::= modif_funz(P) PURE.             {N=modificatoreFunzione(sState,P,2);}
 
 observer ::=.
 observer ::= OBSERVER.
@@ -444,24 +451,28 @@ raise_stm ::= RAISE LPAR expr COMMA expr RPAR.    {emit_i(P_RAISE,2);}  // valor
 
 // --- print statement ---
 
-print_stm ::= QUESTIONMARK print_list(N).         {emit_i(P_PRINT,N);}
+print_stm ::= QUESTIONMARK print_list(N).         {stampaPura(sState);emit_i(P_PRINT,N);}
 
 print_list(N) ::= expr.                           {N = 1;}
 print_list(N) ::= print_list(P) COMMA expr.       {N = P+1;}
 
 // --- gli statement di controllo/test
 
-pre_stm ::= PRE expr.                            {emit_i(P_PRE,1);} 
-pre_stm ::= PRE expr COLON expr.                 {emit_i(P_PRE,2);} 
+pre_stm ::= pre_apri expr.                       {contrattoChiudi(sState);emit_i(P_PRE,1);}
+pre_stm ::= pre_apri expr COLON expr.            {contrattoChiudi(sState);emit_i(P_PRE,2);}
+// change funzioni-pure: le chiamate nelle espressioni di pre/post/assert/assume si marcano P
+pre_apri ::= PRE.                                {contrattoApri(sState);}
 // il post si emette dove e' scritto e in fondo al corpo lo si sposta prima di ENDFUNC/ENDPROC
-post_stm ::= post_apri expr.                     {postChiudi(sState,1);}
-post_stm ::= post_apri expr COLON expr.          {postChiudi(sState,2);}
-post_apri ::= POST.                              {postApri(sState);}
-assert_stm ::= ASSERT expr.                      {emit_i(P_ASSERT,1);}
-assert_stm ::= ASSERT expr COLON expr.           {emit_i(P_ASSERT,2);}
+post_stm ::= post_apri expr.                     {contrattoChiudi(sState);postChiudi(sState,1);}
+post_stm ::= post_apri expr COLON expr.          {contrattoChiudi(sState);postChiudi(sState,2);}
+post_apri ::= POST.                              {contrattoApri(sState);postApri(sState);}
+assert_stm ::= assert_apri expr.                 {contrattoChiudi(sState);emit_i(P_ASSERT,1);}
+assert_stm ::= assert_apri expr COLON expr.      {contrattoChiudi(sState);emit_i(P_ASSERT,2);}
+assert_apri ::= ASSERT.                          {contrattoApri(sState);}
 invariant_stm ::= INVARIANT expr.                {emit_s(P_COMMENT,"da fare invariant ...");}
-assume_stm ::= ASSUME expr.                      {emit_i(P_ASSUME,1);}
-assume_stm ::= ASSUME expr COLON expr.           {emit_i(P_ASSUME,2);}
+assume_stm ::= assume_apri expr.                 {contrattoChiudi(sState);emit_i(P_ASSUME,1);}
+assume_stm ::= assume_apri expr COLON expr.      {contrattoChiudi(sState);emit_i(P_ASSUME,2);}
+assume_apri ::= ASSUME.                          {contrattoApri(sState);}
 
 // --- espressioni con assegnazione ---
 
@@ -578,7 +589,7 @@ ref ::= ID(value).                                {refCatenaInizia(sState,value)
 ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emitInherited(sState);}   // la base della classe in cui e' scritto (change chiamata-ereditata)
-ref ::= THISMODULE.                               {emit(P_THISMODULE);sState->fineThismodule=emit_pos();}   // il modulo in cui e' scritto il codice
+ref ::= THISMODULE.                               {thismoduleRef(sState);emit(P_THISMODULE);sState->fineThismodule=emit_pos();}   // il modulo in cui e' scritto il codice
 ref ::= BUILTIN.                                  {emit(P_BUILTIN_MOD);}  // il contesto dei built-in
 ref ::= THIS.                                     {emitThis(sState);}     // istanza nel metodo, modulo fuori dalle classi
 // un letterale (stringa, array, dict, tupla, data) o un'espressione fra parentesi come ricevente: "pippo".Left(3), (a+b).Left(3), [1,2].Len()
@@ -615,7 +626,7 @@ kwt ::= QUESTIONMARK.                             {emit(P_ANY_TYPE);}
 kwt ::= ARRAY LSQ type RSQ.                       {emit(P_ARRAY_TYPE);}
 kwt ::= DICT LSQ type RSQ.                        {emit(P_DICT_TYPE);}
 kwt ::= TUPLE LSQ type_list(N) RSQ.               {emit_i(P_TUPLE_TYPE,N);}
-ref ::= ref LPAR par_list(N) RPAR.                {emitCall(N);}
+ref ::= ref LPAR par_list(N) RPAR.                {emitCall(sState,N);}
 
 %type par_expr {int}
 

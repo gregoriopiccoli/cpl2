@@ -8,13 +8,13 @@ func [T<ordinabile>] int! conta(T x, int! n)
   var T y := x
   result := n + 1
 end
-func [T] T id(T x)
+func [T] T id(T x) pure
   result := x
   assert id(x) = x
 end
 var any f := conta[ordinabile]
 var int r := conta[ordinabile](nil, 3)
-func int! doppio(int! k)
+func int! doppio(int! k) pure
   pre k < 1000 and k > -1000
   result := k * 2
 end
