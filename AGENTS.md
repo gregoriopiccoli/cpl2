@@ -1096,7 +1096,9 @@ done: `verify` obligations `state of f`, `CALL <n> V`, declared transitions, nar
 f.Opened`, sub-states declared by a derived class, native types, a recursion guard (a condition
 calling a method of its own state recurses forever). Fixtures: `test/stati_classi.cpl`,
 `test/stati_classi_err.cpl`, `test/verifica/stati_classi.cpl` (its `.ver` written without z3: the
-only obligation is on an approximate path). Design notes: `stati.cpl`.
+only obligation is on an approximate path; same result with z3 4.8.12). Design notes: `stati.cpl`.
+Spec: `openspec/specs/class-states` (plus a requirement in `contract-verifier`); the change is
+archived as `2026-12-13-stati-classi`.
 
 Contracts run (change contratti): `pre <cond> [: <msg>]` and `post <cond> [: <msg>]` only at the
 **start of a func/proc/method body** (blank and comment lines allowed), `assume <cond> [: <msg>]`
