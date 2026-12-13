@@ -378,7 +378,13 @@ void tokenize(scannerStatus* s){
 			token[2]='\0';
 			i++;
 			//tokl=2; // segnalato da cppcheck
-			tokenCode=TOK_NE;
+			tokenCode=TOK_NE;			
+		} else if (nextch=='-' && line[i+1]=='>') {
+			// implies può essere '->'
+  		    token[1]='>';
+  		    token[2]='\0';
+		    i++;
+		    tokenCode=TOK_IMPLIES;	    
 		} else if (nextch=='-' && line[i+1]=='-') {
 			// commento in linea --
   		    strcpy(s->token,line+i);
