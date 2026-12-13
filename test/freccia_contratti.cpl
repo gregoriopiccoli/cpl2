@@ -1,0 +1,146 @@
+-- la freccia dei contratti (change freccia-contratti): "A >> B" alla fine della riga di firma di
+-- una func/proc/metodo o di un begin e' pre A piu' post B, con il testo della condizione come
+-- messaggio. Anche "A >>" (solo il pre) e ">> B" (solo il post)
+
+func int doppio(int n) n >= 0 >> result = n * 2
+  result := n * 2
+end
+? doppio(4)
+
+-- solo il post, solo il pre, dopo i modificatori, con un commento in fondo alla riga
+func int quadrato(int n) pure local >> result >= 0   -- commento escluso dal messaggio
+  result := n * n
+end
+proc stampa(int x) x > 0 >>
+  ? "stampa ", x
+end
+? quadrato(-3)
+stampa(2)
+
+-- old e result nel post della freccia; ordine con i contratti del corpo
+var int conta := 0
+proc incrementa(int k) k > 0 >> conta = old.conta + k
+  pre k < 100
+  post conta > 0
+  conta := conta + k
+end
+incrementa(5)
+incrementa(2)
+? conta
+
+-- begin con freccia, con etichetta, con una condizione che comincia con una stringa
+var int x := 1
+begin x >= 0 >> x = old.x + 1
+  x := x + 1
+end
+begin "passo" x > 0 >> x = old.x * 3
+  x := x * 3
+end
+? x
+var str s := "a"
+begin ("a" = s) >> s = "ab"
+  s := s + "b"
+end
+? s
+-- il post vede le var dichiarate nel blocco
+begin >> k = 5
+  var int k := 5
+end
+
+-- transizioni di stato
+class F
+  var bool aperto := false local
+  func bool aperta() pure
+    result := aperto
+  end
+  with aperta() Opened
+    proc Close() Opened >> Closed
+      aperto := false
+    end
+  end
+  with not aperta() Closed
+  end
+  func bool Open(bool ok) >> iif(result, Opened, Closed)
+    aperto := ok
+    result := ok
+  end
+  func bool Bugiarda() >> iif(result, Opened, Closed)
+    result := true
+  end
+end
+var F f := F()
+? f.Open(false), " ", f.Opened
+? f.Open(true), " ", f.Opened
+f.Close()
+? f.Closed
+
+func bool positivo(int n)
+  result := n > 0
+end
+func int ciao(int n) (n >= 0 and
+    n < 10) >> result = n
+  result := n
+end
+? ciao(3)
+
+-- errori a runtime (prima in freccia_contratti_err.cpl)
+try
+  ? doppio(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  incrementa(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  incrementa(200)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin >> x = 0
+    x := 1
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? f.Bugiarda()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f.Close()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ciao(20)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+proc chiamaImpuro(int n) positivo(n) >>
+end
+try
+  chiamaImpuro(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+proc nonBool(int n) n >>
+end
+try
+  nonBool(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

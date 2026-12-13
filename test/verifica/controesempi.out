@@ -14,3 +14,4 @@ contratti:8: post failed
 contratti:25: assert failed
 blocchi:21: pre failed
 blocchi:32: pre failed
+freccia_contratti:4: pre: n >= 0

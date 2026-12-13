@@ -74,6 +74,7 @@ end
      7. cosa serve a verify
      8. questioni aperte
      9. cosa e' implementato (change stati-classi)
+    10. la freccia >> (pre e post in breve, implementata)
 
    ========================================================================================== */
 
@@ -290,6 +291,9 @@ end
      proc Open(str n, FMode m)   Closed -> Opened
        post mode = m
 
+   -> IMPLEMENTATA (2026-12-13), sezione 10: "A >> B" nella testata, pre A piu' post B con
+   espressioni qualsiasi (proc Close() Opened >> Closed); la freccia "->" resta per implies.
+
    5.2 open restituisce bool: lo stato dipende dal risultato
    Gia' aperta in typedhole.cpl 8.4. Decisione presa in purefunctions.cpl 1: niente
    Command-Query Separation, open() puo' dire se il file e' stato aperto. Allora va
@@ -300,6 +304,8 @@ end
        post not result implies status = FStatus.Closed
 
    oppure in forma compatta "-> Opened when result, Closed otherwise" (typedhole.cpl 8.4).
+   -> IMPLEMENTATA (2026-12-13), sezione 10: ">> iif(result, Opened, Closed)" (gia' scrivibile
+   come post iif(result, Opened, Closed)).
    verify restringe lo stato dentro "if f.open(...)".
    Alternativa: open solleva se fallisce, lo stato resta Closed, transizione
    incondizionata, codice del chiamante piu' lineare. Le due forme possono convivere
@@ -670,7 +676,8 @@ end
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
        dal post/freccia) o transizione implicita all'uscita del metodo? Con i predicati sui
        campi la prima e' naturale: la freccia diventa solo un contratto
-       -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso); la freccia non esiste
+       -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso); la freccia non esiste.
+       IMPLEMENTATA (sezione 10): "A >> B", pre e post in breve nella testata
    8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
    8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
@@ -735,10 +742,118 @@ end
    funzioni-pure ha aggiunto il pcode PURE (152) e il flag P, anche lei senza cambiare versione:
    un .pcd compilato prima non ha P e le sue condizioni non controllano la purezza.
 
-   NON FATTO: transizioni dichiarate (5.1), restringimento dopo "if f.Opened" o in un ramo di
+   FATTO dopo: la freccia ">>" (sezione 10, change freccia-contratti) dichiara le transizioni
+   come pre/post nella testata.
+   NON FATTO: transizioni come obblighi di verify sullo stato (5.1), restringimento dopo "if f.Opened" o in un ramo di
    switch type, obblighi di verify "state of f" e CALL <n> V (7), copertura degli stati
    (5.5.a), sotto-stati in una derivata (5.8 proposta 6),
    stati dei tipi nativi (8.g), il tipo di una variabile che resta vero dopo una transizione
    (8.h), una guardia contro la ricorsione, la purezza delle chiamate implicite (accessori,
    Slice, predicati dei tipi with usati nella condizione).
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   10. LA FRECCIA >> (PRE E POST IN BREVE)
+
+   Discussione del 2026-12-13. IMPLEMENTATA (change freccia-contratti, archiviata come
+   2026-12-13-freccia-contratti; spec
+   openspec/specs/contract-arrow; regole e grammatica in AGENTS.md "Contract arrow"; test in
+   test/freccia_contratti.cpl, test/freccia_contratti_err.cpl, test/verifica/freccia_contratti.cpl).
+   Come proposto qui sotto, con queste scelte dell'implementazione:
+   - il messaggio e' il testo della condizione nel formato che c'era: "pre: n >= 0", "post:
+     iif(result, Opened, Closed)" (STR_CONST + PRE 2 / POST 2); su piu' righe "pre failed"
+   - dopo begin la stringa e' l'etichetta grazie a due precedenze di lemon (%nonassoc BEGIN sotto
+     %nonassoc STR_CONST), le prime del progetto
+   - corpo_eol e' diventato firma_fine (vuoto, prima della freccia): la freccia sta nella cornice
+     dei contratti dopo PURE e STATE_PRE. Il p-code di tutte le fixture e' rimasto identico
+   Restano fuori, come proposto: "->" come implies, la sospensione dei campi guardati, la regola
+   delle ridefinizioni sullo stato di arrivo.
+
+   Il problema. Una transizione oggi si scrive gia' come post, e funziona (provato):
+
+     with aperta() Opened
+       proc Close()
+         post not Opened             -- Opened nudo e' il predicato dello stato
+         aperto := false
+       end
+     end
+     func bool Open(bool ok)
+       post iif(result, Opened, Closed)   -- iif e' pigro: si valuta un solo predicato
+       ...
+     end
+
+   ma e' una riga fra le altre nel corpo: chi legge la testata non vede dove porta il metodo.
+   Le prime idee (5.1, typedhole.cpl 2: "-> Opened" sul metodo, "-> Opened when result,
+   Closed otherwise") erano una sintassi solo per gli stati e, nella forma condizionale,
+   verbosa e diversa dal resto del linguaggio.
+
+   La proposta. "A >> B" e' pre A piu' post B, con A e B espressioni bool qualsiasi, dovunque
+   si possono scrivere pre e post: nella testata di una func/proc/metodo e in quella di un
+   begin. Non e' una sintassi degli stati: e' una forma breve dei contratti, e gli stati sono
+   solo il caso che l'ha fatta nascere.
+
+     proc Close() Opened >> Closed                 -- nel with Opened: A ridondante, ammessa
+     func bool Open(str! fn) >> iif(result, Opened, Closed)
+     func int Isqrt(int n) n >= 0 >> result * result <= n
+     begin x >= 0 >> x = old.x + 1
+       ...
+     end
+
+   Regole:
+   - lati vuoti simmetrici: "A >>" solo il pre, ">> B" solo il post, "A >> B" entrambi
+   - A si valuta all'ingresso come un pre (vede parametri, campi, nomi del modulo; non result
+     ne' old); B all'uscita come un post (vede result e old.x)
+   - >> e' sotto tutti gli operatori, anche implies: "a implies b >> c" e' pre (a implies b)
+   - nella testata va per ultima sulla riga, dopo local/pure/observer ("proc p(int x) pure x >
+     0 >> ..." si leggerebbe male)
+   - nel begin la stringa subito dopo begin e' sempre l'etichetta: un'espressione che comincia
+     con una stringa va tra parentesi (begin "et" ("a" = s) >> ...)
+   - niente ": msg": chi vuole il messaggio scrive pre/post. Il compilatore ha il testo della
+     riga e puo' generare un messaggio con la condizione (pre failed: n >= 0) invece del
+     muto "pre failed"
+   - su una funzione abstract e' un errore di compilazione (sarebbe una legge: i contratti
+     delle interfacce non sono fatti)
+   - dentro un with la parte A e' un pre in piu' dopo STATE_PRE: inutile ma innocua (costa una
+     valutazione del predicato, che e' puro). Lo stato di partenza, la sua protezione nelle
+     ridefinizioni e il suo messaggio restano quelli del with: una sola semantica
+   - un metodo senza >> non dichiara nulla sullo stato. Non vuol dire "lo stato resta
+     invariato" (typedhole.cpl 2): quella sarebbe una regola da verificare, non una scorciatoia
+
+   Realizzazione: solo nel compilatore. Il token >> (oggi "a >> b" non e' un'espressione
+   valida, nessun sorgente cambia significato; una riga in testiToken) e le regole della
+   testata e del begin; le azioni emettono A e B come se pre e post fossero scritti in testa al
+   corpo: il pre entra nella testa dopo STATE_PRE e i salvataggi di old, il post lo spostano in
+   fondo contrattiChiudi/beginChiudi come oggi. Le chiamate dentro A e B hanno il flag P
+   (inContratto). Niente pcode nuovi, niente cambio di versione del p-code, verify vede i soliti
+   PRE/POST. Da controllare con lemon: che >> non chiuda mai due < dei tipi (vincoli dei
+   generici U<ord>, conformita' <I>; i tipi annidati usano [] e dovrebbe essere libero).
+
+   Notazioni scartate:
+   - "->": diventa sinonimo di implies (change separata: un token, una riga in testiToken, una
+     regola con la precedenza di implies). Come freccia dei contratti sarebbe ambiguo:
+     "proc p() a -> b" e' pre a, post b o pre (a implies b)?
+   - "from A to B": problemi di grammatica (to nei quantificatori dentro A) e non piace
+   - "~>" (leads to di TLA+): scomodo sulla tastiera italiana, e in TLA+ e' temporale
+   - "=>": e' l'implicazione in quasi tutti i linguaggi di specifica, la stessa confusione
+   - "{A} {B}" (tripla di Hoare): le graffe sono i dizionari, e scomode sulla tastiera italiana
+   - "-->": -- apre un commento
+   - "becomes": va per gli stati, non per i contratti in generale
+   - "in A out B": out sarebbe una parola riservata nuova, e ricorda i parametri in/out
+   - "pre A post B" sulla riga: la piu' conservativa, ma perde l'idea del passaggio
+   - parte sinistra come nome di stato con la semantica del with (STATE_PRE, protezione): una
+     sinistra di stato e una destra libera erano asimmetriche, e dentro un with si ripeteva lo
+     stato con un'altra regola. Scartata a favore della forma generale
+
+   Fuori da questa proposta (cose separate, entrambe toccano il runtime):
+   - sospendere il controllo dei campi guardati dentro un blocco di transizione (oggi conta
+     l'ordine delle scritture, 5.4: prima status poi mode; in chiusura il contrario) e
+     controllare lo stato solo all'uscita. Serve un segno "in transizione" sull'istanza,
+     guardato da controllaGuardia (solo le scritture guardate pagano), e tolto anche su
+     un'eccezione (legato al frame in guardiaChiamata o con un ciclo() annidato come TRY).
+     Da decidere se vale solo per this
+   - la regola "una ridefinizione puo' solo restringere lo stato di arrivo": con B espressione
+     qualsiasi il compilatore non conosce lo stato di arrivo; si potrebbero riconoscere le
+     forme semplici (un nome di stato, un iif di nomi di stato), ma oggi nessun post si eredita
+     e farlo solo per >> sarebbe un'eccezione
    ------------------------------------------------------------------------------------------ */

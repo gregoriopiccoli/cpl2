@@ -71,8 +71,7 @@ lettere si scrivono in ordine fisso `N S P` (`CALL 3 NP`).
 ### D4. Il controllo a runtime: `pcodeCallPura` che avvolge la `CALL` di sempre
 `leggiOperandoCall` riconosce `P` (`CALL_PURA=8`). In `makePCode`, con `P`, si costruisce la
 `CALL` che si avrebbe senza `P` (ribalta, per nome o normale) e la si avvolge in `pcodeCallPura`
-(codice interno `P_CALL_PURA` 252, mai emesso, come `P_CALL_NAMED` 250: con `P_CALL` il percorso
-veloce di `run()` per `pcodejump[]` salterebbe il controllo; stampa `CALL <operando>`): `exec` guarda il chiamato in `stack[sp-n]` (prima
+(codice interno, stampa `CALL <operando>`): `exec` guarda il chiamato in `stack[sp-n]` (prima
 dello spread e del legame degli argomenti), chiede la virtuale `obj::chiamataPura()` (default
 `false`) e, se vera, esegue la `CALL` interna; altrimenti chiama `erroreNonPuro(obj*)`
 (`noinline`/`cold`) che lancia `<nome> is not pure`. Risposte di `chiamataPura`:

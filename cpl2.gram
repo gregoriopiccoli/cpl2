@@ -12,6 +12,12 @@ FATTO:
 %token_type {char*}
 %token_prefix TOK_
 
+// change freccia-contratti: dopo begin una stringa e' sempre l'etichetta. Senza precedenze lemon
+// vedrebbe un conflitto (etichetta o inizio della condizione A della freccia): con BEGIN piu' bassa
+// di STR_CONST vince lo shift. Non ci sono altri conflitti, quindi le altre tabelle non cambiano
+%nonassoc BEGIN.
+%nonassoc STR_CONST.
+
 %type par_list {int}
 %type array_list {int}
 %type dict_list {int}
@@ -62,14 +68,26 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl modif_funz(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl modif_funz(L) observer corpo_eol stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
-// fine della riga di firma: comincia il corpo (pre e post in testa, old salvati qui)
-corpo_eol ::= EOL.                                {corpoApri(sState);}
+// fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
+// freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
+firma_fine ::= .                                  {corpoApri(sState);}
+
+// --- la freccia dei contratti (change freccia-contratti) ---
+// "A >> B" alla fine della riga di firma o di begin: pre A piu' post B, con il testo della
+// condizione come messaggio. Anche "A >>" (solo il pre) e ">> B" (solo il post)
+freccia ::= .
+freccia ::= freccia_pre FRECCIA.
+freccia ::= freccia_pre freccia_dopo expr.        {frecciaPostChiudi(sState);}
+freccia ::= freccia_dopo expr.                    {frecciaPostChiudi(sState);}
+freccia_pre ::= freccia_pre_apri expr.            {frecciaPreChiudi(sState);}
+freccia_pre_apri ::= .                            {frecciaPreApri(sState);}
+freccia_dopo ::= FRECCIA.                         {frecciaPostApri(sState);}
 
 funcname ::= FUNC generic type ID(value).         {withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 procname ::= PROC generic ID(value).              {withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
@@ -302,8 +320,9 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 // cornice dei contratti propria: pre e post in testa (testaCorpo apre la testa dopo begin), post
 // spostati in fondo al blocco, old.x.<n> salvati all'inizio (beginChiudi).
 begin_stm ::= begin_apri stm_list END.                            {beginChiudi(sState);}
-begin_apri ::= BEGIN EOL.                                         {beginApri(sState,NULL);}
-begin_apri ::= BEGIN STR_CONST(value) EOL.                        {beginApri(sState,value);dispose(&value);}
+begin_apri ::= begin_testa freccia EOL.
+begin_testa ::= BEGIN.                                            {beginApri(sState,NULL);}
+begin_testa ::= BEGIN STR_CONST(value).                           {beginApri(sState,value);dispose(&value);}
 
 // --- for statement ---
 

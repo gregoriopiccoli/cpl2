@@ -1,0 +1,39 @@
+-- la freccia dei contratti (change freccia-contratti): i casi che un try non prende. Compile-only:
+-- i casi vanno provati a mano, uno alla volta, togliendo il commento (senza recupero dopo un errore
+-- di sintassi, i successivi darebbero errori in cascata).
+-- Gli errori a runtime che un try prende sono in fondo a freccia_contratti.cpl.
+
+var str s := "a"
+var int x := 0
+
+-- dopo begin la stringa e' sempre l'etichetta: una condizione che comincia con una stringa va tra
+-- parentesi
+-- begin "a" = s >> s = "a"
+-- end
+-- atteso: <riga>:11: syntax error: unexpected '=', expected an expression, '>>' or end of line
+
+-- >> fuori da una testata
+-- var bool b := 1 >> 2
+-- atteso: <riga>:17: syntax error: unexpected '>>', expected ',', 'local', '*', '<', '>', '-', ...
+
+-- old nella parte A (e' un pre)
+-- proc q(int x) old.x > 0 >> x > 0
+-- end
+-- atteso: <riga>:15: 'old' can only be used in a post condition
+
+-- la freccia va dopo i modificatori
+-- func int f(int n) n >= 0 >> result >= 0 pure
+-- end
+-- atteso: <riga>:41: syntax error: unexpected reserved word 'pure', expected '*', '-', '+', 'implies', 'or', 'and', ...
+
+-- niente freccia su una func abstract
+-- class C
+--   func int g(int n) n >= 0 >> result >= 0 abstract
+-- end
+-- atteso: <riga>:43: syntax error: unexpected reserved word 'abstract', expected '*', '-', '+', 'implies', 'or', 'and', ...
+
+-- un pre della freccia violato fuori da un try
+proc positivo(int n) n > 0 >>
+end
+positivo(-1)
+-- atteso su stderr: freccia_contratti_err:36: pre: n > 0  (exit 1)

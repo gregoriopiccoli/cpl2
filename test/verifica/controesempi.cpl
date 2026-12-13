@@ -12,6 +12,7 @@ import tipi
 import chiamate
 import contratti
 import blocchi
+import freccia_contratti
 
 proc prova(any f, any a ...)
   try
@@ -44,3 +45,5 @@ prova(contratti.scambia, -940718397555998724)
 -- blocchi begin
 prova(blocchi.ff, nil)
 prova(blocchi.g, 1)
+-- freccia dei contratti
+prova(freccia_contratti.preViolato)

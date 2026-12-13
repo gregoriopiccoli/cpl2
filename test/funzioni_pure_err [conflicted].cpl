@@ -1,0 +1,55 @@
+-- funzioni pure (change funzioni-pure): i casi che un try non prende. Compile-only: i casi
+-- vanno provati a mano, uno alla volta, togliendo il commento.
+-- Gli errori a runtime che un try prende sono in fondo a funzioni_pure.cpl.
+
+class A
+  func int v() pure
+    result := 1
+  end
+end
+
+-- una ridefinizione non pura di un metodo puro: fallisce alla definizione della classe
+-- class B(A)
+--   func int v()
+--     result := 2
+--   end
+-- end
+-- atteso su stderr: funzioni_pure_err:<riga dell'end>: class funzioni_pure_err.B: v redefines a pure method and must be pure  (exit 1)
+
+-- errori del compilatore (contati nel codice d'uscita):
+-- var int k := 3
+-- func int f(int n) pure
+--   result := n + k
+-- end
+-- proc p(int@ x) pure
+-- end
+-- proc q(int n) pure
+--   k := 1
+--   ? n
+--   var int z := thismodule.k
+--   r(@z)
+-- end
+-- func int h(int n) pure pure
+--   result := n + w
+-- end
+-- var int w := 1
+-- proc r(int@ a)
+-- end
+-- class C
+--   var int n
+--   proc azzera() pure
+--     n := 0
+--     this.n := 1
+--   end
+-- end
+-- atteso (righe e colonne contate dalla riga "var int k := 3" come riga 1), exit 10:
+--   3:17: 'k' is a module variable: a pure func cannot read it
+--   5:16: a pure proc cannot have reference parameters
+--   8:3: 'k' cannot be assigned in a pure func
+--   9:3: '?' cannot be used in a pure func
+--   10:16: thismodule cannot be used in a pure func
+--   11:6: '@z' cannot be passed in a pure func
+--   13:24: 'pure' is repeated
+--   22:5: 'n' cannot be assigned in a pure func
+--   23:10: 'n' cannot be assigned in a pure func
+--   14:17: 'w' is a module variable: a pure func cannot read it  (a fine sorgente: w e' dichiarata dopo)

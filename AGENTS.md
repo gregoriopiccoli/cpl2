@@ -1178,7 +1178,8 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
 `COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
 levels. The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
-pure (`<f> is not pure`, see "Pure functions"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
+B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
 
 **`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
 wherever one is (module, bodies, nested), with `pre`/`post` at its head and its own `old`. `begin`
@@ -1197,7 +1198,37 @@ are compiled at the head, before the block's `var`s exist, so `beginChiudi` rewr
 (`riscriviCoda`, shared with the comprehensions) with the hidden names of the vars declared
 directly in the block: `post k = 5` then `var int k := 5` sees the final `k`. Same runtime messages as
 function contracts; an exit by exception skips the posts. Programs without `begin` have the same
-p-code. Fixtures: `test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
+p-code. The head line takes the arrow too (`begin "label" A >> B`, see "Contract arrow"). Fixtures:
+`test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
+
+**Contract arrow** (change freccia-contratti): `A >> B` at the end of the signature line of a
+func/proc/method (after parameters, `<I>`, `local`/`pure`, `observer`) or of a `begin` line (after the
+label) is `pre A` plus `post B`; `A >>` is only the pre, `>> B` only the post. Meant for state
+transitions (`proc Close() Opened >> Closed`, `func bool Open(bool ok) >> iif(result, Opened,
+Closed)`; in a method inside a `with` a repeated state condition in `A` is just an extra pre after
+`STATE_PRE`), but `A` and `B` are any expressions. Compiler only: no new pcode, no p-code version
+bump, interpreter and `verify` unchanged (they see `PRE`/`POST`). `>>` is a token (`TOK_FRECCIA`,
+`'>>'` in `testiToken`; two `>` were never a valid expression), not an expression operator: `1 >> 2`
+is a syntax error, and so is the arrow before the modifiers or on an `abstract` func. Grammar:
+`firma_fine ::= .` (it calls `corpoApri`, replacing `corpo_eol`) is reduced **before** the arrow, so
+`A` lands in the contracts frame after `PURE`/`STATE_PRE` and the `old` saves; `begin_testa` does
+the same with `beginApri`. After `begin` a string is always the label: lemon's shift/reduce conflict
+(label or start of `A`) is resolved by the project's first precedence declarations (`%nonassoc
+BEGIN.` below `%nonassoc STR_CONST.`), so `A` starting with a string needs parentheses. Actions
+(`frecciaPreApri`/`frecciaPreChiudi`/`frecciaPostApri`/`frecciaPostChiudi` in `parser.c`) reuse
+`contrattoApri` (calls get `P`), `postApri`/`postChiudi` (the post's `LINE` is the arrow's line, from
+`frecciaRiga`) and emit the condition's source text as the message: `STR_CONST <text>` + `PRE 2` /
+`POST 2`, so the runtime error is `pre: n >= 0` / `post: iif(result, Opened, Closed)`. The text
+goes from the first token of the condition to `>>` (for `A`) or to the end of the last token
+before the end of line (for `B`: `scannerStatus::fine`, recorded in `parserState::ultimaFine` after
+`Parse`, so a trailing `--` comment is left out), trimmed; a condition spread over several lines
+has no message (`PRE 1`/`POST 1`, `pre failed`). `A` is checked before the body's `pre`s, `B` before
+the body's `post`s; `old` in `A` is `'old' can only be used in a post condition`. All fixtures
+compile to the same p-code as before. Not done: `->` as a synonym of `implies`, suspending guarded
+attribute checks inside a transition, a redefinition rule on the target state. Fixtures:
+`test/freccia_contratti.cpl`, `test/freccia_contratti_err.cpl`, `test/verifica/freccia_contratti.cpl`
+(its refuted `pre of f` is run by `controesempi.cpl`). Design notes: `stati.cpl` section 10. Spec:
+`openspec/specs/contract-arrow` (the change is archived as `2026-12-13-freccia-contratti`).
 
 **Quantifiers `all`/`exists`** (change quantificatori): boolean expressions over a collection or an
 int range, `all int v in a : p`, `all int v, int i in a : p` (value and key, like `for each v, k`),

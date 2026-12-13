@@ -1,0 +1,19 @@
+8
+9
+stampa 2
+7
+6
+ab
+false false
+true true
+true
+3
+5: pre: n >= 0
+22: pre: k > 0
+23: pre failed
+106: post: x = 0
+67: post: iif(result, Opened, Closed)
+57: Close: the instance is not in state freccia_contratti.F.Opened
+81: pre failed
+131: positivo is not pure
+139: pre: the condition is not a bool

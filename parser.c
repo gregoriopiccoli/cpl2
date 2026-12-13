@@ -226,6 +226,7 @@ typedef struct scannerStatus{
 	int tokenCode;
 	const char* base;    // inizio della riga vera: line si sposta dopo un commento /* */ chiuso nella riga
 	int inizio;          // byte d'inizio dell'ultimo token, contato da base
+	int fine;            // byte dopo l'ultimo token, contato da base (change freccia-contratti)
 	// questi valori devono essere gestiti al di fuori dell'inizializzazione della singola linea
 	int longComment;
 	int lineNo;
@@ -365,6 +366,12 @@ void tokenize(scannerStatus* s){
 			tokenCode=(nextch==':'?TOK_ASSIGN:(nextch=='>'?TOK_GE:TOK_LE));
 			i++;
 			//tokl=2;
+		} else if (nextch=='>' && line[i+1]=='>') {
+			// caso del token >> (change freccia-contratti: la freccia dei contratti nelle testate)
+			token[1]='>';
+			token[2]='\0';
+			i++;
+			tokenCode=TOK_FRECCIA;
 		} else if (nextch=='<' && line[i+1]=='>') {
 			// caso del token <>
 			token[1]='>';
@@ -454,6 +461,7 @@ void tokenize(scannerStatus* s){
 	}
 	//printf("%s %d\n",token,tokenCode);
 	s->i=i;
+	s->fine=(int)(line+i-s->base);     // il byte dopo il token (change freccia-contratti)
 	s->nextch=nextch;
 	strcpy(s->token,token);
 	s->tokenCode=tokenCode;
@@ -590,6 +598,11 @@ typedef struct parserState {
 	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
 	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
 	int contrRiga,contrColonna,contrByte; // l'ultimo PRE/POST, per la riga del post spostato
+	// change freccia-contratti: la posizione di >>, la fine dell'ultimo token passato (fuori i
+	// commenti) e l'inizio della condizione in corso, per il testo del messaggio
+	int frecciaRiga,frecciaByte;
+	int ultimaRiga,ultimaFine;
+	int condRiga,condByte;
 	int oldRiga,oldColonna,oldByte; // l'ultimo OLD: la diagnostica arriva alla riduzione
 	// la pila delle cornici dei contratti (change blocco-begin): il corpo di una func/proc/metodo e
 	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
@@ -640,6 +653,7 @@ typedef struct parserState {
 void initParserState(parserState* s){
 	s->withInizio=0;s->withRiga=0;
 	s->inContratto=0;s->funzProc=0;
+	s->frecciaRiga=s->frecciaByte=s->ultimaRiga=s->ultimaFine=s->condRiga=s->condByte=0;
 	s->pureRiga=s->pureColonna=s->pureByte=0;
 	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
 	s->tmRiga=s->tmColonna=s->tmByte=0;
@@ -2274,6 +2288,54 @@ void beginApri(parserState* s,const char* etichetta){
 	corniceApri(s,1);
 }
 
+// --- la freccia dei contratti (change freccia-contratti) ---
+// "A >> B" nella testata: A si compila come "pre A : testo", B come "post B : testo". Il testo e'
+// quello della riga tra l'inizio della condizione e la sua fine, senza spazi agli estremi; se la
+// condizione va su piu' righe non c'e' messaggio (PRE 1 / POST 1, "pre failed")
+
+void postApri(parserState* s);
+void postChiudi(parserState* s,int n);
+
+// emette il testo [a,b) della riga corrente come STR_CONST e ritorna 2, oppure 1 se non c'e'
+static int frecciaMessaggio(parserState* s,int riga,int a,int fineRiga,int b){
+	if (riga!=fineRiga || riga!=s->lineNo || a<0 || b<=a) return 1;
+	int n=(int)strlen(s->rigaTesto);
+	if (b>n) b=n;
+	while (a<b && (s->rigaTesto[a]==' ' || s->rigaTesto[a]=='\t')) a++;
+	while (b>a && (s->rigaTesto[b-1]==' ' || s->rigaTesto[b-1]=='\t')) b--;
+	if (b<=a) return 1;
+	char* t=malloc(b-a+1);
+	memcpy(t,s->rigaTesto+a,b-a);
+	t[b-a]='\0';
+	emit_s(P_STR_CONST,t);
+	free(t);
+	return 2;
+}
+// prima di A: il primo token di A e' quello che il parser sta per ricevere
+void frecciaPreApri(parserState* s){
+	contrattoApri(s);
+	s->condRiga=s->tokRiga;s->condByte=s->tokByte;
+}
+// dopo A: il token che il parser sta per ricevere e' >>
+void frecciaPreChiudi(parserState* s){
+	contrattoChiudi(s);
+	int n=frecciaMessaggio(s,s->condRiga,s->condByte,s->tokRiga,s->tokByte);
+	emit_i(P_PRE,n);
+}
+// dopo >>: il post comincia con la LINE della riga della freccia
+void frecciaPostApri(parserState* s){
+	contrattoApri(s);
+	s->contrRiga=s->frecciaRiga;
+	postApri(s);
+	s->condRiga=s->tokRiga;s->condByte=s->tokByte;
+}
+// fine della riga: B finisce con l'ultimo token passato
+void frecciaPostChiudi(parserState* s){
+	contrattoChiudi(s);
+	int n=frecciaMessaggio(s,s->condRiga,s->condByte,s->ultimaRiga,s->ultimaFine);
+	postChiudi(s,n);
+}
+
 // post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
 // un errore cita ancora la sua riga
 void postApri(parserState* s){
@@ -2651,7 +2713,7 @@ static const char* testiToken[]={
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
 	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
-	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
@@ -2894,6 +2956,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_OLD) {st->oldRiga=riga;st->oldColonna=colonna;st->oldByte=byte;}
 	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
 	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
+	if (codice==TOK_FRECCIA) {st->frecciaRiga=riga;st->frecciaByte=byte;}
 	testaCorpo(st,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
@@ -2903,6 +2966,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	st->prec2=st->prec1;
 	st->prec1=codice;
 	strcpy(st->precTesto,questo);
+	if (codice!=TOK_EOL && codice!=0) {st->ultimaRiga=riga;st->ultimaFine=s->fine;}   // dopo Parse: vale per il token dopo
 	if (codice==TOK_EOL) s->chiusaMale=0;   // la nota "closed by" vale fino alla fine dell'istruzione
 }
 
