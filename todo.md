@@ -9,13 +9,13 @@ DA FARE: (26)
     get/set che soddisfa un campo di un'interfaccia <a> (purelexical.cpl 1347)
 26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe
     stampano `<instance of m.C>`, quindi finiscono sotto la stessa chiave
-25. variabili definite in un blocco
 13. fare ridefinizione di variabili (cambio tipo)
-15. fare chiamata a metodi da classe da cui si eredita
-14. fare metodi che devono essere ridefiniti per doppia eredità
 
 FATTO:
 
+15. fare chiamata a metodi da classe da cui si eredita
+14. fare metodi che devono essere ridefiniti per doppia eredità
+25. variabili definite in un blocco
 9. fare try-catch e usarlo anche per il check degli errori
 22. fare i parametri per referenza
 23. Init delle classi

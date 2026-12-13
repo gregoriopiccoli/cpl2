@@ -2,24 +2,24 @@
 Dove possibile usare sempre referenze!
 
 DA FARE:
-  fare controlli sui metodi quando si fa derivazione, controllare se due basi mettono lo stesso metodo
-  chiamata di metodo della classe base
-  ridefinizione obbligatoria di metodi ereditati da due classi diverse
-  separare prg e interp, fare due oggetti GCed
-  check di tipo profondo nella is per proc/func
-  check di tipo in assegnazione ad array e dizionari  
   come fare ! nel tipo or?
   trovare il modo di fare test su errori di compilazione
   fare l'import di modulo del tipo a.b.c
   provare computed goto -- FATTO almeno in parte ed è più veloce! Ho dovuto anche cambiare la getIntValue dei pcode per evitare una chiamata virtuale
   GC parallelo?
-  provare a fare un GC super-semplice mark e sweep, magari è più veloce
-  fare referenza a tipo di base anche per le stringhe e i float
   Blocco dei parametri da fare una volta sola, FATTO ora però devo fare i blocchi di codice di inizializzazione FATTO e poi devo usarlo!
-  La print di una procedura/funzione dovrebbe descriverla completamente, ora lo fa per le proc/func cpl ma devo riuscire anche per quelle c++
-  Float e operazioni miste tra int e float
    
 FATTO:
+  check di tipo profondo nella is per proc/func
+  check di tipo in assegnazione ad array e dizionari  
+  separare prg e interp, fare due oggetti GCed
+  fare referenza a tipo di base anche per le stringhe e i float
+  provare a fare un GC super-semplice mark e sweep, magari è più veloce
+  La print di una procedura/funzione dovrebbe descriverla completamente, ora lo fa per le proc/func cpl ma devo riuscire anche per quelle c++
+  Float e operazioni miste tra int e float
+  fare controlli sui metodi quando si fa derivazione, controllare se due basi mettono lo stesso metodo
+  chiamata di metodo della classe base
+  ridefinizione obbligatoria di metodi ereditati da due classi diverse
   la print() di func/proc/class devono mettere il nome del modulo
   tipi definiti dall'utente
   operazioni negli array
