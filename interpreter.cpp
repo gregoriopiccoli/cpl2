@@ -209,7 +209,10 @@ pcode* makePCode(int c,const char* s){
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
-	case P_CALL:{int v=atoi(s);if (v>=CALL_CON_RIBALTA) return new pcodeCallRibalta(v);if (v>=CALL_CON_NOMI) return new pcodeCallNamed(v);return new pcodeCall(v);}
+	case P_CALL:{int n;unsigned f;leggiOperandoCall(s,n,f);  // un operando malformato lo scarta loadPcd
+	  if (f&CALL_RIBALTA) return new pcodeCallRibalta(n,f);
+	  if (f&CALL_NOMI) return new pcodeCallNamed(n,f);
+	  return new pcodeCall(n,f);}
 	case P_RIBALTA:return new pcodeRibalta();
 	case P_NAMEDPARM:return new pcodeNamedParm(s);
 	case P_PARM:return new pcodeParm(s);
@@ -1385,12 +1388,15 @@ int pcodeProgram::loadPcd(string fn){
   ifstream pcd(fn);
   if (pcd.good()) {
 	char line[2000];
-	string header="#cpl20.0.1";
+	string header="#cpl2" PCODE_VERSIONE;
 	release();                                            // i pcode di un caricamento precedente si distruggono, non si dimenticano
 	unsigned char code=0;
 	pcd.getline(line,2000);
 	if (header.compare(line)!=0){
-	  cerr << "not a compiled cpl2 file ..." <<endl;
+	  if (strncmp(line,"#cpl2",5)==0)                     // p-code cpl2 di un'altra versione (change formato-call)
+		cerr << fn << ": p-code version " << (line+5) << ", expected " PCODE_VERSIONE << endl;
+	  else
+		cerr << "not a compiled cpl2 file ..." <<endl;
 	  prg.push_back(new pcodePCodeEnd(0));
 	  return 0;
 	}
@@ -1401,6 +1407,7 @@ int pcodeProgram::loadPcd(string fn){
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
+      if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       pcode* p=makePCode(code,line+1);
       prg.push_back(p);
       // gestione delle label
@@ -1773,7 +1780,7 @@ static ankerl::unordered_dense::set<string> theJitVerificati;
 // degli esiti che impediscono il caricamento; false = non caricare
 static bool jitControlla(const string& path){
   if (!jitOpzione || !theJitVerificati.insert(path).second) return true;
-  switch (jitPrepara(path,theJitCompilatore)) {
+  switch (jitPrepara(path,theJitCompilatore,"#cpl2" PCODE_VERSIONE)) {
 	case jitEsito::pronto:
 	case jitEsito::compilato:
 	  return true;

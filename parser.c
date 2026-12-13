@@ -1716,6 +1716,27 @@ void emitIntConst(parserState* s,const char* v){
 	if (k==1) s->intMinFine=emit_pos();
 }
 
+// operando di CALL (change formato-call): "<n>" e, se servono, uno spazio e le lettere dei flag,
+// N = parametri per nome o referenze, S = ribaltamento x!. Nella grammatica par_expr/par_list
+// portano il numero degli elementi nei bit bassi e i flag in questi bit alti
+#define CALL_FLAG_NOMI     (1<<24)
+#define CALL_FLAG_RIBALTA  (1<<25)
+#define CALL_CONTEGGIO     ((1<<24)-1)
+
+// unisce due par_list/par_expr: i flag in OR, i conteggi sommati
+int unisciArgomenti(int a,int b){
+	return ((a|b)&~CALL_CONTEGGIO)+(a&CALL_CONTEGGIO)+(b&CALL_CONTEGGIO);
+}
+
+// CALL senza flag e' quella di sempre (emit_i); con i flag l'operando e' una stringa
+void emitCall(int v){
+	int n=v&CALL_CONTEGGIO;
+	if (!(v&~CALL_CONTEGGIO)) {emit_i(P_CALL,n);return;}
+	char op[32];
+	snprintf(op,sizeof op,"%d %s%s",n,(v&CALL_FLAG_NOMI)?"N":"",(v&CALL_FLAG_RIBALTA)?"S":"");
+	emit_s(P_CALL,op);
+}
+
 // fact ::= MINUS fact: se il fact e' il letterale in sospeso, si riscrive come il minimo
 // (INT_CONST -9223372036854775808, senza UMINUS); altrimenti UMINUS
 void emitMenoUnario(parserState* s){
@@ -2648,7 +2669,7 @@ int parse(FILE* f){
 	// parte mia
 	initpcodetxt();
 	emit_asm=0;
-	emit_ver("0.0.1");
+	emit_ver(PCODE_VERSIONE);
     char line[2000];
     // se il file e' vuoto la prima fgets fallisce: senza questo controllo line
     // resterebbe non inizializzata e verrebbe trattata come una stringa

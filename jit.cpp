@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #ifndef _WIN32
@@ -119,10 +120,21 @@ inline int jitCompilaPezzo(const std::filesystem::path& compilatore,const std::f
 #endif
 }
 
-// prepara un p-code: se il suo sorgente esiste ed e' strettamente piu' recente (o il p-code
-// manca) lo compila. Un p-code con un'estensione diversa da .pcd non ha sorgente. Non stampa
+// la prima riga del p-code e' l'intestazione attesa? (change formato-call) Un file che non si legge
+// non lo e'; lo '\r' finale si ignora
+inline bool jitIntestazioneUguale(const std::filesystem::path& pcd,const std::string& intestazione){
+  std::ifstream in(pcd,std::ios::binary);
+  std::string riga;
+  if (!in.good() || !std::getline(in,riga)) return false;
+  if (!riga.empty() && riga.back()=='\r') riga.pop_back();
+  return riga==intestazione;
+}
+
+// prepara un p-code: se il suo sorgente esiste ed e' strettamente piu' recente, o il p-code manca,
+// o ha un'intestazione diversa da quella attesa (un'altra versione del p-code; vuota = nessun
+// controllo), lo compila. Un p-code con un'estensione diversa da .pcd non ha sorgente. Non stampa
 // niente: l'esito dice al chiamante che cosa scrivere.
-inline jitEsito jitPrepara(const std::filesystem::path& pcd,const std::filesystem::path& compilatore){
+inline jitEsito jitPrepara(const std::filesystem::path& pcd,const std::filesystem::path& compilatore,const std::string& intestazione=""){
   if (pcd.extension()!=".pcd") return jitEsito::pronto;
   std::filesystem::path cpl=jitSorgente(pcd);
   std::error_code ec;
@@ -133,7 +145,8 @@ inline jitEsito jitPrepara(const std::filesystem::path& pcd,const std::filesyste
 	std::error_code e1,e2;
 	auto tCpl=std::filesystem::last_write_time(cpl,e1);
 	auto tPcd=std::filesystem::last_write_time(pcd,e2);
-	if (!e1 && !e2 && !(tCpl>tPcd)) return jitEsito::pronto;   // date uguali: non si ricompila
+	if (!e1 && !e2 && !(tCpl>tPcd)                             // date uguali: non si ricompila
+	    && (intestazione.empty() || jitIntestazioneUguale(pcd,intestazione))) return jitEsito::pronto;
   }
   if (!std::filesystem::is_regular_file(compilatore,ec)) return jitEsito::senzaCompilatore;
   return jitLancia(compilatore,cpl)==0?jitEsito::compilato:jitEsito::compilazioneFallita;

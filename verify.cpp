@@ -38,6 +38,7 @@ struct Ins {
   int code;
   string op;     // l'operando com'e' scritto nel .pcd
   long long n;   // l'operando come intero (0 se non lo e')
+  bool callConFlag=false; // CALL con N o S nell'operando "<n> NS" (change formato-call); V non conta
 };
 
 static vector<Ins> prg;
@@ -320,7 +321,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
       push=1; return true;
     case P_ARRAY: case P_TUPLE: case P_TUPLE_TYPE: case P_OR_TYPE: pop=(int)n; push=1; return true;
     case P_DICT: pop=(int)(2*n); push=1; return true;
-    case P_CALL: pop=(int)(n%1000000)+1; push=1; return true;
+    case P_CALL: pop=(int)n+1; push=1; return true;
     case P_FUNC_TYPE: pop=(int)n+1; push=1; return true;
     case P_PROC_TYPE: pop=(int)n; push=1; return true;
     case P_VAR_STORE: case P_BLOCK_VAR_STORE: pop=2; push=1; return true;
@@ -759,13 +760,13 @@ struct Esec {
 
   void chiamata(int k,int qui){
     long long n=prg[qui].n;
-    int narg=(int)(n%1000000);
+    int narg=(int)n;
     if ((int)st.pila.size()<narg+1) interrompi("stack");
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
     auto f=funcModulo.find(callee.func);
-    if (n<1000000 && !callee.func.empty() && f!=funcModulo.end() && profondita<3) {
+    if (!prg[qui].callConFlag && !callee.func.empty() && f!=funcModulo.end() && profondita<3) {
       Unita& g=unita[f->second];
       bool risolvibile=g.ok && narg<=(int)g.parms.size();
       for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
@@ -1478,8 +1479,11 @@ int main(int argc,char** argv){
   ifstream in(fn,ios::binary);
   if (!in.good()) { fprintf(stderr,"verify: cannot open p-code file: %s\n",fn.c_str()); return 2; }
   string line;
-  if (!getline(in,line) || line!="#cpl20.0.1") {
-    fprintf(stderr,"verify: %s is not cpl2 p-code\n",fn.c_str());
+  if (!getline(in,line) || line!="#cpl2" PCODE_VERSIONE) {
+    if (line.compare(0,5,"#cpl2")==0)                  // p-code cpl2 di un'altra versione (change formato-call)
+      fprintf(stderr,"verify: %s: p-code version %s, expected " PCODE_VERSIONE "\n",fn.c_str(),line.c_str()+5);
+    else
+      fprintf(stderr,"verify: %s is not cpl2 p-code\n",fn.c_str());
     return 2;
   }
   bool finito=false;
@@ -1489,6 +1493,7 @@ int main(int argc,char** argv){
     x.code=(unsigned char)line[0]-31;
     x.op=line.substr(1);
     x.n=atoll(x.op.c_str());
+    if (x.code==P_CALL) x.callConFlag=x.op.find_first_of("NS")!=string::npos;
     if (x.code<0 || x.code>MAX_PCODE) { fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2; }
     prg.push_back(x);
     if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;

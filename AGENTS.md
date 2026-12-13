@@ -102,8 +102,15 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
   comprehension uses it). Anything that writes to `emit_out` directly would land out of order.
-- `.pcd` header must be exactly `#cpl20.0.1` — hardcoded in `parse()` (`parser.c`) and again in
-  `pcodeProgram::loadPcd` (`interpreter.cpp`). Bump both together.
+- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.2` (change formato-call). The version
+  is one macro, `PCODE_VERSIONE` in `pcodes.h`, used by `parse()` (`emit_ver`), `loadPcd`, `verify`
+  and `--jit`: change it there only. A first line starting with `#cpl2` but naming another version
+  is `<file>: p-code version 0.0.1, expected 0.0.2` (interpreter: exit 1, `import failed` for a
+  module; `verify`: `verify: <file>: ...`, exit 2); any other first line keeps `not a compiled cpl2
+  file ...` / `is not cpl2 p-code`. **Rule from 0.0.2 on: whoever changes the p-code format bumps
+  `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** (e.g. a table of
+  accepted versions in `loadPcd`, translating changed pcodes at load time). The only exception was
+  0.0.1 -> 0.0.2, done while cpl2 was unpublished: 0.0.1 p-code is rejected (`--jit` recompiles it).
 - File format: one p-code per line, first char = `pcode + 31`, rest of line = operand (int or
   string). Note `P_PLUS` (1) encodes as a leading space.
 - Last line must be `PCODEEND 0`, otherwise `loadPcd` prints `<file> has errors!` and runs nothing.
@@ -232,7 +239,10 @@ runs in another thread and always cleans up and exits with 130. Names from earli
 (`CLASSUSE`) the module names of its own piece. Tested by `repl_test.sh`.
 
 **`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
-(equal dates: no compilation) or whose `.pcd` is missing — the main program and every module an
+(equal dates: no compilation), whose `.pcd` is missing or whose first line is not the current
+header (another p-code version: `jitPrepara` gets the expected header and reads the line only when
+the dates would not recompile; without a `.cpl` nothing is compiled and the load reports the
+version) — the main program and every module an
 `import` loads from a file (native modules such as `time` are never looked up). The main program
 may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another extension is used
 verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
@@ -524,9 +534,16 @@ Debug switches in `interpreter.cpp`:
   chain (closures, `with`) must set `frameDiMetodo` or an equivalent flag.** Neither pcode is
   in `pcodejump[]`: measured, no gain on `fib(32)` (its cost is the call, not the lookup).
 - **Named parameters** (`p(1, b:=2)`, `p(b:=2, 1)`): the compiler emits `NAMEDPARM b` before
-  the value and `CALL 1000000+n`, n = stack items (values and names; the grammar adds the
-  1000000 flag once). `NAMEDPARM` pushes a `nomeParmObj` marker built once at load time.
-  **Positional calls must not pay for this**: `makePCode` turns a flagged `CALL` into a
+  the value and `CALL <n> N`, n = stack items (values and names). **The `CALL` operand** (change
+  formato-call) is `<n>` plus, when needed, a space and flag letters in any order, each at most
+  once: `N` names or references, `S` spread, `V` verified call (reserved for `verify`, never
+  emitted, runs as the same `CALL` without `V`). In the grammar `par_expr`/`par_list` carry the
+  count in the low bits and `CALL_FLAG_NOMI`/`CALL_FLAG_RIBALTA` (`parser.c`) in high bits
+  (`unisciArgomenti`), and `emitCall` writes the string; a call without flags is the plain
+  `CALL <n>` of before. `leggiOperandoCall` (`pcodeinterp.h`) parses it once at load time, both
+  for `makePCode` and for `loadPcd`, which marks a malformed operand (`CALL 2 X`, `CALL N`, `CALL 1
+  NN`) as `<file> has errors!`. `NAMEDPARM` pushes a `nomeParmObj` marker built once at load time.
+  **Positional calls must not pay for this**: `makePCode` turns a `CALL` with `N` into a
   `pcodeCallNamed` (internal code `P_CALL_NAMED` 250, never emitted, not in `pcodejump[]`,
   prints as `CALL <operand>`), which calls the non-virtual `procObj::callPerNome`; `call` and
   `callPerNome` share `chiama<bool>` (branch resolved at compile time) and the matching is in
@@ -540,11 +557,10 @@ Debug switches in `interpreter.cpp`:
 - **Spread `x!`** (change ribaltamento): as a call argument, on any expression (`par_expr ::=
   lexpr NOT`, no lemon conflict), an array or tuple becomes its elements as positional
   arguments, a dict one `key := value` named argument per entry; any number per call, mixed
-  with plain, named and `@v` arguments; anything else (`nil` too) is `spread: <v> is not an array, a tuple or a dict`. The `CALL` operand is now `flags*1000000 + items`, flags as
-  bits (1 = named/references, 2 = spread; `par_list` ORs them, so calls without `!` emit the
-  very same p-code — checked with `cmp` on every fixture). `RIBALTA` (137, `MAX_PCODE` 137, no
+  with plain, named and `@v` arguments; anything else (`nil` too) is `spread: <v> is not an array, a tuple or a dict`. The call gets the `S` flag (`CALL <n> S`, with
+  names too `CALL <n> NS`; calls without `!` emit the very same p-code). `RIBALTA` (137, `MAX_PCODE` 137, no
   operand, not in `pcodejump[]`) wraps the top value in a `ribaltaObj`; `makePCode` turns a
-  `CALL` >= 2000000 into `pcodeCallRibalta` (internal code `P_CALL_RIBALTA` 251, prints as
+  `CALL` with `S` into `pcodeCallRibalta` (internal code `P_CALL_RIBALTA` 251, prints as
   `CALL <operand>`), whose out-of-line `exec` copies the arguments to the top of the stack
   expanding the markers (originals stay below while new `nomeParmObj`s are allocated, so the
   GC sees them), moves the block down and calls `callPerNome(n')` if a name or a `refObj` is
@@ -1142,7 +1158,7 @@ Reference parameters run: `proc p(int@ x)` and `p(@v)` (also `p(x:=@v)`); every 
 `x` in the body reads/writes the caller's `v` at once (a real reference, not copy-in/out). `@name`
 is allowed **only as a call argument** (`par_expr ::= AT ID`, `ref ::= AT ID` is gone, so `@v :=
 1` / `var any r := @v` are syntax errors) and gives the call the **named-parameters flag** (`CALL
-1000000+n`), so every call with a reference goes through `callPerNome` and positional calls never
+<n> N`), so every call with a reference goes through `callPerNome` and positional calls never
 check for references. `LOADREF name` (`pcodeLoadRef`) walks the context chain like a read (frame,
 then the instance's fields in a method via `istanzaThis()`, materializing the field, then the
 `superlevel`s) and pushes a `refObj{contextObj* ctx; int pos}`; a slot already holding a `refObj`
@@ -1805,7 +1821,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil). `try`: the body
   runs on the current state; catches and the code after `finally` start from the entry state with
   everything the `try` writes made arbitrary.
-- **Calls**: `CALL n` (no flags) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
+- **Calls**: `CALL n` (no `N`/`S` flag; `V` does not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
   (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
   obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
   `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,

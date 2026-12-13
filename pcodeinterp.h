@@ -444,15 +444,49 @@ public:
   virtual void exec(interp& interpreter) const override {}; // il pcode Label in esecuzione è una NOP
 };
 
+// operando di CALL (change formato-call): "<n>" elementi sulla pila dopo il chiamato e, se
+// servono, uno spazio e le lettere dei flag, in qualunque ordine e al piu' una volta ciascuna:
+// N = parametri per nome o referenze, S = ribaltamento x!, V = chiamata verificata (prevista dal
+// formato, per ora eseguita come la stessa CALL senza V). Si legge una volta, al caricamento
+const unsigned CALL_NOMI=1, CALL_RIBALTA=2, CALL_VERIFICATA=4;
+inline bool leggiOperandoCall(const char* s,int& n,unsigned& flag){
+  n=0;flag=0;
+  if (*s<'0' || *s>'9') return false;
+  long long v=0;
+  while (*s>='0' && *s<='9') {v=v*10+(*s++-'0');if (v>INT_MAX) return false;}
+  n=(int)v;
+  if (*s=='\0') return true;
+  if (*s++!=' ' || *s=='\0') return false;
+  for (;*s;s++) {
+    unsigned f=*s=='N'?CALL_NOMI:*s=='S'?CALL_RIBALTA:*s=='V'?CALL_VERIFICATA:0;
+    if (!f || (flag&f)) return false;
+    flag|=f;
+  }
+  return true;
+}
+// l'operando come si scrive nel file, per la traccia e gli errori
+inline string operandoCall(int n,unsigned flag){
+  string r=to_string(n);
+  if (flag) {
+    r+=' ';
+    if (flag&CALL_NOMI) r+='N';
+    if (flag&CALL_RIBALTA) r+='S';
+    if (flag&CALL_VERIFICATA) r+='V';
+  }
+  return r;
+}
+
+// value e' il numero di elementi sulla pila dopo il chiamato; flag serve solo alla stampa
 class pcodeCall: public ipcode {
+  unsigned flag;
 public:
-  explicit pcodeCall(int v):ipcode(v){code=P_CALL;}
+  explicit pcodeCall(int v,unsigned f=0):ipcode(v),flag{f}{code=P_CALL;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+operandoCall(value,flag);}
   virtual void exec(interp& interpreter) const override;
 };
 
-// parametri per nome: CALL con operando >= CALL_CON_NOMI ha sullo stack, dopo il chiamato,
-// operando-CALL_CON_NOMI elementi tra valori e marcatori del nome (NAMEDPARM)
-const int CALL_CON_NOMI=1000000;
+// parametri per nome (flag N): sullo stack, dopo il chiamato, n elementi tra valori e marcatori
+// del nome (NAMEDPARM)
 // codice interno, mai emesso dal compilatore e fuori da pcodejump[]: la CALL con parametri per
 // nome si riconosce al caricamento, cosi' pcodeCall e il percorso veloce non hanno controlli in piu'
 #define P_CALL_NAMED 250
@@ -466,26 +500,27 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
-// CALL con parametri per nome: value e' l'operando letto dal file (stampato come CALL), n gli
-// elementi sullo stack dopo il chiamato
+// CALL con parametri per nome: n (e value) gli elementi sullo stack dopo il chiamato, flag per la
+// stampa come CALL
 class pcodeCallNamed: public ipcode {
   int n;
+  unsigned flag;
 public:
-  explicit pcodeCallNamed(int v):ipcode(v),n{v-CALL_CON_NOMI}{code=P_CALL_NAMED;}
-  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+to_string(value);}
+  explicit pcodeCallNamed(int v,unsigned f):ipcode(v),n{v},flag{f}{code=P_CALL_NAMED;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+operandoCall(n,flag);}
   virtual void exec(interp& interpreter) const override;
 };
 
-// ribaltamento (change ribaltamento): CALL con operando >= CALL_CON_RIBALTA ha fra gli argomenti
+// ribaltamento (change ribaltamento): CALL con il flag S ha fra gli argomenti
 // almeno un marcatore di RIBALTA, espanso prima della chiamata. Codice interno come P_CALL_NAMED:
 // le chiamate senza x! non cambiano classe
-const int CALL_CON_RIBALTA=2000000;
 #define P_CALL_RIBALTA 251
 class pcodeCallRibalta: public ipcode {
   int n;
+  unsigned flag;
 public:
-  explicit pcodeCallRibalta(int v):ipcode(v),n{v%CALL_CON_NOMI}{code=P_CALL_RIBALTA;}
-  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+to_string(value);}
+  explicit pcodeCallRibalta(int v,unsigned f):ipcode(v),n{v},flag{f}{code=P_CALL_RIBALTA;}
+  virtual string print() const override {return string(pcodetxt[P_CALL])+" "+operandoCall(n,flag);}
   virtual void exec(interp& interpreter) const override;
 };
 

@@ -173,4 +173,9 @@
 #define P_GENERIC_FUNC 148 // func/proc generica del modulo (operando: "T:k U:j", k vincoli in pila): dichiara il template
 #define MAX_PCODE    148  // ultimo codice usato da un pcode
 
+// versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
+// Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni
+// precedenti (change formato-call, vedi AGENTS.md)
+#define PCODE_VERSIONE "0.0.2"
+
 // --- unused: 

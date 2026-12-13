@@ -610,24 +610,25 @@ kwt ::= QUESTIONMARK.                             {emit(P_ANY_TYPE);}
 kwt ::= ARRAY LSQ type RSQ.                       {emit(P_ARRAY_TYPE);}
 kwt ::= DICT LSQ type RSQ.                        {emit(P_DICT_TYPE);}
 kwt ::= TUPLE LSQ type_list(N) RSQ.               {emit_i(P_TUPLE_TYPE,N);}
-ref ::= ref LPAR par_list(N) RPAR.                {emit_i(P_CALL,N);}
+ref ::= ref LPAR par_list(N) RPAR.                {emitCall(N);}
 
 %type par_expr {int}
 
 par_list(N) ::= .                                 {N=0;}
 par_list(N) ::= par_expr(P).                      {N=P;}
-// l'operando di CALL e' flag*1000000 + numero di elementi sulla pila; i flag sono bit: 1 = parametri
-// per nome o referenze (percorso callPerNome), 2 = ribaltamento x! (espanso dalla CALL a runtime)
-par_list(N) ::= par_list(P) COMMA par_expr(Q).    {N=((P/1000000)|(Q/1000000))*1000000+P%1000000+Q%1000000;}
-par_expr(N) ::= par_expr_named lexpr.             {N=1000002;}                      
+// numero di elementi sulla pila nei bit bassi, flag nei bit alti (CALL_FLAG_NOMI: parametri per nome
+// o referenze, percorso callPerNome; CALL_FLAG_RIBALTA: x!, espanso dalla CALL a runtime); emitCall
+// li scrive come "CALL <n> NS" (change formato-call)
+par_list(N) ::= par_list(P) COMMA par_expr(Q).    {N=unisciArgomenti(P,Q);}
+par_expr(N) ::= par_expr_named lexpr.             {N=CALL_FLAG_NOMI|2;}                      
 par_expr_named ::= ID(value) ASSIGN.              {emit_s(P_NAMEDPARM,value);dispose(&value);}       
 par_expr(N) ::= lexpr.                            {N=1;}
 // x!: un array o una tupla diventano argomenti posizionali, un dict argomenti per nome (a runtime)
-par_expr(N) ::= lexpr NOT.                        {emit(P_RIBALTA);N=3000001;}
+par_expr(N) ::= lexpr NOT.                        {emit(P_RIBALTA);N=CALL_FLAG_RIBALTA|1;}
 // @nome solo come argomento: la chiamata prende il flag dei parametri per nome, cosi' passa da
 // callPerNome e il percorso posizionale non controlla le referenze
-par_expr(N) ::= AT ID(value).                     {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000001;}
-par_expr(N) ::= par_expr_named AT ID(value).      {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=1000002;}
+par_expr(N) ::= AT ID(value).                     {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=CALL_FLAG_NOMI|1;}
+par_expr(N) ::= par_expr_named AT ID(value).      {controllaAssegnabileId(sState,value,1);emit_s(P_LOADREF,nomeRisolto(sState,value));dispose(&value);N=CALL_FLAG_NOMI|2;}
 
 // --- costanti ARRAY, DIZIONARI e TUPLE
 

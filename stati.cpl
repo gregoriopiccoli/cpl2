@@ -434,6 +434,7 @@ end
    Con gli enum la disgiunzione si dimostra facilmente, con predicati generici no.
    Proposta: lo stesso nome in piu' guardie e' ammesso solo se le guardie sono disgiunte
    (dimostrato da verify, altrimenti controllato alla chiamata).
+   -> DECISO (2026-12-13): vietato, niente dispatch per stato. Vedi 5.8.
 
    5.7 dettagli
    - mode=FMode.R or mode=FMode.RW si ripete e mescola stato e permessi: due stati con nome
@@ -444,6 +445,69 @@ end
      potrebbe restringere ("if not f.eof()" rende read lecito): servirebbe uno stato AtEnd
      o un post su eof (post result = (status = AtEnd))
    - "; end" su una riga: compila, ma solo come segnaposto
+
+   5.8 cosa fa un with in una classe (decisioni del 2026-12-13)
+   Ogni with con nome in una classe fa due cose:
+   a) stabilisce un SOTTOTIPO, File.Opened (5.5.a), che dipende dai valori dei campi e non
+      dalla classe dell'oggetto: l'oggetto resta un File ed entra in File.Opened o ne esce
+      quando cambiano i campi letti dal predicato. (f is File.Opened) va rivalutato ogni
+      volta: un si' di prima non vale dopo una chiamata che cambia lo stato (da qui 8.h).
+      Il getter f.Opened e' la stessa domanda letta sull'istanza, non una terza funzione.
+   b) fissa un PRE IMPLICITO per ogni metodo del blocco: il predicato del with.
+   Regole decise:
+   - il pre implicito vale all'ingresso, non per tutto il corpo: dentro il corpo il
+     predicato puo' diventare falso, ed e' cosi' che avvengono le transizioni (close sta in
+     Opened e assegna status := Closed). E' un pre, non un invariante del blocco
+   - nei with annidati i predicati si sommano: il pre di read() e' la congiunzione di tutti
+     i with che lo contengono, status=Opened and (mode=R or mode=RW)
+   - vale anche per le chiamate dall'interno: read() chiamato col nome nudo da un altro
+     metodo della classe rispetta la stessa condizione (altrimenti un metodo di Closed
+     aggirerebbe la guardia)
+   - un metodo fuori da ogni with non ha pre impliciti; i pre ESPLICITI, scritti dal
+     programmatore, valgono come oggi, dentro e fuori dai with
+   - un metodo dentro un with ha il pre implicito dello stato PIU' i suoi pre espliciti; lo
+     stato si controlla per primo, cosi' i pre espliciti possono contare su di esso (in
+     write, un pre s.Len < limite sotto Writable sa gia' che il file e' aperto in scrittura)
+   - due metodi con lo stesso nome in with diversi: vietato, niente dispatch per stato.
+     Viene da se': i with non aprono uno spazio di nomi, metodi e campi stanno tutti nel
+     layout della classe, quindi e' gia' "read: name already in context" (il compilatore
+     puo' anticiparlo, lo scope della classe registra i membri). Vale anche per i nomi
+     degli stati, che sono membri come gli altri
+   Un metodo fuori dai with con "pre Opened" scritto a mano e' quasi equivalente a
+   metterlo nel blocco Opened, con tre differenze: il messaggio e' "pre failed" invece di
+   "tell: f is not File.Opened"; il pre esplicito non conta come stato per la regola delle
+   ridefinizioni (sotto, punto 1); solo dentro il blocco il metodo vede i campi del with.
+   Il with resta il modo naturale per legare un metodo a uno stato, il pre esplicito quello
+   per tutto il resto.
+
+   Proposte (da confermare):
+   1. ridefinizione nelle derivate (Liskov, come i vincoli dei metodi generici: "uguali o
+      piu' larghi"): il pre di una ridefinizione puo' solo allargarsi. La derivata puo'
+      mettere read() fuori da ogni with o in un with piu' largo, non in uno piu' stretto.
+      A ENDCLASS si controlla solo per identita' o inclusione dei nomi di stato; per
+      predicati arbitrari e per i pre espliciti serve verify (oggi l'ereditarieta' dei
+      contratti non c'e': AGENTS.md "contracts of interfaces and their inheritance")
+   2. il predicato e' puro: si valuta a ogni chiamata protetta, a ogni is e a ogni getter;
+      con effetti collaterali il risultato dipenderebbe da quante volte lo si controlla.
+      Solo letture di campi, costanti e operatori, niente chiamate; controllabile dal
+      compilatore come this nei predicati dei tipi with
+   3. metodi speciali: Init non puo' stare in un with (l'oggetto non esiste ancora);
+      Slice/Storeslice e get_X/set_X dentro un with sono naturali (f.X protetto dallo
+      stato), oppure si vietano tutti per semplicita', come "Init cannot be generic"
+   4. il pre si controlla alla CHIAMATA, non quando si prende il metodo: var any m :=
+      f.read, poi f.close(), poi m() fallisce. Il controllo va nella chiamata del metodo
+      legato, e vale per inherited.read() e per la chiamata qualificata A.read(). I metodi
+      fuori dai with non pagano nulla: un flag nel procObj testato solo sul ramo dei metodi
+      protetti, da misurare con callgrind
+   5. messaggio: "read: f is not File.Readable", sulla riga della chiamata come gli errori
+      di binding dei parametri; con i nomi obbligatori (5.5.a) e' sempre esprimibile
+   6. una derivata puo' dichiarare nuovi with sui propri campi; resta aperto se possa
+      annidarne uno dentro uno stato della base (un sotto-stato di Opened senza riscrivere
+      Opened): oggi non c'e' sintassi, si puo' rimandare
+   7. verify: ogni chiamata a un metodo protetto e' un obbligo "state of f" (il predicato
+      sul ricevitore); con enum e confronti il dominio e' finito e si dimostra, ed e' il
+      modo per spegnere a runtime i controlli dimostrati (sezione 0)
+   Resta aperto 5.4/8.d: se anche l'accesso a un CAMPO del blocco (mode) abbia il pre.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -538,7 +602,7 @@ end
    8.c protezione dei campi di stato: DECISO e IMPLEMENTATO, local (niente LOADX/STOREX,
        this compreso; vale anche per i moduli e per from ... import) (5.3)
    8.d campi dentro una guardia: leggibili fuori stato? inizializzati quando? (5.4)
-   8.e metodi omonimi in guardie diverse: dispatch per stato o errore? (5.6)
+   8.e metodi omonimi in guardie diverse: DECISO, errore (name already in context) (5.6, 5.8)
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
        dal post/freccia) o transizione implicita all'uscita del metodo? Con i predicati sui
        campi la prima e' naturale: la freccia diventa solo un contratto
@@ -547,4 +611,9 @@ end
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
    8.i with senza nome: nome sempre obbligatorio (consigliato) o ammesso per un with che
        contiene with con nome, con la copertura come obbligo di verify? (5.5.a)
+   8.j pre delle ridefinizioni: solo piu' larghi (Liskov)? controllo per nomi di stato a
+       ENDCLASS, il resto a verify (5.8, proposta 1)
+   8.k predicato di un with puro (niente chiamate)? metodi speciali e accessori in un with?
+       (5.8, proposte 2 e 3)
+   8.l sotto-stati dichiarati in una derivata dentro uno stato della base? (5.8, proposta 6)
    ------------------------------------------------------------------------------------------ */
