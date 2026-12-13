@@ -111,7 +111,7 @@ risultato di ogni chiamata SHALL restare quelli di prima del cambio.
 ### Requirement: Un operando di CALL malformato è un p-code con errori
 
 Un operando di `CALL` che non inizia con un intero non negativo, che ha una lettera diversa da
-`N`, `S`, `V`, una lettera ripetuta o altro testo dopo le lettere SHALL rendere il file un p-code
+`N`, `S`, `V`, `P`, una lettera ripetuta o altro testo dopo le lettere SHALL rendere il file un p-code
 con errori: l'interprete SHALL scrivere `<file> has errors!` e non eseguire nulla, come per un
 `INT_CONST` fuori dall'intervallo.
 

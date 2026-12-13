@@ -1,0 +1,18 @@
+-- verify e la freccia dei contratti (change freccia-contratti): "A >> B" nella testata e' un pre e
+-- un post con il testo come messaggio (PRE 2 / POST 2): verify li tratta come quelli scritti nel
+-- corpo
+func int! f(int! n) pure n >= 0 >> result = n
+  result := n
+end
+func int! g(int! n) pure n >= 1 >> result >= 0
+  result := f(n - 1)
+end
+proc preViolato()
+  var int w := f(-1)
+end
+var int y := f(2)
+assert f(3) = 3
+assert g(1) >= 0
+begin y >= 0 >> y = 3
+  y := y + 1
+end
