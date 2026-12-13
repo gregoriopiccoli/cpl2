@@ -1,0 +1,25 @@
+-- funzioni astratte (change funzioni-astratte): ABSTRACT chiude la funzione come ENDFUNC/ENDPROC,
+-- quindi l'astratta e' un'unita' vuota e non inghiotte le funzioni che la seguono
+func int f(int i) abstract
+proc p() abstract
+
+func int g(int n)
+  pre n >= 0
+  post result > n
+  result := n + 1
+end
+
+class forma
+  func int lati() abstract
+  func int doppio(int k)
+    pre k < 1000
+    result := 2 * k
+  end
+end
+
+func [T] T scegli(T x) abstract
+
+proc usa()
+  var int a := g(3)
+  assert a > 3
+end

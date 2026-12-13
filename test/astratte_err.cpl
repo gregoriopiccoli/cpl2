@@ -1,0 +1,23 @@
+-- funzioni astratte: i casi che un try non puo' prendere (da verificare a mano)
+
+-- una ridefinizione non pura di un metodo pure abstract: errore a ENDCLASS, non catturabile
+-- (una dichiarazione di classe non sta in un try). Atteso su stderr, exit 1:
+--   astratte_err:13: class astratte_err.cattiva: m redefines a pure method and must be pure
+class base
+  func int m(int n) pure abstract
+end
+class cattiva(base)
+  func int m(int n)
+    result := n
+  end
+end
+
+-- errori di compilazione (in commento):
+--   proc s(int@ x) pure abstract
+--   atteso: <riga>:<col>: a pure proc cannot have reference parameters
+
+-- chiamata non catturata di un'astratta. Atteso su stderr, exit 1 (non arriva qui: si ferma prima
+-- alla classe cattiva; per provarlo togliere le righe sopra):
+--   astratte_err:<riga>: abstract function called
+proc p() abstract
+p()

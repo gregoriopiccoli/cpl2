@@ -1220,7 +1220,7 @@ static int fineCorrispondente(int k){
   for (int j=k+1;j<(int)prg.size();j++) {
     int d=prg[j].code;
     if ((apre==-1 && (d==P_FUNC || d==P_PROC)) || d==apre) prof++;
-    else if (d==chiude1 || d==chiude2) { if (prof==0) return j; prof--; }
+    else if (d==chiude1 || d==chiude2 || (apre==-1 && d==P_ABSTRACT)) { if (prof==0) return j; prof--; }   // ABSTRACT chiude una func/proc astratta
   }
   return (int)prg.size()-1;
 }
@@ -1279,7 +1279,7 @@ static void dividiInUnita(){
     u.fine=fineDi[k];
     if (u.func) {
       int s=k-1;
-      while (s>=0 && prg[s].code!=P_LINE && prg[s].code!=P_ENDFUNC && prg[s].code!=P_ENDPROC &&
+      while (s>=0 && prg[s].code!=P_LINE && prg[s].code!=P_ENDFUNC && prg[s].code!=P_ENDPROC && prg[s].code!=P_ABSTRACT &&
              prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
       vector<Ty> p;
       if (valutaTipi(s+1,k,p) && !p.empty()) u.ris=p.back();

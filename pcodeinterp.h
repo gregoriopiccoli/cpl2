@@ -548,6 +548,14 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// ABSTRACT: chiude una func/proc astratta al posto di ENDFUNC/ENDPROC (makeProcOrFunc lo salta come
+// loro); eseguito, cioe' quando la funzione viene chiamata, e' l'errore "abstract function called"
+class pcodeAbstract: public pcode {
+public:
+  pcodeAbstract(){code=P_ABSTRACT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 // RIBALTA: il valore in cima diventa il marcatore che la CALL espande
 class pcodeRibalta: public pcode {
 public:

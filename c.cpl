@@ -50,5 +50,15 @@ if true
   var int bbb:=100
   ? bbb
 end
-? bbb
+--? bbb -- ora funziona!
   
+func int f(int a, int b) pure
+  result:=a+b+g()
+end
+
+func int g() pure
+  result:=100
+end
+  
+? f(1,2)
+

@@ -1,0 +1,128 @@
+-- funzioni astratte (change funzioni-astratte): func/proc ... abstract non ha corpo; la
+-- dichiarazione funziona come le altre, chiamarla e' l'errore "abstract function called" sulla
+-- riga della dichiarazione. Il pcode ABSTRACT chiude la funzione al posto di ENDFUNC/ENDPROC
+
+func int f(int i) abstract
+proc p() abstract
+
+-- una funzione dichiarata dopo un'astratta non ne resta influenzata
+func int g(int i)
+  result := i + 1
+end
+
+-- metodo astratto ridefinito nella derivata
+class forma
+  func float area() abstract
+  func str nome()
+    result := "forma"
+  end
+  func float doppia()
+    result := 2.0 * area()
+  end
+end
+
+class quadrato(forma)
+  var float lato := 2.0
+  func float area()
+    result := lato * lato
+  end
+  func str nome()
+    result := "quadrato"
+  end
+end
+
+-- generica astratta, al modulo e come metodo
+func [T] T scegli(T x) abstract
+func int dopo(int i)
+  result := i * 10
+end
+
+class contenitore
+  func [U] U prendi(U x) abstract
+  func int conta()
+    result := 7
+  end
+end
+
+-- pure abstract: l'astratta e' pura (PURE prima di ABSTRACT), quindi si puo' chiamare in un
+-- contesto puro e una ridefinizione deve essere pura
+func int quanto(int n) pure abstract
+class misura
+  func int valore(int n) pure abstract
+end
+class metro(misura)
+  func int valore(int n) pure
+    result := n * 100
+  end
+end
+func int usaQuanto(int n) pure
+  result := quanto(n)
+end
+
+? g(1)
+? metro().valore(3)
+? dopo(3)
+? quadrato().area()
+? quadrato().doppia()
+? forma().nome()
+? contenitore().conta()
+
+-- le astratte sono valori come le altre funzioni
+var any h := f
+? (h is (int: int))
+
+-- errori a runtime (la chiamata di un'astratta)
+try
+  ? f(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? h(2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? forma().doppia()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? scegli[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? scegli("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? contenitore().prendi[str]("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert quanto(1) > 0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? usaQuanto(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

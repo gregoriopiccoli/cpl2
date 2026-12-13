@@ -69,10 +69,11 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 // --- funzioni, procedure ed eventi ---
 
 funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
-funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+// abstract: ABSTRACT al posto del corpo e di ENDFUNC/ENDPROC; con pure prima PURE, cosi' l'astratta e' pura
+funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
-procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE

@@ -762,15 +762,35 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 143 of the 152 defined pcodes are implemented in `makePCode()`. The remaining 9 fall through
+Only 144 of the 152 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `abstract`, `event`/`emitevent`,
+errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
 the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
 still emits for unfinished constructs (`invariant`), so those fail at runtime too. Generic
 **classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
 constraint grammar is change vincoli-generici, fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_` labels of
 `makePCode()` when this list changes.
+
+**Abstract funcs and procs** (change funzioni-astratte): `func int f(int i) abstract` (also `proc`,
+methods, generic funcs and generic methods) has no body; its p-code is `FUNC`/`PROC`, the
+parameters, `ENDPARM`, then `ABSTRACT` (85) in place of `ENDFUNC`/`ENDPROC`. The declaration works
+like any other (`makeProcOrFunc` already stopped at `ABSTRACT`; `pcodeGenericFunc` now does too: it
+used to look only for `ENDFUNC`/`ENDPROC` and took the end of the *next* function), so an abstract
+func is a value with its signature, a class with an abstract method can be instantiated and a
+derived class redefines it as usual. **Calling** it runs `ABSTRACT` (`pcodeAbstract`, not in
+`pcodejump[]`): the runtime error `abstract function called` (also for a proc), on the line of the
+declaration. No p-code version bump: the compiler always emitted `ABSTRACT`, and an old `.pcd`
+calling an abstract func still stops with a runtime error, only the message changed (it was
+`pcode not implemented: ABSTRACT`). `verify`: `fineCorrispondente` and the result-type scan stop at
+`ABSTRACT`, so an abstract func is an empty unit (it used to swallow the functions after it and stop
+on `unsupported ABSTRACT`); a call to it is resolved like any other. `pure abstract` emits `PURE`
+right before `ABSTRACT` (grammar action, `L&2`), so the abstract func is pure: callable in a pure
+context (the call then fails with `abstract function called`, not `is not pure`), and a non-pure
+redefinition of a pure abstract method is `class <m>.<C>: m redefines a pure method and must be
+pure`; sources without `pure abstract` emit the same p-code. Not done: laws of abstract funcs
+(`purefunctions.cpl` 13), checking that a class redefines its abstract methods. Fixtures:
+`test/astratte.cpl`, `test/astratte_err.cpl`, `test/verifica/astratte.cpl`.
 
 **Generic classes** (change classi-generiche): `class [T, U<ordinabile>] mia` emits `GENERIC_CLASS
 "mia T:0 U:1"` (145; the constraints' p-code before it, `k` per parameter) instead of `CLASS`; it
@@ -1956,7 +1976,7 @@ Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each 
 <= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
 see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`: `VAR_STORE`,
 stores, `result :=`, arguments of a resolved call; `VAR` without a value is not checked, like the
-interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `ABSTRACT`, `EVENT`,
+interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
 with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
 the solver found inputs reaching the failure on a path with no approximation.

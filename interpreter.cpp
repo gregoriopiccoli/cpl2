@@ -253,6 +253,7 @@ pcode* makePCode(int c,const char* s){
 	case P_GUARD: return new pcodeGuard(s);
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
+	case P_ABSTRACT: return new pcodeAbstract();
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -6700,6 +6701,11 @@ void pcodeLine::exec(interp& interpreter) const {
   interpreter.currentSourceLine=value;
 }
 
+// la chiamata di una func/proc astratta: il corpo e' solo ABSTRACT (la riga e' quella della dichiarazione)
+void pcodeAbstract::exec(interp&) const {
+  throw domain_error("abstract function called");
+}
+
 void pcodeNotImpl::exec(interp& interpreter) const {
   // il dettaglio sta nel messaggio: main lo stampa con modulo e riga
   string v=value;
@@ -7108,7 +7114,7 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
   if (d>=n) throw domain_error("GENERIC_FUNC without FUNC or PROC");
   bool func=prg[d].getCode()==P_FUNC;
   int e=d+1;
-  while (e<n && prg[e].getCode()!=(func?P_ENDFUNC:P_ENDPROC)) e++;
+  while (e<n && prg[e].getCode()!=(func?P_ENDFUNC:P_ENDPROC) && prg[e].getCode()!=P_ABSTRACT) e++;   // ABSTRACT: una generica astratta
   if (e>=n) throw domain_error("GENERIC_FUNC without ENDFUNC or ENDPROC");
   templateObj* t=new templateObj();
   t->genere=func?templateObj::FUNZIONE:templateObj::PROCEDURA;
