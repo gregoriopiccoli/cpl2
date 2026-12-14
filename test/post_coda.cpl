@@ -1,0 +1,101 @@
+-- post in coda (change post-in-coda): un post si puo' scrivere anche in fondo al corpo di una
+-- func/proc/metodo o di un begin (dopo l'ultima istruzione, prima dell'end), anche insieme a quelli
+-- in testa. Si controllano tutti all'uscita, nell'ordine del testo, e vedono le variabili del corpo
+-- con i valori finali, come quelli in testa
+var int tot := 0
+
+func int doppio(int n)
+  pre n >= 0
+  post result >= n                        -- in testa
+  result := 2 * n
+  -- un commento e una riga vuota prima della coda non contano
+
+  post result = 2 * n                     -- in coda
+  post result = 2 * old.n
+end
+
+proc somma(int@ x, int k)
+  x := x + k
+  tot := tot + 1
+  post x = old.x + k : "somma sbagliata"
+  post tot = old.tot + 1                  -- un nome del modulo
+end
+
+class C
+  var int v := 0
+  proc inc()
+    v := v + 1
+    post v = old.v + 1                    -- un attributo
+  end
+end
+
+? doppio(3)
+var int a := 1
+somma(@a, 4)
+? a, " ", tot
+var C c := C()
+c.inc()
+? c.v
+
+-- in un begin il post in coda vede le variabili del blocco
+begin "blocco"
+  var int k := 5
+  k := k + 1
+  post k = 6
+end
+? "begin ok"
+
+-- le variabili locali: quelle di un begin dentro una func e quelle della func
+func int conta(int n)
+  var int t := 0
+  begin
+    var int z := n
+    t := z + 1
+    post z = n
+  end
+  result := t
+  post result = n + 1
+  post t = n + 1                          -- una variabile del corpo
+end
+? conta(4)
+
+-- l'ordine: prima i post in testa, poi quelli in coda, come sono scritti
+func int ordine(int n)
+  post result > 0 : "testa"
+  result := n
+  post result > 10 : "coda"
+end
+
+-- errori a runtime (un post in coda violato)
+func int rotta(int n)
+  result := n
+  post result > 100 : "troppo piccolo"
+end
+try
+  ? rotta(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ordine(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? ordine(5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  begin
+    var int q := 1
+    q := q - 1
+    post q > 0 : "q non positivo"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

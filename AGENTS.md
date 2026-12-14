@@ -1206,9 +1206,18 @@ inside a func`). `require`/`ensure` are gone (plain names now). `PRE`/`POST`/`AS
 `<x>: the condition is not a bool`. The **head** is checked on tokens, not in the grammar (blank
 lines are `stm ::= EOL` and a head rule conflicts): `testaCorpo()` in `passaToken` opens it at the
 EOL of a statement starting with `func`/`proc` without `abstract` (or `begin`, see below) and
-closes it at the first statement token that is not `pre`/`post`; a `pre`/`post` with the head
-closed is `'pre' must be at the start of a func, proc, method or begin block` (counted, p-code
-still emitted). **No runtime machinery
+closes it at the first statement token that is not `pre`/`post`; a `pre` with the head closed is
+`'pre' must be at the start of a func, proc, method or begin block` (counted, p-code still
+emitted). **A `post` can also be at the end** (change post-in-coda): with the head closed, a `post`
+whose innermost open block in the scanner's block stack (`tracciaBlocchi`, `cimaCorpo`) is `func`,
+`proc` or `begin` opens the **tail** (`parserState::coda`, depth and position of its first `post`);
+then only other `post`s and the `end` at that depth are allowed, anything else is `'post' must be
+at the start or at the end of a func, proc, method or begin block` on the tail's first `post`
+(reported when the next statement arrives, so without the source line); a `post` elsewhere (in an
+`if`, a loop, at module level) is the same error at once. A tail `post` is the same p-code as a head
+one (both are moved to the end in text order, head first), sees the same names (the body's
+variables too, by name), and `verify` finds it like the others; every fixture compiles to the same
+`.pcd` (the change is archived as `2026-12-15-post-in-coda`). **No runtime machinery
 for `post`**: there is no early exit from a body, so the compiler emits each `post` where it is
 written (`post_apri` records the start and emits a `LINE` of the post's line, `postChiudi` the end)
 and `contrattiChiudi()` (in the `funcdecl`/`procdecl` actions, before `ENDFUNC`/`ENDPROC`) moves the
@@ -1226,10 +1235,11 @@ without contracts emit the same p-code as before. Not done: class/loop `invarian
 `COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
 levels. The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
-B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`.
+B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
+`test/post_coda_err.cpl`, `test/verifica/post_coda.cpl`.
 
 **`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
-wherever one is (module, bodies, nested), with `pre`/`post` at its head and its own `old`. `begin`
+wherever one is (module, bodies, nested), with `pre`/`post` at its head (`post` also at its end) and its own `old`. `begin`
 is a reserved word (`TOK_BEGIN`, in `tracciaBlocchi`: `'begin' opened here has no matching 'end'`,
 `--repl` exit 2). P-code: `BEGIN <label>` (143, label as operand, empty when absent), the body,
 `ENDBEGIN` (144); both do nothing at runtime (`pcodeBegin`/`pcodeEndBegin`, not in

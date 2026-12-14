@@ -20,6 +20,7 @@ class [T,int dim] vector  // int dim diventa un valore costante attributo della 
     result:=a[idx]
   end
   proc Storeslice(int idx, T value)
+    -- check 0<=idx<dim : "Out of bounds"
     if not(0<=idx<dim) 
       raise("Out of bounds")
     end  

@@ -1,0 +1,33 @@
+-- post in coda (change post-in-coda): errori del compilatore, verificati a mano (il test e'
+-- compile-only, i casi sono in commento). Gli errori a runtime sono in fondo a post_coda.cpl.
+--
+-- un post in coda seguito da un'altra istruzione (l'errore e' sul post, segnalato quando arriva
+-- l'istruzione, quindi senza la riga sotto):
+--   proc g()
+--     ? 1
+--     post true
+--     ? 2
+--   end
+-- e1.cpl:3:3: 'post' must be at the start or at the end of a func, proc, method or begin block
+--
+-- un post dentro un if (non direttamente nel corpo):
+--   proc h(bool b)
+--     if b
+--       post b
+--     end
+--   end
+-- e2.cpl:3:5: 'post' must be at the start or at the end of a func, proc, method or begin block
+--
+-- il pre resta solo in testa:
+--   func int f(int n)
+--     result := n
+--     pre n > 0
+--   end
+-- e3.cpl:3:3: 'pre' must be at the start of a func, proc, method or begin block
+
+-- quello che compila: post in testa e in coda insieme
+func int f(int n)
+  post result = n
+  result := n
+  post result >= n
+end

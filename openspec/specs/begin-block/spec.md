@@ -47,10 +47,10 @@ failed`, `pre: <msg>`, `pre: the condition is not a bool`, sulla riga del `pre`.
 - **THEN** l'esecuzione fallisce con `pre: n deve essere positivo` sulla riga del `pre`, senza stampare `n`
 
 ### Requirement: Il post del blocco si controlla all'uscita
-`post <cond> [: <msg>]` in testa al blocco SHALL essere valutato a ogni uscita normale dal blocco, dopo
-l'ultima istruzione, nell'ordine in cui è scritto, e vede le variabili del blocco con i valori finali.
-Messaggi: `post failed`, `post: <msg>`, `post: the condition is not a bool`, sulla riga del `post`.
-Un'uscita per errore SHALL NOT valutare i `post`.
+`post <cond> [: <msg>]` in testa o in coda al blocco SHALL essere valutato a ogni uscita normale dal
+blocco, dopo l'ultima istruzione, nell'ordine in cui è scritto, e vede le variabili del blocco con i
+valori finali. Messaggi: `post failed`, `post: <msg>`, `post: the condition is not a bool`, sulla
+riga del `post`. Un'uscita per errore SHALL NOT valutare i `post`.
 
 #### Scenario: post soddisfatto
 - **WHEN** viene eseguito `var int t := 0`, `begin`, `post t = 6`, `t := 1 + 2 + 3`, `end`, `? t`
@@ -62,6 +62,10 @@ Un'uscita per errore SHALL NOT valutare i `post`.
 
 #### Scenario: post e variabili del blocco
 - **WHEN** viene eseguito `begin`, `post k = 5`, `var int k := 5`, `end`
+- **THEN** il programma termina senza errori
+
+#### Scenario: post in coda
+- **WHEN** viene eseguito `begin "blocco"`, `var int k := 5`, `k := k + 1`, `post k = 6`, `end`
 - **THEN** il programma termina senza errori
 
 #### Scenario: uscita per errore

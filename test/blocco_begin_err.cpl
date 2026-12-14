@@ -10,7 +10,7 @@
 --
 -- un post a livello del modulo, fuori da ogni blocco:
 --   post true
--- e2.cpl:1:1: 'post' must be at the start of a func, proc, method or begin block
+-- e2.cpl:1:1: 'post' must be at the start or at the end of a func, proc, method or begin block
 --
 -- begin e' una parola riservata:
 --   var int begin := 1

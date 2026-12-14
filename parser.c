@@ -603,6 +603,10 @@ typedef struct parserState {
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
 	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
+	// la coda di un corpo (change post-in-coda): dopo un post a testa chiusa sono ammessi solo altri
+	// post e l'end del blocco; codaProf = profondita' della pila dei blocchi dello scanner, codaRiga...
+	// = il primo post della coda (l'errore se lo segue un'istruzione)
+	int coda,codaProf,codaRiga,codaColonna,codaByte;
 	int contrRiga,contrColonna,contrByte; // l'ultimo PRE/POST, per la riga del post spostato
 	// change freccia-contratti: la posizione di >>, la fine dell'ultimo token passato (fuori i
 	// commenti) e l'inizio della condizione in corso, per il testo del messaggio
@@ -704,7 +708,7 @@ void initParserState(parserState* s){
 	s->varRiga=s->varColonna=s->varByte=0;
 	s->nNascosti=0;
 	s->parVA[0]=s->parVD[0]='\0';
-	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;
+	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;s->coda=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
 	s->cornici=NULL;s->nCornici=0;s->capCornici=0;s->inPost=0;s->inizioPost=0;
@@ -2130,20 +2134,42 @@ void parametroOrdine(parserState* s,const char* nome,int tipo){
 	if (tipo=='*' && !s->parVD[0]) snprintf(s->parVD,sizeof(s->parVD),"%s",nome);
 }
 
-// --- contratti: pre e post in testa al corpo di una func/proc/metodo
+// --- contratti: pre e post in testa al corpo di una func/proc/metodo, post anche in coda
 //
 // La testa si riconosce sui token (una regola di grammatica andrebbe in conflitto con le righe
 // vuote, che sono istruzioni EOL): dopo la riga di firma di una func/proc con corpo la testa e'
 // aperta; la chiude il primo token di un'istruzione che non e' pre/post (righe vuote e di commento
-// non contano). Un pre/post a testa chiusa e' un errore posizionato sul token.
-static void testaCorpo(parserState* s,int codice,int riga,int colonna,int byte){
+// non contano). Un pre a testa chiusa e' un errore posizionato sul token.
+// La coda (change post-in-coda): un post a testa chiusa, direttamente nel corpo di una func/proc/
+// metodo o di un begin (la cima della pila dei blocchi dello scanner), apre la coda; da li' solo
+// altri post e l'end di quel blocco. Un'altra istruzione e' l'errore, sul primo post della coda.
+static void erroreContratto(parserState* s,const char* cosa,int riga,int colonna,int byte,int coda){
+	diagPos(riga,colonna,coda?"'%s' must be at the start or at the end of a func, proc, method or begin block\n":
+	                          "'%s' must be at the start of a func, proc, method or begin block\n",cosa);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+static int cimaCorpo(scannerStatus* sc){
+	if (sc->nBlocchi<=0 || sc->nBlocchi>MAX_APERTE) return 0;
+	const char* t=sc->blocchi[sc->nBlocchi-1].testo;
+	return strcmp(t,"func")==0 || strcmp(t,"proc")==0 || strcmp(t,"begin")==0;
+}
+static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int colonna,int byte){
 	if (s->inizioTok && codice!=TOK_EOL) {
+		if (s->coda && codice!=TOK_POST) {
+			if (!(codice==TOK_END && sc->nBlocchi==s->codaProf))
+				erroreContratto(s,"post",s->codaRiga,s->codaColonna,s->codaByte,1);
+			s->coda=0;
+		}
 		if (codice==TOK_PRE || codice==TOK_POST) {
 			s->contrRiga=riga;s->contrColonna=colonna;s->contrByte=byte;
 			if (!s->testa) {
-				diagPos(riga,colonna,"'%s' must be at the start of a func, proc, method or begin block\n",codice==TOK_PRE?"pre":"post");
-				mostraSeCorrente(s,riga,byte);
-				s->errors++;
+				if (codice==TOK_PRE) erroreContratto(s,"pre",riga,colonna,byte,0);
+				else if (!cimaCorpo(sc)) erroreContratto(s,"post",riga,colonna,byte,1);
+				else if (!s->coda) {
+					s->coda=1;s->codaProf=sc->nBlocchi;
+					s->codaRiga=riga;s->codaColonna=colonna;s->codaByte=byte;
+				}
 			}
 		} else s->testa=0;
 		s->primoIstr=codice;
@@ -2965,7 +2991,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
 	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
 	if (codice==TOK_FRECCIA) {st->frecciaRiga=riga;st->frecciaByte=byte;}
-	testaCorpo(st,codice,riga,colonna,byte);
+	testaCorpo(st,s,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
 	snprintf(questo,sizeof(questo),"%s",codice!=0 && testo!=NULL?testo:"");

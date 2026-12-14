@@ -1,5 +1,8 @@
 DA FARE: (26)
 
+32. è necessario che "post" sia all'inizio di una proc/func
+31. semplificare raise con una cosa del tipo "check 0<=l<dim : 'Out of bound'"
+30. implementare il verifier che cambia le call mettendo il flag "non controllato"
 29. ribaltamento x! anche nei costruttori tipizzati (array[int](a!), dict[int](d!)), se servira'
 28. le altre proprieta' dei built-in come accessori get_X (Year, Month, Day, DayOfWeek, DayOfYear,
     IsLeapYear, DaysInMonth, Hour, Minute, Second, Millisecond, Date, Time, Value, Message,

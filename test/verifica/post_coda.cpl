@@ -1,0 +1,17 @@
+-- post in coda (change post-in-coda): verify li tratta come quelli in testa, obbligo nella
+-- funzione e ipotesi dopo una chiamata risolta
+func int incr(int n)
+  pre n < 1000
+  result := n + 1
+  post result > n
+end
+
+proc usa()
+  var int a := incr(5)
+  assert a > 5
+end
+
+func int sbagliata(int n)
+  result := n
+  post result > n
+end
