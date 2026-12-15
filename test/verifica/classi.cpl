@@ -1,0 +1,79 @@
+-- verify: i tipi classe (una classe del modulo come tipo di var, parametri e risultati), le
+-- chiamate alle istanziazioni di una func generica senza vincoli (risolte con i tipi sostituiti) e
+-- le LOAD, gli STORE e i @x (LOADREF) di un nome che ne' il modulo ne' la func dichiarano (una LOAD
+-- di un built-in o di un nome dichiarato piu' avanti va bene; @ di un built-in no)
+class aaa
+end
+class bbb(aaa)
+end
+class ccc <aaa>
+end
+class ddd
+  proc Init()
+  end
+end
+func [T] T id(T x)
+  result := x
+end
+func [T] T! idn(T! x)
+  result := x
+end
+
+proc classeSbagliata()
+  var bbb b := aaa()
+end
+proc classiGiuste()
+  var aaa a := bbb()
+  var aaa c := ccc()
+  var aaa d := nil
+end
+proc nilInClasseN()
+  var aaa! d := nil
+end
+proc parametri(aaa x, bbb y)
+  var bbb b := x
+  var aaa a := y
+end
+proc nonIstanza()
+  var bbb z := "s"
+end
+proc conInit()
+  var bbb b := ddd()
+end
+func int istanzaInt(int n)
+  result := id[int](n) + 1
+end
+proc istanzaRisultato()
+  var bbb b := id[aaa](aaa())
+end
+proc istanzaNil()
+  var int k := idn[int](nil)
+end
+proc nomeMaiDichiarato(int n)
+  zzz := n
+end
+proc istanze(any v)
+  ? (v is aaa)
+  assert (bbb() is aaa)
+end
+proc istanzaNo()
+  assert (aaa() is bbb)
+end
+func int letturaMaiDichiarata(int n)
+  result := yy + n
+end
+func int builtinEDopo(int n)
+  result := Asc("a") + dopo(n)
+end
+func int dopo(int n)
+  result := n
+end
+proc piu(int@ x)
+  x := 1
+end
+proc riferimentoMaiDichiarato()
+  piu(@rr)
+end
+proc riferimentoBuiltin()
+  piu(@Chr)
+end

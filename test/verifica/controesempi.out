@@ -15,3 +15,31 @@ contratti:25: assert failed
 blocchi:21: pre failed
 blocchi:32: pre failed
 freccia_contratti:4: pre: n >= 0
+classi:23: b: value <instance of classi.aaa> is not compatible with type <class classi.bbb>
+classi:31: d: value nil is not compatible with type <class classi.aaa>!
+classi:38: z: value s is not compatible with type <class classi.bbb>
+classi:50: x: value nil is not compatible with type int!
+classi:53: zzz name not found
+classi:60: assert failed
+classi:63: yy name not found
+classi:41: b: value <instance of classi.ddd> is not compatible with type <class classi.bbb>
+classi:75: rr name not found
+classi:78: @Chr: not a variable
+generi:8: o: value 111111 is not compatible with type str
+generi:11: s: value 1 is not compatible with type str
+generi:17: d: value 2026-01-01 is not compatible with type datetime
+generi:20: d: value 2026-01-01 10:00:00 is not compatible with type date
+generi:23: s: value 1.5 is not compatible with type str
+generi:26: a: value |1,2| is not compatible with type array[int]
+generi:29: w: value [1] is not compatible with type dict[int]
+generi:32: s: value true is not compatible with type str
+generi:35: c: value 2026-01-01 is not compatible with type clocktime
+generi:45: s: value nil is not compatible with type str!
+contenitori:5: a: value [1,x] is not compatible with type array[int]
+contenitori:11: a: value [1,nil] is not compatible with type array[int!]
+contenitori:17: d: value {a:1,b:x} is not compatible with type dict[int]
+contenitori:20: t: value |1,2| is not compatible with type tuple[int,str]
+contenitori:23: t: value |1,a,3| is not compatible with type tuple[int,str]
+contenitori:26: a: value [[1],[x]] is not compatible with type array[array[int]]
+contenitori:46: p: value [a,1] is not compatible with type array[str]
+metodi_generici:12: integer overflow

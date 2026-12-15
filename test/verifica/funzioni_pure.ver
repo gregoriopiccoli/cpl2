@@ -1,15 +1,10 @@
 funzioni_pure:6: post proved
-funzioni_pure:11: operand proved
 funzioni_pure:11: post proved
 funzioni_pure:12: overflow proved
 funzioni_pure:12: pre of f proved
-funzioni_pure:12: type of result proved
 funzioni_pure:14: pre of f proved
-funzioni_pure:14: type of y proved
 funzioni_pure:15: pre of f proved
-funzioni_pure:15: operand proved
 funzioni_pure:15: assert proved
 funzioni_pure:16: pre of g proved
-funzioni_pure:16: operand proved
 funzioni_pure:16: assert proved
-verify: 14 proved, 0 refuted, 0 not proved
+verify: 9 proved, 0 refuted, 0 not proved

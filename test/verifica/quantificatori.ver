@@ -2,6 +2,7 @@ quantificatori:5: operand not proved
   possible counterexample: a = nil
 quantificatori:5: post not proved
   possible counterexample: a = nil
+quantificatori:6: type of result proved
 quantificatori:10: overflow not proved
   possible counterexample: a = nil
 quantificatori:15: operand proved
@@ -20,5 +21,4 @@ quantificatori:20: overflow not proved
 quantificatori:20: type of i proved
 quantificatori:21: overflow proved
 quantificatori:24: pre of k not proved
-quantificatori:24: type of z proved
 verify: 10 proved, 0 refuted, 7 not proved

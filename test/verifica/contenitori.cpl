@@ -1,0 +1,47 @@
+-- verify: gli elementi dei container. Un letterale appena costruito e' controllato elemento per
+-- elemento (la promozione int -> float vale anche qui), uno letto da uno slot e' marcato e si
+-- giudica dal suo tipo; le tuple per numero e posizione, i dict sui valori
+proc elementoSbagliato()
+  var array[int] a := [1, "x"]
+end
+proc promozione()
+  var array[float] a := [1, 2.5]
+end
+proc nilInIntN()
+  var array[int!] a := [1, nil]
+end
+proc nilInInt()
+  var array[int] a := [1, nil]
+end
+proc dictValoreSbagliato()
+  var dict[int] d := {"a": 1, "b": "x"}
+end
+proc tuplaPosizione()
+  var tuple[int, str] t := (|1, 2|)
+end
+proc tuplaLunghezza()
+  var tuple[int, str] t := (|1, "a", 3|)
+end
+proc annidato()
+  var array[array[int]] a := [[1], ["x"]]
+end
+proc sottotipo(array[int!] a)
+  var array[int] b := a
+end
+proc marcatoNonSottotipo(array[int] a)
+  var array[float] b := a
+end
+proc apertoInAny()
+  var any a := [1]
+  var array[str] b := a
+end
+proc marcatoDopoStore()
+  var array[int] a
+  var array[float] b := (a := [1])
+end
+func array[str] parola(array[str] p)
+  result := p
+end
+proc argomento()
+  var array[str] q := parola(["a", 1])
+end

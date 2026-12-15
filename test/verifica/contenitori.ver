@@ -1,0 +1,15 @@
+contenitori:5: type of a refuted
+contenitori:11: type of a refuted
+contenitori:17: type of d refuted
+contenitori:20: type of t refuted
+contenitori:23: type of t refuted
+contenitori:26: type of a refuted
+contenitori:29: type of b proved
+contenitori:32: type of b not proved
+  possible counterexample: a = <other value>
+contenitori:36: type of b not proved
+contenitori:40: type of b not proved
+contenitori:43: type of result proved
+contenitori:46: type of p refuted
+contenitori:46: type of q proved
+verify: 3 proved, 7 refuted, 3 not proved

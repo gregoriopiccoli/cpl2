@@ -6,12 +6,10 @@ post_coda:5: type of result proved
 post_coda:6: operand proved
 post_coda:6: post proved
 post_coda:10: pre of incr proved
-post_coda:10: type of a proved
-post_coda:11: operand proved
 post_coda:11: assert proved
 post_coda:15: type of result proved
 post_coda:16: operand refuted
   counterexample: n = nil
 post_coda:16: post refuted
   counterexample: n = -9223372036854775808
-verify: 10 proved, 3 refuted, 0 not proved
+verify: 8 proved, 3 refuted, 0 not proved

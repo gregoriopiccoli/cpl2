@@ -1,7 +1,8 @@
 /*
 
-   verify: un assert falso nel codice di modulo (codice d'uscita 1); quello che segue e'
-   irraggiungibile.
+   verify: un assert falso nel codice di modulo (codice d'uscita 1). Un errore certo non ferma la
+   verifica: quello che segue e' verificato come se l'errore fosse corretto (a runtime e'
+   irraggiungibile).
 
 */
 

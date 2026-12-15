@@ -1,0 +1,12 @@
+/*
+
+   verify: nel codice di modulo uno STORE per nome di un nome che il modulo non dichiara mai
+   fallisce sempre (name not found): confutato, codice d'uscita 1. Controllato a mano, come
+   rifiutato.cpl: l'interprete si ferma con "classi_modulo:12: k name not found". Dopo una
+   chiamata il cammino e' approssimato e lo stesso obbligo e' solo "not proved".
+
+*/
+class aaa
+end
+var aaa a := aaa()
+k := 1

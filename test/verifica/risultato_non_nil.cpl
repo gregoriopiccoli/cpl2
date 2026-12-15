@@ -1,0 +1,52 @@
+-- verify: il risultato di una func non e' nil quando ogni cammino del corpo arriva alla fine con
+-- result assegnato a un valore non nil (i "riassunti", calcolati prima della verifica). Senza,
+-- una chiamata risolta da' "un valore del tipo o nil": una func puo' non assegnare result
+func int! sempre()
+  result := 100
+end
+func int! dueRami(int! n)
+  if n > 0
+    result := 1
+  else
+    result := 2
+  end
+end
+func int! unRamo(int! n)
+  if n > 0
+    result := 1
+  end
+end
+func int daParametro(int n)
+  result := n
+end
+func int! daParametroN(int! n)
+  result := n
+end
+func int! viaAltra(int! n)
+  pre n < 1000 and n > -1000
+  result := sempre() + n
+end
+func int! inCiclo(int! n)
+  var int! i := 0
+  while i < n
+    result := i
+    i := i + 1
+  end
+end
+func int! sollevaAltrimenti(int! n)
+  if n > 0
+    result := n
+  else
+    raise("no")
+  end
+end
+proc usa(int! n)
+  var int! a := sempre()
+  var int! b := dueRami(n)
+  var int! c := unRamo(n)
+  var int! d := daParametro(n)
+  var int! e := daParametroN(5)
+  var int! f := viaAltra(1)
+  var int! g := inCiclo(n)
+  var int! h := sollevaAltrimenti(n)
+end

@@ -1,2 +1,3 @@
-rifiutato:8: assert refuted
-verify: 0 proved, 1 refuted, 0 not proved
+rifiutato:9: assert refuted
+rifiutato:10: assert proved
+verify: 1 proved, 1 refuted, 0 not proved

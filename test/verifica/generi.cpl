@@ -1,0 +1,46 @@
+-- verify: il tipo di uno slot str, float, date, datetime, clocktime, array, dict, tuple (il
+-- "genere"): nil senza !, un int dove si vuole un float (la promozione), un valore dello stesso
+-- genere. Due container dello stesso genere non danno obblighi (gli elementi non si conoscono)
+func int conta(str s, str o)
+  result := 100
+end
+proc argomentoSbagliato()
+  var int n := conta("s", 111111)
+end
+proc strDaInt()
+  var str s := 1
+end
+proc floatDaInt()
+  var float f := 1
+end
+proc datetimeDaDate()
+  var datetime d := #2026-01-01#
+end
+proc dateDaDatetime()
+  var date d := #2026-01-01 10:00#
+end
+proc strDaFloat()
+  var str s := 1.5
+end
+proc arrayDaTupla()
+  var array[int] a := (|1,2|)
+end
+proc dictDaArray(array[int] x)
+  var dict[int] w := x
+end
+proc strDaBool()
+  var str s := true
+end
+proc clocktimeDaDate()
+  var clocktime c := #2026-01-01#
+end
+proc giusti(str s, array[int] x, date! d)
+  var str t := s
+  var array[int] y := x
+  var array[int] z := [1, 2]
+  var date e := d
+  var str! u := "a"
+end
+proc strNNil()
+  var str! s := nil
+end

@@ -876,8 +876,9 @@ cache lookup with `sottotipo`): assign the instantiation to a variable. `GENERIC
 func is `func m.f is not generic` (`proc m.p ...`). `=` between funcs is not defined (`eq not
 implemented`), so the cache is visible only in the printed name. `verify`: `GENERIC_FUNC` in the
 module unit pops the constraints, declares an opaque value and skips to the end
-(`funzioneGenerica`); the function is a unit with `T` unknown, never in `funcModulo` (calls to the
-template and to instantiations stay unresolved). Not done: `|`/`!`
+(`funzioneGenerica`); the function is a unit with `T` unknown, never in `funcModulo`; calls to the
+template stay unresolved, calls to an instantiation of a func **without constraints** are resolved
+with the type arguments substituted (see "`verify`", Calls). Not done: `|`/`!`
 written directly as arguments (use a `type` alias). Fixtures: `test/funzioni_generiche.cpl` (+
 `test/funzioni_generiche_mod.cpl`, empty `.out`), `test/funzioni_generiche_err.cpl`,
 `test/verifica/funzioni_generiche.cpl`.
@@ -2019,12 +2020,31 @@ Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each 
 `overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
 `operand` (an operand that makes the operation a runtime error: nil or a bool in arithmetic and `<
 <= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
-see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`: `VAR_STORE`,
-stores, `result :=`, arguments of a resolved call; `VAR` without a value is not checked, like the
-interpreter). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
+see below), `type of x` (a write into a slot declared `int`, `int!`, `bool`, `bool!`, a class of
+the module, `C`/`C!`, or `str`, `float`, `date`, `datetime`, `clocktime`, `array[...]`,
+`dict[...]`, `tuple[...]` with or without `!`: `VAR_STORE`, stores, `result :=`, arguments of a resolved call; `VAR` without
+a value is not checked, like the interpreter), `name x` (a `LOAD x` or `STORE x` by name where
+neither the module nor the func/proc declares `x` anywhere: `nomiModulo`, `Unita::nomiDichiarati`,
+`var`s, parameters, `catch`, func/class/type/enum names, `import` symbols and `from` names; at
+runtime `x name not found`, or `cannot be assigned` for a built-in; not in methods, where `x` may
+be a field; a `LOAD` of a name of `theBuiltIn` is fine: the list is `nomiBuiltin` in `verify.cpp`,
+**keep it equal to what `? builtin.Dict` prints** when a built-in is added; `@x` (`LOADREF`) is
+checked the same way, but a built-in counts as undeclared too: `@At: not a variable`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
 with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
-the solver found inputs reaching the failure on a path with no approximation.
+the solver found inputs reaching the failure on a path with no approximation, **assuming that
+every call before it returns normally** (as every earlier implicit check is assumed to pass):
+a call (and anything that counts as one: `LOADX`, `SLICE`, `LOAD_PARTIPO`, a constructor with
+`Init`...) makes the values it may change arbitrary and approximate (`effetti()`), so an
+obligation or a branch depending on them is approximate, but it does not make the path
+approximate any more. **A certain error
+does not stop the verification**: when the hypothesis "no error" of an obligation is literally
+`false` (`obbligo`: a wrong constant, `nil` into `T!`, an exact instance of another class, a name
+never declared, `assert 1 = 2`), the obligation is recorded but the path is not closed: the code
+after it is verified as if the error were fixed (`erroreCerto`; a slot written with a certainly
+wrong value gets any value of its declared type, the result of the operation is approximate). So
+an obligation after a certain error may be `refuted` although a real run stops earlier, at the
+first one; errors decided only by the solver (inputs that fail) are still assumed away.
 
 How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cli.c`):
 - **Units**: the module code (skipping func/proc/class bodies) and every `FUNC`/`PROC` up to its
@@ -2041,12 +2061,40 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   `i`, `b`, plus `approx` (may differ from a real run) and `opaco` (tag may be 3). Every non-atomic
   term gets a named constant defined by an axiom (`Ctx::def`), so merges never blow up. Strings,
   floats, dates, containers, objects are tag 3. Types (`Ty`): `int`, `int!`, `bool`, `bool!`, `any`,
-  other base types and containers (`T_OTHER`), and `T_UNK` (unions, `with`, aliases, classes: a
-  store there gives a fresh value and counts as a call, since a `with` predicate runs code).
+  other base types and containers (`T_OTHER`), a class of the module (`T_CLS`/`T_CLSN`, the name
+  in `Val::di`/`Var::cls`/`Parm::cls`) and `T_UNK` (unions, `with`, aliases, classes of other
+  modules, generic classes, states: a store there gives a fresh value and counts as a call, since
+  a `with` predicate runs code). **Classes** (`classiModulo`, from `CLASS` + the `LOAD`s before
+  `INHERIT`/`IMPLEMENTS`; a base that is not a simple name makes the hierarchy unknown):
+  `derivaDa(a,b)` answers yes/no/unknown, bases and interfaces alike. A value knows its class in
+  `Val::di` (+ `esatta`): an instance built by `C()` is exactly `C`, a slot or parameter of type `C`
+  holds `C` or a derived class; string, float, date constants and array/dict/tuple literals are
+  `#str`, `#float`, `#date`, `#container`, exactly (never an instance). The check is
+  `nil` (without `!`) or tag 3 and `derivaDa`: exact and not derived = refuted, derived = proved,
+  anything else a fresh bool on an approximate path (not proved). **Genres**: the other base types
+  and the containers carry their genre the same way (`genereTipo`: `#str`, `#float`, `#date`,
+  `#datetime`, `#clocktime`, `#array`, `#dict`, `#tuple`; `""` for signatures, never checked), in
+  the type value, in `TipoD::cls`/`Var::cls`/`Parm::cls` and in the values (constants, literals,
+  a slot of that type after its check). The check is `nil` (without `!`), an int for `#float` (the
+  promotion), or tag 3 of the same genre (`delGenere`: an instance or another genre is `false`).
+  **Container elements**: a container type has its full type `TipoS` (`args`: the element type of
+  `array`/`dict`, one per position of a `tuple`; in `Val::tipoS` for a type on the stack,
+  `TipoD::s`, `Parm::ts`, `Var::ts`, `tsModulo`), and the check is recursive (`entra`). A literal
+  just built (`ARRAY`, `DICT`, `TUPLE`) keeps its element values (`Val::elementi`; of a dict the
+  values) and is checked element by element, as the interpreter does for an open container
+  (promotion included, a tuple by length and position). Once stored anywhere the elements are
+  dropped (`segnaClasse`, and the value a `STORE` leaves on the stack): the container may be
+  modified or aliased afterwards, and a typed slot has marked it. A container read from a slot of
+  type `S` (`Val::dich`, an upper bound of its mark) fits `T` only if `sottotipoCerto(S, T)`
+  (identical, `T!` from `T!`, derived classes, `any`; int is **not** a subtype of float);
+  anything else is unknown (not proved): `array[int]` into `array[float]` really fails. `is C` is the same rule, with no
+  effects. A class name read as a value carries `Val::classe`, so `tipoDa()` gives the type of
+  `var C x` and `C!`.
   A variable has a declared type (checks writes) and a values type (`tv`: `int!` declared with
   `var int! x` and no value may still be nil).
 - **Paths**: one state, forks at conditional jumps, merge (`ite` on the path conditions) at each
-  `LABEL`. After every implicit check the path assumes no error (the run would have stopped).
+  `LABEL`. After every implicit check the path assumes no error (the run would have stopped),
+  except after a certain error (see above).
   Loops: a `LABEL` reached by a backward `GOTO`/`IF_FALSE` is a loop head: the variables written
   in the loop (and, if it calls anything, the module variables and `@` parameters) become any value
   of their type, and the path is approximate. `for`: `FOR_TEST` gives `i <= end` (`>=` with a
@@ -2058,11 +2106,29 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
   obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
   `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,
-  the result a fresh value of the result type **or nil** (a func may never assign `result`), and
+  the result a fresh value of the result type **or nil** (a func may never assign `result`;
+  **not nil** when its summary says so, see below), and
   the callee's tail re-run (`M_CODA`: `POST`s are hypotheses; parameters the body writes are
-  arbitrary there). Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
-  `STORESLICE`, `is` with a complex type: an arbitrary result, module variables arbitrary, path
-  approximate.
+  arbitrary there). An instantiation `f[T1,...](args)` of a module generic func **without
+  constraints** (`funcGeneriche`) is resolved the same way: the template value carries
+  `generica`, `GENERIC_INST` makes it `istanziata` with the type arguments (`targs`, no effects:
+  the signature holds only types) and `chiamataRisolta` substitutes them in the parameters and the
+  result declared exactly `T` or `T!` (`Parm::par`, `Unita::risPar`, from `valutaTipi` with the
+  `GENERIC_FUNC` names); a generic with constraints or a call to the template (inference) stays
+  unresolved. `C()` on a class of the module with no arguments, no `Init` and no attribute
+  initializers, in itself and its bases (`classeSemplice`), runs no code: an exact instance and no
+  effects; otherwise the instance comes with the effects of a call. Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
+  `STORESLICE`, `is` with a complex type: an arbitrary (approximate) result and module variables
+  arbitrary; the path itself is not approximate (see "refuted" above).
+- **Summaries** (`riassunti()`, before the verification): the module code is run silently (for
+  the types of module variables), then every func of the module that is not a method is run and
+  the solver is asked whether a path reaches the end of the body with `result` still nil; if not
+  (or no path reaches the end: every path raises), `Unita::risNonNil` is set and a resolved call
+  gives a non-nil result. Repeated until nothing changes (at most 4 rounds), so a func using
+  another summarized func is summarized too. The obligations of these runs are dropped and the
+  module tables are emptied: the real verification runs afterwards. Sound like `proved` (runs with
+  `--typecheck`): only the absence of nil is learned, not the value. Test:
+  `test/verifica/risultato_non_nil.cpl`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2092,7 +2158,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
 Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
 (it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
-the matching message; `rifiutato.cpl` and `blocchi_modulo.cpl` check a module-level refutation
+the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl` and `classi_modulo.cpl` check a module-level refutation
 (`verify` exit 1). There is no script (`verify_test.sh` was never committed): compile each
 `<x>.cpl` in a scratch copy of the directory, run `./verify --all <x>.pcd`, compare the stdout
 with `<x>.ver`, and run `./interpreter -c --jit controesempi.cpl` against `controesempi.out`. The

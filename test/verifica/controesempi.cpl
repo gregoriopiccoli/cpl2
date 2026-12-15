@@ -13,6 +13,10 @@ import chiamate
 import contratti
 import blocchi
 import freccia_contratti
+import classi
+import generi
+import contenitori
+import metodi_generici
 
 proc prova(any f, any a ...)
   try
@@ -47,3 +51,35 @@ prova(blocchi.ff, nil)
 prova(blocchi.g, 1)
 -- freccia dei contratti
 prova(freccia_contratti.preViolato)
+-- classi, istanziazioni di func generiche, nomi mai dichiarati
+prova(classi.classeSbagliata)
+prova(classi.nilInClasseN)
+prova(classi.nonIstanza)
+prova(classi.istanzaNil)
+prova(classi.nomeMaiDichiarato, nil)
+prova(classi.istanzaNo)
+prova(classi.letturaMaiDichiarata, nil)
+prova(classi.conInit)
+prova(classi.riferimentoMaiDichiarato)
+prova(classi.riferimentoBuiltin)
+-- generi dei tipi base e dei container
+prova(generi.argomentoSbagliato)
+prova(generi.strDaInt)
+prova(generi.datetimeDaDate)
+prova(generi.dateDaDatetime)
+prova(generi.strDaFloat)
+prova(generi.arrayDaTupla)
+prova(generi.dictDaArray, [1])
+prova(generi.strDaBool)
+prova(generi.clocktimeDaDate)
+prova(generi.strNNil)
+-- elementi dei container
+prova(contenitori.elementoSbagliato)
+prova(contenitori.nilInIntN)
+prova(contenitori.dictValoreSbagliato)
+prova(contenitori.tuplaPosizione)
+prova(contenitori.tuplaLunghezza)
+prova(contenitori.annidato)
+prova(contenitori.argomento)
+-- metodi generici (confutato da quando le chiamate non rendono approssimato il cammino)
+prova(metodi_generici.c.conta[metodi_generici.ord], nil, 9223372036854775807)

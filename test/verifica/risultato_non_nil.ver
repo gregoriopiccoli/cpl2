@@ -1,0 +1,13 @@
+risultato_non_nil:20: type of result proved
+risultato_non_nil:26: overflow proved
+risultato_non_nil:27: overflow not proved
+  possible counterexample: n = -1
+risultato_non_nil:33: overflow proved
+risultato_non_nil:46: type of c not proved
+  possible counterexample: n = 0
+risultato_non_nil:47: type of d not proved
+  possible counterexample: n = 0
+risultato_non_nil:49: pre of viaAltra proved
+risultato_non_nil:50: type of g not proved
+  possible counterexample: n = 0
+verify: 4 proved, 0 refuted, 4 not proved
