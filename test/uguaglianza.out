@@ -17,3 +17,13 @@ y vuoto
 81: bool = with a non bool
 87: eq not implemented
 28: pre failed
+102: the left operand of >= is nil
+108: the left operand of + is nil
+114: the left operand of div is nil
+120: the left operand of mod is nil
+126: the operand of unary - is nil
+132: the right operand of + is nil
+138: the right operand of < is nil
+144: the right operand of + is nil
+150: the right operand of < is nil
+156: the right operand of < is nil

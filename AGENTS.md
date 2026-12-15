@@ -1416,7 +1416,15 @@ default `obj::ne` is `not eq` (it was `ne not implemented`), used by values with
 (nil, and those whose `eq` fails anyway: `[1] <> [1]` is `eq not implemented`). Two non-nil values
 of incompatible kinds are still an error (`1 = "1"`, `"a" <> 1`). The int messages name the operator
 (`int op <> / <= / >= / > with a non int`; they all said `<`). Cost: +6 `Ir` per `=` (measured on a
-loop doing `i = 7`), `fib(22)` unchanged. Fixture: `test/uguaglianza.cpl`.
+loop doing `i = 7`), `fib(22)` unchanged. **nil in the other operators**: `nilObj` defines `+ - * /
+div mod < <= > >=` and unary minus only to fail with `the left operand of >= is nil` / `the operand
+of unary - is nil` (they used to fall to `obj`'s `ge not implemented`); a nil on the right goes
+through `erroreOperando(msg, o)` (`basetypes.cpp`, cold), called by the error branch of
+`check_int`/`to_float`/`check_num`/`check_str` and the date/time `confronta`: for nil it gives `the
+right operand of <op> is nil`, the operator taken from the message (the word before ` with a non`,
+so `integer div`/`integer mod` replaced `integer idiv`/`integer %`), else the old message. Callgrind
+`fib(22)` unchanged. Spec: `openspec/specs/comparison-operators` (the change is archived as
+`2026-12-15-messaggi-nil`). Fixture: `test/uguaglianza.cpl`.
 
 Chained comparisons run: `a<b<c`, `a<=b<=c`, `a<b<=c`, `a<=b<c` (only three terms, only `<`/`<=`:
 `a<b<c<d` is a syntax error) emit the three terms and `LT_LT`/`LE_LE`/`LT_LE`/`LE_LT`

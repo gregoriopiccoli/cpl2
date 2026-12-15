@@ -17,10 +17,27 @@
 
 #include "recycler.h"
 
+// l'errore di un operatore con un operando del tipo sbagliato: msg, oppure, se l'operando e' nil,
+// "the right operand of <op> is nil" (op e' la parola prima di " with a non" in msg)
+[[noreturn]] void erroreOperando(const char* msg,const obj* o);
+
+// nil a sinistra di un operatore: "the left operand of <op> is nil" (prima "<op> not implemented");
+// = e <> restano definiti (nil a destra li risolve pcodeEq/pcodeNe)
 class nilObj: public obj {
 public:
   virtual string print() const override {return "nil";}
   virtual obj* eq(const obj*) const override;
+  virtual obj* plus(const obj*) const override;
+  virtual obj* minus(const obj*) const override;
+  virtual obj* uminus() const override;
+  virtual obj* mult(const obj*) const override;
+  virtual obj* div(const obj*) const override;
+  virtual obj* mod(const obj*) const override;
+  virtual obj* idiv(const obj*) const override;
+  virtual obj* lt(const obj*) const override;
+  virtual obj* le(const obj*) const override;
+  virtual obj* ge(const obj*) const override;
+  virtual obj* gt(const obj*) const override;
 };
 
 // Un intero non si modifica mai dopo la creazione: lo stesso oggetto e' condiviso (costanti
@@ -85,7 +102,7 @@ public:
   virtual void store(int intern, obj* value) override;
   virtual const obj* tipoDi() const override;
   //
-   const strObj* check_str(const obj* o,const char* msg) const {const strObj* oo=dynamic_cast<const strObj*>(o);if (oo==nullptr) throw domain_error(msg);return oo;}
+   const strObj* check_str(const obj* o,const char* msg) const {const strObj* oo=dynamic_cast<const strObj*>(o);if (oo==nullptr) erroreOperando(msg,o);return oo;}
 };
 
 class boolObj:public obj {

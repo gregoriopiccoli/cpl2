@@ -3,7 +3,7 @@
 ## Purpose
 Definisce gli operatori di confronto `=` e `<>`: il confronto con `nil` è sempre definito, `<>`
 vale `not =`, i tipi incompatibili non nil restano un errore, e i messaggi d'errore dei confronti
-fra int nominano l'operatore scritto.
+fra int nominano l'operatore scritto; un `nil` negli altri operatori dice quale operando è `nil`.
 
 ## Requirements
 
@@ -46,9 +46,11 @@ restare un errore runtime.
 - **THEN** il programma si ferma con `str <> with a non str`
 
 ### Requirement: I messaggi dei confronti fra int nominano l'operatore
-Quando l'operando destro di un confronto con un int a sinistra non è un numero, il messaggio SHALL
-nominare l'operatore scritto: `int op = with a non int`, `int op <> with a non int`, `int op <
-with a non int`, `int op <= with a non int`, `int op >= with a non int`, `int op > with a non int`.
+Quando l'operando destro di un confronto con un int a sinistra non è un numero e non è `nil`, il
+messaggio SHALL nominare l'operatore scritto: `int op = with a non int`, `int op <> with a non
+int`, `int op < with a non int`, `int op <= with a non int`, `int op >= with a non int`, `int op >
+with a non int`. Con `nil` a destra valgono `=`/`<>` definiti e, per gli altri, il requisito "nil a
+destra di un operatore".
 
 #### Scenario: <> con una stringa
 - **WHEN** viene eseguito `? 1 <> "a"`
@@ -57,3 +59,47 @@ with a non int`, `int op <= with a non int`, `int op >= with a non int`, `int op
 #### Scenario: <=, >=, >
 - **WHEN** vengono eseguiti, ciascuno in un `try`, `? 1 <= "a"`, `? 1 >= "a"` e `? 1 > "a"`
 - **THEN** i messaggi sono `int op <= with a non int`, `int op >= with a non int` e `int op > with a non int`
+
+#### Scenario: >= con nil
+- **WHEN** viene eseguito `? 1 >= nil` con `nil` in una variabile
+- **THEN** il messaggio è `the right operand of >= is nil`
+
+### Requirement: nil a sinistra di un operatore
+Un `nil` come operando sinistro di `+`, `-`, `*`, `/`, `div`, `mod`, `<`, `<=`, `>`, `>=` SHALL
+fermare il programma con l'errore runtime `the left operand of <op> is nil`, dove `<op>` è
+l'operatore scritto; `-` unario su `nil` SHALL dare `the operand of unary - is nil`. `=` e `<>`
+restano definiti.
+
+#### Scenario: un pre su un parametro non passato
+- **WHEN** `proc p(int i)` ha `pre i>=0` alla riga 31 e il programma chiama `p()`
+- **THEN** il programma si ferma con `q:31: the left operand of >= is nil`
+
+#### Scenario: operatori aritmetici
+- **WHEN** con `var any vn := nil` vengono eseguiti, ciascuno in un `try`, `? vn + 1`, `? vn div 2` e `? vn mod 2`
+- **THEN** i messaggi sono `the left operand of + is nil`, `the left operand of div is nil` e `the left operand of mod is nil`
+
+#### Scenario: meno unario
+- **WHEN** con `var any vn := nil` viene eseguito `? -vn`
+- **THEN** il messaggio è `the operand of unary - is nil`
+
+#### Scenario: confronto concatenato
+- **WHEN** con `var any vn := nil` viene eseguito `? vn < 1 < 2`
+- **THEN** il messaggio è `the left operand of < is nil`
+
+### Requirement: nil a destra di un operatore
+Con un int, un float, una str, una date, un datetime o un clocktime a sinistra, un `nil` come
+operando destro di un operatore che il tipo sinistro definisce (diverso da `=` e `<>`) SHALL
+fermare il programma con `the right operand of <op> is nil`. Un operando destro non `nil` del tipo
+sbagliato SHALL dare il messaggio del tipo sinistro, come prima.
+
+#### Scenario: int e float
+- **WHEN** con `var any vn := nil` vengono eseguiti, ciascuno in un `try`, `? 1 + vn` e `? 1.5 < vn`
+- **THEN** i messaggi sono `the right operand of + is nil` e `the right operand of < is nil`
+
+#### Scenario: str e date
+- **WHEN** con `var any vn := nil` vengono eseguiti, ciascuno in un `try`, `? "a" + vn` e `? #2026-01-01# < vn`
+- **THEN** i messaggi sono `the right operand of + is nil` e `the right operand of < is nil`
+
+#### Scenario: operando non nil del tipo sbagliato
+- **WHEN** viene eseguito `? 1 + true`
+- **THEN** il messaggio è `integer + with a non integer`

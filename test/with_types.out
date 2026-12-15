@@ -14,4 +14,4 @@ fine
 46: xn: value -1 is not compatible with type int with(...)
 52: y: value 0 is not compatible with type int! with(...)
 58: with: the predicate is not a bool
-64: gt not implemented
+64: the left operand of > is nil

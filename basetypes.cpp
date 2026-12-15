@@ -86,12 +86,12 @@ obj* intObj::div(const obj* o) const {
 }
 
 obj* intObj::idiv(const obj* o) const {
-  const intObj* oo=check_int(o,"integer idiv with a non integer");
+  const intObj* oo=check_int(o,"integer div with a non integer");
   return nuovoInt(quozienteIntero(value,oo->value));
 }
 
 obj* intObj::mod(const obj* o) const {
-  const intObj* oo=check_int(o,"integer % with a non integer");
+  const intObj* oo=check_int(o,"integer mod with a non integer");
   return nuovoInt(restoIntero(value,oo->value));
 }
 
@@ -101,6 +101,37 @@ obj* obj::ne(const obj* o) const {
 
 obj* nilObj::eq(const obj* o) const {
   return (o==theNil?theTrue:theFalse);
+}
+
+[[noreturn]] __attribute__((noinline,cold)) static void erroreNilSinistra(const char* op){
+  throw domain_error(string("the left operand of ")+op+" is nil");
+}
+
+obj* nilObj::plus(const obj*) const {erroreNilSinistra("+");}
+obj* nilObj::minus(const obj*) const {erroreNilSinistra("-");}
+obj* nilObj::mult(const obj*) const {erroreNilSinistra("*");}
+obj* nilObj::div(const obj*) const {erroreNilSinistra("/");}
+obj* nilObj::idiv(const obj*) const {erroreNilSinistra("div");}
+obj* nilObj::mod(const obj*) const {erroreNilSinistra("mod");}
+obj* nilObj::lt(const obj*) const {erroreNilSinistra("<");}
+obj* nilObj::le(const obj*) const {erroreNilSinistra("<=");}
+obj* nilObj::ge(const obj*) const {erroreNilSinistra(">=");}
+obj* nilObj::gt(const obj*) const {erroreNilSinistra(">");}
+obj* nilObj::uminus() const {throw domain_error("the operand of unary - is nil");}
+
+// i messaggi hanno tutti la forma "<tipo> [op ]<op> with a non <tipo>": l'operatore e' la parola
+// prima di " with a non"; un messaggio di altra forma resta com'e'
+__attribute__((noinline,cold)) void erroreOperando(const char* msg,const obj* o){
+  if (o==theNil.get()){
+    string m(msg);
+    size_t w=m.find(" with a non");
+    if (w!=string::npos){
+      size_t a=m.rfind(' ',w-1);
+      a=(a==string::npos)?0:a+1;
+      throw domain_error("the right operand of "+m.substr(a,w-a)+" is nil");
+    }
+  }
+  throw domain_error(msg);
 }
 
 obj* intObj::eq(const obj* o) const {
@@ -275,7 +306,7 @@ static int segno(long long a,long long b){return a<b?-1:(a>b?1:0);}
 
 int dateObj::confronta(const obj* o,const char* msg) const {
   long long altro;
-  if (!msIstante(o,altro)) throw domain_error(msg);
+  if (!msIstante(o,altro)) erroreOperando(msg,o);
   return segno(giorniDaCivile(anno,mese,giorno)*86400000LL,altro);
 }
 
@@ -306,7 +337,7 @@ string datetimeObj::print() const {
 
 int datetimeObj::confronta(const obj* o,const char* msg) const {
   long long altro;
-  if (!msIstante(o,altro)) throw domain_error(msg);
+  if (!msIstante(o,altro)) erroreOperando(msg,o);
   return segno(ms,altro);
 }
 
@@ -321,7 +352,7 @@ string clocktimeObj::print() const {return stampaOra(ms);}
 
 int clocktimeObj::confronta(const obj* o,const char* msg) const {
   const clocktimeObj* oo=dynamic_cast<const clocktimeObj*>(o);
-  if (oo==nullptr) throw domain_error(msg);
+  if (oo==nullptr) erroreOperando(msg,o);
   return segno(ms,oo->ms);
 }
 

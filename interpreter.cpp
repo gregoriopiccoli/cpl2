@@ -445,7 +445,7 @@ double floatObj::check_num(const obj* o,const char* msg) const {
   const obj* t=o->tipoDi();
   if (t==theFloatType) return static_cast<const floatObj*>(o)->value;
   if (t==theIntType) return (double)static_cast<const intObj*>(o)->value;
-  throw domain_error(msg);
+  erroreOperando(msg,o);
 }
 
 // l'operando e' il testo della costante come lo scrive il lexer (cifre.cifre, senza _)
@@ -506,14 +506,14 @@ pcodeDateTimeConst::pcodeDateTimeConst(const string& v):spcode(v),theValue{nullp
 }
 
 const intObj* intObj::check_int(const obj* o,const char* msg) const {
-  if (o->tipoDi()!=theIntType) throw domain_error(msg);
+  if (o->tipoDi()!=theIntType) erroreOperando(msg,o);
   return static_cast<const intObj*>(o);
 }
 
 bool intObj::is_int(const obj* o) const {return o->tipoDi()==theIntType;}
 
 double intObj::to_float(const obj* o,const char* msg) const {
-  if (o->tipoDi()!=theFloatType) throw domain_error(msg);
+  if (o->tipoDi()!=theFloatType) erroreOperando(msg,o);
   return static_cast<const floatObj*>(o)->value;
 }
 
