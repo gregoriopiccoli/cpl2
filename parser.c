@@ -530,6 +530,9 @@ typedef struct scope {
 	// solo classe (change classi-generiche): i parametri di tipo; nei metodi si leggono con LOAD_PARTIPO
 	int npt,cappt;
 	char** partipo;
+	// i parametri valore fra quelli di partipo (change parametri-valore): solo per il messaggio
+	int npv,cappv;
+	char** partipov;
 	// modulo e classe (change nomi-locali): i nomi dichiarati local, raggiungibili solo come nome
 	// nudo; this.x / thismodule.x su uno di questi e' un errore di compilazione
 	int nl,capl;
@@ -783,6 +786,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
 	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
 	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
+	sc->npv=0;sc->cappv=0;sc->partipov=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;
@@ -812,6 +816,8 @@ void scopeChiudi(parserState* s){
 	free(sc->basi);
 	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
 	free(sc->partipo);
+	for(int i=0;i<sc->npv;i++) free(sc->partipov[i]);
+	free(sc->partipov);
 	for(int i=0;i<sc->nl;i++) free(sc->locali[i]);
 	free(sc->locali);
 	free(sc->withPila);
@@ -1273,15 +1279,25 @@ void nomeCostante(parserState* s,const char* nome){
 // --- classi generiche (change classi-generiche)
 //
 // I parametri di tipo letti da generic_par ("T:k", k = numero di vincoli, gia' emessi) aspettano qui
-// l'azione di classname; func e proc generiche li scartano (restano un COMMENT).
+// l'azione di classname o di funcname/procname. Un parametro valore (change parametri-valore,
+// vincoli=-1) e' "n=1": il suo tipo, gia' emesso, e' l'unico oggetto sulla pila.
 void parTipoAggiungi(parserState* s,const char* nome,int vincoli){
 	if (s->nParTipo==s->capParTipo){
 		s->capParTipo=s->capParTipo?s->capParTipo*2:4;
 		s->parTipo=realloc(s->parTipo,s->capParTipo*sizeof(char*));
 	}
 	char* t=malloc(strlen(nome)+16);
-	sprintf(t,"%s:%d",nome,vincoli);
+	if (vincoli<0) sprintf(t,"%s=1",nome);
+	else sprintf(t,"%s:%d",nome,vincoli);
 	s->parTipo[s->nParTipo++]=t;
+}
+
+// toglie ":k" o "=1" dal parametro (resta il nome); vero per un parametro valore
+static int parTipoNome(char* t){
+	char* p=strpbrk(t,":=");
+	int valore=p && *p=='=';
+	if (p) *p=0;
+	return valore;
 }
 
 void parTipoSvuota(parserState* s){
@@ -1317,7 +1333,7 @@ void parTipoFunzione(parserState* s){
 	scope* sc=&s->scopi[s->nScopi-1];
 	for(int i=0;i<s->nParTipo;i++) {
 		char* t=s->parTipo[i];
-		*strrchr(t,':')=0;
+		if (parTipoNome(t)) elencoAggiungi(&sc->partipov,&sc->npv,&sc->cappv,t);
 		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);
 	}
 	parTipoSvuota(s);
@@ -1329,7 +1345,7 @@ static int parametroDiTipoFunz(parserState* s,const char* nome){
 	if (s->parTipoFunz) {
 		size_t n=strlen(nome);
 		for(int i=0;i<s->nParTipo;i++)
-			if (strncmp(s->parTipo[i],nome,n)==0 && s->parTipo[i][n]==':') return 1;
+			if (strncmp(s->parTipo[i],nome,n)==0 && (s->parTipo[i][n]==':' || s->parTipo[i][n]=='=')) return 1;
 		return 0;
 	}
 	if (s->nScopi<2) return 0;
@@ -1343,7 +1359,8 @@ static void controllaNonParTipo(parserState* s,const char* nome){
 	if (s->parTipoFunz || !parametroDiTipoFunz(s,nome)) return;
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
-	diagPos(riga,colonna,"'%s' is a type parameter and cannot be declared\n",nome);
+	scope* sc=&s->scopi[s->nScopi-1];
+	diagPos(riga,colonna,"'%s' is a %s parameter and cannot be declared\n",nome,elencoHa(sc->partipov,sc->npv,nome)?"value":"type");
 	mostraSeCorrente(s,riga,byte);
 	s->errors++;
 }
@@ -1368,7 +1385,7 @@ void classeApri(parserState* s,const char* nome){
 	scope* sc=&s->scopi[s->nScopi-1];
 	for(int i=0;i<s->nParTipo;i++) {
 		char* t=s->parTipo[i];
-		*strrchr(t,':')=0;                  // solo il nome
+		if (parTipoNome(t)) elencoAggiungi(&sc->partipov,&sc->npv,&sc->cappv,t);   // solo il nome
 		scopeDichiara(s,t);
 		nomeCostante(s,t);
 		elencoAggiungi(&sc->partipo,&sc->npt,&sc->cappt,t);

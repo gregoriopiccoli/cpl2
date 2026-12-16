@@ -1044,6 +1044,7 @@ class pcodeGenericClass: public spcode {
 public:
   int nome;
   vector<int> parametri,nVincoli;
+  vector<char> valore;                     // parametro valore ("dim=1", change parametri-valore): nVincoli e' 1, il suo tipo
   explicit pcodeGenericClass(const string& s);
   virtual void exec(interp& interpreter) const override;
 };
@@ -1053,6 +1054,7 @@ public:
 class pcodeGenericFunc: public spcode {
 public:
   vector<int> parametri,nVincoli;
+  vector<char> valore;                     // parametro valore ("n=1", change parametri-valore)
   explicit pcodeGenericFunc(const string& s);
   virtual void exec(interp& interpreter) const override;
 };

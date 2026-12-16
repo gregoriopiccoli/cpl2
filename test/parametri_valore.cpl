@@ -1,0 +1,181 @@
+-- parametri valore dei generici (change parametri-valore): class [T, int dim] vector, func [int n] f()
+
+-- l'esempio di deptypes.cpl, corretto (values.Len, v1 costruito)
+class [T,int dim] vector  // int dim e' un valore costante attributo della classe
+  var array[T] a local
+  proc Init(T values ...)
+    var int i,l:=values.Len
+    if l>dim
+      raise("too many elements constructing vector")
+    end
+    a:=[]
+    for i:=0 to dim-1     // qui usa "dim"
+      a.Append(iif(i<l,values[i],nil))
+    end
+  end
+  func T Slice(int idx)
+    if not(0<=idx<dim)
+      raise("Out of bounds")
+    end
+    result:=a[idx]
+  end
+  proc Storeslice(int idx, T value)
+    if not(0<=idx<dim)
+      raise("Out of bounds")
+    end
+    a[idx]:=value
+  end
+  func int Quanti()
+    result := dim
+  end
+end
+
+var vector[int,10] v1 := vector[int,10]()
+var vector[int,10] v2 := vector[int,10](1,2,3)
+v1[1]:=10
+? v1[1], " ", v1[0], " ", v2[2], " ", v2[3]
+? v1
+
+-- due dimensioni, due classi; il valore e' un membro costante
+? vector[int,10]().Quanti(), " ", vector[int,20]().Quanti()
+? (vector[int,10]() is vector[int,20]), " ", (v1 is vector[int,10])
+? vector[int, 7].dim, " ", vector[int, 7]().dim
+? vector[int, 7].Dict
+? vector
+? vector[str, 3]
+
+-- argomenti: nome e letterale danno la stessa classe (cache con l'uguaglianza dei valori)
+const int n := 10
+var int k := 5
+? (vector[int, n]() is vector[int, 10]), " ", (vector[int, k]() is vector[int, 5])
+
+-- func con il solo valore, letterale negativo; un nome del modulo con lo stesso nome
+func [int n] int doppio()
+  result := 2*n
+end
+? doppio[-4](), " ", doppio[21](), " ", doppio[k]()
+var int nn := 99
+func [int nn] int leggi()
+  result := nn
+end
+? leggi[3](), " ", nn
+
+-- tipi ammessi: enum, str, date, bool, unioni, with (anche diretto)
+enum colore rosso, verde
+class [colore c, str s, date d, bool b] w
+end
+? w[colore.rosso, "a", #2026-12-16#, true]
+? (w[colore.rosso, "a", #2026-12-16#, true]() is w[colore.rosso, "a", #2026-12-16#, true]), " ", (w[colore.verde, "a", #2026-12-16#, true]() is w[colore.rosso, "a", #2026-12-16#, true])
+class [int|str x] u
+end
+? u[1], " ", u["1"]
+type int with this>0 positivo
+class [T, positivo dim] pv
+end
+class [int with this<0 neg] nv
+end
+? pv[int, 3], " ", nv[-2]
+
+-- inferenza: n dedotto dalle istanze, uniforme fra gli argomenti
+proc [T, int n] p(vector[T,n] a, vector[T,n] b)
+  ? "p ", n, " ", T
+end
+p(vector[int,10](), vector[int,10]())
+p(v1, v2)
+proc [T, int n] p1(vector[T,n] a)
+  ? "p1 ", n
+end
+p1(vector[str,4]())
+
+-- metodi generici con un parametro valore, inherited
+class C
+  var int base := 1
+  func [int n] int m(int x)
+    result := n*x+base
+  end
+end
+class D(C)
+  func [int n] int m(int x)
+    result := inherited(x)*100
+  end
+end
+var D d := D()
+? d.m[3](2), " ", d.m[4](1)
+
+-- errori a runtime (casi che si prendono con try)
+try
+  ? v1[10]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p(vector[int,10](), vector[int,20]())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p[int,10](vector[int,10](), vector[int,20]())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var vector[int,10] v3 := vector[int,20]()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? pv[int, 0]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vector[int, str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vector[int, "dieci"]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any niente
+  ? vector[int, niente]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vector[10, 10]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vector[int]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any x := vector[int, 2](1, 2, 3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func [int m] int g(int x)
+  result := m
+end
+try
+  ? g(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

@@ -197,8 +197,8 @@ static int creaAppoggio(char* buf,size_t dim){
 	return 0;
 }
 
-// rimozione della directory di appoggio: il runner ci mette solo file, quindi
-// basta svuotarla e togliere la directory. Un processo interrotto prima di qui
+// rimozione della directory di appoggio: il runner ci mette file e la sottodirectory
+// pcd_vecchi (che si svuota allo stesso modo), poi si toglie la directory. Un processo interrotto prima di qui
 // lascia una directory orfana in TMPDIR, mai un file nella directory dei test
 static void rimuoviAppoggio(const char* dir){
 	DIR* d=opendir(dir);
@@ -208,7 +208,7 @@ static void rimuoviAppoggio(const char* dir){
 		char percorso[PERCORSO];
 		if (strcmp(e->d_name,".")==0||strcmp(e->d_name,"..")==0) continue;
 		snprintf(percorso,sizeof percorso,"%s/%s",dir,e->d_name);
-		unlink(percorso);
+		if (unlink(percorso)!=0) rimuoviAppoggio(percorso);   // una directory (pcd_vecchi)
 	}
 	closedir(d);
 	if (rmdir(dir)!=0)
@@ -332,6 +332,8 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 // (requisito "Test di sola compilazione"). Un qualsiasi passaggio che non riesce
 // rende il test fallito e il giro continua con gli altri (requisito "Isolamento
 // ed esito di ogni test")
+static void confrontaUscita(rapporto* rap,const char* nome,const char* atteso,const char* catturato);
+
 static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome,int soloCompilazione,rapporto* rap){
 	char src[PERCORSO],dst[PERCORSO],cmd[PERCORSO],catturato[PERCORSO],atteso[PERCORSO];
 	char motivo[PERCORSO+128];
@@ -410,6 +412,11 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// confronto byte per byte con il .out originale, nella directory dei test
 	// (D3): nessuna normalizzazione, nessuna tolleranza sugli spazi
 	snprintf(atteso,sizeof atteso,"%s/%s.out",dirTest,nome);
+	confrontaUscita(rap,nome,atteso,catturato);
+}
+
+// il risultato catturato confrontato byte per byte con il .out atteso
+static void confrontaUscita(rapporto* rap,const char* nome,const char* atteso,const char* catturato){
 	{
 		size_t na=0,nb=0;
 		char* a=leggiFile(atteso,&na);
@@ -426,6 +433,59 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		free(a);
 		free(b);
 	}
+}
+
+// ------------------------------------------------------------------
+// p-code delle versioni precedenti (change parametri-valore)
+// ------------------------------------------------------------------
+
+// <dir>/pcd_vecchi/<x>.pcd + <x>.out: un .pcd scritto da un compilatore di prima, conservato com'e'
+// (AGENTS.md: l'interprete esegue il p-code di ogni versione precedente). Si copia (byte per byte)
+// in <appoggio>/pcd_vecchi, si esegue senza ricompilarlo e senza --jit, con --typecheck come i
+// test completi, e l'uscita si confronta con il .out. Il .cpl accanto, se c'e', e' solo
+// documentazione: non si compila mai. Un .pcd senza .out e' un fallimento.
+static void eseguiPcdVecchi(const char* dirTest,const char* appoggio,rapporto* rap){
+	char dir[PERCORSO],dst[PERCORSO],radice[PERCORSO];
+	char** nomi=NULL;
+	int n=0,k;
+	snprintf(dir,sizeof dir,"%s/pcd_vecchi",dirTest);
+	DIR* d=opendir(dir);
+	if (d==NULL) return;                    // nessun p-code conservato
+	struct dirent* e;
+	while ((e=readdir(d))!=NULL){
+		if (!finisceCon(e->d_name,".pcd")) continue;
+		e->d_name[strlen(e->d_name)-4]='\0';
+		if (aggiungi(&nomi,&n,e->d_name)!=0) break;
+	}
+	closedir(d);
+	if (n>1) qsort(nomi,(size_t)n,sizeof(char*),confrontaNomi);
+	snprintf(dst,sizeof dst,"%s/pcd_vecchi",appoggio);
+	if (mkdir(dst,0700)!=0 || getcwd(radice,sizeof radice)==NULL){
+		for (k=0;k<n;k++) fallito(rap,nomi[k],"cannot prepare the directory of the kept p-code");
+		liberaElenco(nomi,n);
+		return;
+	}
+	for (k=0;k<n;k++){
+		char nome[PERCORSO],src[PERCORSO],copia[PERCORSO],atteso[PERCORSO],catturato[PERCORSO],cmd[3*PERCORSO];
+		snprintf(nome,sizeof nome,"pcd_vecchi/%s",nomi[k]);
+		snprintf(src,sizeof src,"%s/%s.pcd",dir,nomi[k]);
+		snprintf(copia,sizeof copia,"%s/%s.pcd",dst,nomi[k]);
+		snprintf(atteso,sizeof atteso,"%s/%s.out",dir,nomi[k]);
+		snprintf(catturato,sizeof catturato,"%s/%s.stdout",dst,nomi[k]);
+		if (!eFileRegolare(atteso)){fallito(rap,nome,"kept p-code without a matching .out");continue;}
+		if (copiaFile(src,copia)!=0){fallito(rap,nome,"cannot copy the kept p-code");continue;}
+		snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck '%s.pcd')",dst,radice,nomi[k]);
+		int rc=eseguiCatturando(cmd,catturato);
+		if (rc!=0){
+			char motivo[64];
+			if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
+			else snprintf(motivo,sizeof motivo,"run failed (code %d)",rc);
+			fallito(rap,nome,motivo);
+			continue;
+		}
+		confrontaUscita(rap,nome,atteso,catturato);
+	}
+	liberaElenco(nomi,n);
 }
 
 int main(int argc,char** argv){
@@ -491,6 +551,7 @@ int main(int argc,char** argv){
 	// elenchi sono gia' ordinati per nome, quindi il giro resta deterministico
 	for (k=0;k<rc.nTest;k++)
 		eseguiTest(dirTest,appoggio,rc.test[k],0,&rap);
+	eseguiPcdVecchi(dirTest,appoggio,&rap);  // i p-code conservati delle versioni precedenti
 	for (k=0;k<rc.nSoloCompilazione;k++)
 		eseguiTest(dirTest,appoggio,rc.soloCompilazione[k],1,&rap);
 	rimuoviAppoggio(appoggio);

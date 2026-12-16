@@ -24,8 +24,8 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 - The design of the change must say how each earlier version is loaded, and the change must
   **test** it: keep a `.pcd` compiled with the previous version (written by the old compiler, not
   regenerated) among the fixtures and check that the new interpreter runs it with the same output.
-  `runtest` copies and compiles only `.cpl` files, so the first change that bumps the version must
-  also give `runtest` (or a script beside it) a way to run such a kept `.pcd`.
+  `runtest` runs such a kept `.pcd` from `test/pcd_vecchi/` (with its `.out`, never recompiled:
+  see "Tests"); put the new one there.
 - The only exception was `0.0.1` -> `0.0.2` (change formato-call), done while cpl2 was unpublished:
   `0.0.1` p-code is still rejected and must be recompiled (`--jit` does it when the `.cpl` is
   there). An old `fib.pcd` failing that way is this exception, not a bug.
@@ -954,6 +954,46 @@ its disassembly). **`vector::assign` must not get another call site**: `fonte.as
 Not done: inference for generic class constructors, partially written type arguments, unions or
 common ancestors on a conflict, inference from the expected result type, a per-call-site cache.
 Fixtures: `test/inferenza_generici.cpl`.
+
+**Value parameters** (change parametri-valore): a generic's parameter list may also hold `<type>
+<name>` (`class [T, int dim] vector`, `func [int n] int f()`, methods too; grammar `generic_par ::=
+type ID`, no lemon conflicts, even with a `with` written directly). The value is part of the
+instantiation (meaning A of `deptypes.cpl`): `vector[int,10]` and `vector[int,20]` are different
+classes. P-code: the type's p-code, then the parameter in the operand as `dim=1` (`"vector T:0
+dim=1"`, `"n=1"`; `=` marks the kind, 1 = objects on the stack, `parTipoAggiungi(...,-1)`).
+**No `PCODE_VERSIONE` bump**: old p-code never contains `=`, so `pcodeGenericClass`/
+`pcodeGenericFunc` (`find_first_of(":=")`, `valore`) read every 0.0.2 operand as before, like the
+`P` flag of `CALL`; this is tested by the kept `test/pcd_vecchi/generici_0_0_2.pcd` (see "Tests").
+Arguments: `targ_list` takes `targ` = a `type` or a literal (`INT_CONST`, `MINUS INT_CONST` through
+`emitCaseIntConst`, `STR_CONST`, `TRUE`, `FALSE`, `DATE_CONST` through `emitDateConst`); a name is
+already a type (`LOAD n`, so a variable passes its value); computed expressions (`n+1`) are not
+allowed. Runtime: `templateObj::tipiValore` (per parameter, `nullptr` for a type parameter; filled
+with the constraints by `prendiParametri`, shared by both pcodes). At the declaration
+`controllaVincoli` requires `tipoValoreAmmesso` (`int`, `str`, `bool`, `date`, `datetime`,
+`clocktime`, enums, through `!`, unions, `with`): `class m.v: float cannot be the type of a value
+parameter`. `istanzia` checks a value argument with `staIn` under `regolaIs` and `interpCorrente` (so
+`nil` is rejected and a `with` predicate always runs): `class m.vector: "dieci" is not a valid value
+for int dim`; the cache compares values with `valoriUguali` (same `tipoDi()` and `eq` true); names
+print values with `stampaArgomento` (strings quoted): `<class m.vector[int, 10]>`; the template
+prints `<generic class m.vector[T, int dim]>`. The parameter becomes a constant member **with its
+declared type** (in `parametriTipo`, so `LOAD_PARTIPO`, `Dict`, inheritance and `deduciModello` are
+unchanged); the compiler treats it like `T` (`partipo`; `partipov` only picks the message `'n' is a
+value parameter and cannot be declared`). Inference: `schemaFirma` binds it to a `variabileTipo`
+with `valore`; `deduci` ignores such a variable written directly as a parameter type, `deduciTipo`
+(from `deduciModello`) binds the member's value, `lega` compares values with `valoriUguali`, no
+`int`/`float` widening: `cannot infer n of proc m.p: 10 and 20`, always, also without `-c` (with
+explicit arguments only the `-c` parameter check catches it). `expandBaseClasses`: a redefined
+generic method keeps the kind per position and the value type (`class m.B: p has a value parameter
+n in m.A but not in m.B`, `the value parameter n of p is int in m.A but str in m.B`). `verify`:
+`vincoliGenerico` counts `=1`, so a generic with a value parameter is never in `funcGeneriche`
+(calls not resolved); the value is opaque. Callgrind: `fib(22)` 55.239.413 -> 55.239.478, method
+loop 461.957.945 -> 461.957.986 (start-up only). Known limit (pre-existing, generic methods): a
+module name in the parameter types of a generic method (`func [T, int n] int m(vector[T,n] v)` in a
+class) is `name 'vector' not found in class m.C` when instantiated after `ENDCLASS`, so a method
+cannot infer a value parameter yet. Not done: computed arguments, the implicit form (`n` not
+declared), inference for constructors, a value fixed by `Init` (meaning B), strict inference for the
+types inside a model. Fixtures: `test/parametri_valore.cpl`, `test/parametri_valore_err.cpl`,
+`test/verifica/parametri_valore.cpl`. Manual: `docs/generici in cpl2.md` section 8.
 
 **`inherited`** (change chiamata-ereditata): in a method, `inherited(args)` calls the version of the
 same method defined in the **bases of the class the method is written in** (not the instance's
@@ -2269,6 +2309,13 @@ make && ./runtest              # run every test in test/  (the default directory
   has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
   does not compile makes its importers fail ("esecuzione fallita"; the first shows the compiler's
   diagnostics, later ones `<x>.pcd has errors!`, since the compiler leaves a partial `.pcd`).
+- **Kept p-code of earlier versions** (change parametri-valore): every `<dir>/pcd_vecchi/<x>.pcd`
+  with an `<x>.out` beside is copied byte for byte to `<tmp>/pcd_vecchi` and run **without
+  recompiling and without `--jit`** (`./interpreter --typecheck <x>.pcd`), and its stdout compared
+  with `<x>.out`; a `.pcd` without `.out` fails. These run after the full tests and are reported as
+  `pcd_vecchi/<x>`. The `<x>.cpl` beside is documentation only: never compile it into that `.pcd`
+  again — the point is that it was written by an earlier compiler. The first one is
+  `test/pcd_vecchi/generici_0_0_2.pcd` (generics, written before change parametri-valore).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.

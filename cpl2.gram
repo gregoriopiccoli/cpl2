@@ -181,8 +181,17 @@ btype ::= dottedid LSQ targ_list(N) RSQ.          {emit_i(P_GENERIC_INST,N);}
 
 // argomenti di un generico: tipi completi; niente nome dopo il tipo (non e' type_list)
 %type targ_list {int}
-targ_list(N) ::= type.                            {N = 1;}
-targ_list(N) ::= targ_list(P) COMMA type.         {N = P+1;}
+targ_list(N) ::= targ.                            {N = 1;}
+targ_list(N) ::= targ_list(P) COMMA targ.         {N = P+1;}
+// un argomento: un tipo, o il letterale di un parametro valore (change parametri-valore); un nome
+// e' gia' un tipo (dottedid: LOAD del nome, quindi anche il valore di una variabile)
+targ ::= type.
+targ ::= INT_CONST(value).                        {emitCaseIntConst(sState,value,0);dispose(&value);}
+targ ::= MINUS INT_CONST(value).                  {emitCaseIntConst(sState,value,1);dispose(&value);}
+targ ::= STR_CONST(value).                        {emit_s(P_STR_CONST,value);dispose(&value);}
+targ ::= DATE_CONST(value).                       {emitDateConst(sState,value);dispose(&value);}
+targ ::= TRUE.                                    {emit(P_TRUE);}
+targ ::= FALSE.                                   {emit(P_FALSE);}
 
 generic ::=.
 generic ::= LSQ generic_list RSQ.                 {genericoFunzione(sState);}   // GENERIC_FUNC al modulo, COMMENT nei metodi (change funzioni-generiche)
@@ -197,6 +206,8 @@ generic_list ::= generic_list COMMA generic_par.
 // un parametro di tipo, con il vincolo opzionale: i tipi da cui deve derivare
 generic_par ::= ID(value).                        {parTipoAggiungi(sState,value,0);dispose(&value);}
 generic_par ::= ID(value) LT nomtipo_list(N) GT.  {parTipoAggiungi(sState,value,N);dispose(&value);}
+// un parametro valore (change parametri-valore): il tipo (gia' emesso) seguito dal nome
+generic_par ::= type ID(value).                   {parTipoAggiungi(sState,value,-1);dispose(&value);}
 
 // --- enum ---
 

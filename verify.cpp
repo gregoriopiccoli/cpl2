@@ -67,10 +67,11 @@ static string primaParola(const string& s){
 }
 
 // GENERIC_CLASS "mia T:k U:j" (o GENERIC_FUNC "T:k U:j"): il numero totale dei vincoli (k+j), sulla
-// pila prima del pcode
+// pila prima del pcode; un parametro valore "n=1" (change parametri-valore) conta il suo tipo. Una
+// generica con un parametro valore non e' quindi "senza vincoli": le sue chiamate non si risolvono
 static int vincoliGenerico(const string& s){
   int t=0;
-  for (size_t p=s.find(':');p!=string::npos;p=s.find(':',p+1)) t+=atoi(s.c_str()+p+1);
+  for (size_t p=s.find_first_of(":=");p!=string::npos;p=s.find_first_of(":=",p+1)) t+=atoi(s.c_str()+p+1);
   return t;
 }
 
@@ -1785,7 +1786,7 @@ static void dividiInUnita(){
       // GENERIC_FUNC "T:0 U:1": i nomi dei parametri di tipo
       istringstream is(prg[gen->second].op);
       string w;
-      while (is >> w) { u.parTipo.push_back(w.substr(0,w.find(':'))); u.nomiDichiarati.insert(u.parTipo.back()); }
+      while (is >> w) { u.parTipo.push_back(w.substr(0,w.find_first_of(":="))); u.nomiDichiarati.insert(u.parTipo.back()); }
       u.nomiDichiarati.insert(prg[k].op);
     }
     const vector<string>* pt=u.parTipo.empty()?nullptr:&u.parTipo;

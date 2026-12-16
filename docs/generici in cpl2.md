@@ -8,6 +8,7 @@ Questo manuale descrive i generici come funzionano oggi in cpl2. Gli argomenti s
 - gli argomenti di tipo scritti esplicitamente;
 - l'inferenza degli argomenti di tipo;
 - i vincoli;
+- i parametri valore (`class [T, int dim] vector`);
 - gli errori e le prestazioni.
 
 Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali. Negli
@@ -713,7 +714,83 @@ della base, a runtime: `proc m.A.p: m.s does not satisfy the constraint m.s2 of 
 
 ---
 
-## 8. Errori
+## 8. Parametri valore
+
+Fra i parametri di un generico possono esserci anche **valori**: un tipo seguito da un nome
+(change parametri-valore). Il valore fa parte dell'istanziazione: `vector[int, 3]` e
+`vector[int, 4]` sono classi diverse, e tutte le istanze di `vector[int, 3]` vedono `dim` uguale a 3.
+
+```
+class [T, int dim] vector
+  var array[T] a local
+  proc Init()
+    a := []
+    for int i := 0 to dim-1
+      a.Append(nil)
+    end
+  end
+  func int Quanti()
+    result := dim
+  end
+end
+var vector[int, 3] v := vector[int, 3]()
+? v.Quanti()                           -- 3
+? vector[int, 3].dim                   -- 3
+? vector[int, 3]                       -- <class m.vector[int, 3]>
+? vector                               -- <generic class m.vector[T, int dim]>
+? (v is vector[int, 4])                -- false
+const int n := 3
+? (v is vector[int, n])                -- true
+```
+
+- **Argomenti.** Un nome (variabile, costante, parametro) o un letterale: intero, anche negativo,
+  stringa, `true`, `false`, data `#...#`. Un'espressione calcolata (`vector[int, n+1]`) no: si passa
+  da una `const`. Due istanziazioni con valori uguali (stesso tipo e `=`) sono la stessa classe.
+- **Nel corpo** il parametro è una costante, come `T`: nei metodi è quello della classe in cui sono
+  scritti, nella classe istanziata è un membro (`vector[int, 3].dim`, `v.dim`, in `Dict`).
+  Assegnarlo è `'dim' is a constant and cannot be assigned`, ridichiararlo `'n' is a value
+  parameter and cannot be declared`.
+- **Func e proc**, anche metodi: `func [int n] int doppio()` e `doppio[21]()` dà `42`.
+- **Tipi ammessi:** `int`, `str`, `bool`, `date`, `datetime`, `clocktime`, enum, i loro `T!`, le
+  unioni di questi e i tipi `with` su questi; non `float` (l'uguaglianza esatta renderebbe fragile
+  la cache), i contenitori (modificabili), le classi, `any`. Si controlla alla dichiarazione:
+  `class m.v: float cannot be the type of a value parameter`.
+
+```
+enum colore rosso, verde
+class [colore c, str s] etichetta
+end
+? etichetta[colore.rosso, "a"]         -- <class m.etichetta[colore.rosso, "a"]>
+type int with this>0 positivo
+class [positivo k] pos
+end
+? pos[2]                               -- <class m.pos[2]>
+```
+
+- **Il valore si controlla** all'istanziazione con le regole di `is`: niente `nil`, nessuna
+  promozione, e il predicato di un `with` gira sempre, anche senza `-c` (`pos[0]` è `class m.pos: 0
+  is not a valid value for int with(...) k`).
+- **Inferenza e uniformità.** Chiamata senza argomenti, una generica deduce un parametro valore dalle
+  istanze di una classe istanziata scritta nel tipo dei parametri, e i valori dati da più argomenti
+  devono essere uguali, sempre (anche senza `-c`):
+
+```
+proc [T, int n] somma(vector[T,n] a, vector[T,n] b)
+  ? "stessa dimensione: ", n
+end
+somma(v, vector[int, 3]())             -- stessa dimensione: 3
+somma(v, vector[int, 4]())             -- cannot infer n of proc m.somma: 3 and 4
+```
+
+  Con gli argomenti scritti (`somma[int, 3](v, w)`) il controllo è quello dei tipi dei parametri,
+  quindi solo con `-c`. Per i valori non c'è l'allargamento `int`/`float` dei tipi.
+- **Ridefinizione di un metodo generico:** in ogni posizione lo stesso genere di parametro, e per un
+  parametro valore lo stesso tipo (`class m.B: p has a value parameter n in m.A but not in m.B`,
+  `class m.B: the value parameter n of p is int in m.A but str in m.B`).
+
+---
+
+## 9. Errori
 
 Errori a runtime (con `m` il modulo):
 
@@ -733,6 +810,11 @@ Errori a runtime (con `m` il modulo):
 | nessuna informazione per l'inferenza | `cannot infer T of func m.crea: give its type arguments` |
 | metodo generico ridefinito come normale (o il contrario) | `class m.B: f is generic in m.A but not in m.B` |
 | metodo speciale generico | `class m.C: Init cannot be generic` |
+| tipo non ammesso per un parametro valore | `class m.v: float cannot be the type of a value parameter` |
+| valore non valido per un parametro valore | `class m.vector: "dieci" is not a valid value for int dim` |
+| valori dedotti diversi | `cannot infer n of proc m.somma: 3 and 4` |
+| ridefinizione con un altro genere di parametro | `class m.B: p has a value parameter n in m.A but not in m.B` |
+| ridefinizione con un altro tipo del valore | `class m.B: the value parameter n of p is int in m.A but str in m.B` |
 
 Per un metodo il nome è qualificato dalla classe: `cannot infer U of func m.C.m: give its type
 arguments`.
@@ -743,10 +825,11 @@ Errori di compilazione:
 |---|---|
 | `T := 1` in un generico | `'T' is a constant and cannot be assigned` |
 | `var int T` o un parametro chiamato `T` | `'T' is a type parameter and cannot be declared` |
+| `var int n` con `n` parametro valore | `'n' is a value parameter and cannot be declared` |
 
 ---
 
-## 9. Prestazioni
+## 10. Prestazioni
 
 - **Una chiamata normale non paga niente** per i generici.
 - **Ogni `primo[int]` scritto in un'espressione** cerca l'istanziazione nella cache, e ogni chiamata
@@ -767,7 +850,7 @@ end
 
 ---
 
-## 10. Cosa non c'è ancora
+## 11. Cosa non c'è ancora
 
 - **Inferenza** per il costruttore delle classi generiche e dal tipo atteso del risultato;
   argomenti di tipo scritti in parte.
@@ -776,6 +859,9 @@ end
 - **Unioni, `T!`, `with` e firme scritti direttamente** come argomenti in un'espressione: si passa
   da un alias `type`.
 - **Generici nelle interfacce:** `<I>` non controlla le firme dei metodi, generici o no.
+- **Parametri valore:** espressioni calcolate negli argomenti (`vector[T, n+m]`), la forma implicita
+  (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
+  attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
 - **`verify`:** le chiamate ai template e alle istanziazioni restano opache, e un metodo generico è
   verificato con il parametro di tipo sconosciuto.
 

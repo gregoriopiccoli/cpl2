@@ -3855,6 +3855,8 @@ public:
   int nome;                                 // interno del nome
   vector<int> parametri;                    // interni dei parametri di tipo
   vector<vector<obj*>> vincoli;             // per parametro: i tipi a cui l'argomento deve appartenere
+  // per parametro: il tipo di un parametro valore, nullptr per un parametro di tipo (change parametri-valore)
+  vector<obj*> tipiValore;
   pcodeProgram* prg;                        // il programma e l'inizio del corpo; il modulo dichiarante
   int inizio;                               // (puntatori grezzi come in withType: i moduli vivono quanto il processo)
   contextObj* modulo;
@@ -3879,13 +3881,15 @@ public:
   virtual void trace(Tracer& t) override {
 	if (schema) t(schema);
 	for(auto& v:vincoli) for(obj* o:v) t(o);
+	for(obj* o:tipiValore) if (o) t(o);
 	for(auto& i:cache) {for(obj* o:i.argomenti) t(o);t(i.risultato);if (i.contesto) t(i.contesto);}
   }
   const char* parola() const {return genere==CLASSE?"class":genere==FUNZIONE?"func":"proc";}
   string nomeLungo() const {return modulo->getName()+"."+theStringIntern.get(nome);}
   virtual string print() const override {
 	string r=string("<generic ")+parola()+" "+nomeLungo()+"[";
-	for(size_t i=0;i<parametri.size();i++) r+=(i?", ":"")+theStringIntern.get(parametri[i]);
+	for(size_t i=0;i<parametri.size();i++)
+	  r+=(i?", ":"")+(tipiValore[i]?stampaTipo(tipiValore[i])+" ":string())+theStringIntern.get(parametri[i]);
 	return r+"]>";
   }
   [[noreturn]] void erroreGenerico() const {throw domain_error(string(parola())+" "+nomeLungo()+" is generic: give its type arguments");}
@@ -3913,6 +3917,21 @@ static string nomeArgomento(const obj* a){
   } catch (...) {theNomiCorti=prima;throw;}
 }
 
+// un argomento di un generico nel nome di un'istanziazione o in un messaggio: un tipo come
+// nomeArgomento, il valore di un parametro valore come lo stampa ?, una stringa fra virgolette
+// (change parametri-valore)
+static string stampaArgomento(const obj* a){
+  if (a->tipoDi()==(const obj*)theStrType) return "\""+a->print()+"\"";
+  return nomeArgomento(a);
+}
+
+// due valori di un parametro valore sono lo stesso argomento: stesso tipo e = vero
+static bool valoriUguali(const obj* a,const obj* b){
+  if (a==b) return true;
+  if (a->tipoDi()!=b->tipoDi()) return false;
+  return a->eq(b)==(obj*)theTrue;
+}
+
 // esegue il corpo di una classe istanziata (definita dopo interp)
 void eseguiCorpoClasse(classObj* c,pcodeProgram* prg,int inizio);
 
@@ -3927,6 +3946,15 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
 	throw domain_error(p+" "+nomeLungo()+" takes "+to_string(parametri.size())+" type arguments, got "+to_string(argomenti.size()));
   for(size_t i=0;i<argomenti.size();i++) {
 	obj* a=argomenti[i];
+	if (tipiValore[i]) {                                   // parametro valore: le regole di is, il with gira
+	  verifica c;
+	  c.regolaIs=true;
+	  c.intp=interpCorrente;
+	  if (!staIn(tipiValore[i],a,c))
+		throw domain_error(p+" "+nomeLungo()+": "+(a==(obj*)theNil?string("nil"):stampaArgomento(a))+" is not a valid value for "+
+		                   nomeArgomento(tipiValore[i])+" "+theStringIntern.get(parametri[i]));
+	  continue;
+	}
 	if (a!=(obj*)theNil && a->comeTipo()==nullptr) throw domain_error(p+" "+nomeLungo()+": "+a->print()+" is not a type");
 	for(obj* v:vincoli[i])
 	  if (!sottotipo(a,v))
@@ -3934,11 +3962,13 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
   }
   for(auto& i:cache) {
 	bool uguali=true;
-	for(size_t k=0;k<argomenti.size() && uguali;k++) uguali=sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
+	for(size_t k=0;k<argomenti.size() && uguali;k++)
+	  uguali=tipiValore[k]?valoriUguali(argomenti[k],i.argomenti[k]):
+	                       sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
 	if (uguali) return i.risultato;
   }
   string n=theStringIntern.get(nome)+"[";
-  for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+nomeArgomento(argomenti[i]);
+  for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+stampaArgomento(argomenti[i]);
   n+="]";
   if (genere!=CLASSE) return istanziaFunzione(argomenti,n);
   return istanziaClasse(argomenti,n);
@@ -3949,7 +3979,8 @@ classObj* templateObj::istanziaClasse(const vector<obj*>& argomenti,const string
   c->origine=this;
   cache.push_back({argomenti,c,nullptr});                  // prima del corpo: nodo[T] dentro nodo la trova
   for(size_t i=0;i<parametri.size();i++) {
-	c->aggiungi(parametri[i],theNil,argomenti[i]);         // senza tipo dichiarato, come il nome di una classe
+	// senza tipo dichiarato, come il nome di una classe; un parametro valore con il suo tipo
+	c->aggiungi(parametri[i],tipiValore[i]?tipiValore[i]:theNil.get(),argomenti[i]);
 	c->marcaCostanteNome(parametri[i]);
 	c->parametriTipo.insert(parametri[i]);
   }
@@ -3995,7 +4026,7 @@ public:
 obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n){
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,argomenti)};
   for(size_t i=0;i<parametri.size();i++) {
-	ctx->aggiungi(parametri[i],theNil,argomenti[i]);       // senza tipo dichiarato, come il nome di una classe
+	ctx->aggiungi(parametri[i],tipiValore[i]?tipiValore[i]:theNil.get(),argomenti[i]);   // un parametro di tipo senza tipo dichiarato
 	ctx->marcaCostanteNome(parametri[i]);
   }
   eseguiProgramma(ctx.get(),prg,inizio,nullptr,true);
@@ -4239,7 +4270,8 @@ class variabileTipo: public segnaposto {
 public:
   int indice;                                              // posizione nei parametri del template
   int nome;
-  variabileTipo(int i,int n):segnaposto{true},indice{i},nome{n}{}
+  bool valore;                                             // un parametro valore (change parametri-valore)
+  variabileTipo(int i,int n,bool v=false):segnaposto{true},indice{i},nome{n},valore{v}{}
   virtual string print() const override {return theStringIntern.get(nome);}
 };
 
@@ -4290,7 +4322,7 @@ firmaType* templateObj::schemaFirma(){
   if (schema!=nullptr) return schema;
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,vector<obj*>{})};
   for(size_t i=0;i<parametri.size();i++) {
-	obj* v=new variabileTipo((int)i,parametri[i]);
+	obj* v=new variabileTipo((int)i,parametri[i],tipiValore[i]!=nullptr);
 	ctx->argomenti.push_back(v);                           // tracciato dal contesto
 	ctx->aggiungi(parametri[i],theNil,v);
 	ctx->marcaCostanteNome(parametri[i]);
@@ -4326,6 +4358,11 @@ struct legamiTipo {
   void lega(int k,obj* ty) {
 	obj* c=v[k];
 	if (c==nullptr) {v[k]=ty;return;}
+	if (t->tipiValore[k]) {                                // un valore: uguale, niente allargamenti
+	  if (valoriUguali(c,ty)) return;
+	  throw domain_error("cannot infer "+theStringIntern.get(t->parametri[k])+" of "+t->parola()+" "+t->nomeLungo()+": "+
+	                     stampaArgomento(c)+" and "+stampaArgomento(ty));
+	}
 	if (sottotipo(c,ty) && sottotipo(ty,c)) return;
 	bool cInt=sottotipo(c,theIntType.get()) && sottotipo(theIntType.get(),c);
 	bool cFloat=sottotipo(c,theFloatType.get()) && sottotipo(theFloatType.get(),c);
@@ -4358,7 +4395,10 @@ void legamiTipo::deduci(const obj* P,obj* x){
   if (tp==nullptr) return;
   switch (tp->genere()) {
 	case genereTipo::SEGNAPOSTO:
-	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,tipoValore(x));
+	  if (static_cast<const segnaposto*>(P)->variabile) {
+		// un parametro valore scritto come tipo di un parametro (n x) non dice niente: solo dai modelli
+		if (!static_cast<const variabileTipo*>(P)->valore) lega(static_cast<const variabileTipo*>(P)->indice,tipoValore(x));
+	  }
 	  else if (instanceObj* in=dynamic_cast<instanceObj*>(x)) deduciModello(static_cast<const modelloIstanza*>(P),in->classe());
 	  return;
 	case genereTipo::NOT: deduci(static_cast<const notType*>(P)->inter(),x); return;
@@ -4965,6 +5005,18 @@ void classObj::expandBaseClasses(){
 		  if (tb->parametri.size()!=tr->parametri.size())
 			errore(nome+" takes "+to_string(tb->parametri.size())+" type parameters in "+daDove(v,d,k)+
 			       " but "+to_string(tr->parametri.size())+" in "+getName());
+		  // parametri valore (change parametri-valore): stesso genere per posizione, tipi uguali
+		  for(size_t i=0;i<tr->parametri.size();i++) {
+			obj* vb=tb->tipiValore[i];
+			obj* vr=tr->tipiValore[i];
+			if ((vb==nullptr)!=(vr==nullptr)) {
+			  if (vb) errore(nome+" has a value parameter "+theStringIntern.get(tb->parametri[i])+" in "+daDove(v,d,k)+" but not in "+getName());
+			  errore(nome+" has a value parameter "+theStringIntern.get(tr->parametri[i])+" in "+getName()+" but not in "+daDove(v,d,k));
+			}
+			if (vb && !(sottotipo(vb,vr) && sottotipo(vr,vb)))
+			  errore("the value parameter "+theStringIntern.get(tr->parametri[i])+" of "+nome+" is "+nomeArgomento(vb)+" in "+
+			         daDove(v,d,k)+" but "+nomeArgomento(vr)+" in "+getName());
+		  }
 		  for(size_t i=0;i<tr->parametri.size();i++)
 			for(obj* w:tr->vincoli[i]) {
 			  bool coperto=false;
@@ -7057,9 +7109,10 @@ pcodeGenericClass::pcodeGenericClass(const string& s):spcode(s){
   while (p!=string::npos) {
 	size_t q=s.find(' ',p+1);
 	string par=s.substr(p+1,q==string::npos?string::npos:q-p-1);
-	size_t d=par.rfind(':');
+	size_t d=par.find_first_of(":=");                      // "T:k", o "dim=1" per un parametro valore
 	parametri.push_back(theStringIntern.add(par.substr(0,d)));
 	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	valore.push_back(d!=string::npos && par[d]=='=');
 	p=q;
   }
 }
@@ -7078,8 +7131,49 @@ __attribute__((noinline)) static void controllaVincolo(const templateObj* t,cons
 	default: return;
   }
 }
+// il tipo di un parametro valore (change parametri-valore): immutabile e con un'uguaglianza
+// affidabile, anche dentro T!, unioni e with
+static bool tipoValoreAmmesso(const obj* v){
+  if (v==(obj*)theNil) return false;                       // any
+  if (v==theIntType.get() || v==theStrType.get() || v==theBoolType.get() || v==theDateType.get() ||
+      v==theDateTimeType.get() || v==theClockTimeType.get()) return true;
+  const tipo* tp=v->comeTipo();
+  if (tp==nullptr) return false;
+  switch (tp->genere()) {
+	case genereTipo::ENUM: return true;
+	case genereTipo::NOT: return tipoValoreAmmesso(static_cast<const notType*>(v)->inter());
+	case genereTipo::WITH: return tipoValoreAmmesso(static_cast<const withType*>(v)->tipoBase());
+	case genereTipo::UNIONE:
+	  for(const obj* a:static_cast<const orType*>(v)->alts()) if (!tipoValoreAmmesso(a)) return false;
+	  return true;
+	default: return false;
+  }
+}
 static void controllaVincoli(const templateObj* t){
   for(auto& vv:t->vincoli) for(obj* v:vv) controllaVincolo(t,v);
+  for(obj* v:t->tipiValore) {
+	if (v==nullptr || tipoValoreAmmesso(v)) continue;
+	if (const templateObj* g=dynamic_cast<const templateObj*>(v)) g->erroreGenerico();
+	if (v!=(obj*)theNil && v->comeTipo()==nullptr) throw domain_error(string(t->parola())+" "+t->nomeLungo()+": "+v->print()+" is not a type");
+	throw domain_error(string(t->parola())+" "+t->nomeLungo()+": "+nomeArgomento(v)+" cannot be the type of a value parameter");
+  }
+}
+
+// i vincoli e i tipi dei parametri valore sulla pila, parametro per parametro: il template li
+// prende prima di toglierli; restituisce quanti oggetti togliere
+static int prendiParametri(templateObj* t,const vector<int>& nVincoli,const vector<char>& valore,interp& interpreter){
+  int tot=0;
+  for(int k:nVincoli) tot+=k;
+  int base=interpreter.sp-tot+1;
+  for(size_t i=0;i<nVincoli.size();i++) {
+	vector<obj*> v;
+	obj* tv=nullptr;
+	if (valore[i]) tv=interpreter.stack[base++];
+	else for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
+	t->vincoli.push_back(v);
+	t->tipiValore.push_back(tv);
+  }
+  return tot;
 }
 
 void pcodeGenericClass::exec(interp& interpreter) const {
@@ -7089,15 +7183,7 @@ void pcodeGenericClass::exec(interp& interpreter) const {
   t->prg=interpreter.prg;
   t->inizio=interpreter.pc+1;
   t->modulo=interpreter.context;
-  // i vincoli sono sulla pila, parametro per parametro: il template li prende prima di toglierli
-  int tot=0;
-  for(int k:nVincoli) tot+=k;
-  int base=interpreter.sp-tot+1;
-  for(size_t i=0;i<parametri.size();i++) {
-	vector<obj*> v;
-	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
-	t->vincoli.push_back(v);
-  }
+  int tot=prendiParametri(t,nVincoli,valore,interpreter);   // vincoli e tipi dei parametri valore
   controllaVincoli(t);                                     // prima di dichiarare il nome
   interpreter.context->add(nome,theNil,t);                 // senza tipo dichiarato, come una classe
   interpreter.context->marcaCostanteNome(nome);
@@ -7116,9 +7202,10 @@ pcodeGenericFunc::pcodeGenericFunc(const string& s):spcode(s){
   while (p<s.size()) {
 	size_t q=s.find(' ',p);
 	string par=s.substr(p,q==string::npos?string::npos:q-p);
-	size_t d=par.rfind(':');
+	size_t d=par.find_first_of(":=");                      // "T:k", o "n=1" per un parametro valore
 	parametri.push_back(theStringIntern.add(par.substr(0,d)));
 	nVincoli.push_back(d==string::npos?0:atoi(par.c_str()+d+1));
+	valore.push_back(d!=string::npos && par[d]=='=');
 	p=q==string::npos?s.size():q+1;
   }
 }
@@ -7143,14 +7230,7 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
   t->prg=interpreter.prg;
   t->inizio=interpreter.pc+1;
   t->modulo=interpreter.context;
-  int tot=0;
-  for(int k:nVincoli) tot+=k;
-  int base=interpreter.sp-tot+1;
-  for(size_t i=0;i<parametri.size();i++) {
-	vector<obj*> v;
-	for(int k=0;k<nVincoli[i];k++) v.push_back(interpreter.stack[base++]);
-	t->vincoli.push_back(v);
-  }
+  int tot=prendiParametri(t,nVincoli,valore,interpreter);   // vincoli e tipi dei parametri valore
   controllaVincoli(t);                                     // prima di dichiarare il nome
   interpreter.context->add(t->nome,theNil,t);              // senza tipo dichiarato, come una classe
   interpreter.context->marcaCostanteNome(t->nome);

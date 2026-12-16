@@ -1,0 +1,31 @@
+10 nil 3 nil
+<instance of parametri_valore.vector[int, 10]>
+10 20
+false true
+7 7
+[T,dim,Init,Slice,Storeslice,Quanti]
+<generic class parametri_valore.vector[T, int dim]>
+<class parametri_valore.vector[str, 3]>
+true true
+-8 42 10
+3 99
+<class parametri_valore.w[colore.rosso, "a", 2026-12-16, true]>
+true false
+<class parametri_valore.u[1]> <class parametri_valore.u["1"]>
+<class parametri_valore.pv[int, 3]> <class parametri_valore.nv[-2]>
+p 10 int
+p 10 int
+p1 4
+700 500
+18: Out of bounds
+113: cannot infer n of proc parametri_valore.p: 10 and 20
+119: b: value <instance of parametri_valore.vector[int, 20]> is not compatible with type <class parametri_valore.vector[int, 10]>
+125: v3: value <instance of parametri_valore.vector[int, 20]> is not compatible with type <class parametri_valore.vector[int, 10]>
+131: class parametri_valore.pv: 0 is not a valid value for int with(...) dim
+137: class parametri_valore.vector: str is not a valid value for int dim
+143: class parametri_valore.vector: "dieci" is not a valid value for int dim
+150: class parametri_valore.vector: nil is not a valid value for int dim
+156: class parametri_valore.vector: 10 is not a type
+162: class parametri_valore.vector takes 2 type arguments, got 1
+9: too many elements constructing vector
+177: cannot infer m of func parametri_valore.g: give its type arguments

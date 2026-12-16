@@ -1,0 +1,38 @@
+-- p-code 0.0.2 scritto dal compilatore di PRIMA della change parametri-valore (2026-12-16):
+-- il .pcd accanto NON va rigenerato, prova che l'interprete nuovo lo esegue come prima
+class ordinabile
+  func int Chiave() abstract
+end
+class num(ordinabile)
+  var int v := 0
+  proc Init(int x)
+    v := x
+  end
+  func int Chiave()
+    result := v
+  end
+end
+class [T<ordinabile>] scatola
+  var T dentro
+  proc Metti(T x)
+    dentro := x
+  end
+  func int Quanto()
+    result := dentro.Chiave()
+  end
+  func [U] U Uguale(U x)
+    result := x
+  end
+end
+func [T] T primo(array[T] a)
+  result := a[0]
+end
+var scatola[num] s := scatola[num]()
+s.Metti(num(7))
+? s.Quanto()
+? scatola[num]
+? primo[int]([3, 4])
+? primo(["a", "b"])
+? s.Uguale(2.5)
+? s.Uguale[str]("x")
+? primo

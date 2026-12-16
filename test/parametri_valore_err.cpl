@@ -1,0 +1,37 @@
+/*
+   Parametri valore dei generici: i casi che un try non puo' prendere (change parametri-valore).
+   Test compile-only (senza .out); i casi a runtime presi da try sono in fondo a parametri_valore.cpl.
+
+   Tipo del parametro valore controllato alla dichiarazione, verificati a mano:
+     class [float x] v / end                    -> m:1: class m.v: float cannot be the type of a value parameter
+     func [array[int] a] int f() / ... / end    -> m:1: func m.f: array[int] cannot be the type of a value parameter
+     class [any x] v / end                      -> m:1: class m.v: any cannot be the type of a value parameter
+     class pila / end / class [pila x] v / end  -> m:3: class m.v: m.pila cannot be the type of a value parameter
+
+   Ridefinizione di un metodo generico (a ENDCLASS), verificati a mano:
+     class A / proc [int n] p() / end / end / class B(A) / proc [T] p() / end / end
+         -> m:8: class m.B: p has a value parameter n in m.A but not in m.B
+     class A / proc [T] p() / end / end / class B(A) / proc [int n] p() / end / end
+         -> m:8: class m.B: p has a value parameter n in m.B but not in m.A
+     class A / proc [int n] p() / end / end / class B(A) / proc [str n] p() / end / end
+         -> m:8: class m.B: the value parameter n of p is int in m.A but str in m.B
+
+   Errori di compilazione, verificati a mano:
+     func [int n] int f() / n := 3 / ...        -> 'n' is a constant and cannot be assigned
+     proc [int n] p() / var int n := 3 / end    -> 'n' is a value parameter and cannot be declared
+     proc [int n] p(int n) / end                -> 'n' is a value parameter and cannot be declared
+     proc [int n] p() / for each int n in [1] / end / end
+                                                -> 'n' is a value parameter and cannot be declared
+     class [T, int dim] v / proc P() / dim := 3 / end / end
+                                                -> 'dim' is a constant and cannot be assigned
+     proc [int n<ord>] p() / end                -> syntax error: unexpected '<', expected ',' or ']'
+     var vector[int, n+1] a                     -> syntax error: unexpected '+', ...
+     var w[#2026-02-30#] a                      -> invalid date: #2026-02-30#
+     var w[99999999999999999999] a              -> integer constant out of range: 99999999999999999999
+*/
+
+-- il caso non preso: un tipo non ammesso alla dichiarazione (codice d'uscita 1, su stderr
+-- parametri_valore_err:35: class parametri_valore_err.v: float cannot be the type of a value parameter)
+class [float x] v
+end
+? "non stampato"

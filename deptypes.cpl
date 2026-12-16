@@ -4,7 +4,7 @@ class [T,int dim] vector  // int dim diventa un valore costante attributo della 
   var array[T] a local
   //          
   proc Init(T values ...)
-    var int i,l:=values.Len()
+    var int i,l:=values.Len
     if l>dim
       raise("too many elements constructing vector")
     end  
@@ -28,7 +28,7 @@ class [T,int dim] vector  // int dim diventa un valore costante attributo della 
   end
 end
 
-var vector[int,10] v1
+var vector[int,10] v1:=vector[int,10]()
 var vector[int,10] v2:=vector[int,10]()   
 
 ? v1,' ',v1[0]
@@ -36,8 +36,29 @@ v1[1]:=10
 
 -- si riesce a fare questo controllo? cioè che "n" sia lo stesso per i due parametri?
 proc [T,int n] p(vector[T,n] a, vector[T,n] b)
+  ? "p: ", n
 end
+p(v1, v2)            -- n dedotto da a e da b: 10
 
+
+/* ------------------------------------------------------------------------------------------
+   STATO (2026-12-16): FATTO con la change parametri-valore (openspec/changes/parametri-valore,
+   manuale in docs/generici in cpl2.md sezione 8). Decisioni prese sulle questioni aperte (7):
+   - significato A (il valore sta nel tipo);
+   - tipi ammessi: int, str, bool, date/datetime/clocktime, enum, i loro T!, unioni e with su
+     questi (il with anche scritto direttamente: lemon non da' conflitti); no float, contenitori,
+     classi, any;
+   - parametri valore subito anche in func, proc e metodi;
+   - argomenti: un nome o un letterale (intero anche negativo, stringa, true, false, data); per un
+     valore calcolato una const;
+   - messaggio di uniformita': quello dell'inferenza, "cannot infer n of proc m.p: 10 and 20";
+   - forma implicita: no.
+   Le note che seguono restano come progetto; le sezioni 5 (estensioni) e la forma implicita sono
+   ancora da fare. Limite trovato: un metodo generico non puo' ancora dedurre un parametro valore,
+   perche' un nome del modulo nei tipi dei suoi parametri (vector[T,n]) non si trova quando lo si
+   istanzia dopo ENDCLASS (difetto dei metodi generici, precedente a questa change).
+   La sezione 6 (note sull'esempio) e' superata: l'esempio sopra e' gia' corretto.
+   ------------------------------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------------------------------
    PARAMETRI VALORE NEI GENERICI ("tipi dipendenti" controllati a runtime)
