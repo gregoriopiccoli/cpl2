@@ -1,6 +1,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <assert.h>
 
 int emit_asm=0;
 
@@ -90,6 +91,28 @@ void emit_line(int v, const char* line){
 	  emit_printf("%s %d --- %s",pcodetxt[P_LINE],v,line);
 	else
 	  emit_printf("%c%d\n",(char)(P_LINE+31),v);
+}
+
+// inserisce "pcode operando" alla posizione pos (presa con emit_pos), spostando avanti il resto
+// (change const-in-coda: i CONST di un var ... const vanno dopo ogni VAR_STORE). Le posizioni
+// registrate dopo pos vanno aggiornate da chi chiama, salvo emit_ultimaLinea; restituisce la
+// lunghezza della riga inserita
+int emit_inserisci(int pos, int pcode, const char* v){
+	int inizio=emit_pos();
+	emit_s(pcode,v);
+	int n=emit_pos()-inizio;
+	if (pos<inizio) {
+		emit_rotate(pos,inizio);
+		if (emit_ultimaLinea>=pos && emit_ultimaLinea<inizio) emit_ultimaLinea+=n;
+	}
+	return n;
+}
+
+// sostituisce sul posto il pcode della riga che comincia a pos: solo nel formato binario, dove il
+// pcode e' un carattere e la lunghezza della riga non cambia (STORE -> STORE_INIT)
+void emit_cambiaPcode(int pos, int pcode){
+	assert(!emit_asm && pos>=0 && pos<emit_len);
+	emit_buf[pos]=(char)(pcode+31);
 }
 
 void emit_ver(const char* v) {

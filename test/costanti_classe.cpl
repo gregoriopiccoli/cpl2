@@ -110,3 +110,18 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+-- const in coda (change const-in-coda): var ... const nel corpo di una classe e' un attributo costante
+class K
+  var int id := prossimo(), doppio := id * 2 const
+  var int libero := 0
+end
+var K kk := K()
+? kk.doppio = kk.id * 2
+kk.libero := 1
+try
+  kk.id := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

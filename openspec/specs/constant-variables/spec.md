@@ -27,6 +27,10 @@ del tipo dato, inizializzata con il suo valore, e da quel momento costante. Valg
 - **WHEN** una proc dichiara `const str s := "a"` e stampa `s`, e il programma la chiama due volte
 - **THEN** stampa `a` due volte senza errori
 
+#### Scenario: const in coda
+- **WHEN** un programma esegue `var int k := 10, j := k + 1 const` e `? k, j`
+- **THEN** stampa `1011`
+
 ### Requirement: Una costante ha sempre un valore
 Ogni nome di una dichiarazione `const` SHALL avere un inizializzatore; altrimenti il compilatore
 segnala `constant '<nome>' needs a value` e lo conta nel codice d'uscita.
@@ -35,12 +39,52 @@ segnala `constant '<nome>' needs a value` e lo conta nel codice d'uscita.
 - **WHEN** si compila `const int a := 1, b`
 - **THEN** il compilatore segnala `constant 'b' needs a value` alla posizione di `b` e il codice d'uscita è 1
 
-### Requirement: La forma var ... const non esiste più
-`const` in coda a una dichiarazione `var` SHALL essere un errore di sintassi.
+### Requirement: const in coda a var
+`var <tipo> <lista> const` SHALL essere equivalente a `const <tipo> <lista>` in ogni contesto
+(modulo, funzione, blocco, ciclo, corpo di una classe), con le stesse regole e gli stessi messaggi
+di errore, e SHALL produrre lo stesso p-code. `const` in coda SHALL potersi combinare con `local`
+in qualunque ordine.
 
-#### Scenario: const in coda
-- **WHEN** si compila `var int k := 10 const`
-- **THEN** il compilatore segnala un errore di sintassi e il codice d'uscita è diverso da 0
+#### Scenario: stesso p-code
+- **WHEN** si compilano due sorgenti che differiscono solo per `const int a := 1, b := a + 1` al posto di `var int a := 1, b := a + 1 const`
+- **THEN** i due `.pcd` sono identici
+
+#### Scenario: stesso p-code in un blocco e in una funzione
+- **WHEN** si compilano due sorgenti con una proc che contiene un `for` il cui corpo dichiara rispettivamente `const int d := i * 2` e `var int d := i * 2 const`
+- **THEN** i due `.pcd` sono identici
+
+#### Scenario: assegnazione dopo la dichiarazione
+- **WHEN** si compila `var int k := 1 const` seguito da `k := 2`
+- **THEN** il compilatore segnala `'k' is a constant and cannot be assigned` alla posizione di `k` nella seconda riga e il codice d'uscita è 1
+
+#### Scenario: costante senza valore
+- **WHEN** si compila `var int a := 1, b const`
+- **THEN** il compilatore segnala `constant 'b' needs a value` alla posizione di `b` e il codice d'uscita è 1
+
+#### Scenario: assegnazione nella stessa lista
+- **WHEN** si compila `var int a := 1, b := (a := 2) const`
+- **THEN** il compilatore segnala `'a' is a constant and cannot be assigned` alla posizione della seconda `a` e il codice d'uscita è 1, come per `const int a := 1, b := (a := 2)`
+
+#### Scenario: attributo costante
+- **WHEN** una classe `C` dichiara `var int id := prossimo() const` e un programma esegue `c.id := 1` su una sua istanza in un `try`
+- **THEN** il `catch` riceve `id: a constant cannot be assigned`, e il `.pcd` è identico a quello con `const int id := prossimo()`
+
+#### Scenario: con local, nei due ordini
+- **WHEN** il modulo `m` dichiara `var int a := 1 const local` e `var int b := 2 local const`, e un programma esegue `import m` e legge `m.a` in un `try`
+- **THEN** il `catch` riceve `a is local to module m`, e un'assegnazione `a := 3` nel modulo `m` è l'errore di compilazione `'a' is a constant and cannot be assigned`
+
+### Requirement: Un modificatore di var non si ripete
+In una dichiarazione `var`/`const`, `const` presente due volte (davanti e in coda, o due volte in
+coda) SHALL essere l'errore di compilazione contato `'const' is repeated`; `local` presente due
+volte SHALL essere `'local' is repeated`.
+
+#### Scenario: const davanti e in coda
+- **WHEN** si compila `const int k := 1 const`
+- **THEN** il compilatore segnala `'const' is repeated` alla posizione del secondo `const` e il codice d'uscita è 1
+
+#### Scenario: local ripetuto
+- **WHEN** si compila `var int k := 1 local const local`
+- **THEN** il compilatore segnala `'local' is repeated` alla posizione del secondo `local` e il codice d'uscita è 1
 
 ### Requirement: Il compilatore rifiuta le assegnazioni che vede
 Quando il nome di una costante è risolto lessicalmente, il compilatore SHALL segnalare, contandoli

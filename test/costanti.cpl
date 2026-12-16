@@ -110,3 +110,26 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+-- const in coda (change const-in-coda): var ... const e' const ...
+var int ka := 10, kb := ka + 1 const
+? ka, kb
+proc pcoda(int i)
+  var str s := "s" const
+  for int j := 1 to i
+    var int d := j * 2 const
+    ? s, d
+  end
+end
+pcoda(2)
+proc scrivekc()
+  kc := 5
+end
+var int kc := 1 const
+try
+  scrivekc()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+? kc

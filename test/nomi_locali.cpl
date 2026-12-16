@@ -178,3 +178,17 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+-- const in coda con local (change const-in-coda): ka e kb sono local e costanti nel modulo
+try
+  ? nomi_locali_mod.ka
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  nomi_locali_mod.kb := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

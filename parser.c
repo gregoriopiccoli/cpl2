@@ -588,6 +588,29 @@ typedef struct parserState {
 	int localRiga,localColonna,localByte; // l'ultimo LOCAL
 	char** nomiDecl;    // i nomi scritti della lista di var/const che si sta leggendo (per LOCAL)
 	int nNomiDecl,capNomiDecl;
+	// const in coda (change const-in-coda): con una lista var aperta (listaVar) le azioni di var_list
+	// registrano ogni nome (declVar), le scritture che controllaAssegnabile confronterebbe con i nomi
+	// costanti (scrLista) e gli errori del with di classe (withRinv); varChiudi li usa se la lista
+	// finisce con const, per dare lo stesso p-code e gli stessi errori di const davanti
+	int listaVar;       // 1 da var_apri/const_apri a varChiudi
+	int initBase;       // nInitInt all'apertura della lista: gli intervalli della lista vengono dopo
+	struct declVar {
+		char* nome;     // il nome da marcare (quello nascosto x.<n> per una var di blocco)
+		int scopo;      // indice dello scope in cui e' dichiarato
+		int valore;     // ha un inizializzatore
+		int riga,colonna,byte; // il nome nel sorgente
+		int ins;        // dove andrebbe CONST <nome>
+		int store;      // in una classe: la riga STORE <nome> dell'intervallo (-1 fuori)
+	}* declVar;
+	int nDeclVar,capDeclVar;
+	struct scrLista {
+		char* nome;     // il nome risolto
+		int scopo,perRif,riga,colonna,byte;
+		int nDich;      // i nomi della lista gia' dichiarati quando si e' compilata la scrittura
+	}* scrLista;
+	int nScrLista,capScrLista;
+	struct posRinv {int riga,colonna,byte;}* withRinv;
+	int nWithRinv,capWithRinv;
 	int nToken;         // token passati a lemon finora (passaToken)
 	int intRiga,intColonna,intByte; // l'ultimo INT_CONST letto
 	// il letterale 9223372036854775808 e' ammesso solo dopo il meno unario (interi-senza-trabocco):
@@ -703,6 +726,10 @@ void initParserState(parserState* s){
 	s->fineThis=-1;
 	s->localRiga=s->localColonna=s->localByte=0;
 	s->nomiDecl=NULL;s->nNomiDecl=0;s->capNomiDecl=0;
+	s->listaVar=0;s->initBase=0;
+	s->declVar=NULL;s->nDeclVar=s->capDeclVar=0;
+	s->scrLista=NULL;s->nScrLista=s->capScrLista=0;
+	s->withRinv=NULL;s->nWithRinv=s->capWithRinv=0;
 	s->idRiga=s->idColonna=s->idByte=0;
 	s->idPrecRiga=s->idPrecColonna=s->idPrecByte=0;
 	s->varRiga=s->varColonna=s->varByte=0;
@@ -805,6 +832,7 @@ void scopeBasi(parserState* s,int n){
 
 // chiude tutti gli scope rimasti aperti (fine sorgente, anche dopo errori) e libera la pila
 void parTipoSvuota(parserState* s);
+static void listaVarSvuota(parserState* s);
 void scopeLibera(parserState* s){
 	while (s->nScopi>0) scopeChiudi(s);
 	free(s->scopi);
@@ -819,6 +847,10 @@ void scopeLibera(parserState* s){
 	for(int i=0;i<s->nNomiDecl;i++) free(s->nomiDecl[i]);
 	free(s->nomiDecl);
 	s->nomiDecl=NULL;s->nNomiDecl=0;s->capNomiDecl=0;
+	listaVarSvuota(s);
+	free(s->declVar);s->declVar=NULL;s->capDeclVar=0;
+	free(s->scrLista);s->scrLista=NULL;s->capScrLista=0;
+	free(s->withRinv);s->withRinv=NULL;s->capWithRinv=0;
 	parTipoSvuota(s);
 	s->parTipoFunz=0;
 	free(s->parTipo);
@@ -1076,10 +1108,141 @@ static int elencoHa(char** v,int n,const char* nome){
 // CONST: la lista che segue e' costante. In un corpo di classe e' un attributo costante (change
 // costanti-attributo): l'inizializzatore va in campi.init come per var, con STORE_INIT, e CONST
 // marca il nome nel layout della classe
+void varApri(parserState* s);
 void constApri(parserState* s){
+	varApri(s);
 	s->inConst=1;
 }
 void constChiudi(parserState* s){s->inConst=0;}
+
+// --- const in coda (change const-in-coda)
+//
+// "var T a := 1, b := 2 const" e' "const T a := 1, b := 2", con lo stesso p-code. Quando lemon vede
+// il const in coda le azioni di var_list hanno gia' emesso il p-code di una var: con la lista
+// aperta (var_apri) registrano dove const davanti avrebbe emesso qualcosa di diverso, e varChiudi
+// lo completa: CONST <nome> inserito dopo ogni VAR_STORE (in una classe dopo VAR, davanti
+// all'intervallo dell'inizializzatore), STORE -> STORE_INIT nell'intervallo, i nomi nel cost, e gli
+// errori che con const davanti si danno durante la lista (valore mancante, assegnazione a un nome
+// gia' dichiarato della lista, attributo con inizializzatore in un with).
+
+void varLocaleChiudi(parserState* s,int locale);
+static void errorePuro(parserState* s,int riga,int colonna,int byte,const char* msg,const char* nome);
+static void listaVarSvuota(parserState* s){
+	for(int i=0;i<s->nDeclVar;i++) free(s->declVar[i].nome);
+	for(int i=0;i<s->nScrLista;i++) free(s->scrLista[i].nome);
+	s->nDeclVar=s->nScrLista=s->nWithRinv=0;
+	s->listaVar=0;
+}
+
+void varApri(parserState* s){
+	listaVarSvuota(s);
+	s->listaVar=1;
+	s->initBase=s->nInitInt;
+}
+
+// un nome della lista, appena dichiarato (ins/store: vedi struct declVar)
+static void declVarRegistraIn(parserState* s,const char* nome,int valore,int riga,int colonna,int byte,int ins,int store){
+	if (!s->listaVar || s->inConst || s->nScopi==0) return;
+	if (s->nDeclVar==s->capDeclVar){
+		s->capDeclVar=s->capDeclVar?s->capDeclVar*2:8;
+		s->declVar=realloc(s->declVar,s->capDeclVar*sizeof(*s->declVar));
+	}
+	struct declVar* d=&s->declVar[s->nDeclVar++];
+	d->nome=strdup(nome);
+	d->scopo=s->nScopi-1;
+	d->valore=valore;
+	d->riga=riga;d->colonna=colonna;d->byte=byte;
+	d->ins=ins;
+	d->store=store;
+}
+// fuori dalle classi CONST va subito dopo la riga appena emessa
+static void declVarRegistra(parserState* s,const char* nome,int valore,int riga,int colonna,int byte,int store){
+	declVarRegistraIn(s,nome,valore,riga,colonna,byte,emit_pos(),store);
+}
+
+// controllaAssegnabile con la lista aperta: una scrittura del nome risolto r nello scope di indice
+// scopo, da confrontare alla fine con i nomi della lista gia' dichiarati
+static void scritturaInLista(parserState* s,int scopo,const char* r,int perRif,int riga,int colonna,int byte){
+	if (s->nScrLista==s->capScrLista){
+		s->capScrLista=s->capScrLista?s->capScrLista*2:4;
+		s->scrLista=realloc(s->scrLista,s->capScrLista*sizeof(*s->scrLista));
+	}
+	struct scrLista* w=&s->scrLista[s->nScrLista++];
+	w->nome=strdup(r);
+	w->scopo=scopo;w->perRif=perRif;
+	w->riga=riga;w->colonna=colonna;w->byte=byte;
+	w->nDich=s->nDeclVar;
+}
+
+// modificatori in coda a var/const: bit 1 local, bit 2 const, ciascuno al piu' una volta (anche un
+// const in coda a una lista aperta da const)
+int modificatoreVar(parserState* s,int m,int bit){
+	int ripetuto=(m&bit) || (bit==2 && s->inConst);
+	if (ripetuto) {
+		if (bit==1) errorePuro(s,s->localRiga,s->localColonna,s->localByte,"'%s' is repeated\n","local");
+		else errorePuro(s,s->constRiga,s->constColonna,s->constByte,"'%s' is repeated\n","const");
+		return m;
+	}
+	return m|bit;
+}
+
+// fine di una dichiarazione var/const (L: i modificatori in coda)
+void varChiudi(parserState* s,int L){
+	int coda=(L&2) && !s->inConst;
+	for(int i=0;i<s->nWithRinv;i++){           // gli errori del with rimandati da varInitApri
+		struct posRinv* p=&s->withRinv[i];
+		diagPos(p->riga,p->colonna,coda?"a constant attribute cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
+		mostraSeCorrente(s,p->riga,p->byte);
+		s->errors++;
+	}
+	if (coda) {
+		for(int i=0;i<s->nDeclVar;i++){
+			struct declVar* d=&s->declVar[i];
+			if (d->valore) continue;
+			const char* vis=d->nome;           // il nome scritto, senza il .<n> di una var di blocco
+			char buf[256];
+			const char* pt=strrchr(vis,'.');
+			if (pt && pt>vis && (size_t)(pt-vis)<sizeof buf) {memcpy(buf,vis,pt-vis);buf[pt-vis]=0;vis=buf;}
+			diagPos(d->riga,d->colonna,"constant '%s' needs a value\n",vis);
+			mostraSeCorrente(s,d->riga,d->byte);
+			s->errors++;
+		}
+		for(int k=0;k<s->nScrLista;k++){       // assegnazioni a un nome della lista gia' dichiarato
+			struct scrLista* w=&s->scrLista[k];
+			for(int i=0;i<w->nDich;i++){
+				struct declVar* d=&s->declVar[i];
+				if (!d->valore || d->scopo!=w->scopo || strcmp(d->nome,w->nome)!=0) continue;
+				const char* vis=w->nome;
+				char buf[256];
+				const char* pt=strrchr(vis,'.');
+				if (pt && pt>vis && (size_t)(pt-vis)<sizeof buf) {memcpy(buf,vis,pt-vis);buf[pt-vis]=0;vis=buf;}
+				if (w->perRif) diagPos(w->riga,w->colonna,"'%s' is a constant and cannot be passed by reference\n",vis);
+				else diagPos(w->riga,w->colonna,"'%s' is a constant and cannot be assigned\n",vis);
+				mostraSeCorrente(s,w->riga,w->byte);
+				s->errors++;
+				break;
+			}
+		}
+		// il p-code di const davanti. Alla riduzione di vardecl le sole posizioni del buffer ancora vive
+		// che possono seguire un punto di inserimento sono gli intervalli degli inizializzatori di
+		// questa lista (initInt da initBase) ed emit_ultimaLinea (aggiornata da emit_inserisci): gli
+		// intervalli dei contratti, le cornici, le classi sospese, le marche delle comprehension, le
+		// catene di ref, fineThis/fineThismodule e intMin* sono prima della lista o gia' chiusi
+		for(int i=0;i<s->nDeclVar;i++)
+			if (s->declVar[i].valore && s->declVar[i].store>=0) emit_cambiaPcode(s->declVar[i].store,P_STORE_INIT);
+		for(int i=s->nDeclVar-1;i>=0;i--){
+			struct declVar* d=&s->declVar[i];
+			if (!d->valore) continue;          // come con const davanti: niente CONST senza valore
+			int n=emit_inserisci(d->ins,P_CONST,d->nome);
+			for(int j=s->initBase;j<s->nInitInt;j++) if (s->initInt[j]>=d->ins) s->initInt[j]+=n;
+			scope* sc=&s->scopi[d->scopo];
+			elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,d->nome);
+		}
+	}
+	listaVarSvuota(s);
+	constChiudi(s);
+	varLocaleChiudi(s,L&1);
+}
 
 // il nome (gia' dichiarato nello scope in cima, eventualmente nascosto) e' una costante
 static void costanteDichiara(parserState* s,const char* nome){
@@ -1238,6 +1401,7 @@ static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int 
 	int parTipo=sc==NULL && parametroDiTipoFunz(s,nome);  // T di una func, U di un metodo: costanti
 	// in un metodo, un nome non locale che e' un metodo o un enum della classe che lo contiene
 	if (!sc && scopeInMetodo(s)) sc=&s->scopi[s->nScopi-2];
+	if (sc && s->listaVar && !s->inConst) scritturaInLista(s,(int)(sc-s->scopi),r,perRif,riga,colonna,byte);
 	if (!parTipo && (!sc || !elencoHa(sc->cost,sc->nc,r))) return;
 	if (perRif) diagPos(riga,colonna,"'%s' is a constant and cannot be passed by reference\n",nome);
 	else diagPos(riga,colonna,"'%s' is a constant and cannot be assigned\n",nome);
@@ -1324,11 +1488,13 @@ void varSenzaValore(parserState* s,const char* nome){
 	char* nascosto=variabileDiBlocco(s,nome,riga,colonna,byte);
 	if (nascosto) {
 		emit_s(P_BLOCK_VAR,nascosto);
+		declVarRegistra(s,nascosto,0,riga,colonna,byte,-1);
 		free(nascosto);
 		return;
 	}
 	emit_s(P_VAR,nome);
 	scopeDichiara(s,nome);
+	declVarRegistra(s,nome,0,riga,colonna,byte,-1);
 }
 
 // --- stati delle classi (change stati-classi)
@@ -1425,9 +1591,17 @@ static void withGuardia(parserState* s){
 void varInitApri(parserState* s){
 	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
 	if (classeInWith(s,s->nScopi-1)) {         // change stati-classi
-		diagPos(s->varRiga,s->varColonna,s->inConst?"a constant attribute cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
-		mostraSeCorrente(s,s->varRiga,s->varByte);
-		s->errors++;
+		if (s->listaVar && !s->inConst) {      // il testo dipende da un const in coda: in varChiudi
+			if (s->nWithRinv==s->capWithRinv){
+				s->capWithRinv=s->capWithRinv?s->capWithRinv*2:4;
+				s->withRinv=realloc(s->withRinv,s->capWithRinv*sizeof(*s->withRinv));
+			}
+			s->withRinv[s->nWithRinv++]=(struct posRinv){s->varRiga,s->varColonna,s->varByte};
+		} else {
+			diagPos(s->varRiga,s->varColonna,s->inConst?"a constant attribute cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
+			mostraSeCorrente(s,s->varRiga,s->varByte);
+			s->errors++;
+		}
 	}
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
 	s->initAttivo=1;
@@ -1445,18 +1619,21 @@ void varInitChiudi(parserState* s,const char* nome){
 		if (nascosto) {
 			emit_s(P_BLOCK_VAR_STORE,nascosto);
 			if (s->inConst) costanteDichiara(s,nascosto);
+			else declVarRegistra(s,nascosto,1,s->varRiga,s->varColonna,s->varByte,-1);
 			free(nascosto);
 			return;
 		}
 		emit_s(P_VAR_STORE,nome);
 		scopeDichiara(s,nome);
 		if (s->inConst) costanteDichiara(s,nome);
+		else declVarRegistra(s,nome,1,s->varRiga,s->varColonna,s->varByte,-1);
 		return;
 	}
 	s->initAttivo=0;
 	scopeChiudi(s);                            // lo scope di funzione dell'espressione
 	// un attributo const (change costanti-attributo): STORE_INIT scrive anche se il nome e' costante;
 	// CONST nel corpo della classe, dopo VAR, marca il nome nel layout della classe
+	int store=emit_pos();
 	emit_s(s->inConst?P_STORE_INIT:P_STORE,nome);
 	emit(P_POP);
 	int fine=emit_pos();
@@ -1464,6 +1641,7 @@ void varInitChiudi(parserState* s,const char* nome){
 	if (s->inConst) emit_s(P_CONST,nome);
 	emit_rotate(s->initInizio,fine);           // VAR x (e CONST x) davanti all'intervallo
 	int a=s->initInizio+(emit_pos()-fine);
+	int storeOra=store+(a-s->initInizio);      // la riga STORE x dopo la rotazione
 	if (s->nInitInt+2>s->capInitInt){
 		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
 		s->initInt=realloc(s->initInt,s->capInitInt*sizeof(int));
@@ -1472,6 +1650,7 @@ void varInitChiudi(parserState* s,const char* nome){
 	s->initInt[s->nInitInt++]=emit_pos();
 	scopeDichiara(s,nome);
 	if (s->inConst) nomeCostante(s,nome);     // nel cost della classe: x := ... in un metodo e' un errore
+	else declVarRegistraIn(s,nome,1,s->varRiga,s->varColonna,s->varByte,a,storeOra);
 }
 
 // fine del corpo della classe, prima di ENDCLASS: gli intervalli vanno in fondo nell'ordine del

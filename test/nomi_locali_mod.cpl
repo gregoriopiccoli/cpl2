@@ -17,3 +17,6 @@ class B
     result := 3
   end
 end
+-- const in coda con local, nei due ordini (change const-in-coda)
+var int ka := 1 const local
+var int kb := 2 local const

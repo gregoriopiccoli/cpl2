@@ -97,9 +97,13 @@ eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeAp
 
 procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
              
-%type local {int}
-local(N) ::=.                                     {N=0;}
-local(N) ::= LOCAL.                               {N=1;}   // nomi-locali: LOCAL con i nomi si emette alla fine della dichiarazione
+// modificatori in coda a var/const: local (bit 1; nomi-locali: LOCAL con i nomi si emette alla fine
+// della dichiarazione) e const (bit 2, change const-in-coda: var ... const = const ...), in
+// qualunque ordine, ciascuno al piu' una volta
+%type modif_var {int}
+modif_var(N) ::=.                                 {N=0;}
+modif_var(N) ::= modif_var(P) LOCAL.              {N=modificatoreVar(sState,P,1);}
+modif_var(N) ::= modif_var(P) CONST.              {N=modificatoreVar(sState,P,2);}
 
 // modificatori dopo i parametri di func/proc: local (bit 1) e pure (bit 2, change funzioni-pure),
 // in qualunque ordine, ciascuno al piu' una volta; pure segna subito lo scope della funzione
@@ -237,9 +241,10 @@ stm ::= EOL.
 
 // --- dichiarazione di variabili ---
 
-vardecl ::= VAR type var_list local(L).            {varLocaleChiudi(sState,L);}
+vardecl ::= var_apri type var_list modif_var(L).  {varChiudi(sState,L);}
 // const T x := e (change variabili-const): ogni nome ha un valore e diventa costante (CONST x)
-vardecl ::= const_apri type var_list local(L).    {constChiudi(sState);varLocaleChiudi(sState,L);}
+vardecl ::= const_apri type var_list modif_var(L). {varChiudi(sState,L);}
+var_apri ::= VAR.                                 {varApri(sState);}
 const_apri ::= CONST.                             {constApri(sState);}
 
 var_list ::= ID(value).                           {varSenzaValore(sState,value);varNomeRaccogli(sState,value);dispose(&value);}

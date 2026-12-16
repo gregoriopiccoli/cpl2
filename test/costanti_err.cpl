@@ -5,7 +5,8 @@
 
    Errori di compilazione (codice d'uscita 1), ognuno in un sorgente a parte:
      const int a := 1, b                     -> 1:19: constant 'b' needs a value
-     var int k := 10 const                   -> syntax error: unexpected reserved word 'const', ...
+     const int k := 1 const                  -> 1:18: 'const' is repeated
+     var int k := 1 local const local        -> 1:28: 'local' is repeated
      const int k := 1 / k := 2               -> 2:1: 'k' is a constant and cannot be assigned
      const int k := 1 / proc p() / k := 2 / end
                                              -> 3:1: 'k' is a constant and cannot be assigned
@@ -20,6 +21,19 @@
                                              -> 3:1: 'd' is a constant and cannot be assigned
      const int k := 1 / var any z := [k for each k in [1]]
                                              -> 2:26: 'k' is a constant and cannot be assigned
+
+   const in coda (change const-in-coda): var ... const e' const ..., stessi errori
+     var int a := 1, b const                 -> 1:17: constant 'b' needs a value
+     var int a := 1, b := (a := 2) const     -> 1:23: 'a' is a constant and cannot be assigned
+     proc p(int@ x) / end / var int a := 1, b := p(@a) const
+                                             -> 3:25: 'a' is a constant and cannot be passed by reference
+     var int k := 1 const / k := 2           -> 2:1: 'k' is a constant and cannot be assigned
+     if true / var int d := 1 const / d := 2 / end
+                                             -> 3:1: 'd' is a constant and cannot be assigned
+     class C / with true Ok / var int k := 1 const / end / end
+                                             -> 3:9: a constant attribute cannot be inside a with
+     class C / var int k := 1 const / proc Init() / k := 5 / end / end
+                                             -> 4:1: 'k' is a constant and cannot be assigned
 
    Errore a runtime non catturato (stderr, codice d'uscita 1):
      proc p() / k := 5 / end / const int k := 1 / p()

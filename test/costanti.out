@@ -18,3 +18,8 @@ assegnato 0
 101: c: a constant cannot be assigned
 7
 67: @w: a constant cannot be passed by reference
+1011
+s2
+s4
+126: kc: a constant cannot be assigned
+1

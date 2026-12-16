@@ -993,7 +993,8 @@ accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl
 Constants run (change variabili-const): `const T k := e, j := f` declares like `var` (promotion,
 `--typecheck`, `name already in context`, `local` after the list) and makes each name constant;
 every name needs a value (`constant 'b' needs a value`), `const` in a class body is a constant
-attribute (see "Constant attributes" below), and the old `var ... const` is a syntax error. The
+attribute (see "Constant attributes" below), and `var T k := e, j := f const` is an exact synonym
+(see "`const` at the end" below). The
 compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` (pcode 80, the name
 as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
 (the bit `FLAG_COSTANTE` of `layout::flag`, `mutable`: in a function frame the shared layout gets
@@ -1018,6 +1019,32 @@ the message is `k: a constant cannot be assigned` (`erroreCostante`, `noinline`/
 position. **Any new pcode that writes by position must keep the invariant.** Not done: per-object
 constant fields set by `Init`, deep const, `const` parameters. Fixtures: `test/costanti.cpl` (+
 `test/costanti_mod.cpl`, `test/costanti_mod2.cpl`, empty `.out`), `test/costanti_err.cpl`.
+
+**`const` at the end** (change const-in-coda, for sources written for `cpl`): `var T a := 1, b := 2
+const` is `const T a := 1, b := 2`, everywhere (module, body, block, loop, class body: a constant
+attribute), with the **same p-code byte for byte** and the same compile errors; `const` and `local`
+go after the list in any order (`modif_var` in `cpl2.gram`, bit 1 local, bit 2 const, like
+`modif_funz`), each at most once: `'const' is repeated` (also `const ... const`), `'local' is
+repeated` (counted). Compiler only: no new pcode, no p-code version bump, interpreter and `verify`
+unchanged. When lemon sees the trailing `CONST` the `var_list` actions have already emitted the
+p-code of a `var`, so with a list open (`var_apri`/`const_apri` -> `varApri`, `parserState::
+listaVar`) and not `inConst` they record each name (`declVar`: the name to mark, hidden `x.<n>` for
+a block var, its scope, whether it has a value, its position, `ins` = where `CONST` would go, `store`
+= the `STORE` line of an attribute's initializer interval), each write `controllaAssegnabile` would
+check against `cost` (`scrLista`, with how many list names were declared then) and each class-`with`
+initializer error (`withRinv`, printed at the end with the text that depends on the trailing
+`const`). `varChiudi` (action of `vardecl`) with a trailing `const`: `constant 'b' needs a value`, the
+assignment/`@` errors on a list name declared before the write, then `emit_cambiaPcode` turns each
+attribute's `STORE` into `STORE_INIT` in place (one byte: binary format only) and `emit_inserisci`
+inserts `CONST <name>` at each `ins`, **last to first**, shifting the list's `initInt` pairs
+(`emit_ultimaLinea` is shifted by `emit_inserisci` itself), and adds the names to `cost`. At that
+point those are the only live buffer positions after an insertion point: **a new position kept by the
+parser while a `var` list is open must be shifted in `varChiudi` too.** Diagnostics come at the end of
+the declaration, so with several errors in one declaration the order may differ from `const` in
+front. Fixtures: cases at the end of `test/costanti.cpl`, `test/costanti_classe.cpl`,
+`test/nomi_locali.cpl` (+ `test/nomi_locali_mod.cpl`), compile errors in `test/costanti_err.cpl`.
+Spec: `openspec/specs/constant-variables` (plus a requirement in `local-names`); the change is
+archived as `2026-12-16-const-in-coda`.
 
 **Constant attributes** (change costanti-attributo, it replaced costanti-classe): `const T k := e,
 ...` in a class body, outside methods, is an attribute like `var` — the initializer runs **per
@@ -1078,7 +1105,7 @@ outside classes) on a name its scope already knows as local (`scope::locali`): `
 bare name` (counted; `fineThis`/`fineThismodule`, checked in `refCatenaPunto` and `controllaStoreX`).
 P-code: `LOCAL "<name> <name> ..."` (79, not in `pcodejump[]`) emitted **after** the declaration
 (`varLocaleChiudi` with the names collected by `var_list`, after `CONST`; `funzioneLocaleChiudi` after
-`ENDFUNC`/`ENDPROC`/`ABSTRACT`); `local` is now a typed nonterminal and emits nothing. A `LOCAL`
+`ENDFUNC`/`ENDPROC`/`ABSTRACT`); the `local` of a declaration is a bit of `modif_var` (with the trailing `const`, change const-in-coda) and emits nothing. A `LOCAL`
 without operand (old p-code) is still `pcode not implemented`; sources without `local` emit the same
 p-code. Runtime: `layout::costante` became `layout::flag` (`FLAG_COSTANTE`, `FLAG_LOCALE`;
 `flagSlot`/`costanteSlot`/`localeSlot`/`marcaFlag`), copied by `expandBaseClasses`; `pcodeLocal`
