@@ -3136,8 +3136,14 @@ NATIVE_MODULE(time)
 BUILTIN_FUNC(date, Date, (P_NOTBOOL_DEF(utc, false)))
   time_t ora=::time(nullptr);
   struct tm t;
+#ifdef _WIN32
+  // MinGW/MSVC non hanno le versioni _r: le _s hanno gli argomenti invertiti
+  if (utc) gmtime_s(&t,&ora);
+  else     localtime_s(&t,&ora);
+#else
   if (utc) gmtime_r(&ora,&t);
   else     localtime_r(&ora,&t);
+#endif
   return new dateObj(t.tm_year+1900,t.tm_mon+1,t.tm_mday);
 END_BUILTIN(Date)
 
