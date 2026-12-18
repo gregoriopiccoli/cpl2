@@ -43,3 +43,9 @@ contenitori:23: t: value |1,a,3| is not compatible with type tuple[int,str]
 contenitori:26: a: value [[1],[x]] is not compatible with type array[array[int]]
 contenitori:46: p: value [a,1] is not compatible with type array[str]
 metodi_generici:12: integer overflow
+inferenza_funzioni:17: e1: value <instance of inferenza_funzioni.vector[int, 20]> is not compatible with type <class inferenza_funzioni.vector[int, 10]>
+inferenza_funzioni:25: cannot infer n of proc inferenza_funzioni.p: 10 and 20
+inferenza_funzioni:37: cannot infer n of proc inferenza_funzioni.p: 10 and 20
+inferenza_funzioni:43: cannot infer n of proc inferenza_funzioni.p: 10 and 20
+inferenza_funzioni:46: cannot infer T of proc inferenza_funzioni.p: give its type arguments
+inferenza_funzioni:52: f1: value nil is not compatible with type <class inferenza_funzioni.vector[int, 10]>!

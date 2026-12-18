@@ -227,6 +227,18 @@ struct Val {
   // di un dict, le posizioni di una tupla), validi finche' il letterale non finisce in uno slot
   PTipo dich;
   PElementi elementi;
+  // change verifica-parametri-valore: modello e' il template di una classe generica del modulo (il
+  // valore, non un'istanza); istTempl/istArgs un'istanziazione di quel template con i suoi
+  // argomenti (i valori sulla pila di GENERIC_INST): il tipo (istTipo) o un'istanza esatta di
+  // quella classe, costruita con il tipo
+  string modello;
+  string istTempl;
+  PElementi istArgs;
+  bool istTipo=false;
+  // istDich: un valore letto da uno slot dichiarato con l'istanziazione (non costruito qui): nil o
+  // un'istanza di una classe che ne deriva (o vi si conforma), e per checkIstanziazioni
+  // dell'interprete la sua unica istanziazione di quel template e' questa. istNonNil: il tipo e' C[...]!
+  bool istDich=false, istNonNil=false;
 };
 
 static bool ugualiVal(const Val& a,const Val& b){
@@ -234,7 +246,9 @@ static bool ugualiVal(const Val& a,const Val& b){
          a.classe==b.classe && a.di==b.di && a.esatta==b.esatta && a.generica==b.generica &&
          a.istanziata==b.istanziata && a.targs.size()==b.targs.size() &&
          equal(a.targs.begin(),a.targs.end(),b.targs.begin(),ugualiPTipo) &&
-         ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi;
+         ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
+         a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
+         a.istDich==b.istDich && a.istNonNil==b.istNonNil;
 }
 
 static string tagE(const Val& v,int k){
@@ -310,7 +324,8 @@ static vector<Obbligo> obblighi;
 
 // cls: la classe di un tipo T_CLS/T_CLSN; par: il tipo e' il parametro di tipo par della func
 // generica (T, o T! con parNonNil), -1 altrimenti
-struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool parNonNil=false; bool def=false, rif=false, variadico=false; };
+struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool parNonNil=false; bool def=false, rif=false, variadico=false;
+              string istTempl; PElementi istArgs; bool istNonNil=false; };   // un'istanziazione (vector[int,10])
 
 struct Unita {
   string nome;
@@ -331,6 +346,19 @@ struct Unita {
 static vector<Unita> unita;
 static map<string,int> funcModulo;    // func/proc del modulo (non metodi, non generiche) -> unita'
 static map<string,int> funcGeneriche; // func/proc generiche del modulo senza vincoli -> unita'
+// change verifica-parametri-valore
+// le classi generiche del modulo: per ogni parametro, nell'ordine, se e' un parametro valore
+static map<string,vector<bool>> classiGeneriche;
+// le func/proc generiche del modulo con parametri valore: i loro nomi e, per ogni parametro, il
+// modello del suo tipo quando e' C[...] con C una classe generica del modulo (vector[T,n]): il
+// template e, per ogni posizione, il nome del parametro della func scritto li' ("" altrimenti)
+// altro: il tipo non e' un modello ma nomina un parametro della func (array[vector[T,n]]): puo'
+// dedurlo anche lui
+struct ModelloParm { string templ; vector<string> nomi; bool altro=false; };
+struct InfoGenerica { vector<string> valori; vector<ModelloParm> parms; };
+static map<string,InfoGenerica> modelliFunz;
+// le variabili del modulo che solo il codice di modulo puo' scrivere: una chiamata non le cambia
+static set<string> stabili;
 
 // le classi del modulo (non generiche): le basi e le interfacce scritte come nomi semplici
 struct InfoClasse {
@@ -383,6 +411,11 @@ static int funzioneGenerica(int k){
 static map<string,Ty> tipiModulo;     // variabili del modulo -> tipo dichiarato
 static map<string,Ty> valoriModulo;   // variabili del modulo -> tipo dei valori possibili (nil se dichiarate senza valore)
 static map<string,string> clsModulo;  // variabili del modulo dichiarate con una classe -> la classe
+// variabili del modulo dichiarate con un'istanziazione di una classe generica del modulo -> template
+// e argomenti, solo quelli che non dipendono dal contesto SMT dell'unita' del modulo (tipi e
+// letterali): gli altri diventano valori ignoti (change verifica-parametri-valore)
+struct IstModulo { string templ; PElementi args; bool nonNil=false; };
+static map<string,IstModulo> istModulo;
 static map<string,PTipo> tsModulo;    // variabili del modulo dichiarate con un container -> il tipo completo
 
 struct Interrotto { string motivo; };
@@ -453,7 +486,10 @@ static string genereTipo(int code){
 static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple"; }
 
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
-struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false; };
+// modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
+// un'istanziazione; valore: un letterale (l'argomento valore di un'istanziazione)
+struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false;
+               string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore; };
 // il tipo completo di un TipoD (un parametro di tipo dentro un container e' sconosciuto)
 static TipoS completoD(const TipoD& d){
   if (d.s) return *d.s;
@@ -461,9 +497,44 @@ static TipoS completoD(const TipoD& d){
 }
 static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
 
+// i parametri valore delle classi generiche del modulo (change parametri-valore): "<Classe> <nome>",
+// l'operando di LOAD_PARTIPO, -> il tipo dichiarato. Solo int, bool e i tipi base con un genere: un
+// with, un'unione o un enum restano opachi
+static map<string,TipoD> parametriValore;
+
+static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo=nullptr);
+
+// GENERIC_CLASS "vector T:0 dim=1" all'indice g: i tipi dei parametri valore. I vincoli e i tipi
+// sono i pcode fra il LINE della dichiarazione e g, nell'ordine dei parametri (k oggetti ciascuno)
+static void leggiParametriValore(int g){
+  const string& op=prg[g].op;
+  if (op.find('=')==string::npos) return;
+  int s=g-1;
+  while (s>=0 && prg[s].code!=P_LINE) s--;
+  vector<TipoD> pila;
+  if (!valutaTipi(s+1,g,pila,nullptr) || (int)pila.size()!=vincoliGenerico(op)) return;
+  istringstream is(op);
+  string classe,w;
+  is >> classe;
+  size_t i=0;
+  while (is >> w) {
+    size_t p=w.find_first_of(":=");
+    if (p==string::npos) return;
+    int k=atoi(w.c_str()+p+1);
+    if (w[p]=='=' && k==1) {
+      TipoD d=pila[i];
+      bool noto=d.t==T_INT || d.t==T_INTN || d.t==T_BOOL || d.t==T_BOOLN ||
+                ((d.t==T_OTHER || d.t==T_OTHERN) && !d.cls.empty() && d.cls[0]=='#' && !d.s);
+      // istanzia controlla il valore con le regole di is: mai nil
+      if (noto) { d.t=nonNil(d.t); parametriValore[classe+" "+w.substr(0,p)]=d; }
+    }
+    i+=k;
+  }
+}
+
 // valuta una sequenza di pcode di tipo [a,b): la pila dei tipi che restano. parTipo: i parametri
 // di tipo di una func generica (LOAD T e' il parametro, sostituito quando una chiamata e' risolta)
-static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo=nullptr){
+static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo){
   for (int k=a;k<b;k++) {
     const Ins& x=prg[k];
     switch (x.code) {
@@ -475,6 +546,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         pila.push_back(tipoD(T_OTHER)); pila.back().cls=genereTipo(x.code); break;
       case P_NOT_TYPE:
         if (pila.empty()) return false;
+        if (pila.back().istArgs) pila.back().istNonNil=true;
         pila.back().t=nonNil(pila.back().t);
         if (pila.back().par>=0) pila.back().parNonNil=true;
         if (pila.back().s) { auto c=make_shared<TipoS>(*pila.back().s); c->t=nonNil(c->t); pila.back().s=c; }
@@ -518,17 +590,50 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
           if (p!=parTipo->end()) d.par=(int)(p-parTipo->begin());
         }
         if (d.par<0 && classiModulo.count(n)) { d.t=T_CLS; d.cls=n; }
+        if (d.par<0 && classiGeneriche.count(n)) d.modello=n;
         pila.push_back(d);
         break;
       }
+      // gli argomenti valore di un'istanziazione (vector[int,10])
+      case P_INT_CONST: {
+        errno=0;
+        char* fine=nullptr;
+        long long v=strtoll(x.op.c_str(),&fine,10);
+        TipoD d;
+        if (errno==0 && *fine=='\0') d.valore=make_shared<Val>(vInt(intLit(v)));
+        else d.valore=make_shared<Val>(vOpaco());
+        pila.push_back(d);
+        break;
+      }
+      case P_TRUE: case P_FALSE: { TipoD d; d.valore=make_shared<Val>(vBool(x.code==P_TRUE?"true":"false")); pila.push_back(d); break; }
+      case P_STR_CONST: case P_DATE_CONST: case P_DATETIME_CONST: case P_TIME_CONST:
+        { TipoD d; d.valore=make_shared<Val>(vOpaco()); pila.push_back(d); break; }
       case P_LOAD_PARTIPO: pila.push_back(tipoD(T_UNK)); break;      // T di una classe o U di un metodo generico
       case P_LOADX: if (pila.empty()) return false; pila.back()=tipoD(T_UNK); break;
-      case P_GENERIC_INST: {                                  // mia[int]: un tipo sconosciuto
+      case P_GENERIC_INST: {                                  // mia[int]: un tipo sconosciuto...
         int pop,push;
         effetto(x,pop,push);
         if ((int)pila.size()<pop) return false;
+        TipoD r=tipoD(T_UNK);
+        // ...salvo un'istanziazione di una classe generica del modulo: i suoi argomenti come valori
+        // (tipi o letterali; un parametro di tipo, un'istanziazione annidata: ignoti)
+        const TipoD& tm=pila[pila.size()-pop];
+        auto cg=classiGeneriche.find(tm.modello);
+        if (!tm.modello.empty() && cg!=classiGeneriche.end() && (int)cg->second.size()==pop-1) {
+          auto a=make_shared<vector<Val>>();
+          for (size_t j=pila.size()-pop+1;j<pila.size();j++) {
+            const TipoD& d=pila[j];
+            Val v;
+            if (d.valore) v=*d.valore;
+            else if (d.par>=0 || d.istArgs || !d.modello.empty() || d.t==T_UNK) { v=vOpaco(); v.approx=true; }
+            else if (d.t==T_CLS || d.t==T_CLSN) { if (d.t==T_CLS) v.classe=d.cls; else { v=vTipo(d.t); v.di=d.cls; } }
+            else { v=vTipo(d.t); v.di=d.cls; v.tipoS=d.s; }
+            a->push_back(v);
+          }
+          r.istTempl=tm.modello; r.istArgs=a;
+        }
         pila.resize(pila.size()-pop);
-        pila.push_back(tipoD(T_UNK));
+        pila.push_back(r);
         break;
       }
       default: return false;
@@ -562,7 +667,11 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
 // t: il tipo dichiarato (controlla le scritture); tv: i valori che lo slot puo' avere. Differiscono
 // per var int! x senza valore: VAR non controlla, quindi lo slot resta nil finche' non si scrive
 // ts: il tipo completo di uno slot container (gli elementi), nullptr altrimenti
-struct Var { Val v; Ty t=T_UNK; Ty tv=T_UNK; string cls; PTipo ts; bool cost=false, rif=false; };
+// modello: lo slot e' dichiarato con un'istanziazione di una classe generica del modulo
+// (vector[int,10], il template in istTempl e gli argomenti in istArgs): il controllo non esegue
+// codice e non adatta il valore, che resta com'e'
+struct Var { Val v; Ty t=T_UNK; Ty tv=T_UNK; string cls; PTipo ts; bool cost=false, rif=false, modello=false;
+             string istTempl; PElementi istArgs; bool istNonNil=false; };
 
 // il tipo dichiarato da un valore sulla pila: un tipo, o una classe del modulo usata come tipo
 // (var aaa x: LOAD_LOCAL aaa); cls la classe per T_CLS/T_CLSN
@@ -628,6 +737,7 @@ struct Esec {
   // l'ultimo obbligo era un errore certo: l'ipotesi "nessun errore" e' false su tutto il cammino
   bool erroreCerto=false;
   vector<pair<string,Val>> ingressi;
+  map<string,Val> valoriParametri;   // LOAD_PARTIPO di un parametro valore: una costante dell'unita'
 
   Esec(shared_ptr<Ctx> c,bool f,Unita* un):ctx(c),funzione(f),u(un){}
 
@@ -689,7 +799,16 @@ struct Esec {
 
   // un valore qualunque di uno slot: del tipo t e, per una classe, la classe o una derivata (per un
   // container: marcato con il tipo dello slot o con un suo sottotipo)
+  // un valore qualsiasi di uno slot dichiarato con un'istanziazione: nil (senza !) o un'istanza la
+  // cui istanziazione di quel template e' quella dichiarata
+  Val valoreDichiarato(const Var& x,bool approx){
+    Val v=nuovoDi(C(),x.istNonNil?T_OTHERN:T_OTHER,approx);
+    if (x.istArgs) { v.istTempl=x.istTempl; v.istArgs=x.istArgs; v.istDich=true; }
+    return v;
+  }
+
   Val nuovoVar(const Var& x,Ty t){
+    if (x.modello) return valoreDichiarato(x,true);
     Val v=nuovoDi(C(),t,true);
     if (!x.cls.empty()) { v.di=x.cls; v.esatta=false; }
     if (x.ts && genereContenitore(x.ts->cls)) v.dich=x.ts;
@@ -809,7 +928,7 @@ struct Esec {
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
       if (funzione && it->first.compare(0,2,"m:")==0) { it=st.vars.erase(it); continue; }
-      if (!x.cost && (x.rif || !funzione)) x.v=nuovoVar(x,x.tv);
+      if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabili.count(it->first))) x.v=nuovoVar(x,x.tv);
       ++it;
     }
   }
@@ -859,7 +978,8 @@ struct Esec {
     bool tutti=true, approx=false, opaco=false;
     for (const Val* v:vs) { if (!ugualiVal(*v,*vs[0])) tutti=false; approx|=v->approx; opaco|=v->opaco; }
     if (tutti) { Val r=*vs[0]; r.approx=approx; r.opaco=opaco; return r; }
-    for (const Val* v:vs) if (v->tipo || !v->func.empty() || !v->rif.empty() || !v->classe.empty() || !v->generica.empty()) {
+    for (const Val* v:vs) if (v->tipo || !v->func.empty() || !v->rif.empty() || !v->classe.empty() || !v->generica.empty() ||
+                              !v->modello.empty() || v->istArgs) {
       bool soloTipi=true;
       for (const Val* w:vs) if (!w->tipo) soloTipi=false;
       if (soloTipi) return vTipo(T_UNK);
@@ -941,7 +1061,8 @@ struct Esec {
       if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; return v; }
       if (tipiModulo.find(n)==tipiModulo.end()) {
         if (classiModulo.count(n)) { Val v=vOpaco(); v.classe=n; return v; }
-        if (funcGeneriche.count(n)) { Val v=vOpaco(); v.generica=n; return v; }
+        if (funcGeneriche.count(n) || modelliFunz.count(n)) { Val v=vOpaco(); v.generica=n; return v; }
+        if (classiGeneriche.count(n)) { Val v=vOpaco(); v.modello=n; return v; }
       }
       auto it=st.vars.find("m:"+n);
       if (it!=st.vars.end()) return it->second.v;
@@ -952,6 +1073,7 @@ struct Esec {
       x.tv=tv==valoriModulo.end()?T_UNK:tv->second;
       auto c=clsModulo.find(n);
       if (c!=clsModulo.end()) x.cls=c->second;
+      istanziazioneModulo(x,n);
       auto ts=tsModulo.find(n);
       if (ts!=tsModulo.end()) x.ts=ts->second;
       x.v=nuovoVar(x,x.tv);
@@ -970,6 +1092,34 @@ struct Esec {
     return nuovoDi(C(),T_UNK,true);
   }
 
+  // un intero scritto come letterale SMT: 12 o (- 12)
+  static bool interoLetterale(const string& i){
+    string d=i.size()>4 && i.compare(0,3,"(- ")==0 && i.back()==')'?i.substr(3,i.size()-4):i;
+    return !d.empty() && d.find_first_not_of("0123456789")==string::npos;
+  }
+
+  // gli argomenti di un'istanziazione che valgono in ogni unita': tipi senza termini SMT e
+  // letterali interi o booleani; gli altri diventano un valore ignoto (approssimato)
+  static PElementi argomentiPortabili(const PElementi& a){
+    if (!a) return a;
+    auto r=make_shared<vector<Val>>();
+    for (const Val& v:*a) {
+      bool letterale=!v.approx && ((v.tag=="1" && interoLetterale(v.i)) || (v.tag=="2" && (v.b=="true" || v.b=="false")));
+      bool tipo=(v.tipo && !v.istArgs) || !v.classe.empty();
+      if (letterale || tipo) r->push_back(v);
+      else { Val u=vOpaco(); u.approx=true; r->push_back(u); }
+    }
+    return r;
+  }
+
+  // lo slot m:<n> di una funzione: dichiarato con un'istanziazione nel modulo
+  bool istanziazioneModulo(Var& x,const string& n){
+    auto it=istModulo.find(n);
+    if (it==istModulo.end()) return false;
+    x.modello=true; x.istTempl=it->second.templ; x.istArgs=it->second.args; x.istNonNil=it->second.nonNil;
+    return true;
+  }
+
   void scrivi(const string& chiave,const string& nome,const Val& v){
     auto it=st.vars.find(chiave);
     if (it==st.vars.end()) {
@@ -981,6 +1131,7 @@ struct Esec {
           if (c!=clsModulo.end()) x.cls=c->second;
           auto ts=tsModulo.find(nome);
           if (ts!=tsModulo.end()) x.ts=ts->second;
+          if (istanziazioneModulo(x,nome)) { x.v=valoreModello(nome,x,v); st.vars[chiave]=x; return; }
           bool certo=controllaTipo(nome,x.t,x.cls,x.ts,v);
           x.v=certo?nuovoVar(x,x.t):adatta(x.t,v);
           segnaClasse(x);
@@ -993,23 +1144,106 @@ struct Esec {
       return;
     }
     Var& x=it->second;
+    if (x.modello) { x.v=valoreModello(nome,x,v); return; }
     bool certo=controllaTipo(nome,x.t,x.cls,x.ts,v);
     x.v=certo?nuovoVar(x,x.t):adatta(x.t,v);
     segnaClasse(x);
     if (x.t==T_UNK) effetti();
   }
 
+  // due argomenti di tipo di un'istanziazione: "true"/"false" se si sa se sono lo stesso tipo (per
+  // la cache di istanzia, sottotipo nei due versi), "" se non lo si sa. Un tipo base (int, int!,
+  // bool, str...) o una classe del modulo si confrontano; un container uguale e' uguale, diverso non
+  // si sa (alias, covarianza); unioni, with, altri moduli non si sanno
+  static string stessoTipo(const Val& a,const Val& b){
+    if (!a.classe.empty() || !b.classe.empty()) {
+      if (a.classe.empty() || b.classe.empty()) return (a.tipo || b.tipo) && !a.istArgs && !b.istArgs ? "false" : "";
+      return a.classe==b.classe?"true":"false";
+    }
+    if (!a.tipo || !b.tipo || a.ty==T_UNK || b.ty==T_UNK || a.istArgs || b.istArgs) return "";
+    if (a.tipoS || b.tipoS) return a.ty==b.ty && a.di==b.di && ugualiPTipo(a.tipoS,b.tipoS)?"true":"";
+    return a.ty==b.ty && a.di==b.di?"true":"false";
+  }
+
+  // il valore v scritto in uno slot dichiarato con l'istanziazione x.istTempl[x.istArgs]: con -c il
+  // valore e' nil o un'istanza di quella classe. Un'istanza esatta di un'istanziazione nota e'
+  // della stessa classe solo con lo stesso template e argomenti uguali (la cache di istanzia: tipi
+  // con sottotipo nei due versi, valori con valoriUguali): l'obbligo "type of <nome>". Un argomento
+  // che non si sa rende l'obbligo approssimato; un valore senza istanziazione nota non ne da'. Dopo
+  // un errore certo lo slot ha un valore qualsiasi (senza istanziazione)
+  // gli argomenti di due istanziazioni dello stesso template: "true"/"false" se si sa se sono la
+  // stessa classe (la cache di istanzia: tipi con sottotipo nei due versi, valori con
+  // valoriUguali), "" se non lo si sa
+  string stessaIstanziazione(const string& templ,const PElementi& x,const PElementi& y){
+    if (x->size()!=y->size()) return "false";
+    auto cg=classiGeneriche.find(templ);
+    string ok="true";
+    bool ignoto=false;
+    for (size_t q=0;q<x->size();q++) {
+      const Val& a=(*x)[q];
+      const Val& b=(*y)[q];
+      bool valore=cg!=classiGeneriche.end() && q<cg->second.size() && cg->second[q];
+      string u;
+      if (valore) {
+        if ((a.tag=="1" || a.tag=="2") && (b.tag=="1" || b.tag=="2") && !a.approx && !b.approx)
+          u=a.tag!=b.tag?"false":a.tag=="1"?eEq(a.i,b.i):eEq(a.b,b.b);
+      } else u=stessoTipo(a,b);
+      if (u=="false") return "false";      // un argomento diverso basta
+      if (u.empty()) ignoto=true;
+      else ok=eAnd(ok,u);
+    }
+    return ignoto?"":ok;
+  }
+
+  // il valore v scritto in uno slot dichiarato con l'istanziazione x.istTempl[x.istArgs]: con -c il
+  // valore e' nil (se lo slot non ha !) o un'istanza di una classe che deriva da quella (o vi si
+  // conforma). L'obbligo "type of <nome>" c'e' quando v e' nil o un'istanza di un'istanziazione
+  // nota: costruita qui (esatta) o letta da uno slot dichiarato (istDich), che per
+  // checkIstanziazioni ha quell'unica istanziazione del template, quindi e' la stessa classe solo
+  // con gli stessi argomenti. Un valore qualsiasi non ne da' (come prima). Dopo un errore certo lo
+  // slot ha un valore qualsiasi del suo tipo
+  Val valoreModello(const string& nome,const Var& x,const Val& v){
+    Val r=v; r.elementi.reset();
+    if (!x.istArgs) return r;
+    bool ist=v.istArgs && !v.istTipo;
+    if (!ist && !(v.tag=="0" && x.istNonNil)) return r;
+    string nilOk=x.istNonNil?"false":"true";
+    string stessa;
+    bool ignoto=false;
+    if (ist) {
+      if (v.istTempl!=x.istTempl) { if (v.istDich) ignoto=true; else stessa="false"; }
+      else {
+        stessa=stessaIstanziazione(x.istTempl,x.istArgs,v.istArgs);
+        if (stessa.empty()) ignoto=true;
+      }
+    }
+    if (ignoto) stessa=C().nuovo("Bool","b");
+    string eNil=tagE(v,0);
+    string ok=eOr(eAnd(eNil,nilOk),eAnd(eNot(eNil),ist?stessa:"false"));
+    bool approx=ignoto || v.approx;
+    if (ok=="false") approx=false;           // sbagliato qualunque sia il valore
+    if (approx) obbligo("type of "+nome,ok,eNot(ok),true,true);
+    else obbligo("type of "+nome,ok,eNot(ok),true,false);
+    if (erroreCerto) return valoreDichiarato(x,true);
+    return r;
+  }
+
   // conValore: VAR_STORE (controlla il tipo); senza, VAR: lo slot e' nil e nessuno lo controlla
-  void dichiara(const string& n,Ty t,const string& cls,const PTipo& ts,const Val& v,bool conValore){
+  void dichiara(const string& n,Ty t,const string& cls,const PTipo& ts,const Val& v,bool conValore,const Val* tipoIst=nullptr){
     Var x; x.t=t; x.tv=conValore?t:conNil(t); x.cls=cls; x.ts=ts;
-    bool certo=conValore && controllaTipo(n,t,cls,ts,v);
-    x.v=certo?nuovoVar(x,t):adatta(t,v);
-    if (conValore) segnaClasse(x);
+    if (tipoIst) { x.modello=true; x.istTempl=tipoIst->istTempl; x.istArgs=tipoIst->istArgs; x.istNonNil=tipoIst->istNonNil; }
+    if (x.modello) x.v=conValore?valoreModello(n,x,v):v;
+    else {
+      bool certo=conValore && controllaTipo(n,t,cls,ts,v);
+      x.v=certo?nuovoVar(x,t):adatta(t,v);
+      if (conValore) segnaClasse(x);
+    }
     st.vars[n]=x;
     if (!funzione) {
       tipiModulo[n]=t;
       if (!cls.empty()) clsModulo[n]=cls; else clsModulo.erase(n);
       if (ts) tsModulo[n]=ts; else tsModulo.erase(n);
+      if (x.modello) istModulo[n]={x.istTempl,argomentiPortabili(x.istArgs),x.istNonNil}; else istModulo.erase(n);
       auto p=valoriModulo.find(n);
       valoriModulo[n]=p==valoriModulo.end()?x.tv:(p->second==x.tv?x.tv:conNil(x.tv));
     }
@@ -1114,6 +1348,21 @@ struct Esec {
       push(v);
       return;
     }
+    // il costruttore di un'istanziazione di una classe generica del modulo: un'istanza esatta di
+    // quella classe (Init e gli inizializzatori possono girare: gli effetti di una chiamata)
+    if (callee.istTipo && callee.istArgs && !prg[qui].callConFlag) {
+      effetti();
+      Val v=vOpaco();
+      v.istTempl=callee.istTempl; v.istArgs=callee.istArgs;
+      push(v);
+      return;
+    }
+    // un template di func/proc chiamato senza argomenti di tipo: l'inferenza deduce i parametri
+    // valore dalle istanze passate, e due valori diversi sono un errore
+    if (!callee.generica.empty() && !callee.istanziata && !prg[qui].callConFlag) {
+      auto mf=modelliFunz.find(callee.generica);
+      if (mf!=modelliFunz.end()) controllaInferenza(callee.generica,mf->second,arg);
+    }
     // non risolta
     for (const Val& a:arg) if (!a.rif.empty()) {
       auto it=st.vars.find(a.rif);
@@ -1123,6 +1372,63 @@ struct Esec {
     effetti();
     push(nuovoDi(C(),T_UNK,true));
     (void)k;
+  }
+
+  // l'inferenza di un template chiamato senza argomenti di tipo (templateObj::inferisci): per
+  // ogni parametro valore n, il valore dedotto da ogni argomento il cui parametro e' scritto
+  // C[..., n, ...] e' l'argomento di quella posizione nell'istanziazione dell'istanza passata. I
+  // valori devono essere uguali (stesso tipo e =, senza allargamenti: valoriUguali), altrimenti
+  // "cannot infer n of ...". Un argomento nil non deduce niente; uno di cui non si sa
+  // l'istanziazione rende l'obbligo approssimato (mai confutato, mai dimostrato se i noti sono
+  // uguali)
+  void controllaInferenza(const string& nome,const InfoGenerica& g,const vector<Val>& arg){
+    for (const string& n:g.valori) {
+      vector<pair<string,Val>> noti;      // la condizione perche' deduca (non nil) e il valore
+      int ignoti=0;
+      bool approx=false;
+      for (size_t j=0;j<arg.size() && j<g.parms.size();j++) {
+        const ModelloParm& mp=g.parms[j];
+        if (mp.altro) { ignoti++; continue; }
+        if (mp.templ.empty()) continue;
+        auto cg=classiGeneriche.find(mp.templ);
+        if (cg==classiGeneriche.end()) continue;
+        for (size_t q=0;q<mp.nomi.size();q++) {
+          if (mp.nomi[q]!=n) continue;
+          if (q>=cg->second.size() || !cg->second[q]) { ignoti++; continue; }
+          const Val& a=arg[j];
+          if (a.tag=="0") continue;                       // nil non deduce niente
+          if (a.istArgs && !a.istTipo && a.istTempl==mp.templ && q<a.istArgs->size()) {
+            const Val& w=(*a.istArgs)[q];
+            if ((w.tag=="1" && interoLetterale(w.i)) || (w.tag=="2" && (w.b=="true" || w.b=="false"))) {
+              noti.push_back({tagE(a,3),w});
+              approx|=a.approx;
+              continue;
+            }
+          }
+          ignoti++;
+        }
+      }
+      if (noti.empty()) continue;                         // la chiamata non e' modellata
+      // due argomenti che deducono danno lo stesso valore (stesso tipo e =, senza allargamenti)
+      string ok="true";
+      for (size_t a=0;a<noti.size();a++)
+        for (size_t b=a+1;b<noti.size();b++) {
+          const Val& x=noti[a].second;
+          const Val& y=noti[b].second;
+          string u=x.tag!=y.tag?"false":x.tag=="1"?eEq(x.i,y.i):eEq(x.b,y.b);
+          ok=eAnd(ok,eOr(eNot(eAnd(noti[a].first,noti[b].first)),u));
+        }
+      // e almeno uno deduce (tutti nil: "cannot infer n of ...: give its type arguments"), quando
+      // non ci sono altre fonti
+      if (ignoti==0) {
+        string qualcuno="false";
+        for (const auto& c:noti) qualcuno=eOr(qualcuno,c.first);
+        ok=eAnd(ok,qualcuno);
+      }
+      string ob="infer "+n+" of "+nome;
+      if (ignoti>0) obbligo(ob,eAnd(ok,C().nuovo("Bool","b")),eNot(ok),false,true);
+      else obbligo(ob,ok,eNot(ok),true,ok=="false"?false:approx);
+    }
   }
 
   // il tipo di un parametro (o del risultato) di g; con targs, un parametro di tipo e' sostituito
@@ -1287,7 +1593,7 @@ struct Esec {
         if (st.vivo) {
           for (int j=vincoliGenerico(x.op);j>0;j--) pop();
           Var v; v.cost=true; v.v=vOpaco();
-          if (funcGeneriche.count(prg[g].op)) v.v.generica=prg[g].op;
+          if (funcGeneriche.count(prg[g].op) || modelliFunz.count(prg[g].op)) v.v.generica=prg[g].op;
           st.vars[prg[g].op]=v;
         }
         k=fineDi[g];
@@ -1299,6 +1605,7 @@ struct Esec {
           if (x.code==P_GENERIC_CLASS) for (int j=vincoliGenerico(x.op);j>0;j--) pop();
           Var v; v.cost=true; v.v=vOpaco();
           if (x.code==P_CLASS && classiModulo.count(primaParola(x.op))) v.v.classe=primaParola(x.op);
+          if (x.code==P_GENERIC_CLASS && classiGeneriche.count(primaParola(x.op))) v.v.modello=primaParola(x.op);
           st.vars[primaParola(x.op)]=v;
         }
         k=fineDi[k];
@@ -1352,6 +1659,7 @@ struct Esec {
       }
       case P_NOT_TYPE: {
         Val t=pop();
+        if (t.istTipo) { t.istNonNil=true; push(t); return; }   // vector[int,10]!
         string cls;
         Ty ty=tipoDa(t,cls);
         Val r=vTipo(t.tipo || !cls.empty()?nonNil(ty):T_UNK);
@@ -1430,7 +1738,7 @@ struct Esec {
         Val t=cima();
         string cls;
         Ty ty=tipoDa(t,cls);
-        dichiara(nome,ty,cls,t.tipoS,vNil(),false);
+        dichiara(nome,ty,cls,t.tipoS,vNil(),false,t.istTipo?&t:nullptr);
         return;
       }
       case P_VAR_STORE: case P_BLOCK_VAR_STORE: {
@@ -1438,7 +1746,7 @@ struct Esec {
         Val t=cima();
         string cls;
         Ty ty=tipoDa(t,cls);
-        dichiara(nome,ty,cls,t.tipoS,v,true);
+        dichiara(nome,ty,cls,t.tipoS,v,true,t.istTipo?&t:nullptr);
         return;
       }
       case P_GENERIC_INST: {
@@ -1454,6 +1762,18 @@ struct Esec {
           r.generica=t.generica;
           r.istanziata=true;
           for (const Val& y:a) r.targs.push_back(make_shared<TipoS>(tipoCompleto(y)));
+          push(r);
+          return;
+        }
+        // vector[int,10]: il corpo della classe puo' girare (la prima volta), quindi gli effetti di
+        // una chiamata; il tipo ricorda gli argomenti
+        auto cg=classiGeneriche.find(t.modello);
+        if (!t.modello.empty() && cg!=classiGeneriche.end() && cg->second.size()==a.size()) {
+          effetti();
+          Val r=vOpaco();
+          r.istTempl=t.modello;
+          r.istArgs=make_shared<vector<Val>>(a);
+          r.istTipo=true;
           push(r);
           return;
         }
@@ -1587,6 +1907,39 @@ struct Esec {
         return;
       }
       case P_NOMI: pop(); push(vOpaco()); return;
+      case P_LOAD_PARTIPO: {
+        // un parametro valore della classe generica (dim di class [T, int dim] vector): lo stesso
+        // valore in tutta l'unita' (l'istanziazione dell'istanza non cambia), del tipo dichiarato e
+        // mai nil; un ingresso, come un parametro. T e gli altri restano opachi
+        auto d=parametriValore.find(x.op);
+        if (d==parametriValore.end()) break;
+        auto v=valoriParametri.find(x.op);
+        if (v==valoriParametri.end()) {
+          Val n=nuovoDi(C(),d->second.t,false);
+          if (!d->second.cls.empty()) { n.di=d->second.cls; n.esatta=true; }
+          v=valoriParametri.emplace(x.op,n).first;
+          ingressi.push_back({secondaParola(x.op),n});
+        }
+        push(v->second);
+        return;
+      }
+      case P_LOADX: {
+        // l'accessore Len di str, array, dict e tuple: un int >= 0, nessun codice eseguito. Sul
+        // nil e' un errore a runtime: il cammino assume che non ci sia, come gli altri controlli
+        if (x.op=="Len" && !st.pila.empty()) {
+          const string& g=cima().di;
+          if (g=="#str" || g=="#array" || g=="#dict" || g=="#tuple") {
+            Val r=pop();
+            assumi(tagE(r,3));
+            Val n=vInt(C().nuovo("Int","i"),true);
+            C().assioma(nelRange(n.i));
+            C().assioma("(<= 0 "+n.i+")");
+            push(n);
+            return;
+          }
+        }
+        break;
+      }
       case P_FOR_TO: case P_FOR_DOWNTO: {
         Val passo_=pop(), fine=pop(), inizio=pop();
         assumi(eAnd(tagE(inizio,1),eAnd(tagE(fine,1),tagE(passo_,1))));
@@ -1713,6 +2066,90 @@ static int inizioEspressione(int fineEsclusa,int bisogno,int limite){
   return -1;
 }
 
+// change verifica-parametri-valore: GENERIC_FUNC all'indice g, la sua FUNC/PROC a k. Per ogni parametro
+// il cui tipo e' esattamente [LOAD C] [un pcode per argomento] GENERIC_INST m [NOT_TYPE], con C
+// una classe generica del modulo, il modello: C e il nome scritto in ogni posizione (LOAD n)
+static void leggiModelli(int g,int k){
+  InfoGenerica info;
+  istringstream is(prg[g].op);
+  string w;
+  while (is >> w) { size_t p=w.find('='); if (p!=string::npos) info.valori.push_back(w.substr(0,p)); }
+  if (info.valori.empty()) return;
+  int s=k+1;
+  for (int j=k+1;j<(int)prg.size() && prg[j].code!=P_ENDPARM;j++) {
+    int c=prg[j].code;
+    if (c==P_PARM_REF || c==P_PARM_REF_DEFAULT || c==P_PARM_VA || c==P_PARM_VD) return;
+    if (c!=P_PARM && c!=P_PARM_DEFAULT) continue;
+    ModelloParm mp;
+    int e=j;
+    if (e-1>=s && prg[e-1].code==P_NOT_TYPE) e--;
+    if (e-1>=s && prg[e-1].code==P_GENERIC_INST) {
+      int m=(int)prg[e-1].n;
+      int t=e-1-m-1;
+      int tc=t>=s?prg[t].code:-1;
+      if (t==s && (tc==P_LOAD || tc==P_LOAD_LOCAL || tc==P_LOAD_MODULE) && classiGeneriche.count(primaParola(prg[t].op))) {
+        mp.templ=primaParola(prg[t].op);
+        for (int q=t+1;q<e-1;q++) {
+          int qc=prg[q].code;
+          mp.nomi.push_back(qc==P_LOAD || qc==P_LOAD_LOCAL || qc==P_LOAD_MODULE?primaParola(prg[q].op):"");
+        }
+      }
+    }
+    if (mp.templ.empty()) {
+      // un tipo che nomina un parametro della func senza essere un modello puo' dedurlo
+      vector<string> nomiPar;
+      istringstream ip(prg[g].op);
+      string wp;
+      while (ip >> wp) nomiPar.push_back(wp.substr(0,wp.find_first_of(":=")));
+      for (int q=s;q<j;q++) {
+        int qc=prg[q].code;
+        if ((qc==P_LOAD || qc==P_LOAD_LOCAL || qc==P_LOAD_MODULE) &&
+            find(nomiPar.begin(),nomiPar.end(),primaParola(prg[q].op))!=nomiPar.end()) mp.altro=true;
+      }
+    }
+    info.parms.push_back(mp);
+    if (c==P_PARM_DEFAULT) { while (j<(int)prg.size() && prg[j].code!=P_ENDPARM_DEFAULT) j++; }
+    s=j+1;
+  }
+  modelliFunz[prg[k].op]=info;
+}
+
+// change verifica-parametri-valore: una variabile del modulo e' stabile se nessun codice fuori dal
+// codice di modulo puo' scriverla: nessuna scrittura per nome (ne' un @x) nei corpi di func, proc,
+// classi e predicati with, nessun STOREX con quel nome (thismodule.x, o il modulo letto in una
+// variabile), e nessun import di un modulo non nativo (che potrebbe importare questo e scriverla).
+// Le scritture del codice di modulo le segue l'esecuzione simbolica
+static void calcolaStabili(){
+  stabili.clear();
+  for (const Ins& x:prg) {
+    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file") return;
+  }
+  vector<int> dentro(prg.size()+1,0);
+  for (int k=0;k<(int)prg.size();k++) {
+    int c=prg[k].code, f=-1;
+    if (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE) f=fineDi[k];
+    else if (c==P_GENERIC_FUNC) { int g=funzioneGenerica(k); if (g>=0) f=fineDi[g]; }
+    if (f>=k) { dentro[k]++; dentro[f+1]--; }
+  }
+  set<string> nonStabili;
+  int d=0;
+  for (int k=0;k<(int)prg.size();k++) {
+    d+=dentro[k];
+    const Ins& x=prg[k];
+    string n=primaParola(x.op);
+    switch (x.code) {
+      case P_STOREX: nonStabili.insert(n); break;
+      case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE: case P_STORE_REF_LOCAL: case P_VAR: case P_VAR_STORE:
+      case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: case P_FOR_TO: case P_FOR_DOWNTO: case P_FOR_NEXT:
+      case P_FOREACH_VAR: case P_FOREACH_KEY: case P_CATCH: case P_LOADREF: case P_STORE_INIT:
+        if (d>0) nonStabili.insert(n);
+        else if (x.code==P_VAR || x.code==P_VAR_STORE || x.code==P_BLOCK_VAR || x.code==P_BLOCK_VAR_STORE) stabili.insert(n);
+        break;
+    }
+  }
+  for (const string& n:nonStabili) stabili.erase(n);
+}
+
 static void dividiInUnita(){
   fineDi.assign(prg.size(),0);
   for (int k=0;k<(int)prg.size();k++) fineDi[k]=fineCorrispondente(k);
@@ -1773,6 +2210,15 @@ static void dividiInUnita(){
   }
   for (int k=0;k<(int)prg.size();k++) {
     if (prg[k].code==P_CLASS || prg[k].code==P_GENERIC_CLASS) { classe=k; fineClasse=fineDi[k]; nomeClasse=primaParola(prg[k].op); }
+    if (prg[k].code==P_GENERIC_CLASS) {
+      leggiParametriValore(k);
+      istringstream is(prg[k].op);
+      string c,w;
+      is >> c;
+      vector<bool> val;
+      while (is >> w) val.push_back(w.find('=')!=string::npos);
+      classiGeneriche[c]=val;
+    }
     if (k>fineClasse) classe=-1;
     if (prg[k].code!=P_FUNC && prg[k].code!=P_PROC) continue;
     Unita u;
@@ -1809,11 +2255,14 @@ static void dividiInUnita(){
         p.nome=x.op;
         if (pila.empty()) { u.ok=false; break; }
         p.t=pila.back().t; p.cls=pila.back().cls; p.ts=pila.back().s; p.par=pila.back().par; p.parNonNil=pila.back().parNonNil;
+        p.istTempl=pila.back().istTempl; p.istArgs=pila.back().istArgs; p.istNonNil=pila.back().istNonNil;
         pila.pop_back();
         p.def=x.code==P_PARM_DEFAULT || x.code==P_PARM_REF_DEFAULT;
         p.rif=x.code==P_PARM_REF || x.code==P_PARM_REF_DEFAULT;
         p.variadico=x.code==P_PARM_VA || x.code==P_PARM_VD;
-        if (p.variadico) { p.t=T_OTHERN; p.cls.clear(); p.ts.reset(); p.par=-1; }
+        // un variadico e' sempre un container (mai nil all'ingresso: preparaUnita), ma lo slot ha
+        // il tipo array[T]/dict[T] senza !, quindi il corpo puo' assegnargli nil
+        if (p.variadico) { p.t=T_OTHER; p.cls=x.code==P_PARM_VA?"#array":"#dict"; p.ts.reset(); p.par=-1; }
         u.parms.push_back(p);
         u.nomiDichiarati.insert(p.nome);
         if (p.def) { while (j<u.fine && prg[j].code!=P_ENDPARM_DEFAULT) j++; }
@@ -1851,7 +2300,9 @@ static void dividiInUnita(){
     // si controllano a runtime all'istanziazione, e verify non li modella)
     if (!u.metodo && gen!=generiche.end() && vincoliGenerico(prg[gen->second].op)==0)
       funcGeneriche[prg[k].op]=(int)unita.size()-1;
+    if (!u.metodo && gen!=generiche.end()) leggiModelli(gen->second,k);
   }
+  calcolaStabili();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1999,7 +2450,8 @@ static void preparaUnita(Esec& e,const Unita& u){
   for (int k=u.inizio;k>=0;k--) if (prg[k].code==P_LINE) { e.riga=(int)prg[k].n; break; }
   for (const Parm& p:u.parms) {
     Var x; x.t=p.t; x.tv=p.t; x.rif=p.rif; x.cls=p.cls; x.ts=p.ts;
-    x.v=nuovoDi(e.C(),p.t,false);
+    if (p.istArgs) { x.modello=true; x.istTempl=p.istTempl; x.istArgs=p.istArgs; x.istNonNil=p.istNonNil; }
+    x.v=x.modello?e.valoreDichiarato(x,false):nuovoDi(e.C(),p.variadico?nonNil(p.t):p.t,false);
     e.segnaClasse(x);
     e.st.vars[p.nome]=x;
     e.ingressi.push_back({p.nome,x.v});
@@ -2040,7 +2492,7 @@ static void riassunti(){
     if (!cambiato) break;
   }
   obblighi.resize(n0);
-  tipiModulo.clear(); valoriModulo.clear(); clsModulo.clear(); tsModulo.clear();
+  tipiModulo.clear(); valoriModulo.clear(); clsModulo.clear(); tsModulo.clear(); istModulo.clear();
 }
 
 int main(int argc,char** argv){

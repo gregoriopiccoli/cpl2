@@ -1,0 +1,15 @@
+parametri_valore:11: overflow proved
+parametri_valore:16: post proved
+parametri_valore:17: overflow refuted
+  counterexample: k = 9223372036854775807
+parametri_valore:18: operand not proved
+  possible counterexample: k = 1
+parametri_valore:18: assert not proved
+  possible counterexample: k = 1
+parametri_valore:23: type of a not proved
+parametri_valore:24: type of b proved
+parametri_valore:25: operand proved
+parametri_valore:25: assert not proved
+parametri_valore:27: operand not proved
+parametri_valore:27: assert not proved
+verify: 4 proved, 1 refuted, 6 not proved

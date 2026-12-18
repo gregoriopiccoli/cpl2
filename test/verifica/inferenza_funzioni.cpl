@@ -1,0 +1,54 @@
+-- verify e i parametri valore dentro le funzioni (change verifica-parametri-valore): uno slot
+-- dichiarato con un'istanziazione (variabile del modulo letta o scritta da una funzione, parametro)
+-- ha l'istanziazione dichiarata: nil (senza !) o un'istanza la cui unica istanziazione di vector e'
+-- quella (l'interprete vieta due istanziazioni dello stesso template in una gerarchia). Il codice di
+-- modulo gira senza errori: controesempi.cpl importa il modulo ed esegue ogni caso confutato
+class [T, int dim] vector
+end
+proc [T, int n] p(vector[T,n] a, vector[T,n] b)
+end
+proc [T, int n] q(vector[T,n] a, array[vector[T,n]] b)
+end
+-- lo slot m:<nome> ha l'istanziazione con cui il modulo ha dichiarato la
+-- variabile (gli argomenti che sono tipi o letterali), e il template di una classe generica letto
+-- con LOAD_MODULE resta un template
+var vector[int,10] e1 := vector[int,10]()
+proc scriveE1()
+  e1 := vector[int,20]()                         -- confutato
+end
+proc scriveE1bene()
+  e1 := vector[int,10]()                         -- uguale: non elencato
+end
+proc inferenzaLocale()
+  var vector[int,10] a := vector[int,10]()
+  var vector[int,20] b := vector[int,20]()
+  p(a, b)                                        -- confutato
+end
+
+var vector[int,10] v1 := vector[int,10]()
+var vector[int,20] v3 := vector[int,20]()
+var vector[int,10]! f1 := vector[int,10]()
+var vector[int,20]! f3 := vector[int,20]()
+var vector[int,10]! f2 := vector[int,10]()
+proc leggeAnnullabili()
+  p(v1, v3)                                      -- v1 nil e v3 no: va; non dimostrato
+end
+proc leggeNonNil()
+  p(f1, f3)                                      -- confutato
+end
+proc leggeUguali()
+  p(f1, f2)                                      -- non elencato
+end
+proc parametri(vector[int,10]! a, vector[int,20]! b)
+  p(a, b)                                        -- confutato
+end
+proc parametriNil(vector[int,10] a, vector[int,10] b)
+  p(a, b)                                        -- entrambi nil: nessuno deduce, confutato
+end
+proc altraForma(vector[int,10]! a)
+  q(a, [])                                       -- b puo' dedurre n: non dimostrato
+end
+proc scriveNil()
+  f1 := nil                                      -- nil in vector[int,10]!: confutato
+end
+

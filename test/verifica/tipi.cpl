@@ -15,7 +15,7 @@ end
 -- un valore opaco: non dimostrato
 proc opaco()
   var str s := "a"
-  var int n := s.Len
+  var int n := s.At("a")
 end
 
 -- senza valore: VAR non controlla il tipo
@@ -31,4 +31,15 @@ proc parametri(int! a, bool b)
   var int! c := a
   var bool d := b
   var int e := a
+end
+
+-- l'accessore Len di str, array, dict, tuple e' un int non nil
+proc lunghezza(str s)
+  var int! n := s.Len
+end
+
+-- un parametro variadico e' sempre un array (con * un dict), mai nil
+proc variadici(int v ..., int d*)
+  var int! n := v.Len
+  var int! m := d.Len
 end

@@ -50,7 +50,8 @@ contenitore vuoto e un parametro non passato SHALL non dare informazione.
 ### Requirement: Il confronto scende nella struttura del parametro
 Dentro il tipo di un parametro l'inferenza SHALL scendere nella struttura: `array[T]` e `dict[T]`
 prendono `T` dal marchio di un contenitore marcato o da ciascun elemento (valore, per un dict) di uno
-aperto; `tuple[T, U]` da una tupla per posizione; `C[T]` da un'istanza di `C[A]` o di una sua derivata;
+aperto; `tuple[T, U]` da una tupla per posizione; `C[T]` da un'istanza di `C[A]`, di una classe che ne deriva o di una che vi dichiara la conformità
+(come per `-c`);
 `T!` come `T`; un variadico `T a ...`/`T d*` da ciascun valore raccolto; `T@ x` con `@v` dal tipo
 dichiarato di `v`. Unioni, firme e tipi `with` SHALL non dare informazione.
 
@@ -77,6 +78,10 @@ dichiarato di `v`. Unioni, firme e tipi `with` SHALL non dare informazione.
 #### Scenario: per riferimento
 - **WHEN** si esegue `proc [T] azzera(T@ x)`, `x := nil`, `end`, `var int k := 3`, `azzera(@k)`, `? k`
 - **THEN** stampa `nil`
+
+#### Scenario: da una classe conforme a un'istanziazione
+- **WHEN** si esegue `class [T, int k] piccola`, `end`, `proc [T, int n] pp(piccola[T,n] a, piccola[T,n] b)`, `? "pp ", n`, `end`, `class conforme <piccola[int,3]>`, `var any T`, `var int k`, `end`, `var piccola[int,3] conf := conforme()`, `pp(conf, conf)`
+- **THEN** stampa `pp 3` (prima: `cannot infer T of proc m.pp: give its type arguments`)
 
 ### Requirement: I legami di un parametro devono coincidere
 Se più argomenti danno informazione sullo stesso parametro di tipo, i tipi SHALL coincidere (stesso

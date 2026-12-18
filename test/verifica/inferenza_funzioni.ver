@@ -1,0 +1,14 @@
+inferenza_funzioni:17: type of e1 refuted
+inferenza_funzioni:25: infer n of p refuted
+inferenza_funzioni:34: infer n of p not proved
+  possible counterexample: v1 = nil, v3 = nil
+inferenza_funzioni:37: infer n of p refuted
+  counterexample: f1 = <other value>, f3 = <other value>
+inferenza_funzioni:43: infer n of p refuted
+  counterexample: a = <other value>, b = <other value>
+inferenza_funzioni:46: infer n of p refuted
+  counterexample: a = nil, b = nil
+inferenza_funzioni:49: infer n of q not proved
+  possible counterexample: a = <other value>
+inferenza_funzioni:52: type of f1 refuted
+verify: 0 proved, 6 refuted, 2 not proved

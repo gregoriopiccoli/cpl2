@@ -179,3 +179,32 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+-- una gerarchia ha al piu' un'istanziazione di ogni template (change verifica-parametri-valore):
+-- un'istanziazione di una classe generica che eredita vector[int,10] e vector[U,10] con U diverso
+-- da int si ferma a ENDCLASS (la classe semplice e' in parametri_valore_err.cpl); la stessa
+-- istanziazione per due strade va bene
+class [U] doppia(vector[int,10], vector[U,10])
+end
+var any dop := doppia[int]
+? dop
+try
+  var any dop2 := doppia[str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- l'inferenza deduce anche da una classe che dichiara solo la conformita' a un'istanziazione, come
+-- -c la accetta in uno slot di quel tipo
+class [T, int k] piccola
+end
+proc [T, int n] pp(piccola[T,n] a, piccola[T,n] b)
+  ? "pp ", n
+end
+class conforme <piccola[int,3]>
+  var any T
+  var int k
+end
+var piccola[int,3] conf := conforme()
+pp(conf, conf)
+pp(conf, piccola[int,3]())

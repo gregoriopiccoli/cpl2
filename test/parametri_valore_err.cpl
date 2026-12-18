@@ -16,6 +16,13 @@
      class A / proc [int n] p() / end / end / class B(A) / proc [str n] p() / end / end
          -> m:8: class m.B: the value parameter n of p is int in m.A but str in m.B
 
+   Due istanziazioni dello stesso template in una gerarchia (a ENDCLASS, prima di ereditare i
+   membri; change verifica-parametri-valore), verificati a mano:
+     class [T, int dim] v / end / class D(v[int,10], v[int,20]) / end
+         -> m:4: class m.D inherits two instantiations of the generic class m.v: m.v[int, 10] and m.v[int, 20]
+     class [T, int dim] v / end / class E(v[int,10]) <v[int,20]> / end
+         -> m:4: class m.E inherits two instantiations of the generic class m.v: m.v[int, 10] and m.v[int, 20]
+
    Errori di compilazione, verificati a mano:
      func [int n] int f() / n := 3 / ...        -> 'n' is a constant and cannot be assigned
      proc [int n] p() / var int n := 3 / end    -> 'n' is a value parameter and cannot be declared

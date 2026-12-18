@@ -829,7 +829,15 @@ instance's hierarchy (`classeDelTemplate`; two different ones: `T is ambiguous i
 ...`), so `T` is **lexical**; without an instance (the parameter types, evaluated while the body
 runs) it is read by name from the class. `expandBaseClasses` inherits a base's type parameter when
 the name is new and skips it when the class already has a type parameter with that name (own or
-from an earlier base), so `class [T] B(mia[T])` and `class C(A[int], B[str])` are fine.
+from an earlier base), so `class [T] B(mia[T])` and `class C(A[int], B[str])` are fine. **At most one
+instantiation of each template per hierarchy** (change verifica-parametri-valore): at `ENDCLASS`, before
+`expandBaseClasses`, `checkIstanziazioni()` walks bases and conformance classes and rejects two
+different classes with the same `origine`: `class m.D inherits two instantiations of the generic class
+m.vector: m.vector[int, 10] and m.vector[int, 20]` (the same instantiation reached twice is fine). Such a
+class made `dim` ambiguous in its methods and let inference deduce from the wrong base (`D` in a
+`vector[int,10]` slot deduced `n = 20`). This changes the behaviour of an old `.pcd` declaring such a
+class (it now stops at `ENDCLASS`): an exception to the rule on earlier p-code, decided by the project
+owner on 2026-12-18.
 `LOAD_INHERITED` resolves a template to its instantiation the same way; `nomgen ::= dottedid`
 saves the chain text (`catenaSalva`/`catenaRipristina`) so `base_nome` records `mia`, not the last
 argument, for the qualified call. **A class body now sees module names**: `classObj::load` climbs
@@ -938,7 +946,9 @@ constraints and cache. **Matching** (`legamiTipo`): `deduci(P, value)` binds a `
 value's `tipoDi()` (a tuple: a `tupleType` of its elements' types, locked in `vivi`), goes through
 `T!`, `array[T]`/`dict[T]` (a marked container through `deduciTipo` on the mark, an open one element
 by element), `tuple[...]` by position, a model from an instance (`deduciModello`: the class of the
-hierarchy whose `origine` is the model's template, its type parameter members through `deduciTipo`);
+hierarchy — bases **and conformance classes**, like `derivaDa` for `-c` (change
+verifica-parametri-valore; it used to follow bases only, so an instance of `class E <vector[int,10]>`
+deduced nothing) — whose `origine` is the model's template, its type parameter members through `deduciTipo`);
 unions, signatures, `with` and `nil` give nothing. `@v`: `deduciTipo` on the variable's declared type
 (`tipoSlot`). Bindings must be equal (`sottotipo` both ways), `int` with `float` gives `float`, else
 `cannot infer T of func m.f: int and str` (`nomeArgomento`); an unbound parameter is `cannot infer T
@@ -986,7 +996,46 @@ explicit arguments only the `-c` parameter check catches it). `expandBaseClasses
 generic method keeps the kind per position and the value type (`class m.B: p has a value parameter
 n in m.A but not in m.B`, `the value parameter n of p is int in m.A but str in m.B`). `verify`:
 `vincoliGenerico` counts `=1`, so a generic with a value parameter is never in `funcGeneriche`
-(calls not resolved); the value is opaque. Callgrind: `fib(22)` 55.239.413 -> 55.239.478, method
+(calls not resolved). In a method of a generic class, `LOAD_PARTIPO "vector dim"` of a value parameter
+whose declared type is `int`, `bool` or a base type (`leggiParametriValore`: the type pcodes before
+`GENERIC_CLASS`, table `parametriValore`) is an input of the unit of that type, never nil (the
+instantiation checks it with `is`'s rules), the same value for the whole unit, printed in the
+counterexamples (`dim = 0`); a `with`/union/enum type, and `n` in a generic func (`LOAD n`), stay
+opaque. **Inference of value parameters**: a module generic class value (`GENERIC_CLASS`) carries
+`Val::modello`; `GENERIC_INST` on it gives a type with `istTempl`/`istArgs` (the argument values; the
+effects of a call, the class body may run), and `C()` on that type an exact instance with the same
+`istArgs`. A slot declared with such a type (`Var::modello`, with the type's `istTempl`/`istArgs`) keeps
+the stored value as is (no adaptation, no code in the check); storing an exact instance of a known
+instantiation gives the obligation `type of x` (`valoreModello`): same template, value arguments
+equal, type arguments the same type (`stessoTipo`: base types and module classes are compared,
+equal containers are equal, anything else unknown, so `not proved`), so `var vector[int,10] v :=
+vector[int,20]()` is `refuted` like the interpreter's `-c` error; nil gives no obligation. In a
+func/proc the slot `m:x` of a module variable gets the instantiation it was declared with
+(`istModulo`, filled by the module unit like `clsModulo`; only the arguments that are types or int/
+bool literals, `argomentiPortabili`, the others become unknown because each unit has its own SMT
+context), and a module generic class or func read with `LOAD_MODULE` keeps `modello`/`generica`
+(`leggiModulo`), so `type of x` and `infer n of p` work in functions too. **Declared instantiations**: a value read
+from such a slot (a module variable in a function, after a call, a loop head) or a parameter declared
+`vector[int,10] a` (`valutaTipi` now evaluates `GENERIC_INST` of a module generic class, with literal
+value arguments: before, `INT_CONST` in a parameter type stopped the whole unit) is nil (unless
+`vector[...]!`, `Val`/`Var::istNonNil`) or an instance with that instantiation (`Val::istDich`): thanks
+to `checkIstanziazioni` its only instantiation of the template, so `deduciModello` deduces the declared
+values. `controllaInferenza` requires, for each pair of arguments that are both non-nil, equal values,
+and, when no other parameter can deduce `n` (`ModelloParm::altro`: a type naming a parameter of the func
+without being a model, e.g. `array[vector[T,n]]`, makes it approximate), that at least one is non-nil
+(else `cannot infer ...: give its type arguments`); an obligation literally false is certain even on
+approximate values. `valoreModello` also checks nil into a `vector[...]!` slot. An inferred call (a template without type arguments) of a
+module generic func/proc with value parameters (`modelliFunz`, from `leggiModelli`: each parameter
+written `C[..., n, ...]` with `C` a module generic class) gives the obligation `infer n of p`: the
+values deduced from the arguments' instantiations must be equal (`refuted` on 10 and 20, as the
+interpreter's `cannot infer n of proc m.p: 10 and 20`); a nil argument deduces nothing, an argument
+of unknown instantiation makes it approximate, no known value: no obligation. **Stable module
+variables** (`calcolaStabili`): a module variable that no code outside the module code can write
+(no write by name or `@x` in func/proc/class bodies and `with` predicates, no `STOREX x`, no
+`import` of a non-native module) is not made arbitrary by `effetti()` in the module unit, so
+`v1 := vector[int,10]()` survives later calls (this also made `freccia_contratti.ver` prove more).
+Tests: `test/verifica/inferenza_valori.cpl` (a module-level refutation: exit 1),
+`test/verifica/inferenza_funzioni.cpl` (imported by `controesempi.cpl`). Callgrind: `fib(22)` 55.239.413 -> 55.239.478, method
 loop 461.957.945 -> 461.957.986 (start-up only). Known limit (pre-existing, generic methods): a
 module name in the parameter types of a generic method (`func [T, int n] int m(vector[T,n] v)` in a
 class) is `name 'vector' not found in class m.C` when instantiated after `ENDCLASS`, so a method
@@ -994,6 +1043,11 @@ cannot infer a value parameter yet. Not done: computed arguments, the implicit f
 declared), inference for constructors, a value fixed by `Init` (meaning B), strict inference for the
 types inside a model. Fixtures: `test/parametri_valore.cpl`, `test/parametri_valore_err.cpl`,
 `test/verifica/parametri_valore.cpl`. Manual: `docs/generici in cpl2.md` section 8.
+
+The `verify` part of value parameters, the rule "at most one instantiation of each template per
+hierarchy" and inference through conformance classes come from change verifica-parametri-valore.
+Spec: `openspec/specs/contract-verifier` (plus a requirement each in `generic-classes` and
+`generic-inference`); the change is archived as `2026-12-18-verifica-parametri-valore`.
 
 **`inherited`** (change chiamata-ereditata): in a method, `inherited(args)` calls the version of the
 same method defined in the **bases of the class the method is written in** (not the instance's
@@ -2155,7 +2209,9 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   type `S` (`Val::dich`, an upper bound of its mark) fits `T` only if `sottotipoCerto(S, T)`
   (identical, `T!` from `T!`, derived classes, `any`; int is **not** a subtype of float);
   anything else is unknown (not proved): `array[int]` into `array[float]` really fails. `is C` is the same rule, with no
-  effects. A class name read as a value carries `Val::classe`, so `tipoDa()` gives the type of
+  effects. A variadic parameter is `#array` (`...`) or `#dict` (`*`), never nil at entry (its slot
+  stays nullable: the body may assign `nil`), and `LOADX Len` on a value of genre `#str`/`#array`/
+  `#dict`/`#tuple` is a non-negative int (approximate) with no effects: the accessor runs no code. A class name read as a value carries `Val::classe`, so `tipoDa()` gives the type of
   `var C x` and `C!`.
   A variable has a declared type (checks writes) and a values type (`tv`: `int!` declared with
   `var int! x` and no value may still be nil).
@@ -2225,7 +2281,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
 Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
 (it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
-the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl` and `classi_modulo.cpl` check a module-level refutation
+the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl` and `inferenza_valori.cpl` check a module-level refutation
 (`verify` exit 1). There is no script (`verify_test.sh` was never committed): compile each
 `<x>.cpl` in a scratch copy of the directory, run `./verify --all <x>.pcd`, compare the stdout
 with `<x>.ver`, and run `./interpreter -c --jit controesempi.cpl` against `controesempi.out`. The

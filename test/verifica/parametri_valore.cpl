@@ -1,0 +1,27 @@
+-- parametri valore in verify (change parametri-valore): in un metodo di una classe generica il
+-- parametro valore (LOAD_PARTIPO) e' un ingresso del suo tipo dichiarato, mai nil, lo stesso in
+-- tutta l'unita'; nelle func generiche (LOAD n) resta opaco. Le generiche con un parametro valore
+-- non sono risolte (come quelle con vincoli), il resto dell'unita' si verifica come sempre
+class [T, int dim] vector
+  func int Quanti()
+    result := dim
+  end
+  func int! Ultimo()
+    pre dim > 0
+    result := dim - 1
+  end
+end
+func [int n] int! piu(int! k)
+  pre k > 0
+  post result > 0
+  result := k + 1
+  assert n = n
+end
+func [T] T id(T x)
+  result := x
+end
+var int a := piu[3](5)
+var int b := id[int](4)
+assert b = 4
+var any v := vector[int, 10]()
+assert a > 100

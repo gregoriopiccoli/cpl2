@@ -1,0 +1,44 @@
+-- verify e l'inferenza dei parametri valore (change verifica-parametri-valore): chiamando senza argomenti
+-- di tipo una func/proc generica con un parametro valore, i valori dedotti dalle istanze passate
+-- devono essere uguali ("cannot infer n of proc m.p: 10 and 20" a runtime). verify ricorda
+-- l'istanziazione di un'istanza costruita con vector[int,10]() e la conserva in una variabile del
+-- modulo che solo il codice di modulo scrive (stabile: una chiamata non la cambia). In fondo: il
+-- tipo di uno slot dichiarato con un'istanziazione (type of x)
+class [T, int dim] vector
+end
+proc [T, int n] p(vector[T,n] a, vector[T,n] b)
+end
+var vector[int,10] v1 := vector[int,10]()
+var vector[int,10] v2 := vector[int,10]()
+var vector[int,20] v3 := vector[int,20]()
+p(v1, v2)                   -- 10 e 10: certamente giusto, non elencato
+p(v1, v3)                   -- 10 e 20: confutato
+
+-- w e' scritta da una proc: dopo una chiamata e' nil o un'istanza qualsiasi del suo tipo dichiarato,
+-- che ha l'istanziazione vector[int,10] (l'interprete vieta due istanziazioni dello stesso template
+-- in una gerarchia): con v1 la chiamata e' certamente giusta, non elencata
+var vector[int,10] w := vector[int,10]()
+proc cambia()
+  w := vector[int,10]()
+end
+cambia()
+p(v1, w)
+
+-- un argomento nil non deduce niente: nessun obbligo
+var vector[int,20] z
+p(v1, z)
+
+-- un'istanza esatta in uno slot di un'altra istanziazione: con -c e' un errore di tipo (le
+-- istanziazioni con argomenti diversi sono classi diverse, senza varianza)
+class A
+end
+type int|str numstr
+var vector[int,10] d1 := vector[int,20]()        -- valore diverso: confutato
+var vector[str,10] d2 := vector[int,10]()        -- tipo diverso: confutato
+var vector[int!,10] d3 := vector[int,10]()       -- int! non e' int: confutato
+var vector[A,10] d4 := vector[A,10]()            -- uguale: non elencato
+var vector[int,10] d5 := nil                     -- nil: nessun obbligo
+d5 := vector[int,30]()                           -- anche in un'assegnazione: confutato
+var vector[numstr,10] d6 := vector[numstr,10]()  -- un alias: non si sa, non dimostrato
+
+-- i casi dentro le funzioni sono in inferenza_funzioni.cpl (importato da controesempi.cpl)

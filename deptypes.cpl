@@ -4,7 +4,8 @@ class [T,int dim] vector  // int dim diventa un valore costante attributo della 
   var array[T] a local
   //          
   proc Init(T values ...)
-    var int i,l:=values.Len
+    var int i
+    var int l:=values.Len
     if l>dim
       raise("too many elements constructing vector")
     end  
@@ -13,17 +14,12 @@ class [T,int dim] vector  // int dim diventa un valore costante attributo della 
       a.Append(iif(i<l,values[i],nil))
     end  
   end
-  func T Slice(int idx)
-    if not(0<=idx<dim) 
-      raise("Out of bounds")
-    end  
+  func T Slice(int! idx)
+    pre 0<=idx<dim : "Out of bounds"
     result:=a[idx]
   end
-  proc Storeslice(int idx, T value)
-    -- check 0<=idx<dim : "Out of bounds"
-    if not(0<=idx<dim) 
-      raise("Out of bounds")
-    end  
+  proc Storeslice(int! idx, T value)
+    pre 0<=idx<dim : "Out of bounds"
     a[idx]:=value
   end
 end
@@ -41,9 +37,13 @@ end
 p(v1, v2)            -- n dedotto da a e da b: 10
 
 
+var vector[int,20] v3:=vector[int,20]()
+p(v1,v3)
+
 /* ------------------------------------------------------------------------------------------
-   STATO (2026-12-16): FATTO con la change parametri-valore (openspec/changes/parametri-valore,
-   manuale in docs/generici in cpl2.md sezione 8). Decisioni prese sulle questioni aperte (7):
+   STATO (2026-12-16): FATTO con la change parametri-valore (archiviata in
+   openspec/changes/archive/2026-12-16-parametri-valore, manuale in docs/generici in cpl2.md
+   sezione 8). Decisioni prese sulle questioni aperte (7):
    - significato A (il valore sta nel tipo);
    - tipi ammessi: int, str, bool, date/datetime/clocktime, enum, i loro T!, unioni e with su
      questi (il with anche scritto direttamente: lemon non da' conflitti); no float, contenitori,
@@ -58,6 +58,44 @@ p(v1, v2)            -- n dedotto da a e da b: 10
    perche' un nome del modulo nei tipi dei suoi parametri (vector[T,n]) non si trova quando lo si
    istanzia dopo ENDCLASS (difetto dei metodi generici, precedente a questa change).
    La sezione 6 (note sull'esempio) e' superata: l'esempio sopra e' gia' corretto.
+
+   STATO (2026-12-18): verify (change verifica-parametri-valore, archiviata in
+   openspec/changes/archive/2026-12-18-verifica-parametri-valore) dimostra tutto l'esempio e trova
+   l'errore voluto della riga 41: ./verify --all deptypes da' "5 proved, 1 refuted, 0 not proved",
+   con "deptypes:41: infer n of p refuted" (a runtime: cannot infer n of proc deptypes.p: 10 and
+   20). Cosa e' servito:
+   - in verify il parametro variadico (values ...) e' un array, mai nil all'ingresso (lo slot resta
+     array[T] senza !: il corpo potrebbe assegnargli nil), e values.Len e' un int >= 0 senza
+     effetti (Len e' un accessore che non esegue codice cpl2), quindi var int l:=values.Len va;
+   - in verify dim, in un metodo di vector, e' un ingresso dell'unita' del suo tipo dichiarato
+     (int), mai nil (istanzia lo controlla con le regole di is), lo stesso in tutta l'unita' e
+     stampato nei controesempi (dim = 0): l>dim e dim-1 sono dimostrati (dopo il raise vale
+     dim >= l >= 0, quindi dim-1 non trabocca). n di una func generica (LOAD n) resta opaco;
+   - nell'esempio Slice e Storeslice prendono int! idx: con int idx verify confutava giustamente
+     il pre (v1[nil] chiama Slice(nil) e 0<=idx fallisce a runtime: idx = nil, dim = 0).
+   - per la riga 41, verify ricorda l'istanziazione: vector[int,10] e' un tipo con i suoi
+     argomenti, vector[int,10]() un'istanza esatta di quella classe, e uno slot dichiarato
+     vector[int,10] tiene il valore com'e'. v1 e v3 sono variabili del modulo che nessuna funzione
+     scrive (e il modulo non importa moduli non nativi), quindi le chiamate in mezzo (p(v1,v2), il
+     costruttore di v3) non le cambiano. Alla chiamata inferita p(v1,v3) l'obbligo "infer n of p"
+     chiede che i valori dedotti per n (10 da a, 20 da b) siano uguali: confutato. p(v1,v2), 10 e
+     10, e' certamente giusto e non si elenca.
+   - var vector[int,10] v := vector[int,20]() e' l'obbligo "type of v", confutato come lo rifiuta
+     -c; nil in uno slot vector[int,10]! anche.
+   - il tipo dichiarato vale anche per i valori letti nelle funzioni: una variabile del modulo
+     letta in una proc, o un parametro vector[int,10] a, e' nil o un'istanza di vector[int,10].
+     Quindi p(a,b) dentro una proc e' confutato se a e b sono vector[int,10]! e vector[int,20]!;
+     con slot annullabili resta "not proved" (con a nil la chiamata deduce n da b e va); con due
+     nil e' confutato (nessuno deduce n: a runtime "cannot infer T ... give its type arguments").
+     Esempi in test/verifica/inferenza_funzioni.cpl.
+   - per renderlo corretto sono cambiate due regole del linguaggio (decise il 2026-12-18):
+     una classe non puo' ereditare (o dichiarare la conformita' a) due istanziazioni diverse dello
+     stesso template, class D(vector[int,10], vector[int,20]) si ferma a ENDCLASS con "class m.D
+     inherits two instantiations of the generic class m.vector: ..." (prima un'istanza di D in uno
+     slot vector[int,10] faceva dedurre n = 20, e un metodo di D non poteva leggere dim); e
+     l'inferenza deduce anche da una classe solo conforme, class E <vector[int,10]>, come -c la
+     accetta in quello slot (prima non deduceva niente). Un .pcd vecchio con una classe come D ora
+     si ferma: eccezione voluta alla regola sul p-code delle versioni precedenti.
    ------------------------------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------------------------------
@@ -125,9 +163,11 @@ p(v1, v2)            -- n dedotto da a e da b: 10
 
    costo: niente sui percorsi caldi, tutto in istanzia (una volta per istanziazione grazie
    alla cache). verify: GENERIC_INST e LOAD_PARTIPO sono gia' opachi, dim e' un int
-   qualsiasi; piu' avanti potrebbe sapere almeno che ha il tipo dichiarato.
+   qualsiasi; piu' avanti potrebbe sapere almeno che ha il tipo dichiarato (FATTO il
+   2026-12-18: nei metodi dim e' un int non nil, vedi lo STATO in cima).
 
-   con -c: var vector[int,10] v := vector[int,20]() e' rifiutato (classi diverse).
+   con -c: var vector[int,10] v := vector[int,20]() e' rifiutato (classi diverse); verify lo
+   confuta come "type of v" (2026-12-18).
 
    4. IL CONTROLLO DI UNIFORMITA' (la domanda in fondo all'esempio): SI PUO'
 
@@ -162,7 +202,8 @@ p(v1, v2)            -- n dedotto da a e da b: 10
      segnaposto)
    - deduci su un'istanza: deduciModello trova nella gerarchia la classe la cui origine e' il
      template e legge i suoi membri parametro; per un parametro valore lega il VALORE (10)
-     invece del tipo
+     invece del tipo (dal 2026-12-18 la gerarchia comprende le classi di conformita', e ha al piu'
+     un'istanziazione di ogni template: vedi lo STATO in cima)
    - legami: per i valori l'uguaglianza stretta (per i tipi oggi int e float danno float: per
      i valori niente allargamenti)
    - messaggio: oggi sarebbe "cannot infer n of proc m.p: 10 and 20"; meglio uno apposta,
@@ -185,7 +226,9 @@ p(v1, v2)            -- n dedotto da a e da b: 10
 
    controllo statico: verify potrebbe dimostrare l'uniformita' al sito di chiamata quando sa
    da dove vengono v1 e v2 (oggi GENERIC_INST e' opaco): un obbligo "type of b" con i valori
-   dei parametri. Lontano.
+   dei parametri. Lontano. (FATTO il 2026-12-18: l'obbligo si chiama "infer n of p" e vale per
+   le variabili del modulo stabili, per quelle lette nelle funzioni e per i parametri dichiarati
+   con un'istanziazione, vedi lo STATO in cima)
 
    5. ESTENSIONI (in ordine di difficolta')
 
@@ -209,6 +252,8 @@ p(v1, v2)            -- n dedotto da a e da b: 10
    - il resto andrebbe cosi' com'e': iif e' a cortocircuito, quindi values[i] non e' valutato
      quando i>=l; dim in Init, Slice e Storeslice diventa LOAD_PARTIPO e trova 10 nella
      classe dell'istanza
+   - (2026-12-18) idx di Slice e Storeslice va dichiarato int!: con int idx il pre 0<=idx<dim
+     fallisce su nil, e verify lo confuta
 
    7. QUESTIONI APERTE
 

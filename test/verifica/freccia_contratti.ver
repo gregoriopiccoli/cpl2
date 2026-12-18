@@ -9,11 +9,7 @@ freccia_contratti:14: pre of f proved
 freccia_contratti:14: assert proved
 freccia_contratti:15: pre of g proved
 freccia_contratti:15: assert proved
-freccia_contratti:16: operand not proved
-freccia_contratti:16: pre not proved
-freccia_contratti:16: operand proved
-freccia_contratti:16: post not proved
-freccia_contratti:17: operand proved
-freccia_contratti:17: overflow not proved
-freccia_contratti:17: type of y proved
-verify: 13 proved, 1 refuted, 4 not proved
+freccia_contratti:16: pre proved
+freccia_contratti:16: post proved
+freccia_contratti:17: overflow proved
+verify: 13 proved, 1 refuted, 0 not proved

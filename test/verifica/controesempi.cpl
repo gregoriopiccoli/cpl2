@@ -17,6 +17,7 @@ import classi
 import generi
 import contenitori
 import metodi_generici
+import inferenza_funzioni
 
 proc prova(any f, any a ...)
   try
@@ -83,3 +84,10 @@ prova(contenitori.annidato)
 prova(contenitori.argomento)
 -- metodi generici (confutato da quando le chiamate non rendono approssimato il cammino)
 prova(metodi_generici.c.conta[metodi_generici.ord], nil, 9223372036854775807)
+-- parametri valore dentro le funzioni (change verifica-parametri-valore)
+prova(inferenza_funzioni.scriveE1)
+prova(inferenza_funzioni.inferenzaLocale)
+prova(inferenza_funzioni.leggeNonNil)
+prova(inferenza_funzioni.parametri, inferenza_funzioni.vector[int,10](), inferenza_funzioni.vector[int,20]())
+prova(inferenza_funzioni.parametriNil, nil, nil)
+prova(inferenza_funzioni.scriveNil)

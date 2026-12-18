@@ -29,3 +29,7 @@ p1 4
 162: class parametri_valore.vector takes 2 type arguments, got 1
 9: too many elements constructing vector
 177: cannot infer m of func parametri_valore.g: give its type arguments
+<class parametri_valore.doppia[int]>
+188: class parametri_valore.doppia[str] inherits two instantiations of the generic class parametri_valore.vector: parametri_valore.vector[int, 10] and parametri_valore.vector[str, 10]
+pp 3
+pp 3

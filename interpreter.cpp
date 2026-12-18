@@ -3831,11 +3831,13 @@ public:
   virtual string print() const override {return theNomiCorti?getName():"<class "+getName()+">";}
   virtual void addBaseClass(classObj* c);
   const vector<classObj*>& basi() const {return baseClasses;}
+  const vector<classObj*>& conformita() const {return implementClasses;}
   virtual void addImplementClass(classObj* c){implementClasses.push_back(c);};
   virtual void expandBaseClasses();
   virtual void checkImplementClasses();
   void blocca(int intern){bloccati.emplace(intern,this);}
   void checkNomiBloccati();
+  void checkIstanziazioni();
   // questa classe e' a, oppure deriva da a ((a)) o ne dichiara la conformita' (<a>), anche
   // attraverso le basi e le classi di cui dichiara la conformita': transitivo
   bool derivaDa(const classObj* a) const {
@@ -4074,6 +4076,32 @@ static classObj* classeDelTemplate(classObj* k,templateObj* t,int parametro){
   }
   if (!trovata) throw domain_error("class "+k->getName()+" does not derive from "+t->nomeLungo());
   return trovata;
+}
+
+// a ENDCLASS (change verifica-parametri-valore): nella gerarchia di una classe (basi e classi di cui
+// dichiara la conformita') ogni template generico ha al piu' un'istanziazione. Con due,
+// class D(vector[int,10], vector[int,20]), un'istanza di D in uno slot vector[int,10] farebbe dedurre
+// all'inferenza n = 20 (deduciModello prende la prima trovata), e un metodo che legge dim e' gia'
+// ambiguo (classeDelTemplate)
+void classObj::checkIstanziazioni(){
+  ankerl::unordered_dense::map<obj*,classObj*> perTemplate;
+  ankerl::unordered_dense::set<classObj*> viste;
+  vector<classObj*> da={this};
+  while (!da.empty()) {
+	classObj* c=da.back();
+	da.pop_back();
+	if (!viste.insert(c).second) continue;
+	if (c->origine) {
+	  auto [it,nuovo]=perTemplate.emplace(c->origine,c);
+	  if (!nuovo && it->second!=c) {
+		const string a=it->second->getName(), b=c->getName();
+		throw domain_error("class "+getName()+" inherits two instantiations of the generic class "+
+		                   static_cast<templateObj*>(c->origine)->nomeLungo()+": "+min(a,b)+" and "+max(a,b));
+	  }
+	}
+	for(classObj* b:c->baseClasses) da.push_back(b);
+	for(classObj* i:c->implementClasses) da.push_back(i);
+  }
 }
 
 // un template usato come tipo da un controllo vero (-c, is, switch type)
@@ -4478,7 +4506,12 @@ void legamiTipo::deduciModello(const modelloIstanza* m,classObj* k){
 	  }
 	  return;
 	}
+	// anche le classi di cui dichiara la conformita' (change verifica-parametri-valore), come
+	// derivaDa per -c: un'istanza che -c accetta in uno slot vector[int,10] deduce 10. Per
+	// checkIstanziazioni la gerarchia ha al piu' un'istanziazione del template, quindi l'ordine
+	// della visita non conta
 	for(classObj* b:c->basi()) da.push_back(b);
+	for(classObj* b:c->conformita()) da.push_back(b);
   }
 }
 
@@ -6949,6 +6982,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   //cout << "end declaring class " << c->print() << endl;
   c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   if (!c->stati.empty()) c->cercaStati();                  // idem per le condizioni with.<k> (change stati-classi)
+  c->checkIstanziazioni();                                 // al piu' un'istanziazione di ogni template generico
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
   c->calcolaInizializzatori();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
