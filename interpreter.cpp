@@ -1,43 +1,7 @@
 /*
 Dove possibile usare sempre referenze!
 
-DA FARE:
-  come fare ! nel tipo or?
-  trovare il modo di fare test su errori di compilazione
-  fare l'import di modulo del tipo a.b.c
-  provare computed goto -- FATTO almeno in parte ed è più veloce! Ho dovuto anche cambiare la getIntValue dei pcode per evitare una chiamata virtuale
-  GC parallelo?
-  Blocco dei parametri da fare una volta sola, FATTO ora però devo fare i blocchi di codice di inizializzazione FATTO e poi devo usarlo!
-   
-FATTO:
-  check di tipo profondo nella is per proc/func
-  check di tipo in assegnazione ad array e dizionari  
-  separare prg e interp, fare due oggetti GCed
-  fare referenza a tipo di base anche per le stringhe e i float
-  provare a fare un GC super-semplice mark e sweep, magari è più veloce
-  La print di una procedura/funzione dovrebbe descriverla completamente, ora lo fa per le proc/func cpl ma devo riuscire anche per quelle c++
-  Float e operazioni miste tra int e float
-  fare controlli sui metodi quando si fa derivazione, controllare se due basi mettono lo stesso metodo
-  chiamata di metodo della classe base
-  ridefinizione obbligatoria di metodi ereditati da due classi diverse
-  la print() di func/proc/class devono mettere il nome del modulo
-  tipi definiti dall'utente
-  operazioni negli array
-  ridefinizione di metodi (override)
-  fatta la gestione corretta del modulo in cui viene eseguito un metodo
-  fatta la cache di Int, frame di Funzioni, frame di Procedure: guadagnato il 20%! 
-  assegnazione di int a float
-  iniziato il tipo float
-  array & dict comprehension
-  fare il check di tipo su "result"
-  gestione del programma iniziale come modulo e gestione della path impostata dal programma di partenza
-  verificare il rilascio della memoria dei programmi di pcode
-  provare fib in traduzione c++ -- FATTO e cavolo se corre!
-  Fatto il Garbage Collector! 
-  Provato a riciclare gli interi ... ci si mette più tempo! Dovrò provare con la garbage collection. OTTIMO!
-  Nil è meglio con nullptr o con uno specifico oggetto nil? per ora provo con un oggetto specifico così non è mai un puntatore non inizializzato ...
-  Devo fare che le stringhe abbiano le loro operazioni ... prima prova di classe C++!
-  fare trucco della compare per tipo e mettere le operazioni di confronto sulla compare
+DA FARE e FATTO: vedi todo.md
 */
 
 #include <iostream>

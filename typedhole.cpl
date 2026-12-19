@@ -47,6 +47,34 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
      7. congelamento e moduli nativi
      8. questioni aperte
 
+   STATO AL 2026-12-19 (le note sono del 2026-12-09; cosa ne e' stato, sezione per sezione;
+   le note "OGGI" nel testo dicono lo stesso al punto giusto):
+   - 1 tipi raffinati: FATTI a runtime. "type int with this>0 positive", "T!" (anche "T not"),
+     il predicato gira nelle assegnazioni solo con -c, con is e switch type sempre. Niente prova
+     statica: per verify un tipo with e' sconosciuto (un "non so" senza check in meno)
+   - 2 stati nelle classi: FATTI in un'altra forma (stati.cpl, docs/classi in cpl2.md sezione
+     9): "with <cond> Nome" nella classe, il tipo e' File.Opened; niente "state X := ...", niente
+     "-> Stato": la transizione e' un contratto, "A >> B" (freccia-contratti). Liskov: un metodo
+     dentro un with non ridefinisce un metodo ereditato
+   - 3 redef: NON FATTO
+   - 4 buchi -?: c'e' solo la sintassi -? "descrizione" (pcode TODO): eseguito e' l'errore
+     "program not implemented: ToDo <descrizione>" (4.11, senza stub). FATTO il blocco con
+     contratto (4.8): begin ["etichetta"] con pre/post in testa (post anche in fondo), old e la
+     freccia; niente modifies. verify lo verifica inline, non come chiamata risolta (4.9)
+   - 5 risoluzione dei nomi: FATTA in parte. Il compilatore classifica gli accessi (LOAD_LOCAL,
+     LOAD_MODULE, LOAD per nome) e la cattura accidentale e' impedita dai NOMI BLOCCATI
+     (CLASSUSE): una classe blocca i nomi del modulo che i suoi metodi usano, e nessuna classe
+     della gerarchia puo' avere un membro con quel nome (errore alla creazione della classe).
+     Niente hoisting: un nome letto prima della sua var e' "name not found"; la ricorsione
+     mutua funziona (LOAD per nome)
+   - 6 closure: NON FATTE. I tipi funzione con firma invece ci sono: (int: int), (str, int)
+   - 7 congelamento: NON FATTO. C'e' verify (docs/verify in cpl2.md), che da' le tre risposte
+     (proved, refuted, not proved) sul frammento int/bool, senza togliere ancora i controlli
+     dimostrati (CALL <n> V riservato)
+   - 8: decise 8.2 (la freccia >>), 8.4 (>> iif(result, Opened, Closed)), 8.8 (pure
+     dichiarato, purefunctions.cpl), 8.9 in parte (quantificatori all/exists e implies; i
+     predicati di libreria no), 8.10
+
    ========================================================================================== */
 
 
@@ -151,6 +179,10 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
 
    type File with Opened  opened_file
    type File with Closed  closed_file
+
+   OGGI: si scrive "with status=FStatus.Opened Opened ... end", il tipo e' File.Opened (non
+   serve l'alias) e le transizioni sono contratti: "proc close() Opened >> Closed". Vedi
+   stati.cpl, sezione 9.
 
    Transizioni dichiarate (-> Stato) e non dedotte dal corpo: si leggono nella classe come
    le condizioni d'ingresso. Il checker verifica che il corpo le rispetti (close() deve
@@ -432,7 +464,9 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
 
    - il limite vero oggi e' cpl2, non l'LLM: senza quantificatori, implies, predicati ghost
      e multinsiemi "ordinato" e "permutazione di" non si possono scrivere, e verify modella
-     solo interi e booleani. L'LLM e' COSTRETTO a post deboli. Il linguaggio dei contratti
+     solo interi e booleani. (OGGI: quantificatori all/exists e implies ci sono, e "ordinato"
+     si scrive; mancano multinsiemi, predicati ghost e predicati di libreria, e per verify un
+     quantificatore e' un ciclo: bool sconosciuto.) L'LLM e' COSTRETTO a post deboli. Il linguaggio dei contratti
      viene prima (8.9)
    - pre troppo forti: nel mondo chiuso del congelamento ogni chiamante deve dimostrare il
      pre, e un blocco begin deve dimostrarlo nel codice sopra di lui. Un pre rafforzato per
@@ -522,6 +556,12 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    Nessun pcode nuovo per il blocco in se'; il blocco va pero' riconoscibile nel p-code
    (inizio, fine, clausole) perche' il checker lo tratti come una unita' (4.9).
 
+   OGGI (change blocco-begin, 2026-12-09): FATTO senza modifies. Il blocco e' marcato da BEGIN
+   <etichetta> ... ENDBEGIN (pcode 143/144, nessun effetto a runtime); pre in testa, post in
+   testa o in fondo (post-in-coda), anche la freccia sulla riga del begin. verify non lo tratta
+   come unita' a parte (4.9): lo verifica inline, con il pre come obbligo e il post come obbligo
+   e poi ipotesi.
+
    4.9 il checker: lo scheletro si dimostra prima dei buchi
 
    Il blocco si verifica in DUE pezzi separati:
@@ -594,6 +634,8 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
      (strati: dominio non importa file); si controlla al congelamento, dove la chiusura
      degli import e' nota
    - visibilita': local esiste nella grammatica ma non gira (P_LOCAL non e' implementato).
+     OGGI: FATTO (change nomi-locali, 2026-12-12): un nome local si raggiunge solo come nome
+     nudo, da fuori (q.x, from q import x, o.x) e' un errore.
      Con local funzionante un buco vede solo l'interfaccia pubblica degli altri moduli, e
      il contesto del prompt (4.2) diventa piu' piccolo e piu' preciso
    - classi: liskov / not liskov e le invarianti di classe (purefunctions.cpl 14) sono gia'
@@ -660,6 +702,13 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    proc b(int n)
      if n>0; a(n-1); end
    end
+
+   OGGI: le categorie ci sono in parte (LOAD_LOCAL/STORE_LOCAL, LOAD_MODULE/STORE_MODULE con la
+   posizione, LOAD per nome per il resto: metodi, nomi dichiarati dopo). La cattura e' impedita
+   in un altro modo, con i nomi bloccati: con l'esempio di m1/m2, "class D(m1.B)" con "var int
+   limite" si ferma alla creazione: "class m2.D: name 'limite' is blocked by class m1.B (module
+   name used in its methods)". Niente hoisting dei nomi: la ricorsione mutua qui sopra
+   funziona gia' (b e' cercata per nome quando a gira).
    ------------------------------------------------------------------------------------------ */
 
 
@@ -706,6 +755,8 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
 
    Tipi funzione con firma: oggi un tipo proc/func accetta qualunque proc/func; per dare un
    tipo a map serve func(int): int, e il checker deve confrontare le firme.
+   OGGI: FATTI i tipi firma, (int: int) per una func da int a int, (int, str) per una proc, con
+   il sottotipo (parametri controvarianti, risultato covariante); le closure no.
 
    func int array map(int array a, func(int): int f) ...
    ------------------------------------------------------------------------------------------ */
@@ -752,21 +803,26 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    8.1 sintassi dell'ingresso di redef: forma breve "redef T x" (ingresso implicito) con
        freccia facoltativa "redef A -> T x" per verificare anche l'ingresso?
    8.2 sintassi delle transizioni nei metodi: "-> Stato", "becomes Stato", altro?
+       -> DECISO e IMPLEMENTATO: la freccia dei contratti "A >> B" (stati.cpl 10)
    8.3 redef su un oggetto: esclusivita' (niente alias vivi durante il blocco) o solo
        diagnostica del checker?
    8.4 transizioni condizionali: open() puo' fallire. Come si dice "se restituisce true
        allora Opened, altrimenti resta Closed"? Ipotesi:
          func bool open(str! fn, FMode m) -> Opened when result, Closed otherwise
        oppure open() solleva un'eccezione e la transizione e' incondizionata
+       -> IMPLEMENTATO: "func bool open(...) >> iif(result, Opened, Closed)"
    8.5 redef annidati sulla stessa variabile: vietati (proposta iniziale) o a pila?
    8.6 stato iniziale di un oggetto appena creato: dedotto dai valori iniziali dei campi
        (status := FStatus.Closed -> Closed) o dichiarato sulla classe?
    8.7 sintassi delle funzioni al volo (segnaposto "func(int v): int => ..." sopra)
    8.8 distinzione puro/impuro sulle funzioni: dichiarata o dedotta? serve a modifies/uses
        dei buchi e alle closure pure
+       -> DICHIARATA e IMPLEMENTATA (pure, change funzioni-pure); la deduzione no
    8.9 linguaggio dei predicati in ensure dei buchi: come esprimere "ordinato" o
        "permutazione di" restando nel frammento decidibile (predicati di libreria con
        significato noto al checker?)
+       -> in parte: quantificatori all/exists e implies FATTI; i predicati di libreria
+       (Sorted, Permutation) no
    8.10 DECISO: il blocco con contratto si apre con begin, l'etichetta e' facoltativa (4.8)
    8.11 un -? svolto dentro un blocco: le clausole del blocco entrano nell'hash k (4.7)?
         Direi di si': cambiare il contratto deve far riverificare il codice prodotto

@@ -1,4 +1,4 @@
-DA FARE: (26)
+DA FARE: (57)
 
 31. semplificare raise con una cosa del tipo "check 0<=l<dim : 'Out of bound'"
 30. implementare il verifier che cambia le call mettendo il flag "non controllato"
@@ -11,6 +11,8 @@ DA FARE: (26)
     get/set che soddisfa un campo di un'interfaccia <a> (purelexical.cpl 1347)
 26. le istanze come chiavi di dict: la chiave e' il print(), e tutte le istanze di una classe
     stampano `<instance of m.C>`, quindi finiscono sotto la stessa chiave
+36. come fare ! nel tipo or? (dal commento in testa a interpreter.cpp)
+35. GC parallelo? (dal commento in testa a interpreter.cpp)
 13. fare ridefinizione di variabili (cambio tipo)
 
 FATTO:
@@ -63,3 +65,33 @@ FATTO:
    timeout), il confronto dei listing p-code dentro il sorgente (resta manuale con `./asm < x.pcd`),
    il difetto noto di `benchPcd()` e il ramo `--test`/`-t` dell'interprete (convive con `runtest`).
 
+FATTO PRIMA (era nel commento in testa a interpreter.cpp, senza numero):
+
+- check di tipo profondo nella is per proc/func
+- check di tipo in assegnazione ad array e dizionari
+- separare prg e interp, fare due oggetti GCed
+- fare referenza a tipo di base anche per le stringhe e i float
+- provare a fare un GC super-semplice mark e sweep, magari è più veloce
+- La print di una procedura/funzione dovrebbe descriverla completamente, ora lo fa per le proc/func cpl ma devo riuscire anche per quelle c++
+- Float e operazioni miste tra int e float
+- fare controlli sui metodi quando si fa derivazione, controllare se due basi mettono lo stesso metodo
+- chiamata di metodo della classe base
+- ridefinizione obbligatoria di metodi ereditati da due classi diverse
+- la print() di func/proc/class devono mettere il nome del modulo
+- tipi definiti dall'utente
+- operazioni negli array
+- ridefinizione di metodi (override)
+- fatta la gestione corretta del modulo in cui viene eseguito un metodo
+- fatta la cache di Int, frame di Funzioni, frame di Procedure: guadagnato il 20%!
+- assegnazione di int a float
+- iniziato il tipo float
+- array & dict comprehension
+- fare il check di tipo su "result"
+- gestione del programma iniziale come modulo e gestione della path impostata dal programma di partenza
+- verificare il rilascio della memoria dei programmi di pcode
+- provare fib in traduzione c++ -- FATTO e cavolo se corre!
+- Fatto il Garbage Collector!
+- Provato a riciclare gli interi ... ci si mette più tempo! Dovrò provare con la garbage collection. OTTIMO!
+- Nil è meglio con nullptr o con uno specifico oggetto nil? per ora provo con un oggetto specifico così non è mai un puntatore non inizializzato ...
+- Devo fare che le stringhe abbiano le loro operazioni ... prima prova di classe C++!
+- fare trucco della compare per tipo e mettere le operazioni di confronto sulla compare

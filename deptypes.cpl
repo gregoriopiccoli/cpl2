@@ -56,7 +56,9 @@ p(v1,v3)
    Le note che seguono restano come progetto; le sezioni 5 (estensioni) e la forma implicita sono
    ancora da fare. Limite trovato: un metodo generico non puo' ancora dedurre un parametro valore,
    perche' un nome del modulo nei tipi dei suoi parametri (vector[T,n]) non si trova quando lo si
-   istanzia dopo ENDCLASS (difetto dei metodi generici, precedente a questa change).
+   istanzia dopo ENDCLASS (difetto dei metodi generici, precedente a questa change). RISOLTO dopo:
+   l'intestazione di un metodo generico vede i membri della classe e poi i nomi del modulo
+   (contestoTipi::load), quindi func [T, int n] int m(vector[T,n] v) in una classe deduce n.
    La sezione 6 (note sull'esempio) e' superata: l'esempio sopra e' gia' corretto.
 
    STATO (2026-12-18): verify (change verifica-parametri-valore, archiviata in
@@ -96,6 +98,20 @@ p(v1,v3)
      l'inferenza deduce anche da una classe solo conforme, class E <vector[int,10]>, come -c la
      accetta in quello slot (prima non deduceva niente). Un .pcd vecchio con una classe come D ora
      si ferma: eccezione voluta alla regola sul p-code delle versioni precedenti.
+
+   STATO (2026-12-19): ricontrollato. ./interpreter -c deptypes stampa l'istanza, "p: 10" e si
+   ferma alla riga 41 con "deptypes:41: cannot infer n of proc deptypes.p: 10 and 20"; ./verify
+   --all deptypes da' ancora "5 proved, 1 refuted, 0 not proved" con "deptypes:41: infer n of p
+   refuted". Delle note che seguono resta da fare:
+   - la forma implicita (n usato senza [int n]) e gli argomenti calcolati (vector[int, n+1]);
+   - il risultato dipendente (vector[T,n+m]) e le dimensioni che si combinano (matrice[r,c]),
+     che hanno bisogno degli argomenti calcolati;
+   - l'inferenza nei costruttori (vector(1,2,3));
+   - l'inferenza stretta per i tipi dentro un modello (T in vector[T,n], sezione 4);
+   - il significato B (un valore per oggetto fissato da Init: attributi const assegnati in Init);
+   - in verify: n di una func generica (LOAD n) e i parametri valore con tipo with/unione/enum
+     restano opachi.
+   Manuali: docs/generici in cpl2.md (sezione 8) e docs/verify in cpl2.md.
    ------------------------------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------------------------------
@@ -151,9 +167,11 @@ p(v1,v3)
      lemon; un tipo with come tipo del parametro rischia conflitti (finisce con
      un'espressione seguita da un ID): eventualmente solo con un alias (type int with this>0
      positivo, poi class [T, positivo dim] vector)
+     (FATTO: generic_par ::= type ID, nessun conflitto, anche con un with scritto direttamente)
    - argomenti: un NOME funziona gia' (in posizione di tipo n compila in LOAD n: vector[int,n]
      passa il valore senza toccare la grammatica). Per i LETTERALI regole nuove in
-     targ_list: INT_CONST, MINUS INT_CONST, STR_CONST, TRUE, FALSE (e le date?). Un'espressione
+     targ_list: INT_CONST, MINUS INT_CONST, STR_CONST, TRUE, FALSE (e le date? FATTO: anche
+     DATE_CONST). Un'espressione
      qualsiasi, vector[int, n+1], si scontra con i tipi firma (int, str) e con le regole di
      ref: per un valore calcolato prima una const, oppure una sintassi apposta (da decidere)
 
@@ -207,7 +225,7 @@ p(v1,v3)
    - legami: per i valori l'uguaglianza stretta (per i tipi oggi int e float danno float: per
      i valori niente allargamenti)
    - messaggio: oggi sarebbe "cannot infer n of proc m.p: 10 and 20"; meglio uno apposta,
-     tipo "p: b is vector[int,20], but n is 10 from a" (da decidere)
+     tipo "p: b is vector[int,20], but n is 10 from a" (DECISO: resta quello dell'inferenza)
 
    il controllo c'e' SEMPRE nella forma inferita, anche senza -c: l'inferenza lega sempre.
    Nella forma esplicita p[10](v1, v3) l'errore viene dal check dei parametri, quindi solo
@@ -233,7 +251,9 @@ p(v1,v3)
    5. ESTENSIONI (in ordine di difficolta')
 
    - vincoli sui valori: class [T, int with this>0 dim] vector (con with, gia' coperto in 3)
+     (FATTO)
    - funzioni generiche con parametri valore senza classi: func [int n] array[int] zeri()
+     (FATTO: anche metodi)
    - risultato dipendente dai parametri valore:
        func [T, int n, int m] vector[T,n+m] concat(vector[T,n] a, vector[T,m] b)
      a runtime funziona (il tipo del risultato si valuta nel contestoTipi dove n e m sono
@@ -243,6 +263,7 @@ p(v1,v3)
      k uniforme fra a e b, il risultato r x c: e' il controllo di 4 con piu' parametri
    - inferenza per i costruttori: vector(1,2,3) che deduce T=int e dim=3 (oggi l'inferenza
      non c'e' per i costruttori dei generici neanche per i tipi)
+   (2026-12-19: fatte le prime due; le altre tre restano da fare)
 
    6. NOTE SULL'ESEMPIO
 
@@ -255,7 +276,9 @@ p(v1,v3)
    - (2026-12-18) idx di Slice e Storeslice va dichiarato int!: con int idx il pre 0<=idx<dim
      fallisce su nil, e verify lo confuta
 
-   7. QUESTIONI APERTE
+   7. QUESTIONI APERTE (DECISE il 2026-12-16, vedi lo STATO in cima: A; int, str, bool, date/ore,
+      enum; subito anche nelle funzioni; argomento calcolato attraverso una const; il messaggio
+      dell'inferenza; niente forma implicita per ora)
 
    - confermare A (dim nel tipo, uguale per tutte le istanze di vector[int,10])
    - i tipi ammessi per un parametro valore (int, str, bool, date/ore, enum; no float, no

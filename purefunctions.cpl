@@ -33,6 +33,18 @@ end
    deduzione (5), ghost, terminazione, closure, i tipi funzione pure (9), i const di valore
    mutabile (oggi un const di modulo si legge sempre), le chiamate implicite (accessori, Slice,
    predicati dei tipi with, inizializzatori), la lettura di variabili di altri moduli con q.x.
+   STATO AL 2026-12-19 (ricontrollato): dopo funzioni-pure sono arrivati
+   - PURE_READ (pcode 154): un nome preso con from (una copia, costante solo se lo era nel suo
+     modulo) o non ancora dichiarato dal modulo, letto in una funzione pura, si controlla a
+     runtime: "'v' is a module variable: a pure func cannot read it" se il modulo del codice ha
+     quel nome e non e' costante (sezione 4);
+   - le funzioni astratte (abstract, 2026-12-13): una chiamata da' "abstract function called";
+     "pure abstract" dichiara un'astratta pura, e le sue ridefinizioni devono essere pure (13.1);
+   - la freccia "A >> B" (freccia-contratti) e i post in fondo al corpo (post-in-coda): sono
+     contratti, quindi le loro chiamate hanno il flag P come quelle di pre e post;
+   - le variabili dichiarate nella testa di for, for each e comprehension (15.5) e i
+     quantificatori all/exists (15.1) erano gia' fatti il 2026-12-09.
+   Manuale per chi usa il linguaggio: docs/contratti in cpl2.md, sezione 5.1.
    Le sezioni che seguono restano le idee di partenza; le note "OGGI" dicono cosa ne e' stato.
 
    Indice
@@ -118,8 +130,9 @@ end
      ...
    end
 
-   OGGI (funzioni-pure): la regola e' "funcname procparlist impl modif_funz observer corpo_eol
-   ...": modif_funz accetta local e pure, in qualunque ordine, ciascuna una volta ("'pure' is
+   OGGI (funzioni-pure): la regola e' "funcname procparlist impl modif_funz observer firma_fine
+   freccia EOL ..." (firma_fine ha preso il posto di corpo_eol con la freccia A >> B):
+   modif_funz accetta local e pure, in qualunque ordine, ciascuna una volta ("'pure' is
    repeated"), e observer resta dopo. pure e' una parola riservata. Un parametro @ in una funzione pura e'
    un errore di compilazione ("a pure func cannot have reference parameters"), come previsto
    dall'appiglio qui sopra. I const: oggi una funzione pura legge ogni const del modulo, anche
@@ -262,8 +275,12 @@ end
    OGGI (funzioni-pure), il compilatore:
    - ammette: parametri e var locali (anche assegnati), cicli e comprehension, oggetti nuovi
      modificati (a.Append(s) su un array creato nel corpo), costanti del modulo e nomi
-     dichiarati (func, proc, class, type, enum, simboli di import, nomi presi con from), i
-     parametri di tipo dei generici, in un metodo i membri della classe letti
+     dichiarati (func, proc, class, type, enum, simboli di import), i parametri di tipo dei
+     generici, in un metodo i membri della classe letti
+   - un nome preso con from, o non ancora dichiarato dal modulo, lo controlla l'interprete:
+     prima della lettura il compilatore emette PURE_READ x, che fallisce se il modulo del
+     codice ha x e non e' costante (from m import v, k: k costante va, v no). Aggiunto dopo
+     funzioni-pure (non ancora committato al 2026-12-19)
    - rifiuta: leggere una variabile del modulo ("'k' is a module variable: a pure func cannot
      read it", anche se dichiarata dopo: controllo a fine sorgente), assegnare un nome non
      locale o un campo ("'n' cannot be assigned in a pure func", anche this.n :=), @v, ?,
@@ -661,6 +678,11 @@ end
      oppure un blocco abstract ... end
    - "distance d" come tipo di parametro compila in LOAD distance (nome usato come tipo)
    - ABSTRACT e IMPLEMENTS non sono implementati nell'interprete
+     -> ABSTRACT IMPLEMENTATO (2026-12-13, change funzioni-astratte): l'astratta e' un valore
+     con la sua firma, una chiamata da' "abstract function called", e "pure abstract" la rende
+     pura. IMPLEMENTS c'e' solo per le classi (<I>): su una func, "func float euclidea(...)
+     <distance>" compila ma a runtime si ferma ("... is not a class"). Gli invariant restano
+     COMMENT (a runtime "pcode not implemented")
 
    13.2 due invarianti da sistemare (lasciati come li hai scritti, da decidere la sintassi)
 
@@ -973,8 +995,7 @@ end
    - un predicato non bool e' l'errore di and/or: the condition is not a bool
    - la variabile e' DICHIARATA dal quantificatore ed esiste solo dentro il predicato: un
      nome nascosto come le variabili di blocco (i.<n>), nessun effetto sul contesto
-     (diverso da for each e dalle comprehension, che oggi vogliono la variabile dichiarata
-     prima)
+     (come for each e le comprehension con il tipo nella testa, 15.5)
    - gli errori dentro il predicato valgono come ovunque (indice fuori range); si
      proteggono con i limiti giusti o con implies, che e' in cortocircuito:
        all int i := 0 to n : i < a.Len implies a[i] > 0
@@ -1036,10 +1057,13 @@ end
    - modifies sui contenitori: modifies a vuol dire "riassegno il nome a" o "cambio il
      contenuto dell'array"? Con gli alias (typedhole.cpl 3.9) il contenuto puo' cambiare
      anche attraverso un altro nome. E' il punto piu' difficile
-   - verify oggi modella solo interi e booleani: array (teoria degli array di SMT, con la
+   - verify oggi conosce i VALORI solo di interi e booleani (degli altri tipi solo il genere o
+     la classe, per l'obbligo "type of x"): array (teoria degli array di SMT, con la
      lunghezza) e stringhe (z3 ha la teoria delle stringhe) sono il passo successivo
 
-   15.5 variabile dichiarata nella testa di for, for each e comprehension (DECISO)
+   15.5 variabile dichiarata nella testa di for, for each e comprehension (DECISO e
+        IMPLEMENTATO: change variabile-nella-testa, 2026-12-09; nella forma v, k entrambe o
+        nessuna, "declare both 'v' and 'k' in the loop head, or neither")
 
    Regola unica: un TIPO nella testa dichiara una variabile che vive solo nel ciclo o
    nell'espressione. E' gia' la regola di catch (T e) e di all/exists (15.1).
@@ -1063,6 +1087,7 @@ end
      un tipo: for each any v in a quando il tipo non interessa
    - nella forma v, k di for each si puo' dichiarare uno solo dei due o entrambi?
      (da decidere: la proposta e' entrambi o nessuno, per non mescolare le due regole)
+     -> DECISO e IMPLEMENTATO: entrambi o nessuno
 
                           variabile dichiarata prima      dichiarata nella testa
                           ---------------------------     ---------------------------
@@ -1072,7 +1097,7 @@ end
      ogni giro (-c)       store con le regole di STORE    uguale, con il tipo della testa
      ciclo nel ciclo      la stessa variabile, condivisa  una variabile per ciclo
 
-   Il guadagno maggiore e' sulle comprehension: oggi vogliono la variabile dichiarata
+   Il guadagno maggiore e' sulle comprehension: senza tipo vogliono la variabile dichiarata
    PRIMA, scomodo per un'espressione, e la lasciano in giro dopo. Con il tipo nella testa
    si comportano come all.
 

@@ -5,6 +5,19 @@
    Tutto e' dentro commenti: e' una proposta, non ancora implementata.
    Collegato a typedhole.cpl (sezioni 5 e 6) e a purefunctions.cpl.
 
+   STATO AL 2026-12-19 (ricontrollato sull'interprete; le note "OGGI"/"FATTO" nel testo dicono
+   lo stesso al punto giusto):
+   - FATTO: contesti posizionali con layout condiviso (15), LOAD_LOCAL/STORE_LOCAL e
+     LOAD_MODULE/STORE_MODULE con la posizione (12.2), inline cache di LOADX/STOREX (13.3),
+     inherited lessicale (13.6), local e const (16), nomi bloccati (17, senza 17.3-17.5),
+     <a> nelle classi in parte (19: tipo, is, -c e la presenza dei membri, non le firme), with
+     sui campi (13.5: attributi guardati degli stati di classe)
+   - NON FATTO: la regola lessicale vera e propria (4-6: un metodo legge ancora i nomi nudi
+     sulla catena locale -> istanza -> modulo; e' il blocco dei nomi, 17, a rendere le due
+     letture uguali), nomi sconosciuti come errore di compilazione (6: oggi li segnala solo
+     verify, obbligo "name x"), hoisting (7), backpatching (8), closure (9), congelamento (10),
+     interfacce e hash degli import (14), override obbligatorio (18)
+
    Indice
      1. il problema: cattura accidentale di un nome di modulo
      2. le due direzioni del problema
@@ -213,6 +226,14 @@
    - eredita' multipla (la grammatica la permette: class D(B1, B2)): un nome INHERITED
      presente in piu' basi e' ambiguo -> errore alla creazione della classe, salvo
      qualificazione.
+
+   OGGI: nessuna categoria INHERITED. Un nome sconosciuto non e' un errore di compilazione
+   (proc f() ? contatroe end compila): a runtime e' "name not found", e verify lo segnala prima
+   come obbligo "name contatroe" (fuori dai metodi, dove potrebbe essere un campo). Eredita'
+   multipla: un attributo in due basi e' un errore a ENDCLASS ("class m.D: attribute 'z'
+   inherited from both m.B1 and m.B2"); un metodo in due basi lo e' solo se chiamato con
+   inherited ("inherited: p is ambiguous in m.C: call A1.p or A2.p"), e A1.p(...) qualifica
+   (change chiamata-base-qualificata).
    ------------------------------------------------------------------------------------------ */
 
 
@@ -251,6 +272,13 @@
    var int x := f()              -- f legge y prima che sia inizializzata
    var int y := 3
    func int f() return y end     -- runtime: errore "y non ancora inizializzata"
+
+   OGGI: NON FATTO. Niente hoisting: qui l'errore e' gia' alla prima riga, "f name not found"
+   (f non e' ancora dichiarata quando la riga gira). La ricorsione mutua funziona perche' un
+   nome non ancora dichiarato si compila come LOAD per nome, cercato quando la riga gira; un
+   metodo che usa un campo dichiarato piu' sotto funziona (lo legge per nome sull'istanza). La
+   sentinella theUninit di 15.3 esiste, ma per i frame prima della var: uno slot non ancora
+   dichiarato e' invisibile (la ricerca prosegue al livello sopra), non un errore.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -348,9 +376,11 @@
            non blocca il nome nella classe
         -> per il membro: this.x (change parola-chiave-this); this nel metodo e' l'istanza,
            fuori dalle classi il modulo, nel corpo di classe un errore; nei predicati with
-           dei tipi resta il valore controllato
+           dei tipi resta il valore controllato. Anche negli inizializzatori di attributo e
+           nelle condizioni dei with di classe this e' l'istanza
    11.2 l'avviso "nome legato a MODULE che esiste anche in un antenato": avviso o errore
         gia' in sviluppo?
+        -> ERRORE, con i nomi bloccati (17.2): FATTO
    11.3 accesso a una var di modulo non ancora inizializzata: errore sempre, o permesso
         nil per le var dichiarate senza valore iniziale?
    11.4 eredita' multipla: nome presente in piu' basi = errore, o vince la prima base
@@ -359,6 +389,10 @@
         P_INHERIT, pcode nuovo, o una tabella in testa al .pcd?
    11.6 i pcode classificati (LOAD_LOCAL / LOAD_MEMBER / LOAD_MODULE / ...): sostituiscono
         LOAD/STORE generici o si aggiungono? (impatto su RUN_WITH_SWITCH e pcodejump[])
+        -> SI AGGIUNGONO: LOAD_LOCAL/STORE_LOCAL (in pcodejump[]) e LOAD_MODULE/STORE_MODULE
+           (no: nessun guadagno misurato) portano nome e posizione, e se lo slot non ha quel
+           nome ripiegano sulla ricerca per nome; LOAD/STORE restano per metodi, corpi di
+           classe e nomi dichiarati dopo. LOAD_MEMBER non c'e'
    ------------------------------------------------------------------------------------------ */
 
 
@@ -463,6 +497,10 @@
      prefisso al congelamento?
    - i pcode con posizione (LOAD_LOCAL n, LOAD_MODULE n): nuovi pcode da aggiungere a
      pcodejump[] come hot path, o riscrittura degli attuali LOAD/STORE?
+   OGGI: fatti prima locali e modulo posizionali, poi la cache su LOADX/STOREX. Le istanze
+   usano il layout della loro classe (stesse posizioni in tutte le istanze di una classe: prima
+   i membri propri, poi gli ereditati), senza prefisso e senza vtable: la cache basta anche per
+   l'ereditarieta' (multipla compresa). Le istanze non ricevono campi a runtime.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -521,7 +559,13 @@
      };
 
    (classe(), slot(), posizioneDi() sono nomi indicativi; exec oggi e' const, quindi i
-   campi della cache devono essere mutable.) STOREX e' simmetrico. Al congelamento, con il
+   campi della cache devono essere mutable.)
+   FATTO in un modo un po' diverso: la cache tiene solo la posizione (mutable int cachePos), e
+   il controllo non e' la classe ma il NOME nello slot (slotDichiarato(cachePos, nome)). I nomi
+   sono unici per livello, quindi l'esito e' quello della ricerca per nome, qualunque classe o
+   modulo la riga veda. Un contenitore che non e' "lo slot dichiarato di questo livello"
+   (classObj, builtin, moduli nativi, enum) risponde nullptr a contestoPosizionale() e passa
+   sempre per nome. Niente LOADX_SLOT. STOREX e' simmetrico. Al congelamento, con il
    tipo di e dimostrato, LOADX si riscrive in un pcode a posizione fissa (LOADX_SLOT 3),
    senza cache e senza controllo.
 
@@ -555,6 +599,10 @@
    Un campo dentro with Opened: f.position deve controllare lo stato (a runtime
    ricalcolando il predicato, o dimostrato dal checker). Il controllo va legato
    all'accesso qualificato, cioe' a LOADX/STOREX.
+   FATTO per le SCRITTURE (change stati-classi): un attributo dichiarato dentro un with di
+   classe e' guardato (pcode GUARD, FLAG_GUARDATO nel layout), e storeDirect e il colpo della
+   cache di STOREX ricalcolano la catena degli stati. Le letture sono libere; verify non lo
+   dimostra (stati.cpl).
 
    13.6 inherited (gia' nel linguaggio) va risolto lessicalmente
 
@@ -666,6 +714,11 @@
    - formato: le nuove sezioni cambiano il formato del file, quindi l'intestazione
      #cpl20.0.1 va aggiornata insieme in parse() (parser.c) e in pcodeProgram::loadPcd
      (interpreter.cpp)
+     OGGI: l'intestazione e' #cpl20.0.2 ed e' una macro sola, PCODE_VERSIONE in pcodes.h. Dalla
+     0.0.2 l'interprete deve eseguire anche il p-code delle versioni precedenti (AGENTS.md):
+     un'interfaccia in testa al .pcd vorrebbe un salto di versione e la lettura del formato
+     vecchio in loadPcd. Niente di questa sezione e' fatto; --jit ricompila in base alle date
+     dei file, non agli hash.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -738,13 +791,22 @@
      1. locali (dove pesa di piu')
      2. modulo
      3. LOADX con la cache
+
+   FATTO (vedi AGENTS.md, "Contexts are positional"): contextObj ha due vettori privati
+   valori/tipi e un layout (posizioni: nome -> posizione, nomi, flag per posizione: costante,
+   local, guardato). Una funzione ha un layout condiviso (shared_ptr nel procObj, costruito
+   saltando il corpo) e ogni frame e' pre-dimensionato con la sentinella theUninit: uno slot
+   non ancora dichiarato e' invisibile alla ricerca per nome. I frame stanno in pile per tipo,
+   fuori dal GC, riusati a ogni profondita' (non sopravvivono alla chiamata: le closure dovranno
+   copiarli). Le istanze usano il layout della classe, i moduli il proprio. La risalita dei
+   superlevel resta per i nomi per nome; redef non c'e'.
    ------------------------------------------------------------------------------------------ */
 
 
 /* ------------------------------------------------------------------------------------------
    16. local E const: REGOLE DI ACCESSO E DI ASSEGNAZIONE
 
-   16.0 cosa succede oggi
+   16.0 cosa succedeva (prima delle change variabili-const e nomi-locali)
 
      var int x := 1, y := 2 const     ->  VAR_STORE x, VAR_STORE y, CONST
      var int z := 3 local             ->  VAR_STORE z, LOCAL
@@ -753,6 +815,10 @@
      not impl!" e abort)
    - sono emessi DOPO le VAR_STORE e SENZA operando: a runtime non saprebbero a quali
      variabili riferirsi (qui due: const vale per tutta la lista)
+
+   OGGI: tutti e due FATTI, con l'operando. "const int x := 1, y := 2" (o "var ... const")
+   emette VAR_STORE x, CONST x, VAR_STORE y, CONST y; "var int z := 3 local" emette VAR_STORE
+   z, LOCAL "z" (anche dopo i parametri di una func/proc). I flag stanno nel layout (15).
 
    Proposta:
    - local: NESSUN pcode a runtime. Il compilatore registra l'attributo nella dichiarazione
@@ -801,6 +867,16 @@
    - altrimenti a runtime dentro LOADX/STOREX, ma SOLO a cache mancata: la cache
      memorizza solo accessi gia' ammessi, quindi a cache azzeccata il controllo non costa
 
+   FATTO in modo diverso (change nomi-locali, 2026-12-12): conta la FORMA dell'accesso, non chi
+   accede. Un nome local si raggiunge solo NUDO: in una classe dai metodi della classe e delle
+   derivate (anche in un altro modulo), in un modulo dal codice del modulo; ogni accesso con il
+   punto e' un errore a runtime, anche altro.x di Punto.uguale e this.x ("x is local to class
+   m.Punto"), e q1.x, thismodule.x, from q1 import x ("x is local to module q1"). Il
+   compilatore rifiuta this.x e thismodule.x su un local che conosce ("'x' is local: use the
+   bare name"). Il controllo c'e' anche a cache azzeccata (un byte di flag: ~+2.5 Ir per
+   LOADX). Quindi il caso "troppo stretto" resta vietato (si passa da un metodo o da un
+   accessore get_x), e i due "troppo larghi" sono ammessi (il membro e' della gerarchia).
+
    Vantaggio: i simboli local NON fanno parte dell'interfaccia, quindi restano fuori
    dall'hash della sezione 14. Cambiare un elemento privato non costringe a ricompilare
    chi importa il modulo.
@@ -808,8 +884,9 @@
    16.2 const: "solo alla dichiarazione", con un pcode dedicato
 
    REALIZZATO (change variabili-const) in modo diverso da quanto discusso qui sotto:
-   - sintassi: const al posto di var (const int k := 10), non in coda alla lista;
-     var ... const e' ora un errore di sintassi
+   - sintassi: const al posto di var (const int k := 10); dal 2026-12-16 (change
+     const-in-coda) anche in coda, var int k := 10 const, sinonimo esatto con lo stesso p-code
+     (il compilatore inserisce i CONST a fine dichiarazione: il backpatching di qui sotto)
    - p-code: VAR_STORE k (o BLOCK_VAR_STORE k.<n>) seguito da CONST k, niente CONST_STORE
    - il flag sta nel layout; il controllo non e' in storeSlot (percorso caldo): il
      compilatore rifiuta ogni assegnazione che compilerebbe per posizione, l'interprete
@@ -908,6 +985,9 @@
      la sintassi attuale?
    - il pcode CONST attuale sparisce (sostituito da CONST_STORE); LOCAL va tolto dalla
      grammatica (attributo solo a compile time)?
+   RISPOSTE (2026-12-19): local e' di classe (e delle derivate), non di modulo; il campo const
+   dato da Init non c'e' ancora (deptypes.cpl 2); const profondo no; const davanti E in coda;
+   CONST e LOCAL restano pcode, con il nome come operando.
    ------------------------------------------------------------------------------------------ */
 
 
@@ -1064,6 +1144,16 @@
      pubblicata nel .pcd accanto all'interfaccia ma FUORI dal suo hash
    - al congelamento (sezione 10) l'analisi whole program trova tutti i conflitti
 
+   FATTO (17.1, 17.2a, 17.6) in forma ridotta: il compilatore raccoglie i nomi nudi che i metodi
+   di una classe usano e che il MODULO dichiara (anche dopo la classe) ed emette CLASSUSE <nomi>
+   prima di ENDCLASS; a ENDCLASS checkNomiBloccati() unisce le tabelle delle basi e rifiuta un
+   membro, proprio o ereditato, con un nome bloccato: "class m2.D: name 'limite' is blocked by
+   class m1.B (module name used in its methods)". Senza metodo e riga del primo uso. I nomi
+   usati solo come thismodule.x o this.x non bloccano. NON FATTI: i builtin letti
+   lessicalmente (17.3: un metodo della base su un'istanza derivata trova ancora un membro
+   della derivata con il nome di un builtin), i membri local di classe bloccati (17.2c, 17.4),
+   la prenotazione esplicita (17.5).
+
    17.7 questioni aperte
 
    - sintassi della prenotazione: import dentro la classe e' naturale ma import oggi carica
@@ -1136,6 +1226,13 @@
    end
 
    (gli esempi delle sezioni 5 e 12.3 vanno letti con override sui metodi ridefiniti)
+
+   OGGI: NON FATTO, override non e' una parola del linguaggio. Una ridefinizione e' libera,
+   anche proc al posto di func (18.5 non si controlla: "class B(A)" con "proc m()" al posto di
+   "func int m()" e' accettata). Gli unici controlli a ENDCLASS sulle ridefinizioni sono quelli
+   arrivati dopo: un metodo pure si ridefinisce pure, un metodo generico resta generico con
+   vincoli uguali o piu' larghi, un metodo dentro un with di classe non ridefinisce un metodo
+   ereditato.
 
    La tabella riguarda i metodi. Per un campo ereditato l'unica forma ammessa e' redef, per
    restringerne il tipo (18.4); var e override sono errori.
@@ -1446,6 +1543,12 @@
      ereditando codice dall'interfaccia, cioe' l'opposto di implements: si lascia l'errore
    - oggi IMPLEMENTS non e' implementato nell'interprete (purefunctions.cpl 13.1): funzioni
      e classi conviene farle insieme
+     OGGI: fatto per le classi, in parte. class b <a> rende b un a per -c, is, switch type,
+     catch e i vincoli dei generici (derivaDa, transitiva ed ereditata), e a ENDCLASS controlla
+     che ogni membro di a esista in b ("class m.Sbagliato does not implement m.Forma.area").
+     NON controlla le firme ne' proc/func (una proc area() soddisfa una func float area()),
+     i campi, le leggi (invariant e' ancora COMMENT). Su una func, <distance> compila ma a
+     runtime si ferma ("... is not a class"). verify conosce <a> per l'obbligo "type of x".
 
    19.8 questioni aperte
 

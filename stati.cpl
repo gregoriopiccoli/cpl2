@@ -55,10 +55,13 @@ end
    test/stati_classi_err.cpl, test/verifica/stati_classi.cpl). L'esempio qui sopra compila e
    gira. Riepilogo nella sezione 9. Con la change funzioni-pure (archiviata come
    2026-12-13-funzioni-pure, spec openspec/specs/pure-functions, AGENTS.md "Pure functions") le
-   condizioni dei with possono chiamare solo funzioni e metodi dichiarati pure. Le sintassi nei commenti che seguono con File:Opened,
-   File::Opened, state X := ..., with ... as X e la freccia S -> T sono PROPOSTE SCARTATE o
-   ancora aperte: la sintassi adottata e' "with <condizione> [Nome]" e il tipo si scrive
-   File.Opened.
+   condizioni dei with possono chiamare solo funzioni e metodi dichiarati pure. Le sintassi nei
+   commenti che seguono con File:Opened, File::Opened, state X := ..., with ... as X e la freccia
+   S -> T sono PROPOSTE SCARTATE o ancora aperte: la sintassi adottata e' "with <condizione>
+   [Nome]" e il tipo si scrive File.Opened.
+   STATO AL 2026-12-19: ricontrollato, l'esempio compila e gira; aggiornate le sezioni 2, 7, 8 e
+   9. Manuale per chi usa il linguaggio: docs/classi in cpl2.md, sezione 9 (e la freccia in
+   docs/contratti in cpl2.md, sezione 3.3).
    Raccolto dalla discussione del 2026-12-12. Collegato a typedhole.cpl (sezioni 2 "stati
    nelle classi", 3 "redef", 8 "questioni aperte"), che contiene gia' molte delle risposte:
    qui sotto le richiamo invece di ripeterle.
@@ -148,8 +151,10 @@ end
      rende falso il tipo dichiarato della variabile: i tipi raffinati presuppongono valori
      immutabili, il typestate esiste proprio perche' gli oggetti non lo sono.
    - pre/post/old nei metodi, e verify che usa pre come obbligazione alla chiamata e post
-     come ipotesi dopo. Ma verify oggi tratta le istanze come opache (LOADX, CALL di metodo
-     -> path approssimato) e risolve solo le chiamate a func/proc del modulo.
+     come ipotesi dopo. Ma verify risolve solo le chiamate a func/proc del modulo: una CALL di
+     metodo o un LOADX sono opachi (risultato qualunque, variabili del modulo rese arbitrarie;
+     dal 2026-12-15 non rendono piu' approssimato il percorso). Di un'istanza verify conosce la
+     classe (esatta dopo C(), o quella dichiarata della variabile), non i campi.
    - switch type e is: la forma giusta per restringere lo stato (case File.Opened: funziona,
      sezione 9; il restringimento della variabile nel ramo invece no).
    - layout delle istanze: posizioni fisse per classe (prima i membri propri, poi gli
@@ -160,8 +165,9 @@ end
      partenza senza meccanismi nuovi.
    - il posto per spegnere un controllo dimostrato a una chiamata: con la change formato-call
      (2026-12-13, p-code 0.0.2) l'operando di CALL e' "<n>" piu' le lettere dei flag (N nomi o
-     referenze, S spread, P chiamata in un contesto puro: change funzioni-pure) e la lettera V, "chiamata verificata", e' gia' riservata: l'interprete
-     la accetta e per ora la esegue come la CALL senza V. E' l'ingresso "unchecked" di
+     referenze, S spread, P chiamata in un contesto puro: change funzioni-pure) e la lettera V,
+     "chiamata verificata", e' gia' riservata: l'interprete la accetta e per ora la esegue come
+     la CALL senza V. E' l'ingresso "unchecked" di
      verifica_ottimizzazioni.cpl (sezioni 2 e 3), che salta pre e tipi dei parametri.
    - il modulo nativo file: File con Open/Close/Read/Eof, controlli di stato scritti a mano
      ("Read: the file is not open for reading"). Primo banco di prova naturale.
@@ -547,7 +553,8 @@ end
       Slice/Storeslice e get_X/set_X dentro un with sono naturali (f.X protetto dallo
       stato), oppure si vietano tutti per semplicita', come "Init cannot be generic"
       -> nell'implementazione e' vietato solo Init; Slice/Storeslice e gli accessori in un
-      with sono ammessi e hanno il pre implicito come ogni metodo (non c'e' un test dedicato)
+      with sono ammessi e hanno il pre implicito come ogni metodo (provato a mano il 2026-12-19
+      per Slice; non c'e' un test dedicato)
    4. il pre si controlla alla CHIAMATA, non quando si prende il metodo: var any m :=
       f.read, poi f.close(), poi m() fallisce. Il controllo va nella chiamata del metodo
       legato, e vale per inherited.read() e per la chiamata qualificata A.read(). I metodi
@@ -633,7 +640,9 @@ end
 /* ------------------------------------------------------------------------------------------
    7. COSA SERVE A VERIFY
 
-   Oggi le istanze sono opache. Per il typestate verify dovrebbe associare a ogni variabile
+   Oggi (2026-12-19) di un'istanza verify conosce solo la classe (per l'obbligo "type of x"), non
+   i campi, e le chiamate di metodo sono opache. Per il typestate verify dovrebbe associare a ogni
+   variabile
    che contiene un'istanza i termini SMT dei campi letti dai predicati di stato (status,
    mode), e:
    - su x.m(...) con m risolto: obbligazione "guardia di m vale su x", poi assumere i post
@@ -676,8 +685,8 @@ end
    8.f chi cambia lo stato: assegnazione ai campi nel corpo (come nell'esempio, verificata
        dal post/freccia) o transizione implicita all'uscita del metodo? Con i predicati sui
        campi la prima e' naturale: la freccia diventa solo un contratto
-       -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso); la freccia non esiste.
-       IMPLEMENTATA (sezione 10): "A >> B", pre e post in breve nella testata
+       -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso). La freccia non cambia
+       lo stato: e' solo un contratto, "A >> B" nella testata (sezione 10, IMPLEMENTATA)
    8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
    8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
@@ -689,6 +698,8 @@ end
    8.k predicato di un with puro: IMPLEMENTATO (funzioni-pure), si chiamano solo funzioni e
        metodi pure, controllati a runtime; metodi speciali: vietato solo Init (5.8, proposte 2 e 3)
    8.l sotto-stati dichiarati in una derivata dentro uno stato della base? (5.8, proposta 6)
+       ANCORA APERTA
+   Ancora aperte anche 8.g e 8.h.
    ------------------------------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------------------------------
@@ -742,8 +753,15 @@ end
    funzioni-pure ha aggiunto il pcode PURE (152) e il flag P, anche lei senza cambiare versione:
    un .pcd compilato prima non ha P e le sue condizioni non controllano la purezza.
 
-   FATTO dopo: la freccia ">>" (sezione 10, change freccia-contratti) dichiara le transizioni
-   come pre/post nella testata.
+   FATTO dopo:
+   - la freccia ">>" (sezione 10, change freccia-contratti) dichiara le transizioni come pre/post
+     nella testata;
+   - i post si possono scrivere anche in fondo al corpo (change post-in-coda, 2026-12-15): la
+     transizione si legge dopo le assegnazioni che la fanno;
+   - gli attributi const (change costanti-attributo, 2026-12-14) non possono stare in un with:
+     "a constant attribute cannot be inside a with" (errore di compilazione);
+   - Slice/Storeslice dentro un with hanno il pre implicito come ogni metodo (provato il
+     2026-12-19: "Slice: the instance is not in state m.C.Pos"; non c'e' ancora un test dedicato).
    NON FATTO: transizioni come obblighi di verify sullo stato (5.1), restringimento dopo "if f.Opened" o in un ramo di
    switch type, obblighi di verify "state of f" e CALL <n> V (7), copertura degli stati
    (5.5.a), sotto-stati in una derivata (5.8 proposta 6),
