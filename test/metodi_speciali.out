@@ -16,6 +16,6 @@ ab nil
 123: class metodi_speciali.Vuota: Storeslice not defined
 129: parameter 'z' not found calling Init
 135: parameter 'a' passed twice calling Init
-141: too many parameters calling ... 
+141: too many parameters calling Init
 147: a: value a is not compatible with type int
 98: integer division by zero

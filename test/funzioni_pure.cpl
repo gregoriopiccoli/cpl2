@@ -128,6 +128,20 @@ begin
   ? "begin"
 end
 
+-- i nomi presi con from sono copie: costanti, func e classi si leggono, una variabile no (lo
+-- controlla PURE_READ a runtime, il compilatore non vede il modulo d'origine)
+from funzioni_pure_mod import fpx, fpk, fpf, FPc
+func int fromCost() pure
+  result := fpk + fpf(1)
+end
+func bool fromClasse() pure
+  result := FPc() <> nil
+end
+func int fromVar() pure
+  result := fpx
+end
+? fromCost(), " ", fromClasse()
+
 -- errori a runtime (prima in funzioni_pure_err.cpl)
 func int conta()
   result := 1
@@ -200,6 +214,12 @@ catch (error err)
 end
 try
   ? (Strana() is Strana.Ok)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? fromVar()
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

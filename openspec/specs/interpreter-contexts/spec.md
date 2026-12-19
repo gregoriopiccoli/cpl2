@@ -68,17 +68,17 @@ stesso risultato.
 
 ### Requirement: Un nome gia' presente nello stesso contenitore non si dichiara di nuovo
 Un contenitore SHALL rifiutare la dichiarazione di un nome gia' presente al suo livello, con
-`var` o con il simbolo creato da `import`, con l'errore `name already in context` e senza
+`var` o con il simbolo creato da `import`, con l'errore `<nome>: name already in context` e senza
 assegnargli una seconda posizione. Un nome uguale in un contenitore esterno (superlevel) NON
 SHALL impedire la dichiarazione.
 
 #### Scenario: ridichiarazione nello stesso livello
-- **WHEN** un frame esegue `var int a` due volte
-- **THEN** l'esecuzione fallisce con `name already in context`
+- **WHEN** un frame esegue `var int a` due volte, fuori dai blocchi
+- **THEN** l'esecuzione fallisce con `a: name already in context`
 
 #### Scenario: import di un nome gia' presente
 - **WHEN** un modulo che ha gia' un simbolo `q1` esegue `import q1`
-- **THEN** l'esecuzione fallisce con `name already in context`
+- **THEN** l'esecuzione fallisce con `q1: name already in context`
 
 #### Scenario: un nome del superlevel non impedisce la dichiarazione
 - **WHEN** un frame di una func dichiara `var int x` e il modulo ha gia' un `x`
@@ -120,8 +120,9 @@ inizializzato.
 - **WHEN** nel modulo `m`, con `--typecheck`, si assegna un'istanza di `A` con il campo `a` gia' letto a una variabile dichiarata `D`, con `D` classe non legata ad `A`
 - **THEN** il messaggio e' `<nome>: value <instance of m.A> is not compatible with type <class m.D>`, senza la lista dei campi
 
-### Requirement: I frame riciclati ripartono vuoti
-Un frame di proc/func/metodo restituito al riciclatore SHALL ripartire senza nomi dichiarati,
+### Requirement: I frame riusati ripartono vuoti
+Un frame di proc/func/metodo restituito alla sua pila (una pila LIFO per tipo di frame, fuori dal
+ciclo del GC) alla fine della chiamata SHALL ripartire senza nomi dichiarati,
 senza valori e senza tipi. Alla chiamata successiva SHALL essere dimensionato sul layout della
 funzione chiamata, che puo' essere diversa da quella della chiamata precedente.
 
@@ -137,15 +138,21 @@ funzione chiamata, che puo' essere diversa da quella della chiamata precedente.
 In un frame, un nome del layout il cui `var` non e' ancora stato eseguito (o il cui parametro
 non e' ancora stato inizializzato) SHALL comportarsi come se non fosse nel frame: la lettura e
 l'assegnamento per nome proseguono nel `superlevel`, il nome non conta come dichiarato nel
-contesto corrente e la sua dichiarazione SHALL essere accettata una volta sola.
+contesto corrente e la sua dichiarazione SHALL essere accettata una volta sola. Fanno eccezione
+le variabili di blocco (`BLOCK_VAR`/`BLOCK_VAR_STORE`, vedi block-scope), che si ridichiarano a ogni
+esecuzione.
 
 #### Scenario: lettura prima del var
 - **WHEN** il modulo dichiara `var int x := 7` e una proc esegue `? x` prima di `var int x := 1`, poi `? x`
 - **THEN** stampa `7` e poi `1`, come oggi
 
 #### Scenario: var eseguito due volte
-- **WHEN** un `var int k` sta nel corpo di un `while` che gira due volte
-- **THEN** la seconda esecuzione fallisce con `name already in context`, come oggi
+- **WHEN** il corpo di una proc, fuori dai blocchi, contiene due volte `var int k` e la proc e' chiamata
+- **THEN** la seconda dichiarazione fallisce con `k: name already in context`
+
+#### Scenario: var nel corpo di un ciclo
+- **WHEN** un `var int k` sta nel corpo di un `while` che gira due volte, seguito da `? k` e `k := t`
+- **THEN** il corpo e' un blocco, `k` e' una variabile di blocco (`BLOCK_VAR`) che si ridichiara a ogni giro: stampa `nil` due volte, senza errori
 
 #### Scenario: for su un nome non ancora dichiarato
 - **WHEN** in una proc `for i := 1 to 3` precede `var int i`
@@ -163,7 +170,7 @@ SHALL prendere valore e tipo dalla stessa posizione della classe.
 
 #### Scenario: due istanze, accessi in ordine diverso
 - **WHEN** di due istanze della stessa classe con campi `a` e `b` si legge prima `a` nella prima e prima `b` nella seconda
-- **THEN** in entrambe `a` ha la posizione 0 e `b` la posizione 1, e le due istanze si stampano con i campi nello stesso ordine
+- **THEN** in entrambe `a` ha la posizione 0 e `b` la posizione 1
 
 #### Scenario: valori indipendenti per istanza
 - **WHEN** si assegna `c1.a := 5` e poi si legge `c2.a` di un'altra istanza della stessa classe

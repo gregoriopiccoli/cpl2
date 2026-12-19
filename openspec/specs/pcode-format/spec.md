@@ -29,7 +29,7 @@ Un `.pcd` la cui intestazione inizia con `#cpl2` ma dichiara una versione divers
 SHALL essere rifiutato dall'interprete senza eseguire nulla: su stderr
 `<file>: p-code version <v>, expected 0.0.2`, codice d'uscita 1 per il programma principale e
 `import failed` per un modulo. Un file la cui prima riga non inizia con `#cpl2` SHALL continuare
-a dare i messaggi di oggi.
+a essere rifiutato come file che non e' p-code: per l'interprete `<file>: not a compiled cpl2 file`.
 
 #### Scenario: programma compilato con la versione precedente
 - **WHEN** `vecchio.pcd` inizia con `#cpl20.0.1` e l'utente esegue `./interpreter vecchio.pcd`

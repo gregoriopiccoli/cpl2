@@ -134,6 +134,6 @@ proc, func e metodi che non hanno parametri variadici.
 L'interprete SHALL riconoscere `PARM_VA` e `PARM_VD`: un `.pcd` che li contiene non SHALL
 terminare con `pcode not implemented`.
 
-#### Scenario: esempio dell'utente
-- **WHEN** si compila ed esegue `parms.cpl`
-- **THEN** l'esecuzione termina con exit 0 e stampa gli elementi di `a` e le coppie di `d`
+#### Scenario: fixture dei variadici
+- **WHEN** si compila ed esegue con `--typecheck` `test/variadici.cpl`, che contiene `PARM_VA` e `PARM_VD`
+- **THEN** l'esecuzione termina con exit 0 e stampa esattamente `test/variadici.out`

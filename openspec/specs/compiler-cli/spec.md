@@ -153,7 +153,8 @@ finire nel contenuto del file p-code.
 
 ### Requirement: Le diagnostiche identificano il file sorgente e la riga
 In modalita' file, ogni diagnostica SHALL riportare il percorso del file sorgente come
-prefisso; una diagnostica che riguarda un punto del sorgente SHALL avere la forma
+prefisso, tranne `cannot open source: <percorsi>: <motivo>`, che non ha prefisso e nomina
+nel messaggio i percorsi tentati; una diagnostica che riguarda un punto del sorgente SHALL avere la forma
 `<sorgente>:<riga>:<colonna>: <messaggio>`, con il numero di riga che riparte da 1 per ciascun
 file e la colonna che parte da 1 e conta i caratteri UTF-8. In modalita' standard input le
 diagnostiche SHALL essere emesse senza il prefisso del sorgente (`<riga>:<colonna>: <messaggio>`).

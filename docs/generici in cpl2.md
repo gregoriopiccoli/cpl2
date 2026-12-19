@@ -375,7 +375,7 @@ coppia({"a": 1}, |2, "x"|)             -- int str
 | `T!` | come `T` |
 | `array[T]`, `dict[T]` | dal tipo di un contenitore marcato; da ogni elemento (valore, per un dict) di uno aperto |
 | `tuple[T, U]` | da una tupla della stessa lunghezza, posizione per posizione |
-| `pila[T]` (classe generica) | da un'istanza di `pila[x]` o di una classe che ne deriva |
+| `pila[T]` (classe generica) | da un'istanza di `pila[x]`, di una classe che ne deriva o di una classe conforme (`<pila[x]>`) |
 | `T valori ...`, `T d*` (variadici) | da ogni valore raccolto |
 | `T@ x` con `@v` | dal tipo **dichiarato** della variabile `v` |
 | unioni, firme, tipi `with` | nessuna informazione |
@@ -784,6 +784,12 @@ somma(v, vector[int, 4]())             -- cannot infer n of proc m.somma: 3 and 
 
   Con gli argomenti scritti (`somma[int, 3](v, w)`) il controllo è quello dei tipi dei parametri,
   quindi solo con `-c`. Per i valori non c'è l'allargamento `int`/`float` dei tipi.
+- **Una sola istanziazione per gerarchia.** Una classe non può avere fra le basi e le conformità
+  (anche indirette) due istanziazioni diverse dello stesso template: `class D(vector[int,10],
+  vector[int,20])` è l'errore, alla fine della classe, `class m.D inherits two instantiations of the
+  generic class m.vector: m.vector[int, 10] and m.vector[int, 20]`. La stessa istanziazione raggiunta
+  per due strade va bene. Vale per ogni classe generica, non solo con i parametri valore: altrimenti
+  `dim` nei metodi sarebbe ambiguo e l'inferenza potrebbe dedurre dalla base sbagliata.
 - **Ridefinizione di un metodo generico:** in ogni posizione lo stesso genere di parametro, e per un
   parametro valore lo stesso tipo (`class m.B: p has a value parameter n in m.A but not in m.B`,
   `class m.B: the value parameter n of p is int in m.A but str in m.B`).
@@ -813,6 +819,7 @@ Errori a runtime (con `m` il modulo):
 | tipo non ammesso per un parametro valore | `class m.v: float cannot be the type of a value parameter` |
 | valore non valido per un parametro valore | `class m.vector: "dieci" is not a valid value for int dim` |
 | valori dedotti diversi | `cannot infer n of proc m.somma: 3 and 4` |
+| due istanziazioni dello stesso template in una gerarchia | `class m.D inherits two instantiations of the generic class m.vector: m.vector[int, 10] and m.vector[int, 20]` |
 | ridefinizione con un altro genere di parametro | `class m.B: p has a value parameter n in m.A but not in m.B` |
 | ridefinizione con un altro tipo del valore | `class m.B: the value parameter n of p is int in m.A but str in m.B` |
 
@@ -853,7 +860,8 @@ end
 ## 11. Cosa non c'è ancora
 
 - **Inferenza** per il costruttore delle classi generiche e dal tipo atteso del risultato;
-  argomenti di tipo scritti in parte.
+  argomenti di tipo scritti in parte; unioni o antenati comuni in un conflitto (`max(A(), B())`);
+  una cache per punto di chiamata.
 - **Varianza:** `pila[int]` non è un `pila[any]`.
 - **Vincoli che nominano i parametri** (`[T, U<pila[T]>]`).
 - **Unioni, `T!`, `with` e firme scritti direttamente** come argomenti in un'espressione: si passa
@@ -862,7 +870,11 @@ end
 - **Parametri valore:** espressioni calcolate negli argomenti (`vector[T, n+m]`), la forma implicita
   (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
   attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
-- **`verify`:** le chiamate ai template e alle istanziazioni restano opache, e un metodo generico è
-  verificato con il parametro di tipo sconosciuto.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice` e gli accessori.
+- **`verify`:** risolve solo le istanziazioni esplicite (`f[int](x)`) di una func generica del modulo
+  **senza vincoli**; le chiamate al template (inferenza), le generiche con vincoli o con parametri
+  valore e i metodi generici restano opachi. Un metodo generico è verificato con il parametro di tipo
+  sconosciuto. Dei parametri valore conosce solo quelli `int`/`bool` delle classi, nei loro metodi, e
+  i valori delle istanziazioni scritte con letterali (obblighi `type of x` e `infer n of p`).
 
 Altri dettagli: `docs/classi in cpl2.md` (sezione 7) e `docs/tipi in cpl2.md` (sezione 6.1).

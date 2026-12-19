@@ -57,6 +57,24 @@ compilazione contato `'x' is a module variable: a pure func cannot read it`.
 - **WHEN** si compila `var int k := 3`, `func int f(int n) pure`, `result := n + k`, `end`
 - **THEN** il compilatore esce con codice 1 e riporta alla riga 3 `'k' is a module variable: a pure func cannot read it`
 
+### Requirement: I nomi presi con from si controllano a runtime
+
+Un nome preso con `from` è una copia, costante solo se lo era nel modulo d'origine, che il
+compilatore non vede. Prima di leggerlo in una funzione pura (e prima di leggere un nome che il
+modulo non ha ancora dichiarato) il compilatore SHALL emettere `PURE_READ <nome>`; a runtime, se
+il modulo del codice ha quel nome e lo slot non è costante, l'esecuzione SHALL fermarsi con
+`'x' is a module variable: a pure func cannot read it` alla riga della lettura. Un nome che il
+modulo non ha (un built-in) passa. Un `.pcd` compilato prima non contiene `PURE_READ` e gira come
+prima.
+
+#### Scenario: costante, func e classe prese con from
+- **WHEN** il modulo `q` dichiara `const int k := 3`, `func int f(int a) pure` e `class P`, e il programma esegue `from q import k, f, P`, una func pura con `result := k + f(1)` e una con `result := P() <> nil`
+- **THEN** le due func restituiscono `5` e `true`
+
+#### Scenario: variabile presa con from
+- **WHEN** il modulo `q` dichiara `var int x := 5` e il programma esegue `from q import x`, `func int g() pure`, `result := x`, `end`, `? g()`
+- **THEN** l'esecuzione si ferma con `'x' is a module variable: a pure func cannot read it` alla riga di `result := x`
+
 ### Requirement: I nomi dichiarati dopo si controllano a fine sorgente
 
 Un nome letto in una funzione pura e dichiarato dal modulo solo più avanti SHALL essere
@@ -96,7 +114,10 @@ contato `'?' cannot be used in a pure func`.
 In un metodo `pure` l'istanza SHALL valere come un parametro in sola lettura: i campi (anche
 ereditati) e `this.x` si leggono, i metodi si chiamano (con il controllo di purezza a runtime),
 ma un'assegnazione a un campo, nudo o con `this.x :=`, SHALL essere l'errore di compilazione
-contato `'x' cannot be assigned in a pure func`.
+contato `'x' cannot be assigned in a pure func`. Limite noto: il compilatore non vede i campi
+ereditati, quindi un campo ereditato con lo stesso nome di una variabile del modulo è trattato come
+la variabile del modulo e la sua lettura è l'errore `'x' is a module variable: a pure func cannot
+read it`.
 
 #### Scenario: metodo che legge un campo
 - **WHEN** si esegue una classe con `var int n` e `func bool vuota() pure`, `result := n = 0`, `end`, e `? C().vuota()` dopo che `Init` ha posto `n := 0`
@@ -105,6 +126,14 @@ contato `'x' cannot be assigned in a pure func`.
 #### Scenario: metodo che scrive un campo
 - **WHEN** si compila un metodo `proc azzera() pure` che contiene `n := 0`, con `n` campo della classe
 - **THEN** il compilatore esce con codice 1 e riporta `'n' cannot be assigned in a pure func`
+
+#### Scenario: campo ereditato
+- **WHEN** la classe `A` dichiara `var int m := 3` e `class B(A)` ha `func int g() pure`, `result := m`, `end`, e il programma esegue `? B().g()`
+- **THEN** l'output è `3`
+
+#### Scenario: campo ereditato omonimo di una variabile del modulo (limite noto)
+- **WHEN** lo stesso programma dichiara anche `var int m := 0` al livello di modulo, prima delle classi
+- **THEN** il compilatore esce con codice 1 e riporta alla riga di `result := m` `'m' is a module variable: a pure func cannot read it`
 
 ### Requirement: Le chiamate in un contesto puro controllano il chiamato
 
@@ -134,7 +163,8 @@ contesto puro SHALL restare quelle di prima, senza controllo.
 Per il controllo a runtime SHALL essere puri: una func, proc o metodo dichiarati `pure` (anche
 presi come valore, legati a un'istanza, raggiunti con `inherited`, o istanze di un generico
 dichiarato `pure`), un built-in puro, un costruttore di contenitore tipizzato, una classe senza
-`Init` e senza inizializzatori di attributi o il cui `Init` è puro. Nient'altro è puro.
+inizializzatori di attributi che non ha `Init` o il cui `Init` è puro. Una classe con
+inizializzatori di attributi non è mai pura, nemmeno con un `Init` puro. Nient'altro è puro.
 
 #### Scenario: metodo legato e costruttore
 - **WHEN** una func pura chiama `c.v()`, con `v` metodo `pure`, e `C()`, con `C` senza `Init` né inizializzatori
@@ -143,6 +173,10 @@ dichiarato `pure`), un built-in puro, un costruttore di contenitore tipizzato, u
 #### Scenario: classe con Init non puro
 - **WHEN** un `assert` chiama `D()`, con `D` che ha un `Init` senza `pure`
 - **THEN** è l'errore a runtime `D is not pure`
+
+#### Scenario: classe con inizializzatori e Init puro
+- **WHEN** un `assert` chiama `J()`, con `J` che dichiara `var int x := 1` e `proc Init() pure`
+- **THEN** è l'errore a runtime `J is not pure`, mentre `J2()`, con solo `proc Init() pure`, riesce
 
 ### Requirement: Built-in puri
 

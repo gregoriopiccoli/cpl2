@@ -89,8 +89,9 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   `<source>:<line>:<column>: <message>` (`<line>:<column>: ` in stdin mode; the column starts at 1
   and counts UTF-8 characters), followed — when the point is on the line being read — by the line
   as `N | <text>` and a `^` under the column (tabs of the prefix are copied, so it stays aligned).
-  They are no longer baked into the `.pcd`, so the file only ever holds p-code — a failed compile
-  just stops early and leaves the p-code without `PCODEEND`.
+  They are no longer baked into the `.pcd`, so the file only ever holds p-code. A failed compile
+  ends it with `PCODEEND <n>` (`n` = errors, so `loadPcd` reports `<file> has errors!`) when the
+  parse reaches the end of the source, otherwise without `PCODEEND`.
 - All diagnostics go through `diag()` (no position) or `diagPos()` + `mostraRiga()` in `parser.c`;
   the p-code destination is the global `emit_out` in `emit.c`. Positions: the scanner records the
   start byte of each token (`scannerStatus::inizio`, counted from `base`, the real line start);
@@ -122,7 +123,9 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   is used only for `note: 'if' opened here has no matching 'end'` on an error at end of file. Then
   at most one `hint:` line: `use ':=' to assign`, `'<word>' is a reserved word and cannot be used
   as a name`, `a declaration needs a type, e.g. var any <name> := ...`. Inside lemon's
-  three-token silence window after an error nothing is printed; there is no error recovery.
+  three-token silence window after an error nothing is printed. The grammar has no `error` rule,
+  but lemon (with no error symbol) drops the offending token and goes on, so later errors are
+  reported and counted too: a source with two `var int x = 3` lines prints two errors and exits 2.
 - The emit functions don't write straight to `emit_out`: they append to an in-memory buffer that
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
@@ -131,8 +134,8 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   is one macro, `PCODE_VERSIONE` in `pcodes.h`, used by `parse()` (`emit_ver`), `loadPcd`, `verify`
   and `--jit`: change it there only. A first line starting with `#cpl2` but naming another version
   is `<file>: p-code version 0.0.1, expected 0.0.2` (interpreter: exit 1, `import failed` for a
-  module; `verify`: `verify: <file>: ...`, exit 2); any other first line keeps `not a compiled cpl2
-  file ...` / `is not cpl2 p-code`. **Rule from 0.0.2 on: whoever changes the p-code format bumps
+  module; `verify`: `verify: <file>: ...`, exit 2); any other first line is `<file>: not a compiled
+  cpl2 file` (interpreter) / `is not cpl2 p-code` (`verify`). **Rule from 0.0.2 on: whoever changes the p-code format bumps
   `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** — see "Constraint:
   the interpreter runs p-code of every earlier version" at the top. The only exception was
   0.0.1 -> 0.0.2, done while cpl2 was unpublished: 0.0.1 p-code is rejected (`--jit` recompiles it).
@@ -263,8 +266,8 @@ installs a SIGINT handler (`sigaction` without `SA_RESTART`, restored at the end
 `jitCompilaPezzo` return -2 (same drop); while a piece runs the handler removes the session files
 with `unlink`/`rmdir` (paths prepared in `theFileSessione`) and `_exit(130)`. On Windows the handler
 runs in another thread and always cleans up and exits with 130. Names from earlier pieces compile to `LOAD`/`STORE` by name, and a class only blocks
-(`CLASSUSE`) the module names of its own piece. `repl_test.sh`, which was meant to test it, is not
-in the repository (it was never committed): check the session by hand.
+(`CLASSUSE`) the module names of its own piece. `repl_test.sh` (in the repository, committed in
+`c8c0c73`) tests it: `make && ./repl_test.sh`.
 
 **`--jit`** recompiles, before loading, every `.pcd` whose `.cpl` beside it is **strictly newer**
 (equal dates: no compilation), whose `.pcd` is missing or whose first line is not the current
@@ -602,7 +605,7 @@ Debug switches in `interpreter.cpp`:
   GC sees them), moves the block down and calls `callPerNome(n')` if a name or a `refObj` is
   left, else `call(n')` — so `V([]!)` works on a class without `Init` and a purely positional
   spread uses the positional path. After the expansion every rule and message is that of the
-  equivalent written call (`too many parameters calling ... ` for a positional overflow).
+  equivalent written call (`too many parameters calling p` for a positional overflow).
   `pcodeCall`/`pcodeCallNamed` are untouched (callgrind: same per-call `Ir`). Not in typed
   constructors (`array[int](a!)` is a syntax error: they take `array_list`). Fixture:
   `test/ribaltamento.cpl`.
@@ -619,7 +622,7 @@ Debug switches in `interpreter.cpp`:
   emits exactly the old p-code. At runtime `CLASSUSE` fills `classObj::bloccati` (name ->
   blocking class); `pcodeEndClass` calls `checkNomiBloccati()` after `expandBaseClasses()`:
   it merges the bases' tables (first wins: own names, then bases in order) and fails, like
-  the other class errors (stdout + `domain_error`), if a blocked name is a member, own or
+  the other class errors (a `domain_error`, reported on stderr), if a blocked name is a member, own or
   inherited. Old `.pcd` files have no `CLASSUSE`, so their classes block nothing. **Not
   covered:** builtins — a base method running on a derived instance still finds a derived
   member named like a builtin (17.3 needs lexical builtin reads); explicit reservation
@@ -654,9 +657,10 @@ Debug switches in `interpreter.cpp`:
   the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
   the real compiler in a temporary directory with a space in its name:
   `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
-  confuse them. `repl_test.sh` and `verify_test.sh`, cited by earlier versions of this file, are
-  **not in the repository** (never committed): the interactive session and `compiler --repl` are
-  checked by hand, `verify` as described in "`verify`: the contract verifier".
+  confuse them. `repl_test.sh` (the interactive session and `compiler --repl`) and
+  `verify_test.sh` (`verify`, see "`verify`: the contract verifier") are in the repository
+  (committed in `c8c0c73`, with `.gitignore`) and are not in the Makefile: `make && ./repl_test.sh`,
+  `make && ./verify_test.sh` (needs `z3`).
 
 ## Type model
 
@@ -762,7 +766,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 145 of the 153 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 146 of the 154 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -905,7 +909,12 @@ instantiation runs in a `contestoTipi` whose `homeMetodo()` (virtual in `context
 by default) is itself: `methObj`/`methFuncObj` take `ctx=p->ctx->homeMetodo()` (it used to be the
 `superlevel`, i.e. the module), so the frame sees `U`; after the declaration
 `dopoDichiarazioneMetodo()` moves the `contestoTipi`'s `superlevel` from the class to the class's
-`superlevel`. `LOAD_PARTIPO "U"` climbs from the context to the first `trasparente()` one. Recursion
+`superlevel`. The header (parameter and result types) runs before that, above a class already past
+`ENDCLASS` (whose `load` no longer climbs to the module): `contestoTipi::load`, with
+`contestoTipi::classe` set for a method, looks in the class's members (`loadDirect`, no local check)
+and then in the class's `superlevel`, as the class body did while being built, so `punto`, an alias
+or `vector[T,n]` of the module work in a method's signature (a class member hides a module name).
+`LOAD_PARTIPO "U"` climbs from the context to the first `trasparente()` one. Recursion
 `m[U](x)` is dynamic (`LOADX` on `this`, so an override in a derived class runs). `inherited(x)` in a
 generic method instantiates the base's template with the same type arguments (`inheritedObj::
 metodoDaChiamare`, from the `contestoTipi` above the frame; elsewhere `inherited(x)` on a generic
@@ -1036,10 +1045,9 @@ variables** (`calcolaStabili`): a module variable that no code outside the modul
 `v1 := vector[int,10]()` survives later calls (this also made `freccia_contratti.ver` prove more).
 Tests: `test/verifica/inferenza_valori.cpl` (a module-level refutation: exit 1),
 `test/verifica/inferenza_funzioni.cpl` (imported by `controesempi.cpl`). Callgrind: `fib(22)` 55.239.413 -> 55.239.478, method
-loop 461.957.945 -> 461.957.986 (start-up only). Known limit (pre-existing, generic methods): a
-module name in the parameter types of a generic method (`func [T, int n] int m(vector[T,n] v)` in a
-class) is `name 'vector' not found in class m.C` when instantiated after `ENDCLASS`, so a method
-cannot infer a value parameter yet. Not done: computed arguments, the implicit form (`n` not
+loop 461.957.945 -> 461.957.986 (start-up only). A generic method infers value parameters too
+(`func [T, int n] int m(vector[T,n] v)` in a class: module names in a method's signature, see
+"Generic methods"). Not done: computed arguments, the implicit form (`n` not
 declared), inference for constructors, a value fixed by `Init` (meaning B), strict inference for the
 types inside a model. Fixtures: `test/parametri_valore.cpl`, `test/parametri_valore_err.cpl`,
 `test/verifica/parametri_valore.cpl`. Manual: `docs/generici in cpl2.md` section 8.
@@ -1270,7 +1278,7 @@ done: `verify` obligations `state of f`, `CALL <n> V`, declared transitions, nar
 f.Opened`, sub-states declared by a derived class, native types, a recursion guard (a condition
 calling a method of its own state recurses forever). Fixtures: `test/stati_classi.cpl`,
 `test/stati_classi_err.cpl`, `test/verifica/stati_classi.cpl` (its `.ver` written without z3: the
-only obligation is on an approximate path; same result with z3 4.8.12). Design notes: `stati.cpl`.
+only obligation is on an approximate path; same result with z3 4.8.12 and 4.13.3). Design notes: `stati.cpl`.
 Spec: `openspec/specs/class-states` (plus a requirement in `contract-verifier`); the change is
 archived as `2026-12-13-stati-classi`.
 
@@ -1279,10 +1287,16 @@ archived as `2026-12-13-stati-classi`.
 bit 1 local, bit 2 pure, `modificatoreFunzione` in `parser.c`; `pure` is reserved, `TOK_PURE`).
 **Compiler** (only in the body of a pure function: `scope::pura`, the top scope): `a pure func|proc
 cannot have reference parameters` (at `pure`), a bare name read must be local, a member of the class
-(a method), a type parameter, or a module name in `cost`/`est`; a module variable is `'x' is a module
+(a method), a type parameter, or a module name in `cost`; a module variable is `'x' is a module
 variable: a pure func cannot read it` (`controllaLetturaPura`, from `emitAccessoNome`; a name the
 module has not declared yet goes to `puriDiff` and is checked by `controllaPuriDifferiti` at the end
-of the source, without the line text); a write to a non-local bare name (`controllaAssegnabile`,
+of the source, without the line text). A name taken with `from` (`est`) is a copy, constant only if
+it was in its module, which the compiler does not see; so before the read of such a name, and of a
+name not declared yet, it emits **`PURE_READ x`** (154, not in `pcodejump[]`): at runtime, if the
+module of the code (`prg->modulo`) has `x` and the slot is not constant, `'x' is a module variable:
+a pure func cannot read it` on the line of the read (a name the module does not have, a built-in,
+passes). `riscriviCoda` drops it when a comprehension head variable replaces the name; `verify`
+treats it as a no-op; a write to a non-local bare name (`controllaAssegnabile`,
 so `:=`, `for`/`for each` heads) or `this.x :=` (`controllaStoreX`) is `'x' cannot be assigned in a
 pure func`; `@v` is `'@v' cannot be passed in a pure func`; `?` (position of a `?` first in its
 statement) and `thismodule` (and `this` outside classes) are errors too. In a pure method `this`
@@ -1310,8 +1324,7 @@ method loop 604.007.194 -> 604.011.326 (start-up; `procObj::call` differs only i
 a `P` call ~51 `Ir` more than a plain one (check, `PURE`, no fast path). **Not done**: mutation of
 objects (`a[i] :=`, `o.x :=` on another object, `Append` on a parameter), implicit calls in a pure
 context (accessors, `Slice`/`Storeslice`, `with` type predicates, implicit state pre, attribute
-initializers), reading another module's variables through `q.x`, `from` names (read like
-constants), `pure` in written func types, `reads`/`modifies`, effect inference. Known limit: in a
+initializers), reading another module's variables through `q.x`, `pure` in written func types, `reads`/`modifies`, effect inference. Known limit: in a
 pure method an inherited field named like a module variable is reported as the module variable; in
 the interactive session names of earlier pieces are accepted. Fixtures: `test/funzioni_pure.cpl`,
 `test/funzioni_pure_err.cpl`, `test/verifica/funzioni_pure.cpl`. Design notes: `purefunctions.cpl`.
@@ -1573,7 +1586,9 @@ calendar date (month 1-12, day valid for the month, Gregorian leap year; year 00
 reports `invalid date: <literal>` counting it in the exit code, while still emitting the
 p-code to keep the parse stack balanced.
 `DATE_CONST` builds a `dateObj` once at load time (shared, immutable) after the same validation,
-so a hand-written bad `.pcd` fails at runtime. A date prints as ISO `YYYY-MM-DD` with zero
+so a hand-written bad `.pcd` fails to load: `loadPcd` prints `<module>: invalid date: #20261301`
+(also `invalid time`/`invalid date and time`) on stderr and nothing runs (exit 1; `import failed`
+for a module). A date prints as ISO `YYYY-MM-DD` with zero
 padding (`#20261011#` -> `2026-10-11`). The six comparisons `= <> < <= > >=` work between dates in
 chronological order, also against a `datetime` (the date counts as its midnight), and throw
 `date <op> with a non date` for any other operand; other operators
@@ -1857,8 +1872,10 @@ accessors as `get_x`/`set_x`. **A type that gets built-in methods must override
 `methFuncVars` override the virtual, every other context returns `nullptr` and `THIS` throws
 `this: not inside a method`; **any future frame that runs a method must override it**).
 Outside classes (module level, module func/proc) it emits `THISMODULE`, so it is exactly
-`thismodule`. In a class body outside methods it is a compile error (`<source>:<line>:<column>: this
-outside a method in a class body`, counted in the exit code). Inside the `with` predicate of a type
+`thismodule`. In an attribute initializer (`var any me := this`) it is the instance, as in a method
+(`varInitApri` opens a function scope, see "Attribute initializers"), and in the condition of a class
+`with` too; the compile error `this outside a method in a class body` (`emitThis`) is left for a
+class body outside those, where no statement can reach it today. Inside the `with` predicate of a type
 (`type int with this>0 positive`, `var int with this<0 jj`) it compiles to `LOAD this`, the value
 being checked by the predicate (see below): `with_apri` raises `parserState::inWithTipo`,
 `with_type` lowers it; the `with` of `for each`, comprehensions and class states don't touch it.
@@ -1948,7 +1965,8 @@ still points to (that was a segfault at exit).
 Built-ins are registered in `theBuiltIn` and declared with their whole signature in one macro:
 `BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))` ...
 `END_BUILTIN(At)`, or `BUILTIN_PROC(name, (params))` ... `END_BUILTIN(name)` for one with no
-result (the body returns nothing and the call leaves `nil`, like a pcode proc; none exists yet).
+result (the body returns nothing and the call leaves `nil`, like a pcode proc: `Append`, `Insert` and
+`Clear` of array/dict, `Open`, `Close`, `Write`, `WriteLine` of `File`).
 `BUILTIN_FUNC(int, x, ())` takes no parameter. Each `P_*` is a cpl2 type (`INT`/`STR`/`BOOL`, or
 the `NOT` forms that reject `nil`) plus a name and, with `_DEF`, a default; at most 8. The list
 is walked twice by the `BI_MAP` macros: once for the signature table in `cppFunc` (names, type
@@ -2158,7 +2176,12 @@ every call before it returns normally** (as every earlier implicit check is assu
 a call (and anything that counts as one: `LOADX`, `SLICE`, `LOAD_PARTIPO`, a constructor with
 `Init`...) makes the values it may change arbitrary and approximate (`effetti()`), so an
 obligation or a branch depending on them is approximate, but it does not make the path
-approximate any more. **A certain error
+approximate any more. Returning normally also means the receiver was an object: the callee of an
+unresolved `CALL` and the container of `LOADX`/`STOREX`/`SLICE`/`STORESLICE` are assumed to have
+tag 3 (`riceventeOggetto`; nil, an int or a bool would stop the run there), so a counterexample
+never gives them `nil` (`h = nil` before `h()` never reached the `assert`); a type value (tag 0 in
+the model) is a valid receiver, and a receiver certainly nil assumes nothing. Test:
+`test/verifica/riceventi.cpl`. **A certain error
 does not stop the verification**: when the hypothesis "no error" of an obligation is literally
 `false` (`obbligo`: a wrong constant, `nil` into `T!`, an exact instance of another class, a name
 never declared, `assert 1 = 2`), the obligation is recorded but the path is not closed: the code
@@ -2282,14 +2305,17 @@ Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen 
 (it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
 the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl` and `inferenza_valori.cpl` check a module-level refutation
-(`verify` exit 1). There is no script (`verify_test.sh` was never committed): compile each
-`<x>.cpl` in a scratch copy of the directory, run `./verify --all <x>.pcd`, compare the stdout
-with `<x>.ver`, and run `./interpreter -c --jit controesempi.cpl` against `controesempi.out`. The
-counterexample values come from z3: the `.ver` files were made with 4.13.3 and, on 2026-12-13,
-checked with **4.8.12**, the version installed here: every outcome is the same, only three
-counterexample values differ, and `aritmetica.ver`, `chiamate.ver`, `contratti.ver` (with the two
-values in `controesempi.cpl`) were regenerated with 4.8.12 after running the new values through
-the interpreter. Another solver or version may print others again: regenerate after checking.
+(`verify` exit 1). `verify_test.sh` does it all (`make && ./verify_test.sh`): it compiles each
+`<x>.cpl` in a temporary directory, runs `./verify --all <x>.pcd`, compares the stdout with
+`<x>.ver`, checks the exit code, and runs `./interpreter -c --jit controesempi.cpl` against
+`controesempi.out`, and that `rifiutato.cpl` stops with `rifiutato:9: assert failed`; by hand, do
+the same in a scratch copy of the directory. The counterexample values come from z3: the `.ver` files were made with 4.13.3, on 2026-12-13
+regenerated with 4.8.12 (same outcomes, three values differ) and on 2026-12-19 regenerated again
+with **4.13.3**, the version installed here: `aritmetica.ver`, `chiamate.ver`, `contratti.ver`
+changed one counterexample value each, and the two of them in `controesempi.cpl`
+(`aritmetica.quadrato`, `contratti.scambia`) were updated after running them through the
+interpreter (same `controesempi.out`). `verify_test.sh`: 34 passed, 0 failed. Another solver or version may print
+others again: regenerate after checking.
 Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
 named/spread arguments, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
@@ -2363,7 +2389,7 @@ make && ./runtest              # run every test in test/  (the default directory
   `./interpreter --typecheck --jit`, so a module without a `.pcd` in the temporary directory is
   compiled from its `.cpl` by `./compiler` at the first `import`, whatever its name and whether it
   has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
-  does not compile makes its importers fail ("esecuzione fallita"; the first shows the compiler's
+  does not compile makes its importers fail (`run failed (code 1)`; the first shows the compiler's
   diagnostics, later ones `<x>.pcd has errors!`, since the compiler leaves a partial `.pcd`).
 - **Kept p-code of earlier versions** (change parametri-valore): every `<dir>/pcd_vecchi/<x>.pcd`
   with an `<x>.out` beside is copied byte for byte to `<tmp>/pcd_vecchi` and run **without
@@ -2378,7 +2404,7 @@ make && ./runtest              # run every test in test/  (the default directory
 - Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit`,
   the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
   check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
-  as "esecuzione fallita" before any comparison — which is why the rejection cases are wrapped in
+  as `run failed (code N)` before any comparison — which is why the rejection cases are wrapped in
   `try`/`catch` (see above): under `runtest` they are verified with the check on.
 
 **`--test`/`-t` is not this suite.** The interpreter's `--test` branch runs a fixed sequence of
@@ -2399,9 +2425,12 @@ a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference bloc
 
 ## Git hygiene
 
-- **There is no `.gitignore`,** so build output sits untracked in the root: `compiler`,
+- **`.gitignore` ignores only `/.opencode/*`,** so build output sits untracked in the root: `compiler`,
   `interpreter`, `asm`, `runtest`, `tt`, `interpreter.o`, `cpl2.out`, `*.pcd`, `*.out`, plus `tmp/`,
   `gc_test.cpp`, `test/gc_test.cpp`. Never `git add -A` — add sources explicitly.
+- `test/` holds three tracked files with `[conflicted]` in the name (`funzioni_pure [conflicted].cpl`
+  and `.out`, `funzioni_pure_err [conflicted].cpl`, 2026-12-13): copies left by a sync conflict, run
+  by `runtest` like any test. Up to the project owner to remove them.
 - The compiler drops each `.pcd` next to its source, so compiling a fixture also litters `test/`
   (`test/simple_class.pcd`, ...). Still build output — don't commit it.
 - `tmp/` holds scratch copies of `gc.cpp`/`interpreter.cpp`. Ignore it.

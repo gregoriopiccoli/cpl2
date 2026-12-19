@@ -46,13 +46,14 @@ intero, una stringa, un booleano, un float, una data. Nessuna conversione SHALL 
 
 #### Scenario: Tipo date
 
-- **WHEN** vengono eseguiti `? (#20261011 is date)`, `? (1 is date)` e `? (#20261011 is int)`
+- **WHEN** vengono eseguiti `? (#20261011# is date)`, `? (1 is date)` e `? (#20261011# is int)`
 - **THEN** l'output è, riga per riga, `true`, `false`, `false`
 
 ### Requirement: nil appartiene solo ad any
 
 Il valore `nil` SHALL appartenere solo a `any` (scritto anche `?`) e ai tipi unione che hanno `any`
-fra le alternative; per ogni altro tipo `is` SHALL dare `false`. Questa regola SHALL valere solo per
+fra le alternative; per ogni altro tipo `is` SHALL dare `false`. Un tipo `with` segue la regola del
+suo tipo base: con base `any` anche `nil` passa al predicato (vedi "Tipo con with"). Questa regola SHALL valere solo per
 `is`: il check di tipo sulle assegnazioni SHALL continuare ad accettare `nil` nei tipi senza `!`.
 
 #### Scenario: nil e un tipo definito
@@ -217,7 +218,11 @@ controvarianti, risultato covariante, nomi, func al posto di proc).
 
 Se l'operando di tipo di `is` non è un tipo, l'esecuzione SHALL fermarsi con un errore a runtime
 invece di produrre un booleano. Sono tipi, oltre a quelli di base, alle unioni, ai `T!`, ai `with`
-e ai tipi parametrici, le enum, le classi e i tipi proc/func.
+e ai tipi parametrici, le enum, le classi e i tipi proc/func. Dentro un tipo composto (alternativa
+di un'unione, elemento di `array`/`dict`/`tuple`) la parte che non è un tipo SHALL dare l'errore
+solo quando la verifica la esamina: se il risultato è deciso prima, o se non ci sono elementi da
+controllare, `is` dà il suo booleano senza errore. Una classe o func generica usata senza argomenti
+di tipo SHALL fallire con `<genere> <modulo>.<nome> is generic: give its type arguments`.
 
 #### Scenario: Nome usato come tipo che contiene un valore
 
@@ -228,6 +233,16 @@ e ai tipi parametrici, le enum, le classi e i tipi proc/func.
 
 - **WHEN** sono dichiarate `class A` e `class D(A)` e vengono eseguiti `? (D() is A)`, `? (A() is D)` e `? (1 is A)`
 - **THEN** l'output è `true`, `false`, `false`
+
+#### Scenario: Un non tipo dentro un tipo composto
+
+- **WHEN** viene eseguito `var int mytype := 3` seguito da `? (1 is int|mytype)`, `? ([] is array[mytype])` e `? ("a" is int|mytype)`
+- **THEN** l'output è `true` e poi `true`, poi l'esecuzione fallisce con `is: 3 is not a type`
+
+#### Scenario: Una classe generica senza argomenti
+
+- **WHEN** è dichiarata `class [T] mia` e viene eseguito `? (1 is mia)`
+- **THEN** l'esecuzione fallisce con `class <modulo>.mia is generic: give its type arguments`
 
 ### Requirement: Tipo con with
 
@@ -252,6 +267,10 @@ errore a runtime, non un `false`.
 #### Scenario: nil e tipo base
 - **WHEN** il programma esegue `type int with true positivo` e poi `? (nil is positivo)`
 - **THEN** l'output e' `false`, perche' `nil` non appartiene a `int` secondo le regole di `is`
+
+#### Scenario: nil e un with con base any
+- **WHEN** il programma esegue `type any with true w`, `type any with false w2` e poi `? (nil is w)` e `? (nil is w2)`
+- **THEN** l'output e' `true` e poi `false`: `nil` appartiene ad `any` e decide il predicato
 
 #### Scenario: Predicato non booleano
 - **WHEN** il programma esegue `? is(5, int with 1)`

@@ -18,12 +18,19 @@ int str
 A D D A z A y A w
 A x
 600
+p 1
+p 2
+<instance of metodi_generici.punto> 7
+10 10
+tinta.blu 3
 D2 <class metodi_generici.s0>
 A2 <class metodi_generici.s0>
-131: cannot infer U of func metodi_generici.C.m: give its type arguments
-137: func metodi_generici.C.m takes 1 type arguments, got 2
-143: func metodi_generici.C.vinc: int does not satisfy the constraint metodi_generici.ord of U
-149: proc metodi_generici.Q.q is not generic
-155: x: value a is not compatible with type int
+167: cannot infer U of func metodi_generici.C.m: give its type arguments
+173: func metodi_generici.C.m takes 1 type arguments, got 2
+179: func metodi_generici.C.vinc: int does not satisfy the constraint metodi_generici.ord of U
+185: proc metodi_generici.Q.q is not generic
+191: x: value a is not compatible with type int
 D2 <class metodi_generici.x0>
-126: proc metodi_generici.A2.p: metodi_generici.x0 does not satisfy the constraint metodi_generici.s0 of U
+162: proc metodi_generici.A2.p: metodi_generici.x0 does not satisfy the constraint metodi_generici.s0 of U
+203: c: value tinta.rosso is not compatible with type tinta
+209: v: value <instance of metodi_generici.vettore[int, 4]> is not compatible with type <class metodi_generici.vettore[int, 3]>

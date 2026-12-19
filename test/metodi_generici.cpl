@@ -104,6 +104,42 @@ for int i := 1 to 300
 end
 ? somma
 
+-- la firma di un metodo generico vede i nomi del modulo anche istanziata dopo ENDCLASS: classi,
+-- alias, classi generiche (anche dedotte), e prima i membri della classe (l'enum tinta di CF
+-- nasconde quella del modulo)
+class [T, int dim] vettore
+end
+enum tinta rosso, verde
+class CF
+  enum tinta blu, giallo
+  proc [U] p(punto q, U x)
+    ? "p ", x
+  end
+  func [U] punto f(U x)
+    result := punto()
+  end
+  func [U] intero g(intero k, U x)
+    result := k
+  end
+  func [T, int n] int quanti(vettore[T,n] v)
+    result := n
+  end
+  func [U] any t(tinta c, U x)
+    result := c
+  end
+end
+class [T] PF
+  func [U] int prima(vettore[T,3] v, U x)
+    result := 3
+  end
+end
+var vettore[int,10] vv := vettore[int,10]()
+CF().p[int](punto(), 1)
+CF().p(punto(), 2)
+? CF().f[str]("a"), " ", CF().g(7, "z")
+? CF().quanti(vv), " ", CF().quanti[int,10](vv)
+? CF().t(CF.tinta.blu, 1), " ", PF[int]().prima(vettore[int,3](), "x")
+
 -- errori a runtime (prima in metodi_generici_err.cpl)
 class Q
   proc q()
@@ -159,6 +195,18 @@ catch (error err)
 end
 try
   D2().p[x0]()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? CF().t(tinta.rosso, 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? PF[int]().prima(vettore[int,4](), "x")
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

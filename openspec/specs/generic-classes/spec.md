@@ -16,7 +16,11 @@ eseguire il corpo della classe. Il template si stampa `<generic class m.nome[T1,
 - **THEN** stampa `<generic class m.mia[T]>` e l'esecuzione termina con codice d'uscita 0
 
 #### Scenario: il nome è costante
-- **WHEN** si compila ed esegue `class [T] mia`, `end`, poi `mia := 1` dentro un `try` con `catch (error e)` che stampa `e.Message()`
+- **WHEN** si compila `class [T] mia`, `end`, `mia := 1`
+- **THEN** il compilatore segnala `'mia' is a constant and cannot be assigned` e termina con codice d'uscita 1
+
+#### Scenario: il nome è costante anche da un altro modulo
+- **WHEN** il modulo `gm` dichiara `class [T] mia`, `end`, e un programma con `import gm` esegue `gm.mia := 1` dentro un `try` con `catch (error e)` che stampa `e.Message()`
 - **THEN** stampa `mia: a constant cannot be assigned`
 
 ### Requirement: Istanziazione
@@ -71,7 +75,7 @@ sulla classe e sulle istanze e incluso in `Dict`. Assegnarlo è un errore.
 - **THEN** stampa `str int int`
 
 #### Scenario: assegnazione
-- **WHEN** si compila `class [T] mia`, `proc p()`, `T := int`, `end`, `end`
+- **WHEN** si compila `class [T] mia`, `proc p()`, `T := 1`, `end`, `end`
 - **THEN** il compilatore segnala `'T' is a constant and cannot be assigned`
 
 ### Requirement: Il parametro di tipo nei metodi è lessicale

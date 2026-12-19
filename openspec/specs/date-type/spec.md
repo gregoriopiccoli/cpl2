@@ -101,7 +101,14 @@ Due valori `date` SHALL potersi confrontare con `=`, `<>`, `<`, `<=`, `>` e `>=`
 
 Un operatore di confronto applicato a una data e a un valore che non e' una data ne' un
 `datetime` SHALL interrompere il programma con un errore di runtime, senza produrre un valore
-booleano. Con un `datetime` la data vale la sua mezzanotte.
+booleano. Con un `datetime` la data vale la sua mezzanotte. Fa eccezione `nil` (vedi
+`comparison-operators`): `=` e `<>` con `nil` a destra SHALL valere `false` e `true`, gli altri
+confronti con `nil` a destra SHALL fallire con `the right operand of <op> is nil`.
+
+#### Scenario: Confronto con nil
+
+- **WHEN** viene eseguito `? (#20261011# = nil), " ", (#20261011# <> nil)` e poi `? (#20261011# < nil)`
+- **THEN** l'output e' `false true` e poi l'esecuzione fallisce con `the right operand of < is nil`
 
 #### Scenario: Data a sinistra
 

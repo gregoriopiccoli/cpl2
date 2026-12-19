@@ -124,9 +124,11 @@ infer <T> of <func|proc> <modulo>.<nome>: give its type arguments`, prima di ist
 
 ### Requirement: Inferenza nei metodi
 Le chiamate di un metodo generico senza argomenti di tipo SHALL inferire: su un'istanza (`o.m(x)`),
-nel corpo (`m(x)`, la versione della classe dell'istanza), `inherited.m(x)`, la chiamata qualificata
-`A.m(x)` e `inherited(x)` in un metodo non generico. In un metodo generico istanziato
-`inherited(x)` SHALL invece riusare gli argomenti di tipo correnti. I messaggi SHALL nominare il
+nel corpo (`m(x)`, la versione della classe dell'istanza), `inherited.m(x)` e la chiamata qualificata
+`A.m(x)`, anche da un metodo non generico. In un metodo generico istanziato `inherited(x)` SHALL
+invece riusare gli argomenti di tipo correnti (un metodo non generico non può chiamare con
+`inherited(x)` un metodo generico della base: la ridefinizione è rifiutata, capability
+`generic-methods`). I messaggi SHALL nominare il
 metodo qualificato dalla classe.
 
 #### Scenario: ricorsione senza argomenti
@@ -136,6 +138,10 @@ metodo qualificato dalla classe.
 #### Scenario: inherited da un metodo normale
 - **WHEN** si esegue `class A`, `func [U] str m(U x)`, `result := "A " + x`, `end`, `end`, `class B(A)`, `func str n()`, `result := inherited.m("y")`, `end`, `end`, `? B().n()`
 - **THEN** stampa `A y`
+
+#### Scenario: chiamata qualificata da un metodo normale
+- **WHEN** si esegue `class A`, `func [U] str m(U x)`, `result := "A " + x`, `end`, `end`, `class B(A)`, `func str n()`, `result := A.m("w")`, `end`, `end`, `? B().n()`
+- **THEN** stampa `A w`
 
 #### Scenario: errore nominato dalla classe
 - **WHEN** nel modulo `m` con `class C`, `func [U] U m(U x)`, `result := x`, `end`, `end` si esegue `? C().m(nil)`

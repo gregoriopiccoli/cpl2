@@ -63,7 +63,7 @@ anche dello stesso tipo, insieme ad argomenti normali, per nome e per referenza.
 
 #### Scenario: troppi argomenti
 - **WHEN** `proc p(any a)` e il programma esegue `p([1,2]!)`
-- **THEN** l'esecuzione fallisce con `too many parameters calling ... `, lo stesso messaggio di `p(1,2)` scritto a mano
+- **THEN** l'esecuzione fallisce con `too many parameters calling p`, lo stesso messaggio di `p(1,2)` scritto a mano
 
 #### Scenario: chiave sconosciuta
 - **WHEN** `proc p(int a := 0)` e il programma esegue `p({"z":1}!)`

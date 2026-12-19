@@ -214,9 +214,10 @@ profondità che aveva prima del `for`.
 Un sorgente che contiene un `for` in una delle quattro forme SHALL compilare senza errori e il suo
 p-code SHALL essere eseguito senza l'errore `pcode not implemented`.
 
-#### Scenario: Esempi di q.cpl
+#### Scenario: Le quattro forme
 
-- **WHEN** vengono compilati ed eseguiti i quattro `for` di `q.cpl` (`to`, `to ... step 2`,
-  `downto`, `downto ... step -2`)
+- **WHEN** viene compilato ed eseguito un programma che dichiara `var int i` e contiene, ciascuno con
+  un corpo che stampa `i`, `for i:=1 to 10`, `for i:=1 to 10 step 2`, `for i:=10 downto 1` e
+  `for i:=10 downto 1 step -2`
 - **THEN** il compilatore esce con codice 0 e l'esecuzione stampa le quattro sequenze
   `1..10`, `1 3 5 7 9`, `10..1`, `10 8 6 4 2`

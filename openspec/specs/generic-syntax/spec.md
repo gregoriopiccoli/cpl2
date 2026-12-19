@@ -3,7 +3,8 @@
 ## Purpose
 Fissa la sintassi dei generici di cpl2: i parametri di tipo di func, proc e class, i loro vincoli,
 i tipi nominali con argomenti nell'ereditarietà e nella conformità, il generico istanziato usato
-come tipo, e che cosa il compilatore ne fa finché la semantica non c'è.
+come tipo, gli argomenti letterali dei parametri valore, e le forme generiche che girano con la
+semantica di `generic-classes`, `generic-functions` e `generic-methods`.
 
 ## Requirements
 
@@ -151,11 +152,12 @@ conformità `<a, b>` con nomi semplici o qualificati continuano a girare come pr
 
 ### Requirement: Diagnostica dopo un parametro di tipo
 Un errore di sintassi subito dopo il nome di un parametro di tipo SHALL elencare tra i token attesi
-anche `'<'`, oltre a `','` e `']'`.
+anche `'<'`, oltre a `','` (e a un nome, perché il nome letto può essere il tipo di un parametro
+valore). La lista si riassume come ogni lista di attesi: al più sei voci, poi `, ...`.
 
 #### Scenario: token inatteso dopo il parametro
 - **WHEN** si compila `proc [T int] p()`, `end`
-- **THEN** il messaggio è `syntax error: unexpected reserved word 'int', expected ...`, e la lista contiene `'<'`, `','` e `']'`
+- **THEN** il messaggio è `syntax error: unexpected reserved word 'int', expected a name, ',', '.', '<', 'with', '[', ...`
 
 ### Requirement: Argomenti letterali di un generico istanziato
 Dove si scrivono gli argomenti di un generico istanziato (in un tipo, in un'espressione, in una base

@@ -1,4 +1,4 @@
-# Spec Delta
+# interpreter-modules Specification
 
 ## Purpose
 
@@ -12,7 +12,14 @@ Definisce come l'interprete risolve, carica ed esegue i moduli p-code richiesti 
 Un nome di modulo è una sequenza di identificatori separati da punto. L'interprete SHALL
 derivare il percorso del modulo sostituendo ogni punto con un separatore di directory,
 accodando il suffisso `.pcd` e cercando il risultato nella directory del p-code che contiene
-il comando `import`.
+il comando `import`. Un nome che e' un modulo nativo (`time`, `file`) SHALL essere risolto prima
+di derivare il percorso: il modulo nativo vince su un file con lo stesso nome.
+
+#### Scenario: Modulo nativo
+
+- **WHEN** accanto al programma esiste `time.pcd` (che stampa un testo) e il programma esegue
+  `import time` e `? time.Dict`
+- **THEN** il file non viene letto ne' eseguito e viene stampato `[Date,Milliseconds]`
 
 #### Scenario: Nome semplice
 
@@ -111,9 +118,9 @@ dello stesso modulo non causa esecuzione ricorsiva.
 
 #### Scenario: Doppio import
 
-- **WHEN** un programma esegue due volte `import a` e `a` produce un output quando viene
-  eseguito
-- **THEN** quell'output compare una sola volta
+- **WHEN** un programma esegue `import a` e `import b`, il modulo `b` esegue a sua volta
+  `import a`, e `a` produce un output quando viene eseguito
+- **THEN** quell'output compare una sola volta e il programma termina senza errori
 
 #### Scenario: Auto-import
 
@@ -131,7 +138,7 @@ Dopo un caricamento riuscito, `import` SHALL creare nel contesto dell'importator
 cui nome è l'ultimo componente del nome puntato importato (`q1` per `q1`, `x` per `a.x` o
 `a.b.x`) e il cui valore è il contesto del modulo. Il simbolo SHALL essere creato anche quando il
 modulo era già in cache. Se il contesto dell'importatore ha già quel nome, anche per un `import`
-ripetuto, `import` SHALL fallire con `name already in context`.
+ripetuto, `import` SHALL fallire con `<nome>: name already in context`.
 
 #### Scenario: Nome semplice
 
@@ -148,12 +155,12 @@ ripetuto, `import` SHALL fallire con `name already in context`.
 #### Scenario: Doppio import
 
 - **WHEN** un programma esegue due volte `import q1`
-- **THEN** il secondo `import` fallisce con `name already in context`
+- **THEN** il secondo `import` fallisce con `q1: name already in context`
 
 #### Scenario: Nome locale già dichiarato
 
 - **WHEN** un programma dichiara `var int q1 := 1` e poi esegue `import q1`
-- **THEN** l'`import` fallisce con `name already in context`
+- **THEN** l'`import` fallisce con `q1: name already in context`
 
 ### Requirement: Nomi del modulo raggiungibili solo dal simbolo
 
@@ -163,7 +170,7 @@ raggiungibili solo attraverso il simbolo del modulo.
 #### Scenario: Due moduli con lo stesso nome locale
 
 - **WHEN** un programma importa `a.x` e poi `b.x`, ed entrambi i moduli sono caricabili
-- **THEN** il secondo `import` fallisce con `name already in context`
+- **THEN** il secondo `import` fallisce con `x: name already in context`
 
 #### Scenario: Nome del modulo usato senza il simbolo
 
@@ -225,7 +232,7 @@ solo i nomi elencati.
 
 `from` SHALL fallire con `import failed: <modulo>` se il modulo non si carica; con
 `from <modulo>: name '<nome>' not found` se il modulo non dichiara il nome o non gli ha ancora
-assegnato un valore (i built-in visibili dal modulo non contano); con `name already in context`
+assegnato un valore (i built-in visibili dal modulo non contano); con `<nome>: name already in context`
 se il nome e' gia' presente nel contesto corrente.
 
 #### Scenario: nome assente
@@ -238,7 +245,7 @@ se il nome e' gia' presente nel contesto corrente.
 
 #### Scenario: nome gia' presente
 - **WHEN** il programma dichiara `var int x` e poi esegue `from a import x`
-- **THEN** l'esecuzione fallisce con `name already in context`
+- **THEN** l'esecuzione fallisce con `x: name already in context`
 
 #### Scenario: modulo mancante
 - **WHEN** il programma esegue `from manca import x` e non esiste `manca.pcd`

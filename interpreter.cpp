@@ -254,6 +254,7 @@ pcode* makePCode(int c,const char* s){
 	case P_GUARD: return new pcodeGuard(s);
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
+	case P_PURE_READ: return new pcodePureRead(s);
 	case P_ABSTRACT: return new pcodeAbstract();
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
@@ -1410,7 +1411,7 @@ int pcodeProgram::loadPcd(string fn){
 	  if (strncmp(line,"#cpl2",5)==0)                     // p-code cpl2 di un'altra versione (change formato-call)
 		cerr << fn << ": p-code version " << (line+5) << ", expected " PCODE_VERSIONE << endl;
 	  else
-		cerr << "not a compiled cpl2 file ..." <<endl;
+		cerr << fn << ": not a compiled cpl2 file" << endl;
 	  prg.push_back(new pcodePCodeEnd(0));
 	  return 0;
 	}
@@ -1422,7 +1423,15 @@ int pcodeProgram::loadPcd(string fn){
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
-      pcode* p=makePCode(code,line+1);
+      pcode* p;
+      try {
+        p=makePCode(code,line+1);
+      } catch (const std::exception& e) {                 // un operando rifiutato al caricamento (una data
+        release();                                        // non valida in un .pcd scritto a mano): si riporta
+        prg.push_back(new pcodePCodeEnd(0));              // qui, col nome del modulo, come un errore senza
+        cerr << nome << ": " << e.what() << endl;         // riga, e il file non si esegue
+        return 0;
+      }
       prg.push_back(p);
       // gestione delle label
       if (code==P_LABEL){
@@ -1865,13 +1874,13 @@ int sys::execModule(string name){
 // decide da dove arriva il valore di ogni parametro (nomi[j] = nome internato del parametro j):
 // fonte[j] = valore passato, nullptr = assente. Regole comuni a proc/func/metodi e built-in: un
 // valore senza nome va al primo parametro libero da sinistra, un nome al parametro con quel nome.
-// troppo e' il messaggio per i valori posizionali in eccesso: proc/func/metodi hanno il loro
-// storico "too many parameters calling ... ", i built-in nominano se stessi.
+// Valori posizionali in eccesso: "too many parameters calling <chiamato>", per proc/func/metodi
+// come per i built-in (il messaggio si costruisce solo quando si lancia).
 // Parametri variadici (solo proc/func/metodi, i built-in passano -1): con posVA>=0 i posizionali
 // oltre i regolari vanno in *extra, con posVD>=0 i nomi non dichiarati in *extraNomi; il nome di
 // un variadico non si puo' passare.
 static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& nomi,
-                                    const string& chiamato,const string& troppo,
+                                    const string& chiamato,
                                     int posVA=-1,int posVD=-1,vector<obj*>* extra=nullptr,
                                     vector<pair<int,obj*>>* extraNomi=nullptr,
                                     const vector<char>* perRif=nullptr){
@@ -1900,7 +1909,7 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 	  }
 	} else {
 	  if (k>=limite) {
-		if (posVA<0) throw domain_error(troppo);
+		if (posVA<0) throw domain_error("too many parameters calling "+chiamato);
 		if (dynamic_cast<refObj*>(o)!=nullptr) errore("parameter '"+theStringIntern.get(nomi[posVA])+"' is not by reference");
 		extra->push_back(o);
 		continue;
@@ -2184,7 +2193,7 @@ public:
     i(in),base{in.sp-cnt},self{ricevente}{
     int pnp=(int)nomi.size();
     if (perNome) {
-      val=abbinaArgomenti(i,base+1,cnt,nomi,nome,"too many parameters calling "+nome);
+      val=abbinaArgomenti(i,base+1,cnt,nomi,nome);
     } else {
       if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
       val.assign(pnp,nullptr);
@@ -3699,7 +3708,7 @@ void procParm::legaPassato(procVars*& vars, int j, obj* v){
 // proc con parametri per referenza (limite -1), che controlla ogni valore
 void procParm::initParmsLento(procVars*& vars, interp& i, int parmCnt){
   int lim=limitePosizionali();
-  if (parmCnt>lim && posVA<0) throw domain_error("too many parameters calling ... ");
+  if (parmCnt>lim && posVA<0) throw domain_error("too many parameters calling "+theStringIntern.get(nomeProc));
   int sp=i.sp-parmCnt+1;
   int pnp=numParametri();
   for(int j=0;j<pnp;j++){
@@ -3727,7 +3736,7 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
   vector<obj*> extra;
   vector<pair<int,obj*>> extraNomi;
   vector<obj*> fonte=abbinaArgomenti(i,sp,n,nomi,theStringIntern.get(chiamato),
-                                     "too many parameters calling ... ",posVA,posVD,&extra,&extraNomi,&perRif);
+                                     posVA,posVD,&extra,&extraNomi,&perRif);
   // si dichiarano in ordine, come initParms: un default vede i parametri prima di lui
   for(int j=0;j<pnp;j++){
 	int p=nomeSlot(j);
@@ -4026,6 +4035,21 @@ public:
   virtual contextObj* homeMetodo() override {return this;}
   // metodo generico: dichiarato, il corpo cerca come un metodo (frame, istanza, poi il modulo), non nella classe
   void dopoDichiarazioneMetodo() {superlevel=proprietario->getSuperlevel();}
+  // metodo generico: la classe dichiarante (e' proprietario), nullptr per una func del modulo
+  classObj* classe=nullptr;
+  // l'intestazione di un metodo generico (tipi dei parametri e del risultato) si esegue sopra la
+  // classe, a ENDCLASS gia' passato: la classe non risale piu' al modulo (C.x), quindi i suoi
+  // membri e poi il modulo si cercano qui, come dal corpo della classe in costruzione
+  virtual obj* load(int intern) override {
+	obj* o=loadDirect(intern);
+	if (o) return o;
+	if (classe!=nullptr && superlevel==classe) {
+	  o=classe->loadDirect(intern);
+	  if (o) return o;
+	  return classe->getSuperlevel()->load(intern);
+	}
+	return superlevel->load(intern);
+  }
 };
 
 // la firma rieseguita con i parametri legati: dal tipo del risultato al FUNC/PROC, in un interprete
@@ -4033,6 +4057,7 @@ public:
 // FUNC/PROC dichiara li' il nome e ferma la run(). In cache solo se riesce
 obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n){
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,argomenti)};
+  if (metodo) ctx->classe=static_cast<classObj*>(modulo);
   for(size_t i=0;i<parametri.size();i++) {
 	ctx->aggiungi(parametri[i],tipiValore[i]?tipiValore[i]:theNil.get(),argomenti[i]);   // un parametro di tipo senza tipo dichiarato
 	ctx->marcaCostanteNome(parametri[i]);
@@ -4355,6 +4380,7 @@ bool contieneSegnaposto(const obj* t){
 firmaType* templateObj::schemaFirma(){
   if (schema!=nullptr) return schema;
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,vector<obj*>{})};
+  if (metodo) ctx->classe=static_cast<classObj*>(modulo);
   for(size_t i=0;i<parametri.size();i++) {
 	obj* v=new variabileTipo((int)i,parametri[i],tipiValore[i]!=nullptr);
 	ctx->argomenti.push_back(v);                           // tracciato dal contesto
@@ -4527,7 +4553,7 @@ vector<obj*> templateObj::inferisci(int n,interp& i,bool perNome){
   // cambia come gcc le espande in procObj::call (assign: +0.9% Ir su fib(22), misurato)
   vector<obj*> fonte;
   if (!perNome) fonte.resize(ps.size());
-  if (perNome) fonte=abbinaArgomenti(i,i.sp-n+1,n,abbina.nomi,abbina.chiamato,abbina.troppo,
+  if (perNome) fonte=abbinaArgomenti(i,i.sp-n+1,n,abbina.nomi,abbina.chiamato,
                                      posVA,posVD,&extra,&extraNomi,&abbina.perRif);
   else {                                                   // per posizione: come initParms, senza nomi ne' referenze
 	int limite=posVA>=0?posVA:(posVD>=0?posVD:(int)ps.size());
@@ -5265,7 +5291,12 @@ bool staIn(const obj* T,const obj* v,verifica& c){
 bool sottotipo(const obj* S,const obj* T){
   if (T==nullptr || T==(const obj*)theNil) return true;
   if (S==T) return true;
-  if (S==nullptr || S==(const obj*)theNil) return false;    // any e' sottotipo solo di any
+  if (S==nullptr || S==(const obj*)theNil) {                // any e' sottotipo solo di any,
+	const tipo* t=T->comeTipo();                            // anche come alternativa di un'unione
+	if (t==nullptr || t->genere()!=genereTipo::UNIONE) return false;
+	for(const obj* a:static_cast<const orType*>(T)->alts()) if (sottotipo(S,a)) return true;
+	return false;
+  }
   const tipo* s=S->comeTipo();
   const tipo* t=T->comeTipo();
   if (s==nullptr || t==nullptr) return false;
@@ -7037,6 +7068,17 @@ void pcodeNomi::exec(interp& interpreter) const {
 void pcodeBuiltinMod::exec(interp& interpreter) const {
   interpreter.sp++;
   interpreter.stack.push_back(theBuiltIn.get());
+}
+
+[[noreturn]] static __attribute__((noinline,cold)) void erroreLetturaPura(int intern){
+  throw domain_error("'"+theStringIntern.get(intern)+"' is a module variable: a pure func cannot read it");
+}
+
+void pcodePureRead::exec(interp& interpreter) const {
+  contextObj* m=interpreter.prg->modulo;
+  if (m==nullptr) return;
+  int pos=m->posizioneDi(value);
+  if (pos>=0 && !m->costanteSlot(pos)) erroreLetturaPura(value);
 }
 
 void pcodeThisModule::exec(interp& interpreter) const {

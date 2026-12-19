@@ -18,7 +18,8 @@ sta per il nome del modulo.
 | costrutto | dove | significato |
 |---|---|---|
 | `pre <cond> [: <msg>]` | in testa al corpo di una func, proc, metodo o blocco `begin` | precondizione: vera all'ingresso |
-| `post <cond> [: <msg>]` | nello stesso punto | postcondizione: vera all'uscita |
+| `post <cond> [: <msg>]` | in testa o in fondo al corpo | postcondizione: vera all'uscita |
+| `A >> B` | in fondo alla riga della firma o del `begin` | forma breve di `pre A` e `post B` |
 | `old.x` | solo dentro un `post` | il valore di `x` all'ingresso |
 | `result` | in una func | il risultato, leggibile (anche nei `post`) |
 | `assert <cond> [: <msg>]` | ovunque ci sia un'istruzione | un fatto che deve valere qui; `verify` lo deve dimostrare |
@@ -53,9 +54,8 @@ end
 - Messaggio: senza testo è `pre failed`; con `: <msg>` è `pre: <msg>`, dove `<msg>` è un'espressione
   qualunque, stampata. L'errore è sulla riga del `pre`.
 - Più `pre` si controllano nell'ordine del testo.
-- **Posizione:** `pre` e `post` stanno solo **in testa** al corpo, prima di ogni altra istruzione e in
-  qualunque ordine fra loro; righe vuote e commenti sono ammessi. Altrove è un errore di
-  compilazione:
+- **Posizione:** `pre` sta solo **in testa** al corpo, prima di ogni altra istruzione e in qualunque
+  ordine con i `post`; righe vuote e commenti sono ammessi. Altrove è un errore di compilazione:
 
   ```
   proc q()
@@ -93,6 +93,20 @@ end
   `return` e `break` non esistono, per scelta. Quindi un `post` si controlla sempre, una volta sola,
   nell'unico punto di uscita. Un'uscita per eccezione salta i `post`: la funzione non ha garantito
   niente.
+- **In testa o in fondo.** Un `post` si può scrivere anche **alla fine** del corpo, subito prima
+  dell'`end`: dopo un `post` in fondo possono venire solo altri `post`. Il significato è lo stesso. Un
+  `post` altrove (in un `if`, in un ciclo, al livello del modulo, o seguito da altre istruzioni) è
+  l'errore di compilazione `'post' must be at the start or at the end of a func, proc, method or begin
+  block`.
+
+  ```
+  func int h(int x)
+    pre x > 0
+    result := x
+    post result > 0
+  end
+  ```
+
 - Messaggi: `post failed` o `post: <msg>`, sulla riga del `post`.
 
 ### 3.1 `result`
@@ -151,6 +165,34 @@ end
   Per confrontare la lunghezza, o un altro valore, si deve salvare quel valore. Un `old` che fotografi
   il contenuto è previsto ma non c'è ancora.
 
+### 3.3 La freccia: `A >> B`
+
+In fondo alla riga della firma di una func, proc o metodo (dopo i parametri e i modificatori come
+`local` e `pure`), o della riga di un `begin`, `A >> B` vale come `pre A` più `post B`. `A >>` è solo il
+`pre`, `>> B` solo il `post`:
+
+```
+func int assoluto(int x) >> result >= 0
+  result := x
+end
+? assoluto(-1)          -- errore: 1: post: result >= 0
+
+class File
+  ...
+  proc Chiudi() Aperto >> Chiuso
+  func bool Apri(str nome) >> iif(result, Aperto, Chiuso)
+end
+```
+
+- Serve soprattutto per le **transizioni di stato** (`docs/classi in cpl2.md`, sezione 9), ma `A` e
+  `B` sono espressioni qualunque.
+- Il messaggio d'errore è il **testo della condizione**: `pre: n >= 0`, `post: result >= 0`. Una
+  condizione scritta su più righe dà `pre failed` / `post failed`.
+- `A` si controlla prima dei `pre` del corpo, `B` prima dei `post`. `old` in `A` è un errore, come in
+  ogni `pre`.
+- `>>` non è un operatore: `1 >> 2` è un errore di sintassi. Dopo `begin` una stringa è sempre
+  l'etichetta, quindi un `A` che comincia con una stringa va fra parentesi.
+
 ---
 
 ## 4. `assert` e `assume`
@@ -182,8 +224,41 @@ assume k < 1000
 - **Righe.** Gli errori sono sulla riga del contratto, non su quella della chiamata. Per un `pre`
   fallito la chiamata responsabile non è indicata, perché non ci sono stack trace; `verify` invece
   segnala `pre of f` proprio sulla riga della chiamata.
-- **Effetti collaterali.** Una condizione dovrebbe solo leggere. Un contratto che chiama una funzione
-  con effetti cambia il comportamento del programma.
+- **Solo funzioni pure.** Le condizioni (e i messaggi) di `pre`, `post`, `assert` e `assume` possono
+  chiamare solo funzioni **pure** (sezione 5.1): una chiamata a una funzione che non lo è è l'errore a
+  runtime `f is not pure`, sulla riga del contratto. Così un contratto non cambia il comportamento del
+  programma. I built-in sono puri, tranne `typecheck` e le funzioni dei moduli `time` e `file`.
+
+### 5.1 Funzioni pure: `pure`
+
+`pure` dopo i parametri (dove va `local`; si possono scrivere tutti e due, in qualunque ordine)
+dichiara una func, una proc o un metodo **puro**:
+
+```
+const int K := 2
+var int c := 0
+func int doppio(int x) pure
+  result := x * K            -- una costante del modulo si legge
+end
+func int sbagliata(int x) pure
+  result := x + c            -- 'c' is a module variable: a pure func cannot read it
+end
+```
+
+Nel corpo di una funzione pura il compilatore controlla:
+
+| cosa | errore di compilazione |
+|---|---|
+| leggere una variabile del modulo | `'x' is a module variable: a pure func cannot read it` |
+| assegnare un nome che non è locale (anche `this.x :=`) | `'x' cannot be assigned in a pure func` |
+| un parametro per riferimento | `a pure func cannot have reference parameters` |
+| passare `@v` | `'@v' cannot be passed in a pure func` |
+| `?`, `thismodule` | errore di compilazione |
+
+Un nome preso con `from` (una copia, costante solo se lo era nel suo modulo) o non ancora dichiarato
+dal modulo si controlla a runtime, alla lettura, con lo stesso messaggio. Le chiamate nel corpo devono
+andare a funzioni pure: è il controllo a runtime `f is not pure`. In un
+metodo puro `this` si legge ma non si scrive. Un metodo puro si ridefinisce solo con un metodo puro.
 
 ---
 
@@ -204,8 +279,9 @@ end
 
 - L'**etichetta** fra virgolette è facoltativa e serve solo a dare un nome al blocco.
 - Si può usare dove si può scrivere un'istruzione: modulo, corpi, cicli, blocchi annidati.
-- `pre` e `post` vanno in testa al blocco. I `post` si controllano alla fine del blocco e vedono i
-  valori finali delle sue variabili.
+- `pre` va in testa al blocco, `post` in testa o in fondo; anche la freccia (`begin "prelievo" saldo
+  >= 30 >> saldo >= 0`). I `post` si controllano alla fine del blocco e vedono i valori finali delle
+  sue variabili.
 - `old.x` è il valore all'ingresso **nel blocco**. In un ciclo si salva di nuovo a ogni giro.
 - Il blocco è un blocco di visibilità: le sue `var` non esistono dopo l'`end`.
 - Per `verify` il `pre` di un blocco è un obbligo, verificato dove si entra nel blocco.
@@ -297,9 +373,15 @@ end
 Un metodo che ne ridefinisce un altro **non eredita** i contratti della base: ha solo i suoi. Anche
 l'eredità dei contratti delle interfacce non c'è ancora.
 
+Un metodo scritto dentro uno **stato** della classe (`with` nel corpo, `docs/classi in cpl2.md`,
+sezione 9) ha un `pre` implicito: l'istanza deve essere nello stato, altrimenti `m: the instance is
+not in state m.C.Nome`. Si controlla prima dei `pre` scritti.
+
 ---
 
 ## 9. `verify`: dimostrare i contratti
+
+Qui c'è un riassunto; il manuale completo è `docs/verify in cpl2.md`.
 
 ```sh
 ./compiler prog.cpl
@@ -322,7 +404,9 @@ se esiste un input che lo viola.
 | `overflow` | `+ - *`, meno unario, `/`, `div`, il passo del `for` |
 | `division by zero` | `/ div mod` |
 | `operand` | un operando che renderebbe l'operazione un errore: `nil` o un bool in un'aritmetica, una condizione non bool, un confronto fra tipi incompatibili |
-| `type of x` | una scrittura in una variabile dichiarata `int`, `int!`, `bool`, `bool!` |
+| `type of x` | una scrittura (`var`, assegnazione, `result :=`, argomento di una chiamata risolta) in una variabile dichiarata `int`, `bool`, `str`, `float`, `date`, `datetime`, `clocktime`, una classe del modulo, `array[...]`, `dict[...]`, `tuple[...]`, con o senza `!`, o un'istanziazione di una classe generica del modulo |
+| `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (a runtime `x name not found`) |
+| `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere |
 
 Come ipotesi `verify` usa:
 - i `pre` della funzione in cui si trova;
@@ -374,7 +458,7 @@ v1:4: overflow refuted
 v1:13: overflow refuted
   counterexample: a = 1, b = 9223372036854775807
 v1:21: pre of dimezza refuted
-verify: 5 proved, 3 refuted, 0 not proved
+verify: 4 proved, 3 refuted, 0 not proved
 ```
 
 Tre errori veri, nessuno visibile a occhio:
@@ -398,21 +482,38 @@ l'interprete: deve fallire con il messaggio dell'obbligo.
 
 ### 9.5 Limiti attuali
 
-`verify` modella solo interi e booleani. Stringhe, float, date, contenitori e oggetti sono valori
-sconosciuti. I cicli, i quantificatori, le chiamate fra moduli, `inherited` e gli argomenti per nome o
-spread rendono il percorso **approssimato**: lì ci si può aspettare `not proved`, mai un `proved` o un
-`refuted` sbagliato. Le chiamate risolte (funzioni del modulo chiamate per nome, con argomenti
-posizionali) usano `pre` e `post` del chiamato fino a profondità 3.
+`verify` modella i **valori** solo per interi e booleani. Di stringhe, float, date, contenitori e
+oggetti conosce il genere o la classe (così può controllare `type of x`), non il valore. I cicli e i
+quantificatori rendono il percorso **approssimato**; le chiamate non risolte (fra moduli, metodi,
+`inherited`, argomenti per nome o spread) rendono sconosciuto il risultato e le variabili che possono
+cambiare. Lì ci si può aspettare `not proved`, mai un `proved` o un `refuted` sbagliato.
+
+Le chiamate **risolte** usano `pre` e `post` del chiamato fino a profondità 3: le funzioni del modulo
+chiamate per nome con argomenti posizionali (senza parametri `@` o variadici), e le istanziazioni
+esplicite (`f[int](x)`) di una func generica del modulo senza vincoli. Una func del modulo che non
+lascia mai `result` a `nil` lo dice a chi la chiama (il risultato non è `nil`).
+
+Un errore certo (`assert 1 = 2`, `nil` in un `int!`) non ferma la verifica: il codice dopo si verifica
+come se l'errore fosse corretto, quindi un obbligo successivo può essere `refuted` anche se
+l'esecuzione si fermerebbe prima.
 
 ---
 
 ## 10. Cosa non c'è ancora
 
-- `invariant` di classe e di ciclo: si compila come commento.
-- Le leggi delle funzioni astratte; i contratti delle interfacce e la loro eredità.
+- `invariant` di classe e di ciclo: si compila come commento, e a runtime dà `pcode not implemented`.
+- Le leggi delle funzioni astratte; i contratti delle interfacce e la loro eredità; l'eredità dei
+  contratti nelle ridefinizioni.
 - Livelli per spegnere i controlli a runtime (`--contracts`), e la rimozione dal `.pcd` dei controlli
-  dimostrati da `verify`.
+  dimostrati da `verify` (il formato `CALL <n> V` esiste, ma `verify` non riscrive ancora niente).
 - `old` che fotografa il contenuto di un contenitore, e `old(espressione)`.
-- Contratti limitati a funzioni pure.
-- I quantificatori come formule per il risolutore (servono gli array nel modello di `verify`).
+- **Purezza:** la mutazione degli oggetti in una funzione pura (`a[i] :=`, `o.x :=` su un altro
+  oggetto, `Append` su un parametro) e le chiamate implicite in un contratto (accessori, `Slice`,
+  predicati `with`, stati) non sono controllate; `pure` non si scrive nelle firme; `reads`/`modifies`
+  e l'inferenza degli effetti.
+- **Freccia:** `->` come sinonimo di `implies`.
+- I quantificatori come formule per il risolutore (servono gli array nel modello di `verify`) e sul
+  dominio di un tipo (`all punto z : ...`).
 - I predicati di libreria con significato noto al risolutore: `Sorted`, `Permutation`, `Count`...
+- `verify`: gli invarianti, i predicati `with`, i valori di stringhe e contenitori, le chiamate fra
+  moduli e per nome o spread, gli obblighi degli stati (`state of f`).

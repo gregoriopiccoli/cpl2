@@ -3,7 +3,9 @@
 ## Purpose
 
 Definisce come un built-in riceve e valida i propri argomenti, come restituisce il risultato, e
-quali built-in di ricerca sulle stringhe l'interprete fornisce.
+quali built-in sempre presenti l'interprete fornisce: la ricerca sulle stringhe (`At`, `RAt`),
+i codici dei caratteri (`Asc`, `Chr`), la costruzione di date e ore (`MakeDate`, `MakeDateTime`,
+`MakeClockTime`) e `typecheck`.
 
 ## Requirements
 

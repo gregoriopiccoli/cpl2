@@ -32,7 +32,7 @@ end
 prova(aritmetica.ass, -9223372036854775808)
 prova(aritmetica.dividi, -9223372036854775808, 0)
 prova(aritmetica.dividi, -9223372036854775808, -1)
-prova(aritmetica.quadrato, -9223372036854775808)
+prova(aritmetica.quadrato, -9223372036854775807)
 -- operandi
 prova(operandi.inc, nil)
 prova(operandi.inc, 9223372036854775807)
@@ -46,7 +46,7 @@ prova(tipi.risultato, nil)
 prova(chiamate.preViolato)
 -- contratti
 prova(contratti.f, -9223372036854775808)
-prova(contratti.scambia, -940718397555998724)
+prova(contratti.scambia, -9187351898489880594)
 -- blocchi begin
 prova(blocchi.ff, nil)
 prova(blocchi.g, 1)

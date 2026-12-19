@@ -41,7 +41,7 @@ non eseguire alcun ramo e proseguire dopo l'`end`, senza errori.
 
 ### Requirement: Appartenenza con le regole di is
 Un valore SHALL appartenere al tipo di un `case` esattamente quando `(valore is tipo)` vale `true`:
-`nil` solo ad `any`, contenitori aperti controllati elemento per elemento, contenitori marcati per il
+`nil` solo ad `any` (e a un tipo `with`, che segue il suo tipo base, con base `any` e predicato vero), contenitori aperti controllati elemento per elemento, contenitori marcati per il
 loro tipo, istanze anche delle classi derivate e conformi, valori di un'enum alla sua enum, predicato
 dei tipi `with` sempre eseguito (anche senza `--typecheck`).
 
@@ -72,7 +72,9 @@ dei tipi.
 ### Requirement: Un case che non è un tipo
 Se l'espressione di un `case`, quando viene provata, non è un tipo, `switch type` SHALL fallire con
 l'errore a runtime `switch type: <valore> is not a type` sulla riga del `case`. I `case` non provati
-(perché un `case` precedente ha già corrisposto) non si valutano.
+(perché un `case` precedente ha già corrisposto) non si valutano. Una classe o func generica scritta
+senza argomenti di tipo SHALL fallire invece con `<genere> <modulo>.<nome> is generic: give its type
+arguments`.
 
 #### Scenario: un nome che vale un intero
 - **WHEN** con `var int t := 3` e `v` uguale a `"a"` viene eseguito `switch type v`, `case int`, `? 1`, `case t`, `? 2`, `end`
@@ -81,6 +83,10 @@ l'errore a runtime `switch type: <valore> is not a type` sulla riga del `case`. 
 #### Scenario: case non provato
 - **WHEN** con `var int t := 3` e `v` uguale a `5` viene eseguito lo stesso `switch type`
 - **THEN** viene stampato `1` senza errori
+
+#### Scenario: una classe generica senza argomenti
+- **WHEN** è dichiarata `class [T] mia` e con `v` uguale a `"a"` viene eseguito `switch type v`, `case int`, `? 1`, `case mia`, `? 2`, `end`
+- **THEN** l'esecuzione fallisce con `class <modulo>.mia is generic: give its type arguments`
 
 ### Requirement: Sintassi separata da switch
 In uno `switch type` i `case` SHALL accettare solo espressioni di tipo e `nil`; nello `switch` per valore

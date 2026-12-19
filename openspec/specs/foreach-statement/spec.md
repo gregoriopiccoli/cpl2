@@ -264,9 +264,12 @@ profondità che aveva prima.
 Un sorgente che contiene un `for each` in una delle quattro forme SHALL compilare senza errori e il
 suo p-code SHALL essere eseguito senza l'errore `pcode not implemented`.
 
-#### Scenario: Esempi di q.cpl
+#### Scenario: Cinque for each
 
-- **WHEN** vengono compilati ed eseguiti i cinque `for each` di `q.cpl`
+- **WHEN** viene compilato ed eseguito un programma che, con `a:=[1,2,3]` e
+  `d:={"alfa":100,"beta":200}`, esegue `for each i,k in a` stampando `'a[',k,']=',i`,
+  `for each i in d` stampando `i`, `for each i,s in d` stampando `'d["',s,'"]=',i`,
+  `for each v in |1,2,"t"|` stampando `v` e `for each i in [1,2,3] with i>1` stampando `i`
 - **THEN** il compilatore esce con codice 0 e l'esecuzione stampa `a[0]=1`..`a[2]=3`, poi `100`
   e `200` in un ordine qualsiasi, poi `d["alfa"]=100` e `d["beta"]=200` in un ordine qualsiasi,
   poi `1`, `2`, `t`, `2`, `3`

@@ -18,8 +18,10 @@ The type checks SHALL be disabled by default and SHALL be enabled only by the
 interpreter's `--typecheck`/`-c` option (see `interpreter-cli`). When the option is
 absent, an assignment whose value is incompatible with the variable's declared type
 MUST NOT fail, MUST NOT produce any type error message, and MUST assign the value as
-if the variable had no declared type. When the option is present, the checks behave as
-specified by the other requirements of this specification.
+if the variable had no declared type, with two exceptions that do not depend on the option: an
+`int` assigned to a float-typed name is still promoted (see below), and an open array/dict
+assigned to a typed slot is still marked (see `typed-containers`). When the option is present,
+the checks behave as specified by the other requirements of this specification.
 
 #### Scenario: Incompatible assignment without the option
 - **WHEN** the interpreter runs the program without `--typecheck`/`-c` and the program assigns a `str` value to a variable of type `int`
@@ -28,6 +30,10 @@ specified by the other requirements of this specification.
 #### Scenario: Incompatible assignment with the option
 - **WHEN** the interpreter runs the program with `--typecheck`/`-c` and the program assigns a `str` value to a variable of type `int`
 - **THEN** the type error message is printed and the program stops, as the checks behaved before this change
+
+#### Scenario: Promotion and marking without the option
+- **WHEN** the interpreter runs without `--typecheck`/`-c` the program `var array[int] a := ["x"]`, `? a`, `? (a is array[int])`, `var float g := 1`, `? g`
+- **THEN** the output is `[x]`, `true` and `1.0`: the array is marked and the int promoted, but nothing is rejected
 
 #### Scenario: Compatible assignments are unaffected by the switch
 - **WHEN** a program only assigns compatible values, with and without `--typecheck`/`-c`
@@ -103,7 +109,7 @@ essere rifiutato con il messaggio d'errore degli altri tipi, che nomina il valor
 
 #### Scenario: Assegnazione accettata
 
-- **WHEN** con `--typecheck` viene eseguito `var date d := #20261011` seguito da `d := #20261012` e `? d`
+- **WHEN** con `--typecheck` viene eseguito `var date d := #20261011#` seguito da `d := #20261012#` e `? d`
 - **THEN** l'assegnazione riesce e l'output e' `2026-10-12`
 
 #### Scenario: Assegnazione rifiutata
@@ -123,12 +129,12 @@ essere rifiutato con il messaggio d'errore degli altri tipi, che nomina il valor
 
 #### Scenario: Tipo not date e nil
 
-- **WHEN** con `--typecheck` viene eseguito `var date not nd := #20261011` seguito da `nd := nil`
+- **WHEN** con `--typecheck` viene eseguito `var date not nd := #20261011#` seguito da `nd := nil`
 - **THEN** l'assegnazione di `nil` fallisce come per ogni altro tipo `T!`
 
 #### Scenario: Unione con date
 
-- **WHEN** con `--typecheck` viene eseguito `var date|int u := 1` seguito da `u := #20261011` e `? u`
+- **WHEN** con `--typecheck` viene eseguito `var date|int u := 1` seguito da `u := #20261011#` e `? u`
 - **THEN** entrambe le assegnazioni riescono e l'output e' `2026-10-11`
 
 ### Requirement: Assignment to a function result must be type-compatible

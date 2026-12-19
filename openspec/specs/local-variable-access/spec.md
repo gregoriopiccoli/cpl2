@@ -55,13 +55,19 @@ modulo, SHALL compilarsi in `STORE_LOCAL <nome> <pos>` alle stesse condizioni di
 
 ### Requirement: Le posizioni contano tutte le dichiarazioni del corpo
 Le posizioni SHALL contare, nell'ordine del testo, ogni nome che il corpo aggiunge al proprio
-frame: oggi i parametri e i `var` (con o senza inizializzazione, anche piu' nomi nello stesso
-`var`). Un nome gia' dichiarato nel corpo NON SHALL ricevere una seconda posizione. Ogni corpo
+frame: i parametri, i `var` (con o senza inizializzazione, anche piu' nomi nello stesso
+`var`) e i nomi nascosti che il compilatore dichiara nel corpo (variabili di blocco e della testa
+dei cicli `x.<n>`, variabile del `catch`, salvataggi `old.x`). Un nome gia' dichiarato nel corpo
+NON SHALL ricevere una seconda posizione. Ogni corpo
 di func, proc o metodo ha le proprie posizioni, a partire da 0.
 
 #### Scenario: piu' nomi nello stesso var
 - **WHEN** `proc p(int a)` contiene `var int c := 1, x := c` e poi `var int k := 2`
 - **THEN** `c`, `x` e `k` hanno posizioni 1, 2 e 3, e l'inizializzatore di `x` legge `LOAD_LOCAL c 1`
+
+#### Scenario: variabile di blocco
+- **WHEN** `proc p(int a)` contiene `var int c := 1`, poi un `if true` con `var int d := 2` e `? d`, poi `var int e := 3` e `? e`
+- **THEN** le letture sono `LOAD_LOCAL d.1 2` e `LOAD_LOCAL e 3`: il nome nascosto della variabile di blocco ha la sua posizione
 
 #### Scenario: metodi della stessa classe
 - **WHEN** una classe ha `proc set(int v)` con `var int z` e `func int get()` con `var int w`
@@ -149,8 +155,12 @@ frame e' di un metodo o quando la posizione non corrisponde.
 - **THEN** stampa `10946`
 
 #### Scenario: nome reso locale piu' avanti nel corpo
-- **WHEN** il modulo dichiara `var int x := 7` e una proc esegue in un ciclo `? x` seguito da `var int x := 1` dentro un ramo eseguito solo al secondo giro
-- **THEN** le letture stampano quello che stampano con `LOAD x`: `7` finche' il `var` non e' eseguito, poi il valore locale
+- **WHEN** il modulo dichiara `var int x := 7` e una proc esegue `? x`, poi `var int x := 1`, poi `? x`
+- **THEN** la prima lettura e' `LOAD_MODULE x 0` e stampa `7`, la seconda e' `LOAD_LOCAL` e stampa `1`, come con `LOAD x`
+
+#### Scenario: nome dichiarato in un blocco
+- **WHEN** il modulo dichiara `var int x := 7` e una proc esegue in un ciclo di tre giri `? x` seguito da un ramo, eseguito solo al secondo giro, con `var int x := 1` e `? x`
+- **THEN** la `x` del ramo e' una variabile di blocco (`x.1`), le letture fuori dal ramo restano quelle del modulo: stampa `7`, `7`, `1`, `7`
 
 #### Scenario: assegnamento con promozione
 - **WHEN** il modulo dichiara `var float f := 0.5` e una proc assegna `f := 2`

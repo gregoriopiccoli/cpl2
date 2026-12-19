@@ -26,7 +26,7 @@ Nei messaggi `m` sta per il nome del modulo.
 - **Operatori.** Controllano **sempre** i tipi dei loro operandi: `1 + "a"` è un errore con o senza
   `-c`.
 - **`verify`.** Usa i tipi dichiarati per dimostrare che certi errori non possono capitare (vedi
-  `docs/contratti in cpl2.md`).
+  `docs/verify in cpl2.md`).
 
 ```
 var int x := "a"
@@ -257,8 +257,8 @@ Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri 
 Il manuale completo dei generici è `docs/generici in cpl2.md`.
 
 Una `func` o una `proc` del modulo può avere **parametri di tipo**, scritti fra `[` e `]` dopo
-`func`/`proc`. Da sola è un **template**; con gli argomenti di tipo, sempre scritti, diventa una
-funzione vera:
+`func`/`proc`. Da sola è un **template**; con gli argomenti di tipo, scritti o inferiti dai valori
+(più sotto), diventa una funzione vera:
 
 ```
 func [T] T primo(array[T] a)
@@ -340,8 +340,13 @@ inferisce: `pila()` resta un errore.
   `docs/classi in cpl2.md`.
 - **Classi generiche.** `class [T] pila` è un template; `pila[int]` è una classe vera, usabile come
   ogni altra: `var pila[int] p`, `array[pila[str]]`, `(p is pila[int])`. Istanziazioni con argomenti
-  uguali sono la stessa classe; `pila[int]` non sta in `pila[any]`. Vedi `docs/classi in cpl2.md`,
-  sezione 7.
+  uguali sono la stessa classe; `pila[int]` non sta in `pila[any]`. Fra i parametri possono esserci
+  anche **valori** (`class [T, int dim] vector`): `vector[int, 3]` e `vector[int, 4]` sono classi
+  diverse. Vedi `docs/generici in cpl2.md`.
+- **Stati.** Lo stato con nome di una classe (`with saldo > 0 Positivo` nel corpo) è un tipo:
+  `Conto.Positivo` contiene le istanze di `Conto` (o di una derivata) che in quel momento sono nello
+  stato. Si usa con `is`, `switch type`, nei parametri con `-c` e come vincolo di un generico. Vedi
+  `docs/classi in cpl2.md`, sezione 9.
 - **Enum.** `enum colore rosso, verde` crea un tipo con i suoi valori, `colore.rosso`. Un valore di
   enum appartiene solo alla sua enum. Si confronta solo con `=`/`<>` (per identità); `<` e gli altri
   confronti sono un errore.
@@ -521,9 +526,17 @@ dei generici) vale `S <= T` ("ogni valore di `S` sta in `T`"):
 
 - **Inferenza:** non c'è per il costruttore delle classi generiche, né dal tipo atteso del
   risultato (`var int x := crea()`).
-- **Restringimento nei rami:** in `switch type` (`case int i`) non c'è.
-- **Tipi distinti:** solo alias trasparenti, e alias con parametri.
+- **Restringimento nei rami:** in `switch type` (`case int i`) non c'è, e nemmeno dopo `if (x is
+  int)` o `if c.Stato`.
+- **Tipi distinti** (nominali, `type ... new`) e **alias con parametri** non ci sono: un alias è
+  sempre trasparente, e si dichiara solo al livello del modulo.
+- **Varianza** delle classi generiche: `pila[int]` non sta in `pila[any]`.
 - **`switch type`:** mancano i controlli di completezza e dei `case` irraggiungibili.
-- **Aritmetica con le date:** non c'è.
-- **Firme:** `...`, `*` e `@` non si possono scrivere in una firma.
-- **`verify`:** modella solo `int` e `bool`; gli altri tipi sono valori sconosciuti.
+- **Aritmetica con le date:** non c'è (solo i metodi `Add...`/`...To`); manca anche la lettura da
+  stringa (`ParseDate`) e `time.Now()`.
+- **Firme:** `...`, `*`, `@` e `pure` non si possono scrivere in una firma, e non c'è il sottotipo fra
+  funzioni variadiche.
+- **Tipi `with`:** nessuna guardia sulla ricorsione; il predicato non vede le variabili locali di chi
+  lo usa.
+- **`verify`:** conosce i valori solo di `int` e `bool`; degli altri tipi controlla il genere o la
+  classe (`type of x`), ma non i valori, e i tipi `with` e le unioni restano sconosciuti.

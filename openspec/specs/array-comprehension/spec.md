@@ -153,15 +153,16 @@ parentesi quadre.
 - **WHEN** viene eseguito `? [x*2` seguito su una nuova riga da `for each x in [1,2]]`
 - **THEN** viene stampato `[2,4]`
 
-### Requirement: Esempi di q.cpl
+### Requirement: Esempi compilabili ed eseguibili
 
-Le tre comprehension in fondo a `q.cpl` SHALL compilarsi ed eseguirsi.
+Un programma che contiene array comprehension SHALL compilarsi ed eseguirsi.
 
-#### Scenario: Fine di q.cpl
+#### Scenario: Due comprehension
 
-- **WHEN** viene eseguito `./compiler q.cpl && ./interpreter q`
+- **WHEN** viene compilato ed eseguito un programma che dichiara `var int x`, stampa
+  `array comprehension` e poi `[x for each x in [1,2,3]]` e `[x*2 for each x in [1,2,3] with x>1]`
 - **THEN** il programma termina con exit 0 e, dopo `array comprehension`, stampa `[1,2,3]` e
-  `[4,6]` (la seconda è `[x*2 for each x in [1,2,3] with x>1]`)
+  `[4,6]`
 
 ### Requirement: Nessun COMMENT per le array comprehension
 

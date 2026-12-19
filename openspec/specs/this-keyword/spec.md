@@ -3,8 +3,8 @@
 ## Purpose
 
 Definisce la parola chiave `this`: l'istanza su cui lavora un metodo, oppure il modulo quando
-il codice e' fuori dalle classi, e le sue eccezioni (corpo di classe, predicati dei tipi
-dipendenti).
+il codice e' fuori dalle classi, l'istanza in costruzione negli inizializzatori degli attributi,
+e l'eccezione dei predicati dei tipi dipendenti.
 
 ## Requirements
 
@@ -81,14 +81,14 @@ scrittura e chiamata).
 - **WHEN** una proc del modulo esegue `this.g := 4` e poi il programma stampa `thismodule.g`
 - **THEN** stampa `4`
 
-### Requirement: this nel corpo di una classe e' un errore di compilazione
-Nel corpo di una classe, fuori da un metodo (inizializzatori dei campi, comandi del corpo),
-`this` SHALL essere rifiutato dal compilatore con un messaggio su stderr che indica riga e colonna
-di `this`, e SHALL contare come errore nel codice d'uscita.
+### Requirement: negli inizializzatori degli attributi this vale l'istanza
+L'inizializzatore di un attributo (`var`/`const` nel corpo di una classe, fuori dai metodi) e'
+compilato come il corpo di un metodo: `this` SHALL valere l'istanza in costruzione, con gli
+attributi gia' inizializzati prima nel testo.
 
 #### Scenario: inizializzatore di un campo
-- **WHEN** si compila `class C` con `var any me := this`
-- **THEN** il compilatore scrive su stderr `<sorgente>:<riga>:<colonna>: this outside a method in a class body` ed esce con un codice diverso da 0
+- **WHEN** si esegue `class C` con `var int x := 1`, `var int y := this.x + 1` e `var any me := this`, poi `var C c := C()`, `? c.y, " ", c.me.y`, `c.me.x := 5` e `? c.x`
+- **THEN** il programma compila senza errori e stampa `2 2` e poi `5`
 
 ### Requirement: nei predicati with dei tipi this resta il valore controllato
 Dentro il predicato `with` di un tipo (`type T with ...`, `var T with ... nome`), `this` SHALL

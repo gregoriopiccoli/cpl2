@@ -103,7 +103,7 @@ sono più dei parametri, salvo che la proc/func/metodo abbia un variadico posizi
 
 #### Scenario: troppi valori posizionali
 - **WHEN** il programma chiama `p(1, 2, 3, b:=4)`
-- **THEN** l'esecuzione fallisce con l'errore `too many parameters` delle chiamate senza nomi
+- **THEN** l'esecuzione fallisce con `too many parameters calling p`, lo stesso errore della chiamata senza nomi `p(1, 2, 3)`
 
 #### Scenario: valori posizionali raccolti dal variadico posizionale
 - **WHEN** il programma dichiara `proc r(int a, int x ...)` e chiama `r(1, 2, 3, k:=4)`

@@ -25,6 +25,6 @@ nil a=1 b=2
 48: parameter 'c' not found calling p
 54: parameter 'a' passed twice calling p
 60: parameter 'a' passed twice calling p
-66: too many parameters calling ... 
+66: too many parameters calling p
 72: named parameters are allowed only calling proc, func or methods
 78: parameter 'x' not found calling typecheck

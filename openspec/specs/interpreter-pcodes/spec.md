@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Descrive come l'interprete esegue i singoli p-code implementati: effetti sullo stack di esecuzione, oggetti prodotti e comportamento osservabile. In questo change copre i p-code `PROC_TYPE` e `FUNC_TYPE`; accoglierà gli altri p-code man mano che vengono implementati.
+Descrive come l'interprete esegue i singoli p-code implementati: effetti sullo stack di esecuzione, oggetti prodotti e comportamento osservabile. Copre i p-code dei tipi (`PROC_TYPE`, `FUNC_TYPE`, `BOOL_TYPE`, `OR_TYPE`, `DATE_TYPE`, `FLOAT_TYPE`, `WITH_TYPE`), delle costanti, di tuple, `import`, `switch`, `for`, `for each`, comprehension, `is` e dell'aritmetica; altri p-code hanno la propria specifica.
 
 ## Requirements
 
@@ -41,7 +41,7 @@ L'oggetto tipo prodotto da `PROC_TYPE` SHALL avere una rappresentazione testuale
 
 ### Requirement: Sicurezza GC del tipo proc
 
-L'oggetto tipo prodotto da `PROC_TYPE` SHALL rendere raggiungibili per il garbage collector tutti i tipi dei parametri che lo compongono, sia durante la marcatura sia durante l'espansione delle generazioni.
+L'oggetto tipo prodotto da `PROC_TYPE` SHALL rendere raggiungibili per il garbage collector tutti i tipi dei parametri che lo compongono durante la marcatura.
 
 #### Scenario: Marcatura dei tipi dei parametri
 
@@ -92,7 +92,7 @@ L'oggetto tipo prodotto da `FUNC_TYPE` SHALL avere una rappresentazione testuale
 
 ### Requirement: Sicurezza GC del tipo func
 
-L'oggetto tipo prodotto da `FUNC_TYPE` SHALL rendere raggiungibili per il garbage collector sia il tipo di ritorno sia tutti i tipi dei parametri, sia durante la marcatura sia durante l'espansione delle generazioni.
+L'oggetto tipo prodotto da `FUNC_TYPE` SHALL rendere raggiungibili per il garbage collector sia il tipo di ritorno sia tutti i tipi dei parametri durante la marcatura.
 
 #### Scenario: Marcatura di ritorno e parametri
 
@@ -184,7 +184,7 @@ L'oggetto tipo prodotto da `OR_TYPE` SHALL avere una rappresentazione testuale c
 
 ### Requirement: Sicurezza GC del tipo or
 
-L'oggetto tipo prodotto da `OR_TYPE` SHALL rendere raggiungibili per il garbage collector tutti i tipi delle alternative che lo compongono, sia durante la marcatura sia durante l'espansione delle generazioni.
+L'oggetto tipo prodotto da `OR_TYPE` SHALL rendere raggiungibili per il garbage collector tutti i tipi delle alternative che lo compongono durante la marcatura.
 
 #### Scenario: Marcatura delle alternative
 
@@ -235,17 +235,12 @@ L'oggetto valore tuple SHALL avere una rappresentazione testuale nel formato `|v
 
 ### Requirement: Sicurezza GC del valore tuple
 
-L'oggetto valore tuple SHALL rendere raggiungibili per il garbage collector tutti gli elementi che lo compongono, sia durante la marcatura sia durante l'espansione delle generazioni.
+L'oggetto valore tuple SHALL rendere raggiungibili per il garbage collector tutti gli elementi che lo compongono durante la marcatura.
 
 #### Scenario: Marcatura degli elementi
 
 - **WHEN** il garbage collector marca un valore tuple raggiungibile
 - **THEN** anche tutti i suoi elementi risultano marcati o già raggiungibili
-
-#### Scenario: Espansione delle generazioni
-
-- **WHEN** un valore tuple raggiungibile viene espanso a una nuova generazione
-- **THEN** anche i suoi elementi vengono espansi a quella generazione se non lo erano già
 
 ### Requirement: Esecuzione del p-code STORESLICE
 
@@ -396,52 +391,58 @@ allo stack con una sola stringa ottenuta concatenando la precedente, un punto e 
 - **WHEN** viene eseguito `IMPORTIDX` quando lo stack ha già la stringa del componente precedente
 - **THEN** la profondità dello stack resta invariata e la cima è la stringa concatenata
 
-### Requirement: Stampa e rimozione delle stringhe da parte di IMPORT
+### Requirement: IMPORT carica i moduli e rimuove le stringhe
 
 L'interprete SHALL eseguire `IMPORT` usando l'intero N del suo operando come numero di nomi
-da consumare: SHALL stampare sullo standard output il valore delle N stringhe in cima allo stack, una
-per riga e nell'ordine in cui compaiono sullo stack (dal basso verso la cima), quindi SHALL rimuoverle
-lasciando intatto ciò che sta sotto di esse. SHALL verificare che le N posizioni in cima contengano
-davvero stringhe e, in caso contrario, SHALL sollevare `domain_error` senza stampare nulla.
+da consumare: SHALL caricare (o prendere dalla cache) ed eseguire, in ordine dal basso verso la
+cima, il modulo nominato da ciascuna delle N stringhe in cima allo stack, quindi SHALL rimuoverle
+lasciando intatto ciò che sta sotto di esse, senza stampare nulla. Per ogni modulo SHALL aggiungere
+al contesto corrente un simbolo con il nome dell'ultimo componente (`c` per `a.b.c`) il cui valore è
+il contesto del modulo. SHALL verificare che le N posizioni in cima contengano davvero stringhe e,
+in caso contrario, SHALL sollevare un errore a runtime senza caricare nulla.
 
 #### Scenario: Un solo modulo
 
-- **WHEN** viene eseguito `IMPORT 1` quando in cima allo stack c'è una sola stringa `a`
-- **THEN** viene stampato `a` e la stringa viene rimossa
+- **WHEN** il programma esegue `import a`, dove il modulo `a` dichiara `var int x := 1`, e poi `? a.x`
+- **THEN** l'output è `1` e il nome `a` non viene stampato dall'`import`
 
 #### Scenario: Più moduli
 
-- **WHEN** viene eseguito `IMPORT 2` quando in cima allo stack ci sono due stringhe consecutive,
-  `a.b` sotto `c.d`
-- **THEN** vengono stampati `a.b` e poi `c.d`, ed entrambe le stringhe vengono rimosse
-
-#### Scenario: Operando minore delle stringhe presenti
-
-- **WHEN** viene eseguito `IMPORT 1` quando in cima allo stack ci sono due stringhe consecutive,
-  `a` sotto `b`
-- **THEN** viene stampato solo `b` e viene rimossa solo quella stringa, lasciando `a` sullo stack
+- **WHEN** il programma esegue `import a, a.b.c` (`IMPORT 2` con `a` sotto `a.b.c`), dove `a/b/c`
+  dichiara `var int y := 7`, e poi `? a.x, " ", c.y`
+- **THEN** l'output è `1 7` ed entrambe le stringhe sono state rimosse dallo stack
 
 #### Scenario: Stack pulito per il comando successivo
 
-- **WHEN** due comandi `import` vengono eseguiti uno dopo l'altro, ciascuno con un solo modulo
-- **THEN** ciascun `IMPORT` stampa il rispettivo nome, perché il primo ha rimosso la propria stringa
+- **WHEN** il programma dichiara `var int z := 5`, esegue `import a` e poi `? z`
+- **THEN** l'output è `5`: lo stack torna alla profondità che aveva prima di `IMPORTID`
 
 #### Scenario: Meno stringhe dell'operando
 
-- **WHEN** viene eseguito `IMPORT 2` quando in cima allo stack c'è una sola stringa
-- **THEN** viene sollevato `domain_error` senza stampare nulla
+- **WHEN** un `.pcd` scritto a mano esegue `IMPORT 2` quando in cima allo stack c'è una sola stringa
+- **THEN** l'esecuzione fallisce con `import with too few names on the stack` senza caricare nulla
 
-### Requirement: IMPORT non include ancora i moduli
+#### Scenario: Nome che non è una stringa
 
-L'interprete SHALL limitare `IMPORT` alla stampa e alla rimozione delle stringhe: NON SHALL caricare,
-risolvere o valutare il modulo indicato, NON SHALL modificare il contesto di esecuzione e NON SHALL
-conservare il nome del modulo dopo la rimozione dallo stack.
+- **WHEN** un `.pcd` scritto a mano esegue `IMPORT 2` con l'intero `5` sotto la stringa `a`
+- **THEN** l'esecuzione fallisce con `import with a non string name`
 
-#### Scenario: Nessuna inclusione
+### Requirement: Errori di IMPORT
 
-- **WHEN** viene eseguito `IMPORTID a` seguito da `IMPORT 1`
-- **THEN** viene stampato `a`, nessun modulo viene caricato e lo stack torna alla profondità che
-  aveva prima di `IMPORTID`
+Un modulo che non si può caricare SHALL essere l'errore a runtime `import failed: <modulo>`, e un
+simbolo con un nome già presente nel contesto SHALL essere l'errore `<nome>: name already in
+context`.
+
+#### Scenario: Modulo assente
+
+- **WHEN** il programma `m` esegue alla riga 1 `import zz` e non esiste `zz.pcd`
+- **THEN** su stderr compaiono `cannot open p-code file: zz.pcd` e `m:1: import failed: zz`, e il
+  codice di uscita è 1
+
+#### Scenario: Stesso modulo importato due volte
+
+- **WHEN** il programma `m` esegue `import a` alla riga 1 e di nuovo `import a` alla riga 2
+- **THEN** l'esecuzione fallisce con `m:2: a: name already in context`
 
 ### Requirement: IMPORTID, IMPORTIDX e IMPORT non sono più p-code non implementati
 
@@ -451,13 +452,15 @@ l'errore `pcode not implemented`.
 
 #### Scenario: Programma cpl2 con import semplice
 
-- **WHEN** viene eseguito il p-code compilato da un sorgente che contiene `import a`
+- **WHEN** viene eseguito il p-code compilato da un sorgente che contiene `import a` e il modulo `a`
+  esiste
 - **THEN** il programma si esegue senza l'errore `pcode not implemented` e termina con codice 0
 
 #### Scenario: Programma cpl2 con nome puntato
 
-- **WHEN** viene eseguito il p-code compilato da un sorgente che contiene `import a.b.c`
-- **THEN** il programma si esegue senza l'errore `pcode not implemented` e stampa `a.b.c`
+- **WHEN** viene eseguito il p-code compilato da un sorgente che contiene `import a.b.c` seguito da
+  `? c.y`, con il modulo `a/b/c` che dichiara `var int y := 7`
+- **THEN** il programma si esegue senza l'errore `pcode not implemented` e stampa `7`
 
 ### Requirement: Esecuzione del p-code CASE
 
@@ -730,7 +733,7 @@ di 1, ognuna delle due SHALL essere array, dizionario o tupla, e l'iteratore SHA
 - **THEN** lo stack diventa `[..., <iteratore>]` e la profondità è diminuita di 1
 
 #### Scenario: chiave ammessa con una tupla
-- **WHEN** dopo `FOREACH_INIT 2` con lo stack `[..., (1,2), [3,4]]` viene eseguito `FOREACH_KEY k`
+- **WHEN** dopo `FOREACH_INIT 2` con lo stack `[..., |1,2|, [3,4]]` viene eseguito `FOREACH_KEY k`
 - **THEN** non viene sollevato alcun errore e `k` è registrata come chiave dell'iteratore
 
 #### Scenario: prima collezione non iterabile
@@ -813,8 +816,8 @@ finite e SHALL sollevare un errore di lunghezze diverse quando ne è finita una 
 
 ### Requirement: Sicurezza GC dell'iteratore
 
-L'iteratore SHALL rendere raggiungibile per il garbage collector la collezione che scorre, sia
-durante la marcatura sia durante l'espansione delle generazioni, finché resta sullo stack.
+L'iteratore SHALL rendere raggiungibile per il garbage collector la collezione che scorre
+durante la marcatura, finché resta sullo stack.
 L'iteratore parallelo SHALL rendere raggiungibili entrambe le collezioni.
 
 #### Scenario: Collezione temporanea durante il ciclo
@@ -891,7 +894,7 @@ precedente sostituito, e togliere chiave e valore dallo stack.
 ### Requirement: COMPR_APPEND riconosciuto da interprete e asm
 
 L'interprete SHALL riconoscere `COMPR_APPEND` nella fabbrica dei p-code (l'esecuzione non termina
-con `not impl!`) e `./asm` SHALL mostrarlo con il suo nome nel listato, con l'operando quando c'è.
+con `pcode not implemented`) e `./asm` SHALL mostrarlo con il suo nome nel listato, con l'operando quando c'è.
 
 #### Scenario: Listato di asm
 
@@ -933,7 +936,7 @@ contiene `IS` non SHALL terminare con l'errore `pcode not implemented`.
 #### Scenario: Programma con is
 
 - **WHEN** viene eseguito il `.pcd` compilato da `? (1 is int)`
-- **THEN** l'output è `true` e non compare `not impl!`
+- **THEN** l'output è `true` e non compare `pcode not implemented`
 
 ### Requirement: Esecuzione del p-code DATE_TYPE
 
@@ -964,7 +967,7 @@ valore data con quell'anno, mese e giorno. La profondita' dello stack SHALL aume
 
 #### Scenario: Costante data
 
-- **WHEN** viene eseguito `? #20261011`
+- **WHEN** viene eseguito `? #20261011#`
 - **THEN** l'output e' `2026-10-11`
 
 #### Scenario: Effetto sullo stack
@@ -976,8 +979,10 @@ valore data con quell'anno, mese e giorno. La profondita' dello stack SHALL aume
 
 Il valore di `DATE_CONST` SHALL essere costruito una volta sola al caricamento del p-code e
 condiviso a ogni esecuzione dell'istruzione; nessuna operazione SHALL modificarlo. Un operando
-che non e' una data di calendario valida SHALL essere un errore a runtime riportato da `main`
-come gli altri, senza eseguire il programma.
+che non e' una data di calendario valida SHALL far fallire il caricamento del p-code, senza
+eseguire il programma: su stderr compare `<modulo>: invalid date: #<operando>` (senza riga) e il
+codice di uscita e' 1; per un modulo importato segue l'errore `import failed` dell'`import`. Lo
+stesso vale per `TIME_CONST` (`invalid time`) e `DATETIME_CONST` (`invalid date and time`).
 
 #### Scenario: La costante non viene modificata
 
@@ -987,8 +992,17 @@ come gli altri, senza eseguire il programma.
 
 #### Scenario: Operando non valido in un p-code scritto a mano
 
-- **WHEN** un `.pcd` scritto a mano contiene `DATE_CONST 20261301`
-- **THEN** l'esecuzione fallisce con un errore a runtime e il programma non parte
+- **WHEN** un `.pcd` scritto a mano `bad.pcd` contiene `INT_CONST 1`, `PRINT 1` e poi
+  `DATE_CONST 20261301`
+- **THEN** su stderr compare `bad: invalid date: #20261301`, lo stdout e' vuoto (il programma non
+  parte) e il codice di uscita e' 1
+
+#### Scenario: Modulo importato con un operando non valido
+
+- **WHEN** il programma `im` esegue alla riga 1 `import modd` e `modd.pcd` contiene
+  `DATE_CONST 20261301`
+- **THEN** su stderr compaiono `modd: invalid date: #20261301` e `im:1: import failed: modd`, e il
+  codice di uscita e' 1
 
 ### Requirement: DATE_TYPE e DATE_CONST non sono piu' p-code non implementati
 
@@ -998,7 +1012,7 @@ l'esecuzione di un `.pcd` che li contiene non SHALL terminare con l'errore
 
 #### Scenario: Programma con una costante data
 
-- **WHEN** viene eseguito il `.pcd` compilato da `var date d := #20261011` seguito da `? d`
+- **WHEN** viene eseguito il `.pcd` compilato da `var date d := #20261011#` seguito da `? d`
 - **THEN** l'esecuzione termina con exit 0 e l'output e' `2026-10-11`
 
 ### Requirement: Rappresentazione leggibile dei p-code della data
@@ -1008,7 +1022,7 @@ cifre, cosi' come sono nel `.pcd`.
 
 #### Scenario: Listing di un programma con una data
 
-- **WHEN** si legge con `./asm` il p-code compilato da `var date d := #20261011`
+- **WHEN** si legge con `./asm` il p-code compilato da `var date d := #20261011#`
 - **THEN** il listing contiene `DATE_TYPE` e `DATE_CONST 20261011`
 
 ### Requirement: Esecuzione del p-code FLOAT_TYPE
@@ -1025,7 +1039,7 @@ stack di esecuzione l'oggetto tipo che rappresenta il tipo float, la cui rappres
 #### Scenario: Dichiarazione di una variabile float
 
 - **WHEN** viene eseguito `var float x` seguito da `? (x is float)`
-- **THEN** la dichiarazione non termina con `not impl!` e l'output è `false` (`x` vale `nil`)
+- **THEN** la dichiarazione non termina con `pcode not implemented` e l'output è `false` (`x` vale `nil`)
 
 ### Requirement: FLOAT_TYPE non è più un p-code non implementato
 
@@ -1035,7 +1049,7 @@ contiene `FLOAT_TYPE` non SHALL terminare con l'errore `pcode not implemented`.
 #### Scenario: Programma con il tipo float
 
 - **WHEN** viene eseguito il `.pcd` compilato da `? (1 is float)`
-- **THEN** l'output è `false` e non compare `not impl!`
+- **THEN** l'output è `false` e non compare `pcode not implemented`
 
 ### Requirement: Esecuzione del p-code FLOAT_CONST
 
@@ -1092,7 +1106,7 @@ forma non contiene né il punto decimale né un esponente, SHALL esserle aggiunt
 ### Requirement: FLOAT_CONST non è più un p-code non implementato
 
 L'interprete SHALL riconoscere `FLOAT_CONST` nella fabbrica dei p-code: l'esecuzione di un `.pcd`
-che contiene `FLOAT_CONST` non SHALL terminare con l'errore `not impl!`.
+che contiene `FLOAT_CONST` non SHALL terminare con l'errore `pcode not implemented`.
 
 #### Scenario: Programma con una costante float
 
@@ -1260,7 +1274,8 @@ fra interi resta la divisione intera.
 L'esecuzione di `PLUS`, `MINUS`, `MULT`, `DIV`, `EQ`, `LT`, `LE`, `GE`, `GT` o `NE` con un
 operando float e l'altro che non è né un intero né un float (stringa, bool, nil, array, dict,
 tuple, tipo, procedura, modulo) SHALL interrompere il programma con un errore di runtime, senza
-produrre un valore.
+produrre un valore. Fa eccezione `nil` come operando di `EQ` o `NE`: il confronto con `nil` è
+sempre definito e vale `false` per `=` e `true` per `<>`.
 
 #### Scenario: Float più stringa
 
@@ -1276,9 +1291,14 @@ produrre un valore.
 
 #### Scenario: Float uguale a nil
 
-- **WHEN** viene eseguito il programma `? 1.5 = nil`
-- **THEN** l'esecuzione termina con un errore di runtime e non stampa alcun valore per quella
-  riga
+- **WHEN** viene eseguito il programma `? 1.5 = nil` seguito da `? 1.5 <> nil`
+- **THEN** l'output è `false` seguito da `true`, senza errori
+
+#### Scenario: Float minore di nil
+
+- **WHEN** viene eseguito il programma `? 1.5 < nil`
+- **THEN** l'esecuzione termina con l'errore `the right operand of < is nil` e non stampa alcun
+  valore per quella riga
 
 ### Requirement: MOD e IDIV restano operazioni intere
 

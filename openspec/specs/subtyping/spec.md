@@ -27,7 +27,10 @@ per posizione. Il tipo di un valore diverso da `nil` SHALL escludere `nil`.
 ### Requirement: Un valore sta in un tipo se il suo tipo ne e' sottotipo
 
 Un valore diverso da `nil` SHALL stare in un tipo `T` se e solo se il suo tipo e' sottotipo di
-`T` e, quando `T` ha predicati `with`, questi valgono sul valore. Il trattamento di `nil` resta
+`T` e, quando `T` ha predicati `with`, questi valgono sul valore. Fanno eccezione i contenitori
+**aperti** (vedi `typed-containers`) e le tuple, che non hanno un tipo marcato: si controllano
+elemento per elemento (posizione per posizione per le tuple) contro il tipo degli elementi di
+`T`, non confrontando `array[any]`/`dict[any]` con `T`. Il trattamento di `nil` resta
 quello di ciascun uso: il check delle assegnazioni accetta `nil` nei tipi senza `!`, `is` lo
 ammette solo in `any` (vedi `type-checking` e `is-operator`).
 
@@ -35,6 +38,11 @@ ammette solo in `any` (vedi `type-checking` e `is-operator`).
 
 - **WHEN** con `--typecheck` sono dichiarate `class A` e `class D(A)` ed e' eseguito `var A x := D()` seguito da `? (x is A)`
 - **THEN** l'assegnazione e' accettata e l'output e' `true`
+
+#### Scenario: Contenitore aperto controllato elemento per elemento
+
+- **WHEN** con `--typecheck` vengono eseguiti `var any o := [1]`, `? (o is array[int])` e poi `var array[any] a := [1]`, `? (a is array[int])`
+- **THEN** l'output e' `true` (l'array aperto ha solo int) e poi `false` (l'array marcato `any` non e' sottotipo)
 
 ### Requirement: Tipi di base
 
@@ -66,6 +74,11 @@ un'unione SHALL essere sottotipo di `T` se lo e' ognuna delle sue alternative.
 
 - **WHEN** con `--typecheck` viene eseguito `var array[int|str] a := array[int|str](1)` seguito da `var array[int] b := a`
 - **THEN** la seconda assegnazione fallisce con un errore di tipo
+
+#### Scenario: any in un'unione che contiene any
+
+- **WHEN** con `--typecheck` vengono eseguiti `var array[any|int] a := array[any|int](1)`, `var array[int|any] b := a` e `var array[any] c := array[any](1)`, `var array[int|any] d := c`
+- **THEN** tutte le assegnazioni sono accettate (`any` e' sottotipo di un'unione che contiene `any`)
 
 ### Requirement: Tipi che escludono nil
 

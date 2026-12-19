@@ -85,7 +85,7 @@ posizione: all'i-esimo passo `v` SHALL ricevere l'i-esimo valore di `A` e `w` l'
 dizionari, questi ultimi in ordine non specificato). Il risultato SHALL essere un dizionario con una
 coppia `ke:ve` per passo.
 
-#### Scenario: Esempio di q.cpl
+#### Scenario: Tre array in parallelo
 
 - **WHEN** con `x` dichiarata `int` e `k` dichiarata `str` viene eseguito
   `d:={k:x for each x:k in [1,2,3] : ["alfa","beta","gamma"]}` e poi `? d["alfa"],d["beta"],d["gamma"]`
@@ -215,13 +215,15 @@ righe dentro le graffe.
 - **WHEN** viene eseguito `? {k:x` seguito su una nuova riga da `for each x,k in [4]}`
 - **THEN** viene stampato `{0:4}`
 
-### Requirement: Esempi di q.cpl
+### Requirement: Esempi compilabili ed eseguibili
 
-Le due dict comprehension in fondo a `q.cpl` SHALL compilarsi ed eseguirsi.
+Un programma che contiene dict comprehension delle due forme SHALL compilarsi ed eseguirsi.
 
-#### Scenario: Fine di q.cpl
+#### Scenario: Le due forme
 
-- **WHEN** viene eseguito `./compiler q.cpl && ./interpreter q`
+- **WHEN** viene compilato ed eseguito un programma che, con `x` e `k` dichiarate `int` e `s`
+  dichiarata `str`, stampa `dict comprehension` e poi `{k:x for each x,k in [1,2,3]}` e
+  `{s:x for each x:s in [1,2,3] : ["alfa","beta","gamma"]}`
 - **THEN** il programma termina con exit 0 e dopo `dict comprehension` stampa un dizionario con le
   coppie `0:1`, `1:2`, `2:3` e uno con le coppie `alfa:1`, `beta:2`, `gamma:3`
 

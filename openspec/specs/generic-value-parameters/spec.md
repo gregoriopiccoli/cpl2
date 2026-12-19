@@ -134,6 +134,10 @@ valore del membro corrispondente. Un parametro valore che nessun argomento deter
 - **WHEN** si esegue un programma con `class [T, int dim] vector`, `end`, `proc [T, int n] p(vector[T,n] a)`, `? n`, `end`, `p(vector[int,4]())`
 - **THEN** stampa `4`
 
+#### Scenario: n dedotto da un metodo
+- **WHEN** si esegue un programma con `class [T, int dim] vector`, `end`, `class C`, `func [T, int n] int quanti(vector[T,n] v)`, `result := n`, `end`, `end`, `? C().quanti(vector[int,4]())`
+- **THEN** stampa `4` (la firma di un metodo istanziato vede i nomi del modulo, capability `generic-methods`)
+
 #### Scenario: nessuna informazione
 - **WHEN** si esegue un programma con `func [int n] int f(int x)`, `result := n`, `end`, `? f(1)`
 - **THEN** l'esecuzione termina con codice d'uscita 1 e su stderr `cannot infer n of func m.f: give its type arguments`

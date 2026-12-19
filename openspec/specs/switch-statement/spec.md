@@ -124,11 +124,12 @@ prima del selettore, in ogni ramo e anche senza corrispondenze, inclusi `switch`
 Un sorgente che contiene uno `switch` SHALL compilare senza errori e il suo p-code SHALL essere
 eseguito senza l'errore `pcode not implemented`.
 
-#### Scenario: Esempio di q.cpl
+#### Scenario: Switch con case ed else
 
-- **WHEN** viene compilato ed eseguito lo `switch i` con `case 0`, `case 1`, `case 2` ed `else`
-  presente in `q.cpl`
-- **THEN** il compilatore esce con codice 0 e l'esecuzione stampa il ramo corrispondente a `i`
+- **WHEN** viene compilato ed eseguito uno `switch i` con rami `case 0`, `case 1`, `case 2` ed
+  `else`, ognuno dei quali stampa un testo diverso, prima con `i` uguale a 1 e poi a 7
+- **THEN** il compilatore esce con codice 0 e l'esecuzione stampa il testo di `case 1` e poi quello
+  di `else`
 
 ### Requirement: Costanti intere con più unario
 

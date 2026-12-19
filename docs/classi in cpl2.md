@@ -6,7 +6,10 @@ Questo manuale descrive le classi come funzionano oggi in cpl2. Gli argomenti so
 - la derivazione e la ridefinizione dei metodi;
 - la chiamata della versione della base (`inherited` e la chiamata qualificata);
 - l'ereditarietà multipla e il "diamante";
-- la conformità a un'interfaccia (`<I>`).
+- la conformità a un'interfaccia (`<I>`);
+- le classi generiche e i metodi generici;
+- i modificatori dei membri: `abstract`, `const`, `local`, `pure`;
+- gli stati di una classe (`with` nel corpo).
 
 Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali.
 
@@ -86,8 +89,8 @@ Quindi `x := x + dx` in `sposta` scrive l'attributo. `this.x` è la stessa cosa 
 serve quando un parametro ha lo stesso nome (`this.x := x` in `Init`). Per raggiungere un nome del
 modulo nascosto da un attributo si usa `thismodule.nome`.
 
-- `this` esiste solo nei metodi. Nel corpo della classe fuori dai metodi è un errore di compilazione:
-  `this outside a method in a class body`.
+- `this` è l'istanza nei metodi, negli inizializzatori degli attributi (`var any me := this`) e nelle
+  condizioni degli stati (sezione 9). Fuori dalle classi vale come `thismodule`.
 - Un metodo chiamato per nome da un altro metodo è quello della **classe dell'istanza**: il dispatch è
   dinamico (sezione 2.2).
 
@@ -143,7 +146,7 @@ t.valore := 5
   `c.colore`, e viene ereditato.
 - **Costanti:** i metodi e le enum di una classe sono costanti, nella classe, nelle istanze e nelle
   derivate. `o.m := ...` dà `m: a constant cannot be assigned`. Gli attributi `var` restano
-  assegnabili. `const` nel corpo della classe non è ammesso.
+  assegnabili; gli attributi `const` no (sezione 8.2).
 
 ### 1.7 La classe come tipo
 
@@ -195,7 +198,14 @@ end
 | attributo `p` | metodo `p` | errore: `'p' is a method in base class A and cannot be redefined as an attribute` |
 | metodo `x` | attributo `x` | errore: `attribute 'x' already defined in base class A` |
 
-La firma del metodo ridefinito non viene controllata: per la classe conta solo il nome.
+La firma del metodo ridefinito non viene controllata: per la classe conta solo il nome. Le eccezioni
+sono tre, controllate alla fine della classe:
+
+- un metodo `pure` si ridefinisce solo con un metodo `pure` (sezione 8.4);
+- un metodo generico si ridefinisce solo con un metodo generico, con gli stessi generi di parametri
+  e vincoli uguali o più larghi (sezione 7.4);
+- una ridefinizione non può stare dentro uno stato (sezione 9): può solo allargare lo stato, quindi
+  `class m.D: p redefines a method inside a with: a redefinition can only widen the state`.
 
 ### 2.2 Dispatch dinamico
 
@@ -627,14 +637,165 @@ var scatola s := scatola()
 - **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
   essere generici (`class m.C: Init cannot be generic`).
 
-## 8. Cosa non c'è ancora
+---
 
-- **`abstract`:** i metodi astratti si compilano, ma a runtime danno `pcode not implemented`.
-- **`local` sui membri:** la visibilità ristretta al modulo non c'è.
-- **`invariant` di classe:** si compila come commento.
+## 8. Modificatori dei membri
+
+### 8.1 Metodi astratti: `abstract`
+
+```
+class Forma
+  func float area() abstract
+  func float doppia()
+    result := 2 * area()
+  end
+end
+class Quadrato(Forma)
+  var float lato := 2.0
+  func float area()
+    result := lato * lato
+  end
+end
+? Quadrato().doppia()         -- 8.0
+? Forma().area()              -- errore: 2: abstract function called
+```
+
+- `abstract` al posto del corpo (anche per `proc`, metodi generici e funzioni del modulo): la funzione
+  ha solo la firma.
+- La classe si può istanziare e una derivata ridefinisce il metodo come sempre. **Chiamare** il metodo
+  astratto è l'errore a runtime `abstract function called`, sulla riga della dichiarazione.
+- `pure abstract` dichiara un metodo astratto puro: le ridefinizioni devono essere `pure`.
+
+### 8.2 Attributi costanti: `const`
+
+```
+var int n := 0
+func int prossimo()
+  n := n + 1
+  result := n
+end
+class Ordine
+  const int numero := prossimo()
+  var str stato := "nuovo"
+end
+? Ordine().numero, " ", Ordine().numero     -- 1 2
+```
+
+- `const T k := e` nel corpo della classe è un attributo come `var`: l'inizializzatore gira **per ogni
+  istanza**, prima di `Init`, nell'ordine del testo con gli altri.
+- Dopo la costruzione non si assegna più: `k := v` in un metodo (anche in `Init`) è l'errore di
+  compilazione `'k' is a constant and cannot be assigned`; `o.k := v` e `this.k := v` sono l'errore a
+  runtime `k: a constant cannot be assigned`.
+- Il valore va dato nella dichiarazione (`constant 'k' needs a value`). `var T k := e const` è un
+  sinonimo.
+- Una derivata non può ridichiarare `k`, e un attributo costante non può stare dentro uno stato
+  (sezione 9).
+
+### 8.3 Membri locali: `local`
+
+`local` dopo una lista di `var`/`const`, o dopo i parametri di un metodo, rende i nomi raggiungibili
+**solo come nomi semplici**, mai con il punto:
+
+```
+class Conto
+  var int saldo := 0 local
+  proc deposita(int n)
+    saldo := saldo + n          -- ammesso: nome semplice
+  end
+  func int controlla() local
+    result := saldo
+  end
+end
+var Conto c := Conto()
+c.deposita(5)
+? c.saldo                       -- errore: saldo is local to class m.Conto
+```
+
+- I metodi della classe e delle derivate li usano come nomi semplici (`saldo`, `controlla()`).
+- `o.x`, `altro.x` (un'altra istanza della stessa classe), `C.x` sono l'errore a runtime `x is local
+  to class m.C`. `this.x` su un nome che il compilatore sa locale è l'errore di compilazione `'x' is
+  local: use the bare name`.
+- `v.Dict` non li elenca; `inherited()` e `inherited.m()` raggiungono un metodo locale della base.
+- Lo stesso `local` vale per i nomi di un modulo (`docs/moduli in cpl2.md`, sezione 2.5).
+
+### 8.4 Metodi puri: `pure`
+
+`pure` dopo i parametri (dove va `local`; si possono scrivere tutti e due) dichiara un metodo **puro**:
+
+- nel corpo `this` si legge ma non si scrive: `this.x := ...` e `x := ...` su un attributo sono
+  l'errore di compilazione `'x' cannot be assigned in a pure func`;
+- una variabile del modulo non si legge (`'x' is a module variable: a pure func cannot read it`), una
+  costante sì;
+- le chiamate nel corpo devono andare a funzioni pure, altrimenti `f is not pure` a runtime.
+
+Le condizioni dei contratti e degli stati possono chiamare solo funzioni pure. Le regole complete sono
+in `docs/contratti in cpl2.md`, sezione 5.1.
+
+---
+
+## 9. Stati: `with` nel corpo della classe
+
+Un blocco `with <condizione> [Nome] ... end` nel corpo di una classe dichiara uno **stato**: i metodi
+e gli attributi scritti dentro valgono solo quando la condizione è vera.
+
+```
+class Conto
+  var int saldo := 0
+  with saldo > 0 Positivo
+    proc preleva(int n)
+      saldo := saldo - n
+    end
+  end
+  proc deposita(int n)
+    saldo := saldo + n
+  end
+end
+var Conto k := Conto()
+k.preleva(1)        -- errore: preleva: the instance is not in state m.Conto.Positivo
+k.deposita(5)
+k.preleva(2)
+? k.saldo, " ", k.Positivo, " ", (k is Conto.Positivo)     -- 3 true true
+```
+
+- **La condizione** si scrive come il corpo di un metodo (vede gli attributi, `this`, i nomi del
+  modulo) e può chiamare solo funzioni pure. Gli stati si annidano: uno stato interno vale solo dentro
+  quello esterno.
+- **Metodi nello stato:** all'ingresso si controlla che l'istanza sia nello stato (un `pre` implicito),
+  comunque il metodo venga chiamato. Dentro il corpo l'istanza può uscire dallo stato: è una
+  transizione.
+- **Attributi nello stato:** si leggono sempre, ma si **scrivono** solo nello stato: `<attr>: the
+  instance is not in state ...`. Non possono avere un inizializzatore, e `Init` non può stare in uno
+  stato.
+- **Il nome** dello stato è un membro costante: `k.Positivo` vale `true` o `false`, e `Conto.Positivo`
+  è un **tipo** che contiene le istanze in quello stato in quel momento (`is`, `switch type`, `-c` sui
+  parametri, vincoli dei generici).
+- Uno stato senza nome dà messaggi come `... not in the with state of line 3 of m.Conto`.
+- La freccia dei contratti si presta alle transizioni: `proc Chiudi() Aperto >> Chiuso`
+  (`docs/contratti in cpl2.md`, sezione 3.3).
+
+---
+
+## 10. Cosa non c'è ancora
+
+- **`invariant` di classe:** si compila come commento, e a runtime dà `pcode not implemented`.
+- **Metodi astratti:** nessun controllo che una derivata li ridefinisca (l'errore arriva solo alla
+  chiamata); le leggi delle funzioni astratte.
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
-  dalla base diretta che lo contiene.
+  dalla base diretta che lo contiene. Non c'è nemmeno un modo di scegliere la base di `inherited`
+  (`inherited(B1).p()`), né la chiamata qualificata degli accessori della base.
 - **Interfacce:** non controllano la firma dei metodi; l'eredità dei contratti (`pre`/`post`) delle
   interfacce non c'è.
 - **Accesso statico alla classe:** è da vietare (`classi.cpl`). Oggi `Punto.x` vale `nil` e
   `Punto.m(...)` dà `calling unbound method`, tranne che nella chiamata qualificata della sezione 4.1.
+- **Attributi costanti:** un valore assegnato in `Init` invece che nella dichiarazione; la
+  ridefinizione in una derivata; la lettura dalla classe (`C.k` vale `nil`: si usa una `const` del
+  modulo).
+- **`local` e accessori:** un attributo locale con un `get_x` pubblico (sola lettura dall'esterno) è
+  ancora `x is both a member and an accessor`.
+- **Metodi puri:** la mutazione degli oggetti non è controllata (`a[i] :=`, `o.x :=` su un altro
+  oggetto, `Append` su un parametro); le chiamate implicite (accessori, `Slice`, stati) in un contesto
+  puro non sono controllate.
+- **Stati:** gli obblighi di `verify` (`state of f`), le transizioni dichiarate, il restringimento
+  dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
+  condizione che chiama un metodo del proprio stato non termina).
+- **Metodi speciali generici:** `Init` e gli accessori non possono essere generici.

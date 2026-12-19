@@ -23,7 +23,7 @@ della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Piu' di un argomento
 - **WHEN** l'utente esegue `./interpreter primo.pcd fib.pcd`
-- **THEN** l'interprete segnala che accetta un solo argomento su stderr, non esegue nessun programma e termina con codice di uscita 1
+- **THEN** l'interprete stampa le istruzioni d'uso su stderr, senza un messaggio dedicato, non esegue nessun programma e termina con codice di uscita 1
 
 #### Scenario: Flag `-bench` senza percorso
 - **WHEN** l'utente esegue `./interpreter -b`
@@ -31,7 +31,7 @@ della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Flag `-bench` con piu' percorsi
 - **WHEN** l'utente esegue `./interpreter -b primo.pcd fib.pcd`
-- **THEN** l'interprete segnala la condizione su stderr, non misura nessun programma e termina con codice di uscita 1
+- **THEN** l'interprete stampa le istruzioni d'uso su stderr, senza un messaggio dedicato, non misura nessun programma e termina con codice di uscita 1
 
 #### Scenario: Argomento che sembra un'opzione
 - **WHEN** l'utente esegue `./interpreter -w fib.pcd`
@@ -305,7 +305,7 @@ sullo standard output, che senza `--gc` SHALL restare vuoto.
 
 #### Scenario: File che non e' un p-code
 - **WHEN** l'utente esegue `./interpreter primo.cpl`
-- **THEN** su stderr compare un messaggio che indica che il file non e' un p-code compilato e il codice di uscita e' 1
+- **THEN** su stderr compare `primo.cpl: not a compiled cpl2 file` e il codice di uscita e' 1
 
 #### Scenario: P-code con errori di compilazione
 - **WHEN** l'utente esegue `./interpreter rotto.pcd`, prodotto da un sorgente con errori di sintassi
@@ -377,7 +377,7 @@ descritta nel requisito sulla derivazione.
 
 #### Scenario: La tabella di misura resta su stdout
 - **WHEN** la misura di `./interpreter -b primo.pcd` termina
-- **THEN** l'output del programma misurato e la tabella dei tempi compaiono sullo standard output, insieme al rapporto del GC che segue come nelle esecuzioni normali
+- **THEN** l'output del programma misurato e la tabella dei tempi compaiono sullo standard output; il rapporto del GC li segue solo con `--gc`, come nelle esecuzioni normali
 
 ### Requirement: Esito del caricamento in modalita' bench
 In modalita' bench il codice di uscita SHALL dipendere dal caricamento del file e non
@@ -392,7 +392,7 @@ terminare con codice di uscita 1.
 
 #### Scenario: File che non e' un p-code
 - **WHEN** l'utente esegue `./interpreter -b primo.cpl`
-- **THEN** su stderr compare il messaggio che indica che il file non e' un p-code compilato, non viene prodotta alcuna tabella di misura e il codice di uscita e' 1
+- **THEN** su stderr compare `primo.cpl: not a compiled cpl2 file`, non viene prodotta alcuna tabella di misura e il codice di uscita e' 1
 
 #### Scenario: File caricabile
 - **WHEN** l'utente esegue `./interpreter -b primo.pcd` e il file e' un p-code valido

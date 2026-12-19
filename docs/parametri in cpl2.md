@@ -99,6 +99,21 @@ Nel corpo un parametro si legge e si assegna come una variabile locale.
 
 Per cambiare la variabile del chiamante si usa il riferimento (sezione 4).
 
+### 2.4 Dopo i parametri
+
+Dopo la parentesi chiusa possono venire, nell'ordine:
+
+- `local` e `pure`, in qualunque ordine e ciascuno una volta: la funzione è raggiungibile solo come
+  nome semplice (`docs/moduli in cpl2.md`, sezione 2.5) e/o è pura (`docs/contratti in cpl2.md`,
+  sezione 5.1);
+- la freccia dei contratti `A >> B` (`docs/contratti in cpl2.md`, sezione 3.3).
+
+```
+func int doppio(int n) local pure >> n >= 0
+  result := n * 2
+end
+```
+
 ```
 proc cambia(int n, array[int] a)
   n := 99            -- solo locale
@@ -219,7 +234,9 @@ divmod(17, 5, @qq)     -- r non interessa
 ? qq                   -- 3
 ```
 
-Un parametro per riferimento non può essere la variabile di un `for` o di un `for each`.
+Un parametro per riferimento non può essere la variabile di un `for` o di un `for each`, e una
+funzione `pure` non può avere parametri per riferimento (`a pure func cannot have reference
+parameters`).
 
 ---
 
@@ -432,6 +449,7 @@ chiamata (`pre of f`).
 - `@a[i]`, `@o.campo`, riferimenti nei built-in e nelle firme (`(int@)`).
 - `...` e `*` nelle firme, e il sottotipo fra funzioni variadiche.
 - Parametri `const`.
+- `pure` nelle firme scritte (`(int: int)` non dice se la funzione è pura).
 - Lo spread nei costruttori tipati (`array[int](a!)`).
 - La stampa dei default nella firma di una funzione pcode (i built-in invece li stampano:
   `<func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`).

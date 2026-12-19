@@ -85,6 +85,19 @@ var tuple[int,str] t := |1,"a"|
 ? t,'=|1,a|'
 ? (t is tuple[int|str, any]),'=true'
 
+-- any e' sottotipo di un'unione che ha any fra le alternative (ordine e annidamento non contano)
+var array[int|any] ay1 := array[int|any](1)
+var array[any|int] ay2 := ay1
+var array[any] ay3 := array[any](2)
+var array[int|any] ay4 := ay3
+type int|any ayu
+var array[str|ayu] ay5 := ay3
+? ay1, ay2, ay4, ay5,'=[1][1][2][2]'
+proc ayp(int|any x)
+end
+var (any) ayg := ayp
+? (ayg = nil),'=false'
+
 -- errori a runtime (prima in typed_containers_err.cpl)
 -- i nomi del vecchio file sono gia' usati sopra: qui prendono il prefisso r (a -> ra, p -> rp, ...)
 proc rp(array[str] v)
@@ -166,6 +179,13 @@ catch (error err)
 end
 try
   rke.Append(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- senza any fra le alternative un array[any] resta rifiutato
+try
+  var array[int|str] ays := ay3
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

@@ -32,9 +32,13 @@ variabile, nel momento stesso, ogni assegnazione a `x`. Le altre forme di uso di
 ### Requirement: Variabili che si possono passare per referenza
 `@nome` SHALL indicare la variabile che una lettura di `nome` troverebbe in quel punto: una
 variabile locale (anche un parametro), una variabile del modulo, un campo dell'istanza in un
-metodo. Se `nome` è un parametro per referenza SHALL indicare la variabile a cui è legato. Un nome
-che non è una variabile assegnabile (built-in, modulo nativo, classe, enum) SHALL essere un errore a
-runtime `@<nome>: not a variable`; un nome assente è `name not found` come per una lettura.
+metodo. Se `nome` è un parametro per referenza SHALL indicare la variabile a cui è legato. Un
+built-in SHALL essere un errore a runtime `@<nome>: not a variable`. Un nome dichiarato costante
+(classe, enum, simbolo di un `import`, modulo nativo compreso, func, proc, `const`) SHALL essere
+l'errore di compilazione `'<nome>' is a constant and cannot be passed by reference` quando il
+compilatore lo conosce già, altrimenti (per esempio una classe dichiarata dopo la func che la passa)
+l'errore a runtime `@<nome>: a constant cannot be passed by reference`. Un nome assente è `name not
+found` come per una lettura.
 
 #### Scenario: referenza ripassata
 - **WHEN** `proc a1(int@ x)` chiama `a2(@x)` con `proc a2(int@ y)` che assegna `y := 7`, e il programma esegue `a1(@v)` e `? v`
@@ -47,6 +51,14 @@ runtime `@<nome>: not a variable`; un nome assente è `name not found` come per 
 #### Scenario: nome che non è una variabile
 - **WHEN** il programma esegue `p(@At)`
 - **THEN** l'esecuzione fallisce con `@At: not a variable`
+
+#### Scenario: classe, enum o modulo nativo
+- **WHEN** si compila `p(@C)` con `class C` dichiarata prima, oppure `p(@alfa)` con `enum alfa a1`, oppure `p(@time)` dopo `import time`
+- **THEN** il compilatore segnala `'C' is a constant and cannot be passed by reference` (`'alfa'`, `'time'`) ed esce con codice diverso da 0
+
+#### Scenario: classe dichiarata dopo
+- **WHEN** `proc g()` esegue `p(@C)`, `class C` è dichiarata dopo `g` e il programma chiama `g()`
+- **THEN** l'esecuzione fallisce con `@C: a constant cannot be passed by reference`
 
 ### Requirement: Il tipo della variabile è uguale al tipo del parametro
 Alla chiamata il tipo dichiarato della variabile SHALL essere uguale al tipo del parametro (ciascuno

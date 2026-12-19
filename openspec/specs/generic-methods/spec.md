@@ -66,6 +66,25 @@ essere assegnabile né ridichiarabile (errore di compilazione).
 - **WHEN** si compila `class C`, `proc [U] p()`, `U := 1`, `end`, `end`
 - **THEN** il compilatore segnala che `U` è una costante e termina con codice d'uscita diverso da 0
 
+### Requirement: La firma di un metodo istanziato vede la classe e il modulo
+Un metodo generico si istanzia anche dopo la fine della classe (`ENDCLASS`): i nomi nei tipi dei suoi
+parametri e del risultato e nei default SHALL essere cercati fra i parametri di tipo del metodo, poi
+fra i membri della classe (parametri della classe generica, enum della classe) e poi fra i nomi del
+modulo in cui la classe è dichiarata (classi, alias `type`, enum, classi generiche), come nella firma
+di un metodo normale. Lo stesso vale con l'inferenza.
+
+#### Scenario: classe e alias del modulo nella firma
+- **WHEN** si esegue `class punto`, `end`, `type int intero`, `class C`, `proc [U] m(punto p, U x)`, `? p, " ", x`, `end`, `func [U] intero q(U x)`, `result := 3`, `end`, `end`, `C().m(punto(), 1)`, `? C().q[str]("a")`
+- **THEN** stampa `<instance of m.punto> 1` e poi `3`
+
+#### Scenario: enum della classe e parametro della classe generica
+- **WHEN** si esegue `class punto`, `end`, `class C`, `enum colore rosso, verde`, `proc [U] col(colore c, U x)`, `? c`, `end`, `end`, `C().col(C.colore.verde, 1)`, poi `class [T] G`, `proc [U] w(T a, punto p, U x)`, `? a, " ", x`, `end`, `end`, `G[int]().w(5, punto(), "s")`
+- **THEN** stampa `colore.verde` e poi `5 s`
+
+#### Scenario: un metodo deduce un parametro valore
+- **WHEN** si esegue `class [T, int dim] vettore`, `end`, `class C`, `func [T, int n] int quanti(vettore[T,n] v)`, `result := n`, `end`, `end`, `? C().quanti(vettore[int,4]())`
+- **THEN** stampa `4`
+
 ### Requirement: Nel corpo la ricorsione passa dall'istanza
 In un metodo il nome di un metodo generico senza argomenti di tipo SHALL essere il template legato a
 `this`: `m[U](x)` SHALL chiamare la versione di `m` della classe dell'istanza (una derivata può

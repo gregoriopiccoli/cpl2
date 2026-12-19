@@ -217,6 +217,7 @@ int initpcodetxt(){
     pcodetxt[P_STATE_PRE]=(char*)"STATE_PRE"; //151
     pcodetxt[P_PURE]=(char*)"PURE"; //152
     pcodetxt[P_STORE_INIT]=(char*)"STORE_INIT"; //153
+    pcodetxt[P_PURE_READ]=(char*)"PURE_READ"; //154
     
     return 1;
 }

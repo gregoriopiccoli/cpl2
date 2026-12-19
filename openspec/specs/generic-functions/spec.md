@@ -88,7 +88,7 @@ essere assegnabile: un'assegnazione è un errore di compilazione.
 - **THEN** stampa `true`
 
 #### Scenario: T non si assegna
-- **WHEN** si compila un modulo con `proc [T] p()`, `T := int`, `end`
+- **WHEN** si compila un modulo con `proc [T] p()`, `T := 1`, `end`
 - **THEN** il compilatore segnala che `T` è una costante e termina con codice d'uscita diverso da 0
 
 ### Requirement: Nel corpo il nome della funzione è la stessa istanziazione

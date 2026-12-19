@@ -43,7 +43,7 @@ else fallito "controesempi"; diff "$dir/controesempi.out" "$tmp/controesempi.usc
 # l'assert di modulo di rifiutato.cpl
 (cd "$tmp" && "$qui/interpreter" -c rifiutato) > /dev/null 2> "$tmp/rifiutato.err"
 rc=$?
-if [ $rc -eq 1 ] && [ "$(cat "$tmp/rifiutato.err")" = "rifiutato:8: assert failed" ]; then passati=$((passati+1))
+if [ $rc -eq 1 ] && [ "$(cat "$tmp/rifiutato.err")" = "rifiutato:9: assert failed" ]; then passati=$((passati+1))
 else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
 # il pre di un blocco begin di modulo di blocchi_modulo.cpl
 (cd "$tmp" && "$qui/interpreter" -c blocchi_modulo) > /dev/null 2> "$tmp/blocchi_modulo.err"

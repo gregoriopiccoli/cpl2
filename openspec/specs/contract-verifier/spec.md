@@ -76,9 +76,9 @@ valore qualunque del loro tipo dichiarato.
 - **THEN** il rapporto contiene `f:<riga>: post refuted` e `  counterexample: a = <n>`
 
 ### Requirement: Obblighi aritmetici
-Ogni `+`, `-`, `*`, meno unario, `/` e `div` fra interi SHALL dare un obbligo `overflow` (il
-risultato sta in `-9223372036854775808..9223372036854775807`, la semantica di `interi-64-bit` e
-`interi-senza-trabocco`), e ogni `/`,
+Ogni `+`, `-`, `*`, meno unario, `/` e `div` fra interi, e l'incremento `FOR_NEXT` di un `for`,
+SHALL dare un obbligo `overflow` (il risultato sta in `-9223372036854775808..9223372036854775807`,
+la semantica di `interi-64-bit` e `interi-senza-trabocco`), e ogni `/`,
 `div` e `mod` fra interi un obbligo `division by zero`.
 
 #### Scenario: meno unario del minimo
@@ -93,16 +93,24 @@ risultato sta in `-9223372036854775808..9223372036854775807`, la semantica di `i
 - **WHEN** si verifica `func int dividi(int! a, int! b)` con il corpo `result := a div b`
 - **THEN** `division by zero` è `refuted` con `b = 0` e `overflow` è `refuted` con `a = -9223372036854775808, b = -1`
 
+#### Scenario: incremento di un for
+- **WHEN** si verifica `proc fo(int! n)` con `var int i`, `for i := 0 to n`, `end`
+- **THEN** il rapporto contiene, alla riga dell'`end`, `overflow not proved` con `possible counterexample: n = 9223372036854775807`
+
 ### Requirement: Obblighi sugli operandi nil
 Un operando di `+ - * / div mod`, del meno unario o di `< <= > >=` che può essere `nil` (uno slot
-`int` o `bool` senza `!`) SHALL dare un obbligo `operand`: l'operazione su `nil` è un errore
-runtime. Lo stesso per la condizione non bool di `if`/`while`/`not`/`and`/`or` e per `=`/`<>` con
+`int` o `bool` senza `!`) o un `bool` SHALL dare un obbligo `operand`: l'operazione su `nil` o su un
+`bool` è un errore runtime. Lo stesso per la condizione non bool di `if`/`while`/`not`/`and`/`or` e per `=`/`<>` con
 le regole dell'interprete: con almeno un operando `nil` il confronto è sempre definito e non dà
 obblighi; fra un int o un bool e un valore di un altro tipo non nil è un errore.
 
 #### Scenario: parametro int senza !
 - **WHEN** si verifica `func int inc(int x)` con il corpo `result := x + 1`
 - **THEN** l'obbligo `operand` è `refuted` con `counterexample: x = nil`
+
+#### Scenario: bool in aritmetica
+- **WHEN** si verifica `func int fb(bool! b)` con il corpo `result := b + 1`
+- **THEN** l'obbligo `operand` è `refuted` con `counterexample: b = false`
 
 #### Scenario: escluso dal pre
 - **WHEN** la funzione ha `pre x <> nil and x < 9223372036854775807`
@@ -113,28 +121,53 @@ obblighi; fra un int o un bool e un valore di un altro tipo non nil è un errore
 - **THEN** non c'è nessun obbligo `operand`
 
 ### Requirement: Obblighi di tipo
-Ogni scrittura in uno slot dichiarato `int`, `int!`, `bool` o `bool!` (`VAR_STORE`, `STORE`,
-`STORE_LOCAL`, `STORE_MODULE`, `STORE_RESULT`, e gli argomenti di una chiamata risolta) SHALL dare
-un obbligo `type`: il valore appartiene al tipo con le regole di `--typecheck` (`nil` ammesso
-senza `!`). Le scritture in slot di altri tipi non danno obblighi.
+Ogni scrittura con un valore (`VAR_STORE`, `STORE`, `STORE_LOCAL`, `STORE_MODULE`, `STORE_RESULT`,
+e gli argomenti di una chiamata risolta) in uno slot dichiarato `int`, `bool`, `str`, `float`,
+`date`, `datetime`, `clocktime`, `array[...]`, `dict[...]`, `tuple[...]`, con o senza `!`, o con
+una classe del modulo (`C`, `C!`), SHALL dare un obbligo `type of <nome>`: il valore appartiene al
+tipo con le regole di `--typecheck` (`nil` ammesso senza `!`, un int promosso in uno slot `float`,
+le classi derivate in uno slot di classe, i contenitori elemento per elemento). Un `VAR` senza
+valore non dà obblighi. Le scritture in slot di altri tipi (unioni, `with`, alias, classi di altri
+moduli) danno un valore qualunque, con gli effetti di una chiamata.
 
 #### Scenario: nil in un int!
 - **WHEN** si verifica `var int! y := nil`
-- **THEN** l'obbligo `type` è `refuted`
+- **THEN** l'obbligo `type of y` è `refuted`
 
 #### Scenario: int in un bool
 - **WHEN** si verifica `var bool b := 1`
-- **THEN** l'obbligo `type` è `refuted`
+- **THEN** l'obbligo `type of b` è `refuted`
+
+#### Scenario: altri generi
+- **WHEN** si verificano `var str s2 := 3`, `var array[int] ar := ["a"]` e, con `A` e `K` classi del modulo non imparentate, `var A x := K()`
+- **THEN** gli obblighi `type of s2`, `type of ar` e `type of x` sono `refuted`
 
 #### Scenario: valore opaco
 - **WHEN** si verifica `var str s := "a"` seguito da `var int n := s.At("a")`
-- **THEN** l'obbligo `type` su `n` è `not proved`
+- **THEN** l'obbligo `type of n` è `not proved`
+
+### Requirement: Obblighi sui nomi
+Una lettura o una scrittura per nome (`LOAD x`, `STORE x`, `LOADREF x`) di un nome che né il modulo
+né la funzione dichiarano da nessuna parte (variabili, parametri, `catch`, func, classi, tipi, enum,
+simboli di `import` e nomi presi con `from`) SHALL dare un obbligo `name <nome>`: a runtime è `x name
+not found`. La lettura di un built-in non dà obblighi; la scrittura di un built-in e `@` di un
+built-in sì. Nei metodi non si controlla, perché il nome può essere un campo.
+
+#### Scenario: nome mai dichiarato
+- **WHEN** si verifica un modulo che esegue `? zzz` senza dichiarare `zzz`
+- **THEN** l'obbligo `name zzz` è `refuted`
 
 ### Requirement: Le chiamate risolte usano il contratto
-Una chiamata posizionale (`CALL n` senza flag) a una `func` o `proc` dichiarata nello stesso
-modulo e letta con `LOAD_LOCAL`/`LOAD_MODULE` SHALL dare un obbligo `pre of <nome>` per ogni suo
-`pre`, e gli obblighi `type` degli argomenti; dopo la chiamata valgono i suoi `post` che parlano
-solo di parametri, `result` e `old.` dei parametri.
+Una chiamata posizionale (`CALL n` senza i flag `N` e `S`; `V` e `P` non contano) a una `func` o
+`proc` dichiarata nello stesso modulo, letta con `LOAD_LOCAL`/`LOAD_MODULE`, senza parametri `@` né
+variadici, SHALL essere **risolta**: dà un obbligo `pre of <nome>` per ogni suo `pre`, e gli obblighi
+`type of` degli argomenti; dopo la chiamata valgono i suoi `post` che parlano solo di parametri,
+`result` e `old.` dei parametri. Lo stesso SHALL valere per una chiamata a un'istanziazione esplicita
+`f[T1, ...](...)` di una func generica del modulo **senza vincoli**, con gli argomenti di tipo al
+posto dei parametri di tipo; una func generica con vincoli, o chiamata senza argomenti di tipo
+(inferenza), resta una chiamata non risolta. Il risultato di una chiamata risolta è un valore del
+tipo del risultato o `nil`; SHALL essere non `nil` quando, prima della verifica, `verify` dimostra
+che nessun percorso del corpo della func arriva in fondo con `result` ancora `nil`.
 
 #### Scenario: pre violato
 - **WHEN** `func int dividi(int! a, int! b)` ha `pre b > 0` e il programma esegue `? dividi(1, 0)`
@@ -148,14 +181,27 @@ solo di parametri, `result` e `old.` dei parametri.
 - **WHEN** il programma chiama una funzione importata da un altro modulo e poi fa un `assert` sul risultato
 - **THEN** l'`assert` è `not proved`
 
+#### Scenario: istanziazione di una func generica senza vincoli
+- **WHEN** `func [T] int uno(T x)` ha `post result = 1` e il modulo esegue `assert uno[int](3) = 1`
+- **THEN** l'`assert` è `proved`
+
+#### Scenario: risultato mai nil
+- **WHEN** `func int sette()` ha il corpo `result := 7` e `func int usa()` ha il corpo `result := sette() + 1`
+- **THEN** il rapporto di `usa` non ha l'obbligo `operand` di `sette() + 1`, mentre con una func che assegna `result` solo in un ramo di un `if` l'obbligo `operand` è `not proved`
+
 ### Requirement: Gli effetti delle chiamate
 Dopo una chiamata qualsiasi, le variabili di modulo e i valori passati con `@` SHALL avere un
-valore qualunque del loro tipo dichiarato; le variabili locali e i parametri non `@` della
-funzione in verifica restano.
+valore qualunque del loro tipo dichiarato, approssimato; le variabili locali e i parametri non `@`
+della funzione in verifica restano. Fanno eccezione, nell'unità del modulo, le variabili del modulo
+stabili (requisito "Le variabili del modulo stabili").
 
 #### Scenario: variabile di modulo dopo una chiamata
-- **WHEN** il codice di modulo esegue `var int g := 1`, chiama una `proc p()` e poi `assert g = 1`
+- **WHEN** il codice di modulo esegue `var int g2 := 1`, chiama una `proc p2()` che assegna `g2 := 5` e poi `assert g2 = 1`
 - **THEN** l'`assert` è `not proved`
+
+#### Scenario: variabile stabile
+- **WHEN** il codice di modulo esegue `var int g := 1`, chiama una `proc p()` che non scrive `g` e poi `assert g = 1`
+- **THEN** l'`assert` è `proved`
 
 ### Requirement: I cicli senza invariant
 In `while`, `repeat`, `for` e `for each` le variabili assegnate nel corpo SHALL avere un valore
@@ -171,13 +217,34 @@ ciclo, dopo il `while` la sua negazione. Gli obblighi nel corpo si dimostrano in
 - **THEN** il suo obbligo `overflow` è `proved`, perché nel corpo vale `i < n`
 
 ### Requirement: Confutato solo se esatto
-Un obbligo SHALL essere `refuted` solo quando il solver trova un controesempio e il percorso che lo
-raggiunge non passa da approssimazioni (valori opachi, chiamate non risolte, effetti di chiamata,
-cicli, `try`); altrimenti SHALL essere `not proved`, con il controesempio come possibile.
+Un obbligo SHALL essere `refuted` solo quando il solver trova un controesempio, il percorso che lo
+raggiunge non passa da approssimazioni (cicli, `try`, test di tipo non modellati) e l'obbligo non
+dipende da valori approssimati; altrimenti SHALL essere `not proved`, con il controesempio come
+possibile. Una chiamata (e ciò che conta come tale: una chiamata non risolta, `LOADX`, `SLICE`,
+`LOAD_INHERITED`, un costruttore con `Init`...) SHALL rendere approssimati solo i valori che può
+cambiare, non il percorso: il controesempio vale **supponendo che ogni chiamata precedente ritorni
+normalmente**, come si suppone che ogni controllo implicito precedente passi.
 
 #### Scenario: controesempio dopo un ciclo
 - **WHEN** un `assert` falso per qualche valore si trova dopo un `while`
 - **THEN** è `not proved` e la riga del controesempio è `  possible counterexample: ...`
+
+#### Scenario: assert dopo una chiamata non risolta
+- **WHEN** si verifica `proc f(int! a, any h)`, `h()`, `assert a > 0`, `end`
+- **THEN** l'`assert` è `refuted`: la chiamata non tocca `a`
+
+### Requirement: Un errore certo non ferma la verifica
+Quando l'ipotesi "nessun errore" di un obbligo è letteralmente falsa (una costante sbagliata, `nil`
+in un `T!`, un'istanza esatta di un'altra classe, un nome mai dichiarato, `assert 1 = 2`), l'obbligo
+SHALL essere registrato senza chiudere il percorso: il codice dopo SHALL essere verificato come se
+l'errore fosse corretto (uno slot scritto con un valore certamente sbagliato prende un valore
+qualunque del suo tipo dichiarato, il risultato dell'operazione è approssimato). Un obbligo dopo un
+errore certo può quindi essere `refuted` anche se un'esecuzione reale si ferma prima, al primo. Gli
+errori che dipendono dagli ingressi restano esclusi dopo il loro obbligo.
+
+#### Scenario: due assert falsi
+- **WHEN** si verifica `func int ce(int! a)` con corpo `assert 1 = 2`, `assert a > 0`, `result := a`
+- **THEN** entrambi gli `assert` sono `refuted`
 
 ### Requirement: Le dimostrazioni sono corrette
 `verify` SHALL non dare mai `proved` a un obbligo che un'esecuzione del programma con
@@ -187,6 +254,21 @@ non-violazione.
 #### Scenario: verifica contro l'interprete
 - **WHEN** per ogni fixture di `test/verifica/` con un obbligo `refuted` si esegue il programma con il controesempio
 - **THEN** l'interprete fallisce nel punto dell'obbligo, con il messaggio del controllo corrispondente
+
+### Requirement: I riceventi delle operazioni non modellate sono oggetti
+Un obbligo dopo una chiamata non risolta o un `LOADX`, `STOREX`, `SLICE`, `STORESLICE` si verifica
+assumendo che l'operazione finisca normalmente: `verify` SHALL quindi assumere che il chiamato e il
+contenitore non siano `nil`, un int o un bool, che a runtime fermerebbero l'esecuzione prima
+dell'obbligo, così che il controesempio raggiunga davvero l'obbligo. Un tipo usato come costruttore
+resta un ricevente valido; un ricevente certamente `nil` non aggiunge ipotesi.
+
+#### Scenario: chiamata di un parametro
+- **WHEN** si verifica `proc f(int! a, any h)`, `h()`, `assert a > 0`, `end`
+- **THEN** l'assert è `refuted` con `counterexample: a = 0, h = <other value>`, non con `h = nil`
+
+#### Scenario: il ricevente dopo la chiamata
+- **WHEN** si verifica `proc f(any n)`, `n()`, `assert n <> nil`, `end`
+- **THEN** l'assert è `proved`
 
 ### Requirement: Il test di tipo di switch type
 `verify` SHALL modellare `CASE_TYPE` come `IS`: con i tipi `int`, `int!`, `bool`, `bool!` e `any` il
@@ -250,11 +332,16 @@ quantificatore SHALL NOT fermare l'unità con `unsupported` e SHALL NOT far dich
 
 ### Requirement: inherited è una chiamata opaca
 `verify` SHALL trattare `LOAD_INHERITED` come un valore sconosciuto con gli effetti di una chiamata
-(variabili del modulo arbitrarie, percorso approssimato), senza fermare l'unità con `unsupported`.
+(variabili del modulo arbitrarie, valori che ne dipendono approssimati; il percorso no), senza
+fermare l'unità con `unsupported`.
 
 #### Scenario: metodo con inherited
 - **WHEN** si verifica una classe il cui metodo `f()` ritorna `inherited() + 1`
 - **THEN** l'unità del metodo non riporta `unsupported LOAD_INHERITED`
+
+#### Scenario: obbligo che non dipende da inherited
+- **WHEN** il metodo `func int f(int! k)` di una classe derivata ha il corpo `result := inherited(k) + 1`, `assert k > 0`
+- **THEN** gli obblighi di `inherited(k) + 1` sono `not proved` e l'`assert` è `refuted` con `counterexample: k = 0`
 
 ### Requirement: verify accetta le classi con stati
 
@@ -319,7 +406,7 @@ restare opachi.
 
 #### Scenario: dim nel corpo di Init
 - **WHEN** si verifica `deptypes.cpl` (`class [T, int dim] vector`, `Init(T values ...)` con `if l>dim raise(...) end` e `for i:=0 to dim-1`, `Slice(int! idx)` e `Storeslice(int! idx, T value)` con `pre 0<=idx<dim`)
-- **THEN** il rapporto è `verify: 5 proved, 0 refuted, 0 not proved`
+- **THEN** gli obblighi delle righe di `Init` sono tutti `proved` e il rapporto è `verify: 5 proved, 1 refuted, 0 not proved`, dove l'unico `refuted` è l'errore voluto `infer n of p` della riga 41 (scenario "valori diversi")
 
 #### Scenario: controesempio con il parametro valore
 - **WHEN** si verifica `deptypes.cpl` con `func T Slice(int idx)` e `pre 0<=idx<dim`

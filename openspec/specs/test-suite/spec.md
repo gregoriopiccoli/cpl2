@@ -12,7 +12,8 @@ eseguito e con quale esito, e come `runtest` riporta il risultato di un giro su 
 `runtest` SHALL prendere come argomento una directory e SHALL considerare test ogni file `.cpl`
 di quella directory: se ha accanto un file `.out` con lo stesso nome di base e' un test completo,
 altrimenti e' un test di sola compilazione (requirements "Test di sola compilazione").
-`runtest` SHALL NOT ricorrere nelle sottodirectory.
+`runtest` SHALL NOT ricorrere nelle sottodirectory, salvo la sola `pcd_vecchi` (requisito "P-code
+conservato delle versioni precedenti"), dove non cerca sorgenti da compilare.
 
 #### Scenario: Coppia completa
 
@@ -170,8 +171,8 @@ test sono superati e con codice di uscita 1 quando almeno un test e' fallito.
 ### Requirement: Nessuna interazione con la modalita' di misura
 
 `runtest` SHALL eseguire i test in modalita' normale e SHALL NOT usare l'opzione di misura
-dell'interprete, ne' confrontare l'output di una misura con un file `.out`. L'unica opzione che
-`runtest` SHALL passare all'interprete e' quella del check di tipo.
+dell'interprete, ne' confrontare l'output di una misura con un file `.out`. Le sole opzioni che
+`runtest` SHALL passare all'interprete sono `--typecheck` e, per i test completi, `--jit`.
 
 #### Scenario: Nessuna tabella di misura nel confronto
 
@@ -258,3 +259,20 @@ file scritti dai programmi.
 #### Scenario: file scritto da un test
 - **WHEN** un test completo scrive `prova.txt` con il modulo `file` e `runtest` termina
 - **THEN** ne' la directory di test ne' la directory corrente di `runtest` contengono `prova.txt`
+
+### Requirement: P-code conservato delle versioni precedenti
+
+Ogni `<dir>/pcd_vecchi/<x>.pcd` con accanto `<x>.out` SHALL essere copiato byte per byte nella
+directory temporanea ed eseguito senza ricompilarlo e senza `--jit` (`./interpreter --typecheck
+<x>.pcd`, con la sua directory temporanea come directory corrente), confrontando lo standard output
+con `<x>.out` come per un test completo. Questi test SHALL girare dopo i test completi ed essere
+riportati come `pcd_vecchi/<x>`. Un `.pcd` senza `.out` SHALL contare come fallimento. Un `<x>.cpl`
+accanto e' solo documentazione: `runtest` SHALL NOT compilarlo.
+
+#### Scenario: p-code conservato eseguito com'e'
+- **WHEN** `pcd_vecchi/v.pcd` stampa `7`, `pcd_vecchi/v.out` contiene `7` e `pcd_vecchi/v.cpl` e' un sorgente diverso
+- **THEN** `runtest` riporta `PASSED pcd_vecchi/v`, senza compilare `v.cpl`
+
+#### Scenario: p-code conservato senza output atteso
+- **WHEN** `pcd_vecchi/w.pcd` non ha accanto `w.out`
+- **THEN** `runtest` riporta `FAILED pcd_vecchi/w: kept p-code without a matching .out` e termina con codice di uscita 1

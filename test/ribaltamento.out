@@ -19,5 +19,5 @@ pi
 88: spread: 3 is not an array, a tuple or a dict
 95: spread: nil is not an array, a tuple or a dict
 101: parameter 'a' passed twice calling pn
-107: too many parameters calling ... 
+107: too many parameters calling p
 113: parameter 'z' not found calling pn

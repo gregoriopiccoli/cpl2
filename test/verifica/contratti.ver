@@ -6,7 +6,7 @@ contratti:15: overflow proved
 contratti:21: assert proved
 contratti:23: assert proved
 contratti:25: assert refuted
-  counterexample: a = -940718397555998724
+  counterexample: a = -9187351898489880594
 contratti:31: assert proved
 contratti:34: assert proved
 contratti:35: overflow proved

@@ -1,0 +1,41 @@
+/*
+
+   verify: il ricevente di una chiamata non risolta, di LOADX, STOREX, SLICE e STORESLICE e'
+   un oggetto. nil, un int o un bool li fanno fallire a runtime, e un obbligo dopo si verifica
+   assumendo che l'operazione finisca normalmente: il controesempio non da' nil al ricevente
+   (prima era h = nil, che a runtime si ferma su h() senza arrivare all'assert).
+   Un tipo usato come costruttore (array[int](1)) resta un ricevente valido.
+
+*/
+proc chiama(int! a, any h)
+  h()
+  assert a > 0
+end
+proc campo(int! a, any o)
+  var any z := o.x
+  assert a > 0
+end
+proc indice(int! a, any o)
+  var any z := o[0]
+  assert a > 0
+end
+proc scrivi(int! a, any o)
+  o.x := 1
+  o[0] := 2
+  assert a > 0
+end
+proc costruttore(int! a)
+  var any z := array[int](1)
+  assert a > 0
+end
+-- l'ipotesi non tocca gli altri valori: con un pre l'assert resta dimostrato
+proc dimostrato(int! a, any h)
+  pre a > 0
+  h()
+  assert a > 0
+end
+-- dopo n() il ricevente non e' nil: l'assert e' dimostrato (prima: refuted con n = nil)
+proc nonnil(any n)
+  n()
+  assert n <> nil
+end

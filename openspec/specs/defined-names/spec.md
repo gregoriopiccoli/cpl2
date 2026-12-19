@@ -39,8 +39,8 @@ come gli altri metodi. Gli inizializzatori nascosti degli attributi SHALL NOT co
 - **THEN** i due numeri sono uguali
 
 #### Scenario: this in un metodo
-- **WHEN** un metodo di `C` esegue `? this.Dict.Len`
-- **THEN** stampa `5`
+- **WHEN** lo stesso programma aggiunge a `C` il metodo `proc mostra()` che esegue `? this.Dict.Len`, e chiama `c.mostra()`
+- **THEN** stampa `6`: i cinque nomi di prima piu' `mostra`
 
 ### Requirement: Dict di un modulo
 

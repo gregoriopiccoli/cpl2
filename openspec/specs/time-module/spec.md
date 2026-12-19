@@ -10,7 +10,7 @@ per misurare i tempi di esecuzione.
 ### Requirement: time non è una parola riservata
 
 `time` SHALL essere un identificatore normale, usabile come nome di modulo in `import time` e in
-`time.<nome>`. Il tipo orario, non implementato, SHALL usare la parola riservata `clocktime`.
+`time.<nome>`. Il tipo orario SHALL usare la parola riservata `clocktime`.
 
 #### Scenario: import time compila
 - **WHEN** il compilatore riceve un sorgente con `import time` e `? time.Date()`

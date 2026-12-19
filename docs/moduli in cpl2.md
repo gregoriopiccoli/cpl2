@@ -5,6 +5,7 @@ Questo manuale descrive i moduli di cpl2:
 - cos'è un modulo e come si chiama;
 - `import` e l'accesso qualificato;
 - `from ... import`;
+- i nomi locali (`local`);
 - i moduli nativi (`time`, `file`) e `builtin`;
 - `thismodule`;
 - come si trovano e si compilano i file;
@@ -119,8 +120,7 @@ Attraverso il simbolo si raggiungono tutti i nomi del modulo:
 - **Nomi inesistenti.** Un nome che il modulo non ha è un errore: `forme.nonce` → `nonce name not
   found`.
 
-Non esiste `import *` e non esiste un modo di nascondere un nome a chi importa: `local` si compila ma non
-si esegue ancora.
+Non esiste `import *`. Un nome si nasconde a chi importa con `local` (sezione 2.5).
 
 ### 2.3 Le funzioni restano del loro modulo
 
@@ -137,6 +137,37 @@ un altro modulo.
 - **Nomi unici.** Il simbolo è un nome come gli altri: due import con lo stesso ultimo componente, o un
   import con il nome di una variabile, sono l'errore `contatore: name already in context`. Anche
   importare due volte lo stesso modulo nello stesso file dà questo errore.
+
+### 2.5 Nomi locali: `local`
+
+`local` dopo una lista di `var`/`const`, o dopo i parametri di una func/proc, rende i nomi del modulo
+raggiungibili **solo come nomi semplici**, dal codice del modulo stesso:
+
+```
+-- conto.cpl
+var int saldo := 0 local
+func int doppio(int x) local
+  result := 2 * x
+end
+proc deposita(int n)
+  saldo := saldo + doppio(n)       -- ammesso: nomi semplici
+end
+```
+
+```
+import conto
+conto.deposita(5)
+? conto.saldo                    -- errore: saldo is local to module conto
+from conto import doppio         -- errore: doppio is local to module conto
+```
+
+- `q.x`, `q.x := v`, `q.f()`, `thismodule.x` e `from q import x` sono l'errore a runtime `x is local
+  to module q`; `q.Dict` non elenca i nomi locali.
+- `thismodule.x` su un nome che il compilatore sa locale è già l'errore di compilazione `'x' is local:
+  use the bare name`.
+- `local` si scrive solo al livello del modulo (fuori dai blocchi) e nel corpo di una classe
+  (`docs/classi in cpl2.md`, sezione 8.3); altrove è l'errore di compilazione `'local' is allowed only
+  at module level and in a class body`.
 
 ---
 
@@ -334,9 +365,11 @@ nella cartella corrente).
 
 ## 11. Cosa non c'è ancora
 
-- `local`: nomi visibili solo nel modulo.
 - `from m import x as y`, `from m import *`.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le chiamate a funzioni di altri moduli sono opache.
 - Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa).
+- In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
+- Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il
+  nome di una variabile di un pezzo precedente la nasconde senza errore.

@@ -37,6 +37,10 @@ conteneva l'istruzione che ha fallito, `<riga>` è la riga del sorgente di quell
 - **WHEN** alla riga 2 il programma esegue `if 1` (o `while 1`, o `for each v in a with v`) e il corpo comincia alla riga 3
 - **THEN** il messaggio riporta la riga 2
 
+#### Scenario: errore al caricamento del p-code
+- **WHEN** `bad.pcd`, scritto a mano, contiene `DATE_CONST 20261301`
+- **THEN** su stderr compare `bad: invalid date: #20261301`, senza riga, e il programma non parte
+
 #### Scenario: errore nel default di un parametro
 - **WHEN** alla riga 4 è dichiarata `proc p(int a := 1 div 0)` e alla riga 9 il programma chiama `p()`
 - **THEN** il messaggio riporta la riga 4, quella del default, e non la riga della chiamata
@@ -55,8 +59,8 @@ solo quanto il programma ha stampato prima dell'errore.
 - **THEN** lo stdout contiene solo `1` e il messaggio del controllo di tipo compare solo su stderr, una volta
 
 #### Scenario: pcode non implementato
-- **WHEN** il programma esegue un pcode non implementato (`from ... import`)
-- **THEN** su stderr compare una riga con modulo e riga che contiene `pcode not implemented` e il nome del pcode, e nulla su stdout
+- **WHEN** il programma `ni` esegue alla riga 2 un pcode non implementato (`invariant 1 = 1`, che compila nel pcode `COMMENT`)
+- **THEN** su stderr compare `ni:2: pcode not implemented: # da fare invariant ... (pcode 77)`, con modulo, riga, il nome del pcode e il suo operando, e lo stdout contiene solo quanto stampato prima
 
 ### Requirement: Riportare la posizione non rallenta l'esecuzione senza errori
 Un programma che non fallisce SHALL NOT eseguire nel codice dell'interprete istruzioni in più

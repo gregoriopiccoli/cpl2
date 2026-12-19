@@ -431,6 +431,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
     case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
+    case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
     case P_EQ: case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX:
       pop=2; push=1; return true;
@@ -783,6 +784,19 @@ struct Esec {
     string ipotesi=negato?ok:eNot(cattivo);
     if (ipotesi=="false") { erroreCerto=true; return; }
     assumi(ipotesi);
+  }
+
+  // il ricevente di una chiamata o di un accesso non modellato (CALL non risolta, LOADX, STOREX,
+  // SLICE, STORESLICE): nil, un int o un bool li fanno fallire a runtime, quindi chi assume che
+  // l'operazione finisca normalmente assume che sia un oggetto (etichetta 3). Cosi' un
+  // controesempio raggiunge davvero l'obbligo (h = nil prima di h() non lo raggiungerebbe).
+  // Un tipo sulla pila (etichetta 0 nel modello) e' un ricevente valido; un errore certo non
+  // chiude il cammino (come in obbligo())
+  void riceventeOggetto(const Val& v){
+    if (v.tipo || v.istTipo) return;
+    string h=tagE(v,3);
+    if (h=="false") return;
+    assumi(h);
   }
 
   void operando(const string& ok,const string& cattivo,bool approx){
@@ -1363,7 +1377,8 @@ struct Esec {
       auto mf=modelliFunz.find(callee.generica);
       if (mf!=modelliFunz.end()) controllaInferenza(callee.generica,mf->second,arg);
     }
-    // non risolta
+    // non risolta: il chiamato e' un oggetto (riceventeOggetto)
+    riceventeOggetto(callee);
     for (const Val& a:arg) if (!a.rif.empty()) {
       auto it=st.vars.find(a.rif);
       if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
@@ -2000,6 +2015,7 @@ struct Esec {
       case P_LOCAL: return;                     // nomi-locali: vale solo per gli accessi con il punto
       case P_CLASS_WITH: case P_GUARD: return;  // stati-classi: registrano lo stato a runtime
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
+      case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       case P_IMPORT: case P_FROM: {
         int po,pu; effetto(x,po,pu);
         for (int j=0;j<po;j++) pop();
@@ -2012,6 +2028,8 @@ struct Esec {
     // un pcode che solleva o esegue codice qualunque: valore opaco ed effetti di chiamata
     int po,pu;
     if (!effetto(x,po,pu)) interrompi(x.code==P_COMMENT?"COMMENT":pcodetxt[x.code]);
+    if ((x.code==P_LOADX || x.code==P_STOREX || x.code==P_SLICE || x.code==P_STORESLICE) && po>0)
+      riceventeOggetto(cima(po-1));            // il contenitore, sotto indice e valore
     for (int j=0;j<po;j++) pop();
     effetti();
     for (int j=0;j<pu;j++) push(nuovoDi(C(),T_UNK,true));

@@ -556,6 +556,16 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// PURE_READ x: in una funzione pura, prima della lettura di x, che il compilatore non sa decidere
+// (un nome preso con from e' una copia: costante solo se lo era nel modulo d'origine; un nome non
+// ancora dichiarato). Nel modulo del codice x non deve essere una variabile; un nome che il modulo
+// non ha (un built-in) passa, la lettura che segue fa il resto
+class pcodePureRead: public interningpcode {
+public:
+  explicit pcodePureRead(const string& v):interningpcode(v){code=P_PURE_READ;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 // ABSTRACT: chiude una func/proc astratta al posto di ENDFUNC/ENDPROC (makeProcOrFunc lo salta come
 // loro); eseguito, cioe' quando la funzione viene chiamata, e' l'errore "abstract function called"
 class pcodeAbstract: public pcode {

@@ -9,8 +9,9 @@ nessuna classe della gerarchia può avere un membro con uno di quei nomi.
 ## Requirements
 
 ### Requirement: Una classe blocca i nomi di modulo usati nei suoi metodi
-Una classe SHALL bloccare ogni nome nudo letto o assegnato nel corpo di un suo metodo che, nel
-punto d'uso, non è un parametro né una `var` già dichiarata del metodo, non è un membro
+Una classe SHALL bloccare ogni nome nudo letto o assegnato nel corpo di un suo metodo, in un
+inizializzatore di attributo (`var T a := e` nel corpo della classe) o nella condizione di un
+`with` della classe, che, nel punto d'uso, non è un parametro né una `var` già dichiarata del metodo, non è un membro
 dichiarato nel corpo della classe ed è dichiarato al livello del modulo in un punto qualsiasi
 del sorgente (`var`, func/proc, class, simbolo di `import`). Gli altri nomi, i builtin
 compresi, SHALL NOT essere bloccati.
@@ -36,12 +37,16 @@ compresi, SHALL NOT essere bloccati.
 - **THEN** `B` non blocca né `v`, né `t`, né `k`
 
 #### Scenario: builtin non dichiarato dal modulo
-- **WHEN** un metodo di `B` usa il builtin `hello` e il modulo non dichiara `hello`
-- **THEN** `B` non blocca `hello`
+- **WHEN** un metodo di `B` usa il builtin `At` e il modulo non dichiara `At`
+- **THEN** `B` non blocca `At`
 
 #### Scenario: inizializzatore di un membro
-- **WHEN** il corpo di `B` dichiara `var int a := limite` fuori da ogni metodo
-- **THEN** quell'uso di `limite` non lo blocca
+- **WHEN** il corpo di `B` dichiara `var int a := limite` fuori da ogni metodo, e nessun metodo di `B` usa `limite`
+- **THEN** `B` blocca `limite` (l'inizializzatore si compila come un corpo di metodo): il listing di `asm` mostra `CLASSUSE limite`
+
+#### Scenario: condizione di un with della classe
+- **WHEN** il corpo di `B` ha `with limite > 0` (con un `var int q` dentro) e nessun metodo di `B` usa `limite`, e `class D(B)` dichiara `var int limite := 5`
+- **THEN** la creazione di `D` fallisce con `class <modulo>.D: name 'limite' is blocked by class <modulo>.B (module name used in its methods)`
 
 ### Requirement: CLASSUSE porta i nomi bloccati nel p-code
 Il compilatore SHALL emettere `CLASSUSE` (pcode 122) con i nomi bloccati dalla classe separati
@@ -103,7 +108,7 @@ Un nome che risolve a un builtin perché il modulo non lo dichiara SHALL poter e
 come membro da qualunque classe della gerarchia.
 
 #### Scenario: la derivata dichiara un metodo con il nome di un builtin usato dalla base
-- **WHEN** un metodo di `B` usa `hello`, il modulo non dichiara `hello` e `class D(B)` dichiara `func str hello()`
+- **WHEN** un metodo di `B` usa `At`, il modulo non dichiara `At` e `class D(B)` dichiara `func int At()`
 - **THEN** la creazione di `D` riesce e il metodo di `B` continua a vedere il builtin quando gira su un'istanza di `B`
 
 ### Requirement: I programmi senza conflitti non cambiano

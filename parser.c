@@ -1909,6 +1909,7 @@ static int pcodeRiscritto(int c){
 		case P_LOADREF: return P_LOADREF;
 		case P_FOREACH_VAR: return P_FOREACH_VAR;
 		case P_FOREACH_KEY: return P_FOREACH_KEY;
+		case P_PURE_READ: return P_PURE_READ;   // la variabile della testa non e' del modulo: si toglie
 		// STORE_INIT no: nomina sempre un attributo, mai una variabile della testa di una comprehension
 	}
 	return 0;
@@ -1936,7 +1937,8 @@ static void riscriviCoda(parserState* s,int da,char** vis,char** nas,int nv){
 			for(int i=0;i<nv && !fatto;i++) {
 				if (!vis[i] || (int)strlen(vis[i])!=lnome || strncmp(op,vis[i],lnome)!=0) continue;
 				int pos=scopePosizione(s,nas[i]);
-				if (nuovo==P_LOAD_LOCAL || nuovo==P_STORE_LOCAL) {
+				if (nuovo==P_PURE_READ) ;       // la variabile della testa non e' del modulo: il controllo si toglie
+				else if (nuovo==P_LOAD_LOCAL || nuovo==P_STORE_LOCAL) {
 					if (pos>=0) emit_printf("%c%s %d\n",(char)(nuovo+31),nas[i],pos);
 					else emit_s(nuovo==P_LOAD_LOCAL?P_LOAD:P_STORE,nas[i]);
 				} else emit_s(nuovo,nas[i]);
@@ -2456,7 +2458,10 @@ static void controllaLetturaPura(parserState* s,const char* nome){
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
 	if (scopeCerca(m,nome)>=0){
-		if (elencoHa(m->cost,m->nc,nome) || elencoHa(m->est,m->ne,nome)) return;
+		if (elencoHa(m->cost,m->nc,nome)) return;
+		// preso con from: una copia, costante solo se lo era nel modulo d'origine, che il compilatore
+		// non vede: lo controlla PURE_READ a runtime
+		if (elencoHa(m->est,m->ne,nome)) {emit_s(P_PURE_READ,nome);return;}
 		errorePuro(s,riga,colonna,byte,"'%s' is a module variable: a pure func cannot read it\n",nome);
 		return;
 	}
@@ -2464,6 +2469,7 @@ static void controllaLetturaPura(parserState* s,const char* nome){
 		s->capPuriDiff=s->capPuriDiff?s->capPuriDiff*2:8;
 		s->puriDiff=realloc(s->puriDiff,s->capPuriDiff*sizeof(*s->puriDiff));
 	}
+	emit_s(P_PURE_READ,nome);               // dichiarato dopo, magari con from: anche a runtime
 	s->puriDiff[s->nPuriDiff].nome=malloc(strlen(nome)+1);
 	strcpy(s->puriDiff[s->nPuriDiff].nome,nome);
 	s->puriDiff[s->nPuriDiff].riga=riga;

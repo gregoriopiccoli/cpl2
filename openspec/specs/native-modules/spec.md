@@ -11,7 +11,7 @@ averli importati con `import`, a differenza dei built-in sempre presenti.
 
 `import <nome>` di un modulo nativo SHALL creare nel contesto dell'importatore il simbolo
 `<nome>`, il cui valore è il modulo, con le stesse regole dei moduli `.pcd`: nessun nome del
-modulo copiato, e un nome locale già presente è l'errore `name already in context`. Le funzioni del modulo SHALL essere raggiungibili come `<nome>.<funzione>`. Senza
+modulo copiato, e un nome locale già presente è l'errore `<nome>: name already in context`. Le funzioni del modulo SHALL essere raggiungibili come `<nome>.<funzione>`. Senza
 l'`import` i nomi del modulo SHALL NOT essere visibili.
 
 #### Scenario: chiamata dopo import
@@ -33,7 +33,7 @@ oggetto per ogni `import` successivo da moduli diversi, come un modulo `.pcd` in
 
 #### Scenario: due import nello stesso programma
 - **WHEN** il programma esegue `import time` due volte
-- **THEN** il secondo `import` fallisce con `name already in context`
+- **THEN** il secondo `import` fallisce con `time: name already in context`
 
 #### Scenario: import da due moduli
 - **WHEN** un modulo `m` esegue `import time` e il programma esegue `import m`, `import time`,

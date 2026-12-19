@@ -7,12 +7,14 @@ true false
 7 1 true
 true
 begin
+5 true
 55: incr is not pure
-160: conta is not pure
-166: conta is not pure
-151: conta is not pure
-178: typecheck is not pure
-184: Milliseconds is not pure
-190: ConInit is not pure
-196: ConCampo is not pure
-147: losco is not pure
+174: conta is not pure
+180: conta is not pure
+165: conta is not pure
+192: typecheck is not pure
+198: Milliseconds is not pure
+204: ConInit is not pure
+210: ConCampo is not pure
+161: losco is not pure
+141: 'fpx' is a module variable: a pure func cannot read it

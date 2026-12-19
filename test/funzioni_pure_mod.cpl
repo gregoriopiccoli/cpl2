@@ -1,0 +1,9 @@
+-- modulo di funzioni_pure.cpl: nomi presi con from da una funzione pura (una variabile, una
+-- costante, una func pura, una classe)
+var int fpx := 5
+const int fpk := 3
+func int fpf(int a) pure
+  result := a + 1
+end
+class FPc
+end
