@@ -182,6 +182,7 @@ codice.
 | esito | significato |
 |---|---|
 | `proved` | l'obbligo vale **sempre** |
+| `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
@@ -193,6 +194,9 @@ Le garanzie:
 - **`refuted`** vuol dire che il controesempio porta all'errore su un percorso senza approssimazioni,
   **supponendo che ogni chiamata precedente ritorni normalmente** (come si suppone che passino i
   controlli impliciti precedenti).
+- **`proved assuming laws`** vale quanto le leggi usate: `verify` non le dimostra, le prende per vere.
+  `./interpreter -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
+  restano nascoste come loro.
 - **`not proved`** non dice niente: il "possibile controesempio" va controllato a mano.
 
 Nei controesempi un valore che non è `nil`, un intero o un bool (una stringa, un oggetto...) si scrive
@@ -410,6 +414,62 @@ codice del modulo, nemmeno dopo una chiamata.
 
 ---
 
+### 5.6 Func pure e leggi
+
+**Una func pura è una funzione dei suoi argomenti.** Una chiamata risolta di una func `pure` del
+modulo con risultato `int`, `int!`, `bool` o `bool!` non dà un valore qualunque, ma *il* valore della
+func per quegli argomenti: due chiamate con gli stessi argomenti hanno lo stesso risultato. Lo stesso
+vale chiamando un valore del tipo di un'astratta `pure` (con l'implementazione come argomento in più).
+È un fatto, non un'ipotesi: l'esito resta `proved`. Se un parametro non è `int` o `bool` (un oggetto,
+un contenitore), conta anche lo **stato**: ogni effetto (una scrittura in un oggetto, una chiamata,
+anche di una func pura, che può modificare gli oggetti ricevuti) lo cambia, e dopo la stessa chiamata
+può dare un altro risultato. Un oggetto conta per la sua identità, non per il contenuto.
+
+**Le leggi come ipotesi.** Le leggi a una riga (`docs/leggi in cpl2.md`) delle func e delle astratte
+pure del modulo sono **ipotesi**: per ogni chiamata del soggetto nell'unità, `verify` lega i parametri
+della legge agli argomenti e assume che l'espressione della legge sia vera, se gli argomenti sono dei
+tipi dei parametri della legge (con le regole di `is`: `int` non contiene `nil`) e l'espressione si
+valuta senza errori. Un obbligo si prova prima senza le leggi; se non basta, con le leggi, e allora
+l'esito è `proved assuming laws` e il riepilogo le conta a parte:
+
+```
+func int distanza(int a, int b) pure abstract
+law distanza.simmetria(int a, int b) distanza(a, b) = distanza(b, a)
+
+func int! resto(int! x) pure
+  result := x mod 7
+end
+
+proc p(distanza d, int! x, int! y, int z)
+  assert resto(x) = resto(x)
+  assert d(x, y) = d(y, x)
+  assert d(z, y) = d(y, z)
+end
+```
+
+```
+$ ./verify --all m
+m:9: assert proved
+m:10: operand proved
+m:10: assert proved assuming laws
+m:11: operand proved
+m:11: assert not proved
+  possible counterexample: d = <other value>, x = -9223372036854774572, y = -9223372036854768089, z = nil
+verify: 4 proved (1 assuming laws), 0 refuted, 1 not proved
+```
+
+La riga 11 resta aperta: `z` può essere `nil`, e la legge vale solo per gli `int`. Il controesempio di
+un obbligo non dimostrato viene dalla query con le leggi, quindi le rispetta. Anche una chiamata
+diretta di un'implementazione (`manhattan(x, y)` con `func int manhattan(...) <distanza> pure`) usa le
+leggi della sua astratta.
+
+Quali leggi: a una riga, di una func o astratta pura con risultato `int`/`bool`, con parametri `int`,
+`bool`, `any` o classi del modulo, in cui una chiamata del soggetto ha come argomenti parametri della
+legge che li coprono tutti (`distanza(a, b)` lega `a` e `b`; in `distanza(a, c) <= distanza(a, b) +
+distanza(b, c)` nessuna chiamata li lega tutti e tre). Le altre restano test; `VERIFY_UNITA=1` le
+elenca con il motivo (sezione 7). Una legge falsa rende "dimostrato" quello che ne dipende, come un
+`assume` falso: per questo l'esito lo dice.
+
 ## 6. Come aiutare `verify`
 
 - **`T!` invece di `T`.** I tipi senza `!` ammettono `nil`, e un `int` che può essere `nil` rende ogni
@@ -421,6 +481,8 @@ codice del modulo, nemmeno dopo una chiamata.
   file). Con prudenza: un `assume` falso rende "dimostrato" quello che segue.
 - **Chiamate risolvibili.** Argomenti posizionali, funzioni del modulo, istanziazioni scritte: sono le
   chiamate di cui `verify` usa i contratti.
+- **Leggi per le func pure.** Di una chiamata `verify` non conosce il risultato; una legge a una riga
+  (`law distanza.simmetria(...)`) gli dice una proprietà, segnalata con `proved assuming laws`.
 - **Meno stato condiviso.** Una variabile del modulo che le funzioni scrivono diventa sconosciuta a
   ogni chiamata; una costante (`const`) o una variabile stabile no.
 
@@ -434,6 +496,13 @@ codice del modulo, nemmeno dopo una chiamata.
 ```
 func quadrato [3,23) testa [8,15) coda [22,22)
 proc usa [24,36) testa [29,29) coda [35,35)
+```
+
+Prima delle unità elenca le leggi del modulo, usate come ipotesi o no (con il motivo):
+
+```
+law distanza.simmetria: used (2 patterns)
+law piu.commuta: not used: not a one-line law
 ```
 
 I controesempi dipendono dalla versione del risolutore: un'altra versione di `z3` può dare valori
@@ -451,6 +520,9 @@ diversi con gli stessi esiti.
 - **Valori** di stringhe, float, date e contenitori; i predicati `with` e le unioni.
 - **Chiamate** fra moduli, ai metodi, per nome o con spread, al template di una generica, alle
   generiche con vincoli o con parametri valore: restano opache.
+- **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
+  non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
+  le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.
 - **Stati delle classi:** l'obbligo `state of f`; il `pre` implicito di un metodo in uno stato è
   opaco.
 - **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma

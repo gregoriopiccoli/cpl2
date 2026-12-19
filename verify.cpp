@@ -143,9 +143,21 @@ static string nelRange(const string& t){
 }
 
 // le dichiarazioni e gli assiomi di un'unita': definizioni di costanti nuove, sempre vere
+struct Applicazione;
+
 struct Ctx {
   vector<string> righe;
   int n=0;
+  // change leggi-in-verify: i simboli dichiarati a richiesta (identita' degli oggetti, funzioni delle
+  // applicazioni), l'ultima versione dello stato, le ipotesi di legge (solo nella seconda query) e
+  // le applicazioni di func pure create nell'unita'
+  set<string> dichiarati;
+  int versioni=0;
+  vector<string> leggi;
+  vector<shared_ptr<Applicazione>> applicazioni;
+  void dichiara(const string& riga,const string& nome){
+    if (dichiarati.insert(nome).second) righe.push_back(riga);
+  }
   string nuovo(const char* sorta,const char* pref="k"){
     string nome=string(pref)+to_string(n++);
     righe.push_back(string("(declare-const ")+nome+" "+sorta+")");
@@ -239,7 +251,26 @@ struct Val {
   // un'istanza di una classe che ne deriva (o vi si conforma), e per checkIstanziazioni
   // dell'interprete la sua unica istanziazione di quel template e' questa. istNonNil: il tipo e' C[...]!
   bool istDich=false, istNonNil=false;
+  // change leggi-in-verify: l'identita' di un oggetto (etichetta 3), il nome di una costante Int
+  // dichiarata solo se un'applicazione la usa. Una copia del valore e' lo stesso oggetto; vuota =
+  // sconosciuta (un'applicazione le da' una costante nuova: nessuna uguaglianza, prudente)
+  string id;
 };
+
+// una chiamata di una func pura (o di un'astratta pura) del modulo: chiave = nome della func o
+// "@a"; impl l'implementazione di un'astratta; args gli argomenti (con l'identita' assegnata); stato
+// la versione dello stato prima della chiamata; risultato il valore dato alla chiamata
+struct Applicazione {
+  string chiave;
+  bool conImpl=false;
+  Val impl;
+  vector<Val> args;
+  int stato=0;
+  Val risultato;
+};
+
+static long nIdentita=0;
+static string nuovaIdentita(){ return "o"+to_string(nIdentita++); }
 
 static bool ugualiVal(const Val& a,const Val& b){
   return a.tag==b.tag && a.i==b.i && a.b==b.b && a.tipo==b.tipo && a.ty==b.ty && a.func==b.func && a.rif==b.rif &&
@@ -260,7 +291,7 @@ static string tagE(const Val& v,int k){
 static Val vNil(){ Val v; return v; }
 static Val vInt(const string& i,bool approx=false){ Val v; v.tag="1"; v.i=i; v.approx=approx; return v; }
 static Val vBool(const string& b,bool approx=false){ Val v; v.tag="2"; v.b=b; v.approx=approx; return v; }
-static Val vOpaco(){ Val v; v.tag="3"; v.opaco=true; return v; }
+static Val vOpaco(){ Val v; v.tag="3"; v.opaco=true; v.id=nuovaIdentita(); return v; }
 static Val vOpacoDi(const char* genere){ Val v=vOpaco(); v.di=genere; v.esatta=true; return v; }
 static Val vTipo(Ty t){ Val v; v.tipo=true; v.ty=t; return v; }
 
@@ -286,7 +317,7 @@ static Val nuovoDi(Ctx& c,Ty t,bool approx){
   switch (t) {
     case T_INTN: v.tag="1"; break;
     case T_BOOLN: v.tag="2"; break;
-    case T_OTHERN: case T_CLSN: v.tag="3"; v.opaco=true; return v;
+    case T_OTHERN: case T_CLSN: v.tag="3"; v.opaco=true; v.id=nuovaIdentita(); return v;
     default: v.tag=c.nuovo("Int","t"); break;
   }
   if (t!=T_BOOLN) { v.i=c.nuovo("Int","i"); c.assioma(nelRange(v.i)); }
@@ -299,6 +330,7 @@ static Val nuovoDi(Ctx& c,Ty t,bool approx){
     c.assioma(vincolo(t,v));
   }
   v.opaco=(t==T_ANY || t==T_UNK || t==T_OTHER || t==T_CLS);
+  if (v.opaco) v.id=nuovaIdentita();
   return v;
 }
 
@@ -345,6 +377,11 @@ struct Unita {
 
 static vector<Unita> unita;
 static map<string,int> funcModulo;    // func/proc del modulo (non metodi, non generiche) -> unita'
+// l'identita' della func del modulo n come valore (change leggi-in-verify)
+static string idFunz(const string& n){
+  auto f=funcModulo.find(n);
+  return f==funcModulo.end()?"":"fn"+to_string(f->second);
+}
 // le func/proc astratte del modulo, che sono anche tipi nominali (change leggi-e-test), e per ogni
 // func/proc del modulo le astratte che dichiara con <f> (IMPLEMENTS_FUNC); noto=false se un tipo di
 // <f> non e' un nome semplice. Nei valori e nei tipi: "&f" una func/proc del modulo (Val::di),
@@ -352,6 +389,10 @@ static map<string,int> funcModulo;    // func/proc del modulo (non metodi, non g
 static set<string> astratteModulo;
 struct Implementa { set<string> astratte; bool noto=true; };
 static map<string,Implementa> implementaModulo;
+// change leggi-in-verify: le func pure del modulo con risultato int/bool (chiave: il nome) e le
+// astratte pure (chiave "@a"); le loro chiamate sono applicazioni dei simboli ap<k>t/ap<k>i/ap<k>b
+struct InfoFunz { int k=0; bool stato=false; int npar=0; };
+static map<string,InfoFunz> funzPure;
 static map<string,int> funcGeneriche; // func/proc generiche del modulo senza vincoli -> unita'
 // change verifica-parametri-valore
 // le classi generiche del modulo: per ogni parametro, nell'ordine, se e' un parametro valore
@@ -741,6 +782,7 @@ struct Stato {
   bool vivo=true;
   string pc="true";
   bool approx=false;
+  int stato=0;              // la versione dello stato degli oggetti: cambia a ogni effetto (leggi-in-verify)
   map<string,Var> vars;
   vector<Val> pila;
 };
@@ -757,6 +799,9 @@ struct Esec {
   Unita* u;                 // l'unita' (nullptr per il modulo)
   Modo modo=M_UNITA;
   int profondita=0;
+  // l'istanza di una legge (change leggi-in-verify): nessun obbligo registrato, un errore certo
+  // chiude il cammino (la legge vale solo dove si valuta senza errori)
+  bool modoLegge=false;
   int rigaChiamata=0; long seqChiamata=0; string nomeChiamata;
   Stato st;
   map<int,vector<Stato>> pend;
@@ -848,7 +893,7 @@ struct Esec {
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
-    bool mostra=registra && modoInv!=2 && (modo==M_UNITA || (modo==M_TESTA && nome.compare(0,7,"pre of ")==0));
+    bool mostra=registra && modoInv!=2 && !modoLegge && (modo==M_UNITA || (modo==M_TESTA && nome.compare(0,7,"pre of ")==0));
     if (mostra) {
       Obbligo o;
       o.riga=modo==M_UNITA?riga:rigaChiamata;
@@ -862,6 +907,7 @@ struct Esec {
     // non chiude il cammino: la verifica prosegue come se l'errore fosse corretto, per trovare
     // anche quelli dopo; chi lo chiama da' all'operazione un risultato qualunque (erroreCerto)
     string ipotesi=negato?ok:eNot(cattivo);
+    if (ipotesi=="false" && modoLegge) { st.vivo=false; return; }
     if (ipotesi=="false") { erroreCerto=true; return; }
     assumi(ipotesi);
   }
@@ -1034,6 +1080,7 @@ struct Esec {
   // che la chiamata termini normalmente, e un obbligo dopo di lei e' confutato se i suoi ingressi
   // lo raggiungono quando le chiamate prima terminano
   void effetti(){
+    st.stato=++C().versioni;
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
       if (funzione && it->first.compare(0,2,"m:")==0) { it=st.vars.erase(it); continue; }
@@ -1075,6 +1122,7 @@ struct Esec {
       if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
     }
     if (mod) effetti();
+    st.stato=++C().versioni;   // il ciclo o il try possono aver scritto negli oggetti
     st.approx=true;
     Stato r=st;
     st=salva;
@@ -1086,7 +1134,11 @@ struct Esec {
   Val unisciVal(const vector<const Val*>& vs,const vector<string>& pcs){
     bool tutti=true, approx=false, opaco=false;
     for (const Val* v:vs) { if (!ugualiVal(*v,*vs[0])) tutti=false; approx|=v->approx; opaco|=v->opaco; }
-    if (tutti) { Val r=*vs[0]; r.approx=approx; r.opaco=opaco; return r; }
+    if (tutti) {
+      Val r=*vs[0]; r.approx=approx; r.opaco=opaco;
+      for (const Val* v:vs) if (v->id!=r.id) r.id.clear();    // oggetti diversi: identita' sconosciuta
+      return r;
+    }
     for (const Val* v:vs) if (v->tipo || !v->func.empty() || !v->rif.empty() || !v->classe.empty() || !v->generica.empty() ||
                               !v->modello.empty() || v->istArgs) {
       bool soloTipi=true;
@@ -1120,6 +1172,8 @@ struct Esec {
     vector<string> pcs;
     string pc="false";
     for (Stato* s:vivi) { pcs.push_back(s->pc); pc=eOr(pc,s->pc); r.approx|=s->approx; }
+    r.stato=vivi[0]->stato;
+    for (Stato* s:vivi) if (s->stato!=r.stato) { r.stato=++C().versioni; break; }
     r.pc=C().def("Bool",pc);
     for (Stato* s:vivi) if (s->pila.size()!=vivi[0]->pila.size()) interrompi("stack at a label");
     for (size_t k=0;k<vivi[0]->pila.size();k++) {
@@ -1167,7 +1221,7 @@ struct Esec {
   Val leggiModulo(const string& n){
     if (funzione) {
       auto f=funcModulo.find(n);
-      if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; v.di="&"+n; v.esatta=true; return v; }
+      if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; v.di="&"+n; v.esatta=true; v.id=idFunz(n); return v; }
       if (tipiModulo.find(n)==tipiModulo.end()) {
         if (classiModulo.count(n)) { Val v=vOpaco(); v.classe=n; return v; }
         if (funcGeneriche.count(n) || modelliFunz.count(n)) { Val v=vOpaco(); v.generica=n; return v; }
@@ -1482,12 +1536,16 @@ struct Esec {
       auto f=funcModulo.find(callee.di.substr(1));
       if (f!=funcModulo.end() && unita[f->second].func) {
         const Unita& g=unita[f->second];
+        int stato0=st.stato;
         riceventeOggetto(callee);
         effetti();
         // il tipo del risultato dell'astratta; non nil se lo esclude (con -c l'implementazione che
         // finisce con result nil si ferma: change risultato-assegnato)
         Var rv; rv.cls=g.risCls; rv.ts=g.risTs;
-        push(nuovoVar(rv,g.risPar>=0?T_UNK:g.ris));
+        Val r=nuovoVar(rv,g.risPar>=0?T_UNK:g.ris);
+        // un'astratta pura: l'applicazione della sua funzione all'implementazione e agli argomenti
+        applica(callee.di,&callee,arg,r,stato0);
+        push(r);
         return;
       }
     }
@@ -1585,8 +1643,11 @@ struct Esec {
     Ty ris=tipoParm(g.ris,g.risCls,g.risTs,g.risPar,g.risParNonNil,targs,risCls,risTs);
     vector<bool> argCerto(arg.size(),false);
     for (size_t j=0;j<arg.size();j++) argCerto[j]=controllaTipo(g.parms[j].nome,tp[j],cp[j],sp[j],arg[j]);
+    int stato0=st.stato;
     Esec testa(ctx,true,&g);
     testa.modo=M_TESTA;
+    testa.modoLegge=modoLegge;
+    testa.st.stato=st.stato;
     testa.profondita=profondita+1;
     // gli ingressi sono quelli dell'unita' chiamante: un "pre of f" confutato ne stampa i valori
     testa.ingressi=ingressi;
@@ -1624,10 +1685,22 @@ struct Esec {
       if (nonNilR) rt=nonNil(rt);
       r=nuovoVar(rv,rt);
       if (nonNilR && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
+      // una func pura: il risultato e' l'applicazione della sua funzione agli argomenti; e, se
+      // implementa astratte pure del modulo, quella di ciascuna con lei come implementazione
+      if (!g.metodo && !targs) {
+        if (!astratteModulo.count(g.nome)) applica(g.nome,nullptr,arg,r,stato0);
+        auto im=implementaModulo.find(g.nome);
+        if (im!=implementaModulo.end() && im->second.noto) {
+          Val gv=vOpaco(); gv.func=g.nome; gv.di="&"+g.nome; gv.esatta=true; gv.id=idFunz(g.nome);
+          for (const string& a:im->second.astratte) applica("@"+a,&gv,arg,r,stato0);
+        }
+      }
     }
     if (codaOk && st.vivo && g.func) {
       Esec coda(ctx,true,&g);
       coda.modo=M_CODA;
+      coda.modoLegge=modoLegge;
+      coda.st.stato=st.stato;
       coda.profondita=profondita+1;
       coda.rigaChiamata=testa.rigaChiamata;
       coda.seqChiamata=testa.seqChiamata;
@@ -1647,6 +1720,60 @@ struct Esec {
       } catch (Interrotto&) {}
     }
     push(r);
+  }
+
+  // ---- applicazioni di func pure (change leggi-in-verify)
+
+  // l'identita' di un oggetto come termine (dichiarata la prima volta che serve)
+  string idTermine(const Val& v){
+    if (v.id.empty()) return C().nuovo("Int","o");
+    C().dichiara("(declare-const "+v.id+" Int)",v.id);
+    return v.id;
+  }
+  // un argomento come quattro termini normalizzati: etichetta, intero, bool, identita' (ognuno
+  // conta solo per la sua etichetta, cosi' due valori uguali danno termini uguali)
+  vector<string> argomento(const Val& v){
+    string t1=tagE(v,1), t2=tagE(v,2), t3=tagE(v,3);
+    string i=t1=="false"?"0":t1=="true"?v.i:eIte(t1,v.i,"0");
+    string b=t2=="false"?"false":t2=="true"?v.b:eIte(t2,v.b,"false");
+    string o=t3=="false"?"0":t3=="true"?idTermine(v):eIte(t3,idTermine(v),"0");
+    return {v.tag,i,b,o};
+  }
+  // r e' il risultato della chiamata della func pura di chiave ch: r = F(stato, impl, argomenti).
+  // E' un fatto (una func pura e' una funzione dei suoi argomenti e, se ne riceve oggetti, dello
+  // stato), quindi un assioma; l'applicazione si registra per le leggi
+  void applica(const string& ch,const Val* impl,const vector<Val>& arg,const Val& r,int stato){
+    auto f=funzPure.find(ch);
+    if (f==funzPure.end() || (int)arg.size()!=f->second.npar) return;
+    for (const Val& a:arg) if (a.tipo || a.istTipo) return;
+    if (impl && (impl->tipo || impl->istTipo)) return;
+    auto ap=make_shared<Applicazione>();
+    ap->chiave=ch; ap->stato=stato;
+    string args, sorte;
+    if (f->second.stato) { args+=" "+to_string(stato); sorte+=" Int"; }
+    if (impl) {
+      ap->conImpl=true; ap->impl=*impl;
+      if (ap->impl.id.empty()) ap->impl.id=nuovaIdentita();
+      args+=" "+idTermine(ap->impl); sorte+=" Int";
+    }
+    for (const Val& a0:arg) {
+      Val a=a0;
+      if (a.id.empty() && tagE(a,3)!="false") a.id=nuovaIdentita();
+      for (const string& t:argomento(a)) args+=" "+t;
+      sorte+=" Int Int Bool Int";
+      ap->args.push_back(a);
+    }
+    string F="ap"+to_string(f->second.k);
+    string dom="("+(sorte.empty()?string():sorte.substr(1))+")";
+    C().dichiara("(declare-fun "+F+"t "+dom+" Int)",F+"t");
+    C().dichiara("(declare-fun "+F+"i "+dom+" Int)",F+"i");
+    C().dichiara("(declare-fun "+F+"b "+dom+" Bool)",F+"b");
+    auto app=[&](const string& s){ return args.empty()?F+s:"("+F+s+args+")"; };
+    C().assioma(eEq(r.tag,app("t")));
+    C().assioma(eEq(r.i,app("i")));
+    C().assioma(eEq(r.b,app("b")));
+    ap->risultato=r;
+    C().applicazioni.push_back(ap);
   }
 
   // ---- il ciclo principale
@@ -1717,7 +1844,7 @@ struct Esec {
         // nel codice di modulo: la dichiarazione; il corpo e' un'altra unita'
         if (st.vivo) {
           if (x.code==P_FUNC) pop();
-          Var v; v.cost=true; v.v=vOpaco(); v.v.func=x.op; v.v.di="&"+x.op; v.v.esatta=true;
+          Var v; v.cost=true; v.v=vOpaco(); v.v.func=x.op; v.v.di="&"+x.op; v.v.esatta=true; v.v.id=idFunz(x.op);
           st.vars[x.op]=v;
         }
         k=fineDi[k];
@@ -2491,6 +2618,159 @@ static void dividiInUnita(){
 }
 
 // ---------------------------------------------------------------------------------------------
+// le leggi come ipotesi (change leggi-in-verify)
+
+// una legge a una riga usabile: la func nascosta law.<s>.<n> come unita' (parametri della legge,
+// poi il soggetto), la chiave del soggetto in funzPure e gli schemi: per ogni chiamata del soggetto
+// nella legge con argomenti che sono parametri della legge, l'indice del parametro di ogni argomento
+struct Legge { string nome, soggetto, chiave; Unita u; vector<vector<int>> schemi; };
+static vector<Legge> leggiUsabili;
+static vector<pair<string,string>> leggiEscluse;   // nome, motivo (VERIFY_UNITA)
+
+static bool tipoLeggeAmmesso(Ty t){
+  return t==T_INT || t==T_INTN || t==T_BOOL || t==T_BOOLN || t==T_ANY || t==T_CLS || t==T_CLSN;
+}
+
+static void funzioniPure(){
+  int k=0;
+  for (auto& [n,idx]:funcModulo) {
+    const Unita& u=unita[idx];
+    if (!u.func || u.metodo || !u.ok || u.corpo>=(int)prg.size() || prg[u.corpo].code!=P_PURE) continue;
+    if (!(u.ris==T_INT || u.ris==T_INTN || u.ris==T_BOOL || u.ris==T_BOOLN) || u.risPar>=0) continue;
+    InfoFunz f;
+    bool ok=true;
+    for (const Parm& p:u.parms) {
+      if (p.rif || p.variadico) ok=false;
+      if (!(p.t==T_INT || p.t==T_INTN || p.t==T_BOOL || p.t==T_BOOLN)) f.stato=true;
+    }
+    if (!ok) continue;
+    f.k=k++;
+    f.npar=(int)u.parms.size();
+    funzPure[astratteModulo.count(n)?"@"+n:n]=f;
+  }
+}
+
+static void leggiDelModulo(){
+  for (int k=0;k<(int)prg.size();k++) {
+    if (prg[k].code!=P_FUNC || prg[k].op.compare(0,4,"law.")!=0) continue;
+    Legge L;
+    L.nome=prg[k].op.substr(4);
+    size_t d=L.nome.rfind('.');
+    if (d==string::npos) continue;
+    L.soggetto=L.nome.substr(0,d);
+    L.u.nome=prg[k].op; L.u.func=true; L.u.inizio=k; L.u.fine=fineDi[k];
+    vector<TipoD> pila;
+    int j=k+1;
+    bool ok=true;
+    for (;j<L.u.fine && prg[j].code!=P_ENDPARM;j++) {
+      if (prg[j].code==P_PARM) {
+        if (pila.empty()) { ok=false; break; }
+        Parm p; p.nome=prg[j].op; p.t=pila.back().t; p.cls=pila.back().cls; pila.pop_back();
+        L.u.parms.push_back(p);
+        continue;
+      }
+      if (!valutaTipi(j,j+1,pila)) { ok=false; break; }
+    }
+    L.u.corpo=j+1;
+    auto escludi=[&](const char* m){ leggiEscluse.push_back({L.nome,m}); };
+    if (!ok || L.u.parms.empty()) { escludi("parameters"); continue; }
+    Parm sogg=L.u.parms.back();
+    L.u.parms.pop_back();
+    if (L.u.corpo>=L.u.fine || prg[L.u.corpo].code!=P_PURE) { escludi("not a one-line law"); continue; }
+    L.chiave=astratteModulo.count(L.soggetto)?"@"+L.soggetto:L.soggetto;
+    auto f=funzPure.find(L.chiave);
+    if (f==funzPure.end()) { escludi("the subject is not a pure func with an int or bool result"); continue; }
+    bool tipiOk=true;
+    for (const Parm& p:L.u.parms) if (!tipoLeggeAmmesso(p.t)) tipiOk=false;
+    if (!tipiOk) { escludi("parameter type"); continue; }
+    map<string,int> indice;
+    for (int q=0;q<(int)L.u.parms.size();q++) indice[L.u.parms[q].nome]=q;
+    int np=f->second.npar;
+    for (int q=L.u.corpo;q+np+1<L.u.fine;q++) {
+      if (prg[q].code!=P_LOAD_LOCAL || primaParola(prg[q].op)!=sogg.nome) continue;
+      vector<int> sc;
+      for (int a=0;a<np;a++) {
+        const Ins& x=prg[q+1+a];
+        auto it=x.code==P_LOAD_LOCAL?indice.find(primaParola(x.op)):indice.end();
+        if (it==indice.end()) break;
+        sc.push_back(it->second);
+      }
+      const Ins& c=prg[q+1+np];
+      if ((int)sc.size()!=np || c.code!=P_CALL || c.n!=np || c.callConFlag) continue;
+      set<int> legati(sc.begin(),sc.end());
+      if ((int)legati.size()==(int)L.u.parms.size()) L.schemi.push_back(sc);
+    }
+    if (L.schemi.empty()) { escludi("no call of the subject binds every parameter"); continue; }
+    L.u.parms.push_back(sogg);     // il soggetto resta l'ultimo parametro dell'unita'
+    leggiUsabili.push_back(L);
+  }
+}
+
+// un'istanza della legge L sull'applicazione ap con lo schema sc: la legge eseguita con i parametri
+// legati agli argomenti; l'ipotesi e' "argomenti dei tipi della legge e valutazione senza errori
+// implicano risultato true"
+static void istanzia(shared_ptr<Ctx> ctx,Legge& L,const vector<int>& sc,const Applicazione& ap,set<string>& fatte){
+  Esec e(ctx,true,&L.u);
+  e.modoLegge=true;
+  e.profondita=1;
+  e.st.stato=ap.stato;
+  size_t np=L.u.parms.size()-1;
+  vector<const Val*> leg(np,nullptr);
+  string guardia="true";
+  for (size_t j=0;j<sc.size();j++) {
+    const Val& a=ap.args[j];
+    if (!leg[sc[j]]) { leg[sc[j]]=&a; continue; }
+    auto x=e.argomento(*leg[sc[j]]), y=e.argomento(a);
+    for (int q=0;q<4;q++) guardia=eAnd(guardia,eEq(x[q],y[q]));
+  }
+  string chiave=L.nome+" "+to_string(ap.stato);
+  for (size_t p=0;p<np;p++) for (const string& t:e.argomento(*leg[p])) chiave+=" "+t;
+  if (ap.conImpl) chiave+=" "+e.idTermine(ap.impl);
+  if (!fatte.insert(chiave).second) return;
+  for (size_t p=0;p<np;p++) {
+    const Parm& pa=L.u.parms[p];
+    const Val& v=*leg[p];
+    if (pa.t==T_INT || pa.t==T_INTN) guardia=eAnd(guardia,tagE(v,1));
+    else if (pa.t==T_BOOL || pa.t==T_BOOLN) guardia=eAnd(guardia,tagE(v,2));
+    else if (pa.t==T_CLS || pa.t==T_CLSN) { bool ap_=false; guardia=eAnd(guardia,eAnd(tagE(v,3),e.istanzaDi(v,pa.cls,ap_))); }
+    Var x; x.t=pa.t; x.tv=pa.t; x.cls=pa.cls; x.v=v;
+    e.st.vars[pa.nome]=x;
+  }
+  Val s;
+  if (ap.conImpl) { s=ap.impl; s.func.clear(); s.di=L.chiave; s.esatta=false; }
+  else { s=vOpaco(); s.func=L.soggetto; s.di="&"+L.soggetto; s.esatta=true; s.id=idFunz(L.soggetto); }
+  Var xs; xs.t=T_ANY; xs.tv=T_ANY; xs.v=s;
+  e.st.vars[L.u.parms.back().nome]=xs;
+  Var r; r.t=T_ANY; r.tv=T_ANY; r.v=vNil();
+  e.st.vars["result"]=r;
+  try { e.esegui(L.u.corpo,L.u.fine); } catch (Interrotto&) { return; }
+  if (!e.st.vivo) return;
+  auto it=e.st.vars.find("result");
+  if (it==e.st.vars.end()) return;
+  const Val& v=it->second.v;
+  string tesi=eAnd(tagE(v,2),v.b);
+  string ipotesi=eAnd(guardia,e.st.pc);
+  if (ipotesi=="false" || tesi=="true") return;
+  ctx->leggi.push_back("(assert (=> "+ipotesi+" "+tesi+"))");
+}
+
+// istanzia le leggi sulle applicazioni dell'unita', due giri (le istanze ne creano di nuove)
+static void istanziaLeggi(shared_ptr<Ctx> ctx){
+  if (leggiUsabili.empty()) return;
+  set<string> fatte;
+  size_t da=0;
+  for (int giro=0;giro<2;giro++) {
+    size_t a=ctx->applicazioni.size();
+    for (size_t q=da;q<a;q++) {
+      shared_ptr<Applicazione> ap=ctx->applicazioni[q];
+      for (Legge& L:leggiUsabili) if (L.chiave==ap->chiave)
+        for (const auto& sc:L.schemi) istanzia(ctx,L,sc,*ap,fatte);
+    }
+    da=a;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // il solver (D6)
 
 static string solver="z3";
@@ -2551,12 +2831,13 @@ static string valoreSexp(const Sexp& e){
 }
 
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
-static string chiedi(const Obbligo& o,const string& obiettivo,string& modello){
+static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false){
   string f=dirTemp+"/q"+to_string(nQuery++)+".smt2";
   {
     ofstream q(f);
     q << "(set-option :produce-models true)\n";
     for (const string& r:o.ctx->righe) q << r << "\n";
+    if (conLeggi) for (const string& r:o.ctx->leggi) q << r << "\n";
     q << "(assert " << o.pc << ")\n";
     q << "(assert " << obiettivo << ")\n";
     q << "(check-sat)\n";
@@ -2734,7 +3015,11 @@ int main(int argc,char** argv){
   nomeModulo=nomeModuloDi(fn);
 
   dividiInUnita();
+  funzioniPure();
+  leggiDelModulo();
   if (getenv("VERIFY_UNITA")) {
+    for (const Legge& L:leggiUsabili) fprintf(stderr,"law %s: used (%d patterns)\n",L.nome.c_str(),(int)L.schemi.size());
+    for (const auto& [n,m]:leggiEscluse) fprintf(stderr,"law %s: not used: %s\n",n.c_str(),m.c_str());
     for (const Unita& u:unita)
       fprintf(stderr,"%s %s [%d,%d) testa [%d,%d) coda [%d,%d)%s\n",u.func?"func":"proc",u.nome.c_str(),
               u.inizio,u.fine+1,u.corpo,u.testaFine,u.codaInizio,u.fine,u.codaOk?"":" (coda non usabile)");
@@ -2755,6 +3040,7 @@ int main(int argc,char** argv){
     catch (Interrotto& i) {
       e.obbligo("unsupported "+i.motivo,"false","false",false,true);
     }
+    istanziaLeggi(e.ctx);
   }
   for (Unita& u:unita) {
     Esec e(make_shared<Ctx>(),true,&u);
@@ -2772,12 +3058,13 @@ int main(int argc,char** argv){
     catch (Interrotto& i) {
       e.obbligo("unsupported "+i.motivo,"false","false",false,true);
     }
+    istanziaLeggi(e.ctx);
   }
 
   stable_sort(obblighi.begin(),obblighi.end(),[](const Obbligo& a,const Obbligo& b){
     return a.riga!=b.riga?a.riga<b.riga:a.seq<b.seq;
   });
-  int dimostrati=0, confutati=0, aperti=0;
+  int dimostrati=0, confutati=0, aperti=0, conLeggi=0;
   for (const Obbligo& o:obblighi) {
     string mod1, mod2;
     string esito=chiedi(o,eNot(o.ok),mod1);
@@ -2792,15 +3079,24 @@ int main(int argc,char** argv){
       giudizio="not proved";
       if (esito=="sat") { cex=mod1; possibile=true; }
     }
+    // non dimostrato: con le ipotesi di legge (change leggi-in-verify)
+    // (un controesempio, se c'e', e' allora uno che rispetta le leggi)
+    if (giudizio=="not proved" && !o.ctx->leggi.empty()) {
+      string e2=chiedi(o,eNot(o.ok),mod2,true);
+      if (e2=="unsat") { giudizio="proved assuming laws"; cex.clear(); possibile=false; }
+      else if (e2=="sat") { cex=mod2; possibile=true; }
+    }
     if (giudizio=="proved") dimostrati++;
+    else if (giudizio=="proved assuming laws") { dimostrati++; conLeggi++; }
     else if (giudizio=="refuted") confutati++;
     else aperti++;
-    if (giudizio!="proved" || tuttiOpzione) {
+    if ((giudizio!="proved" && giudizio!="proved assuming laws") || tuttiOpzione) {
       printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),giudizio.c_str());
       if (!cex.empty()) printf("  %scounterexample: %s\n",possibile?"possible ":"",cex.c_str());
     }
   }
-  printf("verify: %d proved, %d refuted, %d not proved\n",dimostrati,confutati,aperti);
+  string leggiUsate=conLeggi>0?" ("+to_string(conLeggi)+" assuming laws)":"";
+  printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
   string pulisci="rm -rf "+virgolette(dirTemp);
   if (system(pulisci.c_str())!=0) {}
   return confutati>0?1:0;

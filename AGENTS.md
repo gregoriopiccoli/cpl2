@@ -528,7 +528,9 @@ Debug switches in `interpreter.cpp`:
   LSQ expr COMMA targ_list RSQ`, which emitted `GENERIC_INST n`: a name is a type or a variable, so the
   value decides. `pcodeMultiSlice`: a `templateObj`/`templateLegato` (and a `classObj`/`procObj`, for
   the old `is not generic` messages) goes to `istanziaInPila` (the body of `GENERIC_INST`, shared);
-  anything else `obj::multislice(idx)`. The indices are **copied** into a `vector` (the stack may grow
+  anything else `obj::multislice(idx)`. The value decides, not the name: `var any g := vector` then
+  `g[int, 10]` instantiates, the same line indexes when `g` holds an array (example in `docs/generici
+  in cpl2.md` section 3, added 2026-12-20). The indices are **copied** into a `vector` (the stack may grow
   during a method call) and stay on the stack until the end. `obj::multislice`/`multistoreslice`
   (`cplobject.h`, defined in `interpreter.cpp`) are the chain of `slice`/`storeslice` (intermediate
   values held by a `lockgc_ptr`: a `Slice` may return a fresh object); `instanceObj` overrides them
@@ -1630,10 +1632,12 @@ indented error message), `law s.n skipped: no sample of type int for v`, `test f
 failed: expected 4, got 3` / `: <error>`. Counters `theTestPassati`/`theTestFalliti`/`theLeggiSaltate`;
 `main` prints `test: <p> passed, <f> failed[, <s> skipped]` on stderr when at least one test ran, and
 returns 1 if one failed. `verify`: `IMPLEMENTS_FUNC` pops its types, `TEST` jumps to `Lfine` (the pieces
-are never reached), units named `law.*` are skipped. Measured: `fib(22)` 54.857.584 -> 54.858.466 `Ir`,
+are never reached), units named `law.*` are skipped as units, but since change leggi-in-verify
+(2026-12-20) the one-line laws of pure module funcs and pure abstracts are run as hypotheses on the
+calls of their subject (see "Pure funcs and laws" in "`verify`"). Measured: `fib(22)` 54.857.584 -> 54.858.466 `Ir`,
 the method loop 490.502.139 -> 490.505.633 (start-up only). Also fixed in passing: a tail `post` at the
 end of an incomplete `--repl` piece was `'post' must be at the start or at the end ...` instead of
-"incomplete" (exit 2). Not done: laws as hypotheses in `verify`, generated samples, examples with named/`@`/spread arguments,
+"incomplete" (exit 2). Not done: body-form laws as hypotheses in `verify` (one-line laws are, change leggi-in-verify, see "`verify`"), generated samples, examples with named/`@`/spread arguments,
 laws of generic subjects and of methods, inherited laws. Fixtures: `test/leggi.cpl`,
 `test/leggi_falliti.cpl` (compile-only, expected stderr in a comment), `test/leggi_err.cpl`,
 `test/verifica/leggi.cpl`. Manual: `docs/leggi in cpl2.md`. Spec: `openspec/specs/function-laws`,
@@ -2403,7 +2407,7 @@ or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exi
 cannot open p-code file: x.pcd`, `verify: x is not cpl2 p-code`, `verify: x has errors` (no
 `PCODEEND`), `verify: solver not found: z3`, `verify: solver error: ...`, an unknown option
 (+ usage). Report on stdout, in line order: `<module>:<line>: <obligation> <outcome>` for every
-obligation `refuted` or `not proved` (with `--all` also `proved`), then `  counterexample: a = 5,
+obligation `refuted` or `not proved` (with `--all` also `proved` and `proved assuming laws`), then `  counterexample: a = 5,
 b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
 <r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
 
@@ -2422,7 +2426,9 @@ be a field; a `LOAD` of a name of `theBuiltIn` is fine: the list is `nomiBuiltin
 **keep it equal to what `? builtin.Dict` prints** when a built-in is added; `@x` (`LOADREF`) is
 checked the same way, but a built-in counts as undeclared too: `@At: not a variable`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
-with `--typecheck` (a runtime error earlier on the path counts as not violating); `refuted` means
+with `--typecheck` (a runtime error earlier on the path counts as not violating), and it never uses
+a law: `proved assuming laws` is only as good as the one-line laws of the module, which `verify` takes
+as true (change leggi-in-verify, see "Pure funcs and laws" below); `refuted` means
 the solver found inputs reaching the failure on a path with no approximation, **assuming that
 every call before it returns normally** (as every earlier implicit check is assumed to pass):
 a call (and anything that counts as one: `LOADX`, `SLICE`, `LOAD_PARTIPO`, a constructor with
@@ -2547,6 +2553,33 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   operand not of a base genre may be an instance whose `Eq` runs code: `effetti()` as for a call; a
   left operand of a module class makes `operand` hold (change uguaglianza-istanze; test
   `test/verifica/uguaglianza_istanze.cpl`).
+- **Pure funcs and laws** (change leggi-in-verify): `funzioniPure()` (after `dividiInUnita`) gives
+  every pure (`PURE` first in the body) non-generic module func with an `int`/`int!`/`bool`/`bool!`
+  result and no `@`/variadic parameter the symbols `ap<k>t`/`ap<k>i`/`ap<k>b` (`funzPure`, key the
+  name, `"@a"` for an abstract). A resolved call of it with all arguments (`chiamataRisolta`), and a
+  call of a value of a pure abstract's type (`di` `"@a"`, the implementation as an extra argument),
+  call `Esec::applica`: the result's three terms equal the application to the arguments, each
+  flattened to tag, int, bool and **identity** (`Val::id`: `vOpaco`/`nuovoDi` give every opaque value
+  a fresh name, declared in the SMT file only when an application uses it, `Ctx::dichiara`; a merge of
+  different objects clears it; a module func value is `fn<unit>`, `idFunz`), plus the **state version**
+  when a parameter is not `int`/`bool` (`Stato::stato`, an int literal bumped by `effetti()`, `havoc`
+  and merges of different versions: every call is an effect, a pure func may still modify the objects
+  it gets). A direct call of an implementation `g <a>` is also the application of `a` with `g` as
+  implementation. These are axioms (facts): no `.ver` changed. The applications are recorded in
+  `Ctx::applicazioni`. `leggiDelModulo()` keeps the **one-line** laws (`PURE` first) of a subject in
+  `funzPure` with parameters `int`/`bool`/`any`/module classes and at least one **schema** (a call
+  `LOAD_LOCAL s`, `LOAD_LOCAL <law param>`..., `CALL n` binding every parameter); the others go to
+  `leggiEscluse` (`VERIFY_UNITA=1`: `law s.n: used (2 patterns)` / `not used: <reason>`). After each
+  unit `istanziaLeggi` (two rounds) runs the law unit `law.s.n` on every application of its subject and
+  schema in an `Esec` with `modoLegge` (no obligation recorded, nested heads/tails too; a certain error
+  kills the path), parameters bound to the arguments, the subject bound to the func or the
+  implementation, the application's state; it adds to `Ctx::leggi` `(=> (and guard pc) result-true)`,
+  guard = argument types by `is` rules (`int` excludes nil) and equal arguments for a repeated
+  parameter. The obligation's query is as before; if `not proved` and the unit has law hypotheses, a
+  second query with them (`chiedi(..., conLeggi)`): `unsat` is `proved assuming laws` (counted among
+  `proved`, hidden without `--all`, summary `verify: <p> proved (<l> assuming laws), ...` only when
+  l > 0), `sat` gives the counterexample. Test: `test/verifica/leggi_ipotesi.cpl`. Spec:
+  `openspec/specs/contract-verifier` (plus a requirement in `function-laws`); the change is archived as `2026-12-20-leggi-in-verify`.
 - **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
   unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
   input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation
@@ -2575,8 +2608,10 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `chiamate.cpl` got `preDaIngresso(int! n)` at its end (`chiamate:67: pre of dividi refuted`,
 `counterexample: n = 0`), run by `controesempi.cpl` as `prova(chiamate.preDaIngresso, 0)`; the two
 `pre of` refutations already in the fixtures have no inputs, so no other `.ver` changed.
-`verify_test.sh`: 40 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
-`astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19).
+`verify_test.sh`: 41 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
+`astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
+`leggi_ipotesi.cpl`, 2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done: class `invariant`s, `with` predicates, strings and containers, calls across modules,

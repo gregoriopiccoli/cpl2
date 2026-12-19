@@ -1,0 +1,69 @@
+-- verify usa le leggi a una riga come ipotesi segnalate (change leggi-in-verify)
+
+-- una func pura: due chiamate con gli stessi argomenti danno lo stesso risultato (senza leggi)
+func int! resto(int! x) pure
+  result := x mod 7
+end
+
+proc coerenza(int! y)
+  assert resto(y) = resto(y)
+end
+
+-- un'astratta pura con la sua legge: la simmetria vale per ogni implementazione
+func int distanza(int a, int b) pure abstract
+law distanza.simmetria(int a, int b) distanza(a, b) = distanza(b, a)
+
+proc simmetrica(distanza d, int! x, int! y)
+  assert d(x, y) = d(y, x)
+end
+
+-- la legge e' sui soli int: con un argomento che puo' essere nil non si applica
+proc forseNil(distanza d, int x, int! y)
+  assert d(x, y) = d(y, x)
+end
+
+-- un'implementazione chiamata direttamente usa le leggi della sua astratta
+func int manhattan(int a, int b) <distanza> pure
+  result := 0
+end
+
+proc diretta(int! x, int! y)
+  assert manhattan(x, y) = manhattan(y, x)
+end
+
+-- una legge di una func pura
+func int! succ(int! x) pure
+  result := 1
+end
+law succ.maggiore(int x) succ(x) > x
+
+proc crescente(int! y)
+  assert succ(y) > y
+end
+
+-- un oggetto modificato fra due chiamate: lo stato e' cambiato
+class C
+  var int! v := 0
+end
+
+func int! leggi(C! c) pure
+  result := 0
+end
+
+proc cambiato(C! c)
+  var int! a := leggi(c)
+  c.v := 1
+  assert a = leggi(c)
+end
+
+-- una legge con il corpo resta solo un test
+func int! piu(int! a, int! b) pure
+  result := 0
+end
+law piu.commuta(int a, int b)
+  post piu(a, b) = piu(b, a)
+end
+
+proc commutativa(int! x, int! y)
+  assert piu(x, y) = piu(y, x)
+end

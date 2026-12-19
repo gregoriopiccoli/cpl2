@@ -26,11 +26,11 @@ for ver in "$dir"/*.ver; do
     fallito "$b (--all output)"; diff "$ver" "$tmp/$b.tutti" >&2; continue
   fi
   atteso=0
-  grep -q '^verify: [0-9]* proved, [1-9][0-9]* refuted' "$ver" && atteso=1
+  grep -Eq '^verify: [0-9]* proved( \([0-9]* assuming laws\))?, [1-9][0-9]* refuted' "$ver" && atteso=1
   if [ $rc -ne $atteso ]; then fallito "$b (exit $rc, expected $atteso)"; continue; fi
   (cd "$tmp" && "$qui/verify" "$b") > "$tmp/$b.breve"
-  # senza --all: le righe "proved" (che non hanno controesempio) spariscono
-  awk '/: .* proved$/ && !/ not proved$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
+  # senza --all: le righe "proved" e "proved assuming laws" (che non hanno controesempio) spariscono
+  awk '/: .* proved( assuming laws)?$/ && !/ not proved$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
   if ! cmp -s "$tmp/$b.atteso" "$tmp/$b.breve"; then
     fallito "$b (output without --all)"; diff "$tmp/$b.atteso" "$tmp/$b.breve" >&2; continue
   fi

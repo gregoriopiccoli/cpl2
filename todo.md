@@ -1,4 +1,4 @@
-DA FARE: (69)
+DA FARE: (70)
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
@@ -6,8 +6,9 @@ DA FARE: (69)
 50. invarianti, il seguito: verify che usa gli invarianti di classe; il controllo quando un attributo
     cambia attraverso @x o un contenitore condiviso; old negli invarianti; invarianti dei blocchi
     begin; gli invarianti di repeat e quelli con un quantificatore come ipotesi in verify
-44. leggi: usarle come ipotesi in verify (una chiamata a un'implementazione sa le leggi della sua
-    astratta), campioni generati invece che scritti a mano, esempi con argomenti per nome/@/spread,
+44. leggi: come ipotesi in verify anche quelle con il corpo, di classi e di metodi, e quelle in cui
+    nessuna chiamata del soggetto lega tutti i parametri (la disuguaglianza triangolare); dimostrarle
+    in verify; campioni generati invece che scritti a mano, esempi con argomenti per nome/@/spread,
     leggi di soggetti generici e di metodi, leggi ereditate
 43. chiamate implicite in un contesto puro (accessori, Slice/Storeslice, Eq, predicati with, pre
     implicito degli stati, inizializzatori): oggi non sono controllate
@@ -31,11 +32,21 @@ DA FARE: (69)
 
 FATTO:
 
+56. change leggi-in-verify: in verify una chiamata di una func pura (o di un valore di un'astratta
+    pura) con risultato int/bool e' una funzione degli argomenti (e dello stato, se riceve oggetti):
+    due chiamate uguali danno lo stesso risultato, esito proved. Le leggi a una riga delle func e
+    astratte pure sono ipotesi istanziate sulle chiamate dell'unita' (senza quantificatori, due
+    giri): un obbligo dimostrato solo con loro e' "proved assuming laws", il riepilogo aggiunge
+    "(<l> assuming laws)". Nessun .ver esistente cambiato; test/verifica/leggi_ipotesi.cpl;
+    verify_test.sh riconosce il nuovo esito. Manuali: verify 4 e 5.6, leggi 7. Archiviata
+    (2026-12-20-leggi-in-verify)
 54. change indici-multipli: a[i, j, k] e a[i, j, k] := v (pcode MULTISLICE/MULTISTORESLICE), la catena
     su array/dict/tuple, i metodi speciali Multislice/Multistoreslice(v, i...) delle classi; in
     un'espressione l'istanziazione con la virgola passa da MULTISLICE (decide il valore), quindi
     anche vector[int, n+1]() funziona. Archiviata (2026-12-19-indici-multipli); dopo l'archiviazione
-    il requisito modificato di generic-syntax superava i 500 caratteri: diviso in due
+    il requisito modificato di generic-syntax superava i 500 caratteri: diviso in due. In docs/generici
+    (sezione 3) l'esempio del caso al limite: decide il valore, non il nome (g[int, 10] istanzia se g
+    vale il template, indicizza se vale un array)
 53. change clonazione: Clone() di array, dict, tuple e istanze, copia profonda (condivisioni e cicli
     conservati, stesso marchio, mai congelata: e' il Copy() rimasto dal const profondo); metodo
     speciale Clone delle classi (func senza parametri); senza Clone, la copia di default degli
