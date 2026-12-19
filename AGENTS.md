@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `verify` (`docs/<topic> in cpl2.md`). Each describes
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). Each describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too.
@@ -175,7 +175,8 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 `./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
 may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
 (report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
-spelling: recompile stale sources, see below), `--interactive`/`-i` (the session, see below). `-b` e `-c` si possono
+spelling: recompile stale sources, see below), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
+(run the program's `test` statements, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
 combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
 ```sh
@@ -451,6 +452,22 @@ Debug switches in `interpreter.cpp`:
   stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
   (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
   `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
+  **`Eq`** (change uguaglianza-istanze): `a = b` with an instance on the left calls `a.Eq(b)`
+  (`instanceObj::eq`, like `instanceObj::slice`), `a <> b` is `not` that (`obj::ne`'s default);
+  without `Eq` it is identity, never an error. `checkMetodiSpeciali()` stores `classObj::posEq`
+  (`class <m>.C: Eq must be a func with one parameter`, `Eq cannot be generic`); a non-bool result is
+  `Eq: the result is not a bool: <v>`. `Eq` need not be pure (owner's decision): like accessors and
+  `Slice`, the implicit call is not checked in a pure context. The left operand decides (`1 = p` is
+  still `int op = with a non int`); `nil` on either side never calls `Eq`. `pcodeEq`/`pcodeNe` now
+  keep **both operands on the stack** while `eq`/`ne` runs (the method is pushed above them), then
+  pop: +1 `Ir` per `=` (a loop of `i = 7`), `fib(22)` and the method loop unchanged. `verify`: an
+  `EQ`/`NE` whose left operand is opaque and not of a base genre (`Val::di` not `#...`) calls
+  `effetti()`; a left operand of a module class (`di` a class name) makes the `operand` obligation
+  hold (tag 3 compares with anything). No p-code change: an old `.pcd` comparing instances no longer
+  stops with `eq not implemented`. Not done: reflected `1 = p`, instances as dict keys, `<` between
+  instances. Fixtures: `test/metodi_speciali.cpl`, `test/leggi.cpl` (law `separa`),
+  `test/verifica/uguaglianza_istanze.cpl`. Spec: `class-special-methods`, `comparison-operators`,
+  `contract-verifier`.
 - **Accessors `get_X`/`set_X`** (change accessori): on an instance, `o.X`/`this.X` with no member
   `X` calls `get_X()`, `o.X := v` calls `set_X(v)` (the expression's value stays `v`). At
   `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
@@ -772,7 +789,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 146 of the 154 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 149 of the 157 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -798,8 +815,8 @@ on `unsupported ABSTRACT`); a call to it is resolved like any other. `pure abstr
 right before `ABSTRACT` (grammar action, `L&2`), so the abstract func is pure: callable in a pure
 context (the call then fails with `abstract function called`, not `is not pure`), and a non-pure
 redefinition of a pure abstract method is `class <m>.<C>: m redefines a pure method and must be
-pure`; sources without `pure abstract` emit the same p-code. Not done: laws of abstract funcs
-(`purefunctions.cpl` 13), checking that a class redefines its abstract methods. Fixtures:
+pure`; sources without `pure abstract` emit the same p-code. Laws of abstract funcs: see "Laws and
+tests". Not done: checking that a class redefines its abstract methods. Fixtures:
 `test/astratte.cpl`, `test/astratte_err.cpl`, `test/verifica/astratte.cpl`.
 
 **Generic classes** (change classi-generiche): `class [T, U<ordinabile>] mia` emits `GENERIC_CLASS
@@ -1329,7 +1346,7 @@ nor `P` and runs as before (no purity checks). Cost (callgrind): `fib(22)` 68.54
 method loop 604.007.194 -> 604.011.326 (start-up; `procObj::call` differs only in vtable offsets);
 a `P` call ~51 `Ir` more than a plain one (check, `PURE`, no fast path). **Not done**: mutation of
 objects (`a[i] :=`, `o.x :=` on another object, `Append` on a parameter), implicit calls in a pure
-context (accessors, `Slice`/`Storeslice`, `with` type predicates, implicit state pre, attribute
+context (accessors, `Slice`/`Storeslice`, `Eq`, `with` type predicates, implicit state pre, attribute
 initializers), reading another module's variables through `q.x`, `pure` in written func types, `reads`/`modifies`, effect inference. Known limit: in a
 pure method an inherited field named like a module variable is reported as the module variable; in
 the interactive session names of earlier pieces are accepted. Fixtures: `test/funzioni_pure.cpl`,
@@ -1373,8 +1390,8 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 <pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
 (hidden names are declared before body vars, the saves come before them in the text). Functions
 without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
-`COMMENT`), laws of abstract funcs, contracts of interfaces and their inheritance, `--contracts`
-levels. The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
+`COMMENT`), contracts of interfaces and their inheritance, `--contracts` levels (laws of abstract
+funcs are tests, see "Laws and tests"). The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
 B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
 `test/post_coda_err.cpl`, `test/verifica/post_coda.cpl`.
@@ -1398,6 +1415,68 @@ directly in the block: `post k = 5` then `var int k := 5` sees the final `k`. Sa
 function contracts; an exit by exception skips the posts. Programs without `begin` have the same
 p-code. The head line takes the arrow too (`begin "label" A >> B`, see "Contract arrow"). Fixtures:
 `test/blocco_begin.cpl`, `test/blocco_begin_err.cpl`.
+
+**Laws and tests** (change leggi-e-test). `law <s>.<n>(<params>) <expr>` (module level only, `cmd`)
+declares a law of the func, proc or class `s` **of the module** (before or after the law); the body
+form `law <s>.<n>(<params>)` EOL statements, `post`s, `end` too. `law` and `test` are reserved words
+(`TOK_LAW`, `TOK_TEST`). Compiler (`leggeApri`, `leggeParametri`, `leggeCortaApri`/`leggeCortaChiudi`,
+`leggeCorpoChiudi`, `controllaLeggi` at the end of the source): a law is the hidden func
+`law.<s>.<n>` declared in the module (`ANY_TYPE FUNC law.s.n`, result `any`, so a non-bool result is
+the test's message, not a `-c` error), its parameters, then **the subject as the last parameter**
+(`ANY_TYPE PARM s`: inside the law `s` is the implementation under test; parameter types are compiled
+before it, so `Pila p` is the module's `Pila`). One-line form: the function scope is marked pure
+(`PURE`, `P` calls, the pure-func name rules), `<expr> STORE_RESULT POP`; body form: a non-pure body
+with the contracts frame of a function (`corpoApri`, `contrattiChiudi`), `TRUE STORE_RESULT POP`, at
+least one `post` (`law s.n needs at least one post`). The scanner opens a `law` block only for the body
+form (`tracciaBlocchi`: `leggeFase` follows the parameter list's brackets, the block opens if `EOL`
+follows the closing `)`), `cimaCorpo` accepts `law` for tail `post`s. Compile errors: `law s.n is
+already declared`, `law s.n: 's' is not a func, proc or class of this module` (at the end; the
+subjects are the names `funcname`/`procname`/`classname` declare with only the module scope open,
+`soggettoRegistra`; not checked with `--repl`), `a law parameter cannot be by reference, variadic or
+have a default` (`parametroLegge` in those `pardecl` rules), `law s.n: a parameter cannot be named like
+the subject`. **No new pcode for laws**: the laws of `s` are the names `law.s.*` of its module, in
+layout order (`leggiDi`). **`<f>` on a func/proc**: `impl ::= impl_lt nomtipo_list GT` (`implApri`/
+`implChiudi`): in a class `IMPLEMENTS n` as before; in a function the types' p-code is remembered and
+`implFunzChiudi` (after `ENDFUNC`/`ENDPROC`/`ABSTRACT` and `LOCAL`) moves it after a new `LINE <signature
+line>`, followed by `IMPLEMENTS_FUNC "n <name>"` (157): it used to be `IMPLEMENTS` inside the body,
+failing at every call with `... is not a class`. `pcodeImplementsFunc` runs once at the declaration:
+each value must be a `procObj` with `astratto` (set by `makeProcOrFunc` when the body is `ABSTRACT`),
+`sottotipo(f firma, a firma)`, pure if the abstract is pure (`func m.h: m.g is not an abstract func or
+proc`, `its signature does not fit m.distance`, `m.distance is pure, so its implementation must be
+pure`), and is stored in `procObj::implementa` (traced). **An abstract is a nominal type**
+(`purefunctions.cpl` 13.3): `makeProcOrFunc` gives an abstract `procObj` a `tipoAstratta` (genre
+`ASTRATTA`, owned by `procObj::tipoA`, returned by `comeTipo()`; other procObjs keep `nullptr`, so they
+pay nothing: same `Ir` on `fib(22)` and the method loop) whose values are the abstract itself and the
+procObjs that reach it through `implementa` (`implementaAstratta`, recursive), plus `nil` as a leaf
+type: `t1 f` as a parameter rejects, under `-c`, a func with the right signature but no `<t1>`; `is`,
+`switch type` always. Method values (`methObj`) don't copy `implementa`, so they are never in it;
+`verify` treats the type as unknown. An old `.pcd` keeps `IMPLEMENTS` in the body
+and fails at the call as before. **`test`**: `test <f> for each [samples]`, `test <f>(args)`, `test
+<f>(args) = value` (`cmd` only) compile to `TEST "<L|C|E> Lfine"` (155, inserted at the start by
+`testChiudi` with `emit_inserisci`), each piece (the dotted name, every sample, argument, expected
+value) followed by `TEST_SEP` (156), then `LABEL Lfine`. `pcodeTest` jumps to `Lfine` unless
+`--laws`/`-l` (`leggiOpzione`) is on **and** `prg->nome` is the main program's module
+(`theNomePrincipale`, set in `main`); otherwise the `noinline` `eseguiTest` evaluates each piece with a
+nested `in.ciclo()` from its start (`TEST_SEP` sets `stop`, the value stays on the stack, seen by the
+GC), errors caught like `pcodeTry` (`erroreDaEccezione`, stack/`context`/`prg` restored), and calls laws
+and implementations by pushing callee and arguments and calling `call(n, in)` (like
+`eseguiInizializzatori`). Laws of the subject: of each abstract in `implementa`, else of the func; for
+a class of each class in its `<a>` (`conformita()`), else its own. Samples: one evaluation for the
+types (`staIn` with `regolaIs`), then every combination, re-evaluating the chosen samples per case.
+Messages on stderr (prefix `<module>:<line of the test>: `): `law s.n failed for f: a = 5, b = 7` (+ an
+indented error message), `law s.n skipped: no sample of type int for v`, `test f: no laws`, `test f
+failed: expected 4, got 3` / `: <error>`. Counters `theTestPassati`/`theTestFalliti`/`theLeggiSaltate`;
+`main` prints `test: <p> passed, <f> failed[, <s> skipped]` on stderr when at least one test ran, and
+returns 1 if one failed. `verify`: `IMPLEMENTS_FUNC` pops its types, `TEST` jumps to `Lfine` (the pieces
+are never reached), units named `law.*` are skipped. Measured: `fib(22)` 54.857.584 -> 54.858.466 `Ir`,
+the method loop 490.502.139 -> 490.505.633 (start-up only). Also fixed in passing: a tail `post` at the
+end of an incomplete `--repl` piece was `'post' must be at the start or at the end ...` instead of
+"incomplete" (exit 2). Not done: laws as hypotheses in `verify`, generated samples, examples with named/`@`/spread arguments,
+laws of generic subjects and of methods, inherited laws. Fixtures: `test/leggi.cpl`,
+`test/leggi_falliti.cpl` (compile-only, expected stderr in a comment), `test/leggi_err.cpl`,
+`test/verifica/leggi.cpl`. Manual: `docs/leggi in cpl2.md`. Spec: `openspec/specs/function-laws`,
+`function-conformance`, `law-tests` (plus a requirement each in `interpreter-cli`, `test-suite`,
+`contract-verifier`).
 
 **Contract arrow** (change freccia-contratti): `A >> B` at the end of the signature line of a
 func/proc/method (after parameters, `<I>`, `local`/`pure`, `observer`) or of a `begin` line (after the
@@ -2393,7 +2472,7 @@ make && ./runtest              # run every test in test/  (the default directory
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
   `mkdtemp()` directory — and a full test's interpreter **runs with that directory as its current
-  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --typecheck --jit '<name>')`, change modulo-file),
+  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --typecheck --jit --laws '<name>')`, change modulo-file),
   so files a program writes with a relative path end up there too — removed at the end of the run even when tests failed. Only the `.cpl` files
   are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
   runs is the one `runtest` just compiled.
@@ -2413,11 +2492,15 @@ make && ./runtest              # run every test in test/  (the default directory
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.
-- Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit`,
-  the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
+- Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit
+  --laws`, the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
   check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
   as `run failed (code N)` before any comparison — which is why the rejection cases are wrapped in
-  `try`/`catch` (see above): under `runtest` they are verified with the check on.
+  `try`/`catch` (see above): under `runtest` they are verified with the check on. `--laws` (change
+  leggi-e-test) runs the fixture's `test` statements: a failing one makes the interpreter exit 1, so
+  the fixture fails as `run failed (code 1)`; the `test: ...` summary line goes to stderr and shows up
+  in the report (only for fixtures that have a `test`). Failing `test`s live in compile-only fixtures
+  (`test/leggi_falliti.cpl`), with the expected stderr in a comment.
 
 **`--test`/`-t` is not this suite.** The interpreter's `--test` branch runs a fixed sequence of
 interpreter self-checks (`test_cc_translation()`) and measures inside nanobench; it reads no

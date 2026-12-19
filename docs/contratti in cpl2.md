@@ -502,8 +502,9 @@ l'esecuzione si fermerebbe prima.
 ## 10. Cosa non c'è ancora
 
 - `invariant` di classe e di ciclo: si compila come commento, e a runtime dà `pcode not implemented`.
-- Le leggi delle funzioni astratte; i contratti delle interfacce e la loro eredità; l'eredità dei
-  contratti nelle ridefinizioni.
+- I contratti delle interfacce e la loro eredità; l'eredità dei contratti nelle ridefinizioni. Le
+  leggi delle funzioni astratte ci sono, come test (`docs/leggi in cpl2.md`), ma `verify` non le usa
+  ancora.
 - Livelli per spegnere i controlli a runtime (`--contracts`), e la rimozione dal `.pcd` dei controlli
   dimostrati da `verify` (il formato `CALL <n> V` esiste, ma `verify` non riscrive ancora niente).
 - `old` che fotografa il contenuto di un contenitore, e `old(espressione)`.

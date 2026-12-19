@@ -350,6 +350,8 @@ inferisce: `pila()` resta un errore.
 - **Enum.** `enum colore rosso, verde` crea un tipo con i suoi valori, `colore.rosso`. Un valore di
   enum appartiene solo alla sua enum. Si confronta solo con `=`/`<>` (per identità); `<` e gli altri
   confronti sono un errore.
+- **Uguaglianza fra istanze.** `a = b` con un'istanza a sinistra chiama il metodo speciale `Eq` della
+  classe, se c'è, altrimenti è l'identità (mai un errore). Vedi `docs/classi in cpl2.md`, sezione 1.5.
 
 ---
 

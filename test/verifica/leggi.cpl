@@ -1,0 +1,17 @@
+-- leggi e test (change leggi-e-test): una legge non e' un'unita' da verificare, un test si salta come
+-- senza --laws (nessun obbligo), <f> su una func controlla solo la dichiarazione
+func float distance(int x, int y) pure abstract
+law distance.simmetria(int x, int y) distance(x, y) = distance(y, x)
+law distance.corpo(int x)
+  var float d := distance(x, x)
+  post d = 0.0
+end
+func float zero(int x, int y) <distance> pure
+  result := 0.0
+end
+test zero for each [1, 2]
+test zero(1, 2) = 0.0
+-- dopo il test lo stato del modulo e' quello di prima: a resta 1
+var int a := 1
+test zero(a := 5, 2)
+assert a + 1 = 2

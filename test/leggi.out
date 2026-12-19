@@ -1,0 +1,6 @@
+7 4
+valutazioni: 8
+true false true true false false
+2 6
+fine
+133: f: value <func int leggi.t4(int i) -- pcode> is not compatible with type <func int leggi.t1(int i) -- pcode>

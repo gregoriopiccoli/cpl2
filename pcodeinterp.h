@@ -574,6 +574,31 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// change leggi-e-test. TEST "<tipo> Lfine": senza --laws (o fuori dal programma principale) salta a
+// Lfine; con --laws valuta i pezzi fino a ogni TEST_SEP ed esegue le leggi o l'esempio
+class pcodeTest: public pcode {
+  char tipo;
+  int lf;
+public:
+  explicit pcodeTest(const string& s){code=P_TEST;tipo=s.empty()?'?':s[0];size_t b=s.find(' ');lf=b==string::npos?-1:atoi(s.c_str()+b+1);value=lf;}
+  virtual string print() const override {return string(pcodetxt[code])+" "+tipo+" "+to_string(lf);}
+  virtual void exec(interp& interpreter) const override;
+};
+// TEST_SEP: fine di un pezzo, ferma il ciclo annidato di TEST (il valore resta in cima)
+class pcodeTestSep: public pcode {
+public:
+  pcodeTestSep(){code=P_TEST_SEP;}
+  virtual void exec(interp& interpreter) const override;
+};
+// IMPLEMENTS_FUNC "n nome": dopo ENDFUNC/ENDPROC, le n astratte che la func/proc nome implementa
+class pcodeImplementsFunc: public pcode {
+public:
+  int n,nome;
+  explicit pcodeImplementsFunc(const string& s);
+  virtual string print() const override;
+  virtual void exec(interp& interpreter) const override;
+};
+
 // RIBALTA: il valore in cima diventa il marcatore che la CALL espande
 class pcodeRibalta: public pcode {
 public:

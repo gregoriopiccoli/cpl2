@@ -44,6 +44,8 @@ cmd ::= procdecl EOL.
 cmd ::= classdecl EOL.
 cmd ::= enum EOL.
 cmd ::= typedecl EOL.
+cmd ::= lawdecl EOL.
+cmd ::= test_stm EOL.
 cmd ::= stm.
 
 // --- import ---
@@ -68,12 +70,12 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 // abstract: ABSTRACT al posto del corpo e di ENDFUNC/ENDPROC; con pure prima PURE, cosi' l'astratta e' pura
-funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
-procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
@@ -90,8 +92,8 @@ freccia_pre ::= freccia_pre_apri expr.            {frecciaPreChiudi(sState);}
 freccia_pre_apri ::= .                            {frecciaPreApri(sState);}
 freccia_dopo ::= FRECCIA.                         {frecciaPostApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {soggettoRegistra(sState,value);withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {soggettoRegistra(sState,value);withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -121,22 +123,47 @@ pardecl_list ::= pardecl.
 pardecl_list ::= pardecl_list COMMA pardecl.
              
 pardecl ::= type ID(value).                       {parametroOrdine(sState,value,0);emit_s(P_PARM,value);scopeDichiara(sState,value);dispose(&value);}     
-pardecl ::= type AT ID(value).                    {parametroOrdine(sState,value,0);emit_s(P_PARM_REF,value);scopeDichiaraRif(sState,value);dispose(&value);}
+pardecl ::= type AT ID(value).                    {parametroLegge(sState);parametroOrdine(sState,value,0);emit_s(P_PARM_REF,value);scopeDichiaraRif(sState,value);dispose(&value);}
 pardecl ::= pardecla ASSIGN expr.                 {emit(P_ENDPARM_DEFAULT);}     
-pardecla ::= type ID(value).                      {parametroOrdine(sState,value,0);emit_s(P_PARM_DEFAULT,value);scopeDichiara(sState,value);dispose(&value);}
+pardecla ::= type ID(value).                      {parametroLegge(sState);parametroOrdine(sState,value,0);emit_s(P_PARM_DEFAULT,value);scopeDichiara(sState,value);dispose(&value);}
 pardecl ::= pardeclra ASSIGN expr.                {emit(P_ENDPARM_DEFAULT);}   // per referenza con default: il valore iniziale se non e' passato
-pardeclra ::= type AT ID(value).                  {parametroOrdine(sState,value,0);emit_s(P_PARM_REF_DEFAULT,value);scopeDichiaraRif(sState,value);dispose(&value);}
-pardecl ::= type ID(value) DOT DOT DOT.           {parametroOrdine(sState,value,'.');emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
-pardecl ::= type ID(value) MULT.                  {parametroOrdine(sState,value,'*');emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
+pardeclra ::= type AT ID(value).                  {parametroLegge(sState);parametroOrdine(sState,value,0);emit_s(P_PARM_REF_DEFAULT,value);scopeDichiaraRif(sState,value);dispose(&value);}
+pardecl ::= type ID(value) DOT DOT DOT.           {parametroLegge(sState);parametroOrdine(sState,value,'.');emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
+pardecl ::= type ID(value) MULT.                  {parametroLegge(sState);parametroOrdine(sState,value,'*');emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
 
 impl ::= .
-impl ::= LT nomtipo_list(N) GT.                   {emit_i(P_IMPLEMENTS,N);}
+// <f>: in una classe IMPLEMENTS; in una func/proc i tipi vanno dopo ENDFUNC/ENDPROC (implFunzChiudi)
+impl ::= impl_lt nomtipo_list(N) GT.              {implChiudi(sState,N);}
+impl_lt ::= LT.                                   {implApri(sState);}
+
+// --- leggi e test (change leggi-e-test) ---
+// law <soggetto>.<nome>(parametri) espressione, oppure con un corpo che finisce con dei post: la
+// funzione nascosta law.<soggetto>.<nome>, con il soggetto come ultimo parametro (leggeApri)
+lawdecl ::= lawname lawparlist law_corta expr.    {leggeCortaChiudi(sState);}
+lawdecl ::= lawname lawparlist law_corpo EOL stm_list END. {leggeCorpoChiudi(sState);}
+lawname ::= LAW ID(s) DOT ID(n).                  {leggeApri(sState,s,n);dispose(&s);dispose(&n);}
+lawparlist ::= LPAR pardecl_list RPAR.            {leggeParametri(sState);}
+law_corta ::= .                                   {leggeCortaApri(sState);}
+law_corpo ::= .                                   {corpoApri(sState);}
+
+// test <f> for each [campioni], test <f>(argomenti) [= valore]: TEST in testa (testChiudi), ogni
+// pezzo seguito da TEST_SEP
+test_stm ::= test_f FOR EACH LSQ test_pezzi RSQ.   {testChiudi(sState,'L');}
+test_stm ::= test_f LPAR test_args RPAR.           {testChiudi(sState,'C');}
+test_stm ::= test_f LPAR test_args RPAR EQ test_pezzo. {testChiudi(sState,'E');}
+test_f ::= test_apri dottedid.                     {emit(P_TEST_SEP);}
+test_apri ::= TEST.                                {testApri(sState);}
+test_args ::= .
+test_args ::= test_pezzi.
+test_pezzi ::= test_pezzo.
+test_pezzi ::= test_pezzi COMMA test_pezzo.
+test_pezzo ::= expr.                               {emit(P_TEST_SEP);}
 
 // --- classi ---
 
 classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
-classname ::= CLASS cgeneric ID(value).           {classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
+classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
 classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}

@@ -8,7 +8,7 @@ class File
   
   with status=FStatus.Closed   Closed
     //
-    func bool open(str! fn, str m:="r") 
+    func bool open(str! fn, str m:="r") Closed >> Opened -- potrebbe essere anche solo >> Closed
       pre m="w" or m="r"
       post result and Opened or not result and Closed
       post Opened and m="w" implies (Writable and Readable)
@@ -23,6 +23,8 @@ class File
     func int  tell()
     end
     func bool eof()
+    end
+    proc close() Opened >> Closed 
     end
     //
     with (mode=FMode.R or mode=FMode.RW)  Readable

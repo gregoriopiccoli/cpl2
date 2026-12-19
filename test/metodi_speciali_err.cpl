@@ -9,6 +9,9 @@
      class C ... var int Init                        -> class <m>.C: Init must be a proc
      class C ... func any Slice(int i, int j) ...    -> class <m>.C: Slice must be a func with one parameter
      class C ... proc Storeslice(int i) ...          -> class <m>.C: Storeslice must be a proc with two parameters
+     class C ... proc Eq(any o) ...                  -> class <m>.C: Eq must be a func with one parameter
+     class C ... func bool Eq(any a, any b) ...      -> class <m>.C: Eq must be a func with one parameter
+     class C ... func [T] bool Eq(T o) ...           -> class <m>.C: Eq cannot be generic
 
    e un caso non preso, sotto.
 

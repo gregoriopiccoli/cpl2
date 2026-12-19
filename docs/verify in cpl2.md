@@ -312,7 +312,8 @@ danno un risultato **non nil**. Così `var int! u := uno()` è dimostrato quando
 
 Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, built-in, argomenti per
 nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
-`is` con un tipo complesso, che possono eseguire codice (accessori, `Slice`, predicati `with`). Il
+`is` con un tipo complesso e `=`/`<>` con a sinistra un valore che può essere un'istanza, che possono
+eseguire codice (accessori, `Slice`, `Eq`, predicati `with`). Il
 risultato è un valore qualunque, le variabili del modulo diventano sconosciute, e il ricevente (`o` in
 `o.m()`) si suppone un oggetto, perché con `nil` l'esecuzione si sarebbe fermata lì. Il percorso **non**
 diventa approssimato, ma gli obblighi che dipendono dai valori cambiati sì:

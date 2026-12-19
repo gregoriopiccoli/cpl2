@@ -1,0 +1,137 @@
+-- leggi e test (change leggi-e-test): law, <f> su una func, l'istruzione test. runtest esegue i
+-- test completi con --laws, quindi ogni test di questo file deve passare (i fallimenti sono in
+-- test/leggi_falliti.cpl, gli errori in test/leggi_err.cpl)
+
+-- una funzione astratta, le sue leggi, due implementazioni
+class point
+  var int x := 0
+  var int y := 0
+  -- l'uguaglianza fra punti (change uguaglianza-istanze), usata dalla legge separa
+  func bool Eq(point o) pure
+    result := x = o.x and y = o.y
+  end
+end
+func point P(int a, int b)
+  result := point()
+  result.x := a
+  result.y := b
+end
+func int distance(point p, point q) pure abstract
+law distance.simmetria(point p, point q) distance(p, q) = distance(q, p)
+law distance.zero(point p) distance(p, p) = 0
+law distance.positiva(point p, point q) distance(p, q) >= 0
+law distance.separa(point p, point q) distance(p, q) = 0 implies p = q
+func int manhattan(point p, point q) <distance> pure
+  result := Abs(p.x - q.x) + Abs(p.y - q.y)
+end
+func int Abs(int v) pure
+  result := iif(v < 0, -v, v)
+end
+func int scacchiera(point p, point q) <distance> pure
+  result := Max(Abs(p.x - q.x), Abs(p.y - q.y))
+end
+func int Max(int a, int b) pure
+  result := iif(a > b, a, b)
+end
+-- l'implementazione si chiama come una funzione qualunque
+? manhattan(P(0, 0), P(3, 4)), " ", scacchiera(P(0, 0), P(3, 4))
+test manhattan for each [P(0, 0), P(3, 4), P(-1, 2)]
+test scacchiera for each [P(0, 0), P(3, 4), P(-1, 2)]
+
+-- le leggi di una funzione con corpo: il soggetto e' la funzione stessa
+func int somma(int a, int b) pure
+  result := a + b
+end
+law somma.commutativa(int a, int b) somma(a, b) = somma(b, a)
+law somma.zero(int a) somma(a, 0) = a
+test somma for each [1, 2, 3]
+-- esempi: con il valore atteso, e senza (passa se la chiamata non solleva errori)
+test somma(1, 2) = 3
+test somma(-5, 5) = 0
+test somma(1, 2)
+
+-- una legge puo' essere dichiarata prima del suo soggetto
+law doppio.pari(int a) doppio(a) mod 2 = 0
+func int doppio(int a) pure
+  result := a * 2
+end
+test doppio for each [0, 7, -3]
+
+-- una classe astratta e le sue leggi: costruire un'istanza con inizializzatori non e' puro, quindi
+-- le leggi che la costruiscono hanno il corpo; il soggetto (Pila) dentro la legge e' la classe testata
+class Pila
+  proc Push(int v) abstract
+  func int Top() abstract
+  func bool Empty() abstract
+end
+law Pila.vuota()
+  var Pila p := Pila()
+  post p.Empty()
+end
+law Pila.push_top(Pila p, int v)
+  p.Push(v)
+  post p.Top() = v
+  post not p.Empty()
+end
+class ListaPila <Pila>
+  var array[int] a := []
+  proc Push(int v)
+    a.Append(v)
+  end
+  func int Top() pure
+    result := a[a.Len - 1]
+  end
+  func bool Empty() pure
+    result := a.Len = 0
+  end
+end
+-- i campioni vanno ai parametri per tipo: p prende ListaPila(), v prende 0 e 7 (2 casi), e ogni
+-- caso rivaluta i campioni, cosi' la pila e' nuova ogni volta
+test ListaPila for each [ListaPila(), 0, 7]
+
+-- i campioni si rivalutano per ogni caso: nuovo() conta le valutazioni
+var int valutazioni := 0
+func int nuovo()
+  valutazioni := valutazioni + 1
+  result := valutazioni
+end
+-- una prima valutazione per i tipi, poi in ogni caso quelle dei campioni scelti: commutativa ha 9
+-- casi e nuovo() vi compare 6 volte (3 come a, 3 come b), zero 1 volta: 1 + 6 + 1 = 8
+test somma for each [nuovo(), 10, 20]
+? "valutazioni: ", valutazioni
+
+-- un test gira nel punto in cui e' scritto: qui vede k gia' a 2
+var int k := 1
+func int piuK(int a)
+  result := a + k
+end
+k := 2
+test piuK(1) = 3
+
+-- un'astratta e' un tipo nominale: contiene le funzioni che la dichiarano con <f> (anche attraverso
+-- un'altra astratta), non quelle che hanno solo la firma giusta
+func int t1(int i) abstract
+func int t5(int i) <t1> abstract
+func int t2(int i) <t1>
+  result := i + i
+end
+func int t6(int i) <t5>
+  result := 6
+end
+func int t4(int i)
+  result := 0
+end
+? (t2 is t1), " ", (t4 is t1), " ", (t6 is t1), " ", (t1 is t1), " ", (nil is t1), " ", (t2 is t5)
+func int applica(int i, t1 f)
+  result := f(i)
+end
+? applica(1, t2), " ", applica(1, t6)
+? "fine"
+
+-- errori a runtime (con --typecheck, come i tipi dei parametri)
+try
+  ? applica(1, t4)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

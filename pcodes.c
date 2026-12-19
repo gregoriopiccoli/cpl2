@@ -218,6 +218,9 @@ int initpcodetxt(){
     pcodetxt[P_PURE]=(char*)"PURE"; //152
     pcodetxt[P_STORE_INIT]=(char*)"STORE_INIT"; //153
     pcodetxt[P_PURE_READ]=(char*)"PURE_READ"; //154
+    pcodetxt[P_TEST]=(char*)"TEST"; //155
+    pcodetxt[P_TEST_SEP]=(char*)"TEST_SEP"; //156
+    pcodetxt[P_IMPLEMENTS_FUNC]=(char*)"IMPLEMENTS_FUNC"; //157
     
     return 1;
 }

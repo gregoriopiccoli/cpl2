@@ -1,0 +1,41 @@
+-- errori di leggi e di <f> sulle funzioni (change leggi-e-test). Solo compilazione.
+--
+-- Errori di compilazione (contati nel codice di uscita), verificati a mano con il compilatore:
+--   var int k := 1
+--   func int f(int a) pure
+--     result := a
+--   end
+--   law k.positivo() k > 0     -> law k.positivo: 'k' is not a func, proc or class of this module
+--   law g.q(int a) true        -> law g.q: 'g' is not a func, proc or class of this module
+--                                 (questi due a fine sorgente: il soggetto puo' venire dopo la legge)
+--   law f.p(int a) true
+--   law f.p(int a) true        -> law f.p is already declared
+--   law f.r(int a) f(a) > k    -> 'k' is a module variable: a pure func cannot read it
+--   law f.s(int@ a) true       -> a law parameter cannot be by reference, variadic or have a default
+--   law f.t(int a := 1) true   -> idem
+--   law f.u(int f) true        -> law f.u: a parameter cannot be named like the subject
+--   law f.v(int a)
+--     var int b := a
+--   end                        -> law f.v needs at least one post
+--   law geo.d.s(int a) true    -> errore di sintassi: un soggetto di un altro modulo non si scrive
+--   var int law := 1           -> errore di sintassi: law e' riservata (anche test)
+--
+-- Errori della dichiarazione di <f> (a runtime, non in un try: una func non si dichiara in un try),
+-- uno per volta al posto della dichiarazione di h qui sotto:
+--   func int h() <g>                       -> leggi_err:<riga>: func leggi_err.h: leggi_err.g is not an abstract func or proc
+--   func int d1(int x) <distance> pure     -> func leggi_err.d1: its signature does not fit leggi_err.distance
+--   func int d2(int x, int y) <distance>   -> func leggi_err.d2: leggi_err.distance is pure, so its implementation must be pure
+-- (con func int distance(int x, int y) pure abstract). Una func che implementa una proc, con un
+-- parametro in piu' che ha un default, va bene.
+--
+-- Il caso eseguito: ./compiler test/leggi_err.cpl && ./interpreter test/leggi_err.pcd stampa "prima"
+-- e poi su stderr "leggi_err:38: func leggi_err.h: leggi_err.g is not an abstract func or proc",
+-- codice di uscita 1.
+func int g()
+  result := 1
+end
+? "prima"
+func int h() <g>
+  result := 2
+end
+? "mai"

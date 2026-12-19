@@ -107,7 +107,8 @@
 /* ------------------------------------------------------------------------------------------
    3. LE OPZIONI CONSIDERATE
 
-   A. qualificazione esplicita dei membri (self.x, come Python)
+   A. qualificazione esplicita obbligatoria dei membri (self.x di Python; in cpl2 sarebbe
+      this.x)
       un nome nudo e' sempre locale o di modulo, mai di istanza. Risolve tutto alla
       radice, ma e' verboso e cambia la natura del linguaggio.
 
@@ -220,8 +221,8 @@
 
    - avviso alla creazione della classe: se un nome che il compilatore ha legato a MODULE
      esiste anche come membro di un antenato, il programmatore potrebbe aver voluto il
-     membro e invece ha preso il modulo. Si risolve qualificando (vedi questione 11.1):
-     membro esplicito oppure modulo.nome.
+     membro e invece ha preso il modulo. Si risolve qualificando (11.1): this.x per il
+     membro, thismodule.x per il nome del modulo.
 
    - eredita' multipla (la grammatica la permette: class D(B1, B2)): un nome INHERITED
      presente in piu' basi e' ambiguo -> errore alla creazione della classe, salvo
@@ -320,7 +321,7 @@
      LOCAL n          locale dello scope corrente               slot diretto
      CAPTURED n       locale di una funzione che racchiude      valore catturato dalla
                                                                 closure
-     MEMBER nome      membro della classe (via self, catturato  per nome sull'istanza
+     MEMBER nome      membro della classe (via this, catturato  per nome sull'istanza
                       anch'esso se serve)                       (polimorfico)
      MODULE nome      modulo o builtin                          slot o nome del modulo
      INHERITED nome   sconosciuto, presunto ereditato           verificato alla creazione
@@ -333,7 +334,7 @@
    - cattura per valore, in sola lettura (proposta): i valori catturati si copiano alla
      creazione della closure; assegnare una variabile esterna dentro una funzione al volo
      e' un errore di compilazione
-   - self catturato implicitamente nelle funzioni al volo scritte in un metodo: i membri
+   - this catturato implicitamente nelle funzioni al volo scritte in un metodo: i membri
      restano raggiungibili con la stessa regola (evitare lo scope di classe invisibile alle
      funzioni annidate, come in Python)
    - INHERITED esiste solo a livello di classe: in una funzione al volo un nome sconosciuto
@@ -346,7 +347,7 @@
        return map(a, func(int v): int => v*k + offset + base)
        -- v: LOCAL della funzione al volo
        -- offset: CAPTURED (copiato alla creazione)
-       -- k: MEMBER via self catturato
+       -- k: MEMBER via this catturato
        -- base: sconosciuto -> risale alla classe -> INHERITED, verificato alla creazione
      end
    end
@@ -369,15 +370,18 @@
 /* ------------------------------------------------------------------------------------------
    11. QUESTIONI APERTE
 
-   11.1 sintassi della qualificazione esplicita: per il membro (self.x? this.x? la
-        grammatica oggi non ha ne' self ne' this come token; this compare solo nei
-        predicati with) e per il modulo (modulo.x, gia' esistente con LOADX/STOREX)
-        -> per il PROPRIO modulo: thismodule.x (change operatore-thismodule), lessicale,
-           non blocca il nome nella classe
-        -> per il membro: this.x (change parola-chiave-this); this nel metodo e' l'istanza,
-           fuori dalle classi il modulo, nel corpo di classe un errore; nei predicati with
-           dei tipi resta il valore controllato. Anche negli inizializzatori di attributo e
-           nelle condizioni dei with di classe this e' l'istanza
+   11.1 qualificazione esplicita: CHIUSA, sono parole riservate del linguaggio
+        - this.x per il membro (change parola-chiave-this): in un metodo, in un
+          inizializzatore di attributo e nella condizione di un with di classe this e'
+          l'istanza; fuori dalle classi e' il modulo (come thismodule); nel predicato di un
+          tipo with e' il valore controllato. this.x e' un LOADX/STOREX sull'istanza:
+          dinamico, vede i membri e gli override della derivata, non blocca il nome nella
+          classe
+        - thismodule.x per un nome del PROPRIO modulo (change operatore-thismodule):
+          lessicale, raggiunge un nome coperto da un parametro, un locale o un campo, non
+          blocca il nome nella classe
+        - q.x per un altro modulo, con LOADX/STOREX
+        - builtin.x per un built-in coperto da un nome del modulo o della classe
    11.2 l'avviso "nome legato a MODULE che esiste anche in un antenato": avviso o errore
         gia' in sviluppo?
         -> ERRORE, con i nomi bloccati (17.2): FATTO
@@ -1271,7 +1275,7 @@
 
    Se m2 ha anche una variabile di modulo limite, l'assegnamento nudo in D e' gia' un errore
    per la sezione 17 (D userebbe un nome di modulo che e' membro di un antenato): serve la
-   qualificazione del membro (questione 11.1).
+   qualificazione del membro, this.limite (11.1).
 
    Restringere il tipo: redef. Una derivata puo' specializzare un campo ereditato con un
    tipo piu' stretto (attributo covariante, come in Eiffel). Stesso significato di redef in

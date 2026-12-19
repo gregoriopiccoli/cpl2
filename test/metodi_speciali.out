@@ -10,12 +10,23 @@
 10
 1.5
 ab nil
-105: class metodi_speciali.Vuota: without Init the constructor takes no parameters
-111: class metodi_speciali.Vuota: without Init the constructor takes no parameters
-117: class metodi_speciali.Vuota: Slice not defined
-123: class metodi_speciali.Vuota: Storeslice not defined
-129: parameter 'z' not found calling Init
-135: parameter 'a' passed twice calling Init
-141: too many parameters calling Init
-147: a: value a is not compatible with type int
-98: integer division by zero
+true false true
+false true
+true
+true false true false
+false false true
+Eq chiamato
+true
+149: class metodi_speciali.Vuota: without Init the constructor takes no parameters
+155: class metodi_speciali.Vuota: without Init the constructor takes no parameters
+161: class metodi_speciali.Vuota: Slice not defined
+167: class metodi_speciali.Vuota: Storeslice not defined
+173: parameter 'z' not found calling Init
+179: parameter 'a' passed twice calling Init
+185: too many parameters calling Init
+191: a: value a is not compatible with type int
+142: integer division by zero
+203: Eq: the result is not a bool: 1
+108: load not implemented
+215: int op = with a non int
+221: o: value <instance of metodi_speciali.Senza> is not compatible with type <class metodi_speciali.Punto>

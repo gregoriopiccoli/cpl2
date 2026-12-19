@@ -1,9 +1,13 @@
+class point
+  var float x,y
+end
+
 func float distance(point x, point y) abstract
-invariant distance(x,y)=distance(y,x) 
-invariant distance(x,x)=0
-invariant distance(x,y)>=0
-invariant distance(x,y)=0 implies x=y
-invariant distance(x,y)+distance(y,z)>=distance(x,z)
+law distance.symmetry(point x, point y) distance(x,y)=distance(y,x) 
+law distance.zero(point x) distance(x,x)=0
+law distance.positive(point x, point y) distance(x,y)>=0
+law distance.equality(point x, point y) distance(x,y)=0 implies x=y
+law distance.tringular(point x, point y, point z) distance(x,y)+distance(y,z)>=distance(x,z)
 
 func float euclidea(point x,point y) <distance>
   -? "calcola la distanza euclidea tra x e y"
@@ -11,8 +15,28 @@ end
 
 proc p(point x, point y, distance d)
 end
-  
 
+-- test molto semplice 
+
+func int t1(int i) abstract
+
+func int t2(int i)<t1>
+  result:=i+i
+end
+
+func int t3(int i, t1 f)
+  result:=f(i)
+end
+
+? 't3(1,t2)=',t3(1,t2)
+  
+-- ora un errore
+
+func int t4(int i) -- non implementa t1
+  result:=0
+end
+
+? 't3(1,t4)=',t3(1,t4)  -- deve dare errore
 
 /* ==========================================================================================
 
@@ -44,6 +68,9 @@ end
      contratti, quindi le loro chiamate hanno il flag P come quelle di pre e post;
    - le variabili dichiarate nella testa di for, for each e comprehension (15.5) e i
      quantificatori all/exists (15.1) erano gia' fatti il 2026-12-09.
+   - (2026-12-19, change leggi-e-test) le leggi e i test della sezione 13: law <soggetto>.<nome>,
+     <f> su una func/proc, l'istruzione test e l'opzione --laws/-l dell'interprete. L'esempio di
+     distance in testa al file ora compila. Manuale: docs/leggi in cpl2.md.
    Manuale per chi usa il linguaggio: docs/contratti in cpl2.md, sezione 5.1.
    Le sezioni che seguono restano le idee di partenza; le note "OGGI" dicono cosa ne e' stato.
 
@@ -680,9 +707,17 @@ end
    - ABSTRACT e IMPLEMENTS non sono implementati nell'interprete
      -> ABSTRACT IMPLEMENTATO (2026-12-13, change funzioni-astratte): l'astratta e' un valore
      con la sua firma, una chiamata da' "abstract function called", e "pure abstract" la rende
-     pura. IMPLEMENTS c'e' solo per le classi (<I>): su una func, "func float euclidea(...)
-     <distance>" compila ma a runtime si ferma ("... is not a class"). Gli invariant restano
-     COMMENT (a runtime "pcode not implemented")
+     pura. Gli invariant restano COMMENT (a runtime "pcode not implemented")
+     -> <distance> su una func IMPLEMENTATO (2026-12-19, change leggi-e-test): IMPLEMENTS_FUNC
+     dopo ENDFUNC controlla una volta, alla dichiarazione, che distance sia astratta, che la
+     firma sia un sottotipo e che l'implementazione sia pura se l'astratta lo e'. Le leggi
+     NON sono invariant: si scrivono "law distance.simmetria(point x, point y) ..." (deciso:
+     law e' un'altra cosa da invariant, che resta il predicato che vale sempre); il soggetto
+     e' una func, proc o classe del modulo, la legge puo' stare ovunque nel modulo
+
+   OGGI (13.2-13.7): le leggi hanno parametri dichiarati, quindi z si dichiara come x e y
+   (law distance.triangolare(point x, point y, point z) ...) e il quantificatore non serve; le
+   leggi si scrivono con law, non con invariant.
 
    13.2 due invarianti da sistemare (lasciati come li hai scritti, da decidere la sintassi)
 
@@ -721,6 +756,12 @@ end
      programmatore le scrive una volta sull'astratta, ogni implementazione generata
      dall'LLM eredita gli stessi obblighi.
 
+   OGGI: il tipo nominale "distance d" e' IMPLEMENTATO (2026-12-19, change leggi-e-test): contiene
+   le funzioni dichiarate <distance> (anche attraverso un'altra astratta), si controlla con -c come
+   ogni tipo di parametro, con is e switch type sempre. L'uso delle leggi come fatti in verify NON
+   e' fatto;
+   le leggi presuppongono la purezza: la forma a una riga e' un contesto puro (13.3).
+
    13.4 tre livelli di verifica per le leggi
 
      dimostrato  -> il checker prova la legge (per euclidea simmetria e non negativita':
@@ -733,7 +774,14 @@ end
                     triangolare (manca il terzo punto). Le leggi relazionali vanno
                     dimostrate o testate, a runtime solo quelle locali alla chiamata.
 
+   OGGI: c'e' il livello "testato", con --laws; "dimostrato" (verify) no.
+
    13.5 test sulle leggi: si assegnano le VARIABILI DELLE LEGGI, non gli argomenti
+
+   OGGI (change leggi-e-test) la forma e' un'altra: "test euclidea for each [campioni]", una
+   sola lista di campioni assegnati ai parametri di ogni legge PER TIPO (regole di is), in
+   tutte le combinazioni, rivalutati per ogni caso; una legge con un parametro senza campioni
+   e' saltata e segnalata. Il caso puntuale con nomi e "random n" non ci sono.
 
    Le leggi hanno variabili diverse (la riga 3 usa solo x, la triangolare anche z): un test
    assegna valori a quelle variabili e ogni legge gira con quelle che usa.
@@ -764,8 +812,12 @@ end
 
    E' la stessa cosa della clausola example dei buchi -? (typedhole.cpl 4.1): proposta di
    usare test per entrambi; con "= valore" il test controlla anche il risultato.
+   OGGI: IMPLEMENTATO cosi' (test f(argomenti) [= valore], solo argomenti posizionali).
 
    13.7 test sull'astratta
+
+   OGGI: NON fatto. Un test e' su un'implementazione (test euclidea ...), che esegue le leggi
+   dell'astratta che dichiara con <distance>; l'elenco delle implementazioni non c'e'.
 
    test distance for each x,y,z in campioni
 

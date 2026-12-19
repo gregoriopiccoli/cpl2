@@ -1,4 +1,4 @@
-DA FARE: (57)
+DA FARE: (59)
 
 31. semplificare raise con una cosa del tipo "check 0<=l<dim : 'Out of bound'"
 30. implementare il verifier che cambia le call mettendo il flag "non controllato"
@@ -17,6 +17,11 @@ DA FARE: (57)
 
 FATTO:
 
+38. uguaglianza fra istanze (change uguaglianza-istanze): il metodo speciale Eq, chiamato da = e
+    <>; senza Eq l'identita'
+37. leggi e test (change leggi-e-test): law <soggetto>.<nome>(parametri), <f> su una func/proc,
+    l'istruzione test (leggi su campioni, esempi) e l'opzione --laws/-l; runtest passa --laws;
+    manuale docs/leggi in cpl2.md
 34. verify: un "pre of f" confutato stampa il controesempio con gli ingressi del chiamante (prima
     non stampava niente: chiamataRisolta non passava gli ingressi alla testa del chiamato); caso
     preDaIngresso in test/verifica/chiamate.cpl e in controesempi.cpl

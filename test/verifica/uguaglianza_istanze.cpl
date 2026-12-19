@@ -1,0 +1,27 @@
+-- verify: = con un'istanza a sinistra conta come una chiamata (change uguaglianza-istanze)
+var int k := 0
+
+class P
+  var int x
+  func bool Eq(P o)
+    k := 1
+    result := x = o.x
+  end
+end
+
+proc confronta(P a, P b)
+  k := 0
+  var any u := a = b
+  assert k = 0          -- not proved: Eq puo' scrivere k
+end
+
+func bool interi(int! i, int! j)
+  result := i = j
+  post result = (i = j)  -- proved: fra int nessun effetto
+end
+
+proc stringhe(str! s)
+  k := 0
+  var any u := s = "a"
+  assert k = 0          -- proved: una stringa non chiama codice
+end

@@ -458,7 +458,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_VAR_STORE: case P_BLOCK_VAR_STORE: pop=2; push=1; return true;
     case P_POP: case P_TYPEDECL: pop=1; return true;
     case P_PRINT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_IMPORT:
-    case P_IMPLEMENTS: case P_INHERIT: case P_RAISE:
+    case P_IMPLEMENTS: case P_INHERIT: case P_RAISE: case P_IMPLEMENTS_FUNC:
       pop=(int)n; return true;
     case P_FROM: pop=(int)n+1; return true;
     case P_GENERIC_INST: pop=(int)n+1; push=1; return true;
@@ -1320,6 +1320,9 @@ struct Esec {
     bool approx=a.approx || b.approx || a.opaco || b.opaco;
     string conNil=eOr(tagE(a,0),tagE(b,0));
     string ok=eOr(conNil,eOr(eAnd(tagE(a,1),tagE(b,1)),eAnd(tagE(a,2),tagE(b,2))));
+    // un'istanza di una classe a sinistra si confronta con ogni valore: Eq o l'identita' (change
+    // uguaglianza-istanze); un errore dentro Eq e' quello di una chiamata, che si assume non avvenga
+    if (!a.di.empty() && a.di[0]!='#') ok=eOr(ok,tagE(a,3));
     string cattivo=eOr(eAnd(tagE(a,1),tagE(b,2)),eAnd(tagE(a,2),eOr(tagE(b,1),tagE(b,3))));
     operando(ok,cattivo,approx);
     string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
@@ -1810,6 +1813,9 @@ struct Esec {
       }
       case P_EQ: case P_NE: {
         Val b=pop(), a=pop();
+        // un'istanza a sinistra puo' chiamare il suo Eq, che esegue codice qualunque (change
+        // uguaglianza-istanze): conta come una chiamata; i generi di base (#str, ...) no
+        if (a.opaco && (a.di.empty() || a.di[0]!='#')) effetti();
         push(uguale(x.code==P_NE,a,b));
         return;
       }
@@ -2018,6 +2024,18 @@ struct Esec {
       case P_CLASS_WITH: case P_GUARD: return;  // stati-classi: registrano lo stato a runtime
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
+      // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
+      // --laws salta a Lfine (operando "<tipo> Lfine"), quindi i suoi pezzi non si raggiungono
+      case P_IMPLEMENTS_FUNC: for (long long j=0;j<x.n;j++) pop(); return;
+      case P_TEST: {
+        size_t b=x.op.find(' ');
+        int l=b==string::npos?-1:atoi(x.op.c_str()+b+1);
+        auto p=posLabel.find(l);
+        if (p==posLabel.end()) interrompi("label");
+        if (p->second>k) pend[l].push_back(st);
+        st.vivo=false;
+        return;
+      }
       case P_IMPORT: case P_FROM: {
         int po,pu; effetto(x,po,pu);
         for (int j=0;j<po;j++) pop();
@@ -2241,6 +2259,7 @@ static void dividiInUnita(){
     }
     if (k>fineClasse) classe=-1;
     if (prg[k].code!=P_FUNC && prg[k].code!=P_PROC) continue;
+    if (prg[k].op.compare(0,4,"law.")==0) continue;   // una legge (change leggi-e-test): non e' un'unita'
     Unita u;
     u.func=prg[k].code==P_FUNC;
     u.metodo=classe>=0;

@@ -147,6 +147,7 @@ int getTokenCodeFromString(const char* token){
 		  break;
 		case 'l':
 		  if (strcmp(token,"local")==0) return TOK_LOCAL;  
+		  if (strcmp(token,"law")==0) return TOK_LAW;  
 		  break;
 		case 'm':
 		  if (strcmp(token,"mod")==0) return TOK_MOD;  
@@ -184,6 +185,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"try")==0) return TOK_TRY;
 		  if (strcmp(token,"thismodule")==0) return TOK_THISMODULE;
 		  if (strcmp(token,"this")==0) return TOK_THIS;
+		  if (strcmp(token,"test")==0) return TOK_TEST;
 		  break;
 		case 'u':
 		  if (strcmp(token,"until")==0) return TOK_UNTIL;
@@ -243,6 +245,10 @@ typedef struct scannerStatus{
 	int nBlocchi;
 	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
 	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
+	// change leggi-e-test: una legge apre un blocco solo nella forma con corpo, cioe' se la riga
+	// finisce subito dopo la ')' dei parametri. leggeFase 1: parametri non ancora chiusi (leggePar
+	// parentesi aperte), 2: appena chiusi, il prossimo token decide
+	int leggeFase,leggePar,leggeRiga,leggeColonna;
 } scannerStatus;
 
 void initScanner(scannerStatus* s){
@@ -254,6 +260,7 @@ void initScanner(scannerStatus* s){
     s->nBlocchi=0;
     s->inizioIstr=1;
     s->bloccoIstr=0;
+    s->leggeFase=s->leggePar=0;
     s->base=NULL;
     s->inizio=0;
 }
@@ -684,6 +691,16 @@ typedef struct parserState {
 	int parTipoFunz;                       // parTipo e' di una func/proc generica in attesa di funcname/procname
 	char** catSalv;     // catene salvate da catenaSalva
 	int nCatSalv,capCatSalv;
+	// leggi e test (change leggi-e-test): le leggi del sorgente (controllate a fine sorgente), le
+	// func/proc/classi del modulo (i soggetti possibili), la legge che si sta leggendo, il <f> di una
+	// func/proc (i tipi emessi in [implInizio,implFine) vanno dopo ENDFUNC/ENDPROC) e il test aperto
+	struct legge {char* soggetto;char* nome;int riga,colonna;}* leggi;
+	int nLeggi,capLeggi;
+	char** soggetti;
+	int nSoggetti,capSoggetti;
+	int inLegge;        // 1 dentro una legge (parametri e corpo)
+	int implFunz,implInizio,implFine,implN,implRiga;
+	int testInizio,testFine;
 } parserState;
 
 void initParserState(parserState* s){
@@ -694,6 +711,11 @@ void initParserState(parserState* s){
 	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
 	s->tmRiga=s->tmColonna=s->tmByte=0;
 	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
+	s->leggi=NULL;s->nLeggi=s->capLeggi=0;
+	s->soggetti=NULL;s->nSoggetti=s->capSoggetti=0;
+	s->inLegge=0;
+	s->implFunz=s->implInizio=s->implFine=s->implN=s->implRiga=0;
+	s->testInizio=s->testFine=0;
 	s->labelCnt=0;
 	s->errors=0;
 	s->lineNo=0;
@@ -2350,12 +2372,14 @@ static void erroreContratto(parserState* s,const char* cosa,int riga,int colonna
 static int cimaCorpo(scannerStatus* sc){
 	if (sc->nBlocchi<=0 || sc->nBlocchi>MAX_APERTE) return 0;
 	const char* t=sc->blocchi[sc->nBlocchi-1].testo;
-	return strcmp(t,"func")==0 || strcmp(t,"proc")==0 || strcmp(t,"begin")==0;
+	return strcmp(t,"func")==0 || strcmp(t,"proc")==0 || strcmp(t,"begin")==0 || strcmp(t,"law")==0;
 }
 static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int colonna,int byte){
 	if (s->inizioTok && codice!=TOK_EOL) {
 		if (s->coda && codice!=TOK_POST) {
-			if (!(codice==TOK_END && sc->nBlocchi==s->codaProf))
+			// a fine file (codice 0) basta l'errore di sintassi sul blocco aperto: con --repl e' un
+			// pezzo incompleto, non un errore
+			if (!(codice==TOK_END && sc->nBlocchi==s->codaProf) && codice!=0)
 				erroreContratto(s,"post",s->codaRiga,s->codaColonna,s->codaByte,1);
 			s->coda=0;
 		}
@@ -2510,6 +2534,158 @@ void thismodulePuro(parserState* s,int riga,int colonna,int byte){
 	if (scopePuro(s)) errorePuro(s,riga,colonna,byte,"%s cannot be used in a pure func\n","thismodule");
 }
 void thismoduleRef(parserState* s){thismodulePuro(s,s->tmRiga,s->tmColonna,s->tmByte);}
+
+// --- leggi e test (change leggi-e-test) ---
+
+void corpoApri(parserState* s);
+void contrattiChiudi(parserState* s);
+
+// una func, proc o classe dichiarata dal modulo (chiamata con il solo scope del modulo aperto): un
+// soggetto possibile di una legge
+void soggettoRegistra(parserState* s,const char* nome){
+	if (s->nScopi!=1 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	elencoAggiungi(&s->soggetti,&s->nSoggetti,&s->capSoggetti,nome);
+}
+
+// <f> dopo i parametri: in una classe IMPLEMENTS come prima; in una func/proc i tipi emessi si
+// ricordano, e implFunzChiudi li sposta dopo ENDFUNC/ENDPROC con IMPLEMENTS_FUNC, che gira una
+// volta alla dichiarazione (prima IMPLEMENTS stava nel corpo e falliva a ogni chiamata)
+void implApri(parserState* s){
+	s->implInizio=emit_pos();
+	s->implRiga=s->tokRiga;
+}
+void implChiudi(parserState* s,int n){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE){
+		s->implFunz=1;
+		s->implFine=emit_pos();
+		s->implN=n;
+	} else emit_i(P_IMPLEMENTS,n);
+}
+// dopo ENDFUNC/ENDPROC/ABSTRACT (lo scope della funzione e' ancora in cima)
+void implFunzChiudi(parserState* s){
+	if (!s->implFunz) return;
+	s->implFunz=0;
+	scope* f=&s->scopi[s->nScopi-1];
+	int a=s->implInizio,b=s->implFine,linea=emit_pos();
+	emit_line(s->implRiga,"");                 // gli errori della dichiarazione sulla riga della firma
+	emit_rotate(a,b);                          // i tipi in fondo, dopo la LINE
+	emit_ultimaLinea=linea-(b-a);
+	char op[300];
+	snprintf(op,sizeof(op),"%d %s",s->implN,f->nome?f->nome:"");
+	emit_s(P_IMPLEMENTS_FUNC,op);
+}
+
+// law <soggetto>.<nome>: la funzione nascosta law.<soggetto>.<nome>, risultato any; il soggetto
+// sara' l'ultimo parametro (leggeParametri). Il controllo sul soggetto si fa a fine sorgente
+void leggeApri(parserState* s,const char* soggetto,const char* nome){
+	int riga=s->idPrecRiga,colonna=s->idPrecColonna;
+	for(int i=0;i<s->nLeggi;i++)
+		if (strcmp(s->leggi[i].soggetto,soggetto)==0 && strcmp(s->leggi[i].nome,nome)==0){
+			diagPos(riga,colonna,"law %s.%s is already declared\n",soggetto,nome);
+			mostraSeCorrente(s,riga,s->idPrecByte);
+			s->errors++;
+			break;
+		}
+	if (s->nLeggi==s->capLeggi){
+		s->capLeggi=s->capLeggi?s->capLeggi*2:8;
+		s->leggi=realloc(s->leggi,s->capLeggi*sizeof(*s->leggi));
+	}
+	struct legge* l=&s->leggi[s->nLeggi++];
+	l->soggetto=strdup(soggetto);l->nome=strdup(nome);l->riga=riga;l->colonna=colonna;
+	char nascosto[300];
+	snprintf(nascosto,sizeof(nascosto),"law.%s.%s",soggetto,nome);
+	emit(P_ANY_TYPE);
+	emit_s(P_FUNC,nascosto);
+	scopeDichiara(s,nascosto);
+	nomeCostante(s,nascosto);
+	scopeApri(s,SCOPE_FUNZIONE);
+	scopeNome(s,nascosto);
+	parametriInizio(s);
+	s->funzProc=TOK_FUNC;
+	s->inLegge=1;
+}
+static struct legge* leggeCorrente(parserState* s){return &s->leggi[s->nLeggi-1];}
+
+// un parametro di una legge non puo' essere per referenza, variadico o con un default
+void parametroLegge(parserState* s){
+	if (s->inLegge) erroreParametro(s,"a law parameter cannot be by reference, variadic or have a default%s%s\n","","");
+}
+
+// fine dei parametri: il soggetto come ultimo parametro, di tipo any; dentro la legge il suo nome e'
+// l'implementazione sotto esame (il test lo passa)
+void leggeParametri(parserState* s){
+	struct legge* l=leggeCorrente(s);
+	if (scopeCerca(&s->scopi[s->nScopi-1],l->soggetto)>=0){
+		diagPos(l->riga,l->colonna,"law %s.%s: a parameter cannot be named like the subject\n",l->soggetto,l->nome);
+		s->errors++;
+	}
+	emit(P_ANY_TYPE);
+	emit_s(P_PARM,l->soggetto);
+	scopeDichiara(s,l->soggetto);
+	emit(P_ENDPARM);
+}
+
+// forma a una riga: un corpo puro che assegna l'espressione al risultato
+void leggeCortaApri(parserState* s){
+	s->scopi[s->nScopi-1].pura=1;
+	corpoApri(s);
+}
+static void leggeFine(parserState* s){
+	contrattiChiudi(s);
+	emit(P_ENDFUNC);
+	scopeChiudi(s);
+	s->inLegge=0;
+}
+void leggeCortaChiudi(parserState* s){
+	emit(P_STORE_RESULT);
+	emit(P_POP);
+	leggeFine(s);
+}
+// forma con corpo: almeno un post; la legge vale true quando il corpo arriva in fondo
+void leggeCorpoChiudi(parserState* s){
+	int post=0;
+	if (s->nCornici>0)
+		for(int k=s->cornici[s->nCornici-1].baseInt;k<s->nInt;k+=3) if (s->intervalli[k]==0) post++;
+	if (post==0){
+		struct legge* l=leggeCorrente(s);
+		diagPos(l->riga,l->colonna,"law %s.%s needs at least one post\n",l->soggetto,l->nome);
+		s->errors++;
+	}
+	emit(P_TRUE);
+	emit(P_STORE_RESULT);
+	emit(P_POP);
+	leggeFine(s);
+}
+
+// a fine sorgente: il soggetto di ogni legge e' una func, proc o classe del modulo. Con controlla 0
+// (sessione interattiva: un pezzo non vede i pezzi prima) si libera soltanto
+void controllaLeggi(parserState* s,int controlla){
+	for(int i=0;i<s->nLeggi;i++){
+		struct legge* l=&s->leggi[i];
+		if (controlla && !elencoHa(s->soggetti,s->nSoggetti,l->soggetto)){
+			diagPos(l->riga,l->colonna,"law %s.%s: '%s' is not a func, proc or class of this module\n",l->soggetto,l->nome,l->soggetto);
+			s->errors++;
+		}
+		free(l->soggetto);free(l->nome);
+	}
+	free(s->leggi);s->leggi=NULL;s->nLeggi=s->capLeggi=0;
+	for(int i=0;i<s->nSoggetti;i++) free(s->soggetti[i]);
+	free(s->soggetti);s->soggetti=NULL;s->nSoggetti=s->capSoggetti=0;
+}
+
+// test: TEST "<tipo> Lfine" si inserisce in testa alla fine, quando si conosce il tipo; ogni pezzo
+// (la funzione, un campione, un argomento, il valore atteso) finisce con TEST_SEP
+void testApri(parserState* s){
+	s->testInizio=emit_pos();
+	s->testFine=s->labelCnt++;
+}
+void testChiudi(parserState* s,char tipo){
+	char op[40];
+	emit_i(P_LABEL,s->testFine);
+	snprintf(op,sizeof(op),"%c %d",tipo,s->testFine);
+	emit_inserisci(s->testInizio,P_TEST,op);
+}
+
 
 void corpoApri(parserState* s){
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].pura) emit(P_PURE);   // change funzioni-pure: la testata
@@ -2932,7 +3108,7 @@ static const char* testiToken[]={
 	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
 	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'",
 	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
-	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
+	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_LAW]="'law'", [TOK_TEST]="'test'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
 	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
 	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
 	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_NOT]="'not'",
@@ -3137,6 +3313,15 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 // switch, try, begin, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
 // da until) o chiude la cima (end, until); abstract nella stessa istruzione la richiude.
 static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int riga,int colonna){
+	if (s->leggeFase==2){
+		if (codice==TOK_EOL) apri(s->blocchi,&s->nBlocchi,"law","end",s->leggeRiga,s->leggeColonna);
+		s->leggeFase=0;
+	} else if (s->leggeFase==1){
+		if (codice==TOK_LPAR) s->leggePar++;
+		else if (codice==TOK_RPAR && --s->leggePar==0) s->leggeFase=2;
+		else if (codice==TOK_EOL) s->leggeFase=0;
+	}
+	if (s->inizioIstr && codice==TOK_LAW) {s->leggeFase=1;s->leggePar=0;s->leggeRiga=riga;s->leggeColonna=colonna;}
 	if (s->inizioIstr){
 		switch(codice){
 			case TOK_IF: case TOK_FOR: case TOK_WHILE: case TOK_SWITCH: case TOK_TRY:
@@ -3263,6 +3448,7 @@ int parse(FILE* f){
     passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
     controllaPuriDifferiti(&sState);        // change funzioni-pure: i nomi letti prima della dichiarazione
+    controllaLeggi(&sState,!replOpzione);   // change leggi-e-test: i soggetti delle leggi
     inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out

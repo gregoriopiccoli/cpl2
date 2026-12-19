@@ -23,6 +23,11 @@ using namespace std;
 static int gcOpzione=0;
 static int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
 static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro .pcd prima di caricarli
+// change leggi-e-test: --laws/-l esegue le istruzioni test del programma principale (il suo modulo
+// e' theNomePrincipale); main stampa il riepilogo dei contatori
+static int leggiOpzione=0;
+static string theNomePrincipale;
+static int theTestPassati=0,theTestFalliti=0,theLeggiSaltate=0;
 
 #include "gc.h"
 using namespace gc;
@@ -220,6 +225,9 @@ pcode* makePCode(int c,const char* s){
 	case P_PURE: return new pcodePure();
 	case P_PURE_READ: return new pcodePureRead(s);
 	case P_ABSTRACT: return new pcodeAbstract();
+	case P_TEST: return new pcodeTest(s);
+	case P_TEST_SEP: return new pcodeTestSep();
+	case P_IMPLEMENTS_FUNC: return new pcodeImplementsFunc(s);
 	case P_ENUM: return new pcodeEnum(s);
 	case P_TYPEDECL: return new pcodeTypeDecl(s);
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
@@ -312,7 +320,8 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 
 enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
-                       STATO};       // uno stato con nome di una classe (change stati-classi)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
+                       STATO,        // uno stato con nome di una classe (change stati-classi)
+                       ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
 struct verifica {
@@ -3397,11 +3406,17 @@ protected:
 public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
   bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
+  bool astratto=false;     // il corpo e' ABSTRACT (change leggi-e-test)
+  vector<procObj*> implementa;  // le astratte dichiarate con <f> (IMPLEMENTS_FUNC, change leggi-e-test)
+  // un'astratta e' anche un tipo nominale (purefunctions.cpl 13.3): le funzioni che la implementano
+  // con <f>. Creato da makeProcOrFunc solo per le astratte, quindi le altre non pagano niente
+  tipo* tipoA=nullptr;
+  virtual const tipo* comeTipo() const override {return tipoA;}
   virtual bool chiamataPura() const override {return pura;}
   virtual string nomeChiamata() const override {return theStringIntern.get(name);}
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
-  virtual ~procObj() override {}
+  virtual ~procObj() override {delete tipoA;}
   //
   procObj*& operator=(procObj*&) = delete;
   procObj(procObj&) = delete;
@@ -3417,7 +3432,7 @@ public:
   // il nome stampato e nei messaggi di un'istanziazione di una func generica (max[int])
   void rinomina(int n) {name=n;prm->nomeProc=n;}
   //
-  virtual void trace(Tracer& t) override {t(prm);t(ctx);if (firmaT!=nullptr) t(firmaT);}
+  virtual void trace(Tracer& t) override {t(prm);t(ctx);if (firmaT!=nullptr) t(firmaT);for(auto a:implementa) t(a);}
   virtual const obj* tipoDi() const override {return firmaT;}
   void setFirma(firmaType* f){firmaT=f;}
   //
@@ -3750,6 +3765,7 @@ public:
   // posizioni dei metodi speciali Init, Slice, Storeslice (-1 se assenti), calcolate a ENDCLASS
   // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
   int posInit=-1,posSlice=-1,posStoreslice=-1;
+  int posEq=-1;            // Eq: l'uguaglianza delle istanze (change uguaglianza-istanze)
   // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
   // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
   // instanceObj::load/store dove il nome non e' un membro
@@ -4126,6 +4142,7 @@ public:
   virtual bool storeDirect(int intern, obj* value);
   void inizializzaCostante(int intern, obj* value);   // STORE_INIT (change costanti-attributo)
   virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
+  virtual obj* eq(const obj* o) const override;            // c = o: c.Eq(o), o l'identita' senza Eq
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
   obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
   obj* leggiStato(obj* st);                                // o.S con S stato della classe: true/false
@@ -4863,6 +4880,7 @@ void classObj::checkMetodiSpeciali(){
   static const int iInit=theStringIntern.add("Init");
   static const int iSlice=theStringIntern.add("Slice");
   static const int iStoreslice=theStringIntern.add("Storeslice");
+  static const int iEq=theStringIntern.add("Eq");
   auto controlla=[this](int intern,int tipoProc,int nParm,const char* msg)->int{
 	int pos=posizioneDi(intern);
 	if (pos<0) return -1;
@@ -4875,6 +4893,7 @@ void classObj::checkMetodiSpeciali(){
   posInit=controlla(iInit,1,-1,"Init must be a proc");
   posSlice=controlla(iSlice,2,1,"Slice must be a func with one parameter");
   posStoreslice=controlla(iStoreslice,1,2,"Storeslice must be a proc with two parameters");
+  posEq=controlla(iEq,2,1,"Eq must be a func with one parameter");
 }
 
 // a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): ogni membro get_X deve
@@ -4926,6 +4945,25 @@ obj* instanceObj::slice(const obj* idx){
   m->call(1,in);
   obj* r=in.stack[in.sp];
   in.stack.pop_back();in.sp--;
+  return r;
+}
+
+[[noreturn]] __attribute__((noinline,cold)) static void erroreEqNonBool(const obj* r){
+  throw domain_error("Eq: the result is not a bool: "+r->print());
+}
+
+// c = o (change uguaglianza-istanze): senza Eq l'identita', mai un errore; con Eq la chiamata, come
+// slice, sullo stack dell'interprete corrente (pcodeEq/pcodeNe lasciano gli operandi sullo stack)
+obj* instanceObj::eq(const obj* o) const {
+  if (theClass->posEq<0) return o==this?theTrue:theFalse;
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posEq,const_cast<instanceObj*>(this));
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(const_cast<obj*>(o));in.sp++;
+  m->call(1,in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  if (r!=theTrue && r!=theFalse) erroreEqNonBool(r);
   return r;
 }
 
@@ -5656,13 +5694,16 @@ void pcodeIDiv::exec(interp& interpreter) const {
 }
 
 void pcodeEq::exec(interp& interpreter) const {
-  const obj* obj2=interpreter.stack[interpreter.sp--];
-  const obj* obj1=interpreter.stack[interpreter.sp];
+  // gli operandi restano sullo stack durante eq: Eq di un'istanza vi chiama un metodo (change
+  // uguaglianza-istanze)
+  const obj* obj2=interpreter.stack[interpreter.sp];
+  const obj* obj1=interpreter.stack[interpreter.sp-1];
   // con un nil il confronto e' sempre definito, per ogni tipo (change uguaglianza-nil). Il nil a
   // sinistra lo risolve nilObj::eq (e il suo ne di default, not eq): qui basta il nil a destra
-  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1==obj2?theTrue:theFalse;
-  else interpreter.stack[interpreter.sp]=obj1->eq(obj2);
+  obj* r=obj2==theNil?(obj1==obj2?theTrue.get():theFalse.get()):obj1->eq(obj2);
+  interpreter.sp--;
   interpreter.stack.pop_back();
+  interpreter.stack[interpreter.sp]=r;
 }
 
 void pcodeLt::exec(interp& interpreter) const {
@@ -5868,11 +5909,12 @@ void pcodeGt::exec(interp& interpreter) const {
 }
 
 void pcodeNe::exec(interp& interpreter) const {
-  const obj* obj2=interpreter.stack[interpreter.sp--];
-  const obj* obj1=interpreter.stack[interpreter.sp];
-  if (obj2==theNil) interpreter.stack[interpreter.sp]=obj1!=obj2?theTrue:theFalse;
-  else interpreter.stack[interpreter.sp]=obj1->ne(obj2);
+  const obj* obj2=interpreter.stack[interpreter.sp];      // sullo stack durante ne (vedi pcodeEq)
+  const obj* obj1=interpreter.stack[interpreter.sp-1];
+  obj* r=obj2==theNil?(obj1!=obj2?theTrue.get():theFalse.get()):obj1->ne(obj2);
+  interpreter.sp--;
   interpreter.stack.pop_back();
+  interpreter.stack[interpreter.sp]=r;
 }
 
 void pcodePop::exec(interp& interpreter) const {
@@ -6810,6 +6852,243 @@ void pcodeAbstract::exec(interp&) const {
   throw domain_error("abstract function called");
 }
 
+// --- leggi e test (change leggi-e-test) ---
+
+// v e' l'astratta a, o una func/proc che la implementa con <f>, anche attraverso un'altra astratta
+static bool implementaAstratta(const obj* v,const procObj* a){
+  const procObj* p=dynamic_cast<const procObj*>(v);
+  if (p==nullptr) return false;
+  if (p==a) return true;
+  for(const procObj* x:p->implementa) if (implementaAstratta(x,a)) return true;
+  return false;
+}
+
+// l'astratta come tipo (purefunctions.cpl 13.3): nominale, contiene solo le funzioni dichiarate
+// <a>, non quelle che hanno soltanto la firma giusta; nil come ogni tipo foglia
+class tipoAstratta: public tipo {
+  const procObj* a;
+public:
+  explicit tipoAstratta(const procObj* x):a{x}{}
+  virtual genereTipo genere() const override {return genereTipo::ASTRATTA;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	return implementaAstratta(v,a);
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {return implementaAstratta(s,a);}
+};
+tipo* nuovoTipoAstratta(const procObj* a){return new tipoAstratta(a);}
+
+pcodeImplementsFunc::pcodeImplementsFunc(const string& s){
+  code=P_IMPLEMENTS_FUNC;
+  n=atoi(s.c_str());
+  size_t b=s.find(' ');
+  nome=theStringIntern.add(b==string::npos?"":s.substr(b+1));
+  value=n;
+}
+string pcodeImplementsFunc::print() const {return string(pcodetxt[code])+" "+to_string(n)+" "+theStringIntern.get(nome);}
+
+// il nome di un'astratta nei messaggi: m.f per una funzione o una classe, altrimenti il valore
+static string nomeAstratta(const obj* a){
+  if (auto p=dynamic_cast<const procObj*>(a)) return p->getName();
+  if (auto c=dynamic_cast<const classObj*>(a)) return c->getName();
+  return stampaTipo(a);
+}
+
+// <f> di una func/proc, una volta alla dichiarazione: ogni f deve essere una func o proc astratta,
+// con una firma di cui quella dell'implementazione e' un sottotipo, e pura se l'astratta lo e'
+void pcodeImplementsFunc::exec(interp& in) const {
+  contextObj* ctx=in.context;
+  int pos=ctx->posizioneDi(nome);
+  procObj* f=pos>=0?dynamic_cast<procObj*>(ctx->slot(pos)):nullptr;
+  string chi=f!=nullptr?string(f->procType()==2?"func ":"proc ")+f->getName():theStringIntern.get(nome);
+  if (f==nullptr) throw domain_error(chi+": only a func or proc can implement an abstract func");
+  for(int i=0;i<n;i++){
+	obj* a=in.stack[in.sp-n+1+i];
+	procObj* pa=dynamic_cast<procObj*>(a);
+	if (pa==nullptr || !pa->astratto) throw domain_error(chi+": "+nomeAstratta(a)+" is not an abstract func or proc");
+	if (!sottotipo(f->tipoDi(),pa->tipoDi())) throw domain_error(chi+": its signature does not fit "+pa->getName());
+	if (pa->pura && !f->pura) throw domain_error(chi+": "+pa->getName()+" is pure, so its implementation must be pure");
+	f->implementa.push_back(pa);
+  }
+  for(int i=0;i<n;i++) in.stack.pop_back();
+  in.sp-=n;
+}
+
+void pcodeTestSep::exec(interp& in) const {
+  in.stop=true;
+}
+
+// una legge trovata: il nome completo (soggetto.nome) e la funzione nascosta
+struct leggeTrovata {string nome;procObj* f;};
+
+// le leggi di un soggetto: i nomi law.<soggetto>.* del modulo che lo dichiara, nell'ordine del testo
+static void leggiDi(contextObj* modulo,const string& soggetto,vector<leggeTrovata>& out){
+  string pre="law."+soggetto+".";
+  for(int pos=0;pos<modulo->dimensione();pos++){
+	const string& n=theStringIntern.get(modulo->nomeSlot(pos));
+	if (n.compare(0,pre.size(),pre)!=0) continue;
+	procObj* f=dynamic_cast<procObj*>(modulo->slot(pos));
+	if (f!=nullptr) out.push_back({n.substr(4),f});
+  }
+}
+
+// un test con --laws. I pezzi (la funzione, i campioni o gli argomenti, il valore atteso) si
+// valutano ognuno con un ciclo annidato fino al suo TEST_SEP, che lascia il valore in cima allo
+// stack (lo vede il GC); un errore si prende come in pcodeTry. Le leggi e l'implementazione si
+// chiamano mettendole sullo stack con gli argomenti, come eseguiInizializzatori
+static __attribute__((noinline)) void eseguiTest(interp& in,char tipo,int lf){
+  pcodeProgram* prg=in.prg;
+  contextObj* ctx=in.context;
+  int sp0=in.sp;
+  int fine=prg->getLabelPos(lf);
+  vector<int> inizi{in.pc+1};
+  for(int k=in.pc+1;k<fine;k++) if ((*prg)[k].getCode()==P_TEST_SEP) inizi.push_back(k+1);
+  inizi.pop_back();                                     // dopo l'ultimo TEST_SEP non c'e' un pezzo
+  posizioneErrore pos;pos.prg=prg;pos.pc=in.pc;
+  string prefisso=pos.prefisso();
+  auto ripristina=[&](int sp){in.stack.resize(sp+1);in.sp=sp;in.context=ctx;in.prg=prg;};
+  auto valuta=[&](int i,string& err)->bool{
+	int sp=in.sp;
+	in.pc=inizi[i];
+	try {
+	  in.ciclo();
+	} catch (...) {
+	  err=erroreDaEccezione(in,std::current_exception())->print();
+	  ripristina(sp);
+	  return false;
+	}
+	return true;
+  };
+  // chiama la funzione sotto gli n argomenti in cima; il risultato prende il loro posto
+  auto chiama=[&](int n,string& err)->bool{
+	int sp=in.sp-n-1;
+	try {
+	  in.stack[in.sp-n]->call(n,in);
+	} catch (...) {
+	  err=erroreDaEccezione(in,std::current_exception())->print();
+	  ripristina(sp);
+	  return false;
+	}
+	in.context=ctx;in.prg=prg;
+	return true;
+  };
+  int falliti=0;
+  string err;
+  if (!valuta(0,err)) {
+	cerr << prefisso << "test failed: " << err << endl;
+	falliti++;
+  } else {
+	obj* f=in.stack[in.sp];
+	string nomeF=f->nomeChiamata();
+	if (tipo=='L') {
+	  // il soggetto: le astratte che f implementa, o f stessa
+	  vector<leggeTrovata> leggi;
+	  procObj* pf=dynamic_cast<procObj*>(f);
+	  classObj* cf=pf==nullptr?dynamic_cast<classObj*>(f):nullptr;
+	  if (pf!=nullptr) {
+		if (pf->implementa.empty()) leggiDi(pf->getCtx(),pf->nomeChiamata(),leggi);
+		else for(procObj* a:pf->implementa) leggiDi(a->getCtx(),a->nomeChiamata(),leggi);
+	  } else if (cf!=nullptr) {
+		if (cf->conformita().empty()) leggiDi(cf->getSuperlevel(),cf->nomeChiamata(),leggi);
+		else for(classObj* a:cf->conformita()) leggiDi(a->getSuperlevel(),a->nomeChiamata(),leggi);
+	  }
+	  int nCampioni=(int)inizi.size()-1;
+	  int base=in.sp;                                   // sopra f: una prima valutazione dei campioni, per i tipi
+	  bool campioniOk=true;
+	  for(int j=1;j<=nCampioni && campioniOk;j++)
+		if (!valuta(j,err)) {cerr << prefisso << "test " << nomeF << " failed: " << err << endl;falliti++;campioniOk=false;}
+	  if (campioniOk && pf==nullptr && cf==nullptr) {
+		cerr << prefisso << "test " << nomeF << ": not a func, proc or class" << endl;
+		falliti++;
+	  } else if (campioniOk && leggi.empty()) {
+		cerr << prefisso << "test " << nomeF << ": no laws" << endl;
+		falliti++;
+	  } else if (campioniOk) {
+		for(auto& l:leggi){
+		  procParm* pp=l.f->getParm();
+		  int k=pp->numParametri()-1;                   // l'ultimo parametro e' il soggetto
+		  vector<vector<int>> candidati(k);
+		  int vuoto=-1;
+		  for(int q=0;q<k && vuoto<0;q++){
+			for(int j=1;j<=nCampioni;j++){
+			  verifica c;c.regolaIs=true;c.intp=&in;
+			  bool sta=false;
+			  try {sta=staIn(pp->tipoParametro(q),in.stack[base+j],c);} catch (...) {ripristina(in.sp);}
+			  if (sta) candidati[q].push_back(j);
+			}
+			if (candidati[q].empty()) vuoto=q;
+		  }
+		  if (vuoto>=0) {
+			cerr << prefisso << "law " << l.nome << " skipped: no sample of type " << stampaTipo(pp->tipoParametro(vuoto))
+				 << " for " << theStringIntern.get(pp->nomeSlot(vuoto)) << endl;
+			theLeggiSaltate++;
+			continue;
+		  }
+		  vector<size_t> idx(k,0);
+		  for(bool altro=true;altro;){
+			// un caso: la legge, i campioni rivalutati, il soggetto
+			int sp=in.sp;
+			in.stack.push_back(l.f);in.sp++;
+			string valori,msg;
+			bool ok=true;
+			for(int q=0;q<k && ok;q++){
+			  if (!valuta(candidati[q][idx[q]],msg)) ok=false;
+			  else valori+=string(q?", ":"")+theStringIntern.get(pp->nomeSlot(q))+" = "+in.stack[in.sp]->print();
+			}
+			if (ok) {
+			  in.stack.push_back(f);in.sp++;
+			  if (!chiama(k+1,msg)) ok=false;
+			  else {
+				obj* r=in.stack[in.sp];
+				if (r!=theTrue) {ok=false;if (r!=theFalse) msg="the condition is not a bool: "+r->print();}
+			  }
+			}
+			ripristina(sp);
+			if (!ok) {
+			  cerr << prefisso << "law " << l.nome << " failed for " << nomeF << (valori.empty()?"":": ") << valori << endl;
+			  if (!msg.empty()) cerr << "  " << msg << endl;
+			  falliti++;
+			}
+			// la combinazione seguente
+			altro=false;
+			for(int q=k-1;q>=0;q--){
+			  if (++idx[q]<candidati[q].size()) {altro=true;break;}
+			  idx[q]=0;
+			}
+		  }
+		}
+	  }
+	} else {
+	  // un esempio: f(argomenti) [= valore atteso]
+	  int nArg=(int)inizi.size()-1-(tipo=='E'?1:0);
+	  bool ok=true;
+	  for(int j=1;j<=nArg && ok;j++) ok=valuta(j,err);
+	  if (ok) ok=chiama(nArg,err);
+	  if (ok && tipo=='E') {
+		if (!valuta(nArg+1,err)) ok=false;
+		else {
+		  obj* atteso=in.stack[in.sp];
+		  obj* r=in.stack[in.sp-1];
+		  obj* uguale=nullptr;
+		  try {if (atteso==theNil) uguale=r==atteso?(obj*)theTrue:(obj*)theFalse; else uguale=r->eq(atteso);}
+		  catch (...) {err=erroreDaEccezione(in,std::current_exception())->print();ok=false;}
+		  if (ok && uguale!=theTrue) {err="expected "+atteso->print()+", got "+r->print();ok=false;}
+		}
+	  }
+	  if (!ok) {cerr << prefisso << "test " << nomeF << " failed: " << err << endl;falliti++;}
+	}
+  }
+  ripristina(sp0);
+  in.pc=fine;
+  in.stop=false;
+  if (falliti) theTestFalliti++; else theTestPassati++;
+}
+
+void pcodeTest::exec(interp& in) const {
+  if (!leggiOpzione || in.prg->nome!=theNomePrincipale) {in.pc=in.prg->getLabelPos(lf);return;}
+  eseguiTest(in,tipo,lf);
+}
+
 void pcodeNotImpl::exec(interp& interpreter) const {
   // il dettaglio sta nel messaggio: main lo stampa con modulo e riga
   string v=value;
@@ -6880,6 +7159,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	pcd=&interpreter.prg->get(pc++);
 	c=pcd->getCode();
   }
+  if (c==P_ABSTRACT) {po->astratto=true;po->tipoA=nuovoTipoAstratta(po);}
   po->setLayout(l);
   // per parametri e risultato: si adatta il valore solo se il tipo lo puo' cambiare
   pp->adattabili.resize(pp->numParametri());
@@ -7833,7 +8113,7 @@ static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
 static int interattivoOpzione=0;
-#define N_OPT 7
+#define N_OPT 8
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
@@ -7841,7 +8121,8 @@ static const cliOpzione tabOpzioni[N_OPT]={
   {"gc",'g',NULL,"print the garbage collector report",CLI_OPZIONE,&gcOpzione},
   {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
   {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
-  {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione}
+  {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione},
+  {"laws",'l',NULL,"run the program and its test statements (laws and examples)",CLI_OPZIONE,&leggiOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -7883,6 +8164,7 @@ int main(int argc, char** argv){
   tipocheckOpzione=0;
   jitOpzione=0;
   interattivoOpzione=0;
+  leggiOpzione=0;
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
@@ -7900,6 +8182,10 @@ int main(int argc, char** argv){
     return 0;
   } else if (interattivoOpzione && benchOpzione) {
     cerr << "-i and -b cannot be combined" << endl;
+    uso(stderr);
+    return 1;
+  } else if (leggiOpzione && (benchOpzione || interattivoOpzione)) {
+    cerr << (benchOpzione?"-l and -b cannot be combined":"-l and -i cannot be combined") << endl;
     uso(stderr);
     return 1;
   } else if (!testOpzione && !(interattivoOpzione?nPercorsi<=1:nPercorsi==1)) {
@@ -7950,6 +8236,7 @@ int main(int argc, char** argv){
       } else {
         string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
         if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
+        if (leggiOpzione) theNomePrincipale=nomeModulo(percorso);
         if (!benchOpzione)
           rc=runModule(percorso);
         else if (!jitControlla(percorso))
@@ -7961,6 +8248,12 @@ int main(int argc, char** argv){
       riportaErrore(std::current_exception());
       rc=1;
     }
+  }
+  if (leggiOpzione && !testOpzione && theTestPassati+theTestFalliti+theLeggiSaltate>0) {
+    cerr << "test: " << theTestPassati << " passed, " << theTestFalliti << " failed";
+    if (theLeggiSaltate) cerr << ", " << theLeggiSaltate << " skipped";
+    cerr << endl;
+    if (theTestFalliti) rc=1;
   }
   if (gcOpzione) {
     cout << "--- status on exit ---\n";  

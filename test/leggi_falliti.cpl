@@ -1,0 +1,63 @@
+-- test che falliscono (change leggi-e-test): solo compilazione, perche' runtest esegue i test completi
+-- con --laws e un test fallito li farebbe fallire. Verifica a mano:
+--   ./compiler test/leggi_falliti.cpl && ./interpreter -l test/leggi_falliti.pcd
+-- stdout: "inizio" e "fine"; stderr:
+--   leggi_falliti:51: law somma.zero failed for somma: a = 5
+--   leggi_falliti:51: law somma.zero failed for somma: a = -1
+--   leggi_falliti:51: law somma.valore failed for somma: a = 5
+--     the condition is not a bool: 6
+--   leggi_falliti:51: law somma.valore failed for somma: a = -1
+--     the condition is not a bool: 0
+--   leggi_falliti:51: law somma.corpo failed for somma: a = 5
+--     post: somma(a, 0) non e' a
+--   leggi_falliti:51: law somma.corpo failed for somma: a = -1
+--     post: somma(a, 0) non e' a
+--   leggi_falliti:51: law somma.errore failed for somma: a = 5
+--     integer division by zero
+--   leggi_falliti:51: law somma.errore failed for somma: a = -1
+--     integer division by zero
+--   leggi_falliti:54: test somma failed: expected 3, got 4
+--   leggi_falliti:55: test dividi failed: integer division by zero
+--   leggi_falliti:56: test dividi failed: integer division by zero
+--   leggi_falliti:58: law somma.commutativa skipped: no sample of type int for a
+--   leggi_falliti:58: law somma.zero skipped: no sample of type int for a
+--   leggi_falliti:58: law somma.valore skipped: no sample of type int for a
+--   leggi_falliti:58: law somma.corpo skipped: no sample of type int for a
+--   leggi_falliti:58: law somma.errore skipped: no sample of type int for a
+--   leggi_falliti:60: test dividi: no laws
+--   leggi_falliti:62: test somma failed: integer division by zero
+--   test: 2 passed, 6 failed, 5 skipped
+-- e codice di uscita 1. Senza -l stampa solo "inizio" e "fine" ed esce con 0.
+? "inizio"
+func int somma(int a, int b) pure
+  result := a + b + 1
+end
+func int dividi(int a, int b) pure
+  result := a div b
+end
+law somma.commutativa(int a, int b) somma(a, b) = somma(b, a)
+law somma.zero(int a) somma(a, 0) = a
+law somma.valore(int a) somma(a, 0)
+law somma.corpo(int a)
+  var int s := somma(a, 0)
+  post s = a : "somma(a, 0) non e' a"
+end
+law somma.errore(int a)
+  var int s := dividi(a, 0)
+  post s = 0
+end
+-- una legge violata, una che non vale un bool, una con un post falso, una che solleva un errore;
+-- la commutativa passa
+test somma for each [5, -1]
+-- un fallimento non ferma i test seguenti
+test somma(1, 2) = 4
+test somma(1, 2) = 3
+test dividi(1, 0) = 0
+test dividi(1, 0)
+-- nessun campione di tipo int: le leggi sono saltate, il test non fallisce
+test somma for each ["a"]
+-- un soggetto senza leggi
+test dividi for each [1]
+-- un campione che solleva un errore
+test somma for each [1, dividi(1, 0)]
+? "fine"

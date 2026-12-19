@@ -81,6 +81,50 @@ m[|1,2|] := "a"
 m[|2,1|] := "b"
 ? m[|1,2|], m[|2,1|], ' ', m[|3,3|]
 
+-- uguaglianza fra istanze (change uguaglianza-istanze): Eq, o l'identita' senza Eq
+class Punto
+  var int x
+  func bool Eq(Punto o)
+    result := x = o.x
+  end
+end
+class Punto3(Punto)
+end
+class Senza
+end
+class Spia
+  func bool Eq(any o)
+    ? "Eq chiamato"
+    result := true
+  end
+end
+class Uno
+  func any Eq(any o)
+    result := 1
+  end
+end
+class Rotto
+  func bool Eq(any o)
+    result := o.nonCe
+  end
+end
+var Punto pa := Punto()
+var Punto pb := Punto()
+pa.x := 1
+pb.x := 1
+? pa = pb, " ", pa <> pb, " ", pa.Eq(pb)
+pb.x := 2
+? pa = pb, " ", pa <> pb
+var Punto3 p3a := Punto3()
+var Punto3 p3b := Punto3()
+? p3a = p3b
+var Senza s1 := Senza()
+var Senza s2 := Senza()
+var Senza s3 := s1
+? s1 = s3, " ", s1 = s2, " ", s1 <> s2, " ", s1 = 1
+? Spia() = nil, " ", nil = Spia(), " ", Spia() <> nil
+? Spia() = 5
+
 -- errori a runtime (prima in metodi_speciali_err.cpl)
 class Vuota
 end
@@ -151,6 +195,30 @@ catch (error err)
 end
 try
   Rotta()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Uno() = Uno()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Rotto() = 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 1 = Senza()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? pa = Senza()
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

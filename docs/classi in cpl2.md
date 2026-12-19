@@ -118,6 +118,35 @@ end
 - **Indicizzazione:**
   - `c[i]` su un'istanza chiama `c.Slice(i)`, che deve essere una `func` con un solo parametro;
   - `c[i] := v` chiama `c.Storeslice(i, v)`, che deve essere una `proc` con due parametri.
+- **Uguaglianza:** `a = b` con `a` istanza chiama `a.Eq(b)`, e `a <> b` vale `not a.Eq(b)`.
+  - `Eq` deve essere una `func` con un solo parametro (`class m.C: Eq must be a func with one
+    parameter`), non generica; si eredita e si ridefinisce come gli altri metodi. Non deve essere
+    `pure`, ma conviene: è chiamato anche in `pre`, `post` e nelle leggi senza controllo di purezza.
+  - Il risultato deve essere un bool: `Eq: the result is not a bool: 1`.
+  - **Senza `Eq`** vale l'identità: `a = b` è vero solo se `b` è la stessa istanza, per ogni `b`, e
+    non è mai un errore.
+  - Decide l'operando sinistro: `1 = p` resta `int op = with a non int`. Con `nil` (a destra o a
+    sinistra) `Eq` non è chiamato e il risultato è `false`.
+
+```
+class Punto
+  var int x
+  func bool Eq(Punto o)
+    result := x = o.x
+  end
+end
+class Senza
+end
+var Punto a := Punto()
+var Punto b := Punto()
+a.x := 1
+b.x := 1
+var Senza s1 := Senza()
+var Senza s2 := Senza()
+? a = b, " ", a <> b                -- true false
+? s1 = s1, " ", s1 = s2, " ", s1 = 1  -- true false false
+```
+
 - **Accessori:** `o.X` su un'istanza **senza** membro `X` chiama `get_X()`, e `o.X := v` chiama
   `set_X(v)`.
   - `get_X` deve essere una `func` senza parametri e `set_X` una `proc` con un parametro, con lo stesso
@@ -665,6 +694,9 @@ end
 - La classe si può istanziare e una derivata ridefinisce il metodo come sempre. **Chiamare** il metodo
   astratto è l'errore a runtime `abstract function called`, sulla riga della dichiarazione.
 - `pure abstract` dichiara un metodo astratto puro: le ridefinizioni devono essere `pure`.
+- Le proprietà che le implementazioni di una classe astratta devono rispettare si scrivono come
+  **leggi** (`law Pila.push_top(Pila p, int v) ...`) e si controllano con `test ListaPila for each
+  [...]`: vedi `docs/leggi in cpl2.md`.
 
 ### 8.2 Attributi costanti: `const`
 
@@ -779,7 +811,7 @@ k.preleva(2)
 
 - **`invariant` di classe:** si compila come commento, e a runtime dà `pcode not implemented`.
 - **Metodi astratti:** nessun controllo che una derivata li ridefinisca (l'errore arriva solo alla
-  chiamata); le leggi delle funzioni astratte.
+  chiamata). Le leggi ci sono come test (`docs/leggi in cpl2.md`), non come controllo statico.
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
   dalla base diretta che lo contiene. Non c'è nemmeno un modo di scegliere la base di `inherited`
   (`inherited(B1).p()`), né la chiamata qualificata degli accessori della base.
@@ -793,8 +825,11 @@ k.preleva(2)
 - **`local` e accessori:** un attributo locale con un `get_x` pubblico (sola lettura dall'esterno) è
   ancora `x is both a member and an accessor`.
 - **Metodi puri:** la mutazione degli oggetti non è controllata (`a[i] :=`, `o.x :=` su un altro
-  oggetto, `Append` su un parametro); le chiamate implicite (accessori, `Slice`, stati) in un contesto
-  puro non sono controllate.
+  oggetto, `Append` su un parametro); le chiamate implicite (accessori, `Slice`, `Eq`, stati) in un
+  contesto puro non sono controllate.
+- **Uguaglianza:** `Eq` è chiamato solo con l'istanza a sinistra (`1 = p` non chiama `p.Eq(1)`); le
+  istanze come chiavi di un dict usano ancora il `print()` (tutte le istanze di una classe finiscono
+  sotto la stessa chiave); niente ordinamento (`<` fra istanze) né uguaglianza strutturale automatica.
 - **Stati:** gli obblighi di `verify` (`state of f`), le transizioni dichiarate, il restringimento
   dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).

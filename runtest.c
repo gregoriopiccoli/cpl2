@@ -19,6 +19,8 @@
 // anche in caso di fallimenti (D5). La directory dei test non viene toccata.
 // Nell'appoggio si copiano solo i .cpl, mai i .pcd di test/: i moduli importati
 // li compila --jit dell'interprete dal loro sorgente (change runtest-jit).
+// I test completi girano anche con --laws (change leggi-e-test): le istruzioni test di una
+// fixture girano, e un test fallito fa uscire l'interprete con 1, quindi fallire la fixture.
 //
 // Il rapporto finisce interamente su stderr (D6), perche' il codice di uscita —
 // 0 se e solo se nessun test e' fallito — deve restare leggibile da uno script
@@ -400,7 +402,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		fallito(rap,nome,motivo);
 		return;
 	}
-	snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck --jit '%s')",appoggio,radice,nome);
+	snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck --jit --laws '%s')",appoggio,radice,nome);
 	rc=eseguiCatturando(cmd,catturato);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
