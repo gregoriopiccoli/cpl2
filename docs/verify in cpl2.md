@@ -96,6 +96,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | obbligo | da dove viene | errore a runtime evitato |
 |---|---|---|
 | `assert` | ogni `assert` | `assert failed` |
+| `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro (sezione 5.3) | `invariant failed` |
 | `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
 | `pre` | il `pre` di un blocco `begin` | `pre failed` |
 | `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3) | `pre failed` |
@@ -103,11 +104,12 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `division by zero` | `/ div mod` | `integer division by zero` |
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
+| `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...): `result` non dev'essere `nil` (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano; anche `@x` | `x name not found`, `@x: not a variable` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
-`post`, `pre of f` compaiono sempre con `--all`.
+`post`, `pre of f`, `invariant` compaiono sempre con `--all`.
 
 ### 3.1 `type of x`
 
@@ -116,6 +118,9 @@ chiamata risolta) in una variabile dichiarata con uno di questi tipi, con o senz
 
 - `int`, `bool`, `str`, `float`, `date`, `datetime`, `clocktime`;
 - una classe del modulo;
+- una funzione astratta del modulo (il tipo nominale di `docs/leggi in cpl2.md` 4.1): ci stanno
+  l'astratta stessa e le func/proc del modulo che la dichiarano con `<f>`, anche attraverso un'altra
+  astratta; un valore di cui non si sa da dove viene (un parametro `any`) dà `not proved`;
 - `array[...]`, `dict[...]`, `tuple[...]`, anche annidati;
 - un'istanziazione di una classe generica del modulo (`vector[int, 10]`).
 
@@ -147,6 +152,23 @@ m:11: type of t refuted
 m:12: type of s refuted
 m:13: type of a refuted
 verify: 1 proved, 3 refuted, 1 not proved
+```
+
+**La fine di una func.** Con `-c` una func che finisce con `result` mai assegnato si ferma se il tipo
+del risultato esclude `nil`; `verify` dà lo stesso obbligo sulla riga dell'`end` (non per un `T!` con
+`T` parametro di tipo, che resta all'interprete):
+
+```
+func int! g(bool! b)
+  if b
+    result := 1
+  end
+end
+```
+
+```
+m:5: type of result refuted
+  counterexample: b = false
 ```
 
 Le unioni, i tipi `with`, gli alias, le classi di altri moduli e gli stati non si controllano: una
@@ -269,9 +291,42 @@ m:7: type of i proved
 verify: 4 proved, 0 refuted, 4 not proved
 ```
 
-Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Gli
-invarianti di ciclo, che servirebbero qui, non ci sono ancora. Lo stesso vale per i quantificatori
-`all`/`exists`, che sono cicli: il loro risultato è un bool sconosciuto.
+Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Lo
+dice un **invariante di ciclo** (`docs/contratti in cpl2.md`, sezione 4.1):
+
+```
+func int! conta(int! n)
+  pre n >= 0 and n < 1000000
+  post result = n
+  result := 0
+  for int! i := 1 to n
+    invariant result = i - 1 and i <= n + 1
+    result := result + 1
+  end
+end
+```
+
+```
+$ ./verify m
+verify: 18 proved, 0 refuted, 0 not proved
+```
+
+Per un ciclo con invarianti `verify` fa un'induzione:
+
+- **all'ingresso** del ciclo (sullo stato prima del primo test) ogni invariante è un obbligo
+  `invariant`;
+- **in testa** al ciclo le variabili che il ciclo scrive diventano qualunque, come sempre, ma poi gli
+  invarianti diventano ipotesi: il corpo e l'uscita partono da lì;
+- **alla fine di ogni giro** (sul salto all'indietro) ogni invariante è di nuovo un obbligo
+  `invariant`.
+
+Così all'uscita del `for` `verify` sa che `result = i - 1`, che `i <= n + 1` e (dal test) che `i > n`,
+quindi `result = n`. Un invariante falso all'ingresso è `refuted`; uno che il corpo non conserva resta
+`not proved` alla fine del giro. Il `pre n < 1000000` serve solo a escludere l'`overflow` di `n + 1`.
+
+Limiti: un invariante di un `repeat` è un semplice `assert` in fondo al corpo, prima di `until`; un
+invariante con un quantificatore (`all`/`exists`, che è un ciclo) non diventa un'ipotesi e si controlla
+come un `assert`. I quantificatori restano cicli: il loro risultato è un bool sconosciuto.
 
 ### 5.4 Le chiamate
 
@@ -281,8 +336,9 @@ generica del modulo senza vincoli. Allora:
 
 1. gli argomenti sono controllati con i tipi dei parametri (`type of x`);
 2. i `pre` del chiamato diventano l'obbligo **`pre of f`** sulla riga della chiamata;
-3. il risultato è un valore qualunque del tipo del risultato, **o `nil`** (una func può non assegnare
-   `result`), e le variabili del modulo e i parametri `@` diventano sconosciuti;
+3. il risultato è un valore qualunque del tipo del risultato: **non `nil`** se il tipo lo esclude
+   (`int!`: con `-c` la func non può finire con `result` nil), altrimenti **o `nil`** (una func
+   `int` può non assegnare `result`); le variabili del modulo e i parametri `@` diventano sconosciuti;
 4. i `post` del chiamato valgono come **ipotesi**.
 
 ```
@@ -305,10 +361,16 @@ Il controesempio dà i valori degli ingressi dell'unità **chiamante** (qui il p
 
 Le chiamate risolte si annidano fino a profondità 3.
 
-**Riassunti.** Prima della verifica `verify` esegue ogni func del modulo (non i metodi) e chiede al
-risolutore se un percorso arriva alla fine con `result` ancora `nil`. Se no, le chiamate a quella func
-danno un risultato **non nil**. Così `var int! u := uno()` è dimostrato quando `uno` assegna sempre
-`result`, anche senza un `post result <> nil`.
+**Riassunti.** Per un risultato che ammette `nil` (`func int`), prima della verifica `verify` esegue
+ogni func del modulo (non i metodi) e chiede al risolutore se un percorso arriva alla fine con `result`
+ancora `nil`. Se no, le chiamate a quella func danno un risultato **non nil**. Così `var int! u :=
+uno()` è dimostrato quando `uno` assegna sempre `result`, anche senza un `post result <> nil`.
+
+**Un valore del tipo di un'astratta.** Chiamare `f(i)` con `f` dichiarato `t1` (un'astratta del
+modulo) dà un valore del tipo del risultato di `t1`: l'implementazione ha una firma sottotipo di
+quella di `t1`. Con `func int! t1(...)` è un `int` (con `-c` un'implementazione che finisce senza
+assegnare `result` si ferma), con `func int t1(...)` un `int` o `nil`. Per il resto la chiamata è opaca
+(effetti come sotto).
 
 Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, built-in, argomenti per
 nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
@@ -380,7 +442,9 @@ diversi con gli stessi esiti.
 
 ## 8. Cosa non c'è ancora
 
-- **Invarianti** di classe e di ciclo: senza, un `post` che dipende da un ciclo resta `not proved`.
+- **Invarianti di classe:** `CLASS_INVARIANT` non dà obblighi (le funzioni nascoste delle condizioni
+  sono unità come le altre); gli invarianti di un `repeat` e quelli con un quantificatore non diventano
+  ipotesi in testa al ciclo.
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
 - **Valori** di stringhe, float, date e contenitori; i predicati `with` e le unioni.

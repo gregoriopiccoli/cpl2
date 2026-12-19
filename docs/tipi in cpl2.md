@@ -462,6 +462,7 @@ descrivi([1, 2])     -- altro [1,2]
 |---|---|---|
 | `var T x := e`, `x := e` | si adatta (promozione, marchio) | si adatta e si controlla |
 | parametri, `result :=` | si adatta | si adatta e si controlla |
+| `result` mai assegnato, alla fine di una func | niente (`nil`) | si controlla come `result := nil` |
 | elementi di un contenitore marcato | si adatta | si adatta e si controlla |
 | predicato di un tipo `with` in un'assegnazione | non gira | gira |
 | parametri dei **built-in** | si adatta e si controlla **sempre** | uguale |
@@ -469,6 +470,23 @@ descrivi([1, 2])     -- altro [1,2]
 | operatori (`+`, `<`, `and`, ...) | controllano sempre gli operandi | uguale |
 | condizioni (`if`, `while`, ...) | devono essere `bool`, sempre | uguale |
 | `is`, `switch type`, `catch (T e)` | regole di `is`, sempre | uguale |
+
+Una func che arriva in fondo al corpo senza aver assegnato `result` restituisce `nil`. Con `-c`, se il
+tipo del risultato non accetta `nil`, è un errore sulla riga dell'`end`:
+
+```
+func int! primo(array[int] a)
+  if a.Len > 0
+    result := a[0]
+  end
+end
+? primo([4, 5])
+? primo([])
+```
+
+Senza `-c` stampa `4` e `nil`; con `-c` stampa `4` e si ferma con `m:5: result: value nil is not
+compatible with type int!`. Un'uscita per eccezione non si controlla, e un tipo che accetta `nil`
+(`func int`) non dà errore.
 
 Il controllo si può leggere e cambiare dal programma con il built-in `typecheck()` (senza argomento:
 lo stato attuale; `typecheck(true)`: lo accende e ritorna lo stato precedente).

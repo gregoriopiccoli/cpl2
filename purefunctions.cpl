@@ -54,8 +54,7 @@ end
    openspec/changes/archive/2026-12-13-funzioni-pure; test in test/funzioni_pure.cpl,
    test/funzioni_pure_err.cpl, test/verifica/funzioni_pure.cpl. NON FATTO: la modifica di
    oggetti ricevuti (sezione 4: ordinaSulPosto oggi passa), reads/modifies/uses (sezione 3), la
-   deduzione (5), ghost, terminazione, closure, i tipi funzione pure (9), i const di valore
-   mutabile (oggi un const di modulo si legge sempre), le chiamate implicite (accessori, Slice,
+   deduzione (5), ghost, terminazione, closure, i tipi funzione pure (9), le chiamate implicite (accessori, Slice,
    predicati dei tipi with, inizializzatori), la lettura di variabili di altri moduli con q.x.
    STATO AL 2026-12-19 (ricontrollato): dopo funzioni-pure sono arrivati
    - PURE_READ (pcode 154): un nome preso con from (una copia, costante solo se lo era nel suo
@@ -138,6 +137,9 @@ end
    Appigli utili che restano:
    - @: un parametro per riferimento e' gia' una dichiarazione di effetto ("modifico
      questo parametro")
+   - [AGGIORNATO 2026-12-19: la change const-profondo ha reso const PROFONDO, congelando il
+     valore; quel che segue descrive il const superficiale di prima e resta come storia: oggi
+     una funzione pura legge una const di modulo di qualunque valore e il contenuto e' stabile]
    - const: il NOME di una variabile const non cambia mai (const SUPERFICIALE, come final
      in Java: purelexical.cpl 16.2). Il contenuto di un contenitore const puo' cambiare
      (var int array a := [1,2] const; a[0] := 9 e' ammesso). Quindi:
@@ -708,6 +710,9 @@ end
      -> ABSTRACT IMPLEMENTATO (2026-12-13, change funzioni-astratte): l'astratta e' un valore
      con la sua firma, una chiamata da' "abstract function called", e "pure abstract" la rende
      pura. Gli invariant restano COMMENT (a runtime "pcode not implemented")
+     -> invariant IMPLEMENTATO (2026-12-19, change invarianti) di ciclo e di classe; le leggi delle
+     astratte si scrivono con law (change leggi-e-test), un invariant fuori da un ciclo o da una
+     classe e' un errore di compilazione
      -> <distance> su una func IMPLEMENTATO (2026-12-19, change leggi-e-test): IMPLEMENTS_FUNC
      dopo ENDFUNC controlla una volta, alla dichiarazione, che distance sia astratta, che la
      firma sia un sottotipo e che l'implementazione sia pura se l'astratta lo e'. Le leggi
@@ -868,6 +873,8 @@ end
 
    DECISO: implies e' aggiunto (vedi la riga 5 in testa al file).
 
+   SUPERATO (change leggi-e-test e invarianti): le leggi si scrivono con law, invariant e' solo
+   l'invariante di stato di una classe e quello di un ciclo.
    DECISO: invariant resta l'unica parola, niente law/axiom. Significato unico:
    "proprieta' sempre vera nel suo contesto"; e' il contesto a dire come si verifica:
 
@@ -966,7 +973,8 @@ end
      parametri controvarianti, risultato covariante: lo fa gia' firmaType
 
    Sono implicazioni tra formule: interrogazioni al solver come gli altri obblighi.
-   Le invarianti di classe di L (quando ci saranno) valgono anche in D.
+   Le invarianti di classe di L valgono anche in D (IMPLEMENTATO 2026-12-19, change invarianti:
+   una derivata controlla gli invarianti delle basi; verify non le usa ancora).
 
    14.4 la catena: liskov "da un certo punto in avanti"
 

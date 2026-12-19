@@ -1,5 +1,16 @@
-DA FARE: (59)
+DA FARE: (65)
 
+50. invarianti, il seguito: verify che usa gli invarianti di classe; il controllo quando un attributo
+    cambia attraverso @x o un contenitore condiviso; old negli invarianti; invarianti dei blocchi
+    begin; gli invarianti di repeat e quelli con un quantificatore come ipotesi in verify
+44. leggi: usarle come ipotesi in verify (una chiamata a un'implementazione sa le leggi della sua
+    astratta), campioni generati invece che scritti a mano, esempi con argomenti per nome/@/spread,
+    leggi di soggetti generici e di metodi, leggi ereditate
+43. chiamate implicite in un contesto puro (accessori, Slice/Storeslice, Eq, predicati with, pre
+    implicito degli stati, inizializzatori): oggi non sono controllate
+42. uguaglianza fra istanze, il seguito: la forma riflessa (1 = p che chiama p.Eq(1)), < fra istanze
+    (un Compare?), una stampa propria delle istanze nei messaggi (i fallimenti delle leggi mostrano
+    <instance of m.point>)
 31. semplificare raise con una cosa del tipo "check 0<=l<dim : 'Out of bound'"
 30. implementare il verifier che cambia le call mettendo il flag "non controllato"
 29. ribaltamento x! anche nei costruttori tipizzati (array[int](a!), dict[int](d!)), se servira'
@@ -17,6 +28,20 @@ DA FARE: (59)
 
 FATTO:
 
+49. change invarianti: invariant di ciclo (in testa al corpo di while/for/for each/repeat, controllato
+    a ogni valutazione della condizione) e di classe (dopo la costruzione, all'uscita delle chiamate
+    esterne, dopo le scritture esterne, ereditati); verify fa l'induzione sugli invarianti di ciclo
+48. change const-profondo (era la 45): const congela il valore (array, dict, tuple, istanze, in
+    profondita'); p-code 0.0.3, la 0.0.2 si carica con il const superficiale
+47. change risultato-assegnato: con -c una func T! che finisce con result nil e' un errore sulla riga
+    dell'end; verify da' l'obbligo alla fine e usa il risultato non nil delle chiamate
+46. verify conosce le astratte del modulo come tipo (type of f con <f>, il risultato della chiamata di
+    un valore di tipo astratto); test/verifica/astratte_tipo.cpl
+41. --repl: un post in coda alla fine di un pezzo incompleto dava "'post' must be at the start or at
+    the end ..." invece di "incompleto" (codice 2); corretto in testaCorpo (con leggi-e-test)
+40. un'astratta e' un tipo nominale (purefunctions.cpl 13.3): contiene le func/proc dichiarate <f>,
+    anche attraverso un'altra astratta; si controlla con -c nei parametri, con is e switch type
+    sempre. Esteso alle funzioni con corpo: discusso e scartato (2026-12-19)
 38. uguaglianza fra istanze (change uguaglianza-istanze): il metodo speciale Eq, chiamato da = e
     <>; senza Eq l'identita'
 37. leggi e test (change leggi-e-test): law <soggetto>.<nome>(parametri), <f> su una func/proc,

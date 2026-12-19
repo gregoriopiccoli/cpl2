@@ -1,0 +1,27 @@
+5 10
+aggiusta -5
+5
+7
+3
+3
+4
+10
+3
+0
+1
+2
+7
+2
+122: preleva: the invariant of line 6 of invarianti.Conto is false
+129: saldo: the invariant of line 6 of invarianti.Conto is false
+137: preleva: the invariant of line 6 of invarianti.Conto is false
+27: preleva: the invariant of line 6 of invarianti.Conto is false
+151: svuota: the invariant of line 6 of invarianti.Conto is false
+158: alza: invariant: tasso fuori dai limiti
+164: Positivo: the invariant of line 57 of invarianti.Positivo is false
+170: v: the invariant of line 71 of invarianti.Pari is false
+179: invariant: the condition is not a bool: 1
+189: impura is not pure
+200: invariant: troppo
+210: invariant failed
+220: invariant: the condition is not a bool: 0

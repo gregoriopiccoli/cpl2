@@ -67,8 +67,8 @@
 #define TOK_NIL                             67
 #define TOK_IN                              68
 #define TOK_WHILE                           69
-#define TOK_UNTIL                           70
-#define TOK_REPEAT                          71
+#define TOK_REPEAT                          70
+#define TOK_UNTIL                           71
 #define TOK_TRY                             72
 #define TOK_CATCH                           73
 #define TOK_FINALLY                         74

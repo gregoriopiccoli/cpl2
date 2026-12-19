@@ -549,6 +549,7 @@ typedef struct scope {
 	int nw,capw;
 	int* withPila;
 	int withConta;
+	int invConta;       // solo classe (change invarianti): quanti invariant ha gia' la classe (invariant.<k>)
 	// solo funzione (change funzioni-pure): pura = dichiarata pure (controlli sui nomi, PURE in testa,
 	// chiamate marcate P); chiamatePure = la condizione di un with di classe (solo chiamate marcate)
 	int pura,chiamatePure;
@@ -636,6 +637,18 @@ typedef struct parserState {
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
 	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
+	// invarianti (change invarianti): la testa del corpo di un ciclo (dopo la riga di while, for, for
+	// each, repeat, finche' arriva un'istruzione che non e' un invariant), la posizione dell'ultimo
+	// INVARIANT a inizio istruzione e se era in una testa di ciclo
+	int testaCiclo;
+	int invRiga,invColonna,invByte,invCiclo;
+	// l'invariant in corso: tipo 0 fuori posto (errore), 1 di ciclo, 2 di classe, 3 di classe dentro un
+	// with (errore); inizio nel buffer (con la sua LINE), k della classe, riga della dichiarazione
+	int invTipo,invInizio,invK,invRigaDecl;
+	// la pila dei cicli aperti: dove vanno gli invarianti (dest, subito dopo la LABEL del test; fine =
+	// dopo quelli gia' spostati) e per repeat (dest -1) l'intervallo [a,b) da spostare prima di until
+	struct cicloInv {int dest,fine,a,b;}* cicli;
+	int nCicli,capCicli;
 	// la coda di un corpo (change post-in-coda): dopo un post a testa chiusa sono ammessi solo altri
 	// post e l'end del blocco; codaProf = profondita' della pila dei blocchi dello scanner, codaRiga...
 	// = il primo post della coda (l'errore se lo segue un'istruzione)
@@ -716,6 +729,9 @@ void initParserState(parserState* s){
 	s->inLegge=0;
 	s->implFunz=s->implInizio=s->implFine=s->implN=s->implRiga=0;
 	s->testInizio=s->testFine=0;
+	s->testaCiclo=0;s->invRiga=s->invColonna=s->invByte=s->invCiclo=0;
+	s->invTipo=s->invInizio=s->invK=s->invRigaDecl=0;
+	s->cicli=NULL;s->nCicli=s->capCicli=0;
 	s->labelCnt=0;
 	s->errors=0;
 	s->lineNo=0;
@@ -811,7 +827,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->npv=0;sc->cappv=0;sc->partipov=NULL;
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
-	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;
+	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
 	sc->pura=0;sc->chiamatePure=0;
 }
 
@@ -1096,6 +1112,7 @@ typedef struct foreachloop {
 	int mark;           // comprehension: posizione nel buffer della fine dell'espressione
 	int n;              // numero di collezioni: 1, o 2 per la visita parallela (dict comprehension)
 	int testa;          // almeno una variabile e' dichiarata nella testa
+	int testaPos;       // posizione nel buffer subito dopo la LABEL del test (gli invarianti del ciclo)
 	char* vis[2];       // variabili dichiarate: nome scritto e nome nascosto (NULL se senza tipo),
 	char* nas[2];       // liberati da foreachFine
 } foreachloop;
@@ -1587,6 +1604,138 @@ void withClasseTesta(parserState* s,const char* nome){
 	c->withPila[c->nw++]=k;
 }
 
+// --- invarianti (change invarianti) ---
+//
+// Di ciclo: in testa al corpo di while/for/for each/repeat. Il codice (con la sua LINE) si sposta
+// subito dopo la LABEL del test, seguito dalla LINE della riga del ciclo (gli errori della condizione
+// restano su quella riga); per repeat prima della condizione di until. Di classe: come la condizione
+// di un with di classe, la funzione nascosta invariant.<k> (e invariant.<k>.m per il messaggio),
+// poi CLASS_INVARIANT "<k> <riga> <1|2>"
+
+void contrattoApri(parserState* s);
+void contrattoChiudi(parserState* s);
+
+// la riga dell'ultima LINE prima della posizione pos del buffer (0 se non c'e')
+static int rigaPrima(int pos){
+	int i=pos;
+	while (i>0) {
+		int fine=i-1;                          // il '\n' della riga precedente
+		int ini=fine;
+		while (ini>0 && emit_buf[ini-1]!='\n') ini--;
+		if (emit_buf[ini]==(char)(P_LINE+31)) return atoi(emit_buf+ini+1);
+		i=ini;
+	}
+	return 0;
+}
+
+void cicloApri(parserState* s,int dest){
+	if (s->nCicli==s->capCicli){
+		s->capCicli=s->capCicli?s->capCicli*2:8;
+		s->cicli=realloc(s->cicli,s->capCicli*sizeof(*s->cicli));
+	}
+	struct cicloInv* c=&s->cicli[s->nCicli++];
+	c->dest=c->fine=dest;c->a=c->b=-1;
+}
+void cicloChiudi(parserState* s){if (s->nCicli>0) s->nCicli--;}
+
+// la funzione nascosta della condizione o del messaggio di un invariant di classe: apre lo scope come
+// la condizione di un with (withClasseApri)
+static void invFunzApri(parserState* s){
+	s->invInizio=emit_pos();
+	emit_line(s->lineNo,s->rigaTesto);
+	scopeApri(s,SCOPE_FUNZIONE);
+	s->scopi[s->nScopi-1].inizializzatore=1;   // inherited non ha senso nella condizione
+	s->scopi[s->nScopi-1].chiamatePure=1;      // contesto puro: le chiamate sono marcate P
+}
+static void invFunzChiudi(parserState* s,const char* nome){
+	scopeChiudi(s);
+	if (s->invTipo!=2) {emit_tronca(s->invInizio);return;}
+	emit(P_STORE_RESULT);
+	emit(P_POP);
+	emit(P_ENDFUNC);
+	int fine=emit_pos();
+	emit(P_ANY_TYPE);                          // any: un risultato non bool e' l'errore dell'invariante
+	emit_s(P_FUNC,nome);
+	emit(P_ENDPARM);
+	emit_rotate(s->invInizio,fine);            // l'intestazione davanti alla condizione
+}
+
+void invariantApri(parserState* s){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) {
+		if (classeInWith(s,s->nScopi-1)) {
+			diagPos(s->invRiga,s->invColonna,"an invariant cannot be inside a with\n");
+			mostraSeCorrente(s,s->invRiga,s->invByte);
+			s->errors++;
+			s->invTipo=3;
+		} else {
+			s->invTipo=2;
+			s->invK=++s->scopi[s->nScopi-1].invConta;
+			s->invRigaDecl=s->lineNo;
+		}
+		invFunzApri(s);
+		return;
+	}
+	contrattoApri(s);                          // contesto puro: le chiamate sono marcate P
+	if (s->invCiclo && s->nCicli>0) {
+		s->invTipo=1;
+		// la LINE della riga dell'invariant e' l'ultimo pcode emesso (dopo il primo token della riga)
+		s->invInizio=emit_ultimaLinea>=0?emit_ultimaLinea:emit_pos();
+	} else {
+		diagPos(s->invRiga,s->invColonna,"'invariant' must be at the start of a loop body or in a class body\n");
+		mostraSeCorrente(s,s->invRiga,s->invByte);
+		s->errors++;
+		s->invTipo=0;
+		s->invInizio=emit_pos();
+	}
+}
+
+// i due punti del messaggio: per un invariant di classe chiude la funzione della condizione e apre
+// quella del messaggio
+void invariantDuePunti(parserState* s){
+	if (s->invTipo<2) return;
+	char nome[64];
+	snprintf(nome,sizeof nome,"invariant.%d",s->invK);
+	invFunzChiudi(s,nome);
+	invFunzApri(s);
+}
+
+void invariantChiudi(parserState* s,int n){
+	char nome[64];
+	if (s->invTipo>=2) {
+		if (n==2) snprintf(nome,sizeof nome,"invariant.%d.m",s->invK);
+		else snprintf(nome,sizeof nome,"invariant.%d",s->invK);
+		invFunzChiudi(s,nome);
+		if (s->invTipo==2) {
+			snprintf(nome,sizeof nome,"%d %d %d",s->invK,s->invRigaDecl,n);
+			emit_s(P_CLASS_INVARIANT,nome);
+		}
+		return;
+	}
+	contrattoChiudi(s);
+	if (s->invTipo==0) {emit_tronca(s->invInizio);return;}
+	emit_i(P_INVARIANT,n);
+	struct cicloInv* c=&s->cicli[s->nCicli-1];
+	if (c->dest<0) {                           // repeat: si sposta prima di until (ripetiInvarianti)
+		if (c->a<0) c->a=s->invInizio;
+		c->b=emit_pos();
+		return;
+	}
+	emit_line(rigaPrima(c->dest),"");          // dopo l'invariante, di nuovo la riga del ciclo
+	int len=emit_pos()-s->invInizio;
+	emit_rotate(c->fine,s->invInizio);         // l'invariante subito dopo la LABEL (e i precedenti)
+	c->fine+=len;
+}
+
+// until di repeat: gli invarianti del corpo si spostano in fondo, prima della condizione
+void ripetiInvarianti(parserState* s){
+	if (s->nCicli==0) return;
+	struct cicloInv* c=&s->cicli[s->nCicli-1];
+	if (c->dest>=0 || c->a<0) return;
+	int riga=rigaPrima(emit_pos());            // la riga di until
+	emit_rotate(c->a,c->b);
+	emit_line(riga,"");
+}
+
 // end del blocco with
 void withClasseChiudi(parserState* s){
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE && s->scopi[s->nScopi-1].nw>0)
@@ -1756,6 +1905,7 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	n->start=sState->labelCnt++;
 	n->last=sState->labelCnt++;
 	emit_i(P_LABEL,n->start);
+	n->testaPos=emit_pos();
 	emit_i(P_FOREACH_NEXT,n->last);
 }
 
@@ -2394,11 +2544,15 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 				}
 			}
 		} else s->testa=0;
+		if (codice==TOK_INVARIANT) {
+			s->invRiga=riga;s->invColonna=colonna;s->invByte=byte;s->invCiclo=s->testaCiclo;
+		} else s->testaCiclo=0;
 		s->primoIstr=codice;
 	}
 	if (codice==TOK_ABSTRACT) s->abstractIstr=1;
 	if (codice==TOK_EOL) {
 		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN) && !s->abstractIstr) s->testa=1;
+		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
 		s->primoIstr=0;
 		s->abstractIstr=0;
 		s->inizioTok=1;

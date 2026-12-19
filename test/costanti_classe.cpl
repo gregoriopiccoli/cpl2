@@ -125,3 +125,38 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+-- const profondo (change const-profondo): un attributo costante array e un'istanza costante
+class Q
+  const array[int] tab := [1, 2]
+  var int n := 0
+  proc incr()
+    n := n + 1
+  end
+  proc allunga()
+    tab.Append(n)
+  end
+end
+var Q qv := Q()
+qv.incr()
+? qv.n, " ", qv.tab
+try
+  qv.allunga()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+const Q qc := Q()
+? qc.n, " ", qc.tab.Len
+try
+  qc.incr()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  qc.n := 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

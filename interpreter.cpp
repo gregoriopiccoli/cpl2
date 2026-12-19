@@ -85,6 +85,12 @@ string nomeVisibile(int intern){
   throw domain_error(nomeVisibile(intern)+": a constant cannot be assigned");
 }
 
+// una modifica di un valore congelato da const (change const-profondo): <chi> e' il tipo (array,
+// dict, tuple) o il metodo built-in (Append, ...)
+[[noreturn]] __attribute__((noinline,cold)) void erroreCongelato(const char* chi){
+  throw domain_error(string(chi)+": the value is constant and cannot be modified");
+}
+
 // un nome local raggiunto con il punto (change nomi-locali): <dove> e' "class m.C" o "module q1".
 // Riceve il contesto e non la stringa: costruirla nel chiamante (LOADX) gli dava un frame con
 // canary a ogni esecuzione
@@ -131,6 +137,8 @@ pcode* makePCode(int c,const char* s){
 	case P_PRE:return new pcodeAssert(atoi(s),P_PRE);
 	case P_POST:return new pcodeAssert(atoi(s),P_POST);
 	case P_ASSUME:return new pcodeAssert(atoi(s),P_ASSUME);
+	case P_INVARIANT:return new pcodeAssert(atoi(s),P_INVARIANT);
+	case P_CLASS_INVARIANT: return new pcodeClassInvariant(s);
 	case P_LOAD_RESULT:return new pcodeLoadResult();
 	case P_TRY:return new pcodeTry(s);
 	case P_ENDTRY:return new pcodeEndTry(atoi(s),P_ENDTRY);
@@ -712,8 +720,10 @@ public:
   virtual const char* nomeTipoMetodi() const override {return "array";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
 	obj* marchio=nullptr;
+	bool congelato=false;                              // const profondo: nessuna modifica (change const-profondo)
 public:
   arrayObj(){}
+  virtual void congela() override {if (congelato) return;congelato=true;for(obj* o:a) o->congela();}
   explicit arrayObj(const int& sz){resize(sz);}
   //
   virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);if (marchio!=nullptr) t(marchio);}
@@ -729,6 +739,7 @@ public:
 	  };
   // la scrittura non allunga: un indice oltre la fine e' un errore come in lettura (c'e' Append)
   virtual void storeslice(obj* idx,obj* value) override {
+	    if (congelato) erroreCongelato("array");
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
 		  size_t i=indiceValido(a,pos->value,"array");
@@ -770,8 +781,10 @@ class tupleObj: public obj {
 public:
   virtual const char* nomeTipoMetodi() const override {return "tuple";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
+	bool congelato=false;                              // const profondo (change const-profondo)
 public:
   explicit tupleObj(const int& sz){a.resize(sz);}
+  virtual void congela() override {if (congelato) return;congelato=true;for(obj* o:a) o->congela();}
   //
   virtual void trace(Tracer& t) override {for(const auto& o:a) t(o);}
   virtual const obj* tipoDi() const override {return theTuplaValore;}
@@ -783,6 +796,7 @@ public:
 	    throw domain_error("slicing a tuple with a non integer index");
 	  };
   virtual void storeslice(obj* idx,obj* value) override {
+	    if (congelato) erroreCongelato("tuple");
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
 		  a[indiceValido(a,pos->value,"tuple")]=value;
@@ -820,7 +834,9 @@ public:
   virtual const char* nomeTipoMetodi() const override {return "dict";}   // v.Dict: i suoi metodi built-in
   ankerl::unordered_dense::map<string,obj*> map;
   obj* marchio=nullptr;
+  bool congelato=false;                                 // const profondo (change const-profondo)
 public:
+  virtual void congela() override {if (congelato) return;congelato=true;for(auto& [k,o]:map) o->congela();}
   //
   virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);if (marchio!=nullptr) t(marchio);}
   virtual const obj* tipoDi() const override {return marchio!=nullptr?marchio:theDictAperto.get();}
@@ -837,6 +853,7 @@ public:
 	 throw out_of_range(err);
   };
   virtual void storeslice(obj* idx, obj* value) override {
+	 if (congelato) erroreCongelato("dict");
 	 string key=idx->print(); 
 	 map[key]=elemento(value);
   };
@@ -1048,6 +1065,7 @@ struct layout {
   // scrive anche nel layout condiviso di una funzione, sempre lo stesso bit per lo stesso nome
   static constexpr char FLAG_COSTANTE=1, FLAG_LOCALE=2;
   static constexpr char FLAG_GUARDATO=4;  // un attributo dentro un with (change stati-classi): si scrive solo nello stato
+  static constexpr char FLAG_INVARIANTE=8;  // un attributo di una classe con invarianti: dopo una scrittura esterna si controllano (change invarianti)
   mutable vector<char> flag;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
@@ -1198,6 +1216,15 @@ public:
 	c[pos]|=f;
   }
   void marcaCostante(int pos) {marcaFlag(pos,layout::FLAG_COSTANTE);}
+  // const profondo di un'istanza (change const-profondo): una copia privata del layout con ogni
+  // posizione costante, cosi' ogni scrittura prende il ramo freddo dei flag gia' esistente
+  void rendiTuttoCostante() {
+	layout& l=layoutModificabile();
+	if (l.flag.size()<l.nomi.size()) l.flag.resize(l.nomi.size(),0);
+	for (char& f:l.flag) f|=layout::FLAG_COSTANTE;
+  }
+  // un'istanza congelata? (solo per il messaggio dell'errore, nei rami freddi)
+  virtual bool istanzaCongelata() const {return false;}
   // un nome local raggiunto con il punto (LOADX/STOREX, FROM): per il messaggio
   virtual string descriviLocale() const {return "module "+getName();}
   // un nome appena dichiarato da func, proc, class, type, enum o import e' costante: il pcode lo marca da se'
@@ -1380,7 +1407,10 @@ int pcodeProgram::loadPcd(string fn){
 	release();                                            // i pcode di un caricamento precedente si distruggono, non si dimenticano
 	unsigned char code=0;
 	pcd.getline(line,2000);
-	if (header.compare(line)!=0){
+	// le versioni note (AGENTS.md: l'interprete esegue il p-code di ogni versione dalla 0.0.2):
+	// la 0.0.2 ha il const superficiale, e CONST/STORE_INIT si caricano nella forma superficiale
+	bool v002=strcmp(line,"#cpl20.0.2")==0;
+	if (header.compare(line)!=0 && !v002){
 	  if (strncmp(line,"#cpl2",5)==0)                     // p-code cpl2 di un'altra versione (change formato-call)
 		cerr << fn << ": p-code version " << (line+5) << ", expected " PCODE_VERSIONE << endl;
 	  else
@@ -1404,6 +1434,10 @@ int pcodeProgram::loadPcd(string fn){
         prg.push_back(new pcodePCodeEnd(0));              // qui, col nome del modulo, come un errore senza
         cerr << nome << ": " << e.what() << endl;         // riga, e il file non si esegue
         return 0;
+      }
+      if (v002) {                                         // const superficiale della 0.0.2 (change const-profondo)
+        if (code==P_CONST) static_cast<pcodeConst*>(p)->profondo=false;
+        else if (code==P_STORE_INIT) static_cast<pcodeStoreInit*>(p)->profondo=false;
       }
       prg.push_back(p);
       // gestione delle label
@@ -1702,7 +1736,7 @@ public:
         goto endpcode;
       p_call:stack[sp-ppp.getIntValue()]->call(ppp.getIntValue(),*this);goto endpcode;
       p_endproc:stop=true;goto endpcode;
-      p_endfunc:stop=true;goto endpcode;
+      p_endfunc:if (tipocheckOpzione) context->controllaFineFunc();stop=true;goto endpcode;
       p_endparm:stop=true;goto endpcode;
       p_line: currentSourceLine=ppp.getIntValue();/*ppp.exec(*this);*/goto endpcode;
       default_pcode: ppp.exec(*this);
@@ -2570,17 +2604,20 @@ BUILTIN_FUNC(int, get_Len, ())
 END_BUILTIN(get_Len)
 
 BUILTIN_PROC(Append, (P_ANY(value)))
+  if (self->congelato) erroreCongelato("Append");
   self->append(value);
 END_BUILTIN(Append)
 
 // index da 0 a Len(): Len() aggiunge in fondo
 BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
+  if (self->congelato) erroreCongelato("Insert");
   if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
   self->insert((int)index,value);                         // controllato: sta in un int
 END_BUILTIN(Insert)
 
 // toglie l'elemento e lo restituisce
 BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
+  if (self->congelato) erroreCongelato("Remove");
   if (index<0 || index>=self->len()) throw domain_error("Remove: index out of range");
   return self->remove((int)index);                        // controllato: sta in un int
 END_BUILTIN(Remove)
@@ -2616,6 +2653,7 @@ BUILTIN_FUNC(any, Get, (P_NOTANY(key), P_ANY(fallback)))
 END_BUILTIN(Get)
 
 BUILTIN_FUNC(any, Remove, (P_NOTANY(key)))
+  if (self->congelato) erroreCongelato("Remove");
   string k=key->print();
   obj* v=self->trova(k);
   if (v==nullptr) throw domain_error("Remove: "+k+": key not found in dict");
@@ -2638,6 +2676,7 @@ BUILTIN_FUNC(array_any, Values, ())
 END_BUILTIN(Values)
 
 BUILTIN_PROC(Clear, ())
+  if (self->congelato) erroreCongelato("Clear");
   self->svuota();
 END_BUILTIN(Clear)
 
@@ -3469,12 +3508,21 @@ public:
 	result_value=value;
   }
   virtual obj* getResult() override {return result_value;}
+  // la func arriva in fondo con -c: un result mai assegnato (nil) si controlla come result := nil
+  // (change risultato-assegnato), fuori linea: gira solo con il check acceso
+  virtual void controllaFineFunc() override;
   //
   virtual void rilascia() override;
   virtual void recycle(contextObj* ctx,obj* t,bool ad=true){superlevel=ctx;result_type=t;result_value=theNil;result_adattabile=ad;}
 };
 
 pilaFrame<funcVars> thePilaFuncVars;
+
+__attribute__((noinline,cold)) void funcVars::controllaFineFunc() {
+  if (result_value!=theNil || result_type==nullptr || result_type==theNil) return;
+  static const int resultIntern=theStringIntern.add("result");
+  checkTipoLento(resultIntern,result_type,theNil);
+}
 
 void funcVars::rilascia() {
   superlevel=nullptr;
@@ -3796,8 +3844,17 @@ public:
   void controllaGuardia(int intern,instanceObj* ist);      // scrittura di un attributo protetto
   void cercaCampi();
   void calcolaInizializzatori();
+  // invarianti (change invarianti): i propri (da CLASS_INVARIANT, le funzioni nascoste prese da
+  // cercaInvarianti prima di ereditare) e quelli della gerarchia, basi prima, ogni classe una volta
+  struct invariante {classObj* cls=nullptr;int k=0,riga=0,n=1;procObj* pred=nullptr;procObj* msg=nullptr;};
+  vector<invariante> invariantiPropri,invarianti;
+  void cercaInvarianti();
+  void calcolaInvarianti();
+  void invariantiValgono(instanceObj* ist,interp& in,const string& chi);
+  string nomeCorto() const {return theStringIntern.get(name);}
   //
-  virtual void trace(Tracer& t) override {for(auto& [k,s]:stati) if (s.pred) t(s.pred);if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {for(auto* v:{&invariantiPropri,&invarianti}) for(auto& x:*v) {if (x.cls) t(x.cls);if (x.pred) t(x.pred);if (x.msg) t(x.msg);}
+	for(auto& [k,s]:stati) if (s.pred) t(s.pred);if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
   virtual contextObj* contestoPosizionale() override {return nullptr;} // loadDirect avvolge i metodi: lo slot non e' il risultato
@@ -4134,6 +4191,10 @@ public:
   //
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
+  bool congelato=false;                                    // const profondo (change const-profondo)
+  virtual void congela() override;
+  void dopoScritturaInvariante(int intern);                // change invarianti
+  virtual bool istanzaCongelata() const override {return congelato;}
   instanceObj(classObj* c):contextObj{c->superlevel}{theClass=c;prepara(c->layoutProprio());} // l'istanza vede il modulo della classe come sua base, cioè le procedure eseguite nell'istanza vedono quello che vede la classe come modulo
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
@@ -4252,6 +4313,7 @@ public:
 // ctx e' la home del metodo: il superlevel della classe che lo definisce (orig->ctx),
 // cioe' il suo modulo, anche quando l'istanza e' di una classe derivata in un altro modulo.
 class methObj: public procObj {
+protected:
   const procObj* orig;
   instanceObj* inst;
 public:
@@ -4271,6 +4333,7 @@ public:
 };
 
 class methFuncObj: public funcObj {
+protected:
   const funcObj* orig;
   instanceObj* inst;
 public:
@@ -4288,6 +4351,40 @@ public:
 	return r;
   }
 };
+
+// il metodo legato di un'istanza la cui classe ha invarianti (change invarianti): una chiamata da
+// fuori dall'istanza (il chiamante non e' un metodo in esecuzione su di essa) controlla gli invarianti
+// all'uscita normale. Solo queste classi pagano: nuovoMetodoLegato sceglie la sottoclasse
+static void invariantiDopoChiamata(instanceObj* inst,interp& in,const string& chi);
+class methObjInv: public methObj {
+public:
+  using methObj::methObj;
+  virtual void call(int n,interp& in) override {
+	bool esterno=in.context->istanzaThis()!=inst;
+	methObj::call(n,in);
+	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
+  }
+  virtual void callPerNome(int n,interp& in) override {
+	bool esterno=in.context->istanzaThis()!=inst;
+	methObj::callPerNome(n,in);
+	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
+  }
+};
+class methFuncObjInv: public methFuncObj {
+public:
+  using methFuncObj::methFuncObj;
+  virtual void call(int n,interp& in) override {
+	bool esterno=in.context->istanzaThis()!=inst;
+	methFuncObj::call(n,in);
+	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
+  }
+  virtual void callPerNome(int n,interp& in) override {
+	bool esterno=in.context->istanzaThis()!=inst;
+	methFuncObj::callPerNome(n,in);
+	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
+  }
+};
+static obj* nuovoMetodoLegato(instanceObj* i,const obj* m);
 
 // un template di metodo generico letto da un'istanza (change metodi-generici, D3): l'istanziazione
 // si lega all'istanza; chiamato senza argomenti di tipo e' l'errore "is generic"
@@ -4597,10 +4694,7 @@ public:
   }
   virtual obj* slice(const obj* idx) override {return istanzia(vector<obj*>{const_cast<obj*>(idx)});}
   obj* istanzia(const vector<obj*>& argomenti) {return lega(t->istanzia(argomenti));}
-  obj* lega(obj* f) {
-	if (f->procType()==2) return new methFuncObj(inst,static_cast<const funcObj*>(f));
-	return new methObj(inst,static_cast<const procObj*>(f));
-  }
+  obj* lega(obj* f) {return nuovoMetodoLegato(inst,f);}
 };
 
 // come valore: un'istanziazione di un template di metodo letto dalla classe (C.m[int]) e' non legata
@@ -4653,9 +4747,20 @@ void classObj::store(int intern, obj* value) {
 // il metodo dello slot pos della classe (un metodo speciale, controllato da checkMetodiSpeciali)
 // legato all'istanza: lo slot dell'istanza non si materializza, quindi la sua stampa non cambia
 obj* classObj::legaMetodo(int pos,instanceObj* i){
-  obj* m=slot(pos);
-  if (m->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(m));
-  return new methObj(i,static_cast<const procObj*>(m));
+  return nuovoMetodoLegato(i,slot(pos));
+}
+
+// un metodo (proc o func) legato all'istanza; con gli invarianti la sottoclasse che li controlla
+static obj* nuovoMetodoLegato(instanceObj* i,const obj* m){
+  bool inv=!i->classe()->invarianti.empty();
+  if (const_cast<obj*>(m)->procType()==2) {
+	const funcObj* f=static_cast<const funcObj*>(m);
+	if (inv) return new methFuncObjInv(i,f);
+	return new methFuncObj(i,f);
+  }
+  const procObj* p=static_cast<const procObj*>(m);
+  if (inv) return new methObjInv(i,p);
+  return new methObj(i,p);
 }
 
 // inherited (change chiamata-ereditata): il metodo intern definito nelle basi di questa classe (la
@@ -4696,8 +4801,7 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
   }
   if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
   if (trovato->templateDiMetodo()) return new templateLegato(i,static_cast<templateObj*>(trovato));
-  if (trovato->procType()==2) return new methFuncObj(i,static_cast<const funcObj*>(trovato));
-  return new methObj(i,static_cast<const procObj*>(trovato));
+  return nuovoMetodoLegato(i,trovato);
 }
 
 // il valore di inherited: istanza, classe lessicale e metodo in cui e' scritto. Chiamato
@@ -4854,10 +4958,12 @@ template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
   instanceObj* ist=new instanceObj(c);
   in.stack[in.sp-n]=ist;
   if (!c->inizializzatori.empty()) eseguiInizializzatori(c,ist,in);
-  obj* m=c->legaMetodo(c->posInit,ist);
+  obj* init=c->slot(c->posInit);                         // Init: senza il controllo degli invarianti all'uscita
+  obj* m=init->procType()==2?(obj*)new methFuncObj(ist,static_cast<const funcObj*>(init)):(obj*)new methObj(ist,static_cast<const procObj*>(init));
   in.stack[in.sp-n]=m;
   if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
   in.stack[in.sp]=ist;
+  if (!c->invarianti.empty()) c->invariantiValgono(ist,in,c->nomeCorto());
 }
 
 void classObj::call(int parmCnt,interp& interpreter){
@@ -4866,6 +4972,82 @@ void classObj::call(int parmCnt,interp& interpreter){
   instanceObj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
   if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
+  if (!invarianti.empty()) invariantiValgono(theInstance,interpreter,theStringIntern.get(name));
+}
+
+// --- invarianti di classe (change invarianti) ---
+
+void classObj::cercaInvarianti(){
+  for(invariante& v:invariantiPropri){
+	v.cls=this;
+	int pos=posizioneDi(theStringIntern.add("invariant."+to_string(v.k)));
+	if (pos>=0 && slot(pos)->procType()==2) v.pred=static_cast<procObj*>(slot(pos));
+	if (v.n==2) {
+	  pos=posizioneDi(theStringIntern.add("invariant."+to_string(v.k)+".m"));
+	  if (pos>=0 && slot(pos)->procType()==2) v.msg=static_cast<procObj*>(slot(pos));
+	}
+  }
+}
+
+// dopo expandBaseClasses: gli invarianti delle basi (ogni classe una volta), poi i propri; una classe
+// che ne ha marca i suoi attributi (FLAG_INVARIANTE): una scrittura esterna li controlla
+void classObj::calcolaInvarianti(){
+  for(classObj* b:baseClasses)
+	for(const invariante& v:b->invarianti){
+	  bool c=false;
+	  for(const invariante& w:invarianti) if (w.cls==v.cls && w.k==v.k) c=true;
+	  if (!c) invarianti.push_back(v);
+	}
+  for(const invariante& v:invariantiPropri) invarianti.push_back(v);
+  if (invarianti.empty()) return;
+  for(int p=0;p<dimensione();p++) if (!costanteSlot(p)) marcaFlag(p,layout::FLAG_INVARIANTE);
+}
+
+// ogni invariante e' la sua funzione nascosta legata all'istanza, chiamata in cima allo stack come in
+// statoVale; chi = il metodo, la classe (costruzione) o l'attributo (scrittura)
+__attribute__((noinline)) void classObj::invariantiValgono(instanceObj* ist,interp& in,const string& chi){
+  for(const invariante& v:invarianti){
+	if (v.pred==nullptr) throw domain_error("class "+v.cls->getName()+": invariant condition not found");
+	obj* m=new methFuncObj(ist,static_cast<const funcObj*>(v.pred));
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	obj* r=in.stack[in.sp];
+	in.stack.pop_back();in.sp--;
+	if (r==theTrue) continue;
+	if (r!=theFalse) throw domain_error("invariant: the condition is not a bool: "+r->print());
+	if (v.msg!=nullptr) {
+	  obj* mm=new methFuncObj(ist,static_cast<const funcObj*>(v.msg));
+	  in.stack.push_back(mm);in.sp++;
+	  mm->call(0,in);
+	  string testo=in.stack[in.sp]->print();
+	  in.stack.pop_back();in.sp--;
+	  throw domain_error(chi+": invariant: "+testo);
+	}
+	throw domain_error(chi+": the invariant of line "+to_string(v.riga)+" of "+v.cls->getName()+" is false");
+  }
+}
+
+static void invariantiDopoChiamata(instanceObj* inst,interp& in,const string& chi){
+  inst->classe()->invariantiValgono(inst,in,chi);
+}
+
+// la scrittura esterna di un attributo di una classe con invarianti (o.x := v da fuori dall'istanza)
+__attribute__((noinline,cold)) void instanceObj::dopoScritturaInvariante(int intern){
+  if (interpCorrente==nullptr || interpCorrente->context->istanzaThis()==this) return;
+  theClass->invariantiValgono(this,*interpCorrente,nomeVisibile(intern));
+}
+
+pcodeClassInvariant::pcodeClassInvariant(const string& s):spcode(s){
+  code=P_CLASS_INVARIANT;
+  sscanf(s.c_str(),"%d %d %d",&k,&riga,&n);
+}
+
+void pcodeClassInvariant::exec(interp& interpreter) const {
+  classObj* c=dynamic_cast<classObj*>(interpreter.context);
+  if (c==nullptr || !c->inCostruzione) throw domain_error("invariant: not inside a class body");
+  classObj::invariante v;
+  v.k=k;v.riga=riga;v.n=n;
+  c->invariantiPropri.push_back(v);
 }
 
 void classObj::callPerNome(int n,interp& interpreter){
@@ -5185,8 +5367,7 @@ obj* instanceObj::loadDirect(int intern) {
   // primo accesso: si materializza dalla stessa posizione della classe
   obj* res=theClass->slot(pos);
   switch (res->procType()){                              // un metodo va legato all'istanza
-	case 1:res=new methObj(this,dynamic_cast<const procObj*>(res));break;
-	case 2:res=new methFuncObj(this,dynamic_cast<const funcObj*>(res));break;
+	case 1:case 2:res=nuovoMetodoLegato(this,res);break;
 	default:                                             // un metodo generico: il template legato
 	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
 	  else if (res->statoDiClasse()) return leggiStato(res); // uno stato: il predicato, mai materializzato
@@ -5236,20 +5417,38 @@ obj* instanceObj::load(int intern) {
   throw out_of_range(err);
 }
 
+// const profondo: l'istanza passa a un layout privato tutto costante, poi si congelano i valori
+// degli attributi gia' materializzati (uno non materializzato vale lo slot della classe: nil, o un
+// metodo). Il bit prima di scendere: un grafo con cicli si ferma
+void instanceObj::congela(){
+  if (congelato) return;
+  congelato=true;
+  rendiTuttoCostante();
+  for (int p=0;p<dimensione();p++) {obj* v=slot(p);if (v!=theUninit) v->congela();}
+}
+
+// la scrittura di un nome costante: per un'istanza congelata il messaggio lo dice
+[[noreturn]] __attribute__((noinline,cold)) static void erroreCostanteIn(const contextObj* c,int intern){
+  if (c->istanzaCongelata()) throw domain_error(nomeVisibile(intern)+": the instance is constant and cannot be modified");
+  erroreCostante(intern);
+}
+
 bool instanceObj::storeDirect(int intern, obj* value){
   int pos=posizioneNelLayout(intern);
   if (pos<0) return false;                               // non e' un nome dell'istanza
   // un metodo o un enum della classe (layout della classe), o uno stato: prima di materializzare,
   // perche' uno stato materializzato smetterebbe di essere un predicato; un attributo protetto
   // da un with si scrive solo nello stato (change stati-classi)
-  if (char f=flagSlot(pos)) {
-	if (f&layout::FLAG_COSTANTE) erroreCostante(intern);
+  char f=flagSlot(pos);
+  if (f) {
+	if (f&layout::FLAG_COSTANTE) erroreCostanteIn(this,intern);
 	if (f&layout::FLAG_GUARDATO) theClass->controllaGuardia(intern,this);
   }
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
   storeSlot(pos,value);
+  if (f&layout::FLAG_INVARIANTE) dopoScritturaInvariante(intern);
   return true;
 }
 
@@ -5564,6 +5763,8 @@ static void marca(const obj* C,obj* v){
 // prima. Uno slot senza alternative di quel genere non lo marca.
 static obj* marcaContenitore(const obj* T,obj* v) __attribute__((noinline));
 static obj* marcaContenitore(const obj* T,obj* v){
+  // congelato (change const-profondo): resta aperto, marcarlo ne cambierebbe tipo ed elementi
+  if (v->tipoDi()==theArrayAperto ? static_cast<arrayObj*>(v)->congelato : static_cast<dictObj*>(v)->congelato) return v;
   vector<const obj*> cand;
   candidatiContenitore(T,v->tipoDi()==theArrayAperto?genereTipo::ARRAY:genereTipo::DICT,cand);
   if (cand.empty()) return v;
@@ -5736,8 +5937,11 @@ void pcodeAssert::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
   interpreter.sp--;
   if (cond==theTrue) return;
-  const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":"assert";
-  if (cond!=theFalse) throw domain_error(string(nome)+": the condition is not a bool");
+  const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":code==P_INVARIANT?"invariant":"assert";
+  if (cond!=theFalse) {
+	if (code==P_INVARIANT) throw domain_error("invariant: the condition is not a bool: "+cond->print());
+	throw domain_error(string(nome)+": the condition is not a bool");
+  }
   if (msg!=nullptr) throw domain_error(string(nome)+": "+msg->print());
   throw domain_error(string(nome)+" failed");
 }
@@ -6148,6 +6352,7 @@ void pcodeConst::exec(interp& interpreter) const {
   int p=interpreter.context->posizioneDi(value);
   if (p<0) throw out_of_range(theStringIntern.get(value)+" name not found");
   interpreter.context->marcaCostante(p);
+  if (profondo) interpreter.context->slot(p)->congela();  // il valore e cio' che contiene (change const-profondo)
 }
 
 void pcodeLoad::exec(interp& interpreter) const {
@@ -6172,7 +6377,7 @@ static inline void controllaLocale(contextObj* c,int nome){
 // protetto da uno stato (change stati-classi: si controlla lo stato e si torna a scrivere)
 __attribute__((noinline,cold)) static void flagStoreX(contextObj* c,int pos,int nome){
   if (c->localeSlot(pos)) erroreLocale(nome,c);
-  if (c->costanteSlot(pos)) erroreCostante(nome);
+  if (c->costanteSlot(pos)) erroreCostanteIn(c,nome);
   instanceObj* i=static_cast<instanceObj*>(c);           // solo un'istanza ha attributi protetti
   i->classe()->controllaGuardia(nome,i);
 }
@@ -6231,6 +6436,7 @@ void pcodeStoreInit::exec(interp& interpreter) const {
   obj* i=interpreter.context->istanzaThis();
   if (i==nullptr) throw domain_error("STORE_INIT: not inside a method");
   static_cast<instanceObj*>(i)->inizializzaCostante(value,interpreter.stack[interpreter.sp]);
+  if (profondo) interpreter.stack[interpreter.sp]->congela();
 }
 
 // lo slot pos del contesto e' proprio il nome cercato? allora LOAD/STORE per nome
@@ -6272,8 +6478,10 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
   if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
-	if (c->flagSlot(cachePos)) flagStoreX(c,cachePos,value);  // stessa riga, contesti diversi: i bit sono del contesto
+	char f=c->flagSlot(cachePos);
+	if (f) flagStoreX(c,cachePos,value);                 // stessa riga, contesti diversi: i bit sono del contesto
 	c->storeSlot(cachePos,val);
+	if (f&layout::FLAG_INVARIANTE) static_cast<instanceObj*>(c)->dopoScritturaInvariante(value);
   }
   else {
 	if (c!=nullptr) controllaLocale(c,value);
@@ -6474,6 +6682,7 @@ void pcodeEndProc::exec(interp& interpreter) const {
 }
 
 void pcodeEndFunc::exec(interp& interpreter) const {
+  if (tipocheckOpzione) interpreter.context->controllaFineFunc();
   interpreter.stop=true;
 }
 
@@ -7257,9 +7466,11 @@ void pcodeEndClass::exec(interp& interpreter) const {
   //cout << "end declaring class " << c->print() << endl;
   c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   if (!c->stati.empty()) c->cercaStati();                  // idem per le condizioni with.<k> (change stati-classi)
+  if (!c->invariantiPropri.empty()) c->cercaInvarianti();  // idem per invariant.<k> (change invarianti)
   c->checkIstanziazioni();                                 // al piu' un'istanziazione di ogni template generico
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
   c->calcolaInizializzatori();
+  c->calcolaInvarianti();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni

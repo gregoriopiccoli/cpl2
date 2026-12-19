@@ -25,6 +25,8 @@ sta per il nome del modulo.
 | `assert <cond> [: <msg>]` | ovunque ci sia un'istruzione | un fatto che deve valere qui; `verify` lo deve dimostrare |
 | `assume <cond> [: <msg>]` | ovunque ci sia un'istruzione | un fatto che si dà per vero; `verify` lo usa come ipotesi |
 | `begin ["etichetta"] ... end` | ovunque ci sia un'istruzione | un blocco con i suoi `pre`/`post` |
+| `invariant <cond> [: <msg>]` | in testa al corpo di un ciclo | vero ogni volta che si valuta la condizione del ciclo (sezione 4.1) |
+| `invariant <cond> [: <msg>]` | nel corpo di una classe | vero fra una chiamata e l'altra (`docs/classi in cpl2.md`, sezione 10) |
 
 Nelle condizioni si possono usare `implies`, i confronti concatenati (`0 <= i < n`) e i quantificatori
 `all`/`exists` (sezione 7).
@@ -213,18 +215,61 @@ assume k < 1000
     con prudenza: un `assume` falso rende "dimostrato" quello che segue.
 - Sono istruzioni, non chiamate: `assert(c, "m")` è un errore di sintassi.
 
+### 4.1 Invarianti di ciclo: `invariant`
+
+Un invariante di ciclo si scrive **in testa al corpo** di `while`, `for`, `for each` o `repeat`, dopo
+la riga del ciclo e prima di ogni altra istruzione (righe vuote e commenti ammessi, più invarianti di
+seguito):
+
+```
+var int s := 0
+for int i := 1 to 4
+  invariant s = (i - 1) * i div 2
+  s := s + i
+end
+? s
+
+var int k := 0
+while k < 5
+  invariant k <= 3 : "troppo"
+  k := k + 1
+end
+```
+
+```
+10
+m:10: invariant: troppo
+```
+
+- Si controlla **ogni volta che si valuta la condizione del ciclo**, subito prima: per `while` prima
+  della condizione, per `for` prima del confronto con il limite, per `for each` prima di passare
+  all'elemento seguente, per `repeat` prima di `until`. Quindi vale all'ingresso (per `repeat` dopo il
+  primo giro), dopo ogni giro e all'uscita: nel `for` qui sopra si valuta cinque volte, l'ultima con
+  `i = 5`.
+- I messaggi sono `invariant failed` / `invariant: <msg>`, sulla riga dell'invariante; una condizione
+  che non è un bool è `invariant: the condition is not a bool: <valore>`.
+- Vede i nomi visibili alla testa del ciclo, compresa la variabile dichiarata nella testa di un
+  `for`/`for each`, ma non le variabili dichiarate nel corpo. In un `for each` alla prima valutazione
+  la variabile non ha ancora un elemento: dichiarata nella testa vale `nil` (`invariant v = nil or v >
+  0`).
+- Altrove (dopo un'altra istruzione del corpo, nel corpo di una func, a livello di modulo, in un `if`)
+  è l'errore di compilazione `'invariant' must be at the start of a loop body or in a class body`.
+- Per `verify` un invariante è un obbligo all'ingresso e alla fine di ogni giro, e un'ipotesi in testa
+  al ciclo: è il modo di dimostrare un `post` che dipende da un ciclo (sezione 9.4).
+
 ---
 
 ## 5. Regole comuni alle condizioni
 
 - **Bool.** La condizione deve valere `true` o `false`: un altro valore è l'errore `<costrutto>: the
-  condition is not a bool` (`assert`, `assume`, `pre`, `post`).
+  condition is not a bool` (`assert`, `assume`, `pre`, `post`; per `invariant` segue il valore).
 - **Messaggio.** Il messaggio dopo `:` si calcola **sempre**, anche quando la condizione è vera.
   Conviene quindi un'espressione senza effetti e poco costosa.
 - **Righe.** Gli errori sono sulla riga del contratto, non su quella della chiamata. Per un `pre`
   fallito la chiamata responsabile non è indicata, perché non ci sono stack trace; `verify` invece
   segnala `pre of f` proprio sulla riga della chiamata.
-- **Solo funzioni pure.** Le condizioni (e i messaggi) di `pre`, `post`, `assert` e `assume` possono
+- **Solo funzioni pure.** Le condizioni (e i messaggi) di `pre`, `post`, `assert`, `assume` e
+  `invariant` possono
   chiamare solo funzioni **pure** (sezione 5.1): una chiamata a una funzione che non lo è è l'errore a
   runtime `f is not pure`, sulla riga del contratto. Così un contratto non cambia il comportamento del
   programma. I built-in sono puri, tranne `typecheck` e le funzioni dei moduli `time` e `file`.
@@ -259,6 +304,10 @@ Un nome preso con `from` (una copia, costante solo se lo era nel suo modulo) o n
 dal modulo si controlla a runtime, alla lettura, con lo stesso messaggio. Le chiamate nel corpo devono
 andare a funzioni pure: è il controllo a runtime `f is not pure`. In un
 metodo puro `this` si legge ma non si scrive. Un metodo puro si ridefinisce solo con un metodo puro.
+
+Leggere una costante del modulo è stabile anche quando è un contenitore: il `const` è profondo
+(`docs/moduli in cpl2.md` sezione 2), quindi `const array[int] TAB := [10, 20]` letto da una funzione
+pura dà lo stesso valore a ogni chiamata, e `TAB[0] := 1` è un errore a runtime.
 
 ---
 
@@ -398,6 +447,7 @@ se esiste un input che lo viola.
 | obbligo | da dove viene |
 |---|---|
 | `assert` | ogni `assert` |
+| `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro |
 | `post` | ogni `post`, nella sua funzione |
 | `pre` | il `pre` di un blocco `begin` |
 | `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** |
@@ -411,6 +461,7 @@ se esiste un input che lo viola.
 Come ipotesi `verify` usa:
 - i `pre` della funzione in cui si trova;
 - gli `assume`;
+- gli invarianti di ciclo, in testa al ciclo;
 - i `post` delle funzioni chiamate, dopo la chiamata.
 
 ### 9.2 Gli esiti
@@ -479,12 +530,14 @@ l'interprete: deve fallire con il messaggio dell'obbligo.
 - **`assume` per i fatti esterni** che `verify` non può conoscere.
 - **`post` per le funzioni chiamate:** dopo la chiamata `verify` conosce del risultato solo il tipo e i
   `post`.
+- **`invariant` per i cicli:** in testa a un ciclo `verify` sa delle variabili che il ciclo scrive solo
+  il tipo e gli invarianti (`docs/verify in cpl2.md`, sezione 5.3).
 
 ### 9.5 Limiti attuali
 
 `verify` modella i **valori** solo per interi e booleani. Di stringhe, float, date, contenitori e
 oggetti conosce il genere o la classe (così può controllare `type of x`), non il valore. I cicli e i
-quantificatori rendono il percorso **approssimato**; le chiamate non risolte (fra moduli, metodi,
+quantificatori rendono il percorso **approssimato** (gli invarianti di ciclo aiutano); le chiamate non risolte (fra moduli, metodi,
 `inherited`, argomenti per nome o spread) rendono sconosciuto il risultato e le variabili che possono
 cambiare. Lì ci si può aspettare `not proved`, mai un `proved` o un `refuted` sbagliato.
 
@@ -501,7 +554,9 @@ l'esecuzione si fermerebbe prima.
 
 ## 10. Cosa non c'è ancora
 
-- `invariant` di classe e di ciclo: si compila come commento, e a runtime dà `pcode not implemented`.
+- Invarianti: un invariante di un `repeat` è per `verify` un semplice `assert` in fondo al corpo, e un
+  invariante che contiene un quantificatore non diventa un'ipotesi in testa al ciclo; gli invarianti di
+  classe non sono usati da `verify`.
 - I contratti delle interfacce e la loro eredità; l'eredità dei contratti nelle ridefinizioni. Le
   leggi delle funzioni astratte ci sono, come test (`docs/leggi in cpl2.md`), ma `verify` non le usa
   ancora.
@@ -516,5 +571,5 @@ l'esecuzione si fermerebbe prima.
 - I quantificatori come formule per il risolutore (servono gli array nel modello di `verify`) e sul
   dominio di un tipo (`all punto z : ...`).
 - I predicati di libreria con significato noto al risolutore: `Sorted`, `Permutation`, `Count`...
-- `verify`: gli invarianti, i predicati `with`, i valori di stringhe e contenitori, le chiamate fra
+- `verify`: gli invarianti di classe, i predicati `with`, i valori di stringhe e contenitori, le chiamate fra
   moduli e per nome o spread, gli obblighi degli stati (`state of f`).

@@ -1,6 +1,9 @@
 -- verify: il risultato di una func non e' nil quando ogni cammino del corpo arriva alla fine con
 -- result assegnato a un valore non nil (i "riassunti", calcolati prima della verifica). Senza,
--- una chiamata risolta da' "un valore del tipo o nil": una func puo' non assegnare result
+-- una chiamata risolta da' "un valore del tipo o nil": una func puo' non assegnare result.
+-- Dalla change risultato-assegnato una func int! non restituisce mai nil (con -c si ferma alla
+-- fine): le chiamate di func int! danno un int, e la fine di unRamo e inCiclo e' l'obbligo
+-- "type of result" (unRamo confutato con n <= 0, inCiclo non dimostrato per il ciclo)
 func int! sempre()
   result := 100
 end

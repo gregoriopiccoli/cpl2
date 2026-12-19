@@ -40,3 +40,11 @@ g(8)=16
 262: enum ealfa: values cannot be assigned
 268: enum: only = and <> are allowed
 274: ek: enums have no key
+1 nil
+corpo di rnNonAssegna
+283: result: value nil is not compatible with type int!
+288: result: value nil is not compatible with type int!
+292: x
+295: result: value nil is not compatible with type int!
+299: result: value nil is not compatible with type <class type_check.rnC>!
+302: result: value nil is not compatible with type int!

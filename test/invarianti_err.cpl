@@ -1,0 +1,41 @@
+-- invarianti (change invarianti): test compile-only (nessun .out). Gli errori a runtime che un try
+-- prende sono in fondo a invarianti.cpl; qui restano gli errori di compilazione (nei commenti, da
+-- provare togliendo il commento) e un caso non preso, che si verifica a mano.
+
+class Conto
+  var int saldo := 0
+  invariant saldo >= 0
+  proc preleva(int n)
+    saldo := saldo - n
+  end
+end
+
+-- caso non preso: ./interpreter invarianti_err.pcd scrive su stderr (la riga e' quella della chiamata)
+--   invarianti_err:20: preleva: the invariant of line 7 of invarianti_err.Conto is false
+-- ed esce con 1
+var Conto c := Conto()
+c.preleva(0)
+var int i := 0
+c.saldo := 1
+c.preleva(5)
+
+-- errori di compilazione (codice di uscita = numero di errori):
+-- while i < 3
+--   i := i + 1
+--   invariant i > 0        -- 'invariant' must be at the start of a loop body or in a class body
+-- end
+-- func int f(int x)
+--   invariant x > 0        -- lo stesso errore: non nel corpo di una func
+--   result := x
+-- end
+-- invariant true           -- lo stesso errore: a livello di modulo
+-- if true
+--   invariant true         -- lo stesso errore: in un if
+-- end
+-- class S
+--   var int n := 0
+--   with n > 0 Pos
+--     invariant n > 1      -- an invariant cannot be inside a with
+--   end
+-- end
+-- var int invariant := 1   -- invariant e' una parola riservata

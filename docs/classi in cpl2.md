@@ -722,6 +722,27 @@ end
   sinonimo.
 - Una derivata non può ridichiarare `k`, e un attributo costante non può stare dentro uno stato
   (sezione 9).
+- Il valore è **congelato** con tutto ciò che contiene (il `const` è profondo, `docs/moduli in
+  cpl2.md` sezione 2): `const array[int] tab := [1, 2]` e poi `tab.Append(3)` in un metodo è
+  `Append: the value is constant and cannot be modified`.
+
+**Un'istanza costante.** Un'istanza assegnata a una costante (`const Conto c := Conto()`) è congelata:
+nessun suo attributo si scrive più, neanche dai suoi metodi.
+
+```
+class Conto
+  var int saldo := 0
+  proc Versa(int n)
+    saldo := saldo + n
+  end
+end
+const Conto c := Conto()
+? c.saldo
+c.Versa(10)
+```
+
+stampa `0` e si ferma con `m:4: saldo: the instance is constant and cannot be modified`. Le altre
+istanze della classe non cambiano.
 
 ### 8.3 Membri locali: `local`
 
@@ -807,9 +828,70 @@ k.preleva(2)
 
 ---
 
-## 10. Cosa non c'è ancora
+## 10. Invarianti: `invariant`
 
-- **`invariant` di classe:** si compila come commento, e a runtime dà `pcode not implemented`.
+Nel corpo di una classe, fuori dai metodi, `invariant <cond> [: <msg>]` dichiara un predicato sullo
+stato di un'istanza che deve valere **fra una chiamata e l'altra**:
+
+```
+class Conto
+  var int saldo := 0
+  invariant saldo >= 0 : "saldo negativo"
+  proc versa(int n)
+    saldo := saldo + n
+  end
+  proc preleva(int n)
+    saldo := saldo - n
+  end
+  proc sposta(int n)
+    saldo := saldo - n      -- per un tratto l'invariante e' falso
+    mostra()                -- chiamata interna: nessun controllo
+    saldo := saldo + n
+  end
+  proc mostra()
+    ? "saldo ", saldo
+  end
+end
+
+var Conto c := Conto()
+c.versa(5)
+c.sposta(10)
+? c.saldo
+c.preleva(8)
+```
+
+```
+saldo -5
+5
+m:24: preleva: invariant: saldo negativo
+```
+
+- **Quando si controlla:** dopo la costruzione (dopo gli inizializzatori degli attributi e dopo
+  `Init`); all'uscita normale di un metodo chiamato **dall'esterno** dell'istanza (dal modulo, da una
+  func, da un metodo di un'altra istanza, anche attraverso un metodo preso come valore); dopo una
+  scrittura esterna di un attributo (`c.saldo := -1` dà `saldo: the invariant of line 3 of m.Conto is
+  false`, sulla riga della scrittura). Le chiamate interne (`mostra()`, `this.m()`, `inherited`) e le
+  scritture di un metodo sulla propria istanza non controllano niente: dentro un metodo l'invariante
+  può essere falso per un tratto. Un metodo uscito con un'eccezione non controlla.
+- **I messaggi** nominano il metodo, la classe (costruzione) o l'attributo (scrittura): `<chi>: the
+  invariant of line <n> of m.C is false`, oppure `<chi>: invariant: <msg>`; l'errore è sulla riga
+  della chiamata, della costruzione o della scrittura. Una condizione che non è un bool è `invariant:
+  the condition is not a bool: <valore>`.
+- **La condizione** vede `this`, gli attributi, i metodi e i nomi del modulo come il corpo di un
+  metodo, ed è un contesto puro: chiamare una funzione non `pure` è `f is not pure`.
+- **Più invarianti** valgono tutti, in ordine di testo. Una derivata rispetta anche quelli delle basi
+  (prima le basi, ogni classe una volta in un diamante) e non può toglierli.
+- **Dentro un `with`** di classe non si può scrivere: `an invariant cannot be inside a with` (errore
+  di compilazione).
+- **Costo:** solo le classi con invarianti pagano i controlli; le altre non cambiano.
+
+---
+
+## 11. Cosa non c'è ancora
+
+- **Invarianti di classe:** `verify` non li usa; un invariante non si controlla quando un attributo
+  cambia attraverso un riferimento (`@x`) o un contenitore condiviso; nessun controllo che le
+  ridefinizioni rispettino gli invarianti delle basi oltre al controllo a runtime.
 - **Metodi astratti:** nessun controllo che una derivata li ridefinisca (l'errore arriva solo alla
   chiamata). Le leggi ci sono come test (`docs/leggi in cpl2.md`), non come controllo statico.
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa

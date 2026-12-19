@@ -1,0 +1,6 @@
+risultato_assegnato:8: type of result refuted
+  counterexample: b = false
+risultato_assegnato:20: pre of uno proved
+risultato_assegnato:20: overflow not proved
+risultato_assegnato:29: post proved
+verify: 2 proved, 1 refuted, 1 not proved

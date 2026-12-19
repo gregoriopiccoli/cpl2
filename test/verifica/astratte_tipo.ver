@@ -1,0 +1,8 @@
+astratte_tipo:17: type of result proved
+astratte_tipo:21: type of result not proved
+  possible counterexample: i = 0, f = <other value>
+astratte_tipo:22: type of result proved
+astratte_tipo:29: type of f refuted
+astratte_tipo:33: type of f not proved
+  possible counterexample: g = 0
+verify: 2 proved, 1 refuted, 2 not proved

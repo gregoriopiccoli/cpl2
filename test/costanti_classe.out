@@ -14,3 +14,8 @@ nil
 105: integer division by zero
 true
 123: id: a constant cannot be assigned
+1 [1,2]
+137: Append: the value is constant and cannot be modified
+0 2
+134: n: the instance is constant and cannot be modified
+158: n: the instance is constant and cannot be modified

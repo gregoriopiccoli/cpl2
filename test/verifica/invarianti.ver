@@ -1,0 +1,48 @@
+invarianti:6: operand proved
+invarianti:6: post proved
+invarianti:8: operand proved
+invarianti:9: operand proved
+invarianti:9: operand proved
+invarianti:9: invariant proved
+invarianti:9: invariant proved
+invarianti:10: operand proved
+invarianti:10: overflow proved
+invarianti:10: type of i proved
+invarianti:12: type of result proved
+invarianti:18: operand proved
+invarianti:19: operand proved
+invarianti:19: invariant proved
+invarianti:19: invariant not proved
+  possible counterexample: n = 4
+invarianti:20: operand proved
+invarianti:20: overflow proved
+invarianti:20: type of i proved
+invarianti:27: operand proved
+invarianti:28: operand proved
+invarianti:28: invariant refuted
+invarianti:28: invariant proved
+invarianti:29: operand proved
+invarianti:29: overflow proved
+invarianti:29: type of x proved
+invarianti:36: operand proved
+invarianti:36: post proved
+invarianti:39: operand proved
+invarianti:39: operand proved
+invarianti:39: invariant proved
+invarianti:39: invariant proved
+invarianti:40: operand proved
+invarianti:40: overflow not proved
+  possible counterexample: n = 1
+invarianti:40: type of s proved
+invarianti:41: operand proved
+invarianti:41: overflow proved
+invarianti:41: type of i proved
+invarianti:42: type of result proved
+invarianti:49: operand proved
+invarianti:49: invariant not proved
+invarianti:50: operand not proved
+invarianti:50: overflow not proved
+invarianti:50: type of k proved
+invarianti:51: operand proved
+invarianti:56: operand not proved
+verify: 38 proved, 1 refuted, 6 not proved

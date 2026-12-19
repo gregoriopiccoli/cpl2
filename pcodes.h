@@ -181,11 +181,13 @@
 #define P_TEST       155 // test delle leggi o esempio (change leggi-e-test; operando: "tipo Lfine n"): senza --laws salta a Lfine
 #define P_TEST_SEP   156 // fine di un pezzo di un test (la funzione, un campione, un argomento): ferma il ciclo annidato
 #define P_IMPLEMENTS_FUNC 157 // <a> di una func/proc (operando: "n nome"), dopo ENDFUNC/ENDPROC: n funzioni astratte in pila
-#define MAX_PCODE    157  // ultimo codice usato da un pcode
+#define P_INVARIANT 158 // invariante di ciclo (change invarianti): come ASSERT, operando 1 o 2 (con il messaggio)
+#define P_CLASS_INVARIANT 159 // invariante di classe: "<k> <riga> <1|2>", la funzione nascosta invariant.<k> (e .m)
+#define MAX_PCODE    159  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni
 // precedenti (change formato-call, vedi AGENTS.md)
-#define PCODE_VERSIONE "0.0.2"
+#define PCODE_VERSIONE "0.0.3"
 
 // --- unused: 

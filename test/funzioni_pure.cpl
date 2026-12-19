@@ -16,6 +16,21 @@ end
 func int doppio(int n) pure
   result := 2 * n
 end
+-- una tabella costante letta da una funzione pura: il const e' profondo (change const-profondo),
+-- quindi il risultato non cambia fra due chiamate
+const array[int] TABELLA := [10, 20, 30]
+func int voce(int i) pure
+  result := TABELLA[i]
+end
+? voce(1)
+try
+  TABELLA[1] := 99
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+? voce(1)
+
 func bool pari(int n) pure
   if n = 0
     result := true

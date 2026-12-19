@@ -18,6 +18,10 @@ import generi
 import contenitori
 import metodi_generici
 import inferenza_funzioni
+import astratte_tipo
+import risultato_assegnato
+import risultato_non_nil
+import invarianti
 
 proc prova(any f, any a ...)
   try
@@ -92,3 +96,10 @@ prova(inferenza_funzioni.leggeNonNil)
 prova(inferenza_funzioni.parametri, inferenza_funzioni.vector[int,10](), inferenza_funzioni.vector[int,20]())
 prova(inferenza_funzioni.parametriNil, nil, nil)
 prova(inferenza_funzioni.scriveNil)
+-- un'astratta come tipo (verify la conosce dal 2026-12-19)
+prova(astratte_tipo.cattivo)
+-- un result mai assegnato in una func int! (change risultato-assegnato)
+prova(risultato_assegnato.g, false)
+prova(risultato_non_nil.unRamo, -6882980853002207233)
+-- un invariante di ciclo falso all'ingresso (change invarianti)
+prova(invarianti.ingresso)

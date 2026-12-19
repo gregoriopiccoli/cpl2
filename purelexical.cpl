@@ -977,6 +977,10 @@
    SCELTA PROPOSTA: superficiale per ora, con la regola sulle funzioni pure ristretta ai
    valori immutabili. Il const profondo si introduce dopo come TIPO (un int array
    immutabile e' un sottotipo), coerente con i sottotipi di typedhole.cpl.
+   SUPERATA (2026-12-19, change const-profondo): const e' profondo e lo e' CONGELANDO IL
+   VALORE, non come tipo: array, dict, tuple e istanze dichiarati const (e cio' che
+   contengono) non si modificano piu' da nessun alias. Il p-code e' passato alla 0.0.3; la
+   0.0.2 si carica con il const superficiale.
 
    16.3 questioni aperte
    - local: visibilita' di modulo o di classe? (con quella di classe, altrui.x da un'altra

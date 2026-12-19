@@ -381,8 +381,9 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
    - l'LLM produce codice E PROVA: invarianti di ciclo e assert intermedi (lemmi). Sono
      innocui per costruzione: dimostrati aiutano (un post che dipende da un ciclo passa da
      "non so" a dimostrato), non dimostrati si scartano e si rigenera. Oggi verify rende
-     arbitrario tutto cio' che un ciclo scrive: le invarianti sono il pezzo che manca, e
-     l'invariant dei cicli oggi compila ancora in COMMENT
+     arbitrario tutto cio' che un ciclo scrive: le invarianti sono il pezzo che mancava
+     (IMPLEMENTATE 2026-12-19, change invarianti: verify fa l'induzione, e un invariante che non
+     si dimostra resta "not proved" senza cambiare il programma)
    - diagnostica leggibile dalla macchina: un --json di compiler e verify, con obblighi
      identificati in modo stabile, posizione e controesempio strutturato; serve al ciclo e
      al resoconto 4.6 ("dimostrato prima, non dimostrato ora" diventa un confronto)
@@ -638,7 +639,8 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
      nudo, da fuori (q.x, from q import x, o.x) e' un errore.
      Con local funzionante un buco vede solo l'interfaccia pubblica degli altri moduli, e
      il contesto del prompt (4.2) diventa piu' piccolo e piu' preciso
-   - classi: liskov / not liskov e le invarianti di classe (purefunctions.cpl 14) sono gia'
+   - classi: liskov / not liskov e le invarianti di classe (purefunctions.cpl 14; gli invarianti
+     di classe ci sono dal 2026-12-19, change invarianti) sono gia'
      vincoli d'architettura: un buco che aggiunge una sottoclasse a una catena liskov ne
      eredita gli obblighi
    ------------------------------------------------------------------------------------------ */

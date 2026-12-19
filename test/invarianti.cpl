@@ -1,0 +1,225 @@
+-- invarianti di classe e di ciclo (change invarianti)
+
+-- === invarianti di classe ===
+class Conto
+  var int saldo := 0
+  invariant saldo >= 0
+  proc versa(int n)
+    saldo := saldo + n
+  end
+  proc preleva(int n)
+    saldo := saldo - n
+  end
+  -- interno: vede l'invariante falso senza errori
+  proc aggiusta()
+    ? "aggiusta ", saldo
+  end
+  proc sposta(int n)
+    saldo := saldo - n
+    aggiusta()
+    this.saldo := saldo + n
+  end
+  func int doppio()
+    result := saldo * 2
+  end
+  -- un metodo di un'altra istanza: la chiamata e' esterna per quella
+  proc rovina(Conto altro)
+    altro.preleva(100)
+  end
+end
+
+var Conto c := Conto()
+c.versa(5)
+? c.saldo, " ", c.doppio()
+c.sposta(10)
+? c.saldo
+c.saldo := 7                  -- scrittura esterna che lascia l'invariante vero
+? c.saldo
+
+-- la derivata eredita l'invariante della base
+class Risparmio(Conto)
+  var int tasso := 1
+  invariant tasso >= 0 and tasso <= 10 : "tasso fuori dai limiti"
+  proc svuota()
+    saldo := -3
+  end
+  proc alza(int n)
+    tasso := tasso + n
+  end
+end
+var Risparmio r := Risparmio()
+r.alza(2)
+? r.tasso
+
+-- costruzione: dopo gli inizializzatori e dopo Init
+class Positivo
+  var int n := -1
+  invariant n > 0
+  proc Init(int v)
+    n := v
+  end
+end
+var Positivo p := Positivo(3)
+? p.n
+
+-- una func pura nella condizione
+func bool pari(int x) pure
+  result := x mod 2 = 0
+end
+class Pari
+  var int v := 0
+  invariant pari(v)
+end
+var Pari pp := Pari()
+pp.v := 4
+? pp.v
+
+-- === invarianti di ciclo ===
+var int s := 0
+for int i := 1 to 4
+  invariant s = (i - 1) * i div 2
+  s := s + i
+end
+? s
+var int j := 0
+while j < 3
+  invariant 0 <= j and j <= 3 : "fuori"
+
+  -- un commento e una riga vuota prima del secondo
+  invariant j >= 0
+  j := j + 1
+end
+? j
+repeat
+  invariant j < 3
+  j := j - 1
+until j = 0
+? j
+for each int v in [1, 2]
+  invariant v = nil or v > 0
+  ? v
+end
+var int t := 0
+for each int a in [3, 4]
+  invariant t >= 0
+  var int k := 0
+  while k < a
+    invariant k <= a
+    k := k + 1
+    t := t + 1
+  end
+end
+? t
+var int q := 0
+while q < 2
+  invariant all int e in [q] : e >= 0
+  q := q + 1
+end
+? q
+
+-- errori a runtime (prima in invarianti_err.cpl)
+try
+  c.preleva(9)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+c.saldo := 7
+try
+  c.saldo := -1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+c.saldo := 7
+try
+  var any f := c.preleva
+  f(8)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+c.saldo := 7
+try
+  var Conto d := Conto()
+  d.rovina(c)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  r.svuota()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var Risparmio r2 := Risparmio()
+  r2.alza(20)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var Positivo p0 := Positivo(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  pp.v := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class NonBool
+  invariant 1
+end
+try
+  var NonBool nb := NonBool()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func bool impura(int x)
+  result := x > 0
+end
+class Impura
+  var int n := 1
+  invariant impura(n)
+end
+try
+  var Impura im := Impura()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int w := 0
+  while w < 5
+    invariant w <= 3 : "troppo"
+    w := w + 1
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int x := 0
+  while x < 5
+    invariant x > 0
+    x := x + 1
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var int y := 0
+  for each int b in [1]
+    invariant y
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

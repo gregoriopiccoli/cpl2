@@ -1,3 +1,6 @@
+20
+array: the value is constant and cannot be modified
+20
 16 5 true true
 12
 CIAO!a
@@ -8,13 +11,13 @@ true false
 true
 begin
 5 true
-55: incr is not pure
-174: conta is not pure
+70: incr is not pure
+189: conta is not pure
+195: conta is not pure
 180: conta is not pure
-165: conta is not pure
-192: typecheck is not pure
-198: Milliseconds is not pure
-204: ConInit is not pure
-210: ConCampo is not pure
-161: losco is not pure
-141: 'fpx' is a module variable: a pure func cannot read it
+207: typecheck is not pure
+213: Milliseconds is not pure
+219: ConInit is not pure
+225: ConCampo is not pure
+176: losco is not pure
+156: 'fpx' is a module variable: a pure func cannot read it

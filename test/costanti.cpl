@@ -29,11 +29,62 @@ class cl
 end
 ? cl().m()
 
--- const superficiale: il contenuto si cambia
+-- const profondo (change const-profondo): il valore si congela, il contenuto non si cambia
 const array[int] a := [1,2]
-a[0] := 9
-a.Append(3)
-? a
+? a, " ", a[0] + a[1], " ", a.Len
+try
+  a[0] := 9
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  a.Append(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- anche il contenuto annidato e gli alias presi prima
+var any ab := [[1], {"k": 2}, |3, [4]|]
+const any ac := ab
+try
+  ab[0].Insert(0, 5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab[1].Remove("k")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ab[2][1].Remove(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ac[1].Clear()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- passato a un parametro resta congelato
+proc aggiungi(array[int] x)
+  x.Append(0)
+end
+try
+  aggiungi(a)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- una var con una copia si modifica
+var array[int] copia := [e for each int e in a]
+copia.Append(3)
+? copia, " ", a
 
 -- in un ciclo si ridichiara a ogni giro
 var int i

@@ -329,6 +329,9 @@ public:
 // BLOCK_VAR_STORE nel contesto corrente; nessun effetto sulla pila
 class pcodeConst: public interningpcode {
 public:
+  // profondo (change const-profondo, p-code 0.0.3): congela il valore; false per un .pcd 0.0.2,
+  // dove const era superficiale (lo traduce loadPcd: run() non vede versioni)
+  bool profondo=true;
   explicit pcodeConst(const string& v):interningpcode(v){code=P_CONST;}
   virtual void exec(interp& interpreter) const override;
 };
@@ -429,6 +432,7 @@ public:
 // Come STORE ma solo sull'istanza del metodo e senza il controllo della costante: e' la sola scrittura
 class pcodeStoreInit: public interningpcode {
 public:
+  bool profondo=true;                                    // come pcodeConst::profondo
   explicit pcodeStoreInit(const string& v):interningpcode(v){code=P_STORE_INIT;}
   virtual void exec(interp& interpreter) const override;
 };
@@ -1108,6 +1112,14 @@ class pcodeClassWith: public spcode {
 public:
   int k,padre,riga,nome=-1;
   explicit pcodeClassWith(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+// CLASS_INVARIANT "k riga n" (change invarianti): l'invariante k della classe, dichiarato alla riga,
+// n=2 se ha il messaggio (la funzione nascosta invariant.<k>.m)
+class pcodeClassInvariant: public spcode {
+public:
+  int k=0,riga=0,n=1;
+  explicit pcodeClassInvariant(const string& s);
   virtual void exec(interp& interpreter) const override;
 };
 // GUARD "k x y": gli attributi x, y si scrivono solo nello stato k

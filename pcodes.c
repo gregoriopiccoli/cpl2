@@ -221,6 +221,8 @@ int initpcodetxt(){
     pcodetxt[P_TEST]=(char*)"TEST"; //155
     pcodetxt[P_TEST_SEP]=(char*)"TEST_SEP"; //156
     pcodetxt[P_IMPLEMENTS_FUNC]=(char*)"IMPLEMENTS_FUNC"; //157
+    pcodetxt[P_INVARIANT]=(char*)"INVARIANT"; //158
+    pcodetxt[P_CLASS_INVARIANT]=(char*)"CLASS_INVARIANT"; //159
     
     return 1;
 }

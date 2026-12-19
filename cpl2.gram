@@ -377,8 +377,8 @@ begin_testa ::= BEGIN STR_CONST(value).                           {beginApri(sSt
 %type for_init {forloop}
 %type for_head {forloop}
 
-for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);if (N.testa) bloccoChiudi(sState);}
-for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);bloccoApri(sState);}
+for_stm ::= for_head(N) stm_list END.                             {bloccoChiudi(sState);cicloChiudi(sState);emit_s(P_FOR_NEXT,N.name);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);emit(P_POP);dispose(&N.name);if (N.testa) bloccoChiudi(sState);}
+for_head(N) ::= for_init(P) EOL.                                  {N=P;N.start=sState->labelCnt++;N.last=sState->labelCnt++;emit_i(P_LABEL,N.start);cicloApri(sState,emit_pos());emitLoadNome(sState,N.name);emit_i(P_FOR_TEST,N.last);bloccoApri(sState);}
 // for int i := ... (change variabile-nella-testa): blocco di testa, i riservata con BLOCK_VAR i.<n>
 // subito (consuma il tipo) e visibile solo dopo inizio, fine e passo (forVariabile)
 %type for_var {varTesta}
@@ -454,9 +454,9 @@ case_tipo(F) ::= NIL.                                              {emit(P_NIL);
 %type foreach_src  {foreachloop}
 %type foreach_head {foreachloop}
 
-foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);foreachFine(sState,&N);}
-foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);}
-foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);}
+foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);cicloChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);foreachFine(sState,&N);}
+foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);cicloApri(sState,N.testaPos);}
+foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);cicloApri(sState,N.testaPos);}
 foreach_src(N) ::= foreach_in(P) expr.                 {N=P;foreachTesta(&N,sState);}
 
 // for_each apre sempre il blocco di testa (chiuso da foreachFine) e segna dove finisce
@@ -481,16 +481,17 @@ foreach_in(N) ::= for_each(M) testa_nome(V) COMMA testa_var(K) IN.   {foreachVar
 %type while_expr {ifelseif}
 %type while_tok {int}
 
-while_stm ::= while_expr(N) stm_list END.         {bloccoChiudi(sState);emit_i(P_GOTO,N.start); emit_i(P_LABEL,N.last);} 
+while_stm ::= while_expr(N) stm_list END.         {bloccoChiudi(sState);cicloChiudi(sState);emit_i(P_GOTO,N.start); emit_i(P_LABEL,N.last);} 
 while_expr(N) ::= while_tok(P) expr EOL.          {N.start=P;N.last=sState->labelCnt++;emit_i(P_IF_FALSE,N.last);bloccoApri(sState);}
-while_tok(N) ::= WHILE.                           {N=sState->labelCnt++;emit_i(P_LABEL,N);}
+while_tok(N) ::= WHILE.                           {N=sState->labelCnt++;emit_i(P_LABEL,N);cicloApri(sState,emit_pos());}
 
 // --- repeat statement ---
 
 %type repeat_tok {int}
 
-repeat_stm ::= repeat_tok(N) stm_list UNTIL expr. {bloccoChiudi(sState);emit_i(P_IF_FALSE,N);}  // until vede le var del corpo              
-repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P_LABEL,N);bloccoApri(sState);}
+repeat_stm ::= repeat_tok(N) stm_list until_tok expr. {bloccoChiudi(sState);cicloChiudi(sState);emit_i(P_IF_FALSE,N);}  // until vede le var del corpo              
+repeat_tok(N) ::= REPEAT.                         {N=sState->labelCnt++;emit_i(P_LABEL,N);bloccoApri(sState);cicloApri(sState,-1);}
+until_tok ::= UNTIL.                              {ripetiInvarianti(sState);}
 
 // --- try/catch statement ---
 
@@ -532,7 +533,11 @@ post_apri ::= POST.                              {contrattoApri(sState);postApri
 assert_stm ::= assert_apri expr.                 {contrattoChiudi(sState);emit_i(P_ASSERT,1);}
 assert_stm ::= assert_apri expr COLON expr.      {contrattoChiudi(sState);emit_i(P_ASSERT,2);}
 assert_apri ::= ASSERT.                          {contrattoApri(sState);}
-invariant_stm ::= INVARIANT expr.                {emit_s(P_COMMENT,"da fare invariant ...");}
+// invarianti (change invarianti): di classe nel corpo di una classe, di ciclo in testa al corpo
+invariant_stm ::= invariant_apri expr.                 {invariantChiudi(sState,1);}
+invariant_stm ::= invariant_apri expr inv_colon expr.  {invariantChiudi(sState,2);}
+invariant_apri ::= INVARIANT.                          {invariantApri(sState);}
+inv_colon ::= COLON.                                   {invariantDuePunti(sState);}
 assume_stm ::= assume_apri expr.                 {contrattoChiudi(sState);emit_i(P_ASSUME,1);}
 assume_stm ::= assume_apri expr COLON expr.      {contrattoChiudi(sState);emit_i(P_ASSUME,2);}
 assume_apri ::= ASSUME.                          {contrattoApri(sState);}

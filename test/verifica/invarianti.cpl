@@ -1,0 +1,57 @@
+-- invarianti di ciclo (change invarianti): obbligo all'ingresso, ipotesi in testa, obbligo alla fine del giro
+
+-- conta: l'invariante basta a dimostrare il post
+func int conta(int! n)
+  pre n >= 0
+  post result = n
+  var int i := 0
+  while i < n
+    invariant 0 <= i and i <= n
+    i := i + 1
+  end
+  result := i
+end
+
+-- un invariante che non si conserva
+proc cresce(int! n)
+  var int i := 0
+  while i < n
+    invariant i <= 3
+    i := i + 1
+  end
+end
+
+-- falso all'ingresso
+proc ingresso()
+  var int x := 0
+  while x < 5
+    invariant x > 0 : "positivo"
+    x := x + 1
+  end
+end
+
+-- for: la variabile della testa
+func int somma(int! n)
+  pre n >= 0 and n <= 1000
+  post result >= 0
+  var int s := 0
+  for int i := 1 to n
+    invariant s >= 0 and i >= 1
+    s := s + i
+  end
+  result := s
+end
+
+-- repeat: un assert prima di until
+proc ripeti()
+  var int k := 0
+  repeat
+    invariant k >= 1
+    k := k + 1
+  until k = 3
+end
+
+class Conto
+  var int saldo := 0
+  invariant saldo >= 0
+end

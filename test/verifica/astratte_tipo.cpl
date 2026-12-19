@@ -1,0 +1,34 @@
+-- verify: una funzione astratta del modulo come tipo (tipo nominale, change leggi-e-test): una func
+-- sta nel tipo t1 solo se dichiara <t1> (anche attraverso un'altra astratta); chiamare un valore di
+-- tipo t1 da' un risultato del tipo del risultato di t1, o nil
+func int t1(int! i) abstract
+func int t5(int! i) <t1> abstract
+func int t2(int! i) <t1>
+  result := i
+end
+func int t6(int! i) <t5>
+  result := 6
+end
+func int t4(int! i)
+  result := 0
+end
+
+func int t3(int! i, t1 f)
+  result := f(i)            -- type of result proved: f(i) e' un int o nil
+end
+
+func int! t3n(int! i, t1 f)
+  result := f(i)            -- not proved: un'implementazione puo' non assegnare result (nil)
+end
+
+proc buoni()
+  ? t3(1, t2), t3(1, t6), t3(1, t1), t3(1, nil)   -- type of f: proved (non elencati)
+end
+
+proc cattivo()
+  ? t3(1, t4)               -- type of f refuted: t4 non dichiara <t1>
+end
+
+proc ignoto(any g)
+  ? t3(1, g)                -- type of f not proved
+end

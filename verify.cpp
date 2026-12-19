@@ -345,6 +345,13 @@ struct Unita {
 
 static vector<Unita> unita;
 static map<string,int> funcModulo;    // func/proc del modulo (non metodi, non generiche) -> unita'
+// le func/proc astratte del modulo, che sono anche tipi nominali (change leggi-e-test), e per ogni
+// func/proc del modulo le astratte che dichiara con <f> (IMPLEMENTS_FUNC); noto=false se un tipo di
+// <f> non e' un nome semplice. Nei valori e nei tipi: "&f" una func/proc del modulo (Val::di),
+// "@a" il tipo dell'astratta a (T_CLS/T_CLSN, come una classe)
+static set<string> astratteModulo;
+struct Implementa { set<string> astratte; bool noto=true; };
+static map<string,Implementa> implementaModulo;
 static map<string,int> funcGeneriche; // func/proc generiche del modulo senza vincoli -> unita'
 // change verifica-parametri-valore
 // le classi generiche del modulo: per ogni parametro, nell'ordine, se e' un parametro valore
@@ -370,8 +377,25 @@ static map<string,InfoClasse> classiModulo;
 
 // la classe a deriva da b (o vi si conforma): 1 si', 0 no, -1 non si sa (una base di un altro
 // modulo, o a non e' una classe del modulo)
+static int implementaAstratta(const string& f,const string& a,int prof){
+  if (f==a) return 1;
+  auto it=implementaModulo.find(f);
+  if (it==implementaModulo.end()) return 0;           // nessun <f>
+  if (prof>100) return -1;
+  bool ignoto=!it->second.noto;
+  for (const string& x:it->second.astratte) {
+    int r=implementaAstratta(x,a,prof+1);
+    if (r==1) return 1;
+    if (r<0) ignoto=true;
+  }
+  return ignoto?-1:0;
+}
+
 static int derivaDa(const string& a,const string& b,int prof=0){
   if (a==b) return 1;
+  // le funzioni e i tipi delle astratte: una funzione sta nel tipo @a se lo implementa
+  bool fa=!a.empty() && (a[0]=='&' || a[0]=='@'), fb=!b.empty() && b[0]=='@';
+  if (fa || fb) return fa && fb ? implementaAstratta(a.substr(1),b.substr(1),prof) : 0;
   if (!a.empty() && a[0]=='#') return 0;            // non un'istanza: una stringa, un array...
   auto it=classiModulo.find(a);
   if (it==classiModulo.end() || prof>100) return -1;
@@ -430,6 +454,8 @@ static bool effetto(const Ins& x,int& pop,int& push){
     // stati delle classi (change stati-classi): nessun effetto sulla pila; STATE_PRE (il pre
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
     case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: return true;
+    case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
+    case P_INVARIANT: pop=(int)n; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -591,6 +617,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
           if (p!=parTipo->end()) d.par=(int)(p-parTipo->begin());
         }
         if (d.par<0 && classiModulo.count(n)) { d.t=T_CLS; d.cls=n; }
+        if (d.par<0 && astratteModulo.count(n) && !classiModulo.count(n)) { d.t=T_CLS; d.cls="@"+n; }
         if (d.par<0 && classiGeneriche.count(n)) d.modello=n;
         pila.push_back(d);
         break;
@@ -720,6 +747,8 @@ struct Cornice { Stato entrata; set<string> w; bool mod=false; };
 
 enum Modo { M_UNITA, M_TESTA, M_CODA };
 
+static int inizioEspressione(int fineEsclusa,int bisogno,int limite);
+
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -741,6 +770,53 @@ struct Esec {
   map<string,Val> valoriParametri;   // LOAD_PARTIPO di un parametro valore: una costante dell'unita'
 
   Esec(shared_ptr<Ctx> c,bool f,Unita* un):ctx(c),funzione(f),u(un){}
+
+  // invarianti di ciclo (change invarianti): il compilatore li mette subito dopo la LABEL della testa,
+  // ognuno "LINE <sua riga> <condizione> [<messaggio>] INVARIANT n LINE <riga del ciclo>". Gli
+  // intervalli [inizio, INVARIANT] di quelli riconosciuti (una condizione con un ciclo dentro, un
+  // quantificatore, ferma la ricerca: quello e i seguenti si eseguono come assert)
+  int modoInv=0;            // 0 obbligo e ipotesi, 1 solo obbligo, 2 solo ipotesi
+  vector<pair<int,int>> invarianti(int label){
+    vector<pair<int,int>> r;
+    int p=label+1;
+    while (p<(int)prg.size()) {
+      int m=p;
+      while (m<(int)prg.size() && prg[m].code!=P_INVARIANT && prg[m].code!=P_LABEL && !eSalto(prg[m].code)) m++;
+      if (m>=(int)prg.size() || prg[m].code!=P_INVARIANT) {
+        // una condizione con and/or ha LABEL e salti in avanti: si cerca l'INVARIANT dopo
+        int q=m;
+        while (q<(int)prg.size() && prg[q].code!=P_INVARIANT) {
+          if (eSalto(prg[q].code)) {
+            auto t=posLabel.find((int)prg[q].n);
+            if (t==posLabel.end() || t->second<q) return r;          // un salto all'indietro: un ciclo
+          }
+          if (prg[q].code==P_LINE && q>p+1) return r;               // un'altra istruzione
+          q++;
+        }
+        if (q>=(int)prg.size()) return r;
+        m=q;
+      }
+      int s=inizioEspressione(m,(int)prg[m].n,p);
+      if (s<0) return r;
+      for (int j=p;j<s;j++) if (prg[j].code!=P_LINE) return r;
+      r.push_back({p,m});
+      if (m+1>=(int)prg.size() || prg[m+1].code!=P_LINE) return r;
+      p=m+2;
+      if (p>=(int)prg.size() || prg[p].code!=P_LINE) return r;    // nessun altro invariante
+    }
+    return r;
+  }
+  // esegue gli invarianti della testa del ciclo alla LABEL label (modo 1 obbligo, 2 ipotesi);
+  // false se non ce ne sono
+  bool eseguiInvarianti(int label,int modo){
+    auto r=invarianti(label);
+    if (r.empty()) return false;
+    int rigaPrima=riga; long seqPrima=seq; int modoPrima=modoInv;
+    modoInv=modo;
+    for (auto& [s,m]:r) { if (!st.vivo) break; esegui(s,m+1); }
+    modoInv=modoPrima; riga=rigaPrima; seq=seqPrima;
+    return true;
+  }
 
   Ctx& C(){ return *ctx; }
 
@@ -766,9 +842,11 @@ struct Esec {
   void obbligo(const string& nome,const string& ok,const string& cattivo,bool negato,bool approx,bool registra=true){
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
-    bool scritto=nome=="assert" || nome=="post" || nome.compare(0,7,"pre of ")==0;
+    bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0;
     if (ok=="true" && !scritto) return;
-    bool mostra=registra && (modo==M_UNITA || (modo==M_TESTA && nome.compare(0,7,"pre of ")==0));
+    // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
+    // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
+    bool mostra=registra && modoInv!=2 && (modo==M_UNITA || (modo==M_TESTA && nome.compare(0,7,"pre of ")==0));
     if (mostra) {
       Obbligo o;
       o.riga=modo==M_UNITA?riga:rigaChiamata;
@@ -902,6 +980,21 @@ struct Esec {
       default: break;
     }
     return ignoto(approx);
+  }
+
+  // la fine di una func il cui risultato esclude nil: con -c l'interprete controlla un result mai
+  // assegnato come result := nil (change risultato-assegnato), quindi l'obbligo "type of result"
+  // e' che result non sia nil, sulla riga di ENDFUNC (quella dell'end, o dell'ultimo post)
+  void risultatoAllaFine(){
+    if (!u || !u->func || !st.vivo || prg[u->fine].code!=P_ENDFUNC) return;   // un'astratta non arriva in fondo
+    // solo i tipi modellati: T! con T parametro di tipo e' sconosciuto (una scrittura in result da'
+    // un valore nuovo, che verify non sa se nil); l'interprete lo controlla comunque
+    if (u->risPar>=0 || u->ris==conNil(u->ris)) return;
+    auto r=st.vars.find("result");
+    if (r==st.vars.end()) return;
+    for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    string ok=C().def("Bool",eNot(tagE(r->second.v,0)));
+    obbligo("type of result",ok,eNot(ok),true,r->second.v.approx);
   }
 
   void controllaTipo1(const string& nome,const TipoS& T,const Val& v){
@@ -1072,7 +1165,7 @@ struct Esec {
   Val leggiModulo(const string& n){
     if (funzione) {
       auto f=funcModulo.find(n);
-      if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; return v; }
+      if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; v.di="&"+n; v.esatta=true; return v; }
       if (tipiModulo.find(n)==tipiModulo.end()) {
         if (classiModulo.count(n)) { Val v=vOpaco(); v.classe=n; return v; }
         if (funcGeneriche.count(n) || modelliFunz.count(n)) { Val v=vOpaco(); v.generica=n; return v; }
@@ -1322,7 +1415,7 @@ struct Esec {
     string ok=eOr(conNil,eOr(eAnd(tagE(a,1),tagE(b,1)),eAnd(tagE(a,2),tagE(b,2))));
     // un'istanza di una classe a sinistra si confronta con ogni valore: Eq o l'identita' (change
     // uguaglianza-istanze); un errore dentro Eq e' quello di una chiamata, che si assume non avvenga
-    if (!a.di.empty() && a.di[0]!='#') ok=eOr(ok,tagE(a,3));
+    if (!a.di.empty() && a.di[0]!='#' && a.di[0]!='&' && a.di[0]!='@') ok=eOr(ok,tagE(a,3));
     string cattivo=eOr(eAnd(tagE(a,1),tagE(b,2)),eAnd(tagE(a,2),eOr(tagE(b,1),tagE(b,3))));
     operando(ok,cattivo,approx);
     string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
@@ -1379,6 +1472,22 @@ struct Esec {
     if (!callee.generica.empty() && !callee.istanziata && !prg[qui].callConFlag) {
       auto mf=modelliFunz.find(callee.generica);
       if (mf!=modelliFunz.end()) controllaInferenza(callee.generica,mf->second,arg);
+    }
+    // un valore del tipo di un'astratta del modulo (t1 f, poi f(i)): l'implementazione ha una firma
+    // sottotipo di quella dell'astratta, quindi il risultato e' del tipo dell'astratta, o nil (una
+    // func puo' non assegnare result). Il resto come una chiamata non risolta
+    if (!callee.di.empty() && callee.di[0]=='@' && !prg[qui].callConFlag) {
+      auto f=funcModulo.find(callee.di.substr(1));
+      if (f!=funcModulo.end() && unita[f->second].func) {
+        const Unita& g=unita[f->second];
+        riceventeOggetto(callee);
+        effetti();
+        // il tipo del risultato dell'astratta; non nil se lo esclude (con -c l'implementazione che
+        // finisce con result nil si ferma: change risultato-assegnato)
+        Var rv; rv.cls=g.risCls; rv.ts=g.risTs;
+        push(nuovoVar(rv,g.risPar>=0?T_UNK:g.ris));
+        return;
+      }
     }
     // non risolta: il chiamato e' un oggetto (riceventeOggetto)
     riceventeOggetto(callee);
@@ -1504,12 +1613,15 @@ struct Esec {
     Val r=vNil();
     if (g.func) {
       // il risultato: un valore del tipo o nil (la func puo' non assegnare result), salvo che il
-      // corpo lo assegni su ogni cammino con un valore non nil (Unita::risNonNil, dai riassunti)
+      // corpo lo assegni su ogni cammino con un valore non nil (Unita::risNonNil, dai riassunti), o
+      // che il tipo escluda nil: con -c la func che finisce con result nil si ferma (change
+      // risultato-assegnato)
       Var rv; rv.cls=risCls; rv.ts=risTs;
+      bool nonNilR=g.risNonNil || ris!=conNil(ris) || (g.risPar>=0 && g.risParNonNil);
       Ty rt=conNil(ris);
-      if (g.risNonNil) rt=nonNil(rt);
+      if (nonNilR) rt=nonNil(rt);
       r=nuovoVar(rv,rt);
-      if (g.risNonNil && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
+      if (nonNilR && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
     }
     if (codaOk && st.vivo && g.func) {
       Esec coda(ctx,true,&g);
@@ -1561,9 +1673,13 @@ struct Esec {
         if (st.vivo) v.push_back(st);
         unisci(v);
         if (st.vivo && teste.count(l)) {
+          // con invarianti: obbligo all'ingresso, havoc, ipotesi (poi la testa non si riesegue)
+          auto inv=invarianti(k);
+          if (!inv.empty()) eseguiInvarianti(k,1);
           set<string> w; bool mod=false;
           scritti(k,fineCiclo[l]+1,funzione,w,mod);
           st=havoc(st,w,mod);
+          if (!inv.empty()) { eseguiInvarianti(k,2); k=inv.back().second; }
         }
         continue;
       }
@@ -1599,7 +1715,7 @@ struct Esec {
         // nel codice di modulo: la dichiarazione; il corpo e' un'altra unita'
         if (st.vivo) {
           if (x.code==P_FUNC) pop();
-          Var v; v.cost=true; v.v=vOpaco(); v.v.func=x.op;
+          Var v; v.cost=true; v.v=vOpaco(); v.v.func=x.op; v.v.di="&"+x.op; v.v.esatta=true;
           st.vars[x.op]=v;
         }
         k=fineDi[k];
@@ -1883,6 +1999,7 @@ struct Esec {
         auto p=posLabel.find((int)x.n);
         if (p==posLabel.end()) interrompi("label");
         if (p->second>k) pend[(int)x.n].push_back(st);
+        else if (st.vivo) eseguiInvarianti(p->second,1);   // fine del giro: gli invarianti della testa
         st.vivo=false;
         return;
       }
@@ -1896,12 +2013,19 @@ struct Esec {
         salta((int)x.n,k,C().def("Bool",m),approx);
         return;
       }
-      case P_ASSERT: case P_POST: case P_PRE: case P_ASSUME: {
+      case P_ASSERT: case P_POST: case P_PRE: case P_ASSUME: case P_INVARIANT: {
         if (x.n==2) pop();
         Val c=pop();
         string ok=eAnd(tagE(c,2),c.b);
         bool approx=c.approx || c.opaco;
         if (x.code==P_ASSERT) obbligo("assert",ok,eNot(ok),true,approx);
+        else if (x.code==P_INVARIANT) {
+          // in testa a un ciclo riconosciuto (invarianti()): all'ingresso e alla fine del giro un
+          // obbligo, dopo l'havoc un'ipotesi; altrove (repeat, una condizione non riconosciuta) un
+          // obbligo seguito dall'ipotesi, come assert
+          if (modoInv==2) assumi(ok);
+          else obbligo("invariant",ok,eNot(ok),true,approx);
+        }
         else if (x.code==P_POST) {
           if (modo==M_CODA) assumi(ok);
           else obbligo("post",ok,eNot(ok),true,approx);
@@ -2022,6 +2146,7 @@ struct Esec {
       case P_BEGIN: case P_ENDBEGIN: return;    // segnano il blocco: nessun effetto (inBlocco)
       case P_LOCAL: return;                     // nomi-locali: vale solo per gli accessi con il punto
       case P_CLASS_WITH: case P_GUARD: return;  // stati-classi: registrano lo stato a runtime
+      case P_CLASS_INVARIANT: return;           // invarianti di classe: nessun obbligo (le funzioni nascoste sono unita')
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -2227,7 +2352,23 @@ static void dividiInUnita(){
   for (int k=0;k<(int)prg.size();k++) {
     const Ins& x=prg[k];
     switch (x.code) {
-      case P_FUNC: case P_PROC: nomiModulo.insert(x.op); k=fineDi[k]; break;
+      case P_FUNC: case P_PROC:
+        nomiModulo.insert(x.op);
+        if (prg[fineDi[k]].code==P_ABSTRACT) astratteModulo.insert(x.op);
+        k=fineDi[k];
+        break;
+      case P_IMPLEMENTS_FUNC: {                       // "n nome", dopo gli n tipi
+        istringstream is(x.op);
+        int n=0; string f;
+        is >> n >> f;
+        Implementa& im=implementaModulo[f];
+        for (int j=k-n;j<k;j++) {
+          int c=j>=0?prg[j].code:-1;
+          if (c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) im.astratte.insert(primaParola(prg[j].op));
+          else im.noto=false;
+        }
+        break;
+      }
       case P_CLASS: case P_GENERIC_CLASS: nomiModulo.insert(primaParola(x.op)); k=fineDi[k]; break;
       case P_GENERIC_FUNC: {
         int g=funzioneGenerica(k);
@@ -2491,6 +2632,8 @@ static void preparaUnita(Esec& e,const Unita& u){
     Var x; x.t=p.t; x.tv=p.t; x.rif=p.rif; x.cls=p.cls; x.ts=p.ts;
     if (p.istArgs) { x.modello=true; x.istTempl=p.istTempl; x.istArgs=p.istArgs; x.istNonNil=p.istNonNil; }
     x.v=x.modello?e.valoreDichiarato(x,false):nuovoDi(e.C(),p.variadico?nonNil(p.t):p.t,false);
+    // T! con T parametro di tipo: il tipo e' sconosciuto, ma l'argomento non e' nil (-c)
+    if (p.par>=0 && p.parNonNil && !x.modello) e.C().assioma(eNot(tagE(x.v,0)));
     e.segnaClasse(x);
     e.st.vars[p.nome]=x;
     e.ingressi.push_back({p.nome,x.v});
@@ -2558,7 +2701,8 @@ int main(int argc,char** argv){
   ifstream in(fn,ios::binary);
   if (!in.good()) { fprintf(stderr,"verify: cannot open p-code file: %s\n",fn.c_str()); return 2; }
   string line;
-  if (!getline(in,line) || line!="#cpl2" PCODE_VERSIONE) {
+  // le versioni note: la 0.0.2 differisce solo per il const superficiale, che verify non modella
+  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.2")) {
     if (line.compare(0,5,"#cpl2")==0)                  // p-code cpl2 di un'altra versione (change formato-call)
       fprintf(stderr,"verify: %s: p-code version %s, expected " PCODE_VERSIONE "\n",fn.c_str(),line.c_str()+5);
     else
@@ -2616,7 +2760,10 @@ int main(int argc,char** argv){
       continue;
     }
     preparaUnita(e,u);
-    try { e.esegui(u.corpo,u.fine); }
+    try {
+      e.esegui(u.corpo,u.fine);
+      e.risultatoAllaFine();
+    }
     catch (Interrotto& i) {
       e.obbligo("unsupported "+i.motivo,"false","false",false,true);
     }

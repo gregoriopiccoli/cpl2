@@ -526,3 +526,54 @@ date, ...) SHALL restare modellati come oggi.
 #### Scenario: un confronto fra int non cambia
 - **WHEN** una func confronta due parametri `int!` con `=`
 - **THEN** il risultato e' modellato come prima, senza effetti
+
+### Requirement: Il risultato di una func T! non e' nil alla fine
+Per una func il cui risultato e' dichiarato con un tipo modellato che esclude `nil` (`int!`, `bool!`,
+una classe del modulo `C!`, un genere o un contenitore `T!`), `verify` SHALL dare alla fine del corpo
+(dopo i `post`) l'obbligo `type of result` "`result` non e' nil", sulla riga dell'`end`, come fa
+l'interprete con `--typecheck`.
+
+#### Scenario: un ramo che non assegna
+- **WHEN** `func int! g(bool! b)` assegna `result := 1` solo dentro `if b`
+- **THEN** il rapporto contiene, sulla riga dell'`end` di `g`, `type of result refuted` con il controesempio `b = false`
+
+#### Scenario: assegnato sempre
+- **WHEN** `func int! sette()` ha il corpo `result := 7`
+- **THEN** l'obbligo alla fine non compare (e' sempre vero) o e' `proved`
+
+### Requirement: Il risultato delle chiamate rispetta il tipo dichiarato
+Il risultato di una chiamata risolta, e quello della chiamata di un valore il cui tipo e' una func
+astratta del modulo, SHALL essere un valore del tipo del risultato dichiarato, e SHALL NOT essere
+`nil` quando quel tipo esclude `nil`, perche' l'interprete con `--typecheck` ferma la func chiamata
+che finirebbe con `result` nil. Un tipo che accetta `nil` SHALL continuare a dare "un valore del tipo
+o nil", salvo quanto dimostrano i riassunti.
+
+#### Scenario: la chiamata di un'astratta int!
+- **WHEN** `func int! t1(int! i) abstract` e `func int! t3(int! i, t1 f)` con corpo `result := f(i)`
+- **THEN** l'obbligo `type of result` di `t3` e' `proved`
+
+#### Scenario: una chiamata risolta int!
+- **WHEN** `func int! uno()` e `func int! usa()` con corpo `result := uno() + 1`
+- **THEN** l'obbligo `operand` di `uno() + 1` non compare o e' `proved`
+
+### Requirement: verify usa gli invarianti di ciclo
+Per un ciclo con invarianti `verify` SHALL: dare un obbligo `invariant` all'ingresso del ciclo (sullo
+stato prima del primo test) e uno alla fine di ogni giro (sullo stato del salto all'indietro), sulla
+riga dell'invariante; e, alla testa del ciclo, dopo aver reso qualunque cio' che il ciclo scrive,
+SHALL assumere gli invarianti come ipotesi.
+
+#### Scenario: un post dimostrato grazie all'invariante
+- **WHEN** `func int! conta(int! n)` con `pre n >= 0`, `var int! i := 0`, `while i < n` con `invariant 0 <= i <= n` e corpo `i := i + 1`, poi `result := i` e `post result = n`
+- **THEN** l'obbligo `post` e' `proved` e i due obblighi `invariant` sono `proved`
+
+#### Scenario: un invariante che non si conserva
+- **WHEN** un ciclo ha `invariant i <= 3` e il corpo incrementa `i` senza limite
+- **THEN** l'obbligo `invariant` della fine del giro non e' `proved`
+
+### Requirement: verify e gli invarianti di classe
+`verify` SHALL NOT dare obblighi nuovi per gli invarianti di classe: le loro funzioni nascoste SHALL
+essere unita' come le altre e `CLASS_INVARIANT` SHALL essere un no-op.
+
+#### Scenario: una classe con invariante
+- **WHEN** `verify --all` legge un modulo con una classe che ha `invariant saldo >= 0`
+- **THEN** non compare nessun obbligo `invariant` per la classe e la verifica delle altre unita' non cambia

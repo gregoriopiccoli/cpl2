@@ -50,3 +50,7 @@ inferenza_funzioni:37: cannot infer n of proc inferenza_funzioni.p: 10 and 20
 inferenza_funzioni:43: cannot infer n of proc inferenza_funzioni.p: 10 and 20
 inferenza_funzioni:46: cannot infer T of proc inferenza_funzioni.p: give its type arguments
 inferenza_funzioni:52: f1: value nil is not compatible with type <class inferenza_funzioni.vector[int, 10]>!
+astratte_tipo:29: f: value <func int astratte_tipo.t4(int! i) -- pcode> is not compatible with type <func int astratte_tipo.t1(int! i) -- pcode>
+risultato_assegnato:8: result: value nil is not compatible with type int!
+risultato_non_nil:21: result: value nil is not compatible with type int!
+invarianti:28: invariant: positivo

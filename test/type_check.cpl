@@ -277,3 +277,63 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+-- un result mai assegnato si controlla alla fine della func (change risultato-assegnato)
+func int! rnNonAssegna()
+  ? "corpo di rnNonAssegna"
+end
+func int! rnUnRamo(bool b)
+  if b
+    result := 1
+  end
+end
+func int rnAmmetteNil()
+end
+func int! rnSolleva()
+  raise("x")
+end
+func int! rnConPost(int! i)
+  post i > 0
+end
+class rnC
+  func rnC! m()
+  end
+end
+func [T] T! rnId(T x)
+end
+? rnUnRamo(true), " ", rnAmmetteNil()
+try
+  ? rnNonAssegna()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? rnUnRamo(false)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? rnSolleva()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? rnConPost(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? rnC().m()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? rnId[int](1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

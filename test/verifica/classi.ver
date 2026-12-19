@@ -13,7 +13,6 @@ classi:44: overflow not proved
 classi:44: type of result proved
 classi:47: type of b not proved
 classi:50: type of x refuted
-classi:50: type of k proved
 classi:53: name zzz refuted
   counterexample: n = nil
 classi:57: assert proved
@@ -35,4 +34,4 @@ classi:66: type of result not proved
 classi:69: type of result proved
 classi:75: name rr refuted
 classi:78: name Chr refuted
-verify: 6 proved, 10 refuted, 10 not proved
+verify: 5 proved, 10 refuted, 10 not proved

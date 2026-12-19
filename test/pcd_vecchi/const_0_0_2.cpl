@@ -1,0 +1,28 @@
+-- p-code 0.0.2 conservato (change const-profondo): scritto dal compilatore 0.0.2, quando const era
+-- superficiale. L'interprete deve eseguirlo con quel comportamento: il contenuto delle costanti si
+-- modifica. Il .pcd accanto NON va ricompilato (AGENTS.md, "Tests").
+const array[int] a := [1, 2]
+a[0] := 9
+a.Append(3)
+? a
+const dict[int] d := {"k": 1}
+d["k"] := 2
+? d["k"]
+class C
+  var int n := 0
+  const array[int] v := [1]
+  proc incr()
+    n := n + 1
+    v.Append(n)
+  end
+end
+const C c := C()
+c.incr()
+c.n := 10
+? c.n, " ", c.v
+var int i
+for i := 1 to 2
+  const array[int] b := [i]
+  b.Append(0)
+  ? b
+end

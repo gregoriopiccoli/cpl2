@@ -136,17 +136,22 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
   comprehension uses it). Anything that writes to `emit_out` directly would land out of order.
-- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.2` (change formato-call). The version
+- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.3` (`0.0.2` from change formato-call,
+  `0.0.3` from change const-profondo). The version
   is one macro, `PCODE_VERSIONE` in `pcodes.h`, used by `parse()` (`emit_ver`), `loadPcd`, `verify`
   and `--jit`: change it there only. A first line starting with `#cpl2` but naming another version
-  is `<file>: p-code version 0.0.1, expected 0.0.2` (interpreter: exit 1, `import failed` for a
+  is `<file>: p-code version 0.0.1, expected 0.0.3` (interpreter: exit 1, `import failed` for a
   module; `verify`: `verify: <file>: ...`, exit 2); any other first line is `<file>: not a compiled
   cpl2 file` (interpreter) / `is not cpl2 p-code` (`verify`). **Rule from 0.0.2 on: whoever changes the p-code format bumps
   `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** — see "Constraint:
   the interpreter runs p-code of every earlier version" at the top. The only exception was
   0.0.1 -> 0.0.2, done while cpl2 was unpublished: 0.0.1 p-code is rejected (`--jit` recompiles it).
   Spec: `openspec/specs/pcode-format` (plus a requirement in `jit-compilation`); the change is
-  archived as `2026-12-13-formato-call`.
+  archived as `2026-12-13-formato-call`. **Known versions** (change const-profondo, the first bump
+  under the rule): `loadPcd` accepts `#cpl20.0.2` too (`v002`) and loads its `CONST`/`STORE_INIT`
+  with `profondo=false` (the shallow const of 0.0.2), so `run()` sees no versions; `verify` accepts
+  both. `--jit` expects the current header, so it recompiles a 0.0.2 that has its `.cpl`. A future
+  bump adds its version to that check and translates what changed.
 - File format: one p-code per line, first char = `pcode + 31`, rest of line = operand (int or
   string). Note `P_PLUS` (1) encodes as a leading space.
 - Last line must be `PCODEEND 0`, otherwise `loadPcd` prints `<file> has errors!` and runs nothing.
@@ -308,6 +313,24 @@ rifiutata. I rami di rifiuto stanno in fondo a `test/type_check.cpl` dentro `try
 `runtest` passa `--typecheck` ai test completi (modalita' rigorosa); i casi manuali rimasti in
 `test/type_check_err.cpl` richiedono `-c` nella riga.
 
+**An unassigned `result`** (change risultato-assegnato): with `-c`, a func reaching `ENDFUNC` with
+`result` still `nil` is checked as `result := nil` (`funcVars::controllaFineFunc`, a virtual of `obj`
+in `cplobject.h`, `noinline`/`cold`, called from the `p_endfunc` jump of `run()` and from
+`pcodeEndFunc::exec` only `if (tipocheckOpzione)`): with a result type that rejects nil it is `result:
+value nil is not compatible with type int!` on the line of the `end` (methods, generic instantiations
+and implementations of abstracts too); an exit by exception is not checked. No p-code change: it is a
+type check like the others (decided by the project owner, 2026-12-19), so an old `.pcd` run with `-c`
+gets it too. Callgrind: `fib(22)` 54.858.512 -> 55.031.674 `Ir` without `-c` (~3 per call: the flag
+test), 65.119.061 -> 66.553.078 with `-c` (~25 per call: the virtual call); method loop 490.506.453 ->
+490.866.466. `verify`: `risultatoAllaFine()` gives the obligation `type of result` (result not nil) at
+the end of a func unit whose result is a modelled `T!` (not a type parameter's `T!`, nor an abstract);
+a resolved call, and a call of a value of an abstract's type, gives a non-nil result when the declared
+type excludes nil (also `T!` of a type parameter, by axiom; a `T!` parameter of a type parameter is
+non-nil at entry). Fixtures: end of `test/type_check.cpl`, `test/verifica/risultato_assegnato.cpl`
+(`risultato_non_nil.cpl` now refutes `unRamo`; both run in `controesempi.cpl`). Spec:
+`openspec/specs/type-checking` (plus a requirement in `contract-verifier`); the change is archived as
+`2026-12-19-risultato-assegnato`.
+
 **Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
 **stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),
 then exit **1** (also with `--bench`); stdout keeps only what the program printed. Throw sites
@@ -433,7 +456,7 @@ Debug switches in `interpreter.cpp`:
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
   created — impossible from source (a class body can't see its own name). This is what makes
   the `LOADX`/`STOREX` inline cache below hit across instances.
-- **Special methods `Init`, `Slice`, `Storeslice`** (change metodi-speciali): `C(args)` creates
+- **Special methods `Init`, `Slice`, `Storeslice`, `Eq`** (change metodi-speciali; `Eq`: change uguaglianza-istanze): `C(args)` creates
   the instance and calls `Init` with the arguments (also by name, through
   `classObj::callPerNome`), and its value is the instance; `c[i]` on an instance calls
   `c.Slice(i)`, `c[i] := v` calls `c.Storeslice(i, v)`. At `ENDCLASS`, after
@@ -467,7 +490,8 @@ Debug switches in `interpreter.cpp`:
   stops with `eq not implemented`. Not done: reflected `1 = p`, instances as dict keys, `<` between
   instances. Fixtures: `test/metodi_speciali.cpl`, `test/leggi.cpl` (law `separa`),
   `test/verifica/uguaglianza_istanze.cpl`. Spec: `class-special-methods`, `comparison-operators`,
-  `contract-verifier`.
+  `contract-verifier`; the change is archived as `2026-12-19-uguaglianza-istanze`. Decided by the
+  project owner (2026-12-19): the name `Eq`, identity without it, `Eq` not necessarily pure.
 - **Accessors `get_X`/`set_X`** (change accessori): on an instance, `o.X`/`this.X` with no member
   `X` calls `get_X()`, `o.X := v` calls `set_X(v)` (the expression's value stays `v`). At
   `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
@@ -789,12 +813,12 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 149 of the 157 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 151 of the 159 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
-the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the grammar
-still emits for unfinished constructs (`invariant`), so those fail at runtime too. Generic
+the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
+case that should not happen (`genericoFunzione` outside module and class). Generic
 **classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
 constraint grammar is change vincoli-generici, fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_` labels of
 `makePCode()` when this list changes.
@@ -958,7 +982,7 @@ error. `verify`: the method is a unit with `U` unknown
 (`valutaTipi` takes `LOAD_PARTIPO` and `GENERIC_INST` as unknown types), calls to instantiations are
 opaque. Callgrind: `fib(22)` 54.905.485 -> 54.907.040 `Ir`, the method loop 335.699.960 ->
 335.901.538 (~1 `Ir` per field read in `loadDirect`, its new `default` branch). Not done: generic
-`Init`/accessors, `invariant`. Fixtures: `test/metodi_generici.cpl`,
+`Init`/accessors. Fixtures: `test/metodi_generici.cpl`,
 `test/metodi_generici_err.cpl`, `test/verifica/metodi_generici.cpl`.
 
 **Inference of type arguments** (change inferenza-generici), at runtime only (the compiler knows no
@@ -1124,8 +1148,22 @@ compiler emits `VAR_STORE k` (or `BLOCK_VAR_STORE k.<n>`) followed by `CONST k` 
 as operand, not in `pcodejump[]`), which marks the position in the context's **layout**
 (the bit `FLAG_COSTANTE` of `layout::flag`, `mutable`: in a function frame the shared layout gets
 the same bit at every call; `contextObj::costanteSlot`/`marcaCostante`; the same vector holds
-`FLAG_LOCALE`, see "Local names"). The const is **shallow**: `a[0] := 9` and
-`a.Append(1)` on a constant array work. **Invariant: no write by position (`STORE_LOCAL`,
+`FLAG_LOCALE`, see "Local names"). **The const is deep** (change const-profondo, p-code 0.0.3): a
+deep `CONST` (and `STORE_INIT`) also calls `congela()` on the value (virtual of `obj`, `cplobject.h`,
+no-op by default): `arrayObj`/`dictObj`/`tupleObj` set their `congelato` bit (before recursing: cycles
+stop) and freeze their elements; `instanceObj::congela` switches the instance to a private copy of the
+class layout with `FLAG_COSTANTE` on every position (`contextObj::rendiTuttoCostante`), so every write
+takes the existing cold flag branch (`storeDirect`, `flagStoreX`: `erroreCostanteIn` says `x: the
+instance is constant and cannot be modified`), then freezes the materialized slots. Mutators test the
+bit: `storeslice` of array/dict/tuple (`array: the value is constant and cannot be modified`), the
+built-ins `Append`/`Insert`/`Remove`/`Clear` (`Append: the value ...`), `erroreCongelato` (cold);
+`append()` itself is unchecked (`COMPR_APPEND`, `Keys`, variadics write fresh containers). A frozen open
+container is never marked (`marcaContenitore` returns it as is). A 0.0.2 `.pcd` keeps the shallow
+const (`profondo=false`, see the header paragraph). Callgrind: `fib(22)`/method loop/`o.x :=` loop
+start-up only (+1.4k/+1.8k/+1.6k `Ir`), a loop of `a[1] :=` + `Append` +2 `Ir` per write. Kept
+p-code: `test/pcd_vecchi/const_0_0_2.pcd`. Spec: `openspec/specs/constant-variables` (plus a requirement each in
+`pcode-format` and `pure-functions`); the change is archived as `2026-12-19-const-profondo`. Not done: `Freeze()`/`Copy()` built-ins, `const`
+parameters, `verify` modelling the freeze. **Invariant: no write by position (`STORE_LOCAL`,
 `STORE_MODULE`, `STORE_REF_LOCAL`, the `STORE_LOCAL` fast path in `run()`) ever reaches a
 constant**, so `storeSlot` checks nothing. The compiler guarantees it: the scope records constant
 names (`scope::cost`) and every assignment that would compile by position is an error, `'k' is a
@@ -1389,12 +1427,72 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 (`corpo_eol` records it: after `IMPLEMENTS`/`LOCAL`, before the `pre`s); then `LOAD_LOCAL old.x
 <pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
 (hidden names are declared before body vars, the saves come before them in the text). Functions
-without contracts emit the same p-code as before. Not done: class/loop `invariant` (still
-`COMMENT`), contracts of interfaces and their inheritance, `--contracts` levels (laws of abstract
+without contracts emit the same p-code as before. Not done: contracts of interfaces and their inheritance, `--contracts` levels (laws of abstract
 funcs are tests, see "Laws and tests"). The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
 B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
 `test/post_coda_err.cpl`, `test/verifica/post_coda.cpl`.
+
+**Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
+`invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit
+`COMMENT`). **Loop invariants** go at the head of the body of `while`/`for`/`for each`/`repeat`:
+`testaCorpo` (token level) sets `parserState::testaCiclo` at the `EOL` of a statement starting with
+`while`/`for`/`repeat` and clears it at the first statement token that is not `invariant` (blank and
+comment lines don't count), and records the position of each `invariant` (`invRiga`...) with
+`invCiclo`. The loop actions keep a stack of open loops (`cicloApri`/`cicloChiudi`, `struct
+cicloInv`: `dest` = buffer position right after the `LABEL` of the test, from `while_tok`, `for_head`
+and `foreach_head` through `foreachloop::testaPos` set by `foreachTesta`; `-1` for `repeat`).
+`invariantApri` (`contrattoApri`: calls get `P`) records the start, the `LINE` of the invariant's line
+included (`emit_ultimaLinea`); `invariantChiudi` emits `INVARIANT 1|2` (158, `pcodeAssert` with code
+`P_INVARIANT`, not in `pcodejump[]`) and `LINE <loop line>` (`rigaPrima(dest)`), then `emit_rotate`
+moves the piece to `fine` (after the earlier invariants), so it runs every time the test does: before
+`while`'s condition, before `FOR_TEST`, before `FOREACH_NEXT` (in a `for each` the first time the
+variable has no element yet: `nil` if declared in the head). For `repeat` the pieces stay in the body
+and `until_tok ::= UNTIL` (`ripetiInvarianti`) moves them right before the condition, with the `LINE`
+of the `until` line after them. Not at a loop head and not in a class: `'invariant' must be at the
+start of a loop body or in a class body` (counted, p-code dropped with `emit_tronca`). Runtime
+messages: `invariant failed`, `invariant: <msg>`, `invariant: the condition is not a bool: <v>`.
+**Class invariants** (outside methods): compiled like the condition of a class `with`
+(`invFunzApri`/`invFunzChiudi`: function scope over the class, `chiamatePure`, `inizializzatore`):
+the hidden func `ANY_TYPE FUNC invariant.<k> ENDPARM <cond> STORE_RESULT POP ENDFUNC` (and
+`invariant.<k>.m` for the message, opened by `invariantDuePunti`), then `CLASS_INVARIANT "<k> <line>
+<1|2>"` (159; `scope::invConta`). Inside a class `with`: `an invariant cannot be inside a with`
+(counted). Runtime: `pcodeClassInvariant` appends to `classObj::invariantiPropri`; at `ENDCLASS`
+`cercaInvarianti` (before `expandBaseClasses`) takes the own hidden funcs, `calcolaInvarianti` (after
+`calcolaInizializzatori`) builds `invarianti` (each base's list without repeats, then the own ones) and,
+when not empty, marks every non-constant position of the class layout with `FLAG_INVARIANTE` (8).
+`invariantiValgono(ist, in, chi)` (`noinline`) calls each hidden func as a `methFuncObj` on the stack
+(like `statoVale`): `<chi>: the invariant of line <n> of <m>.<C> is false` or `<chi>: invariant:
+<msg>`. Checks: after construction (`costruisci`, after `Init`, which is bound as a plain
+`methObj`/`methFuncObj` so it does not check on its own exit; the no-`Init` path of
+`classObj::call`), `chi` = the class's short name; on the exit of a method called **from outside** the
+instance: every bound method is created by `nuovoMetodoLegato` (materialization in
+`instanceObj::loadDirect`, `legaMetodo`, `metodoDelleBasi`, `templateLegato::lega`), which gives
+`methObjInv`/`methFuncObjInv` when the instance's class has invariants; their `call`/`callPerNome`
+check after a normal return when `in.context->istanzaThis()!=inst` at the call (`chi` = the method);
+after an external write of an attribute (`storeDirect` and the `STOREX` hit test the flag byte they
+already read; `instanceObj::dopoScritturaInvariante`, `noinline`/`cold`, checks when
+`interpCorrente->context->istanzaThis()!=this`, `chi` = the attribute). Errors are on the line of the
+call/construction/write (the hidden func's own run has returned). Classes without invariants emit the
+same p-code and get plain `methObj`s. Callgrind: `fib(22)` 55.032.821 -> 55.033.996, method loop
+(`c.inc()`, `c.get()`) 490.867.813 -> 491.872.197 (~+1 `Ir` per call/field access: one more flag test
+and the `invarianti.empty()` test at materialization), `o.x :=` loop 811.765.672 -> 810.771.735.
+`verify`: `CLASS_INVARIANT` no-op (the hidden funcs are units like `with.<k>`); `INVARIANT` is an
+`assert`-like row; at a loop head (`LABEL` in `teste`) `Esec::invarianti(label)` recognizes the pieces
+right after the `LABEL` (`LINE`s, an expression found with `inizioEspressione`, `INVARIANT`, `LINE`;
+anything else, e.g. a quantifier, stops the search) and `eseguiInvarianti` runs them through a
+recursive `esegui` with `modoInv` 1 (obligation `invariant`) on the entry state, then after the havoc
+with `modoInv` 2 (hypothesis only: `obbligo` records nothing, every real evaluation is an entry or
+end-of-turn state), and a backward `GOTO` runs them with `modoInv` 1 before closing the path; the
+`repeat` pieces and the unrecognized ones are an obligation plus hypothesis where they are. No p-code
+version bump (new pcodes only); all fixtures without `invariant` compile to the same `.pcd` (except
+`test/test_stm1.cpl`, whose class `invariant` was a `COMMENT`). Not done: `verify` using class
+invariants, writes through `@x` or shared containers, `old` in an invariant, invariants of `begin`.
+Fixtures: `test/invarianti.cpl`, `test/invarianti_err.cpl`, `test/verifica/invarianti.cpl` (its refuted
+`ingresso` runs in `controesempi.cpl`). Manuals: `docs/contratti in cpl2.md` 4.1, `docs/classi in
+cpl2.md` 10, `docs/verify in cpl2.md` 5.3. Spec: `openspec/specs/loop-invariants`,
+`class-invariants` (plus a requirement in `contract-verifier`); the change is archived as
+`2026-12-19-invarianti`.
 
 **`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
 wherever one is (module, bodies, nested), with `pre`/`post` at its head (`post` also at its end) and its own `old`. `begin`
@@ -1450,7 +1548,16 @@ pay nothing: same `Ir` on `fib(22)` and the method loop) whose values are the ab
 procObjs that reach it through `implementa` (`implementaAstratta`, recursive), plus `nil` as a leaf
 type: `t1 f` as a parameter rejects, under `-c`, a func with the right signature but no `<t1>`; `is`,
 `switch type` always. Method values (`methObj`) don't copy `implementa`, so they are never in it;
-`verify` treats the type as unknown. An old `.pcd` keeps `IMPLEMENTS` in the body
+`verify` (2026-12-19, after a report on `pf.cpl`) knows it for the abstracts of the module: `dividiInUnita`
+collects `astratteModulo` (FUNC/PROC ending in `ABSTRACT`) and `implementaModulo` (from each module-level
+`IMPLEMENTS_FUNC "n name"`, the `n` loads before it; a type that is not a simple load makes it unknown);
+`valutaTipi` turns a load of an abstract into `T_CLS` with `cls` `"@a"`, a module func value carries
+`Val::di` `"&f"` (exact), and `derivaDa` answers `&f`/`@b` <= `@a` through `implementaAstratta` (an
+instance or a genre is never in it), so `type of f` is proved/refuted like a class; calling a value whose
+`di` is `"@a"` gives a value of `a`'s result type **or nil** (an implementation may not assign `result`,
+and `-c` does not check an unassigned result), with the effects of a call; `=` with a func on the left
+keeps its `operand` obligation. Test: `test/verifica/astratte_tipo.cpl` (its refuted case runs in
+`controesempi.cpl`). An old `.pcd` keeps `IMPLEMENTS` in the body
 and fails at the call as before. **`test`**: `test <f> for each [samples]`, `test <f>(args)`, `test
 <f>(args) = value` (`cmd` only) compile to `TEST "<L|C|E> Lfine"` (155, inserted at the start by
 `testChiudi` with `emit_inserisci`), each piece (the dotted name, every sample, argument, expected
@@ -1476,7 +1583,11 @@ laws of generic subjects and of methods, inherited laws. Fixtures: `test/leggi.c
 `test/leggi_falliti.cpl` (compile-only, expected stderr in a comment), `test/leggi_err.cpl`,
 `test/verifica/leggi.cpl`. Manual: `docs/leggi in cpl2.md`. Spec: `openspec/specs/function-laws`,
 `function-conformance`, `law-tests` (plus a requirement each in `interpreter-cli`, `test-suite`,
-`contract-verifier`).
+`contract-verifier`); the change is archived as `2026-12-19-leggi-e-test`. The nominal type of an
+abstract was added after a report on `pf.cpl` (a func with the right signature but no `<t1>` was
+accepted as a `t1` parameter); extending it to non-abstract funcs was discussed and **rejected** by the
+project owner (2026-12-19): a func with a body is not a type, `<g>` on it stays `... is not an abstract
+func or proc`.
 
 **Contract arrow** (change freccia-contratti): `A >> B` at the end of the signature line of a
 func/proc/method (after parameters, `<I>`, `local`/`pure`, `observer`) or of a `begin` line (after the
@@ -1633,7 +1744,8 @@ evaluated only in `valutaDefault` (noinline) and `STORE_REF_LOCAL` has one `stor
 `pcodeNe` answer by pointer comparison without calling `eq`/`ne`, so `x = nil`/`x <> nil` work for
 every value (int, str, date, array, instance, function...); a nil on the left is `nilObj::eq`. The
 default `obj::ne` is `not eq` (it was `ne not implemented`), used by values without their own `<>`
-(nil, and those whose `eq` fails anyway: `[1] <> [1]` is `eq not implemented`). Two non-nil values
+(nil, and those whose `eq` fails anyway: `[1] <> [1]` is `eq not implemented`; instances have their
+own `eq` since change uguaglianza-istanze, see `Eq` under "Special methods" in "Wiring"). Two non-nil values
 of incompatible kinds are still an error (`1 = "1"`, `"a" <> 1`). The int messages name the operator
 (`int op <> / <= / >= / > with a non int`; they all said `<`). Cost: +6 `Ir` per `=` (measured on a
 loop doing `i = 7`), `fib(22)` unchanged. **nil in the other operators**: `nilObj` defines `+ - * /
@@ -2240,7 +2352,7 @@ obligation `refuted` or `not proved` (with `--all` also `proved`), then `  count
 b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
 <r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
 
-Obligations: `assert`, `post` (in the function's own unit), `pre of f` (at each resolved call),
+Obligations: `assert`, `invariant` (loop invariants: at loop entry and at the end of each turn, see "Invariants"), `post` (in the function's own unit), `pre of f` (at each resolved call),
 `overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
 `operand` (an operand that makes the operation a runtime error: nil or a bool in arithmetic and `<
 <= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
@@ -2376,7 +2488,10 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   effects of a call and an approximate path. Test: `test/verifica/switch_type.cpl`.
 - **`=`/`<>` follow the interpreter**: with a nil operand they are always defined (no
   obligation); an int or bool on the left with a non-nil value of another kind is an `operand`
-  error; an int against a float, or an opaque left operand, gives an unknown result.
+  error; an int against a float, or an opaque left operand, gives an unknown result. An opaque left
+  operand not of a base genre may be an instance whose `Eq` runs code: `effetti()` as for a call; a
+  left operand of a module class makes `operand` hold (change uguaglianza-istanze; test
+  `test/verifica/uguaglianza_istanze.cpl`).
 - **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
   unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
   input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation
@@ -2405,9 +2520,11 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `chiamate.cpl` got `preDaIngresso(int! n)` at its end (`chiamate:67: pre of dividi refuted`,
 `counterexample: n = 0`), run by `controesempi.cpl` as `prova(chiamate.preDaIngresso, 0)`; the two
 `pre of` refutations already in the fixtures have no inputs, so no other `.ver` changed.
-`verify_test.sh`: 34 passed, 0 failed. Another solver or version may print
+`verify_test.sh`: 39 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
+`astratte_tipo.cpl`, `risultato_assegnato.cpl` and `invarianti.cpl`, 2026-12-19).
+Another solver or version may print
 others again: regenerate after checking.
-Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
+Not done: class `invariant`s, `with` predicates, strings and containers, calls across modules,
 named/spread arguments, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`
@@ -2488,7 +2605,8 @@ make && ./runtest              # run every test in test/  (the default directory
   with `<x>.out`; a `.pcd` without `.out` fails. These run after the full tests and are reported as
   `pcd_vecchi/<x>`. The `<x>.cpl` beside is documentation only: never compile it into that `.pcd`
   again — the point is that it was written by an earlier compiler. The first one is
-  `test/pcd_vecchi/generici_0_0_2.pcd` (generics, written before change parametri-valore).
+  `test/pcd_vecchi/generici_0_0_2.pcd` (generics, written before change parametri-valore); then
+  `const_0_0_2.pcd` (the shallow const of 0.0.2, written before change const-profondo).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.

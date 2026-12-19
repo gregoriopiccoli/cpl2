@@ -36,6 +36,10 @@ public:
   }
   //
   virtual void store_result(obj* value) {throw domain_error("store result not implemented");}
+  virtual void controllaFineFunc() {}
+  // const profondo (change const-profondo): congela il valore e cio' che contiene, per sempre.
+  // Niente per i valori senza contenuto modificabile (numeri, stringhe, funzioni, classi, moduli...)
+  virtual void congela() {}  // ENDFUNC con -c: un result mai assegnato (change risultato-assegnato), il frame di una func
   virtual obj* leggiRisultato() {throw domain_error("result: not inside a func");}  // result letto: lo ridefinisce il frame di una func
   //
   virtual obj* plus(const obj*) const {throw domain_error("plus not implemented");}

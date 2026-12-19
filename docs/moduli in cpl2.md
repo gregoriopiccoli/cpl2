@@ -120,6 +120,30 @@ Attraverso il simbolo si raggiungono tutti i nomi del modulo:
 - **Nomi inesistenti.** Un nome che il modulo non ha è un errore: `forme.nonce` → `nonce name not
   found`.
 
+**Una costante è profonda.** `const` (anche `var ... const`) non solo impedisce di riassegnare il nome:
+**congela il valore**, con tutto ciò che contiene (elementi di array e tuple, valori dei dict,
+attributi delle istanze). Il congelamento è del valore, quindi vale da qualunque nome lo si raggiunga:
+
+```
+const array[int] primi := [2, 3, 5]
+? primi[1], " ", primi.Len
+var any alias := primi
+alias.Append(7)
+```
+
+stampa `3 3` e si ferma con `m:4: Append: the value is constant and cannot be modified`. Gli errori
+sono `array: the value is constant and cannot be modified` (`a[i] :=`, e `dict:`, `tuple:`), lo stesso
+messaggio con il nome del metodo per `Append`, `Insert`, `Remove`, `Clear`, e `x: the instance is
+constant and cannot be modified` per un attributo di un'istanza costante (anche scritto da un suo
+metodo). Congelare è per sempre: `const any c := b` congela anche il valore di `b`. Per avere una copia
+modificabile la si costruisce, per esempio `[e for each int e in primi]`. Numeri, stringhe, date,
+funzioni, classi, moduli e `File` non hanno niente da congelare. Un array o un dict congelato **non si
+marca** più: passato a un parametro `array[float]` resta com'è, e con `-c` un `[1, 2]` aperto vi viene
+rifiutato (gli interi non si promuovono).
+
+Un `.pcd` compilato prima di questa regola (p-code `0.0.2`) gira con il `const` superficiale di allora;
+ricompilato (anche da `--jit`) ha il `const` profondo.
+
 Non esiste `import *`. Un nome si nasconde a chi importa con `local` (sezione 2.5).
 
 ### 2.3 Le funzioni restano del loro modulo
@@ -373,3 +397,5 @@ nella cartella corrente).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il
   nome di una variabile di un pezzo precedente la nasconde senza errore.
+- Costanti: un modo di congelare un valore senza dichiarare una costante (un `Freeze()`), una copia
+  profonda (`Copy()`), i parametri `const`; `verify` non modella il congelamento.
