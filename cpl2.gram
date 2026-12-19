@@ -551,6 +551,8 @@ aexpr ::= assegna_id(N) expr.                     {emitStoreNome(sState,N);dispo
 aexpr ::= RESULT ASSIGN expr.                      {emit(P_STORE_RESULT);}
 aexpr ::= assegna_x(N) expr.                      {emit_s(P_STOREX,N);dispose(&N);}
 aexpr ::= ref LSQ expr RSQ ASSIGN expr.            {emit(P_STORESLICE);}
+// piu' indici (change indici-multipli): a[i, j] := v, la catena o Multistoreslice
+aexpr ::= ref LSQ indice COMMA indice_list(N) RSQ ASSIGN expr.  {emit_i(P_MULTISTORESLICE,N+1);}
 // le teste delle assegnazioni: ridotte prima del valore, quando la posizione del nome e' ancora nota
 // (una costante non si assegna, vedi variabili-const)
 %type assegna_id {char*}
@@ -678,10 +680,17 @@ ref ::= DATE_CONST(c) DOT DICTNOMI.               {emitDateConst(sState,c);emit(
 ref ::= ref DOT DICTNOMI.                         {emit(P_NOMI);}
 ref ::= ref LSQ expr RSQ.                         {emit(P_SLICE);}   // anche mia[punto]: l'indice di un template istanzia
 // istanziazione di una classe generica in un'espressione (change classi-generiche): un tipo che
-// comincia con una parola riservata, o piu' argomenti; il primo argomento puo' essere un'espressione
+// comincia con una parola riservata
 ref ::= ref LSQ kwt RSQ.                          {emit_i(P_GENERIC_INST,1);}
-ref ::= ref LSQ kwt COMMA targ_list(N) RSQ.       {emit_i(P_GENERIC_INST,N+1);}
-ref ::= ref LSQ expr COMMA targ_list(N) RSQ.      {emit_i(P_GENERIC_INST,N+1);}
+// piu' argomenti (change indici-multipli): espressioni o tipi che cominciano con una parola
+// riservata; MULTISLICE decide a runtime: un template si istanzia (come GENERIC_INST), ogni altro
+// valore si indicizza con piu' indici (la catena, o Multislice di un'istanza)
+ref ::= ref LSQ indice COMMA indice_list(N) RSQ.  {emit_i(P_MULTISLICE,N+1);}
+%type indice_list {int}
+indice_list(N) ::= indice.                        {N = 1;}
+indice_list(N) ::= indice_list(P) COMMA indice.   {N = P+1;}
+indice ::= expr.
+indice ::= kwt.
 kwt ::= INT.                                      {emit(P_INT_TYPE);}
 kwt ::= STR.                                      {emit(P_STR_TYPE);}
 kwt ::= BOOL.                                     {emit(P_BOOL_TYPE);}

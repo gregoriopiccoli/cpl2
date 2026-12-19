@@ -117,7 +117,27 @@ end
 
 - **Indicizzazione:**
   - `c[i]` su un'istanza chiama `c.Slice(i)`, che deve essere una `func` con un solo parametro;
-  - `c[i] := v` chiama `c.Storeslice(i, v)`, che deve essere una `proc` con due parametri.
+  - `c[i] := v` chiama `c.Storeslice(i, v)`, che deve essere una `proc` con due parametri;
+  - con più indici, `c[i, j]` chiama `c.Multislice(i, j)`, che deve essere una `func`, e `c[i, j] :=
+    v` chiama `c.Multistoreslice(v, i, j)`, una `proc` con almeno due parametri: il **valore per
+    primo**, così gli indici possono essere variadici. Numero e tipi degli indici seguono le regole
+    delle chiamate (`too many parameters calling Multislice`). Senza il metodo: `class m.C: Multislice
+    not defined` (`Multistoreslice not defined`).
+
+```
+class Matrice
+  var array[float] v := [0.0, 0.0, 0.0, 0.0]
+  func float Multislice(int i, int j)
+    result := v[i * 2 + j]
+  end
+  proc Multistoreslice(float x, int i, int j)
+    v[i * 2 + j] := x
+  end
+end
+var Matrice m := Matrice()
+m[1, 0] := 2
+? m[1, 0], " ", m.v                   -- 2.0 [0.0,0.0,2.0,0.0]
+```
 - **Uguaglianza:** `a = b` con `a` istanza chiama `a.Eq(b)`, e `a <> b` vale `not a.Eq(b)`.
   - `Eq` deve essere una `func` con un solo parametro (`class m.C: Eq must be a func with one
     parameter`), non generica; si eredita e si ridefinisce come gli altri metodi. Non deve essere
@@ -145,6 +165,45 @@ var Senza s1 := Senza()
 var Senza s2 := Senza()
 ? a = b, " ", a <> b                -- true false
 ? s1 = s1, " ", s1 = s2, " ", s1 = 1  -- true false false
+```
+
+- **Copia:** `o.Clone()` dà una **copia profonda** dell'istanza, indipendente dall'originale.
+  - **Senza `Clone`** nella classe è la copia di default: una nuova istanza della stessa classe con gli
+    attributi copiati in profondità (gli array, i dict, le tuple e le istanze che contengono sono
+    copiati a loro volta, gli altri valori condivisi). **Non** si eseguono `Init` né gli
+    inizializzatori; gli invarianti della classe si controllano sulla copia (`Clone: the invariant of
+    line 3 of m.C is false`). Dentro un metodo si scrive `this.Clone()`: il nome nudo `Clone()` non
+    vede la copia di default.
+  - Una classe può definire il **metodo speciale `Clone`**, una `func` senza parametri e non generica
+    (`class m.C: Clone must be a func with no parameters`): `o.Clone()` lo chiama, e così fa la copia
+    profonda di un array, dict o tupla che contiene `o`. Lì il risultato deve essere un'istanza della
+    classe di `o` o di una derivata, altrimenti `Clone: the result is not an instance of m.C` (un
+    `Clone` ereditato che costruisce la base non va bene per la derivata: va ridefinito).
+  - Un valore raggiunto più volte dall'originale si copia una volta, e un'istanza che punta a se
+    stessa dà una copia che punta alla copia. La copia di una costante non è congelata.
+
+```
+class Conto
+  var int saldo := 0
+  var array[int] movimenti := []
+  proc Init()
+    ? "nuovo conto"
+  end
+end
+class Biglietto
+  var int numero := 0
+  func Biglietto Clone()
+    result := Biglietto()
+    result.numero := numero + 1
+  end
+end
+var Conto a := Conto()            -- nuovo conto
+a.movimenti.Append(10)
+var Conto b := a.Clone()          -- Init non si esegue
+b.movimenti.Append(20)
+? a.movimenti, " ", b.movimenti   -- [10] [10,20]
+var Biglietto t := Biglietto()
+? t.Clone().numero, " ", [t].Clone()[0].numero  -- 1 1
 ```
 
 - **Accessori:** `o.X` su un'istanza **senza** membro `X` chiama `get_X()`, e `o.X := v` chiama
@@ -663,8 +722,8 @@ var scatola s := scatola()
   versione ridefinita in una classe derivata.
 - **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
   argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori `get_x`/`set_x` non
-  possono essere generici (`class m.C: Init cannot be generic`).
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`
+  e gli accessori `get_x`/`set_x` non possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
 
@@ -915,5 +974,12 @@ m:24: preleva: invariant: saldo negativo
 - **Stati:** gli obblighi di `verify` (`state of f`), le transizioni dichiarate, il restringimento
   dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori non possono essere
-  generici.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori non
+  possono essere generici.
+- **Più indici:** niente intervalli (`a[1:3]`), indici negativi o riferimenti a un elemento (`@a[i,
+  j]`); un'unione o un `T!` scritti dopo la virgola in un'espressione (`f[int, int|str]`) si passano da
+  un alias `type`.
+- **Copia:** solo profonda (niente copia superficiale); un `Clone` scritto nella classe non vede le
+  copie già fatte dalla clonazione che lo chiama, quindi un valore che condivide con il resto non resta
+  condiviso; `o.Clone()` scritto direttamente non controlla la classe del risultato (lo fa solo la copia
+  profonda di un contenitore); `verify` tratta `Clone` come una chiamata qualunque.

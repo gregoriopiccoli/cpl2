@@ -9,9 +9,9 @@ true
 [a1,a2,a3] []
 [rosso,verde]
 [At,Left,Lower,RAt,Right,Substr,Trim,Upper,get_Len]
-[Append,Insert,Remove,get_Len]
-[Clear,Get,Has,Keys,Remove,Values,get_Len]
-[ToArray,get_Len]
+[Append,Clone,Insert,Remove,get_Len]
+[Clear,Clone,Get,Has,Keys,Remove,Values,get_Len]
+[Clone,ToArray,get_Len]
 [AddDays,AddMonths,AddYears,Day,DayOfWeek,DayOfYear,DaysInMonth,DaysTo,EndOfMonth,Format,IsLeapYear,Month,StartOfMonth,WithTime,Year]
 24 11
 [] [] [] [] []

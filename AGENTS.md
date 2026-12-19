@@ -461,7 +461,7 @@ Debug switches in `interpreter.cpp`:
   check the vector bounds (`estendiAlLayout`) in case a class layout grew after an instance was
   created — impossible from source (a class body can't see its own name). This is what makes
   the `LOADX`/`STOREX` inline cache below hit across instances.
-- **Special methods `Init`, `Slice`, `Storeslice`, `Eq`** (change metodi-speciali; `Eq`: change uguaglianza-istanze): `C(args)` creates
+- **Special methods `Init`, `Slice`, `Storeslice`, `Eq`** (change metodi-speciali; `Eq`: change uguaglianza-istanze; `Clone`: see "`Clone`" below): `C(args)` creates
   the instance and calls `Init` with the arguments (also by name, through
   `classObj::callPerNome`), and its value is the instance; `c[i]` on an instance calls
   `c.Slice(i)`, `c[i] := v` calls `c.Storeslice(i, v)`. At `ENDCLASS`, after
@@ -477,8 +477,8 @@ Debug switches in `interpreter.cpp`:
   `class <m>.C: Slice not defined` / `Storeslice not defined`. `obj::slice`/`storeslice` get no
   interpreter, so `instanceObj` uses `interpCorrente` and pushes method and arguments on its
   stack; this needs `pcodeSlice`/`pcodeStoreSlice` to keep container and arguments **on** the
-  stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes
-  (`Multislice`) are not done: a tuple works as index (`m[|i,j|]`). Fixtures:
+  stack during the call (`pcodeSlice` used to pop the index first). Multiple indexes: see
+  "Multiple indexes" below (a tuple still works as one index, `m[|i,j|]`). Fixtures:
   `test/metodi_speciali.cpl`, `test/metodi_speciali_err.cpl`.
   **`Eq`** (change uguaglianza-istanze): `a = b` with an instance on the left calls `a.Eq(b)`
   (`instanceObj::eq`, like `instanceObj::slice`), `a <> b` is `not` that (`obj::ne`'s default);
@@ -497,6 +497,56 @@ Debug switches in `interpreter.cpp`:
   `test/verifica/uguaglianza_istanze.cpl`. Spec: `class-special-methods`, `comparison-operators`,
   `contract-verifier`; the change is archived as `2026-12-19-uguaglianza-istanze`. Decided by the
   project owner (2026-12-19): the name `Eq`, identity without it, `Eq` not necessarily pure.
+- **`Clone`** (change clonazione): `a.Clone()`, `d.Clone()`, `t.Clone()` (built-in methods of
+  `array`/`dict`/`tuple`, pure) and `o.Clone()` give a **deep copy**. `copiaProfonda` (after
+  `instanceObj::storeslice`) keeps `fatte` (original -> copy: a value reached twice is copied once, a
+  cycle closes on the copy) and `bloccate` (`lockgc_ptr` of every copy until the end, also on an error:
+  a copy is not reachable until it is inside its container; the GC is not paused, a written `Clone` may
+  allocate a lot). Containers keep `marchio`, are never frozen (a copy of a `const` is modifiable) and
+  are filled without `elemento()` (same mark); an array is walked by index and a dict's entries are
+  copied first, because a written `Clone` may change the original. Anything that is not a container or
+  an instance is shared. An instance: with the special method `Clone` (`classObj::posClone`,
+  `checkMetodiSpeciali`: `Clone must be a func with no parameters`, `Clone cannot be generic`; a
+  wrongly shaped member also fails in an old `.pcd`, accepted by the project owner) the deep copy calls
+  it like `instanceObj::eq` and requires an instance of the class or a derived one (`Clone: the result
+  is not an instance of m.C`); a direct `o.Clone()` is a plain method call. Without it,
+  `instanceObj::load` (after accessors, `cloneDiDefault`) returns a `metodoLegato` on the built-in
+  `instance.Clone` (`NATIVE_METHODS(instance)`, prints `<func any instance.Clone() -- built-in>`), whose
+  `copiaDiDefault` builds an instance on the class layout and copies the materialized slots whose class
+  slot is not a method/template/state, without `Init` or initializers, then
+  `invariantiValgono(copy, "Clone")`. A bare `Clone()` in a method does not reach the default (use
+  `this.Clone()`); `v.Dict` of an instance does not list it, of an array/dict/tuple it does. No p-code
+  change. Callgrind: `fib(22)`, method loop, `o.x :=` loop +~4.300 `Ir` (start-up only). `verify`:
+  opaque (`LOADX` + `CALL`). Fixtures: `test/clonazione.cpl`, `test/clonazione_err.cpl`. Manuals:
+  `docs/classi in cpl2.md` 1.5, `docs/tipi in cpl2.md` 5, `docs/moduli in cpl2.md`. Spec:
+  `openspec/specs/class-special-methods` (plus a requirement each in `array-methods`, `dict-methods`,
+  `tuple-methods`, `constant-variables`); the change is archived as `2026-12-19-clonazione`.
+- **Multiple indexes** (change indici-multipli): in an expression `r[e1, ..., en]` (n >= 2) and
+  `r[e1, ..., en] := v` (`ref ::= ref LSQ indice COMMA indice_list RSQ`, `aexpr ::= ... ASSIGN expr`,
+  `indice ::= expr | kwt`; zero lemon conflicts) emit `MULTISLICE n` / `MULTISTORESLICE n` (160/161,
+  not in `pcodejump[]`). They replaced the expression rules `ref LSQ kwt COMMA targ_list RSQ` and `ref
+  LSQ expr COMMA targ_list RSQ`, which emitted `GENERIC_INST n`: a name is a type or a variable, so the
+  value decides. `pcodeMultiSlice`: a `templateObj`/`templateLegato` (and a `classObj`/`procObj`, for
+  the old `is not generic` messages) goes to `istanziaInPila` (the body of `GENERIC_INST`, shared);
+  anything else `obj::multislice(idx)`. The indices are **copied** into a `vector` (the stack may grow
+  during a method call) and stay on the stack until the end. `obj::multislice`/`multistoreslice`
+  (`cplobject.h`, defined in `interpreter.cpp`) are the chain of `slice`/`storeslice` (intermediate
+  values held by a `lockgc_ptr`: a `Slice` may return a fresh object); `instanceObj` overrides them
+  with `Multislice(i...)`/`Multistoreslice(v, i...)` (the value first, so indices may be variadic),
+  called like `instanceObj::slice`; `classObj::posMultislice`/`posMultistoreslice` from
+  `checkMetodiSpeciali` (`Multislice must be a func`, `Multistoreslice must be a proc with at least two
+  parameters`, `cannot be generic`), else `class m.C: Multislice not defined`. Types are unchanged
+  (`btype`/`nomtipo` with `targ_list`, `GENERIC_INST`), so in an expression a computed value argument
+  works (`vector[int, n+1]()`), in a type it does not; `int|str`/`T!` after the comma in an expression
+  need an alias (they used to parse there as `targ`). No `PCODE_VERSIONE` bump: old `.pcd` keep
+  `GENERIC_INST` (`pcd_vecchi/generici_0_0_2.pcd`). `verify`: `MULTISLICE` shares the `GENERIC_INST`
+  case of `passo()` and `valutaTipi` (a module generic: resolved instantiations, value parameters),
+  otherwise opaque with `riceventeOggetto`; `MULTISTORESLICE` opaque like `STORESLICE`. Callgrind:
+  `fib(22)`, method loop, `o.x :=` loop, `a[i]` loop: start-up only (+3k..11k `Ir`). Fixtures:
+  `test/indici_multipli.cpl`, `test/indici_multipli_err.cpl`, `test/verifica/indici_multipli.cpl` (its
+  refuted `istanzia` runs in `controesempi.cpl`). Manuals: `docs/tipi in cpl2.md` 5, `docs/classi in
+  cpl2.md` 1.5, `docs/generici in cpl2.md` 3 and 8. Spec: `openspec/specs/indexed-access`, `class-special-methods`,
+  `generic-syntax`, `contract-verifier`; the change is archived as `2026-12-19-indici-multipli`.
 - **Accessors `get_X`/`set_X`** (change accessori): on an instance, `o.X`/`this.X` with no member
   `X` calls `get_X()`, `o.X := v` calls `set_X(v)` (the expression's value stays `v`). At
   `ENDCLASS`, after `checkMetodiSpeciali()`, `checkAccessori()` scans the class layout (inherited
@@ -818,7 +868,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 151 of the 159 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 153 of the 161 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -853,9 +903,9 @@ tests". Not done: checking that a class redefines its abstract methods. Fixtures
 pops the constraints, declares `mia` (constant) as a `templateObj` (traced: constraints and the
 cache) and skips the body up to its `ENDCLASS` (classes do not nest). An instantiation `mia[A, B]`
 — `GENERIC_INST n` (146; template under the `n` types) from `btype`/`nomtipo ::= dottedid LSQ
-targ_list RSQ` and from the expression rules `ref ::= ref LSQ kwt RSQ`, `ref LSQ kwt COMMA targ_list
-RSQ`, `ref LSQ expr COMMA targ_list RSQ` (`kwt` = a type starting with a reserved word; zero lemon
-conflicts), or `SLICE` on a template (`mia[punto]`, `templateObj::slice`) — goes through
+targ_list RSQ` and from the expression rule `ref ::= ref LSQ kwt RSQ` (`kwt` = a type starting with
+a reserved word), or `MULTISLICE n` on a template (the expression form with a comma, see "Multiple
+indexes"), or `SLICE` on a template (`mia[punto]`, `templateObj::slice`) — goes through
 `templateObj::istanzia`: checks count (`class m.mia takes 1 type arguments, got 2`), that each
 argument is a type (`class m.mia: 5 is not a type`) and the constraints, `sottotipo(argument,
 constraint)` for each one (`class m.lista: int does not satisfy the constraint m.ordinabile of T`;
@@ -972,7 +1022,7 @@ generic method instantiates the base's template with the same type arguments (`i
 metodoDaChiamare`, from the `contestoTipi` above the frame; elsewhere `inherited(x)` on a generic
 base method is the "is generic" error), `inherited.m[str](x)` and `A.m[str](x)` work as written. At
 `ENDCLASS`: an override generic on one side only is `class m.B: f is generic in m.A but not in m.B`
-(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice`/`Eq` and accessors cannot be generic
+(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice`/`Multislice`/`Multistoreslice`/`Eq`/`Clone` and accessors cannot be generic
 (`class m.C: Init cannot be generic`); the same template reached through two bases (diamond) is one
 method, two different ones must be redefined. **Constraints are checked** (change controlli-vincoli):
 at the declaration, `controllaVincoli` (`GENERIC_CLASS`/`GENERIC_FUNC`, before the name is
@@ -1167,7 +1217,7 @@ container is never marked (`marcaContenitore` returns it as is). A 0.0.2 `.pcd` 
 const (`profondo=false`, see the header paragraph). Callgrind: `fib(22)`/method loop/`o.x :=` loop
 start-up only (+1.4k/+1.8k/+1.6k `Ir`), a loop of `a[1] :=` + `Append` +2 `Ir` per write. Kept
 p-code: `test/pcd_vecchi/const_0_0_2.pcd`. Spec: `openspec/specs/constant-variables` (plus a requirement each in
-`pcode-format` and `pure-functions`); the change is archived as `2026-12-19-const-profondo`. Not done: `Freeze()`/`Copy()` built-ins, `const`
+`pcode-format` and `pure-functions`); the change is archived as `2026-12-19-const-profondo`. Not done: a `Freeze()` built-in (the copy is `Clone()`, change clonazione), `const`
 parameters, `verify` modelling the freeze. **Invariant: no write by position (`STORE_LOCAL`,
 `STORE_MODULE`, `STORE_REF_LOCAL`, the `STORE_LOCAL` fast path in `run()`) ever reaches a
 constant**, so `storeSlot` checks nothing. The compiler guarantees it: the scope records constant
@@ -2253,7 +2303,7 @@ expr RPAR DOT ID`): `"pippo".Left(3).Upper()`, `(a+b).Right(3)`; the literal alo
 The methods of `array` (`NATIVE_METHODS(array)`, receiver `arrayObj*` via `BI_SELF_array`) are
 `Len` (accessor), `Append(any value)` and `Insert(int! index, any value)` (procs: result `nil`; index
 `0..Len`) and `Remove(int! index)` (func `any`: returns the removed element; index
-`0..Len-1`); an index out of range is `<name>: index out of range`. A parameter `any` not
+`0..Len-1`), plus `Clone()` (deep copy, see "`Clone`" in "Wiring"); an index out of range is `<name>: index out of range`. A parameter `any` not
 passed is `nil`, so `a.Append()` appends `nil`. On a marked array `Append`/`Insert` adapt and, under
 `--typecheck`, check the element like `a[i] := x` (see "Type model"); an open array takes anything.
 Arrays are visited live by `for each`, so an `Append` in the body lengthens the
@@ -2270,11 +2320,11 @@ The methods of `dict` (`NATIVE_METHODS(dict)`, receiver `dictObj*`) are `Len` (a
 `Get(key, fallback)` (the value, or `fallback`/`nil` when the key is absent, no error),
 `Remove(key)` (returns the value; absent key: `Remove: <k>: key not found in dict`), `Keys()`
 (`array[str]`, marked, **sorted** with `std::string`'s `<`: byte by byte, no locale, so `"10"` comes
-before `"9"`), `Values()` (`array[any]`, marked, in `Keys()` order) and `Clear()`. The key goes through
+before `"9"`), `Values()` (`array[any]`, marked, in `Keys()` order), `Clear()` and `Clone()`. The key goes through
 `print()` as in `d[k]`. The parameter is `fallback`, not `default`: the macros turn each
 parameter name into a C++ variable and `default` is reserved. `for each` on a dict keeps the
-hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len` (accessor) and
-`ToArray()` (`array[any]`, a copy); nothing changes a tuple's length. `{"a":1}.Len` and
+hash-map order and skips keys removed during the loop. The methods of `tuple` are `Len` (accessor),
+`ToArray()` (`array[any]`, a copy) and `Clone()`; nothing changes a tuple's length. `{"a":1}.Len` and
 `|1,2|.Len` work (`ref ::= dict_const DOT ID`, `ref ::= tuple_const DOT ID`). For these the
 macros gained `P_NOTANY(name)` (any value but `nil`) and the result types `array_any`/
 `array_str` (`BUILTIN_FUNC(array_str, Keys, ())`: there is no bare `array` type in cpl2).
@@ -2525,8 +2575,8 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `chiamate.cpl` got `preDaIngresso(int! n)` at its end (`chiamate:67: pre of dividi refuted`,
 `counterexample: n = 0`), run by `controesempi.cpl` as `prova(chiamate.preDaIngresso, 0)`; the two
 `pre of` refutations already in the fixtures have no inputs, so no other `.ver` changed.
-`verify_test.sh`: 39 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
-`astratte_tipo.cpl`, `risultato_assegnato.cpl` and `invarianti.cpl`, 2026-12-19).
+`verify_test.sh`: 40 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
+`astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19).
 Another solver or version may print
 others again: regenerate after checking.
 Not done: class `invariant`s, `with` predicates, strings and containers, calls across modules,
@@ -2650,7 +2700,12 @@ change to `openspec/changes/archive/<date>-<name>`); archive only when the proje
 failure is a warning, a requirement whose text (between `### Requirement:` and its first `####
 Scenario:`) is over 500 characters: split it into requirements that each state one behaviour, each
 with at least one scenario, rather than cutting content. Check a change with `openspec validate <name>
---strict` before archiving it, and the specs again afterwards.
+--strict` before archiving it, and the specs again afterwards: a `## MODIFIED Requirements` delta
+replaces the whole requirement, so the merged text can pass in the change and fail in the spec (it
+happened with `generic-syntax` in indici-multipli: split there into two requirements). A delta that
+changes a requirement must also reflect behaviour the requirement already states (indici-multipli
+had to modify "Argomenti letterali di un generico istanziato", which forbade computed arguments in
+an expression too): grep the specs for the old rule before writing the delta.
 
 ## Git hygiene
 

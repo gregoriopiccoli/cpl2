@@ -136,7 +136,8 @@ sono `array: the value is constant and cannot be modified` (`a[i] :=`, e `dict:`
 messaggio con il nome del metodo per `Append`, `Insert`, `Remove`, `Clear`, e `x: the instance is
 constant and cannot be modified` per un attributo di un'istanza costante (anche scritto da un suo
 metodo). Congelare è per sempre: `const any c := b` congela anche il valore di `b`. Per avere una copia
-modificabile la si costruisce, per esempio `[e for each int e in primi]`. Numeri, stringhe, date,
+modificabile c'è `Clone()`, che copia in profondità e non congela (`var array[int] p2 :=
+primi.Clone()`; per le istanze `docs/classi in cpl2.md` sezione 1.5). Numeri, stringhe, date,
 funzioni, classi, moduli e `File` non hanno niente da congelare. Un array o un dict congelato **non si
 marca** più: passato a un parametro `array[float]` resta com'è, e con `-c` un `[1, 2]` aperto vi viene
 rifiutato (gli interi non si promuovono).
@@ -397,5 +398,5 @@ nella cartella corrente).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il
   nome di una variabile di un pezzo precedente la nasconde senza errore.
-- Costanti: un modo di congelare un valore senza dichiarare una costante (un `Freeze()`), una copia
-  profonda (`Copy()`), i parametri `const`; `verify` non modella il congelamento.
+- Costanti: un modo di congelare un valore senza dichiarare una costante (un `Freeze()`), i parametri
+  `const`; `verify` non modella il congelamento.

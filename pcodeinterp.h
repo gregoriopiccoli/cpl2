@@ -422,6 +422,18 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// MULTISLICE n / MULTISTORESLICE n (change indici-multipli): r[i1..in] e r[i1..in] := v
+class pcodeMultiSlice: public ipcode {
+public:
+  explicit pcodeMultiSlice(int v):ipcode(v){code=P_MULTISLICE;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeMultiStoreSlice: public ipcode {
+public:
+  explicit pcodeMultiStoreSlice(int v):ipcode(v){code=P_MULTISTORESLICE;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeStore: public interningpcode {
 public:
   explicit pcodeStore(const string& v):interningpcode(v){code=P_STORE;}

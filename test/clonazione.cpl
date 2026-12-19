@@ -1,0 +1,156 @@
+-- change clonazione: Clone() di array, dict, tuple e istanze, copia profonda
+
+-- array annidati: la copia e' indipendente
+var array[any] a := [1, [2, 3], "s", #2026-12-19#]
+var array[any] b := a.Clone()
+b[1].Append(4)
+b[0] := 0
+? a, " ", b
+? [].Clone(), " ", [1, 2].Clone()
+
+-- il marchio resta, aperto resta aperto
+var array[float] af := [1.5]
+var any bf := af.Clone()
+? (bf is array[float]), " ", (bf is array[int])
+var any ap := [1, 2]
+var any bp := ap.Clone()
+? (bp is array[int])
+
+-- condivisioni e cicli
+var array[int] x := [1]
+var array[any] s := [x, x]
+var array[any] s2 := s.Clone()
+s2[0].Append(2)
+? s2[1], " ", x
+var array[any] c := [1]
+c.Append(c)
+var array[any] c2 := c.Clone()
+c2[0] := 9
+? c2[1][0], " ", c[0], " ", c2[1][1][0]
+
+-- dict e tuple
+var dict[any] d := {"a": [1], "b": |1, 2|}
+var dict[any] e := d.Clone()
+e["a"].Append(2)
+e["c"] := 3
+? d.Len, " ", d["a"], " ", e["a"], " ", e.Len, " ", e["b"]
+var dict[int] di := {"x": 1}
+var any dj := di.Clone()
+? (dj is dict[int])
+var any t := |1, [2]|
+var any u := t.Clone()
+u[1].Append(3)
+? t, " ", u
+
+-- una costante: la copia si modifica, l'originale resta congelato
+const array[any] K := [1, [2], {"k": [3]}]
+var array[any] kc := K.Clone()
+kc[1].Append(3)
+kc[2]["k"].Append(4)
+kc[0] := 9
+? kc, " ", K
+
+-- istanze senza Clone: copia degli attributi, niente Init
+class P
+  var int x := 1
+  var array[int] v := [1]
+  proc Init()
+    ? "init"
+  end
+  func int doppio()
+    result := x * 2
+  end
+end
+var P pa := P()
+var P pb := pa.Clone()
+pb.x := 5
+pb.v.Append(2)
+? pa.x, " ", pa.v, " ", pb.x, " ", pb.v
+? pb.doppio(), " ", pa.doppio(), " ", (pb is P)
+? pa.Clone
+const P pk := P()
+var P pc := pk.Clone()
+pc.x := 7
+? pc.x, " ", pk.x
+
+-- un'istanza che punta a se stessa: la copia punta alla copia
+class N
+  var any me
+  proc Init()
+    me := this
+  end
+end
+var N n1 := N()
+var N n2 := n1.Clone()
+? n2.me = n2, " ", n2.me = n1
+
+-- istanze dentro contenitori
+var array[any] ps := [pa, pa]
+var array[any] ps2 := ps.Clone()
+ps2[0].x := 33
+? ps2[1].x, " ", pa.x
+
+-- un Clone della classe, anche da una copia profonda e da una derivata
+class T
+  var int id := 0
+  func T Clone()
+    result := T()
+    result.id := id + 100
+  end
+end
+class T3(T)
+  func T Clone()
+    result := T3()
+    result.id := id + 300
+  end
+end
+var T ta := T()
+? ta.Clone().id, " ", [ta].Clone()[0].id, " ", [T3()].Clone()[0].id
+
+-- gli invarianti si controllano sulla copia di default
+class Ci
+  var int n := 0
+  invariant n >= 0
+  proc rompi()
+    n := -1
+    var Ci y := this.Clone()
+    n := 0
+  end
+end
+? Ci().Clone().n
+
+-- errori a runtime (prima in clonazione_err.cpl)
+class T2
+  func any Clone()
+    result := 5
+  end
+end
+try
+  ? [T2()].Clone()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Ci().rompi()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  K[1].Append(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class Fallisce
+  func Fallisce Clone()
+    raise("no")
+  end
+end
+try
+  ? [Fallisce()].Clone()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

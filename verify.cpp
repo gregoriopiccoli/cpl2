@@ -487,7 +487,8 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_IMPLEMENTS: case P_INHERIT: case P_RAISE: case P_IMPLEMENTS_FUNC:
       pop=(int)n; return true;
     case P_FROM: pop=(int)n+1; return true;
-    case P_GENERIC_INST: pop=(int)n+1; push=1; return true;
+    case P_GENERIC_INST: case P_MULTISLICE: pop=(int)n+1; push=1; return true;
+    case P_MULTISTORESLICE: pop=(int)n+2; push=1; return true;
     case P_COMPR_APPEND: pop=x.op=="2"?2:1; return true;
     case P_FOREACH_INIT: pop=x.op=="2"?2:1; push=1; return true;
   }
@@ -638,7 +639,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         { TipoD d; d.valore=make_shared<Val>(vOpaco()); pila.push_back(d); break; }
       case P_LOAD_PARTIPO: pila.push_back(tipoD(T_UNK)); break;      // T di una classe o U di un metodo generico
       case P_LOADX: if (pila.empty()) return false; pila.back()=tipoD(T_UNK); break;
-      case P_GENERIC_INST: {                                  // mia[int]: un tipo sconosciuto...
+      case P_GENERIC_INST: case P_MULTISLICE: {               // mia[int]: un tipo sconosciuto...
         int pop,push;
         effetto(x,pop,push);
         if ((int)pila.size()<pop) return false;
@@ -684,6 +685,7 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
       case P_STORE: w.insert(n); w.insert("m:"+n); break;
       case P_STORE_RESULT: w.insert("result"); break;
       case P_CALL: case P_LOADX: case P_STOREX: case P_SLICE: case P_STORESLICE: case P_IS:
+      case P_MULTISLICE: case P_MULTISTORESLICE:
         mod=true; break;
     }
   }
@@ -1885,7 +1887,9 @@ struct Esec {
         dichiara(nome,ty,cls,t.tipoS,v,true,t.istTipo?&t:nullptr);
         return;
       }
-      case P_GENERIC_INST: {
+      case P_GENERIC_INST: case P_MULTISLICE: {
+        // MULTISLICE n (change indici-multipli) su un generico del modulo e' GENERIC_INST n; su ogni
+        // altro valore l'indicizzazione con piu' indici, opaca come SLICE (sotto)
         // f[int]: l'istanziazione di una func generica del modulo senza vincoli non esegue codice
         // (la firma contiene solo tipi); ricorda gli argomenti di tipo per risolvere la chiamata
         int n=(int)x.n;
@@ -1913,6 +1917,7 @@ struct Esec {
           push(r);
           return;
         }
+        if (x.code==P_MULTISLICE) riceventeOggetto(t);       // il contenitore indicizzato
         effetti();
         push(nuovoDi(C(),T_UNK,true));
         return;
@@ -2173,7 +2178,7 @@ struct Esec {
     // un pcode che solleva o esegue codice qualunque: valore opaco ed effetti di chiamata
     int po,pu;
     if (!effetto(x,po,pu)) interrompi(x.code==P_COMMENT?"COMMENT":pcodetxt[x.code]);
-    if ((x.code==P_LOADX || x.code==P_STOREX || x.code==P_SLICE || x.code==P_STORESLICE) && po>0)
+    if ((x.code==P_LOADX || x.code==P_STOREX || x.code==P_SLICE || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE) && po>0)
       riceventeOggetto(cima(po-1));            // il contenitore, sotto indice e valore
     for (int j=0;j<po;j++) pop();
     effetti();

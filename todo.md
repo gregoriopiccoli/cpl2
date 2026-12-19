@@ -1,5 +1,8 @@
-DA FARE: (67)
+DA FARE: (69)
 
+55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
+    che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
+    negativi, @a[i, j]; unioni e T! scritti dopo la virgola in un'espressione (oggi un alias)
 50. invarianti, il seguito: verify che usa gli invarianti di classe; il controllo quando un attributo
     cambia attraverso @x o un contenitore condiviso; old negli invarianti; invarianti dei blocchi
     begin; gli invarianti di repeat e quelli con un quantificatore come ipotesi in verify
@@ -28,6 +31,15 @@ DA FARE: (67)
 
 FATTO:
 
+54. change indici-multipli: a[i, j, k] e a[i, j, k] := v (pcode MULTISLICE/MULTISTORESLICE), la catena
+    su array/dict/tuple, i metodi speciali Multislice/Multistoreslice(v, i...) delle classi; in
+    un'espressione l'istanziazione con la virgola passa da MULTISLICE (decide il valore), quindi
+    anche vector[int, n+1]() funziona. Archiviata (2026-12-19-indici-multipli); dopo l'archiviazione
+    il requisito modificato di generic-syntax superava i 500 caratteri: diviso in due
+53. change clonazione: Clone() di array, dict, tuple e istanze, copia profonda (condivisioni e cicli
+    conservati, stesso marchio, mai congelata: e' il Copy() rimasto dal const profondo); metodo
+    speciale Clone delle classi (func senza parametri); senza Clone, la copia di default degli
+    attributi, senza Init, con il controllo degli invarianti. Archiviata (2026-12-19-clonazione)
 52. manuali in docs/ ricontrollati rieseguendo gli esempi (output di verify, commenti delle righe ?,
     blocchi "Output"): corretti l'output di verify --all su conta (type of result), "Pila is not
     pure" in leggi, i metodi speciali che non possono essere generici (anche Slice, Storeslice, Eq)

@@ -226,6 +226,8 @@ pcode* makePCode(int c,const char* s){
 	case P_GENERIC_CLASS: return new pcodeGenericClass(s);
 	case P_GENERIC_FUNC:return new pcodeGenericFunc(s);
 	case P_GENERIC_INST: return new pcodeGenericInst(atoi(s));
+	case P_MULTISLICE: return new pcodeMultiSlice(atoi(s));
+	case P_MULTISTORESLICE: return new pcodeMultiStoreSlice(atoi(s));
 	case P_LOAD_PARTIPO: return new pcodeLoadPartipo(s);
 	case P_CLASS_WITH: return new pcodeClassWith(s);
 	case P_GUARD: return new pcodeGuard(s);
@@ -2597,11 +2599,18 @@ END_NATIVE_METHODS
 // --- i metodi di array: a.Append(x); indici da 0. Append e Insert passano da arrayObj::elemento:
 // su un array marcato il valore si adatta e (con --typecheck) si controlla, come in a[i] := x
 
+// la copia profonda (change clonazione): definita dopo le istanze
+obj* cloneValore(obj* v);
+
 NATIVE_METHODS(array)
 
 BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT(self->len());
 END_BUILTIN(get_Len)
+
+BUILTIN_FUNC(any, Clone, ())
+  return cloneValore(self);
+END_BUILTIN(Clone)
 
 BUILTIN_PROC(Append, (P_ANY(value)))
   if (self->congelato) erroreCongelato("Append");
@@ -2641,6 +2650,10 @@ NATIVE_METHODS(dict)
 BUILTIN_FUNC(int, get_Len, ())
   RETURN_INT((int)self->len());
 END_BUILTIN(get_Len)
+
+BUILTIN_FUNC(any, Clone, ())
+  return cloneValore(self);
+END_BUILTIN(Clone)
 
 BUILTIN_FUNC(bool, Has, (P_NOTANY(key)))
   RETURN_BOOL(self->trova(key->print())!=nullptr);
@@ -2695,6 +2708,10 @@ BUILTIN_FUNC(array_any, ToArray, ())
   for (obj* o:self->elementi()) r->append(o);
   return r;
 END_BUILTIN(ToArray)
+
+BUILTIN_FUNC(any, Clone, ())
+  return cloneValore(self);
+END_BUILTIN(Clone)
 
 END_NATIVE_METHODS
 
@@ -3814,6 +3831,8 @@ public:
   // da checkMetodiSpeciali, membri ereditati compresi: costruire e indicizzare non cercano il nome
   int posInit=-1,posSlice=-1,posStoreslice=-1;
   int posEq=-1;            // Eq: l'uguaglianza delle istanze (change uguaglianza-istanze)
+  int posClone=-1;         // Clone: la copia delle istanze (change clonazione)
+  int posMultislice=-1,posMultistoreslice=-1;   // c[i, j] e c[i, j] := v (change indici-multipli)
   // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
   // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
   // instanceObj::load/store dove il nome non e' un membro
@@ -4205,7 +4224,11 @@ public:
   virtual obj* slice(const obj* idx) override;             // c[i]: chiama c.Slice(i)
   virtual obj* eq(const obj* o) const override;            // c = o: c.Eq(o), o l'identita' senza Eq
   virtual void storeslice(obj* idx,obj* value) override;   // c[i]:=v: chiama c.Storeslice(i,v)
+  virtual obj* multislice(const vector<obj*>& idx) override;                 // c[i,j]: c.Multislice(i,j)
+  virtual void multistoreslice(const vector<obj*>& idx,obj* value) override; // c[i,j]:=v: c.Multistoreslice(v,i,j)
   obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
+  obj* cloneDiDefault(int intern);                         // o.Clone senza Clone: il built-in (nullptr: non e' Clone)
+  instanceObj* copiaDiDefault(struct copiaProfonda& cp);   // la copia degli attributi (change clonazione)
   obj* leggiStato(obj* st);                                // o.S con S stato della classe: true/false
   bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
@@ -5076,6 +5099,14 @@ void classObj::checkMetodiSpeciali(){
   posSlice=controlla(iSlice,2,1,"Slice must be a func with one parameter");
   posStoreslice=controlla(iStoreslice,1,2,"Storeslice must be a proc with two parameters");
   posEq=controlla(iEq,2,1,"Eq must be a func with one parameter");
+  static const int iClone=theStringIntern.add("Clone");
+  posClone=controlla(iClone,2,0,"Clone must be a func with no parameters");
+  static const int iMultislice=theStringIntern.add("Multislice");
+  static const int iMultistoreslice=theStringIntern.add("Multistoreslice");
+  posMultislice=controlla(iMultislice,2,-1,"Multislice must be a func");
+  posMultistoreslice=controlla(iMultistoreslice,1,-1,"Multistoreslice must be a proc with at least two parameters");
+  if (posMultistoreslice>=0 && static_cast<const procObj*>(slot(posMultistoreslice))->getParm()->numParametri()<2)
+	throw domain_error("class "+getName()+": Multistoreslice must be a proc with at least two parameters");
 }
 
 // a fine classe (dopo expandBaseClasses, quindi anche i membri ereditati): ogni membro get_X deve
@@ -5157,6 +5188,137 @@ void instanceObj::storeslice(obj* idx,obj* value){
   in.stack.push_back(idx);in.sp++;
   in.stack.push_back(value);in.sp++;
   m->call(2,in);
+  in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
+}
+
+// --- la copia profonda (change clonazione) ---
+// Una clonazione ricorda le copie gia' fatte (originale -> copia): un valore raggiunto piu' volte si
+// copia una volta, e un ciclo si chiude sulla copia. Ogni copia resta bloccata (lock) fino alla fine
+// della clonazione, perche' finche' non e' dentro il suo contenitore il GC non la vedrebbe; un errore
+// (un Clone scritto che fallisce) sblocca tutto uscendo. Le copie non sono congelate e tengono il
+// marchio dell'originale; i valori che non sono contenitori ne' istanze restano condivisi
+struct copiaProfonda {
+  ankerl::unordered_dense::map<const obj*,obj*> fatte;
+  vector<lockgc_ptr<obj>> bloccate;
+  obj* registra(const obj* o,obj* c){fatte[o]=c;bloccate.emplace_back(c);return c;}
+  obj* copia(obj* v);
+};
+
+[[noreturn]] __attribute__((noinline,cold)) static void erroreCloneRisultato(const classObj* c){
+  throw domain_error("Clone: the result is not an instance of "+c->getName());
+}
+
+obj* copiaProfonda::copia(obj* v){
+  auto it=fatte.find(v);
+  if (it!=fatte.end()) return it->second;
+  const obj* t=v->tipoDi();
+  const tipo* tt=t!=nullptr?t->comeTipo():nullptr;
+  genereTipo g=tt!=nullptr?tt->genere():genereTipo::BASE;
+  if (t==theTuplaValore.get()) {
+	tupleObj* o=static_cast<tupleObj*>(v);
+	tupleObj* r=new tupleObj(o->size());
+	for (int i=0;i<r->size();i++) r->setelem(i,theNil);
+	registra(v,r);
+	for (int i=0;i<r->size();i++) r->setelem(i,copia(o->elem(i)));
+	return r;
+  }
+  if (g==genereTipo::ARRAY) {
+	arrayObj* o=static_cast<arrayObj*>(v);
+	arrayObj* r=new arrayObj();
+	r->marchio=o->marchio;
+	registra(v,r);
+	for (size_t i=0;i<o->a.size();i++) {obj* e=copia(o->a[i]);r->a.push_back(e);}  // per indice: un Clone scritto puo' cambiare l'originale
+	return r;
+  }
+  if (g==genereTipo::DICT) {
+	dictObj* o=static_cast<dictObj*>(v);
+	dictObj* r=new dictObj();
+	r->marchio=o->marchio;
+	registra(v,r);
+	vector<pair<string,obj*>> voci(o->map.begin(),o->map.end());
+	for (auto& [k,e]:voci) {obj* c=copia(e);r->map[k]=c;}
+	return r;
+  }
+  if (g==genereTipo::CLASSE) {
+	instanceObj* o=static_cast<instanceObj*>(v);
+	classObj* c=o->classe();
+	if (c->posClone<0) return o->copiaDiDefault(*this);
+	interp& in=*interpCorrente;                            // il Clone della classe, come Eq
+	obj* m=c->legaMetodo(c->posClone,o);
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	obj* r=in.stack[in.sp];
+	in.stack.pop_back();in.sp--;
+	const obj* tr=r->tipoDi();
+	const tipo* ttr=tr!=nullptr?tr->comeTipo():nullptr;
+	if (ttr==nullptr || ttr->genere()!=genereTipo::CLASSE || !static_cast<const classObj*>(tr)->derivaDa(c)) erroreCloneRisultato(c);
+	return registra(v,r);
+  }
+  return v;                                                // numeri, stringhe, date, funzioni, classi...
+}
+
+// la copia di default: una nuova istanza della classe (layout della classe: non congelata) con gli
+// attributi materializzati copiati; i metodi, i template e gli stati non si copiano (si materializzano
+// dalla classe sulla copia). Niente Init ne' inizializzatori; gli invarianti si controllano
+instanceObj* instanceObj::copiaDiDefault(copiaProfonda& cp){
+  instanceObj* r=new instanceObj(theClass);
+  cp.registra(this,r);
+  for (int p=0;p<dimensione();p++) {
+	obj* v=slot(p);
+	if (v==theUninit) continue;
+	if (p<theClass->dimensione()) {
+	  obj* dc=theClass->slot(p);
+	  if (dc->procType()!=0 || dc->templateDiMetodo() || dc->statoDiClasse()) continue;
+	}
+	obj* t=tipoSlot(p);
+	obj* c=cp.copia(v);
+	r->materializza(p,t,c);
+  }
+  if (!theClass->invarianti.empty()) theClass->invariantiValgono(r,*interpCorrente,"Clone");
+  return r;
+}
+
+obj* cloneValore(obj* v){
+  copiaProfonda cp;
+  return cp.copia(v);
+}
+
+#define BI_SELF_instance(_o_) static_cast<instanceObj*>(_o_)
+NATIVE_METHODS(instance)
+BUILTIN_FUNC(any, Clone, ())
+  return cloneValore(self);
+END_BUILTIN(Clone)
+END_NATIVE_METHODS
+
+// o.Clone quando la classe non ha Clone (ne' un membro con quel nome): il metodo built-in legato
+obj* instanceObj::cloneDiDefault(int intern){
+  static const int iClone=theStringIntern.add("Clone");
+  if (intern!=iClone) return nullptr;
+  static tabellaMetodi& t=metodiNativi()["instance"];
+  return new metodoLegato(this,cercaMetodo(t,intern));
+}
+
+// c[i, j] / c[i, j] := v su un'istanza (change indici-multipli): come slice/storeslice, il metodo
+// legato e gli argomenti sullo stack dell'interprete in esecuzione; il valore per primo
+obj* instanceObj::multislice(const vector<obj*>& idx){
+  if (theClass->posMultislice<0) throw domain_error("class "+theClass->getName()+": Multislice not defined");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posMultislice,this);
+  in.stack.push_back(m);in.sp++;
+  for (obj* i:idx) {in.stack.push_back(i);in.sp++;}
+  m->call((int)idx.size(),in);
+  obj* r=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  return r;
+}
+void instanceObj::multistoreslice(const vector<obj*>& idx,obj* value){
+  if (theClass->posMultistoreslice<0) throw domain_error("class "+theClass->getName()+": Multistoreslice not defined");
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posMultistoreslice,this);
+  in.stack.push_back(m);in.sp++;
+  in.stack.push_back(value);in.sp++;
+  for (obj* i:idx) {in.stack.push_back(i);in.sp++;}
+  m->call((int)idx.size()+1,in);
   in.stack.pop_back();in.sp--;                            // il risultato (nil) della proc
 }
 
@@ -5410,6 +5572,8 @@ obj* instanceObj::load(int intern) {
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
   o=leggiAccessore(intern);
+  if (o!=nullptr) return o;
+  o=cloneDiDefault(intern);                                // o.Clone() senza Clone nella classe
   if (o!=nullptr) return o;
   // l'istanza non fa piu' parte della catena dei metodi (ci pensano methVars/methFuncVars):
   // qui si arriva solo da obj.nome, e un nome che non e' dell'istanza e' un errore
@@ -7776,8 +7940,8 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
   interpreter.pc=e;                                        // il pc++ di run() va dopo ENDFUNC/ENDPROC
 }
 
-void pcodeGenericInst::exec(interp& interpreter) const {
-  int n=value;
+// GENERIC_INST n, e MULTISLICE n su un template: [g, a1..an] -> l'istanziazione
+static void istanziaInPila(interp& interpreter,int n){
   obj* g=interpreter.stack[interpreter.sp-n];
   templateObj* t=dynamic_cast<templateObj*>(g);
   templateLegato* tl=t?nullptr:dynamic_cast<templateLegato*>(g);
@@ -7793,6 +7957,50 @@ void pcodeGenericInst::exec(interp& interpreter) const {
   for(int k=0;k<n;k++) interpreter.stack.pop_back();
   interpreter.sp-=n;
   interpreter.stack[interpreter.sp]=c;
+}
+
+void pcodeGenericInst::exec(interp& interpreter) const {istanziaInPila(interpreter,value);}
+
+// MULTISLICE n (change indici-multipli): un template (o una classe/func, per il messaggio "is not
+// generic" di sempre) si istanzia come GENERIC_INST; ogni altro valore si indicizza con n indici.
+// Contenitore e indici restano sullo stack durante la chiamata (il GC li vede)
+void pcodeMultiSlice::exec(interp& interpreter) const {
+  int n=value;
+  obj* g=interpreter.stack[interpreter.sp-n];
+  if (dynamic_cast<templateObj*>(g) || dynamic_cast<templateLegato*>(g) || dynamic_cast<classObj*>(g) || dynamic_cast<procObj*>(g)) {
+	istanziaInPila(interpreter,n);
+	return;
+  }
+  vector<obj*> idx(interpreter.stack.begin()+interpreter.sp-n+1,interpreter.stack.begin()+interpreter.sp+1);
+  obj* r=g->multislice(idx);
+  for(int k=0;k<n;k++) interpreter.stack.pop_back();
+  interpreter.sp-=n;
+  interpreter.stack[interpreter.sp]=r;
+}
+
+// MULTISTORESLICE n: [r, i1..in, v] -> v
+void pcodeMultiStoreSlice::exec(interp& interpreter) const {
+  int n=value;
+  obj* v=interpreter.stack[interpreter.sp];
+  obj* g=interpreter.stack[interpreter.sp-n-1];
+  vector<obj*> idx(interpreter.stack.begin()+interpreter.sp-n,interpreter.stack.begin()+interpreter.sp);
+  g->multistoreslice(idx,v);
+  for(int k=0;k<=n;k++) interpreter.stack.pop_back();
+  interpreter.sp-=n+1;
+  interpreter.stack[interpreter.sp]=v;
+}
+
+// la catena: r[i1][i2]...; ogni valore intermedio resta bloccato (puo' essere il risultato nuovo di
+// uno Slice di un'istanza, che nessuno tiene)
+obj* obj::multislice(const vector<obj*>& idx){
+  lockgc_ptr<obj> x{this};
+  for (obj* i:idx) x=x.get()->slice(i);
+  return x.get();
+}
+void obj::multistoreslice(const vector<obj*>& idx,obj* value){
+  lockgc_ptr<obj> x{this};
+  for (size_t k=0;k+1<idx.size();k++) x=x.get()->slice(idx[k]);
+  x.get()->storeslice(idx.back(),value);
 }
 
 pcodeLoadPartipo::pcodeLoadPartipo(const string& s):spcode(s){

@@ -1,0 +1,149 @@
+-- change indici-multipli: r[i, j, ...] e r[i, j, ...] := v
+
+-- array: la catena
+var array[any] b := [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+? b[1, 1, 0], " ", b[0, 1, 1 - 1], " ", b[1, 0]
+var array[any] a := [[0, 0], [0, 0]]
+var array[any] c := [[1, 2], [3, 4]]
+a[1, 0] := c[0, 1]
+? a
+var int k := 7
+? (a[0, 1] := k), " ", a
+
+-- gli indici sono espressioni, valutate una volta da sinistra a destra
+var int n := 0
+func int conta(int x)
+  n := n + 1
+  result := x
+end
+a[conta(1), conta(1)] := conta(5)
+? a, " ", n
+
+-- dict e tuple, anche misti
+var dict[any] d := {"r": [1, 2], "s": {"t": |10, 20|}}
+d["r", 1] := 9
+? d["r"], " ", d["s", "t", 1], " ", d["s", "t"]
+var any t := |[1, 2], "x"|
+t[0, 0] := 5
+? t
+
+-- l'ultimo contenitore decide promozione e controllo di tipo
+var array[any] mf := [array[float](1.5, 2.5)]
+mf[0, 1] := 3
+? mf
+
+-- classi: Multislice e Multistoreslice
+class M
+  var array[int] v := [1, 2, 3, 4]
+  func int Multislice(int i, int j)
+    result := v[i * 2 + j]
+  end
+  proc Multistoreslice(int x, int i, int j)
+    v[i * 2 + j] := x
+  end
+end
+var M m := M()
+m[1, 1] := 40
+? m[1, 0], " ", m[1, 1], " ", m.v
+class M2(M)
+end
+var M2 m2 := M2()
+m2[0, 0] := 11
+? m2[0, 0]
+
+-- indici variadici e il valore per primo
+class T
+  var array[int] ultimo := []
+  func int Multislice(int idx ...)
+    result := idx.Len
+  end
+  proc Multistoreslice(int v, int idx ...)
+    ultimo := idx
+    ultimo.Append(v)
+  end
+end
+var T tt := T()
+tt[1, 2, 3] := 9
+? tt.ultimo, " ", tt[1, 2, 3, 4, 5]
+
+-- un'istanza in mezzo alla catena usa il suo Slice
+class Riga
+  func any Slice(int i)
+    result := [i, i * 10]
+  end
+end
+var array[any] righe := [Riga()]
+? righe[0, 3, 1]
+
+-- i generici si istanziano come prima
+class [T, int dim] vector
+  var int n := dim
+end
+var int dieci := 10
+? vector[int, 10]().n, " ", vector[str, dieci]().n
+func [T, U] T primo(T x, U y)
+  result := x
+end
+type int|str ios
+? primo[ios, int]("a", 1), " ", primo[int, array[str]](3, ["z"])
+
+-- errori a runtime
+try
+  ? b[0, 5]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? b[0, "x"]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var array[any] ni := [nil]
+  ? ni[0, 0]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var array[any] mi := [array[int](1)]
+  mi[0, 0] := "s"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+const array[any] K := [[1]]
+try
+  K[0, 0] := 2
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class Vuota
+end
+try
+  ? Vuota()[1, 2]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Vuota()[1, 2] := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? m[1, 2, 3]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? M[int, str]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

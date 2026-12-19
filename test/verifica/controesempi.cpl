@@ -22,6 +22,7 @@ import astratte_tipo
 import risultato_assegnato
 import risultato_non_nil
 import invarianti
+import indici_multipli
 
 proc prova(any f, any a ...)
   try
@@ -103,3 +104,5 @@ prova(risultato_assegnato.g, false)
 prova(risultato_non_nil.unRamo, -6882980853002207233)
 -- un invariante di ciclo falso all'ingresso (change invarianti)
 prova(invarianti.ingresso)
+-- un'istanziazione scritta con la virgola (MULTISLICE, change indici-multipli)
+prova(indici_multipli.istanzia)

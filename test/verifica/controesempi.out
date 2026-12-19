@@ -54,3 +54,4 @@ astratte_tipo:29: f: value <func int astratte_tipo.t4(int! i) -- pcode> is not c
 risultato_assegnato:8: result: value nil is not compatible with type int!
 risultato_non_nil:21: result: value nil is not compatible with type int!
 invarianti:28: invariant: positivo
+indici_multipli:22: w: value <instance of indici_multipli.vector[int, 20]> is not compatible with type <class indici_multipli.vector[int, 10]>

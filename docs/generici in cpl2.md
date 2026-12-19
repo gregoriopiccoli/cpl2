@@ -258,8 +258,8 @@ l.metti(2)
   legato all'istanza.
 - **Ricorsione:** `m[U](x)` nel corpo chiama il metodo dell'istanza, quindi la versione ridefinita in
   una derivata.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori `get_x`/`set_x` non
-  possono essere generici (`class m.C: Init cannot be generic`).
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`
+  e gli accessori `get_x`/`set_x` non possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
 
@@ -284,6 +284,25 @@ var mista m := mista()
 m.metti(1)
 m.metti("a")
 ? m.elementi                           -- [1,a]
+```
+
+In un'espressione `g[a, b]` è la stessa sintassi dell'indicizzazione con più indici (`m[i, j]`,
+`docs/tipi in cpl2.md` sezione 5): un nome può essere un tipo o una variabile, quindi decide il
+valore a runtime. Un generico (classe, func, metodo) si istanzia, ogni altro valore si indicizza. Gli
+argomenti sono espressioni o tipi che iniziano con una parola riservata (`int`, `array[str]`...); nei
+tipi (`var coppia[str, int] c`) la sintassi è quella dei tipi.
+
+Decide il **valore**, non il nome: una variabile che contiene un template si istanzia come il
+template, e la stessa riga indicizza se la variabile contiene un array.
+
+```
+class [T, int dim] vector
+  var int n := dim
+end
+var any g := vector
+? g[int, 10]().n                       -- 10: g vale il template, si istanzia
+g := [[1, 2], [3, 4]]
+? g[1, 0]                              -- 3: g vale un array, si indicizza
 ```
 
 O si scrivono **tutti** gli argomenti di tipo, o nessuno (e allora si inferiscono, sezione 6).
@@ -743,9 +762,10 @@ const int n := 3
 ? (v is vector[int, n])                -- true
 ```
 
-- **Argomenti.** Un nome (variabile, costante, parametro) o un letterale: intero, anche negativo,
-  stringa, `true`, `false`, data `#...#`. Un'espressione calcolata (`vector[int, n+1]`) no: si passa
-  da una `const`. Due istanziazioni con valori uguali (stesso tipo e `=`) sono la stessa classe.
+- **Argomenti.** In un tipo un nome (variabile, costante, parametro) o un letterale: intero, anche
+  negativo, stringa, `true`, `false`, data `#...#`; un'espressione calcolata (`var vector[int, n+1]
+  v`) no: si passa da una `const`. In un'espressione invece ogni espressione va bene:
+  `vector[int, n+1]()`, `(v is vector[int, n * 2])`. Due istanziazioni con valori uguali (stesso tipo e `=`) sono la stessa classe.
 - **Nel corpo** il parametro è una costante, come `T`: nei metodi è quello della classe in cui sono
   scritti, nella classe istanziata è un membro (`vector[int, 3].dim`, `v.dim`, in `Dict`).
   Assegnarlo è `'dim' is a constant and cannot be assigned`, ridichiararlo `'n' is a value
@@ -870,7 +890,7 @@ end
 - **Parametri valore:** espressioni calcolate negli argomenti (`vector[T, n+m]`), la forma implicita
   (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
   attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori.
 - **`verify`:** risolve solo le istanziazioni esplicite (`f[int](x)`) di una func generica del modulo
   **senza vincoli**; le chiamate al template (inferenza), le generiche con vincoli o con parametri
   valore e i metodi generici restano opachi. Un metodo generico è verificato con il parametro di tipo

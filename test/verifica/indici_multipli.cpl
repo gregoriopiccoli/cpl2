@@ -1,0 +1,23 @@
+-- change indici-multipli: MULTISLICE e MULTISTORESLICE in verify
+class [T, int dim] vector
+  var int n := dim
+end
+
+func int leggi(array[any] m)
+  var any x := m[0, 0]
+  var int k := 2
+  assert k = 2
+  result := k
+end
+
+proc scrivi(array[any] m, int i)
+  m[i, 0] := 5
+  var int k := i
+  assert k = i
+end
+
+-- un'istanziazione con la virgola resta un'istanziazione
+proc istanzia()
+  var vector[int, 10] v := vector[int, 10]()
+  var vector[int, 10] w := vector[int, 20]()
+end

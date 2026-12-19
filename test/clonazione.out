@@ -1,0 +1,24 @@
+[1,[2,3],s,2026-12-19] [0,[2,3,4],s,2026-12-19]
+[] [1,2]
+true false
+true
+[1,2] [1]
+9 1 9
+2 [1] [1,2] 3 |1,2|
+true
+|1,[2]| |1,[2,3]|
+[9,[2,3],{k:[3,4]}] [1,[2],{k:[3]}]
+init
+1 [1] 5 [1,2]
+10 2 true
+<func any instance.Clone() -- built-in>
+init
+7 1
+true false
+33 1
+100 100 300
+0
+129: Clone: the result is not an instance of clonazione.T2
+116: Clone: the invariant of line 113 of clonazione.Ci is false
+141: Append: the value is constant and cannot be modified
+148: no

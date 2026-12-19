@@ -162,11 +162,45 @@ trattare i casi si usa `switch type` (sezione 10.2).
 
 | tipo | letterale | note |
 |---|---|---|
-| `array[T]` | `[1, 2, 3]` | indici da 0, `a[i]`, `a.Len`, `Append`, `Insert`, `Remove` |
-| `dict[T]` | `{"a": 1, "b": 2}` | chiavi **sempre stringhe** (la chiave è `print()` del valore usato), `d[k]`, `Keys()`, `Has()`... |
-| `tuple[T1, T2, ...]` | `\|1, "uno"\|` | lunghezza fissa, `t[i]`, tipo per posizione |
+| `array[T]` | `[1, 2, 3]` | indici da 0, `a[i]`, `a.Len`, `Append`, `Insert`, `Remove`, `Clone()` |
+| `dict[T]` | `{"a": 1, "b": 2}` | chiavi **sempre stringhe** (la chiave è `print()` del valore usato), `d[k]`, `Keys()`, `Has()`, `Clone()`... |
+| `tuple[T1, T2, ...]` | `\|1, "uno"\|` | lunghezza fissa, `t[i]`, tipo per posizione, `Clone()` |
 
 `T` è il tipo degli elementi (dei valori per un dict). `array[any]` / `dict[any]` accettano tutto.
+
+Un contenitore si passa per riferimento: `var any b := a` e un parametro vedono lo stesso array.
+`Clone()` ne fa una **copia profonda**: i contenitori contenuti sono copiati a loro volta, le istanze
+clonate (`docs/classi in cpl2.md` sezione 1.5), numeri, stringhe, date, funzioni e classi condivisi.
+Un valore che compare due volte si copia una volta sola (e un array che contiene se stesso dà una copia
+che contiene se stessa), la copia ha lo stesso marchio dell'originale (sezione 5.1) e non è mai
+congelata, anche se l'originale è una costante:
+
+```
+var array[any] a := [1, [2, 3]]
+var array[any] b := a.Clone()
+b[1].Append(4)
+? a, " ", b                   -- [1,[2,3]] [1,[2,3,4]]
+var array[int] x := [1]
+var array[any] s := [x, x].Clone()
+s[0].Append(2)
+? s[1], " ", x                -- [1,2] [1]
+```
+
+**Più indici.** `a[i, j, k]` è la catena `a[i][j][k]`, anche fra array, dict e tuple mescolati, e
+`a[i, j, k] := v` è `a[i][j][k] := v`: errori, promozione, controllo di tipo e `const` sono quelli di
+ogni passo e dell'ultimo contenitore. Gli indici sono espressioni qualunque, valutate una volta da
+sinistra a destra. Una classe definisce il proprio significato con `Multislice`/`Multistoreslice`
+(`docs/classi in cpl2.md` sezione 1.5).
+
+```
+var array[any] a := [[0, 0], [0, 0]]
+var array[any] b := [[1, 2], [3, 4]]
+a[1, 0] := b[0, 1]
+? a                           -- [[0,0],[2,0]]
+var dict[any] d := {"r": [1, 2]}
+d["r", 1] := 9
+? d["r"], " ", d["r", 0]      -- [1,9] 1
+```
 
 ### 5.1 Aperti e marcati
 

@@ -171,3 +171,83 @@ generic`. `Eq` SHALL NOT dover essere `pure`.
 #### Scenario: Eq chiamato direttamente
 - **WHEN** la classe `P` ha `Eq` e il programma esegue `? a.Eq(b)`
 - **THEN** stampa lo stesso valore di `? a = b`
+
+### Requirement: Clone copia un'istanza
+`o.Clone()` SHALL restituire una nuova istanza della classe di `o` con gli attributi copiati in
+profondita' (le regole della copia profonda di `array-methods`). La copia SHALL NOT eseguire `Init`
+ne' gli inizializzatori degli attributi, e SHALL essere indipendente: modificarla non cambia
+l'originale e viceversa.
+
+#### Scenario: copia indipendente
+- **WHEN** la classe `P` ha `var int x := 1` e `var array[int] v := [1]`, e il programma esegue `var P a := P()`, `var P b := a.Clone()`, `b.x := 5`, `b.v.Append(2)`, `? a.x, " ", a.v, " ", b.x, " ", b.v`
+- **THEN** stampa `1 [1] 5 [1,2]`
+
+#### Scenario: Init non si esegue
+- **WHEN** la classe `C` ha `proc Init()` con `? "init"` e il programma esegue `var C a := C()` e `var C b := a.Clone()`
+- **THEN** `init` e' stampato una volta sola
+
+### Requirement: Una classe puo' definire Clone
+Se la classe di `o` (o una sua base) definisce il metodo speciale `Clone`, `o.Clone()` SHALL chiamare
+quel metodo, e la copia profonda di un contenitore che contiene `o` SHALL usarlo per copiare `o`. In
+una copia profonda il risultato SHALL essere un'istanza della classe di `o` o di una derivata,
+altrimenti l'errore `Clone: the result is not an instance of <m>.<C>`; `o.Clone()` scritto
+direttamente e' una chiamata normale e non controlla il risultato.
+
+#### Scenario: un Clone proprio
+- **WHEN** la classe `T` ha `var int id := 0` e `func T Clone()` con `result := T()`, `result.id := id + 100`, e il programma esegue `var T a := T()`, `? a.Clone().id, " ", [a].Clone()[0].id`
+- **THEN** stampa `100 100`
+
+#### Scenario: risultato di un'altra classe
+- **WHEN** la classe `T` ha `func any Clone()` con `result := 5` e il programma esegue `? [T()].Clone()`
+- **THEN** l'esecuzione si ferma con `Clone: the result is not an instance of m.T`
+
+### Requirement: La forma di Clone si controlla alla chiusura della classe
+Un membro `Clone` (proprio o ereditato) SHALL essere una `func` senza parametri e non generica,
+altrimenti la definizione della classe SHALL fallire con `class <m>.<C>: Clone must be a func with no
+parameters` o `class <m>.<C>: Clone cannot be generic`.
+
+#### Scenario: Clone con un parametro
+- **WHEN** la classe `C` di `m` dichiara `func C Clone(int n)`
+- **THEN** la definizione fallisce con `class m.C: Clone must be a func with no parameters`
+
+### Requirement: La copia di default e gli invarianti
+Senza un `Clone` definito, dopo la copia di default SHALL essere controllati gli invarianti della
+classe sulla copia, come dopo una costruzione (`Clone: the invariant of line <n> of <m>.<C> is
+false`). `v.Dict` di un'istanza senza `Clone` SHALL NOT elencare `Clone`, e la copia di default SHALL
+essere raggiungibile solo con il punto (`o.Clone()`, `this.Clone()`), non con il nome nudo in un
+metodo.
+
+#### Scenario: copia di un'istanza non valida
+- **WHEN** la classe `C` ha `var int n := 0`, `invariant n >= 0` alla riga 3 e `proc rompi()` con `n := -1`, `var C x := this.Clone()`, `n := 0`, e il programma esegue `C().rompi()`
+- **THEN** l'esecuzione si ferma con `Clone: the invariant of line 3 of m.C is false`
+
+### Requirement: Multislice legge un'istanza con piu' indici
+`c[e1, ..., en]` (n >= 2) con `c` istanza SHALL chiamare `c.Multislice(e1, ..., en)` e valere il suo
+risultato; senza il metodo l'errore e' `class <m>.<C>: Multislice not defined`. Gli indici sono
+argomenti posizionali: numero, default, variadici e tipi seguono le regole delle chiamate.
+
+#### Scenario: una matrice
+- **WHEN** la classe `M` ha `var array[int] v := [1, 2, 3, 4]` e `func int Multislice(int i, int j)` con `result := v[i * 2 + j]`, e il programma esegue `? M()[1, 0]`
+- **THEN** stampa `3`
+
+#### Scenario: senza Multislice
+- **WHEN** la classe `C` di `m` non ha `Multislice` e il programma esegue `? C()[1, 2]`
+- **THEN** l'esecuzione si ferma con `class m.C: Multislice not defined`
+
+### Requirement: Multistoreslice scrive un'istanza con piu' indici
+`c[e1, ..., en] := v` con `c` istanza SHALL chiamare `c.Multistoreslice(v, e1, ..., en)` (il valore per
+primo); senza il metodo l'errore e' `class <m>.<C>: Multistoreslice not defined`.
+
+#### Scenario: indici variadici
+- **WHEN** la classe `T` ha `var array[int] ultimo := []` e `proc Multistoreslice(int v, int idx ...)` con `ultimo := idx`, `ultimo.Append(v)`, e il programma esegue `var T t := T()`, `t[1, 2, 3] := 9`, `? t.ultimo`
+- **THEN** stampa `[1,2,3,9]`
+
+### Requirement: La forma di Multislice e Multistoreslice si controlla alla chiusura della classe
+`Multislice` SHALL essere una `func` e `Multistoreslice` una `proc` con almeno due parametri, entrambi
+non generici, altrimenti la definizione della classe SHALL fallire con `class <m>.<C>: Multislice
+must be a func`, `class <m>.<C>: Multistoreslice must be a proc with at least two parameters` o
+`... cannot be generic`.
+
+#### Scenario: Multistoreslice con un solo parametro
+- **WHEN** la classe `C` di `m` dichiara `proc Multistoreslice(any v)`
+- **THEN** la definizione fallisce con `class m.C: Multistoreslice must be a proc with at least two parameters`

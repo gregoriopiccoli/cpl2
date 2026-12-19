@@ -27,6 +27,10 @@ public:
   virtual obj* slice(const obj* idx) {throw domain_error("slice not implemented");}
   virtual void store(int intern, obj* value) {throw domain_error("store not implemented");}
   virtual void storeslice(obj* idx,obj* value) {throw domain_error("storeslice not implemented");}
+  // piu' indici (change indici-multipli): di default la catena di slice/storeslice; un'istanza chiama
+  // Multislice/Multistoreslice. Gli indici sono una copia: lo stack dell'interprete puo' crescere
+  virtual obj* multislice(const vector<obj*>& idx);
+  virtual void multistoreslice(const vector<obj*>& idx,obj* value);
   virtual void call(int parmCnt) {throw domain_error("call (without interpreter) not implemented");}
   virtual void call(int parmCnt,interp& interpreter){throw domain_error("call (with interpreter) not implemented");}
   // ingresso delle chiamate con parametri per nome: proc/func/metodi e builtin lo implementano,

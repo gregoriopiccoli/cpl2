@@ -1,0 +1,36 @@
+-- change clonazione: errori di forma di Clone (dichiarazioni: falliscono alla chiusura della classe,
+-- fuori da un try; verificati a mano uno alla volta)
+--
+-- class C
+--   func C Clone(int n)
+--   end
+-- end
+-- m:4: class m.C: Clone must be a func with no parameters
+--
+-- class C
+--   proc Clone()
+--   end
+-- end
+-- m:4: class m.C: Clone must be a func with no parameters
+--
+-- class C
+--   var int Clone
+-- end
+-- m:3: class m.C: Clone must be a func with no parameters
+--
+-- class C
+--   func [U] U Clone()
+--   end
+-- end
+-- m:4: class m.C: Clone cannot be generic
+--
+-- un caso non preso: stderr "clonazione_err:36: Clone: the result is not an instance of clonazione_err.B", exit 1
+class A
+  var int k := 3
+  func A Clone()
+    result := A()
+  end
+end
+class B(A)
+end
+? [B()].Clone()

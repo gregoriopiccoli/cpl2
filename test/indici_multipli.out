@@ -1,0 +1,22 @@
+7 3 [5,6]
+[[0,0],[2,0]]
+7 [[0,7],[2,0]]
+[[0,7],[2,5]] 3
+[1,9] 20 |10,20|
+|[5,2],x|
+[[1.5,3.0]]
+3 40 [1,2,3,40]
+11
+[1,2,3,9] 5
+30
+10 10
+a 3
+92: array: index 5 out of range
+98: slicing an array with a non integer index
+105: slice not implemented
+112: array[int]: value s is not compatible with type int
+119: array: the value is constant and cannot be modified
+127: class indici_multipli.Vuota: Multislice not defined
+133: class indici_multipli.Vuota: Multistoreslice not defined
+139: too many parameters calling Multislice
+145: class indici_multipli.M is not generic
