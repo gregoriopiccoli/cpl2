@@ -1,6 +1,5 @@
 DA FARE: (26)
 
-32. è necessario che "post" sia all'inizio di una proc/func
 31. semplificare raise con una cosa del tipo "check 0<=l<dim : 'Out of bound'"
 30. implementare il verifier che cambia le call mettendo il flag "non controllato"
 29. ribaltamento x! anche nei costruttori tipizzati (array[int](a!), dict[int](d!)), se servira'
@@ -16,6 +15,14 @@ DA FARE: (26)
 
 FATTO:
 
+34. verify: un "pre of f" confutato stampa il controesempio con gli ingressi del chiamante (prima
+    non stampava niente: chiamataRisolta non passava gli ingressi alla testa del chiamato); caso
+    preDaIngresso in test/verifica/chiamate.cpl e in controesempi.cpl
+33. manuali in docs/: aggiornati tipi, parametri, classi, generici, moduli, contratti (abstract,
+    local, attributi const, stati delle classi, funzioni pure, freccia A >> B, post in coda,
+    obblighi di verify) e rivisti i "Cosa non c'è ancora"; nuovo manuale "verify in cpl2.md";
+    riferimento ai manuali in AGENTS.md
+32. "post" anche in fondo a una proc/func, non solo all'inizio (change post-in-coda)
 15. fare chiamata a metodi da classe da cui si eredita
 14. fare metodi che devono essere ridefiniti per doppia eredità
 25. variabili definite in un blocco

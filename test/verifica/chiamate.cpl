@@ -61,3 +61,8 @@ func int somma(int! n)
     result := n + somma(n - 1)
   end
 end
+
+-- pre violato da un ingresso: il controesempio da' il valore del parametro del chiamante
+proc preDaIngresso(int! n)
+  ? dividi(10, n)
+end

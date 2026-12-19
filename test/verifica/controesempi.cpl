@@ -44,6 +44,7 @@ prova(tipi.intInBool)
 prova(tipi.risultato, nil)
 -- chiamate
 prova(chiamate.preViolato)
+prova(chiamate.preDaIngresso, 0)
 -- contratti
 prova(contratti.f, -9223372036854775808)
 prova(contratti.scambia, -9187351898489880594)

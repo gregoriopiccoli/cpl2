@@ -1,0 +1,391 @@
+# `verify`: il verificatore di cpl2
+
+`verify` prova a dimostrare, **senza eseguire niente**, che un programma cpl2 non si fermerà su un
+contratto falso o su un errore a runtime. Quando non ci riesce, cerca un **controesempio**: valori
+degli ingressi che portano all'errore.
+
+Questo manuale descrive:
+
+- come si lancia e come si legge il risultato;
+- gli obblighi che controlla;
+- come ragiona: unità, percorsi, cicli, chiamate;
+- come scrivere il codice perché `verify` dimostri di più;
+- i limiti attuali.
+
+I contratti in sé (`pre`, `post`, `assert`, `assume`, `old`, `begin`, quantificatori) sono descritti in
+`docs/contratti in cpl2.md`. Ogni esempio è stato eseguito con `z3` 4.13.3: gli output sono quelli
+reali. Il modulo degli esempi si chiama `m`.
+
+---
+
+## 1. Uso
+
+```sh
+./compiler prog.cpl
+./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
+./verify --all prog           # elenca anche gli obblighi dimostrati
+./verify --solver /path/z3 prog
+```
+
+- **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file.
+- **Risolutore:** `z3` dal `PATH`, oppure quello dato con `--solver`: va bene ogni risolutore SMT che
+  legga SMT-LIB2 e accetti `-T:10` (10 secondi per domanda).
+- **Uscita:** su stdout, in ordine di riga, una riga per ogni obbligo `refuted` o `not proved` (con
+  `--all` anche i `proved`), seguita dall'eventuale controesempio; l'ultima riga è il riassunto.
+
+  ```
+  <modulo>:<riga>: <obbligo> <esito>
+    counterexample: a = 0, b = nil
+  verify: <p> proved, <r> refuted, <n> not proved
+  ```
+
+- **Codice di uscita:** `1` se qualche obbligo è `refuted`, altrimenti `0`. `2` per gli errori di
+  `verify` stesso, scritti su stderr:
+
+  | errore | quando |
+  |---|---|
+  | `verify: cannot open p-code file: x.pcd` | il file non c'è |
+  | `verify: x is not cpl2 p-code` | non è p-code cpl2 |
+  | `verify: x has errors` | la compilazione era fallita |
+  | `verify: solver not found: z3` | il risolutore non c'è |
+  | `verify: solver error: ...` | il risolutore ha risposto con un errore |
+  | `unknown option: -x` (e l'uso) | un'opzione sconosciuta |
+
+---
+
+## 2. Un primo esempio
+
+```
+func int somma(int a, int b)
+  result := a + b
+end
+
+func int! somma2(int! a, int! b)
+  pre -1000 <= a <= 1000 and -1000 <= b <= 1000
+  result := a + b
+end
+```
+
+```
+$ ./verify m
+m:2: operand refuted
+  counterexample: a = 0, b = nil
+m:2: overflow refuted
+  counterexample: a = -9223372036854775808, b = -1
+verify: 4 proved, 2 refuted, 0 not proved
+```
+
+`somma` ha due errori possibili: un parametro `int` ammette `nil`, e `0 + nil` è un errore
+(`operand`); due interi grandi traboccano (`overflow`). `somma2` invece è dimostrata: `int!` esclude
+`nil` e il `pre` limita i valori.
+
+Un controesempio si può **rieseguire** con l'interprete, e deve fallire con l'errore dell'obbligo:
+
+```
+? somma(0, nil)                          -- m:2: the right operand of + is nil
+? somma(-9223372036854775808, -1)        -- m:2: integer overflow
+```
+
+---
+
+## 3. Gli obblighi
+
+Un **obbligo** è una condizione che deve valere in un punto del programma. `verify` ne crea uno per
+ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
+
+| obbligo | da dove viene | errore a runtime evitato |
+|---|---|---|
+| `assert` | ogni `assert` | `assert failed` |
+| `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
+| `pre` | il `pre` di un blocco `begin` | `pre failed` |
+| `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3) | `pre failed` |
+| `overflow` | `+ - *`, meno unario, `/`, `div`, il passo del `for` | `integer overflow` |
+| `division by zero` | `/ div mod` | `integer division by zero` |
+| `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
+| `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
+| `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano; anche `@x` | `x name not found`, `@x: not a variable` |
+| `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
+
+Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
+`post`, `pre of f` compaiono sempre con `--all`.
+
+### 3.1 `type of x`
+
+Si controlla ogni scrittura (`var x := ...`, `x := ...`, `result := ...`, gli argomenti di una
+chiamata risolta) in una variabile dichiarata con uno di questi tipi, con o senza `!`:
+
+- `int`, `bool`, `str`, `float`, `date`, `datetime`, `clocktime`;
+- una classe del modulo;
+- `array[...]`, `dict[...]`, `tuple[...]`, anche annidati;
+- un'istanziazione di una classe generica del modulo (`vector[int, 10]`).
+
+Le regole sono quelle dell'interprete con `-c`: `nil` va bene senza `!`, un `int` va in un `float`
+(la promozione), un'istanza va in una sua base. Un letterale contenitore appena scritto si controlla
+elemento per elemento; un contenitore letto da una variabile si giudica dal tipo dichiarato di quella
+variabile (`array[int]` dentro `array[float]` **non** è dimostrato: a runtime fallisce davvero).
+
+```
+class Forma
+end
+class Cerchio(Forma)
+end
+class Testo
+end
+proc p(Forma f, Cerchio c)
+  var Forma g := c            -- dimostrato: un Cerchio e' una Forma
+  var Cerchio h := f          -- non dimostrato: f puo' essere una Forma qualunque
+end
+var Forma t := Testo()
+var str s := 3
+var array[int] a := [1, "x"]
+```
+
+```
+m:9: type of h not proved
+  possible counterexample: f = <other value>, c = nil
+m:11: type of t refuted
+m:12: type of s refuted
+m:13: type of a refuted
+verify: 1 proved, 3 refuted, 1 not proved
+```
+
+Le unioni, i tipi `with`, gli alias, le classi di altri moduli e gli stati non si controllano: una
+scrittura lì dà un valore sconosciuto e conta come una chiamata, perché un predicato `with` esegue
+codice.
+
+---
+
+## 4. Gli esiti
+
+| esito | significato |
+|---|---|
+| `proved` | l'obbligo vale **sempre** |
+| `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` |
+| `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
+| `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`, o il `COMMENT` di un costrutto non finito): il resto dell'unità non è verificato |
+
+Le garanzie:
+
+- **`proved` non è mai sbagliato** per un'esecuzione con `--typecheck`. Un errore a runtime che
+  capiterebbe prima sullo stesso percorso conta come "non violato": l'esecuzione non arriva lì.
+- **`refuted`** vuol dire che il controesempio porta all'errore su un percorso senza approssimazioni,
+  **supponendo che ogni chiamata precedente ritorni normalmente** (come si suppone che passino i
+  controlli impliciti precedenti).
+- **`not proved`** non dice niente: il "possibile controesempio" va controllato a mano.
+
+Nei controesempi un valore che non è `nil`, un intero o un bool (una stringa, un oggetto...) si scrive
+`<other value>`.
+
+---
+
+## 5. Come ragiona
+
+### 5.1 Le unità
+
+`verify` divide il programma in **unità** e le verifica una per una:
+
+- il **codice del modulo** (senza i corpi di funzioni e classi), per primo;
+- ogni `func` e `proc`, compresi i metodi (`C.m`).
+
+In ogni unità i **parametri** sono gli ingressi, con qualunque valore del loro tipo dichiarato; i `pre`
+della funzione sono **ipotesi**; le variabili del modulo lette da una funzione hanno qualunque valore
+del loro tipo. Il controesempio dà i valori di questi ingressi.
+
+### 5.2 I percorsi
+
+Dentro un'unità `verify` segue tutti i percorsi: si divide a ogni `if`, `switch`, `and`/`or`, e riunisce
+i percorsi dove si incontrano. Dopo ogni controllo il percorso **suppone che l'errore non ci sia** (a
+runtime ci si sarebbe fermati):
+
+```
+proc p(int! x)
+  var int! a := nil
+  assert x > 0
+end
+```
+
+```
+m:2: type of a refuted
+  counterexample: x = 0
+m:3: assert refuted
+  counterexample: x = 0
+```
+
+Un **errore certo**, come `nil` in un `int!` o `assert 1 = 2`, non ferma la verifica: il codice dopo si
+verifica come se l'errore fosse corretto, per trovare anche gli errori successivi. Per questo
+l'`assert` è `refuted` anche se una vera esecuzione si fermerebbe alla riga 2.
+
+- **`switch type`** e `is` con `int`, `bool`, `any` (anche `!`) sanno il genere del valore nel ramo.
+- **`try`:** il corpo si verifica normalmente; i `catch` e il codice dopo il `finally` ripartono dallo
+  stato all'ingresso del `try`, con le variabili che il corpo scrive rese sconosciute. Un errore preso
+  da un `catch` resta un obbligo: `verify` dimostra che l'errore **non può** capitare, non che è
+  gestito.
+
+  ```
+  proc p(int! x)
+    try
+      ? 10 div x               -- m:3: division by zero refuted, counterexample: x = 0
+    catch (error e)
+      ? "zero"
+    end
+  end
+  ```
+
+- **Blocchi `begin`:** il `pre` del blocco è un obbligo dove si entra nel blocco, il `post` alla fine;
+  dopo valgono entrambi come ipotesi.
+
+### 5.3 I cicli
+
+Un ciclo non si srotola. All'inizio del ciclo le variabili che il corpo scrive prendono **qualunque
+valore del loro tipo**, e il percorso diventa **approssimato**: dopo, ci si può aspettare `not proved`.
+Fanno eccezione il `for`, che nel corpo sa `i <= fine` (o `>=` con passo negativo), e il `for each`, la
+cui variabile ha il tipo dichiarato nella testa.
+
+```
+func int! conta(int! n)
+  pre n >= 0
+  post result = n
+  result := 0
+  for int i := 1 to n
+    result := result + 1
+  end
+end
+```
+
+```
+$ ./verify --all m
+m:3: operand proved
+m:3: post not proved
+  possible counterexample: n = 0
+m:6: operand not proved
+  possible counterexample: n = 0
+m:6: overflow not proved
+  possible counterexample: n = 0
+m:6: type of result proved
+m:7: operand proved
+m:7: overflow not proved
+  possible counterexample: n = 9223372036854775807
+m:7: type of i proved
+verify: 4 proved, 0 refuted, 4 not proved
+```
+
+Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Gli
+invarianti di ciclo, che servirebbero qui, non ci sono ancora. Lo stesso vale per i quantificatori
+`all`/`exists`, che sono cicli: il loro risultato è un bool sconosciuto.
+
+### 5.4 Le chiamate
+
+Una chiamata è **risolta** quando chiama per nome, con argomenti posizionali, una `func`/`proc` del
+modulo senza parametri `@` o variadici, oppure un'istanziazione esplicita (`f[int](x)`) di una func
+generica del modulo senza vincoli. Allora:
+
+1. gli argomenti sono controllati con i tipi dei parametri (`type of x`);
+2. i `pre` del chiamato diventano l'obbligo **`pre of f`** sulla riga della chiamata;
+3. il risultato è un valore qualunque del tipo del risultato, **o `nil`** (una func può non assegnare
+   `result`), e le variabili del modulo e i parametri `@` diventano sconosciuti;
+4. i `post` del chiamato valgono come **ipotesi**.
+
+```
+func int! quadrato(int! x)
+  pre -1000 <= x <= 1000
+  result := x * x
+end
+
+proc usa(int! k)
+  ? quadrato(k)
+end
+```
+
+```
+m:7: pre of quadrato refuted
+  counterexample: k = 1001
+```
+
+Il controesempio dà i valori degli ingressi dell'unità **chiamante** (qui il parametro `k` di `usa`).
+
+Le chiamate risolte si annidano fino a profondità 3.
+
+**Riassunti.** Prima della verifica `verify` esegue ogni func del modulo (non i metodi) e chiede al
+risolutore se un percorso arriva alla fine con `result` ancora `nil`. Se no, le chiamate a quella func
+danno un risultato **non nil**. Così `var int! u := uno()` è dimostrato quando `uno` assegna sempre
+`result`, anche senza un `post result <> nil`.
+
+Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, built-in, argomenti per
+nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
+`is` con un tipo complesso, che possono eseguire codice (accessori, `Slice`, predicati `with`). Il
+risultato è un valore qualunque, le variabili del modulo diventano sconosciute, e il ricevente (`o` in
+`o.m()`) si suppone un oggetto, perché con `nil` l'esecuzione si sarebbe fermata lì. Il percorso **non**
+diventa approssimato, ma gli obblighi che dipendono dai valori cambiati sì:
+
+```
+var int contatore := 0
+proc incrementa()
+  contatore := contatore + 1
+end
+proc p()
+  contatore := 5
+  incrementa()
+  assert contatore = 5         -- m:8: assert not proved
+end
+```
+
+Le variabili del modulo che nessuna funzione può scrivere (**stabili**) non diventano sconosciute nel
+codice del modulo, nemmeno dopo una chiamata.
+
+### 5.5 Che cosa conosce dei valori
+
+- **Interi e bool:** il valore, con aritmetica esatta a 64 bit (anche la moltiplicazione e `div` fra
+  variabili, lasciate al risolutore).
+- **Stringhe, float, date, contenitori, oggetti:** solo il **genere** o la **classe**: abbastanza per
+  `type of x`, non per il valore. `s.Len` è un intero non negativo sconosciuto.
+- **Classi:** la gerarchia del modulo (basi e conformità). Un'istanza creata con `C()` è esattamente
+  `C`; un parametro `C` è `C` o una derivata.
+- **Generici:** un parametro di tipo è sconosciuto; i parametri valore `int`/`bool` di una classe, nei
+  suoi metodi, sono un ingresso del loro tipo; le istanziazioni scritte con letterali
+  (`vector[int, 10]`) sono note, così `var vector[int,10] v := vector[int,20]()` è `refuted`.
+
+---
+
+## 6. Come aiutare `verify`
+
+- **`T!` invece di `T`.** I tipi senza `!` ammettono `nil`, e un `int` che può essere `nil` rende ogni
+  aritmetica un possibile errore `operand`. Molti `refuted` spariscono dichiarando `int!`.
+- **`pre` per gli ingressi.** Diventano ipotesi nel corpo e obblighi in ogni chiamata.
+- **`post` per le funzioni chiamate.** Dopo una chiamata risolta `verify` conosce del risultato solo il
+  tipo e i `post`.
+- **`assume` per i fatti esterni** che `verify` non può conoscere (i limiti di un dato letto da un
+  file). Con prudenza: un `assume` falso rende "dimostrato" quello che segue.
+- **Chiamate risolvibili.** Argomenti posizionali, funzioni del modulo, istanziazioni scritte: sono le
+  chiamate di cui `verify` usa i contratti.
+- **Meno stato condiviso.** Una variabile del modulo che le funzioni scrivono diventa sconosciuta a
+  ogni chiamata; una costante (`const`) o una variabile stabile no.
+
+---
+
+## 7. Diagnosi
+
+`VERIFY_UNITA=1 ./verify m` elenca su stderr le unità trovate, con l'intervallo del p-code, la testa
+(`pre` e salvataggi di `old`) e la coda (`post`):
+
+```
+func quadrato [3,23) testa [8,15) coda [22,22)
+proc usa [24,36) testa [29,29) coda [35,35)
+```
+
+I controesempi dipendono dalla versione del risolutore: un'altra versione di `z3` può dare valori
+diversi con gli stessi esiti.
+
+---
+
+## 8. Cosa non c'è ancora
+
+- **Invarianti** di classe e di ciclo: senza, un `post` che dipende da un ciclo resta `not proved`.
+- **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
+  `Permutation`...).
+- **Valori** di stringhe, float, date e contenitori; i predicati `with` e le unioni.
+- **Chiamate** fra moduli, ai metodi, per nome o con spread, al template di una generica, alle
+  generiche con vincoli o con parametri valore: restano opache.
+- **Stati delle classi:** l'obbligo `state of f`; il `pre` implicito di un metodo in uno stato è
+  opaco.
+- **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma
+  `verify` non riscrive ancora niente; il piano è in `verifica_ottimizzazioni.cpl`.

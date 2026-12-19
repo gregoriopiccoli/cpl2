@@ -15,4 +15,6 @@ chiamate:61: overflow proved
 chiamate:61: pre of somma proved
 chiamate:61: overflow not proved
   possible counterexample: n = 1000
-verify: 9 proved, 1 refuted, 5 not proved
+chiamate:67: pre of dividi refuted
+  counterexample: n = 0
+verify: 9 proved, 2 refuted, 5 not proved

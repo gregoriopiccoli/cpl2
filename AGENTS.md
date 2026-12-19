@@ -5,6 +5,12 @@ no README, no formatters. Sources at the repo root; code comments, grammar notes
 messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
+The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
+`generici`, `moduli`, `eccezioni`, `contratti`, `verify` (`docs/<topic> in cpl2.md`). Each describes
+the language as it runs today, with examples whose outputs were produced by running them, and ends
+with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
+those lists, updates the manual too.
+
 ## Constraint: the interpreter runs p-code of every earlier version
 
 A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
@@ -2251,7 +2257,9 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
 - **Calls**: `CALL n` (no `N`/`S` flag; `V` and `P` do not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
   (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
   obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
-  `PRE`s become `pre of f` at the call line), then module variables and `@` parameters arbitrary,
+  `PRE`s become `pre of f` at the call line; the head's `Esec` gets the caller's `ingressi`, so a
+  refuted `pre of f` prints the caller's inputs as counterexample — before 2026-12-19 it printed
+  none: `chiamataRisolta` did not copy them), then module variables and `@` parameters arbitrary,
   the result a fresh value of the result type **or nil** (a func may never assign `result`;
   **not nil** when its summary says so, see below), and
   the callee's tail re-run (`M_CODA`: `POST`s are hypotheses; parameters the body writes are
@@ -2314,7 +2322,11 @@ regenerated with 4.8.12 (same outcomes, three values differ) and on 2026-12-19 r
 with **4.13.3**, the version installed here: `aritmetica.ver`, `chiamate.ver`, `contratti.ver`
 changed one counterexample value each, and the two of them in `controesempi.cpl`
 (`aritmetica.quadrato`, `contratti.scambia`) were updated after running them through the
-interpreter (same `controesempi.out`). `verify_test.sh`: 34 passed, 0 failed. Another solver or version may print
+interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` counterexample fix,
+`chiamate.cpl` got `preDaIngresso(int! n)` at its end (`chiamate:67: pre of dividi refuted`,
+`counterexample: n = 0`), run by `controesempi.cpl` as `prova(chiamate.preDaIngresso, 0)`; the two
+`pre of` refutations already in the fixtures have no inputs, so no other `.ver` changed.
+`verify_test.sh`: 34 passed, 0 failed. Another solver or version may print
 others again: regenerate after checking.
 Not done: loop/class `invariant`, `with` predicates, strings and containers, calls across modules,
 named/spread arguments, removing proved checks from the `.pcd` (planned in

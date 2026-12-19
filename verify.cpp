@@ -1474,6 +1474,8 @@ struct Esec {
     Esec testa(ctx,true,&g);
     testa.modo=M_TESTA;
     testa.profondita=profondita+1;
+    // gli ingressi sono quelli dell'unita' chiamante: un "pre of f" confutato ne stampa i valori
+    testa.ingressi=ingressi;
     testa.rigaChiamata=modo==M_UNITA?riga:rigaChiamata;
     testa.seqChiamata=modo==M_UNITA?qui:seqChiamata;
     testa.nomeChiamata=g.nome;
