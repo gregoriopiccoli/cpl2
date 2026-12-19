@@ -218,11 +218,8 @@ controvarianti, risultato covariante, nomi, func al posto di proc).
 
 Se l'operando di tipo di `is` non è un tipo, l'esecuzione SHALL fermarsi con un errore a runtime
 invece di produrre un booleano. Sono tipi, oltre a quelli di base, alle unioni, ai `T!`, ai `with`
-e ai tipi parametrici, le enum, le classi e i tipi proc/func. Dentro un tipo composto (alternativa
-di un'unione, elemento di `array`/`dict`/`tuple`) la parte che non è un tipo SHALL dare l'errore
-solo quando la verifica la esamina: se il risultato è deciso prima, o se non ci sono elementi da
-controllare, `is` dà il suo booleano senza errore. Una classe o func generica usata senza argomenti
-di tipo SHALL fallire con `<genere> <modulo>.<nome> is generic: give its type arguments`.
+e ai tipi parametrici, le enum, le classi e i tipi proc/func. Una classe o func generica usata senza
+argomenti di tipo SHALL fallire con `<genere> <modulo>.<nome> is generic: give its type arguments`.
 
 #### Scenario: Nome usato come tipo che contiene un valore
 
@@ -234,15 +231,20 @@ di tipo SHALL fallire con `<genere> <modulo>.<nome> is generic: give its type ar
 - **WHEN** sono dichiarate `class A` e `class D(A)` e vengono eseguiti `? (D() is A)`, `? (A() is D)` e `? (1 is A)`
 - **THEN** l'output è `true`, `false`, `false`
 
-#### Scenario: Un non tipo dentro un tipo composto
-
-- **WHEN** viene eseguito `var int mytype := 3` seguito da `? (1 is int|mytype)`, `? ([] is array[mytype])` e `? ("a" is int|mytype)`
-- **THEN** l'output è `true` e poi `true`, poi l'esecuzione fallisce con `is: 3 is not a type`
-
 #### Scenario: Una classe generica senza argomenti
 
 - **WHEN** è dichiarata `class [T] mia` e viene eseguito `? (1 is mia)`
 - **THEN** l'esecuzione fallisce con `class <modulo>.mia is generic: give its type arguments`
+
+### Requirement: Un non tipo dentro un tipo composto
+Dentro un tipo composto (alternativa di un'unione, elemento di `array`/`dict`/`tuple`) la parte che
+non è un tipo SHALL dare l'errore solo quando la verifica la esamina: se il risultato è deciso prima,
+o se non ci sono elementi da controllare, `is` dà il suo booleano senza errore.
+
+#### Scenario: Un non tipo dentro un tipo composto
+
+- **WHEN** viene eseguito `var int mytype := 3` seguito da `? (1 is int|mytype)`, `? ([] is array[mytype])` e `? ("a" is int|mytype)`
+- **THEN** l'output è `true` e poi `true`, poi l'esecuzione fallisce con `is: 3 is not a type`
 
 ### Requirement: Tipo con with
 

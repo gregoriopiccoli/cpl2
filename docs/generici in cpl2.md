@@ -258,8 +258,8 @@ l.metti(2)
   legato all'istanza.
 - **Ricorsione:** `m[U](x)` nel corpo chiama il metodo dell'istanza, quindi la versione ridefinita in
   una derivata.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
-  essere generici (`class m.C: Init cannot be generic`).
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori `get_x`/`set_x` non
+  possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
 
@@ -870,7 +870,7 @@ end
 - **Parametri valore:** espressioni calcolate negli argomenti (`vector[T, n+m]`), la forma implicita
   (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
   attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice` e gli accessori.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori.
 - **`verify`:** risolve solo le istanziazioni esplicite (`f[int](x)`) di una func generica del modulo
   **senza vincoli**; le chiamate al template (inferenza), le generiche con vincoli o con parametri
   valore e i metodi generici restano opachi. Un metodo generico è verificato con il parametro di tipo

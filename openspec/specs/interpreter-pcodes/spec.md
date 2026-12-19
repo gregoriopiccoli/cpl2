@@ -397,9 +397,7 @@ L'interprete SHALL eseguire `IMPORT` usando l'intero N del suo operando come num
 da consumare: SHALL caricare (o prendere dalla cache) ed eseguire, in ordine dal basso verso la
 cima, il modulo nominato da ciascuna delle N stringhe in cima allo stack, quindi SHALL rimuoverle
 lasciando intatto ciò che sta sotto di esse, senza stampare nulla. Per ogni modulo SHALL aggiungere
-al contesto corrente un simbolo con il nome dell'ultimo componente (`c` per `a.b.c`) il cui valore è
-il contesto del modulo. SHALL verificare che le N posizioni in cima contengano davvero stringhe e,
-in caso contrario, SHALL sollevare un errore a runtime senza caricare nulla.
+un simbolo con il nome dell'ultimo componente (`c` per `a.b.c`) che vale il contesto del modulo.
 
 #### Scenario: Un solo modulo
 
@@ -416,6 +414,10 @@ in caso contrario, SHALL sollevare un errore a runtime senza caricare nulla.
 
 - **WHEN** il programma dichiara `var int z := 5`, esegue `import a` e poi `? z`
 - **THEN** l'output è `5`: lo stack torna alla profondità che aveva prima di `IMPORTID`
+
+### Requirement: IMPORT controlla i nomi sullo stack
+`IMPORT` SHALL verificare che le N posizioni in cima allo stack contengano davvero stringhe e, in
+caso contrario, SHALL sollevare un errore a runtime senza caricare nulla.
 
 #### Scenario: Meno stringhe dell'operando
 
@@ -978,17 +980,20 @@ valore data con quell'anno, mese e giorno. La profondita' dello stack SHALL aume
 ### Requirement: DATE_CONST e' condivisa e valida al caricamento
 
 Il valore di `DATE_CONST` SHALL essere costruito una volta sola al caricamento del p-code e
-condiviso a ogni esecuzione dell'istruzione; nessuna operazione SHALL modificarlo. Un operando
-che non e' una data di calendario valida SHALL far fallire il caricamento del p-code, senza
-eseguire il programma: su stderr compare `<modulo>: invalid date: #<operando>` (senza riga) e il
-codice di uscita e' 1; per un modulo importato segue l'errore `import failed` dell'`import`. Lo
-stesso vale per `TIME_CONST` (`invalid time`) e `DATETIME_CONST` (`invalid date and time`).
+condiviso a ogni esecuzione dell'istruzione; nessuna operazione SHALL modificarlo.
 
 #### Scenario: La costante non viene modificata
 
 - **WHEN** lo stesso p-code `DATE_CONST 20261011` viene eseguito piu' volte e il valore e'
   confrontato o assegnato a una variabile
 - **THEN** ogni esecuzione produce lo stesso valore `2026-10-11`
+
+### Requirement: Una costante di data non valida ferma il caricamento
+Un operando di `DATE_CONST` che non e' una data di calendario valida SHALL far fallire il
+caricamento del p-code, senza eseguire il programma: su stderr compare `<modulo>: invalid date:
+#<operando>` (senza riga) e il codice di uscita e' 1; per un modulo importato segue l'errore `import
+failed` dell'`import`. Lo stesso vale per `TIME_CONST` (`invalid time`) e `DATETIME_CONST` (`invalid
+date and time`).
 
 #### Scenario: Operando non valido in un p-code scritto a mano
 

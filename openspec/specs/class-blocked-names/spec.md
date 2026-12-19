@@ -11,10 +11,8 @@ nessuna classe della gerarchia può avere un membro con uno di quei nomi.
 ### Requirement: Una classe blocca i nomi di modulo usati nei suoi metodi
 Una classe SHALL bloccare ogni nome nudo letto o assegnato nel corpo di un suo metodo, in un
 inizializzatore di attributo (`var T a := e` nel corpo della classe) o nella condizione di un
-`with` della classe, che, nel punto d'uso, non è un parametro né una `var` già dichiarata del metodo, non è un membro
-dichiarato nel corpo della classe ed è dichiarato al livello del modulo in un punto qualsiasi
-del sorgente (`var`, func/proc, class, simbolo di `import`). Gli altri nomi, i builtin
-compresi, SHALL NOT essere bloccati.
+`with` della classe, quando il nome e' dichiarato al livello del modulo in un punto qualsiasi del
+sorgente (`var`, func/proc, class, simbolo di `import`).
 
 #### Scenario: variabile di modulo letta da un metodo
 - **WHEN** il modulo dichiara `var int limite := 10` e `class B` ha `func bool ok(int v) result:=v<limite end`
@@ -32,14 +30,6 @@ compresi, SHALL NOT essere bloccati.
 - **WHEN** il modulo esegue `import q1` e un metodo di `B` legge `q1.x`
 - **THEN** `B` blocca `q1`
 
-#### Scenario: parametri, variabili del metodo e membri non sono bloccati
-- **WHEN** un metodo di `B` legge un suo parametro `v`, una sua `var t` già dichiarata e un membro `k` dichiarato nel corpo di `B` (anche dopo il metodo), e il modulo dichiara anche `v`, `t` e `k`
-- **THEN** `B` non blocca né `v`, né `t`, né `k`
-
-#### Scenario: builtin non dichiarato dal modulo
-- **WHEN** un metodo di `B` usa il builtin `At` e il modulo non dichiara `At`
-- **THEN** `B` non blocca `At`
-
 #### Scenario: inizializzatore di un membro
 - **WHEN** il corpo di `B` dichiara `var int a := limite` fuori da ogni metodo, e nessun metodo di `B` usa `limite`
 - **THEN** `B` blocca `limite` (l'inizializzatore si compila come un corpo di metodo): il listing di `asm` mostra `CLASSUSE limite`
@@ -47,6 +37,19 @@ compresi, SHALL NOT essere bloccati.
 #### Scenario: condizione di un with della classe
 - **WHEN** il corpo di `B` ha `with limite > 0` (con un `var int q` dentro) e nessun metodo di `B` usa `limite`, e `class D(B)` dichiara `var int limite := 5`
 - **THEN** la creazione di `D` fallisce con `class <modulo>.D: name 'limite' is blocked by class <modulo>.B (module name used in its methods)`
+
+### Requirement: I nomi locali, i membri e i builtin non si bloccano
+Una classe SHALL NOT bloccare un nome che, nel punto d'uso, e' un parametro o una `var` gia'
+dichiarata del metodo, o un membro dichiarato nel corpo della classe, anche se il modulo dichiara
+lo stesso nome. I builtin non dichiarati dal modulo SHALL NOT essere bloccati.
+
+#### Scenario: parametri, variabili del metodo e membri non sono bloccati
+- **WHEN** un metodo di `B` legge un suo parametro `v`, una sua `var t` già dichiarata e un membro `k` dichiarato nel corpo di `B` (anche dopo il metodo), e il modulo dichiara anche `v`, `t` e `k`
+- **THEN** `B` non blocca né `v`, né `t`, né `k`
+
+#### Scenario: builtin non dichiarato dal modulo
+- **WHEN** un metodo di `B` usa il builtin `At` e il modulo non dichiara `At`
+- **THEN** `B` non blocca `At`
 
 ### Requirement: CLASSUSE porta i nomi bloccati nel p-code
 Il compilatore SHALL emettere `CLASSUSE` (pcode 122) con i nomi bloccati dalla classe separati

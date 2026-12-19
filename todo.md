@@ -1,4 +1,4 @@
-DA FARE: (65)
+DA FARE: (67)
 
 50. invarianti, il seguito: verify che usa gli invarianti di classe; il controllo quando un attributo
     cambia attraverso @x o un contenitore condiviso; old negli invarianti; invarianti dei blocchi
@@ -28,6 +28,12 @@ DA FARE: (65)
 
 FATTO:
 
+52. manuali in docs/ ricontrollati rieseguendo gli esempi (output di verify, commenti delle righe ?,
+    blocchi "Output"): corretti l'output di verify --all su conta (type of result), "Pila is not
+    pure" in leggi, i metodi speciali che non possono essere generici (anche Slice, Storeslice, Eq)
+51. specifiche openspec: le 13 che non passavano "openspec validate --specs --strict" (requisiti con
+    piu' di 500 caratteri) divise in requisiti piu' piccoli, con gli stessi scenari e sei nuovi;
+    ora passano tutte (88). Archiviate le change risultato-assegnato, const-profondo e invarianti
 49. change invarianti: invariant di ciclo (in testa al corpo di while/for/for each/repeat, controllato
     a ogni valutazione della condizione) e di classe (dopo la costruzione, all'uscita delle chiamate
     esterne, dopo le scritture esterne, ereditati); verify fa l'induzione sugli invarianti di ciclo

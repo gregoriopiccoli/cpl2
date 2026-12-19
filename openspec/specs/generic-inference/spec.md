@@ -50,10 +50,8 @@ contenitore vuoto e un parametro non passato SHALL non dare informazione.
 ### Requirement: Il confronto scende nella struttura del parametro
 Dentro il tipo di un parametro l'inferenza SHALL scendere nella struttura: `array[T]` e `dict[T]`
 prendono `T` dal marchio di un contenitore marcato o da ciascun elemento (valore, per un dict) di uno
-aperto; `tuple[T, U]` da una tupla per posizione; `C[T]` da un'istanza di `C[A]`, di una classe che ne deriva o di una che vi dichiara la conformità
-(come per `-c`);
-`T!` come `T`; un variadico `T a ...`/`T d*` da ciascun valore raccolto; `T@ x` con `@v` dal tipo
-dichiarato di `v`. Unioni, firme e tipi `with` SHALL non dare informazione.
+aperto; `tuple[T, U]` da una tupla per posizione; `T!` come `T`. Unioni, firme e tipi `with` SHALL
+non dare informazione.
 
 #### Scenario: dagli elementi di un array aperto
 - **WHEN** si esegue `func [T] T primo(array[T] a)`, `result := a[0]`, `end`, `var any v := primo([nil, 3])`, `? v`
@@ -67,9 +65,18 @@ dichiarato di `v`. Unioni, firme e tipi `with` SHALL non dare informazione.
 - **WHEN** si esegue `proc [K, V] due(dict[K] d, tuple[K, V] t)`, `? K, " ", V`, `end`, `due({"a": 1}, |2, "x"|)`
 - **THEN** stampa `int str` (il tipo di un dict è quello dei valori)
 
+### Requirement: L'inferenza da istanze, variadici e riferimenti
+`C[T]` SHALL prendere `T` da un'istanza di `C[A]`, di una classe che ne deriva o di una che vi
+dichiara la conformità (come per `-c`); un variadico `T a ...`/`T d*` da ciascun valore raccolto;
+`T@ x` con `@v` dal tipo dichiarato di `v`.
+
 #### Scenario: da un'istanza di una classe generica
 - **WHEN** si esegue `class [T] pila`, `end`, `class pila_s(pila[str])`, `end`, `proc [T] elem(pila[T] p)`, `? T`, `end`, `elem(pila[int]())`, `elem(pila_s())`
 - **THEN** stampa `int` e poi `str`
+
+#### Scenario: da una classe conforme a un'istanziazione
+- **WHEN** si esegue `class [T, int k] piccola`, `end`, `proc [T, int n] pp(piccola[T,n] a, piccola[T,n] b)`, `? "pp ", n`, `end`, `class conforme <piccola[int,3]>`, `var any T`, `var int k`, `end`, `var piccola[int,3] conf := conforme()`, `pp(conf, conf)`
+- **THEN** stampa `pp 3` (prima: `cannot infer T of proc m.pp: give its type arguments`)
 
 #### Scenario: variadico
 - **WHEN** si esegue `func [T] int quanti(T a ...)`, `result := a.Len`, `end`, `? quanti(1, 2, 3)`
@@ -78,10 +85,6 @@ dichiarato di `v`. Unioni, firme e tipi `with` SHALL non dare informazione.
 #### Scenario: per riferimento
 - **WHEN** si esegue `proc [T] azzera(T@ x)`, `x := nil`, `end`, `var int k := 3`, `azzera(@k)`, `? k`
 - **THEN** stampa `nil`
-
-#### Scenario: da una classe conforme a un'istanziazione
-- **WHEN** si esegue `class [T, int k] piccola`, `end`, `proc [T, int n] pp(piccola[T,n] a, piccola[T,n] b)`, `? "pp ", n`, `end`, `class conforme <piccola[int,3]>`, `var any T`, `var int k`, `end`, `var piccola[int,3] conf := conforme()`, `pp(conf, conf)`
-- **THEN** stampa `pp 3` (prima: `cannot infer T of proc m.pp: give its type arguments`)
 
 ### Requirement: I legami di un parametro devono coincidere
 Se più argomenti danno informazione sullo stesso parametro di tipo, i tipi SHALL coincidere (stesso
@@ -125,11 +128,8 @@ infer <T> of <func|proc> <modulo>.<nome>: give its type arguments`, prima di ist
 ### Requirement: Inferenza nei metodi
 Le chiamate di un metodo generico senza argomenti di tipo SHALL inferire: su un'istanza (`o.m(x)`),
 nel corpo (`m(x)`, la versione della classe dell'istanza), `inherited.m(x)` e la chiamata qualificata
-`A.m(x)`, anche da un metodo non generico. In un metodo generico istanziato `inherited(x)` SHALL
-invece riusare gli argomenti di tipo correnti (un metodo non generico non può chiamare con
-`inherited(x)` un metodo generico della base: la ridefinizione è rifiutata, capability
-`generic-methods`). I messaggi SHALL nominare il
-metodo qualificato dalla classe.
+`A.m(x)`, anche da un metodo non generico. I messaggi SHALL nominare il metodo qualificato dalla
+classe.
 
 #### Scenario: ricorsione senza argomenti
 - **WHEN** si esegue `class C`, `func [U] int conta(array[U] a, int i)`, `if i >= a.Len`, `result := 0`, `else`, `result := 1 + conta(a, i + 1)`, `end`, `end`, `end`, `? C().conta([1, 2, 3], 0)`
@@ -146,6 +146,15 @@ metodo qualificato dalla classe.
 #### Scenario: errore nominato dalla classe
 - **WHEN** nel modulo `m` con `class C`, `func [U] U m(U x)`, `result := x`, `end`, `end` si esegue `? C().m(nil)`
 - **THEN** su stderr `cannot infer U of func m.C.m: give its type arguments`
+
+### Requirement: inherited in un metodo generico riusa gli argomenti di tipo
+In un metodo generico istanziato `inherited(x)` SHALL riusare gli argomenti di tipo correnti, senza
+inferire. Un metodo non generico non può chiamare con `inherited(x)` un metodo generico della base: la
+ridefinizione è rifiutata (capability `generic-methods`).
+
+#### Scenario: inherited con gli argomenti correnti
+- **WHEN** si esegue `class A`, `func [U] str m(U x)`, `result := "A " + x`, `end`, `end`, `class B(A)`, `func [U] str m(U x)`, `result := "B " + inherited(x)`, `end`, `end`, `? B().m[str]("y")`
+- **THEN** stampa `B A y`
 
 ### Requirement: Il costruttore di una classe generica non inferisce
 Chiamare un template di classe senza argomenti di tipo SHALL restare l'errore `class <modulo>.<nome>

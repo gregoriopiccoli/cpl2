@@ -63,9 +63,7 @@ Un nome preso con `from` è una copia, costante solo se lo era nel modulo d'orig
 compilatore non vede. Prima di leggerlo in una funzione pura (e prima di leggere un nome che il
 modulo non ha ancora dichiarato) il compilatore SHALL emettere `PURE_READ <nome>`; a runtime, se
 il modulo del codice ha quel nome e lo slot non è costante, l'esecuzione SHALL fermarsi con
-`'x' is a module variable: a pure func cannot read it` alla riga della lettura. Un nome che il
-modulo non ha (un built-in) passa. Un `.pcd` compilato prima non contiene `PURE_READ` e gira come
-prima.
+`'x' is a module variable: a pure func cannot read it` alla riga della lettura.
 
 #### Scenario: costante, func e classe prese con from
 - **WHEN** il modulo `q` dichiara `const int k := 3`, `func int f(int a) pure` e `class P`, e il programma esegue `from q import k, f, P`, una func pura con `result := k + f(1)` e una con `result := P() <> nil`
@@ -74,6 +72,14 @@ prima.
 #### Scenario: variabile presa con from
 - **WHEN** il modulo `q` dichiara `var int x := 5` e il programma esegue `from q import x`, `func int g() pure`, `result := x`, `end`, `? g()`
 - **THEN** l'esecuzione si ferma con `'x' is a module variable: a pure func cannot read it` alla riga di `result := x`
+
+### Requirement: PURE_READ di un nome che il modulo non ha
+`PURE_READ` di un nome che il modulo del codice non ha (un built-in) SHALL passare senza errori. Un
+`.pcd` compilato prima non contiene `PURE_READ` e SHALL girare come prima.
+
+#### Scenario: un built-in in una func pura
+- **WHEN** il programma esegue `func int g(str s) pure`, `result := At("a", s)`, `end`, `? g("casa")`
+- **THEN** stampa `1`
 
 ### Requirement: I nomi dichiarati dopo si controllano a fine sorgente
 
@@ -114,10 +120,7 @@ contato `'?' cannot be used in a pure func`.
 In un metodo `pure` l'istanza SHALL valere come un parametro in sola lettura: i campi (anche
 ereditati) e `this.x` si leggono, i metodi si chiamano (con il controllo di purezza a runtime),
 ma un'assegnazione a un campo, nudo o con `this.x :=`, SHALL essere l'errore di compilazione
-contato `'x' cannot be assigned in a pure func`. Limite noto: il compilatore non vede i campi
-ereditati, quindi un campo ereditato con lo stesso nome di una variabile del modulo è trattato come
-la variabile del modulo e la sua lettura è l'errore `'x' is a module variable: a pure func cannot
-read it`.
+contato `'x' cannot be assigned in a pure func`.
 
 #### Scenario: metodo che legge un campo
 - **WHEN** si esegue una classe con `var int n` e `func bool vuota() pure`, `result := n = 0`, `end`, e `? C().vuota()` dopo che `Init` ha posto `n := 0`
@@ -130,6 +133,11 @@ read it`.
 #### Scenario: campo ereditato
 - **WHEN** la classe `A` dichiara `var int m := 3` e `class B(A)` ha `func int g() pure`, `result := m`, `end`, e il programma esegue `? B().g()`
 - **THEN** l'output è `3`
+
+### Requirement: Un campo ereditato omonimo di una variabile del modulo (limite noto)
+Il compilatore non vede i campi ereditati, quindi in un metodo `pure` un campo ereditato con lo
+stesso nome di una variabile del modulo SHALL essere trattato come la variabile del modulo, e la sua
+lettura SHALL essere l'errore `'x' is a module variable: a pure func cannot read it`.
 
 #### Scenario: campo ereditato omonimo di una variabile del modulo (limite noto)
 - **WHEN** lo stesso programma dichiara anche `var int m := 0` al livello di modulo, prima delle classi

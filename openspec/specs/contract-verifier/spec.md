@@ -125,10 +125,7 @@ Ogni scrittura con un valore (`VAR_STORE`, `STORE`, `STORE_LOCAL`, `STORE_MODULE
 e gli argomenti di una chiamata risolta) in uno slot dichiarato `int`, `bool`, `str`, `float`,
 `date`, `datetime`, `clocktime`, `array[...]`, `dict[...]`, `tuple[...]`, con o senza `!`, o con
 una classe del modulo (`C`, `C!`), SHALL dare un obbligo `type of <nome>`: il valore appartiene al
-tipo con le regole di `--typecheck` (`nil` ammesso senza `!`, un int promosso in uno slot `float`,
-le classi derivate in uno slot di classe, i contenitori elemento per elemento). Un `VAR` senza
-valore non dà obblighi. Le scritture in slot di altri tipi (unioni, `with`, alias, classi di altri
-moduli) danno un valore qualunque, con gli effetti di una chiamata.
+tipo con le regole di `--typecheck`. Un `VAR` senza valore non dà obblighi.
 
 #### Scenario: nil in un int!
 - **WHEN** si verifica `var int! y := nil`
@@ -142,9 +139,18 @@ moduli) danno un valore qualunque, con gli effetti di una chiamata.
 - **WHEN** si verificano `var str s2 := 3`, `var array[int] ar := ["a"]` e, con `A` e `K` classi del modulo non imparentate, `var A x := K()`
 - **THEN** gli obblighi `type of s2`, `type of ar` e `type of x` sono `refuted`
 
+### Requirement: Gli slot di tipi non modellati
+Le scritture in slot di altri tipi (unioni, `with`, alias, classi di altri moduli) SHALL NOT dare
+obblighi di tipo: lo slot prende un valore qualunque, con gli effetti di una chiamata. Un valore che
+`verify` non conosce (opaco) scritto in uno slot modellato dà un obbligo `not proved`.
+
 #### Scenario: valore opaco
 - **WHEN** si verifica `var str s := "a"` seguito da `var int n := s.At("a")`
 - **THEN** l'obbligo `type of n` è `not proved`
+
+#### Scenario: uno slot di un'unione
+- **WHEN** si verifica `var int|str u := 1` seguito da `assert u = 1`
+- **THEN** non c'è un obbligo `type of u` e l'`assert` è `not proved`
 
 ### Requirement: Obblighi sui nomi
 Una lettura o una scrittura per nome (`LOAD x`, `STORE x`, `LOADREF x`) di un nome che né il modulo
@@ -162,12 +168,7 @@ Una chiamata posizionale (`CALL n` senza i flag `N` e `S`; `V` e `P` non contano
 `proc` dichiarata nello stesso modulo, letta con `LOAD_LOCAL`/`LOAD_MODULE`, senza parametri `@` né
 variadici, SHALL essere **risolta**: dà un obbligo `pre of <nome>` per ogni suo `pre`, e gli obblighi
 `type of` degli argomenti; dopo la chiamata valgono i suoi `post` che parlano solo di parametri,
-`result` e `old.` dei parametri. Lo stesso SHALL valere per una chiamata a un'istanziazione esplicita
-`f[T1, ...](...)` di una func generica del modulo **senza vincoli**, con gli argomenti di tipo al
-posto dei parametri di tipo; una func generica con vincoli, o chiamata senza argomenti di tipo
-(inferenza), resta una chiamata non risolta. Il risultato di una chiamata risolta è un valore del
-tipo del risultato o `nil`; SHALL essere non `nil` quando, prima della verifica, `verify` dimostra
-che nessun percorso del corpo della func arriva in fondo con `result` ancora `nil`.
+`result` e `old.` dei parametri.
 
 #### Scenario: pre violato
 - **WHEN** `func int dividi(int! a, int! b)` ha `pre b > 0` e il programma esegue `? dividi(1, 0)`
@@ -181,9 +182,20 @@ che nessun percorso del corpo della func arriva in fondo con `result` ancora `ni
 - **WHEN** il programma chiama una funzione importata da un altro modulo e poi fa un `assert` sul risultato
 - **THEN** l'`assert` è `not proved`
 
+### Requirement: Le istanziazioni di una generica senza vincoli sono risolte
+Una chiamata a un'istanziazione esplicita `f[T1, ...](...)` di una func generica del modulo **senza
+vincoli** SHALL essere risolta come le altre, con gli argomenti di tipo al posto dei parametri di
+tipo; una func generica con vincoli, o chiamata senza argomenti di tipo (inferenza), resta una
+chiamata non risolta.
+
 #### Scenario: istanziazione di una func generica senza vincoli
 - **WHEN** `func [T] int uno(T x)` ha `post result = 1` e il modulo esegue `assert uno[int](3) = 1`
 - **THEN** l'`assert` è `proved`
+
+### Requirement: Il risultato di una chiamata risolta
+Il risultato di una chiamata risolta SHALL essere un valore del tipo del risultato o `nil`; SHALL
+essere non `nil` quando, prima della verifica, `verify` dimostra che nessun percorso del corpo della
+func arriva in fondo con `result` ancora `nil`.
 
 #### Scenario: risultato mai nil
 - **WHEN** `func int sette()` ha il corpo `result := 7` e `func int usa()` ha il corpo `result := sette() + 1`
@@ -220,14 +232,17 @@ ciclo, dopo il `while` la sua negazione. Gli obblighi nel corpo si dimostrano in
 Un obbligo SHALL essere `refuted` solo quando il solver trova un controesempio, il percorso che lo
 raggiunge non passa da approssimazioni (cicli, `try`, test di tipo non modellati) e l'obbligo non
 dipende da valori approssimati; altrimenti SHALL essere `not proved`, con il controesempio come
-possibile. Una chiamata (e ciò che conta come tale: una chiamata non risolta, `LOADX`, `SLICE`,
-`LOAD_INHERITED`, un costruttore con `Init`...) SHALL rendere approssimati solo i valori che può
-cambiare, non il percorso: il controesempio vale **supponendo che ogni chiamata precedente ritorni
-normalmente**, come si suppone che ogni controllo implicito precedente passi.
+possibile.
 
 #### Scenario: controesempio dopo un ciclo
 - **WHEN** un `assert` falso per qualche valore si trova dopo un `while`
 - **THEN** è `not proved` e la riga del controesempio è `  possible counterexample: ...`
+
+### Requirement: Una chiamata approssima i valori, non il percorso
+Una chiamata (e ciò che conta come tale: una chiamata non risolta, `LOADX`, `SLICE`,
+`LOAD_INHERITED`, un costruttore con `Init`...) SHALL rendere approssimati solo i valori che può
+cambiare, non il percorso: il controesempio vale **supponendo che ogni chiamata precedente ritorni
+normalmente**, come si suppone che ogni controllo implicito precedente passi.
 
 #### Scenario: assert dopo una chiamata non risolta
 - **WHEN** si verifica `proc f(int! a, any h)`, `h()`, `assert a > 0`, `end`
@@ -237,14 +252,21 @@ normalmente**, come si suppone che ogni controllo implicito precedente passi.
 Quando l'ipotesi "nessun errore" di un obbligo è letteralmente falsa (una costante sbagliata, `nil`
 in un `T!`, un'istanza esatta di un'altra classe, un nome mai dichiarato, `assert 1 = 2`), l'obbligo
 SHALL essere registrato senza chiudere il percorso: il codice dopo SHALL essere verificato come se
-l'errore fosse corretto (uno slot scritto con un valore certamente sbagliato prende un valore
-qualunque del suo tipo dichiarato, il risultato dell'operazione è approssimato). Un obbligo dopo un
-errore certo può quindi essere `refuted` anche se un'esecuzione reale si ferma prima, al primo. Gli
-errori che dipendono dagli ingressi restano esclusi dopo il loro obbligo.
+l'errore fosse corretto. Un obbligo dopo un errore certo può quindi essere `refuted` anche se
+un'esecuzione reale si ferma prima, al primo.
 
 #### Scenario: due assert falsi
 - **WHEN** si verifica `func int ce(int! a)` con corpo `assert 1 = 2`, `assert a > 0`, `result := a`
 - **THEN** entrambi gli `assert` sono `refuted`
+
+### Requirement: Il valore dopo un errore certo
+Uno slot scritto con un valore certamente sbagliato SHALL prendere un valore qualunque del suo tipo
+dichiarato, e il risultato dell'operazione SHALL essere approssimato. Gli errori che dipendono dagli
+ingressi SHALL restare esclusi dopo il loro obbligo.
+
+#### Scenario: dopo nil in un int!
+- **WHEN** si verifica `func int g()` con corpo `var int! y := nil`, `assert y = nil`, `result := 1`
+- **THEN** `type of y` è `refuted` e l'`assert` è `not proved` (dopo, `y` è un int qualunque, mai nil)
 
 ### Requirement: Le dimostrazioni sono corrette
 `verify` SHALL non dare mai `proved` a un obbligo che un'esecuzione del programma con

@@ -27,10 +27,7 @@ per posizione. Il tipo di un valore diverso da `nil` SHALL escludere `nil`.
 ### Requirement: Un valore sta in un tipo se il suo tipo ne e' sottotipo
 
 Un valore diverso da `nil` SHALL stare in un tipo `T` se e solo se il suo tipo e' sottotipo di
-`T` e, quando `T` ha predicati `with`, questi valgono sul valore. Fanno eccezione i contenitori
-**aperti** (vedi `typed-containers`) e le tuple, che non hanno un tipo marcato: si controllano
-elemento per elemento (posizione per posizione per le tuple) contro il tipo degli elementi di
-`T`, non confrontando `array[any]`/`dict[any]` con `T`. Il trattamento di `nil` resta
+`T` e, quando `T` ha predicati `with`, questi valgono sul valore. Il trattamento di `nil` resta
 quello di ciascun uso: il check delle assegnazioni accetta `nil` nei tipi senza `!`, `is` lo
 ammette solo in `any` (vedi `type-checking` e `is-operator`).
 
@@ -38,6 +35,11 @@ ammette solo in `any` (vedi `type-checking` e `is-operator`).
 
 - **WHEN** con `--typecheck` sono dichiarate `class A` e `class D(A)` ed e' eseguito `var A x := D()` seguito da `? (x is A)`
 - **THEN** l'assegnazione e' accettata e l'output e' `true`
+
+### Requirement: Contenitori aperti e tuple si controllano elemento per elemento
+I contenitori **aperti** (vedi `typed-containers`) e le tuple, che non hanno un tipo marcato, SHALL
+essere controllati elemento per elemento (posizione per posizione per le tuple) contro il tipo degli
+elementi di `T`, senza confrontare `array[any]`/`dict[any]` con `T`.
 
 #### Scenario: Contenitore aperto controllato elemento per elemento
 

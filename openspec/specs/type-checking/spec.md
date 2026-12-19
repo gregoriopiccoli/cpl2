@@ -18,10 +18,8 @@ The type checks SHALL be disabled by default and SHALL be enabled only by the
 interpreter's `--typecheck`/`-c` option (see `interpreter-cli`). When the option is
 absent, an assignment whose value is incompatible with the variable's declared type
 MUST NOT fail, MUST NOT produce any type error message, and MUST assign the value as
-if the variable had no declared type, with two exceptions that do not depend on the option: an
-`int` assigned to a float-typed name is still promoted (see below), and an open array/dict
-assigned to a typed slot is still marked (see `typed-containers`). When the option is present,
-the checks behave as specified by the other requirements of this specification.
+if the variable had no declared type. When the option is present, the checks behave as specified by
+the other requirements of this specification.
 
 #### Scenario: Incompatible assignment without the option
 - **WHEN** the interpreter runs the program without `--typecheck`/`-c` and the program assigns a `str` value to a variable of type `int`
@@ -31,13 +29,18 @@ the checks behave as specified by the other requirements of this specification.
 - **WHEN** the interpreter runs the program with `--typecheck`/`-c` and the program assigns a `str` value to a variable of type `int`
 - **THEN** the type error message is printed and the program stops, as the checks behaved before this change
 
-#### Scenario: Promotion and marking without the option
-- **WHEN** the interpreter runs without `--typecheck`/`-c` the program `var array[int] a := ["x"]`, `? a`, `? (a is array[int])`, `var float g := 1`, `? g`
-- **THEN** the output is `[x]`, `true` and `1.0`: the array is marked and the int promoted, but nothing is rejected
-
 #### Scenario: Compatible assignments are unaffected by the switch
 - **WHEN** a program only assigns compatible values, with and without `--typecheck`/`-c`
 - **THEN** its execution and its output are identical in both cases
+
+### Requirement: Promotion and marking do not depend on the option
+Two adaptations SHALL happen with and without `--typecheck`/`-c`: an `int` assigned to a float-typed
+name is promoted (see below), and an open array/dict assigned to a typed slot is marked (see
+`typed-containers`).
+
+#### Scenario: Promotion and marking without the option
+- **WHEN** the interpreter runs without `--typecheck`/`-c` the program `var array[int] a := ["x"]`, `? a`, `? (a is array[int])`, `var float g := 1`, `? g`
+- **THEN** the output is `[x]`, `true` and `1.0`: the array is marked and the int promoted, but nothing is rejected
 
 ### Requirement: Assignment to variables must be type-compatible
 While type checking is enabled via the interpreter's `--typecheck`/`-c` option, the system

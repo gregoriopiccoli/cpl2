@@ -9,7 +9,12 @@ The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`,
 `generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). Each describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
-those lists, updates the manual too.
+those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
+compare a block followed by `verify` output (`$ ./verify ...` or `m:<line>: ...` lines) with what
+`./verify` prints, and the `? x -- value` comments and "Output" blocks with `./interpreter` (with and
+without `-c`); many blocks are fragments continuing an earlier one, schemas (`<istruzioni>`) or
+intended errors. Last done on 2026-12-19 (after invarianti, const-profondo, risultato-assegnato): all
+`verify` outputs and 33 commented blocks matched once three stale points were fixed.
 
 ## Constraint: the interpreter runs p-code of every earlier version
 
@@ -967,7 +972,7 @@ generic method instantiates the base's template with the same type arguments (`i
 metodoDaChiamare`, from the `contestoTipi` above the frame; elsewhere `inherited(x)` on a generic
 base method is the "is generic" error), `inherited.m[str](x)` and `A.m[str](x)` work as written. At
 `ENDCLASS`: an override generic on one side only is `class m.B: f is generic in m.A but not in m.B`
-(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice` and accessors cannot be generic
+(or `... in m.B but not in m.A`), `Init`/`Slice`/`Storeslice`/`Eq` and accessors cannot be generic
 (`class m.C: Init cannot be generic`); the same template reached through two bases (diamond) is one
 method, two different ones must be redefined. **Constraints are checked** (change controlli-vincoli):
 at the declaration, `controllaVincoli` (`GENERIC_CLASS`/`GENERIC_FUNC`, before the name is
@@ -1481,7 +1486,7 @@ and the `invarianti.empty()` test at materialization), `o.x :=` loop 811.765.672
 `assert`-like row; at a loop head (`LABEL` in `teste`) `Esec::invarianti(label)` recognizes the pieces
 right after the `LABEL` (`LINE`s, an expression found with `inizioEspressione`, `INVARIANT`, `LINE`;
 anything else, e.g. a quantifier, stops the search) and `eseguiInvarianti` runs them through a
-recursive `esegui` with `modoInv` 1 (obligation `invariant`) on the entry state, then after the havoc
+recursive `esegui` with `modoInv` 1 (obligation `invariant`, always listed with `--all` like `assert`) on the entry state, then after the havoc
 with `modoInv` 2 (hypothesis only: `obbligo` records nothing, every real evaluation is an entry or
 end-of-turn state), and a backward `GOTO` runs them with `modoInv` 1 before closing the path; the
 `repeat` pieces and the unrecognized ones are an obligation plus hypothesis where they are. No p-code
@@ -2635,6 +2640,17 @@ p-code as a comment block inside the same file (`test/simple_class.cpl` is the c
 `runtest` executes programs and compares output; it does not read those comments. `test_expr.txt` is
 a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference block; it is not in
 `test/`, so `runtest` never sees it.
+
+## OpenSpec
+
+Specs live in `openspec/specs/<capability>/spec.md`, changes in `openspec/changes/<name>` until they
+are archived (`openspec archive <name> --yes`, which merges the deltas into the specs and moves the
+change to `openspec/changes/archive/<date>-<name>`); archive only when the project owner asks. Since
+2026-12-19 every spec passes `openspec validate --specs --strict` (88 of 88): keep it so. The usual
+failure is a warning, a requirement whose text (between `### Requirement:` and its first `####
+Scenario:`) is over 500 characters: split it into requirements that each state one behaviour, each
+with at least one scenario, rather than cutting content. Check a change with `openspec validate <name>
+--strict` before archiving it, and the specs again afterwards.
 
 ## Git hygiene
 

@@ -60,13 +60,7 @@ millisecondi non sono zero.
 I sei confronti SHALL valere in ordine cronologico fra due `datetime` e fra due `clocktime`, e
 fra una `date` e un `datetime` in entrambi gli ordini, con la data presa a mezzanotte. Un
 `clocktime` confrontato con un altro tipo, o un `datetime` con un tipo diverso da `date` e
-`datetime`, SHALL essere un errore runtime; gli operatori aritmetici restano errori. Fa eccezione
-`nil` a destra (vedi `comparison-operators`): `=` e `<>` SHALL valere `false` e `true`, gli altri
-confronti SHALL fallire con `the right operand of <op> is nil`.
-
-#### Scenario: confronto con nil
-- **WHEN** il programma esegue `? (#2026-10-11 10:00# = nil), " ", (#10:00# <> nil)` e poi `? (#10:00# < nil)`
-- **THEN** stampa `false true` e poi l'esecuzione fallisce con `the right operand of < is nil`
+`datetime`, SHALL essere un errore runtime; gli operatori aritmetici restano errori.
 
 #### Scenario: ordine
 - **WHEN** il programma esegue `? (#10:00# < #10:00:00.001#)` e `? (#1961-05-16 10:00# > #1961-05-15 23:59#)`
@@ -83,6 +77,14 @@ confronti SHALL fallire con `the right operand of <op> is nil`.
 #### Scenario: somma
 - **WHEN** il programma esegue `? #10:00# + #10:00#`
 - **THEN** l'esecuzione fallisce con un errore runtime
+
+### Requirement: Confronti di datetime e clocktime con nil
+Con `nil` a destra (vedi `comparison-operators`) `=` e `<>` SHALL valere `false` e `true`, e gli
+altri confronti SHALL fallire con `the right operand of <op> is nil`.
+
+#### Scenario: confronto con nil
+- **WHEN** il programma esegue `? (#2026-10-11 10:00# = nil), " ", (#10:00# <> nil)` e poi `? (#10:00# < nil)`
+- **THEN** stampa `false true` e poi l'esecuzione fallisce con `the right operand of < is nil`
 
 ### Requirement: I tipi datetime e clocktime
 

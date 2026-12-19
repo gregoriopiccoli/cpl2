@@ -152,12 +152,11 @@ finire nel contenuto del file p-code.
 - **THEN** i relativi messaggi compaiono su stderr e non nel file p-code prodotto
 
 ### Requirement: Le diagnostiche identificano il file sorgente e la riga
-In modalita' file, ogni diagnostica SHALL riportare il percorso del file sorgente come
-prefisso, tranne `cannot open source: <percorsi>: <motivo>`, che non ha prefisso e nomina
-nel messaggio i percorsi tentati; una diagnostica che riguarda un punto del sorgente SHALL avere la forma
+In modalita' file, ogni diagnostica SHALL riportare il percorso del file sorgente come prefisso;
+una diagnostica che riguarda un punto del sorgente SHALL avere la forma
 `<sorgente>:<riga>:<colonna>: <messaggio>`, con il numero di riga che riparte da 1 per ciascun
-file e la colonna che parte da 1 e conta i caratteri UTF-8. In modalita' standard input le
-diagnostiche SHALL essere emesse senza il prefisso del sorgente (`<riga>:<colonna>: <messaggio>`).
+file e la colonna che parte da 1 e conta i caratteri UTF-8. Fa eccezione `cannot open source:
+<percorsi>: <motivo>`, senza prefisso, che nomina nel messaggio i percorsi tentati.
 
 #### Scenario: Prefisso con il nome del file
 - **WHEN** `b.cpl` contiene un errore di sintassi alla riga 3 e viene eseguito `compiler a.cpl b.cpl`
@@ -166,6 +165,10 @@ diagnostiche SHALL essere emesse senza il prefisso del sorgente (`<riga>:<colonn
 #### Scenario: La numerazione riparte per ogni file
 - **WHEN** due file diversi hanno ciascuno un errore di sintassi alla propria riga 1 e vengono compilati insieme
 - **THEN** entrambi i messaggi iniziano con `<file>:1:`
+
+### Requirement: In modalita' standard input le diagnostiche non hanno il prefisso del sorgente
+In modalita' standard input le diagnostiche SHALL essere emesse senza il prefisso del sorgente
+(`<riga>:<colonna>: <messaggio>`).
 
 #### Scenario: Modalita' standard input senza prefisso
 - **WHEN** l'utente esegue `compiler < a.cpl` e il sorgente ha un errore di sintassi alla riga 3

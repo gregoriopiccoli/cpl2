@@ -663,8 +663,8 @@ var scatola s := scatola()
   versione ridefinita in una classe derivata.
 - **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
   argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice` e gli accessori `get_x`/`set_x` non possono
-  essere generici (`class m.C: Init cannot be generic`).
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori `get_x`/`set_x` non
+  possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
 
@@ -915,4 +915,5 @@ m:24: preleva: invariant: saldo negativo
 - **Stati:** gli obblighi di `verify` (`state of f`), le transizioni dichiarate, il restringimento
   dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).
-- **Metodi speciali generici:** `Init` e gli accessori non possono essere generici.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Eq` e gli accessori non possono essere
+  generici.

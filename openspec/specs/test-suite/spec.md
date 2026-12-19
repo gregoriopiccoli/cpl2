@@ -272,13 +272,21 @@ Ogni `<dir>/pcd_vecchi/<x>.pcd` con accanto `<x>.out` SHALL essere copiato byte 
 directory temporanea ed eseguito senza ricompilarlo e senza `--jit` (`./interpreter --typecheck
 <x>.pcd`, con la sua directory temporanea come directory corrente), confrontando lo standard output
 con `<x>.out` come per un test completo. Questi test SHALL girare dopo i test completi ed essere
-riportati come `pcd_vecchi/<x>`. Un `.pcd` senza `.out` SHALL contare come fallimento. Un `<x>.cpl`
-accanto e' solo documentazione: `runtest` SHALL NOT compilarlo.
+riportati come `pcd_vecchi/<x>`.
 
 #### Scenario: p-code conservato eseguito com'e'
 - **WHEN** `pcd_vecchi/v.pcd` stampa `7`, `pcd_vecchi/v.out` contiene `7` e `pcd_vecchi/v.cpl` e' un sorgente diverso
 - **THEN** `runtest` riporta `PASSED pcd_vecchi/v`, senza compilare `v.cpl`
 
+### Requirement: Il p-code conservato ha bisogno del suo output e non si ricompila
+Un `.pcd` di `pcd_vecchi` senza `.out` SHALL contare come fallimento. Un `<x>.cpl` accanto e' solo
+documentazione: `runtest` SHALL NOT compilarlo.
+
 #### Scenario: p-code conservato senza output atteso
 - **WHEN** `pcd_vecchi/w.pcd` non ha accanto `w.out`
 - **THEN** `runtest` riporta `FAILED pcd_vecchi/w: kept p-code without a matching .out` e termina con codice di uscita 1
+
+#### Scenario: il sorgente accanto non si compila
+- **WHEN** `pcd_vecchi/v.cpl` contiene un errore di compilazione e `pcd_vecchi/v.pcd` con `v.out` e' corretto
+- **THEN** `runtest` riporta `PASSED pcd_vecchi/v`
+

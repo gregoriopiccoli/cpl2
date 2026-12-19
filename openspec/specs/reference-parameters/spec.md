@@ -33,11 +33,7 @@ variabile, nel momento stesso, ogni assegnazione a `x`. Le altre forme di uso di
 `@nome` SHALL indicare la variabile che una lettura di `nome` troverebbe in quel punto: una
 variabile locale (anche un parametro), una variabile del modulo, un campo dell'istanza in un
 metodo. Se `nome` è un parametro per referenza SHALL indicare la variabile a cui è legato. Un
-built-in SHALL essere un errore a runtime `@<nome>: not a variable`. Un nome dichiarato costante
-(classe, enum, simbolo di un `import`, modulo nativo compreso, func, proc, `const`) SHALL essere
-l'errore di compilazione `'<nome>' is a constant and cannot be passed by reference` quando il
-compilatore lo conosce già, altrimenti (per esempio una classe dichiarata dopo la func che la passa)
-l'errore a runtime `@<nome>: a constant cannot be passed by reference`. Un nome assente è `name not
+built-in SHALL essere un errore a runtime `@<nome>: not a variable`. Un nome assente è `name not
 found` come per una lettura.
 
 #### Scenario: referenza ripassata
@@ -51,6 +47,12 @@ found` come per una lettura.
 #### Scenario: nome che non è una variabile
 - **WHEN** il programma esegue `p(@At)`
 - **THEN** l'esecuzione fallisce con `@At: not a variable`
+
+### Requirement: Le costanti non si passano per referenza
+Un nome dichiarato costante (classe, enum, simbolo di un `import`, modulo nativo compreso, func,
+proc, `const`) SHALL essere l'errore di compilazione `'<nome>' is a constant and cannot be passed by
+reference` quando il compilatore lo conosce già, altrimenti (per esempio una classe dichiarata dopo
+la func che la passa) l'errore a runtime `@<nome>: a constant cannot be passed by reference`.
 
 #### Scenario: classe, enum o modulo nativo
 - **WHEN** si compila `p(@C)` con `class C` dichiarata prima, oppure `p(@alfa)` con `enum alfa a1`, oppure `p(@time)` dopo `import time`

@@ -184,7 +184,7 @@ codice.
 | `proved` | l'obbligo vale **sempre** |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
-| `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`, o il `COMMENT` di un costrutto non finito): il resto dell'unità non è verificato |
+| `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
 
 Le garanzie:
 
@@ -279,6 +279,7 @@ $ ./verify --all m
 m:3: operand proved
 m:3: post not proved
   possible counterexample: n = 0
+m:3: type of result proved
 m:6: operand not proved
   possible counterexample: n = 0
 m:6: overflow not proved
@@ -288,7 +289,7 @@ m:7: operand proved
 m:7: overflow not proved
   possible counterexample: n = 9223372036854775807
 m:7: type of i proved
-verify: 4 proved, 0 refuted, 4 not proved
+verify: 5 proved, 0 refuted, 4 not proved
 ```
 
 Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Lo
