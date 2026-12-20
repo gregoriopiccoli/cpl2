@@ -1,0 +1,99 @@
+-- verify: unioni, alias ed enum del modulo in type of x, is e switch type (change
+-- unioni-alias-enum-verify)
+type int with this > 0 positivo
+type array[int] interi
+type int|str numstr
+type int! intero
+type numstr|bool tre
+enum colore rosso, verde
+enum forma tondo, quadro
+
+-- unioni
+proc unFloat(float! x)
+  var int|str u := x
+end
+
+proc promosso(int! n)
+  var float|str u := n
+  assert (u is float)
+end
+
+proc nonNil(int i)
+  var numstr! u := i
+end
+
+proc nilAmmesso(int i)
+  var intero|str u := i
+end
+
+proc conWith(any x)
+  var positivo|str u := x
+end
+
+proc annidata(bool! b)
+  var tre t := b
+end
+
+proc unContenitore(array[str]! a)
+  var interi|str u := a
+end
+
+-- alias
+proc aliasArray(str! s)
+  var interi v := s
+end
+
+proc aliasParametro(interi a)
+  var array[int] b := a
+end
+
+-- enum
+proc intInEnum(int! n)
+  var colore c := n
+end
+
+proc valoreEnum()
+  var colore! c := colore.verde
+  assert (c is colore)
+end
+
+proc altroEnum()
+  var colore c := forma.tondo
+end
+
+proc enumInUnione(colore c)
+  var colore|int k := c
+end
+
+-- is e switch type
+proc nonFloat(int! n)
+  assert not (n is float)
+end
+
+proc isUnione(str! s)
+  assert (s is numstr)
+end
+
+proc isNil(colore c)
+  assert (c is colore)
+end
+
+proc scelta(colore! c)
+  var int k := 0
+  switch type c
+    case int
+      k := 1
+    case colore
+      k := 2
+  end
+  assert k = 2
+end
+
+-- una scrittura in un'unione non e' una chiamata
+var int g := 1
+proc cambia()
+  g := 2
+end
+var int|str m := 3
+m := "a"
+assert g = 1

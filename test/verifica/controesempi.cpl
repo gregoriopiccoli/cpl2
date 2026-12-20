@@ -25,6 +25,7 @@ import invarianti
 import indici_multipli
 import chiamate_builtin
 import domini_builtin
+import unioni_alias_enum
 
 proc prova(any f, any a ...)
   try
@@ -125,3 +126,10 @@ prova(domini_builtin.spostaData, #2026-01-01#)
 prova(domini_builtin.trovaVuoto, "abc")
 prova(domini_builtin.formato, #2026-01-01#)
 prova(domini_builtin.letterale)
+-- unioni, alias ed enum (change unioni-alias-enum-verify); <other value> scelto a mano
+prova(unioni_alias_enum.unFloat, 1.5)
+prova(unioni_alias_enum.nonNil, nil)
+prova(unioni_alias_enum.aliasArray, "a")
+prova(unioni_alias_enum.intInEnum, 0)
+prova(unioni_alias_enum.altroEnum)
+prova(unioni_alias_enum.isNil, nil)

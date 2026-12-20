@@ -783,7 +783,63 @@ static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
 // with, un'unione o un enum restano opachi
 static map<string,TipoD> parametriValore;
 
+// change unioni-alias-enum-verify: gli alias del modulo (type <tipo> <nome>: l'intervallo dei pcode
+// del tipo) e gli enum del modulo (nome -> valori). Un enum e' il genere "#e:<nome>"
+static map<string,pair<int,int>> aliasModulo;
+static map<string,set<string>> enumModulo;
+static bool risolviAlias(const string& n,TipoD& d);
+
+// un'unione: le alternative (appiattite) in un TipoS di genere "|"; t e' il tipo dei valori dello
+// slot: T_ANY (un'unione ammette tag diversi), T_UNK se un'alternativa non e' modellata (un with, una
+// firma: il controllo dell'interprete puo' eseguire codice), T_ANY senza tipo completo se una e' any
+static PTipo unione(const vector<TipoS>& alt,Ty& t){
+  auto c=make_shared<TipoS>();
+  c->t=T_OTHER; c->cls="|";
+  bool qualunque=false;
+  for (const TipoS& a:alt) {
+    if (a.t==T_UNK || (a.t==T_OTHER && a.cls.empty()) || (a.t==T_OTHERN && a.cls.empty())) { t=T_UNK; return nullptr; }
+    if (a.t==T_ANY) qualunque=true;
+    if (a.cls=="|" && a.t==T_OTHER) { for (const TipoS& b:a.args) c->args.push_back(b); }
+    else c->args.push_back(a);
+  }
+  t=T_ANY;
+  if (qualunque) return nullptr;
+  return c;
+}
+static bool eUnione(const TipoS& T){ return (T.t==T_OTHER || T.t==T_OTHERN) && T.cls=="|"; }
+// un int scritto in uno slot di questo tipo diventa un float (adattaTipo): un'alternativa float e
+// nessuna che accetti l'int
+static bool promuoveInt(const TipoS& T){
+  if (!eUnione(T)) return false;
+  bool fl=false;
+  for (const TipoS& a:T.args) {
+    if (a.t==T_INT || a.t==T_INTN || a.t==T_ANY) return false;
+    if (a.cls=="#float") fl=true;
+  }
+  return fl;
+}
+
 static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo=nullptr);
+
+// il tipo di un alias del modulo (memorizzato; un alias che usa se' stesso, o un'istanziazione,
+// resta sconosciuto)
+static bool risolviAlias(const string& n,TipoD& d){
+  static map<string,TipoD> fatti;
+  static set<string> inCorso;
+  auto f=fatti.find(n);
+  if (f!=fatti.end()) { d=f->second; return true; }
+  auto a=aliasModulo.find(n);
+  if (a==aliasModulo.end() || inCorso.count(n)) return false;
+  inCorso.insert(n);
+  vector<TipoD> pila;
+  bool ok=valutaTipi(a->second.first,a->second.second,pila,nullptr) && pila.size()==1 &&
+          pila[0].par<0 && pila[0].modello.empty() && !pila[0].istArgs;
+  inCorso.erase(n);
+  if (!ok) return false;
+  fatti[n]=pila[0];
+  d=pila[0];
+  return true;
+}
 
 // GENERIC_CLASS "vector T:0 dim=1" all'indice g: i tipi dei parametri valore. I vincoli e i tipi
 // sono i pcode fra il LINE della dichiarazione e g, nell'ordine dei parametri (k oggetti ciascuno)
@@ -852,10 +908,17 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
           for (size_t j=pila.size()-pop;j<pila.size();j++) c->args.push_back(completoD(pila[j]));
           tupla=c;
         }
+        PTipo u;
+        Ty tu=T_UNK;
+        if (x.code==P_OR_TYPE) {
+          vector<TipoS> alt;
+          for (size_t j=pila.size()-pop;j<pila.size();j++) alt.push_back(completoD(pila[j]));
+          u=unione(alt,tu);
+        }
         pila.resize(pila.size()-pop);
-        pila.push_back(tipoD(x.code==P_OR_TYPE?T_UNK:T_OTHER));
+        pila.push_back(tipoD(x.code==P_OR_TYPE?tu:T_OTHER));
         pila.back().cls=genereTipo(x.code);
-        pila.back().s=tupla;
+        pila.back().s=x.code==P_OR_TYPE?u:tupla;
         break;
       }
       case P_WITH_TYPE:
@@ -873,6 +936,8 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (d.par<0 && classiModulo.count(n)) { d.t=T_CLS; d.cls=n; }
         if (d.par<0 && astratteModulo.count(n) && !classiModulo.count(n)) { d.t=T_CLS; d.cls="@"+n; }
         if (d.par<0 && classiGeneriche.count(n)) d.modello=n;
+        if (d.par<0 && enumModulo.count(n) && !classiModulo.count(n)) { d.t=T_OTHER; d.cls="#e:"+n; }
+        if (d.par<0 && aliasModulo.count(n) && !classiModulo.count(n) && !risolviAlias(n,d)) d=TipoD();
         pila.push_back(d);
         break;
       }
@@ -975,6 +1040,25 @@ static TipoS tipoCompleto(const Val& t){
 // si sa: per un container marcato basta (e' giudicato dal suo tipo), altrimenti resta sconosciuto
 static bool sottotipoCerto(const TipoS& S,const TipoS& T){
   if (T.t==T_ANY) return true;
+  // le unioni (sottotipo dell'interprete): ogni alternativa di S, sotto un'alternativa di T; il !
+  // di T vuole che S escluda nil
+  if (eUnione(S)) {
+    if (T.t==T_OTHERN && S.t!=T_OTHERN) {
+      for (const TipoS& a:S.args) if (a.t==T_ANY || conNil(a.t)==a.t) return false;
+    }
+    TipoS T2=T;
+    if (eUnione(T)) T2.t=T_OTHER;
+    for (const TipoS& a:S.args) if (!sottotipoCerto(a,T2)) return false;
+    return true;
+  }
+  if (eUnione(T)) {
+    for (const TipoS& a:T.args) {
+      TipoS a2=a;
+      if (T.t==T_OTHERN) a2.t=nonNil(a2.t);
+      if (sottotipoCerto(S,a2)) return true;
+    }
+    return false;
+  }
   if (S.t==T_UNK || T.t==T_UNK || S.t==T_ANY) return false;
   bool sN=S.t==T_INTN || S.t==T_BOOLN || S.t==T_OTHERN || S.t==T_CLSN;
   bool tN=T.t==T_INTN || T.t==T_BOOLN || T.t==T_OTHERN || T.t==T_CLSN;
@@ -1220,19 +1304,25 @@ struct Esec {
   // tipi non modellati (unioni, with, firme) danno un booleano sconosciuto
   string entra(const TipoS& T,const Val& v,bool& approx){
     approx|=v.approx;
+    if (eUnione(T)) {
+      // una alternativa, ciascuna con la sua regola su nil (staIn per l'assegnazione); (..)! esclude nil
+      string r="false";
+      for (const TipoS& a:T.args) r=eOr(r,entra(a,v,approx));
+      return T.t==T_OTHERN?eAnd(eNot(tagE(v,0)),r):r;
+    }
     switch (T.t) {
       case T_ANY: return "true";
       case T_INT: case T_INTN: case T_BOOL: case T_BOOLN: return vincolo(T.t,v);
       case T_CLS: case T_CLSN: {
         // nil (senza !) o un'istanza della classe o di una derivata
-        string t3=tagE(v,3);
+        string t3=v.opaco?tagE(v,3):"false";      // un valore non opaco non e' un oggetto
         string ok=eAnd(t3,t3=="false"?"false":istanzaDi(v,T.cls,approx));
         return T.t==T_CLS?eOr(tagE(v,0),ok):ok;
       }
       case T_OTHER: case T_OTHERN: {
         if (T.cls.empty()) break;
         // nil (senza !), un int dove si vuole un float, o un valore del genere
-        string t3=tagE(v,3);
+        string t3=v.opaco?tagE(v,3):"false";
         string ok=eAnd(t3,t3=="false"?"false":delGenere(v,T,approx));
         if (T.cls=="#float") ok=eOr(tagE(v,1),ok);
         return T.t==T_OTHER?eOr(tagE(v,0),ok):ok;
@@ -1287,6 +1377,18 @@ struct Esec {
     return v;
   }
 
+  // adatta, piu' le unioni: un int in un'unione che lo promuove a float diventa un valore nuovo; un
+  // contenitore non sa con quale alternativa e' marcato
+  Val adattaS(const Var& x,const Val& v){
+    Val r=adatta(x.t,v);
+    if (x.ts && eUnione(*x.ts)) {
+      if (promuoveInt(*x.ts) && tagE(v,1)=="true") { Val f=vOpacoDi("#float"); f.approx=v.approx; return f; }
+      if (promuoveInt(*x.ts) && tagE(v,1)!="false") return nuovoDi(C(),T_ANY,true);
+      r.dich.reset();
+    }
+    return r;
+  }
+
   // gli effetti di una chiamata: variabili di modulo e parametri @ qualunque. I nuovi valori sono
   // approssimati (chi ne dipende lo e'), il cammino no: come per i controlli impliciti, si assume
   // che la chiamata termini normalmente, e un obbligo dopo di lei e' confutato se i suoi ingressi
@@ -1304,6 +1406,39 @@ struct Esec {
   // v appartiene al tipo t (regole di is), per IS e CASE_TYPE: int, int!, bool, bool!, any si
   // decidono sul tag; gli altri tipi danno un booleano sconosciuto, come una chiamata (un with
   // esegue codice)
+  // v appartiene a T con le regole di is: nil solo ad any, nessuna promozione; un contenitore solo
+  // se il suo tipo lo prova (gli elementi seguono le regole di is); "" se T non e' modellato
+  string appartieneS(const TipoS& T,const Val& v,bool& approx){
+    switch (T.t) {
+      case T_ANY: return "true";
+      case T_INT: case T_INTN: return tagE(v,1);
+      case T_BOOL: case T_BOOLN: return tagE(v,2);
+      case T_CLS: case T_CLSN: {
+        string t3=v.opaco?tagE(v,3):"false";
+        return eAnd(t3,t3=="false"?"false":istanzaDi(v,T.cls,approx));
+      }
+      case T_OTHER: case T_OTHERN: {
+        if (T.cls=="|") {
+          string r="false";
+          for (const TipoS& a:T.args) {
+            string x=appartieneS(a,v,approx);
+            if (x.empty()) return "";
+            r=eOr(r,x);
+          }
+          return r;
+        }
+        if (T.cls.empty()) return "";
+        string t3=v.opaco?tagE(v,3):"false";
+        if (t3=="false") return "false";
+        if (!genereContenitore(T.cls)) return eAnd(t3,delGenere(v,T,approx));
+        if (!v.di.empty() && v.di!=T.cls) return "false";
+        if (v.dich && sottotipoCerto(*v.dich,T)) return t3;
+        return eAnd(t3,ignoto(approx));
+      }
+      default: return "";
+    }
+  }
+
   string appartiene(const Val& v,const Val& t,bool& approx){
     approx=v.approx;
     if (t.tipo && (t.ty==T_INT || t.ty==T_INTN)) return tagE(v,1);
@@ -1316,6 +1451,11 @@ struct Esec {
       string t3=tagE(v,3);
       string k=t3=="false"?"false":istanzaDi(v,cls,approx);
       return C().def("Bool",eAnd(t3,k));
+    }
+    // i generi, gli enum, le unioni, gli alias (change unioni-alias-enum-verify): nessun codice
+    if (t.tipo && (t.tipoS || ((ct==T_OTHER || ct==T_OTHERN) && !cls.empty()))) {
+      string r=appartieneS(tipoCompleto(t),v,approx);
+      if (!r.empty()) return C().def("Bool",r);
     }
     effetti();
     approx=true;
@@ -1508,7 +1648,7 @@ struct Esec {
           if (ts!=tsModulo.end()) x.ts=ts->second;
           if (istanziazioneModulo(x,nome)) { x.v=valoreModello(nome,x,v); st.vars[chiave]=x; return; }
           bool certo=controllaTipo(nome,x.t,x.cls,x.ts,v);
-          x.v=certo?nuovoVar(x,x.t):adatta(x.t,v);
+          x.v=certo?nuovoVar(x,x.t):adattaS(x,v);
           segnaClasse(x);
           st.vars[chiave]=x;
           return;
@@ -1521,7 +1661,7 @@ struct Esec {
     Var& x=it->second;
     if (x.modello) { x.v=valoreModello(nome,x,v); return; }
     bool certo=controllaTipo(nome,x.t,x.cls,x.ts,v);
-    x.v=certo?nuovoVar(x,x.t):adatta(x.t,v);
+    x.v=certo?nuovoVar(x,x.t):adattaS(x,v);
     segnaClasse(x);
     if (x.t==T_UNK) effetti();
   }
@@ -1610,7 +1750,7 @@ struct Esec {
     if (x.modello) x.v=conValore?valoreModello(n,x,v):v;
     else {
       bool certo=conValore && controllaTipo(n,t,cls,ts,v);
-      x.v=certo?nuovoVar(x,t):adatta(t,v);
+      x.v=certo?nuovoVar(x,t):adattaS(x,v);
       if (conValore) segnaClasse(x);
     }
     st.vars[n]=x;
@@ -1700,6 +1840,18 @@ struct Esec {
 
   // dopo la lettura di un nome: il simbolo di un import di un modulo nativo (non nascosto da un
   // nome della func) diventa il contenitore delle sue funzioni
+  // un alias o un enum del modulo letto come tipo: mette il tipo sulla pila
+  bool tipoDiModulo(const string& nome){
+    if (classiModulo.count(nome)) return false;
+    if (enumModulo.count(nome)) { Val t=vTipo(T_OTHER); t.di="#e:"+nome; push(t); return true; }
+    if (!aliasModulo.count(nome)) return false;
+    TipoD d;
+    if (!risolviAlias(nome,d)) { push(vTipo(T_UNK)); return true; }
+    Val t=vTipo(d.t); t.di=d.cls; t.tipoS=d.s;
+    push(t);
+    return true;
+  }
+
   void simboloNativo(const string& nome){
     if (!nativiImportati.count(nome)) return;
     if (u && (u->metodo || u->nomiDichiarati.count(nome))) return;
@@ -2129,6 +2281,12 @@ struct Esec {
     c=cls; ts=ts0;
     if (par<0 || !targs || par>=(int)targs->size() || !(*targs)[par]) return t;
     const TipoS& a=*(*targs)[par];
+    if (eUnione(a)) {                     // un'unione: i valori sono any, il controllo sul tipo completo
+      auto x=make_shared<TipoS>(a);
+      if (parNonNil) x->t=T_OTHERN;
+      c.clear(); ts=x;
+      return T_ANY;
+    }
     Ty r=parNonNil?nonNil(a.t):a.t;
     c=a.cls;
     ts.reset();
@@ -2429,6 +2587,9 @@ struct Esec {
       case P_NOT_TYPE: {
         Val t=pop();
         if (t.istTipo) { t.istNonNil=true; push(t); return; }   // vector[int,10]!
+        if (t.tipo && t.tipoS && eUnione(*t.tipoS)) {           // (int|str)!: i valori restano any
+          auto c=make_shared<TipoS>(*t.tipoS); c->t=T_OTHERN; t.tipoS=c; push(t); return;
+        }
         string cls;
         Ty ty=tipoDa(t,cls);
         Val r=vTipo(t.tipo || !cls.empty()?nonNil(ty):T_UNK);
@@ -2445,6 +2606,13 @@ struct Esec {
         st.pila.resize(st.pila.size()-po);
         Val t=vTipo(x.code==P_OR_TYPE?T_UNK:T_OTHER);
         t.di=genereTipo(x.code);
+        if (x.code==P_OR_TYPE) {
+          vector<TipoS> alt;
+          for (const Val& e:el) alt.push_back(tipoCompleto(e));
+          Ty tu;
+          PTipo u=unione(alt,tu);
+          t=vTipo(tu); t.tipoS=u;
+        }
         if (x.code==P_ARRAY_TYPE || x.code==P_DICT_TYPE || x.code==P_TUPLE_TYPE) {
           // il tipo completo: gli elementi (un nome di posizione della tupla non conta)
           auto c=make_shared<TipoS>();
@@ -2464,12 +2632,17 @@ struct Esec {
         if (it!=st.vars.end()) it->second.cost=true;
         return;
       }
-      case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL: push(leggi(nome)); simboloNativo(nome); return;
-      case P_LOAD_MODULE: push(leggiModulo(nome)); simboloNativo(nome); return;
+      case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL:
+        if (x.code==P_LOAD_LOCAL && !funzione && tipoDiModulo(nome)) return;
+        push(leggi(nome)); simboloNativo(nome); return;
+      case P_LOAD_MODULE:
+        if (tipoDiModulo(nome)) return;
+        push(leggiModulo(nome)); simboloNativo(nome); return;
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) push(it->second.v);
+        else if (u && !u->metodo && !u->nomiDichiarati.count(nome) && tipoDiModulo(nome)) return;
         else {
           // un nome che ne' il modulo ne' la func dichiarano e che non e' un built-in: a runtime
           // "name not found"
@@ -2712,6 +2885,15 @@ struct Esec {
       }
       case P_LOADX: {
         if (!st.pila.empty() && caricaBuiltin(x.op)) return;
+        // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
+        if (!st.pila.empty() && cima().tipo && cima().di.compare(0,3,"#e:")==0) {
+          auto e=enumModulo.find(cima().di.substr(3));
+          if (e!=enumModulo.end() && e->second.count(x.op)) {
+            Val t=pop();
+            push(vOpacoDi(t.di.c_str()));
+            return;
+          }
+        }
         // l'accessore Len di str, array, dict e tuple: un int >= 0, nessun codice eseguito. Sul
         // nil e' un errore a runtime: il cammino assume che non ci sia, come gli altri controlli
         if (x.op=="Len" && !st.pila.empty()) {
@@ -3026,7 +3208,19 @@ static void dividiInUnita(){
       case P_WITH_TYPE: k=fineDi[k]; break;
       case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: case P_CATCH:
       case P_TYPEDECL: case P_ENUM:
-        nomiModulo.insert(primaParola(x.op)); break;
+        nomiModulo.insert(primaParola(x.op));
+        if (x.code==P_ENUM) {
+          istringstream is(x.op); string e,v;
+          is >> e;
+          set<string>& vs=enumModulo[e];
+          while (is >> v) vs.insert(v);
+        } else if (x.code==P_TYPEDECL) {
+          // il tipo: i pcode dal LINE precedente (type e' un'istruzione di modulo, su una riga)
+          int a=k-1;
+          while (a>=0 && prg[a].code!=P_LINE) a--;
+          aliasModulo[x.op]={a+1,k};
+        }
+        break;
       case P_IMPORTID: case P_IMPORTIDX: {           // il modulo, il suo ultimo componente, i nomi di from
         nomiModulo.insert(x.op);
         size_t d=x.op.rfind('.');

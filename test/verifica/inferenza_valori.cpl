@@ -39,6 +39,6 @@ var vector[int!,10] d3 := vector[int,10]()       -- int! non e' int: confutato
 var vector[A,10] d4 := vector[A,10]()            -- uguale: non elencato
 var vector[int,10] d5 := nil                     -- nil: nessun obbligo
 d5 := vector[int,30]()                           -- anche in un'assegnazione: confutato
-var vector[numstr,10] d6 := vector[numstr,10]()  -- un alias: non si sa, non dimostrato
+var vector[numstr,10] d6 := vector[numstr,10]()  -- un alias, risolto: uguale, non elencato
 
 -- i casi dentro le funzioni sono in inferenza_funzioni.cpl (importato da controesempi.cpl)

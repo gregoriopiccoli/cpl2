@@ -2544,9 +2544,30 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   term gets a named constant defined by an axiom (`Ctx::def`), so merges never blow up. Strings,
   floats, dates, containers, objects are tag 3. Types (`Ty`): `int`, `int!`, `bool`, `bool!`, `any`,
   other base types and containers (`T_OTHER`), a class of the module (`T_CLS`/`T_CLSN`, the name
-  in `Val::di`/`Var::cls`/`Parm::cls`) and `T_UNK` (unions, `with`, aliases, classes of other
-  modules, generic classes, states: a store there gives a fresh value and counts as a call, since
-  a `with` predicate runs code). **Classes** (`classiModulo`, from `CLASS` + the `LOAD`s before
+  in `Val::di`/`Var::cls`/`Parm::cls`) and `T_UNK` (`with`, unions with an unmodelled alternative,
+  classes, aliases and enums of other modules, generic classes, states: a store there gives a fresh
+  value and counts as a call, since a `with` predicate runs code). **Unions, aliases, enums** (change
+  unioni-alias-enum-verify): a union whose alternatives are all modelled is a `TipoS` of genre `|`
+  (`unione()`: alternatives flattened in `args`; `T_UNK` if one is unmodelled, `T_ANY` without a full
+  type if one is `any`), built by `OR_TYPE` in `passo` and `valutaTipi`; the slot's value type is
+  `T_ANY` (no effects on a store), `ts` the union; `NOT_TYPE` on it gives `T_OTHERN` in the full type
+  (in source only through an alias: `(int|str)!` is a signature type). `entra` = OR of the
+  alternatives (each with its nil rule), `sottotipoCerto` handles unions on both sides, `adattaS`
+  (after `adatta`) gives a `#float` value when `promuoveInt` (a float alternative and none taking an
+  int) and drops `dich`. Aliases: `aliasModulo` (each module `TYPEDECL`: the pcodes from the previous
+  `LINE`), resolved by `risolviAlias` (memoized, recursion guard) in `valutaTipi`'s `LOAD*` and by
+  `tipoDiModulo` in `passo` (`LOAD_MODULE`; `LOAD_LOCAL` only in the module unit; `LOAD` of a name the
+  unit does not declare, not in methods). Enums: `enumModulo` (from module `ENUM`), genre
+  `#e:<name>` (a `#` genre: not an instance, `delGenere` compares names); `LOADX v` on an enum type
+  with `v` one of its values is an exact non-nil value of that genre, no effects. `appartieneS` (for
+  `IS`/`CASE_TYPE`, `is` rules: nil only in `any`, no promotion, a container only when its `dich`
+  proves it) decides base genres, enums, unions, aliases and classes without effects. `entra` and
+  `appartieneS` take `tag 3` as false for a value that is not `opaco`. Test:
+  `test/verifica/unioni_alias_enum.cpl` (six refuted cases in `controesempi.cpl`);
+  `inferenza_valori.cpl`'s `d6` (an alias argument) is no longer `not proved`. A union as the type
+argument of a resolved generic call is substituted whole (`tipoParm`); `f[ios]` with one argument
+compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-20-unioni-alias-enum-verify`. **Classes** (`classiModulo`, from `CLASS` + the `LOAD`s before
   `INHERIT`/`IMPLEMENTS`; a base that is not a simple name makes the hierarchy unknown):
   `derivaDa(a,b)` answers yes/no/unknown, bases and interfaces alike. A value knows its class in
   `Val::di` (+ `esatta`): an instance built by `C()` is exactly `C`, a slot or parameter of type `C`
@@ -2604,7 +2625,8 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   unresolved. `C()` on a class of the module with no arguments, no `Init` and no attribute
   initializers, in itself and its bases (`classeSemplice`), runs no code: an exact instance and no
   effects; otherwise the instance comes with the effects of a call. Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
-  `STORESLICE`, `is` with a complex type: an arbitrary (approximate) result and module variables
+  `STORESLICE`, `is` with an unmodelled type (`with`, signatures; base genres, enums, unions, aliases and module
+  classes are decided by `appartieneS`): an arbitrary (approximate) result and module variables
   arbitrary; the path itself is not approximate (see "refuted" above).
 - **Summaries** (`riassunti()`, before the verification): the module code is run silently (for
   the types of module variables), then every func of the module that is not a method is run and
@@ -2625,8 +2647,9 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   module-level refutation, checked by hand like `rifiutato.cpl`, see "Tests" below).
 - **`CASE_TYPE`** (`switch type`) is modelled as `IS` (`appartiene()`, shared): `int`/`int!`/
   `bool`/`bool!`/`any` jump on the selector's tag, so in a `case int` branch the variable read as
-  selector is known to be an int until it is reassigned; any other type is an unknown bool, with the
-  effects of a call and an approximate path. Test: `test/verifica/switch_type.cpl`.
+  selector is known to be an int until it is reassigned; base genres, enums, unions, aliases and
+  module classes are decided without effects (`appartieneS`, change unioni-alias-enum-verify); any
+  other type is an unknown bool, with the effects of a call and an approximate path. Test: `test/verifica/switch_type.cpl`.
 - **`=`/`<>` follow the interpreter**: with a nil operand they are always defined (no
   obligation); an int or bool on the left with a non-nil value of another kind is an `operand`
   error; an int against a float, or an opaque left operand, gives an unknown result. An opaque left
@@ -2774,7 +2797,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

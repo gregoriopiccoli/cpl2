@@ -33,10 +33,13 @@ DA FARE: (74)
     l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
 60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
 58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
-63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: unioni/alias/enum in type of x, for con passo 0 e for each su un non-collezione, nomi nei
+63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: for con passo 0 e for each su un non-collezione, nomi nei
     metodi, indici e chiavi, metodi delle classi del modulo)
 
 FATTO:
+
+66. change unioni-alias-enum-verify: type of x, is e switch type per unioni, alias ed enum del modulo.
+    Archiviata (2026-12-20-unioni-alias-enum-verify)
 
 65. change domini-builtin-verify: gli errori di dominio dei built-in sono obblighi "pre of <f>" e
     "overflow" alla chiamata; decisi sugli interi, mai proved su valori non modellati (lunghezze,

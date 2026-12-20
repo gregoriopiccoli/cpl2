@@ -4,5 +4,4 @@ inferenza_valori:36: type of d1 refuted
 inferenza_valori:37: type of d2 refuted
 inferenza_valori:38: type of d3 refuted
 inferenza_valori:41: type of d5 refuted
-inferenza_valori:42: type of d6 not proved
-verify: 1 proved, 5 refuted, 1 not proved
+verify: 1 proved, 5 refuted, 0 not proved

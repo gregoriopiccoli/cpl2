@@ -128,7 +128,11 @@ chiamata risolta) in una variabile dichiarata con uno di questi tipi, con o senz
   l'astratta stessa e le func/proc del modulo che la dichiarano con `<f>`, anche attraverso un'altra
   astratta; un valore di cui non si sa da dove viene (un parametro `any`) dà `not proved`;
 - `array[...]`, `dict[...]`, `tuple[...]`, anche annidati;
-- un'istanziazione di una classe generica del modulo (`vector[int, 10]`).
+- un'istanziazione di una classe generica del modulo (`vector[int, 10]`);
+- un enum del modulo: ci stanno i suoi valori (`colore.rosso`);
+- un'unione di questi tipi (`int|str`, `colore|int`, `interi|str`): un valore va bene se va bene per
+  una delle alternative;
+- un alias del modulo (`type array[int] interi`) di uno di questi tipi: vale il tipo che nomina.
 
 Le regole sono quelle dell'interprete con `-c`: `nil` va bene senza `!`, un `int` va in un `float`
 (la promozione), un'istanza va in una sua base. Un letterale contenitore appena scritto si controlla
@@ -177,9 +181,46 @@ m:5: type of result refuted
   counterexample: b = false
 ```
 
-Le unioni, i tipi `with`, gli alias, le classi di altri moduli e gli stati non si controllano: una
-scrittura lì dà un valore sconosciuto e conta come una chiamata, perché un predicato `with` esegue
-codice.
+**Unioni, alias ed enum.** Le regole sono quelle dell'interprete: in un'unione `nil` va bene se va
+bene per un'alternativa, un `int` in `float|str` diventa un float, e `numstr!` (un alias di
+un'unione con `!`) esclude `nil`. Un'unione si scrive con un alias quando le serve il `!`: `(int|str)!`
+è il tipo di una proc con un parametro `int|str`.
+
+```
+type array[int] interi
+type int|str numstr
+enum colore rosso, verde
+proc p(float! x, int i, int! n, str! s)
+  var int|str u := x
+  var numstr! w := i
+  var float|str f := n
+  var interi a := s
+  var colore c := n
+  var colore! d := colore.verde
+  assert (f is float)
+end
+```
+
+```
+$ ./verify --all m
+m:5: type of u refuted
+  counterexample: x = <other value>, i = nil, n = 0, s = <other value>
+m:6: type of w refuted
+  counterexample: x = <other value>, i = nil, n = 0, s = <other value>
+m:8: type of a refuted
+  counterexample: x = <other value>, i = 0, n = 0, s = <other value>
+m:9: type of c refuted
+  counterexample: x = <other value>, i = 0, n = 0, s = <other value>
+m:11: assert proved
+verify: 1 proved, 4 refuted, 0 not proved
+```
+
+Le righe 7 e 10 non danno obblighi: valgono per costruzione. Un contenitore marcato scritto in
+un'unione (`array[str]` in `interi|str`) dà `not proved`, come in un tipo contenitore diverso.
+
+I tipi `with` (anche come alternativa di un'unione), gli enum di una classe, gli alias e gli enum di
+altri moduli, le classi di altri moduli e gli stati non si controllano: una scrittura lì dà un valore
+sconosciuto e conta come una chiamata, perché un predicato `with` esegue codice.
 
 ### 3.2 `class C`
 
@@ -308,7 +349,9 @@ Un **errore certo**, come `nil` in un `int!` o `assert 1 = 2`, non ferma la veri
 verifica come se l'errore fosse corretto, per trovare anche gli errori successivi. Per questo
 l'`assert` è `refuted` anche se una vera esecuzione si fermerebbe alla riga 2.
 
-- **`switch type`** e `is` con `int`, `bool`, `any` (anche `!`) sanno il genere del valore nel ramo.
+- **`switch type`** e `is` con `int`, `bool`, `any` (anche `!`) sanno il genere del valore nel ramo;
+  con i tipi base, gli enum, le unioni, gli alias e le classi del modulo sono decisi con le regole di
+  `is` (`nil` appartiene solo ad `any`, un `int` non è un `float`), senza gli effetti di una chiamata.
 - **`try`:** il corpo si verifica normalmente; i `catch` e il codice dopo il `finally` ripartono dallo
   stato all'ingresso del `try`, con le variabili che il corpo scrive rese sconosciute. Un errore preso
   da un `catch` resta un obbligo: `verify` dimostra che l'errore **non può** capitare, non che è
@@ -665,7 +708,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   ipotesi in testa al ciclo.
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
-- **Valori** di stringhe, float, date e contenitori; i predicati `with` e le unioni.
+- **Valori** di stringhe, float, date e contenitori; i predicati `with`; gli enum di classe e di
+  altri moduli; quale alternativa di un'unione marca un contenitore.
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
   e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.

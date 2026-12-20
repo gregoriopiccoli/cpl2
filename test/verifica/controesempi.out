@@ -70,3 +70,9 @@ domini_builtin:68: AddDays: date out of range 0000-9999
 domini_builtin:81: At: find cannot be empty
 domini_builtin:85: Format: unclosed [ in pattern
 domini_builtin:89: Remove: index out of range
+unioni_alias_enum:13: u: value 1.5 is not compatible with type int|str
+unioni_alias_enum:22: u: value nil is not compatible with type int|str!
+unioni_alias_enum:43: v: value a is not compatible with type array[int]
+unioni_alias_enum:52: c: value 0 is not compatible with type colore
+unioni_alias_enum:61: c: value forma.tondo is not compatible with type colore
+unioni_alias_enum:78: assert failed

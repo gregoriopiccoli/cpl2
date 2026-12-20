@@ -1,0 +1,23 @@
+unioni_alias_enum:13: type of u refuted
+  counterexample: x = <other value>
+unioni_alias_enum:18: assert proved
+unioni_alias_enum:22: type of u refuted
+  counterexample: i = nil
+unioni_alias_enum:26: type of u proved
+unioni_alias_enum:38: type of u not proved
+  possible counterexample: a = <other value>
+unioni_alias_enum:43: type of v refuted
+  counterexample: s = <other value>
+unioni_alias_enum:47: type of b proved
+unioni_alias_enum:52: type of c refuted
+  counterexample: n = 0
+unioni_alias_enum:57: assert proved
+unioni_alias_enum:61: type of c refuted
+unioni_alias_enum:65: type of k proved
+unioni_alias_enum:70: assert proved
+unioni_alias_enum:74: assert proved
+unioni_alias_enum:78: assert refuted
+  counterexample: c = nil
+unioni_alias_enum:89: assert proved
+unioni_alias_enum:99: assert proved
+verify: 9 proved, 6 refuted, 1 not proved
