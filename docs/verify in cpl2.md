@@ -112,6 +112,8 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
 | `arguments of f` | una chiamata a un built-in con troppi argomenti | `too many parameters calling At` |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
+| `for i` | l'inizio di ogni `for` (e di un `all`/`exists` su un intervallo): inizio, fine e passo interi, passo positivo con `to` e negativo con `downto`; la fine di ogni giro: `i` è ancora un intero (sezione 5.3) | `i: the for step with to must be positive`, `i: for start, end and step must be int`, `i: the for variable must be int` |
+| `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
@@ -376,6 +378,45 @@ Un ciclo non si srotola. All'inizio del ciclo le variabili che il corpo scrive p
 valore del loro tipo**, e il percorso diventa **approssimato**: dopo, ci si può aspettare `not proved`.
 Fanno eccezione il `for`, che nel corpo sa `i <= fine` (o `>=` con passo negativo), e il `for each`, la
 cui variabile ha il tipo dichiarato nella testa.
+
+Le testate dei cicli danno i loro obblighi. `for i` all'inizio controlla inizio, fine e passo (interi,
+passo del segno del verso: un passo `0` scritto nel codice è sempre confutato) e alla fine di ogni giro,
+sulla riga dell'`end`, che `i` sia ancora un intero. `for each` controlla che la collezione si possa
+scorrere: confutato quando il valore è certamente altro (`nil`, un int, una stringa, un'istanza),
+nessun obbligo per un array, un dict, una tupla o un enum che non può essere `nil`, `not proved` per
+un valore di genere ignoto (il risultato di un metodo). Un `any` può essere `nil` o un intero: è
+confutato. Con la variabile di chiave la collezione non può essere una tupla né un enum; nel `for each`
+parallelo (`v:w in A : B`) la lunghezza si decide solo per due collezioni scritte nel codice.
+
+```
+proc passo(int! n)
+  for int i := 1 to 10 step n
+  end
+end
+proc elenca(array[int] a)
+  for each int v in a
+  end
+end
+proc qualunque(any x)
+  for each any w in x
+  end
+end
+```
+
+```
+$ ./verify cic
+cic:2: for i refuted
+  counterexample: n = 0
+cic:3: overflow not proved
+  possible counterexample: n = 9223372036854775798
+cic:6: for each refuted
+  counterexample: a = nil
+cic:10: for each refuted
+  counterexample: x = nil
+verify: 3 proved, 3 refuted, 1 not proved
+```
+
+`array[int] a` e `any x` possono essere `nil`; con `array[int]! a` la riga 6 non dà più obblighi.
 
 ```
 func int! conta(int! n)

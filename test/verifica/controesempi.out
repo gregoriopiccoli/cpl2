@@ -76,3 +76,19 @@ unioni_alias_enum:43: v: value a is not compatible with type array[int]
 unioni_alias_enum:52: c: value 0 is not compatible with type colore
 unioni_alias_enum:61: c: value forma.tondo is not compatible with type colore
 unioni_alias_enum:78: assert failed
+cicli_errori:6: i: the for step with to must be positive
+cicli_errori:18: i: the for step with to must be positive
+cicli_errori:24: i: the for step with downto must be negative
+cicli_errori:29: i: for start, end and step must be int
+cicli_errori:43: i: the for step with to must be positive
+cicli_errori:59: for each on a non-iterable value: 0
+cicli_errori:64: for each on a non-iterable value: x
+cicli_errori:69: for each on a non-iterable value: nil
+cicli_errori:74: for each on a non-iterable value: nil
+cicli_errori:79: k: tuples have no key
+cicli_errori:84: k: enums have no key
+cicli_errori:89: for each on a non-iterable value: 0
+cicli_errori:94: parallel for each on collections of different lengths
+quantificatori:10: for each on a non-iterable value: nil
+variabile_testa:7: for each on a non-iterable value: nil
+variabile_testa:15: for each on a non-iterable value: nil

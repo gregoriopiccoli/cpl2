@@ -26,6 +26,7 @@ invarianti:29: overflow proved
 invarianti:29: type of x proved
 invarianti:36: operand proved
 invarianti:36: post proved
+invarianti:38: for i proved
 invarianti:39: operand proved
 invarianti:39: operand proved
 invarianti:39: invariant proved
@@ -34,6 +35,7 @@ invarianti:40: operand proved
 invarianti:40: overflow not proved
   possible counterexample: n = 1
 invarianti:40: type of s proved
+invarianti:41: for i proved
 invarianti:41: operand proved
 invarianti:41: overflow proved
 invarianti:41: type of i proved
@@ -46,4 +48,4 @@ invarianti:50: type of k proved
 invarianti:51: operand proved
 invarianti:56: operand not proved
 invarianti:57: class Conto proved
-verify: 39 proved, 1 refuted, 6 not proved
+verify: 41 proved, 1 refuted, 6 not proved

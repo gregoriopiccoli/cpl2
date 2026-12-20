@@ -26,6 +26,9 @@ import indici_multipli
 import chiamate_builtin
 import domini_builtin
 import unioni_alias_enum
+import cicli_errori
+import quantificatori
+import variabile_testa
 
 proc prova(any f, any a ...)
   try
@@ -133,3 +136,20 @@ prova(unioni_alias_enum.aliasArray, "a")
 prova(unioni_alias_enum.intInEnum, 0)
 prova(unioni_alias_enum.altroEnum)
 prova(unioni_alias_enum.isNil, nil)
+-- i cicli for e for each (change cicli-verify); <other value> scelto a mano
+prova(cicli_errori.passoQualunque, 0)
+prova(cicli_errori.passoZero)
+prova(cicli_errori.discesa, 0)
+prova(cicli_errori.fineNil, nil)
+prova(cicli_errori.quantificatore, 0)
+prova(cicli_errori.intero, 0)
+prova(cicli_errori.stringa, "x")
+prova(cicli_errori.forseNil, nil)
+prova(cicli_errori.qualunque, nil)
+prova(cicli_errori.chiaveTupla)
+prova(cicli_errori.chiaveEnum)
+prova(cicli_errori.comprensione, 0)
+prova(cicli_errori.paralleloDiverso)
+prova(quantificatori.g, nil)
+prova(variabile_testa.f, nil)
+prova(variabile_testa.g, nil)

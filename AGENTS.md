@@ -2487,7 +2487,7 @@ obligation `refuted` or `not proved` (with `--all` also `proved` and `proved ass
 b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
 <r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
 
-Obligations: `assert`, `invariant` (loop invariants: at loop entry and at the end of each turn, see "Invariants"), `post` (in the function's own unit), `pre of f` (at each resolved call),
+Obligations: `assert`, `invariant` (loop invariants: at loop entry and at the end of each turn, see "Invariants"), `for <i>` and `for each` (loop heads, see below), `post` (in the function's own unit), `pre of f` (at each resolved call),
 `overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
 `operand` (an operand that makes the operation a runtime error: nil or a bool in arithmetic and `<
 <= > >=`, a non-bool condition of `if`/`while`/`not`/`and`/`or`, and the real rules of `=`/`<>`,
@@ -2604,7 +2604,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   in the loop (and, if it calls anything, the module variables and `@` parameters) become any value
   of their type, and the path is approximate. `for`: `FOR_TEST` gives `i <= end` (`>=` with a
   negative step) in the body. `for each`: the iteration variables are any value of their
-  **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil). `try`: the body
+  **declared** type (`FOREACH_NEXT` stores with `--typecheck`, so `for each int! v` is never nil); the
+  loop heads' own errors are the obligations `for <i>`/`for each` (see "Loop heads" below). `try`: the body
   runs on the current state; catches and the code after `finally` start from the entry state with
   everything the `try` writes made arbitrary.
 - **Calls**: `CALL n` (no `N`/`S` flag; `V` and `P` do not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
@@ -2637,6 +2638,23 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   module tables are emptied: the real verification runs afterwards. Sound like `proved` (runs with
   `--typecheck`): only the absence of nil is learned, not the value. Test:
   `test/verifica/risultato_non_nil.cpl`.
+- **Loop heads** (change cicli-verify): `FOR_TO`/`FOR_DOWNTO` give the obligation `for <i>`
+  (`forInit`: start, end and step ints, step `> 0` with `to`, `< 0` with `downto`; a literal step of
+  the wrong sign is a certain error), then assume it as before; `FOR_NEXT` gives `for <i>` on the
+  variable being an int (`pcodeForNext`, on the `end` line), so its `+` no longer lists an `operand`.
+  `FOREACH_INIT` gives `for each` per collection (`iterabile`: `#array`/`#dict`/`#tuple` tag 3, an
+  enum of the module read as a type; another genre, an instance, nil, int, bool are false; an opaque
+  value of unknown genre a fresh bool, with `cattivo` = "not tag 3", so `any x` is refuted with
+  `nil`/`0` but a method result is `not proved`); a parallel one (`FOREACH_INIT 2`) also equal
+  lengths (`lunghezzaNota`: literals with `elementi`, module enums; else not proved). The genre is
+  kept in `foreachGenere` for `FOREACH_KEY`: a tuple or an enum is refuted, unknown not proved. The
+  path becomes approximate at `FOREACH_NEXT` (it used to be at `FOREACH_INIT`, which would have hidden
+  the key obligation). Quantifiers and comprehensions get the same obligations (same pcodes). A
+  nullable parameter `array[int] a` iterated is now refuted with `a = nil`: real (the interpreter
+  stops), so `quantificatori.ver`, `variabile_testa.ver`, `invarianti.ver`, `cicli.ver` changed and
+  three cases joined `controesempi.cpl`. Test: `test/verifica/cicli_errori.cpl` (13 refuted cases in
+  `controesempi.cpl`). Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-20-cicli-verify`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2797,7 +2815,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

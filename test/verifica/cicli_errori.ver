@@ -1,0 +1,63 @@
+cicli_errori:6: for i refuted
+  counterexample: n = 0
+cicli_errori:7: for i proved
+cicli_errori:7: operand proved
+cicli_errori:7: overflow not proved
+  possible counterexample: n = 9223372036854775798
+cicli_errori:7: type of i proved
+cicli_errori:12: for i proved
+cicli_errori:13: for i proved
+cicli_errori:13: operand proved
+cicli_errori:13: overflow not proved
+  possible counterexample: n = 9223372036854775798
+cicli_errori:13: type of i proved
+cicli_errori:18: for i refuted
+cicli_errori:19: operand not proved
+cicli_errori:19: overflow not proved
+cicli_errori:19: type of k proved
+cicli_errori:20: for i proved
+cicli_errori:20: operand proved
+cicli_errori:20: overflow proved
+cicli_errori:20: type of i proved
+cicli_errori:24: for i refuted
+  counterexample: n = 0
+cicli_errori:25: for i proved
+cicli_errori:25: operand proved
+cicli_errori:25: overflow proved
+cicli_errori:25: type of i proved
+cicli_errori:29: for i refuted
+  counterexample: f = nil
+cicli_errori:30: for i proved
+cicli_errori:30: operand proved
+cicli_errori:30: overflow not proved
+  possible counterexample: f = 9223372036854775807
+cicli_errori:30: type of i proved
+cicli_errori:36: for i proved
+cicli_errori:38: for i not proved
+cicli_errori:38: operand not proved
+cicli_errori:43: for i refuted
+  counterexample: n = 0
+cicli_errori:43: operand proved
+cicli_errori:43: for i proved
+cicli_errori:43: operand proved
+cicli_errori:43: overflow not proved
+  possible counterexample: n = 9223372036854775803
+cicli_errori:43: type of i proved
+cicli_errori:43: assert not proved
+  possible counterexample: n = 1
+cicli_errori:59: for each refuted
+  counterexample: n = 0
+cicli_errori:64: for each refuted
+  counterexample: s = <other value>
+cicli_errori:69: for each refuted
+  counterexample: a = nil
+cicli_errori:74: for each refuted
+  counterexample: x = nil
+cicli_errori:79: for each refuted
+cicli_errori:84: for each refuted
+cicli_errori:89: for each refuted
+  counterexample: n = 0
+cicli_errori:94: for each refuted
+cicli_errori:104: for each not proved
+  possible counterexample: a = <other value>, b = <other value>
+verify: 24 proved, 13 refuted, 10 not proved

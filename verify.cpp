@@ -1105,6 +1105,9 @@ struct Esec {
   map<int,int> fineCiclo;
   vector<Cornice> cornici;
   map<size_t,vector<string>> foreachNomi;   // profondita' dell'iteratore -> variabili
+  // change cicli-verify: il genere della collezione dell'iteratore a quella profondita' (a array,
+  // d dict, t tupla, e enum, z parallelo, ? ignoto), per l'obbligo sulla chiave
+  map<size_t,char> foreachGenere;
   int riga=0;
   long seq=0;
   // l'ultimo obbligo era un errore certo: l'ipotesi "nessun errore" e' false su tutto il cammino
@@ -1850,6 +1853,33 @@ struct Esec {
     Val t=vTipo(d.t); t.di=d.cls; t.tipoS=d.s;
     push(t);
     return true;
+  }
+
+  // la collezione di un for each e' iterabile (nuovoIter: array, dict, tupla, un enum come tipo):
+  // un termine; g il genere (a d t e, ? se ignoto)
+  string iterabile(const Val& c,bool& approx,char& g){
+    g='?';
+    approx|=c.approx;
+    if (c.tipo) {
+      if (c.di.compare(0,3,"#e:")==0) { g='e'; return "true"; }
+      return "false";
+    }
+    string t3=c.opaco?tagE(c,3):"false";
+    if (t3=="false") return "false";
+    if (c.di=="#array") { g='a'; return t3; }
+    if (c.di=="#dict") { g='d'; return t3; }
+    if (c.di=="#tuple") { g='t'; return t3; }
+    if (!c.di.empty()) return "false";      // un altro genere, un'istanza, una funzione
+    return eAnd(t3,C().nuovo("Bool","b"));
+  }
+  // la lunghezza di un letterale appena costruito, di un enum (i suoi valori), -1 se non si sa
+  int lunghezzaNota(const Val& c){
+    if (c.tipo && c.di.compare(0,3,"#e:")==0) {
+      auto e=enumModulo.find(c.di.substr(3));
+      return e==enumModulo.end()?-1:(int)e->second.size();
+    }
+    if (c.elementi && (c.di=="#array" || c.di=="#dict" || c.di=="#tuple")) return (int)c.elementi->size();
+    return -1;
   }
 
   void simboloNativo(const string& nome){
@@ -2911,10 +2941,20 @@ struct Esec {
         break;
       }
       case P_FOR_TO: case P_FOR_DOWNTO: {
+        // forInit: "i: for start, end and step must be int", "the for step with to must be
+        // positive" (downto: negative): l'obbligo for <i>, poi assunto
         Val passo_=pop(), fine=pop(), inizio=pop();
-        assumi(eAnd(tagE(inizio,1),eAnd(tagE(fine,1),tagE(passo_,1))));
-        assumi(eOp(x.code==P_FOR_TO?">":"<",passo_.i,"0"));
-        if (inizio.approx || fine.approx || passo_.approx) st.approx=true;
+        bool approx=inizio.approx || fine.approx || passo_.approx;
+        string interi=eAnd(tagE(inizio,1),eAnd(tagE(fine,1),tagE(passo_,1)));
+        string ok=eAnd(interi,eOp(x.code==P_FOR_TO?">":"<",passo_.i,"0"));
+        if (interoLetterale(passo_.i) && tagE(passo_,1)=="true") {   // un passo letterale: deciso subito
+          long long q=stoll(passo_.i.compare(0,3,"(- ")==0?"-"+passo_.i.substr(3,passo_.i.size()-4):passo_.i);
+          if ((x.code==P_FOR_TO && q<=0) || (x.code==P_FOR_DOWNTO && q>=0)) ok="false";
+        }
+        bool prima=erroreCerto;
+        obbligo("for "+nomeVisibile(nome),ok=="false"?ok:C().def("Bool",ok),"",true,approx);
+        erroreCerto|=prima;
+        if (approx) st.approx=true;
         scrivi(nome,nome,inizio);
         push(fine); push(passo_);
         return;
@@ -2930,20 +2970,73 @@ struct Esec {
       case P_FOR_NEXT: {
         Val passo_=cima(0);
         Val v=leggi(nome);
+        // pcodeForNext: "i: the for variable must be int" (il corpo puo' averla cambiata)
+        {
+          bool prima=erroreCerto;
+          string ok=tagE(v,1);
+          obbligo("for "+nomeVisibile(nome),ok=="true"||ok=="false"?ok:C().def("Bool",ok),"",true,v.approx);
+          erroreCerto|=prima;
+        }
         Val r=aritmetica(P_PLUS,v,passo_);
         scrivi(nome,nome,r);
         return;
       }
       case P_FOREACH_INIT: {
         int po,pu; effetto(x,po,pu);
-        for (int j=0;j<po;j++) pop();
-        st.approx=true;
+        vector<Val> coll;
+        for (int j=0;j<po;j++) coll.insert(coll.begin(),pop());
+        // nuovoIter: "for each on a non-iterable value: 5"; zipIter: "parallel for each on
+        // collections of different lengths"
+        // ok la condizione, cattivo cio' che fallisce certamente (un valore di genere ignoto: nil, un
+        // int, un bool; lunghezze ignote: niente)
+        string ok="true", cattivo="false";
+        bool approx=false;
+        char genere='?';
+        vector<int> lun;
+        for (const Val& c:coll) {
+          char g;
+          string o=iterabile(c,approx,g);
+          ok=eAnd(ok,o);
+          cattivo=eOr(cattivo,g=='?'?(c.tipo?"false":eNot(c.opaco?tagE(c,3):"false")):eNot(o));
+          genere=g;
+          lun.push_back(lunghezzaNota(c));
+        }
+        if (coll.size()==2) {
+          genere='z';
+          if (lun[0]>=0 && lun[1]>=0) { string l=lun[0]==lun[1]?"true":"false"; ok=eAnd(ok,l); cattivo=eOr(cattivo,eNot(l)); }
+          else ok=eAnd(ok,C().nuovo("Bool","b"));
+        }
+        if (ok!="true") {
+          bool prima=erroreCerto;
+          bool lett=ok=="false";
+          obbligo("for each",lett?ok:C().def("Bool",ok),lett?"true":C().def("Bool",cattivo),false,approx);
+          erroreCerto|=prima;
+        }
+        // il cammino diventa approssimato al ciclo (FOREACH_NEXT, dopo la LABEL), non qui: l'obbligo
+        // sulla chiave (FOREACH_KEY) viene prima e puo' essere confutato
         push(vOpaco());
         foreachNomi[st.pila.size()].clear();
+        foreachGenere[st.pila.size()]=genere;
         return;
       }
-      case P_FOREACH_VAR: case P_FOREACH_KEY: foreachNomi[st.pila.size()].push_back(nome); return;
+      case P_FOREACH_VAR: foreachNomi[st.pila.size()].push_back(nome); return;
+      case P_FOREACH_KEY: {
+        foreachNomi[st.pila.size()].push_back(nome);
+        // pcodeForeachKey: "k: tuples have no key" (enums have no key)
+        char g=foreachGenere.count(st.pila.size())?foreachGenere[st.pila.size()]:'?';
+        if (g=='t' || g=='e') {
+          bool prima=erroreCerto;
+          obbligo("for each","false","",true,false);
+          erroreCerto|=prima;
+        } else if (g=='?') {
+          bool prima=erroreCerto;
+          obbligo("for each",C().nuovo("Bool","b"),"",true,true);
+          erroreCerto|=prima;
+        }
+        return;
+      }
       case P_FOREACH_NEXT: {
+        st.approx=true;
         salta((int)x.n,k,C().nuovo("Bool","b"),true);
         // ogni giro assegna con le regole di STORE: con --typecheck il valore e' del tipo
         // dichiarato (for each int! v: mai nil, anche se BLOCK_VAR lo dichiara senza valore)

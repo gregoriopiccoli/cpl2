@@ -1,0 +1,105 @@
+-- verify: gli errori dei cicli for e for each (change cicli-verify)
+enum colore rosso, verde
+
+-- for: inizio, fine e passo interi, passo del segno giusto
+proc passoQualunque(int! n)
+  for int i := 1 to 10 step n
+  end
+end
+
+proc passoProtetto(int! n)
+  pre n > 0
+  for int i := 1 to 10 step n
+  end
+end
+
+proc passoZero()
+  var int k := 0
+  for int i := 1 to 10 step 0
+    k := k + 1
+  end
+end
+
+proc discesa(int! n)
+  for int i := 10 downto 1 step n
+  end
+end
+
+proc fineNil(int f)
+  for int i := 1 to f
+  end
+end
+
+-- la variabile resa nil nel corpo
+proc resaNil()
+  var any i
+  for i := 1 to 3
+    i := nil
+  end
+end
+
+-- un quantificatore su un intervallo
+proc quantificatore(int! n)
+  assert all int i := 1 to 5 step n : i > 0
+end
+
+-- for each: un array, un dict, una tupla, un enum
+proc collezioni(array[int]! a, dict[str]! d, colore c)
+  for each int v in a
+  end
+  for each str v, str k in d
+  end
+  for each int v in |1, 2|
+  end
+  for each colore v in colore
+  end
+end
+
+proc intero(int! n)
+  for each int v in n
+  end
+end
+
+proc stringa(str! s)
+  for each any v in s
+  end
+end
+
+proc forseNil(array[int] a)
+  for each int v in a
+  end
+end
+
+proc qualunque(any x)
+  for each any v in x
+  end
+end
+
+proc chiaveTupla()
+  for each int v, int k in |1, 2|
+  end
+end
+
+proc chiaveEnum()
+  for each colore v, int k in colore
+  end
+end
+
+proc comprensione(int! n)
+  var any r := [v for each int v in n]
+end
+
+proc paralleloDiverso()
+  var any k, v
+  var any d := {k: v for each k:v in [1, 2] : [3]}
+end
+
+proc paralleloUguale()
+  var any k, v
+  var any d := {k: v for each k:v in [1, 2] : ["a", "b"]}
+end
+
+proc paralleloIgnoto(array[int]! a, array[int]! b)
+  var any k, v
+  var any d := {k: v for each k:v in a : b}
+end

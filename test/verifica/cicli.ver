@@ -3,8 +3,10 @@ cicli:14: assert not proved
   possible counterexample: n = 0
 cicli:20: overflow proved
 cicli:22: assert proved
+cicli:28: for i proved
 cicli:29: operand proved
 cicli:29: assert proved
+cicli:30: for i proved
 cicli:30: operand proved
 cicli:30: overflow not proved
   possible counterexample: n = 9223372036854775807
@@ -19,4 +21,4 @@ cicli:49: assert not proved
   possible counterexample: a = 4611686018427387904
 cicli:56: overflow not proved
 cicli:58: assert not proved
-verify: 11 proved, 0 refuted, 6 not proved
+verify: 13 proved, 0 refuted, 6 not proved
