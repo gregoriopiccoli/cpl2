@@ -268,6 +268,9 @@ struct Val {
   // change indici-chiavi-verify: sul valore di un metodo di un contenitore, il ricevente (per la sua
   // lunghezza e le sue chiavi alla chiamata)
   shared_ptr<const Val> ric;
+  // change chiamate-metodi-verify: un metodo letto (LOADX) da un'istanza esatta di una classe non
+  // generica del modulo: l'unita' che l'interprete eseguirebbe (<origine>.<m>); il ricevente in ric
+  string metodo;
 };
 
 // una chiamata di una func pura (o di un'astratta pura) del modulo: chiave = nome della func o
@@ -293,7 +296,7 @@ static bool ugualiVal(const Val& a,const Val& b){
          ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
          a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
-         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric;
+         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo;
 }
 
 static string tagE(const Val& v,int k){
@@ -713,6 +716,10 @@ static map<string,Val> costModulo;
 static set<string> costNonPortabili;
 // la classe non generica cls blocca il nome n (CLASSUSE): nessun membro della gerarchia lo nasconde
 static bool classeBloccaNome(const string& cls,const string& n);
+// change chiamate-metodi-verify: il metodo m che l'interprete esegue su un'istanza di cls (la tabella
+// dei membri: la ridefinizione piu' vicina) come nome di unita' <origine>.<m>; "" se cls non e' una
+// classe non generica del modulo, la tabella e' incerta, m non e' un metodo, e' generico o local
+static string metodoDiClasse(const string& cls,const string& m);
 
 struct Interrotto { string motivo; };
 
@@ -1133,6 +1140,10 @@ struct Esec {
   bool erroreCerto=false;
   vector<pair<string,Val>> ingressi;
   map<string,Val> valoriParametri;   // LOAD_PARTIPO di un parametro valore: una costante dell'unita'
+  // change chiamate-metodi-verify: nella testa e nella coda di un metodo chiamato su un ricevente
+  // esatto, this e' il ricevente
+  bool haThis=false;
+  Val thisLegato;
 
   Esec(shared_ptr<Ctx> c,bool f,Unita* un):ctx(c),funzione(f),u(un){}
 
@@ -2284,6 +2295,16 @@ struct Esec {
       for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
       if (risolvibile) { chiamataRisolta(g,arg,qui); return; }
     }
+    // change chiamate-metodi-verify: un metodo di un ricevente esatto, con this legato al ricevente
+    if (!prg[qui].callConFlag && !callee.metodo.empty() && callee.ric && profondita<3) {
+      for (Unita& g:unita) {
+        if (!g.metodo || g.nome!=callee.metodo) continue;
+        bool risolvibile=g.ok && narg<=(int)g.parms.size();
+        for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
+        if (risolvibile) { chiamataRisolta(g,arg,qui,nullptr,callee.ric.get()); return; }
+        break;
+      }
+    }
     // un'istanziazione di una func generica del modulo (f[int](x)): risolta con i tipi sostituiti
     auto fg=funcGeneriche.find(callee.generica);
     if (!prg[qui].callConFlag && callee.istanziata && fg!=funcGeneriche.end() && profondita<3) {
@@ -2424,7 +2445,7 @@ struct Esec {
     return r;
   }
 
-  void chiamataRisolta(Unita& g,const vector<Val>& arg,int qui,const vector<PTipo>* targs=nullptr){
+  void chiamataRisolta(Unita& g,const vector<Val>& arg,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr){
     vector<Ty> tp(g.parms.size());
     vector<string> cp(g.parms.size());
     vector<PTipo> sp(g.parms.size());
@@ -2446,6 +2467,7 @@ struct Esec {
     testa.rigaChiamata=modo==M_UNITA?riga:rigaChiamata;
     testa.seqChiamata=modo==M_UNITA?qui:seqChiamata;
     testa.nomeChiamata=g.nome;
+    if (ricevente) { testa.haThis=true; testa.thisLegato=*ricevente; }
     testa.st.pc=st.pc;
     testa.st.approx=st.approx;
     testa.st.vivo=st.vivo;
@@ -2496,6 +2518,7 @@ struct Esec {
       coda.profondita=profondita+1;
       coda.rigaChiamata=testa.rigaChiamata;
       coda.seqChiamata=testa.seqChiamata;
+      if (ricevente) { coda.haThis=true; coda.thisLegato=*ricevente; }
       coda.st.pc=st.pc;
       coda.st.approx=st.approx;
       for (auto& kv:testa.st.vars) {
@@ -2957,7 +2980,11 @@ struct Esec {
       case P_LOAD: {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) push(it->second.v);
-        else if (u && !u->metodo && !u->nomiDichiarati.count(nome) && tipoDiModulo(nome)) return;
+        // change chiamate-metodi-verify: in un metodo un tipo del modulo (classe, alias, enum) solo se la
+        // classe blocca il nome: nessun membro della gerarchia lo nasconde
+        else if (u && (!u->metodo || classeBloccaNome(u->classe,nome)) && !u->nomiDichiarati.count(nome) && tipoDiModulo(nome)) return;
+        else if (funzione && u && (!u->metodo || classeBloccaNome(u->classe,nome)) && !u->nomiDichiarati.count(nome) &&
+                 classiModulo.count(nome) && !tipiModulo.count(nome)) push(leggiModulo(nome));
         // change costanti-modulo-verify: una costante del modulo letta per nome (una func dichiarata
         // prima di lei; in un metodo solo se la classe blocca il nome)
         else if (funzione && u && !u->nomiDichiarati.count(nome) && costModulo.count(nome) &&
@@ -2984,6 +3011,7 @@ struct Esec {
       }
       case P_BUILTIN_MOD: { Val v=vOpaco(); v.nativo="builtin"; push(v); return; }
       case P_THIS:
+        if (haThis) { push(thisLegato); return; }
         // in un metodo di una classe del modulo: un'istanza della classe o di una derivata
         if (u && !u->classe.empty()) { Val v=vOpaco(); v.di=u->classe; push(v); assumi(tagE(v,3)); return; }
         push(vOpaco()); return;
@@ -3221,6 +3249,18 @@ struct Esec {
       }
       case P_LOADX: {
         if (!st.pila.empty() && caricaBuiltin(x.op)) return;
+        // change chiamate-metodi-verify: un metodo di un'istanza esatta di una classe del modulo:
+        // legarlo non esegue codice (gli accessori valgono solo per i nomi che non sono membri)
+        if (!st.pila.empty() && cima().esatta && !cima().tipo) {
+          string mt=metodoDiClasse(cima().di,x.op);
+          if (!mt.empty()) {
+            controllaMembro(cima(),x.op,false);
+            Val r=pop();
+            Val v=vOpaco(); v.metodo=mt; v.ric=make_shared<const Val>(r);
+            push(v);
+            return;
+          }
+        }
         // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
         if (!st.pila.empty() && cima().tipo && cima().di.compare(0,3,"#e:")==0) {
           auto e=enumModulo.find(cima().di.substr(3));
@@ -4066,6 +4106,16 @@ struct ClasseLetta {
 };
 
 static map<string,ClasseLetta> classiLette;
+
+static TabClasse& tabellaClasse(const string& nome);
+static string metodoDiClasse(const string& cls,const string& m){
+  if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&' || !classiLette.count(cls)) return "";
+  const TabClasse& t=tabellaClasse(cls);
+  if (t.incerto) return "";
+  for (const MembroClasse& x:t.layout)
+    if (x.nome==m) return x.metodo && !x.generico && !x.locale && !x.origine.empty()?x.origine+"."+m:"";
+  return "";
+}
 
 static bool classeBloccaNome(const string& cls,const string& n){
   if (cls.empty()) return false;

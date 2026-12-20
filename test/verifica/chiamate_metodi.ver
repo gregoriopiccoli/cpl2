@@ -1,0 +1,25 @@
+chiamate_metodi:7: overflow proved
+chiamate_metodi:7: post proved
+chiamate_metodi:8: overflow refuted
+  counterexample: x = 9223372036854775807
+chiamate_metodi:18: class A proved
+chiamate_metodi:21: class B proved
+chiamate_metodi:28: class D proved
+chiamate_metodi:31: class B2 proved
+chiamate_metodi:35: class E proved
+chiamate_metodi:45: pre of A.m refuted
+chiamate_metodi:50: pre of A.m proved
+chiamate_metodi:50: operand proved
+chiamate_metodi:50: assert proved
+chiamate_metodi:55: pre of A.m refuted
+chiamate_metodi:65: pre of A.m refuted
+chiamate_metodi:70: type of x refuted
+chiamate_metodi:70: pre of A.m not proved
+chiamate_metodi:75: pre of A.solo refuted
+chiamate_metodi:80: pre of A.solo proved
+chiamate_metodi:88: assert proved
+chiamate_metodi:110: member nascosto of A refuted
+chiamate_metodi:118: class F proved
+chiamate_metodi:123: assert proved
+chiamate_metodi:125: class G proved
+verify: 15 proved, 7 refuted, 1 not proved

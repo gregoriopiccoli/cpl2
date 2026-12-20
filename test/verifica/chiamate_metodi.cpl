@@ -1,0 +1,125 @@
+-- verify: le chiamate ai metodi delle classi del modulo su un ricevente esatto (change
+-- chiamate-metodi-verify)
+
+class A
+  func int m(int! x) pure
+    pre x > 0
+    post result = x + 1
+    result := x + 1
+  end
+  -- this e' il ricevente nei pre/post del metodo chiamato
+  proc solo()
+    pre is(this, B)
+    ? 1
+  end
+  proc nascosto() local
+    ? 2
+  end
+end
+
+class B(A)
+end
+
+-- una ridefinizione senza pre
+class D(A)
+  func int m(int! x) pure
+    result := 0
+  end
+end
+
+class B2(A)
+end
+
+-- un diamante: m arriva da A per due strade, e' lo stesso metodo
+class E(B, B2)
+end
+
+var int g := 1
+
+proc scrive()
+  g := 2
+end
+
+proc preViolato()
+  var any a := A()
+  ? a.m(0)
+end
+
+proc postUsato()
+  var any a := A()
+  assert a.m(1) = 2
+end
+
+proc ereditato()
+  var B b := B()
+  ? b.m(0)
+end
+
+proc ridefinito()
+  var D d := D()
+  ? d.m(0)
+end
+
+proc diamante()
+  var E e := E()
+  ? e.m(0)
+end
+
+proc argomentoNil()
+  var A a := A()
+  ? a.m(nil)
+end
+
+proc thisSbagliato()
+  var A a := A()
+  a.solo()
+end
+
+proc thisGiusto()
+  var B b := B()
+  b.solo()
+end
+
+-- leggere un metodo non esegue codice: g resta 1
+proc lettura()
+  g := 1
+  var A a := A()
+  var any f := a.m
+  assert g = 1
+end
+
+-- come oggi: un parametro (puo' essere una derivata, anche di un altro modulo), troppi argomenti,
+-- un argomento per nome
+proc parametro(A! a)
+  ? a.m(0)
+end
+
+proc troppi()
+  var A a := A()
+  ? a.m(1, 2)
+end
+
+proc perNome()
+  var A a := A()
+  ? a.m(x := 0)
+end
+
+-- un metodo local chiamato con il punto: errore certo, nessuna risoluzione
+proc locale()
+  var A a := A()
+  a.nascosto()
+end
+
+-- this in un metodo puo' essere una derivata: come oggi
+class F(A)
+  proc usa()
+    ? this.m(0)
+  end
+end
+
+-- un nome di classe del modulo in un metodo: la classe lo blocca, e' il tipo del modulo
+class G
+  proc tipo()
+    assert is(this, G)
+  end
+end

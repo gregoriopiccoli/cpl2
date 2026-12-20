@@ -32,6 +32,7 @@ import indici_chiavi
 import quantificatori
 import variabile_testa
 import costanti_modulo
+import chiamate_metodi
 
 proc prova(any f, any a ...)
   try
@@ -184,3 +185,11 @@ prova(indici_chiavi.letteraleDict)
 prova(costanti_modulo.perNome, 9223372036854775708)
 prova(costanti_modulo.somma, 9223372036854775708)
 prova(costanti_modulo.findVuoto, "x")
+-- chiamate ai metodi su un ricevente esatto (change chiamate-metodi-verify)
+prova(chiamate_metodi.A().m, 9223372036854775807)
+prova(chiamate_metodi.preViolato)
+prova(chiamate_metodi.ereditato)
+prova(chiamate_metodi.diamante)
+prova(chiamate_metodi.argomentoNil)
+prova(chiamate_metodi.thisSbagliato)
+prova(chiamate_metodi.locale)

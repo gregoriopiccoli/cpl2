@@ -618,6 +618,47 @@ Il controesempio dà i valori degli ingressi dell'unità **chiamante** (qui il p
 
 Le chiamate risolte si annidano fino a profondità 3.
 
+**I metodi su un ricevente esatto.** `o.m(x)` è risolta allo stesso modo quando `o` è **certamente**
+un'istanza di una classe `C` non generica del modulo: un valore costruito con `C()` nella stessa unità,
+anche passato per variabili locali. Il metodo è quello che l'interprete esegue per `C` (la
+ridefinizione più vicina), l'obbligo si chiama `pre of D.m` con `D` la classe che lo dichiara, e nei
+suoi `pre`/`post` `this` è il ricevente. Leggere `o.m` non esegue codice: le variabili del modulo
+restano come sono. Un ricevente che può essere di una classe derivata (un parametro, un attributo,
+`this`, `m()` nudo in un metodo) resta opaco: una ridefinizione, anche in un altro modulo, non eredita
+i contratti di `C.m`.
+
+```
+class conto
+  var int saldo := 0
+  func int! preleva(int! importo) pure
+    pre importo > 0
+    post result = importo
+    result := importo
+  end
+end
+
+proc usa()
+  var conto c := conto()
+  ? c.preleva(0)
+  assert c.preleva(5) = 5
+end
+
+proc daFuori(conto! c)
+  ? c.preleva(0)
+end
+```
+
+```
+$ ./verify m
+m:12: pre of conto.preleva refuted
+verify: 4 proved, 1 refuted, 0 not proved
+```
+
+L'`assert` è dimostrato dal `post`; in `daFuori` la chiamata non dà obblighi.
+
+In un metodo, una classe, un alias o un enum del modulo letto per nome è quel tipo quando la classe lo
+usa nudo (lo blocca, quindi nessun membro lo nasconde): `is(this, C)` nel metodo di `C` è dimostrato.
+
 **Riassunti.** Per un risultato che ammette `nil` (`func int`), prima della verifica `verify` esegue
 ogni func del modulo (non i metodi) e chiede al risolutore se un percorso arriva alla fine con `result`
 ancora `nil`. Se no, le chiamate a quella func danno un risultato **non nil**. Così `var int! u :=
@@ -897,8 +938,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
   e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
-- **Chiamate** fra moduli, ai metodi, per nome o con spread, al template di una generica, alle
-  generiche con vincoli o con parametri valore: restano opache.
+- **Chiamate** fra moduli, ai metodi su un ricevente che può essere di una classe derivata (un
+  parametro, `this`), ai costruttori con `Init`, per nome o con spread, al template di una generica,
+  alle generiche con vincoli o con parametri valore: restano opache.
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.

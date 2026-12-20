@@ -2712,6 +2712,24 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `test/verifica/costanti_modulo.cpl` (three refuted cases in `controesempi.cpl`). Manual: `docs/verify
   in cpl2.md` 5.1. Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-21-costanti-modulo-verify`.
+- **Method calls on an exact receiver** (change chiamate-metodi-verify): `LOADX m` on a value with
+  `esatta` and `di` a non-generic module class whose member table (`tabellaClasse`) is not `incerto`
+  and has `m` as a non-generic, non-`local` method (`metodoDiClasse`, forward-declared before `Esec`)
+  runs `controllaMembro`, **no `effetti()`** (a member is never an accessor), and pushes an opaque value
+  with `Val::metodo` = the unit `<origine>.<m>` (the nearest redefinition) and the receiver in `ric`.
+  `chiamata()` resolves it like a module func (no `N`/`S`, depth < 3, `g.ok`, `narg <= parms`, no
+  `@`/variadic) with `chiamataRisolta(g, arg, qui, nullptr, &receiver)`, which sets `Esec::haThis`/
+  `thisLegato` on the head and tail runs: `P_THIS` gives the receiver there. Obligations are `pre of
+  A.m` (the declaring class, also for an inherited method). Receivers that may be of a derived class
+  (parameters, attributes, `this`, bare `m()`) stay opaque: owner's decision (2026-12-21), a
+  redefinition, even in another module, does not inherit contracts. Also: in a method `LOAD` of a
+  module class, alias or enum is that type when the class has the name in its `CLASSUSE`
+  (`classeBloccaNome`; `tipoDiModulo`, or `leggiModulo` for a class, also in a func for a class
+  declared after it), so `is(this, C)` works in methods. Not done: constructors with `Init`, generic
+  methods and classes, class invariants after the call, pure-method applications. Test:
+  `test/verifica/chiamate_metodi.cpl` (seven refuted cases in `controesempi.cpl`). Manual: `docs/verify
+  in cpl2.md` 5.4. Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-21-chiamate-metodi-verify`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2873,7 +2891,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl` (2026-12-21). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl` (2026-12-21). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
