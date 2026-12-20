@@ -1,0 +1,4 @@
+class C
+  proc Eq(any a)
+  end
+end

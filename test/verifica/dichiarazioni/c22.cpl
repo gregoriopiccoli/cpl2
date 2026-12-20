@@ -1,0 +1,5 @@
+class C
+  func int get_x(int a)
+    result := 1
+  end
+end

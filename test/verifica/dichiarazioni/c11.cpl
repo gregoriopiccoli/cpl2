@@ -1,0 +1,8 @@
+class A
+  proc [T, int n] p()
+  end
+end
+class B(A)
+  proc [T, U] p()
+  end
+end

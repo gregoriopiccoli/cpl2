@@ -39,6 +39,9 @@ reali. Il modulo degli esempi si chiama `m`.
   verify: <p> proved, <r> refuted, <n> not proved
   ```
 
+  Un obbligo `class` confutato è seguito da `  error: <messaggio>` invece che dal controesempio
+  (sezione 3.2).
+
 - **Codice di uscita:** `1` se qualche obbligo è `refuted`, altrimenti `0`. `2` per gli errori di
   `verify` stesso, scritti su stderr:
 
@@ -46,7 +49,7 @@ reali. Il modulo degli esempi si chiama `m`.
   |---|---|
   | `verify: cannot open p-code file: x.pcd` | il file non c'è |
   | `verify: x is not cpl2 p-code` | non è p-code cpl2 |
-  | `verify: x has errors` | la compilazione era fallita |
+  | `verify: x has errors` | la compilazione era fallita: il compilatore scrive il `.pcd` anche con errori, ma `verify` (come l'interprete) lo rifiuta |
   | `verify: solver not found: z3` | il risolutore non c'è |
   | `verify: solver error: ...` | il risolutore ha risposto con un errore |
   | `unknown option: -x` (e l'uso) | un'opzione sconosciuta |
@@ -106,6 +109,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
 | `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...): `result` non dev'essere `nil` (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano; anche `@x` | `x name not found`, `@x: not a variable` |
+| `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
@@ -175,6 +179,67 @@ Le unioni, i tipi `with`, gli alias, le classi di altri moduli e gli stati non s
 scrittura lì dà un valore sconosciuto e conta come una chiamata, perché un predicato `with` esegue
 codice.
 
+### 3.2 `class C`
+
+L'interprete controlla una classe quando ne esegue la dichiarazione (all'`end` della classe), sempre,
+anche senza `-c`, e si ferma al primo errore. `verify` ripete gli stessi controlli leggendo il p-code,
+senza il risolutore, e dà per ogni classe del modulo l'obbligo `class C` sulla riga dell'errore
+dell'interprete:
+
+- **nomi bloccati:** un membro, proprio o ereditato, con il nome di una variabile del modulo che un
+  metodo di una base usa (la "cattura": sezione 1.4 del manuale delle classi);
+- **ereditarietà:** un attributo già definito in una base, un metodo ridefinito come attributo, un
+  attributo o un metodo ereditato da due basi diverse;
+- **ridefinizioni:** non `pure` di un metodo `pure`, dentro un `with` di classe, generica da una parte
+  sola, con un altro numero di parametri di tipo o altri parametri valore;
+- **metodi speciali:** la forma di `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`,
+  `Eq`, `Clone`;
+- **accessori:** la forma di `get_x`/`set_x`, `x` sia membro sia accessore, tipi diversi;
+- **conformità:** `class C <I>` senza un membro di `I`.
+
+```
+var int kkk := 1000000
+
+class beta
+  func int addkkk(int! a)
+    result := a + kkk
+  end
+end
+
+class cattura(beta)
+  var int kkk
+end
+
+class forma
+  proc Disegna()
+  end
+end
+
+class cerchio <forma>
+  var int r
+end
+```
+
+```
+$ ./verify --all es
+...
+es:7: class beta proved
+es:11: class cattura refuted
+  error: class es.cattura: name 'kkk' is blocked by class es.beta (module name used in its methods)
+es:16: class forma proved
+es:20: class cerchio refuted
+  error: class es.cerchio does not implement es.forma.Disegna
+verify: 2 proved, 2 refuted, 3 not proved
+```
+
+L'interprete si ferma a `cattura` (`es:11: class es.cattura: name 'kkk' is blocked by class es.beta
+(module name used in its methods)`); `verify` va avanti e trova anche `cerchio`, come per gli altri
+errori certi. Una classe con una base o un'interfaccia che non è una classe del modulo (di un altro
+modulo, presa con `from`, un'istanziazione generica) è `not proved`, a meno che un errore non dipenda
+solo dalle parti note; allora il messaggio è quello del primo errore che `verify` vede. Le classi
+generiche non hanno l'obbligo; i vincoli diversi di un metodo generico ridefinito e i tipi non
+modellati di `get_x`/`set_x` (unioni, alias...) danno `not proved`.
+
 ---
 
 ## 4. Gli esiti
@@ -183,7 +248,7 @@ codice.
 |---|---|
 | `proved` | l'obbligo vale **sempre** |
 | `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
-| `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` |
+| `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo `class`: la dichiarazione è sbagliata, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
 
@@ -511,6 +576,9 @@ diversi con gli stessi esiti.
 ---
 
 ## 8. Cosa non c'è ancora
+
+L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispetto all'interprete
+(con `-c`) è nel file di nota `verify.cpl`. In breve:
 
 - **Invarianti di classe:** `CLASS_INVARIANT` non dà obblighi (le funzioni nascoste delle condizioni
   sono unità come le altre); gli invarianti di un `repeat` e quelli con un quantificatore non diventano

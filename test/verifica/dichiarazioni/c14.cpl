@@ -1,0 +1,5 @@
+class C
+  func int Slice()
+    result := 1
+  end
+end

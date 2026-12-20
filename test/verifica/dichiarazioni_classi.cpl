@@ -1,0 +1,58 @@
+-- verify: l'obbligo class sulle dichiarazioni di classe (change verifica-dichiarazioni-classi).
+-- Le classi corrette sono dimostrate; beta2 cattura un nome di modulo usato da un metodo della base
+-- (confutata con il messaggio dell'interprete); D deriva da un'istanziazione generica (non
+-- dimostrata: la gerarchia non e' nota). La verifica continua dopo la classe sbagliata: anche
+-- l'assert in fondo e' confutato. L'interprete si ferma alla dichiarazione di beta2; i messaggi di
+-- ogni regola sono confrontati con l'interprete dai file di dichiarazioni/ (verify_test.sh).
+var int limite := 10
+
+class punto
+  var int x, y
+  func int Somma() pure
+    result := x + y
+  end
+end
+
+class punto3(punto)
+  var int z
+  func int Somma() pure
+    result := x + y + z
+  end
+end
+
+class forma
+  proc Disegna()
+  end
+end
+
+class cerchio(punto) <forma>
+  var int r
+  proc Disegna()
+  end
+  func int get_area()
+    result := 3 * r * r
+  end
+  proc set_area(int a)
+    r := a
+  end
+end
+
+class alfa
+  func bool Sopra(int v)
+    result := v > limite
+  end
+end
+
+class beta2(alfa)
+  var int limite
+end
+
+class [T] lista
+  var array[T] elementi
+end
+
+class D(lista[int])
+  var int n
+end
+
+assert 1 = 2

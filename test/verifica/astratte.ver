@@ -12,6 +12,7 @@ astratte:16: operand proved
 astratte:16: overflow refuted
   counterexample: k = -9223372036854775808
 astratte:16: type of result proved
+astratte:18: class forma proved
 astratte:23: pre of g proved
 astratte:24: assert proved
-verify: 8 proved, 4 refuted, 0 not proved
+verify: 9 proved, 4 refuted, 0 not proved

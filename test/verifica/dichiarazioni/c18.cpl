@@ -1,0 +1,4 @@
+class C
+  proc Multislice(int a)
+  end
+end

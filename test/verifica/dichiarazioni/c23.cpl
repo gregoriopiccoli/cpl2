@@ -1,0 +1,4 @@
+class C
+  proc set_x(int a, int b)
+  end
+end

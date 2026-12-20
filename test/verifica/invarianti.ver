@@ -45,4 +45,5 @@ invarianti:50: overflow not proved
 invarianti:50: type of k proved
 invarianti:51: operand proved
 invarianti:56: operand not proved
-verify: 38 proved, 1 refuted, 6 not proved
+invarianti:57: class Conto proved
+verify: 39 proved, 1 refuted, 6 not proved

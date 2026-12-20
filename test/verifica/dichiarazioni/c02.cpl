@@ -1,0 +1,7 @@
+class A
+  proc x()
+  end
+end
+class B(A)
+  var int x
+end

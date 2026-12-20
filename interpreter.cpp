@@ -8354,6 +8354,8 @@ void pcodeImplements::exec(interp& interpreter) const {
 
 void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
+  // le regole qui sotto (e i loro messaggi) sono ripetute in verify.cpp, tabellaClasse (change
+  // verifica-dichiarazioni-classi): chi ne cambia una cambia anche quella
   //cout << "end declaring class " << c->print() << endl;
   c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   if (!c->stati.empty()) c->cercaStati();                  // idem per le condizioni with.<k> (change stati-classi)

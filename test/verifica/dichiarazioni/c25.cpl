@@ -1,0 +1,6 @@
+class C
+  var int x
+  func int get_x()
+    result := 1
+  end
+end

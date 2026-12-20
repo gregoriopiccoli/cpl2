@@ -1,0 +1,4 @@
+class C
+  proc Storeslice(int a)
+  end
+end

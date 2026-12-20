@@ -1,0 +1,9 @@
+class I
+  proc q()
+  end
+  var int z
+end
+class C <I>
+  proc q()
+  end
+end

@@ -1,3 +1,7 @@
+classi:6: class aaa proved
+classi:8: class bbb proved
+classi:10: class ccc proved
+classi:14: class ddd proved
 classi:23: type of b refuted
 classi:31: type of d refuted
 classi:34: type of b not proved
@@ -34,4 +38,4 @@ classi:66: type of result not proved
 classi:69: type of result proved
 classi:75: name rr refuted
 classi:78: name Chr refuted
-verify: 5 proved, 10 refuted, 10 not proved
+verify: 9 proved, 10 refuted, 10 not proved

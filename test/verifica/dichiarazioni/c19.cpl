@@ -1,0 +1,4 @@
+class C
+  proc Multistoreslice(int a)
+  end
+end

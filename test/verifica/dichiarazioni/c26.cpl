@@ -1,0 +1,7 @@
+class C
+  func int get_x()
+    result := 1
+  end
+  proc set_x(str v)
+  end
+end

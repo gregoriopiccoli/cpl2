@@ -303,7 +303,8 @@ the import then fails as usual: `p:1: import failed: q1`). Each path is checked 
 before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
 `.pcd` runs as is and `fib.cpl` is not accepted.
 
-Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`):
+Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`): `verify.cpl` (what `verify`
+does not check yet compared with the interpreter and `-c`, with examples and priorities),
 `typedhole.cpl` and `stati.cpl` (object states/typestate: decisions and open questions; the
 `with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
@@ -2478,7 +2479,9 @@ running anything, the checks of a compiled program. It reads the `.pcd` (no exte
 appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
 or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:
 cannot open p-code file: x.pcd`, `verify: x is not cpl2 p-code`, `verify: x has errors` (no
-`PCODEEND`), `verify: solver not found: z3`, `verify: solver error: ...`, an unknown option
+`PCODEEND`, or `PCODEEND <n>` with n > 0: a failed compile still writes the `.pcd`, and `verify`
+used to verify it as if it were good, e.g. `1 proved` on a pure func reading a module variable;
+fixed in change verifica-dichiarazioni-classi), `verify: solver not found: z3`, `verify: solver error: ...`, an unknown option
 (+ usage). Report on stdout, in line order: `<module>:<line>: <obligation> <outcome>` for every
 obligation `refuted` or `not proved` (with `--all` also `proved` and `proved assuming laws`), then `  counterexample: a = 5,
 b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
@@ -2497,7 +2500,9 @@ neither the module nor the func/proc declares `x` anywhere: `nomiModulo`, `Unita
 runtime `x name not found`, or `cannot be assigned` for a built-in; not in methods, where `x` may
 be a field; a `LOAD` of a name of `theBuiltIn` is fine: the list is `nomiBuiltin` in `verify.cpp`,
 **keep it equal to what `? builtin.Dict` prints** when a built-in is added; `@x` (`LOADREF`) is
-checked the same way, but a built-in counts as undeclared too: `@At: not a variable`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
+checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `class C`
+(each non-generic class of the module: the declaration rules the interpreter checks at `ENDCLASS`,
+see "Class declarations" below; refuted ones print `  error: <message>`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
 with `--typecheck` (a runtime error earlier on the path counts as not violating), and it never uses
 a law: `proved assuming laws` is only as good as the one-line laws of the module, which `verify` takes
@@ -2653,6 +2658,35 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   `proved`, hidden without `--all`, summary `verify: <p> proved (<l> assuming laws), ...` only when
   l > 0), `sat` gives the counterexample. Test: `test/verifica/leggi_ipotesi.cpl`. Spec:
   `openspec/specs/contract-verifier` (plus a requirement in `function-laws`); the change is archived as `2026-12-20-leggi-in-verify`.
+- **Class declarations** (change verifica-dichiarazioni-classi): the obligation `class C` for every
+  non-generic `CLASS` of the module, on the line where the interpreter reports a declaration error
+  (first `LINE` before `ENDCLASS`). Decided **without the solver** (`Obbligo::fisso`: 1 proved, 0
+  refuted, -1 not proved; a refuted one prints `  error: <the interpreter's message>` instead of a
+  counterexample). `leggiClassi()` (after `dividiInUnita`) reads each class body into `classiLette`:
+  bases (`INHERIT`) and interfaces (`IMPLEMENTS`) separately (`InfoClasse::basi` still merges them
+  for `is`), members in layout order (`VAR`/`VAR_STORE`/`BLOCK_*`, `ENUM`, a named `CLASS_WITH`:
+  attributes; `FUNC`/`PROC` without a dot: genre, parameter count, a variadic, first parameter by
+  reference, `PURE`/`STATE_PRE` right after `ENDPARM`, `GENERIC_FUNC` kinds and its type pcodes as
+  text, result/first-parameter type pcodes as text), `CLASSUSE` names. `tabellaClasse(name)`
+  (memoized, recursive over the bases) repeats `pcodeEndClass::exec`: `expandBaseClasses` (method
+  identity = declaring class, attribute origin likewise), `checkNomiBloccati`, `checkMetodiSpeciali`,
+  `checkAccessori` (types compared only as written or as base types: `nomeTipoSemplice`),
+  `checkImplementClasses`, with the same messages (`class <module>.C: ...`); the first error is kept
+  and the expansion goes on, so a derived class is checked as if the base were fixed. A base or
+  interface that is not a class of the module (`m.A`, `from`, `mia[int]`) makes the table `incerto`:
+  not proved unless an error is found among the known parts (absence errors such as `does not
+  implement` are then not reported). Not proved also: different constraints/value types of a
+  redefined generic method, accessor types that are not base types. Not done: generic classes,
+  `checkIstanziazioni`, two classes with the same name (one obligation, the last). **Whoever changes a
+  rule in `pcodeEndClass::exec` changes `tabellaClasse` too** (a comment there says so).
+  `VERIFY_UNITA=1` prints the tables. Every `.ver` with classes gained `class C proved` lines. Tests:
+  `test/verifica/dichiarazioni_classi.cpl` (exit 1: a blocked name and an `assert` after it) and
+  `test/verifica/dichiarazioni/c*.cpl`, one interpreter-rejected class per rule: `verify_test.sh`
+  checks that `verify`'s first `class ... refuted` + `error:` equals the interpreter's stderr line, and
+  that a `.pcd` written with errors is `verify: <x>.pcd has errors`, exit 2. The open gaps between
+  `verify` and `./interpreter -c` are listed, with examples and priorities, in the note `verify.cpl`
+  (root; comments only). Manual: `docs/verify in cpl2.md` 3.2. Spec: `openspec/specs/contract-verifier`;
+  the change is archived as `2026-12-20-verifica-dichiarazioni-classi`.
 - **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
   unit's declarations and axioms, the path condition, `not ok`, `(check-sat)` and a `get-value` per
   input; `z3 -T:10`. `unsat` = proved; `sat` on an exact path = refuted, but when an obligation
@@ -2667,7 +2701,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
 Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
 (it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
-the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl` and `inferenza_valori.cpl` check a module-level refutation
+the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl`, `inferenza_valori.cpl` and `dichiarazioni_classi.cpl` check a module-level refutation
 (`verify` exit 1). `verify_test.sh` does it all (`make && ./verify_test.sh`): it compiles each
 `<x>.cpl` in a temporary directory, runs `./verify --all <x>.pcd`, compares the stdout with
 `<x>.ver`, checks the exit code, and runs `./interpreter -c --jit controesempi.cpl` against
@@ -2683,11 +2717,13 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `pre of` refutations already in the fixtures have no inputs, so no other `.ver` changed.
 `verify_test.sh`: 41 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
-`leggi_ipotesi.cpl`, 2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+`leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
+`dichiarazioni/` and the `PCODEEND` check (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
-Not done: class `invariant`s, `with` predicates, strings and containers, calls across modules,
+Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
+`invariant`s, `with` predicates, strings and containers, calls across modules,
 named/spread arguments, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`

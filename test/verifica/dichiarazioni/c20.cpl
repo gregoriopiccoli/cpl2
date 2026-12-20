@@ -1,0 +1,4 @@
+class C
+  proc [T] Init()
+  end
+end

@@ -347,6 +347,8 @@ struct Obbligo {
   bool approx;
   vector<pair<string,Val>> ingressi;
   shared_ptr<Ctx> ctx;
+  int fisso=-2;         // esito deciso senza solver (obbligo class): 1 proved, 0 refuted, -1 not proved
+  string errore;        // il messaggio dell'interprete per un obbligo class confutato
 };
 
 static vector<Obbligo> obblighi;
@@ -2897,6 +2899,339 @@ static void uso(FILE* out){
   cliOpzioni(tabOpzioni,nOpzioni,out);
 }
 
+// ---------------------------------------------------------------------------------------------
+// le dichiarazioni di classe (change verifica-dichiarazioni-classi): le regole che l'interprete
+// controlla a ENDCLASS (pcodeEndClass::exec: expandBaseClasses, checkNomiBloccati,
+// checkMetodiSpeciali, checkAccessori, checkImplementClasses), ripetute su una tabella dei membri
+// letta dal corpo della classe nel p-code. Stessi messaggi, stesso ordine. Le classi generiche e le
+// basi che non sono classi del modulo non si decidono (incerto). Chi cambia una regola
+// nell'interprete la cambia anche qui.
+
+struct MembroClasse {
+  string nome;
+  bool metodo=false;            // func/proc o template di metodo; altrimenti attributo, enum, stato
+  string origine;               // la classe che lo ha dichiarato (per un metodo: la sua identita')
+  int genere=0;                 // 1 proc, 2 func (procType dell'interprete), 0 altro
+  int nParm=0;
+  bool va=false, rif0=false;    // un variadico, il primo parametro per riferimento (accessori)
+  bool pura=false, protetto=false;
+  bool generico=false;
+  vector<bool> valore;          // per parametro di tipo: e' un parametro valore (n=1)
+  string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
+  bool soloTipi=true;           // nessun vincolo e nessun parametro valore
+  string tipoRis, tipoParm0;    // il p-code del tipo del risultato / del primo parametro
+};
+
+struct TabClasse {
+  vector<MembroClasse> layout;  // propri in ordine di dichiarazione, poi gli ereditati
+  map<string,string> bloccati;  // nome -> classe che lo blocca
+  bool incerto=false;           // una base o un'interfaccia (anche indiretta) non e' del modulo
+  string errore;                // il primo errore, "" se nessuno
+  bool fatta=false, inCorso=false;
+  int riga=0;
+};
+
+struct ClasseLetta {
+  int inizio=-1, fine=-1;
+  vector<string> eredita, conforme;  // basi (INHERIT) e interfacce (IMPLEMENTS), nomi semplici
+  bool basiNote=true;
+  vector<MembroClasse> propri;
+  vector<string> usati;              // CLASSUSE
+};
+
+static map<string,ClasseLetta> classiLette;
+static map<string,TabClasse> tabClassi;
+
+static string nomeTipoSemplice(const string& chiave){
+  // la chiave e' il p-code del tipo (codici separati da spazi); un tipo base, con ! in coda
+  static const map<int,string> base={{P_INT_TYPE,"int"},{P_STR_TYPE,"str"},{P_BOOL_TYPE,"bool"},
+    {P_FLOAT_TYPE,"float"},{P_DATE_TYPE,"date"},{P_DATETIME_TYPE,"datetime"},{P_TIME_TYPE,"clocktime"},
+    {P_ANY_TYPE,"any"}};
+  istringstream is(chiave);
+  vector<int> c; int x;
+  while (is >> x) c.push_back(x);
+  if (c.empty()) return "any";
+  auto it=base.find(c[0]);
+  if (it==base.end()) return "";
+  if (c.size()==1) return it->second;
+  if (c.size()==2 && c[1]==P_NOT_TYPE && c[0]!=P_ANY_TYPE) return it->second+"!";
+  return "";
+}
+
+static string chiaveTipo(int da,int a){
+  string s;
+  for (int j=da;j<a;j++) s+=to_string(prg[j].code)+(prg[j].op.empty()?"":":"+prg[j].op)+" ";
+  return s;
+}
+static string chiaveSemplice(int da,int a){     // solo i codici: per nomeTipoSemplice
+  string s;
+  for (int j=da;j<a;j++) s+=to_string(prg[j].code)+" ";
+  return s;
+}
+
+static int rigaPrecedente(int k){
+  for (int j=k;j>=0;j--) if (prg[j].code==P_LINE) return j;
+  return -1;
+}
+
+static void leggiClassi(){
+  for (int k=0;k<(int)prg.size();k++) {
+    if (prg[k].code!=P_CLASS) continue;
+    ClasseLetta c;
+    c.inizio=k; c.fine=fineDi[k];
+    int j=k+1;
+    vector<string> pila;
+    for (;j<c.fine;j++) {
+      const Ins& x=prg[j];
+      if (x.code==P_LINE) break;
+      if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
+      else if (x.code==P_INHERIT || x.code==P_IMPLEMENTS) {
+        if ((long long)pila.size()<x.n) { c.basiNote=false; break; }
+        vector<string>& v=x.code==P_INHERIT?c.eredita:c.conforme;
+        v.insert(v.end(),pila.end()-x.n,pila.end());
+        pila.resize(pila.size()-x.n);
+      }
+      else { c.basiNote=false; break; }
+    }
+    int generica=-1;
+    for (j=k+1;j<c.fine;j++) {
+      const Ins& x=prg[j];
+      auto attributo=[&](const string& n){
+        if (n.empty() || n.find('.')!=string::npos) return;
+        MembroClasse m; m.nome=n; c.propri.push_back(m);
+      };
+      switch (x.code) {
+        case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: attributo(primaParola(x.op)); break;
+        case P_ENUM: attributo(primaParola(x.op)); break;
+        case P_CLASS_WITH: {
+          istringstream is(x.op); string a,b,r,n;
+          is >> a >> b >> r >> n;
+          attributo(n);
+          break;
+        }
+        case P_CLASSUSE: {
+          istringstream is(x.op); string n;
+          while (is >> n) c.usati.push_back(n);
+          break;
+        }
+        case P_GENERIC_FUNC: generica=j; break;
+        case P_FUNC: case P_PROC: {
+          int fine=fineDi[j];
+          if (x.op.find('.')==string::npos) {
+            MembroClasse m;
+            m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2;
+            int e=j+1;
+            int primoParm=-1;
+            while (e<fine && prg[e].code!=P_ENDPARM) {
+              int d=prg[e].code;
+              if (d==P_PARM || d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT || d==P_PARM_VA || d==P_PARM_VD) {
+                if (primoParm<0) {
+                  primoParm=e;
+                  m.tipoParm0=chiaveTipo(j+1,e)+"|"+chiaveSemplice(j+1,e);
+                  m.rif0=d==P_PARM_REF || d==P_PARM_REF_DEFAULT;
+                }
+                m.nParm++;
+                if (d==P_PARM_VA || d==P_PARM_VD) m.va=true;
+                if (d==P_PARM_DEFAULT || d==P_PARM_REF_DEFAULT) while (e<fine && prg[e].code!=P_ENDPARM_DEFAULT) e++;
+              }
+              e++;
+            }
+            for (int q=e+1;q<=e+2 && q<=fine;q++) {
+              if (prg[q].code==P_PURE) m.pura=true;
+              if (prg[q].code==P_STATE_PRE) m.protetto=true;
+            }
+            if (m.genere==2) {
+              int r=rigaPrecedente(j);
+              int da=max(r,generica)+1;
+              m.tipoRis=chiaveTipo(da,j)+"|"+chiaveSemplice(da,j);
+            }
+            if (generica>=0) {
+              m.generico=true;
+              istringstream is(prg[generica].op); string w;
+              while (is >> w) {
+                size_t p=w.find_first_of(":=");
+                bool val=p!=string::npos && w[p]=='=';
+                m.valore.push_back(val);
+                if (val || (p!=string::npos && atoi(w.c_str()+p+1)>0)) m.soloTipi=false;
+              }
+              int r=rigaPrecedente(generica);
+              m.vincoli=chiaveTipo(r+1,generica)+"|"+prg[generica].op;
+            }
+            c.propri.push_back(m);
+          }
+          generica=-1;
+          j=fine;
+          break;
+        }
+        default: break;
+      }
+    }
+    classiLette[primaParola(prg[k].op)]=c;
+  }
+}
+
+static TabClasse& tabellaClasse(const string& nome){
+  TabClasse& t=tabClassi[nome];
+  if (t.fatta || t.inCorso) return t;
+  t.inCorso=true;
+  const ClasseLetta& c=classiLette[nome];
+  string qn=nomeModulo+"."+nome;
+  auto errore=[&](const string& msg){ if (t.errore.empty()) t.errore="class "+qn+": "+msg; };
+  auto pos=[&](const string& n)->int{
+    for (int i=0;i<(int)t.layout.size();i++) if (t.layout[i].nome==n) return i;
+    return -1;
+  };
+  auto qual=[](const string& c){ return nomeModulo+"."+c; };
+  if (!c.basiNote) t.incerto=true;
+  set<string> propri;
+  for (MembroClasse m:c.propri) {
+    if (pos(m.nome)>=0) continue;                 // l'interprete l'avrebbe fermato prima (name already in context)
+    m.origine=nome;
+    propri.insert(m.nome);
+    t.layout.push_back(m);
+  }
+  vector<TabClasse*> basi;
+  for (const string& b:c.eredita) {
+    if (!classiLette.count(b)) { t.incerto=true; continue; }
+    TabClasse& d=tabellaClasse(b);
+    if (d.inCorso) { t.incerto=true; continue; }   // un ciclo: l'interprete non ci arriva
+    if (d.incerto) t.incerto=true;
+    basi.push_back(&d);
+    string dq=qual(b);
+    for (const MembroClasse& v:d.layout) {
+      int p=pos(v.nome);
+      if (p<0) { t.layout.push_back(v); continue; }
+      const MembroClasse& es=t.layout[p];
+      const string& n=v.nome;
+      if (propri.count(n)) {
+        if (!v.metodo) { errore("attribute '"+n+"' already defined in base class "+dq); continue; }
+        if (!es.metodo) { errore("'"+n+"' is a method in base class "+dq+" and cannot be redefined as an attribute"); continue; }
+        if (es.protetto && !es.generico) { errore(n+" redefines a method inside a with: a redefinition can only widen the state"); continue; }
+        if (v.pura && !es.pura) { errore(n+" redefines a pure method and must be pure"); continue; }
+        if (v.generico!=es.generico) {
+          if (v.generico) errore(n+" is generic in "+qual(v.origine)+" but not in "+qn);
+          else errore(n+" is generic in "+qn+" but not in "+qual(v.origine));
+          continue;
+        }
+        if (v.generico) {
+          if (v.valore.size()!=es.valore.size()) {
+            errore(n+" takes "+to_string(v.valore.size())+" type parameters in "+qual(v.origine)+
+                   " but "+to_string(es.valore.size())+" in "+qn);
+            continue;
+          }
+          bool fermo=false;
+          for (size_t i=0;i<es.valore.size() && !fermo;i++)
+            if (v.valore[i]!=es.valore[i]) {
+              // i nomi dei parametri dall'operando di GENERIC_FUNC (dopo "|")
+              auto nomePar=[&](const MembroClasse& m){
+                string op=m.vincoli.substr(m.vincoli.find('|')+1);
+                istringstream is(op); string w;
+                for (size_t q=0;q<=i;q++) is >> w;
+                return w.substr(0,w.find_first_of(":="));
+              };
+              if (v.valore[i]) errore(n+" has a value parameter "+nomePar(v)+" in "+qual(v.origine)+" but not in "+qn);
+              else errore(n+" has a value parameter "+nomePar(es)+" in "+qn+" but not in "+qual(v.origine));
+              fermo=true;
+            }
+          if (fermo) continue;
+          // tipi valore e vincoli: uguali scritti uguali; senza vincoli ne' valori nella ridefinizione
+          // sono piu' larghi; altrimenti non si sa (sottotipo fra vincoli: non modellato)
+          if (v.vincoli!=es.vincoli && !es.soloTipi) t.incerto=true;
+        }
+        continue;
+      }
+      // gia' ereditato da un'altra base
+      string da1=qual(es.origine), da2=qual(v.origine);
+      if (v.metodo && es.metodo) {
+        if (v.origine==es.origine) continue;
+        errore("method '"+n+"' inherited from "+da1+" and "+da2+" must be redefined in the class");
+        continue;
+      }
+      if (!v.metodo && !es.metodo) {
+        if (v.origine==es.origine) continue;
+        errore("attribute '"+n+"' inherited from both "+da1+" and "+da2);
+        continue;
+      }
+      errore("'"+n+"' inherited from "+da1+" and "+da2+" as both a method and an attribute");
+    }
+  }
+  // nomi bloccati: i propri, poi quelli delle basi (vince il primo)
+  for (const string& n:c.usati) t.bloccati.emplace(n,nome);
+  for (TabClasse* d:basi) for (auto& [n,b]:d->bloccati) t.bloccati.emplace(n,b);
+  for (const MembroClasse& m:t.layout) {
+    auto it=t.bloccati.find(m.nome);
+    if (it==t.bloccati.end()) continue;
+    if (it->second!=nome) errore("name '"+m.nome+"' is blocked by class "+qual(it->second)+" (module name used in its methods)");
+    else errore("name '"+m.nome+"' is a module name used in its methods and a member of base class "+qual(m.origine));
+    break;
+  }
+  // metodi speciali (un membro ereditato da una base ignota non si vede: allora si tace)
+  auto speciale=[&](const string& n,int genere,int nParm,const string& msg){
+    int p=pos(n);
+    if (p<0) return;
+    const MembroClasse& m=t.layout[p];
+    if (m.generico) { errore(n+" cannot be generic"); return; }
+    if (m.genere!=genere || (nParm>=0 && m.nParm!=nParm)) errore(msg);
+  };
+  speciale("Init",1,-1,"Init must be a proc");
+  speciale("Slice",2,1,"Slice must be a func with one parameter");
+  speciale("Storeslice",1,2,"Storeslice must be a proc with two parameters");
+  speciale("Eq",2,1,"Eq must be a func with one parameter");
+  speciale("Clone",2,0,"Clone must be a func with no parameters");
+  speciale("Multislice",2,-1,"Multislice must be a func");
+  speciale("Multistoreslice",1,-1,"Multistoreslice must be a proc with at least two parameters");
+  { int p=pos("Multistoreslice");
+    if (p>=0 && t.layout[p].genere==1 && !t.layout[p].generico && t.layout[p].nParm<2)
+      errore("Multistoreslice must be a proc with at least two parameters"); }
+  // accessori
+  vector<string> ordine;
+  map<string,pair<int,int>> acc;
+  for (int p=0;p<(int)t.layout.size();p++) {
+    const MembroClasse& m=t.layout[p];
+    const string& n=m.nome;
+    bool get=n.compare(0,4,"get_")==0, set=n.compare(0,4,"set_")==0;
+    if ((!get && !set) || n.size()==4) continue;
+    if (m.generico) { errore(n+" cannot be generic"); continue; }
+    if (get && (m.genere!=2 || m.nParm!=0)) { errore(n+" must be a func with no parameters"); continue; }
+    if (set && (m.genere!=1 || m.nParm!=1 || m.va || m.rif0)) { errore(n+" must be a proc with one parameter"); continue; }
+    string x=n.substr(4);
+    if (!acc.count(x)) { ordine.push_back(x); acc[x]={-1,-1}; }
+    (get?acc[x].first:acc[x].second)=p;
+  }
+  for (const string& x:ordine) {
+    if (pos(x)>=0) { errore(x+" is both a member and an accessor"); continue; }
+    auto [g,s]=acc[x];
+    if (g<0 || s<0) continue;
+    const string& tg=t.layout[g].tipoRis;
+    const string& ts=t.layout[s].tipoParm0;
+    string kg=tg.substr(0,tg.find('|')), ks=ts.substr(0,ts.find('|'));
+    string ng=nomeTipoSemplice(tg.substr(tg.find('|')+1)), ns=nomeTipoSemplice(ts.substr(ts.find('|')+1));
+    if (ng=="any") kg="any";
+    if (ns=="any") ks="any";
+    if (kg==ks) continue;
+    if (!ng.empty() && !ns.empty() && ng!=ns) errore("get_"+x+" and set_"+x+" have different types ("+ng+", "+ns+")");
+    else if (ng.empty() || ns.empty()) t.incerto=true;    // un tipo non modellato
+  }
+  // conformita'
+  for (const string& i:c.conforme) {
+    if (!classiLette.count(i)) { t.incerto=true; continue; }
+    TabClasse& ti=tabellaClasse(i);
+    if (ti.inCorso || ti.incerto) { t.incerto=true; if (ti.inCorso) continue; }
+    for (const MembroClasse& m:ti.layout)
+      if (pos(m.nome)<0) {
+        if (t.incerto) continue;                          // potrebbe venire da una base ignota
+        if (t.errore.empty()) t.errore="class "+qn+" does not implement "+qual(i)+"."+m.nome;
+        break;
+      }
+  }
+  // la riga dell'errore dell'interprete: il primo LINE prima di ENDCLASS
+  int r=rigaPrecedente(c.fine);
+  t.riga=r>=0?(int)prg[r].n:0;
+  t.inCorso=false;
+  t.fatta=true;
+  return t;
+}
+
 static string nomeModuloDi(const string& fn){
   size_t s=fn.find_last_of("/\\");
   string base=s==string::npos?fn:fn.substr(s+1);
@@ -3006,7 +3341,7 @@ int main(int argc,char** argv){
     if (x.code<0 || x.code>MAX_PCODE) { fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2; }
     prg.push_back(x);
     if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
-    if (x.code==P_PCODEEND) { finito=true; break; }
+    if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
   }
   if (!finito) { fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2; }
   for (int k=0;k<(int)prg.size();k++) if (eSalto(prg[k].code)) saltiVerso[(int)prg[k].n].push_back(k);
@@ -3015,6 +3350,8 @@ int main(int argc,char** argv){
   nomeModulo=nomeModuloDi(fn);
 
   dividiInUnita();
+  leggiClassi();
+  for (auto& [n,c]:classiLette) tabellaClasse(n);
   funzioniPure();
   leggiDelModulo();
   if (getenv("VERIFY_UNITA")) {
@@ -3023,6 +3360,24 @@ int main(int argc,char** argv){
     for (const Unita& u:unita)
       fprintf(stderr,"%s %s [%d,%d) testa [%d,%d) coda [%d,%d)%s\n",u.func?"func":"proc",u.nome.c_str(),
               u.inizio,u.fine+1,u.corpo,u.testaFine,u.codaInizio,u.fine,u.codaOk?"":" (coda non usabile)");
+    for (auto& [n,t]:tabClassi) {
+      fprintf(stderr,"class %s%s:",n.c_str(),t.incerto?" (incerta)":"");
+      for (const MembroClasse& m:t.layout)
+        fprintf(stderr," %s%s%s%s%s",m.nome.c_str(),m.metodo?(m.genere==1?"()":"():"):"",m.pura?" pure":"",
+                m.generico?" generic":"",m.origine!=n?(" <"+m.origine).c_str():"");
+      if (!t.bloccati.empty()) { fprintf(stderr," blocked"); for (auto& [b,c]:t.bloccati) fprintf(stderr," %s<%s",b.c_str(),c.c_str()); }
+      fprintf(stderr,"\n");
+      if (!t.errore.empty()) fprintf(stderr,"  %s\n",t.errore.c_str());
+    }
+  }
+  // l'obbligo class di ogni classe del modulo: deciso dalla tabella, senza solver
+  for (auto& [n,t]:tabClassi) {
+    Obbligo o;
+    o.riga=t.riga; o.seq=-1; o.nome="class "+n; o.ok="true"; o.cattivo="false"; o.negato=true;
+    o.pc="true"; o.approx=false; o.ctx=make_shared<Ctx>();
+    o.fisso=!t.errore.empty()?0:t.incerto?-1:1;
+    o.errore=t.errore;
+    obblighi.push_back(o);
   }
 
   const char* t=getenv("TMPDIR");
@@ -3067,6 +3422,13 @@ int main(int argc,char** argv){
   int dimostrati=0, confutati=0, aperti=0, conLeggi=0;
   for (const Obbligo& o:obblighi) {
     string mod1, mod2;
+    if (o.fisso!=-2) {
+      const char* g=o.fisso==1?"proved":o.fisso==0?"refuted":"not proved";
+      if (o.fisso==1) dimostrati++; else if (o.fisso==0) confutati++; else aperti++;
+      if (o.fisso!=1 || tuttiOpzione) printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),g);
+      if (o.fisso==0) printf("  error: %s\n",o.errore.c_str());
+      continue;
+    }
     string esito=chiedi(o,eNot(o.ok),mod1);
     string giudizio, cex;
     bool possibile=false;

@@ -1,0 +1,5 @@
+class C
+  func any Clone(int a)
+    result := 1
+  end
+end

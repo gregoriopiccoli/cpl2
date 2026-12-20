@@ -1,4 +1,4 @@
-DA FARE: (73)
+DA FARE: (74)
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
@@ -33,8 +33,17 @@ DA FARE: (73)
     l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
 60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
 58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
+63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: argomenti dei built-in,
+    unioni/alias/enum in type of x, for con passo 0 e for each su un non-collezione, nomi nei
+    metodi, indici e chiavi, metodi delle classi del modulo)
 
 FATTO:
+
+62. change verifica-dichiarazioni-classi: in verify l'obbligo "class C" per ogni classe del modulo,
+    con le regole di ENDCLASS dell'interprete (nomi bloccati, attributi ereditati, ridefinizioni
+    pure/with/generiche, metodi speciali, accessori, conformita') e la riga "error:"; verify rifiuta
+    un .pcd con PCODEEND <n>, n > 0 (t.cpl: diceva "1 proved"). Archiviata (2026-12-20-verifica-dichiarazioni-classi). Nota verify.cpl con tutto quello
+    che verify non fa ancora
 
 59. change serializzazione: f.Save(v) e f.Retrieve() su file.File, formato di testo compatibile con
     cpl (note e decisioni D1-D8 in serialization.cpl), riferimenti O<n> per istanze e contenitori,

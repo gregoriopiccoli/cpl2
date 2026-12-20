@@ -1,3 +1,4 @@
+metodi_generici:4: class ord proved
 metodi_generici:9: post proved
 metodi_generici:12: overflow refuted
   counterexample: x = nil, k = 9223372036854775807
@@ -6,4 +7,4 @@ metodi_generici:18: overflow proved
 metodi_generici:19: overflow proved
 metodi_generici:21: pre of doppio proved
 metodi_generici:21: assert not proved
-verify: 4 proved, 1 refuted, 2 not proved
+verify: 5 proved, 1 refuted, 2 not proved

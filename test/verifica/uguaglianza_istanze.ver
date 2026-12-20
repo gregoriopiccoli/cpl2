@@ -1,5 +1,6 @@
 uguaglianza_istanze:8: operand not proved
   possible counterexample: o = <other value>
+uguaglianza_istanze:10: class P proved
 uguaglianza_istanze:14: operand proved
 uguaglianza_istanze:15: operand proved
 uguaglianza_istanze:15: assert not proved
@@ -8,4 +9,4 @@ uguaglianza_istanze:20: post proved
 uguaglianza_istanze:25: operand not proved
   possible counterexample: s = <other value>
 uguaglianza_istanze:26: assert proved
-verify: 4 proved, 0 refuted, 3 not proved
+verify: 5 proved, 0 refuted, 3 not proved

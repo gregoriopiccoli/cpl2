@@ -1,0 +1,10 @@
+class A
+  func int f() pure
+    result := 1
+  end
+end
+class B(A)
+  func int f()
+    result := 2
+  end
+end

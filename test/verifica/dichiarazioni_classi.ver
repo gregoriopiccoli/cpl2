@@ -1,0 +1,25 @@
+dichiarazioni_classi:12: operand not proved
+dichiarazioni_classi:12: overflow not proved
+dichiarazioni_classi:12: type of result not proved
+dichiarazioni_classi:14: class punto proved
+dichiarazioni_classi:19: operand not proved
+dichiarazioni_classi:19: overflow not proved
+dichiarazioni_classi:19: operand not proved
+dichiarazioni_classi:19: overflow not proved
+dichiarazioni_classi:19: type of result not proved
+dichiarazioni_classi:21: class punto3 proved
+dichiarazioni_classi:26: class forma proved
+dichiarazioni_classi:33: operand not proved
+dichiarazioni_classi:33: overflow not proved
+dichiarazioni_classi:33: operand not proved
+dichiarazioni_classi:33: overflow not proved
+dichiarazioni_classi:33: type of result not proved
+dichiarazioni_classi:38: class cerchio proved
+dichiarazioni_classi:42: operand not proved
+  possible counterexample: v = nil
+dichiarazioni_classi:44: class alfa proved
+dichiarazioni_classi:48: class beta2 refuted
+  error: class dichiarazioni_classi.beta2: name 'limite' is blocked by class dichiarazioni_classi.alfa (module name used in its methods)
+dichiarazioni_classi:56: class D not proved
+dichiarazioni_classi:58: assert refuted
+verify: 5 proved, 2 refuted, 15 not proved

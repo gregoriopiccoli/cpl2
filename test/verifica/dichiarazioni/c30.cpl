@@ -1,0 +1,9 @@
+var int k := 1
+class A
+  var int k
+end
+class B(A)
+  proc p()
+    ? k
+  end
+end

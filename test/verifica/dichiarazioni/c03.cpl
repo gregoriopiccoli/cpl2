@@ -1,0 +1,8 @@
+class A
+  var int x
+end
+class C
+  var int x
+end
+class B(A, C)
+end

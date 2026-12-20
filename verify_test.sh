@@ -50,5 +50,24 @@ else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/blocchi_modulo.err")" = "blocchi_modulo:5: pre failed" ]; then passati=$((passati+1))
 else fallito "blocchi_modulo (exit $rc: $(cat "$tmp/blocchi_modulo.err"))"; fi
+# l'obbligo class (change verifica-dichiarazioni-classi): ogni caso di dichiarazioni/ ha una classe
+# che l'interprete rifiuta; verify deve confutarla con la stessa riga e lo stesso messaggio
+mkdir "$tmp/dich"
+cp "$dir"/dichiarazioni/*.cpl "$tmp/dich"/
+for f in "$tmp"/dich/*.cpl; do
+  b=$(basename "$f" .cpl)
+  (cd "$tmp/dich" && "$qui/compiler" "$b.cpl") || { fallito "dichiarazioni/$b (compilation)"; continue; }
+  int=$(cd "$tmp/dich" && "$qui/interpreter" "$b" 2>&1)
+  ver=$(cd "$tmp/dich" && "$qui/verify" "$b" | awk '/: class .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
+  else fallito "dichiarazioni/$b (interpreter: $int; verify: $ver)"; fi
+done
+# un .pcd scritto con errori di compilazione (PCODEEND 1) e' rifiutato come dall'interprete
+printf 'var int k := 1\nfunc int f(int i) pure\n  result := k\nend\n' > "$tmp/puro_err.cpl"
+(cd "$tmp" && "$qui/compiler" puro_err.cpl) 2>/dev/null
+(cd "$tmp" && "$qui/verify" puro_err) > "$tmp/puro_err.out" 2> "$tmp/puro_err.err"
+rc=$?
+if [ $rc -eq 2 ] && [ ! -s "$tmp/puro_err.out" ] && [ "$(cat "$tmp/puro_err.err")" = "verify: puro_err.pcd has errors" ]; then passati=$((passati+1))
+else fallito "puro_err (exit $rc: $(cat "$tmp/puro_err.err"))"; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

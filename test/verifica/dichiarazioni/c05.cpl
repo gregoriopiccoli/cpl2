@@ -1,0 +1,9 @@
+class A
+  var int m
+end
+class C
+  proc m()
+  end
+end
+class B(A, C)
+end

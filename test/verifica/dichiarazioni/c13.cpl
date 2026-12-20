@@ -1,0 +1,5 @@
+class C
+  func int Init()
+    result := 1
+  end
+end

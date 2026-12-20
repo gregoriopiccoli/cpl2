@@ -6,8 +6,9 @@ leggi_ipotesi:22: assert not proved
   possible counterexample: d = <other value>, x = nil, y = -9223372036854768089
 leggi_ipotesi:31: assert proved assuming laws
 leggi_ipotesi:41: assert proved assuming laws
+leggi_ipotesi:47: class C proved
 leggi_ipotesi:56: assert not proved
   possible counterexample: c = <other value>
 leggi_ipotesi:68: assert not proved
   possible counterexample: x = -9223372036854774572, y = -9223372036854768089
-verify: 6 proved (3 assuming laws), 0 refuted, 3 not proved
+verify: 7 proved (3 assuming laws), 0 refuted, 3 not proved
