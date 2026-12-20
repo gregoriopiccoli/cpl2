@@ -1,0 +1,21 @@
+nomi_membri:17: name nonCe refuted
+nomi_membri:20: name nonCe refuted
+nomi_membri:24: type of q proved
+nomi_membri:30: name z refuted
+nomi_membri:38: member q of C not proved
+nomi_membri:42: name v not proved
+nomi_membri:44: class C proved
+nomi_membri:52: class D proved
+nomi_membri:56: name nonCe refuted
+nomi_membri:57: class E proved
+nomi_membri:62: member q of C refuted
+nomi_membri:66: member q of C refuted
+nomi_membri:70: member x of C refuted
+nomi_membri:74: member z of C refuted
+nomi_membri:78: member w of C refuted
+nomi_membri:82: member buoni of C refuted
+nomi_membri:86: member k of C refuted
+nomi_membri:89: member q of C refuted
+nomi_membri:93: member q of C not proved
+  possible counterexample: c = <other value>
+verify: 4 proved, 12 refuted, 3 not proved

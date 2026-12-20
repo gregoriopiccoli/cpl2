@@ -33,10 +33,14 @@ DA FARE: (74)
     l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
 60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
 58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
-63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: nomi nei
-    metodi, indici e chiavi, metodi delle classi del modulo)
+63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: metodi delle classi del modulo)
 
 FATTO:
+
+69. change indici-chiavi-verify: obblighi index e key, lunghezza simbolica dei contenitori
+
+68. change nomi-membri-verify: name x nei metodi, obbligo member x of C (o.x, o.x := v, C.x).
+    Archiviata (2026-12-20-nomi-membri-verify)
 
 67. change cicli-verify: obblighi for <i> e for each (passo, interi, collezione, chiave, lunghezze).
     Archiviata (2026-12-20-cicli-verify)

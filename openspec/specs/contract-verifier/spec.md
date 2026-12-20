@@ -1022,3 +1022,104 @@ lunghezza, decisa quando entrambe sono letterali appena costruiti, altrimenti `n
 #### Scenario: lunghezze diverse
 - **WHEN** il modulo esegue `var any k, v`, poi `var any d := {k: v for each k:v in [1, 2] : [3]}`
 - **THEN** il rapporto contiene `for each refuted`
+
+### Requirement: Nomi nei metodi
+
+In un metodo di una classe non generica del modulo, con le basi tutte del modulo, `verify` SHALL dare
+l'obbligo `name x` per un nome nudo letto o scritto che non e' della funzione, non e' un membro della
+classe (proprio o ereditato), non e' del modulo e non e' un built-in letto; se una classe del modulo
+derivata dichiara `x` l'obbligo SHALL essere `not proved`, altrimenti `refuted`.
+
+#### Scenario: un nome che nessuno dichiara
+- **WHEN** un metodo `m` di una classe `C` esegue `? nonCe` e nessuno dichiara `nonCe`
+- **THEN** il rapporto contiene `name nonCe refuted`
+
+#### Scenario: un membro ereditato
+- **WHEN** `class D(C)` ha un metodo che legge `y`, attributo di `C`, e si verifica con `--all`
+- **THEN** il rapporto non contiene `name y`
+
+### Requirement: Membri con il punto
+
+Per `o.x` e `o.x := v` con `o` di una classe `C` non generica del modulo, e per `C.x`, `verify` SHALL
+dare l'obbligo `member x of C`: `x` e' un membro di `C` (su un'istanza, o un accessore della meta'
+usata), non e' `local`, e in una scrittura non e' costante. Su un'istanza costruita con `C()` o sulla
+classe l'obbligo SHALL essere deciso; su un valore che puo' essere di una derivata, un `x` assente
+SHALL essere `not proved`.
+
+#### Scenario: un membro che manca
+- **WHEN** una `proc a()` esegue `var C c := C()` e poi `? c.q`, e `C` non ha `q`
+- **THEN** il rapporto contiene `member q of C refuted`
+
+#### Scenario: un parametro
+- **WHEN** una `proc b(C! c)` esegue `? c.q`, e `C` non ha `q`
+- **THEN** il rapporto contiene `member q of C not proved`
+
+#### Scenario: un membro locale
+- **WHEN** `C` dichiara `var int x local` e una `proc d()` esegue `var C c := C()` e `? c.x`
+- **THEN** il rapporto contiene `member x of C refuted`
+
+#### Scenario: un accessore in sola lettura
+- **WHEN** `C` ha solo `func int get_z()` e una `proc e()` esegue `var C c := C()` e `c.z := 1`
+- **THEN** il rapporto contiene `member z of C refuted`
+
+#### Scenario: un metodo assegnato
+- **WHEN** `C` ha il metodo `m` e una `proc f()` esegue `var C c := C()` e `c.m := nil`
+- **THEN** il rapporto contiene `member m of C refuted`
+
+#### Scenario: un membro che c'e'
+- **WHEN** `C` ha l'attributo `y` e una `proc h(C! c)` esegue `c.y := 1`, e si verifica con `--all`
+- **THEN** il rapporto non contiene `member y of C`
+
+### Requirement: Lunghezza dei contenitori
+
+`verify` SHALL dare a ogni array, tupla e dict con un'identita' nota una lunghezza simbolica, la
+stessa finche' lo stato degli oggetti non cambia: `a.Len` SHALL essere quella lunghezza, e un
+letterale appena costruito SHALL avere la lunghezza dei suoi elementi.
+
+#### Scenario: due letture di Len
+- **WHEN** una `proc p(array[int]! a)` esegue `assert a.Len = a.Len` e si verifica con `--all`
+- **THEN** l'`assert` e' `proved`
+
+### Requirement: L'obbligo index
+
+A ogni `a[i]` e `a[i] := v` su un array o una tupla `verify` SHALL dare l'obbligo `index`: `i` e' un
+intero, non negativo e minore della lunghezza. Su un valore di genere noto che non si puo'
+indicizzare (una stringa, un intero, `nil`) l'obbligo SHALL essere falso.
+
+#### Scenario: indice protetto
+- **WHEN** una `proc q(array[int]! a, int! i)` esegue `if i >= 0 and i < a.Len` e dentro `? a[i]`, e si verifica con `--all`
+- **THEN** l'obbligo `index` e' `proved`
+
+#### Scenario: indice qualunque
+- **WHEN** una `proc r(array[int]! a, int! i)` esegue `? a[i]`
+- **THEN** il rapporto contiene `index refuted` (con `i` negativo)
+
+#### Scenario: letterale corto
+- **WHEN** una `proc s()` esegue `var array[int] b := [1, 2]` e `? b[2]`
+- **THEN** il rapporto contiene `index refuted`
+
+#### Scenario: indice non intero
+- **WHEN** una `proc t(array[int]! a)` esegue `? a["x"]`
+- **THEN** il rapporto contiene `index refuted`
+
+#### Scenario: una stringa
+- **WHEN** una `proc u(str! s)` esegue `? s[0]`
+- **THEN** il rapporto contiene `index refuted`
+
+### Requirement: L'obbligo key
+
+A ogni lettura `d[k]` su un dict `verify` SHALL dare l'obbligo `key`: la chiave c'e'. SHALL essere
+dimostrato quando `d.Has(k)` e' vero sullo stesso dict senza effetti in mezzo, o dopo `d[k] := v`;
+SHALL essere `refuted` solo su un dict scritto nel codice senza quella chiave costante.
+
+#### Scenario: chiave controllata
+- **WHEN** una `proc v(dict[int]! d, str! k)` esegue `if d.Has(k)` e dentro `? d[k]`, e si verifica con `--all`
+- **THEN** l'obbligo `key` e' `proved`
+
+#### Scenario: chiave qualunque
+- **WHEN** una `proc w(dict[int]! d, str! k)` esegue `? d[k]`
+- **THEN** il rapporto contiene `key not proved`
+
+#### Scenario: chiave assente da un letterale
+- **WHEN** una `proc x()` esegue `var dict[int] e := {"a": 1}` e `? e["b"]`
+- **THEN** il rapporto contiene `key refuted`

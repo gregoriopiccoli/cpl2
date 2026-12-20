@@ -108,12 +108,15 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
 | `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...): `result` non dev'essere `nil` (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
-| `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano; anche `@x` | `x name not found`, `@x: not a variable` |
+| `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (in un metodo, né la classe: sezione 3.3); anche `@x` | `x name not found`, `@x: not a variable` |
+| `member x of C` | `o.x`, `o.x := v`, `C.x` con `C` una classe del modulo: `x` è un membro, non `local`, non costante se scritto (sezione 3.3) | `name 'x' not found in istance of class m.C`, `x is local to class m.C`, `class m.C: x is read-only`, `x: a constant cannot be assigned` |
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
 | `arguments of f` | una chiamata a un built-in con troppi argomenti | `too many parameters calling At` |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `for i` | l'inizio di ogni `for` (e di un `all`/`exists` su un intervallo): inizio, fine e passo interi, passo positivo con `to` e negativo con `downto`; la fine di ogni giro: `i` è ancora un intero (sezione 5.3) | `i: the for step with to must be positive`, `i: for start, end and step must be int`, `i: the for variable must be int` |
 | `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
+| `index` | `a[i]`, `a[i] := v` su un array o una tupla: `i` intero, `0 <= i < a.Len`; un indice su una stringa, un intero, una data (sezione 5.5) | `array: index 5 out of range`, `slicing an array with a non integer index`, `slice not implemented` |
+| `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
@@ -284,6 +287,62 @@ modulo, presa con `from`, un'istanziazione generica) è `not proved`, a meno che
 solo dalle parti note; allora il messaggio è quello del primo errore che `verify` vede. Le classi
 generiche non hanno l'obbligo; i vincoli diversi di un metodo generico ridefinito e i tipi non
 modellati di `get_x`/`set_x` (unioni, alias...) danno `not proved`.
+
+### 3.3 Nomi nei metodi e membri con il punto
+
+Per le classi non generiche del modulo `verify` conosce la tabella dei membri (propri ed ereditati: la
+stessa di `class C`), e con quella controlla i nomi.
+
+- Un **nome nudo in un metodo** (anche negli inizializzatori degli attributi, nelle condizioni `with`
+  e negli invarianti) deve essere della funzione, un membro della classe, del modulo o un built-in;
+  altrimenti `name x`. Gli accessori non valgono per un nome nudo (`z` con solo `get_z` è un errore,
+  come nell'interprete). Un nome che dichiara solo una classe derivata dà `not proved`: su
+  un'istanza della derivata il metodo funziona, su una della classe no.
+- **`o.x`** e **`o.x := v`** su un valore di una classe `C` del modulo, e **`C.x`** sulla classe, danno
+  `member x of C`: `x` dev'essere un membro (su un'istanza basta l'accessore della metà usata,
+  `get_x` o `set_x`; `Clone` c'è sempre), non `local`, e se lo si scrive non costante (un metodo, una
+  `const`, un enum, uno stato). Su un'istanza costruita con `C()` e sulla classe l'esito è certo; su
+  un valore che può essere di una derivata (un parametro, `this`) un membro che manca è `not
+  proved`.
+
+```
+class C
+  var int y
+  var int x local
+  func int get_z()
+    result := 1
+  end
+  proc m()
+    ? conto
+  end
+end
+proc p(C! c)
+  var C n := C()
+  ? n.q
+  ? n.x
+  n.z := 1
+  n.m := nil
+  ? c.q
+end
+```
+
+```
+$ ./verify mem
+mem:8: name conto refuted
+mem:13: member q of C refuted
+  counterexample: c = <other value>
+mem:14: member x of C refuted
+  counterexample: c = <other value>
+mem:15: member z of C refuted
+  counterexample: c = <other value>
+mem:16: member m of C refuted
+  counterexample: c = <other value>
+mem:17: member q of C not proved
+  possible counterexample: c = <other value>
+verify: 1 proved, 5 refuted, 1 not proved
+```
+
+Le classi generiche e quelle con una base di un altro modulo non danno questi obblighi.
 
 ---
 
@@ -634,7 +693,46 @@ codice del modulo, nemmeno dopo una chiamata.
 - **Interi e bool:** il valore, con aritmetica esatta a 64 bit (anche la moltiplicazione e `div` fra
   variabili, lasciate al risolutore).
 - **Stringhe, float, date, contenitori, oggetti:** solo il **genere** o la **classe**: abbastanza per
-  `type of x`, non per il valore. `s.Len` è un intero non negativo sconosciuto.
+  `type of x`, non per il valore. `s.Len` di una stringa è un intero non negativo sconosciuto.
+- **Lunghezze e chiavi:** un array, una tupla o un dict ha una **lunghezza simbolica**, la stessa
+  finché nessuna chiamata può aver cambiato gli oggetti: `a.Len` è quella, e `a[i]` la confronta con
+  `i`. Un letterale ha la lunghezza dei suoi elementi, una tupla `tuple[int, str]` due posizioni;
+  `Append`/`Insert` la aumentano di 1, `Remove` la diminuisce, `Clear` la azzera; scrivere `a[i]` non
+  la cambia. Per i dict, `d.Has(k)` e una scrittura `d[k] := v` dicono che la chiave c'è; un dict
+  scritto nel codice con chiavi costanti sa quali ha. L'obbligo `index` è `refuted` quando un indice
+  è certamente fuori per qualche ingresso (negativo, non intero, oltre un letterale o una lunghezza
+  in ingresso), `key` solo su un letterale a cui manca la chiave; altrimenti `not proved`.
+
+```
+proc p(array[int]! a, int! i, dict[int]! d, str! k)
+  if i >= 0 and i < a.Len
+    ? a[i]
+  end
+  ? a[i]
+  if d.Has(k)
+    ? d[k]
+  end
+  ? d[k]
+  var array[int] b := []
+  b.Append(7)
+  ? b[0], b[1]
+end
+```
+
+```
+$ ./verify ind
+ind:5: index refuted
+  counterexample: a = <other value>, i = 0, d = <other value>, k = <other value>
+ind:9: key not proved
+  possible counterexample: a = <other value>, i = 0, d = <other value>, k = <other value>
+ind:12: index refuted
+  counterexample: a = <other value>, i = 0, d = <other value>, k = <other value>
+verify: 3 proved, 2 refuted, 1 not proved
+```
+
+Alla riga 5 basta un array vuoto; le righe 3, 7 e `b[0]` sono dimostrate. Su array, tuple e dict
+l'indicizzazione non esegue codice, quindi non rende arbitrarie le variabili del modulo (su
+un'istanza con `Slice` sì).
 - **Classi:** la gerarchia del modulo (basi e conformità). Un'istanza creata con `C()` è esattamente
   `C`; un parametro `C` è `C` o una derivata.
 - **Generici:** un parametro di tipo è sconosciuto; i parametri valore `int`/`bool` di una classe, nei
@@ -749,6 +847,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   ipotesi in testa al ciclo.
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
+- **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict
+  dopo `Remove`/`Clear`, una copia `Clone()`, i contenitori resi costanti da `const`.
 - **Valori** di stringhe, float, date e contenitori; i predicati `with`; gli enum di classe e di
   altri moduli; quale alternativa di un'unione marca un contenitore.
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
@@ -759,6 +859,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.
+- **Nomi con il punto** su un modulo importato (`q.x`), gli attributi protetti da uno stato, i membri
+  delle classi generiche e di altri moduli, le istanze rese costanti da `const`.
 - **Stati delle classi:** l'obbligo `state of f`; il `pre` implicito di un metodo in uno stato è
   opaco.
 - **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma

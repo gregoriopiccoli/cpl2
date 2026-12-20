@@ -70,6 +70,7 @@ domini_builtin:68: AddDays: date out of range 0000-9999
 domini_builtin:81: At: find cannot be empty
 domini_builtin:85: Format: unclosed [ in pattern
 domini_builtin:89: Remove: index out of range
+domini_builtin:64: Remove: index out of range
 unioni_alias_enum:13: u: value 1.5 is not compatible with type int|str
 unioni_alias_enum:22: u: value nil is not compatible with type int|str!
 unioni_alias_enum:43: v: value a is not compatible with type array[int]
@@ -92,3 +93,26 @@ cicli_errori:94: parallel for each on collections of different lengths
 quantificatori:10: for each on a non-iterable value: nil
 variabile_testa:7: for each on a non-iterable value: nil
 variabile_testa:15: for each on a non-iterable value: nil
+nomi_membri:17: nonCe name not found
+nomi_membri:20: nonCe name not found
+nomi_membri:30: z name not found
+nomi_membri:56: nonCe name not found
+nomi_membri:62: name 'q' not found in istance of class nomi_membri.C
+nomi_membri:66: name 'q' not found in istance of class nomi_membri.C
+nomi_membri:70: x is local to class nomi_membri.C
+nomi_membri:74: class nomi_membri.C: z is read-only
+nomi_membri:78: class nomi_membri.C: w is write-only
+nomi_membri:82: buoni: a constant cannot be assigned
+nomi_membri:86: k: a constant cannot be assigned
+nomi_membri:89: name 'q' not found in class nomi_membri.C
+indici_chiavi:18: array: index -1 out of range
+indici_chiavi:22: array: index -1 out of range
+2
+indici_chiavi:28: array: index 2 out of range
+indici_chiavi:32: slicing an array with a non integer index
+indici_chiavi:37: slicing an array with a non integer index
+a
+indici_chiavi:43: tuple: index 2 out of range
+indici_chiavi:47: slice not implemented
+1
+indici_chiavi:78: c: key not found in dict

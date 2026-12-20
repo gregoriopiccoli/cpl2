@@ -1,0 +1,101 @@
+-- verify: i nomi nudi nei metodi e i membri con il punto (change nomi-membri-verify)
+var int contatore := 0
+
+class C
+  var int y := 1
+  var int x local
+  const int k := 3
+  enum colore rosso, verde
+  func int get_z()
+    result := 1
+  end
+  proc set_w(int v)
+    y := v
+  end
+  -- un nome che nessuno dichiara
+  proc nonDichiarato()
+    ? nonCe
+  end
+  proc scritto()
+    nonCe := 1
+  end
+  -- membri, modulo, built-in, locali: dichiarati
+  proc buoni(int p)
+    var int q := p
+    ? At("a", "casa"), colore.rosso, q, y, k, contatore
+    contatore := 1
+  end
+  -- un accessore non vale per un nome nudo
+  proc accessoreNudo()
+    ? z
+  end
+  -- this: un'istanza di C o di una derivata
+  proc conThis()
+    ? this.y, this.z
+    this.y := 2
+  end
+  proc thisMancante()
+    ? this.q
+  end
+  -- solo una derivata dichiara v
+  proc soloDerivata()
+    ? v
+  end
+end
+
+class D(C)
+  var int v := 5
+  -- un membro ereditato
+  proc eredita()
+    ? y, k, v
+  end
+end
+
+-- un attributo con un inizializzatore che usa un nome che non c'e'
+class E
+  var int a := nonCe
+end
+
+-- con il punto, su un'istanza costruita: deciso
+proc manca()
+  var C c := C()
+  ? c.q
+end
+proc mancaScritto()
+  var C c := C()
+  c.q := 1
+end
+proc locale()
+  var C c := C()
+  ? c.x
+end
+proc soloLettura()
+  var C c := C()
+  c.z := 1
+end
+proc soloScrittura()
+  var C c := C()
+  ? c.w
+end
+proc metodoAssegnato()
+  var C c := C()
+  c.buoni := nil
+end
+proc costante()
+  var C c := C()
+  c.k := 4
+end
+proc sullaClasse()
+  ? C.q
+end
+-- su un parametro: una derivata potrebbe avere q
+proc parametro(C! c)
+  ? c.q
+end
+-- membri che ci sono: nessun obbligo
+proc buoniPunto(C! c, D! d)
+  c.y := 2
+  c.w := 3
+  ? c.y, c.z, c.k, c.colore.verde, d.v, C.colore.rosso
+  c.buoni(1)
+end

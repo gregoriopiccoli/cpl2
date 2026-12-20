@@ -1,15 +1,21 @@
 
-func int doppio(int i)
+func int! doppio(int! i)
   result:=i+i
 end
 
-proc p(int i)
+proc p(int! i)
  ? i,' ',doppio(i)
 end
 
+const int zzz:=100
+
+func int! prova_con_variabile_da_modulo(int! i)
+  result:=i+zzz
+end
+  
 class alfa
   var int i:=10,j,k:=100
-  func int addi(int a)
+  func int! addi(int! a)
     result:=a+i
   end  
 end

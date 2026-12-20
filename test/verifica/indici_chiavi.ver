@@ -1,0 +1,29 @@
+indici_chiavi:5: assert proved
+indici_chiavi:11: index proved
+indici_chiavi:12: index proved
+indici_chiavi:13: index proved
+indici_chiavi:18: index refuted
+  counterexample: a = <other value>, i = -1
+indici_chiavi:22: overflow proved
+indici_chiavi:22: index refuted
+  counterexample: a = <other value>
+indici_chiavi:27: index proved
+indici_chiavi:28: index refuted
+indici_chiavi:32: index refuted
+  counterexample: a = <other value>
+indici_chiavi:37: index refuted
+  counterexample: a = <other value>, i = nil
+indici_chiavi:42: index proved
+indici_chiavi:43: index refuted
+  counterexample: t = <other value>
+indici_chiavi:47: index refuted
+  counterexample: s = <other value>
+indici_chiavi:53: index proved
+indici_chiavi:60: pre of array.Remove proved
+indici_chiavi:67: key proved
+indici_chiavi:72: key not proved
+  possible counterexample: d = <other value>, k = <other value>
+indici_chiavi:78: key refuted
+indici_chiavi:83: key proved
+indici_chiavi:88: key proved
+verify: 12 proved, 8 refuted, 1 not proved

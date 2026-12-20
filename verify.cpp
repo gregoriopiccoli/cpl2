@@ -265,6 +265,9 @@ struct Val {
   string testo;
   int lunRic=-1;
   string nativo;
+  // change indici-chiavi-verify: sul valore di un metodo di un contenitore, il ricevente (per la sua
+  // lunghezza e le sue chiavi alla chiamata)
+  shared_ptr<const Val> ric;
 };
 
 // una chiamata di una func pura (o di un'astratta pura) del modulo: chiave = nome della func o
@@ -290,7 +293,7 @@ static bool ugualiVal(const Val& a,const Val& b){
          ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
          a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
-         a.bi==b.bi && a.lunRic==b.lunRic;
+         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric;
 }
 
 static string tagE(const Val& v,int k){
@@ -381,6 +384,7 @@ struct Unita {
   string risCls; PTipo risTs; int risPar=-1; bool risParNonNil=false;
   vector<string> parTipo;             // func generica: i nomi dei parametri di tipo, in ordine
   set<string> nomiDichiarati;         // parametri e var del corpo (e i parametri di tipo, il nome)
+  string classe;                      // la classe non generica che la contiene ("" fuori o generica)
   bool risNonNil=false;               // func: ogni cammino arriva alla fine con result non nil
   int testaFine=0;                    // [corpo, testaFine): salvataggi old. e pre
   int codaInizio=0;                   // [codaInizio, fine): i post
@@ -444,6 +448,13 @@ static int implementaAstratta(const string& f,const string& a,int prof){
   }
   return ignoto?-1:0;
 }
+
+// change nomi-membri-verify: la tabella dei membri delle classi (definite piu' avanti)
+//   nomeInClasse: -1 classe non decidibile (generica, di un altro modulo, basi incerte), 1 n e' un
+//   membro, 2 non lo e' ma una classe del modulo derivata lo dichiara, 0 nessuna
+static int nomeInClasse(const string& cls,const string& n);
+//   esitoMembro (o.x / C.x): -1 non decidibile, 1 va bene, 0 errore (msg il messaggio), 3 assente
+static int esitoMembro(const string& cls,const string& n,bool scrittura,bool istanza,string& msg);
 
 static int derivaDa(const string& a,const string& b,int prof=0){
   if (a==b) return 1;
@@ -1882,6 +1893,21 @@ struct Esec {
     return -1;
   }
 
+  // change nomi-membri-verify: o.x / o.x := v / C.x su una classe del modulo
+  void controllaMembro(const Val& r,const string& n,bool scrittura){
+    bool classe=!r.classe.empty();
+    const string& cls=classe?r.classe:r.di;
+    if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&') return;
+    string msg;
+    int e=esitoMembro(cls,n,scrittura,!classe,msg);
+    if (e<0 || e==1) return;
+    string nome="member "+n+" of "+cls;
+    bool prima=erroreCerto;
+    if (e==0 || classe || r.esatta) obbligo(nome,"false","true",true,st.approx);
+    else obbligo(nome,C().nuovo("Bool","b"),"false",false,true);
+    erroreCerto|=prima;
+  }
+
   void simboloNativo(const string& nome){
     if (!nativiImportati.count(nome)) return;
     if (u && (u->metodo || u->nomiDichiarati.count(nome))) return;
@@ -1913,6 +1939,7 @@ struct Esec {
     if (metodo) assumi(tagE(ric,3));     // nil, un int, un bool: errore a runtime, che si assume non avvenga
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
+    if (cont=="array" || cont=="dict" || cont=="tuple") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
   }
@@ -2011,7 +2038,7 @@ struct Esec {
   }
   static string absE(const string& x){ return eIte(eOp(">=",x,"0"),x,"(- "+x+")"); }
 
-  void condizioniBI(const FirmaBI& f,const string& nome,const vector<Val>& arg,int lunRic){
+  void condizioniBI(const FirmaBI& f,const string& nome,const vector<Val>& arg,const Val* ric){
     if (!st.vivo) return;
     const string& c=f.cont; const string& n=f.nome;
     Val zero=vInt("0");
@@ -2074,14 +2101,13 @@ struct Esec {
       return;
     }
     if (c=="array" && (n=="Insert" || n=="Remove") && a(0)) {   // index out of range
-      string L;
-      if (lunRic>=0) L=to_string(lunRic);
-      else { L=C().nuovo("Int","n"); C().assioma(eOp(">=",L,"0")); }
+      // change indici-chiavi-verify: la lunghezza del ricevente alla chiamata (lunghezza())
+      Lun L=ric?lunghezza(*ric):Lun{nuovaLun(),false};
       const string& i=a(0)->i;
-      string entro=eAnd(eOp(">=",i,"0"),n=="Insert"?eOp("<=",i,L):eOp("<",i,L));
+      string entro=eAnd(eOp(">=",i,"0"),n=="Insert"?eOp("<=",i,L.t):eOp("<",i,L.t));
       string intero=tagE(*a(0),1);
-      // la lunghezza nota (un letterale): l'errore e' certo fuori; ignota: solo un indice negativo
-      preBI("pre of "+nome,eOr(eNot(intero),entro),eAnd(intero,lunRic>=0?eNot(entro):eOp("<",i,"0")),a(0)->approx);
+      // la lunghezza nota (un letterale, un ingresso): l'errore e' certo fuori; ignota: solo un indice negativo
+      preBI("pre of "+nome,eOr(eNot(intero),entro),eAnd(intero,L.esatta?eNot(entro):eOp("<",i,"0")),a(0)->approx);
       return;
     }
     if (c=="dict" && n=="Remove") { preBI("pre of "+nome,C().nuovo("Bool","b"),"false",false); return; }   // key not found
@@ -2142,7 +2168,7 @@ struct Esec {
     }
   }
 
-  void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,int lunRic=-1){
+  void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,const Val* ric=nullptr){
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     if (arg.size()>f.parms.size()) {
       // too many parameters calling At: un errore certo
@@ -2161,12 +2187,37 @@ struct Esec {
       obbligo("argument "+p.nome+" of "+nome,ok,eNot(ok),true,approx);
       erroreCerto|=prima;
     }
-    condizioniBI(f,nome,arg,lunRic);
+    condizioniBI(f,nome,arg,ric);
     // typecheck(false) spegne i controlli di tipo: dopo, un "refuted" non e' piu' certo
     if (f.cont=="builtin" && f.nome=="typecheck") st.approx=true;
     if (!f.puro) effetti();
-    else if (f.muta) st.stato=++C().versioni;   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
-    push(risultatoBI(f));
+    else if (f.muta) {
+      // change indici-chiavi-verify: la lunghezza di un array dopo Append/Insert/Remove/Clear
+      string l0; bool e0=false;
+      if (ric && f.cont=="array" && !ric->id.empty()) { Lun L=lunghezza(*ric); l0=L.t; e0=L.esatta; }
+      int s0=st.stato;
+      st.stato=++C().versioni;   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
+      for (auto& [id,L]:letterali) if (L.stato==s0 && (!ric || id!=ric->id)) L.stato=st.stato;
+      if (!l0.empty()) {
+        const string& fn=f.nome;
+        string d=fn=="Clear"?"0":fn=="Remove"?"(- "+l0+" 1)":"(+ "+l0+" 1)";
+        Lun L1=lunghezza(*ric);
+        // dopo un errore certo il cammino prosegue senza assumere il pre: un Remove su un array vuoto
+        // non deve dare una lunghezza negativa (contraddizione in tutta l'unita')
+        string f=eOp("=",L1.t,d);
+        if (f!="true" && f!="false" && fn=="Remove") f="(=> "+eOp(">",l0,"0")+" "+f+")";
+        fattoSulCammino(f);
+        if (e0) lunEsatte.insert(L1.t);
+      }
+    }
+    Val r=risultatoBI(f);
+    // change indici-chiavi-verify: d.Has(k) e' ha(d, stato, k)
+    if (f.cont=="dict" && f.nome=="Has" && ric && !arg.empty()) {
+      bool esatta=false;
+      string h=haChiave(*ric,arg[0],esatta);
+      if (!h.empty()) { r.tag="2"; r.opaco=false; r.b=h; r.approx=!esatta || arg[0].approx; r.id.clear(); }
+    }
+    push(r);
   }
 
   void chiamata(int k,int qui){
@@ -2176,7 +2227,7 @@ struct Esec {
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
-    if (callee.bi>=0 && !prg[qui].callConFlag) { chiamataBuiltin(firmeBI[callee.bi],arg,callee.lunRic); return; }
+    if (callee.bi>=0 && !prg[qui].callConFlag) { chiamataBuiltin(firmeBI[callee.bi],arg,callee.ric.get()); return; }
     auto f=funcModulo.find(callee.func);
     if (!prg[qui].callConFlag && !callee.func.empty() && f!=funcModulo.end() && profondita<3) {
       Unita& g=unita[f->second];
@@ -2416,6 +2467,168 @@ struct Esec {
 
   // ---- applicazioni di func pure (change leggi-in-verify)
 
+  // ---- change indici-chiavi-verify: lunghezze e chiavi dei contenitori
+
+  // un letterale appena costruito (per identita'): in quella versione dello stato si sa la sua
+  // lunghezza (array, tupla) o le sue chiavi (dict: completo se tutte costanti)
+  struct Letterale { int stato=0; int lun=-1; set<string> chiavi; bool completo=false; };
+  map<string,Letterale> letterali;
+  int statoIngresso=0;          // la versione dello stato all'ingresso dell'unita': gli ingressi
+  set<string> lunEsatte;        // termini lun(id, stato) legati da uguaglianze a una lunghezza esatta
+  struct Lun { string t; bool esatta=false; };
+  string nuovaLun(){
+    string n=C().nuovo("Int","n");
+    C().assioma(eAnd(eOp(">=",n,"0"),eOp("<=",n,"4611686018427387904")));
+    return n;
+  }
+  // la lunghezza di un array, una tupla o un dict: un numero (letterale, tupla di tipo), lun(id,
+  // stato) (un oggetto con identita'), o un intero nuovo. esatta: ogni valore del termine e'
+  // possibile in un'esecuzione vera (un ingresso nella versione d'ingresso, una costante), quindi
+  // un indice fuori e' un errore certo per qualche ingresso
+  Lun lunghezza(const Val& r){
+    // gli elementi di una tupla (immutabile); di un array valgono solo nella versione dello stato in
+    // cui e' stato costruito (la tabella dei letterali): il ricevente di un metodo li conserva
+    if (r.elementi && r.di=="#tuple") return {to_string(r.elementi->size()),true};
+    if (r.di=="#tuple" && r.dich && r.dich->cls=="#tuple" && !r.dich->args.empty())
+      return {to_string(r.dich->args.size()),true};
+    if (!r.id.empty()) {
+      auto l=letterali.find(r.id);
+      if (l!=letterali.end() && l->second.stato==st.stato) {
+        if (l->second.lun>=0) return {to_string(l->second.lun),true};
+        if (l->second.completo) return {to_string(l->second.chiavi.size()),true};
+      }
+      C().dichiara("(declare-fun lun (Int Int) Int)","lun");
+      string t="(lun "+idTermine(r)+" "+to_string(st.stato)+")";
+      if (C().dichiarati.insert("lun:"+t).second) C().assioma(eAnd(eOp(">=",t,"0"),eOp("<=",t,"4611686018427387904")));
+      return {t,modo==M_UNITA && (st.stato==statoIngresso || lunEsatte.count(t)) && !r.approx};
+    }
+    return {nuovaLun(),false};
+  }
+  // una chiave costante come la stampa l'interprete (dictObj usa print() della chiave)
+  static bool chiaveCostante(const Val& v,string& c){
+    if (v.approx) return false;
+    if (v.haTesto) { c=v.testo; return true; }
+    if (v.opaco) return false;
+    if (v.tag=="0") { c="nil"; return true; }
+    if (v.tag=="2" && (v.b=="true" || v.b=="false")) { c=v.b; return true; }
+    if (v.tag=="1" && interoLetterale(v.i)) {
+      c=v.i.compare(0,3,"(- ")==0?"-"+v.i.substr(3,v.i.size()-4):v.i;
+      return true;
+    }
+    return false;
+  }
+  // la chiave come termini: etichetta, intero, bool, identita' (una stringa costante: il suo testo)
+  map<string,string> testiChiave;
+  vector<string> termineChiave(const Val& k){
+    if (k.haTesto) {
+      auto it=testiChiave.find(k.testo);
+      if (it==testiChiave.end()) it=testiChiave.emplace(k.testo,"tk"+to_string(testiChiave.size())).first;
+      C().dichiara("(declare-const "+it->second+" Int)",it->second);
+      return {"3","0","false",it->second};
+    }
+    return argomento(k);
+  }
+  // ha(d, stato, k): d ha la chiave k in questa versione dello stato; "" se d non ha identita'
+  string haChiave(const Val& d,const Val& k,bool& esatta){
+    if (d.id.empty()) return "";
+    C().dichiara("(declare-fun ha (Int Int Int Int Bool Int) Bool)","ha");
+    vector<string> t=termineChiave(k);
+    esatta=modo==M_UNITA && st.stato==statoIngresso && !d.approx;
+    return "(ha "+idTermine(d)+" "+to_string(st.stato)+" "+t[0]+" "+t[1]+" "+t[2]+" "+t[3]+")";
+  }
+  // una scrittura in un contenitore: nuova versione dello stato; le lunghezze e le chiavi dei
+  // letterali (oggetti raggiungibili solo con la loro identita') restano, la lunghezza del
+  // contenitore scritto anche se e' un array o una tupla
+  void scritturaContenitore(const Val& c,const Val* chiave){
+    int s0=st.stato;
+    string lun0; bool e0=false;
+    if (!c.id.empty() && !chiave && c.di!="#dict") { Lun L=lunghezza(c); lun0=L.t; e0=L.esatta; }
+    st.stato=++C().versioni;
+    for (auto& [id,L]:letterali) if (L.stato==s0) L.stato=st.stato;
+    if (!lun0.empty()) {
+      Lun L1=lunghezza(c);
+      fattoSulCammino(eOp("=",L1.t,lun0));
+      if (e0) lunEsatte.insert(L1.t);
+    }
+    if (chiave && !c.id.empty()) {
+      auto l=letterali.find(c.id);
+      string kc;
+      if (l!=letterali.end() && l->second.stato==st.stato) {
+        if (chiaveCostante(*chiave,kc)) l->second.chiavi.insert(kc); else l->second.completo=false;
+      }
+      bool e;
+      string h=haChiave(c,*chiave,e);
+      if (!h.empty()) fattoSulCammino(h);
+    }
+  }
+  // un fatto vero dopo un'operazione su questo cammino: si aggiunge alla condizione del cammino (un
+  // assioma varrebbe in tutta l'unita')
+  void fattoSulCammino(const string& f){ assumi(f); }
+  // a[i] / a[i] := v su un array o una tupla: l'obbligo index
+  void obbligoIndice(const Val& r,const Val& i){
+    Lun L=lunghezza(r);
+    string intero=tagE(i,1);
+    string entro=eAnd(eOp(">=",i.i,"0"),eOp("<",i.i,L.t));
+    string ok=eAnd(intero,entro);
+    if (ok=="true") return;
+    string cattivo=eOr(eNot(intero),eAnd(intero,L.esatta?eNot(entro):eOp("<",i.i,"0")));
+    bool prima=erroreCerto;
+    bool lett=ok=="false";
+    obbligo("index",lett?ok:C().def("Bool",ok),lett?"true":(cattivo=="true"||cattivo=="false"?cattivo:C().def("Bool",cattivo)),false,i.approx || r.approx);
+    erroreCerto|=prima;
+  }
+  // d[k] in lettura: l'obbligo key
+  void obbligoChiave(const Val& d,const Val& k){
+    string kc;
+    if (!d.id.empty()) {
+      auto l=letterali.find(d.id);
+      if (l!=letterali.end() && l->second.stato==st.stato && chiaveCostante(k,kc)) {
+        if (l->second.chiavi.count(kc)) return;
+        if (l->second.completo) {
+          bool prima=erroreCerto;
+          obbligo("key","false","true",true,d.approx);
+          erroreCerto|=prima;
+          return;
+        }
+      }
+    }
+    bool e=false;
+    string h=haChiave(d,k,e);
+    if (h.empty()) h=C().nuovo("Bool","b");
+    bool prima=erroreCerto;
+    obbligo("key",C().def("Bool",h),"false",false,true);
+    erroreCerto|=prima;
+  }
+  // SLICE / STORESLICE su un valore di genere noto: true se modellato (niente effetti)
+  bool indicizza(bool scrittura){
+    int po=scrittura?3:2;
+    if ((int)st.pila.size()<po) return false;
+    const Val r=cima(po-1);
+    if (r.tipo || !r.classe.empty() || !r.modello.empty() || !r.generica.empty() || r.di.empty() || r.di[0]!='#') return false;
+    const Val i=cima(po-2);
+    if (r.di=="#array" || r.di=="#tuple") {
+      assumi(tagE(r,3));
+      obbligoIndice(r,i);
+      if (scrittura) { Val v=pop(); pop(); pop(); scritturaContenitore(r,nullptr); v.elementi.reset(); push(v); }
+      else { pop(); pop(); push(nuovoDi(C(),T_UNK,true)); }
+      return true;
+    }
+    if (r.di=="#dict") {
+      assumi(tagE(r,3));
+      if (scrittura) { Val v=pop(); Val k=pop(); pop(); scritturaContenitore(r,&k); v.elementi.reset(); push(v); }
+      else { obbligoChiave(r,i); pop(); pop(); push(nuovoDi(C(),T_UNK,true)); }
+      return true;
+    }
+    if (r.di.compare(0,3,"#e:")==0) return false;
+    // un altro genere (stringa, float, data...): slice not implemented
+    bool prima=erroreCerto;
+    obbligo("index","false","true",true,r.approx);
+    erroreCerto|=prima;
+    if (scrittura) { Val v=pop(); pop(); pop(); push(v); }
+    else { pop(); pop(); push(nuovoDi(C(),T_UNK,true)); }
+    return true;
+  }
+
   // l'identita' di un oggetto come termine (dichiarata la prima volta che serve)
   string idTermine(const Val& v){
     if (v.id.empty()) return C().nuovo("Int","o");
@@ -2581,10 +2794,22 @@ struct Esec {
 
   // una LOAD o uno STORE per nome di un nome mai dichiarato: non dal modulo e (in una func/proc del
   // modulo, non in un metodo, dove potrebbe essere un campo) non dalla func stessa
-  bool maiDichiarato(const string& n){
-    if (nomiModulo.count(n)) return false;
-    if (u && (u->metodo || u->nomiDichiarati.count(n))) return false;
-    return true;
+  bool maiDichiarato(const string& n){ return dichiarazione(n)==0; }
+  // change nomi-membri-verify: 1 dichiarato (o non decidibile), 0 mai, 2 forse (un membro che
+  // solo una classe derivata dichiara: il nome nudo di un metodo lo trova su un'istanza di quella)
+  int dichiarazione(const string& n){
+    if (nomiModulo.count(n)) return 1;
+    if (u && u->nomiDichiarati.count(n)) return 1;
+    if (u && u->metodo) {
+      int r=nomeInClasse(u->classe,n);
+      if (r<0 || r==1) return 1;
+      if (r==2) return 2;
+    }
+    return 0;
+  }
+  // l'obbligo name x per un nome che forse non c'e' (dichiarazione 2): not proved
+  void nomeForse(const string& n){
+    obbligo("name "+nomeVisibile(n),C().nuovo("Bool","b"),"false",false,true);
   }
 
   void passo(int& k){
@@ -2678,6 +2903,7 @@ struct Esec {
           // "name not found"
           if (maiDichiarato(nome) && !nomiBuiltin.count(nome))
             obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
+          else if (dichiarazione(nome)==2 && !nomiBuiltin.count(nome)) nomeForse(nome);
           // un built-in (mai dichiarato, quindi e' lui): il callee di una chiamata modellata
           auto b=indiceBI.find({"builtin",nome});
           if (maiDichiarato(nome) && b!=indiceBI.end()) { Val v=vOpaco(); v.bi=b->second; push(v); return; }
@@ -2689,10 +2915,15 @@ struct Esec {
       case P_LOADREF: {
         // @x di un nome mai dichiarato: "x name not found"; di un built-in: "@x: not a variable"
         if (maiDichiarato(nome)) obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
+        else if (dichiarazione(nome)==2) nomeForse(nome);
         st.approx=true; Val v=vOpaco(); v.rif=nome; push(v); return;
       }
       case P_BUILTIN_MOD: { Val v=vOpaco(); v.nativo="builtin"; push(v); return; }
-      case P_THIS: case P_THISMODULE: case P_NAMEDPARM: push(vOpaco()); return;
+      case P_THIS:
+        // in un metodo di una classe del modulo: un'istanza della classe o di una derivata
+        if (u && !u->classe.empty()) { Val v=vOpaco(); v.di=u->classe; push(v); assumi(tagE(v,3)); return; }
+        push(vOpaco()); return;
+      case P_THISMODULE: case P_NAMEDPARM: push(vOpaco()); return;
       // il valore che resta sulla pila e' quello nello slot, forse marcato ora: niente piu' elementi
       case P_STORE_LOCAL: case P_STORE_REF_LOCAL: scrivi(nome,nome,cima()); cima().elementi.reset(); return;
       case P_STORE_MODULE: scrivi(chiaveModulo(nome),nome,cima()); cima().elementi.reset(); return;
@@ -2703,6 +2934,7 @@ struct Esec {
           // un built-in, "names of a native module cannot be assigned")
           obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
         } else {
+          if (dichiarazione(nome)==2) nomeForse(nome);
           // per nome: un campo o una variabile di modulo; e' come una chiamata
           effetti();
         }
@@ -2890,9 +3122,19 @@ struct Esec {
         auto el=make_shared<vector<Val>>();
         for (int j=(int)st.pila.size()-po;j<(int)st.pila.size();j++)
           if (x.code!=P_DICT || (j-((int)st.pila.size()-po))%2==1) el->push_back(st.pila[j]);
+        vector<Val> argLett(st.pila.end()-po,st.pila.end());
         st.pila.resize(st.pila.size()-po);
         Val v=vOpacoDi(x.code==P_ARRAY?"#array":x.code==P_DICT?"#dict":"#tuple");
         v.elementi=el;
+        // change indici-chiavi-verify: lunghezza e chiavi del letterale, in questa versione dello stato
+        if (x.code==P_DICT) {
+          Letterale L; L.stato=st.stato; L.completo=true;
+          for (int j=0;j<po;j+=2) {
+            string c;
+            if (chiaveCostante(argLett[j],c)) L.chiavi.insert(c); else L.completo=false;
+          }
+          letterali[v.id]=L;
+        } else { Letterale L; L.stato=st.stato; L.lun=(int)el->size(); letterali[v.id]=L; }
         push(v);
         return;
       }
@@ -2928,13 +3170,21 @@ struct Esec {
         // nil e' un errore a runtime: il cammino assume che non ci sia, come gli altri controlli
         if (x.op=="Len" && !st.pila.empty()) {
           const string& g=cima().di;
-          if (g=="#str" || g=="#array" || g=="#dict" || g=="#tuple") {
+          if (g=="#str") {
             Val r=pop();
             assumi(tagE(r,3));
             Val n=vInt(C().nuovo("Int","i"),true);
             C().assioma(nelRange(n.i));
             C().assioma("(<= 0 "+n.i+")");
             push(n);
+            return;
+          }
+          if (g=="#array" || g=="#dict" || g=="#tuple") {
+            // change indici-chiavi-verify: la lunghezza simbolica, la stessa di a[i]
+            Val r=pop();
+            assumi(tagE(r,3));
+            Lun L=lunghezza(r);
+            push(vInt(L.t,!L.esatta || r.approx));
             return;
           }
         }
@@ -3046,7 +3296,14 @@ struct Esec {
         }
         return;
       }
-      case P_COMPR_APPEND: { int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop(); return; }
+      // change indici-chiavi-verify: array, tuple e dict non eseguono codice
+      case P_SLICE: if (indicizza(false)) return; break;
+      case P_STORESLICE: if (indicizza(true)) return; break;
+      case P_COMPR_APPEND: {
+        int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop();
+        st.stato=++C().versioni;     // la comprensione cresce: la sua lunghezza cambia (indici-chiavi-verify)
+        return;
+      }
       case P_ENDTRY: case P_ENDCATCH: st.vivo=false; return;
       case P_CATCH: {
         pop();
@@ -3091,6 +3348,8 @@ struct Esec {
     if (!effetto(x,po,pu)) interrompi(x.code==P_COMMENT?"COMMENT":pcodetxt[x.code]);
     if ((x.code==P_LOADX || x.code==P_STOREX || x.code==P_SLICE || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE) && po>0)
       riceventeOggetto(cima(po-1));            // il contenitore, sotto indice e valore
+    // change nomi-membri-verify: dopo riceventeOggetto, cosi' il controesempio non e' un ricevente nil
+    if ((x.code==P_LOADX || x.code==P_STOREX) && po>0) controllaMembro(cima(po-1),primaParola(x.op),x.code==P_STOREX);
     for (int j=0;j<po;j++) pop();
     effetti();
     for (int j=0;j<pu;j++) push(nuovoDi(C(),T_UNK,true));
@@ -3340,6 +3599,7 @@ static void dividiInUnita(){
     u.func=prg[k].code==P_FUNC;
     u.metodo=classe>=0;
     u.nome=u.metodo?nomeClasse+"."+prg[k].op:prg[k].op;
+    if (u.metodo && prg[classe].code==P_CLASS) u.classe=nomeClasse;
     u.inizio=k;
     u.fine=fineDi[k];
     auto gen=generiche.find(k);
@@ -3717,6 +3977,7 @@ struct MembroClasse {
   bool va=false, rif0=false;    // un variadico, il primo parametro per riferimento (accessori)
   bool pura=false, protetto=false;
   bool generico=false;
+  bool locale=false, costante=false;  // change nomi-membri-verify: LOCAL, CONST o un nome dichiarato
   vector<bool> valore;          // per parametro di tipo: e' un parametro valore (n=1)
   string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
   bool soloTipi=true;           // nessun vincolo e nessun parametro valore
@@ -3797,17 +4058,27 @@ static void leggiClassi(){
     int generica=-1;
     for (j=k+1;j<c.fine;j++) {
       const Ins& x=prg[j];
-      auto attributo=[&](const string& n){
+      auto attributo=[&](const string& n,bool costante=false){
         if (n.empty() || n.find('.')!=string::npos) return;
-        MembroClasse m; m.nome=n; c.propri.push_back(m);
+        MembroClasse m; m.nome=n; m.costante=costante; c.propri.push_back(m);
+      };
+      auto proprio=[&](const string& n)->MembroClasse*{
+        for (MembroClasse& m:c.propri) if (m.nome==n) return &m;
+        return nullptr;
       };
       switch (x.code) {
         case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: attributo(primaParola(x.op)); break;
-        case P_ENUM: attributo(primaParola(x.op)); break;
+        case P_ENUM: attributo(primaParola(x.op),true); break;
         case P_CLASS_WITH: {
           istringstream is(x.op); string a,b,r,n;
           is >> a >> b >> r >> n;
-          attributo(n);
+          attributo(n,true);
+          break;
+        }
+        case P_CONST: if (MembroClasse* m=proprio(primaParola(x.op))) m->costante=true; break;
+        case P_LOCAL: {
+          istringstream is(x.op); string n;
+          while (is >> n) if (MembroClasse* m=proprio(n)) m->locale=true;
           break;
         }
         case P_CLASSUSE: {
@@ -3820,7 +4091,7 @@ static void leggiClassi(){
           int fine=fineDi[j];
           if (x.op.find('.')==string::npos) {
             MembroClasse m;
-            m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2;
+            m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2; m.costante=true;
             int e=j+1;
             int primoParm=-1;
             while (e<fine && prg[e].code!=P_ENDPARM) {
@@ -4061,6 +4332,57 @@ static void preparaUnita(Esec& e,const Unita& u){
     e.ingressi.push_back({p.nome,x.v});
   }
   if (u.func) { Var r; r.t=u.ris; r.tv=conNil(u.ris); r.cls=u.risCls; r.ts=u.risTs; r.v=vNil(); e.st.vars["result"]=r; }
+}
+
+// change nomi-membri-verify
+static bool ereditaDaLetta(const string& a,const string& b,int prof=0){   // a deriva (INHERIT) da b
+  if (a==b) return true;
+  auto it=classiLette.find(a);
+  if (it==classiLette.end() || prof>100) return false;
+  for (const string& x:it->second.eredita) if (ereditaDaLetta(x,b,prof+1)) return true;
+  return false;
+}
+static const MembroClasse* membroDi(const TabClasse& t,const string& n){
+  for (const MembroClasse& m:t.layout) if (m.nome==n) return &m;
+  return nullptr;
+}
+static int nomeInClasse(const string& cls,const string& n){
+  if (cls.empty() || !classiLette.count(cls)) return -1;
+  TabClasse& t=tabellaClasse(cls);
+  if (t.incerto) return -1;
+  if (membroDi(t,n)) return 1;
+  for (auto& [d,c]:classiLette)
+    if (d!=cls && ereditaDaLetta(d,cls)) {
+      TabClasse& td=tabellaClasse(d);
+      if (td.incerto || membroDi(td,n)) return 2;
+    }
+  return 0;
+}
+static int esitoMembro(const string& cls,const string& n,bool scrittura,bool istanza,string& msg){
+  if (cls.empty() || !classiLette.count(cls)) return -1;
+  TabClasse& t=tabellaClasse(cls);
+  if (t.incerto) return -1;
+  string qn=nomeModulo+"."+cls;
+  if (const MembroClasse* m=membroDi(t,n)) {
+    // pcodeLoadX/StoreX: prima il controllo dei nomi locali (controllaLocale), poi la costante
+    if (m->locale) { msg=n+" is local to class "+qn; return 0; }
+    if (scrittura && m->costante) { msg=n+": a constant cannot be assigned"; return 0; }
+    return 1;
+  }
+  if (istanza) {
+    // instanceObj::load: senza Clone nella classe, o.Clone e' il Clone di base (cloneDiDefault);
+    // scriverlo non e' modellato
+    if (n=="Clone") return scrittura?-1:1;
+    // gli accessori (instanceObj::leggiAccessore/scriviAccessore): get_x / set_x
+    const MembroClasse* g=membroDi(t,"get_"+n);
+    const MembroClasse* s=membroDi(t,"set_"+n);
+    if (g && !g->metodo) g=nullptr;
+    if (s && !s->metodo) s=nullptr;
+    if (scrittura ? s!=nullptr : g!=nullptr) return 1;
+    if (g || s) { msg="class "+qn+": "+n+(scrittura?" is read-only":" is write-only"); return 0; }
+    msg="name '"+n+"' not found in istance of class "+qn;
+  } else msg="name '"+n+"' not found in class "+qn;
+  return 3;
 }
 
 static void riassunti(){

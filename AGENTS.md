@@ -2497,10 +2497,11 @@ the module, `C`/`C!`, or `str`, `float`, `date`, `datetime`, `clocktime`, `array
 a value is not checked, like the interpreter), `name x` (a `LOAD x` or `STORE x` by name where
 neither the module nor the func/proc declares `x` anywhere: `nomiModulo`, `Unita::nomiDichiarati`,
 `var`s, parameters, `catch`, func/class/type/enum names, `import` symbols and `from` names; at
-runtime `x name not found`, or `cannot be assigned` for a built-in; not in methods, where `x` may
-be a field; a `LOAD` of a name of `theBuiltIn` is fine: `nomiBuiltin` is now derived from the
+runtime `x name not found`, or `cannot be assigned` for a built-in; in methods too, with the class's
+member table (change nomi-membri-verify, see below); a `LOAD` of a name of `theBuiltIn` is fine: `nomiBuiltin` is now derived from the
 built-in table (see "Built-ins" below), plus `error`; `@x` (`LOADREF`) is
-checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `argument p of f` and `arguments of f` (the arguments of a call to a built-in, see "Built-ins"
+checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `member x of C` (`o.x`, `o.x := v`, `C.x` on a module class), `index` and `key` (see "Indexes and
+keys" below), `argument p of f` and `arguments of f` (the arguments of a call to a built-in, see "Built-ins"
 below), `pre of f` and `overflow` also for the domain errors of built-ins (see "Domain errors of
 built-ins"), `class C`
 (each non-generic class of the module: the declaration rules the interpreter checks at `ENDCLASS`,
@@ -2625,7 +2626,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `GENERIC_FUNC` names); a generic with constraints or a call to the template (inference) stays
   unresolved. `C()` on a class of the module with no arguments, no `Init` and no attribute
   initializers, in itself and its bases (`classeSemplice`), runs no code: an exact instance and no
-  effects; otherwise the instance comes with the effects of a call. Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE`,
+  effects; otherwise the instance comes with the effects of a call. Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE` (not on arrays, tuples, dicts: see "Indexes and keys"),
   `STORESLICE`, `is` with an unmodelled type (`with`, signatures; base genres, enums, unions, aliases and module
   classes are decided by `appartieneS`): an arbitrary (approximate) result and module variables
   arbitrary; the path itself is not approximate (see "refuted" above).
@@ -2655,6 +2656,44 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   three cases joined `controesempi.cpl`. Test: `test/verifica/cicli_errori.cpl` (13 refuted cases in
   `controesempi.cpl`). Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-20-cicli-verify`.
+- **Names in methods, dotted members** (change nomi-membri-verify): `Unita::classe` is the
+  non-generic class a unit belongs to; `MembroClasse` got `locale` (from `LOCAL`) and `costante`
+  (`CONST`, methods, enums, named states). `dichiarazione(n)` replaces the old method exclusion of
+  `maiDichiarato`: in a method a name is declared if the unit, the module or the class table
+  (`nomeInClasse`, own and inherited members) has it; a table `incerto` or a generic class declares
+  everything; a name only a derived module class declares (`ereditaDaLetta`, `INHERIT` only) gives
+  `name x` not proved (`nomeForse`). Accessors do not count for a bare name. `THIS` in a method of
+  such a class is an opaque non-nil value with `di` = the class (not exact). `LOADX`/`STOREX` in the
+  opaque branch, after `riceventeOggetto`, call `controllaMembro`: on a value whose `di` is a module
+  class, or on the class itself (`Val::classe`), `esitoMembro` repeats `instanceObj::load`/`store`
+  and `classObj::load`: a member (not `local`; not constant when written), on an instance also the
+  accessor of the half used (`get_x`/`set_x`, the other half alone is `read-only`/`write-only`) and
+  `Clone` (`cloneDiDefault`) when read. The obligation `member x of C` is certain (`refuted`) for a
+  flag error, an exact instance or the class; for a missing member on a possibly derived value it is
+  `not proved`. Not done: `q.x` on modules, guarded attributes, frozen instances. Test:
+  `test/verifica/nomi_membri.cpl` (12 refuted cases in `controesempi.cpl`); no other `.ver` changed. Spec:
+  `openspec/specs/contract-verifier`; the change is archived as `2026-12-20-nomi-membri-verify`.
+- **Indexes and keys** (change indici-chiavi-verify): `SLICE`/`STORESLICE` on a value of genre
+  `#array`/`#tuple`/`#dict` are modelled (`indicizza`), with no effects (no code runs); another `#`
+  genre (string, float, date...) is a certain `index` error; an instance, a type or an unknown genre
+  stays opaque. **Length**: `lunghezza(v)` is a tuple's element count (or `tuple[...]` arity), a
+  literal's size while `letterali[id]` is at the current state version, else the uninterpreted
+  `(lun id stato)` (bounds `0..2^62`), else a fresh int; `esatta` (every value possible in a real run:
+  an input at `statoIngresso` in `M_UNITA`, a constant, a term in `lunEsatte`) decides whether an index
+  beyond it is `cattivo`. `LOADX Len` on these genres returns it (not approx when exact). The callee of
+  an array/dict/tuple method keeps its receiver (`Val::ric`): `Insert`/`Remove` conditions use its
+  length, and `Append`/`Insert`/`Remove`/`Clear` bind the length after to the one before as a **path
+  fact** (`assumi`, `fattoSulCammino`; `Remove` only when `l0 > 0`): a global axiom made the whole unit
+  contradictory after a certain error, whose path goes on without assuming the `pre` (found by the
+  comparison: everything became `proved`). A write `a[i] := v` bumps the state (`scritturaContenitore`)
+  keeping lengths; `COMPR_APPEND` bumps it. **`index`**: int and `0 <= i < length`. **`key`**: `(ha id
+  stato tag i b o)` (a constant string key has a symbol per text, `termineChiave`); `d.Has(k)` returns
+  it, `d[k] := v` assumes it; a dict literal with constant keys (`chiaveCostante`, the printed form)
+  decides; otherwise `not proved` (kept visible without `--all`: owner's decision, 2026-12-20, 71 new
+  lines over 18 sources). Not done: element values, `MULTISLICE`, dict length after `Remove`/`Clear`,
+  `Clone()`, frozen containers. Test: `test/verifica/indici_chiavi.cpl` (8 refuted cases in
+  `controesempi.cpl`); `domini_builtin.ver` (`togli`: `a.Remove(i)` on an input array is now refuted
+  with an empty array, run in `controesempi.cpl`).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2711,7 +2750,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   they bump the state version, so applications of pure funcs on the objects no longer hold),
   `risNil` (`any` results and `file.Open`, the only `RETURN_NIL` of a non-`any` built-in: a comment
   at `RETURN_NIL` in `interpreter.cpp` says so). The callee carries `Val::bi`: a `LOAD` of a builtin
-  name never declared (`maiDichiarato`, so not in methods), `BUILTIN_MOD` (`Val::nativo="builtin"`)
+  name never declared (`maiDichiarato`; in a method also not a member of the class, change
+  nomi-membri-verify), `BUILTIN_MOD` (`Val::nativo="builtin"`)
   + `LOADX`, `LOADX` on the symbol of an `import` of a native module (`nativiImportati`, from
   `IMPORTID x IMPORT` in `dividiInUnita`; `simboloNativo` after `LOAD_LOCAL`/`LOAD_MODULE`, unless the
   func declares the name), `LOADX m` on a value whose `di` is a genre with methods (the receiver is
@@ -2815,12 +2855,13 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
-`invariant`s, `with` predicates, strings and containers, calls across modules,
+`invariant`s, `with` predicates, strings and containers, calls across modules, dotted names on
+modules (`q.x`) and guarded attributes,
 named/spread arguments (built-ins too, and a built-in taken with `from` or held in a variable), the
 UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all

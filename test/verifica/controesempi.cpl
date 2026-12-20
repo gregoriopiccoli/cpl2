@@ -27,6 +27,8 @@ import chiamate_builtin
 import domini_builtin
 import unioni_alias_enum
 import cicli_errori
+import nomi_membri
+import indici_chiavi
 import quantificatori
 import variabile_testa
 
@@ -129,6 +131,7 @@ prova(domini_builtin.spostaData, #2026-01-01#)
 prova(domini_builtin.trovaVuoto, "abc")
 prova(domini_builtin.formato, #2026-01-01#)
 prova(domini_builtin.letterale)
+prova(domini_builtin.togli, array[int](), 0)
 -- unioni, alias ed enum (change unioni-alias-enum-verify); <other value> scelto a mano
 prova(unioni_alias_enum.unFloat, 1.5)
 prova(unioni_alias_enum.nonNil, nil)
@@ -153,3 +156,26 @@ prova(cicli_errori.paralleloDiverso)
 prova(quantificatori.g, nil)
 prova(variabile_testa.f, nil)
 prova(variabile_testa.g, nil)
+-- nomi nei metodi e membri con il punto (change nomi-membri-verify); <other value> scelto a mano
+var nomi_membri.C nmc := nomi_membri.C()
+prova(nmc.nonDichiarato)
+prova(nmc.scritto)
+prova(nmc.accessoreNudo)
+prova(nomi_membri.E)
+prova(nomi_membri.manca)
+prova(nomi_membri.mancaScritto)
+prova(nomi_membri.locale)
+prova(nomi_membri.soloLettura)
+prova(nomi_membri.soloScrittura)
+prova(nomi_membri.metodoAssegnato)
+prova(nomi_membri.costante)
+prova(nomi_membri.sullaClasse)
+-- indici e chiavi (change indici-chiavi-verify); <other value> scelto a mano
+prova(indici_chiavi.qualunque, [1], -1)
+prova(indici_chiavi.negativo, [1])
+prova(indici_chiavi.letteraleCorto)
+prova(indici_chiavi.nonIntero, [1])
+prova(indici_chiavi.indiceNil, [1], nil)
+prova(indici_chiavi.tupla, |1, "a"|)
+prova(indici_chiavi.stringa, "a")
+prova(indici_chiavi.letteraleDict)

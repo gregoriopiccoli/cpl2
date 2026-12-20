@@ -1,0 +1,90 @@
+-- verify: indici di array e tuple, chiavi dei dict (change indici-chiavi-verify)
+
+-- la lunghezza: due letture di Len senza effetti in mezzo sono lo stesso numero
+proc dueLen(array[int]! a)
+  assert a.Len = a.Len
+end
+
+-- index
+proc protetto(array[int]! a, int! i)
+  if i >= 0 and i < a.Len
+    ? a[i]
+    a[i] := 7
+    ? a[i]
+  end
+end
+
+proc qualunque(array[int]! a, int! i)
+  ? a[i]
+end
+
+proc negativo(array[int]! a)
+  ? a[-1]
+end
+
+proc letteraleCorto()
+  var array[int] b := [1, 2]
+  ? b[1]
+  ? b[2]
+end
+
+proc nonIntero(array[int]! a)
+  ? a["x"]
+end
+
+proc indiceNil(array[int]! a, int i)
+  if a.Len > 0
+    ? a[i]
+  end
+end
+
+proc tupla(tuple[int, str]! t)
+  ? t[1]
+  ? t[2]
+end
+
+proc stringa(str! s)
+  ? s[0]
+end
+
+proc dopoAppend(array[int]! a)
+  if a.Len > 0
+    a.Append(1)
+    ? a[0]
+  end
+end
+
+-- Insert e Remove usano la stessa lunghezza
+proc rimuovi(array[int]! a)
+  if a.Len > 2
+    ? a.Remove(2)
+  end
+end
+
+-- key
+proc controllata(dict[int]! d, str! k)
+  if d.Has(k)
+    ? d[k]
+  end
+end
+
+proc chiaveQualunque(dict[int]! d, str! k)
+  ? d[k]
+end
+
+proc letteraleDict()
+  var dict[int] e := {"a": 1, "b": 2}
+  ? e["a"]
+  ? e["c"]
+end
+
+proc scritta(dict[int]! d)
+  d["z"] := 3
+  ? d["z"]
+end
+
+proc costanteControllata(dict[int]! d)
+  if d.Has("x")
+    ? d["x"]
+  end
+end
