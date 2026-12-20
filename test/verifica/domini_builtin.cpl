@@ -1,0 +1,94 @@
+-- change domini-builtin-verify: gli errori di dominio dei built-in come obblighi pre of <f>
+import math
+
+-- interi: decisi
+proc codice(int! n)
+  ? Chr(n)
+end
+
+proc codiceBuono(int! n)
+  pre 65 <= n <= 90
+  ? Chr(n)
+end
+
+proc sinistra(str! s, int! n)
+  pre n >= 0
+  ? s.Left(n)
+end
+
+proc destra(str! s, int! n)
+  ? s.Right(n)
+end
+
+proc occorrenza(str! s, int! k)
+  ? At("a", s, k)
+end
+
+proc data(int! g)
+  ? MakeDate(2024, 2, g)
+end
+
+proc ora(int! h, int! m)
+  pre 0 <= h <= 23
+  ? MakeClockTime(h, m)
+end
+
+proc radice(int! x)
+  ? math.Sqrt(x)
+end
+
+proc radiceFloat(float! x)
+  ? math.Sqrt(x)
+end
+
+proc limiti(int! a, int! b)
+  ? math.Clamp(5, a, b)
+end
+
+proc assoluto(int! x)
+  ? math.Abs(x)
+end
+
+proc quadrato(int! x)
+  pre -1000 <= x <= 1000
+  ? math.Sqr(x)
+end
+
+-- valori non modellati
+proc inserisci(array[int]! a)
+  a.Insert(-1, 5)
+end
+
+proc togli(array[int]! a, int! i)
+  pre i >= 0
+  ? a.Remove(i)
+end
+
+proc spostaData(date! d)
+  ? d.AddDays(5000000)
+end
+
+proc spostaPoco(date! d, int! n)
+  pre -100 <= n <= 100
+  ? d.AddDays(n)
+end
+
+proc trova(str! s, str! f)
+  ? At(f, s)
+end
+
+proc trovaVuoto(str! s)
+  ? At("", s)
+end
+
+proc formato(date! d)
+  ? d.Format("[YYYY")
+end
+
+proc letterale()
+  ? [1, 2].Remove(5)
+end
+
+proc chiave(dict[int]! d)
+  ? d.Remove("x")
+end

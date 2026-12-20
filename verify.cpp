@@ -255,6 +255,16 @@ struct Val {
   // dichiarata solo se un'applicazione la usa. Una copia del valore e' lo stesso oggetto; vuota =
   // sconosciuta (un'applicazione le da' una costante nuova: nessuna uguaglianza, prudente)
   string id;
+  // change argomenti-builtin-verify: bi il built-in (indice in firmeBI), -1 se non lo e'; nativo il
+  // contenitore di cui e' il valore (builtin per BUILTIN_MOD, math per il simbolo di import math)
+  int bi=-1;
+  // change domini-builtin-verify: il testo di una costante stringa (le stringhe sono immutabili:
+  // vale per ogni copia; un'operazione lo perde); lunRic, sul valore di un metodo di array, la
+  // lunghezza del ricevente se era un letterale appena costruito, -1 se non si sa
+  bool haTesto=false;
+  string testo;
+  int lunRic=-1;
+  string nativo;
 };
 
 // una chiamata di una func pura (o di un'astratta pura) del modulo: chiave = nome della func o
@@ -279,7 +289,8 @@ static bool ugualiVal(const Val& a,const Val& b){
          equal(a.targs.begin(),a.targs.end(),b.targs.begin(),ugualiPTipo) &&
          ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
-         a.istDich==b.istDich && a.istNonNil==b.istNonNil;
+         a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
+         a.bi==b.bi && a.lunRic==b.lunRic;
 }
 
 static string tagE(const Val& v,int k){
@@ -463,11 +474,210 @@ static bool classeSemplice(const string& a,int prof=0){
 // simboli di import e i nomi di from): uno STORE per nome di un altro nome fallisce sempre
 static set<string> nomiModulo;
 
-// i nomi di theBuiltIn (error e i built-in registrati fuori da NATIVE_MODULE/NATIVE_METHODS in
-// interpreter.cpp): una LOAD per nome di uno di questi non fallisce. Va tenuto allineato con
-// l'interprete: ? builtin.Dict li elenca tutti
-static const set<string> nomiBuiltin={"error","typecheck","At","RAt","Asc","Chr","MakeDate",
-                                      "MakeDateTime","MakeClockTime"};
+// ---------------------------------------------------------------------------------------------
+// i built-in (change argomenti-builtin-verify): le firme come l'interprete le stampa (? At,
+// ? "".Left, ? math.Sqrt, senza < > e " -- built-in"), per i built-in di builtin, i metodi dei tipi
+// e i moduli nativi. Va tenuta allineata con l'interprete: verify_test.sh confronta questa tabella
+// (VERIFY_FIRME=1) con le firme e i Dict stampati dall'interprete.
+static const char* const testiFirme[]={
+  "func any error.Value()",
+  "func str error.Message()",
+  "func str error.Module()",
+  "func int error.Line()",
+  "func bool builtin.typecheck(bool on)",
+  "func int builtin.At(str! find, str! source, int! occurrence:=1)",
+  "func int builtin.RAt(str! find, str! source, int! occurrence:=1)",
+  "func int builtin.Asc(str! text)",
+  "func str builtin.Chr(int! code)",
+  "func date builtin.MakeDate(int! year, int! month, int! day)",
+  "func datetime builtin.MakeDateTime(int! year, int! month, int! day, int! hour:=0, int! minute:=0, int! second:=0, int! millisecond:=0)",
+  "func clocktime builtin.MakeClockTime(int! hour, int! minute:=0, int! second:=0, int! millisecond:=0)",
+  "func str str.Left(int! count)",
+  "func str str.Right(int! count)",
+  "func str str.Substr(int! start, int count)",
+  "func int str.get_Len()",
+  "func str str.Upper()",
+  "func str str.Lower()",
+  "func str str.Trim()",
+  "func int str.At(str! find, int! occurrence:=1)",
+  "func int str.RAt(str! find, int! occurrence:=1)",
+  "func int array.get_Len()",
+  "func any array.Clone()",
+  "proc array.Append(any value)",
+  "proc array.Insert(int! index, any value)",
+  "func any array.Remove(int! index)",
+  "func int dict.get_Len()",
+  "func any dict.Clone()",
+  "func bool dict.Has(any! key)",
+  "func any dict.Get(any! key, any fallback)",
+  "func any dict.Remove(any! key)",
+  "func array[str] dict.Keys()",
+  "func array[any] dict.Values()",
+  "proc dict.Clear()",
+  "func int tuple.get_Len()",
+  "func array[any] tuple.ToArray()",
+  "func any tuple.Clone()",
+  "func int date.Year()",
+  "func int date.Month()",
+  "func int date.Day()",
+  "func int date.DayOfWeek()",
+  "func int date.DayOfYear()",
+  "func bool date.IsLeapYear()",
+  "func int date.DaysInMonth()",
+  "func date date.AddDays(int! days)",
+  "func date date.AddMonths(int! months)",
+  "func date date.AddYears(int! years)",
+  "func int date.DaysTo(date! other)",
+  "func date date.StartOfMonth()",
+  "func date date.EndOfMonth()",
+  "func str date.Format(str pattern:=\"YYYY-MM-DD\")",
+  "func datetime date.WithTime(clocktime t)",
+  "func int datetime.Year()",
+  "func int datetime.Month()",
+  "func int datetime.Day()",
+  "func int datetime.Hour()",
+  "func int datetime.Minute()",
+  "func int datetime.Second()",
+  "func int datetime.Millisecond()",
+  "func int datetime.DayOfWeek()",
+  "func int datetime.DayOfYear()",
+  "func bool datetime.IsLeapYear()",
+  "func int datetime.DaysInMonth()",
+  "func date datetime.Date()",
+  "func clocktime datetime.Time()",
+  "func datetime datetime.AddDays(int! days)",
+  "func datetime datetime.AddMonths(int! months)",
+  "func datetime datetime.AddYears(int! years)",
+  "func datetime datetime.AddHours(int! hours)",
+  "func datetime datetime.AddMinutes(int! minutes)",
+  "func datetime datetime.AddSeconds(int! seconds)",
+  "func datetime datetime.AddMilliseconds(int! milliseconds)",
+  "func int datetime.DaysTo(datetime! other)",
+  "func int datetime.SecondsTo(datetime! other)",
+  "func int datetime.MillisecondsTo(datetime! other)",
+  "func str datetime.Format(str pattern:=\"YYYY-MM-DD HH:mm:ss\")",
+  "func int clocktime.Hour()",
+  "func int clocktime.Minute()",
+  "func int clocktime.Second()",
+  "func int clocktime.Millisecond()",
+  "func clocktime clocktime.AddHours(int! hours)",
+  "func clocktime clocktime.AddMinutes(int! minutes)",
+  "func clocktime clocktime.AddSeconds(int! seconds)",
+  "func clocktime clocktime.AddMilliseconds(int! milliseconds)",
+  "func int clocktime.SecondsTo(clocktime! other)",
+  "func int clocktime.MillisecondsTo(clocktime! other)",
+  "func str clocktime.Format(str pattern:=\"HH:mm:ss\")",
+  "proc File.Open(str! name, str! mode:=\"r\")",
+  "proc File.Close()",
+  "func bool File.Eof()",
+  "func str File.Read()",
+  "func str File.ReadAll()",
+  "proc File.Write(str! text)",
+  "proc File.WriteLine(str! text)",
+  "proc File.Save(any value)",
+  "func any File.Retrieve()",
+  "proc MemFile.SetText(str! text)",
+  "func str MemFile.Text()",
+  "func float math.Exp(float! x)",
+  "func float math.Ln(float! x)",
+  "func float math.Log(float! x, float! base:=10.0)",
+  "func float math.Log2(float! x)",
+  "func int|float math.Pow(int|float! base, int|float! exponent)",
+  "func int|float math.Sqr(int|float! x)",
+  "func float math.Sqrt(float! x)",
+  "func float math.Cbrt(float! x)",
+  "func float math.Hypot(float! x, float! y)",
+  "func float math.Sin(float! x)",
+  "func float math.Cos(float! x)",
+  "func float math.Tan(float! x)",
+  "func float math.Arcsin(float! x)",
+  "func float math.Arccos(float! x)",
+  "func float math.Arctan(float! x)",
+  "func float math.Arctan2(float! y, float! x)",
+  "func float math.Sinh(float! x)",
+  "func float math.Cosh(float! x)",
+  "func float math.Tanh(float! x)",
+  "func float math.Radians(float! degrees)",
+  "func float math.Degrees(float! radians)",
+  "func int|float math.Abs(int|float! x)",
+  "func int math.Sign(int|float! x)",
+  "func int|float math.Min(int|float! a, int|float! b)",
+  "func int|float math.Max(int|float! a, int|float! b)",
+  "func int|float math.Clamp(int|float! x, int|float! low, int|float! high)",
+  "func int math.Gcd(int! a, int! b)",
+  "func int math.Lcm(int! a, int! b)",
+  "func int math.Floor(int|float! x)",
+  "func int math.Ceil(int|float! x)",
+  "func int math.Round(int|float! x)",
+  "func int math.Trunc(int|float! x)",
+  "func bool math.IsNan(float! x)",
+  "func bool math.IsInf(float! x)",
+  "func bool math.IsFinite(float! x)",
+  "func File file.Open(str! name, str! mode:=\"r\")",
+  "func bool file.Exist(str! name)",
+  "func int file.Size(str! name)",
+  "func date time.Date(bool! utc:=false)",
+  "func int time.Milliseconds()",
+};
+
+struct ParBI { string tipo, nome; bool def=false; };
+struct FirmaBI {
+  string testo, cont, nome, ris;   // cont: builtin, il tipo del metodo (str, array...) o il modulo nativo
+  bool func=false;
+  vector<ParBI> parms;
+  bool puro=true;                  // come bi_puro dell'interprete: typecheck, time, file, File no
+  bool muta=false;                 // modifica il ricevente (Append, Insert, Remove, Clear)
+  bool risNil=false;               // il risultato puo' essere nil: any, e file.Open (l'unico RETURN_NIL)
+};
+static vector<FirmaBI> firmeBI;
+static map<pair<string,string>,int> indiceBI;   // (contenitore, nome) -> firma
+
+// i nomi di theBuiltIn: una LOAD per nome di uno di questi non fallisce (error non e' una funzione)
+static set<string> nomiBuiltin;
+
+static void leggiFirme(){
+  for (const char* t:testiFirme) {
+    FirmaBI f;
+    f.testo=t;
+    string s=t;
+    size_t p=s.find(' ');
+    f.func=s.substr(0,p)=="func";
+    string resto=s.substr(p+1);
+    if (f.func) { p=resto.find(' '); f.ris=resto.substr(0,p); resto=resto.substr(p+1); }
+    size_t par=resto.find('(');
+    string qual=resto.substr(0,par);
+    size_t d=qual.find('.');
+    f.cont=qual.substr(0,d); f.nome=qual.substr(d+1);
+    string lista=resto.substr(par+1,resto.size()-par-2);
+    while (!lista.empty()) {
+      size_t c=lista.find(", ");
+      string x=lista.substr(0,c);
+      lista=c==string::npos?"":lista.substr(c+2);
+      ParBI q;
+      size_t sp=x.find(' ');
+      q.tipo=x.substr(0,sp);
+      string n=x.substr(sp+1);
+      size_t a=n.find(":=");
+      if (a!=string::npos) { q.def=true; n=n.substr(0,a); }
+      q.nome=n;
+      f.parms.push_back(q);
+    }
+    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || (f.cont=="builtin" && f.nome=="typecheck"));
+    f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove")) ||
+           (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
+    f.risNil=f.ris=="any" || (f.cont=="file" && f.nome=="Open");
+    indiceBI[{f.cont,f.nome}]=(int)firmeBI.size();
+    firmeBI.push_back(f);
+    if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
+  }
+  nomiBuiltin.insert("error");
+}
+// i moduli nativi: l'import di uno di questi nomi non legge mai un file
+static const set<string> moduliNativiBI={"time","file","math"};
+// i simboli degli import di moduli nativi del modulo verificato (import math)
+static set<string> nativiImportati;
+// le costanti dei moduli nativi (math.Pi...): float
+static const set<pair<string,string>> costantiBI={{"math","Pi"},{"math","E"},{"math","Inf"}};
 
 // il FUNC/PROC dichiarato da un GENERIC_FUNC in k (change funzioni-generiche), -1 se non c'e'
 static int funzioneGenerica(int k){
@@ -1486,6 +1696,297 @@ struct Esec {
 
   // ---- chiamate (D5)
 
+  // ---- i built-in (change argomenti-builtin-verify)
+
+  // dopo la lettura di un nome: il simbolo di un import di un modulo nativo (non nascosto da un
+  // nome della func) diventa il contenitore delle sue funzioni
+  void simboloNativo(const string& nome){
+    if (!nativiImportati.count(nome)) return;
+    if (u && (u->metodo || u->nomiDichiarati.count(nome))) return;
+    cima().nativo=nome;
+  }
+
+  // LOADX n su un contenitore noto (builtin, un modulo nativo) o su un valore di un genere con
+  // metodi: il callee di una chiamata modellata. false: LOADX come prima
+  bool caricaBuiltin(const string& n){
+    Val& r=cima();
+    string cont=r.nativo;
+    bool metodo=false;
+    if (cont.empty()) {
+      static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
+        {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"}};
+      auto g=generi.find(r.di);
+      if (g==generi.end()) return false;
+      cont=g->second; metodo=true;
+    }
+    if (costantiBI.count({cont,n})) {
+      pop();
+      Val v=nuovoDi(C(),T_OTHERN,false); v.di="#float"; v.esatta=true;
+      push(v);
+      return true;
+    }
+    auto it=indiceBI.find({cont,n});
+    if (it==indiceBI.end()) return false;
+    Val ric=pop();
+    if (metodo) assumi(tagE(ric,3));     // nil, un int, un bool: errore a runtime, che si assume non avvenga
+    Val v=vOpaco(); v.bi=it->second;
+    if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
+    push(v);
+    return true;
+  }
+
+  // l'argomento v e' accettato dal parametro di tipo t (le regole di builtinArgs: adattaTipo e
+  // tipoCompatibile, sempre)
+  string accettaBI(const string& t,const Val& v,bool& approx){
+    approx|=v.approx;
+    if (t=="any") return "true";
+    if (t=="any!") return eNot(tagE(v,0));
+    bool nn=t.back()=='!';
+    string b=nn?t.substr(0,t.size()-1):t;
+    TipoS T;
+    if (b=="int") T.t=nn?T_INTN:T_INT;
+    else if (b=="bool") T.t=nn?T_BOOLN:T_BOOL;
+    else if (b=="int|float") { T.t=nn?T_OTHERN:T_OTHER; T.cls="#float"; }   // #float accetta anche un int
+    else if (b=="str" || b=="float" || b=="date" || b=="datetime" || b=="clocktime") { T.t=nn?T_OTHERN:T_OTHER; T.cls="#"+b; }
+    else return ignoto(approx);
+    return entra(T,v,approx);
+  }
+
+  // il risultato di un built-in: un valore qualunque del tipo dichiarato (approssimato: non e' il
+  // valore vero), nil solo per any e file.Open
+  Val risultatoBI(const FirmaBI& f){
+    if (!f.func) return vNil();
+    const string& t=f.ris;
+    if (t=="int") return nuovoDi(C(),T_INTN,true);
+    if (t=="bool") return nuovoDi(C(),T_BOOLN,true);
+    if (t=="str" || t=="float" || t=="date" || t=="datetime" || t=="clocktime") {
+      Val v=nuovoDi(C(),T_OTHERN,true); v.di="#"+t; v.esatta=true; return v;
+    }
+    if (t=="int|float") {
+      // un int o un float
+      Val v=nuovoDi(C(),T_ANY,true);
+      C().assioma(eOr(tagE(v,1),tagE(v,3)));
+      v.di="#float"; v.esatta=true;
+      return v;
+    }
+    if (t=="array[str]" || t=="array[any]") {
+      Val v=nuovoDi(C(),T_OTHERN,true); v.di="#array"; v.esatta=true;
+      TipoS a; a.t=T_OTHERN; a.cls="#array";      // marcato array[str]/array[any], mai nil
+      TipoS e; if (t=="array[str]") { e.t=T_OTHERN; e.cls="#str"; } else e.t=T_ANY;
+      a.args.push_back(e);
+      v.dich=make_shared<const TipoS>(a);
+      return v;
+    }
+    return nuovoDi(C(),T_ANY,true);   // any, File (o nil)
+  }
+
+  // change domini-builtin-verify: le condizioni che l'interprete controlla nel corpo dei built-in
+  // (i throw di dominio di interpreter.cpp: ognuna lo cita). pre of <f> e overflow, dopo gli
+  // obblighi argument (un argomento del tipo sbagliato, gia' segnalato, non conta: la condizione
+  // vale solo per un int, o per un float quando lo dice). Una condizione su un valore che verify non
+  // modella (la lunghezza di un array, una data, una stringa calcolata, un float) ha un booleano
+  // nuovo in ok e in cattivo solo cio' che fallisce certamente: refuted solo se l'errore e' certo
+  string condInt(const Val& v,const string& c){ return eOr(eNot(tagE(v,1)),c); }   // nil, float: non qui
+  string ignotoSe(const string& c){ return c=="false"?"true":eOr(eNot(c),C().nuovo("Bool","b")); }
+  void preBI(const string& nome,const string& ok,const string& cattivo,bool approx){
+    if (ok=="true") return;
+    bool prima=erroreCerto;
+    obbligo(nome,C().def("Bool",ok),cattivo=="true"||cattivo=="false"?cattivo:C().def("Bool",cattivo),false,approx,modo==M_UNITA);
+    erroreCerto|=prima;
+  }
+  // una condizione su interi: ok = int -> c; i float (tag 3) quando ammessi danno un booleano nuovo
+  void preIntBI(const string& nome,const vector<const Val*>& vs,const string& c,bool floatIgnoto,const char* tipoObbl=nullptr){
+    string intero="true", fl="false";
+    bool approx=false;
+    for (const Val* v:vs) { intero=eAnd(intero,tagE(*v,1)); fl=eOr(fl,tagE(*v,3)); approx|=v->approx; }
+    string ok=eOr(eNot(intero),c);
+    if (floatIgnoto) ok=eAnd(ok,ignotoSe(fl));
+    string cattivo=eAnd(intero,eNot(c));
+    preBI(tipoObbl?tipoObbl:"pre of "+nome,ok,cattivo,approx);
+  }
+  // una stringa non vuota (find di At, text di Asc): decisa sul testo di una costante
+  void preTestoBI(const string& nome,const Val& v,bool (*buono)(const string&)){
+    if (!v.haTesto) { preBI("pre of "+nome,ignotoSe(tagE(v,3)),"false",v.approx); return; }
+    bool b=buono(v.testo);
+    preBI("pre of "+nome,b?"true":"false",b?"false":"true",v.approx);
+  }
+  static bool nonVuota(const string& t){ return !t.empty(); }
+  static bool quadreChiuse(const string& p){          // formattaParti: "[" senza "]" e' un errore
+    for (size_t i=0;i<p.size();i++) if (p[i]=='[') { size_t f=p.find(']',i+1); if (f==string::npos) return false; i=f; }
+    return true;
+  }
+  static string fra(const string& lo,const string& x,const string& hi){ return eAnd(eOp("<=",lo,x),eOp("<=",x,hi)); }
+  // dateValidaYmd: mese 1-12, giorno 1..giorni del mese (bisestile gregoriano); anno 0000-9999
+  static string dataValida(const string& y,const string& m,const string& d){
+    string bis=eAnd(eOp("=",eOp("mod",y,"4"),"0"),eOr(eNot(eOp("=",eOp("mod",y,"100"),"0")),eOp("=",eOp("mod",y,"400"),"0")));
+    string dim=eIte(eOp("=",m,"2"),eIte(bis,"29","28"),
+                    eIte(eOr(eOr(eOp("=",m,"4"),eOp("=",m,"6")),eOr(eOp("=",m,"9"),eOp("=",m,"11"))),"30","31"));
+    return eAnd(eAnd(fra("0",y,"9999"),fra("1",m,"12")),fra("1",d,dim));
+  }
+  // oraValidaParti
+  static string oraValida(const string& h,const string& mi,const string& se,const string& ms){
+    return eAnd(eAnd(fra("0",h,"23"),fra("0",mi,"59")),eAnd(fra("0",se,"59"),fra("0",ms,"999")));
+  }
+  static string absE(const string& x){ return eIte(eOp(">=",x,"0"),x,"(- "+x+")"); }
+
+  void condizioniBI(const FirmaBI& f,const string& nome,const vector<Val>& arg,int lunRic){
+    if (!st.vivo) return;
+    const string& c=f.cont; const string& n=f.nome;
+    Val zero=vInt("0");
+    auto a=[&](size_t j)->const Val*{ return j<arg.size()?&arg[j]:nullptr; };
+    // un parametro intero non passato: il suo default (0 per MakeDateTime/MakeClockTime, 1 per occurrence)
+    vector<Val> def;
+    auto ai=[&](size_t j,const char* d)->const Val*{
+      if (j<arg.size()) return &arg[j];
+      def.push_back(vInt(d)); return &def.back();
+    };
+    def.reserve(8);
+    if ((c=="builtin" && (n=="At" || n=="RAt")) || (c=="str" && (n=="At" || n=="RAt"))) {
+      // trovaOccorrenza: find cannot be empty, occurrence must be >= 1
+      if (a(0)) preTestoBI(nome,*a(0),nonVuota);
+      size_t jo=c=="builtin"?2:1;
+      if (a(jo)) preIntBI(nome,{a(jo)},eOp(">=",a(jo)->i,"1"),false);
+      return;
+    }
+    if (c=="builtin" && n=="Asc") { if (a(0)) preTestoBI(nome,*a(0),nonVuota); return; }   // Asc: empty string
+    if (c=="builtin" && n=="Chr" && a(0)) {         // Chr: invalid code
+      const string& x=a(0)->i;
+      preIntBI(nome,{a(0)},eAnd(fra("0",x,"1114111"),eNot(fra("55296",x,"57343"))),false);
+      return;
+    }
+    if (c=="str" && (n=="Left" || n=="Right") && a(0)) { preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false); return; }   // nonNegativo
+    if (c=="str" && n=="Substr") {
+      if (a(0)) preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false);
+      if (a(1)) preIntBI(nome,{a(1)},eOp(">=",a(1)->i,"0"),false);
+      return;
+    }
+    if (c=="builtin" && n=="MakeDate" && arg.size()>=3) {   // MakeDate: invalid date
+      preIntBI(nome,{a(0),a(1),a(2)},dataValida(a(0)->i,a(1)->i,a(2)->i),false);
+      return;
+    }
+    if (c=="builtin" && n=="MakeDateTime" && arg.size()>=3) {
+      const Val *h=ai(3,"0"),*mi=ai(4,"0"),*se=ai(5,"0"),*ms=ai(6,"0");
+      preIntBI(nome,{a(0),a(1),a(2),h,mi,se,ms},eAnd(dataValida(a(0)->i,a(1)->i,a(2)->i),oraValida(h->i,mi->i,se->i,ms->i)),false);
+      return;
+    }
+    if (c=="builtin" && n=="MakeClockTime" && arg.size()>=1) {
+      const Val *mi=ai(1,"0"),*se=ai(2,"0"),*ms=ai(3,"0");
+      preIntBI(nome,{a(0),mi,se,ms},oraValida(a(0)->i,mi->i,se->i,ms->i),false);
+      return;
+    }
+    if ((c=="date" || c=="datetime" || c=="clocktime") && n=="Format" && a(0)) {   // Format: unclosed [
+      if (!a(0)->haTesto) { preBI("pre of "+nome,ignotoSe(tagE(*a(0),3)),"false",a(0)->approx); return; }
+      preTestoBI(nome,*a(0),quadreChiuse);
+      return;
+    }
+    if ((c=="date" || c=="datetime") && n.compare(0,3,"Add")==0 && a(0)) {
+      // spostamentoAmmesso (LIM_GIORNI 3.700.000, LIM_MESI = /28, LIM_ANNI = /12), poi nuovaData /
+      // nuovoIstante: fuori da 0000-9999, che dipende dalla data (non modellata)
+      static const map<string,string> limiti={{"AddDays","3700000"},{"AddMonths","132142"},{"AddYears","11011"},
+        {"AddHours","88800000"},{"AddMinutes","5328000000"},{"AddSeconds","319680000000"},{"AddMilliseconds","319680000000000"}};
+      auto l=limiti.find(n);
+      if (l==limiti.end()) return;
+      string entro=eOp("<=",absE(a(0)->i),l->second);
+      string intero=tagE(*a(0),1);
+      preBI("pre of "+nome,eOr(eNot(intero),eAnd(entro,C().nuovo("Bool","b"))),eAnd(intero,eNot(entro)),a(0)->approx);
+      return;
+    }
+    if (c=="array" && (n=="Insert" || n=="Remove") && a(0)) {   // index out of range
+      string L;
+      if (lunRic>=0) L=to_string(lunRic);
+      else { L=C().nuovo("Int","n"); C().assioma(eOp(">=",L,"0")); }
+      const string& i=a(0)->i;
+      string entro=eAnd(eOp(">=",i,"0"),n=="Insert"?eOp("<=",i,L):eOp("<",i,L));
+      string intero=tagE(*a(0),1);
+      // la lunghezza nota (un letterale): l'errore e' certo fuori; ignota: solo un indice negativo
+      preBI("pre of "+nome,eOr(eNot(intero),entro),eAnd(intero,lunRic>=0?eNot(entro):eOp("<",i,"0")),a(0)->approx);
+      return;
+    }
+    if (c=="dict" && n=="Remove") { preBI("pre of "+nome,C().nuovo("Bool","b"),"false",false); return; }   // key not found
+    if (c!="math") return;
+    // math: un int e' promosso a float (mathReale: nan da argomenti non nan e' un errore)
+    const Val* x=a(0);
+    if (!x) return;
+    const string& xi=x->i;
+    if (n=="Sqrt" || n=="Ln" || n=="Log2") { preIntBI(nome,{x},eOp(">=",xi,"0"),true); return; }
+    if (n=="Log") {
+      if (!a(1)) { preIntBI(nome,{x},eOp(">=",xi,"0"),true); return; }
+      const string& b=a(1)->i;
+      string c2=eAnd(eAnd(eOp(">=",xi,"0"),eOp(">=",b,"0")),
+                     eNot(eOr(eAnd(eOp("=",xi,"1"),eOp("=",b,"1")),eAnd(eOp("=",xi,"0"),eOp("=",b,"0")))));
+      preIntBI(nome,{x,a(1)},c2,true);
+      return;
+    }
+    if (n=="Arcsin" || n=="Arccos") { preIntBI(nome,{x},fra("(- 1)",xi,"1"),true); return; }
+    // Sin/Cos/Tan di inf, Floor/Ceil/Round/Trunc/Sign di nan, inf o fuori da int64: solo i float
+    if (n=="Sin" || n=="Cos" || n=="Tan" || n=="Floor" || n=="Ceil" || n=="Round" || n=="Trunc" || n=="Sign") {
+      preBI("pre of "+nome,ignotoSe(tagE(*x,3)),"false",x->approx);
+      return;
+    }
+    if (n=="Clamp" && a(1) && a(2)) {              // Clamp: low is greater than high (int o float)
+      preIntBI(nome,{a(1),a(2)},eOp("<=",a(1)->i,a(2)->i),true);
+      return;
+    }
+    // gli int che traboccano (erroreTrabocco): overflow come per gli operatori
+    if (n=="Abs") { preIntBI(nome,{x},eNot(eOp("=",xi,MINIMO)),false,"overflow"); return; }
+    if (n=="Sqr") { preIntBI(nome,{x},nelRange(eOp("*",xi,xi)),false,"overflow"); return; }
+    if (n=="Gcd" && a(1)) {                        // 2^63 solo con INT_MIN e 0 o INT_MIN
+      const string& y=a(1)->i;
+      string m1=eOp("=",xi,MINIMO), m2=eOp("=",y,MINIMO);
+      string c2=eNot(eOr(eAnd(m1,eOr(eOp("=",y,"0"),m2)),eAnd(m2,eOp("=",xi,"0"))));
+      preIntBI(nome,{x,a(1)},c2,false,"overflow");
+      return;
+    }
+    if (n=="Lcm" && a(1)) {                        // sicuro se |a*b| sta in un int, altrimenti non si sa
+      string p=absE(eOp("*",xi,a(1)->i));
+      preBI("overflow",ignotoSe(eNot(eOp("<=",p,MASSIMO))),"false",x->approx || a(1)->approx);
+      return;
+    }
+    if (n=="Pow" && a(1)) {
+      const Val* e=a(1);
+      string tutti=eAnd(tagE(*x,1),tagE(*e,1));
+      // base e esponente int, esponente >= 0: il prodotto ripetuto (esponente costante fino a 8),
+      // altrimenti non si sa; con un float (o un esponente negativo) il risultato e' un float:
+      // nan per una base negativa e un esponente non intero
+      long long k=-1;
+      if (atomico(e->i) && e->i.find_first_not_of("0123456789")==string::npos && e->i.size()<3) k=stoll(e->i);
+      if (k>=0 && k<=8) {
+        string prod="1";
+        for (long long q=0;q<k;q++) prod=q==0?xi:eOp("*",prod,xi);
+        preBI("overflow",eOr(eNot(tutti),nelRange(prod)),eAnd(tutti,eNot(nelRange(prod))),x->approx || e->approx);
+      } else preBI("overflow",ignotoSe(eAnd(tutti,eOp(">=",e->i,"0"))),"false",x->approx || e->approx);
+      preBI("pre of "+nome,ignotoSe(eOr(tagE(*x,3),tagE(*e,3))),"false",x->approx || e->approx);
+      return;
+    }
+  }
+
+  void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,int lunRic=-1){
+    string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
+    if (arg.size()>f.parms.size()) {
+      // too many parameters calling At: un errore certo
+      obbligo("arguments of "+nome,"false","true",true,st.approx);
+    }
+    for (size_t j=0;j<f.parms.size();j++) {
+      const ParBI& p=f.parms[j];
+      Val v;
+      if (j<arg.size()) v=arg[j];
+      else if (p.def) continue;
+      bool approx=false;
+      string ok=accettaBI(p.tipo,v,approx);
+      if (ok=="true") continue;
+      ok=C().def("Bool",ok);
+      bool prima=erroreCerto;
+      obbligo("argument "+p.nome+" of "+nome,ok,eNot(ok),true,approx);
+      erroreCerto|=prima;
+    }
+    condizioniBI(f,nome,arg,lunRic);
+    // typecheck(false) spegne i controlli di tipo: dopo, un "refuted" non e' piu' certo
+    if (f.cont=="builtin" && f.nome=="typecheck") st.approx=true;
+    if (!f.puro) effetti();
+    else if (f.muta) st.stato=++C().versioni;   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
+    push(risultatoBI(f));
+  }
+
   void chiamata(int k,int qui){
     long long n=prg[qui].n;
     int narg=(int)n;
@@ -1493,6 +1994,7 @@ struct Esec {
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
+    if (callee.bi>=0 && !prg[qui].callConFlag) { chiamataBuiltin(firmeBI[callee.bi],arg,callee.lunRic); return; }
     auto f=funcModulo.find(callee.func);
     if (!prg[qui].callConFlag && !callee.func.empty() && f!=funcModulo.end() && profondita<3) {
       Unita& g=unita[f->second];
@@ -1913,7 +2415,7 @@ struct Esec {
         return;
       }
       // valori che certo non sono istanze (contano per il tipo di uno slot di una classe)
-      case P_STR_CONST: push(vOpacoDi("#str")); return;
+      case P_STR_CONST: { Val v=vOpacoDi("#str"); v.haTesto=true; v.testo=x.op; push(v); return; }
       case P_FLOAT_CONST: push(vOpacoDi("#float")); return;
       case P_DATE_CONST: push(vOpacoDi("#date")); return;
       case P_DATETIME_CONST: push(vOpacoDi("#datetime")); return;
@@ -1962,8 +2464,8 @@ struct Esec {
         if (it!=st.vars.end()) it->second.cost=true;
         return;
       }
-      case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL: push(leggi(nome)); return;
-      case P_LOAD_MODULE: push(leggiModulo(nome)); return;
+      case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL: push(leggi(nome)); simboloNativo(nome); return;
+      case P_LOAD_MODULE: push(leggiModulo(nome)); simboloNativo(nome); return;
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
         auto it=st.vars.find(nome);
@@ -1973,6 +2475,9 @@ struct Esec {
           // "name not found"
           if (maiDichiarato(nome) && !nomiBuiltin.count(nome))
             obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
+          // un built-in (mai dichiarato, quindi e' lui): il callee di una chiamata modellata
+          auto b=indiceBI.find({"builtin",nome});
+          if (maiDichiarato(nome) && b!=indiceBI.end()) { Val v=vOpaco(); v.bi=b->second; push(v); return; }
           st.approx=true;
           push(nuovoDi(C(),T_UNK,true));
         }
@@ -1983,7 +2488,8 @@ struct Esec {
         if (maiDichiarato(nome)) obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
         st.approx=true; Val v=vOpaco(); v.rif=nome; push(v); return;
       }
-      case P_THIS: case P_THISMODULE: case P_BUILTIN_MOD: case P_NAMEDPARM: push(vOpaco()); return;
+      case P_BUILTIN_MOD: { Val v=vOpaco(); v.nativo="builtin"; push(v); return; }
+      case P_THIS: case P_THISMODULE: case P_NAMEDPARM: push(vOpaco()); return;
       // il valore che resta sulla pila e' quello nello slot, forse marcato ora: niente piu' elementi
       case P_STORE_LOCAL: case P_STORE_REF_LOCAL: scrivi(nome,nome,cima()); cima().elementi.reset(); return;
       case P_STORE_MODULE: scrivi(chiaveModulo(nome),nome,cima()); cima().elementi.reset(); return;
@@ -2205,6 +2711,7 @@ struct Esec {
         return;
       }
       case P_LOADX: {
+        if (!st.pila.empty() && caricaBuiltin(x.op)) return;
         // l'accessore Len di str, array, dict e tuple: un int >= 0, nessun codice eseguito. Sul
         // nil e' un errore a runtime: il cammino assume che non ci sia, come gli altri controlli
         if (x.op=="Len" && !st.pila.empty()) {
@@ -2448,6 +2955,13 @@ static void calcolaStabili(){
 }
 
 static void dividiInUnita(){
+  // i simboli degli import di moduli nativi: IMPORTID x seguito da IMPORT (non un nome puntato)
+  for (int k=0;k+1<(int)prg.size();k++)
+    if (prg[k].code==P_IMPORTID && moduliNativiBI.count(prg[k].op)) {
+      int j=k+1;
+      while (j<(int)prg.size() && prg[j].code==P_IMPORTID) j++;
+      if (j<(int)prg.size() && prg[j].code==P_IMPORT && prg[k+1].code!=P_IMPORTIDX) nativiImportati.insert(prg[k].op);
+    }
   fineDi.assign(prg.size(),0);
   for (int k=0;k<(int)prg.size();k++) fineDi[k]=fineCorrispondente(k);
   inBlocco.assign(prg.size(),0);
@@ -3300,6 +3814,12 @@ static void riassunti(){
 
 int main(int argc,char** argv){
   initpcodetxt();
+  leggiFirme();
+  // il controllo di sincronia con l'interprete (verify_test.sh): la tabella, una firma per riga
+  if (getenv("VERIFY_FIRME")) {
+    for (const FirmaBI& f:firmeBI) printf("%s %s <%s -- built-in>\n",f.cont.c_str(),f.nome.c_str(),f.testo.c_str());
+    return 0;
+  }
   const char* pos[1];
   cliScansione sc;
   cliInizia(&sc,argc,argv);

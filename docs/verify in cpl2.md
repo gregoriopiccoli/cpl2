@@ -102,13 +102,15 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro (sezione 5.3) | `invariant failed` |
 | `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
 | `pre` | il `pre` di un blocco `begin` | `pre failed` |
-| `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3) | `pre failed` |
+| `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3); per un built-in, le condizioni sul valore degli argomenti che controlla (sezione 5.4) | `pre failed`; `Chr: invalid code: -1` |
 | `overflow` | `+ - *`, meno unario, `/`, `div`, il passo del `for` | `integer overflow` |
 | `division by zero` | `/ div mod` | `integer division by zero` |
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
 | `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...): `result` non dev'essere `nil` (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano; anche `@x` | `x name not found`, `@x: not a variable` |
+| `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
+| `arguments of f` | una chiamata a un built-in con troppi argomenti | `too many parameters calling At` |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
@@ -442,7 +444,85 @@ quella di `t1`. Con `func int! t1(...)` è un `int` (con `-c` un'implementazione
 assegnare `result` si ferma), con `func int t1(...)` un `int` o `nil`. Per il resto la chiamata è opaca
 (effetti come sotto).
 
-Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, built-in, argomenti per
+**I built-in.** `verify` conosce le firme dei built-in come le stampa l'interprete (`? At` dà `<func
+int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
+metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
+genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
+le funzioni dei moduli nativi `math`, `time`, `file` lette dal simbolo del loro `import`. Una chiamata
+con argomenti posizionali dà:
+
+1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
+   **sempre** ai built-in, anche senza `-c`: un argomento appartiene al tipo del parametro (un `int`
+   va bene per un `float`), un parametro `T!` non passato e senza default è `nil`, quindi sbagliato;
+2. l'obbligo **`arguments of f`**, confutato, se gli argomenti sono più dei parametri;
+3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
+   `file.Open` (che dà `nil` quando il file non si apre); `Keys()` è un `array[str]`;
+4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
+   `typecheck`, le funzioni di `time` e `file` e i metodi di `File` sono chiamate con effetti;
+5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
+   controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
+   `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).
+
+| Built-in | Condizione | Errore a runtime |
+|---|---|---|
+| `Chr(code)` | `0 <= code <= 1114111`, fuori da 55296..57343 | `Chr: invalid code: -1` |
+| `s.Left(n)`, `s.Right(n)`, `s.Substr(start, count)` | non negativi | `Left: count is negative` |
+| `At`, `RAt` (anche metodi di `str`) | `find` non vuoto, `occurrence >= 1` | `At: occurrence must be >= 1` |
+| `Asc(text)` | `text` non vuoto | `Asc: empty string` |
+| `MakeDate`, `MakeDateTime`, `MakeClockTime` | data (bisestili compresi) e ora valide | `MakeDate: invalid date: 2026-2-29` |
+| `Format(pattern)` di date e ore | ogni `[` chiuso da `]` | `Format: unclosed [ in pattern` |
+| `Add*` di `date` e `datetime` | il risultato fra 0000 e 9999 | `AddDays: date out of range 0000-9999` |
+| `a.Insert(i, v)`, `a.Remove(i)` | `i` dentro l'array | `Insert: index out of range` |
+| `d.Remove(k)` | la chiave c'è | `Remove: x: key not found in dict` |
+| `math.Sqrt`, `Ln`, `Log`, `Log2`, `Arcsin`, `Arccos`, `Sin`, `Cos`, `Tan`, `Pow` | l'argomento nel dominio | `Sqrt: argument out of domain: -1.0` |
+| `math.Floor`, `Ceil`, `Round`, `Trunc`, `Sign` | un float che sta in un `int` | `Round: the value does not fit an int: inf` |
+| `math.Clamp(x, low, high)` | `low <= high` | `Clamp: low is greater than high` |
+
+Le condizioni sugli **interi** sono decise come le altre: dimostrate o confutate con un
+controesempio. Quelle che dipendono da un valore che `verify` non modella — la lunghezza di un
+array, il valore di una data, una stringa calcolata, un float, le chiavi di un dict — non sono mai
+`proved`: sono `refuted` quando l'errore è certo comunque sia quel valore (`a.Insert(-1, x)`,
+`d.AddDays(5000000)`), altrimenti `not proved`. Di una stringa scritta nel codice `verify` conosce il
+testo (`At("", s)` è confutato, `At("a", s)` non dà obblighi), di un array scritto nel codice la
+lunghezza (`[1, 2].Remove(5)` è confutato). Un `pre` o un `if` prima della chiamata rende
+dimostrabile una condizione sugli interi: `pre n >= 0` prima di `s.Left(n)`.
+
+```
+import math
+
+proc conta(int! i, str s)
+  var int k := At(i, s)
+end
+
+proc radice(int! n)
+  var float! r := math.Sqrt(n)
+  var str! t := "casa".Left(n)
+end
+
+? At("a", "b", 1, 2)
+```
+
+```
+$ ./verify --all es2
+es2:4: argument find of At refuted
+  counterexample: i = 0, s = nil
+es2:4: argument source of At refuted
+  counterexample: i = 0, s = nil
+es2:8: pre of math.Sqrt refuted
+  counterexample: n = -1
+es2:9: pre of str.Left proved
+es2:12: arguments of At refuted
+es2:12: pre of At proved
+verify: 2 proved, 4 refuted, 0 not proved
+```
+
+In `radice` l'`int` passato a `Sqrt` è promosso e i risultati non sono `nil`, ma `n` può essere
+negativo: `Sqrt(-1)` è un errore. Dopo, la verifica assume che non lo sia, e `"casa".Left(n)` è
+dimostrato. Restano opache le chiamate a un built-in con
+argomenti per nome o spread, un metodo su un valore di genere sconosciuto (`any`), un built-in preso
+con `from` o messo in una variabile.
+
+Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, argomenti per
 nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
 `is` con un tipo complesso e `=`/`<>` con a sinistra un valore che può essere un'istanza, che possono
 eseguire codice (accessori, `Slice`, `Eq`, predicati `with`). Il
@@ -586,6 +666,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
 - **Valori** di stringhe, float, date e contenitori; i predicati `with` e le unioni.
+- **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
+  validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
+  e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
 - **Chiamate** fra moduli, ai metodi, per nome o con spread, al template di una generica, alle
   generiche con vincoli o con parametri valore: restano opache.
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che

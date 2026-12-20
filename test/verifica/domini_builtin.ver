@@ -1,0 +1,42 @@
+domini_builtin:6: pre of Chr refuted
+  counterexample: n = -2426542718806919168
+domini_builtin:11: pre of Chr proved
+domini_builtin:16: pre of str.Left proved
+domini_builtin:20: pre of str.Right refuted
+  counterexample: s = <other value>, n = -9223372036854775808
+domini_builtin:24: pre of At refuted
+  counterexample: s = <other value>, k = 0
+domini_builtin:28: pre of MakeDate refuted
+  counterexample: g = -6917529027641081888
+domini_builtin:33: pre of MakeClockTime refuted
+  counterexample: h = 0, m = 60
+domini_builtin:37: pre of math.Sqrt refuted
+  counterexample: x = -1
+domini_builtin:41: pre of math.Sqrt not proved
+  possible counterexample: x = <other value>
+domini_builtin:45: pre of math.Clamp refuted
+  counterexample: a = 1, b = 0
+domini_builtin:49: overflow refuted
+  counterexample: x = -9223372036854775808
+domini_builtin:53: overflow proved
+domini_builtin:54: overflow proved
+domini_builtin:59: overflow proved
+domini_builtin:59: pre of array.Insert refuted
+  counterexample: a = <other value>
+domini_builtin:64: pre of array.Remove not proved
+  possible counterexample: a = <other value>, i = 0
+domini_builtin:68: pre of date.AddDays refuted
+  counterexample: d = <other value>
+domini_builtin:72: overflow proved
+domini_builtin:73: pre of date.AddDays not proved
+  possible counterexample: d = <other value>, n = -92
+domini_builtin:77: pre of At not proved
+  possible counterexample: s = <other value>, f = <other value>
+domini_builtin:81: pre of At refuted
+  counterexample: s = <other value>
+domini_builtin:85: pre of date.Format refuted
+  counterexample: d = <other value>
+domini_builtin:89: pre of array.Remove refuted
+domini_builtin:93: pre of dict.Remove not proved
+  possible counterexample: d = <other value>
+verify: 6 proved, 13 refuted, 5 not proved

@@ -55,3 +55,18 @@ risultato_assegnato:8: result: value nil is not compatible with type int!
 risultato_non_nil:21: result: value nil is not compatible with type int!
 invarianti:28: invariant: positivo
 indici_multipli:22: w: value <instance of indici_multipli.vector[int, 20]> is not compatible with type <class indici_multipli.vector[int, 10]>
+chiamate_builtin:14: At: find: value 0 is not compatible with type str!
+chiamate_builtin:34: Left: count: value nil is not compatible with type int!
+domini_builtin:6: Chr: invalid code: -2426542718806919168
+domini_builtin:20: Right: count is negative
+domini_builtin:24: At: occurrence must be >= 1
+domini_builtin:28: MakeDate: invalid date: 2024-2--6917529027641081888
+domini_builtin:33: MakeClockTime: invalid time: 0:60:0.0
+domini_builtin:37: Sqrt: argument out of domain: -1.0
+domini_builtin:45: Clamp: low is greater than high
+domini_builtin:49: integer overflow
+domini_builtin:59: Insert: index out of range
+domini_builtin:68: AddDays: date out of range 0000-9999
+domini_builtin:81: At: find cannot be empty
+domini_builtin:85: Format: unclosed [ in pattern
+domini_builtin:89: Remove: index out of range

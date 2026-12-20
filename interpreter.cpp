@@ -2398,6 +2398,8 @@ inline optional<bool> biOptBool(obj* o){
       [[maybe_unused]] auto&& self=(bi_self)(args.ricevente()); /* fra parentesi: niente ADL */ \
       BI_MAP(BI_VAR,_parms_)
 
+// un built-in nuovo (o una firma cambiata) va anche nella tabella testiFirme di verify.cpp
+// (change argomenti-builtin-verify): verify_test.sh fallisce finche' non c'e'
 #define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
   BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(adattaTipo(ritorno,corpo(args))))
 #define BUILTIN_PROC(_fn_,_parms_) \
@@ -2409,6 +2411,8 @@ inline optional<bool> biOptBool(obj* o){
 #define RETURN_BOOL(_e_)   return ((_e_)?theTrue.get():theFalse.get())
 #define RETURN_INT(_e_)    return nuovoInt(_e_)
 #define RETURN_STR(_e_)    return new strObj(_e_)
+// RETURN_NIL in un built-in il cui risultato non e' any: verify (FirmaBI::risNil) deve saperlo,
+// altrimenti crede il risultato mai nil (change argomenti-builtin-verify; oggi solo file.Open)
 #define RETURN_NIL         return theNil
 
 // legge o imposta il flag del check di tipo: senza argomento (o con nil) non cambia nulla, con
@@ -2526,6 +2530,7 @@ static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char3
 // continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
 static int cercaOccorrenza(const string& chi,const string& find,const string& source,
                            int64_t occ,bool daFine){
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
   if (find.empty()) throw domain_error(chi+": find cannot be empty");
   if (occ<1)        throw domain_error(chi+": occurrence must be >= 1");
   utf8Conta(find,chi);
@@ -2557,6 +2562,7 @@ END_BUILTIN(Asc)
 
 // il carattere di un codice, in UTF-8: 0..0x10FFFF senza i surrogati
 BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
   if (code<0 || code>0x10FFFF || (code>=0xD800 && code<=0xDFFF))
     throw domain_error("Chr: invalid code: "+to_string(code));
   RETURN_STR(utf8Codifica((char32_t)code));
@@ -2650,6 +2656,7 @@ END_BUILTIN(Append)
 // index da 0 a Len(): Len() aggiunge in fondo
 BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
   if (self->congelato) erroreCongelato("Insert");
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
   if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
   self->insert((int)index,value);                         // controllato: sta in un int
 END_BUILTIN(Insert)
@@ -2657,6 +2664,7 @@ END_BUILTIN(Insert)
 // toglie l'elemento e lo restituisce
 BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
   if (self->congelato) erroreCongelato("Remove");
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
   if (index<0 || index>=self->len()) throw domain_error("Remove: index out of range");
   return self->remove((int)index);                        // controllato: sta in un int
 END_BUILTIN(Remove)
@@ -2790,6 +2798,7 @@ static dateObj* nuovaData(const char* chi,long long y,int m,int d){
 // uno spostamento di date/istanti che porta di sicuro fuori da 0000-9999: l'errore prima del
 // calcolo, che con un argomento a 64 bit potrebbe traboccare anche in long long (interi-64-bit).
 // I limiti sono un po' oltre l'ampiezza di 0000-9999 nell'unita' dell'argomento
+// verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
 static void spostamentoAmmesso(const char* chi,int64_t v,int64_t limite){
   if (v>limite || v<-limite) throw domain_error(string(chi)+": date out of range 0000-9999");
 }
@@ -2848,6 +2857,7 @@ static string formattaParti(const partiTempo& x,const string& p){
   for (size_t i=0;i<p.size();) {
 	if (p[i]=='[') {
 	  size_t f=p.find(']',i+1);
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
 	  if (f==string::npos) throw domain_error("Format: unclosed [ in pattern");
 	  r.append(p,i+1,f-i-1);
 	  i=f+1;
@@ -2959,6 +2969,7 @@ END_NATIVE_METHODS
 // una data dalle parti: errore se non e' una data valida o l'anno e' fuori da 0000-9999 (il
 // messaggio riporta i tre interi come sono arrivati: un mese 13 non ha una forma con gli zeri)
 BUILTIN_FUNC(date, MakeDate, (P_NOTINT(year), P_NOTINT(month), P_NOTINT(day)))
+  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
   if (year<0 || year>9999 || month<1 || month>12 || day<1 || day>31 || !dateValidaYmd((int)year,(int)month,(int)day))
 	throw domain_error("MakeDate: invalid date: "+to_string(year)+"-"+to_string(month)+"-"+to_string(day));
   return new dateObj((int)year,(int)month,(int)day);
@@ -3175,6 +3186,7 @@ END_NATIVE_METHODS
 static string partiOra(int64_t h,int64_t mi,int64_t se,int64_t ms){
   return to_string(h)+":"+to_string(mi)+":"+to_string(se)+"."+to_string(ms);
 }
+// verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
 static bool oraValidaParti(int64_t h,int64_t mi,int64_t se,int64_t ms){
   return h>=0 && h<=23 && mi>=0 && mi<=59 && se>=0 && se<=59 && ms>=0 && ms<=999;
 }
@@ -3517,6 +3529,7 @@ static string mathTesto(double x){
   throw domain_error(string(nome)+": the value does not fit an int: "+mathTesto(x));
 }
 // il risultato reale r della funzione nome con argomenti a
+// verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
 static obj* mathReale(const char* nome,double r,initializer_list<double> a){
   if (std::isnan(r)) {
     bool argNan=false;

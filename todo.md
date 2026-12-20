@@ -33,11 +33,19 @@ DA FARE: (74)
     l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
 60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
 58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
-63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: argomenti dei built-in,
-    unioni/alias/enum in type of x, for con passo 0 e for each su un non-collezione, nomi nei
+63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: unioni/alias/enum in type of x, for con passo 0 e for each su un non-collezione, nomi nei
     metodi, indici e chiavi, metodi delle classi del modulo)
 
 FATTO:
+
+65. change domini-builtin-verify: gli errori di dominio dei built-in sono obblighi "pre of <f>" e
+    "overflow" alla chiamata; decisi sugli interi, mai proved su valori non modellati (lunghezze,
+    date, float, stringhe calcolate), refuted quando l'errore e' certo. Archiviata (2026-12-20-domini-builtin-verify)
+
+64. change argomenti-builtin-verify: verify conosce le firme dei built-in (tabella testiFirme, come
+    l'interprete le stampa; verify_test.sh la confronta con l'interprete): obblighi "argument p of
+    f" e "arguments of f", risultato del tipo dichiarato, nessun effetto per i built-in puri.
+    Archiviata (2026-12-20-argomenti-builtin-verify)
 
 62. change verifica-dichiarazioni-classi: in verify l'obbligo "class C" per ogni classe del modulo,
     con le regole di ENDCLASS dell'interprete (nomi bloccati, attributi ereditati, ridefinizioni

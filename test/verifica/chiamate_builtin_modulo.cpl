@@ -1,0 +1,6 @@
+-- verify: errori certi nelle chiamate ai built-in, a livello di modulo (change
+-- argomenti-builtin-verify): troppi argomenti, un parametro obbligatorio mancante. La verifica
+-- continua dopo ogni errore.
+? At("a", "b", 1, 2)
+? At("a")
+? builtin.Chr("x")

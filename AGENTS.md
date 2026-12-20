@@ -2498,9 +2498,11 @@ a value is not checked, like the interpreter), `name x` (a `LOAD x` or `STORE x`
 neither the module nor the func/proc declares `x` anywhere: `nomiModulo`, `Unita::nomiDichiarati`,
 `var`s, parameters, `catch`, func/class/type/enum names, `import` symbols and `from` names; at
 runtime `x name not found`, or `cannot be assigned` for a built-in; not in methods, where `x` may
-be a field; a `LOAD` of a name of `theBuiltIn` is fine: the list is `nomiBuiltin` in `verify.cpp`,
-**keep it equal to what `? builtin.Dict` prints** when a built-in is added; `@x` (`LOADREF`) is
-checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `class C`
+be a field; a `LOAD` of a name of `theBuiltIn` is fine: `nomiBuiltin` is now derived from the
+built-in table (see "Built-ins" below), plus `error`; `@x` (`LOADREF`) is
+checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `argument p of f` and `arguments of f` (the arguments of a call to a built-in, see "Built-ins"
+below), `pre of f` and `overflow` also for the domain errors of built-ins (see "Domain errors of
+built-ins"), `class C`
 (each non-generic class of the module: the declaration rules the interpreter checks at `ENDCLASS`,
 see "Class declarations" below; refuted ones print `  error: <message>`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
@@ -2658,6 +2660,59 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   `proved`, hidden without `--all`, summary `verify: <p> proved (<l> assuming laws), ...` only when
   l > 0), `sat` gives the counterexample. Test: `test/verifica/leggi_ipotesi.cpl`. Spec:
   `openspec/specs/contract-verifier` (plus a requirement in `function-laws`); the change is archived as `2026-12-20-leggi-in-verify`.
+- **Built-ins** (change argomenti-builtin-verify): `testiFirme` in `verify.cpp` holds every built-in
+  signature **as the interpreter prints it** without `<`, `>` and ` -- built-in` (`func int
+  builtin.At(str! find, str! source, int! occurrence:=1)`): `builtin`, the methods of `str`,
+  `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime`, `error`, `File`, `MemFile`, the native
+  modules `math`, `file`, `time`. `leggiFirme()` (first thing in `main`) parses them into `firmeBI`/
+  `indiceBI` with three hand-written annotations: `puro` (false for `typecheck`, `time`, `file`,
+  `File`, `MemFile`, like `bi_puro`), `muta` (array `Append`/`Insert`/`Remove`, dict `Remove`/`Clear`:
+  they bump the state version, so applications of pure funcs on the objects no longer hold),
+  `risNil` (`any` results and `file.Open`, the only `RETURN_NIL` of a non-`any` built-in: a comment
+  at `RETURN_NIL` in `interpreter.cpp` says so). The callee carries `Val::bi`: a `LOAD` of a builtin
+  name never declared (`maiDichiarato`, so not in methods), `BUILTIN_MOD` (`Val::nativo="builtin"`)
+  + `LOADX`, `LOADX` on the symbol of an `import` of a native module (`nativiImportati`, from
+  `IMPORTID x IMPORT` in `dividiInUnita`; `simboloNativo` after `LOAD_LOCAL`/`LOAD_MODULE`, unless the
+  func declares the name), `LOADX m` on a value whose `di` is a genre with methods (the receiver is
+  assumed tag 3; `Len` is still the accessor); `math.Pi`/`E`/`Inf` are non-nil floats. `CALL n`
+  without `N`/`S` on it is `chiamataBuiltin`: the obligation `argument <p> of <f>` (a call to `typecheck` makes the path approximate: it may switch the checks off; `f` = `At`,
+  `str.Left`, `math.Sqrt`) per parameter with `accettaBI` (`entra` on the parameter type, `int|float`
+  as `#float`, which takes an int; a `T!` not passed without default is `nil`; a literally true one
+  is not listed), `arguments of <f>` (certain error) with too many arguments, `effetti()` only for
+  impure ones, the result from `risultatoBI` (approximate, non-nil except `risNil`; `array[str]`/
+  `array[any]` with `dich`). Not done: value/domain errors of the bodies, named/spread calls, `from
+  math import Sqrt`, a built-in in a variable. `VERIFY_FIRME=1 ./verify` prints the table and exits;
+  `verify_test.sh` builds from it a program printing each signature and the `Dict`s of `builtin`, of a
+  value of each type and of the native modules, runs it with the interpreter and fails if a
+  signature differs or a `Dict` name is missing (constants and the `File`/`MemFile` types excepted):
+  **a new or changed built-in must go into `testiFirme`** (a comment at `BUILTIN_FUNC` says so).
+  Tests: `test/verifica/chiamate_builtin.cpl` (its two refuted cases run in `controesempi.cpl`),
+  `chiamate_builtin_modulo.cpl` (module-level certain errors, exit 1; the script checks that the
+  interpreter stops with `chiamate_builtin_modulo:4: too many parameters calling At`); `tipi.cpl`'s
+  opaque case became a method on an `any` parameter, `chiamate.ver` lost two `not proved`
+  (`time.Milliseconds()` is a non-nil int). Manual: `docs/verify in cpl2.md` 5.4. Spec:
+  `openspec/specs/contract-verifier`; the change is archived as `2026-12-20-argomenti-builtin-verify`.
+- **Domain errors of built-ins** (change domini-builtin-verify): after the `argument` obligations
+  `chiamataBuiltin` calls `condizioniBI(f, nome, arg, lunRic)`, which repeats by hand the `throw`s of
+  the bodies (a comment `verify ripete questa condizione` at each one in `interpreter.cpp`): `pre of
+  <f>` for `Chr`, `str.Left`/`Right`/`Substr`, `At`/`RAt` (`find` non-empty, `occurrence >= 1`),
+  `Asc`, `MakeDate`/`MakeDateTime`/`MakeClockTime` (`dataValida`: leap years with `mod`; `oraValida`),
+  `Format` of date/datetime/clocktime (`[` closed), `Add*` of `date`/`datetime` (the
+  `spostamentoAmmesso` limits as literals), array `Insert`/`Remove`, dict `Remove`, `math` (`Sqrt`,
+  `Ln`, `Log`, `Log2`, `Arcsin`, `Arccos`, `Clamp`; `Sin`/`Cos`/`Tan`/`Floor`/`Ceil`/`Round`/`Trunc`/
+  `Sign`/`Pow` only for floats), and `overflow` for `math.Abs`/`Sqr`/`Gcd`/`Lcm`/`Pow` (int `Pow`
+  exact only for a literal exponent 0..8). An int condition is `preIntBI` (`ok` = int -> c, a float
+  where allowed gives a fresh bool); a condition on a value `verify` does not model (array length,
+  a date, a computed string, a float, dict keys) has a fresh bool in `ok` and in `cattivo` only what
+  certainly fails (`negato` false), so it is never `proved` and `refuted` only when certain. `Val::
+  testo`/`haTesto` (set by `STR_CONST`, in `ugualiVal`, lost by any operation) decide `find`/`text`/
+  the pattern; `Val::lunRic` on the callee is the length of an array literal receiver
+  (`caricaBuiltin`). A literally true condition is not listed; the obligation is recorded only in
+  `M_UNITA`. Not done: UTF-8 validity, frozen containers, `file`/`File` errors, keys of a dict
+  literal. Test: `test/verifica/domini_builtin.cpl` (13 refuted cases run in `controesempi.cpl`);
+  `chiamate_builtin.ver` gained real `pre of` lines (`At` gives -1, so `s.Left(k)` may fail). Manual:
+  `docs/verify in cpl2.md` 5.4 (table of conditions). Spec: `openspec/specs/contract-verifier`; the
+  change is archived as `2026-12-20-domini-builtin-verify`.
 - **Class declarations** (change verifica-dichiarazioni-classi): the obligation `class C` for every
   non-generic `CLASS` of the module, on the line where the interpreter reports a declaration error
   (first `LINE` before `ENDCLASS`). Decided **without the solver** (`Obbligo::fisso`: 1 proved, 0
@@ -2718,13 +2773,15 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `verify_test.sh`: 41 passed, 0 failed (with `leggi.cpl`, `uguaglianza_istanze.cpl`,
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
-`dichiarazioni/` and the `PCODEEND` check (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+`dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
+check (2026-12-20); 79 with `domini_builtin.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
 `invariant`s, `with` predicates, strings and containers, calls across modules,
-named/spread arguments, removing proved checks from the `.pcd` (planned in
+named/spread arguments (built-ins too, and a built-in taken with `from` or held in a variable), the
+UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`
 resolves it like one without flags, so a rewritten `.pcd` stays verifiable). Two things stand in

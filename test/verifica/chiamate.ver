@@ -4,8 +4,6 @@ chiamate:15: post proved
 chiamate:24: pre of dividi refuted
 chiamate:29: pre of dividi proved
 chiamate:34: assert proved
-chiamate:38: type of ms not proved
-chiamate:39: operand not proved
 chiamate:39: assert not proved
 chiamate:51: operand proved
 chiamate:51: assert not proved
@@ -17,4 +15,4 @@ chiamate:61: overflow not proved
   possible counterexample: n = 1000
 chiamate:67: pre of dividi refuted
   counterexample: n = 0
-verify: 9 proved, 2 refuted, 5 not proved
+verify: 9 proved, 2 refuted, 3 not proved

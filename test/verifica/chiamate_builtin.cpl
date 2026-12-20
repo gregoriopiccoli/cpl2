@@ -1,0 +1,44 @@
+-- verify: le chiamate ai built-in (change argomenti-builtin-verify). Gli argomenti sono obblighi
+-- "argument <param> of <f>" con le regole che l'interprete applica sempre ai built-in, il
+-- risultato ha il tipo dichiarato, un built-in puro non ha effetti.
+import math
+
+var int g := 1
+
+proc cambia()
+  g := 5
+end
+
+-- s puo' essere nil, i e' un int: tutti e due gli argomenti sono sbagliati
+proc nilInStr(int! i, str s)
+  var int k := At(i, s)
+end
+
+-- con s non nil l'argomento e' giusto
+proc controllato(str s)
+  if s <> nil
+    ? At(s, "casa")
+  end
+end
+
+-- il risultato ha il tipo dichiarato: int!, str!, float!, nessun obbligo aperto
+proc risultati(str! s)
+  var int! k := At("a", s)
+  var str! t := s.Left(k)
+  var float! r := math.Sqrt(k)
+  var array[str]! ks := {"a": 1}.Keys()
+end
+
+-- un metodo di un tipo base su un valore di genere noto, con un argomento nil
+proc metodo(str! s, int n)
+  ? s.Left(n)
+end
+
+-- un built-in puro non rende arbitrarie le variabili del modulo
+var int k0 := At("a", "casa")
+assert g = 1
+
+-- una func di math con un int: promosso a float
+proc promosso(int! n)
+  var float! r := math.Sqrt(n)
+end

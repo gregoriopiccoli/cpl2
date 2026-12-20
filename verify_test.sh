@@ -50,6 +50,11 @@ else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/blocchi_modulo.err")" = "blocchi_modulo:5: pre failed" ]; then passati=$((passati+1))
 else fallito "blocchi_modulo (exit $rc: $(cat "$tmp/blocchi_modulo.err"))"; fi
+# il primo errore certo di chiamate_builtin_modulo.cpl (change argomenti-builtin-verify)
+(cd "$tmp" && "$qui/interpreter" -c chiamate_builtin_modulo) > /dev/null 2> "$tmp/cbm.err"
+rc=$?
+if [ $rc -eq 1 ] && [ "$(cat "$tmp/cbm.err")" = "chiamate_builtin_modulo:4: too many parameters calling At" ]; then passati=$((passati+1))
+else fallito "chiamate_builtin_modulo (exit $rc: $(cat "$tmp/cbm.err"))"; fi
 # l'obbligo class (change verifica-dichiarazioni-classi): ogni caso di dichiarazioni/ ha una classe
 # che l'interprete rifiuta; verify deve confutarla con la stessa riga e lo stesso messaggio
 mkdir "$tmp/dich"
@@ -69,5 +74,56 @@ printf 'var int k := 1\nfunc int f(int i) pure\n  result := k\nend\n' > "$tmp/pu
 rc=$?
 if [ $rc -eq 2 ] && [ ! -s "$tmp/puro_err.out" ] && [ "$(cat "$tmp/puro_err.err")" = "verify: puro_err.pcd has errors" ]; then passati=$((passati+1))
 else fallito "puro_err (exit $rc: $(cat "$tmp/puro_err.err"))"; fi
+# la tabella dei built-in di verify (change argomenti-builtin-verify) contro l'interprete: ogni firma
+# deve essere quella stampata dall'interprete, e ogni nome dei Dict deve essere nella tabella
+mkdir "$tmp/firme"
+VERIFY_FIRME=1 "$qui/verify" > "$tmp/firme/tabella.txt"
+awk '
+function espr(c,n) {
+  if (c=="builtin") return n
+  if (c=="str") return "\"\"." n
+  if (c=="array") return "[1]." n
+  if (c=="dict") return "{\"a\":1}." n
+  if (c=="tuple") return "|1,2|." n
+  if (c=="date") return "#2026-01-01#." n
+  if (c=="datetime") return "#2026-01-01 10:00#." n
+  if (c=="clocktime") return "#10:00#." n
+  if (c=="File") return "(file.File())." n
+  if (c=="MemFile") return "(file.MemFile())." n
+  return c "." n
+}
+BEGIN { print "import math"; print "import file"; print "import time" }
+{ if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
+  else print "? " espr($1,$2) }
+END {
+  print "? \"D builtin \", builtin.Dict"; print "? \"D str \", \"\".Dict"; print "? \"D array \", [1].Dict"
+  print "? \"D dict \", {\"a\":1}.Dict"; print "? \"D tuple \", |1,2|.Dict"; print "? \"D date \", #2026-01-01#.Dict"
+  print "? \"D datetime \", #2026-01-01 10:00#.Dict"; print "? \"D clocktime \", #10:00#.Dict"
+  print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
+  print "? \"D math \", math.Dict"; print "? \"D file \", file.Dict"; print "? \"D time \", time.Dict"
+  print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? \"D error \", e.Dict"; print "end"
+}' "$tmp/firme/tabella.txt" > "$tmp/firme/firme.cpl"
+if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > "$tmp/firme/uscita.txt" 2>&1; then
+  # le firme: nell'ordine della tabella
+  cut -d' ' -f3- "$tmp/firme/tabella.txt" > "$tmp/firme/attese.txt"
+  grep -v '^D ' "$tmp/firme/uscita.txt" > "$tmp/firme/stampate.txt"
+  mancanti=$(awk '
+    FNR==NR { t[$1 " " $2]=1; next }
+    $1!="D" { next }
+    { c=$2; l=$3; gsub(/[][]/,"",l); n=split(l,v,",")
+      for (i=1;i<=n;i++) {
+        x=v[i]
+        if (c=="builtin" && x=="error") continue
+        if (c=="math" && (x=="Pi" || x=="E" || x=="Inf")) continue
+        if (c=="file" && (x=="File" || x=="MemFile")) continue
+        if (c=="MemFile" && t["File " x]) continue
+        if (!t[c " " x]) printf "%s.%s ", c, x
+      } }' "$tmp/firme/tabella.txt" "$tmp/firme/uscita.txt")
+  if cmp -s "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" && [ -z "$mancanti" ]; then passati=$((passati+1))
+  else
+    fallito "firme dei built-in (not in verify's table: $mancanti)"
+    diff "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" >&2
+  fi
+else fallito "firme dei built-in (the interpreter failed)"; cat "$tmp/firme/uscita.txt" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

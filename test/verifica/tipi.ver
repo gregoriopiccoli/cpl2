@@ -1,6 +1,7 @@
 tipi:8: type of y refuted
 tipi:12: type of b refuted
 tipi:18: type of n not proved
+  possible counterexample: s = <other value>
 tipi:27: type of result refuted
   counterexample: x = nil
 tipi:28: type of result proved

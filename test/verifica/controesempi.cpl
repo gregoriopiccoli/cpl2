@@ -23,6 +23,8 @@ import risultato_assegnato
 import risultato_non_nil
 import invarianti
 import indici_multipli
+import chiamate_builtin
+import domini_builtin
 
 proc prova(any f, any a ...)
   try
@@ -106,3 +108,20 @@ prova(risultato_non_nil.unRamo, -6882980853002207233)
 prova(invarianti.ingresso)
 -- un'istanziazione scritta con la virgola (MULTISLICE, change indici-multipli)
 prova(indici_multipli.istanzia)
+-- gli argomenti dei built-in (change argomenti-builtin-verify)
+prova(chiamate_builtin.nilInStr, 0, nil)
+prova(chiamate_builtin.metodo, "abc", nil)
+-- gli errori di dominio dei built-in (change domini-builtin-verify); <other value> scelto a mano
+prova(domini_builtin.codice, -2426542718806919168)
+prova(domini_builtin.destra, "abc", -9223372036854775808)
+prova(domini_builtin.occorrenza, "abc", 0)
+prova(domini_builtin.data, -6917529027641081888)
+prova(domini_builtin.ora, 0, 60)
+prova(domini_builtin.radice, -1)
+prova(domini_builtin.limiti, 1, 0)
+prova(domini_builtin.assoluto, -9223372036854775808)
+prova(domini_builtin.inserisci, [1])
+prova(domini_builtin.spostaData, #2026-01-01#)
+prova(domini_builtin.trovaVuoto, "abc")
+prova(domini_builtin.formato, #2026-01-01#)
+prova(domini_builtin.letterale)
