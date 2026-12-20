@@ -309,9 +309,12 @@ Open work, see `todo.md`. Design notes (comments only, not fixtures, never run b
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
 done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
 functions"; `reads`/`modifies`, inference, ghost functions are ideas; its `-?` hole for
-`euclidea` was filled on 2026-12-20 — Newton's square root, the block closed by `-- end`, the hole
-turned into `--?` — and `euclidea` got `pure`, so the laws of `distance` pass with `-l`; today
-`math.Sqrt` would do). Plain `./interpreter` is **not** a smoke test: with no arguments, with
+`euclidea` was filled on 2026-12-20: the hole turned into `--?`, the developed block closed by
+`--? end` (the convention of these "vibe" holes), the body `result := math.Hypot(x.x - y.x, x.y -
+y.y)` (the file imports `math`; a first version used Newton's square root), `euclidea` is `pure`; then
+tests with 5 points (`punto(x, y)`, a pure helper building a `point`; `test euclidea for each [p1 ...
+p5]` plus six exact distances): `./interpreter -c -l purefunctions` gives `test: 7 passed, 0
+failed`). Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
@@ -2069,7 +2072,8 @@ The native module **`file`** (change modulo-file): text files. `file.File` is a 
 with a closed `fileObj`; arguments: `file.File: the constructor takes no parameters`), registered in
 `moduliNativi()["file"]` by a hand-written factory returning the singleton `theFileType` (released
 in `releaseSysObjs`): a native module name may be any object, not only a built-in. `fileObj` holds a
-`FILE*` (`nullptr` = closed), the name and the mode; it prints `<File a.txt r>`/`<File closed>`,
+`FILE*` (`nullptr` = closed), the name and the mode (or, with `memoria`, a `file.MemFile`'s text: see
+"Serialization" below, which also added the methods `Save`/`Retrieve`); it prints `<File a.txt r>`/`<File closed>`,
 its methods are `NATIVE_METHODS(File)` (`BI_SELF_File`), and its **destructor closes the file**, so
 a `File` left open is flushed and closed when the GC collects it and at the end of the program.
 Methods: `Open(name, mode:="r")` (proc: errors `Open: invalid mode: x`, `Open: cannot open <name>:
@@ -2085,6 +2089,45 @@ for writing`. Modes `"r"`, `"w"` (create/truncate), `"a"` (create/append), alway
 64-bit: no practical limit), both through `std::filesystem` with
 `error_code`. Relative paths are relative to the process's current directory. Fixture:
 `test/file_mod.cpl` (`\r\n` and the GC closing were checked by hand: cpl2 strings have no escapes).
+
+**Serialization** (change serializzazione): `f.Save(value)` / `f.Retrieve()`, methods of `File`, write
+and read one value in a text format compatible with the old interpreter `cpl` (design notes and the
+owner's decisions D1-D8: `serialization.cpl`). Format: one line per simple value, no indentation, no
+header: `nil`/`true`/`false`; numbers start with `+`/`-`/digit (a float has `.` or an exponent,
+`+inf`/`-inf`/`+nan`); `"text` with no closing quote (`\n`, `\r`, `\\`); `#2026-12-20`,
+`#2026-12-20 10:30:00.250`, `#10:30:00` (no final `#`); `e m.colore.rosso` (`e m.C.tono.scuro`: `enumType::
+dichiarante`, set by `pcodeEnum` from `context->getName()`); `[`...`]`, `{` key value ... `}` (keys
+sorted), `|>`...`>|`, empty `[]`/`{}`/`||`; `i m.C`, `name=value` lines in alphabetical order (the value's
+first line after `=`), `I`; `O<n>` for an instance/array/dict/tuple already written (numbered from 1
+in encounter order, before the content; per `Save`/`Retrieve`). `serializzatore` (after
+`NATIVE_METHODS(instance)`) builds the whole text, then writes it: a `Save: cannot serialize <v> at
+value[1]["f"]` (functions, classes, types, modules, errors, files, instances of generic classes:
+`classe()->origine`) writes nothing. Attributes (`attributoSerializzabile`): class layout names without a
+dot whose class slot is `nil` (or not a method/template/state/type); read without materializing.
+`lettore`: objects numbered at creation and locked (`lockgc_ptr`) until the end; an instance: module by
+the longest dotted prefix that is cached/native/has a `.pcd` (or a `.cpl` with `--jit`), loaded with
+`theSys.loadModule` like an `import` (a main program's module too: re-runs it, documented); class found
+by `posizioneDi` (`dynamic_cast<contextObj*>`: `contestoPosizionale` is `nullptr` for classes); no
+`Init`, `eseguiInizializzatori`, then each attribute through `inizializzaCostante` (promotion, marking,
+`-c`, ignoring const/state flags) and `congela` on a const slot; unknown attribute: `m.C has no attribute
+w`; invariants after the whole value (`chi` = `Retrieve`). Errors `Retrieve: <file>:<line>: <msg>`
+(`MemFile` instead of the name; `fileObj::riga` counts lines read since `Open`/`SetText`).
+**`file.MemFile`**: `fileObj` with `memoria` (text in a `string`, read position, mode `'b'` = read and
+write; one class, the I/O operations `leggiRiga`/`leggiTutto`/`scrivi`/`fine` choose the form; all
+`File` methods rewritten on them, same messages). `memFileType` is a `baseType` registered in the
+module like `File`; `fileType::contieneValore`/`accettaSottotipo` accept it, so a `MemFile` is a
+`File` for `-c`, `is`, `switch type`, parameters. `fileObj::load` looks in `NATIVE_METHODS(MemFile)`
+(`SetText`, `Text`) then in `File`; `nomiDefiniti` lists both. Prints `<MemFile rw>`, `<MemFile x.txt
+a>`, `<MemFile closed>`. `Dict` of a `File` now lists `Save`/`Retrieve` (`test/file_mod.out`
+updated). No p-code change. Callgrind: `fib(22)` +7k `Ir`, method loop +8.5k (start-up only). Known:
+printing a dict/array that contains itself recurses forever and crashes the interpreter (a stack
+overflow in `dictObj::print`/`arrayObj::print`, older than this change; the reader is fine: in a test
+read a cycle through its elements, never `?` it; `todo.md` 61). Fixtures:
+`test/serializzazione.cpl` (+ `test/serializzazione_mod.cpl`, empty `.out`; `test/serializzazione_mod2.cpl`,
+compile-only, loaded by `Retrieve` without `import`), `test/serializzazione_err.cpl`. Manual: `docs/moduli
+in cpl2.md` 4.2 (`builtin` is now 4.3). Spec:
+`openspec/specs/value-serialization` (plus requirements in `file-module`); the change is archived as
+`2026-12-20-serializzazione`.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`
@@ -2761,7 +2804,7 @@ a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference bloc
 Specs live in `openspec/specs/<capability>/spec.md`, changes in `openspec/changes/<name>` until they
 are archived (`openspec archive <name> --yes`, which merges the deltas into the specs and moves the
 change to `openspec/changes/archive/<date>-<name>`); archive only when the project owner asks. Since
-2026-12-19 every spec passes `openspec validate --specs --strict` (89 of 89 since modulo-math): keep it so. The usual
+2026-12-19 every spec passes `openspec validate --specs --strict` (90 of 90 since serializzazione): keep it so. The usual
 failure is a warning, a requirement whose text (between `### Requirement:` and its first `####
 Scenario:`) is over 500 characters: split it into requirements that each state one behaviour, each
 with at least one scenario, rather than cutting content. Check a change with `openspec validate <name>
@@ -2773,7 +2816,7 @@ had to modify "Argomenti letterali di un generico istanziato", which forbade com
 an expression too): grep the specs for the old rule before writing the delta. Archiving a change
 that **creates** a capability writes a placeholder `## Purpose` (`TBD - created by archiving change
 ...`), which `--strict` rejects: write the purpose in the new `openspec/specs/<cap>/spec.md` right
-after archiving (done for `math-module`). Since 2026-12-20 the suite is 89 specs.
+after archiving (done for `math-module`). Since 2026-12-20 the suite is 90 specs.
 
 ## Git hygiene
 

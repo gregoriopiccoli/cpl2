@@ -1,0 +1,282 @@
+-- serializzazione (change serializzazione): f.Save(v), f.Retrieve(), file.MemFile
+import file
+import serializzazione_mod
+
+-- il testo di un valore salvato in un MemFile
+func str testo(any v)
+  var file.MemFile m := file.MemFile()
+  m.Save(v)
+  result := m.Text()
+end
+
+-- il valore salvato e riletto
+func any giro(any v)
+  var file.MemFile m := file.MemFile()
+  m.Save(v)
+  result := m.Retrieve()
+end
+
+-- il valore riletto da un testo
+func any da(str t)
+  var file.MemFile m := file.MemFile()
+  m.SetText(t)
+  result := m.Retrieve()
+end
+
+var str nl := Chr(10)
+
+-- valori semplici
+? testo(nil), testo(true), testo(false), testo(12), testo(-7)
+? testo(2.5), testo(-0.0), testo(1000000000000.0 * 1000000000000.0 * 1000000000000.0)
+? testo(1.0 / 0.0), testo(-1.0 / 0.0), testo(0.0 / 0.0)
+? testo("a" + nl + "b\c "), testo("cr" + Chr(13))
+? testo(#2026-12-20#), testo(#2026-12-20 10:30:00.250#), testo(#10:30#)
+? giro(12), " ", giro(-7), " ", giro(2.5), " ", giro(-0.0), " ", giro(1.0 / 0.0), " ", giro(0.0 / 0.0)
+? (giro(12) is int), " ", (giro(2.5) is float), " ", (giro(1000000000000.0 * 1000000000000.0) is float)
+? (giro("a" + nl + "b\c ") = "a" + nl + "b\c "), " ", (giro("cr" + Chr(13)) = "cr" + Chr(13))
+? giro(#2026-12-20#), " ", giro(#2026-12-20 10:30:00.250#), " ", giro(#10:30#)
+? (giro(#2026-12-20#) is date), " ", (giro(#2026-12-20 10:30#) is datetime), " ", (giro(#10:30#) is clocktime)
+? da("+12") + 1, " ", da("-nan"), " ", da("+3.5")
+
+-- contenitori
+? testo([1, [], "x"])
+? testo({"b": 2, "a": 1, "c": {}})
+var any t2 := |2, "a"|
+var any t1 := |1, t2|
+? testo(t1)
+? giro([1, [], "x"]), " ", giro({"b": 2, "a": 1}), " ", giro(t1)
+? da("||"), " ", da("||").Len
+
+-- riferimenti: oggetti condivisi e cicli
+var any b := [1]
+var any r := giro([b, b])
+r[0].Append(5)
+? testo([b, b]), r[1]
+var any a := [1]
+a.Append(a)
+? testo(a)
+r := giro(a)
+? (r[1][1][0]), " ", r[1][1][1][1].Len
+var any d := {"n": 12}
+d["me"] := d
+r := giro(d)
+? r["me"]["me"]["me"]["n"]
+
+-- istanze ed enum
+var serializzazione_mod.point p := serializzazione_mod.point()
+p.x := 3
+p.y := 4
+var serializzazione_mod.segmento s := serializzazione_mod.segmento()
+s.a := p
+s.b := p
+s.note := ["primo", "secondo"]
+? testo(s)
+var serializzazione_mod.segmento s2 := giro(s)
+? s2.a.x, " ", s2.b.y, " ", (s2.a = s2.b), " ", s2.note, " ", (s2.note is array[str])
+? testo(serializzazione_mod.colore.verde), (giro(serializzazione_mod.colore.verde) = serializzazione_mod.colore.verde)
+var serializzazione_mod.conTono ct := serializzazione_mod.conTono()
+ct.t := serializzazione_mod.conTono.tono.scuro
+? testo(ct), (giro(ct).t = serializzazione_mod.conTono.tono.scuro)
+
+-- in lettura: niente Init, gli inizializzatori, poi gli attributi salvati (int -> float)
+var serializzazione_mod.conInit ci := da("i serializzazione_mod.conInit" + nl + "x=5" + nl + "I")
+? ci.x, " ", ci.z
+var serializzazione_mod.point pp := da("i serializzazione_mod.point" + nl + "x=1" + nl + "I")
+? pp.x, " ", pp.y
+var serializzazione_mod.costante k := da("i serializzazione_mod.costante" + nl + "k=5" + nl + "I")
+? k.k
+
+-- un modulo non importato: lo carica Retrieve
+var any cosa := da("i serializzazione_mod2.cosa" + nl + "n=3" + nl + "I")
+? cosa.n, " ", cosa
+
+-- piu' valori in un file, con righe scritte da WriteLine
+var file.File f := file.File()
+f.Open("serializzazione_dati.txt", "w")
+f.Save(1)
+f.WriteLine("riga")
+f.Save([2, 3])
+f.Close()
+f.Open("serializzazione_dati.txt")
+? f.Retrieve(), " ", f.Read(), " ", f.Retrieve(), " ", f.Eof()
+f.Close()
+
+-- MemFile: un file in memoria, sottotipo di File
+proc scrivi(file.File g)
+  g.WriteLine("x")
+end
+var file.MemFile m := file.MemFile()
+? m, " ", (m is file.File), " ", (file.File() is file.MemFile), " ", (m is file.MemFile)
+scrivi(m)
+m.Write("y")
+? m.Text().Len, " ", m.Read(), " ", m.Read(), " ", m.Eof()
+m.Close()
+? m, " ", m.Text().Len
+m.Open("nome.txt", "a")
+m.WriteLine("z")
+? m
+m.Close()
+m.Open("nome.txt", "r")
+? m.ReadAll().Len
+m.Close()
+m.Open("nome.txt", "w")
+? m.Text().Len
+m.SetText("uno" + Chr(13) + nl + "due")
+? m, " ", m.Read(), " ", m.Read()
+switch type m
+  case file.File
+    ? "case file.File"
+  else
+    ? "else"
+end
+var any lista := m.Dict
+? lista.Len
+
+-- errori a runtime (prima in serializzazione_err.cpl)
+try
+  testo([1, {"f": testo}])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var serializzazione_mod.conFunzione cf := serializzazione_mod.conFunzione()
+  cf.f := file.File()
+  testo(cf)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var serializzazione_mod.scatola[int] sc := serializzazione_mod.scatola[int]()
+  testo(sc)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var file.MemFile vuoto := file.MemFile()
+  vuoto.Retrieve()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("[" + nl + "1" + nl + "?")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("[" + nl + "1")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("[" + nl + "O2" + nl + "]")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("99999999999999999999")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("#2026-02-30")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da(Chr(34) + "a\x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("{" + nl + "1" + nl + "2" + nl + "}")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("i serializzazione_mod.point" + nl + "x=1.0" + nl + "w=1" + nl + "I")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("i serializzazione_mod.cerchio" + nl + "I")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("i nessuno.point" + nl + "I")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("e serializzazione_mod.colore.blu")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("i serializzazione_mod.point" + nl + "x=" + Chr(34) + "tre" + nl + "I")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  da("i serializzazione_mod.positivo" + nl + "x=-1" + nl + "I")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var serializzazione_mod.costante kk := da("i serializzazione_mod.costante" + nl + "k=5" + nl + "I")
+  kk.k := 6
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var file.File chiuso := file.File()
+  chiuso.Save(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var file.MemFile mc := file.MemFile()
+  mc.Close()
+  mc.Retrieve()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var file.MemFile ma := file.MemFile()
+  ma.Open("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  file.MemFile(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

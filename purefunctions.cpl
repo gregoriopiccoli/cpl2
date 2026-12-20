@@ -12,11 +12,38 @@ law distance.equality(point x, point y) distance(x,y)=0 implies x=y
 law distance.tringular(point x, point y, point z) distance(x,y)+distance(y,z)>=distance(x,z)
 
 func float euclidea(point x,point y) <distance> pure
-  -? "calcola la distanza euclidea tra x e y"
+  --? "calcola la distanza euclidea tra x e y"
+  -- sqrt((x.x-y.x)^2 + (x.y-y.y)^2) con math.Hypot: niente overflow nei quadrati intermedi, e
+  -- Hypot(-a,-b) = Hypot(a,b) esattamente, quindi euclidea(x,y) = euclidea(y,x) (legge symmetry);
+  -- con x = y le differenze sono 0.0 e il risultato e' 0.0 (legge zero)
+  result := math.Hypot(x.x - y.x, x.y - y.y)
+  --? end
 end
 
 proc p(point x, point y, distance d)
 end
+
+-- test di euclidea con 5 punti (./interpreter -l purefunctions): le leggi di distance su ogni
+-- combinazione dei punti, e qualche distanza esatta
+func point punto(float x, float y) pure
+  result := point()
+  result.x := x
+  result.y := y
+end
+
+var point p1 := punto(0, 0)
+var point p2 := punto(3, 4)
+var point p3 := punto(6, 0)
+var point p4 := punto(-4, -3)
+var point p5 := punto(1.5, -2)
+
+test euclidea for each [p1, p2, p3, p4, p5]
+test euclidea(p1, p2) = 5.0
+test euclidea(p2, p3) = 5.0
+test euclidea(p1, p4) = 5.0
+test euclidea(p1, p3) = 6.0
+test euclidea(p1, p5) = 2.5
+test euclidea(p3, p3) = 0.0
 
 
 /* ==========================================================================================

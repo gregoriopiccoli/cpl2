@@ -239,7 +239,7 @@ file:
 | modulo | contenuto |
 |---|---|
 | `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
-| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
+| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
 | `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
 
 ```
@@ -314,7 +314,152 @@ m:15: Sqrt: argument out of domain: -1.0
 - I risultati sono quelli della libreria C del sistema: l'ultima cifra può cambiare fra piattaforme
   (`Cbrt(27.0)` può dare `3.0000000000000004`).
 
-### 4.2 `builtin`
+### 4.2 Salvare e rileggere valori: `Save`, `Retrieve`, `MemFile`
+
+`f.Save(v)` scrive un valore in un file di testo aperto in scrittura, `f.Retrieve()` rilegge il valore
+che comincia alla riga corrente di un file aperto in lettura. Il valore può essere un oggetto con i suoi
+attributi, array, dizionari e tuple annidati: gli oggetti condivisi restano condivisi e i cicli si
+rileggono. `file.MemFile` è un file in memoria: si usa come un `File` (ne è un sottotipo: si passa dove
+serve un `File`) e in più ha `SetText(testo)`, che lo riempie e riporta la lettura all'inizio, e
+`Text()`, che dà tutto il contenuto.
+
+Con il modulo `geo`
+
+```
+class point
+  var float x, y
+end
+
+class segmento
+  var point a, b
+  var array[str] note
+end
+```
+
+il programma
+
+```
+import file
+import geo
+
+var geo.point p := geo.point()
+p.x := 3
+p.y := 4
+var geo.segmento s := geo.segmento()
+s.a := p
+s.b := p                                 -- lo stesso punto due volte
+s.note := ["primo", "a\b"]
+
+var file.MemFile m := file.MemFile()
+m.Save(s)
+? m.Text()
+
+var geo.segmento s2 := m.Retrieve()
+? s2.a.x, " ", (s2.a = s2.b), " ", s2.note
+```
+
+stampa
+
+```
+i geo.segmento
+a=i geo.point
+x=3.0
+y=4.0
+I
+b=O2
+note=[
+"primo
+"a\\b
+]
+I
+
+3.0 true [primo,a\b]
+```
+
+Su disco è lo stesso, e un file può contenere più valori e righe normali:
+
+```
+import file
+
+var file.File f := file.File()
+f.Open("dati.txt", "w")
+f.Save({"nome": "Ada", "anni": 36})
+f.WriteLine("fine")
+f.Save([1, 2.5, #2026-12-20#])
+f.Close()
+
+f.Open("dati.txt")
+var any d := f.Retrieve()
+? d["nome"], " ", f.Read(), " ", f.Retrieve()      -- Ada fine [1,2.5,2026-12-20]
+f.Close()
+```
+
+**Il formato** è compatibile con `cpl`, il vecchio interprete: una riga per valore semplice, senza
+rientri, riconosciuto dal primo carattere.
+
+| valore | righe |
+|---|---|
+| `nil`, `true`, `false` | `nil`, `true`, `false` |
+| numeri | cominciano con `+`, `-` o una cifra: `12`, `-7`; un `float` ha un `.` o un esponente (`2.5`, `-0.0`, `1e+36`); gli speciali sono `+inf`, `-inf`, `+nan` |
+| stringhe | `"` e il testo, **senza** virgoletta di chiusura (gli spazi finali contano); `\n`, `\r`, `\\` per a capo, ritorno carrello, barra |
+| date e ore | `#2026-12-20`, `#2026-12-20 10:30:00.250`, `#10:30:00`, senza `#` finale |
+| enum | `e geo.colore.rosso` (di una classe: `e geo.C.colore.rosso`) |
+| array | `[`, un valore per riga, `]`; vuoto `[]` |
+| dizionari | `{`, per ogni voce la chiave (una stringa) e il valore, in ordine di chiave, `}`; vuoto `{}` |
+| tuple | `|>`, un valore per riga, `>|`; vuota `||` |
+| istanze | `i <modulo>.<classe>`, un attributo per riga in ordine alfabetico, `<nome>=<valore>` (il valore continua sulle righe seguenti), `I` |
+| un oggetto già scritto | `O<n>`: istanze, array, dizionari e tuple sono numerati da 1 nell'ordine in cui il salvataggio li incontra |
+
+**Rileggere un'istanza.** `Retrieve` crea l'istanza **senza** chiamare `Init`, esegue gli inizializzatori
+degli attributi (`var int z := 7`), poi assegna gli attributi salvati con le regole di un'assegnazione:
+un `int` diventa `float` in un attributo `float`, un array finisce marcato in un attributo
+`array[str]`, e con `-c` un valore del tipo sbagliato è un errore. Un attributo che è nel file ma non
+nella classe è un errore; uno che è nella classe ma non nel file tiene il valore dell'inizializzatore
+(una classe può crescere dopo il salvataggio). Gli attributi `const` e quelli dentro un `with` di
+classe si scrivono come in un inizializzatore. Gli invarianti di classe si controllano alla fine,
+quando tutto il valore è stato letto.
+
+**Il modulo della classe.** Se il modulo di una classe (o di un enum) non è caricato, `Retrieve` lo
+carica come un `import`, ed esegue il suo codice. Attenzione alle classi dichiarate nel **programma
+principale**: il loro modulo ha il nome del file del programma (`salva.cpl` → `i salva.point`). Se lo
+stesso programma rilegge, non succede niente; se lo rilegge **un altro programma**, `Retrieve` carica
+`salva.pcd` come modulo e quindi riesegue tutto il programma `salva` (le sue stampe, i file che
+scrive); se il programma viene rinominato, i file non si rileggono più. E una classe con lo stesso
+nome nel programma che legge è un'altra classe. Le classi da salvare conviene metterle in un modulo.
+
+**Compatibilità con `cpl`.** `cpl` numera con `O<n>` solo le istanze, cpl2 anche array, dizionari e
+tuple: un file con contenitori prima di un `O<n>` ha numeri diversi nei due interpreti. Un file senza
+riferimenti, o senza contenitori, è uguale. Le tuple e gli enum `cpl` non li ha.
+
+**Errori.**
+
+| caso | messaggio |
+|---|---|
+| un valore che non si salva (funzioni, classi, tipi, moduli, errori, file, istanze di classi generiche) | `Save: cannot serialize <valore> at value[1]["f"]` (dove si trova nel valore; nel file non si scrive niente) |
+| file chiuso o nel modo sbagliato | `Save: the file is not open for writing`, `Retrieve: the file is not open for reading` |
+| niente da leggere | `Retrieve: end of file` |
+| un errore nel testo | `Retrieve: dati.txt:3: <messaggio>` (per un `MemFile`: `Retrieve: MemFile:3: ...`): `invalid line: ?`, `unexpected end of file`, `reference to an object not read yet: O2`, `integer out of range: ...`, `invalid date: ...`, `geo.point has no attribute w`, `geo.cerchio not found`, un errore di tipo con `-c` |
+
+Il `MemFile` ha tutti i metodi di `File`, in memoria: `MemFile()` nasce aperto in lettura e scrittura
+(stampa `<MemFile rw>`), la scrittura aggiunge in fondo, la lettura parte dall'inizio; `Open(nome,
+modo)` lavora in memoria (`"w"` svuota, `"a"` tiene il testo, `"r"` riporta la lettura all'inizio; il
+nome serve solo alla stampa), `Close()` chiude tenendo il testo.
+
+```
+import file
+
+proc scrivi(file.File f)                 -- accetta anche un MemFile
+  f.WriteLine("ciao")
+end
+
+var file.MemFile m := file.MemFile()
+scrivi(m)
+? m, " ", (m is file.File), " ", m.Read()     -- <MemFile rw> true ciao
+m.SetText("[" + Chr(10) + "1" + Chr(10) + "]")
+? m.Retrieve()                                -- [1]
+```
+
+### 4.3 `builtin`
 
 Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `MakeDate`, `typecheck`, ...) stanno nel modulo
 `builtin`. Non serve importarlo. La parola riservata `builtin` lo raggiunge anche quando un nome del
@@ -456,6 +601,8 @@ nella cartella corrente).
 
 - `from m import x as y`, `from m import *`.
 - Numeri casuali (un modulo `random`, non puro); in `verify` le funzioni di `math` sono chiamate opache.
+- Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
+  attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le chiamate a funzioni di altri moduli sono opache.

@@ -1,4 +1,4 @@
-DA FARE: (71)
+DA FARE: (73)
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
@@ -29,10 +29,18 @@ DA FARE: (71)
 36. come fare ! nel tipo or? (dal commento in testa a interpreter.cpp)
 35. GC parallelo? (dal commento in testa a interpreter.cpp)
 13. fare ridefinizione di variabili (cambio tipo)
+61. la stampa (?) di un array o dizionario che contiene se stesso va in ricorsione infinita e fa cadere
+    l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
+60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
 58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
 
 FATTO:
 
+59. change serializzazione: f.Save(v) e f.Retrieve() su file.File, formato di testo compatibile con
+    cpl (note e decisioni D1-D8 in serialization.cpl), riferimenti O<n> per istanze e contenitori,
+    istanze rilette senza Init con gli inizializzatori, modulo caricato come un import; file.MemFile,
+    file in memoria sottotipo di File, con SetText/Text. Manuale moduli 4.2. Archiviata
+    (2026-12-20-serializzazione)
 57. change modulo-math: il modulo nativo puro math (import math): costanti Pi, E, Inf; Exp, Ln, Log
     (base 10 o base), Log2, Pow, Sqr, Sqrt, Cbrt, Hypot, trigonometria (Sin...Arctan2, Sinh, Cosh,
     Tanh, Radians, Degrees), Abs, Sign, Min, Max, Clamp, Gcd, Lcm, Floor, Ceil, Round, Trunc, IsNan,

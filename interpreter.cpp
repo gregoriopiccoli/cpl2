@@ -911,6 +911,9 @@ public:
 class enumVal;
 class enumType : public obj, public tipo {
   int nome;
+public:
+  string dichiarante;                          // il contesto che lo dichiara, "m" o "m.C" (change serializzazione)
+private:
   vector<enumVal*> valori;                     // in ordine di dichiarazione
   ankerl::unordered_dense::map<int,int> indice; // nome internato -> posizione in valori
 public:
@@ -1970,6 +1973,7 @@ extern lockgc_ptr<fileType> theFileType;
 #define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
 #define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
 #define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
+#define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
@@ -3225,31 +3229,89 @@ END_NATIVE_MODULE
 
 // un file: FILE* nullptr = chiuso. Il distruttore lo chiude (fclose scrive il buffer): un File
 // dimenticato aperto si chiude quando il GC lo raccoglie, e comunque a fine programma
+// un file di testo: su disco (FILE*) o in memoria (file.MemFile, change serializzazione: il testo in
+// una stringa e la posizione di lettura). Una classe sola con le stesse operazioni, cosi' i metodi di
+// File (Read, Write, Save, Retrieve...) valgono per tutti e due
 class fileObj: public obj {
 public:
   FILE* f=nullptr;
   string nome;
-  char modo=0;                                           // 'r', 'w', 'a'
+  char modo=0;                                           // 'r', 'w', 'a'; 'b' = lettura e scrittura (MemFile); 0 = chiuso (MemFile)
+  const bool memoria;                                    // un MemFile
+  string testo;                                          // MemFile: il contenuto
+  size_t pos=0;                                          // MemFile: la posizione di lettura
+  long riga=0;                                           // le righe lette dall'apertura: i messaggi di Retrieve
+  explicit fileObj(bool mem=false):memoria{mem}{if (mem) modo='b';}
   virtual ~fileObj(){chiudi();}
-  void chiudi(){if (f!=nullptr) {fclose(f);f=nullptr;}}
+  bool aperto() const {return memoria?modo!=0:f!=nullptr;}
+  bool leggibile() const {return aperto() && (modo=='r' || modo=='b');}
+  bool scrivibile() const {return aperto() && modo!='r';}
+  void chiudi(){
+	if (memoria) {modo=0;return;}
+	if (f!=nullptr) {fclose(f);f=nullptr;}
+  }
+  // niente piu' da leggere (su disco guarda avanti un carattere)
+  bool fine(){
+	if (memoria) return pos>=testo.size();
+	int c=getc(f);
+	if (c==EOF) return true;
+	ungetc(c,f);
+	return false;
+  }
+  // la riga seguente senza \n e senza un \r che lo precede; l'ultima anche senza \n. false alla fine
+  bool leggiRiga(string& r){
+	r.clear();
+	if (fine()) return false;
+	bool aCapo=false;
+	if (memoria) {
+	  size_t e=testo.find('\n',pos);
+	  if (e==string::npos) {r.assign(testo,pos,string::npos);pos=testo.size();}
+	  else {r.assign(testo,pos,e-pos);pos=e+1;aCapo=true;}
+	} else {
+	  int c;
+	  while ((c=getc(f))!=EOF && c!='\n') r+=(char)c;
+	  aCapo=c=='\n';
+	}
+	if (aCapo && !r.empty() && r.back()=='\r') r.pop_back();
+	riga++;
+	return true;
+  }
+  string leggiTutto(){
+	string r;
+	if (memoria) {r.assign(testo,pos,string::npos);pos=testo.size();}
+	else {
+	  char buf[8192];
+	  size_t n;
+	  while ((n=fread(buf,1,sizeof buf,f))>0) r.append(buf,n);
+	}
+	for (char c:r) if (c=='\n') riga++;
+	return r;
+  }
+  void scrivi(const string& t){
+	if (memoria) testo+=t;
+	else fwrite(t.data(),1,t.size(),f);
+  }
   virtual const obj* tipoDi() const override;
   virtual const char* nomeTipoMetodi() const override {return "File";}
+  virtual void nomiDefiniti(vector<int>& n) const override;   // un MemFile: anche SetText e Text
   virtual string print() const override {
+	if (memoria) {
+	  if (modo==0) return "<MemFile closed>";
+	  if (modo=='b') return "<MemFile rw>";
+	  return "<MemFile "+nome+" "+string(1,modo)+">";
+	}
 	if (f==nullptr) return "<File closed>";
 	return "<File "+nome+" "+string(1,modo)+">";
   }
-  virtual obj* load(int intern) override {
-	static tabellaMetodi& t=metodiNativi()["File"];
-	return caricaNativo(t,"File",this,intern);
-  }
+  virtual obj* load(int intern) override;
   virtual void store(int intern,obj*) override {
 	static tabellaMetodi& t=metodiNativi()["File"];
-	assegnaNativo(t,"File",intern);
+	assegnaNativo(t,memoria?"MemFile":"File",intern);
   }
 };
 
 // il tipo file.File: un tipo foglia come int (baseType), che chiamato senza argomenti crea un file
-// chiuso al posto suo sulla pila
+// chiuso al posto suo sulla pila. Un MemFile appartiene anche a File (ne e' un sottotipo)
 class fileType: public baseType {
 public:
   fileType():baseType("File"){}
@@ -3257,9 +3319,43 @@ public:
 	if (cnt!=0) throw domain_error("file.File: the constructor takes no parameters");
 	i.stack[i.sp]=new fileObj();
   }
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
+};
+// il tipo file.MemFile (change serializzazione): un file in memoria, sottotipo di file.File
+class memFileType: public baseType {
+public:
+  memFileType():baseType("MemFile"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("file.MemFile: the constructor takes no parameters");
+	i.stack[i.sp]=new fileObj(true);
+  }
 };
 lockgc_ptr<fileType> theFileType{new fileType()};
-const obj* fileObj::tipoDi() const {return theFileType.get();}
+lockgc_ptr<memFileType> theMemFileType{new memFileType()};
+const obj* fileObj::tipoDi() const {return memoria?(const obj*)theMemFileType.get():(const obj*)theFileType.get();}
+bool fileType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return v->tipoDi()==this || v->tipoDi()==theMemFileType.get();
+}
+bool fileType::accettaSottotipo(const obj* s) const {return s==this || s==theMemFileType.get();}
+
+// i metodi: un MemFile cerca prima i suoi (SetText, Text), poi quelli di File
+obj* fileObj::load(int intern){
+  static tabellaMetodi& t=metodiNativi()["File"];
+  if (memoria) {
+	static tabellaMetodi& m=metodiNativi()["MemFile"];
+	cppFunc* f=cercaMetodo(m,intern);
+	if (f!=nullptr) return new metodoLegato(this,f);
+	return caricaNativo(t,"MemFile",this,intern);
+  }
+  return caricaNativo(t,"File",this,intern);
+}
+void fileObj::nomiDefiniti(vector<int>& n) const {
+  obj::nomiDefiniti(n);
+  if (!memoria) return;
+  for (auto& [nome,fabbrica]:metodiNativi()["MemFile"].fabbriche) n.push_back(theStringIntern.add(nome));
+}
 
 // il modo di fopen: un modo sbagliato e' un errore di programma, sempre un'eccezione
 static const char* modoFile(const string& modo){
@@ -3270,33 +3366,36 @@ static const char* modoFile(const string& modo){
 }
 
 // il file aperto in lettura (o l'errore del metodo chi)
-static FILE* perLeggere(fileObj* s,const char* chi){
-  if (s->f==nullptr || s->modo!='r') throw domain_error(string(chi)+": the file is not open for reading");
-  return s->f;
+static fileObj* perLeggere(fileObj* s,const char* chi){
+  if (!s->leggibile()) throw domain_error(string(chi)+": the file is not open for reading");
+  return s;
 }
-static FILE* perScrivere(fileObj* s,const char* chi){
-  if (s->f==nullptr || s->modo=='r') throw domain_error(string(chi)+": the file is not open for writing");
-  return s->f;
+static fileObj* perScrivere(fileObj* s,const char* chi){
+  if (!s->scrivibile()) throw domain_error(string(chi)+": the file is not open for writing");
+  return s;
 }
-// niente piu' da leggere: guarda avanti un carattere
-static bool fineFile(FILE* f){
-  int c=getc(f);
-  if (c==EOF) return true;
-  ungetc(c,f);
-  return false;
-}
+
+// Save e Retrieve (change serializzazione): definiti piu' avanti, dopo le istanze
+void salvaValore(fileObj* f,obj* v);
+obj* rileggiValore(fileObj* f);
 
 NATIVE_METHODS(File)
 static const bool bi_puro=false;        // change funzioni-pure: I/O
 
 BUILTIN_PROC(Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
-  if (self->f!=nullptr) throw domain_error("Open: the file is already open");
+  if (self->aperto()) throw domain_error("Open: the file is already open");
   const char* m=modoFile(mode);
-  FILE* f=fopen(name.c_str(),m);
-  if (f==nullptr) throw domain_error("Open: cannot open "+name+": "+strerror(errno));
-  self->f=f;
+  if (self->memoria) {                                   // un MemFile: lo stesso, in memoria
+	if (mode=="w") self->testo.clear();
+	self->pos=0;
+  } else {
+	FILE* f=fopen(name.c_str(),m);
+	if (f==nullptr) throw domain_error("Open: cannot open "+name+": "+strerror(errno));
+	self->f=f;
+  }
   self->nome=name;
   self->modo=mode[0];
+  self->riga=0;
 END_BUILTIN(Open)
 
 BUILTIN_PROC(Close, ())
@@ -3304,39 +3403,56 @@ BUILTIN_PROC(Close, ())
 END_BUILTIN(Close)
 
 BUILTIN_FUNC(bool, Eof, ())
-  RETURN_BOOL(fineFile(perLeggere(self,"Eof")));
+  RETURN_BOOL(perLeggere(self,"Eof")->fine());
 END_BUILTIN(Eof)
 
 // la riga seguente, senza \n e senza un \r che lo precede; l'ultima anche senza \n
 BUILTIN_FUNC(str, Read, ())
-  FILE* f=perLeggere(self,"Read");
-  if (fineFile(f)) throw domain_error("Read: end of file");
   string r;
-  int c;
-  while ((c=getc(f))!=EOF && c!='\n') r+=(char)c;
-  if (c=='\n' && !r.empty() && r.back()=='\r') r.pop_back();
+  if (!perLeggere(self,"Read")->leggiRiga(r)) throw domain_error("Read: end of file");
   RETURN_STR(r);
 END_BUILTIN(Read)
 
 BUILTIN_FUNC(str, ReadAll, ())
-  FILE* f=perLeggere(self,"ReadAll");
-  string r;
-  char buf[8192];
-  size_t n;
-  while ((n=fread(buf,1,sizeof buf,f))>0) r.append(buf,n);
-  RETURN_STR(r);
+  RETURN_STR(perLeggere(self,"ReadAll")->leggiTutto());
 END_BUILTIN(ReadAll)
 
 BUILTIN_PROC(Write, (P_NOTSTR(text)))
-  FILE* f=perScrivere(self,"Write");
-  fwrite(text.data(),1,text.size(),f);
+  perScrivere(self,"Write")->scrivi(text);
 END_BUILTIN(Write)
 
 BUILTIN_PROC(WriteLine, (P_NOTSTR(text)))
-  FILE* f=perScrivere(self,"WriteLine");
-  fwrite(text.data(),1,text.size(),f);
-  putc('\n',f);
+  perScrivere(self,"WriteLine")->scrivi(text+"\n");
 END_BUILTIN(WriteLine)
+
+// un valore serializzato (change serializzazione): scritto tutto insieme alla fine
+BUILTIN_PROC(Save, (P_ANY(value)))
+  salvaValore(perScrivere(self,"Save"),value);
+END_BUILTIN(Save)
+
+BUILTIN_FUNC(any, Retrieve, ())
+  return rileggiValore(perLeggere(self,"Retrieve"));
+END_BUILTIN(Retrieve)
+
+END_NATIVE_METHODS
+
+// i metodi propri di MemFile (change serializzazione); gli altri sono quelli di File
+NATIVE_METHODS(MemFile)
+static const bool bi_puro=false;
+
+// sostituisce il testo, apre in lettura e scrittura e riporta la lettura all'inizio
+BUILTIN_PROC(SetText, (P_NOTSTR(text)))
+  self->testo=text;
+  self->pos=0;
+  self->riga=0;
+  self->modo='b';
+  self->nome.clear();
+END_BUILTIN(SetText)
+
+// tutto il testo, anche a file chiuso
+BUILTIN_FUNC(str, Text, ())
+  RETURN_STR(self->testo);
+END_BUILTIN(Text)
 
 END_NATIVE_METHODS
 
@@ -3370,6 +3486,7 @@ END_BUILTIN(Size)
 
 // il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
 static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
+static const int theMemFileTipoRegistrato=(moduliNativi()["file"].push_back({"MemFile",[]()->obj*{return theMemFileType.get();}}),1);
 
 END_NATIVE_MODULE
 
@@ -5575,6 +5692,330 @@ BUILTIN_FUNC(any, Clone, ())
 END_BUILTIN(Clone)
 END_NATIVE_METHODS
 
+// --- serializzazione (change serializzazione): f.Save(v) e f.Retrieve() ---
+// Il formato di testo, compatibile con cpl: una riga per valore semplice riconosciuto dal primo
+// carattere (nil, true, false, numeri + - 0..9, "stringa senza chiusura, #data senza # finale,
+// e m.enum.valore), [ ] { } |> >| per i contenitori ([] {} || vuoti), i m.C ... I per le istanze
+// (nome=valore in ordine alfabetico), O<n> per un oggetto gia' scritto. Note: serialization.cpl
+
+// un attributo dell'istanza: un nome del layout della classe senza punto il cui slot di classe non e'
+// un metodo, un template, uno stato, un enum o un parametro di tipo (un attributo vale nil nella classe)
+static bool attributoSerializzabile(const classObj* c,int p){
+  if (p>=c->dimensione()) return false;
+  if (theStringIntern.get(c->nomeSlot(p)).find('.')!=string::npos) return false;
+  obj* dc=c->slot(p);
+  if (dc==theUninit) return false;
+  if (dc==(obj*)theNil) return true;
+  return !(dc->procType()!=0 || dc->templateDiMetodo() || dc->statoDiClasse() || dc->comeTipo()!=nullptr);
+}
+
+static string codificaStringa(const string& t){
+  string r="\"";
+  for (char c:t) {
+	if (c=='\\') r+="\\\\";
+	else if (c=='\n') r+="\\n";
+	else if (c=='\r') r+="\\r";
+	else r+=c;
+  }
+  return r;
+}
+
+struct serializzatore {
+  string out;
+  ankerl::unordered_dense::map<const obj*,int> numeri;   // gli oggetti gia' scritti: O<n>
+  int n=0;
+  vector<string> percorso;                               // dove siamo nel valore, per l'errore
+  void riga(const string& t){out+=t;out+='\n';}
+  [[noreturn]] __attribute__((noinline,cold)) void errore(const obj* v){
+	string d="value";
+	for (auto& p:percorso) d+=p;
+	throw domain_error("Save: cannot serialize "+v->print()+" at "+d);
+  }
+  // il valore v; pre va davanti alla sua prima riga (nome= per un attributo)
+  void valore(obj* v,const string& pre){
+	if (v==(obj*)theNil) {riga(pre+"nil");return;}
+	if (v==(obj*)theTrue) {riga(pre+"true");return;}
+	if (v==(obj*)theFalse) {riga(pre+"false");return;}
+	const obj* t=v->tipoDi();
+	if (t==theIntType.get()) {riga(pre+to_string(static_cast<intObj*>(v)->value));return;}
+	if (t==theFloatType.get()) {
+	  double x=static_cast<floatObj*>(v)->value;
+	  if (std::isnan(x)) riga(pre+"+nan");
+	  else if (std::isinf(x)) riga(pre+(x>0?"+inf":"-inf"));
+	  else riga(pre+v->print());
+	  return;
+	}
+	if (t==theStrType.get()) {riga(pre+codificaStringa(static_cast<strObj*>(v)->value));return;}
+	if (t==theDateType.get() || t==theDateTimeType.get() || t==theClockTimeType.get()) {riga(pre+"#"+v->print());return;}
+	const tipo* tt=t!=nullptr?t->comeTipo():nullptr;
+	genereTipo g=tt!=nullptr?tt->genere():genereTipo::BASE;
+	if (g==genereTipo::ENUM) {
+	  const enumType* e=static_cast<const enumType*>(t);
+	  if (e->dichiarante.empty()) errore(v);
+	  riga(pre+"e "+e->dichiarante+"."+v->print());
+	  return;
+	}
+	bool tupla=t==theTuplaValore.get();
+	if (!tupla && g!=genereTipo::ARRAY && g!=genereTipo::DICT && g!=genereTipo::CLASSE) errore(v);
+	auto it=numeri.find(v);
+	if (it!=numeri.end()) {riga(pre+"O"+to_string(it->second));return;}
+	if (g==genereTipo::CLASSE && static_cast<instanceObj*>(v)->classe()->origine!=nullptr) errore(v);   // una classe generica
+	numeri[v]=++n;
+	if (tupla) {
+	  tupleObj* o=static_cast<tupleObj*>(v);
+	  if (o->size()==0) {riga(pre+"||");return;}
+	  riga(pre+"|>");
+	  for (int i=0;i<o->size();i++) {percorso.push_back("["+to_string(i)+"]");valore(o->elem(i),"");percorso.pop_back();}
+	  riga(">|");
+	} else if (g==genereTipo::ARRAY) {
+	  arrayObj* o=static_cast<arrayObj*>(v);
+	  if (o->a.empty()) {riga(pre+"[]");return;}
+	  riga(pre+"[");
+	  for (size_t i=0;i<o->a.size();i++) {percorso.push_back("["+to_string(i)+"]");valore(o->a[i],"");percorso.pop_back();}
+	  riga("]");
+	} else if (g==genereTipo::DICT) {
+	  dictObj* o=static_cast<dictObj*>(v);
+	  if (o->map.empty()) {riga(pre+"{}");return;}
+	  vector<string> chiavi;
+	  o->chiavi(chiavi);
+	  sort(chiavi.begin(),chiavi.end());                   // come Keys(): file stabili
+	  riga(pre+"{");
+	  for (auto& k:chiavi) {
+		riga(codificaStringa(k));
+		percorso.push_back("[\""+k+"\"]");valore(o->map[k],"");percorso.pop_back();
+	  }
+	  riga("}");
+	} else {
+	  instanceObj* o=static_cast<instanceObj*>(v);
+	  classObj* c=o->classe();
+	  vector<pair<string,int>> attr;
+	  for (int p=0;p<c->dimensione();p++)
+		if (attributoSerializzabile(c,p)) attr.push_back({theStringIntern.get(c->nomeSlot(p)),p});
+	  sort(attr.begin(),attr.end());
+	  riga(pre+"i "+c->getName());
+	  for (auto& [nome,p]:attr) {
+		obj* a=(p<o->dimensione() && o->slot(p)!=theUninit)?o->slot(p):c->slot(p);  // senza materializzare
+		percorso.push_back("."+nome);valore(a,nome+"=");percorso.pop_back();
+	  }
+	  riga("I");
+	}
+  }
+};
+
+void salvaValore(fileObj* f,obj* v){
+  serializzatore s;
+  s.valore(v,"");
+  f->scrivi(s.out);                                       // tutto insieme: un errore non lascia mezzo valore
+}
+
+struct lettore {
+  fileObj* f;
+  interp& in;
+  vector<obj*> oggetti;                                   // il numero n e' oggetti[n-1]
+  vector<lockgc_ptr<obj>> bloccati;                       // non raggiungibili finche' non sono nel loro contenitore
+  vector<instanceObj*> istanze;                           // per gli invarianti, alla fine
+  string linea;
+  lettore(fileObj* ff,interp& i):f{ff},in{i}{}
+  [[noreturn]] __attribute__((noinline,cold)) void errore(const string& m,long r=-1){
+	throw domain_error("Retrieve: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(r<0?f->riga:r)+": "+m);
+  }
+  string prossima(){
+	if (!f->leggiRiga(linea)) errore("unexpected end of file",f->riga+1);
+	return linea;
+  }
+  obj* registra(obj* o){oggetti.push_back(o);bloccati.emplace_back(o);return o;}
+  string decodifica(const string& t){
+	string r;
+	for (size_t i=1;i<t.size();i++) {
+	  if (t[i]!='\\') {r+=t[i];continue;}
+	  if (++i>=t.size()) errore("invalid escape at the end of a string");
+	  if (t[i]=='n') r+='\n';
+	  else if (t[i]=='r') r+='\r';
+	  else if (t[i]=='\\') r+='\\';
+	  else errore(string("invalid escape \\")+t[i]+" in a string");
+	}
+	return r;
+  }
+  obj* numero(const string& t){
+	size_t i=(t[0]=='+' || t[0]=='-')?1:0;
+	string corpo=t.substr(i);
+	if (corpo=="inf") return new floatObj(t[0]=='-'?-INFINITY:INFINITY);
+	if (corpo=="nan") return new floatObj(NAN);
+	if (corpo.empty() || corpo[0]<'0' || corpo[0]>'9') errore("invalid number: "+t);
+	if (t.find_first_of(".eE")!=string::npos) {
+	  char* e;
+	  double x=strtod(t.c_str()+(t[0]=='+'?1:0),&e);
+	  if (*e!=0) errore("invalid number: "+t);
+	  return new floatObj(x);
+	}
+	for (char c:corpo) if (c<'0' || c>'9') errore("invalid number: "+t);
+	errno=0;
+	long long x=strtoll(t.c_str()+(t[0]=='+'?1:0),nullptr,10);
+	if (errno==ERANGE) errore("integer out of range: "+t);
+	return nuovoInt((int64_t)x);
+  }
+  // le stampe di date e ore (2026-12-20, 10:30:00.250) nelle forme canoniche dei letterali
+  static bool dataCanonica(const string& d,string& c){
+	if (d.size()!=10 || d[4]!='-' || d[7]!='-') return false;
+	c=d.substr(0,4)+d.substr(5,2)+d.substr(8,2);
+	return true;
+  }
+  static bool oraCanonica(const string& o,string& c){
+	if (o.size()!=8 && o.size()!=12) return false;
+	if (o[2]!=':' || o[5]!=':' || (o.size()==12 && o[8]!='.')) return false;
+	c=o.substr(0,2)+o.substr(3,2)+o.substr(6,2)+(o.size()==12?o.substr(9,3):string("000"));
+	return true;
+  }
+  obj* data(const string& t){
+	string v=t.substr(1),c,c2;
+	bool trattino=v.find('-')!=string::npos,dpunti=v.find(':')!=string::npos;
+	int y,m,d;
+	if (trattino && !dpunti) {
+	  if (!dataCanonica(v,c) || !parseDateConst(c,y,m,d)) errore("invalid date: "+t);
+	  return new dateObj(y,m,d);
+	}
+	if (dpunti && !trattino) {
+	  int ms=-1;
+	  if (oraCanonica(v,c)) ms=parseTimeConst(c);
+	  if (ms<0) errore("invalid time: "+t);
+	  return new clocktimeObj(ms);
+	}
+	size_t sp=v.find(' ');
+	int ms=-1;
+	if (sp!=string::npos && dataCanonica(v.substr(0,sp),c) && oraCanonica(v.substr(sp+1),c2)) ms=parseTimeConst(c2);
+	if (ms<0 || !parseDateConst(c,y,m,d)) errore("invalid date and time: "+t);
+	return new datetimeObj(giorniDaCivile(y,m,d)*86400000LL+ms);
+  }
+  // il modulo del nome a.b.c...: il prefisso piu' lungo (lasciando almeno resto componenti) che e' un
+  // modulo in cache, nativo o con un file; caricato come da un import
+  static bool moduloDisponibile(const string& nome){
+	if (theSys.modules.count(nome) || moduliNativi().count(nome)) return true;
+	std::error_code ec;
+	string pcd=theSys.modulePathFor(nome,theSys.currentDir);
+	if (std::filesystem::exists(pcd,ec)) return true;
+	return jitOpzione && std::filesystem::exists(jitSorgente(pcd),ec);
+  }
+  obj* risolvi(const string& nome,size_t resto,const char* cosa){
+	vector<string> parti;
+	size_t a=0,b;
+	while ((b=nome.find('.',a))!=string::npos) {parti.push_back(nome.substr(a,b-a));a=b+1;}
+	parti.push_back(nome.substr(a));
+	for (auto& p:parti) if (p.empty()) errore(string("invalid ")+cosa+" name: "+nome);
+	if (parti.size()<=resto) errore(string("invalid ")+cosa+" name: "+nome);
+	long r=f->riga;
+	for (size_t k=parti.size()-resto;k>=1;k--) {
+	  string mod=parti[0];
+	  for (size_t i=1;i<k;i++) mod+="."+parti[i];
+	  if (!moduloDisponibile(mod)) continue;
+	  moduleObj* m=theSys.loadModule(mod);
+	  if (m==nullptr) errore("cannot load module "+mod,r);
+	  obj* o=m;
+	  for (size_t i=k;i<parti.size()-(resto==2?1:0);i++) {
+		contextObj* ctx=dynamic_cast<contextObj*>(o);       // un modulo o una classe (contestoPosizionale e' nullptr per le classi)
+		int pos=ctx!=nullptr?ctx->posizioneDi(theStringIntern.add(parti[i])):-1;
+		if (pos<0) {
+		  string fin=parti[0];
+		  for (size_t j=1;j<=i;j++) fin+="."+parti[j];
+		  errore(fin+" not found",r);
+		}
+		o=ctx->slot(pos);
+	  }
+	  return o;
+	}
+	errore("module not found for "+nome,r);
+  }
+  obj* istanza(const string& nome){
+	long r=f->riga;
+	obj* o=risolvi(nome,1,"class");
+	const tipo* tt=o->comeTipo();
+	if (tt==nullptr || tt->genere()!=genereTipo::CLASSE) errore(nome+" is not a class",r);
+	classObj* c=static_cast<classObj*>(o);
+	instanceObj* ist=new instanceObj(c);                   // senza Init
+	registra(ist);
+	istanze.push_back(ist);
+	if (!c->inizializzatori.empty()) eseguiInizializzatori(c,ist,in);
+	for (;;) {
+	  string t=prossima();
+	  if (t=="I") return ist;
+	  long ra=f->riga;
+	  size_t uguale=t.find('=');
+	  if (uguale==string::npos || uguale==0) errore("invalid attribute line: "+t);
+	  int intern=theStringIntern.add(t.substr(0,uguale));
+	  int pos=c->posizioneDi(intern);
+	  if (pos<0 || !attributoSerializzabile(c,pos)) errore(c->getName()+" has no attribute "+t.substr(0,uguale));
+	  obj* v=valore(t.substr(uguale+1));
+	  try {
+		ist->inizializzaCostante(intern,v);               // come l'inizializzatore: ignora const e stati
+	  } catch (domain_error& e) {
+		errore(e.what(),ra);
+	  }
+	  if (c->costanteSlot(pos)) ist->slot(pos)->congela();
+	}
+  }
+  obj* valore(const string& t){
+	if (t.empty()) errore("empty line");
+	if (t=="nil") return theNil;
+	if (t=="true") return theTrue;
+	if (t=="false") return theFalse;
+	char c0=t[0];
+	if (c0=='"') return new strObj(decodifica(t));
+	if (c0=='+' || c0=='-' || (c0>='0' && c0<='9')) return numero(t);
+	if (c0=='#') return data(t);
+	if (t=="[]") return registra(new arrayObj());
+	if (t=="{}") return registra(new dictObj());
+	if (t=="||") return registra(new tupleObj(0));
+	if (t=="[") {
+	  arrayObj* a=new arrayObj();
+	  registra(a);
+	  for (;;) {string e=prossima();if (e=="]") return a;obj* v=valore(e);a->a.push_back(v);}
+	}
+	if (t=="{") {
+	  dictObj* d=new dictObj();
+	  registra(d);
+	  for (;;) {
+		string k=prossima();
+		if (k=="}") return d;
+		if (k[0]!='"') errore("a dictionary key must be a string: "+k);
+		string chiave=decodifica(k);
+		obj* v=valore(prossima());
+		d->map[chiave]=v;
+	  }
+	}
+	if (t=="|>") {
+	  tupleObj* u=new tupleObj(0);
+	  registra(u);
+	  for (;;) {string e=prossima();if (e==">|") return u;obj* v=valore(e);u->a.push_back(v);}
+	}
+	if (c0=='O' && t.size()>1 && t.find_first_not_of("0123456789",1)==string::npos) {
+	  size_t n=strtoull(t.c_str()+1,nullptr,10);
+	  if (n<1 || n>oggetti.size()) errore("reference to an object not read yet: "+t);
+	  return oggetti[n-1];
+	}
+	if (t.compare(0,2,"i ")==0) return istanza(t.substr(2));
+	if (t.compare(0,2,"e ")==0) {
+	  long r=f->riga;
+	  string nome=t.substr(2);
+	  obj* e=risolvi(nome,2,"enum");
+	  const tipo* tt=e->comeTipo();
+	  if (tt==nullptr || tt->genere()!=genereTipo::ENUM) errore(nome.substr(0,nome.rfind('.'))+" is not an enum",r);
+	  try {
+		return e->load(theStringIntern.add(nome.substr(nome.rfind('.')+1)));
+	  } catch (domain_error& x) {errore(x.what(),r);}
+	}
+	errore("invalid line: "+t);
+  }
+};
+
+obj* rileggiValore(fileObj* f){
+  lettore l(f,*interpCorrente);
+  if (!f->leggiRiga(l.linea)) throw domain_error("Retrieve: end of file");
+  obj* v=l.valore(l.linea);
+  lockgc_ptr<obj> tieni{v};
+  for (instanceObj* i:l.istanze)                          // alla fine: con i cicli un'istanza era incompleta
+	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,"Retrieve");
+  return v;
+}
+
 // o.Clone quando la classe non ha Clone (ne' un membro con quel nome): il metodo built-in legato
 obj* instanceObj::cloneDiDefault(int intern){
   static const int iClone=theStringIntern.add("Clone");
@@ -5769,6 +6210,7 @@ void classObj::checkNomiBloccati(){
 void pcodeEnum::exec(interp& interpreter) const {
   enumType* e=new enumType(nomi[0]);
   lockgc_ptr<enumType> tieni{e};                          // raggiungibile finche' non e' nel contesto
+  e->dichiarante=interpreter.context->getName();          // per Save: e m.colore.rosso
   for(size_t i=1;i<nomi.size();i++) e->aggiungiValore(nomi[i]);
   interpreter.context->add(nomi[0],theNil,e);
   interpreter.context->marcaCostanteNome(nomi[0]);
@@ -8768,6 +9210,7 @@ void releaseSysObjs(){
   theDateTimeType=nullptr;
   theClockTimeType=nullptr;
   theFileType=nullptr;
+  theMemFileType=nullptr;
   theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;

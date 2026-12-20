@@ -1,0 +1,42 @@
+-- modulo per test/serializzazione.cpl: le classi e gli enum da salvare e rileggere
+enum colore rosso, verde
+
+class point
+  var float x, y
+end
+
+class segmento
+  var point a, b
+  var array[str] note
+end
+
+-- Retrieve non chiama Init, ma esegue gli inizializzatori
+class conInit
+  var int x
+  var int z := 7
+  proc Init()
+    ? "init"
+  end
+end
+
+class costante
+  const int k := 1
+end
+
+class positivo
+  var int x := 1
+  invariant x >= 0
+end
+
+class conTono
+  enum tono chiaro, scuro
+  var any t
+end
+
+class [T] scatola
+  var T v
+end
+
+class conFunzione
+  var any f
+end

@@ -1,0 +1,6 @@
+-- modulo per test/serializzazione.cpl: non importato, lo carica Retrieve (ed esegue questa riga)
+? "serializzazione_mod2 caricato"
+
+class cosa
+  var int n
+end

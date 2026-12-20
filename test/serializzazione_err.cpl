@@ -1,0 +1,13 @@
+-- serializzazione: il caso non preso (solo compilazione; i casi presi sono in fondo a
+-- test/serializzazione.cpl). Eseguito a mano:
+--   $ ./interpreter test/serializzazione_err
+--   serializzazione_err:12: Save: cannot serialize <func str serializzazione_err.f() -- pcode> at value[0]
+-- con uscita 1
+import file
+
+func str f()
+  result := "f"
+end
+var file.MemFile m := file.MemFile()
+m.Save([f])
+? "non arriva qui"

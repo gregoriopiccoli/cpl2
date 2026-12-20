@@ -1,0 +1,242 @@
+# value-serialization
+
+## Purpose
+
+Definisce il formato di testo con cui un valore di cpl2 (anche un grafo di oggetti con riferimenti
+condivisi e cicli) si scrive in un file e si rilegge, compatibile con il vecchio interprete `cpl`, e
+i metodi `Save` e `Retrieve` che lo usano.
+
+## ADDED Requirements
+
+### Requirement: Save e Retrieve
+
+`f.Save(value)` SHALL scrivere `value` serializzato nella posizione corrente di `f`, aperto in
+scrittura; `f.Retrieve()` SHALL leggere e restituire il valore che comincia alla riga corrente di
+`f`, aperto in lettura, lasciando la lettura alla riga dopo il valore. Un file SHALL poter contenere
+piu' valori uno dopo l'altro, anche mescolati a righe scritte con `WriteLine` e lette con `Read`.
+
+#### Scenario: due valori nello stesso file
+- **WHEN** il programma apre `d.txt` in `"w"`, esegue `f.Save(1)`, `f.WriteLine("riga")` e `f.Save([2, 3])`, chiude, riapre in lettura ed esegue `? f.Retrieve(), " ", f.Read(), " ", f.Retrieve()`
+- **THEN** stampa `1 riga [2,3]`
+
+### Requirement: Errori di stato del file
+
+`Save` su un file chiuso o aperto in lettura SHALL essere l'errore `Save: the file is not open for
+writing`; `Retrieve` su un file chiuso o aperto in scrittura SHALL essere l'errore `Retrieve: the
+file is not open for reading`; `Retrieve` quando non resta niente da leggere SHALL essere l'errore
+`Retrieve: end of file`.
+
+#### Scenario: fine del file
+- **WHEN** il programma apre in lettura un file vuoto ed esegue `f.Retrieve()`
+- **THEN** l'esecuzione fallisce con `Retrieve: end of file`
+
+### Requirement: Formato a righe senza rientri
+
+Ogni valore semplice SHALL occupare una riga intera; un contenitore o un'istanza SHALL occupare piu'
+righe. Nessuna riga SHALL avere spazi iniziali aggiunti dal salvataggio e il file SHALL non avere
+righe di intestazione, per restare leggibile dal vecchio interprete `cpl`.
+
+#### Scenario: nessun rientro
+- **WHEN** il programma salva `[[1]]` e legge il file con `ReadAll()`
+- **THEN** il testo e' `[\n[\n1\n]\n]\n`
+
+### Requirement: nil e bool
+
+`nil`, `true` e `false` SHALL essere scritti come le righe `nil`, `true`, `false`.
+
+#### Scenario: costanti
+- **WHEN** il programma salva `nil`, `true` e `false`
+- **THEN** il file contiene le righe `nil`, `true`, `false`
+
+### Requirement: Numeri
+
+Una riga che comincia con `+`, `-` o una cifra SHALL essere un numero. Un `int` SHALL essere scritto
+con le sole cifre e il `-` se negativo; un `float` SHALL essere scritto nella forma piu' corta che si
+rilegge uguale, sempre con un `.` o un esponente. In lettura il segno `+` SHALL essere accettato; una
+riga con `.`, `e` o `E` SHALL essere un `float`, una con sole cifre un `int`.
+
+#### Scenario: giro di int e float
+- **WHEN** il programma salva e rilegge `-7`, `12`, `2.5`, `-0.0` e `1000000000000.0 * 1000000000000.0 * 1000000000000.0`
+- **THEN** rilegge valori uguali agli originali, gli interi come `int` e gli altri come `float`
+
+#### Scenario: segno in lettura
+- **WHEN** il file contiene la riga `+12` e il programma esegue `? f.Retrieve() + 1`
+- **THEN** stampa `13`
+
+### Requirement: Float speciali
+
+Gli infiniti SHALL essere scritti `+inf` e `-inf`, un `nan` SHALL essere scritto `+nan`; in lettura
+anche `-nan` SHALL essere un `nan`. Il segno e' obbligatorio, perche' senza la riga comincerebbe come
+un'istanza o come `nil`.
+
+#### Scenario: infinito
+- **WHEN** il programma salva `1.0 / 0.0` e rilegge il valore
+- **THEN** il file contiene la riga `+inf` e il valore riletto stampa `inf`
+
+### Requirement: Stringhe
+
+Una stringa SHALL essere scritta come `"` seguita dal testo, senza virgoletta di chiusura: la fine
+della riga chiude la stringa. Nel testo `\` SHALL essere scritto `\\`, un a capo `\n` e un ritorno
+carrello `\r`. In lettura una `\` seguita da un altro carattere SHALL essere un errore di formato.
+
+#### Scenario: testo con a capo e barre
+- **WHEN** il programma salva `"a" + Chr(10) + "b\c "` e rilegge il valore
+- **THEN** il file contiene la riga `"a\nb\\c ` (con lo spazio finale) e il valore riletto e' uguale all'originale
+
+### Requirement: Date e ore
+
+Una `date`, un `datetime` e un `clocktime` SHALL essere scritti come `#` seguito dalla loro stampa,
+senza `#` finale: `#2026-12-20`, `#2026-12-20 10:30:00.250`, `#10:30:00`. In lettura il tipo SHALL
+essere riconosciuto dal contenuto: data con `-` e senza `:`, ora con `:` e senza `-`, istante con
+entrambi.
+
+#### Scenario: i tre tipi
+- **WHEN** il programma salva `#2026-12-20#`, `#2026-12-20 10:30:00.250#` e `#10:30#` e li rilegge
+- **THEN** il file contiene `#2026-12-20`, `#2026-12-20 10:30:00.250`, `#10:30:00` e i valori riletti sono uguali e dello stesso tipo
+
+### Requirement: Valori di enum
+
+Un valore di enum SHALL essere scritto come `e ` seguito dal modulo, dal nome dell'enum e dal valore
+separati da punti (`e m.colore.rosso`); di un enum dichiarato in una classe con anche la classe (`e
+m.C.colore.rosso`). In lettura SHALL dare lo stesso valore, caricando il modulo come per le istanze.
+
+#### Scenario: identita' del valore
+- **WHEN** il modulo `m` dichiara `enum colore rosso, verde`, il programma salva `colore.verde` e lo rilegge
+- **THEN** il file contiene `e m.colore.verde` e `(letto = colore.verde)` vale `true`
+
+### Requirement: Array
+
+Un array SHALL essere scritto come una riga `[`, un valore per elemento in ordine, e una riga `]`;
+un array vuoto SHALL essere la riga `[]`. In lettura l'array SHALL essere aperto (senza tipo):
+assegnato a uno slot tipizzato viene marcato come un letterale.
+
+#### Scenario: array annidato e vuoto
+- **WHEN** il programma salva `[1, [], "x"]` e lo rilegge
+- **THEN** il file contiene le righe `[`, `1`, `[]`, `"x`, `]` e il valore riletto stampa `[1,[],x]`
+
+### Requirement: Dizionari
+
+Un dizionario SHALL essere scritto come una riga `{`, per ogni voce una riga con la chiave (una
+stringa) e il valore, e una riga `}`; le voci SHALL essere in ordine crescente di chiave, come
+`Keys()`. Un dizionario vuoto SHALL essere la riga `{}`.
+
+#### Scenario: chiavi in ordine
+- **WHEN** il programma salva `{"b":2, "a":1}`
+- **THEN** il file contiene le righe `{`, `"a`, `1`, `"b`, `2`, `}`
+
+### Requirement: Tuple
+
+Una tupla SHALL essere scritta come una riga `|>`, un valore per posizione e una riga `>|`; una
+tupla vuota SHALL essere la riga `||`. Le tuple SHALL potersi annidare.
+
+#### Scenario: tupla annidata
+- **WHEN** il programma salva una tupla con le posizioni `1` e la tupla `|2, "a"|` e la rilegge
+- **THEN** il file contiene le righe `|>`, `1`, `|>`, `2`, `"a`, `>|`, `>|` e il valore riletto e' una tupla uguale
+
+### Requirement: Istanze
+
+Un'istanza SHALL essere scritta come una riga `i <modulo>.<classe>`, poi una riga per attributo in
+ordine alfabetico, `<nome>=` seguito dalla prima riga del valore (le altre righe del valore seguono),
+e una riga `I`. Gli attributi SHALL essere i `var` e i `const` della classe e delle basi, anche
+`local` e anche quelli `nil` (`x=nil`); non i metodi, gli enum, gli stati, i parametri di tipo.
+
+#### Scenario: istanza con un attributo istanza
+- **WHEN** il modulo `m` dichiara `point` con `var float x, y` e `segmento` con `var point a`, e il programma salva un segmento con `a` = il punto (3, 4)
+- **THEN** il file contiene le righe `i m.segmento`, `a=i m.point`, `x=3.0`, `y=4.0`, `I`, `I`
+
+### Requirement: Riferimenti
+
+Istanze, array, dizionari e tuple, vuoti compresi, SHALL ricevere un numero da 1 nell'ordine in cui il
+salvataggio li incontra, prima del loro contenuto; un oggetto incontrato di nuovo SHALL essere
+scritto `O<numero>`. In lettura ogni oggetto SHALL ricevere il numero quando viene creato, prima del
+contenuto, e `O<n>` SHALL dare quell'oggetto. La numerazione riparte da 1 a ogni `Save`/`Retrieve`.
+
+#### Scenario: oggetto condiviso
+- **WHEN** il programma salva un array che contiene due volte lo stesso array `b` e lo rilegge in `r`
+- **THEN** il file contiene la riga `O2` e dopo `r[0].Append(5)` anche `r[1]` contiene `5`
+
+#### Scenario: ciclo
+- **WHEN** il programma salva un array `a` con `a.Append(a)` e lo rilegge in `r`
+- **THEN** il file contiene le righe `[`, `O1`, `]` e `r[0]` e' `r` stesso
+
+### Requirement: Valori che non si salvano
+
+Funzioni, procedure, metodi, classi, tipi, moduli, errori, file e istanze di classi generiche SHALL
+non essere salvabili: `Save` SHALL fallire con `Save: cannot serialize <valore> at <percorso>`, dove
+il percorso parte da `value` e aggiunge `.<attributo>`, `[<indice>]` o `["<chiave>"]`. Nessuna riga
+di quel valore SHALL essere scritta nel file.
+
+#### Scenario: una funzione in un attributo
+- **WHEN** il programma salva un array il cui elemento 1 e' un dizionario con la chiave `"f"` legata a una func
+- **THEN** l'esecuzione fallisce con un errore che comincia con `Save: cannot serialize ` e finisce con ` at value[1]["f"]`
+
+### Requirement: Ricostruzione di un'istanza
+
+In lettura un'istanza SHALL essere creata senza chiamare `Init`; SHALL eseguire gli inizializzatori
+degli attributi della classe, come una costruzione; poi ogni attributo salvato SHALL essere assegnato
+con le regole di un'assegnazione (promozione da `int` a `float`, marcatura dei contenitori, check di
+tipo con `--typecheck`), sostituendo il valore dell'inizializzatore.
+
+#### Scenario: attributo aggiunto dopo il salvataggio
+- **WHEN** il file contiene un `m.point` con solo `x=1.0` e la classe ora dichiara anche `var int z := 7`
+- **THEN** l'istanza riletta ha `x` uguale a `1.0` e `z` uguale a `7`
+
+#### Scenario: Init non chiamato
+- **WHEN** la classe ha un `Init` che stampa `init` e il programma rilegge una sua istanza
+- **THEN** non viene stampato `init`
+
+### Requirement: Attributi const e guardati
+
+In lettura un attributo `const` SHALL ricevere il valore salvato come dal suo inizializzatore (e il
+valore e' congelato come in ogni costante), e un attributo dentro un `with` di classe SHALL essere
+assegnato senza il controllo dello stato.
+
+#### Scenario: attributo costante
+- **WHEN** la classe dichiara `const int k := 1` e il file contiene un'istanza con `k=5`
+- **THEN** l'istanza riletta ha `k` uguale a `5` e `o.k := 6` fallisce con `k: a constant cannot be assigned`
+
+### Requirement: Attributo sconosciuto
+
+Un attributo nel file che la classe non ha SHALL essere l'errore `Retrieve: <file>:<riga>:
+<modulo>.<classe> has no attribute <nome>`.
+
+#### Scenario: attributo tolto dalla classe
+- **WHEN** il file contiene un `m.point` con la riga `w=1` e la classe non ha `w`
+- **THEN** `Retrieve` fallisce con `Retrieve: <file>:<riga>: m.point has no attribute w`, con il nome del file e la riga di `w=1`
+
+### Requirement: Invarianti dopo la lettura
+
+Gli invarianti di classe delle istanze lette SHALL essere controllati dopo che l'intero valore e'
+stato letto, perche' con i cicli un attributo puo' riferirsi a un oggetto non ancora completo; un
+invariante falso SHALL essere l'errore di invariante usuale, con `Retrieve` come chiamante.
+
+#### Scenario: invariante falso nel file
+- **WHEN** la classe ha `invariant x >= 0` e il file contiene un'istanza con `x=-1`
+- **THEN** `Retrieve` fallisce con `Retrieve: the invariant of line <n> of m.C is false`
+
+### Requirement: Caricamento del modulo della classe
+
+In lettura il modulo di una classe o di un enum SHALL essere trovato come da un `import`: dalla
+cache, fra i moduli nativi o dal file relativo alla cartella del programma, eseguendone il codice se
+non era caricato, anche quando e' un programma principale. Un
+modulo che non si carica o una classe che non c'e' SHALL essere un errore `Retrieve:
+<file>:<riga>: ...`.
+
+#### Scenario: modulo non importato dal programma
+- **WHEN** `scrivi` salva un'istanza di `m.point` e `leggi`, che non importa `m`, la rilegge
+- **THEN** `Retrieve` carica `m` e restituisce un'istanza di `m.point`
+
+#### Scenario: classe mancante
+- **WHEN** il file contiene `i m.cerchio` e il modulo `m` non dichiara `cerchio`
+- **THEN** `Retrieve` fallisce con un errore che finisce con `m.cerchio not found`
+
+### Requirement: Errori di formato
+
+Una riga che non e' l'inizio di un valore, un `O<n>` con un numero non ancora letto, un numero fuori
+da `int`, una data non valida o un contenitore non chiuso alla fine del file SHALL essere un errore
+`Retrieve: <file>:<riga>: <messaggio>`, con la riga del file (contata da 1) dove sta il problema; per
+un `MemFile` al posto del nome c'e' `MemFile`.
+
+#### Scenario: riga non valida
+- **WHEN** la terza riga del file `d.txt` e' `?` dentro un array aperto alla prima riga
+- **THEN** `Retrieve` fallisce con un errore che comincia con `Retrieve: d.txt:3: `
