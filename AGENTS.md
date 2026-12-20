@@ -2694,6 +2694,24 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `Clone()`, frozen containers. Test: `test/verifica/indici_chiavi.cpl` (8 refuted cases in
   `controesempi.cpl`); `domini_builtin.ver` (`togli`: `a.Remove(i)` on an input array is now refuted
   with an empty array, run in `controesempi.cpl`).
+- **Module constants in functions** (change costanti-modulo-verify): `P_CONST` in the module unit
+  copies the value of the constant into `costModulo` when it is **portable** (`valorePortabile`, next
+  to `argomentiPortabili`: not approximate, and `nil`, an int or bool literal, or an exact tag-3 value
+  of genre `#str` (with `testo`), `#float`, `#date`, `#datetime`, `#clocktime`) and the declared type
+  is not `T_UNK` (a `with` predicate runs code); otherwise, or with two different values, the name goes
+  to `costNonPortabili`. Both are emptied with the other module tables in `riassunti()`. In a function
+  `leggiModulo` (`leggiCostanteModulo`) makes the slot `m:<n>` a `cost` `Var` holding that value
+  (exact, a fresh `id` for tag 3), not an input of the counterexample; `effetti()`/`havoc()` no longer
+  erase a `cost` `m:` slot. `P_LOAD` of such a name the unit does not declare uses it too (a func
+  declared before the constant; in a method only when the class has the name in its `CLASSUSE`,
+  `classeBloccaNome`: no member of the hierarchy can hide it; generic classes: unchanged). Sound
+  because a read succeeds only once the slot is declared (before: `name not found`) and nothing runs
+  between `VAR_STORE` and `CONST`. Not done: containers, instances, computed values, constants of
+  other modules. `c4.cpl`'s `result := i + zzz` with `const int zzz := 100` is now `overflow refuted`
+  with `i = 9223372036854775708` (it was `operand not proved` with `zzz = nil`). Test:
+  `test/verifica/costanti_modulo.cpl` (three refuted cases in `controesempi.cpl`). Manual: `docs/verify
+  in cpl2.md` 5.1. Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-21-costanti-modulo-verify`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2855,7 +2873,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl` (2026-12-21). The script hides `proved assuming laws` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

@@ -1,0 +1,85 @@
+-- verify: le costanti del modulo lette nelle funzioni (change costanti-modulo-verify)
+
+-- letta per nome da una func dichiarata prima della costante: quando la lettura riesce la
+-- costante e' gia' dichiarata e vale 100
+func int! perNome(int! i)
+  result := i + zzz
+end
+
+const int zzz := 100
+const bool vero := true
+const any niente := nil
+const str vuota := "", piena := "a"
+var str parola := "pippo" const
+const float mezzo := 0.5
+const date inizio := #2026-01-01#
+
+-- non portabili: un valore calcolato, un tipo with (il predicato esegue codice)
+func int tre()
+  result := 3
+end
+const int calcolata := tre()
+type int with this > 0 positivo
+const positivo cinque := 5
+
+-- una variabile: puo' cambiare, resta un valore qualunque del tipo
+var int variabile := 7
+
+proc qualcosa()
+  ? 1
+end
+
+-- il caso di c4.cpl: l'operando e' dimostrato, il trabocco confutato (senza zzz nel controesempio)
+func int! somma(int! i)
+  result := i + zzz
+end
+
+proc letterali()
+  assert zzz = 100
+  assert vero
+  assert niente = nil
+  assert mezzo <> nil
+  assert inizio <> nil
+  assert parola <> nil
+end
+
+-- il testo delle stringhe arriva ai built-in
+proc testi(str! s)
+  ? At(piena, s)
+  ? At(parola, s)
+end
+
+proc findVuoto(str! s)
+  ? At(vuota, s)
+end
+
+-- dopo una chiamata e dopo un ciclo la costante e' la stessa
+proc dopoChiamata(int! n)
+  qualcosa()
+  assert zzz = 100
+  for int j := 1 to n
+    qualcosa()
+  end
+  assert zzz = 100 and vero
+end
+
+-- come oggi
+proc nonPortabili()
+  assert calcolata + 1 > 0
+  assert cinque > 0
+  assert variabile = 7
+end
+
+-- in un metodo: la classe blocca il nome (CLASSUSE), nessun membro della gerarchia lo nasconde
+class C
+  proc m()
+    assert zzz = 100
+  end
+end
+
+-- in una classe generica i metodi non hanno la tabella dei membri: come oggi
+class [T] G
+  proc m()
+    assert zzz = 100
+  end
+end

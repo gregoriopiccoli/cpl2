@@ -705,6 +705,14 @@ static map<string,string> clsModulo;  // variabili del modulo dichiarate con una
 struct IstModulo { string templ; PElementi args; bool nonNil=false; };
 static map<string,IstModulo> istModulo;
 static map<string,PTipo> tsModulo;    // variabili del modulo dichiarate con un container -> il tipo completo
+// change costanti-modulo-verify: le costanti del modulo il cui valore alla dichiarazione vale in
+// ogni unita' (nil, un intero o un booleano letterale, una stringa con il suo testo, un valore non
+// nil di genere base): una func le legge con quel valore. costNonPortabili: dichiarate (CONST) con
+// un valore che non lo e', o con due valori diversi
+static map<string,Val> costModulo;
+static set<string> costNonPortabili;
+// la classe non generica cls blocca il nome n (CLASSUSE): nessun membro della gerarchia lo nasconde
+static bool classeBloccaNome(const string& cls,const string& n);
 
 struct Interrotto { string motivo; };
 
@@ -1411,7 +1419,7 @@ struct Esec {
     st.stato=++C().versioni;
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
-      if (funzione && it->first.compare(0,2,"m:")==0) { it=st.vars.erase(it); continue; }
+      if (funzione && it->first.compare(0,2,"m:")==0 && !x.cost) { it=st.vars.erase(it); continue; }
       if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabili.count(it->first))) x.v=nuovoVar(x,x.tv);
       ++it;
     }
@@ -1484,7 +1492,7 @@ struct Esec {
       auto it=st.vars.find(n);
       if (it==st.vars.end()) continue;
       if (it->second.t==T_UNK) mod=true;
-      if (funzione && n.compare(0,2,"m:")==0) { st.vars.erase(it); continue; }
+      if (funzione && n.compare(0,2,"m:")==0 && !it->second.cost) { st.vars.erase(it); continue; }
       if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
     }
     if (mod) effetti();
@@ -1595,6 +1603,8 @@ struct Esec {
       }
       auto it=st.vars.find("m:"+n);
       if (it!=st.vars.end()) return it->second.v;
+      Val vc;
+      if (leggiCostanteModulo(n,vc)) return vc;
       auto t=tipiModulo.find(n);
       auto tv=valoriModulo.find(n);
       Var x;
@@ -1639,6 +1649,45 @@ struct Esec {
       else { Val u=vOpaco(); u.approx=true; r->push_back(u); }
     }
     return r;
+  }
+
+  // change costanti-modulo-verify: il valore v di una costante, ripulito di cio' che vale solo
+  // nell'unita' del modulo (l'identita', gli elementi...), se vale in ogni unita': nil, un intero o
+  // un booleano letterale, o un valore non nil esatto di genere base (una stringa con il testo)
+  static bool valorePortabile(const Val& v,Val& r){
+    if (v.approx || v.tipo) return false;
+    r=Val();
+    if (v.tag=="0") return true;
+    if (v.tag=="1" && interoLetterale(v.i)) { r.tag="1"; r.i=v.i; return true; }
+    if (v.tag=="2" && (v.b=="true" || v.b=="false")) { r.tag="2"; r.b=v.b; return true; }
+    static const set<string> generi={"#str","#float","#date","#datetime","#clocktime"};
+    if (v.tag=="3" && v.esatta && generi.count(v.di) && v.classe.empty() && v.func.empty() && v.bi<0) {
+      r.tag="3"; r.opaco=true; r.di=v.di; r.esatta=true; r.haTesto=v.haTesto; r.testo=v.testo;
+      return true;
+    }
+    return false;
+  }
+
+  // la lettura in una funzione della costante n del modulo con valore noto (costModulo): lo slot
+  // m:<n> e' costante (gli effetti non lo toccano), il valore esatto, con un'identita' nuova
+  // dell'unita', e non e' un ingresso del controesempio
+  bool leggiCostanteModulo(const string& n,Val& out){
+    auto c=costModulo.find(n);
+    if (c==costModulo.end()) return false;
+    Var x;
+    auto t=tipiModulo.find(n);
+    x.t=t==tipiModulo.end()?T_UNK:t->second;
+    x.tv=x.t;
+    auto cl=clsModulo.find(n);
+    if (cl!=clsModulo.end()) x.cls=cl->second;
+    auto ts=tsModulo.find(n);
+    if (ts!=tsModulo.end()) x.ts=ts->second;
+    x.cost=true;
+    x.v=c->second;
+    if (x.v.tag=="3") x.v.id=nuovaIdentita();
+    st.vars["m:"+n]=x;
+    out=x.v;
+    return true;
   }
 
   // lo slot m:<n> di una funzione: dichiarato con un'istanziazione nel modulo
@@ -2884,7 +2933,18 @@ struct Esec {
       case P_PRINT: for (long long j=0;j<x.n;j++) pop(); return;
       case P_CONST: {
         auto it=st.vars.find(nome);
-        if (it!=st.vars.end()) it->second.cost=true;
+        if (it!=st.vars.end()) {
+          it->second.cost=true;
+          // change costanti-modulo-verify: il valore di una costante del modulo per le funzioni (non
+          // di un tipo with: il suo predicato esegue codice)
+          if (!funzione && !costNonPortabili.count(nome)) {
+            Val r;
+            auto c=costModulo.find(nome);
+            if (it->second.t!=T_UNK && valorePortabile(it->second.v,r) && (c==costModulo.end() || ugualiVal(c->second,r)))
+              costModulo[nome]=r;
+            else { costModulo.erase(nome); costNonPortabili.insert(nome); }
+          }
+        }
         return;
       }
       case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL:
@@ -2898,6 +2958,10 @@ struct Esec {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) push(it->second.v);
         else if (u && !u->metodo && !u->nomiDichiarati.count(nome) && tipoDiModulo(nome)) return;
+        // change costanti-modulo-verify: una costante del modulo letta per nome (una func dichiarata
+        // prima di lei; in un metodo solo se la classe blocca il nome)
+        else if (funzione && u && !u->nomiDichiarati.count(nome) && costModulo.count(nome) &&
+                 (!u->metodo || classeBloccaNome(u->classe,nome))) push(leggiModulo(nome));
         else {
           // un nome che ne' il modulo ne' la func dichiarano e che non e' un built-in: a runtime
           // "name not found"
@@ -4002,6 +4066,14 @@ struct ClasseLetta {
 };
 
 static map<string,ClasseLetta> classiLette;
+
+static bool classeBloccaNome(const string& cls,const string& n){
+  if (cls.empty()) return false;
+  auto c=classiLette.find(cls);
+  if (c==classiLette.end()) return false;
+  for (const string& x:c->second.usati) if (x==n) return true;
+  return false;
+}
 static map<string,TabClasse> tabClassi;
 
 static string nomeTipoSemplice(const string& chiave){
@@ -4419,6 +4491,7 @@ static void riassunti(){
   }
   obblighi.resize(n0);
   tipiModulo.clear(); valoriModulo.clear(); clsModulo.clear(); tsModulo.clear(); istModulo.clear();
+  costModulo.clear(); costNonPortabili.clear();
 }
 
 int main(int argc,char** argv){

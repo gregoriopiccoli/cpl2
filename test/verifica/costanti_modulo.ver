@@ -1,0 +1,39 @@
+costanti_modulo:6: overflow refuted
+  counterexample: i = 9223372036854775708
+costanti_modulo:34: overflow refuted
+  counterexample: i = 9223372036854775708
+costanti_modulo:38: assert proved
+costanti_modulo:39: assert proved
+costanti_modulo:40: assert proved
+costanti_modulo:41: assert proved
+costanti_modulo:42: assert proved
+costanti_modulo:43: assert proved
+costanti_modulo:53: pre of At refuted
+  counterexample: s = <other value>
+costanti_modulo:59: assert proved
+costanti_modulo:60: for j proved
+costanti_modulo:62: for j proved
+costanti_modulo:62: operand proved
+costanti_modulo:62: overflow not proved
+  possible counterexample: n = 9223372036854775807
+costanti_modulo:62: type of j proved
+costanti_modulo:63: assert proved
+costanti_modulo:68: operand not proved
+  possible counterexample: calcolata = nil
+costanti_modulo:68: overflow not proved
+  possible counterexample: calcolata = 9223372036854775807
+costanti_modulo:68: operand proved
+costanti_modulo:68: assert not proved
+  possible counterexample: calcolata = -1
+costanti_modulo:69: operand not proved
+  possible counterexample: calcolata = 0, cinque = nil
+costanti_modulo:69: assert not proved
+  possible counterexample: calcolata = 0, cinque = 0
+costanti_modulo:70: operand proved
+costanti_modulo:70: assert not proved
+  possible counterexample: calcolata = 0, cinque = 1, variabile = nil
+costanti_modulo:76: assert proved
+costanti_modulo:78: class C proved
+costanti_modulo:83: operand not proved
+costanti_modulo:83: assert not proved
+verify: 16 proved, 3 refuted, 9 not proved

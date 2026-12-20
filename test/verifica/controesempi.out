@@ -116,3 +116,6 @@ indici_chiavi:43: tuple: index 2 out of range
 indici_chiavi:47: slice not implemented
 1
 indici_chiavi:78: c: key not found in dict
+costanti_modulo:6: integer overflow
+costanti_modulo:34: integer overflow
+costanti_modulo:53: At: find cannot be empty

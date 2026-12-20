@@ -386,6 +386,48 @@ In ogni unità i **parametri** sono gli ingressi, con qualunque valore del loro 
 della funzione sono **ipotesi**; le variabili del modulo lette da una funzione hanno qualunque valore
 del loro tipo. Il controesempio dà i valori di questi ingressi.
 
+Fanno eccezione le **costanti del modulo** il cui valore è un letterale: `nil`, un intero, un
+booleano, una stringa (con il suo testo), oppure un `float`, una `date`, un `datetime` o un
+`clocktime` (di questi `verify` sa solo che non sono `nil`). Una funzione le legge con quel valore,
+anche dopo una chiamata, e non compaiono nel controesempio. Una costante con un valore calcolato
+(`const int k := f()`) o di un tipo `with` è un valore qualunque del suo tipo, come una variabile. In
+un metodo la costante vale il suo valore quando la classe usa il nome nudo (lo blocca: nessun membro
+della gerarchia può nasconderlo); nei metodi delle classi generiche no.
+
+```
+const int limite := 100
+const str separatore := ""
+var int soglia := 100
+
+func int! oltre(int! i)
+  result := i + limite
+end
+
+func int! oltreSoglia(int! i)
+  result := i + soglia
+end
+
+proc dividi(str! s)
+  ? At(separatore, s)
+end
+```
+
+```
+$ ./verify m
+m:6: overflow refuted
+  counterexample: i = 9223372036854775708
+m:10: operand not proved
+  possible counterexample: i = 0, soglia = nil
+m:10: overflow not proved
+  possible counterexample: i = -9223372036854775808, soglia = -1
+m:14: pre of At refuted
+  counterexample: s = <other value>
+verify: 2 proved, 2 refuted, 2 not proved
+```
+
+`limite` vale 100, quindi `i + limite` trabocca davvero per `i` oltre `9223372036854775707`;
+`soglia` è una variabile, che il codice del modulo può aver cambiato (anche in `nil`).
+
 ### 5.2 I percorsi
 
 Dentro un'unità `verify` segue tutti i percorsi: si divide a ogni `if`, `switch`, `and`/`or`, e riunisce
@@ -850,7 +892,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict
   dopo `Remove`/`Clear`, una copia `Clone()`, i contenitori resi costanti da `const`.
 - **Valori** di stringhe, float, date e contenitori; i predicati `with`; gli enum di classe e di
-  altri moduli; quale alternativa di un'unione marca un contenitore.
+  altri moduli; quale alternativa di un'unione marca un contenitore; il valore di una costante del
+  modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
   e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
