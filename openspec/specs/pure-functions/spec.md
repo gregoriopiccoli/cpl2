@@ -225,3 +225,15 @@ anche quando la costante e' un array, un dict o un'istanza.
 #### Scenario: tabella costante
 - **WHEN** il modulo dichiara `const array[int] tabella := [10, 20]` e `func int voce(int i) pure` con `result := tabella[i]`, e il programma esegue `? voce(1)`, poi `tabella[1] := 99` dentro un `try`, poi `? voce(1)`
 - **THEN** stampa `20`, l'errore `array: the value is constant and cannot be modified`, e di nuovo `20`
+
+### Requirement: Le funzioni di un modulo nativo sono pure se il modulo lo dichiara
+Le funzioni dei moduli nativi `time` e `file`, e i metodi di `File`, SHALL restare non puri (hanno
+effetti); quelle del modulo nativo `math` SHALL essere pure.
+
+#### Scenario: time in una func pura
+- **WHEN** una func pura chiama `time.Milliseconds()`
+- **THEN** a runtime è l'errore `Milliseconds is not pure`
+
+#### Scenario: math in una func pura
+- **WHEN** una func pura chiama `math.Sqrt(2.0)`
+- **THEN** la chiamata riesce

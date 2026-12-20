@@ -1,42 +1,23 @@
+import math
+
 class point
   var float x,y
 end
 
-func float distance(point x, point y) abstract
+func float distance(point x, point y) pure abstract
 law distance.symmetry(point x, point y) distance(x,y)=distance(y,x) 
 law distance.zero(point x) distance(x,x)=0
 law distance.positive(point x, point y) distance(x,y)>=0
 law distance.equality(point x, point y) distance(x,y)=0 implies x=y
 law distance.tringular(point x, point y, point z) distance(x,y)+distance(y,z)>=distance(x,z)
 
-func float euclidea(point x,point y) <distance>
+func float euclidea(point x,point y) <distance> pure
   -? "calcola la distanza euclidea tra x e y"
 end
 
 proc p(point x, point y, distance d)
 end
 
--- test molto semplice 
-
-func int t1(int i) abstract
-
-func int t2(int i)<t1>
-  result:=i+i
-end
-
-func int t3(int i, t1 f)
-  result:=f(i)
-end
-
-? 't3(1,t2)=',t3(1,t2)
-  
--- ora un errore
-
-func int t4(int i) -- non implementa t1
-  result:=0
-end
-
-? 't3(1,t4)=',t3(1,t4)  -- deve dare errore
 
 /* ==========================================================================================
 

@@ -1,0 +1,144 @@
+-- il modulo nativo math (change modulo-math)
+import math
+
+-- costanti
+? math.Arctan(1.0) * 4.0 = math.Pi, " ", math.E, " ", math.IsInf(math.Inf)
+
+-- funzioni reali: un int si promuove. Cbrt e Log con una base non sono esatti su ogni libreria C
+-- (Cbrt(27.0) puo' dare 3.0000000000000004): si confrontano con una tolleranza
+? math.Sqrt(16.0), " ", math.Sqrt(9), " ", math.Abs(math.Cbrt(27.0) - 3.0) < 0.000000001, " ", math.Hypot(3, 4)
+? math.Exp(0), " ", math.Ln(1), " ", math.Log(1000), " ", math.Log2(8), " ", math.Abs(math.Log(8.0, 2.0) - 3.0) < 0.000000001
+? math.Sin(0), " ", math.Cos(0), " ", math.Tan(0), " ", math.Arcsin(0), " ", math.Arccos(1), " ", math.Arctan(0)
+? math.Arctan2(1.0, 1.0) = math.Pi / 4.0, " ", math.Sinh(0), " ", math.Cosh(0), " ", math.Tanh(0)
+? math.Radians(180) = math.Pi, " ", math.Degrees(math.Pi)
+
+-- interi che restano interi
+? math.Sqr(3), " ", math.Sqr(1.5), " ", math.Abs(-4), " ", math.Abs(-2.5)
+? math.Min(2, 3), " ", math.Max(2, 3.5), " ", math.Clamp(15, 0, 10), " ", math.Clamp(-1.5, 0, 10)
+? math.Pow(2, 10), " ", math.Pow(2, -1), " ", math.Pow(4.0, 0.5), " ", math.Pow(0, 0), " ", math.Pow(-2, 3)
+
+-- verso int
+? math.Floor(-2.5), " ", math.Ceil(2.1), " ", math.Round(2.5), " ", math.Round(-2.5), " ", math.Trunc(-2.7), " ", math.Floor(7)
+? math.Sign(-2.5), " ", math.Sign(0), " ", math.Sign(9), " ", math.Gcd(12, 18), " ", math.Gcd(-4, 0), " ", math.Gcd(0, 0), " ", math.Lcm(4, 6), " ", math.Lcm(0, 5)
+
+-- infinito e nan: niente errore
+? math.IsInf(math.Ln(0.0)), " ", math.Ln(0.0) < 0.0, " ", math.IsInf(math.Exp(1000.0))
+? math.IsNan(0.0 / 0.0), " ", math.IsNan(math.Sqrt(0.0 / 0.0)), " ", math.IsNan(math.Max(1.0, 0.0 / 0.0)), " ", math.IsFinite(1)
+
+-- per nome, il tipo dei risultati, la firma
+? math.Abs(math.Log(x := 9.0, base := 3.0) - 2.0) < 0.000000001, " ", (math.Abs(-3) is int), " ", (math.Abs(-3.0) is float)
+? math.Pow
+
+-- pure: in una func pura, in un assert, in una legge
+func float norma(float x, float y) pure
+  result := math.Hypot(x, y)
+end
+law norma.simmetria(float x, float y) norma(x, y) = norma(y, x)
+law norma.positiva(float x, float y) norma(x, y) >= 0.0
+test norma for each [0.0, -3.0, 4.5]
+assert math.Sqrt(4) = 2.0
+? norma(3, 4)
+
+-- errori a runtime (prima in math_mod_err.cpl)
+try
+  math.Pi := 3.0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sqrt(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Arcsin(2.0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Pow(-8.0, 0.5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Log(8.0, 1.0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sin(math.Inf)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sqr(4000000000)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Pow(10, 19)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Abs(-9223372036854775807 - 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Gcd(-9223372036854775807 - 1, 0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Lcm(4294967296, 4294967295)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Round(math.Inf)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Floor(1000000000000.0 * 1000000000000.0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sign(0.0 / 0.0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Clamp(1, 5, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sin("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? math.Sqrt(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

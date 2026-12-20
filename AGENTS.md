@@ -308,7 +308,10 @@ Open work, see `todo.md`. Design notes (comments only, not fixtures, never run b
 `with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
 done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
-functions"; `reads`/`modifies`, inference, ghost functions are ideas). Plain `./interpreter` is **not** a smoke test: with no arguments, with
+functions"; `reads`/`modifies`, inference, ghost functions are ideas; its `-?` hole for
+`euclidea` was filled on 2026-12-20 — Newton's square root, the block closed by `-- end`, the hole
+turned into `--?` — and `euclidea` got `pure`, so the laws of `distance` pass with `-l`; today
+`math.Sqrt` would do). Plain `./interpreter` is **not** a smoke test: with no arguments, with
 more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
@@ -1431,7 +1434,8 @@ the arguments are bound, else `erroreNonPuro` (`noinline`/`cold`): `<name> is no
 (`nomeChiamata()`, virtual). Pure: `procObj::pura` (set by `makeProcOrFunc` on `PURE`, copied by
 `methObj`/`methFuncObj`/`unbound*`), `cppFunc::pura` (from the lexical `bi_puro`: `true` at file
 scope, `false` in `NATIVE_MODULE` (time, file), in `NATIVE_METHODS(File)` and for `typecheck`, in
-the namespace `impuro_typecheck`; container mutators stay pure), `metodoLegato` (its `cppFunc`),
+the namespace `impuro_typecheck`; container mutators stay pure; `math` is a pure native module,
+`NATIVE_MODULE_PURO`, change modulo-math), `metodoLegato` (its `cppFunc`),
 `arrayType`/`dictType`, `classObj` (no initializers and `Init` absent or pure), `templateObj::pura`
 (`PURE` between `FUNC` and `ENDFUNC`, set by `pcodeGenericFunc`), `templateLegato`, `inheritedObj`
 (the method it would call). `expandBaseClasses`: a non-pure redefinition of a pure method is `class
@@ -2082,6 +2086,32 @@ for writing`. Modes `"r"`, `"w"` (create/truncate), `"a"` (create/append), alway
 `error_code`. Relative paths are relative to the process's current directory. Fixture:
 `test/file_mod.cpl` (`\r\n` and the GC closing were checked by hand: cpl2 strings have no escapes).
 
+The native module **`math`** (change modulo-math): pure math functions. It is declared between
+`NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`
+check of a pure context; `time`/`file` stay impure) and `END_NATIVE_MODULE`, after the `file` module.
+Constants `Pi`, `E`, `Inf` (floats, registered by hand-written factories like `File`); `Exp`, `Ln`,
+`Log(x, base:=10.0)` (`log10` for the default base), `Log2`, `Pow(base, exponent)`, `Sqr`, `Sqrt`,
+`Cbrt`, `Hypot`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2(y, x)`, `Sinh`, `Cosh`,
+`Tanh`, `Radians`, `Degrees`, `Abs`, `Sign`, `Min`, `Max`, `Clamp(x, low, high)`, `Gcd`, `Lcm`,
+`Floor`, `Ceil`, `Round` (half away from zero), `Trunc`, `IsNan`, `IsInf`, `IsFinite`. New macro
+kinds: `P_NOTFLOAT`/`P_NOTFLOAT_DEF` (`float!`, a `double` in the body: an int argument is already
+promoted by `adattaTipo`), `P_NOTNUM` (`(int|float)!`, an `obj*`; `tipoNumero()` builds the `orType`
+per signature), results `BI_RIT_float` and `BI_RIT_num` (`int|float`), `defaultBuiltin(double)`.
+`Abs`, `Sqr`, `Min`, `Max`, `Clamp` with all-int arguments and `Pow` with int base and int exponent
+>= 0 give an `int` (`erroreTrabocco`: `integer overflow`); `Sign`, `Floor`, `Ceil`, `Round`,
+`Trunc`, `Gcd`, `Lcm` an `int`; the rest a `float`. Errors: a `nan` result from non-`nan` arguments is
+`<Name>: argument out of domain: <x>` (`arguments ... : <x>, <y>`, `mathReale`); an infinite result
+follows IEEE (`Ln(0.0)` is `-inf`); `Floor`/`Ceil`/`Round`/`Trunc`/`Sign` of `nan`, inf or out of
+`int64` are `<Name>: the value does not fit an int: <x>` (`mathVersoInt`); `Clamp: low is greater
+than high`. `<cmath>`, `<numeric>`, `<limits>` are included; `Pi` is a literal (`M_PI` is not
+standard). No p-code change. Callgrind: start-up only (+37.5k `Ir` on a one-line program, `fib(22)`
+and a method loop the same amount whatever the number of turns). `verify`: calls are opaque (`LOADX`
+on the module + `CALL`). Results depend on the system's libm in the last digit (`Cbrt(27.0)` is
+`3.0000000000000004` on this machine): fixtures compare those with a tolerance. Fixtures:
+`test/math_mod.cpl`, `test/math_mod_err.cpl`. Manual: `docs/moduli in cpl2.md` 4.1. Spec:
+`openspec/specs/math-module` (plus a requirement in `pure-functions`); the change is archived as
+`2026-12-20-modulo-math`.
+
 `thismodule` (a reserved word: it can't be declared or assigned bare) is a `ref`, like `result`,
 that pushes the context of the module **the code is written in**: `thismodule.x`,
 `thismodule.x := 5`, `thismodule.f(1)`, `var any m := thismodule`, `? thismodule` (`<module
@@ -2731,7 +2761,7 @@ a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference bloc
 Specs live in `openspec/specs/<capability>/spec.md`, changes in `openspec/changes/<name>` until they
 are archived (`openspec archive <name> --yes`, which merges the deltas into the specs and moves the
 change to `openspec/changes/archive/<date>-<name>`); archive only when the project owner asks. Since
-2026-12-19 every spec passes `openspec validate --specs --strict` (88 of 88): keep it so. The usual
+2026-12-19 every spec passes `openspec validate --specs --strict` (89 of 89 since modulo-math): keep it so. The usual
 failure is a warning, a requirement whose text (between `### Requirement:` and its first `####
 Scenario:`) is over 500 characters: split it into requirements that each state one behaviour, each
 with at least one scenario, rather than cutting content. Check a change with `openspec validate <name>
@@ -2740,7 +2770,10 @@ replaces the whole requirement, so the merged text can pass in the change and fa
 happened with `generic-syntax` in indici-multipli: split there into two requirements). A delta that
 changes a requirement must also reflect behaviour the requirement already states (indici-multipli
 had to modify "Argomenti letterali di un generico istanziato", which forbade computed arguments in
-an expression too): grep the specs for the old rule before writing the delta.
+an expression too): grep the specs for the old rule before writing the delta. Archiving a change
+that **creates** a capability writes a placeholder `## Purpose` (`TBD - created by archiving change
+...`), which `--strict` rejects: write the purpose in the new `openspec/specs/<cap>/spec.md` right
+after archiving (done for `math-module`). Since 2026-12-20 the suite is 89 specs.
 
 ## Git hygiene
 

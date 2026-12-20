@@ -1,4 +1,4 @@
-DA FARE: (70)
+DA FARE: (71)
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
@@ -29,9 +29,16 @@ DA FARE: (70)
 36. come fare ! nel tipo or? (dal commento in testa a interpreter.cpp)
 35. GC parallelo? (dal commento in testa a interpreter.cpp)
 13. fare ridefinizione di variabili (cambio tipo)
+58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
 
 FATTO:
 
+57. change modulo-math: il modulo nativo puro math (import math): costanti Pi, E, Inf; Exp, Ln, Log
+    (base 10 o base), Log2, Pow, Sqr, Sqrt, Cbrt, Hypot, trigonometria (Sin...Arctan2, Sinh, Cosh,
+    Tanh, Radians, Degrees), Abs, Sign, Min, Max, Clamp, Gcd, Lcm, Floor, Ceil, Round, Trunc, IsNan,
+    IsInf, IsFinite. Interi che restano interi dove ha senso, errore di dominio (nan da argomenti non
+    nan), infinito IEEE. NATIVE_MODULE_PURO, P_NOTFLOAT/P_NOTNUM. Manuale moduli 4.1. Archiviata
+    (2026-12-20-modulo-math)
 56. change leggi-in-verify: in verify una chiamata di una func pura (o di un valore di un'astratta
     pura) con risultato int/bool e' una funzione degli argomenti (e dello stato, se riceve oggetti):
     due chiamate uguali danno lo stesso risultato, esito proved. Le leggi a una riga delle func e

@@ -240,6 +240,7 @@ file:
 |---|---|
 | `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
 | `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
+| `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
 
 ```
 import time
@@ -250,7 +251,70 @@ from time import Date
 - Un modulo nativo **vince su un file con lo stesso nome**: `import time` non legge mai `time.pcd`.
 - I suoi nomi non si assegnano: `time.Date := 1` → `time: names of a native module cannot be assigned`.
 
-### 4.1 `builtin`
+### 4.1 Il modulo `math`
+
+Le funzioni matematiche, **pure**: si chiamano anche in una func `pure`, in un `pre`/`post` e in una
+legge (le funzioni di `time` e `file` invece no: `Milliseconds is not pure`).
+
+| gruppo | nomi |
+|---|---|
+| costanti | `Pi`, `E`, `Inf` (l'infinito: cpl2 non ha un letterale per scriverlo) |
+| esponenziali | `Exp(x)`, `Ln(x)` (naturale), `Log(x, base := 10.0)`, `Log2(x)`, `Pow(base, exponent)` |
+| potenze | `Sqr(x)` (il quadrato), `Sqrt(x)`, `Cbrt(x)`, `Hypot(x, y)` |
+| trigonometria | `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2(y, x)`, `Sinh`, `Cosh`, `Tanh` (radianti), `Radians(degrees)`, `Degrees(radians)` |
+| numeri | `Abs(x)`, `Sign(x)`, `Min(a, b)`, `Max(a, b)`, `Clamp(x, low, high)`, `Gcd(a, b)`, `Lcm(a, b)` |
+| verso `int` | `Floor(x)`, `Ceil(x)`, `Round(x)` (la metà lontano da zero), `Trunc(x)` |
+| classificazione | `IsNan(x)`, `IsInf(x)`, `IsFinite(x)` |
+
+```
+import math
+
+? math.Sqrt(2), " ", math.Pi
+? math.Sqr(12), " ", math.Sqr(1.5), " ", math.Pow(2, 10), " ", math.Pow(2, -2)
+? math.Round(2.5), " ", math.Floor(-2.5), " ", math.Trunc(-2.7)
+? math.Abs(-7), " ", math.Max(3, 4.5), " ", math.Gcd(12, 18)
+? math.Ln(0.0), " ", math.IsInf(math.Exp(1000.0))
+
+func float area(float raggio) pure
+  pre raggio >= 0.0
+  result := math.Pi * math.Sqr(raggio)
+end
+? area(1)
+
+? math.Sqrt(-1)
+```
+
+Output:
+
+```
+1.4142135623730951 3.141592653589793
+144 2.25 1024 0.25
+3 -3 -2
+7 4.5 6
+-inf true
+3.141592653589793
+m:15: Sqrt: argument out of domain: -1.0
+```
+
+(l'ultima riga è su stderr, e il programma esce con 1). Le regole:
+
+- **Tipi.** Un argomento `int` si promuove a `float`. `Abs`, `Sqr`, `Min`, `Max`, `Clamp` con
+  argomenti tutti `int` danno un `int`, e così `Pow` con esponente intero non negativo; un risultato
+  fuori intervallo è `integer overflow`, come nell'aritmetica. `Sign`, `Floor`, `Ceil`, `Round`,
+  `Trunc`, `Gcd`, `Lcm` danno sempre un `int`, `IsNan`/`IsInf`/`IsFinite` un `bool`, le altre un
+  `float`. La firma lo dice: `<func int|float math.Pow(int|float! base, int|float! exponent) -- built-in>`.
+- **Dominio.** Un risultato che non è un numero (`nan`) da argomenti che lo sono è l'errore
+  `<Nome>: argument out of domain: <x>` (con più argomenti `arguments ... : <x>, <y>`):
+  `Sqrt(-1)`, `Ln(-1.0)`, `Arcsin(2.0)`, `Pow(-8.0, 0.5)`, `Sin(math.Inf)`, `Log(x, 1.0)`. Un
+  argomento `nan` dà `nan` senza errore.
+- **Infinito.** Un risultato infinito segue IEEE come `1.0 / 0.0`: `Ln(0.0)` è `-inf`,
+  `Exp(1000.0)` è `inf`.
+- **Verso `int`.** `Floor`, `Ceil`, `Round`, `Trunc` di un `nan`, di un infinito o di un valore fuori
+  da `int` sono `<Nome>: the value does not fit an int: <x>`; di un `int` restituiscono il valore.
+- I risultati sono quelli della libreria C del sistema: l'ultima cifra può cambiare fra piattaforme
+  (`Cbrt(27.0)` può dare `3.0000000000000004`).
+
+### 4.2 `builtin`
 
 Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `MakeDate`, `typecheck`, ...) stanno nel modulo
 `builtin`. Non serve importarlo. La parola riservata `builtin` lo raggiunge anche quando un nome del
@@ -391,6 +455,7 @@ nella cartella corrente).
 ## 11. Cosa non c'è ancora
 
 - `from m import x as y`, `from m import *`.
+- Numeri casuali (un modulo `random`, non puro); in `verify` le funzioni di `math` sono chiamate opache.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le chiamate a funzioni di altri moduli sono opache.

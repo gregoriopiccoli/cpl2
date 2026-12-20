@@ -1,0 +1,13 @@
+-- il modulo math: i casi che non stanno in un try (change modulo-math)
+/*
+   Gli errori a runtime delle funzioni di math (dominio, overflow, valori che non entrano in un
+   int, argomenti di tipo sbagliato, assegnare una costante) sono in fondo a math_mod.cpl,
+   ciascuno in un try. Qui resta il caso rappresentativo non preso: termina il programma con
+   exit 1 e su stderr
+
+     math_mod_err:13: Sqrt: argument out of domain: -2.0
+
+*/
+
+import math
+? math.Sqrt(-2)                    // math_mod_err:13: Sqrt: argument out of domain: -2.0

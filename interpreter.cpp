@@ -16,6 +16,9 @@ DA FARE e FATTO: vedi todo.md
 #include <optional>
 #include <chrono>
 #include <ctime>
+#include <cmath>                // il modulo math (change modulo-math)
+#include <numeric>              // std::gcd (modulo math)
+#include <limits>
 #include "ankler/unordered_dense.h"
 
 using namespace std;
@@ -1951,6 +1954,8 @@ extern lockgc_ptr<fileType> theFileType;
 
 // i moduli nativi (oggi time e file) hanno effetti esterni o leggono stato: non puri
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=false;
+// un modulo nativo senza effetti (change modulo-math: math): le sue funzioni sono pure
+#define NATIVE_MODULE_PURO(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=true;
 #define END_NATIVE_MODULE }
 
 // i metodi di un tipo: NATIVE_METHODS(str) ... END_NATIVE_METHODS. Il namespace ridichiara
@@ -1999,6 +2004,14 @@ inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
 inline obj* defaultBuiltin(int v){return nuovoInt(v);}
 inline obj* defaultBuiltin(bool v){return v?theTrue.get():theFalse.get();}
 inline obj* defaultBuiltin(const char* v){return new strObj(v);}
+inline obj* defaultBuiltin(double v){return new floatObj(v);}
+// il tipo int|float (change modulo-math): un oggetto nuovo per ogni firma che lo usa
+inline obj* tipoNumero(){
+  orType* t=new orType();
+  t->addAltType(theIntType.get());
+  t->addAltType(theFloatType.get());
+  return t;
+}
 
 // la parte comune dei built-in: il nome, la firma (tipo di ritorno, nullptr per una proc, e i
 // parametri) e la stampa che la mostra come fa una func pcode
@@ -2270,6 +2283,11 @@ inline optional<bool> biOptBool(obj* o){
 #define P_NOTDATETIME(_n_)    (_n_, bi_notdatetime, nullptr)
 #define P_NOTCLOCKTIME(_n_)   (_n_, bi_notclocktime, nullptr)
 #define P_CLOCKTIME(_n_)      (_n_, bi_clocktime, nullptr)    // accetta nil: nel corpo nullptr
+// change modulo-math: float! (un int si promuove: nel corpo un double) e (int|float)! (nel corpo
+// l'obj*, int o float)
+#define P_NOTFLOAT(_n_)       (_n_, bi_notfloat, nullptr)
+#define P_NOTFLOAT_DEF(_n_,_d_) (_n_, bi_notfloat, _d_)
+#define P_NOTNUM(_n_)         (_n_, bi_notnum, nullptr)
 
 // per ogni genere di parametro: il tipo cpl2, il tipo C++ nel corpo, la lettura del valore
 #define BI_TIPO_bi_int      theIntType.get()
@@ -2284,6 +2302,12 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notdatetime  new notType(theDateTimeType.get())
 #define BI_TIPO_bi_notclocktime new notType(theClockTimeType.get())
 #define BI_TIPO_bi_clocktime    theClockTimeType.get()
+#define BI_TIPO_bi_notfloat new notType(theFloatType.get())
+#define BI_TIPO_bi_notnum   new notType(tipoNumero())
+#define BI_CTIPO_bi_notfloat double
+#define BI_CTIPO_bi_notnum  const obj*
+#define BI_VAL_bi_notfloat(_o_) static_cast<floatObj*>(_o_)->value
+#define BI_VAL_bi_notnum(_o_)   static_cast<const obj*>(_o_)
 #define BI_CTIPO_bi_int     optional<int64_t>
 #define BI_CTIPO_bi_str     optional<string>
 #define BI_CTIPO_bi_bool    optional<bool>
@@ -2317,6 +2341,8 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_RIT_clocktime theClockTimeType.get()
 #define BI_RIT_File theFileType.get()
 #define BI_RIT_any  theNil.get()
+#define BI_RIT_float theFloatType.get()
+#define BI_RIT_num  tipoNumero()
 // gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
 #define BI_RIT_array_any new arrayType(theNil.get())
 #define BI_RIT_array_str new arrayType(theStrType.get())
@@ -3344,6 +3370,265 @@ END_BUILTIN(Size)
 
 // il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
 static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
+
+END_NATIVE_MODULE
+
+// --- il modulo math (change modulo-math): funzioni matematiche pure. Gli argomenti float! arrivano
+// come double (un int e' gia' promosso); quelli (int|float)! come obj*. Un risultato nan da
+// argomenti che non sono nan e' un errore di dominio; un infinito segue IEEE (come 1.0/0.0)
+
+static inline bool mathIntero(const obj* o){return o->tipoDi()==theIntType.get();}
+static inline int64_t mathInt(const obj* o){return static_cast<const intObj*>(o)->value;}
+static inline double mathDouble(const obj* o){
+  return mathIntero(o)?(double)mathInt(o):static_cast<const floatObj*>(o)->value;
+}
+// la stampa di un float, come floatObj::print (senza creare un oggetto del GC)
+static string mathTesto(double x){
+  char buf[64];
+  auto [fine,ec]=to_chars(buf,buf+sizeof(buf),x);
+  string r(buf,fine);
+  if (r.find_first_of(".eEinfa")==string::npos) r+=".0";
+  return r;
+}
+[[noreturn]] __attribute__((noinline,cold)) static void mathErroreDominio(const char* nome,initializer_list<double> a){
+  string m=string(nome)+(a.size()>1?": arguments out of domain: ":": argument out of domain: ");
+  bool primo=true;
+  for (double x:a) { if (!primo) m+=", "; primo=false; m+=mathTesto(x); }
+  throw domain_error(m);
+}
+[[noreturn]] __attribute__((noinline,cold)) static void mathErroreInt(const char* nome,double x){
+  throw domain_error(string(nome)+": the value does not fit an int: "+mathTesto(x));
+}
+// il risultato reale r della funzione nome con argomenti a
+static obj* mathReale(const char* nome,double r,initializer_list<double> a){
+  if (std::isnan(r)) {
+    bool argNan=false;
+    for (double x:a) if (std::isnan(x)) argNan=true;
+    if (!argNan) mathErroreDominio(nome,a);
+  }
+  return new floatObj(r);
+}
+// un double gia' intero (floor, ceil...) come int a 64 bit: [-2^63, 2^63), altrimenti errore
+static obj* mathVersoInt(const char* nome,double r,double x){
+  if (!(r>=-9223372036854775808.0 && r<9223372036854775808.0)) mathErroreInt(nome,x);
+  return nuovoInt((int64_t)r);
+}
+// il modulo di un int come uint64_t (anche INT64_MIN)
+static inline uint64_t mathModulo(int64_t a){return a<0?(uint64_t)0-(uint64_t)a:(uint64_t)a;}
+
+NATIVE_MODULE_PURO(math)
+
+// esponenziali e logaritmi
+BUILTIN_FUNC(float, Exp, (P_NOTFLOAT(x)))
+  return mathReale("Exp",std::exp(x),{x});
+END_BUILTIN(Exp)
+
+BUILTIN_FUNC(float, Ln, (P_NOTFLOAT(x)))
+  return mathReale("Ln",std::log(x),{x});
+END_BUILTIN(Ln)
+
+// in base 10 (log10: esatto sulle potenze di 10) o in base
+BUILTIN_FUNC(float, Log, (P_NOTFLOAT(x), P_NOTFLOAT_DEF(base, 10.0)))
+  if (base==10.0) return mathReale("Log",std::log10(x),{x});
+  if (!(base>0.0) || base==1.0) mathErroreDominio("Log",{x,base});
+  return mathReale("Log",std::log(x)/std::log(base),{x,base});
+END_BUILTIN(Log)
+
+BUILTIN_FUNC(float, Log2, (P_NOTFLOAT(x)))
+  return mathReale("Log2",std::log2(x),{x});
+END_BUILTIN(Log2)
+
+// intera con base ed esponente interi, esponente >= 0 (per quadrati successivi, con il controllo
+// di overflow dell'aritmetica); reale altrimenti
+BUILTIN_FUNC(num, Pow, (P_NOTNUM(base), P_NOTNUM(exponent)))
+  if (mathIntero(base) && mathIntero(exponent) && mathInt(exponent)>=0) {
+    int64_t b=mathInt(base), e=mathInt(exponent), r=1;
+    while (e>0) {
+      if (e&1) { if (__builtin_mul_overflow(r,b,&r)) erroreTrabocco(); }
+      e>>=1;
+      if (e>0 && __builtin_mul_overflow(b,b,&b)) erroreTrabocco();
+    }
+    RETURN_INT(r);
+  }
+  double b=mathDouble(base), e=mathDouble(exponent);
+  return mathReale("Pow",std::pow(b,e),{b,e});
+END_BUILTIN(Pow)
+
+// potenze e radici
+BUILTIN_FUNC(num, Sqr, (P_NOTNUM(x)))
+  if (mathIntero(x)) {
+    int64_t r;
+    if (__builtin_mul_overflow(mathInt(x),mathInt(x),&r)) erroreTrabocco();
+    RETURN_INT(r);
+  }
+  double v=mathDouble(x);
+  return new floatObj(v*v);
+END_BUILTIN(Sqr)
+
+BUILTIN_FUNC(float, Sqrt, (P_NOTFLOAT(x)))
+  return mathReale("Sqrt",std::sqrt(x),{x});
+END_BUILTIN(Sqrt)
+
+BUILTIN_FUNC(float, Cbrt, (P_NOTFLOAT(x)))
+  return mathReale("Cbrt",std::cbrt(x),{x});
+END_BUILTIN(Cbrt)
+
+BUILTIN_FUNC(float, Hypot, (P_NOTFLOAT(x), P_NOTFLOAT(y)))
+  return mathReale("Hypot",std::hypot(x,y),{x,y});
+END_BUILTIN(Hypot)
+
+// trigonometria (radianti)
+BUILTIN_FUNC(float, Sin, (P_NOTFLOAT(x)))
+  return mathReale("Sin",std::sin(x),{x});
+END_BUILTIN(Sin)
+
+BUILTIN_FUNC(float, Cos, (P_NOTFLOAT(x)))
+  return mathReale("Cos",std::cos(x),{x});
+END_BUILTIN(Cos)
+
+BUILTIN_FUNC(float, Tan, (P_NOTFLOAT(x)))
+  return mathReale("Tan",std::tan(x),{x});
+END_BUILTIN(Tan)
+
+BUILTIN_FUNC(float, Arcsin, (P_NOTFLOAT(x)))
+  return mathReale("Arcsin",std::asin(x),{x});
+END_BUILTIN(Arcsin)
+
+BUILTIN_FUNC(float, Arccos, (P_NOTFLOAT(x)))
+  return mathReale("Arccos",std::acos(x),{x});
+END_BUILTIN(Arccos)
+
+BUILTIN_FUNC(float, Arctan, (P_NOTFLOAT(x)))
+  return mathReale("Arctan",std::atan(x),{x});
+END_BUILTIN(Arctan)
+
+BUILTIN_FUNC(float, Arctan2, (P_NOTFLOAT(y), P_NOTFLOAT(x)))
+  return mathReale("Arctan2",std::atan2(y,x),{y,x});
+END_BUILTIN(Arctan2)
+
+BUILTIN_FUNC(float, Sinh, (P_NOTFLOAT(x)))
+  return mathReale("Sinh",std::sinh(x),{x});
+END_BUILTIN(Sinh)
+
+BUILTIN_FUNC(float, Cosh, (P_NOTFLOAT(x)))
+  return mathReale("Cosh",std::cosh(x),{x});
+END_BUILTIN(Cosh)
+
+BUILTIN_FUNC(float, Tanh, (P_NOTFLOAT(x)))
+  return mathReale("Tanh",std::tanh(x),{x});
+END_BUILTIN(Tanh)
+
+// pi greco come letterale: M_PI non e' standard
+BUILTIN_FUNC(float, Radians, (P_NOTFLOAT(degrees)))
+  return mathReale("Radians",degrees*(3.141592653589793/180.0),{degrees});
+END_BUILTIN(Radians)
+
+BUILTIN_FUNC(float, Degrees, (P_NOTFLOAT(radians)))
+  return mathReale("Degrees",radians*(180.0/3.141592653589793),{radians});
+END_BUILTIN(Degrees)
+
+// numeri: interi con argomenti interi, float altrimenti
+BUILTIN_FUNC(num, Abs, (P_NOTNUM(x)))
+  if (mathIntero(x)) {
+    int64_t v=mathInt(x);
+    if (v==INT64_MIN) erroreTrabocco();
+    RETURN_INT(v<0?-v:v);
+  }
+  return new floatObj(std::fabs(mathDouble(x)));
+END_BUILTIN(Abs)
+
+BUILTIN_FUNC(int, Sign, (P_NOTNUM(x)))
+  if (mathIntero(x)) { int64_t v=mathInt(x); RETURN_INT(v>0?1:v<0?-1:0); }
+  double v=mathDouble(x);
+  if (std::isnan(v)) mathErroreInt("Sign",v);
+  RETURN_INT(v>0.0?1:v<0.0?-1:0);
+END_BUILTIN(Sign)
+
+// con un nan il risultato e' nan
+BUILTIN_FUNC(num, Min, (P_NOTNUM(a), P_NOTNUM(b)))
+  if (mathIntero(a) && mathIntero(b)) RETURN_INT(std::min(mathInt(a),mathInt(b)));
+  double x=mathDouble(a), y=mathDouble(b);
+  if (std::isnan(x) || std::isnan(y)) return new floatObj(std::nan(""));
+  return new floatObj(x<y?x:y);
+END_BUILTIN(Min)
+
+BUILTIN_FUNC(num, Max, (P_NOTNUM(a), P_NOTNUM(b)))
+  if (mathIntero(a) && mathIntero(b)) RETURN_INT(std::max(mathInt(a),mathInt(b)));
+  double x=mathDouble(a), y=mathDouble(b);
+  if (std::isnan(x) || std::isnan(y)) return new floatObj(std::nan(""));
+  return new floatObj(x>y?x:y);
+END_BUILTIN(Max)
+
+BUILTIN_FUNC(num, Clamp, (P_NOTNUM(x), P_NOTNUM(low), P_NOTNUM(high)))
+  if (mathIntero(x) && mathIntero(low) && mathIntero(high)) {
+    int64_t v=mathInt(x), l=mathInt(low), h=mathInt(high);
+    if (l>h) throw domain_error("Clamp: low is greater than high");
+    RETURN_INT(v<l?l:v>h?h:v);
+  }
+  double v=mathDouble(x), l=mathDouble(low), h=mathDouble(high);
+  if (l>h) throw domain_error("Clamp: low is greater than high");
+  if (std::isnan(v) || std::isnan(l) || std::isnan(h)) return new floatObj(std::nan(""));
+  return new floatObj(v<l?l:v>h?h:v);
+END_BUILTIN(Clamp)
+
+BUILTIN_FUNC(int, Gcd, (P_NOTINT(a), P_NOTINT(b)))
+  uint64_t g=std::gcd(mathModulo(a),mathModulo(b));
+  if (g>(uint64_t)INT64_MAX) erroreTrabocco();              // gcd(INT_MIN, 0) = 2^63
+  RETURN_INT((int64_t)g);
+END_BUILTIN(Gcd)
+
+BUILTIN_FUNC(int, Lcm, (P_NOTINT(a), P_NOTINT(b)))
+  if (a==0 || b==0) RETURN_INT(0);
+  uint64_t ua=mathModulo(a), ub=mathModulo(b), r;
+  if (__builtin_mul_overflow(ua/std::gcd(ua,ub),ub,&r) || r>(uint64_t)INT64_MAX) erroreTrabocco();
+  RETURN_INT((int64_t)r);
+END_BUILTIN(Lcm)
+
+// verso int: un int resta lui
+BUILTIN_FUNC(int, Floor, (P_NOTNUM(x)))
+  if (mathIntero(x)) RETURN_INT(mathInt(x));
+  double v=mathDouble(x);
+  return mathVersoInt("Floor",std::floor(v),v);
+END_BUILTIN(Floor)
+
+BUILTIN_FUNC(int, Ceil, (P_NOTNUM(x)))
+  if (mathIntero(x)) RETURN_INT(mathInt(x));
+  double v=mathDouble(x);
+  return mathVersoInt("Ceil",std::ceil(v),v);
+END_BUILTIN(Ceil)
+
+// la meta' lontano da zero
+BUILTIN_FUNC(int, Round, (P_NOTNUM(x)))
+  if (mathIntero(x)) RETURN_INT(mathInt(x));
+  double v=mathDouble(x);
+  return mathVersoInt("Round",std::round(v),v);
+END_BUILTIN(Round)
+
+BUILTIN_FUNC(int, Trunc, (P_NOTNUM(x)))
+  if (mathIntero(x)) RETURN_INT(mathInt(x));
+  double v=mathDouble(x);
+  return mathVersoInt("Trunc",std::trunc(v),v);
+END_BUILTIN(Trunc)
+
+// classificazione
+BUILTIN_FUNC(bool, IsNan, (P_NOTFLOAT(x)))
+  RETURN_BOOL(std::isnan(x));
+END_BUILTIN(IsNan)
+
+BUILTIN_FUNC(bool, IsInf, (P_NOTFLOAT(x)))
+  RETURN_BOOL(std::isinf(x));
+END_BUILTIN(IsInf)
+
+BUILTIN_FUNC(bool, IsFinite, (P_NOTFLOAT(x)))
+  RETURN_BOOL(std::isfinite(x));
+END_BUILTIN(IsFinite)
+
+// le costanti: nomi del modulo che non sono built-in, ognuno con la sua fabbrica (come File)
+static const int theMathCostanti=(
+  moduliNativi()["math"].push_back({"Pi",[]()->obj*{return new floatObj(3.141592653589793);}}),
+  moduliNativi()["math"].push_back({"E",[]()->obj*{return new floatObj(2.718281828459045);}}),
+  moduliNativi()["math"].push_back({"Inf",[]()->obj*{return new floatObj(std::numeric_limits<double>::infinity());}}),
+  1);
 
 END_NATIVE_MODULE
 
