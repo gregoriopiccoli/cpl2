@@ -1,0 +1,58 @@
+-- verify: il tipo dichiarato degli attributi e l'ipotesi "non nil" (change attributi-verify, B)
+import math
+
+class punto
+  var float! x := 0.0, y := 0.0
+  var float! z
+  var int conta
+
+  -- un attributo nudo in un metodo e' quello di this
+  func float! norma()
+    result := math.Hypot(x, y)
+  end
+  -- z non ha valore iniziale: puo' essere nil
+  func float! terza()
+    result := z * 2.0
+  end
+end
+
+-- l'esempio di purefunctions.cpl: proved assuming attributes
+func float euclidea(punto! a, punto! b)
+  result := math.Hypot(a.x - b.x, a.y - b.y)
+end
+
+-- un'istanza esatta: costruita del tutto, il valore iniziale e' un fatto
+proc esatta()
+  var punto p := punto()
+  ? p.x - 1.0
+end
+
+-- un attributo int senza valore iniziale letto da un parametro: nil o un intero qualunque
+func int successivo(punto! p)
+  result := p.conta + 1
+end
+
+-- la scrittura controlla il tipo dell'attributo
+proc scriviSbagliato(punto! p)
+  p.conta := "tre"
+end
+
+-- un attributo stringa
+class nome
+  var str! testo := ""
+  func str! saluto()
+    result := "ciao " + testo
+  end
+end
+
+-- leggi e attributi insieme: la legge vale solo per gli int, l'attributo non e' nil per ipotesi
+func int! misura(int a) pure abstract
+law misura.positiva(int a) misura(a) >= 0
+
+class conto
+  var int! saldo := 0
+end
+
+proc usa(misura m, conto! c)
+  assert m(c.saldo) >= 0
+end

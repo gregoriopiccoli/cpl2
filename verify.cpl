@@ -101,14 +101,16 @@
    3.2 [FATTO, change indici-chiavi-verify: obbligo key, Has, scritture, letterali]
        chiavi: d["x"] assente ("x: key not found in dict") -- silenzioso; [FATTO per d.Remove(k):
        sempre not proved]
-   3.3 stringhe: "a" + 1 e' operand not proved (va bene); [FATTO: Left/Right/Substr, At/RAt, Asc,
+   3.3 stringhe: [FATTO, change attributi-verify: "a" + 1 e' operand refuted, str + str e i
+       confronti fra stringhe sono definiti]; [FATTO: Left/Right/Substr, At/RAt, Asc,
        Chr; RESTA: UTF-8 non valido, che solo File.Read puo' produrre]
    3.4 date: [FATTO: MakeDate/MakeDateTime/MakeClockTime decisi, Add* fuori da 0000-9999 (refuted
        solo oltre il limite dell'interprete), Format con [ non chiuso su un pattern scritto nel codice]
    3.5 math: [FATTO: Sqrt/Ln/Log/Log2/Arcsin/Arccos di un int decisi, i float not proved, overflow di
        Abs/Sqr/Gcd/Lcm/Pow]
-   3.6 float: le operazioni su float sono opache; un float in un contesto int (mod/div con float:
-       "integer mod with a non int") e' operand not proved;
+   3.6 float: [FATTO, change attributi-verify: + - * / e i confronti fra float (e int) danno un
+       float senza operand ne' overflow; mod/div con un float sono operand refuted; anche i confronti
+       fra date/datetime e fra clocktime]; RESTA: il valore dei float (si sa solo il genere);
    3.7 const profondo: a.Append(1) su un array congelato ("Append: the value is constant and cannot
        be modified"), o.x := su un'istanza costante;
    3.8 enum: < <= > >= fra valori di enum ("enum: only = and <> are allowed");
@@ -211,6 +213,12 @@
    8.3 le stringhe, i float, le date e i contenitori come teorie del risolutore (stringhe e array
        di z3) per decidere 3.1-3.4 invece di lasciarli opachi;
    8.4 pcode senza modello: EVENT, COMMENT ("unsupported" ferma l'unita').
+   8.6 [FATTO, change attributi-verify] gli attributi: il tipo dichiarato su ogni ricevente (non nil
+       per un T! con valore iniziale: proved assuming attributes, o un fatto su un'istanza esatta), i
+       valori come funzioni dell'oggetto e della versione dello stato, scritture precise su this e
+       sulle istanze esatte senza invarianti, attributi all'ingresso nei controesempi. RESTA: gli
+       attributi delle classi generiche e di altri moduli, di tipo with, C.x letto dalla classe, le
+       scritture con @x, gli attributi dopo un ciclo che li scrive, gli invarianti come ipotesi.
    8.5 [FATTO] un .pcd che il compilatore ha scritto con errori (PCODEEND <n>, n > 0) e' verificato
        come se fosse buono. Esempio t.cpl:
            var int k:=1000
@@ -232,5 +240,6 @@
      e) [FATTO] 3.1/3.2 indici e chiavi (serve una lunghezza dei contenitori nel modello);
      f) [FATTO per i riceventi esatti] 5.2 i metodi delle classi del modulo (ricevente di classe
         nota, override).
+     g) [FATTO] 3.3/3.6 operatori sui generi e 8.6 attributi (change attributi-verify).
 
 */

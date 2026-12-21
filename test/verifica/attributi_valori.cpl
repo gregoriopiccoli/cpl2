@@ -1,0 +1,124 @@
+-- verify: i valori degli attributi (change attributi-verify, C): funzioni dell'oggetto e della
+-- versione dello stato; scritture precise su this e sulle istanze esatte senza invarianti
+class P
+  var int n
+end
+
+class C
+  var int n
+
+  -- lettura dopo scrittura
+  proc scrivi()
+    n := 3
+    assert n = 3
+  end
+  -- un altro oggetto della stessa classe puo' essere this
+  proc alias(C! b)
+    n := 1
+    assert b.n = 1
+  end
+  -- una chiamata rende sconosciuti gli attributi
+  proc dopoChiamata()
+    n := 1
+    q()
+    assert n = 1
+  end
+  -- un oggetto nuovo e' diverso da this; nasce con gli attributi nil
+  proc nuovo()
+    n := 1
+    var P b := P()
+    assert b.n = nil
+    b.n := 2
+    assert n = 1
+  end
+  -- due rami con scritture diverse
+  proc rami(int! k)
+    if k > 0
+      n := 5
+    else
+      this.n := 6
+    end
+    assert n > 4
+  end
+  -- un ciclo che scrive un attributo: dopo il ciclo e' sconosciuto
+  proc ciclo()
+    n := 0
+    for int i := 1 to 3
+      n := n + 1
+    end
+    assert n > 0
+  end
+  -- le lunghezze dei contenitori restano dopo una scrittura di attributo, e gli attributi dopo
+  -- una scrittura in un contenitore
+  proc contenitori()
+    var array[int] a := [1, 2]
+    n := 1
+    ? a[1]
+    a.Append(3)
+    assert n = 1
+  end
+  -- un attributo all'ingresso e' un ingresso del controesempio
+  proc ingresso()
+    assert n > 0
+  end
+end
+
+proc q()
+end
+
+-- due letture senza scritture in mezzo
+func bool dueLetture(P! c)
+  result := c.n = c.n
+  assert result
+end
+
+-- una scrittura su un parametro e' come una chiamata (una derivata puo' avere un invariante)
+proc daFuori(P! c)
+  c.n := 3
+  assert c.n = 3
+end
+
+-- una scrittura su un'istanza esatta senza invarianti e' precisa
+proc esatta()
+  var P c := P()
+  assert c.n = nil
+  c.n := 3
+  assert c.n = 3
+end
+
+-- un parametro: il suo attributo e' un ingresso
+proc ingressoParametro(P! c)
+  assert c.n > 0
+end
+
+-- una classe con un invariante: gli attributi all'ingresso non sono qualunque, e una scrittura
+-- da fuori esegue il controllo
+class I
+  var int n := 1
+  invariant n > 0
+end
+
+proc conInvariante(I! c)
+  assert c.n > -5
+end
+
+proc scritturaInvariante()
+  var I c := I()
+  c.n := 3
+  assert c.n = 3
+end
+
+-- un attributo protetto da uno stato: la scrittura esegue la condizione
+class S
+  var int stato
+  with stato = 1 Aperto
+    var int dato
+  end
+end
+
+proc protetto()
+  var S s := S()
+  s.stato := 1
+  s.dato := 4
+  assert s.dato = 4
+end

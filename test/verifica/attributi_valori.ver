@@ -1,0 +1,54 @@
+attributi_valori:5: class P proved
+attributi_valori:13: assert proved
+attributi_valori:18: operand proved
+attributi_valori:18: assert refuted
+  counterexample: b = <other value>, b.n = nil
+attributi_valori:24: operand proved
+attributi_valori:24: assert not proved
+attributi_valori:30: assert proved
+attributi_valori:32: operand proved
+attributi_valori:32: assert proved
+attributi_valori:41: assert proved
+attributi_valori:46: for i proved
+attributi_valori:47: operand not proved
+attributi_valori:47: overflow not proved
+attributi_valori:47: type of n proved
+attributi_valori:48: for i proved
+attributi_valori:48: operand proved
+attributi_valori:48: overflow proved
+attributi_valori:48: type of i proved
+attributi_valori:49: operand not proved
+attributi_valori:49: assert not proved
+attributi_valori:56: index proved
+attributi_valori:58: assert proved
+attributi_valori:62: operand refuted
+  counterexample: this.n = nil
+attributi_valori:62: assert refuted
+  counterexample: this.n = 0
+attributi_valori:64: class C proved
+attributi_valori:71: operand proved
+attributi_valori:72: assert proved
+attributi_valori:78: operand proved
+attributi_valori:78: assert not proved
+  possible counterexample: c = <other value>
+attributi_valori:84: assert proved
+attributi_valori:86: assert proved
+attributi_valori:91: operand refuted
+  counterexample: c = <other value>, c.n = nil
+attributi_valori:91: assert refuted
+  counterexample: c = <other value>, c.n = 0
+attributi_valori:98: operand not proved
+  possible counterexample: this.n = nil
+attributi_valori:99: class I proved
+attributi_valori:102: overflow proved
+attributi_valori:102: operand not proved
+  possible counterexample: c = <other value>, c.n = nil
+attributi_valori:102: assert not proved
+  possible counterexample: c = <other value>, c.n = -5
+attributi_valori:108: operand proved
+attributi_valori:108: assert not proved
+attributi_valori:114: operand proved
+attributi_valori:117: class S proved
+attributi_valori:123: operand proved
+attributi_valori:123: assert not proved
+verify: 28 proved, 5 refuted, 11 not proved

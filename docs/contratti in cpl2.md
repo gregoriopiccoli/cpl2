@@ -468,6 +468,7 @@ Come ipotesi `verify` usa:
 | esito | significato |
 |---|---|
 | `proved` | vale sempre (per un'esecuzione con `--typecheck`) |
+| `proved assuming laws`, `... attributes`, `... laws and attributes` | vale se valgono le leggi del modulo, se gli attributi `T!` con un valore iniziale non sono nil, o entrambe le cose (`docs/verify in cpl2.md` 4) |
 | `refuted` | il risolutore ha trovato input che lo violano: segue un `counterexample:` |
 | `not proved` | né dimostrato né confutato: un'approssimazione (ciclo, chiamata opaca, tipo non modellato), con un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un costrutto che `verify` non conosce |

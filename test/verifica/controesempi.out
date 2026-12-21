@@ -126,3 +126,22 @@ chiamate_metodi:6: pre failed
 chiamate_metodi:70: x: value nil is not compatible with type int!
 chiamate_metodi:12: pre failed
 chiamate_metodi:110: nascosto is local to class chiamate_metodi.A
+aritmetica_generi:14: the left operand of + is nil
+aritmetica_generi:32: mod not implemented
+aritmetica_generi:36: integer div with a non integer
+aritmetica_generi:40: str + with a non str
+aritmetica_generi:44: uminus not implemented
+aritmetica_generi:48: mult not implemented
+aritmetica_generi:52: plus not implemented
+aritmetica_generi:56: clocktime < with a non clocktime
+aritmetica_generi:60: float = with a non number
+attributi_tipi:15: the left operand of * is nil
+attributi_tipi:32: the left operand of + is nil
+attributi_tipi:32: integer overflow
+attributi_tipi:37: conta: value tre is not compatible with type int
+attributi_valori:18: assert failed
+attributi_valori:62: the left operand of > is nil
+attributi_valori:62: assert failed
+attributi_valori:91: the left operand of > is nil
+attributi_valori:91: assert failed
+stati_classi:5: the left operand of > is nil

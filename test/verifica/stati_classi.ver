@@ -1,3 +1,5 @@
-stati_classi:5: operand not proved
+stati_classi:5: operand refuted
+  counterexample: this.h = nil
+stati_classi:8: type of dato proved
 stati_classi:11: class C proved
-verify: 1 proved, 0 refuted, 1 not proved
+verify: 2 proved, 1 refuted, 0 not proved

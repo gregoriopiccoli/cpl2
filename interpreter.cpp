@@ -427,7 +427,9 @@ const obj* clocktimeObj::tipoDi() const {return theClockTimeType;}
 
 const obj* strObj::tipoDi() const {return theStrType;}
 
-// un float resta com'e', un int viene promosso a double, il resto e' un errore
+// un float resta com'e', un int viene promosso a double, il resto e' un errore. verify ripete queste
+// regole (e quelle di check_int, to_float, check_str e dei confronti delle date): Esec::okAritmetica
+// e okConfronto in verify.cpp, change attributi-verify
 double floatObj::check_num(const obj* o,const char* msg) const {
   const obj* t=o->tipoDi();
   if (t==theFloatType) return static_cast<const floatObj*>(o)->value;

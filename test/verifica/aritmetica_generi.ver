@@ -1,0 +1,19 @@
+aritmetica_generi:14: operand refuted
+  counterexample: a = nil
+aritmetica_generi:32: operand refuted
+  counterexample: a = <other value>
+aritmetica_generi:36: operand refuted
+  counterexample: a = <other value>
+aritmetica_generi:40: operand refuted
+  counterexample: s = <other value>
+aritmetica_generi:44: operand refuted
+  counterexample: s = <other value>
+aritmetica_generi:48: operand refuted
+  counterexample: s = <other value>
+aritmetica_generi:52: operand refuted
+  counterexample: d = <other value>
+aritmetica_generi:56: operand refuted
+  counterexample: c = <other value>, d = <other value>
+aritmetica_generi:60: operand refuted
+  counterexample: a = <other value>, s = <other value>
+verify: 0 proved, 9 refuted, 0 not proved

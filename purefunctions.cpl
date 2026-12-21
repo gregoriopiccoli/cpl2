@@ -1,22 +1,31 @@
 import math
 
 class point
-  var float x,y
+  var float! x:=0,y:=0
 end
+-- verify (change attributi-verify): x e y sono float! senza valore iniziale, quindi point() li lascia
+-- nil e euclidea su un point() appena costruito fallisce davvero: ./verify purefunctions da'
+-- "purefunctions:27: operand refuted" con a.x = nil, b.x = nil (e lo stesso per y). Con
+--   var float! x := 0.0, y := 0.0
+-- le due sottrazioni diventano "operand proved assuming attributes" (un T! con valore iniziale non e'
+-- nil, salvo un oggetto ancora in costruzione), e restano solo i refuted di punto: punto(nil, nil)
+-- scrive nil in un float!
 
-func float distance(point x, point y) pure abstract
+func float distance(point a, point b) pure abstract
 law distance.symmetry(point x, point y) distance(x,y)=distance(y,x) 
 law distance.zero(point x) distance(x,x)=0
 law distance.positive(point x, point y) distance(x,y)>=0
 law distance.equality(point x, point y) distance(x,y)=0 implies x=y
 law distance.tringular(point x, point y, point z) distance(x,y)+distance(y,z)>=distance(x,z)
 
-func float euclidea(point x,point y) <distance> pure
+func float euclidea(point a,point b) <distance> pure
   --? "calcola la distanza euclidea tra x e y"
   -- sqrt((x.x-y.x)^2 + (x.y-y.y)^2) con math.Hypot: niente overflow nei quadrati intermedi, e
   -- Hypot(-a,-b) = Hypot(a,b) esattamente, quindi euclidea(x,y) = euclidea(y,x) (legge symmetry);
   -- con x = y le differenze sono 0.0 e il risultato e' 0.0 (legge zero)
-  result := math.Hypot(x.x - y.x, x.y - y.y)
+  --pre x<>nil and y<>nil
+  assume math.Hypot(a.x - b.x, a.y - b.y)>=0
+  result := math.Hypot(a.x - b.x, a.y - b.y)
   --? end
 end
 

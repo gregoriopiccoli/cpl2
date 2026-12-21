@@ -1,0 +1,61 @@
+-- verify: aritmetica e confronti sui generi di base (change attributi-verify, A)
+import math
+
+-- float e int: nessun operand, nessun overflow, un float non nil
+func float! numeri(float! a, float! b, int! n)
+  var float! s := a + b - a * b / n
+  var bool c1 := s - n < a
+  var bool c2 := a = n
+  result := math.Hypot(a - b, -a)
+end
+
+-- un float che puo' essere nil
+func float forseNil(float a)
+  result := a + 1
+end
+
+-- stringhe e date
+func str! testi(str! s, str! t)
+  var bool c1 := s < t
+  var bool c2 := s <> t
+  result := s + t + "x"
+end
+
+proc tempi(date! d, datetime! dt, clocktime! c1, clocktime! c2)
+  var bool r1 := d < dt
+  var bool r2 := dt >= d
+  var bool r3 := c1 = c2
+end
+
+-- errori certi
+proc modFloat(float! a)
+  ? a mod 2
+end
+
+proc divFloat(float! a)
+  ? 7 div a
+end
+
+proc strPiuInt(str! s)
+  ? s + 1
+end
+
+proc menoStr(str! s)
+  ? -s
+end
+
+proc strPerInt(str! s)
+  ? s * 2
+end
+
+proc dataPiu(date! d)
+  ? d + 1
+end
+
+proc oraContraData(clocktime! c, date! d)
+  ? c < d
+end
+
+proc floatUgualeStr(float! a, str! s)
+  ? a = s
+end

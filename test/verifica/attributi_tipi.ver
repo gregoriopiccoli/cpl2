@@ -1,0 +1,20 @@
+attributi_tipi:11: argument x of math.Hypot proved assuming attributes
+attributi_tipi:11: argument y of math.Hypot proved assuming attributes
+attributi_tipi:15: operand refuted
+  counterexample: this.z = nil
+attributi_tipi:17: class punto proved
+attributi_tipi:21: operand proved assuming attributes
+attributi_tipi:21: operand proved assuming attributes
+attributi_tipi:27: operand proved
+attributi_tipi:32: operand refuted
+  counterexample: p = <other value>, p.conta = nil
+attributi_tipi:32: overflow refuted
+  counterexample: p = <other value>, p.conta = 9223372036854775807
+attributi_tipi:32: type of result proved
+attributi_tipi:37: type of conta refuted
+  counterexample: p = <other value>
+attributi_tipi:44: operand proved assuming attributes
+attributi_tipi:46: class nome proved
+attributi_tipi:54: class conto proved
+attributi_tipi:57: assert proved assuming laws and attributes
+verify: 11 proved (1 assuming laws, 6 assuming attributes), 4 refuted, 0 not proved

@@ -2730,6 +2730,48 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `test/verifica/chiamate_metodi.cpl` (seven refuted cases in `controesempi.cpl`). Manual: `docs/verify
   in cpl2.md` 5.4. Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-21-chiamate-metodi-verify`.
+- **Operators on genres, attributes** (change attributi-verify). **A**: in `aritmetica`, `confronto`,
+  `uguale` and `UMINUS`, when both operands have a known genre (`genereNoto`: not opaque, or opaque
+  with `di`), `okAritmetica`/`okConfronto` repeat the interpreter's `check_*` (a comment at
+  `floatObj::check_num` says so): float with float/int in `+ - * /`, unary minus and comparisons give
+  a `#float` (exact, fresh `id`) or a bool, `str + str` a `#str`, comparisons str/str, date/datetime,
+  clocktime/clocktime are defined; anything else of known genre is a certain `operand` error. A value
+  with `di` is never an int, so no `overflow`/`division by zero` obligation. **B**: `leggiClassi`
+  records per attribute the type p-code (`MembroClasse::tipoDa/tipoA`, the type before the first
+  `VAR` of a list), `iniziale` (a `STORE`/`STORE_INIT` in `campi.init`), `inizialeCodice`, `guardato`
+  (`GUARD`), and per class `invarianti` (`CLASS_INVARIANT`); `infoAttributo(cls, n)` (memoized,
+  table not `incerto`, a typed attribute whose type `valutaTipi` evaluates and is not `T_UNK`) gives
+  the key `K` (per declaring class), the `TipoD`, `iniziale`, `guardato`, `libero` (not local, const
+  or guarded); `gerarchiaInvarianti(cls)` (bases and conformance, unknown classes count as yes).
+  `LOADX x` on an instance of such a class (`attributoDi`), and in a method a bare `LOAD x` the unit
+  does not declare (`attributoNudo`, needs `haThis`: `preparaUnita` now gives every method unit a
+  stable `thisLegato`) read the attribute with no `effetti()`. A `T!` attribute with an initial value
+  is non-nil outside `campi.init` units: an axiom on an `esatta` receiver, else an entry of
+  `Ctx::ipotesiAttributi`. **C**: `Ctx::vers` records how a version was born (1 attribute write
+  `K`, object id, value terms; 2 container write; 3 creation of an object with nil attributes; 4 merge
+  with mothers and path conditions); unlisted versions (entry, `effetti`, `havoc`) are bases. A read
+  climbs the chain (`attrIn`: `ite(p = id, value, mother)`), down to the uninterpreted
+  `at<K>_t/i/b/o(id, version)` with the type (nil allowed) as axiom. `sCont` skips attribute writes
+  and creations for lengths and keys (`lunghezza`, `haChiave`, `letterali`). Writes (`STOREX`, bare
+  `STORE`, `STORE_INIT`) check `type of x` and are precise (`scriviAttributo`) on `thisLegato` or an
+  exact instance whose hierarchy has no invariants, for an unguarded attribute; otherwise
+  `effetti()` (owner's decision, 2026-12-21: an invariant of a derived class may run code). `C()`
+  (`oggettoNuovo`) assumes the new id differs from every id in variables, stack, inputs and `this`;
+  for a simple class it adds a creation version. A read at the entry version of an input (parameter,
+  `this` outside `Init`/`campi.init`) adds `<input>.<x>` to `ingressi` and is exact when the
+  attribute is `libero` and the receiver's hierarchy has no invariants, so methods reading `int`
+  attributes now get real `operand`/`overflow refuted`. Report: after a `sat` plain query a unit
+  with attribute hypotheses asks again with them (`chiedi(..., conAttributi)`): `unsat` is `proved
+  assuming attributes`, `sat` takes that model for the refutation; after laws, `proved assuming laws
+  and attributes`; the summary is `verify: <p> proved (<l> assuming laws, <a> assuming attributes),
+  ...` (non-zero parts only). Also: in a method a `math`-like native import symbol is recognized when
+  the class blocks the name. Not done: generic classes and classes of other modules, `with` types,
+  `C.x`, writes through `@x`, attributes after a loop that writes them, invariants as hypotheses,
+  float values. Tests: `test/verifica/aritmetica_generi.cpl`, `attributi_tipi.cpl`,
+  `attributi_valori.cpl` (19 refuted cases in `controesempi.cpl`, with `stati_classi`); `.ver` changed:
+  `dichiarazioni_classi`, `invarianti`, `nomi_membri`, `stati_classi`, `uguaglianza_istanze`,
+  `leggi_ipotesi` (all reviewed against the previous binary). Manual: `docs/verify in cpl2.md` 4 and
+  5.5. Spec: `openspec/specs/contract-verifier`; the change is archived as `2026-12-21-attributi-verify` (the summary requirement was split in two after archiving, for the 500-character limit).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2891,7 +2933,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl` (2026-12-21). The script hides `proved assuming laws` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl` (2026-12-21). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

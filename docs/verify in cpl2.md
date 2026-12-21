@@ -72,7 +72,7 @@ end
 ```
 $ ./verify m
 m:2: operand refuted
-  counterexample: a = 0, b = nil
+  counterexample: a = nil, b = nil
 m:2: overflow refuted
   counterexample: a = -9223372036854775808, b = -1
 verify: 4 proved, 2 refuted, 0 not proved
@@ -352,6 +352,8 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 |---|---|
 | `proved` | l'obbligo vale **sempre** |
 | `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
+| `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil** (sezione 5.5) |
+| `proved assuming laws and attributes` | servono tutte e due le ipotesi |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo `class`: la dichiarazione è sbagliata, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
@@ -366,6 +368,14 @@ Le garanzie:
 - **`proved assuming laws`** vale quanto le leggi usate: `verify` non le dimostra, le prende per vere.
   `./interpreter -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
   restano nascoste come loro.
+- **`proved assuming attributes`** vale per ogni programma salvo un caso raro: un oggetto ancora in
+  costruzione, il cui attributo `T!` è letto prima che il suo valore iniziale sia scritto. Succede solo
+  se l'inizializzatore di un attributo (o di una classe base precedente, anche di un altro modulo, con
+  l'ereditarietà multipla) chiama un metodo che legge l'attributo. Si elenca e si nasconde come le
+  `proved`.
+
+Il riepilogo conta le dimostrazioni con un'ipotesi fra le `proved` e le dice fra parentesi:
+`verify: 8 proved (1 assuming laws, 2 assuming attributes), ...` (una con entrambe conta in tutte e due).
 - **`not proved`** non dice niente: il "possibile controesempio" va controllato a mano.
 
 Nei controesempi un valore che non è `nil`, un intero o un bool (una stringa, un oggetto...) si scrive
@@ -536,16 +546,18 @@ m:3: operand proved
 m:3: post not proved
   possible counterexample: n = 0
 m:3: type of result proved
+m:5: for i proved
 m:6: operand not proved
   possible counterexample: n = 0
 m:6: overflow not proved
   possible counterexample: n = 0
 m:6: type of result proved
+m:7: for i proved
 m:7: operand proved
 m:7: overflow not proved
   possible counterexample: n = 9223372036854775807
 m:7: type of i proved
-verify: 5 proved, 0 refuted, 4 not proved
+verify: 7 proved, 0 refuted, 4 not proved
 ```
 
 Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Lo
@@ -565,7 +577,7 @@ end
 
 ```
 $ ./verify m
-verify: 18 proved, 0 refuted, 0 not proved
+verify: 20 proved, 0 refuted, 0 not proved
 ```
 
 Per un ciclo con invarianti `verify` fa un'induzione:
@@ -777,6 +789,74 @@ codice del modulo, nemmeno dopo una chiamata.
   variabili, lasciate al risolutore).
 - **Stringhe, float, date, contenitori, oggetti:** solo il **genere** o la **classe**: abbastanza per
   `type of x`, non per il valore. `s.Len` di una stringa è un intero non negativo sconosciuto.
+- **Operatori sui generi:** con operandi di genere noto `verify` ripete le regole dell'interprete.
+  `float` con `float` o `int` in `+ - * /`, nel meno unario e nei confronti dà un float (o un bool)
+  senza `operand` né `overflow`; `str + str` dà una stringa; i confronti fra stringhe, fra `date` e
+  `datetime` (in ogni ordine) e fra due `clocktime` sono definiti. Il resto è un errore certo
+  (`operand refuted`): `div`/`mod` con un float, `str + 1`, `-s` su una stringa, `d + 1` su una data,
+  un `clocktime` confrontato con una data, `1.5 = "a"`. Un operando che può essere nil resta un
+  `operand` da dimostrare.
+- **Attributi:** `o.x`, con `o` un'istanza di una classe del modulo, è un valore del **tipo
+  dichiarato** di `x` (nil compreso), su qualunque ricevente: una derivata non può ridichiarare un
+  attributo. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` con un valore iniziale non è
+  nil: su un'istanza costruita qui (`var punto p := punto()`) è un fatto, altrimenti un'ipotesi
+  (`proved assuming attributes`, sezione 4). Un attributo `T!` senza valore iniziale può essere nil.
+- **Valori degli attributi:** il valore di un attributo dipende dall'oggetto e dallo stato. Dopo una
+  scrittura `this.n := 3` (o `n := 3`) in un metodo, `n` vale 3; due letture dello stesso attributo
+  senza scritture né chiamate in mezzo sono uguali; scrivere un altro attributo, un altro oggetto o un
+  contenitore non cambia niente altro, e una scrittura di attributo non cambia le lunghezze dei
+  contenitori. Sono **precise** solo le scritture su `this` in un metodo e su un'istanza costruita qui
+  di una classe senza invarianti, di un attributo non protetto da uno stato: le altre (`p.n := 3` su un
+  parametro) possono eseguire codice (un invariante, anche di una derivata di un altro modulo, una
+  condizione di stato) e contano come una chiamata. Una **chiamata** rende sconosciuti tutti gli
+  attributi, come un ciclo quelli che scrive. `C()` di una classe senza `Init` né valori iniziali dà
+  un oggetto diverso da ogni altro, con gli attributi nil.
+- **Attributi negli ingressi:** un attributo di un parametro o di `this` letto all'ingresso è un
+  ingresso, e compare nel controesempio (`p.visite = nil`). Un attributo né `local` né `const` né
+  protetto, di una classe senza invarianti, può avere qualunque valore del suo tipo (lo può scrivere
+  chiunque), quindi un obbligo che ne dipende può essere `refuted`; con un invariante è al più `not
+  proved`. In `Init` e negli inizializzatori `this` non è un ingresso qualunque. Due parametri possono
+  essere lo stesso oggetto: nei controesempi gli oggetti si scrivono `<other value>`, e un aliasing si
+  riconosce solo dai valori degli attributi.
+
+```
+import math
+
+class punto
+  var float! x := 0.0, y := 0.0
+  var int visite
+
+  proc visita()
+    visite := 1
+    assert visite = 1
+  end
+end
+
+func float! distanza(punto! a, punto! b)
+  result := math.Hypot(a.x - b.x, a.y - b.y)
+end
+
+proc conta(punto! p)
+  ? p.visite + 1
+end
+```
+
+```
+$ ./verify --all at
+at:9: assert proved
+at:11: class punto proved
+at:14: operand proved assuming attributes
+at:14: operand proved assuming attributes
+at:18: operand refuted
+  counterexample: p = <other value>, p.visite = nil
+at:18: overflow refuted
+  counterexample: p = <other value>, p.visite = 9223372036854775807
+verify: 4 proved (2 assuming attributes), 2 refuted, 0 not proved
+```
+
+Gli argomenti di `math.Hypot` sono differenze di float, quindi float non nil: nessun obbligo. Alla riga
+18 basta un punto con `visite` nil (`p.visite := nil` è permesso: `int` ammette nil), o con il massimo
+intero.
 - **Lunghezze e chiavi:** un array, una tupla o un dict ha una **lunghezza simbolica**, la stessa
   finché nessuna chiamata può aver cambiato gli oggetti: `a.Len` è quella, e `a[i]` la confronta con
   `i`. Un letterale ha la lunghezza dei suoi elementi, una tupla `tuple[int, str]` due posizioni;
@@ -932,7 +1012,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   `Permutation`...).
 - **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict
   dopo `Remove`/`Clear`, una copia `Clone()`, i contenitori resi costanti da `const`.
-- **Valori** di stringhe, float, date e contenitori; i predicati `with`; gli enum di classe e di
+- **Valori** di stringhe, float, date e contenitori (di un float si sa solo che è un float); gli
+  attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
+  le scritture di attributi attraverso `@x`; gli invarianti di classe come ipotesi; i predicati `with`; gli enum di classe e di
   altri moduli; quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la

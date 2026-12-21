@@ -47,5 +47,6 @@ invarianti:50: overflow not proved
 invarianti:50: type of k proved
 invarianti:51: operand proved
 invarianti:56: operand not proved
+  possible counterexample: this.saldo = nil
 invarianti:57: class Conto proved
 verify: 41 proved, 1 refuted, 6 not proved

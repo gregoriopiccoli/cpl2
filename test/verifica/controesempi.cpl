@@ -33,6 +33,10 @@ import quantificatori
 import variabile_testa
 import costanti_modulo
 import chiamate_metodi
+import aritmetica_generi
+import attributi_tipi
+import attributi_valori
+import stati_classi
 
 proc prova(any f, any a ...)
   try
@@ -193,3 +197,30 @@ prova(chiamate_metodi.diamante)
 prova(chiamate_metodi.argomentoNil)
 prova(chiamate_metodi.thisSbagliato)
 prova(chiamate_metodi.locale)
+-- aritmetica e confronti sui generi di base (change attributi-verify); <other value> scelto a mano
+prova(aritmetica_generi.forseNil, nil)
+prova(aritmetica_generi.modFloat, 1.5)
+prova(aritmetica_generi.divFloat, 2.5)
+prova(aritmetica_generi.strPiuInt, "a")
+prova(aritmetica_generi.menoStr, "a")
+prova(aritmetica_generi.strPerInt, "a")
+prova(aritmetica_generi.dataPiu, #2026-01-01#)
+prova(aritmetica_generi.oraContraData, #10:00#, #2026-01-01#)
+prova(aritmetica_generi.floatUgualeStr, 1.5, "a")
+-- attributi (change attributi-verify): istanze costruite e impostate con i valori del controesempio
+prova(attributi_tipi.punto().terza)
+var any pc := attributi_tipi.punto()
+prova(attributi_tipi.successivo, pc)
+pc.conta := 9223372036854775807
+prova(attributi_tipi.successivo, pc)
+prova(attributi_tipi.scriviSbagliato, pc)
+prova(attributi_valori.C().alias, attributi_valori.C())
+var any cv := attributi_valori.C()
+prova(cv.ingresso)
+cv.n := 0
+prova(cv.ingresso)
+var any pv := attributi_valori.P()
+prova(attributi_valori.ingressoParametro, pv)
+pv.n := 0
+prova(attributi_valori.ingressoParametro, pv)
+prova(stati_classi.C().metti, 1)

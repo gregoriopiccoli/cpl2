@@ -155,6 +155,15 @@ struct Ctx {
   int versioni=0;
   vector<string> leggi;
   vector<shared_ptr<Applicazione>> applicazioni;
+  // change attributi-verify: come e' nata ogni versione dello stato (le altre sono basi: ingresso,
+  // effetti, havoc). 1 scrittura dell'attributo K dell'oggetto id con val (etichetta, intero, bool,
+  // identita'), 2 scrittura in un contenitore, 3 creazione dell'oggetto id (attributi nil), 4 unione
+  // (le madri con le condizioni dei cammini). Le ipotesi "non nil" sugli attributi (solo nelle query
+  // con le ipotesi, come le leggi)
+  struct Versione { int tipo=0; int madre=-1; int K=-1; string id; vector<string> val; bool approx=false;
+                    vector<int> madri; vector<string> pcs; };
+  map<int,Versione> vers;
+  vector<string> ipotesiAttributi;
   void dichiara(const string& riga,const string& nome){
     if (dichiarati.insert(nome).second) righe.push_back(riga);
   }
@@ -720,6 +729,9 @@ static bool classeBloccaNome(const string& cls,const string& n);
 // dei membri: la ridefinizione piu' vicina) come nome di unita' <origine>.<m>; "" se cls non e' una
 // classe non generica del modulo, la tabella e' incerta, m non e' un metodo, e' generico o local
 static string metodoDiClasse(const string& cls,const string& m);
+// change attributi-verify: un attributo modellato di una classe del modulo (tabella certa): la chiave
+// K delle sue funzioni (per la classe che lo dichiara), il tipo, se ha un valore iniziale, se e'
+// protetto da uno stato; e se la gerarchia di una classe ha invarianti
 
 struct Interrotto { string motivo; };
 
@@ -803,6 +815,9 @@ static TipoS completoD(const TipoD& d){
   TipoS r; r.t=d.par>=0?T_UNK:d.t; r.cls=d.par>=0?"":d.cls; return r;
 }
 static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
+struct InfoAttr { int K=-1; TipoD d; bool iniziale=false, guardato=false, libero=false; };
+static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
+static bool gerarchiaInvarianti(const string& cls);
 
 // i parametri valore delle classi generiche del modulo (change parametri-valore): "<Classe> <nome>",
 // l'operando di LOAD_PARTIPO, -> il tipo dichiarato. Solo int, bool e i tipi base con un genere: un
@@ -1558,7 +1573,13 @@ struct Esec {
     string pc="false";
     for (Stato* s:vivi) { pcs.push_back(s->pc); pc=eOr(pc,s->pc); r.approx|=s->approx; }
     r.stato=vivi[0]->stato;
-    for (Stato* s:vivi) if (s->stato!=r.stato) { r.stato=++C().versioni; break; }
+    for (Stato* s:vivi) if (s->stato!=r.stato) {
+      // change attributi-verify: l'unione ricorda le madri, per gli attributi e le lunghezze
+      Ctx::Versione ver; ver.tipo=4;
+      for (size_t j=0;j<vivi.size();j++) { ver.madri.push_back(vivi[j]->stato); ver.pcs.push_back(pcs[j]); }
+      r.stato=nuovaVersione(ver);
+      break;
+    }
     r.pc=C().def("Bool",pc);
     for (Stato* s:vivi) if (s->pila.size()!=vivi[0]->pila.size()) interrompi("stack at a label");
     for (size_t k=0;k<vivi[0]->pila.size();k++) {
@@ -1841,12 +1862,57 @@ struct Esec {
   // ---- operazioni
 
   // + - * fra interi, o un valore opaco se un operando non e' un intero
+  // ---- change attributi-verify (D1): gli operatori sui generi di base. Un valore opaco con di
+  // "#float", "#str"... ha, quando la sua etichetta e' 3, quel genere; con di un altro genere o una
+  // classe non e' nessuno di questi; con di vuoto non si sa (noto false)
+  static bool genereNoto(const Val& v){ return !v.opaco || !v.di.empty(); }
+  string g3(const Val& v,const char* g){
+    if (!v.opaco) return "false";
+    if (v.di==g) return tagE(v,3);
+    return "false";
+  }
+  string numero(const Val& v){ return eOr(tagE(v,1),g3(v,"#float")); }
+  string unData(const Val& v){ return eOr(g3(v,"#date"),g3(v,"#datetime")); }
+  // l'operando e' definito per l'interprete (basetypes.cpp, check_int/to_float/check_str e i
+  // confronti delle date); anche le combinazioni di interi e booleani di prima
+  string okAritmetica(int code,const Val& a,const Val& b){
+    string interi=eAnd(tagE(a,1),tagE(b,1));
+    if (code==P_IDIV || code==P_MOD) return interi;
+    string ok=eOr(interi,eAnd(eAnd(numero(a),numero(b)),eOr(g3(a,"#float"),g3(b,"#float"))));
+    if (code==P_PLUS) ok=eOr(ok,eAnd(g3(a,"#str"),g3(b,"#str")));
+    return ok;
+  }
+  string okConfronto(const Val& a,const Val& b){
+    string ok=eAnd(numero(a),numero(b));
+    ok=eOr(ok,eAnd(g3(a,"#str"),g3(b,"#str")));
+    ok=eOr(ok,eAnd(unData(a),unData(b)));
+    ok=eOr(ok,eAnd(g3(a,"#clocktime"),g3(b,"#clocktime")));
+    return ok;
+  }
+  // il genere del risultato con etichetta 3 di un'operazione definita: #float, #str o "" se puo'
+  // essere l'uno o l'altro (o se un operando non e' noto)
+  string genereRisultato(int code,const Val& a,const Val& b){
+    if (!genereNoto(a) || !genereNoto(b)) return "";
+    bool f=g3(a,"#float")!="false" || g3(b,"#float")!="false";
+    bool st=code==P_PLUS && g3(a,"#str")!="false" && g3(b,"#str")!="false";
+    if (f && !st) return "#float";
+    if (st && !f) return "#str";
+    return "";
+  }
+
   Val aritmetica(int code,const Val& a,const Val& b){
     bool approx=a.approx || b.approx || a.opaco || b.opaco;
     string entrambi=eAnd(tagE(a,1),tagE(b,1));
+    // un valore di un genere o di una classe (nil o un oggetto) non e' mai un int: nessun overflow
+    if ((a.opaco && !a.di.empty()) || (b.opaco && !b.di.empty())) entrambi="false";
     string cattivo=eOr(eOr(tagE(a,0),tagE(a,2)),eAnd(tagE(a,1),eOr(tagE(b,0),tagE(b,2))));
+    bool noti=genereNoto(a) && genereNoto(b);
+    string okOp=okAritmetica(code,a,b);
+    // con i generi noti l'errore e' certo quando l'operazione non e' definita, e l'approssimazione e'
+    // solo quella dei valori (un float opaco e' comunque un float)
+    if (noti) { cattivo=eNot(okOp); approx=a.approx || b.approx; }
     if (code==P_PLUS || code==P_MINUS || code==P_MULT || code==P_DIV || code==P_IDIV || code==P_MOD)
-      operando(entrambi,cattivo,approx);
+      operando(okOp,cattivo,approx);
     string r;
     if (code==P_PLUS) r=eOp("+",a.i,b.i);
     else if (code==P_MINUS) r=eOp("-",a.i,b.i);
@@ -1874,7 +1940,9 @@ struct Esec {
     v.approx=a.approx || b.approx;
     v.opaco=a.opaco || b.opaco;
     if (v.tag=="1") v.opaco=false;
-    if (v.opaco) v.approx=true;
+    string g=v.opaco?genereRisultato(code,a,b):"";
+    if (!g.empty()) { v.di=g; v.esatta=true; v.id=nuovaIdentita(); }
+    else if (v.opaco) v.approx=true;
     return v;
   }
 
@@ -1882,7 +1950,9 @@ struct Esec {
     bool approx=a.approx || b.approx || a.opaco || b.opaco;
     string entrambi=eAnd(tagE(a,1),tagE(b,1));
     string cattivo=eOr(eOr(tagE(a,0),tagE(a,2)),eAnd(tagE(a,1),eOr(tagE(b,0),tagE(b,2))));
-    operando(entrambi,cattivo,approx);
+    string okOp=okConfronto(a,b);
+    if (genereNoto(a) && genereNoto(b)) { cattivo=eNot(okOp); approx=a.approx || b.approx; }
+    operando(okOp,cattivo,approx);
     const char* op=code==P_LT?"<":code==P_LE?"<=":code==P_GT?">":">=";
     string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
     Val v=vBool(C().def("Bool",eIte(entrambi,eOp(op,a.i,b.i),fresco)),a.approx || b.approx || a.opaco || b.opaco);
@@ -1893,13 +1963,26 @@ struct Esec {
   // con un valore non nil di altro tipo e' un errore (un float a destra di un int no: sconosciuto)
   Val uguale(bool diverso,const Val& a,const Val& b){
     bool approx=a.approx || b.approx || a.opaco || b.opaco;
+    bool approxOp=approx;     // l'obbligo operand; il risultato resta approssimato (fresco)
     string conNil=eOr(tagE(a,0),tagE(b,0));
     string ok=eOr(conNil,eOr(eAnd(tagE(a,1),tagE(b,1)),eAnd(tagE(a,2),tagE(b,2))));
     // un'istanza di una classe a sinistra si confronta con ogni valore: Eq o l'identita' (change
     // uguaglianza-istanze); un errore dentro Eq e' quello di una chiamata, che si assume non avvenga
     if (!a.di.empty() && a.di[0]!='#' && a.di[0]!='&' && a.di[0]!='@') ok=eOr(ok,tagE(a,3));
+    // change attributi-verify: numeri fra loro (1 = 1.0), stringhe, date e datetime, clocktime; un
+    // valore di un enum a sinistra (identita', mai un errore)
+    ok=eOr(ok,okConfronto(a,b));
+    if (a.di.compare(0,3,"#e:")==0) ok=eOr(ok,tagE(a,3));
     string cattivo=eOr(eAnd(tagE(a,1),tagE(b,2)),eAnd(tagE(a,2),eOr(tagE(b,1),tagE(b,3))));
-    operando(ok,cattivo,approx);
+    // con un operando di base a sinistra e uno di genere noto a destra, il resto e' un errore certo
+    static const char* base[]={"#float","#str","#date","#datetime","#clocktime"};
+    if (genereNoto(a) && genereNoto(b)) {
+      string sx=eOr(tagE(a,1),tagE(a,2));
+      for (const char* g:base) sx=eOr(sx,g3(a,g));
+      cattivo=eOr(cattivo,eAnd(eAnd(sx,eNot(tagE(b,0))),eNot(ok)));
+      approxOp=a.approx || b.approx;
+    }
+    operando(ok,cattivo,approxOp);
     string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
     string r=eIte(conNil,eAnd(tagE(a,0),tagE(b,0)),
              eIte(eAnd(tagE(a,1),tagE(b,1)),eEq(a.i,b.i),
@@ -1970,7 +2053,8 @@ struct Esec {
 
   void simboloNativo(const string& nome){
     if (!nativiImportati.count(nome)) return;
-    if (u && (u->metodo || u->nomiDichiarati.count(nome))) return;
+    // in un metodo solo se la classe blocca il nome: nessun membro della gerarchia lo nasconde
+    if (u && ((u->metodo && !classeBloccaNome(u->classe,nome)) || u->nomiDichiarati.count(nome))) return;
     cima().nativo=nome;
   }
 
@@ -2256,8 +2340,8 @@ struct Esec {
       string l0; bool e0=false;
       if (ric && f.cont=="array" && !ric->id.empty()) { Lun L=lunghezza(*ric); l0=L.t; e0=L.esatta; }
       int s0=st.stato;
-      st.stato=++C().versioni;   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
-      for (auto& [id,L]:letterali) if (L.stato==s0 && (!ric || id!=ric->id)) L.stato=st.stato;
+      { Ctx::Versione ver; ver.tipo=2; ver.madre=s0; st.stato=nuovaVersione(ver); }   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
+      for (auto& [id,L]:letterali) if (sCont(L.stato)==sCont(s0) && (!ric || id!=ric->id)) L.stato=st.stato;
       if (!l0.empty()) {
         const string& fn=f.nome;
         string d=fn=="Clear"?"0":fn=="Remove"?"(- "+l0+" 1)":"(+ "+l0+" 1)";
@@ -2316,8 +2400,10 @@ struct Esec {
     // il costruttore di una classe del modulo: senza argomenti, e senza Init ne' inizializzatori
     // non esegue codice; altrimenti gli effetti di una chiamata. Il valore e' un'istanza esatta
     if (!callee.classe.empty() && !prg[qui].callConFlag) {
-      if (narg>0 || !classeSemplice(callee.classe)) effetti();
+      bool semplice=narg==0 && classeSemplice(callee.classe);
+      if (!semplice) effetti();
       Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
+      oggettoNuovo(v,semplice);      // change attributi-verify
       push(v);
       return;
     }
@@ -2565,14 +2651,15 @@ struct Esec {
       return {to_string(r.dich->args.size()),true};
     if (!r.id.empty()) {
       auto l=letterali.find(r.id);
-      if (l!=letterali.end() && l->second.stato==st.stato) {
+      if (l!=letterali.end() && sCont(l->second.stato)==sCont(st.stato)) {
         if (l->second.lun>=0) return {to_string(l->second.lun),true};
         if (l->second.completo) return {to_string(l->second.chiavi.size()),true};
       }
       C().dichiara("(declare-fun lun (Int Int) Int)","lun");
-      string t="(lun "+idTermine(r)+" "+to_string(st.stato)+")";
+      int sc=sCont(st.stato);
+      string t="(lun "+idTermine(r)+" "+to_string(sc)+")";
       if (C().dichiarati.insert("lun:"+t).second) C().assioma(eAnd(eOp(">=",t,"0"),eOp("<=",t,"4611686018427387904")));
-      return {t,modo==M_UNITA && (st.stato==statoIngresso || lunEsatte.count(t)) && !r.approx};
+      return {t,modo==M_UNITA && (sc==statoIngresso || lunEsatte.count(t)) && !r.approx};
     }
     return {nuovaLun(),false};
   }
@@ -2605,8 +2692,9 @@ struct Esec {
     if (d.id.empty()) return "";
     C().dichiara("(declare-fun ha (Int Int Int Int Bool Int) Bool)","ha");
     vector<string> t=termineChiave(k);
-    esatta=modo==M_UNITA && st.stato==statoIngresso && !d.approx;
-    return "(ha "+idTermine(d)+" "+to_string(st.stato)+" "+t[0]+" "+t[1]+" "+t[2]+" "+t[3]+")";
+    int sc=sCont(st.stato);
+    esatta=modo==M_UNITA && sc==statoIngresso && !d.approx;
+    return "(ha "+idTermine(d)+" "+to_string(sc)+" "+t[0]+" "+t[1]+" "+t[2]+" "+t[3]+")";
   }
   // una scrittura in un contenitore: nuova versione dello stato; le lunghezze e le chiavi dei
   // letterali (oggetti raggiungibili solo con la loro identita') restano, la lunghezza del
@@ -2615,8 +2703,8 @@ struct Esec {
     int s0=st.stato;
     string lun0; bool e0=false;
     if (!c.id.empty() && !chiave && c.di!="#dict") { Lun L=lunghezza(c); lun0=L.t; e0=L.esatta; }
-    st.stato=++C().versioni;
-    for (auto& [id,L]:letterali) if (L.stato==s0) L.stato=st.stato;
+    { Ctx::Versione ver; ver.tipo=2; ver.madre=s0; st.stato=nuovaVersione(ver); }
+    for (auto& [id,L]:letterali) if (sCont(L.stato)==sCont(s0)) L.stato=st.stato;
     if (!lun0.empty()) {
       Lun L1=lunghezza(c);
       fattoSulCammino(eOp("=",L1.t,lun0));
@@ -2625,7 +2713,7 @@ struct Esec {
     if (chiave && !c.id.empty()) {
       auto l=letterali.find(c.id);
       string kc;
-      if (l!=letterali.end() && l->second.stato==st.stato) {
+      if (l!=letterali.end() && sCont(l->second.stato)==sCont(st.stato)) {
         if (chiaveCostante(*chiave,kc)) l->second.chiavi.insert(kc); else l->second.completo=false;
       }
       bool e;
@@ -2654,7 +2742,7 @@ struct Esec {
     string kc;
     if (!d.id.empty()) {
       auto l=letterali.find(d.id);
-      if (l!=letterali.end() && l->second.stato==st.stato && chiaveCostante(k,kc)) {
+      if (l!=letterali.end() && sCont(l->second.stato)==sCont(st.stato) && chiaveCostante(k,kc)) {
         if (l->second.chiavi.count(kc)) return;
         if (l->second.completo) {
           bool prima=erroreCerto;
@@ -2707,6 +2795,182 @@ struct Esec {
     C().dichiara("(declare-const "+v.id+" Int)",v.id);
     return v.id;
   }
+  // ---- change attributi-verify: i valori degli attributi
+
+  // la versione dello stato per le lunghezze e le chiavi dei contenitori: le scritture di attributi
+  // e le creazioni di oggetti non le cambiano (un'unione di madri con la stessa versione nemmeno)
+  int sCont(int s){
+    for (;;) {
+      auto it=C().vers.find(s);
+      if (it==C().vers.end()) return s;
+      const Ctx::Versione& v=it->second;
+      if (v.tipo==1 || v.tipo==3) { s=v.madre; continue; }
+      if (v.tipo==4) {
+        int r=-1;
+        for (int m:v.madri) { int x=sCont(m); if (r<0) r=x; else if (r!=x) return s; }
+        return r<0?s:r;
+      }
+      return s;
+    }
+  }
+  int nuovaVersione(const Ctx::Versione& v){
+    int s=++C().versioni;
+    C().vers[s]=v;
+    return s;
+  }
+  // l'attributo K dell'oggetto p in una versione base: le funzioni atK_t/i/b/o, con il tipo
+  // dichiarato come assioma
+  vector<string> baseAttr(const InfoAttr& a,const string& p,int s){
+    string nm="at"+to_string(a.K)+"_";
+    C().dichiara("(declare-fun "+nm+"t (Int Int) Int)",nm+"t");
+    C().dichiara("(declare-fun "+nm+"i (Int Int) Int)",nm+"i");
+    C().dichiara("(declare-fun "+nm+"b (Int Int) Bool)",nm+"b");
+    C().dichiara("(declare-fun "+nm+"o (Int Int) Int)",nm+"o");
+    string args=" "+p+" "+to_string(s)+")";
+    vector<string> r={"("+nm+"t"+args,"("+nm+"i"+args,"("+nm+"b"+args,"("+nm+"o"+args};
+    if (C().dichiarati.insert("atv:"+r[0]).second) {
+      C().assioma("(<= 0 "+r[0]+")"); C().assioma("(<= "+r[0]+" 3)");
+      C().assioma(nelRange(r[1]));
+      Val v; v.tag=r[0]; v.i=r[1]; v.b=r[2];
+      C().assioma(vincolo(conNil(a.d.t),v));     // nil possibile: var T! x senza valore iniziale
+    }
+    return r;
+  }
+  // l'attributo K dell'oggetto p nella versione s, risalendo la catena (D4). pulita: ogni scrittura
+  // attraversata e' esatta; basi le versioni base raggiunte
+  vector<string> attrIn(const InfoAttr& a,const string& p,int s,bool& pulita,set<int>& basi){
+    auto it=C().vers.find(s);
+    if (it==C().vers.end()) { basi.insert(s); return baseAttr(a,p,s); }
+    const Ctx::Versione& v=it->second;
+    switch (v.tipo) {
+      case 1: {
+        vector<string> m=attrIn(a,p,v.madre,pulita,basi);
+        if (v.K!=a.K) return m;
+        if (v.approx) pulita=false;
+        string c=eEq(p,v.id);
+        vector<string> r;
+        for (int j=0;j<4;j++) r.push_back(eIte(c,v.val[j],m[j]));
+        return r;
+      }
+      case 3: {
+        vector<string> m=attrIn(a,p,v.madre,pulita,basi);
+        string c=eEq(p,v.id);
+        return {eIte(c,"0",m[0]),eIte(c,"0",m[1]),eIte(c,"false",m[2]),eIte(c,"0",m[3])};
+      }
+      case 4: {
+        vector<string> r=attrIn(a,p,v.madri.back(),pulita,basi);
+        for (int k=(int)v.madri.size()-2;k>=0;k--) {
+          vector<string> m=attrIn(a,p,v.madri[k],pulita,basi);
+          for (int j=0;j<4;j++) r[j]=eIte(v.pcs[k],m[j],r[j]);
+        }
+        return r;
+      }
+      default: return attrIn(a,p,v.madre,pulita,basi);
+    }
+  }
+  static bool nilEscluso(Ty t){ return t==T_INTN || t==T_BOOLN || t==T_OTHERN || t==T_CLSN; }
+  // il nome di un ingresso (parametro, this, un attributo letto all'ingresso) con questa identita'
+  string nomeIngresso(const Val& r){
+    if (r.id.empty()) return "";
+    if (haThis && r.id==thisLegato.id) return "this";
+    for (const auto& [n,v]:ingressi) if (v.id==r.id) return n;
+    return "";
+  }
+  // this e' un ingresso qualunque, salvo durante la costruzione (Init e i valori iniziali partono
+  // da valori precisi)
+  bool thisLibero(){
+    if (!u) return false;
+    const string& n=u->nome;
+    auto finisce=[&](const string& f){ return n.size()>=f.size() && n.compare(n.size()-f.size(),f.size(),f)==0; };
+    return !finisce(".Init") && !finisce(".campi.init");
+  }
+  bool inInizializzatori(){
+    return u && u->nome.find(".campi.init")!=string::npos;
+  }
+  // r e' un'istanza (non la classe, non un tipo) di una classe del modulo con l'attributo n modellato
+  bool attributoDi(const Val& r,const string& n){
+    if (r.tipo || r.istTipo || !r.classe.empty() || r.di.empty() || r.di[0]=='#' || r.di[0]=='@' || r.di[0]=='&') return false;
+    InfoAttr a;
+    return infoAttributo(r.di,n,a);
+  }
+  // in un metodo di una classe del modulo, un nome nudo che l'unita' non dichiara e che e' un
+  // attributo della classe: e' quello di this (methVars: locali, poi membri, poi modulo)
+  bool attributoNudo(const string& n,InfoAttr& a){
+    if (!haThis || !u || !u->metodo || u->classe.empty() || u->nomiDichiarati.count(n) || st.vars.count(n)) return false;
+    return infoAttributo(u->classe,n,a);
+  }
+  Val leggiAttributo(const Val& r,const string& n,const InfoAttr& a){
+    string p=idTermine(r);
+    bool pulita=true;
+    set<int> basi;
+    vector<string> t=attrIn(a,p,st.stato,pulita,basi);
+    // D9: un T! con valore iniziale non e' nil (fuori dagli inizializzatori): un fatto su un'istanza
+    // esatta (costruita del tutto), altrimenti un'ipotesi segnalata
+    if (a.iniziale && nilEscluso(a.d.t) && !inInizializzatori())
+      for (int b:basi) {
+        string nn=eNot(eEq(baseAttr(a,p,b)[0],"0"));
+        if (r.esatta) { if (C().dichiarati.insert("nnf:"+nn).second) C().assioma(nn); }
+        else if (C().dichiarati.insert("nnh:"+nn).second) C().ipotesiAttributi.push_back(nn);
+      }
+    string nome=nomeIngresso(r);
+    if (nome=="this" && !thisLibero()) nome.clear();
+    bool ingresso=modo==M_UNITA && !nome.empty() && !r.approx;
+    bool esatto=ingresso && pulita && basi.size()==1 && *basi.begin()==statoIngresso && a.libero &&
+                !gerarchiaInvarianti(r.di);
+    Val v;
+    v.tag=C().def("Int",t[0]); v.i=C().def("Int",t[1]); v.b=C().def("Bool",t[2]);
+    v.approx=!esatto;
+    Ty ty=a.d.t;
+    v.opaco=ty==T_OTHER || ty==T_OTHERN || ty==T_CLS || ty==T_CLSN || ty==T_ANY;
+    if (v.opaco && !interoLetterale(t[3])) { v.id=C().def("Int",t[3]); C().dichiarati.insert(v.id); }
+    Var x; x.t=ty; x.tv=ty; x.cls=a.d.cls; x.ts=a.d.s; x.v=v;
+    segnaClasse(x);
+    // nel controesempio: l'attributo all'ingresso di un ingresso
+    if (ingresso && basi.count(statoIngresso)) {
+      string q=nome+"."+n;
+      bool c=false;
+      for (const auto& in:ingressi) if (in.first==q) c=true;
+      if (!c) {
+        vector<string> b=baseAttr(a,p,statoIngresso);
+        Val w; w.tag=b[0]; w.i=b[1]; w.b=b[2]; w.opaco=v.opaco;
+        if (v.opaco) { w.id=C().def("Int",b[3]); C().dichiarati.insert(w.id); }
+        ingressi.push_back({q,w});
+      }
+    }
+    return x.v;
+  }
+  // r.n := v (D5): preciso su this in un metodo o su un'istanza esatta senza invarianti, se
+  // l'attributo non e' protetto da uno stato; altrimenti gli effetti di una chiamata
+  void scriviAttributo(const Val& r,const string& n,const InfoAttr& a,const Val& v){
+    Var x; x.t=a.d.t; x.tv=a.d.t; x.cls=a.d.cls; x.ts=a.d.s;
+    bool certo=controllaTipo(n,x.t,x.cls,x.ts,v);
+    Val w=certo?nuovoVar(x,x.t):adattaS(x,v);
+    bool preciso=!a.guardato && !r.id.empty() &&
+                 ((haThis && r.id==thisLegato.id) || (r.esatta && !gerarchiaInvarianti(r.di)));
+    if (!preciso) { effetti(); return; }
+    Ctx::Versione ver;
+    ver.tipo=1; ver.madre=st.stato; ver.K=a.K; ver.id=idTermine(r); ver.val=argomento(w);
+    ver.approx=w.approx || certo;
+    st.stato=nuovaVersione(ver);
+  }
+  // un oggetto nuovo (D6): diverso da ogni oggetto raggiungibile prima; con nil la creazione
+  // (attributi nil, per una classe senza valori iniziali ne' Init)
+  void oggettoNuovo(const Val& o,bool attributiNil){
+    string p=idTermine(o);
+    auto distinto=[&](const Val& v){
+      if (v.id.empty() || v.id==o.id || tagE(v,3)=="false") return;
+      fattoSulCammino(eNot(eEq(p,idTermine(v))));
+    };
+    for (const auto& [k,x]:st.vars) distinto(x.v);
+    for (const Val& v:st.pila) distinto(v);
+    for (const auto& in:ingressi) distinto(in.second);
+    if (haThis) distinto(thisLegato);
+    if (attributiNil) {
+      Ctx::Versione ver; ver.tipo=3; ver.madre=st.stato; ver.id=p;
+      st.stato=nuovaVersione(ver);
+    }
+  }
+
   // un argomento come quattro termini normalizzati: etichetta, intero, bool, identita' (ognuno
   // conta solo per la sua etichetta, cosi' due valori uguali danno termini uguali)
   vector<string> argomento(const Val& v){
@@ -2979,7 +3243,13 @@ struct Esec {
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
         auto it=st.vars.find(nome);
+        InfoAttr att;
         if (it!=st.vars.end()) push(it->second.v);
+        else if (attributoNudo(nome,att)) push(leggiAttributo(thisLegato,nome,att));
+        // change attributi-verify: in un metodo, il simbolo di un import di un modulo nativo che la
+        // classe blocca (nessun membro lo nasconde)
+        else if (u && u->metodo && !u->nomiDichiarati.count(nome) && nativiImportati.count(nome) &&
+                 classeBloccaNome(u->classe,nome)) { Val v=vOpaco(); v.nativo=nome; push(v); }
         // change chiamate-metodi-verify: in un metodo un tipo del modulo (classe, alias, enum) solo se la
         // classe blocca il nome: nessun membro della gerarchia lo nasconde
         else if (u && (!u->metodo || classeBloccaNome(u->classe,nome)) && !u->nomiDichiarati.count(nome) && tipoDiModulo(nome)) return;
@@ -3020,7 +3290,9 @@ struct Esec {
       case P_STORE_LOCAL: case P_STORE_REF_LOCAL: scrivi(nome,nome,cima()); cima().elementi.reset(); return;
       case P_STORE_MODULE: scrivi(chiaveModulo(nome),nome,cima()); cima().elementi.reset(); return;
       case P_STORE: {
+        InfoAttr att;
         if (st.vars.count(nome)) scrivi(nome,nome,cima());
+        else if (attributoNudo(nome,att)) scriviAttributo(thisLegato,nome,att,cima());
         else if (maiDichiarato(nome)) {
           // un nome che ne' il modulo ne' la func dichiarano: a runtime "name not found" (o, per
           // un built-in, "names of a native module cannot be assigned")
@@ -3118,12 +3390,17 @@ struct Esec {
       case P_UMINUS: {
         Val a=pop();
         bool approx=a.approx || a.opaco;
-        operando(tagE(a,1),eOr(tagE(a,0),tagE(a,2)),approx);
+        // change attributi-verify: il meno di un float e' un float
+        string okM=eOr(tagE(a,1),g3(a,"#float"));
+        string cattivoM=eOr(tagE(a,0),tagE(a,2));
+        if (genereNoto(a)) { cattivoM=eNot(okM); approx=a.approx; }
+        operando(okM,cattivoM,approx);
         string r=C().def("Int","(- "+a.i+")");
         obbligo("overflow",eOr(eNot(tagE(a,1)),eNot(eEq(a.i,MINIMO))),eAnd(tagE(a,1),eEq(a.i,MINIMO)),false,approx);
         Val v;
         v.tag=C().def("Int",eIte(tagE(a,1),"1","3"));
-        v.i=r; v.approx=approx; v.opaco=a.opaco && v.tag!="1";
+        v.i=r; v.approx=a.approx || a.opaco; v.opaco=a.opaco && v.tag!="1";
+        if (v.opaco && genereNoto(a) && g3(a,"#float")!="false") { v.di="#float"; v.esatta=true; v.id=nuovaIdentita(); v.approx=a.approx; }
         push(v);
         return;
       }
@@ -3247,6 +3524,24 @@ struct Esec {
         push(v->second);
         return;
       }
+      case P_STOREX:
+        if (st.pila.size()>=2 && attributoDi(cima(1),primaParola(x.op))) {
+          string n=primaParola(x.op);
+          InfoAttr a; infoAttributo(cima(1).di,n,a);
+          riceventeOggetto(cima(1));
+          controllaMembro(cima(1),n,true);
+          Val v=pop(), r=pop();
+          scriviAttributo(r,n,a,v);
+          v.elementi.reset();
+          push(v);
+          return;
+        }
+        break;
+      case P_STORE_INIT: {
+        InfoAttr a;
+        if (!st.pila.empty() && attributoNudo(nome,a)) { scriviAttributo(thisLegato,nome,a,cima()); cima().elementi.reset(); return; }
+        break;
+      }
       case P_LOADX: {
         if (!st.pila.empty() && caricaBuiltin(x.op)) return;
         // change chiamate-metodi-verify: un metodo di un'istanza esatta di una classe del modulo:
@@ -3260,6 +3555,16 @@ struct Esec {
             push(v);
             return;
           }
+        }
+        // change attributi-verify: un attributo di un'istanza di una classe del modulo: leggerlo non
+        // esegue codice (non e' un accessore: e' un membro)
+        if (!st.pila.empty() && attributoDi(cima(),x.op)) {
+          InfoAttr a; infoAttributo(cima().di,x.op,a);
+          riceventeOggetto(cima());
+          controllaMembro(cima(),x.op,false);
+          Val r=pop();
+          push(leggiAttributo(r,x.op,a));
+          return;
         }
         // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
         if (!st.pila.empty() && cima().tipo && cima().di.compare(0,3,"#e:")==0) {
@@ -3405,7 +3710,7 @@ struct Esec {
       case P_STORESLICE: if (indicizza(true)) return; break;
       case P_COMPR_APPEND: {
         int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop();
-        st.stato=++C().versioni;     // la comprensione cresce: la sua lunghezza cambia (indici-chiavi-verify)
+        { Ctx::Versione ver; ver.tipo=2; ver.madre=st.stato; st.stato=nuovaVersione(ver); }     // la comprensione cresce: la sua lunghezza cambia (indici-chiavi-verify)
         return;
       }
       case P_ENDTRY: case P_ENDCATCH: st.vivo=false; return;
@@ -3998,13 +4303,14 @@ static string valoreSexp(const Sexp& e){
 }
 
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
-static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false){
+static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false){
   string f=dirTemp+"/q"+to_string(nQuery++)+".smt2";
   {
     ofstream q(f);
     q << "(set-option :produce-models true)\n";
     for (const string& r:o.ctx->righe) q << r << "\n";
     if (conLeggi) for (const string& r:o.ctx->leggi) q << r << "\n";
+    if (conAttributi) for (const string& r:o.ctx->ipotesiAttributi) q << "(assert " << r << ")\n";
     q << "(assert " << o.pc << ")\n";
     q << "(assert " << obiettivo << ")\n";
     q << "(check-sat)\n";
@@ -4086,6 +4392,10 @@ struct MembroClasse {
   string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
   bool soloTipi=true;           // nessun vincolo e nessun parametro valore
   string tipoRis, tipoParm0;    // il p-code del tipo del risultato / del primo parametro
+  // change attributi-verify: un attributo (var/const): il p-code del suo tipo [tipoDa, tipoA), se ha un
+  // valore iniziale (campi.init), se quel valore esegue codice, se e' protetto da uno stato (GUARD)
+  int tipoDa=-1, tipoA=-1;
+  bool iniziale=false, inizialeCodice=false, guardato=false;
 };
 
 struct TabClasse {
@@ -4103,6 +4413,8 @@ struct ClasseLetta {
   bool basiNote=true;
   vector<MembroClasse> propri;
   vector<string> usati;              // CLASSUSE
+  // change attributi-verify: invarianti propri (CLASS_INVARIANT), valori iniziali propri che eseguono codice
+  bool invarianti=false, inizializzatoriCodice=false;
 };
 
 static map<string,ClasseLetta> classiLette;
@@ -4178,18 +4490,32 @@ static void leggiClassi(){
       else { c.basiNote=false; break; }
     }
     int generica=-1;
+    int tipoDa=-1, tipoA=-1;
     for (j=k+1;j<c.fine;j++) {
       const Ins& x=prg[j];
-      auto attributo=[&](const string& n,bool costante=false){
+      auto attributo=[&](const string& n,bool costante=false,int da=-1,int a=-1){
         if (n.empty() || n.find('.')!=string::npos) return;
-        MembroClasse m; m.nome=n; m.costante=costante; c.propri.push_back(m);
+        MembroClasse m; m.nome=n; m.costante=costante; m.tipoDa=da; m.tipoA=a; c.propri.push_back(m);
       };
       auto proprio=[&](const string& n)->MembroClasse*{
         for (MembroClasse& m:c.propri) if (m.nome==n) return &m;
         return nullptr;
       };
       switch (x.code) {
-        case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: attributo(primaParola(x.op)); break;
+        case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: {
+          // il tipo resta sulla pila per tutta la lista (VAR x VAR y POP): il p-code dopo il LINE
+          int pr=prg[j-1].code;
+          if (pr!=P_VAR && pr!=P_VAR_STORE && pr!=P_BLOCK_VAR && pr!=P_BLOCK_VAR_STORE) { tipoDa=rigaPrecedente(j)+1; tipoA=j; }
+          attributo(primaParola(x.op),false,tipoDa,tipoA);
+          break;
+        }
+        case P_GUARD: {
+          istringstream is(x.op); string k,n;
+          is >> k;
+          while (is >> n) if (MembroClasse* m=proprio(n)) m->guardato=true;
+          break;
+        }
+        case P_CLASS_INVARIANT: c.invarianti=true; break;
         case P_ENUM: attributo(primaParola(x.op),true); break;
         case P_CLASS_WITH: {
           istringstream is(x.op); string a,b,r,n;
@@ -4211,6 +4537,24 @@ static void leggiClassi(){
         case P_GENERIC_FUNC: generica=j; break;
         case P_FUNC: case P_PROC: {
           int fine=fineDi[j];
+          // change attributi-verify: i valori iniziali (LINE, espressione, STORE/STORE_INIT x, POP);
+          // un'espressione che puo' eseguire codice (chiamate, membri, Eq...) lo dice
+          if (x.op=="campi.init") {
+            static const set<int> semplici={P_LINE,P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_DATE_CONST,
+              P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_DIV,P_IDIV,P_MOD,
+              P_UMINUS,P_NOT,P_LT,P_LE,P_GT,P_GE,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_THIS,P_ARRAY,P_DICT,P_TUPLE};
+            bool codice=false;
+            for (int e=j+1;e<fine;e++) {
+              int d=prg[e].code;
+              if (d==P_ENDPARM || d==P_POP) { codice=false; continue; }
+              if (d==P_STORE || d==P_STORE_INIT) {
+                if (MembroClasse* m=proprio(primaParola(prg[e].op))) { m->iniziale=true; m->inizialeCodice=codice; }
+                if (codice) c.inizializzatoriCodice=true;
+                continue;
+              }
+              if (!semplici.count(d)) codice=true;
+            }
+          }
           if (x.op.find('.')==string::npos) {
             MembroClasse m;
             m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2; m.costante=true;
@@ -4454,6 +4798,9 @@ static void preparaUnita(Esec& e,const Unita& u){
     e.ingressi.push_back({p.nome,x.v});
   }
   if (u.func) { Var r; r.t=u.ris; r.tv=conNil(u.ris); r.cls=u.risCls; r.ts=u.risTs; r.v=vNil(); e.st.vars["result"]=r; }
+  // change attributi-verify: in un metodo di una classe del modulo this e' sempre lo stesso oggetto
+  // (un'istanza della classe o di una derivata), cosi' i suoi attributi si ritrovano
+  if (u.metodo && !u.classe.empty()) { e.haThis=true; e.thisLegato=vOpaco(); e.thisLegato.di=u.classe; }
 }
 
 // change nomi-membri-verify
@@ -4463,6 +4810,46 @@ static bool ereditaDaLetta(const string& a,const string& b,int prof=0){   // a d
   if (it==classiLette.end() || prof>100) return false;
   for (const string& x:it->second.eredita) if (ereditaDaLetta(x,b,prof+1)) return true;
   return false;
+}
+static const MembroClasse* membroDi(const TabClasse& t,const string& n);
+static bool gerarchiaInvarianti(const string& cls){
+  static map<string,bool> fatti;
+  auto f=fatti.find(cls);
+  if (f!=fatti.end()) return f->second;
+  fatti[cls]=true;                       // un ciclo (l'interprete non ci arriva): prudente
+  auto it=classiLette.find(cls);
+  bool r=it==classiLette.end() || !it->second.basiNote || it->second.invarianti;
+  if (!r) for (const vector<string>* v:{&it->second.eredita,&it->second.conforme})
+    for (const string& b:*v) if (gerarchiaInvarianti(b)) r=true;
+  fatti[cls]=r;
+  return r;
+}
+static vector<string> chiaviAttributi;            // K -> "<classe>.<nome>"
+static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
+  static map<string,pair<bool,InfoAttr>> fatti;
+  string q=cls+"."+n;
+  auto f=fatti.find(q);
+  if (f!=fatti.end()) { a=f->second.second; return f->second.first; }
+  bool ok=false;
+  if (classiLette.count(cls)) {
+    TabClasse& t=tabellaClasse(cls);
+    const MembroClasse* m=t.incerto?nullptr:membroDi(t,n);
+    if (m && !m->metodo && m->tipoDa>=0) {
+      vector<TipoD> pila;
+      if (valutaTipi(m->tipoDa,m->tipoA,pila) && pila.size()==1 && pila[0].par<0 && pila[0].modello.empty() &&
+          !pila[0].istArgs && pila[0].t!=T_UNK) {
+        string ch=m->origine+"."+n;
+        int K=-1;
+        for (int j=0;j<(int)chiaviAttributi.size();j++) if (chiaviAttributi[j]==ch) K=j;
+        if (K<0) { K=(int)chiaviAttributi.size(); chiaviAttributi.push_back(ch); }
+        a.K=K; a.d=pila[0]; a.iniziale=m->iniziale; a.guardato=m->guardato;
+        a.libero=!m->locale && !m->costante && !m->guardato;
+        ok=true;
+      }
+    }
+  }
+  fatti[q]={ok,a};
+  return ok;
 }
 static const MembroClasse* membroDi(const TabClasse& t,const string& n){
   for (const MembroClasse& m:t.layout) if (m.nome==n) return &m;
@@ -4617,6 +5004,14 @@ int main(int argc,char** argv){
       for (const MembroClasse& m:t.layout)
         fprintf(stderr," %s%s%s%s%s",m.nome.c_str(),m.metodo?(m.genere==1?"()":"():"):"",m.pura?" pure":"",
                 m.generico?" generic":"",m.origine!=n?(" <"+m.origine).c_str():"");
+      // change attributi-verify: gli attributi tipizzati ([tipo] = valore iniziale, = codice se esegue
+      // codice, guarded) e gli invarianti della gerarchia
+      for (const MembroClasse& m:t.layout) if (!m.metodo && m.tipoDa>=0) {
+        string d;
+        for (int j=m.tipoDa;j<m.tipoA;j++) if (prg[j].code!=P_LINE) d+=(d.empty()?"":" ")+string(pcodetxt[prg[j].code]);
+        fprintf(stderr," %s[%s]%s%s",m.nome.c_str(),d.c_str(),m.iniziale?(m.inizialeCodice?" = codice":" ="):"",m.guardato?" guarded":"");
+      }
+      if (gerarchiaInvarianti(n)) fprintf(stderr," invariants");
       if (!t.bloccati.empty()) { fprintf(stderr," blocked"); for (auto& [b,c]:t.bloccati) fprintf(stderr," %s<%s",b.c_str(),c.c_str()); }
       fprintf(stderr,"\n");
       if (!t.errore.empty()) fprintf(stderr,"  %s\n",t.errore.c_str());
@@ -4671,7 +5066,7 @@ int main(int argc,char** argv){
   stable_sort(obblighi.begin(),obblighi.end(),[](const Obbligo& a,const Obbligo& b){
     return a.riga!=b.riga?a.riga<b.riga:a.seq<b.seq;
   });
-  int dimostrati=0, confutati=0, aperti=0, conLeggi=0;
+  int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0;
   for (const Obbligo& o:obblighi) {
     string mod1, mod2;
     if (o.fisso!=-2) {
@@ -4684,32 +5079,53 @@ int main(int argc,char** argv){
     string esito=chiedi(o,eNot(o.ok),mod1);
     string giudizio, cex;
     bool possibile=false;
-    if (esito=="unsat") giudizio="proved";
+    // change attributi-verify: un'unita' con ipotesi sugli attributi (non nil) le usa, dopo la query
+    // senza ipotesi, anche per confutare: un controesempio rispetta le ipotesi
+    bool A=!o.ctx->ipotesiAttributi.empty();
+    if (esito=="sat" && A) {
+      string ea=chiedi(o,eNot(o.ok),mod2,false,true);
+      if (ea=="unsat") { giudizio="proved assuming attributes"; esito=""; }
+      else { esito=ea; mod1=mod2; }
+    }
+    if (!giudizio.empty()) {}
+    else if (esito=="unsat") giudizio="proved";
     else if (esito=="sat" && !o.approx) {
       if (o.negato) { giudizio="refuted"; cex=mod1; }
-      else if (chiedi(o,o.cattivo,mod2)=="sat") { giudizio="refuted"; cex=mod2; }
+      else if (chiedi(o,o.cattivo,mod2,false,A)=="sat") { giudizio="refuted"; cex=mod2; }
       else { giudizio="not proved"; cex=mod1; possibile=true; }
     } else {
       giudizio="not proved";
       if (esito=="sat") { cex=mod1; possibile=true; }
     }
-    // non dimostrato: con le ipotesi di legge (change leggi-in-verify)
-    // (un controesempio, se c'e', e' allora uno che rispetta le leggi)
+    // non dimostrato: con le ipotesi di legge (change leggi-in-verify), poi con leggi e attributi
+    // (un controesempio, se c'e', e' allora uno che rispetta le ipotesi)
     if (giudizio=="not proved" && !o.ctx->leggi.empty()) {
       string e2=chiedi(o,eNot(o.ok),mod2,true);
       if (e2=="unsat") { giudizio="proved assuming laws"; cex.clear(); possibile=false; }
+      else if (A) {
+        string e3=chiedi(o,eNot(o.ok),mod2,true,true);
+        if (e3=="unsat") { giudizio="proved assuming laws and attributes"; cex.clear(); possibile=false; }
+        else if (e3=="sat") { cex=mod2; possibile=true; }
+      }
       else if (e2=="sat") { cex=mod2; possibile=true; }
     }
-    if (giudizio=="proved") dimostrati++;
-    else if (giudizio=="proved assuming laws") { dimostrati++; conLeggi++; }
+    bool dimostrato=giudizio.compare(0,6,"proved")==0;
+    if (dimostrato) {
+      dimostrati++;
+      if (giudizio.find("laws")!=string::npos) conLeggi++;
+      if (giudizio.find("attributes")!=string::npos) conAttr++;
+    }
     else if (giudizio=="refuted") confutati++;
     else aperti++;
-    if ((giudizio!="proved" && giudizio!="proved assuming laws") || tuttiOpzione) {
+    if (!dimostrato || tuttiOpzione) {
       printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),giudizio.c_str());
       if (!cex.empty()) printf("  %scounterexample: %s\n",possibile?"possible ":"",cex.c_str());
     }
   }
-  string leggiUsate=conLeggi>0?" ("+to_string(conLeggi)+" assuming laws)":"";
+  string leggiUsate;
+  if (conLeggi>0) leggiUsate=to_string(conLeggi)+" assuming laws";
+  if (conAttr>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conAttr)+" assuming attributes";
+  if (!leggiUsate.empty()) leggiUsate=" ("+leggiUsate+")";
   printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
   string pulisci="rm -rf "+virgolette(dirTemp);
   if (system(pulisci.c_str())!=0) {}
