@@ -1,0 +1,280 @@
+/*
+   Esempi di contratti, invarianti, leggi e test in cpl2, e di come li usa verify.
+
+   Un programma si controlla in tre modi diversi, che usano gli stessi costrutti:
+
+   - l'interprete controlla i contratti MENTRE il programma gira: una condizione falsa ferma
+     l'esecuzione con un errore (che si puo' catturare con try/catch);
+   - l'interprete con -l (--laws) esegue anche le istruzioni test: prova le leggi su dei campioni e
+     controlla degli esempi;
+   - verify controlla il programma SENZA eseguirlo: per ogni condizione cerca di dimostrare che vale
+     sempre (proved) o trova i valori che la rendono falsa (refuted, con un controesempio); se non
+     riesce a decidere dice not proved.
+
+   I costrutti:
+
+     pre <cond> [: <msg>]       in testa al corpo di una func/proc/metodo: la condizione che chi
+                                chiama deve garantire. Per verify e' un'ipotesi dentro la funzione
+                                e un obbligo ("pre of f") in ogni punto in cui la funzione e'
+                                chiamata.
+     post <cond> [: <msg>]      in testa o in fondo al corpo: cio' che la funzione garantisce alla
+                                fine. result e' il risultato, old.x il valore di x all'ingresso. Per
+                                verify e' un obbligo nella funzione e un'ipotesi dopo ogni chiamata.
+     A >> B                     sulla riga della firma: pre A e post B in una riga sola.
+     assert <cond> [: <msg>]    ovunque: un obbligo per verify.
+     assume <cond> [: <msg>]    ovunque: un'ipotesi per verify (cio' che verify non puo' sapere da
+                                solo, per esempio i limiti di un dato che viene da fuori). A runtime
+                                si controlla come un assert. Un assume falso rende "dimostrato" tutto
+                                quello che segue: da usare con prudenza.
+     invariant <cond>           in testa al corpo di un ciclo: vale ogni volta che si valuta la
+                                condizione del ciclo. Per verify e' un obbligo all'ingresso e alla
+                                fine di ogni giro, e un'ipotesi in testa al ciclo: e' il modo di
+                                dimostrare cio' che dipende da un ciclo.
+     invariant <cond>           nel corpo di una classe: vale dopo la costruzione e dopo ogni
+                                chiamata di metodo o scrittura di attributo fatta da fuori.
+     law <s>.<nome>(...) <e>    una legge del soggetto s (una func, proc o classe del modulo).
+                                Non gira mai da sola: la eseguono i test. Per verify, le leggi a una
+                                riga delle func pure sono ipotesi ("proved assuming laws").
+     test <f> for each [...]    con -l: esegue le leggi del soggetto di f su ogni combinazione dei
+                                campioni.
+     test <f>(args) = valore    con -l: un esempio.
+
+   Le condizioni dei contratti sono contesti puri: possono chiamare solo funzioni pure (pure).
+
+   Per provare questo file (dalla radice del progetto):
+
+     ./compiler "docs/esempi di leggi.cpl"
+     ./interpreter -c "docs/esempi di leggi"        -- il programma, con il check di tipo
+     ./interpreter -c -l "docs/esempi di leggi"     -- anche i test
+     ./verify "docs/esempi di leggi"                -- la verifica senza eseguire
+
+   Gli output reali sono in fondo al file. Manuali: docs/contratti in cpl2.md, docs/leggi in cpl2.md,
+   docs/verify in cpl2.md.
+*/
+
+
+-- ================================================================================================
+-- 1. pre e post
+-- ================================================================================================
+
+-- Due post: il risultato e' almeno a e b, ed e' uno dei due. verify li dimostra tutti e due, per
+-- ogni a e b: non c'e' bisogno di provare dei casi.
+func int! massimo(int! a, int! b) pure
+  post result >= a and result >= b
+  post result = a or result = b
+  if a > b
+    result := a
+  else
+    result := b
+  end
+end
+
+-- Il pre dice a chi chiama cosa deve garantire, e dentro la funzione e' un'ipotesi: grazie a b > 0
+-- verify sa che "a div b" non divide per zero e dimostra il post (la definizione della divisione
+-- intera).
+func int! quoziente(int! a, int! b) pure
+  pre a >= 0 and b > 0 : "servono a >= 0 e b > 0"
+  post 0 <= a - result * b and a - result * b < b
+  result := a div b
+end
+
+-- old.x e' il valore di x all'ingresso: qui i parametri sono per riferimento (@), e il post dice
+-- che alla fine i valori sono scambiati.
+proc scambia(int@ a, int@ b)
+  post a = old.b and b = old.a
+  var int t := a
+  a := b
+  b := t
+end
+
+-- La freccia: "A >> B" sulla riga della firma e' "pre A" piu' "post B". Il pre esclude il piu'
+-- piccolo intero, il cui opposto non esiste (sarebbe un overflow): togliendolo, verify trova
+-- proprio quel controesempio.
+func int! assoluto(int! x) x > -9223372036854775808 >> result >= 0
+  if x < 0
+    result := -x
+  else
+    result := x
+  end
+end
+
+? massimo(3, 8), " ", quoziente(17, 5), " ", assoluto(-4)
+var int p := 1, q := 2
+scambia(@p, @q)
+? p, " ", q
+
+-- Un pre violato e' un errore a runtime: qui lo si cattura. verify lo segnala come "pre of quoziente
+-- not proved" (dentro un try non lo da' per certo).
+try
+  ? quoziente(1, 0)
+catch (error e)
+  ? e.Message()
+end
+
+
+-- ================================================================================================
+-- 2. assert e assume
+-- ================================================================================================
+
+-- e viene "da fuori" (un parametro int puo' essere nil o qualunque intero): assume dice a verify
+-- quello che il programma sa per altre vie. Grazie all'assume, verify dimostra che e + 1 non va in
+-- overflow e che l'assert vale. Senza l'assume, l'overflow sarebbe refuted (e = 9223372036854775807)
+-- e l'operando refuted (e = nil).
+proc eta(int e)
+  assume e <> nil and 0 <= e <= 150
+  var int! prossima := e + 1
+  assert prossima > e
+end
+eta(40)
+
+
+-- ================================================================================================
+-- 3. invarianti
+-- ================================================================================================
+
+-- Un ciclo: verify non sa quante volte gira, quindi in testa al ciclo dimentica i valori che il
+-- ciclo cambia (s e i). L'invariante e' quello che resta vero a ogni giro, e verify lo usa al posto
+-- dei valori dimenticati: s = 1 + ... + (i-1). Il secondo invariante serve a sapere che all'uscita
+-- i vale esattamente n + 1: senza, il post resta "not proved".
+func int! somma(int! n) pure
+  pre 0 <= n and n <= 1000
+  post result = n * (n + 1) div 2
+  var int! s := 0
+  for int i := 1 to n
+    invariant s = (i - 1) * i div 2
+    invariant i <= n + 1
+    s := s + i
+  end
+  result := s
+end
+? somma(10)
+
+-- Un invariante di classe: vale dopo la costruzione e dopo ogni chiamata o scrittura che viene da
+-- fuori dall'istanza. Il post di versa ("il saldo cresce di n") permette a verify di dimostrare il
+-- pre di preleva nelle righe sotto la classe: c.versa(10) poi c.preleva(4) va bene.
+-- verify non usa ancora gli invarianti di classe come ipotesi: per lui saldo e' un intero qualunque
+-- e "saldo + n" puo' andare in overflow (not proved).
+class Conto
+  var int! saldo := 0
+  invariant saldo >= 0 : "saldo negativo"
+  proc versa(int! n)
+    pre n > 0
+    post saldo = old.saldo + n
+    saldo := saldo + n
+  end
+  proc preleva(int! n)
+    pre 0 < n and n <= saldo
+    saldo := saldo - n
+  end
+end
+var Conto c := Conto()
+c.versa(10)
+c.preleva(4)
+? c.saldo
+try
+  c.saldo := -1                     -- una scrittura da fuori: l'invariante e' falso
+catch (error e)
+  ? e.Message()
+end
+
+
+-- ================================================================================================
+-- 4. leggi e test
+-- ================================================================================================
+
+-- Una func astratta non ha corpo: ha delle leggi, che ogni implementazione deve rispettare. Dentro
+-- una legge il nome del soggetto (combina) e' l'implementazione sotto esame.
+func int! combina(int! a, int! b) pure abstract
+law combina.commutativa(int a, int b) combina(a, b) = combina(b, a)
+law combina.zero(int a) combina(a, 0) = a
+-- la stessa legge scritta in modo che verify la possa usare (vedi la sezione 5)
+law combina.neutro(int a, int z) z = 0 implies combina(a, z) = a
+
+-- <combina>: piu e meno dichiarano di implementare combina, quindi i test di piu e meno provano
+-- le leggi di combina.
+func int! piu(int! a, int! b) <combina> pure
+  result := a + b
+end
+func int! meno(int! a, int! b) <combina> pure
+  result := a - b
+end
+
+-- Anche una func con un corpo puo' avere leggi.
+law massimo.idempotente(int a) massimo(a, a) = a
+
+-- Una legge con un corpo: serve quando bisogna eseguire istruzioni (qui costruire un'istanza e
+-- chiamare dei metodi). Vale se il corpo arriva in fondo e i post sono veri.
+law Conto.versa_preleva(int n)
+  var Conto k := Conto()
+  k.versa(n)
+  k.preleva(n)
+  post k.saldo = 0
+end
+
+-- I test girano solo con -l. "for each" prova le leggi su ogni combinazione dei campioni: per
+-- piu, le leggi di combina su 4 x 4 coppie. "test meno for each [...]" fallirebbe:
+-- "law combina.commutativa failed for meno: a = 0, b = 1".
+test piu for each [0, 1, -3, 7]
+test massimo for each [0, 5, -5]
+test Conto for each [1, 50]
+-- gli esempi: il valore atteso, o almeno nessun errore
+test somma(4) = 10
+test quoziente(17, 5) = 3
+test assoluto(-9)
+
+-- I test provano dei campioni, verify ragiona su tutti i valori: i test di piu passano, ma verify
+-- trova l'overflow di "a + b" (e di "a - b") con a = -9223372036854775808: un caso che nessun
+-- campione copriva. Le leggi e i test non sostituiscono verify, e verify non sostituisce i test:
+-- verify non dimostra le leggi, le prende per vere.
+
+
+-- ================================================================================================
+-- 5. le leggi in verify
+-- ================================================================================================
+
+-- f e' un valore del tipo di combina: una qualunque implementazione. verify non ne conosce il
+-- corpo, ma conosce le leggi di combina e le usa come ipotesi: i due assert sono "proved assuming
+-- laws" (dimostrati se le leggi valgono). La prima viene da combina.commutativa. La seconda NON
+-- viene da combina.zero: verify usa una legge solo se una chiamata del soggetto lega tutti i suoi
+-- parametri, e in combina(a, 0) lo 0 non e' un parametro (VERIFY_UNITA=1 ./verify ... lo dice:
+-- "law combina.zero: not used: no call of the subject binds every parameter"). Viene da
+-- combina.neutro, la stessa legge con lo 0 messo in un parametro.
+proc usa(combina f, int! x, int! y)
+  assert f(x, y) = f(y, x)
+  assert f(x, 0) = x
+end
+
+
+/*
+   ---------------------------------------------------------------------------------------------
+   Output reali
+
+   $ ./interpreter -c "docs/esempi di leggi"
+   8 3 4
+   2 1
+   pre: servono a >= 0 e b > 0
+   55
+   6
+   saldo: invariant: saldo negativo
+
+   $ ./interpreter -c -l "docs/esempi di leggi"
+   (lo stesso output, poi su stderr)
+   test: 6 passed, 0 failed
+
+   $ ./verify "docs/esempi di leggi"
+   esempi di leggi:109: pre of quoziente not proved
+   esempi di leggi:163: overflow not proved
+     possible counterexample: n = 9223372036854775807, this.saldo = 1
+   esempi di leggi:196: overflow refuted
+     counterexample: a = -9223372036854775808, b = -1
+   esempi di leggi:199: overflow refuted
+     counterexample: a = -9223372036854775808, b = 1
+   verify: 73 proved (2 assuming laws, 3 assuming attributes), 2 refuted, 2 not proved
+
+   - pre of quoziente: e' la chiamata quoziente(1, 0) dentro il try, voluta;
+   - overflow in versa: verify non usa ancora l'invariante di classe come ipotesi (sezione 3);
+   - overflow in piu e meno: errori veri, che i test con i campioni non trovano (sezione 4).
+   Con --all verify elenca anche tutto cio' che ha dimostrato: i post di massimo, quoziente,
+   scambia, assoluto e somma, gli invarianti del ciclo, i pre delle chiamate, e i due assert di
+   usa come "proved assuming laws".
+*/

@@ -4339,7 +4339,9 @@ static void dividiInUnita(){
         u.nomiDichiarati.insert(primaParola(prg[q].op));
     }
     bool mod=false;
-    scritti(u.corpo,u.codaInizio,true,u.scrittiCorpo,mod);
+    // il corpo dopo la testa: i salvataggi old.x della testa non sono scritture del corpo (la coda
+    // rieseguita alla chiamata deve vedere il valore salvato, non uno qualunque)
+    scritti(u.testaFine,u.codaInizio,true,u.scrittiCorpo,mod);
     unita.push_back(u);
     if (!u.metodo && gen==generiche.end()) funcModulo[prg[k].op]=(int)unita.size()-1;
     // una func generica senza vincoli: le chiamate alle sue istanziazioni si risolvono (i vincoli

@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
@@ -2799,7 +2799,10 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   in `controesempi.cpl`); `.ver` changed: `stati_classi`, `attributi_tipi` (an `operand proved` line
   gone: now an obvious obligation), `attributi_valori` (an `assert` now proved). Manuals: `docs/stati
   nelle classi.md` 8, `docs/verify in cpl2.md` 3 and 5.4. Spec: `openspec/specs/contract-verifier`
-  (the change is archived as `2026-12-21-stati-verify`).
+  (the change is archived as `2026-12-21-stati-verify`). Fixed afterwards (2026-12-21): `Unita::scrittiCorpo` is
+  computed from `testaFine`, not from `corpo`, so the `old.x` saves of the head no longer count as body
+  writes and the tail re-run at a call sees the saved value (`post saldo = old.saldo + n` now proves
+  the next call's `pre`; only `test/contratti.cpl:81` changed, `not proved` -> `proved`).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
