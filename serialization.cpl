@@ -1,0 +1,355 @@
+/*
+
+Gli oggetti possono essere serializzati in un file di testo.
+Le regole sono le seguenti:
+
+1) i tipi di base vengono salvati con un carattere iniziale che li distingue:
+
+nil
+true
+false
+0-9 per i numeri, sia interi che floating point, i numeri floating point si distinguono perché hanno il punto di separazione dei decimali
+" per le stringhe, le stringhe vengono codificate per stare in una sola riga con \n per la nuova riga e \\ per \
+# per date e datetime e clocktime, si disiguono parsando la stringa
+
+2) i tipi array e dizionari vegono codificate con:
+
+[ per gli array, seguono tutti i contenuti riga per riga, ] su una riga vuota chiude l'array
+{ per i dizionari, seguono due righe per ogni entry, una con la chiave e una con il valore, } su una riga vuota chiude il dizionario
+
+3) classi
+
+i (per "istanza") seguita dal nome del <modulo>.<classe>, seguono poi serializzati tutti i valori degli attributi delle classi che hanno 
+  un valore messi in ordine alfabetico. alla rilettura se il modulo non è caricato viene cercato e caricato, se la classe non è presente 
+  nel modulo viene emesso un errore.
+  
+4) riferimenti circolari. Per gestire i riferimenti circolari ogni istanza che viene salvata viene ricordata dal processo di serializzazione,
+   se viene trovata una seconda volta viene emesso:
+ 
+O e il numero in cui è stata incontrata la classe durante il salvataggio.
+
+   in lettura ogni istanza viene numerata quando viene letta, se viene trovato un "O" più numero viene posto un puntatore all'oggetto già 
+   deserializzato   
+
+*/
+
+/* ==========================================================================================
+
+   VERIFICA ED ESTENSIONE DELLE NOTE (2026-12-20, controllate sull'interprete di oggi; seconda
+   versione, con le decisioni del proprietario)
+
+   STATO AL 2026-12-20: IMPLEMENTATO dalla change serializzazione (archiviata: openspec/changes/archive/
+   2026-12-20-serializzazione, spec openspec/specs/value-serialization,
+   manuale docs/moduli in cpl2.md 4.2, test test/serializzazione.cpl): f.Save(v), f.Retrieve() e
+   file.MemFile (SetText, Text) come descritto qui sotto. Un messaggio e' diverso da quello proposto:
+   una classe o un modulo che manca e' "Retrieve: <file>:<riga>: m.cerchio not found". Le righe di
+   un valore che non si salva non si scrivono affatto (il testo si scrive tutto alla fine).
+
+   VINCOLO: il formato deve restare compatibile con cpl, il vecchio interprete. Quindi niente
+   rientri, niente righe di intestazione, e le forme delle note sopra restano quelle (O per i
+   riferimenti, stringhe senza virgoletta di chiusura, date senza # finale). Le aggiunte (float
+   speciali, tuple, enum, \r) compaiono solo nei file che contengono quei valori: un file che non
+   li contiene resta leggibile da cpl.
+
+   ------------------------------------------------------------------------------------------
+   1. VALORI SEMPLICI: una riga, riconosciuta dal primo carattere
+
+     nil
+     true
+     false
+     NUMERI: una riga che comincia con '+', '-' o una cifra 0..9 (deciso dal proprietario).
+     12   -7   +7            int: segno facoltativo e cifre (a 64 bit)
+     3.5  -0.0  +1e+36       float: c'e' un '.' o un esponente. Attenzione: "ha il punto" non
+                             basta, 1e+36 si stampa senza punto (floatObj::print aggiunge ".0" solo
+                             se non c'e' esponente); la stampa piu' corta si rilegge esatta
+     +inf  -inf  +nan        i float speciali: col segno obbligatorio, perche' "inf" e "nan"
+                             comincerebbero come un'istanza (i) e come nil (n). Dopo il segno una
+                             lettera dice "speciale", una cifra "numero normale"; in lettura anche
+                             -nan e' nan. Il salvataggio scrive il segno solo dove serve: -7, 12,
+                             +inf
+     "testo                  stringa, SENZA virgoletta di chiusura: la fine della riga la chiude,
+                             e gli spazi finali fanno parte del valore. Codifiche: \n (a capo) e
+                             \\ (barra) come nelle note; in piu' \r, perche' Read() di file.File
+                             toglie un \r finale e il valore cambierebbe (un testo con \r non si
+                             rilegge in cpl senza questa codifica: da verificare con cpl)
+     #2026-12-20             date, datetime, clocktime: la stampa del valore dopo #, senza # finale;
+     #2026-12-20 10:30:00.250  il tipo si riconosce dal contenuto: data se c'e' '-' e non ':',
+     #10:30:00               ora se c'e' ':' e non '-', istante se ci sono entrambi (i millisecondi
+                             si stampano solo se non sono zero: il giro e' esatto)
+     e m.colore.rosso        un valore di enum (modulo, enum, valore; di classe: e m.C.colore.rosso)
+                             (estensione: le note non ne parlano)
+
+   ------------------------------------------------------------------------------------------
+   2. CONTENITORI (ognuno prende un numero per i riferimenti, sezione 4)
+
+     [                       array: un valore per elemento, poi ] da solo su una riga
+     {                       dizionario: per ogni voce una riga con la chiave e il valore, poi }.
+                             La chiave e' SEMPRE una stringa (d[1] := x salva la chiave "1"),
+                             quindi la riga della chiave e' una stringa ("1). Le chiavi si
+                             scrivono in ordine crescente, come Keys(): file stabili per diff
+     |>                      tupla: un valore per posizione, poi >| da solo su una riga (deciso
+                             dal proprietario: cpl non ha le tuple, la regola e' nuova). Apertura e
+                             chiusura sono diverse, come [ ] e { }, quindi le tuple si annidano
+                             senza ambiguita'; nessun valore comincia con '|' o con '>'
+     []  {}  ||              un contenitore VUOTO si apre e si chiude sulla stessa riga (deciso dal
+                             proprietario): la riga "[]" e' un array vuoto, "{}" un dizionario
+                             vuoto, "||" una tupla vuota (deciso dal proprietario: non si confonde
+                             con "|>").
+                             Anche questi prendono un numero (sono oggetti: due attributi con lo
+                             stesso array vuoto danno O<n>)
+
+     Esempio: la tupla |1, |2, "a"|, ||| si scrive
+
+         |>
+         1
+         |>
+         2
+         "a
+         >|
+         ||
+         >|
+
+     Le tuple vanno trattate come gli array: sono modificabili (t[0] := 5 funziona) e quindi
+     condivisibili.
+
+     Il TIPO di un contenitore marcato (array[int]) non si salva, e non serve: quando il
+     contenitore letto finisce in uno slot tipizzato (un attributo var array[int] a, una
+     variabile, un parametro) adattaTipo lo marca di nuovo, come un letterale [1,2]. Un contenitore
+     congelato (const) si rilegge non congelato, come Clone().
+
+   ------------------------------------------------------------------------------------------
+   3. ISTANZE
+
+     i m.point               poi una riga per attributo, NOME=VALORE, con il valore serializzato
+     x=3.0                   subito dopo l'uguale; un valore su piu' righe (un contenitore,
+     y=4.0                   un'istanza) comincia dopo l'uguale e continua sulle righe seguenti
+     I                       (note=[  ...  ]); l'istanza si chiude con una riga "I" da sola
+                             (deciso dal proprietario). "I" non e' l'inizio di nessun valore e una
+                             riga di attributo ha sempre "=", quindi la chiusura non si confonde
+     Attributi in ordine alfabetico. Un attributo nil si scrive x=nil: una riga mancante vuol dire
+     "non salvato", non nil (cosi' un attributo aggiunto alla classe dopo il salvataggio non
+     sposta niente).
+
+     Con la chiusura "I" un attributo che e' un'istanza non e' ambiguo:
+
+         a=i m.point
+         x=3.0
+         y=4.0
+         I
+         b=O3              <- dopo la "I" del punto: b e' dell'istanza esterna
+
+     Quali attributi: quelli var e const della classe e delle basi (il layout della classe), anche
+     local (sono stato dell'oggetto); non i metodi, i template, gli stati, ne' i nomi con un punto
+     (campi.init, with.<k>, invariant.<k>, old.x).
+
+     Lettura:
+     - il modulo si cerca come in un import (cache, moduli nativi, file relativo al programma che
+       legge) e caricarlo ESEGUE il suo codice di modulo, come import; la classe deve essere una
+       classe di quel modulo, altrimenti errore. Caso delicato: le classi del programma principale
+       (prog.point): letto dallo stesso programma, prog e' nella cache; un ALTRO programma
+       caricherebbe prog.pcd come modulo e lo eseguirebbe. DECISO: Retrieve carica il modulo
+       come un import, sempre, anche quando e' un programma principale; il rischio si documenta
+       nel manuale (vedi "Il rischio delle classi del programma principale" sotto);
+     - l'istanza si costruisce SENZA Init (gli argomenti non ci sono), come la copia di default di
+       Clone; poi gli inizializzatori degli attributi (deciso: si', D3), che danno un valore agli
+       attributi aggiunti alla classe dopo il salvataggio; poi gli attributi salvati, che
+       sostituiscono i valori degli inizializzatori;
+     - ogni attributo salvato si assegna con le regole di uno STORE (promozione int -> float,
+       marcatura dei contenitori, check di tipo con -c); un attributo const come STORE_INIT
+       (instanceObj::inizializzaCostante); un attributo guardato da uno stato (with) senza il
+       controllo dello stato;
+     - un attributo nel file che la classe non ha: errore (deciso, D4)
+       "Retrieve: <file>:<riga>: m.point has no attribute z";
+     - gli invarianti di classe si controllano DOPO aver letto tutto il file, per ogni istanza
+       letta: con i cicli un attributo puo' puntare a un oggetto non ancora finito.
+
+     Il rischio delle classi del programma principale (da scrivere nel manuale): il modulo di
+     una classe dichiarata nel programma principale ha il nome del file del programma
+     (scrivi.cpl -> scrivi.point). Se lo stesso programma rilegge, scrivi e' gia' nella cache e
+     non succede niente. Se un ALTRO programma rilegge, Retrieve carica scrivi.pcd come un
+     import e quindi ESEGUE tutto il programma scrivi (stampe, file scritti, magari un Save sullo
+     stesso file che si sta leggendo); rinominando il programma, i file salvati non si rileggono
+     piu'. E una classe con lo stesso nome dichiarata dal lettore e' un'altra classe: l'istanza
+     riletta e' uno scrivi.point, e con -c non entra in una variabile del point del lettore.
+     Consiglio del manuale: le classi da salvare stanno in un modulo.
+
+   ------------------------------------------------------------------------------------------
+   4. RIFERIMENTI: O<numero>
+
+     Non solo le istanze: un array, un dizionario o una tupla che contiene se stesso, o lo stesso
+     array in due attributi, hanno lo stesso problema (il salvataggio non termina, o la rilettura
+     duplica l'oggetto). Si numerano TUTTI gli oggetti modificabili: array, dizionari, tuple,
+     istanze, dall'1, nell'ordine in cui il salvataggio li incontra, assegnando il numero PRIMA
+     del contenuto; la seconda volta si scrive O<numero>. In lettura il numero si assegna quando
+     l'oggetto si CREA, prima di leggerne il contenuto, cosi' un riferimento a un oggetto non
+     ancora finito funziona. La numerazione riparte da 1 in ogni file. (E' lo schema di
+     Clone: copiaProfonda::fatte.)
+
+     Stringhe, numeri, date sono immutabili: si scrivono ogni volta.
+
+     Deciso (D5): si numerano anche array, dizionari e tuple. Compatibilita': cpl numera solo le
+     istanze, quindi un file di cpl2 con array, dizionari o tuple PRIMA di un O<n> ha numeri
+     diversi da quelli che cpl conterebbe; un file senza contenitori (o senza riferimenti) si
+     legge uguale. Un file scritto da cpl e riletto da cpl2 ha lo stesso problema nel verso
+     opposto se contiene array prima di un O<n>: rileggere i file di cpl, se serve, chiede di
+     sapere chi li ha scritti (una riga iniziale non c'e', per compatibilita').
+
+   ------------------------------------------------------------------------------------------
+   5. ESEMPIO (con i contenitori numerati, D5)
+
+         class point
+           var float x, y
+         end
+         class segmento
+           var point a, b
+           var array[str] note
+         end
+
+     un array con un segmento i cui estremi sono lo stesso punto (3, 4), con note ["primo", "a\b"],
+     e un dizionario che contiene se stesso:
+
+         [
+         i m.segmento
+         a=i m.point
+         x=3.0
+         y=4.0
+         I
+         b=O3
+         note=[
+         "primo
+         "a\\b
+         ]
+         I
+         {
+         "me
+         O5
+         "n
+         12
+         }
+         ]
+
+     1 l'array esterno, 2 il segmento, 3 il punto (in b: O3, lo stesso punto e non una copia), 4
+     l'array delle note, 5 il dizionario (che in "me" contiene se stesso: O5). Gli esempi veri vanno
+     generati dall'implementazione e messi nei test, non scritti a mano.
+
+   ------------------------------------------------------------------------------------------
+   6. VALORI CHE NON SI SALVANO
+
+     Funzioni, classi, tipi, moduli, errori, File, metodi legati: errore prendibile
+     "Save: cannot serialize <valore> at <percorso>", con il percorso nell'oggetto
+     (segmento.note[1], d["k"]) per trovare il valore colpevole.
+
+   Errori in lettura: "Retrieve: <file>:<riga>: <messaggio>" (riga non valida, O di un numero non
+   ancora visto, modulo o classe mancante, attributo sconosciuto, tipo sbagliato con -c).
+
+   ------------------------------------------------------------------------------------------
+   7. DOVE STA: due metodi di file.File (deciso, D6)
+
+       f.Save(any value)       proc: scrive il valore serializzato nella posizione corrente del
+                               file, aperto in scrittura ("w" o "a"); errore come Write:
+                               "Save: the file is not open for writing"
+       f.Retrieve()            func any: legge il valore che comincia alla riga corrente, aperto
+                               in lettura; "Retrieve: end of file" alla fine, come Read;
+                               "Retrieve: the file is not open for reading"
+
+     Un file puo' contenere piu' valori uno dopo l'altro: ogni Save ne scrive uno, ogni Retrieve
+     ne legge uno, in ordine; si possono mescolare con WriteLine/Read (il formato e' a righe:
+     Read dopo Retrieve legge la riga dopo il valore). La numerazione dei riferimenti (O<n>)
+     riparte da 1 a ogni Save e a ogni Retrieve: un riferimento non attraversa due valori (due
+     Save dello stesso oggetto lo scrivono due volte, e due Retrieve danno due oggetti).
+
+         import file
+         var file.File f := file.File()
+         f.Open("dati.txt", "w")
+         f.Save(seg)
+         f.Close()
+         f.Open("dati.txt")
+         var segmento s2 := f.Retrieve()
+         f.Close()
+
+     Come gli altri metodi di File non sono puri (usano un file; Retrieve puo' caricare moduli ed
+     esegue gli inizializzatori). Retrieve cerca i moduli come un import fatto dal programma che
+     contiene la chiamata (la cartella del suo .pcd). Il messaggio di un errore in lettura ha il
+     nome del file e la riga.
+
+   ------------------------------------------------------------------------------------------
+   7.1 file.MemFile: un file in memoria, sottotipo di File (deciso dal proprietario)
+
+     Una classe nuova del modulo file che si usa come un File ma tiene tutto in memoria. E' un
+     SOTTOTIPO di file.File: un MemFile si passa dove e' richiesto un File (parametro, variabile,
+     attributo, anche con -c), (m is file.File) e' true, un "case file.File" di switch type lo
+     prende; non il contrario: un File non e' un MemFile. Ha tutti i metodi di File (Open, Close,
+     Read, ReadAll, Write, WriteLine, Eof, Save, Retrieve), con lo stesso comportamento e gli
+     stessi messaggi, e in piu' due metodi: uno che lo inizializza da una stringa e uno che da'
+     tutto il contenuto come stringa. Serve a serializzare in una stringa e nei test, senza file.
+
+         import file
+         proc salva(file.File f, segmento s)       -- accetta File e MemFile
+           f.Save(s)
+         end
+         var file.MemFile m := file.MemFile()
+         salva(m, seg)
+         var str testo := m.Text()                 -- tutto il contenuto
+         var file.MemFile m2 := file.MemFile()
+         m2.SetText(testo)                         -- inizializzato dalla stringa
+         var segmento s2 := m2.Retrieve()
+
+     Proposta per lo stato, che deve essere quello di un File (una proc scritta per File deve
+     funzionare con un MemFile):
+     - MemFile() e' aperto in lettura e scrittura, vuoto: Write/WriteLine/Save aggiungono in
+       fondo, Read/ReadAll/Retrieve/Eof leggono da una posizione che parte dall'inizio;
+     - SetText(text) sostituisce il contenuto, riapre in lettura e scrittura e riporta la lettura
+       all'inizio; Text() da' il contenuto in qualunque stato, anche chiuso;
+     - Open(name, mode) fa quello che farebbe su un file, in memoria: "w" svuota, "a" tiene il
+       contenuto e scrive in fondo, "r" riporta la lettura all'inizio; il nome non si usa (resta
+       solo nella stampa, <MemFile a.txt r>); Close chiude (Read e Write danno gli errori di un
+       File chiuso) ma tiene il contenuto.
+
+     Realizzazione (per la change): oggi File e' un baseType (fileType) con NATIVE_METHODS(File);
+     MemFile e' un secondo tipo del modulo (memFileType) con:
+     - fileType::accettaSottotipo(memFileType) true e contieneValore che accetta un valore
+       MemFile, cosi' sottotipo(), -c, is, switch type e l'adattamento funzionano senza altro;
+     - i metodi cercati prima fra quelli propri di MemFile (SetText, Text) e poi fra quelli di
+       File: i metodi di File lavorano su una piccola interfaccia C++ (leggi riga, scrivi testo,
+       fine, aperto in lettura/scrittura) che fileObj (FILE*) e memFileObj (std::string e una
+       posizione) implementano, cosi' Save/Retrieve si scrivono una volta sola;
+     - Dict di un MemFile elenca i metodi di tutti e due.
+
+     Da decidere: i nomi dei due metodi (proposta SetText(text) e Text(); o un accessore Text in
+     lettura e scrittura, get_Text/set_Text).
+
+   ------------------------------------------------------------------------------------------
+   8. FUORI DAL PRIMO PASSO
+
+     - istanze di classi generiche (m.lista[int], m.vector[int, 10]): il nome contiene argomenti
+       di tipo da rileggere e istanziare;
+     - metodi speciali per una forma propria: ToData() (il valore da salvare al posto degli
+       attributi) e FromData(v) (chiamato in lettura), per classi con stato non salvabile (un File
+       aperto, una cache);
+     - attributi esclusi dal salvataggio (un modificatore "transient"?);
+     - funzioni di modulo (file.Save(v, nome) / file.Retrieve(nome)) che aprono e chiudono.
+
+   ------------------------------------------------------------------------------------------
+   DECISIONI (2026-12-20)
+
+     D1 un'istanza si chiude con una riga "I"; i contenitori vuoti sono "[]", "{}", "||";
+     D2 le tuple: "|>" apre, ">|" chiude, "||" e' la tupla vuota;
+     D3 in lettura si eseguono gli inizializzatori degli attributi, poi si assegnano i salvati;
+     D4 un attributo sconosciuto in lettura e' un errore;
+     D5 i riferimenti O<n> numerano istanze, array, dizionari e tuple;
+     D6 per ora due metodi di file.File: Save(value) e Retrieve();
+     D7 file.MemFile, un file in memoria, sottotipo di file.File (si passa dove serve un File),
+        con gli stessi metodi, inizializzabile da una stringa e con un metodo che da' tutto il
+        contenuto (sezione 7.1);
+     D8 Retrieve carica il modulo di una classe come un import, anche quando e' un programma
+        principale; il rischio si documenta (sezione 3).
+     E prima: niente rientri, numeri che cominciano con + - 0..9, stringhe senza virgoletta di
+     chiusura, attributi nome=valore, O per i riferimenti, date senza # finale.
+
+   ANCORA APERTO
+     - se cpl rilegge \r nelle stringhe (sezione 1);
+     - un attributo guardato da uno stato (with) e un attributo const: proposta in sezione 3
+       (assegnati senza controllo dello stato, i const come in un inizializzatore);
+     - i nomi dei due metodi di MemFile (sezione 7.1).
+
+*/

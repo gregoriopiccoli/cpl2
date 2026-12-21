@@ -1,0 +1,236 @@
+/* ==========================================================================================
+
+   VERIFY: COSA NON FA ANCORA (nota di progetto, 2026-12-20)
+
+   Obiettivo del proprietario: verify deve fare tutti i controlli che l'interprete fa con -c
+   (./interpreter -c), e in generale prevedere ogni errore a runtime che si puo' decidere senza
+   eseguire. Oggi verify conosce gli obblighi assert, invariant, post, pre of f, overflow, division
+   by zero, operand, type of x, name x (docs/verify in cpl2.md, sezione 3). Qui sotto, per
+   argomento, quello che manca: cosa fa l'interprete, cosa fa verify oggi (di solito: niente, o un
+   valore opaco che rende "not proved" cio' che ne dipende).
+
+   Ogni voce ha un esempio controllato con il verify di oggi (silenzioso = nessun obbligo stampato
+   neanche con --all). Le voci marcate [FATTO] sono state fatte dalla change
+   verifica-dichiarazioni-classi (2026-12-20): l'obbligo "class C" (docs/verify in cpl2.md, 3.2) e
+   il rifiuto di un .pcd con errori di compilazione.
+
+   ------------------------------------------------------------------------------------------
+   1. DICHIARAZIONI DI CLASSE (errori a ENDCLASS, sempre, anche senza -c)
+
+   L'interprete controlla la classe quando esegue la sua dichiarazione. Fino alla change
+   verifica-dichiarazioni-classi verify non lo faceva; ora l'obbligo "class C" ripete le regole
+   1.1-1.7 (tabellaClasse in verify.cpp). Esempio: c3.cpl, la "cattura" di kkk, ora
+   "c3:27: class cattura refuted":
+
+       class beta(alfa)
+         func int addkkk(int a)
+           result:=addi(a)+kkk          -- kkk del modulo: beta blocca il nome kkk
+         end
+       end
+       class cattura(beta)
+         var int kkk:=-1000             -- class c3.cattura: name 'kkk' is blocked by class c3.beta
+       end
+
+   Gli errori di dichiarazione dell'interprete:
+   1.1 [FATTO] nomi bloccati: "name 'x' is blocked by class m.B (module name used in its methods)";
+   1.2 [FATTO] ereditarieta' degli attributi: "attribute 'x' already defined in base class m.A",
+       "'m' is a method in base class m.A and cannot be redefined as an attribute",
+       "attribute 'x' inherited from both m.A and m.B",
+       "method 'm' inherited from m.A and m.B must be redefined in the class";
+   1.3 [FATTO] ridefinizioni: "m redefines a pure method and must be pure", "m redefines a method
+       inside a with: a redefinition can only widen the state";
+   1.4 [FATTO] metodi speciali: Init proc, Slice func con un parametro, Storeslice proc con due,
+       Multislice func, Multistoreslice proc con almeno due, Eq func con uno, Clone func senza;
+       "X cannot be generic";
+   1.5 [FATTO] accessori: "get_x must be a func with no parameters", "set_x must be a proc with one
+       parameter", "x is both a member and an accessor", "get_x and set_x have different types";
+   1.6 [FATTO] conformita': "class m.C does not implement m.I.x";
+   1.7 [FATTO] metodi generici ridefiniti: generico da una parte sola, numero di parametri di tipo,
+       parametri valore (presenza); RESTA: tipi valore e vincoli diversi ("narrower") danno
+       not proved (serve il sottotipo fra vincoli); i tipi non modellati di get_x/set_x idem;
+   1.8 due istanziazioni dello stesso generico nella gerarchia ("inherits two instantiations");
+   1.9 i vincoli di una dichiarazione generica (controllaVincoli: "is generic: give its type
+       arguments", "a with type cannot be a constraint", "float cannot be the type of a value
+       parameter");
+   1.10 <f> su una func: "m.g is not an abstract func or proc", "its signature does not fit m.a",
+       "m.a is pure, so its implementation must be pure" (IMPLEMENTS_FUNC, oggi solo letto per il
+       tipo nominale delle astratte);
+   1.11 le classi con basi di altri moduli o generiche: "not proved" (verify non legge gli altri
+       moduli, 8.1); le classi generiche non hanno l'obbligo; due classi con lo stesso nome nel
+       modulo hanno un solo obbligo (l'ultima).
+
+   ------------------------------------------------------------------------------------------
+   2. TIPI CHE type of x NON MODELLA (con -c l'interprete li controlla tutti)
+
+   type of x esiste per int, bool, str, float, date, datetime, clocktime, classi del modulo,
+   array/dict/tuple (con gli elementi) e i loro T!. Per gli altri tipi lo slot e' "sconosciuto": la
+   scrittura da' un valore qualunque e nessun obbligo.
+   2.1 [FATTO, change unioni-alias-enum-verify: un'unione di tipi modellati e' un tipo modellato
+       (TipoS di genere "|"); RESTA: un'unione con un with o una firma]
+       unioni: proc p8(any x)  var int|str u := x  -- silenzioso (con x = 1.5 l'interprete fallisce)
+   2.2 tipi with: type int with this > 0 positivo; var positivo y := x  -- silenzioso; il predicato
+       e' codice (puo' chiamare funzioni pure: con funzPure si potrebbe modellare una parte);
+   2.3 [FATTO per gli alias del modulo; RESTA: gli alias di altri moduli (q.ia)]
+       alias (type array[int] ia): oggi T_UNK; l'alias di un tipo modellato andrebbe risolto al tipo;
+   2.4 [FATTO per gli enum del modulo (genere "#e:<nome>"); RESTA: enum di classe e di altri moduli,
+       un nome che non e' un valore (colore.blu)]
+       enum: proc q(int! n)  var colore c := n   -- silenzioso; l'interprete con -c: "c: value 3 is
+       not compatible with type colore";
+   2.5 classi di altri moduli (q.punto), classi generiche e loro istanziazioni (lista[int]) oltre ai
+       parametri valore gia' fatti, stati (C.Aperto), parametri di tipo T in un corpo generico;
+   2.6 tipi firma ((int, str), (int: int x)): sottotipo fra firme (contravarianza, nomi, default);
+   2.7 contenitori marcati in scrittura: a[i] := v su un array[int] (array[int]: value x is not
+       compatible with type int), Append/Insert, d[k] := v; oggi STORESLICE e' opaco:
+           proc p10(array[int]! a)  a[0] := "x"   -- silenzioso
+   2.8 la promozione int -> float dentro unioni (var float|str x := 1) e i contenitori marcati per
+       adattamento (quale alternativa sceglie la marcatura);
+   2.9 result non assegnato e' fatto (type of result a fine func), ma non per un risultato di tipo
+       non modellato (unioni, with...).
+
+   ------------------------------------------------------------------------------------------
+   3. ERRORI A RUNTIME DI VALORI CHE verify NON MODELLA
+
+   [change domini-builtin-verify: gli errori di dominio dei built-in sono obblighi "pre of <f>" e
+   "overflow" alla chiamata (condizioniBI in verify.cpp): Insert/Remove, d.Remove, i metodi di str,
+   Asc, Chr, MakeDate..., Add* di date, Format, le funzioni di math. RESTA, qui sotto, cio' che non
+   passa da un built-in, la validita' UTF-8 e le chiavi di un dict scritto nel codice]
+   3.1 [FATTO, change indici-chiavi-verify: obbligo index, lunghezza simbolica]
+       indici: a[5] su un array corto ("array: index 5 out of range"), tuple -- proc p3(array[int]!
+       a)  ? a[5]   silenzioso (Len e' noto solo come >= 0); [FATTO per Insert/Remove: not proved,
+       refuted con un indice negativo o su un array scritto nel codice]
+   3.2 [FATTO, change indici-chiavi-verify: obbligo key, Has, scritture, letterali]
+       chiavi: d["x"] assente ("x: key not found in dict") -- silenzioso; [FATTO per d.Remove(k):
+       sempre not proved]
+   3.3 stringhe: "a" + 1 e' operand not proved (va bene); [FATTO: Left/Right/Substr, At/RAt, Asc,
+       Chr; RESTA: UTF-8 non valido, che solo File.Read puo' produrre]
+   3.4 date: [FATTO: MakeDate/MakeDateTime/MakeClockTime decisi, Add* fuori da 0000-9999 (refuted
+       solo oltre il limite dell'interprete), Format con [ non chiuso su un pattern scritto nel codice]
+   3.5 math: [FATTO: Sqrt/Ln/Log/Log2/Arcsin/Arccos di un int decisi, i float not proved, overflow di
+       Abs/Sqr/Gcd/Lcm/Pow]
+   3.6 float: le operazioni su float sono opache; un float in un contesto int (mod/div con float:
+       "integer mod with a non int") e' operand not proved;
+   3.7 const profondo: a.Append(1) su un array congelato ("Append: the value is constant and cannot
+       be modified"), o.x := su un'istanza costante;
+   3.8 enum: < <= > >= fra valori di enum ("enum: only = and <> are allowed");
+   3.9 = fra due contenitori ([1] = [1]: "eq not implemented") e fra due func: oggi operand not
+       proved (mai refuted, anche quando l'errore e' certo); fra int e str e' gia' operand.
+
+   ------------------------------------------------------------------------------------------
+   4. CICLI
+
+   4.1 [FATTO, change cicli-verify: obbligo for <i> all'inizio e alla fine di ogni giro]
+       for: passo 0 o di segno sbagliato ("i: the for step with to must be positive"), inizio/fine/
+       passo non int (anche con un passo letterale 0 verify tace) --
+           proc p1(int! n)  for int i := 1 to 10 step n   -- silenzioso (con n = 0 fallisce)
+   4.2 [FATTO, change cicli-verify: obbligo for each]
+       for each su un valore che non e' una collezione ("for each on a non-iterable value: 5") --
+           proc p2(int! n)  for each int v in n            -- silenzioso
+   4.3 [FATTO per due letterali; RESTA: le lunghezze di collezioni non scritte nel codice]
+       for each parallelo (zip) con collezioni di lunghezza diversa;
+   4.4 [FATTO, change cicli-verify]
+       for each sulle chiavi di una tupla ("tuples have no key"), su un enum con la chiave;
+   4.5 invarianti di repeat e con un quantificatore come ipotesi in testa al ciclo; i quantificatori
+       come formule (oggi un bool sconosciuto).
+
+   ------------------------------------------------------------------------------------------
+   5. CHIAMATE (oggi opache: nessun obbligo sugli argomenti, risultato qualunque)
+
+   5.1 [FATTO, change argomenti-builtin-verify: obblighi argument p of f / arguments of f, risultato
+       del tipo dichiarato, nessun effetto per i puri; RESTA: chiamate per nome/spread, from, un
+       built-in in una variabile, i metodi su un valore di genere ignoto]
+       i built-in: gli argomenti sono controllati SEMPRE dall'interprete (anche senza -c):
+           proc p11()  ? At(1, "a")   -- silenzioso; l'interprete: "At: find: value 1 is not
+                                         compatible with type str!"
+       le firme dei built-in sono note (cppFunc): basterebbe una tabella in verify, come
+       nomiBuiltin;
+   5.2 [FATTO per i riceventi esatti, change chiamate-metodi-verify: o.m(x) con o costruito con C()
+       nella stessa unita' e' risolta (type of, pre of D.m, post, this legato); RESTA: i riceventi
+       che possono essere di una derivata (parametri, attributi, this, m() nudo): una ridefinizione,
+       anche di un altro modulo, non eredita i contratti, quindi servirebbe un'assunzione segnalata
+       ("proved assuming ...", come per le leggi) o i contratti ereditati]
+       i metodi (o.m(x)): tipo degli argomenti, pre del metodo, risultato; serve sapere la classe
+       del ricevente (Val::di) e la risoluzione dinamica (override nelle derivate);
+   5.3 le chiamate a funzioni di altri moduli (q.f(x));
+   5.4 argomenti per nome (p(1, b:=2)), spread (p(a!)), referenze (@v) e variadici: parametro non
+       trovato, ripetuto, troppi parametri ("too many parameters calling p"), "is by reference:
+       pass @name", tipi uguali per le referenze;
+   5.5 il numero di argomenti: p(1, 2, 3) su una proc con due parametri e' risolta? (oggi una
+       chiamata con troppi argomenti non e' risolta e non da' obbligo);
+   5.6 costruttori: C(1) su una classe senza Init ("without Init the constructor takes no
+       parameters"), gli argomenti di Init, gli inizializzatori degli attributi;
+   5.7 generiche: il template chiamato (inferenza: "cannot infer T"), le generiche con vincoli, i
+       vincoli all'istanziazione ("int does not satisfy the constraint"), il numero di argomenti di
+       tipo, gli argomenti valore non validi;
+   5.8 le astratte: "abstract function called" (una func abstract chiamata direttamente);
+   5.9 inherited: "no base class of m.C defines p", "p is ambiguous";
+   5.10 chiamare un valore che non e' chiamabile (5(), nil()): oggi il ricevente e' assunto
+       oggetto (riceventeOggetto), quindi l'errore non e' mai segnalato;
+   5.11 le chiamate implicite: accessori (o.x con get_x che fallisce, "x is read-only"), Slice,
+       Storeslice, Eq ("Eq: the result is not a bool"), Clone ("the result is not an instance of"),
+       i predicati with, il pre implicito degli stati.
+
+   ------------------------------------------------------------------------------------------
+   6. NOMI E ACCESSI
+
+   6.1 [FATTO, change nomi-membri-verify]
+       name x nei metodi (oggi escluso: un nome nudo puo' essere un campo) -- con la tabella dei
+       membri della classe (che la change costruisce) si puo' fare;
+   6.2 [FATTO, change nomi-membri-verify: member x of C]
+       o.x con x che non e' un membro della classe ("name 'x' not found in istance of class m.C"),
+       anche per classi del modulo con tipo noto;
+   6.3 [FATTO per le classi del modulo; RESTA: q.x local a un modulo]
+       nomi locali da fuori: o.x con x local ("x is local to class m.C"), q.x local a un modulo;
+   6.4 [FATTO per o.k := v e C.k := v su classi del modulo; RESTA: q.k := v, le istanze rese
+       costanti da const profondo]
+       costanti assegnate per nome a runtime (o.k := v, C.k := v, q.k := v: "k: a constant cannot
+       be assigned"), nomi dichiarati (func, class) assegnati con il punto;
+   6.5 attributi guardati da uno stato: o.x := v fuori dallo stato ("x: the instance is not in
+       state m.C.Aperto"), e l'obbligo "state of f" per i metodi di uno stato (gia' in elenco);
+   6.6 import e from: "import failed: q", "from q: name 'x' not found" (il modulo non c'e' o non
+       dichiara il nome: si puo' decidere leggendo il .pcd del modulo);
+   6.7 nomi della sessione interattiva (pezzi precedenti).
+
+   ------------------------------------------------------------------------------------------
+   7. CONTRATTI, PUREZZA, ECCEZIONI
+
+   7.1 invarianti di classe come obblighi (dopo Init, all'uscita dei metodi chiamati da fuori, dopo
+       una scrittura esterna) e come ipotesi (all'ingresso di un metodo);
+   7.2 purezza a runtime: PURE_READ ("'x' is a module variable: a pure func cannot read it") e il
+       flag P ("<f> is not pure") per i valori chiamati in un contesto puro;
+   7.3 raise: un raise non preso non e' segnalato -- proc p7()  raise("x")   silenzioso; si potrebbe
+       avere un obbligo "raise" (con --all) o almeno dire che la fine della proc non e' raggiungibile;
+   7.4 old di contenuti (old.a e' il riferimento, non una copia);
+   7.5 leggi: con il corpo, di classi e metodi, soggetti non int/bool; dimostrare le leggi.
+
+   ------------------------------------------------------------------------------------------
+   8. FORMA E STRUMENTO
+
+   8.1 verify fra moduli: ogni .pcd e' verificato da solo; i moduli importati non sono letti;
+   8.2 ottimizzazione: togliere dal .pcd i controlli dimostrati (CALL <n> V,
+       verifica_ottimizzazioni.cpl);
+   8.3 le stringhe, i float, le date e i contenitori come teorie del risolutore (stringhe e array
+       di z3) per decidere 3.1-3.4 invece di lasciarli opachi;
+   8.4 pcode senza modello: EVENT, COMMENT ("unsupported" ferma l'unita').
+   8.5 [FATTO] un .pcd che il compilatore ha scritto con errori (PCODEEND <n>, n > 0) e' verificato
+       come se fosse buono. Esempio t.cpl:
+           var int k:=1000
+           func int f(int i) pure
+             result:=k       -- t.cpl:4:11: 'k' is a module variable: a pure func cannot read it
+           end
+       il compilatore esce con 1 e lascia t.pcd (finisce con PCODEEND 1), l'interprete dice
+       "t.pcd has errors!", verify dice "1 proved". Va rifiutato: "verify: t.pcd has errors", 2.
+       (La lettura di una variabile di modulo in una func pura la controlla il compilatore; a
+       runtime resta solo PURE_READ per i nomi presi con from, voce 7.2.)
+
+   ------------------------------------------------------------------------------------------
+   PRIORITA' PROPOSTA (dopo la change verifica-dichiarazioni-classi, che fa 1.1-1.7 e 8.5)
+     a) [FATTO] 5.1 argomenti dei built-in (tabella delle firme) e [FATTO] gli errori di dominio
+        (3.3-3.5, change domini-builtin-verify);
+     b) [FATTO] 2.1/2.3/2.4 unioni, alias, enum in type of x (anche is e switch type);
+     c) [FATTO] 4.1-4.4 for con passo 0 e for each su un non-collezione;
+     d) [FATTO] 6.1-6.4 nomi nei metodi e membri con il punto (con la tabella dei membri);
+     e) [FATTO] 3.1/3.2 indici e chiavi (serve una lunghezza dei contenitori nel modello);
+     f) [FATTO per i riceventi esatti] 5.2 i metodi delle classi del modulo (ricevente di classe
+        nota, override).
+
+*/
