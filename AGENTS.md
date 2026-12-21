@@ -2990,6 +2990,13 @@ g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe compiler.exe
 ```
 
+`runtest.c` builds with MinGW-w64 too (`gcc -O2 runtest.c -o runtest.exe`; 2026-12-21, it used to
+fail on `sys/wait.h`): the platform parts are `_WIN32` branches in `creaDirectory`, `creaAppoggio`
+(no `mkdtemp`: a random `runtest-xxxxxx` in `TEMP`/`TMP`), `esegui` (the command wrapped in an extra
+pair of `"` for `cmd.exe`, `system` gives the exit code), `virgolette` (`"..."` with backslashes),
+`compila`, `eseguiInterprete` (`cd /d ... && ... > ...`) and `eseguibile` (`F_OK`), with the binaries
+`compiler.exe`/`interpreter.exe`. Only checked with `-D_WIN32 -fsyntax-only` and stub headers so far.
+
 Then try: `interpreter.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
 compilation), `interpreter.exe --jit fib.cpl`, a program in a directory with spaces
 (`interpreter.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a

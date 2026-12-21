@@ -31,9 +31,25 @@
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <errno.h>
+#ifdef _WIN32
+// Windows (MinGW-w64): niente sys/wait.h ne' mkdtemp, mkdir senza permessi, comandi per cmd.exe.
+// Le differenze stanno tutte nelle funzioni di questa sezione e di "esecuzione dei processi"
+#include <direct.h>
+#include <process.h>
+#include <time.h>
+#define BIN_COMPILATORE "compiler.exe"
+#define BIN_INTERPRETE "interpreter.exe"
+#define BIN_INTERPRETE_QUI "interpreter.exe"
+#define SEP "\\"
+#else
+#include <sys/wait.h>
+#define BIN_COMPILATORE "./compiler"
+#define BIN_INTERPRETE "interpreter"
+#define BIN_INTERPRETE_QUI "./interpreter"
+#define SEP "/"
+#endif
 
 #include "cli.c"
 
@@ -188,7 +204,31 @@ memoria:
 // la directory di appoggio del giro: schema "runtest-XXXXXX" in TMPDIR (o in
 // /tmp se TMPDIR non e' valorizzato), creata prima di eseguire e rimossa alla
 // fine con tutto il suo contenuto, anche quando ci sono stati fallimenti
+// una directory nuova (solo per l'utente dove i permessi esistono)
+static int creaDirectory(const char* p){
+#ifdef _WIN32
+	return _mkdir(p);
+#else
+	return mkdir(p,0700);
+#endif
+}
+
 static int creaAppoggio(char* buf,size_t dim){
+#ifdef _WIN32
+	// niente mkdtemp: un nome a caso in TEMP (o TMP), ritentato finche' la directory non esiste gia'
+	const char* tmp=getenv("TEMP");
+	if (tmp==NULL||tmp[0]=='\0') tmp=getenv("TMP");
+	if (tmp==NULL||tmp[0]=='\0') tmp=".";
+	unsigned seme=(unsigned)time(NULL)^((unsigned)_getpid()<<16);
+	for (int i=0;i<100;i++){
+		seme=seme*1103515245u+12345u;
+		snprintf(buf,dim,"%s\\runtest-%06x",tmp,(seme>>8)&0xffffff);
+		if (_mkdir(buf)==0) return 0;
+		if (errno!=EEXIST) break;
+	}
+	fprintf(stderr,"runtest: cannot create the scratch directory %s: %s\n",buf,strerror(errno));
+	return -1;
+#else
 	const char* tmp=getenv("TMPDIR");
 	if (tmp==NULL||tmp[0]=='\0') tmp="/tmp";
 	snprintf(buf,dim,"%s/runtest-XXXXXX",tmp);
@@ -197,6 +237,7 @@ static int creaAppoggio(char* buf,size_t dim){
 		return -1;
 	}
 	return 0;
+#endif
 }
 
 // rimozione della directory di appoggio: il runner ci mette file e la sottodirectory
@@ -245,19 +286,70 @@ static int copiaFile(const char* src,const char* dst){
 // esegue un comando e ne restituisce il codice di uscita, o -1 se il processo
 // non e' terminato normalmente (segnale, comando non partito)
 static int esegui(const char* comando){
+#ifdef _WIN32
+	// cmd.exe /c toglie la prima e l'ultima virgoletta quando la riga ne ha piu' di due: tutto il
+	// comando va racchiuso in una coppia in piu' (come in jit.cpp); system da' il codice di uscita
+	char cmd[PERCORSO*3];
+	snprintf(cmd,sizeof cmd,"\"%s\"",comando);
+	fflush(NULL);
+	return system(cmd);
+#else
 	int stato=system(comando);
 	if (stato==-1||!WIFEXITED(stato)) return -1;
 	return WEXITSTATUS(stato);
+#endif
 }
 
-// esegue un comando catturando il solo standard output su un file (D4): stderr
-// non viene toccato, quindi le diagnostiche dei due binari escono come escono
-// da una normale esecuzione a mano. L'output catturato non viene mostrato nel
-// rapporto quando il test supera: si mostra solo la differenza, se fallisce (D3)
-static int eseguiCatturando(const char* comando,const char* outPath){
-	char cmd[PERCORSO*2];
-	snprintf(cmd,sizeof cmd,"%s > '%s'",comando,outPath);
+// un percorso fra virgolette per la shell: '...' per sh, "..." con le barre rovesciate per cmd.exe
+// (nessun percorso del progetto contiene apici o virgolette)
+static void virgolette(char* buf,size_t dim,const char* p){
+#ifdef _WIN32
+	size_t j=0;
+	if (dim<3) return;
+	buf[j++]='"';
+	for (;*p && j+2<dim;p++) buf[j++]=*p=='/'?'\\':*p;
+	buf[j++]='"';
+	buf[j]='\0';
+#else
+	snprintf(buf,dim,"'%s'",p);
+#endif
+}
+
+// compila un sorgente con il compilatore della directory corrente
+static int compila(const char* sorgente){
+	char q[PERCORSO+8],cmd[2*PERCORSO];
+	virgolette(q,sizeof q,sorgente);
+	snprintf(cmd,sizeof cmd,"%s %s",BIN_COMPILATORE,q);
 	return esegui(cmd);
+}
+
+// esegue l'interprete di radice nella directory dir con le opzioni e il file indicati, catturando il
+// solo standard output su un file (D4): stderr non viene toccato, quindi le diagnostiche escono come
+// da una normale esecuzione a mano. L'output catturato non viene mostrato nel rapporto quando il test
+// supera: si mostra solo la differenza, se fallisce (D3)
+static int eseguiInterprete(const char* dir,const char* radice,const char* opzioni,const char* file,const char* outPath){
+	char qd[PERCORSO+8],qi[2*PERCORSO],qf[PERCORSO+8],qo[PERCORSO+8],bin[2*PERCORSO],cmd[6*PERCORSO];
+	snprintf(bin,sizeof bin,"%s" SEP "%s",radice,BIN_INTERPRETE);
+	virgolette(qd,sizeof qd,dir);
+	virgolette(qi,sizeof qi,bin);
+	virgolette(qf,sizeof qf,file);
+	virgolette(qo,sizeof qo,outPath);
+#ifdef _WIN32
+	// la directory di appoggio e' assoluta, quindi la ridirezione dopo cd /d resta giusta
+	snprintf(cmd,sizeof cmd,"cd /d %s && %s %s %s > %s",qd,qi,opzioni,qf,qo);
+#else
+	snprintf(cmd,sizeof cmd,"(cd %s && %s %s %s) > %s",qd,qi,opzioni,qf,qo);
+#endif
+	return esegui(cmd);
+}
+
+// il binario c'e' (ed e' eseguibile, dove il permesso esiste)
+static int eseguibile(const char* p){
+#ifdef _WIN32
+	return access(p,F_OK);
+#else
+	return access(p,X_OK);
+#endif
 }
 
 // ------------------------------------------------------------------
@@ -337,7 +429,7 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 static void confrontaUscita(rapporto* rap,const char* nome,const char* atteso,const char* catturato);
 
 static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome,int soloCompilazione,rapporto* rap){
-	char src[PERCORSO],dst[PERCORSO],cmd[PERCORSO],catturato[PERCORSO],atteso[PERCORSO];
+	char src[PERCORSO],dst[PERCORSO],catturato[PERCORSO],atteso[PERCORSO];
 	char motivo[PERCORSO+128];
 	int rc;
 
@@ -352,13 +444,12 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 
 	// compilazione con il binario, come farebbe l'utente dalla command line
 	// (D2): se il binario non si puo' eseguire, il motivo finisce nel rapporto
-	if (access("./compiler",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"./compiler binary not executable: %s",strerror(errno));
+	if (eseguibile(BIN_COMPILATORE)!=0){
+		snprintf(motivo,sizeof motivo,"%s binary not executable: %s",BIN_COMPILATORE,strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
-	snprintf(cmd,sizeof cmd,"./compiler '%s'",dst);
-	rc=esegui(cmd);
+	rc=compila(dst);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"compilation terminated abnormally");
 		else snprintf(motivo,sizeof motivo,"compilation failed (code %d)",rc);
@@ -380,8 +471,8 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// check di tipo invece e' sempre acceso (--typecheck): e' l'unica opzione
 	// passata, cosi' i test girano nella modalita' piu' rigorosa e un'assegnazione
 	// rifiutata fa fallire il test con il codice di uscita dell'interprete
-	if (access("./interpreter",X_OK)!=0){
-		snprintf(motivo,sizeof motivo,"./interpreter binary not executable: %s",strerror(errno));
+	if (eseguibile(BIN_INTERPRETE_QUI)!=0){
+		snprintf(motivo,sizeof motivo,"%s binary not executable: %s",BIN_INTERPRETE_QUI,strerror(errno));
 		fallito(rap,nome,motivo);
 		return;
 	}
@@ -402,8 +493,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		fallito(rap,nome,motivo);
 		return;
 	}
-	snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck --jit --laws '%s')",appoggio,radice,nome);
-	rc=eseguiCatturando(cmd,catturato);
+	rc=eseguiInterprete(appoggio,radice,"--typecheck --jit --laws",nome,catturato);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
 		else snprintf(motivo,sizeof motivo,"run failed (code %d)",rc);
@@ -462,13 +552,13 @@ static void eseguiPcdVecchi(const char* dirTest,const char* appoggio,rapporto* r
 	closedir(d);
 	if (n>1) qsort(nomi,(size_t)n,sizeof(char*),confrontaNomi);
 	snprintf(dst,sizeof dst,"%s/pcd_vecchi",appoggio);
-	if (mkdir(dst,0700)!=0 || getcwd(radice,sizeof radice)==NULL){
+	if (creaDirectory(dst)!=0 || getcwd(radice,sizeof radice)==NULL){
 		for (k=0;k<n;k++) fallito(rap,nomi[k],"cannot prepare the directory of the kept p-code");
 		liberaElenco(nomi,n);
 		return;
 	}
 	for (k=0;k<n;k++){
-		char nome[PERCORSO],src[PERCORSO],copia[PERCORSO],atteso[PERCORSO],catturato[PERCORSO],cmd[3*PERCORSO];
+		char nome[PERCORSO],src[PERCORSO],copia[PERCORSO],atteso[PERCORSO],catturato[PERCORSO];
 		snprintf(nome,sizeof nome,"pcd_vecchi/%s",nomi[k]);
 		snprintf(src,sizeof src,"%s/%s.pcd",dir,nomi[k]);
 		snprintf(copia,sizeof copia,"%s/%s.pcd",dst,nomi[k]);
@@ -476,8 +566,9 @@ static void eseguiPcdVecchi(const char* dirTest,const char* appoggio,rapporto* r
 		snprintf(catturato,sizeof catturato,"%s/%s.stdout",dst,nomi[k]);
 		if (!eFileRegolare(atteso)){fallito(rap,nome,"kept p-code without a matching .out");continue;}
 		if (copiaFile(src,copia)!=0){fallito(rap,nome,"cannot copy the kept p-code");continue;}
-		snprintf(cmd,sizeof cmd,"(cd '%s' && '%s/interpreter' --typecheck '%s.pcd')",dst,radice,nomi[k]);
-		int rc=eseguiCatturando(cmd,catturato);
+		char file[PERCORSO+8];
+		snprintf(file,sizeof file,"%s.pcd",nomi[k]);
+		int rc=eseguiInterprete(dst,radice,"--typecheck",file,catturato);
 		if (rc!=0){
 			char motivo[64];
 			if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
