@@ -1,7 +1,7 @@
 import math
 
 class point
-  var float! x:=0,y:=0
+  var float x,y
 end
 -- verify (change attributi-verify): x e y sono float! senza valore iniziale, quindi point() li lascia
 -- nil e euclidea su un point() appena costruito fallisce davvero: ./verify purefunctions da'

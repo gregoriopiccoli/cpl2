@@ -117,6 +117,8 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
 | `index` | `a[i]`, `a[i] := v` su un array o una tupla: `i` intero, `0 <= i < a.Len`; un indice su una stringa, un intero, una data (sezione 5.5) | `array: index 5 out of range`, `slicing an array with a non integer index`, `slice not implemented` |
 | `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
+| `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
+| `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
@@ -224,8 +226,9 @@ Le righe 7 e 10 non danno obblighi: valgono per costruzione. Un contenitore marc
 un'unione (`array[str]` in `interi|str`) dà `not proved`, come in un tipo contenitore diverso.
 
 I tipi `with` (anche come alternativa di un'unione), gli enum di una classe, gli alias e gli enum di
-altri moduli, le classi di altri moduli e gli stati non si controllano: una scrittura lì dà un valore
-sconosciuto e conta come una chiamata, perché un predicato `with` esegue codice.
+altri moduli e le classi di altri moduli non si controllano: una scrittura lì dà un valore
+sconosciuto e conta come una chiamata, perché un predicato `with` esegue codice. Gli stati `C.Nome`
+di una classe del modulo si controllano (sezione 5.4).
 
 ### 3.2 `class C`
 
@@ -668,6 +671,27 @@ verify: 4 proved, 1 refuted, 0 not proved
 
 L'`assert` è dimostrato dal `post`; in `daFuori` la chiamata non dà obblighi.
 
+**Gli stati.** Uno stato di una classe del modulo (`with <condizione> Nome` nel corpo,
+`docs/stati nelle classi.md`) ha per valore la sua condizione: `verify` la calcola eseguendo la
+funzione nascosta del `with` sull'istanza, dalla condizione più esterna (uno stato annidato vale
+quando valgono anche quelli che lo contengono). Così:
+
+- in un metodo dichiarato dentro uno stato lo stato vale all'ingresso (un'ipotesi, come un `pre`);
+- la chiamata di un tale metodo dà l'obbligo `state of C.m`: su un ricevente esatto la testa del
+  metodo si riesegue come per `pre of`, su un ricevente che può essere di una derivata (un parametro,
+  un attributo, `this`) l'obbligo può essere `proved` o `not proved`, mai `refuted`;
+- la scrittura di un attributo dichiarato dentro uno stato dà `state for x`;
+- `o.Nome` (o `Nome` nudo in un metodo) è la condizione, senza eseguire altro codice;
+- `C.Nome` è un tipo: `var C.Nome v := ...` dà `type of v`, un parametro `C.Nome` è nello stato
+  all'ingresso, `is` e `switch type` lo decidono; uno stato annidato è un sottotipo di quello che lo
+  contiene.
+
+Una condizione che chiama un metodo opaco dà gli effetti di una chiamata e un valore sconosciuto.
+`C()` di una classe senza `Init` i cui valori iniziali sono tutti letterali (`var int saldo := 0`)
+costruisce un'istanza con quei valori: è quello che permette di confutare una chiamata fuori dallo
+stato. Anche il `post` di una proc (la freccia `proc apri() >> Aperto`) vale dopo una chiamata
+risolta. L'esempio completo è nella sezione 8 di `docs/stati nelle classi.md`.
+
 In un metodo, una classe, un alias o un enum del modulo letto per nome è quel tipo quando la classe lo
 usa nudo (lo blocca, quindi nessun membro lo nasconde): `is(this, C)` nel metodo di `C` è dimostrato.
 
@@ -1026,9 +1050,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.
-- **Nomi con il punto** su un modulo importato (`q.x`), gli attributi protetti da uno stato, i membri
+- **Nomi con il punto** su un modulo importato (`q.x`), i membri
   delle classi generiche e di altri moduli, le istanze rese costanti da `const`.
-- **Stati delle classi:** l'obbligo `state of f`; il `pre` implicito di un metodo in uno stato è
-  opaco.
+- **Stati delle classi** generiche e di altri moduli; `refuted` di `state of C.m` su un ricevente che
+  può essere di una derivata; le condizioni che chiamano metodi opachi.
 - **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma
   `verify` non riscrive ancora niente; il piano è in `verifica_ottimizzazioni.cpl`.

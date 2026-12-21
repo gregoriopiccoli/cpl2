@@ -37,6 +37,7 @@ import aritmetica_generi
 import attributi_tipi
 import attributi_valori
 import stati_classi
+import stati_verify
 
 proc prova(any f, any a ...)
   try
@@ -224,3 +225,17 @@ prova(attributi_valori.ingressoParametro, pv)
 pv.n := 0
 prova(attributi_valori.ingressoParametro, pv)
 prova(stati_classi.C().metti, 1)
+-- stati (change stati-verify)
+prova(stati_verify.fuori)
+prova(stati_verify.predicati)
+prova(stati_verify.tipoVariabile)
+prova(stati_verify.ospiti)
+var any cs := stati_verify.Conto()
+cs.saldo := nil
+prova(cs.preleva, 1)
+var any ai := stati_verify.Aiuto()
+ai.n := nil
+prova(ai.pronto)
+var any ru := stati_verify.Rubinetto()
+ru.aperto := nil
+prova(ru.apri)

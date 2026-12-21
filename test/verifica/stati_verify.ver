@@ -1,0 +1,51 @@
+stati_verify:8: overflow proved
+stati_verify:8: index proved
+stati_verify:8: type of result not proved
+  possible counterexample: this.dati = <other value>
+stati_verify:16: class Pila proved
+stati_verify:20: operand refuted
+  counterexample: this.saldo = nil
+stati_verify:22: operand proved
+stati_verify:22: overflow proved
+stati_verify:22: type of saldo proved
+stati_verify:25: post proved
+stati_verify:28: class Conto proved
+stati_verify:33: state of Conto.preleva refuted
+stati_verify:38: state of Conto.preleva proved
+stati_verify:43: state of Pila.cima not proved
+  possible counterexample: q = <other value>, q.dati = <other value>
+stati_verify:45: state of Pila.cima proved
+stati_verify:52: assert proved
+stati_verify:54: assert proved
+stati_verify:56: assert refuted
+stati_verify:61: type of v refuted
+stati_verify:64: state of Pila.cima proved
+stati_verify:67: type of b proved
+stati_verify:68: assert proved
+stati_verify:73: state of Conto.preleva proved
+stati_verify:80: type of result proved
+stati_verify:83: post proved
+stati_verify:86: class Porta proved
+stati_verify:89: state for ospite refuted
+stati_verify:94: state for ospite proved
+stati_verify:95: assert proved
+stati_verify:102: operand refuted
+  counterexample: this.n = nil
+stati_verify:104: class Aiuto proved
+stati_verify:107: type of result not proved
+  possible counterexample: this.aiuto = <other value>
+stati_verify:111: class Servo proved
+stati_verify:114: state of Servo.lavora not proved
+stati_verify:121: operand refuted
+  counterexample: this.aperto = nil
+stati_verify:122: post proved
+stati_verify:126: type of result proved
+stati_verify:127: post proved
+stati_verify:131: class Rubinetto proved
+stati_verify:132: post not proved
+  possible counterexample: r = <other value>, r.aperto = false
+stati_verify:133: state of Rubinetto.apri proved
+stati_verify:134: state of Rubinetto.chiudi not proved
+  possible counterexample: r = <other value>, r.aperto = false
+stati_verify:137: pre of riempi proved
+verify: 29 proved, 7 refuted, 6 not proved

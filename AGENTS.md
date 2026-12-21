@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). Each describes
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
@@ -2772,6 +2772,34 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `dichiarazioni_classi`, `invarianti`, `nomi_membri`, `stati_classi`, `uguaglianza_istanze`,
   `leggi_ipotesi` (all reviewed against the previous binary). Manual: `docs/verify in cpl2.md` 4 and
   5.5. Spec: `openspec/specs/contract-verifier`; the change is archived as `2026-12-21-attributi-verify` (the summary requirement was split in two after archiving, for the 500-character limit).
+- **Class states** (change stati-verify): `leggiClassi` (now called inside `dividiInUnita`, before the
+  units, so a parameter type `C.Nome` resolves) reads `CLASS_WITH` into `ClasseLetta::stati` (k ->
+  parent, line, name) and gives `MembroClasse::statoK` to a named state, a `STATE_PRE` method and a
+  `GUARD` attribute (`guardiaK`); `VERIFY_UNITA=1` prints `with<k><<parent> Name` and `member@k`. A
+  state type is the class string `"C$k"` (`classeBase` strips it, `derivaDa` handles it: a state of the
+  same class equal or nested). `Esec::condizione(cls,k,r)` runs the unit `C.with.<k>` in a child `Esec`
+  (`modoLegge`, a copy of the state, `this` = `r`, `nomeThis` for the counterexample names), memoized
+  per (unit, receiver, state version); an opaque call inside gives `effetti()` to the caller
+  (`effettiCatena`), recursion (`catenaInCorso`) or depth 3 give a fresh bool. `catena()` chains from
+  the outermost state with guarded hypotheses. `STATE_PRE`: hypothesis in `M_UNITA`, obligation
+  `state of C.m` in `M_TESTA` (an exact receiver); `chiamata()` gives it, `cattivo` false (never
+  refuted), for an unresolved call of a protected method (`Val::statoCls/statoK/statoMet`, set by
+  `LOADX`/a bare `LOAD` in a method). `LOADX Nome` on an instance and a bare `Nome` are the chain (no
+  effects), `C.Nome` on the class a type (`T_CLS` with `di` `"C$k"`, `istanzaDi` evaluates the chain);
+  `LOADX m` of a method on a non-exact instance no longer has effects. `scriviAttributo` gives `state
+  for x` before the write and stays precise when the chain ran no opaque call. `preparaUnita` assumes
+  the chain for a parameter `C.Nome`. Also: `C()` of a class with no `Init` whose initializers are all
+  scalar literals (`costruzioneNota`, `ClasseLetta::iniziali`) writes them precisely
+  (`valoriIniziali`); a resolved **proc** runs its tail (`post`s after the call, the arrow `>> S`); an
+  attribute read decided entirely by precise writes is exact (`attrIn` stops at a write of the same
+  id; so `clonazione`, `metodi_speciali`, `assert` fixtures in `test/` got real `refuted` lines, checked
+  with the interpreter); `idTermine` of a value without `id` is named `on<n>` (it clashed with
+  `o<n>`). Not done: states of generic classes and of other modules, `refuted` on a non-exact
+  receiver, conditions calling opaque methods. Test: `test/verifica/stati_verify.cpl` (7 refuted cases
+  in `controesempi.cpl`); `.ver` changed: `stati_classi`, `attributi_tipi` (an `operand proved` line
+  gone: now an obvious obligation), `attributi_valori` (an `assert` now proved). Manuals: `docs/stati
+  nelle classi.md` 8, `docs/verify in cpl2.md` 3 and 5.4. Spec: `openspec/specs/contract-verifier`
+  (the change is archived as `2026-12-21-stati-verify`).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2933,13 +2961,13 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl` (2026-12-21). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
 `invariant`s, `with` predicates, strings and containers, calls across modules, dotted names on
-modules (`q.x`) and guarded attributes,
+modules (`q.x`), states of generic classes and other modules,
 named/spread arguments (built-ins too, and a built-in taken with `from` or held in a variable), the
 UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all

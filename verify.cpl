@@ -77,7 +77,8 @@
        enum: proc q(int! n)  var colore c := n   -- silenzioso; l'interprete con -c: "c: value 3 is
        not compatible with type colore";
    2.5 classi di altri moduli (q.punto), classi generiche e loro istanziazioni (lista[int]) oltre ai
-       parametri valore gia' fatti, stati (C.Aperto), parametri di tipo T in un corpo generico;
+       parametri valore gia' fatti, parametri di tipo T in un corpo generico (gli stati C.Aperto
+       del modulo: FATTO, change stati-verify);
    2.6 tipi firma ((int, str), (int: int x)): sottotipo fra firme (contravarianza, nomi, default);
    2.7 contenitori marcati in scrittura: a[i] := v su un array[int] (array[int]: value x is not
        compatible with type int), Append/Insert, d[k] := v; oggi STORESLICE e' opaco:
@@ -169,7 +170,7 @@
        oggetto (riceventeOggetto), quindi l'errore non e' mai segnalato;
    5.11 le chiamate implicite: accessori (o.x con get_x che fallisce, "x is read-only"), Slice,
        Storeslice, Eq ("Eq: the result is not a bool"), Clone ("the result is not an instance of"),
-       i predicati with, il pre implicito degli stati.
+       i predicati with, il pre implicito degli stati [FATTO, change stati-verify].
 
    ------------------------------------------------------------------------------------------
    6. NOMI E ACCESSI
@@ -186,8 +187,10 @@
        costanti da const profondo]
        costanti assegnate per nome a runtime (o.k := v, C.k := v, q.k := v: "k: a constant cannot
        be assigned"), nomi dichiarati (func, class) assegnati con il punto;
-   6.5 attributi guardati da uno stato: o.x := v fuori dallo stato ("x: the instance is not in
-       state m.C.Aperto"), e l'obbligo "state of f" per i metodi di uno stato (gia' in elenco);
+   6.5 [FATTO, change stati-verify: state for x, state of C.m] attributi guardati da uno stato:
+       o.x := v fuori dallo stato ("x: the instance is not in state m.C.Aperto"), e l'obbligo per i
+       metodi di uno stato. RESTA: le classi generiche e di altri moduli, refuted su un ricevente non
+       esatto, le condizioni con chiamate opache;
    6.6 import e from: "import failed: q", "from q: name 'x' not found" (il modulo non c'e' o non
        dichiara il nome: si puo' decidere leggendo il .pcd del modulo);
    6.7 nomi della sessione interattiva (pezzi precedenti).
@@ -241,5 +244,6 @@
      f) [FATTO per i riceventi esatti] 5.2 i metodi delle classi del modulo (ricevente di classe
         nota, override).
      g) [FATTO] 3.3/3.6 operatori sui generi e 8.6 attributi (change attributi-verify).
+     h) [FATTO] 6.5 e 5.11 gli stati delle classi (change stati-verify).
 
 */

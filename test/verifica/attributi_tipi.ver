@@ -5,7 +5,6 @@ attributi_tipi:15: operand refuted
 attributi_tipi:17: class punto proved
 attributi_tipi:21: operand proved assuming attributes
 attributi_tipi:21: operand proved assuming attributes
-attributi_tipi:27: operand proved
 attributi_tipi:32: operand refuted
   counterexample: p = <other value>, p.conta = nil
 attributi_tipi:32: overflow refuted
@@ -17,4 +16,4 @@ attributi_tipi:44: operand proved assuming attributes
 attributi_tipi:46: class nome proved
 attributi_tipi:54: class conto proved
 attributi_tipi:57: assert proved assuming laws and attributes
-verify: 11 proved (1 assuming laws, 6 assuming attributes), 4 refuted, 0 not proved
+verify: 10 proved (1 assuming laws, 6 assuming attributes), 4 refuted, 0 not proved

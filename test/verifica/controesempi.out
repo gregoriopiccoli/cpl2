@@ -145,3 +145,10 @@ attributi_valori:62: assert failed
 attributi_valori:91: the left operand of > is nil
 attributi_valori:91: assert failed
 stati_classi:5: the left operand of > is nil
+stati_verify:21: preleva: the instance is not in state stati_verify.Conto.Attivo
+stati_verify:56: assert failed
+stati_verify:61: v: value <instance of stati_verify.Conto> is not compatible with type stati_verify.Conto.Attivo
+stati_verify:89: ospite: the instance is not in state stati_verify.Porta.Aperta
+stati_verify:20: the left operand of > is nil
+stati_verify:102: the left operand of > is nil
+stati_verify:121: not with a non boolean expression

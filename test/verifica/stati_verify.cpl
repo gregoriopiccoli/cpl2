@@ -1,0 +1,138 @@
+-- verify e gli stati delle classi (change stati-verify): ipotesi all'ingresso dei metodi protetti,
+-- obblighi state of C.m e state for x, predicati, tipi C.Nome
+
+class Pila
+  var array[int] dati := []
+  with dati.Len > 0 NonVuota
+    func int cima()
+      result := dati[dati.Len - 1]      -- index proved: lo stato vale all'ingresso
+    end
+    with dati.Len >= 3 Piena
+    end
+  end
+  proc metti(int v)
+    dati.Append(v)
+  end
+end
+
+class Conto
+  var int saldo := 0
+  with saldo > 0 Attivo
+    proc preleva(int n)
+      saldo := saldo - 1
+    end
+  end
+  proc versa() >> Attivo
+    saldo := 1
+  end
+end
+
+-- un metodo chiamato fuori dallo stato, e nello stato
+proc fuori()
+  var Conto c := Conto()
+  c.preleva(1)                           -- state of Conto.preleva refuted
+end
+proc dentro()
+  var Conto c := Conto()
+  c.versa()
+  c.preleva(1)                           -- proved
+end
+
+-- ricevente non esatto
+proc usa(Pila! q)
+  ? q.cima()                             -- not proved
+  if q.NonVuota
+    ? q.cima()                           -- proved
+  end
+end
+
+-- il predicato
+proc predicati()
+  var Conto c := Conto()
+  assert not c.Attivo                    -- proved
+  c.versa()
+  assert c.Attivo                        -- proved
+  var Conto n := Conto()
+  assert n.Attivo                        -- refuted (Conto() in un assert: is not pure)
+end
+
+-- il tipo
+proc tipoVariabile()
+  var Conto.Attivo v := Conto()          -- type of v refuted
+end
+proc mostra(Pila.NonVuota! q)
+  ? q.cima()                             -- state of Pila.cima proved
+end
+proc annidati(Pila.Piena! a)
+  var Pila.NonVuota b := a               -- type of b proved
+  assert (a is Pila.NonVuota)            -- proved
+end
+proc tipi(Conto c)
+  var Conto.Attivo d := nil              -- nil va bene
+  if c <> nil and (c is Conto.Attivo)
+    c.preleva(1)                         -- proved
+  end
+end
+
+-- attributi protetti
+class Porta
+  var bool aperta := false
+  with aperta Aperta
+    var str ospite
+  end
+  proc apri() >> Aperta
+    aperta := true
+  end
+end
+proc ospiti()
+  var Porta p := Porta()
+  p.ospite := "Anna"                     -- state for ospite refuted
+end
+proc ospiti2()
+  var Porta p := Porta()
+  p.apri()
+  p.ospite := "Anna"                     -- state for ospite proved
+  assert p.ospite <> nil                 -- proved: la scrittura e' precisa
+end
+
+-- una condizione che chiama codice opaco
+class Aiuto
+  var int n := 0
+  func bool pronto() pure
+    result := n > 0
+  end
+end
+class Servo
+  var Aiuto! aiuto
+  with aiuto.pronto() Pronto
+    proc lavora()
+    end
+  end
+end
+proc servi()
+  var Servo s := Servo()
+  s.lavora()                             -- not proved
+end
+
+-- le transizioni con la freccia
+class Rubinetto
+  var bool aperto := false
+  var int litri := 0
+  with not aperto Chiuso
+    proc apri() >> Aperto
+      aperto := true
+    end
+  end
+  with aperto Aperto
+    proc chiudi() >> Chiuso
+      aperto := false
+    end
+  end
+end
+proc riempi(Rubinetto! r) r.Chiuso >> r.Chiuso
+  r.apri()
+  r.chiudi()
+end
+proc usaRubinetto()
+  riempi(Rubinetto())                    -- pre of riempi proved
+end
