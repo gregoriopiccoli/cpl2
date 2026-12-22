@@ -41,13 +41,12 @@ attributi_valori:98: operand not proved
   possible counterexample: this.n = nil
 attributi_valori:99: class I proved
 attributi_valori:102: overflow proved
-attributi_valori:102: operand not proved
-  possible counterexample: c = <other value>, c.n = nil
-attributi_valori:102: assert not proved
-  possible counterexample: c = <other value>, c.n = -5
-attributi_valori:108: operand proved
-attributi_valori:108: assert not proved
+attributi_valori:102: operand proved
+attributi_valori:102: assert proved assuming attributes
+attributi_valori:106: invariant of I proved
+attributi_valori:107: invariant of I proved
+attributi_valori:108: assert proved
 attributi_valori:114: operand proved
 attributi_valori:117: class S proved
 attributi_valori:123: assert proved
-verify: 28 proved, 5 refuted, 10 not proved
+verify: 32 proved (1 assuming attributes), 5 refuted, 7 not proved

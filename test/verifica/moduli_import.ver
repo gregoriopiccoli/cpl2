@@ -1,0 +1,7 @@
+moduli_import:4: import moduli_q proved
+moduli_import:4: name zz of moduli_q refuted
+moduli_import:5: import moduli_q proved
+moduli_import:5: import manca refuted
+moduli_import:10: class doppia refuted
+  error: class moduli_import.doppia: attribute 'n' already defined in base class moduli_q.punto
+verify: 2 proved, 3 refuted, 0 not proved

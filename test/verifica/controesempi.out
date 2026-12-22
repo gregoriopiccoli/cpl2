@@ -51,6 +51,7 @@ inferenza_funzioni:43: cannot infer n of proc inferenza_funzioni.p: 10 and 20
 inferenza_funzioni:46: cannot infer T of proc inferenza_funzioni.p: give its type arguments
 inferenza_funzioni:52: f1: value nil is not compatible with type <class inferenza_funzioni.vector[int, 10]>!
 astratte_tipo:29: f: value <func int astratte_tipo.t4(int! i) -- pcode> is not compatible with type <func int astratte_tipo.t1(int! i) -- pcode>
+astratte_tipo:33: f: value 0 is not compatible with type <func int astratte_tipo.t1(int! i) -- pcode>
 risultato_assegnato:8: result: value nil is not compatible with type int!
 risultato_non_nil:21: result: value nil is not compatible with type int!
 invarianti:28: invariant: positivo
@@ -152,3 +153,15 @@ stati_verify:89: ospite: the instance is not in state stati_verify.Porta.Aperta
 stati_verify:20: the left operand of > is nil
 stati_verify:102: the left operand of > is nil
 stati_verify:121: not with a non boolean expression
+controesempi:46: rompi: the invariant of line 6 of invarianti_classe.C is false
+invarianti_classe:58: D: the invariant of line 25 of invarianti_classe.D is false
+controesempi:46: P: the invariant of line 31 of invarianti_classe.P is false
+invarianti_classe:63: x: the invariant of line 6 of invarianti_classe.C is false
+invarianti_classe:77: x: the invariant of line 6 of invarianti_classe.C is false
+moduli_q:12: pre failed
+moduli:17: k: a constant cannot be assigned
+moduli:21: z is local to module moduli_q
+moduli:25: y: value a is not compatible with type int
+moduli:29: p: value 0 is not compatible with type <class moduli_q.punto>
+moduli_q:18: pre failed
+moduli:44: i: value nil is not compatible with type int!

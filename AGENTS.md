@@ -1551,8 +1551,8 @@ with `modoInv` 2 (hypothesis only: `obbligo` records nothing, every real evaluat
 end-of-turn state), and a backward `GOTO` runs them with `modoInv` 1 before closing the path; the
 `repeat` pieces and the unrecognized ones are an obligation plus hypothesis where they are. No p-code
 version bump (new pcodes only); all fixtures without `invariant` compile to the same `.pcd` (except
-`test/test_stm1.cpl`, whose class `invariant` was a `COMMENT`). Not done: `verify` using class
-invariants, writes through `@x` or shared containers, `old` in an invariant, invariants of `begin`.
+`test/test_stm1.cpl`, whose class `invariant` was a `COMMENT`). Not done: `verify` on class
+invariants of generic classes and other modules (change invarianti-classe-verify, see "`verify`"), writes through `@x` or shared containers, `old` in an invariant, invariants of `begin`.
 Fixtures: `test/invarianti.cpl`, `test/invarianti_err.cpl`, `test/verifica/invarianti.cpl` (its refuted
 `ingresso` runs in `controesempi.cpl`). Manuals: `docs/contratti in cpl2.md` 4.1, `docs/classi in
 cpl2.md` 10, `docs/verify in cpl2.md` 5.3. Spec: `openspec/specs/loop-invariants`,
@@ -2803,6 +2803,84 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   computed from `testaFine`, not from `corpo`, so the `old.x` saves of the head no longer count as body
   writes and the tail re-run at a call sees the saved value (`post saldo = old.saldo + n` now proves
   the next call's `pre`; only `test/contratti.cpl:81` changed, `not proved` -> `proved`).
+- **Class invariants** (change invarianti-classe-verify): `ClasseLetta::invK` (the `k` of each own
+  `CLASS_INVARIANT`), `invariantiGerarchia(cls, out)` the list in `calcolaInvarianti`'s order (each
+  `INHERIT` base without repeats, then the own ones; false when the hierarchy is not known: a base that
+  is not a class of the module), `VERIFY_UNITA=1` prints it (`invariants C.1 D.1`, `?` if unknown).
+  `Esec::invarianteDi(cls, r)` runs each hidden unit `C.invariant.<k>` through `condizioneUnita` (the
+  body of `condizione`, now shared with the states: child `Esec`, `this` = `r`, memo per state
+  version) and ands them. Obligation `invariant of C` (`obbligoInvariante`): at the end of every unit
+  of a method that is not `local` nor dotted (`invarianteAllaFine`, after `risultatoAllaFine`, on the
+  last `LINE`; `Init` included), at `C()` of a class without `Init` (exact when `costruzioneNota`, else
+  never refuted), after a write `o.x := v` from outside (`scriviAttributo`: on an exact instance the
+  write stays precise even with invariants, then the obligation; on a non-exact receiver of a module
+  class with known invariants a precise version, the obligation with `cattivo` = "outside (`r` is not
+  `this`) and the invariants false", `ok` a fresh bool, then `effetti()`: refutable, never proved, as
+  a derived class has at least those invariants). Hypothesis (`ipotesiInvariante`, in
+  `Ctx::ipotesiAttributi`, so `proved assuming attributes`; once per class, object and state version):
+  `this` at the entry of a method other than `Init` (`preparaUnita`), an instance whose `di` is a class
+  the first time an attribute of it is read from outside (`leggiAttributo`), and before the write on a
+  non-exact receiver. A method inherited from a base is checked only in its own unit, with the base's
+  invariants. Choices of the design (D2, D3), not yet confirmed by the owner: the hypothesis goes into
+  `assuming attributes`, the obligation is at the end of every method, not only of external calls (a
+  `refuted` stays reproducible by calling it from outside). Callgrind not relevant (no interpreter change); `verify` on
+  every fixture 43.1 s -> 44.6 s. Test: `test/verifica/invarianti_classe.cpl` (five refuted cases in
+  `controesempi.cpl`); `.ver` changed: `attributi_valori` (an `assert` proved assuming attributes, two
+  `invariant of I proved`). Manuals: `docs/verify in cpl2.md` 3 (table), 4 and 5.5, `docs/classi in
+  cpl2.md` 10, `docs/esempi di leggi.cpl`. Spec: `openspec/specs/contract-verifier`; the change is
+  archived as `2026-12-22-invarianti-classe-verify`.
+- **Imported modules** (change moduli-verify): `verify` reads the `.pcd` of every module the program
+  imports (recursively, once per path: `moduliLetti`), found like the interpreter (dotted name ->
+  path relative to the importer's directory; `time`/`file`/`math` are never looked up). The tables of
+  a unit set (`prg`, `unita`, `classiLette`, `tipiModulo`, `costModulo`, the memos...) are globals for
+  the **current** module `M`; each `Modulo` keeps the others in `Modulo::tab` (`struct Tabelle`, at the
+  end of the file, `decltype` of each global and `scambia()`), and `attiva(m)`/the RAII `InModulo`
+  swap them (a new global table must be added to `Tabelle`). `Modulo` (early, before `Val`'s users)
+  holds `nomeQ`, `percorso`, `esito` (0 read, 1 `.pcd` missing with a `.cpl`, 2 neither, 3 errors /
+  other version / not p-code), `importi` (index of `IMPORT`/`FROM` -> names), `perNome`, `simboli`
+  (import symbol -> module), `presi` (`from` names), and the module-level name sets (`variabili`,
+  `costanti`, `locali`, `dichiarati`, `daFrom`, from `leggiImportENomi`). `leggiPcd` (shared with
+  `main`) reads a `.pcd`; `caricaModulo` then runs `dividiInUnita`, `tabellaClasse`, `collegaImport`
+  and `eseguiModuloInSilenzio` (`riassunti()` plus a silent run of the module code; obligations
+  dropped). A `.pcd` older than its `.cpl` is used with `verify: note: <pcd> is older than <cpl>` on
+  stderr. `VERIFY_UNITA=1` lists the modules read. Read modules are **not verified**. Obligations:
+  `import q` (`obbligoImport`: proved; `not proved` when only the `.pcd` is missing; `refuted` when
+  neither exists or it has errors; listed with `--all` like `assert`), `name x of q` (`obbligoNomeModulo`,
+  decided without the solver: declared and not `local`; for a write a variable, not `const` nor
+  declared by func/class/type/enum/import; a `from` name of `q` written is undecided; an unknown name
+  that is a built-in is skipped). `Val::simbolo` is the value of an import symbol (`simboloModulo`
+  at `LOAD_LOCAL`/`LOAD_MODULE`, and a bare `LOAD` in a method of a class that blocks the name);
+  `LOADX x` on it is `valoreDi` (a func with `Val::modF`, a type through `tipoDiAltroModulo`: class
+  `q.C`, enum `#e:q.colore`, alias resolved and qualified; a nested symbol; a variable as any value of
+  `q`'s declared type, a portable constant its value), no effects; `STOREX` checks the name and `type
+  of x` with `q`'s type (a `T_UNK`/`with` type: `effetti()`). `FROM` checks `import` and each name and
+  declares it with `q`'s value; `leggiModulo` gives a func/class/symbol taken with `from` in a function.
+  **Calls**: a callee with `modF` != `M` goes to `chiamataAltroModulo`: arguments and result go through
+  `traduci` (qualify `di`/`classe` with `qualifica`, keep `modF`, drop what holds only in one module:
+  generics, `tipoS`, `dich`, elements, `ric`, states), then `chiamataRisolta(..., qual="q.")` inside
+  `InModulo(q)`, so obligations read `pre of q.f`; `Esec::casa` is the module of the code, and the
+  caller's `effetti()` runs in it (`stabiliDi()`). `q.C()` is an exact instance (no effects when
+  `costruzioneNota` and no invariants in `q`), `LOADX m` on an exact `q.C` instance a method with
+  `modF`. `derivaDa` on a class of a read module switches to it (the other name translated with
+  `qualifica`); a base written `q.A` (`LOAD q LOADX A` before `INHERIT`, stored as text and resolved by
+  `baseEsterna` with the importer's symbols) is followed the same way. `tabellaClasse` copies the table
+  of such a base from `q` with qualified origins (the `qual` lambda keeps a dotted name), so `class C` is
+  decided with the interpreter's message (`attribute 'n' already defined in base class q.punto`); the
+  copied members hold `q`'s p-code, so the table gets `TabClasse::altri` and every other user
+  (`membroCerto`, `metodoDiClasse`, `infoAttributo`, `nomeInClasse`, `esitoMembro`) treats it as
+  uncertain. The module's tables are built after `collegaImport` (`main` creates the temporary directory
+  first, since loading a module runs its summaries). In `controllaTipo1`, an obligation approximate
+  only because of unknown answers about the type is re-evaluated with `ottimista` (every unknown true):
+  if that is still false, the value certainly fails (`var q.punto v := x` with `x = 0`, and an existing
+  case of `astratte_tipo.cpl`). `verify_test.sh` compiles every `.cpl` before the loop, so a module has
+  its `.pcd`. Not done: generic classes and funcs, states, invariants and attributes of other modules'
+  classes; a read module is not verified. `verify` on every fixture 42.6 s -> 47.7 s (`controesempi`
+  reads 34 modules). Tests: `test/verifica/moduli.cpl` (+ `moduli_q.cpl`; seven refuted cases in
+  `controesempi.cpl`), `moduli_import.cpl` (module level, exit 1; the script checks the interpreter
+  stops with `moduli_import:4: from moduli_q: name 'zz' not found`); `astratte_tipo.ver` changed (a
+  `type of f refuted`, run in `controesempi.cpl`). Manuals: `docs/verify in cpl2.md` 1, 3, 3.1, 5.4, 8,
+  `docs/moduli in cpl2.md` 7.2, 11. Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-22-moduli-verify`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -2944,9 +3022,10 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
 - `VERIFY_UNITA=1 ./verify x` lists the units with their head and tail on stderr (debug).
 
 Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
-(it does not recurse); `controesempi.cpl` + `.out` runs every refuted case with its
+(it does not recurse); `verify_test.sh` compiles every `.cpl` first (imported modules need their `.pcd`).
+`controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
-the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl`, `inferenza_valori.cpl` and `dichiarazioni_classi.cpl` check a module-level refutation
+the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl`, `inferenza_valori.cpl`, `dichiarazioni_classi.cpl` and `moduli_import.cpl` check a module-level refutation
 (`verify` exit 1). `verify_test.sh` does it all (`make && ./verify_test.sh`): it compiles each
 `<x>.cpl` in a temporary directory, runs `./verify --all <x>.pcd`, compares the stdout with
 `<x>.ver`, checks the exit code, and runs `./interpreter -c --jit controesempi.cpl` against
@@ -2964,13 +3043,13 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check (2026-12-22). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
-`invariant`s, `with` predicates, strings and containers, calls across modules, dotted names on
-modules (`q.x`), states of generic classes and other modules,
+`invariant`s of generic classes and other modules, `with` predicates, strings and containers, generics, states, invariants
+and attributes of other modules' classes, states of generic classes,
 named/spread arguments (built-ins too, and a built-in taken with `from` or held in a variable), the
 UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all

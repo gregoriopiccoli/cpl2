@@ -1,0 +1,25 @@
+-- modulo letto da moduli.cpl e moduli_import.cpl (change moduli-verify): verify lo legge dal suo
+-- .pcd per le chiamate, i nomi e le classi di chi lo importa
+var int y := 1
+const int k := 10
+var int z := 2 local
+func int! doppio(int! x)
+  pre -1000 < x < 1000
+  post result = 2 * x
+  result := 2 * x
+end
+func int! dividi(int! a, int! b)
+  pre b > 0
+  result := a div b
+end
+class punto
+  var int n := 0
+  func int! meta(int! d)
+    pre d > 0
+    result := 100 div d
+  end
+end
+class quadro(punto)
+end
+enum colore rosso, verde
+type int! intero

@@ -1,0 +1,10 @@
+-- errori certi a livello di modulo (change moduli-verify): un nome che il modulo non dichiara e un
+-- modulo che non c'e'. L'interprete si ferma al primo:
+-- moduli_import:4: from moduli_q: name 'zz' not found
+from moduli_q import doppio, zz
+import moduli_q, manca
+-- una base di un modulo letto con lo stesso attributo: class doppia refuted, con il messaggio
+-- dell'interprete: class moduli_import.doppia: attribute 'n' already defined in base class moduli_q.punto
+class doppia(moduli_q.punto)
+  var int n := 1
+end

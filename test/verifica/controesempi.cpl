@@ -38,6 +38,8 @@ import attributi_tipi
 import attributi_valori
 import stati_classi
 import stati_verify
+import invarianti_classe
+import moduli
 
 proc prova(any f, any a ...)
   try
@@ -114,6 +116,7 @@ prova(inferenza_funzioni.parametriNil, nil, nil)
 prova(inferenza_funzioni.scriveNil)
 -- un'astratta come tipo (verify la conosce dal 2026-12-19)
 prova(astratte_tipo.cattivo)
+prova(astratte_tipo.ignoto, 0)
 -- un result mai assegnato in una func int! (change risultato-assegnato)
 prova(risultato_assegnato.g, false)
 prova(risultato_non_nil.unRamo, -6882980853002207233)
@@ -239,3 +242,18 @@ prova(ai.pronto)
 var any ru := stati_verify.Rubinetto()
 ru.aperto := nil
 prova(ru.apri)
+-- invarianti di classe (change invarianti-classe-verify)
+var any ic := invarianti_classe.C()
+prova(ic.rompi)
+prova(invarianti_classe.costruisci)
+prova(invarianti_classe.P, -6882980853002207233)
+prova(invarianti_classe.scrivi)
+prova(invarianti_classe.suParametro, invarianti_classe.C())
+-- chiamate, nomi e classi di un modulo importato (change moduli-verify)
+prova(moduli.divisione, 0)
+prova(moduli.costante)
+prova(moduli.locale)
+prova(moduli.tipo)
+prova(moduli.classe, 0)
+prova(moduli.metodo, 0)
+prova(moduli.tipi, nil, nil)

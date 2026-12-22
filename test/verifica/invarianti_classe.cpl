@@ -1,0 +1,78 @@
+-- invarianti di classe (change invarianti-classe-verify): obblighi alla fine dei metodi, dopo la
+-- costruzione e dopo una scrittura da fuori; ipotesi all'ingresso dei metodi e sulle istanze lette
+
+class C
+  var int! x := 1
+  invariant x > 0
+  -- rompe l'invariante: refuted
+  proc rompi()
+    x := 0
+  end
+  -- lo conserva grazie all'ipotesi d'ingresso: proved assuming attributes
+  proc raddoppia()
+    pre x < 1000
+    x := x * 2
+  end
+  -- local: chiamato solo da dentro, nessun obbligo
+  proc azzera() local
+    x := 0
+  end
+end
+
+-- valori iniziali che violano l'invariante: refuted sulla riga della costruzione
+class D
+  var int! x := 0
+  invariant x > 0
+end
+
+-- Init: l'obbligo alla fine di Init
+class P
+  var int n := 1
+  invariant n > 0
+  proc Init(int! v)
+    n := v
+  end
+end
+
+-- l'ipotesi esclude l'overflow
+class Conto
+  var int! saldo := 0
+  invariant saldo >= 0 and saldo <= 1000000
+  proc versa(int! n)
+    pre 0 < n and n <= 1000
+    pre saldo + n <= 1000000
+    saldo := saldo + n
+  end
+end
+
+-- l'invariante di una base vale anche nella derivata
+class R(C)
+  var int! y := 2
+  invariant y > x
+  proc alza()
+    y := y + x
+  end
+end
+
+proc costruisci()
+  var D d := D()
+end
+
+proc scrivi()
+  var C c := C()
+  c.x := -1
+end
+
+proc scriviBene()
+  var C c := C()
+  c.x := 5
+end
+
+proc daFuori(Conto! k)
+  assert k.saldo >= 0
+end
+
+-- una scrittura da fuori su un parametro: una derivata ha almeno gli invarianti di C, refuted
+proc suParametro(C! c)
+  c.x := -1
+end

@@ -1,0 +1,59 @@
+-- verify e i moduli importati (change moduli-verify): le chiamate a func e metodi di un modulo
+-- letto sono risolte (pre of q.f all'uscita, post come ipotesi), q.x e i nomi presi con from sono
+-- controllati, le classi di q sono tipi. I casi confutati girano in controesempi.cpl
+import moduli_q
+from moduli_q import doppio, y
+
+proc divisione(int! n)
+  ? moduli_q.dividi(10, n)          -- pre of moduli_q.dividi refuted: n = 0
+end
+
+proc postcondizione()
+  assert moduli_q.doppio(3) = 6     -- proved: la post di doppio
+  assert doppio(4) = 8              -- anche con il nome preso con from
+end
+
+proc costante()
+  moduli_q.k := 2                   -- name k of moduli_q refuted: una costante
+end
+
+proc locale()
+  ? moduli_q.z                      -- name z of moduli_q refuted: local
+end
+
+proc tipo()
+  moduli_q.y := "a"                 -- type of y refuted: y e' int in moduli_q
+end
+
+proc classe(any x)
+  var moduli_q.punto p := x         -- type of p refuted: x = 0
+end
+
+proc metodo(int! d)
+  var moduli_q.punto p := moduli_q.punto()
+  ? p.meta(d)                       -- pre of moduli_q.punto.meta refuted: d = 0
+  assert is(moduli_q.quadro(), moduli_q.punto)   -- proved: quadro deriva da punto
+end
+
+proc leggi()
+  assert moduli_q.k = 10            -- proved: una costante portabile
+  ? moduli_q.y + 1                  -- overflow not proved: y e' un int qualunque
+end
+
+proc tipi(moduli_q.punto p, any x)
+  var moduli_q.intero i := x        -- type of i refuted: x = nil (intero e' int! in moduli_q)
+  assert is(p, moduli_q.punto)      -- not proved: p puo' essere nil, che is non accetta
+  var moduli_q.colore c := moduli_q.colore.rosso   -- type of c vero (non elencato): un enum di moduli_q
+  for each moduli_q.colore v in moduli_q.colore   -- for each vero: un enum di moduli_q
+    ? v
+  end
+end
+
+-- una classe con una base di un modulo letto: class derivata proved (la tabella di punto viene da
+-- moduli_q), e derivata deriva da moduli_q.punto
+class derivata(moduli_q.punto)
+  var int m := 1
+end
+proc deriva()
+  assert is(derivata(), moduli_q.punto)   -- proved
+end

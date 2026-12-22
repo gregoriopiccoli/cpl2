@@ -943,12 +943,15 @@ m:24: preleva: invariant: saldo negativo
 - **Dentro un `with`** di classe non si può scrivere: `an invariant cannot be inside a with` (errore
   di compilazione).
 - **Costo:** solo le classi con invarianti pagano i controlli; le altre non cambiano.
+- **`verify`** controlla gli invarianti di una classe del modulo alla fine di ogni metodo non `local`,
+  di `Init`, dopo `C()` e dopo una scrittura da fuori (l'obbligo `invariant of C`), e li assume
+  all'ingresso dei metodi (`docs/verify in cpl2.md`, sezione 5.5).
 
 ---
 
 ## 11. Cosa non c'è ancora
 
-- **Invarianti di classe:** `verify` non li usa; un invariante non si controlla quando un attributo
+- **Invarianti di classe:** `verify` non li usa per le classi generiche e di altri moduli; un invariante non si controlla quando un attributo
   cambia attraverso un riferimento (`@x`) o un contenitore condiviso; nessun controllo che le
   ridefinizioni rispettino gli invarianti delle basi oltre al controllo a runtime.
 - **Metodi astratti:** nessun controllo che una derivata li ridefinisca (l'errore arriva solo alla

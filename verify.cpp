@@ -20,6 +20,7 @@
 #include <set>
 #include <fstream>
 #include <sstream>
+#include <filesystem>
 #include <algorithm>
 #include <memory>
 #include <unistd.h>
@@ -224,6 +225,7 @@ static bool ugualiPTipo(const PTipo& a,const PTipo& b){
 }
 
 struct Val;
+struct Modulo;
 typedef shared_ptr<const vector<Val>> PElementi;
 
 struct Val {
@@ -284,11 +286,62 @@ struct Val {
   // (esatta o no): la classe che lo dichiara, il k dello stato, il nome del metodo; il ricevente in ric
   string statoCls, statoMet;
   int statoK=0;
+  // change moduli-verify: simbolo il modulo letto che e' il valore di un simbolo di import (q in q.f);
+  // modF il modulo della func (func) o del metodo (metodo) quando non e' il modulo corrente
+  Modulo* simbolo=nullptr;
+  Modulo* modF=nullptr;
 };
 // la classe di un tipo, senza lo stato (C$k -> C): un'istanza ha come classe la classe
 static string classeBase(const string& c){
   size_t d=c.find('$');
   return d==string::npos?c:c.substr(0,d);
+}
+
+// change moduli-verify: un modulo, il programma o uno importato. Le tabelle che lo descrivono (prg,
+// unita, classiLette...) sono variabili globali quando il modulo e' quello corrente (M), altrimenti
+// stanno in tab (struct Tabelle, in fondo al file): attiva() le scambia. Qui i dati che non cambiano
+// con il modulo corrente: come si chiama, dove sta, se si e' letto, gli import e i nomi del modulo
+struct Tabelle;
+struct Modulo {
+  string nomeQ;                 // il nome con cui lo si qualifica (pre of q.f, q.C): quello dell'import
+  string percorso;              // il .pcd
+  // esito della lettura: 0 letto; 1 manca il .pcd ma c'e' il .cpl; 2 non c'e' nessuno dei due;
+  // 3 con errori o non leggibile (un'altra versione, non p-code)
+  int esito=0;
+  Tabelle* tab=nullptr;
+  // gli import: indice di IMPORT -> i moduli (nomi puntati); indice di FROM -> il modulo e i nomi
+  map<int,vector<string>> importi;
+  map<string,Modulo*> perNome;          // nome puntato importato -> modulo letto (non i nativi)
+  map<string,Modulo*> simboli;          // simbolo di un import (l'ultima componente) -> modulo
+  map<string,pair<Modulo*,string>> presi;   // from q import x: x -> (q, x)
+  // i nomi del modulo (codice di modulo, fuori dai corpi): variabili, costanti (const), local, quelli
+  // dichiarati da func, proc, class, type, enum, import (costanti), e quelli presi con from (una
+  // copia: costante solo se lo era nel suo modulo, che qui non si guarda)
+  set<string> variabili, costanti, locali, dichiarati, daFrom;
+};
+static Modulo principale;
+static Modulo* M=&principale;   // il modulo le cui tabelle sono nelle variabili globali
+static void attiva(Modulo* m);
+// la guardia: rende corrente un modulo e ripristina il precedente all'uscita (anche per eccezioni)
+struct InModulo {
+  Modulo* prima;
+  explicit InModulo(Modulo* m):prima(M){ attiva(m); }
+  ~InModulo(){ attiva(prima); }
+};
+// il nome qualificato da un modulo: una classe o un enum di q visti da un altro modulo (q.C). Un nome
+// gia' qualificato resta com'e' (di un terzo modulo), uno del modulo a perde la qualifica
+static string qualifica(const Modulo* da,const Modulo* a,const string& c){
+  if (c.empty() || da==a) return c;
+  if (c[0]=='#') return c.compare(0,3,"#e:")==0?"#e:"+qualifica(da,a,c.substr(3)):c;
+  if (c[0]=='&' || c[0]=='@') return "";
+  string suff;
+  size_t d=c.find('$');
+  string b=d==string::npos?c:c.substr(0,d);
+  if (d!=string::npos) suff=c.substr(d);
+  string q=b.find('.')==string::npos?da->nomeQ+"."+b:b;
+  if (q.size()>a->nomeQ.size() && q.compare(0,a->nomeQ.size()+1,a->nomeQ+".")==0 &&
+      q.find('.',a->nomeQ.size()+1)==string::npos) q=q.substr(a->nomeQ.size()+1);
+  return q+suff;
 }
 
 // una chiamata di una func pura (o di un'astratta pura) del modulo: chiave = nome della func o
@@ -481,8 +534,29 @@ static int esitoMembro(const string& cls,const string& n,bool scrittura,bool ist
 // '$' non sta in un nome). k1 e' annidato in k2 (o e' lui) nella classe cls
 static bool statoDentro(const string& cls,int k1,int k2);
 
+// change moduli-verify: il modulo letto di un nome qualificato (q.C: il modulo q, locale = C); nullptr
+// per un nome del modulo corrente o di un modulo non letto
+static Modulo* moduloDiNome(const string& c,string& locale);
+// una base scritta q.A (q il simbolo di un import del modulo corrente): il modulo letto e A
+static bool baseEsterna(const string& b,Modulo*& q,string& loc);
 static int derivaDa(const string& a,const string& b,int prof=0){
   if (a==b) return 1;
+  // change moduli-verify: due classi dello stesso modulo letto si confrontano nelle sue tabelle; una
+  // classe di un altro modulo e una di questo (o di un terzo): non si sa
+  {
+    string la, lb;
+    Modulo* ma=moduloDiNome(classeBase(a),la);
+    Modulo* mb=moduloDiNome(classeBase(b),lb);
+    if (ma) {
+      // a e' di un altro modulo: si guarda da li', con b visto da quel modulo
+      if (a.find('$')!=string::npos || b.find('$')!=string::npos || prof>100) return -1;
+      Modulo* qui0=M;
+      string b2=qualifica(qui0,ma,b);
+      if (b2.empty()) return -1;
+      InModulo g(ma);
+      return derivaDa(la,b2,prof+1);
+    }
+  }
   // gli stati: C$k1 <= C$k2 se k1 e' annidato in k2; C$k <= B se C <= B; una classe sotto uno stato
   // dipende dall'istanza (non si sa)
   size_t sa=a.find('$'), sb=b.find('$');
@@ -499,7 +573,10 @@ static int derivaDa(const string& a,const string& b,int prof=0){
   if (it==classiModulo.end() || prof>100) return -1;
   bool ignoto=!it->second.basiNote;
   for (const string& x:it->second.basi) {
-    int r=derivaDa(x,b,prof+1);
+    // change moduli-verify: una base q.A di un modulo letto, con il nome qualificato di q
+    string x2=x;
+    if (x.find('.')!=string::npos) { Modulo* q; string loc; x2=baseEsterna(x,q,loc)?q->nomeQ+"."+loc:""; }
+    int r=x2.empty()?-1:derivaDa(x2,b,prof+1);
     if (r==1) return 1;
     if (r<0) ignoto=true;
   }
@@ -829,7 +906,11 @@ static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict"
 // modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
 // un'istanziazione; valore: un letterale (l'argomento valore di un'istanziazione)
 struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false;
-               string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore; };
+               string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore;
+               Modulo* simbolo=nullptr; };   // change moduli-verify: il simbolo di un import (q in q.C)
+// change moduli-verify: il tipo del nome n del modulo letto q visto dal modulo corrente (una classe,
+// un enum, un alias, qualificati); false se n non e' un tipo di q
+static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d);
 // il tipo completo di un TipoD (un parametro di tipo dentro un container e' sconosciuto)
 static TipoS completoD(const TipoD& d){
   if (d.s) return *d.s;
@@ -839,6 +920,8 @@ static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
 struct InfoAttr { int K=-1; TipoD d; bool iniziale=false, guardato=false, libero=false; int guardiaK=0; string origine; };
 static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
+static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
+static bool membroLocale(const string& cls,const string& n);
 // change stati-verify (definite con la tabella dei membri)
 static bool metodoMembro(const string& cls,const string& n,string& origine,int& k);
 static bool costruzioneNota(const string& cls,vector<pair<string,int>>& ini,int prof);
@@ -890,9 +973,11 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
 
 // il tipo di un alias del modulo (memorizzato; un alias che usa se' stesso, o un'istanziazione,
 // resta sconosciuto)
+static map<string,TipoD> memoAlias;     // per modulo (struct Modulo)
+static set<string> memoAliasInCorso;
 static bool risolviAlias(const string& n,TipoD& d){
-  static map<string,TipoD> fatti;
-  static set<string> inCorso;
+  map<string,TipoD>& fatti=memoAlias;
+  set<string>& inCorso=memoAliasInCorso;
   auto f=fatti.find(n);
   if (f!=fatti.end()) { d=f->second; return true; }
   auto a=aliasModulo.find(n);
@@ -942,6 +1027,7 @@ static void leggiParametriValore(int g){
 // dichiara e il suo k
 static bool membroStato(const string& cls,const string& n,string& origine,int& k);
 
+static Modulo* simboloDi(const string& n);
 static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo){
   for (int k=a;k<b;k++) {
     const Ins& x=prg[k];
@@ -1009,6 +1095,9 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (d.par<0 && classiGeneriche.count(n)) d.modello=n;
         if (d.par<0 && enumModulo.count(n) && !classiModulo.count(n)) { d.t=T_OTHER; d.cls="#e:"+n; }
         if (d.par<0 && aliasModulo.count(n) && !classiModulo.count(n) && !risolviAlias(n,d)) d=TipoD();
+        // change moduli-verify: q in q.C, il simbolo di un import di un modulo letto
+        if (d.par<0 && d.t==T_UNK && d.cls.empty() && !classiModulo.count(n) && !aliasModulo.count(n) &&
+            !enumModulo.count(n) && !tipiModulo.count(n)) d.simbolo=simboloDi(n);
         pila.push_back(d);
         break;
       }
@@ -1032,7 +1121,8 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         // change stati-verify: C.Nome, uno stato con nome di una classe del modulo
         string o; int sk=0;
         TipoD& d=pila.back();
-        if (d.t==T_CLS && d.par<0 && d.cls.find('$')==string::npos && membroStato(d.cls,x.op,o,sk)) d.cls=o+"$"+to_string(sk);
+        if (d.simbolo) { Modulo* q=d.simbolo; if (!tipoDiAltroModulo(q,x.op,d)) d=tipoD(T_UNK); d.simbolo=nullptr; }
+        else if (d.t==T_CLS && d.par<0 && d.cls.find('$')==string::npos && membroStato(d.cls,x.op,o,sk)) d.cls=o+"$"+to_string(sk);
         else d=tipoD(T_UNK);
         break;
       }
@@ -1170,6 +1260,7 @@ static int inizioEspressione(int fineEsclusa,int bisogno,int limite);
 
 static set<string> catenaInCorso;   // change stati-verify: le condizioni with.<k> in valutazione
 
+static const set<string>& casaStabili(Modulo* m);   // change moduli-verify (dopo struct Tabelle)
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -1204,6 +1295,9 @@ struct Esec {
   string nomeThis="this";
 
   Esec(shared_ptr<Ctx> c,bool f,Unita* un):ctx(c),funzione(f),u(un){}
+  // change moduli-verify: il modulo del codice che questo Esec esegue (quello corrente alla
+  // costruzione); una chiamata a un altro modulo cambia M per la testa e la coda del chiamato
+  Modulo* casa=M;
 
   // invarianti di ciclo (change invarianti): il compilatore li mette subito dopo la LABEL della testa,
   // ognuno "LINE <sua riga> <condizione> [<messaggio>] INVARIANT n LINE <riga del ciclo>". Gli
@@ -1276,7 +1370,8 @@ struct Esec {
   void obbligo(const string& nome,const string& ok,const string& cattivo,bool negato,bool approx,bool registra=true){
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
-    bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0;
+    bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0 ||
+                 nome.compare(0,7,"import ")==0;
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
@@ -1360,8 +1455,7 @@ struct Esec {
       if (r==1) return "true";
       if (r==0 && (v.esatta || v.di[0]=='#')) return "false";
     }
-    approx=true;
-    return C().nuovo("Bool","b");
+    return ignoto(approx);
   }
 
   // true se il valore e' certamente sbagliato: lo slot riceve allora un valore qualunque del tipo
@@ -1376,7 +1470,9 @@ struct Esec {
     return certo;
   }
 
-  string ignoto(bool& approx){ approx=true; return C().nuovo("Bool","b"); }
+  // ottimista: le incognite valgono true (per la condizione di un errore certo: controllaTipo1)
+  bool ottimista=false;
+  string ignoto(bool& approx){ if (ottimista) return "true"; approx=true; return C().nuovo("Bool","b"); }
 
   // v (tag 3) e' un valore del genere di T: "true"/"false" se lo si sa, altrimenti un booleano
   // sconosciuto (e approx). Per un container anche gli elementi: quelli di un letterale uno per
@@ -1455,6 +1551,16 @@ struct Esec {
     if (!modellato) return;
     bool approx=v.approx;
     string ok=C().def("Bool",entra(T,v,approx));
+    // change moduli-verify: quando l'approssimazione viene solo da cio' che non si sa del tipo (una
+    // classe di un altro modulo, un'istanza di classe ignota), fallisce di certo cio' che fallirebbe
+    // per ogni risposta: la condizione con le incognite vere (ottimista), se il valore e' esatto
+    if (approx && !v.approx) {
+      bool a2=false;
+      ottimista=true;
+      string o2=entra(T,v,a2);
+      ottimista=false;
+      if (!a2) { obbligo("type of "+nomeVisibile(nome),ok,eNot(C().def("Bool",o2)),false,false); return; }
+    }
     obbligo("type of "+nomeVisibile(nome),ok,eNot(ok),true,approx);
   }
 
@@ -1494,12 +1600,14 @@ struct Esec {
   // approssimati (chi ne dipende lo e'), il cammino no: come per i controlli impliciti, si assume
   // che la chiamata termini normalmente, e un obbligo dopo di lei e' confutato se i suoi ingressi
   // lo raggiungono quando le chiamate prima terminano
+  // le variabili stabili del modulo di questo Esec (anche mentre e' corrente un altro modulo)
+  const set<string>& stabiliDi(){ return casa==M?stabili:casaStabili(casa); }
   void effetti(){
     st.stato=++C().versioni;
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
       if (funzione && it->first.compare(0,2,"m:")==0 && !x.cost) { it=st.vars.erase(it); continue; }
-      if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabili.count(it->first))) x.v=nuovoVar(x,x.tv);
+      if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabiliDi().count(it->first))) x.v=nuovoVar(x,x.tv);
       ++it;
     }
   }
@@ -1679,6 +1787,13 @@ struct Esec {
 
   Val leggiModulo(const string& n){
     if (funzione) {
+      // change moduli-verify: un nome preso con from da un modulo letto: una func, una classe, un
+      // simbolo (le variabili sono copie del modulo: come le altre del modulo)
+      auto pr=M->presi.find(n);
+      if (pr!=M->presi.end() && pr->second.first->esito==0 && !M->variabili.count(n) && !tipiModulo.count(n)) {
+        Var t;
+        if (!varDi(pr->second.first,pr->second.second,t)) return valoreDi(pr->second.first,pr->second.second);
+      }
       auto f=funcModulo.find(n);
       if (f!=funcModulo.end() && tipiModulo.find(n)==tipiModulo.end()) { Val v; v.tag="3"; v.opaco=true; v.func=n; v.di="&"+n; v.esatta=true; v.id=idFunz(n); return v; }
       if (tipiModulo.find(n)==tipiModulo.end()) {
@@ -2079,11 +2194,21 @@ struct Esec {
     if (!c.di.empty()) return "false";      // un altro genere, un'istanza, una funzione
     return eAnd(t3,C().nuovo("Bool","b"));
   }
+  // i valori dell'enum e (del modulo, o q.e di un modulo letto: change moduli-verify)
+  bool valoriEnum(const string& e,decltype(enumModulo)::mapped_type& out){
+    string loc;
+    Modulo* q=moduloDiNome(e,loc);
+    if (q) { InModulo g(q); auto it=enumModulo.find(loc); if (it==enumModulo.end()) return false; out=it->second; return true; }
+    auto it=enumModulo.find(e);
+    if (it==enumModulo.end()) return false;
+    out=it->second;
+    return true;
+  }
   // la lunghezza di un letterale appena costruito, di un enum (i suoi valori), -1 se non si sa
   int lunghezzaNota(const Val& c){
     if (c.tipo && c.di.compare(0,3,"#e:")==0) {
-      auto e=enumModulo.find(c.di.substr(3));
-      return e==enumModulo.end()?-1:(int)e->second.size();
+      decltype(enumModulo)::mapped_type vals;
+      return valoriEnum(c.di.substr(3),vals)?(int)vals.size():-1;
     }
     if (c.elementi && (c.di=="#array" || c.di=="#dict" || c.di=="#tuple")) return (int)c.elementi->size();
     return -1;
@@ -2417,6 +2542,136 @@ struct Esec {
     push(r);
   }
 
+  // change moduli-verify: il simbolo di un import di un modulo letto (q in q.f) letto come nome: un
+  // valore che porta il modulo. In un metodo solo se la classe blocca il nome (nessun membro lo nasconde)
+  bool simboloModulo(const string& nome){
+    auto s=M->simboli.find(nome);
+    if (s==M->simboli.end() || s->second->esito!=0) return false;
+    if (u && ((u->metodo && !classeBloccaNome(u->classe,nome)) || u->nomiDichiarati.count(nome))) return false;
+    if (!funzione && st.vars.count(nome)) return false;
+    Val v=vOpaco(); v.simbolo=s->second;
+    push(v);
+    return true;
+  }
+  // la variabile n del modulo q (letto): il suo tipo visto dal modulo corrente, e il valore di una
+  // costante portabile; false se n non e' una variabile di q
+  bool varDi(Modulo* q,const string& n,Var& x,Val* cost=nullptr,bool* haCost=nullptr){
+    Modulo* qui0=M;
+    {
+      InModulo g(q);
+      auto t=tipiModulo.find(n);
+      if (t==tipiModulo.end() || funcModulo.count(n)) return false;
+      x.t=t->second;
+      auto tv=valoriModulo.find(n); x.tv=tv==valoriModulo.end()?x.t:tv->second;
+      auto cl=clsModulo.find(n); if (cl!=clsModulo.end()) x.cls=cl->second;
+      auto cm=costModulo.find(n);
+      if (haCost) *haCost=cm!=costModulo.end();
+      if (cost && cm!=costModulo.end()) *cost=cm->second;
+    }
+    x.cls=qualifica(q,qui0,x.cls);
+    if ((x.t==T_CLS || x.t==T_CLSN) && x.cls.empty()) { x.t=T_UNK; x.tv=T_UNK; }
+    if (cost && haCost && *haCost) *cost=traduci(*cost,q,qui0);
+    return true;
+  }
+  // il valore del nome n del modulo q visto dal modulo corrente: una func (chiamabile, con il suo
+  // modulo), una classe (q.C), il simbolo di un suo import, una variabile (un valore qualunque del suo
+  // tipo: le func di q la possono cambiare; una costante portabile il suo valore); altro un valore qualunque
+  Val valoreDi(Modulo* q,const string& n){
+    int genere=0;
+    {
+      InModulo g(q);
+      if (funcModulo.count(n) && !tipiModulo.count(n)) genere=1;
+      else if (classiModulo.count(n) && !tipiModulo.count(n)) genere=2;
+    }
+    if (genere==1) { Val v=vOpaco(); v.func=n; v.modF=q; return v; }
+    {
+      TipoD d;
+      if (tipoDiAltroModulo(q,n,d)) {
+        Val t=vTipo(d.t); t.di=d.cls; t.tipoS=d.s;
+        if (d.t==T_CLS) t.classe=d.cls;      // una classe: anche il costruttore (q.C())
+        return t;
+      }
+    }
+    auto s=q->simboli.find(n);
+    if (s!=q->simboli.end() && s->second->esito==0) { Val v=vOpaco(); v.simbolo=s->second; return v; }
+    Var x; Val c; bool hc=false;
+    if (varDi(q,n,x,&c,&hc)) {
+      if (hc) { if (c.tag=="3") c.id=nuovaIdentita(); return c; }
+      return nuovoVar(x,x.tv);
+    }
+    return nuovoDi(C(),T_UNK,true);
+  }
+  // l'obbligo name x of q, deciso senza solver: il modulo dichiara x e non e' local; per una scrittura
+  // e' una variabile (non const, non dichiarata da func, class, type, enum, import). Un nome preso da
+  // q con from e' una copia, costante solo se lo era nel suo modulo: una scrittura non si decide
+  void obbligoNomeModulo(Modulo* q,const string& n,bool scrittura){
+    if (q->esito!=0) return;
+    bool esiste=q->variabili.count(n) || q->costanti.count(n) || q->dichiarati.count(n) || q->daFrom.count(n);
+    if (!esiste && nomiBuiltin.count(n)) return;      // q.At: forse il built-in, non si decide
+    if (scrittura && esiste && q->daFrom.count(n) && !q->locali.count(n)) return;
+    bool ok=esiste && !q->locali.count(n);
+    if (ok && scrittura) ok=!q->costanti.count(n) && !q->dichiarati.count(n);
+    obbligo("name "+n+" of "+q->nomeQ,ok?"true":"false",ok?"false":"true",true,false);
+  }
+  // l'obbligo import q: proved se il .pcd si e' letto; refuted se ha errori o se mancano .pcd e .cpl;
+  // not proved se manca solo il .pcd (con --jit l'interprete lo compilerebbe)
+  void obbligoImport(const string& nome){
+    if (moduliNativiBI.count(nome)) return;
+    auto it=M->perNome.find(nome);
+    if (it==M->perNome.end()) return;
+    int e=it->second->esito;
+    if (e==0) obbligo("import "+nome,"true","false",true,false);
+    else if (e==1) obbligo("import "+nome,C().nuovo("Bool","b"),"false",false,true);
+    else obbligo("import "+nome,"false","true",true,false);
+  }
+
+  // change moduli-verify: un valore che passa dal modulo da al modulo a (gli argomenti di una
+  // chiamata, il risultato): le classi e gli enum qualificati (q.C), le func e i metodi con il loro
+  // modulo; quello che vale solo nel modulo di partenza (generici, istanziazioni, tipi completi,
+  // elementi, stati) si perde: un valore meno noto, mai sbagliato
+  static Val traduci(Val v,Modulo* da,Modulo* a){
+    if (da==a) return v;
+    string di=v.di;
+    v.di=qualifica(da,a,v.di);
+    if (v.di.empty()) v.esatta=false;
+    if (v.tipo && v.di.empty() && !di.empty()) v.ty=T_UNK;
+    v.classe=qualifica(da,a,v.classe);
+    if (!v.func.empty() || !v.metodo.empty()) { if (!v.modF) v.modF=da; if (v.modF==a) v.modF=nullptr; }
+    v.generica.clear(); v.istanziata=false; v.targs.clear(); v.tipoS.reset(); v.dich.reset(); v.elementi.reset();
+    v.modello.clear(); v.istTempl.clear(); v.istArgs.reset(); v.istTipo=false; v.istDich=false; v.istNonNil=false;
+    v.ric.reset(); v.statoCls.clear(); v.statoMet.clear(); v.statoK=0; v.lunRic=-1;
+    return v;
+  }
+  // la chiamata di una func o di un metodo (di un'istanza esatta) di un altro modulo: risolta come una
+  // del modulo, con le tabelle di quel modulo per la testa e la coda; false: non risolta
+  bool chiamataAltroModulo(const Val& callee,const vector<Val>& arg,int narg,int qui){
+    if (prg[qui].callConFlag || profondita>=3) return false;
+    Modulo* q=callee.modF;
+    Modulo* qui0=M;
+    if (q->esito!=0) return false;
+    vector<Val> a2;
+    for (const Val& a:arg) a2.push_back(traduci(a,qui0,q));
+    Val r2;
+    if (callee.ric) r2=traduci(*callee.ric,qui0,q);
+    bool fatto=false;
+    {
+      InModulo g(q);
+      Unita* gu=nullptr;
+      if (!callee.func.empty()) { auto f=funcModulo.find(callee.func); if (f!=funcModulo.end()) gu=&unita[f->second]; }
+      else if (callee.ric) for (Unita& x:unita) if (x.metodo && x.nome==callee.metodo) { gu=&x; break; }
+      if (gu) {
+        bool risolvibile=gu->ok && narg<=(int)gu->parms.size();
+        for (const Parm& p:gu->parms) if (p.rif || p.variadico) risolvibile=false;
+        if (risolvibile) {
+          chiamataRisolta(*gu,a2,qui,nullptr,callee.ric?&r2:nullptr,q->nomeQ+".");
+          fatto=true;
+        }
+      }
+    }
+    if (fatto) cima()=traduci(cima(),q,qui0);
+    return fatto;
+  }
+
   void chiamata(int k,int qui){
     long long n=prg[qui].n;
     int narg=(int)n;
@@ -2425,15 +2680,17 @@ struct Esec {
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
     if (callee.bi>=0 && !prg[qui].callConFlag) { chiamataBuiltin(firmeBI[callee.bi],arg,callee.ric.get()); return; }
+    // change moduli-verify: una func o un metodo di un altro modulo letto
+    if (callee.modF && callee.modF!=M) { if (chiamataAltroModulo(callee,arg,narg,qui)) return; }
     auto f=funcModulo.find(callee.func);
-    if (!prg[qui].callConFlag && !callee.func.empty() && f!=funcModulo.end() && profondita<3) {
+    if (!prg[qui].callConFlag && !callee.func.empty() && !callee.modF && f!=funcModulo.end() && profondita<3) {
       Unita& g=unita[f->second];
       bool risolvibile=g.ok && narg<=(int)g.parms.size();
       for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
       if (risolvibile) { chiamataRisolta(g,arg,qui); return; }
     }
     // change chiamate-metodi-verify: un metodo di un ricevente esatto, con this legato al ricevente
-    if (!prg[qui].callConFlag && !callee.metodo.empty() && callee.ric && profondita<3) {
+    if (!prg[qui].callConFlag && !callee.metodo.empty() && !callee.modF && callee.ric && profondita<3) {
       for (Unita& g:unita) {
         if (!g.metodo || g.nome!=callee.metodo) continue;
         bool risolvibile=g.ok && narg<=(int)g.parms.size();
@@ -2452,6 +2709,21 @@ struct Esec {
     }
     // il costruttore di una classe del modulo: senza argomenti, e senza Init ne' inizializzatori
     // non esegue codice; altrimenti gli effetti di una chiamata. Il valore e' un'istanza esatta
+    // change moduli-verify: il costruttore di una classe di un modulo letto: senza codice se lo e' nel
+    // suo modulo (gli attributi non si seguono fra moduli), poi un'istanza esatta
+    {
+      string loc;
+      Modulo* q=!callee.classe.empty() && !prg[qui].callConFlag?moduloDiNome(callee.classe,loc):nullptr;
+      if (q) {
+        bool semplice=false;
+        { InModulo g(q); vector<pair<string,int>> ini; semplice=narg==0 && costruzioneNota(loc,ini,0) && !haInvarianti(loc); }
+        if (!semplice) effetti();
+        Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
+        oggettoNuovo(v,false);
+        push(v);
+        return;
+      }
+    }
     if (!callee.classe.empty() && !prg[qui].callConFlag) {
       // change stati-verify: anche con valori iniziali letterali (costruzioneNota)
       vector<pair<string,int>> ini;
@@ -2460,6 +2732,17 @@ struct Esec {
       Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
       oggettoNuovo(v,semplice);      // change attributi-verify
       if (semplice) valoriIniziali(v,ini);
+      // change invarianti-classe-verify: dopo la costruzione l'interprete controlla gli invarianti
+      // (dopo Init: l'obbligo e' nell'unita' di Init); con valori iniziali noti si decide, con
+      // inizializzatori che eseguono codice no
+      if (haInvarianti(callee.classe) && metodoDiClasse(callee.classe,"Init").empty()) {
+        if (semplice) obbligoInvariante(callee.classe,v);
+        else {
+          bool ap=true, noto=false;
+          string q=invarianteDi(callee.classe,v,ap,noto);
+          obbligo("invariant of "+callee.classe,q,"false",false,true);
+        }
+      }
       push(v);
       return;
     }
@@ -2590,7 +2873,8 @@ struct Esec {
     return r;
   }
 
-  void chiamataRisolta(Unita& g,const vector<Val>& arg,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr){
+  void chiamataRisolta(Unita& g,const vector<Val>& arg,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr,
+                       const string& qual=""){
     vector<Ty> tp(g.parms.size());
     vector<string> cp(g.parms.size());
     vector<PTipo> sp(g.parms.size());
@@ -2611,7 +2895,7 @@ struct Esec {
     testa.ingressi=ingressi;
     testa.rigaChiamata=modo==M_UNITA?riga:rigaChiamata;
     testa.seqChiamata=modo==M_UNITA?qui:seqChiamata;
-    testa.nomeChiamata=g.nome;
+    testa.nomeChiamata=qual+g.nome;
     if (ricevente) { testa.haThis=true; testa.thisLegato=*ricevente; }
     testa.st.pc=st.pc;
     testa.st.approx=st.approx;
@@ -2628,10 +2912,10 @@ struct Esec {
       st.pc=testa.st.pc;
       if (!testa.st.vivo) st.vivo=false;
     } catch (Interrotto&) {
-      obbligo("pre of "+g.nome,"false","false",false,true);
+      obbligo("pre of "+qual+g.nome,"false","false",false,true);
       codaOk=false;
     }
-    effetti();
+    { InModulo gc(casa); effetti(); }   // gli effetti sulle variabili del chiamante, nel suo modulo
     Val r=vNil();
     if (g.func) {
       // il risultato: un valore del tipo o nil (la func puo' non assegnare result), salvo che il
@@ -2983,6 +3267,9 @@ struct Esec {
     return infoAttributo(u->classe,n,a);
   }
   Val leggiAttributo(const Val& r,const string& n,const InfoAttr& a){
+    // change invarianti-classe-verify: un'istanza letta da fuori rispetta i suoi invarianti
+    // (un'ipotesi segnalata, alla versione corrente)
+    if (!(haThis && r.id==thisLegato.id) && !r.di.empty() && r.di[0]!='#' && r.di[0]!='@' && r.di[0]!='&') ipotesiInvariante(r.di,r);
     string p=idTermine(r);
     bool pulita=true;
     set<int> basi;
@@ -3041,13 +3328,33 @@ struct Esec {
     Var x; x.t=a.d.t; x.tv=a.d.t; x.cls=a.d.cls; x.ts=a.d.s;
     bool certo=controllaTipo(n,x.t,x.cls,x.ts,v);
     Val w=certo?nuovoVar(x,x.t):adattaS(x,v);
-    bool preciso=guardiaPulita && !r.id.empty() &&
-                 ((haThis && r.id==thisLegato.id) || (r.esatta && !gerarchiaInvarianti(r.di)));
+    // change invarianti-classe-verify: su un'istanza esatta gli invarianti si valutano (D4): la
+    // scrittura resta precisa anche se la gerarchia ne ha
+    bool suThis=haThis && r.id==thisLegato.id;
+    vector<pair<string,int>> inv;
+    bool invNoti=r.esatta && invariantiGerarchia(r.di,inv);
+    bool preciso=guardiaPulita && !r.id.empty() && (suThis || (r.esatta && (invNoti || !gerarchiaInvarianti(r.di))));
+    // su un ricevente non esatto di una classe del modulo con invarianti noti: anche una derivata li
+    // ha (calcolaInvarianti), quindi violarli e' un errore certo se la scrittura e' da fuori; che
+    // valgano non si sa (una derivata puo' averne altri): l'obbligo si confuta, non si dimostra
+    if (!preciso && guardiaPulita && !r.id.empty() && !suThis && !r.esatta && invariantiGerarchia(r.di,inv) && !inv.empty()) {
+      ipotesiInvariante(r.di,r);
+      Ctx::Versione ver;
+      ver.tipo=1; ver.madre=st.stato; ver.K=a.K; ver.id=idTermine(r); ver.val=argomento(w);
+      ver.approx=w.approx || certo;
+      st.stato=nuovaVersione(ver);
+      bool ap=false, noto=false;
+      string q=invarianteDi(r.di,r,ap,noto);
+      string fuori=haThis?eNot(eEq(idTermine(r),idTermine(thisLegato))):"true";
+      obbligo("invariant of "+r.di,C().nuovo("Bool","b"),eAnd(fuori,eNot(q)),false,ap);
+    }
     if (!preciso) { effetti(); return; }
     Ctx::Versione ver;
     ver.tipo=1; ver.madre=st.stato; ver.K=a.K; ver.id=idTermine(r); ver.val=argomento(w);
     ver.approx=w.approx || certo;
     st.stato=nuovaVersione(ver);
+    // una scrittura da fuori: l'interprete controlla gli invarianti dopo (dopoScritturaInvariante)
+    if (!suThis && invNoti && !inv.empty()) obbligoInvariante(r.di,r);
   }
   // un oggetto nuovo (D6): diverso da ogni oggetto raggiungibile prima; con nil la creazione
   // (attributi nil, per una classe senza valori iniziali ne' Init)
@@ -3106,9 +3413,9 @@ struct Esec {
   struct Cond { string v, pc="true"; bool approx=false; };
   map<string,Cond> memoCatena;
   int effettiCatena=0;
-  Cond condizione(const string& cls,int k,const Val& r){
+  Cond condizione(const string& cls,int k,const Val& r){ return condizioneUnita(cls+".with."+to_string(k),r); }
+  Cond condizioneUnita(const string& nu,const Val& r){
     Cond c;
-    string nu=cls+".with."+to_string(k);
     string chiave=nu+" "+idTermine(r)+" "+to_string(st.stato);
     auto m=memoCatena.find(chiave);
     if (m!=memoCatena.end()) return m->second;
@@ -3169,6 +3476,60 @@ struct Esec {
   }
   // l'obbligo state of C.m alla chiamata di un metodo protetto: confutabile solo su un ricevente
   // esatto (su una derivata il metodo puo' essere ridefinito fuori dagli stati: nessun controllo)
+  // change invarianti-classe-verify: gli invarianti di cls su r (le funzioni nascoste invariant.<k> di
+  // ogni classe della gerarchia, con this = r), valutati quando vale quando. noto false: la gerarchia
+  // non e' nota (un bool qualunque)
+  string invarianteDi(const string& cls,const Val& r,bool& approx,bool& noto,const string& quando="true"){
+    vector<pair<string,int>> inv;
+    noto=invariantiGerarchia(cls,inv);
+    approx|=r.approx;
+    if (!noto) { approx=true; return C().nuovo("Bool","b"); }
+    string pre=quando, tutto="true";
+    for (auto& [c,k]:inv) {
+      Cond d=condizioneUnita(c+".invariant."+to_string(k),r);
+      approx|=d.approx;
+      if (d.pc!="true") assumi(eOr(eNot(pre),d.pc));
+      tutto=eAnd(tutto,d.v);
+      pre=eAnd(pre,d.v);
+    }
+    return C().def("Bool",tutto);
+  }
+  // la gerarchia e' nota e ha invarianti (una gerarchia non nota, con basi generiche o di altri
+  // moduli, non da' obblighi: verify non sa se ne ha)
+  bool haInvarianti(const string& cls){
+    vector<pair<string,int>> inv;
+    return invariantiGerarchia(cls,inv) && !inv.empty();
+  }
+  // l'obbligo invariant of C su r (la classe dell'unita' per this, altrimenti quella di r)
+  void obbligoInvariante(const string& cls,const Val& r){
+    bool ap=false, noto=false;
+    string v=invarianteDi(cls,r,ap,noto);
+    obbligo("invariant of "+cls,v,noto?eNot(v):"false",noto,ap);
+  }
+  // l'ipotesi segnalata: l'invariante vale su r (quando r e' un'istanza)
+  set<string> invAssunti;
+  void ipotesiInvariante(const string& cls,const Val& r){
+    if (!haInvarianti(cls)) return;
+    string chiave=cls+" "+idTermine(r)+" "+to_string(st.stato);
+    if (!invAssunti.insert(chiave).second) return;
+    bool ap=false, noto=false;
+    string q=tagE(r,3);
+    string v=invarianteDi(cls,r,ap,noto,q);
+    if (!noto) return;
+    string h=eOr(eNot(q),v);
+    if (C().dichiarati.insert("inv:"+h).second) C().ipotesiAttributi.push_back(h);
+  }
+  // fine di un metodo (e di Init): l'invariante su this
+  void invarianteAllaFine(){
+    if (!u || !u->metodo || u->classe.empty() || !haThis || !st.vivo || modo!=M_UNITA) return;
+    string m=u->nome.substr(u->classe.size()+1);
+    if (m.find('.')!=string::npos) return;                  // with.<k>, invariant.<k>, campi.init
+    if (!haInvarianti(u->classe)) return;
+    if (membroLocale(u->classe,m)) return;
+    for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    obbligoInvariante(u->classe,thisLegato);
+  }
+
   void obbligoStato(const Val& callee){
     const Val& r=*callee.ric;
     bool ap=false;
@@ -3442,9 +3803,11 @@ struct Esec {
       }
       case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL:
         if (x.code==P_LOAD_LOCAL && !funzione && tipoDiModulo(nome)) return;
+        if (x.code==P_LOAD_LOCAL && !funzione && simboloModulo(nome)) return;     // change moduli-verify
         push(leggi(nome)); simboloNativo(nome); return;
       case P_LOAD_MODULE:
         if (tipoDiModulo(nome)) return;
+        if (simboloModulo(nome)) return;                                         // change moduli-verify
         push(leggiModulo(nome)); simboloNativo(nome); return;
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
@@ -3455,6 +3818,9 @@ struct Esec {
         // change stati-verify: in un metodo un nome nudo che e' uno stato della classe (il predicato su
         // this) o un suo metodo (legato a this, senza codice)
         else if (statoNudo(nome)) return;
+        // change moduli-verify: il simbolo di un import di un modulo letto (in un metodo solo se la
+        // classe blocca il nome)
+        else if (!st.vars.count(nome) && simboloModulo(nome)) return;
         // change attributi-verify: in un metodo, il simbolo di un import di un modulo nativo che la
         // classe blocca (nessun membro lo nasconde)
         else if (u && u->metodo && !u->nomiDichiarati.count(nome) && nativiImportati.count(nome) &&
@@ -3734,6 +4100,21 @@ struct Esec {
         return;
       }
       case P_STOREX:
+        // change moduli-verify: q.x := v su un modulo letto: name x of q e il tipo dichiarato in q
+        if (st.pila.size()>=2 && cima(1).simbolo) {
+          Modulo* q=cima(1).simbolo;
+          string n=primaParola(x.op);
+          obbligoNomeModulo(q,n,true);
+          Var t;
+          // un tipo non modellato (with: il predicato esegue codice) o un nome che non e' una variabile
+          // di q: gli effetti di una chiamata
+          if (varDi(q,n,t) && t.t!=T_UNK) controllaTipo(n,t.t,t.cls,nullptr,cima());
+          else effetti();
+          Val v=pop(); pop();
+          v.elementi.reset();
+          push(v);
+          return;
+        }
         if (st.pila.size()>=2 && attributoDi(cima(1),primaParola(x.op))) {
           string n=primaParola(x.op);
           InfoAttr a; infoAttributo(cima(1).di,n,a);
@@ -3752,9 +4133,32 @@ struct Esec {
         break;
       }
       case P_LOADX: {
+        // change moduli-verify: q.x su un modulo letto
+        if (!st.pila.empty() && cima().simbolo) {
+          Modulo* q=cima().simbolo;
+          pop();
+          obbligoNomeModulo(q,x.op,false);
+          push(valoreDi(q,x.op));
+          return;
+        }
         if (!st.pila.empty() && caricaBuiltin(x.op)) return;
         // change chiamate-metodi-verify: un metodo di un'istanza esatta di una classe del modulo:
         // legarlo non esegue codice (gli accessori valgono solo per i nomi che non sono membri)
+        // change moduli-verify: un metodo di un'istanza esatta di una classe di un modulo letto
+        if (!st.pila.empty() && cima().esatta && !cima().tipo) {
+          string loc;
+          Modulo* q=moduloDiNome(cima().di,loc);
+          if (q) {
+            string mt;
+            { InModulo g(q); mt=metodoDiClasse(loc,x.op); }
+            if (!mt.empty()) {
+              Val r=pop();
+              Val v=vOpaco(); v.metodo=mt; v.modF=q; v.ric=make_shared<const Val>(r);
+              push(v);
+              return;
+            }
+          }
+        }
         if (!st.pila.empty() && cima().esatta && !cima().tipo) {
           string mt=metodoDiClasse(cima().di,x.op);
           if (!mt.empty()) {
@@ -3813,8 +4217,8 @@ struct Esec {
         }
         // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
         if (!st.pila.empty() && cima().tipo && cima().di.compare(0,3,"#e:")==0) {
-          auto e=enumModulo.find(cima().di.substr(3));
-          if (e!=enumModulo.end() && e->second.count(x.op)) {
+          decltype(enumModulo)::mapped_type vals;
+          if (valoriEnum(cima().di.substr(3),vals) && vals.count(x.op)) {
             Val t=pop();
             push(vOpacoDi(t.di.c_str()));
             return;
@@ -4004,7 +4408,26 @@ struct Esec {
       case P_IMPORT: case P_FROM: {
         int po,pu; effetto(x,po,pu);
         for (int j=0;j<po;j++) pop();
-        // si assume che i moduli ci siano: se mancano il programma si ferma qui
+        // change moduli-verify: l'obbligo import q; con from i nomi presi (name x of q) dichiarati qui
+        // con il loro valore. Dopo un errore certo si prosegue come se il modulo ci fosse
+        auto im=M->importi.find(k);
+        if (im==M->importi.end()) return;
+        if (x.code==P_IMPORT) { for (const string& q:im->second) obbligoImport(q); return; }
+        obbligoImport(im->second[0]);
+        auto mq=M->perNome.find(im->second[0]);
+        for (size_t i=1;i<im->second.size();i++) {
+          const string& n=im->second[i];
+          Var v; v.t=T_UNK; v.tv=T_UNK;
+          if (mq!=M->perNome.end() && mq->second->esito==0) {
+            Modulo* q=mq->second;
+            obbligoNomeModulo(q,n,false);
+            Var t;
+            if (varDi(q,n,t)) { v.t=t.t; v.tv=t.tv; v.cls=t.cls; }
+            v.v=valoreDi(q,n);
+            v.cost=q->costanti.count(n) || q->dichiarati.count(n);
+          } else { v.v=nuovoDi(C(),T_UNK,true); }
+          st.vars[chiaveModulo(n)]=v;
+        }
         return;
       }
       case P_IMPORTID: push(vOpaco()); return;
@@ -4186,6 +4609,8 @@ static void dividiInUnita(){
       const Ins& x=prg[j];
       if (x.code==P_LINE) break;
       if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
+      // change moduli-verify: q.A, una classe di un modulo importato (il simbolo si risolve dopo)
+      else if (x.code==P_LOADX && !pila.empty()) pila.back()+="."+x.op;
       else if (x.code==P_INHERIT || x.code==P_IMPLEMENTS) {
         if ((long long)pila.size()<x.n) { c.basiNote=false; break; }
         c.basi.insert(c.basi.end(),pila.end()-x.n,pila.end());
@@ -4671,6 +5096,9 @@ struct TabClasse {
   vector<MembroClasse> layout;  // propri in ordine di dichiarazione, poi gli ereditati
   map<string,string> bloccati;  // nome -> classe che lo blocca
   bool incerto=false;           // una base o un'interfaccia (anche indiretta) non e' del modulo
+  // change moduli-verify: membri che vengono da una base di un modulo letto (nomi qualificati, p-code
+  // di un altro modulo): l'obbligo class C si decide, ma per gli altri usi la tabella e' incerta
+  bool altri=false;
   string errore;                // il primo errore, "" se nessuno
   bool fatta=false, inCorso=false;
   int riga=0;
@@ -4690,6 +5118,8 @@ struct ClasseLetta {
   map<int,Stato> stati;
   bool haInit=false, inizialiCostanti=true;
   vector<pair<string,int>> iniziali;
+  // change invarianti-classe-verify: i k degli invarianti propri (CLASS_INVARIANT "<k> <riga> <n>")
+  vector<int> invK;
 };
 
 static map<string,ClasseLetta> classiLette;
@@ -4698,9 +5128,9 @@ static TabClasse& tabellaClasse(const string& nome);
 static string metodoDiClasse(const string& cls,const string& m){
   if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&' || !classiLette.count(cls)) return "";
   const TabClasse& t=tabellaClasse(cls);
-  if (t.incerto) return "";
+  if (t.incerto || t.altri) return "";
   for (const MembroClasse& x:t.layout)
-    if (x.nome==m) return x.metodo && !x.generico && !x.locale && !x.origine.empty()?x.origine+"."+m:"";
+    if (x.nome==m) return t.altri?"":x.metodo && !x.generico && !x.locale && !x.origine.empty()?x.origine+"."+m:"";
   return "";
 }
 
@@ -4756,6 +5186,7 @@ static void leggiClassi(){
       const Ins& x=prg[j];
       if (x.code==P_LINE) break;
       if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
+      else if (x.code==P_LOADX && !pila.empty()) pila.back()+="."+x.op;    // change moduli-verify: q.A
       else if (x.code==P_INHERIT || x.code==P_IMPLEMENTS) {
         if ((long long)pila.size()<x.n) { c.basiNote=false; break; }
         vector<string>& v=x.code==P_INHERIT?c.eredita:c.conforme;
@@ -4790,7 +5221,7 @@ static void leggiClassi(){
           while (is >> n) if (MembroClasse* m=proprio(n)) { m->guardato=true; m->guardiaK=atoi(k.c_str()); }
           break;
         }
-        case P_CLASS_INVARIANT: c.invarianti=true; break;
+        case P_CLASS_INVARIANT: c.invarianti=true; c.invK.push_back(atoi(x.op.c_str())); break;
         case P_ENUM: attributo(primaParola(x.op),true); break;
         case P_CLASS_WITH: {
           istringstream is(x.op); string a,b,r,n;
@@ -4908,7 +5339,8 @@ static TabClasse& tabellaClasse(const string& nome){
     for (int i=0;i<(int)t.layout.size();i++) if (t.layout[i].nome==n) return i;
     return -1;
   };
-  auto qual=[](const string& c){ return nomeModulo+"."+c; };
+  // un nome gia' qualificato (una classe di un modulo letto, change moduli-verify) resta com'e'
+  auto qual=[](const string& c){ return c.find('.')==string::npos?nomeModulo+"."+c:c; };
   if (!c.basiNote) t.incerto=true;
   set<string> propri;
   for (MembroClasse m:c.propri) {
@@ -4918,11 +5350,40 @@ static TabClasse& tabellaClasse(const string& nome){
     t.layout.push_back(m);
   }
   vector<TabClasse*> basi;
-  for (const string& b:c.eredita) {
-    if (!classiLette.count(b)) { t.incerto=true; continue; }
-    TabClasse& d=tabellaClasse(b);
+  vector<unique_ptr<TabClasse>> esterne;   // le tabelle delle basi di altri moduli, qualificate
+  for (const string& b0:c.eredita) {
+    string b=b0;
+    TabClasse* pd=nullptr;
+    Modulo* q=nullptr; string loc;
+    if (baseEsterna(b0,q,loc)) {
+      // change moduli-verify: la tabella della base nel suo modulo, con le origini qualificate
+      unique_ptr<TabClasse> e(new TabClasse);
+      bool c2=false;
+      Modulo* qui0=M;
+      {
+        InModulo g(q);
+        if (!classiLette.count(loc)) c2=true;
+        else {
+          TabClasse& d=tabellaClasse(loc);
+          if (d.inCorso) c2=true; else *e=d;
+        }
+      }
+      if (c2) { t.incerto=true; continue; }
+      auto qq=[&](const string& o){ return qualifica(q,qui0,o); };
+      for (MembroClasse& m:e->layout) m.origine=qq(m.origine);
+      map<string,string> bl;
+      for (auto& [n,cl]:e->bloccati) bl[n]=qq(cl);
+      e->bloccati=bl;
+      b=q->nomeQ+"."+loc;
+      t.altri=true;
+      pd=e.get();
+      esterne.push_back(move(e));
+    }
+    else if (!classiLette.count(b)) { t.incerto=true; continue; }
+    TabClasse& d=pd?*pd:tabellaClasse(b);
     if (d.inCorso) { t.incerto=true; continue; }   // un ciclo: l'interprete non ci arriva
     if (d.incerto) t.incerto=true;
+    if (d.altri) t.altri=true;
     basi.push_back(&d);
     string dq=qual(b);
     for (const MembroClasse& v:d.layout) {
@@ -5029,6 +5490,11 @@ static TabClasse& tabellaClasse(const string& nome){
     if (pos(x)>=0) { errore(x+" is both a member and an accessor"); continue; }
     auto [g,s]=acc[x];
     if (g<0 || s<0) continue;
+    // change moduli-verify: i tipi scritti in un altro modulo non si confrontano come testo
+    if (t.layout[g].origine.find('.')!=string::npos || t.layout[s].origine.find('.')!=string::npos) {
+      if (t.layout[g].origine!=t.layout[s].origine) t.incerto=true;
+      continue;
+    }
     const string& tg=t.layout[g].tipoRis;
     const string& ts=t.layout[s].tipoParm0;
     string kg=tg.substr(0,tg.find('|')), ks=ts.substr(0,ts.find('|'));
@@ -5100,6 +5566,12 @@ static void preparaUnita(Esec& e,const Unita& u){
     string q=e.catena(p.cls.substr(0,d),atoi(p.cls.c_str()+d+1),v,ap,tagE(v,3));
     e.assumi(eOr(eNot(tagE(v,3)),q));
   }
+  // change invarianti-classe-verify: all'ingresso di un metodo (non Init, non le funzioni nascoste)
+  // l'invariante vale su this: un'ipotesi segnalata (un metodo chiamato da dentro trova l'istanza a meta')
+  if (e.haThis) {
+    string m=u.nome.substr(u.classe.size()+1);
+    if (m!="Init" && m.find('.')==string::npos) e.ipotesiInvariante(u.classe,e.thisLegato);
+  }
 }
 
 // change nomi-membri-verify
@@ -5111,8 +5583,9 @@ static bool ereditaDaLetta(const string& a,const string& b,int prof=0){   // a d
   return false;
 }
 static const MembroClasse* membroDi(const TabClasse& t,const string& n);
+static map<string,bool> memoGerInv;     // per modulo (struct Modulo)
 static bool gerarchiaInvarianti(const string& cls){
-  static map<string,bool> fatti;
+  map<string,bool>& fatti=memoGerInv;
   auto f=fatti.find(cls);
   if (f!=fatti.end()) return f->second;
   fatti[cls]=true;                       // un ciclo (l'interprete non ci arriva): prudente
@@ -5123,16 +5596,35 @@ static bool gerarchiaInvarianti(const string& cls){
   fatti[cls]=r;
   return r;
 }
+// change invarianti-classe-verify: gli invarianti della gerarchia di cls nell'ordine dell'interprete
+// (calcolaInvarianti: quelli di ogni base, INHERIT, senza ripetizioni, poi i propri), come (classe, k).
+// false se la gerarchia non e' nota (una base che non e' una classe del modulo, basi incerte)
+static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof){
+  auto it=classiLette.find(cls);
+  if (it==classiLette.end() || !it->second.basiNote || prof>100) return false;
+  for (const string& b:it->second.eredita) {
+    vector<pair<string,int>> v;
+    if (!invariantiGerarchia(b,v,prof+1)) return false;
+    for (auto& x:v) if (find(out.begin(),out.end(),x)==out.end()) out.push_back(x);
+  }
+  for (int k:it->second.invK) out.push_back({cls,k});
+  return true;
+}
+static bool membroLocale(const string& cls,const string& n){
+  const MembroClasse* m=membroDi(tabellaClasse(cls),n);
+  return m && m->locale;
+}
 static vector<string> chiaviAttributi;            // K -> "<classe>.<nome>"
+static map<string,pair<bool,InfoAttr>> memoInfoAttr;   // per modulo (struct Modulo)
 static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
-  static map<string,pair<bool,InfoAttr>> fatti;
+  map<string,pair<bool,InfoAttr>>& fatti=memoInfoAttr;
   string q=cls+"."+n;
   auto f=fatti.find(q);
   if (f!=fatti.end()) { a=f->second.second; return f->second.first; }
   bool ok=false;
   if (classiLette.count(cls)) {
     TabClasse& t=tabellaClasse(cls);
-    const MembroClasse* m=t.incerto?nullptr:membroDi(t,n);
+    const MembroClasse* m=t.incerto || t.altri?nullptr:membroDi(t,n);
     if (m && !m->metodo && m->tipoDa>=0) {
       vector<TipoD> pila;
       if (valutaTipi(m->tipoDa,m->tipoA,pila) && pila.size()==1 && pila[0].par<0 && pila[0].modello.empty() &&
@@ -5176,7 +5668,7 @@ static bool statoDentro(const string& cls,int k1,int k2){
 static const MembroClasse* membroCerto(const string& cls,const string& n){
   if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&' || cls.find('$')!=string::npos || !classiLette.count(cls)) return nullptr;
   TabClasse& t=tabellaClasse(cls);
-  if (t.incerto) return nullptr;
+  if (t.incerto || t.altri) return nullptr;
   return membroDi(t,n);
 }
 static bool membroStato(const string& cls,const string& n,string& origine,int& k){
@@ -5212,19 +5704,19 @@ static int statoGenitore(const string& cls,int k){
 static int nomeInClasse(const string& cls,const string& n){
   if (cls.empty() || !classiLette.count(cls)) return -1;
   TabClasse& t=tabellaClasse(cls);
-  if (t.incerto) return -1;
+  if (t.incerto || t.altri) return -1;
   if (membroDi(t,n)) return 1;
   for (auto& [d,c]:classiLette)
     if (d!=cls && ereditaDaLetta(d,cls)) {
       TabClasse& td=tabellaClasse(d);
-      if (td.incerto || membroDi(td,n)) return 2;
+      if (td.incerto || td.altri || membroDi(td,n)) return 2;
     }
   return 0;
 }
 static int esitoMembro(const string& cls,const string& n,bool scrittura,bool istanza,string& msg){
   if (cls.empty() || !classiLette.count(cls)) return -1;
   TabClasse& t=tabellaClasse(cls);
-  if (t.incerto) return -1;
+  if (t.incerto || t.altri) return -1;
   string qn=nomeModulo+"."+cls;
   if (const MembroClasse* m=membroDi(t,n)) {
     // pcodeLoadX/StoreX: prima il controllo dei nomi locali (controllaLocale), poi la costante
@@ -5285,6 +5777,301 @@ static void riassunti(){
   costModulo.clear(); costNonPortabili.clear();
 }
 
+// change moduli-verify: un modulo (il programma o un modulo importato) e' l'insieme delle tabelle
+// globali che lo descrivono. Le tabelle del modulo corrente (M) stanno nelle variabili globali, quelle
+// degli altri nei campi della loro struttura: cambiare modulo scambia i contenuti (std::swap, costo
+// costante), cosi' il codice che legge prg, unita, classiLette... non cambia. I riferimenti agli
+// elementi restano validi (lo scambio non sposta i buffer)
+struct Tabelle {
+  decltype(::prg) prg;
+  decltype(::posLabel) posLabel;
+  decltype(::saltiVerso) saltiVerso;
+  decltype(::fineDi) fineDi;
+  decltype(::inBlocco) inBlocco;
+  decltype(::nomeModulo) nomeModulo;
+  decltype(::unita) unita;
+  decltype(::funcModulo) funcModulo;
+  decltype(::astratteModulo) astratteModulo;
+  decltype(::implementaModulo) implementaModulo;
+  decltype(::funzPure) funzPure;
+  decltype(::funcGeneriche) funcGeneriche;
+  decltype(::classiGeneriche) classiGeneriche;
+  decltype(::modelliFunz) modelliFunz;
+  decltype(::stabili) stabili;
+  decltype(::classiModulo) classiModulo;
+  decltype(::nomiModulo) nomiModulo;
+  decltype(::nativiImportati) nativiImportati;
+  decltype(::tipiModulo) tipiModulo;
+  decltype(::valoriModulo) valoriModulo;
+  decltype(::clsModulo) clsModulo;
+  decltype(::istModulo) istModulo;
+  decltype(::tsModulo) tsModulo;
+  decltype(::costModulo) costModulo;
+  decltype(::costNonPortabili) costNonPortabili;
+  decltype(::unitaPerNome) unitaPerNome;
+  decltype(::parametriValore) parametriValore;
+  decltype(::aliasModulo) aliasModulo;
+  decltype(::enumModulo) enumModulo;
+  decltype(::leggiUsabili) leggiUsabili;
+  decltype(::leggiEscluse) leggiEscluse;
+  decltype(::classiLette) classiLette;
+  decltype(::tabClassi) tabClassi;
+  decltype(::memoAlias) memoAlias;
+  decltype(::memoAliasInCorso) memoAliasInCorso;
+  decltype(::memoGerInv) memoGerInv;
+  decltype(::memoInfoAttr) memoInfoAttr;
+  // scambia le tabelle globali con quelle di questa struttura
+  void scambia(){
+    std::swap(::prg,prg);
+    std::swap(::posLabel,posLabel);
+    std::swap(::saltiVerso,saltiVerso);
+    std::swap(::fineDi,fineDi);
+    std::swap(::inBlocco,inBlocco);
+    std::swap(::nomeModulo,nomeModulo);
+    std::swap(::unita,unita);
+    std::swap(::funcModulo,funcModulo);
+    std::swap(::astratteModulo,astratteModulo);
+    std::swap(::implementaModulo,implementaModulo);
+    std::swap(::funzPure,funzPure);
+    std::swap(::funcGeneriche,funcGeneriche);
+    std::swap(::classiGeneriche,classiGeneriche);
+    std::swap(::modelliFunz,modelliFunz);
+    std::swap(::stabili,stabili);
+    std::swap(::classiModulo,classiModulo);
+    std::swap(::nomiModulo,nomiModulo);
+    std::swap(::nativiImportati,nativiImportati);
+    std::swap(::tipiModulo,tipiModulo);
+    std::swap(::valoriModulo,valoriModulo);
+    std::swap(::clsModulo,clsModulo);
+    std::swap(::istModulo,istModulo);
+    std::swap(::tsModulo,tsModulo);
+    std::swap(::costModulo,costModulo);
+    std::swap(::costNonPortabili,costNonPortabili);
+    std::swap(::unitaPerNome,unitaPerNome);
+    std::swap(::parametriValore,parametriValore);
+    std::swap(::aliasModulo,aliasModulo);
+    std::swap(::enumModulo,enumModulo);
+    std::swap(::leggiUsabili,leggiUsabili);
+    std::swap(::leggiEscluse,leggiEscluse);
+    std::swap(::classiLette,classiLette);
+    std::swap(::tabClassi,tabClassi);
+    std::swap(::memoAlias,memoAlias);
+    std::swap(::memoAliasInCorso,memoAliasInCorso);
+    std::swap(::memoGerInv,memoGerInv);
+    std::swap(::memoInfoAttr,memoInfoAttr);
+  }
+};
+static const set<string>& casaStabili(Modulo* m){ return m->tab->stabili; }
+// lo scambio delle tabelle di un modulo con le globali (Modulo::tab)
+static void attiva(Modulo* m){
+  if (m==M) return;
+  M->tab->scambia();              // le tabelle di M tornano nella sua struttura
+  m->tab->scambia();              // quelle di m vanno nelle globali
+  M=m;
+}
+
+// la lettura di un .pcd nelle tabelle del modulo corrente: 0 letto, 1 non si apre, 2 un'altra
+// versione del p-code (in versione), 3 non e' p-code cpl2, 4 con errori (PCODEEND <n>, n > 0)
+static int leggiPcd(const string& fn,string& versione){
+  ifstream in(fn,ios::binary);
+  if (!in.good()) return 1;
+  string line;
+  // le versioni note: la 0.0.2 differisce solo per il const superficiale, che verify non modella
+  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.2")) {
+    if (line.compare(0,5,"#cpl2")==0) { versione=line.substr(5); return 2; }  // change formato-call
+    return 3;
+  }
+  bool finito=false;
+  while (getline(in,line)) {
+    if (line.empty()) continue;
+    Ins x;
+    x.code=(unsigned char)line[0]-31;
+    x.op=line.substr(1);
+    x.n=atoll(x.op.c_str());
+    if (x.code==P_CALL) x.callConFlag=x.op.find_first_of("NS")!=string::npos;
+    if (x.code<0 || x.code>MAX_PCODE) return 4;
+    prg.push_back(x);
+    if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
+    if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
+  }
+  if (!finito) return 4;
+  for (int k=0;k<(int)prg.size();k++) if (eSalto(prg[k].code)) saltiVerso[(int)prg[k].n].push_back(k);
+  return 0;
+}
+
+// change moduli-verify: i moduli letti (per percorso) e per nome qualificato
+static map<string,unique_ptr<Modulo>> moduliLetti;
+static map<string,Modulo*> moduliPerNome;
+static Modulo* moduloDiNome(const string& c,string& locale){
+  if (c.empty() || c[0]=='#' || c[0]=='&' || c[0]=='@') return nullptr;
+  size_t d=c.find_last_of('.');
+  if (d==string::npos) return nullptr;
+  auto it=moduliPerNome.find(c.substr(0,d));
+  if (it==moduliPerNome.end() || it->second==M || it->second->esito!=0) return nullptr;
+  locale=c.substr(d+1);
+  return it->second;
+}
+static bool baseEsterna(const string& b,Modulo*& q,string& loc){
+  size_t d=b.find('.');
+  if (d==string::npos) return false;
+  q=simboloDi(b.substr(0,d));
+  loc=b.substr(d+1);
+  return q && loc.find('.')==string::npos;
+}
+static Modulo* simboloDi(const string& n){
+  auto s=M->simboli.find(n);
+  return s==M->simboli.end() || s->second->esito!=0?nullptr:s->second;
+}
+static void qualificaS(TipoS& t,Modulo* da,Modulo* a){
+  if (!t.cls.empty()) { string c=qualifica(da,a,t.cls); if (c.empty()) t.t=T_UNK; t.cls=c; }
+  for (TipoS& x:t.args) qualificaS(x,da,a);
+}
+static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d){
+  Modulo* qui0=M;
+  d=TipoD();
+  {
+    InModulo g(q);
+    if (classiModulo.count(n)) { d.t=T_CLS; d.cls=n; }
+    else if (enumModulo.count(n)) { d.t=T_OTHER; d.cls="#e:"+n; }
+    else if (aliasModulo.count(n)) { if (!risolviAlias(n,d)) d=tipoD(T_UNK); }
+    else return false;
+  }
+  // quello che vale solo in q (generici, istanziazioni, parametri) si perde: un tipo sconosciuto
+  if (!d.modello.empty() || !d.istTempl.empty() || d.par>=0) { d=tipoD(T_UNK); return true; }
+  if (!d.cls.empty()) { string c=qualifica(q,qui0,d.cls); if (c.empty()) d.t=T_UNK; d.cls=c; }
+  if (d.s) { auto c=make_shared<TipoS>(*d.s); qualificaS(*c,q,qui0); d.s=c; }
+  return true;
+}
+static string dirDi(const string& p){
+  size_t s=p.find_last_of("/\\");
+  return s==string::npos?".":p.substr(0,s);
+}
+static bool esisteFile(const string& p){ ifstream f(p); return f.good(); }
+
+// gli import e i nomi del modulo corrente (Modulo::importi, i nomi; non i moduli: caricaImportati)
+static void leggiImportENomi(Modulo* m){
+  for (int k=0;k<(int)prg.size();k++) {
+    if (prg[k].code!=P_IMPORT && prg[k].code!=P_FROM) continue;
+    // all'indietro: IMPORTID [IMPORTIDX...] per ogni nome, in ordine
+    int quanti=(int)prg[k].n+(prg[k].code==P_FROM?1:0);
+    vector<string> nomi;
+    int j=k-1;
+    vector<string> rov;
+    while (j>=0 && (int)rov.size()<quanti) {
+      string n;
+      while (j>=0 && prg[j].code==P_IMPORTIDX) { n="."+prg[j].op+n; j--; }
+      if (j<0 || prg[j].code!=P_IMPORTID) break;
+      n=prg[j].op+n; j--;
+      rov.push_back(n);
+    }
+    if ((int)rov.size()!=quanti) continue;
+    nomi.assign(rov.rbegin(),rov.rend());
+    m->importi[k]=nomi;
+  }
+  // i nomi del codice di modulo, fuori dai corpi
+  for (int k=0;k<(int)prg.size();k++) {
+    const Ins& x=prg[k];
+    string n=primaParola(x.op);
+    switch (x.code) {
+      case P_FUNC: case P_PROC: case P_CLASS: case P_GENERIC_CLASS:
+        m->dichiarati.insert(n);
+        if (fineDi[k]>k) k=fineDi[k];
+        break;
+      case P_GENERIC_FUNC: {
+        int g=funzioneGenerica(k);
+        if (g>=0) { m->dichiarati.insert(primaParola(prg[g].op)); if (fineDi[g]>k) k=fineDi[g]; }
+        break;
+      }
+      case P_WITH_TYPE: if (fineDi[k]>k) k=fineDi[k]; break;
+      case P_VAR: case P_VAR_STORE: if (n.find('.')==string::npos) m->variabili.insert(n); break;
+      case P_CONST: m->costanti.insert(n); break;
+      case P_LOCAL: { istringstream is(x.op); string w; while (is >> w) m->locali.insert(w); break; }
+      case P_TYPEDECL: case P_ENUM: m->dichiarati.insert(n); break;
+      case P_IMPORT: {
+        auto it=m->importi.find(k);
+        if (it!=m->importi.end()) for (const string& q:it->second) {
+          size_t d=q.find_last_of('.');
+          m->dichiarati.insert(d==string::npos?q:q.substr(d+1));
+        }
+        break;
+      }
+      case P_FROM: {
+        auto it=m->importi.find(k);
+        if (it!=m->importi.end()) for (size_t i=1;i<it->second.size();i++) m->daFrom.insert(it->second[i]);
+        break;
+      }
+    }
+  }
+}
+
+static int leggiPcd(const string& fn,string& versione);
+static void eseguiModuloInSilenzio();
+static Modulo* caricaModulo(Modulo* m,const string& q);
+// legge i moduli che il modulo corrente n importa (non i nativi) e ne ricava simboli e nomi presi
+static void collegaImport(Modulo* n){
+  leggiImportENomi(n);
+  for (auto& [k,nomi]:n->importi) {
+    size_t fino=prg[k].code==P_FROM?1:nomi.size();
+    for (size_t i=0;i<fino;i++) {
+      if (moduliNativiBI.count(nomi[i]) || n->perNome.count(nomi[i])) continue;
+      n->perNome[nomi[i]]=caricaModulo(n,nomi[i]);
+    }
+  }
+  for (auto& [k,nomi]:n->importi) {
+    if (prg[k].code==P_IMPORT) {
+      for (const string& q2:nomi) if (n->perNome.count(q2)) {
+        size_t d=q2.find_last_of('.');
+        n->simboli[d==string::npos?q2:q2.substr(d+1)]=n->perNome[q2];
+      }
+    } else if (n->perNome.count(nomi[0]))
+      for (size_t i=1;i<nomi.size();i++) n->presi[nomi[i]]={n->perNome[nomi[0]],nomi[i]};
+  }
+}
+// il modulo importato da m con il nome puntato q: letto una volta per percorso, con i suoi import
+static Modulo* caricaModulo(Modulo* m,const string& q){
+  string rel=q;
+  for (char& c:rel) if (c=='.') c='/';
+  string base=dirDi(m->percorso)+"/"+rel;
+  string pcd=base+".pcd";
+  auto it=moduliLetti.find(pcd);
+  if (it!=moduliLetti.end()) return it->second.get();
+  Modulo* n=new Modulo;
+  moduliLetti[pcd].reset(n);
+  n->nomeQ=q;
+  if (moduliPerNome.count(q)) n->nomeQ=q+"#"+to_string(moduliLetti.size());   // un altro q, altrove
+  moduliPerNome[n->nomeQ]=n;
+  n->percorso=pcd;
+  n->tab=new Tabelle;
+  InModulo g(n);
+  nomeModulo=n->nomeQ;
+  string versione;
+  int r=leggiPcd(pcd,versione);
+  if (r==1) { n->esito=esisteFile(base+".cpl")?1:2; return n; }
+  if (r!=0) { n->esito=3; prg.clear(); posLabel.clear(); saltiVerso.clear(); return n; }
+  if (esisteFile(base+".cpl")) {
+    error_code e1, e2;
+    auto tp=filesystem::last_write_time(pcd,e1), tc=filesystem::last_write_time(base+".cpl",e2);
+    if (!e1 && !e2 && tc>tp) fprintf(stderr,"verify: note: %s is older than %s.cpl\n",pcd.c_str(),base.c_str());
+  }
+  dividiInUnita();
+  for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
+  collegaImport(n);
+  for (auto& [c,t]:classiLette) tabellaClasse(c);
+  eseguiModuloInSilenzio();
+  return n;
+}
+// il codice di un modulo importato, in silenzio: i riassunti delle sue func, poi il codice di modulo
+// per i tipi delle variabili e le costanti (restano: le usano le chiamate dagli altri moduli)
+static void eseguiModuloInSilenzio(){
+  size_t n0=obblighi.size();
+  riassunti();
+  {
+    Esec e(make_shared<Ctx>(),false,nullptr);
+    try { e.esegui(0,(int)prg.size()-1); } catch (Interrotto&) {}
+  }
+  obblighi.resize(n0);
+}
+
 int main(int argc,char** argv){
   initpcodetxt();
   leggiFirme();
@@ -5312,38 +6099,38 @@ int main(int argc,char** argv){
     string base=s==string::npos?fn:fn.substr(s+1);
     if (base.find('.')==string::npos) fn+=".pcd";
   }
-  ifstream in(fn,ios::binary);
-  if (!in.good()) { fprintf(stderr,"verify: cannot open p-code file: %s\n",fn.c_str()); return 2; }
-  string line;
-  // le versioni note: la 0.0.2 differisce solo per il const superficiale, che verify non modella
-  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.2")) {
-    if (line.compare(0,5,"#cpl2")==0)                  // p-code cpl2 di un'altra versione (change formato-call)
-      fprintf(stderr,"verify: %s: p-code version %s, expected " PCODE_VERSIONE "\n",fn.c_str(),line.c_str()+5);
-    else
-      fprintf(stderr,"verify: %s is not cpl2 p-code\n",fn.c_str());
-    return 2;
+  string versione;
+  switch (leggiPcd(fn,versione)) {
+    case 1: fprintf(stderr,"verify: cannot open p-code file: %s\n",fn.c_str()); return 2;
+    case 2: fprintf(stderr,"verify: %s: p-code version %s, expected " PCODE_VERSIONE "\n",fn.c_str(),versione.c_str()); return 2;
+    case 3: fprintf(stderr,"verify: %s is not cpl2 p-code\n",fn.c_str()); return 2;
+    case 4: fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2;
   }
-  bool finito=false;
-  while (getline(in,line)) {
-    if (line.empty()) continue;
-    Ins x;
-    x.code=(unsigned char)line[0]-31;
-    x.op=line.substr(1);
-    x.n=atoll(x.op.c_str());
-    if (x.code==P_CALL) x.callConFlag=x.op.find_first_of("NS")!=string::npos;
-    if (x.code<0 || x.code>MAX_PCODE) { fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2; }
-    prg.push_back(x);
-    if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
-    if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
-  }
-  if (!finito) { fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2; }
-  for (int k=0;k<(int)prg.size();k++) if (eSalto(prg[k].code)) saltiVerso[(int)prg[k].n].push_back(k);
   solver=solverOpzione?solverOpzione:"z3";
   if (!trovaSolver(solver)) { fprintf(stderr,"verify: solver not found: %s\n",solver.c_str()); return 2; }
   nomeModulo=nomeModuloDi(fn);
+  principale.tab=new Tabelle;
+  principale.percorso=fn;
+  principale.nomeQ=nomeModulo;
+  moduliPerNome[nomeModulo]=&principale;
+
+  {
+    const char* t=getenv("TMPDIR");
+    string tmpl=string(t && *t?t:"/tmp")+"/verifyXXXXXX";
+    vector<char> buf(tmpl.begin(),tmpl.end()); buf.push_back(0);
+    if (!mkdtemp(buf.data())) { fprintf(stderr,"verify: cannot create a temporary directory\n"); return 2; }
+    dirTemp=buf.data();
+  }
 
   dividiInUnita();
   for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
+  // change moduli-verify: i moduli importati, prima delle tabelle delle classi (una base puo' essere
+  // di un modulo letto) e dei riassunti (il codice di modulo li usa)
+  collegaImport(&principale);
+  if (getenv("VERIFY_UNITA"))
+    for (auto& [pp,mm]:moduliLetti)
+      fprintf(stderr,"module %s: %s%s\n",mm->nomeQ.c_str(),pp.c_str(),
+              mm->esito==0?"":mm->esito==1?" (no .pcd, .cpl present)":mm->esito==2?" (missing)":" (errors)");
   for (auto& [n,c]:classiLette) tabellaClasse(n);
   funzioniPure();
   leggiDelModulo();
@@ -5365,7 +6152,12 @@ int main(int argc,char** argv){
         for (int j=m.tipoDa;j<m.tipoA;j++) if (prg[j].code!=P_LINE) d+=(d.empty()?"":" ")+string(pcodetxt[prg[j].code]);
         fprintf(stderr," %s[%s]%s%s",m.nome.c_str(),d.c_str(),m.iniziale?(m.inizialeCodice?" = codice":" ="):"",m.guardato?" guarded":"");
       }
-      if (gerarchiaInvarianti(n)) fprintf(stderr," invariants");
+      if (gerarchiaInvarianti(n)) {
+        // change invarianti-classe-verify: l'elenco nell'ordine dell'interprete, o ? se non noto
+        vector<pair<string,int>> inv;
+        if (!invariantiGerarchia(n,inv)) fprintf(stderr," invariants ?");
+        else { fprintf(stderr," invariants"); for (auto& [c,k]:inv) fprintf(stderr," %s.%d",c.c_str(),k); }
+      }
       // change stati-verify: gli stati propri (k<genitore Nome) e il k dei membri protetti
       if (auto cl=classiLette.find(n); cl!=classiLette.end())
         for (auto& [k,sd]:cl->second.stati) fprintf(stderr," with%d<%d%s%s",k,sd.genitore,sd.nome.empty()?"":" ",sd.nome.c_str());
@@ -5385,12 +6177,6 @@ int main(int argc,char** argv){
     o.errore=t.errore;
     obblighi.push_back(o);
   }
-
-  const char* t=getenv("TMPDIR");
-  string tmpl=string(t && *t?t:"/tmp")+"/verifyXXXXXX";
-  vector<char> buf(tmpl.begin(),tmpl.end()); buf.push_back(0);
-  if (!mkdtemp(buf.data())) { fprintf(stderr,"verify: cannot create a temporary directory\n"); return 2; }
-  dirTemp=buf.data();
 
   riassunti();
 
@@ -5415,6 +6201,7 @@ int main(int argc,char** argv){
     try {
       e.esegui(u.corpo,u.fine);
       e.risultatoAllaFine();
+      e.invarianteAllaFine();
     }
     catch (Interrotto& i) {
       e.obbligo("unsupported "+i.motivo,"false","false",false,true);

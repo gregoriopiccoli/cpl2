@@ -1,0 +1,26 @@
+moduli:4: import moduli_q proved
+moduli:5: import moduli_q proved
+moduli:8: pre of moduli_q.dividi refuted
+  counterexample: n = 0
+moduli:12: pre of moduli_q.doppio proved
+moduli:12: assert proved
+moduli:13: pre of moduli_q.doppio proved
+moduli:13: assert proved
+moduli:17: name k of moduli_q refuted
+moduli:21: name z of moduli_q refuted
+moduli:25: type of y refuted
+moduli:29: type of p refuted
+  counterexample: x = 0
+moduli:34: pre of moduli_q.punto.meta refuted
+  counterexample: d = 0
+moduli:35: assert proved
+moduli:39: assert proved
+moduli:40: operand not proved
+moduli:40: overflow not proved
+moduli:44: type of i refuted
+  counterexample: p = nil, x = nil
+moduli:45: assert not proved
+  possible counterexample: p = nil, x = 0
+moduli:56: class derivata proved
+moduli:58: assert proved
+verify: 10 proved, 7 refuted, 3 not proved

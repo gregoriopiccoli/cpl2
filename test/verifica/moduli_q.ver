@@ -1,0 +1,11 @@
+moduli_q:7: overflow proved
+moduli_q:8: overflow proved
+moduli_q:8: post proved
+moduli_q:9: overflow proved
+moduli_q:13: division by zero proved
+moduli_q:13: overflow proved
+moduli_q:19: division by zero proved
+moduli_q:19: overflow proved
+moduli_q:21: class punto proved
+moduli_q:23: class quadro proved
+verify: 10 proved, 0 refuted, 0 not proved

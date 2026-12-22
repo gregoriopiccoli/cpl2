@@ -534,6 +534,11 @@ programma e ogni modulo che un `import` carica da file.
 Un modulo che non compila fa fallire l'import (`jit: compilation of x.cpl failed`, poi `import failed:
 x`). `runtest` usa `--jit`, quindi i moduli importati dai test si compilano da soli.
 
+Anche `verify` legge i `.pcd` dei moduli importati, trovati nello stesso modo (ma non li compila:
+un `.pcd` vecchio si usa com'è, con una nota su stderr). Con quelli risolve le chiamate `q.f(x)` e
+controlla i nomi `q.x` e `from q import x`; un modulo che manca è l'obbligo `import q refuted`
+(`docs/verify in cpl2.md`, sezione 5.4).
+
 ### 7.3 Moduli e prestazioni
 
 L'accesso qualificato (`forme.lati`) usa una cache in linea nel p-code: la prima volta si cerca il nome,
@@ -600,12 +605,13 @@ nella cartella corrente).
 ## 11. Cosa non c'è ancora
 
 - `from m import x as y`, `from m import *`.
-- Numeri casuali (un modulo `random`, non puro); in `verify` le funzioni di `math` sono chiamate opache.
+- Numeri casuali (un modulo `random`, non puro).
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
-- `verify` fra moduli: le chiamate a funzioni di altri moduli sono opache.
+- `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri
+  moduli; i moduli letti non si verificano (si verificano a parte, `./verify q`).
 - Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il

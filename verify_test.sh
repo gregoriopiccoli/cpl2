@@ -17,6 +17,9 @@ cp "$dir"/*.cpl "$tmp"/
 falliti=0
 passati=0
 fallito() { echo "verify_test: FAIL $1" >&2; falliti=$((falliti+1)); }
+# i moduli importati da un test (change moduli-verify): verify legge il loro .pcd, quindi si compila
+# tutto prima (chi non compila, apposta, lascia un .pcd con errori: lo ritrova il suo test)
+(cd "$tmp" && for f in *.cpl; do "$qui/compiler" "$f"; done) >/dev/null 2>&1
 for ver in "$dir"/*.ver; do
   b=$(basename "$ver" .ver)
   if ! (cd "$tmp" && "$qui/compiler" "$b.cpl"); then fallito "$b (compilation)"; continue; fi
@@ -45,6 +48,11 @@ else fallito "controesempi"; diff "$dir/controesempi.out" "$tmp/controesempi.usc
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/rifiutato.err")" = "rifiutato:9: assert failed" ]; then passati=$((passati+1))
 else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
+# il nome che moduli_import.cpl prende con from e il modulo non dichiara (change moduli-verify)
+(cd "$tmp" && "$qui/interpreter" -c moduli_import) > /dev/null 2> "$tmp/moduli_import.err"
+rc=$?
+if [ $rc -eq 1 ] && [ "$(cat "$tmp/moduli_import.err")" = "moduli_import:4: from moduli_q: name 'zz' not found" ]; then passati=$((passati+1))
+else fallito "moduli_import (exit $rc: $(cat "$tmp/moduli_import.err"))"; fi
 # il pre di un blocco begin di modulo di blocchi_modulo.cpl
 (cd "$tmp" && "$qui/interpreter" -c blocchi_modulo) > /dev/null 2> "$tmp/blocchi_modulo.err"
 rc=$?

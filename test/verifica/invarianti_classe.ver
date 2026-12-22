@@ -1,0 +1,45 @@
+invarianti_classe:6: operand proved assuming attributes
+invarianti_classe:10: invariant of C refuted
+  counterexample: this.x = 1
+invarianti_classe:13: operand proved
+invarianti_classe:14: operand proved
+invarianti_classe:14: overflow proved assuming attributes
+invarianti_classe:14: type of x proved
+invarianti_classe:15: invariant of C proved assuming attributes
+invarianti_classe:20: class C proved
+invarianti_classe:25: operand proved assuming attributes
+invarianti_classe:26: class D proved
+invarianti_classe:31: operand not proved
+  possible counterexample: this.n = nil
+invarianti_classe:34: invariant of P refuted
+  counterexample: v = -6882980853002207233
+invarianti_classe:35: class P proved
+invarianti_classe:40: operand proved assuming attributes
+invarianti_classe:40: operand proved
+invarianti_classe:43: operand proved
+invarianti_classe:43: overflow proved assuming attributes
+invarianti_classe:43: operand proved
+invarianti_classe:44: operand proved
+invarianti_classe:44: overflow proved
+invarianti_classe:44: type of saldo proved
+invarianti_classe:45: invariant of Conto proved assuming attributes
+invarianti_classe:46: class Conto proved
+invarianti_classe:51: operand proved assuming attributes
+invarianti_classe:53: operand proved assuming attributes
+invarianti_classe:53: overflow not proved
+  possible counterexample: this.x = 4611686018427387903, this.y = 4611686018427387905
+invarianti_classe:53: type of y proved
+invarianti_classe:54: invariant of R proved assuming attributes
+invarianti_classe:55: class R proved
+invarianti_classe:58: invariant of D refuted
+invarianti_classe:62: invariant of C proved
+invarianti_classe:63: overflow proved
+invarianti_classe:63: invariant of C refuted
+invarianti_classe:67: invariant of C proved
+invarianti_classe:68: invariant of C proved
+invarianti_classe:72: operand proved
+invarianti_classe:72: assert proved assuming attributes
+invarianti_classe:77: overflow proved
+invarianti_classe:77: invariant of C refuted
+  counterexample: c = <other value>, c.x = 1
+verify: 32 proved (11 assuming attributes), 5 refuted, 2 not proved

@@ -30,5 +30,5 @@ proc cattivo()
 end
 
 proc ignoto(any g)
-  ? t3(1, g)                -- type of f not proved
+  ? t3(1, g)                -- type of f refuted: g = 0 non e' una func
 end

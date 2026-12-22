@@ -152,8 +152,10 @@ end
 -- Un invariante di classe: vale dopo la costruzione e dopo ogni chiamata o scrittura che viene da
 -- fuori dall'istanza. Il post di versa ("il saldo cresce di n") permette a verify di dimostrare il
 -- pre di preleva nelle righe sotto la classe: c.versa(10) poi c.preleva(4) va bene.
--- verify non usa ancora gli invarianti di classe come ipotesi: per lui saldo e' un intero qualunque
--- e "saldo + n" puo' andare in overflow (not proved).
+-- verify controlla l'invariante alla fine di ogni metodo e dopo una scrittura da fuori (l'obbligo
+-- "invariant of Conto"), e lo assume all'ingresso dei metodi: in preleva l'invariante vale perche'
+-- il pre chiede n <= saldo. Ma saldo >= 0 non limita saldo dall'alto, quindi "saldo + n" in versa
+-- puo' ancora andare in overflow (not proved).
 class Conto
   var int! saldo := 0
   invariant saldo >= 0 : "saldo negativo"
@@ -265,16 +267,19 @@ end
    esempi di leggi:109: pre of quoziente not proved
    esempi di leggi:163: overflow not proved
      possible counterexample: n = 9223372036854775807, this.saldo = 1
+   esempi di leggi:175: invariant of Conto not proved
    esempi di leggi:196: overflow refuted
      counterexample: a = -9223372036854775808, b = -1
    esempi di leggi:199: overflow refuted
      counterexample: a = -9223372036854775808, b = 1
-   verify: 73 proved (2 assuming laws, 3 assuming attributes), 2 refuted, 2 not proved
+   verify: 76 proved (2 assuming laws, 2 assuming attributes), 2 refuted, 3 not proved
 
    - pre of quoziente: e' la chiamata quoziente(1, 0) dentro il try, voluta;
-   - overflow in versa: verify non usa ancora l'invariante di classe come ipotesi (sezione 3);
+   - overflow in versa: l'invariante saldo >= 0 non esclude un saldo enorme (sezione 3);
+   - invariant of Conto alla riga 175: la scrittura c.saldo := -1 dentro il try, voluta;
    - overflow in piu e meno: errori veri, che i test con i campioni non trovano (sezione 4).
    Con --all verify elenca anche tutto cio' che ha dimostrato: i post di massimo, quoziente,
-   scambia, assoluto e somma, gli invarianti del ciclo, i pre delle chiamate, e i due assert di
+   scambia, assoluto e somma, gli invarianti del ciclo, l'invariante di Conto alla fine di versa e
+   di preleva, i pre delle chiamate, e i due assert di
    usa come "proved assuming laws".
 */

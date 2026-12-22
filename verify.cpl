@@ -55,8 +55,8 @@
    1.10 <f> su una func: "m.g is not an abstract func or proc", "its signature does not fit m.a",
        "m.a is pure, so its implementation must be pure" (IMPLEMENTS_FUNC, oggi solo letto per il
        tipo nominale delle astratte);
-   1.11 le classi con basi di altri moduli o generiche: "not proved" (verify non legge gli altri
-       moduli, 8.1); le classi generiche non hanno l'obbligo; due classi con lo stesso nome nel
+   1.11 [FATTO per le basi q.A di un modulo letto, change moduli-verify; RESTA: interfacce <q.I>,
+       classi prese con from] le classi con basi di altri moduli o generiche: "not proved"; le classi generiche non hanno l'obbligo; due classi con lo stesso nome nel
        modulo hanno un solo obbligo (l'ultima).
 
    ------------------------------------------------------------------------------------------
@@ -70,13 +70,14 @@
        unioni: proc p8(any x)  var int|str u := x  -- silenzioso (con x = 1.5 l'interprete fallisce)
    2.2 tipi with: type int with this > 0 positivo; var positivo y := x  -- silenzioso; il predicato
        e' codice (puo' chiamare funzioni pure: con funzPure si potrebbe modellare una parte);
-   2.3 [FATTO per gli alias del modulo; RESTA: gli alias di altri moduli (q.ia)]
+   2.3 [FATTO per gli alias del modulo e, change moduli-verify, dei moduli letti (q.ia)]
        alias (type array[int] ia): oggi T_UNK; l'alias di un tipo modellato andrebbe risolto al tipo;
-   2.4 [FATTO per gli enum del modulo (genere "#e:<nome>"); RESTA: enum di classe e di altri moduli,
-       un nome che non e' un valore (colore.blu)]
+   2.4 [FATTO per gli enum del modulo (genere "#e:<nome>") e dei moduli letti ("#e:q.colore", change
+       moduli-verify); RESTA: enum di classe, un nome che non e' un valore (colore.blu)]
        enum: proc q(int! n)  var colore c := n   -- silenzioso; l'interprete con -c: "c: value 3 is
        not compatible with type colore";
-   2.5 classi di altri moduli (q.punto), classi generiche e loro istanziazioni (lista[int]) oltre ai
+   2.5 [FATTO per le classi di altri moduli (q.punto, change moduli-verify; una classe di un modulo
+       derivata da una di un altro resta "not proved")] classi di altri moduli (q.punto), classi generiche e loro istanziazioni (lista[int]) oltre ai
        parametri valore gia' fatti, parametri di tipo T in un corpo generico (gli stati C.Aperto
        del modulo: FATTO, change stati-verify);
    2.6 tipi firma ((int, str), (int: int x)): sottotipo fra firme (contravarianza, nomi, default);
@@ -153,7 +154,8 @@
        ("proved assuming ...", come per le leggi) o i contratti ereditati]
        i metodi (o.m(x)): tipo degli argomenti, pre del metodo, risultato; serve sapere la classe
        del ricevente (Val::di) e la risoluzione dinamica (override nelle derivate);
-   5.3 le chiamate a funzioni di altri moduli (q.f(x));
+   5.3 [FATTO, change moduli-verify: q.f(x), f presa con from, q.C(), i metodi di un'istanza esatta
+       di q.C; RESTA: le generiche di altri moduli] le chiamate a funzioni di altri moduli (q.f(x));
    5.4 argomenti per nome (p(1, b:=2)), spread (p(a!)), referenze (@v) e variadici: parametro non
        trovato, ripetuto, troppi parametri ("too many parameters calling p"), "is by reference:
        pass @name", tipi uguali per le referenze;
@@ -181,25 +183,30 @@
    6.2 [FATTO, change nomi-membri-verify: member x of C]
        o.x con x che non e' un membro della classe ("name 'x' not found in istance of class m.C"),
        anche per classi del modulo con tipo noto;
-   6.3 [FATTO per le classi del modulo; RESTA: q.x local a un modulo]
+   6.3 [FATTO per le classi del modulo e, change moduli-verify, per q.x local a un modulo letto]
        nomi locali da fuori: o.x con x local ("x is local to class m.C"), q.x local a un modulo;
-   6.4 [FATTO per o.k := v e C.k := v su classi del modulo; RESTA: q.k := v, le istanze rese
-       costanti da const profondo]
+   6.4 [FATTO per o.k := v e C.k := v su classi del modulo e per q.k := v (change moduli-verify);
+       RESTA: le istanze rese costanti da const profondo]
        costanti assegnate per nome a runtime (o.k := v, C.k := v, q.k := v: "k: a constant cannot
        be assigned"), nomi dichiarati (func, class) assegnati con il punto;
    6.5 [FATTO, change stati-verify: state for x, state of C.m] attributi guardati da uno stato:
        o.x := v fuori dallo stato ("x: the instance is not in state m.C.Aperto"), e l'obbligo per i
        metodi di uno stato. RESTA: le classi generiche e di altri moduli, refuted su un ricevente non
        esatto, le condizioni con chiamate opache;
-   6.6 import e from: "import failed: q", "from q: name 'x' not found" (il modulo non c'e' o non
+   6.6 [FATTO, change moduli-verify: import q e name x of q] import e from: "import failed: q", "from q: name 'x' not found" (il modulo non c'e' o non
        dichiara il nome: si puo' decidere leggendo il .pcd del modulo);
    6.7 nomi della sessione interattiva (pezzi precedenti).
 
    ------------------------------------------------------------------------------------------
    7. CONTRATTI, PUREZZA, ECCEZIONI
 
-   7.1 invarianti di classe come obblighi (dopo Init, all'uscita dei metodi chiamati da fuori, dopo
-       una scrittura esterna) e come ipotesi (all'ingresso di un metodo);
+   7.1 [FATTO, change invarianti-classe-verify] invarianti di classe come obblighi ("invariant of
+       C": alla fine di ogni metodo non local e di Init, dopo C() senza Init, dopo una scrittura da
+       fuori, confutabile anche su un ricevente non esatto) e come ipotesi segnalate (all'ingresso
+       di un metodo, alla prima lettura di un attributo da fuori: proved assuming attributes).
+       RESTA: classi generiche e di altri moduli, un metodo ereditato con gli invarianti della
+       derivata, le scritture attraverso @x o contenitori condivisi, C() con inizializzatori che
+       eseguono codice (al piu' not proved);
    7.2 purezza a runtime: PURE_READ ("'x' is a module variable: a pure func cannot read it") e il
        flag P ("<f> is not pure") per i valori chiamati in un contesto puro;
    7.3 raise: un raise non preso non e' segnalato -- proc p7()  raise("x")   silenzioso; si potrebbe
@@ -210,7 +217,8 @@
    ------------------------------------------------------------------------------------------
    8. FORMA E STRUMENTO
 
-   8.1 verify fra moduli: ogni .pcd e' verificato da solo; i moduli importati non sono letti;
+   8.1 [FATTO in parte, change moduli-verify: i moduli importati si leggono, non si verificano]
+       verify fra moduli: ogni .pcd e' verificato da solo; i moduli importati non sono letti;
    8.2 ottimizzazione: togliere dal .pcd i controlli dimostrati (CALL <n> V,
        verifica_ottimizzazioni.cpl);
    8.3 le stringhe, i float, le date e i contenitori come teorie del risolutore (stringhe e array
@@ -221,7 +229,8 @@
        valori come funzioni dell'oggetto e della versione dello stato, scritture precise su this e
        sulle istanze esatte senza invarianti, attributi all'ingresso nei controesempi. RESTA: gli
        attributi delle classi generiche e di altri moduli, di tipo with, C.x letto dalla classe, le
-       scritture con @x, gli attributi dopo un ciclo che li scrive, gli invarianti come ipotesi.
+       scritture con @x, gli attributi dopo un ciclo che li scrive (gli invarianti come ipotesi:
+       7.1).
    8.5 [FATTO] un .pcd che il compilatore ha scritto con errori (PCODEEND <n>, n > 0) e' verificato
        come se fosse buono. Esempio t.cpl:
            var int k:=1000
@@ -245,5 +254,6 @@
         nota, override).
      g) [FATTO] 3.3/3.6 operatori sui generi e 8.6 attributi (change attributi-verify).
      h) [FATTO] 6.5 e 5.11 gli stati delle classi (change stati-verify).
+     i) [FATTO] 5.3, 6.6, 8.1 i moduli importati (change moduli-verify).
 
 */

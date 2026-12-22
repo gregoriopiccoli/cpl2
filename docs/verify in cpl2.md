@@ -27,7 +27,13 @@ reali. Il modulo degli esempi si chiama `m`.
 ./verify --solver /path/z3 prog
 ```
 
-- **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file.
+- **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
+  `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
+  l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
+  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file` non si cercano. I moduli
+  letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
+  vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
+  ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
 - **Risolutore:** `z3` dal `PATH`, oppure quello dato con `--solver`: va bene ogni risolutore SMT che
   legga SMT-LIB2 e accetti `-T:10` (10 secondi per domanda).
 - **Uscita:** su stdout, in ordine di riga, una riga per ogni obbligo `refuted` o `not proved` (con
@@ -100,6 +106,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 |---|---|---|
 | `assert` | ogni `assert` | `assert failed` |
 | `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro (sezione 5.3) | `invariant failed` |
+| `invariant of C` | gli invarianti della classe `C` (propri ed ereditati): alla fine di ogni metodo non `local` e di `Init`, dopo `C()` senza `Init`, dopo una scrittura `o.x := v` da fuori (sezione 5.5) | `m: the invariant of line 3 of m.C is false` |
 | `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
 | `pre` | il `pre` di un blocco `begin` | `pre failed` |
 | `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3); per un built-in, le condizioni sul valore degli argomenti che controlla (sezione 5.4) | `pre failed`; `Chr: invalid code: -1` |
@@ -119,10 +126,12 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
 | `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
+| `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
+| `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
-`post`, `pre of f`, `invariant` compaiono sempre con `--all`.
+`post`, `pre of f`, `invariant` e `import q` compaiono sempre con `--all`.
 
 ### 3.1 `type of x`
 
@@ -225,10 +234,14 @@ verify: 1 proved, 4 refuted, 0 not proved
 Le righe 7 e 10 non danno obblighi: valgono per costruzione. Un contenitore marcato scritto in
 un'unione (`array[str]` in `interi|str`) dà `not proved`, come in un tipo contenitore diverso.
 
-I tipi `with` (anche come alternativa di un'unione), gli enum di una classe, gli alias e gli enum di
-altri moduli e le classi di altri moduli non si controllano: una scrittura lì dà un valore
-sconosciuto e conta come una chiamata, perché un predicato `with` esegue codice. Gli stati `C.Nome`
-di una classe del modulo si controllano (sezione 5.4).
+Le classi, gli enum e gli alias di un modulo letto (`q.punto`, `q.colore`, `q.intero`) sono tipi
+come quelli del modulo, anche nei parametri (`proc p(q.punto x)`): `q.quadro` deriva da `q.punto` se
+lo dice `q`; fra una classe di `q` e una del modulo non si sa (se ne parla nella sezione 5.4).
+
+I tipi `with` (anche come alternativa di un'unione), gli enum di una classe e i tipi dei moduli non
+letti non si controllano: una scrittura lì dà un valore sconosciuto e conta come una chiamata,
+perché un predicato `with` esegue codice. Gli stati `C.Nome` di una classe del modulo si controllano
+(sezione 5.4).
 
 ### 3.2 `class C`
 
@@ -285,8 +298,10 @@ verify: 2 proved, 2 refuted, 3 not proved
 
 L'interprete si ferma a `cattura` (`es:11: class es.cattura: name 'kkk' is blocked by class es.beta
 (module name used in its methods)`); `verify` va avanti e trova anche `cerchio`, come per gli altri
-errori certi. Una classe con una base o un'interfaccia che non è una classe del modulo (di un altro
-modulo, presa con `from`, un'istanziazione generica) è `not proved`, a meno che un errore non dipenda
+errori certi. Una base scritta `q.A`, con `q` un modulo letto (sezione 5.4), si controlla come una del
+modulo, con la tabella di `q` e i messaggi dell'interprete (`attribute 'n' already defined in base class
+q.punto`). Una classe con una base o un'interfaccia che `verify` non conosce (di un modulo non letto,
+un'interfaccia di un altro modulo, una classe presa con `from`, un'istanziazione generica) è `not proved`, a meno che un errore non dipenda
 solo dalle parti note; allora il messaggio è quello del primo errore che `verify` vede. Le classi
 generiche non hanno l'obbligo; i vincoli diversi di un metodo generico ridefinito e i tipi non
 modellati di `get_x`/`set_x` (unioni, alias...) danno `not proved`.
@@ -355,7 +370,7 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 |---|---|
 | `proved` | l'obbligo vale **sempre** |
 | `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
-| `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil** (sezione 5.5) |
+| `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
 | `proved assuming laws and attributes` | servono tutte e due le ipotesi |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo `class`: la dichiarazione è sbagliata, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
@@ -371,11 +386,13 @@ Le garanzie:
 - **`proved assuming laws`** vale quanto le leggi usate: `verify` non le dimostra, le prende per vere.
   `./interpreter -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
   restano nascoste come loro.
-- **`proved assuming attributes`** vale per ogni programma salvo un caso raro: un oggetto ancora in
-  costruzione, il cui attributo `T!` è letto prima che il suo valore iniziale sia scritto. Succede solo
-  se l'inizializzatore di un attributo (o di una classe base precedente, anche di un altro modulo, con
-  l'ereditarietà multipla) chiama un metodo che legge l'attributo. Si elenca e si nasconde come le
-  `proved`.
+- **`proved assuming attributes`** vale per ogni programma salvo due casi rari: un oggetto ancora in
+  costruzione, il cui attributo `T!` è letto prima che il suo valore iniziale sia scritto (succede solo
+  se l'inizializzatore di un attributo, o di una classe base precedente, anche di un altro modulo, con
+  l'ereditarietà multipla, chiama un metodo che legge l'attributo); un oggetto il cui invariante è
+  falso, cioè un metodo chiamato da un altro metodo della stessa istanza a metà di una modifica, o un
+  attributo cambiato senza passare dall'oggetto (il contenuto di un array condiviso). Si elenca e si
+  nasconde come le `proved`.
 
 Il riepilogo conta le dimostrazioni con un'ipotesi fra le `proved` e le dice fra parentesi:
 `verify: 8 proved (1 assuming laws, 2 assuming attributes), ...` (una con entrambe conta in tutte e due).
@@ -784,7 +801,39 @@ dimostrato. Restano opache le chiamate a un built-in con
 argomenti per nome o spread, un metodo su un valore di genere sconosciuto (`any`), un built-in preso
 con `from` o messo in una variabile.
 
-Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni di altri moduli, argomenti per
+**I moduli importati.** Una func/proc di un modulo letto (`q.f(x)`, o `f(x)` dopo `from q import f`)
+si risolve come una del modulo: i suoi `pre` sono obblighi `pre of q.f` sulla riga della chiamata, i
+suoi `post` ipotesi dopo, e la testa e la coda si eseguono con le tabelle di `q` (i suoi tipi, le sue
+costanti, le sue classi). Così anche `q.C()` (un'istanza esatta di `q.C`; senza codice se `C` non ha
+`Init` né inizializzatori che eseguono codice, altrimenti gli effetti di una chiamata) e i metodi su
+un'istanza esatta di `q.C` (`pre of q.C.m`). I valori che passano fra i moduli portano la classe
+qualificata; quello che vale solo nel modulo di partenza (istanziazioni generiche, elementi di un
+letterale) si perde.
+
+```
+-- q.cpl
+func int! dividi(int! a, int! b)
+  pre b > 0
+  result := a div b
+end
+
+-- p.cpl
+import q
+proc divisione(int! n)
+  ? q.dividi(10, n)            -- p:3: pre of q.dividi refuted, counterexample: n = 0
+end
+```
+
+Leggere `q.x` non esegue codice: una variabile di `q` è un valore qualunque del suo tipo dichiarato in
+`q` (le func di `q` la possono cambiare), una costante con un valore letterale è quel valore. Scrivere
+`q.x := v` controlla `type of x` con il tipo di `q` (un tipo `with` esegue il predicato: allora gli
+effetti di una chiamata). L'obbligo `name x of q` si decide senza risolutore, come `class C`: `q.z` con
+`z` `local` in `q`, `q.k := 2` con `k` costante, `from q import zz` con `zz` che `q` non dichiara sono
+`refuted`. Un modulo che non c'è o ha errori di compilazione è `import q refuted`; dopo, il programma
+si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./verify
+q`.
+
+Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni dei moduli non letti, argomenti per
 nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
 `is` con un tipo complesso e `=`/`<>` con a sinistra un valore che può essere un'istanza, che possono
 eseguire codice (accessori, `Slice`, `Eq`, predicati `with`). Il
@@ -842,6 +891,60 @@ codice del modulo, nemmeno dopo una chiamata.
   proved`. In `Init` e negli inizializzatori `this` non è un ingresso qualunque. Due parametri possono
   essere lo stesso oggetto: nei controesempi gli oggetti si scrivono `<other value>`, e un aliasing si
   riconosce solo dai valori degli attributi.
+- **Invarianti di classe:** gli invarianti di una classe del modulo (propri ed ereditati, nell'ordine
+  in cui li controlla l'interprete) si valutano eseguendo le loro condizioni con `this` legato
+  all'oggetto, come le condizioni degli stati. Sono l'obbligo `invariant of C` alla fine di ogni
+  metodo non `local` (esclusi gli inizializzatori), alla fine di `Init`, sulla riga di `C()` per una
+  classe senza `Init`, e dopo una scrittura `o.x := v` fuori dai metodi di `o`. Su un oggetto che può
+  essere di una classe derivata (un parametro) l'obbligo si può confutare (una derivata ha almeno gli
+  invarianti di `C`) ma non dimostrare (può averne altri). All'ingresso di un metodo, e alla prima
+  lettura di un attributo di un oggetto da fuori, l'invariante è un'ipotesi (`proved assuming
+  attributes`): l'interprete lo garantisce a ogni chiamata da fuori, non a una chiamata da un altro
+  metodo della stessa istanza. Un metodo ereditato si controlla con gli invarianti della classe in cui
+  è scritto. Gli attributi di `this` all'ingresso di una classe con invarianti non sono qualunque, per
+  questo un metodo che li rompe solo per certi valori resta `not proved`:
+
+```
+class Conto
+  var int! saldo := 0
+  invariant saldo >= 0
+
+  proc versa(int! n)
+    pre n > 0
+    saldo := saldo + n
+  end
+
+  proc preleva(int! n)
+    saldo := saldo - n
+  end
+end
+
+proc chiudi(Conto! c)
+  c.saldo := -1
+end
+
+proc nuovo()
+  var Conto c := Conto()
+  c.saldo := -1
+end
+```
+
+```
+$ ./verify cc
+cc:7: overflow not proved
+  possible counterexample: n = 9223372036854775807, this.saldo = 1
+cc:11: overflow not proved
+  possible counterexample: n = -1, this.saldo = 9223372036854775807
+cc:12: invariant of Conto not proved
+  possible counterexample: n = 1, this.saldo = 0
+cc:16: invariant of Conto refuted
+  counterexample: c = <other value>, c.saldo = 0
+cc:21: invariant of Conto refuted
+verify: 10 proved (2 assuming attributes), 2 refuted, 3 not proved
+```
+
+  Con `--all` compare anche `cc:8: invariant of Conto proved assuming attributes`: `versa` conserva
+  l'invariante se all'ingresso valeva.
 
 ```
 import math
@@ -1029,8 +1132,10 @@ diversi con gli stessi esiti.
 L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispetto all'interprete
 (con `-c`) è nel file di nota `verify.cpl`. In breve:
 
-- **Invarianti di classe:** `CLASS_INVARIANT` non dà obblighi (le funzioni nascoste delle condizioni
-  sono unità come le altre); gli invarianti di un `repeat` e quelli con un quantificatore non diventano
+- **Invarianti:** gli invarianti di classe delle classi generiche e di altri moduli (dopo `q.C()`,
+  la scrittura di un attributo, una chiamata); un metodo
+  ereditato non si controlla con gli invarianti della derivata; le scritture attraverso `@x` o in
+  contenitori condivisi; gli invarianti di un `repeat` e quelli con un quantificatore non diventano
   ipotesi in testa al ciclo.
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
@@ -1038,20 +1143,23 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   dopo `Remove`/`Clear`, una copia `Clone()`, i contenitori resi costanti da `const`.
 - **Valori** di stringhe, float, date e contenitori (di un float si sa solo che è un float); gli
   attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
-  le scritture di attributi attraverso `@x`; gli invarianti di classe come ipotesi; i predicati `with`; gli enum di classe e di
-  altri moduli; quale alternativa di un'unione marca un contenitore; il valore di una costante del
+  le scritture di attributi attraverso `@x`; i predicati `with`; gli enum di classe;
+  quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
   e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
-- **Chiamate** fra moduli, ai metodi su un ricevente che può essere di una classe derivata (un
+- **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
+  delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
+  un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
+- **Chiamate** ai metodi su un ricevente che può essere di una classe derivata (un
   parametro, `this`), ai costruttori con `Init`, per nome o con spread, al template di una generica,
   alle generiche con vincoli o con parametri valore: restano opache.
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.
-- **Nomi con il punto** su un modulo importato (`q.x`), i membri
-  delle classi generiche e di altri moduli, le istanze rese costanti da `const`.
+- **Nomi con il punto:** i membri delle classi generiche e di altri moduli, le istanze rese costanti
+  da `const`.
 - **Stati delle classi** generiche e di altri moduli; `refuted` di `state of C.m` su un ricevente che
   può essere di una derivata; le condizioni che chiamano metodi opachi.
 - **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma
