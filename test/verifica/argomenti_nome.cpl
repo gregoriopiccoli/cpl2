@@ -1,0 +1,95 @@
+-- verify e le chiamate con argomenti per nome, referenze @v e variadici (change argomenti-nome-verify):
+-- gli argomenti si abbinano ai parametri come nell'interprete; un errore di abbinamento e' l'obbligo
+-- certo arguments of f (con il messaggio dell'interprete), il resto e' una chiamata risolta. I casi
+-- confutati girano in controesempi.cpl; un caso per errore e' in argomenti/
+
+proc p(int! a, int! b := 2)
+  pre b > a
+end
+
+-- per nome: il pre si controlla con i valori abbinati
+proc perNome()
+  p(5, b:=1)                        -- pre of p refuted
+end
+proc perNomeInOrdine()
+  p(b:=3, a:=1)                     -- pre of p proved
+end
+
+-- un default letterale
+proc conDefault()
+  p(1)                              -- pre of p proved: b vale 2
+end
+
+-- un parametro T! non passato e senza default e' nil (con -c un errore)
+proc senzaArgomenti()
+  p(b:=3)                           -- type of a refuted
+end
+
+-- gli errori di abbinamento
+proc nomeSconosciuto()
+  p(1, c:=3)                        -- arguments of p refuted
+end
+proc troppi()
+  p(1, 2, 3)                        -- arguments of p refuted
+end
+
+-- le referenze
+proc scambia(int@ a, int@ b)
+  post a = old.b and b = old.a
+  var int t := a
+  a := b
+  b := t
+end
+proc usaScambia()
+  var int x := 1, y := 2
+  scambia(@x, @y)
+  assert x = 2 and y = 1            -- proved: i post nominano le variabili del chiamante
+end
+
+proc leggi(int@ v)
+  pre v <> nil and v > 0
+  ? v
+end
+proc soloLettura()
+  var int x := 5
+  leggi(@x)
+  assert x = 5                      -- proved: leggi non scrive v
+end
+proc refNegativo()
+  var int x := -1
+  leggi(@x)                         -- pre of leggi refuted
+end
+
+proc incrementa(int@ v)
+  pre v <> nil and v < 100
+  v := v + 1
+end
+proc tipoDiverso()
+  var float ff := 1.0
+  incrementa(@ff)                   -- arguments of incrementa refuted: int@ e float
+end
+
+-- i variadici
+func int! conta(int a ...) pure
+  post result = a.Len
+  result := a.Len
+end
+proc usaConta()
+  assert conta(1, 2, 3) = 3         -- proved: a ha 3 elementi
+end
+proc elementoSbagliato()
+  var int n := conta(1, "x")        -- type of element refuted
+end
+
+func int! chiavi(int d*) pure
+  post result = d.Len
+  result := d.Len
+end
+proc usaChiavi()
+  assert chiavi(x:=1, y:=2) = 2     -- proved
+end
+
+-- un built-in per nome
+proc builtinPerNome(str! s)
+  var int k := At("a", s, occurrence:=0)    -- pre of At refuted
+end

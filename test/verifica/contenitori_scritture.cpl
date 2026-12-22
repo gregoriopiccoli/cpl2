@@ -1,0 +1,78 @@
+-- verify e le scritture nei contenitori (change contenitori-verify): type of element (il tipo
+-- dell'elemento scritto in un array o un dict marcato, con -c) e modifiable (una scrittura in un
+-- valore congelato dal const profondo, sempre). I casi confutati girano in controesempi.cpl
+
+-- un letterale in uno slot array[int] e' marcato esattamente array[int]
+proc sbagliato()
+  var array[int] a := [1]
+  a[0] := "x"                       -- type of element refuted
+end
+
+proc aggiungi()
+  var array[int] a := [1]
+  a.Append(2)                       -- type of element vero (non elencato)
+  a.Append("y")                     -- type of element refuted
+end
+
+proc inserisci()
+  var array[float] a := [1.5]
+  a.Insert(0, 2)                    -- vero: l'int diventa float
+  a.Insert(0, "z")                  -- type of element refuted
+end
+
+-- un letterale aperto: nessun controllo, come l'interprete
+proc aperto()
+  var any a := [1]
+  a[0] := "x"
+end
+
+-- un parametro: il marchio e' array[int] o un suo sottotipo, e il valore puo' essere congelato
+proc parametro(array[int]! a)
+  a.Append(5)                       -- modifiable e type of element proved assuming containers
+  a.Append("z")                     -- type of element refuted: non entra nemmeno in array[int]
+end
+
+-- il const profondo
+proc costante()
+  const array[int] k := [1, 2]
+  k.Append(3)                       -- modifiable refuted
+end
+
+proc annidato()
+  const array[array[int]] m := [[1]]
+  m[0][0] := 2                      -- modifiable refuted: un elemento di una costante
+end
+
+proc alias()
+  var array[int] a := [1]
+  const array[int] k := a
+  a.Append(2)                       -- modifiable refuted: a e k sono lo stesso array
+end
+
+-- i costruttori tipizzati e i dict
+proc costruttore()
+  var any a := array[int](1, 2)
+  a[0] := "w"                       -- type of element refuted
+end
+
+proc dizionario()
+  var any d := dict[str]("a": "b")
+  d["c"] := 1                       -- type of element refuted
+end
+
+-- un'istanza costante
+class C
+  var int x := 0
+end
+proc istanza()
+  var C n := C()
+  n.x := 2                          -- modifiable vero: costruita qui
+  const C k := C()
+  k.x := 1                          -- modifiable refuted
+end
+
+-- Keys() e' array[str], e Clone() ne conserva il marchio
+proc chiavi(dict[int]! d)
+  var any ks := d.Keys().Clone()
+  ks.Append(1)                      -- type of element refuted
+end

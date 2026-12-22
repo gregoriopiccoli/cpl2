@@ -1,0 +1,37 @@
+argomenti_nome:12: pre of p refuted
+argomenti_nome:15: pre of p proved
+argomenti_nome:20: pre of p proved
+argomenti_nome:25: type of a refuted
+argomenti_nome:25: pre of p not proved
+argomenti_nome:30: arguments of p refuted
+  error: parameter 'c' not found calling p
+argomenti_nome:33: arguments of p refuted
+  error: too many parameters calling p
+argomenti_nome:38: operand proved
+argomenti_nome:38: operand proved
+argomenti_nome:38: post proved
+argomenti_nome:39: type of t proved
+argomenti_nome:40: type of a proved
+argomenti_nome:41: type of b proved
+argomenti_nome:46: operand proved
+argomenti_nome:46: operand proved
+argomenti_nome:46: assert proved
+argomenti_nome:50: operand proved
+argomenti_nome:55: pre of leggi proved
+argomenti_nome:56: assert proved
+argomenti_nome:59: overflow proved
+argomenti_nome:60: pre of leggi refuted
+argomenti_nome:64: operand proved
+argomenti_nome:65: operand proved
+argomenti_nome:65: overflow proved
+argomenti_nome:65: type of v proved
+argomenti_nome:69: arguments of incrementa refuted
+  error: parameter 'v' is int@, @ff is float calling incrementa
+argomenti_nome:74: post proved
+argomenti_nome:78: assert proved
+argomenti_nome:81: type of element refuted
+argomenti_nome:85: post proved
+argomenti_nome:89: assert proved
+argomenti_nome:94: pre of At refuted
+  counterexample: s = <other value>
+verify: 23 proved, 8 refuted, 1 not proved

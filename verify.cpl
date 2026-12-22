@@ -81,9 +81,13 @@
        parametri valore gia' fatti, parametri di tipo T in un corpo generico (gli stati C.Aperto
        del modulo: FATTO, change stati-verify);
    2.6 tipi firma ((int, str), (int: int x)): sottotipo fra firme (contravarianza, nomi, default);
-   2.7 contenitori marcati in scrittura: a[i] := v su un array[int] (array[int]: value x is not
-       compatible with type int), Append/Insert, d[k] := v; oggi STORESLICE e' opaco:
-           proc p10(array[int]! a)  a[0] := "x"   -- silenzioso
+   2.7 [FATTO, change contenitori-verify: obbligo type of element; refuted su un marchio esatto
+       (letterale in uno slot tipizzato, costruttore tipizzato, Keys/Values, Clone) o su un valore
+       che non entra nemmeno nel tipo dello slot, altrimenti proved assuming containers]
+       contenitori marcati in scrittura: a[i] := v su un array[int] (array[int]: value x is not
+       compatible with type int), Append/Insert, d[k] := v:
+           proc p10(array[int]! a)  a[0] := "x"   -- type of element refuted
+       RESTA: il marchio scelto in un'unione, COMPR_APPEND, MULTISTORESLICE
    2.8 la promozione int -> float dentro unioni (var float|str x := 1) e i contenitori marcati per
        adattamento (quale alternativa sceglie la marcatura);
    2.9 result non assegnato e' fatto (type of result a fine func), ma non per un risultato di tipo
@@ -113,8 +117,11 @@
    3.6 float: [FATTO, change attributi-verify: + - * / e i confronti fra float (e int) danno un
        float senza operand ne' overflow; mod/div con un float sono operand refuted; anche i confronti
        fra date/datetime e fra clocktime]; RESTA: il valore dei float (si sa solo il genere);
-   3.7 const profondo: a.Append(1) su un array congelato ("Append: the value is constant and cannot
-       be modified"), o.x := su un'istanza costante;
+   3.7 [FATTO, change contenitori-verify: obbligo modifiable, refuted su un valore passato da un
+       const (anche un elemento, anche con un altro nome), proved assuming containers su un valore
+       ricevuto da fuori] const profondo: a.Append(1) su un array congelato ("Append: the value is
+       constant and cannot be modified"), o.x := su un'istanza costante; RESTA: un contenitore
+       dentro un'istanza congelata (o.a[0] :=);
    3.8 enum: < <= > >= fra valori di enum ("enum: only = and <> are allowed");
    3.9 = fra due contenitori ([1] = [1]: "eq not implemented") e fra due func: oggi operand not
        proved (mai refuted, anche quando l'errore e' certo); fra int e str e' gia' operand.
@@ -156,11 +163,14 @@
        del ricevente (Val::di) e la risoluzione dinamica (override nelle derivate);
    5.3 [FATTO, change moduli-verify: q.f(x), f presa con from, q.C(), i metodi di un'istanza esatta
        di q.C; RESTA: le generiche di altri moduli] le chiamate a funzioni di altri moduli (q.f(x));
-   5.4 argomenti per nome (p(1, b:=2)), spread (p(a!)), referenze (@v) e variadici: parametro non
-       trovato, ripetuto, troppi parametri ("too many parameters calling p"), "is by reference:
-       pass @name", tipi uguali per le referenze;
-   5.5 il numero di argomenti: p(1, 2, 3) su una proc con due parametri e' risolta? (oggi una
-       chiamata con troppi argomenti non e' risolta e non da' obbligo);
+   5.4 [FATTO, change argomenti-nome-verify: l'abbinamento dell'interprete, l'obbligo certo
+       arguments of f con error:, le chiamate risolte con nomi, referenze, variadici e default
+       letterali; RESTA: lo spread, le referenze verso un altro modulo, il tipo di una referenza con
+       classi di altri moduli o unioni (not proved)] argomenti per nome (p(1, b:=2)), spread (p(a!)),
+       referenze (@v) e variadici: parametro non trovato, ripetuto, troppi parametri ("too many
+       parameters calling p"), "is by reference: pass @name", tipi uguali per le referenze;
+   5.5 [FATTO, change argomenti-nome-verify: arguments of p refuted] il numero di argomenti:
+       p(1, 2, 3) su una proc con due parametri;
    5.6 costruttori: C(1) su una classe senza Init ("without Init the constructor takes no
        parameters"), gli argomenti di Init, gli inizializzatori degli attributi;
    5.7 generiche: il template chiamato (inferenza: "cannot infer T"), le generiche con vincoli, i

@@ -1,0 +1,4 @@
+-- un nome sconosciuto finisce nel variadico per nome, uno ripetuto no
+proc pd(int a, int d*)
+end
+pd(1, x:=2, x:=3)

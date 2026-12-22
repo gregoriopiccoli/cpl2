@@ -1,0 +1,2 @@
+-- un built-in con un nome che non c'e
+var int k := At("a", "casa", n:=2)

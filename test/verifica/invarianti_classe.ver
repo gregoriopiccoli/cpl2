@@ -40,6 +40,7 @@ invarianti_classe:68: invariant of C proved
 invarianti_classe:72: operand proved
 invarianti_classe:72: assert proved assuming attributes
 invarianti_classe:77: overflow proved
+invarianti_classe:77: modifiable proved assuming containers
 invarianti_classe:77: invariant of C refuted
   counterexample: c = <other value>, c.x = 1
-verify: 32 proved (11 assuming attributes), 5 refuted, 2 not proved
+verify: 33 proved (11 assuming attributes, 1 assuming containers), 5 refuted, 2 not proved

@@ -1,0 +1,4 @@
+-- un nome che non c'e
+proc p(int a, int b := 2)
+end
+p(1, c:=3)

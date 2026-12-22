@@ -18,8 +18,11 @@ chiamate_metodi:70: pre of A.m not proved
 chiamate_metodi:75: pre of A.solo refuted
 chiamate_metodi:80: pre of A.solo proved
 chiamate_metodi:88: assert proved
-chiamate_metodi:110: member nascosto of A refuted
-chiamate_metodi:118: class F proved
-chiamate_metodi:123: assert proved
-chiamate_metodi:125: class G proved
-verify: 15 proved, 7 refuted, 1 not proved
+chiamate_metodi:100: arguments of A.m refuted
+  error: too many parameters calling m
+chiamate_metodi:105: pre of A.m refuted
+chiamate_metodi:111: member nascosto of A refuted
+chiamate_metodi:119: class F proved
+chiamate_metodi:124: assert proved
+chiamate_metodi:126: class G proved
+verify: 15 proved, 9 refuted, 1 not proved

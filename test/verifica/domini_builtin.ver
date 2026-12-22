@@ -21,8 +21,11 @@ domini_builtin:49: overflow refuted
 domini_builtin:53: overflow proved
 domini_builtin:54: overflow proved
 domini_builtin:59: overflow proved
+domini_builtin:59: modifiable proved assuming containers
 domini_builtin:59: pre of array.Insert refuted
   counterexample: a = <other value>
+domini_builtin:59: type of element proved assuming containers
+domini_builtin:64: modifiable proved assuming containers
 domini_builtin:64: pre of array.Remove refuted
   counterexample: a = <other value>, i = 0
 domini_builtin:68: pre of date.AddDays refuted
@@ -37,6 +40,7 @@ domini_builtin:81: pre of At refuted
 domini_builtin:85: pre of date.Format refuted
   counterexample: d = <other value>
 domini_builtin:89: pre of array.Remove refuted
+domini_builtin:93: modifiable proved assuming containers
 domini_builtin:93: pre of dict.Remove not proved
   possible counterexample: d = <other value>
-verify: 6 proved, 14 refuted, 4 not proved
+verify: 10 proved (4 assuming containers), 14 refuted, 4 not proved

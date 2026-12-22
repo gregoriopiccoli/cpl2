@@ -1,0 +1,5 @@
+-- una referenza mancante
+proc r(int@ v)
+end
+var int x := 1
+r(x)

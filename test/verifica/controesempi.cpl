@@ -40,6 +40,8 @@ import stati_classi
 import stati_verify
 import invarianti_classe
 import moduli
+import contenitori_scritture
+import argomenti_nome
 
 proc prova(any f, any a ...)
   try
@@ -201,6 +203,8 @@ prova(chiamate_metodi.diamante)
 prova(chiamate_metodi.argomentoNil)
 prova(chiamate_metodi.thisSbagliato)
 prova(chiamate_metodi.locale)
+prova(chiamate_metodi.troppi)
+prova(chiamate_metodi.perNome)
 -- aritmetica e confronti sui generi di base (change attributi-verify); <other value> scelto a mano
 prova(aritmetica_generi.forseNil, nil)
 prova(aritmetica_generi.modFloat, 1.5)
@@ -257,3 +261,24 @@ prova(moduli.tipo)
 prova(moduli.classe, 0)
 prova(moduli.metodo, 0)
 prova(moduli.tipi, nil, nil)
+-- scritture nei contenitori: tipo dell'elemento e congelamento (change contenitori-verify)
+prova(contenitori_scritture.sbagliato)
+prova(contenitori_scritture.aggiungi)
+prova(contenitori_scritture.inserisci)
+prova(contenitori_scritture.parametro, array[int]())
+prova(contenitori_scritture.costante)
+prova(contenitori_scritture.annidato)
+prova(contenitori_scritture.alias)
+prova(contenitori_scritture.costruttore)
+prova(contenitori_scritture.dizionario)
+prova(contenitori_scritture.istanza)
+prova(contenitori_scritture.chiavi, dict[int]())
+-- argomenti per nome, referenze, variadici (change argomenti-nome-verify)
+prova(argomenti_nome.perNome)
+prova(argomenti_nome.senzaArgomenti)
+prova(argomenti_nome.nomeSconosciuto)
+prova(argomenti_nome.troppi)
+prova(argomenti_nome.refNegativo)
+prova(argomenti_nome.tipoDiverso)
+prova(argomenti_nome.elementoSbagliato)
+prova(argomenti_nome.builtinPerNome, "casa")

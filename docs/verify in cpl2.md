@@ -118,12 +118,14 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (in un metodo, né la classe: sezione 3.3); anche `@x` | `x name not found`, `@x: not a variable` |
 | `member x of C` | `o.x`, `o.x := v`, `C.x` con `C` una classe del modulo: `x` è un membro, non `local`, non costante se scritto (sezione 3.3) | `name 'x' not found in istance of class m.C`, `x is local to class m.C`, `class m.C: x is read-only`, `x: a constant cannot be assigned` |
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
-| `arguments of f` | una chiamata a un built-in con troppi argomenti | `too many parameters calling At` |
+| `arguments of f` | l'abbinamento degli argomenti ai parametri di una chiamata risolta o di un built-in: un nome che non c'è, un parametro passato due volte, troppi argomenti, una referenza `@v` mancante, di troppo o di tipo diverso, un variadico passato per nome (sezione 5.4); deciso senza risolutore, un `refuted` stampa `error:` | `too many parameters calling At`, `parameter 'c' not found calling p`, `parameter 'v' is int@, @ff is float calling r` (sempre, anche senza `-c`) |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `for i` | l'inizio di ogni `for` (e di un `all`/`exists` su un intervallo): inizio, fine e passo interi, passo positivo con `to` e negativo con `downto`; la fine di ogni giro: `i` è ancora un intero (sezione 5.3) | `i: the for step with to must be positive`, `i: for start, end and step must be int`, `i: the for variable must be int` |
 | `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
 | `index` | `a[i]`, `a[i] := v` su un array o una tupla: `i` intero, `0 <= i < a.Len`; un indice su una stringa, un intero, una data (sezione 5.5) | `array: index 5 out of range`, `slicing an array with a non integer index`, `slice not implemented` |
 | `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
+| `type of element` | `a[i] := v`, `d[k] := v`, `a.Append(v)`, `a.Insert(i, v)` e gli argomenti di un costruttore tipizzato (`array[int](1, 2)`) su un array o un dict marcato: `v` entra nel tipo degli elementi (sezione 5.5) | `array[int]: value x is not compatible with type int` (con `-c`) |
+| `modifiable` | una scrittura in un array o un dict (`a[i] :=`, `d[k] :=`, `Append`, `Insert`, `Remove`, `Clear`) o in un attributo con il punto (`o.x := v`): il valore non è congelato da un `const` (sezione 5.5) | `Append: the value is constant and cannot be modified`, `x: the instance is constant and cannot be modified` |
 | `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
@@ -372,6 +374,7 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 | `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
 | `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
 | `proved assuming laws and attributes` | servono tutte e due le ipotesi |
+| `proved assuming containers` | l'obbligo vale **se un contenitore letto da uno slot tipizzato ha esattamente il marchio del tipo dello slot e un valore ricevuto da fuori non è congelato** (sezione 5.5); con le altre ipotesi `proved assuming laws and containers`, `... attributes and containers`, `... laws, attributes and containers` |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo `class`: la dichiarazione è sbagliata, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
@@ -394,8 +397,15 @@ Le garanzie:
   attributo cambiato senza passare dall'oggetto (il contenuto di un array condiviso). Si elenca e si
   nasconde come le `proved`.
 
+- **`proved assuming containers`** è falso solo se un contenitore marcato con un sottotipo del tipo
+  dello slot (un `array[int!]` passato a un `array[int]`: allora `a[0] := nil` fallisce) riceve un
+  valore che entra nel tipo dello slot ma non nel suo marchio, o se un valore ricevuto da fuori (un
+  parametro, un attributo, il risultato di una chiamata) è congelato da un `const` del chiamante. Si
+  elenca e si nasconde come le `proved`.
+
 Il riepilogo conta le dimostrazioni con un'ipotesi fra le `proved` e le dice fra parentesi:
-`verify: 8 proved (1 assuming laws, 2 assuming attributes), ...` (una con entrambe conta in tutte e due).
+`verify: 8 proved (1 assuming laws, 2 assuming attributes, 1 assuming containers), ...` (una con più
+ipotesi conta in ognuna).
 - **`not proved`** non dice niente: il "possibile controesempio" va controllato a mano.
 
 Nei controesempi un valore che non è `nil`, un intero o un bool (una stringa, un oggetto...) si scrive
@@ -619,16 +629,60 @@ come un `assert`. I quantificatori restano cicli: il loro risultato è un bool s
 
 ### 5.4 Le chiamate
 
-Una chiamata è **risolta** quando chiama per nome, con argomenti posizionali, una `func`/`proc` del
-modulo senza parametri `@` o variadici, oppure un'istanziazione esplicita (`f[int](x)`) di una func
-generica del modulo senza vincoli. Allora:
+Una chiamata è **risolta** quando chiama per nome una `func`/`proc` del modulo, oppure
+un'istanziazione esplicita (`f[int](x)`) di una func generica del modulo senza vincoli, con argomenti
+posizionali, per nome (`p(1, b:=2)`), referenze (`@v`) e variadici, ma non con lo spread (`p(a!)`).
+Prima gli argomenti si **abbinano** ai parametri come fa l'interprete: quelli senza nome dal primo
+parametro, quelli con il nome al loro parametro, gli avanzi a `...` e `*`; un parametro non passato
+vale il suo default se è un letterale, un valore qualunque del tipo se il default è calcolato, `nil`
+se non ha default (un `T!` non passato è quindi `type of x refuted`, come con `-c`). Un errore di
+abbinamento è l'obbligo **`arguments of f`**, deciso senza risolutore e `refuted` con il messaggio
+dell'interprete (`error: parameter 'c' not found calling p`); dopo, la chiamata è opaca. Il tipo di una
+variabile passata con `@x` deve essere **uguale** a quello del parametro: diverso è `refuted`, se non
+si sa è `not proved`. Poi:
 
 1. gli argomenti sono controllati con i tipi dei parametri (`type of x`);
 2. i `pre` del chiamato diventano l'obbligo **`pre of f`** sulla riga della chiamata;
 3. il risultato è un valore qualunque del tipo del risultato: **non `nil`** se il tipo lo esclude
    (`int!`: con `-c` la func non può finire con `result` nil), altrimenti **o `nil`** (una func
    `int` può non assegnare `result`); le variabili del modulo e i parametri `@` diventano sconosciuti;
-4. i `post` del chiamato valgono come **ipotesi**.
+   una variabile passata con `@x` diventa un valore qualunque del suo tipo se il corpo scrive il
+   parametro (o lo ripassa con `@`), altrimenti resta com'è;
+4. i `post` del chiamato valgono come **ipotesi**: un parametro `@` nomina il valore **nuovo** della
+   variabile del chiamante, `old.a` quello di prima;
+5. un variadico `T a ...` è un array nuovo marcato `array[T]` con la lunghezza nota (`a.Len` è il
+   numero degli avanzi), `T d*` un dict con quelle chiavi; ogni avanzo deve entrare in `T` (`type of
+   element`).
+
+```
+proc p(int! a, int! b := 2)
+  pre b > a
+end
+proc scambia(int@ a, int@ b)
+  post a = old.b and b = old.a
+  var int t := a
+  a := b
+  b := t
+end
+proc usa()
+  p(5, b:=1)
+  p(1)
+  p(1, c:=3)
+  var int x := 1, y := 2
+  scambia(@x, @y)
+  assert x = 2 and y = 1
+end
+```
+
+```
+$ ./verify es3
+es3:11: pre of p refuted
+es3:13: arguments of p refuted
+  error: parameter 'c' not found calling p
+verify: 10 proved, 2 refuted, 0 not proved
+```
+
+`p(1)` dimostra il `pre` con il default `b = 2`; l'`assert` dopo `scambia` è dimostrato dal `post`.
 
 ```
 func int! quadrato(int! x)
@@ -733,7 +787,10 @@ con argomenti posizionali dà:
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
    **sempre** ai built-in, anche senza `-c`: un argomento appartiene al tipo del parametro (un `int`
    va bene per un `float`), un parametro `T!` non passato e senza default è `nil`, quindi sbagliato;
-2. l'obbligo **`arguments of f`**, confutato, se gli argomenti sono più dei parametri;
+2. l'obbligo **`arguments of f`**, confutato con il messaggio dell'interprete, se gli argomenti sono
+   più dei parametri o, per nome, se un nome non c'è o è ripetuto (`At("a", s, occurrence:=0)` si
+   abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
+   un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
    `file.Open` (che dà `nil` quando il file non si apre); `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
@@ -791,14 +848,14 @@ es2:8: pre of math.Sqrt refuted
   counterexample: n = -1
 es2:9: pre of str.Left proved
 es2:12: arguments of At refuted
-es2:12: pre of At proved
-verify: 2 proved, 4 refuted, 0 not proved
+  error: too many parameters calling At
+verify: 1 proved, 4 refuted, 0 not proved
 ```
 
 In `radice` l'`int` passato a `Sqrt` è promosso e i risultati non sono `nil`, ma `n` può essere
 negativo: `Sqrt(-1)` è un errore. Dopo, la verifica assume che non lo sia, e `"casa".Left(n)` è
 dimostrato. Restano opache le chiamate a un built-in con
-argomenti per nome o spread, un metodo su un valore di genere sconosciuto (`any`), un built-in preso
+lo spread, un metodo su un valore di genere sconosciuto (`any`), un built-in preso
 con `from` o messo in una variabile.
 
 **I moduli importati.** Una func/proc di un modulo letto (`q.f(x)`, o `f(x)` dopo `from q import f`)
@@ -833,8 +890,8 @@ effetti di una chiamata). L'obbligo `name x of q` si decide senza risolutore, co
 si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./verify
 q`.
 
-Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni dei moduli non letti, argomenti per
-nome o spread, il template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
+Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni dei moduli non letti, lo spread, il
+template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
 `is` con un tipo complesso e `=`/`<>` con a sinistra un valore che può essere un'istanza, che possono
 eseguire codice (accessori, `Slice`, `Eq`, predicati `with`). Il
 risultato è un valore qualunque, le variabili del modulo diventano sconosciute, e il ricevente (`o` in
@@ -874,6 +931,45 @@ codice del modulo, nemmeno dopo una chiamata.
   attributo. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` con un valore iniziale non è
   nil: su un'istanza costruita qui (`var punto p := punto()`) è un fatto, altrimenti un'ipotesi
   (`proved assuming attributes`, sezione 4). Un attributo `T!` senza valore iniziale può essere nil.
+- **Marchi e congelamento dei contenitori:** un letterale scritto in uno slot `array[T]`/`dict[T]`
+  (un `var`, un parametro alla chiamata, un attributo) è marcato **esattamente** con quel tipo, come
+  fa l'interprete; anche un costruttore tipizzato (`array[int](1, 2)`), `d.Keys()` (`array[str]`),
+  `Values()`/`ToArray()` (`array[any]`) e `Clone()` (lo stesso marchio, mai congelato). Uno scritto
+  con un marchio esatto è confutabile (`type of element refuted`). Un contenitore letto da uno slot
+  tipizzato (un parametro, un attributo, una variabile dopo una chiamata) ha un marchio che è il tipo
+  dello slot o un suo sottotipo: è `refuted` solo se il valore non entra nemmeno nel tipo dello slot,
+  altrimenti `proved assuming containers`. Un `var any a := [1]` resta aperto: nessun obbligo. Un
+  `const` congela il valore e ciò che contiene (anche un altro nome dello stesso oggetto: `const
+  array[int] k := a` poi `a.Append(2)` è `modifiable refuted`); un oggetto costruito qui (un letterale,
+  `C()`, `Clone()`) non è congelato finché non passa da un `const`, una chiamata o un ciclo; un
+  valore ricevuto da fuori non si sa (`proved assuming containers`). Un elemento letto da un
+  contenitore marcato ha il tipo dei suoi elementi.
+
+```cpl2
+proc p(array[int]! a)
+  a.Append(5)              -- modifiable e type of element proved assuming containers
+  a.Append("z")            -- type of element refuted
+end
+proc q()
+  const array[array[int]] m := [[1]]
+  m[0][0] := 2             -- modifiable refuted
+end
+```
+
+```
+$ ./verify --all cs
+cs:2: modifiable proved assuming containers
+cs:2: type of element proved assuming containers
+cs:3: modifiable proved assuming containers
+cs:3: type of element refuted
+  counterexample: a = <other value>
+cs:7: index proved
+cs:7: index not proved
+cs:7: modifiable refuted
+cs:7: type of element proved assuming containers
+verify: 5 proved (4 assuming containers), 2 refuted, 1 not proved
+```
+
 - **Valori degli attributi:** il valore di un attributo dipende dall'oggetto e dallo stato. Dopo una
   scrittura `this.n := 3` (o `n := 3`) in un metodo, `n` vale 3; due letture dello stesso attributo
   senza scritture né chiamate in mezzo sono uguali; scrivere un altro attributo, un altro oggetto o un
@@ -1140,21 +1236,27 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
 - **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict
-  dopo `Remove`/`Clear`, una copia `Clone()`, i contenitori resi costanti da `const`.
+  dopo `Remove`/`Clear`, la lunghezza di una copia `Clone()`; il marchio di un letterale scritto in
+  uno slot di un'unione (`array[int]|str`) o passato a una chiamata non risolta; il congelamento di un
+  contenitore dentro un'istanza congelata; `COMPR_APPEND`, `MULTISTORESLICE` e le scritture attraverso
+  `@x`.
 - **Valori** di stringhe, float, date e contenitori (di un float si sa solo che è un float); gli
   attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
   le scritture di attributi attraverso `@x`; i predicati `with`; gli enum di classe;
   quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
-- **Built-in:** i built-in chiamati per nome, con spread, presi con `from` o da una variabile; la
-  validità UTF-8 delle stringhe, i contenitori resi costanti da `const`, gli errori del modulo `file`
+- **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
+  validità UTF-8 delle stringhe, gli errori del modulo `file`
   e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
 - **Chiamate** ai metodi su un ricevente che può essere di una classe derivata (un
-  parametro, `this`), ai costruttori con `Init`, per nome o con spread, al template di una generica,
-  alle generiche con vincoli o con parametri valore: restano opache.
+  parametro, `this`), ai costruttori con `Init`, con lo spread, al template di una generica,
+  alle generiche con vincoli o con parametri valore: restano opache. Le referenze `@x` verso una
+  func di un altro modulo non si risolvono; il tipo di una referenza con una classe di un altro
+  modulo, un'unione o un tipo `with` non si decide (`arguments of f not proved`); un `@x` a un
+  parametro che il corpo ripassa con `@` rende la variabile sconosciuta.
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.

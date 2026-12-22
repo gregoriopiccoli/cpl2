@@ -40,6 +40,7 @@ struct Ins {
   string op;     // l'operando com'e' scritto nel .pcd
   long long n;   // l'operando come intero (0 se non lo e')
   bool callConFlag=false; // CALL con N o S nell'operando "<n> NS" (change formato-call); V non conta
+  bool spreadFlag=false;  // change argomenti-nome-verify: CALL con S (spread): resta opaca
 };
 
 static vector<Ins> prg;
@@ -165,6 +166,10 @@ struct Ctx {
                     vector<int> madri; vector<string> pcs; };
   map<int,Versione> vers;
   vector<string> ipotesiAttributi;
+  // change contenitori-verify: le ipotesi segnalate sui contenitori (un marchio dichiarato, un valore
+  // non congelato), e il contatore delle epoche di congelamento
+  vector<string> ipotesiContenitori;
+  int epoche=0;
   void dichiara(const string& riga,const string& nome){
     if (dichiarati.insert(nome).second) righe.push_back(riga);
   }
@@ -236,6 +241,7 @@ struct Val {
   Ty ty=T_UNK;
   string func;        // una func/proc del modulo
   string rif;         // LOADREF: la variabile passata per riferimento
+  string nomeArg;     // change argomenti-nome-verify: NAMEDPARM: il nome dell'argomento che segue
   string classe;      // e' la classe del modulo con questo nome (il valore, non un'istanza)
   // di: un tipo T_CLS/T_CLSN, la sua classe; un valore, la classe dell'istanza (esatta, o lei o
   // una derivata) oppure "#str", "#array"... per un valore che non e' certo un'istanza
@@ -290,6 +296,13 @@ struct Val {
   // modF il modulo della func (func) o del metodo (metodo) quando non e' il modulo corrente
   Modulo* simbolo=nullptr;
   Modulo* modF=nullptr;
+  // change contenitori-verify: marchioEsatto, dich e' esattamente il marchio del contenitore (un
+  // letterale marcato alla prima memorizzazione, un costruttore tipizzato, Keys/Values); congelato
+  // 1 il valore e' certamente congelato dal const profondo, 2 e' un oggetto costruito qui con
+  // l'epoca epocaNuovo (non congelato se da allora non c'e' stato nessun const, effetto o ciclo:
+  // Esec::congelo), 0 non si sa
+  bool marchioEsatto=false;
+  int congelato=0, epocaNuovo=-1;
 };
 // la classe di un tipo, senza lo stato (C$k -> C): un'istanza ha come classe la classe
 static string classeBase(const string& c){
@@ -360,14 +373,15 @@ static long nIdentita=0;
 static string nuovaIdentita(){ return "o"+to_string(nIdentita++); }
 
 static bool ugualiVal(const Val& a,const Val& b){
-  return a.tag==b.tag && a.i==b.i && a.b==b.b && a.tipo==b.tipo && a.ty==b.ty && a.func==b.func && a.rif==b.rif &&
+  return a.tag==b.tag && a.i==b.i && a.b==b.b && a.tipo==b.tipo && a.ty==b.ty && a.func==b.func && a.rif==b.rif && a.nomeArg==b.nomeArg &&
          a.classe==b.classe && a.di==b.di && a.esatta==b.esatta && a.generica==b.generica &&
          a.istanziata==b.istanziata && a.targs.size()==b.targs.size() &&
          equal(a.targs.begin(),a.targs.end(),b.targs.begin(),ugualiPTipo) &&
          ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
          a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
-         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo;
+         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo &&
+         a.marchioEsatto==b.marchioEsatto && a.congelato==b.congelato && a.epocaNuovo==b.epocaNuovo;
 }
 
 static string tagE(const Val& v,int k){
@@ -437,6 +451,8 @@ struct Obbligo {
   shared_ptr<Ctx> ctx;
   int fisso=-2;         // esito deciso senza solver (obbligo class): 1 proved, 0 refuted, -1 not proved
   string errore;        // il messaggio dell'interprete per un obbligo class confutato
+  bool ipotesiC=false;  // change contenitori-verify: ok contiene un'ipotesi sui contenitori (libera
+                        // senza le ipotesi: le interrogazioni senza sono certamente sat, si saltano)
 };
 
 static vector<Obbligo> obblighi;
@@ -447,6 +463,9 @@ static vector<Obbligo> obblighi;
 // cls: la classe di un tipo T_CLS/T_CLSN; par: il tipo e' il parametro di tipo par della func
 // generica (T, o T! con parNonNil), -1 altrimenti
 struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool parNonNil=false; bool def=false, rif=false, variadico=false;
+              // change argomenti-nome-verify: il tipo degli elementi di un variadico, l'espressione
+              // del default [defIni, defFine) (il pcode dopo PARM_DEFAULT fino a ENDPARM_DEFAULT)
+              TipoS elem; int defIni=-1, defFine=-1; bool va=false;
               string istTempl; PElementi istArgs; bool istNonNil=false; };   // un'istanziazione (vector[int,10])
 
 struct Unita {
@@ -464,6 +483,8 @@ struct Unita {
   int codaInizio=0;                   // [codaInizio, fine): i post
   bool codaOk=false;
   set<string> scrittiCorpo;           // nomi scritti nel corpo (prima dei post)
+  set<string> rifScritti;             // change argomenti-nome-verify: parametri scritti o passati con @ nel corpo
+  bool corpoSenzaChiamate=true;       // nessuna CALL, STORESLICE, STOREX nel corpo: i contenitori passati restano
 };
 
 static vector<Unita> unita;
@@ -741,7 +762,7 @@ static const char* const testiFirme[]={
   "func int time.Milliseconds()",
 };
 
-struct ParBI { string tipo, nome; bool def=false; };
+struct ParBI { string tipo, nome; bool def=false; string defTesto; };
 struct FirmaBI {
   string testo, cont, nome, ris;   // cont: builtin, il tipo del metodo (str, array...) o il modulo nativo
   bool func=false;
@@ -779,7 +800,7 @@ static void leggiFirme(){
       q.tipo=x.substr(0,sp);
       string n=x.substr(sp+1);
       size_t a=n.find(":=");
-      if (a!=string::npos) { q.def=true; n=n.substr(0,a); }
+      if (a!=string::npos) { q.def=true; q.defTesto=n.substr(a+2); n=n.substr(0,a); }
       q.nome=n;
       f.parms.push_back(q);
     }
@@ -1248,6 +1269,8 @@ struct Stato {
   string pc="true";
   bool approx=false;
   int stato=0;              // la versione dello stato degli oggetti: cambia a ogni effetto (leggi-in-verify)
+  int epoca=0;              // change contenitori-verify: cambia a ogni possibile congelamento
+  set<string> congelatiId;  // change contenitori-verify: le identita' certamente congelate qui
   map<string,Var> vars;
   vector<Val> pila;
 };
@@ -1367,6 +1390,69 @@ struct Esec {
   }
 
   // un obbligo: in M_UNITA si registra; in testa/coda di una chiamata solo i pre (in testa); poi si assume ok
+  // ---- change contenitori-verify: congelamento e marchio
+
+  void eventoCongelo(){ st.epoca=++C().epoche; }
+  void nuovoOggetto(Val& v){ v.congelato=2; v.epocaNuovo=st.epoca; }
+  // 1 certamente congelato, 2 certamente no, 0 non si sa
+  int congelo(const Val& v){
+    if (v.congelato==1 || (!v.id.empty() && st.congelatiId.count(v.id))) return 1;
+    if (v.congelato==2 && v.epocaNuovo==st.epoca && !st.approx) return 2;
+    return 0;
+  }
+  // un'ipotesi segnalata sui contenitori: un booleano vero solo nelle query con le ipotesi
+  string ipotesiContenitore(){
+    string h=C().nuovo("Bool","hc");
+    C().ipotesiContenitori.push_back(h);
+    return h;
+  }
+  // l'obbligo modifiable su una scrittura in r (D4): certo se r e' congelato, nessuno se e' costruito
+  // qui, altrimenti un'ipotesi segnalata
+  bool conIpotesiC=false;     // l'obbligo che si sta registrando ha un'ipotesi sui contenitori
+  void obbligoIpotesi(const string& nome,const string& ok,const string& cattivo,bool approx){
+    conIpotesiC=true;
+    obbligo(nome,ok,cattivo,false,approx);
+    conIpotesiC=false;
+  }
+  void obbligoModificabile(const Val& r){
+    int c=congelo(r);
+    if (c==2) return;
+    if (c==1) {
+      // certo anche su un valore approssimato: ogni valore che puo' essere qui e' congelato
+      bool prima=erroreCerto;
+      obbligo("modifiable","false","true",true,false);
+      erroreCerto|=prima;
+      return;
+    }
+    obbligoIpotesi("modifiable",ipotesiContenitore(),"false",r.approx);
+  }
+  // l'obbligo type of element su una scrittura di v in un array o un dict r di marchio noto (D2):
+  // esatto, confutabile; un limite superiore (il tipo dello slot da cui r e' letto), confutabile solo
+  // se v non entra nemmeno li', altrimenti un'ipotesi segnalata
+  void obbligoElemento(const Val& r,const Val& v){
+    if (!r.dich || (r.dich->cls!="#array" && r.dich->cls!="#dict") || r.dich->args.size()!=1) return;
+    const TipoS& T=r.dich->args[0];
+    if (T.t==T_ANY) return;
+    bool approx=v.approx;      // il marchio non dipende dal valore del contenitore
+    string e=entra(T,v,approx);
+    if (r.marchioEsatto) {
+      if (e=="true") return;
+      e=C().def("Bool",e);
+      bool prima=erroreCerto;
+      obbligo("type of element",e,eNot(e),true,approx);
+      erroreCerto|=prima;
+      return;
+    }
+    if (e=="false") {
+      bool prima=erroreCerto;
+      obbligo("type of element","false","true",true,approx);
+      erroreCerto|=prima;
+      return;
+    }
+    e=C().def("Bool",e);
+    obbligoIpotesi("type of element",eAnd(e,ipotesiContenitore()),eNot(e),approx);
+  }
+
   void obbligo(const string& nome,const string& ok,const string& cattivo,bool negato,bool approx,bool registra=true){
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
@@ -1383,6 +1469,7 @@ struct Esec {
       o.nome=nome; o.ok=ok; o.cattivo=cattivo; o.negato=negato;
       o.pc=st.pc; o.approx=approx || st.approx;
       o.ingressi=ingressi; o.ctx=ctx;
+      o.ipotesiC=conIpotesiC;
       obblighi.push_back(o);
     }
     // l'esecuzione prosegue solo se non c'e' stato un errore. Un errore certo (l'ipotesi e' false)
@@ -1569,8 +1656,15 @@ struct Esec {
   // gli elementi del letterale non valgono piu' (il container si puo' modificare)
   void segnaClasse(Var& x){
     if (!x.cls.empty() && x.v.di.empty()) { x.v.di=classeBase(x.cls); x.v.esatta=false; }
+    // change contenitori-verify: un letterale appena costruito (aperto) in uno slot di un tipo
+    // contenitore del suo genere e' marcato esattamente con quel tipo (non congelato: un congelato
+    // non si marca, ma allora la scrittura fallisce prima per modifiable)
+    bool fresco=x.v.elementi && !x.v.dich;
     x.v.elementi.reset();
-    if (x.ts && genereContenitore(x.ts->cls) && x.v.di==x.ts->cls && !x.v.dich) x.v.dich=x.ts;
+    if (x.ts && genereContenitore(x.ts->cls) && x.v.di==x.ts->cls && !x.v.dich) {
+      x.v.dich=x.ts;
+      x.v.marchioEsatto=fresco && congelo(x.v)==2;
+    }
   }
 
   // il valore che finisce in uno slot del tipo t (la promozione a float e i tipi sconosciuti)
@@ -1604,6 +1698,7 @@ struct Esec {
   const set<string>& stabiliDi(){ return casa==M?stabili:casaStabili(casa); }
   void effetti(){
     st.stato=++C().versioni;
+    eventoCongelo();            // una chiamata puo' congelare (const su un parametro)
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
       if (funzione && it->first.compare(0,2,"m:")==0 && !x.cost) { it=st.vars.erase(it); continue; }
@@ -1684,6 +1779,7 @@ struct Esec {
     }
     if (mod) effetti();
     st.stato=++C().versioni;   // il ciclo o il try possono aver scritto negli oggetti
+    eventoCongelo();           // ... e congelato (un const nel corpo, a un altro giro)
     st.approx=true;
     Stato r=st;
     st=salva;
@@ -1742,6 +1838,14 @@ struct Esec {
       break;
     }
     r.pc=C().def("Bool",pc);
+    r.epoca=vivi[0]->epoca;
+    for (Stato* s:vivi) if (s->epoca!=r.epoca) { r.epoca=++C().epoche; break; }
+    // congelate in ogni ramo
+    for (const string& id:vivi[0]->congelatiId) {
+      bool ovunque=true;
+      for (Stato* s:vivi) if (!s->congelatiId.count(id)) ovunque=false;
+      if (ovunque) r.congelatiId.insert(id);
+    }
     for (Stato* s:vivi) if (s->pila.size()!=vivi[0]->pila.size()) interrompi("stack at a label");
     for (size_t k=0;k<vivi[0]->pila.size();k++) {
       vector<const Val*> vs;
@@ -1816,6 +1920,9 @@ struct Esec {
       auto ts=tsModulo.find(n);
       if (ts!=tsModulo.end()) x.ts=ts->second;
       x.v=nuovoVar(x,x.tv);
+      // change contenitori-verify: una costante del modulo (non portabile: un contenitore, un'istanza)
+      // e' congelata dal const profondo
+      if (costNonPortabili.count(n)) x.v.congelato=1;
       st.vars["m:"+n]=x;
       // nel controesempio solo le variabili dichiarate (non i simboli di import, le classi...)
       if (t!=tipiModulo.end()) ingressi.push_back({n,x.v});
@@ -2306,6 +2413,8 @@ struct Esec {
       TipoS e; if (t=="array[str]") { e.t=T_OTHERN; e.cls="#str"; } else e.t=T_ANY;
       a.args.push_back(e);
       v.dich=make_shared<const TipoS>(a);
+      v.marchioEsatto=true;                       // change contenitori-verify: un array nuovo
+      nuovoOggetto(v);
       return v;
     }
     return nuovoDi(C(),T_ANY,true);   // any, File (o nil)
@@ -2490,17 +2599,62 @@ struct Esec {
     }
   }
 
-  void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,const Val* ric=nullptr){
+  // change argomenti-nome-verify: una chiamata a un built-in con argomenti per nome (o con @, sempre un
+  // errore): l'abbinamento di builtinArgs, poi gli obblighi di sempre con gli argomenti nell'ordine dei
+  // parametri (un default saltato vale il suo letterale). Un errore di abbinamento (anche troppi
+  // argomenti posizionali) e' l'obbligo certo arguments of f, e la chiamata resta opaca
+  void chiamataBuiltinPerNome(const FirmaBI& f,const vector<Val>& raw,const Val* ric){
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
-    if (arg.size()>f.parms.size()) {
-      // too many parameters calling At: un errore certo
-      obbligo("arguments of "+nome,"false","true",true,st.approx);
+    bool perNome=false;
+    for (const Val& v:raw) if (!v.nomeArg.empty() || !v.rif.empty()) perNome=true;
+    string errore;
+    Legame L;
+    if (!perNome) {
+      if (raw.size()>f.parms.size()) errore="too many parameters calling "+f.nome;
+    } else {
+      vector<string> nomi;
+      for (const ParBI& p:f.parms) nomi.push_back(p.nome);
+      errore=abbina(nomi,{},-1,-1,raw,f.nome,L);
     }
+    if (!errore.empty()) {
+      if (errore=="?") interrompi("NAMEDPARM");
+      obbligoFisso("arguments of "+nome,0,errore);
+      for (const Val& a:raw) if (!a.rif.empty()) {
+        auto it=st.vars.find(a.rif);
+        if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
+      }
+      effetti();
+      push(risultatoBI(f));
+      return;
+    }
+    if (!perNome) { chiamataBuiltin(f,raw,ric); return; }
+    int ultimo=-1;
+    for (size_t j=0;j<L.fonte.size();j++) if (L.fonte[j]>=0) ultimo=(int)j;
+    vector<Val> arg;
+    vector<bool> passati;
+    for (int j=0;j<=ultimo;j++) {
+      const ParBI& p=f.parms[j];
+      passati.push_back(L.fonte[j]>=0);
+      if (L.fonte[j]>=0) { arg.push_back(L.vals[L.fonte[j]]); continue; }
+      const string& d=p.defTesto;
+      Val v;
+      if (!p.def) v=vNil();
+      else if (d=="true" || d=="false") v=vBool(d);
+      else if (d.find('.')!=string::npos && d[0]!='"') v=vOpacoDi("#float");
+      else if (!d.empty() && d[0]=='"') { v=vOpacoDi("#str"); v.haTesto=true; v.testo=d.substr(1,d.size()>=2?d.size()-2:0); }
+      else v=vInt(d);
+      arg.push_back(v);
+    }
+    chiamataBuiltin(f,arg,ric,&passati);
+  }
+  void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,const Val* ric=nullptr,const vector<bool>* passati=nullptr){
+    string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     for (size_t j=0;j<f.parms.size();j++) {
       const ParBI& p=f.parms[j];
       Val v;
       if (j<arg.size()) v=arg[j];
       else if (p.def) continue;
+      if (passati && j<passati->size() && !(*passati)[j] && p.def) continue;   // il default: entra
       bool approx=false;
       string ok=accettaBI(p.tipo,v,approx);
       if (ok=="true") continue;
@@ -2509,7 +2663,16 @@ struct Esec {
       obbligo("argument "+p.nome+" of "+nome,ok,eNot(ok),true,approx);
       erroreCerto|=prima;
     }
+    // change contenitori-verify: un metodo che modifica il ricevente: modifiable prima delle
+    // condizioni di dominio (il corpo guarda per primo il congelamento), poi il tipo dell'elemento
+    // scritto (Append(v), Insert(i, v))
+    if (f.muta && ric) obbligoModificabile(*ric);
     condizioniBI(f,nome,arg,ric);
+    if (f.muta && ric) {
+      if (f.cont=="array" && f.nome=="Append" && arg.size()>=1) obbligoElemento(*ric,arg[0]);
+      else if (f.cont=="array" && f.nome=="Append") obbligoElemento(*ric,Val());
+      if (f.cont=="array" && f.nome=="Insert" && arg.size()>=2) obbligoElemento(*ric,arg[1]);
+    }
     // typecheck(false) spegne i controlli di tipo: dopo, un "refuted" non e' piu' certo
     if (f.cont=="builtin" && f.nome=="typecheck") st.approx=true;
     if (!f.puro) effetti();
@@ -2533,6 +2696,19 @@ struct Esec {
       }
     }
     Val r=risultatoBI(f);
+    // change contenitori-verify: Clone() di un array, dict o tupla: una copia nuova dello stesso
+    // genere e con lo stesso marchio, mai congelata
+    if (f.nome=="Clone" && ric && (f.cont=="array" || f.cont=="dict" || f.cont=="tuple")) {
+      r=vOpacoDi(("#"+f.cont).c_str());
+      r.dich=ric->dich; r.marchioEsatto=ric->marchioEsatto;
+      nuovoOggetto(r);
+      // la lunghezza: quella di un letterale si copia; altrimenti non si sa (un'identita' nuova
+      // non e' un ingresso: la sua lunghezza simbolica non e' esatta)
+      auto l=ric->id.empty()?letterali.end():letterali.find(ric->id);
+      if (l!=letterali.end() && sCont(l->second.stato)==sCont(st.stato)) letterali[r.id]=l->second;
+      else if (f.cont!="tuple" || !ric->elementi) r.approx=true;
+      if (f.cont=="tuple") r.elementi=ric->elementi;
+    }
     // change indici-chiavi-verify: d.Has(k) e' ha(d, stato, k)
     if (f.cont=="dict" && f.nome=="Has" && ric && !arg.empty()) {
       bool esatta=false;
@@ -2642,10 +2818,195 @@ struct Esec {
     v.ric.reset(); v.statoCls.clear(); v.statoMet.clear(); v.statoK=0; v.lunRic=-1;
     return v;
   }
+  // ---- change argomenti-nome-verify: l'abbinamento degli argomenti ai parametri
+
+  // un obbligo deciso senza solver (come class C): 0 refuted con il messaggio dell'interprete, -1
+  // not proved
+  void obbligoFisso(const string& nome,int fisso,const string& errore){
+    if (!st.vivo || modoLegge || modoInv==2 || modo!=M_UNITA) return;
+    Obbligo o;
+    o.riga=riga; o.seq=seq; o.nome=nome; o.ok="true"; o.cattivo="false"; o.negato=true;
+    o.pc=st.pc; o.approx=st.approx; o.ctx=ctx;
+    o.fisso=fisso; o.errore=errore;
+    obblighi.push_back(o);
+  }
+  // come l'interprete abbina gli argomenti (abbinaArgomenti): i valori senza marcatore, per ogni
+  // parametro l'indice del suo valore (-1 non passato), gli avanzi dei variadici; errore: il
+  // messaggio, "" se l'abbinamento riesce
+  struct Legame {
+    vector<Val> vals;
+    vector<int> fonte;
+    vector<int> extra;                        // gli avanzi posizionali ('...')
+    vector<pair<string,int>> extraNomi;       // i nomi sconosciuti ('*')
+    vector<string> chiavi;                    // per un parametro @: la chiave della variabile del chiamante
+  };
+  static string abbina(const vector<string>& nomi,const vector<bool>& rif,int posVA,int posVD,
+                       const vector<Val>& raw,const string& chiamato,Legame& L){
+    int pnp=(int)nomi.size();
+    int limite=posVA>=0?posVA:(posVD>=0?posVD:pnp);
+    L.fonte.assign(pnp,-1);
+    auto err=[&](const string& m){ return m+" calling "+chiamato; };
+    int k=0;
+    for (size_t e=0;e<raw.size();e++) {
+      int j=-1;
+      if (!raw[e].nomeArg.empty()) {
+        const string& nm=raw[e].nomeArg;
+        for (int t=0;t<pnp;t++) if (nomi[t]==nm) { j=t; break; }
+        if (j>=0 && (j==posVA || j==posVD)) return err("parameter '"+nm+"' is variadic");
+        if (++e>=raw.size()) return "?";
+        if (j<0) {
+          if (posVD<0) return err("parameter '"+nm+"' not found");
+          for (auto& x:L.extraNomi) if (x.first==nm) return err("parameter '"+nm+"' passed twice");
+          if (!raw[e].rif.empty()) return err("parameter '"+nomi[posVD]+"' is not by reference");
+          L.vals.push_back(raw[e]); L.extraNomi.push_back({nm,(int)L.vals.size()-1});
+          continue;
+        }
+      } else {
+        if (k>=limite) {
+          if (posVA<0) return "too many parameters calling "+chiamato;
+          if (!raw[e].rif.empty()) return err("parameter '"+nomi[posVA]+"' is not by reference");
+          L.vals.push_back(raw[e]); L.extra.push_back((int)L.vals.size()-1);
+          continue;
+        }
+        j=k++;
+      }
+      if (!raw[e].rif.empty() && (j>=(int)rif.size() || !rif[j])) return err("parameter '"+nomi[j]+"' is not by reference");
+      if (L.fonte[j]>=0) return err("parameter '"+nomi[j]+"' passed twice");
+      L.vals.push_back(raw[e]); L.fonte[j]=(int)L.vals.size()-1;
+    }
+    return "";
+  }
+  // un tipo come lo stampa l'interprete (stampaTipo), "" se non lo si sa stampare
+  string stampaTipoS(const TipoS& T){
+    string n;
+    switch (T.t) {
+      case T_INT: return "int";
+      case T_INTN: return "int!";
+      case T_BOOL: return "bool";
+      case T_BOOLN: return "bool!";
+      case T_ANY: return "any";
+      case T_CLS: case T_CLSN:
+        if (!classiModulo.count(T.cls) || T.cls.find('.')!=string::npos) return "";
+        return "<class "+nomeModulo+"."+T.cls+">"+(T.t==T_CLSN?"!":"");
+      case T_OTHER: case T_OTHERN: break;
+      default: return "";
+    }
+    string bang=T.t==T_OTHERN?"!":"";
+    if (eUnione(T)) {
+      if (!bang.empty()) return "";
+      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k]); if (a.empty()) return ""; n+=(k?"|":"")+a; }
+      return n;
+    }
+    if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
+    if ((T.cls=="#array" || T.cls=="#dict") && T.args.size()==1) {
+      string a=stampaTipoS(T.args[0]);
+      return a.empty()?"":T.cls.substr(1)+"["+a+"]"+bang;
+    }
+    if (T.cls=="#tuple" && !T.args.empty()) {
+      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k]); if (a.empty()) return ""; n+=(k?",":"")+a; }
+      return "tuple["+n+"]"+bang;
+    }
+    return "";
+  }
+  // un tipo fatto solo di tipi base e contenitori (niente classi, unioni): due di questi sono lo
+  // stesso tipo per l'interprete solo se sono scritti uguali
+  static bool tipoStrutturale(const TipoS& T){
+    if (T.t==T_CLS || T.t==T_CLSN || T.t==T_UNK || eUnione(T)) return false;
+    if ((T.t==T_OTHER || T.t==T_OTHERN) && (T.cls.empty() || T.cls.compare(0,3,"#e:")==0)) return false;
+    for (const TipoS& a:T.args) if (!tipoStrutturale(a)) return false;
+    return true;
+  }
+  // la variabile del chiamante passata con @n: la chiave nello stato ("" se non si conosce)
+  string chiaveRif(const string& n){
+    if (st.vars.count(n)) return n;
+    if (funzione && !u_dichiara(n) && tipiModulo.count(n)) { leggiModulo(n); if (st.vars.count("m:"+n)) return "m:"+n; }
+    return "";
+  }
+  bool u_dichiara(const string& n){ return u && u->nomiDichiarati.count(n); }
+  static TipoS tipoDiVar(const Var& x){
+    if (x.ts) return *x.ts;
+    TipoS t; t.t=x.t; t.cls=x.cls; return t;
+  }
+  // l'abbinamento di una chiamata a g: 1 riuscito (L pronto), 0 errore certo (l'obbligo arguments of
+  // e' registrato), -1 non risolvibile (una referenza a una variabile che non si conosce, o non
+  // ammessa). Poi i controlli di legaPassato, nell'ordine dei parametri
+  int preparaLegame(const Unita& g,const vector<Val>& raw,const string& chiamato,const string& nomeObbligo,
+                    const vector<PTipo>* targs,bool consentiRif,Legame& L){
+    vector<string> nomi; vector<bool> rif; int posVA=-1, posVD=-1;
+    for (size_t j=0;j<g.parms.size();j++) {
+      const Parm& p=g.parms[j];
+      nomi.push_back(p.nome); rif.push_back(p.rif);
+      if (p.variadico) { if (p.va) { if (posVA<0) posVA=(int)j; } else if (posVD<0) posVD=(int)j; }
+    }
+    string e=abbina(nomi,rif,posVA,posVD,raw,chiamato,L);
+    if (e=="?") return -1;
+    if (!e.empty()) {
+      if (chiamato.empty()) { obbligoFisso("arguments of "+nomeObbligo,-1,""); return 0; }
+      obbligoFisso("arguments of "+nomeObbligo,0,e); return 0;
+    }
+    L.chiavi.assign(g.parms.size(),"");
+    for (size_t j=0;j<g.parms.size();j++) {
+      const Parm& p=g.parms[j];
+      if (p.variadico || L.fonte[j]<0) continue;
+      const Val& v=L.vals[L.fonte[j]];
+      string coda=chiamato.empty()?"":" calling "+chiamato;
+      if (!p.rif) continue;     // un @ a un parametro normale e' gia' un errore di abbina
+      if (v.rif.empty()) {
+        if (chiamato.empty()) { obbligoFisso("arguments of "+nomeObbligo,-1,""); return 0; }
+        obbligoFisso("arguments of "+nomeObbligo,0,"parameter '"+p.nome+"' is by reference: pass @name"+coda);
+        return 0;
+      }
+      if (!consentiRif) return -1;
+      string ch=chiaveRif(v.rif);
+      if (ch.empty()) return -1;
+      // i tipi devono essere uguali (sottotipo nei due versi), sempre
+      string cp; PTipo sp;
+      Ty tp=tipoParm(p.t,p.cls,p.ts,p.par,p.parNonNil,targs,cp,sp);
+      TipoS P; if (sp) P=*sp; else { P.t=tp; P.cls=cp; }
+      TipoS X=tipoDiVar(st.vars[ch]);
+      bool uguali=ugualiTipi(P,X) || (sottotipoCerto(P,X) && sottotipoCerto(X,P));
+      if (!uguali) {
+        bool diversi=(tipoStrutturale(P) && tipoStrutturale(X)) ||
+                     ((P.t==T_CLS || P.t==T_CLSN) && (X.t==T_CLS || X.t==T_CLSN) && classiModulo.count(P.cls) &&
+                      classiModulo.count(X.cls) && P.cls.find('.')==string::npos && X.cls.find('.')==string::npos) ||
+                     (tipoStrutturale(P)!=tipoStrutturale(X) && (P.t==T_INT || P.t==T_INTN || P.t==T_BOOL || P.t==T_BOOLN ||
+                                                                X.t==T_INT || X.t==T_INTN || X.t==T_BOOL || X.t==T_BOOLN) &&
+                      !eUnione(P) && !eUnione(X));
+        string sP=stampaTipoS(P), sX=stampaTipoS(X);
+        if (diversi && !sP.empty() && !sX.empty() && !chiamato.empty()) {
+          obbligoFisso("arguments of "+nomeObbligo,0,"parameter '"+p.nome+"' is "+sP+"@, @"+nomeVisibile(v.rif)+" is "+sX+coda);
+          return 0;
+        }
+        obbligoFisso("arguments of "+nomeObbligo,-1,"");
+      }
+      L.chiavi[j]=ch;
+    }
+    return 1;
+  }
+  // il nome che l'interprete stampa nei messaggi di una chiamata a g (un metodo: il suo nome; una
+  // istanziazione: f[int]); "" se non lo si sa
+  string nomeChiamato(const Unita& g,const vector<PTipo>* targs){
+    string n=g.nome;
+    size_t d=n.rfind('.');
+    if (g.metodo && d!=string::npos) n=n.substr(d+1);
+    if (targs) {
+      string a;
+      for (size_t k=0;k<targs->size();k++) {
+        if (!(*targs)[k]) return "";
+        string t=stampaTipoS(*(*targs)[k]);
+        if (t.empty() || t.find("<class")!=string::npos) return "";   // l'interprete stampa m.C
+        a+=(k?", ":"")+t;
+      }
+      n+="["+a+"]";
+    }
+    return n;
+  }
+
   // la chiamata di una func o di un metodo (di un'istanza esatta) di un altro modulo: risolta come una
   // del modulo, con le tabelle di quel modulo per la testa e la coda; false: non risolta
   bool chiamataAltroModulo(const Val& callee,const vector<Val>& arg,int narg,int qui){
-    if (prg[qui].callConFlag || profondita>=3) return false;
+    if (prg[qui].spreadFlag || profondita>=3) return false;
+    (void)narg;
     Modulo* q=callee.modF;
     Modulo* qui0=M;
     if (q->esito!=0) return false;
@@ -2659,11 +3020,13 @@ struct Esec {
       Unita* gu=nullptr;
       if (!callee.func.empty()) { auto f=funcModulo.find(callee.func); if (f!=funcModulo.end()) gu=&unita[f->second]; }
       else if (callee.ric) for (Unita& x:unita) if (x.metodo && x.nome==callee.metodo) { gu=&x; break; }
-      if (gu) {
-        bool risolvibile=gu->ok && narg<=(int)gu->parms.size();
-        for (const Parm& p:gu->parms) if (p.rif || p.variadico) risolvibile=false;
-        if (risolvibile) {
-          chiamataRisolta(*gu,a2,qui,nullptr,callee.ric?&r2:nullptr,q->nomeQ+".");
+      if (gu && gu->ok) {
+        // change argomenti-nome-verify: con nomi e variadici; le referenze no (la variabile e' del
+        // chiamante, in un altro modulo)
+        Legame L;
+        int r=preparaLegame(*gu,a2,nomeChiamato(*gu,nullptr),q->nomeQ+"."+gu->nome,nullptr,false,L);
+        if (r==1) {
+          chiamataRisolta(*gu,L,qui,nullptr,callee.ric?&r2:nullptr,q->nomeQ+".");
           fatto=true;
         }
       }
@@ -2679,33 +3042,63 @@ struct Esec {
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
-    if (callee.bi>=0 && !prg[qui].callConFlag) { chiamataBuiltin(firmeBI[callee.bi],arg,callee.ric.get()); return; }
+    if (callee.bi>=0 && !prg[qui].spreadFlag) { chiamataBuiltinPerNome(firmeBI[callee.bi],arg,callee.ric.get()); return; }
+    // change contenitori-verify: un costruttore tipizzato (array[int](1, 2), dict[int]("a":1)): un
+    // contenitore nuovo marcato esattamente con il tipo; ogni elemento (di un dict i valori, alternati
+    // alle chiavi) deve entrarci. Non esegue codice
+    if (callee.tipo && callee.tipoS && !prg[qui].callConFlag &&
+        (callee.tipoS->cls=="#array" || callee.tipoS->cls=="#dict") && callee.tipoS->args.size()==1) {
+      bool d=callee.tipoS->cls=="#dict";
+      Val v=vOpacoDi(d?"#dict":"#array");
+      v.dich=callee.tipoS; v.marchioEsatto=true;
+      nuovoOggetto(v);
+      for (size_t j=0;j<arg.size();j++) if (!d || j%2==1) obbligoElemento(v,arg[j]);
+      // la lunghezza e le chiavi, come per un letterale
+      Letterale L; L.stato=st.stato;
+      if (d) {
+        L.completo=true;
+        for (size_t j=0;j+1<arg.size();j+=2) { string c; if (chiaveCostante(arg[j],c)) L.chiavi.insert(c); else L.completo=false; }
+      } else L.lun=(int)arg.size();
+      letterali[v.id]=L;
+      push(v);
+      return;
+    }
     // change moduli-verify: una func o un metodo di un altro modulo letto
     if (callee.modF && callee.modF!=M) { if (chiamataAltroModulo(callee,arg,narg,qui)) return; }
     auto f=funcModulo.find(callee.func);
-    if (!prg[qui].callConFlag && !callee.func.empty() && !callee.modF && f!=funcModulo.end() && profondita<3) {
+    // change argomenti-nome-verify: con argomenti per nome, referenze e variadici (non con lo spread):
+    // l'abbinamento dell'interprete; un errore e' l'obbligo certo arguments of f e la chiamata resta
+    // opaca. Gli errori di abbinamento si danno anche oltre la profondita' 3
+    bool spread=prg[qui].spreadFlag;
+    if (!spread && !callee.func.empty() && !callee.modF && f!=funcModulo.end()) {
       Unita& g=unita[f->second];
-      bool risolvibile=g.ok && narg<=(int)g.parms.size();
-      for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
-      if (risolvibile) { chiamataRisolta(g,arg,qui); return; }
+      if (g.ok) {
+        Legame L;
+        int r=preparaLegame(g,arg,nomeChiamato(g,nullptr),g.nome,nullptr,true,L);
+        if (r==1 && profondita<3) { chiamataRisolta(g,L,qui); return; }
+      }
     }
     // change chiamate-metodi-verify: un metodo di un ricevente esatto, con this legato al ricevente
-    if (!prg[qui].callConFlag && !callee.metodo.empty() && !callee.modF && callee.ric && profondita<3) {
+    if (!spread && !callee.metodo.empty() && !callee.modF && callee.ric) {
       for (Unita& g:unita) {
         if (!g.metodo || g.nome!=callee.metodo) continue;
-        bool risolvibile=g.ok && narg<=(int)g.parms.size();
-        for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
-        if (risolvibile) { chiamataRisolta(g,arg,qui,nullptr,callee.ric.get()); return; }
+        if (g.ok) {
+          Legame L;
+          int r=preparaLegame(g,arg,nomeChiamato(g,nullptr),g.nome,nullptr,true,L);
+          if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,nullptr,callee.ric.get()); return; }
+        }
         break;
       }
     }
     // un'istanziazione di una func generica del modulo (f[int](x)): risolta con i tipi sostituiti
     auto fg=funcGeneriche.find(callee.generica);
-    if (!prg[qui].callConFlag && callee.istanziata && fg!=funcGeneriche.end() && profondita<3) {
+    if (!spread && callee.istanziata && fg!=funcGeneriche.end()) {
       Unita& g=unita[fg->second];
-      bool risolvibile=g.ok && narg<=(int)g.parms.size() && callee.targs.size()==g.parTipo.size();
-      for (const Parm& p:g.parms) if (p.rif || p.variadico) risolvibile=false;
-      if (risolvibile) { chiamataRisolta(g,arg,qui,&callee.targs); return; }
+      if (g.ok && callee.targs.size()==g.parTipo.size()) {
+        Legame L;
+        int r=preparaLegame(g,arg,nomeChiamato(g,&callee.targs),g.nome,&callee.targs,true,L);
+        if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,&callee.targs); return; }
+      }
     }
     // il costruttore di una classe del modulo: senza argomenti, e senza Init ne' inizializzatori
     // non esegue codice; altrimenti gli effetti di una chiamata. Il valore e' un'istanza esatta
@@ -2719,6 +3112,7 @@ struct Esec {
         { InModulo g(q); vector<pair<string,int>> ini; semplice=narg==0 && costruzioneNota(loc,ini,0) && !haInvarianti(loc); }
         if (!semplice) effetti();
         Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
+        nuovoOggetto(v);      // change contenitori-verify: un oggetto nuovo non e' congelato
         oggettoNuovo(v,false);
         push(v);
         return;
@@ -2730,6 +3124,7 @@ struct Esec {
       bool semplice=narg==0 && costruzioneNota(callee.classe,ini,0);
       if (!semplice) effetti();
       Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
+      nuovoOggetto(v);               // change contenitori-verify
       oggettoNuovo(v,semplice);      // change attributi-verify
       if (semplice) valoriIniziali(v,ini);
       // change invarianti-classe-verify: dopo la costruzione l'interprete controlla gli invarianti
@@ -2873,18 +3268,76 @@ struct Esec {
     return r;
   }
 
-  void chiamataRisolta(Unita& g,const vector<Val>& arg,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr,
+  // change argomenti-nome-verify: il default letterale di un parametro (INT_CONST, UMINUS, NIL, TRUE,
+  // FALSE, STR_CONST, FLOAT_CONST, le date): false per un'espressione che puo' eseguire codice
+  bool defaultLetterale(const Parm& p,Val& v){
+    if (p.defIni<0 || p.defFine<=p.defIni) return false;
+    for (int k=p.defIni;k<p.defFine;k++) {
+      int c=prg[k].code;
+      if (c!=P_INT_CONST && c!=P_UMINUS && c!=P_NIL && c!=P_TRUE && c!=P_FALSE && c!=P_STR_CONST && c!=P_FLOAT_CONST &&
+          c!=P_DATE_CONST && c!=P_DATETIME_CONST && c!=P_TIME_CONST) return false;
+    }
+    size_t s0=st.pila.size();
+    for (int k=p.defIni;k<p.defFine;k++) { int q=k; passo(q); }
+    if (st.pila.size()!=s0+1) { st.pila.resize(s0); return false; }
+    v=pop();
+    return true;
+  }
+  void chiamataRisolta(Unita& g,const Legame& L,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr,
                        const string& qual=""){
-    vector<Ty> tp(g.parms.size());
-    vector<string> cp(g.parms.size());
-    vector<PTipo> sp(g.parms.size());
-    for (size_t j=0;j<g.parms.size();j++)
+    size_t np=g.parms.size();
+    vector<Ty> tp(np);
+    vector<string> cp(np);
+    vector<PTipo> sp(np);
+    for (size_t j=0;j<np;j++)
       tp[j]=tipoParm(g.parms[j].t,g.parms[j].cls,g.parms[j].ts,g.parms[j].par,g.parms[j].parNonNil,targs,cp[j],sp[j]);
     string risCls;
     PTipo risTs;
     Ty ris=tipoParm(g.ris,g.risCls,g.risTs,g.risPar,g.risParNonNil,targs,risCls,risTs);
-    vector<bool> argCerto(arg.size(),false);
-    for (size_t j=0;j<arg.size();j++) argCerto[j]=controllaTipo(g.parms[j].nome,tp[j],cp[j],sp[j],arg[j]);
+    // il valore di ogni parametro: passato, il default letterale, nil (senza default); un default
+    // calcolato o un parametro di cui non si sa: un valore qualunque del tipo (noto=false). Si
+    // controllano come l'interprete con -c (anche nil per un T! non passato)
+    vector<Val> val(np);
+    vector<bool> noto(np,true), argCerto(np,false);
+    vector<Val> arg;                    // gli argomenti nell'ordine dei parametri, per applica
+    bool tutti=true;
+    for (size_t j=0;j<np;j++) {
+      const Parm& p=g.parms[j];
+      if (p.variadico) { tutti=false; continue; }
+      if (!L.chiavi.empty() && !L.chiavi[j].empty()) { val[j]=st.vars[L.chiavi[j]].v; tutti=false; continue; }
+      if (L.fonte[j]>=0) { val[j]=L.vals[L.fonte[j]]; arg.push_back(val[j]); }
+      else {
+        tutti=false;
+        if (p.def) { if (!defaultLetterale(p,val[j])) { noto[j]=false; continue; } }
+        else if (p.rif) { val[j]=vNil(); noto[j]=false; continue; }   // una cella privata nil: il tipo non si controlla qui
+        else val[j]=vNil();
+      }
+      argCerto[j]=controllaTipo(p.nome,tp[j],cp[j],sp[j],val[j]);
+    }
+    if (!tutti) arg.clear();
+    // i variadici: un contenitore nuovo, marcato array[T]/dict[T], con la lunghezza (le chiavi) nota
+    vector<Letterale> lettVar(np);
+    for (size_t j=0;j<np;j++) {
+      const Parm& p=g.parms[j];
+      if (!p.variadico) continue;
+      Val c=vOpacoDi(p.va?"#array":"#dict");
+      if (p.elem.t!=T_UNK) {
+        auto T=make_shared<TipoS>(); T->t=T_OTHER; T->cls=p.va?"#array":"#dict"; T->args.push_back(p.elem);
+        c.dich=T; c.marchioEsatto=true;
+      }
+      nuovoOggetto(c);
+      Letterale Lc; Lc.stato=st.stato;
+      if (p.va) {
+        for (int e:L.extra) obbligoElemento(c,L.vals[e]);
+        Lc.lun=(int)L.extra.size();
+      } else {
+        Lc.completo=true;
+        for (auto& [nn,e]:L.extraNomi) { obbligoElemento(c,L.vals[e]); Lc.chiavi.insert(nn); }
+      }
+      letterali[c.id]=Lc;
+      lettVar[j]=Lc;
+      val[j]=c;
+    }
     int stato0=st.stato;
     Esec testa(ctx,true,&g);
     testa.modo=M_TESTA;
@@ -2900,11 +3353,15 @@ struct Esec {
     testa.st.pc=st.pc;
     testa.st.approx=st.approx;
     testa.st.vivo=st.vivo;
-    for (size_t j=0;j<g.parms.size();j++) {
+    for (size_t j=0;j<np;j++) {
+      const Parm& p=g.parms[j];
       Var x; x.t=tp[j]; x.tv=x.t; x.cls=cp[j]; x.ts=sp[j];
-      x.v=j<arg.size() && !argCerto[j]?adatta(x.t,arg[j]):nuovoVar(x,x.t);
-      segnaClasse(x);
-      testa.st.vars[g.parms[j].nome]=x;
+      if (p.variadico) { x.t=T_OTHER; x.tv=T_OTHER; x.cls=p.va?"#array":"#dict"; x.ts.reset(); x.v=val[j]; }
+      else if (!L.chiavi.empty() && !L.chiavi[j].empty()) x.v=val[j];        // la variabile del chiamante (tipi uguali)
+      else x.v=noto[j] && !argCerto[j]?adatta(x.t,val[j]):nuovoVar(x,x.t);
+      if (!p.variadico) segnaClasse(x);
+      testa.st.vars[p.nome]=x;
+      if (p.variadico) testa.letterali[val[j].id]=lettVar[j];
     }
     bool codaOk=g.codaOk;
     try {
@@ -2916,6 +3373,13 @@ struct Esec {
       codaOk=false;
     }
     { InModulo gc(casa); effetti(); }   // gli effetti sulle variabili del chiamante, nel suo modulo
+    // change argomenti-nome-verify: una variabile passata con @ a un parametro che il corpo scrive (o
+    // ripassa con @) e' un valore qualunque del suo tipo dichiarato
+    for (size_t j=0;j<np && !L.chiavi.empty();j++) {
+      if (L.chiavi[j].empty() || !g.rifScritti.count(g.parms[j].nome)) continue;
+      auto it=st.vars.find(L.chiavi[j]);
+      if (it!=st.vars.end() && !it->second.cost) { it->second.v=nuovoVar(it->second,it->second.t); segnaClasse(it->second); }
+    }
     Val r=vNil();
     if (g.func) {
       // il risultato: un valore del tipo o nil (la func puo' non assegnare result), salvo che il
@@ -2956,6 +3420,21 @@ struct Esec {
         Var x=kv.second;
         if (g.scrittiCorpo.count(kv.first)) x.v=nuovoDi(C(),x.tv,true);
         coda.st.vars[kv.first]=x;
+      }
+      // change argomenti-nome-verify: un parametro @ nomina il valore nuovo della variabile del
+      // chiamante (old.p resta quello salvato nella testa); un variadico, se il corpo non chiama
+      // niente, ha ancora la sua lunghezza
+      for (size_t j=0;j<np;j++) {
+        const Parm& p=g.parms[j];
+        if (!L.chiavi.empty() && !L.chiavi[j].empty()) {
+          auto it=st.vars.find(L.chiavi[j]);
+          auto cv=coda.st.vars.find(p.nome);
+          if (it!=st.vars.end() && cv!=coda.st.vars.end()) cv->second.v=it->second.v;
+        }
+        if (p.variadico && g.corpoSenzaChiamate && !g.scrittiCorpo.count(p.nome)) {
+          Letterale Lc=lettVar[j]; Lc.stato=coda.st.stato;
+          coda.letterali[val[j].id]=Lc;
+        }
       }
       if (g.func) {
         Var rv; rv.t=conNil(ris); rv.tv=rv.t; rv.cls=risCls; rv.ts=risTs; rv.v=r;
@@ -3106,6 +3585,22 @@ struct Esec {
     erroreCerto|=prima;
   }
   // SLICE / STORESLICE su un valore di genere noto: true se modellato (niente effetti)
+  // un elemento letto: un valore qualunque, congelato se lo e' il contenitore (const profondo)
+  Val elementoLetto(const Val& r){
+    Val v=nuovoDi(C(),T_UNK,true);
+    // di un contenitore marcato (o letto da uno slot tipizzato) un elemento ha il tipo degli elementi
+    // del marchio, o di un suo sottotipo: come il valore di uno slot di quel tipo
+    if (r.dich && (r.dich->cls=="#array" || r.dich->cls=="#dict") && r.dich->args.size()==1) {
+      const TipoS& T=r.dich->args[0];
+      if (T.t!=T_UNK && T.t!=T_ANY && !eUnione(T)) {
+        Var x; x.t=T.t; x.tv=T.t; x.cls=T.cls; x.ts=make_shared<const TipoS>(T);
+        v=nuovoVar(x,x.t);
+        v.approx=true;
+      }
+    }
+    if (congelo(r)==1) v.congelato=1;
+    return v;
+  }
   bool indicizza(bool scrittura){
     int po=scrittura?3:2;
     if ((int)st.pila.size()<po) return false;
@@ -3115,14 +3610,21 @@ struct Esec {
     if (r.di=="#array" || r.di=="#tuple") {
       assumi(tagE(r,3));
       obbligoIndice(r,i);
-      if (scrittura) { Val v=pop(); pop(); pop(); scritturaContenitore(r,nullptr); v.elementi.reset(); push(v); }
-      else { pop(); pop(); push(nuovoDi(C(),T_UNK,true)); }
+      if (scrittura) {
+        // change contenitori-verify: prima il congelamento, poi il tipo dell'elemento (come elemento())
+        if (r.di=="#array") { obbligoModificabile(r); obbligoElemento(r,cima()); }
+        Val v=pop(); pop(); pop(); scritturaContenitore(r,nullptr); v.elementi.reset(); push(v);
+      }
+      else { pop(); pop(); push(elementoLetto(r)); }
       return true;
     }
     if (r.di=="#dict") {
       assumi(tagE(r,3));
-      if (scrittura) { Val v=pop(); Val k=pop(); pop(); scritturaContenitore(r,&k); v.elementi.reset(); push(v); }
-      else { obbligoChiave(r,i); pop(); pop(); push(nuovoDi(C(),T_UNK,true)); }
+      if (scrittura) {
+        obbligoModificabile(r); obbligoElemento(r,cima());
+        Val v=pop(); Val k=pop(); pop(); scritturaContenitore(r,&k); v.elementi.reset(); push(v);
+      }
+      else { obbligoChiave(r,i); pop(); pop(); push(elementoLetto(r)); }
       return true;
     }
     if (r.di.compare(0,3,"#e:")==0) return false;
@@ -3789,6 +4291,12 @@ struct Esec {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) {
           it->second.cost=true;
+          // change contenitori-verify: il const profondo congela il valore e cio' che contiene (anche
+          // per gli altri nomi dello stesso oggetto: una nuova epoca)
+          if (tagE(it->second.v,3)!="false") {
+            eventoCongelo(); it->second.v.congelato=1;
+            if (!it->second.v.id.empty() && !it->second.v.approx) st.congelatiId.insert(it->second.v.id);
+          }
           // change costanti-modulo-verify: il valore di una costante del modulo per le funzioni (non
           // di un tipo with: il suo predicato esegue codice)
           if (!funzione && !costNonPortabili.count(nome)) {
@@ -3852,7 +4360,9 @@ struct Esec {
         // @x di un nome mai dichiarato: "x name not found"; di un built-in: "@x: not a variable"
         if (maiDichiarato(nome)) obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
         else if (dichiarazione(nome)==2) nomeForse(nome);
-        st.approx=true; Val v=vOpaco(); v.rif=nome; push(v); return;
+        // change argomenti-nome-verify: il cammino non diventa approssimato: ogni chiamata, risolta o
+        // no, rende qualunque la variabile se il chiamato la puo' scrivere
+        { Val v=vOpaco(); v.rif=nome; push(v); return; }
       }
       case P_BUILTIN_MOD: { Val v=vOpaco(); v.nativo="builtin"; push(v); return; }
       case P_THIS:
@@ -3860,7 +4370,8 @@ struct Esec {
         // in un metodo di una classe del modulo: un'istanza della classe o di una derivata
         if (u && !u->classe.empty()) { Val v=vOpaco(); v.di=u->classe; push(v); assumi(tagE(v,3)); return; }
         push(vOpaco()); return;
-      case P_THISMODULE: case P_NAMEDPARM: push(vOpaco()); return;
+      case P_THISMODULE: push(vOpaco()); return;
+      case P_NAMEDPARM: { Val v; v.nomeArg=x.op; push(v); return; }   // un marcatore (change argomenti-nome-verify)
       // il valore che resta sulla pila e' quello nello slot, forse marcato ora: niente piu' elementi
       case P_STORE_LOCAL: case P_STORE_REF_LOCAL: scrivi(nome,nome,cima()); cima().elementi.reset(); return;
       case P_STORE_MODULE: scrivi(chiaveModulo(nome),nome,cima()); cima().elementi.reset(); return;
@@ -4070,6 +4581,7 @@ struct Esec {
         st.pila.resize(st.pila.size()-po);
         Val v=vOpacoDi(x.code==P_ARRAY?"#array":x.code==P_DICT?"#dict":"#tuple");
         v.elementi=el;
+        nuovoOggetto(v);      // change contenitori-verify
         // change indici-chiavi-verify: lunghezza e chiavi del letterale, in questa versione dello stato
         if (x.code==P_DICT) {
           Letterale L; L.stato=st.stato; L.completo=true;
@@ -4100,6 +4612,17 @@ struct Esec {
         return;
       }
       case P_STOREX:
+        // change contenitori-verify: o.x := v su un'istanza (di una classe nota): modifiable, prima di
+        // ogni altro controllo (pcodeStoreX: il flag di congelamento si guarda per primo). Nel costruire
+        // (Init, inizializzatori) this non e' ancora congelato
+        if (st.pila.size()>=2) {
+          const Val& r=cima(1);
+          bool costruendo=u && haThis && r.id==thisLegato.id && !r.id.empty() &&
+                          (u->nome.size()>5 && (u->nome.compare(u->nome.size()-5,5,".Init")==0 ||
+                           (u->nome.size()>11 && u->nome.compare(u->nome.size()-11,11,".campi.init")==0)));
+          if (!r.tipo && r.classe.empty() && !r.simbolo && !r.di.empty() && r.di[0]!='#' && r.di[0]!='@' &&
+              r.di[0]!='&' && !costruendo) obbligoModificabile(r);
+        }
         // change moduli-verify: q.x := v su un modulo letto: name x of q e il tipo dichiarato in q
         if (st.pila.size()>=2 && cima(1).simbolo) {
           Modulo* q=cima(1).simbolo;
@@ -4128,6 +4651,7 @@ struct Esec {
         }
         break;
       case P_STORE_INIT: {
+        eventoCongelo();      // change contenitori-verify: un attributo costante congela il valore
         InfoAttr a;
         if (!st.pila.empty() && attributoNudo(nome,a)) { scriviAttributo(thisLegato,nome,a,cima()); cima().elementi.reset(); return; }
         break;
@@ -4733,10 +5257,17 @@ static void dividiInUnita(){
         p.variadico=x.code==P_PARM_VA || x.code==P_PARM_VD;
         // un variadico e' sempre un container (mai nil all'ingresso: preparaUnita), ma lo slot ha
         // il tipo array[T]/dict[T] senza !, quindi il corpo puo' assegnargli nil
-        if (p.variadico) { p.t=T_OTHER; p.cls=x.code==P_PARM_VA?"#array":"#dict"; p.ts.reset(); p.par=-1; }
+        if (p.variadico) {
+          // change argomenti-nome-verify: il tipo degli elementi (sconosciuto per un parametro di tipo)
+          if (p.par>=0) p.elem.t=T_UNK;
+          else if (p.ts) p.elem=*p.ts;
+          else { p.elem.t=p.t; p.elem.cls=p.cls; }
+          p.va=x.code==P_PARM_VA;
+          p.t=T_OTHER; p.cls=x.code==P_PARM_VA?"#array":"#dict"; p.ts.reset(); p.par=-1;
+        }
+        if (p.def) { p.defIni=j+1; while (j<u.fine && prg[j].code!=P_ENDPARM_DEFAULT) j++; p.defFine=j; }
         u.parms.push_back(p);
         u.nomiDichiarati.insert(p.nome);
-        if (p.def) { while (j<u.fine && prg[j].code!=P_ENDPARM_DEFAULT) j++; }
         continue;
       }
       if (!valutaTipi(j,j+1,pila,pt)) { u.ok=false; break; }
@@ -4767,6 +5298,14 @@ static void dividiInUnita(){
     // il corpo dopo la testa: i salvataggi old.x della testa non sono scritture del corpo (la coda
     // rieseguita alla chiamata deve vedere il valore salvato, non uno qualunque)
     scritti(u.testaFine,u.codaInizio,true,u.scrittiCorpo,mod);
+    // change argomenti-nome-verify: un parametro per referenza scritto, o ripassato con @, cambia la
+    // variabile del chiamante; un contenitore passato resta com'e' se il corpo non chiama niente
+    for (int q=u.testaFine;q<u.codaInizio && q<(int)prg.size();q++) {
+      const Ins& x=prg[q];
+      if (x.code==P_STORE_REF_LOCAL || x.code==P_LOADREF || x.code==P_STORE_LOCAL || x.code==P_STORE) u.rifScritti.insert(primaParola(x.op));
+      if (x.code==P_CALL || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE || x.code==P_STOREX || x.code==P_COMPR_APPEND)
+        u.corpoSenzaChiamate=false;
+    }
     unita.push_back(u);
     if (!u.metodo && gen==generiche.end()) funcModulo[prg[k].op]=(int)unita.size()-1;
     // una func generica senza vincoli: le chiamate alle sue istanziazioni si risolvono (i vincoli
@@ -4992,7 +5531,8 @@ static string valoreSexp(const Sexp& e){
 }
 
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
-static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false){
+static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false,
+                     bool conContenitori=false){
   string f=dirTemp+"/q"+to_string(nQuery++)+".smt2";
   {
     ofstream q(f);
@@ -5000,6 +5540,7 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
     for (const string& r:o.ctx->righe) q << r << "\n";
     if (conLeggi) for (const string& r:o.ctx->leggi) q << r << "\n";
     if (conAttributi) for (const string& r:o.ctx->ipotesiAttributi) q << "(assert " << r << ")\n";
+    if (conContenitori) for (const string& r:o.ctx->ipotesiContenitori) q << "(assert " << r << ")\n";
     q << "(assert " << o.pc << ")\n";
     q << "(assert " << obiettivo << ")\n";
     q << "(check-sat)\n";
@@ -5888,7 +6429,12 @@ static int leggiPcd(const string& fn,string& versione){
     x.code=(unsigned char)line[0]-31;
     x.op=line.substr(1);
     x.n=atoll(x.op.c_str());
-    if (x.code==P_CALL) x.callConFlag=x.op.find_first_of("NS")!=string::npos;
+    if (x.code==P_CALL) {
+      size_t sp=x.op.find(' ');
+      string fl=sp==string::npos?"":x.op.substr(sp+1);
+      x.callConFlag=fl.find_first_of("NS")!=string::npos;
+      x.spreadFlag=fl.find('S')!=string::npos;
+    }
     if (x.code<0 || x.code>MAX_PCODE) return 4;
     prg.push_back(x);
     if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
@@ -6212,7 +6758,7 @@ int main(int argc,char** argv){
   stable_sort(obblighi.begin(),obblighi.end(),[](const Obbligo& a,const Obbligo& b){
     return a.riga!=b.riga?a.riga<b.riga:a.seq<b.seq;
   });
-  int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0;
+  int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0, conCont=0;
   for (const Obbligo& o:obblighi) {
     string mod1, mod2;
     if (o.fisso!=-2) {
@@ -6222,13 +6768,13 @@ int main(int argc,char** argv){
       if (o.fisso==0) printf("  error: %s\n",o.errore.c_str());
       continue;
     }
-    string esito=chiedi(o,eNot(o.ok),mod1);
+    string esito=o.ipotesiC?"sat":chiedi(o,eNot(o.ok),mod1);
     string giudizio, cex;
     bool possibile=false;
     // change attributi-verify: un'unita' con ipotesi sugli attributi (non nil) le usa, dopo la query
     // senza ipotesi, anche per confutare: un controesempio rispetta le ipotesi
     bool A=!o.ctx->ipotesiAttributi.empty();
-    if (esito=="sat" && A) {
+    if (esito=="sat" && A && !o.ipotesiC) {
       string ea=chiedi(o,eNot(o.ok),mod2,false,true);
       if (ea=="unsat") { giudizio="proved assuming attributes"; esito=""; }
       else { esito=ea; mod1=mod2; }
@@ -6237,7 +6783,7 @@ int main(int argc,char** argv){
     else if (esito=="unsat") giudizio="proved";
     else if (esito=="sat" && !o.approx) {
       if (o.negato) { giudizio="refuted"; cex=mod1; }
-      else if (chiedi(o,o.cattivo,mod2,false,A)=="sat") { giudizio="refuted"; cex=mod2; }
+      else if (o.cattivo!="false" && chiedi(o,o.cattivo,mod2,false,A)=="sat") { giudizio="refuted"; cex=mod2; }
       else { giudizio="not proved"; cex=mod1; possibile=true; }
     } else {
       giudizio="not proved";
@@ -6245,7 +6791,7 @@ int main(int argc,char** argv){
     }
     // non dimostrato: con le ipotesi di legge (change leggi-in-verify), poi con leggi e attributi
     // (un controesempio, se c'e', e' allora uno che rispetta le ipotesi)
-    if (giudizio=="not proved" && !o.ctx->leggi.empty()) {
+    if (giudizio=="not proved" && !o.ctx->leggi.empty() && !o.ipotesiC) {
       string e2=chiedi(o,eNot(o.ok),mod2,true);
       if (e2=="unsat") { giudizio="proved assuming laws"; cex.clear(); possibile=false; }
       else if (A) {
@@ -6255,11 +6801,32 @@ int main(int argc,char** argv){
       }
       else if (e2=="sat") { cex=mod2; possibile=true; }
     }
+    // change contenitori-verify: le ipotesi sui contenitori (un marchio dichiarato, un valore non
+    // congelato), da sole e poi con le altre dell'unita'. Solo per un obbligo che ne ha una: ogni
+    // ipotesi e' un booleano libero che compare solo nel suo obbligo (assunta dopo, non vincola
+    // niente), quindi non aiuta gli altri
+    if (giudizio=="not proved" && o.ipotesiC) {
+      bool L=!o.ctx->leggi.empty();
+      string e4=chiedi(o,eNot(o.ok),mod2,false,false,true);
+      if (e4=="unsat") { giudizio="proved assuming containers"; cex.clear(); possibile=false; }
+      else if (e4=="sat" && o.ipotesiC && !L && !A) { cex=mod2; possibile=true; }
+      else if (L || A) {
+        string e5=chiedi(o,eNot(o.ok),mod2,L,A,true);
+        if (e5=="unsat") {
+          giudizio=string("proved assuming ")+(L?"laws, ":"")+(A?"attributes, ":"")+"containers";
+          size_t v=giudizio.rfind(", ");
+          giudizio.replace(v,2," and ");
+          cex.clear(); possibile=false;
+        }
+        else if (e5=="sat" && o.ipotesiC) { cex=mod2; possibile=true; }
+      }
+    }
     bool dimostrato=giudizio.compare(0,6,"proved")==0;
     if (dimostrato) {
       dimostrati++;
       if (giudizio.find("laws")!=string::npos) conLeggi++;
       if (giudizio.find("attributes")!=string::npos) conAttr++;
+      if (giudizio.find("containers")!=string::npos) conCont++;
     }
     else if (giudizio=="refuted") confutati++;
     else aperti++;
@@ -6271,6 +6838,7 @@ int main(int argc,char** argv){
   string leggiUsate;
   if (conLeggi>0) leggiUsate=to_string(conLeggi)+" assuming laws";
   if (conAttr>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conAttr)+" assuming attributes";
+  if (conCont>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conCont)+" assuming containers";
   if (!leggiUsate.empty()) leggiUsate=" ("+leggiUsate+")";
   printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
   string pulisci="rm -rf "+virgolette(dirTemp);

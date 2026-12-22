@@ -1,0 +1,9 @@
+-- un tipo di referenza fra classi
+class A
+end
+class B(A)
+end
+proc r(A@ v)
+end
+var B b := B()
+r(@b)

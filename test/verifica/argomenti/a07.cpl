@@ -1,0 +1,4 @@
+-- un variadico per nome
+proc pa(int a ...)
+end
+pa(a:=1)

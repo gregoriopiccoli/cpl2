@@ -2501,7 +2501,7 @@ runtime `x name not found`, or `cannot be assigned` for a built-in; in methods t
 member table (change nomi-membri-verify, see below); a `LOAD` of a name of `theBuiltIn` is fine: `nomiBuiltin` is now derived from the
 built-in table (see "Built-ins" below), plus `error`; `@x` (`LOADREF`) is
 checked the same way, but a built-in counts as undeclared too: `@At: not a variable`), `member x of C` (`o.x`, `o.x := v`, `C.x` on a module class), `index` and `key` (see "Indexes and
-keys" below), `argument p of f` and `arguments of f` (the arguments of a call to a built-in, see "Built-ins"
+keys" below), `type of element` and `modifiable` (see "Container writes" below), `argument p of f` and `arguments of f` (the arguments of a call to a built-in, see "Built-ins"
 below), `pre of f` and `overflow` also for the domain errors of built-ins (see "Domain errors of
 built-ins"), `class C`
 (each non-generic class of the module: the declaration rules the interpreter checks at `ENDCLASS`,
@@ -2609,8 +2609,9 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   loop heads' own errors are the obligations `for <i>`/`for each` (see "Loop heads" below). `try`: the body
   runs on the current state; catches and the code after `finally` start from the entry state with
   everything the `try` writes made arbitrary.
-- **Calls**: `CALL n` (no `N`/`S` flag; `V` and `P` do not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
-  (the value carries `func`), with no `@` or variadic parameters, is **resolved**: type
+- **Calls**: `CALL n` (no `S` flag; names, `@` and variadics are matched first, see "Argument
+  matching" below; `V` and `P` do not count) on a func/proc of the module read with `LOAD_LOCAL`/`LOAD_MODULE`
+  (the value carries `func`) is **resolved**: type
   obligations on the arguments, the callee's head re-run with the parameters bound (`M_TESTA`: its
   `PRE`s become `pre of f` at the call line; the head's `Esec` gets the caller's `ingressi`, so a
   refuted `pre of f` prints the caller's inputs as counterexample — before 2026-12-19 it printed
@@ -2881,6 +2882,74 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `type of f refuted`, run in `controesempi.cpl`). Manuals: `docs/verify in cpl2.md` 1, 3, 3.1, 5.4, 8,
   `docs/moduli in cpl2.md` 7.2, 11. Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-22-moduli-verify`.
+- **Container writes** (change contenitori-verify): obligations `type of element` and `modifiable`.
+  `Val::marchioEsatto` says `dich` is exactly the container's mark: `segnaClasse` sets it when a fresh
+  literal (`elementi` still there, never stored) goes into a slot `array[T]`/`dict[T]`; also a typed
+  constructor (`CALL` on a type value with a container `tipoS`: a new exact `#array`/`#dict`, each
+  element/value checked, its length/keys in `letterali`), `Keys`/`Values`/`ToArray` (`risultatoBI`) and
+  `Clone()` of array/dict/tuple (same `dich`, a new object). **Freezing**: `Val::congelato` (1 frozen; 2
+  built here at `epocaNuovo`) and `Stato::epoca`, bumped by `eventoCongelo()` at `CONST` (which also sets
+  `congelato=1` and, for an exact value, puts its `id` in `Stato::congelatiId`, kept by a merge only
+  when in every branch), `STORE_INIT`, `effetti()`, `havoc()`; `congelo(v)` = 1 / 2 (built here,
+  same epoch, path not approximate) / 0. `nuovoOggetto` marks literals, constructors, `C()`
+  (`oggettoNuovo`'s callers), `Clone`; a non-portable module constant read in a function is frozen.
+  `obbligoModificabile(r)`: 2 nothing, 1 a certain `modifiable` error (also on an approximate value),
+  0 the hypothesis. `obbligoElemento(r, v)` (array/dict with one element type, not `any`): exact mark
+  -> `entra`, refutable; upper bound -> refuted only when `entra` is literally false, else `ok` = `entra
+  and h`. Hypotheses are fresh bools `hc<n>` in `Ctx::ipotesiContenitori` (`ipotesiContenitore()`),
+  asserted only by `chiedi(..., conContenitori)`: after every other query a `not proved` asks with them
+  (`proved assuming containers`), then with laws/attributes too (`proved assuming laws, attributes and
+  containers`); summary `<c> assuming containers`; hidden without `--all`. Only an obligation built
+  with a hypothesis (`Obbligo::ipotesiC`, `obbligoIpotesi`) asks those queries, and it skips the ones
+  without them (certainly `sat`: `hc` is free and appears nowhere else, so assumed afterwards it
+  constrains nothing) and the refutation query when `cattivo` is `false`: asking for every `not
+  proved` of a unit with hypotheses took `verify` on every fixture from 47 s to 74 s, now 47 s. Side
+  effect: an obligation whose path is unreachable is `proved assuming containers`, not `proved`
+  (`domini_builtin:59`, `index_bounds:50`, `int64:47`). Hooks: `indicizza(true)`
+  (`modifiable` then element, as `elemento()`), `chiamataBuiltin` (`modifiable` before `condizioniBI`,
+  like the bodies: `erroreCongelato` comes before the index check; element for `Append`/`Insert`),
+  `STOREX` on an instance (`di` a class name, not `this` in `Init`/`campi.init`). `elementoLetto`: an
+  element read from a container with a `dich` is a value of its element type (approximate), frozen if
+  the container is. Owner's decision **pending** (design D5): hypotheses hidden as `proved assuming
+  containers` instead of a visible `not proved`. Not done: union slots, unresolved calls marking
+  arguments, `COMPR_APPEND`, `MULTISTORESLICE`, `@x`, a container inside a frozen instance. Test:
+  `test/verifica/contenitori_scritture.cpl` (11 refuted cases in `controesempi.cpl`); `.ver` changed:
+  `attributi_tipi`, `attributi_valori`, `domini_builtin`, `indici_chiavi`, `invarianti_classe`,
+  `leggi_ipotesi`, `nomi_membri`, `stati_verify` (new `assuming containers` lines; `stati_verify:8`
+  `type of result` now proved: an element of a marked `array[int]` is an int), `riceventi` (one z3
+  value). Manual: `docs/verify in cpl2.md` 3, 4, 5.5, 8. Spec: `openspec/specs/contract-verifier`
+  (change `contenitori-verify`, not archived).
+- **Argument matching** (change argomenti-nome-verify): `NAMEDPARM b` pushes a marker (`Val::nomeArg`),
+  `LOADREF x` a value with `rif` (no longer making the path approximate: every call, resolved or not,
+  makes `x` arbitrary when the callee may write it); `Ins::spreadFlag` is the `S` of `CALL` (spread
+  calls stay opaque). `Esec::abbina` repeats `abbinaArgomenti` (messages included, `?` for a marker
+  without a value); `preparaLegame(g, raw, chiamato, nomeObbligo, targs, consentiRif, Legame&)` runs it
+  on a unit's parameters, then the checks of `legaPassato` in parameter order (`is by reference: pass
+  @name`; the type of `@x`, `tipoDiVar` of the caller's slot found by `chiaveRif`, equal to the
+  parameter's: `ugualiTipi` or `sottotipoCerto` both ways; certainly different only for base types and
+  containers (`tipoStrutturale`), two module classes, or int/bool against another kind, printed by
+  `stampaTipoS` as `stampaTipo` does; unknown: `not proved`). An error is `obbligoFisso("arguments of
+  f", 0, message)` (decided without the solver like `class C`, `error:` line; `-1` = not proved) and the
+  call stays opaque; positional calls with too many arguments too (they used to be unresolved
+  silently). The name in messages is `nomeChiamato` (a method's bare name; an instantiation `f[int]`
+  only with printable base type arguments). `chiamataRisolta(g, Legame, ...)`: a parameter not passed
+  is its literal default (`Parm::defIni/defFine`, `defaultLetterale` runs the pcodes through `passo`),
+  any value of its type for a computed default, `nil` without default (checked: a `T!` not passed is
+  `type of a refuted`, as `-c`); a `@` parameter holds the caller's value in the head, the caller's slot
+  becomes `nuovoVar` of its declared type when `Unita::rifScritti` (a `STORE*`/`LOADREF` of the name in
+  the body) has it, and in the tail the parameter is the new value (`old.p` stays); a variadic is a new
+  exact `#array`/`#dict` marked with `Parm::elem` (`va` tells `...` from `*`), each extra checked with
+  `obbligoElemento`, its length/keys in `letterali` of the head and, when `Unita::corpoSenzaChiamate`,
+  of the tail. `applica` only when every parameter is passed and none is `@`/variadic. Built-ins:
+  `chiamataBuiltinPerNome` (any non-spread call) matches with names, fills skipped defaults from
+  `ParBI::defTesto` and calls `chiamataBuiltin` with `passati`; too many arguments is now the fixed
+  obligation with `error:`. Other modules: names and variadics, no references. Tests:
+  `test/verifica/argomenti_nome.cpl` (8 refuted cases in `controesempi.cpl`, plus two of
+  `chiamate_metodi.cpl`) and `test/verifica/argomenti/a*.cpl` (one matching error each: `verify_test.sh`
+  compares the first `arguments of ... refuted` + `error:` with the interpreter's stderr). `.ver`
+  changed: `chiamate_builtin_modulo`, `chiamate_metodi`, `classi`. `verify` on every fixture 45.9 s ->
+  47.1 s. Manual: `docs/verify in cpl2.md` 3, 5.4, 8. Spec: `openspec/specs/contract-verifier` (change
+  `argomenti-nome-verify`, not archived).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -3043,14 +3112,14 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check (2026-12-22). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
 `invariant`s of generic classes and other modules, `with` predicates, strings and containers, generics, states, invariants
 and attributes of other modules' classes, states of generic classes,
-named/spread arguments (built-ins too, and a built-in taken with `from` or held in a variable), the
+spread arguments (built-ins too), a built-in taken with `from` or held in a variable, the
 UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
 `verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`

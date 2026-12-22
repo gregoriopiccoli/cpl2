@@ -126,7 +126,9 @@ chiamate_metodi:6: pre failed
 chiamate_metodi:6: pre failed
 chiamate_metodi:70: x: value nil is not compatible with type int!
 chiamate_metodi:12: pre failed
-chiamate_metodi:110: nascosto is local to class chiamate_metodi.A
+chiamate_metodi:111: nascosto is local to class chiamate_metodi.A
+chiamate_metodi:100: too many parameters calling m
+chiamate_metodi:6: pre failed
 aritmetica_generi:14: the left operand of + is nil
 aritmetica_generi:32: mod not implemented
 aritmetica_generi:36: integer div with a non integer
@@ -153,9 +155,9 @@ stati_verify:89: ospite: the instance is not in state stati_verify.Porta.Aperta
 stati_verify:20: the left operand of > is nil
 stati_verify:102: the left operand of > is nil
 stati_verify:121: not with a non boolean expression
-controesempi:46: rompi: the invariant of line 6 of invarianti_classe.C is false
+controesempi:48: rompi: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:58: D: the invariant of line 25 of invarianti_classe.D is false
-controesempi:46: P: the invariant of line 31 of invarianti_classe.P is false
+controesempi:48: P: the invariant of line 31 of invarianti_classe.P is false
 invarianti_classe:63: x: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:77: x: the invariant of line 6 of invarianti_classe.C is false
 moduli_q:12: pre failed
@@ -165,3 +167,22 @@ moduli:25: y: value a is not compatible with type int
 moduli:29: p: value 0 is not compatible with type <class moduli_q.punto>
 moduli_q:18: pre failed
 moduli:44: i: value nil is not compatible with type int!
+contenitori_scritture:8: array[int]: value x is not compatible with type int
+contenitori_scritture:14: array[int]: value y is not compatible with type int
+contenitori_scritture:20: array[float]: value z is not compatible with type float
+contenitori_scritture:32: array[int]: value z is not compatible with type int
+contenitori_scritture:38: Append: the value is constant and cannot be modified
+contenitori_scritture:43: array: the value is constant and cannot be modified
+contenitori_scritture:49: Append: the value is constant and cannot be modified
+contenitori_scritture:55: array[int]: value w is not compatible with type int
+contenitori_scritture:60: dict[str]: value 1 is not compatible with type str
+contenitori_scritture:71: x: the instance is constant and cannot be modified
+contenitori_scritture:77: array[str]: value 1 is not compatible with type str
+argomenti_nome:7: pre failed
+argomenti_nome:25: a: value nil is not compatible with type int!
+argomenti_nome:30: parameter 'c' not found calling p
+argomenti_nome:33: too many parameters calling p
+argomenti_nome:50: pre failed
+argomenti_nome:69: parameter 'v' is int@, @ff is float calling incrementa
+argomenti_nome:81: array[int]: value x is not compatible with type int
+argomenti_nome:94: At: occurrence must be >= 1

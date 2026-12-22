@@ -1,0 +1,26 @@
+contenitori_scritture:8: index proved
+contenitori_scritture:8: type of element refuted
+contenitori_scritture:14: type of element refuted
+contenitori_scritture:19: pre of array.Insert proved
+contenitori_scritture:20: pre of array.Insert proved
+contenitori_scritture:20: type of element refuted
+contenitori_scritture:26: index proved
+contenitori_scritture:31: modifiable proved assuming containers
+contenitori_scritture:31: type of element proved assuming containers
+contenitori_scritture:32: modifiable proved assuming containers
+contenitori_scritture:32: type of element refuted
+  counterexample: a = <other value>
+contenitori_scritture:38: modifiable refuted
+contenitori_scritture:43: index proved
+contenitori_scritture:43: index not proved
+contenitori_scritture:43: modifiable refuted
+contenitori_scritture:43: type of element proved assuming containers
+contenitori_scritture:49: modifiable refuted
+contenitori_scritture:55: index proved
+contenitori_scritture:55: type of element refuted
+contenitori_scritture:60: type of element refuted
+contenitori_scritture:66: class C proved
+contenitori_scritture:71: modifiable refuted
+contenitori_scritture:77: type of element refuted
+  counterexample: d = <other value>
+verify: 11 proved (4 assuming containers), 11 refuted, 1 not proved

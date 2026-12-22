@@ -7,7 +7,7 @@ riceventi:20: assert refuted
 riceventi:25: assert refuted
   counterexample: a = 0, o = <other value>
 riceventi:29: assert refuted
-  counterexample: a = 0
+  counterexample: a = -6882980853002207233
 riceventi:35: assert proved
 riceventi:40: assert proved
 verify: 2 proved, 5 refuted, 0 not proved

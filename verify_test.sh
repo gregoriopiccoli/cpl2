@@ -33,7 +33,7 @@ for ver in "$dir"/*.ver; do
   if [ $rc -ne $atteso ]; then fallito "$b (exit $rc, expected $atteso)"; continue; fi
   (cd "$tmp" && "$qui/verify" "$b") > "$tmp/$b.breve"
   # senza --all: le righe "proved" e "proved assuming ..." (che non hanno controesempio) spariscono
-  awk '/: .* proved( assuming (laws|attributes|laws and attributes))?$/ && !/ not proved$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
+  awk '/: .* proved( assuming .*)?$/ && !/ not proved$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
   if ! cmp -s "$tmp/$b.atteso" "$tmp/$b.breve"; then
     fallito "$b (output without --all)"; diff "$tmp/$b.atteso" "$tmp/$b.breve" >&2; continue
   fi
@@ -74,6 +74,18 @@ for f in "$tmp"/dich/*.cpl; do
   ver=$(cd "$tmp/dich" && "$qui/verify" "$b" | awk '/: class .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
   if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
   else fallito "dichiarazioni/$b (interpreter: $int; verify: $ver)"; fi
+done
+# l'obbligo arguments of (change argomenti-nome-verify): ogni caso di argomenti/ ha una chiamata che
+# l'interprete rifiuta abbinando gli argomenti; verify deve confutarla con la stessa riga e lo stesso messaggio
+mkdir "$tmp/arg"
+cp "$dir"/argomenti/*.cpl "$tmp/arg"/
+for f in "$tmp"/arg/*.cpl; do
+  b=$(basename "$f" .cpl)
+  (cd "$tmp/arg" && "$qui/compiler" "$b.cpl") || { fallito "argomenti/$b (compilation)"; continue; }
+  int=$(cd "$tmp/arg" && "$qui/interpreter" "$b" 2>&1)
+  ver=$(cd "$tmp/arg" && "$qui/verify" "$b" | awk '/: arguments of .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
+  else fallito "argomenti/$b (interpreter: $int; verify: $ver)"; fi
 done
 # un .pcd scritto con errori di compilazione (PCODEEND 1) e' rifiutato come dall'interprete
 printf 'var int k := 1\nfunc int f(int i) pure\n  result := k\nend\n' > "$tmp/puro_err.cpl"

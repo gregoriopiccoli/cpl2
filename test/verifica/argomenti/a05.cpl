@@ -1,0 +1,5 @@
+-- una referenza di troppo
+proc p(int a)
+end
+var int x := 1
+p(@x)

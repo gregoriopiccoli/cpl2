@@ -1603,3 +1603,100 @@ SHALL avere l'obbligo `class C` deciso come per una base del modulo.
 #### Scenario: una classe di un altro modulo come tipo
 - **WHEN** il modulo `q` dichiara `class punto` e il programma ha `proc p(any x)` con `var q.punto v := x`
 - **THEN** il rapporto contiene `type of v refuted` con un controesempio che non è un `punto`
+
+### Requirement: Gli argomenti si abbinano come nell'interprete
+Per una chiamata con argomenti per nome, referenze `@v` o variadici a una func o proc del modulo, a un
+metodo risolto o a un built-in, `verify` SHALL abbinare argomenti e parametri come l'interprete:
+posizionali dal primo parametro, nomi al loro parametro, avanzi ai variadici, gli altri al default
+letterale, a un valore qualunque del tipo (default calcolato) o a `nil`.
+
+#### Scenario: un argomento per nome
+- **WHEN** una proc ha `proc p(int! a, int! b := 2)` con `pre b > a`, e una proc esegue `p(5, b:=1)`
+- **THEN** il rapporto contiene `pre of p refuted`
+
+#### Scenario: un default letterale
+- **WHEN** la stessa proc esegue `p(1)`
+- **THEN** con `--all` l'obbligo `pre of p` è `proved`
+
+### Requirement: Gli errori di abbinamento sono certi
+Un errore di abbinamento (nome che non c'è, passato due volte, troppi argomenti, referenza mancante o
+di troppo, tipi di referenza diversi, variadico per nome) SHALL dare l'obbligo `arguments of f`
+`refuted`, deciso senza solver, con la riga `  error: <messaggio dell'interprete>` al posto del
+controesempio.
+
+#### Scenario: un nome che non c'è
+- **WHEN** una proc esegue `p(1, c:=3)` con `p` dichiarata `proc p(int a, int b := 2)`
+- **THEN** il rapporto contiene `arguments of p refuted` seguito da `  error: parameter 'c' not found calling p`
+
+#### Scenario: troppi argomenti
+- **WHEN** una proc esegue `p(1, 2, 3)`
+- **THEN** il rapporto contiene `arguments of p refuted` seguito da `  error: too many parameters calling p`
+
+#### Scenario: una referenza di tipo diverso
+- **WHEN** una proc ha `var float ff := 1.0` ed esegue `r(@ff)` con `proc r(int@ v)`
+- **THEN** il rapporto contiene `arguments of r refuted` seguito da `  error: parameter 'v' is int@, @ff is float calling r`
+
+### Requirement: Le chiamate con referenze sono risolte
+Una chiamata a una func o proc del modulo con parametri `@` legati a variabili del chiamante SHALL essere
+risolta: nella testa il parametro vale la variabile, dopo la chiamata la variabile è un valore
+qualunque del suo tipo, e nei `post` assunti il parametro nomina il nuovo valore e `old` quello salvato.
+
+#### Scenario: scambia
+- **WHEN** una proc dichiara `proc scambia(int@ a, int@ b)` con `post a = old.b and b = old.a`, e una proc esegue `var int x := 1, y := 2`, `scambia(@x, @y)` e `assert x = 2 and y = 1`
+- **THEN** con `--all` l'obbligo `assert` è `proved`
+
+### Requirement: Le chiamate con variadici sono risolte
+Un parametro `T a ...` SHALL ricevere gli avanzi posizionali come un array di lunghezza nota, e `T d*` i
+nomi sconosciuti come un dict con quelle chiavi.
+
+#### Scenario: la lunghezza di un variadico
+- **WHEN** una func `func int! conta(int a ...)` con `post result = a.Len` esegue `result := a.Len`, e una proc esegue `assert conta(1, 2, 3) = 3`
+- **THEN** con `--all` l'obbligo `assert` è `proved`
+
+### Requirement: Il tipo degli elementi scritti in un contenitore marcato
+Una scrittura di un elemento (`a[i] := v`, `d[k] := v`, `Append`, `Insert`) su un array o un dict di
+marchio noto SHALL dare l'obbligo `type of element`, vero quando il valore entra nel tipo degli elementi
+del marchio, con la promozione int -> float; su un contenitore aperto SHALL non dare l'obbligo.
+
+#### Scenario: un elemento del tipo sbagliato
+- **WHEN** una proc esegue `var array[int] a := [1]` e `a[0] := "x"`
+- **THEN** il rapporto contiene `type of element refuted`, e l'interprete con `-c` si ferma con `array[int]: value x is not compatible with type int`
+
+#### Scenario: Append su un contenitore marcato
+- **WHEN** una proc esegue `var array[int] a := [1]` e `a.Append("y")`
+- **THEN** il rapporto contiene `type of element refuted`
+
+#### Scenario: un letterale aperto
+- **WHEN** una proc esegue `var any a := [1]` e `a[0] := "x"`
+- **THEN** il rapporto non contiene `type of element` per quella riga
+
+### Requirement: Il marchio di un contenitore letto da uno slot
+Per un contenitore letto da uno slot `array[T]`/`dict[T]` senza marchio esatto noto, un valore che non
+entra in `T` SHALL rendere `type of element` `refuted`; uno che entra SHALL renderlo `proved assuming
+containers` (l'ipotesi: il marchio è quello dichiarato), mai `proved`.
+
+#### Scenario: un parametro tipizzato
+- **WHEN** una proc ha il parametro `array[int]! a` ed esegue `a[0] := 5`
+- **THEN** con `--all` l'obbligo `type of element` è `proved assuming containers`
+
+### Requirement: La scrittura in un valore costante
+Una scrittura in un contenitore (`a[i] := v`, `Append`, `Insert`, `Remove`, `Clear`) o in un attributo
+di un'istanza SHALL dare l'obbligo `modifiable`: `refuted` quando il valore viene da una costante
+(congelato dal `const` profondo), ovvio quando è stato costruito nell'unità senza passare da una
+costante, `proved assuming containers` quando non si sa.
+
+#### Scenario: Append su una costante
+- **WHEN** una proc esegue `const array[int] k := [1, 2]` e `k.Append(3)`
+- **THEN** il rapporto contiene `modifiable refuted`, e l'interprete si ferma con `Append: the value is constant and cannot be modified`
+
+#### Scenario: un elemento di una costante
+- **WHEN** una proc esegue `const array[array[int]] m := [[1]]` e `m[0][0] := 2`
+- **THEN** il rapporto contiene `modifiable refuted`
+
+### Requirement: Il riepilogo conta le ipotesi sui contenitori
+Le righe `proved assuming containers` SHALL essere nascoste senza `--all` come le altre ipotesi, e il
+riepilogo SHALL contarle come `<c> assuming containers` fra le parentesi dei `proved` quando c > 0.
+
+#### Scenario: il riepilogo
+- **WHEN** un programma ha un solo obbligo, `proved assuming containers`
+- **THEN** l'ultima riga è `verify: 1 proved (1 assuming containers), 0 refuted, 0 not proved`

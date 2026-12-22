@@ -1,0 +1,5 @@
+-- una referenza di tipo diverso
+proc r(int@ v)
+end
+var float ff := 1.0
+r(@ff)

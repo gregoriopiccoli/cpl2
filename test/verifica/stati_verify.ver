@@ -1,7 +1,8 @@
 stati_verify:8: overflow proved
 stati_verify:8: index proved
-stati_verify:8: type of result not proved
-  possible counterexample: this.dati = <other value>
+stati_verify:8: type of result proved
+stati_verify:14: modifiable proved assuming containers
+stati_verify:14: type of element proved assuming containers
 stati_verify:16: class Pila proved
 stati_verify:20: operand refuted
   counterexample: this.saldo = nil
@@ -27,6 +28,7 @@ stati_verify:80: type of result proved
 stati_verify:83: post proved
 stati_verify:86: class Porta proved
 stati_verify:89: state for ospite refuted
+stati_verify:94: modifiable proved assuming containers
 stati_verify:94: state for ospite proved
 stati_verify:95: assert proved
 stati_verify:102: operand refuted
@@ -48,4 +50,4 @@ stati_verify:133: state of Rubinetto.apri proved
 stati_verify:134: state of Rubinetto.chiudi not proved
   possible counterexample: r = <other value>, r.aperto = false
 stati_verify:137: pre of riempi proved
-verify: 29 proved, 7 refuted, 6 not proved
+verify: 33 proved (3 assuming containers), 7 refuted, 5 not proved

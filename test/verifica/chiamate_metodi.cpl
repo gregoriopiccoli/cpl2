@@ -88,8 +88,9 @@ proc lettura()
   assert g = 1
 end
 
--- come oggi: un parametro (puo' essere una derivata, anche di un altro modulo), troppi argomenti,
--- un argomento per nome
+-- un parametro (puo' essere una derivata, anche di un altro modulo) resta opaco; troppi argomenti
+-- e un argomento per nome si abbinano come l'interprete (change argomenti-nome-verify): arguments of
+-- A.m refuted, pre of A.m refuted
 proc parametro(A! a)
   ? a.m(0)
 end

@@ -1,0 +1,4 @@
+-- un parametro passato due volte
+proc p(int a, int b := 2)
+end
+p(1, a:=3)
