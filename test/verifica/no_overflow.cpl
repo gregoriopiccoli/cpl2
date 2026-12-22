@@ -1,0 +1,20 @@
+-- verify --no-overflow: gli obblighi overflow non si elencano, il resto si'. Senza l'opzione
+-- (no_overflow.ver) la somma di fib e' "overflow not proved" (fib(92) trabocca davvero) e
+-- successivo ha "overflow refuted"; con l'opzione (verify_test.sh) restano solo dividi e assert
+
+func int! fib(int! n)
+  if n<2
+    result:=1
+  else
+    result:=fib(n-1)+fib(n-2)
+  end
+end
+
+func int! successivo(int! n)
+  result:=n+1
+  assert result>n
+end
+
+func int dividi(int! a, int! b)
+  result:=a div b
+end

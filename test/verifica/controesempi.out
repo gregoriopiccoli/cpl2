@@ -186,3 +186,6 @@ argomenti_nome:50: pre failed
 argomenti_nome:69: parameter 'v' is int@, @ff is float calling incrementa
 argomenti_nome:81: array[int]: value x is not compatible with type int
 argomenti_nome:94: At: occurrence must be >= 1
+no_overflow:14: integer overflow
+no_overflow:19: integer division by zero
+no_overflow:19: integer overflow

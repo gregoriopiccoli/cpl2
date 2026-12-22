@@ -63,6 +63,17 @@ else fallito "blocchi_modulo (exit $rc: $(cat "$tmp/blocchi_modulo.err"))"; fi
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/cbm.err")" = "chiamate_builtin_modulo:4: too many parameters calling At" ]; then passati=$((passati+1))
 else fallito "chiamate_builtin_modulo (exit $rc: $(cat "$tmp/cbm.err"))"; fi
+# --no-overflow: no_overflow.cpl senza gli obblighi overflow (i suoi .ver li ha), il resto uguale
+(cd "$tmp" && "$qui/verify" --no-overflow --all no_overflow) > "$tmp/no_overflow.nov"
+rc=$?
+cat > "$tmp/no_overflow.atteso" <<'FINE'
+no_overflow:15: assert proved
+no_overflow:19: division by zero refuted
+  counterexample: a = -9223372036854775808, b = 0
+verify: 1 proved, 1 refuted, 0 not proved
+FINE
+if [ $rc -eq 1 ] && cmp -s "$tmp/no_overflow.atteso" "$tmp/no_overflow.nov"; then passati=$((passati+1))
+else fallito "no_overflow (--no-overflow, exit $rc)"; diff "$tmp/no_overflow.atteso" "$tmp/no_overflow.nov" >&2; fi
 # l'obbligo class (change verifica-dichiarazioni-classi): ogni caso di dichiarazioni/ ha una classe
 # che l'interprete rifiuta; verify deve confutarla con la stessa riga e lo stesso messaggio
 mkdir "$tmp/dich"

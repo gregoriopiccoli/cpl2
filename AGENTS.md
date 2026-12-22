@@ -2474,7 +2474,7 @@ accepted. A bare alias still prints `nil`
 
 ## `verify`: the contract verifier
 
-`./verify [--all] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+`./verify [--all] [--no-overflow] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
 running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
 appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
 or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:
@@ -2485,7 +2485,11 @@ fixed in change verifica-dichiarazioni-classi), `verify: solver not found: z3`, 
 (+ usage). Report on stdout, in line order: `<module>:<line>: <obligation> <outcome>` for every
 obligation `refuted` or `not proved` (with `--all` also `proved` and `proved assuming laws`), then `  counterexample: a = 5,
 b = nil` (or `  possible counterexample:` for a `not proved` one), last line `verify: <p> proved,
-<r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0.
+<r> refuted, <n> not proved`. Exit 1 if something is refuted, else 0. `--no-overflow`
+(2026-12-23) drops the `overflow` obligations in `obbligo()` (not listed, not counted) while the path
+still assumes there is none, so the other results hold "if there is no overflow"; the interpreter is
+unchanged. Test: `test/verifica/no_overflow.cpl` (its `.ver` has the overflows; `verify_test.sh` also
+checks the output with the option; its three refuted cases run in `controesempi.cpl`).
 
 Obligations: `assert`, `invariant` (loop invariants: at loop entry and at the end of each turn, see "Invariants"), `for <i>` and `for each` (loop heads, see below), `post` (in the function's own unit), `pre of f` (at each resolved call),
 `overflow` (`+ - *`, unary minus, `/`, `div`, `FOR_NEXT`), `division by zero` (`/ div mod`),
@@ -3112,7 +3116,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22); 110 with `no_overflow.cpl` and its `--no-overflow` check (2026-12-23). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

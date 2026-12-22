@@ -49,6 +49,9 @@ static map<int,vector<int>> saltiVerso;  // numero di LABEL -> indici dei salti 
 static vector<int> fineDi;               // FUNC/PROC/CLASS/WITH_TYPE/TRY -> indice della fine
 static vector<int> inBlocco;             // profondita' dei blocchi begin (BEGIN...ENDBEGIN) di ogni pcode
 static string nomeModulo;
+// --no-overflow: gli obblighi overflow non si elencano; il cammino assume comunque che non ci sia
+// overflow, come dopo ogni controllo implicito
+static int noOverflowOpzione=0;
 
 static bool eSalto(int c){
   return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE || c==P_CASE_TYPE ||
@@ -1461,6 +1464,7 @@ struct Esec {
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
+    if (noOverflowOpzione && nome=="overflow") registra=false;
     bool mostra=registra && modoInv!=2 && !modoLegge && (modo==M_UNITA || (modo==M_TESTA && (nome.compare(0,7,"pre of ")==0 || nome.compare(0,9,"state of ")==0)));
     if (mostra) {
       Obbligo o;
@@ -5589,6 +5593,7 @@ static int tuttiOpzione=0, helpOpzione=0;
 static const char* solverOpzione=nullptr;
 static const cliOpzione tabOpzioni[]={
   {"all",0,NULL,"also list the proved obligations",CLI_OPZIONE,&tuttiOpzione},
+  {"no-overflow",0,NULL,"do not check integer overflow (assume it never happens)",CLI_OPZIONE,&noOverflowOpzione},
   {"solver",0,NULL,"the SMT solver to run (default: z3 in the PATH)",CLI_VALORE,&solverOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
 };

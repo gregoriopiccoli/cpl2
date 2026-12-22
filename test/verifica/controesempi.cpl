@@ -282,3 +282,8 @@ prova(argomenti_nome.refNegativo)
 prova(argomenti_nome.tipoDiverso)
 prova(argomenti_nome.elementoSbagliato)
 prova(argomenti_nome.builtinPerNome, "casa")
+-- --no-overflow (i refuted di no_overflow.ver, che l'opzione nasconde o lascia)
+import no_overflow
+prova(no_overflow.successivo, 9223372036854775807)
+prova(no_overflow.dividi, -9223372036854775808, 0)
+prova(no_overflow.dividi, -9223372036854775808, -1)

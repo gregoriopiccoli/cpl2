@@ -25,6 +25,7 @@ reali. Il modulo degli esempi si chiama `m`.
 ./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
 ./verify --all prog           # elenca anche gli obblighi dimostrati
 ./verify --solver /path/z3 prog
+./verify --no-overflow prog     # non controlla gli overflow degli interi
 ```
 
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
@@ -36,6 +37,13 @@ reali. Il modulo degli esempi si chiama `m`.
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
 - **Risolutore:** `z3` dal `PATH`, oppure quello dato con `--solver`: va bene ogni risolutore SMT che
   legga SMT-LIB2 e accetti `-T:10` (10 secondi per domanda).
+- **`--no-overflow`:** gli obblighi `overflow` non si elencano e non si contano nel riassunto; tutti gli
+  altri restano. Il percorso suppone comunque che l'operazione non trabocchi, come dopo ogni controllo
+  implicito, quindi un `proved` vale "se non ci sono overflow": è un'ipotesi data da chi usa
+  l'opzione, non dimostrata. L'interprete continua a fermarsi con `integer overflow`. Serve quando un
+  overflow non si può escludere con un contratto: in `fib` la somma `fib(n-1) + fib(n-2)` è `overflow
+  not proved`, perché di una chiamata `verify` sa solo che il risultato è un `int!`, e il limite del
+  risultato cresce in modo esponenziale (con `fib(0) = fib(1) = 1`, `fib(92)` trabocca davvero).
 - **Uscita:** su stdout, in ordine di riga, una riga per ogni obbligo `refuted` o `not proved` (con
   `--all` anche i `proved`), seguita dall'eventuale controesempio; l'ultima riga è il riassunto.
 
@@ -1190,6 +1198,8 @@ elenca con il motivo (sezione 7). Una legge falsa rende "dimostrato" quello che 
 - **`pre` per gli ingressi.** Diventano ipotesi nel corpo e obblighi in ogni chiamata.
 - **`post` per le funzioni chiamate.** Dopo una chiamata risolta `verify` conosce del risultato solo il
   tipo e i `post`.
+- **`--no-overflow`** quando gli overflow non interessano o non si possono escludere (sezione 1):
+  restano tutti gli altri obblighi.
 - **`assume` per i fatti esterni** che `verify` non può conoscere (i limiti di un dato letto da un
   file). Con prudenza: un `assume` falso rende "dimostrato" quello che segue.
 - **Chiamate risolvibili.** Argomenti posizionali, funzioni del modulo, istanziazioni scritte: sono le
