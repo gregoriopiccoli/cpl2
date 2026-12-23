@@ -194,6 +194,8 @@ end
   ogni `pre`.
 - `>>` non è un operatore: `1 >> 2` è un errore di sintassi. Dopo `begin` una stringa è sempre
   l'etichetta, quindi un `A` che comincia con una stringa va fra parentesi.
+- Con il corpo separato (`docs/parametri in cpl2.md`, sezione 2.5) la freccia sta nella dichiarazione,
+  prima di `...`; i `pre` e i `post` scritti per esteso stanno nel corpo.
 
 ---
 

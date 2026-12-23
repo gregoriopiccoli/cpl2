@@ -1,0 +1,173 @@
+-- corpi separati (change corpi-separati): "..." in fondo alla firma, il corpo piu' avanti
+
+var int! base := 10
+
+func int doppio(int! i) i > 0 >> result = i + i ...
+func [T] T id(T x) ...
+proc somma(int@ t, int! a ...) ...
+func int fatt(int! n) pure local ...
+func int stretta(int! n) n > 0 >> result > 0...
+func int! modulo(int! x) pure abstract
+law modulo.positivo(int! x) modulo(x) >= 0
+func int! assoluto(int! x) <modulo> pure ...
+
+-- si chiama subito, prima del punto in cui e' scritto il corpo
+? doppio(4)
+
+class Animale
+  var str nome := "a", altro := "b"
+  func str verso() ...
+  proc Init(str n) ...
+  var int! cont := base
+  invariant cont > 0 : "cont"
+  func str descrivi()                       -- il corpo sul posto resta valido
+    result := nome + ": " + verso()
+  end
+  proc azzera() ...
+end
+
+class Cane(Animale)
+  func str verso() ...
+  proc sali(int! n) >> cont = old.cont + n ...
+end
+
+class [T] pila
+  var array[T] a := []
+  proc metti(T x) ...
+  func [U] U conv(U u) ...
+  func int get_n() ...
+  with a.Len > 0 Piena
+    func T togli() ...
+  end
+end
+
+-- i corpi, in un ordine qualunque
+... func Cane.verso
+  result := "bau " + inherited()
+end
+
+... func doppio
+  pre base > 0 : "base"
+  var int k := i
+  if k > 1
+    var int z := i
+    k := k + z
+  else
+    k := 2
+  end
+  result := k
+  post result > old.i : "cresce"
+end
+
+... proc pila.metti
+  ? T, " ", x
+  a.Append(x)
+end
+
+... func pila.togli
+  result := a.Remove(a.Len - 1)
+end
+
+... func pila.conv
+  ? U, " ", T
+  result := u
+end
+
+... func pila.get_n
+  result := a.Len
+end
+
+... func id
+  result := x
+end
+
+... proc somma
+  for each int! v in a
+    t := t + v
+  end
+end
+
+... func fatt
+  result := iif(n <= 1, 1, n * fatt(n - 1))
+end
+
+... func stretta
+  result := n
+end
+
+... func assoluto
+  result := iif(x < 0, -x, x)
+end
+
+... proc Animale.Init
+  nome := n
+end
+
+... func Animale.verso
+  result := "?"
+end
+
+... proc Animale.azzera
+  this.cont := 0
+end
+
+... proc Cane.sali
+  cont := cont + n
+end
+
+? doppio(5), " ", id(3), " ", id("x"), " ", fatt(5), " ", stretta(1)
+var int tot := 0
+somma(@tot, 1, 2, 3)
+? tot
+var Cane c := Cane("fido")
+? c.descrivi()
+c.sali(2)
+? c.cont
+var any p := pila[int]()
+p.metti(3)
+? p.n
+? p.togli()
+? p.conv("s")
+test assoluto for each [1, -2]
+? doppio
+? c.sali
+
+-- errori a runtime (prima in corpi_separati_err.cpl)
+try
+  doppio(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p.togli()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c.azzera()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func int divide(int! n) ...
+... func divide
+
+  result := 1 div n
+end
+try
+  ? divide(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func int! vuota() ...
+... func vuota
+end
+try
+  ? vuota()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

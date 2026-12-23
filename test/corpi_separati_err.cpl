@@ -1,0 +1,27 @@
+-- corpi separati: errori, verificati a mano (vedi test/corpi_separati.cpl)
+--
+-- errori di compilazione (codice d'uscita = numero di errori):
+--   func int f() ...                     f has no body: '... func f' is missing   (sul nome)
+--   ... func f  due volte                f already has a body
+--   ... func g  senza dichiarazione, o prima della dichiarazione
+--                                        g is not declared with '...'
+--   ... proc f  con f func               f is declared as a func
+--   ... func C.d  con d solo ereditato   C.d is not declared with '...'
+--   func int f() pure ...  e il corpo che legge la var del modulo x
+--                                        'x' is a module variable: a pure func cannot read it
+--   ... proc p  in un corpo di classe, func int f() abstract ..., law f.a() ...:   syntax error
+--   proc q(int a . . .)  con gli spazi:  syntax error
+--
+-- a runtime: il nome del modulo x usato dal corpo separato e' bloccato, come sul posto:
+--   corpi_separati_err:<riga di end di B>: class corpi_separati_err.B: name 'x' is blocked by class corpi_separati_err.A
+-- codice d'uscita 1
+var int x := 1
+class A
+  proc p() ...
+end
+class B(A)
+  var int x
+end
+... proc A.p
+  ? x
+end

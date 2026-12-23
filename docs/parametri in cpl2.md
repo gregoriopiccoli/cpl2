@@ -125,6 +125,42 @@ cambia(x, v)
 ? x, " ", v          -- 1 [1,99]
 ```
 
+### 2.5 Il corpo lontano dalla dichiarazione: `...`
+
+Se la riga della firma finisce con `...`, il corpo è scritto più avanti nello stesso sorgente, dopo
+`... func <nome>` o `... proc <nome>`:
+
+```
+func int doppio(int i) ...
+func int! meta(int! n) n > 0 >> result < n ...
+
+? doppio(4)            -- 8
+
+... func doppio
+  result := i + i
+end
+
+... func meta
+  result := n div 2
+end
+
+? meta(9)              -- 4
+```
+
+- La testa del file diventa un indice: firme, modificatori e freccia dei contratti stanno nella
+  dichiarazione, i dettagli più sotto. La forma con il corpo sul posto resta valida.
+- Il comportamento è quello del corpo sul posto: la funzione si può chiamare subito dopo la
+  dichiarazione, anche prima del punto in cui è scritto il corpo. Non c'è nessun costo a runtime.
+- `...` viene per ultimo, dopo `local`, `pure`, `<f>` e la freccia. Il corpo comincia solo con il nome:
+  la firma non si ripete. I `pre` e i `post` su più righe si scrivono nel corpo.
+- I corpi stanno al livello del modulo, dopo la dichiarazione e in un ordine qualunque. Per i metodi il
+  nome è `Classe.metodo` (`docs/classi in cpl2.md`, sezione 1.8).
+- Sono errori di compilazione: `f has no body: '... func f' is missing`, `f already has a body`, `g is
+  not declared with '...'`, `f is declared as a func` (ripresa come `proc`). Una funzione che non deve
+  avere un corpo è `abstract`.
+- Nella sessione interattiva una dichiarazione con `...` aspetta il suo corpo: le righe scritte nel
+  frattempo fanno parte dello stesso pezzo.
+
 ---
 
 ## 3. Valori di default

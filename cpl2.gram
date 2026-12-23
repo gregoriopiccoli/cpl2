@@ -31,7 +31,7 @@ FATTO:
 %extra_argument {parserState *sState}
 %syntax_error {erroreSintassi(sState,yymajor,TOKEN);}
 
-start ::= cmd_list.                               {int errs=sState->errors; emit_i(P_PCODEEND,errs);}
+start ::= cmd_list.                               {corpiMancanti(sState);int errs=sState->errors; emit_i(P_PCODEEND,errs);}
 
 // --- comandi --- livello esterno che permette import, class, func, proc, ... enum, type 
 
@@ -41,6 +41,7 @@ cmd_list ::= .
 cmd ::= import EOL.
 cmd ::= funcdecl EOL.
 cmd ::= procdecl EOL.
+cmd ::= corpodecl EOL.
 cmd ::= classdecl EOL.
 cmd ::= enum EOL.
 cmd ::= typedecl EOL.
@@ -76,9 +77,17 @@ funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2
 
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+// "..." in fondo alla firma (change corpi-separati): il corpo e' piu' avanti, ripreso da "... func f"
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
+corpodecl ::= ripresa EOL stm_list END.           {corpoRipresoChiudi(sState);}
+ripresa ::= PUNTINI FUNC ID(value).               {corpoRiprendi(sState,TOK_FUNC,NULL,value);dispose(&value);}
+ripresa ::= PUNTINI PROC ID(value).               {corpoRiprendi(sState,TOK_PROC,NULL,value);dispose(&value);}
+ripresa ::= PUNTINI FUNC ID(c) DOT ID(value).     {corpoRiprendi(sState,TOK_FUNC,c,value);dispose(&c);dispose(&value);}
+ripresa ::= PUNTINI PROC ID(c) DOT ID(value).     {corpoRiprendi(sState,TOK_PROC,c,value);dispose(&c);dispose(&value);}
 firma_fine ::= .                                  {corpoApri(sState);}
 
 // --- la freccia dei contratti (change freccia-contratti) ---
@@ -128,7 +137,7 @@ pardecl ::= pardecla ASSIGN expr.                 {emit(P_ENDPARM_DEFAULT);}
 pardecla ::= type ID(value).                      {parametroLegge(sState);parametroOrdine(sState,value,0);emit_s(P_PARM_DEFAULT,value);scopeDichiara(sState,value);dispose(&value);}
 pardecl ::= pardeclra ASSIGN expr.                {emit(P_ENDPARM_DEFAULT);}   // per referenza con default: il valore iniziale se non e' passato
 pardeclra ::= type AT ID(value).                  {parametroLegge(sState);parametroOrdine(sState,value,0);emit_s(P_PARM_REF_DEFAULT,value);scopeDichiaraRif(sState,value);dispose(&value);}
-pardecl ::= type ID(value) DOT DOT DOT.           {parametroLegge(sState);parametroOrdine(sState,value,'.');emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
+pardecl ::= type ID(value) PUNTINI.               {parametroLegge(sState);parametroOrdine(sState,value,'.');emit_s(P_PARM_VA,value);scopeDichiara(sState,value);dispose(&value);}
 pardecl ::= type ID(value) MULT.                  {parametroLegge(sState);parametroOrdine(sState,value,'*');emit_s(P_PARM_VD,value);scopeDichiara(sState,value);dispose(&value);}
 
 impl ::= .

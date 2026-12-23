@@ -246,6 +246,48 @@ Una classe è un tipo: `var Punto p`, i parametri `(Punto q)`, `is`.
 - Con `--typecheck` un'assegnazione di un'istanza di un'altra classe è rifiutata. Il messaggio usa la
   forma lunga `<class modulo.Punto>`.
 
+### 1.8 Metodi con il corpo separato
+
+Un metodo dichiarato con `...` in fondo alla firma ha il corpo dopo l'`end` della classe, al livello
+del modulo, ripreso con `... proc Classe.metodo` o `... func Classe.metodo`
+(`docs/parametri in cpl2.md`, sezione 2.5):
+
+```
+class Conto
+  var int! saldo := 0
+  proc versa(int! n) n > 0 >> saldo = old.saldo + n ...
+  func bool vuoto() pure ...
+  with saldo > 0 Attivo
+    proc preleva(int! n) ...
+  end
+end
+
+... proc Conto.versa
+  saldo := saldo + n
+end
+
+... func Conto.vuoto
+  result := saldo = 0
+end
+
+... proc Conto.preleva
+  saldo := saldo - n
+end
+
+var Conto c := Conto()
+c.versa(10)
+c.preleva(3)
+? c.saldo, " ", c.vuoto()     -- 7 false
+```
+
+- Nel corpo vale tutto quello che vale dentro la classe: attributi e metodi con il nome nudo, `this`,
+  `inherited`, i membri `local`, i nomi bloccati (sezione 1.4).
+- Si scrive solo il nome della classe e del metodo: niente parametri di tipo (`... proc pila.metti` per
+  `class [T] pila`, con `T` usabile nel corpo) e niente stato (`preleva` controlla `Attivo` perché è
+  dichiarato lì).
+- La classe è quella che contiene la dichiarazione: un metodo soltanto ereditato, o di una classe di un
+  altro modulo, è `C.m is not declared with '...'`.
+
 ---
 
 ## 2. Derivazione

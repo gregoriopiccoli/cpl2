@@ -727,10 +727,10 @@ Debug switches in `interpreter.cpp`:
   stays -1 for a class) and, in `usati`, every bare name a method uses that is not local to
   the method (`emitAccessoNome` with a function scope directly above a class scope).
   `scopeChiudiClasse` (the `classdecl` action) drops the members and parks the rest with the
-  buffer position of `ENDCLASS`; at the end of the source `inserisciClassUse` keeps the names
+  buffer position of `ENDCLASS`; at the end of the source `inserisciFineSorgente` keeps the names
   the **module** declares (also after the class: helper funcs, `var`, `import` symbols;
   builtins are not module names) and inserts `CLASSUSE <name> <name> ...` (pcode 122) right
-  before `ENDCLASS`, last class first, with `emit_rotate`. A class that uses no module name
+  before `ENDCLASS`, last class first (`inserisciFineSorgente`). A class that uses no module name
   emits exactly the old p-code. At runtime `CLASSUSE` fills `classObj::bloccati` (name ->
   blocking class); `pcodeEndClass` calls `checkNomiBloccati()` after `expandBaseClasses()`:
   it merges the bases' tables (first wins: own names, then bases in order) and fails, like
@@ -1499,6 +1499,30 @@ funcs are tests, see "Laws and tests"). The calls in a `pre`/`post` (and in `ass
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
 B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
 `test/post_coda_err.cpl`, `test/verifica/post_coda.cpl`.
+
+**Separate bodies** (change corpi-separati): a func/proc/method signature ending with `...` (after the
+modifiers, `<f>` and the arrow) declares it; `... func f` / `... proc C.m` at module level, later in the
+same source, gives the body up to `end` (only the name: no signature, type parameters or state).
+Compiler only: no new pcode, no version bump, interpreter and `verify` unchanged. `...` is one token
+(`TOK_PUNTINI`, used by variadics too: `. . .` is a syntax error; `0...` is `0` and `...`).
+`corpoSospendi` (reduction of `... freccia PUNTINI`) detaches from the buffer what follows `corpoApri`'s
+frame start (arrow contracts, `old` saves: `emit_stacca`), keeps it in `parserState::corpi` with the
+function's scope, the frame's intervals (relative) and `old` names, and emits `ENDFUNC`/`ENDPROC`,
+`LOCAL`, `IMPLEMENTS_FUNC`; `dest` is the position right before `ENDFUNC`. `corpoRiprendi` reopens the
+class scope (closed classes now keep theirs in `classeSospesa::sc` until the end of the source) and the
+function scope, puts the piece back at the end of the buffer; `corpoRipresoChiudi` runs
+`contrattiChiudi` and detaches the body at once, so no other position moves. `inserisciFineSorgente`
+(it replaced `inserisciClassUse`) inserts bodies and `CLASSUSE` from the last position to the first.
+**Whoever moves already emitted p-code that may precede a `dest` must update `corpi[].dest`** (today
+only `campiInitChiudi`). Errors (counted): `f has no body: '... func f' is missing` (`corpiMancanti`, in
+the `start` action; with `--repl` the piece is incomplete instead, exit 2), `f already has a body`, `g is
+not declared with '...'`, `f is declared as a func`. The body sees the module names declared up to
+where it is written, so assigning a constant declared in between is a compile error, not a runtime one.
+Checked by moving every body of the fixtures to the end of the file: same p-code for 1174 functions,
+apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the signature in the body
+(lemon conflict for funcs), bodies in another file, `law`/`event`. Fixtures: `test/corpi_separati.cpl`,
+`test/corpi_separati_err.cpl`, `test/verifica/corpi_separati.cpl`. Manuals: `docs/parametri in cpl2.md`
+2.5, `docs/classi in cpl2.md` 1.8. Change: `openspec/changes/corpi-separati` (not archived yet).
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit

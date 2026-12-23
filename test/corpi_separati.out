@@ -1,0 +1,17 @@
+8
+10 3 x 120 1
+6
+fido: bau ?
+12
+int 3
+1
+3
+str int
+s
+<func int corpi_separati.doppio(int! i) -- pcode>
+<methp corpi_separati.Cane.sali(int! n) -- pcode>
+5: pre: i > 0
+40: togli: the instance is not in state corpi_separati.pila[int].Piena
+149: azzera: invariant: cont
+157: integer division by zero
+167: result: value nil is not compatible with type int!

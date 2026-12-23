@@ -44,7 +44,12 @@ input '? 1'
 "$C" < in.txt > senza.pcd
 caso "repl: pezzo completo" 0 "$(cat senza.pcd)" "" -- "$C" --repl
 
+input 'func int f() ...' '? 1';  caso "repl: corpo separato mancante" 2 "" "" -- replSenzaPcode
+
 # --- sessione
+input 'func int f(int i) ...' '... func f' '  result := i' 'end' '? f(2)'
+                                                                 caso "corpo separato" 0 "2" "" -- "$I" -i
+input 'func int f() ...';                                        caso "corpo separato mai scritto" 0 "" "f has no body" -- "$I" -i
 input 'var int x := 3' '? x + 1';                                caso "stato fra due pezzi" 0 "4" "" -- "$I" -i
 input 'func int doppio(int n)' '  result := n * 2' 'end' '? doppio(21)'
                                                                  caso "pezzo su piu' righe" 0 "42" "" -- "$I" -i

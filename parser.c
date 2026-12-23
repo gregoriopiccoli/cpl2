@@ -244,6 +244,7 @@ typedef struct scannerStatus{
 	apertura blocchi[MAX_APERTE];
 	int nBlocchi;
 	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
+	int puntiniIstr;     // l'istruzione corrente comincia con "...": func o proc dopo apre un blocco
 	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
 	// change leggi-e-test: una legge apre un blocco solo nella forma con corpo, cioe' se la riga
 	// finisce subito dopo la ')' dei parametri. leggeFase 1: parametri non ancora chiusi (leggePar
@@ -260,6 +261,7 @@ void initScanner(scannerStatus* s){
     s->nBlocchi=0;
     s->inizioIstr=1;
     s->bloccoIstr=0;
+    s->puntiniIstr=0;
     s->leggeFase=s->leggePar=0;
     s->base=NULL;
     s->inizio=0;
@@ -379,6 +381,11 @@ void tokenize(scannerStatus* s){
 			token[2]='\0';
 			i++;
 			tokenCode=TOK_FRECCIA;
+		} else if (nextch=='.' && line[i+1]=='.' && line[i+2]=='.') {
+			// caso del token ... (variadici, e change corpi-separati)
+			strcpy(token,"...");
+			i+=2;
+			tokenCode=TOK_PUNTINI;
 		} else if (nextch=='<' && line[i+1]=='>') {
 			// caso del token <>
 			token[1]='>';
@@ -447,7 +454,7 @@ void tokenize(scannerStatus* s){
 		}
 		tokenCode=TOK_INT_CONST;
 		// finito il numero, può essere un float
-		if (nextch=='.') {
+		if (nextch=='.' && !(line[i+1]=='.' && line[i+2]=='.')) {   // "0..." e' 0 e poi il token ...
 			nextch=line[++i];
 			token[tokl++]='.';
 			while (strchr(numberchars,nextch)!=NULL || nextch=='_'){ // legge le cifre dopo il punto decimale
@@ -558,11 +565,30 @@ typedef struct scope {
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
 // suoi membri; a fine sorgente si tengono quelli dichiarati dal modulo e si inserisce
 // CLASSUSE alla posizione pos del buffer (subito prima del suo ENDCLASS)
+// Lo scope della classe si tiene fino a fine sorgente (change corpi-separati): i corpi separati dei
+// suoi metodi lo riaprono e possono aggiungere nomi usati
 typedef struct classeSospesa {
 	int pos;
-	int n;
-	char** nomi;
+	scope sc;           // azzerato mentre e' riaperto sulla pila
 } classeSospesa;
+
+// una func/proc/metodo dichiarata con "..." (change corpi-separati): quello che serve a compilarne il
+// corpo quando lo si riprende, e il corpo compilato in attesa di andare al suo posto
+typedef struct corpoSospeso {
+	char* nome;         // f, o Classe.metodo
+	int genere;         // TOK_FUNC o TOK_PROC
+	int riga,colonna;   // il nome nella dichiarazione
+	int dest;           // posizione nel buffer dove va il corpo (subito prima di ENDFUNC/ENDPROC)
+	int classe;         // indice in classi, -1 per una func/proc del modulo
+	int ripreso;
+	scope f;            // lo scope della funzione, azzerato mentre e' riaperto
+	char* testo;        // prima della ripresa i contratti della freccia (con gli old), poi tutto il corpo
+	int len;
+	int* intervalli;    // gli intervalli della cornice, con le posizioni relative a testo
+	int nInt;
+	char** oldNomi;
+	int nOld;
+} corpoSospeso;
 
 // profondita' massima della copia della pila del parser (lemon ne usa al piu' YYSTACKDEPTH)
 #define MAX_PILA 256
@@ -575,6 +601,11 @@ typedef struct parserState {
 	int nScopi,capScopi;
 	classeSospesa* classi; // le classi chiuse, nell'ordine del sorgente (posizioni crescenti)
 	int nClassi,capClassi;
+	corpoSospeso* corpi;   // change corpi-separati: le dichiarazioni con "...", nell'ordine del sorgente
+	int nCorpi,capCorpi;
+	int firmaRiga,firmaColonna; // il nome della func/proc di cui si leggono i parametri
+	int ripresa;        // il corpo ripreso che si sta leggendo: indice in corpi, -1 nessuno, -2 da scartare
+	int ripresaInizio,ripresaScopi; // inizio nel buffer e scope aperti prima della ripresa
 	int inWithTipo;     // >0 dentro il predicato with di un tipo: li' this e' il valore controllato
 	// posizioni per le diagnostiche (vedi D2), copiate da parse() prima di ogni Parse()
 	scannerStatus* sc;  // lo scanner: pile delle parentesi e dei blocchi per le note
@@ -741,6 +772,9 @@ void initParserState(parserState* s){
 	s->classi=NULL;
 	s->nClassi=0;
 	s->capClassi=0;
+	s->corpi=NULL;s->nCorpi=s->capCorpi=0;
+	s->firmaRiga=s->firmaColonna=0;
+	s->ripresa=-1;s->ripresaInizio=s->ripresaScopi=0;
 	s->inWithTipo=0;
 	s->initAttivo=0;
 	s->initInizio=0;
@@ -808,12 +842,15 @@ void elencoAggiungi(char*** v,int* n,int* cap,const char* nome){
 }
 
 // apre uno scope: SCOPE_FUNZIONE, SCOPE_MODULO o SCOPE_CLASSE
-void scopeApri(parserState* s,int funzione){
+static scope* scopeNuovo(parserState* s){
 	if (s->nScopi==s->capScopi){
 		s->capScopi=s->capScopi?s->capScopi*2:8;
 		s->scopi=realloc(s->scopi,s->capScopi*sizeof(scope));
 	}
-	scope* sc=&s->scopi[s->nScopi++];
+	return &s->scopi[s->nScopi++];
+}
+void scopeApri(parserState* s,int funzione){
+	scope* sc=scopeNuovo(s);
 	sc->funzione=funzione;
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
 	sc->nu=0;sc->capu=0;sc->usati=NULL;
@@ -832,9 +869,21 @@ void scopeApri(parserState* s,int funzione){
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
+static void scopeSvuota(scope* sc);
 void scopeChiudi(parserState* s){
 	if (s->nScopi==0) return;
-	scope* sc=&s->scopi[--s->nScopi];
+	scopeSvuota(&s->scopi[--s->nScopi]);
+}
+
+// change corpi-separati: toglie lo scope in cima dalla pila senza liberarlo, e ce lo rimette
+static void scopeSospendi(parserState* s,scope* dove){*dove=s->scopi[--s->nScopi];}
+static void scopeRiapri(parserState* s,scope* da){
+	*scopeNuovo(s)=*da;
+	memset(da,0,sizeof(scope));
+}
+
+// libera quello che lo scope possiede (anche uno azzerato)
+static void scopeSvuota(scope* sc){
 	for(int i=0;i<sc->n;i++) free(sc->nomi[i]);
 	free(sc->nomi);
 	for(int i=0;i<sc->nu;i++) free(sc->usati[i]);
@@ -882,10 +931,16 @@ void scopeLibera(parserState* s){
 	free(s->scopi);
 	s->scopi=NULL;
 	s->capScopi=0;
-	for(int c=0;c<s->nClassi;c++){
-		for(int i=0;i<s->classi[c].n;i++) free(s->classi[c].nomi[i]);
-		free(s->classi[c].nomi);
+	for(int c=0;c<s->nClassi;c++) scopeSvuota(&s->classi[c].sc);
+	for(int i=0;i<s->nCorpi;i++){
+		corpoSospeso* c=&s->corpi[i];
+		free(c->nome);free(c->testo);free(c->intervalli);
+		for(int k=0;k<c->nOld;k++) free(c->oldNomi[k]);
+		free(c->oldNomi);
+		scopeSvuota(&c->f);
 	}
+	free(s->corpi);
+	s->corpi=NULL;s->nCorpi=s->capCorpi=0;
 	free(s->classi);
 	s->classi=NULL;
 	for(int i=0;i<s->nNomiDecl;i++) free(s->nomiDecl[i]);
@@ -1501,23 +1556,19 @@ void controllaStoreX(parserState* s,const char* nome){
 	s->errors++;
 }
 
-// fine del corpo di una classe (lo scope della classe e' in cima): mette tra le classi in sospeso i
-// nomi usati nei metodi che non sono membri della classe (anche se dichiarati dopo il metodo),
-// con la posizione del buffer dove andra' CLASSUSE, poi emette ENDCLASS e chiude lo scope
+// fine del corpo di una classe (lo scope della classe e' in cima): lo scope, con i nomi usati nei
+// metodi, va tra le classi in sospeso con la posizione del buffer dove andra' CLASSUSE; poi ENDCLASS
 void scopeChiudiClasse(parserState* s){
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
-		scope* sc=&s->scopi[s->nScopi-1];
 		if (s->nClassi==s->capClassi){
 			s->capClassi=s->capClassi?s->capClassi*2:8;
 			s->classi=realloc(s->classi,s->capClassi*sizeof(classeSospesa));
 		}
 		classeSospesa* c=&s->classi[s->nClassi++];
 		c->pos=emit_pos();
-		c->n=0;
-		c->nomi=NULL;
-		int cap=0;
-		for(int i=0;i<sc->nu;i++)
-			if (scopeCerca(sc,sc->usati[i])<0) elencoAggiungi(&c->nomi,&c->n,&cap,sc->usati[i]);
+		scopeSospendi(s,&c->sc);
+		emit(P_ENDCLASS);
+		return;
 	}
 	emit(P_ENDCLASS);
 	scopeChiudi(s);
@@ -1852,6 +1903,7 @@ void campiInitChiudi(parserState* s){
 		emit_rotate(a,b);
 		for(int j=k+2;j<s->nInitInt;j++) if (s->initInt[j]>=b) s->initInt[j]-=b-a;
 		if (linea>=b) linea-=b-a;
+		for(int c=0;c<s->nCorpi;c++) if (s->corpi[c].dest>=b) s->corpi[c].dest-=b-a;   // change corpi-separati
 	}
 	int inizio=emit_pos();
 	for(int k=0;k<s->nInitInt;k+=2) inizio-=s->initInt[k+1]-s->initInt[k];
@@ -1865,28 +1917,30 @@ void campiInitChiudi(parserState* s){
 }
 
 // fine sorgente, scope del modulo ancora aperto e completo: per ogni classe in sospeso tiene i nomi
-// dichiarati dal modulo (anche dopo la classe) e, se ne resta qualcuno, inserisce
-// "CLASSUSE nome nome ..." alla sua posizione. Dall'ultima alla prima: un inserimento sposta solo
-// quello che segue, quindi le posizioni delle classi precedenti restano valide.
-void inserisciClassUse(parserState* s){
+// usati nei metodi che non sono suoi membri e che il modulo dichiara (anche dopo la classe) e, se ne
+// resta qualcuno, inserisce "CLASSUSE nome nome ..." alla sua posizione; ogni corpo separato (change
+// corpi-separati) va alla sua. Dall'ultima posizione alla prima: un inserimento sposta solo quello
+// che segue, quindi le posizioni precedenti restano valide. Classi e corpi sono gia' in ordine di
+// posizione, e la posizione di una classe viene dopo quelle dei suoi metodi.
+void inserisciFineSorgente(parserState* s){
 	if (s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
 	scope* modulo=&s->scopi[0];
-	for(int c=s->nClassi-1;c>=0;c--){
-		classeSospesa* cl=&s->classi[c];
+	int k=s->nCorpi-1;
+	for(int c=s->nClassi-1;c>=-1;c--){
+		for(;k>=0 && (c<0 || s->corpi[k].dest>s->classi[c].pos);k--)
+			emit_inserisciTesto(s->corpi[k].dest,s->corpi[k].testo,s->corpi[k].len);
+		if (c<0) break;
+		scope* cl=&s->classi[c].sc;
 		int len=0;
-		for(int i=0;i<cl->n;i++) len+=strlen(cl->nomi[i])+1;
+		for(int i=0;i<cl->nu;i++) len+=strlen(cl->usati[i])+1;
 		char* op=malloc(len+1);
 		op[0]='\0';
-		for(int i=0;i<cl->n;i++){
-			if (scopeCerca(modulo,cl->nomi[i])<0) continue;
+		for(int i=0;i<cl->nu;i++){
+			if (scopeCerca(cl,cl->usati[i])>=0 || scopeCerca(modulo,cl->usati[i])<0) continue;
 			if (op[0]) strcat(op," ");
-			strcat(op,cl->nomi[i]);
+			strcat(op,cl->usati[i]);
 		}
-		if (op[0]){
-			int fine=emit_pos();
-			emit_s(P_CLASSUSE,op);
-			emit_rotate(cl->pos,fine);       // [pos,fine) va dopo la nuova riga
-		}
+		if (op[0]) emit_inserisci(s->classi[c].pos,P_CLASSUSE,op);
 		free(op);
 	}
 }
@@ -2491,7 +2545,9 @@ static void erroreParametro(parserState* s,const char* fmt,const char* a,const c
 
 // all'apertura di una lista di parametri (nome di func, proc, evento)
 void parametriInizio(parserState* s){
+	int byte;
 	s->parVA[0]=s->parVD[0]='\0';
+	ultimoId(s,&s->firmaRiga,&s->firmaColonna,&byte);
 }
 
 // tipo: 0 regolare (anche con default), '.' variadico posizionale, '*' variadico nominato
@@ -2549,9 +2605,10 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 		} else s->testaCiclo=0;
 		s->primoIstr=codice;
 	}
-	if (codice==TOK_ABSTRACT) s->abstractIstr=1;
+	// "..." in fondo a una firma: come abstract, qui non c'e' un corpo (nPar: non quello di un variadico)
+	if (codice==TOK_ABSTRACT || (codice==TOK_PUNTINI && sc->nPar==0 && s->primoIstr!=TOK_PUNTINI)) s->abstractIstr=1;
 	if (codice==TOK_EOL) {
-		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN) && !s->abstractIstr) s->testa=1;
+		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=1;
 		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
 		s->primoIstr=0;
 		s->abstractIstr=0;
@@ -2998,6 +3055,132 @@ void contrattiChiudi(parserState* s){
 	corniceChiudi(s);
 }
 
+static int replOpzione,replIncompleto;         // definite piu' avanti, con erroreSintassi
+
+// --- corpi separati (change corpi-separati) ---
+//
+// "func int f(int i) ..." dichiara, "... func f" (o "... proc C.m") piu' avanti da' il corpo. Alla
+// dichiarazione si emette la funzione senza corpo e si mettono da parte lo scope, i contratti della
+// freccia (staccati dal buffer) e la posizione dove va il corpo; la ripresa riapre gli scope, rimette
+// i contratti in fondo al buffer, compila il corpo e lo stacca subito, cosi' le posizioni del resto
+// non si muovono. I corpi vanno al loro posto in inserisciFineSorgente: il p-code e' quello di un
+// corpo scritto nella dichiarazione, e interprete e verify non ne sanno nulla.
+
+// dopo uno stacco: le posizioni "subito dopo l'ultimo ref" non valgono piu'
+static void posizioniAzzera(parserState* s){
+	s->fineThis=s->fineThismodule=-1;
+	s->refFine=-1;
+}
+
+// "..." in fondo alla firma: lo scope della funzione e la cornice aperta da corpoApri sono in cima
+void corpoSospendi(parserState* s,int genere,int modif){
+	int fine=genere==TOK_FUNC?P_ENDFUNC:P_ENDPROC;
+	if (s->nScopi<2 || s->nCornici==0 || s->scopi[s->nScopi-1].nome==NULL) {   // dopo un errore di sintassi
+		contrattiChiudi(s);emit(fine);implFunzChiudi(s);scopeChiudi(s);
+		return;
+	}
+	if (s->nCorpi==s->capCorpi){
+		s->capCorpi=s->capCorpi?s->capCorpi*2:8;
+		s->corpi=realloc(s->corpi,s->capCorpi*sizeof(corpoSospeso));
+	}
+	corpoSospeso* c=&s->corpi[s->nCorpi++];
+	memset(c,0,sizeof(*c));
+	scope* f=&s->scopi[s->nScopi-1];
+	scope* cl=&s->scopi[s->nScopi-2];
+	int inClasse=cl->funzione==SCOPE_CLASSE && cl->nome!=NULL;
+	c->nome=malloc(strlen(f->nome)+(inClasse?strlen(cl->nome):0)+2);
+	sprintf(c->nome,"%s%s%s",inClasse?cl->nome:"",inClasse?".":"",f->nome);
+	c->genere=genere;
+	c->riga=s->firmaRiga;c->colonna=s->firmaColonna;
+	c->classe=inClasse?s->nClassi:-1;          // le classi non si annidano: e' la prossima che si chiude
+	// la cornice: intervalli (relativi all'inizio del corpo) e nomi old, poi il suo p-code
+	struct cornice* k=&s->cornici[--s->nCornici];
+	c->nInt=s->nInt-k->baseInt;
+	c->intervalli=malloc((c->nInt+1)*sizeof(int));
+	for(int i=0;i<c->nInt;i++) c->intervalli[i]=s->intervalli[k->baseInt+i]-(i%3?k->inizio:0);
+	s->nInt=k->baseInt;
+	c->nOld=s->nOld-k->baseOld;
+	c->oldNomi=malloc((c->nOld+1)*sizeof(char*));
+	for(int i=0;i<c->nOld;i++) c->oldNomi[i]=s->oldNomi[k->baseOld+i];
+	s->nOld=k->baseOld;
+	s->testa=0;
+	c->testo=emit_stacca(k->inizio,&c->len);
+	posizioniAzzera(s);
+	// i tipi di <f>, emessi prima del corpo, vanno dopo ENDFUNC (implFunzChiudi)
+	c->dest=emit_pos()-(s->implFunz?s->implFine-s->implInizio:0);
+	emit(fine);
+	funzioneLocaleChiudi(s,modif&1);
+	implFunzChiudi(s);
+	scopeSospendi(s,&c->f);
+}
+
+// "... func f", "... proc C.m": riapre la dichiarazione. Se non si puo', il corpo si compila in uno
+// scope vuoto (per segnalarne gli errori di sintassi) e si scarta
+void corpoRiprendi(parserState* s,int genere,const char* classe,const char* nome){
+	char* n=malloc(strlen(nome)+(classe?strlen(classe):0)+2);
+	sprintf(n,"%s%s%s",classe?classe:"",classe?".":"",nome);
+	int riga,colonna,byte,trovato=-1;
+	ultimoId(s,&riga,&colonna,&byte);
+	for(int i=0;i<s->nCorpi;i++)
+		if (strcmp(s->corpi[i].nome,n)==0 && (trovato<0 || s->corpi[trovato].ripreso)) trovato=i;
+	corpoSospeso* c=trovato<0?NULL:&s->corpi[trovato];
+	int errori=s->errors;
+	if (c==NULL) {diagPos(riga,colonna,"%s is not declared with '...'\n",n);s->errors++;}
+	else if (c->ripreso) {diagPos(riga,colonna,"%s already has a body\n",n);s->errors++;}
+	else if (c->genere!=genere) {diagPos(riga,colonna,"%s is declared as a %s\n",n,c->genere==TOK_FUNC?"func":"proc");s->errors++;}
+	if (s->errors>errori) mostraSeCorrente(s,riga,byte);
+	free(n);
+	s->ripresaInizio=emit_pos();
+	s->ripresaScopi=s->nScopi;
+	if (c==NULL || c->ripreso) {
+		s->ripresa=-2;
+		if (classe) {scopeApri(s,SCOPE_CLASSE);scopeNome(s,classe);scopeBasi(s,1);}
+		scopeApri(s,SCOPE_FUNZIONE);
+		scopeNome(s,nome);
+		corniceApri(s,0);
+		return;
+	}
+	s->ripresa=trovato;
+	c->ripreso=1;
+	if (c->classe>=0 && c->classe<s->nClassi) scopeRiapri(s,&s->classi[c->classe].sc);
+	scopeRiapri(s,&c->f);
+	corniceApri(s,0);
+	emit_inserisciTesto(emit_pos(),c->testo,c->len);
+	for(int i=0;i+2<c->nInt;i+=3)
+		intervallo(s,c->intervalli[i],s->ripresaInizio+c->intervalli[i+1],s->ripresaInizio+c->intervalli[i+2]);
+	for(int i=0;i<c->nOld;i++) {elencoAggiungi(&s->oldNomi,&s->nOld,&s->capOld,c->oldNomi[i]);free(c->oldNomi[i]);}
+	c->nOld=0;
+	free(c->testo);
+	c->testo=NULL;c->len=0;
+}
+
+// end del corpo ripreso
+void corpoRipresoChiudi(parserState* s){
+	if (s->ripresa==-1) return;
+	contrattiChiudi(s);
+	corpoSospeso* c=s->ripresa>=0?&s->corpi[s->ripresa]:NULL;
+	int len;
+	char* testo=emit_stacca(s->ripresaInizio,&len);
+	posizioniAzzera(s);
+	if (c) {c->testo=testo;c->len=len;} else free(testo);
+	int classe=c && c->classe>=0 && c->classe<s->nClassi;
+	while (s->nScopi>s->ripresaScopi+classe) scopeChiudi(s);
+	if (classe && s->nScopi>s->ripresaScopi) scopeSospendi(s,&s->classi[c->classe].sc);
+	s->ripresa=-1;
+}
+
+// fine del sorgente (prima di PCODEEND): le dichiarazioni con "..." rimaste senza corpo. In una
+// sessione interattiva il pezzo e' solo incompleto: il corpo arriva con le righe dopo
+void corpiMancanti(parserState* s){
+	for(int i=0;i<s->nCorpi;i++){
+		corpoSospeso* c=&s->corpi[i];
+		if (c->ripreso) continue;
+		if (replOpzione && s->errors==0) {replIncompleto=1;return;}
+		diagPos(c->riga,c->colonna,"%s has no body: '... %s %s' is missing\n",c->nome,c->genere==TOK_FUNC?"func":"proc",c->nome);
+		s->errors++;
+	}
+}
+
 // end di un blocco begin: i contratti del blocco, poi i post (compilati in testa, prima delle var
 // del blocco) riscritti con i nomi nascosti delle var dichiarate nel blocco, che a fine blocco
 // vedono con i valori finali; poi la chiusura dello scope e ENDBEGIN
@@ -3279,7 +3462,7 @@ static const char* testiToken[]={
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
 	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
-	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
@@ -3497,10 +3680,13 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 				if (s->nBlocchi>0) s->nBlocchi--;
 				break;
 		}
-	} else if (codice==TOK_ABSTRACT && s->bloccoIstr){
+	} else if (s->puntiniIstr && (codice==TOK_FUNC || codice==TOK_PROC)){   // "... func f" riprende un corpo
+		apri(s->blocchi,&s->nBlocchi,codice==TOK_FUNC?"func":"proc","end",riga,colonna);
+	} else if ((codice==TOK_ABSTRACT || (codice==TOK_PUNTINI && s->nPar==0)) && s->bloccoIstr){
 		if (s->nBlocchi>0) s->nBlocchi--;
 		s->bloccoIstr=0;
 	}
+	s->puntiniIstr=(s->inizioIstr && codice==TOK_PUNTINI);
 	s->inizioIstr=(codice==TOK_EOL);
 	if (codice==TOK_EOL) s->bloccoIstr=0;
 }
@@ -3603,7 +3789,7 @@ int parse(FILE* f){
     ParseFree(pParser, free );
     controllaPuriDifferiti(&sState);        // change funzioni-pure: i nomi letti prima della dichiarazione
     controllaLeggi(&sState,!replOpzione);   // change leggi-e-test: i soggetti delle leggi
-    inserisciClassUse(&sState);             // CLASSUSE delle classi, ora che i nomi del modulo sono tutti noti
+    inserisciFineSorgente(&sState);         // i corpi separati e i CLASSUSE, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
     emit_flush();

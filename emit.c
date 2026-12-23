@@ -115,6 +115,45 @@ void emit_cambiaPcode(int pos, int pcode){
 	emit_buf[pos]=(char)(pcode+31);
 }
 
+// --- corpi separati (change corpi-separati): un pezzo di p-code lascia il buffer e ci torna ---
+
+// toglie dal buffer tutto quello che sta da pos in poi e lo ritorna (da liberare)
+char* emit_stacca(int pos, int* len){
+	*len=emit_len-pos;
+	char* t=(char*)malloc(*len+1);
+	memcpy(t,emit_buf+pos,*len);
+	t[*len]='\0';
+	emit_len=pos;
+	if (emit_ultimaLinea>=pos) {               // l'ultima LINE rimasta, se c'e'
+		int i=pos;
+		emit_ultimaLinea=-1;
+		while (i>0 && emit_ultimaLinea<0) {
+			int ini=i-1;                       // il '\n' della riga precedente
+			while (ini>0 && emit_buf[ini-1]!='\n') ini--;
+			if (emit_buf[ini]==(char)(P_LINE+31)) emit_ultimaLinea=ini;
+			i=ini;
+		}
+	}
+	return t;
+}
+
+// inserisce un pezzo staccato alla posizione pos (emit_pos() per rimetterlo in fondo); come
+// emit_inserisci, le altre posizioni registrate dopo pos le aggiorna chi chiama
+void emit_inserisciTesto(int pos, const char* t, int len){
+	int inizio=emit_pos();
+	if (len<=0) return;
+	if (emit_len+len+1>emit_cap){
+	  emit_cap=(emit_len+len+1)*2;
+	  emit_buf=(char*)realloc(emit_buf,emit_cap);
+	}
+	memcpy(emit_buf+emit_len,t,len);
+	emit_len+=len;
+	if (pos<inizio) {
+		emit_rotate(pos,inizio);
+		if (emit_ultimaLinea>=pos && emit_ultimaLinea<inizio) emit_ultimaLinea+=len;
+	}
+}
+
 void emit_ver(const char* v) {
 	if (emit_asm)
 	  emit_printf("CPL2 PCODE VER:%s\n",v);

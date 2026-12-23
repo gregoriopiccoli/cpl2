@@ -1,0 +1,26 @@
+-- corpi separati (change corpi-separati): verify vede il corpo dove sta la dichiarazione
+func int! doppio(int! i) i > 0 and i < 100 >> result = i + i ...
+class Conto
+  var int! saldo := 0
+  proc versa(int! n) n > 0 and n < 100 >> ...
+  with saldo > 0 Attivo
+    proc svuota() ...
+  end
+end
+proc usa()
+  assert doppio(3) = 6
+  var Conto c := Conto()
+  c.versa(5)
+  c.svuota()
+end
+... func doppio
+  result := i + i
+end
+... proc Conto.versa
+  pre saldo < 1000
+  saldo := saldo + n
+  post saldo = old.saldo + n
+end
+... proc Conto.svuota
+  saldo := 0
+end
