@@ -1,0 +1,75 @@
+-- chiamate di func e proc astratte (change astratte-verify): una chiamata risolta di un'astratta e'
+-- l'errore certo implementation of f (l'interprete: abstract function called, sulla riga della
+-- dichiarazione). Le chiamate incerte (un valore di cui si sa solo il tipo astratto, un metodo su
+-- un ricevente non esatto) non danno obblighi
+import astratte_chiamate_q
+from astratte_chiamate_q import pq
+
+proc p() abstract
+func int f(int x) abstract
+func int g(int x)<f>
+  result := x
+end
+func [T] T scegli(T x) abstract
+
+class A
+  proc m() abstract
+end
+class B(A)
+  proc m()
+    ? "B.m"
+  end
+end
+
+proc perNome()
+  p()
+end
+
+func int inEspressione()
+  result := f(2) + 1
+end
+
+func int troppi()
+  result := f(1, 2)
+end
+
+func int implementazione()
+  result := g(3)
+end
+
+func int inVariabile()
+  var f k := f
+  result := k(1)
+end
+
+proc metodoEsatto()
+  var A a := A()
+  a.m()
+end
+
+proc altroModulo()
+  astratte_chiamate_q.pq()
+end
+
+proc conFrom()
+  pq()
+end
+
+func int generica()
+  result := scegli[int](4)
+end
+
+-- incerte: nessun obbligo implementation of
+func int! t1(int! i) abstract
+func int! t3(int! i, t1 h)
+  result := h(i)
+end
+
+proc chiama(A x)
+  x.m()
+end
+
+proc derivata()
+  var A b := B()
+  b.m()
+end

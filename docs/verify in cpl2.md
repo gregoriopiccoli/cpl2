@@ -127,6 +127,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `member x of C` | `o.x`, `o.x := v`, `C.x` con `C` una classe del modulo: `x` è un membro, non `local`, non costante se scritto (sezione 3.3) | `name 'x' not found in istance of class m.C`, `x is local to class m.C`, `class m.C: x is read-only`, `x: a constant cannot be assigned` |
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
 | `arguments of f` | l'abbinamento degli argomenti ai parametri di una chiamata risolta o di un built-in: un nome che non c'è, un parametro passato due volte, troppi argomenti, una referenza `@v` mancante, di troppo o di tipo diverso, un variadico passato per nome (sezione 5.4); deciso senza risolutore, un `refuted` stampa `error:` | `too many parameters calling At`, `parameter 'c' not found calling p`, `parameter 'v' is int@, @ff is float calling r` (sempre, anche senza `-c`) |
+| `implementation of f` | la chiamata risolta di una func o proc astratta: per nome, attraverso una variabile che la contiene, come metodo di un'istanza esatta, da un altro modulo (sezione 5.4); deciso senza risolutore, un `refuted` stampa `error:` | `abstract function called` (sulla riga della dichiarazione dell'astratta) |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `for i` | l'inizio di ogni `for` (e di un `all`/`exists` su un intervallo): inizio, fine e passo interi, passo positivo con `to` e negativo con `downto`; la fine di ogni giro: `i` è ancora un intero (sezione 5.3) | `i: the for step with to must be positive`, `i: for start, end and step must be int`, `i: the for variable must be int` |
 | `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
@@ -138,10 +139,12 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
+| `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
+| `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
-`post`, `pre of f`, `invariant` e `import q` compaiono sempre con `--all`.
+`post`, `pre of f`, `invariant`, `import q` e `constraint T of f` compaiono sempre con `--all`.
 
 ### 3.1 `type of x`
 
@@ -248,10 +251,17 @@ Le classi, gli enum e gli alias di un modulo letto (`q.punto`, `q.colore`, `q.in
 come quelli del modulo, anche nei parametri (`proc p(q.punto x)`): `q.quadro` deriva da `q.punto` se
 lo dice `q`; fra una classe di `q` e una del modulo non si sa (se ne parla nella sezione 5.4).
 
-I tipi `with` (anche come alternativa di un'unione), gli enum di una classe e i tipi dei moduli non
-letti non si controllano: una scrittura lì dà un valore sconosciuto e conta come una chiamata,
-perché un predicato `with` esegue codice. Gli stati `C.Nome` di una classe del modulo si controllano
-(sezione 5.4).
+Un **tipo `with`** del modulo (`type int! with this > 0 pos`, o scritto direttamente nel tipo di un
+parametro, di una variabile, del risultato) è la sua base più il predicato (change with-verify): una
+scrittura controlla la base e poi il predicato, valutato con `this` uguale al valore come fa
+l'interprete; un errore nel predicato (`nil > 0` con una base che ammette `nil`) fa fallire il
+controllo. Un parametro `pos` vale base e predicato all'ingresso; una variabile del modulo `pos` letta
+in una funzione e il risultato `pos` di una chiamata risolta li valgono quando il predicato non legge
+variabili del modulo e non chiama niente. `is` e `switch type` usano la stessa regola. Esempi e
+dettagli in `docs/tipi con with.md`, sezione 7. Restano non controllati: un `with` dentro un'unione o un
+contenitore, gli attributi di tipo `with`, i tipi `with` di altri moduli, gli enum di una classe e i
+tipi dei moduli non letti; una scrittura lì dà un valore sconosciuto e conta come una chiamata. Gli
+stati `C.Nome` di una classe del modulo si controllano (sezione 5.4).
 
 ### 3.2 `class C`
 
@@ -438,7 +448,8 @@ Fanno eccezione le **costanti del modulo** il cui valore è un letterale: `nil`,
 booleano, una stringa (con il suo testo), oppure un `float`, una `date`, un `datetime` o un
 `clocktime` (di questi `verify` sa solo che non sono `nil`). Una funzione le legge con quel valore,
 anche dopo una chiamata, e non compaiono nel controesempio. Una costante con un valore calcolato
-(`const int k := f()`) o di un tipo `with` è un valore qualunque del suo tipo, come una variabile. In
+(`const int k := f()`) o di un tipo `with` è un valore qualunque del suo tipo, come una variabile
+(per un tipo `with`, con il predicato se questo non legge il modulo). In
 un metodo la costante vale il suo valore quando la classe usa il nome nudo (lo blocca: nessun membro
 della gerarchia può nasconderlo); nei metodi delle classi generiche no.
 
@@ -638,7 +649,9 @@ come un `assert`. I quantificatori restano cicli: il loro risultato è un bool s
 ### 5.4 Le chiamate
 
 Una chiamata è **risolta** quando chiama per nome una `func`/`proc` del modulo, oppure
-un'istanziazione esplicita (`f[int](x)`) di una func generica del modulo senza vincoli, con argomenti
+un'istanziazione esplicita (`f[int](x)`) di una func generica del modulo senza parametri valore i cui
+vincoli valgono certamente, oppure la stessa func chiamata senza argomenti di tipo quando i tipi dedotti
+dagli argomenti sono esatti e soddisfano i vincoli (`conta(numero())`), con argomenti
 posizionali, per nome (`p(1, b:=2)`), referenze (`@v`) e variadici, ma non con lo spread (`p(a!)`).
 Prima gli argomenti si **abbinano** ai parametri come fa l'interprete: quelli senza nome dal primo
 parametro, quelli con il nome al loro parametro, gli avanzi a `...` e `*`; un parametro non passato
@@ -784,6 +797,93 @@ modulo) dà un valore del tipo del risultato di `t1`: l'implementazione ha una f
 quella di `t1`. Con `func int! t1(...)` è un `int` (con `-c` un'implementazione che finisce senza
 assegnare `result` si ferma), con `func int t1(...)` un `int` o `nil`. Per il resto la chiamata è opaca
 (effetti come sotto).
+
+**La chiamata di un'astratta.** Un'astratta non ha corpo: chiamarla è sempre l'errore `abstract
+function called`. Quando `verify` risolve la chiamata (per nome, attraverso una variabile di cui sa che
+contiene proprio l'astratta, come metodo di un'istanza esatta, da un altro modulo con `q.p()` o `from q
+import p`) dà l'obbligo **`implementation of f`**, confutato senza risolutore. Gli errori sugli
+argomenti vengono prima, come nell'interprete: `f(1, 2)` con un parametro solo dà `arguments of f`.
+
+```
+func int! t1(int! i) abstract
+func int! doppio(int! i)<t1>
+  pre -1000 < i < 1000
+  result := i * 2
+end
+
+func int! usa(int! n, t1 f)
+  result := f(n)
+end
+
+proc prova()
+  ? usa(3, doppio)
+  ? t1(3)
+end
+
+prova()
+```
+
+```
+$ ./verify as
+as:13: implementation of t1 refuted
+  error: abstract function called
+verify: 2 proved, 1 refuted, 0 not proved
+$ ./interpreter -c as
+6
+as:1: abstract function called
+```
+
+L'interprete dà la riga della dichiarazione di `t1`, `verify` quella della chiamata. `f(n)` in `usa`
+non dà obblighi: `f` è un valore di cui si sa solo il tipo `t1`, e fallisce solo se il chiamante passa
+`t1` stessa; un `not proved` su ogni chiamata del genere sarebbe rumore. Nemmeno un metodo astratto
+chiamato su `this` o su un ricevente che può essere di una classe derivata (che può ridefinirlo) dà
+l'obbligo, né `inherited` verso un metodo astratto della base.
+
+**I vincoli dei generici.** Ogni istanziazione di una generica del modulo (func, proc o classe, senza
+parametri valore) controlla i vincoli come `templateObj::istanzia` dell'interprete. Scritta
+(`q[dict[any]]`, `pila[int]`, `pila[numero, int]`, `q[5]`) è decisa senza risolutore: prima il numero
+degli argomenti e che ogni argomento sia un tipo (**`type arguments of f`**, dato solo quando è
+certamente un errore), poi, per ogni parametro con vincoli, **`constraint T of f`**: l'argomento sta nel
+vincolo con le regole di sottotipo dell'interprete (una classe derivata sì, `int` dentro `float` no,
+un'unione se ci sta ogni alternativa). Un vincolo o un argomento che `verify` non conosce per intero
+(un tipo `with`, una classe di un altro modulo, un valore qualunque usato come tipo) dà `not proved`.
+Senza argomenti di tipo (`q(x)`), l'interprete deduce il tipo dal valore: un intero è `int`, un array
+letterale `array[any]`, uno marcato il suo marchio, una tupla la tupla dei tipi degli elementi,
+un'istanza la sua classe; `verify` ne fa una condizione sull'argomento, quindi un parametro `any` o
+`int|array[int]` passato dove serve un array dà un controesempio intero. Un argomento `nil` non deduce
+niente (l'errore `cannot infer T` resta fuori).
+
+```
+type array[any] a_any
+proc [T<a_any>] somma(T x)
+  ? x.Len
+end
+
+proc prova(any v)
+  somma([1, 2])
+  somma[array[int]]([3])
+  somma(v)
+end
+
+prova({})
+```
+
+```
+$ ./verify vn
+vn:9: constraint T of somma refuted
+  counterexample: v = 0
+verify: 2 proved, 1 refuted, 0 not proved
+$ ./interpreter -c vn
+2
+1
+vn:9: proc vn.somma: dict[any] does not satisfy the constraint array[any] of T
+```
+
+Le prime due chiamate sono `proved` (un array letterale è un `array[any]`, `array[int]` sta in
+`array[any]`). Il controesempio di `verify` è un intero, l'esecuzione passa un dict: falliscono
+entrambi sulla riga 9. Con i vincoli certamente veri la chiamata si risolve come quella di una func
+qualunque (`pre of f`, `post`, `type of x` sugli argomenti), con gli argomenti di tipo al posto dei
+parametri.
 
 **I built-in.** `verify` conosce le firme dei built-in come le stampa l'interprete (`? At` dà `<func
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
@@ -1252,7 +1352,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   `@x`.
 - **Valori** di stringhe, float, date e contenitori (di un float si sa solo che è un float); gli
   attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
-  le scritture di attributi attraverso `@x`; i predicati `with`; gli enum di classe;
+  le scritture di attributi attraverso `@x`; i tipi `with` dentro unioni e contenitori, di altri
+  moduli, i predicati che leggono nomi locali (l'interprete dà `name not found`, `verify` `not
+  proved`); gli enum di classe;
   quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
@@ -1262,11 +1364,17 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
 - **Chiamate** ai metodi su un ricevente che può essere di una classe derivata (un
-  parametro, `this`), ai costruttori con `Init`, con lo spread, al template di una generica,
-  alle generiche con vincoli o con parametri valore: restano opache. Le referenze `@x` verso una
+  parametro, `this`), ai costruttori con `Init`, con lo spread, al template di una generica quando
+  i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`),
+  con argomenti per nome, alle generiche con parametri valore e ai metodi generici: restano opache.
+  I vincoli dei metodi generici, delle generiche di altri moduli e quelli scritti nei tipi dei
+  parametri non si controllano; l'inferenza attraverso `array[T]` o `pila[T]` non deduce niente. Le referenze `@x` verso una
   func di un altro modulo non si risolvono; il tipo di una referenza con una classe di un altro
   modulo, un'unione o un tipo `with` non si decide (`arguments of f not proved`); un `@x` a un
   parametro che il corpo ripassa con `@` rende la variabile sconosciuta.
+- **Astratte:** la chiamata di un valore di cui si sa solo il tipo astratto (un parametro `t1 f`), di
+  un metodo astratto su `this` o su un ricevente non esatto, `inherited` verso un metodo astratto: non
+  danno l'obbligo `implementation of f`.
 - **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.

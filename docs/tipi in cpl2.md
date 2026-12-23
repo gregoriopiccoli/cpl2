@@ -438,6 +438,9 @@ si scrive anche direttamente nella dichiarazione: `var int with this < 0 negativ
   `nil` prima del predicato.
 - **Stampa.** Un tipo `with` si stampa `int with(...)`: il testo del predicato non è nel p-code.
 
+La descrizione completa, con unioni, contenitori, classi, generici e `verify`, è in `docs/tipi con
+with.md`.
+
 ---
 
 ## 10. `is` e `switch type`

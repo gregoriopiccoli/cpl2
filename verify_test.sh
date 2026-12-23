@@ -48,6 +48,11 @@ else fallito "controesempi"; diff "$dir/controesempi.out" "$tmp/controesempi.usc
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/rifiutato.err")" = "rifiutato:9: assert failed" ]; then passati=$((passati+1))
 else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
+# la scrittura di modulo di tipi_with_modulo.cpl (change with-verify)
+(cd "$tmp" && "$qui/interpreter" -c tipi_with_modulo) > /dev/null 2> "$tmp/tipi_with_modulo.err"
+rc=$?
+if [ $rc -eq 1 ] && [ "$(cat "$tmp/tipi_with_modulo.err")" = "tipi_with_modulo:5: s: value 7 is not compatible with type int! with(...)" ]; then passati=$((passati+1))
+else fallito "tipi_with_modulo (exit $rc: $(cat "$tmp/tipi_with_modulo.err"))"; fi
 # il nome che moduli_import.cpl prende con from e il modulo non dichiara (change moduli-verify)
 (cd "$tmp" && "$qui/interpreter" -c moduli_import) > /dev/null 2> "$tmp/moduli_import.err"
 rc=$?
@@ -97,6 +102,18 @@ for f in "$tmp"/arg/*.cpl; do
   ver=$(cd "$tmp/arg" && "$qui/verify" "$b" | awk '/: arguments of .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
   if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
   else fallito "argomenti/$b (interpreter: $int; verify: $ver)"; fi
+done
+# gli obblighi constraint T of f e type arguments of f (change vincoli-verify): ogni caso di vincoli/
+# ha un'istanziazione che l'interprete rifiuta; verify deve confutarla con la stessa riga e lo stesso messaggio
+mkdir "$tmp/vinc"
+cp "$dir"/vincoli/*.cpl "$tmp/vinc"/
+for f in "$tmp"/vinc/*.cpl; do
+  b=$(basename "$f" .cpl)
+  (cd "$tmp/vinc" && "$qui/compiler" "$b.cpl") || { fallito "vincoli/$b (compilation)"; continue; }
+  int=$(cd "$tmp/vinc" && "$qui/interpreter" "$b" 2>&1)
+  ver=$(cd "$tmp/vinc" && "$qui/verify" "$b" | awk '/: (constraint|type arguments) .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
+  else fallito "vincoli/$b (interpreter: $int; verify: $ver)"; fi
 done
 # un .pcd scritto con errori di compilazione (PCODEEND 1) e' rifiutato come dall'interprete
 printf 'var int k := 1\nfunc int f(int i) pure\n  result := k\nend\n' > "$tmp/puro_err.cpl"

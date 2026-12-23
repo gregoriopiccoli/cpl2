@@ -1,5 +1,6 @@
 -- func generiche in verify (change funzioni-generiche): il template e le istanziazioni sono opachi,
--- la func e' un'unita' con T sconosciuto, le chiamate al template non sono risolte
+-- la func e' un'unita' con T sconosciuto; un'istanziazione con i vincoli certamente soddisfatti
+-- (constraint T of f) e' risolta (change vincoli-verify)
 class ordinabile
 end
 func [T<ordinabile>] int! conta(T x, int! n)

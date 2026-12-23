@@ -68,7 +68,11 @@
    2.1 [FATTO, change unioni-alias-enum-verify: un'unione di tipi modellati e' un tipo modellato
        (TipoS di genere "|"); RESTA: un'unione con un with o una firma]
        unioni: proc p8(any x)  var int|str u := x  -- silenzioso (con x = 1.5 l'interprete fallisce)
-   2.2 tipi with: type int with this > 0 positivo; var positivo y := x  -- silenzioso; il predicato
+   2.2 [FATTO, change with-verify, per i tipi with del modulo e scritti nei parametri/variabili:
+       base piu' predicato, ipotesi sui parametri (e su variabili del modulo e risultati quando il
+       predicato non legge il modulo), obbligo type of x, is e switch type; RESTA: with dentro unioni e
+       contenitori, attributi with, with di altri moduli e negli argomenti di un generico]
+       tipi with: type int with this > 0 positivo; var positivo y := x  -- silenzioso; il predicato
        e' codice (puo' chiamare funzioni pure: con funzPure si potrebbe modellare una parte);
    2.3 [FATTO per gli alias del modulo e, change moduli-verify, dei moduli letti (q.ia)]
        alias (type array[int] ia): oggi T_UNK; l'alias di un tipo modellato andrebbe risolto al tipo;
@@ -173,10 +177,16 @@
        p(1, 2, 3) su una proc con due parametri;
    5.6 costruttori: C(1) su una classe senza Init ("without Init the constructor takes no
        parameters"), gli argomenti di Init, gli inizializzatori degli attributi;
-   5.7 generiche: il template chiamato (inferenza: "cannot infer T"), le generiche con vincoli, i
-       vincoli all'istanziazione ("int does not satisfy the constraint"), il numero di argomenti di
-       tipo, gli argomenti valore non validi;
-   5.8 le astratte: "abstract function called" (una func abstract chiamata direttamente);
+   5.7 [FATTO, change vincoli-verify: constraint T of f, type arguments of f] i vincoli
+       all'istanziazione ("int does not satisfy the constraint"), scritta e inferita, il numero di
+       argomenti di tipo, un argomento che non e' un tipo; le generiche con vincoli si risolvono.
+       RESTA: "cannot infer T", gli argomenti valore non validi, i metodi generici, le generiche di
+       altri moduli, l'inferenza attraverso array[T]/pila[T];
+   5.8 [FATTO, change astratte-verify: implementation of f refuted] le astratte: "abstract function
+       called" (per nome, da una variabile che la contiene, metodo su un'istanza esatta, altro
+       modulo); RESTA: un valore di cui si sa solo il tipo astratto (t1 f), un metodo astratto su
+       this o su un ricevente non esatto, inherited verso un metodo astratto (decisione del
+       proprietario, 2026-12-23: solo errori certi);
    5.9 inherited: "no base class of m.C defines p", "p is ambiguous";
    5.10 chiamare un valore che non e' chiamabile (5(), nil()): oggi il ricevente e' assunto
        oggetto (riceventeOggetto), quindi l'errore non e' mai segnalato;

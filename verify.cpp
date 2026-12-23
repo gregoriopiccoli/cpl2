@@ -219,11 +219,13 @@ static Ty conNil(Ty t){
 
 // un tipo completo, per i container: t e cls come altrove (cls la classe o il genere), args i tipi
 // degli elementi (array e dict: uno, il tipo dei valori; tuple: uno per posizione)
-struct TipoS { Ty t=T_UNK; string cls; vector<TipoS> args; };
+// change with-verify: with >= 0 e' un tipo with del modulo: t, cls e args sono la sua base, with
+// l'indice del suo WITH_TYPE (il predicato e' fra quello e il suo ENDWITH)
+struct TipoS { Ty t=T_UNK; string cls; vector<TipoS> args; int with=-1; };
 typedef shared_ptr<const TipoS> PTipo;
 
 static bool ugualiTipi(const TipoS& a,const TipoS& b){
-  if (a.t!=b.t || a.cls!=b.cls || a.args.size()!=b.args.size()) return false;
+  if (a.t!=b.t || a.cls!=b.cls || a.args.size()!=b.args.size() || a.with!=b.with) return false;
   for (size_t k=0;k<a.args.size();k++) if (!ugualiTipi(a.args[k],b.args[k])) return false;
   return true;
 }
@@ -512,6 +514,11 @@ static map<string,int> funcGeneriche; // func/proc generiche del modulo senza vi
 // change verifica-parametri-valore
 // le classi generiche del modulo: per ogni parametro, nell'ordine, se e' un parametro valore
 static map<string,vector<bool>> classiGeneriche;
+// change vincoli-verify: i template del modulo (GENERIC_CLASS, GENERIC_FUNC fuori dalle classi): il
+// genere (1 proc, 2 func, 3 classe), i parametri, quali sono parametri valore e, per ogni parametro di
+// tipo, i vincoli come tipi completi (T_UNK se verify non li sa valutare)
+struct InfoTemplate { int genere=0; vector<string> par; vector<bool> valore; vector<vector<TipoS>> vincoli; };
+static map<string,InfoTemplate> templateModulo;
 // le func/proc generiche del modulo con parametri valore: i loro nomi e, per ogni parametro, il
 // modello del suo tipo quando e' C[...] con C una classe generica del modulo (vector[T,n]): il
 // template e, per ogni posizione, il nome del parametro della func scritto li' ("" altrimenti)
@@ -935,6 +942,9 @@ struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false
 // change moduli-verify: il tipo del nome n del modulo letto q visto dal modulo corrente (una classe,
 // un enum, un alias, qualificati); false se n non e' un tipo di q
 static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d);
+// change with-verify: un tipo with dentro un tipo composto (unione, contenitore, tupla, argomento di un
+// generico) resta sconosciuto: verify modella solo un with come tipo intero di uno slot
+static TipoS senzaWith(const TipoS& t){ if (t.with>=0) return TipoS(); return t; }
 // il tipo completo di un TipoD (un parametro di tipo dentro un container e' sconosciuto)
 static TipoS completoD(const TipoD& d){
   if (d.s) return *d.s;
@@ -950,7 +960,10 @@ static bool membroLocale(const string& cls,const string& n);
 static bool metodoMembro(const string& cls,const string& n,string& origine,int& k);
 static bool costruzioneNota(const string& cls,vector<pair<string,int>>& ini,int prof);
 static int statoGenitore(const string& cls,int k);         // -1 se lo stato non c'e'
-static map<string,int> unitaPerNome;                       // le unita' per nome (dopo dividiInUnita)
+static map<string,int> unitaPerNome;
+// change with-verify: per ogni WITH_TYPE valutato, l'unita' nascosta del suo predicato (corpo fra
+// WITH_TYPE ed ENDWITH, non verificata come unita')
+static map<int,Unita> unitaWith;                       // le unita' per nome (dopo dividiInUnita)
 
 // i parametri valore delle classi generiche del modulo (change parametri-valore): "<Classe> <nome>",
 // l'operando di LOAD_PARTIPO, -> il tipo dichiarato. Solo int, bool e i tipi base con un genere: un
@@ -1017,6 +1030,46 @@ static bool risolviAlias(const string& n,TipoD& d){
   return true;
 }
 
+// change vincoli-verify: la tabella dei template del modulo. I vincoli sono i pcode fra il LINE della
+// dichiarazione e il GENERIC_*, k oggetti per il parametro "T:k" (per "n=1" il tipo del valore)
+static void leggiTemplate(){
+  for (int k=0;k<(int)prg.size();k++) {
+    int c=prg[k].code;
+    if (c==P_CLASS || c==P_WITH_TYPE || c==P_FUNC || c==P_PROC) { if (fineDi[k]>k) k=fineDi[k]; continue; }
+    if (c!=P_GENERIC_CLASS && c!=P_GENERIC_FUNC) continue;
+    InfoTemplate t;
+    string nome;
+    const string& op=prg[k].op;
+    istringstream is(op);
+    int fine=k;
+    if (c==P_GENERIC_CLASS) { is >> nome; t.genere=3; fine=fineDi[k]; }
+    else {
+      int g=funzioneGenerica(k);
+      if (g<0) continue;
+      nome=prg[g].op; t.genere=prg[g].code==P_FUNC?2:1; fine=fineDi[g];
+    }
+    int s=k-1;
+    while (s>=0 && prg[s].code!=P_LINE) s--;
+    vector<TipoD> pila;
+    bool ok=valutaTipi(s+1,k,pila,nullptr) && (int)pila.size()==vincoliGenerico(op);
+    string w;
+    size_t i=0;
+    while (is >> w) {
+      size_t p=w.find_first_of(":=");
+      if (p==string::npos) break;
+      int n=atoi(w.c_str()+p+1);
+      t.par.push_back(w.substr(0,p));
+      t.valore.push_back(w[p]=='=');
+      vector<TipoS> v;
+      if (w[p]==':') for (int j=0;j<n;j++) { TipoS x; if (ok && i+j<pila.size()) x=completoD(pila[i+j]); v.push_back(x); }
+      t.vincoli.push_back(v);
+      i+=n;
+    }
+    templateModulo[nome]=t;
+    if (fine>k) k=fine;
+  }
+}
+
 // GENERIC_CLASS "vector T:0 dim=1" all'indice g: i tipi dei parametri valore. I vincoli e i tipi
 // sono i pcode fra il LINE della dichiarazione e g, nell'ordine dei parametri (k oggetti ciascuno)
 static void leggiParametriValore(int g){
@@ -1052,6 +1105,17 @@ static void leggiParametriValore(int g){
 static bool membroStato(const string& cls,const string& n,string& origine,int& k);
 
 static Modulo* simboloDi(const string& n);
+// change with-verify: una base di un tipo with che verify modella: int, bool, any, un genere di base o
+// un contenitore, una classe del modulo (non un'unione, non un altro with)
+static bool baseWith(const TipoS& b){
+  if (b.with>=0 || eUnione(b)) return false;
+  switch (b.t) {
+    case T_INT: case T_INTN: case T_BOOL: case T_BOOLN: case T_ANY: return true;
+    case T_OTHER: case T_OTHERN: return !b.cls.empty();
+    case T_CLS: case T_CLSN: return classiModulo.count(b.cls) && b.cls.find('$')==string::npos;
+    default: return false;
+  }
+}
 static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* parTipo){
   for (int k=a;k<b;k++) {
     const Ins& x=prg[k];
@@ -1073,7 +1137,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (pila.empty()) return false;
         auto c=make_shared<TipoS>();
         c->t=T_OTHER; c->cls=genereTipo(x.code);
-        c->args.push_back(completoD(pila.back()));
+        c->args.push_back(senzaWith(completoD(pila.back())));
         pila.back()=tipoD(T_OTHER); pila.back().cls=c->cls; pila.back().s=c;
         break;
       }
@@ -1086,14 +1150,14 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (x.code==P_TUPLE_TYPE) {
           auto c=make_shared<TipoS>();
           c->t=T_OTHER; c->cls="#tuple";
-          for (size_t j=pila.size()-pop;j<pila.size();j++) c->args.push_back(completoD(pila[j]));
+          for (size_t j=pila.size()-pop;j<pila.size();j++) c->args.push_back(senzaWith(completoD(pila[j])));
           tupla=c;
         }
         PTipo u;
         Ty tu=T_UNK;
         if (x.code==P_OR_TYPE) {
           vector<TipoS> alt;
-          for (size_t j=pila.size()-pop;j<pila.size();j++) alt.push_back(completoD(pila[j]));
+          for (size_t j=pila.size()-pop;j<pila.size();j++) alt.push_back(senzaWith(completoD(pila[j])));
           u=unione(alt,tu);
         }
         pila.resize(pila.size()-pop);
@@ -1102,11 +1166,20 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         pila.back().s=x.code==P_OR_TYPE?u:tupla;
         break;
       }
-      case P_WITH_TYPE:
+      case P_WITH_TYPE: {
         if (pila.empty()) return false;
-        pila.back()=tipoD(T_UNK);
+        // change with-verify: la base, con il predicato (with); una base che verify non modella, o
+        // un parametro di tipo, resta sconosciuta
+        TipoS b=completoD(pila.back());
+        if (pila.back().par>=0 || !baseWith(b)) pila.back()=tipoD(T_UNK);
+        else {
+          b.with=k;
+          TipoD d=tipoD(b.t); d.cls=b.cls; d.s=make_shared<TipoS>(b);
+          pila.back()=d;
+        }
         k=fineDi[k];
         break;
+      }
       case P_LOAD: case P_LOAD_LOCAL: case P_LOAD_MODULE: {
         TipoD d;
         string n=primaParola(x.op);                   // LOAD_LOCAL/LOAD_MODULE: "<nome> <pos>"
@@ -1167,6 +1240,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
             if (d.valore) v=*d.valore;
             else if (d.par>=0 || d.istArgs || !d.modello.empty() || d.t==T_UNK) { v=vOpaco(); v.approx=true; }
             else if (d.t==T_CLS || d.t==T_CLSN) { if (d.t==T_CLS) v.classe=d.cls; else { v=vTipo(d.t); v.di=d.cls; } }
+            else if (d.s && d.s->with>=0) { v=vOpaco(); v.approx=true; }    // change with-verify
             else { v=vTipo(d.t); v.di=d.cls; v.tipoS=d.s; }
             a->push_back(v);
           }
@@ -1220,6 +1294,9 @@ static Ty tipoDa(const Val& t,string& cls){
   cls.clear();
   if (t.tipo) { if (t.ty==T_CLS || t.ty==T_CLSN || t.ty==T_OTHER || t.ty==T_OTHERN) cls=t.di; return t.ty; }
   if (!t.classe.empty()) { cls=t.classe; return T_CLS; }
+  // change astratte-verify: un'astratta del modulo usata come tipo (var f k: LOAD_MODULE f), come in
+  // valutaTipi: il tipo nominale @f
+  if (!t.func.empty() && !t.modF && astratteModulo.count(t.func) && !classiModulo.count(t.func)) { cls="@"+t.func; return T_CLS; }
   return T_UNK;
 }
 
@@ -1232,6 +1309,13 @@ static TipoS tipoCompleto(const Val& t){
 // S <= T certamente (le regole di sottotipo di --typecheck tra tipi dichiarati); false se non lo
 // si sa: per un container marcato basta (e' giudicato dal suo tipo), altrimenti resta sconosciuto
 static bool sottotipoCerto(const TipoS& S,const TipoS& T){
+  // change with-verify: due tipi with sono uguali solo se sono lo stesso (l'interprete li confronta
+  // per identita'); un with sotto la sua base o sopra un altro tipo: non si sa
+  if (S.with>=0 || T.with>=0) {
+    if (S.with!=T.with) return T.t==T_ANY && T.with<0;
+    TipoS a=S, b=T; a.with=-1; b.with=-1;
+    return sottotipoCerto(a,b);
+  }
   if (T.t==T_ANY) return true;
   // le unioni (sottotipo dell'interprete): ogni alternativa di S, sotto un'alternativa di T; il !
   // di T vuole che S escluda nil
@@ -1265,6 +1349,63 @@ static bool sottotipoCerto(const TipoS& S,const TipoS& T){
   if (S.args.empty() || S.args.size()!=T.args.size()) return false;
   for (size_t k=0;k<S.args.size();k++) if (!sottotipoCerto(S.args[k],T.args[k])) return false;
   return true;
+}
+
+// change vincoli-verify: un tipo come testo, per VERIFY_UNITA ("" se non si sa scrivere)
+static string stampaTipoV(const TipoS& T){
+  switch (T.t) {
+    case T_INT: return "int"; case T_INTN: return "int!"; case T_BOOL: return "bool"; case T_BOOLN: return "bool!";
+    case T_ANY: return "any";
+    case T_CLS: case T_CLSN: return T.cls+(T.t==T_CLSN?"!":"");
+    case T_OTHER: case T_OTHERN: {
+      string n=T.cls.empty()?"?":T.cls[0]=='#'?T.cls.substr(1):T.cls;
+      if (!T.args.empty()) { n+="["; for (size_t k=0;k<T.args.size();k++) n+=(k?(eUnione(T)?"|":","):"")+stampaTipoV(T.args[k]); n+="]"; }
+      return n+(T.t==T_OTHERN?"!":"");
+    }
+    default: return "";
+  }
+}
+
+// change vincoli-verify: S <= T con le regole dell'interprete (sottotipo): 1 certamente, 0
+// certamente no (tipi che verify modella per intero), -1 non si sa
+static int sottotipo3(const TipoS& S,const TipoS& T){
+  if (sottotipoCerto(S,T)) return 1;
+  if (S.with>=0 || T.with>=0) return -1;          // change with-verify
+  if (S.t==T_UNK || T.t==T_UNK) return -1;
+  if (eUnione(S)) {
+    if (S.t==T_OTHERN) return -1;
+    int r=1;
+    for (const TipoS& a:S.args) { int x=sottotipo3(a,T); if (x==0) return 0; if (x<0) r=-1; }
+    return r;
+  }
+  if (eUnione(T)) {
+    int r=0;
+    for (const TipoS& a:T.args) {
+      TipoS a2=a;
+      if (T.t==T_OTHERN) a2.t=nonNil(a2.t);
+      int x=sottotipo3(S,a2);
+      if (x==1) return 1;
+      if (x<0) r=-1;
+    }
+    return r;
+  }
+  if (S.t==T_ANY) return 0;                     // any sta solo in any
+  auto firma=[](const TipoS& x){ return ((x.t==T_OTHER || x.t==T_OTHERN) && x.cls.empty()) ||
+                                        ((x.t==T_CLS || x.t==T_CLSN) && (x.cls.empty() || x.cls[0]=='@')); };
+  if (firma(S) || firma(T)) return -1;
+  bool sN=S.t==T_INTN || S.t==T_BOOLN || S.t==T_OTHERN || S.t==T_CLSN;
+  bool tN=T.t==T_INTN || T.t==T_BOOLN || T.t==T_OTHERN || T.t==T_CLSN;
+  Ty sb=conNil(S.t), tb=conNil(T.t);
+  if (sb!=tb) return 0;
+  int r=1;
+  if (sb==T_CLS) { int d=derivaDa(S.cls,T.cls); if (d==0) return 0; if (d<0) r=-1; }
+  else if (sb==T_OTHER) {
+    if (S.cls!=T.cls) return 0;
+    if (S.args.size()!=T.args.size()) return 0;
+    for (size_t k=0;k<S.args.size();k++) { int x=sottotipo3(S.args[k],T.args[k]); if (x==0) return 0; if (x<0) r=-1; }
+  }
+  if (tN && !sN) return 0;                      // T! vuole che S escluda nil
+  return r;
 }
 
 struct Stato {
@@ -1460,7 +1601,7 @@ struct Esec {
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
     bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0 ||
-                 nome.compare(0,7,"import ")==0;
+                 nome.compare(0,7,"import ")==0 || nome.compare(0,11,"constraint ")==0;
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
@@ -1592,6 +1733,7 @@ struct Esec {
   // tipi non modellati (unioni, with, firme) danno un booleano sconosciuto
   string entra(const TipoS& T,const Val& v,bool& approx){
     approx|=v.approx;
+    if (T.with>=0) { TipoS B=T; B.with=-1; return conPredicato(T,v,entra(B,v,approx),approx); }   // change with-verify
     if (eUnione(T)) {
       // una alternativa, ciascuna con la sua regola su nil (staIn per l'assegnazione); (..)! esclude nil
       string r="false";
@@ -1717,6 +1859,12 @@ struct Esec {
   // v appartiene a T con le regole di is: nil solo ad any, nessuna promozione; un contenitore solo
   // se il suo tipo lo prova (gli elementi seguono le regole di is); "" se T non e' modellato
   string appartieneS(const TipoS& T,const Val& v,bool& approx){
+    if (T.with>=0) {                                  // change with-verify
+      TipoS B=T; B.with=-1;
+      string b=appartieneS(B,v,approx);
+      if (b.empty()) return b;
+      return conPredicato(T,v,b,approx);
+    }
     switch (T.t) {
       case T_ANY: return "true";
       case T_INT: case T_INTN: return tagE(v,1);
@@ -1749,6 +1897,11 @@ struct Esec {
 
   string appartiene(const Val& v,const Val& t,bool& approx){
     approx=v.approx;
+    // change with-verify: un tipo with (base int, bool, any...) si decide con il predicato
+    if (t.tipo && t.tipoS && t.tipoS->with>=0) {
+      string r=appartieneS(*t.tipoS,v,approx);
+      if (!r.empty()) return C().def("Bool",r);
+    }
     if (t.tipo && (t.ty==T_INT || t.ty==T_INTN)) return tagE(v,1);
     if (t.tipo && (t.ty==T_BOOL || t.ty==T_BOOLN)) return tagE(v,2);
     if (t.tipo && t.ty==T_ANY) return "true";
@@ -1928,6 +2081,13 @@ struct Esec {
       // e' congelata dal const profondo
       if (costNonPortabili.count(n)) x.v.congelato=1;
       st.vars["m:"+n]=x;
+      // change with-verify: una variabile del modulo di un tipo with con un predicato stabile (non legge
+      // il modulo, non chiama niente): vale ancora (nil se dichiarata senza valore)
+      if (x.ts && x.ts->with>=0 && predicatoStabile(x.ts->with)) {
+        bool ap=false;
+        string h=entra(*x.ts,x.v,ap);
+        assumi(x.tv==x.t?h:eOr(tagE(x.v,0),h));
+      }
       // nel controesempio solo le variabili dichiarate (non i simboli di import, le classi...)
       if (t!=tipiModulo.end()) ingressi.push_back({n,x.v});
       return x.v;
@@ -2744,6 +2904,9 @@ struct Esec {
       x.t=t->second;
       auto tv=valoriModulo.find(n); x.tv=tv==valoriModulo.end()?x.t:tv->second;
       auto cl=clsModulo.find(n); if (cl!=clsModulo.end()) x.cls=cl->second;
+      // change with-verify: una variabile di q di un tipo with: sconosciuto (come prima)
+      auto ts=tsModulo.find(n);
+      if (ts!=tsModulo.end() && ts->second && ts->second->with>=0) { x.t=T_UNK; x.tv=T_UNK; x.cls.clear(); }
       auto cm=costModulo.find(n);
       if (haCost) *haCost=cm!=costModulo.end();
       if (cost && cm!=costModulo.end()) *cost=cm->second;
@@ -2834,6 +2997,155 @@ struct Esec {
     o.fisso=fisso; o.errore=errore;
     obblighi.push_back(o);
   }
+  // change astratte-verify: una func/proc astratta (chiusa da ABSTRACT, senza corpo). La sua chiamata
+  // risolta e' l'errore certo implementation of f dell'interprete (abstract function called, che
+  // viene dopo l'abbinamento degli argomenti); poi la chiamata si risolve come prima
+  bool astratta(const Unita& g) const { return prg[g.fine].code==P_ABSTRACT; }
+  // change vincoli-verify: un argomento di un'istanziazione scritta e' un tipo: 1 si', 0 certamente no
+  // (in s il valore come lo stampa l'interprete), -1 non si sa
+  static int argomentoTipo(const Val& y,string& s){
+    if (y.tipo || !y.classe.empty() || y.istTipo) return 1;
+    if (y.approx) return -1;
+    if (y.haTesto) { s=y.testo; return 0; }
+    if (y.opaco) return -1;
+    if (y.tag=="2" && (y.b=="true" || y.b=="false")) { s=y.b; return 0; }
+    if (y.tag=="1") {
+      string i=y.i;
+      if (i.compare(0,3,"(- ")==0 && i.back()==')') i="-"+i.substr(3,i.size()-4);
+      if (i.empty() || i.find_first_not_of("-0123456789")!=string::npos) return -1;
+      s=i; return 0;
+    }
+    return -1;
+  }
+  // change vincoli-verify: il tipo che l'inferenza dell'interprete deduce (tipoDi) da un valore con
+  // etichetta 3: 1 esatto, 2 un limite superiore (il valore sta in un suo sottotipo), 0 non si sa
+  int tipoDedotto(const Val& v,TipoS& T,int prof=0){
+    if (v.di.empty() || prof>5) return 0;
+    if (v.di[0]=='#') {
+      if (v.di=="#array" || v.di=="#dict") {
+        if (v.elementi) { T=TipoS(); T.t=T_OTHER; T.cls=v.di; TipoS a; a.t=T_ANY; T.args={a}; return 1; }
+        if (v.dich) { T=*v.dich; return v.marchioEsatto?1:2; }
+        return 0;
+      }
+      if (v.di=="#tuple") {
+        if (v.elementi) {
+          T=TipoS(); T.t=T_OTHER; T.cls="#tuple";
+          for (const Val& e:*v.elementi) {
+            TipoS a;
+            if (e.tag=="1") a.t=T_INT;
+            else if (e.tag=="2") a.t=T_BOOL;
+            else if (e.tag!="3" || tipoDedotto(e,a,prof+1)!=1) return 0;
+            T.args.push_back(a);
+          }
+          return 1;
+        }
+        if (v.dich) { T=*v.dich; return 2; }
+        return 0;
+      }
+      if (v.di=="#container") return 0;
+      T=TipoS(); T.t=T_OTHER; T.cls=v.di; return 1;            // #str, #float, #date..., un enum #e:
+    }
+    if (classiModulo.count(v.di) && v.di.find('$')==string::npos) { T=TipoS(); T.t=T_CLS; T.cls=v.di; return v.esatta?1:2; }
+    return 0;
+  }
+  // S sta in ogni vincolo: 1, 0 certamente no, -1 non si sa
+  static int neiVincoli(const TipoS& S,const vector<TipoS>& vs){
+    int r=1;
+    for (const TipoS& C:vs) { int x=sottotipo3(S,C); if (x==0) return 0; if (x<0) r=-1; }
+    return r;
+  }
+  // change vincoli-verify: la chiamata senza argomenti di tipo della func generica g del modulo (il
+  // template n) con argomenti posizionali: per ogni argomento di un parametro scritto T o T! con vincoli,
+  // l'obbligo constraint T of n sul tipo del valore. Con ogni parametro di tipo dedotto esattamente,
+  // in modo concorde, e i vincoli certamente veri, targs riceve l'istanziazione: true
+  bool controllaInferiti(const string& n,const Unita& g,const vector<Val>& arg,vector<PTipo>& targs){
+    auto it=templateModulo.find(n);
+    if (it==templateModulo.end()) return false;
+    const InfoTemplate& t=it->second;
+    for (const Parm& p:g.parms) if (p.rif || p.variadico) return false;
+    if (arg.size()>g.parms.size() || t.par.size()!=g.parTipo.size()) return false;
+    vector<PTipo> ded(t.par.size());
+    bool risolvibile=true;
+    for (size_t j=0;j<arg.size();j++) {
+      const Parm& p=g.parms[j];
+      const Val& v=arg[j];
+      if (p.par<0 || p.par>=(int)t.par.size()) continue;
+      const vector<TipoS>& vs=t.vincoli[p.par];
+      // la deduzione esatta (per risolvere): un'etichetta nota e un tipo esatto
+      TipoS D; int e=0;
+      if (v.tag=="1") { D.t=T_INT; e=1; }
+      else if (v.tag=="2") { D.t=T_BOOL; e=1; }
+      else if (v.tag=="3") e=tipoDedotto(v,D)==1?1:0;
+      if (e==1) {
+        if (ded[p.par] && !ugualiTipi(*ded[p.par],D)) risolvibile=false;
+        else ded[p.par]=make_shared<TipoS>(D);
+      }
+      if (vs.empty() || tagE(v,0)=="true") continue;     // nil non deduce niente: cannot infer, fuori
+      string ok=tagE(v,0), cattivo="false";
+      auto parte=[&](const string& h,int r){
+        if (h=="false") return;
+        if (r==1) ok=eOr(ok,h);
+        else if (r==0) cattivo=eOr(cattivo,h);
+        else ok=eOr(ok,eAnd(h,C().nuovo("Bool","b")));
+      };
+      TipoS ti; ti.t=T_INT; TipoS tb; tb.t=T_BOOL;
+      int ri=neiVincoli(ti,vs), rb=neiVincoli(tb,vs), r3=-1;
+      TipoS X;
+      int k=tipoDedotto(v,X);
+      if (k==1) r3=neiVincoli(X,vs);
+      else if (k==2) r3=neiVincoli(X,vs)==1?1:-1;
+      parte(tagE(v,1),ri); parte(tagE(v,2),rb); parte(tagE(v,3),r3);
+      if (ok!="true") risolvibile=false;
+      obbligo("constraint "+t.par[p.par]+" of "+n,ok,cattivo,false,v.approx);
+    }
+    for (const PTipo& d:ded) if (!d) risolvibile=false;
+    if (risolvibile) targs=ded;
+    return risolvibile;
+  }
+  // change vincoli-verify: l'istanziazione scritta del template n con gli argomenti a, nell'ordine di
+  // templateObj::istanzia: il numero (type arguments of), ogni argomento un tipo, poi per ogni
+  // parametro con vincoli l'obbligo constraint T of n. Tutti decisi senza solver. true se l'esito e'
+  // certamente buono (la chiamata si puo' risolvere)
+  bool controllaIstanziazione(const string& n,const vector<Val>& a){
+    auto it=templateModulo.find(n);
+    if (it==templateModulo.end()) return false;
+    const InfoTemplate& t=it->second;
+    for (bool v:t.valore) if (v) return false;           // con parametri valore: come prima
+    string pre=string(t.genere==3?"class ":t.genere==2?"func ":"proc ")+nomeModulo+"."+n;
+    if (a.size()!=t.par.size()) {
+      obbligoFisso("type arguments of "+n,0,pre+" takes "+to_string(t.par.size())+" type arguments, got "+to_string(a.size()));
+      return false;
+    }
+    bool certo=true;
+    for (const Val& y:a) {
+      string v;
+      int r=argomentoTipo(y,v);
+      if (r==0) { obbligoFisso("type arguments of "+n,0,pre+": "+v+" is not a type"); return false; }
+      if (r<0) certo=false;
+    }
+    for (size_t i=0;i<a.size();i++) {
+      if (t.vincoli[i].empty()) continue;
+      TipoS S=tipoCompleto(a[i]);
+      int r=1;
+      string errore;
+      for (const TipoS& C:t.vincoli[i]) {
+        int x=sottotipo3(S,C);
+        if (x==0) {
+          string sS=stampaTipoS(S,true), sC=stampaTipoS(C,true);
+          if (!sS.empty() && !sC.empty()) errore=pre+": "+sS+" does not satisfy the constraint "+sC+" of "+t.par[i];
+          r=0; break;
+        }
+        if (x<0) r=-1;
+      }
+      obbligoFisso("constraint "+t.par[i]+" of "+n,r,errore);
+      if (r==0) return false;
+      if (r<0) certo=false;
+    }
+    return certo;
+  }
+  void obbligoAstratta(const Unita& g,const string& qual=""){
+    if (astratta(g)) obbligoFisso("implementation of "+qual+g.nome,0,"abstract function called");
+  }
   // come l'interprete abbina gli argomenti (abbinaArgomenti): i valori senza marcatore, per ogni
   // parametro l'indice del suo valore (-1 non passato), gli avanzi dei variadici; errore: il
   // messaggio, "" se l'abbinamento riesce
@@ -2881,7 +3193,7 @@ struct Esec {
     return "";
   }
   // un tipo come lo stampa l'interprete (stampaTipo), "" se non lo si sa stampare
-  string stampaTipoS(const TipoS& T){
+  string stampaTipoS(const TipoS& T,bool corto=false){
     string n;
     switch (T.t) {
       case T_INT: return "int";
@@ -2891,6 +3203,8 @@ struct Esec {
       case T_ANY: return "any";
       case T_CLS: case T_CLSN:
         if (!classiModulo.count(T.cls) || T.cls.find('.')!=string::npos) return "";
+        // change vincoli-verify: corto come nomeArgomento dei messaggi dei generici (m.C)
+        if (corto) return nomeModulo+"."+T.cls+(T.t==T_CLSN?"!":"");
         return "<class "+nomeModulo+"."+T.cls+">"+(T.t==T_CLSN?"!":"");
       case T_OTHER: case T_OTHERN: break;
       default: return "";
@@ -2898,16 +3212,16 @@ struct Esec {
     string bang=T.t==T_OTHERN?"!":"";
     if (eUnione(T)) {
       if (!bang.empty()) return "";
-      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k]); if (a.empty()) return ""; n+=(k?"|":"")+a; }
+      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k],corto); if (a.empty()) return ""; n+=(k?"|":"")+a; }
       return n;
     }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
     if ((T.cls=="#array" || T.cls=="#dict") && T.args.size()==1) {
-      string a=stampaTipoS(T.args[0]);
+      string a=stampaTipoS(T.args[0],corto);
       return a.empty()?"":T.cls.substr(1)+"["+a+"]"+bang;
     }
     if (T.cls=="#tuple" && !T.args.empty()) {
-      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k]); if (a.empty()) return ""; n+=(k?",":"")+a; }
+      for (size_t k=0;k<T.args.size();k++) { string a=stampaTipoS(T.args[k],corto); if (a.empty()) return ""; n+=(k?",":"")+a; }
       return "tuple["+n+"]"+bang;
     }
     return "";
@@ -3030,6 +3344,7 @@ struct Esec {
         Legame L;
         int r=preparaLegame(*gu,a2,nomeChiamato(*gu,nullptr),q->nomeQ+"."+gu->nome,nullptr,false,L);
         if (r==1) {
+          obbligoAstratta(*gu,q->nomeQ+".");
           chiamataRisolta(*gu,L,qui,nullptr,callee.ric?&r2:nullptr,q->nomeQ+".");
           fatto=true;
         }
@@ -3079,6 +3394,7 @@ struct Esec {
       if (g.ok) {
         Legame L;
         int r=preparaLegame(g,arg,nomeChiamato(g,nullptr),g.nome,nullptr,true,L);
+        if (r==1) obbligoAstratta(g);
         if (r==1 && profondita<3) { chiamataRisolta(g,L,qui); return; }
       }
     }
@@ -3089,6 +3405,7 @@ struct Esec {
         if (g.ok) {
           Legame L;
           int r=preparaLegame(g,arg,nomeChiamato(g,nullptr),g.nome,nullptr,true,L);
+          if (r==1) obbligoAstratta(g);
           if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,nullptr,callee.ric.get()); return; }
         }
         break;
@@ -3096,11 +3413,24 @@ struct Esec {
     }
     // un'istanziazione di una func generica del modulo (f[int](x)): risolta con i tipi sostituiti
     auto fg=funcGeneriche.find(callee.generica);
+    // change vincoli-verify: il template chiamato senza argomenti di tipo (inferenza): i vincoli sul
+    // tipo dedotto da ogni argomento; risolta quando la deduzione e' esatta e i vincoli valgono
+    if (!spread && !callee.istanziata && fg!=funcGeneriche.end() && !prg[qui].callConFlag) {
+      Unita& g=unita[fg->second];
+      vector<PTipo> targs;
+      if (g.ok && controllaInferiti(callee.generica,g,arg,targs)) {
+        Legame L;
+        int r=preparaLegame(g,arg,nomeChiamato(g,&targs),g.nome,&targs,true,L);
+        if (r==1) obbligoAstratta(g);
+        if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,&targs); return; }
+      }
+    }
     if (!spread && callee.istanziata && fg!=funcGeneriche.end()) {
       Unita& g=unita[fg->second];
       if (g.ok && callee.targs.size()==g.parTipo.size()) {
         Legame L;
         int r=preparaLegame(g,arg,nomeChiamato(g,&callee.targs),g.nome,&callee.targs,true,L);
+        if (r==1) obbligoAstratta(g);
         if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,&callee.targs); return; }
       }
     }
@@ -3396,6 +3726,8 @@ struct Esec {
       if (nonNilR) rt=nonNil(rt);
       r=nuovoVar(rv,rt);
       if (nonNilR && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
+      // change with-verify: un risultato di un tipo with: con -c il valore e' stato controllato
+      if (risTs && risTs->with>=0 && predicatoStabile(risTs->with)) { bool ap=false; assumi(entra(*risTs,r,ap)); }
       // una func pura: il risultato e' l'applicazione della sua funzione agli argomenti; e, se
       // implementa astratte pure del modulo, quella di ciascuna con lei come implementazione
       if (!g.metodo && !targs) {
@@ -3959,6 +4291,100 @@ struct Esec {
     else memoCatena[chiave]=c;
     return c;
   }
+  // change with-verify: l'unita' nascosta del predicato del WITH_TYPE in k
+  static Unita& unitaDelWith(int k){
+    auto it=unitaWith.find(k);
+    if (it!=unitaWith.end()) return it->second;
+    Unita g;
+    g.nome="with@"+to_string(k); g.inizio=k; g.corpo=k+1; g.fine=fineDi[k]; g.testaFine=g.corpo; g.codaInizio=g.fine;
+    g.nomiDichiarati.insert("this");
+    return unitaWith[k]=g;
+  }
+  // il predicato non legge variabili del modulo e non chiama niente: vale per un valore finche' il
+  // valore non cambia (un'ipotesi anche lontano dal controllo)
+  static bool predicatoStabile(int k){
+    for (int j=k+1;j<fineDi[k];j++) {
+      int c=prg[j].code;
+      if (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE || c==P_IS || c==P_CASE_TYPE) return false;
+      if ((c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) && primaParola(prg[j].op)!="this") {
+        string n=primaParola(prg[j].op);
+        if (tipiModulo.count(n) || !(funcModulo.count(n) || classiModulo.count(n) || aliasModulo.count(n) || enumModulo.count(n))) return false;
+      }
+    }
+    return true;
+  }
+  // change with-verify: il predicato del tipo with in k su v, come withType::valuta: this e' v, i nomi
+  // del modulo sono visibili (letti dallo stato del chiamante). v vale true se il predicato da' true;
+  // pc e' la condizione per arrivare alla fine senza errori (un errore fa fallire il controllo)
+  Cond predicatoWith(int k,const Val& v){
+    Cond c;
+    string nu="with@"+to_string(k);
+    string chiave=nu+" "+M->nomeQ+" "+idTermine(v)+" "+to_string(st.stato);
+    auto m=memoCatena.find(chiave);
+    if (m!=memoCatena.end()) return m->second;
+    // il predicato e' nel p-code del modulo corrente; da codice di un altro modulo (una chiamata
+    // verso q) le variabili lette sarebbero quelle sbagliate: non si sa
+    if (casa!=M || k<0 || k>=(int)prg.size() || prg[k].code!=P_WITH_TYPE || profondita>=3 || catenaInCorso.count(nu)) {
+      c.v=C().nuovo("Bool","b"); c.approx=true; return c;
+    }
+    Unita& g=unitaDelWith(k);
+    Esec f(ctx,true,&g);
+    f.modo=modo; f.modoLegge=true; f.profondita=profondita+1;
+    f.rigaChiamata=rigaChiamata; f.seqChiamata=seqChiamata;
+    f.st.stato=st.stato; f.statoIngresso=statoIngresso;
+    f.ingressi=ingressi; f.letterali=letterali; f.lunEsatte=lunEsatte;
+    f.haThis=haThis; f.thisLegato=thisLegato;
+    Var tv; tv.t=T_ANY; tv.tv=T_ANY; tv.v=v; tv.cost=true;
+    f.st.vars["this"]=tv;
+    // i nomi del modulo che il predicato legge (LOAD x in un tipo scritto in una funzione, LOAD_LOCAL
+    // in un type del modulo): il valore che hanno qui, con il nome semplice e come slot m:
+    for (int j=g.corpo;j<g.fine;j++) {
+      int cj=prg[j].code;
+      if (cj!=P_LOAD && cj!=P_LOAD_LOCAL && cj!=P_LOAD_MODULE) continue;
+      string n=primaParola(prg[j].op);
+      if (n=="this" || f.st.vars.count(n)) continue;
+      Var x;
+      bool trovato=false;
+      if (funzione) {
+        if (!u_dichiara(n) && (tipiModulo.count(n) || funcModulo.count(n) || classiModulo.count(n) || costModulo.count(n))) {
+          x.t=T_ANY; x.tv=T_ANY; x.v=leggiModulo(n); trovato=true;
+        }
+      } else {
+        auto it=st.vars.find(n);
+        if (it!=st.vars.end()) { x=it->second; trovato=true; }
+      }
+      if (trovato) { x.cost=true; f.st.vars[n]=x; f.st.vars["m:"+n]=x; }
+    }
+    f.st.pc=st.pc;
+    size_t nIngr=ingressi.size();
+    catenaInCorso.insert(nu);
+    bool interrotto=false;
+    try { f.esegui(g.corpo,g.fine); } catch (Interrotto&) { interrotto=true; }
+    catenaInCorso.erase(nu);
+    if (interrotto || (f.st.vivo && f.st.pila.empty())) { c.v=C().nuovo("Bool","b"); c.approx=true; return c; }
+    if (!f.st.vivo) { c.v="false"; c.pc="false"; return c; }    // un errore certo: il controllo fallisce
+    Val r=f.st.pila.back();
+    c.v=C().def("Bool",eAnd(tagE(r,2),r.b));                     // non un bool: "the predicate is not a bool"
+    c.pc=f.st.pc;
+    c.approx=r.approx || f.st.approx;
+    for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
+    if (f.st.stato!=st.stato) { c.approx=true; effetti(); }
+    else memoCatena[chiave]=c;
+    return c;
+  }
+  // change with-verify: v sta nel tipo with T (la base con le regole di entra o di is, poi il
+  // predicato, che si valuta solo dove la base accetta)
+  string conPredicato(const TipoS& T,const Val& v,const string& base,bool& approx){
+    if (base=="false") return base;
+    Val w=v;
+    // con una base float il predicato vede il valore promosso
+    TipoS B=T; B.with=-1;
+    if ((B.t==T_OTHER || B.t==T_OTHERN) && B.cls=="#float" && tagE(v,1)!="false") { w=vOpacoDi("#float"); w.approx=true; }
+    Cond c=predicatoWith(T.with,w);
+    approx|=c.approx;
+    // il pc del predicato contiene le sue ipotesi di assenza di errori: valgono solo dove si valuta
+    return C().def("Bool",eAnd(base,eAnd(c.pc,c.v)));
+  }
   // la catena dello stato k di cls su r, dalla piu' esterna (classObj::statoVale): vera se l'istanza
   // e' nello stato. Una condizione si valuta solo se le esterne sono vere, e solo quando vale quando:
   // le sue ipotesi valgono li'
@@ -4221,6 +4647,46 @@ struct Esec {
     obbligo("name "+nomeVisibile(n),C().nuovo("Bool","b"),"false",false,true);
   }
 
+  // GENERIC_INST n / MULTISLICE n (e SLICE su un template, change vincoli-verify)
+  void passoIstanzia(const Ins& x){
+        // MULTISLICE n (change indici-multipli) su un generico del modulo e' GENERIC_INST n; su ogni
+        // altro valore l'indicizzazione con piu' indici, opaca come SLICE (sotto)
+        // f[int]: l'istanziazione di una func generica del modulo senza vincoli non esegue codice
+        // (la firma contiene solo tipi); ricorda gli argomenti di tipo per risolvere la chiamata
+        int n=(int)x.n;
+        if ((int)st.pila.size()<n+1) interrompi("stack");
+        vector<Val> a(st.pila.end()-n,st.pila.end());
+        Val t=st.pila[st.pila.size()-n-1];
+        st.pila.resize(st.pila.size()-n-1);
+        // change vincoli-verify: i vincoli dell'istanziazione scritta; risolta solo se valgono
+        bool vincoliOk=true;
+        if (!t.generica.empty() && !t.istanziata) vincoliOk=controllaIstanziazione(t.generica,a);
+        else if (!t.modello.empty()) controllaIstanziazione(t.modello,a);
+        if (!t.generica.empty() && !t.istanziata && funcGeneriche.count(t.generica) && vincoliOk) {
+          Val r=vOpaco();
+          r.generica=t.generica;
+          r.istanziata=true;
+          for (const Val& y:a) r.targs.push_back(make_shared<TipoS>(senzaWith(tipoCompleto(y))));
+          push(r);
+          return;
+        }
+        // vector[int,10]: il corpo della classe puo' girare (la prima volta), quindi gli effetti di
+        // una chiamata; il tipo ricorda gli argomenti
+        auto cg=classiGeneriche.find(t.modello);
+        if (!t.modello.empty() && cg!=classiGeneriche.end() && cg->second.size()==a.size()) {
+          effetti();
+          Val r=vOpaco();
+          r.istTempl=t.modello;
+          r.istArgs=make_shared<vector<Val>>(a);
+          r.istTipo=true;
+          push(r);
+          return;
+        }
+        if (x.code==P_MULTISLICE) riceventeOggetto(t);       // il contenitore indicizzato
+        effetti();
+        push(nuovoDi(C(),T_UNK,true));
+        return;
+      }
   void passo(int& k){
     const Ins& x=prg[k];
     string nome=primaParola(x.op);
@@ -4272,7 +4738,7 @@ struct Esec {
         t.di=genereTipo(x.code);
         if (x.code==P_OR_TYPE) {
           vector<TipoS> alt;
-          for (const Val& e:el) alt.push_back(tipoCompleto(e));
+          for (const Val& e:el) alt.push_back(senzaWith(tipoCompleto(e)));
           Ty tu;
           PTipo u=unione(alt,tu);
           t=vTipo(tu); t.tipoS=u;
@@ -4281,14 +4747,25 @@ struct Esec {
           // il tipo completo: gli elementi (un nome di posizione della tupla non conta)
           auto c=make_shared<TipoS>();
           c->t=T_OTHER; c->cls=t.di;
-          for (const Val& e:el) c->args.push_back(tipoCompleto(e));
+          for (const Val& e:el) c->args.push_back(senzaWith(tipoCompleto(e)));
           t.tipoS=c;
         }
         push(t);
         return;
       }
       case P_PARMNAME: return;
-      case P_WITH_TYPE: pop(); k=fineDi[k]; push(vTipo(T_UNK)); return;
+      case P_WITH_TYPE: {
+        // change with-verify: la base con il predicato (come in valutaTipi)
+        Val t=pop();
+        TipoS b=tipoCompleto(t);
+        Val r=vTipo(T_UNK);
+        if (t.tipo || !t.classe.empty()) {
+          if (baseWith(b)) { b.with=k; r=vTipo(b.t); r.di=b.cls; r.tipoS=make_shared<TipoS>(b); }
+        }
+        k=fineDi[k];
+        push(r);
+        return;
+      }
       case P_POP: pop(); return;
       case P_PRINT: for (long long j=0;j<x.n;j++) pop(); return;
       case P_CONST: {
@@ -4411,41 +4888,7 @@ struct Esec {
         dichiara(nome,ty,cls,t.tipoS,v,true,t.istTipo?&t:nullptr);
         return;
       }
-      case P_GENERIC_INST: case P_MULTISLICE: {
-        // MULTISLICE n (change indici-multipli) su un generico del modulo e' GENERIC_INST n; su ogni
-        // altro valore l'indicizzazione con piu' indici, opaca come SLICE (sotto)
-        // f[int]: l'istanziazione di una func generica del modulo senza vincoli non esegue codice
-        // (la firma contiene solo tipi); ricorda gli argomenti di tipo per risolvere la chiamata
-        int n=(int)x.n;
-        if ((int)st.pila.size()<n+1) interrompi("stack");
-        vector<Val> a(st.pila.end()-n,st.pila.end());
-        Val t=st.pila[st.pila.size()-n-1];
-        st.pila.resize(st.pila.size()-n-1);
-        if (!t.generica.empty() && !t.istanziata && funcGeneriche.count(t.generica)) {
-          Val r=vOpaco();
-          r.generica=t.generica;
-          r.istanziata=true;
-          for (const Val& y:a) r.targs.push_back(make_shared<TipoS>(tipoCompleto(y)));
-          push(r);
-          return;
-        }
-        // vector[int,10]: il corpo della classe puo' girare (la prima volta), quindi gli effetti di
-        // una chiamata; il tipo ricorda gli argomenti
-        auto cg=classiGeneriche.find(t.modello);
-        if (!t.modello.empty() && cg!=classiGeneriche.end() && cg->second.size()==a.size()) {
-          effetti();
-          Val r=vOpaco();
-          r.istTempl=t.modello;
-          r.istArgs=make_shared<vector<Val>>(a);
-          r.istTipo=true;
-          push(r);
-          return;
-        }
-        if (x.code==P_MULTISLICE) riceventeOggetto(t);       // il contenitore indicizzato
-        effetti();
-        push(nuovoDi(C(),T_UNK,true));
-        return;
-      }
+      case P_GENERIC_INST: case P_MULTISLICE: passoIstanzia(x); return;
       case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_IDIV: case P_MOD: {
         Val b=pop(), a=pop();
         push(aritmetica(x.code,a,b));
@@ -4883,7 +5326,17 @@ struct Esec {
         return;
       }
       // change indici-chiavi-verify: array, tuple e dict non eseguono codice
-      case P_SLICE: if (indicizza(false)) return; break;
+      case P_SLICE:
+        if (indicizza(false)) return;
+        // change vincoli-verify: q[a_any] con un nome come argomento e' SLICE: su un template del
+        // modulo e' l'istanziazione con un argomento (come GENERIC_INST 1)
+        if (st.pila.size()>=2 && ((!cima(1).generica.empty() && !cima(1).istanziata) || !cima(1).modello.empty()) &&
+            templateModulo.count(cima(1).generica.empty()?cima(1).modello:cima(1).generica)) {
+          Ins g=x; g.code=P_GENERIC_INST; g.n=1;
+          passoIstanzia(g);
+          return;
+        }
+        break;
       case P_STORESLICE: if (indicizza(true)) return; break;
       case P_COMPR_APPEND: {
         int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop();
@@ -5205,6 +5658,7 @@ static void dividiInUnita(){
       }
     }
   }
+  leggiTemplate();                                 // change vincoli-verify
   for (int k=0;k<(int)prg.size();k++) {
     if (prg[k].code==P_CLASS || prg[k].code==P_GENERIC_CLASS) { classe=k; fineClasse=fineDi[k]; nomeClasse=primaParola(prg[k].op); }
     if (prg[k].code==P_GENERIC_CLASS) {
@@ -5264,7 +5718,7 @@ static void dividiInUnita(){
         if (p.variadico) {
           // change argomenti-nome-verify: il tipo degli elementi (sconosciuto per un parametro di tipo)
           if (p.par>=0) p.elem.t=T_UNK;
-          else if (p.ts) p.elem=*p.ts;
+          else if (p.ts) p.elem=senzaWith(*p.ts);      // change with-verify: un with negli elementi: fuori
           else { p.elem.t=p.t; p.elem.cls=p.cls; }
           p.va=x.code==P_PARM_VA;
           p.t=T_OTHER; p.cls=x.code==P_PARM_VA?"#array":"#dict"; p.ts.reset(); p.par=-1;
@@ -5275,6 +5729,7 @@ static void dividiInUnita(){
         continue;
       }
       if (!valutaTipi(j,j+1,pila,pt)) { u.ok=false; break; }
+      if (x.code==P_WITH_TYPE) j=fineDi[j];       // change with-verify: il predicato non e' un tipo
     }
     u.corpo=j+1;
     u.testaFine=u.corpo;
@@ -5312,9 +5767,9 @@ static void dividiInUnita(){
     }
     unita.push_back(u);
     if (!u.metodo && gen==generiche.end()) funcModulo[prg[k].op]=(int)unita.size()-1;
-    // una func generica senza vincoli: le chiamate alle sue istanziazioni si risolvono (i vincoli
-    // si controllano a runtime all'istanziazione, e verify non li modella)
-    if (!u.metodo && gen!=generiche.end() && vincoliGenerico(prg[gen->second].op)==0)
+    // una func generica senza parametri valore: le chiamate alle sue istanziazioni si risolvono
+    // (change vincoli-verify: anche con vincoli, quando sono certamente soddisfatti)
+    if (!u.metodo && gen!=generiche.end() && prg[gen->second].op.find('=')==string::npos)
       funcGeneriche[prg[k].op]=(int)unita.size()-1;
     if (!u.metodo && gen!=generiche.end()) leggiModelli(gen->second,k);
   }
@@ -5374,6 +5829,7 @@ static void leggiDelModulo(){
         continue;
       }
       if (!valutaTipi(j,j+1,pila)) { ok=false; break; }
+      if (prg[j].code==P_WITH_TYPE) j=fineDi[j];  // change with-verify
     }
     L.u.corpo=j+1;
     auto escludi=[&](const char* m){ leggiEscluse.push_back({L.nome,m}); };
@@ -6097,6 +6553,9 @@ static void preparaUnita(Esec& e,const Unita& u){
     e.segnaClasse(x);
     e.st.vars[p.nome]=x;
     e.ingressi.push_back({p.nome,x.v});
+    // change with-verify: un parametro di un tipo with: con -c base e predicato sono stati controllati
+    // al legame, nello stato di ingresso
+    if (x.ts && x.ts->with>=0 && !p.variadico) { bool ap=false; e.assumi(e.entra(*x.ts,x.v,ap)); }
   }
   if (u.func) { Var r; r.t=u.ris; r.tv=conNil(u.ris); r.cls=u.risCls; r.ts=u.risTs; r.v=vNil(); e.st.vars["result"]=r; }
   // change attributi-verify: in un metodo di una classe del modulo this e' sempre lo stesso oggetto
@@ -6174,7 +6633,7 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
     if (m && !m->metodo && m->tipoDa>=0) {
       vector<TipoD> pila;
       if (valutaTipi(m->tipoDa,m->tipoA,pila) && pila.size()==1 && pila[0].par<0 && pila[0].modello.empty() &&
-          !pila[0].istArgs && pila[0].t!=T_UNK) {
+          !pila[0].istArgs && pila[0].t!=T_UNK && !(pila[0].s && pila[0].s->with>=0)) {   // with: fuori (with-verify)
         string ch=m->origine+"."+n;
         int K=-1;
         for (int j=0;j<(int)chiaviAttributi.size();j++) if (chiaviAttributi[j]==ch) K=j;
@@ -6342,6 +6801,7 @@ struct Tabelle {
   decltype(::funzPure) funzPure;
   decltype(::funcGeneriche) funcGeneriche;
   decltype(::classiGeneriche) classiGeneriche;
+  decltype(::templateModulo) templateModulo;
   decltype(::modelliFunz) modelliFunz;
   decltype(::stabili) stabili;
   decltype(::classiModulo) classiModulo;
@@ -6355,6 +6815,7 @@ struct Tabelle {
   decltype(::costModulo) costModulo;
   decltype(::costNonPortabili) costNonPortabili;
   decltype(::unitaPerNome) unitaPerNome;
+  decltype(::unitaWith) unitaWith;
   decltype(::parametriValore) parametriValore;
   decltype(::aliasModulo) aliasModulo;
   decltype(::enumModulo) enumModulo;
@@ -6381,6 +6842,7 @@ struct Tabelle {
     std::swap(::funzPure,funzPure);
     std::swap(::funcGeneriche,funcGeneriche);
     std::swap(::classiGeneriche,classiGeneriche);
+    std::swap(::templateModulo,templateModulo);
     std::swap(::modelliFunz,modelliFunz);
     std::swap(::stabili,stabili);
     std::swap(::classiModulo,classiModulo);
@@ -6394,6 +6856,7 @@ struct Tabelle {
     std::swap(::costModulo,costModulo);
     std::swap(::costNonPortabili,costNonPortabili);
     std::swap(::unitaPerNome,unitaPerNome);
+    std::swap(::unitaWith,unitaWith);
     std::swap(::parametriValore,parametriValore);
     std::swap(::aliasModulo,aliasModulo);
     std::swap(::enumModulo,enumModulo);
@@ -6489,6 +6952,8 @@ static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d){
   }
   // quello che vale solo in q (generici, istanziazioni, parametri) si perde: un tipo sconosciuto
   if (!d.modello.empty() || !d.istTempl.empty() || d.par>=0) { d=tipoD(T_UNK); return true; }
+  // change with-verify: un tipo with di q (il suo predicato e' nel p-code di q): sconosciuto
+  if (d.s && d.s->with>=0) { d=tipoD(T_UNK); return true; }
   if (!d.cls.empty()) { string c=qualifica(q,qui0,d.cls); if (c.empty()) d.t=T_UNK; d.cls=c; }
   if (d.s) { auto c=make_shared<TipoS>(*d.s); qualificaS(*c,q,qui0); d.s=c; }
   return true;
@@ -6686,6 +7151,15 @@ int main(int argc,char** argv){
   funzioniPure();
   leggiDelModulo();
   if (getenv("VERIFY_UNITA")) {
+    // change vincoli-verify: i template con i loro vincoli (? un vincolo che verify non sa valutare)
+    for (auto& [n,t]:templateModulo) {
+      fprintf(stderr,"template %s %s",t.genere==3?"class":t.genere==2?"func":"proc",n.c_str());
+      for (size_t i=0;i<t.par.size();i++) {
+        fprintf(stderr," %s%s",t.par[i].c_str(),t.valore[i]?"=":"");
+        for (const TipoS& v:t.vincoli[i]) { string x=stampaTipoV(v); fprintf(stderr,"<%s>",x.empty()?"?":x.c_str()); }
+      }
+      fprintf(stderr,"\n");
+    }
     for (const Legge& L:leggiUsabili) fprintf(stderr,"law %s: used (%d patterns)\n",L.nome.c_str(),(int)L.schemi.size());
     for (const auto& [n,m]:leggiEscluse) fprintf(stderr,"law %s: not used: %s\n",n.c_str(),m.c_str());
     for (const Unita& u:unita)

@@ -1,0 +1,29 @@
+astratte_chiamate:5: import astratte_chiamate_q proved
+astratte_chiamate:6: import astratte_chiamate_q proved
+astratte_chiamate:11: type of result proved
+astratte_chiamate:17: class A proved
+astratte_chiamate:22: class B proved
+astratte_chiamate:25: implementation of p refuted
+  error: abstract function called
+astratte_chiamate:29: implementation of f refuted
+  error: abstract function called
+astratte_chiamate:29: operand not proved
+astratte_chiamate:29: overflow not proved
+astratte_chiamate:29: type of result proved
+astratte_chiamate:33: arguments of f refuted
+  error: too many parameters calling f
+astratte_chiamate:33: type of result not proved
+astratte_chiamate:37: type of result proved
+astratte_chiamate:42: implementation of f refuted
+  error: abstract function called
+astratte_chiamate:42: type of result proved
+astratte_chiamate:47: implementation of A.m refuted
+  error: abstract function called
+astratte_chiamate:51: implementation of astratte_chiamate_q.pq refuted
+  error: abstract function called
+astratte_chiamate:55: implementation of astratte_chiamate_q.pq refuted
+  error: abstract function called
+astratte_chiamate:59: implementation of scegli refuted
+  error: abstract function called
+astratte_chiamate:59: type of result proved
+verify: 9 proved, 8 refuted, 3 not proved

@@ -1,0 +1,75 @@
+-- i vincoli dei generici in verify (change vincoli-verify): ogni istanziazione scritta di una
+-- generica del modulo da' gli obblighi type arguments of f e constraint T of f, decisi senza solver;
+-- una chiamata inferita (senza argomenti di tipo) l'obbligo constraint T of f sul tipo che
+-- l'interprete dedurrebbe dal valore. Con i vincoli certamente veri la chiamata si risolve
+class ordinabile
+end
+class numero(ordinabile)
+end
+type array[any] a_any
+proc [T<a_any>] q(T x)
+end
+class [T<ordinabile>] pila
+end
+func [T<ordinabile>] int conta(T x)
+  post result = 1
+  result := 1
+end
+func [T<numero>] int solo(T x)
+  result := 1
+end
+
+-- istanziazioni scritte
+proc dictScritto()
+  q[dict[any]]({})
+end
+proc classeConInt()
+  var any p := pila[int]
+end
+proc classeDerivata()
+  var any p := pila[numero]
+end
+proc troppiArgomenti()
+  var any p := pila[numero, int]
+end
+proc nonUnTipo()
+  var any g := q[5]
+end
+proc vincoloRisolto()
+  assert conta[numero](numero()) = 1
+end
+proc arrayScritto()
+  q[array[int]]([1])
+end
+proc nonSiSa(any t)
+  var any p := pila[t]
+end
+
+-- chiamate inferite
+proc dictLetterale()
+  q({})
+end
+proc arrayLetterale()
+  q([1, 2])
+end
+proc arrayMarcato(array[int] a)
+  q(a)
+end
+proc unione(int|array[int] v)
+  q(v)
+end
+proc qualunque(any v)
+  q(v)
+end
+proc conNil()
+  q(nil)
+end
+proc inferitaRisolta()
+  assert conta(numero()) = 1
+end
+proc classeBase(ordinabile o)
+  var any k := solo(o)
+end
+proc tupla()
+  q(|1, 2|)
+end

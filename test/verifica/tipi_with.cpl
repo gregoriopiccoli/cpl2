@@ -1,0 +1,63 @@
+-- i tipi with in verify (change with-verify): un tipo with del modulo e' la sua base piu' il predicato,
+-- valutato con this uguale al valore. Ipotesi sui parametri, sulle variabili del modulo e sui
+-- risultati delle chiamate risolte (con un predicato che non legge il modulo), obbligo type of x sulle
+-- scritture, is e switch type
+type int! with this>=0 pos
+type int with this>0 pz
+var int lim := 5
+type int! with this<lim sotto
+
+-- il parametro: la base esclude nil e false, il predicato i negativi
+func int f(pos i)
+  post result>=0
+  result:=i
+end
+func int f2(pos i)
+  result := i + 1
+end
+func pos g(int! k)
+  result := k
+end
+
+proc argomentoNegativo()
+  ? f(-1)
+end
+proc variabile(int! n)
+  var pos x := n
+end
+proc risultatoChiamata()
+  assert g(3) >= 0
+end
+proc nilNelPredicato()
+  var pz y := nil
+end
+-- il predicato legge una variabile del modulo: in una proc e' un valore qualunque
+proc leggeIlModulo()
+  var sotto s := 7
+end
+proc isConPre(int! n)
+  pre n > 3
+  assert (n is pos)
+end
+proc isSenzaPre(int! n)
+  pre n > -3
+  assert (n is pos)
+end
+func int casoTipo(int! n)
+  switch type n
+    case pos
+      result := 1
+    else
+      result := 0
+  end
+  post result = 1 or n < 0
+end
+-- un with dentro un'unione resta sconosciuto
+proc unione(int! n)
+  var pos|str u := n
+end
+-- un tipo with scritto direttamente nel parametro e nella variabile
+proc inLinea(int with this > 10 k)
+  assert k > 10
+  var int with this > 5 m := k
+end

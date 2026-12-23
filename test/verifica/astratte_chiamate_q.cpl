@@ -1,0 +1,2 @@
+-- modulo importato da astratte_chiamate.cpl (change astratte-verify): una proc astratta
+proc pq() abstract

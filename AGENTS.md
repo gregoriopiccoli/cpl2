@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
@@ -1000,8 +1000,9 @@ func is `func m.f is not generic` (`proc m.p ...`). `=` between funcs is not def
 implemented`), so the cache is visible only in the printed name. `verify`: `GENERIC_FUNC` in the
 module unit pops the constraints, declares an opaque value and skips to the end
 (`funzioneGenerica`); the function is a unit with `T` unknown, never in `funcModulo`; calls to the
-template stay unresolved, calls to an instantiation of a func **without constraints** are resolved
-with the type arguments substituted (see "`verify`", Calls). Not done: `|`/`!`
+template are resolved when the deduced types are exact and the constraints certainly hold, calls to
+an instantiation of a func without value parameters whose constraints certainly hold are resolved
+with the type arguments substituted (see "`verify`", Calls, and "Constraints of generics"). Not done: `|`/`!`
 written directly as arguments (use a `type` alias). Fixtures: `test/funzioni_generiche.cpl` (+
 `test/funzioni_generiche_mod.cpl`, empty `.out`), `test/funzioni_generiche_err.cpl`,
 `test/verifica/funzioni_generiche.cpl`.
@@ -2549,7 +2550,7 @@ How it works (`verify.cpp`, one file; it includes only `pcodes.h`/`pcodes.c`/`cl
   term gets a named constant defined by an axiom (`Ctx::def`), so merges never blow up. Strings,
   floats, dates, containers, objects are tag 3. Types (`Ty`): `int`, `int!`, `bool`, `bool!`, `any`,
   other base types and containers (`T_OTHER`), a class of the module (`T_CLS`/`T_CLSN`, the name
-  in `Val::di`/`Var::cls`/`Parm::cls`) and `T_UNK` (`with`, unions with an unmodelled alternative,
+  in `Val::di`/`Var::cls`/`Parm::cls`) and `T_UNK` (`with` types not modelled by change with-verify, unions with an unmodelled alternative,
   classes, aliases and enums of other modules, generic classes, states: a store there gives a fresh
   value and counts as a call, since a `with` predicate runs code). **Unions, aliases, enums** (change
   unioni-alias-enum-verify): a union whose alternatives are all modelled is a `TipoS` of genre `|`
@@ -2623,13 +2624,13 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   the result a fresh value of the result type **or nil** (a func may never assign `result`;
   **not nil** when its summary says so, see below), and
   the callee's tail re-run (`M_CODA`: `POST`s are hypotheses; parameters the body writes are
-  arbitrary there). An instantiation `f[T1,...](args)` of a module generic func **without
-  constraints** (`funcGeneriche`) is resolved the same way: the template value carries
+  arbitrary there). An instantiation `f[T1,...](args)` of a module generic func **without value
+  parameters** (`funcGeneriche`) whose constraints certainly hold is resolved the same way: the template value carries
   `generica`, `GENERIC_INST` makes it `istanziata` with the type arguments (`targs`, no effects:
   the signature holds only types) and `chiamataRisolta` substitutes them in the parameters and the
   result declared exactly `T` or `T!` (`Parm::par`, `Unita::risPar`, from `valutaTipi` with the
-  `GENERIC_FUNC` names); a generic with constraints or a call to the template (inference) stays
-  unresolved. `C()` on a class of the module with no arguments, no `Init` and no attribute
+  `GENERIC_FUNC` names); a call to the template (inference) is resolved only when every type
+  parameter is deduced exactly (change vincoli-verify, see "Constraints of generics" below). `C()` on a class of the module with no arguments, no `Init` and no attribute
   initializers, in itself and its bases (`classeSemplice`), runs no code: an exact instance and no
   effects; otherwise the instance comes with the effects of a call. Nesting stops at depth 3. Any other call, `LOADX`, `STOREX`, `SLICE` (not on arrays, tuples, dicts: see "Indexes and keys"),
   `STORESLICE`, `is` with an unmodelled type (`with`, signatures; base genres, enums, unions, aliases and module
@@ -2923,6 +2924,72 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `type of result` now proved: an element of a marked `array[int]` is an int), `riceventi` (one z3
   value). Manual: `docs/verify in cpl2.md` 3, 4, 5.5, 8. Spec: `openspec/specs/contract-verifier`
   (change `contenitori-verify`, not archived).
+- **Calls of abstracts** (change astratte-verify): a call `verify` resolves (a module func by name,
+  the method of an exact receiver, an instantiation of a generic, `chiamataAltroModulo`) whose unit is
+  abstract (`astratta()`: `prg[g.fine].code == P_ABSTRACT`) gives, after `preparaLegame` returns 1 and
+  before `chiamataRisolta` (which still runs), `obbligoFisso("implementation of <f>", 0, "abstract
+  function called")`: `p`, `A.m`, `q.p`; on the call line, while the interpreter reports the line of
+  the declaration. An argument matching error comes first and suppresses it. Only certain errors
+  (owner's decision, 2026-12-23): a value known only by its abstract type (`t1 f`, the `@a` branch),
+  a method on `this` or a non-exact receiver, `inherited` give no obligation. `tipoDa` now gives
+  `T_CLS "@f"` for a value `func` of a module abstract (`var f k := f` kept `func` only with `var any`).
+  No existing `.ver` changed. Test: `test/verifica/astratte_chiamate.cpl` (+ `astratte_chiamate_q.cpl`;
+  eight refuted cases in `controesempi.cpl`). Manual: `docs/verify in cpl2.md` 3, 5.4, 8. Spec:
+  `openspec/specs/contract-verifier`; the change is archived as `2026-12-23-astratte-verify`.
+- **`with` types** (change with-verify): `TipoS::with` is the index of the `WITH_TYPE` (`-1` none);
+  `valutaTipi`/`passo` build it on a base `baseWith` accepts (`int`/`bool` with or without `!`, `any`, a
+  `#` genre, a module class), the rest stays `T_UNK`; `senzaWith` drops it inside unions, containers,
+  tuples and generic arguments; `ugualiTipi` compares it, `sottotipoCerto` is true only for the same
+  `with`, `sottotipo3` unknown. The parameter scan of `dividiInUnita` and of laws skips the predicate
+  (`j=fineDi[j]`: a `with` written in a parameter used to stop the unit as `unsupported parameters`).
+  The predicate is the hidden unit `with@<k>` (`unitaWith`, in `Tabelle`), run by
+  `Esec::predicatoWith(k, v)` like `condizioneUnita`: child `Esec` with `modoLegge`, `this` = `v`, the
+  module names it reads (`LOAD`/`LOAD_LOCAL`/`LOAD_MODULE`) copied from the caller (`leggiModulo` in a
+  function; also as `m:` slots); a certain error gives `false`, a non-bool `false`; memo per
+  (`k`, module, value, state version); from code of another module or at depth 3: a fresh bool.
+  `conPredicato` = base ∧ pc ∧ predicate (a `float` base sees a `#float`); `entra`, `appartieneS` and
+  `appartiene` (`is`, `switch type`) use it. Hypotheses: a parameter in `preparaUnita`; a module
+  variable in `leggiModulo` and a resolved call's result only when `predicatoStabile` (no module
+  variable read, no call). Out: `with` attributes (`infoAttributo`), `with` types of other modules
+  (`tipoDiAltroModulo`, `varDi`). Tests: `test/verifica/tipi_with.cpl` (six refuted cases in
+  `controesempi.cpl`), `tipi_with_modulo.cpl` (module level, exit 1; `verify_test.sh` checks the
+  interpreter stops with `tipi_with_modulo:5: s: value 7 is not compatible with type int! with(...)`);
+  `costanti_modulo.ver` changed (`const positivo cinque` now `type of cinque proved` and `assert cinque
+  > 0` proved). Manuals: `docs/tipi con with.md` 7, `docs/verify in cpl2.md` 3.1, 5.1, 8. Spec:
+  `openspec/specs/contract-verifier` (change `with-verify`, not archived).
+- **Constraints of generics** (change vincoli-verify): `leggiTemplate()` (in `dividiInUnita`) fills
+  `templateModulo` (in `Tabelle`): each module `GENERIC_CLASS`/`GENERIC_FUNC` outside classes, its
+  genre (proc/func/class), parameters, which are value parameters, and per type parameter the
+  constraints as full types (`valutaTipi` on the pcodes between the declaration's `LINE` and the
+  `GENERIC_*`; an alias is resolved; `T_UNK` when not modelled). `VERIFY_UNITA=1` prints `template proc
+  q T<array[any]>`. `sottotipo3(S, T)` is the interpreter's `sottotipo` with three answers (1, 0
+  certainly not, -1 unknown: signatures, `T_UNK`, classes of other modules). **Written
+  instantiations** (`passoIstanzia`, the body of `GENERIC_INST`/`MULTISLICE`, also called by `SLICE`
+  on a template of the table: `q[a_any]` with a name compiles to `SLICE`): `controllaIstanziazione`
+  repeats `templateObj::istanzia` with fixed obligations (`obbligoFisso`, `error:` with the
+  interpreter's message, types printed by `stampaTipoS(T, true)` like `nomeArgomento`: `m.C`,
+  `tuple[int,int]`): the count, then each argument a type (`argomentoTipo`: an int, bool or string
+  literal is certainly not, printed as the interpreter does) as **`type arguments of f`** (only when
+  certainly wrong), then **`constraint T of f`** per constrained parameter (proved/refuted/not
+  proved). Templates with value parameters: nothing, as before. A func instantiation becomes
+  `istanziata` (resolvable) only when every check is certain. **Inferred calls**
+  (`controllaInferiti`, in `chiamata()` before the instantiation branch; positional only, no `@` or
+  variadic parameter): for each argument of a parameter declared `T`/`T!` with constraints, the
+  obligation `constraint T of f` (`obbligo`, listed with `--all` like `assert`) with `ok = tag0 ∨
+  (tag1 ∧ [int ≤ C]) ∨ (tag2 ∧ [bool ≤ C]) ∨ (tag3 ∧ X)`: `X` from `tipoDedotto` (the interpreter's
+  `tipoDi`: an open literal `array[any]`/`dict[any]`, `marchioEsatto`'s mark, a tuple literal's element
+  types, an exact instance's class, a `#` genre: exact; `dich` or a non-exact instance: an upper bound,
+  true only when the bound is in the constraint), unknown = a fresh bool in `ok`, false in `cattivo`. A
+  certainly nil argument gives no obligation (`cannot infer`, not modelled). When every type parameter
+  has an exact, concordant deduction and every `ok` is literally true, the call is resolved with those
+  `targs` (`preparaLegame` + `chiamataRisolta`). Not done: generic methods (`templateLegato`), generics
+  of other modules, constraints in parameter types, `cannot infer T`, deduction through `array[T]` or
+  `pila[T]`, named arguments in inferred calls. `.ver` changed: `classi_generiche`, `funzioni_generiche`
+  (`conta[ordinabile](nil, 3)` resolved: `type of r` proved). Tests: `test/verifica/vincoli.cpl` (8
+  refuted cases in `controesempi.cpl`) and `test/verifica/vincoli/v*.cpl` (one certain message each:
+  `verify_test.sh` compares the first `constraint`/`type arguments ... refuted` + `error:` with the
+  interpreter's stderr). Manuals: `docs/verify in cpl2.md` 3, 5.4, 8; `docs/generici in cpl2.md` 11.
+  Spec: `openspec/specs/contract-verifier`; the change is archived as `2026-12-23-vincoli-verify`.
 - **Argument matching** (change argomenti-nome-verify): `NAMEDPARM b` pushes a marker (`Val::nomeArg`),
   `LOADREF x` a value with `rif` (no longer making the path approximate: every call, resolved or not,
   makes `x` arbitrary when the callee may write it); `Ins::spreadFlag` is the `S` of `CALL` (spread
@@ -3116,7 +3183,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22); 110 with `no_overflow.cpl` and its `--no-overflow` check (2026-12-23). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22); 110 with `no_overflow.cpl` and its `--no-overflow` check, 111 with `astratte_chiamate.cpl`, 122 with `vincoli.cpl` and the 10 cases of `vincoli/`, 125 with `tipi_with.cpl`, `tipi_with_modulo.cpl` and its interpreter check (2026-12-23). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

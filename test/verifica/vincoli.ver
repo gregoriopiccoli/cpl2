@@ -1,0 +1,29 @@
+vincoli:6: class ordinabile proved
+vincoli:8: class numero proved
+vincoli:15: post proved
+vincoli:24: constraint T of q refuted
+  error: proc vincoli.q: dict[any] does not satisfy the constraint array[any] of T
+vincoli:27: constraint T of pila refuted
+  error: class vincoli.pila: int does not satisfy the constraint vincoli.ordinabile of T
+vincoli:30: constraint T of pila proved
+vincoli:33: type arguments of pila refuted
+  error: class vincoli.pila takes 1 type arguments, got 2
+vincoli:36: type arguments of q refuted
+  error: proc vincoli.q: 5 is not a type
+vincoli:39: constraint T of conta proved
+vincoli:39: assert proved
+vincoli:42: constraint T of q proved
+vincoli:45: constraint T of pila not proved
+vincoli:50: constraint T of q refuted
+vincoli:53: constraint T of q proved
+vincoli:56: constraint T of q proved
+vincoli:59: constraint T of q refuted
+  counterexample: v = 0
+vincoli:62: constraint T of q refuted
+  counterexample: v = 0
+vincoli:68: constraint T of conta proved
+vincoli:68: assert proved
+vincoli:71: constraint T of solo not proved
+  possible counterexample: o = <other value>
+vincoli:74: constraint T of q refuted
+verify: 11 proved, 8 refuted, 2 not proved

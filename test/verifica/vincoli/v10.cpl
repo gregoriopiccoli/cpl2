@@ -1,0 +1,16 @@
+-- change vincoli-verify: una tupla dove serve un array
+class ordinabile
+end
+class numero(ordinabile)
+end
+type array[any] a_any
+proc [T<a_any>] q(T x)
+end
+func [T<ordinabile>] int f(T x)
+  result := 1
+end
+class [T<ordinabile>] pila
+end
+class [T, U<ordinabile>] coppia
+end
+q[tuple[int, int]](|1, 2|)

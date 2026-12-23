@@ -141,7 +141,8 @@ tipo con le regole di `--typecheck`. Un `VAR` senza valore non dà obblighi.
 - **THEN** gli obblighi `type of s2`, `type of ar` e `type of x` sono `refuted`
 
 ### Requirement: Gli slot di tipi non modellati
-Le scritture in slot di altri tipi (unioni, `with`, alias, classi di altri moduli) SHALL NOT dare
+Le scritture in slot di altri tipi (unioni, alias, classi di altri moduli, e i tipi `with` che
+`verify` non modella: dentro un'unione o un contenitore, di altri moduli, attributi) SHALL NOT dare
 obblighi di tipo: lo slot prende un valore qualunque, con gli effetti di una chiamata. Un valore che
 `verify` non conosce (opaco) scritto in uno slot modellato dà un obbligo `not proved`.
 
@@ -184,13 +185,22 @@ variadici, SHALL essere **risolta**: dà un obbligo `pre of <nome>` per ogni suo
 - **THEN** l'`assert` è `not proved`
 
 ### Requirement: Le istanziazioni di una generica senza vincoli sono risolte
-Una chiamata a un'istanziazione esplicita `f[T1, ...](...)` di una func generica del modulo **senza
-vincoli** SHALL essere risolta come le altre, con gli argomenti di tipo al posto dei parametri di
-tipo; una func generica con vincoli, o chiamata senza argomenti di tipo (inferenza), resta una
-chiamata non risolta.
+Una chiamata a un'istanziazione esplicita `f[T1, ...](...)` di una func generica del modulo SHALL
+essere risolta come le altre, con gli argomenti di tipo al posto dei parametri di tipo, anche quando
+la generica ha vincoli, purche' ogni obbligo `constraint T of f` sia certamente vero. Una chiamata
+senza argomenti di tipo (inferenza) SHALL essere risolta allo stesso modo quando ogni parametro di
+tipo e' dedotto con esattezza dagli argomenti. Una generica con parametri valore resta non risolta.
 
 #### Scenario: istanziazione di una func generica senza vincoli
 - **WHEN** `func [T] int uno(T x)` ha `post result = 1` e il modulo esegue `assert uno[int](3) = 1`
+- **THEN** l'`assert` è `proved`
+
+#### Scenario: istanziazione di una func generica con vincoli soddisfatti
+- **WHEN** `class ordinabile`, `class numero(ordinabile)`, `func [T<ordinabile>] int conta(T x)` ha `post result = 1` e il modulo esegue `assert conta[numero](numero()) = 1`
+- **THEN** l'`assert` è `proved`
+
+#### Scenario: chiamata inferita risolta
+- **WHEN** `func [T<ordinabile>] int conta(T x)` ha `post result = 1` e il modulo esegue `assert conta(numero()) = 1`
 - **THEN** l'`assert` è `proved`
 
 ### Requirement: Il risultato di una chiamata risolta
@@ -1700,3 +1710,191 @@ riepilogo SHALL contarle come `<c> assuming containers` fra le parentesi dei `pr
 #### Scenario: il riepilogo
 - **WHEN** un programma ha un solo obbligo, `proved assuming containers`
 - **THEN** l'ultima riga è `verify: 1 proved (1 assuming containers), 0 refuted, 0 not proved`
+
+### Requirement: La chiamata risolta di un'astratta e' un errore certo
+Quando `verify` risolve una chiamata e il chiamato e' una func o proc astratta (dichiarata `abstract`,
+senza corpo), SHALL dare sulla riga della chiamata l'obbligo `implementation of f`, `refuted` senza
+solver, seguito da `  error: abstract function called`, il messaggio dell'interprete. Gli obblighi
+sull'abbinamento e sui tipi degli argomenti SHALL venire prima, come nell'interprete.
+
+#### Scenario: la chiamata per nome di una proc astratta
+- **WHEN** il modulo dichiara `proc p() abstract` ed esegue `p()`
+- **THEN** il rapporto contiene, sulla riga di `p()`, `implementation of p refuted` seguito da `  error: abstract function called`, e `verify` esce con 1
+
+#### Scenario: una func astratta in un'espressione
+- **WHEN** il modulo dichiara `func int f(int x) abstract` ed esegue `? f(2)`
+- **THEN** il rapporto contiene `implementation of f refuted`
+
+#### Scenario: gli argomenti prima dell'astratta
+- **WHEN** il modulo dichiara `func int f(int x) abstract` ed esegue `? f(1, 2)`
+- **THEN** il rapporto contiene `arguments of f refuted` con `  error: too many parameters calling f`, e non `implementation of f`
+
+#### Scenario: un'implementazione non e' un errore
+- **WHEN** `func int g(int x)<f>` ha un corpo e il modulo esegue `? g(3)`
+- **THEN** nessun obbligo `implementation of` compare
+
+### Requirement: Le astratte raggiunte da un ricevente esatto o da un altro modulo
+L'obbligo `implementation of f` SHALL valere anche per un metodo astratto chiamato su un'istanza
+esatta di una classe del modulo (`implementation of A.m`), per una variabile di cui `verify` sa che
+contiene proprio l'astratta, e per un'astratta di un modulo letto chiamata con `q.p()` o presa con
+`from q import p` (`implementation of q.p`).
+
+#### Scenario: un metodo astratto su un'istanza esatta
+- **WHEN** la classe `A` dichiara `proc m() abstract` e il modulo esegue `var A a := A()` e `a.m()`
+- **THEN** il rapporto contiene `implementation of A.m refuted`
+
+#### Scenario: un'astratta di un modulo importato
+- **WHEN** il modulo `q` dichiara `proc pq() abstract` e il programma esegue `import q` e `q.pq()`
+- **THEN** il rapporto contiene `implementation of q.pq refuted`
+
+#### Scenario: una variabile che contiene l'astratta
+- **WHEN** il modulo dichiara `func int f(int x) abstract`, `var f k := f` ed esegue `? k(1)`
+- **THEN** il rapporto contiene `implementation of f refuted`
+
+### Requirement: Le chiamate incerte di un'astratta non danno obblighi
+La chiamata di un valore di cui `verify` sa solo che e' del tipo di un'astratta (un parametro `t1 f`),
+di un metodo astratto su `this` o su un ricevente non esatto (una classe derivata puo' ridefinirlo) e
+`inherited` SHALL NOT dare l'obbligo `implementation of`, ne' `proved` ne' `not proved`: restano
+modellate come prima.
+
+#### Scenario: un parametro del tipo di un'astratta
+- **WHEN** `func int! t1(int! i) abstract` e `func int! t3(int! i, t1 f)` con corpo `result := f(i)`
+- **THEN** nessun obbligo `implementation of` compare sulla riga di `f(i)`, e l'obbligo `type of result` di `t3` resta `proved`
+
+#### Scenario: un metodo astratto su un parametro
+- **WHEN** la classe `A` dichiara `proc m() abstract` e `proc chiama(A x)` esegue `x.m()`
+- **THEN** nessun obbligo `implementation of` compare
+
+### Requirement: L'obbligo constraint di un'istanziazione scritta
+Ogni istanziazione scritta di una func, proc o classe generica del modulo (`f[int]`, `q[dict[any]]`,
+`pila[int]`, con uno o piu' argomenti) SHALL dare, per ogni parametro di tipo con vincoli, l'obbligo
+`constraint T of f`: l'argomento sta in ogni vincolo, con le regole di sottotipo dell'interprete.
+Deciso senza solver; un `refuted` SHALL essere seguito da `  error:` con il messaggio dell'interprete.
+
+#### Scenario: un dict dove serve un array
+- **WHEN** `type array[any] a_any`, `proc [T<a_any>] q(T x)` e una proc esegue `q[dict[any]]({})`
+- **THEN** il rapporto contiene `constraint T of q refuted` seguito da `  error: proc m.q: dict[any] does not satisfy the constraint array[any] of T`
+
+#### Scenario: una classe generica con un tipo base
+- **WHEN** `class [T<ordinabile>] pila` e una proc esegue `var any p := pila[int]`
+- **THEN** il rapporto contiene `constraint T of pila refuted` seguito da `  error: class m.pila: int does not satisfy the constraint m.ordinabile of T`
+
+#### Scenario: una classe derivata soddisfa il vincolo
+- **WHEN** `class numero(ordinabile)` e una proc esegue `var any p := pila[numero]`
+- **THEN** con `--all` il rapporto contiene `constraint T of pila proved`
+
+#### Scenario: un vincolo che non si decide
+- **WHEN** il vincolo e' una classe di un altro modulo o un tipo che `verify` non modella
+- **THEN** l'obbligo e' `not proved`
+
+### Requirement: L'obbligo type arguments di un'istanziazione scritta
+Un'istanziazione scritta di una generica del modulo con un numero di argomenti di tipo diverso da
+quello dei parametri, o con un argomento che non e' un tipo, SHALL dare l'obbligo certo `type
+arguments of f`, `refuted`, seguito da `  error:` con il messaggio dell'interprete; i vincoli non si
+controllano allora.
+
+#### Scenario: troppi argomenti di tipo
+- **WHEN** una proc esegue `var any p := pila[numero, int]` con `pila` che ha un parametro di tipo
+- **THEN** il rapporto contiene `type arguments of pila refuted` seguito da `  error: class m.pila takes 1 type arguments, got 2`
+
+#### Scenario: un argomento che non e' un tipo
+- **WHEN** una proc esegue `var any p := q[5]`
+- **THEN** il rapporto contiene `type arguments of q refuted` seguito da `  error: proc m.q: 5 is not a type`
+
+### Requirement: L'obbligo constraint di una chiamata inferita
+La chiamata senza argomenti di tipo di una func o proc generica del modulo senza parametri valore
+SHALL dare `constraint T of f` per ogni parametro di tipo con vincoli dedotto da un argomento il cui
+parametro e' scritto `T` o `T!`: il tipo del valore (come lo deduce l'interprete) sta nei vincoli.
+`proved`, `refuted` con controesempio, o `not proved` come `type of x`.
+
+#### Scenario: il dict letterale di pf.cpl
+- **WHEN** `type array[any] a_any`, `proc [T<a_any>] q(T x)` e una proc esegue `q({})`
+- **THEN** il rapporto contiene `constraint T of q refuted`
+
+#### Scenario: un array letterale o marcato
+- **WHEN** una proc esegue `q([1, 2])`, oppure `q(a)` con `a` un parametro `array[int]`
+- **THEN** con `--all` l'obbligo `constraint T of q` e' `proved`
+
+#### Scenario: un tipo che dipende dal valore
+- **WHEN** `proc r(int|array[int] v)` esegue `q(v)`
+- **THEN** il rapporto contiene `constraint T of q refuted` con un controesempio in cui `v` e' un intero
+
+#### Scenario: un argomento che puo' essere un intero
+- **WHEN** `proc r(any v)` esegue `q(v)`
+- **THEN** il rapporto contiene `constraint T of q refuted` con un controesempio in cui `v` e' un intero (l'interprete deduce `int`)
+
+#### Scenario: un argomento di una classe base
+- **WHEN** `func [T<numero>] int solo(T x)` e `proc r(ordinabile o)` esegue `solo(o)`
+- **THEN** l'obbligo `constraint T of solo` e' `not proved` (`o` puo' essere un `numero` o no)
+
+#### Scenario: nil non deduce niente
+- **WHEN** una proc esegue `q(nil)`
+- **THEN** nessun obbligo `constraint T of q` compare (l'interprete si ferma con `cannot infer T`, che resta fuori)
+
+### Requirement: Un tipo with conserva la base e il predicato
+Un tipo `with` del modulo, dichiarato con `type <base> with <predicato> <nome>` o scritto direttamente
+nel tipo di un parametro, di una variabile o del risultato, SHALL essere per `verify` la sua base più
+il suo predicato, non un tipo sconosciuto.
+
+#### Scenario: la base esclude nil
+- **WHEN** `type int! with this>=0 pos` e `func int f(pos i)` ha `result := i + 1`
+- **THEN** l'obbligo `operand` della riga è `proved`
+
+### Requirement: Come si valuta il predicato
+Il predicato di un tipo `with` SHALL valere con `this` uguale al valore e con i nomi del modulo
+visibili. Come nell'interprete, si valuta solo se la base accetta il valore, e un errore durante la
+valutazione conta come predicato falso. Un predicato che esegue codice che `verify` non modella SHALL
+dare un risultato sconosciuto (approssimato).
+
+#### Scenario: il predicato legge una variabile del modulo in una proc
+- **WHEN** `var int lim := 5`, `type int! with this<lim sotto` e una proc esegue `var sotto s := 7`
+- **THEN** l'obbligo `type of s` è `not proved` (nella proc `lim` è una variabile del modulo, un valore qualunque)
+
+#### Scenario: il predicato legge una variabile del modulo nel codice del modulo
+- **WHEN** con le stesse dichiarazioni il codice del modulo esegue `var sotto s := 7`
+- **THEN** l'obbligo `type of s` è `refuted` (`lim` vale 5)
+
+### Requirement: Il tipo with come ipotesi
+Un parametro di tipo `with` all'ingresso di un'unità, una variabile del modulo di tipo `with` letta in
+una funzione e il risultato di tipo `with` di una chiamata risolta SHALL valere base e predicato: con
+`-c` l'interprete li ha controllati. In particolare, un controesempio SHALL NOT dare a un parametro
+`with` un valore che la sua base rifiuta.
+
+#### Scenario: il post di pf.cpl
+- **WHEN** `type int! with this>=0 pos` e `func int f(pos i)` ha `post result>=0` e `result:=i`
+- **THEN** il `post` è `proved` e non c'è nessun obbligo `refuted` nella func
+
+#### Scenario: il risultato di una chiamata risolta
+- **WHEN** `func pos g(int! k)` e una proc esegue `assert g(3) >= 0`
+- **THEN** l'`assert` è `proved`
+
+### Requirement: Il tipo with come obbligo
+Una scrittura in uno slot di tipo `with` (`var`, assegnazione, argomento di una chiamata risolta,
+`result :=`, e `type of result` alla fine di una func con risultato `with`) SHALL dare l'obbligo `type
+of x` su base e predicato: `refuted` quando la base rifiuta il valore o il predicato è falso, `not
+proved` quando il predicato non si decide.
+
+#### Scenario: un argomento negativo
+- **WHEN** `func int f(pos i)` e una proc esegue `? f(-1)`
+- **THEN** l'obbligo `type of i` della riga è `refuted`
+
+#### Scenario: una variabile del tipo with
+- **WHEN** una proc con parametro `int! n` esegue `var pos x := n`
+- **THEN** l'obbligo `type of x` è `refuted` con un controesempio in cui `n` è negativo
+
+#### Scenario: il risultato
+- **WHEN** `func pos g(int! k)` ha `result := k`
+- **THEN** l'obbligo `type of result` è `refuted` con un controesempio in cui `k` è negativo
+
+#### Scenario: nil in un with che lo ammette
+- **WHEN** `type int with this>0 pz` e una proc esegue `var pz y := nil`
+- **THEN** l'obbligo `type of y` è `refuted`: il predicato con `this` nil fallisce come nell'interprete (`the left operand of > is nil`)
+
+### Requirement: is e switch type con un tipo with
+`is` e `switch type` con un tipo `with` del modulo SHALL decidere con la base, secondo le regole di
+`is` (`nil` solo in `any`), e con il predicato, senza gli effetti di una chiamata quando il predicato
+non esegue codice opaco.
+
+#### Scenario: is con un tipo with
+- **WHEN** una proc con parametro `int! n` ha `pre n > 3` ed esegue `assert (n is pos)`
+- **THEN** l'`assert` è `proved`

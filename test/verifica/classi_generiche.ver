@@ -1,10 +1,13 @@
-classi_generiche:4: class ordinabile proved
-classi_generiche:9: post proved
-classi_generiche:11: overflow not proved
+classi_generiche:5: class ordinabile proved
+classi_generiche:10: post proved
+classi_generiche:12: overflow not proved
   possible counterexample: n = 9223372036854775807
-classi_generiche:15: class numero proved
-classi_generiche:19: overflow proved
+classi_generiche:16: class numero proved
+classi_generiche:17: constraint T of coppia proved
+classi_generiche:17: constraint T of coppia proved
+classi_generiche:18: constraint T of coppia proved
 classi_generiche:20: overflow proved
-classi_generiche:22: pre of doppio proved
-classi_generiche:22: assert not proved
-verify: 6 proved, 0 refuted, 2 not proved
+classi_generiche:21: overflow proved
+classi_generiche:23: pre of doppio proved
+classi_generiche:23: assert not proved
+verify: 9 proved, 0 refuted, 2 not proved

@@ -1,0 +1,17 @@
+-- change vincoli-verify: un'unione con un'alternativa fuori dal vincolo
+class ordinabile
+end
+class numero(ordinabile)
+end
+type array[any] a_any
+proc [T<a_any>] q(T x)
+end
+func [T<ordinabile>] int f(T x)
+  result := 1
+end
+class [T<ordinabile>] pila
+end
+class [T, U<ordinabile>] coppia
+end
+type numero|int ni
+var any p := pila[ni]

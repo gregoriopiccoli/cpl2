@@ -1,0 +1,5 @@
+-- i tipi with in verify (change with-verify): nel codice del modulo il predicato legge il valore che la
+-- variabile del modulo ha in quel punto, quindi la scrittura e' confutata (lim vale 5)
+var int lim := 5
+type int! with this<lim sotto
+var sotto s := 7

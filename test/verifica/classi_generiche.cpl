@@ -1,5 +1,6 @@
 -- classi generiche in verify (change classi-generiche): il template e le istanziazioni sono opachi,
--- i metodi sono unita' (con T sconosciuto) e il codice del modulo non si ferma
+-- i metodi sono unita' (con T sconosciuto) e il codice del modulo non si ferma; i vincoli delle
+-- istanziazioni scritte sono obblighi constraint T of C (change vincoli-verify)
 class ordinabile
 end
 class [T<ordinabile>, U] coppia

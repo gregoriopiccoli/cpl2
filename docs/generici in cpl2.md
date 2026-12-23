@@ -891,9 +891,10 @@ end
   (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
   attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
 - **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori.
-- **`verify`:** risolve solo le istanziazioni esplicite (`f[int](x)`) di una func generica del modulo
-  **senza vincoli**; le chiamate al template (inferenza), le generiche con vincoli o con parametri
-  valore e i metodi generici restano opachi. Un metodo generico è verificato con il parametro di tipo
+- **`verify`:** controlla i vincoli delle istanziazioni delle generiche del modulo, scritte e
+  inferite (`constraint T of f`, `type arguments of f`), e risolve le chiamate quando i vincoli valgono
+  certamente e, per l'inferenza, i tipi dedotti sono esatti; le generiche con parametri valore e i
+  metodi generici restano opachi. Un metodo generico è verificato con il parametro di tipo
   sconosciuto. Dei parametri valore conosce solo quelli `int`/`bool` delle classi, nei loro metodi, e
   i valori delle istanziazioni scritte con letterali (obblighi `type of x` e `infer n of p`).
 

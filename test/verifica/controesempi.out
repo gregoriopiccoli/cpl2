@@ -189,3 +189,25 @@ argomenti_nome:94: At: occurrence must be >= 1
 no_overflow:14: integer overflow
 no_overflow:19: integer division by zero
 no_overflow:19: integer overflow
+astratte_chiamate:8: abstract function called
+astratte_chiamate:9: abstract function called
+astratte_chiamate:33: too many parameters calling f
+astratte_chiamate:9: abstract function called
+astratte_chiamate:16: abstract function called
+astratte_chiamate_q:2: abstract function called
+astratte_chiamate_q:2: abstract function called
+astratte_chiamate:13: abstract function called
+vincoli:24: proc vincoli.q: dict[any] does not satisfy the constraint array[any] of T
+vincoli:27: class vincoli.pila: int does not satisfy the constraint vincoli.ordinabile of T
+vincoli:33: class vincoli.pila takes 1 type arguments, got 2
+vincoli:36: proc vincoli.q: 5 is not a type
+vincoli:50: proc vincoli.q: dict[any] does not satisfy the constraint array[any] of T
+vincoli:59: proc vincoli.q: int does not satisfy the constraint array[any] of T
+vincoli:62: proc vincoli.q: int does not satisfy the constraint array[any] of T
+vincoli:74: proc vincoli.q: tuple[int,int] does not satisfy the constraint array[any] of T
+tipi_with:16: integer overflow
+tipi_with:19: result: value -9223372036854775808 is not compatible with type int! with(...)
+tipi_with:23: i: value -1 is not compatible with type int! with(...)
+tipi_with:26: x: value -9223372036854775808 is not compatible with type int! with(...)
+tipi_with:6: the left operand of > is nil
+tipi_with:44: assert failed

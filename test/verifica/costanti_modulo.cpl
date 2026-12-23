@@ -63,7 +63,8 @@ proc dopoChiamata(int! n)
   assert zzz = 100 and vero
 end
 
--- come oggi
+-- come oggi, salvo cinque: il suo tipo with ha un predicato che non legge il modulo, quindi letta qui
+-- vale ancora this > 0 (change with-verify)
 proc nonPortabili()
   assert calcolata + 1 > 0
   assert cinque > 0

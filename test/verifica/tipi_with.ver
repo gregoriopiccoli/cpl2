@@ -1,0 +1,22 @@
+tipi_with:12: post proved
+tipi_with:16: overflow refuted
+  counterexample: i = 9223372036854775807
+tipi_with:19: type of result refuted
+  counterexample: k = -9223372036854775808
+tipi_with:23: overflow proved
+tipi_with:23: type of i refuted
+tipi_with:26: type of x refuted
+  counterexample: n = -9223372036854775808
+tipi_with:29: assert proved
+tipi_with:32: type of y refuted
+tipi_with:36: type of s not proved
+  possible counterexample: lim = nil
+tipi_with:40: assert proved
+tipi_with:43: overflow proved
+tipi_with:44: assert refuted
+  counterexample: n = -2
+tipi_with:53: post proved
+tipi_with:61: operand proved
+tipi_with:61: assert proved
+tipi_with:62: type of m proved
+verify: 9 proved, 6 refuted, 1 not proved
