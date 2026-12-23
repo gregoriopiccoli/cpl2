@@ -13,7 +13,8 @@ those lists, updates the manual too. To recheck them, run the examples: compile 
 compare a block followed by `verify` output (`$ ./verify ...` or `m:<line>: ...` lines) with what
 `./verify` prints, and the `? x -- value` comments and "Output" blocks with `./interpreter` (with and
 without `-c`); many blocks are fragments continuing an earlier one, schemas (`<istruzioni>`) or
-intended errors. Last done on 2026-12-19 (after invarianti, const-profondo, risultato-assegnato): all
+intended errors. Last done on 2026-12-23 (after with-verify: three `verify` summaries, the output of
+`esempi di leggi.cpl` and the limits listed for `verify` were stale); before that on 2026-12-19 (after invarianti, const-profondo, risultato-assegnato): all
 `verify` outputs and 33 commented blocks matched once three stale points were fixed.
 
 ## Constraint: the interpreter runs p-code of every earlier version
@@ -306,7 +307,7 @@ before `benchPcd`, so compilation is never measured. Without `--jit` nothing cha
 Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`): `verify.cpl` (what `verify`
 does not check yet compared with the interpreter and `-c`, with examples and priorities),
 `typedhole.cpl` and `stati.cpl` (object states/typestate: decisions and open questions; the
-`with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (`verify` as an optimizer: the `CALL <n> V`
+`with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (missing from the working tree and from git on 2026-12-23; `verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
 done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
 functions"; `reads`/`modifies`, inference, ghost functions are ideas; its `-?` hole for
@@ -537,7 +538,7 @@ Debug switches in `interpreter.cpp`:
   the old `is not generic` messages) goes to `istanziaInPila` (the body of `GENERIC_INST`, shared);
   anything else `obj::multislice(idx)`. The value decides, not the name: `var any g := vector` then
   `g[int, 10]` instantiates, the same line indexes when `g` holds an array (example in `docs/generici
-  in cpl2.md` section 3, added 2026-12-20). The indices are **copied** into a `vector` (the stack may grow
+  in cpl2.md` section 5, added 2026-12-20). The indices are **copied** into a `vector` (the stack may grow
   during a method call) and stay on the stack until the end. `obj::multislice`/`multistoreslice`
   (`cplobject.h`, defined in `interpreter.cpp`) are the chain of `slice`/`storeslice` (intermediate
   values held by a `lockgc_ptr`: a `Slice` may return a fresh object); `instanceObj` overrides them
@@ -761,7 +762,7 @@ Debug switches in `interpreter.cpp`:
   paths and dates, `std::system` to run the compiler), and `_WIN32` branches only for the
   name `compiler.exe`, the shell quoting (cmd.exe needs the whole command wrapped in an extra
   pair of `"`) and the exit code of `std::system` (`WEXITSTATUS` on POSIX only).
-- `gc_test.cpp` is standalone (its own `GCObject` copy and `main`), not in the Makefile:
+- `gc_test.cpp` (like `test/gc_test.cpp`, no longer in the working tree on 2026-12-23) is standalone (its own `GCObject` copy and `main`), not in the Makefile:
   `c++ -g -O2 gc_test.cpp -o gc_test && ./gc_test`. `cli_test.c` is standalone in the same way and
   is the only place the option-with-value form is exercised, since no binary declares one:
   `cc -g -O2 cli_test.c -o cli_test && ./cli_test` (add `-x c++` to compile it as C++ and prove
@@ -2923,7 +2924,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `leggi_ipotesi`, `nomi_membri`, `stati_verify` (new `assuming containers` lines; `stati_verify:8`
   `type of result` now proved: an element of a marked `array[int]` is an int), `riceventi` (one z3
   value). Manual: `docs/verify in cpl2.md` 3, 4, 5.5, 8. Spec: `openspec/specs/contract-verifier`
-  (change `contenitori-verify`, not archived).
+  (the change is archived as `2026-12-22-contenitori-verify`).
 - **Calls of abstracts** (change astratte-verify): a call `verify` resolves (a module func by name,
   the method of an exact receiver, an instantiation of a generic, `chiamataAltroModulo`) whose unit is
   abstract (`astratta()`: `prg[g.fine].code == P_ABSTRACT`) gives, after `preparaLegame` returns 1 and
@@ -2956,7 +2957,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   interpreter stops with `tipi_with_modulo:5: s: value 7 is not compatible with type int! with(...)`);
   `costanti_modulo.ver` changed (`const positivo cinque` now `type of cinque proved` and `assert cinque
   > 0` proved). Manuals: `docs/tipi con with.md` 7, `docs/verify in cpl2.md` 3.1, 5.1, 8. Spec:
-  `openspec/specs/contract-verifier` (change `with-verify`, not archived).
+  `openspec/specs/contract-verifier` (the change is archived as `2026-12-23-with-verify`).
 - **Constraints of generics** (change vincoli-verify): `leggiTemplate()` (in `dividiInUnita`) fills
   `templateModulo` (in `Tabelle`): each module `GENERIC_CLASS`/`GENERIC_FUNC` outside classes, its
   genre (proc/func/class), parameters, which are value parameters, and per type parameter the
@@ -3019,8 +3020,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `chiamate_metodi.cpl`) and `test/verifica/argomenti/a*.cpl` (one matching error each: `verify_test.sh`
   compares the first `arguments of ... refuted` + `error:` with the interpreter's stderr). `.ver`
   changed: `chiamate_builtin_modulo`, `chiamate_metodi`, `classi`. `verify` on every fixture 45.9 s ->
-  47.1 s. Manual: `docs/verify in cpl2.md` 3, 5.4, 8. Spec: `openspec/specs/contract-verifier` (change
-  `argomenti-nome-verify`, not archived).
+  47.1 s. Manual: `docs/verify in cpl2.md` 3, 5.4, 8. Spec: `openspec/specs/contract-verifier` (the change is
+  archived as `2026-12-22-argomenti-nome-verify`).
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -3188,7 +3189,7 @@ its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.
 Not done (the full list, with examples and priorities, is the note `verify.cpl`): class
-`invariant`s of generic classes and other modules, `with` predicates, strings and containers, generics, states, invariants
+`invariant`s of generic classes and other modules, `with` types inside unions and containers, strings and containers, generics, states, invariants
 and attributes of other modules' classes, states of generic classes,
 spread arguments (built-ins too), a built-in taken with `from` or held in a variable, the
 UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
@@ -3198,7 +3199,8 @@ resolves it like one without flags, so a rewritten `.pcd` stays verifiable). Two
 the way of the unchecked entry, both in `verifica_ottimizzazioni.cpl`: the head of a body is
 `STATE_PRE` (methods inside a `with`), then the `old` saves, then the `pre`s, so one second
 entry point after the last `PRE` would also skip the `old` saves (9.g: move them after the
-`pre`s); and `STATE_PRE` is opaque for `verify` (no `state of f` obligation yet).
+`pre`s); and the state check of `STATE_PRE` (obligation `state of C.m`, change stati-verify) would
+have to be proved too.
 
 ## Checking `--jit` on Windows
 

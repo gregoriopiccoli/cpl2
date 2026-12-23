@@ -4,8 +4,7 @@
 
    Obiettivo del proprietario: verify deve fare tutti i controlli che l'interprete fa con -c
    (./interpreter -c), e in generale prevedere ogni errore a runtime che si puo' decidere senza
-   eseguire. Oggi verify conosce gli obblighi assert, invariant, post, pre of f, overflow, division
-   by zero, operand, type of x, name x (docs/verify in cpl2.md, sezione 3). Qui sotto, per
+   eseguire. Gli obblighi che verify conosce oggi sono in docs/verify in cpl2.md, sezione 3. Qui sotto, per
    argomento, quello che manca: cosa fa l'interprete, cosa fa verify oggi (di solito: niente, o un
    valore opaco che rende "not proved" cio' che ne dipende).
 

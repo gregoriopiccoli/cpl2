@@ -6,7 +6,7 @@ Questo manuale descrive i moduli di cpl2:
 - `import` e l'accesso qualificato;
 - `from ... import`;
 - i nomi locali (`local`);
-- i moduli nativi (`time`, `file`) e `builtin`;
+- i moduli nativi (`time`, `file`, `math`) e `builtin`;
 - `thismodule`;
 - come si trovano e si compilano i file;
 - gli import circolari e gli errori.
@@ -513,7 +513,7 @@ cartella lo si lanci.
 Prima del file si controllano:
 
 1. la cache dei moduli già caricati;
-2. i moduli nativi (`time`, `file`).
+2. i moduli nativi (`time`, `file`, `math`).
 
 ### 7.2 Compilare
 
@@ -617,4 +617,5 @@ nella cartella corrente).
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il
   nome di una variabile di un pezzo precedente la nasconde senza errore.
 - Costanti: un modo di congelare un valore senza dichiarare una costante (un `Freeze()`), i parametri
-  `const`; `verify` non modella il congelamento.
+  `const`; `verify` controlla il congelamento (obbligo `modifiable`), ma non quello di un contenitore
+  dentro un'istanza costante.

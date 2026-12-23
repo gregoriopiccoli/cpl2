@@ -596,4 +596,5 @@ dei generici) vale `S <= T` ("ogni valore di `S` sta in `T`"):
 - **Tipi `with`:** nessuna guardia sulla ricorsione; il predicato non vede le variabili locali di chi
   lo usa.
 - **`verify`:** conosce i valori solo di `int` e `bool`; degli altri tipi controlla il genere o la
-  classe (`type of x`), ma non i valori, e i tipi `with` e le unioni restano sconosciuti.
+  classe (`type of x`), ma non i valori. Unioni, alias, enum e tipi `with` del modulo li conosce; restano
+  sconosciuti le firme e i tipi `with` dentro unioni e contenitori.

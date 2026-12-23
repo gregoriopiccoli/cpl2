@@ -53,8 +53,9 @@ reali. Il modulo degli esempi si chiama `m`.
   verify: <p> proved, <r> refuted, <n> not proved
   ```
 
-  Un obbligo `class` confutato è seguito da `  error: <messaggio>` invece che dal controesempio
-  (sezione 3.2).
+  Un obbligo confutato che si decide senza risolutore (`class C`, `arguments of f`, `implementation
+  of f`, `constraint T of f` e `type arguments of f` di un'istanziazione scritta) è seguito da
+  `error: <messaggio>`, il messaggio dell'interprete, invece che dal controesempio (sezione 3).
 
 - **Codice di uscita:** `1` se qualche obbligo è `refuted`, altrimenti `0`. `2` per gli errori di
   `verify` stesso, scritti su stderr:
@@ -117,7 +118,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `invariant of C` | gli invarianti della classe `C` (propri ed ereditati): alla fine di ogni metodo non `local` e di `Init`, dopo `C()` senza `Init`, dopo una scrittura `o.x := v` da fuori (sezione 5.5) | `m: the invariant of line 3 of m.C is false` |
 | `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
 | `pre` | il `pre` di un blocco `begin` | `pre failed` |
-| `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.3); per un built-in, le condizioni sul valore degli argomenti che controlla (sezione 5.4) | `pre failed`; `Chr: invalid code: -1` |
+| `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.4); per un built-in, le condizioni sul valore degli argomenti che controlla (sezione 5.4) | `pre failed`; `Chr: invalid code: -1` |
 | `overflow` | `+ - *`, meno unario, `/`, `div`, il passo del `for` | `integer overflow` |
 | `division by zero` | `/ div mod` | `integer division by zero` |
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
@@ -190,7 +191,7 @@ m:9: type of h not proved
 m:11: type of t refuted
 m:12: type of s refuted
 m:13: type of a refuted
-verify: 1 proved, 3 refuted, 1 not proved
+verify: 4 proved, 3 refuted, 1 not proved
 ```
 
 **La fine di una func.** Con `-c` una func che finisce con `result` mai assegnato si ferma se il tipo
@@ -377,7 +378,7 @@ mem:16: member m of C refuted
   counterexample: c = <other value>
 mem:17: member q of C not proved
   possible counterexample: c = <other value>
-verify: 1 proved, 5 refuted, 1 not proved
+verify: 3 proved (2 assuming containers), 5 refuted, 1 not proved
 ```
 
 Le classi generiche e quelle con una base di un altro modulo non danno questi obblighi.
@@ -393,7 +394,7 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 | `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
 | `proved assuming laws and attributes` | servono tutte e due le ipotesi |
 | `proved assuming containers` | l'obbligo vale **se un contenitore letto da uno slot tipizzato ha esattamente il marchio del tipo dello slot e un valore ricevuto da fuori non è congelato** (sezione 5.5); con le altre ipotesi `proved assuming laws and containers`, `... attributes and containers`, `... laws, attributes and containers` |
-| `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo `class`: la dichiarazione è sbagliata, segue `error:`) |
+| `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo deciso senza risolutore, come `class C` o `arguments of f`: l'errore è certo, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
 
@@ -998,10 +999,12 @@ effetti di una chiamata). L'obbligo `name x of q` si decide senza risolutore, co
 si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./verify
 q`.
 
-Ogni altra chiamata è **opaca**: metodi, `inherited`, funzioni dei moduli non letti, lo spread, il
-template di una generica (inferenza), ma anche `o.x`, `a[i]`, `a[i] := ...` e
-`is` con un tipo complesso e `=`/`<>` con a sinistra un valore che può essere un'istanza, che possono
-eseguire codice (accessori, `Slice`, `Eq`, predicati `with`). Il
+Ogni altra chiamata è **opaca**: i metodi su un ricevente che può essere di una derivata, `inherited`,
+le funzioni dei moduli non letti, lo spread, il template di una generica quando i tipi dedotti non
+sono esatti. Lo sono anche `o.x`, `a[i]` e `a[i] := ...` quando `verify` non sa che `o` è un'istanza di
+una classe del modulo o che `a` è un contenitore (gli altri casi sono nella sezione 5.5), `is` con un
+tipo che non modella e `=`/`<>` con a sinistra un valore che può essere un'istanza: possono eseguire
+codice (accessori, `Slice`, `Eq`, predicati `with`). Il
 risultato è un valore qualunque, le variabili del modulo diventano sconosciute, e il ricevente (`o` in
 `o.m()`) si suppone un oggetto, perché con `nil` l'esecuzione si sarebbe fermata lì. Il percorso **non**
 diventa approssimato, ma gli obblighi che dipendono dai valori cambiati sì:
@@ -1144,7 +1147,7 @@ cc:12: invariant of Conto not proved
 cc:16: invariant of Conto refuted
   counterexample: c = <other value>, c.saldo = 0
 cc:21: invariant of Conto refuted
-verify: 10 proved (2 assuming attributes), 2 refuted, 3 not proved
+verify: 11 proved (2 assuming attributes, 1 assuming containers), 2 refuted, 3 not proved
 ```
 
   Con `--all` compare anche `cc:8: invariant of Conto proved assuming attributes`: `versa` conserva
@@ -1302,8 +1305,9 @@ elenca con il motivo (sezione 7). Una legge falsa rende "dimostrato" quello che 
   restano tutti gli altri obblighi.
 - **`assume` per i fatti esterni** che `verify` non può conoscere (i limiti di un dato letto da un
   file). Con prudenza: un `assume` falso rende "dimostrato" quello che segue.
-- **Chiamate risolvibili.** Argomenti posizionali, funzioni del modulo, istanziazioni scritte: sono le
-  chiamate di cui `verify` usa i contratti.
+- **Chiamate risolvibili.** Funzioni del modulo e dei moduli importati, metodi su un'istanza costruita
+  nella stessa funzione, generiche con gli argomenti di tipo scritti, senza spread: sono le chiamate di
+  cui `verify` usa i contratti (sezione 5.4).
 - **Leggi per le func pure.** Di una chiamata `verify` non conosce il risultato; una legge a una riga
   (`law distanza.simmetria(...)`) gli dice una proprietà, segnalata con `proved assuming laws`.
 - **Meno stato condiviso.** Una variabile del modulo che le funzioni scrivono diventa sconosciuta a
@@ -1365,8 +1369,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
 - **Chiamate** ai metodi su un ricevente che può essere di una classe derivata (un
   parametro, `this`), ai costruttori con `Init`, con lo spread, al template di una generica quando
-  i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`),
-  con argomenti per nome, alle generiche con parametri valore e ai metodi generici: restano opache.
+  i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`)
+  o gli argomenti sono per nome (con i tipi scritti, `f[int](k := 1)`, si risolve), alle generiche con parametri valore e ai metodi generici: restano opache.
   I vincoli dei metodi generici, delle generiche di altri moduli e quelli scritti nei tipi dei
   parametri non si controllano; l'inferenza attraverso `array[T]` o `pila[T]` non deduce niente. Le referenze `@x` verso una
   func di un altro modulo non si risolvono; il tipo di una referenza con una classe di un altro

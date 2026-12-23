@@ -435,6 +435,7 @@ Qui c'è un riassunto; il manuale completo è `docs/verify in cpl2.md`.
 ./compiler prog.cpl
 ./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
 ./verify --all prog           # elenca anche gli obblighi dimostrati
+./verify --no-overflow prog   # senza gli obblighi overflow
 ./verify --solver /path/z3 prog
 ```
 
@@ -443,18 +444,29 @@ se esiste un input che lo viola.
 
 ### 9.1 Gli obblighi
 
+I principali (l'elenco completo è in `docs/verify in cpl2.md`, sezione 3):
+
 | obbligo | da dove viene |
 |---|---|
 | `assert` | ogni `assert` |
 | `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro |
+| `invariant of C` | gli invarianti della classe `C`: alla fine dei suoi metodi, dopo la costruzione, dopo una scrittura da fuori |
 | `post` | ogni `post`, nella sua funzione |
 | `pre` | il `pre` di un blocco `begin` |
 | `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** |
 | `overflow` | `+ - *`, meno unario, `/`, `div`, il passo del `for` |
 | `division by zero` | `/ div mod` |
 | `operand` | un operando che renderebbe l'operazione un errore: `nil` o un bool in un'aritmetica, una condizione non bool, un confronto fra tipi incompatibili |
-| `type of x` | una scrittura (`var`, assegnazione, `result :=`, argomento di una chiamata risolta) in una variabile dichiarata `int`, `bool`, `str`, `float`, `date`, `datetime`, `clocktime`, una classe del modulo, `array[...]`, `dict[...]`, `tuple[...]`, con o senza `!`, o un'istanziazione di una classe generica del modulo |
-| `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (a runtime `x name not found`) |
+| `type of x` | una scrittura (`var`, assegnazione, `result :=`, argomento di una chiamata risolta) in una variabile dichiarata `int`, `bool`, `str`, `float`, `date`, `datetime`, `clocktime`, una classe del modulo, `array[...]`, `dict[...]`, `tuple[...]`, con o senza `!`, un'istanziazione di una classe generica del modulo, un'astratta, un enum, un'unione, un alias o un tipo `with` del modulo |
+| `name x`, `member x of C`, `name x of q` | un nome che né il modulo né la funzione né la classe dichiarano (a runtime `x name not found`), un membro che la classe non ha, un nome che il modulo `q` non dichiara |
+| `argument p of f`, `arguments of f` | il tipo degli argomenti di un built-in; l'abbinamento degli argomenti ai parametri |
+| `implementation of f` | la chiamata di un'astratta |
+| `class C`, `import q` | la dichiarazione di una classe; un modulo importato, che ci dev'essere |
+| `for i`, `for each` | l'inizio di un ciclo: estremi interi e passo del segno giusto, una collezione da visitare |
+| `index`, `key` | un indice o una chiave che ci devono essere |
+| `type of element`, `modifiable` | una scrittura in un contenitore: il tipo dell'elemento, il valore non congelato da un `const` |
+| `state of C.m`, `state for x` | la chiamata di un metodo e la scrittura di un attributo di uno stato |
+| `constraint T of f`, `type arguments of f` | gli argomenti di tipo di una generica |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere |
 
 Come ipotesi `verify` usa:
@@ -468,7 +480,7 @@ Come ipotesi `verify` usa:
 | esito | significato |
 |---|---|
 | `proved` | vale sempre (per un'esecuzione con `--typecheck`) |
-| `proved assuming laws`, `... attributes`, `... laws and attributes` | vale se valgono le leggi del modulo, se gli attributi `T!` con un valore iniziale non sono nil, o entrambe le cose (`docs/verify in cpl2.md` 4) |
+| `proved assuming laws`, `... attributes`, `... containers` (anche insieme) | vale se valgono le leggi del modulo; se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano i loro invarianti; se i contenitori hanno il marchio del loro slot e non sono congelati (`docs/verify in cpl2.md` 4) |
 | `refuted` | il risolutore ha trovato input che lo violano: segue un `counterexample:` |
 | `not proved` | né dimostrato né confutato: un'approssimazione (ciclo, chiamata opaca, tipo non modellato), con un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un costrutto che `verify` non conosce |
@@ -537,13 +549,15 @@ l'interprete: deve fallire con il messaggio dell'obbligo.
 
 `verify` modella i **valori** solo per interi e booleani. Di stringhe, float, date, contenitori e
 oggetti conosce il genere o la classe (così può controllare `type of x`), non il valore. I cicli e i
-quantificatori rendono il percorso **approssimato** (gli invarianti di ciclo aiutano); le chiamate non risolte (fra moduli, metodi,
-`inherited`, argomenti per nome o spread) rendono sconosciuto il risultato e le variabili che possono
+quantificatori rendono il percorso **approssimato** (gli invarianti di ciclo aiutano); le chiamate non risolte (metodi su un
+ricevente che può essere di una derivata, `inherited`, spread) rendono sconosciuto il risultato e le variabili che possono
 cambiare. Lì ci si può aspettare `not proved`, mai un `proved` o un `refuted` sbagliato.
 
-Le chiamate **risolte** usano `pre` e `post` del chiamato fino a profondità 3: le funzioni del modulo
-chiamate per nome con argomenti posizionali (senza parametri `@` o variadici), e le istanziazioni
-esplicite (`f[int](x)`) di una func generica del modulo senza vincoli. Una func del modulo che non
+Le chiamate **risolte** usano `pre` e `post` del chiamato fino a profondità 3: le funzioni del modulo,
+con argomenti posizionali, per nome, `@v` e variadici; quelle dei moduli importati (senza `@v`); i
+metodi su un'istanza costruita nella stessa funzione; le func generiche del modulo quando i vincoli
+valgono certamente e i tipi sono scritti (`f[int](x)`) o dedotti esattamente. I dettagli sono in
+`docs/verify in cpl2.md`, sezione 5.4. Una func del modulo che non
 lascia mai `result` a `nil` lo dice a chi la chiama (il risultato non è `nil`).
 
 Un errore certo (`assert 1 = 2`, `nil` in un `int!`) non ferma la verifica: il codice dopo si verifica
@@ -555,11 +569,11 @@ l'esecuzione si fermerebbe prima.
 ## 10. Cosa non c'è ancora
 
 - Invarianti: un invariante di un `repeat` è per `verify` un semplice `assert` in fondo al corpo, e un
-  invariante che contiene un quantificatore non diventa un'ipotesi in testa al ciclo; gli invarianti di
-  classe non sono usati da `verify`.
+  invariante che contiene un quantificatore non diventa un'ipotesi in testa al ciclo; gli invarianti
+  delle classi generiche e di altri moduli non sono usati da `verify`.
 - I contratti delle interfacce e la loro eredità; l'eredità dei contratti nelle ridefinizioni. Le
-  leggi delle funzioni astratte ci sono, come test (`docs/leggi in cpl2.md`), ma `verify` non le usa
-  ancora.
+  leggi delle funzioni astratte ci sono, come test e, se a una riga, come ipotesi di `verify`
+  (`docs/leggi in cpl2.md`); `verify` non le dimostra e non usa quelle con un corpo.
 - Livelli per spegnere i controlli a runtime (`--contracts`), e la rimozione dal `.pcd` dei controlli
   dimostrati da `verify` (il formato `CALL <n> V` esiste, ma `verify` non riscrive ancora niente).
 - `old` che fotografa il contenuto di un contenitore, e `old(espressione)`.
@@ -571,5 +585,6 @@ l'esecuzione si fermerebbe prima.
 - I quantificatori come formule per il risolutore (servono gli array nel modello di `verify`) e sul
   dominio di un tipo (`all punto z : ...`).
 - I predicati di libreria con significato noto al risolutore: `Sorted`, `Permutation`, `Count`...
-- `verify`: gli invarianti di classe, i predicati `with`, i valori di stringhe e contenitori, le chiamate fra
-  moduli e per nome o spread, gli obblighi degli stati (`state of f`).
+- `verify`: i valori di stringhe, float e contenitori, le chiamate con spread, i metodi su un ricevente
+  che può essere di una derivata, gli stati e gli invarianti delle classi generiche e di altri moduli, i
+  tipi `with` dentro unioni e contenitori (elenco completo in `docs/verify in cpl2.md`, sezione 8).

@@ -3,7 +3,7 @@ DA FARE: (74)
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
     negativi, @a[i, j]; unioni e T! scritti dopo la virgola in un'espressione (oggi un alias)
-50. invarianti, il seguito: verify che usa gli invarianti di classe; il controllo quando un attributo
+50. invarianti, il seguito: verify sugli invarianti delle classi generiche e di altri moduli; il controllo quando un attributo
     cambia attraverso @x o un contenitore condiviso; old negli invarianti; invarianti dei blocchi
     begin; gli invarianti di repeat e quelli con un quantificatore come ipotesi in verify
 44. leggi: come ipotesi in verify anche quelle con il corpo, di classi e di metodi, e quelle in cui
@@ -32,12 +32,46 @@ DA FARE: (74)
 61. la stampa (?) di un array o dizionario che contiene se stesso va in ricorsione infinita e fa cadere
     l'interprete (dictObj::print, arrayObj::print): stampare [...] / {...} alla seconda visita
 60. serializzazione: classi generiche, ToData/FromData, attributi esclusi, file.Save(v, nome)
-58. un modulo random (numeri casuali, non puro); le funzioni di math in verify (oggi opache)
-63. verify come -c: le voci aperte di verify.cpl (priorita' in fondo al file: metodi delle classi del modulo)
+58. un modulo random (numeri casuali, non puro)
+63. verify come -c: le voci aperte di verify.cpl (le parti segnate RESTA)
 
 FATTO:
 
-69. change indici-chiavi-verify: obblighi index e key, lunghezza simbolica dei contenitori
+80. change with-verify: tipi with del modulo come base piu' predicato: ipotesi sui parametri, obbligo type of x, is.
+    Archiviata (2026-12-23-with-verify)
+
+79. change vincoli-verify: obblighi constraint T of f e type arguments of f; le generiche con vincoli si risolvono.
+    Archiviata (2026-12-23-vincoli-verify)
+
+78. change astratte-verify: obbligo implementation of f: la chiamata certa di un'astratta.
+    Archiviata (2026-12-23-astratte-verify)
+
+77. change moduli-verify: i moduli importati si leggono: import q, name x of q, chiamate q.f(x).
+    Archiviata (2026-12-22-moduli-verify)
+
+76. change invarianti-classe-verify: obbligo invariant of C, invarianti di classe come ipotesi.
+    Archiviata (2026-12-22-invarianti-classe-verify)
+
+75. change contenitori-verify: obblighi type of element e modifiable, esito proved assuming containers.
+    Archiviata (2026-12-22-contenitori-verify)
+
+74. change argomenti-nome-verify: obbligo arguments of f; chiamate con nomi, @v, variadici e default risolte.
+    Archiviata (2026-12-22-argomenti-nome-verify)
+
+73. change stati-verify: obblighi state of C.m e state for x, gli stati come tipi e predicati.
+    Archiviata (2026-12-21-stati-verify)
+
+72. change costanti-modulo-verify: il valore delle costanti letterali del modulo nelle funzioni.
+    Archiviata (2026-12-21-costanti-modulo-verify)
+
+71. change chiamate-metodi-verify: i metodi su un ricevente esatto si risolvono.
+    Archiviata (2026-12-21-chiamate-metodi-verify)
+
+70. change attributi-verify: operatori sui generi, tipo e valore degli attributi, proved assuming attributes.
+    Archiviata (2026-12-21-attributi-verify)
+
+69. change indici-chiavi-verify: obblighi index e key, lunghezza simbolica dei contenitori.
+    Archiviata (2026-12-21-indici-chiavi-verify)
 
 68. change nomi-membri-verify: name x nei metodi, obbligo member x of C (o.x, o.x := v, C.x).
     Archiviata (2026-12-20-nomi-membri-verify)
@@ -87,7 +121,7 @@ FATTO:
     un'espressione l'istanziazione con la virgola passa da MULTISLICE (decide il valore), quindi
     anche vector[int, n+1]() funziona. Archiviata (2026-12-19-indici-multipli); dopo l'archiviazione
     il requisito modificato di generic-syntax superava i 500 caratteri: diviso in due. In docs/generici
-    (sezione 3) l'esempio del caso al limite: decide il valore, non il nome (g[int, 10] istanzia se g
+    (sezione 5) l'esempio del caso al limite: decide il valore, non il nome (g[int, 10] istanzia se g
     vale il template, indicizza se vale un array)
 53. change clonazione: Clone() di array, dict, tuple e istanze, copia profonda (condivisioni e cicli
     conservati, stesso marchio, mai congelata: e' il Copy() rimasto dal const profondo); metodo

@@ -104,7 +104,7 @@ scambia(@p, @q)
 ? p, " ", q
 
 -- Un pre violato e' un errore a runtime: qui lo si cattura. verify lo segnala come "pre of quoziente
--- not proved" (dentro un try non lo da' per certo).
+-- refuted" anche dentro un try: dice che l'errore capita, non che nessuno lo gestisce.
 try
   ? quoziente(1, 0)
 catch (error e)
@@ -264,19 +264,19 @@ end
    test: 6 passed, 0 failed
 
    $ ./verify "docs/esempi di leggi"
-   esempi di leggi:109: pre of quoziente not proved
-   esempi di leggi:163: overflow not proved
+   esempi di leggi:109: pre of quoziente refuted
+   esempi di leggi:165: overflow not proved
      possible counterexample: n = 9223372036854775807, this.saldo = 1
-   esempi di leggi:175: invariant of Conto not proved
-   esempi di leggi:196: overflow refuted
+   esempi di leggi:177: invariant of Conto not proved
+   esempi di leggi:198: overflow refuted
      counterexample: a = -9223372036854775808, b = -1
-   esempi di leggi:199: overflow refuted
+   esempi di leggi:201: overflow refuted
      counterexample: a = -9223372036854775808, b = 1
-   verify: 76 proved (2 assuming laws, 2 assuming attributes), 2 refuted, 3 not proved
+   verify: 77 proved (2 assuming laws, 2 assuming attributes, 1 assuming containers), 3 refuted, 2 not proved
 
    - pre of quoziente: e' la chiamata quoziente(1, 0) dentro il try, voluta;
    - overflow in versa: l'invariante saldo >= 0 non esclude un saldo enorme (sezione 3);
-   - invariant of Conto alla riga 175: la scrittura c.saldo := -1 dentro il try, voluta;
+   - invariant of Conto alla riga 177: la scrittura c.saldo := -1 dentro il try, voluta;
    - overflow in piu e meno: errori veri, che i test con i campioni non trovano (sezione 4).
    Con --all verify elenca anche tutto cio' che ha dimostrato: i post di massimo, quoziente,
    scambia, assoluto e somma, gli invarianti del ciclo, l'invariante di Conto alla fine di versa e

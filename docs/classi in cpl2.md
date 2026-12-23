@@ -110,7 +110,7 @@ end
 class B(A)
   var int contatore                  -- errore
 end
--- class B: name 'contatore' is blocked by class A (module name used in its methods)
+-- class m.B: name 'contatore' is blocked by class m.A (module name used in its methods)
 ```
 
 ### 1.5 Metodi speciali e accessori
@@ -282,9 +282,9 @@ end
 | nella derivata | nella base | esito |
 |---|---|---|
 | metodo `p` | metodo `p` | ridefinizione: vale quello della derivata |
-| attributo `x` | attributo `x` | errore: `attribute 'x' already defined in base class A` |
-| attributo `p` | metodo `p` | errore: `'p' is a method in base class A and cannot be redefined as an attribute` |
-| metodo `x` | attributo `x` | errore: `attribute 'x' already defined in base class A` |
+| attributo `x` | attributo `x` | errore: `attribute 'x' already defined in base class m.A` |
+| attributo `p` | metodo `p` | errore: `'p' is a method in base class m.A and cannot be redefined as an attribute` |
+| metodo `x` | attributo `x` | errore: `attribute 'x' already defined in base class m.A` |
 
 La firma del metodo ridefinito non viene controllata: per la classe conta solo il nome. Le eccezioni
 sono tre, controllate alla fine della classe:
@@ -974,8 +974,8 @@ m:24: preleva: invariant: saldo negativo
 - **Uguaglianza:** `Eq` è chiamato solo con l'istanza a sinistra (`1 = p` non chiama `p.Eq(1)`); le
   istanze come chiavi di un dict usano ancora il `print()` (tutte le istanze di una classe finiscono
   sotto la stessa chiave); niente ordinamento (`<` fra istanze) né uguaglianza strutturale automatica.
-- **Stati:** gli obblighi di `verify` (`state of f`), le transizioni dichiarate, il restringimento
-  dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
+- **Stati:** in `verify` gli stati delle classi generiche e di altri moduli (quelli del modulo ci
+  sono: `state of C.m`, `state for x`), le transizioni dichiarate, il restringimento dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).
 - **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori non
   possono essere generici.

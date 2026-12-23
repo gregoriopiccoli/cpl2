@@ -325,8 +325,8 @@ end
   che fallisce. Le combinazioni crescono come il prodotto dei candidati: con molti parametri e
   campioni il numero di casi esplode.
 - Esempi con argomenti per nome, `@v` o spread.
-- L'astratta come tipo per i metodi (`verify` conosce quelle del modulo); nei messaggi il tipo si stampa come la funzione
-  (`<func int m.t1(int i) -- pcode>`).
+- Un metodo legato a un'istanza non sta mai nel tipo di un'astratta, nemmeno se dichiara `<f>` (sezione
+  4.1); nei messaggi quel tipo si stampa come la funzione (`<func int m.t1(int i) -- pcode>`).
 - Leggi di soggetti generici (`law max.x` su una func generica), di metodi, e leggi ereditate da una
   classe base (contano solo le classi in `<a>`).
 - Costruire un'istanza in una legge a una riga (vedi 3.2): la costruzione è pura solo senza
