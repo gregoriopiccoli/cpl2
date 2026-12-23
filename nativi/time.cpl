@@ -1,0 +1,17 @@
+builtin module time
+-- Il modulo nativo time: la data di oggi e il tempo trascorso. Si usa con: import time
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import time non legge
+-- questo file. Le due funzioni non sono pure: il risultato cambia da una chiamata all'altra.
+
+func date Date(bool! utc := false) native
+  -- La data di oggi.
+  --   utc: false per il fuso orario del computer, true per l'ora universale (UTC)
+  -- ritorna: una date
+  -- esempio: (time.Date() is date) -> true
+
+func int Milliseconds() >> result >= 0 native
+  -- I millisecondi passati dall'avvio dell'interprete; serve a misurare quanto dura un calcolo.
+  -- L'orologio non torna mai indietro, anche se si cambia l'ora del computer.
+  -- ritorna: un int >= 0
+  -- esempio: var int t := time.Milliseconds(); ? time.Milliseconds() - t >= 0 -> true

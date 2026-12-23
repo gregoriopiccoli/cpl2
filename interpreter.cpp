@@ -2400,7 +2400,8 @@ inline optional<bool> biOptBool(obj* o){
       [[maybe_unused]] auto&& self=(bi_self)(args.ricevente()); /* fra parentesi: niente ADL */ \
       BI_MAP(BI_VAR,_parms_)
 
-// un built-in nuovo (o una firma cambiata) va anche nella tabella testiFirme di verify.cpp
+// un built-in nuovo (o una firma cambiata) va descritto in nativi/<modulo>.cpl (nativi_test.sh) e va
+// anche nella tabella testiFirme di verify.cpp
 // (change argomenti-builtin-verify): verify_test.sh fallisce finche' non c'e'
 #define BUILTIN_FUNC(_rit_,_fn_,_parms_) \
   BI_CLASSE(_fn_,BI_RIT_##_rit_,_parms_,obj*,args.ritorna(adattaTipo(ritorno,corpo(args))))

@@ -251,6 +251,33 @@ from time import Date
 - Un modulo nativo **vince su un file con lo stesso nome**: `import time` non legge mai `time.pcd`.
 - I suoi nomi non si assegnano: `time.Date := 1` → `time: names of a native module cannot be assigned`.
 
+**Dove si leggono le firme.** Nella cartella `nativi/` c'è un sorgente per ogni modulo interno:
+`math.cpl`, `file.cpl`, `time.cpl` e `builtin.cpl`, che contiene le funzioni sempre visibili e i metodi di
+`str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` ed `error`. Dopo ogni firma un commento dice
+che cosa fa, quali valori accettano i parametri e che cosa restituisce, con esempi ed errori:
+
+```
+builtin module math
+
+func float Sqrt(float! x) pure not (x < 0) >> native
+  -- La radice quadrata.
+  --   x: un valore >= 0
+  -- ritorna: un float >= 0
+  -- esempio: math.Sqrt(2) -> 1.4142135623730951
+  -- errore: math.Sqrt(-1) -> Sqrt: argument out of domain: -1.0
+```
+
+- `builtin module <nome>`, la prima istruzione, dice che il file **descrive** un modulo che sta già
+  dentro l'interprete. Il compilatore lo controlla ma non scrive un `.pcd`, e `import math` non lo legge.
+- `native` sta al posto del corpo: il codice è in C++. Vale anche per una costante, `const float Pi native`.
+- Il file può contenere solo dichiarazioni: firme, costanti, alias `type` e classi di sole firme. In questi
+  file, e solo qui, `class str` dichiara i metodi di un tipo del linguaggio.
+- Un accessore si scrive con il suo vero nome: `get_Len()` è `s.Len`.
+- I contratti nelle firme sono documentazione: `verify` non li usa.
+
+Un sorgente normale di nome `math.cpl` si compila e si esegue, ma nessun `import` lo leggerà mai; il
+compilatore lo segnala: `note: 'math' is a built-in module: import math never reads this file`.
+
 ### 4.1 Il modulo `math`
 
 Le funzioni matematiche, **pure**: si chiamano anche in una func `pure`, in un `pre`/`post` e in una
@@ -608,6 +635,7 @@ nella cartella corrente).
 - Numeri casuali (un modulo `random`, non puro).
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
+- Moduli dell'utente scritti in C++: `native` vale solo nelle descrizioni dei moduli interni.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri

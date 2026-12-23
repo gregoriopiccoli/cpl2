@@ -1,0 +1,296 @@
+builtin module math
+-- Il modulo nativo math: funzioni matematiche pure. Si usa con: import math
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import math non legge
+-- questo file. Dopo ogni firma: che cosa fa, i parametri, il valore di ritorno, esempi ed errori.
+--
+-- Regole comuni:
+--   un argomento int dato a un parametro float diventa float
+--   un argomento nan non e' un errore: il risultato e' nan (dove non e' scritto altro)
+--   se il risultato non esiste (nan da argomenti che non lo sono) l'errore e'
+--     <Nome>: argument out of domain: <x>
+--   un risultato infinito segue IEEE: Ln(0.0) e' -inf
+--   l'ultima cifra dei risultati float puo' cambiare da un sistema all'altro
+
+-- un numero, int o float: serve solo a scrivere le firme qui sotto, math.numero non esiste
+type int|float numero
+
+-- --- costanti ---
+
+const float Pi native
+  -- Pi greco.
+  -- esempio: math.Pi -> 3.141592653589793
+
+const float E native
+  -- La base dei logaritmi naturali.
+  -- esempio: math.E -> 2.718281828459045
+
+const float Inf native
+  -- L'infinito positivo, che non ha un letterale; il negativo e' -math.Inf.
+  -- esempio: math.Inf -> inf
+
+-- --- esponenziali e logaritmi ---
+
+func float Exp(float! x) pure native
+  -- L'esponenziale: E elevato a x.
+  --   x: l'esponente, qualunque valore
+  -- ritorna: un float >= 0; inf se il risultato e' troppo grande
+  -- esempio: math.Exp(0) -> 1.0
+  -- esempio: math.Exp(1000) -> inf
+
+func float Ln(float! x) pure not (x < 0) >> native
+  -- Il logaritmo naturale.
+  --   x: un valore >= 0
+  -- ritorna: il logaritmo in base E; -inf se x e' 0
+  -- esempio: math.Ln(1) -> 0.0
+  -- esempio: math.Ln(0) -> -inf
+  -- errore: math.Ln(-1) -> Ln: argument out of domain: -1.0
+
+func float Log(float! x, float! base := 10.0) pure not (x < 0) and base > 0 and base <> 1 >> native
+  -- Il logaritmo in una base qualunque, 10 se non si indica.
+  --   x: un valore >= 0
+  --   base: la base, maggiore di 0 e diversa da 1; nan e' un errore
+  -- ritorna: il logaritmo di x in base base; -inf se x e' 0 e base > 1
+  -- esempio: math.Log(1000) -> 3.0
+  -- esempio: math.Log(8, 2) -> 3.0
+  -- errore: math.Log(-1) -> Log: argument out of domain: -1.0
+  -- errore: math.Log(8, 1) -> Log: arguments out of domain: 8.0, 1.0
+
+func float Log2(float! x) pure not (x < 0) >> native
+  -- Il logaritmo in base 2.
+  --   x: un valore >= 0
+  -- ritorna: il logaritmo di x in base 2; -inf se x e' 0
+  -- esempio: math.Log2(1024) -> 10.0
+  -- errore: math.Log2(-1) -> Log2: argument out of domain: -1.0
+
+-- --- potenze e radici ---
+
+func int|float Pow(numero! base, numero! exponent) pure native
+  -- La potenza: base elevata a exponent.
+  --   base: un numero; se e' negativa, un exponent float deve avere un valore intero
+  --   exponent: un numero, anche negativo o con decimali
+  -- ritorna: un int se base ed exponent sono int ed exponent >= 0, altrimenti un float
+  -- esempio: math.Pow(2, 10) -> 1024
+  -- esempio: math.Pow(2, -2) -> 0.25
+  -- esempio: math.Pow(9, 0.5) -> 3.0
+  -- errore: math.Pow(-8.0, 0.5) -> Pow: arguments out of domain: -8.0, 0.5
+  -- errore: math.Pow(10, 19) -> integer overflow
+
+func int|float Sqr(numero! x) pure native
+  -- Il quadrato: x per x.
+  --   x: un numero
+  -- ritorna: un int se x e' int, altrimenti un float
+  -- esempio: math.Sqr(12) -> 144
+  -- esempio: math.Sqr(1.5) -> 2.25
+  -- errore: math.Sqr(4000000000) -> integer overflow
+
+func float Sqrt(float! x) pure not (x < 0) >> native
+  -- La radice quadrata.
+  --   x: un valore >= 0
+  -- ritorna: un float >= 0
+  -- esempio: math.Sqrt(2) -> 1.4142135623730951
+  -- errore: math.Sqrt(-1) -> Sqrt: argument out of domain: -1.0
+
+func float Cbrt(float! x) pure native
+  -- La radice cubica.
+  --   x: qualunque valore, anche negativo
+  -- ritorna: un float con il segno di x
+  -- esempio: math.Round(math.Cbrt(-8)) -> -2
+
+func float Hypot(float! x, float! y) pure native
+  -- L'ipotenusa: la radice di x*x + y*y, senza trabocchi nei calcoli intermedi.
+  --   x: il primo cateto
+  --   y: il secondo cateto
+  -- ritorna: un float >= 0
+  -- esempio: math.Hypot(3, 4) -> 5.0
+
+-- --- trigonometria: gli angoli sono in radianti ---
+
+func float Sin(float! x) pure not IsInf(x) >> native
+  -- Il seno.
+  --   x: l'angolo in radianti, non infinito
+  -- ritorna: un float fra -1 e 1
+  -- esempio: math.Sin(0) -> 0.0
+  -- errore: math.Sin(math.Inf) -> Sin: argument out of domain: inf
+
+func float Cos(float! x) pure not IsInf(x) >> native
+  -- Il coseno.
+  --   x: l'angolo in radianti, non infinito
+  -- ritorna: un float fra -1 e 1
+  -- esempio: math.Cos(0) -> 1.0
+  -- errore: math.Cos(math.Inf) -> Cos: argument out of domain: inf
+
+func float Tan(float! x) pure not IsInf(x) >> native
+  -- La tangente.
+  --   x: l'angolo in radianti, non infinito
+  -- ritorna: un float
+  -- esempio: math.Tan(0) -> 0.0
+  -- errore: math.Tan(math.Inf) -> Tan: argument out of domain: inf
+
+func float Arcsin(float! x) pure not (x < -1 or x > 1) >> native
+  -- L'arcoseno: l'angolo che ha seno x.
+  --   x: un valore fra -1 e 1
+  -- ritorna: l'angolo in radianti, fra -Pi/2 e Pi/2
+  -- esempio: math.Arcsin(0) -> 0.0
+  -- errore: math.Arcsin(2) -> Arcsin: argument out of domain: 2.0
+
+func float Arccos(float! x) pure not (x < -1 or x > 1) >> native
+  -- L'arcocoseno: l'angolo che ha coseno x.
+  --   x: un valore fra -1 e 1
+  -- ritorna: l'angolo in radianti, fra 0 e Pi
+  -- esempio: math.Arccos(1) -> 0.0
+  -- errore: math.Arccos(2) -> Arccos: argument out of domain: 2.0
+
+func float Arctan(float! x) pure native
+  -- L'arcotangente: l'angolo che ha tangente x.
+  --   x: qualunque valore
+  -- ritorna: l'angolo in radianti, fra -Pi/2 e Pi/2
+  -- esempio: math.Arctan(0) -> 0.0
+
+func float Arctan2(float! y, float! x) pure native
+  -- L'angolo del punto (x, y) visto dall'origine. Attenzione all'ordine: prima y, poi x.
+  --   y: l'ordinata del punto
+  --   x: l'ascissa del punto
+  -- ritorna: l'angolo in radianti, fra -Pi e Pi, nel quadrante giusto
+  -- esempio: math.Degrees(math.Arctan2(1, 0)) -> 90.0
+
+func float Sinh(float! x) pure native
+  -- Il seno iperbolico.
+  --   x: qualunque valore
+  -- ritorna: un float con il segno di x
+  -- esempio: math.Sinh(0) -> 0.0
+
+func float Cosh(float! x) pure native
+  -- Il coseno iperbolico.
+  --   x: qualunque valore
+  -- ritorna: un float >= 1
+  -- esempio: math.Cosh(0) -> 1.0
+
+func float Tanh(float! x) pure native
+  -- La tangente iperbolica.
+  --   x: qualunque valore
+  -- ritorna: un float fra -1 e 1
+  -- esempio: math.Tanh(0) -> 0.0
+
+func float Radians(float! degrees) pure native
+  -- Da gradi a radianti.
+  --   degrees: l'angolo in gradi
+  -- ritorna: l'angolo in radianti
+  -- esempio: math.Radians(180) -> 3.141592653589793
+
+func float Degrees(float! radians) pure native
+  -- Da radianti a gradi.
+  --   radians: l'angolo in radianti
+  -- ritorna: l'angolo in gradi
+  -- esempio: math.Degrees(math.Pi) -> 180.0
+
+-- --- numeri ---
+
+func int|float Abs(numero! x) pure native
+  -- Il valore assoluto.
+  --   x: un numero; l'int minimo, -9223372036854775808, e' un errore
+  -- ritorna: x senza segno, int se x e' int, altrimenti float
+  -- esempio: math.Abs(-7) -> 7
+  -- esempio: math.Abs(-2.5) -> 2.5
+  -- errore: math.Abs(-9223372036854775808) -> integer overflow
+
+func int Sign(numero! x) pure native
+  -- Il segno.
+  --   x: un numero; nan e' un errore
+  -- ritorna: -1 se x e' negativo, 0 se e' zero, 1 se e' positivo
+  -- esempio: math.Sign(-2.5) -> -1
+  -- errore: math.Sign(math.Inf - math.Inf) -> Sign: the value does not fit an int: nan
+
+func int|float Min(numero! a, numero! b) pure native
+  -- Il minore di due numeri.
+  --   a: il primo numero
+  --   b: il secondo numero
+  -- ritorna: un int se sono int tutti e due, altrimenti un float
+  -- esempio: math.Min(3, 5) -> 3
+  -- esempio: math.Min(3, 4.5) -> 3.0
+
+func int|float Max(numero! a, numero! b) pure native
+  -- Il maggiore di due numeri.
+  --   a: il primo numero
+  --   b: il secondo numero
+  -- ritorna: un int se sono int tutti e due, altrimenti un float
+  -- esempio: math.Max(3, 5) -> 5
+  -- esempio: math.Max(3, 4.5) -> 4.5
+
+func int|float Clamp(numero! x, numero! low, numero! high) pure not (low > high) >> native
+  -- x riportato nell'intervallo fra low e high.
+  --   x: il numero da limitare
+  --   low: il limite inferiore, non maggiore di high
+  --   high: il limite superiore
+  -- ritorna: low se x e' minore, high se e' maggiore, altrimenti x; un int se lo sono tutti e tre,
+  --          altrimenti un float
+  -- esempio: math.Clamp(15, 0, 10) -> 10
+  -- esempio: math.Clamp(5, 0, 10.0) -> 5.0
+  -- errore: math.Clamp(5, 10, 0) -> Clamp: low is greater than high
+
+func int Gcd(int! a, int! b) pure native
+  -- Il massimo comun divisore.
+  --   a: un intero, anche negativo (il segno non conta)
+  --   b: un intero, anche negativo (il segno non conta)
+  -- ritorna: un int >= 0; 0 solo se a e b sono tutti e due 0
+  -- esempio: math.Gcd(12, -18) -> 6
+  -- errore: math.Gcd(-9223372036854775808, 0) -> integer overflow
+
+func int Lcm(int! a, int! b) pure native
+  -- Il minimo comune multiplo.
+  --   a: un intero, anche negativo (il segno non conta)
+  --   b: un intero, anche negativo (il segno non conta)
+  -- ritorna: un int >= 0; 0 se a o b e' 0
+  -- esempio: math.Lcm(4, 6) -> 12
+  -- errore: math.Lcm(9223372036854775807, 2) -> integer overflow
+
+-- --- da float a int: un int resta com'e' ---
+
+func int Floor(numero! x) pure native
+  -- L'intero piu' grande che non supera x.
+  --   x: un numero; nan, infinito o troppo grande per un int e' un errore
+  -- ritorna: un int
+  -- esempio: math.Floor(-2.5) -> -3
+  -- errore: math.Floor(math.Inf) -> Floor: the value does not fit an int: inf
+
+func int Ceil(numero! x) pure native
+  -- L'intero piu' piccolo non minore di x.
+  --   x: un numero; nan, infinito o troppo grande per un int e' un errore
+  -- ritorna: un int
+  -- esempio: math.Ceil(2.1) -> 3
+  -- errore: math.Ceil(math.Inf) -> Ceil: the value does not fit an int: inf
+
+func int Round(numero! x) pure native
+  -- L'intero piu' vicino; la meta' esatta si allontana da zero.
+  --   x: un numero; nan, infinito o troppo grande per un int e' un errore
+  -- ritorna: un int
+  -- esempio: math.Round(2.5) -> 3
+  -- esempio: math.Round(-2.5) -> -3
+  -- errore: math.Round(math.Pow(10.0, 30)) -> Round: the value does not fit an int: 1e+30
+
+func int Trunc(numero! x) pure native
+  -- x senza i decimali, cioe' l'arrotondamento verso zero.
+  --   x: un numero; nan, infinito o troppo grande per un int e' un errore
+  -- ritorna: un int
+  -- esempio: math.Trunc(-2.7) -> -2
+  -- errore: math.Trunc(math.Inf) -> Trunc: the value does not fit an int: inf
+
+-- --- valori speciali ---
+
+func bool IsNan(float! x) pure native
+  -- Dice se x e' nan, il risultato di un calcolo senza senso come Inf - Inf.
+  --   x: qualunque valore
+  -- ritorna: true se x e' nan
+  -- esempio: math.IsNan(math.Inf - math.Inf) -> true
+
+func bool IsInf(float! x) pure native
+  -- Dice se x e' infinito, positivo o negativo.
+  --   x: qualunque valore
+  -- ritorna: true se x e' inf o -inf
+  -- esempio: math.IsInf(1.0 / 0.0) -> true
+
+func bool IsFinite(float! x) pure native
+  -- Dice se x e' un numero normale: ne' nan ne' infinito.
+  --   x: qualunque valore
+  -- ritorna: true se x non e' nan, inf o -inf
+  -- esempio: math.IsFinite(1.5) -> true

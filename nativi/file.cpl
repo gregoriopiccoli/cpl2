@@ -1,0 +1,123 @@
+builtin module file
+-- Il modulo nativo file: file di testo, su disco e in memoria. Si usa con: import file
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import file non legge
+-- questo file. Niente qui e' puro: sono tutte operazioni di lettura e scrittura.
+--
+-- I nomi relativi partono dalla directory corrente. Il testo si legge e si scrive com'e', byte per
+-- byte: "\n" non diventa mai "\r\n". I modi di apertura sono:
+--   "r"  lettura (il file deve esistere)
+--   "w"  scrittura da capo: crea il file, o svuota quello che c'e'
+--   "a"  scrittura in fondo: crea il file se manca
+
+-- --- funzioni del modulo ---
+
+func File Open(str! name, str! mode := "r") mode = "r" or mode = "w" or mode = "a" >> native
+  -- Apre un file. A differenza del metodo File.Open, se non ci riesce non da' errore.
+  --   name: il percorso del file
+  --   mode: "r" lettura, "w" scrittura da capo, "a" scrittura in fondo
+  -- ritorna: un File aperto, o nil se il sistema non lo apre (manca, permessi, ...)
+  -- esempio: file.Open("manca.txt") = nil -> true
+  -- errore: file.Open("a.txt", "x") -> Open: invalid mode: x
+
+func bool Exist(str! name) native
+  -- Dice se un file c'e'.
+  --   name: il percorso del file
+  -- ritorna: true solo per un file normale; false per una directory
+  -- esempio: file.Exist("manca.txt") -> false
+
+func int Size(str! name) >> result >= -1 native
+  -- La dimensione di un file.
+  --   name: il percorso del file
+  -- ritorna: il numero di byte; -1 se non c'e' o non e' un file normale
+  -- esempio: file.Size("manca.txt") -> -1
+
+-- --- il tipo file.File ---
+
+class File
+  -- Un file di testo su disco. file.File() ne crea uno chiuso, senza parametri. Un file lasciato
+  -- aperto si chiude da solo quando non e' piu' raggiungibile, o alla fine del programma.
+  -- Stampa <File nome modo>, o <File closed>.
+
+  proc Open(str! name, str! mode := "r") mode = "r" or mode = "w" or mode = "a" >> native
+    -- Apre il file; deve essere chiuso.
+    --   name: il percorso del file
+    --   mode: "r" lettura, "w" scrittura da capo, "a" scrittura in fondo
+    -- esempio: var file.File f := file.File(); f.Open("p.txt", "w"); f.Close(); ? file.Size("p.txt") -> 0
+    -- errore: (file.File()).Open("manca.txt") -> Open: cannot open manca.txt: No such file or directory
+    -- errore: (file.File()).Open("a.txt", "x") -> Open: invalid mode: x
+    -- errore: (file.MemFile()).Open("a") -> Open: the file is already open
+
+  proc Close() native
+    -- Chiude il file e completa le scritture. Su un file gia' chiuso non fa niente.
+    -- esempio: var file.File f := file.File(); f.Close(); ? f -> <File closed>
+
+  func bool Eof() native
+    -- Dice se la lettura e' arrivata alla fine.
+    -- ritorna: true se non c'e' piu' niente da leggere, subito per un file vuoto
+    -- esempio: (file.MemFile()).Eof() -> true
+    -- errore: (file.File()).Eof() -> Eof: the file is not open for reading
+
+  func str Read() native
+    -- Legge la riga seguente.
+    -- ritorna: la riga senza il carattere di fine riga ("\n" o "\r\n"); anche l'ultima riga di un file
+    --          che non finisce con un a capo
+    -- esempio: var file.MemFile m := file.MemFile(); m.WriteLine("a"); m.Write("b"); ? m.Read() + m.Read() -> ab
+    -- errore: (file.MemFile()).Read() -> Read: end of file
+    -- errore: (file.File()).Read() -> Read: the file is not open for reading
+
+  func str ReadAll() native
+    -- Legge tutto quello che resta.
+    -- ritorna: il testo fino alla fine, con gli a capo; "" se non c'e' piu' niente
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("abc"); ? m.ReadAll() -> abc
+    -- errore: (file.File()).ReadAll() -> ReadAll: the file is not open for reading
+
+  proc Write(str! text) native
+    -- Scrive un testo, senza andare a capo.
+    --   text: il testo da scrivere
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("a"); m.Write("b"); ? m.Text() -> ab
+    -- errore: (file.File()).Write("a") -> Write: the file is not open for writing
+
+  proc WriteLine(str! text) native
+    -- Scrive un testo e va a capo ("\n").
+    --   text: il testo da scrivere
+    -- esempio: var file.MemFile m := file.MemFile(); m.WriteLine("ab"); ? (m.Text()).Len -> 3
+    -- errore: (file.File()).WriteLine("a") -> WriteLine: the file is not open for writing
+
+  proc Save(any value) native
+    -- Scrive un valore in modo che Retrieve lo possa rileggere: numeri, stringhe, date, enum, array,
+    -- dict, tuple e istanze, anche annidati, condivisi o ciclici. Il formato e' in
+    -- docs/moduli in cpl2.md, sezione 4.2.
+    --   value: il valore da salvare; funzioni, classi, tipi, moduli, error, file e istanze di classi
+    --          generiche non si salvano, e in quel caso nel file non si scrive niente
+    -- esempio: var file.MemFile m := file.MemFile(); m.Save([1, "a"]); ? m.Retrieve() -> [1,a]
+    -- errore: (file.File()).Save(1) -> Save: the file is not open for writing
+
+  func any Retrieve() native
+    -- Rilegge un valore scritto con Save, a partire dalla riga corrente. Un'istanza si ricrea senza
+    -- chiamare Init; se il modulo della sua classe non e' caricato, lo carica come un import.
+    -- ritorna: il valore
+    -- esempio: var file.MemFile m := file.MemFile(); m.SetText("+12"); ? m.Retrieve() -> 12
+    -- errore: (file.MemFile()).Retrieve() -> Retrieve: end of file
+    -- errore: (file.File()).Retrieve() -> Retrieve: the file is not open for reading
+    -- errore: var file.MemFile m := file.MemFile(); m.SetText("?"); m.Retrieve() -> Retrieve: MemFile:1: invalid line: ?
+end
+
+-- --- il tipo file.MemFile ---
+
+class MemFile(File)
+  -- Un file in memoria: si usa dove serve un File e ne ha tutti i metodi. file.MemFile() nasce vuoto
+  -- e aperto in lettura e scrittura: si scrive in fondo e si legge dall'inizio. Con Open il nome serve
+  -- solo alla stampa: "w" svuota il testo, "a" lo tiene, "r" riporta la lettura all'inizio. Close tiene
+  -- il testo. Stampa <MemFile rw>, <MemFile nome modo> o <MemFile closed>.
+
+  proc SetText(str! text) native
+    -- Sostituisce tutto il testo, apre in lettura e scrittura e riporta la lettura all'inizio.
+    --   text: il nuovo contenuto
+    -- esempio: var file.MemFile m := file.MemFile(); m.SetText("ciao"); ? m.Read() -> ciao
+
+  func str Text() native
+    -- Tutto il testo, anche la parte gia' letta e anche a file chiuso.
+    -- ritorna: il contenuto
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("ciao"); m.Close(); ? m.Text() -> ciao
+end

@@ -38,6 +38,7 @@ start ::= cmd_list.                               {corpiMancanti(sState);int err
 cmd_list ::= cmd_list cmd.
 cmd_list ::= .
 
+cmd ::= bi_testata EOL.
 cmd ::= import EOL.
 cmd ::= funcdecl EOL.
 cmd ::= procdecl EOL.
@@ -48,6 +49,13 @@ cmd ::= typedecl EOL.
 cmd ::= lawdecl EOL.
 cmd ::= test_stm EOL.
 cmd ::= stm.
+
+// --- moduli descrittivi (change moduli-descrittivi) ---
+// "builtin module math": il sorgente descrive un modulo scritto in C++ dentro l'interprete. Contiene
+// solo dichiarazioni (native al posto del corpo) e non produce un .pcd (descrittivoToken in parser.c)
+bi_testata ::= BUILTIN MODULE ID(value).          {moduloDescrittivo(sState,value);dispose(&value);}
+bi_testata ::= BUILTIN MODULE BUILTIN.            {moduloDescrittivo(sState,"builtin");}
+nativo ::= NATIVE.                                {nativoControlla(sState);}
 
 // --- import ---
 
@@ -80,6 +88,9 @@ procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2
 // "..." in fondo alla firma (change corpi-separati): il corpo e' piu' avanti, ripreso da "... func f"
 funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
+// native al posto del corpo (change moduli-descrittivi): solo in un modulo descrittivo
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
@@ -173,6 +184,15 @@ test_pezzo ::= expr.                               {emit(P_TEST_SEP);}
 classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
 classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
+
+// i metodi di un tipo del linguaggio, solo in un modulo descrittivo
+classname ::= CLASS STR.                          {classeTipo(sState,"str");}
+classname ::= CLASS ARRAY.                        {classeTipo(sState,"array");}
+classname ::= CLASS DICT.                         {classeTipo(sState,"dict");}
+classname ::= CLASS TUPLE.                        {classeTipo(sState,"tuple");}
+classname ::= CLASS DATE.                         {classeTipo(sState,"date");}
+classname ::= CLASS DATETIME.                     {classeTipo(sState,"datetime");}
+classname ::= CLASS TIME.                         {classeTipo(sState,"clocktime");}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
 classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
@@ -291,6 +311,7 @@ stm ::= EOL.
 vardecl ::= var_apri type var_list modif_var(L).  {varChiudi(sState,L);}
 // const T x := e (change variabili-const): ogni nome ha un valore e diventa costante (CONST x)
 vardecl ::= const_apri type var_list modif_var(L). {varChiudi(sState,L);}
+vardecl ::= const_apri type ID(value) nativo.     {costanteNativa(sState,value);dispose(&value);}   // change moduli-descrittivi
 var_apri ::= VAR.                                 {varApri(sState);}
 const_apri ::= CONST.                             {constApri(sState);}
 

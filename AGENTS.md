@@ -1522,7 +1522,34 @@ Checked by moving every body of the fixtures to the end of the file: same p-code
 apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the signature in the body
 (lemon conflict for funcs), bodies in another file, `law`/`event`. Fixtures: `test/corpi_separati.cpl`,
 `test/corpi_separati_err.cpl`, `test/verifica/corpi_separati.cpl`. Manuals: `docs/parametri in cpl2.md`
-2.5, `docs/classi in cpl2.md` 1.8. Change: `openspec/changes/corpi-separati` (not archived yet).
+2.5, `docs/classi in cpl2.md` 1.8. Spec:
+`openspec/specs/separate-bodies`; the change is archived as `2026-12-23-corpi-separati`.
+
+**Descriptions of the internal modules** (change moduli-descrittivi): a source whose first statement is
+`builtin module <name>` (`builtin`, `file`, `math`, `time`: `moduliInterni[]` in `parser.c`) describes a
+module written in C++. It holds only signatures ending with `native` (after the modifiers and the arrow),
+`const T x native`, `type` aliases and classes made of such signatures; only there `class str`/`array`/
+`dict`/`tuple`/`date`/`datetime`/`clocktime` is allowed. `module` and `native` are reserved words. Compiler
+only: no pcode, no version bump, interpreter and `verify` unchanged; **no `.pcd` is written or touched**
+(`sorgenteDescrittivo` looks at the start of the file before `main` opens the `.pcd`; `parse()` drops the
+buffer when `parserState::descrittivo`, so stdin mode prints nothing). What a description may contain is
+decided on tokens (`descrittivoToken`, called by `passaToken` before `testaCorpo`): the first token of a
+statement at module level or in a class, and a `func`/`proc`/`const` line ending without `native`. Errors
+(counted): `a builtin module can only contain declarations`, `'x' is not a builtin module`, `'builtin module'
+must be the first statement`, `'native' is allowed only in a builtin module`, `class 'str' is allowed only in
+a builtin module`, `'builtin module' is not allowed in the interactive session`. A source without the header
+named `file`, `math` or `time` gets a note (not counted): `note: 'math' is a built-in module: import math
+never reads this file`.
+The descriptions are `nativi/<module>.cpl`; after each signature a comment in a fixed form: description, one
+`<parameter>: ...` line each, `ritorna: ...` for a func, `esempio: <code> -> <output>`, `errore: <code> ->
+<message>`. **A new or changed built-in goes there too** (and in `testiFirme` of `verify.cpp`); a new native
+module also in `moduliInterni[]`. `make && ./nativi_test.sh` checks that every signature (defaults included),
+name and module is described and equal to the real one, that every parameter is described, and runs the
+examples with `./interpreter -c`. Not checked: `pure` and the contracts of the arrow (documentation only:
+`verify` does not read them, it keeps `condizioniBI`). Not done: user modules in C++ (`native` outside a
+description). Fixtures: `test/moduli_descrittivi.cpl`, `test/moduli_descrittivi_err.cpl` (compile-only).
+Manual: `docs/moduli in cpl2.md` section 4. Spec:
+`openspec/specs/builtin-descriptions`; the change is archived as `2026-12-23-moduli-descrittivi`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit

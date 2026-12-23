@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <errno.h>
+#include <ctype.h>
 
 #include "cpl2.h"
 #include "pcodes.h"
@@ -151,9 +152,11 @@ int getTokenCodeFromString(const char* token){
 		  break;
 		case 'm':
 		  if (strcmp(token,"mod")==0) return TOK_MOD;  
+		  if (strcmp(token,"module")==0) return TOK_MODULE;
 		  break;
 		case 'n':
 		  if (strcmp(token,"nil")==0) return TOK_NIL;  
+		  if (strcmp(token,"native")==0) return TOK_NATIVE;
 		  if (strcmp(token,"not")==0) return TOK_NOT;  
 		  break;
 		case 'o':
@@ -667,6 +670,17 @@ typedef struct parserState {
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
+	// moduli descrittivi (change moduli-descrittivi)
+	int descrittivo;    // il sorgente comincia con "builtin module"
+	int nPieni;         // token letti, fine riga esclusi (contano solo i primi due)
+	int testataOk;      // l'istruzione corrente e' la prima del sorgente
+	int nativeIstr;     // l'istruzione corrente contiene native
+	int istrSaltata;    // l'istruzione corrente sta dentro un corpo gia' segnalato, o e' gia' segnalata
+	int istrErrori;     // errori all'inizio dell'istruzione corrente
+	int istrRiga,istrColonna,istrByte;          // il primo token dell'istruzione corrente
+	int nativeRiga,nativeColonna,nativeByte;    // l'ultimo native
+	int classeRiga,classeColonna,classeByte;    // il token dopo l'ultimo class
+	int moduloRiga,moduloColonna,moduloByte;    // il token dopo l'ultimo module
 	int testa;          // siamo nella testa di un corpo: pre e post sono ammessi
 	// invarianti (change invarianti): la testa del corpo di un ciclo (dopo la riga di while, for, for
 	// each, repeat, finche' arriva un'istruzione che non e' un invariant), la posizione dell'ultimo
@@ -749,6 +763,11 @@ typedef struct parserState {
 
 void initParserState(parserState* s){
 	s->withInizio=0;s->withRiga=0;
+	s->descrittivo=s->nPieni=s->testataOk=s->nativeIstr=s->istrSaltata=s->istrErrori=0;
+	s->istrRiga=s->istrColonna=s->istrByte=0;
+	s->nativeRiga=s->nativeColonna=s->nativeByte=0;
+	s->classeRiga=s->classeColonna=s->classeByte=0;
+	s->moduloRiga=s->moduloColonna=s->moduloByte=0;
 	s->inContratto=0;s->funzProc=0;
 	s->frecciaRiga=s->frecciaByte=s->ultimaRiga=s->ultimaFine=s->condRiga=s->condByte=0;
 	s->pureRiga=s->pureColonna=s->pureByte=0;
@@ -2606,7 +2625,7 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 		s->primoIstr=codice;
 	}
 	// "..." in fondo a una firma: come abstract, qui non c'e' un corpo (nPar: non quello di un variadico)
-	if (codice==TOK_ABSTRACT || (codice==TOK_PUNTINI && sc->nPar==0 && s->primoIstr!=TOK_PUNTINI)) s->abstractIstr=1;
+	if (codice==TOK_ABSTRACT || codice==TOK_NATIVE || (codice==TOK_PUNTINI && sc->nPar==0 && s->primoIstr!=TOK_PUNTINI)) s->abstractIstr=1;
 	if (codice==TOK_EOL) {
 		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=1;
 		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
@@ -3443,7 +3462,7 @@ static void emitDateConst(parserState* s,const char* value){
 // altrimenti esce come "token <n>"
 static const char* testiToken[]={
 	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
-	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'",
+	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'", [TOK_MODULE]="'module'", [TOK_NATIVE]="'native'",
 	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
 	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_LAW]="'law'", [TOK_TEST]="'test'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
 	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
@@ -3491,6 +3510,121 @@ static void descriviTrovato(int major,const char* testo,char* out,size_t n){
 		snprintf(out,n,"reserved word '%s'",testo);
 	else if (testo!=NULL && testo[0]) snprintf(out,n,"'%s'",testo);
 	else snprintf(out,n,"%s",testoToken(major,buf));
+}
+
+// --- moduli descrittivi (change moduli-descrittivi)
+//
+// Un sorgente che comincia con "builtin module <nome>" descrive un modulo scritto in C++ dentro
+// l'interprete: solo firme con native al posto del corpo, costanti con native, alias type e classi di
+// sole firme. Si controlla e basta: nessun .pcd. Che cosa puo' contenere si decide sui token, prima
+// della grammatica, come la testa dei contratti: cosi' i sorgenti normali non cambiano.
+
+// i moduli interni: gli stessi del registro dell'interprete (moduliNativi) piu' builtin. Un modulo
+// nativo nuovo va aggiunto qui e descritto in nativi/ (lo controlla nativi_test.sh)
+static const char* moduliInterni[]={"builtin","file","math","time"};
+static int moduloInterno(const char* nome){
+	for(size_t i=0;i<sizeof(moduliInterni)/sizeof(moduliInterni[0]);i++) if (strcmp(moduliInterni[i],nome)==0) return 1;
+	return 0;
+}
+
+static void erroreDescrittivo(parserState* s){
+	errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"%s can only contain declarations\n","a builtin module");
+	s->istrSaltata=1;
+}
+
+// chiamata per ogni token, prima di testaCorpo e tracciaBlocchi (la pila dei blocchi e' quella prima
+// del token)
+static void descrittivoToken(parserState* s,scannerStatus* sc,int codice,int riga,int colonna,int byte){
+	if (codice==0) return;
+	if (codice==TOK_EOL){
+		// una firma o una costante finita senza native (se un errore di sintassi non l'ha gia' segnalata)
+		if (s->descrittivo && !s->istrSaltata && !s->nativeIstr && s->errors==s->istrErrori &&
+		    (s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_CONST)) erroreDescrittivo(s);
+		s->nativeIstr=0;
+		s->istrSaltata=0;
+		return;
+	}
+	if (s->inizioTok){
+		s->istrRiga=riga;s->istrColonna=colonna;s->istrByte=byte;
+		s->istrErrori=s->errors;
+		s->testataOk=s->nPieni==0;
+	}
+	if (s->nPieni<2){
+		s->nPieni++;
+		if (s->nPieni==2 && codice==TOK_MODULE && s->testataOk && s->prec1==TOK_BUILTIN && !replOpzione) s->descrittivo=1;
+	}
+	if (codice==TOK_NATIVE) {s->nativeIstr=1;s->nativeRiga=riga;s->nativeColonna=colonna;s->nativeByte=byte;}
+	if (s->prec1==TOK_CLASS) {s->classeRiga=riga;s->classeColonna=colonna;s->classeByte=byte;}
+	if (s->prec1==TOK_MODULE) {s->moduloRiga=riga;s->moduloColonna=colonna;s->moduloByte=byte;}
+	if (!s->descrittivo || !s->inizioTok || codice==TOK_END) return;
+	// la cima dei blocchi: niente = livello del modulo; class = solo firme; altro = il corpo di una
+	// dichiarazione gia' segnalata
+	const char* cima=sc->nBlocchi>0 && sc->nBlocchi<=MAX_APERTE?sc->blocchi[sc->nBlocchi-1].testo:NULL;
+	int ok;
+	if (sc->nBlocchi==0) ok=codice==TOK_FUNC || codice==TOK_PROC || codice==TOK_CONST || codice==TOK_TYPE || codice==TOK_CLASS || codice==TOK_BUILTIN;
+	else if (cima!=NULL && strcmp(cima,"class")==0) ok=codice==TOK_FUNC || codice==TOK_PROC;
+	else {s->istrSaltata=1;return;}
+	if (!ok) erroreDescrittivo(s);
+}
+
+// builtin module <nome>
+void moduloDescrittivo(parserState* s,const char* nome){
+	if (!s->testataOk || !s->descrittivo)
+		errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,
+		           replOpzione?"'%s' is not allowed in the interactive session\n":"'%s' must be the first statement\n","builtin module");
+	else if (!moduloInterno(nome))
+		errorePuro(s,s->moduloRiga,s->moduloColonna,s->moduloByte,"'%s' is not a builtin module\n",nome);
+}
+
+// native in fondo a una firma o a una costante
+void nativoControlla(parserState* s){
+	if (!s->descrittivo) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is allowed only in a builtin module\n","native");
+}
+
+// class str, class array...: i metodi di un tipo del linguaggio
+void classeTipo(parserState* s,const char* nome){
+	if (!s->descrittivo) errorePuro(s,s->classeRiga,s->classeColonna,s->classeByte,"class '%s' is allowed only in a builtin module\n",nome);
+	classeApri(s,nome);
+}
+
+// const <tipo> <nome> native: una costante senza valore
+void costanteNativa(parserState* s,const char* nome){
+	s->inConst=0;
+	listaVarSvuota(s);
+	emit_s(P_VAR,nome);
+	scopeDichiara(s,nome);
+	nomeCostante(s,nome);
+}
+
+// il sorgente comincia con "builtin module"? Si guarda prima di aprire il .pcd, che per una
+// descrizione non va toccato: salta righe vuote e commenti e torna all'inizio del file
+static int sorgenteDescrittivo(FILE* f){
+	const char* parole[]={"builtin","module"};
+	int c=getc(f),k=0;
+	while (k<2 && c!=EOF){
+		if (isspace(c) && !(k==1 && c=='\n')) {c=getc(f);continue;}
+		if (k==0 && c==';') {c=getc(f);continue;}
+		if (k==0 && c=='-'){
+			if (getc(f)!='-') break;
+			while ((c=getc(f))!=EOF && c!='\n');
+			continue;
+		}
+		if (k==0 && c=='/'){
+			c=getc(f);
+			if (c=='/') {while ((c=getc(f))!=EOF && c!='\n');continue;}
+			if (c!='*') break;
+			int prec=0;
+			while ((c=getc(f))!=EOF && !(prec=='*' && c=='/')) prec=c;
+			if (c!=EOF) c=getc(f);
+			continue;
+		}
+		const char* p=parole[k];
+		while (*p && c==*p) {p++;c=getc(f);}
+		if (*p || isalnum(c) || c=='_') break;
+		k++;
+	}
+	rewind(f);
+	return k==2;
 }
 
 #include "cpl2.c"
@@ -3648,7 +3782,7 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 
 // la pila dei blocchi (vedi D6): il primo token di un'istruzione apre un blocco (if, for, while,
 // switch, try, begin, func, proc, class e il with del corpo di una classe, chiusi da end; repeat, chiuso
-// da until) o chiude la cima (end, until); abstract nella stessa istruzione la richiude.
+// da until) o chiude la cima (end, until); abstract o native nella stessa istruzione la richiude.
 static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int riga,int colonna){
 	if (s->leggeFase==2){
 		if (codice==TOK_EOL) apri(s->blocchi,&s->nBlocchi,"law","end",s->leggeRiga,s->leggeColonna);
@@ -3682,7 +3816,7 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 		}
 	} else if (s->puntiniIstr && (codice==TOK_FUNC || codice==TOK_PROC)){   // "... func f" riprende un corpo
 		apri(s->blocchi,&s->nBlocchi,codice==TOK_FUNC?"func":"proc","end",riga,colonna);
-	} else if ((codice==TOK_ABSTRACT || (codice==TOK_PUNTINI && s->nPar==0)) && s->bloccoIstr){
+	} else if ((codice==TOK_ABSTRACT || codice==TOK_NATIVE || (codice==TOK_PUNTINI && s->nPar==0)) && s->bloccoIstr){
 		if (s->nBlocchi>0) s->nBlocchi--;
 		s->bloccoIstr=0;
 	}
@@ -3718,6 +3852,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_TRY) {st->tryRiga=riga;st->tryColonna=colonna;st->tryByte=byte;}
 	if (codice==TOK_RAISE) {st->raiseRiga=riga;st->raiseColonna=colonna;st->raiseByte=byte;}
 	if (codice==TOK_FRECCIA) {st->frecciaRiga=riga;st->frecciaByte=byte;}
+	descrittivoToken(st,s,codice,riga,colonna,byte);
 	testaCorpo(st,s,codice,riga,colonna,byte);
 	tracciaBlocchi(s,codice,testo,riga,colonna);
 	// il testo va copiato prima di Parse(): un'azione puo' liberarlo
@@ -3791,8 +3926,9 @@ int parse(FILE* f){
     controllaLeggi(&sState,!replOpzione);   // change leggi-e-test: i soggetti delle leggi
     inserisciFineSorgente(&sState);         // i corpi separati e i CLASSUSE, ora che i nomi del modulo sono tutti noti
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
-    // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out
-    emit_flush();
+    // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out. Un modulo descrittivo
+    // non ne ha (change moduli-descrittivi)
+    if (sState.descrittivo) emit_tronca(0); else emit_flush();
     return sState.errors+s.errori;
 }
 
@@ -3815,6 +3951,16 @@ void pcodePath(const char* src, char* out){
 	size_t stem=dot!=NULL?(size_t)(dot-src):strlen(src);
 	memcpy(out,src,stem);
 	strcpy(out+stem,".pcd");
+}
+
+// un sorgente normale con il nome di un modulo interno: si compila, ma import non lo leggera' mai
+static void notaModuloInterno(const char* pcd){
+	const char* slash=strrchr(pcd,'/');
+	char nome[2000];
+	snprintf(nome,sizeof(nome),"%s",slash!=NULL?slash+1:pcd);
+	nome[strlen(nome)-4]='\0';                 // senza ".pcd"
+	if (moduloInterno(nome) && strcmp(nome,"builtin")!=0)
+		diag("note: '%s' is a built-in module: import %s never reads this file\n",nome,nome);
 }
 
 // apre il sorgente indicato in command line. Se il percorso digitato non si
@@ -3947,7 +4093,13 @@ int main(int argc, char** argv){
 		// dal percorso risolto derivano diagnostiche e nome del .pcd: per "fib"
 		// risolto in "fib.cpl" il prefisso e' fib.cpl e il p-code resta fib.pcd
 		srcFile=resolved;
+		if (sorgenteDescrittivo(fIn)) {          // un modulo descrittivo: si controlla, il .pcd non si tocca
+			errors+=parse(fIn);
+			fclose(fIn);
+			continue;
+		}
 		pcodePath(resolved,pcdPath);
+		notaModuloInterno(pcdPath);
 		fOut=fopen(pcdPath,"w");
 		if (fOut==NULL) {
 			diag("cannot open p-code: %s\n",strerror(errno));

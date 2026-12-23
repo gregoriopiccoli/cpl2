@@ -1,0 +1,630 @@
+builtin module builtin
+-- Le funzioni sempre visibili e i metodi dei tipi del linguaggio. Non serve import: si scrive At(...),
+-- o builtin.At(...) quando un nome del programma nasconde quello del built-in.
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, che non legge questo file.
+-- Dopo ogni firma: che cosa fa, i parametri, il valore di ritorno, esempi ed errori.
+--
+-- Regole comuni:
+--   T! e' un parametro obbligatorio; uno senza ! e senza default si puo' omettere, e vale nil
+--   le posizioni partono da 0 e nelle stringhe contano i caratteri (UTF-8), non i byte
+--   una stringa che non e' UTF-8 valido da' l'errore <Nome>: invalid UTF-8 string
+--   get_Len e' un accessore: si scrive s.Len, senza parentesi
+--   ogni valore ha anche .Dict, l'array con i nomi dei suoi membri
+
+-- --- funzioni ---
+
+func bool typecheck(bool on) native
+  -- Legge o cambia il controllo dei tipi a runtime, quello dell'opzione -c.
+  --   on: true lo accende, false lo spegne; omesso o nil lo lascia com'e'
+  -- ritorna: il valore di prima della chiamata
+  -- esempio: typecheck(true); ? typecheck() -> true
+
+func int At(str! find, str! source, int! occurrence := 1) pure find <> "" and occurrence >= 1 >> result >= -1 native
+  -- Cerca una stringa in un'altra, dall'inizio.
+  --   find: la stringa da cercare, non vuota
+  --   source: la stringa in cui cercare
+  --   occurrence: quale occorrenza, da 1 in su; contano anche quelle sovrapposte
+  -- ritorna: la posizione, da 0; -1 se non c'e'
+  -- esempio: At("a", "casa") -> 1
+  -- esempio: At("a", "casa", 2) -> 3
+  -- errore: At("", "casa") -> At: find cannot be empty
+  -- errore: At("a", "casa", 0) -> At: occurrence must be >= 1
+
+func int RAt(str! find, str! source, int! occurrence := 1) pure find <> "" and occurrence >= 1 >> result >= -1 native
+  -- Cerca una stringa in un'altra, dalla fine.
+  --   find: la stringa da cercare, non vuota
+  --   source: la stringa in cui cercare
+  --   occurrence: quale occorrenza contando dalla fine, da 1 in su
+  -- ritorna: la posizione contata dall'inizio, da 0; -1 se non c'e'
+  -- esempio: RAt("a", "casa") -> 3
+  -- esempio: RAt("a", "casa", 2) -> 1
+  -- errore: RAt("", "casa") -> RAt: find cannot be empty
+  -- errore: RAt("a", "casa", 0) -> RAt: occurrence must be >= 1
+
+func int Asc(str! text) pure text <> "" >> 0 <= result <= 1114111 native
+  -- Il codice Unicode del primo carattere; per i caratteri ASCII e' il codice ASCII.
+  --   text: una stringa non vuota; i caratteri dopo il primo non contano
+  -- ritorna: il codice, da 0 a 1114111
+  -- esempio: Asc("A") -> 65
+  -- errore: Asc("") -> Asc: empty string
+
+func str Chr(int! code) pure 0 <= code <= 1114111 and not (55296 <= code <= 57343) >> native
+  -- Il carattere che ha un certo codice Unicode. Serve anche per i caratteri che una stringa scritta
+  -- nel sorgente non puo' contenere: Chr(10) e' l'a capo.
+  --   code: da 0 a 1114111, esclusi i valori riservati da 55296 a 57343
+  -- ritorna: una stringa di un carattere
+  -- esempio: Chr(65) -> A
+  -- errore: Chr(-1) -> Chr: invalid code: -1
+
+func date MakeDate(int! year, int! month, int! day) pure 0 <= year <= 9999 and 1 <= month <= 12 and 1 <= day <= 31 >> native
+  -- Costruisce una data.
+  --   year: l'anno, da 0 a 9999
+  --   month: il mese, da 1 a 12
+  --   day: il giorno, da 1 all'ultimo del mese
+  -- ritorna: la date
+  -- esempio: MakeDate(2026, 2, 28) -> 2026-02-28
+  -- errore: MakeDate(2026, 2, 30) -> MakeDate: invalid date: 2026-2-30
+
+func datetime MakeDateTime(int! year, int! month, int! day, int! hour := 0, int! minute := 0, int! second := 0, int! millisecond := 0) pure 0 <= year <= 9999 and 1 <= month <= 12 and 1 <= day <= 31 and 0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59 and 0 <= millisecond <= 999 >> native
+  -- Costruisce una data con l'ora; senza ora, la mezzanotte.
+  --   year: l'anno, da 0 a 9999
+  --   month: il mese, da 1 a 12
+  --   day: il giorno, da 1 all'ultimo del mese
+  --   hour: l'ora, da 0 a 23
+  --   minute: i minuti, da 0 a 59
+  --   second: i secondi, da 0 a 59
+  --   millisecond: i millisecondi, da 0 a 999
+  -- ritorna: il datetime
+  -- esempio: MakeDateTime(2026, 12, 23, 10, 30) -> 2026-12-23 10:30:00
+  -- errore: MakeDateTime(2026, 12, 23, 24) -> MakeDateTime: invalid date and time: 2026-12-23 24:0:0.0
+
+func clocktime MakeClockTime(int! hour, int! minute := 0, int! second := 0, int! millisecond := 0) pure 0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59 and 0 <= millisecond <= 999 >> native
+  -- Costruisce un'ora del giorno.
+  --   hour: l'ora, da 0 a 23
+  --   minute: i minuti, da 0 a 59
+  --   second: i secondi, da 0 a 59
+  --   millisecond: i millisecondi, da 0 a 999
+  -- ritorna: il clocktime
+  -- esempio: MakeClockTime(10, 30) -> 10:30:00
+  -- errore: MakeClockTime(24) -> MakeClockTime: invalid time: 24:0:0.0
+
+-- --- i metodi di str ---
+
+class str
+  -- Una stringa non cambia mai: ogni metodo ne restituisce una nuova.
+
+  func int get_Len() pure >> result >= 0 native
+    -- La lunghezza. Si scrive s.Len
+    -- ritorna: il numero di caratteri
+    -- esempio: "perché".Len -> 6
+
+  func str Left(int! count) pure count >= 0 >> native
+    -- I primi caratteri.
+    --   count: quanti, da 0 in su; se sono piu' della lunghezza si prende tutta la stringa
+    -- ritorna: la parte iniziale; "" se count e' 0
+    -- esempio: "pippo".Left(3) -> pip
+    -- errore: "pippo".Left(-1) -> Left: count is negative
+
+  func str Right(int! count) pure count >= 0 >> native
+    -- Gli ultimi caratteri.
+    --   count: quanti, da 0 in su; se sono piu' della lunghezza si prende tutta la stringa
+    -- ritorna: la parte finale; "" se count e' 0
+    -- esempio: "pippo".Right(3) -> ppo
+    -- errore: "pippo".Right(-1) -> Right: count is negative
+
+  func str Substr(int! start, int count) pure start >= 0 and (count = nil or count >= 0) >> native
+    -- Una parte della stringa.
+    --   start: la posizione del primo carattere, da 0; oltre la fine il risultato e' ""
+    --   count: quanti caratteri, da 0 in su; omesso o nil, fino alla fine
+    -- ritorna: la parte richiesta, piu' corta se la stringa finisce prima
+    -- esempio: "pippo".Substr(1, 3) -> ipp
+    -- esempio: "pippo".Substr(2) -> ppo
+    -- errore: "pippo".Substr(-1) -> Substr: start is negative
+    -- errore: "pippo".Substr(0, -1) -> Substr: count is negative
+
+  func str Upper() pure native
+    -- La stringa in maiuscolo: lettere ASCII e accentate dell'Europa occidentale; il resto non cambia.
+    -- ritorna: una stringa con lo stesso numero di caratteri
+    -- esempio: "perché".Upper() -> PERCHÉ
+
+  func str Lower() pure native
+    -- La stringa in minuscolo, con le stesse lettere di Upper.
+    -- ritorna: una stringa con lo stesso numero di caratteri
+    -- esempio: "PERCHÉ".Lower() -> perché
+
+  func str Trim() pure native
+    -- La stringa senza spazi, tabulazioni e a capo all'inizio e alla fine; quelli in mezzo restano.
+    -- ritorna: la stringa ripulita
+    -- esempio: "[" + "  a b ".Trim() + "]" -> [a b]
+
+  func int At(str! find, int! occurrence := 1) pure find <> "" and occurrence >= 1 >> result >= -1 native
+    -- Cerca una stringa in questa, dall'inizio.
+    --   find: la stringa da cercare, non vuota
+    --   occurrence: quale occorrenza, da 1 in su; contano anche quelle sovrapposte
+    -- ritorna: la posizione, da 0; -1 se non c'e'
+    -- esempio: "casa".At("a") -> 1
+    -- errore: "casa".At("") -> At: find cannot be empty
+    -- errore: "casa".At("a", 0) -> At: occurrence must be >= 1
+
+  func int RAt(str! find, int! occurrence := 1) pure find <> "" and occurrence >= 1 >> result >= -1 native
+    -- Cerca una stringa in questa, dalla fine.
+    --   find: la stringa da cercare, non vuota
+    --   occurrence: quale occorrenza contando dalla fine, da 1 in su
+    -- ritorna: la posizione contata dall'inizio, da 0; -1 se non c'e'
+    -- esempio: "casa".RAt("a") -> 3
+    -- errore: "casa".RAt("") -> RAt: find cannot be empty
+    -- errore: "casa".RAt("a", 0) -> RAt: occurrence must be >= 1
+end
+
+-- --- i metodi di array ---
+
+class array
+  -- Append, Insert e Remove cambiano l'array; su uno costante l'errore e'
+  -- <Nome>: the value is constant and cannot be modified. Sono pure perche' non toccano altro:
+  -- si possono chiamare in una funzione pura.
+
+  func int get_Len() pure >> result >= 0 native
+    -- Il numero di elementi. Si scrive a.Len
+    -- ritorna: un int >= 0
+    -- esempio: [1, 2, 3].Len -> 3
+
+  func any Clone() pure native
+    -- Una copia profonda: copia anche i contenitori e le istanze che contiene.
+    -- ritorna: un array nuovo dello stesso tipo, modificabile anche se l'originale e' costante
+    -- esempio: var any a := [[1]]; var any b := a.Clone(); b[0][0] := 9; ? a, b -> [[1]][[9]]
+
+  proc Append(any value) pure native
+    -- Aggiunge un elemento in fondo.
+    --   value: l'elemento, del tipo degli elementi dell'array; omesso, aggiunge nil
+    -- esempio: var array[int] a := [1]; a.Append(2); ? a -> [1,2]
+    -- errore: const array[int] a := [1]; a.Append(2) -> Append: the value is constant and cannot be modified
+
+  proc Insert(int! index, any value) pure 0 <= index <= this.Len >> native
+    -- Inserisce un elemento; quelli da index in poi si spostano avanti.
+    --   index: la posizione, da 0 a Len; Len aggiunge in fondo
+    --   value: l'elemento, del tipo degli elementi dell'array; omesso, inserisce nil
+    -- esempio: var array[int] a := [1, 3]; a.Insert(1, 2); ? a -> [1,2,3]
+    -- errore: [1].Insert(5, 2) -> Insert: index out of range
+
+  func any Remove(int! index) pure 0 <= index < this.Len >> native
+    -- Toglie un elemento; quelli dopo si spostano indietro.
+    --   index: la posizione, da 0 a Len - 1
+    -- ritorna: l'elemento tolto
+    -- esempio: var any a := [1, 2, 3]; ? a.Remove(0), a -> 1[2,3]
+    -- errore: [].Remove(0) -> Remove: index out of range
+end
+
+-- --- i metodi di dict ---
+
+class dict
+  -- Le chiavi sono stringhe: una chiave di un altro tipo vale come la sua stampa, quindi 1 e "1" sono la
+  -- stessa chiave. Remove e Clear cambiano il dict; su uno costante l'errore e'
+  -- <Nome>: the value is constant and cannot be modified
+
+  func int get_Len() pure >> result >= 0 native
+    -- Il numero di voci. Si scrive d.Len
+    -- ritorna: un int >= 0
+    -- esempio: {"a": 1, "b": 2}.Len -> 2
+
+  func any Clone() pure native
+    -- Una copia profonda: copia anche i contenitori e le istanze che contiene.
+    -- ritorna: un dict nuovo dello stesso tipo, modificabile anche se l'originale e' costante
+    -- esempio: {"a": 1}.Clone() -> {a:1}
+
+  func bool Has(any! key) pure native
+    -- Dice se una chiave c'e'.
+    --   key: la chiave da cercare, non nil
+    -- ritorna: true se il dict ha una voce con quella chiave, anche se il valore e' nil
+    -- esempio: {"a": 1}.Has("a") -> true
+
+  func any Get(any! key, any fallback) pure native
+    -- Il valore di una chiave, senza errore se manca.
+    --   key: la chiave da cercare, non nil
+    --   fallback: il valore da dare se la chiave manca; omesso, nil
+    -- ritorna: il valore della chiave, o fallback
+    -- esempio: {"a": 1}.Get("a") -> 1
+    -- esempio: {"a": 1}.Get("z", 0) -> 0
+
+  func any Remove(any! key) pure this.Has(key) >> native
+    -- Toglie una voce.
+    --   key: la chiave, che deve esserci
+    -- ritorna: il valore che aveva
+    -- esempio: var any d := {"a": 1}; ? d.Remove("a"), d.Len -> 10
+    -- errore: {"a": 1}.Remove("z") -> Remove: z: key not found in dict
+
+  func array[str] Keys() pure native
+    -- Tutte le chiavi, in ordine alfabetico (byte per byte: "10" viene prima di "9").
+    -- ritorna: un array nuovo
+    -- esempio: {"b": 1, "a": 2}.Keys() -> [a,b]
+
+  func array[any] Values() pure native
+    -- Tutti i valori, nell'ordine di Keys.
+    -- ritorna: un array nuovo
+    -- esempio: {"b": 1, "a": 2}.Values() -> [2,1]
+
+  proc Clear() pure native
+    -- Toglie tutte le voci.
+    -- esempio: var any d := {"a": 1}; d.Clear(); ? d.Len -> 0
+end
+
+-- --- i metodi di tuple ---
+
+class tuple
+  -- Il numero di elementi di una tupla non cambia mai.
+
+  func int get_Len() pure >> result >= 0 native
+    -- Il numero di elementi. Si scrive t.Len
+    -- ritorna: un int >= 0
+    -- esempio: |1, 2|.Len -> 2
+
+  func array[any] ToArray() pure native
+    -- Gli elementi in un array.
+    -- ritorna: un array nuovo; gli elementi sono gli stessi, non copie
+    -- esempio: |1, "a"|.ToArray() -> [1,a]
+
+  func any Clone() pure native
+    -- Una copia profonda: copia anche i contenitori e le istanze che contiene.
+    -- ritorna: una tupla nuova
+    -- esempio: (|1, 2|).Clone().Len -> 2
+end
+
+-- --- i metodi di date ---
+
+class date
+  -- Una data dall'anno 0 al 9999. Non cambia mai: i calcoli ne restituiscono una nuova. Un calcolo che
+  -- esce da quegli anni da' l'errore <Nome>: date out of range 0000-9999
+
+  func int Year() pure >> 0 <= result <= 9999 native
+    -- L'anno.
+    -- ritorna: da 0 a 9999
+    -- esempio: #2026-12-23#.Year() -> 2026
+
+  func int Month() pure >> 1 <= result <= 12 native
+    -- Il mese.
+    -- ritorna: da 1 a 12
+    -- esempio: #2026-12-23#.Month() -> 12
+
+  func int Day() pure >> 1 <= result <= 31 native
+    -- Il giorno del mese.
+    -- ritorna: da 1 a 31
+    -- esempio: #2026-12-23#.Day() -> 23
+
+  func int DayOfWeek() pure >> 1 <= result <= 7 native
+    -- Il giorno della settimana, con la numerazione ISO.
+    -- ritorna: da 1, lunedi', a 7, domenica
+    -- esempio: #2026-12-23#.DayOfWeek() -> 3
+
+  func int DayOfYear() pure >> 1 <= result <= 366 native
+    -- Il giorno dell'anno.
+    -- ritorna: da 1, il primo gennaio, a 365 o 366
+    -- esempio: #2026-02-01#.DayOfYear() -> 32
+
+  func bool IsLeapYear() pure native
+    -- Dice se l'anno e' bisestile.
+    -- ritorna: true se l'anno ha 366 giorni
+    -- esempio: #2024-01-01#.IsLeapYear() -> true
+
+  func int DaysInMonth() pure >> 28 <= result <= 31 native
+    -- Quanti giorni ha il mese di questa data.
+    -- ritorna: da 28 a 31
+    -- esempio: #2026-02-10#.DaysInMonth() -> 28
+
+  func date AddDays(int! days) pure native
+    -- La data spostata di alcuni giorni.
+    --   days: quanti giorni; negativo per tornare indietro
+    -- ritorna: una data nuova
+    -- esempio: #2026-12-23#.AddDays(10) -> 2027-01-02
+    -- errore: #9999-12-31#.AddDays(1) -> AddDays: date out of range 0000-9999
+
+  func date AddMonths(int! months) pure native
+    -- La data spostata di alcuni mesi.
+    --   months: quanti mesi; negativo per tornare indietro
+    -- ritorna: una data nuova; un giorno che non esiste nel mese di arrivo diventa l'ultimo del mese
+    -- esempio: #2026-01-31#.AddMonths(1) -> 2026-02-28
+    -- errore: #9999-12-31#.AddMonths(1) -> AddMonths: date out of range 0000-9999
+
+  func date AddYears(int! years) pure native
+    -- La data spostata di alcuni anni.
+    --   years: quanti anni; negativo per tornare indietro
+    -- ritorna: una data nuova; il 29 febbraio diventa il 28 in un anno non bisestile
+    -- esempio: #2024-02-29#.AddYears(1) -> 2025-02-28
+    -- errore: #9999-12-31#.AddYears(1) -> AddYears: date out of range 0000-9999
+
+  func int DaysTo(date! other) pure native
+    -- I giorni da questa data a un'altra.
+    --   other: la data di arrivo
+    -- ritorna: quanti giorni; negativo se other viene prima
+    -- esempio: #2026-12-23#.DaysTo(#2026-12-25#) -> 2
+
+  func date StartOfMonth() pure native
+    -- Il primo giorno del mese.
+    -- ritorna: una data nuova
+    -- esempio: #2026-12-23#.StartOfMonth() -> 2026-12-01
+
+  func date EndOfMonth() pure native
+    -- L'ultimo giorno del mese.
+    -- ritorna: una data nuova
+    -- esempio: #2026-02-10#.EndOfMonth() -> 2026-02-28
+
+  func str Format(str pattern := "YYYY-MM-DD") pure native
+    -- La data scritta secondo un modello.
+    --   pattern: il modello; nil vale come omesso. Si sostituiscono:
+    --     YYYY YY     anno con quattro o due cifre
+    --     MMMM MMM    nome del mese, intero o di tre lettere (in italiano, minuscolo)
+    --     MM M        mese con due cifre o senza zero iniziale
+    --     DD D        giorno con due cifre o senza zero iniziale
+    --     dddd ddd    nome del giorno della settimana, intero o di tre lettere
+    --     [testo]     il testo cosi' com'e', senza parentesi
+    --     il resto si copia; HH, mm e ss in una date restano testo
+    -- ritorna: la stringa
+    -- esempio: #2026-12-23#.Format("dddd D MMMM YYYY") -> mercoledì 23 dicembre 2026
+    -- esempio: #2026-12-23#.Format("[Data:] DD/MM/YY") -> Data: 23/12/26
+    -- errore: #2026-12-23#.Format("[x") -> Format: unclosed [ in pattern
+
+  func datetime WithTime(clocktime t) pure native
+    -- Questa data con un'ora.
+    --   t: l'ora; omessa o nil, la mezzanotte
+    -- ritorna: un datetime
+    -- esempio: #2026-12-23#.WithTime(#10:30#) -> 2026-12-23 10:30:00
+end
+
+-- --- i metodi di datetime ---
+
+class datetime
+  -- Una data con l'ora, precisa al millisecondo e senza fuso orario, dall'anno 0 al 9999. Non cambia
+  -- mai: i calcoli ne restituiscono una nuova. Un calcolo che esce da quegli anni da' l'errore
+  -- <Nome>: date out of range 0000-9999
+
+  func int Year() pure >> 0 <= result <= 9999 native
+    -- L'anno.
+    -- ritorna: da 0 a 9999
+    -- esempio: #2026-12-23 10:30#.Year() -> 2026
+
+  func int Month() pure >> 1 <= result <= 12 native
+    -- Il mese.
+    -- ritorna: da 1 a 12
+    -- esempio: #2026-12-23 10:30#.Month() -> 12
+
+  func int Day() pure >> 1 <= result <= 31 native
+    -- Il giorno del mese.
+    -- ritorna: da 1 a 31
+    -- esempio: #2026-12-23 10:30#.Day() -> 23
+
+  func int Hour() pure >> 0 <= result <= 23 native
+    -- L'ora.
+    -- ritorna: da 0 a 23
+    -- esempio: #2026-12-23 10:30#.Hour() -> 10
+
+  func int Minute() pure >> 0 <= result <= 59 native
+    -- I minuti.
+    -- ritorna: da 0 a 59
+    -- esempio: #2026-12-23 10:30#.Minute() -> 30
+
+  func int Second() pure >> 0 <= result <= 59 native
+    -- I secondi.
+    -- ritorna: da 0 a 59
+    -- esempio: #2026-12-23 10:30:15#.Second() -> 15
+
+  func int Millisecond() pure >> 0 <= result <= 999 native
+    -- I millisecondi.
+    -- ritorna: da 0 a 999
+    -- esempio: #2026-12-23 10:30:15.250#.Millisecond() -> 250
+
+  func int DayOfWeek() pure >> 1 <= result <= 7 native
+    -- Il giorno della settimana, con la numerazione ISO.
+    -- ritorna: da 1, lunedi', a 7, domenica
+    -- esempio: #2026-12-23 10:30#.DayOfWeek() -> 3
+
+  func int DayOfYear() pure >> 1 <= result <= 366 native
+    -- Il giorno dell'anno.
+    -- ritorna: da 1, il primo gennaio, a 365 o 366
+    -- esempio: #2026-02-01 10:30#.DayOfYear() -> 32
+
+  func bool IsLeapYear() pure native
+    -- Dice se l'anno e' bisestile.
+    -- ritorna: true se l'anno ha 366 giorni
+    -- esempio: #2024-01-01 10:30#.IsLeapYear() -> true
+
+  func int DaysInMonth() pure >> 28 <= result <= 31 native
+    -- Quanti giorni ha il mese.
+    -- ritorna: da 28 a 31
+    -- esempio: #2026-02-10 10:30#.DaysInMonth() -> 28
+
+  func date Date() pure native
+    -- Solo la data, senza l'ora.
+    -- ritorna: una date
+    -- esempio: #2026-12-23 10:30#.Date() -> 2026-12-23
+
+  func clocktime Time() pure native
+    -- Solo l'ora, senza la data.
+    -- ritorna: un clocktime
+    -- esempio: #2026-12-23 10:30#.Time() -> 10:30:00
+
+  func datetime AddDays(int! days) pure native
+    -- L'istante spostato di alcuni giorni; l'ora resta.
+    --   days: quanti giorni; negativo per tornare indietro
+    -- ritorna: un datetime nuovo
+    -- esempio: #2026-12-31 10:30#.AddDays(1) -> 2027-01-01 10:30:00
+    -- errore: #9999-12-31 10:30#.AddDays(1) -> AddDays: date out of range 0000-9999
+
+  func datetime AddMonths(int! months) pure native
+    -- L'istante spostato di alcuni mesi; l'ora resta.
+    --   months: quanti mesi; negativo per tornare indietro
+    -- ritorna: un datetime nuovo; un giorno che non esiste nel mese di arrivo diventa l'ultimo del mese
+    -- esempio: #2026-01-31 10:30#.AddMonths(1) -> 2026-02-28 10:30:00
+    -- errore: #9999-12-31 10:30#.AddMonths(1) -> AddMonths: date out of range 0000-9999
+
+  func datetime AddYears(int! years) pure native
+    -- L'istante spostato di alcuni anni; l'ora resta.
+    --   years: quanti anni; negativo per tornare indietro
+    -- ritorna: un datetime nuovo; il 29 febbraio diventa il 28 in un anno non bisestile
+    -- esempio: #2024-02-29 10:30#.AddYears(1) -> 2025-02-28 10:30:00
+    -- errore: #9999-12-31 10:30#.AddYears(1) -> AddYears: date out of range 0000-9999
+
+  func datetime AddHours(int! hours) pure native
+    -- L'istante spostato di alcune ore; se serve cambia anche la data.
+    --   hours: quante ore; negativo per tornare indietro
+    -- ritorna: un datetime nuovo
+    -- esempio: #2026-12-31 23:00#.AddHours(2) -> 2027-01-01 01:00:00
+    -- errore: #9999-12-31 23:00#.AddHours(1) -> AddHours: date out of range 0000-9999
+
+  func datetime AddMinutes(int! minutes) pure native
+    -- L'istante spostato di alcuni minuti; se serve cambia anche la data.
+    --   minutes: quanti minuti; negativo per tornare indietro
+    -- ritorna: un datetime nuovo
+    -- esempio: #2026-12-23 10:30#.AddMinutes(-45) -> 2026-12-23 09:45:00
+    -- errore: #9999-12-31 23:59#.AddMinutes(1) -> AddMinutes: date out of range 0000-9999
+
+  func datetime AddSeconds(int! seconds) pure native
+    -- L'istante spostato di alcuni secondi; se serve cambia anche la data.
+    --   seconds: quanti secondi; negativo per tornare indietro
+    -- ritorna: un datetime nuovo
+    -- esempio: #2026-12-23 10:30#.AddSeconds(90) -> 2026-12-23 10:31:30
+    -- errore: #9999-12-31 23:59:59#.AddSeconds(1) -> AddSeconds: date out of range 0000-9999
+
+  func datetime AddMilliseconds(int! milliseconds) pure native
+    -- L'istante spostato di alcuni millisecondi; se serve cambia anche la data.
+    --   milliseconds: quanti millisecondi; negativo per tornare indietro
+    -- ritorna: un datetime nuovo
+    -- esempio: #2026-12-23 10:30#.AddMilliseconds(250) -> 2026-12-23 10:30:00.250
+    -- errore: #9999-12-31 23:59:59.999#.AddMilliseconds(1) -> AddMilliseconds: date out of range 0000-9999
+
+  func int DaysTo(datetime! other) pure native
+    -- I giorni interi, di 24 ore, da questo istante a un altro. Non conta i cambi di data: per quelli si
+    -- confrontano le date, a.Date().DaysTo(b.Date())
+    --   other: l'istante di arrivo
+    -- ritorna: quanti giorni, senza la parte incompleta; negativo se other viene prima
+    -- esempio: #2026-12-23 23:00#.DaysTo(#2026-12-24 01:00#) -> 0
+
+  func int SecondsTo(datetime! other) pure native
+    -- I secondi interi da questo istante a un altro.
+    --   other: l'istante di arrivo
+    -- ritorna: quanti secondi, senza la parte incompleta; negativo se other viene prima
+    -- esempio: #2026-12-23 10:30#.SecondsTo(#2026-12-23 10:31#) -> 60
+
+  func int MillisecondsTo(datetime! other) pure native
+    -- I millisecondi da questo istante a un altro.
+    --   other: l'istante di arrivo
+    -- ritorna: quanti millisecondi; negativo se other viene prima
+    -- esempio: #2026-12-23 10:30#.MillisecondsTo(#2026-12-23 10:31#) -> 60000
+
+  func str Format(str pattern := "YYYY-MM-DD HH:mm:ss") pure native
+    -- L'istante scritto secondo un modello.
+    --   pattern: il modello; nil vale come omesso. Oltre a quelli di date.Format si sostituiscono:
+    --     HH H        ora, da 0 a 23, con due cifre o senza zero iniziale
+    --     mm m        minuti
+    --     ss s        secondi
+    --     SSS         millisecondi, sempre tre cifre
+    -- ritorna: la stringa
+    -- esempio: #2026-12-23 10:05#.Format("DD/MM/YYYY [ore] H:mm") -> 23/12/2026 ore 10:05
+    -- errore: #2026-12-23 10:05#.Format("[x") -> Format: unclosed [ in pattern
+end
+
+-- --- i metodi di clocktime ---
+
+class clocktime
+  -- Un'ora del giorno, precisa al millisecondo. Non cambia mai: i calcoli ne restituiscono una nuova, e
+  -- girano attorno alla mezzanotte in tutte e due le direzioni.
+
+  func int Hour() pure >> 0 <= result <= 23 native
+    -- L'ora.
+    -- ritorna: da 0 a 23
+    -- esempio: #10:30#.Hour() -> 10
+
+  func int Minute() pure >> 0 <= result <= 59 native
+    -- I minuti.
+    -- ritorna: da 0 a 59
+    -- esempio: #10:30#.Minute() -> 30
+
+  func int Second() pure >> 0 <= result <= 59 native
+    -- I secondi.
+    -- ritorna: da 0 a 59
+    -- esempio: #10:30:15#.Second() -> 15
+
+  func int Millisecond() pure >> 0 <= result <= 999 native
+    -- I millisecondi.
+    -- ritorna: da 0 a 999
+    -- esempio: #10:30:15.250#.Millisecond() -> 250
+
+  func clocktime AddHours(int! hours) pure native
+    -- L'ora spostata di alcune ore.
+    --   hours: quante ore; negativo per tornare indietro
+    -- ritorna: un clocktime nuovo
+    -- esempio: #23:00#.AddHours(2) -> 01:00:00
+
+  func clocktime AddMinutes(int! minutes) pure native
+    -- L'ora spostata di alcuni minuti.
+    --   minutes: quanti minuti; negativo per tornare indietro
+    -- ritorna: un clocktime nuovo
+    -- esempio: #00:15#.AddMinutes(-30) -> 23:45:00
+
+  func clocktime AddSeconds(int! seconds) pure native
+    -- L'ora spostata di alcuni secondi.
+    --   seconds: quanti secondi; negativo per tornare indietro
+    -- ritorna: un clocktime nuovo
+    -- esempio: #10:30#.AddSeconds(90) -> 10:31:30
+
+  func clocktime AddMilliseconds(int! milliseconds) pure native
+    -- L'ora spostata di alcuni millisecondi.
+    --   milliseconds: quanti millisecondi; negativo per tornare indietro
+    -- ritorna: un clocktime nuovo
+    -- esempio: #10:30#.AddMilliseconds(250) -> 10:30:00.250
+
+  func int SecondsTo(clocktime! other) pure native
+    -- I secondi interi da quest'ora a un'altra dello stesso giorno.
+    --   other: l'ora di arrivo
+    -- ritorna: quanti secondi, senza la parte incompleta; negativo se other viene prima
+    -- esempio: #10:30#.SecondsTo(#10:31#) -> 60
+
+  func int MillisecondsTo(clocktime! other) pure native
+    -- I millisecondi da quest'ora a un'altra dello stesso giorno.
+    --   other: l'ora di arrivo
+    -- ritorna: quanti millisecondi; negativo se other viene prima
+    -- esempio: #10:30#.MillisecondsTo(#10:29#) -> -60000
+
+  func str Format(str pattern := "HH:mm:ss") pure native
+    -- L'ora scritta secondo un modello.
+    --   pattern: il modello; nil vale come omesso. Si sostituiscono HH H, mm m, ss s e SSS, come in
+    --            datetime.Format; [testo] si copia; i simboli delle date restano testo
+    -- ritorna: la stringa
+    -- esempio: #09:05#.Format("H.mm") -> 9.05
+    -- errore: #09:05#.Format("[x") -> Format: unclosed [ in pattern
+end
+
+-- --- i metodi di error ---
+
+class error
+  -- L'errore preso da un catch. Stamparlo da' il messaggio.
+
+  func any Value() pure native
+    -- Il valore lanciato con raise.
+    -- ritorna: il valore; nil se e' un errore dell'interprete, come una divisione per zero
+    -- esempio: try; raise(7); catch (error e); ? e.Value(); end -> 7
+
+  func str Message() pure native
+    -- Il messaggio dell'errore.
+    -- ritorna: il messaggio; per raise(v) senza messaggio, la stampa di v
+    -- esempio: try; ? 1 div 0; catch (error e); ? e.Message(); end -> integer division by zero
+
+  func str Module() pure native
+    -- Il modulo in cui e' avvenuto l'errore.
+    -- ritorna: il nome del modulo
+    -- esempio: try; raise(7); catch (error e); ? e.Module().Len > 0; end -> true
+
+  func int Line() pure native
+    -- La riga in cui e' avvenuto l'errore.
+    -- ritorna: il numero di riga nel sorgente del modulo
+    -- esempio: try; raise(7); catch (error e); ? e.Line() > 0; end -> true
+end
+
+-- --- il metodo di ogni istanza ---
+
+class instance
+  -- "instance" non e' un tipo del linguaggio: indica le istanze di qualunque classe del programma.
+
+  func any Clone() pure native
+    -- Una copia profonda, se la classe non dichiara un suo Clone. Init non si chiama.
+    -- ritorna: un'istanza nuova della stessa classe, modificabile anche se l'originale e' costante
+    -- esempio: var Prova p := Prova(); p.x := 5; var any q := p.Clone(); p.x := 6; ? q.x -> 5
+end

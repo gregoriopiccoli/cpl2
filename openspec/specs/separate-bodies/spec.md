@@ -1,7 +1,9 @@
 # separate-bodies Specification
 
 ## Purpose
-TBD - created by archiving change corpi-separati. Update Purpose after archive.
+Il corpo di una func, di una proc o di un metodo scritto lontano dalla firma: la dichiarazione finisce con
+`...` e più avanti nello stesso sorgente `... func f` o `... proc C.m` dà il corpo. Così una classe o un
+modulo si leggono come un elenco di firme, senza cambiare il comportamento del programma.
 
 ## Requirements
 
