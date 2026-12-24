@@ -321,11 +321,14 @@ static string classeBase(const string& c){
 // con il modulo corrente: come si chiama, dove sta, se si e' letto, gli import e i nomi del modulo
 struct Tabelle;
 struct Modulo {
-  string nomeQ;                 // il nome con cui lo si qualifica (pre of q.f, q.C): quello dell'import
+  string nomeQ;                 // il nome completo (change identita-moduli), come nell'interprete: il percorso dalla
+                                // cartella del programma, con i punti; lo qualifica (pre of q.f, q.C)
+  string prefisso;              // quello dei moduli che importa: "geo." per geo.base, vuoto per il programma
   string percorso;              // il .pcd
   // esito della lettura: 0 letto; 1 manca il .pcd ma c'e' il .cpl; 2 non c'e' nessuno dei due;
   // 3 con errori o non leggibile (un'altra versione, non p-code)
   int esito=0;
+  bool interno=false;                   // module local (change moduli-locali)
   Tabelle* tab=nullptr;
   // gli import: indice di IMPORT -> i moduli (nomi puntati); indice di FROM -> il modulo e i nomi
   map<int,vector<string>> importi;
@@ -878,6 +881,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
     case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
+    case P_MODULE_LOCAL: return true;            // moduli-locali: lo legge leggiImportENomi
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -2965,6 +2969,16 @@ struct Esec {
     auto it=M->perNome.find(nome);
     if (it==M->perNome.end()) return;
     int e=it->second->esito;
+    // change moduli-locali: come controllaModuloLocale dell'interprete
+    if (e==0 && it->second->interno) {
+      string completo=M->prefisso+nome;
+      size_t d=completo.find_last_of('.');
+      string pre=d==string::npos?"":completo.substr(0,d+1);
+      if (pre!=M->prefisso && M->nomeQ+"."!=pre) {
+        obbligoFisso("import "+nome,0,"module "+completo+" is local to "+pre.substr(0,pre.size()-1));
+        return;
+      }
+    }
     if (e==0) obbligo("import "+nome,"true","false",true,false);
     else if (e==1) obbligo("import "+nome,C().nuovo("Bool","b"),"false",false,true);
     else obbligo("import "+nome,"false","true",true,false);
@@ -5397,6 +5411,7 @@ struct Esec {
         r->second.v.approx=true;
         return;
       }
+      case P_MODULE_LOCAL: return;
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -7033,6 +7048,7 @@ static void leggiImportENomi(Modulo* m){
       case P_VAR: case P_VAR_STORE: if (n.find('.')==string::npos) m->variabili.insert(n); break;
       case P_CONST: m->costanti.insert(n); break;
       case P_LOCAL: { istringstream is(x.op); string w; while (is >> w) m->locali.insert(w); break; }
+      case P_MODULE_LOCAL: m->interno=true; break;
       case P_TYPEDECL: case P_ENUM: m->dichiarati.insert(n); break;
       case P_IMPORT: {
         auto it=m->importi.find(k);
@@ -7069,6 +7085,8 @@ static void collegaImport(Modulo* n){
       for (const string& q2:nomi) if (n->perNome.count(q2)) {
         size_t d=q2.find_last_of('.');
         n->simboli[d==string::npos?q2:q2.substr(d+1)]=n->perNome[q2];
+        // il simbolo di un modulo interno e' un nome local di chi lo importa (change moduli-locali)
+        if (n->perNome[q2]->interno) n->locali.insert(d==string::npos?q2:q2.substr(d+1));
       }
     } else if (n->perNome.count(nomi[0]))
       for (size_t i=1;i<nomi.size();i++) n->presi[nomi[i]]={n->perNome[nomi[0]],nomi[i]};
@@ -7076,6 +7094,8 @@ static void collegaImport(Modulo* n){
 }
 // il modulo importato da m con il nome puntato q: letto una volta per percorso, con i suoi import
 static Modulo* caricaModulo(Modulo* m,const string& q){
+  string completo=m->prefisso+q;
+  if (completo==principale.nomeQ) return &principale;      // un import incrociato: in cache c'e' gia' il programma
   string rel=q;
   for (char& c:rel) if (c=='.') c='/';
   string base=dirDi(m->percorso)+"/"+rel;
@@ -7084,8 +7104,9 @@ static Modulo* caricaModulo(Modulo* m,const string& q){
   if (it!=moduliLetti.end()) return it->second.get();
   Modulo* n=new Modulo;
   moduliLetti[pcd].reset(n);
-  n->nomeQ=q;
-  if (moduliPerNome.count(q)) n->nomeQ=q+"#"+to_string(moduliLetti.size());   // un altro q, altrove
+  n->nomeQ=completo;
+  size_t punto=completo.find_last_of('.');
+  if (punto!=string::npos) n->prefisso=completo.substr(0,punto+1);
   moduliPerNome[n->nomeQ]=n;
   n->percorso=pcd;
   n->tab=new Tabelle;

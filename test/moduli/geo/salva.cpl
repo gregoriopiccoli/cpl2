@@ -1,0 +1,8 @@
+import file
+import base
+proc scrivi(str n)
+  var file.File f := file.File()
+  f.Open(n, "w")
+  f.Save([base.punto(), base.colore.verde])
+  f.Close()
+end

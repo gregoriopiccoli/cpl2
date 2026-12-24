@@ -1,0 +1,3 @@
+func int! doppio(int! n) native auto
+  result := n * 2
+end

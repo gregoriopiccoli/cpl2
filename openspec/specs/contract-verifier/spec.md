@@ -1898,3 +1898,30 @@ non esegue codice opaco.
 #### Scenario: is con un tipo with
 - **WHEN** una proc con parametro `int! n` ha `pre n > 3` ed esegue `assert (n is pos)`
 - **THEN** l'`assert` è `proved`
+
+### Requirement: Nomi completi dei moduli letti
+
+`verify` SHALL identificare i moduli importati per nome completo, calcolato come nell'interprete dalla cartella del programma
+verificato, e SHALL usarlo negli obblighi (`pre of geo.base.f`) e nei messaggi delle classi.
+
+#### Scenario: lo stesso file con due nomi
+- **WHEN** il programma importa `geo.base` e `geo.api`, e `geo/api` importa `base`
+- **THEN** il modulo e' letto una volta, e `api.leggiPunto(base.punto())`, con il parametro dichiarato `base.punto!` in `geo/api`, non e' ne' `refuted` ne' `not proved`
+
+#### Scenario: due moduli con lo stesso nome scritto
+- **WHEN** `a/uno` e `b/due` importano ognuno il proprio `util`, e le due func `f` hanno `pre` diverse
+- **THEN** ogni chiamata e' verificata con la `pre` del suo modulo
+
+### Requirement: Import di un modulo interno
+
+L'obbligo `import q` del modulo verificato SHALL essere `refuted`, con il messaggio dell'interprete, quando `q` e' un modulo interno
+(`module local`) che quel modulo non puo' importare. Il simbolo di un modulo interno SHALL essere trattato come un nome `local` di chi lo
+importa.
+
+#### Scenario: import vietato
+- **WHEN** `geo/base` e' interno e si verifica `main`, che contiene alla riga 1 `import geo.base`
+- **THEN** `verify` riporta `main:1: import geo.base refuted` seguito da `  error: module geo.base is local to geo`
+
+#### Scenario: simbolo della facciata
+- **WHEN** `geo` importa `geo.base`, interno, e si verifica `main` che contiene `? geo.base`
+- **THEN** `verify` riporta `name base of geo refuted`

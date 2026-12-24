@@ -1,0 +1,2 @@
+import geo.veloce
+? veloce.doppio(4)

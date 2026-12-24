@@ -584,7 +584,10 @@ pre: 0 <= n <= 20
 ## 12. Moduli, file, matematica, date
 
 `import geo` carica `geo.cpl` dalla stessa cartella; i suoi nomi si usano con il prefisso. `from geo import area` li copia
-senza prefisso. Un `import` si scrive su una riga propria, di solito in cima.
+senza prefisso. Un `import` si scrive su una riga propria, di solito in cima. `import geo.base` carica `geo/base.cpl` (il
+simbolo è `base`); dentro `geo/` si scrive `import base`, ed è lo stesso modulo. Errori e stampe usano il nome completo,
+`geo.base`. `module local`, prima istruzione di `geo/base.cpl`, lo rende interno: lo importano solo i moduli di `geo/` e
+`geo.cpl`; per gli altri l'errore è `module geo.base is local to geo`.
 
 ```cpl2 file=geo.cpl
 const float! PI2 := 6.28

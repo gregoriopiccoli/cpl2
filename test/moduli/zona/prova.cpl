@@ -1,0 +1,3 @@
+-- una prova del gruppo: lanciata da dentro la cartella
+import base
+? base.calcola(5), " ", base

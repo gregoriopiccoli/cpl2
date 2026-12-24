@@ -1,0 +1,16 @@
+import base
+import sub.fondo
+import math
+var int radice := math.Abs(-4)
+func int leggi()
+  result := base.x
+end
+func base.punto nuovo()
+  result := base.punto()
+end
+func int rompi()
+  result := base.dividi(1, 0)
+end
+func int leggiPunto(base.punto! p)
+  result := p.x
+end

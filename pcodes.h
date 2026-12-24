@@ -187,7 +187,8 @@
 #define P_MULTISTORESLICE 161 // r[i1, ..., in] := v: la catena, o Multistoreslice di un'istanza
 #define P_NATIVE_ARGS 162 // corpo in C++ (change librerie-native; operando: n parametri): ne controlla sempre i tipi
 #define P_NATIVE     163 // "<L|-> f <firma>": chiama f nella libreria e salta a L; "-" = senza corpo cpl2 di riserva
-#define MAX_PCODE    163  // ultimo codice usato da un pcode
+#define P_MODULE_LOCAL 164 // module local (change moduli-locali): il modulo e' interno alla sua cartella; lo legge loadPcd
+#define MAX_PCODE    164  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

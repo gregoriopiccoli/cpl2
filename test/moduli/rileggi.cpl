@@ -1,0 +1,4 @@
+import file
+var file.File f := file.File()
+f.Open("dati.txt")
+? f.Retrieve()

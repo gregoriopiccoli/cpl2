@@ -1,0 +1,4 @@
+-- import incrociato e di se stesso, in una sottocartella
+import fondo
+import giro
+? "eseguo ", thismodule, " che vede ", fondo

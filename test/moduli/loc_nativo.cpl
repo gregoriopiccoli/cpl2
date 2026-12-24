@@ -1,0 +1,3 @@
+import nat
+? nat.quadrato(7)
+import nat.motore

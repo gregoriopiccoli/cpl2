@@ -1,0 +1,12 @@
+-- due moduli che si importano a vicenda, uno e' il programma
+import ciclo2
+func int g(int n)
+  pre n > 0
+  result := n
+end
+class c
+  var int x := 1
+end
+? ciclo2.h()
+var c z := ciclo2.nuovo()
+? z

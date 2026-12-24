@@ -572,6 +572,13 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// module local (change moduli-locali): solo un segno, lo legge loadPcd
+class pcodeModuleLocal: public pcode {
+public:
+  pcodeModuleLocal(){code=P_MODULE_LOCAL;}
+  virtual void exec(interp&) const override {}
+};
+
 // NATIVE_ARGS n (change librerie-native): in testa al corpo di una func/proc native, controlla sempre i
 // tipi dei suoi n parametri, come fa un built-in: il C++ si fida
 class pcodeNativeArgs: public ipcode {
@@ -1208,6 +1215,7 @@ public:
   // resta bloccato per tutta la vita del processo. Lo impostano sys::loadModule e runPCode;
   // ogni altro punto che esegue un programma come modulo deve impostarlo.
   contextObj* modulo=nullptr;
+  bool locale=false;     // module local: lo importano solo i moduli della sua cartella e la facciata
   virtual ~pcodeProgram(){release();}
   void add(pcode* p){
 	prg.push_back(p);

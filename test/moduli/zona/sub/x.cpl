@@ -1,0 +1,2 @@
+module local
+var int v := 11

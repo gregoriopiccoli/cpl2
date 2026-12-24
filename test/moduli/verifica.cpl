@@ -1,0 +1,16 @@
+import a.uno
+import b.due
+import geo.base
+import geo.api
+? uno.prova(1), " ", due.prova(-1)
+var base.punto p := base.punto()
+? api.leggiPunto(base.punto())
+proc sbaglia1()
+  ? due.prova(1)
+end
+proc sbaglia2()
+  ? uno.prova(-1)
+end
+proc sbaglia3()
+  ? base.nonce
+end

@@ -1,0 +1,6 @@
+-- Retrieve mentre si carica un modulo di una sottocartella: si cerca dalla cartella del programma
+import file
+var file.File f := file.File()
+f.Open("dati.txt")
+? f.Retrieve()
+f.Close()

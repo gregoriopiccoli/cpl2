@@ -1,0 +1,4 @@
+import nat.motore
+func int! quadrato(int! n)
+  result := motore.quadrato(n)
+end

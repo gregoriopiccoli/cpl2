@@ -227,6 +227,7 @@ int initpcodetxt(){
     pcodetxt[P_MULTISTORESLICE]=(char*)"MULTISTORESLICE"; //161
     pcodetxt[P_NATIVE_ARGS]=(char*)"NATIVE_ARGS"; //162
     pcodetxt[P_NATIVE]=(char*)"NATIVE"; //163
+    pcodetxt[P_MODULE_LOCAL]=(char*)"MODULE_LOCAL"; //164
     
     return 1;
 }

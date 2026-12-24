@@ -1,0 +1,6 @@
+import a.uno
+import b.due
+import file
+var file.File f := file.File()
+f.Open("ambiguo.txt")
+? f.Retrieve()

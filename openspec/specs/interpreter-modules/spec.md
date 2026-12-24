@@ -111,8 +111,8 @@ restare vivo finché il processo esegue.
 
 ### Requirement: Cache dei moduli e import ciclici
 
-L'interprete SHALL memorizzare in una cache, per nome, il programma e il contesto di ogni
-modulo caricato. Un successivo `import` dello stesso nome SHALL NOT rieseguire il modulo.
+L'interprete SHALL memorizzare in una cache, per nome completo, il programma e il contesto di ogni
+modulo caricato. Un successivo `import` dello stesso file, con qualunque nome scritto, SHALL NOT rieseguire il modulo.
 L'iscrizione in cache SHALL avvenire prima dell'esecuzione, così un import diretto o indiretto
 dello stesso modulo non causa esecuzione ricorsiva.
 
@@ -131,6 +131,12 @@ dello stesso modulo non causa esecuzione ricorsiva.
 
 - **WHEN** il modulo `a` importa `b` e il modulo `b` importa `a`, e un programma importa `a`
 - **THEN** entrambi i moduli si eseguono una sola volta e il programma termina
+
+#### Scenario: Lo stesso file con due nomi
+
+- **WHEN** il programma esegue `import geo.base` e `import geo.api`, `geo/api` contiene `import base`, e il programma assegna
+  `base.x := 5`
+- **THEN** `geo/base` si esegue una sola volta e una func di `geo/api` che legge `base.x` trova `5`
 
 ### Requirement: Creazione del simbolo del modulo nel contesto che importa
 
@@ -179,10 +185,10 @@ raggiungibili solo attraverso il simbolo del modulo.
 
 ### Requirement: Un modulo gia' in cache non si ricarica
 
-Quando si chiede di caricare un modulo il cui nome e' gia' nella cache, anche per il programma
+Quando si chiede di caricare un modulo il cui nome completo e' gia' nella cache, anche per il programma
 principale, l'interprete SHALL restituire il modulo esistente senza leggere il file, senza
 ricompilarlo con `--jit` e senza eseguirlo di nuovo. Un modulo in cache SHALL NOT essere
-sostituito da un altro con lo stesso nome finche' la cache non viene svuotata.
+sostituito da un altro con lo stesso nome completo finche' la cache non viene svuotata.
 
 #### Scenario: il programma principale importa se stesso
 - **WHEN** il programma `p.pcd` stampa `1` e contiene `import p`
@@ -277,3 +283,39 @@ errori di `from`.
 #### Scenario: nome pubblico accanto
 - **WHEN** il modulo `q1` dichiara `var int x := 5 local` e `var int y := 6`, e si esegue `from q1 import y`, `? y`
 - **THEN** stampa `6`
+
+### Requirement: Nome completo di un modulo
+
+Ogni modulo caricato da un file SHALL avere un nome completo: il percorso del file dalla cartella del programma principale, senza
+estensione e con i punti al posto dei separatori. Il nome completo SHALL non dipendere da chi importa il modulo ne' da come il nome e'
+scritto nell'`import`. Il programma principale SHALL avere come nome completo il suo nome di modulo.
+
+#### Scenario: importato da due cartelle
+- **WHEN** il programma esegue `import geo.base` e `import geo.api`, e `geo/api` contiene `import base` e `? base`
+- **THEN** `geo/api` stampa `<module geo.base>`
+
+#### Scenario: moduli nella cartella del programma
+- **WHEN** il programma esegue `import q1` e `? q1`
+- **THEN** stampa `<module q1>`
+
+### Requirement: Il nome completo nei messaggi
+
+La riga di un errore a runtime, `Module()` di un `error`, la stampa di un modulo, di una classe e di un'istanza SHALL mostrare il
+nome completo del modulo. `import failed: <nome>` e gli errori di `from` SHALL mostrare il nome scritto nel comando.
+
+#### Scenario: errore in un modulo di una sottocartella
+- **WHEN** `geo/api` importa `base` e una func di `geo/base` fallisce alla riga 3 con `integer division by zero`
+- **THEN** il messaggio e' `geo.base:3: integer division by zero`
+
+#### Scenario: modulo che manca
+- **WHEN** `geo/api` contiene `import manca` e il file non esiste
+- **THEN** il messaggio finisce con `import failed: manca`
+
+### Requirement: File diversi sono moduli diversi
+
+Due `import` con lo stesso nome scritto, in cartelle diverse, SHALL caricare ognuno il file della propria cartella, come due
+moduli distinti.
+
+#### Scenario: due util
+- **WHEN** esistono `a/util` con `chi` uguale ad `"a"` e `b/util` con `chi` uguale a `"b"`, `a/uno` e `b/due` contengono `import util` e `? util.chi`, e il programma importa `a.uno` e poi `b.due`
+- **THEN** l'uscita e' `a` e poi `b`

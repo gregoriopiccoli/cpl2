@@ -1,0 +1,6 @@
+import zona
+import file
+var file.File f := file.File()
+f.Open("zona.txt", "w")
+f.Save(zona.nuovo())
+f.Close()

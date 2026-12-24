@@ -194,6 +194,64 @@ from conto import doppio         -- errore: doppio is local to module conto
   (`docs/classi in cpl2.md`, sezione 8.3); altrove è l'errore di compilazione `'local' is allowed only
   at module level and in a class body`.
 
+### 2.6 Moduli interni: `module local`
+
+`local` nasconde un nome; `module local`, come prima istruzione del file, protegge un modulo intero. Serve a un
+gruppo di moduli in una cartella, con una parte pubblica e una interna:
+
+```
+-- geo/base.cpl: interno
+module local
+class punto
+  var float x, y
+end
+func int calcola(int n)
+  result := n * 2
+end
+```
+
+```
+-- geo.cpl, accanto alla cartella geo/: la facciata
+import geo.base
+from geo.base import calcola       -- espone una func
+type base.punto punto              -- espone una classe
+func punto nuovo()
+  result := base.punto()
+end
+```
+
+```
+-- main.cpl
+import geo
+? geo.calcola(4)                   -- 8
+var geo.punto p := geo.nuovo()
+? p                                -- <instance of geo.base.punto>
+? geo.base                         -- errore: base is local to module geo
+import geo.base                    -- errore: module geo.base is local to geo
+```
+
+**Chi può importarlo.** Solo i moduli della stessa cartella e la **facciata**, il modulo che ha il nome della cartella e
+le sta accanto:
+
+| modulo interno | lo importa | |
+|---|---|---|
+| `geo/base` | `geo/api`, con `import base` | sì |
+| `geo/base` | `geo`, con `import geo.base` | sì |
+| `geo/base` | `main` | no |
+| `geo/sub/x` | `geo/sub`, con `import sub.x` | sì |
+| `geo/sub/x` | `geo/api`, `geo` | no: passano da `geo/sub` |
+
+- **L'errore viene prima di eseguire il modulo**, anche se altri lo hanno già caricato. `verify` lo segnala senza eseguire
+  (`import geo.base refuted`). Il compilatore non lo vede: compila un file alla volta.
+- **Il simbolo è `local` da solo**: in `geo` si scrive `base.x`, da fuori `geo.base` e `from geo import base` sono errori.
+- **I valori possono uscire.** Un'istanza di una classe interna si può restituire e usare; per dichiarare una variabile di quel
+  tipo la facciata deve esporre la classe con `type`. `Retrieve` rilegge le istanze delle classi interne.
+- **Le prove del gruppo** si mettono nella cartella: `./interpreter geo/prova` può importare `base`, perché la cartella è
+  quella del programma. Per lo stesso motivo, un modulo interno accanto al programma è importabile da tutti i moduli di lì.
+- Con la traduzione in C++ si scrive `module local native auto`.
+
+È una protezione contro gli errori di architettura, non contro chi ha i sorgenti.
+
 ---
 
 ## 3. `from ... import`
@@ -454,6 +512,11 @@ stesso programma rilegge, non succede niente; se lo rilegge **un altro programma
 scrive); se il programma viene rinominato, i file non si rileggono più. E una classe con lo stesso
 nome nel programma che legge è un'altra classe. Le classi da salvare conviene metterle in un modulo.
 
+Nel file c'è il **nome completo** del modulo (sezione 7.1), cercato dalla cartella del programma che legge: `i
+geo.dati.punto` si rilegge da ogni programma che ha `geo/dati` nella sua cartella, chiunque chiami `Save` o
+`Retrieve`. Un file più vecchio può avere un nome corto (`i dati.punto`): vale il modulo già caricato che finisce
+con quel nome, e se sono più d'uno l'errore è `module dati is ambiguous: a.dati, b.dati`.
+
 **Compatibilità con `cpl`.** `cpl` numera con `O<n>` solo le istanze, cpl2 anche array, dizionari e
 tuple: un file con contenitori prima di un `O<n>` ha numeri diversi nei due interpreti. Un file senza
 riferimenti, o senza contenitori, è uguale. Le tuple e gli enum `cpl` non li ha.
@@ -551,10 +614,19 @@ in un altro modulo, può avere un membro con quel nome (`name 'x' is blocked by 
 corrente. Quindi `./interpreter mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
 cartella lo si lanci.
 
-Prima del file si controllano:
+I moduli nativi (`time`, `file`, `math`) vengono prima di un file con lo stesso nome, da ogni cartella.
+Un file `geo/math.cpl` si importa da fuori, con `import geo.math`.
 
-1. la cache dei moduli già caricati;
-2. i moduli nativi (`time`, `file`, `math`).
+**Il nome completo.** Ogni modulo ha un nome solo: il percorso dalla cartella del programma, con i punti.
+`geo/base.cpl` è `geo.base` anche per `geo/api.cpl`, che lo importa scrivendo `import base`. Ne segue che:
+
+- un file si esegue **una volta sola** e le sue variabili sono le stesse per tutti, comunque lo si importi;
+- due file con lo stesso nome in cartelle diverse sono **due moduli**: se `a/uno` e `b/due` fanno
+  `import util`, ognuno riceve l'`util` della sua cartella;
+- errori, `e.Module()` e stampe mostrano il nome completo: `geo.base:3: ...`, `<module geo.base>`,
+  `<instance of geo.base.punto>`. Solo `import failed: base` riporta il nome scritto nell'`import`.
+
+Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive `base.x`.
 
 ### 7.2 Compilare
 
@@ -613,8 +685,8 @@ Se `ca` dichiarasse `x` **dopo** `import cb`, `cb` non lo troverebbe (`x name no
 importa sé stesso trova sé stesso, senza rieseguirsi. Conviene evitare i cicli, o tenere le
 dichiarazioni prima degli `import`.
 
-Il programma principale è in cache con il suo nome: se si chiama come un modulo nativo (`time.pcd`), un
-suo `import time` trova sé stesso.
+Anche il programma principale è in cache: un modulo che lo importa trova il programma, senza rieseguirlo. Se
+si chiama come un modulo nativo (`time.pcd`), il suo `import time` trova il modulo nativo.
 
 ---
 
@@ -629,6 +701,8 @@ suo `import time` trova sé stesso.
 | `from` con un nome che non c'è | `from contatore: name 'nonce' not found` |
 | assegnare un nome di un modulo nativo | `time: names of a native module cannot be assigned` |
 | `import` dentro una funzione o un `try` | errore di sintassi |
+| importare da fuori un modulo interno (2.6) | `module geo.base is local to geo` |
+| `module local` dopo un'altra istruzione | `'module local' must be the first statement` (compilazione) |
 
 Un errore durante il codice di un modulo importato è riportato con il nome e la riga di **quel**
 modulo (`geo.forme:7: ...`).
@@ -654,7 +728,8 @@ nella cartella corrente).
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri
   moduli; i moduli letti non si verificano (si verificano a parte, `./verify q`).
-- Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa).
+- Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa), o un `import` dalla cartella superiore.
+- Per un modulo interno, un elenco di chi può importarlo (oggi: la sua cartella e la facciata).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il
   nome di una variabile di un pezzo precedente la nasconde senza errore.

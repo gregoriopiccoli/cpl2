@@ -3780,6 +3780,13 @@ void moduloAuto(parserState* s,const char* parola){
 	else if (!s->testataOk) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' must be the first statement\n","module native auto");
 	else s->moduloAuto=1;
 }
+// module local (change moduli-locali): MODULE_LOCAL in testa al p-code; chi importa lo controlla l'interprete
+int moduloLocale(parserState* s){
+	if (replOpzione) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' is not allowed in the interactive session\n","module local");
+	else if (!s->testataOk) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' must be the first statement\n","module local");
+	else {emit(P_MODULE_LOCAL);return 1;}
+	return 0;
+}
 void classeAuto(parserState* s,const char* parola){
 	if (!autoParola(s,parola)) return;
 	if (replOpzione) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is not allowed in the interactive session\n","native");

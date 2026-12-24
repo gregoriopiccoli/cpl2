@@ -1,0 +1,9 @@
+? "eseguo ", thismodule
+var int x := 1
+class punto
+  var int x := 3
+end
+enum colore rosso, verde
+func int dividi(int! a, int! b)
+  result := a / b
+end

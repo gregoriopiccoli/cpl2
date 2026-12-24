@@ -1,0 +1,6 @@
+-- si chiama come il programma: e' un altro modulo, e i suoi test non girano
+func int tre()
+  result := 3
+end
+test tre() = 4
+? "eseguo ", thismodule

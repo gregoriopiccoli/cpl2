@@ -7,7 +7,7 @@ runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new messa
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
 `generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
-the last one are `docs/native/`, run by `native_test.sh`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
+the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
 changes. To recheck it: every ```` ```cpl2 ```` block is a whole program whose stdout with `./interpreter -c --jit` is the
@@ -230,8 +230,22 @@ looked up by name: `./interpreter time.pcd` runs the file, not the native module
 (`runPcd()` still exists but nothing calls it.) The main program's module name —
 the prefix of runtime errors, what `thismodule` prints, its key in the module cache — is
 `nomeModulo(fn)`: the base name without the part from the last dot (`dir/prog.pcd` -> `prog`,
-`pp.pc` -> `pp`). Edge case: a main program named like a native module (`time.pcd`) is cached
-as `time`, so its own `import time` gets the program itself.
+`pp.pc` -> `pp`). Native modules are looked up first and cached apart
+(`sys::nativi`), so `import time` in `time.pcd` gives the native module.
+
+**Full module names** (change identita-moduli): a module's identity, `prg->nome`, `moduleObj::getName()` and its key in
+`sys::modules` are its **full name**: the path from the main program's directory, with dots (`geo/base.pcd` is `geo.base` also
+for `geo/api`, which writes `import base`). `sys::prefisso` goes with `sys::currentDir` (`guardiaCartella` sets and restores
+both); `loadModule` looks for the written name among the natives, then for `prefisso`+name. Imports only go down into
+subdirectories, so the full name always exists. `import failed: <name>` and the errors of `from` keep the written name.
+`Save` writes full names; `Retrieve` looks from `sys::dirProgramma` (cache, natives, file), then falls back on the one loaded
+module ending with `.`+name (files written before), else `module dati is ambiguous: a.dati, b.dati`. `verify`:
+`Modulo::nomeQ`/`prefisso`, the same rule; an import of the main program is `principale`. Before, the key was the name as
+written: two `util` in two directories were one module, one file imported with two names ran twice. The p-code is
+unchanged, so old `.pcd`s in those cases behave differently: an exception to the rule on earlier p-code, accepted by the
+project owner on 2026-12-24. Tests: `make && ./moduli_test.sh` (`test/moduli/`: `runtest` does not copy subdirectories). Spec:
+`openspec/specs/interpreter-modules` (plus requirements in `native-modules`, `value-serialization`, `contract-verifier`); the change is
+archived as `2026-12-24-identita-moduli`.
 
 `caricaModulo` checks the cache **first** (before `--jit`): a name already cached returns that
 module, never reads, recompiles or re-runs the file, and is never overwritten — overwriting left
@@ -888,7 +902,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 155 of the 163 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 156 of the 164 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1328,6 +1342,21 @@ measured (calls unchanged). Compiler: `nomeCostante()` adds the name to the top 
 class (a method or enum of the class itself; inherited ones are caught at runtime). A callback is a
 variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` (+
 `test/nomi_costanti_mod.cpl`, empty `.out`), `test/nomi_costanti_err.cpl`.
+
+**Local modules** (change moduli-locali): `module local` (also `module local native auto`; first statement, not with `--repl`;
+`moduloLocale` in `parser.c`) emits `MODULE_LOCAL` (164, no operand, a no-op) at the start of the p-code; `loadPcd` sets
+`pcodeProgram::locale` (`moduleObj::interno()`). No version bump: other sources emit the same p-code. `IMPORT`/`FROM` pass the
+importer (`interpreter.prg->modulo`) to `sys::loadModule(name, chi)`; `controllaModuloLocale` allows it when the module's
+directory (`pre`, full name up to the last dot) is `theSys.prefisso` (same directory) or the importer's full name (the façade
+`geo.cpl` of `geo/`), else `module geo.base is local to geo`: checked on every import, cached modules too, before running or
+caching it. `Retrieve` passes no importer: no check. The symbol of a local module gets `FLAG_LOCALE` in the importer, so
+`geo.base`, `from geo import base` and `Dict` follow the rules of local names; `from geo.base import f` and `type base.punto
+punto` expose names. The directory is relative to the main program: `./interpreter geo/prova` may import `base`. Imports only go
+down, so a module in `geo/sub/` cannot reach `geo/base` at all. `verify`: `Modulo::interno`, a fixed `import geo.base refuted`
+with the interpreter's message, the symbol in `Modulo::locali`; read modules are not verified, so their own forbidden imports
+show only when verifying them. Not done: a list of allowed importers. Tests: `moduli_test.sh` (`test/moduli/zona*`, `loc_*`,
+`nat*`). Manual: `docs/moduli in cpl2.md` 2.6. Spec: `openspec/specs/local-modules` (plus a requirement in
+`contract-verifier`); the change is archived as `2026-12-24-moduli-locali`.
 
 **Local names** (change nomi-locali): `local` after a `var`/`const` list or after the parameters of a
 func/proc makes the names reachable **only as bare names**, never with a dot. In a class the methods

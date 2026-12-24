@@ -1,0 +1,4 @@
+import base
+func int triplo(int n)
+  result := base.calcola(n) + n
+end

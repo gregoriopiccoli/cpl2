@@ -1,0 +1,3 @@
+import a.uno
+import b.due
+? uno.nuovo(), " ", due.nuovo(), " ", uno.nuovo().x + due.nuovo().x

@@ -1,0 +1,2 @@
+import sub.x
+var int copia := x.v

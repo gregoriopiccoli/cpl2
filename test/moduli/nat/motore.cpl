@@ -1,0 +1,4 @@
+module local native auto
+func int! quadrato(int! n)
+  result := n * n
+end

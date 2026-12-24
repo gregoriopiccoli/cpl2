@@ -1,0 +1,7 @@
+import zona
+? zona.calcola(4), " ", zona.api.triplo(2), " ", zona.sub.copia
+var zona.punto p := zona.nuovo()
+p.x := 2
+? p, " ", p.x, " ", (p is zona.punto), " ", zona.interno()
+var array[str] n := zona.Dict
+? (exists str s in n : s = "base"), " ", (exists str s in n : s = "api")

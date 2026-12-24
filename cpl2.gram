@@ -61,6 +61,9 @@ nativo_auto ::= NATIVE ID(value).                 {nativoAuto(sState,value);disp
 // "module native auto" e "class C native auto" (change oggetti-cpp): il segno vale per ogni corpo contenuto;
 // corpo_auto si riduce dopo la firma di ogni func, proc e metodo, dove altrimenti ci sarebbe "native auto"
 bi_testata ::= MODULE NATIVE ID(value).           {moduloAuto(sState,value);dispose(&value);}
+// "module local" (change moduli-locali): lo importano solo la sua cartella e la facciata; il segno di native resta in fondo
+bi_testata ::= MODULE LOCAL.                      {moduloLocale(sState);}
+bi_testata ::= MODULE LOCAL NATIVE ID(value).     {if (moduloLocale(sState)) moduloAuto(sState,value);dispose(&value);}
 classe_auto ::= .
 classe_auto ::= NATIVE ID(value).                 {classeAuto(sState,value);dispose(&value);}
 corpo_auto ::= .                                  {corpoAuto(sState);}

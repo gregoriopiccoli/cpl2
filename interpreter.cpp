@@ -239,6 +239,7 @@ pcode* makePCode(int c,const char* s){
 	case P_GUARD: return new pcodeGuard(s);
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
+	case P_MODULE_LOCAL: return new pcodeModuleLocal();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);
 	case P_PURE_READ: return new pcodePureRead(s);
@@ -1454,6 +1455,7 @@ int pcodeProgram::loadPcd(string fn){
         if (code==P_CONST) static_cast<pcodeConst*>(p)->profondo=false;
         else if (code==P_STORE_INIT) static_cast<pcodeStoreInit*>(p)->profondo=false;
       }
+      if (code==P_MODULE_LOCAL) locale=true;
       prg.push_back(p);
       // gestione delle label
       if (code==P_LABEL){
@@ -1492,7 +1494,7 @@ public:
   }
   virtual string print() const override;
   virtual string getName() const override {return name;}
-
+  bool interno() const {return prg!=nullptr && prg->locale;}   // module local (change moduli-locali)
 };
 
 string moduleObj::print() const {
@@ -1544,15 +1546,21 @@ public:
 
 class sys {
 public:
-  // i moduli caricati
+  // i moduli caricati da un file, per nome completo (change identita-moduli): il percorso dalla cartella
+  // del programma, con i punti. Lo stesso file ha un nome solo, comunque lo scriva chi lo importa
   ankerl::unordered_dense::map<string,moduleObj*> modules;
-  string currentDir;
+  // i moduli nativi gia' importati: a parte, un programma puo' chiamarsi time
+  ankerl::unordered_dense::map<string,moduleObj*> nativi;
+  string currentDir;                       // la cartella del modulo in esecuzione: da li' partono i suoi import
+  string prefisso;                         // il nome completo di quella cartella, col punto in fondo ("geo."); vuoto per il programma
+  string dirProgramma;                     // la cartella del programma principale
   // dei valori che esistono sempre
   // metodi del sistema 
-  sys(): currentDir(".") {}
+  sys(): currentDir("."), dirProgramma(".") {}
+  void iniziaProgramma(const string& fn){currentDir=dirProgramma=dirOfPath(fn);prefisso.clear();}
   virtual ~sys(){release();};
-  moduleObj* loadModule(string name);
-  moduleObj* caricaModulo(const string& name, const string& path);
+  moduleObj* loadModule(string name, const contextObj* chi=nullptr);   // chi importa; nullptr = Retrieve, nessun controllo
+  moduleObj* caricaModulo(const string& name, const string& path, const string& pre, const contextObj* chi=nullptr);   // pre: il prefisso dei suoi import
   void unloadModules();
   int execModule(string name);
   // 
@@ -1563,11 +1571,22 @@ public:
 		c->release(); 
 	}
 	modules.clear();
+	for(auto& [k,c]:nativi) c->release();
+	nativi.clear();
   }
   string dirOfPath(const string& fn) const;
   string modulePathFor(const string& name, const string& baseDir) const;
 };
 sys theSys;
+
+// da dove partono gli import, cartella e prefisso insieme: ripristinati all'uscita, anche per un'eccezione
+class guardiaCartella {
+  string dir=theSys.currentDir,pre=theSys.prefisso;
+public:
+  guardiaCartella(const string& d,const string& p){theSys.currentDir=d;theSys.prefisso=p;}
+  ~guardiaCartella(){theSys.currentDir=dir;theSys.prefisso=pre;}
+  guardiaCartella(const guardiaCartella&)=delete;
+};
 
 string sys::dirOfPath(const string& fn) const {
   if (fn.empty()) return ".";
@@ -1793,13 +1812,19 @@ bool withType::valuta(interp& i,const obj* valore) const {
   return r==theTrue;
 }
 
-moduleObj* sys::loadModule(string name) {
-  // cout << "module:" << name << endl;
-  auto it = modules.find(name);
-  if (it != modules.end()) {
-    return modules[name];
-  }
-  // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome: il file non si cerca
+// change moduli-locali: un modulo interno (module local) lo importano solo i moduli della sua cartella e la
+// facciata, il modulo che ha il nome della cartella. pre = la cartella del modulo; quella di chi importa e'
+// theSys.prefisso, perche' un import gira solo nel codice di modulo
+__attribute__((noinline,cold)) static void controllaModuloLocale(const string& nome,const string& pre,const contextObj* chi){
+  if (chi==nullptr || pre==theSys.prefisso || chi->getName()+"."==pre) return;
+  throw domain_error("module "+nome+" is local to "+pre.substr(0,pre.size()-1));
+}
+
+moduleObj* sys::loadModule(string name, const contextObj* chi) {
+  // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome, anche se e' il programma
+  // principale: il file non si cerca. Vale il nome scritto, da ogni cartella
+  auto it = nativi.find(name);
+  if (it != nativi.end()) return it->second;
   auto nat = moduliNativi().find(name);
   if (nat != moduliNativi().end()) {
     moduleObj* ctx = new nativeModuleObj(name);
@@ -1808,13 +1833,15 @@ moduleObj* sys::loadModule(string name) {
     for (auto& [nome,fabbrica] : nat->second)
       ctx->add(theStringIntern.add(nome), theNil, fabbrica());
     GC::get().resume();
-    modules[name] = ctx;
+    nativi[name] = ctx;
     return ctx;
   }
-  return caricaModulo(name, modulePathFor(name, currentDir));
+  size_t punto = name.find_last_of('.');
+  string pre = punto == string::npos ? prefisso : prefisso+name.substr(0,punto+1);
+  return caricaModulo(prefisso+name, modulePathFor(name, currentDir), pre, chi);
 }
 
-// carica ed esegue il p-code di path come modulo di nome name, e lo mette in cache sotto quel
+// carica ed esegue il p-code di path come modulo di nome completo name, e lo mette in cache sotto quel
 // nome. Lo usano gli import (dopo cache e moduli nativi, con il percorso derivato dal nome) e il
 // programma principale (runModule), che passa il percorso scritto in command line cosi' com'e'.
 // --jit: il compilatore da lanciare (accanto all'interprete, da argv[0]) e i percorsi gia'
@@ -1920,15 +1947,21 @@ __attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProg
 }
 
 
-moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
+moduleObj* sys::caricaModulo(const string& name, const string& modPath, const string& pre, const contextObj* chi) {
   // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
   // Sovrascriverlo lascerebbe il vecchio bloccato e irraggiungibile (era il caso di -t)
   auto gia = modules.find(name);
-  if (gia != modules.end()) return gia->second;
+  if (gia != modules.end()) {
+    if (gia->second->interno()) controllaModuloLocale(name,pre,chi);
+    return gia->second;
+  }
   if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
-  string oldDir = currentDir;
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
+  if (loaded && prg->locale) {                            // prima di eseguirlo e di metterlo in cache
+    try {controllaModuloLocale(name,pre,chi);}
+    catch (...) {delete prg;throw;}
+  }
   if (!loaded || !collegaNative(*prg,modPath)) {
     delete prg;
     return nullptr;
@@ -1938,15 +1971,8 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   prg->modulo = ctx;                                      // thismodule
   ctx->lock();
   modules[name] = ctx;
-  try {
-    currentDir = dirOfPath(modPath);
-    if (currentDir.empty()) currentDir = ".";
-    eseguiProgramma(ctx, prg);
-    currentDir = oldDir;
-  } catch (...) {
-    currentDir = oldDir;
-    throw;
-  }
+  guardiaCartella g(dirOfPath(modPath), pre);
+  eseguiProgramma(ctx, prg);
   return ctx;
 }
 
@@ -5788,9 +5814,31 @@ struct lettore {
   static bool moduloDisponibile(const string& nome){
 	if (theSys.modules.count(nome) || moduliNativi().count(nome)) return true;
 	std::error_code ec;
-	string pcd=theSys.modulePathFor(nome,theSys.currentDir);
+	string pcd=theSys.modulePathFor(nome,theSys.dirProgramma);
 	if (std::filesystem::exists(pcd,ec)) return true;
 	return jitOpzione && std::filesystem::exists(jitSorgente(pcd),ec);
+  }
+  // il nome nel file e' completo: si cerca dalla cartella del programma, chiunque chiami Retrieve. La
+  // cache prima dei nativi: un'istanza salvata da un programma di nome time e' di quel programma
+  static moduleObj* moduloCompleto(const string& nome){
+	auto it=theSys.modules.find(nome);
+	if (it!=theSys.modules.end()) return it->second;
+	guardiaCartella g(theSys.dirProgramma,"");
+	return theSys.loadModule(nome);
+  }
+  // un file scritto prima della change identita-moduli puo' avere un nome corto (dati per geo.dati): il
+  // modulo caricato che finisce cosi', se e' uno solo; "" = nessuno
+  string daNomeCorto(const string& nome,long r){
+	vector<string> trovati;
+	string coda="."+nome;
+	for (auto& [k,m]:theSys.modules)
+	  if (k.size()>coda.size() && k.compare(k.size()-coda.size(),coda.size(),coda)==0) trovati.push_back(k);
+	if (trovati.empty()) return "";
+	if (trovati.size()==1) return trovati[0];
+	std::sort(trovati.begin(),trovati.end());
+	string e="module "+nome+" is ambiguous: "+trovati[0];
+	for (size_t i=1;i<trovati.size();i++) e+=", "+trovati[i];
+	errore(e,r);
   }
   obj* risolvi(const string& nome,size_t resto,const char* cosa){
 	vector<string> parti;
@@ -5800,11 +5848,12 @@ struct lettore {
 	for (auto& p:parti) if (p.empty()) errore(string("invalid ")+cosa+" name: "+nome);
 	if (parti.size()<=resto) errore(string("invalid ")+cosa+" name: "+nome);
 	long r=f->riga;
-	for (size_t k=parti.size()-resto;k>=1;k--) {
+	for (int corto=0;corto<2;corto++) for (size_t k=parti.size()-resto;k>=1;k--) {
 	  string mod=parti[0];
 	  for (size_t i=1;i<k;i++) mod+="."+parti[i];
-	  if (!moduloDisponibile(mod)) continue;
-	  moduleObj* m=theSys.loadModule(mod);
+	  if (corto) mod=daNomeCorto(mod,r);
+	  if (corto?mod.empty():!moduloDisponibile(mod)) continue;
+	  moduleObj* m=moduloCompleto(mod);
 	  if (m==nullptr) errore("cannot load module "+mod,r);
 	  obj* o=m;
 	  for (size_t i=k;i<parti.size()-(resto==2?1:0);i++) {
@@ -6994,7 +7043,7 @@ void pcodeImport::exec(interp& interpreter) const {
   for (int i=interpreter.sp-n+1;i<=interpreter.sp;i++) {
 	string modname=interpreter.stack[i]->print();
     // carica il modulo, se non ancora presente 
-    moduleObj* modctx=theSys.loadModule(modname);
+    moduleObj* modctx=theSys.loadModule(modname,interpreter.prg->modulo);
     if (modctx==nullptr) throw domain_error("import failed: " + modname);
     // crea il simbolo del modulo con il nome locale (ultimo componente)
     size_t dot = modname.find_last_of('.');
@@ -7004,6 +7053,8 @@ void pcodeImport::exec(interp& interpreter) const {
     int simbolo=theStringIntern.add(localName);
     interpreter.context->add(simbolo, theNil, modctx);
     interpreter.context->marcaCostanteNome(simbolo);         // il simbolo di un import e' costante
+    // il simbolo di un modulo interno non esce da chi lo importa (change moduli-locali)
+    if (modctx->interno()) interpreter.context->marcaFlag(interpreter.context->posizioneDi(simbolo),layout::FLAG_LOCALE);
   }
   for (int j=0;j<n;j++) {
     interpreter.stack.pop_back();
@@ -7026,7 +7077,7 @@ void pcodeFrom::exec(interp& interpreter) const {
       throw domain_error("from with a non string name");
   }
   string modname=interpreter.stack[base]->print();
-  moduleObj* modctx=theSys.loadModule(modname);
+  moduleObj* modctx=theSys.loadModule(modname,interpreter.prg->modulo);
   if (modctx==nullptr) throw domain_error("import failed: " + modname);
   for (int i=base+1;i<=interpreter.sp;i++) {
     string nome=interpreter.stack[i]->print();
@@ -9226,8 +9277,7 @@ int runPcd(const string& fn){
   pcodeProgram prg;
   int r=prg.loadPcd(fn);  
   if (r) {
-    theSys.currentDir = theSys.dirOfPath(fn);
-    if (theSys.currentDir.empty()) theSys.currentDir = ".";
+    theSys.iniziaProgramma(fn);
     runPCode(prg);
   }
   return r?0:1;
@@ -9245,11 +9295,10 @@ string nomeModulo(const string& fn){
 	
 int runModule(const string& fn){
    // setta la directory di partenza	
-   theSys.currentDir = theSys.dirOfPath(fn);
-   if (theSys.currentDir.empty()) theSys.currentDir = ".";
+   theSys.iniziaProgramma(fn);
    // dal percorso derivato in main, cosi' com'e': niente ricerca per nome, quindi niente modulo
    // nativo omonimo e niente .pcd riaggiunto
-   int r=theSys.caricaModulo(nomeModulo(fn),fn)!=nullptr;
+   int r=theSys.caricaModulo(nomeModulo(fn),fn,"")!=nullptr;
    return r?0:1;
 }
 
@@ -9305,14 +9354,12 @@ static void eseguiPezzo(moduleObj* ctx,const string& pcd,const string& dir){
   prg->nome=ctx->getName();
   prg->modulo=ctx;
   theProgrammiSessione.push_back(prg);
-  string vecchia=theSys.currentDir;
-  theSys.currentDir=dir;                                  // gli import relativi al programma
+  guardiaCartella g(dir,"");                              // gli import relativi al programma
   try {
     eseguiProgramma(ctx,prg);
   } catch (...) {
     riportaErrore(std::current_exception());
   }
-  theSys.currentDir=vecchia;
 }
 
 // Ctrl-C nella sessione (change repl-uscita). Il gestore conosce la fase: in lettura alza solo

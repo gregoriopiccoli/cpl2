@@ -1,0 +1,12 @@
+import geo.base
+import geo.api
+import geo.math
+base.x := 5
+var base.punto p := api.nuovo()
+? api.leggi(), " ", api.radice, " ", math.x, " ", p, " ", (p is base.punto)
+? base, " ", base.punto, " ", api.nuovo
+try
+  ? api.rompi()
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end

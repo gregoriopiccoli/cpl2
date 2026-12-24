@@ -1,0 +1,12 @@
+-- la facciata della cartella zona
+import zona.base
+import zona.api
+import zona.sub
+from zona.base import calcola
+type base.punto punto
+func punto nuovo()
+  result := base.punto()
+end
+func any interno()
+  result := base
+end

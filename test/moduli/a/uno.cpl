@@ -1,0 +1,9 @@
+import util
+? "a/uno: ", util.chi, " ", util
+func int prova(int n)
+  pre n > 0
+  result := util.f(n)
+end
+func any nuovo()
+  result := util.dato()
+end

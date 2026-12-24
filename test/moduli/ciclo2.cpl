@@ -1,0 +1,7 @@
+import ciclo
+func int h()
+  result := ciclo.g(1)
+end
+func any nuovo()
+  result := ciclo.c()
+end

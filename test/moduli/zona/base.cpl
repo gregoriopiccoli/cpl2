@@ -1,0 +1,10 @@
+-- il modulo interno: lo importano zona/... e la facciata zona.cpl
+
+module local
+? "eseguo base"
+class punto
+  var float x, y
+end
+func int calcola(int n)
+  result := n * 2
+end

@@ -11,6 +11,7 @@ Serve in due casi:
 
 Il C++ si può scrivere a mano (sezioni 1-15) o farlo scrivere al compilatore dal corpo cpl2, con `native auto`, per
 una func, una classe o un modulo intero (sezione 16).
+Come funziona la traduzione è spiegato in [`traduzione in C++ in cpl2.md`](<traduzione in C++ in cpl2.md>).
 
 Gli esempi completi sono in `docs/native/`: `testo`, `sistema`, `contatore` e il programma `uso.cpl` che li usa;
 `numeri`, `contenitori`, `lista` e `conti`, con `uso_numeri.cpl`, `uso_contenitori.cpl` e `uso_lista.cpl`, per `native auto`. `native_test.sh` li compila e li esegue.

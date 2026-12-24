@@ -1,0 +1,6 @@
+import geo.omonimo
+? thismodule, " ", omonimo
+func int due()
+  result := 2
+end
+test due() = 2
