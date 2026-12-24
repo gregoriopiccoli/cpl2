@@ -1,0 +1,15 @@
+-- errori di compilazione di native fuori dai moduli descrittivi (change librerie-native), da provare a
+-- mano: ogni riga commentata, da sola in un sorgente, da' il messaggio accanto (native_test.sh lo fa)
+--
+-- func int! f(array[int] a) native | native 'f': parameter 'a' must be int, float, bool or str
+-- func int! f(int@ a) native | native 'f': parameter 'a' must be int, float, bool or str
+-- func int! f(int a ...) native | native 'f': parameter 'a' must be int, float, bool or str
+-- func int! f(int|str a) native | native 'f': parameter 'a' must be int, float, bool or str
+-- func date f() native | native 'f': the result must be int, float, bool or str
+-- func any f() native | native 'f': the result must be int, float, bool or str
+-- func [T] int f(T a) native | 'native' is allowed only for a func or proc of the module
+-- func int! f() native ... | f has no body: '... func f' is missing
+-- const int k native | a 'native' constant is allowed only in a builtin module
+proc niente() native ...
+... proc niente
+end

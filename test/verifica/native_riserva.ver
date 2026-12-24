@@ -1,0 +1,7 @@
+native_riserva:3: post proved
+native_riserva:4: post refuted
+  counterexample: a = -9223372036854775808
+native_riserva:7: overflow proved
+native_riserva:14: pre of raddoppia refuted
+  counterexample: n = -1
+verify: 2 proved, 2 refuted, 0 not proved

@@ -1,0 +1,101 @@
+-- Array e dizionari in func tradotte in C++: oggi "native auto" le rifiuta.
+
+-- un array locale
+func int! primi(int! n) pure n >= 2 >> result >= 1 native auto
+  var array[bool] composto := [false]
+  for int i := 1 to n
+    composto.Append(false)
+  end
+  result := 0
+  var int! j := 0
+  for int i := 2 to n
+    if not composto[i]
+      result := result + 1
+      j := i * i
+      while j <= n
+        composto[j] := true
+        j := j + i
+      end
+    end
+  end
+end
+
+-- un array di chi chiama: si modifica sul posto, come in cpl2
+proc ordina(array[int]! a, int! lo, int! hi) native auto
+  var int! i := lo, j := hi, p := a[(lo + hi) div 2], t := 0
+  while i <= j
+    while a[i] < p
+      i := i + 1
+    end
+    while a[j] > p
+      j := j - 1
+    end
+    if i <= j
+      t := a[i]
+      a[i] := a[j]
+      a[j] := t
+      i := i + 1
+      j := j - 1
+    end
+  end
+  if lo < j
+    ordina(a, lo, j)
+  end
+  if i < hi
+    ordina(a, i, hi)
+  end
+end
+
+-- tocca pochi elementi: il costo non deve dipendere dalla lunghezza dell'array
+func int! cerca(array[int]! a, int! v) pure native auto
+  var int! lo := 0, hi := a.Len - 1, m := 0
+  result := -1
+  while lo <= hi and result < 0
+    m := (lo + hi) div 2
+    if a[m] = v
+      result := m
+    elseif a[m] < v
+      lo := m + 1
+    else
+      hi := m - 1
+    end
+  end
+end
+
+-- array di array, comprensioni, indici multipli
+func array[array[float]]! prodotto(array[array[float]]! a, array[array[float]]! b) pure native auto
+  result := []
+  for each array[float] riga in a
+    var array[float] r := [0.0 for each float x in b[0]]
+    for int j := 0 to r.Len - 1
+      for int k := 0 to b.Len - 1
+        r[j] := r[j] + riga[k] * b[k, j]
+      end
+    end
+    result.Append(r)
+  end
+end
+
+-- un dizionario restituito
+func dict[int]! parole(str! s) pure native auto
+  result := {}
+  var str! w := ""
+  for int i := 0 to s.Len
+    var str! c := s.Substr(i, 1)
+    if c = " " or c = ""
+      if w <> ""
+        result[w] := result.Get(w, 0) + 1
+      end
+      w := ""
+    else
+      w := w + c
+    end
+  end
+end
+
+-- un errore a meta': le modifiche gia' fatte restano
+proc azzera(array[int]! a, int! n) native auto
+  for int i := 0 to n - 1
+    a[i] := 0
+  end
+end

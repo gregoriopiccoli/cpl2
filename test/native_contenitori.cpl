@@ -1,0 +1,176 @@
+-- native auto con array e dict (change contenitori-cpp): qui, senza libreria, girano i corpi cpl2; native_test.sh
+-- confronta l'uscita con quella della libreria tradotta. Alias, matrici, errori a meta', costanti, tipi con with.
+func array[int] g(array[int] a) native auto
+  result := a
+end
+proc riga(array[array[int]] m) native auto
+  m[0, 1] := 5
+end
+proc due(array[int] a, array[int] b) native auto
+  a[0] := 7
+  b.Append(a[0])
+  a.Remove(1)
+  b.Insert(0, a.Len)
+end
+proc nullo(array[int] a) native auto
+  a[0] := nil
+end
+func dict[int] toglie() native auto
+  result := {"z": 1, "a": 2, "m": 3}
+  result.Remove("z")
+end
+proc dd(dict[array[int]] d, array[int] r) native auto
+  d["x"] := r
+  d["y"] := [1, 2]
+  d["x"].Append(9)
+  for each array[int] v, str k in d
+    v.Append(k.Len)
+  end
+  d["n"] := nil
+  r.Append(100)
+end
+func array[array[float!]!]! misto(float! k) native auto
+  result := [[1, 2.5], [], [k]]
+  result.Append([3])
+  result[1].Append(4)
+end
+func array[int] clo(array[array[int]] m) native auto
+  var array[array[int]] c := m.Clone()
+  c[0, 0] := 77
+  result := c[1]
+  result.Append(m[0, 0])
+end
+proc wi(array[int] p) native auto
+  p[0] := 3
+  p[1] := -3
+end
+type int with this>0 positivo
+proc wm(array[array[int]] p) native auto
+  p.Append([4])
+  p[0, 0] := 8
+  p.Append([-1])
+end
+func int fo(array[int!] z) native auto
+  result := 0
+  for each int! x, int i in z
+    result := result + x * i
+    if i = 1
+      z.Append(10)
+    end
+  end
+  var array[int!] q := [x * 2 for each int! x in z with x > 1]
+  result := result + q.Len + (iif(result > 0, [1, 2, 3], z)).Len + ([y for each int y in q]).Len
+end
+func str st(array[str] w, dict[str] d) native auto
+  result := ""
+  for each str s in w
+    result := result + s + d.Get(s, "?")
+  end
+  for each str k in d.Keys()
+    result := result + k
+  end
+  assert result <> "" : w
+end
+var array[int] a := [1, 2]
+var array[int] b := g(a)
+b.Append(1)
+? a
+var array[int] r := [0, 0]
+var array[array[int]] m := [r, r]
+riga(m)
+? m
+due(a, a)
+? a, b
+var array[int!] nn := [1, 2]
+proc prova(any f, any x)
+  try
+    f(x)
+    ? "ok ", x
+  catch (error e)
+    ? e.Line(), ": ", e.Message(), " ", x
+  end
+end
+prova(nullo, nn)
+prova(nullo, a)
+prova(nullo, nil)
+? toglie()
+var dict[array[int]] d := {"p": [3]}
+dd(d, a)
+? d, a
+var any mm := misto(7.5)
+? mm, " ", (mm is array[array[float!]!])
+? clo(m), m
+var array[positivo] pp := [1, 2]
+prova(wi, pp)
+var array[array[positivo]] pm := [[1]]
+prova(wm, pm)
+? (pm[1] is array[positivo]), (pm[1] is array[int])
+? fo(nn), nn
+? st(["a", "è"], {"è": "x", "b": "y"})
+try
+  st([], {})
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+const any K := [1, 2]
+prova(wi, K)
+prova(fo, K)
+prova(g, K)
+proc copia(array[int] p, dict[int] d, array[array[int]] m) native auto
+  var array[int] q := p.Clone()
+  q.Append(5)
+  var array[array[int]] r := m.Clone()
+  r[0, 0] := 6
+  r[1].Append(6)
+  assert m[0, 0] <> 6
+  var dict[int] e := d.Clone()
+  e["z"] := 1
+  p[0] := q.Len
+  q[0] := 99
+end
+type int with this < 50 basso
+proc prova3(any a, any d, any m)
+  try
+    copia(a, d, m)
+    ? "ok"
+  catch (error e)
+    ? e.Module(), ":", e.Line(), ": ", e.Message()
+  end
+  ? a, d, m
+end
+var array[basso] ba := [1]
+var array[basso] bb := [1]
+prova3([1], {}, [[1], [2]])
+prova3(ba, {}, [[1], [2]])
+prova3([1], {"a": 7}, [ba, bb, ba])
+const any K2 := [3, 4]
+const any D2 := {"a": 1}
+prova3([1], D2, [K2, K2])
+prova3(K2, D2, [K2, K2])
+var dict[basso] db := {}
+prova3([1], db, [bb, [3]])
+-- il valore di f := 1 resta un int, anche nel C++
+func float! meta(float f) native auto
+  result := (f := 1) / 2
+  result := result + f
+end
+? meta(3.0)
+var any vk := meta(1)
+? vk
+-- un predicato che fallisce da solo: la sua riga
+type int with this > 0 and this < 9 cifra
+proc sc(array[int] a, int v) native auto
+  a[0] := v
+end
+var array[cifra] cf := [1]
+proc prova2(int v)
+  try
+    sc(cf, v)
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+  ? cf
+end
+prova2(5)
+prova2(nil)
+prova2(9)

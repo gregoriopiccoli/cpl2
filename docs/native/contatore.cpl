@@ -1,0 +1,20 @@
+-- Esempio 3: una classe cpl2 sopra un oggetto C++. Il C++ tiene gli oggetti, cpl2 un numero che li indica.
+-- Le funzioni native sono local: chi importa il modulo vede solo la classe Parole.
+
+func int! apri() local native
+proc aggiungi(int! h, str! parola) local native
+func int! quante(int! h, str! parola) local native
+proc chiudi(int! h) local native
+
+class Parole
+  var int! h := apri()
+  proc Conta(str! parola)
+    aggiungi(h, parola)
+  end
+  func int! Quante(str! parola)
+    result := quante(h, parola)
+  end
+  proc Close()
+    chiudi(h)
+  end
+end

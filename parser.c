@@ -249,6 +249,7 @@ typedef struct scannerStatus{
 	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
 	int puntiniIstr;     // l'istruzione corrente comincia con "...": func o proc dopo apre un blocco
 	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
+	int nativeIstr;      // il token precedente e' "native" (change traduzione-cpp)
 	// change leggi-e-test: una legge apre un blocco solo nella forma con corpo, cioe' se la riga
 	// finisce subito dopo la ')' dei parametri. leggeFase 1: parametri non ancora chiusi (leggePar
 	// parentesi aperte), 2: appena chiusi, il prossimo token decide
@@ -264,6 +265,7 @@ void initScanner(scannerStatus* s){
     s->nBlocchi=0;
     s->inizioIstr=1;
     s->bloccoIstr=0;
+    s->nativeIstr=0;
     s->puntiniIstr=0;
     s->leggeFase=s->leggePar=0;
     s->base=NULL;
@@ -591,6 +593,7 @@ typedef struct corpoSospeso {
 	int nInt;
 	char** oldNomi;
 	int nOld;
+	char* nativo;       // native ...: "f firma" per NATIVE (change librerie-native), NULL altrimenti
 } corpoSospeso;
 
 // profondita' massima della copia della pila del parser (lemon ne usa al piu' YYSTACKDEPTH)
@@ -606,6 +609,7 @@ typedef struct parserState {
 	int nClassi,capClassi;
 	corpoSospeso* corpi;   // change corpi-separati: le dichiarazioni con "...", nell'ordine del sorgente
 	int nCorpi,capCorpi;
+	int firmaPos;       // posizione nel buffer subito dopo FUNC/PROC (change librerie-native)
 	int firmaRiga,firmaColonna; // il nome della func/proc di cui si leggono i parametri
 	int ripresa;        // il corpo ripreso che si sta leggendo: indice in corpi, -1 nessuno, -2 da scartare
 	int ripresaInizio,ripresaScopi; // inizio nel buffer e scope aperti prima della ripresa
@@ -669,6 +673,7 @@ typedef struct parserState {
 	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
+	int autoInizio,autoRiga,autoColonna;   // la firma di un native auto con il corpo sotto (change traduzione-cpp)
 	int abstractIstr;   // l'istruzione corrente contiene abstract (func/proc senza corpo)
 	// moduli descrittivi (change moduli-descrittivi)
 	int descrittivo;    // il sorgente comincia con "builtin module"
@@ -709,7 +714,7 @@ typedef struct parserState {
 	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
 	// old), i propri intervalli e old dall'indice base in poi, e per un blocco un numero proprio
 	// che rende unici i suoi old (old.x.<n>)
-	struct cornice {int inizio,baseInt,baseOld,blocco,id;}* cornici;
+	struct cornice {int inizio,baseInt,baseOld,blocco,id,finePre;}* cornici;
 	int nCornici,capCornici;
 	int inPost;         // si sta leggendo l'espressione di un post
 	int inizioPost;     // posizione del buffer all'inizio del post corrente
@@ -792,7 +797,7 @@ void initParserState(parserState* s){
 	s->nClassi=0;
 	s->capClassi=0;
 	s->corpi=NULL;s->nCorpi=s->capCorpi=0;
-	s->firmaRiga=s->firmaColonna=0;
+	s->firmaRiga=s->firmaColonna=s->firmaPos=0;
 	s->ripresa=-1;s->ripresaInizio=s->ripresaScopi=0;
 	s->inWithTipo=0;
 	s->initAttivo=0;
@@ -2567,6 +2572,7 @@ void parametriInizio(parserState* s){
 	int byte;
 	s->parVA[0]=s->parVD[0]='\0';
 	ultimoId(s,&s->firmaRiga,&s->firmaColonna,&byte);
+	s->firmaPos=emit_pos();
 }
 
 // tipo: 0 regolare (anche con default), '.' variadico posizionale, '*' variadico nominato
@@ -2626,6 +2632,7 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 	}
 	// "..." in fondo a una firma: come abstract, qui non c'e' un corpo (nPar: non quello di un variadico)
 	if (codice==TOK_ABSTRACT || codice==TOK_NATIVE || (codice==TOK_PUNTINI && sc->nPar==0 && s->primoIstr!=TOK_PUNTINI)) s->abstractIstr=1;
+	if (codice==TOK_ID && s->prec1==TOK_NATIVE) s->abstractIstr=0;   // native auto: il corpo comincia qui
 	if (codice==TOK_EOL) {
 		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=1;
 		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
@@ -2653,11 +2660,16 @@ static void corniceApri(parserState* s,int blocco){
 		s->cornici=realloc(s->cornici,s->capCornici*sizeof(*s->cornici));
 	}
 	struct cornice* c=&s->cornici[s->nCornici++];
-	c->inizio=emit_pos();
+	c->inizio=c->finePre=emit_pos();
 	c->baseInt=s->nInt;
 	c->baseOld=s->nOld;
 	c->blocco=blocco;
 	c->id=blocco?++s->nNascosti:0;
+}
+
+// un pre appena emesso: NATIVE va dopo l'ultimo della testata (change librerie-native)
+void preFinito(parserState* s){
+	if (s->nCornici>0) s->cornici[s->nCornici-1].finePre=emit_pos();
 }
 
 // inizio del corpo (fine della riga di firma)
@@ -2963,6 +2975,7 @@ void frecciaPreChiudi(parserState* s){
 	contrattoChiudi(s);
 	int n=frecciaMessaggio(s,s->condRiga,s->condByte,s->tokRiga,s->tokByte);
 	emit_i(P_PRE,n);
+	preFinito(s);
 }
 // dopo >>: il post comincia con la LINE della riga della freccia
 void frecciaPostApri(parserState* s){
@@ -3092,9 +3105,14 @@ static void posizioniAzzera(parserState* s){
 }
 
 // "..." in fondo alla firma: lo scope della funzione e la cornice aperta da corpoApri sono in cima
+static char* nativoTesto=NULL;               // da nativoSospendi a corpoSospendi
+static void nativoRiprendi(parserState* s,corpoSospeso* c);
+static void nativoPost(parserState* s,corpoSospeso* c,int l);
+static int nativoLabel;
 void corpoSospendi(parserState* s,int genere,int modif){
 	int fine=genere==TOK_FUNC?P_ENDFUNC:P_ENDPROC;
 	if (s->nScopi<2 || s->nCornici==0 || s->scopi[s->nScopi-1].nome==NULL) {   // dopo un errore di sintassi
+		free(nativoTesto);nativoTesto=NULL;
 		contrattiChiudi(s);emit(fine);implFunzChiudi(s);scopeChiudi(s);
 		return;
 	}
@@ -3110,6 +3128,7 @@ void corpoSospendi(parserState* s,int genere,int modif){
 	c->nome=malloc(strlen(f->nome)+(inClasse?strlen(cl->nome):0)+2);
 	sprintf(c->nome,"%s%s%s",inClasse?cl->nome:"",inClasse?".":"",f->nome);
 	c->genere=genere;
+	c->nativo=nativoTesto;nativoTesto=NULL;
 	c->riga=s->firmaRiga;c->colonna=s->firmaColonna;
 	c->classe=inClasse?s->nClassi:-1;          // le classi non si annidano: e' la prossima che si chiude
 	// la cornice: intervalli (relativi all'inizio del corpo) e nomi old, poi il suo p-code
@@ -3167,6 +3186,7 @@ void corpoRiprendi(parserState* s,int genere,const char* classe,const char* nome
 	emit_inserisciTesto(emit_pos(),c->testo,c->len);
 	for(int i=0;i+2<c->nInt;i+=3)
 		intervallo(s,c->intervalli[i],s->ripresaInizio+c->intervalli[i+1],s->ripresaInizio+c->intervalli[i+2]);
+	s->cornici[s->nCornici-1].finePre=emit_pos();   // i pre della freccia
 	for(int i=0;i<c->nOld;i++) {elencoAggiungi(&s->oldNomi,&s->nOld,&s->capOld,c->oldNomi[i]);free(c->oldNomi[i]);}
 	c->nOld=0;
 	free(c->testo);
@@ -3176,8 +3196,10 @@ void corpoRiprendi(parserState* s,int genere,const char* classe,const char* nome
 // end del corpo ripreso
 void corpoRipresoChiudi(parserState* s){
 	if (s->ripresa==-1) return;
-	contrattiChiudi(s);
 	corpoSospeso* c=s->ripresa>=0?&s->corpi[s->ripresa]:NULL;
+	if (c && c->nativo) nativoRiprendi(s,c);
+	contrattiChiudi(s);
+	if (c && c->nativo) nativoPost(s,c,nativoLabel);
 	int len;
 	char* testo=emit_stacca(s->ripresaInizio,&len);
 	posizioniAzzera(s);
@@ -3576,9 +3598,223 @@ void moduloDescrittivo(parserState* s,const char* nome){
 		errorePuro(s,s->moduloRiga,s->moduloColonna,s->moduloByte,"'%s' is not a builtin module\n",nome);
 }
 
-// native in fondo a una firma o a una costante
+// --- native (change librerie-native): il corpo di una func/proc del modulo e' nella libreria C++ accanto
+// al .pcd. Il corpo cpl2 diventa: [PURE] NATIVE_ARGS n, old, pre, NATIVE "<L|-> f firma", [corpo di
+// riserva, LABEL L], post. La firma e' scritta nell'operando: l'interprete la confronta con quella della
+// libreria prima di eseguire il modulo
+
+// le func/proc native del sorgente, per --native
+typedef struct nativa {
+	char* nome;
+	int riga;
+	char* ris;          // "int!", "array[int]!" (solo native auto), "" per una proc
+	int n;
+	char** parm;        // i nomi
+	char** tipi;
+	char* firma;
+	int automatica;     // native auto (change traduzione-cpp)
+	char impronta[12];  // " #3f2a91c0", calcolata a fine sorgente (improntePcode)
+} nativa;
+static nativa* theNative=NULL;
+static int nNative=0,capNative=0;
+
+static void nativeSvuota(void){
+	for(int i=0;i<nNative;i++){
+		for(int j=0;j<theNative[i].n;j++) {free(theNative[i].parm[j]);free(theNative[i].tipi[j]);}
+		free(theNative[i].ris);free(theNative[i].parm);free(theNative[i].tipi);free(theNative[i].nome);free(theNative[i].firma);
+	}
+	nNative=0;
+}
+
+// native in fondo a una firma: dove e' ammesso (i tipi li guarda nativoFirma)
 void nativoControlla(parserState* s){
-	if (!s->descrittivo) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is allowed only in a builtin module\n","native");
+	if (s->descrittivo || s->inConst) return;   // const ... native: costanteNativa
+	scope* f=s->nScopi>0?&s->scopi[s->nScopi-1]:NULL;
+	if (replOpzione)
+		errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is not allowed in the interactive session\n","native");
+	else if (s->nScopi!=2 || f->funzione!=SCOPE_FUNZIONE || f->npt>0)
+		errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is allowed only for a func or proc of the module\n","native");
+}
+
+// il tipo emesso subito prima di pos: una base, con o senza !, e per native auto (change contenitori-cpp) un
+// array o un dict. NULL se e' un altro tipo; *inizio e' dove comincia
+static int nativoContenitori=0;
+static char* nativoTipoDa(int pos,int* inizio){
+	char op[8];
+	int c=0,non=0;
+	do {pos=emit_precedente(pos);if (pos<0) return NULL;emit_leggi(pos,&c,op,sizeof(op));} while (c==P_LINE);
+	if (c==P_NOT_TYPE) {
+		non=1;
+		do {pos=emit_precedente(pos);if (pos<0) return NULL;emit_leggi(pos,&c,op,sizeof(op));} while (c==P_LINE);
+	}
+	*inizio=pos;
+	const char* t=c==P_INT_TYPE?"int":c==P_FLOAT_TYPE?"float":c==P_BOOL_TYPE?"bool":c==P_STR_TYPE?"str":NULL;
+	char* r;
+	if (t!=NULL) {r=malloc(strlen(t)+2);sprintf(r,"%s%s",t,non?"!":"");return r;}
+	if (!nativoContenitori || (c!=P_ARRAY_TYPE && c!=P_DICT_TYPE)) return NULL;
+	char* el=nativoTipoDa(pos,inizio);
+	if (el==NULL) return NULL;
+	r=malloc(strlen(el)+10);
+	sprintf(r,"%s[%s]%s",c==P_ARRAY_TYPE?"array":"dict",el,non?"!":"");
+	free(el);
+	return r;
+}
+static char* nativoTipo(int pos){int i;return nativoTipoDa(pos,&i);}
+static const char* nativoAmmessi(void){return nativoContenitori?"int, float, bool, str, or an array or dict of them":"int, float, bool or str";}
+
+// la testata di una func/proc native: legge la firma dal p-code gia' emesso, la controlla, la registra
+// per --native e mette NATIVE_ARGS in testa al corpo. Ritorna "f firma" (da liberare), NULL con un errore
+static char* nativoFirma(parserState* s,int genere){
+	if (s->descrittivo || replOpzione || s->nScopi!=2 || s->nCornici==0 || s->scopi[1].nome==NULL || s->scopi[1].npt>0) return NULL;
+	const char* f=s->scopi[1].nome;
+	nativa x;
+	memset(&x,0,sizeof(x));
+	int errori=s->errors,c,pos=s->firmaPos,dentro=0;
+	static char op[2000];
+	if (genere==TOK_FUNC && (x.ris=nativoTipo(emit_precedente(pos)))==NULL) {
+		diagPos(s->firmaRiga,s->firmaColonna,"native '%s': the result must be %s\n",f,nativoAmmessi());
+		s->errors++;
+	}
+	if (x.ris==NULL) x.ris=strdup("");
+	while (pos>=0){
+		int dopo=emit_leggi(pos,&c,op,sizeof(op));
+		if (dopo<0 || (c==P_ENDPARM && !dentro)) break;
+		if (c==P_ENDPARM_DEFAULT) dentro=0;
+		else if (!dentro && (c==P_PARM || c==P_PARM_DEFAULT || c==P_PARM_REF || c==P_PARM_REF_DEFAULT || c==P_PARM_VA || c==P_PARM_VD)){
+			x.parm=realloc(x.parm,(x.n+1)*sizeof(char*));
+			x.tipi=realloc(x.tipi,(x.n+1)*sizeof(char*));
+			x.tipi[x.n]=c==P_PARM || c==P_PARM_DEFAULT?nativoTipo(pos):NULL;
+			if (x.tipi[x.n]==NULL) {
+				x.tipi[x.n]=strdup("?");
+				diagPos(s->firmaRiga,s->firmaColonna,"native '%s': parameter '%s' must be %s\n",f,op,nativoAmmessi());
+				s->errors++;
+			}
+			x.parm[x.n++]=strdup(op);
+			dentro=c==P_PARM_DEFAULT || c==P_PARM_REF_DEFAULT;
+		}
+		pos=dopo;
+	}
+	size_t lun=32+strlen(x.ris);
+	for(int j=0;j<x.n;j++) lun+=strlen(x.tipi[j])+2;
+	x.firma=malloc(lun);
+	strcpy(x.firma,genere==TOK_FUNC?"func ":"proc ");
+	if (genere==TOK_FUNC) {strcat(x.firma,x.ris);strcat(x.firma," ");}
+	strcat(x.firma,"(");
+	for(int j=0;j<x.n;j++) {if (j) strcat(x.firma,", ");strcat(x.firma,x.tipi[j]);}
+	strcat(x.firma,")");
+	x.nome=strdup(f);
+	x.riga=s->firmaRiga;
+	if (nNative==capNative) {capNative=capNative?capNative*2:16;theNative=realloc(theNative,capNative*sizeof(nativa));}
+	theNative[nNative++]=x;
+	// NATIVE_ARGS all'inizio della cornice, prima degli old e dei pre
+	struct cornice* k=&s->cornici[s->nCornici-1];
+	sprintf(op,"%d",x.n);
+	int len=emit_inserisci(k->inizio,P_NATIVE_ARGS,op);
+	for(int i=k->baseInt;i+2<s->nInt;i+=3) {s->intervalli[i+1]+=len;s->intervalli[i+2]+=len;}
+	k->inizio+=len;k->finePre+=len;
+	if (s->errors>errori) return NULL;
+	char* t=malloc(strlen(f)+strlen(x.firma)+14);
+	sprintf(t,"%s %s",f,x.firma);
+	return t;
+}
+
+// func f() native: il corpo e' solo NATIVE (contrattiChiudi porta poi i post in fondo)
+void nativoChiudi(parserState* s,int genere){
+	char* t=nativoFirma(s,genere);
+	if (t==NULL) return;
+	char* op=malloc(strlen(t)+3);
+	sprintf(op,"- %s",t);
+	emit_s(P_NATIVE,op);
+	free(op);free(t);
+}
+
+// func f() native ...: il corpo di riserva arriva con "... func f"
+void nativoSospendi(parserState* s,int genere){
+	if (s->descrittivo) erroreDescrittivo(s);
+	free(nativoTesto);
+	nativoTesto=nativoFirma(s,genere);
+}
+
+// native auto (change traduzione-cpp): come native ..., ma il C++ lo scrive il compilatore. Si riduce alla
+// parola auto, prima del corpo o dei "..."
+void nativoAuto(parserState* s,const char* parola){
+	nativoControlla(s);
+	if (strcmp(parola,"auto")!=0)
+		errorePuro(s,s->idRiga,s->idColonna,s->idByte,"after 'native' only 'auto' or '...' is allowed, not '%s'\n",parola);
+	else if (s->descrittivo) erroreDescrittivo(s);
+	free(nativoTesto);
+	nativoContenitori=1;
+	nativoTesto=nativoFirma(s,s->funzProc);
+	nativoContenitori=0;
+	if (nativoTesto) {
+		theNative[nNative-1].automatica=1;
+		strcat(nativoTesto," #00000000");      // il posto dell'impronta (improntePcode in traduci.c)
+	}
+	s->autoInizio=s->firmaPos;
+	s->autoRiga=s->firmaRiga;s->autoColonna=s->firmaColonna;
+}
+
+// end di un corpo scritto sotto la firma: come corpoRipresoChiudi, ma il corpo e' gia' al suo posto
+static void nativoRiprendi(parserState* s,corpoSospeso* c);
+static void nativoPost(parserState* s,corpoSospeso* c,int l);
+void nativoAutoChiudi(parserState* s){
+	corpoSospeso c;
+	memset(&c,0,sizeof(c));
+	c.nativo=nativoTesto;nativoTesto=NULL;
+	if (c.nativo==NULL || s->nCornici==0) {contrattiChiudi(s);free(c.nativo);return;}
+	c.riga=s->autoRiga;c.colonna=s->autoColonna;
+	c.nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";
+	nativoRiprendi(s,&c);
+	contrattiChiudi(s);
+	s->ripresaInizio=s->autoInizio;
+	nativoPost(s,&c,nativoLabel);
+	free(c.nativo);
+}
+
+// end del corpo di riserva, prima di contrattiChiudi: NATIVE subito dopo l'ultimo pre, la sua etichetta
+// in fondo; i post e gli old registrati piu' avanti si spostano
+static void nativoRiprendi(parserState* s,corpoSospeso* c){
+	struct cornice* k=&s->cornici[s->nCornici-1];
+	char* op=malloc(strlen(c->nativo)+16);
+	char riga[16];
+	nativoLabel=s->labelCnt++;
+	int p=k->finePre;
+	sprintf(riga,"%d",c->riga);
+	int len=emit_inserisci(p,P_LINE,riga);    // un errore del C++ e' alla riga della dichiarazione
+	sprintf(op,"%d %s",nativoLabel,c->nativo);
+	len+=emit_inserisci(p+len,P_NATIVE,op);
+	free(op);
+	for(int i=k->baseInt;i+2<s->nInt;i+=3)
+		if (s->intervalli[i+1]>=p) {s->intervalli[i+1]+=len;s->intervalli[i+2]+=len;}
+	emit_i(P_LABEL,nativoLabel);
+}
+
+// dopo contrattiChiudi: i post, dopo LABEL, non possono nominare una var del corpo di riserva, che con
+// la libreria non esiste
+static void nativoPost(parserState* s,corpoSospeso* c,int l){
+	static char op[2000],nome[2000];
+	int cod,pos=emit_pos();
+	while ((pos=emit_precedente(pos))>=s->ripresaInizio){          // il primo LABEL l dal fondo
+		emit_leggi(pos,&cod,op,sizeof(op));
+		if (cod==P_LABEL && atoi(op)==l) break;
+	}
+	for(int p=pos;p>=s->ripresaInizio;){
+		int dopo=emit_leggi(p,&cod,op,sizeof(op));
+		if (dopo<0) break;
+		p=dopo;
+		if (cod!=P_LOAD_LOCAL) continue;
+		op[strcspn(op," ")]='\0';
+		for(int q=s->ripresaInizio;q<pos;){
+			int cv;
+			q=emit_leggi(q,&cv,nome,sizeof(nome));
+			if (q<0) break;
+			if ((cv==P_VAR || cv==P_VAR_STORE) && strncmp(nome,"old.",4)!=0 && strcmp(nome,op)==0){
+				diagPos(c->riga,c->colonna,"native '%s': a post cannot use '%s', a variable of the cpl2 body\n",c->nome,op);
+				s->errors++;
+				return;
+			}
+		}
+	}
 }
 
 // class str, class array...: i metodi di un tipo del linguaggio
@@ -3589,6 +3825,7 @@ void classeTipo(parserState* s,const char* nome){
 
 // const <tipo> <nome> native: una costante senza valore
 void costanteNativa(parserState* s,const char* nome){
+	if (!s->descrittivo) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a '%s' constant is allowed only in a builtin module\n","native");
 	s->inConst=0;
 	listaVarSvuota(s);
 	emit_s(P_VAR,nome);
@@ -3819,6 +4056,13 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 	} else if ((codice==TOK_ABSTRACT || codice==TOK_NATIVE || (codice==TOK_PUNTINI && s->nPar==0)) && s->bloccoIstr){
 		if (s->nBlocchi>0) s->nBlocchi--;
 		s->bloccoIstr=0;
+		s->nativeIstr=codice==TOK_NATIVE;
+	} else {
+		if (s->nativeIstr && codice==TOK_ID && strcmp(testo,"auto")==0) {   // native auto: il corpo c'e', il blocco si riapre
+			s->nBlocchi++;                                                  // (la sua apertura e' ancora in blocchi[])
+			s->bloccoIstr=1;
+		}
+		s->nativeIstr=0;
 	}
 	s->puntiniIstr=(s->inizioIstr && codice==TOK_PUNTINI);
 	s->inizioIstr=(codice==TOK_EOL);
@@ -3873,6 +4117,24 @@ static int fineRiga(const char* line){
 	return n;
 }
 
+// un nome cpl2 in C++: con "_" in fondo se e' una parola riservata, una macro o un nome del raccordo
+static const char* nomeCpp(const char* n,char* out){
+	static const char* riservate[]={"alignas","alignof","and","and_eq","asm","auto","bitand","bitor","bool","break","case",
+		"catch","char","char8_t","char16_t","char32_t","class","co_await","co_return","co_yield","compl","concept","const",
+		"const_cast","consteval","constexpr","constinit","continue","cpl2","decltype","default","delete","do","double",
+		"dynamic_cast","else","enum","explicit","export","extern","false","float","for","friend","goto","if","inline","int",
+		"int64_t","long","mutable","namespace","new","noexcept","not","not_eq","nullptr","operator","or","or_eq","private",
+		"protected","public","register","reinterpret_cast","requires","return","short","signed","sizeof","static",
+		"static_assert","static_cast","std","struct","switch","template","this","thread_local","tm","throw","true","try","typedef",
+		"typeid","typename","union","unsigned","using","virtual","void","volatile","wchar_t","while","xor","xor_eq",
+		"assert","errno","stdin","stdout","stderr","EOF","NULL",NULL};
+	strcpy(out,n);
+	for(int i=0;riservate[i];i++) if (strcmp(riservate[i],n)==0) strcat(out,"_");
+	return out;
+}
+
+#include "traduci.c"
+
 int parse(FILE* f){
 	// parte mia
 	initpcodetxt();
@@ -3893,6 +4155,7 @@ int parse(FILE* f){
     pParser = ParseAlloc(malloc);
     initParserState(&sState);
     sState.sc=&s;
+    nativeSvuota();                        // change librerie-native
     scopeApri(&sState,SCOPE_MODULO);       // il livello del modulo: i suoi nomi hanno posizioni come un frame
     //ParseTrace(stdout,"TRACE:");
     while (!feof(f) && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
@@ -3928,6 +4191,7 @@ int parse(FILE* f){
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out. Un modulo descrittivo
     // non ne ha (change moduli-descrittivi)
+    if (!sState.descrittivo) improntePcode();   // change traduzione-cpp: guarda le native auto, prima di scrivere
     if (sState.descrittivo) emit_tronca(0); else emit_flush();
     return sState.errors+s.errori;
 }
@@ -4002,15 +4266,142 @@ FILE* openSource(const char* arg, const char** resolved){
 // D6: le opzioni del compilatore. Un argomento che comincia con "-" e non e' il solo "-"
 // non arriva mai fra i sorgenti. La prima (change repl) e' --repl, usata dalla sessione
 // interattiva dell'interprete per sapere se un pezzo e' completo.
-#define N_OPT 1
+static int nativeOpzione=0;    // --native: scrive il raccordo per la libreria C++ (change librerie-native)
+#define N_OPT 2
 static const cliOpzione tabOpzioni[N_OPT]={
-	{"repl",0,NULL,"exit with 2, printing nothing, when the input ends inside an open block or bracket",CLI_OPZIONE,&replOpzione}
+	{"repl",0,NULL,"exit with 2, printing nothing, when the input ends inside an open block or bracket",CLI_OPZIONE,&replOpzione},
+	{"native",0,NULL,"also write <x>_native.h and <x>_native.cpp for the native funcs and procs",CLI_OPZIONE,&nativeOpzione}
 };
 
 // il codice di uscita: il numero di errori; con --repl 0 (compilato), 1 (errori), 2 (incompleto)
 static int codiceUscita(int errors){
 	if (!replOpzione) return errors;
 	return errors?1:(replIncompleto?2:0);
+}
+
+// --- --native: <x>_native.h e <x>_native.cpp accanto al .pcd, da compilare con <x>.cpp ---
+
+#define NATIVO_MARCA "// Generated by \"compiler --native"
+
+// il tipo C++ di un tipo della firma; parm: come parametro (una str per riferimento)
+static const char* tipoCpp(const char* t,int parm){
+	int opt=t[strlen(t)-1]!='!';
+	switch (t[0]){
+		case 'i': return opt?"std::optional<int64_t>":"int64_t";
+		case 'f': return opt?"std::optional<double>":"double";
+		case 'b': return opt?"std::optional<bool>":"bool";
+		default: return opt?(parm?"const std::optional<std::string>&":"std::optional<std::string>")
+		                   :(parm?"const std::string&":"std::string");
+	}
+}
+
+// apre un file del raccordo; uno che non ha scritto il compilatore non si tocca
+static FILE* raccordoApri(const char* path){
+	char riga[200]="";
+	FILE* f=fopen(path,"r");
+	if (f!=NULL){
+		int ok=fgets(riga,sizeof(riga),f)==NULL || strncmp(riga,NATIVO_MARCA,strlen(NATIVO_MARCA))==0;
+		fclose(f);
+		if (!ok) {diag("%s was not generated by the compiler: not overwritten\n",path);return NULL;}
+	}
+	f=fopen(path,"w");
+	if (f==NULL) diag("cannot write %s: %s\n",path,strerror(errno));
+	return f;
+}
+
+// ritorna il numero di errori
+static int raccordoNativo(const char* sorgente,const char* pcd){
+	if (nNative==0) {diag("note: no native func or proc\n");return 0;}
+	const char* slash=strrchr(sorgente,'/');
+	const char* src=slash!=NULL?slash+1:sorgente;
+	char stem[2000],mod[2010],ns[2010],path[2020],n[2010];
+	snprintf(stem,sizeof(stem),"%s",pcd);
+	stem[strlen(stem)-4]='\0';
+	slash=strrchr(stem,'/');
+	const char* base=slash!=NULL?slash+1:stem;
+	int ok=isalpha((unsigned char)base[0]) || base[0]=='_';
+	for(const char* p=base;*p;p++) if (!isalnum((unsigned char)*p) && *p!='_') ok=0;
+	if (!ok) {diag("module name '%s' is not a valid C++ name\n",base);return 1;}
+	snprintf(mod,sizeof(mod),"%s",base);
+	nomeCpp(mod,ns);
+	int automatiche=0;
+	const char* tradotto="";
+	for(int i=0;i<nNative;i++) automatiche+=theNative[i].automatica;
+	int contenitori=0;                             // change contenitori-cpp: un array o un dict in una firma
+	for(int i=0;i<nNative;i++) contenitori|=conContenitori(&theNative[i]);
+	if (automatiche) {                             // change traduzione-cpp
+		int e=traduciTutte(sorgente,ns,&tradotto);
+		if (e) return e;                             // niente file C++: il .pcd resta valido
+	}
+	snprintf(path,sizeof(path),"%s_native.h",stem);
+	FILE* h=raccordoApri(path);
+	if (h==NULL) return 1;
+	fprintf(h,NATIVO_MARCA " %s\": do not edit\n#pragma once\n#include \"cpl2_native.h\"\nnamespace %s {\n",src,ns);
+	for(int i=0;i<nNative;i++){
+		nativa* x=&theNative[i];
+		if (automatiche && x->automatica && thePos[i].contratti) {
+			fprintf(h,"// %s: not callable from C++, its contracts cannot be translated\n",x->nome);
+			continue;
+		}
+		if (conContenitori(x)) {
+			fprintf(h,"// %s: not callable from C++, it has an array or a dict\n",x->nome);
+			continue;
+		}
+		int w=fprintf(h,"%s %s(",x->ris[0]?tipoCpp(x->ris,0):"void",nomeCpp(x->nome,n));
+		for(int j=0;j<x->n;j++) w+=fprintf(h,"%s%s %s",j?", ":"",tipoCpp(x->tipi[j],1),nomeCpp(x->parm[j],n));
+		w+=fprintf(h,");");
+		fprintf(h,"%*s// %s:%d\n",w<58?60-w:2,"",src,x->riga);
+	}
+	fprintf(h,"}\n");
+	int errori=fclose(h)!=0;
+	snprintf(path,sizeof(path),"%s_native.cpp",stem);
+	FILE* c=raccordoApri(path);
+	if (c==NULL) return errori+1;
+	fprintf(c,NATIVO_MARCA " %s\": do not edit\n%s#include \"%s_native.h\"\n",src,
+	        automatiche?(contenitori || usaContenitori?"#include \"cpl2_contenitori.h\"\n":"#include \"cpl2_auto.h\"\n"):"",mod);
+	if (automatiche) {
+		fputs(tradotto,c);
+		// le stesse func per il C++ scritto a mano
+		fprintf(c,"namespace %s {\n",ns);
+		for(int i=0;i<nNative;i++){
+			nativa* x=&theNative[i];
+			if (!x->automatica || thePos[i].contratti || conContenitori(x)) continue;
+			fprintf(c,"%s %s(",x->ris[0]?tipoCpp(x->ris,0):"void",nomeCpp(x->nome,n));
+			for(int j=0;j<x->n;j++) fprintf(c,"%s%s p%d",j?", ":"",tipoCpp(x->tipi[j],1),j);
+			fprintf(c,"){%s%scpl2_tr::checked::%s(",x->ris[0]?"return ":"",x->ris[0]?"cpl2::rt::opt(":"",nomeCpp(x->nome,n));
+			for(int j=0;j<x->n;j++) fprintf(c,"%sp%d",j?",":"",j);
+			fprintf(c,")%s;}\n",x->ris[0]?")":"");
+		}
+		fprintf(c,"}\n");
+	}
+	for(int i=0;i<nNative;i++){
+		nativa* x=&theNative[i];
+		fprintf(c,"static void n_%s(const cpl2_call* c,const cpl2_value*%s){\n  ",x->nome,x->n?" a":"");
+		if (x->automatica) {
+			fprintf(c,"cpl2::rt::guardia%s(c,[&]{ %scpl2_tr::body::%s(",conContenitori(x)?"C":"",
+			        x->ris[0]?(contenitoreT(x->ris[0])?"cpl2::rt::daiC(c,":"cpl2::rt::dai(c,"):"",nomeCpp(x->nome,n));
+			for(int j=0;j<x->n;j++) {
+				char g=tipoDiFirma(x->tipi[j]);
+				fprintf(c,"%scpl2::rt::da<%s>::get(a[%d]",j?",":"",cTnc(g,contenitoreT(g)?tipoTesto(x->tipi[j]):NULL,nilDiFirma(x->tipi[j])),j);
+				if (contenitoreT(g)) fprintf(c,",cpl2::rt::tipo(\"%s\")",x->tipi[j]);
+				fprintf(c,")");
+			}
+			fprintf(c,")%s; });\n}\n",x->ris[0]?")":"");
+			continue;
+		}
+		fprintf(c,"cpl2::guard(c,[&]{ ");
+		char r[40];
+		snprintf(r,sizeof(r),"%s",x->ris[0]?tipoCpp(x->ris,0):"");
+		if (r[0]) fprintf(c,"cpl2::give<%s>(c,",r);
+		fprintf(c,"::%s::%s(",ns,nomeCpp(x->nome,n));
+		for(int j=0;j<x->n;j++) fprintf(c,"%scpl2::conv<%s>::from(a[%d])",j?",":"",tipoCpp(x->tipi[j],0),j);
+		fprintf(c,")%s; });\n}\n",r[0]?")":"");
+	}
+	fprintf(c,"static const cpl2_function library_functions[]={\n");
+	for(int i=0;i<nNative;i++) fprintf(c,"  {\"%s\",\"%s%s\",n_%s},\n",theNative[i].nome,theNative[i].firma,theNative[i].impronta,theNative[i].nome);
+	fprintf(c,"};\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void){\n"
+	          "  static const cpl2_library l={%d,\"%s\",%d,library_functions};\n  return &l;\n}\n",contenitori?3:automatiche?2:1,mod,nNative);
+	return errori+(fclose(c)!=0);
 }
 
 // la diagnostica dell'errore di scansione dice quale opzione e' stata rifiutata e
@@ -4049,6 +4440,12 @@ int main(int argc, char** argv){
 		free(sorgenti);
 		return 1;
 	}
+	for (i=0;nativeOpzione && i<=nSorgenti;i++)
+		if (replOpzione || nSorgenti==0 || (i<nSorgenti && strcmp(sorgenti[i],"-")==0)) {
+			diag("--native needs a source file\n");
+			free(sorgenti);
+			return 1;
+		}
 	if (nSorgenti==0) {
 		// nessun sorgente in command line: percorso di sempre, il p-code va su
 		// stdout e le diagnostiche escono senza prefisso (vedi D5)
@@ -4108,10 +4505,12 @@ int main(int argc, char** argv){
 			continue;
 		}
 		emit_out=fOut;
-		errors+=parse(fIn);
+		int err=parse(fIn);
 		emit_out=stdout;
 		fclose(fIn);
 		fclose(fOut);
+		if (nativeOpzione && err==0) err=raccordoNativo(resolved,pcdPath);
+		errors+=err;
 	}
 	free(sorgenti);
 	return codiceUscita(errors);

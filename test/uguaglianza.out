@@ -27,3 +27,5 @@ y vuoto
 144: the right operand of + is nil
 150: the right operand of < is nil
 156: the right operand of < is nil
+true true true true false false true
+true true true false

@@ -1,0 +1,18 @@
+-- moduli descrittivi: errori di compilazione, verificati a mano (vedi test/moduli_descrittivi.cpl)
+--
+--   builtin module matematica            'matematica' is not a builtin module   (sul nome)
+--   builtin module math  dopo un'altra istruzione, o due volte
+--                                        'builtin module' must be the first statement
+--   in una descrizione, sul primo token dell'istruzione (una volta per una func con il corpo):
+--     ? 1, var int i, import time, func int f() con un corpo, func int f() abstract,
+--     proc p() ..., const int k := 1, e in una classe var, const, enum, with, invariant
+--                                        a builtin module can only contain declarations
+--   in un sorgente senza intestazione:
+--     const int k native                 a 'native' constant is allowed only in a builtin module
+--     class str                          class 'str' is allowed only in a builtin module
+--   var int native, var int module       syntax error: unexpected reserved word ...
+--   nella sessione interattiva           'builtin module' is not allowed in the interactive session
+--
+-- una nota, che non conta fra gli errori, per un file.cpl, math.cpl o time.cpl senza intestazione:
+--   math.cpl: note: 'math' is a built-in module: import math never reads this file
+? builtin.At("a", "casa")                -- builtin resta un'espressione: 1

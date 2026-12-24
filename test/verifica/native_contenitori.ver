@@ -1,0 +1,26 @@
+native_contenitori:5: operand proved
+native_contenitori:5: invariant proved
+native_contenitori:5: invariant proved
+native_contenitori:6: operand proved
+native_contenitori:7: operand proved
+native_contenitori:7: overflow proved
+native_contenitori:7: type of result proved
+native_contenitori:9: operand proved
+native_contenitori:9: post proved
+native_contenitori:9: type of result proved
+native_contenitori:13: index refuted
+  counterexample: a = <other value>
+native_contenitori:16: index proved
+native_contenitori:19: modifiable proved assuming containers
+native_contenitori:19: type of element proved assuming containers
+native_contenitori:20: overflow proved
+native_contenitori:20: index proved
+native_contenitori:20: modifiable proved assuming containers
+native_contenitori:20: type of element proved assuming containers
+native_contenitori:21: modifiable proved assuming containers
+native_contenitori:21: type of element proved assuming containers
+native_contenitori:22: assert proved
+native_contenitori:25: assert proved
+native_contenitori:26: pre of primoSicuro not proved
+  possible counterexample: a = <other value>
+verify: 21 proved (6 assuming containers), 1 refuted, 1 not proved

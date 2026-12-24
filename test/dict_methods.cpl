@@ -112,3 +112,14 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+-- Keys() con il GC che parte mentre riempie l'array (cadeva: l'array nuovo non era ancora visto)
+var dict[int] tante := {}
+for int i := 1 to 3000
+  tante[i] := i
+end
+var array[str] chiavi := []
+for int i := 1 to 100
+  chiavi := tante.Keys()
+  assert chiavi[0] = "1" and chiavi[2999] = "999"
+end
+? chiavi.Len

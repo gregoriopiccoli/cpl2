@@ -19,12 +19,14 @@ DA FARE e FATTO: vedi todo.md
 #include <cmath>                // il modulo math (change modulo-math)
 #include <numeric>              // std::gcd (modulo math)
 #include <limits>
+#include "cpl2_math.h"            // con cpl2_testo.h: condivisi con il C++ tradotto (change traduzione-cpp)
 #include "ankler/unordered_dense.h"
 
 using namespace std;
 
 static int gcOpzione=0;
 static int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
+static int noNativeOpzione=0;   // --no-native: ignora le librerie native, esegue i corpi cpl2
 static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro .pcd prima di caricarli
 // change leggi-e-test: --laws/-l esegue le istruzioni test del programma principale (il suo modulo
 // e' theNomePrincipale); main stampa il riepilogo dei contatori
@@ -37,6 +39,7 @@ using namespace gc;
 
 #include "cli.c"
 #include "jit.cpp"
+#include "libreria.cpp"          // le librerie native dei moduli (change librerie-native)
 #ifdef _WIN32
 #include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
 #else
@@ -236,6 +239,8 @@ pcode* makePCode(int c,const char* s){
 	case P_GUARD: return new pcodeGuard(s);
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
+	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
+	case P_NATIVE: return new pcodeNative(s);
 	case P_PURE_READ: return new pcodePureRead(s);
 	case P_ABSTRACT: return new pcodeAbstract();
 	case P_TEST: return new pcodeTest(s);
@@ -1600,7 +1605,9 @@ struct posizioneErrore {
   const pcodeProgram* prg=nullptr;
   int pc=0;
   bool presa=false;
-  void registra(const pcodeProgram* p,int c){if (!presa) {prg=p;pc=c;presa=true;}}
+  bool delChiamante=false;            // il run() del corpo non la registra: vale la riga della chiamata (NATIVE_ARGS)
+  // fuori linea: dentro run() la faceva crescere e gcc non la inlinava piu' in procObj::call (+2% Ir)
+  __attribute__((noinline,cold)) void registra(const pcodeProgram* p,int c){if (delChiamante) delChiamante=false; else if (!presa) {prg=p;pc=c;presa=true;}}
   // la riga del sorgente: il primo LINE a ritroso da pc, 0 se non c'e'
   int riga() const {
 	if (prg==nullptr) return 0;
@@ -1837,6 +1844,57 @@ static bool jitControlla(const string& path){
   return false;
 }
 
+// le func/proc native di un programma appena letto (change librerie-native): apre la libreria accanto al
+// .pcd e collega ogni NATIVE alla sua funzione, se la firma e' quella. Una funzione che manca o non
+// corrisponde usa il corpo cpl2 di riserva, con una nota; senza riserva e' un errore: false, e il modulo
+// non si esegue. Se manca tutta la libreria e ogni funzione ha la riserva non si dice niente
+__attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, const string& path){
+  vector<pcodeNative*> native;
+  for (int i=0;i<prg.size();i++)
+	if (prg.get(i).getCode()==P_NATIVE) native.push_back(const_cast<pcodeNative*>(static_cast<const pcodeNative*>(&prg.get(i))));
+  if (native.empty()) return true;
+  bool ok=true;
+  if (noNativeOpzione) {
+	for (pcodeNative* n : native)
+	  if (n->label<0) {cerr << path << ": native '" << n->nome << "' has no cpl2 body" << endl;ok=false;}
+	return ok;
+  }
+  static ankerl::unordered_dense::set<string> dette;      // con -b un modulo si ricarica: ogni nota una volta
+  auto nota=[](const string& m){if (dette.insert(m).second) cerr << m << endl;};
+  bool tutteRiserva=true;
+  for (pcodeNative* n : native) if (n->label<0) tutteRiserva=false;
+  std::filesystem::path file=libreriaPercorso(path);
+  const libreriaNativa& l=libreriaDi(file);
+  if (l.tabella==nullptr) {
+	if (tutteRiserva) {
+	  if (!l.manca) nota(path+": note: native library "+file.string()+" not used: "+l.errore);
+	  return true;
+	}
+	if (l.manca) cerr << "native library not found: " << file.string() << endl;
+	else cerr << "native library " << file.string() << ": " << l.errore << endl;
+	return false;
+  }
+  for (pcodeNative* n : native) {
+	const cpl2_function* f=nullptr;
+	for (int i=0;i<l.tabella->count && f==nullptr;i++)
+	  if (n->nome==l.tabella->functions[i].name) f=&l.tabella->functions[i];
+	if (f!=nullptr && n->firma+n->impronta==f->signature) {n->funzione=f;continue;}
+	string sua=f==nullptr?"":f->signature;
+	size_t h=sua.find(" #");
+	if (h!=string::npos) sua.resize(h);
+	// il corpo cpl2 non e' quello da cui viene il C++ (change traduzione-cpp)
+	if (f!=nullptr && sua==n->firma && n->label>=0) {
+	  nota(path+": note: native '"+n->nome+"': the cpl2 body has changed: the cpl2 body is used");
+	  continue;
+	}
+	string m="native '"+n->nome+"': "+(f==nullptr?"not found in the library "+file.string()
+	                                             :"the library has "+sua+", expected "+n->firma);
+	if (n->label>=0) nota(path+": note: "+m+": the cpl2 body is used");
+	else {cerr << path << ": " << m << endl;ok=false;}
+  }
+  return ok;
+}
+
 // esegue un programma nel contesto di un modulo: il caricamento di un modulo e i pezzi della
 // sessione interattiva. Una sola chiamata a interp::run() per entrambi: un punto di chiamata in
 // piu' fa smettere gcc di inlinare run() in procObj::call (+1% Ir su fib(22), misurato)
@@ -1858,7 +1916,7 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   string oldDir = currentDir;
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
-  if (!loaded) {
+  if (!loaded || !collegaNative(*prg,modPath)) {
     delete prg;
     return nullptr;
   }
@@ -2429,208 +2487,68 @@ BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
 END_BUILTIN(typecheck)
 }
 
-// --- le stringhe come caratteri UTF-8: scritto a mano, senza locale ne' wchar_t, cosi' il
-// risultato e' lo stesso su ogni piattaforma
-
-// il carattere che inizia in s[i]: restituisce la sua lunghezza in byte e il code point in cp,
-// 0 se da li' non parte un carattere UTF-8 valido (continuazione isolata, sequenza troncata o
-// piu' lunga del necessario, surrogato, oltre U+10FFFF)
-static int utf8Carattere(const string& s,size_t i,char32_t& cp){
-  unsigned char c=s[i];
-  int n;
-  if (c<0x80)               {cp=c;return 1;}
-  else if ((c&0xE0)==0xC0)  {cp=c&0x1F;n=2;}
-  else if ((c&0xF0)==0xE0)  {cp=c&0x0F;n=3;}
-  else if ((c&0xF8)==0xF0)  {cp=c&0x07;n=4;}
-  else return 0;
-  if (i+n>s.size()) return 0;
-  for (int k=1;k<n;k++) {
-	unsigned char d=s[i+k];
-	if ((d&0xC0)!=0x80) return 0;
-	cp=(cp<<6)|(d&0x3F);
-  }
-  static const char32_t minimo[5]={0,0,0x80,0x800,0x10000};
-  if (cp<minimo[n] || cp>0x10FFFF || (cp>=0xD800 && cp<=0xDFFF)) return 0;
-  return n;
-}
-
-// la codifica UTF-8 di un code point gia' valido (0..0x10FFFF, niente surrogati): 1-4 byte
-static string utf8Codifica(char32_t cp){
-  string r;
-  if (cp<0x80) r+=(char)cp;
-  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
-  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
-  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
-  return r;
-}
-
-// il numero di caratteri di s; una stringa non valida fa fallire chi la usa
-static size_t utf8Conta(const string& s,const string& chi){
-  size_t n=0;
-  char32_t cp;
-  for (size_t i=0;i<s.size();n++) {
-	int l=utf8Carattere(s,i,cp);
-	if (l==0) throw domain_error(chi+": invalid UTF-8 string");
-	i+=l;
-  }
-  return n;
-}
-
-// l'offset in byte del carattere k (k = numero di caratteri: la fine della stringa); s e'
-// gia' stata validata, quindi basta saltare i byte di continuazione
-static size_t utf8Offset(const string& s,size_t k){
-  size_t i=0;
-  for (;i<s.size();i++) {
-	if (((unsigned char)s[i]&0xC0)==0x80) continue;
-	if (k==0) return i;
-	k--;
-  }
-  return i;
-}
-
-// il numero di caratteri nei primi b byte di una stringa valida
-static size_t utf8Caratteri(const string& s,size_t b){
-  size_t n=0;
-  for (size_t i=0;i<b;i++) if (((unsigned char)s[i]&0xC0)!=0x80) n++;
-  return n;
-}
-
-static void utf8Accoda(string& r,char32_t cp){
-  if (cp<0x80) r+=(char)cp;
-  else if (cp<0x800) {r+=(char)(0xC0|(cp>>6));r+=(char)(0x80|(cp&0x3F));}
-  else if (cp<0x10000) {r+=(char)(0xE0|(cp>>12));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
-  else {r+=(char)(0xF0|(cp>>18));r+=(char)(0x80|((cp>>12)&0x3F));r+=(char)(0x80|((cp>>6)&0x3F));r+=(char)(0x80|(cp&0x3F));}
-}
-
-// maiuscole e minuscole: lettere ASCII e Latin-1 (U+00E0-U+00FE <-> U+00C0-U+00DE, tranne
-// U+00F7 e U+00D7 che non sono lettere); ogni altro carattere resta, anche ß e ÿ, che non hanno
-// il corrispondente nel Latin-1
-static char32_t latin1Maiuscola(char32_t c){
-  if (c>='a' && c<='z') return c-32;
-  if (c>=0xE0 && c<=0xFE && c!=0xF7) return c-32;
-  return c;
-}
-static char32_t latin1Minuscola(char32_t c){
-  if (c>='A' && c<='Z') return c+32;
-  if (c>=0xC0 && c<=0xDE && c!=0xD7) return c+32;
-  return c;
-}
-static string utf8Converti(const string& s,const string& chi,char32_t (*f)(char32_t)){
-  utf8Conta(s,chi);
-  string r;
-  r.reserve(s.size());
-  char32_t cp;
-  for (size_t i=0;i<s.size();) {
-	i+=utf8Carattere(s,i,cp);
-	utf8Accoda(r,f(cp));
-  }
-  return r;
-}
-
-// l'indice 0-based, in caratteri, della occ-esima occorrenza di find in source, contando anche
-// quelle sovrapposte; -1 se non c'e'. daFine sceglie la direzione della ricerca. Si cerca in
-// byte e si converte: un find UTF-8 valido non combacia mai partendo da un byte di
-// continuazione, quindi anche il passo di un byte per le sovrapposte resta corretto.
-static int cercaOccorrenza(const string& chi,const string& find,const string& source,
-                           int64_t occ,bool daFine){
-  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
-  if (find.empty()) throw domain_error(chi+": find cannot be empty");
-  if (occ<1)        throw domain_error(chi+": occurrence must be >= 1");
-  utf8Conta(find,chi);
-  utf8Conta(source,chi);
-  size_t p = daFine ? source.rfind(find) : source.find(find);
-  for (int64_t k=1; k<occ && p!=string::npos; ++k){
-	if (daFine) p = (p==0 ? string::npos : source.rfind(find,p-1));
-	else        p = source.find(find,p+1);                    // +1: conta le sovrapposte
-  }
-  return p==string::npos ? -1 : (int)utf8Caratteri(source,p);
-}
+// le funzioni sulle stringhe sono in cpl2_testo.h, condivise con il C++ tradotto (change traduzione-cpp)
 
 BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
-  RETURN_INT(cercaOccorrenza("At",find,source,occurrence,false));
+  RETURN_INT(cpl2::testo::At(source,find,occurrence));
 END_BUILTIN(At)
 
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
-  RETURN_INT(cercaOccorrenza("RAt",find,source,occurrence,true));
+  RETURN_INT(cpl2::testo::RAt(source,find,occurrence));
 END_BUILTIN(RAt)
 
 // il codice del primo carattere: ASCII per 0-127, il code point Unicode oltre (le stringhe sono
 // UTF-8, change asc-chr); i caratteri dopo il primo si ignorano
 BUILTIN_FUNC(int, Asc, (P_NOTSTR(text)))
-  if (text.empty()) throw domain_error("Asc: empty string");
-  char32_t cp;
-  if (utf8Carattere(text,0,cp)==0) throw domain_error("Asc: invalid UTF-8 string");
-  RETURN_INT((int)cp);
+  RETURN_INT(cpl2::testo::Asc(text));
 END_BUILTIN(Asc)
 
 // il carattere di un codice, in UTF-8: 0..0x10FFFF senza i surrogati
 BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
-  // verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
-  if (code<0 || code>0x10FFFF || (code>=0xD800 && code<=0xDFFF))
-    throw domain_error("Chr: invalid code: "+to_string(code));
-  RETURN_STR(utf8Codifica((char32_t)code));
+  RETURN_STR(cpl2::testo::Chr(code));
 END_BUILTIN(Chr)
-
-// un argomento che conta caratteri non puo' essere negativo
-static void nonNegativo(const char* chi,const char* parametro,int64_t v){
-  if (v<0) throw domain_error(string(chi)+": "+parametro+" is negative");
-}
 
 // --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
 
 NATIVE_METHODS(str)
 
 BUILTIN_FUNC(str, Left, (P_NOTINT(count)))
-  nonNegativo("Left","count",count);
-  size_t n=utf8Conta(self,"Left");
-  RETURN_STR(self.substr(0,utf8Offset(self,min((size_t)count,n))));
+  RETURN_STR(cpl2::testo::Left(self,count));
 END_BUILTIN(Left)
 
 BUILTIN_FUNC(str, Right, (P_NOTINT(count)))
-  nonNegativo("Right","count",count);
-  size_t n=utf8Conta(self,"Right");
-  RETURN_STR(self.substr(utf8Offset(self,n-min((size_t)count,n))));
+  RETURN_STR(cpl2::testo::Right(self,count));
 END_BUILTIN(Right)
 
 // count assente (o nil): fino alla fine; start oltre la fine: stringa vuota
 BUILTIN_FUNC(str, Substr, (P_NOTINT(start), P_INT(count)))
-  nonNegativo("Substr","start",start);
-  if (count) nonNegativo("Substr","count",*count);
-  size_t n=utf8Conta(self,"Substr");
-  size_t da=min((size_t)start,n);
-  size_t a=count?min(da+(size_t)*count,n):n;
-  size_t b=utf8Offset(self,da);
-  RETURN_STR(self.substr(b,utf8Offset(self,a)-b));
+  RETURN_STR(cpl2::testo::Substr(self,start,count));
 END_BUILTIN(Substr)
 
 BUILTIN_FUNC(int, get_Len, ())
-  RETURN_INT((int)utf8Conta(self,"Len"));
+  RETURN_INT(cpl2::testo::Len(self));
 END_BUILTIN(get_Len)
 
 BUILTIN_FUNC(str, Upper, ())
-  RETURN_STR(utf8Converti(self,"Upper",latin1Maiuscola));
+  RETURN_STR(cpl2::testo::Upper(self));
 END_BUILTIN(Upper)
 
 BUILTIN_FUNC(str, Lower, ())
-  RETURN_STR(utf8Converti(self,"Lower",latin1Minuscola));
+  RETURN_STR(cpl2::testo::Lower(self));
 END_BUILTIN(Lower)
 
-// toglie ai due estremi spazi, tabulazioni, CR e LF (solo ASCII: si lavora sui byte)
+// toglie ai due estremi spazi, tabulazioni, CR e LF
 BUILTIN_FUNC(str, Trim, ())
-  utf8Conta(self,"Trim");
-  const char* spazi=" \t\r\n";
-  size_t a=self.find_first_not_of(spazi);
-  if (a==string::npos) RETURN_STR("");
-  RETURN_STR(self.substr(a,self.find_last_not_of(spazi)-a+1));
+  RETURN_STR(cpl2::testo::Trim(self));
 END_BUILTIN(Trim)
 
 // At e RAt come metodi: il ricevente al posto di source
 BUILTIN_FUNC(int, At, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
-  RETURN_INT(cercaOccorrenza("At",find,self,occurrence,false));
+  RETURN_INT(cpl2::testo::At(self,find,occurrence));
 END_BUILTIN(At)
 
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTINT_DEF(occurrence, 1)))
-  RETURN_INT(cercaOccorrenza("RAt",find,self,occurrence,true));
+  RETURN_INT(cpl2::testo::RAt(self,find,occurrence));
 END_BUILTIN(RAt)
 
 END_NATIVE_METHODS
@@ -2717,9 +2635,9 @@ END_BUILTIN(Remove)
 
 BUILTIN_FUNC(array_str, Keys, ())
   vector<string> k=chiaviOrdinate(self);
-  arrayObj* r=new arrayObj();
+  lockgc_ptr<arrayObj> r{new arrayObj()};                // ogni strObj nuova puo' far partire il GC
   for (const string& c:k) r->append(new strObj(c));
-  return r;
+  return r.get();
 END_BUILTIN(Keys)
 
 BUILTIN_FUNC(array_any, Values, ())
@@ -3514,233 +3432,160 @@ static inline int64_t mathInt(const obj* o){return static_cast<const intObj*>(o)
 static inline double mathDouble(const obj* o){
   return mathIntero(o)?(double)mathInt(o):static_cast<const floatObj*>(o)->value;
 }
-// la stampa di un float, come floatObj::print (senza creare un oggetto del GC)
-static string mathTesto(double x){
-  char buf[64];
-  auto [fine,ec]=to_chars(buf,buf+sizeof(buf),x);
-  string r(buf,fine);
-  if (r.find_first_of(".eEinfa")==string::npos) r+=".0";
-  return r;
-}
-[[noreturn]] __attribute__((noinline,cold)) static void mathErroreDominio(const char* nome,initializer_list<double> a){
-  string m=string(nome)+(a.size()>1?": arguments out of domain: ":": argument out of domain: ");
-  bool primo=true;
-  for (double x:a) { if (!primo) m+=", "; primo=false; m+=mathTesto(x); }
-  throw domain_error(m);
-}
-[[noreturn]] __attribute__((noinline,cold)) static void mathErroreInt(const char* nome,double x){
-  throw domain_error(string(nome)+": the value does not fit an int: "+mathTesto(x));
-}
-// il risultato reale r della funzione nome con argomenti a
-// verify ripete questa condizione: condizioniBI in verify.cpp (change domini-builtin-verify)
-static obj* mathReale(const char* nome,double r,initializer_list<double> a){
-  if (std::isnan(r)) {
-    bool argNan=false;
-    for (double x:a) if (std::isnan(x)) argNan=true;
-    if (!argNan) mathErroreDominio(nome,a);
-  }
-  return new floatObj(r);
-}
-// un double gia' intero (floor, ceil...) come int a 64 bit: [-2^63, 2^63), altrimenti errore
-static obj* mathVersoInt(const char* nome,double r,double x){
-  if (!(r>=-9223372036854775808.0 && r<9223372036854775808.0)) mathErroreInt(nome,x);
-  return nuovoInt((int64_t)r);
-}
-// il modulo di un int come uint64_t (anche INT64_MIN)
-static inline uint64_t mathModulo(int64_t a){return a<0?(uint64_t)0-(uint64_t)a:(uint64_t)a;}
+// i calcoli sono in cpl2_math.h, condivisi con il C++ tradotto (change traduzione-cpp)
 
 NATIVE_MODULE_PURO(math)
 
 // esponenziali e logaritmi
 BUILTIN_FUNC(float, Exp, (P_NOTFLOAT(x)))
-  return mathReale("Exp",std::exp(x),{x});
+  return new floatObj(cpl2::mate::Exp(x));
 END_BUILTIN(Exp)
 
 BUILTIN_FUNC(float, Ln, (P_NOTFLOAT(x)))
-  return mathReale("Ln",std::log(x),{x});
+  return new floatObj(cpl2::mate::Ln(x));
 END_BUILTIN(Ln)
 
 // in base 10 (log10: esatto sulle potenze di 10) o in base
 BUILTIN_FUNC(float, Log, (P_NOTFLOAT(x), P_NOTFLOAT_DEF(base, 10.0)))
-  if (base==10.0) return mathReale("Log",std::log10(x),{x});
-  if (!(base>0.0) || base==1.0) mathErroreDominio("Log",{x,base});
-  return mathReale("Log",std::log(x)/std::log(base),{x,base});
+  return new floatObj(cpl2::mate::Log(x,base));
 END_BUILTIN(Log)
 
 BUILTIN_FUNC(float, Log2, (P_NOTFLOAT(x)))
-  return mathReale("Log2",std::log2(x),{x});
+  return new floatObj(cpl2::mate::Log2(x));
 END_BUILTIN(Log2)
 
 // intera con base ed esponente interi, esponente >= 0 (per quadrati successivi, con il controllo
 // di overflow dell'aritmetica); reale altrimenti
 BUILTIN_FUNC(num, Pow, (P_NOTNUM(base), P_NOTNUM(exponent)))
-  if (mathIntero(base) && mathIntero(exponent) && mathInt(exponent)>=0) {
-    int64_t b=mathInt(base), e=mathInt(exponent), r=1;
-    while (e>0) {
-      if (e&1) { if (__builtin_mul_overflow(r,b,&r)) erroreTrabocco(); }
-      e>>=1;
-      if (e>0 && __builtin_mul_overflow(b,b,&b)) erroreTrabocco();
-    }
-    RETURN_INT(r);
-  }
-  double b=mathDouble(base), e=mathDouble(exponent);
-  return mathReale("Pow",std::pow(b,e),{b,e});
+  if (mathIntero(base) && mathIntero(exponent) && mathInt(exponent)>=0)
+    RETURN_INT(cpl2::mate::PowInt(mathInt(base),mathInt(exponent)));
+  return new floatObj(cpl2::mate::Pow(mathDouble(base),mathDouble(exponent)));
 END_BUILTIN(Pow)
 
 // potenze e radici
 BUILTIN_FUNC(num, Sqr, (P_NOTNUM(x)))
-  if (mathIntero(x)) {
-    int64_t r;
-    if (__builtin_mul_overflow(mathInt(x),mathInt(x),&r)) erroreTrabocco();
-    RETURN_INT(r);
-  }
-  double v=mathDouble(x);
-  return new floatObj(v*v);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Sqr(mathInt(x)));
+  return new floatObj(cpl2::mate::Sqr(mathDouble(x)));
 END_BUILTIN(Sqr)
 
 BUILTIN_FUNC(float, Sqrt, (P_NOTFLOAT(x)))
-  return mathReale("Sqrt",std::sqrt(x),{x});
+  return new floatObj(cpl2::mate::Sqrt(x));
 END_BUILTIN(Sqrt)
 
 BUILTIN_FUNC(float, Cbrt, (P_NOTFLOAT(x)))
-  return mathReale("Cbrt",std::cbrt(x),{x});
+  return new floatObj(cpl2::mate::Cbrt(x));
 END_BUILTIN(Cbrt)
 
 BUILTIN_FUNC(float, Hypot, (P_NOTFLOAT(x), P_NOTFLOAT(y)))
-  return mathReale("Hypot",std::hypot(x,y),{x,y});
+  return new floatObj(cpl2::mate::Hypot(x,y));
 END_BUILTIN(Hypot)
 
 // trigonometria (radianti)
 BUILTIN_FUNC(float, Sin, (P_NOTFLOAT(x)))
-  return mathReale("Sin",std::sin(x),{x});
+  return new floatObj(cpl2::mate::Sin(x));
 END_BUILTIN(Sin)
 
 BUILTIN_FUNC(float, Cos, (P_NOTFLOAT(x)))
-  return mathReale("Cos",std::cos(x),{x});
+  return new floatObj(cpl2::mate::Cos(x));
 END_BUILTIN(Cos)
 
 BUILTIN_FUNC(float, Tan, (P_NOTFLOAT(x)))
-  return mathReale("Tan",std::tan(x),{x});
+  return new floatObj(cpl2::mate::Tan(x));
 END_BUILTIN(Tan)
 
 BUILTIN_FUNC(float, Arcsin, (P_NOTFLOAT(x)))
-  return mathReale("Arcsin",std::asin(x),{x});
+  return new floatObj(cpl2::mate::Arcsin(x));
 END_BUILTIN(Arcsin)
 
 BUILTIN_FUNC(float, Arccos, (P_NOTFLOAT(x)))
-  return mathReale("Arccos",std::acos(x),{x});
+  return new floatObj(cpl2::mate::Arccos(x));
 END_BUILTIN(Arccos)
 
 BUILTIN_FUNC(float, Arctan, (P_NOTFLOAT(x)))
-  return mathReale("Arctan",std::atan(x),{x});
+  return new floatObj(cpl2::mate::Arctan(x));
 END_BUILTIN(Arctan)
 
 BUILTIN_FUNC(float, Arctan2, (P_NOTFLOAT(y), P_NOTFLOAT(x)))
-  return mathReale("Arctan2",std::atan2(y,x),{y,x});
+  return new floatObj(cpl2::mate::Arctan2(y,x));
 END_BUILTIN(Arctan2)
 
 BUILTIN_FUNC(float, Sinh, (P_NOTFLOAT(x)))
-  return mathReale("Sinh",std::sinh(x),{x});
+  return new floatObj(cpl2::mate::Sinh(x));
 END_BUILTIN(Sinh)
 
 BUILTIN_FUNC(float, Cosh, (P_NOTFLOAT(x)))
-  return mathReale("Cosh",std::cosh(x),{x});
+  return new floatObj(cpl2::mate::Cosh(x));
 END_BUILTIN(Cosh)
 
 BUILTIN_FUNC(float, Tanh, (P_NOTFLOAT(x)))
-  return mathReale("Tanh",std::tanh(x),{x});
+  return new floatObj(cpl2::mate::Tanh(x));
 END_BUILTIN(Tanh)
 
 // pi greco come letterale: M_PI non e' standard
 BUILTIN_FUNC(float, Radians, (P_NOTFLOAT(degrees)))
-  return mathReale("Radians",degrees*(3.141592653589793/180.0),{degrees});
+  return new floatObj(cpl2::mate::Radians(degrees));
 END_BUILTIN(Radians)
 
 BUILTIN_FUNC(float, Degrees, (P_NOTFLOAT(radians)))
-  return mathReale("Degrees",radians*(180.0/3.141592653589793),{radians});
+  return new floatObj(cpl2::mate::Degrees(radians));
 END_BUILTIN(Degrees)
 
 // numeri: interi con argomenti interi, float altrimenti
 BUILTIN_FUNC(num, Abs, (P_NOTNUM(x)))
-  if (mathIntero(x)) {
-    int64_t v=mathInt(x);
-    if (v==INT64_MIN) erroreTrabocco();
-    RETURN_INT(v<0?-v:v);
-  }
-  return new floatObj(std::fabs(mathDouble(x)));
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Abs(mathInt(x)));
+  return new floatObj(cpl2::mate::Abs(mathDouble(x)));
 END_BUILTIN(Abs)
 
 BUILTIN_FUNC(int, Sign, (P_NOTNUM(x)))
-  if (mathIntero(x)) { int64_t v=mathInt(x); RETURN_INT(v>0?1:v<0?-1:0); }
-  double v=mathDouble(x);
-  if (std::isnan(v)) mathErroreInt("Sign",v);
-  RETURN_INT(v>0.0?1:v<0.0?-1:0);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Sign(mathInt(x)));
+  RETURN_INT(cpl2::mate::Sign(mathDouble(x)));
 END_BUILTIN(Sign)
 
 // con un nan il risultato e' nan
 BUILTIN_FUNC(num, Min, (P_NOTNUM(a), P_NOTNUM(b)))
-  if (mathIntero(a) && mathIntero(b)) RETURN_INT(std::min(mathInt(a),mathInt(b)));
-  double x=mathDouble(a), y=mathDouble(b);
-  if (std::isnan(x) || std::isnan(y)) return new floatObj(std::nan(""));
-  return new floatObj(x<y?x:y);
+  if (mathIntero(a) && mathIntero(b)) RETURN_INT(cpl2::mate::Min(mathInt(a),mathInt(b)));
+  return new floatObj(cpl2::mate::Min(mathDouble(a),mathDouble(b)));
 END_BUILTIN(Min)
 
 BUILTIN_FUNC(num, Max, (P_NOTNUM(a), P_NOTNUM(b)))
-  if (mathIntero(a) && mathIntero(b)) RETURN_INT(std::max(mathInt(a),mathInt(b)));
-  double x=mathDouble(a), y=mathDouble(b);
-  if (std::isnan(x) || std::isnan(y)) return new floatObj(std::nan(""));
-  return new floatObj(x>y?x:y);
+  if (mathIntero(a) && mathIntero(b)) RETURN_INT(cpl2::mate::Max(mathInt(a),mathInt(b)));
+  return new floatObj(cpl2::mate::Max(mathDouble(a),mathDouble(b)));
 END_BUILTIN(Max)
 
 BUILTIN_FUNC(num, Clamp, (P_NOTNUM(x), P_NOTNUM(low), P_NOTNUM(high)))
-  if (mathIntero(x) && mathIntero(low) && mathIntero(high)) {
-    int64_t v=mathInt(x), l=mathInt(low), h=mathInt(high);
-    if (l>h) throw domain_error("Clamp: low is greater than high");
-    RETURN_INT(v<l?l:v>h?h:v);
-  }
-  double v=mathDouble(x), l=mathDouble(low), h=mathDouble(high);
-  if (l>h) throw domain_error("Clamp: low is greater than high");
-  if (std::isnan(v) || std::isnan(l) || std::isnan(h)) return new floatObj(std::nan(""));
-  return new floatObj(v<l?l:v>h?h:v);
+  if (mathIntero(x) && mathIntero(low) && mathIntero(high))
+    RETURN_INT(cpl2::mate::Clamp(mathInt(x),mathInt(low),mathInt(high)));
+  return new floatObj(cpl2::mate::Clamp(mathDouble(x),mathDouble(low),mathDouble(high)));
 END_BUILTIN(Clamp)
 
 BUILTIN_FUNC(int, Gcd, (P_NOTINT(a), P_NOTINT(b)))
-  uint64_t g=std::gcd(mathModulo(a),mathModulo(b));
-  if (g>(uint64_t)INT64_MAX) erroreTrabocco();              // gcd(INT_MIN, 0) = 2^63
-  RETURN_INT((int64_t)g);
+  RETURN_INT(cpl2::mate::Gcd(a,b));
 END_BUILTIN(Gcd)
 
 BUILTIN_FUNC(int, Lcm, (P_NOTINT(a), P_NOTINT(b)))
-  if (a==0 || b==0) RETURN_INT(0);
-  uint64_t ua=mathModulo(a), ub=mathModulo(b), r;
-  if (__builtin_mul_overflow(ua/std::gcd(ua,ub),ub,&r) || r>(uint64_t)INT64_MAX) erroreTrabocco();
-  RETURN_INT((int64_t)r);
+  RETURN_INT(cpl2::mate::Lcm(a,b));
 END_BUILTIN(Lcm)
 
 // verso int: un int resta lui
 BUILTIN_FUNC(int, Floor, (P_NOTNUM(x)))
-  if (mathIntero(x)) RETURN_INT(mathInt(x));
-  double v=mathDouble(x);
-  return mathVersoInt("Floor",std::floor(v),v);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Floor(mathInt(x)));
+  RETURN_INT(cpl2::mate::Floor(mathDouble(x)));
 END_BUILTIN(Floor)
 
 BUILTIN_FUNC(int, Ceil, (P_NOTNUM(x)))
-  if (mathIntero(x)) RETURN_INT(mathInt(x));
-  double v=mathDouble(x);
-  return mathVersoInt("Ceil",std::ceil(v),v);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Ceil(mathInt(x)));
+  RETURN_INT(cpl2::mate::Ceil(mathDouble(x)));
 END_BUILTIN(Ceil)
 
 // la meta' lontano da zero
 BUILTIN_FUNC(int, Round, (P_NOTNUM(x)))
-  if (mathIntero(x)) RETURN_INT(mathInt(x));
-  double v=mathDouble(x);
-  return mathVersoInt("Round",std::round(v),v);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Round(mathInt(x)));
+  RETURN_INT(cpl2::mate::Round(mathDouble(x)));
 END_BUILTIN(Round)
 
 BUILTIN_FUNC(int, Trunc, (P_NOTNUM(x)))
-  if (mathIntero(x)) RETURN_INT(mathInt(x));
-  double v=mathDouble(x);
-  return mathVersoInt("Trunc",std::trunc(v),v);
+  if (mathIntero(x)) RETURN_INT(cpl2::mate::Trunc(mathInt(x)));
+  RETURN_INT(cpl2::mate::Trunc(mathDouble(x)));
 END_BUILTIN(Trunc)
 
 // classificazione
@@ -8445,6 +8290,336 @@ void pcodePureRead::exec(interp& interpreter) const {
   if (pos>=0 && !m->costanteSlot(pos)) erroreLetturaPura(value);
 }
 
+// --- func e proc native (change librerie-native) ---
+
+void pcodeNativeArgs::exec(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  if (tipocheckOpzione) return;                          // gia' controllati alla chiamata
+  for (int j=0;j<value;j++)
+	if (!tipoCompatibile(c->tipoSlot(j),c->slot(j),&interpreter)) {
+	  thePosizioneErrore.delChiamante=true;              // la riga della chiamata, come con -c
+	  contextObj::checkTipoLento(c->nomeSlot(j),c->tipoSlot(j),c->slot(j));
+	}
+}
+
+__attribute__((noinline,cold)) pcodeNative::pcodeNative(const string& s):spcode(s){
+  code=P_NATIVE;
+  size_t a=s.find(' '),b=a==string::npos?a:s.find(' ',a+1);
+  if (b==string::npos) throw domain_error("invalid NATIVE: "+s);
+  if (s[0]!='-') label=atoi(s.c_str());
+  nome=s.substr(a+1,b-a-1);
+  firma=s.substr(b+1);
+  size_t h=firma.find(" #");                             // l'impronta del corpo tradotto (change traduzione-cpp)
+  if (h!=string::npos) {impronta=firma.substr(h);firma.resize(h);}
+  // "func int! (int!, str)", "proc ()"
+  size_t p=firma.find('(');
+  if (p==string::npos || firma.back()!=')') throw domain_error("invalid NATIVE: "+s);
+  if (firma.compare(0,5,"func ")==0 && p>6) {ris=firma[5];risNil=firma[p-2]!='!';}
+  for (size_t i=p+1;i<firma.size() && firma[i]!=')';) {
+	tipi+=firma[i];
+	i=firma.find_first_of(",)",i);
+	if (firma[i]==',') i+=2;
+  }
+  contenitori=ris=='a' || ris=='d' || tipi.find_first_of("ad")!=string::npos;
+}
+
+// gli array e i dict di una chiamata (change contenitori-cpp): un numero per oggetto, tenuti vivi fino alla
+// fine. La libreria li legge e li modifica con le funzioni di theContenitoriNativi
+struct contenitoriNativi {
+  vector<lockgc_ptr<obj>> oggetti;
+  ankerl::unordered_dense::map<const obj*,int64_t> numeri;   // solo quando sono tanti
+  string appoggio;
+  exception_ptr sollevata;                               // l'errore dentro un predicato: ha gia' la sua riga e il suo valore
+  int64_t numero(obj* o){
+	if (oggetti.size()<=8) {for (size_t i=0;i<oggetti.size();i++) if (oggetti[i].get()==o) return (int64_t)i;}
+	else {
+	  if (numeri.empty()) for (size_t i=0;i<oggetti.size();i++) numeri[oggetti[i].get()]=(int64_t)i;
+	  auto f=numeri.find(o);
+	  if (f!=numeri.end()) return f->second;
+	  numeri[o]=(int64_t)oggetti.size();
+	}
+	oggetti.emplace_back(o);
+	return (int64_t)oggetti.size()-1;
+  }
+};
+
+// l'esito di una chiamata: la libreria lo consegna con result o error, qui si copia subito
+struct esitoNativo {
+  cpl2_value v{};
+  string testo;
+  bool errore=false;
+  int riga=0;                                            // > 0: un errore di un corpo tradotto (raise)
+  bool conValore=false;                                  // raise(v): il valore e' in v (una str in valStr)
+  string valStr;
+  contenitoriNativi* cont=nullptr;                       // solo se la firma ha un array o un dict
+};
+extern "C" {
+static void nativoRaise(void* ctx,int32_t riga,const cpl2_value* v,const char* m,int64_t n){
+  esitoNativo* e=static_cast<esitoNativo*>(ctx);
+  e->errore=true;
+  e->riga=riga;
+  e->testo.assign(m,(size_t)n);
+  e->conValore=v!=nullptr;
+  if (v!=nullptr) {
+	e->v=*v;
+	if (v->type==CPL2_STR) e->valStr.assign(v->s,(size_t)v->n);
+  }
+}
+static void nativoRisultato(void* ctx,const cpl2_value* v){
+  esitoNativo* e=static_cast<esitoNativo*>(ctx);
+  e->v=*v;
+  if (v->type==CPL2_STR) e->testo.assign(v->s,(size_t)v->n);
+}
+static void nativoErrore(void* ctx,const char* m,int64_t n){
+  esitoNativo* e=static_cast<esitoNativo*>(ctx);
+  e->errore=true;
+  e->testo.assign(m,(size_t)n);
+}
+}
+
+// l'errore di un corpo tradotto: come quello di RAISE o di un errore a runtime nel corpo cpl2
+[[noreturn]] __attribute__((noinline,cold)) static void erroreTradotto(const esitoNativo& e,const string& modulo){
+  lockgc_ptr<obj> v;                                     // il valore resta vivo mentre nasce l'error
+  if (e.conValore) v=e.v.type==CPL2_INT?(obj*)nuovoInt(e.v.i):e.v.type==CPL2_FLOAT?(obj*)new floatObj(e.v.f):
+	e.v.type==CPL2_BOOL?(e.v.i?theTrue.get():theFalse.get()):e.v.type==CPL2_STR?(obj*)new strObj(e.valStr):theNil.get();
+  throw eccezioneCpl(new erroreObj(e.conValore?v.get():nullptr,e.testo,modulo,e.riga));
+}
+
+// --- array e dict al confine (change contenitori-cpp)
+
+// il tipo di un marchio come lo legge la libreria: un with e' il suo tipo base, e le scritture si chiedono
+static bool haWith(const obj* t){
+  const tipo* x=t==nullptr?nullptr:t->comeTipo();
+  if (x==nullptr) return false;
+  switch (x->genere()) {
+	case genereTipo::WITH: return true;
+	case genereTipo::NOT: return haWith(static_cast<const notType*>(t)->inter());
+	case genereTipo::UNIONE: return true;                  // tutte le alternative stanno nel tipo del parametro
+	case genereTipo::ARRAY: case genereTipo::DICT: return haWith(elementoDi(t));
+	default: return false;
+  }
+}
+static string testoNativo(const obj* t){
+  const tipo* x=t==nullptr?nullptr:t->comeTipo();
+  if (x==nullptr) return stampaTipo(t);
+  string s;
+  const obj* b=t;
+  for (;;) {                                             // sotto not, with e unioni
+	genereTipo g=b->comeTipo()->genere();
+	if (g==genereTipo::NOT) b=static_cast<const notType*>(b)->inter();
+	else if (g==genereTipo::WITH) b=static_cast<const withType*>(b)->tipoBase();
+	else if (g==genereTipo::UNIONE) b=static_cast<const orType*>(b)->alts()[0];
+	else break;
+	if (b==nullptr || b->comeTipo()==nullptr) return stampaTipo(t);
+  }
+  genereTipo g=b->comeTipo()->genere();
+  if (g==genereTipo::ARRAY || g==genereTipo::DICT) s=(g==genereTipo::ARRAY?"array[":"dict[")+testoNativo(elementoDi(b))+"]";
+  else s=stampaTipo(b);
+  return x->ammetteNil()?s:s+"!";
+}
+// il tipo scritto in s, da i: "array[dict[int!]]"
+static obj* tipoDaTesto(const string& s,size_t& i){
+  obj* r;
+  auto parola=[&](const char* p){size_t n=strlen(p);if (s.compare(i,n,p)!=0) return false;i+=n;return true;};
+  if (parola("array[")) {lockgc_ptr<obj> e{tipoDaTesto(s,i)};i++;r=new arrayType(e.get());}
+  else if (parola("dict[")) {lockgc_ptr<obj> e{tipoDaTesto(s,i)};i++;r=new dictType(e.get());}
+  else if (parola("int")) r=theIntType.get();
+  else if (parola("float")) r=theFloatType.get();
+  else if (parola("bool")) r=theBoolType.get();
+  else {parola("str");r=theStrType.get();}
+  if (i<s.size() && s[i]=='!') {i++;lockgc_ptr<obj> e{r};r=new notType(e.get());}
+  return r;
+}
+static ankerl::unordered_dense::map<string,lockgc_ptr<obj>> theTipiNativi;   // rilasciati in releaseSysObjs
+
+// il testo degli ultimi marchi visti: una chiamata dopo l'altra sono quasi sempre gli stessi
+struct marchioNativo {lockgc_ptr<obj> tipo;string testo;bool conWith=false;};
+static marchioNativo theMarchiNativi[8];                 // rilasciati in releaseSysObjs
+static int theMarcaProssima=0;
+
+static contenitoriNativi& contDi(void* ctx){return *static_cast<esitoNativo*>(ctx)->cont;}
+static arrayObj* arrDi(void* ctx,int64_t h){return static_cast<arrayObj*>(contDi(ctx).oggetti[(size_t)h].get());}
+static dictObj* dizDi(void* ctx,int64_t h){return static_cast<dictObj*>(contDi(ctx).oggetti[(size_t)h].get());}
+static void nativoTesto(const string& s,cpl2_value* v){v->s=s.data();v->n=(int64_t)s.size();}
+static inline void versoNativo(contenitoriNativi& k,obj* o,cpl2_value* v){
+  const obj* t=o->tipoDi();
+  if (t==theIntType) {v->type=CPL2_INT;v->i=static_cast<const intObj*>(o)->value;}
+  else if (o==theNil) v->type=CPL2_NIL;
+  else if (t==theFloatType) {v->type=CPL2_FLOAT;v->f=static_cast<const floatObj*>(o)->value;}
+  else if (t==theBoolType) {v->type=CPL2_BOOL;v->i=static_cast<const boolObj*>(o)->value;}
+  else if (t==theStrType) {v->type=CPL2_STR;nativoTesto(static_cast<const strObj*>(o)->value,v);}
+  else {
+	genereTipo g=t==nullptr || t->comeTipo()==nullptr?genereTipo::BASE:t->comeTipo()->genere();
+	v->type=g==genereTipo::ARRAY?CPL2_ARRAY:g==genereTipo::DICT?CPL2_DICT:CPL2_OTHER;
+	v->i=k.numero(o);                                    // CPL2_OTHER: per text
+  }
+}
+static inline obj* daNativo(contenitoriNativi& k,const cpl2_value& v){
+  switch (v.type) {
+	case CPL2_INT: return nuovoInt(v.i);
+	case CPL2_FLOAT: return new floatObj(v.f);
+	case CPL2_BOOL: return v.i?theTrue:theFalse;
+	case CPL2_STR: return new strObj(string(v.s,(size_t)v.n));
+	case CPL2_ARRAY: case CPL2_DICT: return k.oggetti[(size_t)v.i].get();
+	default: return theNil;
+  }
+}
+extern "C" {
+static int32_t contInfo(void* ctx,int64_t h,cpl2_value* t){
+  contenitoriNativi& k=contDi(ctx);
+  obj* o=k.oggetti[(size_t)h].get();
+  const obj* m=o->tipoDi();
+  bool array=m->comeTipo()->genere()==genereTipo::ARRAY;
+  const obj* marchio=array?static_cast<arrayObj*>(o)->marchio:static_cast<dictObj*>(o)->marchio;
+  int32_t f=(array?static_cast<arrayObj*>(o)->congelato:static_cast<dictObj*>(o)->congelato)?CPL2_CONSTANT:0;
+  t->type=CPL2_STR;t->s="";t->n=0;
+  if (marchio==nullptr) return f;
+  marchioNativo* e=nullptr;
+  for (marchioNativo& x:theMarchiNativi) if (x.tipo.get()==marchio) e=&x;
+  if (e==nullptr) {
+	e=&theMarchiNativi[theMarcaProssima];
+	theMarcaProssima=(theMarcaProssima+1)%8;
+	e->tipo=const_cast<obj*>(marchio);
+	e->testo=testoNativo(marchio);
+	e->conWith=haWith(marchio);
+  }
+  nativoTesto(e->testo,t);
+  return e->conWith?f|CPL2_CHECKED:f;
+}
+static int64_t contCreate(void* ctx,const char* type,int64_t n){
+  contenitoriNativi& k=contDi(ctx);
+  string s(type,(size_t)n);
+  obj* t=nullptr;
+  if (s.back()==']') {
+	auto f=theTipiNativi.find(s);
+	if (f==theTipiNativi.end()) {size_t i=0;lockgc_ptr<obj> x{tipoDaTesto(s,i)};f=theTipiNativi.emplace(s,x).first;}
+	t=f->second.get();
+  }
+  if (s[0]=='a') {arrayObj* a=new arrayObj();if (t!=nullptr) a->marca(t);return k.numero(a);}
+  dictObj* d=new dictObj();
+  if (t!=nullptr) d->marca(t);
+  return k.numero(d);
+}
+static int64_t contLength(void* ctx,int64_t h){
+  obj* o=contDi(ctx).oggetti[(size_t)h].get();
+  return o->tipoDi()->comeTipo()->genere()==genereTipo::ARRAY?(int64_t)static_cast<arrayObj*>(o)->a.size():(int64_t)static_cast<dictObj*>(o)->len();
+}
+static void contRead(void* ctx,int64_t h,int64_t from,int64_t n,cpl2_value* out){
+  contenitoriNativi& k=contDi(ctx);
+  obj* const* a=arrDi(ctx,h)->a.data()+from;
+  for (int64_t i=0;i<n;i++) versoNativo(k,a[i],&out[i]);
+}
+static void contWrite(void* ctx,int64_t h,int64_t from,int64_t n,const cpl2_value* v){
+  contenitoriNativi& k=contDi(ctx);
+  obj** a=arrDi(ctx,h)->a.data()+from;
+  for (int64_t i=0;i<n;i++) a[i]=daNativo(k,v[i]);
+}
+static void contResize(void* ctx,int64_t h,int64_t n){arrDi(ctx,h)->a.resize((size_t)n,theNil);}
+static int32_t contFind(void* ctx,int64_t h,const char* key,int64_t n,cpl2_value* out){
+  obj* o=dizDi(ctx,h)->trova(string(key,(size_t)n));
+  if (o==nullptr) return 0;
+  versoNativo(contDi(ctx),o,out);
+  return 1;
+}
+static void contStore(void* ctx,int64_t h,const char* key,int64_t n,const cpl2_value* v){
+  dictObj* d=dizDi(ctx,h);
+  obj* o=daNativo(contDi(ctx),*v);
+  d->storekey(string(key,(size_t)n),o);
+}
+static int32_t contErase(void* ctx,int64_t h,const char* key,int64_t n){return dizDi(ctx,h)->cancella(string(key,(size_t)n));}
+static void contClear(void* ctx,int64_t h){dizDi(ctx,h)->svuota();}
+static void contKey(void* ctx,int64_t h,int64_t i,cpl2_value* out){out->type=CPL2_STR;nativoTesto((dizDi(ctx,h)->elementi().begin()+i)->first,out);}
+static void contText(void* ctx,const cpl2_value* v,cpl2_value* out){
+  contenitoriNativi& k=contDi(ctx);
+  k.appoggio=(v->type==CPL2_OTHER?k.oggetti[(size_t)v->i].get():daNativo(k,*v))->print();
+  out->type=CPL2_STR;
+  nativoTesto(k.appoggio,out);
+}
+static int64_t contClone(void* ctx,int64_t h){
+  contenitoriNativi& k=contDi(ctx);
+  copiaProfonda cp;                                      // tiene viva la copia finche' numero() la prende
+  lockgc_ptr<obj> o{cp.copia(k.oggetti[(size_t)h].get())};
+  return k.numero(o.get());
+}
+// una scrittura in un contenitore con elementi di un tipo con with: il predicato, solo con --typecheck
+static int32_t contCheck(void* ctx,int64_t h,const cpl2_value* v,cpl2_value* m){
+  contenitoriNativi& k=contDi(ctx);
+  try {
+	lockgc_ptr<obj> o{daNativo(k,*v)};
+	obj* c=k.oggetti[(size_t)h].get();
+	if (c->tipoDi()->comeTipo()->genere()==genereTipo::ARRAY) static_cast<arrayObj*>(c)->elemento(o.get());
+	else static_cast<dictObj*>(c)->elemento(o.get());
+	return 1;
+  } catch (const exception& e) {
+	k.appoggio=e.what();
+	if (thePosizioneErrore.presa) k.sollevata=current_exception();
+  }
+  m->type=CPL2_STR;
+  nativoTesto(k.appoggio,m);
+  return 0;
+}
+}
+static const cpl2_containers theContenitoriNativi={contInfo,contCreate,contLength,contRead,contWrite,contResize,contFind,
+  contStore,contErase,contClear,contKey,contText,contClone,contCheck};
+
+void pcodeNative::exec(interp& interpreter) const {
+  if (funzione!=nullptr && contenitori) {
+	contenitoriNativi k;
+	esegui(interpreter,&k);
+  } else esegui(interpreter,nullptr);
+}
+
+inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) const {
+  if (funzione==nullptr) {
+	if (label>=0) return;                                // il corpo cpl2 di riserva
+	throw domain_error("native '"+nome+"' is not available");
+  }
+  contextObj* c=interpreter.context;
+  int n=(int)tipi.size();
+  cpl2_value pochi[8];                                   // non azzerati: di ognuno si scrive il tipo e il suo valore
+  vector<cpl2_value> molti;
+  cpl2_value* a=pochi;
+  if (n>8) {molti.resize(n);a=molti.data();}
+  for (int j=0;j<n;j++) {
+	const obj* v=c->slot(j);
+	a[j].type=CPL2_NIL;
+	if (v==theNil) continue;
+	const obj* t=v->tipoDi();
+	if (tipi[j]=='i' && t==theIntType) {a[j].type=CPL2_INT;a[j].i=static_cast<const intObj*>(v)->value;}
+	else if (tipi[j]=='f' && t==theFloatType) {a[j].type=CPL2_FLOAT;a[j].f=static_cast<const floatObj*>(v)->value;}
+	else if (tipi[j]=='b' && t==theBoolType) {a[j].type=CPL2_BOOL;a[j].i=static_cast<const boolObj*>(v)->value;}
+	else if (tipi[j]=='s' && t==theStrType) {
+	  const string& s=static_cast<const strObj*>(v)->value;   // il frame tiene viva la stringa per tutta la chiamata
+	  a[j].type=CPL2_STR;a[j].s=s.data();a[j].n=(int64_t)s.size();
+	} else if (cont!=nullptr && (tipi[j]=='a' || tipi[j]=='d')) versoNativo(*cont,c->slot(j),&a[j]);
+	else throw domain_error("native '"+nome+"': invalid argument "+v->print());
+  }
+  esitoNativo e;
+  e.cont=cont;
+  // una libreria della versione 1 vede solo la base della base, una della 2 solo la base
+  cpl2_call3 chiamata{{{&e,nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi};
+  funzione->call(&chiamata.base.base,a);
+  if (e.errore) {
+	if (cont!=nullptr && cont->sollevata!=nullptr) rethrow_exception(cont->sollevata);
+	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
+	throw domain_error(e.testo);
+  }
+  // un corpo tradotto che finisce con result nil: resta non assegnato, come in cpl2, e lo controlla la fine
+  // della func (con -c), alla riga dell'end
+  if (ris!=0 && (impronta.empty() || e.v.type!=CPL2_NIL)) {
+	obj* r=nullptr;
+	if (e.v.type==CPL2_NIL && risNil) r=theNil;
+	else if (e.v.type==CPL2_INT && ris=='i') r=nuovoInt(e.v.i);
+	else if (e.v.type==CPL2_FLOAT && ris=='f') r=new floatObj(e.v.f);
+	else if (e.v.type==CPL2_BOOL && ris=='b') r=e.v.i?theTrue:theFalse;
+	else if (e.v.type==CPL2_STR && ris=='s') r=new strObj(e.testo);
+	else if (cont!=nullptr && ((e.v.type==CPL2_ARRAY && ris=='a') || (e.v.type==CPL2_DICT && ris=='d'))) r=cont->oggetti[(size_t)e.v.i].get();
+	if (r==nullptr) throw domain_error("native '"+nome+"': the library returned a value of another type");
+	c->store_result(r);
+  }
+  if (label>=0) interpreter.pc=interpreter.prg->getLabelPos(label);
+}
+
 void pcodeThisModule::exec(interp& interpreter) const {
   contextObj* m=interpreter.prg->modulo;
   if (m==nullptr) throw domain_error("thismodule: the program does not belong to a module");
@@ -9196,7 +9371,7 @@ int benchPcd(const string& fn){
   // diagnostica esce una volta sola, nessuna tabella e codice 1
   {
     pcodeProgram prova;
-    if (!prova.loadPcd(fn)) return 1;
+    if (!prova.loadPcd(fn) || !collegaNative(prova,fn)) return 1;
   }
   ankerl::nanobench::Bench().run("run "+fn, [&] {
 	eseguiELibera(fn);
@@ -9212,6 +9387,8 @@ int bench_cc(){
 }
 
 void releaseSysObjs(){
+  theTipiNativi.clear();
+  for (marchioNativo& x:theMarchiNativi) x.tipo=nullptr;
   //cout << "--- removing system objects ---\n";
   theSys.release();
   // 
@@ -9278,7 +9455,7 @@ static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
 static int interattivoOpzione=0;
-#define N_OPT 8
+#define N_OPT 9
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
@@ -9287,7 +9464,8 @@ static const cliOpzione tabOpzioni[N_OPT]={
   {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
   {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
   {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione},
-  {"laws",'l',NULL,"run the program and its test statements (laws and examples)",CLI_OPZIONE,&leggiOpzione}
+  {"laws",'l',NULL,"run the program and its test statements (laws and examples)",CLI_OPZIONE,&leggiOpzione},
+  {"no-native",0,NULL,"ignore the native libraries of the modules and run their cpl2 bodies",CLI_OPZIONE,&noNativeOpzione}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -9330,6 +9508,7 @@ int main(int argc, char** argv){
   jitOpzione=0;
   interattivoOpzione=0;
   leggiOpzione=0;
+  noNativeOpzione=0;
   cliInizia(&sc,argc,argv);
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {

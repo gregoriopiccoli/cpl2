@@ -1,0 +1,30 @@
+import contenitori
+
+? contenitori.primi(100)
+
+var array[int] a := [5, 3, 9, 1, 7]
+var array[int] stesso := a
+contenitori.ordina(a, 0, a.Len - 1)
+? a, " ", stesso
+? contenitori.cerca(a, 7), " ", contenitori.cerca(a, 8)
+
+? contenitori.prodotto([[1, 2], [3, 4]], [[5, 6], [7, 8]])
+
+var dict[int] d := contenitori.parole("tre due tre uno due tre")
+for each str k in d.Keys()
+  ? k, " ", d[k]
+end
+
+try
+  contenitori.azzera(a, 9)
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end
+? a
+
+const array[int] FISSO := [2, 1]
+try
+  contenitori.ordina(FISSO, 0, 1)
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end

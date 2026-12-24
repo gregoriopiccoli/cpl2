@@ -6,7 +6,13 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify` (`docs/<topic> in cpl2.md`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. Each describes
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+the last one are `docs/native/`, run by `native_test.sh`). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
+syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
+copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
+changes. To recheck it: every ```` ```cpl2 ```` block is a whole program whose stdout with `./interpreter -c --jit` is the
+` ```output ` block after it (`file=geo.cpl` marks a module to save beside it), and every row of the table in section 15
+is a source (`⏎` = newline) whose compile or run must print the quoted message; last done on 2026-12-24. Each manual describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
@@ -38,6 +44,10 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
   regenerated) among the fixtures and check that the new interpreter runs it with the same output.
   `runtest` runs such a kept `.pcd` from `test/pcd_vecchi/` (with its `.out`, never recompiled:
   see "Tests"); put the new one there.
+- **Compiled native libraries follow the same rule** (change librerie-native): a `.so`/`.dll` built with any
+  `CPL2_NATIVE_VERSION` must keep working. Never change the structs of `cpl2_native.h`; additions bump the
+  version and `libreriaCarica` keeps accepting the earlier ones. `test/native_v1/` holds a library's sources with
+  the header and generated files of version 1: never regenerate them, add a `native_v<n>` for a new version.
 - The only exception was `0.0.1` -> `0.0.2` (change formato-call), done while cpl2 was unpublished:
   `0.0.1` p-code is still rejected and must be recompiled (`--jit` does it when the `.cpl` is
   there). An old `fib.pcd` failing that way is this exception, not a bug.
@@ -93,8 +103,8 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
 - **Compiler exit code == error count**, summed over every source given, including sources
   that couldn't be opened or whose `.pcd` couldn't be written (those are reported and skipped, the
   run continues). Scanner errors (`unterminated string`, `malformed number`, `malformed date
-  literal`) count too; notes and hints never do. **Exception: `--repl`** (the compiler's only
-  option, for the interactive session): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
+  literal`) count too; notes and hints never do. **Exception: `--repl`** (for the
+  interactive session; the other option, `--native`, writes the C++ glue: see "Native libraries"): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
   open block or bracket (`erroreSintassi` at end of file with `nBlocchi`/`nPar` > 0 and no earlier
   error: nothing printed, nothing counted). The p-code is the same with or without it.
 - Diagnostics are in **English** and go to **stderr**. One about a point of the source has the form
@@ -186,7 +196,7 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 `./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
 may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
 (report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
-spelling: recompile stale sources, see below), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
+spelling: recompile stale sources, see below), `--no-native` (long only: ignore the native libraries), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
 (run the program's `test` statements, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
 combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
 
@@ -743,7 +753,7 @@ Debug switches in `interpreter.cpp`:
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
   nothing about either tool's vocabulary. Each tool declares its own `cliOpzione` table —
-  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl` (long spelling only). Adding a flag means adding a row to that table; the usage text
+  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl` and `--native` (long spelling only). Adding a flag means adding a row to that table; the usage text
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
   supplies the options table and the positionals array. The text of the three scan errors is in
@@ -878,7 +888,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 153 of the 161 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 155 of the 163 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1536,7 +1546,7 @@ buffer when `parserState::descrittivo`, so stdin mode prints nothing). What a de
 decided on tokens (`descrittivoToken`, called by `passaToken` before `testaCorpo`): the first token of a
 statement at module level or in a class, and a `func`/`proc`/`const` line ending without `native`. Errors
 (counted): `a builtin module can only contain declarations`, `'x' is not a builtin module`, `'builtin module'
-must be the first statement`, `'native' is allowed only in a builtin module`, `class 'str' is allowed only in
+must be the first statement`, `a 'native' constant is allowed only in a builtin module`, `class 'str' is allowed only in
 a builtin module`, `'builtin module' is not allowed in the interactive session`. A source without the header
 named `file`, `math` or `time` gets a note (not counted): `note: 'math' is a built-in module: import math
 never reads this file`.
@@ -1546,10 +1556,96 @@ The descriptions are `nativi/<module>.cpl`; after each signature a comment in a 
 module also in `moduliInterni[]`. `make && ./nativi_test.sh` checks that every signature (defaults included),
 name and module is described and equal to the real one, that every parameter is described, and runs the
 examples with `./interpreter -c`. Not checked: `pure` and the contracts of the arrow (documentation only:
-`verify` does not read them, it keeps `condizioniBI`). Not done: user modules in C++ (`native` outside a
-description). Fixtures: `test/moduli_descrittivi.cpl`, `test/moduli_descrittivi_err.cpl` (compile-only).
+`verify` does not read them, it keeps `condizioniBI`). User modules in C++: see "Native libraries". Fixtures: `test/moduli_descrittivi.cpl`, `test/moduli_descrittivi_err.cpl` (compile-only).
 Manual: `docs/moduli in cpl2.md` section 4. Spec:
 `openspec/specs/builtin-descriptions`; the change is archived as `2026-12-23-moduli-descrittivi`.
+
+**Native libraries** (change librerie-native): `native` at the end of a signature (after modifiers and arrow)
+of a module func/proc puts its body in C++, in the library beside the `.pcd` (`geo.so`, `geo.dll`); `native ...`
+also has a cpl2 body (`... func f`), run when the library is missing. Boundary types: `int`, `float`, `bool`,
+`str`, with or without `!`, written directly. **Compiler** (`nativoControlla`, `nativoFirma`, `nativoChiudi`,
+`nativoSospendi`, `nativoRiprendi`, `nativoPost` in `parser.c`): the signature is read back from the emitted
+p-code (`emit_leggi`/`emit_precedente`, from `firmaPos`). Body: `[PURE] NATIVE_ARGS n` (162), `old`s, `pre`s, `NATIVE
+"<L|-> f <signature>"` (163), cpl2 body, `LABEL L`, `post`s. In a fallback body `NATIVE` is inserted when the body
+closes, after the last `pre` of the head (`cornice::finePre`). No version bump (new pcodes only).
+`compiler --native x.cpl` also writes `x_native.h` and `x_native.cpp` (`raccordoNativo`; a file whose first line
+is not the generator's is never overwritten); the `.pcd` is the same. **Interpreter**: `libreria.cpp`
+(`#include`d like `jit.cpp`, no dependency on the interpreter, no `windows.h`) opens the library once per
+process; `collegaNative` (in `caricaModulo` and `benchPcd`, after `loadPcd`) compares every signature and sets
+`pcodeNative::funzione`: a missing or different function uses the cpl2 body (a note on stderr, silent when the
+whole library is missing) or, without one, the module is not loaded. `NATIVE_ARGS` always checks the arguments,
+also without `-c` (error on the caller's line: `posizioneErrore::delChiamante`). `cpl2_native.h` is the C
+interface plus the C++ helpers used by the generated file: results and errors go through callbacks that copy at
+once. `--no-native` runs the cpl2 bodies. **Loading code is `noinline,cold` on purpose**, and so is `registra`:
+otherwise gcc changed the inlining of `run()` and `initParms` (+1/+2% `Ir` on `fib(24)`; now 141.718.289 ->
+141.719.466, start-up only). `verify`: `NATIVE` without a cpl2 body gives any value of the declared result type,
+and the call has no effects when the contracts call nothing (`soloNativa`); a fallback body is verified, but no
+`risNonNil` summary is learned from it. Not done: containers, dates, instances, `@`, variadics, generics,
+methods, compiling the library from `--jit`, translating a cpl2 body with containers (scalar bodies: see "Translation to C++"). **Not tried on
+Windows.** Tests: `make && ./native_test.sh` (needs a C++ compiler), `test/native.cpl` (no library: the cpl2
+bodies), `test/native_err.cpl` (its commented cases are run by `native_test.sh`), `test/verifica/native.cpl`,
+`native_riserva.cpl`. Guide: `docs/librerie native in cpl2.md`. Spec:
+`openspec/specs/native-libraries` (plus a requirement in `builtin-descriptions`); the change is archived as
+`2026-12-23-librerie-native` with one open task, the check on Windows.
+
+**Translation to C++** (change traduzione-cpp): `native auto` at the end of a signature (body below, up to `end`, or
+`native auto ...` with `... func f`) is `native ...` whose C++ body the compiler writes. `auto` is not reserved:
+`nativo_auto ::= NATIVE ID` checks the name (`nativoAuto`: `after 'native' only 'auto' or '...' is allowed, not 'x'`).
+The `.pcd` is that of `native ...` plus a fingerprint in the `NATIVE` operand (`f func int! (int!) #3f2a91c0`; no new
+pcode, no version bump). **`traduci.c`** (included by `parser.c`; `improntePcode` before `emit_flush`,
+`traduciTutte` from `raccordoNativo`) translates the **p-code**, not the source: an abstract run on types (`int`,
+`float`, `bool`, `str`, nil or not; fixed point over the labels), stack slots become C++ variables, labels `goto`s.
+Anything else calls `no(reason)`: `x.cpl:<line>: native 'f': cannot translate: <reason>`, an error counted only with
+`--native` (no C++ files, the `.pcd` is good). In `x_native.cpp` each func is `cpl2_tr::body::f` and
+`cpl2_tr::checked::f` (contracts around it: calls between translated funcs go there, as in cpl2). Semantics are those
+of `-c`: **a new or changed operator, `str` method, `math` function or error message must be changed in the
+translator's headers too**: `cpl2_testo.h` (UTF-8, `str` methods, `At`..., printing floats) and `cpl2_math.h` are
+**shared** by interpreter and generated code; `cpl2_auto.h` (`cpl2::rt`: checked int operations, `nv<T>` = value or
+nil, errors with their line, `fp-contract=off`, `#error` with `-ffast-math`) only by generated code; `biTab` in
+`traduci.c` lists the built-ins. A new pcode in a body needs a case in `percorri` (default: not translatable) and must
+be hashed by `hashFunz`. Fingerprint: body, contracts, constants and called native funcs, not lines, labels nor hidden
+numbers; `collegaNative` compares it (`native 'f': the cpl2 body has changed: the cpl2 body is used`, a note).
+**Interface version 2** (`cpl2_native.h`): `cpl2_call2` starts with `cpl2_call` and adds `raise(ctx, line, value,
+message, n)`, so line and value of an error arrive (`erroreTradotto`, `noinline,cold`); a generated file declares 2 only
+with a `native auto`, else 1. A body ending with `result` nil returns nil and `ENDFUNC` checks it. Known differences: a
+func called before its declaration runs works in C++, the sign of a printed `nan`, old error lines after moving a
+func without rebuilding. Fixed in passing: `<`/`>` between strings compared `compare()` with -1/1 (`"a" < "c"` was
+`false`): `test/uguaglianza.cpl`. Callgrind: `fib(24)` 141.719.478 -> 141.719.954, method loop 248.147.150 ->
+248.150.401 (start-up only). Tests: `native_test.sh` (examples, `test/native_auto.cpl` with and without library,
+fingerprint, `test/native_v2/` = generated files and headers of version 2, **never regenerate them**, messages of
+`test/native_auto_err.cpl`, 12 random programs from `traduci_casuali.py <seed> <dir> [funcs]`, `SEMI="100 101"` for
+others), `test/verifica/native_auto.cpl`. Containers came with change contenitori-cpp (next paragraph). Not done: dates, `try`, module
+variables, methods, generics; not tried with clang nor on Windows. Guide: section 16 of `docs/librerie native in
+cpl2.md`. Spec: `openspec/specs/native-translation` (plus requirements in `native-libraries`); the change
+is archived as `2026-12-24-traduzione-cpp`.
+
+**Containers in `native auto`** (change contenitori-cpp): `array[T]`/`dict[T]` of `int`/`float`/`bool`/`str`, nested, with or without
+`!`, as parameters, results and locals (hand-written `native` funcs still take scalars only; owner's decision, as is not
+translating `Values`). **`traduci.c`**: a stack entry/variable has its letter (`a`, `d`) plus `const tipoT* ct` (element
+structure; `aperto` 1 = a literal surely open, 2 = maybe, 0 = marked); only a literal may change C++ class (`arriva`,
+`unisciT`, `cast`); every arrival in a slot goes through `convertiT` -> `cpl2::rt::adatta` (check, mark, promotion);
+stack slots of containers are by name (`slotNome`), scalar output is unchanged. One C++ class per letters: the `!` belong to
+the object (`ogg::tipo`, interned `tipoR`), so writes are checked at run time (`elemento`). **`cpl2_contenitori.h`** (included by
+the generated file only when used; needs `ankler/unordered_dense.h` through `-I`): reference-counted `array<T>`/`dict<T>`,
+no cycles since types have finite depth. A received array is copied in pages of 16 on first touch (`carica`) and changed
+pages are written back at the end, also on an error (`confine::chiudi`); a received dict is not copied, each operation calls the
+interpreter; one C++ object per interpreter object per call (`confine::oggetti`), so aliases stay aliases. **Interface version
+3** (`cpl2_native.h`): `cpl2_call3` = `cpl2_call2` + `cpl2_containers`, a table of functions on container numbers
+(`contInfo`...`contCheck` in `interpreter.cpp`, all cold, objects held by `contenitoriNativi`); a generated file declares 3 only
+with a container in a `native auto` signature. A mark with `with` element types reaches the library as its base type plus
+`CPL2_CHECKED`: writes then ask the interpreter (`check`; an error raised inside the predicate is kept in `sollevata` and
+rethrown with its own line) and so does `Clone` (`clone`). A frozen open container (`const any K := [1]`) stays open and is
+judged element by element; its `Clone` is open. **A new or changed array/dict method, message or marking rule must be
+changed in `cpl2_contenitori.h` and `chiamaMetodo` too.** Fixed in passing: `(f := 1) / 2` with a float `f` gave 0.5 in translated
+code (cpl2 leaves the int on the stack: 0); `dict.Keys()` filled an array the GC did not see yet and could crash any
+program (now held by a `lockgc_ptr`; end of `test/dict_methods.cpl`). Callgrind: `fib(24)` 141.719.973 -> 141.720.525,
+method loop 248.150.406 -> 248.150.982 (start-up only). Tests: `docs/native/contenitori.cpl` + `uso_contenitori.cpl`,
+`test/native_contenitori.cpl`, `test/native_v3/` (**never regenerate it**), `test/verifica/native_contenitori.cpl`, messages in
+`test/native_auto_err.cpl`, random programs with shared containers from `contenitori_casuali.py <seed> <dir> [funcs]`
+(`SEMIC="100 101"` for others). Not done: two-collection `for each`, constant containers, `is` on a container; not tried
+with clang nor on Windows. Guide: section 16 of `docs/librerie native in cpl2.md`. Spec:
+`openspec/specs/native-translation` (plus requirements in `native-libraries`); the change is archived as
+`2026-12-24-contenitori-cpp`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit
@@ -3235,7 +3331,7 @@ interpreter (same `controesempi.out`). Also on 2026-12-19, with the `pre of f` c
 `astratte_tipo.cpl`, `risultato_assegnato.cpl`, `invarianti.cpl` and `indici_multipli.cpl`, 2026-12-19;
 `leggi_ipotesi.cpl`, 2026-12-20); 74 passed with `dichiarazioni_classi.cpl`, the 31 cases of
 `dichiarazioni/` and the `PCODEEND` check (2026-12-20); 78 with the built-in tests and the signature
-check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22); 110 with `no_overflow.cpl` and its `--no-overflow` check, 111 with `astratte_chiamate.cpl`, 122 with `vincoli.cpl` and the 10 cases of `vincoli/`, 125 with `tipi_with.cpl`, `tipi_with_modulo.cpl` and its interpreter check (2026-12-23). The script hides `proved assuming ...` lines like `proved` ones in
+check (2026-12-20); 79 with `domini_builtin.cpl`, 80 with `unioni_alias_enum.cpl`, 81 with `cicli_errori.cpl`, 82 with `nomi_membri.cpl`, 83 with `indici_chiavi.cpl` (2026-12-20); 84 with `costanti_modulo.cpl`, 85 with `chiamate_metodi.cpl`, 88 with `aritmetica_generi.cpl`, `attributi_tipi.cpl`, `attributi_valori.cpl`, 89 with `stati_verify.cpl` (2026-12-21); 90 with `invarianti_classe.cpl`, 94 with `moduli.cpl`, `moduli_q.cpl`, `moduli_import.cpl` and its interpreter check, 95 with `contenitori_scritture.cpl`, 108 with `argomenti_nome.cpl` and the 12 cases of `argomenti/` (2026-12-22); 110 with `no_overflow.cpl` and its `--no-overflow` check, 111 with `astratte_chiamate.cpl`, 122 with `vincoli.cpl` and the 10 cases of `vincoli/`, 125 with `tipi_with.cpl`, `tipi_with_modulo.cpl` and its interpreter check, 128 with `native.cpl` and `native_riserva.cpl` (2026-12-23). The script hides `proved assuming ...` lines like `proved` ones in
 its check without `--all`.
 Another solver or version may print
 others again: regenerate after checking.

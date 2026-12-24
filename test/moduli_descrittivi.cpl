@@ -1,0 +1,37 @@
+-- moduli descrittivi (change moduli-descrittivi): solo compilazione, e non produce un .pcd.
+-- Le descrizioni vere sono in nativi/ (le prova nativi_test.sh); gli errori in
+-- test/moduli_descrittivi_err.cpl
+/* prima dell'intestazione: righe vuote e commenti di ogni tipo */
+
+builtin module math
+
+type int|float numero                    -- un alias per le firme
+const float Pi native
+func float Sqrt(float! x) pure not (x < 0) >> native
+func int Size(str! name) >> result >= -1 native
+func float Log(float! x, float! base := 10.0) pure x >= 0 and base > 0 >> native
+func bool Molti(int a ...,
+                any altri*) native
+proc Azzera(int@ x) native
+
+class str
+  func int get_Len() pure >> result >= 0 native
+end
+class array
+end
+class dict
+end
+class tuple
+end
+class date
+end
+class datetime
+end
+class clocktime
+end
+class File
+  proc Open(str! name) name <> "" >> native
+end
+class [T] MemFile(File)
+  func T Leggi() native
+end

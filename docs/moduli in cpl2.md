@@ -493,6 +493,19 @@ Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `MakeDate`, `typecheck`, ...) s
 programma nasconde un built-in: `builtin.At("a", "casa")`. I nomi dei built-in non si possono
 assegnare.
 
+### 4.4 Moduli tuoi con parti in C++
+
+Anche un modulo tuo può avere func e proc scritte in C++. La firma finisce con `native` e il codice sta in una
+libreria accanto al `.pcd`, `testo.so` (`testo.dll` su Windows):
+
+```
+func int! contaVocali(str! s) pure >> result >= 0 native ...
+```
+
+Con `...` c'è anche un corpo cpl2 di riserva, usato quando la libreria manca. Con `native auto` il corpo si scrive
+solo in cpl2 e il C++ lo ricava il compilatore. Il modulo si importa come gli altri.
+Come si scrive, si compila e si prova una libreria è in [`librerie native in cpl2.md`](<librerie native in cpl2.md>).
+
 ---
 
 ## 5. `thismodule`
@@ -635,7 +648,8 @@ nella cartella corrente).
 - Numeri casuali (un modulo `random`, non puro).
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
-- Moduli dell'utente scritti in C++: `native` vale solo nelle descrizioni dei moduli interni.
+- Nelle librerie native: date e istanze come parametri, metodi `native`, array e dizionari nelle func scritte a mano;
+  in `native auto` array e dizionari ci sono, le date no.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri

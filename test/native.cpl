@@ -1,0 +1,71 @@
+-- func e proc native con il corpo di riserva (change librerie-native): runtest le esegue senza libreria.
+-- Con le librerie vere le prova native_test.sh
+var int! giri := 0
+
+func int! somma(int! a, int! b := 10) pure a >= 0 >> result >= b native ...
+func str! doppia(str! s) local native ...
+proc conta(int! n) n > 0 >> giri = old.giri + n native ...
+func float! meta(float! x) native ...
+func int forse(bool b) native ...
+
+... func somma
+  pre b < 1000 : "b troppo grande"
+  result := a + b
+end
+
+... func doppia
+  post result.Len = 2 * s.Len
+  result := s + s
+end
+
+... proc conta
+  giri := giri + n
+  post giri > 0
+end
+
+... func meta
+  result := x / 2
+end
+
+... func forse
+  if b
+    result := 1
+  end
+end
+
+? somma(1), " ", somma(b := 2, a := 3), " ", doppia("è"), " ", meta(3), " ", forse(false), " ", forse(true)
+conta(3)
+conta(4)
+? giri
+? somma
+var any f := somma
+? f(5, 5)
+
+test somma(1, 2) = 3
+
+-- errori a runtime
+try
+  somma(-1)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  somma(1, 1000)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  conta(0)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  somma("a")
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  meta(nil)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

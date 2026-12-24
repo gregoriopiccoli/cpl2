@@ -1,0 +1,842 @@
+# cpl2 per LLM: sintassi ed esempi
+
+Questo documento serve a un modello linguistico che deve scrivere codice cpl2. Contiene tutto il necessario per
+programmi normali; i manuali completi sono in `docs/<argomento> in cpl2.md`.
+
+cpl2 somiglia a Pascal, Lua e Python ma **non è nessuno dei tre**. Se una costruzione non è descritta qui, non darla
+per scontata: probabilmente non esiste.
+
+Ogni blocco `cpl2` è un programma completo, eseguito con `./interpreter -c`; il blocco `output` che lo segue è la sua
+uscita reale.
+
+## 1. Le regole da non sbagliare
+
+1. **Assegnare è `:=`**. `=` è il confronto. Non esistono `==`, `!=`, `+=`, `++`. Diverso è `<>`.
+2. **Ogni dichiarazione ha un tipo**: `var int x := 1`. Mai `var x := 1`. Se il tipo non importa: `var any x := 1`.
+3. **Non esistono `return`, `break`, `continue`** e non esisteranno. Il risultato si assegna a `result`, e la func
+   prosegue fino al suo `end`. Un ciclo finisce quando la sua condizione è falsa.
+4. **I blocchi finiscono con `end`** (`repeat` con `until`). Niente graffe, niente `then`, niente `do`, niente `:` a fine
+   riga. L'indentazione non conta.
+5. **Un'istruzione per riga.** L'a capo chiude l'istruzione, tranne dentro `(`, `[`, `{`.
+6. **Si stampa con `?`**: `? "x = ", x`. I valori escono attaccati, senza spazi, con un a capo alla fine. Sono calcolati tutti
+   prima di stampare: non mettere nella stessa `?` un array e una chiamata che lo modifica.
+7. **`func` ha un risultato, `proc` no.** Il tipo del risultato sta prima del nome: `func int doppio(int n)`.
+8. **Si chiama sempre con le parentesi**: `p()`. La riga `p` da sola non chiama niente e non dà errore.
+9. **Nessuna conversione implicita in stringa**: `"a" + 1` è un errore. Vedi `testo()` nella sezione 5.
+10. **`Len` è senza parentesi**: `a.Len`. Gli altri metodi le vogliono: `s.Upper()`.
+11. **Gli indici partono da 0**, non possono essere negativi, e scrivere oltre la fine è un errore: si usa `Append`.
+12. **`not` lega più di tutto**: si scrive `not (a = b)`, mai `not a = b`.
+13. **`is` vuole le parentesi**: `(x is int)`.
+14. **`if`, `while`, `and`, `or`, `not` vogliono un `bool`**: `if a.Len > 0`, non `if a.Len`; `if x <> nil`, non `if x`.
+15. **func, proc, classi, enum, `type` e `import` si scrivono solo a livello di modulo.** Niente funzioni annidate, niente
+    lambda, niente chiusure.
+
+## 2. Compilare ed eseguire
+
+```sh
+./compiler prog.cpl            # scrive prog.pcd; gli errori vanno su stderr
+./interpreter -c prog.pcd      # -c accende il controllo dei tipi: usalo sempre
+./interpreter -c --jit prog    # compila da solo il programma e i moduli importati
+./interpreter -c --laws prog   # esegue anche le istruzioni test
+./verify prog.pcd              # cerca di dimostrare i contratti (serve z3)
+```
+
+- Il file sorgente ha estensione `.cpl`. Il programma è il codice a livello di modulo: non c'è un `main`.
+- **Il compilatore controlla la sintassi, non i nomi né i tipi.** Un nome sbagliato o un argomento del tipo sbagliato
+  sono errori a runtime, `modulo:riga: messaggio`. Compilare senza errori non basta: esegui il programma, facendolo
+  passare da tutti i rami.
+- Un errore non preso ferma il programma con codice 1.
+
+## 3. Lessico
+
+- **Commenti**: `--` oppure `//`, fino a fine riga.
+- **Maiuscole e minuscole contano.** Le parole riservate sono minuscole, i metodi predefiniti iniziano con la maiuscola.
+- **`;`** separa due istruzioni sulla stessa riga; di solito non si usa.
+- **Stringhe**: `"testo"` o `'testo'`, su una riga sola. **Non ci sono sequenze di escape**: `"\n"` sono due caratteri. Un
+  a capo è `Chr(10)`; una virgoletta doppia si scrive fra apici, `'"'`.
+- **Numeri**: `42`, `1_000_000`, `3.14`. Non `.5` né `1e3`.
+- **Date**: `#2026-12-24#`, `#2026-12-24 10:30#`, `#10:30:15#`.
+- **Costanti**: `true`, `false`, `nil`.
+
+Parole riservate, che non possono essere nomi:
+
+```
+abstract all and any array assert assume begin bool builtin case catch class clocktime const date datetime
+dict Dict div downto each else elseif end enum event exists false finally float for from func if iif implies
+import in inherited int invariant is law local mod module native nil not observer old or post pre proc pure
+raise repeat result step str switch test this thismodule to true try tuple type until var while with
+```
+
+Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`: sono nomi che viene spontaneo usare.
+
+## 4. Tipi e variabili
+
+| tipo | esempio | note |
+|---|---|---|
+| `int` | `42` | 64 bit con segno; se trabocca è l'errore `integer overflow` |
+| `float` | `2.5` | un `int` diventa `float` da solo dove serve un `float` |
+| `str` | `"ciao"` | UTF-8; lunghezze e posizioni in caratteri |
+| `bool` | `true` | |
+| `date`, `datetime`, `clocktime` | `#2026-12-24#` | |
+| `array[T]` | `[1, 2]` | |
+| `dict[T]` | `{"a": 1}` | `T` è il tipo dei valori; le chiavi sono sempre stringhe |
+| `tuple[T1, T2]` | `\|1, "a"\|` | lunghezza fissa |
+| `any` | | qualunque valore |
+| `T1\|T2` | `int\|str` | unione |
+| `(R: P1, P2)`, `(P1, P2)` | `(int: int)` | una func (il risultato è prima di `:`), una proc |
+
+- **Ogni tipo ammette `nil`.** Una variabile senza valore iniziale vale `nil`, e `nil + 1` è un errore: dai sempre un
+  valore iniziale.
+- **`T!` rifiuta `nil`**: `int!`, `array[str!]`. È la forma consigliata per i parametri obbligatori.
+- `const int! MAX := 10` è una costante, anche in profondità: un array costante non si può modificare.
+- Una variabile dichiarata in un blocco (`if`, `for`, ...) esiste solo lì. Dentro un blocco non si può ridichiarare un nome
+  del corpo che lo contiene; una func invece può avere una variabile con il nome di una del modulo.
+
+```cpl2
+var int x := 1, y := 2
+var float media := (x + y) / 2.0
+var str! nome := "Ada"
+const int! MAX := 10
+type int|str codice
+var codice c := "A1"
+? x, " ", y, " ", media, " ", nome, " ", MAX, " ", c
+? (c is str), " ", (c is int)
+c := 7
+? c, " ", (c is codice), " ", (nil is int), " ", c <> nil
+```
+```output
+1 2 1.5 Ada 10 A1
+true false
+7 true false true
+```
+
+## 5. Espressioni
+
+Precedenza, dalla più forte:
+
+| livello | operatori |
+|---|---|
+| 1 | `not`, `-` unario |
+| 2 | `*`, `/`, `div`, `mod` (anche `%`) |
+| 3 | `+`, `-` |
+| 4 | `=`, `<>`, `<`, `<=`, `>`, `>=` |
+| 5 | `and` |
+| 6 | `or` |
+| 7 | `implies` |
+
+- **`/` fra due `int` è la divisione intera** (`7 / 2` è `3`), come `div`. Per i decimali: `7 / 2.0`.
+- `and`, `or`, `implies` valutano il secondo operando solo se serve: `i < a.Len and a[i] > 0` è sicuro.
+- `a <= b < c` si può scrivere, con al massimo tre termini e solo con `<` e `<=`.
+- `iif(condizione, a, b)` è l'espressione condizionale, e valuta solo il ramo scelto.
+- `+` somma numeri o unisce stringhe. Non unisce array.
+- `=` confronta valori semplici e istanze. Fra array o dict è un errore, e anche fra tipi diversi (`1 = "1"`). Con `nil`
+  funziona sempre.
+- **Non c'è una funzione per trasformare un valore in stringa.** Si usa il fatto che la chiave di un dict è il valore
+  stampato, come in `testo()` qui sotto. Non c'è nemmeno la conversione inversa: vedi `intero()` nella sezione 13.
+
+```cpl2
+func str testo(any v)
+  result := {v: nil}.Keys()[0]
+end
+
+? 7 / 2, " ", 7 / 2.0, " ", 7 mod 2, " ", -7 / 2, " ", 2 * 1.5
+? 1 < 2 and not (3 = 4), " ", 0 <= 5 < 10
+? iif(3 > 2, "si", "no")
+? "n = " + testo(42) + ", " + testo(1.5) + ", " + testo([1, 2])
+var int totale := (1 +
+  2 +
+  3)
+? totale
+```
+```output
+3 3.5 1 -3 3.0
+true true
+si
+n = 42, 1.5, [1,2]
+6
+```
+
+## 6. Istruzioni
+
+### Condizioni
+
+`elseif` è una parola sola. In uno `switch` non c'è caduta nel caso successivo; un `case` può avere più costanti, solo
+costanti. `switch type` sceglie sul tipo.
+
+```cpl2
+proc classifica(any v)
+  switch type v
+    case int, float
+      if v < 0
+        ? v, " negativo"
+      elseif v = 0
+        ? "zero"
+      else
+        ? v, " positivo"
+      end
+    case str
+      switch v
+        case "a", "e", "i", "o", "u"
+          ? v, " vocale"
+        else
+          ? v, " altro"
+      end
+    case nil
+      ? "niente"
+    else
+      ? "non so"
+  end
+end
+classifica(-3)
+classifica(0)
+classifica("e")
+classifica("b")
+classifica(nil)
+classifica([1])
+```
+```output
+-3 negativo
+zero
+e vocale
+b altro
+niente
+non so
+```
+
+### Cicli
+
+Scrivi il tipo nella testa del ciclo: dichiara la variabile, che esiste solo nel ciclo. Gli estremi di `for` sono
+compresi, e con `downto` il passo è negativo.
+
+```cpl2
+for int i := 1 to 3
+  ? "i ", i
+end
+for int i := 10 downto 0 step -5
+  ? "j ", i
+end
+var array[str] nomi := ["Ada", "Bo"]
+for each str n, int pos in nomi
+  ? pos, " ", n
+end
+for each int v in [5, -1, 8] with v > 0
+  ? v
+end
+var int k := 3
+while k > 0
+  k := k - 1
+end
+repeat
+  k := k + 2
+until k >= 5
+? k
+```
+```output
+i 1
+i 2
+i 3
+j 10
+j 5
+j 0
+0 Ada
+1 Bo
+5
+8
+6
+```
+
+- In `for each v, k in x`, `k` è l'indice per un array e la chiave per un dict: **prima il valore, poi la chiave**.
+- L'ordine di visita di un dict non è garantito. Per un ordine certo: `for each str k in d.Keys()`, che è ordinato.
+- Un array si segue dal vivo: non aggiungere elementi all'array che stai visitando.
+
+### Uscire prima da un ciclo o da una func
+
+Senza `break` e `return` si usa la condizione del `while`, oppure `all` / `exists`.
+
+```cpl2
+-- la posizione di v in a, -1 se non c'e'
+func int! cerca(array[int]! a, int! v)
+  var int! i := 0
+  while i < a.Len and a[i] <> v
+    i := i + 1
+  end
+  result := iif(i < a.Len, i, -1)
+end
+
+func bool! primo(int! n)
+  result := n >= 2
+  var int! d := 2
+  while result and d * d <= n
+    result := n mod d <> 0
+    d := d + 1
+  end
+end
+
+? cerca([4, 8, 15], 8), " ", cerca([4], 9)
+? primo(97), " ", primo(91)
+? (all int x in [2, 4] : x mod 2 = 0), " ", (exists int i := 1 to 9 : i * i = 49)
+```
+```output
+1 -1
+true false
+true true
+```
+
+Il caso particolare si scrive con `if` / `else`, non con un'uscita anticipata.
+
+## 7. Func e proc
+
+- `result` vale `nil` finché non è assegnato; si può leggere e riassegnare.
+- Default: `int b := 10`. Argomenti per nome: `f(b := 3)`, con `:=`.
+- Per riferimento: `int@ x` nella firma e `@v` nella chiamata.
+- Numero variabile di argomenti: `int v ...` riceve un array. `f(a!)` passa gli elementi di `a` come argomenti.
+- Un parametro non passato vale il default o `nil`; passarne troppi è un errore.
+- **Array, dict e istanze si passano per riferimento**: la func modifica quelli di chi chiama. Per una copia: `a.Clone()`.
+- Una func è un valore: si passa per nome, senza parentesi. Al posto di una lambda si scrive una func del modulo.
+- Una func può chiamarne una scritta più avanti nel file, purché la prima chiamata a livello di modulo venga dopo
+  tutte e due.
+
+```cpl2
+func int! potenza(int! base, int! esp := 2)
+  result := 1
+  for int i := 1 to esp
+    result := result * base
+  end
+end
+
+proc scambia(int@ a, int@ b)
+  var int t := a
+  a := b
+  b := t
+end
+
+func int! somma(int! v ...)
+  result := 0
+  for each int! x in v
+    result := result + x
+  end
+end
+
+func array[int] trasforma(array[int]! a, (int: int)! f)
+  result := [f(x) for each int x in a]
+end
+
+func int doppio(int n)
+  result := n * 2
+end
+
+? potenza(5), " ", potenza(2, 10), " ", potenza(esp := 3, base := 2)
+var int x := 1, y := 2
+scambia(@x, @y)
+? x, " ", y
+? somma(), " ", somma(1, 2, 3), " ", somma([4, 5]!)
+? trasforma([1, 2, 3], doppio)
+```
+```output
+25 1024 8
+2 1
+0 6 9
+[2,4,6]
+```
+
+## 8. Array, dict, tuple, stringhe
+
+| tipo | operazioni |
+|---|---|
+| `array` | `a[i]`, `a[i] := v`, `a.Len`, `a.Append(v)`, `a.Insert(i, v)`, `a.Remove(i)` (dà l'elemento tolto), `a.Clone()` |
+| `dict` | `d[k]` (errore se manca), `d[k] := v`, `d.Has(k)`, `d.Get(k, altrimenti)`, `d.Remove(k)`, `d.Keys()` (ordinate come testo), `d.Values()`, `d.Len`, `d.Clear()`, `d.Clone()` |
+| `tuple` | `t[i]`, `t.Len`, `t.ToArray()` |
+| `str` | `s.Len`, `s.Left(n)`, `s.Right(n)`, `s.Substr(inizio, quanti)`, `s.At(cerca)` (`-1` se manca), `s.RAt(cerca)`, `s.Upper()`, `s.Lower()`, `s.Trim()` |
+
+- **Il carattere `i` di una stringa è `s.Substr(i, 1)`**: `s[i]` è un errore. Il codice di un carattere è `Asc(c)`,
+  l'inverso è `Chr(n)`.
+- Le chiavi di un dict sono il valore stampato: `d[1]` e `d["1"]` sono la stessa.
+- **Non ci sono** `Sort`, `Reverse`, `Slice`, `Join`, `Split`, `Contains`, `Replace`, né `a[1:3]`: si scrivono. Alcune sono
+  nella sezione 13.
+- Matrice: `m[r, c]` è `m[r][c]`. Le righe devono essere array distinti: `[[0 for each int c in r] for each ...]`, o un
+  `Append([])` per riga.
+- Comprensioni: `[e for each T x in a with cond]`, `{k: v for each T v, str k in d}`. Sorgente è sempre una collezione,
+  mai un intervallo.
+
+```cpl2
+var array[int] a := [3, 1, 2]
+a.Append(9)
+a[0] := 7
+? a, " ", a.Len
+? a.Remove(1)
+? a
+var dict[int] eta := {"Ada": 36}
+eta["Bo"] := 20
+eta["Bo"] := eta.Get("Bo", 0) + 1
+for each str k in eta.Keys()
+  ? k, " ", eta[k]
+end
+? eta.Has("Cy"), " ", eta.Get("Cy", -1)
+? [x * x for each int x in a with x > 2]
+var array[array[int]] m := [[1, 2], [3, 4]]
+m[1, 0] := 30
+? m
+var tuple[int, str] t := |1, "uno"|
+? t[1]
+var str s := "perché no"
+? s.Len, " ", s.Left(6).Upper(), " ", s.Substr(7, 2), " ", s.At("no"), " ", s.Substr(1, 1)
+```
+```output
+[7,1,2,9] 4
+1
+[7,2,9]
+Ada 36
+Bo 21
+false -1
+[49,81]
+[[1,2],[30,4]]
+uno
+9 PERCHÉ no 7 e
+```
+
+Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stringa anche se lo si usa da una variabile
+`array[any]`.
+
+## 9. Classi
+
+- Attributi con `var`, metodi con `func` e `proc`. Il costruttore è `proc Init`; l'istanza si crea con `C(args)`, **senza
+  `new`**.
+- Nei metodi gli attributi si usano per nome; `this.x` serve se un parametro ha lo stesso nome. Non c'è `self`.
+- Derivare: `class B(A)`. Chiamare la versione della base: `inherited(args)`. L'`Init` della base **non** parte da solo se
+  la derivata ha il suo.
+- Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
+- Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
+  proprietà `x`. Non c'è un metodo per la stampa: `? c` scrive `<instance of modulo.C>`.
+- `var int x local` rende `x` visibile solo dentro la classe.
+
+```cpl2
+class forma
+  func float! area() abstract
+end
+
+class rettangolo <forma>
+  var float! base := 0.0
+  var float! altezza := 0.0
+  proc Init(float! base, float! altezza)
+    this.base := base
+    this.altezza := altezza
+  end
+  func float! area()
+    result := base * altezza
+  end
+  func bool Eq(rettangolo o)
+    result := base = o.base and altezza = o.altezza
+  end
+end
+
+class quadrato(rettangolo)
+  var str nome := "quadrato"
+  proc Init(float! lato)
+    inherited(lato, lato)
+  end
+  func str descrizione()
+    result := nome + iif(area() > 10, " grande", " piccolo")
+  end
+end
+
+var array[forma] forme := [rettangolo(2, 3), quadrato(4)]
+for each forma f in forme
+  ? f.area()
+end
+var quadrato q := quadrato(4)
+? q.descrizione(), " ", (q is rettangolo), " ", q = rettangolo(4, 4), " ", q.base
+```
+```output
+6.0
+16.0
+quadrato grande true true 4.0
+```
+
+### Generici ed enum
+
+I parametri di tipo stanno fra quadre **prima** del nome: `class [T] pila`, `func [T] T primo(...)`. Una classe si usa con
+il tipo scritto, `pila[int]()`; per una func di solito si deduce dagli argomenti.
+
+```cpl2
+class [T] pila
+  var array[T] dati := []
+  proc push(T v)
+    dati.Append(v)
+  end
+  func T pop()
+    result := dati.Remove(dati.Len - 1)
+  end
+  func bool vuota()
+    result := dati.Len = 0
+  end
+end
+var pila[int] p := pila[int]()
+p.push(1)
+p.push(2)
+? p.pop(), " ", p.vuota()
+
+func [T] T ultimo(array[T] a)
+  result := a[a.Len - 1]
+end
+? ultimo(["x", "y"])
+
+enum colore rosso, verde, blu
+var colore c := colore.verde
+? c, " ", c = colore.rosso
+switch c
+  case colore.verde
+    ? "prato"
+end
+```
+```output
+2 false
+y
+colore.verde false
+prato
+```
+
+## 10. Errori
+
+`raise(v)` lancia qualunque valore. `catch (T e)` prende i valori di tipo `T`; `catch (error e)` prende tutto, anche gli
+errori a runtime. Almeno un `catch` o il `finally` ci vuole; il tipo e il nome nel `catch` sono obbligatori.
+
+```cpl2
+func int! dividi(int! a, int! b)
+  if b = 0
+    raise("divisione per zero")
+  end
+  result := a / b
+end
+
+try
+  ? dividi(10, 2)
+  ? dividi(1, 0)
+catch (str s)
+  ? "preso: ", s
+finally
+  ? "fatto"
+end
+
+try
+  var array[int] a := [1]
+  ? a[5]
+catch (error e)
+  ? "riga ", e.Line(), ": ", e.Message()
+end
+```
+```output
+5
+preso: divisione per zero
+fatto
+riga 19: array: index 5 out of range
+```
+
+## 11. Contratti, leggi e test
+
+- `pre` e `post` vanno all'inizio del corpo (i `post` anche alla fine). `old.x` nel `post` è il valore di `x`
+  all'ingresso. Forma breve sulla firma: `precondizione >> postcondizione`.
+- `assert cond : "messaggio"` è un'istruzione, senza parentesi.
+- `invariant cond` va all'inizio del corpo di un ciclo, o in una classe.
+- `pure`, dopo i parametri, dichiara una func senza effetti. Nei contratti si possono chiamare solo func `pure`.
+- `test f(args) = valore` è una prova, eseguita solo con `--laws`. Scrivine per ogni func: è il modo previsto di
+  provare il codice.
+
+```cpl2
+func int! fattoriale(int! n) pure 0 <= n <= 20 >> result >= 1
+  result := 1
+  for int i := 2 to n
+    result := result * i
+  end
+end
+test fattoriale(5) = 120
+test fattoriale(0) = 1
+
+class conto
+  var int! saldo := 0
+  invariant saldo >= 0 : "saldo negativo"
+  proc preleva(int! n)
+    pre n > 0
+    post saldo = old.saldo - n
+    saldo := saldo - n
+  end
+end
+
+var conto c := conto()
+c.saldo := 10
+c.preleva(4)
+? c.saldo
+try
+  c.preleva(100)
+catch (error e)
+  ? e.Message()
+end
+try
+  fattoriale(-1)
+catch (error e)
+  ? e.Message()
+end
+```
+```output
+6
+preleva: invariant: saldo negativo
+pre: 0 <= n <= 20
+```
+
+## 12. Moduli, file, matematica, date
+
+`import geo` carica `geo.cpl` dalla stessa cartella; i suoi nomi si usano con il prefisso. `from geo import area` li copia
+senza prefisso. Un `import` si scrive su una riga propria, di solito in cima.
+
+```cpl2 file=geo.cpl
+const float! PI2 := 6.28
+func float! perimetro(float! r) pure
+  result := PI2 * r
+end
+```
+```cpl2
+import geo, math, file
+from math import Sqrt
+
+? geo.perimetro(2.0), " ", Sqrt(16.0), " ", math.Round(2.6), " ", math.Max(3, 7)
+
+var file.File f := file.File()
+f.Open("prova.txt", "w")
+f.WriteLine("uno")
+f.WriteLine("due")
+f.Close()
+f.Open("prova.txt")
+while not f.Eof()
+  ? f.Read()
+end
+f.Close()
+? file.Exist("manca.txt")
+
+var date d := #2026-12-24#
+? d.AddDays(8), " ", d.Format("DD/MM/YYYY"), " ", d.DaysTo(#2027-01-01#), " ", d.Year()
+? d.AddMonths(1) > d, " ", MakeDate(2026, 2, 28).IsLeapYear()
+```
+```output
+12.56 4.0 3 7
+uno
+due
+false
+2027-01-01 24/12/2026 8 2026
+true false
+```
+
+- **`math`**: `Pi`, `E`, `Inf`, `Abs`, `Min`, `Max`, `Clamp`, `Sign`, `Pow`, `Sqr`, `Sqrt`, `Cbrt`, `Hypot`, `Exp`, `Ln`, `Log`,
+  `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Floor`, `Ceil`, `Round`, `Trunc`, `Gcd`, `Lcm`, `IsNan`.
+- **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
+  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, `Save(valore)`, `Retrieve()`.
+- **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
+- Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
+- Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, rete, espressioni regolari, JSON.
+
+Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl` e
+`nativi/time.cpl`.
+
+## 13. Funzioni utili da copiare
+
+La libreria è piccola: queste si scrivono nel programma quando servono.
+
+```cpl2
+func str! testo(any v)
+  result := {v: nil}.Keys()[0]
+end
+
+-- il numero scritto in s; lancia un errore se non e' un intero
+func int! intero(str! s)
+  var bool! neg := s.Left(1) = "-"
+  var str! cifre := iif(neg, s.Substr(1), s)
+  if cifre = ""
+    raise("numero non valido: " + s)
+  end
+  result := 0
+  for int i := 0 to cifre.Len - 1
+    var int! c := Asc(cifre.Substr(i, 1)) - 48
+    if not (0 <= c <= 9)
+      raise("numero non valido: " + s)
+    end
+    result := result * 10 + c
+  end
+  if neg
+    result := -result
+  end
+end
+
+func str! unisci(array[str]! a, str! sep)
+  result := ""
+  for each str! s, int i in a
+    result := result + iif(i > 0, sep, "") + s
+  end
+end
+
+func array[str]! dividi(str! s, str! sep)
+  result := []
+  var str! resto := s
+  var int! p := resto.At(sep)
+  while p >= 0
+    result.Append(resto.Left(p))
+    resto := resto.Substr(p + sep.Len)
+    p := resto.At(sep)
+  end
+  result.Append(resto)
+end
+
+-- ordina a sul posto; prima(x, y) dice se x va prima di y
+func bool! crescente(any x, any y)
+  result := x < y
+end
+proc ordina(array[any]! a, (bool!: any, any)! prima := crescente)
+  ordinaTratto(a, 0, a.Len - 1, prima)
+end
+proc ordinaTratto(array[any]! a, int! lo, int! hi, (bool!: any, any)! prima)
+  if lo < hi
+    var int! i := lo, j := hi
+    var any perno := a[(lo + hi) div 2], t
+    while i <= j
+      while prima(a[i], perno)
+        i := i + 1
+      end
+      while prima(perno, a[j])
+        j := j - 1
+      end
+      if i <= j
+        t := a[i]
+        a[i] := a[j]
+        a[j] := t
+        i := i + 1
+        j := j - 1
+      end
+    end
+    ordinaTratto(a, lo, j, prima)
+    ordinaTratto(a, i, hi, prima)
+  end
+end
+
+func bool! piuLunga(any x, any y)
+  result := x.Len > y.Len
+end
+
+? intero("-120") + 1, " ", testo(3) + "!"
+? unisci(["a", "b", "c"], ", "), " ", dividi("x;y;;z", ";")
+var array[int] n := [5, 2, 9, 1]
+ordina(n)
+var array[str] p := ["re", "casa", "a"]
+ordina(p, piuLunga)
+? n, " ", p
+```
+```output
+-119 3!
+a, b, c [x,y,,z]
+[1,2,5,9] [casa,re,a]
+```
+
+## 14. Un programma completo
+
+```cpl2
+-- conta le parole di un testo e stampa le piu' frequenti
+class voce
+  var str! parola := ""
+  var int! volte := 0
+  proc Init(str! parola, int! volte)
+    this.parola := parola
+    this.volte := volte
+  end
+end
+
+func bool! lettera(str! c) pure
+  result := c.Upper() <> c.Lower()
+end
+
+func dict[int]! frequenze(str! t)
+  result := {}
+  var str! p := ""
+  var str! c := ""
+  for int i := 0 to t.Len
+    c := t.Substr(i, 1)              -- "" dopo l'ultimo carattere
+    if lettera(c)
+      p := p + c.Lower()
+    elseif p <> ""
+      result[p] := result.Get(p, 0) + 1
+      p := ""
+    end
+  end
+end
+
+-- le voci dalla piu' frequente; a parita', in ordine alfabetico
+func array[voce]! classifica(dict[int]! d)
+  result := []
+  for each str! k in d.Keys()
+    var int! pos := 0
+    while pos < result.Len and result[pos].volte >= d[k]
+      pos := pos + 1
+    end
+    result.Insert(pos, voce(k, d[k]))
+  end
+end
+
+var array[voce]! v := classifica(frequenze("Il gatto e il cane: il gatto dorme."))
+for int i := 0 to 2
+  ? v[i].parola, " ", v[i].volte
+end
+```
+```output
+il 3
+gatto 2
+cane 1
+```
+
+## 15. Errori tipici e correzioni
+
+`⏎` è un a capo. Il messaggio è quello che danno il compilatore o l'interprete.
+
+| scritto | messaggio | giusto |
+|---|---|---|
+| `var int x = 3` | `hint: use ':=' to assign` | `var int x := 3` |
+| `var x := 3` | `a declaration needs a type` | `var int x := 3` |
+| `var int x := 1⏎x += 1` | `unexpected '='` | `x := x + 1` |
+| `if 1 == 1⏎end` | `unexpected '='` | `if 1 = 1` |
+| `? 1 != 2` | `unexpected '!'` | `? 1 <> 2` |
+| `if 1 = 1 then⏎end` | `unexpected name 'then'` | `if 1 = 1` |
+| `if false⏎else if true⏎end` | `unexpected reserved word 'if'` | `elseif true` |
+| `func int f(int x)⏎  return x⏎end` | `unexpected name 'x'` | `result := x` |
+| `while true⏎  break⏎end` | `break name not found` | una condizione nel `while` |
+| `func f(int x)⏎end` | `unexpected '('` | `func int f(int x)`, o `proc f(int x)` |
+| `print("x")` | `print name not found` | `? "x"` |
+| `? "n: " + 5` | `str + with a non str` | `? "n: ", 5`, o `testo(5)` |
+| `? not 1 = 2` | `not with a non boolean expression` | `? not (1 = 2)` |
+| `? 1 is int` | `unexpected reserved word 'is'` | `? (1 is int)` |
+| `var int x⏎x := x + 1` | `the left operand of + is nil` | `var int x := 0` |
+| `for i := 1 to 3⏎end` | `the for variable must be declared in the current context` | `for int i := 1 to 3` |
+| `for each x in [1]⏎end` | `the for each variable must be declared` | `for each int x in [1]` |
+| `for int i := 3 downto 1 step 1⏎end` | `the for step with downto must be negative` | `step -1`, o niente |
+| `var array[int] a := []⏎a[0] := 1` | `array: index 0 out of range` | `a.Append(1)` |
+| `var array[int] a := [1]⏎? a[-1]` | `array: index -1 out of range` | `a[a.Len - 1]` |
+| `var array[int] a := [1]⏎? a.Len()` | `call (with interpreter) not implemented` | `a.Len` |
+| `var array[int] a := [1]⏎? a = [1]` | `eq not implemented` | confronta gli elementi |
+| `? [1] + [2]` | `plus not implemented` | `Append` in un ciclo |
+| `var str s := "abc"⏎? s[0]` | `slice not implemented` | `s.Substr(0, 1)` |
+| `var dict[int] d := {}⏎? d["z"]` | `z: key not found in dict` | `d.Get("z", 0)` o `d.Has("z")` |
+| `class C⏎end⏎var C c := new C()` | `unexpected name 'C'` | `C()` |
+| `proc p(int x)⏎end⏎p(x = 3)` | `x name not found` | `p(x := 3)` |
+| `var int test := 1` | `unexpected reserved word 'test'` | un altro nome |
+| `var int x := 1⏎if true⏎  var int x := 2⏎end` | `already declared outside this block` | `x := 2`, o un altro nome |
+| `var bool b := true and⏎  false` | `unexpected end of line` | l'espressione fra parentesi |
+| `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
+
+Errori che **non** danno alcun messaggio:
+
+- `p` al posto di `p()`: non chiama niente;
+- una riga che comincia con `+ b` o `- b`: è un'istruzione a sé, non la continuazione di quella sopra;
+- `result := x` in mezzo a una func: non esce, le righe dopo si eseguono comunque;
+- `7 / 2` quando si voleva `3.5`;
+- eseguire senza `-c`: i tipi sbagliati passano e il programma fallisce più avanti, o dà un risultato sbagliato.
+
+## 16. Prima di consegnare il codice
+
+1. Ogni `if`, `for`, `while`, `switch`, `try`, `func`, `proc`, `class` ha il suo `end`.
+2. Nessun `return`, `break`, `continue`, `==`, `!=`, `+=`, `then`, `new`, `self`.
+3. Ogni variabile, anche nella testa dei cicli, ha un tipo e un valore iniziale.
+4. Le conversioni in stringa passano da `testo()`, o da `?` con le virgole.
+5. Compila, esegui con `-c`, e correggi seguendo `modulo:riga`. Se ci sono dei `test`, aggiungi `--laws`.

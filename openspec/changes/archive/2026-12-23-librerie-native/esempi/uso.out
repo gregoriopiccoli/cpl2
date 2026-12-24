@@ -1,0 +1,6 @@
+832040 2 abab xxx
+true true
+2 0
+contatore: the counter is closed
+pre: ms >= 0
+n: value a is not compatible with type int!

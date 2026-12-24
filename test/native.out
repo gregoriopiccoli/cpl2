@@ -1,0 +1,9 @@
+11 5 èè 1.5 nil 1
+7
+<func int! native.somma(int! a, int! b) -- pcode>
+10
+5: pre: a >= 0
+12: pre: b troppo grande
+7: pre: n > 0
+63: a: value a is not compatible with type int!
+68: x: value nil is not compatible with type float!

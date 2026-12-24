@@ -182,7 +182,7 @@ obj* strObj::eq(const obj* o) const {
 
 obj* strObj::lt(const obj* o) const {
   const strObj* oo=check_str(o,"str < with a non str");
-  return (value.compare(oo->value)==-1 ? theTrue:theFalse);
+  return (value.compare(oo->value)<0 ? theTrue:theFalse);
 }
 
 obj* strObj::le(const obj* o) const {
@@ -197,7 +197,7 @@ obj* strObj::ge(const obj* o) const {
 
 obj* strObj::gt(const obj* o) const {
   const strObj* oo=check_str(o,"str > with a non str");
-  return (value.compare(oo->value)==1 ? theTrue:theFalse);
+  return (value.compare(oo->value)>0 ? theTrue:theFalse);
 }
 
 obj* strObj::ne(const obj* o)  const {
@@ -246,13 +246,7 @@ obj* floatObj::ne(const obj* o) const {return floatNe(value,check_num(o,"float <
 
 // la forma piu' corta che riletta da' lo stesso double; senza punto ne' esponente
 // si aggiunge .0, cosi' un float non si confonde mai con un intero (2.0 e non 2)
-string floatObj::print() const {
-  char buf[64];
-  auto [fine,ec]=to_chars(buf,buf+sizeof(buf),value);
-  string r(buf,fine);
-  if (r.find_first_of(".eEinfa")==string::npos) r+=".0";
-  return r;
-}
+string floatObj::print() const {return cpl2::testo::daFloat(value);}
 
 const dateObj* dateObj::check_date(const obj* o,const char* msg) const {
   const dateObj* oo=dynamic_cast<const dateObj*>(o);

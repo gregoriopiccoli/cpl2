@@ -1,0 +1,29 @@
+-- Il programma che usa i tre moduli: per lui sono moduli come gli altri
+import testo
+import sistema
+import contatore
+
+? testo.fib(30), " ", testo.contaVocali("perché no"), " ", testo.ripeti("ab"), " ", testo.ripeti(volte := 3, s := "x")
+? sistema.Processori() > 0, " ", sistema.Ambiente("NON_ESISTE") = nil
+
+var contatore.Parole p := contatore.Parole()
+p.Conta("casa")
+p.Conta("casa")
+? p.Quante("casa"), " ", p.Quante("mare")
+p.Close()
+
+try
+  p.Conta("casa")                        -- errore lanciato dal C++
+catch (error e)
+  ? e.Module(), ": ", e.Message()
+end
+try
+  sistema.Pausa(-1)                      -- fermato dal pre, prima del C++
+catch (error e)
+  ? e.Message()
+end
+try
+  testo.fib("a")                         -- il tipo si controlla sempre, anche senza -c
+catch (error e)
+  ? e.Message()
+end

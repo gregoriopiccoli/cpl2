@@ -1024,6 +1024,14 @@ end
 Le variabili del modulo che nessuna funzione può scrivere (**stabili**) non diventano sconosciute nel
 codice del modulo, nemmeno dopo una chiamata.
 
+**Func e proc `native`** (`docs/librerie native in cpl2.md`). `verify` non legge il C++:
+
+- senza corpo cpl2 il risultato è un valore qualunque del tipo dichiarato, e il `post` nella func è `not proved`.
+  Chi la chiama può usarlo, perché a runtime è sempre controllato. La chiamata non cambia le variabili del
+  modulo (se i contratti non chiamano altre funzioni);
+- con il corpo di riserva (`native ...`) si verifica quello: gli esiti parlano del corpo cpl2, non del C++;
+- con `native auto` il C++ è ricavato dal corpo cpl2 che si verifica: gli esiti valgono per tutti e due.
+
 ### 5.5 Che cosa conosce dei valori
 
 - **Interi e bool:** il valore, con aritmetica esatta a 64 bit (anche la moltiplicazione e `div` fra

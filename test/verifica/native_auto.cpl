@@ -1,0 +1,16 @@
+-- native auto (change traduzione-cpp): verify legge il corpo cpl2, l'impronta nell'operando non conta
+func int! limita(int! n) pure n >= 0 >> 0 <= result <= 100 native auto
+  result := iif(n > 100, 100, n)
+end
+
+func int! doppio(int! n) pure 0 <= n <= 100 >> result = 2 * n native auto ...
+
+func int! usa(int! n) n >= 0 >> native auto
+  result := doppio(limita(n))
+  assert result <= 200
+  assert result <> 200
+end
+
+... func doppio
+  result := n + n
+end

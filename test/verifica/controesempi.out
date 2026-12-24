@@ -211,3 +211,6 @@ tipi_with:23: i: value -1 is not compatible with type int! with(...)
 tipi_with:26: x: value -9223372036854775808 is not compatible with type int! with(...)
 tipi_with:6: the left operand of > is nil
 tipi_with:44: assert failed
+native_riserva:3: pre: a >= 0
+native_riserva:4: post: result > a
+native_contenitori:13: array: index 0 out of range

@@ -1,0 +1,73 @@
+-- Func tradotte in C++ dal compilatore: basta "native auto" in fondo alla firma.
+-- Senza la libreria si esegue lo stesso corpo in cpl2.
+
+const int! LIMITE := 1000
+
+-- i contratti valgono anche nella ricorsione, come in cpl2
+func int! fib(int! n) pure 0 <= n <= 90 >> result >= 0 native auto
+  result := iif(n < 2, n, fib(n - 1) + fib(n - 2))
+end
+
+func int! primi(int! n) pure native auto
+  result := 0
+  for int i := 2 to n
+    var bool! p := true
+    var int! d := 2
+    while p and d * d <= i
+      if i mod d = 0
+        p := false
+      end
+      d := d + 1
+    end
+    if p
+      result := result + 1
+    end
+  end
+end
+
+func int! collatz(int! n) pure n > 0 >> native auto
+  var int! k := n
+  result := 0
+  repeat
+    if k mod 2 = 0
+      k := k div 2
+    else
+      k := 3 * k + 1
+    end
+    result := result + 1
+  until k = 1 or result > LIMITE
+end
+
+-- un trabocco e' un errore anche in C++
+func int! fattoriale(int! n) pure native auto
+  result := 1
+  for int i := 2 to n
+    result := result * i
+  end
+end
+
+func str! voto(int! v) pure native auto
+  switch v
+    case 10
+      result := "ottimo"
+    case 6
+      result := "sufficiente"
+    else
+      if v < 0
+        raise("voto negativo")
+      end
+      result := iif(v < 6, "no", "si")
+  end
+end
+
+-- il corpo puo' stare lontano dalla firma, come con "native ..."
+func int! contaVocali(str! s) pure >> result >= 0 native auto ...
+
+... func contaVocali
+  result := 0
+  for int i := 0 to s.Len - 1
+    if "aeiouAEIOU".At(s.Substr(i, 1)) >= 0
+      result := result + 1
+    end
+  end
+end

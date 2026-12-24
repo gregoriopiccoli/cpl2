@@ -56,6 +56,8 @@ cmd ::= stm.
 bi_testata ::= BUILTIN MODULE ID(value).          {moduloDescrittivo(sState,value);dispose(&value);}
 bi_testata ::= BUILTIN MODULE BUILTIN.            {moduloDescrittivo(sState,"builtin");}
 nativo ::= NATIVE.                                {nativoControlla(sState);}
+// native auto (change traduzione-cpp): il corpo e' cpl2, il compilatore lo traduce in C++; auto non e' riservata
+nativo_auto ::= NATIVE ID(value).                 {nativoAuto(sState,value);dispose(&value);}
 
 // --- import ---
 
@@ -88,9 +90,16 @@ procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2
 // "..." in fondo alla firma (change corpi-separati): il corpo e' piu' avanti, ripreso da "... func f"
 funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
-// native al posto del corpo (change moduli-descrittivi): solo in un modulo descrittivo
-funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
-procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+// native al posto del corpo: una firma di un modulo descrittivo (change moduli-descrittivi) o una func/proc
+// con il corpo nella libreria C++ del modulo, con "..." anche quello cpl2 di riserva (change librerie-native)
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {nativoChiudi(sState,TOK_FUNC);contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {nativoChiudi(sState,TOK_PROC);contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo_auto EOL stm_list END. {nativoAutoChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo_auto EOL stm_list END. {nativoAutoChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo_auto PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo_auto PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo PUNTINI. {nativoSospendi(sState,TOK_FUNC);corpoSospendi(sState,TOK_FUNC,L);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo PUNTINI. {nativoSospendi(sState,TOK_PROC);corpoSospendi(sState,TOK_PROC,L);}
 procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
@@ -552,8 +561,8 @@ print_list(N) ::= print_list(P) COMMA expr.       {N = P+1;}
 
 // --- gli statement di controllo/test
 
-pre_stm ::= pre_apri expr.                       {contrattoChiudi(sState);emit_i(P_PRE,1);}
-pre_stm ::= pre_apri expr COLON expr.            {contrattoChiudi(sState);emit_i(P_PRE,2);}
+pre_stm ::= pre_apri expr.                       {contrattoChiudi(sState);emit_i(P_PRE,1);preFinito(sState);}
+pre_stm ::= pre_apri expr COLON expr.            {contrattoChiudi(sState);emit_i(P_PRE,2);preFinito(sState);}
 // change funzioni-pure: le chiamate nelle espressioni di pre/post/assert/assume si marcano P
 pre_apri ::= PRE.                                {contrattoApri(sState);}
 // il post si emette dove e' scritto e in fondo al corpo lo si sposta prima di ENDFUNC/ENDPROC

@@ -137,6 +137,28 @@ char* emit_stacca(int pos, int* len){
 	return t;
 }
 
+// legge la riga di p-code che comincia a pos (senza spostare niente): il pcode, l'operando in out (al
+// piu' n-1 caratteri) e la posizione della riga dopo; -1 alla fine del buffer. Solo formato binario
+int emit_leggi(int pos, int* pcode, char* out, int n){
+	if (pos<0 || pos>=emit_len) return -1;
+	int i=pos+1,k=0;
+	*pcode=(unsigned char)emit_buf[pos]-31;
+	while (i<emit_len && emit_buf[i]!='\n') {
+		if (k<n-1) out[k++]=emit_buf[i];
+		i++;
+	}
+	out[k]='\0';
+	return i+1;
+}
+
+// l'inizio della riga di p-code che precede quella che comincia a pos, -1 se non c'e'
+int emit_precedente(int pos){
+	if (pos<=0) return -1;
+	int i=pos-1;
+	while (i>0 && emit_buf[i-1]!='\n') i--;
+	return i;
+}
+
 // inserisce un pezzo staccato alla posizione pos (emit_pos() per rimetterlo in fondo); come
 // emit_inserisci, le altre posizioni registrate dopo pos le aggiorna chi chiama
 void emit_inserisciTesto(int pos, const char* t, int len){

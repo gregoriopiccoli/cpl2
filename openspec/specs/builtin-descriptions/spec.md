@@ -52,9 +52,9 @@ sorgente.
 
 ### Requirement: native al posto del corpo
 In un sorgente `builtin module` la firma di una func, di una proc o di un metodo SHALL finire con `native`,
-dopo i modificatori e la freccia dei contratti, e SHALL NOT avere un corpo né `end`. `const <tipo> <nome>
-native` SHALL dichiarare una costante senza valore. In ogni altro sorgente `native` SHALL essere l'errore
-`'native' is allowed only in a builtin module`.
+dopo i modificatori e la freccia dei contratti, e SHALL NOT avere un corpo né `end`; `native ...` SHALL essere un
+errore. `const <tipo> <nome> native` SHALL dichiarare una costante senza valore; in ogni altro sorgente SHALL
+essere l'errore `a 'native' constant is allowed only in a builtin module`.
 
 #### Scenario: con la freccia
 - **WHEN** un modulo descrittivo contiene `func float Sqrt(float! x) pure not (x < 0) >> native`
@@ -69,8 +69,8 @@ native` SHALL dichiarare una costante senza valore. In ogni altro sorgente `nati
 - **THEN** la dichiarazione è accettata senza `needs a value`
 
 #### Scenario: in un programma
-- **WHEN** un sorgente senza intestazione contiene `func int f(int i) native`
-- **THEN** la compilazione fallisce con `'native' is allowed only in a builtin module`
+- **WHEN** un sorgente senza intestazione contiene `const int k native`
+- **THEN** la compilazione fallisce con `a 'native' constant is allowed only in a builtin module`
 
 ### Requirement: Solo dichiarazioni in una descrizione
 Un sorgente `builtin module` SHALL poter contenere solo firme con `native`, costanti con `native`, alias

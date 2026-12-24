@@ -1,0 +1,15 @@
+-- func native con il corpo di riserva (change librerie-native): senza libreria gira anche con
+-- l'interprete, quindi i casi confutati si provano in controesempi.cpl
+func int! raddoppia(int! a) pure a >= 0 >> result >= a native ...
+func int! sbagliata(int! a) >> result > a native ...
+
+... func raddoppia
+  result := iif(a < 1000, a + a, a)
+end
+... func sbagliata
+  result := a
+end
+
+proc chiama(int! n)
+  raddoppia(n)
+end

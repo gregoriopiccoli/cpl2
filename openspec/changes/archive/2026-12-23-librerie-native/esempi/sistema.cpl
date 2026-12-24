@@ -1,0 +1,17 @@
+-- Esempio 2: funzioni solo in C++, per cio' che cpl2 non sa fare. Senza sistema.so l'import fallisce.
+
+func str Ambiente(str! nome) nome <> "" >> native
+  -- Una variabile d'ambiente.
+  --   nome: il nome, non vuoto
+  -- ritorna: il valore, o nil se la variabile non c'e'
+
+func int! Processori() >> result > 0 native
+  -- ritorna: quanti processori ha il computer
+
+proc Pausa(int! ms) ms >= 0 >> native
+  -- Ferma il programma.
+  --   ms: per quanti millisecondi
+
+proc PausaSecondi(int! s) s >= 0 >>      -- una proc cpl2 normale, nello stesso modulo
+  Pausa(s * 1000)
+end

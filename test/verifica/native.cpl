@@ -1,0 +1,40 @@
+-- func e proc native (change librerie-native)
+var int! contatore := 1
+
+func int! processori() >> result > 0 native
+func int forse(int! a) native
+func int! raddoppia(int! a) pure a >= 0 >> result >= a native ...
+func int riserva(int! a) native ...
+proc attendi(int! ms) ms >= 0 >> native
+proc avvisa(str! s) s <> "" >> native
+
+... func raddoppia
+  result := iif(a < 1000, a + a, a)
+end
+... func riserva
+  result := a
+end
+
+proc usa()
+  var int! p := processori()
+  assert p > 0
+  assert p > 1
+  var int! f := forse(1)
+  var int! r := riserva(1)
+end
+
+proc effetti()
+  contatore := 5
+  avvisa("x")
+  avvisa("")
+end
+
+proc conserva()
+  contatore := 5
+  attendi(3)
+  assert contatore = 5
+end
+
+proc letterale()
+  assert raddoppia(4) >= 4
+end

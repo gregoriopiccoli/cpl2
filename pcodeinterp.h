@@ -572,6 +572,31 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// NATIVE_ARGS n (change librerie-native): in testa al corpo di una func/proc native, controlla sempre i
+// tipi dei suoi n parametri, come fa un built-in: il C++ si fida
+class pcodeNativeArgs: public ipcode {
+public:
+  explicit pcodeNativeArgs(int v):ipcode(v){code=P_NATIVE_ARGS;}
+  virtual void exec(interp& interpreter) const override;
+};
+// NATIVE "<L|-> f <firma>": chiama f nella libreria e salta a L; senza libreria prosegue con il corpo
+// cpl2, che c'e' se c'e' L. funzione la imposta collegaNative() prima di eseguire il modulo
+class pcodeNative: public spcode {
+public:
+  int label=-1;                       // -1: nessun corpo di riserva
+  string nome,firma;
+  string tipi;                        // un carattere per parametro: i f b s, a (array), d (dict)
+  bool contenitori=false;             // un array o un dict nella firma (change contenitori-cpp)
+  char ris=0;                         // il risultato, 0 per una proc
+  bool risNil=true;                   // il risultato puo' essere nil
+  string impronta;                    // " #..." di una func native auto, "" altrimenti (change traduzione-cpp)
+  const cpl2_function* funzione=nullptr;
+  explicit pcodeNative(const string& s);
+  virtual void exec(interp& interpreter) const override;
+private:
+  void esegui(interp& interpreter,struct contenitoriNativi* cont) const;
+};
+
 // PURE_READ x: in una funzione pura, prima della lettura di x, che il compilatore non sa decidere
 // (un nome preso con from e' una copia: costante solo se lo era nel modulo d'origine; un nome non
 // ancora dichiarato). Nel modulo del codice x non deve essere una variabile; un nome che il modulo

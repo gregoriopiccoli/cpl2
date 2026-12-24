@@ -1,0 +1,44 @@
+-- Corpi native auto che non si traducono (change traduzione-cpp): runtest prova che senza --native il
+-- sorgente si compila. Ogni riga "-- <sorgente> | <riga>: <messaggio>" la prova native_test.sh con --native
+-- (\n e' un a capo); il messaggio segue "native 'f': cannot translate: ".
+--
+-- var int x := 1\nfunc int! f() native auto\n  result := x\nend | 3: 'x' is a module variable
+-- var int x := 1\nfunc int! f() native auto\n  x := 2\n  result := 1\nend | 3: 'x' is a module variable
+-- func int! f() native auto\n  var date d\n  result := 1\nend | 2: the type of 'd' must be int, float, bool, str, or an array or dict of them
+-- func int! f() native auto\n  var any d := 1\n  result := 1\nend | 2: the type of 'd' must be int, float, bool, str, or an array or dict of them
+-- func int! f() native auto\n  var int|str d := 1\n  result := 1\nend | 2: the type of 'd' must be int, float, bool, str, or an array or dict of them
+-- func int! f() native auto\n  result := g()\nend\nfunc int! g()\n  result := 1\nend | 2: 'g' is not a native func or proc
+-- func int! f(int! n) native auto\n  ? n\n  result := 1\nend | 2: '?'
+-- func int! f(int! n) native auto\n  result := (|1, 2|).Len\nend | 2: tuples
+-- func int! f(array[int] a) native auto\n  result := [1, "a"].Len\nend | 2: an array with elements of different types
+-- func int! f(array[int] a) native auto\n  var float k := [1, 2.5].Remove(0)\nend | 2: '.Remove' on a literal without a type
+-- func array[int] f(array[float] a) native auto\n  result := a\nend | 2: an array[float] in 'result', that is array[int]
+-- proc f(array[array[float]] a, array[int] b) native auto\n  a[0] := b\nend | 2: an array[int] in an array[array[float]]
+-- proc f(array[int] a) native auto\n  a["x"] := 1\nend | 2: an array index that is a str
+-- func bool f(array[int] a) native auto\n  result := a = a\nend | 2: array = array
+-- func bool f(array[int] a) native auto\n  result := (a is array[int])\nend | 2: a type test on an array
+-- proc f(dict[int] d) native auto\n  for each int v in d.Values()\n  end\nend | 2: '.Values': its result is an array[any]
+-- func float f(dict[float] d) native auto\n  result := d.Get("a", 0)\nend | 2: '.Get': the fallback is an int, the values are float
+-- func dict[int] f(array[int] a) native auto\n  result := {x: y for each int x : int y in a : a}\nend | 2: 'for each' on two collections
+-- proc f(array[int] a) native auto\n  const array[int] w := [1]\n  a[0] := w[0]\nend | 2: 'w' is a constant array
+-- proc f(array[int] a) native auto\n  raise(a)\nend | 2: an array in 'raise'
+-- func int! f(int! n) native auto\n  try\n    result := 1\n  catch (error e)\n    result := 2\n  end\nend | 2: 'try'
+-- func int! f(int! n) native auto\n  result := "a"\nend | 2: a str in 'result', that is int!
+-- func float! f(int! n) native auto\n  result := iif(n > 1, 1, 2.0)\nend | 2: two branches give int and float
+-- func int! f(int! n) native auto\n  result := n + "a"\nend | 2: int + str
+-- func int! f(int! n) native auto\n  if n\n    result := 1\n  end\nend | 2: a condition that is an int
+-- const int! K := 1 + 1\nfunc int! f() native auto\n  result := K\nend | 3: the value of the constant 'K' is not a literal
+-- func int! f() native auto\n  result := K\nend\nconst int! K := 1 | 2: 'K' is declared after the func
+-- import time\nfunc int! f() native auto\n  result := time.Milliseconds()\nend | 3: 'time' is another module
+-- import math\nfunc float! f(int! n) native auto\n  result := math.Pow(2, n)\nend | 3: math.Pow of two ints: the result is an int or a float
+-- func int! f() native auto\n  result := thismodule.f()\nend | 2: 'thismodule'
+-- func int! f(int! n) native auto\n  n := n + 1\n  result := n\n  post n > 0\nend | 4: a post reads 'n', that the body assigns
+-- var int x\nfunc int! g(int! n) n > x >> native auto\n  result := n\nend\nfunc int! f() native auto\n  result := g(1)\nend | 6: the contracts of 'g': 'x' is a module variable
+-- func int! f() pure native auto\n  result := g()\nend\nfunc int! g() native auto\n  result := 1\nend | 2: 'g' is not pure
+-- type int posi\nfunc int! f() native auto\n  var posi p := 1\n  result := p\nend | 3: the type of 'p' must be int, float, bool, str, or an array or dict of them
+var int! giri := 0
+func int! f(int! n) native auto
+  giri := giri + 1
+  result := n
+end
+? f(2), giri

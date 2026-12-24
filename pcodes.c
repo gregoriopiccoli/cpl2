@@ -225,6 +225,8 @@ int initpcodetxt(){
     pcodetxt[P_CLASS_INVARIANT]=(char*)"CLASS_INVARIANT"; //159
     pcodetxt[P_MULTISLICE]=(char*)"MULTISLICE"; //160
     pcodetxt[P_MULTISTORESLICE]=(char*)"MULTISTORESLICE"; //161
+    pcodetxt[P_NATIVE_ARGS]=(char*)"NATIVE_ARGS"; //162
+    pcodetxt[P_NATIVE]=(char*)"NATIVE"; //163
     
     return 1;
 }

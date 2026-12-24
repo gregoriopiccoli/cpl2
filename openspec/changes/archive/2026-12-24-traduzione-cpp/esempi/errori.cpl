@@ -1,0 +1,32 @@
+-- Corpi che non si traducono: compiler --native si ferma con questi messaggi.
+-- Senza --native il sorgente si compila e si esegue in cpl2.
+
+var int! contatore := 0
+
+func int! a(int! n) native auto
+  contatore := contatore + 1        -- native 'a': cannot translate: 'contatore' is a module variable
+  result := n
+end
+
+func int! b(int! n) native auto
+  var array[int] v := [1, 2, 3]     -- native 'b': cannot translate: the type of 'v' must be int, float, bool or str
+  result := v[n]
+end
+
+func int! c(int! n) native auto
+  result := aiuto(n)                -- native 'c': cannot translate: 'aiuto' is not a native func or proc
+end
+
+func int! aiuto(int! n)
+  result := n + 1
+end
+
+func int! d(int! n) native auto
+  ? n                               -- native 'd': cannot translate: '?'
+  result := n
+end
+
+func int! e(int! n) native auto
+  var int! k := "a"                 -- native 'e': cannot translate: a str in 'k', that is int!
+  result := k + n
+end

@@ -1,0 +1,14 @@
+native:4: post not proved
+native:6: post proved
+native:12: overflow proved
+native:20: assert proved
+native:21: assert not proved
+native:22: type of f not proved
+native:23: type of r not proved
+native:28: pre of avvisa not proved
+native:29: pre of avvisa not proved
+native:34: pre of attendi proved
+native:35: assert proved
+native:39: pre of raddoppia proved
+native:39: assert proved
+verify: 7 proved, 0 refuted, 6 not proved

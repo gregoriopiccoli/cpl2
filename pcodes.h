@@ -185,7 +185,9 @@
 #define P_CLASS_INVARIANT 159 // invariante di classe: "<k> <riga> <1|2>", la funzione nascosta invariant.<k> (e .m)
 #define P_MULTISLICE 160 // r[i1, ..., in] (change indici-multipli): template -> come GENERIC_INST n, altrimenti piu' indici
 #define P_MULTISTORESLICE 161 // r[i1, ..., in] := v: la catena, o Multistoreslice di un'istanza
-#define MAX_PCODE    161  // ultimo codice usato da un pcode
+#define P_NATIVE_ARGS 162 // corpo in C++ (change librerie-native; operando: n parametri): ne controlla sempre i tipi
+#define P_NATIVE     163 // "<L|-> f <firma>": chiama f nella libreria e salta a L; "-" = senza corpo cpl2 di riserva
+#define MAX_PCODE    163  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

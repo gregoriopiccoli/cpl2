@@ -1,0 +1,184 @@
+-- func e proc native auto (change traduzione-cpp): runtest le esegue senza libreria, in cpl2;
+-- native_test.sh le traduce, compila la libreria e confronta l'uscita con lo stesso .out
+import math
+
+const int! BASE := 3, SOTTO := -2
+const float! META := 0.5
+const str! NOME := "però \??/"
+var int auto := 3
+
+func int! somma(int! a, int! b := 10, str c := nil) pure a >= 0 >> native auto
+  result := a + b + BASE + SOTTO + iif(c = nil, 0, 100)
+end
+
+func str descrivi(int n, float x, bool b, str s) pure native auto
+  result := "n"
+  switch type n
+    case int
+      result := result + "=" + iif(n > 5, "alto", "basso")
+    case nil
+      result := result + " nil"
+  end
+  if x <> nil and x * 2 >= 3
+    result := result + " x"
+  elseif x = nil
+    result := result + " senza"
+  end
+  switch s
+    case "a", "b"
+      result := result + " ab"
+    case "c"
+      result := nil
+    else
+      result := result + " " + iif(b = true, "vero", "altro")
+  end
+end
+
+-- nomi nascosti, blocchi, passi, quantificatori, confronti concatenati
+func int! cicli(int! n) native auto
+  var int! t := 0
+  for int i := n downto 0 step -2
+    invariant i <= n : "i"
+    var int k := i
+    t := t + k
+  end
+  for int i := 1 to 3
+    var int! k := i * 10
+    t := t + k
+  end
+  while t > 100
+    t := t div 2
+  end
+  repeat
+    t := t + 1
+  until t mod 7 = 0
+  if (all int j := 1 to 5 : j < t) and (exists int j := 1 to 5 step 2 : j = 3) and 0 < t <= 1000
+    t := -t
+  end
+  begin "blocco"
+    pre t <> 0
+    t := t - 1
+    post t = old.t - 1
+  end
+  result := t
+end
+
+func float! conti(float! x, int! n) pure native auto
+  result := math.Sqrt(x) + math.Pow(x, 2.0) + math.Max(n, x) + math.Pi * META
+  result := result + math.Abs(-n) + math.Pow(n, 2) + math.Cbrt(27.0) + n / 2 - -x
+end
+
+func str! testi(str! s) pure native auto ...
+func bool! pari(int! n) pure n >= 0 >> native auto
+  result := iif(n = 0, true, dispari(n - 1))
+end
+func bool! dispari(int! n) pure n >= 0 >> native auto
+  result := iif(n = 0, false, pari(n - 1))
+end
+
+-- un corpo con ... e un post in fondo
+... func testi
+  var str! r := s.Trim().Upper() + "|" + s.Left(2) + "|" + s.Right(2) + "|" + s.Substr(1) + "|" + s.Substr(1, count := 2)
+  r := r + "|" + Chr(Asc(s) + 1) + Chr(10).Left(0) + NOME
+  if At("a", s, occurrence := 2) >= 0 and s.RAt("a") > 1
+    r := r + "!"
+  end
+  result := r
+  post result.Len > 3
+end
+
+-- una func scritta con native ...: chiamata da un corpo tradotto
+func int! mano(int! n) pure native ...
+... func mano
+  if n = 13
+    raise("tredici")
+  end
+  result := n * 2
+end
+func int! usaMano(int! n) native auto
+  result := mano(n) + mano(n := 1)
+end
+
+proc controlla(int! n, str msg) native auto
+  assert n < 10 : "troppo: " + msg
+  assume n <> 5
+  var int! z
+  if n = 6
+    z := iif(msg = nil, nil, 1)
+  end
+  if n = 7
+    raise(n * 1.5, "sette")
+  end
+  if n = 8
+    raise(nil)
+  end
+end
+
+func int! vuota(bool b) native auto
+  if b
+    result := 1
+  end
+end
+
+-- assegnazioni dentro un'espressione: l'ordine e' quello di cpl2
+func int! ordine(int! a) native auto
+  result := a + (a := a * 10) + a
+end
+
+func int! minimo() native auto
+  result := -9223372036854775808
+end
+
+? auto, " ", somma(1), " ", somma(1, 2), " ", somma(b := 5, a := 1), " ", somma(1, c := "x")
+? descrivi(3, 1.5, true, "z"), ", ", descrivi(nil, nil, nil, "b"), ", ", descrivi(9, 1, false, nil), ", ", descrivi(1, 1, true, "c")
+? cicli(4), " ", cicli(41), " ", conti(2.0, 5), " ", math.Abs(conti(0.1, -3)) > 0
+? testi(" casa bella "), " ", testi("però")
+? pari(10), " ", pari(7), " ", ordine(3), " ", minimo(), " ", vuota(true), " ", usaMano(4)
+
+-- errori
+proc prova(int! n)
+  try
+    switch n
+      case 1
+        ? somma(-1)
+      case 2
+        ? somma(9223372036854775807)
+      case 3
+        ? somma(nil)
+      case 4
+        ? conti(-1.0, 2)
+      case 5
+        ? testi("")
+      case 6
+        ? pari(-1)
+      case 7
+        controlla(10, "dieci")
+      case 8
+        controlla(10, nil)
+      case 9
+        controlla(5, nil)
+      case 10
+        controlla(6, nil)
+      case 11
+        controlla(7, "a")
+      case 12
+        controlla(8, "a")
+      case 13
+        ? vuota(false)
+      case 14
+        ? vuota(nil)
+      else
+        ? "fine"
+    end
+  catch (error e)
+    ? n, " ", e.Line(), ": ", e.Message(), " ", e.Value()
+  end
+end
+for int i := 1 to 15
+  prova(i)
+end
+try
+  controlla(7, "a")
+catch (float f)
+  ? "float ", f
+end

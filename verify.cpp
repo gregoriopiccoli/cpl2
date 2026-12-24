@@ -876,6 +876,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: return true;
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
+    case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -3000,6 +3001,17 @@ struct Esec {
   // change astratte-verify: una func/proc astratta (chiusa da ABSTRACT, senza corpo). La sua chiamata
   // risolta e' l'errore certo implementation of f dell'interprete (abstract function called, che
   // viene dopo l'abbinamento degli argomenti); poi la chiamata si risolve come prima
+  // change librerie-native: il corpo e' solo in C++, che non puo' cambiare niente di cpl2, e i contratti
+  // non chiamano niente: la chiamata non ha effetti
+  bool soloNativa(const Unita& g) const {
+    bool si=false;
+    for (int q=g.corpo;q<g.fine;q++) {
+      int c=prg[q].code;
+      if (c==P_NATIVE) si=prg[q].op.compare(0,1,"-")==0;
+      else if (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE || c==P_IS || c==P_EQ || c==P_NE || c==P_STOREX) return false;
+    }
+    return si;
+  }
   bool astratta(const Unita& g) const { return prg[g.fine].code==P_ABSTRACT; }
   // change vincoli-verify: un argomento di un'istanziazione scritta e' un tipo: 1 si', 0 certamente no
   // (in s il valore come lo stampa l'interprete), -1 non si sa
@@ -3706,7 +3718,7 @@ struct Esec {
       obbligo("pre of "+qual+g.nome,"false","false",false,true);
       codaOk=false;
     }
-    { InModulo gc(casa); effetti(); }   // gli effetti sulle variabili del chiamante, nel suo modulo
+    if (!soloNativa(g)) { InModulo gc(casa); effetti(); }   // gli effetti sulle variabili del chiamante, nel suo modulo
     // change argomenti-nome-verify: una variabile passata con @ a un parametro che il corpo scrive (o
     // ripassa con @) e' un valore qualunque del suo tipo dichiarato
     for (size_t j=0;j<np && !L.chiavi.empty();j++) {
@@ -5372,6 +5384,18 @@ struct Esec {
         return;
       }
       case P_CLASS_INVARIANT: return;           // invarianti di classe: nessun obbligo (le funzioni nascoste sono unita')
+      // change librerie-native: NATIVE_ARGS controlla i tipi dei parametri, gia' ipotesi dell'unita'. Il
+      // C++ non puo' cambiare niente di cpl2, quindi NATIVE non ha effetti: con il corpo di riserva si
+      // verifica quello, senza ("- f firma") il risultato e' un valore qualunque del tipo dichiarato
+      case P_NATIVE_ARGS: return;
+      case P_NATIVE: {
+        if (x.op.compare(0,1,"-")!=0) return;
+        auto r=st.vars.find("result");
+        if (r==st.vars.end()) return;
+        r->second.v=nuovoVar(r->second,r->second.t);
+        r->second.v.approx=true;
+        return;
+      }
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -6757,6 +6781,11 @@ static void riassunti(){
     bool cambiato=false;
     for (Unita& u:unita) {
       if (!u.func || u.metodo || !u.ok || u.risNonNil) continue;
+      // change librerie-native: con la libreria gira il C++, che puo' restituire nil anche quando il
+      // corpo di riserva non lo fa
+      bool nativa=false;
+      for (int q=u.corpo;q<u.fine && !nativa;q++) nativa=prg[q].code==P_NATIVE;
+      if (nativa) continue;
       Esec e(make_shared<Ctx>(),true,&u);
       preparaUnita(e,u);
       try { e.esegui(u.corpo,u.fine); } catch (Interrotto&) { continue; }

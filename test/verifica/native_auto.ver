@@ -1,0 +1,10 @@
+native_auto:2: post proved
+native_auto:6: overflow proved
+native_auto:6: post proved
+native_auto:9: pre of limita proved
+native_auto:9: pre of doppio proved
+native_auto:10: assert proved
+native_auto:11: assert not proved
+  possible counterexample: n = 38
+native_auto:15: overflow proved
+verify: 7 proved, 0 refuted, 1 not proved

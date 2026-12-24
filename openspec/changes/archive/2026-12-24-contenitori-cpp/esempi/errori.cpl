@@ -1,0 +1,29 @@
+-- Corpi che restano intraducibili, con i messaggi previsti per compiler --native.
+-- Senza --native il sorgente si compila e si esegue in cpl2.
+
+func int! a(array[int]! v) native auto
+  var array[any] w := []                 -- native 'a': cannot translate: the type of 'w' must be int, float, bool, str, or an array or dict of them
+  result := w.Len
+end
+
+func int! b(dict[int]! d) native auto
+  result := d.Values().Len               -- native 'b': cannot translate: '.Values': its result is an array[any]
+end
+
+func bool! c(array[int]! v) native auto
+  result := (v is array[int])             -- native 'c': cannot translate: a type test on an array
+end
+
+proc d(array[int]! v) native auto
+  raise(v)                               -- native 'd': cannot translate: an array in 'raise'
+end
+
+const array[int]! QUADRATI := [0, 1, 4]
+func int! e(int! n) native auto
+  result := QUADRATI[n]                  -- native 'e': cannot translate: the value of the constant 'QUADRATI' is not a literal
+end
+
+func int! f(array[int]! v) native auto
+  const array[int] w := v                -- native 'f': cannot translate: 'w' is a constant array
+  result := w.Len
+end

@@ -1,0 +1,21 @@
+3 12 4 7 112
+n=basso x vero, n nil senza ab, n=alto altro, nil
+-71 -64 48.98500988916799 true
+CASA BELLA| c|a |casa bella |ca|!però \??/! PERÒ|pe|rò|erò|er|qperò \??/
+true false 63 -9223372036854775808 1 10
+1 10: pre: a >= 0 nil
+2 11: integer overflow nil
+3 147: a: value nil is not compatible with type int! nil
+4 67: Sqrt: argument out of domain: -1.0 nil
+5 82: Asc: empty string nil
+6 72: pre: n >= 0 nil
+7 103: assert: troppo: dieci nil
+8 103: the right operand of + is nil nil
+9 103: the right operand of + is nil nil
+10 103: the right operand of + is nil nil
+11 110: sette 10.5
+12 113: nil nil
+13 121: result: value nil is not compatible with type int! nil
+14 118: the condition is not a bool: nil nil
+fine
+float 10.5

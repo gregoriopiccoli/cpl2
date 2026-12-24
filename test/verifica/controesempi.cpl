@@ -309,9 +309,14 @@ prova(vincoli.qualunque, 0)
 prova(vincoli.tupla)
 -- i tipi with (change with-verify)
 import tipi_with
+import native_riserva
+import native_contenitori
 prova(tipi_with.f2, 9223372036854775807)
 prova(tipi_with.g, -9223372036854775808)
 prova(tipi_with.argomentoNegativo)
 prova(tipi_with.variabile, -9223372036854775808)
 prova(tipi_with.nilNelPredicato)
 prova(tipi_with.isSenzaPre, -2)
+prova(native_riserva.chiama, -1)
+prova(native_riserva.sbagliata, -9223372036854775808)
+prova(native_contenitori.primo, [])

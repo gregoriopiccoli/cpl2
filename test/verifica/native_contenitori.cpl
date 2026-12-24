@@ -1,0 +1,27 @@
+-- native auto con array e dict (change contenitori-cpp): verify prova il corpo cpl2, come per una func normale.
+func int! somma(array[int!]! a) pure native auto
+  result := 0
+  for each int! x in a
+    invariant result >= 0
+    assume x >= 0 and result < 1000000 and x < 1000000
+    result := result + x
+  end
+  post result >= 0
+end
+-- a vuoto: l'indice non c'e'
+func int! primo(array[int!]! a) native auto
+  result := a[0]
+end
+func int! primoSicuro(array[int!]! a) a.Len > 0 >> native auto
+  result := a[0]
+end
+proc riempi(array[int]! a, dict[int]! d) native auto
+  a.Append(1)
+  a[a.Len - 1] := 2
+  d["k"] := 3
+  assert d.Has("k")
+end
+proc chiama(array[int!]! a)
+  assert somma(a) >= 0
+  primoSicuro(a)
+end

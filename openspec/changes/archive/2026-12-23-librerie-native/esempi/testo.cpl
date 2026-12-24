@@ -1,0 +1,28 @@
+-- Esempio 1: funzioni con il corpo di riserva in cpl2.
+-- Con testo.so accanto a testo.pcd si esegue il C++, senza si esegue il cpl2: il risultato e' lo stesso.
+
+func int! fib(int! n) pure 0 <= n <= 90 >> result >= 0 native ...
+
+func int! contaVocali(str! s) pure >> result >= 0 native ...
+
+func str! ripeti(str! s, int! volte := 2) pure volte >= 0 >> native ...
+
+... func fib
+  result := iif(n < 2, n, fib(n - 1) + fib(n - 2))
+end
+
+... func contaVocali
+  result := 0
+  for int i := 0 to s.Len - 1
+    if "aeiouAEIOU".At(s.Substr(i, 1)) >= 0
+      result := result + 1
+    end
+  end
+end
+
+... func ripeti
+  result := ""
+  for int i := 1 to volte
+    result := result + s
+  end
+end

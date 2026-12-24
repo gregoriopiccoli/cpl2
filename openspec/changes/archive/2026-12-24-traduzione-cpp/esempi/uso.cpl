@@ -1,0 +1,26 @@
+import numeri
+
+? numeri.fib(30)
+? numeri.primi(100)
+? numeri.collatz(27)
+? numeri.voto(10), " ", numeri.voto(7)
+? numeri.contaVocali("perché no")
+
+try
+  ? numeri.fattoriale(25)
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end
+
+-- il valore di raise arriva intero: si prende con il suo tipo
+try
+  ? numeri.voto(-1)
+catch (str s)
+  ? "preso: ", s
+end
+
+try
+  ? numeri.fib(-1)
+catch (error e)
+  ? e.Message()
+end
