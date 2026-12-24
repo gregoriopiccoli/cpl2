@@ -1,1 +1,33 @@
 /.opencode/*
+
+# programmi compilati da make e dai test in C/C++ (solo nella cartella principale)
+/asm
+/compiler
+/elaborate
+/interpreter
+/runtest
+/verify
+/cli_test
+/gc_test
+/jit_test
+*.exe
+*.o
+
+# generati da lemon e da asm
+/cpl2.out
+/*.asm
+
+# p-code: si rigenera dal sorgente, tranne quello scritto dai compilatori di prima
+*.pcd
+!/test/pcd_vecchi/*.pcd
+
+# librerie native e il C++ generato da compiler --native. Quelli di test/native_v<n>/ si conservano
+/*.so
+/*.dll
+/*_native.cpp
+/*_native.h
+!/cpl2_native.h
+/docs/native/*.so
+/docs/native/*.dll
+/docs/native/*_native.cpp
+/docs/native/*_native.h
