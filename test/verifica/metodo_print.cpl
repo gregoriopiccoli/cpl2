@@ -1,0 +1,41 @@
+-- change metodo-print: v.Print() e' una str non nil per ogni valore non nil; stampare un'istanza esegue il
+-- Print della sua classe, che puo' modificare gli oggetti che raggiunge
+class punto
+  var int! x := 1
+  var array[int] a
+  func str Print() pure
+    result := "punto"
+  end
+end
+class vuota
+  var int! y := 1
+end
+
+func str! testi(int n, any v, vuota! c)
+  var str! s := (5).Print()
+  s := [n].Print() + (true).Print() + testi.Print()
+  s := c.Print()
+
+  result := v.Print()
+end
+
+func int soloInt(int! n)
+  assert n.Print() <> nil
+  result := Str(n)
+end
+
+proc effetti(punto! p, dict[int]! d)
+  var vuota! c := vuota()
+  c.y := 5
+  ? "niente"
+  ? c.y
+  assert c.y = 5
+  ? p
+  assert c.y = 5
+  c.y := 6
+  var str s := Str(3) + Str(p)
+  assert c.y = 6
+  c.y := 7
+  d[p] := 1
+  assert c.y = 7
+end

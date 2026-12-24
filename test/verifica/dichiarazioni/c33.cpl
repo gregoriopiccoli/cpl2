@@ -1,0 +1,5 @@
+class C
+  func str Print()
+    result := "c"
+  end
+end

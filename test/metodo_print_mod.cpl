@@ -1,0 +1,4 @@
+-- modulo di metodo_print.cpl: dichiara un nome Print, che vince sul metodo comune
+func str Print()
+  result := "la Print del modulo"
+end

@@ -657,6 +657,7 @@ static const char* const testiFirme[]={
   "func int builtin.Asc(str! text)",
   "func str builtin.Chr(int! code)",
   "func str builtin.Str(any value)",
+  "func str value.Print()",                     // il metodo di ogni valore non nil (change metodo-print)
   "func date builtin.MakeDate(int! year, int! month, int! day)",
   "func datetime builtin.MakeDateTime(int! year, int! month, int! day, int! hour:=0, int! minute:=0, int! second:=0, int! millisecond:=0)",
   "func clocktime builtin.MakeClockTime(int! hour, int! minute:=0, int! second:=0, int! millisecond:=0)",
@@ -787,6 +788,13 @@ static const char* const testiFirme[]={
   "func date time.Date(bool! utc:=false)",
   "func int time.Milliseconds()",
 };
+
+// change metodo-print: stampare un'istanza esegue il Print della sua classe. nomePrint: un modulo letto
+// dichiara il nome Print (o l'accessore get_Print), un modulo importato non si e' potuto leggere, o il
+// programma rilegge valori con Retrieve; mentre i moduli si caricano non si sa ancora, e vale si'
+static bool nomePrint=false;
+static int inCaricamento=0;
+static bool stampaEsegue(){ return nomePrint || inCaricamento>0; }
 
 struct ParBI { string tipo, nome; bool def=false; string defTesto; };
 struct FirmaBI {
@@ -975,6 +983,8 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
 static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
 static bool membroLocale(const string& cls,const string& n);
+static bool senzaPrint(const string& cls);
+static bool classeLetta(const string& cls);                // una classe non generica del modulo
 // change stati-verify (definite con la tabella dei membri)
 static bool metodoMembro(const string& cls,const string& n,string& origine,int& k);
 static bool costruzioneNota(const string& cls,vector<pair<string,int>>& ini,int prof);
@@ -1291,6 +1301,10 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
       case P_CALL: case P_LOADX: case P_STOREX: case P_SLICE: case P_STORESLICE: case P_IS:
       case P_MULTISLICE: case P_MULTISTORESLICE:
         mod=true; break;
+      case P_PRINT: case P_PRINT_CONT: case P_DICT: case P_RAISE: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME:
+      case P_INVARIANT: case P_COMPR_APPEND:
+        if (stampaEsegue()) mod=true;                      // change metodo-print: un Print di classe
+        break;
     }
   }
 }
@@ -1663,6 +1677,24 @@ struct Esec {
   // controesempio raggiunge davvero l'obbligo (h = nil prima di h() non lo raggiungerebbe).
   // Un tipo sulla pila (etichetta 0 nel modello) e' un ricevente valido; un errore certo non
   // chiude il cammino (come in obbligo())
+  // change metodo-print: il testo di v puo' eseguire il Print di una classe (puro, ma puo' modificare
+  // gli oggetti che raggiunge)
+  void stampaEffetti(const Val& v){
+    if (!stampaEsegue() || !v.opaco || v.tipo) return;
+    if (!v.di.empty() && v.di[0]=='#' && !genereContenitore(v.di)) return;
+    effetti();
+  }
+  // v.Print e' di certo il metodo comune: v non dichiara un suo Print
+  bool printComune(const Val& v){
+    if (v.simbolo) {
+      Modulo* q=v.simbolo;
+      return !(q->variabili.count("Print") || q->costanti.count("Print") || q->dichiarati.count("Print") || q->daFrom.count("Print"));
+    }
+    if (!stampaEsegue() || !v.nativo.empty() || !v.opaco || !v.func.empty() || !v.metodo.empty() || v.bi>=0) return true;
+    if (!v.classe.empty()) return senzaPrint(v.classe);
+    if (!v.di.empty() && v.di[0]=='#') return !(v.tipo && v.di.compare(0,3,"#e:")==0);
+    return v.esatta && senzaPrint(v.di);
+  }
   void riceventeOggetto(const Val& v){
     if (v.tipo || v.istTipo) return;
     string h=tagE(v,3);
@@ -2890,6 +2922,10 @@ struct Esec {
     // condizioni di dominio (il corpo guarda per primo il congelamento), poi il tipo dell'elemento
     // scritto (Append(v), Insert(i, v))
     if (f.muta && ric) obbligoModificabile(*ric);
+    // change metodo-print: il testo di un valore, o di una chiave
+    if (f.cont=="value" && ric) stampaEffetti(*ric);
+    else if (!arg.empty() && ((f.cont=="builtin" && f.nome=="Str") ||
+             (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
     condizioniBI(f,nome,arg,ric);
     if (f.muta && ric) {
       if (f.cont=="array" && f.nome=="Append" && arg.size()>=1) obbligoElemento(*ric,arg[0]);
@@ -4218,6 +4254,7 @@ struct Esec {
     }
     if (r.di=="#dict") {
       assumi(tagE(r,3));
+      stampaEffetti(i);                                    // change metodo-print: la chiave e' il suo testo
       if (scrittura) {
         obbligoModificabile(r); obbligoElemento(r,cima());
         Val v=pop(); Val k=pop(); pop(); scritturaContenitore(r,&k); v.elementi.reset(); push(v);
@@ -5030,7 +5067,7 @@ struct Esec {
         return;
       }
       case P_POP: pop(); return;
-      case P_PRINT: case P_PRINT_CONT: for (long long j=0;j<x.n;j++) pop(); return;
+      case P_PRINT: case P_PRINT_CONT: for (long long j=0;j<x.n;j++) stampaEffetti(pop()); return;
       case P_CONST: {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) {
@@ -5292,6 +5329,7 @@ struct Esec {
           if (x.code!=P_DICT || (j-((int)st.pila.size()-po))%2==1) el->push_back(st.pila[j]);
         vector<Val> argLett(st.pila.end()-po,st.pila.end());
         st.pila.resize(st.pila.size()-po);
+        if (x.code==P_DICT) for (int j=0;j<po;j+=2) stampaEffetti(argLett[j]);     // change metodo-print: le chiavi
         Val v=vOpacoDi(x.code==P_ARRAY?"#array":x.code==P_DICT?"#dict":"#tuple");
         v.elementi=el;
         nuovoOggetto(v);      // change contenitori-verify
@@ -5371,6 +5409,20 @@ struct Esec {
         break;
       }
       case P_LOADX: {
+        // change metodo-print: ogni valore non nil ha Print; il ricevente puo' essere anche un int o un bool
+        if (x.op=="Print" && !st.pila.empty()) {
+          bool comune=printComune(cima());
+          if (comune || (!cima().simbolo && cima().classe.empty() && !cima().tipo && !classeLetta(classeBase(cima().di)))) {
+            Val r=pop();
+            string h=eNot(tagE(r,0));
+            if (!r.tipo && !r.istTipo && h!="false") assumi(h);
+            Val v=vOpaco();
+            if (comune) { v.bi=indiceBI.at({"value","Print"}); v.ric=make_shared<const Val>(r); }
+            else effetti();                                // forse un accessore get_Print
+            push(v);
+            return;
+          }
+        }
         // change moduli-verify: q.x su un modulo letto
         if (!st.pila.empty() && cima().simbolo) {
           Modulo* q=cima().simbolo;
@@ -5623,7 +5675,9 @@ struct Esec {
       case P_STORESLICE: if (indicizza(true)) return; break;
       case P_COMPR_APPEND: {
         if (raccogliTipi && modo==M_UNITA && !modoLegge) comprTipi[k].insert(scriviVal(cima()));
-        int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop();
+        int po,pu; effetto(x,po,pu);
+        if (po==2) stampaEffetti(cima(1));                 // change metodo-print: la chiave
+        for (int j=0;j<po;j++) pop();
         { Ctx::Versione ver; ver.tipo=2; ver.madre=st.stato; st.stato=nuovaVersione(ver); }     // la comprensione cresce: la sua lunghezza cambia (indici-chiavi-verify)
         return;
       }
@@ -6059,7 +6113,8 @@ static void dividiInUnita(){
     for (int q=u.testaFine;q<u.codaInizio && q<(int)prg.size();q++) {
       const Ins& x=prg[q];
       if (x.code==P_STORE_REF_LOCAL || x.code==P_LOADREF || x.code==P_STORE_LOCAL || x.code==P_STORE) u.rifScritti.insert(primaParola(x.op));
-      if (x.code==P_CALL || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE || x.code==P_STOREX || x.code==P_COMPR_APPEND)
+      if (x.code==P_CALL || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE || x.code==P_STOREX || x.code==P_COMPR_APPEND ||
+          x.code==P_PRINT || x.code==P_PRINT_CONT || x.code==P_DICT)      // possono eseguire un Print (metodo-print)
         u.corpoSenzaChiamate=false;
     }
     unita.push_back(u);
@@ -6822,6 +6877,9 @@ static TabClasse& tabellaClasse(const string& nome){
   speciale("Storeslice",1,2,"Storeslice must be a proc with two parameters");
   speciale("Eq",2,1,"Eq must be a func with one parameter");
   speciale("Clone",2,0,"Clone must be a func with no parameters");
+  speciale("Print",2,0,"Print must be a func with no parameters");
+  { int p=pos("Print");
+    if (p>=0 && t.layout[p].genere==2 && !t.layout[p].generico && t.layout[p].nParm==0 && !t.layout[p].pura) errore("Print must be pure"); }
   speciale("Multislice",2,-1,"Multislice must be a func");
   speciale("Multistoreslice",1,-1,"Multistoreslice must be a proc with at least two parameters");
   { int p=pos("Multistoreslice");
@@ -7087,6 +7145,13 @@ static int nomeInClasse(const string& cls,const string& n){
     }
   return 0;
 }
+static bool classeLetta(const string& cls){ return classiLette.count(cls)>0; }
+// change metodo-print: la classe cls (del modulo, tabella nota) non ha un membro Print ne' get_Print
+static bool senzaPrint(const string& cls){
+  if (cls.empty() || !classiLette.count(cls)) return false;
+  TabClasse& t=tabellaClasse(cls);
+  return !t.incerto && !t.altri && !membroDi(t,"Print") && !membroDi(t,"get_Print");
+}
 static int esitoMembro(const string& cls,const string& n,bool scrittura,bool istanza,string& msg){
   if (cls.empty() || !classiLette.count(cls)) return -1;
   TabClasse& t=tabellaClasse(cls);
@@ -7102,6 +7167,7 @@ static int esitoMembro(const string& cls,const string& n,bool scrittura,bool ist
     // instanceObj::load: senza Clone nella classe, o.Clone e' il Clone di base (cloneDiDefault);
     // scriverlo non e' modellato
     if (n=="Clone") return scrittura?-1:1;
+    if (n=="Print" && !scrittura) return 1;               // change metodo-print: il metodo comune
     // gli accessori (instanceObj::leggiAccessore/scriviAccessore): get_x / set_x
     const MembroClasse* g=membroDi(t,"get_"+n);
     const MembroClasse* s=membroDi(t,"set_"+n);
@@ -7110,7 +7176,10 @@ static int esitoMembro(const string& cls,const string& n,bool scrittura,bool ist
     if (scrittura ? s!=nullptr : g!=nullptr) return 1;
     if (g || s) { msg="class "+qn+": "+n+(scrittura?" is read-only":" is write-only"); return 0; }
     msg="name '"+n+"' not found in istance of class "+qn;
-  } else msg="name '"+n+"' not found in class "+qn;
+  } else {
+    if (n=="Print" && !scrittura) return 1;               // change metodo-print
+    msg="name '"+n+"' not found in class "+qn;
+  }
   return 3;
 }
 
@@ -7280,6 +7349,8 @@ static int leggiPcd(const string& fn,string& versione){
     }
     if (x.code<0 || x.code>MAX_PCODE) return 4;
     prg.push_back(x);
+    if ((x.op=="Print" && x.code!=P_LOADX && x.code!=P_STR_CONST) || x.op=="get_Print" ||
+        (x.code==P_ENUM && (x.op+" ").find(" Print ")!=string::npos) || (x.code==P_LOADX && x.op=="Retrieve")) nomePrint=true;
     if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
     if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
   }
@@ -7442,7 +7513,9 @@ static Modulo* caricaModulo(Modulo* m,const string& q){
   InModulo g(n);
   nomeModulo=n->nomeQ;
   string versione;
+  struct caricando { caricando(){inCaricamento++;} ~caricando(){inCaricamento--;} } guardiaPrint;
   int r=leggiPcd(pcd,versione);
+  if (r!=0) nomePrint=true;
   if (r==1) { n->esito=esisteFile(base+".cpl")?1:2; return n; }
   if (r!=0) { n->esito=3; prg.clear(); posLabel.clear(); saltiVerso.clear(); return n; }
   if (esisteFile(base+".cpl")) {

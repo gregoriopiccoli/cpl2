@@ -38,3 +38,5 @@ ok
 [5]
 [1,nil]{b:[x,nil],a:nil,c:[]}[1.0,nil,2.5]{uno:1,due:2,tre:3,quattro:4}[]{}[1,2.5][x,nil][1,nil,9]
 [1,nil,9]
+[1,nil]{k:2.0}s42.5xtrue
+193: load not implemented

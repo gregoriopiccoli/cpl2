@@ -253,3 +253,11 @@ Gli esiti di `verify` su un programma SHALL essere gli stessi con e senza `nativ
 #### Scenario: un modulo segnato
 - **WHEN** si aggiunge `module native auto` al posto di una prima riga vuota di un sorgente
 - **THEN** `verify --all` stampa le stesse righe di prima
+
+### Requirement: Print nel codice tradotto
+
+In un corpo `native auto` `v.Print()` SHALL dare lo stesso testo e gli stessi errori dell'interprete.
+
+#### Scenario: un array
+- **WHEN** una func `native auto` restituisce `a.Print()` con `a` uguale a `[1, 2]`
+- **THEN** il risultato e' `[1,2]` con e senza la libreria

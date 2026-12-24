@@ -1,0 +1,27 @@
+-- change metodo-print: gli errori di dichiarazione di Print (solo compilazione: a mano con l'interprete)
+-- class C                          -- modulo m
+--   func str Print()
+--     result := "c"
+--   end
+-- end
+-- m:5: class m.C: Print must be pure
+--
+-- class C
+--   func str Print(int n) pure
+--     result := "c"
+--   end
+-- end
+-- m:5: class m.C: Print must be a func with no parameters
+--
+-- class C
+--   func [T] str Print() pure
+--     result := "c"
+--   end
+-- end
+-- m:5: class m.C: Print cannot be generic
+--
+-- un caso non preso: stderr "metodo_print_err:26: class metodo_print_err.C: Print must be a func with no parameters", exit 1
+? "prima"
+class C
+  var int Print
+end

@@ -100,7 +100,7 @@ errori per i nomi non trovati.
 ### Requirement: Il contenuto di un contenitore si stampa in ordine di posizione
 La rappresentazione stampabile di un contenitore che elenca i suoi nomi (il container
 generico) SHALL elencarli in ordine di posizione, e non nell'ordine interno di una tabella hash.
-Un'istanza SHALL NOT elencare i suoi membri: si stampa `<instance of <modulo>.<Classe>>`, con la
+Un'istanza SHALL NOT elencare i suoi membri: se la sua classe non definisce `Print`, si stampa `<instance of <modulo>.<Classe>>`, con la
 classe qualificata dal modulo che la dichiara, qualunque membro sia stato letto, assegnato o
 inizializzato.
 

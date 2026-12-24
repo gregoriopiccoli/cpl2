@@ -1,0 +1,175 @@
+-- change metodo-print: v.Print() da' il testo di ogni valore, e Print in una classe decide quello delle istanze
+import math
+import metodo_print_mod
+enum colore rosso, verde
+enum strano Print, altro
+type int|str ios
+
+class punto
+  var int x := 1
+  var any altro
+  func str Print() pure
+    result := "punto " + Str(x) + iif(altro = nil, "", " -> " + Str(altro))
+  end
+  proc m()
+  end
+end
+class derivata(punto)
+end
+class ridefinita(punto)
+  func str Print() pure
+    result := "ridefinita, " + inherited.Print()
+  end
+end
+class [T] scatola
+  var T v
+  func str Print() pure
+    result := "scatola(" + Str(v) + ")"
+  end
+end
+class vuota
+  func str testo()
+    result := this.Print()
+  end
+end
+func int f(int i)
+  result := i
+end
+
+? "-- ogni valore"
+? (5).Print() + "!", " ", (1.5).Print(), " ", (true).Print(), " ", "a".Print()
+? [1, "a", nil].Print(), " ", {"k": 1}.Print(), " ", |1, 2|.Print(), " ", [].Print(), {}.Print()
+? #2026-12-24#.Print(), " ", #2026-12-24 10:30#.Print(), " ", #10:30#.Print()
+? f.Print() = Str(f), " ", punto.m.Print() = Str(punto.m), " ", punto().m.Print() = Str(punto().m), " ", At.Print() = Str(At)
+? math.Print(), " ", thismodule.Print(), " ", builtin.Print(), " ", colore.Print(), " ", colore.rosso.Print(), " ", ios.Print()
+? vuota.Print(), " ", vuota().Print(), " ", vuota().testo()
+? (1).Print, " ", (exists str n in [1].Dict : n = "Print"), " ", (exists str n in punto().Dict : n = "Print")
+var any g := (7).Print
+? g(), " ", (g() is str)
+
+? "-- un nome dichiarato vince"
+? metodo_print_mod.Print(), " ", Str(metodo_print_mod)
+? strano.Print, " ", strano.altro.Print()
+? punto.Print
+
+? "-- Print di una classe"
+var punto p := punto()
+? p, " ", p.Print(), " ", Str(p), " ", [p], " ", {"a": p}, " ", |p, 2|, " ", [[p]].Print()
+?? p
+?? " "
+?? [p]
+? ""
+var derivata d := derivata()
+d.x := 2
+? d, " ", ridefinita()
+var scatola[int] s := scatola[int]()
+s.v := 3
+? s, " ", s.Print()
+
+? "-- la chiave di un dict e' il testo"
+var any q := {p: 1}
+q[d] := 2
+? q["punto 1"], " ", q[p], " ", q.Has(d), " ", q.Get(d), " ", q.Remove(d), " ", q.Len
+? punto() = punto(), " ", q.Has(punto())
+
+? "-- cicli"
+p.altro := p
+? p
+p.altro := d
+d.altro := p
+? p
+d.altro := [p]
+? d
+
+? "-- i messaggi scelti dal programma"
+p.altro := nil
+try
+  raise(p)
+catch (error e)
+  ? e.Message()
+end
+try
+  assert false : p
+catch (error e)
+  ? e.Message()
+end
+
+? "-- un Print che cambia il contenitore che si sta stampando"
+var any lista := []
+class taglia
+  var array[any] a
+  var str n
+  func str Print() pure
+    if a.Len > 1
+      a.Remove(a.Len - 1)
+    end
+    result := n
+  end
+end
+for int i := 1 to 4
+  var taglia t := taglia()
+  t.a := lista
+  t.n := "t" + Str(i)
+  lista.Append(t)
+end
+? lista
+? lista.Len
+
+-- errori a runtime (gli errori di dichiarazione sono in metodo_print_err.cpl)
+class nonStr
+  func any Print() pure
+    result := 5
+  end
+end
+class fallisce
+  func str Print() pure
+    result := Str(1 div 0)
+  end
+end
+try
+  ? "non esce a meta': ", nonStr()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? "non esce a meta': ", [fallisce()]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any x
+  ? x.Print()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? (5).Print(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? vuota().x
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un messaggio dell'interprete non usa Print: un Print che fallisce nasconderebbe l'errore vero
+try
+  var int k := fallisce()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- dopo un Print fallito l'istanza si stampa ancora
+var any z := nonStr()
+for int i := 1 to 2
+  try
+    ? z
+  catch (error err)
+    ? err.Message()
+  end
+end

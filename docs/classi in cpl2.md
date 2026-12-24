@@ -206,6 +206,32 @@ var Biglietto t := Biglietto()
 ? t.Clone().numero, " ", [t].Clone()[0].numero  -- 1 1
 ```
 
+- **Testo:** `Print`, una `func str` senza parametri, `pure` e non generica, decide come si stampa un'istanza. Senza, resta
+  `<instance of m.Punto>`.
+  - La usano `?`, `??`, `Str(p)`, `p.Print()`, la stampa di un contenitore e i messaggi scelti dal programma (`raise(p)`, `assert c : p`).
+  - **È anche la chiave di un dict:** `d[p]` usa il testo di `p`, quindi due istanze con lo stesso testo hanno la stessa chiave.
+  - I messaggi composti dall'interprete (`value <instance of m.Punto> is not compatible with type int`) non la usano.
+  - Un'istanza raggiunta di nuovo mentre si sta stampando si stampa `<instance of m.Punto>`: due istanze che si riferiscono a vicenda non
+    girano all'infinito.
+  - Errori alla dichiarazione: `class m.C: Print must be pure`, `Print must be a func with no parameters`; alla stampa, se il risultato non è
+    una stringa: `Print: the result is not a str`.
+  - `p.Print()` c'è anche senza dichiararla (sezione 2.3 di `docs/tipi in cpl2.md`); dentro un metodo si scrive `this.Print()`.
+
+```
+class Punto
+  var int x := 0
+  var int y := 0
+  func str Print() pure
+    result := "(" + Str(x) + ", " + Str(y) + ")"
+  end
+end
+var Punto p := Punto()
+p.x := 3
+? p                      -- (3, 0)
+? [p, p], " ", {"a": p}  -- [(3, 0),(3, 0)] {a:(3, 0)}
+? "p = " + p.Print()     -- p = (3, 0)
+```
+
 - **Accessori:** `o.X` su un'istanza **senza** membro `X` chiama `get_X()`, e `o.X := v` chiama
   `set_X(v)`.
   - `get_X` deve essere una `func` senza parametri e `set_X` una `proc` con un parametro, con lo stesso
@@ -764,7 +790,7 @@ var scatola s := scatola()
   versione ridefinita in una classe derivata.
 - **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
   argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`
   e gli accessori `get_x`/`set_x` non possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
@@ -1037,7 +1063,7 @@ classe derivata ha bisogno del suo segno. Quando conviene è in
 - **Stati:** in `verify` gli stati delle classi generiche e di altri moduli (quelli del modulo ci
   sono: `state of C.m`, `state for x`), le transizioni dichiarate, il restringimento dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori non
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print` e gli accessori non
   possono essere generici.
 - **Più indici:** niente intervalli (`a[1:3]`), indici negativi o riferimenti a un elemento (`@a[i,
   j]`); un'unione o un `T!` scritti dopo la virgola in un'espressione (`f[int, int|str]`) si passano da

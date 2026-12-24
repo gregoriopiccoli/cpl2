@@ -2657,6 +2657,23 @@ Errors: `str: method 'Pippo' not found`, `s.Left := 1` is `str: methods cannot b
 type with no methods (int, ...) keeps `load not implemented`. Every `<tipo>Obj::load`/`store` of a
 type with methods goes through `caricaNativo`/`assegnaNativo`.
 
+**`Print`** (change metodo-print): `v.Print()` on every non-nil value is the text of `Str(v)`, and `func str Print() pure` in a class is a special method
+that decides the text of its instances. **Two ways to print a value in C++**: `testoDi(o)` for a text the program chose (`?`, `??`, `Str`, `Print`, dict
+keys, messages of `raise` and contracts), which turns on `theTestoProgramma` so that `instanceObj::print` runs the class's `Print`
+(`testoDaPrint`, also inside containers); plain `o->print()` for the interpreter's own messages, which never runs code. **New code must choose, and
+whoever calls `testoDi` keeps the value reachable** (stack or `lockgc_ptr`): a `Print` may allocate and modify what is being printed (so
+containers print by index or on copied keys). `inStampa`: an instance reached again while printing is `<instance of ...>`. The common method is
+`value.Print` (`NATIVE_METHODS(value)`), found only by `pcodeLoadXPrint`, which `makePCode` builds for `LOADX Print`: other accesses pay nothing;
+a declared name wins (`printComune`), a bare `Print()` and `v.Dict` don't see it. `classObj::posPrint`, checked by `checkMetodiSpeciali` (`Print must be a
+func with no parameters`, `cannot be generic`, `Print must be pure`): an old `.pcd` whose class has another member `Print` fails or prints
+differently (accepted by the project owner). `verify`: `stampaEffetti` = `effetti()` for a printed value or key that may be an instance, only when some module
+read declares `Print` (`nomePrint`); a `Print` whose result is not a str has no obligation. `traduci.c`: entry `m` with `n==-2`, same C++ as `Str`;
+`misto.c` leaves the common `Print` to a step. Callgrind: `fib(22)` 55.421.283 -> 55.422.875, method loop 139.496.043 -> 139.499.127 (start-up only), `d[k]` ~+18 `Ir`.
+Not done: a format parameter, `Print` for enums, a container that contains itself (`todo.md` 61). Fixtures: `test/metodo_print.cpl` (+
+`metodo_print_mod.cpl`), `test/metodo_print_err.cpl`, `test/verifica/metodo_print.cpl`, end of `test/native_contenitori.cpl`. Manuals: `docs/classi in cpl2.md` 1.5,
+`docs/tipi in cpl2.md` 2.3. Spec: `openspec/specs/value-text`, `class-special-methods`
+(plus requirements in `interpreter-contexts`, `native-translation`, `contract-verifier`); the change is archived as `2026-12-24-metodo-print`.
+
 **Built-in accessors** (change len-accessore), the rule of class accessors applied to built-ins:
 a built-in method named `get_<X>` with no parameters makes `v.X` run it at once
 (`eseguiAccessore`, `noinline`, on the stack of `interpCorrente` like `instanceObj::slice`,

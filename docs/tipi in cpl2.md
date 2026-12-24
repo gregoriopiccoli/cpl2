@@ -108,6 +108,10 @@ Ci sono anche due tipi predefiniti fuori da questa tabella: `error`, il tipo del
   ```
   ? "n = " + Str(5) + ", " + Str([1, "a"]) + ", " + Str(nil)     -- n = 5, [1,a], nil
   ```
+
+  Lo stesso testo lo dà il metodo **`v.Print()`**, che ha ogni valore, anche una func, una classe o un modulo: `(5).Print() + "!"` è `5!`. Non
+  stampa niente. Su `nil` è un errore, come ogni metodo; se un modulo o una classe dichiara un suo `Print` vale quello, e il testo si ha con
+  `Str`. Una classe decide così come si stampano le sue istanze (`docs/classi in cpl2.md` 1.5).
 - **Confronti** `< <= > >=` byte per byte.
 
 ### 2.4 Date e ore

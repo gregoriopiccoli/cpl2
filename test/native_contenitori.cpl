@@ -187,3 +187,14 @@ end
 var array[int] ts := [1, nil]
 ? testoCont(ts, {"b": ["x", nil], "a": nil, "c": []})
 ? ts
+
+-- v.Print() (change metodo-print): lo stesso testo di Str
+func str! conPrint(array[int]! a, dict[float]! d, str s, int n) native auto
+  result := a.Print() + d.Print() + s.Print() + (n + 1).Print() + (2.5).Print() + "x".Print().Left(1) + (n > 1).Print()
+end
+? conPrint([1, nil], {"k": 2}, "s", 3)
+try
+  ? conPrint([1], {}, nil, 3)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end

@@ -185,7 +185,7 @@ pcode* makePCode(int c,const char* s){
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
 	case P_LOAD_MODULE:return new pcodeLoadModule(s);
 	case P_STORE_MODULE:return new pcodeStoreModule(s);
-	case P_LOADX:return new pcodeLoadX(s);
+	case P_LOADX:if (strcmp(s,"Print")==0) return new pcodeLoadXPrint(s);return new pcodeLoadX(s);
 	case P_SLICE:return new pcodeSlice();
 	case P_STORESLICE:return new pcodeStoreSlice();
 	case P_STORE:return new pcodeStore(s);
@@ -395,6 +395,21 @@ lockgc_ptr<obj> theFloatSonda{new floatObj(0.0)};          // un float qualsiasi
 lockgc_ptr<obj> theIntSonda{new intObj(0)};                // un int qualsiasi: tipoAdattabile chiede se il tipo adatterebbe un int
 
 lockgc_ptr<obj> theErrorType{new baseType("error")};
+
+// il testo di un valore scelto dal programma (?, ??, Str, v.Print(), chiavi dei dict, messaggi di raise e
+// dei contratti): come print(), ma un'istanza della cui classe c'e' Print usa quello, anche dentro un
+// contenitore (change metodo-print). print() da solo, nei messaggi dell'interprete, non esegue mai codice.
+// Chi chiama tiene o raggiungibile (sullo stack): un Print puo' allocare e far partire il GC
+static bool theTestoProgramma=false;                      // lo guarda instanceObj::print
+struct guardiaTesto {
+  bool prima;
+  explicit guardiaTesto(bool b):prima{theTestoProgramma}{theTestoProgramma=b;}
+  ~guardiaTesto(){theTestoProgramma=prima;}
+};
+static string testoDi(const obj* o){
+  guardiaTesto g{true};
+  return o->print();
+}
 
 // un'eccezione in volo o presa: il valore lanciato (nullptr per un errore a runtime), il messaggio
 // e dove e' nata. print() e' il messaggio; i metodi sono in NATIVE_METHODS(error)
@@ -782,9 +797,10 @@ public:
 string arrayObj::print() const {
   string res="";
   if (a.size()>0) {
-    for(const obj* o:a){
-	  res+=","+o->print();
-    }
+	// un Print puo' cambiare l'array: si va per posizione, e l'array resta vivo
+	lockgc_ptr<obj> tieni{const_cast<arrayObj*>(this)};
+    for(size_t j=0;j<a.size();j++) res+=","+a[j]->print();
+	if (res.empty()) return "[]";
     res+="]";
     res[0]='[';
   } else 
@@ -833,9 +849,10 @@ public:
 string tupleObj::print() const {
   string res="|";
   int p=1;
-  for(const obj* o:a){
+  lockgc_ptr<obj> tieni{const_cast<tupleObj*>(this)};     // un Print puo' eseguire codice
+  for(size_t j=0;j<a.size();j++){
 	if (p==0) res+=",";
-	res+=o->print();
+	res+=a[j]->print();
 	p=0;
   }
   res+="|";
@@ -860,7 +877,7 @@ public:
   ankerl::unordered_dense::map<string,obj*>& valori(){return map;}   // per la marcatura
   //
   virtual obj* slice(const obj* idx) override {
-	 string key=idx->print();
+	 string key=testoDi(idx);
      auto ff=map.find(key);
      if (ff!=map.end())
        return ff->second;
@@ -869,7 +886,7 @@ public:
   };
   virtual void storeslice(obj* idx, obj* value) override {
 	 if (congelato) erroreCongelato("dict");
-	 string key=idx->print(); 
+	 string key=testoDi(idx); 
 	 map[key]=elemento(value);
   };
   virtual string print() const override;
@@ -891,9 +908,15 @@ public:
 string dictObj::print() const {
   string res="";
   if (map.size()>0){
-    for(auto [key,o]:map){
-	  res+=","+key+":"+o->print();
-    }
+	// un Print puo' cambiare il dict: si va sulle chiavi copiate, e il dict resta vivo
+	lockgc_ptr<obj> tieni{const_cast<dictObj*>(this)};
+	vector<string> k;
+	chiavi(k);
+	for(const string& key:k){
+	  obj* o=trova(key);
+	  if (o!=nullptr) res+=","+key+":"+o->print();
+	}
+	if (res.empty()) return "{}";
     res+="}";
     res[0]='{';
   } else
@@ -936,6 +959,7 @@ public:
   void aggiungiValore(int v);
   const vector<enumVal*>& elementi() const {return valori;}
   string nomeEnum() const {return theStringIntern.get(nome);}
+  bool haValore(int intern) const {return indice.count(intern)>0;}
   virtual string print() const override {return nomeEnum();}   // come tipo: "... compatibile con il tipo alfa"
   virtual obj* load(int intern) override {
 	auto it=indice.find(intern);
@@ -2556,7 +2580,7 @@ END_BUILTIN(Chr)
 
 // il testo di un valore, lo stesso di ? e delle chiavi dei dict (change builtin-str); nil da' "nil"
 BUILTIN_FUNC(str, Str, (P_ANY(value)))
-  RETURN_STR(value->print());
+  RETURN_STR(testoDi(value));
 END_BUILTIN(Str)
 
 // --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
@@ -2666,18 +2690,18 @@ BUILTIN_FUNC(any, Clone, ())
 END_BUILTIN(Clone)
 
 BUILTIN_FUNC(bool, Has, (P_NOTANY(key)))
-  RETURN_BOOL(self->trova(key->print())!=nullptr);
+  RETURN_BOOL(self->trova(testoDi(key))!=nullptr);
 END_BUILTIN(Has)
 
 // fallback e non default: il nome diventa una variabile C++, e default e' riservata
 BUILTIN_FUNC(any, Get, (P_NOTANY(key), P_ANY(fallback)))
-  obj* v=self->trova(key->print());
+  obj* v=self->trova(testoDi(key));
   return v!=nullptr?v:fallback;
 END_BUILTIN(Get)
 
 BUILTIN_FUNC(any, Remove, (P_NOTANY(key)))
   if (self->congelato) erroreCongelato("Remove");
-  string k=key->print();
+  string k=testoDi(key);
   obj* v=self->trova(k);
   if (v==nullptr) throw domain_error("Remove: "+k+": key not found in dict");
   self->cancella(k);
@@ -4153,6 +4177,7 @@ public:
   int posInit=-1,posSlice=-1,posStoreslice=-1;
   int posEq=-1;            // Eq: l'uguaglianza delle istanze (change uguaglianza-istanze)
   int posClone=-1;         // Clone: la copia delle istanze (change clonazione)
+  int posPrint=-1;         // Print: il testo delle istanze (change metodo-print)
   int posMultislice=-1,posMultistoreslice=-1;   // c[i, j] e c[i, j] := v (change indici-multipli)
   // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
   // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
@@ -4538,6 +4563,8 @@ public:
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
   bool congelato=false;                                    // const profondo (change const-profondo)
+  mutable bool inStampa=false;                             // il suo Print e' in corso (change metodo-print)
+  string testoDaPrint() const;
   virtual void congela() override;
   void dopoScritturaInvariante(int intern);                // change invarianti
   virtual bool istanzaCongelata() const override {return congelato;}
@@ -4560,6 +4587,7 @@ public:
   bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
   virtual string print() const override {
+	if (theTestoProgramma && theClass->posPrint>=0 && !inStampa) return testoDaPrint();
 	return "<instance of "+theClass->getName()+">" ;
   }
 };
@@ -5369,7 +5397,7 @@ __attribute__((noinline)) void classObj::invariantiValgono(instanceObj* ist,inte
 	  obj* mm=new methFuncObj(ist,static_cast<const funcObj*>(v.msg));
 	  in.stack.push_back(mm);in.sp++;
 	  mm->call(0,in);
-	  string testo=in.stack[in.sp]->print();
+	  string testo=testoDi(in.stack[in.sp]);
 	  in.stack.pop_back();in.sp--;
 	  throw domain_error(chi+": invariant: "+testo);
 	}
@@ -5428,6 +5456,8 @@ void classObj::checkMetodiSpeciali(){
   posEq=controlla(iEq,2,1,"Eq must be a func with one parameter");
   static const int iClone=theStringIntern.add("Clone");
   posClone=controlla(iClone,2,0,"Clone must be a func with no parameters");
+  posPrint=controlla(theStringIntern.add("Print"),2,0,"Print must be a func with no parameters");
+  if (posPrint>=0 && !slot(posPrint)->chiamataPura()) throw domain_error("class "+getName()+": Print must be pure");
   static const int iMultislice=theStringIntern.add("Multislice");
   static const int iMultistoreslice=theStringIntern.add("Multistoreslice");
   posMultislice=controlla(iMultislice,2,-1,"Multislice must be a func");
@@ -5505,6 +5535,26 @@ obj* instanceObj::eq(const obj* o) const {
   in.stack.pop_back();in.sp--;
   if (r!=theTrue && r!=theFalse) erroreEqNonBool(r);
   return r;
+}
+
+// il testo dell'istanza dato dal Print della classe (change metodo-print). Mentre gira, l'istanza si
+// stampa nel modo di sempre: Str(this) dentro Print, o un ciclo fra due istanze, si fermano li'
+__attribute__((noinline)) string instanceObj::testoDaPrint() const {
+  struct inCorso {
+	const instanceObj* i;
+	guardiaTesto g{false};
+	explicit inCorso(const instanceObj* x):i{x}{i->inStampa=true;}
+	~inCorso(){i->inStampa=false;}
+  } guardia{this};
+  interp& in=*interpCorrente;
+  obj* m=theClass->legaMetodo(theClass->posPrint,const_cast<instanceObj*>(this));
+  in.stack.push_back(m);in.sp++;
+  m->call(0,in);
+  const obj* r=in.stack[in.sp];
+  if (r->tipoDi()!=(const obj*)theStrType) throw domain_error("Print: the result is not a str");
+  string t=static_cast<const strObj*>(r)->value;
+  in.stack.pop_back();in.sp--;
+  return t;
 }
 
 void instanceObj::storeslice(obj* idx,obj* value){
@@ -5615,6 +5665,14 @@ NATIVE_METHODS(instance)
 BUILTIN_FUNC(any, Clone, ())
   return cloneValore(self);
 END_BUILTIN(Clone)
+END_NATIVE_METHODS
+
+// il metodo di ogni valore non nil (change metodo-print): "value" non e' un tipo, e' il nome con cui si stampa
+#define BI_SELF_value(_o_) static_cast<obj*>(_o_)
+NATIVE_METHODS(value)
+BUILTIN_FUNC(str, Print, ())
+  RETURN_STR(testoDi(self));
+END_BUILTIN(Print)
 END_NATIVE_METHODS
 
 // --- serializzazione (change serializzazione): f.Save(v) e f.Retrieve() ---
@@ -6655,7 +6713,7 @@ void dictType::call(int cnt,interp& i){
   dictObj* d=new dictObj();
   d->marca(this);
   i.stack[base]=d;
-  for(int k=base+1;k<i.sp;k+=2) d->storekey(i.stack[k]->print(),d->elemento(i.stack[k+1]));
+  for(int k=base+1;k<i.sp;k+=2) d->storekey(testoDi(i.stack[k]),d->elemento(i.stack[k+1]));
   i.stack.resize(base+1);
   i.sp=base;
 }
@@ -6781,7 +6839,10 @@ void pcodeAssert::exec(interp& interpreter) const {
 	if (code==P_INVARIANT) throw domain_error("invariant: the condition is not a bool: "+cond->print());
 	throw domain_error(string(nome)+": the condition is not a bool");
   }
-  if (msg!=nullptr) throw domain_error(string(nome)+": "+msg->print());
+  if (msg!=nullptr) {
+	lockgc_ptr<obj> tieni{const_cast<obj*>(msg)};         // gia' tolto dallo stack: il suo Print puo' allocare
+	throw domain_error(string(nome)+": "+testoDi(msg));
+  }
   throw domain_error(string(nome)+" failed");
 }
 
@@ -6915,7 +6976,7 @@ void pcodeRaise::exec(interp& in) const {
   }
   obj* v=in.stack[in.sp-(value==2?1:0)];
   if (value==1 && v->tipoDi()==theErrorType) throw eccezioneCpl(static_cast<erroreObj*>(v));
-  string msg=value==2?in.stack[in.sp]->print():v->print();
+  string msg=testoDi(value==2?in.stack[in.sp]:v);
   posizioneErrore p;
   p.prg=in.prg;
   p.pc=in.pc;
@@ -7127,9 +7188,11 @@ void pcodeTuple::exec(interp& interpreter) const {
 
 void pcodeDict::exec(interp& interpreter) const {
   dictObj* d=new dictObj();
+  lockgc_ptr<dictObj> tieni{d};                            // non e' ancora sullo stack, e una chiave puo' eseguire un Print
   int sp=interpreter.sp-value*2+1;
   for(int i=0;i<value;i++){
-	d->storekey(interpreter.stack[sp+i*2]->print(),interpreter.stack[sp+i*2+1]);
+	string k=testoDi(interpreter.stack[sp+i*2]);
+	d->storekey(k,interpreter.stack[sp+i*2+1]);
   }
   if (value>0){
     for(int i=sp+1;i<=interpreter.sp;i++)
@@ -7244,6 +7307,23 @@ void pcodeLoadX::exec(interp& interpreter) const {
   if (c!=nullptr) controllaLocale(c,value);
   interpreter.stack[interpreter.sp]=o->load(value);
   if (c!=nullptr) aggiornaCache(c,value,cachePos);
+}
+
+// v non dichiara un suo Print, quindi v.Print e' il metodo comune: vince il nome di un modulo, di una
+// classe, di un enum, di un'istanza (anche l'accessore get_Print)
+static bool printComune(obj* o,int iPrint){
+  if (o==(obj*)theNil || dynamic_cast<inheritedObj*>(o)!=nullptr) return false;
+  if (instanceObj* i=dynamic_cast<instanceObj*>(o))
+	return i->posizioneNelLayout(iPrint)<0 && i->classe()->accessori.count(iPrint)==0;
+  if (contextObj* c=dynamic_cast<contextObj*>(o)) return c->posizioneNelLayout(iPrint)<0;
+  if (enumType* e=dynamic_cast<enumType*>(o)) return !e->haValore(iPrint);
+  return true;
+}
+__attribute__((noinline)) void pcodeLoadXPrint::exec(interp& interpreter) const {
+  obj* o=interpreter.stack[interpreter.sp];
+  if (!printComune(o,value)) {pcodeLoadX::exec(interpreter);return;}
+  static tabellaMetodi& t=metodiNativi()["value"];
+  interpreter.stack[interpreter.sp]=new metodoLegato(o,cercaMetodo(t,value));
 }
 
 void pcodeSlice::exec(interp& interpreter) const {
@@ -7741,11 +7821,9 @@ void pcodeNot::exec(interp& interpreter) const {
 
 void pcodePrint::exec(interp& interpreter) const {
   int i;
-  for(i=1;i<=value;i++){
-    const obj* o=interpreter.stack[interpreter.sp-value+i];
-	cout << o->print();
-  }
-  cout << endl;
+  string riga;                                            // tutta prima di scriverla: un Print puo' fallire
+  for(i=1;i<=value;i++) riga+=testoDi(interpreter.stack[interpreter.sp-value+i]);
+  cout << riga << endl;
   interpreter.sp-=value;
   for(i=1;i<=value;i++)
     interpreter.stack.pop_back();
@@ -7754,8 +7832,9 @@ void pcodePrint::exec(interp& interpreter) const {
 // ?? (change stampa-senza-a-capo): come ?, senza a capo. Scarica l'uscita come fa endl, cosi' il testo
 // si vede subito e resta in ordine con stderr
 void pcodePrintCont::exec(interp& interpreter) const {
-  for(int i=1;i<=value;i++) cout << interpreter.stack[interpreter.sp-value+i]->print();
-  cout << flush;
+  string riga;
+  for(int i=1;i<=value;i++) riga+=testoDi(interpreter.stack[interpreter.sp-value+i]);
+  cout << riga << flush;
   interpreter.sp-=value;
   for(int i=1;i<=value;i++) interpreter.stack.pop_back();
 }

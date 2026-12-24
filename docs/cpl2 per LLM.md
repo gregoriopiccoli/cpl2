@@ -137,7 +137,7 @@ Precedenza, dalla più forte:
 - `+` somma numeri o unisce stringhe. Non unisce array.
 - `=` confronta valori semplici e istanze. Fra array o dict è un errore, e anche fra tipi diversi (`1 = "1"`). Con `nil`
   funziona sempre.
-- **`Str(v)` è il testo di un valore**, lo stesso che stampa `?`; `Str(nil)` è `"nil"`. Non c'è la conversione inversa, da
+- **`Str(v)` è il testo di un valore**, lo stesso che stampa `?`; `Str(nil)` è `"nil"`. `v.Print()` dà lo stesso testo, ma su `nil` è un errore. Non c'è la conversione inversa, da
   stringa a numero: vedi `intero()` nella sezione 13.
 
 ```cpl2
@@ -408,7 +408,7 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
   la derivata ha il suo.
 - Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
-  proprietà `x`. Non c'è un metodo per la stampa: `? c` scrive `<instance of modulo.C>`.
+  proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`).
 - `var int x local` rende `x` visibile solo dentro la classe.
 
 ```cpl2

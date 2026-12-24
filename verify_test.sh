@@ -129,6 +129,7 @@ VERIFY_FIRME=1 "$qui/verify" > "$tmp/firme/tabella.txt"
 awk '
 function espr(c,n) {
   if (c=="builtin") return n
+  if (c=="value") return "(1)." n
   if (c=="str") return "\"\"." n
   if (c=="array") return "[1]." n
   if (c=="dict") return "{\"a\":1}." n

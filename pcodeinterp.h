@@ -410,6 +410,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// v.Print (change metodo-print): se v non dichiara Print, il metodo comune value.Print. Lo crea makePCode per
+// LOADX Print, cosi' gli altri LOADX non lo sanno
+class pcodeLoadXPrint: public pcodeLoadX {
+public:
+  explicit pcodeLoadXPrint(const string& v):pcodeLoadX(v){}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeSlice: public pcode {
 public:
   explicit pcodeSlice(){code=P_SLICE;}

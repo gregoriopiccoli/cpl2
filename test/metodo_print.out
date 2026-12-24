@@ -1,0 +1,39 @@
+-- ogni valore
+5! 1.5 true a
+[1,a,nil] {k:1} |1,2| []{}
+2026-12-24 2026-12-24 10:30:00 10:30:00
+true true true true
+<module math> <module metodo_print> <module builtin> colore colore.rosso int|str
+<class metodo_print.vuota> <instance of metodo_print.vuota> <instance of metodo_print.vuota>
+<func str value.Print() -- built-in> false true
+7 true
+-- un nome dichiarato vince
+la Print del modulo <module metodo_print_mod>
+strano.Print strano.altro
+<unbound methf str metodo_print.punto.Print() -- pcode>
+-- Print di una classe
+punto 1 punto 1 punto 1 [punto 1] {a:punto 1} |punto 1,2| [[punto 1]]
+punto 1 [punto 1]
+punto 2 ridefinita, punto 1
+scatola(3) scatola(3)
+-- la chiave di un dict e' il testo
+1 1 true 2 2 1
+false true
+-- cicli
+punto 1 -> <instance of metodo_print.punto>
+punto 1 -> punto 2 -> <instance of metodo_print.punto>
+punto 2 -> [punto 1 -> <instance of metodo_print.derivata>]
+-- i messaggi scelti dal programma
+punto 1
+assert: punto 1
+-- un Print che cambia il contenitore che si sta stampando
+[t1,t2]
+2
+130: Print: the result is not a str
+126: integer division by zero
+143: load not implemented
+149: too many parameters calling Print
+155: name 'x' not found in istance of class metodo_print.vuota
+162: k: value <instance of metodo_print.fallisce> is not compatible with type int
+Print: the result is not a str
+Print: the result is not a str

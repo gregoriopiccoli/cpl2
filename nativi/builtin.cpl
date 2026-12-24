@@ -635,3 +635,16 @@ class instance
     -- ritorna: un'istanza nuova della stessa classe, modificabile anche se l'originale e' costante
     -- esempio: var Prova p := Prova(); p.x := 5; var any q := p.Clone(); p.x := 6; ? q.x -> 5
 end
+
+-- --- il metodo di ogni valore ---
+
+class value
+  -- "value" non e' un tipo del linguaggio: indica ogni valore non nil, anche una func, una classe o un modulo.
+
+  func str Print() pure native
+    -- Il testo del valore, lo stesso di Str e di ?, senza stamparlo. Una classe puo' dichiarare il suo Print. Su nil e' un errore.
+    -- ritorna: il testo, mai nil
+    -- esempio: (5).Print() + "!" -> 5!
+    -- esempio: [1, "a", nil].Print() -> [1,a,nil]
+    -- errore: var any x; x.Print() -> load not implemented
+end

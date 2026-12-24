@@ -285,7 +285,7 @@ dell'interprete:
 - **ridefinizioni:** non `pure` di un metodo `pure`, dentro un `with` di classe, generica da una parte
   sola, con un altro numero di parametri di tipo o altri parametri valore;
 - **metodi speciali:** la forma di `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`,
-  `Eq`, `Clone`;
+  `Eq`, `Clone`, `Print`;
 - **accessori:** la forma di `get_x`/`set_x`, `x` sia membro sia accessore, tipi diversi;
 - **conformità:** `class C <I>` senza un membro di `I`.
 
@@ -346,7 +346,7 @@ stessa di `class C`), e con quella controlla i nomi.
   un'istanza della derivata il metodo funziona, su una della classe no.
 - **`o.x`** e **`o.x := v`** su un valore di una classe `C` del modulo, e **`C.x`** sulla classe, danno
   `member x of C`: `x` dev'essere un membro (su un'istanza basta l'accessore della metà usata,
-  `get_x` o `set_x`; `Clone` c'è sempre), non `local`, e se lo si scrive non costante (un metodo, una
+  `get_x` o `set_x`; `Clone` e `Print` ci sono sempre), non `local`, e se lo si scrive non costante (un metodo, una
   `const`, un enum, uno stato). Su un'istanza costruita con `C()` e sulla classe l'esito è certo; su
   un valore che può essere di una derivata (un parametro, `this`) un membro che manca è `not
   proved`.

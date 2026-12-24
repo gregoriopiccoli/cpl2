@@ -1376,6 +1376,12 @@ static void istruzione(int i,int fine,int daFunc){
 				break;
 			}
 			v=valore(0);
+			if (strcmp(op,"Print")==0) {                  // change metodo-print: il testo, come Str; n=-2 lo dice a P_CALL
+				nonNil(v,"load not implemented");
+				if (!vivo) break;
+				v->k='m';v->n=-2;v->nome=op;v->lit=0;
+				break;
+			}
 			if (v->ct) {caricaMetodo(v,op);break;}
 			if (v->t!='s' && v->t!='N') no(tf("'.%s' on %s",op,nomeT(v->t)));
 			nonNil(v,"load not implemented");
@@ -1397,6 +1403,11 @@ static void istruzione(int i,int fine,int daFunc){
 			voce f=*cima(n);
 			if (f.k=='F') chiamaNativa(n,f.n,strchr(flag,'P')!=NULL);
 			else if (f.k=='B') chiamaBuiltin(n,f.n,NULL);
+			else if (f.k=='m' && f.n==-2) {
+				abbinaArg(n,0,NULL,NULL,"Print");
+				sp-=n+1;
+				spingiCalc('s',0,tf("cpl2::rt::print(%s)",f.e));
+			}
 			else if (f.k=='m' && f.ct) chiamaMetodo(n,&f);
 			else if (f.k=='T' && f.ct) costruttore(n,&f);
 			else if (f.k=='m') chiamaBuiltin(n,f.n,f.e);
