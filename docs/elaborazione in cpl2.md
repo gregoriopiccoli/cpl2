@@ -153,6 +153,8 @@ writes the code asked by -? "..." and answers the questions =? "..." of a cpl2 s
   --line         <n>: only the mark on line n, whatever its verdict
   --dry-run      print the resulting source, do not write it
   --assistant    <command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)
+  --answer       <file>: with --line, use the answer in this file (-: stdin) instead of an assistant
+  --code         with --line, print the code a =? is about, without the question and the comments
   --run          run laws and tests even if the program uses the module file
   --help, -h     print this help
 ```
@@ -184,6 +186,37 @@ comando con cui `elaborate` è stato provato:
 
 Per ogni `=?` l'assistente è chiamato due volte. La prima volta vede il codice **senza la frase e senza commenti** e dice che cosa fa; la
 seconda riceve la frase, il sorgente e quella descrizione. Chi legge subito la frase tende a confermarla.
+
+### Una risposta già scritta: `--answer` e `--code`
+
+Se la risposta c'è già, scritta a mano o da un assistente con cui si sta lavorando, si consegna senza lanciarne un altro:
+
+```
+$ ./elaborate --line 2 --answer risposta.txt m.cpl
+m.cpl:2: =? "restituisce il massimo di a" rejected: 'verdict ok', but laws or tests fail:
+  m:11: test trovaMax failed: expected -1, got 0
+```
+
+I controlli sono gli stessi, ma il tentativo è uno solo: se la risposta è rifiutata il sorgente resta com'era e l'uscita è 1. Serve `--line`,
+perché una risposta riguarda un segno solo; `-` al posto del file legge da stdin.
+
+`./elaborate --line 2 --code m.cpl` stampa il codice a cui si riferisce la domanda, senza la frase e senza commenti: serve a farlo
+descrivere da chi non sa che cosa dovrebbe fare.
+
+### La skill per Claude Code
+
+`.claude/skills/cpl2-elaborate/SKILL.md` insegna a Claude Code questo lavoro. Aprendo il progetto basta chiedere "controlla i `=?` di
+prog.cpl", o scrivere `/cpl2-elaborate`. Per usarla in altre cartelle si copia in `~/.claude/skills/`.
+
+| | skill | `--assistant` |
+|---|---|---|
+| l'assistente vede | tutto il progetto | il sorgente e il manuale per LLM |
+| se la frase è ambigua | chiede | scrive `ask` |
+| prima di rispondere | può fare prove | no |
+| "il codice non si cambia" | è un'istruzione: controllare con `git diff` | garantito, se l'assistente non ha strumenti |
+| si usa | lavorando insieme | da uno script, con qualunque modello |
+
+In tutti e due i casi i controlli, l'esito e l'impronta sono di `elaborate`.
 
 ### Le garanzie
 

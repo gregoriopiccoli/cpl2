@@ -255,6 +255,43 @@ caso_chiamante(){  # un post aggiunto a f fa cambiare l'impronta di g, elaborata
   el m.cpl; uguale rc 0 $rc; out="$("$E" --list m.cpl)"
   uguale "tutte valide" 2 "$(printf '%s\n' "$out" | grep -c '" ok$')"
 }
+caso_risposta(){  # --answer e --code (change skill-elaborate): nessun assistente, un tentativo
+  { printf '%s\n' "$massimo"; printf 'test trovaMax([2]) = 2\nlaw trovaMax.zero(int n) trovaMax([]) = 0\n'; } > m.cpl; cp m.cpl prima
+  export CPL2_ASSISTANT="touch $PWD/chiamato; false"
+  a(){ out="$("$E" "$@" 2>err)"; rc=$?; err="$(cat err)"; }
+  a --line 3 --code m.cpl; uguale "code rc" 0 $rc
+  uguale code 'func int trovaMax(array[int]! a) pure
+  result := 0
+  for each int v in a
+    if v > result
+      result := v
+    end
+  end
+end' "$out"
+  printf 'verdict ok\nafter test trovaMax([-1]) = -1\n' > r
+  a --line 3 --answer r m.cpl; uguale "rifiutata rc" 1 $rc
+  uguale rifiutata "m.cpl:3: =? \"restituisce il massimo di a\" rejected: 'verdict ok', but laws or tests fail:
+  m:11: test trovaMax failed: expected -1, got 0" "$out"
+  uguale "rifiutata file" "$(cat prima)" "$(cat m.cpl)"
+  a --answer r m.cpl; uguale "senza line rc" 2 $rc; uguale "senza line" "elaborate: --answer needs --line" "$err"
+  a --code m.cpl; uguale "code senza line" "elaborate: --code needs --line" "$err"
+  a --line 3 --answer manca m.cpl; uguale "manca rc" 2 $rc; uguale manca "elaborate: cannot open answer: manca" "$err"
+  a --line 3 --answer r --assistant x m.cpl; uguale "con assistant rc" 2 $rc; uguale "con assistant" "elaborate: --answer and --assistant cannot be combined" "$err"
+  a --line 3 --answer r --list m.cpl; uguale "con list" "elaborate: --answer and --list cannot be combined" "$err"
+  a --line 3 --answer r --code m.cpl; uguale "con code" "elaborate: --answer and --code cannot be combined" "$err"
+  a --line 4 --answer r m.cpl; uguale "riga senza segno" "elaborate: no mark on line 4" "$err"
+  printf 'verdict ko\nafter test trovaMax([-1]) = -1\n' > r
+  a --line 3 --answer r --dry-run m.cpl; uguale "dry rc" 0 $rc; contiene dry '" ko #' "$out"; uguale "dry file" "$(cat prima)" "$(cat m.cpl)"
+  out="$("$E" --line 3 --answer - m.cpl < r)"; uguale "stdin rc" 0 $?; contiene stdin '" ko #' "$(cat m.cpl)"; contiene test 'test trovaMax([-1]) = -1' "$(cat m.cpl)"
+  a --line 3 --answer r m.cpl; uguale "di nuovo rc" 0 $rc; uguale "test non ripetuto" 1 "$(grep -c 'trovaMax(\[-1\])' m.cpl)"
+  printf 'func int! f(int! n)\n  -? "n piu uno"\nend\n' > s.cpl; printf 'code\nresult := n + 1\nend code\n' > r
+  a --line 2 --code s.cpl; uguale "code di -? rc" 2 $rc; uguale "code di -?" "elaborate: line 2 is a -?: there is no code yet" "$err"
+  a --line 2 --answer r s.cpl; uguale "svolto rc" 0 $rc; uguale svolto 'func int! f(int! n)
+  =? "n piu uno"
+  result := n + 1
+end' "$(cat s.cpl)"
+  uguale "assistente mai chiamato" "" "$(ls chiamato 2>/dev/null)"
+}
 caso_formato(){  # CRLF e ultima riga senza fine riga restano; il collegamento resta un collegamento
   mkdir vero; printf 'func int! f(int! n)\r\n  =? "n"\r\n  result := n\r\nend\r\n? 1' > vero/m.cpl; chmod 640 vero/m.cpl; ln -s vero/m.cpl m.cpl
   printf 'verdict ok\nhead post result = n\n' > r1

@@ -31,13 +31,15 @@ namespace fs=std::filesystem;
 static const int TENTATIVI=3;
 static const int SECONDI=10;
 
-static int elencaOpzione,provaOpzione,runOpzione,helpOpzione;
-static const char *rigaOpzione,*assistenteOpzione;
+static int elencaOpzione,codiceOpzione,provaOpzione,runOpzione,helpOpzione;
+static const char *rigaOpzione,*assistenteOpzione,*rispostaOpzione;
 static const cliOpzione tabOpzioni[]={
   {"list",0,nullptr,"list the marks and write nothing",CLI_OPZIONE,&elencaOpzione},
   {"line",0,nullptr,"<n>: only the mark on line n, whatever its verdict",CLI_VALORE,&rigaOpzione},
   {"dry-run",0,nullptr,"print the resulting source, do not write it",CLI_OPZIONE,&provaOpzione},
   {"assistant",0,nullptr,"<command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)",CLI_VALORE,&assistenteOpzione},
+  {"answer",0,nullptr,"<file>: with --line, use the answer in this file (-: stdin) instead of an assistant",CLI_VALORE,&rispostaOpzione},
+  {"code",0,nullptr,"with --line, print the code a =? is about, without the question and the comments",CLI_OPZIONE,&codiceOpzione},
   {"run",0,nullptr,"run laws and tests even if the program uses the module file",CLI_OPZIONE,&runOpzione},
   {"help",'h',nullptr,"print this help",CLI_OPZIONE,&helpOpzione},
 };
@@ -757,6 +759,18 @@ int main(int argc,char** argv){
     soloRiga=atoi(rigaOpzione);
     if (soloRiga<=0) { fprintf(stderr,"elaborate: --line needs a line number, not %s\n",rigaOpzione); return 2; }
   }
+  if (rispostaOpzione && (assistenteOpzione || elencaOpzione || codiceOpzione)) {
+    fprintf(stderr,"elaborate: --answer and %s cannot be combined\n",assistenteOpzione?"--assistant":elencaOpzione?"--list":"--code");
+    return 2;
+  }
+  if (codiceOpzione && elencaOpzione) { fprintf(stderr,"elaborate: --code and --list cannot be combined\n"); return 2; }
+  if ((rispostaOpzione || codiceOpzione) && !soloRiga) { fprintf(stderr,"elaborate: %s needs --line\n",rispostaOpzione?"--answer":"--code"); return 2; }
+  // change skill-elaborate: una risposta gia' scritta. Si legge subito: se manca non si comincia
+  string scritta;
+  if (rispostaOpzione) {
+    if (strcmp(rispostaOpzione,"-")==0) { char b[4096]; size_t n; while ((n=fread(b,1,sizeof(b),stdin))>0) scritta.append(b,n); }
+    else if (!leggiFile(rispostaOpzione,scritta)) { fprintf(stderr,"elaborate: cannot open answer: %s\n",rispostaOpzione); return 2; }
+  }
   fs::path file=pos[0];
   if (!file.has_extension()) file+=".cpl";
   string originale;
@@ -799,6 +813,15 @@ int main(int argc,char** argv){
       printf("%s:%d: %s \"%s\" %s\n",mostrato.c_str(),s.riga,s.domanda?"=?":"-?",s.frase.c_str(),s.stato.c_str());
     return 0;
   }
+  if (codiceOpzione) {
+    for (const Segno& s:S) if (s.riga==soloRiga) {
+      if (!s.domanda) { fprintf(stderr,"elaborate: line %d is a -?: there is no code yet\n",soloRiga); return 2; }
+      fputs(codiceUnita(T,T.unita[T.ist[s.ist].unita]).c_str(),stdout);
+      return 0;
+    }
+    fprintf(stderr,"elaborate: no mark on line %d\n",soloRiga);
+    return 2;
+  }
   vector<Segno> daFare;
   FILE* rapporto=provaOpzione?stderr:stdout;
   int lasciati=0;
@@ -827,7 +850,8 @@ int main(int argc,char** argv){
     return lasciati>0?1:0;
   }
   const char* a=assistenteOpzione?assistenteOpzione:getenv("CPL2_ASSISTANT");
-  if (a==nullptr || *a=='\0') { fprintf(stderr,"elaborate: no assistant: use --assistant or set CPL2_ASSISTANT\n"); return 2; }
+  if (rispostaOpzione) a="";
+  else if (a==nullptr || *a=='\0') { fprintf(stderr,"elaborate: no assistant: use --assistant or set CPL2_ASSISTANT\n"); return 2; }
   assistente=a;
   do { char n[12]; snprintf(n,sizeof(n),"%08x",(unsigned)caso()); segnaposto=n; } while (originale.find("#"+segnaposto)!=string::npos);
 
@@ -841,17 +865,19 @@ int main(int argc,char** argv){
     const Unita u=T.unita[T.ist[s.ist].unita];
     string descrizione,richiesta,motivo;
 #ifndef _WIN32
-    if (isatty(2)) fprintf(stderr,"elaborate: asking about %s \"%s\"...\n",s.domanda?"=?":"-?",s.frase.c_str());
+    if (!rispostaOpzione && isatty(2)) fprintf(stderr,"elaborate: asking about %s \"%s\"...\n",s.domanda?"=?":"-?",s.frase.c_str());
 #endif
-    if (s.domanda) {
+    if (rispostaOpzione) {}                 // niente richieste
+    else if (s.domanda) {
       if (!chiedi(richiestaDescrivi(T,u),descrizione)) { interrotto=true; break; }
       richiesta=richiestaEsamina(T,s,u,descrizione);
     } else richiesta=richiestaSvolgi(T,s,u);
     string aggiunta;
     bool fatto=false;
-    for (int t=0;t<TENTATIVI && !fatto && !interrotto;t++) {
+    for (int t=0;t<(rispostaOpzione?1:TENTATIVI) && !fatto && !interrotto;t++) {
       string risposta;
-      if (!chiedi(richiesta+aggiunta,risposta)) { interrotto=true; break; }
+      if (rispostaOpzione) risposta=scritta;
+      else if (!chiedi(richiesta+aggiunta,risposta)) { interrotto=true; break; }
       Risposta R; Esito E; Prove P;
       motivo=leggiRisposta(risposta,s.domanda,R);
       if (motivo.empty()) motivo=applica(T,s,R,E);
@@ -885,7 +911,7 @@ int main(int argc,char** argv){
     }
     if (!fatto && !interrotto) {
       lasciati++;
-      nota(s,"left after "+to_string(TENTATIVI)+" answers: "+motivo);
+      nota(s,rispostaOpzione?"rejected: "+motivo:"left after "+to_string(TENTATIVI)+" answers: "+motivo);
     }
   }
   if (cambiato) {

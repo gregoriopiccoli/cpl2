@@ -1744,7 +1744,10 @@ passing (`traduci.c`): `for int i := -n to n` in `native auto` lost the start wh
 overwritten by the end). Not done: `=?` on classes and modules, checking laws on altered code, a time limit on Windows. Tests: `make &&
 ./domande_test.sh` (fingerprints, errors), `make && ./elaborate_test.sh` (fake assistants, no network, needs `z3`), `test/domande.cpl`,
 `test/domande_err.cpl`, `test/verifica/domande.cpl`. Tried once with a real one (2026-12-24,
-`claude -p --safe-mode --tools ""`, three funcs); agents with tools (`opencode run`) roam the disk even from an empty directory. Manual: `docs/elaborazione in cpl2.md`. Spec:
+`claude -p --safe-mode --tools ""`, three funcs); agents with tools (`opencode run`) roam the disk even from an empty directory.
+`--line n --answer <file>` (change skill-elaborate) applies an answer already written, one attempt, same checks (`rejected: ...`, exit 1);
+`--line n --code` prints the code without question and comments. The skill `.claude/skills/cpl2-elaborate/SKILL.md` uses them:
+**whoever changes the answer format or the options updates the skill too**. Manual: `docs/elaborazione in cpl2.md`. Spec:
 `openspec/specs/code-questions`, `elaborate-tool` (plus a requirement in `contract-verifier`); the change is archived as `2026-12-24-elaborazione`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
