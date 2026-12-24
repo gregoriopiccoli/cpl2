@@ -8046,19 +8046,22 @@ static __attribute__((noinline)) void eseguiTest(interp& in,char tipo,int lf){
 	  vector<leggeTrovata> leggi;
 	  procObj* pf=dynamic_cast<procObj*>(f);
 	  classObj* cf=pf==nullptr?dynamic_cast<classObj*>(f):nullptr;
+	  // una classe generica (change domande-classi): le sue leggi la istanziano con gli argomenti che scrivono
+	  templateObj* tf=dynamic_cast<templateObj*>(f);
+	  if (tf!=nullptr && tf->genere!=templateObj::CLASSE) tf=nullptr;
 	  if (pf!=nullptr) {
 		if (pf->implementa.empty()) leggiDi(pf->getCtx(),pf->nomeChiamata(),leggi);
 		else for(procObj* a:pf->implementa) leggiDi(a->getCtx(),a->nomeChiamata(),leggi);
 	  } else if (cf!=nullptr) {
 		if (cf->conformita().empty()) leggiDi(cf->getSuperlevel(),cf->nomeChiamata(),leggi);
 		else for(classObj* a:cf->conformita()) leggiDi(a->getSuperlevel(),a->nomeChiamata(),leggi);
-	  }
+	  } else if (tf!=nullptr) leggiDi(tf->modulo,tf->nomeChiamata(),leggi);
 	  int nCampioni=(int)inizi.size()-1;
 	  int base=in.sp;                                   // sopra f: una prima valutazione dei campioni, per i tipi
 	  bool campioniOk=true;
 	  for(int j=1;j<=nCampioni && campioniOk;j++)
 		if (!valuta(j,err)) {cerr << prefisso << "test " << nomeF << " failed: " << err << endl;falliti++;campioniOk=false;}
-	  if (campioniOk && pf==nullptr && cf==nullptr) {
+	  if (campioniOk && pf==nullptr && cf==nullptr && tf==nullptr) {
 		cerr << prefisso << "test " << nomeF << ": not a func, proc or class" << endl;
 		falliti++;
 	  } else if (campioniOk && leggi.empty()) {

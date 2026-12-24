@@ -224,11 +224,15 @@ base_nome ::= nomtipo.                            {scopeBase(sState);}
 classcmd_list ::=.
 classcmd_list ::= classcmd_list classcmd.
 
-classcmd ::= funcdecl EOL.
-classcmd ::= procdecl EOL.
-classcmd ::= vardecl EOL.                         {emit(P_POP);}
-classcmd ::= enum EOL.
-classcmd ::= invariant_stm EOL.
+classcmd ::= funcdecl EOL.                        {membroClasse(sState);}
+classcmd ::= procdecl EOL.                        {membroClasse(sState);}
+classcmd ::= vardecl EOL.                         {emit(P_POP);membroClasse(sState);}
+classcmd ::= enum EOL.                            {membroClasse(sState);}
+classcmd ::= invariant_stm EOL.                   {membroClasse(sState);}
+// la domanda sulla classe, o la classe da scrivere (change domande-classi)
+classcmd ::= domanda_stm EOL.                     {membroClasse(sState);}
+classcmd ::= da_scrivere EOL.
+da_scrivere ::= MINUS QUESTIONMARK STR_CONST(v).  {classeDaScrivere(sState,v);dispose(&v);membroClasse(sState);}
 classcmd ::= EOL.
 
 // stati delle classi (change stati-classi): with <condizione> [Nome], il nome facoltativo dopo la

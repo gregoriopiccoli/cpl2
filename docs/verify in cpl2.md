@@ -26,6 +26,7 @@ reali. Il modulo degli esempi si chiama `m`.
 ./verify --all prog           # elenca anche gli obblighi dimostrati
 ./verify --solver /path/z3 prog
 ./verify --no-overflow prog     # non controlla gli overflow degli interi
+./verify --types prog           # solo i tipi dedotti delle variabili dichiarate con ? o any
 ```
 
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
@@ -37,6 +38,8 @@ reali. Il modulo degli esempi si chiama `m`.
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
 - **Risolutore:** `z3` dal `PATH`, oppure quello dato con `--solver`: va bene ogni risolutore SMT che
   legga SMT-LIB2 e accetti `-T:10` (10 secondi per domanda).
+- **`--types`:** non verifica niente; per ogni variabile dichiarata con `?` o `any` stampa il tipo del suo valore, `m:5: type of x: int`, o `unknown`.
+  `type of x: mismatch` è una scrittura che non può riuscire con nessun valore. La usa `elaborate` (`docs/elaborazione in cpl2.md` 3.2). Uscita 0.
 - **`--no-overflow`:** gli obblighi `overflow` non si elencano e non si contano nel riassunto; tutti gli
   altri restano. Il percorso suppone comunque che l'operazione non trabocchi, come dopo ogni controllo
   implicito, quindi un `proved` vale "se non ci sono overflow": è un'ipotesi data da chi usa

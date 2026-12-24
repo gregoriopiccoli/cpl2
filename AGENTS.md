@@ -1758,7 +1758,7 @@ when `file` is used, unless `--run`) and accepts or rejects (`giudica`), 3 answe
 verdicts carry a temporary fingerprint, replaced at the end by the computed one; one write with `rename`, only if the source has not
 changed. `-?` becomes the code under an open `=?`, or a `begin` block in the middle of a body; inside an expression it is left. Fixed in
 passing (`traduci.c`): `for int i := -n to n` in `native auto` lost the start when it was a computed value (its stack slot was
-overwritten by the end). Not done: `=?` on classes and modules, checking laws on altered code, a time limit on Windows. Tests: `make &&
+overwritten by the end). Not done: `=?` on modules, checking laws on altered code, a time limit on Windows. Tests: `make &&
 ./domande_test.sh` (fingerprints, errors), `make && ./elaborate_test.sh` (fake assistants, no network, needs `z3`), `test/domande.cpl`,
 `test/domande_err.cpl`, `test/verifica/domande.cpl`. Tried once with a real one (2026-12-24,
 `claude -p --safe-mode --tools ""`, three funcs); agents with tools (`opencode run`) roam the disk even from an empty directory.
@@ -1767,6 +1767,35 @@ overwritten by the end). Not done: `=?` on classes and modules, checking laws on
 **whoever changes the answer format or the options updates the skill too**. Manual: `docs/elaborazione in cpl2.md`. Spec:
 `openspec/specs/code-questions`, `elaborate-tool`, `elaborate-skill` (plus a requirement in `contract-verifier`); the changes are archived
 as `2026-12-24-elaborazione` and `2026-12-24-skill-elaborate`.
+
+**Questions on classes** (change domande-classi): `=?` may be the first line of a class body (after the header; not inside a class `with`), about the
+whole class; `-? "phrase"` may be the **only** line of a class body (`'-?' must be the only statement of a class body`: `scope::nMembri`, counted by
+`membroClasse` in every `classcmd` action: **a new kind of class member must call it**). In `testaCorpo` the `EOL` of a `class` line sets `primaIstr` to 2
+(`domandaClasse`). `TODO` goes into `campi.init` (`classeDaScrivere`), so the declaration runs and construction fails. No new pcode, no version bump; `QUESTION`
+sits after `INHERIT`/`IMPLEMENTS`. **Fingerprint** (`hashClasse` in `domande.c`): header, members, bases and `<I>` classes of the module (`contaBasi`); a method
+with its own `=?` counts with signature, contracts and phrase; a base with its own `=?` counts without method bodies (contracts come from `theDomandeMet`, filled
+by `corniceApri` for every method of a class with a question); `CLASSUSE` and the line numbers inside `CLASS_WITH`/`CLASS_INVARIANT` are not hashed (**nor may those
+of a new pcode be**). **`test C for each`** accepts a generic class (`eseguiTest`: `templateObj` of genre `CLASSE`; laws of `<I>` classes are not looked up).
+**`elaborate`**: a class is a `Unita` of type `'c'`, the parent of its methods; `metodoDi`/`rigaDi` include separate bodies. Answer: `head invariant`, `at <line>
+pre|post` (header of a method), `after law s.n(...)` without a condition + body + `end law` (funcs too); the `code` of a class holds only members
+(`controllaMembri`). `ok` on a class needs an executed `test C for each` and no law skipped by all of them (`giudica`). Fixed in passing: `test f for each` with `no
+laws` counted as a run test; new laws were inserted inside an existing law with a body. Tests: `test/domande_classi.cpl`, `domande_test.sh`, `elaborate_test.sh`
+(`caso_classe_*`), `test/verifica/domande.cpl`. Not tried with a real assistant. Not done: `-?` beside other members or at module level. Manual:
+`docs/elaborazione in cpl2.md` 3.1. Spec: `openspec/specs/code-questions`, `elaborate-tool`, `elaborate-skill`, `law-tests`; the change is archived as
+`2026-12-24-domande-classi`.
+
+**Deduced types** (change deduzione-tipi): `elaborate` replaces the `?` that is the type of a variable (`var`, `const`, attributes, heads of loops, comprehensions,
+quantifiers) with the type of its value, before the marks and without an assistant; `--types` does only that. `any` is never touched: the p-code is the same
+(`ANY_TYPE`), so only `elaborate` (`tipiIgnoti`, on tokens, which now carry line and byte) tells them apart. The types come from **`verify --types`**:
+`Val::idxTipo` is the `ANY_TYPE` of a type value, `scriviVal` writes a value's type as source (possible tags asked to the solver), `registraTipo` collects them at
+`VAR_STORE`, loop heads and `campi.init`; `Val::sugg` (declared result of an unresolved call, union of a slot) and `idxCompr`/`comprTipi` (comprehensions) are read
+only there. **A new `Val` that knows its type otherwise needs a case in `scriviVal`.** No `!` at the top level (`?!` gives `T!`). `deduciTipi` works in rounds (a type
+makes others known); a replacement stays only if the source compiles and nothing new is `refuted`, nor a `type of x: mismatch` (`nonEntra`: a write no
+non-nil value can pass, also on approximate paths); a failing group is halved. Fixed in passing in `verify`: a comprehension's container kept the empty
+literal's elements (`var array[str] a := [x for each int x in b]` had no obligation), `Keys()` was `array[str!]`, a union parameter could be a value of no
+alternative (`limitaUnione`). Not done: `?` without a value, parameters, `array[?]`, funcs, accessors, mismatches of generic instances on approximate paths.
+Tests: `caso_tipi*` in `elaborate_test.sh`, `test/verifica/deduzione_tipi.cpl`. Manual: `docs/elaborazione in cpl2.md` 3.2. Spec:
+`openspec/specs/elaborate-tool`, `elaborate-skill`, `contract-verifier`; the change is archived as `2026-12-24-deduzione-tipi`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit
@@ -1916,7 +1945,7 @@ calls of their subject (see "Pure funcs and laws" in "`verify`"). Measured: `fib
 the method loop 490.502.139 -> 490.505.633 (start-up only). Also fixed in passing: a tail `post` at the
 end of an incomplete `--repl` piece was `'post' must be at the start or at the end ...` instead of
 "incomplete" (exit 2). Not done: body-form laws as hypotheses in `verify` (one-line laws are, change leggi-in-verify, see "`verify`"), generated samples, examples with named/`@`/spread arguments,
-laws of generic subjects and of methods, inherited laws. Fixtures: `test/leggi.cpl`,
+laws of generic funcs (generic classes: change domande-classi) and of methods, inherited laws. Fixtures: `test/leggi.cpl`,
 `test/leggi_falliti.cpl` (compile-only, expected stderr in a comment), `test/leggi_err.cpl`,
 `test/verifica/leggi.cpl`. Manual: `docs/leggi in cpl2.md`. Spec: `openspec/specs/function-laws`,
 `function-conformance`, `law-tests` (plus a requirement each in `interpreter-cli`, `test-suite`,
@@ -2749,7 +2778,7 @@ accepted. A bare alias still prints `nil`
 
 ## `verify`: the contract verifier
 
-`./verify [--all] [--no-overflow] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+`./verify [--all] [--no-overflow] [--types] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
 running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
 appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
 or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:

@@ -26,3 +26,17 @@ proc saluta()
   end
 end
 ? doppio(3)
+-- la domanda di una classe e quella di un suo metodo (change domande-classi)
+class conto
+  =? "un conto"
+  var int! s := 0
+  proc versa(int! n)
+    =? "aggiunge n"
+    pre n > 0 and n < 10 and s >= 0 and s < 100
+    s := s + n
+  end
+end
+-- una classe da scrivere: costruirla e' un errore
+class nuova
+  -? "una coda"
+end

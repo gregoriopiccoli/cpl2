@@ -53,6 +53,10 @@ static string nomeModulo;
 // --no-overflow: gli obblighi overflow non si elencano; il cammino assume comunque che non ci sia
 // overflow, come dopo ogni controllo implicito
 static int noOverflowOpzione=0;
+// change deduzione-tipi: --types; raccogliTipi durante l'esecuzione vera (non i riassunti); per ogni
+// ANY_TYPE che dichiara una variabile, il nome e i tipi dedotti ("" se non si sa)
+static int tipiOpzione=0;
+static bool raccogliTipi=false;
 
 static bool eSalto(int c){
   return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE || c==P_CASE_TYPE ||
@@ -309,6 +313,13 @@ struct Val {
   // Esec::congelo), 0 non si sa
   bool marchioEsatto=false;
   int congelato=0, epocaNuovo=-1;
+  // change deduzione-tipi (solo per --types, nessun obbligo li usa): idxTipo l'ANY_TYPE di un tipo
+  // scritto any o ?; suggMet/suggF il metodo o la func che il valore e'; sugg il tipo dichiarato di
+  // un'unione letta o del risultato di una chiamata non risolta
+  int idxTipo=-1;
+  string suggMet;
+  PTipo sugg;
+  int idxCompr=-1;    // il contenitore di una comprensione: il suo COMPR_APPEND
 };
 // la classe di un tipo, senza lo stato (C$k -> C): un'istanza ha come classe la classe
 static string classeBase(const string& c){
@@ -1435,6 +1446,14 @@ static int inizioEspressione(int fineEsclusa,int bisogno,int limite);
 
 static set<string> catenaInCorso;   // change stati-verify: le condizioni with.<k> in valutazione
 
+// change deduzione-tipi: (ANY_TYPE, variabile) -> i tipi dedotti; l'ANY_TYPE di un attributo, o -1
+static map<pair<int,string>,set<string>> tipiDedotti;
+static set<pair<int,string>> nonAdatti;             // riga e nome di una scrittura che non puo' riuscire
+static map<int,set<string>> comprTipi;             // COMPR_APPEND -> i tipi degli elementi della comprensione
+static int anyDiAttributo(const string& cls,const string& n);
+struct Obbligo;
+static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false,
+                     bool conContenitori=false);
 static const set<string>& casaStabili(Modulo* m);   // change moduli-verify (dopo struct Tabelle)
 struct Esec {
   shared_ptr<Ctx> ctx;
@@ -1455,6 +1474,10 @@ struct Esec {
   // change cicli-verify: il genere della collezione dell'iteratore a quella profondita' (a array,
   // d dict, t tupla, e enum, z parallelo, ? ignoto), per l'obbligo sulla chiave
   map<size_t,char> foreachGenere;
+  // change deduzione-tipi: l'ANY_TYPE di una variabile dichiarata senza valore (la testa di un ciclo) e i
+  // tipi di elemento e chiave della collezione dell'iteratore a quella profondita'
+  map<string,int> testaTipo;
+  map<size_t,pair<string,string>> foreachTipi;
   int riga=0;
   long seq=0;
   // l'ultimo obbligo era un errore certo: l'ipotesi "nessun errore" e' false su tutto il cammino
@@ -1674,7 +1697,29 @@ struct Esec {
     Val v=nuovoDi(C(),t,true);
     if (!x.cls.empty()) { v.di=classeBase(x.cls); v.esatta=false; }
     if (x.ts && genereContenitore(x.ts->cls)) v.dich=x.ts;
+    if (x.ts) limitaUnione(v,*x.ts);
     return v;
+  }
+  // change deduzione-tipi: un valore qualunque di uno slot di un tipo unione ha l'etichetta di una delle
+  // alternative (prima int|str poteva valere false, e un controesempio era impossibile); se una sola
+  // alternativa e' un oggetto se ne conosce il genere o la classe. nil resta possibile (var senza valore)
+  void limitaUnione(Val& v,const TipoS& T){
+    if (!eUnione(T) || !v.opaco || v.tag=="3") return;
+    bool i=false, b=false;
+    const TipoS* o=nullptr;
+    int n=0;
+    for (const TipoS& a:T.args) {
+      if (a.t==T_INT || a.t==T_INTN) i=true;
+      else if (a.t==T_BOOL || a.t==T_BOOLN) b=true;
+      else if ((a.t==T_OTHER || a.t==T_OTHERN || a.t==T_CLS || a.t==T_CLSN) && a.with<0) { o=&a; n++; }
+      else return;
+    }
+    if (!i) C().assioma(eNot(tagE(v,1)));
+    if (!b) C().assioma(eNot(tagE(v,2)));
+    if (n==0) C().assioma(eNot(tagE(v,3)));
+    if (n!=1 || o->cls.empty() || o->cls[0]=='@' || !v.di.empty()) return;
+    v.di=classeBase(o->cls); v.esatta=false;
+    if (genereContenitore(o->cls)) v.dich=make_shared<const TipoS>(*o);
   }
 
   // un'istanza (etichetta 3) v e' della classe cls o di una derivata: "true"/"false" se lo si sa,
@@ -1792,6 +1837,7 @@ struct Esec {
     if (!modellato) return;
     bool approx=v.approx;
     string ok=C().def("Bool",entra(T,v,approx));
+    if (raccogliTipi) nonEntra(nome,v,ok);
     // change moduli-verify: quando l'approssimazione viene solo da cio' che non si sa del tipo (una
     // classe di un altro modulo, un'istanza di classe ignota), fallisce di certo cio' che fallirebbe
     // per ogni risposta: la condizione con le incognite vere (ottimista), se il valore e' esatto
@@ -1813,8 +1859,8 @@ struct Esec {
     // change contenitori-verify: un letterale appena costruito (aperto) in uno slot di un tipo
     // contenitore del suo genere e' marcato esattamente con quel tipo (non congelato: un congelato
     // non si marca, ma allora la scrittura fallisce prima per modifiable)
-    bool fresco=x.v.elementi && !x.v.dich;
-    x.v.elementi.reset();
+    bool fresco=(x.v.elementi || x.v.idxCompr>=0) && !x.v.dich;
+    x.v.elementi.reset(); x.v.idxCompr=-1;
     if (x.ts && genereContenitore(x.ts->cls) && x.v.di==x.ts->cls && !x.v.dich) {
       x.v.dich=x.ts;
       x.v.marchioEsatto=fresco && congelo(x.v)==2;
@@ -1959,6 +2005,7 @@ struct Esec {
     if (tutti) {
       Val r=*vs[0]; r.approx=approx; r.opaco=opaco;
       for (const Val* v:vs) if (v->id!=r.id) r.id.clear();    // oggetti diversi: identita' sconosciuta
+      for (const Val* v:vs) { if (!ugualiPTipo(v->sugg,r.sugg)) r.sugg.reset(); if (v->suggMet!=r.suggMet) r.suggMet.clear(); }
       return r;
     }
     for (const Val* v:vs) if (v->tipo || !v->func.empty() || !v->rif.empty() || !v->classe.empty() || !v->generica.empty() ||
@@ -2105,7 +2152,11 @@ struct Esec {
 
   Val leggi(const string& n){
     auto it=st.vars.find(n);
-    if (it!=st.vars.end()) return it->second.v;
+    if (it!=st.vars.end()) {
+      if (!raccogliTipi || !it->second.ts || !eUnione(*it->second.ts)) return it->second.v;
+      Val v=it->second.v; v.sugg=it->second.ts;     // change deduzione-tipi
+      return v;
+    }
     st.approx=true;
     return nuovoDi(C(),T_UNK,true);
   }
@@ -2582,7 +2633,7 @@ struct Esec {
     if (t=="array[str]" || t=="array[any]") {
       Val v=nuovoDi(C(),T_OTHERN,true); v.di="#array"; v.esatta=true;
       TipoS a; a.t=T_OTHERN; a.cls="#array";      // marcato array[str]/array[any], mai nil
-      TipoS e; if (t=="array[str]") { e.t=T_OTHERN; e.cls="#str"; } else e.t=T_ANY;
+      TipoS e; if (t=="array[str]") { e.t=T_OTHER; e.cls="#str"; } else e.t=T_ANY;
       a.args.push_back(e);
       v.dich=make_shared<const TipoS>(a);
       v.marchioEsatto=true;                       // change contenitori-verify: un array nuovo
@@ -3255,6 +3306,187 @@ struct Esec {
     }
     return "";
   }
+  // ---- change deduzione-tipi (--types): il tipo di un valore, scritto come nel sorgente
+  // il nome di una classe, di un enum o di un'astratta: di un altro modulo (geo.base.punto), con il
+  // simbolo dell'import (base.punto) o come lo si e' preso con from; "" se dal modulo non si raggiunge
+  static string nomeSorgente(string n){
+    if (!n.empty() && n[0]=='@') n=n.substr(1);
+    if (n.empty() || n[0]=='&' || n[0]=='#' || n.find('$')!=string::npos) return "";
+    size_t p=n.find_last_of('.');
+    if (p==string::npos) return n;
+    string q=n.substr(0,p), x=n.substr(p+1);
+    for (auto& [a,m]:M->presi) if (m.first && m.first->nomeQ==q && m.second==x) return a;
+    for (auto& [a,m]:M->simboli) if (m && m->nomeQ==q) return a+"."+x;
+    return "";
+  }
+  static string tipoSorgente(const TipoS& T){
+    if (T.with>=0) return "";
+    switch (T.t) {
+      case T_INT: return "int";
+      case T_INTN: return "int!";
+      case T_BOOL: return "bool";
+      case T_BOOLN: return "bool!";
+      case T_ANY: return "any";
+      case T_CLS: case T_CLSN: { string n=nomeSorgente(T.cls); return n.empty()?"":n+(T.t==T_CLSN?"!":""); }
+      case T_OTHER: case T_OTHERN: break;
+      default: return "";
+    }
+    string bang=T.t==T_OTHERN?"!":"", n;
+    if (eUnione(T)) {
+      if (!bang.empty()) return "";
+      for (const TipoS& x:T.args) {
+        string a=tipoSorgente(x);
+        if (a.empty() || a.back()=='!') return "";      // int!|str non si scrive
+        n+=(n.empty()?"":"|")+a;
+      }
+      return n;
+    }
+    if (T.cls.compare(0,3,"#e:")==0) { n=nomeSorgente(T.cls.substr(3)); return n.empty()?"":n+bang; }
+    if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
+    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple") {
+      if (T.args.empty()) return "";
+      for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
+      return T.cls.substr(1)+"["+n+"]"+bang;
+    }
+    return "";
+  }
+  static string senzaNot(string t){ if (!t.empty() && t.back()=='!') t.pop_back(); return t; }
+  // il tipo comune di piu' valori: uguale per tutti (nil non conta), any se sono diversi, "" se di uno
+  // non si sa o se non ce n'e' nessuno
+  string tipoComune(const vector<Val>& vs,int prof){
+    string t;
+    bool diversi=false;
+    for (const Val& v:vs) {
+      if (v.tag=="0" && !v.opaco && !v.tipo) continue;
+      string a=scriviVal(v,prof+1);
+      if (a.empty()) return "";
+      if (t.empty()) t=a; else if (t!=a) diversi=true;
+    }
+    return diversi?"any":t;
+  }
+  string scriviIstanza(const Val& v){
+    string n=nomeSorgente(v.istTempl), a;
+    if (n.empty() || !v.istArgs) return "";
+    for (const Val& x:*v.istArgs) {
+      string s;
+      if (x.tipo || !x.classe.empty()) s=tipoSorgente(tipoCompleto(x));
+      else if (x.tag=="1" && !x.approx && interoLetterale(x.i)) s=x.i.compare(0,3,"(- ")==0?"-"+x.i.substr(3,x.i.size()-4):x.i;
+      else if (x.tag=="2" && (x.b=="true" || x.b=="false")) s=x.b;
+      if (s.empty()) return "";
+      a+=(a.empty()?"":", ")+s;
+    }
+    return a.empty()?"":n+"["+a+"]";
+  }
+  // quali etichette puo' avere v qui lo dice il solver (un valore non modellato puo' averle tutte: vale
+  // allora il tipo dichiarato da cui viene, sugg). Senza ! in fondo: nil resta ammesso
+  string scriviVal(const Val& v,int prof=0){
+    if (prof>5 || v.tipo || v.istTipo || v.simbolo || v.bi>=0 || v.ric || !v.classe.empty() || !v.func.empty() ||
+        !v.modello.empty() || !v.generica.empty() || !v.nativo.empty() || !v.metodo.empty()) return "";
+    bool puo[4];
+    for (int k=0;k<4;k++) {
+      string t=tagE(v,k), m;
+      if (t=="true" || t=="false") { puo[k]=t=="true"; continue; }
+      Obbligo o; o.pc=st.pc; o.ctx=ctx;
+      puo[k]=chiedi(o,t,m)!="unsat";
+    }
+    string dich=v.sugg?senzaNot(tipoSorgente(*v.sugg)):"";
+    string t;
+    if (puo[3]) {
+      string g;
+      if (v.istArgs) g=scriviIstanza(v);
+      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple") {
+        string nome=v.di.substr(1);
+        if (v.dich) g=senzaNot(tipoSorgente(*v.dich));
+        else if (v.elementi && v.di=="#tuple") {
+          string a;
+          for (const Val& e:*v.elementi) { string x=e.tag=="0" && !e.opaco?"any":scriviVal(e,prof+1); if (x.empty()) { a=""; break; } a+=(a.empty()?"":", ")+x; }
+          if (!a.empty()) g=nome+"["+a+"]";
+        }
+        else if (v.elementi) { string a=tipoComune(*v.elementi,prof); if (!a.empty()) g=nome+"["+a+"]"; }
+        else if (v.idxCompr>=0) {
+          auto c=comprTipi.find(v.idxCompr);
+          if (c!=comprTipi.end() && c->second.size()==1 && !c->second.begin()->empty()) g=nome+"["+*c->second.begin()+"]";
+        }
+      }
+      else if (!v.di.empty()) {
+        TipoS T; T.t=v.di[0]=='#'?T_OTHER:T_CLS; T.cls=v.di[0]=='#'?v.di:classeBase(v.di);
+        g=tipoSorgente(T);
+      }
+      if (g.empty()) return dich;
+      t=g;
+    }
+    if (puo[2]) t=t.empty()?"bool":"bool|"+t;
+    if (puo[1]) t=t.empty()?"int":"int|"+t;
+    return t;
+  }
+  // il FOREACH_INIT k di una comprensione: l'indice del suo COMPR_APPEND (subito prima del GOTO che
+  // chiude il ciclo); -1 per gli altri cicli
+  static int comprensione(int k){
+    int n=k+1;
+    while (n<(int)prg.size() && prg[n].code!=P_FOREACH_NEXT) n++;
+    if (n==(int)prg.size()) return -1;
+    auto p=posLabel.find((int)prg[n].n);
+    if (p==posLabel.end()) return -1;
+    int j=p->second-1;
+    while (j>n && prg[j].code==P_LINE) j--;
+    if (j<=n || prg[j].code!=P_GOTO) return -1;
+    j--;
+    while (j>n && prg[j].code==P_LINE) j--;
+    return j>n && prg[j].code==P_COMPR_APPEND?j:-1;
+  }
+  // il tipo degli elementi (e delle chiavi) di una collezione percorsa da for each
+  void tipoElementi(const Val& c,string& v,string& chiave){
+    v=chiave="";
+    if (c.di=="#array") chiave="int";
+    if (c.di=="#dict") chiave="str";
+    if (c.tipo) { if (c.di.compare(0,3,"#e:")==0) v=nomeSorgente(c.di.substr(3)); return; }
+    if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple") return;
+    if (c.elementi) { v=tipoComune(*c.elementi,0); return; }
+    if (!c.dich && c.idxCompr>=0) {
+      auto t=comprTipi.find(c.idxCompr);
+      if (t!=comprTipi.end() && t->second.size()==1) v=*t->second.begin();
+    }
+    if (!c.dich) return;
+    for (const TipoS& x:c.dich->args) {
+      string a=senzaNot(tipoSorgente(x));
+      if (a.empty()) { v=""; return; }
+      v=v.empty() || v==a?a:"any";
+    }
+  }
+  // il tipo del risultato dichiarato da una func o da un metodo chiamato senza risolverlo (un parametro
+  // puo' avere un metodo ridefinito: e' un'ipotesi, come il tipo statico di altri linguaggi)
+  PTipo risultatoDichiarato(const Val& callee){
+    string n=!callee.suggMet.empty()?callee.suggMet:callee.func;
+    if (n.empty() || callee.modF) return nullptr;
+    auto j=unitaPerNome.find(n);
+    if (j==unitaPerNome.end()) return nullptr;
+    const Unita& g=unita[j->second];
+    if (!g.func || g.risPar>=0 || g.ris==T_UNK) return nullptr;
+    if (g.risTs) return g.risTs;
+    TipoS t; t.t=g.ris; t.cls=g.risCls;
+    return make_shared<const TipoS>(t);
+  }
+  // il valore v, quando non e' nil, non puo' mai stare nel tipo dello slot nome (anche su un cammino
+  // approssimato, dove l'obbligo e' solo not proved): elaborate non tiene un tipo cosi'
+  void nonEntra(const string& nome,const Val& v,const string& ok){
+    if (modo!=M_UNITA || modoLegge || modoInv==2 || !st.vivo || ok=="true" || tagE(v,0)=="true") return;
+    Obbligo o; o.pc=st.pc; o.ctx=ctx;
+    string m, nn=eNot(tagE(v,0));
+    if (ok!="false" && chiedi(o,eAnd(ok,nn),m)!="unsat") return;
+    if (chiedi(o,nn,m)=="unsat") return;          // qui non si arriva, o v e' sempre nil
+    nonAdatti.insert({riga,nomeVisibile(nome)});
+  }
+  void registraTipo(int idx,const string& n,const string& t){
+    if (!raccogliTipi || modo!=M_UNITA || modoLegge || modoInv==2 || !st.vivo || n.compare(0,4,"old.")==0) return;
+    tipiDedotti[{idx,nomeVisibile(n)}].insert(t);
+  }
+  // l'inizializzatore di un attributo scritto any o ? (STORE/STORE_INIT in campi.init)
+  void registraAttributo(const string& n){
+    if (!raccogliTipi || modo!=M_UNITA || !u || st.pila.empty() || u->nome!=u->classe+".campi.init") return;
+    int idx=anyDiAttributo(u->classe,n);
+    if (idx>=0) registraTipo(idx,n,scriviVal(cima()));
+  }
+
   // un tipo fatto solo di tipi base e contenitori (niente classi, unioni): due di questi sono lo
   // stesso tipo per l'interprete solo se sono scritti uguali
   static bool tipoStrutturale(const TipoS& T){
@@ -3551,6 +3783,7 @@ struct Esec {
     }
     effetti();
     push(nuovoDi(C(),T_UNK,true));
+    if (raccogliTipi) cima().sugg=risultatoDichiarato(callee);
     (void)k;
   }
 
@@ -4122,7 +4355,7 @@ struct Esec {
       return true;
     }
     if (metodoMembro(u->classe,n,o,sk)) {
-      Val v=vOpaco(); v.ric=make_shared<const Val>(thisLegato);
+      Val v=vOpaco(); v.ric=make_shared<const Val>(thisLegato); v.suggMet=metodoDiClasse(u->classe,n);
       if (sk>0) { v.statoCls=o; v.statoK=sk; v.statoMet=n; }
       push(v);
       return true;
@@ -4739,7 +4972,7 @@ struct Esec {
       case P_TIME_CONST: push(vOpacoDi("#clocktime")); return;
       case P_INT_TYPE: push(vTipo(T_INT)); return;
       case P_BOOL_TYPE: push(vTipo(T_BOOL)); return;
-      case P_ANY_TYPE: push(vTipo(T_ANY)); return;
+      case P_ANY_TYPE: push(vTipo(T_ANY)); cima().idxTipo=k; return;
       case P_STR_TYPE: case P_FLOAT_TYPE: case P_DATE_TYPE: case P_DATETIME_TYPE: case P_TIME_TYPE: {
         Val t=vTipo(T_OTHER); t.di=genereTipo(x.code); push(t); return;
       }
@@ -4753,6 +4986,7 @@ struct Esec {
         Ty ty=tipoDa(t,cls);
         Val r=vTipo(t.tipo || !cls.empty()?nonNil(ty):T_UNK);
         r.di=cls;
+        r.idxTipo=t.idxTipo;
         if (t.tipoS) { auto c=make_shared<TipoS>(*t.tipoS); c->t=r.ty; r.tipoS=c; }
         push(r);
         return;
@@ -4886,6 +5120,7 @@ struct Esec {
       case P_STORE_LOCAL: case P_STORE_REF_LOCAL: scrivi(nome,nome,cima()); cima().elementi.reset(); return;
       case P_STORE_MODULE: scrivi(chiaveModulo(nome),nome,cima()); cima().elementi.reset(); return;
       case P_STORE: {
+        registraAttributo(nome);
         InfoAttr att;
         if (st.vars.count(nome)) scrivi(nome,nome,cima());
         else if (attributoNudo(nome,att)) scriviAttributo(thisLegato,nome,att,cima());
@@ -4906,6 +5141,7 @@ struct Esec {
         Val t=cima();
         string cls;
         Ty ty=tipoDa(t,cls);
+        if (t.idxTipo>=0 && raccogliTipi) testaTipo[nome]=t.idxTipo;
         dichiara(nome,ty,cls,t.tipoS,vNil(),false,t.istTipo?&t:nullptr);
         return;
       }
@@ -4914,6 +5150,7 @@ struct Esec {
         Val t=cima();
         string cls;
         Ty ty=tipoDa(t,cls);
+        if (raccogliTipi && t.idxTipo>=0) registraTipo(t.idxTipo,nome,scriviVal(v));
         dichiara(nome,ty,cls,t.tipoS,v,true,t.istTipo?&t:nullptr);
         return;
       }
@@ -5127,6 +5364,7 @@ struct Esec {
         }
         break;
       case P_STORE_INIT: {
+        registraAttributo(nome);
         eventoCongelo();      // change contenitori-verify: un attributo costante congela il valore
         InfoAttr a;
         if (!st.pila.empty() && attributoNudo(nome,a)) { scriviAttributo(thisLegato,nome,a,cima()); cima().elementi.reset(); return; }
@@ -5153,7 +5391,7 @@ struct Esec {
             { InModulo g(q); mt=metodoDiClasse(loc,x.op); }
             if (!mt.empty()) {
               Val r=pop();
-              Val v=vOpaco(); v.metodo=mt; v.modF=q; v.ric=make_shared<const Val>(r);
+              Val v=vOpaco(); v.metodo=mt; v.suggMet=mt; v.modF=q; v.ric=make_shared<const Val>(r);
               push(v);
               return;
             }
@@ -5164,7 +5402,7 @@ struct Esec {
           if (!mt.empty()) {
             controllaMembro(cima(),x.op,false);
             Val r=pop();
-            Val v=vOpaco(); v.metodo=mt; v.ric=make_shared<const Val>(r);
+            Val v=vOpaco(); v.metodo=mt; v.suggMet=mt; v.ric=make_shared<const Val>(r);
             string o; int sk=0;
             if (metodoMembro(r.di,x.op,o,sk) && sk>0) { v.statoCls=o; v.statoK=sk; v.statoMet=x.op; }
             push(v);
@@ -5198,7 +5436,7 @@ struct Esec {
               riceventeOggetto(cima());
               controllaMembro(cima(),x.op,false);
               Val r=pop();
-              Val v=vOpaco(); v.ric=make_shared<const Val>(r);
+              Val v=vOpaco(); v.ric=make_shared<const Val>(r); v.suggMet=metodoDiClasse(r.di,x.op);
               if (sk>0) { v.statoCls=o; v.statoK=sk; v.statoMet=x.op; }
               push(v);
               return;
@@ -5213,6 +5451,7 @@ struct Esec {
           controllaMembro(cima(),x.op,false);
           Val r=pop();
           push(leggiAttributo(r,x.op,a));
+          if (raccogliTipi && a.d.s && eUnione(*a.d.s)) cima().sugg=a.d.s;
           return;
         }
         // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
@@ -5252,6 +5491,7 @@ struct Esec {
         // forInit: "i: for start, end and step must be int", "the for step with to must be
         // positive" (downto: negative): l'obbligo for <i>, poi assunto
         Val passo_=pop(), fine=pop(), inizio=pop();
+        if (raccogliTipi && testaTipo.count(nome)) registraTipo(testaTipo[nome],nome,"int");
         bool approx=inizio.approx || fine.approx || passo_.approx;
         string interi=eAnd(tagE(inizio,1),eAnd(tagE(fine,1),tagE(passo_,1)));
         string ok=eAnd(interi,eOp(x.code==P_FOR_TO?">":"<",passo_.i,"0"));
@@ -5322,13 +5562,27 @@ struct Esec {
         }
         // il cammino diventa approssimato al ciclo (FOREACH_NEXT, dopo la LABEL), non qui: l'obbligo
         // sulla chiave (FOREACH_KEY) viene prima e puo' essere confutato
+        // change deduzione-tipi: il contenitore di una comprensione non e' piu' il letterale vuoto: i suoi
+        // elementi non si conoscono (senza, var array[str] a := [1 for each ...] risultava dimostrato)
+        if (int j=comprensione(k); j>=0 && !st.pila.empty() && (cima().di=="#array" || cima().di=="#dict")) {
+          cima().elementi.reset(); cima().idxCompr=j;
+        }
+        if (raccogliTipi) {
+          string v,ch="int";
+          if (coll.size()==2) { string x2; tipoElementi(coll[0],v,x2); tipoElementi(coll[1],ch,x2); }
+          else tipoElementi(coll[0],v,ch);
+          foreachTipi[st.pila.size()+1]={v,ch};
+        }
         push(vOpaco());
         foreachNomi[st.pila.size()].clear();
         foreachGenere[st.pila.size()]=genere;
         return;
       }
-      case P_FOREACH_VAR: foreachNomi[st.pila.size()].push_back(nome); return;
+      case P_FOREACH_VAR:
+        if (raccogliTipi && testaTipo.count(nome)) registraTipo(testaTipo[nome],nome,foreachTipi[st.pila.size()].first);
+        foreachNomi[st.pila.size()].push_back(nome); return;
       case P_FOREACH_KEY: {
+        if (raccogliTipi && testaTipo.count(nome)) registraTipo(testaTipo[nome],nome,foreachTipi[st.pila.size()].second);
         foreachNomi[st.pila.size()].push_back(nome);
         // pcodeForeachKey: "k: tuples have no key" (enums have no key)
         char g=foreachGenere.count(st.pila.size())?foreachGenere[st.pila.size()]:'?';
@@ -5368,6 +5622,7 @@ struct Esec {
         break;
       case P_STORESLICE: if (indicizza(true)) return; break;
       case P_COMPR_APPEND: {
+        if (raccogliTipi && modo==M_UNITA && !modoLegge) comprTipi[k].insert(scriviVal(cima()));
         int po,pu; effetto(x,po,pu); for (int j=0;j<po;j++) pop();
         { Ctx::Versione ver; ver.tipo=2; ver.madre=st.stato; st.stato=nuovaVersione(ver); }     // la comprensione cresce: la sua lunghezza cambia (indici-chiavi-verify)
         return;
@@ -6087,8 +6342,8 @@ static string valoreSexp(const Sexp& e){
 }
 
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
-static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false,
-                     bool conContenitori=false){
+static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi,bool conAttributi,
+                     bool conContenitori){
   string f=dirTemp+"/q"+to_string(nQuery++)+".smt2";
   {
     ofstream q(f);
@@ -6146,6 +6401,7 @@ static const char* solverOpzione=nullptr;
 static const cliOpzione tabOpzioni[]={
   {"all",0,NULL,"also list the proved obligations",CLI_OPZIONE,&tuttiOpzione},
   {"no-overflow",0,NULL,"do not check integer overflow (assume it never happens)",CLI_OPZIONE,&noOverflowOpzione},
+  {"types",0,NULL,"only print the types deduced for the variables declared with ? or any",CLI_OPZIONE,&tipiOpzione},
   {"solver",0,NULL,"the SMT solver to run (default: z3 in the PATH)",CLI_VALORE,&solverOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
 };
@@ -6354,6 +6610,8 @@ static void leggiClassi(){
             vector<int> espr;                     // i pcode dell'espressione corrente (senza LINE)
             for (int e=j+1;e<fine;e++) {
               int d=prg[e].code;
+              // -? come corpo della classe (change domande-classi): TODO POP, senza STORE
+              if (d==P_POP && codice) { c.inizializzatoriCodice=true; c.inizialiCostanti=false; }
               if (d==P_ENDPARM || d==P_POP) { codice=false; espr.clear(); continue; }
               if (d==P_LINE) continue;
               if (d==P_STORE || d==P_STORE_INIT) {
@@ -6646,6 +6904,7 @@ static void preparaUnita(Esec& e,const Unita& u){
     x.v=x.modello?e.valoreDichiarato(x,false):nuovoDi(e.C(),p.variadico?nonNil(p.t):p.t,false);
     // T! con T parametro di tipo: il tipo e' sconosciuto, ma l'argomento non e' nil (-c)
     if (p.par>=0 && p.parNonNil && !x.modello) e.C().assioma(eNot(tagE(x.v,0)));
+    if (p.ts && !p.variadico) e.limitaUnione(x.v,*p.ts);
     e.segnaClasse(x);
     e.st.vars[p.nome]=x;
     e.ingressi.push_back({p.nome,x.v});
@@ -6797,6 +7056,20 @@ static bool costruzioneNota(const string& cls,vector<pair<string,int>>& ini,int 
   for (const string& b:c->second.conforme) if (!classeSemplice(b)) return false;
   for (const auto& x:c->second.iniziali) ini.push_back(x);
   return true;
+}
+static int anyDiAttributo(const string& cls,const string& n){
+  auto t=tabClassi.find(cls);
+  if (t==tabClassi.end()) return -1;
+  for (const MembroClasse& m:t->second.layout) if (m.nome==n && !m.metodo && m.origine==cls && m.tipoDa>=0) {
+    int idx=-1;
+    for (int j=m.tipoDa;j<m.tipoA;j++) {
+      if (prg[j].code==P_LINE) continue;
+      if (prg[j].code==P_ANY_TYPE && idx<0) idx=j;
+      else if (prg[j].code!=P_NOT_TYPE || idx<0) return -1;
+    }
+    return idx;
+  }
+  return -1;
 }
 static int statoGenitore(const string& cls,int k){
   const ClasseLetta::Stato* s=statoDi(cls,k);
@@ -7331,6 +7604,7 @@ int main(int argc,char** argv){
   }
 
   riassunti();
+  raccogliTipi=tipiOpzione;
 
   // il codice di modulo per primo: registra i tipi delle variabili del modulo
   {
@@ -7359,6 +7633,18 @@ int main(int argc,char** argv){
       e.obbligo("unsupported "+i.motivo,"false","false",false,true);
     }
     istanziaLeggi(e.ctx);
+  }
+
+  if (tipiOpzione) {
+    for (auto& [c,t]:tipiDedotti) {
+      int riga=0;
+      for (int k=c.first;k>=0 && riga==0;k--) if (prg[k].code==P_LINE) riga=(int)prg[k].n;
+      printf("%s:%d: type of %s: %s\n",nomeModulo.c_str(),riga,c.second.c_str(),t.size()==1 && !t.begin()->empty()?t.begin()->c_str():"unknown");
+    }
+    for (auto& [riga,n]:nonAdatti) printf("%s:%d: type of %s: mismatch\n",nomeModulo.c_str(),riga,n.c_str());
+    error_code e;
+    filesystem::remove_all(dirTemp,e);
+    return 0;
   }
 
   stable_sort(obblighi.begin(),obblighi.end(),[](const Obbligo& a,const Obbligo& b){

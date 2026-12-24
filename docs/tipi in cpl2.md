@@ -48,7 +48,7 @@ var int x := "a"
 | `date` | date da 0000 a 9999 | `#2026-12-09#` (anche `#20261209#`, `#2026/12/09#`, `#2026.12.09#`) |
 | `datetime` | data e ora al millisecondo | `#2026-12-09 10:30#`, `#2026-12-09T10:30:15.250#` |
 | `clocktime` | ora del giorno | `#10:30#`, `#10:30:15#`, `#103015.250#` |
-| `any` (o `?`) | qualunque valore, `nil` compreso | — |
+| `any` (o `?`) | qualunque valore, `nil` compreso; il `?` di una variabile lo sostituisce `elaborate` con il tipo del valore (`docs/elaborazione in cpl2.md` 3.2) | — |
 
 ```
 var int i := 9223372036854775807

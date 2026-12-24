@@ -1,0 +1,7 @@
+deduzione_tipi:6: type of c proved
+deduzione_tipi:7: type of d proved
+deduzione_tipi:12: type of a not proved
+deduzione_tipi:13: type of b not proved
+deduzione_tipi:19: type of b not proved
+  possible counterexample: d = <other value>
+verify: 2 proved, 0 refuted, 3 not proved

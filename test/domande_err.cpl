@@ -1,10 +1,10 @@
 -- errori di compilazione di =? (change elaborazione): da provare a mano, uno alla volta
 --
--- =? "x"                                 '=?' must be the first statement of a func, proc, method or begin block
+-- =? "x"                                 '=?' must be the first statement of a func, proc, method, class or begin block
 --
 -- func int f()
 --   result := 0
---   =? "x"                               '=?' must be the first statement of a func, proc, method or begin block
+--   =? "x"                               '=?' must be the first statement of a func, proc, method, class or begin block
 -- end
 --
 -- func int f()
@@ -20,4 +20,14 @@
 -- =? "x" forse #3f2a91c0                 after '=?' only 'ok', 'ko' or 'ask' is allowed, not 'forse'
 -- =? "x" ok #3f2a                        malformed fingerprint
 -- =? "x" ok                              syntax error: unexpected end of line, expected a fingerprint
+--
+-- class c
+--   var int x
+--   =? "x"                               '=?' must be the first statement of a func, proc, method, class or begin block
+-- end
+--
+-- class c
+--   var int x
+--   -? "x"                               '-?' must be the only statement of a class body
+-- end
 ? "ok"

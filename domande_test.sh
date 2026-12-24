@@ -72,14 +72,98 @@ esito   "uguale: corpo separato" "$V" "$(printf '%s\n' "$base" | sed '6s/$/ .../
 # la ricorsione, diretta e fra due funzioni
 esito "ricorsione" 1 "$(printf 'func int a(int n)\n  =? "a"\n  result := b(n)\nend\nfunc int b(int n)\n  result := a(n) + b(n)\nend\n' | imp 1 | grep -c .)"
 
+# --- la domanda di una classe (change domande-classi)
+base='const int K := 2
+func int aiuto(int n)
+  result := n + 1
+end
+class nonno
+  proc saluta()
+    ? "ciao"
+  end
+end
+class base(nonno)
+  var int b := 1
+  func int m(int n)
+    pre n > 0
+    result := n
+  end
+end
+class conto(base)
+  =? "un conto"
+  var int s := K
+  with s > 0 Attivo
+    proc preleva(int n)
+      s := s - n
+    end
+  end
+  invariant s >= 0
+  proc versa(int n)
+    =? "aggiunge n"
+    pre n > 0
+    s := s + aiuto(n)
+  end
+  func int doppio(int n)
+    result := n * 2
+  end
+  func int fuori(int n) ...
+end
+... func conto.fuori
+  result := n + 7
+end'
+F="$(n 1 '')"; V="$(n 2 '')"
+esito "classe: 8 cifre" 1 "$(printf %s "$F" | grep -cE '^[0-9a-f]{8}$')"
+uguale  "classe: commenti e righe prima" "$F" 1 '1i -- prima\n\n'
+uguale  "classe: righe vuote dentro"     "$F" 1 's/^  invariant /\n  -- nota\n  invariant /'
+uguale  "classe: leggi e test"           "$F" 1 '$a law conto.x(int n) n = n\ntest conto for each [1]'
+uguale  "classe: un nome del modulo in piu'" "$F" 1 '$a func int altra()\n  result := 1\nend'
+uguale  "classe: corpo di un metodo con domanda" "$F" 1 's/s + aiuto(n)/aiuto(n) + s/'
+uguale  "classe: corpo separato o no"    "$F" 1 's/fuori(int n) \.\.\./fuori(int n)\n    result := n + 7\n  end/;/^\.\.\. func/,$d'
+diverso "classe: la frase"               "$F" 1 's/un conto/il conto/'
+diverso "classe: un attributo"           "$F" 1 's/s := K/s := K + 1/'
+diverso "classe: un metodo"              "$F" 1 's/n \* 2/n * 3/'
+diverso "classe: un corpo separato"      "$F" 1 's/n + 7/n + 8/'
+diverso "classe: lo stato"               "$F" 1 's/with s > 0/with s > 1/'
+diverso "classe: l'invariante"           "$F" 1 's/s >= 0/s >= 1/'
+diverso "classe: contratto di un metodo con domanda" "$F" 1 '/aggiunge n/,/pre/s/pre n > 0/pre n > 1/'
+diverso "classe: frase di un metodo"     "$F" 1 's/aggiunge n/aggiunge/'
+diverso "classe: una costante"           "$F" 1 's/K := 2/K := 3/'
+diverso "classe: un metodo della base"   "$F" 1 's/^    result := n$/    result := n + 0/'
+diverso "classe: la base della base"     "$F" 1 's/"ciao"/"ehi"/'
+diverso "classe: le basi"                "$F" 1 's/conto(base)/conto(nonno)/'
+diverso "classe: il corpo del metodo, per lui" "$V" 2 's/s + aiuto(n)/aiuto(n) + s/'
+uguale  "classe: un altro metodo, per lui"     "$V" 2 's/n \* 2/n * 3/'
+# la base ha una sua domanda: contano firme e contratti dei suoi metodi, non i corpi
+base="$(printf '%s\n' "$base" | sed 's/^class base(nonno)/&\n  =? "la base"/')"; F="$(n 2 '')"
+uguale  "base con domanda: un corpo"      "$F" 2 's/^    result := n$/    result := n + 0/'
+diverso "base con domanda: un contratto"  "$F" 2 '/func int m/,/pre/s/pre n > 0/pre n > 1/'
+diverso "base con domanda: una firma"     "$F" 2 's/func int m(int n)/func int m(int! n)/'
+diverso "base con domanda: la frase"      "$F" 2 's/la base/base/'
+diverso "base con domanda: un attributo"  "$F" 2 's/b := 1/b := 2/'
+base='class [int dim] g
+  =? "generica"
+  var int s := dim
+end'
+F="$(n 1 '')"
+diverso "classe generica: il corpo"       "$F" 1 's/:= dim/:= dim + 1/'
+diverso "classe generica: i parametri"    "$F" 1 's/int dim/int! dim/'
+
 # --- errori
 primo(){ printf "$1" > e.cpl; "$RADICE/compiler" e.cpl 2>&1 | head -1; }
-dove="'=?' must be the first statement of a func, proc, method or begin block"
+dove="'=?' must be the first statement of a func, proc, method, class or begin block"
 esito "errore: modulo"        "e.cpl:1:1: $dove" "$(primo '=? "x"\n')"
 esito "errore: dopo un'istruzione" "e.cpl:3:3: $dove" "$(primo 'proc p()\n  ? 1\n  =? "x"\nend\n')"
 esito "errore: dopo un pre"   "e.cpl:3:3: $dove" "$(primo 'proc p()\n  pre 1 = 1\n  =? "x"\nend\n')"
 esito "errore: due"           "e.cpl:3:3: $dove" "$(primo 'proc p()\n  =? "x"\n  =? "y"\nend\n')"
 esito "errore: in un if"      "e.cpl:2:3: $dove" "$(primo 'if true\n  =? "x"\nend\n')"
+esito "errore: in una classe, dopo"  "e.cpl:3:3: $dove" "$(primo 'class c\n  var int x\n  =? "x"\nend\n')"
+esito "errore: in una classe, due"   "e.cpl:3:3: $dove" "$(primo 'class c\n  =? "x"\n  =? "y"\nend\n')"
+esito "errore: in un with di classe" "e.cpl:3:5: $dove" "$(primo 'class c\n  with 1 = 1\n    =? "x"\n  end\nend\n')"
+sola="'-?' must be the only statement of a class body"
+esito "errore: -? prima di un attributo" "e.cpl:2:3: $sola" "$(primo 'class c\n  -? "x"\n  var int x\nend\n')"
+esito "errore: -? dopo un attributo"     "e.cpl:3:3: $sola" "$(primo 'class c\n  var int x\n  -? "x"\nend\n')"
+esito "errore: -? dopo una domanda"      "e.cpl:3:3: $sola" "$(primo 'class c\n  =? "x"\n  -? "y"\nend\n')"
+esito "errore: -? in un with di classe"  "e.cpl:3:5: $sola" "$(primo 'class c\n  with 1 = 1\n    -? "x"\n  end\nend\n')"
 esito "errore: esito"         "e.cpl:2:10: after '=?' only 'ok', 'ko' or 'ask' is allowed, not 'forse'" "$(primo 'proc p()\n  =? "x" forse #3f2a91c0\nend\n')"
 esito "errore: impronta"      "e.cpl:2:13: malformed fingerprint" "$(primo 'proc p()\n  =? "x" ok #3f2a\nend\n')"
 esito "errore: senza impronta" "e.cpl:2:12: syntax error: unexpected end of line, expected a fingerprint" "$(primo 'proc p()\n  =? "x" ok\nend\n')"
@@ -88,6 +172,7 @@ esito "errore: senza impronta" "e.cpl:2:12: syntax error: unexpected end of line
 if command -v "${CXX:-c++}" > /dev/null; then
   nat(){ cat <<E2
 class nodo
+  $1
   var int v := 0
   proc somma(int n) native auto
     $1

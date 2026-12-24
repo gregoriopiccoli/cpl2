@@ -12,7 +12,7 @@ uscita reale.
 ## 1. Le regole da non sbagliare
 
 1. **Assegnare è `:=`**. `=` è il confronto. Non esistono `==`, `!=`, `+=`, `++`. Diverso è `<>`.
-2. **Ogni dichiarazione ha un tipo**: `var int x := 1`. Mai `var x := 1`. Se il tipo non importa: `var any x := 1`.
+2. **Ogni dichiarazione ha un tipo**: `var int x := 1`. Mai `var x := 1`. Se il tipo non importa: `var any x := 1`. (`var ? x := 1` vale lo stesso finché `elaborate --types` non mette il tipo del valore: tu scrivi il tipo.)
 3. **Non esistono `return`, `break`, `continue`** e non esisteranno. Il risultato si assegna a `result`, e la func
    prosegue fino al suo `end`. Un ciclo finisce quando la sua condizione è falsa.
 4. **I blocchi finiscono con `end`** (`repeat` con `until`). Niente graffe, niente `then`, niente `do`, niente `:` a fine
@@ -587,7 +587,7 @@ pre: 0 <= n <= 20
 ### Richieste e domande: `-?` e `=?`
 
 `-? "che cosa deve fare"` segna del codice da scrivere (eseguito, è un errore). `=? "che cosa dovrebbe fare"` è una
-domanda sul codice che segue: solo come prima istruzione di un corpo o di un `begin`, prima di `pre` e `post`; a runtime non
+domanda sul codice che segue: solo come prima istruzione di un corpo, di un `begin` o di una classe, prima di `pre` e `post`; a runtime non
 fa niente. L'esito e l'impronta che la seguono (`ok #3f2a91c0`) li scrive il comando `elaborate`: **non inventarli e non
 modificarli**. Come rispondere a `elaborate`: `docs/elaborazione in cpl2.md` 5.
 
@@ -601,6 +601,38 @@ end
 ```
 ```output
 8
+```
+
+In testa a una classe `=?` parla di tutta la classe; `-?` può esserne il corpo, da solo. Le prove di una classe sono leggi con il corpo, eseguite da
+`test` (con `--laws`); in un `post` si chiamano solo metodi `pure`, quindi il risultato degli altri va prima in una variabile. Se la classe è generica
+la legge scrive gli argomenti (`fvector[3]()`):
+
+```cpl2
+class pila
+  =? "una pila di interi"
+  var array[int]! v := []
+  proc Push(int! x)
+    v.Append(x)
+  end
+  func int! Pop()
+    result := v.Remove(v.Len - 1)
+  end
+end
+law pila.lifo(int! x, int! y)
+  var pila p := pila()
+  p.Push(x)
+  p.Push(y)
+  var int! cima := p.Pop()
+  post cima = y
+end
+test pila for each [1, 2]
+
+var pila p := pila()
+p.Push(4)
+? p.Pop()
+```
+```output
+4
 ```
 
 ## 12. Moduli, file, matematica, date

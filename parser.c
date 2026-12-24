@@ -611,6 +611,8 @@ typedef struct scope {
 	// chiamate marcate P); chiamatePure = la condizione di un with di classe (solo chiamate marcate)
 	int pura,chiamatePure;
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
+	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
+	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -719,6 +721,8 @@ typedef struct parserState {
 	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
 	int primaIstr;      // la prossima istruzione e' la prima di un corpo o di un begin (change elaborazione)
 	int domandaMale,domRiga,domColonna,domByte;   // l'ultimo =?
+	int domandaClasse;  // l'ultimo =? e' in testa al corpo di una classe (change domande-classi)
+	int menoRiga,menoColonna,menoByte;            // l'ultima istruzione che comincia con '-'
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int moduloAuto;     // module native auto (change oggetti-cpp)
@@ -887,7 +891,7 @@ void initParserState(parserState* s){
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;s->coda=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
-	s->primaIstr=0;s->domandaMale=0;
+	s->primaIstr=0;s->domandaMale=0;s->domandaClasse=0;s->menoRiga=s->menoColonna=s->menoByte=0;
 	s->cornici=NULL;s->nCornici=0;s->capCornici=0;s->inPost=0;s->inizioPost=0;
 	s->intervalli=NULL;s->nInt=0;s->capInt=0;
 	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
@@ -941,6 +945,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
 	sc->pura=0;sc->chiamatePure=0;sc->segnoAuto=0;
+	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -1633,7 +1638,35 @@ void controllaStoreX(parserState* s,const char* nome){
 
 // fine del corpo di una classe (lo scope della classe e' in cima): lo scope, con i nomi usati nei
 // metodi, va tra le classi in sospeso con la posizione del buffer dove andra' CLASSUSE; poi ENDCLASS
+// un'istruzione del corpo di una classe, e -? "frase" come corpo di una classe (change domande-classi):
+// TODO va fra gli inizializzatori, quindi si ferma chi costruisce un'istanza e non la dichiarazione
+void membroClasse(parserState* s){
+	if (s->nScopi>0) s->scopi[s->nScopi-1].nMembri++;
+}
+static void classeDaScrivereErrore(parserState* s,int riga,int colonna,int byte){
+	diagPos(riga,colonna,"'-?' must be the only statement of a class body\n");
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+static void intervalloIniziale(parserState* s,int a);
+void classeDaScrivere(parserState* s,const char* frase){
+	if (s->nScopi==0) return;
+	scope* c=&s->scopi[s->nScopi-1];
+	if (c->nMembri>0) {
+		if (c->daScrivere!=2) classeDaScrivereErrore(s,s->menoRiga,s->menoColonna,s->menoByte);
+		c->daScrivere=2;
+		return;
+	}
+	c->daScrivere=1;c->daScrivereRiga=s->menoRiga;c->daScrivereColonna=s->menoColonna;
+	int a=emit_pos();
+	emit_line(s->menoRiga,"");
+	emit_s(P_TODO,frase);
+	emit(P_POP);
+	intervalloIniziale(s,a);
+}
 void scopeChiudiClasse(parserState* s){
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].daScrivere==1 && s->scopi[s->nScopi-1].nMembri>1)
+		classeDaScrivereErrore(s,s->scopi[s->nScopi-1].daScrivereRiga,s->scopi[s->nScopi-1].daScrivereColonna,0);
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE){
 		if (s->nClassi==s->capClassi){
 			s->capClassi=s->capClassi?s->capClassi*2:8;
@@ -1707,6 +1740,7 @@ void withClasseTesta(parserState* s,const char* nome){
 	scopeChiudi(s);                            // lo scope di funzione della condizione
 	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) return;
 	scope* c=&s->scopi[s->nScopi-1];
+	membroClasse(s);
 	int k=++c->withConta;
 	int padre=c->nw>0?c->withPila[c->nw-1]:0;
 	emit(P_STORE_RESULT);
@@ -1925,6 +1959,16 @@ void varInitApri(parserState* s){
 	s->scopi[s->nScopi-1].inizializzatore=1;
 }
 
+// [a, posizione corrente) e' un intervallo del metodo nascosto campi.init
+static void intervalloIniziale(parserState* s,int a){
+	if (s->nInitInt+2>s->capInitInt){
+		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
+		s->initInt=realloc(s->initInt,s->capInitInt*sizeof(int));
+	}
+	s->initInt[s->nInitInt++]=a;
+	s->initInt[s->nInitInt++]=emit_pos();
+}
+
 // fine dell'inizializzatore di nome
 void varInitChiudi(parserState* s,const char* nome){
 	if (!s->initAttivo) {
@@ -1956,12 +2000,7 @@ void varInitChiudi(parserState* s,const char* nome){
 	emit_rotate(s->initInizio,fine);           // VAR x (e CONST x) davanti all'intervallo
 	int a=s->initInizio+(emit_pos()-fine);
 	int storeOra=store+(a-s->initInizio);      // la riga STORE x dopo la rotazione
-	if (s->nInitInt+2>s->capInitInt){
-		s->capInitInt=s->capInitInt?s->capInitInt*2:16;
-		s->initInt=realloc(s->initInt,s->capInitInt*sizeof(int));
-	}
-	s->initInt[s->nInitInt++]=a;
-	s->initInt[s->nInitInt++]=emit_pos();
+	intervalloIniziale(s,a);
 	scopeDichiara(s,nome);
 	if (s->inConst) nomeCostante(s,nome);     // nel cost della classe: x := ... in un metodo e' un errore
 	else declVarRegistraIn(s,nome,1,s->varRiga,s->varColonna,s->varByte,a,storeOra);
@@ -2677,9 +2716,11 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 			}
 		} else if (codice==TOK_DOMANDA) {               // change elaborazione: solo la prima istruzione, prima dei pre
 			s->domandaMale=!s->primaIstr;
+			s->domandaClasse=s->primaIstr==2;
 			s->domRiga=riga;s->domColonna=colonna;s->domByte=byte;
 		} else s->testa=0;
 		s->primaIstr=0;
+		if (codice==TOK_MINUS) {s->menoRiga=riga;s->menoColonna=colonna;s->menoByte=byte;}
 		if (codice==TOK_INVARIANT) {
 			s->invRiga=riga;s->invColonna=colonna;s->invByte=byte;s->invCiclo=s->testaCiclo;
 		} else s->testaCiclo=0;
@@ -2690,6 +2731,7 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 	if (codice==TOK_ID && s->prec1==TOK_NATIVE) s->abstractIstr=0;   // native auto: il corpo comincia qui
 	if (codice==TOK_EOL) {
 		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=s->primaIstr=1;
+		if (s->primoIstr==TOK_CLASS) s->primaIstr=2;     // change domande-classi
 		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
 		s->primoIstr=0;
 		s->abstractIstr=0;
@@ -2708,6 +2750,23 @@ static void intervallo(parserState* s,int tipo,int a,int b){
 	s->intervalli[s->nInt++]=b;
 }
 
+// di ogni domanda del sorgente, il p-code dei contratti del suo corpo (pre, post) nel formato del .pcd:
+// l'impronta di chi chiama la funzione usa questi al posto del corpo. theDomandeMet: "Classe.metodo" per i
+// metodi di una classe con una domanda, anche se loro non ne hanno (change domande-classi)
+static char** theDomande=NULL;
+static char** theDomandeMet=NULL;
+static int nDomande=0;
+static int domandaNuova(const char* classe,const char* metodo){
+	theDomande=realloc(theDomande,(nDomande+1)*sizeof(char*));
+	theDomandeMet=realloc(theDomandeMet,(nDomande+1)*sizeof(char*));
+	theDomande[nDomande]=theDomandeMet[nDomande]=NULL;
+	if (classe) {
+		theDomandeMet[nDomande]=malloc(strlen(classe)+strlen(metodo)+2);
+		sprintf(theDomandeMet[nDomande],"%s.%s",classe,metodo);
+	}
+	return ++nDomande;
+}
+
 // apre una cornice dei contratti: da qui si contano post e old
 static void corniceApri(parserState* s,int blocco){
 	if (s->nCornici==s->capCornici){
@@ -2721,19 +2780,20 @@ static void corniceApri(parserState* s,int blocco){
 	c->blocco=blocco;
 	c->id=blocco?++s->nNascosti:0;
 	c->domanda=0;
+	// change domande-classi: di una classe con una domanda servono i contratti di ogni metodo
+	if (!blocco && s->nScopi>1) {
+		scope *f=&s->scopi[s->nScopi-1],*cl=f-1;
+		if (cl->funzione==SCOPE_CLASSE && cl->domanda && cl->nome && f->nome) c->domanda=domandaNuova(cl->nome,f->nome);
+	}
 }
 
 // --- le domande =? (change elaborazione; le impronte in domande.c) ---
 
-// di ogni domanda del sorgente, il p-code dei contratti del suo corpo (pre, post) nel formato del .pcd:
-// l'impronta di chi chiama la funzione usa questi al posto del corpo
-static char** theDomande=NULL;
-static int nDomande=0;
 static void errorePuro(parserState* s,int riga,int colonna,int byte,const char* msg,const char* nome);
 void preFinito(parserState* s);
 
 static void domandeSvuota(void){
-	for(int i=0;i<nDomande;i++) free(theDomande[i]);
+	for(int i=0;i<nDomande;i++) {free(theDomande[i]);free(theDomandeMet[i]);}
 	nDomande=0;
 }
 static void domandaContratti(int n,int a,int b){
@@ -2745,22 +2805,28 @@ static void domandaContratti(int n,int a,int b){
 	(*t)[l+b-a]='\0';
 }
 void domanda(parserState* s,const char* frase,const char* esito,const char* impronta){
-	if (s->domandaMale || s->nCornici==0) {
-		errorePuro(s,s->domRiga,s->domColonna,s->domByte,"%s must be the first statement of a func, proc, method or begin block\n","'=?'");
+	if (s->domandaMale || (s->nCornici==0 && !s->domandaClasse)) {
+		errorePuro(s,s->domRiga,s->domColonna,s->domByte,"%s must be the first statement of a func, proc, method, class or begin block\n","'=?'");
 		return;
 	}
 	if (esito && strcmp(esito,"ok")!=0 && strcmp(esito,"ko")!=0 && strcmp(esito,"ask")!=0) {
 		errorePuro(s,s->idRiga,s->idColonna,s->idByte,"after '=?' only 'ok', 'ko' or 'ask' is allowed, not '%s'\n",esito);
 		return;
 	}
-	theDomande=realloc(theDomande,(nDomande+1)*sizeof(char*));
-	theDomande[nDomande++]=NULL;
-	s->cornici[s->nCornici-1].domanda=nDomande;
+	int n;
+	if (s->domandaClasse) {
+		n=domandaNuova(NULL,NULL);
+		if (s->nScopi>0) s->scopi[s->nScopi-1].domanda=1;
+	} else {
+		struct cornice* c=&s->cornici[s->nCornici-1];
+		if (!c->domanda) c->domanda=domandaNuova(NULL,NULL);
+		n=c->domanda;
+	}
 	char* op=malloc(strlen(frase)+40);
-	sprintf(op,"%s %s %08d %s",esito?esito:"open",esito?impronta:"-",nDomande,frase);
+	sprintf(op,"%s %s %08d %s",esito?esito:"open",esito?impronta:"-",n,frase);
 	emit_s(P_QUESTION,op);
 	free(op);
-	preFinito(s);                               // resta nella testata: NATIVE va dopo (il corpo tradotto non la vede)
+	if (!s->domandaClasse) preFinito(s);        // resta nella testata: NATIVE va dopo (il corpo tradotto non la vede)
 }
 
 // un pre appena emesso: NATIVE va dopo l'ultimo della testata (change librerie-native)

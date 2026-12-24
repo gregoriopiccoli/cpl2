@@ -311,6 +311,213 @@ caso_formato(){  # CRLF e ultima riga senza fine riga restano; il collegamento r
   uguale "fine riga" 5 "$(grep -c $'\r$' vero/m.cpl)"; uguale "ultima riga" "? 1" "$(tail -c 3 vero/m.cpl)"
 }
 
+# --- classi (change domande-classi)
+vettore='class [int dim] fvector
+  -? "vettore di float a zero"
+end
+var any v := fvector[3]()
+v[1] := 2.5
+? v[0], " ", v[1]'
+membri='code
+    var array[float]! v := []
+    proc Init()
+      for int i := 1 to dim
+        v.Append(0.0)
+      end
+    end
+    func float! Slice(int! i)
+      result := v[i]
+    end
+    proc Storeslice(int! i, float! x)
+      v[i] := x
+    end
+end code'
+legge='after law fvector.scrive(int! i, float! x)
+var fvector[3] a := fvector[3]()
+a[i] := x
+post a[i] = x
+end law'
+caso_classe_svolta(){
+  printf '%s\n' "$vettore" > m.cpl; printf '%s\n%s\nafter test fvector for each [0, 2, 1.5]\n' "$membri" "$legge" > r1
+  el m.cpl; uguale rc 0 $rc
+  uguale sorgente 'class [int dim] fvector
+  =? "vettore di float a zero"
+  var array[float]! v := []
+  proc Init()
+    for int i := 1 to dim
+      v.Append(0.0)
+    end
+  end
+  func float! Slice(int! i)
+    result := v[i]
+  end
+  proc Storeslice(int! i, float! x)
+    v[i] := x
+  end
+end
+law fvector.scrive(int! i, float! x)
+  var fvector[3] a := fvector[3]()
+  a[i] := x
+  post a[i] = x
+end
+test fvector for each [0, 2, 1.5]
+var any v := fvector[3]()
+v[1] := 2.5
+? v[0], " ", v[1]' "$(cat m.cpl)"
+  contiene "la richiesta parla di una classe" "You write the body of a class" "$(cat q1)"
+  # l'esame: la legge che c'e' gia' basta; quella nuova va dopo le altre
+  rm q1; printf 'verdict ok\nhead invariant v.Len = dim\nat 9 post result = v[i]\nafter law fvector.zero(int! i)\n  post fvector[4]()[i] = 0.0\nend law\n' > r1
+  el m.cpl; uguale "esame rc" 0 $rc; contiene esame '=? "vettore di float a zero" ok #' "$(cat m.cpl)"
+  contiene invariante '" ok #H
+  invariant v.Len = dim
+  var array' "$(senza_impronte m.cpl)"
+  contiene "post nel metodo" 'Slice(int! i)
+    post result = v[i]
+    result := v[i]' "$(cat m.cpl)"
+  contiene "legge dopo il test" 'test fvector for each [0, 2, 1.5]
+law fvector.zero(int! i)
+  post fvector[4]()[i] = 0.0
+end
+var any v' "$(cat m.cpl)"
+  contiene conti "checks: 1 post (0 proved), 1 invariant, 1 test (run)" "$out"
+  manca "la descrizione non vede la frase" "vettore di float" "$(cat d1)"; contiene "la descrizione vede i metodi" "Storeslice" "$(cat d1)"
+  out="$("$E" --list m.cpl)"; contiene valido '" ok' "$out"
+}
+no_classe(){  # nome, risposta, motivo (il sorgente e' in prima)
+  cp prima m.cpl; printf '%b\n' "$2" > r; out="$("$E" --line 2 --answer r m.cpl 2>&1)"
+  uguale "$1 rc" 1 $?; uguale "$1 file" "$(cat prima)" "$(cat m.cpl)"; contiene "$1 motivo" "$3" "$out"
+}
+caso_classe_rifiuti1(){
+  printf '%s\n' "$vettore" > prima
+  no_classe classe 'code\nvar int x\nend\nclass altra\nend code' "an 'end' without its block"
+  no_classe import 'code\nimport math\nend code' "can only contain its members, not: import"
+  no_classe legge 'code\nvar int x\nlaw fvector.a() true\nend code' "can only contain its members, not: law"
+  no_classe assume 'code\nproc p()\nassume false\nend\nend code' "'assume' is not allowed"
+  no_classe native 'code\nproc p() native\nend code' "'native' is not allowed"
+  no_classe domanda 'code\nproc p()\n=? "p"\nend\nend code' "cannot contain =?"
+  no_classe vuota 'code\n-- niente\nend code' "the code is empty"
+  no_classe pre 'code\nvar int x\nend code\nhead pre true' "needs one invariant statement"
+}
+caso_classe_rifiuti2(){
+  printf 'class conto\n  =? "un conto"\n  var int! s := 0\n  proc versa(int! n)\n    s := s + n\n  end\nend\n' > prima
+  no_classe "senza test" 'verdict ok\nhead invariant s >= s\nat 4 post s = old.s + n' "needs laws run by a 'test ... for each"
+  no_classe "test senza leggi" 'verdict ok\nafter test conto for each [1]' "test conto: no laws"
+  no_classe "test di costruzione" 'verdict ok\nafter test conto()' "needs laws run by a 'test ... for each"
+  no_classe "legge saltata" 'verdict ok\nafter law conto.a(str! t)\npost t = t\nend law\nafter test conto for each [1]' "some laws never run"
+  no_classe "legge falsa" 'verdict ok\nafter law conto.a(int! n)\nvar conto c := conto()\nc.versa(n)\npost c.s = 0\nend law\nafter test conto for each [1]' "laws or tests fail"
+  no_classe "assume nella legge" 'verdict ok\nafter law conto.a(int! n)\nassume false\npost true\nend law' "'assume' is not allowed"
+  no_classe "legge aperta" 'verdict ok\nafter law conto.a(int! n)\npost true' "needs its body and 'end law'"
+  no_classe "altro soggetto" 'verdict ok\nafter law altro.a(int! n)\npost true\nend law' "must be about conto"
+  no_classe "post fuori da un metodo" 'verdict ok\nat 3 post true' "not the first line of a method of conto"
+  no_classe codice 'verdict ok\ncode\nvar int x\nend code' "'code' is not allowed for =?"
+  sed -i 's/s := s + n/s := n/' prima       # senza overflow: un refuted qualunque basta per ko
+  no_classe "ko che non fallisce" 'verdict ko\nafter law conto.a(int! n)\npost true\nend law\nafter test conto for each [1]' "nothing fails"
+}
+caso_classe_ko(){  # un metodo sbagliato, con la sua domanda e un corpo separato
+  printf 'class conto\n  =? "un conto"\n  var int! s := 0\n  proc versa(int! n)\n    =? "aggiunge n"\n    s := s - n\n  end\n  func int! saldo() ...\nend\n... func conto.saldo\n  result := s\nend\n' > m.cpl; cp m.cpl prima
+  printf 'verdict ko\nafter law conto.somma(int! n)\n  var conto c := conto()\n  c.versa(n)\n  post c.saldo() = n\nend law\nafter test conto for each [1, 2]\n' > r
+  out="$("$E" --line 2 --answer r m.cpl 2>&1)"; uguale rc 0 $?; contiene esito '=? "un conto" ko #' "$(cat m.cpl)"; contiene fallito 'law conto.somma failed for conto: n = 1' "$out"
+  contiene "la domanda del metodo resta" '=? "aggiunge n"
+' "$(cat m.cpl)"
+  out="$("$E" --line 2 --code m.cpl)"; manca "code senza domande" "=?" "$out"; contiene "code con il corpo separato" "... func conto.saldo" "$out"
+  cp prima m.cpl; printf 'verdict ko\nat 4 post s = old.s + n\n' > r
+  out="$("$E" --line 2 --answer r m.cpl 2>&1)"; uguale "post rc" 0 $?; contiene "post dopo la domanda" '=? "aggiunge n"
+    post s = old.s + n' "$(cat m.cpl)"; contiene confutato "post refuted" "$out"
+}
+caso_legge_con_corpo(){  # vale anche per una func, e la seconda non entra nella prima
+  printf 'func int! f(int! n) pure\n  =? "n piu uno"\n  result := n + 1\nend\nlaw f.a(int! n)\n  post f(n) > n\nend\n? 1\n' > m.cpl
+  printf 'verdict ok\nafter law f.b(int! n)\npost f(n) = n + 1\nend law\nafter test f for each [1]\n' > r
+  out="$("$E" --line 2 --answer r m.cpl 2>&1)"; uguale rc 0 $?
+  contiene sorgente 'law f.a(int! n)
+  post f(n) > n
+end
+law f.b(int! n)
+  post f(n) = n + 1
+end
+test f for each [1]
+? 1' "$(cat m.cpl)"
+  printf 'func int! f(int! n)\n  =? "n"\n  result := n\nend\n' > m.cpl; printf 'verdict ok\nafter test f for each [1]\n' > r
+  out="$("$E" --line 2 --answer r m.cpl 2>&1)"; uguale "senza leggi rc" 1 $?; contiene "senza leggi" "test f: no laws" "$out"
+}
+
+caso_tipi(){       # change deduzione-tipi: var ? x := e prende il tipo di e, senza assistente
+  printf 'class punto\n  var ? x := 1\n  const ? K := "k"\n  func int! area()\n    var ? a := x\n    result := iif(a = nil, 0, a)\n  end\nend\nproc p(punto v, int|str u, any boh)\n  var ? a := v.area()\n  var ? b := u\n  var ? c := boh\nend\nvar ? i := 1, j := 2  -- ? resta nel commento\nvar ?! f := 2.5\nvar any q := 3\nvar ? l := [1, 2]; var ? m := {"a": [punto()]}\nvar ? n\nvar ? r := 1, s := "a"\nvar ? d := [k * 2 for each ? k in l]\nfor ? z := 1 to 2\n  ? z\nend\nfor each int e, ? k in l\n  ? e, k\nend\nfor each ? e, ? k in m\n  ? k\nend\nvar ? t := [\n  1.5\n]\n' > m.cpl; cp m.cpl prima
+  out="$("$E" --list m.cpl)"; uguale "list non scrive" "$(cat prima)" "$(cat m.cpl)"; contiene list 'm.cpl:2: ? x: int' "$out"
+  out="$("$E" --types m.cpl 2>&1)"; uguale rc 1 $?
+  uguale sorgente 'class punto
+  var int x := 1
+  const str K := "k"
+  func int! area()
+    var int a := x
+    result := iif(a = nil, 0, a)
+  end
+end
+proc p(punto v, int|str u, any boh)
+  var int a := v.area()
+  var int|str b := u
+  var ? c := boh
+end
+var int i := 1, j := 2  -- ? resta nel commento
+var float! f := 2.5
+var any q := 3
+var array[int] l := [1, 2]; var dict[array[punto]] m := {"a": [punto()]}
+var ? n
+var ? r := 1, s := "a"
+var array[int] d := [k * 2 for each int k in l]
+for int z := 1 to 2
+  ? z
+end
+for each int e, int k in l
+  ? e, k
+end
+for each array[punto] e, str k in m
+  ? k
+end
+var array[float] t := [
+  1.5
+]' "$(cat m.cpl)"
+  contiene "senza valore" 'm.cpl:18: ? n left: no initial value' "$out"
+  contiene "tipi diversi" 'm.cpl:19: ? r, s left: the values have different types' "$out"
+  contiene ignoto 'm.cpl:12: ? c left: the type of the value is not known' "$out"
+  contiene "non dimostrato" 'm:10: type of a not proved' "$out"
+  "$RADICE/compiler" m.cpl; "$RADICE/interpreter" -c m > esce 2>&1; uguale "gira con -c" 0 $?
+}
+caso_tipi_rifiutati(){   # una scrittura successiva non va d'accordo: resta ?, gli altri cambiano
+  printf 'var ? a := 1\na := "x"\nvar ? b := 2.5\nvar ? c := []\nvar ? n := nil\n? a, b, c, n\n' > m.cpl
+  out="$("$E" m.cpl 2>&1)"; uguale rc 1 $?
+  uguale sorgente 'var ? a := 1
+a := "x"
+var float b := 2.5
+var ? c := []
+var ? n := nil
+? a, b, c, n' "$(cat m.cpl)"
+  contiene perche '? a left: with int: m:2: type of a refuted' "$out"
+  # dopo un ciclo verify non confuta (il cammino e' approssimato), ma il valore non puo' mai andare bene
+  printf 'var ? k := 0\nfor each ? s in ["a"]\n  ? s\nend\nk := "uno"\nvar ? z := 1\nz := 2.5\nvar ? w := 2.5\nw := 1\n' > m.cpl
+  out="$("$E" m.cpl 2>&1)"; uguale "dopo un ciclo rc" 1 $?
+  contiene "dopo un ciclo" '? k left: with int: m:5: type of k: mismatch' "$out"; contiene "float in int" 'var ? z := 1' "$(cat m.cpl)"
+  contiene "int in float va bene" 'var float w := 2.5' "$(cat m.cpl)"
+}
+caso_tipi_opzioni(){
+  printf 'var ? a := 1\r\nvar ? b := "b"\r\n? a, b' > m.cpl; cp m.cpl prima
+  out="$("$E" --dry-run m.cpl 2>/dev/null)"; uguale "dry-run rc" 0 $?; contiene "dry-run" 'var str b' "$out"; cmp -s prima m.cpl; uguale "dry-run non scrive" 0 $?
+  out="$("$E" --line 2 m.cpl 2>&1)"; uguale "line rc" 0 $?; printf 'var ? a := 1\r\nvar str b := "b"\r\n? a, b' > atteso; cmp -s atteso m.cpl; uguale "una riga sola, CRLF e fine senza a capo" 0 $?
+  out="$("$E" --types --code m.cpl 2>&1)"; uguale "types e code" 2 $?
+  printf 'var any a := 1\n? a\n' > m.cpl; out="$("$E" m.cpl 2>&1)"; uguale "any resta" "elaborate: nothing to do" "$out"
+}
+caso_tipi_e_segni(){     # i tipi prima dei segni; un esito gia' scritto scade
+  printf 'func int! f(int! n) pure\n  =? "n piu uno"\n  var ? x := n + 1\n  result := x\nend\n? f(1)\n' > m.cpl
+  printf 'verdict ok\nafter law f.a(int! n) f(n) = n + 1\nafter test f for each [1, 2]\n' > r1
+  out="$("$E" m.cpl 2>&1)"; uguale "senza assistente" 2 $?; contiene suggerimento "--types only deduces the types" "$out"; contiene "non scritto" 'var ? x' "$(cat m.cpl)"
+  sed 's/var ? x/var any x/' m.cpl > n.cpl; el n.cpl; uguale "ok con any" 0 $rc
+  sed 's/var any x/var ? x/' n.cpl > m.cpl
+  out="$("$E" --types m.cpl)"; uguale "types rc" 0 $?; contiene scaduto '=? "n piu uno" is now outdated' "$out"
+  rm -f q[0-9]* d[0-9]*; printf 'func int! f(int! n) pure\n  =? "n piu uno"\n  var ? x := n + 1\n  result := x\nend\n? f(1)\n' > m.cpl
+  el m.cpl; uguale "insieme rc" 0 $rc; contiene "insieme tipo" 'var int x := n + 1' "$(cat m.cpl)"; contiene "insieme esito" '=? "n piu uno" ok #' "$(cat m.cpl)"
+  contiene "la richiesta ha gia' il tipo" 'var int x' "$(cat q1)"
+  el m.cpl; uguale "poi niente" "elaborate: nothing to do" "$out"
+}
+
 casi="$(declare -F | sed -n 's/^declare -f caso_//p')"
 for c in $casi; do mkdir "$T/$c"; (cd "$T/$c" && CASO=$c && caso_$c > "$T/$c.esito" 2>&1) & done
 wait

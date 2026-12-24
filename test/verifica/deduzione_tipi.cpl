@@ -1,0 +1,20 @@
+-- change deduzione-tipi: i tre difetti di verify trovati lavorando ai tipi dedotti (vedi anche
+-- elaborate_test.sh, che prova verify --types).
+
+-- un'unione passata per parametro ha una delle sue alternative: non puo' essere un bool
+proc unione(int|str u, int|array[int] v)
+  var int|str c := u
+  var int|array[int] d := v
+end
+
+-- gli elementi di una comprensione non si conoscono: l'interprete rifiuta queste due con -c
+proc comprensioni()
+  var array[str] a := [x for each int x in [1, 2]]
+  var dict[str] b := {k: x for each int x, int k in [1, 2]}
+end
+
+-- Keys() e' marcato array[str], non array[str!]
+proc chiavi(dict[int]! d)
+  var array[str] a := d.Keys()
+  var array[str!] b := d.Keys()
+end

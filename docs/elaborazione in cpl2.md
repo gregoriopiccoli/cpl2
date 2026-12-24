@@ -11,6 +11,9 @@ l'assistente: il risultato sta tutto nel sorgente, e chi lo riceve lo compila e 
 La risposta a un `=?` non è un parere: sono contratti, leggi e `test`, che gli strumenti di cpl2 rieseguono. Un `test` che smentisce la
 frase **resta nel sorgente e fallisce** finché non si corregge il codice o la frase.
 
+`elaborate` fa anche un terzo lavoro, senza assistente: sostituisce il **`?` che è il tipo di una variabile** con il tipo del suo valore
+(sezione 3.2).
+
 Gli esempi sono stati eseguiti con un assistente finto (uno script con le risposte già scritte); output e messaggi sono quelli reali.
 
 ---
@@ -87,8 +90,8 @@ restituisce 0» ora è falso e va tolto a mano.
 
 ## 2. `=?`: la domanda
 
-`=? "frase"` è la **prima istruzione** di un corpo (func, proc, metodo, corpo separato `... func f`) o di un blocco `begin`, prima di `pre` e
-`post`. Ce n'è una sola per corpo. Altrove è l'errore `'=?' must be the first statement of a func, proc, method or begin block`.
+`=? "frase"` è la **prima istruzione** di un corpo (func, proc, metodo, corpo separato `... func f`), di un blocco `begin` o di una classe (sezione 3.1), prima di `pre` e
+`post`. Ce n'è una sola per corpo. Altrove è l'errore `'=?' must be the first statement of a func, proc, method, class or begin block`.
 Eseguendo il programma non fa niente.
 
 Dopo la frase, `elaborate` scrive l'**esito** e un'**impronta**:
@@ -96,7 +99,7 @@ Dopo la frase, `elaborate` scrive l'**esito** e un'**impronta**:
 | esito | significa | che cosa serve per scriverlo |
 |---|---|---|
 | nessuno | aperta | |
-| `ok` | nessun errore trovato | almeno un `post`, o un `test` eseguito, e niente che fallisce |
+| `ok` | nessun errore trovato | almeno un `post`, o un `test` eseguito, e niente che fallisce (per una classe: sezione 3.1) |
 | `ko` | smentita | un `test` o una legge che fallisce, o un obbligo `refuted` di `verify` in quel codice |
 | `ask` | la frase non basta per decidere | un commento con la domanda da chiarire |
 
@@ -143,14 +146,140 @@ altro assistente.
 
 Un `-?` usato come valore (`x := -? "la media"`) è segnalato e lasciato com'è.
 
+### 3.1 Le classi
+
+`-?` può essere anche il corpo di una classe, da solo: accanto ad altri membri è l'errore `'-?' must be the only statement of a class body`.
+La classe si dichiara normalmente; il programma si ferma quando ne costruisce un'istanza.
+
+```cpl2
+class [int dim] fvector
+  -? "vettore di float di dimensioni fisse, a zero, con lettura e scrittura per indice"
+end
+var any v := fvector[3]()
+v[1] := 2.5
+? v[0], " ", v[1]
+```
+
+Il codice prende il suo posto, e la frase va in testa come domanda su **tutta la classe**. Esaminata nel lancio successivo:
+
+```cpl2
+class [int dim] fvector
+  =? "vettore di float di dimensioni fisse, a zero, con lettura e scrittura per indice" ok #8568e764
+  -- provato con dimensione 3
+  invariant v.Len <= dim
+  var array[float]! v := []
+  proc Init()
+    for int i := 1 to dim
+      v.Append(0.0)
+    end
+  end
+  func float! Slice(int! i)
+    post result = v[i]
+    result := v[i]
+  end
+  proc Storeslice(int! i, float! x)
+    v[i] := x
+  end
+end
+law fvector.scrive(int! i, float! x)
+  var fvector[3] a := fvector[3]()
+  a[i] := x
+  post a[i] = x
+end
+test fvector for each [0, 2, 1.5]
+```
+
+La frase deve dire **quali operazioni servono**: «vettore di float» non dice se servono la somma o il confronto, e l'assistente scrive solo quello
+che la frase e il resto del sorgente chiedono.
+
+Per una classe `ok` è più severo che per una func: serve un **`test C for each [...]` che esegue delle leggi**, tutte con campioni adatti. Un `post`
+o un invariante da soli non bastano, perché lasciano fuori gli altri metodi. Di una classe generica le leggi provano solo le istanziazioni che
+scrivono: qui `fvector[3]`, non ogni `dim`.
+
+I metodi possono avere le loro domande. L'impronta della classe comprende la testata, gli attributi, gli stati, gli invarianti, i metodi e le classi
+basi (e quelle in `<I>`) dello stesso modulo; un metodo o una base che ha una sua `=?` conta senza i corpi. Cambiare un metodo senza domanda fa
+quindi scadere anche quella della classe.
+
+### 3.2 `?` come tipo: dedurlo dal valore
+
+`var ? x := 1` dichiara una variabile senza dirne il tipo. Se non si fa niente `?` vale `any`; **`elaborate` lo sostituisce con il tipo del valore**,
+come `auto` in C++. Non serve un assistente: il tipo lo dice `verify`.
+
+```cpl2
+class punto
+  var ? x := 0
+end
+var ? n := 1
+var ? nomi := ["ada", "bruno"]
+var ? p := punto()
+var ? doppi := [i * 2 for each ? i in [1, 2, 3]]
+for each ? s, ? k in nomi
+  ? k, " ", s
+end
+var ? misto := 1
+misto := "uno"
+var ? vuoto := []
+```
+
+```
+$ ./elaborate m.cpl
+m.cpl:2: ? x: int
+m.cpl:4: ? n: int
+m.cpl:5: ? nomi: array[str]
+m.cpl:6: ? p: punto
+m.cpl:7: ? doppi: array[int]
+m.cpl:7: ? i: int
+  m:7: type of doppi not proved
+m.cpl:8: ? s: str
+m.cpl:8: ? k: int
+m.cpl:11: ? misto left: with int: m:12: type of misto: mismatch
+m.cpl:13: ? vuoto left: the type of the value is not known
+```
+
+Il sorgente è diventato:
+
+```cpl2
+class punto
+  var int x := 0
+end
+var int n := 1
+var array[str] nomi := ["ada", "bruno"]
+var punto p := punto()
+var array[int] doppi := [i * 2 for each int i in [1, 2, 3]]
+for each str s, int k in nomi
+  ? k, " ", s
+end
+var ? misto := 1
+misto := "uno"
+var ? vuoto := []
+```
+
+- **`any` scritto per esteso non si tocca**: `any` è una scelta, `?` una domanda.
+- Vale per `var`, `const`, gli attributi con un valore iniziale e le variabili di `for`, `for each`, comprensioni, `all` ed `exists`. Non per i
+  parametri, i risultati, `catch (? e)` e i tipi composti (`array[?]`).
+- Il tipo è **senza `!`**: `var int x`, anche se il valore non è mai `nil`. Per escluderlo si scrive `var ?! x := 1`, che diventa `int!`.
+- `[1, 2]` è `array[int]`; con elementi di tipi diversi `array[any]`. `[]` e `nil` non dicono il tipo, e il `?` resta.
+- In `var ? a := 1, b := 2` il tipo è uno solo: se i valori sono di tipi diversi il `?` resta.
+- **Un tipo che non va bene non si scrive.** Il risultato deve compilarsi e `verify` non deve confutare niente di nuovo: qui sopra `misto` riceve
+  poi una stringa. Il controllo vede le scritture nel codice che `verify` sa seguire.
+- Sotto una riga compaiono le assegnazioni che ora hanno un tipo da rispettare e che `verify` non sa dimostrare (`type of doppi not proved`): con
+  `-c` le controlla l'interprete. Capita con le comprensioni e con i metodi chiamati su un parametro, che una classe derivata può ridefinire.
+- Un tipo cambia il comportamento, come se lo si fosse scritto: con `float` un `int` assegnato dopo diventa `float`, e un array `array[int]` rifiuta con
+  `-c` una stringa.
+
+I `?` si sostituiscono **prima** di lavorare sui segni, perché cambiano il codice e quindi l'impronta: un `=?` già `ok` su quel codice diventa scaduto.
+`--types` fa solo questo lavoro; `--list` e `--dry-run` lo mostrano senza scrivere, `--line` lo limita a una riga. Finché resta un `?` l'uscita è 1: se è
+voluto, si scrive `any`.
+
 ## 4. Il comando
 
 ```
 $ ./elaborate -h
 usage: elaborate [options] <source>
-writes the code asked by -? "..." and answers the questions =? "..." of a cpl2 source
+writes the code asked by -? "...", answers the questions =? "..." and deduces the types ? of a cpl2 source
   --list         list the marks and write nothing
   --line         <n>: only the mark on line n, whatever its verdict
+  --types        only replace the type ? of the variables with the type of their value (no assistant)
   --dry-run      print the resulting source, do not write it
   --assistant    <command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)
   --answer       <file>: with --line, use the answer in this file (-: stdin) instead of an assistant
@@ -159,7 +288,7 @@ writes the code asked by -? "..." and answers the questions =? "..." of a cpl2 s
   --help, -h     print this help
 ```
 
-Senza `--line` lavora sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
+Senza `--line` lavora sui tipi `?`, sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
 rimasto com'era, `2` errore nella riga di comando o sorgente che non si compila. `compiler`, `verify` e `interpreter` devono stare
 accanto a `elaborate`; `verify` ha bisogno di `z3`.
 
@@ -242,10 +371,13 @@ La risposta è testo, una voce per riga. Una riga che non comincia con una voce 
 |---|---|---|
 | `verdict ok`, `verdict ko`, `verdict ask` | sulla riga di `=?` | `=?`, obbligatoria |
 | `comment <testo>` | sotto `=?`, come commento | tutti |
-| `head <pre o post>` | sotto `=?`, dopo i commenti | tutti |
+| `head <pre o post>` | sotto `=?`, dopo i commenti | tutti, non le classi |
+| `head <invariant>` | sotto `=?`, dopo i commenti | classi |
 | `at <riga> <assert>` | prima di quella riga | `=?` |
 | `at <riga> <invariant>` | in testa al ciclo che comincia a quella riga | `=?` |
-| `after <law o test>` | dopo l'`end` | func e proc del modulo |
+| `at <riga> <pre o post>` | in testa al metodo che comincia a quella riga, dopo la sua `=?` | `=?` di una classe |
+| `after <law o test>` | dopo l'`end` | func, proc e classi del modulo |
+| `after law s.n(<parametri>)`, le istruzioni, `end law` | lo stesso: una legge con il corpo | func, proc e classi del modulo |
 | `code`, le istruzioni, `end code` | al posto di `-?` | `-?`, obbligatoria |
 
 La risposta che ha dato l'esito della sezione 1:
@@ -267,6 +399,9 @@ Quale prova scegliere:
   ripetere quelle che ci sono già, che si rieseguono comunque;
 - nei commenti non citare numeri di riga: cambiano;
 - metodi e blocchi `begin` non hanno leggi né test: si usano `head` e `at`;
+- per una classe servono leggi con il corpo: costruiscono un'istanza, chiamano più metodi e promettono il risultato. In un `post` si chiamano solo
+  metodi `pure`: il risultato degli altri va messo prima in una variabile;
+- il `code` di una classe contiene solo i suoi membri, senza testata né `end`; niente `native`, leggi e `test` (vanno in `after`);
 - se la frase si può leggere in due modi, `verdict ask` e la domanda in un `comment`.
 
 ## 6. `verify` e le domande
@@ -289,8 +424,11 @@ Le domande non cambiano i conti né il codice d'uscita: la risposta di un assist
 
 ## 7. Cosa non c'è ancora
 
-- `=?` in testa a una classe o a un modulo.
+- `=?` in testa a un modulo, e `-?` al livello del modulo («scrivi una classe» senza la sua testata).
+- `-?` accanto ad altri membri di una classe, per aggiungerne.
 - Provare le leggi su versioni alterate del codice, per scoprire quelle che non distinguono il codice giusto da quello sbagliato.
 - `-?` come valore dentro un'espressione.
+- Il tipo di un `?` senza valore iniziale, preso dalle assegnazioni successive; quello di una variabile che contiene una func, un tipo o un modulo, o il
+  risultato di un accessore di classe.
 - Togliere commenti e prove superati quando una domanda si riesamina.
 - `elaborate` è stato provato con assistenti finti e, su un solo sorgente di tre func, con Claude; solo su Linux. Su Windows il limite di tempo dell'esecuzione non c'è.

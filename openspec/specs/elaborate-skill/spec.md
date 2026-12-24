@@ -46,3 +46,20 @@ La skill SHALL vietare `--run` se l'utente non l'ha chiesto o approvato.
 #### Scenario: programma che usa file
 - **WHEN** `elaborate` risponde `not run: the program uses the module file`
 - **THEN** la skill chiede all'utente prima di usare `--run`
+
+### Requirement: Una classe con una frase vaga
+
+Davanti al `-?` di una classe, se la frase e il codice che la usa non dicono quali operazioni servono, la skill SHALL far chiedere all'utente l'interfaccia prima
+di scrivere, invece di inventarla.
+
+#### Scenario: vettore senza operazioni
+- **WHEN** l'utente chiede di svolgere `-? "vettore di float di dimensioni fisse"` e nessun codice usa la classe
+- **THEN** l'agente chiede quali operazioni servono e non scrive ancora la classe
+
+### Requirement: La skill e i tipi ?
+
+La skill SHALL far sostituire i `?` a `elaborate --types` e non a mano, e riferire quelli rimasti con il loro motivo.
+
+#### Scenario: richiesta dell'utente
+- **WHEN** l'utente chiede di dedurre i tipi di un sorgente
+- **THEN** la skill lancia `elaborate --types` e non cambia da se' le dichiarazioni

@@ -60,7 +60,7 @@ metodo o un blocco `begin` leggi e test SHALL essere rifiutati.
 
 ### Requirement: L'esito richiede prove
 
-`ok` SHALL richiedere almeno un `post` o un test su quel codice (una legge conta se un `test` la esegue) e nessuno che fallisce; `ko` almeno un test o una legge che
+Per una func, una proc, un metodo o un blocco, `ok` SHALL richiedere almeno un `post` o un test su quel codice (una legge conta se un `test` la esegue) e nessuno che fallisce; `ko` almeno un test o una legge che
 fallisce, o un obbligo `refuted` nel codice della domanda; `ask` un commento.
 
 #### Scenario: ok senza prove
@@ -73,7 +73,7 @@ fallisce, o un obbligo `refuted` nel codice della domanda; `ask` un commento.
 
 ### Requirement: Lo svolgimento di -?
 
-Un `-?` svolto SHALL essere sostituito dal codice, con la sua frase in un `=?` senza esito: in testa al corpo se `-?` ne era l'unica
+Un `-?` svolto nel corpo di una func, di una proc, di un metodo o di un blocco SHALL essere sostituito dal codice, con la sua frase in un `=?` senza esito: in testa al corpo se `-?` ne era l'unica
 istruzione oltre ai contratti, altrimenti in testa a un blocco `begin` che contiene il codice.
 
 #### Scenario: corpo intero
@@ -162,3 +162,85 @@ non scrivere il file ne' chiamare l'assistente.
 #### Scenario: descrizione neutra
 - **WHEN** si usa `--code` sulla riga di `=? "restituisce il massimo di a"`
 - **THEN** l'uscita contiene il corpo della func e non contiene la frase
+
+### Requirement: Lo svolgimento di una classe
+
+Un `-?` che e' il corpo di una classe SHALL essere sostituito dai membri della risposta, con la sua frase in un `=?` senza esito come prima riga della classe. La
+testata SHALL restare identica. Un `code` che contiene `assume`, `=?`, `-?`, `native`, `class` o `import` SHALL essere rifiutato.
+
+#### Scenario: classe generica
+- **WHEN** il corpo di `class [int dim] fvector` e' solo `-? "vettore di float"` e la risposta contiene un attributo e tre metodi
+- **THEN** la classe comincia con `=? "vettore di float"`, seguito da quei membri, e il programma si compila
+
+### Requirement: Le prove di una classe
+
+Esaminando il `=?` di una classe SHALL essere ammessi `invariant` sotto la domanda, `pre` e `post` in testa a un suo metodo, `assert` e `invariant` nei corpi, e
+leggi e test sulla classe dopo il suo `end`. Le istruzioni esistenti SHALL restare identiche.
+
+#### Scenario: invariante aggiunto
+- **WHEN** la risposta contiene `head invariant n >= 0`
+- **THEN** l'invariante e' subito sotto la domanda e le altre righe non cambiano
+
+#### Scenario: post di un metodo
+- **WHEN** la risposta contiene `at <riga> post result >= 0` e quella riga e' la testata di un metodo della classe
+- **THEN** il `post` e' in testa al corpo di quel metodo
+
+### Requirement: L'esito di una classe
+
+Per una classe `ok` SHALL richiedere almeno un `test <classe> for each [...]` eseguito, nessuna legge della classe rimasta senza campioni e nessuna legge, test o
+contratto smentito; `post`, invarianti e un `test` che costruisce soltanto SHALL non bastare. `ko` e `ask` SHALL seguire le regole delle altre domande.
+
+#### Scenario: solo un invariante
+- **WHEN** la risposta e' `verdict ok` con un invariante e senza `test`
+- **THEN** l'esito non viene scritto
+
+#### Scenario: legge saltata
+- **WHEN** la risposta `verdict ok` ha una legge con un parametro `str!` e solo campioni interi
+- **THEN** l'esito non viene scritto e il rapporto nomina la legge
+
+#### Scenario: legge eseguita
+- **WHEN** la risposta contiene una legge sulla classe e un `test` con i campioni, e passa
+- **THEN** l'esito `ok` e' scritto con l'impronta
+
+### Requirement: Leggi con corpo nella risposta
+
+`after law <soggetto>.<nome>(<parametri>)` senza condizione SHALL aprire una legge con corpo, chiusa da una riga `end law`. SHALL essere ammessa per le func, le
+proc e le classi del modulo. Un `assume` nel corpo o un altro soggetto SHALL farla rifiutare.
+
+#### Scenario: legge che modifica un'istanza
+- **WHEN** la risposta contiene `after law pila.push(int! x)`, le righe del corpo con un `post` e `end law`
+- **THEN** la legge e' dopo l'`end` della classe, chiusa da `end`
+
+### Requirement: Il tipo ? di una variabile
+
+`elaborate` SHALL sostituire il `?` che e' il tipo di una variabile (`var`, `const`, attributi, variabili di cicli, comprensioni e quantificatori) con
+il tipo del suo valore, senza assistente e prima dei segni. `any` SHALL restare. `--types` SHALL fare solo questo.
+
+#### Scenario: valore iniziale
+- **WHEN** il sorgente ha `var ? x := 1` e `var any y := 1`
+- **THEN** diventano `var int x := 1` e `var any y := 1`
+
+#### Scenario: variabile di un ciclo
+- **WHEN** `m` e' un `dict[str]` e il ciclo e' `for each ? v, ? k in m`
+- **THEN** la testa diventa `for each str v, str k in m`
+
+### Requirement: Un tipo che non va bene non si scrive
+
+Una sostituzione SHALL restare solo se il sorgente si compila e `verify` non confuta niente di nuovo. Un `?` senza valore, dal tipo ignoto, o con nomi
+di tipi diversi SHALL restare, con il motivo nel rapporto e uscita 1.
+
+#### Scenario: scrittura successiva di un altro tipo
+- **WHEN** dopo `var ? a := 1` c'e' `a := "x"`
+- **THEN** il `?` resta e il rapporto riporta l'obbligo confutato
+
+#### Scenario: lista con tipi diversi
+- **WHEN** il sorgente ha `var ? r := 1, s := "a"`
+- **THEN** il `?` resta
+
+### Requirement: Assegnazioni non dimostrate
+
+Il rapporto SHALL elencare gli obblighi `type of` che le sostituzioni aggiungono e che `verify` non dimostra.
+
+#### Scenario: risultato di un metodo
+- **WHEN** `v` e' un parametro di classe `punto` e `var ? a := v.area()` diventa `var int a := v.area()`
+- **THEN** sotto quella riga c'e' `type of a not proved`

@@ -244,6 +244,26 @@ test ListaPila for each [ListaPila(), 0, 7]
 `push_top(Pila p, int v)` gira su 2 casi: `p` è un `ListaPila` nuovo ogni volta, `v` è `0` e poi `7`.
 `vuota()`, senza parametri, gira una volta.
 
+Il soggetto può essere una **classe generica**. Nella legge il suo nome è la classe da istanziare, con gli argomenti che la legge scrive:
+
+```cpl2
+class [int dim] zeri
+  var array[int]! v := []
+  proc Init()
+    for int i := 1 to dim
+      v.Append(0)
+    end
+  end
+end
+law zeri.lunghezza(int! n)
+  var zeri[3] z := zeri[3]()
+  post z.v.Len = 3
+end
+test zeri for each [1]
+```
+
+Con `--laws` stampa `test: 1 passed, 0 failed`. La legge prova solo `zeri[3]`, non ogni `dim`.
+
 ### 5.2 Gli esempi
 
 ```
@@ -327,7 +347,7 @@ end
 - Esempi con argomenti per nome, `@v` o spread.
 - Un metodo legato a un'istanza non sta mai nel tipo di un'astratta, nemmeno se dichiara `<f>` (sezione
   4.1); nei messaggi quel tipo si stampa come la funzione (`<func int m.t1(int i) -- pcode>`).
-- Leggi di soggetti generici (`law max.x` su una func generica), di metodi, e leggi ereditate da una
+- Leggi di func generiche (`law max.x`; le classi generiche sì, sezione 5.1), di metodi, e leggi ereditate da una
   classe base (contano solo le classi in `<a>`).
 - Costruire un'istanza in una legge a una riga (vedi 3.2): la costruzione è pura solo senza
   inizializzatori e con un `Init` puro.

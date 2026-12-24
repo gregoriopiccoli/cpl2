@@ -1,0 +1,87 @@
+-- =? in testa a una classe e -? come corpo di una classe (change domande-classi): nessun effetto a runtime,
+-- finche' una classe da scrivere non si costruisce
+
+class pila
+  -- la domanda puo' venire dopo un commento
+
+  =? "una pila di interi"
+  var array[int]! v := []
+  invariant v.Len >= 0
+  proc Push(int! x)
+    =? "mette x in cima"
+    v.Append(x)
+  end
+  func int! Pop() ...
+end
+... func pila.Pop
+  =? "toglie la cima"
+  result := v.Remove(v.Len - 1)
+end
+law pila.lifo(int! x, int! y)
+  var pila p := pila()
+  p.Push(x)
+  p.Push(y)
+  var any a := p.Pop()          -- in un post si chiamano solo metodi pure
+  var any b := p.Pop()
+  post a = y
+  post b = x
+end
+test pila for each [1, 2]
+
+var pila p := pila()
+p.Push(4)
+? p.Pop(), " ", p.v.Len
+
+-- generica, con base, conforme e con uno stato
+class misurabile
+  func int! Misura() abstract
+end
+class [T, int dim] scatola(pila) <misurabile>
+  =? "una scatola" ok #12345678
+  var T dentro
+  with dentro <> nil Piena
+    func T Prendi()
+      result := dentro
+      dentro := nil
+    end
+  end
+  func int! Misura()
+    result := dim
+  end
+end
+law scatola.misura(int! n)
+  var int! m := scatola[str, 5]().Misura()
+  post m = 5
+end
+law scatola.prende(str! t)
+  var scatola[str, 5] s := scatola[str, 5]()
+  s.dentro := t
+  var str preso := s.Prendi()
+  post preso = t
+end
+test scatola for each ["a", "b", 1]
+
+var scatola[str, 5] s := scatola[str, 5]()
+s.dentro := "a"
+? s.Piena, " ", s.Prendi(), " ", s.Piena, " ", s.Misura()
+
+-- da scrivere: si dichiara, si nomina, si eredita; si ferma chi la costruisce
+class nuova
+  -? "una coda"
+end
+class [T] nuovaG
+  -? "una coda generica"
+end
+class erede(nuova)
+  var int x := 1
+end
+? nuova, " ", nuovaG[int]
+for int i := 1 to 3
+  try
+    var any q := iif(i = 1, nuova, iif(i = 2, nuovaG[int], erede))
+    q()
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+end

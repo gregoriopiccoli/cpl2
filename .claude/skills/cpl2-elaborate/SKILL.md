@@ -1,6 +1,6 @@
 ---
 name: cpl2-elaborate
-description: Svolge i segni -? "..." (codice da scrivere) ed esamina i =? "..." (il codice fa quello che dice la frase?) nei sorgenti cpl2 (.cpl), consegnando ogni risposta al comando elaborate, che la controlla e la scrive. Da usare quando l'utente chiede di svolgere, elaborare o controllare i -? o i =? di un sorgente cpl2, o di verificare se una func fa quello che dice la sua domanda.
+description: Svolge i segni -? "..." (codice da scrivere) ed esamina i =? "..." (il codice fa quello che dice la frase?) nei sorgenti cpl2 (.cpl), consegnando ogni risposta al comando elaborate, che la controlla e la scrive. Da usare quando l'utente chiede di svolgere, elaborare o controllare i -? o i =? di un sorgente cpl2, o di verificare se una func fa quello che dice la sua domanda. Anche per dedurre il tipo delle variabili dichiarate con ? (var ? x := ...).
 ---
 
 # Svolgere i `-?` ed esaminare i `=?` di un sorgente cpl2
@@ -42,6 +42,18 @@ $CPL2/elaborate --list prog.cpl
 Lavora su quelli che l'utente ha indicato; altrimenti sui `-?`, sui `=?` `open` e sugli `outdated`. **Dall'ultimo al primo**: una risposta aggiunge
 righe e sposta i segni che vengono dopo. Se hai dubbi sulle righe, rilancia `--list`.
 
+## I tipi `?`
+
+`var ? x := 1` chiede il tipo di `x`. Lo deduce il comando, senza una tua risposta:
+
+```sh
+$CPL2/elaborate --types prog.cpl
+```
+
+Non sostituire i `?` a mano. Quelli rimasti (`left: ...`) riferiscili con il loro motivo; se l'utente vuole, proponi tu un tipo o `any`. Se ci sono anche
+dei segni, fai prima i tipi: cambiano l'impronta delle domande. Riporta le righe `type of x not proved`: sono assegnazioni che ora si controllano solo
+eseguendo con `-c`.
+
 ## Un `=?`
 
 1. **Che cosa fa il codice, senza sapere che cosa dovrebbe fare.**
@@ -69,6 +81,7 @@ righe e sposta i segni che vengono dopo. Se hai dubbi sulle righe, rilancia `--l
 
    Poche prove, perché restano nel sorgente: una o due leggi, un `for each` con al massimo 8 campioni, al massimo 3 `test` singoli. Una legge conta
    solo se un `test` la esegue, e la func dev'essere `pure`. Metodi e `begin` non hanno leggi né test: usa `head` e `at`.
+   Per una **classe** vedi sotto.
    Nel `comment` di' solo quello che le prove eseguono davvero: "provato su 8 anni", non "giusto per tutti gli anni".
 6. **Consegnala**:
 
@@ -78,6 +91,29 @@ righe e sposta i segni che vengono dopo. Se hai dubbi sulle righe, rilancia `--l
 
    Se è `rejected`, il messaggio dice perché. Prima di correggere la risposta chiediti se il rifiuto ti sta dicendo che **l'esito** è sbagliato: un
    `ok` smentito da un test di solito è un `ko`. Non togliere una prova solo perché fallisce. Dopo 3 rifiuti fermati e riferisci.
+
+### Il `=?` di una classe
+
+La domanda riguarda tutta la classe, e per `ok` serve almeno una legge eseguita da un `test C for each [...]`. Le leggi hanno il corpo:
+
+```
+verdict ok
+comment provato con dimensione 3
+head invariant v.Len <= dim
+at 9 post result = v[i]
+after law fvector.scrive(int! i, float! x)
+  var fvector[3] a := fvector[3]()
+  a[i] := x
+  post a[i] = x
+end law
+after test fvector for each [0, 2, 1.5]
+```
+
+`head` accetta solo `invariant`; `at` con `pre` o `post` vuole la riga della testata di un metodo. In un `post` si chiamano solo metodi `pure`: il
+risultato degli altri mettilo prima in una variabile. Ogni parametro delle leggi vuole un campione del suo tipo, o la legge viene saltata e la risposta
+rifiutata. Al massimo tre leggi. Una classe generica è provata solo con gli argomenti che le leggi scrivono: dillo nel `comment` e nel resoconto.
+
+Se anche i metodi hanno domande, esamina prima quelle.
 
 Se dopo un esito accettato vuoi cambiare il testo di un commento, puoi farlo a mano: i commenti non contano per l'impronta. Per cambiare
 l'esito o le prove rilancia `--answer`: quelle già nel sorgente non vengono ripetute, ma quelle superate vanno tolte a mano, e solo se le hai
@@ -104,6 +140,15 @@ Se l'esecuzione è rifiutata perché il programma usa `file`, chiedi all'utente 
    Il codice prende solo il posto del segno: niente testata, niente `end` del corpo. Se il `-?` è in mezzo ad altre istruzioni finisce in un `begin`:
    le variabili dichiarate lì dentro dopo non si vedono, quindi assegna quelle dichiarate prima.
 3. Consegnala con `--answer`, come sopra. La frase diventa un `=?` aperto: resta così.
+
+### Il corpo di una classe
+
+`-?` può essere tutto il corpo di una classe. **Prima di scrivere, decidi quali operazioni servono**: quelle che la frase nomina, quelle che chiedono le
+basi e le interfacce della testata, quelle che il resto del sorgente usa. Se non bastano a dirlo («vettore di float di dimensioni fisse», e nessuno lo
+usa ancora), chiedi all'utente quali vuole: non inventare l'interfaccia.
+
+Il `code` contiene solo i membri (attributi, metodi, invarianti, enum, stati), con `pre` e `post` nei metodi: niente testata, `end` finale, `native`,
+leggi o test.
 
 Un `-?` dentro un'espressione (`x := -? "..."`) `elaborate` non lo svolge: dillo, e proponi all'utente di riscriverlo come istruzione.
 
