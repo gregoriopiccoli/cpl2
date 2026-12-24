@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <memory>
+#include <random>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -5978,27 +5979,81 @@ static string solver="z3";
 static string dirTemp;
 static int nQuery=0;
 
+// le differenze fra Linux e Windows (MinGW-w64) stanno tutte in queste funzioni
+#ifdef _WIN32
+static const char separatorePath=';';
+static const char* const barre="/\\:";
+// su Windows non c'e' il permesso di esecuzione (X_OK non e' valido per access): basta che il file
+// ci sia, anche con .exe sottinteso
+static bool eseguibile(const string& p){
+  error_code e;
+  return filesystem::is_regular_file(p,e) || filesystem::is_regular_file(p+".exe",e);
+}
+#else
+static const char separatorePath=':';
+static const char* const barre="/";
+static bool eseguibile(const string& p){ return access(p.c_str(),X_OK)==0; }
+#endif
+
 static bool trovaSolver(const string& s){
-  if (s.find('/')!=string::npos) return access(s.c_str(),X_OK)==0;
+  if (s.find_first_of(barre)!=string::npos) return eseguibile(s);
   const char* path=getenv("PATH");
   if (!path) return false;
   string p(path);
   size_t a=0;
   while (a<=p.size()) {
-    size_t b=p.find(':',a);
+    size_t b=p.find(separatorePath,a);
     if (b==string::npos) b=p.size();
     string d=p.substr(a,b-a);
     if (d.empty()) d=".";
-    if (access((d+"/"+s).c_str(),X_OK)==0) return true;
+    if (eseguibile(d+"/"+s)) return true;
     a=b+1;
   }
   return false;
 }
 
+// una parola per la shell: '...' per sh, "..." con le barre rovesciate per cmd.exe
 static string virgolette(const string& s){
+#ifdef _WIN32
+  string r="\"";
+  for (char c:s) r+=c=='/'?'\\':c;
+  return r+"\"";
+#else
   string r="'";
   for (char c:s) { if (c=='\'') r+="'\\''"; else r+=c; }
   return r+"'";
+#endif
+}
+
+static int eseguiComando(const string& cmd){
+#ifdef _WIN32
+  // cmd.exe /c toglie la prima e l'ultima virgoletta: una coppia in piu' (come in jit.cpp)
+  return system(("\""+cmd+"\"").c_str());
+#else
+  return system(cmd.c_str());
+#endif
+}
+
+// una directory temporanea nuova; "" se non si puo' creare
+static string creaDirTemp(){
+#ifdef _WIN32
+  // niente mkdtemp: un nome a caso in TEMP, ritentato se esiste gia'
+  error_code e;
+  filesystem::path base=filesystem::temp_directory_path(e);
+  if (e) return "";
+  random_device rd;
+  for (int i=0;i<100;i++) {
+    char nome[32];
+    snprintf(nome,sizeof(nome),"verify-%08x",(unsigned)rd());
+    if (filesystem::create_directory(base/nome,e)) return (base/nome).string();
+    if (e) return "";
+  }
+  return "";
+#else
+  const char* t=getenv("TMPDIR");
+  string tmpl=string(t && *t?t:"/tmp")+"/verifyXXXXXX";
+  return mkdtemp(&tmpl[0])?tmpl:"";
+#endif
 }
 
 // una s-espressione letta dall'uscita del solver
@@ -6049,7 +6104,7 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
   }
   string out=f+".out";
   string cmd=virgolette(solver)+" -T:10 "+virgolette(f)+" > "+virgolette(out)+" 2>&1";
-  int rc=system(cmd.c_str());
+  int rc=eseguiComando(cmd);
   (void)rc;
   ifstream r(out);
   stringstream ss; ss << r.rdbuf();
@@ -6929,7 +6984,7 @@ static void attiva(Modulo* m){
 // la lettura di un .pcd nelle tabelle del modulo corrente: 0 letto, 1 non si apre, 2 un'altra
 // versione del p-code (in versione), 3 non e' p-code cpl2, 4 con errori (PCODEEND <n>, n > 0)
 static int leggiPcd(const string& fn,string& versione){
-  ifstream in(fn,ios::binary);
+  ifstream in(fn);            // in modo testo, come loadPcd: su Windows il .pcd ha le righe \r\n
   if (!in.good()) return 1;
   string line;
   // le versioni note: la 0.0.2 differisce solo per il const superficiale, che verify non modella
@@ -7207,13 +7262,8 @@ int main(int argc,char** argv){
   principale.nomeQ=nomeModulo;
   moduliPerNome[nomeModulo]=&principale;
 
-  {
-    const char* t=getenv("TMPDIR");
-    string tmpl=string(t && *t?t:"/tmp")+"/verifyXXXXXX";
-    vector<char> buf(tmpl.begin(),tmpl.end()); buf.push_back(0);
-    if (!mkdtemp(buf.data())) { fprintf(stderr,"verify: cannot create a temporary directory\n"); return 2; }
-    dirTemp=buf.data();
-  }
+  dirTemp=creaDirTemp();
+  if (dirTemp.empty()) { fprintf(stderr,"verify: cannot create a temporary directory\n"); return 2; }
 
   dividiInUnita();
   for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
@@ -7398,7 +7448,7 @@ int main(int argc,char** argv){
   if (!leggiUsate.empty()) leggiUsate=" ("+leggiUsate+")";
   stampaDomande();
   printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
-  string pulisci="rm -rf "+virgolette(dirTemp);
-  if (system(pulisci.c_str())!=0) {}
+  error_code e;
+  filesystem::remove_all(dirTemp,e);
   return confutati>0?1:0;
 }
