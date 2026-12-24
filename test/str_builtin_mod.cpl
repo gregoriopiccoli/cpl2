@@ -1,0 +1,5 @@
+-- un nome Str del modulo nasconde il built-in, che resta raggiungibile con builtin.Str
+func int Str(int x)
+  result := x * 2
+end
+? Str(3), " ", builtin.Str(3)

@@ -3,7 +3,7 @@ all: interpreter compiler asm runtest verify
 interpreter: interpreter.cpp pcodes.c pcodes.h cli.c jit.cpp libreria.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
 	c++ -g -O2 interpreter.cpp -o interpreter
 
-compiler: parser.c traduci.c cpl2.c cpl2.h pcodes.h pcodes.c emit.c cli.c
+compiler: parser.c traduci.c costruisci.c cpl2.c cpl2.h pcodes.h pcodes.c emit.c cli.c
 	cc parser.c -o compiler
 	
 cpl2.c: cpl2.gram

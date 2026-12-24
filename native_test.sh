@@ -1,0 +1,273 @@
+#!/bin/sh
+# Prova delle librerie native (change librerie-native), con il compilatore C++ del sistema (CXX, c++):
+#  - gli esempi di docs/native: raccordo generato da --native senza avvisi, uso.cpl contro uso.out con le
+#    librerie (con e senza -c) e, per testo, con il corpo cpl2 (--no-native, libreria assente);
+#  - il caricamento: libreria assente, rovinata, di un'altra versione, con una firma o una funzione
+#    diversa, con e senza corpo di riserva;
+#  - test/native_v1: la libreria compilata con l'interfaccia 1 di allora, mai aggiornata;
+#  - i tipi al confine e le eccezioni; --native: i file che non si riscrivono, gli errori;
+#  - gli errori di compilazione elencati in test/native_err.cpl;
+#  - "native auto" (change traduzione-cpp): docs/native/numeri.cpl e test/native_auto.cpl tradotti, con la
+#    stessa uscita dei corpi cpl2; l'impronta; test/native_v2, i file generati di allora; i messaggi di
+#    test/native_auto_err.cpl; programmi casuali a seme fisso (traduci_casuali.py, SEMI="1 2 ..." per altri);
+#  - array e dict in "native auto" (change contenitori-cpp): docs/native/contenitori.cpl,
+#    test/native_contenitori.cpl, test/native_v3, programmi casuali (contenitori_casuali.py, SEMIC="...").
+# Uso: make && ./native_test.sh
+qui=$(cd "$(dirname "$0")" && pwd)
+cxx="${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -O1 -shared -fPIC"
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf "$tmp"' EXIT
+falliti=0
+passati=0
+uguale() { # uguale <nome> <atteso> <ottenuto>
+  if [ "$2" = "$3" ]; then passati=$((passati+1))
+  else falliti=$((falliti+1)); printf 'native_test: FAIL %s\n--- expected\n%s\n--- got\n%s\n' "$1" "$2" "$3" >&2; fi
+}
+con_rc() { u=$("$@" 2>&1); r=$?; echo "$u ($r)"; }   # l'uscita e il codice
+cp "$qui"/docs/native/* "$tmp"/
+mkdir "$tmp/v1" "$tmp/v2" "$tmp/v3" "$tmp/err" && cp "$qui"/test/native_v1/* "$tmp/v1"/ && cp "$qui"/test/native_v2/* "$tmp/v2"/ && cp "$qui"/test/native_v3/* "$tmp/v3"/ && cd "$tmp" || exit 2
+C="$qui/compiler"
+I="$qui/interpreter"
+
+cat > tipi.cpl <<'FINE'
+func float! misto(int! a, float b, bool c, str d := "zz") native
+func bool nega(bool! x) native
+func str eco(str s) native
+func int! zero() >> result > 0 native
+proc strano() native
+func bool tanti(int a, int b, int c, int d, int e, int f, int g, int h, int i, str! s) native
+func int! delete(int! class_) native
+func int! grande() native
+? misto(3, nil, true)
+? misto(d := "è", a := 1, b := 4)
+? nega(true), nega(false), eco(nil) = nil, eco("") = "", eco("perché" + Chr(10) + Chr(0) + "x").Len
+? tanti(1, 2, 3, 4, 5, 6, 7, 8, nil, "fine"), " ", delete(4), " ", grande()
+try
+  zero()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  strano()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  nega(nil)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+FINE
+cat > tipi.cpp <<'FINE'
+#include "tipi_native.h"
+#include <cstdint>
+typedef std::optional<int64_t> oi;
+double tipi::misto(int64_t a,std::optional<double> b,std::optional<bool> c,const std::optional<std::string>& d){return a/2.0+b.value_or(100)+(c?1000:0)+d->size();}
+std::optional<bool> tipi::nega(bool x){if (x) return std::nullopt;return true;}
+std::optional<std::string> tipi::eco(const std::optional<std::string>& s){return s;}
+int64_t tipi::zero(){return 0;}
+void tipi::strano(){throw 3;}
+std::optional<bool> tipi::tanti(oi a,oi b,oi c,oi d,oi e,oi f,oi g,oi h,oi i,const std::string& s){return *a+*b+*c+*d+*e+*f+*g+*h==36 && !i && s=="fine";}
+int64_t tipi::delete_(int64_t c){return c*2;}
+int64_t tipi::grande(){return INT64_MIN;}
+FINE
+# una sola func, con e senza corpo di riserva: la libreria la fa una firma di prima
+printf 'func int! f(int! a) native\n? f(2)\n' > senza.cpl
+printf 'func int! f(int! a) native ...\n... func f\n  result := -1\nend\n? f(2)\n' > con.cpl
+for m in senza con; do printf '#include "%s_native.h"\nint64_t %s::f(int64_t a){return a+1;}\n' $m $m > $m.cpp; done
+cp "$qui/test/native_auto.cpl" . && cp "$qui/test/native_auto.out" "$qui/test/native_contenitori.cpl" "$qui/test/native_contenitori.out" .
+cat > mano.cpp <<'FINE'
+#include "native_auto_native.h"
+int64_t native_auto::mano(int64_t n){if (n==13) throw cpl2::error("tredici");return n*2+(pari(n)?0:0);}
+FINE
+"$C" uso.cpl uso_numeri.cpl v2/numeri.cpl v2/uso_numeri.cpl uso_contenitori.cpl v3/contenitori.cpl v3/uso_contenitori.cpl && "$C" --native contenitori.cpl native_contenitori.cpl numeri.cpl native_auto.cpl testo.cpl sistema.cpl contatore.cpl tipi.cpl senza.cpl con.cpl && "$C" v1/testo.cpl
+uguale "compiler --native" 0 $?
+for m in testo sistema contatore tipi senza con; do $cxx -I"$qui" $m.cpp ${m}_native.cpp -o $m.so & done
+$cxx -I"$qui" numeri_native.cpp -o numeri.so &
+$cxx -I"$qui" mano.cpp native_auto_native.cpp -o native_auto.so &
+(cd v2 && $cxx numeri_native.cpp -o numeri.so) &
+for m in contenitori native_contenitori; do $cxx -I"$qui" ${m}_native.cpp -o $m.so & done
+(cd v3 && $cxx -I"$qui" contenitori_native.cpp -o contenitori.so) &
+(cd v1 && $cxx testo.cpp testo_native.cpp -o testo.so) &
+sed 's/l={1,/l={99,/' senza_native.cpp > altra.cpp && $cxx -I"$qui" senza.cpp altra.cpp -o altra.so &
+printf 'extern "C" int niente(){return 1;}\n' > vuota.cpp && $cxx vuota.cpp -o vuota.so &
+wait
+ls *.so v1/*.so v2/*.so v3/*.so > so.txt
+uguale "libraries" 15 "$(grep -c . so.txt)"
+
+uguale "uso" "$(cat uso.out)" "$("$I" uso 2>&1)"
+uguale "uso -c" "$(cat uso.out)" "$("$I" -c uso 2>&1)"
+uguale "tipi" "1103.5
+6.5
+niltruetruetrue9
+true 8 -9223372036854775808
+4: post: result > 0
+5: unknown C++ exception
+24: x: value nil is not compatible with type bool!" "$("$I" tipi 2>&1)"
+
+cat > pt.cpl <<'FINE'
+import testo
+? testo.fib(20), " ", testo.contaVocali("perché no"), " ", testo.ripeti("ab", 3)
+FINE
+"$C" pt.cpl; cp pt.pcd v1/
+uguale "testo, library" "6765 2 ababab" "$("$I" pt 2>&1)"
+uguale "testo, --no-native" "6765 2 ababab" "$("$I" --no-native pt 2>&1)"
+uguale "testo, interface 1" "6765 2 ababab" "$("$I" v1/pt 2>&1)"
+# le funzioni della libreria girano davvero: una che risponde altro
+uguale "library used" 3 "$("$I" con 2>&1)"
+uguale "library ignored" -1 "$("$I" --no-native con 2>&1)"
+uguale "no cpl2 body" "senza.pcd: native 'f' has no cpl2 body" "$("$I" --no-native senza 2>&1)"
+
+prova() { # prova <nome> <libreria> <atteso senza riserva> <atteso con riserva>
+  for m in senza con; do
+    if [ -n "$2" ]; then cp "$2" $m.so; else rm -f $m.so; fi
+    uscita=$("$I" $m 2>&1); rc=$?
+    if [ $m = senza ]; then uguale "$1, no cpl2 body" "$3 (1)" "$uscita ($rc)"; else uguale "$1, cpl2 body" "$4 (0)" "$uscita ($rc)"; fi
+  done
+}
+cp senza.so buona.so
+prova "missing" "" "native library not found: senza.so" "-1"
+prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 3" \
+ "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 3
+-1"
+prova "not a cpl2 library" vuota.so "native library senza.so: it is not a cpl2 native library" \
+ "con.pcd: note: native library con.so not used: it is not a cpl2 native library
+-1"
+prova "another module" testo.so "senza.pcd: native 'f': not found in the library senza.so" \
+ "con.pcd: note: native 'f': not found in the library con.so: the cpl2 body is used
+-1"
+echo rovinata > r.so; cp r.so senza.so; "$I" senza > r.txt 2>&1
+uguale "broken library" "1 native library senza.so: /" "$? $(cut -c1-26 r.txt)"
+for m in senza con; do sed 's/int! a/str! a/; s/f(2)/f("x")/' $m.cpl > x && mv x $m.cpl && "$C" $m.cpl; done
+prova "changed signature" buona.so "senza.pcd: native 'f': the library has func int! (int!), expected func int! (str!)" \
+ "con.pcd: note: native 'f': the library has func int! (int!), expected func int! (str!): the cpl2 body is used
+-1"
+echo 'import senza' > imp.cpl; "$C" imp.cpl
+uguale "failed import" "senza.pcd: native 'f': the library has func int! (int!), expected func int! (str!)
+imp:1: import failed: senza" "$("$I" imp 2>&1)"
+
+# --native
+cp testo.pcd prima.pcd; "$C" testo.cpl
+uguale "same p-code without --native" "" "$(cmp prima.pcd testo.pcd 2>&1)"
+echo mio > testo_native.h
+uguale "a file of the user" "testo.cpl: testo_native.h was not generated by the compiler: not overwritten" "$("$C" --native testo 2>&1)"
+uguale "a file of the user, untouched" mio "$(cat testo_native.h)"
+cp senza.cpl mio-modulo.cpl
+uguale "module name" "mio-modulo.cpl: module name 'mio-modulo' is not a valid C++ name" "$("$C" --native mio-modulo 2>&1)"
+uguale "nothing native" "pt.cpl: note: no native func or proc (0)" "$(con_rc "$C" --native pt)"
+uguale "standard input" "--native needs a source file" "$("$C" --native < pt.cpl 2>&1)"
+printf 'func int! f() native\nvar int x = 3\n' > err/rotto.cpl; "$C" --native err/rotto.cpl 2> /dev/null
+uguale "no files after an error" "rotto.cpl rotto.pcd" "$(ls err | tr '\n' ' ' | sed 's/ $//')"
+uguale "interactive session" "1:15: 'native' is not allowed in the interactive session" "$(echo 'func int! f() native' | "$C" --repl 2>&1 >/dev/null | head -1)"
+
+# --build (change native-build)
+mkdir -p "b/l'altra dir" b/vuota && cp numeri.cpl testo.cpl testo.cpp uso_numeri.cpl uso_numeri.out pt.cpl b/ && cd b || exit 2
+CC="${CXX:-c++}"
+uguale "--build" " (0)" "$(con_rc env -u CPL2_CXXFLAGS "$C" --build numeri.cpl testo.cpl)"
+uguale "--build, files" "numeri.cpl numeri.pcd numeri.so numeri_native.cpp numeri_native.h" "$(LC_ALL=C ls numeri* | tr '\n' ' ' | sed 's/ $//')"
+"$C" uso_numeri.cpl pt.cpl
+uguale "--build, native auto" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
+uguale "--build, by hand" "6765 2 ababab" "$("$I" pt 2>&1)"
+cp numeri.pcd p1.pcd; cp numeri.so n1.so; "$C" numeri.cpl
+uguale "--build, same p-code" "" "$(cmp numeri.pcd p1.pcd 2>&1)"
+rm numeri.so; "$C" --native numeri.cpl
+uguale "--native does not build" no "$([ -e numeri.so ] && echo si || echo no)"
+echo 'questo non e C++' > numeri.cpp
+uguale "--build, an unrelated numeri.cpp" " (0) si" "$(con_rc "$C" --build numeri) $([ -e numeri.so ] && echo si)"
+printf 'func int! uno() native\nfunc int! due() native ...\n... func due\n  result := 2\nend\n? uno(), due()\n' > man.cpl
+uguale "--build, no man.cpp" "man.cpl: cannot open man.cpp: the C++ body of 'uno' goes there (1) man_native.h" "$(con_rc "$C" --build man.cpl) $(ls man_native.h)"
+printf '#include "man_native.h"\nint64_t man::uno(){return 1;}\nint64_t man::due(){return 5;}\n' > man.cpp
+uguale "--build, man.cpp" "15" "$("$C" --build man.cpl 2>&1; "$I" man 2>&1)"
+cp man.so buona.so
+sed '/due/d' man.cpp > x && mv x man.cpp
+"$C" --build man.cpl 2> e.txt; r=$?
+[ "$(uname)" = Linux ] && uguale "--build, a body not written" "1 1" "$r $(grep -c "^man.cpl: C++ compilation failed: $CC " e.txt)"
+echo 'errore' >> man.cpp; rm numeri.so
+"$C" --build man.cpl numeri.cpl 2> e.txt
+uguale "--build, C++ error" "1 1 si" "$? $(grep -c "^man.cpl: C++ compilation failed: $CC " e.txt) $([ -e numeri.so ] && echo si)"
+uguale "--build, C++ error: the old library stays" "" "$(cmp man.so buona.so 2>&1; ls | grep tmp)"
+uguale "--build, no C++ compiler" "1 numeri.cpl: C++ compilation failed: nonesiste -std" "$(CXX=nonesiste "$C" --build numeri.cpl 2> e.txt; echo $?) $(tail -1 e.txt | cut -c1-50)"
+uguale "--build, CXX with options and CPL2_CXXFLAGS" "1 7" "$(printf 'func int! sette() native\n? sette()\n' > se.cpl
+printf '#include "se_native.h"\n#include <cmath>\nint64_t se::sette(){return SETTE;}\n' > se.cpp
+CXX="$CC -DALTRO" CPL2_CXXFLAGS="-DSETTE=7 -lm" "$C" --build se.cpl 2>&1; echo 1 $("$I" se 2>&1))"
+cp numeri.cpl uso_numeri.cpl "l'altra dir/"; "$C" --build "l'altra dir/numeri.cpl"; "$C" "l'altra dir/uso_numeri.cpl"
+uguale "--build, spaces and quotes" "si $(cat uso_numeri.out)" "$([ -e "l'altra dir/numeri.so" ] && echo si) $("$I" -c "l'altra dir/uso_numeri" 2>&1)"
+cp numeri.cpl vuota/nn.cpl
+uguale "--build, compiler in PATH" "si" "$(cd vuota && PATH="$qui:$PATH" compiler --build nn.cpl 2>&1; [ -e nn.so ] && echo si)"
+mkdir bin && ln -s "$C" bin/cplc && rm vuota/nn.so
+uguale "--build, a link in PATH" "si" "$(cd vuota && PATH="$tmp/b/bin:$PATH" cplc --build nn.cpl 2>&1; [ -e nn.so ] && echo si)"
+cp "$C" bin/solo
+uguale "--build, no headers" "vuota/nn.cpl: cpl2_native.h not found: --build needs the headers beside the compiler (1)" "$(con_rc bin/solo --build vuota/nn.cpl)"
+uguale "--build, nothing native" "pt.cpl: note: no native func or proc (0)" "$(con_rc "$C" --build pt)"
+uguale "--build, standard input" "--build needs a source file (1)" "$(con_rc "$C" --build < pt.cpl)"
+printf 'var int x\nfunc int! f() native auto\n  result := x\nend\n' > vuota/r.cpl; printf 'func int! g() native auto\n  var int x = 1\nend\n' > vuota/s.cpl
+"$C" --build vuota/r.cpl vuota/s.cpl 2> e.txt
+uguale "--build, cpl2 errors: no library" "2 1 0 " "$? $(grep -c 'cannot translate' e.txt) $(grep -c 'C++ compilation' e.txt) $(cd vuota; ls r.so s.so r_* s_* 2>/dev/null)"
+cd ..
+
+# native auto (change traduzione-cpp)
+uguale "auto, library" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
+uguale "auto, --no-native" "$(cat uso_numeri.out)" "$("$I" -c --no-native uso_numeri 2>&1)"
+uguale "auto, interface 2" "$(cat uso_numeri.out)" "$("$I" -c v2/uso_numeri 2>&1)"
+uguale "native_auto, library" "$(cat native_auto.out)" "$("$I" -c native_auto 2>&1)"
+uguale "containers, library" "$(cat uso_contenitori.out)" "$("$I" -c uso_contenitori 2>&1)"
+uguale "containers, library, no -c" "$(cat uso_contenitori.out)" "$("$I" uso_contenitori 2>&1)"
+uguale "containers, --no-native" "$(cat uso_contenitori.out)" "$("$I" -c --no-native uso_contenitori 2>&1)"
+uguale "containers, interface 3" "$(cat uso_contenitori.out)" "$("$I" -c v3/uso_contenitori 2>&1)"
+uguale "native_contenitori, library" "$(cat native_contenitori.out)" "$("$I" -c native_contenitori 2>&1)"
+printf 'func int! f(int! n) native auto\n  var array[int!] w := [n]\n  result := w.Len\nend\n' > locale.cpl
+"$C" --native locale.cpl
+uguale "local containers only: interface 2" 1 "$(grep -c '{2,"locale",1,' locale_native.cpp)"
+uguale "containers in a signature: interface 3" 1 "$(grep -c '{3,"contenitori"' contenitori_native.cpp)"
+sed 's/result \* i/result * i * 1/' numeri.cpl > x
+{ echo; echo; cat numeri.cpl; } > y; mv y numeri.cpl; "$C" numeri.cpl
+uguale "moved lines: the library is still good" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
+mv x numeri.cpl; "$C" numeri.cpl
+uguale "changed body" "numeri.pcd: note: native 'fattoriale': the cpl2 body has changed: the cpl2 body is used
+$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
+sed 's/LIMITE := 1000/LIMITE := 100/' numeri.cpl > x; mv x numeri.cpl; "$C" numeri.cpl
+uguale "changed constant" "numeri.pcd: note: native 'collatz': the cpl2 body has changed: the cpl2 body is used" "$("$I" -c uso_numeri 2>&1 >/dev/null | head -1)"
+$cxx -ffast-math -I"$qui" numeri_native.cpp -o fast.so 2> fast.txt
+uguale "-ffast-math" 1 "$(grep -c 'error: #error' fast.txt)"
+rm -rf err/*; printf 'var int x\nfunc int! f() native auto\n  result := x\nend\n? "ok"\n' > err/rotto.cpl; "$C" --native err/rotto.cpl 2> /dev/null
+uguale "cannot translate: 1 error, no C++ files, a good p-code" "1 rotto.cpl rotto.pcd ok" "$? $(ls err | tr '\n' ' ')$("$I" err/rotto)"
+grep '^-- .* | [0-9]*: ' "$qui/test/native_auto_err.cpl" | sed 's/^-- //' > casi.txt
+while IFS= read -r r; do
+  printf '%b\n' "${r% | *}" > caso.cpl
+  a="${r##* | }"
+  uguale "cannot translate: ${r% | *}" "caso.cpl:${a%%: *}: native 'f': cannot translate: ${a#*: }" "$("$C" --native caso.cpl 2>&1)"
+done < casi.txt
+if command -v python3 > /dev/null; then
+  casuale() { # casuale <generatore> <cartella> <seme> <func>: con la libreria e in cpl2 la stessa uscita (a parte il segno di un nan)
+    ulimit -v 3000000; ulimit -t 30
+    mkdir -p $2 && cd $2 && python3 "$qui/$1.py" $3 . $4 && "$C" --native r$3.cpl && "$C" u$3.cpl &&
+    $cxx -I"$qui" r$3_native.cpp -o r$3.so &&
+    "$I" -c --no-native u$3 2>&1 | sed 's/-nan/nan/g' > c$3.txt && "$I" -c u$3 2>&1 | sed 's/-nan/nan/g' > d$3.txt &&
+    cmp c$3.txt d$3.txt && [ -s c$3.txt ] && echo ok
+  }
+  semi=${SEMI:-1 2 3 4 5 6 7 8 9 10 11 12}
+  semic=${SEMIC:-1 2 3 4 5 6 7 8 9 10 11 12}
+  k=0
+  gruppo() { # gruppo <generatore> <cartella> <func> <semi>
+    g=$1; d=$2; n=$3; shift 3
+    for i in $*; do
+      (casuale $g $d $i $n) > $d$i.txt 2>&1 &
+      k=$((k+1)); [ $((k%4)) -eq 0 ] && wait
+    done
+  }
+  gruppo traduci_casuali scalari 12 $semi
+  gruppo contenitori_casuali cont 14 $semic
+  wait
+  for i in $semi; do uguale "random program $i" ok "$(cat scalari$i.txt)"; done
+  for i in $semic; do uguale "random program with containers $i" ok "$(cat cont$i.txt)"; done
+else echo "native_test: python3 not found: random programs skipped" >&2; fi
+
+# test/native_err.cpl: "-- <sorgente> | <messaggio>"
+grep '^-- .* | ' "$qui/test/native_err.cpl" | sed 's/^-- //' > casi.txt
+while IFS= read -r r; do
+  printf '%s\n' "${r% | *}" > caso.cpl
+  uguale "error: ${r% | *}" "${r##* | }" "$("$C" caso.cpl 2>&1 | sed -n '1s/^caso.cpl:[0-9]*:[0-9]*: //p')"
+done < casi.txt
+
+echo "native_test: $passati passed, $falliti failed"
+[ $falliti -eq 0 ]

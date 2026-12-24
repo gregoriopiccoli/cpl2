@@ -19,3 +19,5 @@ true false 63 -9223372036854775808 1 10
 14 118: the condition is not a bool: nil nil
 fine
 float 10.5
+nil 2.0 true nil nil nilnil7
+-3 0.1 nil è nil -3nil7

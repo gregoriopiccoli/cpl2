@@ -4134,6 +4134,7 @@ static const char* nomeCpp(const char* n,char* out){
 }
 
 #include "traduci.c"
+#include "costruisci.c"
 
 int parse(FILE* f){
 	// parte mia
@@ -4267,10 +4268,12 @@ FILE* openSource(const char* arg, const char** resolved){
 // non arriva mai fra i sorgenti. La prima (change repl) e' --repl, usata dalla sessione
 // interattiva dell'interprete per sapere se un pezzo e' completo.
 static int nativeOpzione=0;    // --native: scrive il raccordo per la libreria C++ (change librerie-native)
-#define N_OPT 2
+static int buildOpzione=0;     // --build: --native e poi la libreria (change native-build, costruisci.c)
+#define N_OPT 3
 static const cliOpzione tabOpzioni[N_OPT]={
 	{"repl",0,NULL,"exit with 2, printing nothing, when the input ends inside an open block or bracket",CLI_OPZIONE,&replOpzione},
-	{"native",0,NULL,"also write <x>_native.h and <x>_native.cpp for the native funcs and procs",CLI_OPZIONE,&nativeOpzione}
+	{"native",0,NULL,"also write <x>_native.h and <x>_native.cpp for the native funcs and procs",CLI_OPZIONE,&nativeOpzione},
+	{"build",0,NULL,"like --native, then build the native library <x>.so with the C++ compiler ($CXX, $CPL2_CXXFLAGS)",CLI_OPZIONE,&buildOpzione}
 };
 
 // il codice di uscita: il numero di errori; con --repl 0 (compilato), 1 (errori), 2 (incompleto)
@@ -4440,9 +4443,11 @@ int main(int argc, char** argv){
 		free(sorgenti);
 		return 1;
 	}
+	if (buildOpzione) nativeOpzione=1;
+	theProgramma=argc>0?argv[0]:NULL;
 	for (i=0;nativeOpzione && i<=nSorgenti;i++)
 		if (replOpzione || nSorgenti==0 || (i<nSorgenti && strcmp(sorgenti[i],"-")==0)) {
-			diag("--native needs a source file\n");
+			diag("%s needs a source file\n",buildOpzione?"--build":"--native");
 			free(sorgenti);
 			return 1;
 		}
@@ -4509,7 +4514,10 @@ int main(int argc, char** argv){
 		emit_out=stdout;
 		fclose(fIn);
 		fclose(fOut);
-		if (nativeOpzione && err==0) err=raccordoNativo(resolved,pcdPath);
+		if (nativeOpzione && err==0) {
+			err=raccordoNativo(resolved,pcdPath);
+			if (buildOpzione && err==0 && nNative>0) err=costruisciLibreria(pcdPath);
+		}
 		errors+=err;
 	}
 	free(sorgenti);

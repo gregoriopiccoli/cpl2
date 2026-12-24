@@ -22,7 +22,7 @@ uscita reale.
    prima di stampare: non mettere nella stessa `?` un array e una chiamata che lo modifica.
 7. **`func` ha un risultato, `proc` no.** Il tipo del risultato sta prima del nome: `func int doppio(int n)`.
 8. **Si chiama sempre con le parentesi**: `p()`. La riga `p` da sola non chiama niente e non dà errore.
-9. **Nessuna conversione implicita in stringa**: `"a" + 1` è un errore. Vedi `testo()` nella sezione 5.
+9. **Nessuna conversione implicita in stringa**: `"a" + 1` è un errore. Si scrive `"a" + Str(1)`.
 10. **`Len` è senza parentesi**: `a.Len`. Gli altri metodi le vogliono: `s.Upper()`.
 11. **Gli indici partono da 0**, non possono essere negativi, e scrivere oltre la fine è un errore: si usa `Append`.
 12. **`not` lega più di tutto**: si scrive `not (a = b)`, mai `not a = b`.
@@ -131,18 +131,14 @@ Precedenza, dalla più forte:
 - `+` somma numeri o unisce stringhe. Non unisce array.
 - `=` confronta valori semplici e istanze. Fra array o dict è un errore, e anche fra tipi diversi (`1 = "1"`). Con `nil`
   funziona sempre.
-- **Non c'è una funzione per trasformare un valore in stringa.** Si usa il fatto che la chiave di un dict è il valore
-  stampato, come in `testo()` qui sotto. Non c'è nemmeno la conversione inversa: vedi `intero()` nella sezione 13.
+- **`Str(v)` è il testo di un valore**, lo stesso che stampa `?`; `Str(nil)` è `"nil"`. Non c'è la conversione inversa, da
+  stringa a numero: vedi `intero()` nella sezione 13.
 
 ```cpl2
-func str testo(any v)
-  result := {v: nil}.Keys()[0]
-end
-
 ? 7 / 2, " ", 7 / 2.0, " ", 7 mod 2, " ", -7 / 2, " ", 2 * 1.5
 ? 1 < 2 and not (3 = 4), " ", 0 <= 5 < 10
 ? iif(3 > 2, "si", "no")
-? "n = " + testo(42) + ", " + testo(1.5) + ", " + testo([1, 2])
+? "n = " + Str(42) + ", " + Str(1.5) + ", " + Str([1, 2])
 var int totale := (1 +
   2 +
   3)
@@ -629,7 +625,7 @@ true false
 - **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
   riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, `Save(valore)`, `Retrieve()`.
 - **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
-- Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
+- Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
 - Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, rete, espressioni regolari, JSON.
 
 Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl` e
@@ -640,10 +636,6 @@ Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl
 La libreria è piccola: queste si scrivono nel programma quando servono.
 
 ```cpl2
-func str! testo(any v)
-  result := {v: nil}.Keys()[0]
-end
-
 -- il numero scritto in s; lancia un errore se non e' un intero
 func int! intero(str! s)
   var bool! neg := s.Left(1) = "-"
@@ -718,7 +710,7 @@ func bool! piuLunga(any x, any y)
   result := x.Len > y.Len
 end
 
-? intero("-120") + 1, " ", testo(3) + "!"
+? intero("-120") + 1, " ", Str(3) + "!"
 ? unisci(["a", "b", "c"], ", "), " ", dividi("x;y;;z", ";")
 var array[int] n := [5, 2, 9, 1]
 ordina(n)
@@ -804,7 +796,7 @@ cane 1
 | `while true⏎  break⏎end` | `break name not found` | una condizione nel `while` |
 | `func f(int x)⏎end` | `unexpected '('` | `func int f(int x)`, o `proc f(int x)` |
 | `print("x")` | `print name not found` | `? "x"` |
-| `? "n: " + 5` | `str + with a non str` | `? "n: ", 5`, o `testo(5)` |
+| `? "n: " + 5` | `str + with a non str` | `? "n: ", 5`, o `"n: " + Str(5)` |
 | `? not 1 = 2` | `not with a non boolean expression` | `? not (1 = 2)` |
 | `? 1 is int` | `unexpected reserved word 'is'` | `? (1 is int)` |
 | `var int x⏎x := x + 1` | `the left operand of + is nil` | `var int x := 0` |
@@ -838,5 +830,5 @@ Errori che **non** danno alcun messaggio:
 1. Ogni `if`, `for`, `while`, `switch`, `try`, `func`, `proc`, `class` ha il suo `end`.
 2. Nessun `return`, `break`, `continue`, `==`, `!=`, `+=`, `then`, `new`, `self`.
 3. Ogni variabile, anche nella testa dei cicli, ha un tipo e un valore iniziale.
-4. Le conversioni in stringa passano da `testo()`, o da `?` con le virgole.
+4. Le conversioni in stringa passano da `Str()`, o da `?` con le virgole.
 5. Compila, esegui con `-c`, e correggi seguendo `modulo:riga`. Se ci sono dei `test`, aggiungi `--laws`.

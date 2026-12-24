@@ -104,7 +104,7 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
   that couldn't be opened or whose `.pcd` couldn't be written (those are reported and skipped, the
   run continues). Scanner errors (`unterminated string`, `malformed number`, `malformed date
   literal`) count too; notes and hints never do. **Exception: `--repl`** (for the
-  interactive session; the other option, `--native`, writes the C++ glue: see "Native libraries"): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
+  interactive session; the other options, `--native` and `--build`, write the C++ glue and build the library: see "Native libraries"): exit 0 = compiled, 1 = errors, 2 = the input ended inside an
   open block or bracket (`erroreSintassi` at end of file with `nBlocchi`/`nPar` > 0 and no earlier
   error: nothing printed, nothing counted). The p-code is the same with or without it.
 - Diagnostics are in **English** and go to **stderr**. One about a point of the source has the form
@@ -753,7 +753,7 @@ Debug switches in `interpreter.cpp`:
   same way `pcodes.c` and `emit.c` are. It holds only the command-line scan loop: it knows the
   *shape* of an option (long name, short name, single-dash alias, with or without value) and
   nothing about either tool's vocabulary. Each tool declares its own `cliOpzione` table —
-  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl` and `--native` (long spelling only). Adding a flag means adding a row to that table; the usage text
+  `interpreter.cpp` has `--bench`/`-b` and `--help`/`-h`, `parser.c` has `--repl`, `--native` and `--build` (long spelling only). Adding a flag means adding a row to that table; the usage text
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
   supplies the options table and the positionals array. The text of the three scan errors is in
@@ -1587,6 +1587,16 @@ bodies), `test/native_err.cpl` (its commented cases are run by `native_test.sh`)
 `native_riserva.cpl`. Guide: `docs/librerie native in cpl2.md`. Spec:
 `openspec/specs/native-libraries` (plus a requirement in `builtin-descriptions`); the change is archived as
 `2026-12-23-librerie-native` with one open task, the check on Windows.
+
+**`compiler --build x.cpl`** (change native-build, `costruisci.c`, included by `parser.c` after `traduci.c`): `--native`, then
+`$CXX -std=c++17 -O2 -shared -fPIC [-Wl,-z,defs] -I <dir of compiler> [x.cpp] x_native.cpp $CPL2_CXXFLAGS -o x.tmp<pid>.so` and a
+`rename` onto `x.so`: a failure leaves the old library, and a program using it goes on (rewriting a mapped `.so` in place
+is a bus error). `x.cpp` only when some func has a hand-written body (missing: `cannot open x.cpp: the C++ body of 'f' goes
+there`). `CXX`/`CPL2_CXXFLAGS` go to the shell unquoted, paths quoted. Headers: the directory of `argv[0]`, else `PATH`,
+symlinks followed. A failure is `x.cpl: C++ compilation failed: <command>`, one error. `--native` alone never runs the C++
+compiler, nor does `--jit`. Tests: "--build" in `native_test.sh`. The `_WIN32` branches were never tried on Windows. Spec:
+`openspec/specs/native-build`; the change is archived as `2026-12-24-native-build` with one open task, the check on
+Windows.
 
 **Translation to C++** (change traduzione-cpp): `native auto` at the end of a signature (body below, up to `end`, or
 `native auto ...` with `... func f`) is `native ...` whose C++ body the compiler writes. `auto` is not reserved:
@@ -2478,7 +2488,12 @@ occurrences counted, `-1` when absent). `Asc(text)` gives the code of the first 
 encoded (`utf8Carattere`/`utf8Codifica`), so 0-127 are the ASCII codes and `Chr(10)` is the only way
 to put a newline (or `Chr(13)`, `Chr(9)`) in a string, literals having no escapes; errors `Asc:
 empty string`, `Asc: invalid UTF-8 string`, `Chr: invalid code: <n>` (negative, above 1114111, or a
-surrogate 55296-57343). Fixture: `test/asc_chr.cpl`. Every built-in parameter name is an English word (it is
+surrogate 55296-57343). Fixture: `test/asc_chr.cpl`. `Str(any value)` (change builtin-str) is the text of a value,
+its `print()`: what `?` prints and the key a dict would use, `"nil"` for nil, no errors; `+` still never converts. In `native
+auto` it is `cpl2::rt::print` (parameter kind `*` of `biTab`: any translatable value, containers too). A class's own text
+(a special method) is not done. Fixtures: `test/str_builtin.cpl`, `test/str_builtin_mod.cpl`. Spec:
+`openspec/specs/builtin-functions` (plus a requirement in `native-translation`); the change is archived as
+`2026-12-24-builtin-str`. Every built-in parameter name is an English word (it is
 part of the interface through named calls: `At("a", "casa", occurrence:=2)`), like every
 diagnostic and runtime error message. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,

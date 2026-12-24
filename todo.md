@@ -1,5 +1,7 @@
 DA FARE: (74)
 
+75. fare traduzione super-semplice in c++, di fatto traduzione dei pcode, così si tratta di oggetti che 
+    possono implementare tutto quello che si riesce a fare in cpl
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
     negativi, @a[i, j]; unioni e T! scritti dopo la virgola in un'espressione (oggi un alias)

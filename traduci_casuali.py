@@ -78,7 +78,8 @@ class F:
                 r='(%s int %s := %s : %s)'%(R.choice(['all','exists']),n,R.choice(['1 to 4','3 downto -1','2 to 1','0 to 6 step 2']),s.e('bool',d))
                 s.vars.pop();return r
             return '(%s %s %s)'%(s.e('bool',d),R.choice(['and','or','implies']),s.e('bool',d))
-        k=R.randrange(7)
+        k=R.randrange(8)
+        if k==7: return 'Str(%s)'%s.e(R.choice(T),d)
         if k<3: return '(%s + %s)'%(s.e('str',d),s.e('str',d))
         if k==3: return '(%s).%s()'%(s.e('str',d),R.choice(['Upper','Lower','Trim']))
         if k==4: return '(%s).%s(%s)'%(s.e('str',d),R.choice(['Left','Right']),s.e('int',d) if R.random()<0.3 else R.randint(0,4))

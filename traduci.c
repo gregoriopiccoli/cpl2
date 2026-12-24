@@ -639,7 +639,7 @@ static void spingiLetterale(int i,int meno,char tipo){  // tipo: del nome (0 = q
 	if (tipo && tipo!='a' && t!='N' && t!=tipo) no("a constant with a value of another type");
 }
 
-// --- funzioni built-in: At, RAt, Asc, Chr, i metodi di str e il modulo math
+// --- funzioni built-in: At, RAt, Asc, Chr, Str, i metodi di str e il modulo math
 
 // tipo di un parametro: i f s come sempre, I = int che puo' mancare, n = int|float!. Risultato n: int se
 // tutti gli argomenti n sono int
@@ -649,6 +649,7 @@ static const builtinT biTab[]={
 	{'l',"RAt","RAt",'i',3,{{"find",'s',0},{"source",'s',0},{"occurrence",'i',"INT64_C(1)"}}},
 	{'l',"Asc","Asc",'i',1,{{"text",'s',0}}},
 	{'l',"Chr","Chr",'s',1,{{"code",'i',0}}},
+	{'l',"Str","print",'s',1,{{"value",'*',0}}},             // *: ogni valore traducibile, anche nil
 	{'s',"Left","Left",'s',1,{{"count",'i',0}}},
 	{'s',"Right","Right",'s',1,{{"count",'i',0}}},
 	{'s',"Substr","Substr",'s',2,{{"start",'i',0},{"count",'I',0}}},
@@ -745,6 +746,12 @@ static void chiamaBuiltin(int n,int b,const char* self){
 	for(int j=0;j<f->n;j++) nomi[j]=f->p[j].nome;
 	abbinaArg(n,f->n,nomi,dove,chi);
 	for(int k=0;k<n;k++) if (st[sp-n+k].k!='A') valore(n-1-k);
+	if (f->p[0].t=='*') {                             // Str: la stampa del C++ generato, come per le chiavi e i messaggi
+		voce v=dove[0]<0?assente():st[dove[0]];
+		sp-=n+1;
+		spingiCalc('s',0,v.t=='N'?"std::string(\"nil\")":tf("cpl2::rt::print(%s)",v.e));
+		return;
+	}
 	for(int j=0;j<f->n;j++) if (f->p[j].t=='n' && dove[j]>=0 && st[dove[j]].t!='i') tuttiInt=0;
 	if (strcmp(chi,"math.Pow")==0 && tuttiInt && dove[0]>=0 && dove[1]>=0) {
 		voce* e=&st[dove[1]];

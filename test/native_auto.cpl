@@ -182,3 +182,10 @@ try
 catch (float f)
   ? "float ", f
 end
+
+-- Str (change builtin-str)
+func str! testoDi(int n, float! x, bool b, str s) pure native auto
+  result := Str(n) + " " + Str(x) + " " + Str(b) + " " + Str(s) + " " + Str(nil) + " " + Str(value := n) + Str() + Str(7).Left(1)
+end
+? testoDi(nil, 2, true, nil)
+? testoDi(-3, 0.1, nil, "è")

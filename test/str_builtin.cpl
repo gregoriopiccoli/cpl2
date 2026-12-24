@@ -1,0 +1,73 @@
+/*
+   Il built-in Str: il testo di un valore, lo stesso che stampa ? (change builtin-str)
+*/
+
+? Str(42) + "|" + Str(1.0) + "|" + Str(true) + "|" + Str("a") + "|" + Str(#2026-12-24#)
+? Str(#2026-12-24 10:30#) + "|" + Str(#10:30:15#) + "|" + Str(-9223372036854775808)
+? Str(nil) = "nil", " ", Str() = "nil", " ", Str("") = ""
+? Str([1, "a", [2.5, nil]]) + Str({"k": 1}) + Str(|1, "x"|)
+? Str(12).Len, " ", Str(value := 1) + "!"
+? Str
+
+enum colore rosso, verde
+class C
+  var int n := 1
+end
+func int doppio(int x) pure
+  result := x * 2
+end
+type int! positivo
+? Str(colore.verde) + "|" + Str(C()) + "|" + Str(C) + "|" + Str(doppio) + "|" + Str(positivo)
+
+-- lo stesso testo della chiave di un dict
+for each any v in [1, 2.5, nil, "x", [1, [2]], colore.rosso]
+  assert Str(v) = {v: 0}.Keys()[0]
+end
+
+-- pura: in una func pure e in un contratto
+func str! etichetta(str! nome, any v) pure
+  result := nome + " = " + Str(v)
+end
+? etichetta("x", 1.5)
+proc p(int n)
+  pre n > 0 : "n = " + Str(n)
+  ? "p ", n
+end
+p(1)
+
+-- il testo e' una copia: non segue il contenitore
+var array[int] a := [1]
+var str s := Str(a)
+a.Append(2)
+? s, " ", Str(a)
+
+-- un nome Str della classe nasconde il built-in nei suoi metodi
+class D
+  func str Str(int x)
+    result := "D" + builtin.Str(x)
+  end
+  func str prova()
+    result := Str(7)
+  end
+end
+? D().prova()
+
+-- errori a runtime
+try
+  p(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Str(1, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? "n = " + 5
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

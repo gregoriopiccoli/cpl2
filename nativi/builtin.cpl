@@ -57,6 +57,13 @@ func str Chr(int! code) pure 0 <= code <= 1114111 and not (55296 <= code <= 5734
   -- esempio: Chr(65) -> A
   -- errore: Chr(-1) -> Chr: invalid code: -1
 
+func str Str(any value) pure native
+  -- Il testo di un valore, lo stesso che stampa ?. Le stringhe dentro un contenitore non hanno virgolette.
+  --   value: un valore qualunque; nil da' "nil"
+  -- ritorna: il testo, mai nil
+  -- esempio: "n = " + Str(42) -> n = 42
+  -- esempio: Str([1, "a", nil]) -> [1,a,nil]
+
 func date MakeDate(int! year, int! month, int! day) pure 0 <= year <= 9999 and 1 <= month <= 12 and 1 <= day <= 31 >> native
   -- Costruisce una data.
   --   year: l'anno, da 0 a 9999

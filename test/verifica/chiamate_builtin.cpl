@@ -42,3 +42,9 @@ assert g = 1
 proc promosso(int! n)
   var float! r := math.Sqrt(n)
 end
+
+-- Str accetta tutto, anche nil, e il risultato non e' mai nil
+proc testi(int n, any v)
+  var str! a := Str(n)
+  var str! b := Str(v) + Str(nil) + Str([1])
+end

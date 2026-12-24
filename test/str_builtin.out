@@ -1,0 +1,14 @@
+42|1.0|true|a|2026-12-24
+2026-12-24 10:30:00|10:30:15|-9223372036854775808
+true true true
+[1,a,[2.5,nil]]{k:1}|1,x|
+2 1!
+<func str builtin.Str(any value) -- built-in>
+colore.verde|<instance of str_builtin.C>|<class str_builtin.C>|<func int str_builtin.doppio(int x) -- pcode>|int!
+x = 1.5
+p 1
+[1] [1,2]
+D7
+33: pre: n = -1
+63: too many parameters calling Str
+69: str + with a non str

@@ -174,3 +174,16 @@ end
 prova2(5)
 prova2(nil)
 prova2(9)
+
+-- Str di un array e di un dict (change builtin-str)
+func str! testoCont(array[int]! a, dict[array[str]]! d) native auto
+  var array[float] v := [1, nil, 2.5]
+  var dict[int]! z := {"uno": 1, "due": 2, "tre": 3}
+  z["quattro"] := 4
+  result := Str(a) + Str(d) + Str(v) + Str(z) + Str([]) + Str({}) + Str([1, 2.5]) + Str(d["b"])
+  a.Append(9)
+  result := result + Str(a)
+end
+var array[int] ts := [1, nil]
+? testoCont(ts, {"b": ["x", nil], "a": nil, "c": []})
+? ts

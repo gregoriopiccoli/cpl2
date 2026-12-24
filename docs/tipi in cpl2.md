@@ -103,6 +103,11 @@ Ci sono anche due tipi predefiniti fuori da questa tabella: `error`, il tipo del
   non i byte.
 - **Niente sequenze di escape** nei letterali: un tab scritto è un tab, e per un a capo si usa `Chr(10)`.
 - **Concatenazione** con `+`, solo fra stringhe: `"a" + 1` è `str + with a non str`.
+- **Da un valore al suo testo** con `Str(v)`: è lo stesso testo che stampa `?`, per ogni valore, `nil` compreso.
+
+  ```
+  ? "n = " + Str(5) + ", " + Str([1, "a"]) + ", " + Str(nil)     -- n = 5, [1,a], nil
+  ```
 - **Confronti** `< <= > >=` byte per byte.
 
 ### 2.4 Date e ore

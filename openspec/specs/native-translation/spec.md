@@ -64,7 +64,7 @@ di quella chiamata, come in cpl2.
 SHALL essere traducibile un corpo che usa solo: valori e variabili locali di tipo `int`, `float`, `bool` e `str`,
 con o senza `!`, e i loro array e dizionari; operatori, `iif`, `if`, `switch`, `while`, `repeat`, `for`, `begin`, `all`
 ed `exists`; `raise`, `assert`, `assume`, invarianti di ciclo e contratti; func e proc `native` del modulo; costanti del
-modulo con il valore scritto direttamente; i metodi di `str`, `At`, `RAt`, `Asc`, `Chr` e il modulo `math`.
+modulo con il valore scritto direttamente; i metodi di `str`, `At`, `RAt`, `Asc`, `Chr`, `Str` e il modulo `math`.
 
 #### Scenario: gli esempi
 - **WHEN** si esegue `compiler --native` su `numeri.cpl`
@@ -182,3 +182,19 @@ in una sua copia fatta con `Clone`, SHALL eseguire il predicato come in cpl2 con
 #### Scenario: un array di positivi
 - **WHEN** un corpo `native auto` con il parametro `array[int] p` esegue `p[1] := -3` e riceve un `array[positivo]`, con `type int with this>0 positivo`
 - **THEN** l'errore è `array[int with(...)]: value -3 is not compatible with type int with(...)`, con e senza la libreria
+
+### Requirement: Str nei corpi tradotti
+
+In un corpo `native auto` una chiamata di `Str` SHALL essere traducibile con ogni argomento di un tipo ammesso in quei
+corpi (`int`, `float`, `bool`, `str`, i loro array e dizionari) e con `nil`, e SHALL dare la stessa stringa
+dell'interprete, compreso l'ordine delle voci di un dizionario.
+
+#### Scenario: valori semplici
+- **WHEN** il corpo di `func str! f(int n, float! x) native auto` e' `result := Str(n) + " " + Str(x)` e si chiama
+  `f(nil, 2)` con la libreria e senza
+- **THEN** il risultato e' `nil 2.0` in entrambi i casi
+
+#### Scenario: contenitori
+- **WHEN** il corpo di `func str! g(array[int]! a, dict[int]! d) native auto` e' `result := Str(a) + Str(d)` e si chiama
+  `g([1, nil], {"b": 1, "a": 2, "c": 3})` con la libreria e senza
+- **THEN** il risultato e' lo stesso in entrambi i casi e comincia con `[1,nil]{`

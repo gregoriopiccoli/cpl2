@@ -488,7 +488,7 @@ m.SetText("[" + Chr(10) + "1" + Chr(10) + "]")
 
 ### 4.3 `builtin`
 
-Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `MakeDate`, `typecheck`, ...) stanno nel modulo
+Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `Str`, `MakeDate`, `typecheck`, ...) stanno nel modulo
 `builtin`. Non serve importarlo. La parola riservata `builtin` lo raggiunge anche quando un nome del
 programma nasconde un built-in: `builtin.At("a", "casa")`. I nomi dei built-in non si possono
 assegnare.

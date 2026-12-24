@@ -72,10 +72,17 @@ double saluti::media(double a, double b) {
 Si compila la libreria:
 
 ```sh
+$CPL2/compiler --build saluti.cpl
+```
+
+`--build` fa quello che fa `--native` e poi chiama il compilatore C++ con `saluti.cpp` e `saluti_native.cpp`. Dà lo
+stesso risultato di questo comando, che si può sempre usare al suo posto:
+
+```sh
 c++ -std=c++17 -O2 -shared -fPIC -I $CPL2 saluti.cpp saluti_native.cpp -o saluti.so
 ```
 
-e il modulo si usa come ogni altro:
+Il modulo si usa come ogni altro:
 
 `prova.cpl`:
 
@@ -295,7 +302,7 @@ int64_t controllo::crc(const std::string& dati) {
 ```
 
 ```sh
-c++ -std=c++17 -O2 -shared -fPIC -I $CPL2 controllo.cpp controllo_native.cpp -lz -o controllo.so
+CPL2_CXXFLAGS=-lz $CPL2/compiler --build controllo.cpl
 ```
 
 `controllo.crc("ciao")` dà `3996799345`. Le funzioni C non lanciano eccezioni: controlla il codice che
@@ -321,9 +328,9 @@ restituiscono e lancia tu `cpl2::error`.
 
 | se cambi | rifai |
 |---|---|
-| solo il C++ | la libreria |
+| solo il C++ | la libreria (`--build`) |
 | il corpo o il resto del modulo cpl2, non le firme `native` | il `.pcd` (basta `--jit`) |
-| una firma `native` | `--native`, il C++ e la libreria |
+| una firma `native` | `--native`, il C++ e la libreria (`--build`) |
 
 `--jit` ricompila il `.pcd`, mai la libreria. Se dimentichi di rifarla dopo aver cambiato una firma,
 l'interprete se ne accorge: la vecchia funzione non viene mai chiamata.
@@ -334,7 +341,23 @@ senza.pcd: native 'f': the library has func int! (int!), expected func int! (str
 
 Con il corpo di riserva è una nota e si esegue il cpl2; senza, il modulo non si carica.
 
-Un `Makefile` che fa tutto da solo:
+### `compiler --build`
+
+`compiler --build x.cpl` crea la libreria in un passo, `x.so` (`x.dll` su Windows) accanto a `x.pcd`:
+
+- **Che cosa compila:** `x_native.cpp` e, se il modulo ha func con il C++ scritto da te, `x.cpp`. Se `x.cpp` manca:
+  `saluti.cpl: cannot open saluti.cpp: the C++ body of 'saluta' goes there`; intanto `saluti_native.h` è stato scritto,
+  con le firme da copiare. Se le func sono tutte `native auto`, un `x.cpp` accanto è ignorato.
+- **Variabili d'ambiente:** `CXX` sceglie il compilatore C++ (altrimenti `c++`, su Windows `g++`), `CPL2_CXXFLAGS` aggiunge
+  opzioni in fondo al comando: `-lz`, `-O3`, `-g -O0`. `CXXFLAGS` non è letta.
+- **Se il C++ ha un errore,** dopo i messaggi del compilatore C++ compare `x.cpl: C++ compilation failed: <comando>`, da
+  copiare e rilanciare, e il codice di uscita conta un errore. La libreria di prima resta dov'era, e il `.pcd` è buono.
+- **Mentre un programma la usa:** su Linux la libreria si può rifare, il programma in corso finisce con la vecchia.
+  Rifacendola a mano con `c++ ... -o x.so`, invece, può cadere.
+- **Una funzione dichiarata e non scritta** su Linux è subito un errore, `undefined reference`.
+- Ricompila sempre, senza guardare le date, e cerca gli header nella cartella di `compiler`.
+
+Con più file C++, o per non ricompilare quando non serve, c'è un `Makefile`:
 
 ```make
 CPL2 = ../cpl2
@@ -370,7 +393,8 @@ né dei sorgenti.
 g++ -std=c++17 -O2 -shared -static saluti.cpp saluti_native.cpp -I %CPL2% -o saluti.dll
 ```
 
-`-static` evita di dover distribuire anche le DLL di MinGW. Su Windows questa parte non è ancora stata provata.
+`compiler --build` usa lo stesso comando; una `.dll` in uso non si può sostituire (`cannot write saluti.dll`). `-static`
+evita di dover distribuire anche le DLL di MinGW. Su Windows questa parte non è ancora stata provata.
 
 ## 12. Quando conviene
 
@@ -454,8 +478,7 @@ end
 ```
 
 ```sh
-$CPL2/compiler --native numeri.cpl
-c++ -std=c++17 -O2 -shared -fPIC -I $CPL2 numeri_native.cpp -o numeri.so
+$CPL2/compiler --build numeri.cpl
 ```
 
 Non c'è un `numeri.cpp`: tutto il C++ sta in `numeri_native.cpp`. Senza la libreria si esegue lo stesso corpo in
@@ -496,7 +519,7 @@ Con le stringhe si guadagna poco: il tempo va nei loro metodi, che sono già C++
 | `raise(v)`, `raise(v, msg)`, `assert`, `assume`, `invariant`, `pre`, `post`, `old` | `try`/`catch`, `?` |
 | le func e proc `native` dello stesso modulo, di ogni tipo | le altre func, le classi |
 | le `const` del modulo dichiarate prima, con un valore scritto direttamente | le variabili del modulo, le costanti calcolate |
-| i metodi di `str`, `At`, `RAt`, `Asc`, `Chr`, il modulo `math` | gli altri built-in e gli altri moduli |
+| i metodi di `str`, `At`, `RAt`, `Asc`, `Chr`, `Str`, il modulo `math` | gli altri built-in e gli altri moduli |
 
 Le operazioni su array e dizionari sono più sotto, in «Array e dizionari». Due casi meno ovvi:
 

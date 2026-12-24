@@ -2508,6 +2508,11 @@ BUILTIN_FUNC(str, Chr, (P_NOTINT(code)))
   RETURN_STR(cpl2::testo::Chr(code));
 END_BUILTIN(Chr)
 
+// il testo di un valore, lo stesso di ? e delle chiavi dei dict (change builtin-str); nil da' "nil"
+BUILTIN_FUNC(str, Str, (P_ANY(value)))
+  RETURN_STR(value->print());
+END_BUILTIN(Str)
+
 // --- i metodi di str: "pippo".Left(3); contano caratteri UTF-8, indici da 0
 
 NATIVE_METHODS(str)

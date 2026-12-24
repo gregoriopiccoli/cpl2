@@ -641,6 +641,7 @@ static const char* const testiFirme[]={
   "func int builtin.RAt(str! find, str! source, int! occurrence:=1)",
   "func int builtin.Asc(str! text)",
   "func str builtin.Chr(int! code)",
+  "func str builtin.Str(any value)",
   "func date builtin.MakeDate(int! year, int! month, int! day)",
   "func datetime builtin.MakeDateTime(int! year, int! month, int! day, int! hour:=0, int! minute:=0, int! second:=0, int! millisecond:=0)",
   "func clocktime builtin.MakeClockTime(int! hour, int! minute:=0, int! second:=0, int! millisecond:=0)",
