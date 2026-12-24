@@ -1844,6 +1844,15 @@ static bool jitControlla(const string& path){
   return false;
 }
 
+// change oggetti-cpp: dove sta ogni istruzione del corpo, contate senza le LINE
+__attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
+  int i=0;
+  while (&prg.get(i)!=this) i++;
+  pcs.clear();
+  for (i++;i<prg.size() && !(prg.get(i).getCode()==P_LABEL && prg.get(i).getIntValue()==label);i++)
+	if (prg.get(i).getCode()!=P_LINE) pcs.push_back(i);
+}
+
 // le func/proc native di un programma appena letto (change librerie-native): apre la libreria accanto al
 // .pcd e collega ogni NATIVE alla sua funzione, se la firma e' quella. Una funzione che manca o non
 // corrisponde usa il corpo cpl2 di riserva, con una nota; senza riserva e' un errore: false, e il modulo
@@ -1878,7 +1887,11 @@ __attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, cons
 	const cpl2_function* f=nullptr;
 	for (int i=0;i<l.tabella->count && f==nullptr;i++)
 	  if (n->nome==l.tabella->functions[i].name) f=&l.tabella->functions[i];
-	if (f!=nullptr && n->firma+n->impronta==f->signature) {n->funzione=f;continue;}
+	if (f!=nullptr && n->firma+n->impronta==f->signature) {
+	  n->funzione=f;
+	  if (n->misto) n->numeraCorpo(prg);
+	  continue;
+	}
 	string sua=f==nullptr?"":f->signature;
 	size_t h=sua.find(" #");
 	if (h!=string::npos) sua.resize(h);
@@ -1937,7 +1950,9 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath) {
   return ctx;
 }
 
+static int32_t theEpocaSiti=1;                           // change oggetti-cpp: vedi oggetti.cpp
 void sys::unloadModules(){
+  theEpocaSiti++;
   release();
 }
 
@@ -2273,6 +2288,7 @@ class builtinArgs {
   int base;                                    // indice del built-in sullo stack
   vector<obj*> val;                            // val[j] = valore del parametro j, gia' controllato
   obj* self;                                   // il ricevente di un metodo, nullptr per un built-in
+  vector<lockgc_ptr<obj>> promossi;            // gli int diventati float: sulla pila c'e' ancora l'int, il GC non li vede
 public:
   builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
               const vector<obj*>& tipi,const vector<obj*>& defs,obj* ricevente=nullptr):
@@ -2287,7 +2303,9 @@ public:
     }
     for(int j=0;j<pnp;j++) {
 	  obj* v=val[j]!=nullptr?val[j]:(defs[j]!=nullptr?defs[j]:theNil.get());
+	  obj* prima=v;
 	  v=adattaTipo(tipi[j],v);
+	  if (v!=prima) promossi.push_back(lockgc_ptr<obj>(v));
 	  if (!tipoCompatibile(tipi[j],v,interpCorrente))   // il messaggio di checkTipoLento, col built-in davanti
 		throw domain_error(nome+": "+theStringIntern.get(nomi[j])+": value "+v->print()+
 		                   " is not compatible with type "+stampaTipo(tipi[j]));
@@ -3714,6 +3732,7 @@ public:
   void initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato);
 };
 
+void eliminaTipoAstratta(tipo* t);
 class procObj : public obj {
 protected:
   friend class methObj;
@@ -3729,6 +3748,8 @@ protected:
   firmaType* firmaT=nullptr;
 public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
+  const pcodeProgram* programma() const {return &prg;}  // change oggetti-cpp: dove sta il corpo
+  int inizioCorpo() const {return pc;}
   bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
   bool astratto=false;     // il corpo e' ABSTRACT (change leggi-e-test)
   vector<procObj*> implementa;  // le astratte dichiarate con <f> (IMPLEMENTS_FUNC, change leggi-e-test)
@@ -3740,7 +3761,7 @@ public:
   virtual string nomeChiamata() const override {return theStringIntern.get(name);}
   procObj(pcodeProgram& p):prg{p}{}
   procObj(int n, interp& i);
-  virtual ~procObj() override {delete tipoA;}
+  virtual ~procObj() override {if (tipoA!=nullptr) eliminaTipoAstratta(tipoA);}
   //
   procObj*& operator=(procObj*&) = delete;
   procObj(procObj&) = delete;
@@ -3852,7 +3873,10 @@ static void lanciaErroreParametri(){
   std::rethrow_exception(e);
 }
 
-procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
+procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg},prm{nullptr}{
+  // finche' non e' dichiarata nessuno la raggiunge: un GC durante la lista dei parametri la libererebbe.
+  // Qui la blocca il costruttore, poi pcodeProc/pcodeFunc fino alla fine della dichiarazione
+  lock();
   prm=new procParm(i.context);
   name=n;
   //prg=&i.prg; // tiene un puntatore al codice
@@ -3874,6 +3898,7 @@ procObj::procObj(int n, interp& i):ctx{i.context},prg{*i.prg}{
   i.stop=false;
   //cout << "proc/func " << theStringIntern.get(name) << "(" << prm->print() << ")" << endl;
   pc=i.pc; // setta il punto di partenza della procedura: dopo il blocco dei parametri
+  unlock();
 };
 
 // a fine chiamata, normale o per eccezione: ripristina lo stato dell'interprete e rilascia il frame
@@ -4282,12 +4307,17 @@ obj* nuovoModello(templateObj* t,const vector<obj*>& argomenti);
 obj* templateObj::istanzia(const vector<obj*>& argomenti){
   // nello schema di una firma (inferenza): pila[T] con T da dedurre e' un modello, niente vincoli ne' cache
   for(obj* a:argomenti) if (contieneSegnaposto(a)) return nuovoModello(this,argomenti);
+  // un tipo dedotto (una tupla) non sta ne' in pila ne' in cache: va tenuto vivo dove si puo' allocare. Con
+  // l'istanziazione gia' in cache non serve, e non si paga
+  vector<lockgc_ptr<obj>> vivi;
+  auto tieniVivi=[&](){if (vivi.empty()) for(obj* a:argomenti) vivi.push_back(lockgc_ptr<obj>(a));};
   string p=parola();
   if (argomenti.size()!=parametri.size())
 	throw domain_error(p+" "+nomeLungo()+" takes "+to_string(parametri.size())+" type arguments, got "+to_string(argomenti.size()));
   for(size_t i=0;i<argomenti.size();i++) {
 	obj* a=argomenti[i];
 	if (tipiValore[i]) {                                   // parametro valore: le regole di is, il with gira
+	  tieniVivi();
 	  verifica c;
 	  c.regolaIs=true;
 	  c.intp=interpCorrente;
@@ -4308,6 +4338,7 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
 	                       sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
 	if (uguali) return i.risultato;
   }
+  tieniVivi();
   string n=theStringIntern.get(nome)+"[";
   for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+stampaArgomento(argomenti[i]);
   n+="]";
@@ -7843,6 +7874,8 @@ public:
   virtual bool accettaSottotipo(const obj* s) const override {return implementaAstratta(s,a);}
 };
 tipo* nuovoTipoAstratta(const procObj* a){return new tipoAstratta(a);}
+// tipo non ha un distruttore virtuale: si elimina con la sua classe vera
+__attribute__((noinline,cold)) void eliminaTipoAstratta(tipo* t){delete static_cast<tipoAstratta*>(t);}
 
 pcodeImplementsFunc::pcodeImplementsFunc(const string& s){
   code=P_IMPLEMENTS_FUNC;
@@ -8085,6 +8118,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	procObj* q=p!=nullptr?p:static_cast<procObj*>(f);
 	procParm* pp=q->getParm();
 	firmaType* ft=new firmaType(f!=nullptr,f!=nullptr?resultType:nullptr);
+	q->setFirma(ft);                                        // subito: q e' bloccata, e tiene viva la firma
 	ft->nascondiNomi();                                     // i nomi si vedono gia' nella stampa della funzione
 	for(int j=0;j<pp->numParametri();j++){
 	  int n=pp->nomeSlot(j);
@@ -8097,7 +8131,6 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	}
 	pp->nomeProc=value;
 	pp->calcolaLimite();
-	q->setFirma(ft);
 	interpreter.context->add(value,ft,q);
 	interpreter.context->marcaCostanteNome(value);
   }
@@ -8137,6 +8170,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 
 void pcodeProc::exec(interp& interpreter) const {
   procObj* p=new procObj(value,interpreter);
+  lockgc_ptr<procObj> viva(p);
   lanciaErroreParametri();
   makeProcOrFunc(interpreter,value,p,nullptr,nullptr);
   if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una proc generica: basta la dichiarazione
@@ -8144,12 +8178,13 @@ void pcodeProc::exec(interp& interpreter) const {
 
 void pcodeFunc::exec(interp& interpreter) const {
   obj* t=interpreter.stack[interpreter.sp--];
-  interpreter.stack.pop_back();t->lock();
+  lockgc_ptr<obj> tipoVivo(t);
+  interpreter.stack.pop_back();
   //cout << "declaring func " << t->print() << " " << theStringIntern.get(value) << "()" << endl;
-  funcObj* f=new funcObj(value,interpreter,t);//f->lock();
-  if (theErroreParametri) {t->unlock();lanciaErroreParametri();}
+  funcObj* f=new funcObj(value,interpreter,t);
+  lockgc_ptr<funcObj> viva(f);
+  lanciaErroreParametri();
   makeProcOrFunc(interpreter,value,nullptr,f,t);
-  t->unlock();
   if (interpreter.dichiarando) interpreter.stop=true;     // istanziazione di una func generica: basta la dichiarazione
 }
 
@@ -8315,13 +8350,16 @@ __attribute__((noinline,cold)) pcodeNative::pcodeNative(const string& s):spcode(
   nome=s.substr(a+1,b-a-1);
   firma=s.substr(b+1);
   size_t h=firma.find(" #");                             // l'impronta del corpo tradotto (change traduzione-cpp)
-  if (h!=string::npos) {impronta=firma.substr(h);firma.resize(h);}
+  if (h!=string::npos) {impronta=firma.substr(h);firma.resize(h);misto=impronta.size()>2 && impronta[2]=='m';}
   // "func int! (int!, str)", "proc ()"
   size_t p=firma.find('(');
   if (p==string::npos || firma.back()!=')') throw domain_error("invalid NATIVE: "+s);
-  if (firma.compare(0,5,"func ")==0 && p>6) {ris=firma[5];risNil=firma[p-2]!='!';}
+  // any (change oggetti-cpp): un tipo che vede solo un corpo misto, che prende il valore dal frame e ci
+  // lascia il risultato
+  auto lettera=[this](size_t i)->char {return firma.compare(i,3,"any")==0?'x':firma[i];};
+  if (firma.compare(0,5,"func ")==0 && p>6 && lettera(5)!='x') {ris=firma[5];risNil=firma[p-2]!='!';}
   for (size_t i=p+1;i<firma.size() && firma[i]!=')';) {
-	tipi+=firma[i];
+	tipi+=lettera(i);
 	i=firma.find_first_of(",)",i);
 	if (firma[i]==',') i+=2;
   }
@@ -8567,7 +8605,10 @@ static int32_t contCheck(void* ctx,int64_t h,const cpl2_value* v,cpl2_value* m){
 static const cpl2_containers theContenitoriNativi={contInfo,contCreate,contLength,contRead,contWrite,contResize,contFind,
   contStore,contErase,contClear,contKey,contText,contClone,contCheck};
 
+#include "oggetti.cpp"
+
 void pcodeNative::exec(interp& interpreter) const {
+  if (funzione!=nullptr && misto) {eseguiMisto(interpreter);return;}
   if (funzione!=nullptr && contenitori) {
 	contenitoriNativi k;
 	esegui(interpreter,&k);
@@ -8585,20 +8626,7 @@ inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) con
   vector<cpl2_value> molti;
   cpl2_value* a=pochi;
   if (n>8) {molti.resize(n);a=molti.data();}
-  for (int j=0;j<n;j++) {
-	const obj* v=c->slot(j);
-	a[j].type=CPL2_NIL;
-	if (v==theNil) continue;
-	const obj* t=v->tipoDi();
-	if (tipi[j]=='i' && t==theIntType) {a[j].type=CPL2_INT;a[j].i=static_cast<const intObj*>(v)->value;}
-	else if (tipi[j]=='f' && t==theFloatType) {a[j].type=CPL2_FLOAT;a[j].f=static_cast<const floatObj*>(v)->value;}
-	else if (tipi[j]=='b' && t==theBoolType) {a[j].type=CPL2_BOOL;a[j].i=static_cast<const boolObj*>(v)->value;}
-	else if (tipi[j]=='s' && t==theStrType) {
-	  const string& s=static_cast<const strObj*>(v)->value;   // il frame tiene viva la stringa per tutta la chiamata
-	  a[j].type=CPL2_STR;a[j].s=s.data();a[j].n=(int64_t)s.size();
-	} else if (cont!=nullptr && (tipi[j]=='a' || tipi[j]=='d')) versoNativo(*cont,c->slot(j),&a[j]);
-	else throw domain_error("native '"+nome+"': invalid argument "+v->print());
-  }
+  argomenti(c,n,a,cont);
   esitoNativo e;
   e.cont=cont;
   // una libreria della versione 1 vede solo la base della base, una della 2 solo la base
@@ -8609,6 +8637,55 @@ inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) con
 	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
 	throw domain_error(e.testo);
   }
+  risultato(c,e,cont);
+  if (label>=0) interpreter.pc=interpreter.prg->getLabelPos(label);
+}
+
+// un corpo misto (change oggetti-cpp): la libreria riceve anche gli oggetti dell'interprete
+__attribute__((noinline)) void pcodeNative::eseguiMisto(interp& interpreter) const {
+  contextObj* c=interpreter.context;
+  int n=(int)tipi.size();
+  cpl2_value pochi[8];
+  vector<cpl2_value> molti;
+  cpl2_value* a=pochi;
+  if (n>8) {molti.resize((size_t)n);a=molti.data();}
+  argomenti(c,n,a,nullptr);
+  esitoMisto e;
+  e.in=&interpreter;
+  e.pcs=&pcs;
+  e.context=c;
+  e.prg=interpreter.prg;
+  e.base=interpreter.sp;
+  if (theOggettiNativi.nil==nullptr) theOggettiNativi.nil=theNil.get();
+  cpl2_call4 chiamata{{{{static_cast<esitoNativo*>(&e),nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi},&theOggettiNativi};
+  funzione->call(&chiamata.base.base.base,a);
+  if (e.sollevata!=nullptr) rethrow_exception(e.sollevata);
+  if (e.errore) {
+	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
+	throw domain_error(e.testo);
+  }
+  risultato(c,e,nullptr);
+  interpreter.pc=interpreter.prg->getLabelPos(label);
+}
+
+inline void pcodeNative::argomenti(contextObj* c,int n,cpl2_value* a,contenitoriNativi* cont) const {
+  for (int j=0;j<n;j++) {
+	const obj* v=c->slot(j);
+	a[j].type=CPL2_NIL;
+	if (v==theNil || tipi[j]=='x') continue;
+	const obj* t=v->tipoDi();
+	if (tipi[j]=='i' && t==theIntType) {a[j].type=CPL2_INT;a[j].i=static_cast<const intObj*>(v)->value;}
+	else if (tipi[j]=='f' && t==theFloatType) {a[j].type=CPL2_FLOAT;a[j].f=static_cast<const floatObj*>(v)->value;}
+	else if (tipi[j]=='b' && t==theBoolType) {a[j].type=CPL2_BOOL;a[j].i=static_cast<const boolObj*>(v)->value;}
+	else if (tipi[j]=='s' && t==theStrType) {
+	  const string& s=static_cast<const strObj*>(v)->value;   // il frame tiene viva la stringa per tutta la chiamata
+	  a[j].type=CPL2_STR;a[j].s=s.data();a[j].n=(int64_t)s.size();
+	} else if (cont!=nullptr && (tipi[j]=='a' || tipi[j]=='d')) versoNativo(*cont,c->slot(j),&a[j]);
+	else if (misto && (tipi[j]=='a' || tipi[j]=='d')) continue;   // un corpo misto li prende dal frame
+	else throw domain_error("native '"+nome+"': invalid argument "+v->print());
+  }
+}
+inline void pcodeNative::risultato(contextObj* c,const esitoNativo& e,contenitoriNativi* cont) const {
   // un corpo tradotto che finisce con result nil: resta non assegnato, come in cpl2, e lo controlla la fine
   // della func (con -c), alla riga dell'end
   if (ris!=0 && (impronta.empty() || e.v.type!=CPL2_NIL)) {
@@ -8622,7 +8699,6 @@ inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) con
 	if (r==nullptr) throw domain_error("native '"+nome+"': the library returned a value of another type");
 	c->store_result(r);
   }
-  if (label>=0) interpreter.pc=interpreter.prg->getLabelPos(label);
 }
 
 void pcodeThisModule::exec(interp& interpreter) const {

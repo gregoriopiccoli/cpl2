@@ -1,0 +1,39 @@
+-- una classe intera: ogni metodo, Init compreso, e' native auto
+class nodo native auto
+  var int peso := 0
+  var nodo next
+  proc Init(int p, nodo n)
+    peso := p
+    next := n
+  end
+  func int somma(int k)
+    result := peso * k + 1
+  end
+end
+
+class lista native auto
+  var nodo testa
+  var int n := 0
+  proc aggiungi(int p)
+    testa := nodo(p, testa)
+    n := n + 1
+  end
+  func int totale(int k)
+    var nodo q := testa
+    result := 0
+    while q <> nil
+      result := result + q.somma(k)   -- chiamata diretta se q e' proprio un nodo, o eredita somma
+      q := q.next
+    end
+  end
+end
+
+-- un solo metodo; la classe derivata non eredita il segno
+class pesante(nodo)
+  func int somma(int k)
+    result := 1000
+  end
+  func int doppio() native auto
+    result := peso * 2
+  end
+end

@@ -1,0 +1,26 @@
+native_oggetti:5: operand proved assuming attributes
+native_oggetti:7: operand proved
+native_oggetti:8: operand proved
+native_oggetti:8: overflow proved
+native_oggetti:8: type of saldo proved
+native_oggetti:9: invariant of conto proved assuming attributes
+native_oggetti:11: type of result proved
+native_oggetti:12: type of result proved
+native_oggetti:12: invariant of conto proved assuming attributes
+native_oggetti:13: class conto proved
+native_oggetti:18: invariant of conto proved
+native_oggetti:19: pre of conto.versa proved
+native_oggetti:19: pre of conto.versa proved
+native_oggetti:20: overflow proved
+native_oggetti:20: pre of conto.versa not proved
+  possible counterexample: n = 0
+native_oggetti:20: pre of conto.versa not proved
+  possible counterexample: n = 0
+native_oggetti:21: overflow not proved
+  possible counterexample: n = 0
+native_oggetti:22: post proved
+native_oggetti:25: division by zero refuted
+  counterexample: a = -9223372036854775808, b = 0
+native_oggetti:25: overflow refuted
+  counterexample: a = -9223372036854775808, b = -1
+verify: 15 proved (3 assuming attributes), 2 refuted, 3 not proved

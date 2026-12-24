@@ -9,7 +9,7 @@ quali file compila, con quale comando, dove cerca gli header e che cosa resta qu
 ### Requirement: Opzione --build del compilatore
 
 `compiler --build <x>.cpl` SHALL scrivere gli stessi file di `--native` e poi creare con il compilatore C++ la libreria del
-modulo, `<x>.so` (`<x>.dll` su Windows), accanto a `<x>.pcd`. Se riesce SHALL NOT stampare niente ed esce con 0.
+modulo, `<x>.so` (`<x>.dll` su Windows), accanto a `<x>.pcd`. Se riesce esce con 0 e SHALL NOT stampare niente, tranne le note di `--native`.
 `--native` senza `--build` SHALL NOT lanciare il compilatore C++.
 
 #### Scenario: native auto
@@ -79,16 +79,6 @@ di prima, senza file temporanei. Su Linux un programma che la sta usando SHALL p
 - **WHEN** `saluti.so` esiste, `saluti.cpp` contiene un errore e si esegue `./compiler --build saluti.cpl`
 - **THEN** `saluti.so` e' quella di prima, byte per byte, e nella cartella non ci sono file temporanei
 
-### Requirement: Quando il compilatore C++ non parte
-
-Con errori di compilazione cpl2 o con un corpo `native auto` non traducibile, `--build` SHALL NOT lanciare il
-compilatore C++ e SHALL dare gli errori di `--native`. Senza func o proc `native` SHALL dare la nota
-`no native func or proc` ed uscire con 0.
-
-#### Scenario: corpo non traducibile
-- **WHEN** una func `native auto` legge una variabile del modulo e si usa `--build`
-- **THEN** l'errore e' `cannot translate: ...`, il codice di uscita e' 1 e la libreria non viene creata
-
 ### Requirement: Dove si trovano gli header
 
 `--build` SHALL cercare `cpl2_native.h` nella cartella del compilatore, anche quando `compiler` e' trovato attraverso
@@ -97,3 +87,12 @@ compilatore C++ e SHALL dare gli errori di `--native`. Senza func o proc `native
 #### Scenario: compiler nel PATH
 - **WHEN** la cartella di cpl2 e' in `PATH` e da un'altra cartella si esegue `compiler --build numeri.cpl`
 - **THEN** `numeri.so` viene creata
+
+### Requirement: --build con errori cpl2 o senza func native
+
+Con errori di compilazione cpl2 `--build` SHALL NOT lanciare il compilatore C++ e SHALL dare gli errori di `--native`.
+Senza func, proc o metodi `native` SHALL dare la nota `no native func or proc` ed uscire con 0.
+
+#### Scenario: un errore cpl2
+- **WHEN** un modulo `native auto` contiene `var int x = 3` e si usa `--build`
+- **THEN** compare l'errore di sintassi, il codice di uscita e' 1 e la libreria non viene creata

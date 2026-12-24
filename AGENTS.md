@@ -1657,6 +1657,42 @@ with clang nor on Windows. Guide: section 16 of `docs/librerie native in cpl2.md
 `openspec/specs/native-translation` (plus requirements in `native-libraries`); the change is archived as
 `2026-12-24-contenitori-cpp`.
 
+**Objects in `native auto`** (change oggetti-cpp): every body is translatable; `native auto` also on methods, generics, `class
+... native auto` (all its methods with a body) and `module native auto` (first statement; every func, proc and class;
+`segnoAuto`/`moduloAuto`/`classeAuto` in `parser.c`). **`misto.c`** (included by `traduci.c`) translates a body the pure
+translator refuses (`scegliModo` tries the pure one first: its C++ is unchanged byte for byte): simple values in C++
+variables, objects on the interpreter's stack (entry `O`) or in the frame, where the GC sees them; `P` = a C++ pointer to
+an object that is also in the frame. Each instruction is tried with the pure code (`semplice`, nested `setjmp`), else
+`m.passo(k)` runs the k-th p-code of the body (**`numeraCorpo` and `preparaM` must number alike**: every pcode after
+`NATIVE` up to its label, `LINE` excluded). `effettoP` is the stack effect table: **a new pcode needs a row there** (else the
+body is `cannot translate`, the only case left). Attributes with a known simple type are read and written through a
+per-site cache (`cpl2_site`); a method body using neither frame nor steps is called directly (`diretta`, decreasing fixed
+point) when the object's class has exactly that body (`corpoDiretto`: same module, no invariants, no state). `try` is a C++
+`try` with `m.preso`. **Interface version 4** (`cpl2_native.h`): `cpl2_call4` = `cpl2_call3` + `cpl2_objects`, implemented in
+`oggetti.cpp` (included by `interpreter.cpp`, everything `noinline`); `cpl2_oggetti.h` is the C++ side, only for generated
+code. Assignments in a translated body are checked also without `-c` (`checkAcceso`), code it calls is not. Fingerprint `#m...`:
+the body plus the module's schema (names and types of attributes, variables, results). A note (`3 of 4 instructions run in the
+interpreter`) when steps are more than half, only with `--native`/`--build`. `verify`: a `native auto` body counts as a cpl2
+body (summaries too). Known limits: a redefinition in another module with a different result type stops the C++ caller with a
+type error; a tiny method called from untranslated code may be slower (creation of 1M nodes 0,38 -> 0,43 s; visit of 5M nodes
+0,69 -> 0,16 s). Callgrind: `fib(24)` 141.725.307 -> 141.726.104, method loop 248.166.596 -> 248.167.886 (start-up only).
+`CPL2_STACK_CHECK=1` at compile time makes the generated code check the
+stack height after every instruction. Tests: `docs/native/lista.cpl`, `conti.cpl`, `uso_lista.cpl`; `test/native_oggetti.cpl`;
+`test/native_v4/` (**never regenerate it**); every fixture of `test/` with `module native auto` in front of it, inside
+`native_test.sh`; random programs with classes from `oggetti_casuali.py <seed> <dir> [methods]` (`SEMIO="100 101"` for
+others); `test/verifica/native_oggetti.cpl`. Not done: module-level code, tried only with g++, not on Windows. Guide: section 16 of
+`docs/librerie native in cpl2.md`, `docs/classi in cpl2.md` 11. Spec: `openspec/specs/native-translation` (plus requirements
+in `native-libraries` and `native-build`); the change is archived as `2026-12-24-oggetti-cpp` with one open task, the check
+on Windows.
+
+**Objects under construction and the GC** (2026-12-24): an object no root reaches must be locked (`lockgc_ptr`) before anything
+else is allocated. Fixed: a `procObj` being declared (`lock()` in its constructor, then `pcodeProc`/`pcodeFunc`), the type
+arguments deduced by an inferred call (`templateObj::istanzia`, only past the cache), an `int` promoted to `float` for a
+built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing otherwise). `tipo` has no virtual destructor:
+`eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
+interpreter.cpp` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
+output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
+
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit
 `COMMENT`). **Loop invariants** go at the head of the body of `while`/`for`/`for each`/`repeat`:

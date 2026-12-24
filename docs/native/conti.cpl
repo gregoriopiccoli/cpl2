@@ -1,0 +1,33 @@
+module native auto
+
+import lista
+
+var int chiamate := 0
+
+func int prova(int quanti)
+  var lista.lista l := lista.lista()
+  for int i := 1 to quanti
+    l.aggiungi(i)
+  end
+  chiamate := chiamate + 1
+  result := l.totale(2)
+end
+
+func str! dividi(int a, int b)
+  try
+    result := Str(a / b)
+  catch (error e)
+    result := Str(e.Line()) + ": " + e.Message()
+  end
+end
+
+func str! genere(any v)
+  switch type v
+  case int
+    result := "int"
+  case lista.nodo
+    result := "nodo"
+  else
+    result := "altro"
+  end
+end

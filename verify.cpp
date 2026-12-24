@@ -6785,7 +6785,8 @@ static void riassunti(){
       // change librerie-native: con la libreria gira il C++, che puo' restituire nil anche quando il
       // corpo di riserva non lo fa
       bool nativa=false;
-      for (int q=u.corpo;q<u.fine && !nativa;q++) nativa=prg[q].code==P_NATIVE;
+      // change oggetti-cpp: un corpo "native auto" (ha un'impronta) e' lo stesso corpo, tradotto dal compilatore
+      for (int q=u.corpo;q<u.fine && !nativa;q++) nativa=prg[q].code==P_NATIVE && prg[q].op.find(" #")==string::npos;
       if (nativa) continue;
       Esec e(make_shared<Ctx>(),true,&u);
       preparaUnita(e,u);

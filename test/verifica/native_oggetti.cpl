@@ -1,0 +1,26 @@
+module native auto
+-- change oggetti-cpp: verify legge i corpi cpl2, quindi gli esiti sono quelli di un modulo senza il segno
+class conto
+  var int! saldo := 0
+  invariant saldo >= 0
+  proc versa(int! q) 0 <= q <= 1000 >>
+    pre saldo <= 1000000
+    saldo := saldo + q
+  end
+  func int! legge()
+    result := saldo
+  end
+end
+func int! limita(int! n)
+  result := iif(n > 100, 100, n)
+end
+func int! usa(int! n)
+  var conto c := conto()
+  c.versa(10)
+  c.versa(limita(0 - 1))
+  result := c.legge() + limita(n)
+  post result <> nil
+end
+func int! dividi(int! a, int! b)
+  result := a div b
+end

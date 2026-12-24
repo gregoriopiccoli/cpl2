@@ -1,0 +1,220 @@
+module native auto
+-- Corpi native auto che usano oggetti (change oggetti-cpp). runtest li esegue senza libreria, native_test.sh
+-- con --build: l'uscita e' la stessa.
+import native_oggetti_mod
+var int contatore := 0
+
+-- attributi: costanti, guardati, con invarianti, get_/set_
+class conto
+  const int k := 1
+  var int saldo := 0
+  var bool aperto := true
+  invariant saldo >= 0 : "saldo negativo"
+  proc versa(int q)
+    saldo := saldo + q
+  end
+  func int get_doppio()
+    result := saldo * 2
+  end
+  proc set_doppio(int v)
+    saldo := v div 2
+  end
+end
+class porta
+  var bool su := false
+  with su Aperta
+    var int giri
+    proc gira()
+      giri := iif(giri = nil, 1, giri + 1)
+    end
+  end
+  proc apri() >> Aperta
+    su := true
+  end
+end
+proc rompi(conto c, int v)
+  c.saldo := v
+end
+proc costante(conto c)
+  c.k := 2
+end
+proc raddoppia(conto c)
+  c.doppio := c.doppio + 4
+end
+proc usaPorta(porta p)
+  p.giri := 5
+  p.gira()
+end
+
+-- ridefinizioni e basi di un altro modulo
+class figlia(native_oggetti_mod.base)
+  func int valore()
+    result := inherited() * 10
+  end
+end
+class nipote(figlia)
+  var int extra := 3
+  func int valore()
+    result := inherited.valore() + extra
+  end
+end
+func int somma(array[native_oggetti_mod.base] a)
+  result := 0
+  for each any b in a
+    b.cresci(1)
+    result := result + b.valore()
+  end
+end
+
+-- referenze, variadici, variabili del modulo, generici
+proc piuUno(int@ x)
+  x := x + 1
+end
+func int dueVolte(int v)
+  piuUno(@v)
+  piuUno(x := @v)
+  contatore := contatore + 1
+  result := v
+end
+func int quanti(int a ..., any d*)
+  result := a.Len * 100 + d.Len
+end
+func [T] array[T] ripeti(T x, int n)
+  result := [x for each int i in [1, 2, 3] with i <= n]
+end
+class [T] pila
+  var array[T] dati := []
+  proc metti(T x)
+    dati.Append(x)
+  end
+  func T togli()
+    result := dati.Remove(dati.Len - 1)
+  end
+  func [U] str con(U u)
+    result := Str(u) + Str(dati)
+  end
+end
+
+-- unioni, tuple, date, switch type, comprensioni
+func str genere(any v)
+  switch type v
+    case int
+      result := "int"
+    case nil
+      result := "nil"
+    case array[int], array[str]
+      result := "array"
+    case conto
+      result := "conto"
+    else
+      result := "altro"
+  end
+end
+func any misto(int n)
+  var int|str u := n
+  if n > 1
+    u := "molti"
+  end
+  var date d := #2026-12-24#.AddDays(n)
+  result := |u, d, {"k": n}, math(n)|
+end
+func float math(int n) pure
+  result := n / 2.0
+end
+
+-- errori: try, finally, raise da dentro e da fuori
+func str prova(int a, int b)
+  var int fatti := 0
+  result := ""
+  try
+    fatti := 1
+    result := Str(a div b)
+    fatti := 2
+    if a = 7
+      raise(|a, b|, "sette")
+    end
+  catch (tuple[int, int] t)
+    result := "tupla " + Str(t[0])
+  catch (error e)
+    result := Str(e.Line()) + " " + e.Message()
+    if a = 9
+      raise
+    end
+  finally
+    contatore := contatore + fatti
+  end
+end
+proc profondo(int n)
+  try
+    if n = 0
+      raise("fondo")
+    end
+    profondo(n - 1)
+  finally
+    contatore := contatore + 10
+  end
+end
+
+-- contratti e old su un oggetto
+proc preleva(conto c, int q)
+  pre q > 0 : "quantita'"
+  post c.saldo = s0 - q
+  var int s0 := c.saldo
+  c.saldo := c.saldo - q
+end
+
+proc tenta(any f, any a, any b)
+  try
+    f(a, b)
+    ? "ok"
+  catch (error e)
+    ? e.Module(), ":", e.Line(), ": ", e.Message()
+  end
+end
+
+var conto c := conto()
+c.versa(10)
+raddoppia(c)
+? c.saldo, " ", c.doppio
+tenta(rompi, c, -1)
+? c.saldo
+tenta(rompi, c, "x")
+tenta(rompi, nil, 1)
+c.versa(20)
+tenta(preleva, c, 0)
+tenta(preleva, c, 5)
+tenta(preleva, c, 500)
+try
+  costante(c)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+var porta p := porta()
+try
+  usaPorta(p)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+p.apri()
+usaPorta(p)
+? p.giri
+var array[native_oggetti_mod.base] a := [native_oggetti_mod.base(), figlia(), nipote()]
+? somma(a), " ", somma(a)
+? dueVolte(5), " ", contatore, " ", quanti(1, 2, 3, z := 1), " ", ripeti("a", 2), " ", ripeti[int](4, 9)
+var pila[int] s := pila[int]()
+s.metti(1)
+s.metti(2)
+? s.con("u"), " ", s.togli(), " ", s.dati
+? genere(1), genere(nil), genere([1]), genere(["a"]), genere(c), genere(1.5)
+? misto(1), " ", misto(2)
+? prova(6, 2), " ", prova(6, 0), " ", prova(7, 1), " ", contatore
+try
+  prova(9, 0)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  profondo(3)
+catch (str m)
+  ? m, " ", contatore
+end

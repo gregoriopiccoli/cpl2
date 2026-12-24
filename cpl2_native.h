@@ -10,7 +10,7 @@
 #define CPL2_NATIVE_H
 #include <stdint.h>
 
-#define CPL2_NATIVE_VERSION 3
+#define CPL2_NATIVE_VERSION 4
 
 // CPL2_ARRAY e CPL2_DICT (versione 3): i e' il numero del contenitore, valido solo durante la chiamata;
 // CPL2_OTHER: un valore di un altro tipo, letto da un contenitore
@@ -68,6 +68,66 @@ typedef struct cpl2_call3 {
   const cpl2_containers* containers;
 } cpl2_call3;
 
+// versione 4 (change oggetti-cpp): gli oggetti dell'interprete, per un corpo misto (generato dal compilatore, non
+// da scrivere a mano). Un cpl2_object e' un puntatore opaco, buono finche' l'oggetto sta anche sulla pila
+// dell'interprete o in una variabile del corpo. Un errore non attraversa la libreria: la funzione da' un numero
+// negativo (o NULL), l'interprete lo conserva, e la libreria esce chiamando fault
+typedef void* cpl2_object;
+typedef struct cpl2_site {             // un punto del C++ che usa un membro: l'interprete ci ricorda dove l'ha trovato
+  const char* name;
+  const char* body;                    // method: il nome della func nella libreria, "nodo.somma"
+  int32_t bare;                        // 1: un nome nudo in un metodo, non o.nome
+  int32_t id,pos,epoch;                // dell'interprete: all'inizio 0
+  const void* type;
+  int32_t direct;
+} cpl2_site;
+enum { CPL2_KEEP=0, CPL2_DROP=1, CPL2_MESSAGE=2 };   // il valore resta sulla pila o no; what e' tutto il messaggio
+typedef struct cpl2_objects {
+  cpl2_object nil;
+  // esegue l'istruzione k del corpo (contate senza le LINE): 0, 1 se ha saltato, -1 con un errore
+  int32_t (*step)(void* ctx,int32_t k);
+  void (*fault)(void* ctx,int32_t line);                          // line > 0: la riga di un errore che non ne ha una
+  // la pila; below: quanti valori restano sopra
+  void (*push)(void* ctx,const cpl2_value* v,int32_t below);
+  void (*push_object)(void* ctx,cpl2_object o,int32_t below);
+  void (*drop)(void* ctx,int32_t n);
+  void (*sink)(void* ctx,int32_t below);                          // il valore in cima va sotto altri below
+  cpl2_object (*at)(void* ctx,int32_t depth);
+  int32_t (*size)(void* ctx);                                     // valori sulla pila dall'inizio del corpo: per le prove
+  // il valore a depth, di tipo type (CPL2_INT ... CPL2_STR) o nil: lo toglie, o con CPL2_KEEP lo lascia. what: il nome nel
+  // messaggio "x: value ... is not compatible with type int"
+  int32_t (*take)(void* ctx,int32_t depth,int32_t type,int32_t mode,const char* what,const char* text,cpl2_value* out);
+  cpl2_object (*self)(void* ctx);
+  cpl2_object (*argument)(void* ctx,int32_t j);
+  // una variabile del corpo, nominata dall'istruzione k: il valore semplice, l'oggetto, o l'oggetto dopo aver eseguito k,
+  // che la scrive (drop: quanti valori togliere poi)
+  int32_t (*local)(void* ctx,int32_t k,int32_t type,cpl2_value* out);
+  cpl2_object (*variable)(void* ctx,int32_t k);
+  cpl2_object (*store)(void* ctx,int32_t k,int32_t drop);
+  // un membro di o: get un valore semplice, get_object lo mette sulla pila; set scrive un valore semplice,
+  // set_object quello in cima. self: this del corpo che chiama, NULL se non e' un metodo
+  int32_t (*get)(void* ctx,cpl2_object o,cpl2_site* s,int32_t type,cpl2_value* out);
+  int32_t (*get_object)(void* ctx,cpl2_object o,cpl2_site* s);
+  int32_t (*set)(void* ctx,cpl2_object o,cpl2_site* s,const cpl2_value* v,cpl2_object self);
+  int32_t (*set_object)(void* ctx,cpl2_object o,cpl2_site* s,int32_t mode,cpl2_object self);
+  // un metodo di o (NULL: l'oggetto in cima): 1 se il suo corpo e' proprio s->body, e in cima resta l'oggetto; 0
+  // altrimenti, e in cima c'e' il metodo legato. bind fa la seconda cosa quando si era avuto 1
+  int32_t (*method)(void* ctx,cpl2_object o,cpl2_site* s);
+  int32_t (*bind)(void* ctx,int32_t depth,cpl2_site* s);
+  int32_t (*call)(void* ctx,int32_t n,cpl2_object self);                      // chiama quello che sta sotto gli n argomenti
+  // un elemento di un array o di un dict: type 0 lo mette sulla pila
+  int32_t (*element)(void* ctx,cpl2_object o,const cpl2_value* key,int32_t type,cpl2_value* out);
+  // try: caught prende l'errore conservato (message NULL) o quello dato, riporta la pila a depth valori e ci mette
+  // l'error; again: l'errore viene da un catch. caught_end: fine di un catch (taken 1) o nessun catch adatto
+  void (*caught)(void* ctx,int32_t depth,int32_t again,int32_t line,const cpl2_value* value,const char* message,int64_t n);
+  void (*caught_end)(void* ctx,int32_t taken);
+  int32_t (*finish)(void* ctx);                                   // fine del finally: rilancia l'errore in sospeso
+} cpl2_objects;
+typedef struct cpl2_call4 {
+  cpl2_call3 base;
+  const cpl2_objects* objects;
+} cpl2_call4;
+
 typedef struct cpl2_function {
   const char* name;
   const char* signature;               // "func int! (int!)": confrontata con quella del .pcd; per una
@@ -76,7 +136,7 @@ typedef struct cpl2_function {
 } cpl2_function;
 
 typedef struct cpl2_library {
-  int32_t version;                     // la versione che serve: 3 se una func tradotta riceve o da' un array o un
+  int32_t version;                     // la versione che serve: 4 se un corpo tradotto usa gli oggetti dell'interprete, 3 se una func tradotta riceve o da' un array o un
                                        // dict, 2 se c'e' una func tradotta, 1 altrimenti
   const char* module;                  // solo informativo
   int32_t count;

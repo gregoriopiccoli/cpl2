@@ -1,0 +1,29 @@
+class nodo
+  var int peso := 0
+  var nodo next
+  proc Init(int p, nodo n)
+    peso := p
+    next := n
+  end
+  func int somma(int k)
+    result := peso * k + 1
+  end
+end
+class lista
+  var nodo testa
+  var int n := 0
+  proc aggiungi(int p)
+    testa := nodo(p, testa)
+    n := n + 1
+  end
+end
+var lista l
+var int t := 0
+for int g := 1 to 1000
+  l := lista()
+  for int i := 1 to 1000
+    l.aggiungi(i)
+  end
+  t := t + l.n
+end
+? t, " ", l.testa.somma(3)

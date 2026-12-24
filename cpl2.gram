@@ -58,6 +58,12 @@ bi_testata ::= BUILTIN MODULE BUILTIN.            {moduloDescrittivo(sState,"bui
 nativo ::= NATIVE.                                {nativoControlla(sState);}
 // native auto (change traduzione-cpp): il corpo e' cpl2, il compilatore lo traduce in C++; auto non e' riservata
 nativo_auto ::= NATIVE ID(value).                 {nativoAuto(sState,value);dispose(&value);}
+// "module native auto" e "class C native auto" (change oggetti-cpp): il segno vale per ogni corpo contenuto;
+// corpo_auto si riduce dopo la firma di ogni func, proc e metodo, dove altrimenti ci sarebbe "native auto"
+bi_testata ::= MODULE NATIVE ID(value).           {moduloAuto(sState,value);dispose(&value);}
+classe_auto ::= .
+classe_auto ::= NATIVE ID(value).                 {classeAuto(sState,value);dispose(&value);}
+corpo_auto ::= .                                  {corpoAuto(sState);}
 
 // --- import ---
 
@@ -81,15 +87,15 @@ importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dis
 
 // --- funzioni, procedure ed eventi ---
 
-funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia corpo_auto EOL stm_list END. {nativoAutoChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 // abstract: ABSTRACT al posto del corpo e di ENDFUNC/ENDPROC; con pure prima PURE, cosi' l'astratta e' pura
 funcdecl ::= funcname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 
-procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia EOL stm_list END. {contrattiChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia corpo_auto EOL stm_list END. {nativoAutoChiudi(sState);emit(P_ENDPROC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 procdecl ::= procname procparlist impl modif_funz(L) ABSTRACT.          {if (L&2) emit(P_PURE);emit(P_ABSTRACT);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
 // "..." in fondo alla firma (change corpi-separati): il corpo e' piu' avanti, ripreso da "... func f"
-funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
-procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
+funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia corpo_auto PUNTINI. {corpoSospendi(sState,TOK_FUNC,L);}
+procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia corpo_auto PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
 // native al posto del corpo: una firma di un modulo descrittivo (change moduli-descrittivi) o una func/proc
 // con il corpo nella libreria C++ del modulo, con "..." anche quello cpl2 di riserva (change librerie-native)
 funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo. {nativoChiudi(sState,TOK_FUNC);contrattiChiudi(sState);emit(P_ENDFUNC);funzioneLocaleChiudi(sState,L&1);implFunzChiudi(sState);scopeChiudi(sState);}
@@ -190,7 +196,7 @@ test_pezzo ::= expr.                               {emit(P_TEST_SEP);}
 
 // --- classi ---
 
-classdecl ::= classname classinherit impl EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
+classdecl ::= classname classinherit impl classe_auto EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
 classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
 

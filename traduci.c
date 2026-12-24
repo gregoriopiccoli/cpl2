@@ -48,6 +48,7 @@ static void aggiungi(testoC* b,const char* s){
 typedef struct {
 	int func,args,nat,fineCorpo,fine;                 // FUNC/PROC, NATIVE_ARGS, NATIVE, LABEL finale (o NATIVE), ENDFUNC/ENDPROC
 	int pura;
+	int misto,diretta;                                // change oggetti-cpp: vedi misto.c
 	const char* contratti;                            // perche' i contratti non si traducono, NULL se si puo'
 	int rigaContratti;
 } posNativa;
@@ -197,26 +198,6 @@ static void hashFunz(int k,elenco* visti,int soloContratti){
 	free(etichette.v);free(nascosti.v);
 }
 
-// fine del sorgente, prima di scriverlo: mette l'impronta nell'operando di NATIVE, al posto degli zeri
-static void improntePcode(void){
-	pcodeLeggi();
-	for(int k=0;k<nNative;k++) {
-		if (!theNative[k].automatica || thePos[k].func<0) continue;
-		elenco visti={NULL,0};
-		theH=2166136261u;
-		ordine(&visti,theNative[k].nome);
-		for(int j=0;j<visti.n;j++) {
-			int f=natCerca(visti.v[j]);
-			hashFunz(f,&visti,!theNative[f].automatica);
-		}
-		free(visti.v);
-		sprintf(theNative[k].impronta," #%08x",theH);
-		istr* x=&theP[thePos[k].nat];
-		int l=(int)strlen(x->op);
-		if (l>10 && strcmp(x->op+l-10," #00000000")==0) memcpy(emit_buf+x->pos+1+l-10,theNative[k].impronta,10);
-	}
-}
-
 // --- lo stato dell'interpretazione astratta -------------------------------------------------------
 
 // il tipo di un array, di un dict o dei loro elementi (change contenitori-cpp). g: i f b s, a (array),
@@ -236,13 +217,18 @@ typedef struct {
 	int n;                                            // B, m: indice in biTab; F: in theNative; T: gli insiemi di valori; I: la variabile
 	int n2;                                           // I: la variabile della chiave
 	const tipoT* ct;                                  // di un array o un dict (anche per T, m, I)
+	// solo nei corpi misti (misto.c). k 'O': un oggetto sulla pila dell'interprete, 'P': un puntatore C++
+	const struct tipoH *h,*th,*rh;                    // il tipo del valore; il tipo che il valore e'; quello che da' chiamandolo
+	int i0,i1;                                        // le istruzioni che danno questa voce, da rieseguire se serve
+	int sito;                                         // O: metodo da chiamare forse direttamente, 0 no
+	int nat;                                          //    il suo corpo in theNative
 } voce;
 #define T_I 1
 #define T_F 2
 #define T_B 4
 #define T_S 8
 #define T_NIL 16
-typedef struct {const char* nome;const char* c;char t;char declNil,nv,parm,scritta,usata;const tipoT* ct;} varT;
+typedef struct {const char* nome;const char* c;char t;char declNil,nv,parm,scritta,usata;const tipoT* ct;char frame,dich;const struct tipoH* h;} varT;
 #define MAX_PILA_T 400
 #define MAX_VART 1000
 typedef struct {int l,presente,usata,sp;voce* pila;char* nil;} etic;
@@ -258,6 +244,8 @@ static int nVars,vResult;
 static etic* theLabs=NULL;
 static int nLabs=0,capLabs=0;
 static int vivo,riga,rigaScritta,cambiato;
+static int misto;                                      // si traduce un corpo misto
+static void uniscM(int l);
 static testoC corpo={NULL,0,0};
 static char slotUsato[MAX_PILA_T][4][2];
 typedef struct {int k;const char* nome;const char* tipo;} slotC;   // quelli di array, dict e giri
@@ -527,6 +515,7 @@ static etic* labDi(int l){
 }
 // lo stato di qui arriva anche all'etichetta l: unisce i tipi e copia la pila nelle sue variabili
 static void unisci(int l){
+	if (misto) {uniscM(l);return;}
 	etic* L=labDi(l);
 	if (!L->presente) {
 		L->presente=1;L->sp=sp;
@@ -786,12 +775,14 @@ static void chiamaBuiltin(int n,int b,const char* self){
 	           tf("cpl2::rt::in(%d,[&]{return cpl2::%s::%s(%s);})",riga,f->dove=='m'?"mate":"testo",c,a));
 }
 
+static const char* nomeM(int k);
 static char tipoDiFirma(const char* t){return t[0];}
 static int nilDiFirma(const char* t){return t[strlen(t)-1]!='!';}
 
 static void chiamaNativa(int n,int f,int puro){
 	nativa* x=&theNative[f];
 	posNativa* p=&thePos[f];
+	if (p->misto && !(misto && p->diretta)) no(tf("'%s' uses objects",x->nome));
 	if (puro && !p->pura) no(tf("'%s' is not pure",x->nome));
 	if (p->contratti) no(tf("the contracts of '%s': %s",x->nome,p->contratti));
 	int* dove=(int*)tieni(malloc((x->n+1)*sizeof(int)));
@@ -819,6 +810,7 @@ static void chiamaNativa(int n,int f,int puro){
 	sp=base-n-1;
 	char nc[2010];
 	const char* c=tf("cpl2_tr::checked::%s(%s)",nomeCpp(x->nome,nc),a);
+	if (p->misto) c=tf("cpl2_tr::checked::%s(m,nullptr%s%s)",nomeM(f),*a?",":"",a);
 	if (x->ris[0]) spingiCalcT(tipoDiFirma(x->ris),contenitoreT(x->ris[0])?tipoTesto(x->ris):NULL,nilDiFirma(x->ris),c);
 	else {scrivi(tf("%s;",c));spingiLit('N',"");}
 }
@@ -1123,13 +1115,10 @@ static const char* perche(int c){
 	}
 }
 
-static void percorri(int da,int fine,int daFunc){
-	for(int i=da;i<fine;i++) {
+// una sola istruzione, che non e' LINE ne' LABEL
+static void istruzione(int i,int fine,int daFunc){
 		int c=theP[i].cod;
 		const char* op=theP[i].op;
-		if (c==P_LINE) {riga=atoi(op);continue;}
-		if (c==P_LABEL) {atterra(atoi(op));continue;}
-		if (!vivo) continue;
 		voce a,b,*v;
 		const char* e;
 		int x;
@@ -1468,6 +1457,13 @@ static void percorri(int da,int fine,int daFunc){
 		case P_COMPR_APPEND: aggiungiCompr(atoi(op)==2); break;
 		default: no(perche(c));
 		}
+}
+static void percorri(int da,int fine,int daFunc){
+	for(int i=da;i<fine;i++) {
+		int c=theP[i].cod;
+		if (c==P_LINE) {riga=atoi(theP[i].op);continue;}
+		if (c==P_LABEL) {atterra(atoi(theP[i].op));continue;}
+		if (vivo) istruzione(i,fine,daFunc);
 	}
 }
 
@@ -1522,12 +1518,21 @@ static const char* componi(nativa* x,const char* ris){
 	return tieni(b.t);
 }
 
+// change oggetti-cpp: metodi, generici e altri tipi nella firma vogliono un corpo misto
+static void soloSemplici(int k){
+	nativa* x=&theNative[k];
+	int altro=strchr(x->nome,'.')!=NULL || x->partipo!=NULL || strcmp(x->ris,"any")==0;
+	for(int j=0;j<x->n;j++) altro|=strcmp(x->tipi[j],"any")==0;
+	if (altro) no("it uses objects");
+}
+
 // il corpo cpl2 di una native auto; NULL (e theMotivo, theRigaNo) se non si traduce
 static const char* traduciCorpo(int k){
 	nativa* x=&theNative[k];
 	posNativa* p=&thePos[k];
 	const char* volatile ris=NULL;
 	if (setjmp(theNo)) return NULL;
+	soloSemplici(k);
 	azzera();
 	do {
 		inizio(k);
@@ -1545,6 +1550,7 @@ static const char* traduciCorpo(int k){
 		if (theP[i].cod!=P_LOAD_LOCAL) continue;
 		int v=varCerca(theP[i].op);
 		if (v>=0 && vars[v].parm && vars[v].scritta) no(tf("a post reads '%s', that the body assigns",vars[v].nome));
+		if (v>=0 && !vars[v].parm && strncmp(vars[v].nome,"old.",4)!=0) no(tf("a post reads '%s', a variable of the body",vars[v].nome));
 	}
 	return componi(x,ris);
 }
@@ -1556,6 +1562,7 @@ static const char* traduciContratti(int k,const char* ns){
 	const char* volatile ris=NULL;
 	char n[2010];
 	if (setjmp(theNo)) return NULL;
+	soloSemplici(k);
 	azzera();
 	do {
 		inizio(k);
@@ -1589,6 +1596,56 @@ static const char* traduciContratti(int k,const char* ns){
 	return componi(x,ris);
 }
 
+#include "misto.c"
+
+// un corpo si traduce da solo se si puo'; altrimenti e' misto, e chi lo chiama anche (change oggetti-cpp)
+static void contrattiProva(void){
+	int cambia=1;
+	while (cambia) {
+		cambia=0;
+		for(int k=0;k<nNative;k++) {
+			if (thePos[k].contratti || thePos[k].func<0) continue;
+			if (traduciContratti(k,"")==NULL) {thePos[k].contratti=theMotivo;thePos[k].rigaContratti=theRigaNo;cambia=1;}
+		}
+	}
+}
+static void scegliModo(void){
+	int cambia=1;
+	nCost=0;nTipi=0;usaContenitori=0;nRighe=0;theRighe=NULL;
+	misto=0;
+	while (cambia) {
+		cambia=0;
+		contrattiProva();
+		for(int k=0;k<nNative;k++) {
+			if (!theNative[k].automatica || thePos[k].misto || thePos[k].func<0) continue;
+			if (traduciCorpo(k)==NULL) {thePos[k].misto=1;thePos[k].contratti="it uses objects";cambia=1;}
+		}
+	}
+	leggiSchema();
+}
+
+// fine del sorgente, prima di scriverlo: mette l'impronta nell'operando di NATIVE, al posto degli zeri
+static void improntePcode(void){
+	pcodeLeggi();
+	scegliModo();
+	for(int k=0;k<nNative;k++) {
+		if (!theNative[k].automatica || thePos[k].func<0) continue;
+		elenco visti={NULL,0};
+		theH=2166136261u;
+		ordine(&visti,theNative[k].nome);
+		for(int j=0;j<visti.n;j++) {
+			int f=natCerca(visti.v[j]);
+			hashFunz(f,&visti,!theNative[f].automatica);
+		}
+		free(visti.v);
+		if (thePos[k].misto) {hashSchema();sprintf(theNative[k].impronta," #m%07x",theH&0xfffffffu);}
+		else sprintf(theNative[k].impronta," #%08x",theH);
+		istr* x=&theP[thePos[k].nat];
+		int l=(int)strlen(x->op);
+		if (l>10 && strcmp(x->op+l-10," #00000000")==0) memcpy(emit_buf+x->pos+1+l-10,theNative[k].impronta,10);
+	}
+}
+
 static void sorgenteLeggi(const char* path){
 	FILE* f=fopen(path,"r");
 	char buf[2000];
@@ -1607,23 +1664,18 @@ static void sorgenteLeggi(const char* path){
 // traduce tutte le native auto. Ritorna il numero di quelle che non si traducono (con la diagnostica);
 // altrimenti in *out il C++ da mettere nel raccordo
 static int traduciTutte(const char* sorgente,const char* ns,const char** out){
-	int errori=0,cambia=1;
+	int errori=0,misti=0;
 	testoC b={NULL,0,0};
 	const char** corpi=(const char**)tieni(calloc(nNative+1,sizeof(char*)));
 	const char** contr=(const char**)tieni(calloc(nNative+1,sizeof(char*)));
 	nCost=0;nTipi=0;usaContenitori=0;
 	sorgenteLeggi(sorgente);
-	// un contratto che non si traduce rende intraducibile solo chi chiama la func
-	while (cambia) {
-		cambia=0;
-		for(int k=0;k<nNative;k++) {
-			if (thePos[k].contratti) continue;
-			contr[k]=traduciContratti(k,ns);
-			if (contr[k]==NULL) {thePos[k].contratti=theMotivo;thePos[k].rigaContratti=theRigaNo;cambia=1;}
-		}
-	}
+	misto=0;
+	for(int k=0;k<nNative;k++) if (thePos[k].contratti==NULL) contr[k]=traduciContratti(k,ns);
+	for(int k=0;k<nNative;k++) misti|=thePos[k].misto;
+	if (misti) errori+=traduciMisti(corpi,contr);
 	for(int k=0;k<nNative;k++) {
-		if (!theNative[k].automatica) continue;
+		if (!theNative[k].automatica || thePos[k].misto) continue;
 		corpi[k]=traduciCorpo(k);
 		if (corpi[k]==NULL) {
 			fprintf(stderr,"%s:%d: native '%s': cannot translate: %s\n",srcFile?srcFile:"",theRigaNo,theNative[k].nome,theMotivo);
@@ -1637,9 +1689,11 @@ static int traduciTutte(const char* sorgente,const char* ns,const char** out){
 		aggiungi(&b,"// the call of a func with its contracts\nnamespace checked {\n");
 		for(int k=0;k<nNative;k++) if (contr[k]) {
 			nativa* x=&theNative[k];
+			if (thePos[k].misto) {aggiungi(&b,tf("static %s %s;\n",risM(x,0),firmaM(k)));continue;}
 			aggiungi(&b,tf("static %s %s;\n",x->ris[0]?cTnc(tipoDiFirma(x->ris),contenitoreT(x->ris[0])?tipoTesto(x->ris):NULL,nilDiFirma(x->ris)):"void",firmaC(x)));
 		}
 		aggiungi(&b,"}\n// the translated bodies\nnamespace body {\n");
+		for(int k=0;k<nNative;k++) if (corpi[k] && thePos[k].misto && thePos[k].diretta) aggiungi(&b,tf("static %s %s;\n",risM(&theNative[k],1),firmaM(k)));
 		for(int k=0;k<nNative;k++) if (corpi[k]) aggiungi(&b,corpi[k]);
 		aggiungi(&b,"}\nnamespace checked {\n");
 		for(int k=0;k<nNative;k++) if (contr[k]) aggiungi(&b,contr[k]);

@@ -1,0 +1,10 @@
+-- la base di un altro modulo, non tradotta (native_oggetti.cpl)
+class base
+  var int n := 1
+  func int valore()
+    result := n
+  end
+  proc cresci(int di)
+    n := n + di
+  end
+end

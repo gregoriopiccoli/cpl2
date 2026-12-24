@@ -591,10 +591,16 @@ public:
   bool risNil=true;                   // il risultato puo' essere nil
   string impronta;                    // " #..." di una func native auto, "" altrimenti (change traduzione-cpp)
   const cpl2_function* funzione=nullptr;
+  bool misto=false;                   // change oggetti-cpp: " #m...", il corpo usa anche gli oggetti dell'interprete
+  vector<int> pcs;                    // solo misto: il pc di ogni istruzione del corpo, LINE escluse
+  void numeraCorpo(class pcodeProgram& prg);
   explicit pcodeNative(const string& s);
   virtual void exec(interp& interpreter) const override;
 private:
   void esegui(interp& interpreter,struct contenitoriNativi* cont) const;
+  void eseguiMisto(interp& interpreter) const;
+  void argomenti(contextObj* c,int n,struct cpl2_value* a,struct contenitoriNativi* cont) const;
+  void risultato(contextObj* c,const struct esitoNativo& e,struct contenitoriNativi* cont) const;
 };
 
 // PURE_READ x: in una funzione pura, prima della lettura di x, che il compilatore non sa decidere

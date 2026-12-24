@@ -1,0 +1,11 @@
+import lista
+import conti
+var any l := lista.lista()
+l.aggiungi(1)
+l.aggiungi(2)
+? l.totale(10), " ", l.n
+l.testa := lista.pesante(5, l.testa)
+? l.totale(10), " ", l.testa.doppio()
+? conti.prova(100), " ", conti.chiamate
+? conti.dividi(7, 2), " ", conti.dividi(1, 0)
+? conti.genere(3), " ", conti.genere(l.testa), " ", conti.genere("a")

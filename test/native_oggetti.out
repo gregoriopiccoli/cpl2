@@ -1,0 +1,19 @@
+12 24
+native_oggetti:36: saldo: invariant: saldo negativo
+-1
+native_oggetti:168: v: value x is not compatible with type int
+native_oggetti:36: store not implemented
+native_oggetti:160: pre: quantita'
+ok
+native_oggetti:163: saldo: invariant: saldo negativo
+39: k: a constant cannot be assigned
+45: giri: the instance is not in state native_oggetti.porta.Aperta
+6
+45 66
+7 1 301 [a,a] [4,4,4]
+u[1,2] 2 [1]
+intnilarrayarraycontoaltro
+|1,2026-12-25,{k:1},0.5| |molti,2026-12-26,{k:2},1.0|
+3 131 integer division by zero tupla 7 6
+131: integer division by zero
+fondo 47

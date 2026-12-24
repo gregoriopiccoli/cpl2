@@ -991,7 +991,25 @@ m:24: preleva: invariant: saldo negativo
 
 ---
 
-## 11. Cosa non c'è ancora
+## 11. Metodi in C++: `native auto`
+
+`native auto` in fondo alla riga di una classe fa tradurre in C++ i suoi metodi; in fondo alla firma, un metodo solo:
+
+```
+class punto native auto
+  var float x := 0.0
+  func float doppio()
+    result := x * 2
+  end
+end
+```
+
+`compiler --build geo.cpl` crea la libreria accanto a `geo.pcd`. Senza la libreria la classe funziona lo stesso, in cpl2.
+Il segno non cambia che cosa fa la classe: attributi costanti, stati, invarianti e ridefinizioni valgono come sempre. Una
+classe derivata ha bisogno del suo segno. Quando conviene è in
+[`librerie native in cpl2.md`](<librerie native in cpl2.md>), sezione 16.
+
+## 12. Cosa non c'è ancora
 
 - **Invarianti di classe:** `verify` non li usa per le classi generiche e di altri moduli; un invariante non si controlla quando un attributo
   cambia attraverso un riferimento (`@x`) o un contenitore condiviso; nessun controllo che le

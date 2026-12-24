@@ -503,7 +503,8 @@ func int! contaVocali(str! s) pure >> result >= 0 native ...
 ```
 
 Con `...` c'è anche un corpo cpl2 di riserva, usato quando la libreria manca. Con `native auto` il corpo si scrive
-solo in cpl2 e il C++ lo ricava il compilatore. Il modulo si importa come gli altri.
+solo in cpl2 e il C++ lo ricava il compilatore. `module native auto`, come prima istruzione del file, lo fa per tutto il
+modulo: func, proc e classi. Il modulo si importa come gli altri.
 Come si scrive, si compila e si prova una libreria è in [`librerie native in cpl2.md`](<librerie native in cpl2.md>).
 
 ---
@@ -648,8 +649,7 @@ nella cartella corrente).
 - Numeri casuali (un modulo `random`, non puro).
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
-- Nelle librerie native: date e istanze come parametri, metodi `native`, array e dizionari nelle func scritte a mano;
-  in `native auto` array e dizionari ci sono, le date no.
+- Nelle func `native` scritte a mano: array, dizionari, date e istanze come parametri, metodi. In `native auto` ci sono.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri

@@ -41,6 +41,9 @@ uscita reale.
 ./verify prog.pcd              # cerca di dimostrare i contratti (serve z3)
 ```
 
+- Per far tradurre i corpi in C++ si scrive `native auto` in fondo alla firma di una func o alla riga di una classe, o
+  `module native auto` come prima istruzione del file, e si compila con `./compiler --build geo.cpl` (crea `geo.so`). Il
+  risultato non cambia: usalo solo se chi chiede il programma vuole più velocità.
 - Il file sorgente ha estensione `.cpl`. Il programma è il codice a livello di modulo: non c'è un `main`.
 - **Il compilatore controlla la sintassi, non i nomi né i tipi.** Un nome sbagliato o un argomento del tipo sbagliato
   sono errori a runtime, `modulo:riga: messaggio`. Compilare senza errori non basta: esegui il programma, facendolo

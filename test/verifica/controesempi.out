@@ -214,3 +214,5 @@ tipi_with:44: assert failed
 native_riserva:3: pre: a >= 0
 native_riserva:4: post: result > a
 native_contenitori:13: array: index 0 out of range
+native_oggetti:25: integer division by zero
+native_oggetti:25: integer overflow

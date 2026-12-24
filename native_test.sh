@@ -8,10 +8,13 @@
 #  - i tipi al confine e le eccezioni; --native: i file che non si riscrivono, gli errori;
 #  - gli errori di compilazione elencati in test/native_err.cpl;
 #  - "native auto" (change traduzione-cpp): docs/native/numeri.cpl e test/native_auto.cpl tradotti, con la
-#    stessa uscita dei corpi cpl2; l'impronta; test/native_v2, i file generati di allora; i messaggi di
-#    test/native_auto_err.cpl; programmi casuali a seme fisso (traduci_casuali.py, SEMI="1 2 ..." per altri);
+#    stessa uscita dei corpi cpl2; l'impronta; test/native_v2, i file generati di allora; i corpi di
+#    test/native_auto_err.cpl, una volta non traducibili; programmi casuali a seme fisso (traduci_casuali.py, SEMI="1 2 ..." per altri);
 #  - array e dict in "native auto" (change contenitori-cpp): docs/native/contenitori.cpl,
-#    test/native_contenitori.cpl, test/native_v3, programmi casuali (contenitori_casuali.py, SEMIC="...").
+#    test/native_contenitori.cpl, test/native_v3, programmi casuali (contenitori_casuali.py, SEMIC="...");
+#  - oggetti in "native auto" (change oggetti-cpp): docs/native/lista.cpl e conti.cpl, test/native_oggetti.cpl,
+#    test/native_v4, ogni fixture di test/ con "module native auto" in testa, programmi casuali con classi
+#    (oggetti_casuali.py, SEMIO="...").
 # Uso: make && ./native_test.sh
 qui=$(cd "$(dirname "$0")" && pwd)
 cxx="${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -O1 -shared -fPIC"
@@ -25,7 +28,7 @@ uguale() { # uguale <nome> <atteso> <ottenuto>
 }
 con_rc() { u=$("$@" 2>&1); r=$?; echo "$u ($r)"; }   # l'uscita e il codice
 cp "$qui"/docs/native/* "$tmp"/
-mkdir "$tmp/v1" "$tmp/v2" "$tmp/v3" "$tmp/err" && cp "$qui"/test/native_v1/* "$tmp/v1"/ && cp "$qui"/test/native_v2/* "$tmp/v2"/ && cp "$qui"/test/native_v3/* "$tmp/v3"/ && cd "$tmp" || exit 2
+mkdir "$tmp/v1" "$tmp/v2" "$tmp/v3" "$tmp/v4" "$tmp/err" && cp "$qui"/test/native_v1/* "$tmp/v1"/ && cp "$qui"/test/native_v2/* "$tmp/v2"/ && cp "$qui"/test/native_v3/* "$tmp/v3"/ && cp "$qui"/test/native_v4/* "$tmp/v4"/ && cd "$tmp" || exit 2
 C="$qui/compiler"
 I="$qui/interpreter"
 
@@ -127,8 +130,8 @@ prova() { # prova <nome> <libreria> <atteso senza riserva> <atteso con riserva>
 }
 cp senza.so buona.so
 prova "missing" "" "native library not found: senza.so" "-1"
-prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 3" \
- "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 3
+prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 4" \
+ "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 4
 -1"
 prova "not a cpl2 library" vuota.so "native library senza.so: it is not a cpl2 native library" \
  "con.pcd: note: native library con.so not used: it is not a cpl2 native library
@@ -200,9 +203,9 @@ cp "$C" bin/solo
 uguale "--build, no headers" "vuota/nn.cpl: cpl2_native.h not found: --build needs the headers beside the compiler (1)" "$(con_rc bin/solo --build vuota/nn.cpl)"
 uguale "--build, nothing native" "pt.cpl: note: no native func or proc (0)" "$(con_rc "$C" --build pt)"
 uguale "--build, standard input" "--build needs a source file (1)" "$(con_rc "$C" --build < pt.cpl)"
-printf 'var int x\nfunc int! f() native auto\n  result := x\nend\n' > vuota/r.cpl; printf 'func int! g() native auto\n  var int x = 1\nend\n' > vuota/s.cpl
+printf 'module native auto\nvar int x = 3\n' > vuota/r.cpl; printf 'func int! g() native auto\n  var int x = 1\nend\n' > vuota/s.cpl
 "$C" --build vuota/r.cpl vuota/s.cpl 2> e.txt
-uguale "--build, cpl2 errors: no library" "2 1 0 " "$? $(grep -c 'cannot translate' e.txt) $(grep -c 'C++ compilation' e.txt) $(cd vuota; ls r.so s.so r_* s_* 2>/dev/null)"
+uguale "--build, cpl2 errors: no library" "2 2 0 " "$? $(grep -c 'syntax error' e.txt) $(grep -c 'C++ compilation' e.txt) $(cd vuota; ls r.so s.so r_* s_* 2>/dev/null)"
 cd ..
 
 # native auto (change traduzione-cpp)
@@ -229,24 +232,58 @@ sed 's/LIMITE := 1000/LIMITE := 100/' numeri.cpl > x; mv x numeri.cpl; "$C" nume
 uguale "changed constant" "numeri.pcd: note: native 'collatz': the cpl2 body has changed: the cpl2 body is used" "$("$I" -c uso_numeri 2>&1 >/dev/null | head -1)"
 $cxx -ffast-math -I"$qui" numeri_native.cpp -o fast.so 2> fast.txt
 uguale "-ffast-math" 1 "$(grep -c 'error: #error' fast.txt)"
-rm -rf err/*; printf 'var int x\nfunc int! f() native auto\n  result := x\nend\n? "ok"\n' > err/rotto.cpl; "$C" --native err/rotto.cpl 2> /dev/null
-uguale "cannot translate: 1 error, no C++ files, a good p-code" "1 rotto.cpl rotto.pcd ok" "$? $(ls err | tr '\n' ' ')$("$I" err/rotto)"
-grep '^-- .* | [0-9]*: ' "$qui/test/native_auto_err.cpl" | sed 's/^-- //' > casi.txt
+grep '^-- .*native auto' "$qui/test/native_auto_err.cpl" | grep '\\n' | sed 's/^-- //' > casi.txt
 while IFS= read -r r; do
-  printf '%b\n' "${r% | *}" > caso.cpl
-  a="${r##* | }"
-  uguale "cannot translate: ${r% | *}" "caso.cpl:${a%%: *}: native 'f': cannot translate: ${a#*: }" "$("$C" --native caso.cpl 2>&1)"
+  printf '%b\n' "$r" > caso.cpl; rm -f caso_native.cpp
+  uguale "translated now: $r" "0 si" "$("$C" --native caso.cpl 2> e.txt; echo $?) $(grep -v ': note: \|^caso.cpl: note' e.txt)$([ -e caso_native.cpp ] && echo si)"
 done < casi.txt
+
+# corpi che usano oggetti, "class ... native auto" e "module native auto" (change oggetti-cpp)
+cp "$qui"/test/native_oggetti.cpl "$qui"/test/native_oggetti_mod.cpl "$qui"/test/native_oggetti.out .
+"$C" native_oggetti_mod.cpl uso_lista.cpl
+uguale "objects, --build" 0 "$("$C" --build lista.cpl conti.cpl native_oggetti.cpl 2> e.txt; echo $?)"
+uguale "objects, the note" "native_oggetti.cpl:70: note: native 'piuUno': 3 of 4 instructions run in the interpreter" "$(grep piuUno e.txt)"
+uguale "objects, examples" "$(cat uso_lista.out)" "$("$I" -c uso_lista 2>&1)"
+uguale "objects, examples, no -c" "$(cat uso_lista.out)" "$("$I" uso_lista 2>&1)"
+uguale "objects, examples, --no-native" "$(cat uso_lista.out)" "$("$I" -c --no-native uso_lista 2>&1)"
+uguale "objects, native_oggetti" "$(cat native_oggetti.out)" "$("$I" -c native_oggetti 2>&1)"
+uguale "objects: interface 4" 1 "$(grep -c '{4,"lista"' lista_native.cpp)"
+(cd v4 && "$C" lista.cpl conti.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
+uguale "objects, interface 4" "$(cat uso_lista.out)" "$("$I" -c v4/uso_lista 2>&1)"
+sed 's/peso \* k + 1/peso * k + 2 - 1/' lista.cpl > x; mv x lista.cpl; "$C" lista.cpl
+uguale "objects, changed method" "lista.pcd: note: native 'nodo.somma': the cpl2 body has changed: the cpl2 body is used" "$("$I" -c uso_lista 2>&1 >/dev/null | head -1)"
+errore() { # errore <sorgente> <messaggio>
+  printf '%b\n' "$1" > caso.cpl; uguale "error: $1" "$2" "$("$C" caso.cpl 2>&1 | sed -n '1s/^caso.cpl:[0-9]*:[0-9]*: //p')"
+}
+errore 'var int x\nmodule native auto' "'module native auto' must be the first statement"
+errore 'module native altro' "after 'native' only 'auto' is allowed here, not 'altro'"
+errore 'class c native altro\nend' "after 'native' only 'auto' is allowed here, not 'altro'"
+errore 'class c\n  func int! f() native\nend' "'native' is allowed only for a func or proc of the module"
+uguale "error: module native auto in a session" "1:1: 'module native auto' is not allowed in the interactive session" "$(echo 'module native auto' | "$C" --repl 2>&1 >/dev/null | head -1)"
+
+# ogni fixture di test/ con "module native auto" al posto di una prima riga vuota: la stessa uscita
+mkdir fa fb; cp "$qui"/test/*.cpl fa/; rm -f fa/*conflicted* fa/moduli_descr* fa/native*
+for f in fa/*.cpl; do { echo "module native auto"; cat "$f"; } > "fb/${f#fa/}"; { echo; cat "$f"; } > x; mv x "$f"; done
+for d in fa fb; do
+  o=; [ $d = fb ] && o=--build
+  (cd $d; ls *.cpl | CPL2_CXXFLAGS=-O0 xargs -P 4 -I{} "$C" $o {} > /dev/null 2>&1
+   for f in "$qui"/test/*.out; do f=$(basename "$f" .out); [ -f "$f.pcd" ] && echo "$f"; done |
+     xargs -P 4 -I{} sh -c '"$0" -c -l "$1" > "$1.o" 2>&1 < /dev/null; echo $? >> "$1.o"' "$I" {})
+done
+uguale "fixtures with module native auto: libraries" si "$([ $(ls fb/*.so | wc -l) -gt 100 ] && echo si)"
+for f in fa/*.o; do uguale "module native auto: ${f#fa/}" "$(cat "$f")" "$(cat "fb/${f#fa/}" 2>&1)"; done
+
 if command -v python3 > /dev/null; then
   casuale() { # casuale <generatore> <cartella> <seme> <func>: con la libreria e in cpl2 la stessa uscita (a parte il segno di un nan)
     ulimit -v 3000000; ulimit -t 30
-    mkdir -p $2 && cd $2 && python3 "$qui/$1.py" $3 . $4 && "$C" --native r$3.cpl && "$C" u$3.cpl &&
-    $cxx -I"$qui" r$3_native.cpp -o r$3.so &&
+    mkdir -p $2 && cd $2 && python3 "$qui/$1.py" $3 . $4 && "$C" u$3.cpl &&
+    CPL2_CXXFLAGS=-O0 "$C" --build r$3.cpl 2>&1 | { ! grep -v ': note: '; } && [ -e r$3.so ] &&
     "$I" -c --no-native u$3 2>&1 | sed 's/-nan/nan/g' > c$3.txt && "$I" -c u$3 2>&1 | sed 's/-nan/nan/g' > d$3.txt &&
     cmp c$3.txt d$3.txt && [ -s c$3.txt ] && echo ok
   }
   semi=${SEMI:-1 2 3 4 5 6 7 8 9 10 11 12}
   semic=${SEMIC:-1 2 3 4 5 6 7 8 9 10 11 12}
+  semio=${SEMIO:-1 2 3 4 5 6 7 8 9 10 11 12}
   k=0
   gruppo() { # gruppo <generatore> <cartella> <func> <semi>
     g=$1; d=$2; n=$3; shift 3
@@ -257,9 +294,11 @@ if command -v python3 > /dev/null; then
   }
   gruppo traduci_casuali scalari 12 $semi
   gruppo contenitori_casuali cont 14 $semic
+  gruppo oggetti_casuali ogg 5 $semio
   wait
   for i in $semi; do uguale "random program $i" ok "$(cat scalari$i.txt)"; done
   for i in $semic; do uguale "random program with containers $i" ok "$(cat cont$i.txt)"; done
+  for i in $semio; do uguale "random program with classes $i" ok "$(cat ogg$i.txt)"; done
 else echo "native_test: python3 not found: random programs skipped" >&2; fi
 
 # test/native_err.cpl: "-- <sorgente> | <messaggio>"

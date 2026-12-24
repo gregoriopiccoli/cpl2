@@ -311,6 +311,7 @@ prova(vincoli.tupla)
 import tipi_with
 import native_riserva
 import native_contenitori
+import native_oggetti
 prova(tipi_with.f2, 9223372036854775807)
 prova(tipi_with.g, -9223372036854775808)
 prova(tipi_with.argomentoNegativo)
@@ -320,3 +321,5 @@ prova(tipi_with.isSenzaPre, -2)
 prova(native_riserva.chiama, -1)
 prova(native_riserva.sbagliata, -9223372036854775808)
 prova(native_contenitori.primo, [])
+prova(native_oggetti.dividi, -9223372036854775808, 0)
+prova(native_oggetti.dividi, -9223372036854775808, -1)
