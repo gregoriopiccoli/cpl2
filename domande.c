@@ -1,0 +1,143 @@
+// change elaborazione: l'impronta delle domande =? "frase" [ok|ko|ask #impronta].
+// QUESTION "<esito|open> <impronta scritta|-> <impronta calcolata> <frase>" sta in testa al corpo della func,
+// proc, metodo o blocco begin a cui si riferisce. L'impronta calcolata e' quella di frase, corpo e contratti,
+// costanti, tipi, func e proc del modulo nominati (chi ha una sua domanda conta con firma, contratti e frase).
+// Si calcola qui, a fine sorgente, sul p-code: fino ad allora al suo posto c'e' il numero della domanda.
+// Usa theP, nomeModulo e gli hash di traduci.c.
+
+typedef struct {elenco etichette,nascosti;} statoH;
+static elenco thePos_d;                                 // le posizioni in theP delle dichiarazioni gia' contate
+
+static void dichiarazioneConta(int pos){ordine(&thePos_d,tf("%d",pos));}
+
+static int eEtichetta(int c){
+	switch (c) {
+		case P_LABEL: case P_GOTO: case P_IF_FALSE: case P_IF_TRUE: case P_IF_OR: case P_IF_AND: case P_CASE: case P_CASE_TYPE:
+		case P_FOR_TEST: case P_FOREACH_NEXT: case P_ENDTRY: case P_ENDCATCH: case P_TRY: return 1;
+	}
+	return 0;
+}
+// un'istruzione nell'impronta. Non contano righe, numeri di etichette e di variabili nascoste, posizioni e il
+// modo di leggere un nome del modulo (dichiarato prima o dopo)
+static void hashIstr(statoH* h,int c,const char* op){
+	if (op==NULL) op="";
+	if (c==P_LINE || c==P_PURE_READ || c==P_NATIVE_ARGS) return;
+	if (c==P_LOAD_MODULE) c=P_LOAD;
+	if (c==P_STORE_MODULE) c=P_STORE;
+	hashS(tf("%d",c));
+	if (eEtichetta(c)) {
+		for(const char* p=op;*p;) {
+			int l=(int)strcspn(p," ");
+			hashS(tf("%d",ordine(&h->etichette,tf("%.*s",l,p))));
+			p+=l;while (*p==' ') p++;
+		}
+		return;
+	}
+	if (c==P_STR_CONST || c==P_BEGIN) {hashS(op);return;}
+	if (c==P_QUESTION) {                                 // solo la frase
+		for(int i=0;i<3;i++) op+=strcspn(op," ")+1;
+		hashS(op);return;
+	}
+	if (c==P_NATIVE) {                                   // firma, senza etichetta e impronta
+		const char* p=strchr(op,' ');
+		const char* q=strstr(op," #");
+		hashS(p==NULL?"":q?tf("%.*s",(int)(q-p),p):p);
+		return;
+	}
+	char* n=tf("%s",op);
+	if (c==P_LOAD || c==P_STORE || c==P_LOAD_LOCAL || c==P_STORE_LOCAL || c==P_LOAD_REF_LOCAL || c==P_STORE_REF_LOCAL || c==P_CATCH) {
+		int l=(int)strcspn(n," ");
+		if (c==P_CATCH && n[l]) hashS(tf("%d",ordine(&h->etichette,n+l+1)));
+		n[l]='\0';
+	}
+	char* u=strrchr(n,'.');
+	if (u && u[1] && strspn(u+1,"0123456789")==strlen(u+1) && c!=P_FLOAT_CONST) {
+		int q=ordine(&h->nascosti,n);
+		*u='\0';
+		n=tf("%s.%d",n,q);
+	}
+	hashS(n);
+	if (c==P_LOAD || c==P_LOADREF) {
+		nomeMod m=nomeModulo(n);
+		if (m.genere==N_FUNC || m.genere==N_COST || m.genere==N_COSTCALC || m.genere==N_TIPO) dichiarazioneConta(m.pos);
+	}
+}
+static void hashTratto(int a,int b){
+	statoH h;
+	memset(&h,0,sizeof(h));
+	for(int i=a;i<b;i++) hashIstr(&h,theP[i].cod,theP[i].op);
+	free(h.etichette.v);free(h.nascosti.v);
+}
+// i contratti di una funzione, copiati da corniceChiudi nel formato del .pcd
+static void hashTesto(const char* t){
+	statoH h;
+	memset(&h,0,sizeof(h));
+	while (t && *t) {
+		int l=(int)strcspn(t,"\n");
+		hashIstr(&h,(unsigned char)t[0]-31,tf("%.*s",l-1,t+1));
+		t+=l;if (*t) t++;
+	}
+	free(h.etichette.v);free(h.nascosti.v);
+}
+static int rigaPrimaDi(int i){while (i>0 && theP[i-1].cod!=P_LINE) i--;return i;}
+static int fineFunz(int i){
+	while (i<nP && theP[i].cod!=P_ENDFUNC && theP[i].cod!=P_ENDPROC && theP[i].cod!=P_ABSTRACT) i++;
+	return i;
+}
+static int numeroDomanda(const char* op){               // il segnaposto: "<esito> <scritta> <numero> <frase>"
+	const char* p=strchr(op,' ');
+	p=p?strchr(p+1,' '):NULL;
+	return p?atoi(p+1):0;
+}
+// una dichiarazione del modulo nominata dal codice della domanda
+static void hashDichiarazione(int pos){
+	int c=theP[pos].cod;
+	if (c!=P_FUNC && c!=P_PROC) {hashTratto(rigaPrimaDi(pos),pos+1);return;}
+	int fine=fineFunz(pos),d=-1,p=pos;
+	for(int i=pos;i<fine && d<0 && theP[i].cod!=P_BEGIN;i++) if (theP[i].cod==P_QUESTION) d=i;
+	if (d<0) {hashTratto(rigaPrimaDi(pos),fine);return;}
+	while (p<fine && theP[p].cod!=P_ENDPARM) p++;
+	hashTratto(rigaPrimaDi(pos),p+1);
+	int n=numeroDomanda(theP[d].op);
+	if (n>0 && n<=nDomande) hashTesto(theDomande[n-1]);
+	hashIstr(NULL,P_QUESTION,theP[d].op);
+}
+
+// fine del sorgente: mette le impronte al posto dei numeri. Prima di improntePcode, che rilegge il p-code
+static void improntaDomande(void){
+	if (nDomande==0) return;
+	pcodeLeggi(1);
+	unsigned* imp=calloc(nP+1,sizeof(unsigned));
+	for(int k=0;k<nP;k++) {
+		if (theP[k].cod!=P_QUESTION) continue;
+		int a=k,b;
+		while (a>0 && theP[a].cod!=P_BEGIN && theP[a].cod!=P_FUNC && theP[a].cod!=P_PROC) a--;   // in testa: e' la sua
+		theH=2166136261u;
+		thePos_d.v=NULL;thePos_d.n=0;
+		if (theP[a].cod==P_BEGIN) {
+			int prof=0;
+			for(b=a;b<nP;b++) {
+				if (theP[b].cod==P_BEGIN) prof++;
+				if (theP[b].cod==P_ENDBEGIN && --prof==0) break;
+			}
+		} else {
+			b=fineFunz(a);
+			dichiarazioneConta(a);                           // la ricorsione non la conta di nuovo
+			a=rigaPrimaDi(a);
+		}
+		int gia=thePos_d.n;
+		hashTratto(a,b);
+		for(int i=gia;i<thePos_d.n;i++) hashDichiarazione(atoi(thePos_d.v[i]));
+		free(thePos_d.v);
+		imp[k]=theH;
+	}
+	for(int k=0;k<nP;k++) {
+		if (theP[k].cod!=P_QUESTION) continue;
+		const char* p=strchr(theP[k].op,' ');
+		p=strchr(p+1,' ')+1;
+		char h[12];
+		sprintf(h,"%08x",imp[k]);
+		memcpy(emit_buf+theP[k].pos+1+(p-theP[k].op),h,8);
+	}
+	free(imp);
+}

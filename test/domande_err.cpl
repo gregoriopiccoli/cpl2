@@ -1,0 +1,23 @@
+-- errori di compilazione di =? (change elaborazione): da provare a mano, uno alla volta
+--
+-- =? "x"                                 '=?' must be the first statement of a func, proc, method or begin block
+--
+-- func int f()
+--   result := 0
+--   =? "x"                               '=?' must be the first statement of a func, proc, method or begin block
+-- end
+--
+-- func int f()
+--   pre 1 = 1
+--   =? "x"                               lo stesso
+--   =? "y"                               lo stesso
+-- end
+--
+-- if true
+--   =? "x"                               lo stesso
+-- end
+--
+-- =? "x" forse #3f2a91c0                 after '=?' only 'ok', 'ko' or 'ask' is allowed, not 'forse'
+-- =? "x" ok #3f2a                        malformed fingerprint
+-- =? "x" ok                              syntax error: unexpected end of line, expected a fingerprint
+? "ok"

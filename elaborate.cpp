@@ -1,0 +1,917 @@
+// elaborate: svolge i -? ed esamina i =? di un sorgente cpl2 con un assistente esterno (change elaborazione).
+//
+//   ./elaborate prog.cpl            riscrive prog.cpl: -? diventa codice sotto un =?, =? riceve prove ed esito
+//
+// L'assistente e' un comando scelto dall'utente: riceve la richiesta su stdin e risponde su stdout con pezzi di
+// testo. Non scrive file: le voci le controlla e le mette al loro posto questo programma, quindi l'esame di un =?
+// non puo' cambiare le istruzioni. Tutto si prova in una cartella temporanea (compiler, verify, interpreter -l);
+// il sorgente si scrive una volta sola, alla fine. Le istruzioni per l'assistente sono in docs/elaborazione in
+// cpl2.md. Il compilatore, verify e l'interprete sono quelli accanto a elaborate.
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <random>
+#include <set>
+#include <sstream>
+#include <thread>
+#include <vector>
+#include "pcodes.h"
+#include "cli.c"
+#include "jit.cpp"
+#ifndef _WIN32
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+using namespace std;
+namespace fs=std::filesystem;
+
+static const int TENTATIVI=3;
+static const int SECONDI=10;
+
+static int elencaOpzione,provaOpzione,runOpzione,helpOpzione;
+static const char *rigaOpzione,*assistenteOpzione;
+static const cliOpzione tabOpzioni[]={
+  {"list",0,nullptr,"list the marks and write nothing",CLI_OPZIONE,&elencaOpzione},
+  {"line",0,nullptr,"<n>: only the mark on line n, whatever its verdict",CLI_VALORE,&rigaOpzione},
+  {"dry-run",0,nullptr,"print the resulting source, do not write it",CLI_OPZIONE,&provaOpzione},
+  {"assistant",0,nullptr,"<command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)",CLI_VALORE,&assistenteOpzione},
+  {"run",0,nullptr,"run laws and tests even if the program uses the module file",CLI_OPZIONE,&runOpzione},
+  {"help",'h',nullptr,"print this help",CLI_OPZIONE,&helpOpzione},
+};
+static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
+
+static void uso(FILE* f){
+  fprintf(f,"usage: elaborate [options] <source>\n"
+            "writes the code asked by -? \"...\" and answers the questions =? \"...\" of a cpl2 source\n");
+  for (const cliOpzione& o:tabOpzioni) {
+    string n=string("--")+o.lungo+(o.corto?string(", -")+o.corto:"");
+    fprintf(f,"  %-14s %s\n",n.c_str(),o.descrizione);
+  }
+}
+
+// --- il sorgente: token, istruzioni, unita' (func, proc, begin) ---------------------------------
+
+struct Tok { string s; char k; };        // k: 'i' nome o parola, 's' stringa, 'n' numero, '#' data o impronta, 'p' segno
+struct Ist {                              // un'istruzione, dalla riga r0 alla riga r1
+  vector<Tok> t;
+  int r0=0,r1=0,unita=0,prof=0;
+  bool sola=true;                         // nessun'altra istruzione sulle sue righe
+};
+struct Unita {
+  char tipo;                              // 'M' modulo, 'f' func, 'p' proc, 'b' begin, 'l' legge
+  string nome;                            // C.m per un metodo
+  bool metodo=false;
+  int r0=0,r1=0,fine=0,padre=0,prof=0;    // righe della testata, dell'end; profondita' dei blocchi nel corpo
+  bool freccia=false;                     // testata con >>
+};
+struct Testo {
+  vector<string> righe;                   // senza fine riga
+  vector<string> senzaCommenti;
+  vector<Ist> ist;
+  vector<Unita> unita;
+  string errore;                          // stringa o commento non chiusi, blocchi sbilanciati
+};
+
+static bool lettera(char c){return isalnum((unsigned char)c) || c=='_' || (c&0x80);}
+
+static Testo analizza(const vector<string>& righe){
+  Testo T;
+  T.righe=righe;
+  bool commento=false;
+  int parentesi=0;
+  Ist x;
+  vector<Ist> grezze;
+  auto chiudi=[&]{ if (!x.t.empty()) grezze.push_back(x); x=Ist(); parentesi=0; };
+  for (int r=1;r<=(int)righe.size();r++) {
+    const string& s=righe[r-1];
+    string pulita;
+    size_t i=0;
+    auto metti=[&](const string& t,char k){ if (x.t.empty()) x.r0=r; x.r1=r; x.t.push_back({t,k}); };
+    while (i<s.size()) {
+      if (commento) {
+        size_t p=s.find("*/",i);
+        if (p==string::npos) break;
+        commento=false; i=p+2; continue;
+      }
+      char c=s[i];
+      if (c==' ' || c=='\t' || c=='\r') { pulita+=c; i++; continue; }
+      if (s.compare(i,2,"/*")==0) { commento=true; i+=2; continue; }
+      if (s.compare(i,2,"--")==0 || s.compare(i,2,"//")==0) break;
+      size_t a=i;
+      if (c=='"' || c=='\'') {
+        size_t p=s.find(c,i+1);
+        if (p==string::npos) { if (T.errore.empty()) T.errore="unterminated string"; p=s.size()-1; }
+        metti(s.substr(i+1,p>i?p-i-1:0),'s'); i=p+1;
+      } else if (c=='#') {
+        bool domanda=!x.t.empty() && x.t[0].s=="=?";
+        size_t p=i+1;
+        if (domanda) while (p<s.size() && lettera(s[p])) p++;
+        else { while (p<s.size() && s[p]!='#') p++; if (p<s.size()) p++; }
+        metti(s.substr(i,p-i),'#'); i=p;
+      } else if (isdigit((unsigned char)c)) {
+        size_t p=i;
+        while (p<s.size() && (isdigit((unsigned char)s[p]) || s[p]=='_' || (s[p]=='.' && s.compare(p,3,"...")!=0))) p++;
+        metti(s.substr(i,p-i),'n'); i=p;
+      } else if (lettera(c)) {
+        size_t p=i;
+        while (p<s.size() && lettera(s[p])) p++;
+        metti(s.substr(i,p-i),'i'); i=p;
+      } else if (c==';') { pulita+=c; i++; if (parentesi==0) chiudi(); continue; }
+      else {
+        static const char* doppi[]={"...",">>",">=","<=",":=","<>","->"};
+        string t(1,c);
+        for (const char* d:doppi) if (s.compare(i,strlen(d),d)==0) { t=d; break; }
+        if (x.t.empty() && s.compare(i,2,"=?")==0) t="=?";
+        metti(t,'p');
+        if (t=="(" || t=="[" || t=="{") parentesi++;
+        if ((t==")" || t=="]" || t=="}") && parentesi>0) parentesi--;
+        i+=t.size();
+      }
+      pulita+=s.substr(a,i-a);
+    }
+    T.senzaCommenti.push_back(pulita);
+    if (parentesi==0) chiudi();
+  }
+  if (parentesi>0 && T.errore.empty()) T.errore="a bracket is not closed";
+  chiudi();
+  if (commento && T.errore.empty()) T.errore="a comment is not closed";
+
+  // istruzioni e blocchi, come tracciaBlocchi del compilatore
+  struct Blocco { string parola; int unita; string classe; };
+  vector<Blocco> pila;
+  T.unita.push_back({'M',""});
+  T.unita[0].fine=(int)righe.size();
+  auto corrente=[&]{ for (int k=(int)pila.size()-1;k>=0;k--) if (pila[k].unita>0) return pila[k].unita; return 0; };
+  auto apriUnita=[&](char tipo,const string& nome,bool metodo,const Ist& q){
+    Unita u{tipo,nome};
+    u.metodo=metodo; u.r0=q.r0; u.r1=q.r1; u.fine=0; u.padre=corrente(); u.prof=(int)pila.size()+1;
+    int liv=0;
+    for (const Tok& t:q.t) { if (t.k!='p') continue; if (strchr("([{",t.s[0])) liv++; if (strchr(")]}",t.s[0])) liv--; if (liv==0 && t.s==">>") u.freccia=true; }
+    T.unita.push_back(u);
+    return (int)T.unita.size()-1;
+  };
+  for (size_t n=0;n<grezze.size();n++) {
+    Ist q=grezze[n];
+    if (n>0 && grezze[n-1].r1>=q.r0) q.sola=false;
+    if (n+1<grezze.size() && grezze[n+1].r0<=q.r1) q.sola=false;
+    string p=q.t[0].k=='s'?"":q.t[0].s;
+    if (p=="end" || p=="until") {
+      if (pila.empty()) { if (T.errore.empty()) T.errore="an 'end' without its block"; }
+      else { if (pila.back().unita>0) T.unita[pila.back().unita].fine=q.r1; pila.pop_back(); }
+      q.unita=corrente(); q.prof=(int)pila.size();
+      T.ist.push_back(q);
+      continue;
+    }
+    q.unita=corrente(); q.prof=(int)pila.size();
+    T.ist.push_back(q);
+    bool inClasse=!pila.empty() && (pila.back().parola=="class" || pila.back().parola=="with");
+    string classe=inClasse?pila.back().classe:"";
+    if (p=="if" || p=="for" || p=="while" || p=="switch" || p=="try" || p=="repeat" || (p=="with" && inClasse))
+      pila.push_back({p,0,classe});
+    else if (p=="class") {
+      string nome; int liv=0;
+      for (size_t k=1;k<q.t.size() && nome.empty();k++) {
+        if (q.t[k].s=="[") liv++; else if (q.t[k].s=="]") liv--; else if (liv==0 && q.t[k].k=='i') nome=q.t[k].s;
+      }
+      pila.push_back({p,0,nome});
+    }
+    else if (p=="begin") { int u=apriUnita('b',"",false,q); pila.push_back({p,u,""}); }
+    else if (p=="func" || p=="proc" || (p=="..." && q.t.size()>1)) {
+      bool ripresa=p=="...";
+      if (ripresa) p=q.t[1].s;
+      string nome; int liv=0; bool corpo=true;
+      for (size_t k=1;k<q.t.size();k++) {
+        const string& s=q.t[k].k=='s'?"":q.t[k].s;
+        if (s=="(" || s=="[" || s=="{") { if (liv==0 && s=="(" && nome.empty() && q.t[k-1].k=='i' && k>1) nome=q.t[k-1].s; liv++; }
+        else if (s==")" || s=="]" || s=="}") liv--;
+        else if (liv==0 && s=="abstract") corpo=false;
+        else if (liv==0 && s=="native" && !(k+1<q.t.size() && q.t[k+1].s=="auto")) corpo=false;
+        else if (liv==0 && s=="..." && k+1==q.t.size()) corpo=false;
+      }
+      if (ripresa) { nome=""; for (size_t k=2;k<q.t.size();k++) nome+=q.t[k].s; corpo=true; }
+      else if (inClasse) nome=classe+"."+nome;
+      if (corpo) { int u=apriUnita(p=="func"?'f':'p',nome,nome.find('.')!=string::npos,q); pila.push_back({p,u,""}); }
+    }
+    else if (p=="law") {
+      size_t k=0; int liv=0;
+      while (k<q.t.size() && q.t[k].s!="(") k++;
+      for (;k<q.t.size();k++) { if (q.t[k].s=="(") liv++; if (q.t[k].s==")" && --liv==0) break; }
+      if (k+1==q.t.size()) { int u=apriUnita('l',"",false,q); pila.push_back({p,u,""}); }
+    }
+  }
+  if (!pila.empty() && T.errore.empty()) T.errore="'"+pila.back().parola+"' has no matching 'end'";
+  return T;
+}
+static string prima(const Ist& q){return q.t[0].k=='s'?"":q.t[0].s;}
+
+// --- file e processi ----------------------------------------------------------------------------
+
+static bool leggiFile(const fs::path& p,string& s){
+  ifstream f(p,ios::binary);
+  if (!f) return false;
+  stringstream b; b<<f.rdbuf(); s=b.str();
+  return true;
+}
+static bool scriviFile(const fs::path& p,const string& s){
+  ofstream f(p,ios::binary);
+  f<<s; f.close();
+  return bool(f);
+}
+static vector<string> dividi(const string& s){
+  vector<string> v; string r;
+  for (char c:s) { if (c=='\n') { if (!r.empty() && r.back()=='\r') r.pop_back(); v.push_back(r); r.clear(); } else r+=c; }
+  if (!r.empty()) v.push_back(r);
+  return v;
+}
+static string unisci(const vector<string>& v,const string& aCapo="\n"){string s; for (const string& r:v) s+=r+aCapo; return s;}
+static string rifila(const string& s){
+  size_t a=s.find_first_not_of(" \t\r\n"), b=s.find_last_not_of(" \t\r\n");
+  return a==string::npos?"":s.substr(a,b-a+1);
+}
+static string rientro(const string& s){size_t a=s.find_first_not_of(" \t"); return s.substr(0,a==string::npos?s.size():a);}
+
+static fs::path radice,lavoro;            // gli strumenti; la cartella temporanea
+struct Pulizia { ~Pulizia(){ error_code e; if (!lavoro.empty()) fs::remove_all(lavoro,e); } };
+static string strumento(const char* n){
+#ifdef _WIN32
+  return jitQuota((radice/(string(n)+".exe")).string());
+#else
+  return jitQuota((radice/n).string());
+#endif
+}
+// lancia un comando della shell; secondi 0: senza limite. Ritorna il codice d'uscita, -1 non partito o ucciso, -2 tempo scaduto
+static int lancia(string cmd,const fs::path& dir,const fs::path& in,const fs::path& out,const fs::path& err,int secondi){
+  if (!in.empty()) cmd="("+cmd+") < "+jitQuota(in.string()); else cmd="("+cmd+")";
+  if (!out.empty()) cmd+=" > "+jitQuota(out.string());
+  if (!err.empty()) cmd+=" 2> "+jitQuota(err.string());
+  fflush(nullptr);
+#ifdef _WIN32
+  if (!dir.empty()) cmd="cd /d "+jitQuota(dir.string())+" && "+cmd;
+  return system(("\""+cmd+"\"").c_str());            // senza limite di tempo
+#else
+  pid_t p=fork();
+  if (p<0) return -1;
+  if (p==0) {
+    if (secondi>0) {
+      setpgid(0,0);
+      rlimit l{(rlim_t)2<<30,(rlim_t)2<<30}, f{(rlim_t)10<<20,(rlim_t)10<<20};   // 2 GB di memoria, 10 MB per file
+      setrlimit(RLIMIT_AS,&l); setrlimit(RLIMIT_FSIZE,&f);
+    }
+    if (!dir.empty() && chdir(dir.c_str())!=0) _exit(127);
+    execl("/bin/sh","sh","-c",cmd.c_str(),(char*)nullptr);
+    _exit(127);
+  }
+  int st=0;
+  if (secondi<=0) { while (waitpid(p,&st,0)<0 && errno==EINTR) {} }
+  else {
+    auto fine=chrono::steady_clock::now()+chrono::seconds(secondi);
+    while (waitpid(p,&st,WNOHANG)==0) {
+      if (chrono::steady_clock::now()>fine) { kill(-p,SIGKILL); kill(p,SIGKILL); waitpid(p,&st,0); return -2; }
+      this_thread::sleep_for(chrono::milliseconds(20));
+    }
+    kill(-p,SIGKILL);                                 // un figlio rimasto in giro
+  }
+  return WIFEXITED(st)?WEXITSTATUS(st):-1;
+#endif
+}
+
+// --- il programma nella cartella temporanea -----------------------------------------------------
+
+static string nomeBase;                   // prog
+static bool usaFile;                      // il programma o un modulo importato importa file
+
+static bool haPcode(const string& pcd,int codice,const string& op){return pcd.find("\n"+string(1,(char)(codice+31))+op+"\n")!=string::npos;}
+
+// copia i moduli importati (i sorgenti, o il .pcd se il sorgente non c'e') e li compila
+static void copiaModuli(const fs::path& origine,const fs::path& rel,const vector<string>& righe,set<string>& visti){
+  Testo T=analizza(righe);
+  auto uno=[&](const string& nome){
+    string f=nome; replace(f.begin(),f.end(),'.','/');
+    fs::path r=(rel/f).lexically_normal();
+    if (!visti.insert(r.string()).second) return;
+    error_code e;
+    fs::path cpl=origine/r, qui=lavoro/r;
+    cpl+=".cpl"; qui+=".cpl";
+    fs::path pcd=origine/r, qp=lavoro/r;
+    pcd+=".pcd"; qp+=".pcd";
+    string s;
+    if (leggiFile(cpl,s)) {
+      fs::create_directories(qui.parent_path(),e);
+      scriviFile(qui,s);
+      copiaModuli(origine,r.parent_path(),dividi(s),visti);
+      lancia(strumento("compiler")+" "+jitQuota(qui.string()),"","",lavoro/"mod.out",lavoro/"mod.err",0);
+    } else if (fs::exists(pcd,e)) { fs::create_directories(qp.parent_path(),e); fs::copy_file(pcd,qp,e); }
+    if (leggiFile(qp,s)) { if (haPcode(s,P_IMPORTID,"file")) usaFile=true; }
+  };
+  for (const Ist& q:T.ist) {
+    string p=prima(q), nome;
+    if (p!="import" && p!="from") continue;
+    for (size_t k=1;k<q.t.size();k++) {
+      const string& s=q.t[k].s;
+      if (s=="," || (p=="from" && s=="import")) { if (!nome.empty()) uno(nome); nome.clear(); if (p=="from") break; }
+      else nome+=s;
+    }
+    if (!nome.empty() && p=="import") uno(nome);
+  }
+}
+
+struct Domanda { string esito,scritta,calcolata; };
+struct Compilato { bool ok=false; string errori; map<int,Domanda> domande; };   // per riga
+static Compilato compila(const vector<string>& righe){
+  Compilato c;
+  fs::path cpl=lavoro/(nomeBase+".cpl"), pcd=lavoro/(nomeBase+".pcd");
+  scriviFile(cpl,unisci(righe));
+  int rc=lancia(strumento("compiler")+" "+jitQuota(nomeBase+".cpl"),lavoro,"",lavoro/"comp.out",lavoro/"comp.err",0);
+  leggiFile(lavoro/"comp.err",c.errori);
+  c.ok=rc==0;
+  if (!c.ok) { if (c.errori.empty()) c.errori="the compiler could not be run"; return c; }
+  string s;
+  leggiFile(pcd,s);
+  if (haPcode(s,P_IMPORTID,"file")) usaFile=true;
+  int riga=0;
+  for (const string& r:dividi(s)) {
+    if (r.empty()) continue;
+    int cod=(unsigned char)r[0]-31;
+    if (cod==P_LINE) riga=atoi(r.c_str()+1);
+    if (cod!=P_QUESTION) continue;
+    istringstream is(r.substr(1));
+    Domanda d; is>>d.esito>>d.scritta>>d.calcolata;
+    c.domande[riga]=d;
+  }
+  return c;
+}
+
+// --- i segni ------------------------------------------------------------------------------------
+
+struct Segno {
+  bool domanda;                           // =? (altrimenti -?)
+  int riga,ist;                           // ist: indice in Testo::ist, -1 dentro un'espressione
+  string frase,stato;
+};
+static vector<Segno> segni(const Testo& T,const Compilato& c){
+  vector<Segno> v;
+  for (int k=0;k<(int)T.ist.size();k++) {
+    const Ist& q=T.ist[k];
+    if (prima(q)=="=?" && q.t.size()>1) {
+      Segno s{true,q.r0,k,q.t[1].s,"open"};
+      auto d=c.domande.find(q.r0);
+      if (d!=c.domande.end() && d->second.esito!="open") s.stato=d->second.scritta==d->second.calcolata?d->second.esito:"outdated";
+      v.push_back(s);
+      continue;
+    }
+    for (size_t j=0;j+2<q.t.size();j++)
+      if (q.t[j].s=="-" && q.t[j].k=='p' && q.t[j+1].s=="?" && q.t[j+1].k=='p' && q.t[j+2].k=='s') {
+        bool sola=j==0 && q.t.size()==3;
+        v.push_back({false,q.r0,sola?k:-1,q.t[j+2].s,sola?"to write":"inside an expression: not elaborated"});
+      }
+  }
+  return v;
+}
+
+// --- la risposta dell'assistente ----------------------------------------------------------------
+
+struct Risposta {
+  string esito;
+  vector<string> commenti,testa,dopo,codice;
+  vector<pair<int,string>> punti;         // riga, istruzione
+  bool haCodice=false;
+};
+static string testoTok(const string& s){  // un'istruzione senza differenze di spazi, per riconoscere un doppione
+  string r;
+  for (const Ist& q:analizza({s}).ist) for (const Tok& t:q.t) r+=t.k=='s'?"\""+t.s+"\" ":t.s+" ";
+  return r;
+}
+// una voce di una riga: un'istruzione sola, che comincia con una delle parole ammesse
+static string controllaVoce(const string& s,const set<string>& ammesse,const char* voce){
+  Testo t=analizza({s});
+  string elenco; for (const string& a:ammesse) elenco+=(elenco.empty()?"":" or ")+a;
+  if (t.ist.size()!=1 || !ammesse.count(prima(t.ist[0]))) return string("'")+voce+"' needs one "+elenco+" statement: "+s;
+  if (!t.errore.empty()) return t.errore+": "+s;
+  if (s.size()>1800) return "line too long: "+s.substr(0,60)+"...";
+  return "";
+}
+static bool haParola(const Testo& t,const string& p){
+  for (const Ist& q:t.ist) for (const Tok& x:q.t) if (x.k=='i' && x.s==p) return true;
+  return false;
+}
+static string leggiRisposta(const string& testo,bool domanda,Risposta& R){
+  bool inCodice=false;
+  for (const string& grezza:dividi(testo)) {
+    string r=rifila(grezza);
+    if (inCodice) {
+      if (r=="end code") inCodice=false; else R.codice.push_back(grezza);
+      continue;
+    }
+    if (r.empty() || r.compare(0,3,"```")==0) continue;
+    size_t b=r.find(' ');
+    string voce=r.substr(0,b), resto=b==string::npos?"":rifila(r.substr(b));
+    string e;
+    if (voce=="code" && resto.empty()) {
+      if (domanda) return "'code' is not allowed for =?: the existing statements cannot be changed";
+      if (R.haCodice) return "'code' is repeated";
+      R.haCodice=inCodice=true;
+    }
+    else if (voce=="verdict") {
+      if (!domanda) return "'verdict' is not allowed for -?: the question is answered by a later run";
+      if (resto!="ok" && resto!="ko" && resto!="ask") return "the verdict must be ok, ko or ask, not '"+resto+"'";
+      if (!R.esito.empty()) return "'verdict' is repeated";
+      R.esito=resto;
+    }
+    else if (voce=="comment") { if (resto.size()>1800) return "comment too long"; R.commenti.push_back(resto); }
+    else if (voce=="head") { e=controllaVoce(resto,{"pre","post"},"head"); R.testa.push_back(resto); }
+    else if (voce=="after") { e=controllaVoce(resto,{"law","test"},"after"); R.dopo.push_back(resto); }
+    else if (voce=="at") {
+      size_t c=resto.find(' ');
+      string n=resto.substr(0,c), s=c==string::npos?"":rifila(resto.substr(c));
+      if (n.empty() || n.find_first_not_of("0123456789")!=string::npos || n.size()>7) return "'at' needs a line number: "+r;
+      e=controllaVoce(s,{"assert","invariant"},"at"); R.punti.push_back({atoi(n.c_str()),s});
+    }
+    else return "unknown line in the answer: "+r;
+    if (!e.empty()) return e;
+  }
+  if (inCodice) return "'code' without 'end code'";
+  if (domanda && R.esito.empty()) return "the answer has no 'verdict'";
+  if (!domanda && !R.haCodice) return "the answer has no 'code'";
+  if (R.haCodice) {
+    Testo t=analizza(R.codice);
+    if (!t.errore.empty()) return "in the code: "+t.errore;
+    if (t.ist.empty()) return "the code is empty";
+    if (haParola(t,"assume")) return "'assume' is not allowed";
+    for (const Ist& q:t.ist) {
+      string p=prima(q);
+      if (q.prof==0 && (p=="pre" || p=="post")) return "put contracts in 'head', not in the code: "+p;
+      if (p=="=?") return "the code cannot contain =?";
+      for (size_t j=0;j+2<q.t.size();j++) if (q.t[j].s=="-" && q.t[j+1].s=="?" && q.t[j+2].k=='s') return "the code cannot contain -?";
+    }
+  }
+  return "";
+}
+
+// --- il sorgente con la risposta ----------------------------------------------------------------
+
+struct Esito {                            // il sorgente candidato e dove sta l'unita' della domanda
+  vector<string> righe;
+  int rigaDomanda=0;
+  vector<int> dove;                       // la riga nuova di ogni riga di prima (indice: la riga)
+  vector<string> pre;                     // i pre aggiunti: cambiano che cosa e' ammesso per chi chiama
+};
+static string segnaposto;                 // l'impronta provvisoria degli esiti scritti in questo lancio
+
+static bool nomeDi(const Ist& q,const string& nome){   // law nome.x, test nome
+  return q.t.size()>1 && (prima(q)=="law" || prima(q)=="test") && q.t[1].s==nome;
+}
+static string applica(const Testo& T,const Segno& s,const Risposta& R,Esito& E){
+  const Ist& q=T.ist[s.ist];
+  const Unita& u=T.unita[q.unita];
+  bool nuovoBlocco=false;
+  if (!s.domanda) {
+    // unica istruzione del corpo, a parte i contratti: il codice va nel corpo; altrimenti in un begin
+    nuovoBlocco=u.tipo!='f' && u.tipo!='p' && u.tipo!='b';
+    for (int k=0;k<(int)T.ist.size();k++) {
+      if (k==s.ist || T.ist[k].unita!=q.unita || T.ist[k].r0>=u.fine) continue;
+      string p=prima(T.ist[k]);
+      if (p!="pre" && p!="post") nuovoBlocco=true;
+    }
+    if (q.prof!=u.prof) nuovoBlocco=true;
+  }
+  bool dichiarata=(u.tipo=='f' || u.tipo=='p') && !u.metodo && !nuovoBlocco;
+  if (!R.dopo.empty() && !dichiarata) return "laws and tests need a func or proc of the module: use 'head' and 'at' here";
+  for (const string& d:R.dopo) if (!nomeDi(analizza({d}).ist[0],u.nome)) return "laws and tests must be about "+u.nome+": "+d;
+
+  const string ind=rientro(T.righe[q.r0-1]);
+  map<int,vector<string>> prima_;         // righe da mettere prima di una riga: gli invariant, poi gli assert
+  // quello che c'e' gia' non si ripete
+  set<string> gia;
+  for (const Ist& k:T.ist) if ((k.r0>=u.r0 && k.r0<=u.fine) || prima(k)=="law" || prima(k)=="test") { string r; for (const Tok& t:k.t) r+=t.k=='s'?"\""+t.s+"\" ":t.s+" "; gia.insert(r); }
+  set<string> commentiGia;
+  for (int r=u.r0;r<=u.fine && r>0;r++) { string c=rifila(T.righe[r-1]); if (c.compare(0,2,"--")==0) commentiGia.insert(rifila(c.substr(2))); }
+
+  vector<string> testa;
+  string in=nuovoBlocco?ind+"  ":ind;
+  for (const string& c:R.commenti) if (!commentiGia.count(rifila(c))) testa.push_back(in+"-- "+c);
+  for (const string& h:R.testa) if (nuovoBlocco || !gia.count(testoTok(h))) {
+    testa.push_back(in+h);
+    if (h.compare(0,3,"pre")==0) E.pre.push_back(h);
+  }
+  string riga="=? \""+s.frase+"\"";
+  if (s.frase.find('"')!=string::npos) riga="=? '"+s.frase+"'";
+  vector<pair<int,string>> punti=R.punti;
+  stable_partition(punti.begin(),punti.end(),[](const pair<int,string>& x){return x.second.compare(0,9,"invariant")==0;});
+  for (auto& [n,a]:punti) {
+    const Ist* k=nullptr;
+    for (const Ist& x:T.ist) if (x.r0==n) { k=&x; break; }
+    if (!s.domanda) return "'at' is not allowed for -?: write asserts and invariants in the code";
+    if (k==nullptr || n<=q.r0 || n>=u.fine) return "'at "+to_string(n)+"' is not the first line of a statement of this body";
+    string p=prima(*k), c=rientro(T.righe[n-1]);
+    if (gia.count(testoTok(a))) continue;
+    if (a.compare(0,9,"invariant")==0) {
+      if (p!="for" && p!="while" && p!="repeat") return "'at "+to_string(n)+" invariant': line "+to_string(n)+" is not the head of a loop";
+      prima_[k->r1+1].push_back(c+"  "+a);
+    } else prima_[n].push_back(c+a);
+  }
+  vector<string>& o=E.righe;
+  if (s.domanda) {
+    // resta tutto: cambia solo l'esito sulla riga della domanda
+    const string& vecchia=T.righe[q.r0-1];
+    string pulita=T.senzaCommenti[q.r0-1], coda;
+    size_t f=pulita.find_last_not_of(" \t");
+    if (f!=string::npos && vecchia.compare(0,f+1,pulita,0,f+1)==0) coda=rifila(vecchia.substr(f+1));
+    riga+=" "+R.esito+" #"+segnaposto+(coda.empty()?"":"  "+coda);
+  }
+  // dopo l'end e le leggi e i test che lo seguono
+  int dopo=u.fine;
+  if (!R.dopo.empty())
+    for (const Ist& k:T.ist) if (k.r0==dopo+1 && nomeDi(k,u.nome)) dopo=k.r1;
+  // un -? che diventa il corpo: la domanda va in testa, prima dei contratti
+  int inTesta=0;
+  if (!s.domanda && !nuovoBlocco)
+    for (const Ist& k:T.ist) if (k.unita==q.unita && k.r0>u.r1) { inTesta=k.r0; break; }
+  size_t comune=string::npos;
+  for (const string& c:R.codice) if (!rifila(c).empty()) comune=min(comune,rientro(c).size());
+  auto codice=[&](const string& i){ for (const string& c:R.codice) o.push_back(rifila(c).empty()?"":i+c.substr(min(comune,c.size()))); };
+  E.dove.assign(T.righe.size()+1,0);
+  for (int r=1;r<=(int)T.righe.size();r++) {
+    if (prima_.count(r)) for (const string& x:prima_[r]) o.push_back(x);
+    if (r==inTesta) { E.rigaDomanda=(int)o.size()+1; o.push_back(ind+riga); for (const string& x:testa) o.push_back(x); }
+    E.dove[r]=(int)o.size()+1;
+    if (r!=q.r0) o.push_back(T.righe[r-1]);
+    else if (s.domanda) { E.rigaDomanda=(int)o.size()+1; o.push_back(ind+riga); for (const string& x:testa) o.push_back(x); }
+    else if (nuovoBlocco) {
+      o.push_back(ind+"begin");
+      E.rigaDomanda=(int)o.size()+1;
+      o.push_back(ind+"  "+riga);
+      for (const string& x:testa) o.push_back(x);
+      codice(ind+"  ");
+      o.push_back(ind+"end");
+    } else codice(ind);
+    if (r==dopo) for (const string& x:R.dopo) if (!gia.count(testoTok(x))) o.push_back(rientro(T.righe[u.fine-1])+x);
+  }
+  if (nuovoBlocco) E.pre.clear();          // il blocco non ha chiamanti
+  return "";
+}
+
+// --- le prove -----------------------------------------------------------------------------------
+
+struct Prove {
+  int post=0,postDimostrati=0,test=0;     // dell'unita' della domanda
+  vector<string> falliti,confutati;       // righe del rapporto
+  vector<string> postConfutati;
+  bool eseguito=false,verificato=false;
+  string nota;                            // perche' non si e' eseguito, o come e' finito il programma
+  string errore;                          // la risposta non va bene
+  string fermo;                           // il programma si ferma nel codice della domanda
+};
+static Prove prova(const vector<string>& righe,int rigaDomanda){
+  Prove P;
+  Testo T=analizza(righe);
+  int iu=0;
+  for (const Ist& q:T.ist) if (q.r0==rigaDomanda) iu=q.unita;
+  const Unita& u=T.unita[iu];
+  bool delModulo=(u.tipo=='f' || u.tipo=='p') && !u.metodo;
+  if (u.freccia) P.post++;
+  for (const Ist& q:T.ist) {
+    if (q.unita==iu && prima(q)=="post") P.post++;
+    if (delModulo && prima(q)=="test" && nomeDi(q,u.nome)) P.test++;
+  }
+  string out,err;
+  // verify
+  int rc=lancia(strumento("verify")+" --all "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
+  if (rc==0 || rc==1) {
+    P.verificato=true;
+    for (const string& r:dividi(out)) {
+      size_t a=nomeBase.size();
+      if (r.compare(0,a+1,nomeBase+":")!=0) continue;
+      int n=atoi(r.c_str()+a+1);
+      if (n<u.r0 || n>u.fine || r.find(" question ")!=string::npos) continue;
+      size_t b=r.find(": ",a);
+      string cosa=b==string::npos?"":r.substr(b+2);
+      if (cosa.compare(0,11,"post proved")==0) P.postDimostrati++;
+      if (cosa.size()>8 && cosa.compare(cosa.size()-8,8," refuted")==0) {
+        P.confutati.push_back(r);
+        if (cosa=="post refuted" || cosa=="assert refuted" || cosa=="invariant refuted") P.postConfutati.push_back(r);
+      }
+    }
+  } else P.nota="verify not available: "+rifila(err);
+  // leggi e test
+  if (usaFile && !runOpzione) { P.nota="not run: the program uses the module file (--run to run it)"; return P; }
+  rc=lancia(strumento("interpreter")+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
+#ifdef _WIN32
+            "NUL","NUL",
+#else
+            "/dev/null","/dev/null",
+#endif
+            lavoro/"run.err",SECONDI);
+  leggiFile(lavoro/"run.err",err);
+  if (rc==-2) { P.errore="the program did not finish in "+to_string(SECONDI)+" seconds"; return P; }
+  vector<string> r=dividi(err);
+  string altro;                           // un errore che ha fermato il programma
+  for (size_t k=0;k<r.size();k++) {
+    size_t b=r[k].find(": ");
+    string m=b==string::npos?"":r[k].substr(b+2);
+    bool legge=m.compare(0,4,"law ")==0, test=m.compare(0,5,"test ")==0 && r[k][0]!=' ';
+    if (r[k].compare(0,nomeBase.size()+1,nomeBase+":")==0 && (legge || test)) {
+      if (m.find(" failed")==string::npos) continue;          // skipped, no laws
+      istringstream is(m.substr(legge?m.find(" failed for ")+12:5));
+      string f; is>>f; if (!f.empty() && f.back()==':') f.pop_back();
+      if (delModulo && f==u.nome) P.falliti.push_back(r[k]);
+    }
+    else if (r[k].compare(0,nomeBase.size()+1,nomeBase+":")==0 || r[k].find(".pcd")!=string::npos || r[k].find("native")!=string::npos) altro=r[k];
+  }
+  if (rc!=0 && !altro.empty()) {
+    P.nota="the program stops before the end: "+altro;
+    int n=atoi(altro.c_str()+min(altro.size(),nomeBase.size()+1));
+    if (n>=u.r0 && n<=u.fine && altro.find("program not implemented: ToDo")==string::npos) P.fermo="the program stops in this code: "+altro;
+  }
+  else if (rc<0) P.errore="the program was killed (too much memory or output?)";
+  else P.eseguito=true;
+  return P;
+}
+static string giudica(const Prove& P,const string& esito,const Risposta& R){
+  if (!P.errore.empty()) return P.errore;
+  auto elenco=[](const vector<string>& v){string s; for (const string& x:v) s+="\n  "+x; return s;};
+  if (!P.fermo.empty() && (esito.empty() || esito=="ok")) return P.fermo;
+  if (esito.empty()) {                    // un -? svolto
+    if (!P.falliti.empty()) return "laws or tests of this code fail:"+elenco(P.falliti);
+    if (!P.postConfutati.empty()) return "verify refutes a contract of this code:"+elenco(P.postConfutati);
+    return "";
+  }
+  if (esito=="ask") return R.commenti.empty()?"'verdict ask' needs a 'comment' with the question":"";
+  if (esito=="ko") return P.falliti.empty() && P.confutati.empty()?"'verdict ko' needs a failing test or law, or something refuted by verify; nothing fails"+(P.nota.empty()?"":"\n  "+P.nota):"";
+  if (!P.falliti.empty()) return "'verdict ok', but laws or tests fail:"+elenco(P.falliti);
+  if (!P.postConfutati.empty()) return "'verdict ok', but verify refutes a contract:"+elenco(P.postConfutati);
+  if (P.post==0 && !(P.eseguito && P.test>0)) return "'verdict ok' needs at least a post, or a test (a law counts when a 'test f for each [...]' runs it)"+(P.nota.empty()?"":"\n  "+P.nota);
+  return "";
+}
+
+// --- le richieste -------------------------------------------------------------------------------
+
+static string riferimento(){              // la sintassi di cpl2, se c'e' il documento
+  string s;
+  if (leggiFile(radice/"docs"/"cpl2 per LLM.md",s)) return "\n\n=== cpl2 REFERENCE ===\n"+s;
+  return "\n";
+}
+static string numerate(const vector<string>& v){
+  string s; int n=0;
+  for (const string& r:v) { char b[16]; snprintf(b,sizeof(b),"%5d  ",++n); s+=b+r+"\n"; }
+  return s;
+}
+static string codiceUnita(const Testo& T,const Unita& u){   // senza commenti e domande
+  string s;
+  set<int> via;
+  for (const Ist& q:T.ist) if (prima(q)=="=?") for (int r=q.r0;r<=q.r1;r++) via.insert(r);
+  for (int r=max(1,u.r0);r<=u.fine;r++) if (!via.count(r) && !rifila(T.senzaCommenti[r-1]).empty()) s+=T.senzaCommenti[r-1]+"\n";
+  return s;
+}
+static const char* VOCI=
+  "Answer only with these lines, one item per line, no other text:\n";
+static string richiestaDescrivi(const Testo& T,const Unita& u){
+  return "You read code written in cpl2, a small typed language. Say in a few plain sentences what this code really does, "
+         "including the unusual inputs (nil, zero, negative numbers, empty containers). Do not guess what it was meant to do.\n\n"
+         "=== CODE ===\n"+codiceUnita(T,u)+riferimento();
+}
+static string richiestaEsamina(const Testo& T,const Segno& s,const Unita& u,const string& descrizione){
+  bool modulo=(u.tipo=='f' || u.tipo=='p') && !u.metodo;
+  string r="You check whether a piece of cpl2 code does what its author asked. You cannot change the code: you give a verdict "
+    "and the evidence, that the cpl2 tools run again. A verdict without evidence is discarded.\n\n"
+    "=== QUESTION (line "+to_string(s.riga)+", about lines "+to_string(max(1,u.r0))+"-"+to_string(u.fine)+") ===\n"+s.frase+
+    "\n\n=== WHAT THE CODE DOES, described without reading the question ===\n"+rifila(descrizione)+
+    "\n\n=== SOURCE ===\n"+numerate(T.righe)+"\n=== ANSWER ===\n"+VOCI+
+    "verdict ok|ko|ask      ok: no error found; ko: it does not do it; ask: the question is ambiguous\n"
+    "comment <text>         a short explanation, in the language of the question, without line numbers (they change); for ask, what to clarify\n"
+    "head pre <cond>        a condition the callers must respect (only if the question implies it)\n"
+    "head post <cond>       a promise on every result; cheap, because it runs at every call\n"
+    "at <line> assert <cond>       before that line\n"
+    "at <line> invariant <cond>    the line is the head of a loop\n";
+  if (modulo) r+="after law "+u.nome+".<name>(<params>) <cond>    a promise that is expensive or relates several calls\n"
+    "after test "+u.nome+" for each [<samples>]      runs the laws on every combination of the samples\n"
+    "after test "+u.nome+"(<args>) = <value>         one case\n"
+    "Write laws that could fail on wrong code, and include the unusual cases among the samples. In a law a parameter may be nil: "
+    "guard with 'x <> nil implies ...'. A func used in a law must be pure.\n"
+    "This evidence stays in the source and people read it: keep it short. One or two laws, one 'for each' with at most 8 samples, and at most 3 "
+    "single tests, only for cases that the laws do not decide. Do not repeat a case, nor laws and tests already in the source: they are run anyway. "
+    "If those are enough, add nothing.\n";
+  r+="ok needs at least a post"+string(modulo?" or a test":"")+" and nothing failing; ko needs a failing "+(modulo?"test or law":"contract that verify refutes")+
+     "; ask needs a comment. Never use assume.\n";
+  return r+riferimento();
+}
+static string richiestaSvolgi(const Testo& T,const Segno& s,const Unita& u){
+  return "You write a piece of cpl2 code. It replaces the mark -? \"...\" on line "+to_string(s.riga)+" of this source.\n\n"
+    "=== REQUEST ===\n"+s.frase+"\n\n=== SOURCE ===\n"+numerate(T.righe)+"\n=== ANSWER ===\n"+VOCI+
+    "code                   then the statements, then a line 'end code'\n"
+    "head pre <cond>        a contract of this code\nhead post <cond>\n"
+    "comment <text>         only if something must be explained\n"+
+    ((u.tipo=='f' || u.tipo=='p') && !u.metodo?"after law "+u.nome+".<name>(<params>) <cond>\nafter test "+u.nome+"(<args>) = <value>\nAt most 3 tests, for the cases that matter.\n":string())+
+    "The code only replaces the mark: do not repeat the header or the final 'end' of the body. If other statements stay around it, the code "
+    "goes in a 'begin' block: a variable declared in the code is not visible after it, so assign variables declared before. There is no "
+    "return and no break in cpl2: a func assigns 'result'. Do not use assume, import, func, proc or class.\n"+riferimento();
+}
+
+// il rapporto si stampa alla fine, con i numeri di riga del sorgente risultante: ogni risposta sposta le righe
+struct Nota { int riga; string testo; vector<string> sotto; };
+static vector<Nota> note;
+static void sposta(const vector<int>& dove){
+  auto nuova=[&](int n){return n>0 && n<(int)dove.size()?dove[n]:n;};
+  for (Nota& x:note) {
+    x.riga=nuova(x.riga);
+    for (string& s:x.sotto) {              // m:<riga>:
+      size_t p=0;
+      while ((p=s.find(nomeBase+":",p))!=string::npos) {
+        size_t a=p+nomeBase.size()+1, b=a;
+        while (b<s.size() && isdigit((unsigned char)s[b])) b++;
+        p=a;
+        if (b>a && b<s.size() && s[b]==':' && b-a<8) s.replace(a,b-a,to_string(nuova(atoi(s.c_str()+a))));
+      }
+    }
+  }
+}
+
+static string assistente;
+static bool chiedi(const string& richiesta,string& risposta){
+  scriviFile(lavoro/"request.txt",richiesta);
+  int rc=lancia(assistente,"",lavoro/"request.txt",lavoro/"answer.txt","",0);
+  risposta.clear();
+  leggiFile(lavoro/"answer.txt",risposta);
+  if (rc!=0) { fprintf(stderr,"elaborate: the assistant failed (exit %d)\n",rc); return false; }
+  return true;
+}
+
+// ------------------------------------------------------------------------------------------------
+
+int main(int argc,char** argv){
+  const char* pos[1];
+  cliScansione sc;
+  cliInizia(&sc,argc,argv);
+  cliScansiona(&sc,tabOpzioni,nOpzioni,pos,1);
+  if (sc.errore!=CLI_ERRORE_NESSUNO) {
+    char m[600]; cliMessaggioErrore(&sc,m,sizeof(m));
+    fprintf(stderr,"%s\n",m); uso(stderr); return 2;
+  }
+  if (helpOpzione) { uso(stdout); return 0; }
+  if (sc.nPosizionali!=1) { uso(stderr); return 2; }
+  int soloRiga=0;
+  if (rigaOpzione) {
+    soloRiga=atoi(rigaOpzione);
+    if (soloRiga<=0) { fprintf(stderr,"elaborate: --line needs a line number, not %s\n",rigaOpzione); return 2; }
+  }
+  fs::path file=pos[0];
+  if (!file.has_extension()) file+=".cpl";
+  string originale;
+  if (!leggiFile(file,originale)) { fprintf(stderr,"elaborate: cannot open source: %s\n",file.string().c_str()); return 2; }
+  error_code ec;
+  file=fs::canonical(file,ec);                          // un collegamento resta un collegamento
+  const string mostrato=pos[0];
+  const string aCapo=originale.find("\r\n")!=string::npos?"\r\n":"\n";
+  nomeBase=file.stem().string();
+  radice=jitCompilatore(argv[0]).parent_path();
+  for (const char* s:{"compiler","verify","interpreter"}) {
+#ifdef _WIN32
+    fs::path p=radice/(string(s)+".exe");
+#else
+    fs::path p=radice/s;
+#endif
+    if (!fs::exists(p,ec)) { fprintf(stderr,"elaborate: %s not found: %s\n",s,p.string().c_str()); return 2; }
+  }
+  random_device caso;
+  Pulizia pulizia;
+  for (int k=0;k<100 && lavoro.empty();k++) {
+    char n[40]; snprintf(n,sizeof(n),"elaborate-%08x",(unsigned)caso());
+    fs::path d=fs::temp_directory_path(ec)/n;
+    if (fs::create_directory(d,ec)) lavoro=d;
+  }
+  if (lavoro.empty()) { fprintf(stderr,"elaborate: cannot create a temporary directory\n"); return 2; }
+  fs::permissions(lavoro,fs::perms::owner_all,ec);
+
+  vector<string> righe=dividi(originale);
+  set<string> visti{nomeBase};
+  copiaModuli(file.parent_path(),"",righe,visti);
+  Compilato c=compila(righe);
+  if (!c.ok) { fprintf(stderr,"%selaborate: %s does not compile\n",c.errori.c_str(),mostrato.c_str()); return 2; }
+  Testo T=analizza(righe);
+  if (!T.errore.empty()) { fprintf(stderr,"elaborate: %s: %s\n",mostrato.c_str(),T.errore.c_str()); return 2; }
+  vector<Segno> S=segni(T,c);
+
+  if (elencaOpzione) {
+    for (const Segno& s:S) if (soloRiga==0 || s.riga==soloRiga)
+      printf("%s:%d: %s \"%s\" %s\n",mostrato.c_str(),s.riga,s.domanda?"=?":"-?",s.frase.c_str(),s.stato.c_str());
+    return 0;
+  }
+  vector<Segno> daFare;
+  FILE* rapporto=provaOpzione?stderr:stdout;
+  int lasciati=0;
+  auto nota=[&](const Segno& s,const string& resto){ note.push_back({s.riga,string(s.domanda?"=?":"-?")+" \""+s.frase+"\" "+resto,{}}); };
+  auto stampaNote=[&]{
+    stable_sort(note.begin(),note.end(),[](const Nota& a,const Nota& b){return a.riga<b.riga;});
+    for (const Nota& x:note) {
+      fprintf(rapporto,"%s:%d: %s\n",mostrato.c_str(),x.riga,x.testo.c_str());
+      for (const string& s:x.sotto) fprintf(rapporto,"  %s\n",s.c_str());
+    }
+  };
+  for (const Segno& s:S) {
+    if (soloRiga?s.riga!=soloRiga:(s.domanda && s.stato!="open" && s.stato!="outdated")) continue;
+    string perche;
+    if (s.ist<0) perche="inside an expression";
+    else if (!T.ist[s.ist].sola || T.ist[s.ist].r0!=T.ist[s.ist].r1) perche="it must be alone on its line";
+    else if (T.unita[T.ist[s.ist].unita].tipo=='l') perche="inside a law";
+    if (perche.empty()) daFare.push_back(s);
+    else { nota(s,"left: "+perche); lasciati++; }
+  }
+  if (soloRiga && daFare.empty() && lasciati==0) { fprintf(stderr,"elaborate: no mark on line %d\n",soloRiga); return 2; }
+  if (daFare.empty()) {
+    if (lasciati==0) fprintf(rapporto,"elaborate: nothing to do\n");
+    stampaNote();
+    if (provaOpzione) fputs(originale.c_str(),stdout);
+    return lasciati>0?1:0;
+  }
+  const char* a=assistenteOpzione?assistenteOpzione:getenv("CPL2_ASSISTANT");
+  if (a==nullptr || *a=='\0') { fprintf(stderr,"elaborate: no assistant: use --assistant or set CPL2_ASSISTANT\n"); return 2; }
+  assistente=a;
+  do { char n[12]; snprintf(n,sizeof(n),"%08x",(unsigned)caso()); segnaposto=n; } while (originale.find("#"+segnaposto)!=string::npos);
+
+  // dal basso in alto: le righe aggiunte non spostano i segni ancora da elaborare
+  bool cambiato=false, interrotto=false;
+  for (int k=(int)daFare.size()-1;k>=0 && !interrotto;k--) {
+    T=analizza(righe);
+    Segno s=daFare[k];
+    s.ist=-1;
+    for (int j=0;j<(int)T.ist.size();j++) if (T.ist[j].r0==s.riga) s.ist=j;
+    const Unita u=T.unita[T.ist[s.ist].unita];
+    string descrizione,richiesta,motivo;
+#ifndef _WIN32
+    if (isatty(2)) fprintf(stderr,"elaborate: asking about %s \"%s\"...\n",s.domanda?"=?":"-?",s.frase.c_str());
+#endif
+    if (s.domanda) {
+      if (!chiedi(richiestaDescrivi(T,u),descrizione)) { interrotto=true; break; }
+      richiesta=richiestaEsamina(T,s,u,descrizione);
+    } else richiesta=richiestaSvolgi(T,s,u);
+    string aggiunta;
+    bool fatto=false;
+    for (int t=0;t<TENTATIVI && !fatto && !interrotto;t++) {
+      string risposta;
+      if (!chiedi(richiesta+aggiunta,risposta)) { interrotto=true; break; }
+      Risposta R; Esito E; Prove P;
+      motivo=leggiRisposta(risposta,s.domanda,R);
+      if (motivo.empty()) motivo=applica(T,s,R,E);
+      if (motivo.empty()) {
+        Compilato n=compila(E.righe);
+        if (!n.ok) motivo="the result does not compile:\n"+rifila(n.errori);
+        else if (!n.domande.count(E.rigaDomanda)) motivo="the question is not where it should be";   // non dovrebbe succedere
+      }
+      if (motivo.empty()) { P=prova(E.righe,E.rigaDomanda); motivo=giudica(P,R.esito,R); }
+      if (!motivo.empty()) {
+        aggiunta="\n\n=== YOUR PREVIOUS ANSWER ===\n"+rifila(risposta)+"\n\n=== IT WAS REJECTED ===\n"+motivo+"\nAnswer again, completely.\n";
+        continue;
+      }
+      fatto=cambiato=true;
+      righe=E.righe;
+      sposta(E.dove);
+      nota(s,s.domanda?R.esito:"written: now an open =?");
+      note.back().riga=E.rigaDomanda;
+      vector<string>& sotto=note.back().sotto;
+      if (P.post+P.test>0) {
+        string x="checks: "+to_string(P.post)+" post";
+        if (P.verificato && P.post) x+=" ("+to_string(min(P.post,P.postDimostrati))+" proved)";
+        x+=", "+to_string(P.test)+(P.test==1?" test":" tests");
+        if (P.test>0) x+=P.eseguito?" (run)":" (not run)";
+        sotto.push_back(x);
+      }
+      for (const string& x:P.falliti) sotto.push_back(x);
+      for (const string& x:P.confutati) sotto.push_back(x);
+      for (const string& x:E.pre) sotto.push_back("new condition for the callers: "+x);
+      if (!P.nota.empty()) sotto.push_back(P.nota);
+    }
+    if (!fatto && !interrotto) {
+      lasciati++;
+      nota(s,"left after "+to_string(TENTATIVI)+" answers: "+motivo);
+    }
+  }
+  if (cambiato) {
+    // le impronte vere: solo adesso, perche' un contratto aggiunto a una funzione cambia quella di chi la chiama
+    c=compila(righe);
+    for (auto& [n,d]:c.domande) {
+      if (d.scritta!=segnaposto) continue;
+      size_t p=righe[n-1].find("#"+segnaposto);
+      if (p!=string::npos) righe[n-1].replace(p+1,8,d.calcolata);
+    }
+    string nuovo=unisci(righe,aCapo);
+    if (!originale.empty() && originale.back()!='\n') nuovo.resize(nuovo.size()-aCapo.size());
+    if (provaOpzione) fputs(nuovo.c_str(),stdout);
+    else {
+      string adesso;
+      if (!leggiFile(file,adesso) || adesso!=originale) {
+        fprintf(stderr,"elaborate: %s has changed in the meantime: not written\n",mostrato.c_str());
+        return 1;
+      }
+      fs::path tmp=file; tmp+=".elaborate";
+      if (!scriviFile(tmp,nuovo)) { fprintf(stderr,"elaborate: cannot write %s\n",tmp.string().c_str()); fs::remove(tmp,ec); return 1; }
+      fs::permissions(tmp,fs::status(file,ec).permissions(),ec);
+      fs::rename(tmp,file,ec);
+      if (ec) { fprintf(stderr,"elaborate: cannot write %s: %s\n",mostrato.c_str(),ec.message().c_str()); fs::remove(tmp,ec); return 1; }
+    }
+  } else if (provaOpzione) fputs(originale.c_str(),stdout);
+  stampaNote();
+  return lasciati>0 || interrotto?1:0;
+}

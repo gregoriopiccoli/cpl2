@@ -1,0 +1,263 @@
+# Elaborazione: `-?`, `=?` ed `elaborate`
+
+Due segni scritti nel sorgente si rivolgono a un assistente (un modello linguistico, o qualunque programma che sappia rispondere):
+
+- **`-? "che cosa deve fare"`** chiede di **scrivere** il codice;
+- **`=? "che cosa dovrebbe fare"`** chiede di **controllare** che il codice già scritto lo faccia davvero.
+
+Li svolge **`elaborate`**, un comando a parte che riscrive il sorgente. Il compilatore, l'interprete e `verify` non chiamano mai
+l'assistente: il risultato sta tutto nel sorgente, e chi lo riceve lo compila e lo esegue senza assistente.
+
+La risposta a un `=?` non è un parere: sono contratti, leggi e `test`, che gli strumenti di cpl2 rieseguono. Un `test` che smentisce la
+frase **resta nel sorgente e fallisce** finché non si corregge il codice o la frase.
+
+Gli esempi sono stati eseguiti con un assistente finto (uno script con le risposte già scritte); output e messaggi sono quelli reali.
+
+---
+
+## 1. Un esempio
+
+```cpl2
+func int trovaMax(array[int]! a) pure
+  =? "restituisce il massimo di a"
+  result := 0
+  for each int v in a
+    if v > result
+      result := v
+    end
+  end
+end
+
+func int! giorni(int! settimane)
+  -? "il numero di giorni di quelle settimane"
+end
+
+? trovaMax([1, 5, 3]), " ", giorni(2)
+```
+
+```
+$ ./elaborate --list m.cpl
+m.cpl:2: =? "restituisce il massimo di a" open
+m.cpl:12: -? "il numero di giorni di quelle settimane" to write
+
+$ ./elaborate --assistant ./assistente m.cpl
+m.cpl:2: =? "restituisce il massimo di a" ko
+  checks: 0 post, 1 test (run)
+  m:11: test trovaMax failed: expected -1, got 0
+m.cpl:14: -? "il numero di giorni di quelle settimane" written: now an open =?
+  checks: 1 post (1 proved), 0 tests
+  m:16: overflow refuted
+```
+
+Il sorgente è diventato:
+
+```cpl2
+func int trovaMax(array[int]! a) pure
+  =? "restituisce il massimo di a" ko #fadfa3fc
+  -- con soli valori negativi restituisce 0
+  result := 0
+  for each int v in a
+    if v > result
+      result := v
+    end
+  end
+end
+test trovaMax([-3, -1]) = -1
+
+func int! giorni(int! settimane)
+  =? "il numero di giorni di quelle settimane"
+  post result = settimane * 7
+  result := settimane * 7
+end
+
+? trovaMax([1, 5, 3]), " ", giorni(2)
+```
+
+Il codice di `trovaMax` non è stato toccato: correggerlo spetta a chi l'ha scritto. Con
+`result := iif(a.Len > 0, a[0], nil)` l'impronta non corrisponde più, e la domanda torna da esaminare:
+
+```
+$ ./elaborate --list m.cpl
+m.cpl:2: =? "restituisce il massimo di a" outdated
+m.cpl:14: =? "il numero di giorni di quelle settimane" open
+```
+
+Il lancio successivo riesamina le due domande. I commenti e le prove già presenti restano: il commento «con soli valori negativi
+restituisce 0» ora è falso e va tolto a mano.
+
+## 2. `=?`: la domanda
+
+`=? "frase"` è la **prima istruzione** di un corpo (func, proc, metodo, corpo separato `... func f`) o di un blocco `begin`, prima di `pre` e
+`post`. Ce n'è una sola per corpo. Altrove è l'errore `'=?' must be the first statement of a func, proc, method or begin block`.
+Eseguendo il programma non fa niente.
+
+Dopo la frase, `elaborate` scrive l'**esito** e un'**impronta**:
+
+| esito | significa | che cosa serve per scriverlo |
+|---|---|---|
+| nessuno | aperta | |
+| `ok` | nessun errore trovato | almeno un `post`, o un `test` eseguito, e niente che fallisce |
+| `ko` | smentita | un `test` o una legge che fallisce, o un obbligo `refuted` di `verify` in quel codice |
+| `ask` | la frase non basta per decidere | un commento con la domanda da chiarire |
+
+**`ok` non è una dimostrazione.** Vale quanto le prove che lo accompagnano: `post true` e un test banale bastano a ottenerlo. Il rapporto
+dice quanti `post` ha dimostrato `verify` e quanti `test` ci sono; le prove si leggono nel sorgente, ed è lì che si giudicano.
+
+### L'impronta
+
+Le otto cifre dopo `#` riassumono la frase e il codice che è stato esaminato. Il compilatore le ricalcola ogni volta: se non corrispondono,
+la domanda è **scaduta** (`outdated`) e il lancio successivo la riesamina.
+
+| fa scadere l'esito | non lo fa scadere |
+|---|---|
+| cambiare la frase, il corpo, i contratti, la firma | commenti, spazi, righe vuote, spostare la func |
+| cambiare una costante, un tipo o un enum del modulo che il corpo nomina | aggiungere o togliere leggi e test |
+| cambiare una func o proc del modulo che il corpo chiama, e così via | un metodo chiamato con il punto, un altro modulo |
+
+Una func chiamata che ha una sua `=?` conta solo con firma, contratti e frase: il suo codice lo sorveglia la sua domanda.
+
+## 3. `-?`: la richiesta
+
+`-? "frase"` si può scrivere dovunque vada un'espressione. Se il programma ci arriva, si ferma con `program not implemented: ToDo <frase>`.
+
+`elaborate` svolge quelli che sono **un'istruzione**, soli sulla loro riga:
+
+- se è l'unica istruzione del corpo, a parte `pre` e `post`, il codice prende il suo posto e la frase va in testa come `=?`;
+- altrimenti al suo posto va un blocco:
+
+```cpl2
+func int! altro(int! n)
+  var int! k := 1
+  begin
+    =? "metti in k il quadrato di n"
+    k := n * n
+  end
+  result := k
+end
+```
+
+Le variabili dichiarate nel blocco non si vedono dopo: quelle che servono vanno dichiarate **prima** del `-?`.
+
+La domanda resta **aperta**: chi ha scritto il codice non lo approva nello stesso passo. La esamina il lancio successivo, volendo con un
+altro assistente.
+
+Un `-?` usato come valore (`x := -? "la media"`) è segnalato e lasciato com'è.
+
+## 4. Il comando
+
+```
+$ ./elaborate -h
+usage: elaborate [options] <source>
+writes the code asked by -? "..." and answers the questions =? "..." of a cpl2 source
+  --list         list the marks and write nothing
+  --line         <n>: only the mark on line n, whatever its verdict
+  --dry-run      print the resulting source, do not write it
+  --assistant    <command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)
+  --run          run laws and tests even if the program uses the module file
+  --help, -h     print this help
+```
+
+Senza `--line` lavora sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
+rimasto com'era, `2` errore nella riga di comando o sorgente che non si compila. `compiler`, `verify` e `interpreter` devono stare
+accanto a `elaborate`; `verify` ha bisogno di `z3`.
+
+Il sorgente si scrive **una volta sola**, alla fine, e solo se nel frattempo non è cambiato: altrimenti `elaborate: m.cpl has changed in the
+meantime: not written`. Conviene partire da un sorgente salvato nel controllo di versione, così `git diff` mostra che cosa è stato aggiunto.
+
+### L'assistente
+
+Non ce n'è uno predefinito: **il comando riceve il sorgente intero e può mandarlo a un servizio esterno**, quindi lo sceglie chi lancia
+`elaborate`, con `--assistant "<comando>"` o con la variabile `CPL2_ASSISTANT`. È una riga per la shell: riceve la richiesta su stdin e
+risponde su stdout. Senza: `elaborate: no assistant: use --assistant or set CPL2_ASSISTANT`.
+
+**Un agente non è solo un modello.** Programmi come `claude` e `opencode` hanno strumenti propri: leggono file, ne scrivono, lanciano
+comandi. Farli partire da una cartella vuota **non basta**: in una prova del 2026-12-24 `opencode run`, lanciato così, ha cercato nel
+disco, ha letto file del progetto e ha lanciato `elaborate` per conto suo. Oltre a mandare fuori più di quanto si voleva, può trovare
+la risposta già scritta altrove. Vanno configurati **senza strumenti**, o chiusi in un contenitore che non vede il resto del disco.
+
+Con Claude Code si fa con due opzioni: `--tools ""` toglie gli strumenti, `--safe-mode` non carica istruzioni del progetto e plugin. È il
+comando con cui `elaborate` è stato provato:
+
+```sh
+./elaborate --assistant 'claude -p --safe-mode --tools "" --no-session-persistence' m.cpl
+```
+
+Per ogni `=?` l'assistente è chiamato due volte. La prima volta vede il codice **senza la frase e senza commenti** e dice che cosa fa; la
+seconda riceve la frase, il sorgente e quella descrizione. Chi legge subito la frase tende a confermarla.
+
+### Le garanzie
+
+- L'assistente **non scrive file**: risponde con delle voci (sezione 5) che `elaborate` controlla e mette al loro posto. (Che cosa altro
+  faccia il comando scelto, `elaborate` non lo sa.)
+- Esaminando un `=?` si possono solo **aggiungere** righe e riscrivere l'esito: le istruzioni restano identiche.
+- `assume` non si può aggiungere, nemmeno nel codice di un `-?`.
+- Ogni risposta si prova in una cartella temporanea: deve compilarsi e rispettare la tabella della sezione 2. Se no, il motivo torna
+  all'assistente; dopo 3 risposte rifiutate quel segno resta com'era.
+- I test eseguono il programma, compreso il codice appena scritto: senza librerie native, per 10 secondi al massimo. Se il programma o un
+  modulo che importa usa `file`, **non si esegue** senza `--run`: `not run: the program uses the module file (--run to run it)`.
+
+Un `pre` aggiunto cambia che cosa può passare chi chiama: il rapporto lo elenca (`new condition for the callers: pre n >= 0`). Un `post`
+aggiunto si controlla a ogni chiamata: se smentisce il codice, il programma si ferma lì.
+
+## 5. Istruzioni per l'assistente
+
+Le richieste le contengono già, in inglese, insieme a `docs/cpl2 per LLM.md`; questo serve a chi vuole scrivere un proprio assistente.
+
+La risposta è testo, una voce per riga. Una riga che non comincia con una voce fa rifiutare tutta la risposta.
+
+| voce | dove va | per |
+|---|---|---|
+| `verdict ok`, `verdict ko`, `verdict ask` | sulla riga di `=?` | `=?`, obbligatoria |
+| `comment <testo>` | sotto `=?`, come commento | tutti |
+| `head <pre o post>` | sotto `=?`, dopo i commenti | tutti |
+| `at <riga> <assert>` | prima di quella riga | `=?` |
+| `at <riga> <invariant>` | in testa al ciclo che comincia a quella riga | `=?` |
+| `after <law o test>` | dopo l'`end` | func e proc del modulo |
+| `code`, le istruzioni, `end code` | al posto di `-?` | `-?`, obbligatoria |
+
+La risposta che ha dato l'esito della sezione 1:
+
+```
+verdict ko
+comment con soli valori negativi restituisce 0
+after test trovaMax([-3, -1]) = -1
+```
+
+Quale prova scegliere:
+
+- un **`post`** per una promessa su ogni risultato, se controllarla costa poco: gira a ogni chiamata;
+- una **legge** con `test f for each [campioni]` se il controllo scorre un contenitore o confronta più chiamate. La func dev'essere `pure`,
+  e la legge conta solo se un `test` la esegue. Un parametro può essere `nil`: `x <> nil implies ...`;
+- un **`test`** per un caso solo; in particolare per smentire;
+- fra i campioni mettere i casi insoliti: vuoto, zero, negativi, `nil`;
+- poche prove, perché restano nel sorgente: una o due leggi, un `for each` con al massimo 8 campioni, al massimo 3 `test` singoli; non
+  ripetere quelle che ci sono già, che si rieseguono comunque;
+- nei commenti non citare numeri di riga: cambiano;
+- metodi e blocchi `begin` non hanno leggi né test: si usano `head` e `at`;
+- se la frase si può leggere in due modi, `verdict ask` e la domanda in un `comment`.
+
+## 6. `verify` e le domande
+
+`verify` elenca le domande che non sono `ok` (con `--all` anche quelle) e ne fa un riepilogo:
+
+```
+$ ./verify m
+m:6: operand not proved
+  possible counterexample: a = <other value>
+m:16: overflow refuted
+  counterexample: settimane = -4776389090514735689
+m:2: question "restituisce il massimo di a" ko
+m:14: question "il numero di giorni di quelle settimane" open
+verify: questions: 1 open, 0 outdated, 1 ko, 0 ask, 0 ok
+verify: 3 proved, 1 refuted, 1 not proved
+```
+
+Le domande non cambiano i conti né il codice d'uscita: la risposta di un assistente non è una prova.
+
+## 7. Cosa non c'è ancora
+
+- `=?` in testa a una classe o a un modulo.
+- Provare le leggi su versioni alterate del codice, per scoprire quelle che non distinguono il codice giusto da quello sbagliato.
+- `-?` come valore dentro un'espressione.
+- Togliere commenti e prove superati quando una domanda si riesamina.
+- `elaborate` è stato provato con assistenti finti e, su un solo sorgente di tre func, con Claude; solo su Linux. Su Windows il limite di tempo dell'esecuzione non c'è.

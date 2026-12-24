@@ -322,6 +322,7 @@ stm ::= post_stm EOL.
 stm ::= invariant_stm EOL.
 stm ::= assert_stm EOL.
 stm ::= assume_stm EOL.
+stm ::= domanda_stm EOL.
 stm ::= EOL.
 
 // --- dichiarazione di variabili ---
@@ -569,6 +570,10 @@ print_list(N) ::= expr.                           {N = 1;}
 print_list(N) ::= print_list(P) COMMA expr.       {N = P+1;}
 
 // --- gli statement di controllo/test
+
+// =? "frase" [esito #impronta] (change elaborazione): il codice fino all'end fa quello che dice la frase?
+domanda_stm ::= DOMANDA STR_CONST(v).                          {domanda(sState,v,NULL,NULL);dispose(&v);}
+domanda_stm ::= DOMANDA STR_CONST(v) ID(e) IMPRONTA(h).        {domanda(sState,v,e,h);dispose(&v);dispose(&e);dispose(&h);}
 
 pre_stm ::= pre_apri expr.                       {contrattoChiudi(sState);emit_i(P_PRE,1);preFinito(sState);}
 pre_stm ::= pre_apri expr COLON expr.            {contrattoChiudi(sState);emit_i(P_PRE,2);preFinito(sState);}

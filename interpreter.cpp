@@ -240,6 +240,7 @@ pcode* makePCode(int c,const char* s){
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
 	case P_MODULE_LOCAL: return new pcodeModuleLocal();
+	case P_QUESTION: return new pcodeQuestion();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);
 	case P_PURE_READ: return new pcodePureRead(s);
@@ -1871,13 +1872,13 @@ static bool jitControlla(const string& path){
   return false;
 }
 
-// change oggetti-cpp: dove sta ogni istruzione del corpo, contate senza le LINE
+// change oggetti-cpp: dove sta ogni istruzione del corpo, contate senza le LINE (e le domande =?)
 __attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
   int i=0;
   while (&prg.get(i)!=this) i++;
   pcs.clear();
   for (i++;i<prg.size() && !(prg.get(i).getCode()==P_LABEL && prg.get(i).getIntValue()==label);i++)
-	if (prg.get(i).getCode()!=P_LINE) pcs.push_back(i);
+	if (prg.get(i).getCode()!=P_LINE && prg.get(i).getCode()!=P_QUESTION) pcs.push_back(i);
 }
 
 // le func/proc native di un programma appena letto (change librerie-native): apre la libreria accanto al

@@ -144,6 +144,10 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 
+Le domande `=? "frase"` non sono obblighi: `verify` elenca quelle aperte, scadute, `ko` e `ask` (con `--all` anche
+le `ok`) e ne stampa il riepilogo prima del suo, senza cambiare i conti né il codice d'uscita
+(`docs/elaborazione in cpl2.md` 6).
+
 Gli obblighi ovvi (sempre veri per costruzione) non si elencano, tranne quelli scritti: `assert`,
 `post`, `pre of f`, `invariant`, `import q` e `constraint T of f` compaiono sempre con `--all`.
 

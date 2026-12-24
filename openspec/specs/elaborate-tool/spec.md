@@ -1,0 +1,124 @@
+# elaborate-tool Specification
+
+## Purpose
+Il comando `elaborate`, che con un assistente scelto dall'utente svolge i `-?` ed esamina i `=?`, accettando solo risposte sostenute da prove.
+
+## Requirements
+
+### Requirement: Il comando elaborate
+
+`./elaborate <sorgente>` SHALL elaborare i `-?` che sono istruzioni e i `=?` aperti o scaduti di quel sorgente. `--line <n>` SHALL limitarsi al
+segno di quella riga, qualunque esito abbia. Compilatore, interprete e `verify` SHALL non chiamare mai l'assistente.
+
+#### Scenario: esito ancora valido
+- **WHEN** l'unico `=?` del sorgente e' `ok` e non scaduto
+- **THEN** `elaborate` non chiama l'assistente e non cambia il file
+
+#### Scenario: una riga sola
+- **WHEN** il sorgente ha due `=?` aperti e si usa `--line` con la riga del secondo
+- **THEN** solo il secondo riceve un esito
+
+### Requirement: Elenco e prova senza scrivere
+
+`--list` SHALL elencare i segni senza chiamare l'assistente. `--dry-run` SHALL stampare su stdout il sorgente risultante. Nessuno dei due SHALL
+scrivere il file.
+
+#### Scenario: elenco
+- **WHEN** si usa `--list` senza un assistente configurato
+- **THEN** l'elenco e' stampato e l'uscita e' 0
+
+### Requirement: L'assistente e' scelto dall'utente
+
+L'assistente SHALL essere il comando di `--assistant` o della variabile `CPL2_ASSISTANT`; riceve la richiesta su stdin e risponde su stdout.
+Senza, SHALL essere l'errore `elaborate: no assistant: use --assistant or set CPL2_ASSISTANT`, uscita 2.
+
+#### Scenario: assistente mancante
+- **WHEN** non c'e' ne' l'opzione ne' la variabile e il sorgente ha un `=?` aperto
+- **THEN** l'errore e' quello indicato e il file non cambia
+
+### Requirement: L'esame di =? non cambia il codice
+
+Esaminando un `=?`, `elaborate` SHALL solo aggiungere righe e riscrivere l'esito sulla riga della domanda. Ogni altra riga esistente SHALL
+restare identica.
+
+#### Scenario: assistente che propone una correzione
+- **WHEN** la risposta a un `=?` contiene una voce `code`
+- **THEN** la risposta e' rifiutata e le istruzioni restano quelle di prima
+
+### Requirement: Il posto delle prove
+
+`pre`, `post` e commenti SHALL andare sotto `=?`, `assert` e `invariant` nel punto indicato, leggi e test dopo l'`end` della func o proc. Per un
+metodo o un blocco `begin` leggi e test SHALL essere rifiutati.
+
+#### Scenario: func smentita
+- **WHEN** la risposta su `trovaMax` ha `verdict ko` e `after test trovaMax([-3,-1]) = -1`, e il test fallisce
+- **THEN** la riga diventa `=? "restituisce il massimo di a" ko #<impronta>` e il test e' dopo l'`end`
+
+#### Scenario: legge per un metodo
+- **WHEN** la risposta su un metodo contiene una `law`
+- **THEN** la risposta e' rifiutata
+
+### Requirement: L'esito richiede prove
+
+`ok` SHALL richiedere almeno un `post` o un test su quel codice (una legge conta se un `test` la esegue) e nessuno che fallisce; `ko` almeno un test o una legge che
+fallisce, o un obbligo `refuted` nel codice della domanda; `ask` un commento.
+
+#### Scenario: ok senza prove
+- **WHEN** la risposta e' solo `verdict ok` e il codice non ha contratti, leggi ne' test
+- **THEN** l'esito non viene scritto
+
+#### Scenario: ko non dimostrato
+- **WHEN** la risposta e' `verdict ko` ma test e leggi passano e `verify` non confuta niente
+- **THEN** l'esito non viene scritto
+
+### Requirement: Lo svolgimento di -?
+
+Un `-?` svolto SHALL essere sostituito dal codice, con la sua frase in un `=?` senza esito: in testa al corpo se `-?` ne era l'unica
+istruzione oltre ai contratti, altrimenti in testa a un blocco `begin` che contiene il codice.
+
+#### Scenario: corpo intero
+- **WHEN** il corpo di una func e' solo `-? "il doppio di n"` e la risposta e' `result := n * 2`
+- **THEN** il corpo diventa `=? "il doppio di n"` e `result := n * 2`
+
+#### Scenario: in mezzo a un corpo
+- **WHEN** `-?` viene dopo altre istruzioni
+- **THEN** al suo posto c'e' un `begin` con il `=?` e il codice
+
+### Requirement: -? dentro un'espressione
+
+Un `-?` usato come valore SHALL essere segnalato e lasciato com'e'.
+
+#### Scenario: assegnazione
+- **WHEN** il sorgente contiene `x := -? "la media"`
+- **THEN** il rapporto lo nomina e la riga non cambia
+
+### Requirement: Controlli prima di scrivere
+
+Il risultato SHALL compilarsi e non aggiungere `assume`. Una risposta rifiutata SHALL tornare all'assistente con il motivo, al massimo 3
+tentativi; poi quel segno SHALL restare com'era, il rapporto dirne il motivo e l'uscita essere 1.
+
+#### Scenario: assume nel codice generato
+- **WHEN** ogni risposta a un `-?` contiene `assume n > 0`
+- **THEN** dopo 3 tentativi il `-?` e' ancora nel sorgente
+
+### Requirement: Scrittura del file
+
+Il sorgente SHALL essere scritto una volta sola, alla fine, e solo se non e' cambiato dall'inizio; altrimenti SHALL essere un errore e il
+file restare com'e'.
+
+#### Scenario: file modificato durante l'elaborazione
+- **WHEN** l'utente salva il sorgente mentre l'assistente lavora
+- **THEN** `elaborate` non lo sovrascrive
+
+### Requirement: Esecuzione delle prove
+
+Test e leggi SHALL girare con `--no-native` e un limite di 10 secondi. Se il programma o un modulo importato usa `file`, SHALL girare solo con
+`--run`; senza esecuzione un esito che si regge solo su test o leggi SHALL non essere scritto.
+
+#### Scenario: programma che usa file
+- **WHEN** il sorgente contiene `import file` e manca `--run`
+- **THEN** il programma non viene eseguito e il rapporto lo dice
+
+#### Scenario: ciclo infinito
+- **WHEN** il codice generato non termina
+- **THEN** l'esecuzione e' interrotta e la risposta rifiutata

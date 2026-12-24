@@ -33,7 +33,7 @@ for ver in "$dir"/*.ver; do
   if [ $rc -ne $atteso ]; then fallito "$b (exit $rc, expected $atteso)"; continue; fi
   (cd "$tmp" && "$qui/verify" "$b") > "$tmp/$b.breve"
   # senza --all: le righe "proved" e "proved assuming ..." (che non hanno controesempio) spariscono
-  awk '/: .* proved( assuming .*)?$/ && !/ not proved$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
+  awk '/: .* proved( assuming .*)?$/ && !/ not proved$/ {next} /: question ".*" ok$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
   if ! cmp -s "$tmp/$b.atteso" "$tmp/$b.breve"; then
     fallito "$b (output without --all)"; diff "$tmp/$b.atteso" "$tmp/$b.breve" >&2; continue
   fi

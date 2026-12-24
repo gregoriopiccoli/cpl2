@@ -579,6 +579,13 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// =? "frase" (change elaborazione): una domanda sul codice, senza effetto
+class pcodeQuestion: public pcode {
+public:
+  pcodeQuestion(){code=P_QUESTION;}
+  virtual void exec(interp&) const override {}
+};
+
 // NATIVE_ARGS n (change librerie-native): in testa al corpo di una func/proc native, controlla sempre i
 // tipi dei suoi n parametri, come fa un built-in: il C++ si fida
 class pcodeNativeArgs: public ipcode {

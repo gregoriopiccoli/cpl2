@@ -1,0 +1,28 @@
+-- le domande =? (change elaborazione): verify le elenca, non sono obblighi
+func int doppio(int! n)
+  =? "il doppio di n"
+  pre n > 0 and n < 1000
+  post result = n * 2
+  result := n * 2
+end
+-- una impronta che non torna: scaduta
+func int triplo(int! n) pure
+  =? "il triplo di n" ok #00000000
+  pre n > 0 and n < 1000
+  result := n * 3
+end
+func bool pari(int! n) pure
+  =? "n e' pari" ok #8fa60808
+  result := n mod 2 = 0
+end
+func bool dispari(int! n) pure
+  =? "n e' dispari" ko #2990271c
+  result := n mod 2 = 0
+end
+proc saluta()
+  begin "saluto"
+    =? "saluta con garbo" ask #2928c252
+    ? "ciao"
+  end
+end
+? doppio(3)

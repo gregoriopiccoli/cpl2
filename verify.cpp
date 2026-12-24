@@ -881,6 +881,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
     case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
+    case P_QUESTION: return true;                // elaborazione: elencate da stampaDomande
     case P_MODULE_LOCAL: return true;            // moduli-locali: lo legge leggiImportENomi
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
@@ -5411,7 +5412,7 @@ struct Esec {
         r->second.v.approx=true;
         return;
       }
-      case P_MODULE_LOCAL: return;
+      case P_MODULE_LOCAL: case P_QUESTION: return;
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -7140,6 +7141,30 @@ static void eseguiModuloInSilenzio(){
   obblighi.resize(n0);
 }
 
+// le domande =? del modulo (change elaborazione): non sono obblighi, non contano nel riepilogo
+static void stampaDomande(){
+  const char* stati[]={"open","outdated","ko","ask","ok"};
+  int conti[5]={0,0,0,0,0}, riga=0;
+  for (const Ins& x:prg) {
+    if (x.code==P_LINE) riga=(int)x.n;
+    if (x.code!=P_QUESTION) continue;
+    istringstream is(x.op);
+    string esito, scritta, calcolata, frase;
+    is >> esito >> scritta >> calcolata;
+    is.get();
+    getline(is,frase);
+    int q=4;
+    if (esito=="open") q=0;
+    else if (scritta!=calcolata) q=1;
+    else if (esito=="ko") q=2;
+    else if (esito=="ask") q=3;
+    conti[q]++;
+    if (q!=4 || tuttiOpzione) printf("%s:%d: question \"%s\" %s\n",nomeModulo.c_str(),riga,frase.c_str(),stati[q]);
+  }
+  if (conti[0]+conti[1]+conti[2]+conti[3]+conti[4]>0)
+    printf("verify: questions: %d open, %d outdated, %d ko, %d ask, %d ok\n",conti[0],conti[1],conti[2],conti[3],conti[4]);
+}
+
 int main(int argc,char** argv){
   initpcodetxt();
   leggiFirme();
@@ -7371,6 +7396,7 @@ int main(int argc,char** argv){
   if (conAttr>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conAttr)+" assuming attributes";
   if (conCont>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conCont)+" assuming containers";
   if (!leggiUsate.empty()) leggiUsate=" ("+leggiUsate+")";
+  stampaDomande();
   printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
   string pulisci="rm -rf "+virgolette(dirTemp);
   if (system(pulisci.c_str())!=0) {}

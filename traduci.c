@@ -63,11 +63,11 @@ static int eTipo(int c){return c==P_INT_TYPE || c==P_FLOAT_TYPE || c==P_BOOL_TYP
 static int eLetterale(int c){return c==P_INT_CONST || c==P_FLOAT_CONST || c==P_STR_CONST || c==P_TRUE || c==P_FALSE || c==P_NIL;}
 
 // il buffer di emit.c, prima che vada nel file: serve all'impronta e, con --native, alla traduzione
-static void pcodeLeggi(void){
+static void pcodeLeggi(int domande){
 	for(int i=0;i<nP;i++) free(theP[i].op);
 	for(int i=0;i<nArena;i++) free(theArena[i]);
 	nP=nArena=0;
-	if (nNative==0) return;
+	if (nNative==0 && !domande) return;
 	int pos=0,dopo,cod,cap=0;
 	char* op=NULL;
 	while (pos<emit_len) {
@@ -75,6 +75,7 @@ static void pcodeLeggi(void){
 		while (pos+l<emit_len && emit_buf[pos+l]!='\n') l++;
 		if (l+1>cap) {cap=l*2+16;op=realloc(op,cap);}
 		dopo=emit_leggi(pos,&cod,op,cap);
+		if (cod==P_QUESTION && !domande) {pos=dopo;continue;}   // change elaborazione: la traduzione non la vede
 		if (nP==capP) {capP=capP?capP*2:1024;theP=realloc(theP,capP*sizeof(istr));}
 		theP[nP].cod=cod;theP[nP].op=strdup(op);theP[nP].pos=pos;
 		nP++;
@@ -1325,13 +1326,17 @@ static void istruzione(int i,int fine,int daFunc){
 			scrivi(tf("if (%s %s 0) cpl2::rt::err(%d,\"%s: the for step with %s\");",passo.e,c==P_FOR_TO?"<=":">=",riga,n,
 			          c==P_FOR_TO?"to must be positive":"downto must be negative"));
 			// restano fine e passo, un posto piu' in basso; l'inizio va nella variabile
+			// prima la variabile: l'inizio puo' stare nel posto dove va la fine (for i := -n to n). Una fine o un
+			// passo che leggono la variabile sono copiati da assegnaVar nei loro posti
+			*valore(1)=b;*valore(0)=passo;
+			vars[x].scritta=1;
+			assegnaVar(x,a);
+			b=*valore(1);passo=*valore(0);
 			sp-=3;
 			voce* q=spingi('v');*q=b;
 			if (!b.lit) materializzaDa(sp-1,&b);
 			q=spingi('v');*q=passo;
 			if (!passo.lit) materializzaDa(sp-1,&passo);
-			vars[x].scritta=1;
-			assegnaVar(x,a);
 			break;
 		}
 		case P_FOR_TEST: {
@@ -1626,7 +1631,7 @@ static void scegliModo(void){
 
 // fine del sorgente, prima di scriverlo: mette l'impronta nell'operando di NATIVE, al posto degli zeri
 static void improntePcode(void){
-	pcodeLeggi();
+	pcodeLeggi(0);
 	scegliModo();
 	for(int k=0;k<nNative;k++) {
 		if (!theNative[k].automatica || thePos[k].func<0) continue;

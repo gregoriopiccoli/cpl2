@@ -581,6 +581,25 @@ preleva: invariant: saldo negativo
 pre: 0 <= n <= 20
 ```
 
+### Richieste e domande: `-?` e `=?`
+
+`-? "che cosa deve fare"` segna del codice da scrivere (eseguito, è un errore). `=? "che cosa dovrebbe fare"` è una
+domanda sul codice che segue: solo come prima istruzione di un corpo o di un `begin`, prima di `pre` e `post`; a runtime non
+fa niente. L'esito e l'impronta che la seguono (`ok #3f2a91c0`) li scrive il comando `elaborate`: **non inventarli e non
+modificarli**. Come rispondere a `elaborate`: `docs/elaborazione in cpl2.md` 5.
+
+```cpl2
+func int! doppio(int! n)
+  =? "il doppio di n"
+  post result = n + n
+  result := n * 2
+end
+? doppio(4)
+```
+```output
+8
+```
+
 ## 12. Moduli, file, matematica, date
 
 `import geo` carica `geo.cpl` dalla stessa cartella; i suoi nomi si usano con il prefisso. `from geo import area` li copia

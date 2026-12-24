@@ -490,6 +490,10 @@ var opened_file! f:=Open("pippo.txt") --KO se il file non è apribile, emette ec
 
    4.7 buco svolto: tre hash invece di due
 
+   [2026-12-24, change elaborazione: un -? svolto diventa =? "descrizione", non --?. La richiesta
+   resta come domanda da controllare, con un esito (ok/ko/ask) e UNA impronta di frase e codice; lo
+   fa il comando elaborate. Vedi docs/elaborazione in cpl2.md. Quello che segue e' l'idea di prima.]
+
    --? "ordina dati in modo crescente senza perdere elementi" d=12a3 c=xfg2 k=9b0e
    ... codice prodotto dall'LLM ...
    --? end 12a3

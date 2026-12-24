@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
@@ -55,7 +55,7 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 ## Build
 
 ```sh
-make                # -> interpreter, compiler, asm, runtest, verify   (no clean/test target)
+make                # -> interpreter, compiler, asm, runtest, verify, elaborate   (no clean/test target)
 ```
 
 - `interpreter` = `c++ -g -O2 interpreter.cpp` (~5s, needs C++)
@@ -63,6 +63,7 @@ make                # -> interpreter, compiler, asm, runtest, verify   (no clean
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
 - `verify`      = `c++ -g -O2 verify.cpp` (the contract verifier, see "`verify`"; needs `z3` only to run)
+- `elaborate`   = `c++ -std=c++17 -g -O2 elaborate.cpp` (`-?` and `=?` through an assistant, see "Questions")
 - `lemon` must be installed; **any version will do.** The project pins no lemon version and never
   will — regenerate with whatever `lemon` is installed. Differences in the generated template
   boilerplate are not a problem: a newer lemon rewrites ~300 unrelated lines of `cpl2.c` and that's
@@ -902,7 +903,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 156 of the 164 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 157 of the 165 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1721,6 +1722,30 @@ built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing oth
 `eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
 interpreter.cpp` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
 output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
+
+**Questions `=?` and `elaborate`** (change elaborazione): `=? "phrase" [ok|ko|ask #8hex]` is the first statement of a body (func,
+proc, method, separate body) or `begin`, before `pre`/`post`: a question about that code. `=?` is one token only at the start of a
+statement (`TOK_DOMANDA`; `TOK_IMPRONTA` only in such a statement, so `#...#` dates are untouched); the position is checked in
+`testaCorpo` (`domandaMale`). P-code: `QUESTION "<verdict|open> <written|-> <computed> <phrase>"` (165, no effect, not in
+`pcodejump[]`, no version bump). **`domande.c`** (included by `parser.c` after `traduci.c`) computes the fingerprint on the p-code at
+the end of the source: phrase, body, contracts, module constants, type aliases, enums and funcs named, recursively; a called func
+with its own `=?` counts with signature, contracts and phrase only. **A new pcode whose operand names something of the module must be
+hashed in `hashIstr`.** `traduci.c` and `numeraCorpo` skip `QUESTION`: the C++ and the library fingerprint are the same without it.
+`verify` (`stampaDomande`) lists the questions that are not `ok` and prints `verify: questions: ...`; counts and exit code don't change.
+**`elaborate.cpp`** is the only program that calls an assistant (`--assistant`/`CPL2_ASSISTANT`, no default: the command gets the whole
+source, so **never run a real one without the user's consent**). It has its own small scanner (`analizza`: statements, bodies, blocks;
+**a new block keyword or comment form must go there too**), copies the program and the imported modules to a temporary directory, sends the
+request on stdin, parses the answer (`leggiRisposta`: `verdict`, `comment`, `head`, `at`, `after`, `code`), builds the new source
+(`applica`: for a `=?` it can only add lines), compiles, runs `verify` and `interpreter -c --no-native --laws` (`prova`: 10 s, 2 GB; not
+when `file` is used, unless `--run`) and accepts or rejects (`giudica`), 3 answers at most. Marks are done from the last to the first;
+verdicts carry a temporary fingerprint, replaced at the end by the computed one; one write with `rename`, only if the source has not
+changed. `-?` becomes the code under an open `=?`, or a `begin` block in the middle of a body; inside an expression it is left. Fixed in
+passing (`traduci.c`): `for int i := -n to n` in `native auto` lost the start when it was a computed value (its stack slot was
+overwritten by the end). Not done: `=?` on classes and modules, checking laws on altered code, a time limit on Windows. Tests: `make &&
+./domande_test.sh` (fingerprints, errors), `make && ./elaborate_test.sh` (fake assistants, no network, needs `z3`), `test/domande.cpl`,
+`test/domande_err.cpl`, `test/verifica/domande.cpl`. Tried once with a real one (2026-12-24,
+`claude -p --safe-mode --tools ""`, three funcs); agents with tools (`opencode run`) roam the disk even from an empty directory. Manual: `docs/elaborazione in cpl2.md`. Spec:
+`openspec/specs/code-questions`, `elaborate-tool` (plus a requirement in `contract-verifier`); the change is archived as `2026-12-24-elaborazione`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit

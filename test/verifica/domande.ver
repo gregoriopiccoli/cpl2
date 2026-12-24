@@ -1,0 +1,12 @@
+domande:5: overflow proved
+domande:5: post proved
+domande:6: overflow proved
+domande:12: overflow proved
+domande:28: pre of doppio proved
+domande:3: question "il doppio di n" open
+domande:10: question "il triplo di n" outdated
+domande:15: question "n e' pari" ok
+domande:19: question "n e' dispari" ko
+domande:24: question "saluta con garbo" ask
+verify: questions: 1 open, 1 outdated, 1 ko, 1 ask, 1 ok
+verify: 5 proved, 0 refuted, 0 not proved

@@ -189,3 +189,25 @@ func str! testoDi(int n, float! x, bool b, str s) pure native auto
 end
 ? testoDi(nil, 2, true, nil)
 ? testoDi(-3, 0.1, nil, "è")
+
+-- l'inizio calcolato di un for e la fine nello stesso posto della pila (difetto corretto con la change elaborazione)
+func str giri(int! n) native auto
+  var str s := ""
+  for int i := -n to n
+    s := s + Str(i)
+  end
+  s := s + ";"
+  for int i := n + 1 downto n - 2 step -(n - n + 1)
+    s := s + Str(i)
+  end
+  s := s + ";"
+  var int i := 2
+  for i := i * 2 to i * 3
+    s := s + Str(i)
+  end
+  for i := i - 5 to i step i - 5
+    s := s + Str(i) + ","
+  end
+  result := s
+end
+? giri(1), " ", giri(3)

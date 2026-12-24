@@ -249,6 +249,7 @@ typedef struct scannerStatus{
 	int inizioIstr;      // il prossimo token e' il primo di un'istruzione
 	int puntiniIstr;     // l'istruzione corrente comincia con "...": func o proc dopo apre un blocco
 	int bloccoIstr;      // l'istruzione corrente ha aperto un blocco (che "abstract" richiude)
+	int domandaIstr;     // l'istruzione corrente comincia con =? (change elaborazione): # e' un'impronta
 	int nativeIstr;      // il token precedente e' "native" (change traduzione-cpp)
 	// change leggi-e-test: una legge apre un blocco solo nella forma con corpo, cioe' se la riga
 	// finisce subito dopo la ')' dei parametri. leggeFase 1: parametri non ancora chiusi (leggePar
@@ -266,6 +267,7 @@ void initScanner(scannerStatus* s){
     s->inizioIstr=1;
     s->bloccoIstr=0;
     s->nativeIstr=0;
+    s->domandaIstr=0;
     s->puntiniIstr=0;
     s->leggeFase=s->leggePar=0;
     s->base=NULL;
@@ -391,6 +393,12 @@ void tokenize(scannerStatus* s){
 			strcpy(token,"...");
 			i+=2;
 			tokenCode=TOK_PUNTINI;
+		} else if (nextch=='=' && line[i+1]=='?' && s->inizioIstr) {
+			// =? a inizio istruzione (change elaborazione): altrove restano '=' e '?'
+			strcpy(token,"=?");
+			i++;
+			tokenCode=TOK_DOMANDA;
+			s->domandaIstr=1;
 		} else if (nextch=='<' && line[i+1]=='>') {
 			// caso del token <>
 			token[1]='>';
@@ -436,6 +444,12 @@ void tokenize(scannerStatus* s){
 			diagScanner(s,"unterminated string");
 		}
 		tokenCode=TOK_STR_CONST;
+	} else if (nextch=='#' && s->domandaIstr) { // l'impronta di un esito, #3f2a91c0: senza '#' in fondo
+		nextch=line[++i];
+		while (i<l && strchr(separators,nextch)==NULL) {token[tokl++]=nextch;nextch=line[++i];}
+		token[tokl]='\0';
+		if (tokl!=8 || strspn(token,"0123456789abcdef")!=8) diagScanner(s,"malformed fingerprint");
+		tokenCode=TOK_IMPRONTA;
 	} else if (nextch=='#') { // costante data: #...#, il token e' il letterale intero
 		token[tokl++]=nextch;   // '#'
 		nextch=line[++i];
@@ -672,6 +686,8 @@ typedef struct parserState {
 	int nNascosti;      // i nomi nascosti "x.<n>" delle var di blocco gia' dati nel sorgente
 	char parVA[64],parVD[64]; // i variadici '...' e '*' gia' visti nella lista di parametri corrente ("" = nessuno)
 	// contratti (vedi la change contratti): testa del corpo e post da spostare in fondo
+	int primaIstr;      // la prossima istruzione e' la prima di un corpo o di un begin (change elaborazione)
+	int domandaMale,domRiga,domColonna,domByte;   // l'ultimo =?
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int moduloAuto;     // module native auto (change oggetti-cpp)
@@ -716,7 +732,7 @@ typedef struct parserState {
 	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
 	// old), i propri intervalli e old dall'indice base in poi, e per un blocco un numero proprio
 	// che rende unici i suoi old (old.x.<n>)
-	struct cornice {int inizio,baseInt,baseOld,blocco,id,finePre;}* cornici;
+	struct cornice {int inizio,baseInt,baseOld,blocco,id,finePre,domanda;}* cornici;
 	int nCornici,capCornici;
 	int inPost;         // si sta leggendo l'espressione di un post
 	int inizioPost;     // posizione del buffer all'inizio del post corrente
@@ -840,6 +856,7 @@ void initParserState(parserState* s){
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;s->coda=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
+	s->primaIstr=0;s->domandaMale=0;
 	s->cornici=NULL;s->nCornici=0;s->capCornici=0;s->inPost=0;s->inizioPost=0;
 	s->intervalli=NULL;s->nInt=0;s->capInt=0;
 	s->oldNomi=NULL;s->nOld=0;s->capOld=0;
@@ -2627,7 +2644,11 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 					s->codaRiga=riga;s->codaColonna=colonna;s->codaByte=byte;
 				}
 			}
+		} else if (codice==TOK_DOMANDA) {               // change elaborazione: solo la prima istruzione, prima dei pre
+			s->domandaMale=!s->primaIstr;
+			s->domRiga=riga;s->domColonna=colonna;s->domByte=byte;
 		} else s->testa=0;
+		s->primaIstr=0;
 		if (codice==TOK_INVARIANT) {
 			s->invRiga=riga;s->invColonna=colonna;s->invByte=byte;s->invCiclo=s->testaCiclo;
 		} else s->testaCiclo=0;
@@ -2637,7 +2658,7 @@ static void testaCorpo(parserState* s,scannerStatus* sc,int codice,int riga,int 
 	if (codice==TOK_ABSTRACT || codice==TOK_NATIVE || (codice==TOK_PUNTINI && sc->nPar==0 && s->primoIstr!=TOK_PUNTINI)) s->abstractIstr=1;
 	if (codice==TOK_ID && s->prec1==TOK_NATIVE) s->abstractIstr=0;   // native auto: il corpo comincia qui
 	if (codice==TOK_EOL) {
-		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=1;
+		if ((s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_BEGIN || s->primoIstr==TOK_PUNTINI) && !s->abstractIstr) s->testa=s->primaIstr=1;
 		if (s->primoIstr==TOK_WHILE || s->primoIstr==TOK_FOR || s->primoIstr==TOK_REPEAT) s->testaCiclo=1;
 		s->primoIstr=0;
 		s->abstractIstr=0;
@@ -2668,6 +2689,47 @@ static void corniceApri(parserState* s,int blocco){
 	c->baseOld=s->nOld;
 	c->blocco=blocco;
 	c->id=blocco?++s->nNascosti:0;
+	c->domanda=0;
+}
+
+// --- le domande =? (change elaborazione; le impronte in domande.c) ---
+
+// di ogni domanda del sorgente, il p-code dei contratti del suo corpo (pre, post) nel formato del .pcd:
+// l'impronta di chi chiama la funzione usa questi al posto del corpo
+static char** theDomande=NULL;
+static int nDomande=0;
+static void errorePuro(parserState* s,int riga,int colonna,int byte,const char* msg,const char* nome);
+void preFinito(parserState* s);
+
+static void domandeSvuota(void){
+	for(int i=0;i<nDomande;i++) free(theDomande[i]);
+	nDomande=0;
+}
+static void domandaContratti(int n,int a,int b){
+	char** t=&theDomande[n-1];
+	if (b<=a) return;
+	int l=*t?(int)strlen(*t):0;
+	*t=realloc(*t,l+b-a+1);
+	memcpy(*t+l,emit_buf+a,b-a);
+	(*t)[l+b-a]='\0';
+}
+void domanda(parserState* s,const char* frase,const char* esito,const char* impronta){
+	if (s->domandaMale || s->nCornici==0) {
+		errorePuro(s,s->domRiga,s->domColonna,s->domByte,"%s must be the first statement of a func, proc, method or begin block\n","'=?'");
+		return;
+	}
+	if (esito && strcmp(esito,"ok")!=0 && strcmp(esito,"ko")!=0 && strcmp(esito,"ask")!=0) {
+		errorePuro(s,s->idRiga,s->idColonna,s->idByte,"after '=?' only 'ok', 'ko' or 'ask' is allowed, not '%s'\n",esito);
+		return;
+	}
+	theDomande=realloc(theDomande,(nDomande+1)*sizeof(char*));
+	theDomande[nDomande++]=NULL;
+	s->cornici[s->nCornici-1].domanda=nDomande;
+	char* op=malloc(strlen(frase)+40);
+	sprintf(op,"%s %s %08d %s",esito?esito:"open",esito?impronta:"-",nDomande,frase);
+	emit_s(P_QUESTION,op);
+	free(op);
+	preFinito(s);                               // resta nella testata: NATIVE va dopo (il corpo tradotto non la vede)
 }
 
 // un pre appena emesso: NATIVE va dopo l'ultimo della testata (change librerie-native)
@@ -3061,11 +3123,13 @@ static int corniceChiudi(parserState* s){
 	if (s->nCornici==0) return emit_pos();
 	struct cornice* c=&s->cornici[s->nCornici-1];
 	int primoPost=-1;
+	if (c->domanda) domandaContratti(c->domanda,c->inizio,c->finePre);
 	for(int k=c->baseInt;k<s->nInt;k+=3)
 		if (s->intervalli[k]==0) {
 			spostaInFondo(s,s->intervalli[k+1],s->intervalli[k+2]);
 			if (primoPost<0) primoPost=k;
 		}
+	if (c->domanda && primoPost>=0) domandaContratti(c->domanda,s->intervalli[primoPost+1],emit_pos());
 	int primoSalv=-1;
 	for(int k=c->baseInt;k<s->nInt;k+=3)
 		if (s->intervalli[k]==1) {
@@ -3506,7 +3570,7 @@ static const char* testiToken[]={
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
 	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
-	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_IMPRONTA]="a fingerprint",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
@@ -4125,7 +4189,7 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 	}
 	s->puntiniIstr=(s->inizioIstr && codice==TOK_PUNTINI);
 	s->inizioIstr=(codice==TOK_EOL);
-	if (codice==TOK_EOL) s->bloccoIstr=0;
+	if (codice==TOK_EOL) s->bloccoIstr=s->domandaIstr=0;
 }
 
 // passa un token al parser registrando prima, per le diagnostiche, la sua posizione, la pila del
@@ -4193,6 +4257,7 @@ static const char* nomeCpp(const char* n,char* out){
 }
 
 #include "traduci.c"
+#include "domande.c"
 #include "costruisci.c"
 
 int parse(FILE* f){
@@ -4231,7 +4296,7 @@ int parse(FILE* f){
       s.base=line;
       while (GetNextToken(&s, &hTokenId, &sToken)){
 		// i token che devono essere stampati sul p-code vanno salvati in memoria, possono essere processati dopo il prossimo token
-        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST || hTokenId==TOK_DATE_CONST || hTokenId==TOK_ID) {
+        if (hTokenId==TOK_INT_CONST || hTokenId==TOK_STR_CONST || hTokenId==TOK_FLOAT_CONST || hTokenId==TOK_DATE_CONST || hTokenId==TOK_IMPRONTA || hTokenId==TOK_ID) {
 		  char* sss=malloc(strlen(sToken)+1);strcpy(sss,sToken);sToken=sss;
 	    }
 	    passaToken(pParser,&sState,&s,hTokenId,sToken,s.lineNo,s.inizio);
@@ -4251,6 +4316,8 @@ int parse(FILE* f){
     scopeLibera(&sState);                   // gli scope lasciati aperti da un errore non passano al sorgente dopo
     // il p-code e' stato accumulato in memoria (vedi emit.c): ora va su emit_out. Un modulo descrittivo
     // non ne ha (change moduli-descrittivi)
+    if (!sState.descrittivo) improntaDomande();
+    domandeSvuota();
     if (!sState.descrittivo) improntePcode();   // change traduzione-cpp: guarda le native auto, prima di scrivere
     if (sState.descrittivo) emit_tronca(0); else emit_flush();
     return sState.errors+s.errori;

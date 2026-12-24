@@ -1,0 +1,77 @@
+-- =? "frase" (change elaborazione): una domanda sul codice, senza effetto a runtime
+
+func int doppio(int! n)
+
+  -- righe vuote e commenti prima sono ammessi
+  =? "il doppio di n"
+  pre n > 0
+  post result = n * 2
+  result := n * 2
+end
+? doppio(4)
+
+func int triplo(int! n) pure
+  =? "il triplo di n" ok #3f2a91c0
+  result := n * 3
+end
+? triplo(4)
+
+class conto
+  var int saldo := 0
+  proc versa(int! n) >> saldo >= 0
+    =? "aggiunge n al saldo" ask #00000000
+    post saldo = old.saldo + n
+    saldo := saldo + n
+  end
+end
+var conto c := conto()
+c.versa(5)
+c.versa(6)
+? c.saldo
+
+-- un blocco, anche in un ciclo; il suo =? non e' quello della funzione
+proc p(int! n)
+  =? "stampa i valori assoluti"
+  for int i := -n to n
+    var int! m := i
+    begin "assoluto"
+      =? "m diventa il valore assoluto di i" ko #12345678
+      post m >= 0
+      if m < 0
+        m := -m
+      end
+    end
+    ? m
+  end
+end
+p(1)
+
+-- il corpo separato ha la domanda nel corpo
+func int quadrato(int! n) ...
+... func quadrato
+  =? "il quadrato di n"
+  result := n * n
+end
+? quadrato(7)
+
+-- generiche
+func [T] T primo(array[T]! a)
+  =? "il primo elemento di a"
+  result := a[0]
+end
+? primo([8, 9])
+
+-- ok, ko e ask restano nomi; = seguito da ? altrove non cambia
+var bool ok := true, ko := false
+var int ask := 3
+? ok, ko, ask
+
+begin
+  =? "al livello del modulo un begin va bene"
+  ? "fine"
+end
+try
+  ? doppio(0)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
