@@ -64,6 +64,12 @@ input '? "ciao"';                                                caso "input da 
 input 'if true';                                                 caso "blocco non chiuso alla fine" 0 "" "'if' opened here has no matching 'end'" -- "$I" -i
 : > in.txt;                                                      caso "input vuoto" 0 "" "" -- "$I" -i
 
+# --- '\' in fondo alla riga (change continuazione-riga)
+input '? 1 + \' '  2' '? 5';                                     caso "continuazione" 0 $'3\n5' "" -- "$I" -i
+input '? 3 \' '' '? 4';                                          caso "continuazione chiusa da una riga vuota" 0 $'3\n4' "" -- "$I" -i
+input '? 1 + \';                                                 caso "compiler --repl: continuazione incompleta" 2 "" "" -- bash -c "'$C' --repl > /dev/null"
+input '? 1 \ + 2' '? 4';                                         caso "'\' non in fondo" 0 "4" "'\' must be at the end of the line" -- "$I" -i
+
 # --- uscita, comandi, Ctrl-C (change repl-uscita)
 input '? 1' '  :quit  ' '? 2';                                   caso "quit" 0 "1" "" -- "$I" -i
 input ':help' '? 1';                                             caso "comando sconosciuto" 0 "1" "unknown session command: :help" -- "$I" -i

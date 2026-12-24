@@ -564,7 +564,8 @@ raise_stm ::= RAISE LPAR expr COMMA expr RPAR.    {emit_i(P_RAISE,2);}  // valor
 
 // --- print statement ---
 
-print_stm ::= QUESTIONMARK print_list(N).         {stampaPura(sState);emit_i(P_PRINT,N);}
+print_stm ::= QUESTIONMARK print_list(N).         {stampaPura(sState,"?");emit_i(P_PRINT,N);}
+print_stm ::= STAMPACONT print_list(N).           {stampaPura(sState,"??");emit_i(P_PRINT_CONT,N);}   // ?? : senza a capo
 
 print_list(N) ::= expr.                           {N = 1;}
 print_list(N) ::= print_list(P) COMMA expr.       {N = P+1;}

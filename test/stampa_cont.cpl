@@ -1,0 +1,38 @@
+-- change stampa-senza-a-capo: ?? stampa come ? ma non va a capo
+?? "a"
+?? 1, " ", 2.5, nil
+? "fine"
+for int i := 1 to 5
+  ?? i, " "
+end
+? ""
+-- piu' istruzioni sulla riga, e un'istruzione su piu' righe
+?? "x"; ?? "y"; ? "z"
+?? "uno ", \
+   "due "
+? "tre"
+-- in un corpo, con un valore qualunque
+proc riga(array[any] a)
+  for each any v in a
+    ?? "[", v, "]"
+  end
+  ? ""
+end
+riga([1, "b", [2, 3], #2026-12-24#])
+-- in un corpo tradotto in C++ (qui senza libreria: il corpo cpl2)
+proc conta(int! n) native auto
+  for int i := 1 to n
+    ?? i, ","
+  end
+  ? "."
+end
+conta(3)
+-- "?" e' ancora il tipo any, anche accanto a un'altra "?"
+var array[?] m := [1, nil]
+? (m is array[?])
+-- errori a runtime: gli argomenti si calcolano prima di stampare
+try
+  ?? "non si vede", 1 div 0
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

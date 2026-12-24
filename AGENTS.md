@@ -149,6 +149,23 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
   three-token silence window after an error nothing is printed. The grammar has no `error` rule,
   but lemon (with no error symbol) drops the offending token and goes on, so later errors are
   reported and counted too: a source with two `var int x = 3` lines prints two errors and exits 2.
+- A last line without its newline is compiled like the others (`leggiRigaSorgente` adds the newline; until 2026-12-24 it
+  was silently dropped). Fixture: `test/ultima_riga.cpl`, which must keep having no final newline.
+- **`??`** (change stampa-senza-a-capo) prints like `?` without the newline: `TOK_STAMPACONT`, recognized only at the start
+  of a statement like `=?` (elsewhere two `?`, the type `any`), emits `PRINT_CONT n` (166, not in `pcodejump[]`, no
+  version bump); it flushes like `?` does with `endl`. Wherever `P_PRINT` is handled (`traduci.c`, `misto.c`, `verify.cpp`)
+  `P_PRINT_CONT` is beside it. In a C string write `"'?\?'"`: `??'` is a trigraph. In the interactive session the prompt
+  follows the text on the same line. Fixture: `test/stampa_cont.cpl`. Spec:
+  `openspec/specs/print-statement`; the change is archived as `2026-12-24-stampa-senza-a-capo`.
+- **Line continuation** (change continuazione-riga): `\` at the end of a line, followed only by blanks and
+  comments closed on that line (`restoVuoto` in `parser.c`), removes that line's `EOL`; anywhere else outside strings
+  and comments it is `'\' must be at the end of the line` (counted, skipped). It cancels one end of line only: a blank or
+  comment line after it closes the statement. The scanner sets `scannerStatus::continua`, `parse()` skips the `EOL` and
+  the next line's `LINE`, so the p-code is that of the statement written on one line and a runtime error reports its first
+  line (inside brackets every line keeps its own `LINE`, and `\` changes nothing). With `--repl` an input ending after `\`
+  is incomplete (exit 2). `\` is now a separator: a name can no longer contain it. `analizza` in `elaborate.cpp` follows the
+  same rule. No p-code change. Fixtures: `test/continuazione.cpl`, cases in `repl_test.sh`, `elaborate_test.sh`. Spec:
+  `openspec/specs/line-continuation`; the change is archived as `2026-12-24-continuazione-riga`.
 - The emit functions don't write straight to `emit_out`: they append to an in-memory buffer that
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
@@ -903,7 +920,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 157 of the 165 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 158 of the 166 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1748,7 +1765,8 @@ overwritten by the end). Not done: `=?` on classes and modules, checking laws on
 `--line n --answer <file>` (change skill-elaborate) applies an answer already written, one attempt, same checks (`rejected: ...`, exit 1);
 `--line n --code` prints the code without question and comments. The skill `.claude/skills/cpl2-elaborate/SKILL.md` uses them:
 **whoever changes the answer format or the options updates the skill too**. Manual: `docs/elaborazione in cpl2.md`. Spec:
-`openspec/specs/code-questions`, `elaborate-tool` (plus a requirement in `contract-verifier`); the change is archived as `2026-12-24-elaborazione`.
+`openspec/specs/code-questions`, `elaborate-tool`, `elaborate-skill` (plus a requirement in `contract-verifier`); the changes are archived
+as `2026-12-24-elaborazione` and `2026-12-24-skill-elaborate`.
 
 **Invariants** (change invarianti): `invariant <cond> [: <msg>]` (`invariant_stm` in `cpl2.gram`:
 `invariant_apri ::= INVARIANT`, `inv_colon ::= COLON`, both `stm` and `classcmd`; it used to emit

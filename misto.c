@@ -60,7 +60,7 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_MULTISTORESLICE: *pop=n+2;*push=1; return 1;
 	case P_VAR_STORE: case P_BLOCK_VAR_STORE: *pop=2;*push=1; return 1;
 	case P_POP: case P_IF_FALSE: case P_IF_AND: case P_IF_OR: *pop=1; return 1;
-	case P_PRINT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_INVARIANT: case P_RAISE: *pop=n; return 1;
+	case P_PRINT: case P_PRINT_CONT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_INVARIANT: case P_RAISE: *pop=n; return 1;
 	case P_CASE: case P_CASE_TYPE: case P_CATCH: *pop=1;*guarda=1; return 1;
 	case P_FOR_TO: case P_FOR_DOWNTO: *pop=3;*push=2; return 1;
 	case P_FOR_TEST: *pop=1;*guarda=2; return 1;
@@ -995,7 +995,7 @@ static void istruzioneM(int i,int fine,int daFunc){
 		leggiGiro(&it);
 		return;
 	}
-	case P_COMPR_APPEND: case P_ARRAY: case P_DICT: case P_TUPLE: case P_PRINT: case P_MULTISLICE: case P_GENERIC_INST: {
+	case P_COMPR_APPEND: case P_ARRAY: case P_DICT: case P_TUPLE: case P_PRINT: case P_PRINT_CONT: case P_MULTISLICE: case P_GENERIC_INST: {
 		const tipoH* th=NULL;
 		if ((c==P_MULTISLICE || c==P_GENERIC_INST) && st[sp-pop].k=='O') th=st[sp-pop].th;
 		if (c==P_COMPR_APPEND) {

@@ -189,7 +189,9 @@ end
 - Serve soprattutto per le **transizioni di stato** (`docs/classi in cpl2.md`, sezione 9), ma `A` e
   `B` sono espressioni qualunque.
 - Il messaggio d'errore è il **testo della condizione**: `pre: n >= 0`, `post: result >= 0`. Una
-  condizione scritta su più righe dà `pre failed` / `post failed`.
+  condizione scritta su più righe dà `pre failed` / `post failed`. Se la firma è lunga, un `\` in
+  fondo alla riga porta la freccia sulla successiva senza perdere il testo:
+  `func int f(int n) \` e sotto `n >= 0 >> result >= 0`.
 - `A` si controlla prima dei `pre` del corpo, `B` prima dei `post`. `old` in `A` è un errore, come in
   ogni `pre`.
 - `>>` non è un operatore: `1 >> 2` è un errore di sintassi. Dopo `begin` una stringa è sempre

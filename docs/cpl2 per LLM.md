@@ -17,9 +17,10 @@ uscita reale.
    prosegue fino al suo `end`. Un ciclo finisce quando la sua condizione è falsa.
 4. **I blocchi finiscono con `end`** (`repeat` con `until`). Niente graffe, niente `then`, niente `do`, niente `:` a fine
    riga. L'indentazione non conta.
-5. **Un'istruzione per riga.** L'a capo chiude l'istruzione, tranne dentro `(`, `[`, `{`.
+5. **Un'istruzione per riga.** L'a capo chiude l'istruzione, tranne dentro `(`, `[`, `{` o dopo un `\` in fondo alla riga.
 6. **Si stampa con `?`**: `? "x = ", x`. I valori escono attaccati, senza spazi, con un a capo alla fine. Sono calcolati tutti
-   prima di stampare: non mettere nella stessa `?` un array e una chiamata che lo modifica.
+   prima di stampare: non mettere nella stessa `?` un array e una chiamata che lo modifica. **`??` stampa senza andare a
+   capo**: `?? i, " "` in un ciclo, poi `? ""` per chiudere la riga.
 7. **`func` ha un risultato, `proc` no.** Il tipo del risultato sta prima del nome: `func int doppio(int n)`.
 8. **Si chiama sempre con le parentesi**: `p()`. La riga `p` da sola non chiama niente e non dà errore.
 9. **Nessuna conversione implicita in stringa**: `"a" + 1` è un errore. Si scrive `"a" + Str(1)`.
@@ -55,6 +56,8 @@ uscita reale.
 - **Commenti**: `--` oppure `//`, fino a fine riga.
 - **Maiuscole e minuscole contano.** Le parole riservate sono minuscole, i metodi predefiniti iniziano con la maiuscola.
 - **`;`** separa due istruzioni sulla stessa riga; di solito non si usa.
+- **`\` in fondo a una riga** unisce la riga alla successiva; dopo possono esserci solo spazi e un commento. Una riga vuota o
+  di solo commento dopo il `\` chiude l'istruzione. Dentro le parentesi non serve, e in una stringa è un carattere come gli altri.
 - **Stringhe**: `"testo"` o `'testo'`, su una riga sola. **Non ci sono sequenze di escape**: `"\n"` sono due caratteri. Un
   a capo è `Chr(10)`; una virgoletta doppia si scrive fra apici, `'"'`.
 - **Numeri**: `42`, `1_000_000`, `3.14`. Non `.5` né `1e3`.
@@ -839,13 +842,14 @@ cane 1
 | `proc p(int x)⏎end⏎p(x = 3)` | `x name not found` | `p(x := 3)` |
 | `var int test := 1` | `unexpected reserved word 'test'` | un altro nome |
 | `var int x := 1⏎if true⏎  var int x := 2⏎end` | `already declared outside this block` | `x := 2`, o un altro nome |
-| `var bool b := true and⏎  false` | `unexpected end of line` | l'espressione fra parentesi |
+| `var bool b := true and⏎  false` | `unexpected end of line` | l'espressione fra parentesi, o `\` dopo `and` |
+| `var int a := 1 \ + 2` | `'\' must be at the end of the line` | `\` solo in fondo alla riga |
 | `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
 
 Errori che **non** danno alcun messaggio:
 
 - `p` al posto di `p()`: non chiama niente;
-- una riga che comincia con `+ b` o `- b`: è un'istruzione a sé, non la continuazione di quella sopra;
+- una riga che comincia con `+ b` o `- b`: è un'istruzione a sé, non la continuazione di quella sopra, se quella non finisce con `\`;
 - `result := x` in mezzo a una func: non esce, le righe dopo si eseguono comunque;
 - `7 / 2` quando si voleva `3.5`;
 - eseguire senza `-c`: i tipi sbagliati passano e il programma fallisce più avanti, o dà un risultato sbagliato.

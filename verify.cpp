@@ -911,7 +911,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_PROC_TYPE: pop=(int)n; push=1; return true;
     case P_VAR_STORE: case P_BLOCK_VAR_STORE: pop=2; push=1; return true;
     case P_POP: case P_TYPEDECL: pop=1; return true;
-    case P_PRINT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_IMPORT:
+    case P_PRINT: case P_PRINT_CONT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_IMPORT:
     case P_IMPLEMENTS: case P_INHERIT: case P_RAISE: case P_IMPLEMENTS_FUNC:
       pop=(int)n; return true;
     case P_FROM: pop=(int)n+1; return true;
@@ -4796,7 +4796,7 @@ struct Esec {
         return;
       }
       case P_POP: pop(); return;
-      case P_PRINT: for (long long j=0;j<x.n;j++) pop(); return;
+      case P_PRINT: case P_PRINT_CONT: for (long long j=0;j<x.n;j++) pop(); return;
       case P_CONST: {
         auto it=st.vars.find(nome);
         if (it!=st.vars.end()) {

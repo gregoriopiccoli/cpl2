@@ -46,7 +46,7 @@ end
 --   3:17: 'k' is a module variable: a pure func cannot read it
 --   5:16: a pure proc cannot have reference parameters
 --   8:3: 'k' cannot be assigned in a pure func
---   9:3: '?' cannot be used in a pure func
+--   9:3: '?' cannot be used in a pure func   ('??' cannot be used in a pure func, con ?? al posto di ?)
 --   10:16: thismodule cannot be used in a pure func
 --   11:6: '@z' cannot be passed in a pure func
 --   13:24: 'pure' is repeated

@@ -818,6 +818,12 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+class pcodePrintCont: public ipcode {
+public:
+  explicit pcodePrintCont(int v):ipcode(v){code=P_PRINT_CONT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodePCodeEnd: public ipcode {
 public:
   explicit pcodePCodeEnd(int v):ipcode(v){code=P_PCODEEND;}

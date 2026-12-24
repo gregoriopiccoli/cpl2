@@ -11,7 +11,7 @@
 
 - [x] 2.1 `.claude/skills/cpl2-elaborate/SKILL.md` (D4)
 - [x] 2.2 Prova a mano su un sorgente con un errore noto, una func giusta, una frase ambigua e un `-?`: il codice esaminato resta identico
-- [ ] 2.3 Una sessione di Claude Code trova la skill (solo con il consenso dell'utente, se richiede di lanciarne una)
+- [x] 2.3 Una sessione di Claude Code trova la skill (2026-12-24: `cpl2-elaborate` e' nell'elenco delle skill della sessione)
 
 ## 3. Documentazione
 

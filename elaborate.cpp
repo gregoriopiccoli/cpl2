@@ -91,6 +91,7 @@ static Testo analizza(const vector<string>& righe){
     const string& s=righe[r-1];
     string pulita;
     size_t i=0;
+    bool continua=false;                  // la riga finisce con '\' (change continuazione-riga)
     auto metti=[&](const string& t,char k){ if (x.t.empty()) x.r0=r; x.r1=r; x.t.push_back({t,k}); };
     while (i<s.size()) {
       if (commento) {
@@ -102,6 +103,7 @@ static Testo analizza(const vector<string>& righe){
       if (c==' ' || c=='\t' || c=='\r') { pulita+=c; i++; continue; }
       if (s.compare(i,2,"/*")==0) { commento=true; i+=2; continue; }
       if (s.compare(i,2,"--")==0 || s.compare(i,2,"//")==0) break;
+      if (c=='\\') { pulita+=c; i++; continua=true; continue; }   // altrove che in fondo e' un errore del compilatore
       size_t a=i;
       if (c=='"' || c=='\'') {
         size_t p=s.find(c,i+1);
@@ -127,6 +129,7 @@ static Testo analizza(const vector<string>& righe){
         string t(1,c);
         for (const char* d:doppi) if (s.compare(i,strlen(d),d)==0) { t=d; break; }
         if (x.t.empty() && s.compare(i,2,"=?")==0) t="=?";
+        if (x.t.empty() && s.compare(i,2,"??")==0) t="??";
         metti(t,'p');
         if (t=="(" || t=="[" || t=="{") parentesi++;
         if ((t==")" || t=="]" || t=="}") && parentesi>0) parentesi--;
@@ -135,7 +138,7 @@ static Testo analizza(const vector<string>& righe){
       pulita+=s.substr(a,i-a);
     }
     T.senzaCommenti.push_back(pulita);
-    if (parentesi==0) chiudi();
+    if (parentesi==0 && !continua) chiudi();
   }
   if (parentesi>0 && T.errore.empty()) T.errore="a bracket is not closed";
   chiudi();

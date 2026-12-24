@@ -1,7 +1,7 @@
 DA FARE: (74)
 
-75. fare traduzione super-semplice in c++, di fatto traduzione dei pcode, così si tratta di oggetti che 
-    possono implementare tutto quello che si riesce a fare in cpl
+81. -? nelle classi
+
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
     negativi, @a[i, j]; unioni e T! scritti dopo la virgola in un'espressione (oggi un alias)
@@ -38,6 +38,9 @@ DA FARE: (74)
 63. verify come -c: le voci aperte di verify.cpl (le parti segnate RESTA)
 
 FATTO:
+
+75. fare traduzione super-semplice in c++, di fatto traduzione dei pcode, così si tratta di oggetti che 
+    possono implementare tutto quello che si riesce a fare in cpl
 
 80. change with-verify: tipi with del modulo come base piu' predicato: ipotesi sui parametri, obbligo type of x, is.
     Archiviata (2026-12-23-with-verify)

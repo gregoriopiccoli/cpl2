@@ -266,6 +266,7 @@ pcode* makePCode(int c,const char* s){
 	case P_IF_OR:return new pcodeIfOr(atoi(s));
 	case P_NOT:return new pcodeNot();
 	case P_PRINT:return new pcodePrint(atoi(s));
+	case P_PRINT_CONT:return new pcodePrintCont(atoi(s));
 	case P_PCODEEND:return new pcodePCodeEnd(atoi(s));
 	case P_ANY_TYPE:return new pcodeAnyType();
 	case P_NOT_TYPE:return new pcodeNotType();
@@ -7748,6 +7749,15 @@ void pcodePrint::exec(interp& interpreter) const {
   interpreter.sp-=value;
   for(i=1;i<=value;i++)
     interpreter.stack.pop_back();
+}
+
+// ?? (change stampa-senza-a-capo): come ?, senza a capo. Scarica l'uscita come fa endl, cosi' il testo
+// si vede subito e resta in ordine con stderr
+void pcodePrintCont::exec(interp& interpreter) const {
+  for(int i=1;i<=value;i++) cout << interpreter.stack[interpreter.sp-value+i]->print();
+  cout << flush;
+  interpreter.sp-=value;
+  for(int i=1;i<=value;i++) interpreter.stack.pop_back();
 }
 
 void pcodePCodeEnd::exec(interp& interpreter) const {

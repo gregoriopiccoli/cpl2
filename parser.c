@@ -7,7 +7,7 @@
 #include "cpl2.h"
 #include "pcodes.h"
 
-const char* separators="+-*/%()[]{}!|<>= \t\r\n.:;,@?";
+const char* separators="+-*/%()[]{}!|<>= \t\r\n.:;,@?\\";
 const char* blankchars=" \t\r\n";
 const char* numberchars="0123456789";
 
@@ -255,6 +255,7 @@ typedef struct scannerStatus{
 	// finisce subito dopo la ')' dei parametri. leggeFase 1: parametri non ancora chiusi (leggePar
 	// parentesi aperte), 2: appena chiusi, il prossimo token decide
 	int leggeFase,leggePar,leggeRiga,leggeColonna;
+	int continua;        // la riga finisce con '\': l'istruzione continua nella prossima (change continuazione-riga)
 } scannerStatus;
 
 void initScanner(scannerStatus* s){
@@ -270,6 +271,7 @@ void initScanner(scannerStatus* s){
     s->domandaIstr=0;
     s->puntiniIstr=0;
     s->leggeFase=s->leggePar=0;
+    s->continua=0;
     s->base=NULL;
     s->inizio=0;
 }
@@ -314,6 +316,16 @@ static void chiudiParentesi(scannerStatus* s,char c){
 		s->chiusaMale=1;
 		s->aperta=*a;
 		s->chiusaDa=c;
+	}
+}
+
+// il resto di una riga dopo '\': solo blank e commenti che finiscono con la riga
+static int restoVuoto(const char* p){
+	for(;;){
+		while (*p && strchr(blankchars,*p)!=NULL) p++;
+		if (*p=='\0' || (p[0]=='-' && p[1]=='-') || (p[0]=='/' && p[1]=='/')) return 1;
+		if (p[0]!='/' || p[1]!='*' || (p=strstr(p+2,"*/"))==NULL) return 0;
+		p+=2;
 	}
 }
 
@@ -370,6 +382,20 @@ void tokenize(scannerStatus* s){
 			return;
 		}
 	}
+	// change continuazione-riga: '\' in fondo alla riga toglie il suo fine riga (vedi parse); altrove e'
+	// un errore, e si prosegue come se non ci fosse
+	if (nextch=='\\') {
+		if (restoVuoto(line+i+1)) {
+			s->continua=1;
+			s->token[0]='\0';
+			s->tokenCode=-1;
+			return;
+		}
+		diagScanner(s,"'\\' must be at the end of the line");
+		initScannerLine(s,line+i+1);
+		tokenize(s);
+		return;
+	}
 	// in nextch c'è il prossimo carattere da analizzare non blank
 	if (strchr(separators,nextch)!=NULL) { // è un separatore
 		token[0]=nextch;
@@ -399,6 +425,11 @@ void tokenize(scannerStatus* s){
 			i++;
 			tokenCode=TOK_DOMANDA;
 			s->domandaIstr=1;
+		} else if (nextch=='?' && line[i+1]=='?' && s->inizioIstr) {
+			// ?? a inizio istruzione (change stampa-senza-a-capo): altrove restano due '?'
+			strcpy(token,"??");
+			i++;
+			tokenCode=TOK_STAMPACONT;
 		} else if (nextch=='<' && line[i+1]=='>') {
 			// caso del token <>
 			token[1]='>';
@@ -631,7 +662,7 @@ typedef struct parserState {
 	int inWithTipo;     // >0 dentro il predicato with di un tipo: li' this e' il valore controllato
 	// posizioni per le diagnostiche (vedi D2), copiate da parse() prima di ogni Parse()
 	scannerStatus* sc;  // lo scanner: pile delle parentesi e dei blocchi per le note
-	char rigaTesto[2000]; // il testo della riga corrente (lineNo)
+	char rigaTesto[2002]; // il testo della riga corrente (lineNo)
 	int tokRiga,tokByte; // il token che il parser sta per ricevere
 	int prec1,prec2;    // i codici dei due token precedenti (prec1 l'ultimo), 0 se non ci sono
 	char precTesto[64]; // il testo del token precedente
@@ -2833,8 +2864,8 @@ static void controllaScritturaPura(parserState* s,const char* nome,int perRif,in
 }
 
 // ? (stampa) in una funzione pura
-void stampaPura(parserState* s){
-	if (scopePuro(s)) errorePuro(s,s->stampaRiga,s->stampaColonna,s->stampaByte,"'%s' cannot be used in a pure func\n","?");
+void stampaPura(parserState* s,const char* cosa){
+	if (scopePuro(s)) errorePuro(s,s->stampaRiga,s->stampaColonna,s->stampaByte,"'%s' cannot be used in a pure func\n",cosa);
 }
 // thismodule (anche this fuori dalle classi) in una funzione pura
 void thismodulePuro(parserState* s,int riga,int colonna,int byte){
@@ -3570,7 +3601,7 @@ static const char* testiToken[]={
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
 	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
-	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_IMPRONTA]="a fingerprint",
+	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_STAMPACONT]="'?\?'", [TOK_IMPRONTA]="a fingerprint",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
@@ -4098,7 +4129,7 @@ static int replOpzione=0;
 static int replIncompleto=0;
 
 void erroreSintassi(parserState* st,int major,const char* testo){
-	if (replOpzione && major==0 && st->errors==0 && st->sc!=NULL && (st->sc->nBlocchi>0 || st->sc->nPar>0)) {
+	if (replOpzione && major==0 && st->errors==0 && st->sc!=NULL && (st->sc->nBlocchi>0 || st->sc->nPar>0 || st->sc->continua)) {
 		replIncompleto=1;
 		return;
 	}
@@ -4208,7 +4239,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_FUNC || codice==TOK_PROC) st->funzProc=codice;
 	if (codice==TOK_PURE) {st->pureRiga=riga;st->pureColonna=colonna;st->pureByte=byte;}
 	if (codice==TOK_THISMODULE) {st->tmRiga=riga;st->tmColonna=colonna;st->tmByte=byte;}
-	if (codice==TOK_QUESTIONMARK && st->inizioTok) {st->stampaRiga=riga;st->stampaColonna=colonna;st->stampaByte=byte;}
+	if ((codice==TOK_QUESTIONMARK || codice==TOK_STAMPACONT) && st->inizioTok) {st->stampaRiga=riga;st->stampaColonna=colonna;st->stampaByte=byte;}
 	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
 	st->nToken++;
 	if (codice==TOK_ID) {
@@ -4260,15 +4291,20 @@ static const char* nomeCpp(const char* n,char* out){
 #include "domande.c"
 #include "costruisci.c"
 
+// legge una riga: 0 a fine file. L'ultima puo' non avere l'a capo: si aggiunge, lo scanner ci conta
+static int leggiRigaSorgente(char* line,FILE* f){
+	if (fgets(line,2000,f)==NULL) {line[0]='\0';return 0;}
+	if (feof(f) && line[strlen(line)-1]!='\n') strcat(line,"\n");
+	return 1;
+}
+
 int parse(FILE* f){
 	// parte mia
 	initpcodetxt();
 	emit_asm=0;
 	emit_ver(PCODE_VERSIONE);
-    char line[2000];
-    // se il file e' vuoto la prima fgets fallisce: senza questo controllo line
-    // resterebbe non inizializzata e verrebbe trattata come una stringa
-    if (fgets(line,2000,f)==NULL) line[0]='\0';
+    char line[2002];               // 2000 di fgets e l'a capo aggiunto all'ultima riga
+    int letta=leggiRigaSorgente(line,f);
     scannerStatus s;
     initScanner(&s);
     initScannerLine(&s,line);
@@ -4283,14 +4319,17 @@ int parse(FILE* f){
     nativeSvuota();                        // change librerie-native
     scopeApri(&sState,SCOPE_MODULO);       // il livello del modulo: i suoi nomi hanno posizioni come un frame
     //ParseTrace(stdout,"TRACE:");
-    while (!feof(f) && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
+    while (letta && strcmp(line,"eof\n")!=0 && strcmp(line,"EOF\n")!=0) {
 	  // setta il numero di riga per riportare la posizione degli errori
 	  s.lineNo++;
 	  sState.lineNo++;
 	  strcpy(sState.rigaTesto,line);       // la riga resta mostrabile anche dopo la prossima fgets
 	  // il LINE si emette dopo il primo token della riga: lemon riduce una regola che finisce con EOL
 	  // solo vedendo il token dopo, e quelle riduzioni emettono il codice della riga precedente
-	  int primoToken=1;
+	  // una riga che continua la precedente (change continuazione-riga) non ha il suo LINE: il p-code e'
+	  // quello dell'istruzione scritta su una riga sola
+	  int primoToken=!s.continua;
+	  s.continua=0;
 	  // inizializza la linea
       initScannerLine(&s,line);
       s.base=line;
@@ -4303,9 +4342,10 @@ int parse(FILE* f){
 	    if (primoToken) {emit_line(s.lineNo,line);primoToken=0;}
       }
       //terminata la linea, deve passare alla prossima
-      if (s.nPar==0) // il fine linea è sospeso quando ci sono parentesi aperte
+      if (s.nPar>0) s.continua=0;      // fra parentesi '\' non serve e non cambia niente
+      else if (!s.continua) // il fine linea è sospeso quando ci sono parentesi aperte
         passaToken(pParser,&sState,&s,TOK_EOL,"",s.lineNo,fineRiga(sState.rigaTesto));
-      fgets(line,2000,f);
+      letta=leggiRigaSorgente(line,f);
     }
     // fine del file: nella posizione del fine riga dell'ultima riga letta
     passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));

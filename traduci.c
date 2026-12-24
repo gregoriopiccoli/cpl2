@@ -1103,6 +1103,7 @@ static const char* appartiene(voce* v,int m){
 static const char* perche(int c){
 	switch (c) {
 		case P_PRINT: return "'?'";
+		case P_PRINT_CONT: return "'?\?'";
 		case P_TUPLE: return "tuples";
 		case P_DATE_CONST: case P_DATETIME_CONST: case P_TIME_CONST: return "dates and times";
 		case P_TRY: return "'try'";

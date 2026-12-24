@@ -292,6 +292,18 @@ end' "$out"
 end' "$(cat s.cpl)"
   uguale "assistente mai chiamato" "" "$(ls chiamato 2>/dev/null)"
 }
+caso_continuazione(){  # '\' in fondo alla riga: testata e codice su due righe
+  printf 'func int! f(int! n) \\\n  n > 0 >> \n  =? "n piu uno"\n  result := n + \\\n    1\nend\n' > m.cpl
+  printf 'verdict ok\nhead post result = n + 1\n' > r
+  out="$("$E" --line 3 --answer r m.cpl 2>&1)"; uguale rc 0 $?
+  uguale sorgente 'func int! f(int! n) \
+  n > 0 >> 
+  =? "n piu uno" ok #H
+  post result = n + 1
+  result := n + \
+    1
+end' "$(senza_impronte m.cpl)"
+}
 caso_formato(){  # CRLF e ultima riga senza fine riga restano; il collegamento resta un collegamento
   mkdir vero; printf 'func int! f(int! n)\r\n  =? "n"\r\n  result := n\r\nend\r\n? 1' > vero/m.cpl; chmod 640 vero/m.cpl; ln -s vero/m.cpl m.cpl
   printf 'verdict ok\nhead post result = n\n' > r1

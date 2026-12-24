@@ -1,0 +1,97 @@
+-- change continuazione-riga: '\' in fondo a una riga la unisce alla prossima
+
+-- un'espressione senza parentesi
+var int a := 1 + \
+  2 + \
+  3
+? a
+
+-- una lista di var, con blank e commenti dopo il segno
+var int b := 10, \   
+    c := b * 2, \  -- un commento
+    d := c + 1 \   // un altro
+    const
+? b, " ", c, " ", d \
+  , " fine"
+
+-- subito dopo un nome, un numero, una stringa; /* */ dopo il segno
+var str s := "x"+\
+"y"
+var int e := a\
++1 \ /* nota */
+-2
+? s, e
+
+-- nelle stringhe e nei commenti '\' e' un carattere come gli altri \
+? "a\b\"
+? 'c:\dir' -- fine \
+? "non continua"
+
+-- le firme: il tipo del risultato, i parametri, i modificatori, la freccia
+func int \
+  somma(int x, int y) \
+  pure \
+  x >= 0 >> result >= x
+  result := x + \
+    y
+end
+? somma(1, \
+  2)
+try
+  ? somma(-1, 2)
+catch (error err)
+  ? err.Message()
+end
+
+-- le teste dei costrutti, e un corpo senza fine riga in mezzo
+for int i := 1 \
+    to 5 \
+    step 2
+  if i > 1 \
+     and i < 5
+    ? "in mezzo ", i
+  end
+end
+var array[int] v := [n * n \
+  for each int n in [1, 2, 3] \
+  with n <> 2]
+? v
+
+class base
+  var int x := 7
+end
+class derivata \
+  (base)
+  func int doppio() \
+    local
+    result := x \
+      * 2
+  end
+  func int d2()
+    result := doppio()
+  end
+end
+? derivata().d2()
+
+-- ';' separa ancora, anche nella riga che continua
+var int f := 1 + \
+  1; ? f; ? f \
+  + 1
+
+-- una riga vuota o di solo commento dopo '\' chiude l'istruzione
+? "prima" \
+
+? "dopo" \
+-- solo un commento
+? "ancora"
+
+-- l'errore a runtime e' alla prima riga dell'istruzione, come se fosse scritta su una riga sola
+var int zero := 0
+try
+  ? 1 + \
+    2 + \
+    1 div zero
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
