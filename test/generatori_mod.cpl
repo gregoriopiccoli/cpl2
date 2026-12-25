@@ -1,0 +1,9 @@
+var int passo := 1, visti := 0
+func int conta() generator
+  var int i := 0
+  while true
+    visti := visti + 1
+    yield i
+    i := i + passo
+  end
+end

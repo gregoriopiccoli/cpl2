@@ -1,0 +1,18 @@
+chiusura:14: invariant proved
+chiusura:14: invariant not proved
+  possible counterexample: conta = 0, conta = -1
+chiusura:14: invariant proved
+chiusura:23: invariant proved
+chiusura:23: invariant not proved
+  possible counterexample: k = -1
+chiusura:34: assert not proved
+chiusura:40: assert proved
+chiusura:41: assert proved
+chiusura:49: invariant proved
+chiusura:49: invariant proved
+chiusura:49: invariant proved
+chiusura:50: overflow proved
+chiusura:52: assert proved
+chiusura:57: operand not proved
+  possible counterexample: k = 0
+verify: 10 proved, 0 refuted, 4 not proved

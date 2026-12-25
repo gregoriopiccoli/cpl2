@@ -1,0 +1,49 @@
+-- generatori: un errore non catturato, con la riga del corpo (stampa 1, poi esce con 1):
+--   generatori_err:7: integer division by zero
+-- e gli errori di compilazione, da provare a mano
+--
+func int fino(int n) generator
+  yield n
+  yield 10 div (n - 1)
+end
+for each int v in fino(1)
+  ? v
+end
+--
+-- proc p() generator
+--     ^ 'generator' is allowed only for a func
+-- end
+-- func int a(int@ x) generator
+--     ^ a generator cannot have reference parameters
+--   yield 1
+-- end
+-- func int b()
+--   yield 1
+--     ^ 'yield' is allowed only in a generator
+-- end
+-- func int c() generator
+--   result := 1
+--     ^ 'result' cannot be used in a generator
+--   post true
+--     ^ 'post' cannot be used in a generator
+-- end
+-- func int d() generator generator
+--     ^ 'generator' is repeated
+--   try
+--     yield 1
+--     ^ 'yield' cannot be inside a try
+--   catch (error e)
+--     yield 2
+--     ^ 'yield' cannot be inside a try
+--   end
+-- end
+-- func int e() generator native auto
+--     ^ a generator cannot be 'native'
+--   yield 1
+-- end
+-- func int f() generator >> true
+--     ^ 'post' cannot be used in a generator
+--   yield 1
+-- end
+-- yield 3
+--     ^ 'yield' is allowed only in a generator

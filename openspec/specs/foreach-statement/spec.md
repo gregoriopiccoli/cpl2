@@ -286,3 +286,81 @@ programma con un errore a runtime prima della prima iterazione.
 #### Scenario: Enum con chiave
 - **WHEN** viene eseguito `for each v,k in alfa`
 - **THEN** il corpo non viene eseguito e il programma si interrompe con un messaggio d'errore
+
+### Requirement: Chiusura con while
+
+Con `while <condizione>` nella testa la condizione SHALL essere valutata a ogni elemento dopo l'assegnazione di valore e chiave, prima del filtro `with` e del
+corpo; se vale `false` il ciclo SHALL finire senza eseguire il corpo e senza prendere altri elementi. Una condizione non `bool` SHALL essere un errore a
+runtime.
+
+#### Scenario: chiusura al primo falso
+- **WHEN** viene eseguito `for each int v in [1,2,9,3] while v < 5` con un corpo che stampa `v`
+- **THEN** vengono stampati `1`, `2`
+
+#### Scenario: condizione non booleana
+- **WHEN** viene eseguito `for each int v in [1] while v`
+- **THEN** il programma si interrompe con `the condition is not a bool: 1`
+
+### Requirement: Chiusura con until
+
+Con `until <condizione>` nella testa la condizione SHALL essere valutata dopo ogni esecuzione del corpo; se vale `true` il ciclo SHALL finire senza prendere
+altri elementi. SHALL non essere valutata per un elemento saltato dal filtro. Un suo errore SHALL riportare la riga della testa.
+
+#### Scenario: chiusura decisa dal corpo
+- **WHEN** con `s` uguale a 0 viene eseguito `for each int v in [4,5,6,7] until s > 8` con un corpo che esegue `s := s + v`
+- **THEN** alla fine `s` vale `9`
+
+#### Scenario: elemento saltato
+- **WHEN** viene eseguito `for each int v in [1,2,3] with v <> 2 until v = 2` con un corpo che stampa `v`
+- **THEN** vengono stampati `1`, `3`
+
+### Requirement: Le clausole della testa insieme
+
+`with`, `while` e `until` SHALL potersi scrivere in qualunque ordine, ciascuna al massimo una volta, con lo stesso significato. Una clausola ripetuta SHALL
+essere un errore di compilazione.
+
+#### Scenario: with scritto prima di while
+- **WHEN** viene eseguito `for each int v in [7,8,100,14] with v mod 7 = 0 while v < 100` con un corpo che stampa `v`
+- **THEN** viene stampato solo `7`
+
+#### Scenario: ripetizione
+- **WHEN** la testa e' `for each int v in a while v < 5 while v > 0`
+- **THEN** l'errore e' `'while' is repeated`
+
+### Requirement: Nomi visibili nelle clausole di chiusura
+
+`while` e `until` SHALL vedere le variabili del ciclo e i nomi visibili fuori dal ciclo, non le variabili dichiarate nel corpo.
+
+#### Scenario: variabile del corpo
+- **WHEN** la testa e' `for each int v in [1] until k = 1` e `k` e' dichiarata solo nel corpo
+- **THEN** a runtime l'errore e' `k name not found`
+
+### Requirement: Variabili dopo una chiusura anticipata
+
+Una variabile del ciclo dichiarata fuori SHALL contenere, dopo il ciclo, l'elemento che ha reso falso il `while` o l'ultimo elaborato prima della chiusura
+con `until`.
+
+#### Scenario: while
+- **WHEN** con `var int v` viene eseguito `for each v in [1,2,9,3] while v < 5` e poi `? v`
+- **THEN** viene stampato `9`
+
+### Requirement: Ciclo sugli elementi di un generatore
+
+`for each`, le comprensioni e i quantificatori SHALL accettare un generatore, chiedendo un elemento per giro. Un generatore contenuto in una variabile SHALL riprendere da dov'era e non
+SHALL essere chiuso alla fine del ciclo.
+
+#### Scenario: generatore infinito
+- **WHEN** viene valutato `[v for each int v in pari() while v < 7]`
+- **THEN** il risultato e' `[0,2,4,6]`
+
+#### Scenario: due cicli sullo stesso generatore
+- **WHEN** `g` e' `pari()`, viene eseguito `for each int v in g until v = 2` e poi `? g.Next()`
+- **THEN** viene stampato `4`
+
+### Requirement: I generatori non hanno chiave
+
+Una seconda variabile su un generatore SHALL essere l'errore a runtime `<k>: generators have no key`.
+
+#### Scenario: due variabili
+- **WHEN** viene eseguito `for each int v, int k in pari()`
+- **THEN** l'errore e' `k: generators have no key`

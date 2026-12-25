@@ -244,6 +244,9 @@ pcode* makePCode(int c,const char* s){
 	case P_PURE: return new pcodePure();
 	case P_MODULE_LOCAL: return new pcodeModuleLocal();
 	case P_EFFECTS: return new pcodeEffects();
+	case P_GENERATOR_TYPE: return new pcodeGeneratorType();
+	case P_GENERATOR: return new pcodeGenerator();
+	case P_YIELD: return new pcodeYield();
 	case P_QUESTION: return new pcodeQuestion();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);
@@ -343,7 +346,7 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 //   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
 // any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
 
-enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
                        STATO,        // uno stato con nome di una classe (change stati-classi)
                        ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
@@ -573,6 +576,20 @@ public:
     virtual bool chiamataPura() const override {return true;}
     virtual void call(int cnt,interp& i) override;             // dict[int]("a",1): un dict gia' marcato
     virtual string print() const override {string r="dict["+stampaTipo(dtype)+"]";return r;}	
+};
+
+// generator[T] (change generatori): si legge soltanto, quindi e' covariante
+class generatorType : public obj, public tipo {
+	obj* etype;
+public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::GENERATORE;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual void trace(Tracer& t) override {t(etype);}
+    generatorType(obj* t){etype=t;}
+    obj* elem() const {return etype;}
+    virtual string print() const override {return "generator["+stampaTipo(etype)+"]";}
 };
 
 class tupleType : public obj, public tipo {
@@ -1278,6 +1295,11 @@ public:
   // initParms (+0.7% di Ir su fib(22), misurato)
   void marcaCostanteNome(int intern) {marcaCostante(posizioneDi(intern));}
   const layout* layoutInUso() const {return forma;}
+  // il frame di un generatore (change generatori) prende il contenuto di quello della chiamata: stesse posizioni
+  void copiaDa(const contextObj& da) {
+	if (da.forma==&da.proprio) {proprio=da.proprio;forma=&proprio;} else forma=da.forma;
+	valori=da.valori;tipi=da.tipi;
+  }
   // v.Dict: i nomi degli slot dichiarati (un nome del layout non ancora dichiarato e' invisibile)
   virtual void nomiDefiniti(vector<int>& n) const override {
 	for (size_t p=0;p<valori.size();p++) if (valori[p]!=theUninit && !localeSlot((int)p)) n.push_back(forma->nomi[p]);
@@ -1312,7 +1334,8 @@ public:
   virtual void add(int intern, obj* type) {
 	aggiungi(intern,type,theNil);                         // la dichiarazione senza inizializzazione parte nil: il NOT si controllo' alla prima assegnazione
   }
-  virtual void add(int intern, obj* type, obj* value) {
+  // noinline: gcc la portava dentro initParms, nel ramo raro di dichiaraParametro (+0.9% di Ir su fib, misurato)
+  __attribute__((noinline)) virtual void add(int intern, obj* type, obj* value) {
 	if (posizioneDi(intern)>=0) erroreGiaDichiarato(intern);
 	value=adattaTipo(type,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(intern,type,value);                         // VAR_STORE e inizializzazione dei parametri: il valore deve stare nel tipo
@@ -2106,6 +2129,7 @@ extern lockgc_ptr<fileType> theFileType;
 #define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
+#define BI_SELF_generator(_o_) static_cast<generatorObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -4011,6 +4035,8 @@ public:
 	result_value=value;
   }
   virtual obj* getResult() override {return result_value;}
+  void risultatoGeneratore(obj* g) {result_value=g;}     // change generatori: la chiamata da' il generatore
+  contextObj* home() const {return superlevel;}
   // la func arriva in fondo con -c: un result mai assegnato (nil) si controlla come result := nil
   // (change risultato-assegnato), fuori linea: gira solo con il check acceso
   virtual void controllaFineFunc() override;
@@ -4979,6 +5005,7 @@ bool contieneSegnaposto(const obj* t){
 	case genereTipo::SEGNAPOSTO: return true;
 	case genereTipo::ARRAY: return contieneSegnaposto(static_cast<const arrayType*>(t)->elem());
 	case genereTipo::DICT: return contieneSegnaposto(static_cast<const dictType*>(t)->elem());
+	case genereTipo::GENERATORE: return contieneSegnaposto(static_cast<const generatorType*>(t)->elem());
 	case genereTipo::NOT: return contieneSegnaposto(static_cast<const notType*>(t)->inter());
 	case genereTipo::WITH: return contieneSegnaposto(static_cast<const withType*>(t)->tipoBase());
 	case genereTipo::TUPLA:
@@ -5103,6 +5130,7 @@ void legamiTipo::deduci(const obj* P,obj* x){
 		if (ts.size()==tu->a.size()) for(size_t i=0;i<ts.size();i++) deduci(ts[i],tu->a[i]);
 	  }
 	  return;
+	case genereTipo::GENERATORE: deduciTipo(P,x->tipoDi()); return;
 	default: return;                                       // unioni, firme, with, tipi senza parametri
   }
 }
@@ -5122,6 +5150,9 @@ void legamiTipo::deduciTipo(const obj* P,const obj* S){
 	  return;
 	case genereTipo::ARRAY:
 	  if (ts && ts->genere()==genereTipo::ARRAY) deduciTipo(static_cast<const arrayType*>(P)->elem(),static_cast<const arrayType*>(S)->elem());
+	  return;
+	case genereTipo::GENERATORE:
+	  if (ts && ts->genere()==genereTipo::GENERATORE) deduciTipo(static_cast<const generatorType*>(P)->elem(),static_cast<const generatorType*>(S)->elem());
 	  return;
 	case genereTipo::DICT:
 	  if (ts && ts->genere()==genereTipo::DICT) deduciTipo(static_cast<const dictType*>(P)->elem(),static_cast<const dictType*>(S)->elem());
@@ -6781,6 +6812,14 @@ bool dictType::accettaSottotipo(const obj* s) const {
 }
 
 // tuple[A,B,...]: una tupla (immutabile, senza marchio) con l'arita' giusta e ogni posizione nel suo tipo
+bool generatorType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return genereDi(v)==genereTipo::GENERATORE && accettaSottotipo(v->tipoDi());
+}
+bool generatorType::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::GENERATORE && sottotipo(static_cast<const generatorType*>(s)->etype,etype);
+}
+
 bool tupleType::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
   if (genereDi(v)!=genereTipo::TUPLA) return false;
@@ -7981,6 +8020,185 @@ void pcodeForNext::exec(interp& interpreter) const {
   interpreter.context->store(value,v->plus(interpreter.stack[interpreter.sp]));
 }
 
+// --- generatori (change generatori)
+//
+// La chiamata di un generatore e' quella di sempre (parametri, pre) fino al pcode GENERATOR, che copia il frame in uno
+// proprio, fuori dalle pile dei frame, e da' come risultato l'oggetto. Riprenderlo non crea un interprete: il pezzo di
+// pila rimasto (iteratori e limiti dei cicli aperti) torna sulla pila di chi consuma, e il corpo gira in un ciclo()
+// annidato, come quello di un try, fino a YIELD o ENDFUNC.
+
+class frameGeneratore: public funcVars {
+public:
+  explicit frameGeneratore(contextObj* c):funcVars{c,nullptr}{}
+  void trace(Tracer& t) override {if (superlevel!=nullptr) t(superlevel);procVars::trace(t);}
+  void controllaFineFunc() override {}
+  void rilascia() override {}
+};
+class frameGeneratoreMetodo: public methFuncVars {
+public:
+  frameGeneratoreMetodo(instanceObj* i,contextObj* c):methFuncVars{i,c,nullptr}{}
+  void trace(Tracer& t) override {t(inst);if (superlevel!=nullptr) t(superlevel);procVars::trace(t);}
+  void controllaFineFunc() override {}
+  void rilascia() override {}
+};
+
+class generatorObj;
+static generatorObj* theGeneratore=nullptr;              // quello il cui corpo sta girando, per YIELD
+
+class generatorObj: public obj {
+public:
+  obj* tipoG;                                            // generator[T]
+  procObj* func;                                         // tiene vivo il layout del frame
+  contextObj* frame=nullptr;                             // nullptr: finito
+  pcodeProgram* prg;
+  int pc;
+  vector<obj*> pezzo;                                    // la parte di pila del corpo sospeso
+  obj* valore=nullptr;                                   // l'ultimo elemento: anche consegnato, finche' non se ne chiede un altro
+  bool pronto=false;                                     // valore e' da consegnare
+  bool ceduto=false,inCorso=false;
+  generatorObj(obj* t,procObj* f,pcodeProgram* p,int c):tipoG{t},func{f},prg{p},pc{c}{}
+  virtual void trace(Tracer& t) override {
+	t(tipoG);t(func);
+	if (frame!=nullptr) t(frame);
+	if (valore!=nullptr) t(valore);
+	for(obj* o:pezzo) t(o);
+  }
+  virtual const obj* tipoDi() const override {return tipoG;}
+  virtual string print() const override {return "<generator "+func->getName()+">";}
+  virtual const char* nomeTipoMetodi() const override {return "generator";}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["generator"];
+	return caricaNativo(t,"generator",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["generator"];
+	assegnaNativo(t,"generator",intern);
+  }
+  void controllaFermo(const char* chi) const {
+	if (inCorso) throw domain_error(string(chi)+": the generator is running");
+  }
+  void finisci() {
+	frame=nullptr;pezzo.clear();
+	if (pronto) valore=nullptr;
+	pronto=false;
+  }
+  // c'e' un altro elemento? Se serve esegue il corpo, e lo lascia in valore
+  bool prossimo(interp& in,const char* chi) {
+	controllaFermo(chi);
+	return pronto || (frame!=nullptr && riprendi(in));
+  }
+  obj* prendi() {pronto=false;return valore;}
+private:
+  bool riprendi(interp& in);
+};
+
+__attribute__((noinline)) bool generatorObj::riprendi(interp& in){
+  lockgc_ptr<obj> vivo{this};
+  struct guardia {                                       // chi consuma ritrova l'interprete com'era
+	interp& in;
+	generatorObj* g;
+	generatorObj* prima=theGeneratore;
+	int pc=in.pc,sp=in.sp;
+	pcodeProgram* prg=in.prg;
+	contextObj* ctx=in.context;
+	bool stop=in.stop;
+	guardia(interp& i,generatorObj* x):in{i},g{x}{theGeneratore=g;g->inCorso=true;g->ceduto=false;}
+	~guardia(){
+	  in.stack.resize(sp+1);in.sp=sp;
+	  in.pc=pc;in.prg=prg;in.context=ctx;in.stop=stop;
+	  theGeneratore=prima;g->inCorso=false;
+	}
+  };
+  try {
+	{
+	  guardia g{in,this};
+	  in.stack.insert(in.stack.end(),pezzo.begin(),pezzo.end());
+	  in.sp+=(int)pezzo.size();
+	  pezzo.clear();
+	  in.context=frame;in.prg=prg;in.pc=pc;
+	  try {in.ciclo();}
+	  catch (...) {thePosizioneErrore.registra(in.prg,in.pc);throw;}
+	  if (ceduto) {
+		valore=in.stack[in.sp];pronto=true;
+		pezzo.assign(in.stack.begin()+g.sp+1,in.stack.begin()+in.sp);
+		pc=in.pc;                                        // gia' oltre YIELD
+	  }
+	}
+	// il controllo torna a chi consuma: se e' fuori dall'istanza, gli invarianti della classe (D11)
+	instanceObj* inst=static_cast<instanceObj*>(frame->istanzaThis());
+	if (inst!=nullptr && !inst->classe()->invarianti.empty() && in.context->istanzaThis()!=inst) {
+	  string nome=func->getName();
+	  invariantiDopoChiamata(inst,in,nome.substr(nome.rfind('.')+1));
+	}
+  } catch (...) {
+	finisci();
+	valore=nullptr;
+	throw;
+  }
+  if (!pronto) {finisci();valore=nullptr;}
+  return pronto;
+}
+
+// in cima alla pila c'e' la func chiamata, i parametri sono gia' nel frame
+void pcodeGenerator::exec(interp& in) const {
+  procObj* f=dynamic_cast<procObj*>(in.stack[in.sp]);
+  funcVars* v=dynamic_cast<funcVars*>(in.context);
+  if (f==nullptr || v==nullptr) throw domain_error("generator: not inside a func");
+  lockgc_ptr<generatorObj> g{new generatorObj(static_cast<funcObj*>(f)->tipoRisultato(),f,in.prg,in.pc+1)};
+  instanceObj* inst=static_cast<instanceObj*>(v->istanzaThis());
+  if (inst!=nullptr) g->frame=new frameGeneratoreMetodo(inst,v->home()); else g->frame=new frameGeneratore(v->home());
+  g->frame->copiaDa(*v);
+  v->risultatoGeneratore(g.get());
+  in.stop=true;
+}
+
+void pcodeYield::exec(interp& in) const {
+  generatorObj* g=theGeneratore;
+  if (g==nullptr || g->frame!=in.context) throw domain_error("yield: not inside a generator");
+  static const int nome=theStringIntern.add("yield");
+  obj* t=static_cast<const generatorType*>(g->tipoG)->elem();
+  obj* v=adattaTipo(t,in.stack[in.sp]);                  // come result
+  in.stack[in.sp]=v;
+  in.context->checkTipo(nome,t,v);
+  g->ceduto=true;
+  in.stop=true;
+}
+
+void pcodeGeneratorType::exec(interp& in) const {
+  in.stack[in.sp]=new generatorType(in.stack[in.sp]);
+}
+
+class generatorIter : public iterObj {
+  generatorObj* g;
+public:
+  explicit generatorIter(generatorObj* x):g{x}{}
+  virtual void trace(Tracer& t) override {t(g);}
+  virtual bool haChiave() const override {return false;}
+  virtual bool next(obj*& valore,obj*& chiave,interp& in) override {
+	if (!g->prossimo(in,"for each")) return false;
+	valore=g->prendi();
+	return true;
+  }
+};
+
+NATIVE_METHODS(generator)
+static const bool bi_puro=false;                         // eseguono il corpo e cambiano il generatore
+
+BUILTIN_FUNC(any, Next, ())
+  if (!self->prossimo(*interpCorrente,"Next")) throw domain_error("Next: the generator is finished");
+  return self->prendi();
+END_BUILTIN(Next)
+
+BUILTIN_FUNC(bool, Eof, ())
+  RETURN_BOOL(!self->prossimo(*interpCorrente,"Eof"));
+END_BUILTIN(Eof)
+
+BUILTIN_PROC(Close, ())
+  self->controllaFermo("Close");
+  self->finisci();
+END_BUILTIN(Close)
+END_NATIVE_METHODS
+
 // for each: l'iteratore resta in cima allo stack per tutto il ciclo (lo toglie il POP
 // finale); le variabili sono controllate una volta sola, quando vengono registrate.
 
@@ -7990,6 +8208,7 @@ static iterObj* nuovoIter(obj* c){
   if (dictObj* d=dynamic_cast<dictObj*>(c)) return new dictIter(d);
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
+  if (generatorObj* g=dynamic_cast<generatorObj*>(c)) return new generatorIter(g);
   forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
 }
@@ -7997,6 +8216,8 @@ static iterObj* nuovoIter(obj* c){
 bool zipIter::next(obj*& valore,obj*& chiave,interp& interpreter){
   obj* k=nullptr;
   bool ha=a->next(valore,k,interpreter);
+  lockgc_ptr<obj> tieni;                                 // b puo' eseguire codice (un generatore)
+  if (ha) tieni=valore;
   bool hb=b->next(chiave,k,interpreter);
   if (ha!=hb) forErrore("parallel for each on collections of different lengths");
   return ha;
@@ -8041,7 +8262,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(nomeVisibile(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":": tuples have no key"));
+  if (!it->haChiave()) forErrore(nomeVisibile(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":dynamic_cast<generatorIter*>(it)?": generators have no key":": tuples have no key"));
   it->nomeChiave=value;
 }
 

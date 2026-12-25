@@ -546,6 +546,10 @@ all'interprete:
 | chiamare un metodo tradotto dello stesso modulo, con parametri e risultato semplici | chiamare gli altri metodi, i metodi generici |
 | array e dizionari di valori semplici, nelle func che non usano altri oggetti | array e dizionari nelle altre func |
 
+Fanno eccezione i **generatori** (`docs/generatori in cpl2.md`): il loro corpo resta sempre all'interprete. Scritto sulla firma, `native auto` è
+l'errore `a generator cannot be 'native'`; con `module native auto` o `class ... native auto` la func resta interpretata. Chi li consuma si
+traduce.
+
 Un metodo ridefinito funziona come sempre: si esegue la versione della classe dell'oggetto, anche se quella classe non è
 tradotta o sta in un altro modulo.
 

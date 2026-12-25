@@ -50,7 +50,7 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX: *pop=2;*push=1; return 1;
 	case P_UMINUS: case P_NOT: case P_LOADX: case P_NOMI: case P_RIBALTA: case P_PARMNAME: case P_STORE: case P_STORE_LOCAL:
 	case P_STORE_MODULE: case P_STORE_RESULT: case P_STORE_REF_LOCAL: case P_VAR: case P_BLOCK_VAR: case P_NOT_TYPE:
-	case P_ARRAY_TYPE: case P_DICT_TYPE: case P_WITH_TYPE: *pop=1;*push=1; return 1;
+	case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: case P_WITH_TYPE: *pop=1;*push=1; return 1;
 	case P_LT_LT: case P_LE_LT: case P_LT_LE: case P_LE_LE: case P_STORESLICE: *pop=3;*push=1; return 1;
 	case P_NIL: case P_TRUE: case P_FALSE: case P_INT_CONST: case P_STR_CONST: case P_FLOAT_CONST: case P_DATE_CONST:
 	case P_DATETIME_CONST: case P_TIME_CONST: case P_LOAD: case P_LOAD_LOCAL: case P_LOAD_MODULE: case P_LOAD_RESULT:

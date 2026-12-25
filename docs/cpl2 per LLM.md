@@ -68,9 +68,9 @@ Parole riservate, che non possono essere nomi:
 
 ```
 abstract all and any array assert assume begin bool builtin case catch class clocktime const date datetime
-dict Dict div downto each else elseif end enum event exists false finally float for from func if iif implies
+dict Dict div downto each else elseif end enum event exists false finally float for from func generator if iif implies
 import in inherited int invariant is law local mod modifies module native nil not observer old or post pre proc pure
-raise reads repeat result step str switch test this thismodule to true try tuple type until var while with
+raise reads repeat result step str switch test this thismodule to true try tuple type until var while with yield
 ```
 
 Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`: sono nomi che viene spontaneo usare.
@@ -251,10 +251,12 @@ j 0
 - In `for each v, k in x`, `k` è l'indice per un array e la chiave per un dict: **prima il valore, poi la chiave**.
 - L'ordine di visita di un dict non è garantito. Per un ordine certo: `for each str k in d.Keys()`, che è ordinato.
 - Un array si segue dal vivo: non aggiungere elementi all'array che stai visitando.
+- Dopo la collezione, in qualunque ordine e ciascuna una volta: `with cond` **salta** l'elemento se è falsa; `while cond` **chiude** il ciclo se è
+  falsa, prima del corpo; `until cond` **chiude** il ciclo se è vera, dopo il corpo. `until` non vede le variabili dichiarate nel corpo.
 
 ### Uscire prima da un ciclo o da una func
 
-Senza `break` e `return` si usa la condizione del `while`, oppure `all` / `exists`.
+Senza `break` e `return` si usa la condizione del `while`, `while` o `until` nella testa di un `for each`, oppure `all` / `exists`.
 
 ```cpl2
 -- la posizione di v in a, -1 se non c'e'
@@ -278,14 +280,54 @@ end
 ? cerca([4, 8, 15], 8), " ", cerca([4], 9)
 ? primo(97), " ", primo(91)
 ? (all int x in [2, 4] : x mod 2 = 0), " ", (exists int i := 1 to 9 : i * i = 49)
+var int somma := 0
+for each int v in [40, 70, 5] until somma > 100
+  somma := somma + v
+end
+? somma, " ", [v for each int v in [1, 2, 9, 3] while v < 5]
 ```
 ```output
 1 -1
 true false
 true true
+110 [1,2]
 ```
 
 Il caso particolare si scrive con `if` / `else`, non con un'uscita anticipata.
+
+### Generatori
+
+Una func con `generator` dopo i parametri consegna molti valori, uno alla volta, con `yield`. Il tipo della firma è quello **di un elemento**; la
+chiamata dà un `generator[T]` e non esegue ancora il corpo. Può non finire mai: lo chiude chi consuma.
+
+```cpl2
+func int quadrati(int! n) generator
+  pre n >= 0
+  var int! i := n
+  while true
+    yield i * i
+    i := i + 1
+  end
+end
+
+for each int v in quadrati(3) while v < 30
+  ? v
+end
+var generator[int]! g := quadrati(1)
+? g.Next(), " ", g.Next(), " ", g.Eof()
+g.Close()
+? g.Eof()
+```
+```output
+9
+16
+25
+1 4 false
+true
+```
+
+- `Next()` oltre la fine è un errore: prima si guarda `Eof()`. `Close()` lo ferma. Si scorre una volta sola: per ricominciare si richiama la func.
+- `yield` solo nel corpo del generatore, mai dentro `try`/`catch`/`finally`. Niente `result`, `post`, parametri `@`.
 
 ## 7. Func e proc
 
@@ -359,7 +401,7 @@ scambia(@x, @y)
 - Matrice: `m[r, c]` è `m[r][c]`. Le righe devono essere array distinti: `[[0 for each int c in r] for each ...]`, o un
   `Append([])` per riga.
 - Comprensioni: `[e for each T x in a with cond]`, `{k: v for each T v, str k in d}`. Sorgente è sempre una collezione,
-  mai un intervallo.
+  mai un intervallo. Accettano anche `while` (l'elemento che chiude è escluso) e `until` (è incluso).
 
 ```cpl2
 var array[int] a := [3, 1, 2]
@@ -882,6 +924,8 @@ cane 1
 | `var int x := 1⏎if true⏎  var int x := 2⏎end` | `already declared outside this block` | `x := 2`, o un altro nome |
 | `var bool b := true and⏎  false` | `unexpected end of line` | l'espressione fra parentesi, o `\` dopo `and` |
 | `var int a := 1 \ + 2` | `'\' must be at the end of the line` | `\` solo in fondo alla riga |
+| `func int f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
+| `func generator[int] f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
 | `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
 
 Errori che **non** danno alcun messaggio:

@@ -151,6 +151,7 @@ modif_var(N) ::= modif_var(P) CONST.              {N=modificatoreVar(sState,P,2)
 modif_funz(N) ::=.                                {N=0;}
 modif_funz(N) ::= modif_funz(P) LOCAL.            {N=modificatoreFunzione(sState,P,1);}
 modif_funz(N) ::= modif_funz(P) PURE.             {N=modificatoreFunzione(sState,P,2);}
+modif_funz(N) ::= modif_funz(P) GENERATOR.        {N=generatoreFirma(sState,P);}   // change generatori
 // change reads-modifies: reads a, b / modifies a, q: le variabili del modulo (o i moduli importati) che la
 // funzione legge e modifica; nil nessuna, ? da riempire con elaborate. Le controlla verify
 modif_funz(N) ::= modif_funz(P) eff_apri eff_lista. {N = P;}
@@ -221,6 +222,7 @@ classname ::= CLASS TUPLE.                        {classeTipo(sState,"tuple");}
 classname ::= CLASS DATE.                         {classeTipo(sState,"date");}
 classname ::= CLASS DATETIME.                     {classeTipo(sState,"datetime");}
 classname ::= CLASS TIME.                         {classeTipo(sState,"clocktime");}
+classname ::= CLASS GENERATOR.                    {classeTipo(sState,"generator");}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
 classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
@@ -326,6 +328,8 @@ stm ::= foreach_stm EOL.
 stm ::= while_stm EOL.
 stm ::= repeat_stm EOL.
 stm ::= try_catch_stm EOL.
+stm ::= yield_tok expr EOL.                       {emit(P_YIELD);}
+yield_tok ::= YIELD.                              {yieldControlla(sState);}   // change generatori
 // statement che non permettono di dichiarare nuove variabili
 stm ::= expr EOL.                                 {emit(P_POP);}
 stm ::= vardecl EOL.                              {emit(P_POP);}
@@ -390,6 +394,7 @@ dottedid ::= dottedid DOT ID(value).              {emit_s(P_LOADX,value);catenaA
 
 btype ::= ARRAY LSQ type RSQ.                     {emit(P_ARRAY_TYPE);}
 btype ::= DICT LSQ type RSQ.                      {emit(P_DICT_TYPE);}
+btype ::= GENERATOR LSQ type RSQ.                 {emit(P_GENERATOR_TYPE);}
 btype ::= TUPLE LSQ type_list(N) RSQ.             {emit_i(P_TUPLE_TYPE,N);}
 //btype ::= tuple_and_list(N).                      {emit_i(P_TUPLE_TYPE,N);} 
 btype ::= LPAR type COLON type_list(N) RPAR.      {emit_i(P_FUNC_TYPE,N);}
@@ -513,15 +518,23 @@ case_tipo(F) ::= NIL.                                              {emit(P_NIL);
 
 // l'iteratore resta sullo stack per tutto il ciclo (tolto dal POP finale); i nomi arrivano
 // prima della collezione ma servono dopo FOREACH_INIT, quindi viaggiano in foreach_in e
-// vengono liberati appena emessi. Il with e' un filtro: falso torna al test.
+// vengono liberati appena emessi. Dopo la collezione, in qualunque ordine e ciascuna una volta (change
+// chiusura-for-each): with e' un filtro, falso torna al test; while chiude il ciclo quando e' falso,
+// prima del corpo; until lo chiude quando e' vero, dopo il corpo. Le stesse clausole nelle comprehension.
 
 %type foreach_in   {foreachloop}
 %type foreach_src  {foreachloop}
 %type foreach_head {foreachloop}
+%type foreach_cl   {foreachloop}
+%type cl_apri      {clausola}
 
-foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);cicloChiudi(sState);emit_i(P_GOTO,N.start);emit_i(P_LABEL,N.last);emit(P_POP);foreachFine(sState,&N);}
-foreach_head(N) ::= foreach_src(P) EOL.                {N=P;bloccoApri(sState);cicloApri(sState,N.testaPos);}
-foreach_head(N) ::= foreach_src(P) WITH expr EOL.      {N=P;emit_i(P_IF_FALSE,N.start);bloccoApri(sState);cicloApri(sState,N.testaPos);}
+foreach_stm ::= foreach_head(N) stm_list END.          {bloccoChiudi(sState);foreachChiudi(sState,&N,1);cicloChiudi(sState);}
+foreach_head(N) ::= foreach_cl(P) EOL.                 {N=P;bloccoApri(sState);cicloApri(sState,N.testaPos);}
+foreach_cl(N) ::= foreach_src(P).                      {N=P;}
+foreach_cl(N) ::= foreach_cl(P) cl_apri(K) expr.       {N=P;clausolaChiudi(sState,&N,&K);}
+cl_apri(N) ::= WITH.                                   {clausolaApri(sState,&N,CL_WITH);}
+cl_apri(N) ::= WHILE.                                  {clausolaApri(sState,&N,CL_WHILE);}
+cl_apri(N) ::= UNTIL.                                  {clausolaApri(sState,&N,CL_UNTIL);}
 foreach_src(N) ::= foreach_in(P) expr.                 {N=P;foreachTesta(&N,sState);}
 
 // for_each apre sempre il blocco di testa (chiuso da foreachFine) e segna dove finisce
@@ -618,7 +631,7 @@ expr ::= lexpr.
 expr ::= aexpr.                    
        
 aexpr ::= assegna_id(N) expr.                     {emitStoreNome(sState,N);dispose(&N);}
-aexpr ::= RESULT ASSIGN expr.                      {emit(P_STORE_RESULT);}
+aexpr ::= RESULT ASSIGN expr.                      {resultControlla(sState);emit(P_STORE_RESULT);}
 aexpr ::= assegna_x(N) expr.                      {emit_s(P_STOREX,N);dispose(&N);}
 aexpr ::= ref LSQ expr RSQ ASSIGN expr.            {emit(P_STORESLICE);}
 // piu' indici (change indici-multipli): a[i, j] := v, la catena o Multistoreslice
@@ -726,7 +739,7 @@ iif_then(N) ::= iif_test(P) expr COMMA.           {N=sState->labelCnt++;emit_i(P
 // --- riferimenti a variabili e chiamata di funzione ---
 
 ref ::= ID(value).                                {refCatenaInizia(sState,value);dispose(&value);}
-ref ::= RESULT.                                   {emit(P_LOAD_RESULT);} 
+ref ::= RESULT.                                   {resultControlla(sState);emit(P_LOAD_RESULT);} 
 ref ::= OLD DOT ID(value).                        {emitOld(sState,value);dispose(&value);}   // solo nel post: il valore all'ingresso
 ref ::= INHERITED.                                {emitInherited(sState);}   // la base della classe in cui e' scritto (change chiamata-ereditata)
 ref ::= THISMODULE.                               {thismoduleRef(sState);emit(P_THISMODULE);sState->fineThismodule=emit_pos();}   // il modulo in cui e' scritto il codice
@@ -771,6 +784,7 @@ kwt ::= DATETIME.                                 {emit(P_DATETIME_TYPE);}
 kwt ::= ANY.                                      {emit(P_ANY_TYPE);}
 kwt ::= QUESTIONMARK.                             {emit(P_ANY_TYPE);}
 kwt ::= ARRAY LSQ type RSQ.                       {emit(P_ARRAY_TYPE);}
+kwt ::= GENERATOR LSQ type RSQ.                   {emit(P_GENERATOR_TYPE);}
 kwt ::= DICT LSQ type RSQ.                        {emit(P_DICT_TYPE);}
 kwt ::= TUPLE LSQ type_list(N) RSQ.               {emit_i(P_TUPLE_TYPE,N);}
 ref ::= ref LPAR par_list(N) RPAR.                {emitCall(sState,N);}
@@ -825,9 +839,9 @@ ctor_dict ::= DICT LSQ type RSQ.                  {emit(P_DICT_TYPE);}
 %type compr_head {foreachloop}
 
 array_compr ::= lsq(S) expr compr_head(H) RSQ.    {comprSposta(sState,&S,&H);emit(P_COMPR_APPEND);
-                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);foreachFine(sState,&H);}
+                                                   foreachChiudi(sState,&H,0);}
 compr_head(N) ::= compr_src(P).                   {N=P;}
-compr_head(N) ::= compr_src(P) WITH expr.         {N=P;emit_i(P_IF_FALSE,N.start);}
+compr_head(N) ::= compr_head(P) cl_apri(K) expr. {N=P;clausolaChiudi(sState,&N,&K);}
 compr_src(N) ::= compr_in(P) expr.                {N=P;foreachTesta(&N,sState);}
 compr_in(N) ::= foreach_in(P).                    {N=P;emit_i(P_ARRAY,0);}
 
@@ -855,9 +869,9 @@ dict_list_elem ::= expr COLON expr.               //{emit_s(P_STR_CONST,value);d
 %type dcompr_head {foreachloop}
 
 dict_compr ::= lbr(S) expr COLON expr dcompr_head(H) RBR. {comprSposta(sState,&S,&H);emit_i(P_COMPR_APPEND,2);
-                                                   emit_i(P_GOTO,H.start);emit_i(P_LABEL,H.last);emit(P_POP);foreachFine(sState,&H);}
+                                                   foreachChiudi(sState,&H,0);}
 dcompr_head(N) ::= dcompr_src(P).                 {N=P;}
-dcompr_head(N) ::= dcompr_src(P) WITH expr.       {N=P;emit_i(P_IF_FALSE,N.start);}
+dcompr_head(N) ::= dcompr_head(P) cl_apri(K) expr. {N=P;clausolaChiudi(sState,&N,&K);}
 dcompr_src(N) ::= dcompr_in(P) expr.              {N=P;foreachTesta(&N,sState);}
 dcompr_src(N) ::= dcompr_zip(P) expr COLON expr.  {N=P;foreachTesta(&N,sState);}
 dcompr_in(N) ::= for_each(M) testa_nome(V) COMMA ID(chiave) IN.    {varTesta k=testaNome(sState,chiave);foreachVariabili(sState,&N,M,1,&V,&k);emit_i(P_DICT,0);}

@@ -625,6 +625,35 @@ class error
     -- esempio: try; raise(7); catch (error e); ? e.Line() > 0; end -> true
 end
 
+-- --- i generatori ---
+
+class generator
+  -- Il valore dato da una func generator. Negli esempi conta(n) da' i numeri da 1 a n:
+  --   func int conta(int! n) generator
+  --     for int i := 1 to n
+  --       yield i
+  --     end
+  --   end
+  -- Un generatore finisce quando il suo corpo arriva in fondo, quando si ferma per un errore o con Close.
+
+  func any Next() native
+    -- Riprende il corpo fino al prossimo yield. Un generatore scorre una volta sola.
+    -- ritorna: il valore di yield
+    -- esempio: var any g := conta(3); g.Next(); ? g.Next() -> 2
+    -- errore: var any g := conta(1); g.Next(); g.Next() -> Next: the generator is finished
+
+  func bool Eof() native
+    -- Dice se non ci sono altri valori. Per saperlo esegue il corpo fino al prossimo yield: il valore
+    -- trovato lo da' poi Next.
+    -- ritorna: true se il generatore e' finito, anche dopo Close
+    -- esempio: var any g := conta(1); ? g.Eof(), " ", g.Next(), " ", g.Eof() -> false 1 true
+
+  proc Close() native
+    -- Ferma il generatore e libera le sue variabili: il resto del corpo non si esegue. Su un generatore
+    -- finito non fa niente.
+    -- esempio: var any g := conta(3); g.Close(); ? g.Eof() -> true
+end
+
 -- --- il metodo di ogni istanza ---
 
 class instance

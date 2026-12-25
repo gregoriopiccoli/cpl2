@@ -614,6 +614,23 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// generatori (change generatori)
+class pcodeGeneratorType: public pcode {
+public:
+  pcodeGeneratorType(){code=P_GENERATOR_TYPE;}
+  virtual void exec(interp&) const override;
+};
+class pcodeGenerator: public pcode {
+public:
+  pcodeGenerator(){code=P_GENERATOR;}
+  virtual void exec(interp&) const override;
+};
+class pcodeYield: public pcode {
+public:
+  pcodeYield(){code=P_YIELD;}
+  virtual void exec(interp&) const override;
+};
+
 // =? "frase" (change elaborazione): una domanda sul codice, senza effetto
 class pcodeQuestion: public pcode {
 public:

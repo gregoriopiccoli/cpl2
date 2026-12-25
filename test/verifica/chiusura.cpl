@@ -1,0 +1,59 @@
+-- while e until nella testa di un for each (change chiusura-for-each), e gli invarianti quando il
+-- filtro with salta un elemento
+var int! conta := 0
+
+func bool! filtra(int! v)
+  conta := 5
+  result := v > 100
+end
+
+-- il filtro rompe l'invariante: prima l'obbligo mancava e l'invariante risultava dimostrato
+proc filtro()
+  conta := 0
+  for each int! v in [1, 2] with filtra(v)
+    invariant conta = 0
+    conta := 0
+  end
+end
+
+-- all'uscita di until l'invariante si controlla
+proc uscita(int! k)
+  var int! s := 0
+  for each int! v in [1, 2] until true
+    invariant s = 0
+    s := k
+  end
+end
+
+-- l'uscita anticipata conta
+proc anticipata()
+  var int! n := 0
+  for each int! v in [1, 2] until true
+    n := 1
+  end
+  assert n = 0
+end
+
+-- nel corpo si sa la condizione di while
+proc nelCorpo(array[int!]! a)
+  for each int! v in a while v < 5 with v > 2
+    assert v < 5
+    assert v = 3 or v = 4
+  end
+end
+
+-- dopo: chi non e' uscito per primo ha rispettato la condizione
+proc dopo(array[int!]! a)
+  var int! s := 0
+  for each int! v in a while v >= 0 until s > 100
+    invariant s >= 0
+    s := iif(s < 1000, s + iif(v < 10, v, 0), 0)
+  end
+  assert s >= 0
+end
+
+-- la condizione deve essere un bool
+proc nonBool(int! k)
+  for each int! v in [1] while k
+  end
+end

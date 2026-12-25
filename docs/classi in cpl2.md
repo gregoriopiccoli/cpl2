@@ -276,6 +276,8 @@ t.valore := 5
   derivate. `o.m := ...` dà `m: a constant cannot be assigned`. Gli attributi `var` restano
   assegnabili; gli attributi `const` no (sezione 8.2).
 
+- **Generatori:** un metodo func può essere un generatore, con `yield` (`docs/generatori in cpl2.md` 6).
+
 ### 1.7 La classe come tipo
 
 Una classe è un tipo: `var Punto p`, i parametri `(Punto q)`, `is`.

@@ -137,17 +137,19 @@ function espr(c,n) {
   if (c=="date") return "#2026-01-01#." n
   if (c=="datetime") return "#2026-01-01 10:00#." n
   if (c=="clocktime") return "#10:00#." n
+  if (c=="generator") return "gen()." n
   if (c=="File") return "(file.File())." n
   if (c=="MemFile") return "(file.MemFile())." n
   return c "." n
 }
-BEGIN { print "import math"; print "import file"; print "import time" }
+BEGIN { print "import math"; print "import file"; print "import time"; print "func int gen() generator"; print "  yield 1"; print "end" }
 { if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
   else print "? " espr($1,$2) }
 END {
   print "? \"D builtin \", builtin.Dict"; print "? \"D str \", \"\".Dict"; print "? \"D array \", [1].Dict"
   print "? \"D dict \", {\"a\":1}.Dict"; print "? \"D tuple \", |1,2|.Dict"; print "? \"D date \", #2026-01-01#.Dict"
   print "? \"D datetime \", #2026-01-01 10:00#.Dict"; print "? \"D clocktime \", #10:00#.Dict"
+  print "? \"D generator \", gen().Dict"
   print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
   print "? \"D math \", math.Dict"; print "? \"D file \", file.Dict"; print "? \"D time \", time.Dict"
   print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? \"D error \", e.Dict"; print "end"
@@ -174,5 +176,9 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
     diff "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" >&2
   fi
 else fallito "firme dei built-in (the interpreter failed)"; cat "$tmp/firme/uscita.txt" >&2; fi
+# change generatori: programmi casuali contro il modello in Python; nessun obbligo proved e' la riga di un errore
+mkdir "$tmp/casuali"
+if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify); then passati=$((passati+1))
+else fallito "generatori_casuali"; echo "$casuali" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

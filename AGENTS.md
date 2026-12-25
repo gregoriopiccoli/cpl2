@@ -6,13 +6,13 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
 changes. To recheck it: every ```` ```cpl2 ```` block is a whole program whose stdout with `./interpreter -c --jit` is the
 ` ```output ` block after it (`file=geo.cpl` marks a module to save beside it), and every row of the table in section 15
-is a source (`⏎` = newline) whose compile or run must print the quoted message; last done on 2026-12-24. Each manual describes
+is a source (`⏎` = newline) whose compile or run must print the quoted message; last done on 2026-12-25. Each manual describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
@@ -920,7 +920,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 162 of the 170 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 165 of the 173 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1603,7 +1603,7 @@ apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the
 `builtin module <name>` (`builtin`, `file`, `math`, `time`: `moduliInterni[]` in `parser.c`) describes a
 module written in C++. It holds only signatures ending with `native` (after the modifiers and the arrow),
 `const T x native`, `type` aliases and classes made of such signatures; only there `class str`/`array`/
-`dict`/`tuple`/`date`/`datetime`/`clocktime` is allowed. `module` and `native` are reserved words. Compiler
+`dict`/`tuple`/`date`/`datetime`/`clocktime`/`generator` is allowed. `module` and `native` are reserved words. Compiler
 only: no pcode, no version bump, interpreter and `verify` unchanged; **no `.pcd` is written or touched**
 (`sorgenteDescrittivo` looks at the start of the file before `main` opens the `.pcd`; `parse()` drops the
 buffer when `parserState::descrittivo`, so stdin mode prints nothing). What a description may contain is
@@ -2295,6 +2295,17 @@ far is `name 'i' is already declared outside this block`; in a func a module nam
 `for float x := ...` fails like a `for` on a `float` variable. Fixtures: `test/variabile_testa.cpl`,
 `test/variabile_testa_err.cpl`.
 
+**`while` and `until` in a loop head** (change chiusura-for-each): after the collection of a `for each` or a comprehension, `with` (false: skip), `while`
+(false: leave, before the body) and `until` (true: leave, after the body; not evaluated for a skipped element), any order, each once (`'while' is
+repeated`). `foreach_cl`/`compr_head`/`dcompr_head` with `cl_apri`; `clausolaChiudi` puts `while` before `with` (`emit_rotate`) and detaches the p-code of
+`until` (`emit_stacca`), which `foreachChiudi` puts back after the body: `<until> IF_FALSE T` in place of `GOTO T`. **The head is always at the end of the
+buffer and nobody has recorded positions inside it: keep it so.** With loop invariants, a copy of them with new labels (`copiaConLabel`; **a new jump
+pcode must be added there**) runs on the exit of `until`. No new pcode, no version bump, interpreter unchanged; the other sources give the same `.pcd`.
+`verify`: `salta` runs the invariants of the head (`modoInv` 1) on every backward `IF_FALSE` too; before, a `with` filter calling a func that broke an
+invariant left it `proved`. Checked against a Python model with random programs (interpreter, `native auto`, `assert proved`). Fixtures:
+`test/foreach_chiusura.cpl`, `test/foreach_chiusura_err.cpl` (compile errors), `test/verifica/chiusura.cpl`. Spec: `foreach-statement`, `array-comprehension`,
+`dict-comprehension`, `loop-invariants`, `contract-verifier`; the change is archived as `2026-12-25-chiusura-for-each`.
+
 `for each` runs on arrays, dicts and tuples (`for each v[,k] in x [with cond]`). The collection is
 evaluated once and `FOREACH_INIT` replaces it on the stack with an internal iterator;
 `FOREACH_VAR v` / `FOREACH_KEY k` check that each name is declared **in the current context** (same
@@ -2400,6 +2411,27 @@ no practical limit). `time` stopped being a reserved word
 for this: the time-of-day type is spelled `clocktime` (`parser.c`, still
 `TOK_TIME`). Fixtures: `test/time_mod.cpl` (with `test/time_imp.cpl`, a module with an empty
 `.out`; `runtest` compiles imported modules with `--jit`, so the order no longer matters), `test/time_mod_err.cpl`.
+
+**Generators** (change generatori): `func int f(...) generator` (among the modifiers; not on a proc, no `@`, `result`, `post`, `native`) with `yield e` in the body,
+never inside `try`/`catch`/`finally`. The call gives a value of type `generator[int]`; methods `Next()`, `Eof()`, `Close()` (not pure). `generator` and
+`yield` are reserved words. P-code (no version bump, none in `pcodejump[]`): `GENERATOR_TYPE` (171) after the element type, `GENERATOR` (172) after the
+last `pre` of the head, `YIELD` (173). **Runtime**: the call is an ordinary one (binding, `STATE_PRE`, `pre`s); `GENERATOR` moves the frame's content into a frame of
+its own, outside the LIFO stacks, held by the generator object with `prg`, `pc` and the piece of stack of the open loops; `riprendi()` puts the piece on the
+**consumer's** stack and runs a nested `ciclo()`, like `pcodeTry`; `YIELD` stops it. A generator in use by itself is `Next: the generator is running`; an error in
+the body reaches the consumer with the body's line and finishes the generator. Class invariants are checked at every suspension and at the end.
+Covariant type; no key in `for each`; `const` does not freeze it, `Clone` shares it, `Save` rejects it. `contextObj::add` is `noinline`: without it the new code
+changed the inlining on the call path (callgrind now: `fib(20)` 22.457.168 -> 22.463.397, method loop 2.802.562 -> 2.808.198, start-up only). `misto.c` leaves the body
+of a generator to the interpreter under `module`/`class native auto`; consumers are translated.
+**`verify`**: a `for each` over a value that may be a generator (`any` too) has the effects of a call at each turn (before, code after such a loop could be
+wrongly `proved`); `forseGeneratori` does the same at loop heads and `try`. `YIELD`: obligation `type of yield`, the invariant, then `effetti()`. `pre of generator.Next`
+uses the SMT function `fin(id, version)`; `Unita::genInfinito` (from `riassunti`) marks a body that never reaches its end, `sempreAperto` the uses that
+cannot have closed it (a `catch` counts as closing). The `with` predicate of a `for each` variable is a hypothesis at every turn, on any collection. Not modelled: `the
+generator is running`. Not done: `post`, `yield` in a `try`, `Next(fallback)`, delegating to another generator, `pure generator[T]` as a type, parallel chains
+(`parllelism.cpl` 11). Random programs against a Python model, `proved` obligations included: `generatori_casuali.py <first seed> <count> <dir> [--verify]` (25 of them
+in `verify_test.sh`). Fixtures: `test/generatori.cpl`, `test/generatori_classi.cpl` (+ `generatori_mod.cpl`), `test/generatori_err.cpl`,
+`test/verifica/generatori.cpl`. Manual: `docs/generatori in cpl2.md` (every ```` ```cpl2 ```` block is a whole program followed by its output). Spec:
+`openspec/specs/generators` (plus requirements in `foreach-statement`, `generic-inference`, `contract-verifier`, `native-translation`,
+`builtin-descriptions`); the change is archived as `2026-12-25-generatori`.
 
 The native module **`file`** (change modulo-file): text files. `file.File` is a type
 (`fileType`, a `baseType` named `File` whose `call` with no arguments replaces itself on the stack

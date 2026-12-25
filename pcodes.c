@@ -234,6 +234,9 @@ int initpcodetxt(){
     pcodetxt[P_DEFAULT]=(char*)"DEFAULT"; //168
     pcodetxt[P_EMPTY_OF]=(char*)"EMPTY_OF"; //169
     pcodetxt[P_EFFECTS]=(char*)"EFFECTS"; //170
+    pcodetxt[P_GENERATOR_TYPE]=(char*)"GENERATOR_TYPE"; //171
+    pcodetxt[P_GENERATOR]=(char*)"GENERATOR"; //172
+    pcodetxt[P_YIELD]=(char*)"YIELD"; //173
     
     return 1;
 }

@@ -1,0 +1,100 @@
+-- generatori (change generatori): func ... generator, yield, generator[T], Next, Eof, Close
+func int pari(int! da:=0) generator
+  pre da >= 0
+  var int i := da
+  while true
+    yield i
+    i := i + 2
+  end
+end
+var generator[int] gp := pari()
+? gp.Next(), " ", gp.Next()
+? [v for each int v in pari(4) while v < 11]
+
+func int cicli() generator
+  for int i := 1 to 2
+    for each int v in [10,20]
+      yield v + i
+    end
+  end
+end
+? [v for each int v in cicli()]
+func int uno(int n) generator
+  pre n > 0
+  ? "via"
+  yield n
+end
+var generator[int] g := uno(5)
+? g, " ", (g is generator[int]), " ", (g is generator[int|str]), " ", (g is generator[str]), " ", (nil is generator[int])
+? g.Eof(), g.Eof(), g.Next(), g.Eof()
+try
+  g.Next()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  g := uno(0)
+catch (error e)
+  ? e.Line(), ": ", e
+end
+func [T] T primi(generator[T] g, int n) generator
+  var int k := 0
+  for each T v in g while k < n
+    yield v
+    k := k + 1
+  end
+end
+var any p := primi(cicli(), 3)
+? (p is generator[int]), p, [x for each any x in p]
+class C
+  var int n := 0
+  invariant n < 3 : "troppo"
+  func int conta(int fino) generator
+    while n < fino
+      n := n + 1
+      yield n
+    end
+  end
+  func int due() generator local
+    yield 100 + n
+    yield 200
+  end
+  proc usa()
+    for each int v in due()
+      ? "due ", v
+    end
+  end
+end
+var C c := C()
+c.usa()
+try
+  for each int v in c.conta(5)
+    ? v, " ", c.n
+  end
+catch (error e)
+  ? e.Line(), ": ", e
+end
+var any io
+func int se() generator
+  yield 1
+  io.Next()
+end
+io := se()
+? io.Next()
+try
+  io.Next()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+? io.Eof(), " ", io.Dict
+func int! m() generator ...
+... func m
+  yield 1
+  yield nil
+end
+try
+  ? [v for each any v in m()]
+catch (error e)
+  ? e.Line(), ": ", e
+end
+? ({Str(v):w for each int v:int w in cicli() : cicli()}).Keys()

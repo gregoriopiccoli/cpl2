@@ -1,0 +1,171 @@
+-- generatori con classi, moduli, file, tipi (change generatori)
+import file
+import generatori_mod
+-- alberi: un generatore ricorsivo
+class albero
+  var any sin, des
+  var int v
+  proc Init(int x)
+    v := x
+  end
+  proc metti(int x)
+    if x < v
+      if sin = nil
+        sin := albero(x)
+      else
+        sin.metti(x)
+      end
+    elseif des = nil
+      des := albero(x)
+    else
+      des.metti(x)
+    end
+  end
+  func int visita() generator
+    if sin <> nil
+      for each int x in sin.visita()
+        yield x
+      end
+    end
+    yield v
+    if des <> nil
+      for each int x in des.visita()
+        yield x
+      end
+    end
+  end
+end
+var albero r := albero(5)
+for each int x in [3, 8, 1, 4, 9, 7]
+  r.metti(x)
+end
+? [x for each int x in r.visita()]
+-- ereditato, inherited, astratto, ridefinito
+class base
+  func int num() generator abstract
+  func int tre(int n := 3) generator
+    for int i := 1 to n
+      yield i
+    end
+  end
+end
+class deriv(base)
+  func int num() generator
+    yield 1
+    for each int x in inherited.tre()
+      yield x * 10
+    end
+  end
+  func int tre(int n := 3) generator
+    for each int x in inherited(n + 1)
+      yield -x
+    end
+  end
+end
+var deriv d := deriv()
+? [x for each int x in d.num()], [x for each int x in d.tre()], [x for each int x in d.tre(n := 1)]
+try
+  base().num()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+-- classe generica
+class [T] coda
+  var array[T] a := []
+  proc metti(T x)
+    a.Append(x)
+  end
+  func T tutti() generator
+    for each T x in a
+      yield x
+    end
+  end
+end
+var coda[str] c := coda[str]()
+c.metti("a")
+c.metti("b")
+var any g := c.tutti()
+? g, g.Next()
+c.metti("c")
+? [x for each str x in g]
+-- variadici, spread, valore di funzione
+func any vari(any a ..., int d*) generator
+  for each any x in a
+    yield x
+  end
+  for each str k in d.Keys()
+    yield k
+  end
+end
+var any f := vari
+? [x for each any x in f([1, 2]!, "z", k := 3)]
+? vari
+-- modulo importato, con le sue variabili
+var any m := generatori_mod.conta()
+? m.Next(), m.Next()
+generatori_mod.passo := 10
+? m.Next(), " ", generatori_mod.visti
+-- Clone condivide, Save rifiuta
+var any mm := [m].Clone()
+? mm[0].Next(), m.Next()
+var any mf := file.MemFile()
+try
+  mf.Save([m])
+catch (error e)
+  ? e.Line(), ": ", e
+end
+-- const
+const generator[int]! K := d.tre()
+? K.Next()
+try
+  K.pippo := 1
+catch (error e)
+  ? e.Line(), ": ", e
+end
+-- generatore di generatori
+func generator[int] gg() generator
+  yield d.tre(1)
+  yield d.num()
+end
+? gg()
+for each generator[int] x in gg()
+  ? [y for each int y in x]
+end
+-- due cicli sullo stesso generatore
+var generator[int]! h := d.tre(5)
+for each int x in h while x > -3
+  ??x, " "
+end
+for each int x in h
+  ??x, " "
+end
+? h.Eof()
+-- tipi
+? (h is generator[any]), (h is generator[int!]), (h is int)
+switch type h
+case generator[str]
+  ? "str"
+case generator[int]
+  ? "int"
+end
+try
+  var generator[str] s := h
+catch (error e)
+  ? e.Line(), ": ", e
+end
+-- ordine: la chiamata non esegue niente
+func int rumore() generator
+  ? "inizio"
+  yield 1
+  ? "fra"
+  yield 2
+  ? "fine"
+end
+var any q := rumore()
+? "creato"
+? q.Eof()
+? q.Next()
+q.Close()
+q.Close()
+? q.Eof()
+? Str(q), " ", q.Print(), " ", {q:1}

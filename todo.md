@@ -1,5 +1,7 @@
-DA FARE: (74)
+DA FARE: (82)
 
+83. come si mostra che una classe in una zona è in uno stato specifico?
+82. Done e Call come metodi speciali
 81. -? nelle classi
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto

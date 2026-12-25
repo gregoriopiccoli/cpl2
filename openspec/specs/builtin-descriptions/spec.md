@@ -87,7 +87,7 @@ essere l'errore `a builtin module can only contain declarations`.
 
 ### Requirement: I metodi dei tipi del linguaggio
 In un sorgente `builtin module` una classe SHALL potersi chiamare `str`, `array`, `dict`, `tuple`, `date`,
-`datetime` o `clocktime`, e descrivere i metodi di quel tipo. In ogni altro sorgente SHALL essere l'errore
+`datetime`, `clocktime` o `generator`, e descrivere i metodi di quel tipo. In ogni altro sorgente SHALL essere l'errore
 `class '<nome>' is allowed only in a builtin module`.
 
 #### Scenario: metodi di str

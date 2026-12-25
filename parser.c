@@ -202,6 +202,12 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"while")==0) return TOK_WHILE;
 		  if (strcmp(token,"with")==0) return TOK_WITH;
 		  break;		  
+		case 'g':
+		  if (strcmp(token,"generator")==0) return TOK_GENERATOR;
+		  break;
+		case 'y':
+		  if (strcmp(token,"yield")==0) return TOK_YIELD;
+		  break;
 		case 'F':
 		  if (strcmp(token,"False")==0) return TOK_FALSE;
 		  if (strcmp(token,"FALSE")==0) return TOK_FALSE;
@@ -616,6 +622,7 @@ typedef struct scope {
 	// bit 1 reads, bit 2 modifies
 	char* effetti;
 	int effClausole;
+	int generatore;     // solo funzione (change generatori): func T f() generator
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
 	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
 	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
@@ -801,6 +808,7 @@ typedef struct parserState {
 	int inContratto;
 	int funzProc;       // l'ultimo FUNC o PROC letto: i messaggi dicono func o proc
 	int pureRiga,pureColonna,pureByte;
+	int genRiga,genColonna,genByte;     // l'ultimo generator, yield o result (change generatori)
 	int stampaRiga,stampaColonna,stampaByte;
 	int tmRiga,tmColonna,tmByte;
 	// change reads-modifies: i nomi delle clausole, controllati a fine sorgente, e i moduli importati
@@ -808,6 +816,7 @@ typedef struct parserState {
 	int nEffNomi,capEffNomi;
 	char** effModuli;
 	int nEffModuli,capEffModuli;
+	int clRiga,clColonna,clByte;                // l'ultimo token with, while o until
 	int effRiga,effColonna,effByte;             // l'ultimo token reads o modifies
 	struct nomePuro {char* nome;int riga,colonna;}* puriDiff;
 	int nPuriDiff,capPuriDiff;
@@ -843,6 +852,7 @@ void initParserState(parserState* s){
 	s->inContratto=0;s->funzProc=0;
 	s->frecciaRiga=s->frecciaByte=s->ultimaRiga=s->ultimaFine=s->condRiga=s->condByte=0;
 	s->pureRiga=s->pureColonna=s->pureByte=0;
+	s->genRiga=s->genColonna=s->genByte=0;
 	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
 	s->tmRiga=s->tmColonna=s->tmByte=0;
 	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
@@ -958,7 +968,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
-	sc->pura=0;sc->chiamatePure=0;sc->segnoAuto=0;
+	sc->pura=0;sc->generatore=0;sc->chiamatePure=0;sc->segnoAuto=0;
 	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
 }
 
@@ -1265,7 +1275,20 @@ typedef struct foreachloop {
 	int testaPos;       // posizione nel buffer subito dopo la LABEL del test (gli invarianti del ciclo)
 	char* vis[2];       // variabili dichiarate: nome scritto e nome nascosto (NULL se senza tipo),
 	char* nas[2];       // liberati da foreachFine
+	int clausole;       // quali CL_* ci sono gia' (change chiusura-for-each)
+	int withPos;        // posizione nel buffer del with, che va dopo il while
+	char* fino;         // il p-code di until, staccato dalla testa fino alla fine del corpo
+	int finoLen,finoRiga;
 } foreachloop;
+
+// una clausola della testa di un for each o di una comprehension
+#define CL_WITH  1
+#define CL_WHILE 2
+#define CL_UNTIL 4
+typedef struct clausola {
+	int quale,pos,riga;             // CL_*, inizio del suo p-code, riga del sorgente per gli errori a runtime
+	int dRiga,dColonna,dByte;       // la sua parola, per la diagnostica
+} clausola;
 
 // un quantificatore all/exists (change quantificatori): su una collezione usa il ciclo del for each
 // (f), su un intervallo quello del for (nome, lt, lfine)
@@ -2120,6 +2143,7 @@ void inserisciFineSorgente(parserState* s){
 // testa del ciclo for each, comune allo statement e alle comprehension: la collezione (o le
 // due della visita parallela, n==2) e' gia' sullo stack, la trasforma in iteratore, registra le variabili (liberandone i nomi),
 // assegna le due label e apre il ciclo
+void foreachFine(parserState* s,foreachloop* n);
 void foreachTesta(foreachloop* n,parserState* sState){
 	// le variabili dichiarate nella testa diventano visibili adesso, dopo la collezione
 	for(int i=0;i<2;i++) if (n->testa && n->vis[i]) bloccoAttiva(sState,n->vis[i],n->nas[i]);
@@ -2133,6 +2157,93 @@ void foreachTesta(foreachloop* n,parserState* sState){
 	emit_i(P_LABEL,n->start);
 	n->testaPos=emit_pos();
 	emit_i(P_FOREACH_NEXT,n->last);
+	n->clausole=0;n->withPos=-1;n->fino=NULL;n->finoLen=n->finoRiga=0;
+}
+
+// --- with, while e until nella testa di un for each o di una comprehension (change chiusura-for-each)
+//
+// Il ciclo e': LABEL start, FOREACH_NEXT last, <while> IF_FALSE last, <with> IF_FALSE start, corpo,
+// GOTO start (con until: <until> IF_FALSE start), LABEL last, POP. La testa e' in fondo al buffer e nessuno ne ha
+// registrato le posizioni: il while si scambia con un with scritto prima, l'until si stacca e torna in
+// fondo dopo il corpo (foreachChiudi).
+void clausolaApri(parserState* s,clausola* c,int quale){
+	c->quale=quale;
+	c->pos=emit_pos();
+	c->riga=rigaPrima(c->pos);
+	c->dRiga=s->clRiga;c->dColonna=s->clColonna;c->dByte=s->clByte;
+}
+void clausolaChiudi(parserState* s,foreachloop* n,clausola* c){
+	if (n->clausole&c->quale) {
+		diagPos(c->dRiga,c->dColonna,"'%s' is repeated\n",c->quale==CL_WITH?"with":c->quale==CL_WHILE?"while":"until");
+		mostraSeCorrente(s,c->dRiga,c->dByte);
+		s->errors++;
+		emit_tronca(c->pos);
+		return;
+	}
+	n->clausole|=c->quale;
+	if (c->quale==CL_WITH) {
+		n->withPos=c->pos;
+		emit_i(P_IF_FALSE,n->start);
+	} else if (c->quale==CL_WHILE) {
+		emit_i(P_IF_FALSE,n->last);
+		if (n->withPos>=0) {
+			int lw=c->pos-n->withPos,lh=emit_pos()-c->pos;
+			emit_rotate(n->withPos,c->pos);
+			if (emit_ultimaLinea>=c->pos) emit_ultimaLinea-=lw;
+			else if (emit_ultimaLinea>=n->withPos) emit_ultimaLinea+=lh;
+		}
+	} else {
+		n->finoRiga=c->riga;
+		n->fino=emit_stacca(c->pos,&n->finoLen);
+	}
+}
+
+// riemette in fondo il p-code [da,a) con label nuove: gli invarianti all'uscita di until
+static void copiaConLabel(parserState* s,int da,int a){
+	int (*coppie)[2]=NULL,n=0,cap2=0,c;          // label vecchia e nuova
+	size_t cap=a-da+1;
+	char* op=malloc(cap);
+	for(int p=da;p<a;) {
+		int dopo=emit_leggi(p,&c,op,(int)cap);
+		if (c==P_LABEL || c==P_GOTO || c==P_IF_FALSE || c==P_IF_OR || c==P_IF_AND || c==P_FOR_TEST || c==P_FOREACH_NEXT) {
+			int l=atoi(op),i=0;
+			while (i<n && coppie[i][0]!=l) i++;
+			if (i==n) {
+				if (n==cap2) {cap2=cap2?cap2*2:16;coppie=realloc(coppie,cap2*sizeof(*coppie));}
+				coppie[n][0]=l;coppie[n++][1]=s->labelCnt++;
+			}
+			emit_i(c,coppie[i][1]);
+		} else if (c==P_LINE) emit_line(atoi(op),"");
+		else if (op[0]) emit_s(c,op);
+		else emit(c);
+		p=dopo;
+	}
+	free(coppie);
+	free(op);
+}
+
+// fine del corpo di un for each o dell'elemento di una comprehension: la condizione di until, il salto
+// alla testa e l'uscita. corpo: e' un for each, che puo' avere invarianti: si controllano anche
+// quando si esce da qui
+void foreachChiudi(parserState* s,foreachloop* n,int corpo){
+	if (n->fino) {
+		int riga=rigaPrima(emit_pos());
+		struct cicloInv* c=corpo && s->nCicli>0?&s->cicli[s->nCicli-1]:NULL;
+		if (riga!=n->finoRiga) emit_line(n->finoRiga,"");
+		emit_inserisciTesto(emit_pos(),n->fino,n->finoLen);
+		free(n->fino);
+		n->fino=NULL;
+		emit_i(P_IF_FALSE,n->start);
+		if (c && c->fine>c->dest) copiaConLabel(s,c->dest,c->fine);
+		emit_i(P_LABEL,n->last);
+		emit(P_POP);
+		if (rigaPrima(emit_pos())!=riga) emit_line(riga,"");   // altre istruzioni sulla riga dell'end
+	} else {
+		emit_i(P_GOTO,n->start);
+		emit_i(P_LABEL,n->last);
+		emit(P_POP);
+	}
+	foreachFine(s,n);
 }
 
 // --- variabili dichiarate nella testa dei cicli (change variabile-nella-testa)
@@ -2999,6 +3110,50 @@ int modificatoreFunzione(parserState* s,int m,int bit){
 	return m|bit;
 }
 
+// dopo uno stacco: le posizioni "subito dopo l'ultimo ref" non valgono piu'
+static void posizioniAzzera(parserState* s){
+	s->fineThis=s->fineThismodule=-1;
+	s->refFine=-1;
+}
+
+// --- generatori (change generatori) ---
+//
+// "func T f(...) generator": il tipo del risultato diventa generator[T] (GENERATOR_TYPE prima di FUNC) e dopo l'ultimo
+// pre del corpo va GENERATOR (generatoreCorpo), dove la chiamata si ferma e da' l'oggetto generatore
+
+static int scopeGeneratore(parserState* s){
+	return s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-1].generatore;
+}
+static void erroreGeneratore(parserState* s,const char* msg){
+	errorePuro(s,s->genRiga,s->genColonna,s->genByte,"%s\n",msg);
+}
+// generator fra i modificatori (bit 4)
+int generatoreFirma(parserState* s,int m){
+	if (m&4) {erroreGeneratore(s,"'generator' is repeated");return m;}
+	if (s->funzProc!=TOK_FUNC) {erroreGeneratore(s,"'generator' is allowed only for a func");return m;}
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_FUNZIONE) return m;
+	scope* f=&s->scopi[s->nScopi-1];
+	f->generatore=1;
+	if (f->nr>0) erroreGeneratore(s,"a generator cannot have reference parameters");
+	int len=emit_inserisci(emit_precedente(s->firmaPos),P_GENERATOR_TYPE,"");
+	s->firmaPos+=len;
+	if (s->implFunz) {s->implInizio+=len;s->implFine+=len;}   // i tipi di <f>, emessi dopo i parametri
+	posizioniAzzera(s);
+	return m|4;
+}
+// alla fine del corpo, prima di contrattiChiudi (senza post ne' old la cornice non ha intervalli)
+static void generatoreCorpo(parserState* s){
+	if (!scopeGeneratore(s) || s->nCornici==0) return;
+	emit_inserisci(s->cornici[s->nCornici-1].finePre,P_GENERATOR,"");
+}
+void yieldControlla(parserState* s){
+	if (!scopeGeneratore(s)) erroreGeneratore(s,"'yield' is allowed only in a generator");
+	else if (s->nTry>0) erroreGeneratore(s,"'yield' cannot be inside a try");   // TRY gira in un ciclo annidato
+}
+void resultControlla(parserState* s){
+	if (scopeGeneratore(s)) erroreGeneratore(s,"'result' cannot be used in a generator");
+}
+
 // lettura di un nome nudo non locale in una funzione pura: membri della classe (metodo), parametri
 // di tipo e nomi costanti del modulo si', variabili del modulo no; un nome che il modulo non ha
 // ancora dichiarato si controlla a fine sorgente
@@ -3284,6 +3439,8 @@ void frecciaPostChiudi(parserState* s){
 // post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
 // un errore cita ancora la sua riga
 void postApri(parserState* s){
+	if (scopeGeneratore(s) && s->nCornici>0 && !s->cornici[s->nCornici-1].blocco)
+		errorePuro(s,s->contrRiga,s->contrColonna,s->contrByte,"'%s' cannot be used in a generator\n","post");
 	s->inPost++;
 	s->inizioPost=emit_pos();
 	emit_line(s->contrRiga,s->rigaTesto);
@@ -3390,12 +3547,6 @@ static int replOpzione,replIncompleto;         // definite piu' avanti, con erro
 // non si muovono. I corpi vanno al loro posto in inserisciFineSorgente: il p-code e' quello di un
 // corpo scritto nella dichiarazione, e interprete e verify non ne sanno nulla.
 
-// dopo uno stacco: le posizioni "subito dopo l'ultimo ref" non valgono piu'
-static void posizioniAzzera(parserState* s){
-	s->fineThis=s->fineThismodule=-1;
-	s->refFine=-1;
-}
-
 // "..." in fondo alla firma: lo scope della funzione e la cornice aperta da corpoApri sono in cima
 static char* nativoTesto=NULL;               // da nativoSospendi a corpoSospendi
 static void nativoRiprendi(parserState* s,corpoSospeso* c);
@@ -3490,6 +3641,7 @@ void corpoRipresoChiudi(parserState* s){
 	if (s->ripresa==-1) return;
 	corpoSospeso* c=s->ripresa>=0?&s->corpi[s->ripresa]:NULL;
 	if (c && c->nativo) nativoRiprendi(s,c);
+	generatoreCorpo(s);
 	contrattiChiudi(s);
 	if (c && c->nativo) nativoPost(s,c,nativoLabel);
 	int len;
@@ -3800,7 +3952,7 @@ static const char* testiToken[]={
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
 	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
-	[TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
+	[TOK_GENERATOR]="'generator'", [TOK_YIELD]="'yield'", [TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
 };
 
 // il testo del codice t; "token <n>" per un codice senza testo in tabella (buf di almeno 16 byte)
@@ -3923,6 +4075,7 @@ static void nativeSvuota(void){
 static int nativoAutomatica=0;                 // si legge un native auto: metodi, generici e ogni tipo (change oggetti-cpp)
 void nativoControlla(parserState* s){
 	if (s->descrittivo || s->inConst) return;   // const ... native: costanteNativa
+	if (scopeGeneratore(s)) {errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a generator cannot be '%s'\n","native");return;}
 	scope* f=s->nScopi>0?&s->scopi[s->nScopi-1]:NULL;
 	if (replOpzione)
 		errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is not allowed in the interactive session\n","native");
@@ -4085,7 +4238,7 @@ void classeAuto(parserState* s,const char* parola){
 // la fine della firma di una func, proc o metodo senza native: in un modulo o in una classe segnati e' native auto
 void corpoAuto(parserState* s){
 	free(nativoTesto);nativoTesto=NULL;
-	if (s->descrittivo || replOpzione || s->nScopi<2) return;
+	if (s->descrittivo || replOpzione || s->nScopi<2 || scopeGeneratore(s)) return;   // un generatore resta interpretato
 	scope* c=&s->scopi[s->nScopi-2];
 	if (s->moduloAuto || (c->funzione==SCOPE_CLASSE && c->segnoAuto)) nativoAutoFirma(s);
 }
@@ -4108,7 +4261,7 @@ void nativoAutoChiudi(parserState* s){
 	corpoSospeso c;
 	memset(&c,0,sizeof(c));
 	c.nativo=nativoTesto;nativoTesto=NULL;
-	if (c.nativo==NULL || s->nCornici==0) {contrattiChiudi(s);free(c.nativo);return;}
+	if (c.nativo==NULL || s->nCornici==0) {generatoreCorpo(s);contrattiChiudi(s);free(c.nativo);return;}
 	c.riga=s->autoRiga;c.colonna=s->autoColonna;
 	c.nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";
 	nativoRiprendi(s,&c);
@@ -4267,7 +4420,7 @@ static const int membriEspr[]={TOK_INT_CONST,TOK_FLOAT_CONST,TOK_STR_CONST,TOK_D
 	TOK_THIS,TOK_THISMODULE,TOK_BUILTIN,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,TOK_ALL,TOK_EXISTS,0};
 static const int nucleoTipo[]={TOK_INT,TOK_STR,TOK_ARRAY,0};
 static const int membriTipo[]={TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,TOK_TIME,TOK_DATETIME,
-	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_ID,TOK_LPAR,0};
+	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_GENERATOR,TOK_ID,TOK_LPAR,0};
 
 static int categoria(char* resto,const int* nucleo,const int* membri){
 	for(int i=0;nucleo[i];i++) if (!resto[nucleo[i]]) return 0;
@@ -4432,7 +4585,9 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
 	if (codice==TOK_LOCAL) {st->localRiga=riga;st->localColonna=colonna;st->localByte=byte;}
 	if (codice==TOK_FUNC || codice==TOK_PROC) st->funzProc=codice;
+	if (codice==TOK_GENERATOR || codice==TOK_YIELD || codice==TOK_RESULT) {st->genRiga=riga;st->genColonna=colonna;st->genByte=byte;}
 	if (codice==TOK_PURE) {st->pureRiga=riga;st->pureColonna=colonna;st->pureByte=byte;}
+	if (codice==TOK_WITH || codice==TOK_WHILE || codice==TOK_UNTIL) {st->clRiga=riga;st->clColonna=colonna;st->clByte=byte;}
 	if (codice==TOK_READS || codice==TOK_MODIFIES) {st->effRiga=riga;st->effColonna=colonna;st->effByte=byte;}
 	if (codice==TOK_THISMODULE) {st->tmRiga=riga;st->tmColonna=colonna;st->tmByte=byte;}
 	if ((codice==TOK_QUESTIONMARK || codice==TOK_STAMPACONT) && st->inizioTok) {st->stampaRiga=riga;st->stampaColonna=colonna;st->stampaByte=byte;}

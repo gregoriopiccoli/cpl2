@@ -1,0 +1,169 @@
+-- while e until nella testa di un for each e di una comprehension (change chiusura-for-each)
+-- while: falso chiude, prima del corpo; until: vero chiude, dopo il corpo; with: falso salta l'elemento
+
+proc senzaVar(array[int]! a)
+  var int w
+  for each w in a while w < 5
+  end
+  ?? "while ", w
+  for each w in a until w > 1
+  end
+  ? ", until ", w
+end
+
+proc scrivi(array[int]! a)
+  for each int v, int i in a while v < 5 until i = 1
+    ?? i, ":", v, " "
+  end
+  ? "."
+end
+
+func int! somma(array[int]! a, int! limite)
+  var int! s := 0
+  for each int! v in a until s > limite
+    s := s + v
+  end
+  result := s
+end
+
+func int! pari(array[int]! a, int! limite)
+  result := 0
+  for each int! v in a with v mod 2 = 0 while v < limite
+    result := result + 1
+  end
+end
+
+? "-- while"
+scrivi([1, 2, 9, 3])
+scrivi([9])
+scrivi([])
+scrivi([1, 9])
+senzaVar([1, 2, 9, 3])
+? "-- until"
+? somma([4, 5, 6, 7], 8), " ", somma([4, 5], 100), " ", somma([4, 5], 0), " ", somma([], 0)
+? "-- insieme, in qualunque ordine"
+? pari([2, 3, 4, 100, 6], 50)
+for each int v in [7, 8, 100, 14] while v < 100 with v mod 7 = 0
+  ? v
+end
+for each int v in [7, 8, 100, 14, 21] until v = 14 while v < 1000 with v mod 7 = 0
+  ? v
+end
+for each int v in [1, 2, 3] with v <> 2 until v = 2      -- l'elemento saltato non valuta until
+  ? v
+end
+
+? "-- and/or, piu' righe"
+for each int v in [1, 2, 3, 4] \
+    while v < 4 and (v > 0 or v = -1) \
+    until v = 3 or v = 9
+  ? v
+end
+
+? "-- dict, tuple, enum"
+var int! n := 0
+for each int! v, str! k in {"a": 1, "b": 2, "c": 3} until n = 2
+  n := n + 1
+end
+? n
+for each any v in |1, "due", nil, 4| while v <> nil
+  ? v
+end
+enum colore rosso, verde, blu
+for each colore c in colore until c = colore.verde
+  ? c
+end
+
+? "-- annidati"
+for each int a in [1, 2, 3, 4] while a < 4
+  for each int b in [1, 2, 3] until b = a
+    ?? a, b, " "
+  end
+end
+? "."
+
+? "-- var nel corpo, try, funzioni"
+for each int v in [1, 2, 3] while v < 3
+  var int k := v * 10
+  try
+    if k = 20
+      raise("venti")
+    end
+    ? k
+  catch (str m)
+    ? "preso ", m
+  end
+end
+
+? "-- comprensioni"
+? [v * v for each int v in [1, 2, 9, 3] while v < 5]
+? [v for each int v in [1, 2, 9, 3] until v > 5]
+? [v for each int v in [1, 2, 9, 3, 4] until v = 3 with v <> 2]
+? [[b for each int b in [1, 2, 3] until b = a] for each int a in [1, 2, 3] while a < 3]
+var int x
+? [x for each x in [1, 2, 9] while x < 9], " ", x
+? {k: v for each int v, str k in {"a": 1} while v > 1}
+? {k: v for each str k : int v in ["a", "b"] : [1, 2, 3] until v = 1}   -- chiusa prima della fine di B
+
+? "-- quantificatore nella condizione"
+for each int v in [1, 2, 3] while (all int j in [5, 6] : v * j < 15)
+  ? v
+end
+
+? "-- invarianti, anche all'uscita di until"
+var int! s := 0
+for each int! v in [1, 2, 3] until v = 2 or v = 3
+  invariant s >= 0 and s < 10 : "fuori"
+  invariant (all int j in [1, 2] : j > s - 10)
+  s := s + v
+end ; ? s
+try
+  s := 0
+  for each int! v in [1, 2] until v = 1
+    invariant s = 0
+    s := 1
+  end
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+
+class pila
+  var array[int]! dati := [1, 2, 3]
+  func int! fino(int! limite)
+    result := 0
+    for each int! v in dati while v < limite until this.troppo(result)
+      result := result + v
+    end
+  end
+  func bool! troppo(int! n)
+    result := n > 100
+  end
+end
+? pila().fino(3)
+
+? "-- errori a runtime"
+try
+  for each int v in [1] while v
+  end
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  for each int v in [1] until v
+    var int k := 1
+
+  end
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  for each int v in [1] until k = 1
+    var int k := 1
+  end
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end

@@ -248,7 +248,7 @@ m:10: invariant: troppo
 - Si controlla **ogni volta che si valuta la condizione del ciclo**, subito prima: per `while` prima
   della condizione, per `for` prima del confronto con il limite, per `for each` prima di passare
   all'elemento seguente, per `repeat` prima di `until`. Quindi vale all'ingresso (per `repeat` dopo il
-  primo giro), dopo ogni giro e all'uscita: nel `for` qui sopra si valuta cinque volte, l'ultima con
+  primo giro), dopo ogni giro e all'uscita, anche quella di un `for each ... until`: nel `for` qui sopra si valuta cinque volte, l'ultima con
   `i = 5`.
 - I messaggi sono `invariant failed` / `invariant: <msg>`, sulla riga dell'invariante; una condizione
   che non è un bool è `invariant: the condition is not a bool: <valore>`.
@@ -367,6 +367,7 @@ m:21: assert proved
 - Una lista lunga continua sulla riga dopo con `\`.
 - `reads ?` e `modifies ?` chiedono la lista a `elaborate` (`docs/elaborazione in cpl2.md` 3.3). `verify --effects` la stampa per ogni funzione, anche
   senza clausole.
+- In un generatore riguardano il corpo, e valgono anche per chi lo crea chiamandolo (`docs/generatori in cpl2.md` 8).
 - `pure` non si combina con le due clausole: `a pure func cannot have 'reads' or 'modifies'`.
 
 **A runtime non c'è nessun controllo** e nessun costo: le clausole le usa solo `verify`. L'esito può essere:

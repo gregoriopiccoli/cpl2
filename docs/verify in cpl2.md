@@ -146,6 +146,8 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `modifiable` | una scrittura in un array o un dict (`a[i] :=`, `d[k] :=`, `Append`, `Insert`, `Remove`, `Clear`) o in un attributo con il punto (`o.x := v`): il valore non è congelato da un `const` (sezione 5.5) | `Append: the value is constant and cannot be modified`, `x: the instance is constant and cannot be modified` |
 | `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
+| `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
+| `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
@@ -553,6 +555,31 @@ valore del loro tipo**, e il percorso diventa **approssimato**: dopo, ci si può
 Fanno eccezione il `for`, che nel corpo sa `i <= fine` (o `>=` con passo negativo), e il `for each`, la
 cui variabile ha il tipo dichiarato nella testa.
 
+Un `for each` può chiudersi prima della fine della collezione, con `while` (falso: si esce prima del corpo) o `until` (vero: si
+esce dopo il corpo). Nel corpo si sa che le condizioni di `while` e di `with` sono vere; dopo il ciclo contano tutte le uscite:
+
+```cpl2
+proc piccoli(array[int!]! a)
+  for each int! v in a while v < 5 with v > 2
+    assert v = 3 or v = 4
+  end
+end
+proc prima()
+  var int! n := 0
+  for each int! v in [1, 2] until n > 0
+    n := 1
+  end
+  assert n = 0
+end
+```
+
+```
+$ ./verify --all chi
+chi:3: assert proved
+chi:11: assert not proved
+verify: 1 proved, 0 refuted, 1 not proved
+```
+
 Le testate dei cicli danno i loro obblighi. `for i` all'inizio controlla inizio, fine e passo (interi,
 passo del segno del verso: un passo `0` scritto nel codice è sempre confutato) e alla fine di ogni giro,
 sulla riga dell'`end`, che `i` sia ancora un intero. `for each` controlla che la collezione si possa
@@ -659,6 +686,10 @@ quindi `result = n`. Un invariante falso all'ingresso è `refuted`; uno che il c
 Limiti: un invariante di un `repeat` è un semplice `assert` in fondo al corpo, prima di `until`; un
 invariante con un quantificatore (`all`/`exists`, che è un ciclo) non diventa un'ipotesi e si controlla
 come un `assert`. I quantificatori restano cicli: il loro risultato è un bool sconosciuto.
+
+La variabile di un `for each` dichiarata con un tipo `with` ne soddisfa il predicato a ogni giro, su qualunque collezione: l'interprete lo
+controlla (con `-c`) quando assegna l'elemento. Scorrere un generatore, o un valore `any` che potrebbe esserlo, ha a ogni giro gli effetti di
+una chiamata: le variabili del modulo e gli attributi diventano sconosciuti (`docs/generatori in cpl2.md` 8).
 
 ### 5.4 Le chiamate
 
@@ -1370,6 +1401,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   ereditato non si controlla con gli invarianti della derivata; le scritture attraverso `@x` o in
   contenitori condivisi; gli invarianti di un `repeat` e quelli con un quantificatore non diventano
   ipotesi in testa al ciclo.
+- **Generatori:** l'errore `the generator is running`; `Next` dopo un ciclo o un `Close` in un solo ramo resta `not proved`; un generatore
+  tenuto in un attributo, in un contenitore o ricevuto come parametro (si sa solo il tipo degli elementi).
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
 - **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict

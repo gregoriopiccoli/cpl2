@@ -288,6 +288,11 @@ var array[any] aa := [1]
 ? (aa is array[int])          -- false: e' marcato array[any]
 ```
 
+### 5.4 `generator[T]`
+
+È il tipo del valore che dà la chiamata di un generatore (`docs/generatori in cpl2.md`): `var generator[int] g := pari()`. Il tipo degli elementi è
+quello della firma della func; `is` lo confronta senza eseguire il corpo.
+
 ---
 
 ## 6. Funzioni come valori: le firme
@@ -594,6 +599,7 @@ dei generici) vale `S <= T` ("ogni valore di `S` sta in `T`"):
 - **`!`.** `S <= T!` solo se anche `S` esclude `nil`: `str` non sta in `str!`.
 - **Contenitori.** `array[S] <= array[T]` e `dict[S] <= dict[T]` se `S <= T` (covarianti); le tuple
   posizione per posizione.
+- **Generatori.** `generator[S] <= generator[T]` se `S <= T`.
 - **Classi.** Una classe derivata, o conforme con `<I>`, sta nella base.
 - **Firme.** Le regole della sezione 6.
 - **`with`.** `S with ... <= T` se `S <= T` (il predicato restringe soltanto); `S <= T with ...` solo se

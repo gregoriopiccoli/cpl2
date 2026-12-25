@@ -102,6 +102,8 @@ input '? a';                                                     caso "programma
 input 'import m' '? m.v';                                        caso "import relativi al programma" 0 "5" "" -- "$I" -i dir/prog.pcd
 input '? 1';                                                     caso "programma che non si carica" 1 "" "cannot open p-code file: manca.pcd" -- "$I" -i manca.pcd
 
+input 'var int s := 0' 'for each int v in [1, 2, 3] while v < 3 until s > 0' '  s := s + v' 'end' '? s'; caso "while e until nella testa di un for each" 0 "1" "" -- "$I" -i
+input 'func int p() generator' '  yield 1' '  yield 2' 'end' 'var any g := p()' '? g.Next()' '? g.Next(), g.Eof()'; caso "un generatore fra piu' pezzi" 0 $'1\n2true' "" -- "$I" -i
 # --- opzioni
 input 'var int n := "a"' '? 3';                                  caso "con il check di tipo" 0 "3" "is not compatible with type int" -- "$I" -i -c
 input '';                                                        caso "con la misura" 1 "" "-i and -b cannot be combined" -- "$I" -i -b prog.pcd

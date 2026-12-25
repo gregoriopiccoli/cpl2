@@ -394,6 +394,7 @@ coppia({"a": 1}, |2, "x"|)             -- int str
 | `T!` | come `T` |
 | `array[T]`, `dict[T]` | dal tipo di un contenitore marcato; da ogni elemento (valore, per un dict) di uno aperto |
 | `tuple[T, U]` | da una tupla della stessa lunghezza, posizione per posizione |
+| `generator[T]` | dal tipo degli elementi del generatore, senza eseguirlo |
 | `pila[T]` (classe generica) | da un'istanza di `pila[x]`, di una classe che ne deriva o di una classe conforme (`<pila[x]>`) |
 | `T valori ...`, `T d*` (variadici) | da ogni valore raccolto |
 | `T@ x` con `@v` | dal tipo **dichiarato** della variabile `v` |

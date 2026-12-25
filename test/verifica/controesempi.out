@@ -223,3 +223,12 @@ var_default:40: p: type var_default.punto has no default value
 var_default:43: u: type int|str has no default value
 var_default:46: c: type colore has no default value
 var_default:49: p: value 0 is not compatible with type int with(...)
+0
+generatori:36: yield: value a is not compatible with type int
+generatori:15: pre failed
+generatori:55: for each on a non-iterable value: nil
+generatori:122: Next: the generator is finished
+generatori:173: g: value <generator generatori.pari> is not compatible with type generator[str]
+generatori:176: k: generators have no key
+generatori:198: preleva: the invariant of line 183 of generatori.conto is false
+generatori:209: for each on a non-iterable value: nil

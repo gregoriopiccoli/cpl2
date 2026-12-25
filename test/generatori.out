@@ -1,0 +1,19 @@
+0 2
+[4,6,8,10]
+[11,21,12,22]
+<generator generatori.uno> true true false false
+via
+falsefalse5true
+31: Next: the generator is finished
+23: pre failed
+true<generator generatori.primi[int]>[11,21,12]
+due 100
+due 200
+1 1
+2 2
+71: conta: invariant: troppo
+1
+80: Next: the generator is running
+true [Next,Eof,Close]
+93: yield: value nil is not compatible with type int!
+[11,12,21,22]

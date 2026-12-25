@@ -327,6 +327,9 @@ struct Val {
   // effF la funzione del modulo dichiarata dopo chi la legge per nome (la chiamata resta non risolta, ma si sa
   // quali effetti ha); natF per i File, che verify non modella: "T" il tipo, "V" un valore, "m:Open" un metodo
   string effF, natF;
+  // change generatori: genInf un generatore il cui corpo non arriva mai alla fine; genLegato: gli effetti del
+  // suo corpo sono gia' registrati (reads-modifies) dall'unita' che l'ha creato con una chiamata nota
+  bool genInf=false, genLegato=false;
   int idxCompr=-1;    // il contenitore di una comprensione: il suo COMPR_APPEND
 };
 // la classe di un tipo, senza lo stato (C$k -> C): un'istanza ha come classe la classe
@@ -364,6 +367,7 @@ struct Modulo {
 static Modulo principale;
 static Modulo* M=&principale;   // il modulo le cui tabelle sono nelle variabili globali
 static void attiva(Modulo* m);
+static map<string,unique_ptr<Modulo>> moduliLetti;   // i moduli letti, per percorso
 // la guardia: rende corrente un modulo e ripristina il precedente all'uscita (anche per eccezioni)
 struct InModulo {
   Modulo* prima;
@@ -410,7 +414,8 @@ static bool ugualiVal(const Val& a,const Val& b){
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
          a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
          a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo &&
-         a.marchioEsatto==b.marchioEsatto && a.congelato==b.congelato && a.epocaNuovo==b.epocaNuovo;
+         a.marchioEsatto==b.marchioEsatto && a.congelato==b.congelato && a.epocaNuovo==b.epocaNuovo &&
+         a.genInf==b.genInf && a.genLegato==b.genLegato;
 }
 
 static string tagE(const Val& v,int k){
@@ -529,6 +534,8 @@ struct Unita {
   vector<string> parTipo;             // func generica: i nomi dei parametri di tipo, in ordine
   set<string> nomiDichiarati;         // parametri e var del corpo (e i parametri di tipo, il nome)
   string classe;                      // la classe non generica che la contiene ("" fuori o generica)
+  bool generatore=false;              // change generatori: ha GENERATOR, la chiamata da' un generatore
+  bool genInfinito=false;             // ... e nessun cammino arriva alla fine del corpo (riassunti)
   bool risNonNil=false;               // func: ogni cammino arriva alla fine con result non nil
   int testaFine=0;                    // [corpo, testaFine): salvataggi old. e pre
   int codaInizio=0;                   // [codaInizio, fine): i post
@@ -682,6 +689,9 @@ static const char* const testiFirme[]={
   "func str error.Message()",
   "func str error.Module()",
   "func int error.Line()",
+  "func any generator.Next()",
+  "func bool generator.Eof()",
+  "proc generator.Close()",
   "func bool builtin.typecheck(bool on)",
   "func int builtin.At(str! find, str! source, int! occurrence:=1)",
   "func int builtin.RAt(str! find, str! source, int! occurrence:=1)",
@@ -948,6 +958,9 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_DEFAULT: return true;                 // var-default: segna l'attributo per Save
     case P_EMPTY: pop=1; push=2; return true;    // il tipo resta sotto
     case P_EMPTY_OF: push=1; return true;
+    case P_GENERATOR: return true;               // generatori: da qui il corpo gira al primo Next
+    case P_YIELD: pop=1; return true;
+    case P_GENERATOR_TYPE: pop=1; push=1; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -1000,10 +1013,11 @@ static string genereTipo(int code){
     case P_ARRAY_TYPE: return "#array";
     case P_DICT_TYPE: return "#dict";
     case P_TUPLE_TYPE: return "#tuple";
+    case P_GENERATOR_TYPE: return "#generator";
   }
   return "";
 }
-static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple"; }
+static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator"; }
 
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
 // modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
@@ -1207,11 +1221,12 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (pila.back().par>=0) pila.back().parNonNil=true;
         if (pila.back().s) { auto c=make_shared<TipoS>(*pila.back().s); c->t=nonNil(c->t); pila.back().s=c; }
         break;
-      case P_ARRAY_TYPE: case P_DICT_TYPE: {
+      case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: {
         if (pila.empty()) return false;
         auto c=make_shared<TipoS>();
         c->t=T_OTHER; c->cls=genereTipo(x.code);
-        c->args.push_back(senzaWith(completoD(pila.back())));
+        // un generatore tiene il with degli elementi: yield lo controlla
+        c->args.push_back(x.code==P_GENERATOR_TYPE?completoD(pila.back()):senzaWith(completoD(pila.back())));
         pila.back()=tipoD(T_OTHER); pila.back().cls=c->cls; pila.back().s=c;
         break;
       }
@@ -1344,7 +1359,7 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
       case P_STORE: w.insert(n); w.insert("m:"+n); break;
       case P_STORE_RESULT: w.insert("result"); break;
       case P_CALL: case P_LOADX: case P_STOREX: case P_SLICE: case P_STORESLICE: case P_IS:
-      case P_MULTISLICE: case P_MULTISTORESLICE:
+      case P_MULTISLICE: case P_MULTISTORESLICE: case P_YIELD:
         mod=true; break;
       case P_PRINT: case P_PRINT_CONT: case P_DICT: case P_RAISE: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME:
       case P_INVARIANT: case P_COMPR_APPEND:
@@ -1533,6 +1548,10 @@ struct Esec {
   // change cicli-verify: il genere della collezione dell'iteratore a quella profondita' (a array,
   // d dict, t tupla, e enum, z parallelo, ? ignoto), per l'obbligo sulla chiave
   map<size_t,char> foreachGenere;
+  // change generatori: a quella profondita' 0 la collezione non e' un generatore, 1 e' uno i cui effetti
+  // sono gia' registrati, 2 puo' essere un generatore qualunque; e se e' uno appena creato che non finisce
+  map<size_t,int> foreachGen;
+  map<size_t,bool> foreachInf;
   // change deduzione-tipi: l'ANY_TYPE di una variabile dichiarata senza valore (la testa di un ciclo) e i
   // tipi di elemento e chiave della collezione dell'iteratore a quella profondita'
   map<string,int> testaTipo;
@@ -1856,6 +1875,13 @@ struct Esec {
       return r;
     }
     if (v.dich && sottotipoCerto(*v.dich,T)) return "true";
+    if (T.cls=="#generator" && v.dich) {
+      // change generatori: il valore non e' nil, conta l'elemento; il tipo e' quello con cui e' nato, per
+      // sempre: se non e' un sottotipo, non entra
+      TipoS B=T; B.t=conNil(T.t);
+      if (sottotipoCerto(*v.dich,B)) return "true";
+      if (v.marchioEsatto && sottotipo3(*v.dich,B)==0) return "false";
+    }
     return ignoto(approx);
   }
 
@@ -1896,7 +1922,7 @@ struct Esec {
   // assegnato come result := nil (change risultato-assegnato), quindi l'obbligo "type of result"
   // e' che result non sia nil, sulla riga di ENDFUNC (quella dell'end, o dell'ultimo post)
   void risultatoAllaFine(){
-    if (!u || !u->func || !st.vivo || prg[u->fine].code!=P_ENDFUNC) return;   // un'astratta non arriva in fondo
+    if (!u || !u->func || u->generatore || !st.vivo || prg[u->fine].code!=P_ENDFUNC) return;   // un'astratta non arriva in fondo
     // solo i tipi modellati: T! con T parametro di tipo e' sconosciuto (una scrittura in result da'
     // un valore nuovo, che verify non sa se nil); l'interprete lo controlla comunque
     if (u->risPar>=0 || u->ris==conNil(u->ris)) return;
@@ -1986,6 +2012,7 @@ struct Esec {
             c==P_SLICE || c==P_STORESLICE || c==P_MULTISLICE || c==P_MULTISTORESLICE?"an index that may call a method":
             c==P_EQ || c==P_NE?"a comparison that may call Eq":
             c==P_PRINT || c==P_PRINT_CONT?"a print that may call Print":
+            c==P_FOREACH_NEXT?"a for each on a value that may be a generator":
             c==P_LOAD || c==P_STORE?"a name that may be of the module or of the class":"code that verify does not follow";
     if (l && !registro->ignotoL) { registro->ignotoL=true; registro->motivoL=p; }
     if (s && !registro->ignotoS) { registro->ignotoS=true; registro->motivoS=p; }
@@ -2359,6 +2386,13 @@ struct Esec {
       s.approx|=approx;
       if (tieni && valore) s.pila.push_back(*valore);
       if (s.pc!="false") pend[l].push_back(s);
+    } else if (st.vivo && !invarianti(p->second).empty()) {
+      // il filtro with di un for each che salta un elemento: si torna alla testa come alla fine del giro
+      Stato resta=st;
+      assumi(c);
+      st.approx|=approx;
+      if (st.vivo) eseguiInvarianti(p->second,1);
+      st=resta;
     }
     (void)tieni;
     assumi(eNot(c));
@@ -2789,6 +2823,7 @@ struct Esec {
     if (c.di=="#array") { g='a'; return t3; }
     if (c.di=="#dict") { g='d'; return t3; }
     if (c.di=="#tuple") { g='t'; return t3; }
+    if (c.di=="#generator") { g='g'; return t3; }
     if (!c.di.empty()) return "false";      // un altro genere, un'istanza, una funzione
     return eAnd(t3,C().nuovo("Bool","b"));
   }
@@ -2836,13 +2871,14 @@ struct Esec {
 
   // LOADX n su un contenitore noto (builtin, un modulo nativo) o su un valore di un genere con
   // metodi: il callee di una chiamata modellata. false: LOADX come prima
-  bool caricaBuiltin(const string& n){
+  bool caricaBuiltin(const string& n,int k){
     Val& r=cima();
     string cont=r.nativo;
     bool metodo=false;
     if (cont.empty()) {
       static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
-        {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"}};
+        {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"},
+        {"#generator","generator"}};
       auto g=generi.find(r.di);
       if (g==generi.end()) return false;
       cont=g->second; metodo=true;
@@ -2859,6 +2895,7 @@ struct Esec {
     if (metodo) assumi(tagE(ric,3));     // nil, un int, un bool: errore a runtime, che si assume non avvenga
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
+    if (cont=="generator") { v.genInf=sempreAperto(k,ric); v.ric=make_shared<Val>(ric); }     // qui genInf: certamente aperto
     if (cont=="array" || cont=="dict" || cont=="tuple") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
@@ -3094,6 +3131,7 @@ struct Esec {
   // errore): l'abbinamento di builtinArgs, poi gli obblighi di sempre con gli argomenti nell'ordine dei
   // parametri (un default saltato vale il suo letterale). Un errore di abbinamento (anche troppi
   // argomenti posizionali) e' l'obbligo certo arguments of f, e la chiamata resta opaca
+  bool genAperto=false;                  // change generatori: il ricevente del metodo chiamato e' certamente aperto
   void chiamataBuiltinPerNome(const FirmaBI& f,const vector<Val>& raw,const Val* ric){
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     bool perNome=false;
@@ -3171,6 +3209,7 @@ struct Esec {
     if (f.cont=="value" && ric) stampaEffetti(*ric);
     else if (!arg.empty() && ((f.cont=="builtin" && f.nome=="Str") ||
              (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
+    if (f.cont=="generator" && ric) { scrivo(ric->radice); metodoGeneratore(f.nome,*ric,genAperto); return; }
     condizioniBI(f,nome,arg,ric);
     if (f.muta && ric) {
       if (f.cont=="array" && f.nome=="Append" && arg.size()>=1) obbligoElemento(*ric,arg[0]);
@@ -3333,7 +3372,10 @@ struct Esec {
     if (v.tipo && v.di.empty() && !di.empty()) v.ty=T_UNK;
     v.classe=qualifica(da,a,v.classe);
     if (!v.func.empty() || !v.metodo.empty()) { if (!v.modF) v.modF=da; if (v.modF==a) v.modF=nullptr; }
-    v.generica.clear(); v.istanziata=false; v.targs.clear(); v.tipoS.reset(); v.dich.reset(); v.elementi.reset();
+    // un generatore di un tipo base resta quello (change generatori)
+    if (!(v.di=="#generator" && v.dich && v.dich->args.size()==1 && v.dich->args[0].with<0 && v.dich->args[0].args.empty() &&
+          v.dich->args[0].t!=T_UNK && (v.dich->args[0].cls.empty() || (v.dich->args[0].cls[0]=='#' && v.dich->args[0].cls.compare(0,3,"#e:")!=0)))) v.dich.reset();
+    v.generica.clear(); v.istanziata=false; v.targs.clear(); v.tipoS.reset(); v.elementi.reset();
     v.modello.clear(); v.istTempl.clear(); v.istArgs.reset(); v.istTipo=false; v.istDich=false; v.istNonNil=false;
     v.ric.reset(); v.statoCls.clear(); v.statoMet.clear(); v.statoK=0; v.lunRic=-1;
     return v;
@@ -3356,9 +3398,10 @@ struct Esec {
   // change librerie-native: il corpo e' solo in C++, che non puo' cambiare niente di cpl2, e i contratti
   // non chiamano niente: la chiamata non ha effetti
   bool soloNativa(const Unita& g) const {
-    bool si=false;
+    bool si=g.generatore;          // change generatori: la chiamata di un generatore non esegue il corpo
     for (int q=g.corpo;q<g.fine;q++) {
       int c=prg[q].code;
+      if (c==P_GENERATOR) return si;
       if (c==P_NATIVE) si=prg[q].op.compare(0,1,"-")==0;
       else if (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE || c==P_IS || c==P_EQ || c==P_NE || c==P_STOREX) return false;
     }
@@ -3386,7 +3429,7 @@ struct Esec {
   int tipoDedotto(const Val& v,TipoS& T,int prof=0){
     if (v.di.empty() || prof>5) return 0;
     if (v.di[0]=='#') {
-      if (v.di=="#array" || v.di=="#dict") {
+      if (v.di=="#array" || v.di=="#dict" || v.di=="#generator") {
         if (v.elementi) { T=TipoS(); T.t=T_OTHER; T.cls=v.di; TipoS a; a.t=T_ANY; T.args={a}; return 1; }
         if (v.dich) { T=*v.dich; return v.marchioEsatto?1:2; }
         return 0;
@@ -3580,7 +3623,7 @@ struct Esec {
       return n;
     }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
-    if ((T.cls=="#array" || T.cls=="#dict") && T.args.size()==1) {
+    if ((T.cls=="#array" || T.cls=="#dict" || T.cls=="#generator") && T.args.size()==1) {
       string a=stampaTipoS(T.args[0],corto);
       return a.empty()?"":T.cls.substr(1)+"["+a+"]"+bang;
     }
@@ -3627,7 +3670,7 @@ struct Esec {
     }
     if (T.cls.compare(0,3,"#e:")==0) { n=nomeSorgente(T.cls.substr(3)); return n.empty()?"":n+bang; }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
-    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple") {
+    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator") {
       if (T.args.empty()) return "";
       for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
       return T.cls.substr(1)+"["+n+"]"+bang;
@@ -3678,7 +3721,7 @@ struct Esec {
     if (puo[3]) {
       string g;
       if (v.istArgs) g=scriviIstanza(v);
-      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple") {
+      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple" || v.di=="#generator") {
         string nome=v.di.substr(1);
         if (v.dich) g=senzaNot(tipoSorgente(*v.dich));
         else if (v.elementi && v.di=="#tuple") {
@@ -3724,7 +3767,7 @@ struct Esec {
     if (c.di=="#array") chiave="int";
     if (c.di=="#dict") chiave="str";
     if (c.tipo) { if (c.di.compare(0,3,"#e:")==0) v=nomeSorgente(c.di.substr(3)); return; }
-    if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple") return;
+    if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple" && c.di!="#generator") return;
     if (c.elementi) { v=tipoComune(*c.elementi,0); return; }
     if (!c.dich && c.idxCompr>=0) {
       auto t=comprTipi.find(c.idxCompr);
@@ -3899,15 +3942,27 @@ struct Esec {
     return fatto;
   }
 
+  // change generatori: il risultato di una chiamata nota (legaChiamata) porta con se' che gli effetti del suo
+  // corpo, se e' un generatore, sono gia' registrati
   void chiamata(int k,int qui){
+    legataQui=false;
+    chiamata1(k,qui);
+    bool l=legataQui;
+    legataQui=false;
+    if (!st.pila.empty() && st.pila.back().genLegato!=l && !st.pila.back().tipo) st.pila.back().genLegato=l;
+  }
+  bool legataQui=false;
+  void chiamata1(int k,int qui){
     long long n=prg[qui].n;
     int narg=(int)n;
     if ((int)st.pila.size()<narg+1) interrompi("stack");
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
-    Muto muto(registro && callee.bi<0 && legaChiamata(callee));       // change reads-modifies
-    if (callee.bi>=0 && !prg[qui].spreadFlag) { chiamataBuiltinPerNome(firmeBI[callee.bi],arg,callee.ric.get()); return; }
+    bool lega=registro && callee.bi<0 && legaChiamata(callee);
+    legataQui=lega || !registro;
+    Muto muto(lega);                                                    // change reads-modifies
+    if (callee.bi>=0 && !prg[qui].spreadFlag) { genAperto=callee.genInf; chiamataBuiltinPerNome(firmeBI[callee.bi],arg,callee.ric.get()); return; }
     // change contenitori-verify: un costruttore tipizzato (array[int](1, 2), dict[int]("a":1)): un
     // contenitore nuovo marcato esattamente con il tipo; ogni elemento (di un dict i valori, alternati
     // alle chiavi) deve entrarci. Non esegue codice
@@ -4280,6 +4335,11 @@ struct Esec {
       Ty rt=conNil(ris);
       if (nonNilR) rt=nonNil(rt);
       r=nuovoVar(rv,rt);
+      if (g.generatore) {                                  // change generatori: un oggetto nuovo, del tipo dichiarato
+        if (r.dich) r.marchioEsatto=true;
+        r.genInf=g.genInfinito;
+        r.approx=false;                                    // non nil e del tipo dichiarato, di certo
+      }
       if (nonNilR && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
       // change with-verify: un risultato di un tipo with: con -c il valore e' stato controllato
       if (risTs && risTs->with>=0 && predicatoStabile(risTs->with)) { bool ap=false; assumi(entra(*risTs,r,ap)); }
@@ -5057,12 +5117,15 @@ struct Esec {
   }
   // fine di un metodo (e di Init): l'invariante su this
   void invarianteAllaFine(){
+    if (st.vivo && u) for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    invarianteQui();
+  }
+  void invarianteQui(){
     if (!u || !u->metodo || u->classe.empty() || !haThis || !st.vivo || modo!=M_UNITA) return;
     string m=u->nome.substr(u->classe.size()+1);
     if (m.find('.')!=string::npos) return;                  // with.<k>, invariant.<k>, campi.init
     if (!haInvarianti(u->classe)) return;
     if (membroLocale(u->classe,m)) return;
-    for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
     obbligoInvariante(u->classe,thisLegato);
   }
 
@@ -5120,6 +5183,165 @@ struct Esec {
     C().applicazioni.push_back(ap);
   }
 
+  // ---- change generatori
+
+  // il codice [a,b) contiene un for each che puo' percorrere un generatore, cioe' eseguire codice qualunque: il
+  // ciclo gia' aperto (il suo FOREACH_INIT e' prima di a) lo sa foreachGen; per uno dentro si guarda da
+  // dove viene la collezione: un letterale o una variabile di un tipo che non e' un generatore
+  bool forseGeneratori(int a,int b){
+    int aperti=0;
+    for (int k=a;k<b;k++) {
+      if (prg[k].code==P_FOREACH_INIT) {
+        aperti++;
+        if (prg[k].op=="2") return true;
+        const Ins& x=prg[k-1];
+        if (x.code==P_ARRAY || x.code==P_DICT || x.code==P_TUPLE) continue;
+        if (x.code!=P_LOAD_LOCAL && x.code!=P_LOAD_MODULE) return true;
+        string n=primaParola(x.op);
+        auto it=st.vars.find(x.code==P_LOAD_MODULE && funzione?"m:"+n:n);
+        string g;
+        if (it!=st.vars.end()) g=it->second.cost?it->second.v.di:it->second.cls;
+        else if (x.code==P_LOAD_MODULE || !funzione) { auto c=clsModulo.find(n); if (c!=clsModulo.end()) g=c->second; }
+        if (g.empty() && enumModulo.count(n)) continue;
+        if (g.empty() || g=="#generator" || g=="|") return true;
+      } else if (prg[k].code==P_FOREACH_NEXT && --aperti<0) {
+        aperti=0;
+        auto g=foreachGen.find(st.pila.size());
+        if (g==foreachGen.end() || g->second!=0) return true;
+      }
+    }
+    return false;
+  }
+  // la versione dello stato per la fine dei generatori: cambia solo con codice sconosciuto (effetti) e
+  // con Next, Eof, Close; non con le scritture in oggetti e contenitori
+  int sGen(int s){
+    for (;;) {
+      auto it=C().vers.find(s);
+      if (it==C().vers.end()) return s;
+      const Ctx::Versione& v=it->second;
+      if (v.tipo>=1 && v.tipo<=3) { s=v.madre; continue; }
+      if (v.tipo==4) {
+        int r=-1;
+        for (int m:v.madri) { int x=sGen(m); if (r<0) r=x; else if (r!=x) return s; }
+        return r<0?s:r;
+      }
+      return s;
+    }
+  }
+  // il generatore g e' finito, qui
+  string finito(const Val& g){
+    if (g.id.empty()) return C().nuovo("Bool","b");
+    C().dichiara("(declare-fun fin (Int Int) Bool)","fin");
+    return "(fin "+idTermine(g)+" "+to_string(sGen(st.stato))+")";
+  }
+  set<string> finCerti;                  // i termini fin certamente veri (dopo Close)
+  // il ricevente del LOADX k (Next) e' certamente ancora aperto: un generatore che non finisce, appena
+  // creato o in una variabile locale che lo riceve una volta sola e che si usa solo con Next, Eof, for each, e
+  // Close (o un try, che puo' averne fermato un errore) solo dove non puo' venire prima di k
+  bool sempreAperto(int k,const Val& g){
+    if (!g.genInf || k<1) return false;
+    if (prg[k-1].code==P_CALL) return true;
+    if (prg[k-1].code!=P_LOAD_LOCAL) return false;
+    if (modo!=M_UNITA || modoLegge || (funzione && !u)) return false;
+    string n=primaParola(prg[k-1].op);
+    int a=funzione?u->corpo:0, b=funzione?u->fine:(int)prg.size();
+    if (!funzione) {                     // una variabile del modulo: nessun altro codice la vede
+      if (M!=&principale) return false;
+      for (auto& [p,m]:moduliLetti) {
+        if (m->esito!=0) return false;
+        for (auto& [w,q]:m->perNome) if (q==&principale) return false;
+      }
+    }
+    auto nomina=[&](int j){
+      switch (prg[j].code) {
+        case P_LOAD: case P_LOAD_MODULE: case P_LOADREF: case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE:
+        case P_STORE_REF_LOCAL: case P_VAR: case P_BLOCK_VAR: case P_CATCH: case P_FOREACH_VAR: case P_FOREACH_KEY:
+        case P_FOR_TO: case P_FOR_DOWNTO: case P_FOR_NEXT: case P_LOAD_LOCAL: case P_VAR_STORE: case P_BLOCK_VAR_STORE:
+          return primaParola(prg[j].op)==n;
+      }
+      return false;
+    };
+    int d=-1;
+    vector<int> chiusi;
+    vector<pair<int,int>> cicli;
+    for (int j=a;j<b;j++) {
+      int c=prg[j].code;
+      if (c==P_THISMODULE && !funzione) return false;
+      if (c==P_LOADX && prg[j].op=="Retrieve") return false;
+      if (!funzione && (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE)) {
+        for (int q=j;q<fineDi[j];q++)
+          if ((prg[q].code!=P_LOAD_LOCAL && nomina(q)) || prg[q].code==P_THISMODULE || (prg[q].code==P_LOADX && prg[q].op=="Retrieve")) return false;
+        j=fineDi[j];
+        continue;
+      }
+      if (c==P_WITH_TYPE) { j=fineDi[j]; continue; }
+      if (c==P_GOTO || c==P_IF_FALSE) {
+        auto p=posLabel.find((int)prg[j].n);
+        if (p!=posLabel.end() && p->second<j) cicli.push_back({p->second,j});
+      }
+      if (c==P_TRY) {                    // dopo un errore preso da un catch il generatore puo' essere finito
+        auto p=posLabel.find(atoi(prg[j].op.c_str()));
+        if (p==posLabel.end()) return false;
+        chiusi.push_back(p->second);
+        continue;
+      }
+      if (!nomina(j)) continue;
+      if (c==P_VAR_STORE || c==P_BLOCK_VAR_STORE) { if (d>=0) return false; d=j; continue; }
+      if (c!=P_LOAD_LOCAL || j+1>=b) return false;
+      const Ins& y=prg[j+1];
+      if (y.code==P_FOREACH_INIT && y.op!="2") continue;
+      if (y.code!=P_LOADX || (y.op!="Next" && y.op!="Eof" && y.op!="Close")) return false;
+      if (j+2>=b || prg[j+2].code!=P_CALL) return false;
+      if (y.op=="Close") chiusi.push_back(j);
+    }
+    if (d<0 || d>k) return false;
+    for (int j:chiusi) {
+      if (j<d) continue;
+      if (j<k) return false;
+      for (auto& [s,e]:cicli) if (s<=j && j<=e && s<=k && k<=e && !(s<=d && d<=e)) return false;
+    }
+    return true;
+  }
+  // il codice del generatore g (non si sa quale): gli effetti di una chiamata sconosciuta. Per reads e
+  // modifies sono gia' contati se l'ha creato questa unita' con una chiamata nota
+  void effettiGeneratore(bool legato){ Muto m(legato); effetti(); }
+  // il valore dato da Next, o da un giro di for each
+  Val elementoGeneratore(const Val& g){
+    if (!g.dich || g.dich->args.size()!=1) return nuovoDi(C(),T_ANY,true);
+    const TipoS& T=g.dich->args[0];
+    Var x; x.t=x.tv=T.t; x.cls=T.cls; x.ts=make_shared<TipoS>(T);
+    Val v=nuovoVar(x,T.t);
+    if (T.with>=0 && predicatoStabile(T.with)) { bool ap=false; assumi(entra(T,v,ap)); }
+    return v;
+  }
+  void metodoGeneratore(const string& n,const Val& g,bool aperto){
+    string f=finito(g);
+    bool certo=finCerti.count(f)>0;
+    if (n=="Eof") {
+      if (certo) { push(vBool("true")); return; }
+      if (aperto) { effettiGeneratore(g.genLegato); push(vBool("false")); return; }
+      effettiGeneratore(g.genLegato);
+      string f2=finito(g);
+      fattoSulCammino("(=> "+f+" "+f2+")");
+      push(vBool(f2,true));
+      return;
+    }
+    if (n=="Next") {
+      bool prima=erroreCerto;
+      if (certo) obbligo("pre of generator.Next","false","true",true,false);
+      else if (aperto) obbligo("pre of generator.Next","true","false",true,false);
+      else obbligo("pre of generator.Next",C().def("Bool",eNot(f)),"false",false,true);
+      erroreCerto|=prima;
+      effettiGeneratore(g.genLegato);
+      push(elementoGeneratore(g));
+      return;
+    }
+    // Close: non esegue codice del programma; il generatore e' finito
+    st.stato=++C().versioni;
+    if (!g.id.empty()) { f=finito(g); fattoSulCammino(f); finCerti.insert(f); }
+    push(vNil());
+  }
+
   // ---- il ciclo principale
 
   void esegui(int a,int b){
@@ -5151,6 +5373,7 @@ struct Esec {
           if (!inv.empty()) eseguiInvarianti(k,1);
           set<string> w; bool mod=false;
           scritti(k,fineCiclo[l]+1,funzione,w,mod);
+          if (forseGeneratori(k,fineCiclo[l]+1)) mod=true;
           st=havoc(st,w,mod);
           if (!inv.empty()) { eseguiInvarianti(k,2); k=inv.back().second; }
         }
@@ -5169,6 +5392,7 @@ struct Esec {
         Cornice c;
         c.entrata=st;
         scritti(k,fineDi[k]+1,funzione,c.w,c.mod);
+        if (forseGeneratori(k,fineDi[k]+1)) c.mod=true;
         if (st.vivo) {
           Stato seme=havoc(st,c.w,c.mod);
           seme.pila.push_back(vOpaco());
@@ -5333,7 +5557,7 @@ struct Esec {
         push(r);
         return;
       }
-      case P_ARRAY_TYPE: case P_DICT_TYPE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_FUNC_TYPE:
+      case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_FUNC_TYPE:
       case P_PROC_TYPE: {
         int po,pu; effetto(x,po,pu);
         if ((int)st.pila.size()<po) interrompi("stack");
@@ -5348,11 +5572,11 @@ struct Esec {
           PTipo u=unione(alt,tu);
           t=vTipo(tu); t.tipoS=u;
         }
-        if (x.code==P_ARRAY_TYPE || x.code==P_DICT_TYPE || x.code==P_TUPLE_TYPE) {
+        if (x.code==P_ARRAY_TYPE || x.code==P_DICT_TYPE || x.code==P_TUPLE_TYPE || x.code==P_GENERATOR_TYPE) {
           // il tipo completo: gli elementi (un nome di posizione della tupla non conta)
           auto c=make_shared<TipoS>();
           c->t=T_OTHER; c->cls=t.di;
-          for (const Val& e:el) c->args.push_back(senzaWith(tipoCompleto(e)));
+          for (const Val& e:el) c->args.push_back(x.code==P_GENERATOR_TYPE?tipoCompleto(e):senzaWith(tipoCompleto(e)));
           t.tipoS=c;
         }
         push(t);
@@ -5748,7 +5972,7 @@ struct Esec {
           push(valoreDi(q,x.op));
           return;
         }
-        if (!st.pila.empty() && caricaBuiltin(x.op)) return;
+        if (!st.pila.empty() && caricaBuiltin(x.op,k)) return;
         // change chiamate-metodi-verify: un metodo di un'istanza esatta di una classe del modulo:
         // legarlo non esegue codice (gli accessori valgono solo per i nomi che non sono membri)
         // change moduli-verify: un metodo di un'istanza esatta di una classe di un modulo letto
@@ -5909,6 +6133,7 @@ struct Esec {
         string ok="true", cattivo="false";
         bool approx=false;
         char genere='?';
+        int gen=0;
         vector<int> lun;
         for (const Val& c:coll) {
           char g;
@@ -5916,6 +6141,7 @@ struct Esec {
           ok=eAnd(ok,o);
           cattivo=eOr(cattivo,g=='?'?(c.tipo?"false":eNot(c.opaco?tagE(c,3):"false")):eNot(o));
           genere=g;
+          if (g=='g' || g=='?') gen=max(gen,c.genLegato?1:2);
           lun.push_back(lunghezzaNota(c));
         }
         if (coll.size()==2) {
@@ -5945,6 +6171,8 @@ struct Esec {
         push(vOpaco());
         foreachNomi[st.pila.size()].clear();
         foreachGenere[st.pila.size()]=genere;
+        foreachGen[st.pila.size()]=gen;
+        foreachInf[st.pila.size()]=coll.size()==1 && coll[0].genInf && prg[k-1].code==P_CALL;
         return;
       }
       case P_FOREACH_VAR:
@@ -5955,7 +6183,7 @@ struct Esec {
         foreachNomi[st.pila.size()].push_back(nome);
         // pcodeForeachKey: "k: tuples have no key" (enums have no key)
         char g=foreachGenere.count(st.pila.size())?foreachGenere[st.pila.size()]:'?';
-        if (g=='t' || g=='e') {
+        if (g=='t' || g=='e' || g=='g') {                    // generators have no key
           bool prima=erroreCerto;
           obbligo("for each","false","",true,false);
           erroreCerto|=prima;
@@ -5968,12 +6196,19 @@ struct Esec {
       }
       case P_FOREACH_NEXT: {
         st.approx=true;
-        salta((int)x.n,k,C().nuovo("Bool","b"),true);
+        // change generatori: ogni giro (e quello che scopre la fine) esegue il corpo del generatore
+        if (int g=foreachGen.count(st.pila.size())?foreachGen[st.pila.size()]:2) effettiGeneratore(g==1);
+        if (!foreachInf[st.pila.size()]) salta((int)x.n,k,C().nuovo("Bool","b"),true);
         // ogni giro assegna con le regole di STORE: con --typecheck il valore e' del tipo
         // dichiarato (for each int! v: mai nil, anche se BLOCK_VAR lo dichiara senza valore)
-        for (const string& n:foreachNomi[st.pila.size()]) {
+        const vector<string> nomi=foreachNomi[st.pila.size()];
+        for (const string& n:nomi) {
           auto it=st.vars.find(n);
-          if (it!=st.vars.end()) it->second.v=nuovoDi(C(),it->second.t,true);
+          if (it==st.vars.end()) continue;
+          it->second.v=nuovoVar(it->second,it->second.t);
+          // il predicato del tipo with della variabile: con -c l'assegnazione l'ha controllato
+          const PTipo& T=it->second.ts;
+          if (T && T->with>=0 && (nomi.size()==1 || predicatoStabile(T->with))) { bool ap=false; assumi(entra(*T,it->second.v,ap)); }
         }
         return;
       }
@@ -6040,6 +6275,23 @@ struct Esec {
         return;
       }
       case P_MODULE_LOCAL: case P_QUESTION: case P_EFFECTS: return;
+      // change generatori: fra la chiamata e il primo Next, e a ogni yield, gira altro codice; le variabili
+      // locali restano. Non sono effetti di questa funzione (reads, modifies)
+      case P_GENERATOR:
+        { Muto m; effetti(); }
+        if (haThis && u && u->metodo && modo==M_UNITA && !u->classe.empty()) ipotesiInvariante(u->classe,thisLegato);
+        return;
+      case P_YIELD: {
+        Val v=pop();
+        if (u && u->risTs && u->risTs->args.size()==1) {
+          const TipoS& T=u->risTs->args[0];
+          if (T.t!=T_UNK) controllaTipo("yield",T.t,T.cls,make_shared<TipoS>(T),v);
+        }
+        if (haThis && u && u->metodo && modo==M_UNITA) invarianteQui();
+        { Muto m; effetti(); }
+        if (haThis && u && u->metodo && modo==M_UNITA && !u->classe.empty()) ipotesiInvariante(u->classe,thisLegato);
+        return;
+      }
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -6409,6 +6661,7 @@ static void dividiInUnita(){
         u.testaFine=max(u.testaFine,q+2);
       if (prg[q].code==P_POST && primoPost<0) primoPost=q;
     }
+    for (int q=u.corpo;q<u.fine;q++) if (prg[q].code==P_GENERATOR) { u.generatore=u.risNonNil=true; break; }
     u.codaInizio=u.fine;
     u.codaOk=true;
     if (primoPost>=0) {
@@ -7739,6 +7992,19 @@ static void riassunti(){
     }
     if (!cambiato) break;
   }
+  // change generatori: un generatore il cui corpo non arriva mai alla fine
+  for (Unita& u:unita) {
+    if (!u.generatore || !u.ok) continue;
+    Esec e(make_shared<Ctx>(),true,&u);
+    preparaUnita(e,u);
+    try { e.esegui(u.corpo,u.fine); } catch (Interrotto&) { continue; }
+    u.genInfinito=!e.st.vivo;
+    if (e.st.vivo && e.st.pc!="true") {
+      Obbligo o; o.pc=e.st.pc; o.ctx=e.ctx;
+      string modello;
+      u.genInfinito=chiedi(o,"true",modello)=="unsat";
+    }
+  }
   obblighi.resize(n0);
   tipiModulo.clear(); valoriModulo.clear(); clsModulo.clear(); tsModulo.clear(); istModulo.clear();
   costModulo.clear(); costNonPortabili.clear();
@@ -7885,7 +8151,6 @@ static int leggiPcd(const string& fn,string& versione){
 }
 
 // change moduli-verify: i moduli letti (per percorso) e per nome qualificato
-static map<string,unique_ptr<Modulo>> moduliLetti;
 static map<string,Modulo*> moduliPerNome;
 static Modulo* moduloDiNome(const string& c,string& locale){
   if (c.empty() || c[0]=='#' || c[0]=='&' || c[0]=='@') return nullptr;

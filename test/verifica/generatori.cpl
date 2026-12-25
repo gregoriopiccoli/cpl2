@@ -1,0 +1,217 @@
+-- generatori (change generatori): che cosa si sa dopo una yield, gli effetti di chi li scorre, Next su un
+-- generatore finito, il tipo degli elementi, il predicato with della variabile di un for each
+type int! with this mod 2 = 0 tpari
+var int! x := 0
+
+func int pari() generator
+  var int! i := 0
+  while i < 100 or true
+    yield i
+    i := (i + 2) mod 100
+  end
+end
+
+func int f(int! n) generator
+  pre n > 0
+  var int i := 3
+  yield i
+  assert i = 3
+  assert n > 0
+  x := 5
+  assert x = 5
+  yield 4
+  -- fra una yield e l'altra gira altro codice
+  assert x = 5
+end
+
+-- fra la chiamata e il primo Next anche
+func int dopoLaChiamata() generator
+  pre x = 1
+  assert x = 1
+  yield x
+end
+
+func int tipoSbagliato(int! n) generator
+  yield n
+  yield "a"
+end
+proc usaTipoSbagliato()
+  for each int v in tipoSbagliato(1)
+  end
+end
+
+func tpari soloPari(int! n) generator
+  pre n >= 0 and n < 1000
+  yield n * 2
+end
+
+proc chiama(int! n)
+  f(n)
+end
+
+-- un valore qualunque puo' essere un generatore, e il suo corpo cambiare x
+proc scorri(any a)
+  x := 1
+  for each int v in a
+    ? v
+  end
+  assert x = 1
+end
+proc scorriArray(array[int]! a)
+  x := 1
+  for each int v in a
+    ? v
+  end
+  assert x = 1
+end
+proc scorriDentro(any a, int! n)
+  x := 1
+  for int i := 1 to n
+    assert x = 1
+    for each any v in a
+      ? v
+    end
+  end
+end
+
+-- il predicato della variabile
+proc variabileWith(array[int]! a)
+  for each tpari v in a
+    assert v mod 2 = 0
+  end
+end
+proc elementiWith()
+  var generator[tpari]! g := soloPari(3)
+  if not g.Eof()
+    var int! v := g.Next()
+    assert v mod 2 = 0
+  end
+end
+
+-- Next: serve un altro elemento
+proc conEof()
+  var generator[int]! g := f(2)
+  while not g.Eof()
+    ? g.Next()
+  end
+  g.Next()
+end
+proc senzaEof()
+  var generator[int]! g := f(2)
+  ? g.Next()
+end
+proc fraEofeNext(array[int]! a)
+  var generator[int]! g := f(2)
+  if not g.Eof()
+    x := 3
+    if a.Len > 0
+      a[0] := 1
+    end
+    ? g.Next()
+  end
+  if not g.Eof()
+    f(1).Next()
+    ? g.Next()
+  end
+end
+proc dopoClose()
+  var generator[int]! g := f(2)
+  g.Close()
+  var bool! finito := g.Eof()
+  assert finito
+  g.Next()
+end
+
+-- un generatore che non finisce
+proc infinito(int! n)
+  var generator[int]! g := pari()
+  ? g.Next()
+  for int i := 1 to n
+    ? g.Next()
+  end
+  g.Close()
+end
+proc infinitoChiuso(int! n)
+  var generator[int]! g := pari()
+  for int i := 1 to n
+    ? g.Next()
+    g.Close()
+  end
+end
+proc chiudi(generator[int]! g)
+  g.Close()
+end
+proc infinitoPassato()
+  var generator[int]! g := pari()
+  chiudi(g)
+  ? g.Next()
+end
+proc infinitoInUnTry()
+  var generator[int]! g := pari()
+  try
+    ? g.Next()
+  catch (error e)
+  end
+  ? g.Next()
+end
+proc finoADieci()
+  var int! s := 0
+  for each int! v in pari() while v < 10
+    s := v
+  end
+  assert s <= 10
+end
+
+-- i tipi
+proc tipi()
+  var generator[int|str] a := pari()
+  var generator[any]! b := pari()
+  var any c := pari()
+  assert is(c, generator[int])
+end
+proc tipoDiverso()
+  var generator[str] g := pari()
+end
+proc chiave()
+  for each int v, int k in pari()
+  end
+end
+
+-- un metodo: l'invariante a ogni yield
+class conto
+  var int! saldo := 0
+  invariant saldo >= 0
+  func int versa(int! n) generator
+    pre n > 0 and n < 100
+    yield n
+    saldo := n
+    yield saldo
+  end
+  func int preleva(int! n) generator
+    pre n > 0 and n < 100
+    saldo := -n
+    yield n
+    saldo := 0
+  end
+end
+proc usaPreleva()
+  for each int v in conto().preleva(5)
+  end
+end
+
+-- reads e modifies: gli effetti del corpo sono di chi chiama il generatore
+proc conClausole() reads x modifies x
+  for each int v in f(2)
+    ? v
+  end
+end
+proc clausoleSconosciute(any a) reads nil modifies nil
+  for each any v in a
+  end
+end
+
+var generator[int]! gm := pari()
+? gm.Next()
+proc nessuno()
+  ? "non usa gm"
+end
