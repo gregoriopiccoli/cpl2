@@ -641,6 +641,65 @@ m.SetText("[" + Chr(10) + "1" + Chr(10) + "]" + Chr(10) + "*--*")
 ? m.Retrieve()                                -- [1]
 ```
 
+**Gli stati di un file.** Un `File` e un `MemFile` hanno quattro stati, che si leggono con il punto e valgono come tipi:
+
+| stato | vero quando |
+|---|---|
+| `f.Opened` | il file è aperto |
+| `f.Closed` | il file è chiuso |
+| `f.Readable` | è aperto in lettura (`"r"`, o un `MemFile` nuovo) |
+| `f.Writable` | è aperto in scrittura (`"w"`, `"a"`, o un `MemFile` nuovo) |
+
+Si usano con `state` e `switch state` (`docs/stati nelle classi.md` 7.1), e come tipi: `file.File.Readable`,
+`file.MemFile.Opened`.
+
+```
+import file
+proc mostra(file.File! f)
+  switch state f
+    case Closed
+      ? "chiuso"
+    case Readable
+      ? "si legge: ", f.ReadAll()
+    else
+      ? "si scrive"
+  end
+end
+proc stampa(file.File.Readable! f)
+  ? f.ReadAll()
+end
+var file.File! f := file.File()
+mostra(f)
+var file.MemFile! m := file.MemFile()
+m.Write("ciao")
+? m.Opened, " ", m.Readable, " ", (m is file.File.Writable)
+stampa(m)
+m.Close()
+try
+  stampa(m)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  state m.Opened
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+```
+
+Output (con `-c`):
+
+```
+chiuso
+true true true
+ciao
+23: f: value <MemFile closed> is not compatible with type File.Readable!
+28: state: m is not in state file.MemFile.Opened
+```
+
+`verify` segue lo stato dei file e segnala una lettura da un file chiuso o una seconda `Open` prima di eseguire
+(`docs/verify in cpl2.md` 5.4).
+
 ### 4.3 `builtin`
 
 Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `Str`, `MakeDate`, `typecheck`, ...) stanno nel modulo

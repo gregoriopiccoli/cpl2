@@ -1,0 +1,36 @@
+-- change done-e-call: un Done che fallisce alla fine del programma. Stampa 1 e "done", su stderr
+--   done_err:9: Done of done_err.C: integer division by zero
+-- ed esce con 0. Con un errore non preso prima (raise in fondo) il suo messaggio viene per primo, e l'uscita e' 1.
+-- Errori di dichiarazione, da provare a mano, piu' sotto
+--
+class C
+  proc Done()
+    ? "done"
+    ? 1 div 0
+  end
+end
+var C c := C()
+? 1
+--
+-- class E1
+--   proc Done(int x)              class done_err.E1: Done must be a proc with no parameters  (anche func, o un attributo)
+--   end
+-- end
+-- class E2
+--   proc [T] Done()               class done_err.E2: Done cannot be generic
+--   end
+-- end
+-- class E3
+--   var int Call                  class done_err.E3: Call must be a func or a proc
+-- end
+-- class E4
+--   func [T] T Call(T x)          class done_err.E4: Call cannot be generic
+--   end
+-- end
+-- class E5
+--   var bool! ok := true
+--   with ok
+--     proc Done()                 errore di compilazione: Done cannot be inside a with
+--     end
+--   end
+-- end

@@ -339,6 +339,7 @@ stm ::= pre_stm EOL.
 stm ::= post_stm EOL.
 stm ::= invariant_stm EOL.
 stm ::= assert_stm EOL.
+stm ::= state_stm EOL.
 stm ::= assume_stm EOL.
 stm ::= domanda_stm EOL.
 stm ::= EOL.
@@ -511,6 +512,30 @@ type_case_head(N) ::= type_case_test(T) EOL.                       {N=sState->la
 type_case_test(N) ::= CASE case_tipo(F).                           {N=sState->labelCnt++;emit_i(F?P_CASE:P_CASE_TYPE,N);}
 type_case_test(N) ::= type_case_test(P) COMMA case_tipo(F).        {N=P;emit_i(F?P_CASE:P_CASE_TYPE,N);}
 
+// --- switch state (change istruzione-state) ---
+// come switch type, ma un case elenca i nomi degli stati: CASE_STATE "Lbody Nome". Senza else la fine e' STATE "- riga"
+// al posto del POP: verify vi controlla che i case coprano tutti gli stati
+
+%type state_case_list {int}
+%type state_case_head {int}
+%type state_case_test {int}
+
+switch_stm ::= state_case_list(N) state_else END.                 {emit_i(P_LABEL,N);sState->nSwitchState--;}
+
+state_case_list(N) ::= SWITCH STATE expr EOL.                      {N=sState->labelCnt++;switchStateApri(sState);}
+state_case_list(N) ::= state_case_list(P) state_case_head(H) stm_list. {bloccoChiudi(sState);N=P;emit_i(P_GOTO,N);emit_i(P_LABEL,H);}
+
+state_case_head(N) ::= state_case_test(T) EOL.                     {N=sState->labelCnt++;emit_i(P_GOTO,N);emit_i(P_LABEL,T);emit(P_POP);bloccoApri(sState);}
+
+state_case_test(N) ::= CASE case_stato(V).                         {N=sState->labelCnt++;emitCaseState(N,V);}
+state_case_test(N) ::= state_case_test(P) COMMA case_stato(V).     {N=P;emitCaseState(N,V);}
+
+case_stato(V) ::= ID(value).                                       {V=value;}
+case_stato(V) ::= NIL.                                             {V=NULL;}
+
+state_else ::= .                                                   {switchStateFine(sState);}
+state_else ::= else_tok stm_list.                                  {bloccoChiudi(sState);}
+
 case_tipo(F) ::= type.                                             {F=0;}
 case_tipo(F) ::= NIL.                                              {emit(P_NIL);F=1;}
 
@@ -613,6 +638,12 @@ pre_apri ::= PRE.                                {contrattoApri(sState);}
 post_stm ::= post_apri expr.                     {contrattoChiudi(sState);postChiudi(sState,1);}
 post_stm ::= post_apri expr COLON expr.          {contrattoChiudi(sState);postChiudi(sState,2);}
 post_apri ::= POST.                              {contrattoApri(sState);postApri(sState);}
+// change istruzione-state: state o.S, o2.S2. Lo scanner da' STATE solo a inizio istruzione (o dopo switch) davanti a un nome
+state_stm ::= state_apri state_voce.
+state_apri ::= STATE.                            {stateApri(sState);}
+state_apri ::= state_apri state_voce COMMA.      {stateApri(sState);}
+state_voce ::= ref DOT ID(value).                {stateChiudi(sState,value);dispose(&value);}
+
 assert_stm ::= assert_apri expr.                 {contrattoChiudi(sState);emit_i(P_ASSERT,1);}
 assert_stm ::= assert_apri expr COLON expr.      {contrattoChiudi(sState);emit_i(P_ASSERT,2);}
 assert_apri ::= ASSERT.                          {contrattoApri(sState);}

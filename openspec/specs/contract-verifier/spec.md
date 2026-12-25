@@ -2130,3 +2130,86 @@ Nel corpo di un `for each`, `verify` SHALL usare come ipotesi il predicato del t
 #### Scenario: generatore che non finisce
 - **WHEN** il corpo di `pari` e' un `while true` e una proc esegue `var generator[int]! g := pari()`, `? g.Next()`
 - **THEN** l'obbligo e' `proved`
+
+### Requirement: verify risolve la chiamata di un'istanza esatta
+
+Su un'istanza di classe esatta con `Call`, `i(args)` SHALL dare gli obblighi di `i.Call(args)`. Se la classe esatta non ha `Call`, la chiamata SHALL essere un obbligo `refuted`.
+
+#### Scenario: pre di Call
+- **WHEN** `Call(int! n)` ha `pre n > 0` e il programma esegue `var C c := C()` e `c(0)`
+- **THEN** c'e' `pre of C.Call refuted`
+
+### Requirement: verify tiene conto dei Done automatici
+
+Se un modulo letto ha una classe con `Done`, le variabili del modulo che quel `Done` puo' modificare SHALL essere sconosciute all'inizio di ogni riga e dopo ogni chiamata. Se `Done` puo' modificare
+oggetti diversi da `this`, SHALL esserlo anche il contenuto degli oggetti.
+
+#### Scenario: variabile modificata da Done
+- **WHEN** `Done` esegue `vivi := vivi - 1` e una proc esegue `vivi := 3` e alla riga dopo `assert vivi = 3`
+- **THEN** l'`assert` non e' `proved`
+
+#### Scenario: Done che tocca solo this
+- **WHEN** l'unica classe con `Done` vi scrive solo i propri attributi
+- **THEN** l'`assert` dello scenario precedente e' `proved`
+
+### Requirement: verify non risolve una chiamata a Done
+
+Dopo `o.Done()` i `post` di `Done` non SHALL diventare ipotesi, perche' il corpo potrebbe essere gia' stato eseguito.
+
+#### Scenario: seconda chiamata
+- **WHEN** `Done` ha un `post` sul valore di una variabile, che il programma cambia fra due `o.Done()`
+- **THEN** un `assert` di quel `post` dopo la seconda chiamata non e' `proved`
+
+### Requirement: verify controlla uno state
+
+Uno `state o.S` SHALL essere un obbligo, e dopo SHALL valere come ipotesi, come un `assert`.
+
+#### Scenario: metodo dello stato dopo lo state
+- **WHEN** un parametro `File! f` e' seguito da `state f.Opened` e da `f.Read()`, metodo dello stato `Opened`
+- **THEN** `state of File.Read` e' `proved`
+
+### Requirement: verify conosce lo stato nei rami di switch state
+
+Nel ramo di un `case` SHALL valere come ipotesi che l'oggetto e' in uno degli stati elencati.
+
+#### Scenario: ramo Closed
+- **WHEN** nel ramo `case Closed` c'e' `f.Open("a")`, metodo dello stato `Closed`
+- **THEN** `state of File.Open` e' `proved`
+
+### Requirement: verify avvisa se gli stati non sono coperti
+
+Se uno `switch state` non ha `else` e `verify` non dimostra che un `case` e' sempre vero per un oggetto non `nil`, SHALL dare un obbligo `not proved`, mai `refuted`.
+
+#### Scenario: manca un caso
+- **WHEN** la classe ha gli stati `Opened` e `Closed`, uno il contrario dell'altro, e c'e' solo `case Opened`
+- **THEN** la copertura e' `not proved`
+
+#### Scenario: tutti i casi
+- **WHEN** ci sono `case Opened` e `case Closed`
+- **THEN** la copertura e' `proved`
+
+### Requirement: Lo stato del risultato di una chiamata
+
+Se una func dichiara un risultato con uno stato, `verify` SHALL dare l'obbligo `type of result` anche alla fine del corpo. Dopo una chiamata risolta il risultato SHALL essere `nil`, se il tipo lo
+ammette, o in quello stato.
+
+#### Scenario: chi chiama
+- **WHEN** `func File.Opened! apri(str! n)` e' seguita da `var File! h := apri("x")` e `h.Read()`
+- **THEN** `state of File.Read` e' `proved`
+
+#### Scenario: la func cambia lo stato dopo result
+- **WHEN** il corpo esegue `result := f` e poi `f.Close()`
+- **THEN** `type of result` alla fine non e' `proved`
+
+### Requirement: verify segue il modo di un File
+
+`verify` SHALL seguire se un `file.File` e' chiuso, aperto in lettura o in scrittura attraverso `file.Open`, `Open` con un modo letterale e `Close`, e SHALL dimenticarlo dopo codice che non conosce.
+Ogni metodo che legge o scrive SHALL dare un obbligo `pre of File.<metodo>`.
+
+#### Scenario: lettura dopo state
+- **WHEN** il programma esegue `f := file.Open("a.txt")`, `state f.Opened` e `f.Read()`
+- **THEN** `pre of File.Read` e' `proved`
+
+#### Scenario: lettura dopo Close
+- **WHEN** nella stessa proc il programma esegue `f.Close()` e poi `f.Read()`
+- **THEN** `pre of File.Read` e' `refuted`

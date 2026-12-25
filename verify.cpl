@@ -94,7 +94,7 @@
    2.8 la promozione int -> float dentro unioni (var float|str x := 1) e i contenitori marcati per
        adattamento (quale alternativa sceglie la marcatura);
    2.9 result non assegnato e' fatto (type of result a fine func), ma non per un risultato di tipo
-       non modellato (unioni, with...).
+       non modellato; stati, with e contenitori si ricontrollano alla fine (change istruzione-state).
 
    ------------------------------------------------------------------------------------------
    3. ERRORI A RUNTIME DI VALORI CHE verify NON MODELLA

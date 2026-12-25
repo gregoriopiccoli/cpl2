@@ -1,0 +1,4 @@
+class C
+  proc Done(int x)
+  end
+end

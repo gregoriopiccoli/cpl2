@@ -180,6 +180,14 @@ static void hashFunz(int k,elenco* visti,int soloContratti){
 			hashS(tf("%d",ordine(&etichette,op)));
 			continue;
 		}
+		if (c==P_CASE_STATE) {                            // change istruzione-state: l'etichetta e lo stato
+			hashS(tf("%d%s",ordine(&etichette,tf("%.*s",(int)strcspn(op," "),op)),op+strcspn(op," ")));
+			continue;
+		}
+		if (c==P_STATE && op[0]=='-') {                   // la riga dello switch state non conta
+			hashS("-");
+			continue;
+		}
 		if (c==P_STR_CONST || c==P_BEGIN) {hashS(op);continue;}
 		char* n=c==P_LOAD || c==P_LOAD_LOCAL || c==P_STORE_LOCAL?tf("%.*s",(int)strcspn(op," "),op):tf("%s",op);
 		char* u=strrchr(n,'.');                           // x.<n>: il numero dipende dal resto del sorgente

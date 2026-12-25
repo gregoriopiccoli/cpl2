@@ -82,7 +82,7 @@ base accetta il valore. Quando gira dipende da dove si usa il tipo.
 | dove | senza `-c` | con `-c` |
 |---|---|---|
 | `var T x := e`, `x := e`, `o.x := e` | non gira | gira |
-| parametri, `result :=`, `result` non assegnato alla fine | non gira | gira |
+| parametri, `result :=`, e di nuovo `result` alla fine della func | non gira | gira |
 | elementi di un contenitore marcato (`a[i] :=`, `Append`, ...) | non gira | gira |
 | `is`, `switch type`, `catch (T e)` | **gira sempre** | gira sempre |
 | tipo di un parametro valore di un generico | **gira sempre** | gira sempre |

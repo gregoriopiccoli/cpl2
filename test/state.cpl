@@ -1,0 +1,257 @@
+-- change istruzione-state: state o.S, switch state, gli stati di file.File, il tipo di result a fine func
+import file
+class File
+  var bool! aperto := false
+  var any altro
+  with aperto Opened
+    func str! Read()
+      result := "riga"
+    end
+  end
+  with not aperto Closed
+    proc Open(str! nome) >> Opened
+      aperto := true
+    end
+  end
+  proc Close() Opened >> Closed
+    aperto := false
+  end
+  proc controlla()
+    state this.Opened
+  end
+end
+class Derivata(File)
+end
+func File! stesso(File! x) pure
+  result := x
+end
+func File! prendi()
+  result := File()
+end
+
+var File f := File()
+state f.Closed
+f.Open("a")
+state f.Opened
+? f.Read()
+var Derivata g := Derivata()
+state f.Opened, g.Closed
+f.altro := g
+state f.altro.Closed                       -- uno stato ereditato, un oggetto dentro un altro
+var array[File] files := [f, g]
+state files[0].Opened, files[1].Closed; ? "dopo ;"
+state stesso(g).Closed
+f.controlla()
+
+-- state resta un nome
+proc nomi()
+  var any state := [1, 2]
+  state := [3, 4]
+  state[0] := 5
+  state.Append(6)
+  state
+  ? state, " ", state.Len, " ", state[0]
+  state := 7
+  switch state mod 2
+    case 1
+      ? "dispari"
+  end
+  switch state
+    case 7
+      ? "sette"
+  end
+  state := File()
+  state state.Closed
+  switch state state
+    case Closed
+      ? "state chiuso"
+  end
+end
+nomi()
+func int doppio(int state)
+  result := state * 2
+end
+? doppio(state:=4)
+
+-- switch state
+proc guarda(any x)
+  switch state x
+    case Opened
+      ? "aperto"
+      x.Close()
+    case Closed
+      ? "chiuso"
+    case nil
+      ? "nil"
+  end
+end
+guarda(f)
+guarda(f)
+guarda(nil)
+switch state g
+  case Opened, nil
+    ? "no"
+  else
+    ? "else"
+end
+switch state g
+  case Opened
+    ? "no"
+end
+? "dopo"
+
+-- file.File
+var file.File h := file.Open("manca.txt")
+? h, " ", (h is file.File.Opened)
+h := file.File()
+? h.Opened, " ", h.Closed, " ", h.Readable, " ", h.Writable
+state h.Closed
+h.Open("prova_state.txt", "w")
+? h.Opened, " ", h.Closed, " ", h.Readable, " ", h.Writable
+state h.Writable, h.Opened
+? (h is file.File), (h is file.File.Opened), (h is file.File.Readable), (h is file.MemFile.Opened)
+guarda(h)
+state h.Closed
+var file.MemFile m := file.MemFile()
+state m.Readable, m.Writable
+? (m is file.File.Opened), " ", (m is file.MemFile.Writable), " ", file.File.Opened, " ", file.MemFile.Closed
+proc legge(file.File.Readable! r)
+  ? "legge"
+end
+proc apre((file.File.Opened) p)
+end
+legge(m)
+
+-- il tipo di result alla fine della func
+type File! with this.aperto aperta
+func aperta restaAperto()
+  var File! x := File()
+  x.Open("a")
+  result := x
+  x.altro := 1
+end
+? restaAperto().Opened
+
+-- errori a runtime (prima in x_err.cpl)
+try
+  state f.Opened
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var File vuoto
+try
+  state vuoto.Opened
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state f.Opend
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state f.aperto
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var any cinque := 5
+try
+  state cinque.Opened
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state f.Closed, files[ 0 ].Opened
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state prendi().Closed
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  f.controlla()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state h.Opened
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state h.Aperto
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  h.Opened := true
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? file.File.Aperto
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  switch state f
+    case Opend
+      ? "no"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  switch state cinque
+    case Opened
+      ? "no"
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  legge(h)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func File.Opened! bugia()
+  var File! x := File()
+  x.Open("a")
+  result := x
+  x.Close()
+end
+try
+  bugia()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+func aperta bugia2()
+  var File! x := File()
+  x.Open("a")
+  result := x
+  x.aperto := false
+end
+try
+  bugia2()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

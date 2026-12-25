@@ -258,7 +258,7 @@ l.metti(2)
   legato all'istanza.
 - **Ricorsione:** `m[U](x)` nel corpo chiama il metodo dell'istanza, quindi la versione ridefinita in
   una derivata.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`, `Done`, `Call`
   e gli accessori `get_x`/`set_x` non possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
@@ -891,7 +891,7 @@ end
 - **Parametri valore:** espressioni calcolate negli argomenti (`vector[T, n+m]`), la forma implicita
   (`n` usato senza dichiararlo in `[int n]`), l'inferenza nel costruttore (`vector(1, 2, 3)`), un
   attributo costante fissato da `Init` (il valore per oggetto invece che per tipo).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone` e gli accessori.
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`, `Done`, `Call` e gli accessori.
 - **`verify`:** controlla i vincoli delle istanziazioni delle generiche del modulo, scritte e
   inferite (`constraint T of f`, `type arguments of f`), e risolve le chiamate quando i vincoli valgono
   certamente e, per l'inferenza, i tipi dedotti sono esatti; le generiche con parametri valore e i

@@ -130,7 +130,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `division by zero` | `/ div mod` | `integer division by zero` |
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
-| `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...): `result` non dev'essere `nil` (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
+| `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...) o è un tipo che può smettere di valere (uno stato, un tipo `with`, un contenitore): `result` è ancora di quel tipo (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (in un metodo, né la classe: sezione 3.3); anche `@x` | `x name not found`, `@x: not a variable` |
 | `member x of C` | `o.x`, `o.x := v`, `C.x` con `C` una classe del modulo: `x` è un membro, non `local`, non costante se scritto (sezione 3.3) | `name 'x' not found in istance of class m.C`, `x is local to class m.C`, `class m.C: x is read-only`, `x: a constant cannot be assigned` |
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
@@ -146,11 +146,15 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `modifiable` | una scrittura in un array o un dict (`a[i] :=`, `d[k] :=`, `Append`, `Insert`, `Remove`, `Clear`) o in un attributo con il punto (`o.x := v`): il valore non è congelato da un `const` (sezione 5.5) | `Append: the value is constant and cannot be modified`, `x: the instance is constant and cannot be modified` |
 | `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
+| `state f.X` | ogni nome di un'istruzione `state f.X, g.Y`: l'oggetto è in quello stato (`docs/stati nelle classi.md` 8) | `state: f is not in state m.C.X`, `state: f is nil`, `state: class m.C has no state X` |
+| `switch state covers every state` | uno `switch state` senza `else`: qualche `case` vale sempre. Mai `refuted`: è un avviso | nessuno: senza un ramo non si fa niente |
+| `pre of File.Read` e degli altri metodi di `File` | il file è aperto nel modo giusto; per `Open`, che è chiuso e che il modo è `"r"`, `"w"` o `"a"` (sezione 5.4) | `Read: the file is not open for reading`, `Open: the file is already open` |
 | `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
 | `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
+| `call of C` | la chiamata `i(...)` di un'istanza costruita qui la cui classe non ha `Call`; deciso senza risolutore | `class m.C: Call not defined` |
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 | `reads of f`, `modifies of f` | le clausole della firma di `f`: contengono tutte le variabili del modulo che `f`, e chi `f` chiama, può leggere o modificare; deciso senza risolutore, un `refuted` stampa `error:` e un `not proved` `reason:` (`docs/contratti in cpl2.md` 5.2) | nessuno: a runtime non si controllano |
@@ -293,7 +297,7 @@ dell'interprete:
 - **ridefinizioni:** non `pure` di un metodo `pure`, dentro un `with` di classe, generica da una parte
   sola, con un altro numero di parametri di tipo o altri parametri valore;
 - **metodi speciali:** la forma di `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`,
-  `Eq`, `Clone`, `Print`;
+  `Eq`, `Clone`, `Print`, `Done`, `Call`;
 - **accessori:** la forma di `get_x`/`set_x`, `x` sia membro sia accessore, tipi diversi;
 - **conformità:** `class C <I>` senza un membro di `I`.
 
@@ -1078,6 +1082,81 @@ codice del modulo, nemmeno dopo una chiamata.
 - con il corpo di riserva (`native ...`) si verifica quello: gli esiti parlano del corpo cpl2, non del C++;
 - con `native auto` il C++ è ricavato dal corpo cpl2 che si verifica: gli esiti valgono per tutti e due.
 
+**Un'istanza chiamata.** `i(args)` con `i` costruita qui si verifica come `i.Call(args)`: `pre of C.Call`, `arguments of C.Call`, i `post`
+come ipotesi. Se la classe non ha `Call` è `call of C refuted`. Con un'istanza che può essere di una derivata resta opaca.
+
+**I `Done` automatici.** Un `Done` può girare all'inizio di una riga qualunque. Se un modulo letto ha una classe con `Done`, a ogni riga e
+dopo ogni chiamata le variabili del modulo che quel `Done` può modificare diventano sconosciute; le altre restano. Se `Done` modifica
+oggetti diversi da `this` o chiama codice che `verify` non segue, diventa sconosciuto anche il contenuto degli oggetti. Un `Done` che scrive
+solo i propri attributi non toglie niente. Le liste `reads`/`modifies` di una funzione non comprendono i `Done` automatici.
+
+```
+var int! vivi := 0
+class C
+  proc Done()
+    vivi := vivi - 1
+  end
+end
+proc p()
+  vivi := 3
+  assert vivi = 3                  -- not proved: un Done può girare fra le due righe
+  vivi := 4; assert vivi = 4       -- proved: sulla stessa riga no
+end
+```
+
+**File.** `verify` sa se un `File` o un `MemFile` è aperto, e come. `file.File()` nasce chiuso, `file.MemFile()` aperto in lettura
+e scrittura; `Open` e `Close` cambiano lo stato, una chiamata sconosciuta lo fa dimenticare, un ciclo che non tocca i file no.
+Dopo una lettura riuscita il file è certamente leggibile.
+
+```
+import file
+proc copia(str! da, str! a)
+  var file.File! i := file.File(), o := file.File()
+  i.Open(da)
+  o.Open(a, "w")
+  while not i.Eof()
+    o.WriteLine(i.Read())
+  end
+  i.Close()
+  o.Close()
+end
+proc stampa(file.File.Readable! f)
+  ? f.ReadAll()
+end
+proc chiudi(file.File! f)
+  f.Close()
+  f.Read()
+end
+proc uno(file.File! f)
+  ? f.Read()
+  state f.Readable
+  ? f.ReadAll()
+end
+```
+
+```
+$ ./verify --all copia
+copia:5: pre of File.Open proved
+copia:6: pre of File.Eof proved
+copia:7: pre of File.Read proved
+copia:13: pre of File.ReadAll proved
+copia:17: pre of File.Read refuted
+  counterexample: f = <other value>
+copia:20: pre of File.Read not proved
+  possible counterexample: f = <other value>
+copia:21: state f.Readable not proved
+  possible counterexample: f = <other value>
+copia:22: pre of File.ReadAll proved
+verify: 5 proved, 1 refuted, 2 not proved
+```
+
+Il parametro di `uno` può essere un file chiuso, quindi la prima `Read` non si dimostra: basta dichiararlo
+`file.File.Readable!`, come in `stampa`. Le righe 5 e 6 non dicono che il file esiste: se `Open` fallisce il programma si ferma lì.
+
+**Attenzione a `Retrieve`:** può caricare un modulo che `verify` non conosce, con classi che hanno un `Done`. Se il programma usa
+`Retrieve`, anche solo in un punto, `verify` dimentica lo stato dei file a ogni riga e quasi tutti questi obblighi restano `not
+proved`. Uno `state f.Opened` non basta: vale solo per la sua riga.
+
 ### 5.5 Che cosa conosce dei valori
 
 - **Interi e bool:** il valore, con aritmetica esatta a 64 bit (anche la moltiplicazione e `div` fra
@@ -1401,6 +1480,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   ereditato non si controlla con gli invarianti della derivata; le scritture attraverso `@x` o in
   contenitori condivisi; gli invarianti di un `repeat` e quelli con un quantificatore non diventano
   ipotesi in testa al ciclo.
+- **`Done`:** una chiamata `o.Done()` è opaca (la seconda volta il corpo non gira), quindi i suoi `post` non diventano ipotesi; un `Done` che
+  confronta con `=` una variabile del modulo conta come codice sconosciuto (`verify` in un metodo non ne conosce il tipo).
 - **Generatori:** l'errore `the generator is running`; `Next` dopo un ciclo o un `Close` in un solo ramo resta `not proved`; un generatore
   tenuto in un attributo, in un contenitore o ricevuto come parametro (si sa solo il tipo degli elementi).
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
@@ -1418,8 +1499,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
-  validità UTF-8 delle stringhe, gli errori del modulo `file`
-  e dei metodi di `File` (file non aperto, fine del file); le chiavi di un dict scritto nel codice.
+  validità UTF-8 delle stringhe, la fine di un
+  file e gli errori del disco (`Open: cannot open ...`); lo stato di un file tenuto in un contenitore, e quello di ogni
+  file in un programma che usa `Retrieve`; le chiavi di un dict scritto nel codice.
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.

@@ -62,7 +62,8 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_CALL: case P_FUNC_TYPE: case P_GENERIC_INST: case P_MULTISLICE: *pop=n+1;*push=1; return 1;
 	case P_MULTISTORESLICE: *pop=n+2;*push=1; return 1;
 	case P_VAR_STORE: case P_BLOCK_VAR_STORE: *pop=2;*push=1; return 1;
-	case P_POP: case P_IF_FALSE: case P_IF_AND: case P_IF_OR: *pop=1; return 1;
+	case P_POP: case P_IF_FALSE: case P_IF_AND: case P_IF_OR: case P_STATE: *pop=1; return 1;
+	case P_CASE_STATE: *guarda=1; return 1;
 	case P_PRINT: case P_PRINT_CONT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_INVARIANT: case P_RAISE: *pop=n; return 1;
 	case P_CASE: case P_CASE_TYPE: case P_CATCH: *pop=1;*guarda=1; return 1;
 	case P_FOR_TO: case P_FOR_DOWNTO: *pop=3;*push=2; return 1;
@@ -1053,7 +1054,7 @@ static void istruzioneM(int i,int fine,int daFunc){
 	}
 	if (semplice(i,fine,daFunc)) return;
 	switch (c) {
-	case P_IF_FALSE: case P_CASE: case P_CASE_TYPE: generaleSalta(i,atoi(op)); return;
+	case P_IF_FALSE: case P_CASE: case P_CASE_TYPE: case P_CASE_STATE: generaleSalta(i,atoi(op)); return;
 	default: generale(i);
 	}
 	if (c==P_LT || c==P_LE || c==P_GT || c==P_GE || c==P_EQ || c==P_NE || c==P_IS || c==P_NOT || c==P_LT_LT || c==P_LE_LT || c==P_LT_LE || c==P_LE_LE) {

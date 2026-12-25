@@ -1,5 +1,6 @@
-DA FARE: (82)
+DA FARE: (84)
 
+84. fare modulo socket
 83. come si mostra che una classe in una zona è in uno stato specifico?
 82. Done e Call come metodi speciali
 81. -? nelle classi

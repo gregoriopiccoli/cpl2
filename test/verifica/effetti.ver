@@ -12,6 +12,8 @@ effetti:25: modifiable proved assuming containers
 effetti:25: type of element proved assuming containers
 effetti:26: modifiable proved assuming containers
 effetti:26: type of element proved assuming containers
+effetti:27: pre of File.WriteLine not proved
+  possible counterexample: conti = <other value>, elenco = <other value>, registro = <other value>
 effetti:29: reads of niente proved
 effetti:29: modifies of niente proved
 effetti:35: modifies of pari proved
@@ -67,4 +69,4 @@ effetti:127: modifies of generica refuted
   error: not in the list: totale (line 128)
 effetti:130: assert proved
 effetti:134: assert proved
-verify: 32 proved (6 assuming containers), 8 refuted, 11 not proved
+verify: 32 proved (6 assuming containers), 8 refuted, 12 not proved

@@ -218,6 +218,8 @@ assume k < 1000
     al verificatore ciò che non può sapere da solo, come i limiti di un dato letto da fuori. Da usare
     con prudenza: un `assume` falso rende "dimostrato" quello che segue.
 - Sono istruzioni, non chiamate: `assert(c, "m")` è un errore di sintassi.
+- Per dire che un oggetto è in uno stato c'è `state f.Opened`, che si comporta come un `assert` ma con un messaggio più
+  chiaro (`state: f is not in state file.File.Opened`): `docs/stati nelle classi.md` 7.1.
 
 ### 4.1 Invarianti di ciclo: `invariant`
 

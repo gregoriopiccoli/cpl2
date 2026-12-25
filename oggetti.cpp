@@ -273,6 +273,7 @@ FREDDA static int32_t oggSetObject(void* ctx,cpl2_object o,cpl2_site* s,int32_t 
 FREDDA static bool corpoDiretto(const interp& in,classObj* c,cpl2_site* s,int nome){
   if (!c->invarianti.empty()) return false;
   int pos=c->posizioneNelLayout(nome);
+  if (pos>=0 && pos==c->posDone) return false;             // change done-e-call: una volta sola
   if (pos<0 || (!s->bare && c->localeSlot(pos))) return false;
   obj* m=c->slot(pos);
   if (m->procType()!=1 && m->procType()!=2) return false;

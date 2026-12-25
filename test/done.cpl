@@ -1,0 +1,141 @@
+-- change done-e-call: Done, il rilascio di un'istanza
+var int! finiti := 0, costruiti := 0
+class usa
+  var int! n := 0
+  var any altro
+  proc Init(int! x)
+    if x < 0
+      raise("no")
+    end
+    n := x
+    costruiti := costruiti + 1
+  end
+  proc Done()
+    finiti := finiti + 1
+  end
+end
+
+-- istanze abbandonate: il GC le trova e i loro Done girano fra una riga e l'altra
+var usa resta := usa(7)
+for int i := 1 to 20000
+  usa(i)
+end
+? finiti > 0, " ", finiti < costruiti
+-- anche in un ciclo fra oggetti, e dentro una comprensione
+var int! prima := finiti
+proc coppie()
+  for int i := 1 to 6000
+    var usa a := usa(1), b := usa(2)
+    a.altro := b
+    b.altro := a
+  end
+end
+coppie()
+var array[int] l := [usa(x).n for each int x in [k mod 10 for each int k in [0]]]
+? finiti > prima, " ", resta.n, " ", l
+
+-- a mano, una volta sola
+class risorsa
+  var str! nome := ""
+  var any! f := []
+  invariant f <> nil
+  proc Init(str! s)
+    nome := s
+  end
+  proc Done()
+    ? "via ", nome
+  end
+end
+var risorsa r := risorsa("a mano")
+r.Done()
+r.Done()
+var any m := risorsa("metodo").Done
+m()
+m()
+
+-- gli invarianti non si controllano; la versione della base si chiama con inherited
+class lascia
+  var any f := 1
+  invariant f <> nil
+  proc Done()
+    ? "base"
+    f := nil
+  end
+end
+class deriva(lascia)
+  proc Done()
+    ? "derivata"
+    inherited()
+    inherited.Done()
+  end
+end
+deriva().Done()
+class eredita(lascia)
+end
+eredita().Done()
+
+-- Init che fallisce: niente Done
+var int! q := finiti
+try
+  usa(-1)
+catch (error e)
+  ? e
+end
+
+-- in Done a mano l'errore arriva a chi chiama, e Done conta come eseguito
+class rotta
+  proc Done()
+    ? 1 div 0
+  end
+end
+var rotta k := rotta()
+try
+  k.Done()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+k.Done()
+
+-- un Done che salva l'oggetto: vive, ma Done non si ripete
+var array[any] salvati := []
+class torna
+  var int! n := 5
+  proc Done()
+    if salvati.Len < 3
+      salvati.Append(this)
+    end
+  end
+end
+for int i := 1 to 20000
+  torna()
+end
+? salvati.Len, " ", salvati[2].n
+salvati[2].Done()
+? salvati.Len
+
+-- un Done che crea altri oggetti della sua classe non blocca la fine del programma
+class figlia
+  proc Done()
+    var any x := figlia()
+  end
+end
+var figlia fi := figlia()
+
+-- Clone e Retrieve danno istanze con il loro Done; a fine programma dall'ultima creata
+import file
+var risorsa o := risorsa("originale")
+var risorsa copia := o.Clone()
+copia.nome := "copia"
+var file.MemFile mf := file.MemFile()
+mf.Save(o)
+var risorsa letta := mf.Retrieve()
+letta.nome := "riletta"
+class interna
+  var risorsa dentro := risorsa("dentro")
+  proc Done()
+    ? "fuori, con ", dentro.nome
+  end
+end
+var interna inn := interna()
+? "fine"

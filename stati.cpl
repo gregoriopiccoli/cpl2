@@ -690,10 +690,14 @@ end
        -> IMPLEMENTATA la prima (il pre implicito vale solo all'ingresso). La freccia non cambia
        lo stato: e' solo un contratto, "A >> B" nella testata (sezione 10, IMPLEMENTATA)
    8.g tipi nativi (file.File in C++): come dichiarano i loro stati?
+       -> DECISO e IMPLEMENTATO (change istruzione-state, 2026-12-25): file.File e file.MemFile hanno
+       Opened, Closed, Readable, Writable, accessori dell'istanza e tipi (file.File.Opened)
    8.h stato come tipo di VARIABILE (var File:Opened g := f): ammesso solo con redef
        (typedhole.cpl 3.6) o ricontrollato a ogni uso?
        -> oggi var File.Opened g := f si controlla (con -c) solo all'assegnazione, come i
-       tipi with: dopo f.close() g resta dichiarata File.Opened. Ancora APERTA
+       tipi with: dopo f.close() g resta dichiarata File.Opened. Dalla change istruzione-state
+       "state g.Opened" lo riafferma dove serve, "switch state g" sceglie il ramo, e il tipo di
+       result si ricontrolla alla fine della func. Per le altre variabili resta cosi'
    8.i with senza nome: DECISO e IMPLEMENTATO, ammesso come sola guardia (5.5.a)
    8.j pre delle ridefinizioni: DECISO e IMPLEMENTATO in forma semplice, un metodo dentro un
        with non ridefinisce un metodo ereditato (5.8, proposta 1); il resto a verify
@@ -701,7 +705,7 @@ end
        metodi pure, controllati a runtime; metodi speciali: vietato solo Init (5.8, proposte 2 e 3)
    8.l sotto-stati dichiarati in una derivata dentro uno stato della base? (5.8, proposta 6)
        ANCORA APERTA
-   Ancora aperte anche 8.g e 8.h.
+   Per 8.g e 8.h: change istruzione-state, qui sopra.
    ------------------------------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------------------------------
@@ -767,8 +771,7 @@ end
    NON FATTO: transizioni come obblighi di verify sullo stato (5.1), restringimento dopo "if f.Opened" o in un ramo di
    switch type, obblighi di verify "state of f" e CALL <n> V (7), copertura degli stati
    (5.5.a), sotto-stati in una derivata (5.8 proposta 6),
-   stati dei tipi nativi (8.g), il tipo di una variabile che resta vero dopo una transizione
-   (8.h), una guardia contro la ricorsione, la purezza delle chiamate implicite (accessori,
+   il tipo di una variabile che resta vero dopo una transizione (8.h), una guardia contro la ricorsione, la purezza delle chiamate implicite (accessori,
    Slice, predicati dei tipi with usati nella condizione).
    ------------------------------------------------------------------------------------------ */
 

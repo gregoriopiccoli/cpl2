@@ -324,6 +324,8 @@ Una firma accetta una funzione se:
   promette di passare), il risultato **covariante**;
 - **Nomi:** quelli scritti nella firma devono coincidere.
 
+Anche un'istanza di una classe con il metodo speciale `Call` va dove si aspetta una firma, se `Call` la rispetta (`docs/classi in cpl2.md` 1.5).
+
 Valgono anche per i metodi legati (`o.m`) e i built-in. Le regole dei parametri sono in
 `docs/parametri in cpl2.md`.
 
@@ -541,6 +543,7 @@ descrivi([1, 2])     -- altro [1,2]
 | `var T x := e`, `x := e` | si adatta (promozione, marchio) | si adatta e si controlla |
 | parametri, `result :=` | si adatta | si adatta e si controlla |
 | `result` mai assegnato, alla fine di una func | niente (`nil`) | si controlla come `result := nil` |
+| `result`, alla fine di una func | niente | si controlla di nuovo, se il tipo può smettere di valere (stato, `with`, contenitore, ...) |
 | elementi di un contenitore marcato | si adatta | si adatta e si controlla |
 | predicato di un tipo `with` in un'assegnazione | non gira | gira |
 | parametri dei **built-in** | si adatta e si controlla **sempre** | uguale |

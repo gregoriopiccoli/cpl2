@@ -246,6 +246,60 @@ p.x := 3
 ? "p = " + p.Print()     -- p = (3, 0)
 ```
 
+- **Chiamata:** `Call`, una `func` o una `proc` non generica con i parametri che si vogliono, permette di chiamare un'istanza: `i(args)`
+  è `i.Call(args)`, anche con argomenti per nome, `@v` e `x!`.
+  - Senza `Call` la chiamata è l'errore `class m.C: Call not defined`.
+  - Un'istanza con `Call` va dove si aspetta una funzione con quella firma: `var (int!: int!) f := Somma(10)`.
+  - Se `Call` è `pure`, l'istanza si può chiamare in un contesto puro.
+  - Errori alla dichiarazione: `class m.C: Call must be a func or a proc`, `Call cannot be generic`.
+
+```
+class Somma
+  var int! passo := 0
+  proc Init(int! passo)
+    this.passo := passo
+  end
+  func int! Call(int! x) pure
+    result := x + passo
+  end
+end
+var Somma piu10 := Somma(10)
+? piu10(5)               -- 15
+var (int!: int!) f := piu10
+? f(1)                   -- 11
+```
+
+- **Rilascio:** `proc Done()`, senza parametri e non generica, è chiamata quando l'oggetto non serve più: il posto per chiudere un file o
+  togliersi da un elenco.
+  - **Quando:** l'interprete se ne accorge alla raccolta della memoria e chiama `Done` poco dopo, all'inizio di una riga qualunque. **Il
+    momento non si può prevedere.** Gli oggetti rimasti ricevono `Done` alla fine del programma, anche se finisce con un errore (non se lo si
+    ferma con Ctrl-C).
+  - **Subito:** `o.Done()` la chiama nel punto in cui è scritta. Il corpo gira **una volta sola** per oggetto: dopo, né un secondo `o.Done()`
+    né l'interprete lo ripetono.
+  - **Errori:** in un `Done` chiamato dall'interprete un errore non ferma il programma: su stderr esce `m:4: Done of m.C: <messaggio>`. Con
+    `o.Done()` l'errore va a chi chiama, come sempre.
+  - **Derivate:** il `Done` di una derivata sostituisce quello della base; per eseguire anche quello si scrive `inherited()`.
+  - **Copie:** un `Clone()` ha il suo `Done`. Se due copie tengono la stessa risorsa, ognuna la rilascerà.
+  - Se `Init` fallisce, `Done` non è chiamata. Dopo `Done` gli invarianti non si controllano. In un'istanza `const` gli attributi restano
+    costanti anche per `Done`.
+  - Non può stare in un `with` di classe: `Done cannot be inside a with`.
+  - Errori alla dichiarazione: `class m.C: Done must be a proc with no parameters`, `Done cannot be generic`.
+
+```
+class Risorsa
+  var str! nome := ""
+  proc Init(str! nome)
+    this.nome := nome
+  end
+  proc Done()
+    ? "chiudo ", nome
+  end
+end
+var Risorsa r := Risorsa("a")
+r.Done()                 -- chiudo a
+r.Done()                 -- niente: è già stata chiamata
+```
+
 - **Accessori:** `o.X` su un'istanza **senza** membro `X` chiama `get_X()`, e `o.X := v` chiama
   `set_X(v)`.
   - `get_X` deve essere una `func` senza parametri e `set_X` una `proc` con un parametro, con lo stesso
@@ -806,7 +860,7 @@ var scatola s := scatola()
   versione ridefinita in una classe derivata.
 - **`inherited`:** in un metodo generico `inherited(x)` chiama la versione della base con gli stessi
   argomenti di tipo; altrove si scrivono o si inferiscono: `inherited.m[str](x)`, `A.m("w")`.
-- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`
+- **Metodi speciali:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`, `Done`, `Call`
   e gli accessori `get_x`/`set_x` non possono essere generici (`class m.C: Init cannot be generic`).
 
 ---
@@ -1079,8 +1133,11 @@ classe derivata ha bisogno del suo segno. Quando conviene è in
 - **Stati:** in `verify` gli stati delle classi generiche e di altri moduli (quelli del modulo ci
   sono: `state of C.m`, `state for x`), le transizioni dichiarate, il restringimento dopo `if f.Aperto`, i sottostati dichiarati da una derivata, una guardia sulla ricorsione (una
   condizione che chiama un metodo del proprio stato non termina).
-- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print` e gli accessori non
+- **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`, `Done`, `Call` e gli accessori non
   possono essere generici.
+- **Rilascio:** `Done` non gira appena l'oggetto diventa irraggiungibile, ma alla raccolta successiva; non c'è un blocco che la chiami da solo
+  all'uscita (si usa `try ... finally` con `o.Done()`).
+- **Chiamata:** un `array[C]` non entra in un `array[(int: int)]`: solo la singola istanza vale come funzione.
 - **Più indici:** niente intervalli (`a[1:3]`), indici negativi o riferimenti a un elemento (`@a[i,
   j]`); un'unione o un `T!` scritti dopo la virgola in un'espressione (`f[int, int|str]`) si passano da
   un alias `type`.

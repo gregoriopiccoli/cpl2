@@ -42,6 +42,12 @@ static void hashIstr(statoH* h,int c,const char* op){
 		}
 		return;
 	}
+	if (c==P_CASE_STATE) {                               // change istruzione-state: l'etichetta e lo stato
+		int l=(int)strcspn(op," ");
+		hashS(tf("%d%s",ordine(&h->etichette,tf("%.*s",l,op)),op+l));
+		return;
+	}
+	if (c==P_STATE && op[0]=='-') {hashS("-");return;}   // la riga dello switch state non conta
 	if (c==P_STR_CONST || c==P_BEGIN) {hashS(op);return;}
 	if (c==P_QUESTION) {                                 // solo la frase
 		for(int i=0;i<3;i++) op+=strcspn(op," ")+1;

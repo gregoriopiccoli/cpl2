@@ -1,0 +1,37 @@
+riga
+dopo ;
+[5,4,6] 3 5
+dispari
+sette
+state chiuso
+8
+aperto
+chiuso
+nil
+else
+dopo
+nil false
+false true false false
+true false false true
+truetruefalsefalse
+aperto
+true true File.Opened MemFile.Closed
+legge
+true
+137: state: f is not in state state.File.Opened
+144: state: vuoto is nil
+150: state: class state.File has no state Opend
+156: state: class state.File has no state aperto
+163: state: cinque has no states: 5
+169: state: files[ 0 ] is not in state state.File.Opened
+175: prendi is not pure
+20: state: this is not in state state.File.Opened
+187: state: h is not in state file.File.Opened
+193: state: class file.File has no state Aperto
+199: File: Opened is read-only
+205: class file.File has no state Aperto
+212: switch state: class state.File has no state Opend
+221: switch state: the value has no states: 5
+229: r: value <File closed> is not compatible with type File.Readable!
+239: result: value <instance of state.File> is not compatible with type state.File.Opened!
+251: result: value <instance of state.File> is not compatible with type <class state.File>! with(...)

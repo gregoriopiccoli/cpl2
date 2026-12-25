@@ -69,6 +69,20 @@ diverso "un blocco"                   "$B" 4 's/p + K/p - K/'
 diverso "una costante, nel blocco"    "$B" 4 's/K := 2/K := 3/'
 uguale  "fuori dal blocco"            "$B" 4 's/i > 2/i > 1/'
 esito   "uguale: corpo separato" "$V" "$(printf '%s\n' "$base" | sed '6s/$/ .../;7,10d;$a ... func vista\n  =? "il successivo di n"\n  pre n >= 0\n  result := n + 1\nend' | imp 1)"
+# change istruzione-state: contano lo stato e l'oggetto, non le etichette ne' la riga
+base='import file
+func int s(file.File! f)
+  =? "a"
+  state f.Opened
+  switch state f
+    case Readable
+      result := 1
+  end
+end'
+F="$(n 1 '')"
+diverso "lo stato di state"           "$F" 1 's/f.Opened/f.Closed/'
+diverso "lo stato di un case"         "$F" 1 's/Readable/Writable/'
+uguale  "la riga di switch state"     "$F" 1 's/^  state f.Opened/&\n\n/'
 # la ricorsione, diretta e fra due funzioni
 esito "ricorsione" 1 "$(printf 'func int a(int n)\n  =? "a"\n  result := b(n)\nend\nfunc int b(int n)\n  result := a(n) + b(n)\nend\n' | imp 1 | grep -c .)"
 

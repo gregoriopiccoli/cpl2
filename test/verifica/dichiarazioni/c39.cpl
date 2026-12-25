@@ -1,0 +1,5 @@
+class C
+  func [T] T Call(T x)
+    result := x
+  end
+end

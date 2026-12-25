@@ -1,0 +1,179 @@
+-- change istruzione-state: state o.S, switch state, gli stati di file.File, lo stato del risultato
+import file
+class Canale
+  var bool! aperto := false
+  with aperto Opened
+    func str! Read()
+      result := "riga"
+    end
+  end
+  with not aperto Closed
+    proc Open(str! nome) >> Opened
+      aperto := true
+    end
+  end
+  proc Close() Opened >> Closed
+    aperto := false
+  end
+end
+proc dopoState(Canale! f)
+  state f.Opened                          -- non proved: un canale qualunque
+  f.Read()                                -- proved
+end
+proc certo()
+  var Canale! f := Canale()
+  state f.Closed
+  f.Open("a")
+  state f.Opened
+  f.Close()
+  state f.Opened                          -- non proved: di Close si conosce solo il post
+end
+proc senzaStato()
+  var Canale! f := Canale()
+  state f.Opend                           -- refuted: non esiste
+end
+proc nessuno(int! n)
+  state n.Opened                          -- refuted: un int
+end
+proc forseNil(Canale f)
+  state f.Opened, f.Opened                -- la seconda volta proved
+end
+proc rami(Canale f)
+  switch state f
+    case Closed
+      f.Open("a")                         -- proved
+    case Opened
+      f.Read()                            -- proved
+    case nil
+      assert f = nil                      -- proved
+  end
+end
+proc manca(Canale f)
+  switch state f                          -- non coperto
+    case Opened
+      f.Read()
+  end
+end
+proc conElse(Canale! f)
+  switch state f
+    case Opened
+      f.Read()
+    else
+      f.Open("b")                         -- proved
+  end
+end
+func Canale.Opened! apri(str! n)
+  var Canale! c := Canale()
+  c.Open(n)
+  result := c
+end
+func Canale.Opened! bugia()
+  var Canale! c := Canale()
+  c.Open("a")
+  result := c
+  c.Close()
+end                                       -- non proved: result non e' piu' Opened
+func Canale.Opened forse(bool! b)
+  if b
+    result := apri("x")
+  end
+end
+proc usa()
+  var Canale! h := apri("x")
+  h.Read()                                -- proved
+  var Canale k := forse(true)
+  if k <> nil
+    k.Read()                              -- proved
+  end
+end
+-- i File
+proc copia(str! da, str! a)
+  var file.File! i := file.File(), o := file.File()
+  i.Open(da)
+  o.Open(a, "w")
+  while not i.Eof()                       -- proved
+    o.WriteLine(i.Read())                 -- proved
+  end
+  i.Close()
+  state o.Writable, i.Closed              -- proved
+  o.Close()
+  o.Write("x")                            -- non proved (dopo un ciclo)
+end
+proc riapre(str! da)
+  var file.File! i := file.File()
+  i.Open(da)
+  for int k := 1 to 3
+    i.Read()                              -- non proved: il corpo lo chiude
+    i.Close()
+  end
+end
+proc mai()
+  var file.File! f := file.File()
+  f.Read()                                -- refuted: chiuso
+end
+proc dueVolte()
+  var file.MemFile! f := file.MemFile()
+  f.Open("a")                             -- refuted: nasce aperto
+end
+proc funzione()
+  var file.File f := file.Open("a.txt")
+  if f <> nil
+    f.Read()                              -- proved
+    f.Close()
+    f.Read()                              -- non proved: file.Open puo' dare nil
+  end
+end
+proc dopoStateFile(file.File! f)
+  state f.Opened                          -- non proved
+  state f.Readable                        -- non proved: puo' essere in scrittura
+  f.Read()                                -- proved
+  f.Close()
+  assert not f.Opened                     -- proved
+end
+proc parametro(file.File.Readable! f, file.File! g)
+  f.Read()                                -- proved
+  g.Close()
+  f.Read()                                -- non proved: g puo' essere f
+end
+proc sconosciuto(any p)
+  var file.File! f := file.File()
+  f.Open("a")
+  p(f)
+  f.Read()                                -- non proved
+end
+proc ramiFile(file.File! f)
+  switch state f
+    case Readable
+      f.Read()                            -- proved
+    case Writable
+      f.Write("x")                        -- proved
+    case Closed
+      f.Open("a", "a")                    -- proved
+      f.Write("x")                        -- proved
+  end                                     -- coperto
+end
+proc memoria()
+  var file.MemFile! m := file.MemFile()
+  m.Write("x")
+  m.Read()
+  m.Close()
+  ? m.Text()
+  m.SetText("a")
+  m.Read()                                -- proved
+  m.Close()
+  m.Open("x", "w")
+  m.Read()                                -- refuted
+end
+func file.File.Readable! apriFile(str! n)
+  var file.File! f := file.File()
+  f.Open(n)
+  result := f
+end
+proc usaFile()
+  var file.File.Opened! f := apriFile("a")        -- type of f proved
+  f.Read()                                -- proved
+end
+proc modoSbagliato()
+  var file.File! f := file.File()
+  f.Open("b", "x")                        -- refuted
+end

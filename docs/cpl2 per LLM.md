@@ -164,7 +164,7 @@ n = 42, 1.5, [1,2]
 ### Condizioni
 
 `elseif` è una parola sola. In uno `switch` non c'è caduta nel caso successivo; un `case` può avere più costanti, solo
-costanti. `switch type` sceglie sul tipo.
+costanti. `switch type` sceglie sul tipo. `switch state o` sceglie sullo stato di un oggetto (sezione 9): `case Opened, Closed`, `case nil`.
 
 ```cpl2
 proc classifica(any v)
@@ -451,7 +451,8 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
   la derivata ha il suo.
 - Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
-  proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`).
+  proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`), `Call(...)` per
+  `c(...)`, `proc Done()` quando l'oggetto è rilasciato (in un momento non prevedibile; `c.Done()` subito, una volta sola).
 - `var int x local` rende `x` visibile solo dentro la classe.
 
 ```cpl2
@@ -495,6 +496,48 @@ var quadrato q := quadrato(4)
 6.0
 16.0
 quadrato grande true true 4.0
+```
+
+### Stati
+
+Nel corpo di una classe `with <condizione> Nome ... end` dichiara uno stato: i metodi scritti dentro si chiamano solo quando la
+condizione è vera. `o.Nome` è un `bool`, `classe.Nome` un tipo. `state o.Nome` ferma il programma se `o` non è in quello stato.
+`A >> B` in fondo a una firma vuol dire: all'inizio vale `A`, alla fine vale `B`.
+
+```cpl2
+class canale
+  var bool! aperto := false
+  with aperto Opened
+    func str! leggi()
+      result := "riga"
+    end
+  end
+  with not aperto Closed
+    proc apri() >> Opened
+      aperto := true
+    end
+  end
+  proc chiudi() Opened >> Closed
+    aperto := false
+  end
+end
+var canale c := canale()
+? c.Closed
+c.apri()
+state c.Opened
+? c.leggi()
+switch state c
+  case Opened
+    c.chiudi()
+  case Closed, nil
+    ? "niente da chiudere"
+end
+? c.Opened
+```
+```output
+true
+riga
+false
 ```
 
 ### Generici ed enum
@@ -729,7 +772,7 @@ true false
 - **`math`**: `Pi`, `E`, `Inf`, `Abs`, `Min`, `Max`, `Clamp`, `Sign`, `Pow`, `Sqr`, `Sqrt`, `Cbrt`, `Hypot`, `Exp`, `Ln`, `Log`,
   `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Floor`, `Ceil`, `Round`, `Trunc`, `Gcd`, `Lcm`, `IsNan`.
 - **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
-  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, `Save(valore)`, `Retrieve(fallback)`,
+  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, gli stati `Opened`, `Closed`, `Readable`, `Writable` (`f.Opened`, `state f.Opened`, tipo `file.File.Opened`), `Save(valore)`, `Retrieve(fallback)`,
   `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza),
   `SaveHeader(nome, major, minor)`, `RetrieveHeader(nome, major, minor, raiseerror)` (`bool`), `QueryHeader(@nome, @major, @minor)` (`bool`).
 - **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
@@ -896,6 +939,7 @@ cane 1
 | `var int x = 3` | `hint: use ':=' to assign` | `var int x := 3` |
 | `var x := 3` | `a declaration needs a type` | `var int x := 3` |
 | `var int x := 1⏎x += 1` | `unexpected '='` | `x := x + 1` |
+| `state f.Opened := 1` | `unexpected ':='` | `state` afferma uno stato, non lo cambia: si chiama il metodo che lo cambia |
 | `if 1 == 1⏎end` | `unexpected '='` | `if 1 = 1` |
 | `? 1 != 2` | `unexpected '!'` | `? 1 <> 2` |
 | `if 1 = 1 then⏎end` | `unexpected name 'then'` | `if 1 = 1` |

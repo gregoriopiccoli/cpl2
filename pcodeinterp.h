@@ -792,6 +792,24 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// state o.S (change istruzione-state): "<S> <testo di o>"; "- <riga>" toglie il selettore di uno switch state finito senza else
+class pcodeState: public pcode {
+  int stato;
+  string testo,op;
+public:
+  explicit pcodeState(const string& s);
+  virtual string print() const override {return string(pcodetxt[code])+" "+op;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeCaseState: public ipcode {
+  int stato;
+  string op;
+public:
+  explicit pcodeCaseState(const string& s);
+  virtual string print() const override {return string(pcodetxt[code])+" "+op;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeForTo: public interningpcode {
 public:
   explicit pcodeForTo(const string& v):interningpcode(v){code=P_FOR_TO;}

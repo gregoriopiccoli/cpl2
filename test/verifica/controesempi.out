@@ -232,3 +232,16 @@ generatori:173: g: value <generator generatori.pari> is not compatible with type
 generatori:176: k: generators have no key
 generatori:198: preleva: the invariant of line 183 of generatori.conto is false
 generatori:209: for each on a non-iterable value: nil
+done_call:12: pre failed
+done_call:56: class done_call.D: Call not defined
+done_call:60: too many parameters calling Call
+done_call:81: assert failed
+stati_istruzione:20: state: f is not in state stati_istruzione.Canale.Opened
+stati_istruzione:33: state: class stati_istruzione.Canale has no state Opend
+stati_istruzione:36: state: n has no states: -9223372036854775808
+stati_istruzione:39: state: f is nil
+stati_istruzione:112: Read: the file is not open for reading
+stati_istruzione:116: Open: the file is already open
+x
+stati_istruzione:165: Read: the file is not open for reading
+stati_istruzione:178: Open: invalid mode: x

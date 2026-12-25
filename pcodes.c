@@ -237,6 +237,8 @@ int initpcodetxt(){
     pcodetxt[P_GENERATOR_TYPE]=(char*)"GENERATOR_TYPE"; //171
     pcodetxt[P_GENERATOR]=(char*)"GENERATOR"; //172
     pcodetxt[P_YIELD]=(char*)"YIELD"; //173
+    pcodetxt[P_STATE]=(char*)"STATE"; //174
+    pcodetxt[P_CASE_STATE]=(char*)"CASE_STATE"; //175
     
     return 1;
 }

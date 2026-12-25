@@ -1,0 +1,18 @@
+1 6 8 11
+4 7
+6 2 2
+10 12 3
+a
+[11,12,13]
+true false true false false true
+int
+6
+3 true
+100: class call.vuota: Call not defined
+106: class call.vuota: Call not defined
+112: passo: value a is not compatible with type int!
+118: too many parameters calling Call
+124: Call is not pure
+62: Call: the instance is not in state call.porta.Aperta
+139: Call: invariant: troppi
+145: f: value <methf int! call.contatore.Call(int! passo) -- pcode> is not compatible with type (int:int)

@@ -456,3 +456,41 @@ check di tipo e' spento, e il controllo vero SHALL girare solo con il check acce
 #### Scenario: misura
 - **WHEN** si misura `fib(22)` con callgrind prima e dopo la change, senza `-c`
 - **THEN** le istruzioni per chiamata crescono al massimo di un paio
+
+### Requirement: Un'istanza con Call sta in un tipo firma
+
+Un'istanza la cui classe ha `Call` SHALL appartenere a un tipo firma se la firma di `Call` gli appartiene, per il check di tipo, `is`, `switch type` e `catch`. Fra tipi dichiarati una classe non SHALL
+essere un sottotipo di una firma.
+
+#### Scenario: callback
+- **WHEN** con `-c` si passa a `proc p((int: int) f)` un'istanza con `func int Call(int x)`
+- **THEN** la chiamata e' accettata e `f(2)` esegue `Call`
+
+#### Scenario: firma diversa
+- **WHEN** `Call` ha un parametro `str`
+- **THEN** `(i is (int: int))` e' `false` e con `-c` il passaggio e' un errore di tipo
+
+### Requirement: Il tipo del risultato si verifica alla fine della func
+
+Con `--typecheck`, alla fine del corpo di una func il valore di `result` SHALL appartenere al tipo dichiarato, qualunque esso sia; altrimenti SHALL esserci un errore di tipo sulla riga dell'`end`.
+Senza `--typecheck` non SHALL esserci nessun controllo.
+
+#### Scenario: oggetto chiuso dopo result
+- **WHEN** `func File.Opened! apri()` esegue `result := f` e poi `f.Close()`, con `--typecheck`
+- **THEN** la chiamata da' un errore su `result`
+
+#### Scenario: tipo with su un oggetto
+- **WHEN** `positivo` e' `C! with this.n > 0` e una func con quel risultato esegue `result := c` e poi `c.n := -5`, con `--typecheck`
+- **THEN** la chiamata da' un errore su `result`
+
+#### Scenario: valore ancora nel tipo
+- **WHEN** l'oggetto cambia dopo `result := c` ma resta nel tipo dichiarato
+- **THEN** la func ritorna senza errori
+
+### Requirement: Il controllo all'assegnazione di result resta
+
+Un valore che non sta nel tipo SHALL continuare a dare l'errore sulla riga di `result := ...`.
+
+#### Scenario: valore sbagliato
+- **WHEN** una func `int` esegue `result := "a"`, con `--typecheck`
+- **THEN** l'errore e' sulla riga dell'assegnazione

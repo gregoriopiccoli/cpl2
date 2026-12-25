@@ -1,0 +1,150 @@
+-- change done-e-call: Call, la chiamata di un'istanza
+class contatore
+  var int! n := 0
+  func int! Call(int! passo := 1)
+    n := n + passo
+    result := n
+  end
+end
+var contatore c := contatore()
+? c(), " ", c(passo := 5), " ", c.Call(2), " ", c([3]!)
+var array[any] lista := [contatore()]
+? contatore()(4), " ", lista[0](7)
+
+-- proc, riferimenti, variadici, chiamata dentro un metodo
+class somma
+  var int! chiamate := 0
+  proc Call(int!@ tot, int v ...)
+    chiamate := chiamate + 1
+    tot := 0
+    for each int x in v
+      tot := tot + x
+    end
+  end
+  func int! due()
+    var int! t := 0
+    this(@t, 1, 1)
+    result := t
+  end
+end
+var int! t := 0
+var somma s := somma()
+s(@t, 1, 2, 3)
+? t, " ", s.due(), " ", s.chiamate
+
+-- ereditarieta'
+class doppio(contatore)
+  func int! Call(int! passo := 1)
+    result := inherited(passo * 2)
+  end
+end
+class triplo(contatore)
+end
+var contatore d := doppio(), e := triplo()
+? d(5), " ", d(), " ", e(3)
+
+-- classe generica, stato, invariante
+class [T] scatola
+  var T v
+  func T Call(T x)
+    result := v
+    v := x
+  end
+end
+var scatola[str] b := scatola[str]()
+b("a")
+? b("b")
+class porta
+  var bool! aperta := false
+  var int! n := 0
+  invariant n < 3 : "troppi"
+  with aperta Aperta
+    proc Call()
+      n := n + 1
+    end
+  end
+end
+var porta p := porta()
+
+-- un'istanza dove serve una firma
+class piu
+  var int! k := 0
+  proc Init(int! x)
+    k := x
+  end
+  func int! Call(int x) pure
+    result := x + k
+  end
+end
+func array[int] applica(array[int] a, (int: int) f)
+  result := [f(x) for each int x in a]
+end
+? applica([1, 2, 3], piu(10))
+var piu q := piu(1)
+? (q is (int: int)), " ", (q is (str: int)), " ", (q is (int)), " ", (p is (int: int)), " ", (s is (int: int)), " ", ([q] is array[(int: int)])
+switch type q
+case (str: int)
+  ? "str"
+case (int: int)
+  ? "int"
+end
+assert q(2) = 3
+var (int: int) h := q
+? h(5)
+? q.Dict.Len, " ", (q.Call is (int: int))
+
+-- errori a runtime
+class vuota
+end
+try
+  vuota()()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  vuota()(x := 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c("a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  c(1, 2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  assert c(0) > 0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+p.aperta := true
+p()
+p()
+try
+  p()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  applica([1], c.Call)
+  applica([1], p)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

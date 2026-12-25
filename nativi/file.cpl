@@ -58,6 +58,26 @@ class File
     -- esempio: (file.MemFile()).Eof() -> true
     -- errore: (file.File()).Eof() -> Eof: the file is not open for reading
 
+  func bool get_Opened() native
+    -- Dice se il file e' aperto. Si scrive f.Opened; anche state f.Opened e il tipo file.File.Opened
+    -- ritorna: true se e' aperto, in lettura o in scrittura
+    -- esempio: ? (file.File()).Opened -> false
+
+  func bool get_Closed() native
+    -- Dice se il file e' chiuso: il contrario di Opened. Si scrive f.Closed; anche state f.Closed e il tipo file.File.Closed
+    -- ritorna: true se e' chiuso
+    -- esempio: ? (file.File()).Closed -> true
+
+  func bool get_Readable() native
+    -- Dice se il file e' aperto in lettura (un MemFile nuovo si legge e si scrive). Si scrive f.Readable; anche state f.Readable e il tipo file.File.Readable
+    -- ritorna: true se Read e gli altri metodi che leggono sono ammessi
+    -- esempio: ? (file.MemFile()).Readable -> true
+
+  func bool get_Writable() native
+    -- Dice se il file e' aperto in scrittura. Si scrive f.Writable; anche state f.Writable e il tipo file.File.Writable
+    -- ritorna: true se Write e gli altri metodi che scrivono sono ammessi
+    -- esempio: ? (file.File()).Writable -> false
+
   func str Read() native
     -- Legge la riga seguente.
     -- ritorna: la riga senza il carattere di fine riga ("\n" o "\r\n"); anche l'ultima riga di un file

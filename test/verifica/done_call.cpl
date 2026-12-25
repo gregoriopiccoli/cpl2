@@ -1,0 +1,82 @@
+-- change done-e-call: la chiamata di un'istanza e i Done automatici
+var int! vivi := 0, altra := 0, terza := 0
+class C
+  var int! n := 0
+  proc Done()                                  -- modifica vivi e this: solo vivi e' incerta a ogni riga
+    if vivi > 0
+      vivi := vivi - 1
+    end
+    n := 0
+  end
+  func int! Call(int! k) pure
+    pre k > 0 and k < 100
+    post result = k + 1
+    result := k + 1
+  end
+end
+class D
+end
+proc righe()
+  vivi := 3
+  assert vivi = 3                              -- non proved: un Done puo' girare fra le due righe
+  altra := 3
+  assert altra = 3
+  vivi := 4; assert vivi = 4                   -- sulla stessa riga no
+end
+proc oggetti()
+  var C c := C()
+  c.n := 4
+  assert c.n = 4
+end
+proc cicli()
+  altra := 1
+  for int i := 1 to 3
+    ? i
+  end
+  assert altra = 1
+  vivi := 1
+  try
+    ? 1
+  catch (error e)
+    assert altra = 1
+    assert vivi = 1
+  end
+end
+proc chiama()
+  var C c := C()
+  var int! r := c(2)
+  assert r = 3
+end
+proc chiamaMale()
+  var C c := C()
+  c(0)
+end
+proc senzaCall()
+  var D d := D()
+  d()
+end
+proc troppi()
+  var C c := C()
+  c(1, 2)
+end
+proc nonEsatta(C! c)
+  c(3)
+end
+proc firma((int: int) f)
+end
+proc passa()
+  firma(C())
+end
+-- Done a mano non si risolve: la seconda volta il corpo non gira
+class P
+  proc Done()
+    terza := 7
+  end
+end
+proc dueVolte()
+  var P p := P()
+  p.Done()
+  terza := 1
+  p.Done()
+  assert terza = 7                             -- falso: non proved
+end

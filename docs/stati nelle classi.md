@@ -603,6 +603,122 @@ false true
 - `riempi` è una proc del modulo: promette che un rubinetto chiuso resta chiuso e contiene almeno `n`
   litri. La seconda chiamata fallisce sul `pre` perché il rubinetto è rimasto aperto.
 
+### 7.1 `state`: affermare lo stato di un oggetto
+
+`state <oggetto>.<Stato>` è un'istruzione: dice che in quel punto l'oggetto dev'essere in quello stato. Se non lo è, il
+programma si ferma con un messaggio che nomina l'oggetto. Più stati si separano con la virgola.
+
+`switch state <oggetto>` sceglie il ramo in base allo stato: nei `case` si scrivono solo i nomi, uno o più, e `case nil`
+per un oggetto che manca. Vince il primo `case` vero. Senza un `else`, se nessun ramo va bene non si fa niente.
+
+```
+class Canale
+  var bool! aperto := false
+  with aperto Opened
+    func str! leggi()
+      result := "riga"
+    end
+  end
+  with not aperto Closed
+    proc apri() >> Opened
+      aperto := true
+    end
+  end
+  proc chiudi() Opened >> Closed
+    aperto := false
+  end
+end
+proc mostra(Canale c)
+  switch state c
+    case Opened
+      ? "aperto: ", c.leggi()
+      c.chiudi()
+    case Closed
+      ? "chiuso"
+    case nil
+      ? "nessun canale"
+  end
+end
+var Canale a := Canale(), b := Canale()
+a.apri()
+state a.Opened, b.Closed
+mostra(a)
+mostra(a)
+mostra(nil)
+try
+  state a.Opened
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+```
+
+Output (con e senza `-c`):
+
+```
+aperto: riga
+chiuso
+nessun canale
+35: state: a is not in state m.Canale.Opened
+```
+
+- L'oggetto è un nome con i suoi punti e indici: `state f.Opened`, `state this.Opened`, `state reti.canali[i].Opened`. In un
+  metodo lo stato dell'istanza si scrive `state this.Opened`.
+- `state` controlla **sempre**, anche senza `-c`, come `assert`. Rispetto ad `assert f.Opened` ha un messaggio più chiaro
+  (`state: f is nil`, `state: class m.Canale has no state Opend`) e accetta solo stati, non attributi.
+- `state` **non è una parola riservata**: una variabile può chiamarsi `state`. È il comando solo all'inizio di
+  un'istruzione, seguito sulla stessa riga da un nome o da `this`; `state := 1`, `state.x := 1` e `state(1)` usano la variabile.
+- In uno `switch state` un nome di stato sbagliato è un errore quando il suo `case` viene provato.
+- Funzionano anche con i file: `state f.Opened` (`docs/moduli in cpl2.md` 4.2).
+
+### 7.2 Un risultato con uno stato
+
+Un tipo con uno stato si può usare per il risultato di una func. Con `-c` il tipo di `result` si controlla quando lo si
+assegna e **di nuovo alla fine della func**: chi la chiama riceve un oggetto che è davvero in quello stato.
+
+```
+class Canale
+  var bool! aperto := false
+  with aperto Opened
+    func str! leggi()
+      result := "riga"
+    end
+  end
+  proc apri() >> Opened
+    aperto := true
+  end
+  proc chiudi() >> not Opened
+    aperto := false
+  end
+end
+func Canale.Opened! nuovo()
+  var Canale! c := Canale()
+  c.apri()
+  result := c
+end
+func Canale.Opened! sbagliata()
+  var Canale! c := Canale()
+  c.apri()
+  result := c
+  c.chiudi()                         -- result e' lo stesso oggetto
+end
+? nuovo().leggi()
+try
+  sbagliata()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+```
+
+Output (con `-c`):
+
+```
+riga
+25: result: value <instance of ris.Canale> is not compatible with type ris.Canale.Opened!
+```
+
+Il controllo alla fine vale per tutti i tipi che possono smettere di valere: stati, tipi `with`, contenitori. L'errore è sulla
+riga dell'`end`.
+
 ---
 
 ## 8. `verify` e gli stati
@@ -680,6 +796,67 @@ verify: 10 proved (1 assuming attributes), 1 refuted, 1 not proved
 - In `quattro` il tipo del parametro garantisce lo stato.
 - Riga 5: dentro `preleva` lo stato vale, quindi `saldo - 1` non va in overflow.
 
+Anche `state` e `switch state` aiutano `verify`:
+
+- `state c.Opened` è un obbligo con lo stesso testo; dopo quella riga lo stato è un fatto, e serve a dimostrare le chiamate
+  seguenti;
+- in un `case Closed` l'oggetto è `Closed`, nei rami dopo non lo è;
+- uno `switch state` senza `else` dà l'obbligo **`switch state covers every state`**: dice se qualche stato è rimasto fuori. Non è
+  mai `refuted`, perché a runtime non è un errore: è un avviso. Con un `else`, anche vuoto, non c'è;
+- il risultato di una func dichiarato `Canale.Opened!` è in quello stato anche per chi la chiama.
+
+```
+class Canale
+  var bool! aperto := false
+  with aperto Opened
+    proc usa()
+    end
+  end
+  with not aperto Closed
+    proc apri() >> Opened
+      aperto := true
+    end
+  end
+end
+func Canale.Opened! nuovo()
+  var Canale! c := Canale()
+  c.apri()
+  result := c
+end
+proc uno(Canale! c)
+  state c.Opened
+  c.usa()
+end
+proc due()
+  var Canale! c := nuovo()
+  c.usa()
+end
+proc tre(Canale! c)
+  switch state c
+    case Closed
+      c.apri()
+  end
+end
+```
+
+```
+$ ./verify --all canali
+canali:3: type of result proved
+canali:7: operand proved assuming attributes
+canali:8: post proved
+canali:12: class Canale proved
+canali:16: type of result proved
+canali:17: type of result proved
+canali:19: state c.Opened refuted
+  counterexample: c = <other value>, c.aperto = false
+canali:20: state of Canale.usa proved
+canali:24: state of Canale.usa proved
+canali:27: switch state covers every state not proved
+  possible counterexample: c = <other value>, c.aperto = true
+canali:29: state of Canale.apri proved
+verify: 9 proved (1 assuming attributes), 1 refuted, 1 not proved
+```
+
 Una condizione che chiama un metodo di un altro oggetto (`with aiuto.pronto() Pronto`) è opaca: gli
 obblighi che ne dipendono restano `not proved`.
 
@@ -694,6 +871,6 @@ obblighi che ne dipendono restano `not proved`.
 - **Restringere un tipo** dopo un test (`if f.Aperto` non fa di `f` un `File.Aperto`).
 - Gli attributi protetti dentro una transizione: la freccia non sospende il controllo delle scritture,
   quindi l'ordine delle scritture conta (sezione 4).
-- Sottostati dichiarati da una derivata dentro uno stato della base; stati nei tipi nativi; una guardia
+- Sottostati dichiarati da una derivata dentro uno stato della base; una guardia
   contro la ricorsione (una condizione che chiama un metodo del proprio stato gira per sempre).
 - Gli stati scritti direttamente nei tipi delle classi generiche (`Scatola[int].Piena`).

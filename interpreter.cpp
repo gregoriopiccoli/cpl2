@@ -117,6 +117,7 @@ class templateObj;
 // con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
 // vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
 static interp* interpCorrente=nullptr;
+static void eseguiDoneInAttesa(interp& in);                // change done-e-call
 
 #include "pcodeinterp.h"
 #include "cplobject.h"
@@ -260,6 +261,8 @@ pcode* makePCode(int c,const char* s){
 	case P_IF_FALSE:return new pcodeIfFalse(atoi(s));
 	case P_CASE:return new pcodeCase(atoi(s));
 	case P_CASE_TYPE:return new pcodeCaseType(atoi(s));
+	case P_STATE:return new pcodeState(s);
+	case P_CASE_STATE:return new pcodeCaseState(s);
 	case P_FOR_TO:return new pcodeForTo(s);
 	case P_FOR_DOWNTO:return new pcodeForDownto(s);
 	case P_FOR_TEST:return new pcodeForTest(atoi(s));
@@ -349,6 +352,7 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
                        STATO,        // uno stato con nome di una classe (change stati-classi)
+                       STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
                        ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
@@ -645,6 +649,7 @@ class notType : public obj, public tipo {
 public:
     virtual const tipo* comeTipo() const override {return this;}
     virtual genereTipo genere() const override {return genereTipo::NOT;}
+    const obj* senzaNot() const {return ty;}
     virtual bool contieneValore(const obj* v,verifica& c) const override;
     virtual bool accettaSottotipo(const obj* s) const override;
     virtual bool ammetteNil() const override {return false;}
@@ -1758,9 +1763,17 @@ public:
 	  throw;
 	}
   }
+  // change done-e-call: con dei Done in attesa la voce di LINE nella tabella dei salti porta a eseguirli; il
+  // ciclo non ha nessun test in piu'
+#ifdef RUN_WITH_SWITCH
+  inline static void* pcodejump[256];
+  inline static void* saltoLine[2]={nullptr,nullptr};     // normale, con i Done in attesa
+  static void armaDone(bool si){if (saltoLine[1]) pcodejump[P_LINE]=saltoLine[si];}
+#else
+  static void armaDone(bool){}
+#endif
   __attribute__((noinline)) void ciclo() {
 #ifdef RUN_WITH_SWITCH
-    static void* pcodejump[256];
     static bool initPcodeJumps=true;
     if (initPcodeJumps){
       for(int i=0;i<256;i++) pcodejump[i]=&&default_pcode;
@@ -1781,6 +1794,8 @@ public:
       pcodejump[P_ENDFUNC]=&&p_endfunc;
       pcodejump[P_ENDPARM]=&&p_endparm;
       pcodejump[P_LINE]=&&p_line;
+      saltoLine[0]=&&p_line;
+      saltoLine[1]=&&p_line_done;
       initPcodeJumps=false;
     } 
 #endif	  
@@ -1828,6 +1843,7 @@ public:
       p_endfunc:if (tipocheckOpzione) context->controllaFineFunc();stop=true;goto endpcode;
       p_endparm:stop=true;goto endpcode;
       p_line: currentSourceLine=ppp.getIntValue();/*ppp.exec(*this);*/goto endpcode;
+      p_line_done: currentSourceLine=ppp.getIntValue();eseguiDoneInAttesa(*this);goto endpcode;
       default_pcode: ppp.exec(*this);
 	  endpcode:
 #else      
@@ -3310,6 +3326,8 @@ public:
   bool aperto() const {return memoria?modo!=0:f!=nullptr;}
   bool leggibile() const {return aperto() && (modo=='r' || modo=='b');}
   bool scrivibile() const {return aperto() && modo!='r';}
+  // gli stati (change istruzione-state): 0 Opened, 1 Closed, 2 Readable, 3 Writable
+  bool inStato(int s) const {return s==0?aperto():s==1?!aperto():s==2?leggibile():scrivibile();}
   void chiudi(){
 	if (memoria) {modo=0;return;}
 	if (f!=nullptr) {fclose(f);f=nullptr;}
@@ -3426,6 +3444,7 @@ public:
   }
   virtual bool contieneValore(const obj* v,verifica& c) const override;
   virtual bool accettaSottotipo(const obj* s) const override;
+  virtual obj* load(int intern) override;
 };
 // il tipo file.MemFile (change serializzazione): un file in memoria, sottotipo di file.File
 class memFileType: public baseType {
@@ -3435,7 +3454,37 @@ public:
 	if (cnt!=0) throw domain_error("file.MemFile: the constructor takes no parameters");
 	i.stack[i.sp]=new fileObj(true);
   }
+  virtual bool accettaSottotipo(const obj* s) const override;
+  virtual obj* load(int intern) override;
 };
+
+// file.File.Opened (change istruzione-state): il tipo e lo stato, come statoType per le classi. Uno solo per tipo e stato
+static const char* const nomiStatiFile[4]={"Opened","Closed","Readable","Writable"};
+class statoFileType: public obj, public tipo {
+public:
+  const bool memoria;
+  const int stato;
+  statoFileType(bool m,int s):memoria{m},stato{s}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::STATO_FILE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override;
+  virtual bool accettaSottotipo(const obj* s) const override;
+  virtual string print() const override {return string(memoria?"MemFile.":"File.")+nomiStatiFile[stato];}
+};
+static lockgc_ptr<statoFileType> theStatiFile[8];
+static int statoFileDaNome(int intern){
+  for(int k=0;k<4;k++) if (theStringIntern.get(intern)==nomiStatiFile[k]) return k;
+  return -1;
+}
+static obj* tipoStatoFile(bool memoria,int intern){
+  int k=statoFileDaNome(intern);
+  if (k<0) throw domain_error(string("class file.")+(memoria?"MemFile":"File")+" has no state "+theStringIntern.get(intern));
+  lockgc_ptr<statoFileType>& t=theStatiFile[k+(memoria?4:0)];
+  if (t.get()==nullptr) t=lockgc_ptr<statoFileType>(new statoFileType(memoria,k));
+  return t.get();
+}
+obj* fileType::load(int intern){return tipoStatoFile(false,intern);}
+obj* memFileType::load(int intern){return tipoStatoFile(true,intern);}
 lockgc_ptr<fileType> theFileType{new fileType()};
 lockgc_ptr<memFileType> theMemFileType{new memFileType()};
 const obj* fileObj::tipoDi() const {return memoria?(const obj*)theMemFileType.get():(const obj*)theFileType.get();}
@@ -3443,7 +3492,25 @@ bool fileType::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
   return v->tipoDi()==this || v->tipoDi()==theMemFileType.get();
 }
-bool fileType::accettaSottotipo(const obj* s) const {return s==this || s==theMemFileType.get();}
+static const statoFileType* comeStatoFile(const obj* s){
+  const tipo* t=s->comeTipo();
+  return t!=nullptr && t->genere()==genereTipo::STATO_FILE?static_cast<const statoFileType*>(s):nullptr;
+}
+bool fileType::accettaSottotipo(const obj* s) const {return s==this || s==theMemFileType.get() || comeStatoFile(s)!=nullptr;}
+bool memFileType::accettaSottotipo(const obj* s) const {
+  const statoFileType* f=comeStatoFile(s);
+  return s==this || (f!=nullptr && f->memoria);
+}
+bool statoFileType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  if (v->tipoDi()!=theMemFileType.get() && (memoria || v->tipoDi()!=theFileType.get())) return false;
+  return c.intp==nullptr || static_cast<const fileObj*>(v)->inStato(stato);
+}
+// Readable e Writable stanno in Opened; quelli di MemFile in quelli di File
+bool statoFileType::accettaSottotipo(const obj* s) const {
+  const statoFileType* f=comeStatoFile(s);
+  return f!=nullptr && (f->memoria || !memoria) && (f->stato==stato || (stato==0 && f->stato>=2));
+}
 
 // i metodi: un MemFile cerca prima i suoi (SetText, Text), poi quelli di File
 obj* fileObj::load(int intern){
@@ -3506,6 +3573,23 @@ END_BUILTIN(Open)
 BUILTIN_PROC(Close, ())
   self->chiudi();
 END_BUILTIN(Close)
+
+// gli stati (change istruzione-state): f.Opened, anche state f.Opened e il tipo file.File.Opened
+BUILTIN_FUNC(bool, get_Opened, ())
+  RETURN_BOOL(self->inStato(0));
+END_BUILTIN(get_Opened)
+
+BUILTIN_FUNC(bool, get_Closed, ())
+  RETURN_BOOL(self->inStato(1));
+END_BUILTIN(get_Closed)
+
+BUILTIN_FUNC(bool, get_Readable, ())
+  RETURN_BOOL(self->inStato(2));
+END_BUILTIN(get_Readable)
+
+BUILTIN_FUNC(bool, get_Writable, ())
+  RETURN_BOOL(self->inStato(3));
+END_BUILTIN(get_Writable)
 
 BUILTIN_FUNC(bool, Eof, ())
   RETURN_BOOL(perLeggere(self,"Eof")->fine());
@@ -4048,9 +4132,16 @@ public:
 pilaFrame<funcVars> thePilaFuncVars;
 
 __attribute__((noinline,cold)) void funcVars::controllaFineFunc() {
-  if (result_value!=theNil || result_type==nullptr || result_type==theNil) return;
+  if (result_type==nullptr || result_type==theNil) return;
+  // change istruzione-state: qualunque valore, perche' un oggetto puo' essere uscito dal tipo (uno stato, un with)
+  // dopo result := ...; con un tipo base basta il controllo fatto li'
+  if (result_value!=theNil) {
+	const tipo* t=result_type->comeTipo();
+	if (t!=nullptr && t->genere()==genereTipo::NOT) t=static_cast<const notType*>((const obj*)result_type)->senzaNot()->comeTipo();
+	if (t!=nullptr && t->genere()==genereTipo::BASE) return;
+  }
   static const int resultIntern=theStringIntern.add("result");
-  checkTipoLento(resultIntern,result_type,theNil);
+  checkTipoLento(resultIntern,result_type,result_value);
 }
 
 void funcVars::rilascia() {
@@ -4366,6 +4457,7 @@ public:
   int posEq=-1;            // Eq: l'uguaglianza delle istanze (change uguaglianza-istanze)
   int posClone=-1;         // Clone: la copia delle istanze (change clonazione)
   int posPrint=-1;         // Print: il testo delle istanze (change metodo-print)
+  int posDone=-1,posCall=-1;   // Done: il rilascio; Call: i(...) (change done-e-call)
   int posMultislice=-1,posMultistoreslice=-1;   // c[i, j] e c[i, j] := v (change indici-multipli)
   // accessori (change accessori): nome X -> posizioni di get_X e set_X (-1 se assente), membri
   // ereditati compresi, calcolati a ENDCLASS da checkAccessori; li usa solo il ramo di
@@ -4755,6 +4847,11 @@ public:
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
   bool congelato=false;                                    // const profondo (change const-profondo)
   mutable bool inStampa=false;                             // il suo Print e' in corso (change metodo-print)
+  bool doneFatto=false;                                    // Done gia' eseguito, a mano o dal GC (change done-e-call)
+  virtual void call(int n,interp& in) override;            // i(...): i.Call(...)
+  virtual void callPerNome(int n,interp& in) override;
+  virtual bool chiamataPura() const override {return theClass->posCall<0 || theClass->slot(theClass->posCall)->chiamataPura();}
+  virtual string nomeChiamata() const override {return "Call";}
   string testoDaPrint() const;
   virtual void congela() override;
   void dopoScritturaInvariante(int intern);                // change invarianti
@@ -4954,6 +5051,20 @@ public:
   }
 };
 static obj* nuovoMetodoLegato(instanceObj* i,const obj* m);
+
+// change done-e-call: il Done della classe legato all'istanza. Il corpo si esegue una volta sola, e senza
+// gli invarianti: l'oggetto non serve piu'. inherited() lega invece il Done della base, un metodo come gli altri
+class methObjDone: public methObj {
+public:
+  using methObj::methObj;
+  virtual void call(int n,interp& in) override {
+	if (n==0) {
+	  if (inst->doneFatto) {in.stack[in.sp]=theNil;return;}
+	  inst->doneFatto=true;
+	}
+	methObj::call(n,in);
+  }
+};
 
 // un template di metodo generico letto da un'istanza (change metodi-generici, D3): l'istanziazione
 // si lega all'istanza; chiamato senza argomenti di tipo e' l'errore "is generic"
@@ -5333,6 +5444,7 @@ static obj* nuovoMetodoLegato(instanceObj* i,const obj* m){
 	return new methFuncObj(i,f);
   }
   const procObj* p=static_cast<const procObj*>(m);
+  if (i->classe()->posDone>=0 && m==i->classe()->slot(i->classe()->posDone)) return new methObjDone(i,p);
   if (inv) return new methObjInv(i,p);
   return new methObj(i,p);
 }
@@ -5525,6 +5637,98 @@ void classObj::calcolaInizializzatori(){
   if (campi) inizializzatori.push_back(this);
 }
 
+// --- Done, il rilascio di un'istanza (change done-e-call) ---
+// theConDone: le istanze costruite di classi con Done che non l'hanno ancora eseguito (puntatori che non
+// tengono vivo niente). Dopo la marcatura il GC chiama scegliDone: quelle non raggiunte passano, bloccate, in
+// theDoneInAttesa, e il loro Done gira al primo LINE (eseguiDoneInAttesa). L'oggetto si libera poi a una
+// raccolta successiva
+static vector<instanceObj*> theConDone,theDoneInAttesa;
+static bool theDoneInCorso=false,theFaseFinale=false;
+static void riportaErrore(std::exception_ptr ep,const string& chi="");
+
+static void scegliDone(gc::Tracer& t){
+  size_t j=0;
+  bool nuovi=false;
+  for(instanceObj* i:theConDone){
+	if (i->doneFatto) continue;                            // eseguito a mano
+	if (GC::marcato(i)) {theConDone[j++]=i;continue;}
+	theDoneInAttesa.push_back(i);
+	nuovi=true;
+  }
+  theConDone.resize(j);
+  if (!nuovi) return;
+  for(instanceObj* i:theDoneInAttesa) if (!GC::marcato(i)) {i->lock();t(i);}
+  if (!theDoneInCorso) interp::armaDone(true);
+}
+
+// a fine costruzione (anche Clone e Retrieve). Un'istanza creata dai Done di fine programma non ne ha diritto
+__attribute__((noinline,cold)) static void registraDone(instanceObj* i){
+  if (theFaseFinale || i->doneFatto) return;
+  GC::get().setDopoMarcatura(scegliDone);
+  theConDone.push_back(i);
+}
+
+// il Done di un'istanza gia' bloccata, in cima alla pila di in; un errore si scrive e si va avanti
+static void eseguiDone(instanceObj* i,interp& in){
+  const int sp=in.sp;
+  try {
+	obj* m=i->classe()->legaMetodo(i->classe()->posDone,i);
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	in.stack.pop_back();in.sp--;
+  } catch (...) {
+	in.stack.resize(sp+1);
+	in.sp=sp;
+	riportaErrore(std::current_exception(),"Done of "+i->classe()->getName()+": ");
+  }
+  i->unlock();
+}
+
+__attribute__((noinline,cold)) static void eseguiDoneInAttesa(interp& in){
+  interp::armaDone(false);
+  theDoneInCorso=true;
+  while (!theDoneInAttesa.empty()) {                       // la lista puo' crescere; chi gira ne e' gia' fuori
+	instanceObj* i=theDoneInAttesa.back();
+	theDoneInAttesa.pop_back();
+	eseguiDone(i,in);
+  }
+  theDoneInCorso=false;
+}
+
+// fine del programma, prima di liberare i moduli: i Done di tutte le istanze rimaste, dall'ultima creata
+static void eseguiDoneFinali(){
+  if (theConDone.empty() && theDoneInAttesa.empty()) return;
+  interp::armaDone(false);
+  theDoneInCorso=theFaseFinale=true;
+  vector<instanceObj*> tutte;
+  tutte.swap(theConDone);
+  for(instanceObj* i:tutte) i->lock();
+  tutte.insert(tutte.begin(),theDoneInAttesa.begin(),theDoneInAttesa.end());
+  theDoneInAttesa.clear();
+  {
+	interp in(theBuiltIn,nullptr);
+	for(size_t k=tutte.size();k-->0;) eseguiDone(tutte[k],in);
+  }
+  theDoneInCorso=theFaseFinale=false;
+}
+
+// i(...) e' i.Call(...): il metodo legato prende il posto dell'istanza sotto gli argomenti
+__attribute__((noinline,cold)) static void erroreSenzaCall(const classObj* c){
+  throw domain_error("class "+c->getName()+": Call not defined");
+}
+void instanceObj::call(int n,interp& in){
+  if (theClass->posCall<0) erroreSenzaCall(theClass);
+  obj* m=theClass->legaMetodo(theClass->posCall,this);
+  in.stack[in.sp-n]=m;
+  m->call(n,in);
+}
+void instanceObj::callPerNome(int n,interp& in){
+  if (theClass->posCall<0) erroreSenzaCall(theClass);
+  obj* m=theClass->legaMetodo(theClass->posCall,this);
+  in.stack[in.sp-n]=m;
+  m->callPerNome(n,in);
+}
+
 // la costruzione con Init: stack [classe, argomenti...]. L'istanza va sullo stack al posto della
 // classe prima di allocare il metodo legato (cosi' il GC la vede), poi il metodo legato prende il
 // suo posto (l'istanza resta raggiungibile da li') e la chiamata toglie gli argomenti lasciando il
@@ -5539,6 +5743,7 @@ template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
   if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
   in.stack[in.sp]=ist;
   if (!c->invarianti.empty()) c->invariantiValgono(ist,in,c->nomeCorto());
+  if (c->posDone>=0) registraDone(ist);
 }
 
 void classObj::call(int parmCnt,interp& interpreter){
@@ -5548,6 +5753,7 @@ void classObj::call(int parmCnt,interp& interpreter){
   interpreter.stack[interpreter.sp]=theInstance;
   if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
   if (!invarianti.empty()) invariantiValgono(theInstance,interpreter,theStringIntern.get(name));
+  if (posDone>=0) registraDone(theInstance);
 }
 
 // --- invarianti di classe (change invarianti) ---
@@ -5655,6 +5861,10 @@ void classObj::checkMetodiSpeciali(){
   posClone=controlla(iClone,2,0,"Clone must be a func with no parameters");
   posPrint=controlla(theStringIntern.add("Print"),2,0,"Print must be a func with no parameters");
   if (posPrint>=0 && !slot(posPrint)->chiamataPura()) throw domain_error("class "+getName()+": Print must be pure");
+  posDone=controlla(theStringIntern.add("Done"),1,0,"Done must be a proc with no parameters");
+  static const int iCall=theStringIntern.add("Call");
+  posCall=posizioneDi(iCall);
+  if (posCall>=0) posCall=controlla(iCall,slot(posCall)->procType()==1?1:2,-1,"Call must be a func or a proc");
   static const int iMultislice=theStringIntern.add("Multislice");
   static const int iMultistoreslice=theStringIntern.add("Multistoreslice");
   posMultislice=controlla(iMultislice,2,-1,"Multislice must be a func");
@@ -5774,6 +5984,7 @@ void instanceObj::storeslice(obj* idx,obj* value){
 struct copiaProfonda {
   ankerl::unordered_dense::map<const obj*,obj*> fatte;
   vector<lockgc_ptr<obj>> bloccate;
+  vector<instanceObj*> conDone;                            // le copie di default con Done: ne hanno diritto se la clonazione finisce
   obj* registra(const obj* o,obj* c){fatte[o]=c;bloccate.emplace_back(c);return c;}
   obj* copia(obj* v);
 };
@@ -5849,12 +6060,15 @@ instanceObj* instanceObj::copiaDiDefault(copiaProfonda& cp){
 	r->materializza(p,t,c);
   }
   if (!theClass->invarianti.empty()) theClass->invariantiValgono(r,*interpCorrente,"Clone");
+  if (theClass->posDone>=0) cp.conDone.push_back(r);
   return r;
 }
 
 obj* cloneValore(obj* v){
   copiaProfonda cp;
-  return cp.copia(v);
+  obj* r=cp.copia(v);
+  for(instanceObj* i:cp.conDone) registraDone(i);
+  return r;
 }
 
 #define BI_SELF_instance(_o_) static_cast<instanceObj*>(_o_)
@@ -6335,6 +6549,7 @@ obj* rileggiValore(fileObj* f){
   if (!c || fineV!=FINE_VALORE) l.errore("'" FINE_VALORE "' expected at the end of the value",c?f->riga:f->riga+1);
   for (instanceObj* i:l.istanze)                          // alla fine: con i cicli un'istanza era incompleta
 	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,"Retrieve");
+  for (instanceObj* i:l.istanze) if (i->classe()->posDone>=0) registraDone(i);
   return v;
 }
 
@@ -6840,6 +7055,10 @@ bool tupleType::accettaSottotipo(const obj* s) const {     // covariante posizio
 // proc e func: una funzione appartiene a un tipo funzione se la sua firma ne e' sottotipo
 bool firmaType::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
+  if (genereDi(v)==genereTipo::CLASSE) {                   // un'istanza vale la firma del suo Call (change done-e-call)
+	const classObj* k=static_cast<const instanceObj*>(v)->classe();
+	return k->posCall>=0 && sottotipo(k->slot(k->posCall)->tipoDi(),this);
+  }
   if (genereDi(v)!=genereTipo::FIRMA) return false;
   return sottotipo(v->tipoDi(),this);
 }
@@ -7952,6 +8171,50 @@ void pcodeCase::exec(interp& interpreter) const {
 
 // switch type: le regole di is (staIn con regolaIs, i predicati with girano), ma un case che non e'
 // un tipo ha il suo messaggio; any (theNil, anche come alias) e' un tipo
+// change istruzione-state: 1 v e' nello stato, 0 no, -1 v e' nil. chi: "state" o "switch state"; testo: v nel sorgente
+static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,string& nome){
+  if (v==(obj*)theNil) return -1;
+  if (instanceObj* i=dynamic_cast<instanceObj*>(v)) {
+	classObj* c=i->classe();
+	int pos=c->posizioneDi(stato);
+	if (pos<0 || !c->slot(pos)->statoDiClasse()) throw domain_error(string(chi)+": class "+c->getName()+" has no state "+theStringIntern.get(stato));
+	nome=c->slot(pos)->print();
+	return i->leggiStato(c->slot(pos))==(obj*)theTrue;
+  }
+  if (fileObj* f=dynamic_cast<fileObj*>(v)) {
+	string t=f->memoria?"file.MemFile":"file.File";
+	int k=statoFileDaNome(stato);
+	if (k<0) throw domain_error(string(chi)+": class "+t+" has no state "+theStringIntern.get(stato));
+	nome=t+"."+nomiStatiFile[k];
+	return f->inStato(k);
+  }
+  throw domain_error(string(chi)+": "+testo+" has no states: "+v->print());
+}
+pcodeState::pcodeState(const string& s):op{s}{
+  code=P_STATE;
+  size_t b=s.find(' ');
+  stato=s[0]=='-'?-1:theStringIntern.add(s.substr(0,b));
+  testo=b==string::npos || b+1>=s.size()?"the value":s.substr(b+1);
+}
+void pcodeState::exec(interp& interpreter) const {
+  if (stato>=0) {                                          // l'oggetto resta sulla pila mentre si valuta lo stato
+	string nome;
+	int r=statoOggetto(interpreter.stack[interpreter.sp],stato,"state",testo,nome);
+	if (r<0) throw domain_error("state: "+testo+" is nil");
+	if (r==0) throw domain_error("state: "+testo+" is not in state "+nome);
+  }
+  interpreter.stack.pop_back();
+  interpreter.sp--;
+}
+pcodeCaseState::pcodeCaseState(const string& s):ipcode(atoi(s.c_str())),op{s}{
+  code=P_CASE_STATE;
+  stato=theStringIntern.add(s.substr(s.find(' ')+1));
+}
+void pcodeCaseState::exec(interp& interpreter) const {
+  string nome;
+  if (statoOggetto(interpreter.stack[interpreter.sp],stato,"switch state","the value",nome)==1) interpreter.pc=interpreter.prg->getLabelPos(value);
+}
+
 void pcodeCaseType::exec(interp& interpreter) const {
   const obj* t=interpreter.stack[interpreter.sp];
   const obj* sel=interpreter.stack[interpreter.sp-1];
@@ -9906,6 +10169,7 @@ int runModule(const string& fn){
 // scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
 int eseguiELibera(const string& fn){
   int r=runModule(fn);
+  eseguiDoneFinali();
   theSys.unloadModules();
   return r;
 }
@@ -9913,7 +10177,7 @@ int eseguiELibera(const string& fn){
 // un errore a runtime non preso: una riga su stderr con modulo e riga (stdout resta al programma).
 // Lo usano main e la sessione interattiva; azzera la posizione, cosi' l'errore successivo
 // (il pezzo seguente della sessione) prende la sua
-static void riportaErrore(std::exception_ptr ep){
+static void riportaErrore(std::exception_ptr ep,const string& chi){
   cout.flush();
   try {
     std::rethrow_exception(ep);
@@ -9922,9 +10186,9 @@ static void riportaErrore(std::exception_ptr ep){
     // rilanciato conserva la riga d'origine)
     const erroreObj* err=e.errore.get();
     if (!err->modulo.empty()) cerr << err->modulo << (err->riga>0?":"+to_string(err->riga):"") << ": ";
-    cerr << err->messaggio << endl;
+    cerr << chi << err->messaggio << endl;
   } catch (const std::exception& e) {
-    cerr << thePosizioneErrore.prefisso() << e.what() << endl;
+    cerr << thePosizioneErrore.prefisso() << chi << e.what() << endl;
   } catch (...) {
     cerr << thePosizioneErrore.prefisso() << "unknown error" << endl;
   }
@@ -10133,6 +10397,7 @@ void releaseSysObjs(){
   theClockTimeType=nullptr;
   theFileType=nullptr;
   theMemFileType=nullptr;
+  for (auto& t:theStatiFile) t=nullptr;
   theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
@@ -10320,6 +10585,7 @@ int main(int argc, char** argv){
       rc=1;
     }
   }
+  eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora
   if (leggiOpzione && !testOpzione && theTestPassati+theTestFalliti+theLeggiSaltate>0) {
     cerr << "test: " << theTestPassati << " passed, " << theTestFalliti << " failed";
     if (theLeggiSaltate) cerr << ", " << theLeggiSaltate << " skipped";

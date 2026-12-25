@@ -180,5 +180,16 @@ else fallito "firme dei built-in (the interpreter failed)"; cat "$tmp/firme/usci
 mkdir "$tmp/casuali"
 if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify); then passati=$((passati+1))
 else fallito "generatori_casuali"; echo "$casuali" >&2; fi
+# change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione
+mkdir "$tmp/done"
+if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
+elif casuali=$(python3 "$qui/done_casuali.py" 1 60 "$tmp/done" "$tmp/igc"); then passati=$((passati+1))
+else fallito "done_casuali"; echo "$casuali" >&2; fi
+# change istruzione-state: programmi casuali con file, stati, switch state e risultati con uno stato
+mkdir "$tmp/stati"
+if [ -x "$tmp/igc" ]; then
+  if casuali=$(python3 "$qui/stati_casuali.py" 1 60 "$tmp/stati" "$tmp/igc"); then passati=$((passati+1))
+  else fallito "stati_casuali"; echo "$casuali" >&2; fi
+fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

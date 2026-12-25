@@ -571,6 +571,20 @@ Debug switches in `interpreter.cpp`:
   `docs/classi in cpl2.md` 1.5, `docs/tipi in cpl2.md` 5, `docs/moduli in cpl2.md`. Spec:
   `openspec/specs/class-special-methods` (plus a requirement each in `array-methods`, `dict-methods`,
   `tuple-methods`, `constant-variables`); the change is archived as `2026-12-19-clonazione`.
+- **`Done` and `Call`** (change done-e-call), two special methods. `i(args)` on an instance is `i.Call(args)` (func or proc; `class m.C: Call not
+  defined` without it; pure when `Call` is); an instance with a fitting `Call` is a **value** of a signature type (`firmaType::contieneValore`), but `C` is
+  not a subtype of it, so a marked `array[C]` is not an `array[(int: int)]`. `proc Done()` runs when the instance is released: `registraDone` puts every
+  constructed instance (also by `Clone` and `Retrieve`, not when `Init` fails) of a class with `Done` (`classObj::posDone`) in `theConDone`; after marking, the GC (`setDopoMarcatura` in
+  `gc.h`, `scegliDone`) moves the unreachable ones to `theDoneInAttesa` and keeps them alive; their `Done` runs at the next `LINE`, because `armaDone` swaps `pcodejump[P_LINE]`
+  with the label `p_line_done`: **`run()` tests nothing, and code without `Done` pays nothing.** The body runs once (`instanceObj::doneFatto`, set before it; `methObjDone`
+  for `o.Done()`), without checking invariants. An error in an automatic one is `m:4: Done of m.C: <message>` on stderr, exit code unchanged. `eseguiDoneFinali` (end of `main`, before the modules are released, also
+  after an error; each `-b` turn) runs the remaining ones; not after Ctrl-C. `Done cannot be inside a with` is a compile error. An old `.pcd` whose class has another member named `Done`/`Call`
+  fails at `ENDCLASS` (accepted by the project owner, as for `Clone`). `corpoDiretto` in `oggetti.cpp` never calls `Done` directly. `verify`: `istanzaChiamata` turns `i(args)` into the `LOADX Call` it stands
+  for (`call of C` refuted without it); `effettiDone`, at **every** `LINE`, after every call that may run code and at loop heads and `try`, forgets what the
+  `Done`s of the modules read may modify (`effettiDeiDone`: 0 nothing, 1 variables, 2 everything, also when a module cannot be read or `Retrieve` is used). **A new pcode that modifies an object needs a case in `registraContenuto`.** `o.Done()` is never resolved. Callgrind: `fib(20)` 22.339.003 -> 22.339.786,
+  method loop 35.099.108 -> 35.100.871 (start-up only), +2 `Ir` per construction. Random programs, run by an interpreter that collects at every allocation: `done_casuali.py <first seed> <count> <dir> <interpreter>` (60 of them in `verify_test.sh`; with `effettiDeiDone` always 0 it finds 15 wrong out of
+  100). Fixtures: `test/done.cpl`, `test/call.cpl`, `test/done_err.cpl`, `test/verifica/done_call.cpl`, `dichiarazioni/c36`-`c39`. Manuals: `docs/classi in cpl2.md` 1.5, `docs/verify in cpl2.md` 5.4. Spec:
+  `openspec/specs/instance-release` (plus requirements in `class-special-methods`, `type-checking`, `pure-functions`, `contract-verifier`); the change is archived as `2026-12-25-done-e-call`.
 - **Multiple indexes** (change indici-multipli): in an expression `r[e1, ..., en]` (n >= 2) and
   `r[e1, ..., en] := v` (`ref ::= ref LSQ indice COMMA indice_list RSQ`, `aexpr ::= ... ASSIGN expr`,
   `indice ::= expr | kwt`; zero lemon conflicts) emit `MULTISLICE n` / `MULTISTORESLICE n` (160/161,
@@ -920,7 +934,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 165 of the 173 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 167 of the 175 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1482,6 +1496,26 @@ calling a method of its own state recurses forever). Fixtures: `test/stati_class
 only obligation is on an approximate path; same result with z3 4.8.12 and 4.13.3). Design notes: `stati.cpl`.
 Spec: `openspec/specs/class-states` (plus a requirement in `contract-verifier`); the change is
 archived as `2026-12-13-stati-classi`.
+
+**`state` and `switch state`** (change istruzione-state): `state f.Opened[, g.Closed]` is a kind of `assert` that takes only states (always on, also without `-c`;
+messages name the object as written); `switch state e` has `case Opened, Closed` (bare state names) and `case nil`; no `else` means no branch, not an error.
+**`state` is contextual**, not reserved: `passaToken` gives `TOK_STATE` only at the start of a statement followed on the same line by a name or `this`
+(`seguitoDaNome`), or after `switch`; `state := 1`, `state.x`, `state(1)` are the variable. P-code (no version bump, neither in `pcodejump[]`): `<object> STATE
+"<State> <text>"` (174, pops) and `CASE_STATE "<label> <State>"` (175, jumps like `CASE_TYPE`, the selector stays); a `switch state` without `else` ends with
+`STATE "- <line>"` instead of `POP`, a mark for `verify` only. **States of `file.File`/`file.MemFile`**: `Opened`, `Closed`, `Readable`, `Writable`, accessors
+(`get_Opened`...) and types (`file.File.Opened`: `statoFileType`, genre `STATO_FILE`, `theStatiFile`); **a new state of a native type goes in `statoOggetto`, in
+`nativi/`, in `testiFirme`**. **The type of `result` is checked again at `ENDFUNC`** with `-c` (`controllaFineFunc`, it used to be only for `nil`): base types are skipped, so states,
+`with` types and containers are what it catches; an old `.pcd` run with `-c` gets it too. `verify`: obligations `state f.X` and `switch state covers every state` (never
+refuted), `type of result` at the end for a type that may stop holding, and that type is a fact after the call. A `File` has a mode (`modoIn`, `scriviModo`, `condizioneFile`):
+genres `#file`/`#memfile` with `$k` for a state, state versions 5 (mode written), 6 (a `Done` that touches files), 7 (a loop that touches no file: `cicliFile`); obligations `pre
+of File.Read`... **A new method of `File` that needs or changes the mode goes in `condizioneFile`/`effettoFile`.** `misto.c` leaves both pcodes to the interpreter; `hashIstr` and
+`hashFunz` hash state and text, not label nor line. Callgrind: `fib(18)` 9.876.116 -> 9.881.548, method loop 55.287.237 -> 55.292.660 (start-up only); with `-c`
+12.110.041 -> 12.416.452 and 64.149.550 -> 64.874.972. Random programs run by an interpreter that collects at every allocation: `stati_casuali.py <first seed> <count> <dir>
+<interpreter> [<verify>]` (60 of them in `verify_test.sh`). A program that uses `Retrieve` anywhere forgets the modes at every `LINE` (`effettiDeiDone` = 2: a loaded module may have a
+`Done`), so nearly all its `pre of File.*` are `not proved`. Not done: that case, narrowing a variable's type after `state`, a state in a container or an attribute for files, states of
+generic classes and of other modules in `verify`. Fixtures: `test/state.cpl`, `test/state_err.cpl`, `test/verifica/stati_istruzione.cpl`. Manuals: `docs/stati nelle classi.md`
+7.1, 7.2, 8, `docs/moduli in cpl2.md` 4.2, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/state-statement`, `state-switch` (plus requirements in
+`class-states`, `file-module`, `type-checking`, `contract-verifier`); the change is archived as `2026-12-25-istruzione-state`.
 
 **Pure functions** (change funzioni-pure): `pure` after the parameters of a func/proc/method, where
 `local` goes (both allowed, any order, each once: `'pure' is repeated`; nonterminal `modif_funz`,

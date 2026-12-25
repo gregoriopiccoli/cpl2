@@ -121,7 +121,7 @@ serializzazione_mod2 caricato
 0
 <MemFile rw> uno due
 case file.File
-16
+20
 8: Save: cannot serialize <func str serializzazione.testo(any v) -- pcode> at value[1]["f"]
 8: Save: cannot serialize <File closed> at value.f
 8: Save: cannot serialize <instance of serializzazione_mod.scatola[int]> at value

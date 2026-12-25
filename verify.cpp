@@ -60,7 +60,7 @@ static int effettiOpzione=0;       // change reads-modifies
 static bool raccogliTipi=false;
 
 static bool eSalto(int c){
-  return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE || c==P_CASE_TYPE ||
+  return c==P_GOTO || c==P_IF_FALSE || c==P_IF_AND || c==P_IF_OR || c==P_CASE || c==P_CASE_TYPE || c==P_CASE_STATE ||
          c==P_FOR_TEST || c==P_FOREACH_NEXT;
 }
 
@@ -514,8 +514,22 @@ struct Effetti {
   map<Voce,Punto> letti, scritti;
   vector<pair<shared_ptr<Effetti>,Voce>> chiama;     // la funzione chiamata e da dove viene il ricevente
   bool ignotoL=false, ignotoS=false, chiuso=false;
+  bool contenuto=false;      // change done-e-call (solo per i Done): puo' modificare oggetti diversi da this
+  bool file=false;           // change istruzione-state (solo per i Done): apre o chiude un file
   Punto motivoL, motivoS;
 };
+// change done-e-call: un Done automatico gira a un LINE qualunque. doneEff: gli effetti dei Done delle classi
+// dei moduli letti; nomeDone: un modulo letto dichiara una proc Done; doneIgnoto: un modulo non si e' potuto
+// leggere, o Retrieve ne carica altri
+static vector<shared_ptr<Effetti>> doneEff;
+static map<pair<Modulo*,int>,bool> cicliFile;       // change istruzione-state (Esec::cicliAperti)
+static long modiPersi=0;
+static bool inVerifica=false;
+static bool nomeDone=false, doneIgnoto=false, doneNoti=false;    // doneNoti: gli effetti di tutti sono calcolati
+static bool eDone(const string& unita){ return unita.size()>5 && unita.compare(unita.size()-5,5,".Done")==0; }
+// 0: nessun Done puo' cambiare qualcosa; 1: solo le variabili in solo (del modulo corrente; altre: di un altro
+// modulo, che un parametro @ puo' raggiungere); 2: qualunque cosa
+static int effettiDeiDone(set<string>& solo,bool& altre);
 static Effetti* registro=nullptr;     // l'unita' che si sta registrando
 static int registroMuto=0;            // effetti() non e' codice sconosciuto: si sa gia' che cosa fa
 static int registroRiga=0;
@@ -779,6 +793,10 @@ static const char* const testiFirme[]={
   "func str clocktime.Format(str pattern:=\"HH:mm:ss\")",
   "proc File.Open(str! name, str! mode:=\"r\")",
   "proc File.Close()",
+  "func bool File.get_Opened()",
+  "func bool File.get_Closed()",
+  "func bool File.get_Readable()",
+  "func bool File.get_Writable()",
   "func bool File.Eof()",
   "func str File.Read()",
   "func str File.ReadAll()",
@@ -987,7 +1005,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_FUNC_TYPE: pop=(int)n+1; push=1; return true;
     case P_PROC_TYPE: pop=(int)n; push=1; return true;
     case P_VAR_STORE: case P_BLOCK_VAR_STORE: pop=2; push=1; return true;
-    case P_POP: case P_TYPEDECL: pop=1; return true;
+    case P_POP: case P_TYPEDECL: case P_STATE: pop=1; return true;
     case P_PRINT: case P_PRINT_CONT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_IMPORT:
     case P_IMPLEMENTS: case P_INHERIT: case P_RAISE: case P_IMPLEMENTS_FUNC:
       pop=(int)n; return true;
@@ -1017,6 +1035,16 @@ static string genereTipo(int code){
   }
   return "";
 }
+// change istruzione-state: file.File e file.MemFile sono i generi "#file" e "#memfile", con "$k" lo stato k
+static int statoFile(const string& n){ return n=="Opened"?0:n=="Closed"?1:n=="Readable"?2:n=="Writable"?3:-1; }
+static bool eFile(const string& g){ string b=classeBase(g); return b=="#file" || b=="#memfile"; }
+static int statoDiFile(const string& g){ size_t d=g.find('$'); return d==string::npos || g[0]!='#'?-1:atoi(g.c_str()+d+1); }
+// il tipo s sta nel tipo t (fileType, memFileType, statoFileType::accettaSottotipo)
+static bool sottoFile(const string& s,const string& t){
+  if (classeBase(t)=="#memfile" && classeBase(s)!="#memfile") return false;
+  int a=statoDiFile(s), b=statoDiFile(t);
+  return b<0 || a==b || (b==0 && a>=2);
+}
 static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator"; }
 
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
@@ -1024,7 +1052,8 @@ static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict"
 // un'istanziazione; valore: un letterale (l'argomento valore di un'istanziazione)
 struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false;
                string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore;
-               Modulo* simbolo=nullptr; };   // change moduli-verify: il simbolo di un import (q in q.C)
+               Modulo* simbolo=nullptr;      // change moduli-verify: il simbolo di un import (q in q.C)
+               bool modFile=false; };        // change istruzione-state: il simbolo di import file
 // change moduli-verify: il tipo del nome n del modulo letto q visto dal modulo corrente (una classe,
 // un enum, un alias, qualificati); false se n non e' un tipo di q
 static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d);
@@ -1283,7 +1312,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (d.par<0 && aliasModulo.count(n) && !classiModulo.count(n) && !risolviAlias(n,d)) d=TipoD();
         // change moduli-verify: q in q.C, il simbolo di un import di un modulo letto
         if (d.par<0 && d.t==T_UNK && d.cls.empty() && !classiModulo.count(n) && !aliasModulo.count(n) &&
-            !enumModulo.count(n) && !tipiModulo.count(n)) d.simbolo=simboloDi(n);
+            !enumModulo.count(n) && !tipiModulo.count(n)) { d.simbolo=simboloDi(n); d.modFile=n=="file" && nativiImportati.count(n); }
         pila.push_back(d);
         break;
       }
@@ -1309,6 +1338,8 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         TipoD& d=pila.back();
         if (d.simbolo) { Modulo* q=d.simbolo; if (!tipoDiAltroModulo(q,x.op,d)) d=tipoD(T_UNK); d.simbolo=nullptr; }
         else if (d.t==T_CLS && d.par<0 && d.cls.find('$')==string::npos && membroStato(d.cls,x.op,o,sk)) d.cls=o+"$"+to_string(sk);
+        else if (d.modFile && (x.op=="File" || x.op=="MemFile")) { d=tipoD(T_OTHER); d.cls=x.op=="File"?"#file":"#memfile"; }
+        else if (d.t==T_OTHER && (d.cls=="#file" || d.cls=="#memfile") && statoFile(x.op)>=0) d.cls+="$"+to_string(statoFile(x.op));
         else d=tipoD(T_UNK);
         break;
       }
@@ -1359,7 +1390,7 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
       case P_STORE: w.insert(n); w.insert("m:"+n); break;
       case P_STORE_RESULT: w.insert("result"); break;
       case P_CALL: case P_LOADX: case P_STOREX: case P_SLICE: case P_STORESLICE: case P_IS:
-      case P_MULTISLICE: case P_MULTISTORESLICE: case P_YIELD:
+      case P_MULTISLICE: case P_MULTISTORESLICE: case P_YIELD: case P_STATE: case P_CASE_STATE:
         mod=true; break;
       case P_PRINT: case P_PRINT_CONT: case P_DICT: case P_RAISE: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME:
       case P_INVARIANT: case P_COMPR_APPEND:
@@ -1437,6 +1468,7 @@ static bool sottotipoCerto(const TipoS& S,const TipoS& T){
   if (sb!=tb) return false;
   if (sb==T_INT || sb==T_BOOL) return true;
   if (sb==T_CLS) return derivaDa(S.cls,T.cls)==1;
+  if (eFile(S.cls) && eFile(T.cls)) return sottoFile(S.cls,T.cls);
   if (S.cls.empty() || S.cls!=T.cls) return false;
   if (!genereContenitore(S.cls)) return true;
   if (S.args.empty() || S.args.size()!=T.args.size()) return false;
@@ -1493,7 +1525,7 @@ static int sottotipo3(const TipoS& S,const TipoS& T){
   int r=1;
   if (sb==T_CLS) { int d=derivaDa(S.cls,T.cls); if (d==0) return 0; if (d<0) r=-1; }
   else if (sb==T_OTHER) {
-    if (S.cls!=T.cls) return 0;
+    if (S.cls!=T.cls && !(eFile(S.cls) && eFile(T.cls) && sottoFile(S.cls,T.cls))) return 0;
     if (S.args.size()!=T.args.size()) return 0;
     for (size_t k=0;k<S.args.size();k++) { int x=sottotipo3(S.args[k],T.args[k]); if (x==0) return 0; if (x<0) r=-1; }
   }
@@ -1710,7 +1742,8 @@ struct Esec {
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
     bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0 ||
-                 nome.compare(0,7,"import ")==0 || nome.compare(0,11,"constraint ")==0;
+                 nome.compare(0,7,"import ")==0 || nome.compare(0,11,"constraint ")==0 ||
+                 (nome.compare(0,6,"state ")==0 && nome.compare(0,9,"state of ")!=0 && nome.compare(0,10,"state for ")!=0) || nome.compare(0,13,"switch state ")==0;
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
@@ -1860,6 +1893,12 @@ struct Esec {
   // uno, uno marcato dal suo tipo
   string delGenere(const Val& v,const TipoS& T,bool& approx){
     if (v.di.empty()) return ignoto(approx);
+    if (eFile(T.cls)) {                                  // change istruzione-state
+      if (!eFile(v.di)) return "false";
+      string ok="true";
+      if (classeBase(T.cls)=="#memfile" && v.di!="#memfile") { if (v.esatta) return "false"; ok=ignoto(approx); }
+      return statoDiFile(T.cls)<0?ok:eAnd(ok,modoFile(v,statoDiFile(T.cls),approx));
+    }
     if (v.di[0]!='#' || v.di!=T.cls) return "false";   // un'istanza, o un altro genere
     if (!genereContenitore(T.cls)) return "true";
     if (v.elementi) {
@@ -1921,13 +1960,28 @@ struct Esec {
   // la fine di una func il cui risultato esclude nil: con -c l'interprete controlla un result mai
   // assegnato come result := nil (change risultato-assegnato), quindi l'obbligo "type of result"
   // e' che result non sia nil, sulla riga di ENDFUNC (quella dell'end, o dell'ultimo post)
+  static bool mutevole(const TipoS& T){
+    if (T.cls.find('$')!=string::npos) return true;
+    if (T.with>=0) return T.t==T_ANY || T.t==T_CLS || T.t==T_CLSN || genereContenitore(T.cls) || eFile(T.cls);
+    if (eUnione(T)) for (const TipoS& a:T.args) if (mutevole(a)) return true;
+    return false;
+  }
   void risultatoAllaFine(){
     if (!u || !u->func || u->generatore || !st.vivo || prg[u->fine].code!=P_ENDFUNC) return;   // un'astratta non arriva in fondo
     // solo i tipi modellati: T! con T parametro di tipo e' sconosciuto (una scrittura in result da'
     // un valore nuovo, che verify non sa se nil); l'interprete lo controlla comunque
-    if (u->risPar>=0 || u->ris==conNil(u->ris)) return;
+    // change istruzione-state: uno stato, o un with su un oggetto: dopo result := ... il valore puo' essere cambiato
+    TipoS T; if (u->risTs) T=*u->risTs; else { T.t=u->ris; T.cls=u->risCls; }
     auto r=st.vars.find("result");
     if (r==st.vars.end()) return;
+    if (u->risPar<0 && mutevole(T)) {
+      for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+      bool prima=erroreCerto;
+      controllaTipo1("result",T,r->second.v);
+      erroreCerto=prima;
+      return;
+    }
+    if (u->risPar>=0 || u->ris==conNil(u->ris)) return;
     for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
     string ok=C().def("Bool",eNot(tagE(r->second.v,0)));
     obbligo("type of result",ok,eNot(ok),true,r->second.v.approx);
@@ -1974,7 +2028,7 @@ struct Esec {
   Val adatta(Ty t,const Val& v){
     if (t==T_CLS || t==T_CLSN) return v;   // un'istanza non si adatta
     if (t==T_OTHER || t==T_OTHERN) {
-      if (v.tag=="3" || v.tag=="0") return v;
+      if (v.tag=="3" || v.tag=="0" || eFile(v.di)) return v;       // un file non si promuove: resta lui
       return nuovoDi(C(),t,true);
     }
     if (t==T_UNK) return nuovoDi(C(),t,true);
@@ -2087,6 +2141,54 @@ struct Esec {
     lega(unita[i->second].eff,ric);
     return true;
   }
+  // change done-e-call: quello che un Done automatico puo' cambiare, a un LINE o durante una chiamata. Non e' un
+  // effetto della funzione che si sta registrando
+  void effettiDone(){
+    set<string> solo; bool altre=false;
+    int e=effettiDeiDone(solo,altre);
+    if (e<2) for (auto& d:doneEff) if (d->file) {
+      modiPersi++;
+      Ctx::Versione v; v.tipo=6; v.madre=st.stato;
+      st.stato=nuovaVersione(v);
+      break;
+    }
+    if (e==0) return;
+    if (e==2) { Muto m; effetti(); return; }
+    for (auto it=st.vars.begin();it!=st.vars.end();) {
+      Var& x=it->second;
+      bool m=it->first.compare(0,2,"m:")==0;
+      if (x.cost || (!x.rif && !solo.count(m?it->first.substr(2):it->first))) { ++it; continue; }
+      if (funzione && m) { it=st.vars.erase(it); continue; }
+      if (x.rif || !funzione) x.v=nuovoVar(x,x.tv);
+      ++it;
+    }
+  }
+  // nel corpo di un Done: un'istruzione che puo' modificare un oggetto diverso da this
+  void registraContenuto(const Ins& x){
+    if (!u || !eDone(u->nome) || registro->contenuto) return;
+    bool altro=false;
+    switch (x.code) {
+      case P_STORESLICE: case P_MULTISTORESLICE: case P_LOADREF: case P_CONST: altro=true; break;
+      case P_STOREX: {
+        if (st.pila.size()<2) break;
+        const Val& r=cima(1);
+        altro=!(r.simbolo || r.tm || (haThis && r.id==thisLegato.id && !r.id.empty() && membroNoto(r,primaParola(x.op))));
+        break;
+      }
+      case P_CALL: {
+        if (st.pila.size()<(size_t)x.n+1) break;
+        const Val& c=cima((int)x.n);
+        if (c.bi<0) { altro=c.natF.empty(); if (c.natF.compare(0,2,"m:")==0) registro->file=true; }
+        else {
+          const FirmaBI& f=firmeBI[c.bi]; altro=f.muta || f.cont=="generator";
+          if (f.nome=="Open" || f.nome=="Close" || f.nome=="SetText") registro->file=true;
+        }
+        break;
+      }
+      default: break;
+    }
+    if (altro) registro->contenuto=true;
+  }
   // le letture e le scritture dirette di un pcode; muto: il pcode puo' chiamare effetti(), ma si sa che non
   // esegue codice. Ritorna la voce del valore che lascera' sulla pila
   Voce registraPcode(const Ins& x,bool& muto){
@@ -2162,6 +2264,7 @@ struct Esec {
     if (profondita==0) registroRiga=riga;
     pcodeCorrente=k;
     bool muto=false;
+    registraContenuto(x);
     Voce v=registraPcode(x,muto);
     int c=x.code;
     // i File: il tipo file.File, i nomi dichiarati con quel tipo, i loro metodi
@@ -2191,6 +2294,7 @@ struct Esec {
   // e i parametri @ (che possono essere un altro nome di una di quelle) come sempre
   void effetti(const set<string>* solo=nullptr){
     if (registro && !registroMuto) ignoto(true,true);
+    modiPersi++;
     st.stato=++C().versioni;
     eventoCongelo();            // una chiamata puo' congelare (const su un parametro)
     for (auto it=st.vars.begin();it!=st.vars.end();) {
@@ -2275,6 +2379,7 @@ struct Esec {
   // s con le variabili di w (e, se mod, quelle toccate da una chiamata) qualunque
   Stato havoc(const Stato& s,const set<string>& w,bool mod){
     Stato salva=st;
+    long mp=modiPersi;         // gli effetti del corpo si contano dove si esegue
     st=s;
     for (const string& n:w) {
       auto it=st.vars.find(n);
@@ -2283,12 +2388,14 @@ struct Esec {
       if (funzione && n.compare(0,2,"m:")==0 && !it->second.cost) { st.vars.erase(it); continue; }
       if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
     }
+    effettiDone();
     if (mod) { Muto m; effetti(); }     // il corpo si esegue comunque: i suoi effetti si registrano li'
     st.stato=++C().versioni;   // il ciclo o il try possono aver scritto negli oggetti
     eventoCongelo();           // ... e congelato (un const nel corpo, a un altro giro)
     st.approx=true;
     Stato r=st;
     st=salva;
+    modiPersi=mp;
     return r;
   }
 
@@ -2321,8 +2428,17 @@ struct Esec {
     r.tag=C().def("Int",t); r.i=C().def("Int",i); r.b=C().def("Bool",b);
     r.approx=approx; r.opaco=opaco;
     // la classe resta se e' la stessa in ogni ramo (esatta solo se lo e' ovunque)
-    r.di=vs[0]->di; r.esatta=true;
-    for (const Val* v:vs) { if (v->di!=r.di) r.di.clear(); r.esatta&=v->esatta; }
+    // change istruzione-state: un ramo che di certo non da' un oggetto (nil, un int) non conta: classe e identita'
+    // valgono solo con etichetta 3
+    r.esatta=true;
+    const Val* o=nullptr;
+    for (const Val* v:vs) if (v->opaco || vs.size()<2) {
+      if (!o) { o=v; r.di=v->di; r.id=v->id; }
+      if (v->di!=r.di && eFile(v->di) && eFile(r.di)) { r.di="#file"; r.esatta=false; }      // un MemFile e' anche un File
+      else if (v->di!=r.di) r.di.clear();
+      if (v->id!=r.id) r.id.clear();
+      r.esatta&=v->esatta;
+    }
     if (r.di.empty()) r.esatta=false;
     return r;
   }
@@ -2878,10 +2994,27 @@ struct Esec {
     if (cont.empty()) {
       static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
         {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"},
-        {"#generator","generator"}};
+        {"#generator","generator"},{"#file","File"},{"#memfile","MemFile"}};
       auto g=generi.find(r.di);
-      if (g==generi.end()) return false;
+      if (g==generi.end() || r.tipo) return false;
       cont=g->second; metodo=true;
+      if (cont=="MemFile" && !indiceBI.count({cont,n})) cont="File";
+      // change istruzione-state: f.Opened, l'accessore
+      if (cont=="File" && statoFile(n)>=0) {
+        Val f=pop();
+        assumi(tagE(f,3));
+        bool ap=false;
+        string c=modoFile(f,statoFile(n),ap);
+        push(vBool(c,ap));
+        return true;
+      }
+    }
+    // change istruzione-state: file.File, il tipo
+    if (cont=="file" && (n=="File" || n=="MemFile")) {
+      pop();
+      Val t=vTipo(T_OTHER); t.di=n=="File"?"#file":"#memfile";
+      push(t);
+      return true;
     }
     if (costantiBI.count({cont,n})) {
       pop();
@@ -2896,7 +3029,7 @@ struct Esec {
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
     if (cont=="generator") { v.genInf=sempreAperto(k,ric); v.ric=make_shared<Val>(ric); }     // qui genInf: certamente aperto
-    if (cont=="array" || cont=="dict" || cont=="tuple") v.ric=make_shared<Val>(ric);
+    if (cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
   }
@@ -2945,7 +3078,8 @@ struct Esec {
       nuovoOggetto(v);
       return v;
     }
-    return nuovoDi(C(),T_ANY,true);   // any, File (o nil)
+    if (t=="File") { Val v=nuovoDi(C(),T_OTHER,true); v.di="#file"; v.esatta=true; return v; }     // o nil
+    return nuovoDi(C(),T_ANY,true);
   }
 
   // change domini-builtin-verify: le condizioni che l'interprete controlla nel corpo dei built-in
@@ -3137,6 +3271,7 @@ struct Esec {
     bool perNome=false;
     for (const Val& v:raw) if (!v.nomeArg.empty() || !v.rif.empty()) perNome=true;
     if (f.conRif) {
+      if (f.cont=="File") condizioneFile(f,nome,raw,ric);
       for (const Val& a:raw) if (!a.rif.empty()) {
         auto it=st.vars.find(a.rif);
         if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
@@ -3211,6 +3346,8 @@ struct Esec {
              (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
     if (f.cont=="generator" && ric) { scrivo(ric->radice); metodoGeneratore(f.nome,*ric,genAperto); return; }
     condizioniBI(f,nome,arg,ric);
+    bool delFile=f.cont=="File" || f.cont=="MemFile" || f.cont=="file";      // change istruzione-state
+    if (delFile) condizioneFile(f,nome,arg,ric);
     if (f.muta && ric) {
       if (f.cont=="array" && f.nome=="Append" && arg.size()>=1) obbligoElemento(*ric,arg[0]);
       else if (f.cont=="array" && f.nome=="Append") obbligoElemento(*ric,Val());
@@ -3221,7 +3358,8 @@ struct Esec {
     // change reads-modifies: un metodo che modifica il ricevente (anche un File); i built-in non puri non toccano
     // le variabili dei moduli, salvo Retrieve, che carica moduli ed esegue inizializzatori e invarianti
     if (ric && (f.muta || (!f.puro && f.cont!="value"))) scrivo(ric->radice);
-    if (!f.puro) { Muto m(f.nome!="Retrieve"); effetti(); }
+    if (delFile && f.nome!="Retrieve") effettoFile(f,arg,ric);
+    else if (!f.puro) { Muto m(f.nome!="Retrieve"); effetti(); }
     else if (f.muta) {
       // change indici-chiavi-verify: la lunghezza di un array dopo Append/Insert/Remove/Clear
       string l0; bool e0=false;
@@ -3242,6 +3380,14 @@ struct Esec {
       }
     }
     Val r=risultatoBI(f);
+    if (f.cont=="file" && f.nome=="Open") {                // nil, o un file nuovo aperto in quel modo
+      if (r.id.empty()) r.id=nuovaIdentita();
+      nuovoOggetto(r);
+      oggettoNuovo(r,false);
+      bool ap=false;
+      string m=modoAperto(arg,ap);
+      if (!m.empty()) scriviModo(r,m,ap);
+    }
     // change contenitori-verify: Clone() di un array, dict o tupla: una copia nuova dello stesso
     // genere e con lo stesso marchio, mai congelata
     if (f.nome=="Clone" && ric && (f.cont=="array" || f.cont=="dict" || f.cont=="tuple")) {
@@ -3670,6 +3816,7 @@ struct Esec {
     }
     if (T.cls.compare(0,3,"#e:")==0) { n=nomeSorgente(T.cls.substr(3)); return n.empty()?"":n+bang; }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
+    if (eFile(T.cls)) return !nativiImportati.count("file")?"":(classeBase(T.cls)=="#file"?"file.File":"file.MemFile")+bang;
     if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator") {
       if (T.args.empty()) return "";
       for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
@@ -3946,12 +4093,37 @@ struct Esec {
   // corpo, se e' un generatore, sono gia' registrati
   void chiamata(int k,int qui){
     legataQui=false;
+    size_t dove=st.pila.size()-1-(size_t)min((long long)st.pila.size()-1,prg[qui].n);
+    bool codice=!st.pila.empty() && (st.pila[dove].bi<0 || !firmeBI[st.pila[dove].bi].puro);
+    if (codice) istanzaChiamata(dove);
     chiamata1(k,qui);
+    if (codice) effettiDone();
     bool l=legataQui;
     legataQui=false;
     if (!st.pila.empty() && st.pila.back().genLegato!=l && !st.pila.back().tipo) st.pila.back().genLegato=l;
   }
   bool legataQui=false;
+  // change done-e-call: i(...) e' i.Call(...): al posto dell'istanza il suo metodo Call, come lo legge LOADX
+  void istanzaChiamata(size_t dove){
+    const Val& c=st.pila[dove];
+    if (c.tipo || !c.opaco || c.di.empty() || strchr("#@&",c.di[0]) || !c.classe.empty() || !c.func.empty() || !c.metodo.empty()) return;
+    string loc, di=classeBase(c.di);
+    Modulo* q=moduloDiNome(di,loc);
+    bool certa, ha;
+    if (q) { InModulo g(q); certa=tabellaCerta(loc); ha=membroCertoDi(loc,"Call"); }
+    else { certa=tabellaCerta(di); ha=membroCertoDi(di,"Call"); }
+    if (ha) {
+      static Ins leggi; leggi.code=P_LOADX; leggi.op="Call";
+      vector<Val> sopra(st.pila.begin()+dove+1,st.pila.end());
+      st.pila.resize(dove+1);
+      if (prg.size()==prg.capacity()) return;             // leggiPcd ne riserva: le referenze a prg[k] restano buone
+      prg.push_back(leggi);
+      int k=(int)prg.size()-1;
+      passo(k);
+      prg.pop_back();
+      st.pila.insert(st.pila.end(),sopra.begin(),sopra.end());
+    } else if (certa && c.esatta) obbligoFisso("call of "+di,0,"class "+(q?di:nomeModulo+"."+di)+": Call not defined");
+  }
   void chiamata1(int k,int qui){
     long long n=prg[qui].n;
     int narg=(int)n;
@@ -3983,8 +4155,15 @@ struct Esec {
       push(v);
       return;
     }
+    // change istruzione-state: file.File(), file.MemFile()
+    if (callee.tipo && (callee.di=="#file" || callee.di=="#memfile")) {
+      if (narg>0) obbligoFisso("arguments of file."+string(callee.di=="#file"?"File":"MemFile"),0,
+                               string("file.")+(callee.di=="#file"?"File":"MemFile")+": the constructor takes no parameters");
+      push(fileNuovo(callee.di.c_str(),callee.di=="#file"?"0":"3",false));
+      return;
+    }
     // change moduli-verify: una func o un metodo di un altro modulo letto
-    if (callee.modF && callee.modF!=M) { if (chiamataAltroModulo(callee,arg,narg,qui)) return; }
+    if (callee.modF && callee.modF!=M && !eDone(callee.metodo)) { if (chiamataAltroModulo(callee,arg,narg,qui)) return; }
     auto f=funcModulo.find(callee.func);
     // change argomenti-nome-verify: con argomenti per nome, referenze e variadici (non con lo spread):
     // l'abbinamento dell'interprete; un errore e' l'obbligo certo arguments of f e la chiamata resta
@@ -4000,7 +4179,8 @@ struct Esec {
       }
     }
     // change chiamate-metodi-verify: un metodo di un ricevente esatto, con this legato al ricevente
-    if (!spread && !callee.metodo.empty() && !callee.modF && callee.ric) {
+    // change done-e-call: non un Done, che la seconda volta non esegue il corpo
+    if (!spread && !callee.metodo.empty() && !callee.modF && callee.ric && !eDone(callee.metodo)) {
       for (Unita& g:unita) {
         if (!g.metodo || g.nome!=callee.metodo) continue;
         if (g.ok) {
@@ -4341,8 +4521,11 @@ struct Esec {
         r.approx=false;                                    // non nil e del tipo dichiarato, di certo
       }
       if (nonNilR && rt==conNil(rt)) C().assioma(eNot(tagE(r,0)));   // any, tipi sconosciuti
-      // change with-verify: un risultato di un tipo with: con -c il valore e' stato controllato
-      if (risTs && risTs->with>=0 && predicatoStabile(risTs->with)) { bool ap=false; assumi(entra(*risTs,r,ap)); }
+      // change with-verify: un risultato di un tipo with: con -c il valore e' stato controllato. Change
+      // istruzione-state: alla fine della func, quindi vale adesso (prima di un Done automatico) anche per uno stato e
+      // per un predicato che dipende dal contenuto
+      if (risTs && risTs->with>=0) { bool ap=false; assumi(entra(*risTs,r,ap)); }
+      else if (!risTs && (risCls[0]=='#' || moduloLocale(risCls)) && risCls.find('$')!=string::npos) ipotesiStato(risCls,r);
       // una func pura: il risultato e' l'applicazione della sua funzione agli argomenti; e, se
       // implementa astratte pure del modulo, quella di ciascuna con lei come implementazione
       if (!g.metodo && !targs) {
@@ -4604,7 +4787,7 @@ struct Esec {
       auto it=C().vers.find(s);
       if (it==C().vers.end()) return s;
       const Ctx::Versione& v=it->second;
-      if (v.tipo==1 || v.tipo==3) { s=v.madre; continue; }
+      if (v.tipo==1 || v.tipo==3 || v.tipo==5 || v.tipo==6) { s=v.madre; continue; }
       if (v.tipo==4) {
         int r=-1;
         for (int m:v.madri) { int x=sCont(m); if (r<0) r=x; else if (r!=x) return s; }
@@ -4640,7 +4823,7 @@ struct Esec {
   // attraversata e' esatta; basi le versioni base raggiunte
   vector<string> attrIn(const InfoAttr& a,const string& p,int s,bool& pulita,set<int>& basi){
     auto it=C().vers.find(s);
-    if (it==C().vers.end()) { basi.insert(s); return baseAttr(a,p,s); }
+    if (it==C().vers.end() || it->second.tipo==7) { basi.insert(s); return baseAttr(a,p,s); }
     const Ctx::Versione& v=it->second;
     switch (v.tipo) {
       case 1: {
@@ -4950,6 +5133,7 @@ struct Esec {
     c.pc=f.st.pc;
     c.approx=v.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
+    effettiDone();
     if (f.st.stato!=st.stato) { effettiCatena++; c.approx=true; Muto m; effetti(); }   // gia' registrati da f
     else memoCatena[chiave]=c;
     return c;
@@ -4968,7 +5152,7 @@ struct Esec {
   static bool predicatoStabile(int k){
     for (int j=k+1;j<fineDi[k];j++) {
       int c=prg[j].code;
-      if (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE || c==P_IS || c==P_CASE_TYPE) return false;
+      if (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE || c==P_IS || c==P_CASE_TYPE || c==P_CASE_STATE) return false;
       if ((c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) && primaParola(prg[j].op)!="this") {
         string n=primaParola(prg[j].op);
         if (tipiModulo.count(n) || !(funcModulo.count(n) || classiModulo.count(n) || aliasModulo.count(n) || enumModulo.count(n))) return false;
@@ -5032,6 +5216,7 @@ struct Esec {
     c.pc=f.st.pc;
     c.approx=r.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
+    effettiDone();
     if (f.st.stato!=st.stato) { c.approx=true; Muto m; effetti(); }
     else memoCatena[chiave]=c;
     return c;
@@ -5117,6 +5302,7 @@ struct Esec {
   }
   // fine di un metodo (e di Init): l'invariante su this
   void invarianteAllaFine(){
+    if (u && eDone(u->nome)) return;                       // change done-e-call: dopo Done non si controllano
     if (st.vivo && u) for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
     invarianteQui();
   }
@@ -5219,7 +5405,7 @@ struct Esec {
       auto it=C().vers.find(s);
       if (it==C().vers.end()) return s;
       const Ctx::Versione& v=it->second;
-      if (v.tipo>=1 && v.tipo<=3) { s=v.madre; continue; }
+      if ((v.tipo>=1 && v.tipo<=3) || v.tipo==5 || v.tipo==6) { s=v.madre; continue; }
       if (v.tipo==4) {
         int r=-1;
         for (int m:v.madri) { int x=sGen(m); if (r<0) r=x; else if (r!=x) return s; }
@@ -5227,6 +5413,114 @@ struct Esec {
       }
       return s;
     }
+  }
+  // i cicli (la LABEL della testa) il cui corpo non tocca il modo di nessun file: lo si vede dalle esecuzioni in
+  // silenzio prima della verifica, che ne sanno di meno e quindi non trovano meno effetti. modiPersi conta gli effetti
+  vector<pair<int,pair<int,long>>> cicliAperti;
+  // ---- change istruzione-state: il modo di un file: 0 chiuso, 1 in lettura, 2 in scrittura, 3 tutti e due. Le versioni 5
+  // (Open, Close, SetText, un file nuovo) danno il modo di un file, le 6 (un Done) lo fanno dimenticare a tutti; le
+  // altre che non sono basi non lo cambiano. esatto: il modo viene solo da versioni 5 di questo file
+  string modoIn(const string& p,int s,bool& esatto){
+    auto it=C().vers.find(s);
+    if (it!=C().vers.end() && it->second.tipo!=6) {
+      const Ctx::Versione& v=it->second;
+      if (v.tipo==5) {
+        string c=eEq(p,v.id);
+        if (c=="true") { if (v.approx) esatto=false; return v.val[0]; }
+        if (v.approx) esatto=false;
+        return eIte(c,v.val[0],modoIn(p,v.madre,esatto));
+      }
+      if (v.tipo==4) {
+        string r=modoIn(p,v.madri.back(),esatto);
+        for (int k=(int)v.madri.size()-2;k>=0;k--) r=eIte(v.pcs[k],modoIn(p,v.madri[k],esatto),r);
+        return r;
+      }
+      return modoIn(p,v.madre,esatto);
+    }
+    esatto=false;
+    C().dichiara("(declare-fun modo (Int Int) Int)","modo");
+    string m="(modo "+p+" "+to_string(s)+")";
+    if (C().dichiarati.insert("lim:"+m).second) C().assioma("(<= 0 "+m+" 3)");
+    return m;
+  }
+  // f (un file, quando ha etichetta 3) e' nello stato k
+  string modoFile(const Val& f,int k,bool& approx){
+    if (f.id.empty()) { approx=true; return C().nuovo("Bool","b"); }
+    bool esatto=true;
+    string m=modoIn(idTermine(f),st.stato,esatto);
+    if (!esatto || f.approx) approx=true;
+    string r=k==0?eNot(eEq(m,"0")):k==1?eEq(m,"0"):k==2?eOr(eEq(m,"1"),eEq(m,"3")):eOr(eEq(m,"2"),eEq(m,"3"));
+    return r=="true" || r=="false"?r:C().def("Bool",r);
+  }
+  void scriviModo(const Val& f,const string& m,bool approx){
+    modiPersi++;
+    Ctx::Versione v; v.tipo=5; v.madre=st.stato; v.id=idTermine(f); v.val={m}; v.approx=approx;
+    st.stato=nuovaVersione(v);
+  }
+  Val fileNuovo(const char* genere,const string& m,bool approx){
+    Val v=vOpacoDi(genere);
+    nuovoOggetto(v);
+    oggettoNuovo(v,false);
+    scriviModo(v,m,approx);
+    return v;
+  }
+  // il modo di Open: il letterale (o il default), altrimenti r oppure w/a; "" se non e' un modo
+  string modoAperto(const vector<Val>& arg,bool& approx){
+    if (arg.size()<2) return "1";
+    if (arg[1].haTesto) return arg[1].testo=="r"?"1":arg[1].testo=="w" || arg[1].testo=="a"?"2":"";
+    approx=true;
+    string m=C().nuovo("Int","i");
+    C().assioma("(<= 1 "+m+" 2)");
+    return m;
+  }
+  // i metodi di File e MemFile, e file.Open: la condizione sul modo, poi quello nuovo. Nessuno esegue codice del
+  // programma, salvo Retrieve (chiamataBuiltin)
+  void condizioneFile(const FirmaBI& f,const string& nome,const vector<Val>& arg,const Val* ric){
+    static const set<string> leggono={"Read","ReadAll","Eof","Retrieve","RetrieveTerm","RetrieveHeader","QueryHeader"};
+    static const set<string> scrivono={"Write","WriteLine","Save","SaveTerm","SaveHeader"};
+    int k=leggono.count(f.nome)?2:scrivono.count(f.nome)?3:f.nome=="Open" && ric?1:-1;
+    if (k>=0 && ric) {
+      bool ap=false;
+      string v=modoFile(*ric,k,ap);
+      preBI("pre of "+nome,v,ap?"false":eNot(v),ap);
+    }
+    if (f.nome=="Open") { bool ap=false; if (modoAperto(arg,ap).empty()) preBI("pre of "+nome,"false","true",false); }
+  }
+  void effettoFile(const FirmaBI& f,const vector<Val>& arg,const Val* ric){
+    if (!ric) return;
+    bool ap=false;
+    string m=f.nome=="Close"?"0":f.nome=="SetText"?"3":f.nome=="Open"?modoAperto(arg,ap):"";
+    if (!m.empty()) scriviModo(*ric,m,ap);
+  }
+  // cls ("C$k", "#file$k") vale su r, quando r e' un oggetto di quel tipo
+  bool moduloLocale(const string& cls){ string loc; return !moduloDiNome(classeBase(cls),loc); }
+  string statoVale(const string& cls,const Val& r,bool& approx,const string& quando){
+    int k=atoi(cls.c_str()+cls.find('$')+1);
+    return cls[0]=='#'?modoFile(r,k,approx):catena(classeBase(cls),k,r,approx,quando);
+  }
+  void ipotesiStato(const string& cls,const Val& r){
+    bool ap=false;
+    string t=tagE(r,3);
+    assumi(eOr(eNot(t),statoVale(cls,r,ap,t)));
+  }
+  // lo stato di nome n di r, per state e switch state: 1 cond la condizione (r e' un oggetto), 0 non ce l'ha di certo
+  // (msg quello dell'interprete, se la classe e' esatta), -1 non si sa
+  int statoNome(const Val& r,const string& n,string& cond,bool& approx,string& msg){
+    if (r.tipo || r.istTipo || r.simbolo || !r.classe.empty() || !r.func.empty() || !r.opaco) return 0;
+    if (r.di.empty()) return -1;
+    if (eFile(r.di)) {
+      int k=statoFile(n);
+      if (k>=0) { cond=modoFile(r,k,approx); return 1; }
+      if (r.esatta) msg=string("class file.")+(r.di=="#file"?"File":"MemFile")+" has no state "+n;
+      return 0;
+    }
+    if (strchr("#@&",r.di[0])) return 0;
+    string di=classeBase(r.di), o; int k=0;
+    if (!moduloLocale(di) || !tabellaCerta(di)) return -1;
+    if (membroStato(di,n,o,k)) { cond=catena(o,k,r,approx,tagE(r,3)); return 1; }
+    if (!r.esatta) return -1;                                 // una derivata puo' averlo
+    msg="class "+nomeModulo+"."+di+" has no state "+n;
+    return 0;
   }
   // il generatore g e' finito, qui
   string finito(const Val& g){
@@ -5347,7 +5641,7 @@ struct Esec {
   void esegui(int a,int b){
     // teste dei cicli: LABEL raggiunte da un salto all'indietro
     for (int k=a;k<b;k++) if (eSalto(prg[k].code)) {
-      long long l=prg[k].code==P_CASE || prg[k].code==P_CASE_TYPE || prg[k].code==P_FOR_TEST || prg[k].code==P_FOREACH_NEXT ||
+      long long l=prg[k].code==P_CASE || prg[k].code==P_CASE_TYPE || prg[k].code==P_CASE_STATE || prg[k].code==P_FOR_TEST || prg[k].code==P_FOREACH_NEXT ||
                   prg[k].code==P_GOTO || prg[k].code==P_IF_FALSE || prg[k].code==P_IF_AND || prg[k].code==P_IF_OR?prg[k].n:0;
       auto p=posLabel.find((int)l);
       if (p!=posLabel.end() && p->second<k && p->second>=a) {
@@ -5359,7 +5653,13 @@ struct Esec {
     for (int k=a;k<b;k++) {
       const Ins& x=prg[k];
       seq=k;
-      if (x.code==P_LINE) { riga=(int)x.n; continue; }
+      while (!cicliAperti.empty() && k>cicliAperti.back().first) {        // la fine di un ciclo: ha toccato i file?
+        auto& c=cicliAperti.back().second;
+        auto t=cicliFile.insert({{M,c.first},true}).first;
+        if (c.second!=modiPersi) t->second=false;
+        cicliAperti.pop_back();
+      }
+      if (x.code==P_LINE) { riga=(int)x.n; if (st.vivo) effettiDone(); continue; }
       if (x.code==P_LABEL) {
         int l=(int)x.n;
         vector<Stato> v;
@@ -5374,7 +5674,16 @@ struct Esec {
           set<string> w; bool mod=false;
           scritti(k,fineCiclo[l]+1,funzione,w,mod);
           if (forseGeneratori(k,fineCiclo[l]+1)) mod=true;
+          int prima=st.stato;
           st=havoc(st,w,mod);
+          // change istruzione-state: un ciclo che non tocca il modo dei file (while not f.Eof(): ? f.Read()): una base
+          // nuova per tutto il resto, ma il modo e' quello di prima
+          auto pulito=cicliFile.find({M,k});
+          if (inVerifica && pulito!=cicliFile.end() && pulito->second) {
+            Ctx::Versione ver; ver.tipo=7; ver.madre=prima;
+            st.stato=nuovaVersione(ver);
+          }
+          if (modo==M_UNITA && !modoLegge && profondita==0) cicliAperti.push_back({fineCiclo[l],{k,modiPersi}});
           if (!inv.empty()) { eseguiInvarianti(k,2); k=inv.back().second; }
         }
         continue;
@@ -5747,7 +6056,7 @@ struct Esec {
         Val b=pop(), a=pop();
         // un'istanza a sinistra puo' chiamare il suo Eq, che esegue codice qualunque (change
         // uguaglianza-istanze): conta come una chiamata; i generi di base (#str, ...) no
-        if (a.opaco && (a.di.empty() || a.di[0]!='#')) effetti();
+        if (a.opaco && b.tag!="0" && (a.di.empty() || a.di[0]!='#')) effetti();       // con nil a destra Eq non si chiama
         push(uguale(x.code==P_NE,a,b));
         return;
       }
@@ -5824,10 +6133,54 @@ struct Esec {
         st.vivo=false;
         return;
       }
+      // change istruzione-state
+      case P_CASE_STATE: {
+        const Val s=cima();
+        string cond="false", msg, n=x.op.substr(x.op.find(' ')+1);
+        bool approx=s.approx;
+        int e=statoNome(s,n,cond,approx,msg);
+        string t3=s.opaco && !s.tipo?tagE(s,3):"false";
+        if (e<0) { effetti(); cond=C().nuovo("Bool","b"); approx=true; }
+        else if (e==0) {                                 // un errore, se non e' nil
+          bool prima=erroreCerto;
+          string ok=s.tipo?"false":tagE(s,0);
+          if (ok=="false" && !msg.empty()) obbligoFisso("case "+n,0,"switch state: "+msg);
+          else obbligo("case "+n,ok,eNot(ok),true,s.approx);
+          erroreCerto=prima;
+          t3="false";
+        }
+        salta((int)x.n,k,C().def("Bool",eAnd(t3,cond)),approx);
+        return;
+      }
+      case P_STATE: {
+        const Val r=pop();
+        string cond="false", msg, n=primaParola(x.op);
+        bool approx=r.approx;
+        string t3=r.opaco && !r.tipo?tagE(r,3):"false";
+        if (n=="-") {
+          // la fine di uno switch state senza else: nessun case era vero. A runtime non succede niente
+          if (r.di.empty() || (r.di[0]=='#' && !eFile(r.di)) || r.tipo) return;
+          Stato qui=st;
+          int rg=riga;
+          bool prima=erroreCerto;
+          riga=atoi(x.op.c_str()+2);
+          obbligo("switch state covers every state",C().def("Bool",eNot(t3)),"false",false,true);
+          riga=rg; erroreCerto=prima;
+          st=qui;
+          return;
+        }
+        int e=statoNome(r,n,cond,approx,msg);
+        string nome="state "+(x.op.size()>n.size()+1?x.op.substr(n.size()+1)+".":string())+n;
+        if (e<0) { effetti(); obbligo(nome,C().def("Bool",eAnd(t3,C().nuovo("Bool","b"))),r.opaco?eNot(t3):"true",false,approx); return; }
+        if (e==0 && !msg.empty() && t3=="true") { obbligoFisso(nome,0,"state: "+msg); erroreCerto=true; return; }
+        string ok=C().def("Bool",eAnd(t3,cond));
+        obbligo(nome,ok,eNot(ok),true,approx);
+        return;
+      }
       case P_CASE: {
         Val c=pop();
         Val& s=cima();
-        bool approx=s.approx || c.approx || s.opaco || c.opaco;
+        bool approx=s.approx || (c.tag!="0" && (c.approx || s.opaco || c.opaco));        // case nil: basta l'etichetta
         string fresco=approx?C().nuovo("Bool","b"):"false";
         string m=eAnd(eEq(s.tag,c.tag),eOr(tagE(s,0),eOr(eAnd(tagE(s,1),eEq(s.i,c.i)),
                  eOr(eAnd(tagE(s,2),eEq(s.b,c.b)),eAnd(tagE(s,3),fresco)))));
@@ -6045,6 +6398,11 @@ struct Esec {
           Val r=pop();
           push(leggiAttributo(r,x.op,a));
           if (raccogliTipi && a.d.s && eUnione(*a.d.s)) cima().sugg=a.d.s;
+          return;
+        }
+        // change istruzione-state: file.File.Opened, il tipo
+        if (!st.pila.empty() && cima().tipo && (cima().di=="#file" || cima().di=="#memfile") && statoFile(x.op)>=0) {
+          cima().di+="$"+to_string(statoFile(x.op));
           return;
         }
         // un valore di un enum del modulo (colore.rosso): nessun codice, un valore esatto non nil
@@ -7465,6 +7823,8 @@ static TabClasse& tabellaClasse(const string& nome){
   speciale("Print",2,0,"Print must be a func with no parameters");
   { int p=pos("Print");
     if (p>=0 && t.layout[p].genere==2 && !t.layout[p].generico && t.layout[p].nParm==0 && !t.layout[p].pura) errore("Print must be pure"); }
+  speciale("Done",1,0,"Done must be a proc with no parameters");
+  { int p=pos("Call"); speciale("Call",p>=0 && t.layout[p].genere==1?1:2,-1,"Call must be a func or a proc"); }
   speciale("Multislice",2,-1,"Multislice must be a func");
   speciale("Multistoreslice",1,-1,"Multistoreslice must be a proc with at least two parameters");
   { int p=pos("Multistoreslice");
@@ -7562,12 +7922,8 @@ static void preparaUnita(Esec& e,const Unita& u){
   // change stati-verify: un parametro dichiarato C.Nome (con -c controllato alla chiamata) e' nil o
   // un'istanza nello stato
   for (const Parm& p:u.parms) {
-    size_t d=p.cls.find('$');
-    if (d==string::npos || (p.t!=T_CLS && p.t!=T_CLSN) || p.ts) continue;
-    Val v=e.st.vars[p.nome].v;
-    bool ap=false;
-    string q=e.catena(p.cls.substr(0,d),atoi(p.cls.c_str()+d+1),v,ap,tagE(v,3));
-    e.assumi(eOr(eNot(tagE(v,3)),q));
+    if (p.cls.find('$')==string::npos || p.ts || p.variadico) continue;
+    e.ipotesiStato(p.cls,e.st.vars[p.nome].v);
   }
   // change invarianti-classe-verify: all'ingresso di un metodo (non Init, non le funzioni nascoste)
   // l'invariante vale su this: un'ipotesi segnalata (un metodo chiamato da dentro trova l'istanza a meta')
@@ -7786,7 +8142,18 @@ static void nomiDiFile(int a,int b,set<string>& nomi){
     else if (tipo && (c==P_PARM || c==P_PARM_DEFAULT || c==P_VAR || c==P_VAR_STORE)) { nomi.insert(primaParola(prg[k].op)); if (c!=P_VAR && c!=P_VAR_STORE) tipo=false; }
   }
 }
+static int effettiDeiDone(set<string>& solo,bool& altre){
+  if (inCaricamento>0 || doneIgnoto) return 2;
+  if (!nomeDone) return 0;
+  if (!doneNoti) return 2;
+  for (auto& e:doneEff) {
+    if (!e->chiuso || e->ignotoS || e->contenuto) return 2;
+    for (auto& [v,p]:e->scritti) if (v.first==M) solo.insert(v.second); else if (v.first) altre=true;
+  }
+  return solo.empty() && !altre?0:1;
+}
 static void calcolaEffetti(){
+  for (Unita& u:unita) if (u.metodo && eDone(u.nome)) doneEff.push_back(u.eff);
   nomiDiFile(0,(int)prg.size(),M->nomiFile);
   for (Unita& u:unita) {
     Effetti& E=*u.eff;
@@ -7961,6 +8328,7 @@ static void riassunti(){
     try { e.esegui(0,(int)prg.size()-1); } catch (Interrotto&) {}
   }
   calcolaEffetti();           // change reads-modifies: prima dei riassunti, che cosi' ne approfittano
+  if (M==&principale) doneNoti=true;
   // una func che chiama una gia' riassunta puo' riassumersi al giro dopo
   for (int giro=0;giro<4;giro++) {
     bool cambiato=false;
@@ -8135,10 +8503,13 @@ static int leggiPcd(const string& fn,string& versione){
     prg.push_back(x);
     if ((x.op=="Print" && x.code!=P_LOADX && x.code!=P_STR_CONST) || x.op=="get_Print" ||
         (x.code==P_ENUM && (x.op+" ").find(" Print ")!=string::npos) || (x.code==P_LOADX && x.op=="Retrieve")) nomePrint=true;
+    if (x.code==P_PROC && x.op=="Done") nomeDone=true;       // change done-e-call
+    if (x.code==P_LOADX && x.op=="Retrieve") doneIgnoto=true;
     if (x.code==P_LABEL) posLabel[(int)x.n]=(int)prg.size()-1;
     if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
   }
   if (!finito) return 4;
+  prg.reserve(prg.size()+64);                          // istanzaChiamata (change done-e-call)
   for (int k=0,dentro=0;k<(int)prg.size();k++) {        // change reads-modifies
     int c=prg[k].code;
     if (c==P_WITH_TYPE) dentro++;
@@ -8305,7 +8676,7 @@ static Modulo* caricaModulo(Modulo* m,const string& q){
   string versione;
   struct caricando { caricando(){inCaricamento++;} ~caricando(){inCaricamento--;} } guardiaPrint;
   int r=leggiPcd(pcd,versione);
-  if (r!=0) nomePrint=true;
+  if (r!=0) nomePrint=doneIgnoto=true;
   if (r==1) { n->esito=esisteFile(base+".cpl")?1:2; return n; }
   if (r!=0) { n->esito=3; prg.clear(); posLabel.clear(); saltiVerso.clear(); return n; }
   if (esisteFile(base+".cpl")) {
@@ -8467,6 +8838,7 @@ int main(int argc,char** argv){
   }
 
   riassunti();
+  inVerifica=true;
   if (effettiOpzione) {       // change reads-modifies
     stampaEffettiCalcolati();
     error_code e;

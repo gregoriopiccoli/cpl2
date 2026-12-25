@@ -737,6 +737,7 @@ typedef struct parserState {
 	int domandaMale,domRiga,domColonna,domByte;   // l'ultimo =?
 	int domandaClasse;  // l'ultimo =? e' in testa al corpo di una classe (change domande-classi)
 	int menoRiga,menoColonna,menoByte;            // l'ultima istruzione che comincia con '-'
+	int nSwitchState,rigaSwitchState[100];   // gli switch state aperti e la loro riga (change istruzione-state)
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int moduloAuto;     // module native auto (change oggetti-cpp)
@@ -912,6 +913,7 @@ void initParserState(parserState* s){
 	s->varRiga=s->varColonna=s->varByte=0;
 	s->nNascosti=0;
 	s->parVA[0]=s->parVD[0]='\0';
+	s->nSwitchState=0;
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;s->coda=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
@@ -1978,12 +1980,12 @@ void withClasseChiudi(parserState* s){
 		s->scopi[s->nScopi-1].nw--;
 }
 
-// funcname/procname, prima di aprire lo scope del metodo: Init non puo' stare in un with
+// funcname/procname, prima di aprire lo scope del metodo: Init e Done non possono stare in un with
 void withNomeMetodo(parserState* s,const char* nome){
-	if (strcmp(nome,"Init")!=0 || classeInWith(s,s->nScopi-1)==NULL) return;
+	if ((strcmp(nome,"Init")!=0 && strcmp(nome,"Done")!=0) || classeInWith(s,s->nScopi-1)==NULL) return;
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
-	diagPos(riga,colonna,"Init cannot be inside a with\n");
+	diagPos(riga,colonna,"%s cannot be inside a with\n",nome);
 	mostraSeCorrente(s,riga,byte);
 	s->errors++;
 }
@@ -2205,7 +2207,7 @@ static void copiaConLabel(parserState* s,int da,int a){
 	char* op=malloc(cap);
 	for(int p=da;p<a;) {
 		int dopo=emit_leggi(p,&c,op,(int)cap);
-		if (c==P_LABEL || c==P_GOTO || c==P_IF_FALSE || c==P_IF_OR || c==P_IF_AND || c==P_FOR_TEST || c==P_FOREACH_NEXT) {
+		if (c==P_LABEL || c==P_GOTO || c==P_IF_FALSE || c==P_IF_OR || c==P_IF_AND || c==P_FOR_TEST || c==P_FOREACH_NEXT) {   // CASE e CASE_STATE no: solo espressioni
 			int l=atoi(op),i=0;
 			while (i<n && coppie[i][0]!=l) i++;
 			if (i==n) {
@@ -3436,6 +3438,41 @@ void frecciaPostChiudi(parserState* s){
 	postChiudi(s,n);
 }
 
+// change istruzione-state: state o.S. Chiamata alla riduzione che precede l'oggetto: il token corrente e' il suo primo
+void stateApri(parserState* s){
+	contrattoApri(s);
+	s->condRiga=s->tokRiga;s->condByte=s->tokByte;
+}
+// ultimo ID = lo stato: l'oggetto, come e' scritto, sta fra condByte e il punto
+void stateChiudi(parserState* s,const char* stato){
+	contrattoChiudi(s);
+	char op[4200];
+	int n=snprintf(op,sizeof(op),"%s ",stato);
+	int a=s->condByte,b=s->idByte;
+	if (s->condRiga==s->idRiga && s->idRiga==s->lineNo && a>=0 && b>a && b<=(int)strlen(s->rigaTesto)){
+		while (b>a && strchr(" \t.",s->rigaTesto[b-1])!=NULL) b--;
+		snprintf(op+n,sizeof(op)-n,"%.*s",b-a,s->rigaTesto+a);
+	}
+	emit_s(P_STATE,op);
+}
+void switchStateApri(parserState* s){
+	if (s->nSwitchState<(int)(sizeof(s->rigaSwitchState)/sizeof(int))) s->rigaSwitchState[s->nSwitchState]=s->ultimaRiga;
+	s->nSwitchState++;
+}
+void switchStateFine(parserState* s){
+	char op[40];
+	int n=s->nSwitchState;
+	snprintf(op,sizeof(op),"- %d",n>0 && n<=(int)(sizeof(s->rigaSwitchState)/sizeof(int))?s->rigaSwitchState[n-1]:0);
+	emit_s(P_STATE,op);
+}
+void emitCaseState(int l,char* stato){
+	if (stato==NULL) {emit(P_NIL);emit_i(P_CASE,l);return;}
+	char op[2100];
+	snprintf(op,sizeof(op),"%d %s",l,stato);
+	emit_s(P_CASE_STATE,op);
+	free(stato);
+}
+
 // post: l'intervallo comincia con una LINE della riga del post, cosi' spostato in fondo al corpo
 // un errore cita ancora la sua riga
 void postApri(parserState* s){
@@ -3946,7 +3983,7 @@ static const char* testiToken[]={
 	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
-	[TOK_ASSUME]="'assume'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
+	[TOK_ASSUME]="'assume'", [TOK_STATE]="'state'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
 	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_STAMPACONT]="'?\?'", [TOK_IMPRONTA]="a fingerprint",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
@@ -4570,12 +4607,31 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 	if (codice==TOK_EOL) s->bloccoIstr=s->domandaIstr=0;
 }
 
+// change istruzione-state: "state" e' il comando solo se la parola dopo, sulla stessa riga, e' un nome, this, thismodule
+// o result: due nomi di seguito a inizio istruzione (o dopo switch) erano sempre un errore, quindi altrove resta un nome
+static int seguitoDaNome(const scannerStatus* s){
+	const char* p=s->base+s->fine;
+	for(;;){
+		while (*p && strchr(blankchars,*p)!=NULL) p++;
+		if (p[0]!='/' || p[1]!='*' || (p=strstr(p+2,"*/"))==NULL) break;
+		p+=2;
+	}
+	if (p==NULL || *p=='\0' || strchr(separators,*p)!=NULL || strchr("\"#0123456789",*p)!=NULL) return 0;
+	char parola[2000];
+	int n=0;
+	while (p[n] && strchr(separators,p[n])==NULL && p[n]!='"' && p[n]!='#' && n<(int)sizeof(parola)-1) {parola[n]=p[n];n++;}
+	parola[n]='\0';
+	int c=getTokenCodeFromString(parola);
+	return c==TOK_ID || c==TOK_THIS || c==TOK_THISMODULE || c==TOK_RESULT;
+}
+
 // passa un token al parser registrando prima, per le diagnostiche, la sua posizione, la pila del
 // parser, i blocchi e (dopo) i due token precedenti (vedi D2, D3)
 static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,char* testo,int riga,int byte){
 	char questo[64];
 	int colonna=colonnaDi(st->rigaTesto,byte);
 	if (codice==TOK_ID && st->prec1==TOK_VAR && strcmp(testo,"default")==0) codice=TOK_DEFAULT;   // solo qui: altrove e' un nome
+	if (codice==TOK_ID && strcmp(testo,"state")==0 && (st->inizioTok || st->prec1==TOK_SWITCH) && seguitoDaNome(s)) codice=TOK_STATE;
 	st->tokRiga=riga;
 	st->tokByte=byte;
 	copiaPila(p,st);

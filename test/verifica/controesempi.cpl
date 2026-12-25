@@ -340,3 +340,19 @@ prova(generatori.tipoDiverso)
 prova(generatori.chiave)
 prova(generatori.usaPreleva)
 prova(generatori.clausoleSconosciute, nil)
+
+import done_call
+prova(done_call.chiamaMale)
+prova(done_call.senzaCall)
+prova(done_call.troppi)
+prova(done_call.dueVolte)
+
+import stati_istruzione
+prova(stati_istruzione.dopoState, stati_istruzione.Canale())
+prova(stati_istruzione.senzaStato)
+prova(stati_istruzione.nessuno, -9223372036854775808)
+prova(stati_istruzione.forseNil, nil)
+prova(stati_istruzione.mai)
+prova(stati_istruzione.dueVolte)
+prova(stati_istruzione.memoria)
+prova(stati_istruzione.modoSbagliato)

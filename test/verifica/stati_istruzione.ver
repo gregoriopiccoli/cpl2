@@ -1,0 +1,76 @@
+stati_istruzione:5: type of result proved
+stati_istruzione:10: operand proved assuming attributes
+stati_istruzione:11: post proved
+stati_istruzione:15: post proved
+stati_istruzione:18: class Canale proved
+stati_istruzione:20: state f.Opened refuted
+  counterexample: f = <other value>, f.aperto = false
+stati_istruzione:21: state of Canale.Read proved
+stati_istruzione:25: state f.Closed proved
+stati_istruzione:27: state f.Opened proved
+stati_istruzione:28: pre of Canale.Close proved
+stati_istruzione:29: state f.Opened not proved
+stati_istruzione:33: state f.Opend refuted
+  error: state: class stati_istruzione.Canale has no state Opend
+stati_istruzione:36: state n.Opened refuted
+  counterexample: n = -9223372036854775808
+stati_istruzione:39: state f.Opened refuted
+  counterexample: f = nil, f.aperto = false
+stati_istruzione:39: state f.Opened proved
+stati_istruzione:42: switch state covers every state proved
+stati_istruzione:44: state of Canale.Open proved
+stati_istruzione:46: state of Canale.Read proved
+stati_istruzione:48: assert proved
+stati_istruzione:52: switch state covers every state not proved
+  possible counterexample: f = <other value>, f.aperto = false
+stati_istruzione:54: state of Canale.Read proved
+stati_istruzione:60: state of Canale.Read proved
+stati_istruzione:62: state of Canale.Open proved
+stati_istruzione:68: type of result proved
+stati_istruzione:69: type of result proved
+stati_istruzione:73: type of result proved
+stati_istruzione:74: pre of Canale.Close proved
+stati_istruzione:75: type of result not proved
+stati_istruzione:78: type of result proved
+stati_istruzione:80: type of result proved
+stati_istruzione:83: state of Canale.Read proved
+stati_istruzione:84: type of k proved
+stati_istruzione:86: state of Canale.Read proved
+stati_istruzione:93: pre of File.Open proved
+stati_istruzione:94: pre of File.Eof proved
+stati_istruzione:95: pre of File.Read proved
+stati_istruzione:98: state o.Writable proved
+stati_istruzione:98: state i.Closed proved
+stati_istruzione:100: pre of File.Write not proved
+  possible counterexample: da = <other value>, a = <other value>
+stati_istruzione:105: for k proved
+stati_istruzione:106: pre of File.Read not proved
+  possible counterexample: da = <other value>
+stati_istruzione:108: for k proved
+stati_istruzione:108: operand proved
+stati_istruzione:108: overflow proved
+stati_istruzione:108: type of k proved
+stati_istruzione:112: pre of File.Read refuted
+stati_istruzione:116: pre of File.Open refuted
+stati_istruzione:119: type of f proved
+stati_istruzione:123: pre of File.Read not proved
+stati_istruzione:127: state f.Opened not proved
+  possible counterexample: f = <other value>
+stati_istruzione:128: state f.Readable not proved
+  possible counterexample: f = <other value>
+stati_istruzione:129: pre of File.Read proved
+stati_istruzione:131: assert proved
+stati_istruzione:134: pre of File.Read proved
+stati_istruzione:136: pre of File.Read not proved
+  possible counterexample: f = <other value>, g = <other value>
+stati_istruzione:142: pre of File.Read not proved
+  possible counterexample: p = <other value>
+stati_istruzione:145: switch state covers every state proved
+stati_istruzione:147: pre of File.Read proved
+stati_istruzione:149: pre of File.Write proved
+stati_istruzione:151: pre of File.Open proved
+stati_istruzione:165: pre of File.Read refuted
+stati_istruzione:173: type of f proved
+stati_istruzione:174: pre of File.Read proved
+stati_istruzione:178: pre of File.Open refuted
+verify: 46 proved (1 assuming attributes), 8 refuted, 10 not proved

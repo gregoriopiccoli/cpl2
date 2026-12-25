@@ -93,6 +93,7 @@ class GC {
   GCStats st;
   int paused=0;
   bool collecting=false;
+  void (*dopoMarcatura)(Tracer&)=nullptr;   // change done-e-call: puo' salvare oggetti non marcati (marcandoli e bloccandoli)
 
   void mark(){
     // un solo passaggio: i bloccati sono le radici, tutti gli altri partono non marcati
@@ -102,6 +103,10 @@ class GC {
     }
     // ora cicla nella lista degli oggetta da esplorare
     Tracer t(work);
+    svuotaPila(t);
+    if(dopoMarcatura) {dopoMarcatura(t);svuotaPila(t);}
+  }
+  void svuotaPila(Tracer& t){
     while(!work.empty()){
       GCObject* p=work.back();
       work.pop_back();
@@ -152,6 +157,8 @@ public:
     pacer.afterCollect(objs.size());
   }
   void collectFull(){collect();}
+  static bool marcato(const GCObject* o){return o->marked;}   // solo dentro dopoMarcatura
+  void setDopoMarcatura(void (*f)(Tracer&)){dopoMarcatura=f;}
   void pause(){paused++;}
   void resume(){assert(paused>0);paused--;}
   int setGCPercent(int p){int old=pacer.percent;pacer.percent=p;pacer.updateLimit(objs.size());return old;}

@@ -1,0 +1,33 @@
+done_call:6: operand not proved
+done_call:7: operand not proved
+done_call:7: overflow not proved
+done_call:13: overflow proved
+done_call:13: post proved
+done_call:14: overflow proved
+done_call:16: class C proved
+done_call:18: class D proved
+done_call:21: assert not proved
+  possible counterexample: vivi = 4611686018427387904
+done_call:23: assert proved
+done_call:24: assert proved
+done_call:29: assert proved
+done_call:33: for i proved
+done_call:35: for i proved
+done_call:35: operand proved
+done_call:35: overflow proved
+done_call:35: type of i proved
+done_call:36: assert proved
+done_call:41: assert proved
+done_call:42: assert not proved
+  possible counterexample: vivi = 0
+done_call:47: pre of C.Call proved
+done_call:48: assert proved
+done_call:52: pre of C.Call refuted
+done_call:56: call of D refuted
+  error: class done_call.D: Call not defined
+done_call:60: arguments of C.Call refuted
+  error: too many parameters calling Call
+done_call:75: class P proved
+done_call:81: assert not proved
+  possible counterexample: terza = 0
+verify: 18 proved, 3 refuted, 6 not proved
