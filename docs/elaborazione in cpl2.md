@@ -391,7 +391,7 @@ In tutti e due i casi i controlli, l'esito e l'impronta sono di `elaborate`.
 - Ogni risposta si prova in una cartella temporanea: deve compilarsi e rispettare la tabella della sezione 2. Se no, il motivo torna
   all'assistente; dopo 3 risposte rifiutate quel segno resta com'era.
 - I test eseguono il programma, compreso il codice appena scritto: senza librerie native, per 10 secondi al massimo. Se il programma o un
-  modulo che importa usa `file`, **non si esegue** senza `--run`: `not run: the program uses the module file (--run to run it)`.
+  modulo che importa usa `file`, `socket` o `ipc`, **non si esegue** senza `--run`: `not run: the program uses the module file (--run to run it)`.
 
 Un `pre` aggiunto cambia che cosa può passare chi chiama: il rapporto lo elenca (`new condition for the callers: pre n >= 0`). Un `post`
 aggiunto si controlla a ogni chiamata: se smentisce il codice, il programma si ferma lì.

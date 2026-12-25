@@ -1,0 +1,43 @@
+ipc_effetti:12: class conto proved
+ipc_effetti:17: assert not proved
+  possible counterexample: n = 0
+ipc_effetti:23: assert not proved
+  possible counterexample: c = <other value>, n = 0
+ipc_effetti:29: assert proved
+ipc_effetti:31: operand proved
+ipc_effetti:31: assert not proved
+  possible counterexample: c = <other value>
+ipc_effetti:35: pre of File.Open not proved
+  possible counterexample: c = <other value>, f = <other value>
+ipc_effetti:36: assert proved
+ipc_effetti:38: assert not proved
+  possible counterexample: c = <other value>, f = <other value>
+ipc_effetti:43: for i proved
+ipc_effetti:44: assert not proved
+  possible counterexample: n = 0
+ipc_effetti:46: for i proved
+ipc_effetti:46: operand proved
+ipc_effetti:46: overflow proved
+ipc_effetti:46: type of i proved
+ipc_effetti:52: type of s proved
+ipc_effetti:53: type of c proved
+ipc_effetti:55: assert proved
+ipc_effetti:60: assert not proved
+  possible counterexample: n = 0
+ipc_effetti:65: type of s not proved
+ipc_effetti:68: type of c not proved
+ipc_effetti:72: argument name of ipc.Object refuted
+ipc_effetti:75: argument obj of ipc.Register refuted
+ipc_effetti:78: type of c refuted
+  counterexample: s = <other value>
+ipc_effetti:81: call of ipc.Proxy refuted
+  error: ipc.Proxy: use ipc.Object
+ipc_effetti:84: modifies of dichiarata not proved
+  reason: line 85: a call that verify does not follow
+ipc_effetti:87: reads of dichiarata2 not proved
+  reason: line 88: a call that verify does not follow
+ipc_effetti:87: modifies of dichiarata2 not proved
+  reason: line 88: a call that verify does not follow
+ipc_effetti:90: reads of dichiarata3 proved
+ipc_effetti:90: modifies of dichiarata3 proved
+verify: 14 proved, 4 refuted, 12 not proved

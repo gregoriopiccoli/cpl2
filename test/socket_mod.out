@@ -1,0 +1,48 @@
+<Socket closed>
+Socket Socket.Connected
+truefalsefalsefalse 0
+true true true
+true true
+ascolta
+nil true timed out true
+true true []
+127.0.0.1 true <Socket connected 127.0.0.1>
+truetruefalsefalse
+truetruetruetruetrue
+uno||perché no|abc|ultimo|
+risposta
+nil true
+mezzo false []
+GET / HTTP/1.0||corpo|è||x
+<Socket closed> 0 []
+true senza a capo|nil|nil|nil|nil false []
+a nil the connection was closed in the middle of a message
+nil []
+tutto
+insieme nil
+risposta nil
+false true true
+false true true
+false true
+127.0.0.1 nil nil
+true
+[GetHost,GetHostByAddr,GetHostByName,Socket]
+[Accept,Bind,Close,Connect,Listen,Read,ReadAll,ReadLine,Recv,Send,SetTimeout,Write,get_Addr,get_Bound,get_Closed,get_Connected,get_Error,get_Listening,get_Port,get_TimedOut]
+true
+131: Accept: the socket is not listening
+134: Listen: the socket is not bound
+137: Send: the socket is not connected
+140: Recv: the socket is not connected
+143: Bind: invalid port: 70000
+146: Connect: invalid port: 0
+149: SetTimeout: milliseconds is negative
+152: Socket: Port is read-only
+155: state: s is not in state socket.Socket.Connected
+158: state: class socket.Socket has no state Opened
+162: Save: cannot serialize <Socket closed> at value[0]
+165: x: value <Socket closed> is not compatible with type Socket.Connected!
+168: socket.Socket: the constructor takes no parameters
+173: Bind: the socket is already open
+183: Send: the text contains a 0 character
+189: class socket.Socket has no state Opened
+195: GetHost is not pure

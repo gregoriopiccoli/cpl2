@@ -1,0 +1,74 @@
+builtin module ipc
+-- Il modulo nativo ipc: usare gli oggetti di un altro programma, sulla stessa macchina. Si usa con: import ipc
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import ipc non legge
+-- questo file. Niente qui e' puro: sono tutte operazioni fra programmi.
+--
+-- Un programma offre un oggetto con Register e serve le chiamate con Serve; un altro lo cerca con Object, che da' un
+-- Proxy, e ne chiama i metodi come se fosse suo. Argomenti e risultati passano come copie, nel formato di File.Save.
+--
+-- Le chiamate si servono una alla volta, e solo durante Serve o mentre il programma aspetta la risposta di una sua
+-- chiamata ipc: un oggetto non cambia mai fra due istruzioni qualunque. I server sono solo quelli dello stesso utente.
+
+-- --- funzioni del modulo ---
+
+func Server Register(str! name, any! obj, str! group := "") native
+  -- Offre i metodi di un oggetto agli altri programmi, fino a Unregister o alla fine del programma. Non si possono
+  -- chiamare da fuori Init, Done e i metodi local.
+  --   name: il nome con cui si trova; al massimo 60 byte
+  --   obj: l'istanza di una classe
+  --   group: un'etichetta per ritrovare insieme piu' server (vedi Servers); non fa parte del nome
+  -- ritorna: il server, o nil se il nome e' gia' usato, in qualunque gruppo
+  -- esempio: ipc.Register("conto", Prova(), group := "banca") -> <ipc.Server conto>
+  -- errore: ipc.Register("x", 5) -> Register: 5 is not an instance of a class
+
+func Proxy Object(str! name, str server, int! timeout := 0) native
+  -- Trova un server e ci si collega.
+  --   name: il nome dato a Register
+  --   server: la macchina; per ora solo questa: nil, "localhost" o "127.0.0.1"
+  --   timeout: quanti millisecondi aspettare al massimo la risposta di ogni chiamata; 0 = senza limite
+  -- ritorna: il Proxy con cui chiamare i metodi, o nil se il server non c'e'
+  -- esempio: ipc.Object("non c'e'") -> nil
+  -- errore: ipc.Object("conto", "10.0.0.1") -> Object: only this machine is supported
+
+func array[str] Servers(str server, str group) native
+  -- I nomi dei server attivi, in ordine alfabetico.
+  --   server: la macchina, come per Object
+  --   group: solo quelli di questo gruppo; "" quelli senza gruppo, nil tutti
+  -- ritorna: i nomi
+  -- esempio: ipc.Servers(group := "nessuno") -> []
+
+func int Serve(int milliseconds) native
+  -- Serve le chiamate a tutti gli oggetti registrati, finche' ce n'e' uno. Serve solo ai programmi che altrimenti
+  -- finirebbero, o che vogliono guardare ogni tanto se c'e' lavoro.
+  --   milliseconds: quanto durare al massimo; 0 serve le chiamate gia' arrivate e torna, nil nessun limite
+  -- ritorna: quante chiamate ha servito
+  -- esempio: ipc.Serve(0) -> 0
+
+-- --- i tipi ---
+
+class Server
+  -- Un oggetto registrato: lo da' Register. Resta attivo anche se non si conserva.
+
+  proc Unregister() native
+    -- Toglie il server: chi lo chiama da qui in poi ha un errore, e il nome e' di nuovo libero. Su uno gia' tolto non
+    -- fa niente.
+    -- esempio: (ipc.Register("breve", Prova())).Unregister() -> nil
+
+  func str get_Name() native
+    -- Il nome. Si legge come s.Name.
+    -- ritorna: il nome dato a Register
+    -- esempio: (ipc.Register("primo", Prova())).Name -> primo
+
+  func str get_Group() native
+    -- Il gruppo. Si legge come s.Group.
+    -- ritorna: il gruppo dato a Register, "" se non c'e'
+    -- esempio: (ipc.Register("secondo", Prova(), group := "g")).Group -> g
+end
+
+class Proxy
+  -- Un oggetto di un altro programma: lo da' Object. Ogni nome che si chiama su un Proxy e' un metodo dell'oggetto
+  -- vero (gli attributi non si leggono). Un errore del metodo si ripresenta a chi ha chiamato, con lo stesso messaggio
+  -- e lo stesso valore; gli errori della comunicazione cominciano con "ipc: ". Si chiude da solo quando non e' piu'
+  -- raggiungibile.
+end

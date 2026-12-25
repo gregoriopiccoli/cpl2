@@ -1,0 +1,51 @@
+[] nil 0
+<ipc.Server conto> conto []
+nil
+[E uno,calc1,calc2,conto,è Uno/due]
+[E uno,calc1,calc2,è Uno/due] [conto] []
+<ipc.Proxy conto> <ipc.Proxy conto> true true false
+60 70 72 79 79
+base 158 base
+true false [1,2]
+nil riga
+due è |1,2.5,{k:[2026-12-25,true]}| 3
+<ipc.Proxy conto.versa> 80
+0 0
+mancano 920
+1 92: pre: importo non valido [nil]
+2 94: fondi insufficienti [fondi]
+3 96: un valore che non si salva [nil]
+4 98: ipc: conto: method 'segreto' not found [nil]
+5 100: ipc: conto: method 'manca' not found [nil]
+6 102: ipc: conto: method 'Init' not found [nil]
+7 104: ipc: conto: method 'Done' not found [nil]
+8 106: versa: a remote method cannot take a reference [nil]
+9 108: eco: cannot serialize <func any ipc_mod.prova(int n) -- pcode> at argument 1[1] [nil]
+10 110: eco: cannot serialize <func any ipc_mod.prova(int n) -- pcode> at argument "x" [nil]
+11 112: metodo: cannot serialize <methf int ipc_mod.conto.versa(int n, int volte) -- pcode> at value [nil]
+12 114: Serve: already serving [nil]
+13 116: Proxy: attributes cannot be assigned [nil]
+14 118: n: value a is not compatible with type int [nil]
+15 120: too many parameters calling versa [nil]
+16 122: parameter 'm' not found calling versa [nil]
+17 124: Register: 5 is not an instance of a class [nil]
+18 126: Register: the name is empty [nil]
+19 128: Object: only this machine is supported [nil]
+20 130: Servers: only this machine is supported [nil]
+21 132: Object: timeout is negative [nil]
+22 134: Serve: milliseconds is negative [nil]
+23 136: ipc.Server: use ipc.Register [nil]
+24 138: ipc.Proxy: use ipc.Object [nil]
+25 140: Server: Name is read-only [nil]
+26 142: Server: method 'Manca' not found [nil]
+27 144: eco: cannot serialize <ipc.Proxy conto> at argument 1 [nil]
+28 146: ipc: conto: method 'saldo' not found [nil]
+29 148: Register: the name is too long [nil]
+80
+<ipc.Server conto closed> []
+ipc: conto: the server is closed
+nil
+base
+0 []
+fine
+Done del conto

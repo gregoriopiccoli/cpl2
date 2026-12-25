@@ -1,9 +1,8 @@
-DA FARE: (84)
+DA FARE: (87)
 
-84. fare modulo socket
-83. come si mostra che una classe in una zona è in uno stato specifico?
-82. Done e Call come metodi speciali
-81. -? nelle classi
+87. modulo ipc, il seguito: prova su Windows; altre macchine; Serve in un thread (parllelism.cpl 12.4)
+
+85. modulo socket, il seguito: prova su Windows; IPv6; aspettare piu' socket insieme (con i thread)
 
 55. copia e indici, il seguito: Clone superficiale (Clone(deep := false)) e Freeze(); un Clone scritto
     che vede le copie gia' fatte (condivisioni conservate anche li'); intervalli (a[1:3]), indici
@@ -41,6 +40,16 @@ DA FARE: (84)
 63. verify come -c: le voci aperte di verify.cpl (le parti segnate RESTA)
 
 FATTO:
+
+86. modulo ipc, con i gruppi di server (fatto: change modulo-ipc)
+
+84. fare modulo socket (fatto: change modulo-socket)
+
+83. come si mostra che una classe in una zona è in uno stato specifico? (una specie di assert con state, es: "state f.Opened")
+
+82. Done e Call come metodi speciali
+
+81. -? nelle classi
 
 75. fare traduzione super-semplice in c++, di fatto traduzione dei pcode, così si tratta di oggetti che 
     possono implementare tutto quello che si riesce a fare in cpl

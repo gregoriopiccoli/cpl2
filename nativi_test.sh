@@ -11,6 +11,7 @@
 qui=$(cd "$(dirname "$0")" && pwd)
 dir=$(cd "${1:-$qui/nativi}" && pwd) || exit 2
 tmp=$(mktemp -d) || exit 2
+export CPL2_IPC_DIR="$tmp/ipc"     # change modulo-ipc: un elenco dei server solo per questa prova
 trap 'rm -rf "$tmp"' EXIT
 falliti=0
 passati=0
@@ -25,7 +26,7 @@ for f in *.cpl; do
   esito $? "$f (exit $rc, or a .pcd was written, or the first line is not 'builtin module ${f%.cpl}')"
 done
 
-{ echo builtin; sed -n 's/^NATIVE_MODULE\(_PURO\)\{0,1\}(\([a-z]*\)).*/\2/p' "$qui/interpreter.cpp"; } | sort > moduli.attesi
+{ echo builtin; sed -n 's/^NATIVE_MODULE\(_PURO\)\{0,1\}(\([a-z]*\)).*/\2/p' "$qui/interpreter.cpp" "$qui/ipc.cpp"; } | sort > moduli.attesi
 ls *.cpl | sed 's/\.cpl$//' | sort > moduli.descritti
 diff moduli.attesi moduli.descritti >&2
 esito $? "modules (< in the interpreter, > described)"
@@ -49,7 +50,7 @@ function istruzioni(codice,   v,n,i,stampa) {
 }
 BEGIN {
   printf "" > "commenti.errori"; printf "" > "nomi.descritti"
-  print "import math\nimport file\nimport time\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
+  print "import math\nimport file\nimport time\nimport socket\nimport ipc\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
 }
 FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
 /^type / { alias=$NF; tipo=$0; sub(/^type +/,"",tipo); sub(/ +[^ ]+$/,"",tipo) }

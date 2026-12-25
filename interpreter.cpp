@@ -11,6 +11,7 @@ DA FARE e FATTO: vedi todo.md
 #include <cerrno>
 #include <climits>
 #include <vector>
+#include <set>
 #include <cassert>
 #include <charconv>
 #include <optional>
@@ -39,6 +40,7 @@ using namespace gc;
 
 #include "cli.c"
 #include "jit.cpp"
+#include "rete.h"                // il codice di rete del modulo socket, compilato a parte
 #include "libreria.cpp"          // le librerie native dei moduli (change librerie-native)
 #ifdef _WIN32
 #include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
@@ -353,6 +355,7 @@ enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,G
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
                        STATO,        // uno stato con nome di una classe (change stati-classi)
                        STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
+                       STATO_SOCKET, // uno stato di socket.Socket (change modulo-socket)
                        ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
@@ -2124,8 +2127,14 @@ static const bool bi_puro=true;
 class fileObj;
 class fileType;
 extern lockgc_ptr<fileType> theFileType;
+class socketObj;                      // il modulo socket (change modulo-socket)
+class socketType;
+extern lockgc_ptr<socketType> theSocketType;
+class serverIpc;                      // il modulo ipc (change modulo-ipc)
+class proxyIpc;
+extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 
-// i moduli nativi (oggi time e file) hanno effetti esterni o leggono stato: non puri
+// i moduli nativi (oggi time, file, socket e ipc) hanno effetti esterni o leggono stato: non puri
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=false;
 // un modulo nativo senza effetti (change modulo-math: math): le sue funzioni sono pure
 #define NATIVE_MODULE_PURO(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=true;
@@ -2144,6 +2153,8 @@ extern lockgc_ptr<fileType> theFileType;
 #define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
 #define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
+#define BI_SELF_Socket(_o_) static_cast<socketObj*>(_o_)
+#define BI_SELF_Server(_o_) static_cast<serverIpc*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define BI_SELF_generator(_o_) static_cast<generatorObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
@@ -2543,6 +2554,9 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_RIT_datetime  theDateTimeType.get()
 #define BI_RIT_clocktime theClockTimeType.get()
 #define BI_RIT_File theFileType.get()
+#define BI_RIT_Socket theSocketType.get()
+#define BI_RIT_Server theServerIpcType.get()
+#define BI_RIT_Proxy theProxyIpcType.get()
 #define BI_RIT_any  theNil.get()
 #define BI_RIT_float theFloatType.get()
 #define BI_RIT_num  tipoNumero()
@@ -3549,7 +3563,7 @@ static fileObj* perScrivere(fileObj* s,const char* chi){
 
 // Save e Retrieve (change serializzazione): definiti piu' avanti, dopo le istanze
 void salvaValore(fileObj* f,obj* v);
-obj* rileggiValore(fileObj* f);
+obj* rileggiValore(fileObj* f,const string& ipc="");
 
 NATIVE_METHODS(File)
 static const bool bi_puro=false;        // change funzioni-pure: I/O
@@ -3748,6 +3762,243 @@ END_BUILTIN(Size)
 // il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
 static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
 static const int theMemFileTipoRegistrato=(moduliNativi()["file"].push_back({"MemFile",[]()->obj*{return theMemFileType.get();}}),1);
+
+END_NATIVE_MODULE
+
+// --- il modulo socket (change modulo-socket): import socket, socket.Socket, socket.GetHost... Le chiamate di
+// sistema stanno in rete.cpp, che non conosce l'interprete. Un uso sbagliato (stato, porta) e' un errore; cio' che
+// dipende dalla rete da' false o nil, e il motivo e' in Error. Il distruttore chiude, come per un File
+static const char* const nomiStatiSocket[4]={"Closed","Bound","Listening","Connected"};     // l'ordine di rete::statoPresa
+class socketObj: public obj {
+public:
+  rete::presa p;
+  // gli stati: 0 Closed, 1 Bound, 2 Listening, 3 Connected; sempre uno solo
+  bool inStato(int s) const {return (int)p.stato==s;}
+  virtual const obj* tipoDi() const override;
+  virtual const char* nomeTipoMetodi() const override {return "Socket";}
+  virtual string print() const override {
+	switch (p.stato) {
+	  case rete::LEGATA:   return "<Socket bound "+p.locale+":"+std::to_string(p.porta)+">";
+	  case rete::ASCOLTA:  return "<Socket listening "+p.locale+":"+std::to_string(p.porta)+">";
+	  case rete::CONNESSA: return "<Socket connected "+p.indirizzo+">";
+	  default: return "<Socket closed>";
+	}
+  }
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["Socket"];
+	return caricaNativo(t,"Socket",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["Socket"];
+	assegnaNativo(t,"Socket",intern);
+  }
+};
+class socketType: public baseType {
+public:
+  socketType():baseType("Socket"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("socket.Socket: the constructor takes no parameters");
+	i.stack[i.sp]=new socketObj();
+  }
+  virtual bool accettaSottotipo(const obj* s) const override;
+  virtual obj* load(int intern) override;
+};
+// socket.Socket.Connected: come statoFileType, ma gli stati si escludono, quindi nessuno e' sottotipo di un altro
+class statoSocketType: public obj, public tipo {
+public:
+  const int stato;
+  explicit statoSocketType(int s):stato{s}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::STATO_SOCKET;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	if (v->tipoDi()!=(const obj*)theSocketType.get()) return false;
+	return c.intp==nullptr || static_cast<const socketObj*>(v)->inStato(stato);
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {return s==this;}
+  virtual string print() const override {return string("Socket.")+nomiStatiSocket[stato];}
+};
+static lockgc_ptr<statoSocketType> theStatiSocket[4];
+static int statoSocketDaNome(int intern){
+  for(int k=0;k<4;k++) if (theStringIntern.get(intern)==nomiStatiSocket[k]) return k;
+  return -1;
+}
+obj* socketType::load(int intern){
+  int k=statoSocketDaNome(intern);
+  if (k<0) throw domain_error("class socket.Socket has no state "+theStringIntern.get(intern));
+  lockgc_ptr<statoSocketType>& t=theStatiSocket[k];
+  if (t.get()==nullptr) t=lockgc_ptr<statoSocketType>(new statoSocketType(k));
+  return t.get();
+}
+bool socketType::accettaSottotipo(const obj* s) const {
+  const tipo* t=s->comeTipo();
+  return s==this || (t!=nullptr && t->genere()==genereTipo::STATO_SOCKET);
+}
+lockgc_ptr<socketType> theSocketType{new socketType()};
+const obj* socketObj::tipoDi() const {return (const obj*)theSocketType.get();}
+
+// il socket nello stato k (o l'errore del metodo chi). verify ripete queste condizioni (condizioneSocket)
+static rete::presa& socketIn(socketObj* s,int k,const char* chi){
+  static const char* const manca[4]={"the socket is already open","the socket is not bound","the socket is not listening","the socket is not connected"};
+  if (!s->inStato(k)) throw domain_error(string(chi)+": "+manca[k]);
+  return s->p;
+}
+static void portaValida(int64_t port,int64_t minima,const char* chi){
+  if (port<minima || port>65535) throw domain_error(string(chi)+": invalid port: "+std::to_string(port));
+}
+// f riprovata una volta quando il processo ha troppi file aperti: i socket dimenticati aperti li chiude il GC, che
+// guarda la memoria e non sa quanti sono
+template<class F> static bool conRecupero(rete::presa& p,F f){
+  if (f()) return true;
+  if (!p.troppiAperti) return false;
+  stdGC().collect();
+  return f();
+}
+// il testo letto, nil se non c'e'
+static obj* testoLetto(rete::esitoLettura e,string& r,const char* chi,const char* cosa){
+  if (e==rete::TROPPO) throw domain_error(string(chi)+": the "+cosa+" is too long");
+  if (e!=rete::LETTO) return theNil;
+  return new strObj(r);
+}
+
+NATIVE_METHODS(Socket)
+static const bool bi_puro=false;        // change funzioni-pure: I/O
+
+BUILTIN_FUNC(bool, Bind, (P_NOTINT_DEF(port, 50001), P_NOTSTR_DEF(address, "127.0.0.1")))
+  rete::presa& p=socketIn(self,rete::CHIUSA,"Bind");
+  portaValida(port,0,"Bind");
+  RETURN_BOOL(conRecupero(p,[&]{return p.lega((int)port,address);}));
+END_BUILTIN(Bind)
+
+BUILTIN_FUNC(bool, Listen, (P_NOTINT_DEF(conn, 1)))
+  rete::presa& p=socketIn(self,rete::LEGATA,"Listen");
+  if (conn<1) throw domain_error("Listen: conn is less than 1");
+  RETURN_BOOL(p.ascolta(conn>65535?65535:(int)conn));
+END_BUILTIN(Listen)
+
+// il socket di chi chiama, nil se scade o non riesce
+BUILTIN_FUNC(Socket, Accept, ())
+  rete::presa& p=socketIn(self,rete::ASCOLTA,"Accept");
+  lockgc_ptr<socketObj> n(new socketObj());                // conRecupero puo' far girare il GC
+  if (!conRecupero(p,[&]{return p.accetta(n->p);})) RETURN_NIL;
+  return n.get();
+END_BUILTIN(Accept)
+
+BUILTIN_FUNC(bool, Connect, (P_NOTSTR(server), P_NOTINT_DEF(port, 50001)))
+  rete::presa& p=socketIn(self,rete::CHIUSA,"Connect");
+  portaValida(port,1,"Connect");
+  RETURN_BOOL(conRecupero(p,[&]{return p.connetti(server,(int)port);}));
+END_BUILTIN(Connect)
+
+// i messaggi del vecchio cpl: il testo e un byte 0
+BUILTIN_FUNC(bool, Send, (P_NOTSTR(data)))
+  rete::presa& p=socketIn(self,rete::CONNESSA,"Send");
+  if (data.find('\0')!=string::npos) throw domain_error("Send: the text contains a 0 character");
+  RETURN_BOOL(p.scrivi(data+'\0'));
+END_BUILTIN(Send)
+
+// len: al massimo quanti caratteri; il resto del messaggio e' perso, come nel vecchio cpl
+BUILTIN_FUNC(str, Recv, (P_INT(len)))
+  rete::presa& p=socketIn(self,rete::CONNESSA,"Recv");
+  if (len && *len<0) throw domain_error("Recv: len is negative");
+  string r;
+  rete::esitoLettura e=p.leggiFino('\0',r);
+  if (e==rete::LETTO && len) r=cpl2::testo::Left(r,*len);
+  return testoLetto(e,r,"Recv","message");
+END_BUILTIN(Recv)
+
+BUILTIN_FUNC(bool, Write, (P_NOTSTR(text)))
+  RETURN_BOOL(socketIn(self,rete::CONNESSA,"Write").scrivi(text));
+END_BUILTIN(Write)
+
+BUILTIN_FUNC(str, ReadLine, ())
+  rete::presa& p=socketIn(self,rete::CONNESSA,"ReadLine");
+  string r;
+  rete::esitoLettura e=p.leggiFino('\n',r);
+  if (!r.empty() && r.back()=='\r') r.pop_back();
+  return testoLetto(e,r,"ReadLine","line");
+END_BUILTIN(ReadLine)
+
+// count byte, non caratteri: i protocolli contano in byte
+BUILTIN_FUNC(str, Read, (P_NOTINT(count)))
+  rete::presa& p=socketIn(self,rete::CONNESSA,"Read");
+  if (count<0) throw domain_error("Read: count is negative");
+  string r;
+  rete::esitoLettura e=p.leggiBytes((size_t)count,r);
+  return testoLetto(e,r,"Read","text");
+END_BUILTIN(Read)
+
+BUILTIN_FUNC(str, ReadAll, ())
+  rete::presa& p=socketIn(self,rete::CONNESSA,"ReadAll");
+  string r;
+  rete::esitoLettura e=p.leggiTutto(r);
+  return testoLetto(e,r,"ReadAll","text");
+END_BUILTIN(ReadAll)
+
+BUILTIN_PROC(Close, ())
+  self->p.chiudi();
+END_BUILTIN(Close)
+
+BUILTIN_PROC(SetTimeout, (P_NOTINT(milliseconds)))
+  if (milliseconds<0) throw domain_error("SetTimeout: milliseconds is negative");
+  self->p.limite=milliseconds;
+END_BUILTIN(SetTimeout)
+
+BUILTIN_FUNC(bool, get_TimedOut, ())
+  RETURN_BOOL(self->p.scaduto);
+END_BUILTIN(get_TimedOut)
+
+BUILTIN_FUNC(str, get_Error, ())
+  RETURN_STR(self->p.errore);
+END_BUILTIN(get_Error)
+
+BUILTIN_FUNC(str, get_Addr, ())
+  RETURN_STR(self->p.indirizzo);
+END_BUILTIN(get_Addr)
+
+BUILTIN_FUNC(int, get_Port, ())
+  RETURN_INT(self->p.porta);
+END_BUILTIN(get_Port)
+
+BUILTIN_FUNC(bool, get_Closed, ())
+  RETURN_BOOL(self->inStato(0));
+END_BUILTIN(get_Closed)
+
+BUILTIN_FUNC(bool, get_Bound, ())
+  RETURN_BOOL(self->inStato(1));
+END_BUILTIN(get_Bound)
+
+BUILTIN_FUNC(bool, get_Listening, ())
+  RETURN_BOOL(self->inStato(2));
+END_BUILTIN(get_Listening)
+
+BUILTIN_FUNC(bool, get_Connected, ())
+  RETURN_BOOL(self->inStato(3));
+END_BUILTIN(get_Connected)
+
+END_NATIVE_METHODS
+
+NATIVE_MODULE(socket)
+
+BUILTIN_FUNC(str, GetHost, ())
+  string r=rete::nomeMacchina();
+  if (r.empty()) RETURN_NIL;
+  RETURN_STR(r);
+END_BUILTIN(GetHost)
+
+BUILTIN_FUNC(str, GetHostByName, (P_NOTSTR(name)))
+  string r=rete::indirizzoDi(name);
+  if (r.empty()) RETURN_NIL;
+  RETURN_STR(r);
+END_BUILTIN(GetHostByName)
+
+BUILTIN_FUNC(str, GetHostByAddr, (P_NOTSTR(addr)))
+  string r=rete::nomeDi(addr);
+  if (r.empty()) RETURN_NIL;
+  RETURN_STR(r);
+END_BUILTIN(GetHostByAddr)
+
+static const int theSocketTipoRegistrato=(moduliNativi()["socket"].push_back({"Socket",[]()->obj*{return theSocketType.get();}}),1);
 
 END_NATIVE_MODULE
 
@@ -6196,11 +6447,19 @@ struct serializzatore {
   ankerl::unordered_dense::map<const obj*,int> numeri;   // gli oggetti gia' scritti: O<n>
   int n=0;
   vector<string> percorso;                               // dove siamo nel valore, per l'errore
+  string chi="Save";                                      // chi salva, per l'errore (ipc: il metodo chiamato)
+  bool argomenti=false;                                   // ipc: il valore sono gli argomenti di una chiamata
   void riga(const string& t){out+=t;out+='\n';}
   [[noreturn]] __attribute__((noinline,cold)) void errore(const obj* v){
 	string d="value";
-	for (auto& p:percorso) d+=p;
-	throw domain_error("Save: cannot serialize "+v->print()+" at "+d);
+	size_t i=0;
+	if (argomenti && percorso.size()>1) {                  // |[posizionali], {per nome}|
+	  string p=percorso[1].substr(1,percorso[1].size()-2);
+	  d="argument "+(percorso[0]=="[0]"?to_string(stoi(p)+1):p);
+	  i=2;
+	}
+	for (;i<percorso.size();i++) d+=percorso[i];
+	throw domain_error(chi+": cannot serialize "+v->print()+" at "+d);
   }
   // un attributo var default col valore vuoto non si scrive; un contenitore gia' scritto si', come O<n>
   bool omesso(const classObj* c,int p,const obj* a) const {
@@ -6293,8 +6552,10 @@ struct lettore {
   vector<instanceObj*> istanze;                           // per gli invarianti, alla fine
   string linea;
   bool vecchio=false;                                     // un valore scritto dal vecchio cpl (preceduto da U+FFFC): cambiano le righe semplici
+  string ipc;                                             // change modulo-ipc: il metodo chiamato; un messaggio non carica moduli
   lettore(fileObj* ff,interp& i):f{ff},in{i}{}
   [[noreturn]] __attribute__((noinline,cold)) void errore(const string& m,long r=-1){
+	if (!ipc.empty()) throw domain_error(ipc+": "+m);
 	throw domain_error("Retrieve: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(r<0?f->riga:r)+": "+m);
   }
   string prossima(){
@@ -6412,7 +6673,7 @@ struct lettore {
 	  string mod=parti[0];
 	  for (size_t i=1;i<k;i++) mod+="."+parti[i];
 	  if (corto) mod=daNomeCorto(mod,r);
-	  if (corto?mod.empty():!moduloDisponibile(mod)) continue;
+	  if (corto?mod.empty():ipc.empty()?!moduloDisponibile(mod):theSys.modules.count(mod)==0) continue;
 	  moduleObj* m=moduloCompleto(mod);
 	  if (m==nullptr) errore("cannot load module "+mod,r);
 	  obj* o=m;
@@ -6427,6 +6688,11 @@ struct lettore {
 		o=ctx->slot(pos);
 	  }
 	  return o;
+	}
+	if (!ipc.empty()) {
+	  string m=parti[0];
+	  for (size_t i=1;i+resto<parti.size();i++) m+="."+parti[i];
+	  errore("module "+m+" is not loaded",r);
 	}
 	errore("module not found for "+nome,r);
   }
@@ -6537,8 +6803,9 @@ struct lettore {
   }
 };
 
-obj* rileggiValore(fileObj* f){
+obj* rileggiValore(fileObj* f,const string& ipc){
   lettore l(f,*interpCorrente);
+  l.ipc=ipc;
   if (!f->leggiRiga(l.linea)) throw domain_error("Retrieve: end of file");
   if (l.linea.compare(0,3,"\xEF\xBB\xBF")==0) l.linea.erase(0,3);                    // il BOM
   if (l.linea.compare(0,3,"\xEF\xBF\xBC")==0) {l.linea.erase(0,3);l.vecchio=true;}   // U+FFFC: solo il vecchio cpl lo scrive
@@ -6548,10 +6815,12 @@ obj* rileggiValore(fileObj* f){
   bool c=f->leggiRiga(fineV);
   if (!c || fineV!=FINE_VALORE) l.errore("'" FINE_VALORE "' expected at the end of the value",c?f->riga:f->riga+1);
   for (instanceObj* i:l.istanze)                          // alla fine: con i cicli un'istanza era incompleta
-	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,"Retrieve");
+	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,ipc.empty()?"Retrieve":ipc);
   for (instanceObj* i:l.istanze) if (i->classe()->posDone>=0) registraDone(i);
   return v;
 }
+
+#include "ipc.cpp"               // il modulo ipc (change modulo-ipc)
 
 // o.Clone quando la classe non ha Clone (ne' un membro con quel nome): il metodo built-in legato
 obj* instanceObj::cloneDiDefault(int intern){
@@ -8187,6 +8456,12 @@ static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,str
 	if (k<0) throw domain_error(string(chi)+": class "+t+" has no state "+theStringIntern.get(stato));
 	nome=t+"."+nomiStatiFile[k];
 	return f->inStato(k);
+  }
+  if (socketObj* s=dynamic_cast<socketObj*>(v)) {
+	int k=statoSocketDaNome(stato);
+	if (k<0) throw domain_error(string(chi)+": class socket.Socket has no state "+theStringIntern.get(stato));
+	nome=string("socket.Socket.")+nomiStatiSocket[k];
+	return s->inStato(k);
   }
   throw domain_error(string(chi)+": "+testo+" has no states: "+v->print());
 }
@@ -10169,6 +10444,7 @@ int runModule(const string& fn){
 // scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
 int eseguiELibera(const string& fn){
   int r=runModule(fn);
+  terminaIpc();
   eseguiDoneFinali();
   theSys.unloadModules();
   return r;
@@ -10398,6 +10674,10 @@ void releaseSysObjs(){
   theFileType=nullptr;
   theMemFileType=nullptr;
   for (auto& t:theStatiFile) t=nullptr;
+  theSocketType=nullptr;
+  for (auto& t:theStatiSocket) t=nullptr;
+  theServerIpcType=nullptr;
+  theProxyIpcType=nullptr;
   theErrorType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
@@ -10585,7 +10865,9 @@ int main(int argc, char** argv){
       rc=1;
     }
   }
+  terminaIpc();                                            // change modulo-ipc: prima dei Done nessuno chiama piu' da fuori
   eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora
+  terminaIpc();                                            // un Done potrebbe aver registrato un server
   if (leggiOpzione && !testOpzione && theTestPassati+theTestFalliti+theLeggiSaltate>0) {
     cerr << "test: " << theTestPassati << " passed, " << theTestFalliti << " failed";
     if (theLeggiSaltate) cerr << ", " << theLeggiSaltate << " skipped";

@@ -12,6 +12,7 @@ if ! command -v z3 >/dev/null 2>&1; then
   exit 2
 fi
 tmp=$(mktemp -d) || exit 2
+export CPL2_IPC_DIR="$tmp/ipc"     # change modulo-ipc: un elenco dei server solo per questa prova
 trap 'rm -rf "$tmp"' EXIT
 cp "$dir"/*.cpl "$tmp"/
 falliti=0
@@ -140,9 +141,11 @@ function espr(c,n) {
   if (c=="generator") return "gen()." n
   if (c=="File") return "(file.File())." n
   if (c=="MemFile") return "(file.MemFile())." n
+  if (c=="Socket") return "(socket.Socket())." n
+  if (c=="Server") return "server." n
   return c "." n
 }
-BEGIN { print "import math"; print "import file"; print "import time"; print "func int gen() generator"; print "  yield 1"; print "end" }
+BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
 { if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
   else print "? " espr($1,$2) }
 END {
@@ -151,6 +154,8 @@ END {
   print "? \"D datetime \", #2026-01-01 10:00#.Dict"; print "? \"D clocktime \", #10:00#.Dict"
   print "? \"D generator \", gen().Dict"
   print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
+  print "? \"D Socket \", socket.Socket().Dict"; print "? \"D socket \", socket.Dict"
+  print "? \"D Server \", server.Dict"; print "? \"D ipc \", ipc.Dict"
   print "? \"D math \", math.Dict"; print "? \"D file \", file.Dict"; print "? \"D time \", time.Dict"
   print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? \"D error \", e.Dict"; print "end"
 }' "$tmp/firme/tabella.txt" > "$tmp/firme/firme.cpl"
@@ -168,6 +173,8 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
         if (c=="math" && (x=="Pi" || x=="E" || x=="Inf")) continue
         if (c=="file" && (x=="File" || x=="MemFile")) continue
         if (c=="MemFile" && t["File " x]) continue
+        if (c=="socket" && x=="Socket") continue
+        if (c=="ipc" && (x=="Server" || x=="Proxy")) continue
         if (!t[c " " x]) printf "%s.%s ", c, x
       } }' "$tmp/firme/tabella.txt" "$tmp/firme/uscita.txt")
   if cmp -s "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" && [ -z "$mancanti" ]; then passati=$((passati+1))
@@ -182,7 +189,7 @@ if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify);
 else fallito "generatori_casuali"; echo "$casuali" >&2; fi
 # change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione
 mkdir "$tmp/done"
-if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
+if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
 elif casuali=$(python3 "$qui/done_casuali.py" 1 60 "$tmp/done" "$tmp/igc"); then passati=$((passati+1))
 else fallito "done_casuali"; echo "$casuali" >&2; fi
 # change istruzione-state: programmi casuali con file, stati, switch state e risultati con uno stato
@@ -190,6 +197,18 @@ mkdir "$tmp/stati"
 if [ -x "$tmp/igc" ]; then
   if casuali=$(python3 "$qui/stati_casuali.py" 1 60 "$tmp/stati" "$tmp/igc"); then passati=$((passati+1))
   else fallito "stati_casuali"; echo "$casuali" >&2; fi
+fi
+# change modulo-socket: lo stesso con i socket
+mkdir "$tmp/socket"
+if [ -x "$tmp/igc" ]; then
+  if casuali=$(python3 "$qui/socket_casuali.py" 1 25 "$tmp/socket" "$tmp/igc"); then passati=$((passati+1))
+  else fallito "socket_casuali"; echo "$casuali" >&2; fi
+fi
+# change modulo-ipc: programmi che servono le chiamate di un altro, che intanto cambia quello che puo'
+mkdir "$tmp/casuali_ipc"
+if [ -x "$tmp/igc" ]; then
+  if casuali=$(python3 "$qui/ipc_casuali.py" 1 25 "$tmp/casuali_ipc" "$tmp/igc"); then passati=$((passati+1))
+  else fallito "ipc_casuali"; echo "$casuali" >&2; fi
 fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

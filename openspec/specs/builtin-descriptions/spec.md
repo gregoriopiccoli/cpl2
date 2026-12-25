@@ -9,7 +9,7 @@ controllo che firme ed esempi restino uguali al comportamento vero.
 
 ### Requirement: Intestazione di un modulo interno
 Un sorgente la cui prima istruzione è `builtin module <nome>` SHALL descrivere il modulo interno `<nome>`,
-scritto in C++ nell'interprete. `<nome>` SHALL essere `builtin`, `file`, `math` o `time`; un altro nome SHALL
+scritto in C++ nell'interprete. `<nome>` SHALL essere `builtin`, `file`, `ipc`, `math`, `socket` o `time`; un altro nome SHALL
 essere l'errore `'<nome>' is not a builtin module`. L'intestazione dopo un'altra istruzione SHALL essere
 l'errore `'builtin module' must be the first statement`.
 
@@ -99,7 +99,7 @@ In un sorgente `builtin module` una classe SHALL potersi chiamare `str`, `array`
 - **THEN** la compilazione fallisce con `class 'str' is allowed only in a builtin module`
 
 ### Requirement: Nota per un sorgente con il nome di un modulo interno
-Compilando un sorgente senza intestazione il cui nome base è `file`, `math` o `time`, il compilatore SHALL
+Compilando un sorgente senza intestazione il cui nome base è `file`, `ipc`, `math`, `socket` o `time`, il compilatore SHALL
 scrivere su stderr `note: '<nome>' is a built-in module: import <nome> never reads this file`. La nota SHALL
 NOT contare fra gli errori, e il `.pcd` SHALL essere scritto come sempre.
 
@@ -133,3 +133,11 @@ eseguirle e confrontare il risultato.
 #### Scenario: un parametro non descritto
 - **WHEN** il commento di una firma non ha la riga di un suo parametro
 - **THEN** `./nativi_test.sh` nomina la firma e il parametro ed esce con 1
+
+### Requirement: Descrizione del modulo socket
+
+`builtin module socket` SHALL essere un'intestazione ammessa, e `nativi/socket.cpl` SHALL descrivere ogni firma del modulo. Un sorgente normale di nome `socket` SHALL dare la stessa nota degli altri moduli interni.
+
+#### Scenario: sorgente con il nome del modulo
+- **WHEN** si compila un `socket.cpl` senza intestazione
+- **THEN** il compilatore scrive `note: 'socket' is a built-in module: import socket never reads this file`

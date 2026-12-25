@@ -58,7 +58,7 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 make                # -> interpreter, compiler, asm, runtest, verify, elaborate   (no clean/test target)
 ```
 
-- `interpreter` = `c++ -g -O2 interpreter.cpp` (~5s, needs C++)
+- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp` (~5s, needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`")
 - `compiler`    = `cc parser.c`
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
@@ -1634,8 +1634,8 @@ apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the
 `openspec/specs/separate-bodies`; the change is archived as `2026-12-23-corpi-separati`.
 
 **Descriptions of the internal modules** (change moduli-descrittivi): a source whose first statement is
-`builtin module <name>` (`builtin`, `file`, `math`, `time`: `moduliInterni[]` in `parser.c`) describes a
-module written in C++. It holds only signatures ending with `native` (after the modifiers and the arrow),
+`builtin module <name>` (`builtin`, `file`, `ipc`, `math`, `socket`, `time`: `moduliInterni[]` in `parser.c`) describes a
+module written in C++ (`socket` too). It holds only signatures ending with `native` (after the modifiers and the arrow),
 `const T x native`, `type` aliases and classes made of such signatures; only there `class str`/`array`/
 `dict`/`tuple`/`date`/`datetime`/`clocktime`/`generator` is allowed. `module` and `native` are reserved words. Compiler
 only: no pcode, no version bump, interpreter and `verify` unchanged; **no `.pcd` is written or touched**
@@ -1788,7 +1788,7 @@ else is allocated. Fixed: a `procObj` being declared (`lock()` in its constructo
 arguments deduced by an inferred call (`templateObj::istanzia`, only past the cache), an `int` promoted to `float` for a
 built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing otherwise). `tipo` has no virtual destructor:
 `eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
-interpreter.cpp` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
+interpreter.cpp rete.cpp` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
 output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
 
 **Questions `=?` and `elaborate`** (change elaborazione): `=? "phrase" [ok|ko|ask #8hex]` is the first statement of a body (func,
@@ -2548,6 +2548,40 @@ method loop as before, +9 `Ir` per write to a `@` parameter); `controllaRif` rep
 (`FirmaBI::conRif`). Fixture: `test/intestazione.cpl`. Manual: `docs/moduli in cpl2.md` 4.2. Spec: `openspec/specs/file-module`, `builtin-functions`,
 `reference-parameters`; the change is archived as `2026-12-25-intestazione-file`.
 
+The native module **`socket`** (change modulo-socket): TCP connections, IPv4 only. **`rete.cpp`/`rete.h` are the only other translation unit of the
+interpreter**: system calls on bytes, no interpreter object and no GC (meant to be usable from a thread later), no system header in `rete.h`; the
+`_WIN32` branches were never compiled. `rete::presa` is always non-blocking: every operation tries, then waits in `aspetta()` (`poll`, `select` on
+Windows) until the deadline of `SetTimeout`. `socketObj` (after the module `file` in `interpreter.cpp`) follows `fileObj`: `socket.Socket()` closed, the destructor closes,
+`Clone` shares it, `Save` rejects it, not pure, a step of the interpreter in `native auto`. Four exclusive states (`Closed`, `Bound`, `Listening`, `Connected`; `statoSocketType`, genre
+`STATO_SOCKET`), changed **only** by `Bind`, `Listen`, `Connect`, `Close`: a connection closed by the other side or broken off here
+(`presa::interrompi`: a timed out write, a message over 16 MB) is still `Connected`. Wrong state or port: a runtime error; what depends on the network: `false`/`nil` with the
+reason in `Error`. `Send`/`Recv` are the messages of the old `cpl` (text + a 0 byte), `Write`/`ReadLine`/`Read`/`ReadAll` plain text. `Bind` listens on 127.0.0.1 unless
+an address is given, and a user module named `socket` can no longer be imported, old `.pcd`s included (both confirmed by the project owner, 2026-12-25). `conRecupero` runs a
+collection and retries when the process has too many open files. `verify`: genre `#socket` beside `#file`: `modo` is the state 0..3 (`condizioneSocket`, `effettoSocket`), after `Bind`/
+`Listen`/`Connect` it depends on the result; a loop that closes any socket forgets the state of the others (write `invariant s.Listening`). **A new method that needs or changes the
+state goes there, in `socketIn`'s callers and, if it changes it, in the list of `registro->file`.** `elaborate` does not run a program that imports it without `--run`
+(`cercaPericolosi`). **A new native module goes also in the lists of `verify_test.sh` (signatures), `nativi_test.sh` (imports of the examples), `moduliInterni[]`,
+`moduliNativiBI` and `calcolaStabili`.** Callgrind: start-up only (+25k `Ir`). Not done: IPv6, UDP, encryption, `Ping`, waiting on several sockets, a timeout on name lookup. Tests: `test/socket_mod.cpl`
+(one program), `make && ./socket_test.sh` (two processes, needs `python3`), `test/verifica/socket_stati.cpl`, random programs: `socket_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]`
+(25 of them in `verify_test.sh`). Manuals: `docs/moduli in cpl2.md` 4.5, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/socket-module` (plus requirements in
+`contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-25-modulo-socket` with one open task, the check on
+Windows.
+
+The native module **`ipc`** (change modulo-ipc): a program offers instances of its classes (`Register(name, obj, group)`, `Serve`), another one of the same user on the same
+machine calls their methods (`Object(name)` gives a `Proxy`). `ipc.cpp` (`#include`d by `interpreter.cpp`: objects, messages, execution) over two classes of `rete.cpp` (bytes only):
+`nodo` (all the connections, one non-blocking `gira()`; a message is its length, a newline, the text) and `iscrizione` (one file per server in a private directory, held with `flock` so that a
+dead process leaves nothing; `CPL2_IPC_DIR` moves it: **every suite that may run ipc sets its own**). One port per process on 127.0.0.1; the first message carries a random key read
+from the file. **Calls run only at waiting points**: `Serve` and `proxyIpc::chiedi` (waiting for an answer), through `serviUna` -> `eseguiRichiesta`, in an `interp` of its own whose
+context is `theBuiltIn` (an outside call for the invariants). A method may be called again before it has finished (owner's decision), 100 nested calls at most. Arguments and results are in the format of
+`Save`, all the arguments in one value (sharing kept): `serializzatore::chi`/`argomenti`, `lettore::ipc` (**a message never loads a module**: `module geo is not loaded`). A `Proxy` has no names of its own, except the common `Print`.
+Answers are numbered, a late one is dropped. `terminaIpc` runs before the final `Done`s. Too many open files: `conPosto` collects and retries. A user module named `ipc` can no longer be imported, old `.pcd`s included
+(confirmed by the project owner, 2026-12-25). `verify`: genres `#server`, `#proxy` without states; `Serve` and any call on a `Proxy` are unknown code (`effetti()` outside a `Muto`), the other functions have no effects.
+Callgrind: `fib(18)` 9.903.533 -> 9.919.396, method loop 55.316.073 -> 55.332.809 (start-up only); a call between two processes ~70 us. Not done: other machines, threads, a call that does not wait,
+a `Proxy` as an argument. Tests: `test/ipc_mod.cpl` (a program calling itself), `make && ./ipc_test.sh [<interpreter>]` (several processes, needs `python3`), `test/verifica/ipc_effetti.cpl`,
+random programs disturbed by another process: `ipc_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (25 of them in `verify_test.sh`). The `_WIN32` branches were never compiled. Manual:
+`docs/moduli in cpl2.md` 4.6, `docs/verify in cpl2.md` 5.4. Spec: `ipc-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`, `test-suite`); the change is
+archived as `2026-12-25-modulo-ipc` with one open task, the check on Windows.
+
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`
 check of a pure context; `time`/`file` stay impure) and `END_NATIVE_MODULE`, after the `file` module.
@@ -3276,7 +3310,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   archived as `2026-12-22-invarianti-classe-verify`.
 - **Imported modules** (change moduli-verify): `verify` reads the `.pcd` of every module the program
   imports (recursively, once per path: `moduliLetti`), found like the interpreter (dotted name ->
-  path relative to the importer's directory; `time`/`file`/`math` are never looked up). The tables of
+  path relative to the importer's directory; `time`/`file`/`math`/`socket`/`ipc` are never looked up). The tables of
   a unit set (`prg`, `unita`, `classiLette`, `tipiModulo`, `costModulo`, the memos...) are globals for
   the **current** module `M`; each `Modulo` keeps the others in `Modulo::tab` (`struct Tabelle`, at the
   end of the file, `decltype` of each global and `scambia()`), and `attiva(m)`/the RAII `InModulo`
@@ -3510,8 +3544,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   signature **as the interpreter prints it** without `<`, `>` and ` -- built-in` (`func int
   builtin.At(str! find, str! source, int! occurrence:=1)`): `builtin`, the methods of `str`,
   `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime`, `error`, `File`, `MemFile`, the native
-  modules `math`, `file`, `time`. `leggiFirme()` (first thing in `main`) parses them into `firmeBI`/
-  `indiceBI` with three hand-written annotations: `puro` (false for `typecheck`, `time`, `file`,
+  modules `math`, `file`, `time`, `socket`, `ipc`. `leggiFirme()` (first thing in `main`) parses them into `firmeBI`/
+  `indiceBI` with three hand-written annotations: `puro` (false for `typecheck`, `time`, `file`, `socket`,
   `File`, `MemFile`, like `bi_puro`), `muta` (array `Append`/`Insert`/`Remove`, dict `Remove`/`Clear`:
   they bump the state version, so applications of pure funcs on the objects no longer hold),
   `risNil` (`any` results and `file.Open`, the only `RETURN_NIL` of a non-`any` built-in: a comment
@@ -3647,7 +3681,7 @@ MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed)
 
 ```bat
 gcc -O2 parser.c -o compiler.exe
-g++ -std=c++17 -O2 interpreter.cpp -o interpreter.exe
+g++ -std=c++17 -O2 interpreter.cpp rete.cpp -o interpreter.exe -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe compiler.exe
 ```

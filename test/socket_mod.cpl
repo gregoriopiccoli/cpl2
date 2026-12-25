@@ -1,0 +1,197 @@
+-- Il modulo nativo socket (change modulo-socket). Client e server stanno nello stesso programma: Connect riesce appena
+-- l'altro socket ascolta, anche prima di Accept. La porta la sceglie il sistema, quindi non si stampa mai
+import socket
+import file
+
+proc errore(error e)
+  ? e.Line(), ": ", e.Message()
+end
+
+? socket.Socket()
+? socket.Socket, " ", socket.Socket.Connected
+
+-- dalla chiusura all'ascolto
+var socket.Socket! s := socket.Socket()
+? s.Closed, s.Bound, s.Listening, s.Connected, " ", s.Port
+? s.Bind(0), " ", s.Bound, " ", s.Port > 0
+state s.Bound
+? s.Listen(5), " ", s.Listening
+switch state s
+  case Closed, Bound
+    ? "no"
+  case Listening
+    ? "ascolta"
+end
+
+-- nessuno chiama
+s.SetTimeout(30)
+? s.Accept(), " ", s.TimedOut, " ", s.Error, " ", s.Listening
+s.SetTimeout(0)
+
+-- la connessione
+var socket.Socket! c := socket.Socket()
+? c.Connect("127.0.0.1", s.Port), " ", c.Connected, " [", c.Error, "]"
+var socket.Socket a := s.Accept()
+state a.Connected, c.Connected, s.Listening
+? a.Addr, " ", a.Port = s.Port, " ", c
+? (a is socket.Socket), (a is socket.Socket.Connected), (a is socket.Socket.Closed), (a is file.File)
+
+-- i messaggi: uno alla volta anche se arrivano insieme
+? c.Send("uno"), c.Send(""), c.Send("perché no"), c.Send("abcdef"), c.Send("ultimo")
+? a.Recv(), "|", a.Recv(), "|", a.Recv(), "|", a.Recv(3), "|", a.Recv(), "|"
+a.Send("risposta")
+? c.Recv()
+
+-- un messaggio in ritardo non va perso
+c.Write("mez")
+a.SetTimeout(30)
+? a.Recv(), " ", a.TimedOut
+c.Write("zo" + Chr(0))
+? a.Recv(), " ", a.TimedOut, " [", a.Error, "]"
+a.SetTimeout(0)
+
+-- testo senza byte 0
+var str! nl := Chr(13) + Chr(10)
+c.Write("GET / HTTP/1.0" + nl + nl + "corpo" + Chr(10) + "èx" + "senza a capo")
+? a.ReadLine(), "|", a.ReadLine(), "|", a.ReadLine(), "|", a.Read(2), "|", a.Read(0), "|", a.Read(1)
+
+-- la fine: quello che e' arrivato si legge ancora, poi nil
+c.Close()
+c.Close()
+? c, " ", c.Port, " [", c.Addr, "]"
+? a.Connected, " ", a.ReadLine(), "|", a.ReadLine(), "|", a.ReadAll(), "|", a.Read(1), "|", a.Recv(), " ", a.TimedOut, " [", a.Error, "]"
+a.Close()
+
+-- un socket chiuso si riusa. La fine a meta' di un messaggio; ReadAll
+func socket.Socket.Connected! collega(socket.Socket! chi)
+  if not chi.Connect("localhost", s.Port)
+    raise("non collegato: " + chi.Error)
+  end
+  result := s.Accept()
+end
+a := collega(c)
+c.Write("a" + Chr(0) + "mezzo")
+c.Close()
+? a.Recv(), " ", a.Recv(), " ", a.Error
+? a.Recv(), " [", a.Error, "]"
+a.Close()
+a := collega(c)
+c.Write("tutto" + Chr(10) + "insieme")
+c.Close()
+? a.ReadAll(), " ", a.ReadAll()
+a.Close()
+
+-- chiudere con dei dati non letti non annulla la risposta appena spedita
+a := collega(c)
+c.Send("domanda che nessuno legge")
+a.Send("risposta")
+a.Close()
+? c.Recv(), " ", c.Recv()
+c.Close()
+
+-- cio' che non riesce per colpa della rete: false, e il motivo in Error
+var int! p := s.Port
+var socket.Socket! t := socket.Socket()
+? t.Bind(p), " ", t.Closed, " ", t.Error <> ""
+s.Close()
+? c.Connect("127.0.0.1", p), " ", c.Closed, " ", c.Error <> ""
+? t.Bind(0, "nome sbagliato"), " ", t.Error <> ""
+
+? socket.GetHostByName("127.0.0.1"), " ", socket.GetHostByName("nome sbagliato"), " ", socket.GetHostByAddr("xx")
+? socket.GetHost() <> nil
+
+-- i nomi
+func array[str] ordinati(array[str] a)
+  var dict[int] d := {}
+  for each str n in a
+    d[n] := 1
+  end
+  result := d.Keys()
+end
+? ordinati(socket.Dict)
+? ordinati(s.Dict)
+
+-- si condivide con Clone
+var array[any] v := [s]
+var array[any] w := v.Clone()
+s.Bind(0)
+? w[0].Bound
+s.Close()
+
+-- errori a runtime
+proc prova(any! f)
+  try
+    f()
+    ? "NON FALLITO"
+  catch (error e)
+    errore(e)
+  end
+end
+proc e1()
+  s.Accept()
+end
+proc e2()
+  s.Listen()
+end
+proc e3()
+  s.Send("a")
+end
+proc e4()
+  s.Recv()
+end
+proc e5()
+  s.Bind(70000)
+end
+proc e6()
+  s.Connect("127.0.0.1", 0)
+end
+proc e7()
+  s.SetTimeout(-1)
+end
+proc e8()
+  s.Port := 3
+end
+proc e9()
+  state s.Connected
+end
+proc e10()
+  state s.Opened
+end
+proc e11()
+  var file.MemFile m := file.MemFile()
+  m.Save([s])
+end
+proc e12()
+  var socket.Socket.Connected! x := s
+end
+proc e13()
+  socket.Socket(1)
+end
+proc e14()
+  s.Bind(0)
+  try
+    s.Bind(0)
+  finally
+    s.Close()
+  end
+end
+proc e15()
+  s.Bind(0)
+  s.Listen()
+  a := collega(c)
+  try
+    c.Send("a" + Chr(0) + "b")
+  finally
+    a.Close(); c.Close(); s.Close()
+  end
+end
+proc e16()
+  socket.Socket.Opened
+end
+for each any f in [e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16]
+  prova(f)
+end
+func bool puro() pure
+  result := socket.GetHost() <> nil
+end
+prova(puro)

@@ -19,6 +19,7 @@
 qui=$(cd "$(dirname "$0")" && pwd)
 cxx="${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -O1 -shared -fPIC"
 tmp=$(mktemp -d) || exit 2
+export CPL2_IPC_DIR="$tmp/ipc"     # change modulo-ipc: un elenco dei server solo per questa prova
 trap 'rm -rf "$tmp"' EXIT
 falliti=0
 passati=0

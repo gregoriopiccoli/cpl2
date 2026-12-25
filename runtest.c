@@ -591,6 +591,7 @@ int main(int argc,char** argv){
 	rapporto rap={0,0};
 	raccolta rc;
 	char appoggio[PERCORSO];
+	static char cartellaIpc[PERCORSO+8];
 	int k;
 
 	cliInizia(&sc,argc,argv);
@@ -621,6 +622,13 @@ int main(int argc,char** argv){
 		liberaElenco(rc.soloCompilazione,rc.nSoloCompilazione);
 		return 1;
 	}
+	// change modulo-ipc: i test hanno un elenco dei server tutto loro
+	snprintf(cartellaIpc,sizeof cartellaIpc,"%s/ipc",appoggio);
+#ifdef _WIN32
+	_putenv_s("CPL2_IPC_DIR",cartellaIpc);
+#else
+	setenv("CPL2_IPC_DIR",cartellaIpc,1);
+#endif
 	// solo i sorgenti, cosi' ogni import li trova accanto a se': un .pcd lasciato in
 	// test/ da una compilazione vecchia non entra mai nel giro, e copiato avrebbe una
 	// data nuova che lo farebbe sembrare aggiornato a --jit

@@ -1,0 +1,54 @@
+socket_stati:7: pre of Socket.Bind proved
+socket_stati:7: pre of Socket.Listen proved
+socket_stati:7: pre of Socket.Listen proved
+socket_stati:8: assert proved
+socket_stati:9: pre of Socket.Accept proved
+socket_stati:9: type of c proved
+socket_stati:11: assert proved
+socket_stati:14: assert proved
+socket_stati:18: pre of Socket.Bind proved
+socket_stati:24: pre of Socket.Listen refuted
+socket_stati:30: pre of Socket.Accept refuted
+socket_stati:36: pre of Socket.Bind proved
+socket_stati:37: pre of Socket.Listen not proved
+socket_stati:43: pre of Socket.Connect proved
+socket_stati:44: assert proved
+socket_stati:45: pre of Socket.Bind proved
+socket_stati:45: pre of Socket.Bind proved
+socket_stati:47: pre of Socket.Send proved
+socket_stati:53: pre of Socket.Send not proved
+  possible counterexample: s = <other value>
+socket_stati:56: pre of Socket.Send proved
+socket_stati:57: pre of Socket.Recv proved
+socket_stati:58: pre of Socket.Send proved
+socket_stati:60: post proved
+socket_stati:61: pre of Socket.Accept proved
+socket_stati:65: type of s refuted
+socket_stati:71: pre of Socket.Connect refuted
+  counterexample: porta = 65536
+socket_stati:74: type of result proved
+socket_stati:75: type of result proved
+socket_stati:78: pre of Socket.Bind proved
+socket_stati:79: type of result not proved
+socket_stati:80: type of result proved
+socket_stati:83: pre of Socket.Send proved
+socket_stati:89: pre of Socket.Connect refuted
+  counterexample: p = 65536
+socket_stati:93: pre of Socket.Bind refuted
+socket_stati:97: overflow proved
+socket_stati:97: pre of Socket.SetTimeout refuted
+socket_stati:102: pre of Socket.Accept proved
+socket_stati:102: type of c not proved
+  possible counterexample: s = <other value>
+socket_stati:107: switch state covers every state proved
+socket_stati:109: assert proved
+socket_stati:111: assert proved
+socket_stati:113: pre of Socket.Send proved
+socket_stati:121: pre of Socket.Accept not proved
+  possible counterexample: s = <other value>
+socket_stati:121: type of c proved
+socket_stati:130: invariant proved
+socket_stati:130: invariant proved
+socket_stati:131: pre of Socket.Accept proved
+socket_stati:131: type of c proved
+verify: 36 proved, 7 refuted, 5 not proved

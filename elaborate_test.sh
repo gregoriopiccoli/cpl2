@@ -249,6 +249,18 @@ caso_file(){
   rm q*; el --run m.cpl; uguale "run rc" 0 $rc; contiene run '" ok #' "$(cat m.cpl)"; uguale "scritto altrove" "" "$(ls scritto.txt 2>/dev/null)"
   uguale "nessun pcd" "" "$(find . -name '*.pcd')"
 }
+caso_socket(){   # change modulo-socket: come un file, anche se lo importa un altro modulo
+  printf 'import socket\nfunc str Nome()\n  result := socket.GetHost()\nend\n' > base.cpl
+  printf 'import base\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n' > m.cpl; cp m.cpl prima
+  printf 'verdict ok\nafter test f(1) = 2\n' > r1
+  el m.cpl; uguale rc 1 $rc; contiene motivo "not run: the program uses the module socket" "$out"; uguale file "$(cat prima)" "$(cat m.cpl)"
+  rm q*; el --run m.cpl; uguale "run rc" 0 $rc; contiene run '" ok #' "$(cat m.cpl)"
+}
+caso_ipc(){      # change modulo-ipc: i metodi li chiamerebbero anche gli altri programmi
+  printf 'import ipc\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n? ipc.Serve(0)\n' > m.cpl; cp m.cpl prima
+  printf 'verdict ok\nafter test f(1) = 2\n' > r1
+  el m.cpl; uguale rc 1 $rc; contiene motivo "not run: the program uses the module ipc" "$out"; uguale file "$(cat prima)" "$(cat m.cpl)"
+}
 caso_chiamante(){  # un post aggiunto a f fa cambiare l'impronta di g, elaborata prima: deve essere scritta quella finale
   printf 'func int! f(int! n)\n  =? "uno"\n  result := n\nend\nfunc int! g(int! n)\n  =? "due"\n  result := f(n)\nend\n' > m.cpl
   printf 'verdict ok\nhead post result = n\n' > r1

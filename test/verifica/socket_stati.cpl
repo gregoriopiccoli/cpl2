@@ -1,0 +1,137 @@
+-- change modulo-socket: gli stati di un socket e le condizioni dei suoi metodi
+import socket
+
+-- tutti i risultati controllati: niente da segnalare
+proc servizio()
+  var socket.Socket! s := socket.Socket()
+  if s.Bind(0) and s.Listen(3)
+    assert s.Listening
+    var socket.Socket c := s.Accept()
+    if c <> nil
+      assert c.Connected and s.Listening
+      ? c.Recv(), c.Send("ciao"), c.ReadLine()
+      c.Close()
+      assert c.Closed
+    end
+  end
+  s.Close()
+  ? s.Bind(0)
+end
+
+-- un socket nuovo e' chiuso
+proc nuovo()
+  var socket.Socket! s := socket.Socket()
+  s.Listen()
+end
+
+proc dueVolte()
+  var socket.Socket! s := socket.Socket()
+  s.Close()
+  s.Accept()
+end
+
+-- il risultato di Bind non e' stato guardato
+proc senzaGuardare()
+  var socket.Socket! s := socket.Socket()
+  s.Bind(0)
+  s.Listen()
+end
+
+-- se Connect non riesce il socket e' chiuso
+proc fallita()
+  var socket.Socket! s := socket.Socket()
+  if not s.Connect("localhost", 1)
+    assert s.Closed
+    s.Bind(0)
+  else
+    s.Send("a")
+  end
+end
+
+-- il parametro: un socket qualunque, connesso, in ascolto
+proc qualunque(socket.Socket! s)
+  s.Send("a")
+end
+proc spedisci(socket.Socket.Connected! s)
+  s.Send("a")
+  s.Recv()
+  s.Send("b")
+end
+proc chiede(socket.Socket! s) s.Listening >> s.Listening
+  s.Accept()
+end
+proc chiama()
+  var socket.Socket! s := socket.Socket()
+  spedisci(s)
+end
+
+-- il risultato
+func socket.Socket.Connected! collega(int! porta)
+  var socket.Socket! s := socket.Socket()
+  if not s.Connect("localhost", porta)
+    raise("no")
+  end
+  result := s
+end
+func socket.Socket.Connected! collegaMale()
+  var socket.Socket! s := socket.Socket()
+  s.Bind(0)
+  result := s
+end
+proc usa()
+  var socket.Socket! s := collega(80)
+  s.Send("a")
+end
+
+-- la porta e gli altri numeri
+proc porta(int! p)
+  var socket.Socket! s := socket.Socket()
+  s.Connect("localhost", p)
+end
+proc numeri()
+  var socket.Socket! s := socket.Socket()
+  s.Bind(70000)
+end
+proc tempo()
+  var socket.Socket! s := socket.Socket()
+  s.SetTimeout(-1)
+end
+
+-- nil: Accept puo' non avere nessuno
+proc nessuno(socket.Socket.Listening! s)
+  var socket.Socket! c := s.Accept()
+end
+
+-- gli stati si escludono
+proc stato(socket.Socket! s)
+  switch state s
+    case Closed
+      assert not s.Bound and not s.Connected
+    case Bound, Listening
+      assert not s.Closed
+    case Connected
+      s.Send("a")
+  end
+end
+
+-- nel ciclo di un server: un ciclo che cambia lo stato di un socket qualunque fa dimenticare anche quello di s; lo si
+-- ricorda con un invariante
+proc ciclo(socket.Socket.Listening! s)
+  while true
+    var socket.Socket c := s.Accept()
+    if c <> nil
+      c.Send("ciao")
+      c.Close()
+    end
+  end
+end
+proc cicloInvariante(socket.Socket.Listening! s)
+  while true
+    invariant s.Listening
+    var socket.Socket c := s.Accept()
+    if c <> nil
+      c.Send("ciao")
+      c.Close()
+    end
+  end
+end

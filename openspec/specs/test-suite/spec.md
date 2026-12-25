@@ -290,3 +290,10 @@ documentazione: `runtest` SHALL NOT compilarlo.
 - **WHEN** `pcd_vecchi/v.cpl` contiene un errore di compilazione e `pcd_vecchi/v.pcd` con `v.out` e' corretto
 - **THEN** `runtest` riporta `PASSED pcd_vecchi/v`
 
+### Requirement: Un registro dei server per ogni esecuzione dei test
+
+`runtest` SHALL eseguire i test completi con `CPL2_IPC_DIR` in una sua cartella temporanea, cosi' che non vedano i server dell'utente ne' quelli di un'altra esecuzione.
+
+#### Scenario: due esecuzioni insieme
+- **WHEN** due `runtest` girano nello stesso momento e un test registra il server `conto`
+- **THEN** la `Register` riesce in tutti e due

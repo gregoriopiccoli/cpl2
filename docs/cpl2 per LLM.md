@@ -776,11 +776,21 @@ true false
   `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza),
   `SaveHeader(nome, major, minor)`, `RetrieveHeader(nome, major, minor, raiseerror)` (`bool`), `QueryHeader(@nome, @major, @minor)` (`bool`).
 - **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
+- **`socket`** (TCP): `var socket.Socket! s := socket.Socket()`. Chi ascolta: `s.Bind(porta)` (solo da questa macchina; `s.Bind(porta, "0.0.0.0")`
+  dalla rete), `s.Listen(conn)`, `s.Accept()` (un `Socket`, o `nil`). Chi chiama: `s.Connect(server, porta)`. Messaggi: `Send(testo)`,
+  `Recv()`; testo libero: `Write(testo)`, `ReadLine()`, `Read(byte)`, `ReadAll()`. `Close()`, `SetTimeout(millisecondi)`. `Bind`, `Listen`,
+  `Connect`, `Send`, `Write` danno `false` se non riescono, `Accept` e le letture `nil` (anche alla fine della connessione): **guarda sempre il
+  risultato**; il motivo è in `s.Error`, `s.TimedOut` dice se il tempo è scaduto. Stati `Closed`, `Bound`, `Listening`, `Connected`; un metodo nello
+  stato sbagliato è un errore (`Send: the socket is not connected`). `s.Port`, `s.Addr`.
+- **`ipc`** (oggetti di un altro programma, stessa macchina): `ipc.Register("conto", Conto(), group := "")` offre un'istanza (dà un `ipc.Server`, `nil` se il
+  nome è usato), `ipc.Serve()` serve le chiamate finché ci sono server (`ipc.Serve(ms)` al massimo `ms` millisecondi), `s.Unregister()` la toglie. Di là:
+  `var ipc.Proxy c := ipc.Object("conto")` (`nil` se non c'è; `timeout := ms`), poi `c.Versa(5)`. Argomenti e risultati sono copie, niente `@x`; un errore
+  del metodo arriva a chi chiama. `ipc.Servers(group := "g")` è l'elenco dei nomi.
 - Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
-- Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, rete, espressioni regolari, JSON.
+- Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, espressioni regolari, JSON.
 
-Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl` e
-`nativi/time.cpl`.
+Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl`,
+`nativi/socket.cpl`, `nativi/ipc.cpl` e `nativi/time.cpl`.
 
 ## 13. Funzioni utili da copiare
 

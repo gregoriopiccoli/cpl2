@@ -1,0 +1,552 @@
+-- =====================================================================
+-- Thread in cpl2: note per la discussione (2026-12-25)
+-- Solo commenti: di quello che c'e' qui e' implementato solo reads/modifies (10.4).
+-- =====================================================================
+
+-- 1. La domanda
+-- ---------------------------------------------------------------------
+-- Il vecchio cpl aveva Thread e CriticalSection. Si possono avere strutture di caching per il
+-- thread principale e strutture sincronizzate per gli altri?
+--
+-- Risposta breve: si', e conviene una copia PRIVATA delle cache per ogni thread, principale
+-- compreso. Le cache sono pero' la parte facile: il problema vero sono gli oggetti condivisi (4).
+
+-- 2. Perche' non "principale veloce, altri con il lucchetto"
+-- ---------------------------------------------------------------------
+-- - Un lucchetto protegge solo se lo prendono tutti: se il principale usa la struttura senza
+--   prenderlo, gli altri la possono trovare a meta' di una modifica. Servono strutture distinte.
+-- - Il controllo "sono il principale?" legge un dato del thread, cioe' costa quanto arrivare
+--   direttamente alla propria copia.
+--
+-- Misure su copie dell'interprete, con UN SOLO thread (mediana di 83 esecuzioni a turni
+-- alternati, Linux arm64; differenza rispetto all'interprete attuale):
+--
+--   variante                                    fib(27)   interi nuovi (*)   metodi
+--   cache private per thread                     -0,3%         +0,3%          -1,8%
+--   cache unica, lucchetto ai non principali     +2,2%         +8,6%           0,0%
+--   cache unica, lucchetto per tutti             +2,8%        +48,5%          +9,8%
+--
+--   (*) un ciclo di un milione di giri che crea interi fuori dalla tabella dei piccoli
+--
+-- Le cache private non hanno un costo misurabile. Nelle varianti con il lucchetto erano protetti
+-- solo la lista del GC e gli interi riciclati.
+-- Non misurato: piu' thread insieme; Windows (con MinGW i dati del thread possono costare di piu').
+
+-- 3. Che cosa diventa privato e che cosa resta comune
+-- ---------------------------------------------------------------------
+-- Privato, uno per thread:
+--   - gli interi riciclati (theIntRecycler)                                   provato
+--   - le pile dei frame (thePilaProcVars, FuncVars, MethVars, MethFuncVars)   provato
+--   - l'interprete corrente (interpCorrente)                                  provato
+--   - la lista degli oggetti creati, che il GC scorre                         provato
+--   - i piccoli stati: thePosizioneErrore, theTestoProgramma, theNomiCorti, ...
+--
+-- Comune, perche' quasi solo letto:
+--   - p-code, tipi, nil/true/false, interi piccoli
+--   - da proteggere con un lucchetto, usato di rado: nomi interni (theStringIntern), moduli
+--     caricati (theSys)
+--   - da controllare: cio' che il p-code e i layout si scrivono addosso mentre girano, cioe' la
+--     cache in linea di LOADX/STOREX (cachePos), idVerificato, i flag dei layout
+--   - il conto dei blocchi degli oggetti comuni (GCObject::locked) non e' atomico
+
+-- 4. Il problema vero: gli oggetti condivisi
+-- ---------------------------------------------------------------------
+-- Se due thread fanno Append sullo stesso array puo' andare in crash l'interprete, non solo il
+-- programma. Tre strade:
+--
+-- A. Thread isolati. Ognuno ha i suoi oggetti e il suo GC; i valori passano copiati, o congelati.
+--      difficolta' media; usa piu' core
+-- B. Memoria comune, uno alla volta. Un solo thread esegue p-code; cede il turno ogni tanto e
+--    quando aspetta un file, la rete, un processo.
+--      difficolta' media; NON usa piu' core          ESCLUSA (vedi 5)
+-- C. Memoria comune, tutti insieme. Lucchetto su ogni contenitore e istanza, e un GC che ferma
+--    tutti i thread.
+--      difficolta' alta; usa piu' core, ma il costo torna su a[i] e o.x, che oggi sono veloci
+
+-- 5. DECISO (2026-12-25): i thread servono per andare piu' veloci, su piu' core
+-- ---------------------------------------------------------------------
+-- B e' quindi esclusa: esegue un thread alla volta. Restano A e C.
+--
+-- Quanto si puo' guadagnare con A. Misura: n interpreti separati lanciati insieme, ognuno con lo
+-- stesso lavoro (8 core, mediana di 7). E' una stima di quello che darebbero thread del tutto
+-- isolati, non una misura dei thread:
+--
+--   insieme     fib(30)     ciclo che crea 3 milioni di interi
+--      2        x 2,0           x 1,7
+--      4        x 3,4           x 3,9
+--      6        x 5,3           x 5,9
+--      8        x 5,8           x 6,4
+--
+-- Quanto costa copiare i dati da passare (Clone, un thread):
+--   300.000 int       3-4 ms      (sommarli con un for: 43-52 ms)
+--   100.000 istanze  12-21 ms     (classe con due attributi int)
+-- Copiare un array di int costa quindi meno di un decimo di un solo giro su tutti gli elementi:
+-- la copia pesa solo quando il lavoro per elemento e' piccolissimo.
+--
+-- C darebbe la memoria comune, ma con un lucchetto a ogni a[i] e o.x (pagato anche da chi non usa
+-- i thread, salvo tenere due versioni del codice) e un GC che ferma tutti. Proposta: A.
+--
+-- cpl2 ha gia' una parte di quello che serve: Clone, const profondo, pure. Il GC resta quasi
+-- com'e', uno per thread. Prezzo: un programma del vecchio cpl che protegge oggetti comuni con
+-- CriticalSection va riscritto.
+
+-- 6. Come si potrebbe scrivere (idee, niente di deciso)
+-- ---------------------------------------------------------------------
+-- 6.1 Una func su tutti gli elementi di un array: il caso piu' comune, senza thread visibili.
+--
+--       func float valuta(ordine o) pure  ...  end           -- schema
+--       var array[float] r := parallel.Map(valuta, ordini)
+--
+--     L'interprete divide l'array in blocchi, uno o piu' per core, copia i blocchi, raccoglie i
+--     risultati nell'ordine di partenza. Con una func pure il risultato e' quello del ciclo
+--     normale, quindi non ci sono corse; per provare un errore basta togliere parallel.
+--     Attenzione: oggi pure vieta di scrivere le variabili, non di modificare gli oggetti ricevuti
+--     (a[i] :=, Append). Lavorando su copie quelle modifiche andrebbero perse in silenzio: meglio
+--     che siano un errore (vedi 9).
+--
+-- 6.2 Un lavoro alla volta, di cui si aspetta il risultato:
+--
+--       var any t := parallel.Start(calcola, dati)
+--       ...                                                 -- il principale va avanti
+--       ? t.Result()                                        -- aspetta; un errore si ripresenta qui
+--
+-- 6.3 Canali per mandare valori fra thread che restano vivi. Solo se 6.1 e 6.2 non bastano.
+--
+-- 6.4 native auto e thread si sommano: ogni thread puo' eseguire il corpo in C++.
+
+-- 7. DIREZIONE SCELTA: operazioni parallele, senza thread espliciti
+-- ---------------------------------------------------------------------
+-- Il controllo della memoria e' dato dall'operazione: sa che cosa entra (copiato o congelato), che
+-- cosa esce e quando tutti hanno finito. Quindi 6.1; 6.2 e 6.3 restano da parte.
+--
+-- 7.1 Le operazioni possibili (nomi provvisori)
+--
+--   Map(f, a)               f su ogni elemento, risultati nell'ordine di partenza
+--   Filter(p, a)            gli elementi per cui p e' vera, nell'ordine di partenza
+--   All(p, a), Exists(p, a) appena la risposta e' certa gli altri core si fermano
+--   Find(p, a)              il primo elemento per cui p e' vera (il primo in ordine, non nel tempo)
+--   Reduce(op, a, neutro)   unisce tutto in un valore: somma, massimo, unione
+--   MapReduce(f, op, a, neutro)   Map e Reduce insieme: ogni core restituisce un solo valore,
+--                           quindi quasi niente da copiare in uscita
+--   Sort(a, minore)         ogni core ordina un blocco, poi si uniscono. cpl2 oggi non ha un Sort
+--   GroupBy(chiave, a)      dict chiave -> elementi; con una op anche i totali per chiave
+--   MapBlocks(f, a)         f riceve un blocco intero: per lavori piccolissimi per elemento
+--   Run([f, g, h])          func diverse insieme, senza parametri; i risultati in un array
+--
+-- 7.2 Una forma nel linguaggio: le comprehension e i quantificatori ci sono gia'
+--
+--       parallel [valuta(o, listino) for each ordine o in ordini with o.aperto]     -- Map + Filter
+--       parallel {o.codice: valuta(o, listino) for each ordine o, int i in ordini}
+--       parallel (all ordine o in ordini : valido(o))                               -- All
+--
+--     Il vantaggio e' "listino". cpl2 non ha closure: Map(valuta, ordini) passa solo l'elemento, e
+--     non c'e' un posto per gli altri dati. Nella comprehension il compilatore vede quali variabili
+--     esterne sono usate e le passa lui, congelate. L'espressione e' un contesto puro (flag P),
+--     come una condizione di pre. Senza la parola parallel il risultato e' lo stesso.
+--     Reduce, Sort e GroupBy restano funzioni.
+--
+-- 7.3 Reduce e le leggi
+--
+--     Il risultato non dipende dalla divisione in blocchi solo se op e' associativa e neutro e' il
+--     suo elemento neutro (ogni blocco parte da li'). Sono due law:
+--
+--       func int somma(int a, int b) pure  ...  end
+--       law somma.associativa(int a, int b, int c) somma(somma(a, b), c) = somma(a, somma(b, c))
+--       law somma.neutro(int a) somma(a, 0) = a
+--
+--     La somma fra float non e' esattamente associativa: per avere sempre lo stesso risultato i
+--     blocchi devono dipendere dalla lunghezza dell'array, mai dal numero di core.
+--
+-- 7.4 Regole comuni
+--
+--   - func pure; valori in ingresso congelati; risultato uguale a quello di un core solo
+--   - errore: quello dell'elemento che viene prima, come nel ciclo normale
+--   - un'operazione parallela dentro un'altra gira su un core solo
+--   - pochi elementi: si resta su un core, perche' dividere costerebbe di piu'
+--
+-- 7.5 Proposta per cominciare: la comprehension di array (Map + Filter) e Reduce. Con queste due
+--     si scrivono, meno efficienti, quasi tutte le altre; poi all/exists e Sort.
+
+-- 8. Parallelismo trovato analizzando il p-code
+-- ---------------------------------------------------------------------
+-- Idea: dividere il p-code in tanti piccoli spezzoni indipendenti ed eseguirli insieme.
+--
+-- 8.1 Spezzoni piccoli: no. Misure (stesso computer):
+--       un p-code semplice                                  circa 4 ns
+--       passare un lavoro a un altro core e tornare:
+--         l'altro core aspetta girando a vuoto (100% cpu)   116 ns     = circa 30 p-code
+--         l'altro core aspetta dormendo                     75.000 ns  = circa 18.000 p-code
+--     "s := s + 1 - 1" sono 8 p-code, 33 ns: spedirla costa piu' che eseguirla. In piu' ogni
+--     spezzone dovrebbe lavorare sullo stack e sugli oggetti degli altri: e' la strada C.
+--     A questa scala il parallelismo c'e' gia', dentro il core; per sfruttarlo meglio serve meno
+--     lavoro dell'interprete, cioe' native auto.
+--
+-- 8.2 Spezzoni grandi: si', l'analisi serve. Due casi:
+--     a) chiamate pure indipendenti:  fib(n-1) + fib(n-2),  f(a) + g(b)
+--        Serve sapere quanto durano: fib(3) non va spedita, fib(30) si'. Non si vede dal p-code; si
+--        puo' misurare mentre gira, o fermarsi a una certa profondita' di chiamata.
+--     b) cicli con i giri indipendenti:
+--          for i := 0 to a.Len - 1
+--            r[i] := f(a[i])
+--          end
+--        E' una Map. s := s + f(a[i]) e' una Reduce, se l'operazione e' associativa.
+--
+-- 8.3 Che cosa rende difficile la prova
+--     - a e r possono essere lo stesso array: dal p-code non si vede
+--     - un accessorio, Slice, Eq, Print o il predicato di un with possono eseguire codice qualunque
+--     - una func pure oggi puo' modificare gli oggetti che riceve
+--     - se due spezzoni falliscono deve uscire l'errore che sarebbe uscito per primo
+--     - i tipi non sono noti al compilatore; verify ne conosce una parte
+--
+-- 8.4 Proposta: l'analisi non decide da sola, aiuta chi scrive.
+--     - verify, o elaborate, segnala i cicli che si potrebbero scrivere con parallel, e il motivo per
+--       cui gli altri no: "m:12: turns are not independent: s is written and read"
+--       (idea confermata: verify segnala dove il parallelismo si puo' usare)
+--     - elaborate puo' riscriverli, come fa con i tipi ?
+--     - la parola parallel resta nel sorgente: si vede dove il programma usa piu' core
+--     Il parallelismo automatico e nascosto (8.2 a) si puo' provare dopo, sulle stesse basi.
+
+-- 9. Il possesso, come in Rust, solo per cio' che i thread condividono
+-- ---------------------------------------------------------------------
+-- La regola di Rust: un valore ha un solo proprietario; lo si puo' prestare a molti in lettura
+-- oppure a uno solo in scrittura, mai le due cose insieme.
+--
+-- 9.1 Il possesso deve essere dell'OGGETTO, non della variabile
+--     In cpl2 "b := a" fa due nomi per lo stesso array. Vietare l'uso di a non protegge niente se
+--     resta b. Rust lo risolve vietando gli alias ovunque: in cpl2 cambierebbe tutto il linguaggio.
+--
+-- 9.2 Con le operazioni parallele basta una regola, senza parole nuove
+--
+--       Dentro un'operazione parallela un thread puo' LEGGERE tutto,
+--       ma puo' MODIFICARE solo gli oggetti che ha creato lui (o di cui ha il possesso: 10.2).
+--
+--     E' il prestito in lettura di Rust. Il proprietario e' fermo ad aspettare la fine, quindi
+--     nessuno modifica cio' che gli altri leggono. Alla fine gli oggetti creati dai thread passano
+--     al chiamante: e' il "move" di Rust.
+--
+-- 9.3 Che cosa si guadagna
+--     - nessuna copia: ne' dei dati in ingresso ne' dei risultati (chiude D2)
+--     - classi, func e tipi si leggono come tutto il resto: non vanno rifatti (chiude D3 per le
+--       operazioni parallele; le variabili di modulo restano escluse, come nelle func pure)
+--     - GC: mentre l'operazione gira non si raccolgono gli oggetti del chiamante; ogni thread
+--       raccoglie solo i suoi. Nessun oggetto del chiamante puo' puntare a uno di un thread,
+--       perche' i thread non li modificano. Alla fine le liste si uniscono.
+--     - si chiude il buco delle func pure che modificano gli oggetti ricevuti
+--
+-- 9.4 Come si controlla
+--     - a runtime: ogni oggetto modificabile sa chi l'ha creato, e la scrittura lo controlla. Le
+--       scritture guardano gia' il bit "congelato": si puo' provare a usare lo stesso test.
+--       Errore, per esempio: "Append: the value is shared between threads and cannot be modified"
+--     - verify: un obbligo come "modifiable", che c'e' gia'. Se e' provato, il controllo e' inutile.
+--     La lettura non si controlla, quindi a[i] e o.x non rallentano.
+--
+-- 9.5 Il lavoro nascosto: letture che oggi scrivono. Vanno trovate tutte.
+--     - il primo accesso a un membro di un'istanza riempie il suo posto (materializzazione)
+--     - un contenitore aperto passato a un parametro array[int] viene marcato
+--     - le cache in linea del p-code, il conto dei blocchi (locked), il segno "in stampa"
+--     Per le prime due: il thread non scrive e rifa' la ricerca, oppure si prepara tutto prima.
+--
+-- 9.6 Dove il possesso esplicito servirebbe davvero (dopo)
+--     - modificare sul posto un array grande: ogni thread possiede un blocco diverso, e solo quello
+--     - passare un oggetto a un thread che resta vivo, senza copiarlo: chi lo cede non lo usa piu'.
+--       Qui servirebbe controllare anche le letture, o una prova di verify.
+
+-- 10. Variabili condivise, reads e modifies: esempi
+-- ---------------------------------------------------------------------
+-- Sintassi ipotetica: parallel sull'operazione, shared sulla variabile, own per il possesso. Le
+-- parole sono da decidere.
+--
+-- 10.1 Leggere: nessun segno. DECISO: dentro un'operazione parallela si puo' leggere anche una
+--      variabile non marcata. Il chiamante e' fermo, quindi nessuno la modifica.
+--
+--        parallel [valuta(o, listino) for each ordine o in ordini]
+--
+--      Il segno serve solo per cio' che i thread MODIFICANO: poche variabili, ben visibili.
+--
+-- 10.2 Modificare: il segno da solo non basta
+--
+--        var int totale := 0 shared
+--
+--        parallel for each ordine o in ordini
+--          totale := totale + valuta(o)      -- sbagliato: due thread leggono 10 insieme, un
+--        end                                 -- totale va perso
+--
+--      Il possesso si prende per tutta l'operazione:
+--
+--        parallel for each ordine o in ordini
+--          var int v := valuta(o)            -- fuori da own: in parallelo
+--          own totale
+--            totale := totale + v            -- uno alla volta
+--          end
+--        end
+--
+--      - dentro un'operazione parallela, usare totale fuori da own e' un errore di compilazione
+--      - e' la CriticalSection del vecchio cpl legata alla variabile: non si puo' dimenticare
+--      - own a, b li prende insieme; own dentro own e' vietato, anche attraverso le chiamate: cosi'
+--        non ci sono blocchi reciproci
+--      - un errore dentro own rilascia il possesso
+--      - gli int sono immutabili e in comune: li' il segno e' della variabile. Per array, dict e
+--        istanze serve anche sull'oggetto
+--      Per un totale Reduce (7.3) e' meglio: nessuno aspetta.
+--
+-- 10.3 Niente alias, solo per le variabili shared
+--
+--        var dict[int] conti := {} shared             -- ok: oggetto nuovo
+--        var dict[int] c2 := altro shared             -- errore: altro resta un secondo nome
+--        var dict[int] c3 := altro.Clone() shared     -- ok
+--
+--        x := conti                                   -- errore: nasce un alias
+--        x := conti.Clone()                           -- ok
+--        n := conti["a"]                              -- ok: e' un int
+--        aggiungi(conti)                              -- ok solo se il parametro e' shared:
+--                                                     --   proc aggiungi(dict[int] d shared)
+--
+--      Il compilatore vede questi casi. Gliene sfuggono due, da controllare a runtime (costo da
+--      misurare):
+--        - r := righe[i], quando l'elemento e' a sua volta un contenitore o un'istanza
+--        - un metodo che salva this altrove: elenco.Append(this)
+--
+-- 10.4 reads e modifies su func, proc e metodi
+--
+--        func float valuta(ordine o) reads listino
+--        proc registra(ordine o) modifies conti
+--        proc leggi() modifies letti, q                 -- q: qualcosa dello stato del modulo q
+--
+--      Servono subito, anche senza thread. Oggi verify non prova questo assert (verificato), perche'
+--      dopo una chiamata considera cambiate le variabili di modulo:
+--
+--        var int! totale := 0, letti := 0
+--        proc leggi()
+--          letti := 1
+--        end
+--        proc azzera()
+--          totale := 0
+--        end
+--        proc prova()
+--          totale := 10
+--          leggi()
+--          assert totale = 10                          -- not proved; con "modifies letti": proved
+--        end
+--
+--      - pure e' il caso "nessun reads, nessun modifies"
+--      - vanno controllate, non credute: il compilatore vede gli accessi diretti per nome; cio' che
+--        modifica una func chiamata deve stare nell'elenco di chi chiama
+--      - senza clausole: come oggi, puo' leggere e modificare tutto
+--      - sul modulo nessuna clausola: se ne usa il nome (modifies q), anche per le sue variabili local
+--      - limite: "modifies a" e' esatto solo se nessun altro nome porta allo stesso oggetto. Per le
+--        shared e' garantito (10.3), per le altre no: verify deve tenerne conto
+--      - parallelo: un corpo si puo' dividere fra i thread se cio' che modifica e' suo o shared; cosi'
+--        verify puo' segnalare i cicli adatti (8.4)
+--
+--      FATTO il 2026-12-25 (change reads-modifies; docs/contratti in cpl2.md 5.2): le liste le controlla
+--      verify, che ora prova l'assert anche senza la clausola; verify --effects le stampa, elaborate
+--      riempie "reads ?" e "modifies ?". Manca: attributi e contenuto dei parametri (D10)
+--
+-- 10.5 Ordine proposto
+--      1. reads e modifies: servono a tutto il resto e migliorano verify da soli (fatto)
+--      2. le operazioni parallele in sola lettura (7) con la regola di 9.2
+--      3. shared e own
+--      Con generatori e canali: vedi 11.6
+
+-- 11. Generatori, canali, goroutine, thread leggeri
+-- ---------------------------------------------------------------------
+-- Risposta breve: yield non ha bisogno di thread, ma da solo non va piu' veloce. Generatori e canali si
+-- combinano bene con le operazioni parallele (7). Goroutine e thread leggeri servono soprattutto ad
+-- ASPETTARE, non a calcolare. La sintassi e' tutta provvisoria.
+--
+-- 11.1 Generatori e yield. FATTO (change generatori, manuale: docs/generatori in cpl2.md)
+--
+--        func int pari(int n) generator
+--          for int i := 0 to n step 2
+--            yield i
+--          end
+--        end
+--        for each int v in pari(1000000)
+--          ? v
+--        end
+--
+--      - yield sospende la func e la riprende al giro dopo: gira sempre uno solo dei due codici
+--      - com'e' fatto: il generatore e' un oggetto con il suo frame, tolto dalla pila dei frame riusati, il
+--        punto di esecuzione e il pezzo di pila dei cicli aperti; gira nell'interprete di chi consuma.
+--        Per farlo girare su un altro core servira' invece un interprete suo
+--      - yield solo nel corpo del generatore, non in una func che lui chiama, e mai dentro un try
+--      - generatori infiniti: li ferma chi consuma, nella testa del for each. FATTO (change
+--        chiusura-for-each), per ora sulle collezioni:
+--          for each int v in pari() while v < 100          -- falso: chiude prima del corpo
+--          for each int v in pari() until somma > 1000     -- vero: chiude dopo il corpo
+--        A mano: g.Next(), g.Eof() e g.Close(). Con while l'elemento che chiude e' gia' stato preso, quindi perso
+--      - per il multicore: un generatore e' gia' uno stadio di una catena. Se non modifica niente di
+--        condiviso (lo dice modifies) puo' girare su un altro core senza riscriverlo
+--
+-- 11.2 Canali: una coda sincronizzata fra due codici
+--
+--      In Go chi ha spedito un puntatore puo' ancora usarlo: una corsa sui dati. Qui si evita, perche'
+--      passa solo:
+--      - un valore immutabile (int, str, date...)
+--      - un oggetto congelato con const (vedi D2)
+--      - una copia, con Clone()
+--      - un oggetto CEDUTO (own, 9): dopo l'invio la variabile non e' piu' utilizzabile
+--
+--        var channel[ordine] c := channel[ordine](100)     -- al massimo 100 in attesa
+--        parallel
+--          branch
+--            for each str riga in righe
+--              c.Send(leggi(riga))
+--            end
+--            c.Close()
+--          branch
+--            for each ordine o in c                        -- finisce quando c e' chiuso e vuoto
+--              registra(o)
+--            end
+--        end                                               -- qui sono finiti tutti e due
+--
+--      - parallel ... end: nessun thread resta in giro, e un errore in un ramo arriva a chi ha
+--        aperto il blocco
+--      - costo (8.1): andata e ritorno fra due core 116 ns, 75.000 se l'altro thread dorme, contro
+--        circa 4 ns per un p-code. Il canale deve spedire a blocchi, senza che il programma se ne accorga
+--
+-- 11.3 Goroutine: due difficolta' diverse
+--      - tante attivita' su UN core: fattibile ma impegnativo. Una goroutine si ferma a qualunque
+--        profondita' di chiamata, e le chiamate cpl2 usano la pila del C++: ognuna vuole una pila sua, e
+--        a ogni cambio si scambiano le variabili globali dell'interprete
+--      - su PIU' core: l'ostacolo non e' distribuire le attivita' ma la memoria comune (GC, oggetti
+--        riciclati, cache nei p-code), lo stesso dei thread normali (4), e ognuna puo' toccare tutto
+--      - quindi niente "go f()" libero: riporta le corse sui dati che si vogliono escludere
+--
+-- 11.4 I thread leggeri di Java (virtual thread, definitivi da Java 21)
+--      - si usano come i thread normali; quando uno aspetta la rete o un database, di solito Java lo
+--        stacca dal thread vero, che intanto ne esegue un altro
+--      - vantaggi: se ne possono avere centinaia di migliaia, scrivendo codice normale che si blocca,
+--        senza callback
+--      - limiti: non accelerano il calcolo (i core restano quelli) e le corse sui dati restano
+--      - servono a un server con migliaia di richieste in attesa: cpl2 oggi non ha la rete
+--
+-- 11.5 L'idea da approfondire: generatori in catena. Il canale fra uno stadio e l'altro lo mette cpl2,
+--      quando gli stadi non condividono niente (reads/modifies, controllate da verify). Chi programma non
+--      vede ne' thread ne' canali:
+--
+--        for each ordine o in valida(leggi(file)) parallel
+--          registra(o)
+--        end
+--
+-- 11.6 Ordine proposto
+--
+--        meccanismo                     piu' veloce su piu' core       difficolta'   quando
+--        operazioni parallele (7)       si'                            media         prima
+--        generatori                     no, ma preparano le catene     media         seconda
+--        blocco parallel e canali       si', per le catene             alta          terza, con own
+--        goroutine, thread leggeri      leggeri: solo per le attese    molto alta    solo se arriva la rete
+
+-- 12. Primo caso concreto di thread: ipc.Serve()
+-- ---------------------------------------------------------------------
+-- Il modulo Ipc del vecchio cpl offre gli oggetti di un programma ad altri programmi. Rifatto sopra i
+-- socket e' il primo caso in cui un thread serve davvero, e si puo' fare senza memoria comune.
+-- Fatti: socket (change modulo-socket) e ipc con un solo thread (change modulo-ipc, docs/moduli in cpl2.md 4.6). Restano i
+-- thread, 12.4.
+--
+-- 12.1 Com'era (sorgente cphipc.cpp)
+--      - stessa macchina: messaggi fra finestre di Windows. Altra macchina: socket, porta 25783, ma nei
+--        sorgenti che abbiamo c'e' solo il client; chi risponde in rete non c'e'
+--      - messaggio: nome del metodo, array degli argomenti, dict di quelli per nome, scritti con Save
+--      - il parametro multithread c'e', ma la versione con i thread e' commentata: gira tutto in uno solo
+--      - le chiamate le gestiva il run-time, quando il programma tornava ad aspettare i messaggi della finestra
+--
+-- 12.2 Come si usa
+--
+--        ipc.Register("conto", conto())              -- quanti se ne vuole nello stesso programma
+--        ipc.Register("magazzino", magazzino())
+--        ipc.Serve()                                 -- serve tutti; finisce quando non ce ne sono piu'
+--
+--        var any c := ipc.Object("conto")            -- in un altro programma
+--        ? c.versa(50)
+--
+--      - DECISO: una sola ipc.Serve() per tutti i server, non una per oggetto. Serve ai programmi che
+--        altrimenti terminerebbero (in cpl2, senza finestre, per ora tutti)
+--      - il run-time tiene vivi gli oggetti registrati fino a Unregister
+--      - gli argomenti e i risultati sono copie: se il metodo modifica un argomento, chi chiama non lo vede
+--
+-- 12.3 Quando si eseguono le chiamate (deciso e fatto): solo nei punti di attesa
+--      - ipc.Serve(): aspetta e risponde
+--      - ipc.Serve(0): serve le chiamate gia' arrivate e torna subito, dentro un calcolo lungo
+--      - mentre si aspetta la risposta di un'altra chiamata ipc: due programmi che si chiamano a vicenda
+--        non si bloccano. Un metodo puo' pero' essere richiamato prima di aver finito
+--      Non fra una riga e l'altra, come Done: un oggetto cambierebbe a meta' di una func, e verify non
+--      potrebbe piu' dimostrare quasi niente.
+--
+-- 12.4 Il thread, in due passi
+--      1. un thread solo per la rete, dentro il run-time: riceve i byte e mette in coda le richieste. Non
+--         tocca oggetti cpl2, quindi GC e memoria restano come sono. I metodi girano nel principale
+--      2. ipc.Serve() in un thread, che esegue anche i metodi. L'oggetto registrato e' CEDUTO al thread
+--         (own, 9): da li' in poi anche il principale lo usa con ipc.Object("conto"), come un client
+--      Nel passo 2 ogni thread ha i suoi oggetti e passano solo copie: niente corse sui dati. Con un
+--      thread per server si usano piu' core. Ogni thread vuole un interprete e un GC suoi: e' il lavoro grosso.
+--      Prima dei thread lo stesso programma puo' usare piu' processi, senza cambiare le chiamate.
+--
+-- 12.5 Misure (stesso computer; la rete simulata con un MemFile, i socket con un programma C++)
+--        scrivere, rileggere, eseguire e rispondere          circa 3 us
+--        andata e ritorno con un socket locale di Linux      circa 55 us
+--        andata e ritorno con TCP su 127.0.0.1               circa 62 us
+--      Basta quindi un solo trasporto, TCP. Conviene per metodi che durano piu' di qualche decina di us.
+--
+--      Misurato con il modulo vero: 70 us a chiamata fra due programmi.
+--
+-- 12.6 Trovare i server e sicurezza (fatto, solo per la stessa macchina)
+--      - una porta per processo, scelta dal sistema. Register scrive nella cartella privata dell'utente un
+--        file con nome, porta e una chiave casuale; ipc.Object lo legge. Chi non legge il file resta fuori
+--      - si ascolta solo dal proprio computer; per le altre macchine un comando esplicito con porta e parola
+--        d'ordine (e cifratura, su reti non fidate)
+--      - il vecchio parametro activate faceva eseguire un comando all'altra macchina: non si riporta
+--      - Retrieve puo' caricare ed eseguire un modulo nominato nel file: da un messaggio di rete solo classi di
+--        moduli gia' caricati
+--
+-- 12.7 Banchi di prova
+--      - calcolo puro, per la prima operazione parallela (7): e' il piu' semplice
+--      - un server ipc con metodi che calcolano molto: misura i core usati davvero
+--      - un server con clienti lenti: misura le attese, dove basta anche un core solo
+--      Una func che usa la rete non e' pure: per le operazioni parallele (7) servirebbe la regola "reads nil
+--      modifies nil", con gli oggetti ricevuti copiati, congelati o ceduti.
+--
+-- 12.8 Ordine: change socket (fatta), change ipc con un solo thread (fatta), poi 12.4 passo 1, poi passo 2.
+
+-- ---------------------------------------------------------------------
+-- 13. Domande aperte
+-- ---------------------------------------------------------------------
+-- D1. CHIUSA: piu' core (vedi 5).
+-- D2. (proposta di chiusura in 9.3) I valori congelati: si copiano anche quelli (semplice, per cominciare) o si condividono?
+--     Nessun GC da solo sa quando liberarli. Pesa quando tutti leggono gli stessi dati grandi.
+-- D3. (proposta di chiusura in 9.3) Le variabili di modulo. Se un thread esegue solo func pure non ne legge, e il problema non
+--     c'e'. Altrimenti ogni thread deve avere la sua copia dei moduli, rieseguiti all'avvio.
+--     Le classi pero' sono oggetti del modulo: un'istanza copiata deve ritrovare la sua classe,
+--     quindi classi e func vanno condivise (e congelate) oppure rifatte in ogni thread.
+--     Questo e' il punto tecnico piu' delicato di A.
+-- D4. CHIUSA: operazioni parallele, senza thread espliciti (7). Resta da scegliere la forma: funzioni
+--     di un modulo (7.1) o la parola parallel davanti a comprehension e quantificatori (7.2).
+-- D5. Un errore in un thread: si ripresenta a chi ne aspetta il risultato (6.2). In 6.1, con piu'
+--     errori, quale? Proposta: quello dell'elemento che viene prima.
+-- D6. File, ? e Retrieve in un thread: con le sole func pure sono gia' vietati.
+-- D7. Le librerie native scritte a mano potrebbero non essere adatte a piu' thread: serve un modo di
+--     dichiararlo.
+-- D8. verify: con func pure e valori copiati ogni thread si verifica da solo, come una chiamata.
+--
+-- D9. Le parole: parallel, shared, own.
+-- D10. reads e modifies: anche gli attributi (modifies this, modifies this.x)? E il contenuto di un
+--     parametro (modifies a)? Una ridefinizione non deve modificare piu' del metodo della base.
+-- D11. Chi scrive le clausole nei sorgenti esistenti: verify le puo' ricavare, elaborate scriverle.
+--     Deciso: si scrive "reads ?" / "modifies ?" ed elaborate riempie la lista.
+-- D12. CHIUSA: generator nella firma; a mano con Next, Eof, Close; yield dentro un try e' vietato.
+-- D13. CHIUSA: lo libera il GC, o subito Close(). Non ha mai un finally in sospeso, perche' yield non puo'
+--     stare in un try.
+-- D14. Canali visibili (11.2) o solo quelli che cpl2 mette fra gli stadi di una catena (11.5)?
+--     Proposta: prima 11.5, i canali visibili solo se non basta.
+-- D15. In una catena parallela un errore di uno stadio arriva a chi consuma quando arriva il suo
+--     elemento, o subito? Gli stadi prima possono aver gia' lavorato su elementi successivi.
+-- D16. Una catena parallela conserva l'ordine degli elementi? Proposta: si', un thread per stadio.
+-- D17. Se verify non sa provare che gli stadi non condividono niente: errore, o si esegue in sequenza?
+--
+-- D18. CHIUSA: i punti di attesa sono quelli di 12.3, e un metodo puo' essere richiamato prima di aver finito.
+-- D19. ipc: come si scrive che ipc.Serve() gira in un thread, e che l'oggetto registrato e' ceduto?
+-- D20. ipc: con un thread per server, un metodo che usa le variabili del suo modulo vede quelle del suo thread
+--     (vedi D3).
+--
+-- Da fare prima di decidere: leggere Thread e CriticalSection nel sorgente e nella guida del
+-- vecchio cpl (rimandato), e vedere come li usano i programmi esistenti.

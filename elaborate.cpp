@@ -302,9 +302,12 @@ static int lancia(string cmd,const fs::path& dir,const fs::path& in,const fs::pa
 // --- il programma nella cartella temporanea -----------------------------------------------------
 
 static string nomeBase;                   // prog
-static bool usaFile;                      // il programma o un modulo importato importa file
+static const char* usaFile;               // il modulo nativo pericoloso (file, socket, ipc) che il programma o un modulo importato importa
 
 static bool haPcode(const string& pcd,int codice,const string& op){return pcd.find("\n"+string(1,(char)(codice+31))+op+"\n")!=string::npos;}
+static void cercaPericolosi(const string& pcd){
+  for (const char* m:{"file","socket","ipc"}) if (usaFile==nullptr && haPcode(pcd,P_IMPORTID,m)) usaFile=m;
+}
 
 // copia i moduli importati (i sorgenti, o il .pcd se il sorgente non c'e') e li compila
 static void copiaModuli(const fs::path& origine,const fs::path& rel,const vector<string>& righe,set<string>& visti){
@@ -325,7 +328,7 @@ static void copiaModuli(const fs::path& origine,const fs::path& rel,const vector
       copiaModuli(origine,r.parent_path(),dividi(s),visti);
       lancia(strumento("compiler")+" "+jitQuota(qui.string()),"","",lavoro/"mod.out",lavoro/"mod.err",0);
     } else if (fs::exists(pcd,e)) { fs::create_directories(qp.parent_path(),e); fs::copy_file(pcd,qp,e); }
-    if (leggiFile(qp,s)) { if (haPcode(s,P_IMPORTID,"file")) usaFile=true; }
+    if (leggiFile(qp,s)) { cercaPericolosi(s); }
   };
   for (const Ist& q:T.ist) {
     string p=prima(q), nome;
@@ -351,7 +354,7 @@ static Compilato compila(const vector<string>& righe){
   if (!c.ok) { if (c.errori.empty()) c.errori="the compiler could not be run"; return c; }
   string s;
   leggiFile(pcd,s);
-  if (haPcode(s,P_IMPORTID,"file")) usaFile=true;
+  cercaPericolosi(s);
   int riga=0;
   for (const string& r:dividi(s)) {
     if (r.empty()) continue;
@@ -705,7 +708,7 @@ static Prove prova(const vector<string>& righe,int rigaDomanda){
     }
   } else P.nota="verify not available: "+rifila(err);
   // leggi e test
-  if (usaFile && !runOpzione) { P.nota="not run: the program uses the module file (--run to run it)"; return P; }
+  if (usaFile && !runOpzione) { P.nota=string("not run: the program uses the module ")+usaFile+" (--run to run it)"; return P; }
   rc=lancia(strumento("interpreter")+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
 #ifdef _WIN32
             "NUL","NUL",

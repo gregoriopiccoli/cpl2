@@ -2213,3 +2213,39 @@ Ogni metodo che legge o scrive SHALL dare un obbligo `pre of File.<metodo>`.
 #### Scenario: lettura dopo Close
 - **WHEN** nella stessa proc il programma esegue `f.Close()` e poi `f.Read()`
 - **THEN** `pre of File.Read` e' `refuted`
+
+### Requirement: verify segue lo stato di un Socket
+
+`verify` SHALL conoscere lo stato di un `socket.Socket` creato nella funzione e dare un obbligo `pre of Socket.<metodo>` per ogni metodo che richiede uno stato. Il codice sconosciuto SHALL farlo dimenticare.
+
+#### Scenario: Accept su un socket chiuso
+- **WHEN** una proc crea un socket e chiama subito `Accept()`
+- **THEN** `pre of Socket.Accept` e' `refuted`
+
+### Requirement: Lo stato dopo Bind, Listen e Connect
+
+`verify` SHALL legare lo stato del socket al risultato di `Bind`, `Listen` e `Connect`: lo stato cambia solo se il risultato e' `true`.
+
+#### Scenario: risultato controllato
+- **WHEN** il corpo e' `if s.Bind(0)`, poi `s.Listen()` nel ramo
+- **THEN** `pre of Socket.Listen` e' `proved`
+
+#### Scenario: risultato ignorato
+- **WHEN** dopo `s.Bind(0)` il programma chiama `s.Listen()` senza guardare il risultato
+- **THEN** `pre of Socket.Listen` non e' `proved`
+
+### Requirement: ipc esegue codice che verify non vede
+
+`verify` SHALL trattare `ipc.Serve` e ogni chiamata su un `ipc.Proxy` come codice sconosciuto, che puo' cambiare variabili del modulo, attributi e stati. Per `reads` e `modifies` SHALL contare come una chiamata che non si puo' seguire.
+
+#### Scenario: una variabile del modulo
+- **WHEN** una func assegna 1 alla variabile di modulo `n`, che un metodo registrato puo' cambiare, chiama `ipc.Serve(0)` e poi ha `assert n = 1`
+- **THEN** l'`assert` non e' `proved`
+
+### Requirement: Register e Object possono dare nil
+
+`verify` SHALL considerare `nil` un risultato possibile di `ipc.Register` e `ipc.Object`.
+
+#### Scenario: slot che non accetta nil
+- **WHEN** un programma ha `var ipc.Proxy! c := ipc.Object("conto")`
+- **THEN** l'obbligo `type of c` e' `not proved`

@@ -245,3 +245,14 @@ stati_istruzione:116: Open: the file is already open
 x
 stati_istruzione:165: Read: the file is not open for reading
 stati_istruzione:178: Open: invalid mode: x
+socket_stati:24: Listen: the socket is not bound
+socket_stati:30: Accept: the socket is not listening
+socket_stati:65: s: value <Socket closed> is not compatible with type Socket.Connected!
+socket_stati:71: Connect: invalid port: 65536
+socket_stati:89: Connect: invalid port: 65536
+socket_stati:93: Bind: invalid port: 70000
+socket_stati:97: SetTimeout: milliseconds is negative
+ipc_effetti:72: Object: name: value 5 is not compatible with type str!
+ipc_effetti:75: Register: obj: value nil is not compatible with type any!
+ipc_effetti:78: c: value <ipc.Server tipi> is not compatible with type Proxy
+ipc_effetti:81: ipc.Proxy: use ipc.Object

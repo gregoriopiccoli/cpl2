@@ -61,8 +61,9 @@ var clocktime ct := #10:30:15#
 -- 9223372036854775807 1.0 città 2026-12-09 2026-12-09 10:30:00 10:30:15
 ```
 
-Ci sono anche due tipi predefiniti fuori da questa tabella: `error`, il tipo delle eccezioni (vedi
-`catch`), e `file.File`, dal modulo nativo `file`.
+Ci sono anche altri tipi predefiniti fuori da questa tabella: `error`, il tipo delle eccezioni (vedi
+`catch`), `file.File` dal modulo nativo `file`, `socket.Socket` dal
+modulo nativo `socket`, `ipc.Server` e `ipc.Proxy` dal modulo nativo `ipc`.
 
 ### 2.1 `int`
 

@@ -1,0 +1,402 @@
+// Il modulo nativo ipc (change modulo-ipc): un programma offre i metodi dei suoi oggetti (Register, Serve), un altro li
+// chiama (Object). Incluso da interpreter.cpp; i byte, le connessioni e l'elenco dei server sono in rete.cpp.
+//
+// I messaggi, dal cliente: prima "cpl2-ipc 1\n<chiave>", poi "<numero>\n<metodo>\n" e gli argomenti nel formato di Save,
+// |[posizionali], {per nome}|. La risposta: "<numero>\nok\n" e il risultato, o "<numero>\nerror\n", il messaggio e, se si
+// puo' salvare, il valore di raise.
+//
+// Le chiamate si servono solo nei punti di attesa: Serve, e l'attesa di una risposta (attendi). Un oggetto non cambia mai
+// fra due istruzioni qualunque
+static const char* const SALUTO="cpl2-ipc 1\n";
+static const int MAX_ANNIDATE=100;
+erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e);
+
+// mai distrutto: a fine processo il GC libera dei proxy
+static rete::nodo& nodoIpc(){static rete::nodo* n=new rete::nodo();return *n;}
+
+class serverIpc: public obj {
+public:
+  const string nome,gruppo;
+  instanceObj* oggetto;                                  // nullptr dopo Unregister
+  string chiave;
+  rete::iscrizione iscrizione;
+  serverIpc(const string& n,const string& g,instanceObj* o):nome{n},gruppo{g},oggetto{o}{}
+  virtual void trace(Tracer& t) override {if (oggetto) t(oggetto);}
+  virtual const obj* tipoDi() const override {return theServerIpcType.get();}
+  virtual const char* nomeTipoMetodi() const override {return "Server";}
+  virtual string print() const override {return "<ipc.Server "+nome+(oggetto?">":" closed>");}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["Server"];
+	return caricaNativo(t,"Server",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["Server"];
+	assegnaNativo(t,"Server",intern);
+  }
+};
+static vector<lockgc_ptr<serverIpc>> theServerIpc;       // registrati: vivi fino a Unregister
+static map<int,serverIpc*> theClienti;                   // connessione di un cliente riconosciuto -> il suo server
+struct richiestaIpc {int da;string testo;};
+static std::deque<richiestaIpc> theRichieste;
+static std::multiset<int> theInCorso;                    // le connessioni di chi aspetta una chiamata che si sta eseguendo
+static map<pair<int,int64_t>,string> theRisposte;        // (connessione, numero) aspettate; vuota finche' non arriva
+static int theServite=0,theAnnidate=0;                   // chiamate servite in tutto, e quelle in corso
+
+// i Proxy dimenticati tengono una connessione, e il GC guarda la memoria: se mancano i file si raccoglie e si riprova
+static bool liberaPosto(){
+  if (!rete::troppi) return false;
+  rete::troppi=false;
+  stdGC().collect();
+  return true;
+}
+template<class F> static auto conPosto(F f){
+  rete::troppi=false;
+  auto r=f();
+  return liberaPosto()?f():r;
+}
+
+static void chiudiServer(serverIpc* s){
+  if (s->oggetto==nullptr) return;
+  s->oggetto=nullptr;
+  s->iscrizione.togli();
+  for (auto it=theClienti.begin();it!=theClienti.end();)
+	if (it->second!=s) ++it;
+	else {
+	  if (theInCorso.count(it->first)==0) nodoIpc().chiudi(it->first,true);    // le altre le chiude serviUna, dopo la risposta
+	  it=theClienti.erase(it);
+	}
+  for (size_t i=0;i<theServerIpc.size();i++)
+	if (theServerIpc[i].get()==s) {theServerIpc.erase(theServerIpc.begin()+i);break;}
+}
+
+// quello che e' in uscita, prima di smettere di guardare le connessioni
+static void svuotaIpc(int64_t ms){
+  int64_t fine=rete::orologio()+ms;
+  while (nodoIpc().daSpedire() && rete::orologio()<fine) nodoIpc().gira(fine-rete::orologio());
+}
+
+// alla fine del programma, anche dopo un errore
+static void terminaIpc(){
+  while (!theServerIpc.empty()) {lockgc_ptr<serverIpc> s=theServerIpc.back();chiudiServer(s.get());}
+  svuotaIpc(1000);
+  theRichieste.clear();
+  theRisposte.clear();
+  nodoIpc().chiudiTutto();
+}
+
+// i messaggi arrivati: chiavi, richieste, risposte
+static void smistaIpc(){
+  liberaPosto();                                         // una connessione non accettata per questo
+  rete::nodo& n=nodoIpc();
+  while (!n.arrivati.empty()) {
+	rete::nodo::messaggio m=std::move(n.arrivati.front());
+	n.arrivati.pop_front();
+	auto c=theClienti.find(m.da);
+	if (c!=theClienti.end()) {theRichieste.push_back({m.da,std::move(m.testo)});continue;}
+	size_t p=m.testo.find('\n');
+	if (p==string::npos) {n.chiudi(m.da);continue;}
+	if (!m.nota) {                           // deve presentarsi
+	  if (m.testo.compare(0,p+1,SALUTO)!=0) {n.chiudi(m.da);continue;}
+	  serverIpc* s=nullptr;
+	  for (auto& x:theServerIpc) if (m.testo.compare(p+1,string::npos,x->chiave)==0) s=x.get();
+	  if (s==nullptr) {n.chiudi(m.da);continue;}
+	  theClienti[m.da]=s;
+	  n.autentica(m.da);
+	  continue;
+	}
+	auto r=theRisposte.find({m.da,strtoll(m.testo.c_str(),nullptr,10)});
+	if (r!=theRisposte.end()) r->second=m.testo.substr(p+1);        // le altre sono di chi non aspetta piu'
+  }
+  for (auto it=theClienti.begin();it!=theClienti.end();) if (n.viva(it->first)) ++it; else it=theClienti.erase(it);
+}
+
+static fileObj* memoriaCon(const string& t){
+  fileObj* f=new fileObj(true);
+  f->testo=t;
+  return f;
+}
+static string salvaIpc(obj* v,const string& chi,bool argomenti=false){
+  serializzatore s;
+  s.argomenti=argomenti;
+  s.chi=chi;
+  s.valore(v,"");
+  s.riga(FINE_VALORE);
+  return s.out;
+}
+
+// una richiesta: in un interprete a parte, cosi' chi sta aspettando non si accorge di niente. Il contesto e' quello dei
+// built-in: per l'oggetto e' una chiamata da fuori (invarianti)
+static string eseguiRichiesta(serverIpc* s,const string& metodo,const string& testo){
+  interp in(theBuiltIn,interpCorrente->prg);
+  struct guardia {
+	interp* prima=interpCorrente;
+	guardia(interp* i){interpCorrente=i;theAnnidate++;}
+	~guardia(){interpCorrente=prima;theAnnidate--;}
+  } g(&in);
+  auto metti=[&in](obj* o){in.stack.push_back(o);in.sp++;};
+  try {
+	if (theAnnidate>MAX_ANNIDATE) throw domain_error("ipc: too many nested calls");
+	metti(s);                                              // l'oggetto resta vivo anche se il metodo fa Unregister
+	instanceObj* o=s->oggetto;
+	metti(o);
+	classObj* c=o->classe();
+	int intern=theStringIntern.add(metodo);
+	int pos=c->posizioneDi(intern);
+	obj* def=pos<0?nullptr:c->slot(pos);
+	if (def==nullptr || c->localeSlot(pos) || pos==c->posInit || pos==c->posDone || metodo.find('.')!=string::npos ||
+		(def->procType()==0 && !def->templateDiMetodo()))
+	  throw domain_error("ipc: "+s->nome+": method '"+metodo+"' not found");
+	fileObj* f=memoriaCon(testo);
+	metti(f);
+	obj* a=rileggiValore(f,metodo);
+	metti(a);
+	tupleObj* t=dynamic_cast<tupleObj*>(a);
+	arrayObj* pos_=t!=nullptr && t->a.size()==2?dynamic_cast<arrayObj*>(t->a[0]):nullptr;
+	dictObj* nomi=pos_!=nullptr?dynamic_cast<dictObj*>(t->a[1]):nullptr;
+	if (nomi==nullptr) throw domain_error("ipc: invalid request");
+	metti(o->load(intern));
+	int n=0;
+	for (obj* v:pos_->a) {metti(v);n++;}
+	for (auto& [k,v]:nomi->map) {metti(new nomeParmObj(theStringIntern.add(k)));metti(v);n+=2;}
+	obj* m=in.stack[in.sp-n];
+	if (nomi->map.empty()) m->call(n,in); else m->callPerNome(n,in);
+	return "ok\n"+salvaIpc(in.stack[in.sp],metodo);
+  } catch (...) {
+	lockgc_ptr<erroreObj> e(erroreDaEccezione(in,std::current_exception()));
+	string r="error\n"+codificaStringa(e->messaggio)+"\n";
+	if (e->valore!=nullptr) try {r+=salvaIpc(e->valore,metodo);} catch (const domain_error&) {}
+	return r;
+  }
+}
+
+// la prossima richiesta in coda; false se non ce n'erano
+static bool serviUna(){
+  while (!theRichieste.empty()) {
+	richiestaIpc r=std::move(theRichieste.front());
+	theRichieste.pop_front();
+	auto c=theClienti.find(r.da);
+	if (c==theClienti.end()) continue;                     // se n'e' andato, o il server non c'e' piu'
+	lockgc_ptr<serverIpc> s(c->second);
+	size_t p=r.testo.find('\n'),q=p==string::npos?p:r.testo.find('\n',p+1);
+	if (q==string::npos) {nodoIpc().chiudi(r.da);continue;}
+	theInCorso.insert(r.da);
+	string e=eseguiRichiesta(s.get(),r.testo.substr(p+1,q-p-1),r.testo.substr(q+1));
+	theServite++;
+	nodoIpc().manda(r.da,r.testo.substr(0,p+1)+e);
+	theInCorso.erase(theInCorso.find(r.da));
+	if (s->oggetto==nullptr && theInCorso.count(r.da)==0) nodoIpc().chiudi(r.da,true);    // il server intanto e' stato tolto
+	return true;
+  }
+  return false;
+}
+
+class proxyIpc: public obj {
+public:
+  const string nome;
+  const int64_t limite;
+  int c;                                                 // la connessione
+  int64_t numero=0;
+  proxyIpc(const string& n,int64_t l,int conn):nome{n},limite{l},c{conn}{}
+  virtual ~proxyIpc(){nodoIpc().chiudi(c);}
+  virtual const obj* tipoDi() const override {return theProxyIpcType.get();}
+  virtual string print() const override {return "<ipc.Proxy "+nome+">";}
+  virtual obj* load(int intern) override;
+  virtual void store(int,obj*) override {throw domain_error("Proxy: attributes cannot be assigned");}
+  string chiedi(const string& metodo,const string& argomenti);
+};
+
+// spedisce e aspetta, servendo intanto le chiamate che arrivano a questo programma
+string proxyIpc::chiedi(const string& metodo,const string& argomenti){
+  rete::nodo& n=nodoIpc();
+  const auto chiusa=[&]{return domain_error("ipc: "+nome+": the server is closed");};
+  int64_t fine=limite>0?rete::orologio()+limite:-1;
+  const pair<int,int64_t> k{c,++numero};
+  struct attesa {
+	pair<int,int64_t> k;
+	explicit attesa(const pair<int,int64_t>& x):k{x}{theRisposte[k]="";}
+	~attesa(){theRisposte.erase(k);}
+  } a(k);
+  n.gira(0);                                             // cosi' si vede se intanto il server ha chiuso
+  smistaIpc();
+  if (!n.viva(c)) throw chiusa();
+  n.manda(c,to_string(k.second)+"\n"+metodo+"\n"+argomenti);
+  while (true) {
+	smistaIpc();
+	string& r=theRisposte[k];
+	if (!r.empty()) return std::move(r);
+	if (!n.viva(c)) throw chiusa();
+	int64_t resta=fine<0?-1:fine-rete::orologio();
+	if (fine>=0 && resta<=0) throw domain_error("ipc: "+nome+"."+metodo+": timed out");
+	if (serviUna()) {n.gira(0);continue;}
+	n.gira(resta);
+  }
+}
+
+// c.m, prima della chiamata
+class metodoRemoto: public obj {
+  proxyIpc* p;
+  const int metodo;
+public:
+  metodoRemoto(proxyIpc* x,int m):p{x},metodo{m}{}
+  virtual void trace(Tracer& t) override {t(p);}
+  virtual string print() const override {return "<ipc.Proxy "+p->nome+"."+theStringIntern.get(metodo)+">";}
+  virtual string nomeChiamata() const override {return theStringIntern.get(metodo);}
+  virtual void call(int n,interp& in) override {chiama(n,in);}
+  virtual void callPerNome(int n,interp& in) override {chiama(n,in);}
+private:
+  void chiama(int n,interp& in){
+	const string m=theStringIntern.get(metodo);
+	const int base=in.sp-n;
+	string testo;
+	{
+	  // gli argomenti in un valore solo: uno stesso oggetto passato due volte resta uno
+	  lockgc_ptr<arrayObj> pos(new arrayObj());
+	  lockgc_ptr<dictObj> nomi(new dictObj());
+	  lockgc_ptr<tupleObj> t(new tupleObj(0));
+	  t->a.push_back(pos.get());
+	  t->a.push_back(nomi.get());
+	  for (int i=1;i<=n;i++) {
+		obj* o=in.stack[base+i];
+		nomeParmObj* nome=dynamic_cast<nomeParmObj*>(o);
+		if (nome!=nullptr) o=in.stack[base+ ++i];
+		if (dynamic_cast<refObj*>(o)!=nullptr) throw domain_error(m+": a remote method cannot take a reference");
+		if (nome==nullptr) {pos->a.push_back(o);continue;}
+		const string& k=theStringIntern.get(nome->nome);
+		if (nomi->map.count(k)) throw domain_error("parameter '"+k+"' given twice calling "+m);
+		nomi->map[k]=o;
+	  }
+	  testo=salvaIpc(t.get(),m,true);
+	}
+	string r=p->chiedi(m,testo);
+	size_t q=r.find('\n');
+	bool ok=r.compare(0,q,"ok")==0;
+	lockgc_ptr<fileObj> f(memoriaCon(r.substr(q+1)));
+	if (!ok) {
+	  string msg;
+	  f->leggiRiga(msg);
+	  strObj* s=dynamic_cast<strObj*>(lettore(f.get(),in).valore(msg));
+	  msg=s!=nullptr?s->value:"";
+	  lockgc_ptr<obj> v;
+	  if (!f->fine()) try {v=lockgc_ptr<obj>(rileggiValore(f.get(),m));} catch (const std::exception&) {thePosizioneErrore=posizioneErrore{};}
+	  posizioneErrore qui;
+	  qui.prg=in.prg;qui.pc=in.pc;
+	  throw eccezioneCpl(new erroreObj(v.get(),msg,in.prg->nome,qui.riga()));
+	}
+	obj* v=rileggiValore(f.get(),m);
+	in.stack[base]=v;
+	in.stack.resize(base+1);
+	in.sp=base;
+  }
+};
+obj* proxyIpc::load(int intern){return new metodoRemoto(this,intern);}
+
+class tipoIpc: public baseType {
+  const char* come;
+public:
+  tipoIpc(const char* n,const char* c):baseType(n),come{c}{}
+  virtual void call(int,interp&) override {throw domain_error("ipc."+print()+": use "+come);}
+};
+lockgc_ptr<obj> theServerIpcType{new tipoIpc("Server","ipc.Register")};
+lockgc_ptr<obj> theProxyIpcType{new tipoIpc("Proxy","ipc.Object")};
+
+NATIVE_METHODS(Server)
+static const bool bi_puro=false;        // change funzioni-pure: comunicano con altri programmi
+
+BUILTIN_PROC(Unregister, ())
+  chiudiServer(self);
+END_BUILTIN(Unregister)
+
+BUILTIN_FUNC(str, get_Name, ())
+  RETURN_STR(self->nome);
+END_BUILTIN(get_Name)
+
+BUILTIN_FUNC(str, get_Group, ())
+  RETURN_STR(self->gruppo);
+END_BUILTIN(get_Group)
+
+END_NATIVE_METHODS
+
+// un server dell'elenco: "porta\nchiave\ngruppo"
+struct voceIpc {string nome,chiave,gruppo;int porta=0;};
+static vector<voceIpc> elencoIpc(const char* chi){
+  vector<pair<string,string>> v;
+  string errore;
+  if (!conPosto([&]{v.clear();return rete::iscritti(v,errore);})) throw domain_error(string(chi)+": "+errore);
+  vector<voceIpc> r;
+  for (auto& [n,t]:v) {
+	size_t p=t.find('\n'),q=p==string::npos?p:t.find('\n',p+1);
+	if (q==string::npos) continue;
+	voceIpc x;
+	x.nome=n;x.porta=atoi(t.c_str());x.chiave=t.substr(p+1,q-p-1);x.gruppo=t.substr(q+1);
+	r.push_back(x);
+  }
+  sort(r.begin(),r.end(),[](const voceIpc& a,const voceIpc& b){return a.nome<b.nome;});
+  return r;
+}
+static void soloQui(const std::optional<string>& server,const char* chi){
+  if (server && *server!="localhost" && *server!="127.0.0.1") throw domain_error(string(chi)+": only this machine is supported");
+}
+
+NATIVE_MODULE(ipc)
+
+BUILTIN_FUNC(Server, Register, (P_NOTSTR(name), P_NOTANY(obj), P_NOTSTR_DEF(group, "")))
+  instanceObj* o=dynamic_cast<instanceObj*>(obj);
+  if (o==nullptr) throw domain_error("Register: "+obj->print()+" is not an instance of a class");
+  if (name.empty()) throw domain_error("Register: the name is empty");
+  if (name.size()>60) throw domain_error("Register: the name is too long");
+  rete::nodo& n=nodoIpc();
+  if (!conPosto([&]{return n.ascolta();})) throw domain_error("Register: "+n.errore);
+  lockgc_ptr<serverIpc> s(new serverIpc(name,group,o));
+  s->chiave=rete::chiaveCasuale();
+  string errore;
+  int r=conPosto([&]{return s->iscrizione.crea(name,to_string(n.porta)+"\n"+s->chiave+"\n"+group,errore);});
+  if (r<0) throw domain_error("Register: "+errore);
+  if (r==0) RETURN_NIL;
+  theServerIpc.push_back(s);
+  return s.get();
+END_BUILTIN(Register)
+
+BUILTIN_FUNC(Proxy, Object, (P_NOTSTR(name), P_STR(server), P_NOTINT_DEF(timeout, 0)))
+  soloQui(server,"Object");
+  if (timeout<0) throw domain_error("Object: timeout is negative");
+  for (voceIpc& v:elencoIpc("Object")) if (v.nome==name) {
+	int c=conPosto([&]{return nodoIpc().collega(v.porta,timeout>0?timeout:10000);});
+	if (c<0) RETURN_NIL;
+	nodoIpc().manda(c,SALUTO+v.chiave);
+	return new proxyIpc(name,timeout,c);
+  }
+  RETURN_NIL;
+END_BUILTIN(Object)
+
+BUILTIN_FUNC(array_str, Servers, (P_STR(server), P_STR(group)))
+  soloQui(server,"Servers");
+  arrayObj* a=new arrayObj();
+  lockgc_ptr<arrayObj> tieni(a);
+  for (voceIpc& v:elencoIpc("Servers")) if (!group || *group==v.gruppo) a->a.push_back(new strObj(v.nome));
+  return a;
+END_BUILTIN(Servers)
+
+BUILTIN_FUNC(int, Serve, (P_INT(milliseconds)))
+  if (milliseconds && *milliseconds<0) throw domain_error("Serve: milliseconds is negative");
+  if (theAnnidate>0) throw domain_error("Serve: already serving");
+  rete::nodo& n=nodoIpc();
+  const int prima=theServite;
+  const int64_t ora=rete::orologio();
+  const int64_t fine=!milliseconds?-1:*milliseconds>INT64_MAX-ora?-1:ora+*milliseconds;
+  // Serve(0): quello gia' arrivato (una connessione nuova porta la chiave, poi la richiesta), non quello che arriva intanto
+  while (n.gira(0)) smistaIpc();
+  smistaIpc();
+  for (size_t k=theRichieste.size();k>0 && !theServerIpc.empty();k--) {serviUna();n.gira(0);}
+  while (!theServerIpc.empty() && (fine<0 || rete::orologio()<fine)) {
+	smistaIpc();
+	if (serviUna()) {n.gira(0);continue;}
+	n.gira(fine<0?-1:max((int64_t)0,fine-rete::orologio()));
+  }
+  if (theServerIpc.empty()) svuotaIpc(5000);             // l'ultima risposta
+  RETURN_INT(theServite-prima);
+END_BUILTIN(Serve)
+
+static const int theServerRegistrato=(moduliNativi()["ipc"].push_back({"Server",[]()->obj*{return theServerIpcType.get();}}),1);
+static const int theProxyRegistrato=(moduliNativi()["ipc"].push_back({"Proxy",[]()->obj*{return theProxyIpcType.get();}}),1);
+
+END_NATIVE_MODULE

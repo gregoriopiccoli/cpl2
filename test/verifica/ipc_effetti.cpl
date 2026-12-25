@@ -1,0 +1,92 @@
+-- change modulo-ipc: ipc.Serve e ogni metodo di un Proxy possono eseguire qualunque metodo degli oggetti registrati
+import ipc
+import file
+
+var int! n := 1
+class conto
+  var int! saldo := 0
+  proc cambia()
+    n := 5
+    saldo := 7
+  end
+end
+
+proc serve()
+  n := 1
+  ipc.Serve(0)
+  assert n = 1
+end
+
+proc chiama(ipc.Proxy! c)
+  n := 1
+  c.cambia()
+  assert n = 1
+end
+
+proc oggetto(ipc.Proxy! c)
+  var conto! k := conto()
+  k.saldo := 1
+  assert k.saldo = 1
+  c.cambia()
+  assert k.saldo = 1
+end
+
+proc unFile(ipc.Proxy! c, file.File! f)
+  f.Open("a.txt", "r")
+  assert f.Opened
+  c.cambia()
+  assert f.Opened
+end
+
+proc ciclo()
+  n := 1
+  for int i := 1 to 3
+    assert n = 1
+    ipc.Serve(1)
+  end
+end
+
+-- questi non eseguono codice
+proc fermi()
+  n := 1
+  var ipc.Server s := ipc.Register("x", conto())
+  var ipc.Proxy c := ipc.Object("x")
+  ? ipc.Servers()
+  assert n = 1
+  if s <> nil
+    ? s.Name
+    s.Unregister()
+  end
+  assert n = 1
+end
+
+-- Register e Object possono dare nil
+proc forseNil()
+  var ipc.Server! s := ipc.Register("x", conto())
+end
+proc forseNil2()
+  var ipc.Proxy! c := ipc.Object("x")
+end
+
+proc argomenti()
+  ipc.Object(5)
+end
+proc argomenti2()
+  ipc.Register("x", nil)
+end
+proc tipi(ipc.Server! s)
+  var ipc.Proxy c := s
+end
+proc costruttore()
+  ipc.Proxy()
+end
+
+proc dichiarata() modifies nil
+  ipc.Serve(0)
+end
+proc dichiarata2(ipc.Proxy! c) reads nil modifies nil
+  c.cambia()
+end
+proc dichiarata3() reads nil modifies nil
+  ? ipc.Servers()
+end

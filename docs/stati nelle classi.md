@@ -668,7 +668,7 @@ nessun canale
 - `state` **non è una parola riservata**: una variabile può chiamarsi `state`. È il comando solo all'inizio di
   un'istruzione, seguito sulla stessa riga da un nome o da `this`; `state := 1`, `state.x := 1` e `state(1)` usano la variabile.
 - In uno `switch state` un nome di stato sbagliato è un errore quando il suo `case` viene provato.
-- Funzionano anche con i file: `state f.Opened` (`docs/moduli in cpl2.md` 4.2).
+- Funzionano anche con i file, `state f.Opened`, e con i socket, `state s.Connected` (`docs/moduli in cpl2.md` 4.2 e 4.5).
 
 ### 7.2 Un risultato con uno stato
 

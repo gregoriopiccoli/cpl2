@@ -33,7 +33,7 @@ reali. Il modulo degli esempi si chiama `m`.
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
   `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
   l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
-  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file` non si cercano. I moduli
+  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `socket`, `ipc` non si cercano. I moduli
   letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
   vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
@@ -149,6 +149,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `state f.X` | ogni nome di un'istruzione `state f.X, g.Y`: l'oggetto è in quello stato (`docs/stati nelle classi.md` 8) | `state: f is not in state m.C.X`, `state: f is nil`, `state: class m.C has no state X` |
 | `switch state covers every state` | uno `switch state` senza `else`: qualche `case` vale sempre. Mai `refuted`: è un avviso | nessuno: senza un ramo non si fa niente |
 | `pre of File.Read` e degli altri metodi di `File` | il file è aperto nel modo giusto; per `Open`, che è chiuso e che il modo è `"r"`, `"w"` o `"a"` (sezione 5.4) | `Read: the file is not open for reading`, `Open: the file is already open` |
+| `pre of Socket.Send` e degli altri metodi di `Socket` | il socket è nello stato giusto, la porta è valida (sezione 5.4) | `Send: the socket is not connected`, `Bind: invalid port: 70000` |
 | `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
 | `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
@@ -940,7 +941,7 @@ parametri.
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
 metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
 genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
-le funzioni dei moduli nativi `math`, `time`, `file` lette dal simbolo del loro `import`. Una chiamata
+le funzioni dei moduli nativi `math`, `time`, `file`, `socket`, `ipc` lette dal simbolo del loro `import`. Una chiamata
 con argomenti posizionali dà:
 
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
@@ -951,9 +952,9 @@ con argomenti posizionali dà:
    abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
    un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
-   `file.Open` (che dà `nil` quando il file non si apre); `Keys()` è un `array[str]`;
+   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `ipc.Register` e `ipc.Object`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
-   `typecheck`, le funzioni di `time` e `file` e i metodi di `File` sono chiamate con effetti;
+   `typecheck`, le funzioni di `time`, `file`, `socket` e `ipc` e i metodi di `File`, `Socket` e `Server` sono chiamate con effetti;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
    controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
    `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).
@@ -1156,6 +1157,69 @@ Il parametro di `uno` può essere un file chiuso, quindi la prima `Read` non si 
 **Attenzione a `Retrieve`:** può caricare un modulo che `verify` non conosce, con classi che hanno un `Done`. Se il programma usa
 `Retrieve`, anche solo in un punto, `verify` dimentica lo stato dei file a ogni riga e quasi tutti questi obblighi restano `not
 proved`. Uno `state f.Opened` non basta: vale solo per la sua riga.
+
+**Socket.** Lo stato di un `socket.Socket` si segue nello stesso modo. `Bind`, `Listen` e `Connect` possono non riuscire: lo stato cambia
+solo se danno `true`, quindi chi non guarda il risultato non ottiene la dimostrazione.
+
+```
+import socket
+proc servizio()
+  var socket.Socket! s := socket.Socket()
+  s.Bind(0)
+  s.Listen()
+end
+proc attento()
+  var socket.Socket! s := socket.Socket()
+  if s.Bind(0) and s.Listen()
+    var socket.Socket c := s.Accept()
+    if c <> nil
+      c.Send("ciao")
+    end
+  end
+end
+proc dimenticato()
+  var socket.Socket! s := socket.Socket()
+  s.Connect("localhost", 80)
+  s.Close()
+  s.Send("ciao")
+end
+proc ciclo(socket.Socket.Listening! s)
+  while true
+    invariant s.Listening
+    var socket.Socket c := s.Accept()
+    if c <> nil
+      c.Send("ciao")
+      c.Close()
+    end
+  end
+end
+```
+
+```
+$ ./verify --all rete
+rete:4: pre of Socket.Bind proved
+rete:5: pre of Socket.Listen not proved
+rete:9: pre of Socket.Bind proved
+rete:9: pre of Socket.Listen proved
+rete:10: pre of Socket.Accept proved
+rete:10: type of c proved
+rete:18: pre of Socket.Connect proved
+rete:20: pre of Socket.Send refuted
+rete:24: invariant proved
+rete:24: invariant proved
+rete:25: pre of Socket.Accept proved
+rete:25: type of c proved
+verify: 10 proved, 1 refuted, 1 not proved
+```
+
+In `ciclo` serve l'invariante: il ciclo chiude un socket, e senza `verify` dimenticherebbe anche lo stato di `s`. Si controllano pure la
+porta e gli altri numeri (`pre of Socket.Connect` con la porta 70000). Non si controllano il carattere 0 di `Send` e i messaggi troppo lunghi.
+
+**ipc.** `ipc.Serve` e ogni chiamata a un metodo di un `ipc.Proxy` valgono come una chiamata a codice sconosciuto: mentre il programma aspetta, un altro può
+chiamare qualunque metodo degli oggetti registrati. Dopo, `verify` non sa più niente delle variabili dei moduli, degli attributi, dei contenitori e dei
+file; le variabili locali che tengono un numero o una stringa restano. Lo stesso vale per `modifies`: `proc p() modifies nil` con una `ipc.Serve` dentro è `not proved`. Il risultato
+di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si controllano: `verify` non sa quale classe c'è dall'altra parte.
+`Register` e `Object` possono dare `nil`: `var ipc.Proxy! c := ipc.Object("conto")` è `type of c not proved`.
 
 ### 5.5 Che cosa conosce dei valori
 
@@ -1500,8 +1564,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, la fine di un
-  file e gli errori del disco (`Open: cannot open ...`); lo stato di un file tenuto in un contenitore, e quello di ogni
-  file in un programma che usa `Retrieve`; le chiavi di un dict scritto nel codice.
+  file e gli errori del disco (`Open: cannot open ...`); lo stato di un file o di un socket tenuto in un contenitore, e quello di ogni
+  file o socket in un programma che usa `Retrieve`; le chiavi di un dict scritto nel codice.
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.

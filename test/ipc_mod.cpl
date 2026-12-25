@@ -1,0 +1,177 @@
+-- change modulo-ipc: quello che un programma solo puo' provare, chiamando i propri oggetti (mentre aspetta la risposta
+-- serve le chiamate, anche le sue). Fra programmi diversi: ipc_test.sh
+import ipc
+
+class fondi
+  var int manca
+  proc Init(int m)
+    manca := m
+  end
+end
+
+class base
+  func str nome()
+    result := "base"
+  end
+end
+
+class conto(base)
+  var int saldo := 10
+  var ipc.Server mio
+  func int versa(int n, int volte := 1)
+    pre n > 0 : "importo non valido"
+    saldo := saldo + n * volte
+    result := saldo
+  end
+  func int get_doppio()
+    result := saldo * 2
+  end
+  proc togli(int n)
+    if n > saldo
+      raise(fondi(n - saldo), "fondi insufficienti")
+    end
+    saldo := saldo - n
+  end
+  func bool stesso(array[any] a, array[any] b)
+    a.Append(0)
+    result := a.Len = b.Len
+  end
+  func any eco(any x)
+    result := x
+  end
+  proc strano()
+    raise(strano, "un valore che non si salva")
+  end
+  func any metodo()
+    result := versa
+  end
+  proc annidata()
+    ipc.Serve(0)
+  end
+  proc segreto() local
+  end
+  proc fine()
+    mio.Unregister()
+  end
+  proc Done()
+    ? "Done del conto"
+  end
+end
+
+? ipc.Servers(), " ", ipc.Object("conto"), " ", ipc.Serve()
+var conto! k := conto()
+var ipc.Server s := ipc.Register("conto", k)
+k.mio := s
+? s, " ", s.Name, " [", s.Group, "]"
+? ipc.Register("conto", base(), group := "altro")
+var array[ipc.Server] altri := [ipc.Register(n, base(), "calcoli") for each str n in ["calc2", "calc1", "è Uno/due", "E uno"]]
+? ipc.Servers()
+? ipc.Servers(group := "calcoli"), " ", ipc.Servers("localhost", ""), " ", ipc.Servers(group := "manca")
+
+var ipc.Proxy c := ipc.Object("conto")
+? c, " ", c.Print(), " ", is(c, ipc.Proxy), " ", is(s, ipc.Server), " ", is(c, ipc.Server)
+? c.versa(50), " ", c.versa(volte := 2, n := 5), " ", c.versa([1, 2]!), " ", c.versa({"n": 7}!), " ", k.saldo
+? c.nome(), " ", c.get_doppio(), " ", ipc.Object("è Uno/due").nome()
+var array[int] a := [1, 2]
+? c.stesso(a, a), " ", c.stesso(a, [1, 2]), " ", a
+? c.eco(nil), " ", c.eco("riga" + Chr(10) + "due è"), " ", c.eco(|1, 2.5, {"k": [#2026-12-25#, true]}|), " ", c.eco(fondi(3)).manca
+var any m := c.versa
+? m, " ", m(1)
+? ipc.Serve(0), " ", ipc.Serve(1)
+
+-- con lo stesso valore: la classe la conoscono tutti e due
+try
+  c.togli(1000)
+catch (fondi f)
+  ? "mancano ", f.manca
+end
+
+func any prova(int n)
+  switch n
+    case 1
+      result := c.versa(-1)
+    case 2
+      result := c.togli(5000)
+    case 3
+      result := c.strano()
+    case 4
+      result := c.segreto()
+    case 5
+      result := c.manca()
+    case 6
+      result := c.Init()
+    case 7
+      result := c.Done()
+    case 8
+      result := c.versa(@n)
+    case 9
+      result := c.eco([1, prova])
+    case 10
+      result := c.eco(x := prova)
+    case 11
+      result := c.metodo()
+    case 12
+      result := c.annidata()
+    case 13
+      c.saldo := 5
+    case 14
+      result := c.versa("a")
+    case 15
+      result := c.versa(1, 2, 3)
+    case 16
+      result := c.versa(m := 2)
+    case 17
+      result := ipc.Register("x", 5)
+    case 18
+      result := ipc.Register("", k)
+    case 19
+      result := ipc.Object("conto", "10.0.0.1")
+    case 20
+      result := ipc.Servers("altrove")
+    case 21
+      result := ipc.Object("conto", timeout := -1)
+    case 22
+      result := ipc.Serve(-1)
+    case 23
+      result := ipc.Server()
+    case 24
+      result := ipc.Proxy()
+    case 25
+      s.Name := "altro"
+    case 26
+      result := s.Manca()
+    case 27
+      result := c.eco(c)
+    case 28
+      result := c.saldo()
+    case 29
+      result := ipc.Register("tutta la lunghezza che si puo' dare al nome di un server, e di piu'", k)
+  end
+end
+for int n := 1 to 29
+  try
+    ? n, " ", prova(n)
+  catch (error e)
+    ? n, " ", e.Line(), ": ", e.Message(), " [", iif(is(e.Value(), fondi), "fondi", Str(e.Value())), "]"
+  end
+end
+? k.saldo
+
+-- la risposta di chi si toglie arriva; poi il Proxy trova chiuso e il nome e' libero
+c.fine()
+? s, " ", ipc.Servers(group := "")
+s.Unregister()
+try
+  c.versa(1)
+catch (error e)
+  ? e
+end
+? ipc.Object("conto")
+s := ipc.Register("conto", base())
+? ipc.Object("conto").nome()
+s.Unregister()
+for each ipc.Server x in altri
+  x.Unregister()
+end
+? ipc.Serve(), " ", ipc.Servers()
+? "fine"

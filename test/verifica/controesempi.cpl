@@ -356,3 +356,19 @@ prova(stati_istruzione.mai)
 prova(stati_istruzione.dueVolte)
 prova(stati_istruzione.memoria)
 prova(stati_istruzione.modoSbagliato)
+
+import socket_stati
+prova(socket_stati.nuovo)
+prova(socket_stati.dueVolte)
+prova(socket_stati.chiama)
+prova(socket_stati.collega, 65536)
+prova(socket_stati.porta, 65536)
+prova(socket_stati.numeri)
+prova(socket_stati.tempo)
+
+import ipc
+import ipc_effetti
+prova(ipc_effetti.argomenti)
+prova(ipc_effetti.argomenti2)
+prova(ipc_effetti.tipi, ipc.Register("tipi", ipc_effetti.conto()))
+prova(ipc_effetti.costruttore)

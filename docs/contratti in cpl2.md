@@ -277,7 +277,7 @@ m:10: invariant: troppo
 - **Solo funzioni pure.** Le condizioni (e i messaggi) di `pre`, `post`, `assert`, `assume` e
   `invariant` possono chiamare solo funzioni **pure** (sezione 5.1): una chiamata a una funzione che
   non lo è è l'errore a runtime `f is not pure`, sulla riga del contratto. Così un contratto non cambia il comportamento del
-  programma. I built-in sono puri, tranne `typecheck` e le funzioni dei moduli `time` e `file`.
+  programma. I built-in sono puri, tranne `typecheck` e le funzioni dei moduli `time`, `file`, `socket` e `ipc`.
 
 ### 5.1 Funzioni pure: `pure`
 

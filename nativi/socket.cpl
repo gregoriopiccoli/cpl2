@@ -1,0 +1,152 @@
+builtin module socket
+-- Il modulo nativo socket: connessioni TCP fra programmi, anche su macchine diverse. Si usa con: import socket
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import socket non legge
+-- questo file. Niente qui e' puro: sono tutte operazioni di rete.
+--
+-- Chi offre un servizio fa Bind, Listen e poi un Accept per ogni chiamata; chi lo usa fa Connect. Una connessione
+-- porta byte: Send e Recv li dividono in messaggi (i due lati devono essere d'accordo), Write, ReadLine, Read e
+-- ReadAll no, e servono per parlare con programmi non scritti in cpl2.
+--
+-- Usare un socket nello stato sbagliato e' un errore. Quello che dipende dalla rete invece si guarda: l'operazione
+-- da' false o nil, e Error dice perche'. Solo indirizzi IPv4.
+
+-- --- funzioni del modulo ---
+
+func str GetHost() native
+  -- Il nome di questa macchina.
+  -- ritorna: il nome, o nil se il sistema non lo dice
+  -- esempio: is(socket.GetHost(), str) -> true
+
+func str GetHostByName(str! name) native
+  -- L'indirizzo di una macchina. Puo' chiederlo alla rete, senza un tempo massimo.
+  --   name: il nome, o gia' un indirizzo
+  -- ritorna: l'indirizzo IPv4, o nil se non si trova
+  -- esempio: socket.GetHostByName("127.0.0.1") -> 127.0.0.1
+
+func str GetHostByAddr(str! addr) native
+  -- Il nome di una macchina. Puo' chiederlo alla rete, senza un tempo massimo.
+  --   addr: l'indirizzo IPv4
+  -- ritorna: il nome, o nil se non si trova o addr non e' un indirizzo
+  -- esempio: socket.GetHostByAddr("non un indirizzo") -> nil
+
+-- --- il tipo socket.Socket ---
+
+class Socket
+  -- Un capo di una connessione, o il punto dove si aspettano le chiamate. socket.Socket() ne crea uno chiuso, senza
+  -- parametri. Un socket lasciato aperto si chiude da solo quando non e' piu' raggiungibile, o alla fine del programma.
+  -- E' sempre in uno solo di quattro stati: Closed, Bound, Listening, Connected.
+
+  func bool Bind(int! port := 50001, str! address := "127.0.0.1") port >= 0 and port <= 65535 >> native
+    -- Prende una porta di questa macchina; il socket deve essere chiuso. Da solo non basta: poi serve Listen.
+    --   port: la porta; 0 ne fa scegliere una libera al sistema (la dice Port)
+    --   address: da dove si puo' chiamare: "127.0.0.1" solo da questa macchina, "0.0.0.0" da tutta la rete
+    -- ritorna: true se riuscita; se no il socket resta chiuso
+    -- esempio: (socket.Socket()).Bind(0) -> true
+    -- errore: (socket.Socket()).Bind(70000) -> Bind: invalid port: 70000
+
+  func bool Listen(int! conn := 1) conn >= 1 >> native
+    -- Comincia ad accettare chiamate; prima serve Bind.
+    --   conn: quante chiamate possono aspettare un Accept
+    -- ritorna: true se riuscita
+    -- esempio: var socket.Socket! s := socket.Socket(); ? s.Bind(0) and s.Listen() -> true
+    -- errore: (socket.Socket()).Listen() -> Listen: the socket is not bound
+
+  func Socket Accept() native
+    -- Aspetta la prossima chiamata; prima serve Listen.
+    -- ritorna: un socket nuovo, connesso con chi ha chiamato e con lo stesso tempo massimo; nil se il tempo e' scaduto
+    -- esempio: var socket.Socket! s := socket.Socket(); s.Bind(0); s.Listen(); s.SetTimeout(10); ? s.Accept() -> nil
+    -- errore: (socket.Socket()).Accept() -> Accept: the socket is not listening
+
+  func bool Connect(str! server, int! port := 50001) port >= 1 and port <= 65535 >> native
+    -- Chiama un'altra macchina, o un altro programma di questa; il socket deve essere chiuso.
+    --   server: il nome o l'indirizzo della macchina
+    --   port: la porta su cui l'altro programma ascolta
+    -- ritorna: true se riuscita; se no il socket resta chiuso
+    -- esempio: var socket.Socket! s := socket.Socket(), c := socket.Socket(); s.Bind(0); s.Listen(); ? c.Connect("127.0.0.1", s.Port) -> true
+    -- errore: (socket.Socket()).Connect("localhost", 0) -> Connect: invalid port: 0
+
+  func bool Send(str! data) native
+    -- Spedisce un messaggio: il testo e un byte 0, che lo separa dal seguente.
+    --   data: il testo, che non puo' contenere il carattere 0
+    -- ritorna: true se spedito; non dice se l'altro lato l'ha letto. Se il tempo scade la connessione non si usa piu'
+    -- errore: (socket.Socket()).Send("a") -> Send: the socket is not connected
+
+  func str Recv(int len) native
+    -- Aspetta un messaggio spedito con Send: sempre uno intero, comunque arrivino i byte.
+    --   len: quanti caratteri al massimo, il resto del messaggio si perde; nil tutti
+    -- ritorna: il testo; nil se la connessione e' finita, si e' interrotta o il tempo e' scaduto
+    -- errore: (socket.Socket()).Recv() -> Recv: the socket is not connected
+
+  func bool Write(str! text) native
+    -- Spedisce un testo cosi' com'e', senza aggiungere niente.
+    --   text: il testo
+    -- ritorna: true se spedito; come per Send
+    -- errore: (socket.Socket()).Write("a") -> Write: the socket is not connected
+
+  func str ReadLine() native
+    -- Aspetta una riga.
+    -- ritorna: la riga senza il fine riga; nil come Recv. L'ultima puo' non avere il fine riga
+    -- errore: (socket.Socket()).ReadLine() -> ReadLine: the socket is not connected
+
+  func str Read(int! count) count >= 0 >> native
+    -- Aspetta un numero di byte.
+    --   count: quanti byte (non caratteri)
+    -- ritorna: il testo, piu' corto se la connessione finisce prima; nil come Recv
+    -- errore: (socket.Socket()).Read(1) -> Read: the socket is not connected
+
+  func str ReadAll() native
+    -- Legge tutto fino a quando l'altro lato chiude.
+    -- ritorna: il testo; nil se non c'era piu' niente, e come Recv
+    -- errore: (socket.Socket()).ReadAll() -> ReadAll: the socket is not connected
+
+  proc Close() native
+    -- Chiude; quello che e' gia' stato spedito arriva. Il socket si puo' usare di nuovo.
+    -- esempio: var socket.Socket! s := socket.Socket(); s.Bind(0); s.Close(); ? s -> <Socket closed>
+
+  proc SetTimeout(int! milliseconds) milliseconds >= 0 >> native
+    -- Quanto puo' durare al massimo ogni operazione che aspetta. Un socket nuovo non ha un limite.
+    --   milliseconds: i millisecondi; 0 nessun limite
+    -- errore: (socket.Socket()).SetTimeout(-1) -> SetTimeout: milliseconds is negative
+
+  func bool get_TimedOut() native
+    -- s.TimedOut: l'ultima operazione e' scaduta. Se era una lettura si puo' ripetere: niente e' andato perso.
+    -- ritorna: true se e' scaduta
+    -- esempio: (socket.Socket()).TimedOut -> false
+
+  func str get_Error() native
+    -- s.Error: perche' l'ultima operazione non e' riuscita, nelle parole del sistema.
+    -- ritorna: il motivo; "" se e' riuscita, o se la connessione e' finita normalmente
+    -- esempio: (socket.Socket()).Error = "" -> true
+
+  func str get_Addr() native
+    -- s.Addr: chi sta dall'altra parte.
+    -- ritorna: l'indirizzo; "" se il socket non e' connesso
+    -- esempio: (socket.Socket()).Addr = "" -> true
+
+  func int get_Port() native
+    -- s.Port: la porta di questo lato.
+    -- ritorna: la porta; 0 se il socket e' chiuso
+    -- esempio: (socket.Socket()).Port -> 0
+
+  func bool get_Closed() native
+    -- s.Closed, uno stato: il socket e' chiuso.
+    -- ritorna: true se lo e'
+    -- esempio: (socket.Socket()).Closed -> true
+
+  func bool get_Bound() native
+    -- s.Bound, uno stato: ha una porta ma non ascolta ancora.
+    -- ritorna: true se lo e'
+    -- esempio: var socket.Socket! s := socket.Socket(); s.Bind(0); ? s.Bound -> true
+
+  func bool get_Listening() native
+    -- s.Listening, uno stato: aspetta chiamate.
+    -- ritorna: true se lo e'
+    -- esempio: (socket.Socket()).Listening -> false
+
+  func bool get_Connected() native
+    -- s.Connected, uno stato: e' un capo di una connessione. Resta vero quando l'altro lato chiude, perche' puo'
+    -- esserci ancora qualcosa da leggere: la fine la dice una lettura che da' nil.
+    -- ritorna: true se lo e'
+    -- esempio: (socket.Socket()).Connected -> false
+end
