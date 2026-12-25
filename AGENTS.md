@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
@@ -934,7 +934,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 167 of the 175 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 168 of the 176 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -2259,9 +2259,12 @@ operands in either order: the int is promoted to `double`, arithmetic gives a ne
 lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and the float branch
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
 ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
-equality is exact. Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
+equality is exact. **`/` between two ints gives a float** (change divisione-float; `div` is the integer division): it compiles to `FDIV` (176, not in `pcodejump[]`,
+`divisione` in `interpreter.cpp`), a new pcode, so no version bump: `DIV` (4) keeps its integer meaning for old `.pcd`s (`test/pcd_vecchi/divisione_0_0_3.pcd`) and is never emitted any more.
+`verify`: `divisione()`, always a `#float`, no `overflow`; an old `/` left in a source shows up as `type of x refuted`. `test/native_v4/conti.pcd` is kept with its library (a recompiled source would have
+another fingerprint). Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
 behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` is `integer
-overflow` like unary minus (remainder `0`; see "`int` is a signed 64-bit integer"). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `mod`/`div` with a float operand are still errors, and a float with a non-number
+overflow` like unary minus (remainder `0`; see "`int` is a signed 64-bit integer"). Fixtures: `test/int_div.cpl`, `test/int_div_err.cpl`. `div` with a float operand is still an error (`mod` gives a float: change numeri-dal-testo), and a float with a non-number
 operand throws `float <op> with a non number`. Outside operators an `int` is promoted only on
 assignment to a name whose declared type requires a float — `float`, `float!`, or a union
 that has `float` and doesn't already accept the int (`var float|str x := 1` holds `1.0`,
@@ -2563,7 +2566,7 @@ state goes there, in `socketIn`'s callers and, if it changes it, in the list of 
 (`cercaPericolosi`). **A new native module goes also in the lists of `verify_test.sh` (signatures), `nativi_test.sh` (imports of the examples), `moduliInterni[]`,
 `moduliNativiBI` and `calcolaStabili`.** Callgrind: start-up only (+25k `Ir`). Not done: IPv6, UDP, encryption, `Ping`, waiting on several sockets, a timeout on name lookup. Tests: `test/socket_mod.cpl`
 (one program), `make && ./socket_test.sh` (two processes, needs `python3`), `test/verifica/socket_stati.cpl`, random programs: `socket_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]`
-(25 of them in `verify_test.sh`). Manuals: `docs/moduli in cpl2.md` 4.5, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/socket-module` (plus requirements in
+(25 of them in `verify_test.sh`). Manuals: `docs/socket in cpl2.md`, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/socket-module` (plus requirements in
 `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-25-modulo-socket` with one open task, the check on
 Windows.
 
@@ -2579,7 +2582,7 @@ Answers are numbered, a late one is dropped. `terminaIpc` runs before the final 
 Callgrind: `fib(18)` 9.903.533 -> 9.919.396, method loop 55.316.073 -> 55.332.809 (start-up only); a call between two processes ~70 us. Not done: other machines, threads, a call that does not wait,
 a `Proxy` as an argument. Tests: `test/ipc_mod.cpl` (a program calling itself), `make && ./ipc_test.sh [<interpreter>]` (several processes, needs `python3`), `test/verifica/ipc_effetti.cpl`,
 random programs disturbed by another process: `ipc_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (25 of them in `verify_test.sh`). The `_WIN32` branches were never compiled. Manual:
-`docs/moduli in cpl2.md` 4.6, `docs/verify in cpl2.md` 5.4. Spec: `ipc-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`, `test-suite`); the change is
+`docs/ipc in cpl2.md` (in this one and in `docs/socket in cpl2.md` every ```` ```cpl2 ```` block is a whole program with its output; those with `file=` make an example of several programs, started together), `docs/verify in cpl2.md` 5.4. Spec: `ipc-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`, `test-suite`); the change is
 archived as `2026-12-25-modulo-ipc` with one open task, the check on Windows.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
@@ -2600,7 +2603,12 @@ per signature), results `BI_RIT_float` and `BI_RIT_num` (`int|float`), `defaultB
 follows IEEE (`Ln(0.0)` is `-inf`); `Floor`/`Ceil`/`Round`/`Trunc`/`Sign` of `nan`, inf or out of
 `int64` are `<Name>: the value does not fit an int: <x>` (`mathVersoInt`); `Clamp: low is greater
 than high`. `<cmath>`, `<numeric>`, `<limits>` are included; `Pi` is a literal (`M_PI` is not
-standard). No p-code change. Callgrind: start-up only (+37.5k `Ir` on a one-line program, `fib(22)`
+standard). **Names of the old `cpl`** (change math-vecchio-cpl, archived as `2026-12-25-math-vecchio-cpl`): `Power`, `Root` (always a float; `Root(-8, 3)` is a domain error, as there), `ArcSin`, `ArcCos`, `ArcTan`, `PI`,
+beside the cpl2 ones; `Log(x)` stays base 10 (the old one was natural: changing it would change old `.pcd`s). **A new function or constant goes in `cpl2_math.h`, `biTab`/`P_LOADX` of
+`traduci.c`, `testiFirme`/`costantiBI`/`condizioniBI` of `verify.cpp`, `nativi/math.cpl`.** **`Round(x, digits)`** (change divisione-float) is a float rounded on the
+decimal digits `x` prints with (`RoundDec`: `Round(2.675, 2)` is `2.68`; checked against Python's `decimal`), `Round(x)` still an int: the result is `int|float`, so `chiamataBuiltin` in `verify.cpp`
+and `chiamaBuiltin` in `traduci.c` choose by the argument. `Rand(range)` and `Randomize(seed)` (splitmix64, namespace `impuro_casuali`) are the only functions of `math` that are not pure; for `verify`
+they touch nothing of the program and `0 <= Rand(n) < n`; in `native auto` they are a step of the interpreter. The change is archived as `2026-12-25-divisione-float`. No p-code change. Callgrind: start-up only (+37.5k `Ir` on a one-line program, `fib(22)`
 and a method loop the same amount whatever the number of turns). `verify`: calls are opaque (`LOADX`
 on the module + `CALL`). Results depend on the system's libm in the last digit (`Cbrt(27.0)` is
 `3.0000000000000004` on this machine): fixtures compare those with a tolerance. Fixtures:
@@ -2791,6 +2799,16 @@ part of the interface through named calls: `At("a", "casa", occurrence:=2)`), li
 diagnostic and runtime error message. `hello` no longer exists. Fixtures:
 `test/typecheck_builtin.cpl`, `test/typecheck_builtin_err.cpl`, `test/at.cpl`,
 `test/at_err.cpl`.
+
+**Numbers from text, `Max`/`Min`, float `mod`** (change numeri-dal-testo): `IntVal(text, fallback)`, `FloatVal(text, fallback)`, `Val(text, fallback)`
+(`cpl2::testo::formaNumero`/`aInt`/`aFloat`, no locale) give `fallback` (default `nil`) unless the whole text, blanks around it apart, is a number that fits;
+the old `cpl` gave 0 and read a prefix (owner's decision). `Max(any values ...)`/`Min(...)` compare with `<`, skip `nil`, keep the first of equals; `math.Max`/`math.Min`
+stay. **Variadic built-ins**: `P_ANY_VA(name)` (last parameter only; an `arrayObj*` in the body, `cppFunc::posVA`), printed `any values ...`, read by `leggiFirme` in
+`verify.cpp` (`ParBI::va`). `mod` with a float operand is `cpl2::mate::Mod` (`fmod`, sign of the left operand, `nan` for a zero divisor), shared with the translated C++;
+`div` with a float is still an error. Same pcode, no version bump: an old `.pcd` that stopped there now gives a value. `verify`: `numeroDalTesto`, `estremo`
+(exact between ints). In `native auto` the five built-ins are steps of the interpreter. Fixtures: `test/numeri_dal_testo.cpl`, `test/verifica/numeri_dal_testo.cpl`. Spec:
+`openspec/specs/builtin-functions` (plus requirements in `interpreter-pcodes`, `contract-verifier`, `native-translation`); the change is archived as
+`2026-12-25-numeri-dal-testo`.
 
 **Built-in methods** are built-ins registered for a **type** and called on a value:
 `s.Left(3)`. They are written with the same macros between `NATIVE_METHODS(str)` and

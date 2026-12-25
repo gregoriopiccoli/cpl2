@@ -77,7 +77,7 @@ costanti del modulo nelle funzioni").
 - **THEN** il rapporto contiene `f:<riga>: post refuted` e `  counterexample: a = <n>`
 
 ### Requirement: Obblighi aritmetici
-Ogni `+`, `-`, `*`, meno unario, `/` e `div` fra interi, e l'incremento `FOR_NEXT` di un `for`,
+Ogni `+`, `-`, `*`, meno unario e `div` fra interi, e l'incremento `FOR_NEXT` di un `for`,
 SHALL dare un obbligo `overflow` (il risultato sta in `-9223372036854775808..9223372036854775807`,
 la semantica di `interi-64-bit` e `interi-senza-trabocco`), e ogni `/`,
 `div` e `mod` fra interi un obbligo `division by zero`.
@@ -97,6 +97,10 @@ la semantica di `interi-64-bit` e `interi-senza-trabocco`), e ogni `/`,
 #### Scenario: incremento di un for
 - **WHEN** si verifica `proc fo(int! n)` con `var int i`, `for i := 0 to n`, `end`
 - **THEN** il rapporto contiene, alla riga dell'`end`, `overflow not proved` con `possible counterexample: n = 9223372036854775807`
+
+#### Scenario: la barra
+- **WHEN** si verifica `func int! media(int! a, int! b)` con il corpo `result := (a + b) / 2`
+- **THEN** `/` non ha un obbligo `overflow`, il suo risultato e' un `float` e `type of result` è `refuted`
 
 ### Requirement: Obblighi sugli operandi nil
 Un operando di `+ - * / div mod`, del meno unario o di `< <= > >=` che può essere `nil` (uno slot
@@ -1254,10 +1258,10 @@ rispettare i contratti di `C.m`.
 - **THEN** il rapporto non contiene `pre of A.m` per quella chiamata
 
 ### Requirement: L'aritmetica dei float
-Con operandi non nil di cui `verify` sa che sono `float`, o un `float` e un `int`, `+ - * /`, il meno
+Con operandi non nil di cui `verify` sa che sono `float`, o un `float` e un `int`, `+ - * / mod`, il meno
 unario e i confronti `= <> < <= > >=` SHALL dare l'obbligo `operand` dimostrato, nessun obbligo
-`overflow` né `division by zero`, e un risultato `float` non nil (un `bool` per i confronti). `div` e
-`mod` con un operando `float` SHALL essere un errore certo `operand`.
+`overflow` né `division by zero`, e un risultato `float` non nil (un `bool` per i confronti). `div`
+con un operando `float` SHALL essere un errore certo `operand`.
 
 #### Scenario: sottrazione di float
 - **WHEN** si verifica `func float! f(float! a, float! b)` con il corpo `result := a - b`
@@ -1268,8 +1272,8 @@ unario e i confronti `= <> < <= > >=` SHALL dare l'obbligo `operand` dimostrato,
 - **THEN** gli obblighi `argument x of math.Hypot` e `argument y of math.Hypot` non sono `not proved`
 
 #### Scenario: mod con un float
-- **WHEN** una func esegue `? a mod 2` con `float! a`
-- **THEN** il rapporto contiene `operand refuted`
+- **WHEN** una func esegue `? a mod 2` e poi `? a div 2` con `float! a`
+- **THEN** la prima riga non ha obblighi `refuted` né `not proved` e la seconda ha `operand refuted`
 
 ### Requirement: Stringhe e date negli operatori
 Con operandi non nil di genere noto, `str + str` SHALL dare una stringa non nil e i confronti fra
@@ -2249,3 +2253,21 @@ Ogni metodo che legge o scrive SHALL dare un obbligo `pre of File.<metodo>`.
 #### Scenario: slot che non accetta nil
 - **WHEN** un programma ha `var ipc.Proxy! c := ipc.Object("conto")`
 - **THEN** l'obbligo `type of c` e' `not proved`
+
+### Requirement: Il risultato di Rand
+`verify` SHALL sapere che `math.Rand(n)` da' un `int` fra `0` e `n - 1`, dare l'obbligo `pre of math.Rand` (`n >= 1`) e non dimenticare niente del programma dopo una chiamata a `Rand` o `Randomize`.
+
+#### Scenario: indice casuale
+- **WHEN** si verifica `a[math.Rand(a.Len)]` con `pre a.Len > 0`
+- **THEN** `pre of math.Rand` e `index` sono `proved`
+
+### Requirement: I risultati di IntVal, FloatVal, Max e Min
+`verify` SHALL considerare `nil` possibile il risultato di `IntVal` e `FloatVal`, salvo quando `fallback` non e' `nil`, e SHALL conoscere il valore di `Max` e `Min` fra soli `int`.
+
+#### Scenario: conversione senza fallback
+- **WHEN** si verifica `var int! n := IntVal(s)` con `str s`
+- **THEN** `type of n` non e' `proved`; con `IntVal(s, 0)` lo e'
+
+#### Scenario: il maggiore
+- **WHEN** si verifica `assert Max(a, b) >= a` con `int! a` e `int! b`
+- **THEN** l'`assert` e' `proved`

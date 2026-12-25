@@ -731,7 +731,7 @@ term ::= term MINUS mterm.                        {emit(P_MINUS);}
 
 mterm ::= fact.
 mterm ::= mterm MULT fact.                        {emit(P_MULT);}
-mterm ::= mterm DIV fact.                         {emit(P_DIV);}
+mterm ::= mterm DIV fact.                         {emit(P_FDIV);}
 mterm ::= mterm MOD fact.                         {emit(P_MOD);}
 mterm ::= mterm IDIV fact.                        {emit(P_IDIV);}
 

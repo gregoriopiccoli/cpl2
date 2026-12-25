@@ -69,15 +69,22 @@ modulo nativo `socket`, `ipc.Server` e `ipc.Proxy` dal modulo nativo `ipc`.
 
 - È **l'unico tipo intero**: niente `long`, `byte` o senza segno. Va da
   `-9223372036854775808` a `9223372036854775807`.
-- **Non trabocca:** `+ - *`, il meno unario, `div` e la divisione che uscirebbero dall'intervallo sono
+- **Non trabocca:** `+ - *`, il meno unario e `div` che uscirebbero dall'intervallo sono
   l'errore a runtime `integer overflow`, mai un risultato sbagliato. Anche un `for` che arriva al
   massimo si ferma così.
-- **Divisione fra interi:** `/` fra due `int` è la **divisione intera**, come `div`; `mod` è il resto.
-  Dividere per zero è `integer division by zero`.
+- **Divisione fra interi:** `/` dà sempre un `float`, anche quando il risultato è un numero intero; `div` è la
+  **divisione intera** (toglie i decimali) e `mod` il resto. Dividere per zero, con tutti e tre, è `integer division by zero`.
+  Con un `float` `mod` dà il resto come `float`, con il segno del primo numero (`-7.5 mod 2` è `-1.5`; con divisore zero `nan`), `div` è un errore.
+- `Max(...)` e `Min(...)` danno il maggiore e il minore di quanti valori si vuole, anche stringhe e date: `Max(3, 7, 5)`, `Min(a!)` per un
+  array. Saltano i `nil`, e fra valori uguali resta il primo. `math.Max` e `math.Min` prendono due numeri, e il loro risultato è un numero.
 
   ```
-  ? 7 / 2, " ", 7 / 2.0, " ", 7 div 2, " ", 7 mod 2     -- 3 3.5 3 1
+  ? 7 / 2, " ", 6 / 2, " ", 7 div 2, " ", 7 mod 2     -- 3.5 3.0 3 1
   ```
+
+  Quindi `var int m := (a + b) / 2` con `-c` è un errore di tipo: si scrive `(a + b) div 2`. `verify` trova questi punti
+  senza eseguire il programma (`type of m`). Fino al 2026-12-25 `/` fra due `int` era la divisione intera: un `.pcd`
+  compilato prima la fa ancora, un sorgente ricompilato no.
 
 - **Letterali:** un letterale oltre il massimo è un errore di compilazione (`integer constant out of
   range`), con l'eccezione di `-9223372036854775808`.
@@ -113,6 +120,15 @@ modulo nativo `socket`, `ipc.Server` e `ipc.Proxy` dal modulo nativo `ipc`.
   Lo stesso testo lo dà il metodo **`v.Print()`**, che ha ogni valore, anche una func, una classe o un modulo: `(5).Print() + "!"` è `5!`. Non
   stampa niente. Su `nil` è un errore, come ogni metodo; se un modulo o una classe dichiara un suo `Print` vale quello, e il testo si ha con
   `Str`. Una classe decide così come si stampano le sue istanze (`docs/classi in cpl2.md` 1.5).
+- **Da un testo al numero** con `IntVal(s)`, `FloatVal(s)` e `Val(s)`, che dà un `int` o un `float` secondo il testo. Il testo
+  deve essere tutto un numero, a parte gli spazi intorno; altrimenti il risultato è `nil`, senza errori, o il secondo argomento. Il
+  separatore dei decimali è il punto.
+
+  ```
+  ? IntVal(" 12 ") + 1, " ", FloatVal("2.5"), " ", Val("1e3")     -- 13 2.5 1000.0
+  ? IntVal("12abc"), " ", FloatVal("3,5"), " ", IntVal("abc", 0)  -- nil nil 0
+  ```
+
 - **Confronti** `< <= > >=` byte per byte.
 
 ### 2.4 Date e ore

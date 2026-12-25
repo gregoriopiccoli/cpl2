@@ -46,7 +46,7 @@ class F:
         if b=='int':
             k=R.randrange(12)
             if k<5: return '(%s %s %s)'%(s.e('int',d),R.choice('+-*'),s.e('int',d))
-            if k<7: return '(%s %s %s)'%(s.e('int',d),R.choice(['/','div','mod']),s.e('int',d) if R.random()<0.3 else R.choice(['2','3','(-1)','COST']))
+            if k<7: return '(%s %s %s)'%(s.e('int',d),R.choice(['div','mod']),s.e('int',d) if R.random()<0.3 else R.choice(['2','3','(-1)','COST']))
             if k==7: return '(- %s)'%s.e('int',d)
             if k==8: return '(%s).Len'%s.e('str',d)
             if k==9: return R.choice(['math.Abs(%s)','math.Sign(%s)','math.Floor(%s)','math.Round(%s)','math.Sqr(%s)'])%s.e('int',d)
@@ -56,10 +56,11 @@ class F:
             k=R.randrange(8)
             x,y=s.e('float',d),s.e(R.choice(['float','float','int']),d)
             if R.random()<0.3: x,y=y,x
-            if k<4: return '(%s %s %s)'%(x if k else s.e('float',d),R.choice('+-*/'),y if k else s.e('float',d))
+            if k<4: return '(%s %s %s)'%(x if k else s.e('float',d),R.choice(['+','-','*','/','mod']),y if k else s.e('float',d))
+            if k==4 and R.random()<0.5: return R.choice(['(%s / %s)','math.Round(%s, %s)'])%(s.e('int',d),s.e('int',d)) if R.random()<0.6 else 'math.Round(%s, %d)'%(s.e('float',d),R.randrange(-2,5))
             if k==4: return '(- %s)'%s.e('float',d)
-            if k==5: return R.choice(['math.Sqrt(%s)','math.Sin(%s)','math.Exp(%s)','math.Ln(%s)','math.Cbrt(%s)','math.Arcsin(%s)','math.Log(%s)','math.Tanh(%s)'])%s.e(R.choice(['float','int']),d)
-            if k==6: return R.choice(['math.Hypot(%s, %s)','math.Pow(%s, %s)','math.Min(%s, %s)','math.Max(%s, %s)','math.Log(%s, %s)'])%(s.e('float',d),s.e('float',d))
+            if k==5: return R.choice(['math.Sqrt(%s)','math.Sin(%s)','math.Exp(%s)','math.Ln(%s)','math.Cbrt(%s)','math.Arcsin(%s)','math.ArcCos(%s)','math.ArcTan(%s)','math.Log(%s)','math.Tanh(%s)'])%s.e(R.choice(['float','int']),d)
+            if k==6: return R.choice(['math.Hypot(%s, %s)','math.Pow(%s, %s)','math.Power(%s, %s)','math.Root(%s, %s)','math.Min(%s, %s)','math.Max(%s, %s)','math.Log(%s, %s)'])%(s.e('float',d),s.e('float',d))
             return 'math.Clamp(%s, %s, 5.5)'%(s.e('float',d),R.choice(['1','META',s.e('int',0)]))
         if b=='bool':
             k=R.randrange(12)

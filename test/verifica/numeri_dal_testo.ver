@@ -1,0 +1,30 @@
+numeri_dal_testo:4: argument text of IntVal proved
+numeri_dal_testo:4: type of n not proved
+  possible counterexample: s = nil
+numeri_dal_testo:5: type of result proved
+numeri_dal_testo:9: argument text of IntVal proved
+numeri_dal_testo:13: argument text of FloatVal proved
+numeri_dal_testo:17: argument text of FloatVal proved
+numeri_dal_testo:21: argument text of Val proved
+numeri_dal_testo:22: assert proved
+numeri_dal_testo:26: assert proved
+numeri_dal_testo:27: assert proved
+numeri_dal_testo:28: assert refuted
+  counterexample: a = 0, b = 0, c = 0
+numeri_dal_testo:32: assert proved
+numeri_dal_testo:33: assert proved
+numeri_dal_testo:37: operand refuted
+  counterexample: a = 0, s = <other value>
+numeri_dal_testo:47: operand refuted
+  counterexample: a = <other value>
+numeri_dal_testo:51: operand refuted
+  counterexample: a = <other value>
+numeri_dal_testo:55: argument text of IntVal refuted
+  counterexample: n = 0
+numeri_dal_testo:59: argument text of FloatVal proved
+numeri_dal_testo:59: type of result proved
+numeri_dal_testo:60: assert proved
+numeri_dal_testo:64: argument text of Val proved
+numeri_dal_testo:68: argument text of FloatVal proved
+numeri_dal_testo:68: operand proved
+verify: 17 proved, 5 refuted, 1 not proved

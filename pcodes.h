@@ -199,7 +199,8 @@
 #define P_YIELD      173  // il valore in cima e' l'elemento seguente: sospende il corpo
 #define P_STATE      174  // state o.S (change istruzione-state): "<S> <testo di o>", toglie l'oggetto; "- <riga>": lo switch state finito senza else
 #define P_CASE_STATE 175  // un case di switch state: "<etichetta> <S>", salta se l'oggetto in cima (che resta) e' nello stato
-#define MAX_PCODE    175  // ultimo codice usato da un pcode
+#define P_FDIV       176  // a / b (change divisione-float): fra due int il quoziente reale. P_DIV e' la / di prima, intera fra int: solo nel p-code vecchio
+#define MAX_PCODE    176  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

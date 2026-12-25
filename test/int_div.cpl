@@ -25,7 +25,7 @@ var int m := -9223372036854775807 - 1
 
 -- errori a runtime (prima in int_div_err.cpl)
 try
-  ? m / -1
+  ? m div -1
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

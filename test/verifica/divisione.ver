@@ -1,0 +1,28 @@
+divisione:6: overflow proved
+divisione:6: type of result refuted
+  counterexample: a = 0, b = 0
+divisione:11: overflow proved
+divisione:11: overflow proved
+divisione:15: division by zero refuted
+  counterexample: a = -9223372036854775808, b = 0
+divisione:20: division by zero proved
+divisione:24: operand not proved
+  possible counterexample: x = nil
+divisione:30: pre of math.Round not proved
+  possible counterexample: x = <other value>, d = nil
+divisione:31: type of c not proved
+  possible counterexample: x = <other value>, d = nil
+divisione:32: argument digits of math.Round proved
+divisione:32: pre of math.Round not proved
+  possible counterexample: x = <other value>, d = nil
+divisione:32: type of e not proved
+  possible counterexample: x = <other value>, d = 0
+divisione:37: pre of math.Rand proved
+divisione:37: overflow proved
+divisione:38: post proved
+divisione:42: pre of math.Rand refuted
+  counterexample: n = 0
+divisione:47: pre of math.Rand proved
+divisione:47: index proved
+divisione:52: assert proved
+verify: 11 proved, 3 refuted, 5 not proved

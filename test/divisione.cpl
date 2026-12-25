@@ -1,0 +1,68 @@
+/* change divisione-float: a / b fra int da' un float, div resta intera; math.Round con i decimali;
+   math.Rand e math.Randomize. Con il p-code di prima: pcd_vecchi/divisione_0_0_3.pcd */
+import math
+
+? 7 / 2, " ", 6 / 2, " ", -7 / 2, " ", 7 div 2, " ", -7 div 2, " ", (6 / 2 is float), " ", 1 / 0.0
+? 1 / 2 + 1 / 2 = 1, " ", 2 * 3 / 4, " ", 7 / 2 * 2, " ", (-9223372036854775807 - 1) / -1
+var float f := 9 / 3
+f := f / 2
+? f
+
+? "-- Round"
+? math.Round(2.5), " ", math.Round(-2.5), " ", math.Round(7), " ", (math.Round(2.5) is int)
+? math.Round(3.14159, 2), " ", math.Round(1.005, 2), " ", math.Round(2.675, 2), " ", math.Round(-1.005, 2)
+? math.Round(1234.5, -2), " ", math.Round(1250, -2), " ", math.Round(60, -2), " ", math.Round(40, -2), " ", math.Round(7, 2)
+? math.Round(9.999, 2), " ", math.Round(0.004, 2), " ", math.Round(-0.004, 2), " ", math.Round(0.005, 2), " ", math.Round(1.5, 0)
+? math.Round(1.5, nil), " ", math.Round(math.Inf, 2), " ", math.Round(0.1 + 0.2, 10), " ", math.Round(digits := 1, x := 0.25)
+? math.Round(1.5, 9223372036854775807), " ", math.Round(1.5, -9223372036854775807)
+
+? "-- Rand"
+math.Randomize(42)
+var array[int]! a := [math.Rand(6) + 1 for each int k in [1, 2, 3, 4, 5, 6, 7, 8]]
+math.Randomize(42)
+? a, " ", [math.Rand(6) + 1 for each int k in [1, 2, 3, 4, 5, 6, 7, 8]]
+math.Randomize()
+? math.Rand(1)
+var array[int]! n := [0, 0, 0, 0, 0, 0]
+for int i := 1 to 60000
+  var int! k := math.Rand(6)
+  n[k] := n[k] + 1
+end
+? (all int v in n : v > 9000 and v < 11000)
+var int! grande := math.Rand(9223372036854775807)
+? grande >= 0
+
+? "-- errori"
+func int! caso(int! k)
+  switch k
+    case 1
+      result := math.Trunc(7 / 0)
+    case 2
+      result := math.Rand(0)
+    case 3
+      result := 7 / 2
+    case 4
+      result := math.Trunc(7 / "a")
+    case 5
+      result := math.Trunc(nil / 2)
+    case 6
+      result := math.Trunc(2 / nil)
+    case 7
+      result := math.Round(2.5, 1)
+  end
+end
+for int k := 1 to 7
+  try
+    ? caso(k), "NON FALLITO"
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+func int impura() pure
+  result := math.Rand(3)
+end
+try
+  ? impura()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end

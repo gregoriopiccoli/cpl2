@@ -1,0 +1,69 @@
+-- change numeri-dal-testo: IntVal, FloatVal, Val, Max, Min e mod fra float
+
+func int senza(str s)
+  var int! n := IntVal(s)                 -- non dimostrato: puo' essere nil
+  result := n
+end
+
+func int! conZero(str s)
+  result := IntVal(s, 0)                  -- mai nil
+end
+
+func float! conZeroF(str s)
+  result := FloatVal(s, 0.0)
+end
+
+func float! conIntero(str s)
+  result := FloatVal(s, 0)                -- l'int diventa float
+end
+
+func any forse(str s)
+  result := Val(s, 1)
+  assert result <> nil
+end
+
+proc maggiore(int! a, int! b, int! c)
+  assert Max(a, b, c) >= a and Max(a, b, c) >= c
+  assert Min(a, b) <= Max(a, b)
+  assert Max(a, b) > a                    -- rifiutato: a = b
+end
+
+proc saltaNil(int a)
+  assert Max(a, 1) <> nil
+  assert Max() = nil
+end
+
+proc misti(int! a, str! s)
+  ? Max(a, s)                             -- rifiutato: non confrontabili
+end
+
+proc resto(float! a, float! b)
+  var float! r := a mod b
+  var float! q := 7 mod b
+  ? r, q, a mod 2
+end
+
+proc quoziente(float! a)
+  ? a div 2                               -- rifiutato
+end
+
+proc restoStr(float! a)
+  ? a mod "x"                             -- rifiutato
+end
+
+proc testoIntero(int! n)
+  ? IntVal(n)                             -- rifiutato: non e' un testo
+end
+
+func float ancheNil(str s)
+  result := FloatVal(s)
+  assert result = nil or is(result, float)
+end
+
+func bool! numero(str s)
+  result := Val(s) <> nil
+end
+
+func float! somma(str s)
+  result := Max(1, 2.5) + FloatVal(s, 1.0)
+end

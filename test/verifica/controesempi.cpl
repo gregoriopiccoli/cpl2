@@ -25,6 +25,8 @@ import invarianti
 import indici_multipli
 import chiamate_builtin
 import domini_builtin
+import divisione
+import numeri_dal_testo
 import unioni_alias_enum
 import cicli_errori
 import nomi_membri
@@ -207,7 +209,7 @@ prova(chiamate_metodi.troppi)
 prova(chiamate_metodi.perNome)
 -- aritmetica e confronti sui generi di base (change attributi-verify); <other value> scelto a mano
 prova(aritmetica_generi.forseNil, nil)
-prova(aritmetica_generi.modFloat, 1.5)
+prova(aritmetica_generi.divIntFloat, 1.5)
 prova(aritmetica_generi.divFloat, 2.5)
 prova(aritmetica_generi.strPiuInt, "a")
 prova(aritmetica_generi.menoStr, "a")
@@ -372,3 +374,18 @@ prova(ipc_effetti.argomenti)
 prova(ipc_effetti.argomenti2)
 prova(ipc_effetti.tipi, ipc.Register("tipi", ipc_effetti.conto()))
 prova(ipc_effetti.costruttore)
+
+prova(domini_builtin.radiceCpl, -1)
+prova(domini_builtin.arcoSeno, 2)
+
+prova(divisione.mediaVecchia, 0, 0)
+prova(divisione.quota, -9223372036854775808, 0)
+prova(divisione.tondo, 1.5, nil)
+prova(divisione.dadoSenzaPre, 0)
+
+prova(numeri_dal_testo.maggiore, 0, 0, 0)
+prova(numeri_dal_testo.misti, 0, "a")
+prova(numeri_dal_testo.quoziente, 1.5)
+prova(numeri_dal_testo.restoStr, 1.5)
+prova(numeri_dal_testo.testoIntero, 0)
+prova(numeri_dal_testo.senza, nil)

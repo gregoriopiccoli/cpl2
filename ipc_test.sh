@@ -259,11 +259,16 @@ compila('errore', 'import ipc\nclass c\nend\nvar any s := ipc.Register("breve", 
 esito('error', 'errore:5: integer division by zero\n', fine(lancia('errore'))); esito('error: removed', None, leggi('breve'))
 
 # --- lo stesso nome chiesto da 12 programmi insieme, tante volte: uno solo lo ottiene
+# (chi in 300 tentativi non l'ha mai avuto continua, al massimo 30 secondi: con la macchina carica capita)
 compila('gara', '''import ipc
+import time
 class c
 end
 var int vinte := 0
-for int i := 1 to 300
+var int i := 0
+var int t := time.Milliseconds()
+while i < 300 or vinte = 0 and time.Milliseconds() - t < 30000
+  i := i + 1
   var ipc.Server s := ipc.Register("conteso", c())
   if s <> nil
     vinte := vinte + 1

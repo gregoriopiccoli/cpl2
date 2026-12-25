@@ -43,4 +43,13 @@ domini_builtin:89: pre of array.Remove refuted
 domini_builtin:93: modifiable proved assuming containers
 domini_builtin:93: pre of dict.Remove not proved
   possible counterexample: d = <other value>
-verify: 10 proved (4 assuming containers), 14 refuted, 4 not proved
+domini_builtin:101: pre of math.Root refuted
+  counterexample: b = -1
+domini_builtin:105: pre of math.Root proved
+domini_builtin:105: overflow proved
+domini_builtin:105: pre of math.Root proved
+domini_builtin:108: pre of math.ArcSin refuted
+  counterexample: x = 2
+domini_builtin:111: pre of math.Power not proved
+  possible counterexample: x = <other value>
+verify: 13 proved (4 assuming containers), 16 refuted, 5 not proved

@@ -340,17 +340,19 @@ compilatore lo segnala: `note: 'math' is a built-in module: import math never re
 
 ### 4.1 Il modulo `math`
 
-Le funzioni matematiche, **pure**: si chiamano anche in una func `pure`, in un `pre`/`post` e in una
+Le funzioni matematiche, **pure** (tranne `Rand` e `Randomize`): si chiamano anche in una func `pure`, in un `pre`/`post` e in una
 legge (le funzioni di `time`, `file` e `socket` invece no: `Milliseconds is not pure`).
 
 | gruppo | nomi |
 |---|---|
-| costanti | `Pi`, `E`, `Inf` (l'infinito: cpl2 non ha un letterale per scriverlo) |
+| costanti | `Pi` (anche `PI`), `E`, `Inf` (l'infinito: cpl2 non ha un letterale per scriverlo) |
 | esponenziali | `Exp(x)`, `Ln(x)` (naturale), `Log(x, base := 10.0)`, `Log2(x)`, `Pow(base, exponent)` |
-| potenze | `Sqr(x)` (il quadrato), `Sqrt(x)`, `Cbrt(x)`, `Hypot(x, y)` |
-| trigonometria | `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2(y, x)`, `Sinh`, `Cosh`, `Tanh` (radianti), `Radians(degrees)`, `Degrees(radians)` |
+| potenze | `Sqr(x)` (il quadrato), `Sqrt(x)`, `Cbrt(x)`, `Hypot(x, y)`, `Power(base, exponent)` (come `Pow`, ma sempre `float`), `Root(base, exponent)` (`base` elevata a `1/exponent`) |
+| trigonometria | `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2(y, x)`, `ArcSin`, `ArcCos`, `ArcTan` (gli stessi, con i nomi del vecchio cpl), `Sinh`, `Cosh`, `Tanh` (radianti), `Radians(degrees)`, `Degrees(radians)` |
 | numeri | `Abs(x)`, `Sign(x)`, `Min(a, b)`, `Max(a, b)`, `Clamp(x, low, high)`, `Gcd(a, b)`, `Lcm(a, b)` |
 | verso `int` | `Floor(x)`, `Ceil(x)`, `Round(x)` (la metà lontano da zero), `Trunc(x)` |
+| decimali | `Round(x, digits)`: un `float` con quei decimali; con `digits` negativo alle decine, alle centinaia |
+| numeri casuali | `Rand(range)`: un `int` fra 0 e `range - 1`; `Randomize(seed)` ricomincia la serie |
 | classificazione | `IsNan(x)`, `IsInf(x)`, `IsFinite(x)` |
 
 ```
@@ -398,8 +400,18 @@ m:15: Sqrt: argument out of domain: -1.0
   `Exp(1000.0)` è `inf`.
 - **Verso `int`.** `Floor`, `Ceil`, `Round`, `Trunc` di un `nan`, di un infinito o di un valore fuori
   da `int` sono `<Nome>: the value does not fit an int: <x>`; di un `int` restituiscono il valore.
+- **`Round` con i decimali.** Si arrotondano le cifre che si vedono stampando il numero: `Round(2.675, 2)` è `2.68` e `Round(1.005, 2)` è
+  `1.01`, anche se in memoria quei `float` sono un poco più piccoli. `Round(1234.5, -2)` è `1200.0`. Con `digits` il risultato è sempre un
+  `float`, anche con `0`; senza, un `int`.
+- **Numeri casuali.** Per un dado: `math.Rand(6) + 1`. `Rand(0)` è l'errore `Rand: range must be >= 1`. Ogni esecuzione parte da un punto diverso;
+  `math.Randomize(42)` fa ripetere la stessa serie, utile per le prove. Non sono adatti a chiavi o parole d'ordine. Non essendo pure, le due
+  funzioni non si chiamano in una func `pure`, in un `pre` o in una legge.
 - I risultati sono quelli della libreria C del sistema: l'ultima cifra può cambiare fra piattaforme
   (`Cbrt(27.0)` può dare `3.0000000000000004`).
+- **Dal vecchio cpl.** `Round`, `Rand` e `Randomize` erano nel modulo `builtin`, senza `math.` davanti: `from math import Round, Rand, Randomize` li
+  rende uguali. Ci sono tutti i nomi del suo modulo `math`. Tre differenze: `Log(x)` è il logaritmo in base **10**, mentre nel
+  vecchio cpl era quello naturale (in cpl2 `Ln(x)`, o `Log(x, math.E)`); `Sqr` di un `int` dà un `int` e non un `float`; gli argomenti sono
+  obbligatori, mentre prima uno mancante valeva 0.
 
 ### 4.2 Salvare e rileggere valori: `Save`, `Retrieve`, `MemFile`
 
@@ -704,7 +716,7 @@ ciao
 
 ### 4.3 `builtin`
 
-Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `Str`, `MakeDate`, `typecheck`, ...) stanno nel modulo
+Le funzioni sempre visibili (`At`, `Asc`, `Chr`, `Str`, `IntVal`, `FloatVal`, `Val`, `Max`, `Min`, `MakeDate`, `typecheck`, ...) stanno nel modulo
 `builtin`. Non serve importarlo. La parola riservata `builtin` lo raggiunge anche quando un nome del
 programma nasconde un built-in: `builtin.At("a", "casa")`. I nomi dei built-in non si possono
 assegnare.
@@ -725,317 +737,14 @@ Come si scrive, si compila e si prova una libreria è in [`librerie native in cp
 
 ### 4.5 Il modulo `socket`
 
-Con `import socket` due programmi si parlano, sulla stessa macchina o attraverso la rete (TCP, indirizzi IPv4). Uno **ascolta**, l'altro
-**chiama**. Il primo, `server.cpl`:
-
-```
-import socket
-
-class Contatore
-  var int! n := 0
-  proc Conta()
-    n := n + 1
-  end
-end
-
--- le domande di un cliente, fino a quando chiude
-proc servi(socket.Socket.Connected! c, Contatore! k)
-  var str m := c.Recv()
-  while m <> nil
-    k.Conta()
-    c.Send("hai detto " + m.Upper())
-    m := c.Recv()
-  end
-end
-
-var socket.Socket! s := socket.Socket()
-if not s.Bind(50001) or not s.Listen(10)
-  raise("non posso ascoltare: " + s.Error)
-end
-var Contatore! k := Contatore()
-for int i := 1 to 2                      -- un vero server avrebbe while true
-  var socket.Socket c := s.Accept()
-  if c <> nil
-    ? "chiama ", c.Addr
-    servi(c, k)
-    c.Close()
-  end
-end
-? "messaggi: ", k.n
-s.Close()
-```
-
-Il secondo, `cliente.cpl`:
-
-```
-import socket
-var socket.Socket! c := socket.Socket()
-if c.Connect("localhost", 50001)
-  c.Send("ciao")
-  c.Send("a domani")
-  ? c.Recv()
-  ? c.Recv()
-  c.Close()
-else
-  ? "il server non risponde: ", c.Error
-end
-```
-
-Se il server non è partito il cliente stampa `il server non risponde: Connection refused` (la frase è del sistema). Con il server avviato in
-un'altra finestra e il cliente eseguito due volte:
-
-```
-hai detto CIAO
-hai detto A DOMANI
-```
-
-e il server stampa:
-
-```
-chiama 127.0.0.1
-chiama 127.0.0.1
-messaggi: 4
-```
-
-**Gli stati.** Un socket è sempre in uno solo di quattro stati, che si leggono con il punto (`s.Closed`) e valgono come tipi
-(`socket.Socket.Connected`), con `state` e con `switch state`:
-
-| stato | ci si arriva con | che cosa si può fare |
-|---|---|---|
-| `Closed` | `socket.Socket()`, `Close()` | `Bind(port := 50001, address := "127.0.0.1")`, `Connect(server, port := 50001)` |
-| `Bound` | `Bind` | `Listen(conn := 1)`: `conn` chiamate possono aspettare |
-| `Listening` | `Listen` | `Accept()`: un socket nuovo, connesso con chi chiama |
-| `Connected` | `Connect`, `Accept` | leggere e scrivere |
-
-`Close()` e `SetTimeout` si possono usare sempre. Un socket dimenticato aperto si chiude da solo, come un file.
-
-**Due specie di errore.** Usare un socket nello stato sbagliato è un errore del programma, e lo ferma. Quello che dipende dalla rete si
-guarda nel risultato: `Bind`, `Listen`, `Connect`, `Send` e `Write` danno `false`, `Accept` e le letture danno `nil`, e `s.Error` dice perché.
-
-```
-import socket
-var socket.Socket! c := socket.Socket()
-? c.Connect("127.0.0.1", 1), " ", c.Closed
-try
-  c.Send("ciao")
-catch (error e)
-  ? e.Line(), ": ", e.Message()
-end
-var socket.Socket! s := socket.Socket()
-s.Bind(0)
-s.Listen()
-? s
-? s.SetTimeout(20), " ", s.Accept(), " ", s.TimedOut, " ", s.Error
-```
-
-Output (la porta cambia ogni volta):
-
-```
-false true
-5: Send: the socket is not connected
-<Socket listening 127.0.0.1:37331>
-nil nil true timed out
-```
-
-**Chi può chiamare.** Senza indirizzo `Bind` ascolta solo questa macchina. Per farsi chiamare dalla rete bisogna scriverlo:
-`s.Bind(50001, "0.0.0.0")`. Quello che passa non è cifrato e chiunque raggiunga la porta può chiamare: chi è, e che cosa può fare, lo deve
-controllare il programma. Con la porta `0` ne sceglie una libera il sistema, e la dice `s.Port`. `c.Addr` è l'indirizzo dell'altro.
-
-**Messaggi e testo.** Una connessione porta byte uno dopo l'altro, senza divisioni.
-
-| scrivere | leggere | come si divide |
-|---|---|---|
-| `Send(testo)` | `Recv()`, `Recv(len)` | in messaggi: `Send` aggiunge un byte 0, `Recv` ne dà sempre uno intero (al massimo `len` caratteri; il resto si perde) |
-| `Write(testo)` | `ReadLine()`, `Read(n)`, `ReadAll()` | come vuole il programma: una riga, `n` byte, tutto fino alla chiusura |
-
-`Send` e `Recv` sono quelli del vecchio cpl. `Write` e le letture a righe servono per parlare con altri programmi, per esempio un server web.
-Tutte le letture danno `nil` quando l'altro lato ha chiuso e non c'è più niente; allora `s.Error` è `""`. Se invece la connessione si è
-interrotta, `s.Error` lo dice. Il socket resta `Connected` finché non lo si chiude: la fine si vede dalla lettura.
-Un messaggio o una riga oltre 16 MB è un errore (`Recv: the message is too long`): se no chi sta dall'altra parte potrebbe riempire la memoria.
-
-**Non aspettare per sempre.** `Accept`, `Connect`, le letture e le scritture aspettano finché serve. `s.SetTimeout(2000)` mette un limite di
-due secondi a ogni operazione; un socket dato da `Accept` lo eredita. Dopo, `s.TimedOut` dice se l'ultima è scaduta. Una lettura scaduta
-si può ripetere senza perdere niente; dopo una scrittura scaduta la connessione non si usa più, perché l'altro ha ricevuto solo
-un pezzo. La ricerca di un nome (`Connect("nome", ...)`) non rispetta il limite: con un indirizzo il problema non c'è.
-
-Il programma fa una cosa alla volta: mentre serve un cliente, gli altri aspettano.
-
-`socket.GetHost()` è il nome di questa macchina, `socket.GetHostByName(nome)` l'indirizzo di una macchina, `socket.GetHostByAddr(indirizzo)`
-il suo nome; `nil` se non si trova.
-
-Un socket non si salva con `Save`, e `Clone` non lo copia: la copia di un array ha gli stessi socket. `verify` segue gli stati
-(`docs/verify in cpl2.md` 5.4). Tutte le firme, con gli esempi, sono in `nativi/socket.cpl`.
+Con `import socket` due programmi si parlano, sulla stessa macchina o attraverso la rete (TCP, indirizzi IPv4), anche se uno non è scritto in
+cpl2. Chi ascolta usa `Bind`, `Listen` e `Accept`, chi chiama usa `Connect`; poi tutti e due leggono e scrivono testo. Il manuale è
+`docs/socket in cpl2.md`.
 
 ### 4.6 Il modulo `ipc`
 
-Con `import ipc` un programma usa gli oggetti di un altro programma, sulla stessa macchina, come se fossero suoi. Chi offre un oggetto lo
-**registra** con un nome e **serve** le chiamate; chi lo usa lo cerca per nome. Il primo, `banca.cpl`:
-
-```
-import ipc
-
-class Conto
-  var int! saldo := 0
-  func int! Versa(int! n) n > 0 >>
-    saldo := saldo + n
-    result := saldo
-  end
-  proc Preleva(int! n)
-    if n > saldo
-      raise(n - saldo, "fondi insufficienti")
-    end
-    saldo := saldo - n
-  end
-end
-
-class Portone
-  proc Chiudi()
-    ? "chiudo"
-    conto.Unregister()
-    portone.Unregister()
-  end
-end
-
-var ipc.Server conto := ipc.Register("conto", Conto())
-var ipc.Server portone := ipc.Register("portone", Portone())
-if conto = nil or portone = nil
-  raise("la banca è già aperta")
-end
-? "chiamate servite: ", ipc.Serve()
-```
-
-Il secondo, `cliente.cpl`:
-
-```
-import ipc
-var ipc.Proxy c := ipc.Object("conto")
-if c = nil
-  ? "la banca è chiusa"
-else
-  ? c.Versa(50), " ", c.Versa(n := 5)
-  try
-    c.Preleva(100)
-  catch (error e)
-    ? e.Line(), ": ", e.Message(), ", mancano ", e.Value()
-  end
-  ipc.Object("portone").Chiudi()
-  try
-    c.Versa(1)
-  catch (error e)
-    ? e.Line(), ": ", e.Message()
-  end
-end
-```
-
-Da solo il cliente stampa `la banca è chiusa`. Con la banca avviata in un'altra finestra:
-
-```
-50 55
-8: fondi insufficienti, mancano 45
-14: ipc: conto: the server is closed
-```
-
-e la banca stampa:
-
-```
-chiudo
-chiamate servite: 4
-```
-
-**Offrire.** `ipc.Register(nome, oggetto, group := "")` dà un `ipc.Server`, o `nil` se il nome è già usato. L'oggetto deve essere l'istanza di una
-classe. Resta offerto fino a `s.Unregister()` o alla fine del programma, comunque finisca, anche se il `Server` non si conserva in una
-variabile. Un programma può offrire quanti oggetti vuole. `s.Name` e `s.Group` sono il nome e il gruppo.
-
-**Servire.** Una sola `ipc.Serve()` risponde alle chiamate a tutti gli oggetti registrati, una alla volta, e finisce quando non ne resta nessuno.
-Serve ai programmi che altrimenti finirebbero. Il risultato è il numero di chiamate servite.
-
-| | quando finisce |
-|---|---|
-| `ipc.Serve()` | quando tutti i server sono stati tolti |
-| `ipc.Serve(2000)` | anche dopo 2 secondi |
-| `ipc.Serve(0)` | subito, dopo aver servito le chiamate già arrivate: da mettere ogni tanto in un calcolo lungo |
-
-**Usare.** `ipc.Object(nome)` dà un `ipc.Proxy`, o `nil` se il server non c'è. Su un `Proxy` si chiamano i metodi dell'oggetto vero, anche
-ereditati, con argomenti per posizione, per nome e con `!`. Non si chiamano `Init`, `Done` e i metodi `local`
-(`ipc: conto: method 'x' not found`). Gli attributi non si vedono: serve un metodo; un accessore si chiama con il suo vero nome, `c.get_saldo()`.
-
-**Solo copie.** Argomenti e risultati passano come copie, nel formato di `Save` (sezione 4.2):
-
-- se il metodo modifica un array ricevuto, chi ha chiamato non lo vede. Due argomenti che sono lo stesso oggetto lo restano anche di là;
-- non passano funzioni, file, socket, altri `Proxy`, istanze di classi generiche (`versa: cannot serialize ... at argument 1`), né le
-  referenze (`versa: a remote method cannot take a reference`);
-- un'istanza passa se chi la riceve ha già importato il modulo della sua classe, se no `versa: module geo is not loaded`: un messaggio non
-  fa mai caricare un modulo.
-
-**Errori.** Un errore nel metodo arriva a chi ha chiamato, sulla riga della chiamata, con lo stesso messaggio e lo stesso valore di `raise`
-(`nil` se il valore non si può salvare); il server continua. Gli errori della comunicazione cominciano con `ipc: `. Senza altro una chiamata aspetta finché
-serve; `ipc.Object("conto", timeout := 2000)` mette un limite di due secondi a ogni chiamata: `ipc: conto.Versa: timed out`. Il metodo però può
-essere stato eseguito lo stesso: è la risposta che non è arrivata in tempo. Il `Proxy` si può ancora usare.
-
-**Quando si eseguono le chiamate.** Solo durante `ipc.Serve` e mentre il programma aspetta la risposta di una sua chiamata a un `Proxy`; mai fra due
-istruzioni qualunque. Per questo due programmi che si chiamano a vicenda non si bloccano. Un metodo che chiama un altro server può però essere richiamato
-prima di aver finito: prima di quella chiamata deve lasciare l'oggetto in ordine. Oltre 100 chiamate una dentro l'altra l'errore è
-`ipc: too many nested calls`; `ipc.Serve` dentro un metodo che si sta servendo è `Serve: already serving`.
-
-**I gruppi.** `ipc.Servers()` dà i nomi di tutti i server attivi, in ordine alfabetico; `ipc.Servers(group := "calcoli")` solo quelli registrati
-con quel gruppo, `ipc.Servers(group := "")` quelli senza. Il gruppo è un'etichetta: il nome resta unico fra tutti i gruppi. Serve
-per avviare più volte lo stesso programma, `calcolatore.cpl`:
-
-```
-import ipc
-class Calcolo
-  func int! Primi(int! da, int! a)            -- quanti numeri primi fra da e a
-    result := 0
-    for int n := da to a
-      if all int d := 2 to n - 1 : n mod d <> 0
-        result := result + 1
-      end
-    end
-  end
-end
-var int k := 1
-var ipc.Server s := nil
-while s = nil                                 -- il primo nome libero: calcolo1, calcolo2...
-  s := ipc.Register("calcolo" + Str(k), Calcolo(), group := "calcoli")
-  k := k + 1
-end
-? s.Name
-ipc.Serve(3000)
-```
-
-e dividere il lavoro fra quelli che ci sono, `chiede.cpl`:
-
-```
-import ipc
-var array[str] nomi := ipc.Servers(group := "calcoli")
-? nomi
-var int! totale := 0
-var int! da := 2
-for each str! nome in nomi                    -- un pezzo a ognuno, uno dopo l'altro
-  totale := totale + ipc.Object(nome).Primi(da, da + 999)
-  da := da + 1000
-end
-? "primi fino a ", da - 1, ": ", totale
-```
-
-Con due calcolatori avviati, `chiede` stampa:
-
-```
-[calcolo1,calcolo2]
-primi fino a 2001: 303
-```
-
-Qui `chiede` aspetta un calcolatore prima di chiamare il successivo.
-
-**Chi può chiamare.** Solo i programmi dello stesso utente sulla stessa macchina. Il parametro `server` di `Object` e `Servers`, che nel vecchio cpl
-nominava un'altra macchina, per ora accetta solo `nil`, `"localhost"` e `"127.0.0.1"`: `Object: only this machine is supported`. L'elenco dei server sta in una cartella
-privata dell'utente; la variabile d'ambiente `CPL2_IPC_DIR` ne indica un'altra.
-
-**Quanto costa.** Una chiamata piccola fra due programmi dura circa 70 milionesimi di secondo: conviene per metodi che fanno un lavoro più lungo di così.
-
-Un `Proxy` e un `Server` non si salvano con `Save` e `Clone` non li copia. Un `Proxy` si chiude da solo quando non è più raggiungibile. Per
-`verify` una `ipc.Serve` e una chiamata su un `Proxy` possono cambiare qualunque cosa (`docs/verify in cpl2.md` 5.4). Tutte le firme, con gli
-esempi, sono in `nativi/ipc.cpl`.
+Con `import ipc` un programma chiama i metodi degli oggetti di un altro programma, sulla stessa macchina: `ipc.Register("conto", Conto())` e
+`ipc.Serve()` da una parte, `ipc.Object("conto").Versa(50)` dall'altra. Il manuale è `docs/ipc in cpl2.md`.
 
 ---
 

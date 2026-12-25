@@ -441,7 +441,7 @@
 -- ---------------------------------------------------------------------
 -- Il modulo Ipc del vecchio cpl offre gli oggetti di un programma ad altri programmi. Rifatto sopra i
 -- socket e' il primo caso in cui un thread serve davvero, e si puo' fare senza memoria comune.
--- Fatti: socket (change modulo-socket) e ipc con un solo thread (change modulo-ipc, docs/moduli in cpl2.md 4.6). Restano i
+-- Fatti: socket (change modulo-socket) e ipc con un solo thread (change modulo-ipc, docs/ipc in cpl2.md). Restano i
 -- thread, 12.4.
 --
 -- 12.1 Com'era (sorgente cphipc.cpp)

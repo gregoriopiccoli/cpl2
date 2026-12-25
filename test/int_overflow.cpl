@@ -68,7 +68,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  ? minimo / -1
+  ? minimo div -1
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

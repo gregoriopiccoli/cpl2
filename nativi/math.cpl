@@ -1,5 +1,5 @@
 builtin module math
--- Il modulo nativo math: funzioni matematiche pure. Si usa con: import math
+-- Il modulo nativo math: funzioni matematiche, tutte pure tranne Rand e Randomize. Si usa con: import math
 --
 -- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import math non legge
 -- questo file. Dopo ogni firma: che cosa fa, i parametri, il valore di ritorno, esempi ed errori.
@@ -20,6 +20,10 @@ type int|float numero
 const float Pi native
   -- Pi greco.
   -- esempio: math.Pi -> 3.141592653589793
+
+const float PI native
+  -- Lo stesso valore di Pi, con il nome che aveva nel vecchio cpl.
+  -- esempio: math.PI = math.Pi -> true
 
 const float E native
   -- La base dei logaritmi naturali.
@@ -75,6 +79,22 @@ func int|float Pow(numero! base, numero! exponent) pure native
   -- esempio: math.Pow(9, 0.5) -> 3.0
   -- errore: math.Pow(-8.0, 0.5) -> Pow: arguments out of domain: -8.0, 0.5
   -- errore: math.Pow(10, 19) -> integer overflow
+
+func float Power(float! base, float! exponent) pure native
+  -- La potenza del vecchio cpl: come Pow, ma il risultato e' sempre un float.
+  --   base: un numero; se e' negativa, exponent deve avere un valore intero
+  --   exponent: un numero, anche negativo o con decimali
+  -- ritorna: un float
+  -- esempio: math.Power(2, 10) -> 1024.0
+  -- errore: math.Power(-8, 0.5) -> Power: arguments out of domain: -8.0, 0.5
+
+func float Root(float! base, float! exponent) pure native
+  -- La radice: base elevata a 1/exponent. Per la radice cubica di un numero negativo c'e' Cbrt.
+  --   base: un numero; se e' negativa il risultato di solito non e' definito
+  --   exponent: 2 per la radice quadrata, 3 per la cubica...
+  -- ritorna: un float
+  -- esempio: math.Root(81, 4) -> 3.0
+  -- errore: math.Root(-8, 3) -> Root: arguments out of domain: -8.0, 3.0
 
 func int|float Sqr(numero! x) pure native
   -- Il quadrato: x per x.
@@ -153,6 +173,26 @@ func float Arctan2(float! y, float! x) pure native
   --   x: l'ascissa del punto
   -- ritorna: l'angolo in radianti, fra -Pi e Pi, nel quadrante giusto
   -- esempio: math.Degrees(math.Arctan2(1, 0)) -> 90.0
+
+func float ArcSin(float! x) pure not (x < -1 or x > 1) >> native
+  -- Lo stesso di Arcsin, con il nome che aveva nel vecchio cpl.
+  --   x: un valore fra -1 e 1
+  -- ritorna: l'angolo in radianti
+  -- esempio: math.ArcSin(0) -> 0.0
+  -- errore: math.ArcSin(2) -> ArcSin: argument out of domain: 2.0
+
+func float ArcCos(float! x) pure not (x < -1 or x > 1) >> native
+  -- Lo stesso di Arccos, con il nome che aveva nel vecchio cpl.
+  --   x: un valore fra -1 e 1
+  -- ritorna: l'angolo in radianti
+  -- esempio: math.ArcCos(1) -> 0.0
+  -- errore: math.ArcCos(2) -> ArcCos: argument out of domain: 2.0
+
+func float ArcTan(float! x) pure native
+  -- Lo stesso di Arctan, con il nome che aveva nel vecchio cpl.
+  --   x: qualunque valore
+  -- ritorna: l'angolo in radianti
+  -- esempio: math.ArcTan(0) -> 0.0
 
 func float Sinh(float! x) pure native
   -- Il seno iperbolico.
@@ -260,12 +300,16 @@ func int Ceil(numero! x) pure native
   -- esempio: math.Ceil(2.1) -> 3
   -- errore: math.Ceil(math.Inf) -> Ceil: the value does not fit an int: inf
 
-func int Round(numero! x) pure native
-  -- L'intero piu' vicino; la meta' esatta si allontana da zero.
-  --   x: un numero; nan, infinito o troppo grande per un int e' un errore
-  -- ritorna: un int
+func int|float Round(numero! x, int digits) pure native
+  -- Il numero piu' vicino con digits decimali; senza digits, l'intero piu' vicino. La meta' si allontana da zero.
+  --   x: un numero; senza digits, nan, infinito o troppo grande per un int e' un errore
+  --   digits: quanti decimali tenere; se e' negativo si arrotonda alle decine, alle centinaia...
+  -- ritorna: un int senza digits, un float con digits (anche 0)
   -- esempio: math.Round(2.5) -> 3
   -- esempio: math.Round(-2.5) -> -3
+  -- esempio: math.Round(3.14159, 2) -> 3.14
+  -- esempio: math.Round(2.675, 2) -> 2.68
+  -- esempio: math.Round(1234.5, -2) -> 1200.0
   -- errore: math.Round(math.Pow(10.0, 30)) -> Round: the value does not fit an int: 1e+30
 
 func int Trunc(numero! x) pure native
@@ -274,6 +318,20 @@ func int Trunc(numero! x) pure native
   -- ritorna: un int
   -- esempio: math.Trunc(-2.7) -> -2
   -- errore: math.Trunc(math.Inf) -> Trunc: the value does not fit an int: inf
+
+-- --- numeri casuali ---
+
+func int Rand(int! range) native
+  -- Un numero casuale fra 0 e range-1, tutti ugualmente probabili. Non e' adatto a chiavi o parole d'ordine.
+  --   range: quanti valori possibili, almeno 1
+  -- ritorna: un int, 0 <= risultato < range
+  -- esempio: math.Rand(1) -> 0
+  -- errore: math.Rand(0) -> Rand: range must be >= 1
+
+proc Randomize(int seed) native
+  -- Ricomincia la serie dei numeri casuali. Non serve chiamarla: la prima Rand parte gia' da un punto casuale.
+  --   seed: con lo stesso numero si ripete la stessa serie; senza, un punto di partenza casuale
+  -- esempio: math.Randomize(42); ? math.Rand(1000) -> 413
 
 -- --- valori speciali ---
 

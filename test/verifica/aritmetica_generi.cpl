@@ -28,8 +28,8 @@ proc tempi(date! d, datetime! dt, clocktime! c1, clocktime! c2)
 end
 
 -- errori certi
-proc modFloat(float! a)
-  ? a mod 2
+proc divIntFloat(float! a)
+  ? a div 2
 end
 
 proc divFloat(float! a)

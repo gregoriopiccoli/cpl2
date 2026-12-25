@@ -131,20 +131,24 @@ Precedenza, dalla più forte:
 | 6 | `or` |
 | 7 | `implies` |
 
-- **`/` fra due `int` è la divisione intera** (`7 / 2` è `3`), come `div`. Per i decimali: `7 / 2.0`.
+- **`/` dà sempre un `float`**, anche fra due `int` (`7 / 2` è `3.5`, `6 / 2` è `3.0`). La divisione intera è `div`: `7 div 2` è `3`.
 - `and`, `or`, `implies` valutano il secondo operando solo se serve: `i < a.Len and a[i] > 0` è sicuro.
 - `a <= b < c` si può scrivere, con al massimo tre termini e solo con `<` e `<=`.
 - `iif(condizione, a, b)` è l'espressione condizionale, e valuta solo il ramo scelto.
 - `+` somma numeri o unisce stringhe. Non unisce array.
 - `=` confronta valori semplici e istanze. Fra array o dict è un errore, e anche fra tipi diversi (`1 = "1"`). Con `nil`
   funziona sempre.
-- **`Str(v)` è il testo di un valore**, lo stesso che stampa `?`; `Str(nil)` è `"nil"`. `v.Print()` dà lo stesso testo, ma su `nil` è un errore. Non c'è la conversione inversa, da
-  stringa a numero: vedi `intero()` nella sezione 13.
+- **`Str(v)` è il testo di un valore**, lo stesso che stampa `?`; `Str(nil)` è `"nil"`. `v.Print()` dà lo stesso testo, ma su `nil` è un errore. 
+- **Da testo a numero**: `IntVal(s)`, `FloatVal(s)`, e `Val(s)` che dà un `int` o un `float` secondo il testo. Se `s` non è
+  tutto un numero danno `nil`, o il secondo argomento: `IntVal("12abc")` è `nil`, `IntVal("x", 0)` è `0`. Non lanciano errori.
+- **`Max(...)` e `Min(...)`** prendono quanti valori si vuole, di tipo confrontabile, e saltano i `nil`; per un array `Max(a!)`.
+- `mod` vale anche con i `float` (`7.5 mod 2` è `1.5`); `div` solo fra `int`.
 
 ```cpl2
-? 7 / 2, " ", 7 / 2.0, " ", 7 mod 2, " ", -7 / 2, " ", 2 * 1.5
+? 7 / 2, " ", 7 div 2, " ", 7 mod 2, " ", -7 div 2, " ", 2 * 1.5
 ? 1 < 2 and not (3 = 4), " ", 0 <= 5 < 10
 ? iif(3 > 2, "si", "no")
+? IntVal("12") + 1, " ", FloatVal("2.5"), " ", Val("abc"), " ", IntVal("abc", 0), " ", Max(3, 7, 5), " ", 7.5 mod 2
 ? "n = " + Str(42) + ", " + Str(1.5) + ", " + Str([1, 2])
 var int totale := (1 +
   2 +
@@ -152,9 +156,10 @@ var int totale := (1 +
 ? totale
 ```
 ```output
-3 3.5 1 -3 3.0
+3.5 3 1 -3 3.0
 true true
 si
+13 2.5 nil 0 7 1.5
 n = 42, 1.5, [1,2]
 6
 ```
@@ -593,7 +598,7 @@ func int! dividi(int! a, int! b)
   if b = 0
     raise("divisione per zero")
   end
-  result := a / b
+  result := a div b
 end
 
 try
@@ -770,7 +775,7 @@ true false
 ```
 
 - **`math`**: `Pi`, `E`, `Inf`, `Abs`, `Min`, `Max`, `Clamp`, `Sign`, `Pow`, `Sqr`, `Sqrt`, `Cbrt`, `Hypot`, `Exp`, `Ln`, `Log`,
-  `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Floor`, `Ceil`, `Round`, `Trunc`, `Gcd`, `Lcm`, `IsNan`.
+  `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Power`, `Root`, `Floor`, `Ceil`, `Round`, `Trunc`, `Rand`, `Randomize`, `Gcd`, `Lcm`, `IsNan`.
 - **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
   riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, gli stati `Opened`, `Closed`, `Readable`, `Writable` (`f.Opened`, `state f.Opened`, tipo `file.File.Opened`), `Save(valore)`, `Retrieve(fallback)`,
   `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza),
@@ -797,26 +802,6 @@ Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl
 La libreria è piccola: queste si scrivono nel programma quando servono.
 
 ```cpl2
--- il numero scritto in s; lancia un errore se non e' un intero
-func int! intero(str! s)
-  var bool! neg := s.Left(1) = "-"
-  var str! cifre := iif(neg, s.Substr(1), s)
-  if cifre = ""
-    raise("numero non valido: " + s)
-  end
-  result := 0
-  for int i := 0 to cifre.Len - 1
-    var int! c := Asc(cifre.Substr(i, 1)) - 48
-    if not (0 <= c <= 9)
-      raise("numero non valido: " + s)
-    end
-    result := result * 10 + c
-  end
-  if neg
-    result := -result
-  end
-end
-
 func str! unisci(array[str]! a, str! sep)
   result := ""
   for each str! s, int i in a
@@ -871,7 +856,6 @@ func bool! piuLunga(any x, any y)
   result := x.Len > y.Len
 end
 
-? intero("-120") + 1, " ", Str(3) + "!"
 ? unisci(["a", "b", "c"], ", "), " ", dividi("x;y;;z", ";")
 var array[int] n := [5, 2, 9, 1]
 ordina(n)
@@ -880,7 +864,6 @@ ordina(p, piuLunga)
 ? n, " ", p
 ```
 ```output
--119 3!
 a, b, c [x,y,,z]
 [1,2,5,9] [casa,re,a]
 ```
@@ -987,7 +970,7 @@ Errori che **non** danno alcun messaggio:
 - `p` al posto di `p()`: non chiama niente;
 - una riga che comincia con `+ b` o `- b`: è un'istruzione a sé, non la continuazione di quella sopra, se quella non finisce con `\`;
 - `result := x` in mezzo a una func: non esce, le righe dopo si eseguono comunque;
-- `7 / 2` quando si voleva `3.5`;
+- `7 / 2` quando si voleva `3`: dà `3.5`, e senza `-c` finisce anche in una variabile `int`. Per l'intero c'è `div`;
 - eseguire senza `-c`: i tipi sbagliati passano e il programma fallisce più avanti, o dà un risultato sbagliato.
 
 ## 16. Prima di consegnare il codice

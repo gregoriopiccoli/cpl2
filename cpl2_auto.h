@@ -86,6 +86,8 @@ inline int64_t add(int64_t a,int64_t b,int riga){int64_t r;if (__builtin_add_ove
 inline int64_t sub(int64_t a,int64_t b,int riga){int64_t r;if (__builtin_sub_overflow(a,b,&r)) trabocco(riga);return r;}
 inline int64_t mul(int64_t a,int64_t b,int riga){int64_t r;if (__builtin_mul_overflow(a,b,&r)) trabocco(riga);return r;}
 inline int64_t quo(int64_t a,int64_t b,int riga){if (b==0) perZero(riga);if (b==-1) return sub(0,a,riga);return a/b;}
+// a / b fra int (change divisione-float): il quoziente reale
+inline double fquo(int64_t a,int64_t b,int riga){if (b==0) perZero(riga);return (double)a/(double)b;}
 inline int64_t rem(int64_t a,int64_t b,int riga){if (b==0) perZero(riga);if (b==-1) return 0;return a%b;}
 
 inline nv<double> fl(const nv<int64_t>& x){return x.ok?nv<double>((double)x.v):nv<double>();}

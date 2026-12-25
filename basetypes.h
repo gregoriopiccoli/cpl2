@@ -76,6 +76,7 @@ static obj* floatPlus(double a,double b);
 static obj* floatMinus(double a,double b);
 static obj* floatMult(double a,double b);
 static obj* floatDiv(double a,double b);
+static obj* floatMod(double a,double b);
 static obj* floatEq(double a,double b);
 static obj* floatLt(double a,double b);
 static obj* floatLe(double a,double b);
@@ -134,7 +135,8 @@ public:
     virtual obj* ge(const obj* o) const override;
     virtual obj* gt(const obj* o) const override;
     virtual obj* ne(const obj* o) const override;
-    // mod e idiv restano quelli di obj: sono operazioni intere
+    virtual obj* mod(const obj* o) const override;
+    // idiv resta quello di obj: e' un'operazione intera
     //
     virtual const obj* tipoDi() const override;
     //

@@ -16,6 +16,7 @@ DA FARE e FATTO: vedi todo.md
 #include <charconv>
 #include <optional>
 #include <chrono>
+#include <random>
 #include <ctime>
 #include <cmath>                // il modulo math (change modulo-math)
 #include <numeric>              // std::gcd (modulo math)
@@ -134,6 +135,7 @@ pcode* makePCode(int c,const char* s){
 	case P_UMINUS:return new pcodeUMinus();
 	case P_MULT:return new pcodeMult();
 	case P_DIV:return new pcodeDiv();
+	case P_FDIV:return new pcodeFDiv();
 	case P_MOD:return new pcodeMod();
 	case P_IDIV:return new pcodeIDiv();
 	case P_EQ:return new pcodeEq();
@@ -2184,12 +2186,18 @@ struct parmBuiltin {
   obj* tipo;
   obj* def;
   bool rif=false;                              // T@ (change intestazione-file)
+  bool va=false;                               // T nome ... (change numeri-dal-testo): solo l'ultimo
 };
 // il "default" di P_REF_*: dice solo che il parametro e' per riferimento
 struct rifBuiltin {};
 inline obj* defaultBuiltin(rifBuiltin){return nullptr;}
 template<class T> constexpr bool eRifBuiltin(const T&){return false;}
 constexpr bool eRifBuiltin(const rifBuiltin&){return true;}
+// lo stesso per P_ANY_VA: il parametro raccoglie i posizionali in piu'
+struct variadicoBuiltin {};
+inline obj* defaultBuiltin(variadicoBuiltin){return nullptr;}
+template<class T> constexpr bool eVariadicoBuiltin(const T&){return false;}
+constexpr bool eVariadicoBuiltin(const variadicoBuiltin&){return true;}
 
 // i default della firma: un valore C++ diventa l'oggetto cpl2 corrispondente
 inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
@@ -2218,6 +2226,7 @@ protected:
   vector<obj*> tipi;                           // il tipo dichiarato del parametro j
   vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
   vector<char> rif;                            // rif[j]: per riferimento; vuoto se nessuno lo e'
+  int posVA=-1;                                // la posizione del variadico, -1 se non c'e'
   firmaType* tipoFirma=nullptr;                // la firma come tipo (tipoDi), come per le func pcode
   bool pura=true;                              // change funzioni-pure: da bi_puro alla registrazione
   // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
@@ -2230,7 +2239,8 @@ protected:
 	  nomi.push_back(theStringIntern.add(p.nome));
 	  tipi.push_back(p.tipo);
 	  defs.push_back(p.def);
-	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr,0,p.rif);
+	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr,p.va?'.':0,p.rif);
+	  if (p.va) posVA=(int)nomi.size()-1;
 	  if (p.rif) {rif.resize(l.size(),0);rif[nomi.size()-1]=1;}
 	}
   }
@@ -2250,6 +2260,7 @@ public:
 	for (size_t j=0;j<nomi.size();j++) {
 	  if (j) s+=", ";
 	  s+=stampaTipo(tipi[j])+(!rif.empty() && rif[j]?"@ ":" ")+theStringIntern.get(nomi[j]);
+	  if ((int)j==posVA) s+=" ...";
 	  if (defs[j]) {
 		const strObj* so=dynamic_cast<const strObj*>(defs[j]);
 		s+=":="+(so?"\""+so->value+"\"":defs[j]->print());  // il default come letterale cpl2
@@ -2410,10 +2421,16 @@ class builtinArgs {
   vector<lockgc_ptr<obj>> promossi;            // gli int diventati float: sulla pila c'e' ancora l'int, il GC non li vede
 public:
   builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
-              const vector<obj*>& tipi,const vector<obj*>& defs,const vector<char>& rif,obj* ricevente=nullptr):
+              const vector<obj*>& tipi,const vector<obj*>& defs,const vector<char>& rif,int posVA,obj* ricevente=nullptr):
     i(in),base{in.sp-cnt},self{ricevente}{
     int pnp=(int)nomi.size();
-    if (perNome) {
+    arrayObj* altri=nullptr;                         // gli argomenti del variadico: sono ancora sulla pila, l'array no
+    if (posVA>=0) {altri=new arrayObj();promossi.push_back(lockgc_ptr<obj>(altri));}
+    if (posVA>=0) {
+      vector<obj*> extra;
+      val=abbinaArgomenti(i,base+1,cnt,nomi,nome,posVA,-1,&extra,nullptr,&rif);
+      for (obj* o:extra) altri->append(o);
+    } else if (perNome) {
       val=abbinaArgomenti(i,base+1,cnt,nomi,nome,-1,-1,nullptr,nullptr,&rif);
     } else {
       if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
@@ -2421,6 +2438,7 @@ public:
       for(int j=0;j<cnt;j++) val[j]=i.stack[base+1+j];
     }
     for(int j=0;j<pnp;j++) {
+	  if (j==posVA) {val[j]=altri;continue;}
 	  if (!rif.empty() && rif[j]) {                      // resta il refObj, nullptr se non passato
 		if (val[j]!=nullptr) controllaRif(nome,nomi[j],tipi[j],val[j]);
 		continue;
@@ -2450,6 +2468,10 @@ public:
 inline optional<int64_t> biOptInt(obj* o){
   if (o==(obj*)theNil) return nullopt;
   return static_cast<intObj*>(o)->value;
+}
+inline optional<double> biOptFloat(obj* o){
+  if (o==(obj*)theNil) return nullopt;
+  return static_cast<floatObj*>(o)->value;
 }
 inline optional<string> biOptStr(obj* o){
   if (o==(obj*)theNil) return nullopt;
@@ -2486,6 +2508,8 @@ inline optional<bool> biOptBool(obj* o){
 #define P_REF_INT(_n_)        (_n_, bi_refint,  rifBuiltin{})
 #define P_REF_STR(_n_)        (_n_, bi_refstr,  rifBuiltin{})
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
+#define P_ANY_VA(_n_)         (_n_, bi_vaany,   variadicoBuiltin{})   // any nome ...: nel corpo un arrayObj* (change numeri-dal-testo)
+#define P_FLOAT(_n_)          (_n_, bi_float,   nullptr)   // accetta nil: nel corpo un optional
 #define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
 #define P_NOTDATE(_n_)        (_n_, bi_notdate, nullptr)
 #define P_NOTDATETIME(_n_)    (_n_, bi_notdatetime, nullptr)
@@ -2511,6 +2535,12 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notstr   new notType(theStrType.get())
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
 #define BI_TIPO_bi_any      theNil.get()
+#define BI_TIPO_bi_vaany    theNil.get()
+#define BI_CTIPO_bi_vaany   arrayObj*
+#define BI_VAL_bi_vaany(_o_) static_cast<arrayObj*>(_o_)
+#define BI_TIPO_bi_float    theFloatType.get()
+#define BI_CTIPO_bi_float   optional<double>
+#define BI_VAL_bi_float(_o_) biOptFloat(_o_)
 #define BI_TIPO_bi_notany   new notType(theNil.get())
 #define BI_TIPO_bi_notdate  new notType(theDateType.get())
 #define BI_TIPO_bi_notdatetime  new notType(theDateTimeType.get())
@@ -2581,7 +2611,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_MAP(m,lista) BI_MAP_(m,BI_ESPANDI lista)
 // la voce della firma e la variabile del corpo di una terna
 #define BI_FIRMA(_j_,_t_) BI_FIRMA_ _t_
-#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_),eRifBuiltin(_d_)},
+#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_),eRifBuiltin(_d_),eVariadicoBuiltin(_d_)},
 #define BI_VAR(_j_,_t_) BI_VAR_(_j_,BI_ESPANDI _t_)
 #define BI_VAR_(...) BI_VAR__(__VA_ARGS__)
 #define BI_VAR__(_j_,_n_,_k_,_d_) [[maybe_unused]] BI_CTIPO_##_k_ _n_=BI_VAL_##_k_(args.valore(_j_));
@@ -2604,7 +2634,7 @@ inline optional<bool> biOptBool(obj* o){
     void chiamaSu(obj* r,int cnt,interp& i,bool perNome) override {esegui(i,cnt,perNome,r);} \
   private: \
     void esegui(interp& i,int cnt,bool perNome,obj* r){ \
-      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,rif,r); \
+      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,rif,posVA,r); \
       _esegui_; \
     } \
     _tipocorpo_ corpo(builtinArgs& args) { \
@@ -2649,6 +2679,52 @@ END_BUILTIN(At)
 BUILTIN_FUNC(int, RAt, (P_NOTSTR(find), P_NOTSTR(source), P_NOTINT_DEF(occurrence, 1)))
   RETURN_INT(cpl2::testo::RAt(source,find,occurrence));
 END_BUILTIN(RAt)
+
+// dal testo al numero (change numeri-dal-testo): fallback, nil se non passato, quando il testo e' nil o non e' un numero.
+// Il risultato puo' essere nil: verify lo sa (chiamataBuiltin)
+BUILTIN_FUNC(int, IntVal, (P_STR(text), P_INT(fallback)))
+  int64_t v;
+  if (text && cpl2::testo::aInt(*text,v)) RETURN_INT(v);
+  if (fallback) RETURN_INT(*fallback);
+  RETURN_NIL;
+END_BUILTIN(IntVal)
+
+BUILTIN_FUNC(float, FloatVal, (P_STR(text), P_FLOAT(fallback)))
+  double v;
+  if (text && cpl2::testo::aFloat(*text,v)) return new floatObj(v);
+  if (fallback) return new floatObj(*fallback);
+  RETURN_NIL;
+END_BUILTIN(FloatVal)
+
+// un int se il testo e' un intero, un float se ha il punto o l'esponente
+BUILTIN_FUNC(any, Val, (P_STR(text), P_ANY(fallback)))
+  std::string t;bool intero=false;int64_t n;double x;
+  if (text && cpl2::testo::formaNumero(*text,t,intero)) {
+    if (intero && cpl2::testo::aInt(t,n)) RETURN_INT(n);
+    if (!intero && cpl2::testo::aFloat(t,x)) return new floatObj(x);
+  }
+  return fallback;
+END_BUILTIN(Val)
+
+// il maggiore (o il minore) secondo <, saltando i nil; fra uguali il primo. Un nan vince, come in math.Max
+static obj* estremo(arrayObj* a,bool massimo){
+  obj* r=theNil;
+  for(size_t k=0;k<a->a.size();k++) {
+    obj* v=a->a[k];
+    if (v==(obj*)theNil) continue;
+    if (r==(obj*)theNil) {r=v;continue;}
+    obj* meglio=massimo?r->lt(v):v->lt(r);
+    if (meglio==theTrue || (v->tipoDi()==theFloatType && std::isnan(static_cast<floatObj*>(v)->value))) r=v;
+  }
+  return r;
+}
+BUILTIN_FUNC(any, Max, (P_ANY_VA(values)))
+  return estremo(values,true);
+END_BUILTIN(Max)
+
+BUILTIN_FUNC(any, Min, (P_ANY_VA(values)))
+  return estremo(values,false);
+END_BUILTIN(Min)
 
 // il codice del primo carattere: ASCII per 0-127, il code point Unicode oltre (le stringhe sono
 // UTF-8, change asc-chr); i caratteri dopo il primo si ignorano
@@ -4041,7 +4117,15 @@ BUILTIN_FUNC(num, Pow, (P_NOTNUM(base), P_NOTNUM(exponent)))
   return new floatObj(cpl2::mate::Pow(mathDouble(base),mathDouble(exponent)));
 END_BUILTIN(Pow)
 
-// potenze e radici
+// potenze e radici. Power e Root sono quelle del vecchio cpl: sempre un float (change math-vecchio-cpl)
+BUILTIN_FUNC(float, Power, (P_NOTFLOAT(base), P_NOTFLOAT(exponent)))
+  return new floatObj(cpl2::mate::Power(base,exponent));
+END_BUILTIN(Power)
+
+BUILTIN_FUNC(float, Root, (P_NOTFLOAT(base), P_NOTFLOAT(exponent)))
+  return new floatObj(cpl2::mate::Root(base,exponent));
+END_BUILTIN(Root)
+
 BUILTIN_FUNC(num, Sqr, (P_NOTNUM(x)))
   if (mathIntero(x)) RETURN_INT(cpl2::mate::Sqr(mathInt(x)));
   return new floatObj(cpl2::mate::Sqr(mathDouble(x)));
@@ -4087,6 +4171,19 @@ END_BUILTIN(Arctan)
 BUILTIN_FUNC(float, Arctan2, (P_NOTFLOAT(y), P_NOTFLOAT(x)))
   return new floatObj(cpl2::mate::Arctan2(y,x));
 END_BUILTIN(Arctan2)
+
+// gli stessi con i nomi del vecchio cpl (change math-vecchio-cpl)
+BUILTIN_FUNC(float, ArcSin, (P_NOTFLOAT(x)))
+  return new floatObj(cpl2::mate::ArcSin(x));
+END_BUILTIN(ArcSin)
+
+BUILTIN_FUNC(float, ArcCos, (P_NOTFLOAT(x)))
+  return new floatObj(cpl2::mate::ArcCos(x));
+END_BUILTIN(ArcCos)
+
+BUILTIN_FUNC(float, ArcTan, (P_NOTFLOAT(x)))
+  return new floatObj(cpl2::mate::ArcTan(x));
+END_BUILTIN(ArcTan)
 
 BUILTIN_FUNC(float, Sinh, (P_NOTFLOAT(x)))
   return new floatObj(cpl2::mate::Sinh(x));
@@ -4156,8 +4253,9 @@ BUILTIN_FUNC(int, Ceil, (P_NOTNUM(x)))
   RETURN_INT(cpl2::mate::Ceil(mathDouble(x)));
 END_BUILTIN(Ceil)
 
-// la meta' lontano da zero
-BUILTIN_FUNC(int, Round, (P_NOTNUM(x)))
+// la meta' lontano da zero: un int, o con digits un float con quei decimali (change divisione-float)
+BUILTIN_FUNC(num, Round, (P_NOTNUM(x), P_INT(digits)))
+  if (digits) return new floatObj(cpl2::mate::RoundDec(mathDouble(x),*digits));
   if (mathIntero(x)) RETURN_INT(cpl2::mate::Round(mathInt(x)));
   RETURN_INT(cpl2::mate::Round(mathDouble(x)));
 END_BUILTIN(Round)
@@ -4180,9 +4278,43 @@ BUILTIN_FUNC(bool, IsFinite, (P_NOTFLOAT(x)))
   RETURN_BOOL(std::isfinite(x));
 END_BUILTIN(IsFinite)
 
+// numeri casuali (change divisione-float): non pure, cambiano lo stato del generatore. E' splitmix64, uguale su ogni
+// piattaforma: con lo stesso seme la stessa serie. Senza Randomize il seme e' casuale, scelto al primo uso
+namespace impuro_casuali {
+static const bool bi_puro=false;
+static uint64_t theCaso=0;
+static bool theCasoPronto=false;
+__attribute__((noinline,cold)) static void semina(){
+  std::random_device d;
+  theCaso=((uint64_t)d()<<32)^d()^(uint64_t)std::chrono::system_clock::now().time_since_epoch().count();
+  theCasoPronto=true;
+}
+static uint64_t prossimoCaso(){
+  if (!theCasoPronto) semina();
+  uint64_t z=(theCaso+=0x9E3779B97F4A7C15ull);
+  z=(z^(z>>30))*0xBF58476D1CE4E5B9ull;
+  z=(z^(z>>27))*0x94D049BB133111EBull;
+  return z^(z>>31);
+}
+
+// verify ripete questa condizione: condizioniBI in verify.cpp
+BUILTIN_FUNC(int, Rand, (P_NOTINT(range)))
+  if (range<1) throw domain_error("Rand: range must be >= 1");
+  uint64_t r=range,scarto=(0-r)%r,x;               // i primi 2^64 mod r valori si scartano: ogni resto e' ugualmente probabile
+  do x=prossimoCaso(); while (x<scarto);
+  RETURN_INT((int64_t)(x%r));
+END_BUILTIN(Rand)
+
+BUILTIN_PROC(Randomize, (P_INT(seed)))
+  if (seed) {theCaso=(uint64_t)*seed;theCasoPronto=true;}
+  else semina();
+END_BUILTIN(Randomize)
+}
+
 // le costanti: nomi del modulo che non sono built-in, ognuno con la sua fabbrica (come File)
 static const int theMathCostanti=(
   moduliNativi()["math"].push_back({"Pi",[]()->obj*{return new floatObj(3.141592653589793);}}),
+  moduliNativi()["math"].push_back({"PI",[]()->obj*{return new floatObj(3.141592653589793);}}),       // il nome del vecchio cpl
   moduliNativi()["math"].push_back({"E",[]()->obj*{return new floatObj(2.718281828459045);}}),
   moduliNativi()["math"].push_back({"Inf",[]()->obj*{return new floatObj(std::numeric_limits<double>::infinity());}}),
   1);
@@ -7586,6 +7718,22 @@ void pcodeDiv::exec(interp& interpreter) const {
   const obj* obj2=interpreter.stack[interpreter.sp--];
   const obj* obj1=interpreter.stack[interpreter.sp];
   interpreter.stack[interpreter.sp]=obj1->div(obj2);
+  interpreter.stack.pop_back();
+}
+
+// a / b del linguaggio (change divisione-float): fra due int il quoziente reale, con lo stesso errore di div per lo
+// zero; negli altri casi e' div. intObj::div, intera, resta per il p-code di prima (P_DIV)
+static obj* divisione(const obj* a,const obj* b){
+  if (a->tipoDi()!=theIntType || b->tipoDi()!=theIntType) return a->div(b);
+  int64_t y=static_cast<const intObj*>(b)->value;
+  if (y==0) throw domain_error("integer division by zero");
+  return new floatObj((double)static_cast<const intObj*>(a)->value/(double)y);
+}
+
+void pcodeFDiv::exec(interp& interpreter) const {
+  const obj* obj2=interpreter.stack[interpreter.sp--];
+  const obj* obj1=interpreter.stack[interpreter.sp];
+  interpreter.stack[interpreter.sp]=divisione(obj1,obj2);
   interpreter.stack.pop_back();
 }
 

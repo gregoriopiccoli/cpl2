@@ -4,7 +4,7 @@ true
 6
 [colore,f,i]
 [Date,Milliseconds]
-[Asc,At,Chr,MakeClockTime,MakeDate,MakeDateTime,RAt,Str,error,typecheck]
+[Asc,At,Chr,FloatVal,IntVal,MakeClockTime,MakeDate,MakeDateTime,Max,Min,RAt,Str,Val,error,typecheck]
 [B,C,bi,c,k,nomi_dict_mod,ordinati,time]
 [a1,a2,a3] []
 [rosso,verde]

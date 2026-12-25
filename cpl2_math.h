@@ -3,13 +3,15 @@
 // nan e' un errore di dominio; un infinito segue IEEE (come 1.0/0.0).
 #ifndef CPL2_MATH_H
 #define CPL2_MATH_H
+#include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <limits>
 #include <numeric>
 #include "cpl2_testo.h"
 namespace cpl2 { namespace mate {
-constexpr double Pi=3.141592653589793, E=2.718281828459045, Inf=std::numeric_limits<double>::infinity();
+constexpr double Pi=3.141592653589793, PI=Pi, E=2.718281828459045, Inf=std::numeric_limits<double>::infinity();
 
 [[noreturn]] __attribute__((noinline,cold)) inline void erroreDominio(const char* nome,std::initializer_list<double> a){
   std::string m=std::string(nome)+(a.size()>1?": arguments out of domain: ":": argument out of domain: ");
@@ -63,6 +65,9 @@ inline int64_t PowInt(int64_t b,int64_t e){
   return r;
 }
 inline double Pow(double b,double e){return reale("Pow",std::pow(aRuntime(b),aRuntime(e)),{b,e});}
+// quelle del vecchio cpl (change math-vecchio-cpl): sempre reali; la radice con esponente 0 e' la potenza infinita
+inline double Power(double b,double e){return reale("Power",std::pow(aRuntime(b),aRuntime(e)),{b,e});}
+inline double Root(double b,double e){return reale("Root",std::pow(aRuntime(b),e==0.0?Inf:1.0/e),{b,e});}
 inline int64_t Sqr(int64_t x){int64_t r;if (__builtin_mul_overflow(x,x,&r)) trabocco();return r;}
 inline double Sqr(double x){return x*x;}
 inline double Sqrt(double x){return reale("Sqrt",std::sqrt(x),{x});}
@@ -75,6 +80,9 @@ inline double Tan(double x){return reale("Tan",std::tan(aRuntime(x)),{x});}
 inline double Arcsin(double x){return reale("Arcsin",std::asin(aRuntime(x)),{x});}
 inline double Arccos(double x){return reale("Arccos",std::acos(aRuntime(x)),{x});}
 inline double Arctan(double x){return reale("Arctan",std::atan(aRuntime(x)),{x});}
+inline double ArcSin(double x){return reale("ArcSin",std::asin(aRuntime(x)),{x});}
+inline double ArcCos(double x){return reale("ArcCos",std::acos(aRuntime(x)),{x});}
+inline double ArcTan(double x){return reale("ArcTan",std::atan(aRuntime(x)),{x});}
 inline double Arctan2(double y,double x){return reale("Arctan2",std::atan2(aRuntime(y),aRuntime(x)),{y,x});}
 inline double Sinh(double x){return reale("Sinh",std::sinh(aRuntime(x)),{x});}
 inline double Cosh(double x){return reale("Cosh",std::cosh(aRuntime(x)),{x});}
@@ -114,6 +122,34 @@ inline int64_t Ceil(int64_t x){return x;}
 inline int64_t Ceil(double x){return versoInt("Ceil",std::ceil(x),x);}
 inline int64_t Round(int64_t x){return x;}
 inline int64_t Round(double x){return versoInt("Round",std::round(x),x);}
+// a mod b con un float (change numeri-dal-testo): il segno di a, come fra int; il resto nullo e' 0.0 e non -0.0
+// (il nan di un divisore 0 senza segno su ogni processore)
+inline double Mod(double a,double b){return b==0.0?std::numeric_limits<double>::quiet_NaN():std::fmod(a,b)+0.0;}
+// x con digits decimali (negativo: alle decine, alle centinaia...), la meta' lontano da zero (change divisione-float).
+// Si arrotondano le cifre decimali con cui x si stampa, non x*10^digits: RoundDec(1.005,2) e' 1.01
+inline double RoundDec(double x,int64_t digits){
+  if (!std::isfinite(x) || x==0.0 || digits>400) return x;
+  if (digits<-400) return 0.0;
+  char buf[64];
+  auto fine=std::to_chars(buf,buf+sizeof(buf),std::fabs(x),std::chars_format::scientific).ptr;   // d.ddde+xx
+  std::string s(buf,fine),c;
+  size_t e=s.find('e');
+  for(size_t k=0;k<e;k++) if (s[k]!='.') c+=s[k];
+  long esp=std::strtol(s.c_str()+e+1,nullptr,10);
+  long tieni=esp+1+(long)digits;                       // quante cifre restano
+  if (tieni>=(long)c.size()) return x;
+  if (tieni<0) return 0.0;
+  bool su=c[tieni]>='5';
+  c.resize(tieni);
+  if (su) {
+    long k=tieni-1;
+    while (k>=0 && c[k]=='9') c[k--]='0';
+    if (k>=0) c[k]++; else c.insert(0,"1");
+  }
+  if (c.empty()) return 0.0;
+  double r=std::strtod((c+"e"+std::to_string(-digits)).c_str(),nullptr);
+  return x<0 && r!=0.0?-r:r;
+}
 inline int64_t Trunc(int64_t x){return x;}
 inline int64_t Trunc(double x){return versoInt("Trunc",std::trunc(x),x);}
 inline bool IsNan(double x){return std::isnan(x);}

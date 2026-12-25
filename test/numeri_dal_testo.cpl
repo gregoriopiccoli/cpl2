@@ -1,0 +1,94 @@
+-- change numeri-dal-testo: IntVal, FloatVal, Val, Max, Min e mod con i float
+? IntVal("12"), " ", IntVal(" 12 "), " ", IntVal("+12"), " ", IntVal("-12"), " ", IntVal("007"), " ", IntVal(Chr(9) + "5" + Chr(10))
+? IntVal("abc"), " ", IntVal("12abc"), " ", IntVal("3.5"), " ", IntVal("1e3"), " ", IntVal(""), " ", IntVal("1 2"), " ", IntVal("+-1"), " ", IntVal(nil), " ", IntVal()
+? IntVal("abc", 0), " ", IntVal("12abc", 0), " ", IntVal("12", 0), " ", IntVal(fallback := 3), " ", IntVal("2", fallback := 3)
+? IntVal("9223372036854775807"), " ", IntVal("-9223372036854775808"), " ", IntVal("9223372036854775808")
+? FloatVal("12"), " ", FloatVal("-3.5"), " ", FloatVal(".5"), " ", FloatVal("5."), " ", FloatVal("1e3"), " ", FloatVal("2.5E-1"), " ", FloatVal("9223372036854775808")
+? FloatVal("3,5"), " ", FloatVal("1.000,00"), " ", FloatVal("."), " ", FloatVal("e5"), " ", FloatVal("1e"), " ", FloatVal("inf"), " ", FloatVal("nan"), " ", FloatVal("0x1F"), " ", FloatVal("1e999"), " ", FloatVal("1e-999")
+? FloatVal("x", 1), " ", FloatVal("x", 1.5)
+? Val("12"), " ", Val("12.0"), " ", Val("1e3"), " ", Val("9223372036854775808"), " ", Val("x"), " ", Val("x", "niente"), " ", Val(nil, -1)
+? is(Val("12"), int), " ", is(Val("1."), float)
+
+-- Max e Min
+? Max(3, 7, 5), " ", Min(3, 7, 5), " ", Min(2, 1.5), " ", Max("a", "c", "b"), " ", Max(4)
+? Max(nil, 4), " ", Min(4, nil, 2), " ", Max(), " ", Min(nil, nil)
+? Max(1, 1.0), " ", Max(1.0, 1), " ", Min(1.0, 1), " ", Max(#2026-01-01#, #2026-01-01 10:00#), " ", Min(#10:00#, #09:30#)
+var array[int] a := [4, 9, 2]
+? Max(a!), " ", Min(a!), " ", Max(a!, 20), " ", Max([]!)
+var float nonNumero := 7.5 mod 0
+? Max(1.0, nonNumero, 2.0), " ", Min(nonNumero, 1.0), " ", Max(1, nonNumero)
+? Max
+? Min, " ", IntVal
+? FloatVal, " ", Val
+var any f := Max
+? f(1, 2), " ", builtin.Min(1, 2)
+
+func int! puraMax(int! x, int! y) pure
+  result := Max(x, y)
+end
+? puraMax(3, 8)
+
+-- un nome del programma nasconde il built-in
+func int! Min(int! x, int! y)
+  result := 100
+end
+? Min(1, 2), " ", builtin.Min(1, 2)
+
+-- mod con i float
+? 7.5 mod 2, " ", -7.5 mod 2, " ", 7.5 mod -2, " ", 7 mod 2.5, " ", 7.5 mod 0, " ", 7 mod 0.0, " ", -4.0 mod 2, " ", -7 mod 2
+
+-- errori a runtime
+try
+  ? Max(1, "a")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Max([1], [2])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? Max(values := 1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? IntVal(12)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? IntVal("1", 2, 3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 7.5 mod "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 7 mod nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 7.5 mod nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? 5 div 2.0
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

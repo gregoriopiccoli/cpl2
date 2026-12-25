@@ -659,9 +659,12 @@ static const builtinT biTab[]={
 	{'s',"RAt","RAt",'i',2,{{"find",'s',0},{"occurrence",'i',"INT64_C(1)"}}},
 #define F1(f) {'m',f,f,'f',1,{{"x",'f',0}}}
 	F1("Exp"),F1("Ln"),F1("Log2"),F1("Sqrt"),F1("Cbrt"),F1("Sin"),F1("Cos"),F1("Tan"),F1("Arcsin"),F1("Arccos"),F1("Arctan"),
+	F1("ArcSin"),F1("ArcCos"),F1("ArcTan"),
 	F1("Sinh"),F1("Cosh"),F1("Tanh"),
 	{'m',"Log","Log",'f',2,{{"x",'f',0},{"base",'f',"10.0"}}},
 	{'m',"Pow","Pow",'n',2,{{"base",'n',0},{"exponent",'n',0}}},
+	{'m',"Power","Power",'f',2,{{"base",'f',0},{"exponent",'f',0}}},
+	{'m',"Root","Root",'f',2,{{"base",'f',0},{"exponent",'f',0}}},
 	{'m',"Sqr","Sqr",'n',1,{{"x",'n',0}}},
 	{'m',"Hypot","Hypot",'f',2,{{"x",'f',0},{"y",'f',0}}},
 	{'m',"Arctan2","Arctan2",'f',2,{{"y",'f',0},{"x",'f',0}}},
@@ -676,7 +679,7 @@ static const builtinT biTab[]={
 	{'m',"Lcm","Lcm",'i',2,{{"a",'i',0},{"b",'i',0}}},
 	{'m',"Floor","Floor",'i',1,{{"x",'n',0}}},
 	{'m',"Ceil","Ceil",'i',1,{{"x",'n',0}}},
-	{'m',"Round","Round",'i',1,{{"x",'n',0}}},
+	{'m',"Round","Round",'i',2,{{"x",'n',0},{"digits",'I',0}}},
 	{'m',"Trunc","Trunc",'i',1,{{"x",'n',0}}},
 	{'m',"IsNan","IsNan",'b',1,{{"x",'f',0}}},
 	{'m',"IsInf","IsInf",'b',1,{{"x",'f',0}}},
@@ -756,6 +759,11 @@ static void chiamaBuiltin(int n,int b,const char* self){
 		if (!e->lit) no("math.Pow of two ints: the result is an int or a float");
 		if (strncmp(e->e,"INT64_C(-",9)==0 || strcmp(e->e,"INT64_MIN")==0) tuttiInt=0;
 	}
+	int decimali=0;                                    // Round con digits: un float (change divisione-float)
+	if (strcmp(chi,"math.Round")==0 && dove[1]>=0 && st[dove[1]].t!='N') {
+		if (st[dove[1]].nil) no("math.Round with digits that may be nil: the result is an int or a float");
+		decimali=1;
+	}
 	for(int j=0;j<f->n;j++) {
 		char t=f->p[j].t;
 		if (dove[j]<0 && f->p[j].def) {arg[j]=f->p[j].def;continue;}
@@ -776,11 +784,11 @@ static void chiamaBuiltin(int n,int b,const char* self){
 	if (f->dove=='l' && f->n==3) a=tf("%s,%s,%s",arg[1],arg[0],arg[2]);      // At, RAt: prima la stringa
 	else {
 		a=self?self:"";
-		for(int j=0;j<f->n;j++) a=tf("%s%s%s",a,*a?",":"",arg[j]);
+		for(int j=0;j<f->n;j++) if (j==0 || decimali || strcmp(chi,"math.Round")!=0) a=tf("%s%s%s",a,*a?",":"",arg[j]);
 	}
-	const char* c=strcmp(chi,"math.Pow")==0 && tuttiInt?"PowInt":f->c;
+	const char* c=strcmp(chi,"math.Pow")==0 && tuttiInt?"PowInt":decimali?"RoundDec":f->c;
 	sp-=n+1;
-	spingiCalc(f->ris=='n'?(tuttiInt?'i':'f'):f->ris,0,
+	spingiCalc(decimali?'f':f->ris=='n'?(tuttiInt?'i':'f'):f->ris,0,
 	           tf("cpl2::rt::in(%d,[&]{return cpl2::%s::%s(%s);})",riga,f->dove=='m'?"mate":"testo",c,a));
 }
 
@@ -1076,7 +1084,7 @@ static void chiamaMetodo(int n,voce* f){
 
 static const char* simbolo(int c){
 	switch (c) {
-		case P_PLUS: return "+"; case P_MINUS: return "-"; case P_MULT: return "*"; case P_DIV: return "/";
+		case P_PLUS: return "+"; case P_MINUS: return "-"; case P_MULT: return "*"; case P_FDIV: return "/";
 		case P_MOD: return "mod"; case P_IDIV: return "div"; case P_LT: return "<"; case P_LE: return "<=";
 		case P_GT: return ">"; case P_GE: return ">="; case P_EQ: return "="; default: return "<>";
 	}
@@ -1221,16 +1229,18 @@ static void istruzione(int i,int fine,int daFunc){
 		case P_LOAD: case P_LOAD_MODULE: caricaNome(op,c==P_LOAD_MODULE,daFunc); break;
 		case P_STORE: case P_STORE_MODULE: no(tf("'%s' is a module variable",tf("%.*s",(int)strcspn(op," "),op))); break;
 		case P_POP: cima(0);sp--; break;
-		case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: {
+		case P_PLUS: case P_MINUS: case P_MULT: case P_FDIV: case P_MOD: case P_IDIV: {
 			const char* s=simbolo(c);
 			b=*valore(0);a=*valore(1);
 			int num=numero(a.t) && numero(b.t);
-			coppia(&a,&b,s,num?(c!=P_MOD && c!=P_IDIV) || (a.t=='i' && b.t=='i'):c==P_PLUS && a.t=='s' && b.t=='s');
+			coppia(&a,&b,s,num?c!=P_IDIV || (a.t=='i' && b.t=='i'):c==P_PLUS && a.t=='s' && b.t=='s');
 			if (!operandi(&a,&b,s)) break;
 			sp-=2;
 			if (a.t=='s') spingiCalc('s',0,tf("%s + %s",a.e,b.e));
+			else if (a.t=='i' && b.t=='i' && c==P_FDIV) spingiCalc('f',0,tf("cpl2::rt::fquo(%s,%s,%d)",a.e,b.e,riga));
 			else if (a.t=='i' && b.t=='i')
 				spingiCalc('i',0,tf("cpl2::rt::%s(%s,%s,%d)",c==P_PLUS?"add":c==P_MINUS?"sub":c==P_MULT?"mul":c==P_MOD?"rem":"quo",a.e,b.e,riga));
+			else if (c==P_MOD) spingiCalc('f',0,tf("cpl2::mate::Mod(double(%s),double(%s))",a.e,b.e));
 			else spingiCalc('f',0,tf("double(%s) %s double(%s)",a.e,s,b.e));
 			break;
 		}
@@ -1385,7 +1395,7 @@ static void istruzione(int i,int fine,int daFunc){
 			v=cima(0);
 			if (v->k=='M') {
 				sp--;
-				if (strcmp(op,"Pi")==0 || strcmp(op,"E")==0 || strcmp(op,"Inf")==0) {spingiLit('f',tf("cpl2::mate::%s",op));break;}
+				if (strcmp(op,"Pi")==0 || strcmp(op,"PI")==0 || strcmp(op,"E")==0 || strcmp(op,"Inf")==0) {spingiLit('f',tf("cpl2::mate::%s",op));break;}
 				x=biCerca('m',op);
 				if (x<0) no(tf("'math.%s'",op));
 				v=spingi('B');v->n=x;v->nome=tf("math.%s",op);

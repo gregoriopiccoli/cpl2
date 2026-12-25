@@ -712,6 +712,11 @@ static const char* const testiFirme[]={
   "func int builtin.Asc(str! text)",
   "func str builtin.Chr(int! code)",
   "func str builtin.Str(any value)",
+  "func int builtin.IntVal(str text, int fallback)",
+  "func float builtin.FloatVal(str text, float fallback)",
+  "func any builtin.Val(str text, any fallback)",
+  "func any builtin.Max(any values ...)",
+  "func any builtin.Min(any values ...)",
   "func str value.Print()",                     // il metodo di ogni valore non nil (change metodo-print)
   "func date builtin.MakeDate(int! year, int! month, int! day)",
   "func datetime builtin.MakeDateTime(int! year, int! month, int! day, int! hour:=0, int! minute:=0, int! second:=0, int! millisecond:=0)",
@@ -849,6 +854,8 @@ static const char* const testiFirme[]={
   "func int|float math.Sqr(int|float! x)",
   "func float math.Sqrt(float! x)",
   "func float math.Cbrt(float! x)",
+  "func float math.Power(float! base, float! exponent)",
+  "func float math.Root(float! base, float! exponent)",
   "func float math.Hypot(float! x, float! y)",
   "func float math.Sin(float! x)",
   "func float math.Cos(float! x)",
@@ -857,6 +864,9 @@ static const char* const testiFirme[]={
   "func float math.Arccos(float! x)",
   "func float math.Arctan(float! x)",
   "func float math.Arctan2(float! y, float! x)",
+  "func float math.ArcSin(float! x)",
+  "func float math.ArcCos(float! x)",
+  "func float math.ArcTan(float! x)",
   "func float math.Sinh(float! x)",
   "func float math.Cosh(float! x)",
   "func float math.Tanh(float! x)",
@@ -871,7 +881,9 @@ static const char* const testiFirme[]={
   "func int math.Lcm(int! a, int! b)",
   "func int math.Floor(int|float! x)",
   "func int math.Ceil(int|float! x)",
-  "func int math.Round(int|float! x)",
+  "func int|float math.Round(int|float! x, int digits)",
+  "func int math.Rand(int! range)",
+  "proc math.Randomize(int seed)",
   "func int math.Trunc(int|float! x)",
   "func bool math.IsNan(float! x)",
   "func bool math.IsInf(float! x)",
@@ -890,7 +902,7 @@ static bool nomePrint=false;
 static int inCaricamento=0;
 static bool stampaEsegue(){ return nomePrint || inCaricamento>0; }
 
-struct ParBI { string tipo, nome; bool def=false; string defTesto; };
+struct ParBI { string tipo, nome; bool def=false; string defTesto; bool va=false; };
 struct FirmaBI {
   string testo, cont, nome, ris;   // cont: builtin, il tipo del metodo (str, array...) o il modulo nativo
   bool func=false;
@@ -931,10 +943,12 @@ static void leggiFirme(){
       string n=x.substr(sp+1);
       size_t a=n.find(":=");
       if (a!=string::npos) { q.def=true; q.defTesto=n.substr(a+2); n=n.substr(0,a); }
+      if (n.size()>4 && n.compare(n.size()-4,4," ...")==0) { q.va=true; n=n.substr(0,n.size()-4); }     // change numeri-dal-testo
       q.nome=n;
       f.parms.push_back(q);
     }
-    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || (f.cont=="builtin" && f.nome=="typecheck"));
+    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || (f.cont=="builtin" && f.nome=="typecheck") ||
+             (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")));
     f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
     static const set<string> nilSocket={"Accept","Recv","ReadLine","Read","ReadAll","GetHost","GetHostByName","GetHostByAddr"};
@@ -951,7 +965,7 @@ static const set<string> moduliNativiBI={"time","file","math","socket","ipc"};
 // i simboli degli import di moduli nativi del modulo verificato (import math)
 static set<string> nativiImportati;
 // le costanti dei moduli nativi (math.Pi...): float
-static const set<pair<string,string>> costantiBI={{"math","Pi"},{"math","E"},{"math","Inf"}};
+static const set<pair<string,string>> costantiBI={{"math","Pi"},{"math","PI"},{"math","E"},{"math","Inf"}};
 
 // il FUNC/PROC dichiarato da un GENERIC_FUNC in k (change funzioni-generiche), -1 se non c'e'
 static int funzioneGenerica(int k){
@@ -1013,7 +1027,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_GENERATOR_TYPE: pop=1; push=1; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
-    case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
+    case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_FDIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
     case P_EQ: case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX:
       pop=2; push=1; return true;
     case P_UMINUS: case P_NOT: case P_LOADX: case P_NOMI: case P_RIBALTA: case P_PARMNAME:
@@ -2840,7 +2854,7 @@ struct Esec {
   // confronti delle date); anche le combinazioni di interi e booleani di prima
   string okAritmetica(int code,const Val& a,const Val& b){
     string interi=eAnd(tagE(a,1),tagE(b,1));
-    if (code==P_IDIV || code==P_MOD) return interi;
+    if (code==P_IDIV) return interi;
     string ok=eOr(interi,eAnd(eAnd(numero(a),numero(b)),eOr(g3(a,"#float"),g3(b,"#float"))));
     if (code==P_PLUS) ok=eOr(ok,eAnd(g3(a,"#str"),g3(b,"#str")));
     return ok;
@@ -2861,6 +2875,21 @@ struct Esec {
     if (f && !st) return "#float";
     if (st && !f) return "#str";
     return "";
+  }
+
+  // a / b (change divisione-float): il risultato e' sempre un float, anche fra due int
+  Val divisione(const Val& a,const Val& b){
+    string entrambi=eAnd(tagE(a,1),tagE(b,1));
+    if ((a.opaco && !a.di.empty()) || (b.opaco && !b.di.empty())) entrambi="false";
+    string cattivo=eOr(eOr(tagE(a,0),tagE(a,2)),eAnd(tagE(a,1),eOr(tagE(b,0),tagE(b,2))));
+    bool approx=a.approx || b.approx || a.opaco || b.opaco;
+    string okOp=okAritmetica(P_FDIV,a,b);
+    if (genereNoto(a) && genereNoto(b)) { cattivo=eNot(okOp); approx=a.approx || b.approx; }
+    operando(okOp,cattivo,approx);
+    obbligo("division by zero",eOr(eNot(entrambi),eNot(eEq(b.i,"0"))),eAnd(entrambi,eEq(b.i,"0")),false,approx);
+    Val v=vOpacoDi("#float");
+    v.approx=approx;
+    return v;
   }
 
   Val aritmetica(int code,const Val& a,const Val& b){
@@ -3100,6 +3129,67 @@ struct Esec {
     return entra(T,v,approx);
   }
 
+  // ---- change numeri-dal-testo
+
+  // IntVal, FloatVal, Val: il numero, o fallback (nil se non passato), che non e' mai nil se fallback non lo e'
+  Val numeroDalTesto(const string& n,const vector<Val>& arg){
+    string fNil=arg.size()<2?"true":tagE(arg[1],0);
+    if (n=="Val") {
+      Val r=nuovoDi(C(),T_ANY,true);
+      bool numero=arg.size()<2 || !arg[1].opaco || arg[1].di=="#float";
+      if (numero) { r.di="#float"; r.esatta=true; }
+      if (numero && (arg.size()<2 || eOr(tagE(arg[1],1),tagE(arg[1],3))=="true")) C().assioma(eNot(tagE(r,2)));
+      C().assioma(eOr(fNil,eNot(tagE(r,0))));
+      return r;
+    }
+    if (n=="IntVal") {
+      Val r=nuovoDi(C(),fNil=="false"?T_INTN:T_INT,true);
+      if (fNil!="false") C().assioma(eOr(fNil,eNot(tagE(r,0))));
+      return r;
+    }
+    Val r;
+    if (fNil=="false") r=vOpacoDi("#float");
+    else {
+      r=nuovoDi(C(),T_OTHER,true);
+      r.di="#float"; r.esatta=true;
+      C().assioma(eOr(tagE(r,0),tagE(r,3)));
+      C().assioma(eOr(fNil,eNot(tagE(r,0))));
+    }
+    r.approx=true;
+    return r;
+  }
+
+  // Max e Min: il valore esatto fra int, altrimenti uno dei valori
+  Val estremo(bool massimo,const vector<Val>& arg){
+    if (arg.empty()) return vNil();
+    bool interi=true, noti=true, numeri=true;
+    string tuttiNil="true";
+    for (const Val& v:arg) {
+      if (tagE(v,1)!="true") interi=false;
+      if (!genereNoto(v) || v.tipo) noti=false;
+      if (eOr(eOr(tagE(v,0),numero(v)),"false")!="true") numeri=false;
+      tuttiNil=eAnd(tuttiNil,tagE(v,0));
+    }
+    // due valori vicini certamente non nil e non confrontabili: l'errore di <
+    if (noti) for (size_t k=1;k<arg.size();k++) {
+      const Val &a=arg[k-1],&b=arg[k];
+      if (tagE(a,0)=="false" && tagE(b,0)=="false" && okConfronto(a,b)=="false") { operando("false","true",false); break; }
+    }
+    if (interi) {
+      Val r=arg[0];
+      for (size_t k=1;k<arg.size();k++) {
+        const string& x=arg[k].i;
+        r.i=C().def("Int",eIte(massimo?eOp("<",r.i,x):eOp("<",x,r.i),x,r.i));
+        r.approx|=arg[k].approx;
+      }
+      return r;
+    }
+    Val r=nuovoDi(C(),T_ANY,true);
+    if (numeri) { r.di="#float"; r.esatta=true; C().assioma(eNot(tagE(r,2))); }
+    C().assioma(eEq(tagE(r,0),tuttiNil));
+    return r;
+  }
+
   // il risultato di un built-in: un valore qualunque del tipo dichiarato (approssimato: non e' il
   // valore vero), nil solo per any e file.Open
   Val risultatoBI(const FirmaBI& f){
@@ -3269,7 +3359,12 @@ struct Esec {
       preIntBI(nome,{x,a(1)},c2,true);
       return;
     }
-    if (n=="Arcsin" || n=="Arccos") { preIntBI(nome,{x},fra("(- 1)",xi,"1"),true); return; }
+    if (n=="Arcsin" || n=="Arccos" || n=="ArcSin" || n=="ArcCos") { preIntBI(nome,{x},fra("(- 1)",xi,"1"),true); return; }
+    if (n=="Rand") { preIntBI(nome,{x},eOp(">=",xi,"1"),false); return; }
+    if (n=="Round" && a(1)) {                      // con digits un float, senza errori
+      preBI("pre of "+nome,ignotoSe(eAnd(tagE(*x,3),tagE(*a(1),0))),"false",x->approx || a(1)->approx);
+      return;
+    }
     // Sin/Cos/Tan di inf, Floor/Ceil/Round/Trunc/Sign di nan, inf o fuori da int64: solo i float
     if (n=="Sin" || n=="Cos" || n=="Tan" || n=="Floor" || n=="Ceil" || n=="Round" || n=="Trunc" || n=="Sign") {
       preBI("pre of "+nome,ignotoSe(tagE(*x,3)),"false",x->approx);
@@ -3294,6 +3389,9 @@ struct Esec {
       preBI("overflow",ignotoSe(eNot(eOp("<=",p,MASSIMO))),"false",x->approx || a(1)->approx);
       return;
     }
+    // change math-vecchio-cpl: fra int Power e' sempre definita, Root no se la base e' negativa e 1/exponent non e' intero
+    if (n=="Power" && a(1)) { preIntBI(nome,{x,a(1)},"true",true); return; }
+    if (n=="Root" && a(1)) { preIntBI(nome,{x,a(1)},eOr(eOp(">=",xi,"0"),fra("(- 1)",a(1)->i,"1")),true); return; }
     if (n=="Pow" && a(1)) {
       const Val* e=a(1);
       string tutti=eAnd(tagE(*x,1),tagE(*e,1));
@@ -3333,12 +3431,13 @@ struct Esec {
     }
     string errore;
     Legame L;
+    bool conVA=!f.parms.empty() && f.parms.back().va;
     if (!perNome) {
-      if (raw.size()>f.parms.size()) errore="too many parameters calling "+f.nome;
+      if (raw.size()>f.parms.size() && !conVA) errore="too many parameters calling "+f.nome;
     } else {
       vector<string> nomi;
       for (const ParBI& p:f.parms) nomi.push_back(p.nome);
-      errore=abbina(nomi,{},-1,-1,raw,f.nome,L);
+      errore=abbina(nomi,{},conVA?(int)nomi.size()-1:-1,-1,raw,f.nome,L);
     }
     if (!errore.empty()) {
       if (errore=="?") interrompi("NAMEDPARM");
@@ -3375,6 +3474,7 @@ struct Esec {
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     for (size_t j=0;j<f.parms.size();j++) {
       const ParBI& p=f.parms[j];
+      if (p.va) continue;                          // any ...: ogni valore va bene
       Val v;
       if (j<arg.size()) v=arg[j];
       else if (p.def) continue;
@@ -3412,6 +3512,7 @@ struct Esec {
     // le variabili dei moduli, salvo Retrieve, che carica moduli ed esegue inizializzatori e invarianti
     if (ric && (f.muta || (!f.puro && f.cont!="value"))) scrivo(ric->radice);
     if ((f.cont=="ipc" && f.nome!="Serve") || f.cont=="Server") {}     // change modulo-ipc: non eseguono codice del programma
+    else if (f.cont=="math") {}                                 // Rand e Randomize: solo lo stato del generatore
     else if (delSocket) {}                                      // l'effetto dipende dal risultato: piu' sotto
     else if (delFile && f.nome!="Retrieve") effettoFile(f,arg,ric);
     else if (!f.puro) { Muto m(f.nome!="Retrieve" && f.nome!="Serve"); effetti(); }
@@ -3436,6 +3537,16 @@ struct Esec {
     }
     Val r=risultatoBI(f);
     if (delSocket) effettoSocket(f,r,ric);
+    if (f.cont=="builtin" && (f.nome=="IntVal" || f.nome=="FloatVal" || f.nome=="Val")) r=numeroDalTesto(f.nome,arg);
+    if (f.cont=="builtin" && (f.nome=="Max" || f.nome=="Min")) r=estremo(f.nome=="Max",arg);
+    if (f.cont=="math" && f.nome=="Rand" && !arg.empty() && tagE(arg[0],1)=="true")       // 0 <= risultato < range
+      fattoSulCammino(eOr(eNot(eOp(">=",arg[0].i,"1")),eAnd(eOp(">=",r.i,"0"),eOp("<",r.i,arg[0].i))));
+    if (f.cont=="math" && f.nome=="Round") {                    // senza digits (o nil) un int, con un int un float
+      string d=arg.size()<2?"true":tagE(arg[1],0);
+      if (d=="true") r=nuovoDi(C(),T_INTN,true);
+      else if (tagE(arg[1],1)=="true") { r=vOpacoDi("#float"); r.approx=true; }
+      else fattoSulCammino(eEq(r.tag,eIte(d,"1","3")));
+    }
     if (f.cont=="file" && f.nome=="Open") {                // nil, o un file nuovo aperto in quel modo
       if (r.id.empty()) r.id=nuovaIdentita();
       nuovoOggetto(r);
@@ -6134,6 +6245,11 @@ struct Esec {
         return;
       }
       case P_GENERIC_INST: case P_MULTISLICE: passoIstanzia(x); return;
+      case P_FDIV: {
+        Val b=pop(), a=pop();
+        push(divisione(a,b));
+        return;
+      }
       case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_IDIV: case P_MOD: {
         Val b=pop(), a=pop();
         push(aritmetica(x.code,a,b));
@@ -7693,7 +7809,7 @@ static void leggiClassi(){
           // un'espressione che puo' eseguire codice (chiamate, membri, Eq...) lo dice
           if (x.op=="campi.init") {
             static const set<int> semplici={P_LINE,P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_DATE_CONST,
-              P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_DIV,P_IDIV,P_MOD,
+              P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_DIV,P_FDIV,P_IDIV,P_MOD,
               P_UMINUS,P_NOT,P_LT,P_LE,P_GT,P_GE,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_THIS,P_ARRAY,P_DICT,P_TUPLE,P_EMPTY_OF};
             static const set<int> letterali={P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_TRUE,P_FALSE,P_NIL,P_EMPTY_OF};
             bool codice=false;

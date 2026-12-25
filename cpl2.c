@@ -6645,7 +6645,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 319: /* mterm ::= mterm DIV fact */
 #line 734 "cpl2.gram"
-{emit(P_DIV);}
+{emit(P_FDIV);}
 #line 6650 "cpl2.c"
         break;
       case 320: /* mterm ::= mterm MOD fact */

@@ -92,3 +92,21 @@ end
 proc chiave(dict[int]! d)
   ? d.Remove("x")
 end
+
+-- change math-vecchio-cpl: Power e Root del vecchio cpl, e i nomi ArcSin, ArcCos, ArcTan, PI
+proc potenza(int! b, int! e)
+  ? math.Power(b, e)
+end
+proc radiceCpl(int! b)
+  ? math.Root(b, 2)
+end
+proc radiceSicura(int! b, int! e)
+  pre b >= 0
+  ? math.Root(b, e), math.Root(-3, 1)
+end
+proc arcoSeno(int! x)
+  ? math.ArcSin(x)
+end
+proc reali(float! x)
+  ? math.Power(x, x), math.ArcTan(x), math.PI + x
+end

@@ -68,7 +68,7 @@ FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
   if (classe=="" && modulo!="builtin") print modulo, nome > "nomi.descritti"
   genere=$1; firma=c "." nome; dove=FILENAME ":" FNR; ritorno=0; testo=0
   split("",descritto); np=split(arg,par,/, */)
-  for (i=1;i<=np;i++) { sub(/:=.*/,"",par[i]); sub(/.* /,"",par[i]) }
+  for (i=1;i<=np;i++) { sub(/:=.*/,"",par[i]); sub(/ [.][.][.]$/,"",par[i]); sub(/.* /,"",par[i]) }
   next
 }
 /^ *-- *(esempio|errore): .* -> / {

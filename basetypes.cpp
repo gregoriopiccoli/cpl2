@@ -91,7 +91,8 @@ obj* intObj::idiv(const obj* o) const {
 }
 
 obj* intObj::mod(const obj* o) const {
-  const intObj* oo=check_int(o,"integer mod with a non integer");
+  if (!is_int(o)) return floatMod(value,to_float(o,"integer mod with a non integer"));
+  const intObj* oo=static_cast<const intObj*>(o);
   return nuovoInt(restoIntero(value,oo->value));
 }
 
@@ -226,6 +227,7 @@ static obj* floatPlus(double a,double b){return new floatObj(a+b);}
 static obj* floatMinus(double a,double b){return new floatObj(a-b);}
 static obj* floatMult(double a,double b){return new floatObj(a*b);}
 static obj* floatDiv(double a,double b){return new floatObj(a/b);}
+static obj* floatMod(double a,double b){return new floatObj(cpl2::mate::Mod(a,b));}
 static obj* floatEq(double a,double b){return (a==b?theTrue:theFalse);}
 static obj* floatLt(double a,double b){return (a<b?theTrue:theFalse);}
 static obj* floatLe(double a,double b){return (a<=b?theTrue:theFalse);}
@@ -237,6 +239,7 @@ obj* floatObj::plus(const obj* o) const {return floatPlus(value,check_num(o,"flo
 obj* floatObj::minus(const obj* o) const {return floatMinus(value,check_num(o,"float - with a non number"));}
 obj* floatObj::mult(const obj* o) const {return floatMult(value,check_num(o,"float * with a non number"));}
 obj* floatObj::div(const obj* o) const {return floatDiv(value,check_num(o,"float / with a non number"));}
+obj* floatObj::mod(const obj* o) const {return floatMod(value,check_num(o,"float mod with a non number"));}
 obj* floatObj::eq(const obj* o) const {return floatEq(value,check_num(o,"float = with a non number"));}
 obj* floatObj::lt(const obj* o) const {return floatLt(value,check_num(o,"float < with a non number"));}
 obj* floatObj::le(const obj* o) const {return floatLe(value,check_num(o,"float <= with a non number"));}

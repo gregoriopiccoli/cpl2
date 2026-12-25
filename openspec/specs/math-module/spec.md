@@ -89,7 +89,7 @@ divisione fra `float`.
 - **THEN** stampa `true true true`
 
 ### Requirement: Floor, Ceil, Round e Trunc danno un int
-`Floor`, `Ceil`, `Round` (la meta' lontano da zero) e `Trunc` SHALL dare un `int`; un argomento `int`
+`Floor(x)`, `Ceil(x)`, `Round(x)` (la meta' lontano da zero) e `Trunc(x)` SHALL dare un `int`; un argomento `int`
 resta lui. Un `nan`, un infinito o un valore fuori da `int` SHALL essere l'errore
 `<Nome>: the value does not fit an int: <x>`.
 
@@ -118,9 +118,53 @@ e il minimo comune multiplo (non negativo, `integer overflow` se non entra).
 - **THEN** stampa `true true true`
 
 ### Requirement: Le funzioni di math sono pure
-Le funzioni di `math` SHALL essere pure: si chiamano in una func `pure`, in un `pre`/`post`/`assert`
+Le funzioni di `math` SHALL essere pure, tranne `Rand` e `Randomize`: si chiamano in una func `pure`, in un `pre`/`post`/`assert`
 e in una legge.
 
 #### Scenario: in una func pura
 - **WHEN** si esegue `func float diagonale(float a) pure`, `result := math.Sqrt(2.0) * a`, `end` e `? diagonale(1.0) > 1.41`
 - **THEN** stampa `true`
+
+#### Scenario: Rand in una func pura
+- **WHEN** una func `pure` esegue `result := math.Rand(3)`
+- **THEN** e' l'errore `Rand is not pure`
+
+### Requirement: I nomi del vecchio cpl
+Il modulo SHALL avere anche i nomi `ArcSin`, `ArcCos`, `ArcTan` e `PI`, con i valori di `Arcsin`, `Arccos`, `Arctan` e `Pi`. Un errore SHALL portare il nome chiamato.
+
+#### Scenario: stesso valore
+- **WHEN** si esegue `? math.PI = math.Pi, " ", math.ArcSin(1) = math.Arcsin(1)`
+- **THEN** stampa `true true`
+
+#### Scenario: errore
+- **WHEN** si esegue `math.ArcSin(2)` in un `try`
+- **THEN** e' l'errore `ArcSin: argument out of domain: 2.0`
+
+### Requirement: Power e Root
+`Power(base, exponent)` SHALL dare `base` elevata a `exponent`, `Root(base, exponent)` `base` elevata a `1/exponent`, sempre come `float`, con le regole di dominio e di infinito delle altre funzioni.
+
+#### Scenario: risultati
+- **WHEN** si esegue `? math.Power(2, 10), " ", math.Root(81, 4)`
+- **THEN** stampa `1024.0 3.0`
+
+#### Scenario: radice di un negativo
+- **WHEN** si esegue `math.Root(-8, 3)` in un `try`
+- **THEN** e' l'errore `Root: arguments out of domain: -8.0, 3.0`
+
+### Requirement: Round con un numero di decimali
+`Round(x, digits)` SHALL dare un `float`: `x` arrotondato a `digits` decimali (con `digits` negativo alle decine, alle centinaia), sulle cifre con cui `x` si stampa, la meta' lontano da zero. Un `nan` o un infinito resta com'e'. Con `digits` `nil` SHALL valere `Round(x)`.
+
+#### Scenario: decimali
+- **WHEN** si esegue `? math.Round(3.14159, 2), " ", math.Round(2.675, 2), " ", math.Round(1234.5, -2), " ", math.Round(7, 2)`
+- **THEN** stampa `3.14 2.68 1200.0 7.0`
+
+### Requirement: Rand e Randomize
+`Rand(range)` SHALL dare un `int` casuale fra `0` e `range - 1`; con `range < 1` e' l'errore `Rand: range must be >= 1`. `Randomize(seed)` SHALL ricominciare la serie da `seed`, o da un punto casuale senza `seed`. Senza chiamarla la serie parte da un punto casuale.
+
+#### Scenario: la stessa serie
+- **WHEN** si esegue due volte `math.Randomize(42)` seguito da `? math.Rand(1000)`
+- **THEN** stampa due volte lo stesso numero
+
+#### Scenario: intervallo vuoto
+- **WHEN** si esegue `math.Rand(0)` in un `try`
+- **THEN** e' l'errore `Rand: range must be >= 1`

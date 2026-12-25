@@ -130,7 +130,7 @@ chiamate_metodi:111: nascosto is local to class chiamate_metodi.A
 chiamate_metodi:100: too many parameters calling m
 chiamate_metodi:6: pre failed
 aritmetica_generi:14: the left operand of + is nil
-aritmetica_generi:32: mod not implemented
+aritmetica_generi:32: idiv not implemented
 aritmetica_generi:36: integer div with a non integer
 aritmetica_generi:40: str + with a non str
 aritmetica_generi:44: uminus not implemented
@@ -155,9 +155,9 @@ stati_verify:89: ospite: the instance is not in state stati_verify.Porta.Aperta
 stati_verify:20: the left operand of > is nil
 stati_verify:102: the left operand of > is nil
 stati_verify:121: not with a non boolean expression
-controesempi:48: rompi: the invariant of line 6 of invarianti_classe.C is false
+controesempi:50: rompi: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:58: D: the invariant of line 25 of invarianti_classe.D is false
-controesempi:48: P: the invariant of line 31 of invarianti_classe.P is false
+controesempi:50: P: the invariant of line 31 of invarianti_classe.P is false
 invarianti_classe:63: x: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:77: x: the invariant of line 6 of invarianti_classe.C is false
 moduli_q:12: pre failed
@@ -256,3 +256,15 @@ ipc_effetti:72: Object: name: value 5 is not compatible with type str!
 ipc_effetti:75: Register: obj: value nil is not compatible with type any!
 ipc_effetti:78: c: value <ipc.Server tipi> is not compatible with type Proxy
 ipc_effetti:81: ipc.Proxy: use ipc.Object
+domini_builtin:101: Root: arguments out of domain: -1.0, 2.0
+domini_builtin:108: ArcSin: argument out of domain: 2.0
+divisione:6: result: value 0.0 is not compatible with type int!
+divisione:15: integer division by zero
+divisione:31: c: value 1.5 is not compatible with type int!
+divisione:42: Rand: range must be >= 1
+numeri_dal_testo:28: assert failed
+numeri_dal_testo:37: int op < with a non int
+numeri_dal_testo:47: idiv not implemented
+numeri_dal_testo:51: float mod with a non number
+numeri_dal_testo:55: IntVal: text: value 0 is not compatible with type str
+numeri_dal_testo:4: n: value nil is not compatible with type int!

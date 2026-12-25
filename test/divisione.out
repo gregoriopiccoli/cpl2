@@ -1,0 +1,24 @@
+3.5 3.0 -3.5 3 -3 true inf
+true 1.5 7.0 9223372036854775808.0
+1.5
+-- Round
+3 -3 7 true
+3.14 1.01 2.68 -1.01
+1200.0 1300.0 100.0 0.0 7.0
+10.0 0.0 0.0 0.01 2.0
+2 inf 0.3 0.3
+1.5 0.0
+-- Rand
+[2,2,1,1,5,1,2,3] [2,2,1,1,5,1,2,3]
+0
+true
+true
+-- errori
+39: integer division by zero
+41: Rand: range must be >= 1
+43: result: value 3.5 is not compatible with type int!
+45: integer / with a non integer
+47: the left operand of / is nil
+49: the right operand of / is nil
+51: result: value 2.5 is not compatible with type int!
+62: Rand is not pure

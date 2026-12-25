@@ -5,5 +5,5 @@ class punto
 end
 enum colore rosso, verde
 func int dividi(int! a, int! b)
-  result := a / b
+  result := a div b
 end

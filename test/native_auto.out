@@ -1,6 +1,6 @@
 3 12 4 7 112
 n=basso x vero, n nil senza ab, n=alto altro, nil
--71 -64 48.98500988916799 true
+-71 -64 49.48500988916799 true
 CASA BELLA| c|a |casa bella |ca|!però \??/! PERÒ|pe|rò|erò|er|qperò \??/
 true false 63 -9223372036854775808 1 10
 1 10: pre: a >= 0 nil
@@ -22,3 +22,7 @@ float 10.5
 nil 2.0 true nil nil nilnil7
 -3 0.1 nil è nil -3nil7
 -101;210-1;4562,4,6, -3-2-10123;4321;4562,4,6,
+3.5 -3.0 5.68 2435.0 1
+217: integer division by zero
+223: Rand: range must be >= 1
+1.5 -1.5 0.0 nan 42 0 3

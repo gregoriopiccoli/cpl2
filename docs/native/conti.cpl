@@ -15,7 +15,7 @@ end
 
 func str! dividi(int a, int b)
   try
-    result := Str(a / b)
+    result := Str(a div b)
   catch (error e)
     result := Str(e.Line()) + ": " + e.Message()
   end

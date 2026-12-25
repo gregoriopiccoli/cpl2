@@ -6,7 +6,9 @@
 #define CPL2_TESTO_H
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -202,6 +204,46 @@ inline std::string Trim(const std::string& s){
   size_t a=s.find_first_not_of(spazi);
   if (a==std::string::npos) return "";
   return s.substr(a,s.find_last_not_of(spazi)-a+1);
+}
+
+// --- dal testo al numero (change numeri-dal-testo): tutto il testo, salvo gli spazi intorno, deve essere il numero;
+// il separatore e' il punto, qualunque sia la lingua del sistema. false se non lo e' o non e' rappresentabile
+
+// [+-]cifre[.cifre][e[+-]cifre], con almeno una cifra prima dell'esponente; t = il testo senza spazi ne' + davanti
+inline bool formaNumero(const std::string& s,std::string& t,bool& intero){
+  const char* spazi=" \t\r\n";
+  size_t a=s.find_first_not_of(spazi);
+  if (a==std::string::npos) return false;
+  size_t b=s.find_last_not_of(spazi)+1;
+  if (s[a]=='+') {a++; if (a<b && s[a]=='-') return false;}
+  t=s.substr(a,b-a);
+  size_t k=0,n=t.size(),cifre=0;
+  auto leggi=[&]{size_t q=0;while (k<n && t[k]>='0' && t[k]<='9') {k++;q++;} return q;};
+  if (k<n && t[k]=='-') k++;
+  cifre=leggi();
+  intero=true;
+  if (k<n && t[k]=='.') {intero=false;k++;cifre+=leggi();}
+  if (cifre==0) return false;
+  if (k<n && (t[k]=='e' || t[k]=='E')) {
+    intero=false;k++;
+    if (k<n && (t[k]=='+' || t[k]=='-')) k++;
+    if (leggi()==0) return false;
+  }
+  return k==n;
+}
+inline bool aInt(const std::string& s,int64_t& v){
+  std::string t;bool intero;
+  if (!formaNumero(s,t,intero) || !intero) return false;
+  auto r=std::from_chars(t.data(),t.data()+t.size(),v);
+  return r.ec==std::errc();
+}
+inline bool aFloat(const std::string& s,double& v){
+  std::string t;bool intero;
+  if (!formaNumero(s,t,intero)) return false;
+  auto r=std::from_chars(t.data(),t.data()+t.size(),v);
+  if (r.ec==std::errc()) return true;
+  v=std::strtod(t.c_str(),nullptr);                  // fuori intervallo: troppo grande no, troppo piccolo e' 0 (o quasi)
+  return std::fabs(v)<1.0;
 }
 } }
 #endif

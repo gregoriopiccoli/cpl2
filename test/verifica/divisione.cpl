@@ -1,0 +1,52 @@
+-- change divisione-float: a / b fra int e' un float; Round con i decimali; il risultato di Rand
+import math
+
+func int! mediaVecchia(int! a, int! b)
+  pre 0 <= a < 1000 and 0 <= b < 1000
+  result := (a + b) / 2
+end
+
+func int! mediaIntera(int! a, int! b)
+  pre 0 <= a < 1000 and 0 <= b < 1000
+  result := (a + b) div 2
+end
+
+func float! quota(int! a, int! b)
+  result := a / b
+end
+
+func float! sicura(int! a, int! b)
+  pre b <> 0
+  result := a / b + a / 2.0
+end
+
+proc opaco(any x)
+  var float! f := x / 2
+end
+
+proc tondo(float! x, int d)
+  pre x > 0
+  var float! a := math.Round(x, 2)
+  var int! b := math.Round(x)
+  var int! c := math.Round(x, 2)
+  var int! e := math.Round(x, d)
+end
+
+func int! dado(int! n)
+  pre n > 0
+  result := math.Rand(n) + 1
+  post 1 <= result <= n
+end
+
+func int! dadoSenzaPre(int! n)
+  result := math.Rand(n)
+end
+
+func any scelto(array[int]! a)
+  pre a.Len > 0
+  result := a[math.Rand(a.Len)]
+end
+
+var int serie := 7
+math.Randomize(3)
+assert serie = 7

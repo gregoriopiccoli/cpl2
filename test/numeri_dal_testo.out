@@ -1,0 +1,30 @@
+12 12 12 -12 7 5
+nil nil nil nil nil nil nil nil nil
+0 0 12 3 2
+9223372036854775807 -9223372036854775808 nil
+12.0 -3.5 0.5 5.0 1000.0 0.25 9223372036854775808.0
+nil nil nil nil nil nil nil nil nil 0.0
+1.0 1.5
+12 12.0 1000.0 nil nil niente -1
+true true
+7 3 1.5 c 4
+4 2 nil nil
+1 1.0 1.0 2026-01-01 10:00:00 09:30:00
+9 2 20 nil
+nan nan nan
+<func any builtin.Max(any values ...) -- built-in>
+<func any builtin.Min(any values ...) -- built-in> <func int builtin.IntVal(str text, int fallback) -- built-in>
+<func float builtin.FloatVal(str text, float fallback) -- built-in> <func any builtin.Val(str text, any fallback) -- built-in>
+2 1
+8
+100 1
+1.5 -1.5 1.5 2.0 nan nan 0.0 -1
+42: int op < with a non int
+48: lt not implemented
+54: parameter 'values' is variadic calling Max
+60: IntVal: text: value 12 is not compatible with type str
+66: too many parameters calling IntVal
+72: float mod with a non number
+78: the right operand of mod is nil
+84: the right operand of mod is nil
+90: integer div with a non integer

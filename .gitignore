@@ -20,6 +20,7 @@
 # p-code: si rigenera dal sorgente, tranne quello scritto dai compilatori di prima
 *.pcd
 !/test/pcd_vecchi/*.pcd
+!/test/native_v4/*.pcd
 
 # librerie native e il C++ generato da compiler --native. Quelli di test/native_v<n>/ si conservano
 /*.so

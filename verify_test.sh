@@ -170,7 +170,7 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
       for (i=1;i<=n;i++) {
         x=v[i]
         if (c=="builtin" && x=="error") continue
-        if (c=="math" && (x=="Pi" || x=="E" || x=="Inf")) continue
+        if (c=="math" && (x=="Pi" || x=="PI" || x=="E" || x=="Inf")) continue
         if (c=="file" && (x=="File" || x=="MemFile")) continue
         if (c=="MemFile" && t["File " x]) continue
         if (c=="socket" && x=="Socket") continue

@@ -211,3 +211,36 @@ func str giri(int! n) native auto
   result := s
 end
 ? giri(1), " ", giri(3)
+
+-- change divisione-float: / fra int, Round con i decimali; Rand resta all'interprete
+func float! quota(int! a, int! b) native auto
+  result := a / b
+end
+func float! tondo(float! x, int! d) native auto
+  result := math.Round(x, d) + math.Round(x)
+end
+func int! dado(int! f) native auto
+  result := math.Rand(f) + 1
+end
+? quota(7, 2), " ", quota(-9, 3), " ", tondo(2.675, 2), " ", tondo(1234.5, -2), " ", dado(1)
+try
+  ? quota(1, 0)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? dado(0)
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- change numeri-dal-testo: mod fra float in C++, i built-in nuovi come passi dell'interprete
+func float! restoF(float! a, float! b) native auto
+  result := a mod b
+end
+func int! leggi(str s) native auto
+  result := IntVal(s, -1) + 1
+end
+func any maggiore(int! a, float! b) native auto
+  result := Max(a, b, nil)
+end
+? restoF(7.5, 2), " ", restoF(-7.5, 2), " ", restoF(-4, 2), " ", restoF(1, 0), " ", leggi("41"), " ", leggi("x"), " ", maggiore(3, 2.5)

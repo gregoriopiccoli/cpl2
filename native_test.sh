@@ -249,7 +249,7 @@ uguale "objects, examples, no -c" "$(cat uso_lista.out)" "$("$I" uso_lista 2>&1)
 uguale "objects, examples, --no-native" "$(cat uso_lista.out)" "$("$I" -c --no-native uso_lista 2>&1)"
 uguale "objects, native_oggetti" "$(cat native_oggetti.out)" "$("$I" -c native_oggetti 2>&1)"
 uguale "objects: interface 4" 1 "$(grep -c '{4,"lista"' lista_native.cpp)"
-(cd v4 && "$C" lista.cpl conti.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
+(cd v4 && "$C" lista.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
 uguale "objects, interface 4" "$(cat uso_lista.out)" "$("$I" -c v4/uso_lista 2>&1)"
 sed 's/peso \* k + 1/peso * k + 2 - 1/' lista.cpl > x; mv x lista.cpl; "$C" lista.cpl
 uguale "objects, changed method" "lista.pcd: note: native 'nodo.somma': the cpl2 body has changed: the cpl2 body is used" "$("$I" -c uso_lista 2>&1 >/dev/null | head -1)"
