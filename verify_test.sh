@@ -145,7 +145,7 @@ function espr(c,n) {
   if (c=="Server") return "server." n
   return c "." n
 }
-BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
+BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "import param"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
 { if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
   else print "? " espr($1,$2) }
 END {

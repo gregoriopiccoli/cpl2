@@ -1894,6 +1894,7 @@ __attribute__((noinline,cold)) static void controllaModuloLocale(const string& n
   throw domain_error("module "+nome+" is local to "+pre.substr(0,pre.size()-1));
 }
 
+static bool theParamImportato=false;       // qualcuno ha importato param: unloadModules non lo azzera (change modulo-param)
 moduleObj* sys::loadModule(string name, const contextObj* chi) {
   // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome, anche se e' il programma
   // principale: il file non si cerca. Vale il nome scritto, da ogni cartella
@@ -1901,6 +1902,7 @@ moduleObj* sys::loadModule(string name, const contextObj* chi) {
   if (it != nativi.end()) return it->second;
   auto nat = moduliNativi().find(name);
   if (nat != moduliNativi().end()) {
+    if (name=="param") theParamImportato=true;
     moduleObj* ctx = new nativeModuleObj(name);
     ctx->lock();
     GC::get().pause();                                    // i built-in nascono qui, prima di essere nel contesto
@@ -3387,6 +3389,84 @@ BUILTIN_FUNC(int, Milliseconds, ())
   auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
   RETURN_INT((int64_t)ms.count());
 END_BUILTIN(Milliseconds)
+
+END_NATIVE_MODULE
+
+// --- il modulo nativo param (change modulo-param): la riga di comando. theArgomenti e' quella del vecchio cpl:
+// [0] l'interprete, [1] il programma com'e' scritto, poi gli argomenti del programma. Li scrive main, e non cambiano
+// piu': le funzioni sono pure
+static vector<string> theArgomenti={"","stdin"};
+static string theEseguibile;
+
+namespace param_param {
+static bool eOpzione(const string& s){return !s.empty() && s[0]=='-';}
+// le grafie di un'opzione: name, oppure -name e --name quando il trattino e' omesso
+static vector<string> grafie(const string& name,const char* chi){
+  if (name.empty()) throw domain_error(string(chi)+": name cannot be empty");
+  if (eOpzione(name)) return {name};
+  return {"-"+name,"--"+name};
+}
+static bool comincia(const string& s,const string& p){return s.compare(0,p.size(),p)==0;}
+}
+
+NATIVE_MODULE_PURO(param)
+
+BUILTIN_FUNC(array_str, Args, ())
+  arrayObj* a=new arrayObj();
+  lockgc_ptr<obj> tieni(a);
+  for (size_t k=2;k<theArgomenti.size();k++) a->append(new strObj(theArgomenti[k]));
+  return a;
+END_BUILTIN(Args)
+
+BUILTIN_FUNC(int, Count, (P_NOTBOOL_DEF(full, false)))
+  int64_t n=1;                                           // il programma
+  for (size_t k=2;k<theArgomenti.size();k++) if (full || !param_param::eOpzione(theArgomenti[k])) n++;
+  RETURN_INT(n);
+END_BUILTIN(Count)
+
+// nil se non c'e': verify lo sa (risNil)
+BUILTIN_FUNC(str, Param, (P_NOTINT_DEF(n, 0), P_NOTBOOL_DEF(full, false)))
+  for (size_t k=0;k<theArgomenti.size();k++) {
+    if (k>=2 && !full && param_param::eOpzione(theArgomenti[k])) continue;
+    if (n--==0) RETURN_STR(theArgomenti[k]);
+  }
+  RETURN_NIL;
+END_BUILTIN(Param)
+
+BUILTIN_FUNC(bool, Opt, (P_NOTSTR(name)))
+  vector<string> g=param_param::grafie(name,"Opt");
+  for (size_t k=2;k<theArgomenti.size();k++)
+    for (const string& s:g) if (theArgomenti[k]==s) RETURN_BOOL(true);
+  RETURN_BOOL(false);
+END_BUILTIN(Opt)
+
+// prima -name e -name=valore; solo se non ci sono, il valore attaccato (-n5), con un trattino solo: cosi' un'opzione
+// lunga che comincia allo stesso modo non si scambia per il valore di una corta che c'e'. nil se manca
+BUILTIN_FUNC(str, Val, (P_NOTSTR(name)))
+  vector<string> g=param_param::grafie(name,"Val");
+  for (size_t k=2;k<theArgomenti.size();k++)
+    for (const string& s:g) {
+      if (theArgomenti[k]==s) RETURN_STR("");
+      if (param_param::comincia(theArgomenti[k],s+"=")) RETURN_STR(theArgomenti[k].substr(s.size()+1));
+    }
+  if (!param_param::comincia(g[0],"--"))
+    for (size_t k=2;k<theArgomenti.size();k++)
+      if (param_param::comincia(theArgomenti[k],g[0])) RETURN_STR(theArgomenti[k].substr(g[0].size()));
+  RETURN_NIL;
+END_BUILTIN(Val)
+
+BUILTIN_FUNC(str, RunningProgram, ())
+  RETURN_STR(theEseguibile);
+END_BUILTIN(RunningProgram)
+
+// la cartella del programma principale, assoluta e con la barra finale
+BUILTIN_FUNC(str, WorkingPath, ())
+  std::error_code ec;
+  std::filesystem::path d=theSys.dirProgramma.empty()?".":theSys.dirProgramma;
+  d=(std::filesystem::absolute(d,ec)/"").lexically_normal();
+  auto u=d.u8string();
+  RETURN_STR(string(u.begin(),u.end()));
+END_BUILTIN(WorkingPath)
 
 END_NATIVE_MODULE
 
@@ -10896,10 +10976,11 @@ static const cliOpzione tabOpzioni[N_OPT]={
 // (codice 0). Per questo `uso()` riceve il FILE* su cui scrivere e non sceglie da
 // se', e `cliOpzioni()` riceve lo stesso puntatore.
 static void uso(FILE* out){
-  fprintf(out,"usage: interpreter [options] <file.pcd>\n");
+  fprintf(out,"usage: interpreter [options] <file.pcd> [arguments of the program]\n");
   cliOpzioni(tabOpzioni,N_OPT,out);
   fprintf(out,"  a name without extension gets .pcd appended\n");
-  fprintf(out,"  after -- every argument is a path\n");
+  fprintf(out,"  after -- the next argument is the file, also when it starts with -\n");
+  fprintf(out,"  what follows the file is for the program: import param\n");
 }
 
 // D1: tre controlli in sequenza, e non uno. Prima gli errori della scansione (opzione
@@ -10930,6 +11011,7 @@ int main(int argc, char** argv){
   leggiOpzione=0;
   noNativeOpzione=0;
   cliInizia(&sc,argc,argv);
+  sc.soloPrimo=1;                                          // il resto della riga e' del programma (change modulo-param)
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
     char msg[600];
@@ -10939,6 +11021,17 @@ int main(int argc, char** argv){
     return 1;
   }
   int rc=-1;
+  {
+    vector<string> riga;
+    rete::argomenti(argc,argv,riga);
+    theArgomenti[0]=riga[0];
+    if (nPercorsi>0) {
+      theArgomenti[1]=riga[sc.indice-1];
+      theArgomenti.insert(theArgomenti.end(),riga.begin()+sc.indice,riga.end());
+    }
+    theEseguibile=rete::eseguibile(argv[0]);
+  }
+  bool eseguito=false;                                     // il programma e' partito: serve alla nota sugli argomenti
   // D4: l'help esce qui, prima di pcodePathFor(), quindi non deriva il percorso, non
   // carica nessun file e non stampa il rapporto del GC che segue la run.
   if (helpOpzione) {
@@ -10978,6 +11071,7 @@ int main(int argc, char** argv){
       auto it=theSys.modules.find(nomeModulo(percorso));
       if (rc!=0 || it==theSys.modules.end()) rc=1;      // non caricato: niente sessione
       else {
+        eseguito=true;
         ctx=it->second;
         dir=theSys.dirOfPath(percorso);
         if (dir.empty()) dir=".";
@@ -11007,8 +11101,10 @@ int main(int argc, char** argv){
           rc=1;
         else
           rc=benchPcd(percorso);
+        eseguito=rc==0;
       }
     } catch (...) {
+      eseguito=true;
       riportaErrore(std::current_exception());
       rc=1;
     }
@@ -11016,6 +11112,12 @@ int main(int argc, char** argv){
   terminaIpc();                                            // change modulo-ipc: prima dei Done nessuno chiama piu' da fuori
   eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora
   terminaIpc();                                            // un Done potrebbe aver registrato un server
+  if (eseguito && theArgomenti.size()>2 && !theParamImportato) {
+    // un'opzione dell'interprete scritta dopo il programma non deve perdersi in silenzio
+    cerr << "note: " << nomeModulo(theArgomenti[1]) << " does not import param: its arguments are ignored:";
+    for (size_t k=2;k<theArgomenti.size();k++) cerr << " " << theArgomenti[k];
+    cerr << endl;
+  }
   if (leggiOpzione && !testOpzione && theTestPassati+theTestFalliti+theLeggiSaltate>0) {
     cerr << "test: " << theTestPassati << " passed, " << theTestFalliti << " failed";
     if (theLeggiSaltate) cerr << ", " << theLeggiSaltate << " skipped";

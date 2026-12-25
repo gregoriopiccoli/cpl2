@@ -141,3 +141,10 @@ eseguirle e confrontare il risultato.
 #### Scenario: sorgente con il nome del modulo
 - **WHEN** si compila un `socket.cpl` senza intestazione
 - **THEN** il compilatore scrive `note: 'socket' is a built-in module: import socket never reads this file`
+
+### Requirement: Descrizione del modulo param
+Le funzioni di `param` SHALL essere descritte in `nativi/param.cpl`, con le regole degli altri moduli interni.
+
+#### Scenario: prova delle descrizioni
+- **WHEN** si esegue `nativi_test.sh`
+- **THEN** ogni firma di `param` e' descritta e uguale a quella dell'interprete

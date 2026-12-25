@@ -1,0 +1,51 @@
+builtin module param
+-- Il modulo nativo param: gli argomenti scritti nella riga di comando dopo il nome del programma. Si usa con: import param
+--   ./interpreter [opzioni dell'interprete] programma [argomenti del programma]
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import param non legge
+-- questo file. Le funzioni sono pure: la riga di comando non cambia mentre il programma gira.
+-- Gli esempi valgono per un programma lanciato senza argomenti.
+
+func array[str] Args() pure native
+  -- Gli argomenti del programma, nell'ordine e come sono scritti, opzioni comprese.
+  -- ritorna: un array nuovo, vuoto se non ci sono argomenti
+  -- esempio: param.Args() -> []
+
+func int Count(bool! full := false) pure >> result >= 1 native
+  -- Quanti sono il programma e i suoi argomenti: l'ultimo indice valido per Param.
+  --   full: false salta gli argomenti che cominciano con -, true li conta tutti
+  -- ritorna: 1 se non ci sono argomenti
+  -- esempio: param.Count() -> 1
+
+func str Param(int! n := 0, bool! full := false) pure native
+  -- Una parola della riga di comando, con i numeri del vecchio cpl.
+  --   n: 0 e' l'interprete, 1 il programma, da 2 in poi gli argomenti
+  --   full: false salta gli argomenti che cominciano con -, true li numera tutti
+  -- ritorna: la parola, o nil se non c'e'
+  -- esempio: param.Param(1) -> esempi
+  -- esempio: param.Param(2) -> nil
+
+func bool Opt(str! name) pure name <> "" >> native
+  -- Dice se fra gli argomenti c'e' un'opzione.
+  --   name: il nome dell'opzione; senza trattino vale per -name e per --name
+  -- ritorna: true se c'e' un argomento uguale
+  -- esempio: param.Opt("v") -> false
+  -- errore: param.Opt("") -> Opt: name cannot be empty
+
+func str Val(str! name) pure name <> "" >> native
+  -- Il valore di un'opzione: 5 per -n=5, --n=5 e -n5. Con -n e basta il valore e' vuoto.
+  --   name: il nome dell'opzione; senza trattino vale per -name e per --name
+  -- ritorna: il valore, sempre come testo, o nil se l'opzione non c'e'
+  -- esempio: param.Val("n") -> nil
+  -- esempio: IntVal(param.Val("n"), 10) -> 10
+  -- errore: param.Val("") -> Val: name cannot be empty
+
+func str RunningProgram() pure native
+  -- Il percorso assoluto dell'interprete in esecuzione.
+  -- ritorna: il percorso, con il nome del file
+  -- esempio: param.RunningProgram().Len > 0 -> true
+
+func str WorkingPath() pure native
+  -- La cartella del programma principale, che puo' essere diversa da quella corrente.
+  -- ritorna: il percorso assoluto con la barra finale, a cui si attacca il nome di un file
+  -- esempio: param.WorkingPath().Right(1) = "/" -> true

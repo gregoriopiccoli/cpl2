@@ -1,0 +1,16 @@
+<module param>
+[] 0 true
+1 1 1
+param_mod nil param_mod nil
+false nil nil 10
+true true true
+[x] []
+<func array[str] param.Args() -- built-in>
+<func int param.Count(bool! full:=false) -- built-in>
+<func str param.Param(int! n:=0, bool! full:=false) -- built-in>
+<func bool param.Opt(str! name) -- built-in> <func str param.Val(str! name) -- built-in>
+<func str param.RunningProgram() -- built-in> <func str param.WorkingPath() -- built-in>
+false
+29: Opt: name cannot be empty
+35: Val: name: value nil is not compatible with type str!
+41: param: names of a native module cannot be assigned

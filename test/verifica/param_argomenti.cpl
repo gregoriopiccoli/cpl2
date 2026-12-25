@@ -1,0 +1,43 @@
+-- change modulo-param: gli argomenti del programma sono ignoti
+import param
+
+func str! manca()
+  var str! s := param.Val("o")            -- non dimostrato: l'opzione puo' mancare
+  result := s
+end
+
+func bool! presente() pure
+  result := param.Opt("v")
+end
+
+func int! quanti()
+  result := param.Count()
+  assert result >= 1
+end
+
+func int! numero()
+  result := IntVal(param.Val("n"), 10)
+end
+
+proc elenco()
+  for each str! s in param.Args()
+    ? s
+  end
+  var str! d := param.WorkingPath() + param.RunningProgram()
+  ? d
+end
+
+var int n := 5
+? param.Param(2)
+assert n = 5                              -- le funzioni di param non cambiano le variabili
+
+proc sbagliato(int! k)
+  ? param.Opt(k)                          -- rifiutato: non e' un testo
+end
+
+import socket
+func str! riceve(socket.Socket! k)
+  state k.Connected
+  var str! s := k.Recv()                  -- non dimostrato: nil quando la connessione e' finita
+  result := s
+end

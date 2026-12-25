@@ -893,6 +893,14 @@ static const char* const testiFirme[]={
   "func int file.Size(str! name)",
   "func date time.Date(bool! utc:=false)",
   "func int time.Milliseconds()",
+  // change modulo-param
+  "func array[str] param.Args()",
+  "func int param.Count(bool! full:=false)",
+  "func str param.Param(int! n:=0, bool! full:=false)",
+  "func bool param.Opt(str! name)",
+  "func str param.Val(str! name)",
+  "func str param.RunningProgram()",
+  "func str param.WorkingPath()",
 };
 
 // change metodo-print: stampare un'istanza esegue il Print della sua classe. nomePrint: un modulo letto
@@ -910,7 +918,7 @@ struct FirmaBI {
   bool puro=true;                  // come bi_puro dell'interprete: typecheck, time, file, File no
   bool muta=false;                 // modifica il ricevente (Append, Insert, Remove, Clear)
   bool conRif=false;               // ha parametri T@ (change intestazione-file): la chiamata resta opaca
-  bool risNil=false;               // il risultato puo' essere nil: any, e file.Open (l'unico RETURN_NIL)
+  bool risNil=false;               // il risultato puo' essere nil: any, file.Open, le letture di un Socket, ipc.Register, param.Val... (i RETURN_NIL)
 };
 static vector<FirmaBI> firmeBI;
 static map<pair<string,string>,int> indiceBI;   // (contenitore, nome) -> firma
@@ -953,7 +961,7 @@ static void leggiFirme(){
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
     static const set<string> nilSocket={"Accept","Recv","ReadLine","Read","ReadAll","GetHost","GetHostByName","GetHostByAddr"};
     f.risNil=f.ris=="any" || (f.cont=="file" && f.nome=="Open") || ((f.cont=="Socket" || f.cont=="socket") && nilSocket.count(f.nome)) ||
-             (f.cont=="ipc" && (f.nome=="Register" || f.nome=="Object"));
+             (f.cont=="ipc" && (f.nome=="Register" || f.nome=="Object")) || (f.cont=="param" && (f.nome=="Param" || f.nome=="Val"));
     indiceBI[{f.cont,f.nome}]=(int)firmeBI.size();
     firmeBI.push_back(f);
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
@@ -961,7 +969,7 @@ static void leggiFirme(){
   nomiBuiltin.insert("error");
 }
 // i moduli nativi: l'import di uno di questi nomi non legge mai un file
-static const set<string> moduliNativiBI={"time","file","math","socket","ipc"};
+static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param"};
 // i simboli degli import di moduli nativi del modulo verificato (import math)
 static set<string> nativiImportati;
 // le costanti dei moduli nativi (math.Pi...): float
@@ -3198,7 +3206,9 @@ struct Esec {
     if (t=="int") return nuovoDi(C(),T_INTN,true);
     if (t=="bool") return nuovoDi(C(),T_BOOLN,true);
     if (t=="str" || t=="float" || t=="date" || t=="datetime" || t=="clocktime") {
-      Val v=nuovoDi(C(),T_OTHERN,true); v.di="#"+t; v.esatta=true; return v;
+      Val v=nuovoDi(C(),f.risNil?T_OTHER:T_OTHERN,true); v.di="#"+t; v.esatta=true;
+      if (f.risNil) C().assioma(eOr(tagE(v,0),tagE(v,3)));     // Socket.Recv, param.Val...: il testo o nil
+      return v;
     }
     if (t=="int|float") {
       // un int o un float
@@ -3539,6 +3549,7 @@ struct Esec {
     if (delSocket) effettoSocket(f,r,ric);
     if (f.cont=="builtin" && (f.nome=="IntVal" || f.nome=="FloatVal" || f.nome=="Val")) r=numeroDalTesto(f.nome,arg);
     if (f.cont=="builtin" && (f.nome=="Max" || f.nome=="Min")) r=estremo(f.nome=="Max",arg);
+    if (f.cont=="param" && f.nome=="Count") C().assioma(eOp(">=",r.i,"1"));      // il programma c'e' sempre
     if (f.cont=="math" && f.nome=="Rand" && !arg.empty() && tagE(arg[0],1)=="true")       // 0 <= risultato < range
       fattoSulCammino(eOr(eNot(eOp(">=",arg[0].i,"1")),eAnd(eOp(">=",r.i,"0"),eOp("<",r.i,arg[0].i))));
     if (f.cont=="math" && f.nome=="Round") {                    // senza digits (o nil) un int, con un int un float
@@ -7017,7 +7028,7 @@ static void leggiModelli(int g,int k){
 static void calcolaStabili(){
   stabili.clear();
   for (const Ins& x:prg) {
-    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc") return;
+    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc" && x.op!="param") return;
   }
   vector<int> dentro(prg.size()+1,0);
   for (int k=0;k<(int)prg.size();k++) {

@@ -295,7 +295,7 @@ classi non hanno ancora una stampa propria.
 ## 6. L'opzione `--laws`/`-l`
 
 ```sh
-./interpreter -l prog          # anche: ./interpreter prog --laws
+./interpreter -l prog          # l'opzione va prima del programma
 ./interpreter -l -c prog       # con il controllo di tipo
 ```
 

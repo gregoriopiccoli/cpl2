@@ -9,13 +9,13 @@ recenti del loro p-code prima di caricarli, per il programma principale e per i 
 
 ### Requirement: L'opzione --jit esiste solo nella forma lunga
 
-L'interprete SHALL riconoscere l'opzione `--jit`, senza valore, in qualunque posizione della riga
+L'interprete SHALL riconoscere l'opzione `--jit`, senza valore, prima del programma
 come le altre opzioni, e SHALL elencarla nelle istruzioni d'uso. Non SHALL esistere una forma
 corta: `-j` SHALL essere un'opzione sconosciuta.
 
 #### Scenario: opzione dopo il percorso
 - **WHEN** l'utente esegue `./interpreter fib --jit`
-- **THEN** l'interprete esegue `fib.pcd` con la ricompilazione automatica attiva
+- **THEN** l'interprete esegue `fib.pcd` senza ricompilare, con `--jit` come argomento del programma
 
 #### Scenario: forma corta inesistente
 - **WHEN** l'utente esegue `./interpreter -j fib`

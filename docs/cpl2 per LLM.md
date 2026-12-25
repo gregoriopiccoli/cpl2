@@ -39,6 +39,7 @@ uscita reale.
 ./interpreter -c prog.pcd      # -c accende il controllo dei tipi: usalo sempre
 ./interpreter -c --jit prog    # compila da solo il programma e i moduli importati
 ./interpreter -c --laws prog   # esegue anche le istruzioni test
+./interpreter -c prog a.txt -v # quello che segue prog sono i suoi argomenti (import param)
 ./verify prog.pcd              # cerca di dimostrare i contratti (serve z3)
 ```
 
@@ -787,15 +788,18 @@ true false
   `Connect`, `Send`, `Write` danno `false` se non riescono, `Accept` e le letture `nil` (anche alla fine della connessione): **guarda sempre il
   risultato**; il motivo è in `s.Error`, `s.TimedOut` dice se il tempo è scaduto. Stati `Closed`, `Bound`, `Listening`, `Connected`; un metodo nello
   stato sbagliato è un errore (`Send: the socket is not connected`). `s.Port`, `s.Addr`.
+- **`param`** (riga di comando): `param.Args()` è l'`array[str]` degli argomenti, opzioni comprese; `param.Opt("v")` dice se c'è `-v` o `--v`;
+  `param.Val("n")` è il testo di `-n=5` o `-n5`, `nil` se manca: per un numero `IntVal(param.Val("n"), 10)`. `param.WorkingPath()` è la cartella del
+  programma, con la barra finale. Le opzioni dell'interprete vanno prima del programma: `./interpreter -c prog -v`.
 - **`ipc`** (oggetti di un altro programma, stessa macchina): `ipc.Register("conto", Conto(), group := "")` offre un'istanza (dà un `ipc.Server`, `nil` se il
   nome è usato), `ipc.Serve()` serve le chiamate finché ci sono server (`ipc.Serve(ms)` al massimo `ms` millisecondi), `s.Unregister()` la toglie. Di là:
   `var ipc.Proxy c := ipc.Object("conto")` (`nil` se non c'è; `timeout := ms`), poi `c.Versa(5)`. Argomenti e risultati sono copie, niente `@x`; un errore
   del metodo arriva a chi chiama. `ipc.Servers(group := "g")` è l'elenco dei nomi.
 - Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
-- Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, espressioni regolari, JSON.
+- Non ci sono lettura da tastiera, espressioni regolari, JSON.
 
 Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl`,
-`nativi/socket.cpl`, `nativi/ipc.cpl` e `nativi/time.cpl`.
+`nativi/param.cpl`, `nativi/socket.cpl`, `nativi/ipc.cpl` e `nativi/time.cpl`.
 
 ## 13. Funzioni utili da copiare
 

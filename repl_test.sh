@@ -109,7 +109,8 @@ input 'var any state := 1' '? state' 'import file' 'var file.MemFile m := file.M
 # --- opzioni
 input 'var int n := "a"' '? 3';                                  caso "con il check di tipo" 0 "3" "is not compatible with type int" -- "$I" -i -c
 input '';                                                        caso "con la misura" 1 "" "-i and -b cannot be combined" -- "$I" -i -b prog.pcd
-input '';                                                        caso "due percorsi" 1 "" "usage: interpreter" -- "$I" -i prog.pcd prog.pcd
+# dopo il programma gli argomenti sono suoi (change modulo-param)
+input 'import param' '? param.Args()';                            caso "argomenti del programma" 0 "[prog.pcd,-b]" "" -- "$I" -i prog.pcd prog.pcd -b
 "$I" --help | grep -q -- "--interactive, -i" && echo "ok      uso con --interactive, -i" || { echo "FAILED  uso con --interactive, -i"; falliti=$((falliti+1)); }
 mkdir -p solo; cp "$I" solo/
 input '? 1';                                                     caso "interprete senza compilatore" 1 "" "jit: compiler not found: " -- solo/interpreter -i

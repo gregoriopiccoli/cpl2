@@ -33,7 +33,7 @@ reali. Il modulo degli esempi si chiama `m`.
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
   `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
   l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
-  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `socket`, `ipc` non si cercano. I moduli
+  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc` non si cercano. I moduli
   letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
   vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
@@ -941,7 +941,7 @@ parametri.
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
 metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
 genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
-le funzioni dei moduli nativi `math`, `time`, `file`, `socket`, `ipc` lette dal simbolo del loro `import`. Una chiamata
+le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc` lette dal simbolo del loro `import`. Una chiamata
 con argomenti posizionali dà:
 
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
@@ -952,7 +952,7 @@ con argomenti posizionali dà:
    abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
    un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
-   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `ipc.Register` e `ipc.Object`; `Keys()` è un `array[str]`;
+   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `ipc.Register`, `ipc.Object`, `param.Param` e `param.Val`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
    `typecheck`, le funzioni di `time`, `file`, `socket` e `ipc` e i metodi di `File`, `Socket` e `Server` sono chiamate con effetti;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in

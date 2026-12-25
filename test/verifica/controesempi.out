@@ -1,3 +1,4 @@
+nil
 aritmetica:21: integer overflow
 aritmetica:39: integer division by zero
 aritmetica:39: integer overflow
@@ -155,9 +156,9 @@ stati_verify:89: ospite: the instance is not in state stati_verify.Porta.Aperta
 stati_verify:20: the left operand of > is nil
 stati_verify:102: the left operand of > is nil
 stati_verify:121: not with a non boolean expression
-controesempi:50: rompi: the invariant of line 6 of invarianti_classe.C is false
+controesempi:51: rompi: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:58: D: the invariant of line 25 of invarianti_classe.D is false
-controesempi:50: P: the invariant of line 31 of invarianti_classe.P is false
+controesempi:51: P: the invariant of line 31 of invarianti_classe.P is false
 invarianti_classe:63: x: the invariant of line 6 of invarianti_classe.C is false
 invarianti_classe:77: x: the invariant of line 6 of invarianti_classe.C is false
 moduli_q:12: pre failed
@@ -268,3 +269,5 @@ numeri_dal_testo:47: idiv not implemented
 numeri_dal_testo:51: float mod with a non number
 numeri_dal_testo:55: IntVal: text: value 0 is not compatible with type str
 numeri_dal_testo:4: n: value nil is not compatible with type int!
+param_argomenti:35: Opt: name: value 0 is not compatible with type str!
+param_argomenti:5: s: value nil is not compatible with type str!

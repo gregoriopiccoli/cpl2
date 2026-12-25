@@ -9,9 +9,11 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <system_error>
 #ifdef _WIN32
   #include <winsock2.h>
+  #include <shellapi.h>
   #include <ws2tcpip.h>
   typedef int lunghezza;
   static int ultimoErrore(){return WSAGetLastError();}
@@ -808,5 +810,57 @@ std::string chiaveCasuale(){
   return r;
 }
 #endif
+
+
+// --- il programma in esecuzione e la sua riga di comando (change modulo-param)
+
+static std::string utf8Di(const std::filesystem::path& p){
+  auto u=p.u8string();
+  return std::string(u.begin(),u.end());
+}
+
+std::string eseguibile(const char* argv0){
+  std::error_code ec;
+#ifdef _WIN32
+  std::vector<wchar_t> b(32768);
+  DWORD n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());
+  if (n>0 && n<b.size()) return utf8Di(std::filesystem::path(std::wstring(b.data(),n)));
+#else
+  std::filesystem::path p=std::filesystem::read_symlink("/proc/self/exe",ec);
+  if (!ec) return utf8Di(p);
+  // senza /proc: argv[0], cercato nel PATH quando non ha una directory
+  if (strchr(argv0,'/')==nullptr) {
+    const char* path=getenv("PATH");
+    std::string s=path!=nullptr?path:"";
+    for (size_t a=0;a<=s.size();) {
+      size_t b=s.find(':',a);
+      if (b==std::string::npos) b=s.size();
+      std::filesystem::path q=std::filesystem::path(b>a?s.substr(a,b-a):".")/argv0;
+      if (std::filesystem::is_regular_file(q,ec)) return utf8Di(std::filesystem::absolute(q,ec).lexically_normal());
+      a=b+1;
+    }
+  }
+#endif
+  return utf8Di(std::filesystem::absolute(argv0,ec).lexically_normal());
+}
+
+void argomenti(int argc,char** argv,std::vector<std::string>& r){
+  r.assign(argv,argv+argc);
+#ifdef _WIN32
+  // argv e' nella codifica locale; se il runtime C ha espanso i caratteri jolly i conti non tornano, e resta argv
+  int n=0;
+  wchar_t** w=CommandLineToArgvW(GetCommandLineW(),&n);
+  if (w!=nullptr && n==argc)
+    for (int k=0;k<n;k++) {
+      int m=WideCharToMultiByte(CP_UTF8,0,w[k],-1,nullptr,0,nullptr,nullptr);
+      if (m<=0) continue;
+      std::string t(m,0);
+      WideCharToMultiByte(CP_UTF8,0,w[k],-1,&t[0],m,nullptr,nullptr);
+      t.resize(m-1);
+      r[k]=t;
+    }
+  if (w!=nullptr) LocalFree(w);
+#endif
+}
 
 }

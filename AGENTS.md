@@ -211,8 +211,8 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 ## Running a program — one path, plus options
 
-`./interpreter` takes **one path**: the p-code to run. Options have a long and a short spelling and
-may go **before or after** the path: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
+`./interpreter [options] <path> [arguments]`: **options go before the path**; everything after it, `-c` and `--` included, belongs to
+the program (`param`, change modulo-param). Options have a long and a short spelling: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
 (report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
 spelling: recompile stale sources, see below), `--no-native` (long only: ignore the native libraries), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
 (run the program's `test` statements, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
@@ -277,8 +277,8 @@ only**, so `dir.d/x` stays `dir.d/x.pcd`. A name that already has an extension i
 `./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code, and
 `./interpreter y.txt` reports `cannot open p-code file: y.txt`.
 
-Options are recognized anywhere on the line, long (`--bench`, `--help`) or short (`-b`, `-h`),
-and `--` ends option recognition so everything after it is a path. An argument starting with `-`
+Options are recognized before the path, long (`--bench`, `--help`) or short (`-b`, `-h`),
+and `--` ends option recognition so the next argument is the path. An argument starting with `-`
 that is not the lone `-` is an **option**, not a path: an unrecognized one is reported as unknown
 on stderr and nothing runs — that includes `-bench`, the old single-dash spelling that no longer
 exists (`./interpreter -bench mio.pcd` is an error now). `./interpreter -b -- mio.pcd` measures
@@ -298,7 +298,7 @@ nanobench table *and* that report.
 **`--interactive`/`-i`** (change repl) opens an interactive session: `./interpreter -i` on an empty
 module named `stdin`, `./interpreter -i prog.pcd` after running `prog` in `prog`'s module (also when
 `prog` stopped on a runtime error: the module is cached before it runs; a file that doesn't load is
-exit 1, no session). Zero or one path; `-i -b` is `-i and -b cannot be combined` + usage, exit 1;
+exit 1, no session). Zero or one path, then the program's arguments; `-i -b` is `-i and -b cannot be combined` + usage, exit 1;
 it combines with `-c`, `--jit`, `--gc`. `sessione()` reads stdin a line at a time into a **piece**
 and after every line runs `compiler --repl < pezzo.cpl > pezzo.pcd` in a temporary directory
 (`jitCompilaPezzo` in `jit.cpp`, the compiler found like `--jit`'s, checked before anything runs:
@@ -358,8 +358,7 @@ functions"; `reads`/`modifies` are done, see "`reads` and `modifies`"; ghost fun
 y.y)` (the file imports `math`; a first version used Newton's square root), `euclidea` is `pure`; then
 tests with 5 points (`punto(x, y)`, a pure helper building a `point`; `test euclidea for each [p1 ...
 p5]` plus six exact distances): `./interpreter -c -l purefunctions` gives `test: 7 passed, 0
-failed`). Plain `./interpreter` is **not** a smoke test: with no arguments, with
-more than one path, and with the benchmark flag and no path it prints usage on stderr and exits 1
+failed`). Plain `./interpreter` is **not** a smoke test: with no arguments and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
 Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
@@ -2584,6 +2583,16 @@ a `Proxy` as an argument. Tests: `test/ipc_mod.cpl` (a program calling itself), 
 random programs disturbed by another process: `ipc_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (25 of them in `verify_test.sh`). The `_WIN32` branches were never compiled. Manual:
 `docs/ipc in cpl2.md` (in this one and in `docs/socket in cpl2.md` every ```` ```cpl2 ```` block is a whole program with its output; those with `file=` make an example of several programs, started together), `docs/verify in cpl2.md` 5.4. Spec: `ipc-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`, `test-suite`); the change is
 archived as `2026-12-25-modulo-ipc` with one open task, the check on Windows.
+
+The native module **`param`** (change modulo-param): the command line, pure. `Args()` (the program's arguments), and the functions of the old `cpl`: `Count`, `Param`
+(0 = interpreter, 1 = program, 2.. = arguments: the numbers of the old source, not of its manual), `Opt`, `Val` (first `-n`/`-n=v`, then the attached `-n5`), `RunningProgram`, `WorkingPath`.
+`cliScansione::soloPrimo` (set only by the interpreter) stops the scan after the first path; `main` fills `theArgomenti`. If nobody imports `param`, a note on stderr lists the
+ignored arguments, so that an option written after the program is not lost in silence. `rete::argomenti`/`eseguibile` hold the system parts (`GetCommandLineW` on Windows, never compiled). A user module
+named `param` can no longer be imported (confirmed by the project owner, 2026-12-25). `verify`: `FirmaBI::risNil` now makes a `str` result possibly `nil` in `risultatoBI`: before, `Socket.Recv` and the other
+reads of `socket` were believed never `nil` and a `str!` slot was wrongly `proved`. **A built-in with `RETURN_NIL` must be in `risNil`.** Callgrind: start-up only (+21k `Ir`). Not done: declared options with
+generated help, an exit code chosen by the program. Tests: `test/param_mod.cpl`, `make && ./param_test.sh [<interpreter>]` (needs `python3`), `test/verifica/param_argomenti.cpl`. Manual: `docs/moduli in cpl2.md` 4.7. Spec:
+`openspec/specs/param-module` (plus requirements in `interpreter-cli`, `jit-compilation`, `contract-verifier`, `builtin-descriptions`); the change is archived as
+`2026-12-25-modulo-param` with one open task, the check on Windows.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`

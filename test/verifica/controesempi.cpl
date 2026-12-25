@@ -27,6 +27,7 @@ import chiamate_builtin
 import domini_builtin
 import divisione
 import numeri_dal_testo
+import param_argomenti
 import unioni_alias_enum
 import cicli_errori
 import nomi_membri
@@ -389,3 +390,5 @@ prova(numeri_dal_testo.quoziente, 1.5)
 prova(numeri_dal_testo.restoStr, 1.5)
 prova(numeri_dal_testo.testoIntero, 0)
 prova(numeri_dal_testo.senza, nil)
+prova(param_argomenti.sbagliato, 0)
+prova(param_argomenti.manca)

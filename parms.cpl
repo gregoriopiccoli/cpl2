@@ -1,0 +1,36 @@
+-- parametri variadici 
+-- tutti i valori passati oltre i parametri noti vengono catturati come array dal parametro "<nome> ..."
+proc pa(int a ...)
+  var int i
+  for i:=0 to a.Len()-1
+    ? 'a[',i,']=',a[i]
+  end
+end
+
+pa(1,2,3)
+pa(1,10,100,1000,10000,100000)
+
+-- parametri nominati variadici 
+-- tutti i valori passati come parametri nominati e che non esistono come parametri regolari vengono cattutati come dizionario dal parametro "<nome>*"
+proc pd(int d*)
+  var int v
+  var str k
+  for each v,k in d
+    ? k,':',v
+  end
+end
+
+pd(a:=1,b:=2,c:=3)
+
+-- esempio con tutti i tipi di parametri
+proc pc(int i, str s, any a ..., any d*)
+end
+
+proc pr(int@ x)
+  x:=100
+end
+
+var int x
+pr(@x)
+? x
+  

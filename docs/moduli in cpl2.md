@@ -299,6 +299,7 @@ file:
 | `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
 | `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
 | `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
+| `param` | gli argomenti della riga di comando: `Args`, `Opt`, `Val`, `Param`, `Count`, `RunningProgram`, `WorkingPath` (sezione 4.7) |
 | `socket` | le connessioni di rete: il tipo `socket.Socket`, `GetHost`, `GetHostByName`, `GetHostByAddr` (sezione 4.5) |
 | `ipc` | usare gli oggetti di un altro programma: `Register`, `Object`, `Servers`, `Serve`, i tipi `ipc.Server` e `ipc.Proxy` (sezione 4.6) |
 
@@ -746,6 +747,68 @@ cpl2. Chi ascolta usa `Bind`, `Listen` e `Accept`, chi chiama usa `Connect`; poi
 Con `import ipc` un programma chiama i metodi degli oggetti di un altro programma, sulla stessa macchina: `ipc.Register("conto", Conto())` e
 `ipc.Serve()` da una parte, `ipc.Object("conto").Versa(50)` dall'altra. Il manuale è `docs/ipc in cpl2.md`.
 
+### 4.7 Il modulo `param`
+
+Con `import param` un programma legge gli argomenti scritti nella riga di comando dopo il suo nome:
+
+```sh
+./interpreter [opzioni dell'interprete] programma [argomenti del programma]
+```
+
+**Quello che segue il nome del programma è tutto suo**, anche un'opzione come `-c`: il controllo dei tipi si accende con
+`./interpreter -c conta`, mentre in `./interpreter conta -c` l'opzione arriva a `conta`. Se nessun modulo importa `param`, gli argomenti non
+servono a niente e alla fine l'interprete lo dice: `note: conta does not import param: its arguments are ignored: -c`.
+
+Un programma che conta le righe dei file, `conta.cpl`:
+
+```
+import param
+import file
+
+var int! massimo := IntVal(param.Val("max"), 1000)
+for each str! nome in param.Args() with nome.Left(1) <> "-"
+  var file.File f := file.Open(nome)
+  if f = nil
+    ? nome, ": non si apre"
+  else
+    var int righe := 0
+    while not f.Eof() and righe < massimo
+      f.Read()
+      righe := righe + 1
+    end
+    f.Close()
+    ? nome, ": ", righe
+    if param.Opt("v")
+      ? "  da ", param.WorkingPath()
+    end
+  end
+end
+```
+
+```sh
+./interpreter -c conta dati.txt manca.txt -max=2 -v
+```
+
+| funzione | risultato |
+|---|---|
+| `Args()` | un `array[str]` nuovo con gli argomenti, opzioni comprese; vuoto se non ce ne sono |
+| `Opt(name)` | `true` se c'è l'opzione: `Opt("v")` trova `-v` e `--v`, `Opt("-v")` solo `-v` |
+| `Val(name)` | il valore, sempre come testo: `5` per `-n=5`, `--n=5` e `-n5`; vuoto per `-n` da solo; `nil` se l'opzione manca |
+| `Param(n, full := false)` | una parola della riga: `0` è l'interprete, `1` il programma, da `2` gli argomenti; `nil` se non c'è |
+| `Count(full := false)` | quanti sono il programma e gli argomenti |
+| `RunningProgram()` | il percorso dell'interprete |
+| `WorkingPath()` | la cartella del programma, con la barra finale |
+
+- `Param` e `Count` hanno i numeri del vecchio cpl. Saltano gli argomenti che cominciano con `-`, a meno di `full := true`. Nei programmi nuovi
+  è più semplice `Args()`.
+- Un numero si legge con `IntVal(param.Val("max"), 1000)`: vale 1000 sia quando l'opzione manca sia quando non è un numero.
+- `-n 5`, con lo spazio, sono due argomenti: `Val("n")` è vuoto.
+- `Val` cerca prima `-n` e `-n=...`, e solo dopo il valore attaccato: con `-output=x -o=y`, `Val("o")` è `y`. Ma se `-o` manca, `-output=x`
+  sembra un `-o` con il valore `utput=x`: per le opzioni di una lettera conviene non averne altre, con un trattino solo, che cominciano allo stesso modo.
+- Le funzioni sono pure, quindi si usano anche in un `pre` o in una func `pure`. Per `verify` gli argomenti sono ignoti: `Val` e `Param` possono dare
+  `nil`.
+- In una sessione interattiva gli argomenti si danno dopo il programma: `./interpreter -i prog a b`.
+
 ---
 
 ## 5. `thismodule`
@@ -896,8 +959,8 @@ nella cartella corrente).
 ## 11. Cosa non c'è ancora
 
 - `from m import x as y`, `from m import *`.
-- Numeri casuali (un modulo `random`, non puro).
 - Nel modulo `socket`: IPv6, UDP, connessioni cifrate, aspettare più socket insieme, servire più clienti nello stesso momento.
+- Nel modulo `param`: le opzioni dichiarate, con l'aiuto generato; un codice di uscita scelto dal programma.
 - Nel modulo `ipc`: altre macchine, più chiamate servite nello stesso momento, chiamate che non aspettano la risposta, un `Proxy` come argomento.
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi mai salvati (`var default` esclude solo il valore vuoto), il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.

@@ -48,6 +48,7 @@ typedef struct {
   int errore;          // CLI_ERRORE_* : perche' la scansione si e' fermata
   const char* erroreNome;   // l'argomento che ha causato l'errore
   const char* erroreValore; // il valore che l'ha seguita, se c'era
+  int soloPrimo;            // 1 (change modulo-param): la scansione finisce al primo percorso, il resto resta da argv[indice]
 } cliScansione;
 
 // lunghezza del nome dell'opzione, cioe' la parte che precede un eventuale '='.
@@ -96,6 +97,7 @@ void cliInizia(cliScansione* s,int argc,char** argv){
 	s->errore=CLI_ERRORE_NESSUNO;
 	s->erroreNome=NULL;
 	s->erroreValore=NULL;
+	s->soloPrimo=0;
 }
 
 // scansiona tutta la command line: riconosce le opzioni dichiarate in tab,
@@ -104,6 +106,8 @@ void cliInizia(cliScansione* s,int argc,char** argv){
 // max vuol dire che sono troppi, e in quel caso in pos[] ne sono salvati solo i
 // primi max. Le opzioni si riconoscono in qualunque posizione e "--" termina il
 // riconoscimento (D3).
+// Con s->soloPrimo si ferma dopo il primo percorso: gli argomenti da argv[s->indice] in poi non si guardano,
+// sono del programma da eseguire (change modulo-param).
 int cliScansiona(cliScansione* s,const cliOpzione* tab,int n,const char** pos,int max){
 	while (s->indice<s->argc&&s->errore==CLI_ERRORE_NESSUNO){
 		const char* a=s->argv[s->indice];
@@ -152,6 +156,10 @@ int cliScansiona(cliScansione* s,const cliOpzione* tab,int n,const char** pos,in
 		}else{
 			if (s->nPosizionali<max) pos[s->nPosizionali]=a;
 			s->nPosizionali++;
+			if (s->soloPrimo){
+				s->indice++;
+				return s->nPosizionali;
+			}
 		}
 		s->indice++;
 	}
@@ -160,6 +168,7 @@ int cliScansiona(cliScansione* s,const cliOpzione* tab,int n,const char** pos,in
 		if (s->nPosizionali<max) pos[s->nPosizionali]=s->argv[s->indice];
 		s->nPosizionali++;
 		s->indice++;
+		if (s->soloPrimo) break;
 	}
 	return s->nPosizionali;
 }

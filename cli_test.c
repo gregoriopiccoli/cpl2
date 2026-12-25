@@ -102,6 +102,22 @@ int main(void){
 	scansiona(3,"-b","fib.pcd","primo.pcd");
 	verifica("opzione prima di piu' percorsi",a.bench==1&&nPos==2);
 
+	// --- soloPrimo (change modulo-param): dopo il primo percorso non si guarda piu' niente
+	{
+		char* argv[6]={(char*)"prog",(char*)"-b",(char*)"p.pcd",(char*)"-z",(char*)"--",(char*)"x"};
+		ambienteInizia();
+		cliInizia(&s,6,argv);
+		s.soloPrimo=1;
+		nPos=cliScansiona(&s,a.tab,NOPZIONI_TEST,pos,8);
+		verifica("soloPrimo: il resto non si guarda",s.errore==CLI_ERRORE_NESSUNO&&a.bench==1&&nPos==1&&s.indice==3);
+		argv[1]=(char*)"--"; argv[2]=(char*)"-b";
+		ambienteInizia();
+		cliInizia(&s,6,argv);
+		s.soloPrimo=1;
+		nPos=cliScansiona(&s,a.tab,NOPZIONI_TEST,pos,8);
+		verifica("soloPrimo dopo --",s.errore==CLI_ERRORE_NESSUNO&&a.bench==0&&nPos==1&&strcmp(pos[0],"-b")==0&&s.indice==3);
+	}
+
 	// --- separazione fra opzioni e percorsi
 	scansiona(0);
 	verifica("nessun argomento",s.errore==CLI_ERRORE_NESSUNO&&nPos==0&&a.bench==0);

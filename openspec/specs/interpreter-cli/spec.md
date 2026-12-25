@@ -10,8 +10,8 @@ caricare.
 ## Requirements
 
 ### Requirement: Selezione del file da eseguire
-L'interprete SHALL eseguire il p-code derivato dal percorso indicato come unico percorso
-della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
+L'interprete SHALL eseguire il p-code derivato dal primo argomento che non e' una sua opzione, e SHALL
+misurarlo quando l'opzione di misura e' presente. Gli argomenti successivi sono del programma.
 
 #### Scenario: Esecuzione del file indicato
 - **WHEN** l'utente esegue `./interpreter fib.pcd` e `fib.pcd` e' un p-code valido
@@ -23,7 +23,7 @@ della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Piu' di un argomento
 - **WHEN** l'utente esegue `./interpreter primo.pcd fib.pcd`
-- **THEN** l'interprete stampa le istruzioni d'uso su stderr, senza un messaggio dedicato, non esegue nessun programma e termina con codice di uscita 1
+- **THEN** l'interprete esegue `primo.pcd`, con `fib.pcd` come suo argomento
 
 #### Scenario: Flag `-bench` senza percorso
 - **WHEN** l'utente esegue `./interpreter -b`
@@ -31,7 +31,7 @@ della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Flag `-bench` con piu' percorsi
 - **WHEN** l'utente esegue `./interpreter -b primo.pcd fib.pcd`
-- **THEN** l'interprete stampa le istruzioni d'uso su stderr, senza un messaggio dedicato, non misura nessun programma e termina con codice di uscita 1
+- **THEN** l'interprete misura `primo.pcd`, con `fib.pcd` come suo argomento
 
 #### Scenario: Argomento che sembra un'opzione
 - **WHEN** l'utente esegue `./interpreter -w fib.pcd`
@@ -39,29 +39,16 @@ della command line, e SHALL misurarlo quando l'opzione di misura e' presente.
 
 #### Scenario: Flag in posizione non riconosciuta
 - **WHEN** l'utente esegue `./interpreter primo.pcd -b`
-- **THEN** l'interprete riconosce `-b` anche in coda alla riga e misura `primo.pcd`, invece di segnalare che accetta un solo argomento
+- **THEN** l'interprete esegue `primo.pcd` una volta, con `-b` come suo argomento
 
 #### Scenario: Flag scritto con due trattini
 - **WHEN** l'utente esegue `./interpreter --bench fib.pcd`
 - **THEN** l'interprete riconosce `--bench` come opzione e misura `fib.pcd`
 
-### Requirement: Le opzioni non contano come percorsi
-Le opzioni SHALL poter comparire prima o dopo il percorso, con lo stesso effetto, e SHALL NOT
-essere contate come percorsi.
-
-#### Scenario: opzione dopo il percorso
-- **WHEN** l'utente esegue `./interpreter x.pcd -c` e `x.pcd` e' un p-code valido
-- **THEN** l'interprete esegue `x.pcd` con il check di tipo acceso, come con `./interpreter -c x.pcd`
-
-#### Scenario: opzione che non e' un percorso
-- **WHEN** l'utente esegue `./interpreter x.pcd -g`
-- **THEN** l'interprete esegue `x.pcd` e poi stampa il report del GC, senza segnalare due percorsi
-
 ### Requirement: Senza un solo percorso l'interprete non esegue niente
-Senza percorsi (salvo con l'opzione interattiva), con piu' di un percorso, o con l'opzione di
-misura senza percorsi, l'interprete SHALL produrre le istruzioni d'uso su stderr e terminare con codice di uscita 1, senza eseguire
-ne' misurare alcun programma, a meno che sia presente l'opzione di help: in quel caso vale il
-requisito sull'opzione di help.
+Senza percorso, salvo con l'opzione interattiva o con quella dei test dell'interprete, l'interprete SHALL produrre le istruzioni
+d'uso su stderr e terminare con codice di uscita 1, senza eseguire ne' misurare alcun programma, a meno che sia
+presente l'opzione di help: in quel caso vale il requisito sull'opzione di help.
 
 #### Scenario: solo un'opzione
 - **WHEN** l'utente esegue `./interpreter -c`
@@ -100,7 +87,7 @@ sono richieste con l'opzione di help, con codice di uscita 0.
 
 ### Requirement: Opzione di tipo-check `--typecheck` e `-c`
 L'interprete SHALL riconoscere l'opzione di tipo-check con le due grafie `--typecheck` e `-c`,
-in qualunque posizione della command line, come opzione senza valore. Quando l'opzione e'
+prima del percorso, come opzione senza valore. Quando l'opzione e'
 presente, l'esecuzione o la misura del p-code indicato SHALL avvenire con il check di tipo
 attivato; quando e' assente, il check resta disattivato. La grafia a un solo trattino
 `-typecheck` non esiste: resta opzione sconosciuta.
@@ -115,7 +102,7 @@ attivato; quando e' assente, il check resta disattivato. La grafia a un solo tra
 
 #### Scenario: Opzione in coda alla riga
 - **WHEN** l'utente esegue `./interpreter type_check_err.pcd -c`
-- **THEN** l'interprete riconosce `-c` anche dopo il percorso e lo esegue con il check attivato
+- **THEN** l'interprete esegue il programma senza il check, con `-c` come suo argomento
 
 #### Scenario: Opzione senza valore richiesta male
 - **WHEN** l'utente esegue `./interpreter -c=on type_check_err.pcd`
@@ -142,8 +129,7 @@ attivato; quando e' assente, il check resta disattivato. La grafia a un solo tra
 - **THEN** le istruzioni d'uso riportano che il check di tipo si attiva con `--typecheck` o `-c` e che cosa fa, generate dalla stessa tabella delle altre opzioni
 
 ### Requirement: Opzione di help `-h` e `--help`
-L'interprete SHALL riconoscere l'opzione di help con le due grafie `--help` e `-h`, in
-qualunque posizione della command line. Quando l'opzione e' presente SHALL stampare le
+L'interprete SHALL riconoscere l'opzione di help con le due grafie `--help` e `-h`, prima del percorso. Quando l'opzione e' presente SHALL stampare le
 istruzioni d'uso sullo standard output, SHALL NOT eseguire ne' misurare alcun programma e
 SHALL terminare con codice di uscita 0, qualunque cosa contenga il resto della riga. Le
 diagnostiche di command line sbagliata hanno la precedenza sull'help. Dopo il terminatore
@@ -163,7 +149,7 @@ diagnostiche di command line sbagliata hanno la precedenza sull'help. Dopo il te
 
 #### Scenario: Help in coda alla riga
 - **WHEN** l'utente esegue `./interpreter fib.pcd -h` e `fib.pcd` e' un p-code valido
-- **THEN** l'interprete stampa l'help sullo standard output e termina con codice 0, senza eseguire `fib.pcd`
+- **THEN** l'interprete esegue `fib.pcd`, con `-h` come suo argomento
 
 #### Scenario: Help insieme all'opzione di misura
 - **WHEN** l'utente esegue `./interpreter -h -b fib.pcd` e `fib.pcd` e' un p-code valido
@@ -190,10 +176,10 @@ diagnostiche di command line sbagliata hanno la precedenza sull'help. Dopo il te
 - **THEN** l'interprete stampa l'help ed esce con 0, senza tentare di aprire quei file
 
 ### Requirement: Riconoscimento delle opzioni
-Un argomento che inizia con `-` e non e' il solo `-` SHALL essere trattato come opzione, non
-come percorso, in qualunque posizione della command line. Un'opzione SHALL essere riconosciuta
+Un argomento prima del percorso che inizia con `-` e non e' il solo `-` SHALL essere trattato come opzione, non
+come percorso. Un'opzione SHALL essere riconosciuta
 dal nome lungo (`--bench`, `--help`) o dal nome corto (`-b`, `-h`), e `--` SHALL terminare il
-riconoscimento: ogni argomento successivo a `--` e' un percorso. `-` da solo non e' un'opzione.
+riconoscimento: l'argomento successivo a `--` e' il percorso. `-` da solo non e' un'opzione.
 
 #### Scenario: Nome lungo dell'opzione
 - **WHEN** l'utente esegue `./interpreter --bench fib.pcd`
@@ -333,7 +319,7 @@ SHALL terminare con codice di uscita 0.
 
 ### Requirement: Misura di un p-code con il flag `-bench`
 Quando l'opzione di misura e' presente, l'interprete SHALL caricare il p-code derivato
-dall'unico percorso indicato e SHALL eseguirlo ripetutamente dentro il ciclo di misura,
+dal percorso indicato e SHALL eseguirlo ripetutamente dentro il ciclo di misura,
 riportando su stdout la tabella di nanobench invece della singola esecuzione. L'opzione di
 misura SHALL essere riconosciuta con le due grafie `--bench` e `-b`; `-bench`, con un solo
 trattino, SHALL essere trattata come opzione sconosciuta. La derivazione del percorso e' quella
@@ -357,7 +343,7 @@ descritta nel requisito sulla derivazione.
 
 #### Scenario: Misura con l'opzione dopo il percorso
 - **WHEN** l'utente esegue `./interpreter fib.pcd -b` e `fib.pcd` e' un p-code valido
-- **THEN** l'interprete misura `fib.pcd`
+- **THEN** l'interprete esegue `fib.pcd` una volta, senza misura, con `-b` come suo argomento
 
 #### Scenario: Stessa opzione ripetuta
 - **WHEN** l'utente esegue `./interpreter --bench -b fib.pcd`
@@ -470,8 +456,7 @@ del compilatore. Le istruzioni d'uso e gli altri messaggi dell'interprete non ca
 
 ### Requirement: Opzione interattiva `--interactive` e `-i`
 
-L'interprete SHALL riconoscere l'opzione interattiva con le grafie `--interactive` e `-i`, in
-qualunque posizione della command line, senza valore. Con l'opzione e nessun percorso SHALL aprire
+L'interprete SHALL riconoscere l'opzione interattiva con le grafie `--interactive` e `-i`, prima del percorso, senza valore. Con l'opzione e nessun percorso SHALL aprire
 la sessione interattiva; con l'opzione e un percorso SHALL eseguire il programma e poi aprire la
 sessione nel suo modulo. Le istruzioni d'uso SHALL elencare l'opzione.
 
@@ -494,8 +479,7 @@ istruzioni d'uso su stderr e dal codice di uscita 1.
 - **THEN** su stderr compare `-i and -b cannot be combined` seguito dalle istruzioni d'uso, nulla viene eseguito e il codice di uscita e' 1
 
 ### Requirement: L'opzione dei test
-L'interprete SHALL riconoscere l'opzione dei test con le grafie `--laws` e `-l`, in qualunque
-posizione della command line, senza valore, e con l'opzione SHALL eseguire il programma nella
+L'interprete SHALL riconoscere l'opzione dei test con le grafie `--laws` e `-l`, prima del percorso, senza valore, e con l'opzione SHALL eseguire il programma nella
 modalita' test (spec `law-tests`). Le istruzioni d'uso SHALL elencarla.
 
 #### Scenario: opzione dei test
@@ -504,7 +488,7 @@ modalita' test (spec `law-tests`). Le istruzioni d'uso SHALL elencarla.
 
 #### Scenario: opzione dopo il percorso
 - **WHEN** viene eseguito `./interpreter prog.pcd --laws`
-- **THEN** l'effetto e' lo stesso di `./interpreter --laws prog.pcd`
+- **THEN** i test non girano, e `--laws` e' un argomento del programma
 
 ### Requirement: Con quali opzioni si combina l'opzione dei test
 L'opzione dei test SHALL combinarsi con `--typecheck`/`-c`, `--jit` e `--gc`. Con `--bench`/`-b` o
@@ -518,3 +502,17 @@ con `--interactive`/`-i` SHALL essere un errore di command line, `-l and -b cann
 #### Scenario: con la misura
 - **WHEN** viene eseguito `./interpreter -l -b prog.pcd`
 - **THEN** su stderr compare `-l and -b cannot be combined` seguito dalle istruzioni d'uso, e il codice di uscita e' 1
+
+### Requirement: Gli argomenti dopo il programma sono del programma
+Tutti gli argomenti dopo il percorso SHALL essere consegnati al programma senza essere interpretati, anche quando sono uguali a un'opzione dell'interprete o a `--`.
+
+#### Scenario: opzione dell'interprete dopo il programma
+- **WHEN** l'utente esegue `./interpreter -c prog.pcd -g -- x`
+- **THEN** il programma gira con il check di tipo, senza rapporto del GC, e i suoi argomenti sono `-g`, `--` e `x`
+
+### Requirement: Nota per gli argomenti non usati
+Se ci sono argomenti e durante l'esecuzione nessun modulo ha importato `param`, l'interprete SHALL scrivere alla fine su stderr `note: <programma> does not import param: its arguments are ignored: <argomenti>`, senza cambiare il codice di uscita.
+
+#### Scenario: opzione scritta nel posto sbagliato
+- **WHEN** l'utente esegue `./interpreter fib.pcd -c` e `fib` non importa `param`
+- **THEN** il programma gira, e su stderr compare `note: fib does not import param: its arguments are ignored: -c`
