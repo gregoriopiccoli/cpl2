@@ -788,6 +788,10 @@ true false
   `Connect`, `Send`, `Write` danno `false` se non riescono, `Accept` e le letture `nil` (anche alla fine della connessione): **guarda sempre il
   risultato**; il motivo è in `s.Error`, `s.TimedOut` dice se il tempo è scaduto. Stati `Closed`, `Bound`, `Listening`, `Connected`; un metodo nello
   stato sbagliato è un errore (`Send: the socket is not connected`). `s.Port`, `s.Addr`.
+- **`zip`** (archivi): `var zip.Zip! z := zip.Zip()`, `z.Open("a.zip")` in lettura, `z.Open("a.zip", "w")` nuovo, `"a"` per aggiungere: `false` se non riesce,
+  il motivo in `z.Error`. Leggere: `z.Dir()` (i nomi), `z.Has(nome)`, `z[nome]` (un `file.MemFile`: `z["a.txt"].ReadAll()`; un errore se manca),
+  `for each any f, str nome in z`, `z.ExtractFile(nome, dove)`, `z.Extract(cartella)` (`false` se uno non riesce o ha un nome che esce dalla cartella).
+  Scrivere: `z.CompressFile(file, nome)`, `z.Compress(cartella, "*.txt")`, poi `z.Close()`. Stati `Opened`, `Closed`, `Readable`, `Writable`.
 - **`param`** (riga di comando): `param.Args()` è l'`array[str]` degli argomenti, opzioni comprese; `param.Opt("v")` dice se c'è `-v` o `--v`;
   `param.Val("n")` è il testo di `-n=5` o `-n5`, `nil` se manca: per un numero `IntVal(param.Val("n"), 10)`. `param.WorkingPath()` è la cartella del
   programma, con la barra finale. Le opzioni dell'interprete vanno prima del programma: `./interpreter -c prog -v`.
@@ -799,7 +803,7 @@ true false
 - Non ci sono lettura da tastiera, espressioni regolari, JSON.
 
 Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl`,
-`nativi/param.cpl`, `nativi/socket.cpl`, `nativi/ipc.cpl` e `nativi/time.cpl`.
+`nativi/param.cpl`, `nativi/socket.cpl`, `nativi/ipc.cpl`, `nativi/zip.cpl` e `nativi/time.cpl`.
 
 ## 13. Funzioni utili da copiare
 

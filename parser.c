@@ -4024,7 +4024,7 @@ static void descriviTrovato(int major,const char* testo,char* out,size_t n){
 
 // i moduli interni: gli stessi del registro dell'interprete (moduliNativi) piu' builtin. Un modulo
 // nativo nuovo va aggiunto qui e descritto in nativi/ (lo controlla nativi_test.sh)
-static const char* moduliInterni[]={"builtin","file","ipc","math","param","socket","time"};
+static const char* moduliInterni[]={"builtin","file","ipc","math","param","socket","time","zip"};
 static int moduloInterno(const char* nome){
 	for(size_t i=0;i<sizeof(moduliInterni)/sizeof(moduliInterni[0]);i++) if (strcmp(moduliInterni[i],nome)==0) return 1;
 	return 0;

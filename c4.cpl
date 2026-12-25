@@ -1,0 +1,8 @@
+
+const int zzz:=100
+
+func int! prova_con_variabile_da_modulo(int! i)
+  result:=i+zzz
+end
+
+? prova_con_variabile_da_modulo(0)

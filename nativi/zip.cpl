@@ -1,0 +1,175 @@
+builtin module zip
+-- Il modulo nativo zip: legge e scrive archivi zip. Si usa con: import zip
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import zip non legge
+-- questo file. Niente qui e' puro: sono tutte operazioni di lettura e scrittura.
+--
+-- Usare un archivio nello stato sbagliato e' un errore. Quello che dipende dall'archivio o dal disco invece si guarda:
+-- l'operazione da' false o nil, e Error dice perche'.
+--
+-- Cercare un file legge l'indice dell'archivio una volta sola: da un archivio con centomila file si estrae in pochi
+-- millesimi di secondo, e i file seguenti costano ancora meno. Chi ne estrae tanti tiene aperto lo stesso Zip.
+--
+-- I nomi dentro l'archivio usano / fra le cartelle; quello di una cartella finisce con /. Si confrontano maiuscole
+-- comprese, e se due file hanno lo stesso nome vale l'ultimo. In un nome cercato \ vale /.
+
+-- --- i modi di apertura ---
+
+const str EXTRACT_FROM_ZIP native
+  -- "r": leggere un archivio che c'e' gia'.
+  -- esempio: zip.EXTRACT_FROM_ZIP -> r
+
+const str CREATE_NEW_ZIP native
+  -- "w": un archivio nuovo; se il file c'e' gia' si svuota.
+  -- esempio: zip.CREATE_NEW_ZIP -> w
+
+const str APPEND_TO_ZIP native
+  -- "a": aggiungere file a un archivio che c'e' gia'. L'indice si riscrive alla chiusura: se il programma muore prima,
+  -- l'archivio va perso.
+  -- esempio: zip.APPEND_TO_ZIP -> a
+
+const str CREATE_ZIP_AT_END native
+  -- "x": un archivio nuovo in coda a un file che c'e' gia' e che non e' uno zip, per esempio un programma.
+  -- esempio: zip.CREATE_ZIP_AT_END -> x
+
+-- --- funzioni del modulo ---
+
+func Zip Open(str! name, str! mode := "r") mode = "r" or mode = "w" or mode = "a" or mode = "x" >> native
+  -- Apre un archivio.
+  --   name: il percorso dell'archivio
+  --   mode: uno dei modi qui sopra
+  -- ritorna: uno Zip aperto, o nil se non ci riesce (per sapere il motivo serve il metodo Open)
+  -- esempio: zip.Open("manca.zip") -> nil
+  -- errore: zip.Open("a.zip", "q") -> Open: invalid mode: q
+
+func int Crc32(str! name) native
+  -- Il CRC a 32 bit di un file su disco, quello che un archivio zip tiene di ogni file.
+  --   name: il percorso del file
+  -- ritorna: un numero da 0 a 4294967295, o nil se il file non si legge
+  -- esempio: var file.File! f := file.File(); f.Open("crc.txt", "w"); f.Write("abc"); f.Close(); ? zip.Crc32("crc.txt") -> 891568578
+
+-- --- il tipo zip.Zip ---
+
+class Zip
+  -- Un archivio. zip.Zip() ne crea uno chiuso, senza parametri. Uno lasciato aperto si chiude da solo, completo, quando
+  -- non e' piu' raggiungibile o alla fine del programma.
+  --
+  -- z["a/b.txt"] legge un file in memoria, senza scrivere su disco: un file.MemFile in lettura (un errore se manca).
+  -- for each any f, str nome in z da' allo stesso modo tutti i file, nell'ordine dell'archivio, senza le cartelle.
+
+  func bool Open(str! name, str! mode := "r") mode = "r" or mode = "w" or mode = "a" or mode = "x" >> native
+    -- Apre un archivio; lo Zip deve essere chiuso.
+    --   name: il percorso dell'archivio
+    --   mode: uno dei modi qui sopra
+    -- ritorna: true se riuscita; se no lo Zip resta chiuso
+    -- esempio: (zip.Zip()).Open("manca.zip") -> false
+    -- errore: (zip.Zip()).Open("a.zip", "q") -> Open: invalid mode: q
+
+  func bool Close() native
+    -- Chiude l'archivio, scrivendone l'indice se era in scrittura. Su uno Zip chiuso non fa niente.
+    -- ritorna: false se la scrittura finale non riesce
+    -- esempio: (zip.Zip()).Close() -> true
+
+  func bool ExtractFile(str! name, str save_as, bool! touch := false, int@ crc32) native
+    -- Estrae un file. Il file di destinazione compare, o cambia, solo se i dati sono integri.
+    --   name: il nome del file nell'archivio
+    --   save_as: dove metterlo; le cartelle che mancano si creano. Se manca, nella directory corrente col solo nome
+    --   touch: true per dargli la data di adesso invece di quella nell'archivio
+    --   crc32: con @c, riceve il CRC del file
+    -- ritorna: true se riuscita
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("v.zip", "w"); z.Close(); z.Open("v.zip"); ? z.ExtractFile("manca"), z.Error -> falsefile 'manca' not found
+    -- errore: (zip.Zip()).ExtractFile("a.txt") -> ExtractFile: the archive is not open for reading
+
+  func bool Extract(str! root := ".", array[str] files, bool! keep_relative_path := true, bool! touch := false, bool! unsafe := false) native
+    -- Estrae tutto l'archivio, o alcuni file. Uno che non riesce non ferma gli altri.
+    --   root: la cartella dove metterli; si crea se manca
+    --   files: i nomi da estrarre; se manca, tutti
+    --   keep_relative_path: false per metterli tutti direttamente in root, senza le loro cartelle
+    --   touch: true per dare la data di adesso invece di quella nell'archivio
+    --   unsafe: true per estrarre anche i nomi che escono da root (assoluti, o con ..), che di norma si saltano
+    -- ritorna: true solo se riescono tutti; se no Error dice del primo che non e' riuscito
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("v.zip", "w"); z.Close(); z.Open("v.zip"); ? z.Extract("fuori", ["manca"]) -> false
+    -- errore: (zip.Zip()).Extract() -> Extract: the archive is not open for reading
+
+  func File OpenFile(str! name, str save_as, bool! touch := false) native
+    -- Estrae un file come ExtractFile e lo apre in lettura.
+    --   name: il nome del file nell'archivio
+    --   save_as: dove metterlo
+    --   touch: true per dargli la data di adesso
+    -- ritorna: un file.File in lettura, o nil se non riesce
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("v.zip", "w"); z.Close(); z.Open("v.zip"); ? z.OpenFile("manca") -> nil
+    -- errore: (zip.Zip()).OpenFile("a.txt") -> OpenFile: the archive is not open for reading
+
+  func bool Has(str! name) native
+    -- Dice se un file c'e'.
+    --   name: il nome nell'archivio
+    -- ritorna: true se c'e'
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("v.zip", "w"); z.Close(); z.Open("v.zip"); ? z.Has("a.txt") -> false
+    -- errore: (zip.Zip()).Has("a.txt") -> Has: the archive is not open for reading
+
+  func array[str] Dir(bool! files := true, bool! dirs := false) native
+    -- I nomi, nell'ordine dell'archivio.
+    --   files: i file
+    --   dirs: le cartelle, che finiscono con /
+    -- ritorna: un array nuovo
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("v.zip", "w"); z.Close(); z.Open("v.zip"); ? z.Dir() -> []
+    -- errore: (zip.Zip()).Dir() -> Dir: the archive is not open for reading
+
+  func bool CompressFile(str! name, str store_as, int! compression_level := -1) compression_level >= -1 and compression_level <= 9 >> native
+    -- Aggiunge un file, o una cartella senza il suo contenuto.
+    --   name: il percorso del file
+    --   store_as: il nome nell'archivio; se manca, il solo nome del file
+    --   compression_level: da 0 (nessuna compressione) a 9 (la massima, piu' lenta); -1 quella di norma
+    -- ritorna: true se riuscita; false se il file non si legge
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("n.zip", "w"); ? z.CompressFile("manca.txt") -> false
+    -- errore: (zip.Zip()).CompressFile("a.txt") -> CompressFile: the archive is not open for writing
+
+  func bool Compress(str dir, str! filter := "*", array[str] files, bool! recursive := true, bool! store_empty_dir := false, bool! keep_relative_path := true, str! prefix_path := "", int! compression_level := -1) compression_level >= -1 and compression_level <= 9 >> native
+    -- Aggiunge i file di una cartella, in ordine alfabetico, e prima quelli di files. L'archivio stesso si salta.
+    --   dir: la cartella; se manca, solo files
+    --   filter: quali file della cartella: * vale qualunque testo, ? un carattere
+    --   files: altri file da aggiungere, con il nome scritto qui
+    --   recursive: anche le sottocartelle
+    --   store_empty_dir: anche le sottocartelle senza file
+    --   keep_relative_path: false per i soli nomi, senza le cartelle
+    --   prefix_path: una cartella dell'archivio in cui mettere tutto
+    --   compression_level: come in CompressFile
+    -- ritorna: true solo se riescono tutti; se no Error dice del primo che non e' riuscito
+    -- esempio: var zip.Zip! z := zip.Zip(); z.Open("n.zip", "w"); ? z.Compress("cartella che manca") -> false
+    -- errore: (zip.Zip()).Compress(".") -> Compress: the archive is not open for writing
+
+  func str get_Name() native
+    -- Name: il percorso dell'archivio aperto, "" se e' chiuso.
+    -- ritorna: il nome dato a Open
+    -- esempio: (zip.Zip()).Name = "" -> true
+
+  func str get_Mode() native
+    -- Mode: il modo di apertura ("r", "w", "a", "x"), "" se e' chiuso.
+    -- ritorna: il modo dato a Open
+    -- esempio: (zip.Zip()).Mode = "" -> true
+
+  func str get_Error() native
+    -- Error: perche' l'ultima operazione non e' riuscita.
+    -- ritorna: il motivo, "" se e' riuscita
+    -- esempio: (zip.Zip()).Error = "" -> true
+
+  func bool get_Opened() native
+    -- Opened: l'archivio e' aperto, in lettura o in scrittura.
+    -- ritorna: true se e' aperto
+    -- esempio: (zip.Zip()).Opened -> false
+
+  func bool get_Closed() native
+    -- Closed: l'archivio e' chiuso.
+    -- ritorna: true se e' chiuso
+    -- esempio: (zip.Zip()).Closed -> true
+
+  func bool get_Readable() native
+    -- Readable: l'archivio e' aperto in lettura.
+    -- ritorna: true se si puo' estrarre
+    -- esempio: (zip.Zip()).Readable -> false
+
+  func bool get_Writable() native
+    -- Writable: l'archivio e' aperto in scrittura.
+    -- ritorna: true se si puo' aggiungere
+    -- esempio: (zip.Zip()).Writable -> false
+end

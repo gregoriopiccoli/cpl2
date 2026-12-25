@@ -1,31 +1,9 @@
-import c,c3
+import c
 
-from c3 import beta
-
-? c.ccc
-? c.c
-
-? c.a
-
-? 'c.c.f(1000):',c.c.f(1000),'=1101'
-c.c.p()
-? 'c.c.f(1000):',c.c.f(1000),'=1102'
---c.ccc.p()
---? 'c.ccc.i:',c.ccc.i,'=13'
-
-var c.ccc aa:=c.ccc()
-
-? 'aa.i:',aa.i,'=13'
-? c.c.f(1000)
-
-? c3
-
-? c3.alfa().addi(10)
-? c3.beta().addkkk(1)
-
-class gamma(beta)
+class ddd(c.ipcSrv)
 end
 
-? gamma().addkkk
-? gamma().addkkk(1) // questo non funziona ... l'oggetto "metodo" non è collegato al suo contesto (modulo c3)
-
+var ddd o:=ddd()
+? 'inizio'
+? o.fib(34)
+? 'fine'

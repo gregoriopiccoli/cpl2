@@ -2,7 +2,7 @@
 # change done-e-call: programmi casuali con classi che hanno Done e Call. Nessun assert che verify da'
 # per proved deve fallire eseguendo il programma con un interprete che raccoglie a ogni allocazione
 # (i Done girano a quasi ogni riga):
-#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp -o <igc>
+#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp archivio.cpp zlib/libzcpl2.a -o <igc>
 #   ./done_casuali.py <primo seme> <quanti> <directory> <igc>
 import os, random, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor

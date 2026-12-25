@@ -1,0 +1,48 @@
+zip_stati:9: assert proved
+zip_stati:10: pre of Zip.Extract proved
+zip_stati:10: pre of Zip.Extract proved
+zip_stati:10: pre of Zip.Dir proved
+zip_stati:10: pre of Zip.Has proved
+zip_stati:11: pre of Zip.ExtractFile proved
+zip_stati:11: pre of Zip.ExtractFile proved
+zip_stati:13: assert proved
+zip_stati:18: type of z proved
+zip_stati:20: assert proved
+zip_stati:22: pre of Zip.Compress proved
+zip_stati:29: pre of Zip.ExtractFile proved
+zip_stati:30: pre of Zip.ExtractFile proved
+zip_stati:31: assert not proved
+  possible counterexample: z = <other value>
+zip_stati:36: for each proved
+zip_stati:36: for each proved
+zip_stati:37: assert proved
+zip_stati:40: pre of Zip.Dir proved
+zip_stati:44: for each proved
+zip_stati:44: for each not proved
+  possible counterexample: z = <other value>
+zip_stati:52: pre of Zip.Extract refuted
+zip_stati:56: type of z proved
+zip_stati:58: pre of Zip.CompressFile not proved
+zip_stati:66: pre of Zip.Dir not proved
+zip_stati:72: pre of Zip.Open not proved
+zip_stati:78: type of c not proved
+zip_stati:82: pre of zip.Open refuted
+zip_stati:86: pre of Zip.CompressFile proved
+zip_stati:86: pre of Zip.CompressFile refuted
+  counterexample: z = <other value>, n = -2
+zip_stati:91: key not proved
+  possible counterexample: z = <other value>
+zip_stati:92: key not proved
+  possible counterexample: z = <other value>
+zip_stati:92: pre of File.Write refuted
+  counterexample: z = <other value>
+zip_stati:96: key refuted
+zip_stati:100: argument files of Zip.Extract refuted
+  counterexample: z = <other value>
+zip_stati:100: pre of Zip.Extract proved
+zip_stati:105: type of z refuted
+  counterexample: f = <other value>
+zip_stati:109: pre of Zip.OpenFile proved
+zip_stati:109: type of f proved
+zip_stati:113: state z.Opened proved
+verify: 24 proved, 7 refuted, 8 not proved

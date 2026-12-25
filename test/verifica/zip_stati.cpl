@@ -1,0 +1,114 @@
+-- change modulo-zip: gli stati di un archivio e le condizioni dei suoi metodi
+import zip
+import file
+
+-- tutti i risultati controllati: niente da segnalare
+proc estrai()
+  var zip.Zip! z := zip.Zip()
+  if z.Open("a.zip")
+    assert z.Readable and z.Opened
+    ? z.Extract("out"), z.Extract("out", ["a.txt"]), z.Dir().Len, z.Has("a.txt")
+    ? z.ExtractFile("a.txt"), z.ExtractFile("a.txt", touch := true)
+    z.Close()
+    assert z.Closed
+  end
+end
+
+proc crea()
+  var zip.Zip z := zip.Open("a.zip", zip.CREATE_NEW_ZIP)
+  if z <> nil
+    assert z.Writable
+    z.CompressFile("a.txt")
+    z.Compress("d", compression_level := 9)
+  end
+end
+
+-- con @c l'archivio resta aperto, e c puo' cambiare
+proc conCrc(zip.Zip.Readable! z)
+  var int! c := 1
+  z.ExtractFile("a.txt", "b.txt", crc32 := @c)
+  z.ExtractFile("a.txt", "b.txt")
+  assert c = 1
+end
+
+-- for each: il file e il suo nome, e l'archivio resta aperto
+proc scorri(zip.Zip.Readable! z)
+  for each any f, str nome in z
+    assert nome <> nil
+    ? nome, " ", f.ReadAll()
+  end
+  z.Dir()
+end
+
+proc scorriEChiudi(zip.Zip.Readable! z)
+  for each any f in z
+    z.Close()
+  end
+end
+
+-- un archivio nuovo e' chiuso
+proc nuovo()
+  var zip.Zip! z := zip.Zip()
+  z.Extract("out")
+end
+
+proc sbagliato()
+  var zip.Zip z := zip.Open("a.zip")
+  if z <> nil
+    z.CompressFile("a.txt")
+  end
+end
+
+-- il risultato non e' stato guardato
+proc senzaGuardare()
+  var zip.Zip! z := zip.Zip()
+  z.Open("a.zip")
+  z.Dir()
+end
+
+proc dueVolte()
+  var zip.Zip! z := zip.Zip()
+  if z.Open("a.zip")
+    z.Open("b.zip")
+  end
+end
+
+proc forseNil()
+  zip.Open("a.zip").Dir()
+  var int! c := zip.Crc32("a.txt")
+end
+
+proc modo()
+  zip.Open("a.zip", "q")
+end
+
+proc livello(zip.Zip.Writable! z, int! n)
+  z.CompressFile("a.txt", "b.txt", n)
+end
+
+-- z["..."]: che il file ci sia non si sa
+proc diretto(zip.Zip.Readable! z)
+  ? z["a.txt"].Read()
+  z["a.txt"].Write("x")
+end
+proc direttoChiuso()
+  var zip.Zip! z := zip.Zip()
+  ? z["a.txt"]
+end
+
+proc elenco(zip.Zip.Readable! z)
+  z.Extract("out", [1])
+end
+
+-- un file non e' un archivio
+proc generi(file.File! f)
+  var zip.Zip z := f
+end
+
+proc aperto(zip.Zip.Readable! z)
+  var file.File f := z.OpenFile("a.txt")
+  if f <> nil
+    ? f.Read()
+  end
+  state z.Opened
+end

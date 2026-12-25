@@ -33,7 +33,7 @@ reali. Il modulo degli esempi si chiama `m`.
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
   `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
   l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
-  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc` non si cercano. I moduli
+  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip` non si cercano. I moduli
   letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
   vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
@@ -150,6 +150,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `switch state covers every state` | uno `switch state` senza `else`: qualche `case` vale sempre. Mai `refuted`: è un avviso | nessuno: senza un ramo non si fa niente |
 | `pre of File.Read` e degli altri metodi di `File` | il file è aperto nel modo giusto; per `Open`, che è chiuso e che il modo è `"r"`, `"w"` o `"a"` (sezione 5.4) | `Read: the file is not open for reading`, `Open: the file is already open` |
 | `pre of Socket.Send` e degli altri metodi di `Socket` | il socket è nello stato giusto, la porta è valida (sezione 5.4) | `Send: the socket is not connected`, `Bind: invalid port: 70000` |
+| `pre of Zip.Extract` e degli altri metodi di `Zip` | l'archivio è aperto nel modo giusto, il livello di compressione è valido (sezione 5.4) | `Extract: the archive is not open for reading` |
 | `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
 | `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
@@ -941,7 +942,7 @@ parametri.
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
 metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
 genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
-le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc` lette dal simbolo del loro `import`. Una chiamata
+le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip` lette dal simbolo del loro `import`. Una chiamata
 con argomenti posizionali dà:
 
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
@@ -952,9 +953,9 @@ con argomenti posizionali dà:
    abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
    un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
-   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `ipc.Register`, `ipc.Object`, `param.Param` e `param.Val`; `Keys()` è un `array[str]`;
+   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param` e `param.Val`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
-   `typecheck`, le funzioni di `time`, `file`, `socket` e `ipc` e i metodi di `File`, `Socket` e `Server` sono chiamate con effetti;
+   `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc` e `zip` e i metodi di `File`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
    controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
    `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).
@@ -1214,6 +1215,39 @@ verify: 10 proved, 1 refuted, 1 not proved
 
 In `ciclo` serve l'invariante: il ciclo chiude un socket, e senza `verify` dimenticherebbe anche lo stato di `s`. Si controllano pure la
 porta e gli altri numeri (`pre of Socket.Connect` con la porta 70000). Non si controllano il carattere 0 di `Send` e i messaggi troppo lunghi.
+
+**Zip.** Uno `zip.Zip` ha gli stati di un file, e `Open` può non riuscire: il modo dipende dal suo risultato.
+
+```
+import zip
+proc estrai(str! nome)
+  var zip.Zip! z := zip.Zip()
+  if z.Open(nome)
+    z.Extract("out")
+  end
+end
+proc sbagliata()
+  var zip.Zip! z := zip.Zip()
+  z.Extract("out")
+end
+proc scorri(zip.Zip.Readable! z)
+  for each any f, str nome in z
+    ? nome, f.ReadAll().Len
+  end
+end
+```
+
+```
+$ ./verify --all archivi
+archivi:5: pre of Zip.Extract proved
+archivi:10: pre of Zip.Extract refuted
+archivi:13: for each proved
+archivi:13: for each proved
+verify: 3 proved, 1 refuted, 0 not proved
+```
+
+`for each` su uno `Zip` chiede un archivio in lettura all'inizio e a ogni giro: è `not proved` se il corpo può chiuderlo. `z["a.txt"]` è sempre `key not
+proved`, perché che cosa c'è nell'archivio si sa solo aprendolo: se manca, il programma si ferma. Non si controllano i dati rovinati.
 
 **ipc.** `ipc.Serve` e ogni chiamata a un metodo di un `ipc.Proxy` valgono come una chiamata a codice sconosciuto: mentre il programma aspetta, un altro può
 chiamare qualunque metodo degli oggetti registrati. Dopo, `verify` non sa più niente delle variabili dei moduli, degli attributi, dei contenitori e dei
@@ -1564,7 +1598,7 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
   validità UTF-8 delle stringhe, la fine di un
-  file e gli errori del disco (`Open: cannot open ...`); lo stato di un file o di un socket tenuto in un contenitore, e quello di ogni
+  file e gli errori del disco (`Open: cannot open ...`); lo stato di un file, di un socket o di uno `Zip` tenuto in un contenitore, e quello di ogni
   file o socket in un programma che usa `Retrieve`; le chiavi di un dict scritto nel codice.
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di

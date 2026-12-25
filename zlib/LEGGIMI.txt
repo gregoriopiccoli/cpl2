@@ -1,0 +1,8 @@
+zlib 1.4 e minizip (contrib/minizip), per il modulo zip di cpl2.
+
+Da https://zlib.net/zlib-1.4.tar.gz
+sha256 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+
+Copiati senza modifiche, e non vanno modificati: per aggiornare si sostituiscono con quelli di
+una versione nuova. Ci sono solo i file che servono: niente gz*.c, infback.c, iowin32, esempi e
+script. La licenza e' in LICENSE (quella di minizip in testa a minizip/unzip.h).

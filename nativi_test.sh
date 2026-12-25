@@ -50,7 +50,7 @@ function istruzioni(codice,   v,n,i,stampa) {
 }
 BEGIN {
   printf "" > "commenti.errori"; printf "" > "nomi.descritti"
-  print "import math\nimport file\nimport time\nimport socket\nimport ipc\nimport param\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
+  print "import math\nimport file\nimport time\nimport socket\nimport ipc\nimport param\nimport zip\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
 }
 FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
 /^type / { alias=$NF; tipo=$0; sub(/^type +/,"",tipo); sub(/ +[^ ]+$/,"",tipo) }
@@ -85,7 +85,7 @@ FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
 }
 /^ *--/ && firma!="" {
   if ($2=="ritorna:") ritorno=1
-  else if ($2 ~ /^[A-Za-z_]+:$/) descritto[substr($2,1,length($2)-1)]=1
+  else if ($2 ~ /^[A-Za-z_][A-Za-z_0-9]*:$/) descritto[substr($2,1,length($2)-1)]=1
   if (!testo && NF>2) testo=1
 }
 END { chiudiFirma(); print n+0 > "esempi.numero" }

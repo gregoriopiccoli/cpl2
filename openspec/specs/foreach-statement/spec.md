@@ -109,7 +109,7 @@ errore a runtime prima della prima iterazione.
 
 ### Requirement: Solo collezioni iterabili
 
-Una collezione che non è un array, un dizionario, una tupla o un'enum (per esempio `int`, `str`,
+Una collezione che non è un array, un dizionario, una tupla, un'enum, un generatore o uno `zip.Zip` (per esempio `int`, `str`,
 `bool`, `nil`) SHALL interrompere il programma con un errore a runtime prima della prima iterazione.
 
 #### Scenario: Ciclo su un intero

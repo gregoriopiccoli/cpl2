@@ -42,6 +42,7 @@ using namespace gc;
 #include "cli.c"
 #include "jit.cpp"
 #include "rete.h"                // il codice di rete del modulo socket, compilato a parte
+#include "archivio.h"            // gli archivi del modulo zip, compilato a parte
 #include "libreria.cpp"          // le librerie native dei moduli (change librerie-native)
 #ifdef _WIN32
 #include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
@@ -358,6 +359,7 @@ enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,G
                        STATO,        // uno stato con nome di una classe (change stati-classi)
                        STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
                        STATO_SOCKET, // uno stato di socket.Socket (change modulo-socket)
+                       STATO_ZIP,    // uno stato di zip.Zip (change modulo-zip)
                        ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
@@ -2134,11 +2136,14 @@ extern lockgc_ptr<fileType> theFileType;
 class socketObj;                      // il modulo socket (change modulo-socket)
 class socketType;
 extern lockgc_ptr<socketType> theSocketType;
+class zipObj;                         // il modulo zip (change modulo-zip)
+class zipType;
+extern lockgc_ptr<zipType> theZipType;
 class serverIpc;                      // il modulo ipc (change modulo-ipc)
 class proxyIpc;
 extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 
-// i moduli nativi (oggi time, file, socket e ipc) hanno effetti esterni o leggono stato: non puri
+// i moduli nativi (oggi time, file, socket, ipc e zip) hanno effetti esterni o leggono stato: non puri
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=false;
 // un modulo nativo senza effetti (change modulo-math: math): le sue funzioni sono pure
 #define NATIVE_MODULE_PURO(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=true;
@@ -2158,6 +2163,7 @@ extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 #define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_Socket(_o_) static_cast<socketObj*>(_o_)
+#define BI_SELF_Zip(_o_) static_cast<zipObj*>(_o_)
 #define BI_SELF_Server(_o_) static_cast<serverIpc*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define BI_SELF_generator(_o_) static_cast<generatorObj*>(_o_)
@@ -2509,6 +2515,7 @@ inline optional<bool> biOptBool(obj* o){
 // per riferimento (change intestazione-file): nel corpo un refObj*, nullptr se non passato; si scrive con scriviRif
 #define P_REF_INT(_n_)        (_n_, bi_refint,  rifBuiltin{})
 #define P_REF_STR(_n_)        (_n_, bi_refstr,  rifBuiltin{})
+#define P_ARRAY_STR(_n_)      (_n_, bi_arraystr, nullptr)  // array[str], accetta nil: nel corpo un arrayObj* o nullptr (change modulo-zip)
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
 #define P_ANY_VA(_n_)         (_n_, bi_vaany,   variadicoBuiltin{})   // any nome ...: nel corpo un arrayObj* (change numeri-dal-testo)
 #define P_FLOAT(_n_)          (_n_, bi_float,   nullptr)   // accetta nil: nel corpo un optional
@@ -2536,6 +2543,9 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notint   new notType(theIntType.get())
 #define BI_TIPO_bi_notstr   new notType(theStrType.get())
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
+#define BI_TIPO_bi_arraystr new arrayType(theStrType.get())
+#define BI_CTIPO_bi_arraystr arrayObj*
+#define BI_VAL_bi_arraystr(_o_) ((_o_)==(obj*)theNil?nullptr:static_cast<arrayObj*>(_o_))
 #define BI_TIPO_bi_any      theNil.get()
 #define BI_TIPO_bi_vaany    theNil.get()
 #define BI_CTIPO_bi_vaany   arrayObj*
@@ -2587,6 +2597,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_RIT_clocktime theClockTimeType.get()
 #define BI_RIT_File theFileType.get()
 #define BI_RIT_Socket theSocketType.get()
+#define BI_RIT_Zip theZipType.get()
 #define BI_RIT_Server theServerIpcType.get()
 #define BI_RIT_Proxy theProxyIpcType.get()
 #define BI_RIT_any  theNil.get()
@@ -4155,6 +4166,290 @@ BUILTIN_FUNC(str, GetHostByAddr, (P_NOTSTR(addr)))
 END_BUILTIN(GetHostByAddr)
 
 static const int theSocketTipoRegistrato=(moduliNativi()["socket"].push_back({"Socket",[]()->obj*{return theSocketType.get();}}),1);
+
+END_NATIVE_MODULE
+
+// --- il modulo zip (change modulo-zip): import zip, zip.Zip, zip.Open... I byte stanno in archivio.cpp, che non conosce
+// l'interprete. Un uso sbagliato (stato, modo, livello) e' un errore; cio' che dipende dall'archivio o dal disco da' false o
+// nil, e il motivo e' in Error. Il distruttore chiude, completando le scritture, come per un File
+class zipObj: public obj {
+public:
+  archivi::archivio a;
+  // gli stati, come fileObj: 0 Opened, 1 Closed, 2 Readable, 3 Writable
+  bool inStato(int s) const {return s==0?a.modo!=0:s==1?a.modo==0:s==2?a.leggibile():a.scrivibile();}
+  virtual const obj* tipoDi() const override;
+  virtual const char* nomeTipoMetodi() const override {return "Zip";}
+  virtual string print() const override {return a.modo==0?"<Zip closed>":"<Zip "+a.nome+" "+string(1,a.modo)+">";}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["Zip"];
+	return caricaNativo(t,"Zip",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["Zip"];
+	assegnaNativo(t,"Zip",intern);
+  }
+  virtual obj* slice(const obj* idx) override;             // z["nome"]: un MemFile in lettura
+  virtual void storeslice(obj*,obj*) override {throw domain_error("zip: the files of an archive cannot be assigned: use CompressFile");}
+};
+class zipType: public baseType {
+public:
+  zipType():baseType("Zip"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("zip.Zip: the constructor takes no parameters");
+	i.stack[i.sp]=new zipObj();
+  }
+  virtual bool accettaSottotipo(const obj* s) const override;
+  virtual obj* load(int intern) override;
+};
+// zip.Zip.Readable: come statoFileType
+class statoZipType: public obj, public tipo {
+public:
+  const int stato;
+  explicit statoZipType(int s):stato{s}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::STATO_ZIP;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	if (v->tipoDi()!=(const obj*)theZipType.get()) return false;
+	return c.intp==nullptr || static_cast<const zipObj*>(v)->inStato(stato);
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {    // Readable e Writable stanno in Opened
+	const tipo* t=s->comeTipo();
+	return s==this || (stato==0 && t!=nullptr && t->genere()==genereTipo::STATO_ZIP && static_cast<const statoZipType*>(s)->stato>=2);
+  }
+  virtual string print() const override {return string("Zip.")+nomiStatiFile[stato];}
+};
+static lockgc_ptr<statoZipType> theStatiZip[4];
+obj* zipType::load(int intern){
+  int k=statoFileDaNome(intern);
+  if (k<0) throw domain_error("class zip.Zip has no state "+theStringIntern.get(intern));
+  lockgc_ptr<statoZipType>& t=theStatiZip[k];
+  if (t.get()==nullptr) t=lockgc_ptr<statoZipType>(new statoZipType(k));
+  return t.get();
+}
+bool zipType::accettaSottotipo(const obj* s) const {
+  const tipo* t=s->comeTipo();
+  return s==this || (t!=nullptr && t->genere()==genereTipo::STATO_ZIP);
+}
+lockgc_ptr<zipType> theZipType{new zipType()};
+const obj* zipObj::tipoDi() const {return (const obj*)theZipType.get();}
+
+// l'archivio aperto in lettura, o in scrittura (o l'errore del metodo chi). verify ripete queste condizioni (condizioneFile)
+static archivi::archivio& zipLeggere(zipObj* z,const char* chi){
+  if (!z->a.leggibile()) throw domain_error(string(chi)+": the archive is not open for reading");
+  return z->a;
+}
+static archivi::archivio& zipScrivere(zipObj* z,const char* chi){
+  if (!z->a.scrivibile()) throw domain_error(string(chi)+": the archive is not open for writing");
+  return z->a;
+}
+// troppi file aperti: quelli dimenticati aperti li chiude il GC (come conRecupero)
+static bool zipApri(archivi::archivio& a,const string& name,const string& mode){
+  if (mode!="r" && mode!="w" && mode!="a" && mode!="x") throw domain_error("Open: invalid mode: "+mode);
+  if (a.modo!=0) throw domain_error("Open: the archive is already open");
+  if (a.apri(name,mode[0])) return true;
+  if (!a.troppiAperti) return false;
+  stdGC().collect();
+  return a.apri(name,mode[0]);
+}
+static int zipLivello(int64_t livello,const char* chi){
+  if (livello< -1 || livello>9) throw domain_error(string(chi)+": compression_level is not between -1 and 9: "+std::to_string(livello));
+  return (int)livello;
+}
+// i nomi di un parametro array[str]. Senza -c un array aperto con dentro altro si marca lo stesso: qui si guarda
+static vector<string> zipNomi(arrayObj* a,const char* chi){
+  vector<string> r;
+  if (a==nullptr) return r;
+  for (obj* o:a->elementi()) {
+	const strObj* s=dynamic_cast<const strObj*>(o);
+	if (s==nullptr) throw domain_error(string(chi)+": files: value "+o->print()+" is not compatible with type str");
+	r.push_back(s->value);
+  }
+  return r;
+}
+// il contenuto della voce v come file.MemFile in lettura. Il GC conta gli oggetti e non i byte: dopo tanti byte letti una
+// raccolta si chiede, altrimenti un for each su un archivio grande terrebbe in memoria tutto. Chi chiama tiene lo Zip sulla pila
+static obj* zipInMemoria(zipObj* z,size_t v){
+  static size_t letti=0;
+  if (letti>((size_t)64<<20)) {letti=0;stdGC().collect();}
+  string t;
+  if (!z->a.leggi(v,t)) throw domain_error("zip: "+z->a.errore);
+  letti+=t.size();
+  fileObj* f=new fileObj(true);
+  f->testo.swap(t);
+  f->nome=z->a.nomeVoce(v);
+  f->modo='r';
+  return f;
+}
+obj* zipObj::slice(const obj* idx){
+  const strObj* s=dynamic_cast<const strObj*>(idx);
+  if (s==nullptr) throw domain_error("zip: the name of a file is not a string: "+idx->print());
+  archivi::archivio& x=zipLeggere(this,"zip");
+  int64_t v=x.trova(s->value);
+  if (v<0) throw domain_error("zip: "+x.errore);
+  return zipInMemoria(this,(size_t)v);
+}
+// for each f, nome in z: i file nell'ordine dell'archivio, senza le cartelle
+class archivioIter: public iterObj {
+  zipObj* z;
+  size_t pos=0;
+public:
+  explicit archivioIter(zipObj* zz):z{zz}{}
+  virtual void trace(Tracer& t) override {t(z);}
+  virtual bool next(obj*& valore,obj*& chiave,interp& i) override;
+};
+bool archivioIter::next(obj*& valore,obj*& chiave,interp&){
+  archivi::archivio& a=zipLeggere(z,"for each");
+  if (!a.indice()) throw domain_error("for each: "+a.errore);
+  while (pos<a.voci() && archivi::archivio::cartella(a.nomeVoce(pos))) pos++;
+  if (pos>=a.voci()) return false;
+  valore=zipInMemoria(z,pos);
+  if (nomeChiave>=0) {
+	lockgc_ptr<obj> tieni;
+	tieni=valore;
+	chiave=new strObj(a.nomeVoce(pos));
+  }
+  pos++;
+  return true;
+}
+iterObj* nuovoArchivioIter(obj* o){
+  zipObj* z=dynamic_cast<zipObj*>(o);
+  if (z==nullptr) return nullptr;
+  zipLeggere(z,"for each");
+  return new archivioIter(z);
+}
+// la destinazione di ExtractFile e OpenFile: save_as, o la sola ultima parte del nome, che non esce dalla directory corrente
+static bool zipEstrai(archivi::archivio& a,const string& name,const optional<string>& save_as,bool touch,int64_t& v,string& dove){
+  v=a.trova(name);
+  if (v<0) return false;
+  dove=save_as?*save_as:archivi::ultimaParte(name);
+  if (!save_as && (dove.empty() || dove=="." || dove=="..")) {a.errore="invalid name: "+name;return false;}
+  return a.estrai((size_t)v,dove,touch);
+}
+
+NATIVE_METHODS(Zip)
+static const bool bi_puro=false;        // change funzioni-pure: I/O
+
+BUILTIN_FUNC(bool, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  RETURN_BOOL(zipApri(self->a,name,mode));
+END_BUILTIN(Open)
+
+BUILTIN_FUNC(bool, Close, ())
+  RETURN_BOOL(self->a.chiudi());
+END_BUILTIN(Close)
+
+BUILTIN_FUNC(bool, ExtractFile, (P_NOTSTR(name), P_STR(save_as), P_NOTBOOL_DEF(touch, false), P_REF_INT(crc32)))
+  archivi::archivio& a=zipLeggere(self,"ExtractFile");
+  int64_t v;
+  string dove;
+  uint32_t c;
+  if (!zipEstrai(a,name,save_as,touch,v,dove)) RETURN_BOOL(false);
+  if (crc32!=nullptr && a.crc((size_t)v,c)) scriviRif(crc32,nuovoInt((int64_t)c));
+  RETURN_BOOL(true);
+END_BUILTIN(ExtractFile)
+
+BUILTIN_FUNC(bool, Extract, (P_NOTSTR_DEF(root, "."), P_ARRAY_STR(files), P_NOTBOOL_DEF(keep_relative_path, true), P_NOTBOOL_DEF(touch, false), P_NOTBOOL_DEF(unsafe, false)))
+  archivi::archivio& a=zipLeggere(self,"Extract");
+  vector<string> quali=zipNomi(files,"Extract");
+  RETURN_BOOL(a.estraiTutto(root,files!=nullptr?&quali:nullptr,keep_relative_path,touch,unsafe));
+END_BUILTIN(Extract)
+
+// un File in lettura sul file estratto, nil se non riesce
+BUILTIN_FUNC(File, OpenFile, (P_NOTSTR(name), P_STR(save_as), P_NOTBOOL_DEF(touch, false)))
+  archivi::archivio& a=zipLeggere(self,"OpenFile");
+  int64_t v;
+  string dove;
+  if (!zipEstrai(a,name,save_as,touch,v,dove)) RETURN_NIL;
+  FILE* f=fopen(dove.c_str(),"rb");
+  if (f==nullptr) {a.errore="cannot open "+dove+": "+strerror(errno);RETURN_NIL;}
+  fileObj* o=new fileObj();
+  o->f=f;
+  o->nome=dove;
+  o->modo='r';
+  return o;
+END_BUILTIN(OpenFile)
+
+BUILTIN_FUNC(bool, Has, (P_NOTSTR(name)))
+  RETURN_BOOL(zipLeggere(self,"Has").trova(name)>=0);
+END_BUILTIN(Has)
+
+BUILTIN_FUNC(array_str, Dir, (P_NOTBOOL_DEF(files, true), P_NOTBOOL_DEF(dirs, false)))
+  archivi::archivio& a=zipLeggere(self,"Dir");
+  if (!a.indice()) throw domain_error("Dir: "+a.errore);
+  lockgc_ptr<arrayObj> r(new arrayObj());
+  for (size_t i=0;i<a.voci();i++) {
+	string n=a.nomeVoce(i);
+	if (archivi::archivio::cartella(n)?dirs:files) r->append(new strObj(n));
+  }
+  return r.get();
+END_BUILTIN(Dir)
+
+BUILTIN_FUNC(bool, CompressFile, (P_NOTSTR(name), P_STR(store_as), P_NOTINT_DEF(compression_level, -1)))
+  archivi::archivio& a=zipScrivere(self,"CompressFile");
+  int l=zipLivello(compression_level,"CompressFile");
+  RETURN_BOOL(a.aggiungi(name,store_as?*store_as:archivi::ultimaParte(name),l));
+END_BUILTIN(CompressFile)
+
+BUILTIN_FUNC(bool, Compress, (P_STR(dir), P_NOTSTR_DEF(filter, "*"), P_ARRAY_STR(files), P_NOTBOOL_DEF(recursive, true), P_NOTBOOL_DEF(store_empty_dir, false), P_NOTBOOL_DEF(keep_relative_path, true), P_NOTSTR_DEF(prefix_path, ""), P_NOTINT_DEF(compression_level, -1)))
+  archivi::archivio& a=zipScrivere(self,"Compress");
+  int l=zipLivello(compression_level,"Compress");
+  vector<string> altri=zipNomi(files,"Compress");
+  RETURN_BOOL(a.aggiungiTutto(dir?&*dir:nullptr,filter,altri,recursive,store_empty_dir,keep_relative_path,prefix_path,l));
+END_BUILTIN(Compress)
+
+BUILTIN_FUNC(str, get_Name, ())
+  RETURN_STR(self->a.nome);
+END_BUILTIN(get_Name)
+
+BUILTIN_FUNC(str, get_Mode, ())
+  RETURN_STR(self->a.modo==0?string():string(1,self->a.modo));
+END_BUILTIN(get_Mode)
+
+BUILTIN_FUNC(str, get_Error, ())
+  RETURN_STR(self->a.errore);
+END_BUILTIN(get_Error)
+
+BUILTIN_FUNC(bool, get_Opened, ())
+  RETURN_BOOL(self->inStato(0));
+END_BUILTIN(get_Opened)
+
+BUILTIN_FUNC(bool, get_Closed, ())
+  RETURN_BOOL(self->inStato(1));
+END_BUILTIN(get_Closed)
+
+BUILTIN_FUNC(bool, get_Readable, ())
+  RETURN_BOOL(self->inStato(2));
+END_BUILTIN(get_Readable)
+
+BUILTIN_FUNC(bool, get_Writable, ())
+  RETURN_BOOL(self->inStato(3));
+END_BUILTIN(get_Writable)
+
+END_NATIVE_METHODS
+
+NATIVE_MODULE(zip)
+
+// uno Zip aperto, o nil (un modo sbagliato resta un errore)
+BUILTIN_FUNC(Zip, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
+  lockgc_ptr<zipObj> z(new zipObj());                      // zipApri puo' far girare il GC
+  if (!zipApri(z->a,name,mode)) RETURN_NIL;
+  return z.get();
+END_BUILTIN(Open)
+
+BUILTIN_FUNC(int, Crc32, (P_NOTSTR(name)))
+  uint32_t c;
+  if (!archivi::crcFile(name,c)) RETURN_NIL;
+  RETURN_INT((int64_t)c);
+END_BUILTIN(Crc32)
+
+// il tipo e le costanti dei modi, con i nomi del vecchio cpl
+static const int theZipNomi=(
+  moduliNativi()["zip"].push_back({"Zip",[]()->obj*{return theZipType.get();}}),
+  moduliNativi()["zip"].push_back({"EXTRACT_FROM_ZIP",[]()->obj*{return new strObj("r");}}),
+  moduliNativi()["zip"].push_back({"CREATE_NEW_ZIP",[]()->obj*{return new strObj("w");}}),
+  moduliNativi()["zip"].push_back({"APPEND_TO_ZIP",[]()->obj*{return new strObj("a");}}),
+  moduliNativi()["zip"].push_back({"CREATE_ZIP_AT_END",[]()->obj*{return new strObj("x");}}),
+  1);
 
 END_NATIVE_MODULE
 
@@ -8691,6 +8986,12 @@ static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,str
 	nome=string("socket.Socket.")+nomiStatiSocket[k];
 	return s->inStato(k);
   }
+  if (zipObj* z=dynamic_cast<zipObj*>(v)) {
+	int k=statoFileDaNome(stato);
+	if (k<0) throw domain_error(string(chi)+": class zip.Zip has no state "+theStringIntern.get(stato));
+	nome=string("zip.Zip.")+nomiStatiFile[k];
+	return z->inStato(k);
+  }
   throw domain_error(string(chi)+": "+testo+" has no states: "+v->print());
 }
 pcodeState::pcodeState(const string& s):op{s}{
@@ -8975,6 +9276,7 @@ static iterObj* nuovoIter(obj* c){
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
   if (generatorObj* g=dynamic_cast<generatorObj*>(c)) return new generatorIter(g);
+  if (iterObj* z=nuovoArchivioIter(c)) return z;
   forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
 }
@@ -10904,6 +11206,8 @@ void releaseSysObjs(){
   for (auto& t:theStatiFile) t=nullptr;
   theSocketType=nullptr;
   for (auto& t:theStatiSocket) t=nullptr;
+  theZipType=nullptr;
+  for (auto& t:theStatiZip) t=nullptr;
   theServerIpcType=nullptr;
   theProxyIpcType=nullptr;
   theErrorType=nullptr;

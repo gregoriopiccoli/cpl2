@@ -6,7 +6,7 @@ Questo manuale descrive i moduli di cpl2:
 - `import` e l'accesso qualificato;
 - `from ... import`;
 - i nomi locali (`local`);
-- i moduli nativi (`time`, `file`, `math`, `socket`) e `builtin`;
+- i moduli nativi (`time`, `file`, `math`, `socket`, `zip`...) e `builtin`;
 - `thismodule`;
 - come si trovano e si compilano i file;
 - gli import circolari e gli errori.
@@ -302,6 +302,7 @@ file:
 | `param` | gli argomenti della riga di comando: `Args`, `Opt`, `Val`, `Param`, `Count`, `RunningProgram`, `WorkingPath` (sezione 4.7) |
 | `socket` | le connessioni di rete: il tipo `socket.Socket`, `GetHost`, `GetHostByName`, `GetHostByAddr` (sezione 4.5) |
 | `ipc` | usare gli oggetti di un altro programma: `Register`, `Object`, `Servers`, `Serve`, i tipi `ipc.Server` e `ipc.Proxy` (sezione 4.6) |
+| `zip` | leggere e scrivere archivi zip: il tipo `zip.Zip`, `zip.Open`, `zip.Crc32` (sezione 4.8) |
 
 ```
 import time
@@ -342,7 +343,7 @@ compilatore lo segnala: `note: 'math' is a built-in module: import math never re
 ### 4.1 Il modulo `math`
 
 Le funzioni matematiche, **pure** (tranne `Rand` e `Randomize`): si chiamano anche in una func `pure`, in un `pre`/`post` e in una
-legge (le funzioni di `time`, `file` e `socket` invece no: `Milliseconds is not pure`).
+legge (le funzioni di `time`, `file`, `socket` e `zip` invece no: `Milliseconds is not pure`).
 
 | gruppo | nomi |
 |---|---|
@@ -809,6 +810,91 @@ end
   `nil`.
 - In una sessione interattiva gli argomenti si danno dopo il programma: `./interpreter -i prog a b`.
 
+### 4.8 Il modulo `zip`
+
+Con `import zip` si leggono e si scrivono archivi zip. Qui c'è l'essenziale; il manuale è `docs/zip in cpl2.md`.
+
+```
+import zip
+import file
+
+var file.File! f := file.File()
+f.Open("saluti.txt", "w")
+f.WriteLine("ciao")
+f.Close()
+
+var zip.Zip! z := zip.Zip()
+if z.Open("prova.zip", zip.CREATE_NEW_ZIP)
+  z.CompressFile("saluti.txt")                    -- nell'archivio: saluti.txt
+  z.CompressFile("saluti.txt", "it/buongiorno.txt")
+  z.Close()
+end
+
+if z.Open("prova.zip")
+  ? z.Dir()
+  ? z["it/buongiorno.txt"].Read()                 -- in memoria, senza scrivere su disco
+  if not z.ExtractFile("it/buonasera.txt", "sera.txt")
+    ? z.Error
+  end
+  for each any g, str nome in z
+    ? nome, ": ", g.ReadAll().Len
+  end
+  z.Close()
+end
+```
+
+```
+[saluti.txt,it/buongiorno.txt]
+ciao
+file 'it/buonasera.txt' not found
+saluti.txt: 5
+it/buongiorno.txt: 5
+```
+
+Uno `Zip` si apre in un modo, come un `File`:
+
+| modo | costante | |
+|---|---|---|
+| `"r"` | `zip.EXTRACT_FROM_ZIP` | leggere; è quello che vale se il modo non c'è |
+| `"w"` | `zip.CREATE_NEW_ZIP` | un archivio nuovo; se il file c'è si svuota |
+| `"a"` | `zip.APPEND_TO_ZIP` | aggiungere a un archivio che c'è |
+| `"x"` | `zip.CREATE_ZIP_AT_END` | un archivio nuovo in coda a un altro file |
+
+`z.Open(...)` dà `false` se non riesce, con il motivo in `z.Error`; `zip.Open(...)` dà direttamente uno `Zip`, o `nil`. Gli stati sono quelli di un
+file: `Opened`, `Closed`, `Readable`, `Writable`, anche come tipi (`zip.Zip.Readable`) e con `state` e `switch state`.
+
+Per leggere:
+
+| | |
+|---|---|
+| `Dir(files := true, dirs := false)` | i nomi; quello di una cartella finisce con `/` |
+| `Has(nome)` | c'è? |
+| `z[nome]` | il contenuto, come `file.MemFile` in lettura; se manca è un errore |
+| `for each f, nome in z` | tutti i file nello stesso modo, senza le cartelle |
+| `ExtractFile(nome, save_as, touch := false, crc32 := @c)` | estrae un file; senza `save_as` nella directory corrente, col solo nome |
+| `OpenFile(nome, save_as)` | lo stesso, e dà il `file.File` aperto, o `nil` |
+| `Extract(root := ".", files, keep_relative_path := true, touch := false, unsafe := false)` | tutto l'archivio, o i nomi di `files` |
+
+Per scrivere:
+
+| | |
+|---|---|
+| `CompressFile(nome, store_as, compression_level := -1)` | aggiunge un file; livello da 0 a 9 |
+| `Compress(dir, filter := "*", files, recursive := true, ...)` | aggiunge una cartella: `z.Compress("doc", "*.md", prefix_path := "manuali")` |
+
+- **Un file solo da un archivio grande** esce subito: si legge l'indice in fondo all'archivio e poi quel file, niente altro. Da un archivio di 460 MB con
+  100.000 file ci sono voluti 6 ms, con l'archivio già nella memoria del sistema. L'indice si legge una volta per ogni apertura: per estrarne tanti, tieni aperto lo stesso `Zip`.
+- **I dati si controllano.** Il file estratto compare solo se è integro; se non lo è, quello che c'era prima resta com'era.
+- **Nomi pericolosi.** Un archivio può contenere nomi come `../../x` o `/etc/x`, che scriverebbero fuori dalla cartella scelta. `Extract` li salta, estrae gli
+  altri e dà `false` (`unsafe name: ../../x`). Se ti fidi dell'archivio, `Extract("dove", unsafe := true)` li estrae: il nome si attacca a `dove`, e `..`
+  sale davvero. `ExtractFile` con `save_as` li accetta sempre, perché la destinazione la scegli tu.
+- `Extract` e `Compress` non si fermano al primo errore: danno `true` solo se è andato tutto bene, ed `Error` parla del primo che non è riuscito.
+- `z[nome]` e il `for each` tengono in memoria il contenuto intero di un file: per uno enorme usa `ExtractFile`.
+- Le maiuscole contano. In un nome cercato `\` vale `/`. Se due file hanno lo stesso nome vale l'ultimo.
+- In scrittura l'archivio è completo solo dopo `Close`. Uno lasciato aperto si completa alla fine del programma, ma se il programma viene interrotto a metà
+  l'archivio va perso, anche quello a cui si aggiungeva con `"a"`.
+- `zip.Crc32(nome)` è il CRC di un file su disco, lo stesso numero che `ExtractFile` dà in `crc32`.
+
 ---
 
 ## 5. `thismodule`
@@ -853,7 +939,7 @@ in un altro modulo, può avere un membro con quel nome (`name 'x' is blocked by 
 corrente. Quindi `./interpreter mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
 cartella lo si lanci.
 
-I moduli nativi (`time`, `file`, `math`, `socket`) vengono prima di un file con lo stesso nome, da ogni cartella.
+I moduli nativi (`time`, `file`, `math`, `socket`, `zip`...) vengono prima di un file con lo stesso nome, da ogni cartella.
 Un file `geo/math.cpl` si importa da fuori, con `import geo.math`.
 
 **Il nome completo.** Ogni modulo ha un nome solo: il percorso dalla cartella del programma, con i punti.
@@ -962,6 +1048,8 @@ nella cartella corrente).
 - Nel modulo `socket`: IPv6, UDP, connessioni cifrate, aspettare più socket insieme, servire più clienti nello stesso momento.
 - Nel modulo `param`: le opzioni dichiarate, con l'aiuto generato; un codice di uscita scelto dal programma.
 - Nel modulo `ipc`: altre macchine, più chiamate servite nello stesso momento, chiamate che non aspettano la risposta, un `Proxy` come argomento.
+- Nel modulo `zip`: archivi con password, aggiungere un testo senza passare da un file, togliere o sostituire un file, permessi e
+  collegamenti di Unix. I nomi non UTF-8 dei vecchi archivi restano byte per byte come sono.
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi mai salvati (`var default` esclude solo il valore vuoto), il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Nelle func `native` scritte a mano: array, dizionari, date e istanze come parametri, metodi. In `native auto` ci sono.

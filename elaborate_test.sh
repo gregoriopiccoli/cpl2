@@ -256,6 +256,13 @@ caso_socket(){   # change modulo-socket: come un file, anche se lo importa un al
   el m.cpl; uguale rc 1 $rc; contiene motivo "not run: the program uses the module socket" "$out"; uguale file "$(cat prima)" "$(cat m.cpl)"
   rm q*; el --run m.cpl; uguale "run rc" 0 $rc; contiene run '" ok #' "$(cat m.cpl)"
 }
+caso_zip(){      # change modulo-zip: legge e scrive file, anche se lo importa un altro modulo
+  printf 'import zip\nfunc int Quanti()\n  result := zip.Zip().Name.Len\nend\n' > base.cpl
+  printf 'import base\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n' > m.cpl; cp m.cpl prima
+  printf 'verdict ok\nafter test f(1) = 2\n' > r1
+  el m.cpl; uguale rc 1 $rc; contiene motivo "not run: the program uses the module zip" "$out"; uguale file "$(cat prima)" "$(cat m.cpl)"
+  rm q*; el --run m.cpl; uguale "run rc" 0 $rc; contiene run '" ok #' "$(cat m.cpl)"
+}
 caso_ipc(){      # change modulo-ipc: i metodi li chiamerebbero anche gli altri programmi
   printf 'import ipc\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n? ipc.Serve(0)\n' > m.cpl; cp m.cpl prima
   printf 'verdict ok\nafter test f(1) = 2\n' > r1

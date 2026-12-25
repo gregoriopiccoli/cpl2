@@ -13,6 +13,7 @@
 /jit_test
 *.exe
 *.o
+/zlib/*.a
 
 # generati da lemon e da asm
 /cpl2.out

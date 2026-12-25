@@ -816,6 +816,25 @@ static const char* const testiFirme[]={
   "func bool Socket.get_Bound()",
   "func bool Socket.get_Listening()",
   "func bool Socket.get_Connected()",
+  // change modulo-zip
+  "func bool Zip.Open(str! name, str! mode:=\"r\")",
+  "func bool Zip.Close()",
+  "func bool Zip.ExtractFile(str! name, str save_as, bool! touch:=false, int@ crc32)",
+  "func bool Zip.Extract(str! root:=\".\", array[str] files, bool! keep_relative_path:=true, bool! touch:=false, bool! unsafe:=false)",
+  "func File Zip.OpenFile(str! name, str save_as, bool! touch:=false)",
+  "func bool Zip.Has(str! name)",
+  "func array[str] Zip.Dir(bool! files:=true, bool! dirs:=false)",
+  "func bool Zip.CompressFile(str! name, str store_as, int! compression_level:=-1)",
+  "func bool Zip.Compress(str dir, str! filter:=\"*\", array[str] files, bool! recursive:=true, bool! store_empty_dir:=false, bool! keep_relative_path:=true, str! prefix_path:=\"\", int! compression_level:=-1)",
+  "func str Zip.get_Name()",
+  "func str Zip.get_Mode()",
+  "func str Zip.get_Error()",
+  "func bool Zip.get_Opened()",
+  "func bool Zip.get_Closed()",
+  "func bool Zip.get_Readable()",
+  "func bool Zip.get_Writable()",
+  "func Zip zip.Open(str! name, str! mode:=\"r\")",
+  "func int zip.Crc32(str! name)",
   "func str socket.GetHost()",
   "func str socket.GetHostByName(str! name)",
   "func str socket.GetHostByAddr(str! addr)",
@@ -955,13 +974,14 @@ static void leggiFirme(){
       q.nome=n;
       f.parms.push_back(q);
     }
-    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || (f.cont=="builtin" && f.nome=="typecheck") ||
+    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || (f.cont=="builtin" && f.nome=="typecheck") ||
              (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")));
     f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
     static const set<string> nilSocket={"Accept","Recv","ReadLine","Read","ReadAll","GetHost","GetHostByName","GetHostByAddr"};
     f.risNil=f.ris=="any" || (f.cont=="file" && f.nome=="Open") || ((f.cont=="Socket" || f.cont=="socket") && nilSocket.count(f.nome)) ||
-             (f.cont=="ipc" && (f.nome=="Register" || f.nome=="Object")) || (f.cont=="param" && (f.nome=="Param" || f.nome=="Val"));
+             (f.cont=="ipc" && (f.nome=="Register" || f.nome=="Object")) || (f.cont=="param" && (f.nome=="Param" || f.nome=="Val")) ||
+             f.cont=="zip" || (f.cont=="Zip" && f.nome=="OpenFile");
     indiceBI[{f.cont,f.nome}]=(int)firmeBI.size();
     firmeBI.push_back(f);
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
@@ -969,11 +989,14 @@ static void leggiFirme(){
   nomiBuiltin.insert("error");
 }
 // i moduli nativi: l'import di uno di questi nomi non legge mai un file
-static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param"};
+static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param","zip"};
 // i simboli degli import di moduli nativi del modulo verificato (import math)
 static set<string> nativiImportati;
 // le costanti dei moduli nativi (math.Pi...): float
 static const set<pair<string,string>> costantiBI={{"math","Pi"},{"math","PI"},{"math","E"},{"math","Inf"}};
+// change modulo-zip: le costanti di testo (i modi di zip.Open)
+static const map<pair<string,string>,string> costantiTestoBI={{{"zip","EXTRACT_FROM_ZIP"},"r"},{{"zip","CREATE_NEW_ZIP"},"w"},
+  {{"zip","APPEND_TO_ZIP"},"a"},{{"zip","CREATE_ZIP_AT_END"},"x"}};
 
 // il FUNC/PROC dichiarato da un GENERIC_FUNC in k (change funzioni-generiche), -1 se non c'e'
 static int funzioneGenerica(int k){
@@ -1092,24 +1115,28 @@ static string genereTipo(int code){
 // change istruzione-state: file.File e file.MemFile sono i generi "#file" e "#memfile", con "$k" lo stato k
 // change modulo-socket: "#socket" e' un genere dello stesso tipo, con i suoi quattro stati
 static bool eSocket(const string& g){ return classeBase(g)=="#socket"; }
+// change modulo-zip: "#zip", con gli stati di un File. Il modulo di un genere: due generi di moduli diversi sono estranei
+static string moduloFile(const string& g){ string b=classeBase(g); return b=="#file" || b=="#memfile"?"file":b=="#socket"?"socket":b=="#zip"?"zip":""; }
 static int statoFile(const string& n,bool socket=false){
   if (socket) return n=="Closed"?0:n=="Bound"?1:n=="Listening"?2:n=="Connected"?3:-1;
   return n=="Opened"?0:n=="Closed"?1:n=="Readable"?2:n=="Writable"?3:-1;
 }
-static bool eFile(const string& g){ string b=classeBase(g); return b=="#file" || b=="#memfile" || b=="#socket"; }
+static bool eFile(const string& g){ return !moduloFile(g).empty(); }
 // il tipo n del modulo nativo m ha uno di questi generi: il genere, "" se no
 static string genereFile(const string& m,const string& n){
   if (m=="file") return n=="File"?"#file":n=="MemFile"?"#memfile":"";
   // change modulo-ipc: due generi senza stati. Un metodo di un Proxy e' sempre codice sconosciuto: mentre aspetta la
   // risposta il programma serve le chiamate degli altri
   if (m=="ipc") return n=="Server"?"#server":n=="Proxy"?"#proxy":"";
+  if (m=="zip") return n=="Zip"?"#zip":"";
   return m=="socket" && n=="Socket"?"#socket":"";
 }
-static string nomeFile(const string& g){ string b=classeBase(g); return b=="#file"?"file.File":b=="#memfile"?"file.MemFile":"socket.Socket"; }
+static string nomeFile(const string& g){ string b=classeBase(g); return b=="#file"?"file.File":b=="#memfile"?"file.MemFile":b=="#zip"?"zip.Zip":"socket.Socket"; }
 static int statoDiFile(const string& g){ size_t d=g.find('$'); return d==string::npos || g[0]!='#'?-1:atoi(g.c_str()+d+1); }
 // il tipo s sta nel tipo t (fileType, memFileType, statoFileType::accettaSottotipo)
 static bool sottoFile(const string& s,const string& t){
-  if (eSocket(s) || eSocket(t)) return eSocket(s) && eSocket(t) && (statoDiFile(t)<0 || s==t);
+  if (moduloFile(s)!=moduloFile(t)) return false;
+  if (eSocket(t)) return statoDiFile(t)<0 || s==t;
   if (classeBase(t)=="#memfile" && classeBase(s)!="#memfile") return false;
   int a=statoDiFile(s), b=statoDiFile(t);
   return b<0 || a==b || (b==0 && a>=2);
@@ -1381,7 +1408,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (d.par<0 && aliasModulo.count(n) && !classiModulo.count(n) && !risolviAlias(n,d)) d=TipoD();
         // change moduli-verify: q in q.C, il simbolo di un import di un modulo letto
         if (d.par<0 && d.t==T_UNK && d.cls.empty() && !classiModulo.count(n) && !aliasModulo.count(n) &&
-            !enumModulo.count(n) && !tipiModulo.count(n)) { d.simbolo=simboloDi(n); if ((n=="file" || n=="socket" || n=="ipc") && nativiImportati.count(n)) d.modFile=n; }
+            !enumModulo.count(n) && !tipiModulo.count(n)) { d.simbolo=simboloDi(n); if ((n=="file" || n=="socket" || n=="ipc" || n=="zip") && nativiImportati.count(n)) d.modFile=n; }
         pila.push_back(d);
         break;
       }
@@ -1649,6 +1676,7 @@ struct Esec {
   // change cicli-verify: il genere della collezione dell'iteratore a quella profondita' (a array,
   // d dict, t tupla, e enum, z parallelo, ? ignoto), per l'obbligo sulla chiave
   map<size_t,char> foreachGenere;
+  map<size_t,vector<Val>> foreachZip;    // change modulo-zip: gli archivi del for each, da rileggere a ogni giro
   // change generatori: a quella profondita' 0 la collezione non e' un generatore, 1 e' uno i cui effetti
   // sono gia' registrati, 2 puo' essere un generatore qualunque; e se e' uno appena creato che non finisce
   map<size_t,int> foreachGen;
@@ -1963,7 +1991,7 @@ struct Esec {
   string delGenere(const Val& v,const TipoS& T,bool& approx){
     if (v.di.empty()) return ignoto(approx);
     if (eFile(T.cls)) {                                  // change istruzione-state
-      if (!eFile(v.di) || eSocket(v.di)!=eSocket(T.cls)) return "false";
+      if (moduloFile(v.di)!=moduloFile(T.cls)) return "false";
       string ok="true";
       if (classeBase(T.cls)=="#memfile" && v.di!="#memfile") { if (v.esatta) return "false"; ok=ignoto(approx); }
       return statoDiFile(T.cls)<0?ok:eAnd(ok,modoFile(v,statoDiFile(T.cls),approx));
@@ -2503,7 +2531,7 @@ struct Esec {
     const Val* o=nullptr;
     for (const Val* v:vs) if (v->opaco || vs.size()<2) {
       if (!o) { o=v; r.di=v->di; r.id=v->id; }
-      if (v->di!=r.di && eFile(v->di) && eFile(r.di) && !eSocket(v->di) && !eSocket(r.di)) { r.di="#file"; r.esatta=false; }      // un MemFile e' anche un File
+      if (v->di!=r.di && moduloFile(v->di)=="file" && moduloFile(r.di)=="file") { r.di="#file"; r.esatta=false; }      // un MemFile e' anche un File
       else if (v->di!=r.di) r.di.clear();
       if (v->id!=r.id) r.id.clear();
       r.esatta&=v->esatta;
@@ -3024,6 +3052,7 @@ struct Esec {
     if (c.di=="#dict") { g='d'; return t3; }
     if (c.di=="#tuple") { g='t'; return t3; }
     if (c.di=="#generator") { g='g'; return t3; }
+    if (c.di=="#zip") { g='f'; return eAnd(t3,modoFile(c,2,approx)); }     // change modulo-zip: aperto in lettura
     if (!c.di.empty()) return "false";      // un altro genere, un'istanza, una funzione
     return eAnd(t3,C().nuovo("Bool","b"));
   }
@@ -3078,7 +3107,7 @@ struct Esec {
     if (cont.empty()) {
       static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
         {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"},
-        {"#generator","generator"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#server","Server"}};
+        {"#generator","generator"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#zip","Zip"},{"#server","Server"}};
       // change modulo-ipc: leggere un metodo di un Proxy non esegue niente; la sua chiamata si', ed e' opaca
       if (r.di=="#proxy" && !r.tipo && n!="Print") { Val f=pop(); assumi(tagE(f,3)); push(vOpaco()); return true; }
       auto g=generi.find(r.di);
@@ -3086,7 +3115,7 @@ struct Esec {
       cont=g->second; metodo=true;
       if (cont=="MemFile" && !indiceBI.count({cont,n})) cont="File";
       // change istruzione-state: f.Opened, l'accessore
-      if ((cont=="File" || cont=="Socket") && statoFile(n,cont=="Socket")>=0) {
+      if ((cont=="File" || cont=="Socket" || cont=="Zip") && statoFile(n,cont=="Socket")>=0) {
         Val f=pop();
         assumi(tagE(f,3));
         bool ap=false;
@@ -3102,6 +3131,12 @@ struct Esec {
       push(t);
       return true;
     }
+    if (auto t=costantiTestoBI.find({cont,n});t!=costantiTestoBI.end()) {
+      pop();
+      Val v=vOpacoDi("#str"); v.haTesto=true; v.testo=t->second;
+      push(v);
+      return true;
+    }
     if (costantiBI.count({cont,n})) {
       pop();
       Val v=nuovoDi(C(),T_OTHERN,false); v.di="#float"; v.esatta=true;
@@ -3115,7 +3150,7 @@ struct Esec {
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
     if (cont=="generator") { v.genInf=sempreAperto(k,ric); v.ric=make_shared<Val>(ric); }     // qui genInf: certamente aperto
-    if (cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Server") v.ric=make_shared<Val>(ric);
+    if (cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Zip" || cont=="Server") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
   }
@@ -3133,6 +3168,10 @@ struct Esec {
     else if (b=="bool") T.t=nn?T_BOOLN:T_BOOL;
     else if (b=="int|float") { T.t=nn?T_OTHERN:T_OTHER; T.cls="#float"; }   // #float accetta anche un int
     else if (b=="str" || b=="float" || b=="date" || b=="datetime" || b=="clocktime") { T.t=nn?T_OTHERN:T_OTHER; T.cls="#"+b; }
+    else if (b=="array[str]") {                             // change modulo-zip
+      T.t=nn?T_OTHERN:T_OTHER; T.cls="#array";
+      TipoS e; e.t=T_OTHER; e.cls="#str"; T.args.push_back(e);
+    }
     else return ignoto(approx);
     return entra(T,v,approx);
   }
@@ -3203,7 +3242,7 @@ struct Esec {
   Val risultatoBI(const FirmaBI& f){
     if (!f.func) return vNil();
     const string& t=f.ris;
-    if (t=="int") return nuovoDi(C(),T_INTN,true);
+    if (t=="int") return nuovoDi(C(),f.risNil?T_INT:T_INTN,true);
     if (t=="bool") return nuovoDi(C(),T_BOOLN,true);
     if (t=="str" || t=="float" || t=="date" || t=="datetime" || t=="clocktime") {
       Val v=nuovoDi(C(),f.risNil?T_OTHER:T_OTHERN,true); v.di="#"+t; v.esatta=true;
@@ -3229,6 +3268,7 @@ struct Esec {
     }
     if (t=="File") { Val v=nuovoDi(C(),T_OTHER,true); v.di="#file"; v.esatta=true; return v; }     // o nil
     if (t=="Server" || t=="Proxy") { Val v=nuovoDi(C(),T_OTHER,true); v.di=t=="Server"?"#server":"#proxy"; v.esatta=true; return v; }
+    if (t=="Zip") { Val v=nuovoDi(C(),T_OTHER,true); v.di="#zip"; v.esatta=true; return v; }        // o nil
     if (t=="Socket") { Val v=nuovoDi(C(),T_OTHER,true); v.di="#socket"; v.esatta=true; return v; }
     return nuovoDi(C(),T_ANY,true);
   }
@@ -3429,13 +3469,28 @@ struct Esec {
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     bool perNome=false;
     for (const Val& v:raw) if (!v.nomeArg.empty() || !v.rif.empty()) perNome=true;
+    // change modulo-zip: ExtractFile senza crc32 e' una chiamata come le altre; con @c cambia solo quella variabile
+    if (f.conRif && f.cont=="Zip") {
+      size_t valori=0;
+      bool rif=false;
+      for (const Val& a:raw) { if (a.nomeArg.empty()) valori++; rif|=!a.rif.empty() || a.nomeArg=="crc32"; }
+      if (!rif && valori<f.parms.size()) {
+        FirmaBI g=f;
+        g.parms.pop_back(); g.conRif=false;
+        chiamataBuiltinPerNome(g,raw,ric);
+        return;
+      }
+    }
     if (f.conRif) {
-      if (f.cont=="File") condizioneFile(f,nome,raw,ric);
+      if (f.cont=="File" || f.cont=="Zip") condizioneFile(f,nome,raw,ric);
+      bool note=f.cont=="Zip";
+      for (const Val& a:raw) if (!a.rif.empty() && !st.vars.count(a.rif)) note=false;
+      if (note && ric) scrivo(ric->radice);
       for (const Val& a:raw) if (!a.rif.empty()) {
         auto it=st.vars.find(a.rif);
         if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
       }
-      { Muto m; effetti(); }
+      if (!note) { Muto m; effetti(); }
       push(risultatoBI(f));
       return;
     }
@@ -3507,7 +3562,7 @@ struct Esec {
              (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
     if (f.cont=="generator" && ric) { scrivo(ric->radice); metodoGeneratore(f.nome,*ric,genAperto); return; }
     condizioniBI(f,nome,arg,ric);
-    bool delFile=f.cont=="File" || f.cont=="MemFile" || f.cont=="file";      // change istruzione-state
+    bool delFile=f.cont=="File" || f.cont=="MemFile" || f.cont=="file" || f.cont=="Zip" || f.cont=="zip";      // change istruzione-state, modulo-zip
     bool delSocket=f.cont=="Socket" || f.cont=="socket";                     // change modulo-socket
     if (delFile) condizioneFile(f,nome,arg,ric);
     if (delSocket) condizioneSocket(f,nome,arg,ric);
@@ -3547,6 +3602,18 @@ struct Esec {
     }
     Val r=risultatoBI(f);
     if (delSocket) effettoSocket(f,r,ric);
+    if (f.cont=="Zip" && f.nome=="Open" && ric) {          // aperto in quel modo, o rimasto chiuso
+      bool ap=false;
+      string m=modoAperto(arg,ap,true);
+      if (!m.empty()) scriviModo(*ric,C().def("Int",eIte(r.b,m,"0")),true);
+    }
+    if (f.cont=="Zip" && f.nome=="OpenFile") {             // nil, o un file nuovo aperto in lettura
+      if (r.id.empty()) r.id=nuovaIdentita();
+      nuovoOggetto(r);
+      oggettoNuovo(r,false);
+      scriviModo(r,"1",false);
+    }
+    if (f.cont=="zip" && f.nome=="Crc32") C().assioma(eOr(tagE(r,0),eAnd(eOp("<=","0",r.i),eOp("<=",r.i,"4294967295"))));
     if (f.cont=="builtin" && (f.nome=="IntVal" || f.nome=="FloatVal" || f.nome=="Val")) r=numeroDalTesto(f.nome,arg);
     if (f.cont=="builtin" && (f.nome=="Max" || f.nome=="Min")) r=estremo(f.nome=="Max",arg);
     if (f.cont=="param" && f.nome=="Count") C().assioma(eOp(">=",r.i,"1"));      // il programma c'e' sempre
@@ -3558,12 +3625,12 @@ struct Esec {
       else if (tagE(arg[1],1)=="true") { r=vOpacoDi("#float"); r.approx=true; }
       else fattoSulCammino(eEq(r.tag,eIte(d,"1","3")));
     }
-    if (f.cont=="file" && f.nome=="Open") {                // nil, o un file nuovo aperto in quel modo
+    if ((f.cont=="file" || f.cont=="zip") && f.nome=="Open") {                // nil, o un file nuovo aperto in quel modo
       if (r.id.empty()) r.id=nuovaIdentita();
       nuovoOggetto(r);
       oggettoNuovo(r,false);
       bool ap=false;
-      string m=modoAperto(arg,ap);
+      string m=modoAperto(arg,ap,f.cont=="zip");
       if (!m.empty()) scriviModo(r,m,ap);
     }
     // change contenitori-verify: Clone() di un array, dict o tupla: una copia nuova dello stesso
@@ -3995,7 +4062,7 @@ struct Esec {
     if (T.cls.compare(0,3,"#e:")==0) { n=nomeSorgente(T.cls.substr(3)); return n.empty()?"":n+bang; }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
     if (T.cls=="#server" || T.cls=="#proxy") return !nativiImportati.count("ipc")?"":(T.cls=="#server"?"ipc.Server":"ipc.Proxy")+bang;
-    if (eFile(T.cls)) return !nativiImportati.count(eSocket(T.cls)?"socket":"file")?"":nomeFile(T.cls)+bang;
+    if (eFile(T.cls)) return !nativiImportati.count(moduloFile(T.cls))?"":nomeFile(T.cls)+bang;
     if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator") {
       if (T.args.empty()) return "";
       for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
@@ -4092,6 +4159,7 @@ struct Esec {
     v=chiave="";
     if (c.di=="#array") chiave="int";
     if (c.di=="#dict") chiave="str";
+    if (c.di=="#zip" && !c.tipo) { v=nativiImportati.count("file")?"file.MemFile":""; chiave="str"; return; }
     if (c.tipo) { if (c.di.compare(0,3,"#e:")==0) v=nomeSorgente(c.di.substr(3)); return; }
     if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple" && c.di!="#generator") return;
     if (c.elementi) { v=tipoComune(*c.elementi,0); return; }
@@ -4943,6 +5011,18 @@ struct Esec {
       return true;
     }
     if (r.di.compare(0,3,"#e:")==0) return false;
+    // change modulo-zip: z["a.txt"], un MemFile in lettura. Che il file ci sia non si sa mai
+    if (r.di=="#zip" && !scrittura) {
+      assumi(tagE(r,3));
+      bool ap=false;
+      string ok=eAnd(modoFile(r,2,ap),accettaBI("str!",i,ap));
+      bool prima=erroreCerto;
+      obbligo("key",C().def("Bool",eAnd(ok,C().nuovo("Bool","b"))),ap?"false":C().def("Bool",eNot(ok)),false,ap);
+      erroreCerto|=prima;
+      pop(); pop();
+      push(fileNuovo("#memfile","1",false));
+      return true;
+    }
     // un altro genere (stringa, float, data...): slice not implemented
     bool prima=erroreCerto;
     obbligo("index","false","true",true,r.approx);
@@ -5645,9 +5725,9 @@ struct Esec {
     return v;
   }
   // il modo di Open: il letterale (o il default), altrimenti r oppure w/a; "" se non e' un modo
-  string modoAperto(const vector<Val>& arg,bool& approx){
+  string modoAperto(const vector<Val>& arg,bool& approx,bool zip=false){
     if (arg.size()<2) return "1";
-    if (arg[1].haTesto) return arg[1].testo=="r"?"1":arg[1].testo=="w" || arg[1].testo=="a"?"2":"";
+    if (arg[1].haTesto) return arg[1].testo=="r"?"1":arg[1].testo=="w" || arg[1].testo=="a" || (zip && arg[1].testo=="x")?"2":"";
     approx=true;
     string m=C().nuovo("Int","i");
     C().assioma("(<= 1 "+m+" 2)");
@@ -5656,18 +5736,21 @@ struct Esec {
   // i metodi di File e MemFile, e file.Open: la condizione sul modo, poi quello nuovo. Nessuno esegue codice del
   // programma, salvo Retrieve (chiamataBuiltin)
   void condizioneFile(const FirmaBI& f,const string& nome,const vector<Val>& arg,const Val* ric){
-    static const set<string> leggono={"Read","ReadAll","Eof","Retrieve","RetrieveTerm","RetrieveHeader","QueryHeader"};
-    static const set<string> scrivono={"Write","WriteLine","Save","SaveTerm","SaveHeader"};
+    static const set<string> leggono={"Read","ReadAll","Eof","Retrieve","RetrieveTerm","RetrieveHeader","QueryHeader",
+      "ExtractFile","Extract","OpenFile","Has","Dir"};                  // di Zip (change modulo-zip: zipLeggere, zipScrivere)
+    static const set<string> scrivono={"Write","WriteLine","Save","SaveTerm","SaveHeader","CompressFile","Compress"};
     int k=leggono.count(f.nome)?2:scrivono.count(f.nome)?3:f.nome=="Open" && ric?1:-1;
     if (k>=0 && ric) {
       bool ap=false;
       string v=modoFile(*ric,k,ap);
       preBI("pre of "+nome,v,ap?"false":eNot(v),ap);
     }
-    if (f.nome=="Open") { bool ap=false; if (modoAperto(arg,ap).empty()) preBI("pre of "+nome,"false","true",false); }
+    size_t liv=f.nome=="CompressFile"?2:f.nome=="Compress"?7:99;
+    if (arg.size()>liv) preIntBI(nome,{&arg[liv]},eAnd(eOp("<=","-1",arg[liv].i),eOp("<=",arg[liv].i,"9")),false);
+    if (f.nome=="Open") { bool ap=false; if (modoAperto(arg,ap,f.cont=="Zip" || f.cont=="zip").empty()) preBI("pre of "+nome,"false","true",false); }
   }
   void effettoFile(const FirmaBI& f,const vector<Val>& arg,const Val* ric){
-    if (!ric) return;
+    if (!ric || (f.cont=="Zip" && f.nome=="Open")) return;       // Zip.Open: dipende dal risultato (chiamataBuiltin)
     bool ap=false;
     string m=f.nome=="Close"?"0":f.nome=="SetText"?"3":f.nome=="Open"?modoAperto(arg,ap):"";
     if (!m.empty()) scriviModo(*ric,m,ap);
@@ -6746,6 +6829,8 @@ struct Esec {
           foreachTipi[st.pila.size()+1]={v,ch};
         }
         push(vOpaco());
+        foreachZip[st.pila.size()].clear();
+        for (const Val& c:coll) if (c.di=="#zip" && !c.tipo) foreachZip[st.pila.size()].push_back(c);
         foreachNomi[st.pila.size()].clear();
         foreachGenere[st.pila.size()]=genere;
         foreachGen[st.pila.size()]=gen;
@@ -6775,6 +6860,13 @@ struct Esec {
         st.approx=true;
         // change generatori: ogni giro (e quello che scopre la fine) esegue il corpo del generatore
         if (int g=foreachGen.count(st.pila.size())?foreachGen[st.pila.size()]:2) effettiGeneratore(g==1);
+        // change modulo-zip: a ogni giro l'archivio dev'essere ancora aperto in lettura
+        for (const Val& z:foreachZip[st.pila.size()]) {
+          bool ap=false, prima=erroreCerto;
+          string v=modoFile(z,2,ap);
+          obbligo("for each",v,eNot(v),true,ap);
+          erroreCerto|=prima;
+        }
         if (!foreachInf[st.pila.size()]) salta((int)x.n,k,C().nuovo("Bool","b"),true);
         // ogni giro assegna con le regole di STORE: con --typecheck il valore e' del tipo
         // dichiarato (for each int! v: mai nil, anche se BLOCK_VAR lo dichiara senza valore)
@@ -6783,6 +6875,13 @@ struct Esec {
           auto it=st.vars.find(n);
           if (it==st.vars.end()) continue;
           it->second.v=nuovoVar(it->second,it->second.t);
+          // change modulo-zip: un MemFile in lettura e il suo nome, mai nil. Il file e' nuovo: il modo degli altri non cambia
+          if (foreachGenere[st.pila.size()]=='f' && (it->second.t==T_ANY || eFile(it->second.cls) || it->second.cls=="#str")) {
+            int persi=modiPersi;
+            it->second.v=&n==&nomi[0]?fileNuovo("#memfile","1",false):vOpacoDi("#str");
+            it->second.v.approx=true;
+            modiPersi=persi;
+          }
           // il predicato del tipo with della variabile: con -c l'assegnazione l'ha controllato
           const PTipo& T=it->second.ts;
           if (T && T->with>=0 && (nomi.size()==1 || predicatoStabile(T->with))) { bool ap=false; assumi(entra(*T,it->second.v,ap)); }
@@ -7028,7 +7127,7 @@ static void leggiModelli(int g,int k){
 static void calcolaStabili(){
   stabili.clear();
   for (const Ins& x:prg) {
-    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc" && x.op!="param") return;
+    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc" && x.op!="param" && x.op!="zip") return;
   }
   vector<int> dentro(prg.size()+1,0);
   for (int k=0;k<(int)prg.size();k++) {

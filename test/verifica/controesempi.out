@@ -271,3 +271,11 @@ numeri_dal_testo:55: IntVal: text: value 0 is not compatible with type str
 numeri_dal_testo:4: n: value nil is not compatible with type int!
 param_argomenti:35: Opt: name: value 0 is not compatible with type str!
 param_argomenti:5: s: value nil is not compatible with type str!
+zip_stati:52: Extract: the archive is not open for reading
+zip_stati:82: Open: invalid mode: q
+zip_stati:96: zip: the archive is not open for reading
+zip_stati:105: z: value <File closed> is not compatible with type Zip
+zip_stati:86: CompressFile: compression_level is not between -1 and 9: -2
+ciao
+zip_stati:92: Write: the file is not open for writing
+zip_stati:100: Extract: files: value [1] is not compatible with type array[str]

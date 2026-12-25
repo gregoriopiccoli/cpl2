@@ -302,11 +302,11 @@ static int lancia(string cmd,const fs::path& dir,const fs::path& in,const fs::pa
 // --- il programma nella cartella temporanea -----------------------------------------------------
 
 static string nomeBase;                   // prog
-static const char* usaFile;               // il modulo nativo pericoloso (file, socket, ipc) che il programma o un modulo importato importa
+static const char* usaFile;               // il modulo nativo pericoloso (file, socket, ipc, zip) che il programma o un modulo importato importa
 
 static bool haPcode(const string& pcd,int codice,const string& op){return pcd.find("\n"+string(1,(char)(codice+31))+op+"\n")!=string::npos;}
 static void cercaPericolosi(const string& pcd){
-  for (const char* m:{"file","socket","ipc"}) if (usaFile==nullptr && haPcode(pcd,P_IMPORTID,m)) usaFile=m;
+  for (const char* m:{"file","socket","ipc","zip"}) if (usaFile==nullptr && haPcode(pcd,P_IMPORTID,m)) usaFile=m;
 }
 
 // copia i moduli importati (i sorgenti, o il .pcd se il sorgente non c'e') e li compila

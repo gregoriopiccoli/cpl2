@@ -1,0 +1,74 @@
+<Zip closed> truefalsefalsefalse [][][]
+true
+rwax
+true <Zip p.zip w>
+truetruetrue
+false cannot open manca: No such file or directory
+true
+true []
+false cannot add the archive to itself
+true <Zip closed>
+true p.zip r truefalse
+[a.txt,d/e/abc.bin,d/v,perché.txt]
+[d/cartella/][]5
+truefalsetruetruefalse
+<MemFile a.txt r> ciao abc []
+truetruefalse
+a.txt: 11
+d/e/abc.bin: 3
+d/v: 0
+perché.txt: 3
+[d/v]
+true 891568578 true
+truetrue
+false file 'manca' not found false
+<File copia.txt r> nil
+true1130
+false file 'manca' not found truefalse
+truetrue
+true []
+truetruefalsefalsefalse
+in lettura, chiuso, nil
+truetruetruetrue
+6 abc
+false copia.txt: not a zip archive true
+false copia.txt: not a zip archive
+truetruetrue
+[abc] abc
+truetruetrue
+true
+true
+false cannot read the directory cartella che manca
+false cannot open manca: No such file or directory
+a.txt d/ d/e/ d/e/abc.bin d/v perché.txt p/d/ p/d/e/ p/d/e/abc.bin q/abc q/a.txt a.txt perché.txt r/a.txt r/d/ r/d/cartella/ r/d/e/ abc 
+[abc]
+891568578 0 nil nil
+<func bool Zip.Open(str! name, str! mode:="r") -- built-in><func int zip.Crc32(str! name) -- built-in>
+true
+120: Open: invalid mode: q
+126: Extract: the archive is not open for reading
+132: CompressFile: the archive is not open for writing
+138: Dir: the archive is not open for reading
+144: zip: the archive is not open for reading
+150: zip: file 'b.txt' not found
+156: zip: the name of a file is not a string: 1
+162: zip: the files of an archive cannot be assigned: use CompressFile
+168: Write: the file is not open for writing
+174: Open: the archive is already open
+180: CompressFile: compression_level is not between -1 and 9: 10
+186: Compress: compression_level is not between -1 and 9: -2
+192: Extract: files: value nil is not compatible with type str
+198: Extract: files: value [1] is not compatible with type array[str]
+204: for each: the archive is not open for reading
+212: for each: the archive is not open for reading
+220: Zip: Name is read-only
+226: zip.Zip: the constructor takes no parameters
+232: Zip: method 'Pippo' not found
+238: Pippo name not found
+244: state: class zip.Zip has no state Pippo
+250: state: z is not in state zip.Zip.Writable
+256: plus not implemented
+262: CompressFile: name: value nil is not compatible with type str!
+269: Save: cannot serialize <Zip closed> at value
+275: k: value <Zip w.zip w> is not compatible with type Zip.Closed
+281: zip: names of a native module cannot be assigned

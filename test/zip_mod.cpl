@@ -1,0 +1,285 @@
+-- change modulo-zip: il modulo nativo zip. I file si creano nella directory corrente (quella provvisoria di runtest);
+-- lo scambio con altri programmi, gli archivi rovinati e i nomi pericolosi sono in zip_test.sh
+import zip
+import file
+
+proc scrivi(str! nome, str! testo)
+  var file.File! f := file.File()
+  f.Open(nome, "w")
+  f.Write(testo)
+  f.Close()
+end
+
+-- un archivio chiuso
+var zip.Zip! z := zip.Zip()
+? z, " ", z.Closed, z.Opened, z.Readable, z.Writable, " [", z.Name, "][", z.Mode, "][", z.Error, "]"
+? z.Close()
+? zip.EXTRACT_FROM_ZIP, zip.CREATE_NEW_ZIP, zip.APPEND_TO_ZIP, zip.CREATE_ZIP_AT_END
+
+-- scrivere
+scrivi("a.txt", "ciao" + Chr(10) + "mondo" + Chr(10))
+scrivi("abc", "abc")
+scrivi("vuoto", "")
+? z.Open("p.zip", zip.CREATE_NEW_ZIP), " ", z
+? z.CompressFile("a.txt"), z.CompressFile("abc", "d/e/abc.bin", 0), z.CompressFile("vuoto", "d\v", 9)
+? z.CompressFile("manca"), " ", z.Error
+? z.CompressFile(".", "d/cartella")
+? z.CompressFile("abc", "perché.txt"), " [", z.Error, "]"
+? z.CompressFile("p.zip"), " ", z.Error
+? z.Close(), " ", z
+
+-- leggere
+? z.Open("p.zip"), " ", z.Name, " ", z.Mode, " ", z.Readable, z.Writable
+? z.Dir()
+? z.Dir(false, true), z.Dir(files := false), z.Dir(dirs := true).Len
+? z.Has("a.txt"), z.Has("A.TXT"), z.Has("d/v"), z.Has("d\v"), z.Has("d/e")
+? z["a.txt"], " ", z["a.txt"].Read(), " ", z["d\e\abc.bin"].ReadAll(), " [", z["d/v"].ReadAll(), "]"
+? is(z["a.txt"], file.File), z["perché.txt"].Readable, z["perché.txt"].Writable
+for each file.File! f, str! nome in z
+  ? nome, ": ", f.ReadAll().Len
+end
+? [n for each any f, str n in z with f.Eof()]
+
+-- estrarre
+var int crc
+? z.ExtractFile("d/e/abc.bin", "nuova/x/abc.bin", crc32 := @crc), " ", crc, " ", crc = zip.Crc32("nuova/x/abc.bin")
+? z.ExtractFile("d/e/abc.bin"), file.Exist("abc.bin")
+? z.ExtractFile("manca", "niente.txt"), " ", z.Error, " ", file.Exist("niente.txt")
+? z.OpenFile("a.txt", "copia.txt"), " ", z.OpenFile("manca")
+? z.Extract("tutto"), file.Size("tutto/a.txt"), file.Size("tutto/d/e/abc.bin"), file.Size("tutto/d/v")
+? z.Extract("alcuni", ["d/e/abc.bin", "manca", "a.txt"]), " ", z.Error, " ", file.Exist("alcuni/a.txt"), file.Exist("alcuni/perché.txt")
+? z.Extract("piatto", keep_relative_path := false), file.Exist("piatto/abc.bin")
+? z.Extract("vuota", []), " [", z.Error, "]"
+
+-- gli stati
+state z.Readable
+? is(z, zip.Zip), is(z, zip.Zip.Opened), is(z, zip.Zip.Writable), is(nil, zip.Zip), is(z, file.File)
+func str! dice(any x)
+  switch state x
+    case Closed
+      result := "chiuso"
+    case Readable
+      result := "in lettura"
+    case Writable
+      result := "in scrittura"
+    case nil
+      result := "nil"
+  end
+end
+? dice(z), ", ", dice(zip.Zip()), ", ", dice(zip.Open("manca.zip"))
+z.Close()
+
+-- aggiungere a un archivio, e un archivio in coda a un file
+? z.Open("p.zip", "a"), z.CompressFile("abc", "a.txt"), z.CompressFile("abc", "ultimo"), z.Close()
+z.Open("p.zip")
+? z.Dir().Len, " ", z["a.txt"].ReadAll()                       -- due a.txt: vale l'ultimo
+z.Close()
+? z.Open("copia.txt"), " ", z.Error, " ", z.Closed
+? z.Open("copia.txt", "a"), " ", z.Error
+? z.Open("copia.txt", "x"), z.CompressFile("abc"), z.Close()
+z.Open("copia.txt")
+? z.Dir(), " ", z["abc"].ReadAll()
+z.Close()
+
+-- una cartella
+z.Open("tutto/c.zip", "w")
+? z.Compress("tutto"), z.Compress("tutto", "*.bin", prefix_path := "p"), z.Compress(files := ["abc", "a.txt"], prefix_path := "q/")
+? z.Compress("tutto", recursive := false, keep_relative_path := false, prefix_path := "non vale")
+? z.Compress("tutto", "?.t*", store_empty_dir := true, prefix_path := "r")
+? z.Compress("cartella che manca"), " ", z.Error
+? z.Compress(files := ["manca", "abc"]), " ", z.Error
+z.Close()
+z.Open("tutto/c.zip")
+for each str n in z.Dir(dirs := true)
+  ?? n, " "
+end
+? ""
+z.Close()
+
+-- un archivio dimenticato aperto in scrittura si completa quando il GC lo libera
+proc dimentica()
+  zip.Open("dimenticato.zip", "w").CompressFile("abc")
+end
+dimentica()
+for int i := 1 to 60000
+  var any x := [i]
+end
+? zip.Open("dimenticato.zip").Dir()
+
+? zip.Crc32("abc"), " ", zip.Crc32("vuoto"), " ", zip.Crc32("manca"), " ", zip.Crc32(".")
+? z.Open, zip.Crc32
+var any copia := {"z": z}.Clone()
+
+z.Open("p.zip")
+? copia["z"].Readable                                          -- Clone lo condivide
+
+-- errori a runtime (prima in zip_mod_err.cpl)
+var zip.Zip! w := zip.Zip()
+w.Open("w.zip", "w")
+try
+  zip.Open("a.zip", "q")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  zip.Zip().Extract()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.CompressFile("abc")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  w.Dir()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? w["a"]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? z["b.txt"]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? z[1]
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z["a.txt"] := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z["a.txt"].Write("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.Open("p.zip")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  w.CompressFile("abc", "x", 10)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  w.Compress("tutto", compression_level := -2)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.Extract("out", ["a.txt", nil])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.Extract("out", [1])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  for each any f in w
+    ? f
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  for each any f in z
+    z.Close()
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.Name := "x"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  zip.Zip(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  z.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  zip.Pippo()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state z.Pippo
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  state z.Writable
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  ? z + 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  w.CompressFile(nil)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any m := file.MemFile()
+  m.Save(z)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var zip.Zip.Closed k := w
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  zip.Open := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
