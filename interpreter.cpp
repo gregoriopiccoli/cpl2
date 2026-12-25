@@ -2061,7 +2061,7 @@ static vector<obj*> abbinaArgomenti(interp& i,int sp,int n,const vector<int>& no
 	  }
 	  j=k++;
 	}
-	// una referenza solo a un parametro per referenza (i built-in non ne hanno: perRif nullptr);
+	// una referenza solo a un parametro per referenza (perRif vuoto: nessuno, come quasi tutti i built-in);
 	// il contrario (valore senza @) lo controlla legaPassato
 	if (dynamic_cast<refObj*>(o)!=nullptr && (perRif==nullptr || j>=(int)perRif->size() || !(*perRif)[j]))
 	  errore("parameter '"+theStringIntern.get(nomi[j])+"' is not by reference");
@@ -2131,7 +2131,13 @@ struct parmBuiltin {
   const char* nome;
   obj* tipo;
   obj* def;
+  bool rif=false;                              // T@ (change intestazione-file)
 };
+// il "default" di P_REF_*: dice solo che il parametro e' per riferimento
+struct rifBuiltin {};
+inline obj* defaultBuiltin(rifBuiltin){return nullptr;}
+template<class T> constexpr bool eRifBuiltin(const T&){return false;}
+constexpr bool eRifBuiltin(const rifBuiltin&){return true;}
 
 // i default della firma: un valore C++ diventa l'oggetto cpl2 corrispondente
 inline obj* defaultBuiltin(std::nullptr_t){return nullptr;}
@@ -2159,6 +2165,7 @@ protected:
   vector<int> nomi;                            // i nomi dei parametri, internati
   vector<obj*> tipi;                           // il tipo dichiarato del parametro j
   vector<obj*> defs;                           // il default del parametro j, nullptr = nessuno
+  vector<char> rif;                            // rif[j]: per riferimento; vuoto se nessuno lo e'
   firmaType* tipoFirma=nullptr;                // la firma come tipo (tipoDi), come per le func pcode
   bool pura=true;                              // change funzioni-pure: da bi_puro alla registrazione
   // chiamata dal costruttore del built-in: gli oggetti della firma si creano a GC fermo, perche'
@@ -2171,7 +2178,8 @@ protected:
 	  nomi.push_back(theStringIntern.add(p.nome));
 	  tipi.push_back(p.tipo);
 	  defs.push_back(p.def);
-	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr);
+	  tipoFirma->aggiungi(nomi.back(),p.tipo,p.def!=nullptr,0,p.rif);
+	  if (p.rif) {rif.resize(l.size(),0);rif[nomi.size()-1]=1;}
 	}
   }
 public:
@@ -2189,7 +2197,7 @@ public:
 	s+=modulo+"."+name+"(";
 	for (size_t j=0;j<nomi.size();j++) {
 	  if (j) s+=", ";
-	  s+=stampaTipo(tipi[j])+" "+theStringIntern.get(nomi[j]);
+	  s+=stampaTipo(tipi[j])+(!rif.empty() && rif[j]?"@ ":" ")+theStringIntern.get(nomi[j]);
 	  if (defs[j]) {
 		const strObj* so=dynamic_cast<const strObj*>(defs[j]);
 		s+=":="+(so?"\""+so->value+"\"":defs[j]->print());  // il default come letterale cpl2
@@ -2338,6 +2346,10 @@ void clocktimeObj::store(int intern,obj*){
 // parametri della firma, mette default o nil al posto degli assenti, controlla il tipo (sempre,
 // anche senza --typecheck: il corpo C++ ha bisogno del tipo giusto) e mette il risultato al
 // posto del built-in sullo stack
+// un valore passato a un parametro per riferimento: le regole e i messaggi di procParm::legaPassato
+__attribute__((noinline,cold)) void controllaRif(const string& nome,int parm,obj* tp,obj* v);
+// scrive nella variabile passata; niente se il parametro non e' stato passato
+void scriviRif(refObj* r,obj* v);
 class builtinArgs {
   interp& i;
   int base;                                    // indice del built-in sullo stack
@@ -2346,17 +2358,21 @@ class builtinArgs {
   vector<lockgc_ptr<obj>> promossi;            // gli int diventati float: sulla pila c'e' ancora l'int, il GC non li vede
 public:
   builtinArgs(interp& in,int cnt,bool perNome,const string& nome,const vector<int>& nomi,
-              const vector<obj*>& tipi,const vector<obj*>& defs,obj* ricevente=nullptr):
+              const vector<obj*>& tipi,const vector<obj*>& defs,const vector<char>& rif,obj* ricevente=nullptr):
     i(in),base{in.sp-cnt},self{ricevente}{
     int pnp=(int)nomi.size();
     if (perNome) {
-      val=abbinaArgomenti(i,base+1,cnt,nomi,nome);
+      val=abbinaArgomenti(i,base+1,cnt,nomi,nome,-1,-1,nullptr,nullptr,&rif);
     } else {
       if (cnt>pnp) throw domain_error("too many parameters calling "+nome);
       val.assign(pnp,nullptr);
       for(int j=0;j<cnt;j++) val[j]=i.stack[base+1+j];
     }
     for(int j=0;j<pnp;j++) {
+	  if (!rif.empty() && rif[j]) {                      // resta il refObj, nullptr se non passato
+		if (val[j]!=nullptr) controllaRif(nome,nomi[j],tipi[j],val[j]);
+		continue;
+	  }
 	  obj* v=val[j]!=nullptr?val[j]:(defs[j]!=nullptr?defs[j]:theNil.get());
 	  obj* prima=v;
 	  v=adattaTipo(tipi[j],v);
@@ -2414,6 +2430,9 @@ inline optional<bool> biOptBool(obj* o){
 #define P_NOTINT_DEF(_n_,_d_)  (_n_, bi_notint,  _d_)
 #define P_NOTSTR_DEF(_n_,_d_)  (_n_, bi_notstr,  _d_)
 #define P_NOTBOOL_DEF(_n_,_d_) (_n_, bi_notbool, _d_)
+// per riferimento (change intestazione-file): nel corpo un refObj*, nullptr se non passato; si scrive con scriviRif
+#define P_REF_INT(_n_)        (_n_, bi_refint,  rifBuiltin{})
+#define P_REF_STR(_n_)        (_n_, bi_refstr,  rifBuiltin{})
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
 #define P_NOTANY(_n_)         (_n_, bi_notany,  nullptr)   // not any: qualunque valore tranne nil
 #define P_NOTDATE(_n_)        (_n_, bi_notdate, nullptr)
@@ -2430,6 +2449,12 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_int      theIntType.get()
 #define BI_TIPO_bi_str      theStrType.get()
 #define BI_TIPO_bi_bool     theBoolType.get()
+#define BI_TIPO_bi_refint   theIntType.get()
+#define BI_TIPO_bi_refstr   theStrType.get()
+#define BI_CTIPO_bi_refint  refObj*
+#define BI_CTIPO_bi_refstr  refObj*
+#define BI_VAL_bi_refint(_o_) static_cast<refObj*>(_o_)
+#define BI_VAL_bi_refstr(_o_) static_cast<refObj*>(_o_)
 #define BI_TIPO_bi_notint   new notType(theIntType.get())
 #define BI_TIPO_bi_notstr   new notType(theStrType.get())
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
@@ -2501,7 +2526,7 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_MAP(m,lista) BI_MAP_(m,BI_ESPANDI lista)
 // la voce della firma e la variabile del corpo di una terna
 #define BI_FIRMA(_j_,_t_) BI_FIRMA_ _t_
-#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_)},
+#define BI_FIRMA_(_n_,_k_,_d_) parmBuiltin{#_n_,BI_TIPO_##_k_,defaultBuiltin(_d_),eRifBuiltin(_d_)},
 #define BI_VAR(_j_,_t_) BI_VAR_(_j_,BI_ESPANDI _t_)
 #define BI_VAR_(...) BI_VAR__(__VA_ARGS__)
 #define BI_VAR__(_j_,_n_,_k_,_d_) [[maybe_unused]] BI_CTIPO_##_k_ _n_=BI_VAL_##_k_(args.valore(_j_));
@@ -2524,7 +2549,7 @@ inline optional<bool> biOptBool(obj* o){
     void chiamaSu(obj* r,int cnt,interp& i,bool perNome) override {esegui(i,cnt,perNome,r);} \
   private: \
     void esegui(interp& i,int cnt,bool perNome,obj* r){ \
-      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,r); \
+      builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,rif,r); \
       _esegui_; \
     } \
     _tipocorpo_ corpo(builtinArgs& args) { \
@@ -3313,6 +3338,24 @@ public:
 	riga=prima;
 	return r==t;
   }
+  // la prima riga del file, senza spostare la lettura (change intestazione-file); false su un file vuoto
+  bool primaRiga(string& r){
+	long prima=riga;
+	bool letta;
+	if (memoria) {
+	  size_t p=pos;
+	  pos=0;
+	  letta=leggiRiga(r);
+	  pos=p;
+	} else {
+	  fpos_t p;
+	  if (fgetpos(f,&p)!=0 || fseek(f,0,SEEK_SET)!=0) throw domain_error("QueryHeader: "+nome+": cannot go back");
+	  letta=leggiRiga(r);
+	  if (fsetpos(f,&p)!=0) throw domain_error("QueryHeader: "+nome+": cannot go back");
+	}
+	riga=prima;
+	return letta;
+  }
   string leggiTutto(){
 	string r;
 	if (memoria) {r.assign(testo,pos,string::npos);pos=testo.size();}
@@ -3485,6 +3528,63 @@ BUILTIN_PROC(RetrieveTerm, ())
   if (r!=FINE_GRUPPO)
 	throw domain_error("RetrieveTerm: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(f->riga)+": '"+FINE_GRUPPO+"' expected");
 END_BUILTIN(RetrieveTerm)
+
+// l'intestazione di un file (change intestazione-file), la riga del vecchio cpl: * --- <nome> Vers. <major>.<minor>
+#define INIZIO_INTESTAZIONE "* --- "
+static bool leggiNumeroVersione(const string& t,int64_t& n){
+  if (t.empty() || t.find_first_not_of("0123456789")!=string::npos) return false;
+  errno=0;
+  n=(int64_t)strtoll(t.c_str(),nullptr,10);
+  return errno==0;
+}
+static bool leggiIntestazione(string s,string& header,int64_t& major,int64_t& minor){
+  if (s.compare(0,3,"\xEF\xBB\xBF")==0) s.erase(0,3);      // il BOM del vecchio cpl
+  const size_t inizio=strlen(INIZIO_INTESTAZIONE);
+  if (s.compare(0,inizio,INIZIO_INTESTAZIONE)!=0) return false;
+  size_t v=s.rfind(" Vers. "),p=s.rfind('.');              // l'ultimo: il nome puo' contenerlo
+  if (v==string::npos || v<inizio || p<v+7) return false;
+  if (!leggiNumeroVersione(s.substr(v+7,p-v-7),major) || !leggiNumeroVersione(s.substr(p+1),minor)) return false;
+  header=s.substr(inizio,v-inizio);
+  return true;
+}
+
+BUILTIN_PROC(SaveHeader, (P_NOTSTR_DEF(header, "Header"), P_NOTINT_DEF(major, 1), P_NOTINT_DEF(minor, 0)))
+  fileObj* f=perScrivere(self,"SaveHeader");
+  if (header.find_first_of("\r\n")!=string::npos) throw domain_error("SaveHeader: header contains a line break");
+  if (major<0) throw domain_error("SaveHeader: major is negative");
+  if (minor<0) throw domain_error("SaveHeader: minor is negative");
+  f->scrivi(INIZIO_INTESTAZIONE+header+" Vers. "+to_string(major)+"."+to_string(minor)+"\n");
+END_BUILTIN(SaveHeader)
+
+// la riga corrente: il nome chiesto e una versione non piu' nuova di quella chiesta
+BUILTIN_FUNC(bool, RetrieveHeader, (P_NOTSTR_DEF(header, "Header"), P_NOTINT_DEF(major, 1), P_NOTINT_DEF(minor, 0), P_NOTBOOL_DEF(raiseerror, true)))
+  fileObj* f=perLeggere(self,"RetrieveHeader");
+  string r,h,e;
+  int64_t ma=0,mi=0;
+  if (!f->leggiRiga(r)) {
+	if (raiseerror) throw domain_error("RetrieveHeader: end of file");
+	RETURN_BOOL(false);
+  }
+  if (!leggiIntestazione(r,h,ma,mi) || h!=header) e="wrong header: expected \""+header+"\"";
+  else if (ma>major) e="wrong major version: "+to_string(ma)+", expected at most "+to_string(major);
+  else if (ma==major && mi>minor)
+	e="wrong minor version: "+to_string(ma)+"."+to_string(mi)+", expected at most "+to_string(major)+"."+to_string(minor);
+  if (!e.empty() && raiseerror)
+	throw domain_error("RetrieveHeader: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(f->riga)+": "+e);
+  RETURN_BOOL(e.empty());
+END_BUILTIN(RetrieveHeader)
+
+// la prima riga del file, dovunque sia la lettura, che non si sposta
+BUILTIN_FUNC(bool, QueryHeader, (P_REF_STR(header), P_REF_INT(major), P_REF_INT(minor)))
+  fileObj* f=perLeggere(self,"QueryHeader");
+  string r,h;
+  int64_t ma=0,mi=0;
+  if (!f->primaRiga(r) || !leggiIntestazione(r,h,ma,mi)) RETURN_BOOL(false);
+  scriviRif(header,new strObj(h));
+  scriviRif(major,nuovoInt(ma));
+  scriviRif(minor,nuovoInt(mi));
+  RETURN_BOOL(true);
+END_BUILTIN(QueryHeader)
 
 END_NATIVE_METHODS
 
@@ -4134,6 +4234,23 @@ void procParm::legaPassato(procVars*& vars, int j, obj* v){
 	throw domain_error("parameter '"+theStringIntern.get(p)+"' is "+stampaTipo(tp)+"@, @"+
 	                   nomeVisibile(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
   vars->dichiaraParametro(j,p,theNil,r,false);         // lo slot tiene la referenza: nessun check
+}
+
+// lo stesso per un built-in (change intestazione-file)
+void controllaRif(const string& nome,int parm,obj* tp,obj* v){
+  refObj* r=dynamic_cast<refObj*>(v);
+  string p="parameter '"+theStringIntern.get(parm)+"' is ",chiamata=" calling "+nome;
+  if (r==nullptr) throw domain_error(p+"by reference: pass @name"+chiamata);
+  const obj* tv=r->ctx->tipoSlot(r->pos);
+  if (tv==nullptr) tv=theNil;
+  if (!sottotipo(tv,tp) || !sottotipo(tp,tv))
+	throw domain_error(p+stampaTipo(tp)+"@, @"+nomeVisibile(r->ctx->nomeSlot(r->pos))+" is "+stampaTipo(tv)+chiamata);
+}
+
+// il solo punto di chiamata di storeSlot per le referenze, anche di STORE_REF_LOCAL: con un altro gcc cambia l'inlining
+// di storeSlot nelle chiamate dei metodi (+4 Ir l'una, misurato)
+__attribute__((noinline)) void scriviRif(refObj* r,obj* v){
+  if (r!=nullptr) r->ctx->storeSlot(r->pos,v);
 }
 
 // il ramo freddo delle chiamate posizionali: piu' valori dei parametri regolari (senza '...' e'
@@ -7718,7 +7835,7 @@ void pcodeStoreRefLocal::exec(interp& interpreter) const {
   obj* v=slotDelNome(c,pos,value)?c->slot(pos):c->load(value);
   refObj* r=dynamic_cast<refObj*>(v);
   if (r==nullptr) {c->store(value,val);return;}        // p-code a mano: come STORE per nome
-  r->ctx->storeSlot(r->pos,val);                       // un solo punto di chiamata (inlining di storeSlot altrove)
+  scriviRif(r,val);
 }
 
 void pcodeParmDefault::exec(interp& interpreter) const {

@@ -1,0 +1,44 @@
+* --- Header Vers. 1.0
+* --- Magazzino Vers. 2.1
+* --- Header Vers. 1.7
+* ---  Vers. 1.0
+true true true true true
+2.1 con 2.1: true true
+2.0 con 2.1: true true
+1.9 con 2.1: true true
+2.5 con 2.1: false RetrieveHeader: MemFile:1: wrong minor version: 2.5, expected at most 2.1
+3.0 con 2.1: false RetrieveHeader: MemFile:1: wrong major version: 3, expected at most 2
+true [a] 1 true
+true [b] 1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+true [] 1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+true [a Vers. b] 4 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: MemFile:1: wrong header: expected "a"
+false [] -1 RetrieveHeader: end of file
+false
+true true
+true Magazzino 2 1
+true [1,2] true 0
+true 2
+Retrieve: intestazione_dati.txt:8: invalid line: ?
+true true true
+Uno 3 4 Uno
+<func bool File.QueryHeader(str@ header, int@ major, int@ minor) -- built-in>
+parameter 'header' is str@, @r is float calling QueryHeader
+parameter 'header' is by reference: pass @name calling QueryHeader
+parameter 'major' is int@, @n is int! calling QueryHeader
+parameter 'major' is by reference: pass @name calling QueryHeader
+parameter 'header' is not by reference calling RetrieveHeader
+SaveHeader: header contains a line break
+SaveHeader: major is negative
+SaveHeader: minor is negative
+SaveHeader: header: value nil is not compatible with type str!
+QueryHeader: the file is not open for reading
+SaveHeader: the file is not open for writing
+RetrieveHeader: end of file
+too many parameters calling QueryHeader
+parameter 'header' passed twice calling QueryHeader

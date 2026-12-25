@@ -747,6 +747,9 @@ static const char* const testiFirme[]={
   "func any File.Retrieve(any fallback)",
   "proc File.SaveTerm()",
   "proc File.RetrieveTerm()",
+  "proc File.SaveHeader(str! header:=\"Header\", int! major:=1, int! minor:=0)",
+  "func bool File.RetrieveHeader(str! header:=\"Header\", int! major:=1, int! minor:=0, bool! raiseerror:=true)",
+  "func bool File.QueryHeader(str@ header, int@ major, int@ minor)",
   "proc MemFile.SetText(str! text)",
   "func str MemFile.Text()",
   "func float math.Exp(float! x)",
@@ -805,6 +808,7 @@ struct FirmaBI {
   vector<ParBI> parms;
   bool puro=true;                  // come bi_puro dell'interprete: typecheck, time, file, File no
   bool muta=false;                 // modifica il ricevente (Append, Insert, Remove, Clear)
+  bool conRif=false;               // ha parametri T@ (change intestazione-file): la chiamata resta opaca
   bool risNil=false;               // il risultato puo' essere nil: any, e file.Open (l'unico RETURN_NIL)
 };
 static vector<FirmaBI> firmeBI;
@@ -834,6 +838,7 @@ static void leggiFirme(){
       ParBI q;
       size_t sp=x.find(' ');
       q.tipo=x.substr(0,sp);
+      if (q.tipo.back()=='@') f.conRif=true;
       string n=x.substr(sp+1);
       size_t a=n.find(":=");
       if (a!=string::npos) { q.def=true; q.defTesto=n.substr(a+2); n=n.substr(0,a); }
@@ -2867,6 +2872,15 @@ struct Esec {
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     bool perNome=false;
     for (const Val& v:raw) if (!v.nomeArg.empty() || !v.rif.empty()) perNome=true;
+    if (f.conRif) {
+      for (const Val& a:raw) if (!a.rif.empty()) {
+        auto it=st.vars.find(a.rif);
+        if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
+      }
+      effetti();
+      push(risultatoBI(f));
+      return;
+    }
     string errore;
     Legame L;
     if (!perNome) {

@@ -482,7 +482,8 @@ chiamata (`pre of f`).
 
 ## 11. Cosa non c'è ancora
 
-- `@a[i]`, `@o.campo`, riferimenti nei built-in e nelle firme (`(int@)`).
+- `@a[i]`, `@o.campo`, riferimenti nelle firme (`(int@)`). Fra i built-in ha parametri per riferimento solo
+  `QueryHeader` di `File`.
 - `...` e `*` nelle firme, e il sottotipo fra funzioni variadiche.
 - Parametri `const`.
 - `pure` nelle firme scritte (`(int: int)` non dice se la funzione è pura).

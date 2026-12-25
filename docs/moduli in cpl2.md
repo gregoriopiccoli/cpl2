@@ -501,6 +501,29 @@ m.RetrieveTerm()
 `RetrieveTerm` non salta i valori rimasti: un programma vecchio che legge un gruppo cresciuto si ferma con un errore. Senza `SaveTerm`, alla fine
 del file `Retrieve` è un errore anche con un `fallback`.
 
+**La versione del file: `SaveHeader`, `RetrieveHeader`, `QueryHeader`.** In testa a un file si può mettere una riga con un nome e una versione,
+`* --- Magazzino Vers. 2.1` (la stessa del vecchio `cpl`):
+
+```
+import file
+
+var file.MemFile m := file.MemFile()
+m.SaveHeader("Magazzino", 2, 1)
+m.Save([10, 20])
+
+var str nome
+var int major, minor
+? m.QueryHeader(@nome, @major, @minor), " ", nome, " ", major, " ", minor      -- true Magazzino 2 1
+? m.RetrieveHeader("Magazzino", 2, 3), " ", m.Retrieve()                       -- true [10,20]
+```
+
+- `SaveHeader(header := "Header", major := 1, minor := 0)` scrive la riga.
+- `RetrieveHeader(header := "Header", major := 1, minor := 0, raiseerror := true)` la legge e controlla: il nome deve essere quello, e la
+  versione del file quella indicata o una **precedente** (`major` minore, oppure uguale con `minor` non maggiore). Altrimenti è un errore, o
+  `false` con `raiseerror := false`. La riga è letta in ogni caso.
+- `QueryHeader(@header, @major, @minor)` guarda la **prima riga del file**, dovunque sia la lettura, senza spostarla. Dà `false`, e non tocca le
+  variabili, se non è un'intestazione. Le variabili sono facoltative e devono essere dichiarate `str` e `int`.
+
 **Il formato**: una riga per valore semplice, senza rientri, riconosciuto dal primo carattere; dopo ogni valore salvato una riga `*--*`,
 che `Retrieve` controlla.
 
@@ -585,7 +608,7 @@ gli stessi attributi. Inoltre:
 - `cpl` non scrive gli attributi `const` né quelli rimasti al valore di default: prendono l'inizializzatore della classe di cpl2;
 - una data o un'ora non valida diventa `nil`;
 - una classe o un tipo salvati come valore sono l'errore `cannot read a class or a type: Cm.C`;
-- i file scritti da `cpl` con l'opzione `ansi` non si leggono; un'intestazione di `SaveHeader` si salta con `Read()`.
+- i file scritti da `cpl` con l'opzione `ansi` non si leggono; le intestazioni sì, anche con il BOM davanti (cpl2 non lo scrive).
 
 **Errori.**
 
@@ -595,6 +618,7 @@ gli stessi attributi. Inoltre:
 | file chiuso o nel modo sbagliato | `Save: the file is not open for writing`, `Retrieve: the file is not open for reading` |
 | niente da leggere | `Retrieve: end of file` |
 | manca la fine del valore (un file troncato, o scritto da cpl2 prima del 2026-12-25: va aggiunta la riga) | `Retrieve: dati.txt:2: '*--*' expected at the end of the value` |
+| intestazione sbagliata | `RetrieveHeader: dati.txt:1: wrong header: expected "Magazzino"`, `... wrong major version: 3, expected at most 2`, `... wrong minor version: 2.5, expected at most 2.1` |
 | `RetrieveTerm` prima della fine del gruppo | `RetrieveTerm: dati.txt:7: '*----*' expected` |
 | un errore nel testo | `Retrieve: dati.txt:3: <messaggio>` (per un `MemFile`: `Retrieve: MemFile:3: ...`): `invalid line: ?`, `unexpected end of file`, `reference to an object not read yet: O2`, `integer out of range: ...`, `invalid date: ...`, `geo.point has no attribute w`, `geo.cerchio not found`, un errore di tipo con `-c` |
 

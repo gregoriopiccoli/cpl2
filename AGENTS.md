@@ -2120,7 +2120,7 @@ matches only a reference of equal type, and a reference parameter counts as havi
 inlining `interp::run` into `procObj::call`, a second `storeSlot` site in `STORE_REF_LOCAL` made it
 stop inlining `storeSlot` into `instanceObj::storeDirect` (each ~+1% `Ir`); the default is
 evaluated only in `valutaDefault` (noinline) and `STORE_REF_LOCAL` has one `storeSlot`. Not done:
-`@a[i]`, `@o.field`, references in built-ins and in written func types (`(int@)`). Fixtures:
+`@a[i]`, `@o.field`, references in written func types (`(int@)`; in built-ins since change intestazione-file). Fixtures:
 `test/referenza.cpl`, `test/referenza_err.cpl`.
 
 `=` and `<>` with nil (change uguaglianza-nil): when the **right** operand is `nil`, `pcodeEq`/
@@ -2452,10 +2452,18 @@ owner, also for an old `.pcd`. `SaveTerm()` writes `*----*` (`FINE_GRUPPO`), `Re
 (`nil`) without advancing (`fileObj::rigaUguale`: one character looked at, `fgetpos`/`fsetpos` only when it is `*`; **no value may start with `*`**). A value
 preceded by U+FFFC (`EF BF BC`, before the whole saved value, never before a nested one) is in the format of the old `cpl`: `lettore::vecchio`, whose lines are read by
 `rigaVecchia` (`Nil`, `True`, `L12`, `'text` with no escapes and U+FDEF for a newline, `Im.C`, `#--` = `nil`, `1.#INF`), containers, `O<n>` and instances by the
-common code. **`Save` never writes U+FFFC**: it is only for reading old files (owner's decision). Not done: files written with `cpl`'s option `ansi` (not needed),
-`SaveHeader`/`RetrieveHeader`; never tried on a file really written by `cpl`. Fixture: `test/fine_valore.cpl`. Manual: `docs/moduli in cpl2.md` 4.2. Spec:
+common code. **`Save` never writes U+FFFC**: it is only for reading old files (owner's decision). Not done: files written with `cpl`'s option `ansi` (not needed); never tried on a file really written by `cpl`. Fixture: `test/fine_valore.cpl`. Manual: `docs/moduli in cpl2.md` 4.2. Spec:
 `openspec/specs/value-serialization`, `file-module`; the change is archived as `2026-12-25-fine-valore-e-file-cpl` with one open task, the check on a real
 file.
+
+**File headers** (change intestazione-file): `File.SaveHeader(header, major, minor)` writes `* --- <header> Vers. <major>.<minor>` (the line of the old `cpl`),
+`RetrieveHeader(header, major, minor, raiseerror)` reads the current line and accepts that name with the same or an earlier version (the line is consumed anyway),
+`QueryHeader(str@ header, int@ major, int@ minor)` looks at the first line of the file (`fileObj::primaRiga`) without moving the reading. A BOM is skipped, never written.
+**Built-ins with reference parameters**: `P_REF_STR`/`P_REF_INT` (`rifBuiltin` in the default's place, `cppFunc::rif`); the body gets a `refObj*`, `nullptr` when not passed,
+and writes with `scriviRif`, which `STORE_REF_LOCAL` uses too: one `storeSlot` call site, a second one cost +4 `Ir` per method call (measured; now `fib(22)` and the
+method loop as before, +9 `Ir` per write to a `@` parameter); `controllaRif` repeats the checks of `legaPassato`. `verify` keeps such a call opaque
+(`FirmaBI::conRif`). Fixture: `test/intestazione.cpl`. Manual: `docs/moduli in cpl2.md` 4.2. Spec: `openspec/specs/file-module`, `builtin-functions`,
+`reference-parameters`; the change is archived as `2026-12-25-intestazione-file`.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`

@@ -88,7 +88,7 @@ mescolato con valori normali e parametri per nome secondo le regole esistenti.
 ### Requirement: Corrispondenza tra referenze e parametri
 La chiamata SHALL fallire a runtime senza eseguire il corpo quando: un parametro per referenza
 riceve un valore senza `@` (`parameter '<x>' is by reference: pass @name calling <proc>`); `@nome`
-va a un parametro normale, a un variadico o a un built-in (`parameter '<x>' is not by reference
+va a un parametro normale, anche di un built-in, o a un variadico (`parameter '<x>' is not by reference
 calling <proc>`, per i valori in più di un variadico il nome è quello del variadico). Un parametro
 per referenza non passato non è un errore (requisito successivo).
 

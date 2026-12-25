@@ -1,0 +1,146 @@
+-- l'intestazione dei file: SaveHeader, RetrieveHeader, QueryHeader (change intestazione-file)
+import file
+
+const str nl := Chr(10)
+func file.MemFile con(str t)
+  var file.MemFile m := file.MemFile()
+  m.SetText(t)
+  result := m
+end
+
+-- la riga scritta, con i default e per nome
+var file.MemFile m := file.MemFile()
+m.SaveHeader()
+m.SaveHeader("Magazzino", 2, 1)
+m.SaveHeader(minor := 7)
+m.SaveHeader("")
+?? m.Text()
+? m.RetrieveHeader(), " ", m.RetrieveHeader("Magazzino", 2, 1), " ", m.RetrieveHeader(minor := 7), " ", m.RetrieveHeader(""), " ", m.Eof()
+
+-- le versioni: si legge la propria e quelle prima
+proc versione(str testo, int! ma, int! mi)
+  ?? testo, " con ", ma, ".", mi, ": ", con("* --- M Vers. " + testo).RetrieveHeader("M", ma, mi, false), " "
+  try
+    ? con("* --- M Vers. " + testo).RetrieveHeader("M", ma, mi)
+  catch (error err)
+    ? err.Message()
+  end
+end
+versione("2.1", 2, 1)
+versione("2.0", 2, 1)
+versione("1.9", 2, 1)
+versione("2.5", 2, 1)
+versione("3.0", 2, 1)
+
+-- righe che non sono un'intestazione
+proc riga(str t)
+  var default str h
+  var int ma := -1
+  ?? con(t).QueryHeader(@h, @ma), " [", h, "] ", ma, " "
+  try
+    ? con(t).RetrieveHeader("a")
+  catch (error err)
+    ? err.Message()
+  end
+end
+riga("* --- a Vers. 1.0")
+riga("* --- b Vers. 1.0")
+riga("a Vers. 1.0")
+riga("* --- a Vers. 1")
+riga("* --- a Vers. 1.x")
+riga("* --- a Vers. -1.0")
+riga("* --- a Vers. 99999999999999999999.0")
+riga("* ---  Vers. 1.0")
+riga("* --- a Vers. b Vers. 4.2")
+riga("12")
+riga("")
+? con("").RetrieveHeader(raiseerror := false)
+
+-- il BOM del vecchio cpl
+? con(Chr(65279) + "* --- Header Vers. 1.0" + nl).RetrieveHeader(), " ", con(Chr(65279) + "* --- Header Vers. 1.0" + nl).QueryHeader()
+
+-- su disco: QueryHeader non sposta la lettura ne' il conto delle righe
+var file.File f := file.Open("intestazione_dati.txt", "w")
+f.SaveHeader("Magazzino", 2, 1)
+f.Save([1, 2])
+f.SaveTerm()
+f.WriteLine("?")
+f.Close()
+f.Open("intestazione_dati.txt")
+var str h
+var int ma, mi
+? f.QueryHeader(@h, @ma, @mi), " ", h, " ", ma, " ", mi
+? f.RetrieveHeader(h, ma, mi), " ", f.Retrieve(), " ", f.QueryHeader(), " ", f.Retrieve(0)
+f.RetrieveTerm()
+ma := nil
+? f.QueryHeader(major := @ma), " ", ma
+try
+  f.Retrieve()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+? f.Eof(), " ", f.QueryHeader(minor := @mi), " ", f.Eof()
+f.Close()
+
+-- le variabili: di una func, attributi, parametri per riferimento passati avanti
+class versioni
+  var str nome
+  var int major, minor
+  proc leggi(file.File da)
+    da.QueryHeader(@nome, @major, @minor)
+  end
+end
+proc avanti(file.File da, str@ x)
+  da.QueryHeader(@x)
+end
+m := con("* --- Uno Vers. 3.4")
+var versioni v := versioni()
+v.leggi(m)
+avanti(m, @h)
+? v.nome, " ", v.major, " ", v.minor, " ", h
+
+-- errori a runtime
+? m.QueryHeader
+proc prova(int! caso)
+  var float r
+  var int! n := 0
+  try
+    switch caso
+      case 1
+        m.QueryHeader(@r)
+      case 2
+        m.QueryHeader("x")
+      case 3
+        m.QueryHeader(major := @n)
+      case 4
+        m.QueryHeader(major := 3)
+      case 5
+        m.RetrieveHeader(@h)
+      case 6
+        m.SaveHeader("a" + nl)
+      case 7
+        m.SaveHeader("a", -1)
+      case 8
+        m.SaveHeader("a", 1, -1)
+      case 9
+        m.SaveHeader(nil)
+      case 10
+        file.File().QueryHeader(@h)
+      case 11
+        file.File().SaveHeader()
+      case 12
+        con("").RetrieveHeader()
+      case 13
+        m.QueryHeader(@h, @n, @n, @n)
+      case 14
+        m.QueryHeader(@h, header := @h)
+    end
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Message()
+  end
+end
+for int k := 1 to 14
+  prova(k)
+end

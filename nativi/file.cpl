@@ -118,6 +118,38 @@ class File
     -- esempio: var file.MemFile m := file.MemFile(); m.SaveTerm(); m.Save(2); m.RetrieveTerm(); ? m.Retrieve() -> 2
     -- errore: (file.MemFile()).RetrieveTerm() -> RetrieveTerm: end of file
     -- errore: var file.MemFile m := file.MemFile(); m.Save(1); m.RetrieveTerm() -> RetrieveTerm: MemFile:1: '*----*' expected
+
+  proc SaveHeader(str! header := "Header", int! major := 1, int! minor := 0) native
+    -- Scrive un'intestazione con un nome e una versione: * --- Magazzino Vers. 2.1
+    --   header: il nome che identifica il tipo di file, su una riga sola
+    --   major: il numero di versione, non negativo
+    --   minor: il numero di sottoversione, non negativo
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveHeader("Magazzino", 2, 1); ? m.Read() -> * --- Magazzino Vers. 2.1
+    -- errore: (file.MemFile()).SaveHeader("a", -1) -> SaveHeader: major is negative
+    -- errore: (file.File()).SaveHeader() -> SaveHeader: the file is not open for writing
+
+  func bool RetrieveHeader(str! header := "Header", int! major := 1, int! minor := 0, bool! raiseerror := true) native
+    -- Legge un'intestazione e controlla che il file sia di quel tipo e di quella versione o di una
+    -- precedente. La riga e' letta anche quando il controllo fallisce.
+    --   header: il nome atteso
+    --   major: la versione piu' alta che il programma sa leggere
+    --   minor: la sottoversione piu' alta, quando major e' uguale
+    --   raiseerror: false per avere false invece di un errore
+    -- ritorna: true se l'intestazione va bene
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveHeader("M", 1, 9); ? m.RetrieveHeader("M", 2, 1) -> true
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveHeader("M", 3); ? m.RetrieveHeader("M", 2, 1, false) -> false
+    -- errore: var file.MemFile m := file.MemFile(); m.SaveHeader("M", 3); m.RetrieveHeader("M", 2) -> RetrieveHeader: MemFile:1: wrong major version: 3, expected at most 2
+    -- errore: (file.MemFile()).RetrieveHeader() -> RetrieveHeader: end of file
+
+  func bool QueryHeader(str@ header, int@ major, int@ minor) native
+    -- Guarda la prima riga del file, senza spostare la lettura: se e' un'intestazione mette nome e
+    -- versione nelle variabili passate con @, tutte facoltative; altrimenti non le tocca.
+    --   header: riceve il nome
+    --   major: riceve il numero di versione
+    --   minor: riceve il numero di sottoversione
+    -- ritorna: true se la prima riga e' un'intestazione
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveHeader("M", 2, 1); var str h; var int a; ? m.QueryHeader(@h, @a), h, a -> trueM2
+    -- errore: (file.File()).QueryHeader() -> QueryHeader: the file is not open for reading
 end
 
 -- --- il tipo file.MemFile ---
