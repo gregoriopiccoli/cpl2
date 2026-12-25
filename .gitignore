@@ -1,4 +1,5 @@
 /.opencode/*
+/tmp/*
 
 # programmi compilati da make e dai test in C/C++ (solo nella cartella principale)
 /asm
@@ -32,3 +33,6 @@
 /docs/native/*.dll
 /docs/native/*_native.cpp
 /docs/native/*_native.h
+
+# la documentazione e il sorgente di cpl
+/cpl/*
