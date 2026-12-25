@@ -77,6 +77,20 @@ end
 ? Contatore().doppio          -- 0
 ```
 
+`var default T x, y` inizializza ogni attributo col valore vuoto del tipo (`0`, `""`, `[]`, ...: `docs/tipi in cpl2.md`, sezione 3.1),
+con un contenitore nuovo per ogni istanza. In più `Save` **non scrive** l'attributo finché ha quel valore. Il tipo si controlla
+alla dichiarazione della classe (in una classe generica, all'istanziazione), e non si può usare dentro un `with` di classe.
+
+```
+class Scheda
+  var default int visite
+  var default array[str] note
+end
+var Scheda a := Scheda(), b := Scheda()
+a.note.Append("x")
+? a.visite, " ", a.note, " ", b.note      -- 0 [x] []
+```
+
 ### 1.3 Nomi dentro un metodo
 
 Un nome semplice in un metodo si cerca in quest'ordine:

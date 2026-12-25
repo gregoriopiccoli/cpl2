@@ -744,7 +744,9 @@ static const char* const testiFirme[]={
   "proc File.Write(str! text)",
   "proc File.WriteLine(str! text)",
   "proc File.Save(any value)",
-  "func any File.Retrieve()",
+  "func any File.Retrieve(any fallback)",
+  "proc File.SaveTerm()",
+  "proc File.RetrieveTerm()",
   "proc MemFile.SetText(str! text)",
   "func str MemFile.Text()",
   "func float math.Exp(float! x)",
@@ -903,6 +905,9 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
     case P_QUESTION: return true;                // elaborazione: elencate da stampaDomande
     case P_MODULE_LOCAL: return true;            // moduli-locali: lo legge leggiImportENomi
+    case P_DEFAULT: return true;                 // var-default: segna l'attributo per Save
+    case P_EMPTY: pop=1; push=2; return true;    // il tipo resta sotto
+    case P_EMPTY_OF: push=1; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -4493,6 +4498,46 @@ struct Esec {
     // una scrittura da fuori: l'interprete controlla gli invarianti dopo (dopoScritturaInvariante)
     if (!suThis && invNoti && !inv.empty()) obbligoInvariante(r.di,r);
   }
+  // change var-default: il valore vuoto di un tipo (valoreVuoto dell'interprete). 1 noto, 0 il tipo
+  // certamente non ne ha uno, -1 non si sa
+  int valoreVuoto(const TipoS& T,Val& v){
+    switch (T.t) {
+      case T_INT: case T_INTN: v=vInt("0"); return 1;
+      case T_BOOL: case T_BOOLN: v=vBool("false"); return 1;
+      case T_ANY: case T_CLS: case T_CLSN: return 0;
+      case T_OTHER: case T_OTHERN: break;
+      default: return -1;
+    }
+    if (T.cls=="#tuple" || T.cls=="|" || T.cls.compare(0,3,"#e:")==0) return 0;
+    if (T.cls.empty()) return -1;
+    v=vOpacoDi(T.cls.c_str());
+    if (T.cls=="#str") v.haTesto=true;
+    if (T.cls=="#array" || T.cls=="#dict") {
+      v.elementi=make_shared<vector<Val>>();
+      nuovoOggetto(v);
+      Letterale L; L.stato=st.stato;
+      if (T.cls=="#dict") L.completo=true; else L.lun=0;
+      letterali[v.id]=L;
+    }
+    return 1;
+  }
+  // EMPTY/EMPTY_OF: l'obbligo default of x quando il valore non e' noto
+  Val vuotoDi(const string& n,const TipoS& T){
+    Val v;
+    int r=valoreVuoto(T,v);
+    if (r==1) return v;
+    string m;
+    if (r==0) {
+      m=stampaTipoS(T,true);
+      if (m.empty()) m=T.cls.compare(0,3,"#e:")==0?T.cls.substr(3):T.cls;     // un enum, una classe di un altro modulo
+      m=nomeVisibile(n)+": type "+m+" has no default value";
+    }
+    obbligoFisso("default of "+nomeVisibile(n),r,m);
+    // dopo l'errore certo il codice si verifica come se fosse corretto: un valore qualunque del tipo
+    Var x; x.t=x.tv=T.t; x.cls=T.cls; x.ts=make_shared<TipoS>(T);
+    x.v=nuovoVar(x,r==0?T.t:T_ANY);
+    return x.v;
+  }
   // un oggetto nuovo (D6): diverso da ogni oggetto raggiungibile prima; con nil la creazione
   // (attributi nil, per una classe senza valori iniziali ne' Init)
   void oggettoNuovo(const Val& o,bool attributiNil){
@@ -4529,6 +4574,11 @@ struct Esec {
         case P_FALSE: lit=vBool("false"); break;
         case P_STR_CONST: lit=vOpacoDi("#str"); lit.haTesto=true; lit.testo=x.op; break;
         case P_FLOAT_CONST: lit=vOpacoDi("#float"); break;
+        case P_EMPTY_OF: {                      // change var-default
+          TipoS T; if (a.d.s) T=*a.d.s; else { T.t=a.d.t; T.cls=a.d.cls; }
+          if (valoreVuoto(T,lit)!=1) lit=nuovoDi(C(),T_ANY,true);
+          break;
+        }
         default: break;                         // NIL
       }
       Var xv; xv.t=a.d.t; xv.tv=a.d.t; xv.cls=a.d.cls; xv.ts=a.d.s;
@@ -5180,6 +5230,18 @@ struct Esec {
         Ty ty=tipoDa(t,cls);
         if (t.idxTipo>=0 && raccogliTipi) testaTipo[nome]=t.idxTipo;
         dichiara(nome,ty,cls,t.tipoS,vNil(),false,t.istTipo?&t:nullptr);
+        return;
+      }
+      case P_EMPTY: {
+        if (st.pila.empty()) break;
+        TipoS T=tipoCompleto(cima());
+        push(vuotoDi(nome,T));
+        return;
+      }
+      case P_EMPTY_OF: {
+        InfoAttr a; TipoS T;
+        if (attributoNudo(nome,a)) { if (a.d.s) T=*a.d.s; else { T.t=a.d.t; T.cls=a.d.cls; } }
+        push(vuotoDi(nome,T));
         return;
       }
       case P_VAR_STORE: case P_BLOCK_VAR_STORE: {
@@ -6620,7 +6682,7 @@ static void leggiClassi(){
         case P_VAR: case P_VAR_STORE: case P_BLOCK_VAR: case P_BLOCK_VAR_STORE: {
           // il tipo resta sulla pila per tutta la lista (VAR x VAR y POP): il p-code dopo il LINE
           int pr=prg[j-1].code;
-          if (pr!=P_VAR && pr!=P_VAR_STORE && pr!=P_BLOCK_VAR && pr!=P_BLOCK_VAR_STORE) { tipoDa=rigaPrecedente(j)+1; tipoA=j; }
+          if (pr!=P_DEFAULT && pr!=P_VAR && pr!=P_VAR_STORE && pr!=P_BLOCK_VAR && pr!=P_BLOCK_VAR_STORE) { tipoDa=rigaPrecedente(j)+1; tipoA=j; }
           attributo(primaParola(x.op),false,tipoDa,tipoA);
           break;
         }
@@ -6659,8 +6721,8 @@ static void leggiClassi(){
           if (x.op=="campi.init") {
             static const set<int> semplici={P_LINE,P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_DATE_CONST,
               P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_DIV,P_IDIV,P_MOD,
-              P_UMINUS,P_NOT,P_LT,P_LE,P_GT,P_GE,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_THIS,P_ARRAY,P_DICT,P_TUPLE};
-            static const set<int> letterali={P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_TRUE,P_FALSE,P_NIL};
+              P_UMINUS,P_NOT,P_LT,P_LE,P_GT,P_GE,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_THIS,P_ARRAY,P_DICT,P_TUPLE,P_EMPTY_OF};
+            static const set<int> letterali={P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_TRUE,P_FALSE,P_NIL,P_EMPTY_OF};
             bool codice=false;
             vector<int> espr;                     // i pcode dell'espressione corrente (senza LINE)
             for (int e=j+1;e<fine;e++) {

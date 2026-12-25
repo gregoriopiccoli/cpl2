@@ -325,6 +325,26 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// var default (change var-default): EMPTY mette il valore vuoto sopra il tipo in cima; DEFAULT segna un
+// attributo della classe in costruzione; EMPTY_OF (in campi.init) da' il valore vuoto dell'attributo
+class pcodeEmpty: public interningpcode {
+public:
+  explicit pcodeEmpty(const string& v):interningpcode(v){code=P_EMPTY;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeDefault: public interningpcode {
+public:
+  explicit pcodeDefault(const string& v):interningpcode(v){code=P_DEFAULT;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeEmptyOf: public interningpcode {
+public:
+  explicit pcodeEmptyOf(const string& v):interningpcode(v){code=P_EMPTY_OF;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 // const (change variabili-const): segna come costante il nome appena dichiarato da VAR_STORE/
 // BLOCK_VAR_STORE nel contesto corrente; nessun effetto sulla pila
 class pcodeConst: public interningpcode {

@@ -1,0 +1,63 @@
+00 0.0 false [] 2001-01-01 2001-01-01 00:00:00 00:00:00 [] {}
+0 [1] [] 0
+[1] true
+[2] true
+9 9
+true false
+4
+10
+8
+[7] [] nil
+1 []
+0 [] []
+i var_default.punto
+n=7
+I
+*--*
+0 0 [] 0.0 false 2001-01-01 2001-01-01 00:00:00 00:00:00 [] {} 0 7
+i var_default.punto
+a=[
+0
+]
+b=true
+ct=#00:01:00
+d=#2001-01-02
+dt=#2001-01-01 00:00:01
+f=-0.0
+i=nil
+j=5
+k={
+"a
+0
+}
+n=7
+s="x
+z=4
+I
+*--*
+nil 5 [x] -0.0 true 2001-01-02 2001-01-01 00:00:01 00:01:00 [0] {a:0} 4 7
+i var_default.derivata
+i=1
+n=7
+I
+*--*
+i var_default.coppia
+I
+*--*
+[1] []
+[
+[]
+i var_default.coppia
+a=O2
+I
+]
+*--*
+[3] []
+0 9 [] 0.0 false 2001-01-01 2001-01-01 00:00:00 00:00:00 [] {} 0 7
+168: p: type var_default.punto has no default value
+171: u: type int|str has no default value
+174: x: type any has no default value
+177: x: type colore has no default value
+181: x: type tuple[int,int] has no default value
+185: x: value 0 is not compatible with type int with(...)
+188: x: type var_default.punto has no default value

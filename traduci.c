@@ -1165,6 +1165,14 @@ static void istruzione(int i,int fine,int daFunc){
 			x=varCerca(op);
 			if (x>=0 && vars[x].ct) no(tf("'%s' is a constant %s",visibile(op),nomeT(vars[x].t)));
 			break;
+		case P_EMPTY: {                                 // var default (change var-default)
+			v=cima(0);
+			char t=v->k=='T'?tipoUno(v):0;
+			if (t==0) no(tf("the type of '%s' must be int, float, bool, str, or an array or dict of them",visibile(op)));
+			if (t=='a' || t=='d') letterale(t,0);
+			else spingiLit(t,t=='i'?interoC(0):t=='f'?"0.0":t=='b'?"false":costanteStr(""));
+			break;
+		}
 		case P_VAR: case P_BLOCK_VAR: case P_VAR_STORE: case P_BLOCK_VAR_STORE: {
 			int store=c==P_VAR_STORE || c==P_BLOCK_VAR_STORE;
 			if (store) a=*valore(0);

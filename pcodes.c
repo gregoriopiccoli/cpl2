@@ -230,6 +230,9 @@ int initpcodetxt(){
     pcodetxt[P_MODULE_LOCAL]=(char*)"MODULE_LOCAL"; //164
     pcodetxt[P_QUESTION]=(char*)"QUESTION"; //165
     pcodetxt[P_PRINT_CONT]=(char*)"PRINT_CONT"; //166
+    pcodetxt[P_EMPTY]=(char*)"EMPTY"; //167
+    pcodetxt[P_DEFAULT]=(char*)"DEFAULT"; //168
+    pcodetxt[P_EMPTY_OF]=(char*)"EMPTY_OF"; //169
     
     return 1;
 }

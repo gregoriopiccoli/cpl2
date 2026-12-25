@@ -91,16 +91,33 @@ class File
     --   value: il valore da salvare; funzioni, classi, tipi, moduli, error, file e istanze di classi
     --          generiche non si salvano, e in quel caso nel file non si scrive niente
     -- esempio: var file.MemFile m := file.MemFile(); m.Save([1, "a"]); ? m.Retrieve() -> [1,a]
+    -- esempio: var file.MemFile m := file.MemFile(); m.Save(12); m.Read(); ? m.Read() -> *--*
     -- errore: (file.File()).Save(1) -> Save: the file is not open for writing
 
-  func any Retrieve() native
+  func any Retrieve(any fallback) native
     -- Rilegge un valore scritto con Save, a partire dalla riga corrente. Un'istanza si ricrea senza
-    -- chiamare Init; se il modulo della sua classe non e' caricato, lo carica come un import.
+    -- chiamare Init; se il modulo della sua classe non e' caricato, lo carica come un import. Legge
+    -- anche i valori scritti dal vecchio cpl. Sulla fine di un gruppo (SaveTerm) non avanza.
+    --   fallback: il risultato quando il gruppo e' finito
     -- ritorna: il valore
-    -- esempio: var file.MemFile m := file.MemFile(); m.SetText("+12"); ? m.Retrieve() -> 12
+    -- esempio: var file.MemFile m := file.MemFile(); m.Save(12); ? m.Retrieve() -> 12
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveTerm(); ? m.Retrieve(0), m.Retrieve() -> 0nil
     -- errore: (file.MemFile()).Retrieve() -> Retrieve: end of file
     -- errore: (file.File()).Retrieve() -> Retrieve: the file is not open for reading
     -- errore: var file.MemFile m := file.MemFile(); m.SetText("?"); m.Retrieve() -> Retrieve: MemFile:1: invalid line: ?
+    -- errore: var file.MemFile m := file.MemFile(); m.SetText("12"); m.Retrieve() -> Retrieve: MemFile:2: '*--*' expected at the end of the value
+
+  proc SaveTerm() native
+    -- Scrive la fine di un gruppo di valori: chi rilegge piu' valori di quelli scritti ottiene il
+    -- fallback di Retrieve invece di leggere cio' che segue.
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveTerm(); ? m.Read() -> *----*
+    -- errore: (file.File()).SaveTerm() -> SaveTerm: the file is not open for writing
+
+  proc RetrieveTerm() native
+    -- Legge la fine di un gruppo, scritta con SaveTerm; non salta i valori rimasti.
+    -- esempio: var file.MemFile m := file.MemFile(); m.SaveTerm(); m.Save(2); m.RetrieveTerm(); ? m.Retrieve() -> 2
+    -- errore: (file.MemFile()).RetrieveTerm() -> RetrieveTerm: end of file
+    -- errore: var file.MemFile m := file.MemFile(); m.Save(1); m.RetrieveTerm() -> RetrieveTerm: MemFile:1: '*----*' expected
 end
 
 -- --- il tipo file.MemFile ---

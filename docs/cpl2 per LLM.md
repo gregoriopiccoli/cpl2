@@ -92,7 +92,8 @@ Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`:
 | `(R: P1, P2)`, `(P1, P2)` | `(int: int)` | una func (il risultato è prima di `:`), una proc |
 
 - **Ogni tipo ammette `nil`.** Una variabile senza valore iniziale vale `nil`, e `nil + 1` è un errore: dai sempre un
-  valore iniziale.
+  valore iniziale, o scrivi `var default int n, m`: parte dal valore vuoto del tipo (`0`, `0.0`, `false`, `""`, `[]`, `{}`; non per
+  classi, enum, unioni e tuple; senza `:=`). Un attributo `var default` con quel valore non viene scritto da `Save`.
 - **`T!` rifiuta `nil`**: `int!`, `array[str!]`. È la forma consigliata per i parametri obbligatori.
 - `const int! MAX := 10` è una costante, anche in profondità: un array costante non si può modificare.
 - Una variabile dichiarata in un blocco (`if`, `for`, ...) esiste solo lì. Dentro un blocco non si può ridichiarare un nome
@@ -683,7 +684,8 @@ true false
 - **`math`**: `Pi`, `E`, `Inf`, `Abs`, `Min`, `Max`, `Clamp`, `Sign`, `Pow`, `Sqr`, `Sqrt`, `Cbrt`, `Hypot`, `Exp`, `Ln`, `Log`,
   `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Floor`, `Ceil`, `Round`, `Trunc`, `Gcd`, `Lcm`, `IsNan`.
 - **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
-  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, `Save(valore)`, `Retrieve()`.
+  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, `Save(valore)`, `Retrieve(fallback)`,
+  `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza).
 - **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
 - Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
 - Non ci sono lettura da tastiera, argomenti della riga di comando, numeri casuali, rete, espressioni regolari, JSON.

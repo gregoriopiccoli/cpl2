@@ -457,6 +457,7 @@ note=[
 "a\\b
 ]
 I
+*--*
 
 3.0 true [primo,a\b]
 ```
@@ -479,8 +480,29 @@ var any d := f.Retrieve()
 f.Close()
 ```
 
-**Il formato** è compatibile con `cpl`, il vecchio interprete: una riga per valore semplice, senza
-rientri, riconosciuto dal primo carattere.
+**Più valori che possono crescere: `SaveTerm`, `RetrieveTerm`.** `f.SaveTerm()` scrive la fine di un gruppo di valori, `f.RetrieveTerm()`
+la legge. Quando la lettura è su quella riga `f.Retrieve(fallback)` restituisce `fallback` (`nil` se non c'è) e **non avanza**, tutte le
+volte che lo si chiama. Così un programma nuovo, che legge un valore in più, rilegge anche i file scritti prima:
+
+```
+import file
+
+var file.MemFile m := file.MemFile()
+m.Save("Ada")                       -- la versione di ieri salvava solo il nome
+m.SaveTerm()
+m.Save("altro")
+
+var any nome := m.Retrieve()
+var any livello := m.Retrieve(1)    -- aggiunto oggi: nel file non c'è
+m.RetrieveTerm()
+? nome, " ", livello, " ", m.Retrieve()      -- Ada 1 altro
+```
+
+`RetrieveTerm` non salta i valori rimasti: un programma vecchio che legge un gruppo cresciuto si ferma con un errore. Senza `SaveTerm`, alla fine
+del file `Retrieve` è un errore anche con un `fallback`.
+
+**Il formato**: una riga per valore semplice, senza rientri, riconosciuto dal primo carattere; dopo ogni valore salvato una riga `*--*`,
+che `Retrieve` controlla.
 
 | valore | righe |
 |---|---|
@@ -495,6 +517,9 @@ rientri, riconosciuto dal primo carattere.
 | istanze | `i <modulo>.<classe>`, un attributo per riga in ordine alfabetico, `<nome>=<valore>` (il valore continua sulle righe seguenti), `I` |
 | un oggetto già scritto | `O<n>`: istanze, array, dizionari e tuple sono numerati da 1 nell'ordine in cui il salvataggio li incontra |
 
+| fine del valore | `*--*`, scritta da `Save` una volta per chiamata (non dopo i valori interni) |
+| fine di un gruppo | `*----*`, scritta da `SaveTerm` |
+
 **Rileggere un'istanza.** `Retrieve` crea l'istanza **senza** chiamare `Init`, esegue gli inizializzatori
 degli attributi (`var int z := 7`), poi assegna gli attributi salvati con le regole di un'assegnazione:
 un `int` diventa `float` in un attributo `float`, un array finisce marcato in un attributo
@@ -503,6 +528,41 @@ nella classe è un errore; uno che è nella classe ma non nel file tiene il valo
 (una classe può crescere dopo il salvataggio). Gli attributi `const` e quelli dentro un `with` di
 classe si scrivono come in un inizializzatore. Gli invarianti di classe si controllano alla fine,
 quando tutto il valore è stato letto.
+
+**Attributi non scritti: `var default`.** Un attributo dichiarato `var default` non si scrive quando ha il valore vuoto del suo tipo,
+così i file contengono solo ciò che è cambiato; rileggendo, riprende quel valore. `nil` è un altro valore e si scrive (`note=nil`),
+e così `-0.0`.
+
+```
+import file
+
+class Scheda
+  var default int visite
+  var default str autore
+  var default array[str] note
+  var int anno := 2026
+end
+
+var Scheda s := Scheda()
+s.autore := "Ada"
+var file.MemFile m := file.MemFile()
+m.Save(s)
+? m.Text()
+```
+
+stampa (nel programma `salva`)
+
+```
+i salva.Scheda
+anno=2026
+autore="Ada
+I
+*--*
+
+```
+
+`anno` si scrive sempre: `:= 2026` è un valore scelto dal programma, non quello vuoto del tipo. Un contenitore vuoto non scritto perde
+la condivisione: due attributi `default` che erano **lo stesso** array vuoto, riletti, sono due array.
 
 **Il modulo della classe.** Se il modulo di una classe (o di un enum) non è caricato, `Retrieve` lo
 carica come un `import`, ed esegue il suo codice. Attenzione alle classi dichiarate nel **programma
@@ -517,9 +577,15 @@ geo.dati.punto` si rilegge da ogni programma che ha `geo/dati` nella sua cartell
 `Retrieve`. Un file più vecchio può avere un nome corto (`i dati.punto`): vale il modulo già caricato che finisce
 con quel nome, e se sono più d'uno l'errore è `module dati is ambiguous: a.dati, b.dati`.
 
-**Compatibilità con `cpl`.** `cpl` numera con `O<n>` solo le istanze, cpl2 anche array, dizionari e
-tuple: un file con contenitori prima di un `O<n>` ha numeri diversi nei due interpreti. Un file senza
-riferimenti, o senza contenitori, è uguale. Le tuple e gli enum `cpl` non li ha.
+**I file del vecchio `cpl`.** `Retrieve` li legge, senza opzioni: riconosce un valore scritto da `cpl` dal carattere U+FFFC che lo precede
+(cpl2 non lo scrive mai) e ne accetta le righe (`Im.C`, `Nil`, `True`, `'testo`, `L12`). `Save` scrive solo il formato di cpl2, che `cpl` non legge: per
+convertire un file basta rileggerlo e salvarlo. Valgono le regole di sopra: la classe deve esistere, con lo stesso nome, lo stesso modulo e
+gli stessi attributi. Inoltre:
+
+- `cpl` non scrive gli attributi `const` né quelli rimasti al valore di default: prendono l'inizializzatore della classe di cpl2;
+- una data o un'ora non valida diventa `nil`;
+- una classe o un tipo salvati come valore sono l'errore `cannot read a class or a type: Cm.C`;
+- i file scritti da `cpl` con l'opzione `ansi` non si leggono; un'intestazione di `SaveHeader` si salta con `Read()`.
 
 **Errori.**
 
@@ -528,6 +594,8 @@ riferimenti, o senza contenitori, è uguale. Le tuple e gli enum `cpl` non li ha
 | un valore che non si salva (funzioni, classi, tipi, moduli, errori, file, istanze di classi generiche) | `Save: cannot serialize <valore> at value[1]["f"]` (dove si trova nel valore; nel file non si scrive niente) |
 | file chiuso o nel modo sbagliato | `Save: the file is not open for writing`, `Retrieve: the file is not open for reading` |
 | niente da leggere | `Retrieve: end of file` |
+| manca la fine del valore (un file troncato, o scritto da cpl2 prima del 2026-12-25: va aggiunta la riga) | `Retrieve: dati.txt:2: '*--*' expected at the end of the value` |
+| `RetrieveTerm` prima della fine del gruppo | `RetrieveTerm: dati.txt:7: '*----*' expected` |
 | un errore nel testo | `Retrieve: dati.txt:3: <messaggio>` (per un `MemFile`: `Retrieve: MemFile:3: ...`): `invalid line: ?`, `unexpected end of file`, `reference to an object not read yet: O2`, `integer out of range: ...`, `invalid date: ...`, `geo.point has no attribute w`, `geo.cerchio not found`, un errore di tipo con `-c` |
 
 Il `MemFile` ha tutti i metodi di `File`, in memoria: `MemFile()` nasce aperto in lettura e scrittura
@@ -545,7 +613,7 @@ end
 var file.MemFile m := file.MemFile()
 scrivi(m)
 ? m, " ", (m is file.File), " ", m.Read()     -- <MemFile rw> true ciao
-m.SetText("[" + Chr(10) + "1" + Chr(10) + "]")
+m.SetText("[" + Chr(10) + "1" + Chr(10) + "]" + Chr(10) + "*--*")
 ? m.Retrieve()                                -- [1]
 ```
 
@@ -722,7 +790,7 @@ nella cartella corrente).
 - `from m import x as y`, `from m import *`.
 - Numeri casuali (un modulo `random`, non puro).
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
-  attributi esclusi dal salvataggio, il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
+  attributi mai salvati (`var default` esclude solo il valore vuoto), il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Nelle func `native` scritte a mano: array, dizionari, date e istanze come parametri, metodi. In `native auto` ci sono.
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.

@@ -1,0 +1,50 @@
+-- var default (change var-default): il valore vuoto e' noto
+type int with this>0 positivo
+enum colore rosso
+class punto
+  var default int n
+  var default int! m
+  var default bool b
+  var default array[int] a
+end
+func bool noti()
+  var default int i
+  var default bool b
+  var default str s
+  var default array[int] a
+  assert i = 0 and not b
+  assert a.Len = 0
+  assert s <> nil
+  result := s.Len >= 0
+end
+func bool attributi()
+  var punto p := punto()
+  assert p.n = 0
+  assert not p.b
+  assert p.m <> nil
+  result := true
+end
+func int vuoto()
+  var default array[int] a
+  result := a[0]
+end
+func int chiave()
+  var default dict[int] d
+  result := d["x"]
+end
+func int nega()
+  var default int! i
+  result := 1 div i
+end
+proc istanza()
+  var default punto p
+end
+proc unione()
+  var default int|str u
+end
+proc unEnum()
+  var default colore c
+end
+proc predicato()
+  var default positivo p
+end

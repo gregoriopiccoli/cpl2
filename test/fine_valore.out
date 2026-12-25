@@ -1,0 +1,59 @@
+1
+*--*
+*----*
+[
+2
+]
+*--*
+*----*
+1 0 nil x
+[2] false
+true
+1 0 nil x
+[2] false
+false
+Retrieve: fine_valore_dati.txt:9: invalid line: * una riga del programma
+Retrieve: MemFile:2: '*--*' expected at the end of the value
+Retrieve: MemFile:2: '*--*' expected at the end of the value
+Retrieve: MemFile:2: '*--*' expected at the end of the value
+Retrieve: MemFile:1: invalid line: *--*
+Retrieve: MemFile:2: invalid line: *----*
+Retrieve: end of file
+RetrieveTerm: MemFile:1: '*----*' expected
+RetrieveTerm: MemFile:1: '*----*' expected
+RetrieveTerm: end of file
+nil true false 12 -7 9000000000
+3.0 -0.5 1e+20 inf -inf nan
+|c:\nuovo
+fine |
+2026-12-20 10:30:00 2026-12-20 10:30:00
+nil nil nil
+[] {} [1,a,[nil]]
+[a,b
+c]
+[[1,5],[1,5]]
+3.0 4.0 true [uno] true
+i serializzazione_mod.segmento
+a=i serializzazione_mod.point
+x=3.0
+y=4.0
+I
+b=O2
+note=[
+"uno
+]
+I
+*--*
+-1
+uno due 3 true
+Retrieve: MemFile:1: cannot read a class or a type: Cm.C
+Retrieve: MemFile:1: cannot read a class or a type: Bint
+Retrieve: MemFile:1: cannot read a class or a type: B[
+Retrieve: MemFile:1: invalid line: nil
+Retrieve: MemFile:1: invalid line: "a
+Retrieve: MemFile:1: invalid line: I
+Retrieve: MemFile:2: a dictionary key must be a string: 1
+Retrieve: MemFile:2: '*--*' expected at the end of the value
+Retrieve: MemFile:2: serializzazione_mod.point has no attribute w
+Retrieve: MemFile:1: invalid line: Nil
+Retrieve: MemFile:1: invalid line: 'a

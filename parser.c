@@ -680,6 +680,7 @@ typedef struct parserState {
 	int refNu;                         // nomi usati della classe prima della catena
 	int constRiga,constColonna,constByte; // l'ultimo CONST
 	int inConst;        // si sta leggendo la lista di una dichiarazione const
+	int inDefault;      // la lista e' di var default (change var-default)
 	int fineThismodule; // posizione del buffer subito dopo l'ultimo THISMODULE emesso per un ref (-1: nessuno)
 	int fineThis;       // idem per l'ultimo THIS emesso in un metodo (change nomi-locali)
 	int localRiga,localColonna,localByte; // l'ultimo LOCAL
@@ -1312,6 +1313,7 @@ static void listaVarSvuota(parserState* s){
 	for(int i=0;i<s->nScrLista;i++) free(s->scrLista[i].nome);
 	s->nDeclVar=s->nScrLista=s->nWithRinv=0;
 	s->listaVar=0;
+	s->inDefault=0;
 }
 
 void varApri(parserState* s){
@@ -1369,6 +1371,12 @@ int modificatoreVar(parserState* s,int m,int bit){
 // fine di una dichiarazione var/const (L: i modificatori in coda)
 void varChiudi(parserState* s,int L){
 	int coda=(L&2) && !s->inConst;
+	if (coda && s->inDefault) {
+		diagPos(s->constRiga,s->constColonna,"'default' and 'const' cannot be used together\n");
+		mostraSeCorrente(s,s->constRiga,s->constByte);
+		s->errors++;
+		coda=0;
+	}
 	for(int i=0;i<s->nWithRinv;i++){           // gli errori del with rimandati da varInitApri
 		struct posRinv* p=&s->withRinv[i];
 		diagPos(p->riga,p->colonna,coda?"a constant attribute cannot be inside a with\n":"an attribute inside a with cannot have an initializer\n");
@@ -1649,6 +1657,7 @@ static void classeDaScrivereErrore(parserState* s,int riga,int colonna,int byte)
 	s->errors++;
 }
 static void intervalloIniziale(parserState* s,int a);
+static scope* classeInWith(parserState* s,int i);
 void classeDaScrivere(parserState* s,const char* frase){
 	if (s->nScopi==0) return;
 	scope* c=&s->scopi[s->nScopi-1];
@@ -1692,9 +1701,39 @@ void scopeChiudiClasse(parserState* s){
 // cambia niente (VAR_STORE).
 
 // var x senza inizializzazione (var_list): VAR, o BLOCK_VAR con il nome nascosto in un blocco
+// var default (change var-default). Il valore vuoto lo sceglie l'interprete dal tipo (un alias non lo
+// conosce il compilatore): EMPTY x lo mette sopra il tipo, e VAR_STORE lo usa come un valore iniziale.
+// In una classe DEFAULT x segna l'attributo e l'inizializzatore, in campi.init, e' EMPTY_OF x
+static void intervalloIniziale(parserState* s,int a);
+static scope* classeInWith(parserState* s,int i);
+static void varVuota(parserState* s,const char* nome,int riga,int colonna,int byte){
+	if (classeInWith(s,s->nScopi-1)) {
+		diagPos(riga,colonna,"an attribute inside a with cannot have an initializer\n");
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) {
+		emit_s(P_VAR,nome);
+		emit_s(P_DEFAULT,nome);
+		int a=emit_pos();
+		emit_line(s->lineNo,s->rigaTesto);
+		emit_s(P_EMPTY_OF,nome);
+		emit_s(P_STORE,nome);
+		emit(P_POP);
+		intervalloIniziale(s,a);
+		scopeDichiara(s,nome);
+		return;
+	}
+	char* nascosto=variabileDiBlocco(s,nome,riga,colonna,byte);
+	emit_s(P_EMPTY,nascosto?nascosto:nome);
+	emit_s(nascosto?P_BLOCK_VAR_STORE:P_VAR_STORE,nascosto?nascosto:nome);
+	if (nascosto) free(nascosto);
+	else scopeDichiara(s,nome);
+}
 void varSenzaValore(parserState* s,const char* nome){
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
+	if (s->inDefault) {varVuota(s,nome,riga,colonna,byte);return;}
 	if (s->inConst) {
 		diagPos(riga,colonna,"constant '%s' needs a value\n",nome);
 		mostraSeCorrente(s,riga,byte);
@@ -1938,6 +1977,11 @@ static void withGuardia(parserState* s){
 // ASSIGN di un var_list: in una classe apre l'intervallo
 void varInitApri(parserState* s){
 	ultimoId(s,&s->varRiga,&s->varColonna,&s->varByte);  // il nome della var, per gli errori dei blocchi
+	if (s->inDefault) {
+		diagPos(s->varRiga,s->varColonna,"a default variable cannot have a value\n");
+		mostraSeCorrente(s,s->varRiga,s->varByte);
+		s->errors++;
+	}
 	if (classeInWith(s,s->nScopi-1)) {         // change stati-classi
 		if (s->listaVar && !s->inConst) {      // il testo dipende da un const in coda: in varChiudi
 			if (s->nWithRinv==s->capWithRinv){
@@ -3653,7 +3697,7 @@ static const char* testiToken[]={
 	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_LAW]="'law'", [TOK_TEST]="'test'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
 	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
 	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
-	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_NOT]="'not'",
+	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_DEFAULT]="'default'", [TOK_NOT]="'not'",
 	[TOK_VBAR]="'|'", [TOK_INT]="'int'", [TOK_STR]="'str'", [TOK_BOOL]="'bool'",
 	[TOK_FLOAT]="'float'", [TOK_DATE]="'date'", [TOK_TIME]="'clocktime'",
 	[TOK_DATETIME]="'datetime'", [TOK_ANY]="'any'", [TOK_QUESTIONMARK]="'?'",
@@ -4294,6 +4338,7 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,char* testo,int riga,int byte){
 	char questo[64];
 	int colonna=colonnaDi(st->rigaTesto,byte);
+	if (codice==TOK_ID && st->prec1==TOK_VAR && strcmp(testo,"default")==0) codice=TOK_DEFAULT;   // solo qui: altrove e' un nome
 	st->tokRiga=riga;
 	st->tokByte=byte;
 	copiaPila(p,st);

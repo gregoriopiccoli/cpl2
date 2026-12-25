@@ -1,0 +1,15 @@
+-- var default: cio' che un try non puo' prendere (change var-default). Con ./interpreter -c si ferma a
+-- C con
+--   var_default_err:14: p: type var_default_err.punto has no default value
+-- Errori del compilatore (togliere il commento):
+-- var default int i := 7                a default variable cannot have a value
+-- var default int j const               'default' and 'const' cannot be used together
+-- class A / with true / var default int i / end / end
+--                                       an attribute inside a with cannot have an initializer
+class punto
+  var int x
+end
+-- la dichiarazione della classe controlla gia' il tipo
+class C
+  var default punto p
+end

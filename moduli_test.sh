@@ -52,15 +52,16 @@ i geo.base.punto
 x=3
 I
 e geo.base.colore.verde
-]" -- cat dati.txt
+]
+*--*" -- cat dati.txt
 caso "Retrieve da un altro programma" 0 "$base
 [<instance of geo.base.punto>,colore.verde]" -- "$I" --jit -c rileggi
 caso "Retrieve mentre si carica un modulo" 0 "$base
 [<instance of geo.base.punto>,colore.verde]" -- "$I" --jit -c avvio
-printf 'i base.punto\nx=8\nI\n' > corto.txt
+printf 'i base.punto\nx=8\nI\n*--*\n' > corto.txt
 caso "nome corto di prima" 0 "$base
 <instance of geo.base.punto> true" -- "$I" --jit -c corto
-printf 'i util.dato\nx=8\nI\n' > ambiguo.txt
+printf 'i util.dato\nx=8\nI\n*--*\n' > ambiguo.txt
 caso "nome corto ambiguo" 1 "a/uno: a <module a.util>
 b/due: b <module b.util>
 ambiguo:6: Retrieve: ambiguo.txt:1: module util is ambiguous: a.util, b.util" -- "$I" --jit -c ambiguo

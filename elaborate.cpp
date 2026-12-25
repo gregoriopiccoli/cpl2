@@ -889,7 +889,7 @@ static vector<TipoIgnoto> tipiIgnoti(const Testo& T){
     auto parola=[&](size_t k,const char* p){return t[k].k=='i' && t[k].s==p;};
     for (size_t j=1;j<t.size();j++) {
       if (t[j].k!='p' || t[j].s!="?") continue;
-      bool lista=j==1 && (parola(0,"var") || parola(0,"const"));
+      bool lista=(j==1 && (parola(0,"var") || parola(0,"const"))) || (j==2 && parola(0,"var") && parola(1,"default"));
       bool testa=(j==1 && parola(0,"for")) || parola(j-1,"each") || parola(j-1,"all") || parola(j-1,"exists");
       if (!lista && !testa && t[j-1].k=='p' && t[j-1].s=="," && nome(j-2)) {   // for each int v, ? k in a
         int liv=0;

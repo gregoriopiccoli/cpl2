@@ -1,23 +1,39 @@
 nil
+*--*
 true
+*--*
 false
+*--*
 12
+*--*
 -7
+*--*
 
 2.5
+*--*
 -0.0
+*--*
 1e+36
+*--*
 
 +inf
+*--*
 -inf
+*--*
 +nan
+*--*
 
 "a\nb\\c 
+*--*
 "cr\r
+*--*
 
 #2026-12-20
+*--*
 #2026-12-20 10:30:00.250
+*--*
 #10:30:00
+*--*
 
 12 -7 2.5 -0.0 inf nan
 true true true
@@ -30,6 +46,7 @@ true true true
 []
 "x
 ]
+*--*
 
 {
 "a
@@ -39,6 +56,7 @@ true true true
 "c
 {}
 }
+*--*
 
 |>
 1
@@ -47,6 +65,7 @@ true true true
 "a
 >|
 >|
+*--*
 
 [1,[],x] {a:1,b:2} |1,|2,a||
 || 0
@@ -56,11 +75,13 @@ true true true
 ]
 O2
 ]
+*--*
 [1,5]
 [
 1
 O1
 ]
+*--*
 
 1 2
 12
@@ -75,13 +96,16 @@ note=[
 "secondo
 ]
 I
+*--*
 
 3.0 4.0 true [primo,secondo] true
 e serializzazione_mod.colore.verde
+*--*
 true
 i serializzazione_mod.conTono
 t=e serializzazione_mod.conTono.tono.scuro
 I
+*--*
 true
 5 7
 1.0 nil
@@ -97,27 +121,27 @@ serializzazione_mod2 caricato
 0
 <MemFile rw> uno due
 case file.File
-11
+13
 8: Save: cannot serialize <func str serializzazione.testo(any v) -- pcode> at value[1]["f"]
 8: Save: cannot serialize <File closed> at value.f
 8: Save: cannot serialize <instance of serializzazione_mod.scatola[int]> at value
-23: Retrieve: end of file
-165: Retrieve: end of file
-23: Retrieve: MemFile:3: invalid line: ?
-23: Retrieve: MemFile:3: unexpected end of file
-23: Retrieve: MemFile:2: reference to an object not read yet: O2
-23: Retrieve: MemFile:1: integer out of range: 99999999999999999999
-23: Retrieve: MemFile:1: invalid date: #2026-02-30
-23: Retrieve: MemFile:1: invalid escape \x in a string
-23: Retrieve: MemFile:2: a dictionary key must be a string: 1
-23: Retrieve: MemFile:3: serializzazione_mod.point has no attribute w
-23: Retrieve: MemFile:1: serializzazione_mod.cerchio not found
-23: Retrieve: MemFile:1: module not found for nessuno.point
-23: Retrieve: MemFile:1: name 'blu' not found in enum colore
-23: Retrieve: MemFile:2: x: value tre is not compatible with type float
-23: Retrieve: the invariant of line 28 of serializzazione_mod.positivo is false
-250: k: a constant cannot be assigned
-257: Save: the file is not open for writing
-265: Retrieve: the file is not open for reading
-272: Open: the file is already open
-278: file.MemFile: the constructor takes no parameters
+25: Retrieve: end of file
+168: Retrieve: end of file
+25: Retrieve: MemFile:3: invalid line: ?
+25: Retrieve: MemFile:3: unexpected end of file
+25: Retrieve: MemFile:2: reference to an object not read yet: O2
+25: Retrieve: MemFile:1: integer out of range: 99999999999999999999
+25: Retrieve: MemFile:1: invalid date: #2026-02-30
+25: Retrieve: MemFile:1: invalid escape \x in a string
+25: Retrieve: MemFile:2: a dictionary key must be a string: 1
+25: Retrieve: MemFile:3: serializzazione_mod.point has no attribute w
+25: Retrieve: MemFile:1: serializzazione_mod.cerchio not found
+25: Retrieve: MemFile:1: module not found for nessuno.point
+25: Retrieve: MemFile:1: name 'blu' not found in enum colore
+25: Retrieve: MemFile:2: x: value tre is not compatible with type float
+25: Retrieve: the invariant of line 28 of serializzazione_mod.positivo is false
+253: k: a constant cannot be assigned
+260: Save: the file is not open for writing
+268: Retrieve: the file is not open for reading
+275: Open: the file is already open
+281: file.MemFile: the constructor takes no parameters

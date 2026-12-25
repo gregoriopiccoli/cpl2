@@ -1,0 +1,118 @@
+-- la fine di un valore (*--*) e di un gruppo (*----*); i valori scritti dal vecchio cpl
+-- (change fine-valore-e-file-cpl)
+import file
+import serializzazione_mod
+
+const str nl := Chr(10)
+
+func file.MemFile con(str t)
+  var file.MemFile m := file.MemFile()
+  m.SetText(t)
+  result := m
+end
+
+-- un gruppo cresciuto: prima in memoria, poi su disco
+proc scrivi(file.File f)
+  f.Save(1)
+  f.SaveTerm()
+  f.Save([2])
+  f.SaveTerm()
+end
+proc leggi(file.File f)
+  ? f.Retrieve(), " ", f.Retrieve(0), " ", f.Retrieve(), " ", f.Retrieve(fallback := "x")
+  f.RetrieveTerm()
+  ? f.Retrieve(7), " ", f.Eof()
+  f.RetrieveTerm()
+  ? f.Eof()
+end
+var file.MemFile m := file.MemFile()
+scrivi(m)
+?? m.Text()
+leggi(m)
+var file.File f := file.Open("fine_valore_dati.txt", "w")
+scrivi(f)
+f.WriteLine("* una riga del programma")
+f.Close()
+f.Open("fine_valore_dati.txt")
+leggi(f)
+
+-- una riga che comincia con * non si perde, e il conto delle righe resta giusto
+try
+  f.Retrieve(0)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+f.Close()
+
+-- errori
+proc prova(str t)
+  try
+    ? "NON FALLITO ", con(t).Retrieve(0)
+  catch (error err)
+    ? err.Message()
+  end
+end
+prova("12")
+prova("12" + nl + "13")
+prova("12" + nl + "*----*")
+prova("*--*")
+prova("[" + nl + "*----*")
+prova("")
+proc provaTerm(str t)
+  try
+    con(t).RetrieveTerm()
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Message()
+  end
+end
+provaTerm("12")
+provaTerm("*--*")
+provaTerm("")
+
+-- il vecchio cpl: U+FFFC davanti al valore salvato, U+FDEF per un a capo nelle stringhe
+const str segno := Chr(65532), aCapo := Chr(65007)
+func any vecchio(str t)
+  result := con(segno + t + nl + "*--*" + nl).Retrieve()
+end
+? vecchio("Nil"), " ", vecchio("True"), " ", vecchio("False"), " ", vecchio("12"), " ", vecchio("-7"), " ", vecchio("L9000000000")
+? vecchio("3."), " ", vecchio("-0.5"), " ", vecchio("1.e+020"), " ", vecchio("1.#INF"), " ", vecchio("-1.#INF"), " ", vecchio("1.#QNAN")
+? vecchio("'"), "|", vecchio("'c:\nuovo" + aCapo + "fine "), "|"
+? vecchio("#2026-12-20"), " ", vecchio("#10:30:00"), " ", vecchio("#2026-12-20 10:30:00")
+? vecchio("#--"), " ", vecchio("#::"), " ", vecchio("#-:")
+? vecchio("[]"), " ", vecchio("{}"), " ", vecchio("[" + nl + "1" + nl + "'a" + nl + "[" + nl + "Nil" + nl + "]" + nl + "]")
+? vecchio("{" + nl + "'a" + nl + "1" + nl + "'b" + aCapo + "c" + nl + "True" + nl + "}").Keys()
+var any r := vecchio("[" + nl + "[" + nl + "1" + nl + "]" + nl + "O2" + nl + "]")
+r[0].Append(5)
+? r
+
+-- istanze, con CRLF: solo la prima riga del valore ha il segno
+var str a2 := Chr(13) + nl
+var str vs := segno + "Iserializzazione_mod.segmento" + a2 + "a=Iserializzazione_mod.point" + a2 + "x=3." + a2 + "y=4" + a2 + "I" + a2 + "b=O2" + a2 + "note=[" + a2 + "'uno" + a2 + "]" + a2 + "I" + a2 + "*--*" + a2
+var file.MemFile mv := con(vs)
+var serializzazione_mod.segmento s := mv.Retrieve()
+? s.a.x, " ", s.a.y, " ", (s.a = s.b), " ", s.note, " ", mv.Eof()
+
+-- riscritto: il formato di cpl2, senza il segno
+var file.MemFile mn := file.MemFile()
+mn.Save(s)
+?? mn.Text()
+? At(segno, mn.Text())
+
+-- i due formati nello stesso file; il BOM davanti
+var file.MemFile misto := con(Chr(65279) + segno + "'uno" + nl + "*--*" + nl + Chr(34) + "due" + nl + "*--*" + nl + segno + "3" + nl + "*--*" + nl)
+? misto.Retrieve(), " ", misto.Retrieve(), " ", misto.Retrieve(), " ", misto.Eof()
+
+-- righe non valide in un valore vecchio, e viceversa
+prova(segno + "Cm.C" + nl + "*--*")
+prova(segno + "Bint" + nl + "*--*")
+prova(segno + "B[" + nl + "Bint" + nl + "*--*")
+prova(segno + "nil" + nl + "*--*")
+prova(segno + Chr(34) + "a" + nl + "*--*")
+prova(segno + "I" + nl + "*--*")
+prova(segno + "{" + nl + "1" + nl + "2" + nl + "}" + nl + "*--*")
+prova(segno + "12")
+prova(segno + "Iserializzazione_mod.point" + nl + "w=1" + nl + "I" + nl + "*--*")
+prova("Nil" + nl + "*--*")
+prova("'a" + nl + "*--*")

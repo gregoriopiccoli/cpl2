@@ -540,7 +540,7 @@ all'interprete:
 
 | in C++ | dall'interprete |
 |---|---|
-| variabili, parametri e calcoli `int`, `float`, `bool`, `str` | tuple, date, unioni, `any` |
+| variabili (anche `var default`), parametri e calcoli `int`, `float`, `bool`, `str` | tuple, date, unioni, `any` |
 | condizioni, cicli, `try`/`catch`/`finally` | variabili del modulo, `?`, func non tradotte |
 | leggere e scrivere attributi `int`, `float`, `bool`, `str` | creare oggetti |
 | chiamare un metodo tradotto dello stesso modulo, con parametri e risultato semplici | chiamare gli altri metodi, i metodi generici |

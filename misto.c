@@ -41,6 +41,9 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	*pop=*push=*guarda=0;
 	switch (c) {
 	case P_CONST: case P_LOCAL: case P_PURE: case P_PURE_READ: case P_BEGIN: case P_ENDBEGIN: case P_GOTO: return 1;
+	case P_DEFAULT: return 1;
+	case P_EMPTY: *guarda=1;*push=1; return 1;          // guarda il tipo
+	case P_EMPTY_OF: *push=1; return 1;
 	case P_FOR_NEXT: *guarda=2; return 1;
 	case P_FOREACH_VAR: case P_FOREACH_KEY: case P_FOREACH_NEXT: *guarda=1; return 1;
 	case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_MOD: case P_IDIV: case P_LT: case P_LE: case P_EQ:
@@ -921,6 +924,14 @@ static void istruzioneM(int i,int fine,int daFunc){
 		x=varCerca(op);
 		if (x<0 || vars[x].t=='o') generale(i);
 		return;
+	case P_EMPTY: {                                       // var default: uno scalare in C++, il resto lo fa l'interprete
+		voce* te=&st[sp-1];
+		if (te->k=='T' && te->ct==NULL && tipoUno(te) && semplice(i,fine,daFunc)) return;
+		const tipoH* h=te->k=='T'?tipoDiT(te):te->k=='O'?te->th:NULL;
+		generale(i);
+		st[sp-2].th=h;
+		return;
+	}
 	case P_VAR: case P_BLOCK_VAR: case P_VAR_STORE: case P_BLOCK_VAR_STORE: dichiaraM(i,fine); return;
 	case P_LOAD_LOCAL: caricaLocale(i,fine); return;
 	case P_STORE_LOCAL: scriviLocale(i,fine); return;

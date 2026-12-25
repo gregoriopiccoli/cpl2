@@ -1,0 +1,200 @@
+-- var default (change var-default): il valore vuoto del tipo, e Save che non lo scrive
+import file
+
+type array[int] elenco
+type int with this>=0 naturale
+type int with this>0 positivo
+enum colore rosso,verde
+
+-- ogni tipo, a livello di modulo
+var default int u0, u1
+var default float f
+var default bool b
+var default str s
+var default date d
+var default datetime dt
+var default clocktime ct
+var default array[str] a
+var default dict[int] k
+? u0, u1, " ", f, " ", b, " [", s, "] ", d, " ", dt, " ", ct, " ", a, " ", k
+
+-- !, alias, with
+var default int! n
+var default elenco e
+var default array[int]! ee
+var default naturale z
+e.Append(1)
+? n, " ", e, " ", ee, " ", z
+
+-- il contenitore e' marcato col tipo dichiarato, e nuovo a ogni giro
+for int g := 1 to 2
+  var default array[int] q
+  q.Append(g)
+  ? q, " ", is(q, array[int])
+end
+
+func int conta(int! n)
+  var default int! t
+  var default dict[int] m
+  for int g := 1 to n
+    t := t + g
+    m[Str(g)] := g
+  end
+  result := t + m.Len
+end
+? conta(3), " ", conta(3)
+
+func bool pura(int n) pure
+  var default int x
+  result := x = n
+end
+? pura(0), " ", pura(1)
+
+-- default resta un nome
+var int default := 3
+default := default + 1
+? default
+func int prova(int default)
+  result := default * 2
+end
+? prova(default:=5)
+class nomi
+  var int default
+end
+var nomi nn := nomi()
+nn.default := 8
+? nn.default
+
+-- in una classe
+class punto
+  var default int i, j
+  var default str s
+  var default float! f
+  var default bool b
+  var default date d
+  var default datetime dt
+  var default clocktime ct
+  var default elenco a
+  var default dict[int] k
+  var default naturale z local
+  var int n := 7
+  proc setz(int v)
+    z := v
+  end
+  func int getz()
+    result := z
+  end
+end
+class derivata(punto)
+  var default str altro
+  proc Init()
+    i := i + 1
+  end
+end
+class [T] cella
+  var default T x
+end
+
+var punto p1 := punto()
+var punto p2 := punto()
+p1.a.Append(7)
+? p1.a, " ", p2.a, " ", punto.i
+? derivata().i, " [", derivata().altro, "]"
+? cella[int]().x, " ", cella[array[int]]().x, " [", cella[str]().x, "]"
+
+-- Save e Retrieve
+func str salva(any v)
+  var file.MemFile m := file.MemFile()
+  m.Save(v)
+  result := m.Text()
+end
+func any rileggi(str t)
+  var file.MemFile m := file.MemFile()
+  m.SetText(t)
+  result := m.Retrieve()
+end
+proc mostra(punto p)
+  ? p.i, " ", p.j, " [", p.s, "] ", p.f, " ", p.b, " ", p.d, " ", p.dt, " ", p.ct, " ", p.a, " ", p.k, " ", p.getz(), " ", p.n
+end
+
+-- i valori vuoti non si scrivono; n non e' default e si scrive sempre
+?? salva(p2)
+mostra(rileggi(salva(p2)))
+
+-- gli altri valori si', nil e -0.0 compresi
+p2.i := nil
+p2.j := 5
+p2.f := -0.0
+p2.s := "x"
+p2.b := true
+p2.d := #2001-01-02#
+p2.ct := #00:01#
+p2.dt := #2001-01-01 00:00:01#
+p2.k["a"] := 0
+p2.a.Append(0)
+p2.setz(4)
+?? salva(p2)
+mostra(rileggi(salva(p2)))
+
+-- gli attributi ereditati
+?? salva(derivata())
+
+-- due attributi con lo stesso contenitore vuoto: non si scrive, e rileggendo diventano due
+class coppia
+  var default array[int] a, b
+end
+var coppia c := coppia()
+c.b := c.a
+?? salva(c)
+var coppia r := rileggi(salva(c))
+r.a.Append(1)
+? r.a, " ", r.b
+
+-- un contenitore gia' scritto resta un riferimento
+var array[int] w := []
+c.a := w
+c.b := []
+?? salva([w, c])
+var any r2 := rileggi(salva([w, c]))
+r2[0].Append(3)
+? r2[1].a, " ", r2[1].b
+
+-- un file senza gli attributi, scritto a mano
+var str nl := Chr(10)
+mostra(rileggi("i var_default.punto" + nl + "j=+9" + nl + "I" + nl + "*--*"))
+
+-- errori a runtime
+proc e1()
+  var default punto p
+end
+proc e2()
+  var default int|str u
+end
+proc e3()
+  var default any x
+end
+proc e4()
+  var default colore x
+end
+proc e5()
+  if true
+    var default tuple[int,int] x
+  end
+end
+proc e6()
+  var default positivo x
+end
+class [T] scatola
+  var default T x
+end
+proc e7()
+  var any x := scatola[punto]()
+end
+for each any g in [e1, e2, e3, e4, e5, e6, e7]
+  try
+    g()
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+end

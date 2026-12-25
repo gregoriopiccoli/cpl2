@@ -148,6 +148,33 @@ passato senza default.
   `(nil is int)` è `false` anche se `var int x := nil` è accettato. Vedi sezione 10.
 - **`=` e `<>` con `nil` a destra** funzionano con qualunque valore: `x = nil`, `x <> nil`.
 
+### 3.1 `var default`: partire dal valore vuoto
+
+`var default T a, b` dichiara variabili che partono dal **valore vuoto** del tipo invece che da `nil`:
+
+| tipo | valore |
+|---|---|
+| `int`, `float`, `bool`, `str` | `0`, `0.0`, `false`, `""` |
+| `array[...]`, `dict[...]` | `[]`, `{}`, nuovi ogni volta che si esegue la dichiarazione |
+| `date`, `datetime`, `clocktime` | `2001-01-01`, `2001-01-01 00:00:00`, `00:00:00` (come in `cpl`) |
+
+```
+var default int i, j
+var default str! s
+var default array[int] a
+a.Append(i)
+? i, " ", j, " [", s, "] ", a      -- 0 0 [] [0]
+```
+
+- Vale anche per `T!`, per un alias e per un tipo con `with` (il valore è quello del tipo base, e con `-c` il predicato lo controlla).
+- Gli altri tipi (`any`, classi, enum, unioni, tuple, firme) non hanno un valore vuoto: `var default punto p` è l'errore
+  `p: type m.punto has no default value`. Per un oggetto si scrive `var punto p := punto()`.
+- Non si dà un valore (`a default variable cannot have a value`) e non si aggiunge `const`.
+- `default` non è una parola riservata: `var int default := 3` resta valido.
+- In una classe serve anche al salvataggio: `docs/moduli in cpl2.md`, sezione 4.2.
+
+### 3.2 Quando usare `T!`
+
 `T!` è il modo di dire **obbligatorio**, per i parametri, e aiuta molto `verify`: un `int!` non
 richiede di dimostrare "non è `nil`" a ogni operazione.
 

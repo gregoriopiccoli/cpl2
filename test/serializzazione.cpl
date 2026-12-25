@@ -16,14 +16,17 @@ func any giro(any v)
   result := m.Retrieve()
 end
 
--- il valore riletto da un testo
-func any da(str t)
+var str nl := Chr(10)
+
+-- il valore riletto da un testo; da aggiunge la riga di fine del valore
+func any grezzo(str t)
   var file.MemFile m := file.MemFile()
   m.SetText(t)
   result := m.Retrieve()
 end
-
-var str nl := Chr(10)
+func any da(str t)
+  result := grezzo(t + nl + "*--*")
+end
 
 -- valori semplici
 ? testo(nil), testo(true), testo(false), testo(12), testo(-7)
@@ -155,7 +158,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  da("")
+  grezzo("")
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()
@@ -174,7 +177,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  da("[" + nl + "1")
+  grezzo("[" + nl + "1")
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

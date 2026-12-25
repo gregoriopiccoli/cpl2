@@ -346,6 +346,14 @@ O e il numero in cui è stata incontrata la classe durante il salvataggio.
      E prima: niente rientri, numeri che cominciano con + - 0..9, stringhe senza virgoletta di
      chiusura, attributi nome=valore, O per i riferimenti, date senza # finale.
 
+   DECISIONI (2026-12-25, change fine-valore-e-file-cpl)
+
+     - ogni Save finisce con una riga "*--*", che Retrieve pretende; SaveTerm() scrive "*----*", la
+       fine di un gruppo: li' Retrieve(fallback) da' fallback (nil) e non avanza fino a RetrieveTerm();
+     - Retrieve legge anche i valori scritti dal vecchio cpl, riconosciuti dal carattere U+FFFC che
+       li precede; Save non lo scrive mai. Il formato di cpl (cplmarsh.cpp) non e' quello descritto
+       qui: "Im.C", "Nil", "'testo", "L12"; numera anche lui array e dizionari.
+
    ANCORA APERTO
      - se cpl rilegge \r nelle stringhe (sezione 1);
      - un attributo guardato da uno stato (with) e un attributo const: proposta in sezione 3

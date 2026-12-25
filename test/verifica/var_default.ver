@@ -1,0 +1,24 @@
+var_default:9: class punto proved
+var_default:15: assert proved
+var_default:16: assert proved
+var_default:17: assert proved
+var_default:22: assert proved
+var_default:23: assert proved
+var_default:24: assert proved
+var_default:29: index refuted
+var_default:29: type of result proved
+var_default:33: key refuted
+var_default:33: type of result proved
+var_default:37: division by zero refuted
+var_default:37: overflow proved
+var_default:40: default of p refuted
+  error: p: type var_default.punto has no default value
+var_default:40: type of p proved
+var_default:43: default of u refuted
+  error: u: type int|str has no default value
+var_default:43: type of u not proved
+var_default:46: default of c refuted
+  error: c: type colore has no default value
+var_default:46: type of c proved
+var_default:49: type of p refuted
+verify: 12 proved, 7 refuted, 1 not proved

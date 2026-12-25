@@ -190,6 +190,9 @@ pcode* makePCode(int c,const char* s){
 	case P_STORESLICE:return new pcodeStoreSlice();
 	case P_STORE:return new pcodeStore(s);
 	case P_STORE_INIT:return new pcodeStoreInit(s);
+	case P_EMPTY:return new pcodeEmpty(s);
+	case P_DEFAULT:return new pcodeDefault(s);
+	case P_EMPTY_OF:return new pcodeEmptyOf(s);
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
 	case P_LABEL:return new pcodeLabel(atoi(s));
@@ -3240,6 +3243,9 @@ END_NATIVE_MODULE
 // un file di testo: su disco (FILE*) o in memoria (file.MemFile, change serializzazione: il testo in
 // una stringa e la posizione di lettura). Una classe sola con le stesse operazioni, cosi' i metodi di
 // File (Read, Write, Save, Retrieve...) valgono per tutti e due
+// le due righe di fine del formato di Save (change fine-valore-e-file-cpl), le stesse del vecchio cpl
+#define FINE_VALORE "*--*"
+#define FINE_GRUPPO "*----*"
 class fileObj: public obj {
 public:
   FILE* f=nullptr;
@@ -3283,6 +3289,29 @@ public:
 	if (aCapo && !r.empty() && r.back()=='\r') r.pop_back();
 	riga++;
 	return true;
+  }
+  // la riga corrente e' t? Non avanza (change fine-valore-e-file-cpl). t comincia con '*', come nessun valore: le altre
+  // righe costano un carattere guardato
+  bool rigaUguale(const char* t){
+	if (fine()) return false;
+	string r;
+	long prima=riga;
+	if (memoria) {
+	  if (testo[pos]!=t[0]) return false;
+	  size_t p=pos;
+	  leggiRiga(r);
+	  pos=p;
+	} else {
+	  int c=getc(f);
+	  ungetc(c,f);
+	  if (c!=t[0]) return false;
+	  fpos_t p;
+	  if (fgetpos(f,&p)!=0) throw domain_error("Retrieve: "+nome+": cannot go back");
+	  leggiRiga(r);
+	  if (fsetpos(f,&p)!=0) throw domain_error("Retrieve: "+nome+": cannot go back");
+	}
+	riga=prima;
+	return r==t;
   }
   string leggiTutto(){
 	string r;
@@ -3438,9 +3467,24 @@ BUILTIN_PROC(Save, (P_ANY(value)))
   salvaValore(perScrivere(self,"Save"),value);
 END_BUILTIN(Save)
 
-BUILTIN_FUNC(any, Retrieve, ())
-  return rileggiValore(perLeggere(self,"Retrieve"));
+// sulla fine di un gruppo da' fallback e non avanza, finche' non si chiama RetrieveTerm
+BUILTIN_FUNC(any, Retrieve, (P_ANY(fallback)))
+  fileObj* f=perLeggere(self,"Retrieve");
+  if (f->rigaUguale(FINE_GRUPPO)) return fallback;
+  return rileggiValore(f);
 END_BUILTIN(Retrieve)
+
+BUILTIN_PROC(SaveTerm, ())
+  perScrivere(self,"SaveTerm")->scrivi(string(FINE_GRUPPO)+"\n");
+END_BUILTIN(SaveTerm)
+
+BUILTIN_PROC(RetrieveTerm, ())
+  fileObj* f=perLeggere(self,"RetrieveTerm");
+  string r;
+  if (!f->leggiRiga(r)) throw domain_error("RetrieveTerm: end of file");
+  if (r!=FINE_GRUPPO)
+	throw domain_error("RetrieveTerm: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(f->riga)+": '"+FINE_GRUPPO+"' expected");
+END_BUILTIN(RetrieveTerm)
 
 END_NATIVE_METHODS
 
@@ -4203,6 +4247,9 @@ public:
   struct stato {int padre=0,riga=0,nome=-1;procObj* pred=nullptr;};
   ankerl::unordered_dense::map<int,stato> stati;
   ankerl::unordered_dense::map<int,int> guardie;
+  // gli attributi var default, propri ed ereditati (change var-default): Save non scrive quelli col
+  // valore vuoto. Non un flag del layout: manderebbe ogni o.x := nel ramo lento di STOREX
+  ankerl::unordered_dense::set<int> vuoti;
   void cercaStati();
   int statoVale(int k,instanceObj* ist,interp& in);       // il primo stato falso della catena di k, 0 se vale
   string descriviStato(int k) const;
@@ -5322,6 +5369,7 @@ __attribute__((noinline)) obj* instanceObj::leggiStato(obj* st){
 
 // dopo expandBaseClasses: per ogni base gli elementi del suo elenco non ancora presenti, poi questa
 void classObj::calcolaInizializzatori(){
+  for(classObj* b:baseClasses) for(int n:b->vuoti) vuoti.insert(n);
   for(classObj* b:baseClasses)
 	for(classObj* k:b->inizializzatori)
 	  if (std::find(inizializzatori.begin(),inizializzatori.end(),k)==inizializzatori.end()) inizializzatori.push_back(k);
@@ -5692,6 +5740,83 @@ static bool attributoSerializzabile(const classObj* c,int p){
   return !(dc->procType()!=0 || dc->templateDiMetodo() || dc->statoDiClasse() || dc->comeTipo()!=nullptr);
 }
 
+// --- var default (change var-default) ---
+// il tipo sotto a T!, with e alias: quello che decide il valore vuoto
+static const obj* tipoNudo(const obj* t){
+  for(;;) {
+	const tipo* k=t!=nullptr?t->comeTipo():nullptr;
+	if (k!=nullptr && k->genere()==genereTipo::NOT) t=static_cast<const notType*>(t)->inter();
+	else if (k!=nullptr && k->genere()==genereTipo::WITH) t=static_cast<const withType*>(t)->tipoBase();
+	else return t;
+  }
+}
+// il valore vuoto di un tipo, nullptr se non ne ha uno. Un contenitore e' nuovo e aperto (lo marca lo
+// slot); chi chiama lo mette subito sullo stack. Le date sono quelle del vecchio cpl
+static obj* valoreVuoto(const obj* t){
+  t=tipoNudo(t);
+  if (t==theIntType.get()) return nuovoInt(0);
+  if (t==theFloatType.get()) return new floatObj(0.0);
+  if (t==theBoolType.get()) return theFalse;
+  if (t==theStrType.get()) return new strObj("");
+  if (t==theDateType.get()) return new dateObj(2001,1,1);
+  if (t==theDateTimeType.get()) return new datetimeObj(giorniDaCivile(2001,1,1)*86400000LL);
+  if (t==theClockTimeType.get()) return new clocktimeObj(0);
+  const tipo* k=t!=nullptr?t->comeTipo():nullptr;
+  if (k!=nullptr && k->genere()==genereTipo::ARRAY) return new arrayObj();
+  if (k!=nullptr && k->genere()==genereTipo::DICT) return new dictObj();
+  return nullptr;
+}
+// v e' il valore vuoto di t? -0.0 no: rileggendo si perderebbe il segno
+static bool eVuoto(const obj* t,const obj* v){
+  t=tipoNudo(t);
+  const obj* tv=v->tipoDi();
+  if (t==theIntType.get()) return tv==t && static_cast<const intObj*>(v)->value==0;
+  if (t==theFloatType.get()) return tv==t && static_cast<const floatObj*>(v)->value==0 && !std::signbit(static_cast<const floatObj*>(v)->value);
+  if (t==theBoolType.get()) return v==(const obj*)theFalse;
+  if (t==theStrType.get()) return tv==t && static_cast<const strObj*>(v)->value.empty();
+  if (t==theDateType.get()) {
+	if (tv!=t) return false;
+	const dateObj* d=static_cast<const dateObj*>(v);
+	return d->anno==2001 && d->mese==1 && d->giorno==1;
+  }
+  if (t==theDateTimeType.get()) return tv==t && static_cast<const datetimeObj*>(v)->ms==giorniDaCivile(2001,1,1)*86400000LL;
+  if (t==theClockTimeType.get()) return tv==t && static_cast<const clocktimeObj*>(v)->ms==0;
+  const tipo* k=t!=nullptr?t->comeTipo():nullptr;
+  const tipo* kv=tv!=nullptr?tv->comeTipo():nullptr;
+  if (k==nullptr || kv==nullptr || k->genere()!=kv->genere()) return false;
+  if (k->genere()==genereTipo::ARRAY) return static_cast<const arrayObj*>(v)->a.empty();
+  if (k->genere()==genereTipo::DICT) return static_cast<const dictObj*>(v)->map.empty();
+  return false;
+}
+[[noreturn]] static __attribute__((noinline,cold)) void erroreSenzaVuoto(int nome,const obj* t){
+  throw domain_error(nomeVisibile(nome)+": type "+nomeArgomento(t)+" has no default value");
+}
+void pcodeEmpty::exec(interp& interpreter) const {
+  const obj* t=interpreter.stack[interpreter.sp];
+  obj* v=valoreVuoto(t);
+  if (v==nullptr) erroreSenzaVuoto(value,t);
+  interpreter.stack.push_back(v);
+  interpreter.sp++;
+}
+void pcodeDefault::exec(interp& interpreter) const {
+  classObj* c=dynamic_cast<classObj*>(interpreter.context);
+  if (c==nullptr || !c->inCostruzione) throw domain_error("default: not inside a class body");
+  const obj* t=c->tipoSlot(c->posizioneDi(value));
+  if (valoreVuoto(t)==nullptr) erroreSenzaVuoto(value,t);
+  c->vuoti.insert(value);
+}
+void pcodeEmptyOf::exec(interp& interpreter) const {
+  obj* i=interpreter.context->istanzaThis();
+  if (i==nullptr) throw domain_error("default: not inside a method");
+  classObj* c=static_cast<instanceObj*>(i)->classe();
+  int p=c->posizioneDi(value);
+  const obj* t=p>=0?c->tipoSlot(p):nullptr;
+  obj* v=valoreVuoto(t);
+  if (v==nullptr) erroreSenzaVuoto(value,t);
+  interpreter.stack.push_back(v);
+  interpreter.sp++;
+}
+
 static string codificaStringa(const string& t){
   string r="\"";
   for (char c:t) {
@@ -5713,6 +5838,10 @@ struct serializzatore {
 	string d="value";
 	for (auto& p:percorso) d+=p;
 	throw domain_error("Save: cannot serialize "+v->print()+" at "+d);
+  }
+  // un attributo var default col valore vuoto non si scrive; un contenitore gia' scritto si', come O<n>
+  bool omesso(const classObj* c,int p,const obj* a) const {
+	return c->vuoti.count(c->nomeSlot(p)) && eVuoto(c->tipoSlot(p),a) && numeri.find(a)==numeri.end();
   }
   // il valore v; pre va davanti alla sua prima riga (nome= per un attributo)
   void valore(obj* v,const string& pre){
@@ -5778,6 +5907,7 @@ struct serializzatore {
 	  riga(pre+"i "+c->getName());
 	  for (auto& [nome,p]:attr) {
 		obj* a=(p<o->dimensione() && o->slot(p)!=theUninit)?o->slot(p):c->slot(p);  // senza materializzare
+		if (!c->vuoti.empty() && omesso(c,p,a)) continue;
 		percorso.push_back("."+nome);valore(a,nome+"=");percorso.pop_back();
 	  }
 	  riga("I");
@@ -5788,6 +5918,7 @@ struct serializzatore {
 void salvaValore(fileObj* f,obj* v){
   serializzatore s;
   s.valore(v,"");
+  s.riga(FINE_VALORE);
   f->scrivi(s.out);                                       // tutto insieme: un errore non lascia mezzo valore
 }
 
@@ -5798,6 +5929,7 @@ struct lettore {
   vector<lockgc_ptr<obj>> bloccati;                       // non raggiungibili finche' non sono nel loro contenitore
   vector<instanceObj*> istanze;                           // per gli invarianti, alla fine
   string linea;
+  bool vecchio=false;                                     // un valore scritto dal vecchio cpl (preceduto da U+FFFC): cambiano le righe semplici
   lettore(fileObj* ff,interp& i):f{ff},in{i}{}
   [[noreturn]] __attribute__((noinline,cold)) void errore(const string& m,long r=-1){
 	throw domain_error("Retrieve: "+(f->memoria?string("MemFile"):f->nome)+":"+to_string(r<0?f->riga:r)+": "+m);
@@ -5809,6 +5941,11 @@ struct lettore {
   obj* registra(obj* o){oggetti.push_back(o);bloccati.emplace_back(o);return o;}
   string decodifica(const string& t){
 	string r;
+	if (vecchio) {                                        // niente sequenze: U+FDEF (EF B7 AF) e' un a capo
+	  r=t.substr(1);
+	  for (size_t p=0;(p=r.find("\xEF\xB7\xAF",p))!=string::npos;p++) r.replace(p,3,"\n");
+	  return r;
+	}
 	for (size_t i=1;i<t.size();i++) {
 	  if (t[i]!='\\') {r+=t[i];continue;}
 	  if (++i>=t.size()) errore("invalid escape at the end of a string");
@@ -5958,8 +6095,33 @@ struct lettore {
 	  if (c->costanteSlot(pos)) ist->slot(pos)->congela();
 	}
   }
+  // una riga del vecchio cpl; nullptr per quelle uguali in cpl2: contenitori e riferimenti
+  obj* rigaVecchia(const string& t){
+	if (t=="Nil") return theNil;
+	if (t=="True") return theTrue;
+	if (t=="False") return theFalse;
+	char c0=t[0];
+	if (c0=='\'') return new strObj(decodifica(t));
+	if (c0=='-' || (c0>='0' && c0<='9')) {
+	  size_t p=t.find(".#");                              // i float speciali di Windows: 1.#INF, 1.#QNAN, -1.#IND
+	  if (p==string::npos) return numero(t);
+	  if (t.compare(p,5,".#INF")==0) return new floatObj(c0=='-'?-INFINITY:INFINITY);
+	  return new floatObj(NAN);
+	}
+	if (c0=='L') return numero(t.substr(1));
+	if (t=="#--" || t=="#::" || t=="#-:") return theNil;  // date e ore non valide: cpl2 non le ha
+	if (c0=='#') return data(t);
+	if (c0=='I' && t.size()>1) return istanza(t.substr(1));
+	if (c0=='C' || c0=='B') errore("cannot read a class or a type: "+t);
+	if (t=="[" || t=="[]" || t=="{" || t=="{}" || c0=='O') return nullptr;
+	errore("invalid line: "+t);
+  }
   obj* valore(const string& t){
 	if (t.empty()) errore("empty line");
+	if (vecchio) {
+	  obj* v=rigaVecchia(t);
+	  if (v!=nullptr) return v;
+	}
 	if (t=="nil") return theNil;
 	if (t=="true") return theTrue;
 	if (t=="false") return theFalse;
@@ -5981,7 +6143,7 @@ struct lettore {
 	  for (;;) {
 		string k=prossima();
 		if (k=="}") return d;
-		if (k[0]!='"') errore("a dictionary key must be a string: "+k);
+		if (k[0]!=(vecchio?'\'':'"')) errore("a dictionary key must be a string: "+k);
 		string chiave=decodifica(k);
 		obj* v=valore(prossima());
 		d->map[chiave]=v;
@@ -6015,8 +6177,13 @@ struct lettore {
 obj* rileggiValore(fileObj* f){
   lettore l(f,*interpCorrente);
   if (!f->leggiRiga(l.linea)) throw domain_error("Retrieve: end of file");
-  obj* v=l.valore(l.linea);
+  if (l.linea.compare(0,3,"\xEF\xBB\xBF")==0) l.linea.erase(0,3);                    // il BOM
+  if (l.linea.compare(0,3,"\xEF\xBF\xBC")==0) {l.linea.erase(0,3);l.vecchio=true;}   // U+FFFC: solo il vecchio cpl lo scrive
+  obj* v=l.valore(string(l.linea));
   lockgc_ptr<obj> tieni{v};
+  string fineV;
+  bool c=f->leggiRiga(fineV);
+  if (!c || fineV!=FINE_VALORE) l.errore("'" FINE_VALORE "' expected at the end of the value",c?f->riga:f->riga+1);
   for (instanceObj* i:l.istanze)                          // alla fine: con i cicli un'istanza era incompleta
 	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,"Retrieve");
   return v;

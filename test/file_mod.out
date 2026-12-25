@@ -25,7 +25,7 @@ true 0
 false -1
 false -1
 [Exist,File,MemFile,Open,Size]
-[Close,Eof,Open,Read,ReadAll,Retrieve,Save,Write,WriteLine]
+[Close,Eof,Open,Read,ReadAll,Retrieve,RetrieveTerm,Save,SaveTerm,Write,WriteLine]
 <func File file.Open(str! name, str! mode:="r") -- built-in>
 <func str File.ReadAll() -- built-in>
 89: Open: invalid mode: x

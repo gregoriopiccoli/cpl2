@@ -920,7 +920,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 158 of the 166 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 161 of the 169 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1343,6 +1343,23 @@ value assigned in `Init` (`deptypes.cpl` §2), redefining a constant attribute i
 compile-time error for `this.k :=`, a constant read from the class (use a module `const`). Spec:
 `openspec/specs/constant-variables` (the change is archived as `2026-12-14-costanti-attributo`). Fixtures: `test/costanti_classe.cpl`,
 `test/costanti_classe_err.cpl`.
+
+**`var default`** (change var-default): `var default T a, b` starts each name from the empty value of its type (`0`, `0.0`, `false`, `""`, a new `[]`/`{}`,
+`2001-01-01`, midnight: the values of the old `cpl`), and `Save` skips such an attribute while it still has it (`nil` and `-0.0` are written; `Retrieve`
+is unchanged: a missing attribute keeps its initializer). `default` is contextual: `passaToken` gives `TOK_DEFAULT` only right after `var`. The compiler
+does not know aliases, so the interpreter picks the value (`valoreVuoto`, `eVuoto`, `tipoNudo`, before `codificaStringa`). P-code (no version bump, none
+in `pcodejump[]`): `EMPTY x` (167, pushes the value above the type) + `VAR_STORE`/`BLOCK_VAR_STORE x`; in a class `VAR x`, `DEFAULT x` (168: checks the type,
+adds the name to `classObj::vuoti`, inherited in `calcolaInizializzatori`; a set and not a layout flag, which would send every `STOREX` to its slow
+branch) and in `campi.init` `EMPTY_OF x` (169), `STORE x`, `POP`. Other types: `x: type m.C has no default value`. Compile errors: `a default variable
+cannot have a value`, `'default' and 'const' cannot be used together`, the class-`with` initializer error. An omitted empty container gets no `O<n>`
+number and loses sharing (one already written in the same `Save` is `O<n>`). **A new base type needs a case in `valoreVuoto` and `eVuoto`, and in
+`valoreVuoto` of `verify.cpp`.** `verify`: exact value, `EMPTY_OF` counts as a literal initializer (`costruzioneNota`), fixed obligation `default of x` (0 or -1
+only). `traduci.c`: a constant or an empty literal; `misto.c`: scalars in C++, else a step. `elaborate`: `var default ? x` is left (`no initial value`). Callgrind:
+start-up only (+400 `Ir`). Not done: a chosen default value (the old `cpl` allowed `var default int i := 7`), classes, `HasDefaultValue`. The old
+sources in `cpl/cpl.zip` write a different file format (change fine-valore-e-file-cpl, after "Serialization"). Fixtures:
+`test/var_default.cpl`, `test/var_default_err.cpl`, `test/verifica/var_default.cpl`. Manuals: `docs/tipi in cpl2.md` 3.1, `docs/classi in cpl2.md` 1.2,
+`docs/moduli in cpl2.md` 4.2. Spec: `openspec/specs/default-variables` (plus requirements in `value-serialization`, `contract-verifier`,
+`native-translation`); the change is archived as `2026-12-25-var-default`.
 
 Declared names are constants too (change nomi-dichiarati-costanti): the names declared by `func`,
 `proc`, `class`, `type`, `enum`, the symbol an `import` adds, and in a class the methods and class
@@ -2428,6 +2445,17 @@ compile-only, loaded by `Retrieve` without `import`), `test/serializzazione_err.
 in cpl2.md` 4.2 (`builtin` is now 4.3). Spec:
 `openspec/specs/value-serialization` (plus requirements in `file-module`); the change is archived as
 `2026-12-20-serializzazione`.
+
+**End of a value, end of a group, files of the old `cpl`** (change fine-valore-e-file-cpl): `Save` writes a line `*--*` (`FINE_VALORE`) after the value and
+`Retrieve` requires it (`'*--*' expected at the end of the value`): files written by cpl2 before 2026-12-25 must get that line, accepted by the project
+owner, also for an old `.pcd`. `SaveTerm()` writes `*----*` (`FINE_GRUPPO`), `RetrieveTerm()` reads it; on that line `Retrieve(any fallback)` returns `fallback`
+(`nil`) without advancing (`fileObj::rigaUguale`: one character looked at, `fgetpos`/`fsetpos` only when it is `*`; **no value may start with `*`**). A value
+preceded by U+FFFC (`EF BF BC`, before the whole saved value, never before a nested one) is in the format of the old `cpl`: `lettore::vecchio`, whose lines are read by
+`rigaVecchia` (`Nil`, `True`, `L12`, `'text` with no escapes and U+FDEF for a newline, `Im.C`, `#--` = `nil`, `1.#INF`), containers, `O<n>` and instances by the
+common code. **`Save` never writes U+FFFC**: it is only for reading old files (owner's decision). Not done: files written with `cpl`'s option `ansi` (not needed),
+`SaveHeader`/`RetrieveHeader`; never tried on a file really written by `cpl`. Fixture: `test/fine_valore.cpl`. Manual: `docs/moduli in cpl2.md` 4.2. Spec:
+`openspec/specs/value-serialization`, `file-module`; the change is archived as `2026-12-25-fine-valore-e-file-cpl` with one open task, the check on a real
+file.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`

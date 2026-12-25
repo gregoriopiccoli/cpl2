@@ -504,6 +504,7 @@ caso_tipi_opzioni(){
   out="$("$E" --line 2 m.cpl 2>&1)"; uguale "line rc" 0 $?; printf 'var ? a := 1\r\nvar str b := "b"\r\n? a, b' > atteso; cmp -s atteso m.cpl; uguale "una riga sola, CRLF e fine senza a capo" 0 $?
   out="$("$E" --types --code m.cpl 2>&1)"; uguale "types e code" 2 $?
   printf 'var any a := 1\n? a\n' > m.cpl; out="$("$E" m.cpl 2>&1)"; uguale "any resta" "elaborate: nothing to do" "$out"
+  printf 'var default ? x\n? x\n' > m.cpl; out="$("$E" --types m.cpl 2>&1)"; contiene "default senza tipo" '? x left: no initial value' "$out"; contiene "default non cambia" 'var default ? x' "$(cat m.cpl)"   # change var-default
 }
 caso_tipi_e_segni(){     # i tipi prima dei segni; un esito gia' scritto scade
   printf 'func int! f(int! n) pure\n  =? "n piu uno"\n  var ? x := n + 1\n  result := x\nend\n? f(1)\n' > m.cpl

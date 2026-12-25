@@ -216,3 +216,10 @@ native_riserva:4: post: result > a
 native_contenitori:13: array: index 0 out of range
 native_oggetti:25: integer division by zero
 native_oggetti:25: integer overflow
+var_default:29: array: index 0 out of range
+var_default:33: x: key not found in dict
+var_default:37: integer division by zero
+var_default:40: p: type var_default.punto has no default value
+var_default:43: u: type int|str has no default value
+var_default:46: c: type colore has no default value
+var_default:49: p: value 0 is not compatible with type int with(...)

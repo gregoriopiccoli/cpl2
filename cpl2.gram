@@ -336,6 +336,8 @@ vardecl ::= var_apri type var_list modif_var(L).  {varChiudi(sState,L);}
 vardecl ::= const_apri type var_list modif_var(L). {varChiudi(sState,L);}
 vardecl ::= const_apri type ID(value) nativo.     {costanteNativa(sState,value);dispose(&value);}   // change moduli-descrittivi
 var_apri ::= VAR.                                 {varApri(sState);}
+// var default T x (change var-default): ogni nome parte dal valore vuoto del tipo, e Save non lo scrive
+var_apri ::= VAR DEFAULT.                         {varApri(sState);sState->inDefault=1;}
 const_apri ::= CONST.                             {constApri(sState);}
 
 var_list ::= ID(value).                           {varSenzaValore(sState,value);varNomeRaccogli(sState,value);dispose(&value);}

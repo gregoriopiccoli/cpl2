@@ -2,8 +2,8 @@
 
 ## Purpose
 Definisce il formato di testo con cui un valore di cpl2 (anche un grafo di oggetti con riferimenti
-condivisi e cicli) si scrive in un file e si rilegge, compatibile con il vecchio interprete `cpl`, e
-i metodi `Save` e `Retrieve` che lo usano.
+condivisi e cicli) si scrive in un file e si rilegge, la fine di un valore e di un gruppo, la lettura
+dei valori scritti dal vecchio interprete `cpl`, e i metodi `Save`, `Retrieve`, `SaveTerm` e `RetrieveTerm`.
 
 ## Requirements
 
@@ -33,11 +33,11 @@ file is not open for reading`; `Retrieve` quando non resta niente da leggere SHA
 
 Ogni valore semplice SHALL occupare una riga intera; un contenitore o un'istanza SHALL occupare piu'
 righe. Nessuna riga SHALL avere spazi iniziali aggiunti dal salvataggio e il file SHALL non avere
-righe di intestazione, per restare leggibile dal vecchio interprete `cpl`.
+righe di intestazione.
 
 #### Scenario: nessun rientro
 - **WHEN** il programma salva `[[1]]` e legge il file con `ReadAll()`
-- **THEN** il testo e' `[\n[\n1\n]\n]\n`
+- **THEN** il testo e' `[\n[\n1\n]\n]\n*--*\n`
 
 ### Requirement: nil e bool
 
@@ -137,7 +137,7 @@ tupla vuota SHALL essere la riga `||`. Le tuple SHALL potersi annidare.
 Un'istanza SHALL essere scritta come una riga `i <modulo>.<classe>`, poi una riga per attributo in
 ordine alfabetico, `<nome>=` seguito dalla prima riga del valore (le altre righe del valore seguono),
 e una riga `I`. Gli attributi SHALL essere i `var` e i `const` della classe e delle basi, anche
-`local` e anche quelli `nil` (`x=nil`); non i metodi, gli enum, gli stati, i parametri di tipo.
+`local` e anche quelli `nil` (`x=nil`), tranne i `var default` col valore vuoto; non i metodi, gli enum, gli stati, i parametri di tipo.
 
 #### Scenario: istanza con un attributo istanza
 - **WHEN** il modulo `m` dichiara `point` con `var float x, y` e `segmento` con `var point a`, e il programma salva un segmento con `a` = il punto (3, 4)
@@ -266,3 +266,105 @@ nomina.
 #### Scenario: nome corto ambiguo
 - **WHEN** il file contiene `i dati.punto` e il programma ha importato `a.dati` e `b.dati`
 - **THEN** `Retrieve` fallisce con un errore che nomina `a.dati` e `b.dati`
+
+### Requirement: Attributi default omessi
+`Save` SHALL non scrivere un attributo `var default` che ha il valore vuoto del suo tipo; SHALL scriverlo quando vale `nil`, `-0.0` o qualunque altro valore.
+Dopo `Retrieve` l'attributo omesso SHALL avere il valore vuoto.
+
+#### Scenario: solo i valori cambiati
+- **WHEN** la classe `m.C` dichiara `var default int i, j` e `var default str s`, e il programma salva un'istanza con `j` uguale a `5`
+- **THEN** il file contiene le righe `i m.C`, `j=5`, `I`, e l'istanza riletta ha `i` uguale a `0`, `j` a `5` e `s` a `""`
+
+#### Scenario: nil non e' il default
+- **WHEN** il programma salva la stessa istanza dopo `c.i := nil`
+- **THEN** il file contiene la riga `i=nil` e l'istanza riletta ha `i` uguale a `nil`
+
+### Requirement: Contenitori vuoti omessi
+Un contenitore vuoto omesso SHALL non ricevere un numero; se lo stesso contenitore e' gia' stato scritto nello stesso `Save`, l'attributo SHALL essere scritto come
+riferimento `O<numero>`.
+
+#### Scenario: stesso contenitore in due attributi default
+- **WHEN** la classe dichiara `var default array[int] a, b`, il programma esegue `c.b := c.a`, salva e rilegge in `r`
+- **THEN** il file non contiene `a` ne' `b`, e dopo `r.a.Append(1)` `r.b` e' `[]`
+
+#### Scenario: contenitore gia' scritto
+- **WHEN** il programma salva `[v, c]`, dove `v` e' un `array[int]` vuoto e l'attributo `a` di `c`, dichiarato `var default array[int] a`, e' lo stesso `v`
+- **THEN** il file contiene la riga `a=O2`
+
+### Requirement: Fine del valore
+
+`Save` SHALL scrivere una riga `*--*` dopo il valore. `Retrieve` SHALL leggerla insieme al valore; se la riga dopo il valore e' un'altra o il file e' finito
+SHALL essere l'errore `Retrieve: <file>:<riga>: '*--*' expected at the end of the value`.
+
+#### Scenario: valore semplice
+- **WHEN** il programma esegue `m.Save(12)` su un `MemFile` vuoto
+- **THEN** `m.Text()` e' `12\n*--*\n`
+
+#### Scenario: file troncato
+- **WHEN** il file `d.txt` contiene solo la riga `12` e il programma esegue `f.Retrieve()`
+- **THEN** l'esecuzione fallisce con `Retrieve: d.txt:2: '*--*' expected at the end of the value`
+
+### Requirement: Fine di un gruppo
+
+`f.SaveTerm()` SHALL scrivere la riga `*----*`. `f.RetrieveTerm()` SHALL leggerla; su un'altra riga SHALL essere l'errore
+`RetrieveTerm: <file>:<riga>: '*----*' expected`, alla fine del file `RetrieveTerm: end of file`.
+
+#### Scenario: due gruppi
+- **WHEN** il programma salva `1`, `SaveTerm()`, `2`, `SaveTerm()`, e rilegge con `Retrieve()`, `RetrieveTerm()`, `Retrieve()`, `RetrieveTerm()`
+- **THEN** le due letture danno `1` e `2`
+
+#### Scenario: gruppo non finito
+- **WHEN** il programma chiama `RetrieveTerm()` e la riga corrente e' l'inizio di un valore
+- **THEN** l'esecuzione fallisce con un errore che finisce con `'*----*' expected`
+
+### Requirement: Letture oltre la fine del gruppo
+
+Quando la riga corrente e' `*----*`, `Retrieve(fallback)` SHALL restituire `fallback`, `nil` se non e' passato, senza avanzare nella lettura, tutte le volte che
+viene chiamato prima di `RetrieveTerm`.
+
+#### Scenario: programma cresciuto
+- **WHEN** il file contiene il valore `1` e la fine del gruppo, poi il valore `9`, e il programma esegue `Retrieve()`, `Retrieve(0)`, `Retrieve()`, `RetrieveTerm()`, `Retrieve()`
+- **THEN** ottiene `1`, `0`, `nil` e, dopo la fine del gruppo, `9`
+
+#### Scenario: valore presente
+- **WHEN** la riga corrente e' l'inizio del valore `1` e il programma esegue `Retrieve(0)`
+- **THEN** ottiene `1`
+
+### Requirement: Valori del vecchio cpl
+
+Un valore preceduto dal carattere U+FFFC SHALL essere letto nel formato del vecchio cpl: `Nil`, `True`, `False`, numeri, `L<n>` come `int`, `'testo`, date e ore, `[`,
+`{` con chiavi `'chiave`, `I<modulo>.<classe>`, `O<n>`, e la riga `*--*` finale. Un file SHALL poter contenere valori dei due formati. `Save` SHALL scrivere solo quello di
+cpl2.
+
+#### Scenario: istanza con un'istanza dentro
+- **WHEN** il file contiene U+FFFC seguito dalle righe `Im.segmento`, `a=Im.point`, `x=3.`, `I`, `nome='uno`, `I`, `*--*`
+- **THEN** `Retrieve` restituisce un'istanza di `m.segmento` con `a.x` uguale a `3.0` e `nome` uguale a `"uno"`
+
+#### Scenario: conversione
+- **WHEN** il programma rilegge un valore del vecchio cpl e lo salva
+- **THEN** il testo scritto e' nel formato di cpl2, senza U+FFFC
+
+### Requirement: Nessun segno nel nuovo formato
+
+`Save` SHALL non scrivere mai il carattere U+FFFC davanti a un valore: serve solo a `Retrieve`, per riconoscere un valore scritto dal vecchio cpl.
+
+#### Scenario: primo byte
+- **WHEN** il programma esegue `m.Save([1])` su un `MemFile` vuoto
+- **THEN** `m.Text()` comincia con `[`
+
+### Requirement: Stringhe e date del vecchio cpl
+
+In un valore del vecchio cpl una `\` in una stringa SHALL essere un carattere normale e U+FDEF SHALL essere un a capo; una data o un'ora non valida (`#--`, `#::`,
+`#-:`) SHALL essere letta come `nil`.
+
+#### Scenario: testo con a capo e barra
+- **WHEN** un valore del vecchio cpl e' la riga `'c:\nuovo`, U+FDEF, `fine`
+- **THEN** `Retrieve` restituisce `"c:\nuovo" + Chr(10) + "fine"`, con la barra e la `n` come nel file
+
+### Requirement: Classi e tipi salvati dal vecchio cpl
+
+Una classe o un tipo salvati come valore dal vecchio cpl (`Cm.C`, `Bint`) SHALL essere l'errore `Retrieve: <file>:<riga>: cannot read a class or a type: <riga>`.
+
+#### Scenario: un tipo
+- **WHEN** un valore del vecchio cpl e' la riga `Bint`
+- **THEN** `Retrieve` fallisce con un errore che finisce con `cannot read a class or a type: Bint`
