@@ -69,8 +69,8 @@ Parole riservate, che non possono essere nomi:
 ```
 abstract all and any array assert assume begin bool builtin case catch class clocktime const date datetime
 dict Dict div downto each else elseif end enum event exists false finally float for from func if iif implies
-import in inherited int invariant is law local mod module native nil not observer old or post pre proc pure
-raise repeat result step str switch test this thismodule to true try tuple type until var while with
+import in inherited int invariant is law local mod modifies module native nil not observer old or post pre proc pure
+raise reads repeat result step str switch test this thismodule to true try tuple type until var while with
 ```
 
 Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`: sono nomi che viene spontaneo usare.
@@ -541,6 +541,9 @@ riga 19: array: index 5 out of range
 - `assert cond : "messaggio"` è un'istruzione, senza parentesi.
 - `invariant cond` va all'inizio del corpo di un ciclo, o in una classe.
 - `pure`, dopo i parametri, dichiara una func senza effetti. Nei contratti si possono chiamare solo func `pure`.
+- `reads a, b` e `modifies c`, nello stesso punto, dicono quali variabili del modulo (o moduli importati) la funzione legge e modifica, comprese le
+  funzioni che chiama; `nil` è nessuna. Non si combinano con `pure`. Le controlla `verify`, non l'interprete; sono facoltative. Con `modifies ?` la
+  lista la scrive `elaborate`.
 - `test f(args) = valore` è una prova, eseguita solo con `--laws`. Scrivine per ogni func: è il modo previsto di
   provare il codice.
 

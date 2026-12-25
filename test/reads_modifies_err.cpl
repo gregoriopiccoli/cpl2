@@ -1,0 +1,30 @@
+-- errori di compilazione di reads e modifies (change reads-modifies). Le righe commentate, una alla volta,
+-- danno il messaggio scritto sotto
+import time
+var int a := 0
+const int K := 1
+proc p() reads a modifies nil
+end
+-- proc q() reads K
+-- end
+--   'K' is not a variable of this module nor an imported module
+-- proc q() modifies zz
+-- end
+--   'zz' is not a variable of this module nor an imported module
+-- proc q() reads time
+-- end
+--   'time' is not a variable of this module nor an imported module
+-- proc q() reads a reads a
+-- end
+--   'reads' is repeated
+-- proc q() pure modifies a
+-- end
+--   a pure proc cannot have 'reads' or 'modifies'
+-- func int f() reads a pure
+-- end
+--   a pure func cannot have 'reads' or 'modifies'
+-- proc q() reads
+-- end
+--   syntax error: unexpected end of line, expected a name, 'nil' or '?'
+-- var int reads := 1
+--   syntax error: unexpected reserved word 'reads', expected a name, 'with', 'not' or '|'

@@ -352,7 +352,7 @@ does not check yet compared with the interpreter and `-c`, with examples and pri
 `with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (missing from the working tree and from git on 2026-12-23; `verify` as an optimizer: the `CALL <n> V`
 entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
 done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
-functions"; `reads`/`modifies`, inference, ghost functions are ideas; its `-?` hole for
+functions"; `reads`/`modifies` are done, see "`reads` and `modifies`"; ghost functions are an idea; its `-?` hole for
 `euclidea` was filled on 2026-12-20: the hole turned into `--?`, the developed block closed by
 `--? end` (the convention of these "vibe" holes), the body `result := math.Hypot(x.x - y.x, x.y -
 y.y)` (the file imports `math`; a first version used Newton's square root), `euclidea` is `pure`; then
@@ -920,7 +920,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 161 of the 169 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 162 of the 170 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1972,6 +1972,23 @@ accepted as a `t1` parameter); extending it to non-abstract funcs was discussed 
 project owner (2026-12-19): a func with a body is not a type, `<g>` on it stays `... is not an abstract
 func or proc`.
 
+**`reads` and `modifies`** (change reads-modifies): clauses among the modifiers after the parameters (`modif_funz`; each once, not with `pure`): module
+variables, imported modules (also those of a `from`), `nil` = none, `?` = to be filled by `elaborate`. Both are reserved words. The compiler checks only the
+lists, at the end of the source (`controllaEffetti`; not with `--repl`). P-code: `EFFECTS "f reads=a,b modifies=?"` (170, a no-op, after `ENDFUNC`/`ENDPROC`/
+`ABSTRACT`: calls never meet it, no version bump; not hashed by `domande.c`). **`verify` does everything else**: `calcolaEffetti` (from `riassunti`, for every
+module read) runs each unit silently with `registro` set; the wrapper `passo` records reads and writes of module variables (`registraPcode`), known calls are
+links (`legaChiamata`), then a fixed point over the links. **Every `effetti()` counts as unknown code unless it is inside a `Muto`**: a new call to `effetti()`
+that runs no program code needs one, a new pcode that reads or writes a module variable needs a case in `registraPcode`. A write is an assignment, `@x`, or a
+change of the content through the name (`Val::radice`); aliases, parameters, attributes and invariants of derived classes are not seen, so object
+contents are still unknown after every call. After a resolved call only the variables the callee may modify become arbitrary (`effetti(&solo)`), also without
+clauses; loop heads and `try` still forget all of them. Fixed obligations `reads of f`/`modifies of f` (`obblighiEffetti`; `error:` or `reason:`);
+`verify --effects` prints the lists, `riempiListe` in `elaborate.cpp` puts them in place of `?` (`--effects`: only that). Checked with random programs: no
+`assert` proved by `verify` failed when run (~3600). Not done: attributes, content of parameters, redefinitions and implementations of abstracts bound by the
+clauses (so calls on a non-exact receiver, `this.m()` too, are unknown). Fixtures: `test/reads_modifies.cpl` (+ `geometria_rm.cpl`),
+`test/reads_modifies_err.cpl`, `test/verifica/effetti.cpl`, `caso_liste*` in `elaborate_test.sh`. Manuals: `docs/contratti in cpl2.md` 5.2, `docs/elaborazione in
+cpl2.md` 3.3. Spec: `function-effects` (plus requirements in `contract-verifier`, `elaborate-tool`, `elaborate-skill`); the change is archived as
+`2026-12-25-reads-modifies`.
+
 **Contract arrow** (change freccia-contratti): `A >> B` at the end of the signature line of a
 func/proc/method (after parameters, `<I>`, `local`/`pure`, `observer`) or of a `begin` line (after the
 label) is `pre A` plus `post B`; `A >>` is only the pre, `>> B` only the post. Meant for state
@@ -2831,7 +2848,7 @@ accepted. A bare alias still prints `nil`
 
 ## `verify`: the contract verifier
 
-`./verify [--all] [--no-overflow] [--types] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+`./verify [--all] [--no-overflow] [--types] [--effects] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
 running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
 appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
 or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:

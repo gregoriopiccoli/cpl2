@@ -243,6 +243,7 @@ pcode* makePCode(int c,const char* s){
 	case P_STATE_PRE: return new pcodeStatePre(s);
 	case P_PURE: return new pcodePure();
 	case P_MODULE_LOCAL: return new pcodeModuleLocal();
+	case P_EFFECTS: return new pcodeEffects();
 	case P_QUESTION: return new pcodeQuestion();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);

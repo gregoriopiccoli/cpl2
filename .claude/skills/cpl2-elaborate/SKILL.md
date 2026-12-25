@@ -1,6 +1,6 @@
 ---
 name: cpl2-elaborate
-description: Svolge i segni -? "..." (codice da scrivere) ed esamina i =? "..." (il codice fa quello che dice la frase?) nei sorgenti cpl2 (.cpl), consegnando ogni risposta al comando elaborate, che la controlla e la scrive. Da usare quando l'utente chiede di svolgere, elaborare o controllare i -? o i =? di un sorgente cpl2, o di verificare se una func fa quello che dice la sua domanda. Anche per dedurre il tipo delle variabili dichiarate con ? (var ? x := ...).
+description: Svolge i segni -? "..." (codice da scrivere) ed esamina i =? "..." (il codice fa quello che dice la frase?) nei sorgenti cpl2 (.cpl), consegnando ogni risposta al comando elaborate, che la controlla e la scrive. Da usare quando l'utente chiede di svolgere, elaborare o controllare i -? o i =? di un sorgente cpl2, o di verificare se una func fa quello che dice la sua domanda. Anche per dedurre il tipo delle variabili dichiarate con ? (var ? x := ...) o riempire le liste reads ? e modifies ? di una funzione.
 ---
 
 # Svolgere i `-?` ed esaminare i `=?` di un sorgente cpl2
@@ -53,6 +53,17 @@ $CPL2/elaborate --types prog.cpl
 Non sostituire i `?` a mano. Quelli rimasti (`left: ...`) riferiscili con il loro motivo; se l'utente vuole, proponi tu un tipo o `any`. Se ci sono anche
 dei segni, fai prima i tipi: cambiano l'impronta delle domande. Riporta le righe `type of x not proved`: sono assegnazioni che ora si controllano solo
 eseguendo con `-c`.
+
+## Le liste `reads ?` e `modifies ?`
+
+Anche queste le riempie il comando da solo, con le variabili del modulo che la funzione legge e modifica:
+
+```sh
+$CPL2/elaborate --effects prog.cpl
+```
+
+Per quelle rimaste (`left: line 12: ...`) riferisci il motivo. Se l'utente vuole, proponi tu la lista leggendo il codice, ma digli che `verify` la darà
+`not proved`.
 
 ## Un `=?`
 

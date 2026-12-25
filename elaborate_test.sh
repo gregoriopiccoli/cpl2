@@ -519,6 +519,38 @@ caso_tipi_e_segni(){     # i tipi prima dei segni; un esito gia' scritto scade
   el m.cpl; uguale "poi niente" "elaborate: nothing to do" "$out"
 }
 
+caso_liste(){       # change reads-modifies: reads ? e modifies ? si riempiono senza assistente
+  printf 'import q\nvar int! variabile_uno := 0, variabile_due := 0, variabile_tre := 0, variabile_quattro := 0\nvar any f := nil\nproc tutte(int! n) modifies ? reads ? local  -- firma\n  variabile_uno := n\n  variabile_due := n\n  variabile_tre := n\n  variabile_quattro := variabile_uno\nend\nfunc int! legge() reads ? modifies ?\n  var ? s := variabile_uno\n  result := s\nend\nproc fuori() modifies ? reads variabile_uno\n  q.cambia()\nend\nproc boh() modifies ?\n  f()\nend\n' > m.cpl
+  printf 'var int! x := 0\nproc cambia()\n  x := 1\nend\n' > q.cpl; cp m.cpl prima
+  out="$("$E" --list m.cpl)"; uguale "list non scrive" "$(cat prima)" "$(cat m.cpl)"; contiene list 'm.cpl:10: reads of legge: variabile_uno' "$out"
+  out="$("$E" --effects m.cpl 2>&1)"; uguale rc 1 $?
+  uguale firma 'proc tutte(int! n) modifies variabile_due, variabile_quattro, variabile_tre, variabile_uno reads nil local  -- firma' "$(sed -n 4p m.cpl)"
+  contiene legge 'func int! legge() reads variabile_uno modifies nil' "$(cat m.cpl)"
+  contiene "--effects non tocca i tipi" 'var ? s' "$(cat m.cpl)"
+  contiene modulo 'proc fuori() modifies q reads variabile_uno' "$(cat m.cpl)"
+  contiene resta 'proc boh() modifies ?' "$(cat m.cpl)"; contiene motivo 'modifies ? of boh left: line 18: a call that verify does not follow' "$out"
+}
+caso_liste_righe(){  # una lista lunga va a capo con \; le righe del rapporto sono quelle del risultato
+  { printf 'var int! '; for i in 1 2 3 4 5 6; do printf 'una_variabile_lunga_%s := 0%s' $i "$([ $i -lt 6 ] && echo ', ')"; done; printf '\nvar any f := nil\nproc p() modifies ?\n'; for i in 1 2 3 4 5 6; do printf '  una_variabile_lunga_%s := 1\n' $i; done; printf 'end\nproc boh() modifies ?\n  p()\n  f()\nend\n'; } > m.cpl
+  out="$("$E" m.cpl 2>&1)"; uguale rc 1 $?
+  uguale firma 'proc p() modifies una_variabile_lunga_1, una_variabile_lunga_2, una_variabile_lunga_3, \
+    una_variabile_lunga_4, una_variabile_lunga_5, una_variabile_lunga_6' "$(sed -n 3,4p m.cpl)"
+  contiene "righe spostate" 'm.cpl:12: modifies ? of boh left: line 14: ' "$out"
+}
+caso_liste_opzioni(){
+  printf 'var int! a := 0\r\nproc p() modifies ?\r\n  a := 1\r\nend\r\nproc r() modifies ?\r\nend' > m.cpl; cp m.cpl prima
+  out="$("$E" --dry-run m.cpl 2>/dev/null)"; uguale "dry-run rc" 0 $?; contiene dry-run 'proc p() modifies a' "$out"; cmp -s prima m.cpl; uguale "dry-run non scrive" 0 $?
+  out="$("$E" --line 5 m.cpl 2>&1)"; uguale "line rc" 0 $?; printf 'var int! a := 0\r\nproc p() modifies ?\r\n  a := 1\r\nend\r\nproc r() modifies nil\r\nend' > atteso; cmp -s atteso m.cpl; uguale "una firma sola, CRLF" 0 $?
+  out="$("$E" --types m.cpl 2>&1)"; contiene "--types non riempie le liste" 'nothing to do' "$out"
+  out="$("$E" --effects --code m.cpl 2>&1)"; uguale "effects e code" 2 $?; contiene messaggio '--effects and --code cannot be combined' "$out"
+}
+caso_liste_e_segni(){   # riempire una lista non fa scadere una domanda
+  printf 'var int! a := 0\nproc p(int! n) modifies ?\n  =? "mette n in a"\n  post a = n\n  a := n\nend\nclass C\n  =? "una classe"\n  proc m() modifies ?\n    a := 2\n  end\nend\n' > m.cpl
+  "$(dirname "$E")/compiler" m.cpl; "$(dirname "$E")/asm" m.pcd | grep '^ *QUESTION' > q1
+  "$E" --effects m.cpl > /dev/null 2>&1; uguale rc 0 $?; "$(dirname "$E")/compiler" m.cpl; "$(dirname "$E")/asm" m.pcd | grep '^ *QUESTION' > q2
+  uguale "impronte" "$(cat q1)" "$(cat q2)"; contiene metodo 'proc m() modifies a' "$(cat m.cpl)"
+}
+
 casi="$(declare -F | sed -n 's/^declare -f caso_//p')"
 for c in $casi; do mkdir "$T/$c"; (cd "$T/$c" && CASO=$c && caso_$c > "$T/$c.esito" 2>&1) & done
 wait

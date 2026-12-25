@@ -151,6 +151,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"law")==0) return TOK_LAW;  
 		  break;
 		case 'm':
+		  if (strcmp(token,"modifies")==0) return TOK_MODIFIES;
 		  if (strcmp(token,"mod")==0) return TOK_MOD;  
 		  if (strcmp(token,"module")==0) return TOK_MODULE;
 		  break;
@@ -171,6 +172,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"pure")==0) return TOK_PURE;
 		  break;
 		case 'r':
+		  if (strcmp(token,"reads")==0) return TOK_READS;
 		  if (strcmp(token,"repeat")==0) return TOK_REPEAT;
 		  if (strcmp(token,"result")==0) return TOK_RESULT;
 		  if (strcmp(token,"raise")==0) return TOK_RAISE;
@@ -610,6 +612,10 @@ typedef struct scope {
 	// solo funzione (change funzioni-pure): pura = dichiarata pure (controlli sui nomi, PURE in testa,
 	// chiamate marcate P); chiamatePure = la condizione di un with di classe (solo chiamate marcate)
 	int pura,chiamatePure;
+	// solo funzione (change reads-modifies): le clausole come operando di EFFECTS (" reads=a,b modifies=?"),
+	// bit 1 reads, bit 2 modifies
+	char* effetti;
+	int effClausole;
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
 	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
 	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
@@ -797,6 +803,12 @@ typedef struct parserState {
 	int pureRiga,pureColonna,pureByte;
 	int stampaRiga,stampaColonna,stampaByte;
 	int tmRiga,tmColonna,tmByte;
+	// change reads-modifies: i nomi delle clausole, controllati a fine sorgente, e i moduli importati
+	struct nomeEffetto {char* nome;int riga,colonna;}* effNomi;
+	int nEffNomi,capEffNomi;
+	char** effModuli;
+	int nEffModuli,capEffModuli;
+	int effRiga,effColonna,effByte;             // l'ultimo token reads o modifies
 	struct nomePuro {char* nome;int riga,colonna;}* puriDiff;
 	int nPuriDiff,capPuriDiff;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
@@ -834,6 +846,7 @@ void initParserState(parserState* s){
 	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
 	s->tmRiga=s->tmColonna=s->tmByte=0;
 	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
+	s->effNomi=NULL;s->nEffNomi=s->capEffNomi=0;s->effModuli=NULL;s->nEffModuli=s->capEffModuli=0;
 	s->leggi=NULL;s->nLeggi=s->capLeggi=0;
 	s->soggetti=NULL;s->nSoggetti=s->capSoggetti=0;
 	s->inLegge=0;
@@ -938,7 +951,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
 	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
 	sc->nc=0;sc->capc=0;sc->cost=NULL;
-	sc->nome=NULL;sc->haBasi=0;sc->inizializzatore=0;
+	sc->nome=NULL;sc->effetti=NULL;sc->effClausole=0;sc->haBasi=0;sc->inizializzatore=0;
 	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
 	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
 	sc->npv=0;sc->cappv=0;sc->partipov=NULL;
@@ -980,6 +993,7 @@ static void scopeSvuota(scope* sc){
 	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
 	free(sc->est);
 	free(sc->nome);
+	free(sc->effetti);
 	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
 	free(sc->basi);
 	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
@@ -2653,8 +2667,77 @@ void varLocaleChiudi(parserState* s,int locale){
 	s->nNomiDecl=0;
 }
 
+// --- reads e modifies (change reads-modifies): quali variabili del modulo una funzione legge e modifica.
+// Il compilatore controlla solo le liste; che il codice le rispetti lo controlla verify. EFFECTS sta
+// dopo ENDFUNC/ENDPROC/ABSTRACT, quindi le chiamate non lo incontrano
+#define EFFETTI_PURI "a pure %s cannot have 'reads' or 'modifies'\n"
+static int moduloInterno(const char* nome);
+void effettiModulo(parserState* s,const char* nome){
+	if (!moduloInterno(nome)) elencoAggiungi(&s->effModuli,&s->nEffModuli,&s->capEffModuli,nome);
+}
+static void effettiTesto(scope* f,const char* t){
+	size_t l=f->effetti?strlen(f->effetti):0;
+	f->effetti=realloc(f->effetti,l+strlen(t)+1);
+	strcpy(f->effetti+l,t);
+}
+void effettiApri(parserState* s,int bit){
+	if (s->nScopi==0) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->effClausole&bit) errorePuro(s,s->effRiga,s->effColonna,s->effByte,"'%s' is repeated\n",bit==1?"reads":"modifies");
+	if (f->pura) errorePuro(s,s->effRiga,s->effColonna,s->effByte,EFFETTI_PURI,s->funzProc==TOK_PROC?"proc":"func");
+	f->effClausole|=bit;
+	effettiTesto(f,bit==1?" reads=":" modifies=");
+}
+void effettiNome(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	int l=f->effetti?(int)strlen(f->effetti):0,byte,riga,colonna;
+	if (l>0 && f->effetti[l-1]!='=') effettiTesto(f,",");
+	effettiTesto(f,nome);
+	if (strcmp(nome,"?")==0) return;
+	ultimoId(s,&riga,&colonna,&byte);
+	if (s->nEffNomi==s->capEffNomi){
+		s->capEffNomi=s->capEffNomi?s->capEffNomi*2:8;
+		s->effNomi=realloc(s->effNomi,s->capEffNomi*sizeof(*s->effNomi));
+	}
+	struct nomeEffetto* e=&s->effNomi[s->nEffNomi++];
+	e->nome=malloc(strlen(nome)+1);
+	strcpy(e->nome,nome);
+	e->riga=riga;e->colonna=colonna;
+}
+// fine della funzione, con il suo scope ancora in cima
+void effettiChiudi(parserState* s){
+	if (s->nScopi<2) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->effetti==NULL || f->nome==NULL) return;
+	char* op=malloc(strlen(f->nome)+strlen(f->effetti)+1);
+	sprintf(op,"%s%s",f->nome,f->effetti);
+	emit_s(P_EFFECTS,op);
+	free(op);
+}
+// a fine sorgente: ogni nome e' una variabile del modulo (anche presa con from) o un modulo importato.
+// Nella sessione interattiva i nomi dei pezzi precedenti non si vedono
+static void controllaEffetti(parserState* s,int repl){
+	for(int i=0;i<s->nEffNomi;i++){
+		struct nomeEffetto* e=&s->effNomi[i];
+		scope* m=s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO?&s->scopi[0]:NULL;
+		int variabile=m && scopeCerca(m,e->nome)>=0 && !elencoHa(m->cost,m->nc,e->nome);
+		if (m && !variabile && !repl && !elencoHa(s->effModuli,s->nEffModuli,e->nome)){
+			diagPos(e->riga,e->colonna,"'%s' is not a variable of this module nor an imported module\n",e->nome);
+			s->errors++;
+		}
+		free(e->nome);
+	}
+	free(s->effNomi);
+	for(int i=0;i<s->nEffModuli;i++) free(s->effModuli[i]);
+	free(s->effModuli);
+	s->effNomi=NULL;s->effModuli=NULL;
+	s->nEffNomi=s->capEffNomi=s->nEffModuli=s->capEffModuli=0;
+}
+
 // fine di una func/proc (lo scope della funzione e' ancora in cima): con local emette LOCAL f
 void funzioneLocaleChiudi(parserState* s,int locale){
+	effettiChiudi(s);
 	if (!locale || s->nScopi<2) return;
 	scope* f=&s->scopi[s->nScopi-1];
 	if (f->nome==NULL || !localeAmmesso(s,s->nScopi-2)) return;
@@ -2910,6 +2993,7 @@ int modificatoreFunzione(parserState* s,int m,int bit){
 	if (bit==2 && s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE){
 		scope* f=&s->scopi[s->nScopi-1];
 		f->pura=1;
+		if (f->effClausole) errorePuro(s,riga,colonna,byte,EFFETTI_PURI,s->funzProc==TOK_PROC?"proc":"func");
 		if (f->nr>0) errorePuro(s,riga,colonna,byte,"a pure %s cannot have reference parameters\n",s->funzProc==TOK_PROC?"proc":"func");
 	}
 	return m|bit;
@@ -3694,7 +3778,7 @@ static const char* testiToken[]={
 	[TOK_EOL]="end of line", [TOK_IMPORT]="'import'", [TOK_FROM]="'from'", [TOK_COMMA]="','",
 	[TOK_ID]="a name", [TOK_DOT]="'.'", [TOK_END]="'end'", [TOK_ABSTRACT]="'abstract'", [TOK_MODULE]="'module'", [TOK_NATIVE]="'native'",
 	[TOK_FUNC]="'func'", [TOK_PROC]="'proc'", [TOK_EVENT]="'event'", [TOK_LPAR]="'('",
-	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_LAW]="'law'", [TOK_TEST]="'test'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
+	[TOK_RPAR]="')'", [TOK_LOCAL]="'local'", [TOK_PURE]="'pure'", [TOK_READS]="'reads'", [TOK_MODIFIES]="'modifies'", [TOK_LAW]="'law'", [TOK_TEST]="'test'", [TOK_OBSERVER]="'observer'", [TOK_CONST]="'const'",
 	[TOK_AT]="'@'", [TOK_ASSIGN]="':='", [TOK_MULT]="'*'", [TOK_LT]="'<'", [TOK_GT]="'>'",
 	[TOK_CLASS]="'class'", [TOK_WITH]="'with'", [TOK_LSQ]="'['", [TOK_RSQ]="']'",
 	[TOK_ENUM]="'enum'", [TOK_TYPE]="'type'", [TOK_VAR]="'var'", [TOK_DEFAULT]="'default'", [TOK_NOT]="'not'",
@@ -4349,6 +4433,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_LOCAL) {st->localRiga=riga;st->localColonna=colonna;st->localByte=byte;}
 	if (codice==TOK_FUNC || codice==TOK_PROC) st->funzProc=codice;
 	if (codice==TOK_PURE) {st->pureRiga=riga;st->pureColonna=colonna;st->pureByte=byte;}
+	if (codice==TOK_READS || codice==TOK_MODIFIES) {st->effRiga=riga;st->effColonna=colonna;st->effByte=byte;}
 	if (codice==TOK_THISMODULE) {st->tmRiga=riga;st->tmColonna=colonna;st->tmByte=byte;}
 	if ((codice==TOK_QUESTIONMARK || codice==TOK_STAMPACONT) && st->inizioTok) {st->stampaRiga=riga;st->stampaColonna=colonna;st->stampaByte=byte;}
 	if (codice==TOK_INT_CONST) {st->intRiga=riga;st->intColonna=colonna;st->intByte=byte;}
@@ -4461,6 +4546,7 @@ int parse(FILE* f){
     // fine del file: nella posizione del fine riga dell'ultima riga letta
     passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
+    controllaEffetti(&sState,replOpzione);              // change reads-modifies: i nomi delle clausole
     controllaPuriDifferiti(&sState);        // change funzioni-pure: i nomi letti prima della dichiarazione
     controllaLeggi(&sState,!replOpzione);   // change leggi-e-test: i soggetti delle leggi
     inserisciFineSorgente(&sState);         // i corpi separati e i CLASSUSE, ora che i nomi del modulo sono tutti noti

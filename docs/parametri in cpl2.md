@@ -106,6 +106,8 @@ Dopo la parentesi chiusa possono venire, nell'ordine:
 - `local` e `pure`, in qualunque ordine e ciascuno una volta: la funzione è raggiungibile solo come
   nome semplice (`docs/moduli in cpl2.md`, sezione 2.5) e/o è pura (`docs/contratti in cpl2.md`,
   sezione 5.1);
+- `reads` e `modifies`, fra gli stessi modificatori: le variabili del modulo che la funzione legge e modifica
+  (`docs/contratti in cpl2.md`, sezione 5.2);
 - la freccia dei contratti `A >> B` (`docs/contratti in cpl2.md`, sezione 3.3).
 
 ```

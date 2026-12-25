@@ -63,3 +63,11 @@ La skill SHALL far sostituire i `?` a `elaborate --types` e non a mano, e riferi
 #### Scenario: richiesta dell'utente
 - **WHEN** l'utente chiede di dedurre i tipi di un sorgente
 - **THEN** la skill lancia `elaborate --types` e non cambia da se' le dichiarazioni
+
+### Requirement: Le liste le riempie il comando
+
+La skill SHALL riempire `reads ?` e `modifies ?` con `elaborate --effects`, senza scrivere le liste a mano, e SHALL riferire il motivo di quelle rimaste.
+
+#### Scenario: lista rimasta
+- **WHEN** il comando lascia un `modifies ?`
+- **THEN** la skill riporta la riga e il motivo

@@ -23,7 +23,7 @@ static int eEtichetta(int c){
 // modo di leggere un nome del modulo (dichiarato prima o dopo)
 static void hashIstr(statoH* h,int c,const char* op){
 	if (op==NULL) op="";
-	if (c==P_LINE || c==P_PURE_READ || c==P_NATIVE_ARGS) return;
+	if (c==P_LINE || c==P_PURE_READ || c==P_NATIVE_ARGS || c==P_EFFECTS) return;
 	if (c==P_CLASS_WITH || c==P_CLASS_INVARIANT) {       // il numero di riga non conta
 		int k=(int)strcspn(op," ");
 		if (c==P_CLASS_WITH) k+=1+(int)strcspn(op+k+1," ");

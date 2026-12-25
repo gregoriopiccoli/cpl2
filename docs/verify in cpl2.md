@@ -27,6 +27,7 @@ reali. Il modulo degli esempi si chiama `m`.
 ./verify --solver /path/z3 prog
 ./verify --no-overflow prog     # non controlla gli overflow degli interi
 ./verify --types prog           # solo i tipi dedotti delle variabili dichiarate con ? o any
+./verify --effects prog         # solo le variabili del modulo che ogni funzione legge e modifica
 ```
 
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
@@ -40,6 +41,9 @@ reali. Il modulo degli esempi si chiama `m`.
   legga SMT-LIB2 e accetti `-T:10` (10 secondi per domanda).
 - **`--types`:** non verifica niente; per ogni variabile dichiarata con `?` o `any` stampa il tipo del suo valore, `m:5: type of x: int`, o `unknown`.
   `type of x: mismatch` è una scrittura che non può riuscire con nessun valore. La usa `elaborate` (`docs/elaborazione in cpl2.md` 3.2). Uscita 0.
+- **`--effects`:** non verifica niente; per ogni func, proc e metodo stampa le liste da scrivere in `reads` e `modifies`
+  (`docs/contratti in cpl2.md` 5.2): `m:4: modifies of leggi: letti`, `nil` se non c'è niente, `not known: line 12: a call that verify does not
+  follow; at least a, b` se una parte del codice non si sa seguire. Uscita 0.
 - **`--no-overflow`:** gli obblighi `overflow` non si elencano e non si contano nel riassunto; tutti gli
   altri restano. Il percorso suppone comunque che l'operazione non trabocchi, come dopo ogni controllo
   implicito, quindi un `proved` vale "se non ci sono overflow": è un'ipotesi data da chi usa
@@ -147,6 +151,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
+| `reads of f`, `modifies of f` | le clausole della firma di `f`: contengono tutte le variabili del modulo che `f`, e chi `f` chiama, può leggere o modificare; deciso senza risolutore, un `refuted` stampa `error:` e un `not proved` `reason:` (`docs/contratti in cpl2.md` 5.2) | nessuno: a runtime non si controllano |
 
 Le domande `=? "frase"` non sono obblighi: `verify` elenca quelle aperte, scadute, `ko` e `ask` (con `--all` anche
 le `ok`) e ne stampa il riepilogo prima del suo, senza cambiare i conti né il codice d'uscita
@@ -675,7 +680,9 @@ si sa è `not proved`. Poi:
 2. i `pre` del chiamato diventano l'obbligo **`pre of f`** sulla riga della chiamata;
 3. il risultato è un valore qualunque del tipo del risultato: **non `nil`** se il tipo lo esclude
    (`int!`: con `-c` la func non può finire con `result` nil), altrimenti **o `nil`** (una func
-   `int` può non assegnare `result`); le variabili del modulo e i parametri `@` diventano sconosciuti;
+   `int` può non assegnare `result`); i parametri `@` e le variabili del modulo che il chiamato può modificare diventano
+   sconosciuti. `verify` calcola da sé quali sono, anche se la funzione non ha una clausola `modifies`; se nel chiamato c'è
+   codice che non sa seguire, diventano sconosciute tutte. In testa a un ciclo e dopo un `try` che contengono chiamate, tutte;
    una variabile passata con `@x` diventa un valore qualunque del suo tipo se il corpo scrive il
    parametro (o lo ripassa con `@`), altrimenti resta com'è;
 4. i `post` del chiamato valgono come **ipotesi**: un parametro `@` nomina il valore **nuovo** della

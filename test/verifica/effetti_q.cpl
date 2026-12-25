@@ -1,0 +1,9 @@
+-- importato da effetti.cpl (change reads-modifies)
+var int! stato := 0
+const int LIMITE := 5
+proc cresci() modifies stato
+  stato := stato + 1
+end
+func int limite()
+  result := LIMITE
+end

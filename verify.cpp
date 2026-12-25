@@ -56,6 +56,7 @@ static int noOverflowOpzione=0;
 // change deduzione-tipi: --types; raccogliTipi durante l'esecuzione vera (non i riassunti); per ogni
 // ANY_TYPE che dichiara una variabile, il nome e i tipi dedotti ("" se non si sa)
 static int tipiOpzione=0;
+static int effettiOpzione=0;       // change reads-modifies
 static bool raccogliTipi=false;
 
 static bool eSalto(int c){
@@ -319,6 +320,13 @@ struct Val {
   int idxTipo=-1;
   string suggMet;
   PTipo sugg;
+  // change reads-modifies: la variabile del modulo (o this) dal cui nome si e' arrivati al valore, solo sulla
+  // pila (conti, conti["a"], conti.x); tm: thismodule
+  pair<Modulo*,string> radice{nullptr,""};
+  bool tm=false;
+  // effF la funzione del modulo dichiarata dopo chi la legge per nome (la chiamata resta non risolta, ma si sa
+  // quali effetti ha); natF per i File, che verify non modella: "T" il tipo, "V" un valore, "m:Open" un metodo
+  string effF, natF;
   int idxCompr=-1;    // il contenitore di una comprensione: il suo COMPR_APPEND
 };
 // la classe di un tipo, senza lo stato (C$k -> C): un'istanza ha come classe la classe
@@ -351,6 +359,7 @@ struct Modulo {
   // dichiarati da func, proc, class, type, enum, import (costanti), e quelli presi con from (una
   // copia: costante solo se lo era nel suo modulo, che qui non si guarda)
   set<string> variabili, costanti, locali, dichiarati, daFrom;
+  set<string> nomiFile;                 // change reads-modifies: le variabili dichiarate file.File o file.MemFile
 };
 static Modulo principale;
 static Modulo* M=&principale;   // il modulo le cui tabelle sono nelle variabili globali
@@ -488,7 +497,29 @@ struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool pa
               TipoS elem; int defIni=-1, defFine=-1; bool va=false;
               string istTempl; PElementi istArgs; bool istNonNil=false; };   // un'istanziazione (vector[int,10])
 
+// change reads-modifies: che cosa una funzione puo' leggere e modificare delle variabili dei moduli. Si
+// raccoglie eseguendo in silenzio ogni unita' (calcolaEffetti), poi si chiude sulle chiamate. Una voce e'
+// (modulo, nome); (nullptr, "this") e' il contenuto del ricevente di un metodo, che chi chiama traduce.
+// ignotoL/ignotoS: c'e' codice che verify non segue (il primo motivo), quindi l'insieme puo' non bastare
+typedef pair<Modulo*,string> Voce;
+static const Voce voceThis(nullptr,"this"), voceNessuna(nullptr,"");
+struct Punto { string unita; int riga=0; string testo; };
+struct Effetti {
+  string nome;
+  map<Voce,Punto> letti, scritti;
+  vector<pair<shared_ptr<Effetti>,Voce>> chiama;     // la funzione chiamata e da dove viene il ricevente
+  bool ignotoL=false, ignotoS=false, chiuso=false;
+  Punto motivoL, motivoS;
+};
+static Effetti* registro=nullptr;     // l'unita' che si sta registrando
+static int registroMuto=0;            // effetti() non e' codice sconosciuto: si sa gia' che cosa fa
+static int registroRiga=0;
+// un modulo letto ha un tipo with il cui predicato chiama o legge qualcosa: un tipo non modellato puo' eseguirlo
+static bool conTipiWith=false;
+struct Muto { bool si; explicit Muto(bool s=true):si(s){ if (si) registroMuto++; } ~Muto(){ if (si) registroMuto--; } };
+
 struct Unita {
+  shared_ptr<Effetti> eff=make_shared<Effetti>();   // change reads-modifies
   string nome;
   bool func=false, metodo=false, ok=true;
   int inizio=0, corpo=0, fine=0;      // FUNC/PROC, primo pcode del corpo, ENDFUNC/ENDPROC
@@ -889,6 +920,10 @@ static bool classeBloccaNome(const string& cls,const string& n);
 // dei membri: la ridefinizione piu' vicina) come nome di unita' <origine>.<m>; "" se cls non e' una
 // classe non generica del modulo, la tabella e' incerta, m non e' un metodo, e' generico o local
 static string metodoDiClasse(const string& cls,const string& m);
+static bool membroCertoDi(const string& cls,const string& n);      // change reads-modifies
+static bool tabellaCerta(const string& cls);
+static bool basiDiClasse(const string& cls,vector<string>& basi);
+static bool classeBloccaNome(const string& cls,const string& n);
 // change attributi-verify: un attributo modellato di una classe del modulo (tabella certa): la chiave
 // K delle sue funzioni (per la classe che lo dichiara), il tipo, se ha un valore iniziale, se e'
 // protetto da uno stato; e se la gerarchia di una classe ha invarianti
@@ -901,7 +936,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
   pop=0; push=0;
   switch (x.code) {
     case P_LINE: case P_CONST: case P_ENUM: case P_CLASSUSE: case P_FOREACH_VAR: case P_FOREACH_KEY:
-    case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: return true;
+    case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: case P_EFFECTS: return true;
     // stati delle classi (change stati-classi): nessun effetto sulla pila; STATE_PRE (il pre
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
     case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: return true;
@@ -1936,13 +1971,204 @@ struct Esec {
   // approssimati (chi ne dipende lo e'), il cammino no: come per i controlli impliciti, si assume
   // che la chiamata termini normalmente, e un obbligo dopo di lei e' confutato se i suoi ingressi
   // lo raggiungono quando le chiamate prima terminano
+  // ---- change reads-modifies: la registrazione degli effetti di un'unita'
+
+  int pcodeCorrente=0;
+  set<string> nomiFile;
+  Punto qui(){ Punto p; p.unita=registro->nome; p.riga=registroRiga; return p; }
+  void leggo(const Voce& v){ if (registro && v!=voceNessuna) registro->letti.insert({v,qui()}); }
+  void scrivo(const Voce& v){ if (registro && v!=voceNessuna) registro->scritti.insert({v,qui()}); }
+  void ignoto(bool l,bool s){
+    Punto p=qui();
+    int c=pcodeCorrente<(int)prg.size()?prg[pcodeCorrente].code:-1;
+    p.testo=c==P_CALL?"a call that verify does not follow":
+            c==P_LOADX || c==P_STOREX?"an access that may call an accessor":
+            c==P_SLICE || c==P_STORESLICE || c==P_MULTISLICE || c==P_MULTISTORESLICE?"an index that may call a method":
+            c==P_EQ || c==P_NE?"a comparison that may call Eq":
+            c==P_PRINT || c==P_PRINT_CONT?"a print that may call Print":
+            c==P_LOAD || c==P_STORE?"a name that may be of the module or of the class":"code that verify does not follow";
+    if (l && !registro->ignotoL) { registro->ignotoL=true; registro->motivoL=p; }
+    if (s && !registro->ignotoS) { registro->ignotoS=true; registro->motivoS=p; }
+  }
+  // dove sta un nome nudo letto o scritto per nome: 0 nel corpo (o altrove, senza effetti sul modulo), 1 una
+  // variabile del modulo, 2 un membro della classe, 3 non si sa
+  int doveSta(const string& n){
+    if (u && u->nomiDichiarati.count(n) && st.vars.count(n)) return 0;
+    bool var=M->variabili.count(n) && !M->costanti.count(n);
+    if (M->daFrom.count(n)) {            // la copia di un nome di q: costante se lo e' in q
+      auto p=M->presi.find(n);
+      Modulo* q=p==M->presi.end()?nullptr:p->second.first;
+      var=p==M->presi.end()?false:q->esito!=0 || (q->variabili.count(n) && !q->costanti.count(n));
+    }
+    if (u && u->metodo && !(!u->classe.empty() && classeBloccaNome(u->classe,n))) {
+      if (!var) return 2;
+      return !u->classe.empty() && membroNotoQui(u->classe,n)?2:3;
+    }
+    return var?1:0;
+  }
+  // o.n con o un'istanza di una classe letta: un suo membro, quindi nessun accessore
+  static bool membroNotoQui(const string& c,const string& n){
+    return classeLetta(c) && membroCertoDi(c,n);
+  }
+  static bool membroNoto(const Val& r,const string& n){
+    string c=classeBase(r.di), loc;
+    if (c.empty() || strchr("#@&",c[0])) return false;
+    Modulo* q=moduloDiNome(c,loc);
+    if (!q) return membroNotoQui(c,n);
+    InModulo g(q);
+    return membroNotoQui(loc,n);
+  }
+  void lega(const shared_ptr<Effetti>& e,const Voce& ric){ registro->chiama.push_back({e,ric}); }
+  // le unita' che la costruzione di un'istanza esegue: inizializzatori, Init, invarianti
+  bool legaCostruttore(const string& c,int prof=0){
+    vector<string> basi;
+    if (!basiDiClasse(c,basi) || prof>100) return false;
+    if (prof==0) {
+      if (!tabellaCerta(c)) return false;
+      string init=metodoDiClasse(c,"Init");
+      if (!init.empty()) { auto i=unitaPerNome.find(init); if (i==unitaPerNome.end()) return false; lega(unita[i->second].eff,voceNessuna); }
+      else if (membroCertoDi(c,"Init")) return false;
+      vector<pair<string,int>> inv;
+      if (!invariantiGerarchia(c,inv)) return false;
+      for (auto& [k,n]:inv) { auto i=unitaPerNome.find(k+".invariant."+to_string(n)); if (i!=unitaPerNome.end()) lega(unita[i->second].eff,voceNessuna); }
+    }
+    for (const string& b:basi) if (!legaCostruttore(b,prof+1)) return false;
+    auto i=unitaPerNome.find(c+".campi.init");
+    if (i!=unitaPerNome.end()) lega(unita[i->second].eff,voceNessuna);
+    return true;
+  }
+  // il chiamato e' una funzione che si conosce (comunque siano gli argomenti): i suoi effetti si aggiungono
+  // quando sono noti. false: codice sconosciuto
+  bool legaChiamata(const Val& c){
+    Voce ric=c.ric?c.ric->radice:voceNessuna;
+    if (!c.classe.empty()) {
+      string loc;
+      Modulo* q=moduloDiNome(c.classe,loc);
+      if (!q) return legaCostruttore(c.classe);
+      InModulo g(q);
+      return legaCostruttore(loc);
+    }
+    Modulo* q=c.modF?c.modF:M;
+    if (q->esito!=0) return false;
+    if (c.natF=="T") return true;
+    if (c.natF.compare(0,2,"m:")==0) { scrivo(c.radice); return c.natF!="m:Retrieve"; }
+    string n=!c.effF.empty()?c.effF:!c.func.empty()?c.func:!c.metodo.empty()?c.metodo:c.generica;
+    if (n.empty()) return false;
+    InModulo g(q);
+    auto i=unitaPerNome.find(n);
+    if (i==unitaPerNome.end()) return false;
+    lega(unita[i->second].eff,ric);
+    return true;
+  }
+  // le letture e le scritture dirette di un pcode; muto: il pcode puo' chiamare effetti(), ma si sa che non
+  // esegue codice. Ritorna la voce del valore che lascera' sulla pila
+  Voce registraPcode(const Ins& x,bool& muto){
+    string n=primaParola(x.op);
+    auto variabileDi=[](Modulo* q,const string& w){return q->esito!=0 || (q->variabili.count(w) && !q->costanti.count(w));};
+    auto sotto=[&](size_t k)->const Val*{return st.pila.size()>k?&cima((int)k):nullptr;};
+    bool predicato=u && u->nome.compare(0,5,"with@")==0;
+    switch (x.code) {
+      case P_LOAD_LOCAL: case P_LOAD_MODULE: case P_LOAD: case P_LOADREF: {
+        if (x.code==P_LOAD_LOCAL && !predicato) break;
+        int d=x.code==P_LOAD_MODULE?(M->variabili.count(n) && !M->costanti.count(n)) || M->daFrom.count(n)?doveSta(n):0:doveSta(n);
+        Voce v=d==1?Voce(M,n):d==2?voceThis:voceNessuna;
+        if (d==3) { ignoto(true,x.code==P_LOADREF); break; }
+        leggo(v);
+        if (x.code==P_LOADREF) scrivo(v);             // @x: chi la riceve la puo' scrivere
+        return v;
+      }
+      case P_STORE_MODULE: case P_STORE: case P_STORE_INIT: {
+        int d=doveSta(n);
+        if (d==1) scrivo(Voce(M,n)); else if (d==2) scrivo(voceThis);
+        if (d==3) ignoto(false,true);
+        muto=d!=3;
+        break;
+      }
+      case P_THIS: return voceThis;
+      case P_LOADX: {
+        const Val* r=sotto(0);
+        if (!r) break;
+        if (r->simbolo || r->tm) {
+          Modulo* q=r->tm?M:r->simbolo;
+          muto=true;
+          if (!variabileDi(q,n)) break;
+          leggo(Voce(q,n));
+          return Voce(q,n);
+        }
+        muto=membroNoto(*r,n) || r->natF=="V" || (r->nativo=="file" && (n=="File" || n=="MemFile"));
+        return r->radice;
+      }
+      case P_STOREX: {
+        const Val* r=sotto(1);
+        if (!r) break;
+        if (r->simbolo || r->tm) { scrivo(Voce(r->tm?M:r->simbolo,n)); muto=!conTipiWith; break; }
+        muto=membroNoto(*r,n);
+        scrivo(r->radice);
+        break;
+      }
+      case P_SLICE: if (sotto(1)) return sotto(1)->radice; break;
+      case P_MULTISLICE: if (sotto(x.n)) return sotto(x.n)->radice; break;
+      case P_STORESLICE: if (sotto(2)) scrivo(sotto(2)->radice); break;
+      case P_MULTISTORESLICE: if (sotto(x.n+1)) scrivo(sotto(x.n+1)->radice); break;
+      case P_EQ: case P_NE: {
+        const Val *b=sotto(0), *a=sotto(1);
+        if (!a) break;
+        if (b->tag=="0" || (!a->di.empty() && (a->di[0]=='&' || a->di[0]=='@'))) muto=true;
+        else if (a->esatta && tabellaCerta(a->di)) {
+          string m=metodoDiClasse(a->di,"Eq");
+          auto i=unitaPerNome.find(m);
+          if (!m.empty() && i!=unitaPerNome.end()) lega(unita[i->second].eff,a->radice);
+          muto=m.empty() || i!=unitaPerNome.end();
+        }
+        break;
+      }
+      // caricano o costruiscono un valore, senza eseguire codice del programma
+      case P_LOAD_PARTIPO: case P_LOAD_INHERITED: case P_NOMI: case P_RIBALTA: case P_GENERIC_INST: case P_CLASS_WITH:
+      case P_GUARD: muto=true; break;
+      default: break;
+    }
+    return voceNessuna;
+  }
+  void passo(int& k){
+    if (!registro || !funzione) { passo1(k); return; }
+    const Ins& x=prg[k];
+    if (profondita==0) registroRiga=riga;
+    pcodeCorrente=k;
+    bool muto=false;
+    Voce v=registraPcode(x,muto);
+    int c=x.code;
+    // i File: il tipo file.File, i nomi dichiarati con quel tipo, i loro metodi
+    string f, n=primaParola(x.op);
+    if (c==P_LOADX && !st.pila.empty()) {
+      if (cima().natF=="V") f="m:"+n;
+      else if (cima().nativo=="file" && (n=="File" || n=="MemFile")) f="T";
+    }
+    else if ((c==P_VAR || c==P_BLOCK_VAR) && !st.pila.empty() && cima().natF=="T") nomiFile.insert(n);
+    else if ((c==P_VAR_STORE || c==P_BLOCK_VAR_STORE) && st.pila.size()>1 && cima(1).natF=="T") nomiFile.insert(n);
+    else if (c==P_NOT_TYPE && !st.pila.empty() && cima().natF=="T") f="T";
+    else if (c==P_LOAD_LOCAL && nomiFile.count(n)) f="V";
+    else if (v.first==M && v.second==n && M->nomiFile.count(n)) f="V";
+    { Muto m(muto); passo1(k); }
+    if (st.pila.empty()) return;
+    if (!f.empty()) cima().natF=f;
+    if (c==P_LOAD && doveSta(n)==0 && (!u->metodo || classeBloccaNome(u->classe,n)) && !u->nomiDichiarati.count(n) &&
+        cima().func.empty() && (funcModulo.count(n) || funcGeneriche.count(n))) cima().effF=n;
+    if (c==P_LOAD_LOCAL || c==P_LOAD_REF_LOCAL || c==P_LOAD_MODULE || c==P_LOAD || c==P_LOADREF || c==P_THIS ||
+        c==P_LOADX || c==P_SLICE || c==P_MULTISLICE) cima().radice=v;
+    if (c==P_THISMODULE) cima().tm=true;
+  }
+
   // le variabili stabili del modulo di questo Esec (anche mentre e' corrente un altro modulo)
   const set<string>& stabiliDi(){ return casa==M?stabili:casaStabili(casa); }
-  void effetti(){
+  // change reads-modifies: con solo, le sole variabili del modulo che il chiamato puo' modificare; gli oggetti
+  // e i parametri @ (che possono essere un altro nome di una di quelle) come sempre
+  void effetti(const set<string>* solo=nullptr){
+    if (registro && !registroMuto) ignoto(true,true);
     st.stato=++C().versioni;
     eventoCongelo();            // una chiamata puo' congelare (const su un parametro)
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
+      if (solo && !x.rif && !solo->count(it->first.compare(0,2,"m:")==0?it->first.substr(2):it->first)) { ++it; continue; }
       if (funzione && it->first.compare(0,2,"m:")==0 && !x.cost) { it=st.vars.erase(it); continue; }
       if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabiliDi().count(it->first))) x.v=nuovoVar(x,x.tv);
       ++it;
@@ -2014,7 +2240,7 @@ struct Esec {
       string r=appartieneS(tipoCompleto(t),v,approx);
       if (!r.empty()) return C().def("Bool",r);
     }
-    effetti();
+    { Muto m(!conTipiWith); effetti(); }
     approx=true;
     return C().nuovo("Bool","b");
   }
@@ -2030,7 +2256,7 @@ struct Esec {
       if (funzione && n.compare(0,2,"m:")==0 && !it->second.cost) { st.vars.erase(it); continue; }
       if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
     }
-    if (mod) effetti();
+    if (mod) { Muto m; effetti(); }     // il corpo si esegue comunque: i suoi effetti si registrano li'
     st.stato=++C().versioni;   // il ciclo o il try possono aver scritto negli oggetti
     eventoCongelo();           // ... e congelato (un const nel corpo, a un altro giro)
     st.approx=true;
@@ -2298,7 +2524,7 @@ struct Esec {
     bool certo=controllaTipo(nome,x.t,x.cls,x.ts,v);
     x.v=certo?nuovoVar(x,x.t):adattaS(x,v);
     segnaClasse(x);
-    if (x.t==T_UNK) effetti();
+    if (x.t==T_UNK) { Muto m(!conTipiWith); effetti(); }
   }
 
   // due argomenti di tipo di un'istanziazione: "true"/"false" se si sa se sono lo stesso tipo (per
@@ -2877,7 +3103,7 @@ struct Esec {
         auto it=st.vars.find(a.rif);
         if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
       }
-      effetti();
+      { Muto m; effetti(); }
       push(risultatoBI(f));
       return;
     }
@@ -2897,7 +3123,7 @@ struct Esec {
         auto it=st.vars.find(a.rif);
         if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
       }
-      effetti();
+      { Muto m; effetti(); }
       push(risultatoBI(f));
       return;
     }
@@ -2953,7 +3179,10 @@ struct Esec {
     }
     // typecheck(false) spegne i controlli di tipo: dopo, un "refuted" non e' piu' certo
     if (f.cont=="builtin" && f.nome=="typecheck") st.approx=true;
-    if (!f.puro) effetti();
+    // change reads-modifies: un metodo che modifica il ricevente (anche un File); i built-in non puri non toccano
+    // le variabili dei moduli, salvo Retrieve, che carica moduli ed esegue inizializzatori e invarianti
+    if (ric && (f.muta || (!f.puro && f.cont!="value"))) scrivo(ric->radice);
+    if (!f.puro) { Muto m(f.nome!="Retrieve"); effetti(); }
     else if (f.muta) {
       // change indici-chiavi-verify: la lunghezza di un array dopo Append/Insert/Remove/Clear
       string l0; bool e0=false;
@@ -3677,6 +3906,7 @@ struct Esec {
     vector<Val> arg(st.pila.end()-narg,st.pila.end());
     Val callee=st.pila[st.pila.size()-narg-1];
     st.pila.resize(st.pila.size()-narg-1);
+    Muto muto(registro && callee.bi<0 && legaChiamata(callee));       // change reads-modifies
     if (callee.bi>=0 && !prg[qui].spreadFlag) { chiamataBuiltinPerNome(firmeBI[callee.bi],arg,callee.ric.get()); return; }
     // change contenitori-verify: un costruttore tipizzato (array[int](1, 2), dict[int]("a":1)): un
     // contenitore nuovo marcato esattamente con il tipo; ogni elemento (di un dict i valori, alternati
@@ -4023,7 +4253,15 @@ struct Esec {
       obbligo("pre of "+qual+g.nome,"false","false",false,true);
       codaOk=false;
     }
-    if (!soloNativa(g)) { InModulo gc(casa); effetti(); }   // gli effetti sulle variabili del chiamante, nel suo modulo
+    // change reads-modifies: se si sa che cosa il chiamato puo' modificare, le altre variabili restano
+    if (!soloNativa(g)) {
+      Muto m;                                               // la chiamata e' gia' registrata (legaChiamata)
+      set<string> solo;
+      bool noti=g.eff->chiuso && !g.eff->ignotoS;
+      if (noti) for (auto& [v,p]:g.eff->scritti) if (v.first==casa) solo.insert(v.second);
+      InModulo gc(casa);
+      effetti(noti?&solo:nullptr);
+    }   // gli effetti sulle variabili del chiamante, nel suo modulo
     // change argomenti-nome-verify: una variabile passata con @ a un parametro che il corpo scrive (o
     // ripassa con @) e' un valore qualunque del suo tipo dichiarato
     for (size_t j=0;j<np && !L.chiavi.empty();j++) {
@@ -4504,7 +4742,8 @@ struct Esec {
       string fuori=haThis?eNot(eEq(idTermine(r),idTermine(thisLegato))):"true";
       obbligo("invariant of "+r.di,C().nuovo("Bool","b"),eAnd(fuori,eNot(q)),false,ap);
     }
-    if (!preciso) { effetti(); return; }
+    // change reads-modifies: qui il codice eseguito e' quello di invarianti di classi derivate, che non si contano
+    if (!preciso) { Muto m; effetti(); return; }
     Ctx::Versione ver;
     ver.tipo=1; ver.madre=st.stato; ver.K=a.K; ver.id=idTermine(r); ver.val=argomento(w);
     ver.approx=w.approx || certo;
@@ -4622,6 +4861,7 @@ struct Esec {
     if (m!=memoCatena.end()) return m->second;
     auto ui=unitaPerNome.find(nu);
     if (ui==unitaPerNome.end() || !unita[ui->second].ok || profondita>=3 || catenaInCorso.count(nu)) {
+      if (registro && !registroMuto) ignoto(true,true);
       c.v=C().nuovo("Bool","b"); c.approx=true; return c;
     }
     Unita& g=unita[ui->second];
@@ -4650,7 +4890,7 @@ struct Esec {
     c.pc=f.st.pc;
     c.approx=v.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
-    if (f.st.stato!=st.stato) { effettiCatena++; c.approx=true; effetti(); }
+    if (f.st.stato!=st.stato) { effettiCatena++; c.approx=true; Muto m; effetti(); }   // gia' registrati da f
     else memoCatena[chiave]=c;
     return c;
   }
@@ -4688,6 +4928,7 @@ struct Esec {
     // il predicato e' nel p-code del modulo corrente; da codice di un altro modulo (una chiamata
     // verso q) le variabili lette sarebbero quelle sbagliate: non si sa
     if (casa!=M || k<0 || k>=(int)prg.size() || prg[k].code!=P_WITH_TYPE || profondita>=3 || catenaInCorso.count(nu)) {
+      if (registro && !registroMuto) ignoto(true,true);
       c.v=C().nuovo("Bool","b"); c.approx=true; return c;
     }
     Unita& g=unitaDelWith(k);
@@ -4731,7 +4972,7 @@ struct Esec {
     c.pc=f.st.pc;
     c.approx=r.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
-    if (f.st.stato!=st.stato) { c.approx=true; effetti(); }
+    if (f.st.stato!=st.stato) { c.approx=true; Muto m; effetti(); }
     else memoCatena[chiave]=c;
     return c;
   }
@@ -5050,7 +5291,7 @@ struct Esec {
         push(nuovoDi(C(),T_UNK,true));
         return;
       }
-  void passo(int& k){
+  void passo1(int& k){
     const Ins& x=prg[k];
     string nome=primaParola(x.op);
     switch (x.code) {
@@ -5798,7 +6039,7 @@ struct Esec {
         r->second.v.approx=true;
         return;
       }
-      case P_MODULE_LOCAL: case P_QUESTION: return;
+      case P_MODULE_LOCAL: case P_QUESTION: case P_EFFECTS: return;
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -6119,7 +6360,7 @@ static void dividiInUnita(){
     if (u.func) {
       int s=k-1;
       while (s>=0 && prg[s].code!=P_LINE && prg[s].code!=P_ENDFUNC && prg[s].code!=P_ENDPROC && prg[s].code!=P_ABSTRACT &&
-             prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
+             prg[s].code!=P_LOCAL && prg[s].code!=P_EFFECTS && prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
       vector<TipoD> p;
       if (valutaTipi(s+1,k,p,pt) && !p.empty()) {
         u.ris=p.back().t; u.risCls=p.back().cls; u.risTs=p.back().s; u.risPar=p.back().par; u.risParNonNil=p.back().parNonNil;
@@ -6533,6 +6774,7 @@ static const cliOpzione tabOpzioni[]={
   {"all",0,NULL,"also list the proved obligations",CLI_OPZIONE,&tuttiOpzione},
   {"no-overflow",0,NULL,"do not check integer overflow (assume it never happens)",CLI_OPZIONE,&noOverflowOpzione},
   {"types",0,NULL,"only print the types deduced for the variables declared with ? or any",CLI_OPZIONE,&tipiOpzione},
+  {"effects",0,NULL,"only print the module variables that each function reads and modifies",CLI_OPZIONE,&effettiOpzione},
   {"solver",0,NULL,"the SMT solver to run (default: z3 in the PATH)",CLI_VALORE,&solverOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
 };
@@ -6617,6 +6859,20 @@ static string metodoDiClasse(const string& cls,const string& m){
   for (const MembroClasse& x:t.layout)
     if (x.nome==m) return t.altri?"":x.metodo && !x.generico && !x.locale && !x.origine.empty()?x.origine+"."+m:"";
   return "";
+}
+
+// change reads-modifies: n e' un attributo o un metodo di cls (non uno stato, che esegue la sua condizione)
+static bool tabellaCerta(const string& cls){ return classiLette.count(cls) && !tabellaClasse(cls).incerto; }
+static bool basiDiClasse(const string& cls,vector<string>& basi){
+  auto it=classiLette.find(cls);
+  if (it==classiLette.end() || !it->second.basiNote) return false;
+  basi=it->second.eredita;
+  return true;
+}
+static bool membroCertoDi(const string& cls,const string& n){
+  if (!classiLette.count(cls)) return false;
+  for (const MembroClasse& x:tabellaClasse(cls).layout) if (x.nome==n) return x.metodo || x.statoK==0;
+  return false;
 }
 
 static bool classeBloccaNome(const string& cls,const string& n){
@@ -7259,6 +7515,191 @@ static int esitoMembro(const string& cls,const string& n,bool scrittura,bool ist
   return 3;
 }
 
+// change reads-modifies: gli effetti di ogni unita' del modulo corrente. I moduli che importa sono gia' chiusi
+static int rigaFirma(const Unita& u){
+  for (int k=u.inizio;k>=0;k--) if (prg[k].code==P_LINE) return (int)prg[k].n;
+  return 0;
+}
+// i nomi dichiarati fra a e b con il tipo file.File o file.MemFile (con o senza !), fuori dalle funzioni
+static void nomiDiFile(int a,int b,set<string>& nomi){
+  bool tipo=false;
+  for (int k=a;k<b;k++) {
+    int c=prg[k].code;
+    if (k>a && (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS) && fineDi[k]>k) { k=fineDi[k]; tipo=false; continue; }
+    if (c==P_LINE) tipo=false;
+    else if (c==P_LOADX && k>0 && (prg[k].op=="File" || prg[k].op=="MemFile") && primaParola(prg[k-1].op)=="file" &&
+             nativiImportati.count("file")) tipo=true;
+    else if (c==P_NOT_TYPE) {}
+    else if (tipo && (c==P_PARM || c==P_PARM_DEFAULT || c==P_VAR || c==P_VAR_STORE)) { nomi.insert(primaParola(prg[k].op)); if (c!=P_VAR && c!=P_VAR_STORE) tipo=false; }
+  }
+}
+static void calcolaEffetti(){
+  nomiDiFile(0,(int)prg.size(),M->nomiFile);
+  for (Unita& u:unita) {
+    Effetti& E=*u.eff;
+    E.nome=(M==&principale?"":M->nomeQ+".")+u.nome;
+    registro=&E; registroMuto=0; registroRiga=rigaFirma(u);
+    Esec e(make_shared<Ctx>(),true,&u);
+    e.riga=registroRiga;
+    try {
+      if (!u.ok) throw Interrotto{"parameters"};
+      preparaUnita(e,u);
+      nomiDiFile(u.inizio,u.corpo,e.nomiFile);
+      // i default: li valuta la chiamata, ma sono codice di questa funzione
+      for (const Parm& p:u.parms) if (p.def) {
+        Esec d(make_shared<Ctx>(),true,&u);
+        d.riga=e.riga; d.st=e.st; d.haThis=e.haThis; d.thisLegato=e.thisLegato; d.ctx=e.ctx;
+        d.esegui(p.defIni,p.defFine);
+      }
+      e.esegui(u.corpo,u.fine);
+      e.risultatoAllaFine();
+      e.invarianteAllaFine();
+    } catch (Interrotto& i) {
+      Punto p; p.unita=E.nome; p.riga=registroRiga; p.testo="code that verify does not support";
+      if (!E.ignotoL) { E.ignotoL=true; E.motivoL=p; }
+      if (!E.ignotoS) { E.ignotoS=true; E.motivoS=p; }
+    }
+    registro=nullptr; registroMuto=0;
+  }
+  set<Effetti*> nostri;
+  for (Unita& u:unita) nostri.insert(u.eff.get());
+  for (bool cambiato=true;cambiato;) {
+    cambiato=false;
+    for (Unita& u:unita) {
+      Effetti& E=*u.eff;
+      for (auto& [c,ric]:E.chiama) {
+        bool noto=c->chiuso || nostri.count(c.get());          // un modulo che non e' ancora stato chiuso: non si sa
+        if (c.get()==&E) continue;
+        for (int s=0;s<2;s++) {
+          auto& a=s?E.scritti:E.letti;
+          for (auto& [v,p]:s?c->scritti:c->letti) {
+            const Voce& w=v==voceThis?ric:v;
+            if (w!=voceNessuna && a.insert({w,p}).second) cambiato=true;
+          }
+          bool& ig=s?E.ignotoS:E.ignotoL;
+          if (!ig && (!noto || (s?c->ignotoS:c->ignotoL))) {
+            ig=cambiato=true;
+            Punto p; p.unita=c->nome; p.testo="code that verify does not follow";
+            (s?E.motivoS:E.motivoL)=noto?(s?c->motivoS:c->motivoL):p;
+          }
+        }
+      }
+    }
+  }
+  for (Unita& u:unita) u.eff->chiuso=true;
+}
+// il modulo di una clausola: l'ultima componente del nome di un import (anche di un from)
+static Modulo* moduloDiClausola(const string& n){
+  for (auto& [w,q]:principale.perNome) if (w==n || (w.size()>n.size() && w.compare(w.size()-n.size()-1,string::npos,"."+n)==0)) return q;
+  return nullptr;
+}
+static bool raggiunge(Modulo* da,Modulo* a,set<Modulo*>& visti){
+  if (da==a) return true;
+  if (!da || !visti.insert(da).second) return false;
+  for (auto& [w,q]:da->perNome) if (raggiunge(q,a,visti)) return true;
+  return false;
+}
+static bool raggiunge(Modulo* da,Modulo* a){ set<Modulo*> v; return raggiunge(da,a,v); }
+// come si scrive una voce nelle clausole del programma: la variabile, o il modulo importato che la contiene (lui o
+// quello che lo importa)
+static string nomeInClausola(const Voce& v){
+  if (v.first==&principale) return v.second;
+  string per;
+  for (auto& [w,q]:principale.perNome) {
+    size_t d=w.find_last_of('.');
+    string s=d==string::npos?w:w.substr(d+1);
+    if (q==v.first) return s;
+    if (per.empty() && raggiunge(q,v.first)) per=s;
+  }
+  return per.empty()?v.first->nomeQ:per;
+}
+static string dove(const Punto& p,const string& unita){
+  string s=p.riga>0?"line "+to_string(p.riga):"";
+  if (p.unita!=unita) s+=(s.empty()?"in ":" of ")+p.unita;
+  return s;
+}
+static string elencoVoci(const map<Voce,Punto>& m){
+  set<string> s;
+  for (auto& [v,p]:m) if (v!=voceThis) s.insert(nomeInClausola(v));
+  string r;
+  for (const string& x:s) r+=(r.empty()?"":", ")+x;
+  return r;
+}
+// verify --effects: per ogni func, proc e metodo le liste da scrivere nella firma
+static void stampaEffettiCalcolati(){
+  for (const Unita& u:unita) {
+    if (prg[u.inizio].op.find('.')!=string::npos || prg[u.fine].code==P_ABSTRACT) continue;
+    for (int s=0;s<2;s++) {
+      const Effetti& E=*u.eff;
+      string l=elencoVoci(s?E.scritti:E.letti);
+      printf("%s:%d: %s of %s: ",nomeModulo.c_str(),rigaFirma(u),s?"modifies":"reads",u.nome.c_str());
+      if (s?E.ignotoS:E.ignotoL) {
+        const Punto& p=s?E.motivoS:E.motivoL;
+        printf("not known: %s: %s%s\n",dove(p,E.nome).c_str(),p.testo.c_str(),l.empty()?"":("; at least "+l).c_str());
+      } else printf("%s\n",l.empty()?"nil":l.c_str());
+    }
+  }
+}
+// gli obblighi reads of f / modifies of f: gli effetti calcolati stanno nelle liste scritte. Quello che e' in
+// modifies si puo' anche leggere
+static void obblighiEffetti(){
+  for (int k=0;k<(int)prg.size();k++) {
+    if (prg[k].code!=P_EFFECTS) continue;
+    int f=k;
+    while (f>=0 && prg[f].code!=P_ENDFUNC && prg[f].code!=P_ENDPROC && prg[f].code!=P_ABSTRACT) f--;
+    const Unita* u=nullptr;
+    for (const Unita& x:unita) if (x.fine==f) u=&x;
+    if (!u || prg[f].code==P_ABSTRACT) continue;
+    istringstream is(prg[k].op);
+    string w;
+    vector<string> liste[2];
+    bool scritta[2]={false,false};
+    is >> w;
+    while (is >> w) {
+      int s=w.compare(0,9,"modifies=")==0;
+      scritta[s]=true;
+      istringstream l(w.substr(w.find('=')+1));
+      while (getline(l,w,',')) liste[s].push_back(w);
+    }
+    const Effetti& E=*u->eff;
+    for (int s=0;s<2;s++) {
+      if (!scritta[s]) continue;
+      vector<string> ammessi=liste[s];
+      if (s==0) ammessi.insert(ammessi.end(),liste[1].begin(),liste[1].end());
+      Obbligo o;
+      o.riga=rigaFirma(*u); o.seq=-1; o.nome=string(s?"modifies of ":"reads of ")+u->nome;
+      o.ok="true"; o.cattivo="false"; o.negato=true; o.pc="true"; o.approx=false; o.ctx=make_shared<Ctx>();
+      if (liste[s].size()==1 && liste[s][0]=="?") {
+        o.fisso=-1; o.errore="the list is still ?: elaborate can fill it";
+        obblighi.push_back(o);
+        continue;
+      }
+      map<string,Punto> fuori;
+      for (auto& [v,p]:s?E.scritti:E.letti) {
+        if (v==voceThis) continue;
+        bool si=false;
+        for (const string& a:ammessi) {
+          if (v.first==&principale && v.second==a) si=true;
+          Modulo* q=v.first==&principale?nullptr:moduloDiClausola(a);
+          if (q && raggiunge(q,v.first)) si=true;
+        }
+        if (!si) fuori.insert({v.first==&principale?v.second:v.first->nomeQ+"."+v.second,p});
+      }
+      const bool ig=s?E.ignotoS:E.ignotoL;
+      o.fisso=!fuori.empty()?0:ig?-1:1;
+      if (!fuori.empty()) {
+        o.errore="not in the list:";
+        const char* sep=" ";
+        for (auto& [n,p]:fuori) { o.errore+=sep+n+" ("+dove(p,E.nome)+")"; sep=", "; }
+      } else if (ig) {
+        const Punto& p=s?E.motivoS:E.motivoL;
+        o.errore=dove(p,E.nome)+": "+p.testo;
+      }
+      obblighi.push_back(o);
+    }
+  }
+}
+
 static void riassunti(){
   size_t n0=obblighi.size();
   {
@@ -7266,6 +7707,7 @@ static void riassunti(){
     Esec e(make_shared<Ctx>(),false,nullptr);
     try { e.esegui(0,(int)prg.size()-1); } catch (Interrotto&) {}
   }
+  calcolaEffetti();           // change reads-modifies: prima dei riassunti, che cosi' ne approfittano
   // una func che chiama una gia' riassunta puo' riassumersi al giro dopo
   for (int giro=0;giro<4;giro++) {
     bool cambiato=false;
@@ -7431,6 +7873,13 @@ static int leggiPcd(const string& fn,string& versione){
     if (x.code==P_PCODEEND) { finito=x.n==0; break; }    // PCODEEND <n>: n errori di compilazione, come loadPcd
   }
   if (!finito) return 4;
+  for (int k=0,dentro=0;k<(int)prg.size();k++) {        // change reads-modifies
+    int c=prg[k].code;
+    if (c==P_WITH_TYPE) dentro++;
+    else if (c==P_ENDWITH) dentro--;
+    else if (dentro>0 && (c==P_CALL || c==P_LOADX || c==P_SLICE || c==P_MULTISLICE ||
+             ((c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) && prg[k].op.compare(0,4,"this")!=0))) conTipiWith=true;
+  }
   for (int k=0;k<(int)prg.size();k++) if (eSalto(prg[k].code)) saltiVerso[(int)prg[k].n].push_back(k);
   return 0;
 }
@@ -7753,6 +8202,13 @@ int main(int argc,char** argv){
   }
 
   riassunti();
+  if (effettiOpzione) {       // change reads-modifies
+    stampaEffettiCalcolati();
+    error_code e;
+    filesystem::remove_all(dirTemp,e);
+    return 0;
+  }
+  obblighiEffetti();
   raccogliTipi=tipiOpzione;
 
   // il codice di modulo per primo: registra i tipi delle variabili del modulo
@@ -7807,6 +8263,7 @@ int main(int argc,char** argv){
       if (o.fisso==1) dimostrati++; else if (o.fisso==0) confutati++; else aperti++;
       if (o.fisso!=1 || tuttiOpzione) printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),g);
       if (o.fisso==0) printf("  error: %s\n",o.errore.c_str());
+      if (o.fisso==-1 && !o.errore.empty()) printf("  reason: %s\n",o.errore.c_str());   // change reads-modifies
       continue;
     }
     string esito=o.ipotesiC?"sat":chiedi(o,eNot(o.ok),mod1);

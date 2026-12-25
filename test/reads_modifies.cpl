@@ -1,0 +1,58 @@
+-- reads e modifies nella firma (change reads-modifies): a runtime non fanno niente, le controlla verify
+import time
+import geometria_rm
+from geometria_rm import lati
+var int totale := 0, letti := 0
+var dict[int] conti := {}
+
+proc registra(str! nome, int! n) modifies conti, totale
+  conti[nome] := n
+  totale := totale + n
+end
+func int somma() reads totale local
+  result := totale
+end
+proc azzera() local modifies totale, letti, \
+    conti, \   -- la lista puo' continuare
+    dopo reads nil
+  totale := 0
+  letti := 0
+  conti := {}
+  dopo := 1
+end
+proc disegna() reads geometria_rm, lati modifies ?
+  ? geometria_rm.lato, lati
+end
+func bool aperto(int n) modifies nil n >= 0 >> result
+  result := n > 0
+end
+func [T] T uguale(T x) reads nil modifies nil
+  result := x
+end
+func int astratta(int i) reads totale abstract
+func int concreta(int i) <astratta> reads totale
+  result := i + totale
+end
+class C
+  var int n := 0
+  proc sposta(int i) modifies totale
+    n := i
+    totale := i
+  end
+  func int leggi() reads totale ...
+end
+... func C.leggi
+  result := n + totale
+end
+var int dopo := 0
+
+registra("a", 3)
+registra("b", 4)
+? somma(), " ", conti["b"], " ", concreta(1)
+disegna()
+? aperto(2), " ", uguale(5)
+var C c := C()
+c.sposta(8)
+? c.leggi()
+azzera()
+? somma(), " ", dopo

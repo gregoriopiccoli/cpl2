@@ -1,0 +1,134 @@
+-- reads e modifies (change reads-modifies): le liste, e che cosa resta dopo una chiamata
+import effetti_q, file
+from effetti_q import cresci
+var int! totale := 0, letti := 0
+var dict[int] conti := {}
+var array[int] elenco := []
+var any qualunque := nil
+var file.File registro := file.File()
+const int K := 3
+
+-- liste giuste
+proc leggi() modifies letti
+  letti := letti + K
+end
+proc azzera() reads nil modifies totale, letti
+  totale := 0
+  leggi()
+end
+proc fuori() modifies effetti_q reads nil
+  effetti_q.cresci()
+  cresci()
+  effetti_q.stato := effetti_q.limite()
+end
+proc contenuto() modifies conti, elenco, registro
+  conti["a"] := 1
+  elenco.Append(2)
+  registro.WriteLine("x")
+end
+proc niente(int totale) reads nil modifies nil
+  totale := 2
+  var int letti := totale
+  ? letti
+end
+-- quello che si modifica si puo' anche leggere, e una funzione dichiarata dopo si conosce
+proc pari(int! n) modifies totale
+  totale := totale + 1
+  if n > 0
+    dispari(n - 1)
+  end
+end
+proc dispari(int! n) modifies totale, letti
+  if n > 0
+    pari(n - 1)
+  end
+end
+
+-- liste a cui manca qualcosa: la variabile, la riga e la funzione dove succede
+proc manca() modifies letti
+  totale := 1
+  leggi()
+end
+proc mancaDentro() modifies nil reads nil
+  manca()
+end
+proc mancaModulo() modifies totale
+  cresci()
+end
+proc mancaLettura() reads letti
+  ? letti, totale
+end
+proc azzeraRif(int!@ r) modifies nil
+  r := 0
+end
+proc mancaRif() modifies nil
+  azzeraRif(@totale)
+end
+
+-- quello che verify non segue: non si sa
+proc ignota() modifies totale
+  qualunque()
+end
+proc daRiempire() modifies ?
+  totale := 1
+end
+
+-- che cosa resta dopo una chiamata (anche senza clausole)
+proc senzaClausole()
+  letti := 5
+end
+proc resta()
+  totale := 10
+  senzaClausole()
+  assert totale = 10
+  assert letti = 5
+  azzera()
+  assert totale = 10
+end
+proc alias()
+  totale := 10
+  azzeraRif(@totale)
+  assert totale = 10
+end
+
+class C
+  var int! n := 0
+  proc Init() modifies totale
+    totale := 1
+  end
+  proc cambia(int! i) modifies nil
+    n := i
+    this.n := i
+  end
+  proc conta() modifies letti
+    letti := n
+  end
+  func int! get_doppio() reads totale
+    result := n * totale
+  end
+end
+proc oggetti() modifies totale
+  var C c := C()
+  letti := 4
+  c.cambia(2)
+  c.n := 3
+  assert letti = 4
+end
+proc oggetti2()
+  var C c := C()
+  letti := 4
+  c.conta()
+  assert letti = 4
+end
+func [T] T id(T x) modifies letti
+  letti := 1
+  result := x
+end
+proc generica() modifies letti
+  totale := 3
+  ? id(2), id[str]("a")
+  assert totale = 3
+end
+totale := 7
+leggi()
+assert totale = 7

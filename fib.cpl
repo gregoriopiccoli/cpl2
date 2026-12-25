@@ -1,5 +1,5 @@
 
-func int fib(int n) native auto
+func int fib(int n)
   if n<2
     result:=1
   else
@@ -22,5 +22,5 @@ end
 --? fib(25)
 --? 'fib(28)=',fib(28)  
 --? 'fib(30)=',fib(30)
---? 'fib(32)=',fib(32)
-? 'fib(34)=',fib(34)
+? 'fib(32)=',fib(32)
+--? 'fib(34)=',fib(34)

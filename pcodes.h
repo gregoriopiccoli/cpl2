@@ -193,7 +193,8 @@
 #define P_EMPTY      167 // var default (change var-default; operando: il nome): sopra il tipo in cima mette il suo valore vuoto
 #define P_DEFAULT    168 // attributo var default, nel corpo della classe dopo VAR: controlla il tipo e segna il nome per Save
 #define P_EMPTY_OF   169 // in campi.init: il valore vuoto del tipo dichiarato dell'attributo
-#define MAX_PCODE    169  // ultimo codice usato da un pcode
+#define P_EFFECTS 170     // reads / modifies di una funzione (change reads-modifies), dopo il suo ENDFUNC/ENDPROC/ABSTRACT: "f reads=a,b modifies=?"; lo legge solo verify
+#define MAX_PCODE    170  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

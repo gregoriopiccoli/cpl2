@@ -233,6 +233,7 @@ int initpcodetxt(){
     pcodetxt[P_EMPTY]=(char*)"EMPTY"; //167
     pcodetxt[P_DEFAULT]=(char*)"DEFAULT"; //168
     pcodetxt[P_EMPTY_OF]=(char*)"EMPTY_OF"; //169
+    pcodetxt[P_EFFECTS]=(char*)"EFFECTS"; //170
     
     return 1;
 }

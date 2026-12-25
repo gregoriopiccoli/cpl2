@@ -1,0 +1,3 @@
+-- importato da reads_modifies.cpl
+var int lato := 4
+var int lati := 6

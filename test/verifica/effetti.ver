@@ -1,0 +1,70 @@
+effetti:2: import effetti_q proved
+effetti:3: import effetti_q proved
+effetti:12: modifies of leggi proved
+effetti:13: overflow not proved
+  possible counterexample: letti = 9223372036854775805
+effetti:15: reads of azzera proved
+effetti:15: modifies of azzera proved
+effetti:19: reads of fuori proved
+effetti:19: modifies of fuori proved
+effetti:24: modifies of contenuto proved
+effetti:25: modifiable proved assuming containers
+effetti:25: type of element proved assuming containers
+effetti:26: modifiable proved assuming containers
+effetti:26: type of element proved assuming containers
+effetti:29: reads of niente proved
+effetti:29: modifies of niente proved
+effetti:35: modifies of pari proved
+effetti:36: overflow not proved
+  possible counterexample: n = 1, totale = 9223372036854775807
+effetti:38: overflow proved
+effetti:41: modifies of dispari proved
+effetti:43: overflow proved
+effetti:48: modifies of manca refuted
+  error: not in the list: totale (line 49)
+effetti:52: reads of mancaDentro refuted
+  error: not in the list: letti (line 13 of leggi)
+effetti:52: modifies of mancaDentro refuted
+  error: not in the list: letti (line 13 of leggi), totale (line 49 of manca)
+effetti:55: modifies of mancaModulo refuted
+  error: not in the list: effetti_q.stato (line 5 of effetti_q.cresci)
+effetti:58: reads of mancaLettura refuted
+  error: not in the list: totale (line 59)
+effetti:61: modifies of azzeraRif proved
+effetti:64: modifies of mancaRif refuted
+  error: not in the list: totale (line 65)
+effetti:69: modifies of ignota not proved
+  reason: line 70: a call that verify does not follow
+effetti:72: modifies of daRiempire not proved
+  reason: the list is still ?: elaborate can fill it
+effetti:83: assert proved
+effetti:84: assert not proved
+  possible counterexample: letti = 0
+effetti:86: assert not proved
+  possible counterexample: letti = 5, totale = 4611686018427387904
+effetti:91: assert not proved
+effetti:96: modifies of C.Init proved
+effetti:99: modifies of C.cambia proved
+effetti:101: modifiable proved assuming containers
+effetti:103: modifies of C.conta proved
+effetti:106: reads of C.get_doppio proved
+effetti:107: operand not proved
+  possible counterexample: this.n = 0
+effetti:107: overflow not proved
+  possible counterexample: this.n = -9223372036854775807
+effetti:107: type of result not proved
+  possible counterexample: this.n = 0
+effetti:108: type of result proved
+effetti:109: class C proved
+effetti:110: modifies of oggetti refuted
+  error: not in the list: letti (line 112)
+effetti:114: modifiable proved assuming containers
+effetti:115: assert proved
+effetti:121: assert not proved
+  possible counterexample: letti = -8789900572720365617
+effetti:123: modifies of id proved
+effetti:127: modifies of generica refuted
+  error: not in the list: totale (line 128)
+effetti:130: assert proved
+effetti:134: assert proved
+verify: 32 proved (6 assuming containers), 8 refuted, 11 not proved

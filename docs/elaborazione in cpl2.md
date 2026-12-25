@@ -271,15 +271,50 @@ I `?` si sostituiscono **prima** di lavorare sui segni, perché cambiano il codi
 `--types` fa solo questo lavoro; `--list` e `--dry-run` lo mostrano senza scrivere, `--line` lo limita a una riga. Finché resta un `?` l'uscita è 1: se è
 voluto, si scrive `any`.
 
+### 3.3 `reads ?` e `modifies ?`: riempire le liste
+
+`reads` e `modifies` dicono quali variabili del modulo una funzione legge e modifica (`docs/contratti in cpl2.md` 5.2). Con `?` al posto della lista
+la scrive `elaborate`, senza assistente:
+
+```cpl2
+var int! totale := 0, letti := 0
+var any f := nil
+proc leggi() modifies ?
+  letti := letti + 1
+end
+func int! prossimo(int! n) reads ? modifies ?
+  leggi()
+  result := totale + n
+end
+proc avvisa() modifies ?
+  f()
+end
+```
+
+```
+$ ./elaborate m.cpl
+m.cpl:3: modifies of leggi: letti
+m.cpl:6: modifies of prossimo: letti
+m.cpl:6: reads of prossimo: totale
+m.cpl:10: modifies ? of avvisa left: line 11: a call that verify does not follow
+```
+
+Le firme sono diventate `proc leggi() modifies letti` e `func int! prossimo(int! n) reads totale modifies letti`: quello che è in `modifies` non si ripete in
+`reads`. Una lista lunga va a capo con `\`. Se il codice contiene qualcosa che `verify` non sa seguire il `?` resta, con il motivo, e l'uscita è 1.
+
+`--effects` fa solo questo lavoro; `--list`, `--dry-run` e `--line` (la riga della firma) valgono come per i tipi. Le liste si riempiono dopo i tipi, e non
+cambiano l'impronta delle domande. Per rifare una lista quando il codice è cambiato si rimette il `?`; per vederla soltanto, `verify --effects`.
+
 ## 4. Il comando
 
 ```
 $ ./elaborate -h
 usage: elaborate [options] <source>
-writes the code asked by -? "...", answers the questions =? "..." and deduces the types ? of a cpl2 source
+writes the code asked by -? "...", answers the questions =? "...", deduces the types ? and fills reads ? and modifies ? of a cpl2 source
   --list         list the marks and write nothing
   --line         <n>: only the mark on line n, whatever its verdict
   --types        only replace the type ? of the variables with the type of their value (no assistant)
+  --effects      only fill the lists reads ? and modifies ? of the functions (no assistant)
   --dry-run      print the resulting source, do not write it
   --assistant    <command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)
   --answer       <file>: with --line, use the answer in this file (-: stdin) instead of an assistant
@@ -288,7 +323,7 @@ writes the code asked by -? "...", answers the questions =? "..." and deduces th
   --help, -h     print this help
 ```
 
-Senza `--line` lavora sui tipi `?`, sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
+Senza `--line` lavora sui tipi `?`, sulle liste `reads ?` e `modifies ?`, sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
 rimasto com'era, `2` errore nella riga di comando o sorgente che non si compila. `compiler`, `verify` e `interpreter` devono stare
 accanto a `elaborate`; `verify` ha bisogno di `z3`.
 

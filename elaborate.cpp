@@ -33,12 +33,13 @@ namespace fs=std::filesystem;
 static const int TENTATIVI=3;
 static const int SECONDI=10;
 
-static int elencaOpzione,tipiOpzione,codiceOpzione,provaOpzione,runOpzione,helpOpzione;
+static int elencaOpzione,tipiOpzione,effettiOpzione,codiceOpzione,provaOpzione,runOpzione,helpOpzione;
 static const char *rigaOpzione,*assistenteOpzione,*rispostaOpzione;
 static const cliOpzione tabOpzioni[]={
   {"list",0,nullptr,"list the marks and write nothing",CLI_OPZIONE,&elencaOpzione},
   {"line",0,nullptr,"<n>: only the mark on line n, whatever its verdict",CLI_VALORE,&rigaOpzione},
   {"types",0,nullptr,"only replace the type ? of the variables with the type of their value (no assistant)",CLI_OPZIONE,&tipiOpzione},
+  {"effects",0,nullptr,"only fill the lists reads ? and modifies ? of the functions (no assistant)",CLI_OPZIONE,&effettiOpzione},
   {"dry-run",0,nullptr,"print the resulting source, do not write it",CLI_OPZIONE,&provaOpzione},
   {"assistant",0,nullptr,"<command>: reads a request on stdin, answers on stdout (default: CPL2_ASSISTANT)",CLI_VALORE,&assistenteOpzione},
   {"answer",0,nullptr,"<file>: with --line, use the answer in this file (-: stdin) instead of an assistant",CLI_VALORE,&rispostaOpzione},
@@ -50,7 +51,7 @@ static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
 
 static void uso(FILE* f){
   fprintf(f,"usage: elaborate [options] <source>\n"
-            "writes the code asked by -? \"...\", answers the questions =? \"...\" and deduces the types ? of a cpl2 source\n");
+            "writes the code asked by -? \"...\", answers the questions =? \"...\", deduces the types ? and fills reads ? and modifies ? of a cpl2 source\n");
   for (const cliOpzione& o:tabOpzioni) {
     string n=string("--")+o.lungo+(o.corto?string(", -")+o.corto:"");
     fprintf(f,"  %-14s %s\n",n.c_str(),o.descrizione);
@@ -1043,6 +1044,113 @@ static int deduciTipi(vector<string>& righe,int soloRiga,bool& cambiato){
   return restano;
 }
 
+// --- reads ? e modifies ? (change reads-modifies) -----------------------------------------------
+// la lista la da' verify --effects: nessun assistente. Le righe lunghe si spezzano con '\'
+
+struct ListaIgnota { int riga,r,c; bool modifies; vector<string> altra; bool altraIgnota=false; };
+static vector<ListaIgnota> listeIgnote(const Testo& T){
+  vector<ListaIgnota> v;
+  for (const Ist& q:T.ist) {
+    const vector<Tok>& t=q.t;
+    if (t.empty() || t[0].k!='i' || (t[0].s!="func" && t[0].s!="proc")) continue;
+    for (size_t j=1;j<t.size();j++) {
+      if (t[j].k!='p' || t[j].s!="?" || t[j-1].k!='i' || (t[j-1].s!="reads" && t[j-1].s!="modifies")) continue;
+      ListaIgnota x; x.riga=q.r0; x.r=t[j].r; x.c=t[j].c; x.modifies=t[j-1].s=="modifies";
+      if (!x.modifies) for (size_t k=1;k+1<t.size();k++) {       // cio' che e' in modifies si puo' anche leggere
+        if (t[k].k!='i' || t[k].s!="modifies") continue;
+        if (t[k+1].s=="?") x.altraIgnota=true;
+        for (size_t p=k+1;p<t.size() && t[p].k=='i';p+=2) { x.altra.push_back(t[p].s); if (p+1>=t.size() || t[p+1].s!=",") break; }
+      }
+      v.push_back(x);
+    }
+  }
+  return v;
+}
+// riempie le liste delle funzioni (di quella alla riga soloRiga, se non e' 0) sul programma compilato per ultimo.
+// Ritorna quante restano
+static int riempiListe(vector<string>& righe,int soloRiga,bool& cambiato){
+  const size_t LARGHEZZA=100;
+  vector<ListaIgnota> L;
+  for (const ListaIgnota& x:listeIgnote(analizza(righe))) if (soloRiga==0 || x.riga==soloRiga) L.push_back(x);
+  if (L.empty()) return 0;
+  string out,err;
+  int rc=lancia(strumento("verify")+" --effects "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
+  map<pair<int,bool>,pair<string,string>> liste;                  // riga, modifies -> nome, lista
+  for (const string& r:dividi(out)) {                             // m:5: reads of f: a, b
+    if (r.compare(0,nomeBase.size()+1,nomeBase+":")!=0) continue;
+    size_t a=r.find(": "), b=a==string::npos?a:r.find(" of ",a), c=b==string::npos?b:r.find(": ",b);
+    if (c==string::npos) continue;
+    liste[{atoi(r.c_str()+nomeBase.size()+1),r.compare(a+2,8,"modifies")==0}]={r.substr(b+4,c-b-4),r.substr(c+2)};
+  }
+  auto elementi=[](const string& s){
+    vector<string> v; string w; istringstream is(s);
+    while (getline(is,w,',')) { w.erase(0,w.find_first_not_of(' ')); if (w!="nil") v.push_back(w); }
+    return v;
+  };
+  int restano=0;
+  size_t prime=note.size();
+  vector<int> dove(righe.size()+1);
+  for (size_t k=0;k<dove.size();k++) dove[k]=(int)k;
+  for (int k=(int)L.size()-1;k>=0;k--) {                          // dall'ultima: le posizioni prima non cambiano
+    const ListaIgnota& x=L[k];
+    string che=x.modifies?"modifies":"reads";
+    auto p=liste.find({x.riga,x.modifies});
+    if (p==liste.end() || p->second.second.compare(0,11,"not known: ")==0) {
+      restano++;
+      string nome=p==liste.end()?"":" of "+p->second.first;
+      string perche=p!=liste.end()?p->second.second.substr(11):rc!=0 && rc!=1?"verify not available: "+rifila(err):"the function has no body";
+      note.push_back({x.riga,che+" ?"+nome+" left: "+perche,{}});
+      continue;
+    }
+    vector<string> v=elementi(p->second.second);
+    if (!x.modifies) {
+      vector<string> altra=x.altra;
+      auto m=liste.find({x.riga,true});
+      if (x.altraIgnota && m!=liste.end() && m->second.second.compare(0,11,"not known: ")!=0) altra=elementi(m->second.second);
+      v.erase(remove_if(v.begin(),v.end(),[&](const string& w){return find(altra.begin(),altra.end(),w)!=altra.end();}),v.end());
+    }
+    string& riga=righe[x.r-1];
+    string prima=riga.substr(0,x.c), dopo=riga.substr(x.c+1), tutta;
+    size_t rientro=prima.find_first_not_of(" \t");
+    if (rientro==string::npos) rientro=prima.size();
+    vector<string> nuove;
+    string corrente=prima;
+    for (size_t j=0;j<v.size();j++) {
+      string w=v[j]+(j+1<v.size()?",":"");
+      tutta+=(j?", ":"")+v[j];
+      if (j>0) {
+        if (corrente.size()+1+w.size()+2>LARGHEZZA) { nuove.push_back(corrente+" \\"); corrente=prima.substr(0,rientro)+"    "; }
+        else corrente+=" ";
+      }
+      corrente+=w;
+    }
+    if (v.empty()) { corrente+="nil"; tutta="nil"; }
+    nuove.push_back(corrente+dopo);
+    righe.erase(righe.begin()+x.r-1);
+    righe.insert(righe.begin()+x.r-1,nuove.begin(),nuove.end());
+    for (size_t j=x.r+1;j<dove.size();j++) dove[j]+=(int)nuove.size()-1;
+    note.push_back({x.riga,che+" of "+p->second.first+": "+tutta,{}});
+    cambiato=true;
+  }
+  // "left: line 12 of f: ...": anche la riga del motivo si sposta, se f e' di questo sorgente
+  set<string> nostre;
+  for (auto& [k,p]:liste) nostre.insert(p.first);
+  for (size_t k=prime;k<note.size();k++) {
+    string& s=note[k].testo;
+    size_t a=s.find(" left: line ");
+    if (a==string::npos) continue;
+    a+=12;
+    size_t b=s.find_first_not_of("0123456789",a), c=s.find(':',a);
+    if (b==string::npos || c==string::npos) continue;
+    if (s[b]!=':' && (s.compare(b,4," of ")!=0 || !nostre.count(s.substr(b+4,c-b-4)))) continue;
+    int n=atoi(s.c_str()+a);
+    if (n>0 && n<(int)dove.size()) s.replace(a,b-a,to_string(dove[n]));
+  }
+  sposta(dove);
+  return restano;
+}
+
 static string assistente;
 static bool chiedi(const string& richiesta,string& risposta){
   scriviFile(lavoro/"request.txt",richiesta);
@@ -1075,8 +1183,8 @@ int main(int argc,char** argv){
     fprintf(stderr,"elaborate: --answer and %s cannot be combined\n",assistenteOpzione?"--assistant":elencaOpzione?"--list":"--code");
     return 2;
   }
-  if (tipiOpzione && (rispostaOpzione || codiceOpzione || assistenteOpzione)) {
-    fprintf(stderr,"elaborate: --types and %s cannot be combined\n",rispostaOpzione?"--answer":codiceOpzione?"--code":"--assistant");
+  if ((tipiOpzione || effettiOpzione) && (rispostaOpzione || codiceOpzione || assistenteOpzione)) {
+    fprintf(stderr,"elaborate: %s and %s cannot be combined\n",tipiOpzione?"--types":"--effects",rispostaOpzione?"--answer":codiceOpzione?"--code":"--assistant");
     return 2;
   }
   if (codiceOpzione && elencaOpzione) { fprintf(stderr,"elaborate: --code and --list cannot be combined\n"); return 2; }
@@ -1129,17 +1237,25 @@ int main(int argc,char** argv){
   int lasciati=0;
   if (!rispostaOpzione && !codiceOpzione) {
     for (const TipoIgnoto& x:tipiIgnoti(T)) if (x.riga==soloRiga) tipiRiga=true;
-    if (soloRiga==0 || tipiRiga) lasciati=deduciTipi(righe,soloRiga,cambiato);
+    if ((soloRiga==0 || tipiRiga) && (tipiOpzione || !effettiOpzione)) lasciati=deduciTipi(righe,soloRiga,cambiato);
+    // change reads-modifies: poi le liste, con i tipi gia' dedotti
+    bool listeRiga=false;
+    for (const ListaIgnota& x:listeIgnote(analizza(righe))) if (x.riga==soloRiga) listeRiga=true;
+    if ((soloRiga==0 || listeRiga) && (effettiOpzione || !tipiOpzione)) {
+      compila(righe);
+      lasciati+=riempiListe(righe,soloRiga,cambiato);
+    }
+    tipiRiga|=listeRiga;
     if (cambiato && !elencaOpzione) {
       c=compila(righe);
       T=analizza(righe);
       vector<Segno> prima=S;
       S=segni(T,c);
-      if (tipiOpzione || tipiRiga) for (size_t k=0;k<S.size() && k<prima.size();k++)
+      if (tipiOpzione || effettiOpzione || tipiRiga) for (size_t k=0;k<S.size() && k<prima.size();k++)
         if (S[k].stato=="outdated" && prima[k].stato!="outdated") note.push_back({S[k].riga,"=? \""+S[k].frase+"\" is now outdated",{}});
     }
   }
-  if (tipiOpzione || tipiRiga) S.clear();
+  if (tipiOpzione || effettiOpzione || tipiRiga) S.clear();
 
   if (elencaOpzione) {
     stable_sort(note.begin(),note.end(),[](const Nota& a,const Nota& b){return a.riga<b.riga;});
@@ -1188,7 +1304,7 @@ int main(int argc,char** argv){
   const char* a=assistenteOpzione?assistenteOpzione:getenv("CPL2_ASSISTANT");
   if (rispostaOpzione || daFare.empty()) a="";
   else if (a==nullptr || *a=='\0') {
-    fprintf(stderr,"elaborate: no assistant: use --assistant or set CPL2_ASSISTANT%s\n",cambiato?" (--types only deduces the types)":"");
+    fprintf(stderr,"elaborate: no assistant: use --assistant or set CPL2_ASSISTANT%s\n",cambiato?" (--types only deduces the types, --effects only fills the lists)":"");
     return 2;
   }
   assistente=a;

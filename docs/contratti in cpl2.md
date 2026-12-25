@@ -312,6 +312,78 @@ Leggere una costante del modulo è stabile anche quando è un contenitore: il `c
 (`docs/moduli in cpl2.md` sezione 2), quindi `const array[int] TAB := [10, 20]` letto da una funzione
 pura dà lo stesso valore a ogni chiamata, e `TAB[0] := 1` è un errore a runtime.
 
+### 5.2 Che cosa legge e modifica una funzione: `reads` e `modifies`
+
+`pure` dice "niente". Per tutte le altre funzioni si può dire **quali variabili del modulo** leggono e modificano, dopo i parametri, dove vanno
+`local` e `pure`:
+
+```cpl2
+var int! totale := 0, letti := 0
+var dict[int] conti := {}
+
+proc leggi() modifies letti
+  letti := letti + 1
+end
+proc registra(str! nome, int! n) modifies conti, totale
+  conti[nome] := n
+  totale := totale + n
+end
+func int! somma() reads totale modifies nil
+  result := totale
+end
+proc azzera() modifies totale
+  totale := 0
+  leggi()
+end
+proc prova()
+  totale := 10
+  leggi()
+  assert totale = 10
+end
+```
+
+Le liste le controlla `verify` (righe scelte):
+
+```
+$ ./verify --all --no-overflow m
+m:4: modifies of leggi proved
+m:7: modifies of registra proved
+m:11: reads of somma proved
+m:11: modifies of somma proved
+m:14: modifies of azzera refuted
+  error: not in the list: letti (line 5 of leggi)
+m:21: assert proved
+```
+
+`azzera` è sbagliata perché **conta anche quello che fanno le funzioni chiamate**: `letti` va aggiunta alla lista.
+
+- Nella lista vanno le variabili del modulo, anche dichiarate dopo o prese con `from`, e i **moduli importati**: `modifies q` è qualunque cosa dello
+  stato di `q` e dei moduli che `q` importa. Le costanti non contano. Un altro nome è un errore di compilazione: `'zz' is not a variable of this module nor
+  an imported module`.
+- `nil` è la lista vuota. Senza una clausola quel lato non è limitato: `modifies letti` da solo non dice niente sulle letture. Quello che è in `modifies` si
+  può anche leggere.
+- Modificare vuol dire assegnare la variabile, passarla con `@`, o cambiarne il contenuto **attraverso il suo nome**: `conti["a"] := 1`, `conti.x := 1`,
+  `elenco.Append(1)`, `registro.WriteLine("x")` con un `File`.
+- Una lista lunga continua sulla riga dopo con `\`.
+- `reads ?` e `modifies ?` chiedono la lista a `elaborate` (`docs/elaborazione in cpl2.md` 3.3). `verify --effects` la stampa per ogni funzione, anche
+  senza clausole.
+- `pure` non si combina con le due clausole: `a pure func cannot have 'reads' or 'modifies'`.
+
+**A runtime non c'è nessun controllo** e nessun costo: le clausole le usa solo `verify`. L'esito può essere:
+
+| esito | significato |
+|---|---|
+| `proved` | la lista contiene tutto quello che il codice può leggere o modificare |
+| `refuted` | manca qualcosa: `error:` dice quale variabile, a che riga e in quale funzione |
+| `not proved` | non si sa: `reason:` dice dove il codice chiama qualcosa che `verify` non segue |
+
+Restano `not proved` le chiamate di un valore (`f()` con `f` una variabile), di un metodo su un oggetto che potrebbe essere di una classe derivata (anche
+`this.m()` e `m()` dentro la classe), e l'accesso a un membro di un valore `any`, che potrebbe avere un accessore.
+
+**Limite:** le modifiche fatte attraverso un **altro nome** dello stesso oggetto non si contano: dopo `var dict[int] d := conti`, `d["a"] := 1` cambia
+anche `conti`; lo stesso vale per un parametro e per gli attributi di un oggetto. Per questo, dopo ogni chiamata, `verify` considera comunque sconosciuto il
+contenuto degli oggetti: le clausole non rendono mai sbagliato un altro `proved`. Non si contano nemmeno gli invarianti che una classe derivata aggiunge.
+
 ---
 
 ## 6. Blocchi `begin`
@@ -583,8 +655,9 @@ l'esecuzione si fermerebbe prima.
 - `old` che fotografa il contenuto di un contenitore, e `old(espressione)`.
 - **Purezza:** la mutazione degli oggetti in una funzione pura (`a[i] :=`, `o.x :=` su un altro
   oggetto, `Append` su un parametro) e le chiamate implicite in un contratto (accessori, `Slice`,
-  predicati `with`, stati) non sono controllate; `pure` non si scrive nelle firme; `reads`/`modifies`
-  e l'inferenza degli effetti.
+  predicati `with`, stati) non sono controllate; `pure` non si scrive nelle firme; `reads` e
+  `modifies` non parlano degli attributi (`modifies this.x`) né del contenuto dei parametri, e una ridefinizione o l'implementazione di
+  un'astratta non deve rispettare le liste di quella che ridefinisce.
 - **Freccia:** `->` come sinonimo di `implies`.
 - I quantificatori come formule per il risolutore (servono gli array nel modello di `verify`) e sul
   dominio di un tipo (`all punto z : ...`).

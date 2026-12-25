@@ -1,0 +1,4 @@
+effetti_q:4: modifies of cresci proved
+effetti_q:5: overflow not proved
+  possible counterexample: stato = 9223372036854775807
+verify: 1 proved, 0 refuted, 1 not proved

@@ -607,6 +607,13 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// reads e modifies (change reads-modifies): le controlla verify, qui non fanno niente
+class pcodeEffects: public pcode {
+public:
+  pcodeEffects(){code=P_EFFECTS;}
+  virtual void exec(interp&) const override {}
+};
+
 // =? "frase" (change elaborazione): una domanda sul codice, senza effetto
 class pcodeQuestion: public pcode {
 public:

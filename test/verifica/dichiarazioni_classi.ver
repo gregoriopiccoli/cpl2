@@ -11,14 +11,14 @@ dichiarazioni_classi:19: overflow refuted
 dichiarazioni_classi:19: operand refuted
   counterexample: this.x = 0, this.y = 0, this.z = nil
 dichiarazioni_classi:19: overflow refuted
-  counterexample: this.x = 0, this.y = 1, this.z = 9223372036854775807
+  counterexample: this.x = 0, this.y = -1, this.z = -9223372036854775808
 dichiarazioni_classi:19: type of result proved
 dichiarazioni_classi:21: class punto3 proved
 dichiarazioni_classi:26: class forma proved
 dichiarazioni_classi:33: operand refuted
   counterexample: this.r = nil
 dichiarazioni_classi:33: overflow refuted
-  counterexample: this.r = 3074457345618258603
+  counterexample: this.r = -3074457345618258603
 dichiarazioni_classi:33: operand proved
 dichiarazioni_classi:33: overflow refuted
   counterexample: this.r = 1753413057

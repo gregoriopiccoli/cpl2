@@ -71,7 +71,7 @@ corpo_auto ::= .                                  {corpoAuto(sState);}
 // --- import ---
 
 import ::= IMPORT importid_list(N).               {emit_i(P_IMPORT,N);}
-import ::= FROM importid(I) IMPORT fromid_list(N). {emit_i(P_FROM,N);dispose(&I);}
+import ::= FROM importid(I) IMPORT fromid_list(N). {emit_i(P_FROM,N);effettiModulo(sState,I);dispose(&I);}
 
 // i nomi presi da un modulo con from: solo nomi semplici (from a import b.c e' un errore di
 // sintassi); ciascuno e' dichiarato nello scope del modulo, nell'ordine in cui FROM li aggiunge
@@ -80,8 +80,8 @@ fromid_list(N) ::= fromid_list(P) COMMA ID(value). {N = P+1;emit_s(P_IMPORTID,va
 fromid_list(N) ::= ID(value).                     {N = 1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);scopeDichiaraEsterno(sState,value);dispose(&value);}
 
 %type importid_list {int}
-importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);nomeCostante(sState,I);dispose(&I);}
-importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);nomeCostante(sState,I);dispose(&I);}
+importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);nomeCostante(sState,I);effettiModulo(sState,I);dispose(&I);}
+importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);nomeCostante(sState,I);effettiModulo(sState,I);dispose(&I);}
 
 // il valore di importid e' l'ultimo componente del nome: e' il simbolo che IMPORT crea nel contesto
 %type importid {char*}
@@ -151,6 +151,16 @@ modif_var(N) ::= modif_var(P) CONST.              {N=modificatoreVar(sState,P,2)
 modif_funz(N) ::=.                                {N=0;}
 modif_funz(N) ::= modif_funz(P) LOCAL.            {N=modificatoreFunzione(sState,P,1);}
 modif_funz(N) ::= modif_funz(P) PURE.             {N=modificatoreFunzione(sState,P,2);}
+// change reads-modifies: reads a, b / modifies a, q: le variabili del modulo (o i moduli importati) che la
+// funzione legge e modifica; nil nessuna, ? da riempire con elaborate. Le controlla verify
+modif_funz(N) ::= modif_funz(P) eff_apri eff_lista. {N = P;}
+eff_apri ::= READS.                               {effettiApri(sState,1);}
+eff_apri ::= MODIFIES.                            {effettiApri(sState,2);}
+eff_lista ::= NIL.
+eff_lista ::= QUESTIONMARK.                       {effettiNome(sState,"?");}
+eff_lista ::= eff_nomi.
+eff_nomi ::= ID(value).                           {effettiNome(sState,value);dispose(&value);}
+eff_nomi ::= eff_nomi COMMA ID(value).            {effettiNome(sState,value);dispose(&value);}
 
 observer ::=.
 observer ::= OBSERVER.
