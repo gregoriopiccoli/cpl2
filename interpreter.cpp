@@ -139,7 +139,6 @@ pcode* makePCode(int c,const char* s){
 	case P_MINUS:return new pcodeMinus();
 	case P_UMINUS:return new pcodeUMinus();
 	case P_MULT:return new pcodeMult();
-	case P_DIV:return new pcodeDiv();
 	case P_FDIV:return new pcodeFDiv();
 	case P_MOD:return new pcodeMod();
 	case P_IDIV:return new pcodeIDiv();
@@ -1562,6 +1561,12 @@ int pcodeProgram::loadPcd(string fn){
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       pcode* p;
+      if (code<=0 || pcodetxt[code][0]=='\0') {            // un codice libero: era di un pcode che non c'e' piu'
+        release();
+        prg.push_back(new pcodePCodeEnd(0));
+        cerr << fn << ": unknown pcode " << (int)code << ": recompile the source" << endl;
+        return 0;
+      }
       try {
         if (v003 && code==P_LOADX && strcmp(line+1,"Write")==0) p=new pcodeLoadXWrite003("Write");
         else p=makePCode(code,line+1);
@@ -8853,15 +8858,8 @@ void pcodeMult::exec(interp& interpreter) const {
   interpreter.stack.pop_back();
 }
 
-void pcodeDiv::exec(interp& interpreter) const {
-  const obj* obj2=interpreter.stack[interpreter.sp--];
-  const obj* obj1=interpreter.stack[interpreter.sp];
-  interpreter.stack[interpreter.sp]=obj1->div(obj2);
-  interpreter.stack.pop_back();
-}
-
 // a / b del linguaggio (change divisione-float): fra due int il quoziente reale, con lo stesso errore di div per lo
-// zero; negli altri casi e' div. intObj::div, intera, resta per il p-code di prima (P_DIV)
+// zero; negli altri casi e' div
 static obj* divisione(const obj* a,const obj* b){
   if (a->tipoDi()!=theIntType || b->tipoDi()!=theIntType) return a->div(b);
   int64_t y=static_cast<const intObj*>(b)->value;

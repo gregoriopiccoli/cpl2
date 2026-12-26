@@ -1138,7 +1138,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_GENERATOR_TYPE: pop=1; push=1; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
-    case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_FDIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
+    case P_PLUS: case P_MINUS: case P_MULT: case P_FDIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
     case P_EQ: case P_GE: case P_GT: case P_NE: case P_IS: case P_SLICE: case P_STOREX:
       pop=2; push=1; return true;
     case P_UMINUS: case P_NOT: case P_LOADX: case P_NOMI: case P_RIBALTA: case P_PARMNAME:
@@ -3468,7 +3468,7 @@ struct Esec {
     // con i generi noti l'errore e' certo quando l'operazione non e' definita, e l'approssimazione e'
     // solo quella dei valori (un float opaco e' comunque un float)
     if (noti) { cattivo=eNot(okOp); approx=a.approx || b.approx; }
-    if (code==P_PLUS || code==P_MINUS || code==P_MULT || code==P_DIV || code==P_IDIV || code==P_MOD)
+    if (code==P_PLUS || code==P_MINUS || code==P_MULT || code==P_IDIV || code==P_MOD)
       operando(okOp,cattivo,approx);
     string r;
     if (code==P_PLUS) r=eOp("+",a.i,b.i);
@@ -7180,7 +7180,7 @@ struct Esec {
         push(divisione(a,b));
         return;
       }
-      case P_PLUS: case P_MINUS: case P_MULT: case P_DIV: case P_IDIV: case P_MOD: {
+      case P_PLUS: case P_MINUS: case P_MULT: case P_IDIV: case P_MOD: {
         Val b=pop(), a=pop();
         push(aritmetica(x.code,a,b));
         return;
@@ -8771,7 +8771,7 @@ static void leggiClassi(){
           // un'espressione che puo' eseguire codice (chiamate, membri, Eq...) lo dice
           if (x.op=="campi.init") {
             static const set<int> semplici={P_LINE,P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_DATE_CONST,
-              P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_DIV,P_FDIV,P_IDIV,P_MOD,
+              P_TIME_CONST,P_DATETIME_CONST,P_TRUE,P_FALSE,P_NIL,P_PLUS,P_MINUS,P_MULT,P_FDIV,P_IDIV,P_MOD,
               P_UMINUS,P_NOT,P_LT,P_LE,P_GT,P_GE,P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_THIS,P_ARRAY,P_DICT,P_TUPLE,P_EMPTY_OF};
             static const set<int> letterali={P_INT_CONST,P_FLOAT_CONST,P_STR_CONST,P_TRUE,P_FALSE,P_NIL,P_EMPTY_OF};
             bool codice=false;
@@ -9845,7 +9845,7 @@ static int leggiPcd(const string& fn,string& versione){
       x.callConFlag=fl.find_first_of("NS")!=string::npos;
       x.spreadFlag=fl.find('S')!=string::npos;
     }
-    if (x.code<0 || x.code>MAX_PCODE) return 4;
+    if (x.code<0 || x.code>MAX_PCODE || pcodetxt[x.code][0]=='\0') return 4;   // anche un codice libero (4, 75)
     if (x.code==P_CHECK) continue;                       // change opzioni-check: verify controlla sempre tutto
     x.write003=v003 && x.code==P_LOADX && x.op=="Write";
     prg.push_back(x);

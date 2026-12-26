@@ -2,7 +2,7 @@
 #define P_PLUS         1
 #define P_MINUS        2
 #define P_MULT         3
-#define P_DIV          4
+// 4 libero (era DIV, la / intera di prima della change divisione-float)
 #define P_MOD          5
 #define P_UMINUS       6
 #define P_IDIV         7
@@ -115,7 +115,7 @@
 #define P_TRY         72
 #define P_CATCH       73
 #define P_RAISE       74
-#define P_OLD         75
+// 75 libero (era OLD: old.x e' una variabile nascosta)
 #define P_ASSERT      98
 #define P_PRE         99
 #define P_POST       100
@@ -199,7 +199,7 @@
 #define P_YIELD      173  // il valore in cima e' l'elemento seguente: sospende il corpo
 #define P_STATE      174  // state o.S (change istruzione-state): "<S> <testo di o>", toglie l'oggetto; "- <riga>": lo switch state finito senza else
 #define P_CASE_STATE 175  // un case di switch state: "<etichetta> <S>", salta se l'oggetto in cima (che resta) e' nello stato
-#define P_FDIV       176  // a / b (change divisione-float): fra due int il quoziente reale. P_DIV e' la / di prima, intera fra int: solo nel p-code vecchio
+#define P_FDIV       176  // a / b (change divisione-float): fra due int il quoziente reale.
 #define P_REDEF      177  // <tipo> REDEF "a b" (change redef-e-liskov): gli attributi ereditati a e b hanno un tipo piu' stretto
 #define P_LISKOV     178  // LISKOV 1, o 0 per una classe "not liskov"; una classe senza viene da un .pcd di prima ed e' aperta
 #define P_POSTS      179  // in un metodo con dei post: da qui in poi, fino alla fine, ci sono solo quelli (change contratti-ereditati)

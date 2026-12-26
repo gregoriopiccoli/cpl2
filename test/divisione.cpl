@@ -1,5 +1,5 @@
 /* change divisione-float: a / b fra int da' un float, div resta intera; math.Round con i decimali;
-   math.Rand e math.Randomize. Con il p-code di prima: pcd_vecchi/divisione_0_0_3.pcd */
+   math.Rand e math.Randomize. */
 import math
 
 ? 7 / 2, " ", 6 / 2, " ", -7 / 2, " ", 7 div 2, " ", -7 div 2, " ", (6 / 2 is float), " ", 1 / 0.0

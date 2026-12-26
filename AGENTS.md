@@ -25,6 +25,11 @@ intended errors. Last done on 2026-12-23 (after with-verify: three `verify` summ
 
 ## Constraint: the interpreter runs p-code of every earlier version
 
+**Suspended by default (project owner, 2026-12-26): cpl2 is not distributed yet. For every change that would need compatibility with earlier `.pcd`s or native libraries, ask the
+owner explicitly whether it must be kept, before spending a pcode number, a version branch or a test on it.** What exists stays until the owner says otherwise. The rules below apply
+when the answer is yes. Free pcode numbers: **4 and 75** (change recupero-pcode; use them before going past `MAX_PCODE`): a `.pcd` holding a free number is
+`<file>: unknown pcode 4: recompile the source`, exit 1. In `test/native_v4/conti.pcd` the one `DIV` was replaced by `IDIV` by hand. The change is archived as `2026-12-26-recupero-pcode`.
+
 A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
 `./interpreter prog.pcd`, without `--jit` and without recompiling, with the behaviour it had
 when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer allowed, and
@@ -944,10 +949,10 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 172 of the 180 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 171 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 7 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
-`observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
+`observer`,
 the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
 case that should not happen (`genericoFunzione` outside module and class). Generic
 **classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
@@ -2302,7 +2307,7 @@ lives in the free functions `floatPlus` ... `floatNe`, shared by `floatObj` and 
 of `intObj`, which runs only after the int check fails, so `int op int` is unchanged (`/` between
 ints is still integer division). Float division by zero follows IEEE (`inf`, `-inf`, `nan`),
 equality is exact. **`/` between two ints gives a float** (change divisione-float; `div` is the integer division): it compiles to `FDIV` (176, not in `pcodejump[]`,
-`divisione` in `interpreter.cpp`), a new pcode, so no version bump: `DIV` (4) keeps its integer meaning for old `.pcd`s (`test/pcd_vecchi/divisione_0_0_3.pcd`) and is never emitted any more.
+`divisione` in `interpreter.cpp`), a new pcode; the old integer `DIV` (4) is gone (change recupero-pcode).
 `verify`: `divisione()`, always a `#float`, no `overflow`; an old `/` left in a source shows up as `type of x refuted`. `test/native_v4/conti.pcd` is kept with its library (a recompiled source would have
 another fingerprint). Between two ints, `/`, `div` and `mod` by `0` are a runtime error, `integer division by zero` (`quozienteIntero`/`restoIntero` in `basetypes.cpp`; it used to be C++ undefined
 behaviour: `0` on ARM64, `SIGFPE` on x86), and `INT_MIN` (64-bit) divided by `-1` is `integer
@@ -3866,7 +3871,7 @@ make && ./runtest              # run every test in test/  (the default directory
   `pcd_vecchi/<x>`. The `<x>.cpl` beside is documentation only: never compile it into that `.pcd`
   again — the point is that it was written by an earlier compiler. The first one is
   `test/pcd_vecchi/generici_0_0_2.pcd` (generics, written before change parametri-valore); then
-  `const_0_0_2.pcd` (the shallow const of 0.0.2, written before change const-profondo), `divisione_0_0_3.pcd`,
+  `const_0_0_2.pcd` (the shallow const of 0.0.2, written before change const-profondo),
   `write_0_0_3.pcd` (`Write` without the newline).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never

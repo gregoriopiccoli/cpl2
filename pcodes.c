@@ -45,7 +45,6 @@ int initpcodetxt(){
 	pcodetxt[P_PLUS]=(char*)"PLUS";       // 1
 	pcodetxt[P_MINUS]=(char*)"MINUS";     // 2
 	pcodetxt[P_MULT]=(char*)"MULT";       // 3
-	pcodetxt[P_DIV]=(char*)"DIV";         // 4
 	pcodetxt[P_MOD]=(char*)"MOD";         // 5
 	pcodetxt[P_UMINUS]=(char*)"UMINUS";   // 6
 	pcodetxt[P_IDIV]=(char*)"IDIV";       // 7
@@ -158,7 +157,6 @@ int initpcodetxt(){
 	pcodetxt[P_TRY]=(char*)"TRY";         // 72
 	pcodetxt[P_CATCH]=(char*)"CATCH";     // 73
 	pcodetxt[P_RAISE]=(char*)"RAISE";     // 74
-	pcodetxt[P_OLD]=(char*)"OLD";         // 75
 	pcodetxt[P_ASSERT]=(char*)"ASSERT";  // 98
 	pcodetxt[P_PRE]=(char*)"PRE";        // 99
 	pcodetxt[P_POST]=(char*)"POST";      // 100

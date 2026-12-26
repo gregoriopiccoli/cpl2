@@ -1156,7 +1156,7 @@ dello stack SHALL restare invariata.
 
 ### Requirement: Aritmetica fra float
 
-L'interprete SHALL eseguire `PLUS`, `MINUS`, `MULT` e `DIV` quando entrambi gli operandi sono
+L'interprete SHALL eseguire `PLUS`, `MINUS`, `MULT` e `FDIV` quando entrambi gli operandi sono
 float, sostituendo i due operandi in cima allo stack con un nuovo float che vale la somma, la
 differenza, il prodotto o il quoziente in precisione doppia. La profondità dello stack SHALL
 diminuire di 1 e gli operandi SHALL restare invariati.
@@ -1233,7 +1233,7 @@ numerico in precisione doppia. La profondità dello stack SHALL diminuire di 1.
 
 ### Requirement: Promozione a float negli operandi misti
 
-Quando uno degli operandi di `PLUS`, `MINUS`, `MULT`, `DIV`, `EQ`, `LT`, `LE`, `GE`, `GT` o `NE`
+Quando uno degli operandi di `PLUS`, `MINUS`, `MULT`, `FDIV`, `EQ`, `LT`, `LE`, `GE`, `GT` o `NE`
 è un float e l'altro è un intero, in qualunque ordine, l'intero SHALL essere convertito in float
 e l'operazione SHALL essere eseguita come fra due float: l'aritmetica produce un float, i
 confronti `true`/`false`.
@@ -1260,7 +1260,7 @@ confronti `true`/`false`.
 
 ### Requirement: Le operazioni fra interi non cambiano
 
-Quando entrambi gli operandi sono interi, `PLUS`, `MINUS`, `MULT`, `DIV`, `MOD` e `IDIV` SHALL produrre un intero; `DIV` e' la divisione intera e si trova solo nel p-code di prima della change divisione-float.
+Quando entrambi gli operandi sono interi, `PLUS`, `MINUS`, `MULT`, `MOD` e `IDIV` SHALL produrre un intero.
 
 #### Scenario: Divisione fra interi
 
@@ -1274,7 +1274,7 @@ Quando entrambi gli operandi sono interi, `PLUS`, `MINUS`, `MULT`, `DIV`, `MOD` 
 
 ### Requirement: Float con un operando non numerico
 
-L'esecuzione di `PLUS`, `MINUS`, `MULT`, `DIV`, `EQ`, `LT`, `LE`, `GE`, `GT` o `NE` con un
+L'esecuzione di `PLUS`, `MINUS`, `MULT`, `FDIV`, `EQ`, `LT`, `LE`, `GE`, `GT` o `NE` con un
 operando float e l'altro che non è né un intero né un float (stringa, bool, nil, array, dict,
 tuple, tipo, procedura, modulo) SHALL interrompere il programma con un errore di runtime, senza
 produrre un valore. Fa eccezione `nil` come operando di `EQ` o `NE`: il confronto con `nil` è
@@ -1361,7 +1361,7 @@ codici.
 
 ### Requirement: Divisione intera per zero
 
-Quando entrambi gli operandi sono interi e il divisore e' `0`, `FDIV` (`/`), `DIV`, `IDIV` (`div`) e
+Quando entrambi gli operandi sono interi e il divisore e' `0`, `FDIV` (`/`), `IDIV` (`div`) e
 `MOD` (`mod`) SHALL interrompere il programma con l'errore runtime `integer division by zero`,
 riportato su stderr come `<modulo>:<riga>: integer division by zero` con codice di uscita 1.
 Con un operando float la divisione SHALL restare quella IEEE.
@@ -1389,7 +1389,7 @@ SHALL dare `0`, il resto matematico, senza errore, e `INT_MIN / -1` un `float`.
 - **THEN** la prima stampa `9223372036854775808.0`, il `catch` riceve `integer overflow` e l'ultima stampa `0`
 
 ### Requirement: La barra fra interi da' un float
-`a / b` SHALL compilarsi in `FDIV`, che fra due `int` da' il quoziente reale come `float`, anche quando e' intero, e con gli altri operandi si comporta come `DIV`.
+`a / b` SHALL compilarsi in `FDIV`, che fra due `int` da' il quoziente reale come `float`, anche quando e' intero, e con gli altri operandi converte l'eventuale `int` in `float`.
 
 #### Scenario: quoziente
 - **WHEN** si esegue `? 7 / 2, " ", 6 / 2, " ", 7 div 2`
@@ -1398,13 +1398,6 @@ SHALL dare `0`, il resto matematico, senza errore, e `INT_MIN / -1` un `float`.
 #### Scenario: assegnato a un int
 - **WHEN** si esegue con `-c` `var int x := 7 / 2`
 - **THEN** e' l'errore `x: value 3.5 is not compatible with type int`
-
-### Requirement: Il p-code di prima divide fra interi
-Un `.pcd` compilato prima di questa change contiene `DIV`, che fra due `int` SHALL restare la divisione intera.
-
-#### Scenario: file conservato
-- **WHEN** si esegue un `.pcd` di prima con `? 7 / 2`
-- **THEN** stampa `3`
 
 ### Requirement: MOD con un float
 `MOD` con almeno un operando `float` e l'altro numero SHALL dare un `float`: il resto della divisione troncata verso zero, con il segno del primo operando. Con divisore zero SHALL seguire IEEE e dare un `nan`.
@@ -1423,3 +1416,10 @@ Un `.pcd` compilato prima di questa change contiene `DIV`, che fra due `int` SHA
 #### Scenario: Divisione intera con un float a destra
 - **WHEN** viene eseguito il programma `? 5 div 2.0`
 - **THEN** l'esecuzione termina con un errore di runtime e non stampa alcun valore per quella riga
+
+### Requirement: Un codice libero non si carica
+Un `.pcd` che contiene un codice non assegnato a nessun pcode SHALL NOT essere eseguito: l'interprete SHALL scrivere su stderr `<file>: unknown pcode <n>: recompile the source` e terminare con codice 1; `verify` SHALL rifiutarlo.
+
+#### Scenario: la vecchia divisione
+- **WHEN** si esegue un `.pcd` di prima della change divisione-float, che contiene il codice 4
+- **THEN** su stderr compare `unknown pcode 4: recompile the source` e non si esegue niente

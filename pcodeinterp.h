@@ -66,12 +66,6 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
-class pcodeDiv: public pcode {
-public:
-  pcodeDiv(){code=P_DIV;}
-  virtual void exec(interp& interpreter) const override;
-};
-
 class pcodeFDiv: public pcode {
 public:
   pcodeFDiv(){code=P_FDIV;}
