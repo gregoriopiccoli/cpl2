@@ -1,0 +1,10 @@
+/* I nomi predefiniti scritti in cpl2 (change sort-e-compare). L'interprete ne contiene il p-code, in predefiniti.h, che
+   make rigenera da questo file: vanno committati tutti e due. Si carica alla prima lettura di Compare. */
+
+-- un confronto: -1 se a viene prima di b, 0 se sono uguali, 1 se a viene dopo. Lo usa array.Sort
+func [T] int! Compare(T a, T b) pure abstract
+
+law [T] Compare.valori(T a, T b) -1 <= Compare(a, b) <= 1
+-- scambiare i valori cambia il segno; quindi Compare(a, a) = 0
+law [T] Compare.opposti(T a, T b) Compare(a, b) = -Compare(b, a)
+law [T] Compare.transitiva(T a, T b, T c) (Compare(a, b) <= 0 and Compare(b, c) <= 0) implies Compare(a, c) <= 0

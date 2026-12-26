@@ -1345,6 +1345,7 @@ public:
   const pcode& get(int i){return *prg[i];}
   int getLabelPos(int l){return labelPos[l];}
   int loadPcd(string fn);
+  int caricaPcd(std::istream& pcd,const string& fn);
   void sistemaControlli();
   void putLabelPos(int id){
 	if ((int)labelPos.size()<=id) labelPos.resize(id+1);

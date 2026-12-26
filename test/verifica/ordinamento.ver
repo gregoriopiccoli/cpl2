@@ -1,0 +1,33 @@
+ordinamento:4: class Persona proved
+ordinamento:6: class Studente proved
+ordinamento:11: overflow proved
+ordinamento:23: modifiable proved assuming containers
+ordinamento:24: modifiable proved assuming containers
+ordinamento:25: modifiable proved assuming containers
+ordinamento:26: modifiable proved assuming containers
+ordinamento:29: modifiable proved assuming containers
+ordinamento:29: argument order of array.Sort refuted
+  counterexample: a = <other value>
+ordinamento:32: modifiable proved assuming containers
+ordinamento:32: argument order of array.Sort refuted
+  counterexample: a = <other value>
+ordinamento:35: modifiable proved assuming containers
+ordinamento:35: argument order of array.Sort refuted
+  counterexample: a = <other value>
+ordinamento:38: modifiable proved assuming containers
+ordinamento:38: argument order of array.Sort refuted
+  counterexample: a = <other value>, f = nil, p = <other value>
+ordinamento:39: modifiable proved assuming containers
+ordinamento:39: argument order of array.Sort refuted
+  counterexample: a = <other value>, f = 0, p = <other value>
+ordinamento:40: modifiable proved assuming containers
+ordinamento:40: pre of array.Sort not proved
+  possible counterexample: a = <other value>, f = nil, p = <other value>
+ordinamento:44: modifiable proved assuming containers
+ordinamento:45: assert proved
+ordinamento:46: modifiable proved assuming containers
+ordinamento:47: assert proved
+ordinamento:51: modifiable refuted
+ordinamento:54: assert proved
+ordinamento:55: pre of array.Sort not proved
+verify: 18 proved (12 assuming containers), 6 refuted, 2 not proved

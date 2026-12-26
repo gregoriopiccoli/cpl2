@@ -456,3 +456,12 @@ ce := contratti_ereditati.Largo()
 prova(contratto, ce.Max, ce, nil, -1, 0)
 prova(contratti_ereditati.libero, contratti_ereditati.Largo(), 0)
 prova(chiamate_metodi.D().m, 1)
+-- change sort-e-compare
+import ordinamento
+prova(ordinamento.sbagliati, array[int](1, 2))
+prova(ordinamento.numero, array[int](1, 2))
+prova(ordinamento.tipo, array[str]("a"))
+prova(ordinamento.forse, array[int](1, 2), nil, array[ordinamento.Persona]())
+prova(ordinamento.forse, array[int](1, nil), 0, array[ordinamento.Persona]())
+prova(ordinamento.costante)
+prova(ordinamento.letterali)

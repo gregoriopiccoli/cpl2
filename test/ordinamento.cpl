@@ -1,0 +1,135 @@
+-- array.Sort, Compare e le leggi generiche (change sort-e-compare)
+var array[int] a := [3, nil, 1, 2]
+? a.Sort(), a
+? {"b": 1, "a": 2}.Keys().Sort().Len, [].Sort(), [nil, nil].Sort()
+? ["b", "è", "a", nil, "Z"].Sort()
+-- int e float insieme; elementi uguali restano nell'ordine di partenza; i nan in fondo
+? [2.5, 1, nil, 2, 1.0, -1].Sort(), [1.0, 1, 0].Sort(), [1, 1.0, 0].Sort()
+? [0.0 / 0.0, 2.0, nil, 1.0].Sort()[1]
+? [#2026-05-01#, #2025-01-01#, #2026-01-31 10:00#].Sort()
+-- una copia: Clone
+var any b := a.Clone().Sort()
+b.Append(9)
+? a, b
+
+-- una funzione di confronto dichiara <Compare[T]>
+func int! rev(int a, int b) <Compare[int]> pure
+  if a = nil
+    result := iif(b = nil, 0, -1)
+  elseif b = nil
+    result := 1
+  else
+    result := iif(a > b, -1, iif(a < b, 1, 0))
+  end
+end
+? a.Sort(rev), [1, 3, 2].Sort(rev), [1, 3, 2].Sort(order := rev), a.Sort(nil)
+? builtin.Compare, " ", Compare[int], " ", (rev is Compare[int]), " ", (rev is Compare[str])
+test rev for each [nil, 1, 2, 3]
+
+-- una classe base, e la stabilita'
+class Persona
+  var str! nome := ""
+  var int! eta := 0
+  proc Init(str! n, int! e)
+    nome := n
+    eta := e
+  end
+  func str Print() pure
+    result := nome
+  end
+end
+class Studente(Persona)
+end
+func int! perEta(Persona! a, Persona! b) <Compare[Persona!]> pure
+  result := iif(a.eta < b.eta, -1, iif(a.eta > b.eta, 1, 0))
+end
+var array[Studente!] s := [Studente("anna", 30), Studente("bruno", 20), Studente("carla", 30), Studente("dino", 20)]
+? s.Sort(perEta)
+test perEta for each [Persona("x", 1), Persona("y", 2), Studente("z", 2)]
+
+-- attraverso un'altra astratta
+func int! intero(int a, int b) <Compare[int]> pure abstract
+func int! meno(int a, int b) <intero> pure
+  result := iif(a > b, -1, iif(a < b, 1, 0))
+end
+? [1, 3, 2].Sort(meno)
+
+-- un'astratta generica del programma, con le sue leggi: a una riga, con il corpo, e una senza [T]
+func [T] int! cmp(T a, T b) pure abstract
+law [T] cmp.opposti(T a, T b) cmp(a, b) = -cmp(b, a)
+law [T] cmp.corpo(T a)
+  var T x := a
+  post cmp(x, a) = 0
+end
+law [T] cmp.arrays(array[T]! a) a.Len >= 0
+law cmp.due(int a, int b) cmp(a, b) <= 1
+func int! lungo(int a, int b) <cmp[int]> pure
+  result := iif(a < b, -1, iif(a > b, 1, 0))
+end
+test lungo for each [1, 2, array[int](1)]
+-- con due parametri, anche valore; i nomi della legge sono suoi
+func [T, int n] T resto(T a) pure abstract
+law [E, int m] resto.sotto(E a) resto(a) < m
+func int resto7(int a) <resto[int, 7]> pure
+  result := a mod 7
+end
+test resto7 for each [1, 10, 20]
+
+-- errori a runtime
+proc prova(any x, any f)
+  try
+    x.Sort(f)
+    ? "NON FALLITO", x
+  catch (error e)
+    ? e.Line(), ": ", e.Message(), " ", x
+  end
+end
+func int! altra(int a, int b) pure
+  result := 0
+end
+func int! differenza(int a, int b) <Compare[int]> pure
+  result := a - b
+end
+func int! allunga(array[int] a, array[int] b) <Compare[array[int]]> pure
+  result := 1
+  a.Append(1)
+end
+prova([2, 1, "a"], nil)
+prova([true, false], nil)
+prova([1, 2], altra)
+prova([1, 2], 3)
+prova([1, "x"], rev)
+prova([1, 9], differenza)
+prova(array[str]("x", "b"), rev)
+prova([[1], [2]], rev)
+? [[1], [2]].Sort(allunga)
+const array[int] c := [2, 1]
+prova(c, nil)
+prova(c, rev)
+-- un confronto che cambia l'array che si sta ordinando
+var array[any] w := [1, 2, 3]
+w.Append(w)
+func int! guasta(any a, any b) <Compare[any]> pure
+  result := 0
+  if (b is array[any]) and b <> nil
+    b.Append(0)
+  end
+end
+try
+  w.Sort(guasta)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message(), " ", w.Len
+end
+try
+  builtin.Compare := 1
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+-- un nome del programma nasconde Compare
+func int prende()
+  var int Compare := 5
+  result := Compare
+end
+? prende()

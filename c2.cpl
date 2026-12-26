@@ -90,7 +90,7 @@ end
 
 class Conto not liskov
   var int! saldo:=0
-  proc Preleva(int! amount)
+  proc Preleva(int! amount, int! commissione)
     pre 0<amount<=1000 and saldo>=amount
     saldo:=saldo-amount
     post saldo=old.saldo-amount

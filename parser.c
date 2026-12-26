@@ -837,10 +837,11 @@ typedef struct parserState {
 	// leggi e test (change leggi-e-test): le leggi del sorgente (controllate a fine sorgente), le
 	// func/proc/classi del modulo (i soggetti possibili), la legge che si sta leggendo, il <f> di una
 	// func/proc (i tipi emessi in [implInizio,implFine) vanno dopo ENDFUNC/ENDPROC) e il test aperto
-	struct legge {char* soggetto;char* nome;int riga,colonna;}* leggi;
+	struct legge {char* soggetto;char* nome;int riga,colonna,nTipi;}* leggi;
 	int nLeggi,capLeggi;
 	char** soggetti;
 	int nSoggetti,capSoggetti;
+	int* sogTipi;       // per soggetto: i parametri di tipo di una func/proc generica, -1 per una classe (sort-e-compare)
 	int inLegge;        // 1 dentro una legge (parametri e corpo)
 	int implFunz,implInizio,implFine,implN,implRiga;
 	int testInizio,testFine;
@@ -3243,9 +3244,13 @@ void contrattiChiudi(parserState* s);
 
 // una func, proc o classe dichiarata dal modulo (chiamata con il solo scope del modulo aperto): un
 // soggetto possibile di una legge
-void soggettoRegistra(parserState* s,const char* nome){
+void soggettoRegistra(parserState* s,const char* nome,int tipi){
 	if (s->nScopi!=1 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	int n=s->nSoggetti;
 	elencoAggiungi(&s->soggetti,&s->nSoggetti,&s->capSoggetti,nome);
+	if (s->nSoggetti==n) return;               // gia' nell'elenco
+	s->sogTipi=realloc(s->sogTipi,s->nSoggetti*sizeof(int));
+	s->sogTipi[n]=s->parTipoFunz?s->nParTipo:tipi;
 }
 
 // <f> dopo i parametri: in una classe IMPLEMENTS come prima; in una func/proc i tipi emessi si
@@ -3293,6 +3298,7 @@ void leggeApri(parserState* s,const char* soggetto,const char* nome){
 	}
 	struct legge* l=&s->leggi[s->nLeggi++];
 	l->soggetto=strdup(soggetto);l->nome=strdup(nome);l->riga=riga;l->colonna=colonna;
+	l->nTipi=s->parTipoFunz?s->nParTipo:0;     // law [T] s.n (change sort-e-compare): GENERIC_FUNC e' gia' emesso
 	char nascosto[300];
 	snprintf(nascosto,sizeof(nascosto),"law.%s.%s",soggetto,nome);
 	emit(P_ANY_TYPE);
@@ -3301,6 +3307,7 @@ void leggeApri(parserState* s,const char* soggetto,const char* nome){
 	nomeCostante(s,nascosto);
 	scopeApri(s,SCOPE_FUNZIONE);
 	scopeNome(s,nascosto);
+	parTipoFunzione(s);
 	parametriInizio(s);
 	s->funzProc=TOK_FUNC;
 	s->inLegge=1;
@@ -3366,11 +3373,22 @@ void controllaLeggi(parserState* s,int controlla){
 		if (controlla && !elencoHa(s->soggetti,s->nSoggetti,l->soggetto)){
 			diagPos(l->riga,l->colonna,"law %s.%s: '%s' is not a func, proc or class of this module\n",l->soggetto,l->nome,l->soggetto);
 			s->errors++;
+		} else if (controlla && l->nTipi>0){
+			int k=0;
+			while (strcmp(s->soggetti[k],l->soggetto)!=0) k++;
+			if (s->sogTipi[k]<=0){
+				diagPos(l->riga,l->colonna,"law %s.%s: '%s' is not a generic func or proc\n",l->soggetto,l->nome,l->soggetto);
+				s->errors++;
+			} else if (s->sogTipi[k]!=l->nTipi){
+				diagPos(l->riga,l->colonna,"law %s.%s takes %d type parameters, '%s' takes %d\n",l->soggetto,l->nome,l->nTipi,l->soggetto,s->sogTipi[k]);
+				s->errors++;
+			}
 		}
 		free(l->soggetto);free(l->nome);
 	}
 	free(s->leggi);s->leggi=NULL;s->nLeggi=s->capLeggi=0;
 	for(int i=0;i<s->nSoggetti;i++) free(s->soggetti[i]);
+	free(s->sogTipi);s->sogTipi=NULL;
 	free(s->soggetti);s->soggetti=NULL;s->nSoggetti=s->capSoggetti=0;
 }
 

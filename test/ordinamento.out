@@ -1,0 +1,25 @@
+[nil,1,2,3][nil,1,2,3]
+2[][nil,nil]
+[nil,Z,a,b,è]
+[nil,-1,1,1.0,2,2.5][0,1.0,1][0,1,1.0]
+1.0
+[2025-01-01,2026-01-31 10:00:00,2026-05-01]
+[nil,1,2,3][nil,1,2,3,9]
+[nil,1,2,3][3,2,1][3,2,1][nil,1,2,3]
+<generic func builtin.Compare[T]> <func int! builtin.Compare[int](int a, int b) -- pcode> true false
+[bruno,dino,anna,carla]
+[3,2,1]
+81: str < with a non str [2,1,a]
+81: lt not implemented [true,false]
+81: Sort: order: value <func int! ordinamento.altra(int a, int b) -- pcode> is not compatible with type Compare [1,2]
+81: Sort: order: value 3 is not compatible with type Compare [1,2]
+81: b: value x is not compatible with type int [1,x]
+81: Sort: the comparison gave -8, expected -1, 0 or 1 [1,9]
+81: Sort: order: value <func int! ordinamento.rev(int a, int b) -- pcode> is not compatible with type Compare[str] [x,b]
+81: a: value [1] is not compatible with type int [[1],[2]]
+[[2],[1,1,1]]
+81: Sort: the value is constant and cannot be modified [2,1]
+81: Sort: the value is constant and cannot be modified [2,1]
+119: Sort: the array was modified by the comparison 5
+125: builtin: names of a native module cannot be assigned
+5

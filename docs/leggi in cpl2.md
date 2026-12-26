@@ -145,6 +145,49 @@ end
 
 ---
 
+### 3.3 Le leggi di una generica
+
+Il soggetto può essere una func o proc **generica**. La legge ha i suoi parametri di tipo, prima del nome come nelle func, uno per
+ogni parametro del soggetto e nello stesso ordine. Quando si prova una funzione che dichiara `<cmp[int]>`, nella legge `T` è `int`:
+
+```cpl2
+func [T] int! cmp(T a, T b) pure abstract
+law [T] cmp.opposti(T a, T b) cmp(a, b) = -cmp(b, a)
+func int! lungo(int a, int b) <cmp[int]> pure
+  result := iif(a < b, -1, iif(a > b, 1, 0))
+end
+func int! rotto(int a, int b) <cmp[int]> pure
+  result := iif(a > b, 1, 0)
+end
+test lungo for each [1, 2, 3]
+test rotto for each [1, 2]
+```
+
+Con `--laws`:
+
+```
+m:10: law cmp.opposti failed for rotto: a = 1, b = 2
+m:10: law cmp.opposti failed for rotto: a = 2, b = 1
+test: 1 passed, 1 failed
+```
+
+- Una legge senza `[T]` vale per ogni istanziazione.
+- Errori di compilazione: `law g.x takes 2 type parameters, 'g' takes 1`, e `law f.x: 'f' is not a generic func or proc`, anche
+  per una classe generica, le cui leggi scrivono gli argomenti (sezione 5.1).
+- Si prova un'implementazione, o un'istanziazione (`var any c := max[int]` e poi `test c for each [...]`), non la generica stessa.
+
+**`Compare`**, il confronto di `array.Sort` (`docs/tipi in cpl2.md` sezione 5), è un'astratta generica predefinita con tre leggi:
+
+```
+func [T] int! Compare(T a, T b) pure abstract
+law [T] Compare.valori(T a, T b) -1 <= Compare(a, b) <= 1
+law [T] Compare.opposti(T a, T b) Compare(a, b) = -Compare(b, a)
+law [T] Compare.transitiva(T a, T b, T c) (Compare(a, b) <= 0 and Compare(b, c) <= 0) implies Compare(a, c) <= 0
+```
+
+Ogni funzione che dichiara `<Compare[X]>` si prova quindi senza scrivere leggi. Conviene mettere fra i campioni anche valori uguali e,
+se il tipo lo ammette, `nil`.
+
 ## 4. `<f>`: una funzione implementa un'astratta
 
 Come una classe dichiara la conformità con `<I>`, una func o proc dichiara l'astratta che implementa:
@@ -348,7 +391,7 @@ end
 - Esempi con argomenti per nome, `@v` o spread.
 - Un metodo legato a un'istanza non sta mai nel tipo di un'astratta, nemmeno se dichiara `<f>` (sezione
   4.1); nei messaggi quel tipo si stampa come la funzione (`<func int m.t1(int i) -- pcode>`).
-- Leggi di func generiche (`law max.x`; le classi generiche sì, sezione 5.1), di metodi, e leggi ereditate da una
+- `test max for each [...]` su una func generica senza argomenti di tipo, leggi di metodi, e leggi ereditate da una
   classe base (contano solo le classi in `<a>`).
 - Costruire un'istanza in una legge a una riga (vedi 3.2): la costruzione è pura solo senza
   inizializzatori e con un `Init` puro.

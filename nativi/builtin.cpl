@@ -208,7 +208,7 @@ end
 -- --- i metodi di array ---
 
 class array
-  -- Append, Insert e Remove cambiano l'array; su uno costante l'errore e'
+  -- Append, Insert, Remove e Sort cambiano l'array; su uno costante l'errore e'
   -- <Nome>: the value is constant and cannot be modified. Sono pure perche' non toccano altro:
   -- si possono chiamare in una funzione pura.
 
@@ -227,6 +227,14 @@ class array
     --   value: l'elemento, del tipo degli elementi dell'array; omesso, aggiunge nil
     -- esempio: var array[int] a := [1]; a.Append(2); ? a -> [1,2]
     -- errore: const array[int] a := [1]; a.Append(2) -> Append: the value is constant and cannot be modified
+
+  func any Sort(any order) pure native
+    -- Ordina l'array sul posto. Elementi uguali restano nell'ordine di partenza.
+    --   order: una func che dichiara <Compare[T]>, con T adatto agli elementi: torna -1, 0 o 1. Omessa, l'ordine e' quello di <, con i nil all'inizio e i nan alla fine
+    -- ritorna: l'array stesso, non una copia
+    -- esempio: [3, 1, nil, 2].Sort() -> [nil,1,2,3]
+    -- errore: [1, "a"].Sort() -> str < with a non str
+    -- errore: [1, 2].Sort(3) -> Sort: order: value 3 is not compatible with type Compare
 
   proc Insert(int! index, any value) pure 0 <= index <= this.Len >> native
     -- Inserisce un elemento; quelli da index in poi si spostano avanti.

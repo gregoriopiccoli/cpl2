@@ -596,7 +596,8 @@ static string idFunz(const string& n){
 // <f> non e' un nome semplice. Nei valori e nei tipi: "&f" una func/proc del modulo (Val::di),
 // "@a" il tipo dell'astratta a (T_CLS/T_CLSN, come una classe)
 static set<string> astratteModulo;
-struct Implementa { set<string> astratte; bool noto=true; };
+// confronto (change sort-e-compare): per <Compare[X]>, unico, i pcode di X (da, a)
+struct Implementa { set<string> astratte; bool noto=true; pair<int,int> confronto={-1,-1}; };
 static map<string,Implementa> implementaModulo;
 // change leggi-in-verify: le func pure del modulo con risultato int/bool (chiave: il nome) e le
 // astratte pure (chiave "@a"); le loro chiamate sono applicazioni dei simboli ap<k>t/ap<k>i/ap<k>b
@@ -758,6 +759,7 @@ static const char* const testiFirme[]={
   "func int array.get_Len()",
   "func any array.Clone()",
   "proc array.Append(any value)",
+  "func any array.Sort(any order)",
   "proc array.Insert(int! index, any value)",
   "func any array.Remove(int! index)",
   "func int dict.get_Len()",
@@ -1040,7 +1042,7 @@ static void leggiFirme(){
     }
     f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") ||
              (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")));
-    f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove")) ||
+    f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove" || f.nome=="Sort")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
     static const set<string> nilSocket={"Accept","Recv","ReadLine","Read","ReadAll","GetHost","GetHostByName","GetHostByAddr"};
     f.risNil=f.ris=="any" || (f.cont=="file" && f.nome=="Open") || ((f.cont=="Socket" || f.cont=="socket") && nilSocket.count(f.nome)) ||
@@ -1053,6 +1055,7 @@ static void leggiFirme(){
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
   }
   nomiBuiltin.insert("error");
+  nomiBuiltin.insert("Compare");                    // change sort-e-compare: scritta in cpl2, non ha una firma nella tabella
   // change write-a-capo: Write in un .pcd fino alla 0.0.3 ha un parametro solo. Non e' una firma da elencare
   for (const char* c:{"File","Socket"}) {
     FirmaBI f=firmeBI[indiceBI[{c,"Write"}]];
@@ -4097,6 +4100,66 @@ struct Esec {
     }
     chiamataBuiltin(f,arg,ric,&passati);
   }
+  // change sort-e-compare: la func f del modulo dichiara <Compare[X]> con X adatto a elementi di tipo E (nullptr: array
+  // aperto, va bene ogni X)? 1, 0 o -1 (non si sa)
+  static int confrontoPer(const string& f,const TipoS* E,int prof=0){
+    auto it=implementaModulo.find(f);
+    if (it==implementaModulo.end()) return 0;
+    if (prof>100) return -1;
+    const Implementa& im=it->second;
+    if (im.confronto.first>=0 && !nomiModulo.count("Compare")) {
+      if (!E) return 1;
+      vector<TipoD> pila;
+      if (!valutaTipi(im.confronto.first,im.confronto.second,pila) || pila.size()!=1) return -1;
+      return sottotipo3(*E,completoD(pila[0]));
+    }
+    int r=im.noto?0:-1;
+    for (const string& a:im.astratte) { int x=confrontoPer(a,E,prof+1); if (x==1) return 1; if (x<0) r=-1; }
+    return r;
+  }
+  // l'argomento di Sort, e senza argomento valori che < sa confrontare
+  void condizioneSort(const Val& ric,const vector<Val>& arg){
+    const TipoS* E=ric.dich && ric.dich->args.size()==1?&ric.dich->args[0]:nullptr;
+    string nil=arg.empty()?"true":tagE(arg[0],0);
+    if (nil!="true") {
+      const Val& v=arg[0];
+      int r=-1;
+      bool func=v.di.size()>1 && v.di[0]=='&' && !v.modF;
+      if (func && (E || ric.elementi)) {
+        r=confrontoPer(v.di.substr(1),E);
+        // un array[E] puo' avere un marchio piu' stretto: E! invece di E
+        if (r==0 && E && !ric.marchioEsatto) {
+          TipoS e=*E; e.t=nonNil(e.t);
+          if (e.t==T_CLSN || !e.args.empty() || confrontoPer(v.di.substr(1),&e)!=0) r=-1;
+        }
+      } else if (func && confrontoPer(v.di.substr(1),nullptr)==0) r=0;
+      // nil va bene, un int, un bool o un valore di un genere no
+      bool genere=(!func && !v.opaco && v.di.empty()) || (v.di.size()>1 && v.di[0]=='#');
+      string no=r==0?"true":genere?"true":eOr(tagE(v,1),tagE(v,2));
+      bool approx=v.approx;
+      string ok=r==1?"true":eOr(nil,no=="true"?"false":eAnd(eNot(no),C().nuovo("Bool","b")));
+      ok=C().def("Bool",ok);
+      bool prima=erroreCerto;
+      obbligo("argument order of array.Sort",ok,eAnd(eNot(nil),no),true,approx);
+      erroreCerto|=prima;
+    }
+    if (nil=="false") return;
+    static const set<string> ordinati={"#str","#float","#date","#datetime","#clocktime"};
+    auto confrontabile=[&](const TipoS& t){ return t.with<0 && (t.t==T_INT || t.t==T_INTN || ((t.t==T_OTHER || t.t==T_OTHERN) && ordinati.count(t.cls))); };
+    bool ok=E && confrontabile(*E);
+    if (!ok && !E && ric.elementi) {                       // un letterale: tutti int, o tutti dello stesso genere
+      ok=true;
+      string g;
+      for (const Val& x:*ric.elementi) {
+        if (tagE(x,0)=="true") continue;
+        string h=tagE(x,1)=="true"?"#float":x.di;          // int e float si confrontano
+        if ( !ordinati.count(h)) { ok=false; break; }
+        if (!g.empty() && g!=h) { ok=false; break; }
+        g=h;
+      }
+    }
+    if (!ok) preBI("pre of array.Sort",eOr(eNot(nil),C().nuovo("Bool","b")),"false",true);
+  }
   void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,const Val* ric=nullptr,const vector<bool>* passati=nullptr){
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     for (size_t j=0;j<f.parms.size();j++) {
@@ -4120,6 +4183,7 @@ struct Esec {
     // condizioni di dominio (il corpo guarda per primo il congelamento), poi il tipo dell'elemento
     // scritto (Append(v), Insert(i, v))
     if (f.muta && ric) obbligoModificabile(*ric);
+    if (f.cont=="array" && f.nome=="Sort" && ric) condizioneSort(*ric,arg);
     // change metodo-print: il testo di un valore, o di una chiave
     if (f.cont=="value" && ric) stampaEffetti(*ric);
     else if (!arg.empty() && ((f.cont=="builtin" && f.nome=="Str") ||
@@ -4155,12 +4219,14 @@ struct Esec {
       // change indici-chiavi-verify: la lunghezza di un array dopo Append/Insert/Remove/Clear
       string l0; bool e0=false;
       if (ric && f.cont=="array" && !ric->id.empty()) { Lun L=lunghezza(*ric); l0=L.t; e0=L.esatta; }
+      // change sort-e-compare: un confronto e' puro, ma puo' modificare gli oggetti che riceve; la lunghezza no
+      if (f.nome=="Sort" && !arg.empty() && tagE(arg[0],0)!="true") { Muto m; effetti(); }
       int s0=st.stato;
       { Ctx::Versione ver; ver.tipo=2; ver.madre=s0; st.stato=nuovaVersione(ver); }   // gli oggetti cambiano: le applicazioni di func pure non valgono piu'
       for (auto& [id,L]:letterali) if (sCont(L.stato)==sCont(s0) && (!ric || id!=ric->id)) L.stato=st.stato;
       if (!l0.empty()) {
         const string& fn=f.nome;
-        string d=fn=="Clear"?"0":fn=="Remove"?"(- "+l0+" 1)":"(+ "+l0+" 1)";
+        string d=fn=="Sort"?l0:fn=="Clear"?"0":fn=="Remove"?"(- "+l0+" 1)":"(+ "+l0+" 1)";
         Lun L1=lunghezza(*ric);
         // dopo un errore certo il cammino prosegue senza assumere il pre: un Remove su un array vuoto
         // non deve dare una lunghezza negativa (contraddizione in tutta l'unita')
@@ -4217,6 +4283,8 @@ struct Esec {
       else if (f.cont!="tuple" || !ric->elementi) r.approx=true;
       if (f.cont=="tuple") r.elementi=ric->elementi;
     }
+    // change sort-e-compare: il risultato e' l'array stesso
+    if (f.cont=="array" && f.nome=="Sort" && ric) { r=*ric; r.elementi=nullptr; r.ric=nullptr; }
     // change indici-chiavi-verify: d.Has(k) e' ha(d, stato, k)
     if (f.cont=="dict" && f.nome=="Has" && ric && !arg.empty()) {
       bool esatta=false;
@@ -8101,6 +8169,12 @@ static void dividiInUnita(){
           int c=j>=0?prg[j].code:-1;
           if (c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) im.astratte.insert(primaParola(prg[j].op));
           else im.noto=false;
+        }
+        if (n==1 && k>0 && prg[k-1].code==P_GENERIC_INST && prg[k-1].n==1) {       // change sort-e-compare
+          int j=k-1;
+          while (j>=0 && prg[j].code!=P_LINE) j--;
+          int c=prg[j+1].code;
+          if ((c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE) && primaParola(prg[j+1].op)=="Compare") im.confronto={j+2,k-1};
         }
         break;
       }

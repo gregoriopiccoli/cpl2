@@ -1924,6 +1924,15 @@ cpl2.md` 10, `docs/verify in cpl2.md` 5.3. Spec: `openspec/specs/loop-invariants
 `class-invariants` (plus a requirement in `contract-verifier`); the change is archived as
 `2026-12-19-invarianti`.
 
+**`Sort`, `Compare`, generic laws** (change sort-e-compare): `a.Sort()` sorts in place by `<` (`nil` first, `nan` last) and returns the array; `a.Sort(f)` needs a func declaring `<Compare[X]>` (always checked, also without
+`-c`: `confrontoPer`), with the elements of a marked array a subtype of `X`; `f` returns -1, 0 or 1. Own stable merge sort (`ordinaStabile`: an incoherent comparison ends and loses nothing, unlike `std::stable_sort`) on a copy written back at the end, so an error leaves the array
+as it was. `Compare` is written in cpl2: **`predefiniti.cpl`, whose p-code `make` puts in `predefiniti.h`; commit both** (a new `PCODE_VERSIONE` needs it regenerated). `builtInContainer::load` loads it in a module of its own the first time the name is read
+(`caricaPredefinito`, only where the name was `not found`), so programs without it pay nothing. **Generic laws**: `law [T] f.n(T a) ...` is the hidden func after a `GENERIC_FUNC` (no new pcode); the number of type parameters must be that of `f` (`sogTipi`, checked in `controllaLeggi`; a generic class
+keeps plain laws). `contestoTipi::origine` remembers the template of an instantiation, and `leggiDiFunzione` instantiates the laws with its type arguments. `verify`: `Implementa::confronto` holds the p-code of `X`, `condizioneSort` gives `argument order of array.Sort` and `pre of array.Sort`; the length is
+kept, the result is the same object, generic laws are skipped. `native auto`: a step of the interpreter. Callgrind: start-up only (`fib(22)` 55.610.619 -> 55.615.299, method loop 35.306.096 -> 35.310.283). Not done: bound methods as comparisons, a sort key, generic laws as hypotheses.
+Tests: `test/ordinamento.cpl`, `test/ordinamento_err.cpl`, `test/verifica/ordinamento.cpl`, `make && ./sort_test.sh [<interpreter>]` (`predefiniti.h` up to date, compile errors, random arrays against Python: `ordina_casuali.py <first seed> <count> <dir> <interpreter>`). Manuals: `docs/tipi in cpl2.md` 5,
+`docs/leggi in cpl2.md` 3.3, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/comparison-functions` (plus requirements in `array-methods`, `function-laws`, `law-tests`, `contract-verifier`); the change is archived as `2026-12-26-sort-e-compare`.
+
 **`begin` blocks** (change blocco-begin): `begin ["label"] <statements> end`, a statement allowed
 wherever one is (module, bodies, nested), with `pre`/`post` at its head (`post` also at its end) and its own `old`. `begin`
 is a reserved word (`TOK_BEGIN`, in `tracciaBlocchi`: `'begin' opened here has no matching 'end'`,
@@ -2011,7 +2020,7 @@ calls of their subject (see "Pure funcs and laws" in "`verify`"). Measured: `fib
 the method loop 490.502.139 -> 490.505.633 (start-up only). Also fixed in passing: a tail `post` at the
 end of an incomplete `--repl` piece was `'post' must be at the start or at the end ...` instead of
 "incomplete" (exit 2). Not done: body-form laws as hypotheses in `verify` (one-line laws are, change leggi-in-verify, see "`verify`"), generated samples, examples with named/`@`/spread arguments,
-laws of generic funcs (generic classes: change domande-classi) and of methods, inherited laws. Fixtures: `test/leggi.cpl`,
+laws of methods (generic classes: change domande-classi; generic funcs: change sort-e-compare), inherited laws. Fixtures: `test/leggi.cpl`,
 `test/leggi_falliti.cpl` (compile-only, expected stderr in a comment), `test/leggi_err.cpl`,
 `test/verifica/leggi.cpl`. Manual: `docs/leggi in cpl2.md`. Spec: `openspec/specs/function-laws`,
 `function-conformance`, `law-tests` (plus a requirement each in `interpreter-cli`, `test-suite`,

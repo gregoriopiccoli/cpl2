@@ -1,0 +1,15 @@
+-- errori di Compare e delle leggi generiche (change sort-e-compare). Solo compilazione.
+--
+-- Errori di compilazione, controllati da sort_test.sh:
+--   func int f(int a) pure abstract
+--   func [T] T g(T a) pure abstract
+--   law [T] f.x(T a) true        -> law f.x: 'f' is not a generic func or proc
+--   law [T, U] g.x(T a, U b) true -> law g.x takes 2 type parameters, 'g' takes 1
+--   law [T] Compare.x(T a) true  -> law Compare.x: 'Compare' is not a func, proc or class of this module
+--
+-- Il caso eseguito, su stderr con codice di uscita 1:
+--   ordinamento_err:13: func ordinamento_err.uno: builtin.Compare[int] is pure, so its implementation must be pure
+? "prima"
+func int! uno(int a, int b) <Compare[int]>
+  result := 0
+end

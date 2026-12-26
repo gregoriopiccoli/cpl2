@@ -302,3 +302,10 @@ contratti_ereditati:26: pre failed
 contratti_ereditati:13: contratti_ereditati.Largo.Max does not keep the post of contratti_ereditati.Conto.Max
 contratti_ereditati:78: assert failed
 chiamate_metodi:7: chiamate_metodi.D.m does not keep the post of chiamate_metodi.A.m
+ordinamento:29: Sort: order: value <func int! ordinamento.altra(int a, int b) -- pcode> is not compatible with type Compare[int]
+ordinamento:32: Sort: order: value 3 is not compatible with type Compare[int]
+ordinamento:35: Sort: order: value <func int! ordinamento.inverso(int a, int b) -- pcode> is not compatible with type Compare[str]
+ordinamento:38: Sort: order: value <func int! ordinamento.senzaNil(int! a, int! b) -- pcode> is not compatible with type Compare[int]
+ordinamento:38: Sort: order: value <func int! ordinamento.senzaNil(int! a, int! b) -- pcode> is not compatible with type Compare[int]
+ordinamento:51: Sort: the value is constant and cannot be modified
+ordinamento:55: str < with a non str

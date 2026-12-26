@@ -1,0 +1,56 @@
+-- change sort-e-compare: l'argomento di Sort, che cosa resta dopo, le leggi generiche
+class Persona
+  var str! nome := ""
+end
+class Studente(Persona)
+end
+func int! inverso(int a, int b) <Compare[int]> pure
+  result := 0
+end
+func int! senzaNil(int! a, int! b) <Compare[int!]> pure
+  result := iif(a > b, -1, iif(a < b, 1, 0))
+end
+func int! perNome(Persona a, Persona b) <Compare[Persona]> pure
+  result := 0
+end
+func int! altra(int a, int b) pure
+  result := 0
+end
+func [T] int! cmp(T a, T b) pure abstract
+law [T] cmp.opposti(T a, T b) cmp(a, b) = -cmp(b, a)
+
+proc giusti(array[int]! a, array[Studente]! s)
+  a.Sort()
+  a.Sort(inverso)
+  a.Sort(nil)
+  s.Sort(perNome)
+end
+proc sbagliati(array[int]! a)
+  a.Sort(altra)
+end
+proc numero(array[int]! a)
+  a.Sort(3)
+end
+proc tipo(array[str]! a)
+  a.Sort(inverso)
+end
+proc forse(array[int]! a, any f, array[Persona]! p)
+  a.Sort(senzaNil)
+  a.Sort(f)
+  p.Sort()
+end
+proc lunghezza(array[int]! a)
+  var int! n := a.Len
+  a.Sort()
+  assert a.Len = n
+  var any b := a.Sort(inverso)
+  assert a.Len = n
+end
+proc costante()
+  const array[int] c := [2, 1]
+  c.Sort()
+end
+proc letterali()
+  assert [3, 1, 2].Sort().Len = 3
+  [1, "a"].Sort()
+end

@@ -6,6 +6,8 @@ DA FARE e FATTO: vedi todo.md
 
 #include <iostream>
 #include <fstream>
+#include <sstream>
+#include <algorithm>
 #include <string>
 #include <cstring>
 #include <cerrno>
@@ -44,6 +46,7 @@ using namespace gc;
 
 #include "cli.c"
 #include "jit.cpp"
+#include "predefiniti.h"           // generato: il p-code di predefiniti.cpl (change sort-e-compare)
 #include "rete.h"                // il codice di rete del modulo socket, compilato a parte
 #include "archivio.h"            // gli archivi del modulo zip, compilato a parte
 #include "sistema.h"             // file, cartelle, programmi lanciati e canali: os e file.Pipe, compilato a parte
@@ -1453,19 +1456,27 @@ public:
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
+// Compare (change sort-e-compare) e' scritta in cpl2: predefiniti.cpl, con il p-code in predefiniti.h. Il suo modulo si
+// carica alla prima lettura del nome (caricaPredefinito); prima il nome si vede solo in builtin.Dict
+static const int theNomeCompare=theStringIntern.add("Compare");
+static obj* caricaPredefinito(int intern);
+
 class builtInContainer : public contextObj {
 public:	
   virtual contextObj* contestoPosizionale() override {return nullptr;} // store senza check di tipo: niente cache
   virtual obj* load(int intern) override {
 	obj* o=loadDirect(intern);
 	if (o!=nullptr) return o;
+	o=caricaPredefinito(intern);
+	if (o!=nullptr) return o;
 	string err=theStringIntern.get(intern)+" name not found";
 	throw out_of_range(err);
   }
+  virtual void nomiDefiniti(vector<int>& n) const override;
   // i nomi dei built-in non si assegnano (change nomi-dict): ne' builtin.At := 1 ne' At := 5 quando
   // nessun contesto piu' interno dichiara At (prima sostituiva il built-in per tutto il processo)
   virtual void store(int intern, obj* value) override {
-	if (posizioneDi(intern)<0) throw out_of_range(theStringIntern.get(intern)+" name not found");
+	if (posizioneDi(intern)<0 && intern!=theNomeCompare) throw out_of_range(theStringIntern.get(intern)+" name not found");
 	throw domain_error("builtin: names of a native module cannot be assigned");
   }
   virtual string print() const override {return "<module builtin>";}
@@ -1532,7 +1543,16 @@ int pcodeProgram::loadPcd(string fn){
 	if (nome.size()>4 && nome.compare(nome.size()-4,4,".pcd")==0) nome.resize(nome.size()-4);
   }
   ifstream pcd(fn);
-  if (pcd.good()) {
+  if (pcd.good()) return caricaPcd(pcd,fn);
+  // file non apribile: prima non diceva niente (vedi D4). Il messaggio nomina
+  // il percorso derivato, cosi' si vede che cosa e' stato cercato.
+  cerr << "cannot open p-code file: " << fn << endl;
+  prg.push_back(new pcodePCodeEnd(0));
+  return 0;
+}
+
+// il p-code letto da pcd; fn solo per i messaggi
+int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
 	char line[2000];
 	string header="#cpl2" PCODE_VERSIONE;
 	release();                                            // i pcode di un caricamento precedente si distruggono, non si dimenticano
@@ -1599,13 +1619,7 @@ int pcodeProgram::loadPcd(string fn){
 	}
 	if (conCheck) sistemaControlli();
     return 1;
-  }
-  // file non apribile: prima non diceva niente (vedi D4). Il messaggio nomina
-  // il percorso derivato, cosi' si vede che cosa e' stato cercato.
-  cerr << "cannot open p-code file: " << fn << endl;
-  prg.push_back(new pcodePCodeEnd(0));
-  return 0;
-};
+}
 
 class moduleObj: public contextObj {
   pcodeProgram* prg;	
@@ -2119,7 +2133,9 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath, const st
 }
 
 static int32_t theEpocaSiti=1;                           // change oggetti-cpp: vedi oggetti.cpp
+static void svuotaPredefiniti();
 void sys::unloadModules(){
+  svuotaPredefiniti();
   theEpocaSiti++;
   release();
 }
@@ -2894,6 +2910,8 @@ END_NATIVE_METHODS
 // la copia profonda (change clonazione): definita dopo le istanze
 obj* cloneValore(obj* v);
 
+static void ordinaArray(arrayObj* a,obj* order);             // definita dopo le classi generiche
+
 NATIVE_METHODS(array)
 
 BUILTIN_FUNC(int, get_Len, ())
@@ -2916,6 +2934,13 @@ BUILTIN_PROC(Insert, (P_NOTINT(index), P_ANY(value)))
   if (index<0 || index>self->len()) throw domain_error("Insert: index out of range");
   self->insert((int)index,value);                         // controllato: sta in un int
 END_BUILTIN(Insert)
+
+// ordina sul posto e restituisce l'array stesso; order e' una func che dichiara <Compare[...]> (change sort-e-compare)
+BUILTIN_FUNC(any, Sort, (P_ANY(order)))
+  if (self->congelato) erroreCongelato("Sort");
+  ordinaArray(self,order);
+  return self;
+END_BUILTIN(Sort)
 
 // toglie l'elemento e lo restituisce
 BUILTIN_FUNC(any, Remove, (P_NOTINT(index)))
@@ -5986,8 +6011,9 @@ class contestoTipi: public contextObj {
   contextObj* proprietario;                                // modulo o classe: il nome della func e' qualificato da lui
 public:
   vector<obj*> argomenti;                                  // gli argomenti di tipo (inherited in un metodo generico)
+  templateObj* origine=nullptr;                            // la generica istanziata: un test ne cerca le leggi (sort-e-compare)
   explicit contestoTipi(contextObj* dichiarante,const vector<obj*>& a):contextObj(dichiarante),proprietario{dichiarante},argomenti{a}{}
-  virtual void trace(Tracer& t) override {t(proprietario);for(obj* o:argomenti) t(o);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {t(proprietario);if (origine) t(origine);for(obj* o:argomenti) t(o);contextObj::trace(t);}
   virtual string getName() const override {return proprietario->getName();}   // la func si stampa m.max[int], m.C.m[int]
   virtual string print() const override {return "<type parameters of "+proprietario->getName()+">";}
   virtual bool trasparente() const override {return true;}
@@ -6016,6 +6042,7 @@ public:
 // FUNC/PROC dichiara li' il nome e ferma la run(). In cache solo se riesce
 obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n){
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,argomenti)};
+  ctx->origine=this;
   if (metodo) ctx->classe=static_cast<classObj*>(modulo);
   for(size_t i=0;i<parametri.size();i++) {
 	ctx->aggiungi(parametri[i],tipiValore[i]?tipiValore[i]:theNil.get(),argomenti[i]);   // un parametro di tipo senza tipo dichiarato
@@ -10527,15 +10554,128 @@ void pcodeTestSep::exec(interp& in) const {
 // una legge trovata: il nome completo (soggetto.nome) e la funzione nascosta
 struct leggeTrovata {string nome;procObj* f;};
 
-// le leggi di un soggetto: i nomi law.<soggetto>.* del modulo che lo dichiara, nell'ordine del testo
-static void leggiDi(contextObj* modulo,const string& soggetto,vector<leggeTrovata>& out){
+// le leggi di un soggetto: i nomi law.<soggetto>.* del modulo che lo dichiara, nell'ordine del testo; una legge generica
+// (change sort-e-compare) istanziata con gli argomenti di tipo del soggetto
+static void leggiDi(contextObj* modulo,const string& soggetto,vector<leggeTrovata>& out,const vector<obj*>* tipi=nullptr){
   string pre="law."+soggetto+".";
   for(int pos=0;pos<modulo->dimensione();pos++){
 	const string& n=theStringIntern.get(modulo->nomeSlot(pos));
 	if (n.compare(0,pre.size(),pre)!=0) continue;
 	procObj* f=dynamic_cast<procObj*>(modulo->slot(pos));
+	if (f==nullptr && tipi!=nullptr) {
+	  templateObj* t=dynamic_cast<templateObj*>(modulo->slot(pos));
+	  if (t!=nullptr) f=dynamic_cast<procObj*>(t->istanzia(*tipi));
+	}
 	if (f!=nullptr) out.push_back({n.substr(4),f});
   }
+}
+
+// le leggi di una func o proc; di un'istanziazione (compare[int]) quelle della generica
+static void leggiDiFunzione(procObj* f,vector<leggeTrovata>& out){
+  contestoTipi* c=dynamic_cast<contestoTipi*>(f->getCtx());
+  if (c!=nullptr && c->origine!=nullptr) leggiDi(c->origine->modulo,theStringIntern.get(c->origine->nome),out,&c->argomenti);
+  else leggiDi(f->getCtx(),f->nomeChiamata(),out);
+}
+
+// --- Compare e array.Sort (change sort-e-compare)
+
+static moduleObj* theModuloPredefiniti=nullptr;
+static templateObj* theCompare=nullptr;                    // nullptr finche' nessuno legge il nome
+
+void builtInContainer::nomiDefiniti(vector<int>& n) const {
+  contextObj::nomiDefiniti(n);
+  if (posizioneDi(theNomeCompare)<0) n.push_back(theNomeCompare);
+}
+
+static __attribute__((noinline,cold)) obj* caricaPredefinito(int intern){
+  if (intern!=theNomeCompare || theModuloPredefiniti!=nullptr) return nullptr;
+  pcodeProgram* p=new pcodeProgram();
+  p->nome="builtin";
+  istringstream testo(string((const char*)thePredefiniti,sizeof(thePredefiniti)-1));
+  if (!p->caricaPcd(testo,"predefiniti")) throw domain_error("Compare: the built-in p-code is not valid");
+  theModuloPredefiniti=new moduleObj("builtin",p);
+  theModuloPredefiniti->lock();
+  p->modulo=theModuloPredefiniti;
+  eseguiProgramma(theModuloPredefiniti,p);
+  obj* c=theModuloPredefiniti->slot(theModuloPredefiniti->posizioneDi(intern));
+  theCompare=static_cast<templateObj*>(c);
+  theBuiltIn->adx(intern,theNil,c);
+  return c;
+}
+
+// con -b i moduli si scaricano a ogni giro: le istanziazioni di Compare e delle sue leggi hanno le loro classi
+static void svuotaPredefiniti(){
+  if (theModuloPredefiniti==nullptr) return;
+  for(int k=0;k<theModuloPredefiniti->dimensione();k++)
+	if (templateObj* t=dynamic_cast<templateObj*>(theModuloPredefiniti->slot(k))) t->cache.clear();
+}
+
+// f dichiara, anche attraverso un'altra astratta, <Compare[X]>, con X adatto agli elementi di tipo e (nullptr: array aperto)
+static bool confrontoPer(const procObj* f,const obj* e){
+  contestoTipi* c=dynamic_cast<contestoTipi*>(f->getCtx());
+  if (c!=nullptr && theCompare!=nullptr && c->origine==theCompare) return e==nullptr || sottotipo(e,c->argomenti[0]);
+  for(const procObj* a:f->implementa) if (confrontoPer(a,e)) return true;
+  return false;
+}
+
+// merge sort dal basso, stabile: finisce e non perde elementi anche con un confronto incoerente (std::stable_sort non lo
+// garantisce). dopo(x, y): x va dopo y
+template<class F> static void ordinaStabile(vector<obj*>& v,F dopo){
+  size_t n=v.size();
+  vector<obj*> w(n);
+  for(size_t l=1;l<n;l*=2) {
+	for(size_t i=0;i<n;i+=2*l) {
+	  size_t a=i,m=min(i+l,n),b=m,fine=min(i+2*l,n),k=i;
+	  if (b<fine && !dopo(v[m-1],v[m])) {copy(v.begin()+i,v.begin()+fine,w.begin()+i);continue;}   // gia' in ordine
+	  while (a<m && b<fine) w[k++]=dopo(v[a],v[b])?v[b++]:v[a++];
+	  while (a<m) w[k++]=v[a++];
+	  while (b<fine) w[k++]=v[b++];
+	}
+	v.swap(w);
+  }
+}
+
+static __attribute__((noinline)) void ordinaArray(arrayObj* a,obj* order){
+  vector<obj*> v=a->a;
+  if (order==(obj*)theNil) {
+	// l'ordine di <: i nil per primi, i nan per ultimi. Non esegue codice cpl2 e non alloca
+	auto classe=[](const obj* o){
+	  if (o==(const obj*)theNil) return 0;
+	  return o->tipoDi()==(const obj*)theFloatType && std::isnan(static_cast<const floatObj*>(o)->value)?2:1;
+	};
+	auto primo=stable_partition(v.begin(),v.end(),[&](obj* o){return classe(o)==0;});
+	auto ultimo=stable_partition(primo,v.end(),[&](obj* o){return classe(o)==1;});
+	vector<obj*> x(primo,ultimo);
+	const obj* t=x.empty()?nullptr:x[0]->tipoDi();
+	for(obj* o:x) if (o->tipoDi()!=t) {t=nullptr;break;}
+	if (t==(const obj*)theIntType)
+	  ordinaStabile(x,[](const obj* p,const obj* q){return static_cast<const intObj*>(p)->value>static_cast<const intObj*>(q)->value;});
+	else
+	  ordinaStabile(x,[](obj* p,obj* q){return q->lt(p)==(obj*)theTrue;});
+	copy(x.begin(),x.end(),primo);
+	a->a.swap(v);
+	return;
+  }
+  procObj* f=dynamic_cast<procObj*>(order);
+  const obj* e=a->marchio!=nullptr?static_cast<const arrayType*>(a->marchio)->elem():nullptr;
+  if (f==nullptr || !confrontoPer(f,e))
+	throw domain_error("Sort: order: value "+order->print()+" is not compatible with type Compare"+(e==nullptr?"":"["+stampaTipo(e)+"]"));
+  // il confronto esegue codice: gli elementi restano raggiungibili da una copia, e l'array cambia solo alla fine
+  lockgc_ptr<arrayObj> tieni{new arrayObj()};
+  tieni->a=v;
+  interp& in=*interpCorrente;
+  ordinaStabile(v,[&](obj* p,obj* q){
+	in.stack.push_back(f);in.stack.push_back(p);in.stack.push_back(q);
+	in.sp+=3;
+	f->call(2,in);
+	obj* r=in.stack[in.sp];
+	int64_t n=r->tipoDi()==(const obj*)theIntType?static_cast<const intObj*>(r)->value:2;
+	if (n<-1 || n>1) throw domain_error("Sort: the comparison gave "+r->print()+", expected -1, 0 or 1");
+	in.stack.pop_back();in.sp--;
+	return n>0;
+  });
+  if (a->a!=tieni->a || a->congelato) throw domain_error("Sort: the array was modified by the comparison");
+  a->a.swap(v);
 }
 
 // un test con --laws. I pezzi (la funzione, i campioni o gli argomenti, il valore atteso) si
@@ -10595,8 +10735,8 @@ static __attribute__((noinline)) void eseguiTest(interp& in,char tipo,int lf){
 	  templateObj* tf=dynamic_cast<templateObj*>(f);
 	  if (tf!=nullptr && tf->genere!=templateObj::CLASSE) tf=nullptr;
 	  if (pf!=nullptr) {
-		if (pf->implementa.empty()) leggiDi(pf->getCtx(),pf->nomeChiamata(),leggi);
-		else for(procObj* a:pf->implementa) leggiDi(a->getCtx(),a->nomeChiamata(),leggi);
+		if (pf->implementa.empty()) leggiDiFunzione(pf,leggi);
+		else for(procObj* a:pf->implementa) leggiDiFunzione(a,leggi);
 	  } else if (cf!=nullptr) {
 		if (cf->conformita().empty()) leggiDi(cf->getSuperlevel(),cf->nomeChiamata(),leggi);
 		else for(classObj* a:cf->conformita()) leggiDi(a->getSuperlevel(),a->nomeChiamata(),leggi);
@@ -12087,6 +12227,7 @@ void releaseSysObjs(){
   //cout << "--- removing system objects ---\n";
   theSys.release();
   // 
+  if (theModuloPredefiniti!=nullptr) {theModuloPredefiniti->release();theModuloPredefiniti=nullptr;theCompare=nullptr;}
   theNil=nullptr;
   theTrue=nullptr;
   for(auto& p:theInteriPiccoli) p=nullptr;     // la tabella degli interi piccoli (nuovoInt non si usa piu')

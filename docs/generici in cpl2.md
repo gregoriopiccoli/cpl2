@@ -182,6 +182,8 @@ end
   dentro `primo[int]` chiama `primo[int]`.
 - **Da un altro modulo:** `import g` e poi `g.id[int](3)`: l'istanziazione vede i nomi del modulo
   che dichiara il template e si stampa con il suo nome (`g.id[int]`).
+- **Astratte e leggi:** una generica può essere `abstract`, una func la implementa con `<cmp[int]>`, e può avere leggi:
+  `law [T] cmp.opposti(T a, T b) ...` (`docs/leggi in cpl2.md` sezione 3.3). `Compare`, il confronto di `array.Sort`, è una di queste.
 
 ---
 

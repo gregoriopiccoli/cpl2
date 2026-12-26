@@ -143,7 +143,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `index` | `a[i]`, `a[i] := v` su un array o una tupla: `i` intero, `0 <= i < a.Len`; un indice su una stringa, un intero, una data (sezione 5.5) | `array: index 5 out of range`, `slicing an array with a non integer index`, `slice not implemented` |
 | `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
 | `type of element` | `a[i] := v`, `d[k] := v`, `a.Append(v)`, `a.Insert(i, v)` e gli argomenti di un costruttore tipizzato (`array[int](1, 2)`) su un array o un dict marcato: `v` entra nel tipo degli elementi (sezione 5.5) | `array[int]: value x is not compatible with type int` (con `-c`) |
-| `modifiable` | una scrittura in un array o un dict (`a[i] :=`, `d[k] :=`, `Append`, `Insert`, `Remove`, `Clear`) o in un attributo con il punto (`o.x := v`): il valore non è congelato da un `const` (sezione 5.5) | `Append: the value is constant and cannot be modified`, `x: the instance is constant and cannot be modified` |
+| `modifiable` | una scrittura in un array o un dict (`a[i] :=`, `d[k] :=`, `Append`, `Insert`, `Remove`, `Sort`, `Clear`) o in un attributo con il punto (`o.x := v`): il valore non è congelato da un `const` (sezione 5.5) | `Append: the value is constant and cannot be modified`, `x: the instance is constant and cannot be modified` |
 | `state of C.m` | la chiamata di un metodo `m` dichiarato dentro uno stato di `C` (`with`): l'istanza è nello stato (sezione 5.4) | `m: the instance is not in state m.C.Nome` |
 | `state for x` | la scrittura di un attributo `x` dichiarato dentro uno stato (sezione 5.4) | `x: the instance is not in state m.C.Nome` |
 | `state f.X` | ogni nome di un'istruzione `state f.X, g.Y`: l'oggetto è in quello stato (`docs/stati nelle classi.md` 8) | `state: f is not in state m.C.X`, `state: f is nil`, `state: class m.C has no state X` |
@@ -1093,10 +1093,15 @@ con argomenti posizionali dà:
 | `Format(pattern)` di date e ore | ogni `[` chiuso da `]` | `Format: unclosed [ in pattern` |
 | `Add*` di `date` e `datetime` | il risultato fra 0000 e 9999 | `AddDays: date out of range 0000-9999` |
 | `a.Insert(i, v)`, `a.Remove(i)` | `i` dentro l'array | `Insert: index out of range` |
+| `a.Sort()` | elementi che `<` confronta: numeri, stringhe o date, tutti dello stesso genere. Altrimenti `not proved` | `str < with a non str` |
 | `d.Remove(k)` | la chiave c'è | `Remove: x: key not found in dict` |
 | `math.Sqrt`, `Ln`, `Log`, `Log2`, `Arcsin`, `Arccos`, `Sin`, `Cos`, `Tan`, `Pow` | l'argomento nel dominio | `Sqrt: argument out of domain: -1.0` |
 | `math.Floor`, `Ceil`, `Round`, `Trunc`, `Sign` | un float che sta in un `int` | `Round: the value does not fit an int: inf` |
 | `math.Clamp(x, low, high)` | `low <= high` | `Clamp: low is greater than high` |
+
+**`a.Sort(f)`** dà l'obbligo `argument order of array.Sort`: `proved` se `f` è una func del modulo che dichiara `<Compare[X]>`, con `X`
+adatto agli elementi di `a`; `refuted` se non lo dichiara, se `X` non va bene o se non è una funzione; `not proved` se `verify` non
+sa quale funzione è. Dopo `Sort` la lunghezza è la stessa e il risultato è l'array, ma `verify` non sa che è ordinato.
 
 Le condizioni sugli **interi** sono decise come le altre: dimostrate o confutate con un
 controesempio. Quelle che dipendono da un valore che `verify` non modella — la lunghezza di un
@@ -1583,7 +1588,7 @@ intero.
 - **Lunghezze e chiavi:** un array, una tupla o un dict ha una **lunghezza simbolica**, la stessa
   finché nessuna chiamata può aver cambiato gli oggetti: `a.Len` è quella, e `a[i]` la confronta con
   `i`. Un letterale ha la lunghezza dei suoi elementi, una tupla `tuple[int, str]` due posizioni;
-  `Append`/`Insert` la aumentano di 1, `Remove` la diminuisce, `Clear` la azzera; scrivere `a[i]` non
+  `Append`/`Insert` la aumentano di 1, `Remove` la diminuisce, `Clear` la azzera, `Sort` la lascia uguale; scrivere `a[i]` non
   la cambia. Per i dict, `d.Has(k)` e una scrittura `d[k] := v` dicono che la chiave c'è; un dict
   scritto nel codice con chiavi costanti sa quali ha. L'obbligo `index` è `refuted` quando un indice
   è certamente fuori per qualche ingresso (negativo, non intero, oltre un letterale o una lunghezza
@@ -1774,7 +1779,7 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Astratte:** la chiamata di un valore di cui si sa solo il tipo astratto (un parametro `t1 f`), di
   un metodo astratto su `this` o su un ricevente non esatto, `inherited` verso un metodo astratto: non
   danno l'obbligo `implementation of f`.
-- **Leggi:** le leggi con il corpo, quelle delle classi e dei metodi, i soggetti con un risultato che
+- **Leggi:** le leggi con il corpo, quelle delle classi, delle generiche (`law [T] cmp.x`) e dei metodi, i soggetti con un risultato che
   non è `int`/`bool`, le leggi in cui nessuna chiamata del soggetto lega tutti i parametri; dimostrare
   le leggi (`verify` non conosce il risultato esatto di una chiamata). Le istanze si fanno in due giri.
 - **Nomi con il punto:** i membri delle classi generiche e di altri moduli, le istanze rese costanti

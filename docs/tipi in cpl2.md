@@ -215,7 +215,7 @@ trattare i casi si usa `switch type` (sezione 10.2).
 
 | tipo | letterale | note |
 |---|---|---|
-| `array[T]` | `[1, 2, 3]` | indici da 0, `a[i]`, `a.Len`, `Append`, `Insert`, `Remove`, `Clone()` |
+| `array[T]` | `[1, 2, 3]` | indici da 0, `a[i]`, `a.Len`, `Append`, `Insert`, `Remove`, `Sort()`, `Clone()` |
 | `dict[T]` | `{"a": 1, "b": 2}` | chiavi **sempre stringhe** (la chiave è `print()` del valore usato), `d[k]`, `Keys()`, `Has()`, `Clone()`... |
 | `tuple[T1, T2, ...]` | `\|1, "uno"\|` | lunghezza fissa, `t[i]`, tipo per posizione, `Clone()` |
 
@@ -254,6 +254,47 @@ var dict[any] d := {"r": [1, 2]}
 d["r", 1] := 9
 ? d["r"], " ", d["r", 0]      -- [1,9] 1
 ```
+
+**Ordinare: `Sort`.** `a.Sort()` ordina l'array **sul posto**, secondo `<`, e restituisce l'array stesso: non una copia
+(per quella `a.Clone().Sort()`). I `nil` vanno all'inizio, i `nan` alla fine; elementi uguali restano nell'ordine di partenza.
+Valori che `<` non confronta danno il suo errore, e l'array resta com'era.
+
+Per un altro ordine si passa una **funzione di confronto**, che torna `-1` se il primo valore viene prima, `0` se sono uguali, `1`
+se viene dopo. Deve dichiarare di esserlo, con `<Compare[T]>`:
+
+```cpl2
+? ["pera", nil, "mela"].Sort()
+class Persona
+  var str! nome := ""
+  var int! eta := 0
+  proc Init(str! n, int! e)
+    nome := n
+    eta := e
+  end
+  func str Print() pure
+    result := nome
+  end
+end
+func int! perEta(Persona! a, Persona! b) <Compare[Persona!]> pure
+  result := iif(a.eta < b.eta, -1, iif(a.eta > b.eta, 1, 0))
+end
+test perEta for each [Persona("x", 1), Persona("y", 2), Persona("z", 2)]
+var array[Persona!] p := [Persona("Ada", 36), Persona("Bo", 20), Persona("Cy", 36)]
+? p.Sort(perEta)
+```
+```output
+[nil,mela,pera]
+[Bo,Ada,Cy]
+```
+
+- `Compare` è un nome predefinito, come se ogni modulo avesse `func [T] int! Compare(T a, T b) pure abstract`: la funzione è quindi
+  `pure` e il risultato `int!`. Le sue leggi dicono che cosa è un confronto, e `test perEta for each [...]` le prova
+  (`docs/leggi in cpl2.md` sezione 3.3).
+- Una funzione che non lo dichiara è un errore, con ogni opzione: `Sort: order: value ... is not compatible with type
+  Compare[int]`. Un `<Compare[Persona]>` ordina anche un `array[Studente]`, se `Studente` deriva da `Persona`.
+- Con una funzione anche i `nil` li confronta lei. Se l'array può contenerne, il tipo è `Compare[Persona]` e la funzione li considera.
+- Un valore diverso da `-1`, `0`, `1` è `Sort: the comparison gave 5, expected -1, 0 or 1`: `result := a - b` non va bene. Dopo un
+  errore l'array è quello di prima.
 
 ### 5.1 Aperti e marcati
 

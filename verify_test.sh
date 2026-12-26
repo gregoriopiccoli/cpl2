@@ -173,7 +173,7 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
     { c=$2; l=$3; gsub(/[][]/,"",l); n=split(l,v,",")
       for (i=1;i<=n;i++) {
         x=v[i]
-        if (c=="builtin" && x=="error") continue
+        if (c=="builtin" && (x=="error" || x=="Compare")) continue
         if (c=="math" && (x=="Pi" || x=="PI" || x=="E" || x=="Inf")) continue
         if (c=="file" && (x=="File" || x=="MemFile" || x=="Pipe")) continue
         if (c=="MemFile" && t["File " x]) continue

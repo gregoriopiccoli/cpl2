@@ -134,8 +134,8 @@ freccia_pre ::= freccia_pre_apri expr.            {frecciaPreChiudi(sState);}
 freccia_pre_apri ::= .                            {frecciaPreApri(sState);}
 freccia_dopo ::= FRECCIA.                         {frecciaPostApri(sState);}
 
-funcname ::= FUNC generic type ID(value).         {soggettoRegistra(sState,value);withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
-procname ::= PROC generic ID(value).              {soggettoRegistra(sState,value);withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+funcname ::= FUNC generic type ID(value).         {soggettoRegistra(sState,value,0);withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
+procname ::= PROC generic ID(value).              {soggettoRegistra(sState,value,0);withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 // un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
 eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
 
@@ -194,7 +194,7 @@ impl_lt ::= LT.                                   {implApri(sState);}
 // funzione nascosta law.<soggetto>.<nome>, con il soggetto come ultimo parametro (leggeApri)
 lawdecl ::= lawname lawparlist law_corta expr.    {leggeCortaChiudi(sState);}
 lawdecl ::= lawname lawparlist law_corpo EOL stm_list END. {leggeCorpoChiudi(sState);}
-lawname ::= LAW ID(s) DOT ID(n).                  {leggeApri(sState,s,n);dispose(&s);dispose(&n);}
+lawname ::= LAW generic ID(s) DOT ID(n).          {leggeApri(sState,s,n);dispose(&s);dispose(&n);}
 lawparlist ::= LPAR pardecl_list RPAR.            {leggeParametri(sState);}
 law_corta ::= .                                   {leggeCortaApri(sState);}
 law_corpo ::= .                                   {corpoApri(sState);}
@@ -216,7 +216,7 @@ test_pezzo ::= expr.                               {emit(P_TEST_SEP);}
 
 classdecl ::= classname classinherit impl classe_liskov classe_auto EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
-classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
+classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value,-1);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
 
 // i metodi di un tipo del linguaggio, solo in un modulo descrittivo
 classname ::= CLASS STR.                          {classeTipo(sState,"str");}

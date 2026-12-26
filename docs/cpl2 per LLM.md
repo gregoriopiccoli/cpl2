@@ -394,7 +394,7 @@ scambia(@x, @y)
 
 | tipo | operazioni |
 |---|---|
-| `array` | `a[i]`, `a[i] := v`, `a.Len`, `a.Append(v)`, `a.Insert(i, v)`, `a.Remove(i)` (dà l'elemento tolto), `a.Clone()` |
+| `array` | `a[i]`, `a[i] := v`, `a.Len`, `a.Append(v)`, `a.Insert(i, v)`, `a.Remove(i)` (dà l'elemento tolto), `a.Sort()`, `a.Sort(f)`, `a.Clone()` |
 | `dict` | `d[k]` (errore se manca), `d[k] := v`, `d.Has(k)`, `d.Get(k, altrimenti)`, `d.Remove(k)`, `d.Keys()` (ordinate come testo), `d.Values()`, `d.Len`, `d.Clear()`, `d.Clone()` |
 | `tuple` | `t[i]`, `t.Len`, `t.ToArray()` |
 | `str` | `s.Len`, `s.Left(n)`, `s.Right(n)`, `s.Substr(inizio, quanti)`, `s.At(cerca)` (`-1` se manca), `s.RAt(cerca)`, `s.Upper()`, `s.Lower()`, `s.Trim()` |
@@ -402,7 +402,10 @@ scambia(@x, @y)
 - **Il carattere `i` di una stringa è `s.Substr(i, 1)`**: `s[i]` è un errore. Il codice di un carattere è `Asc(c)`,
   l'inverso è `Chr(n)`.
 - Le chiavi di un dict sono il valore stampato: `d[1]` e `d["1"]` sono la stessa.
-- **Non ci sono** `Sort`, `Reverse`, `Slice`, `Join`, `Split`, `Contains`, `Replace`, né `a[1:3]`: si scrivono. Alcune sono
+- `a.Sort()` ordina sul posto secondo `<` (`nil` all'inizio) e restituisce `a` stesso, non una copia. Per un altro ordine, `a.Sort(f)`: `f`
+  **deve** dichiarare `<Compare[T]>`, essere `pure`, avere risultato `int!` e tornare solo `-1`, `0` o `1` (non `a - b`). `Compare` è predefinita, con le
+  sue leggi: `test f for each [campioni]` le prova.
+- **Non ci sono** `Reverse`, `Slice`, `Join`, `Split`, `Contains`, `Replace`, né `a[1:3]`: si scrivono. Alcune sono
   nella sezione 13.
 - Matrice: `m[r, c]` è `m[r][c]`. Le righe devono essere array distinti: `[[0 for each int c in r] for each ...]`, o un
   `Append([])` per riga.
@@ -424,6 +427,11 @@ for each str k in eta.Keys()
 end
 ? eta.Has("Cy"), " ", eta.Get("Cy", -1)
 ? [x * x for each int x in a with x > 2]
+func int! lunghe(str! a, str! b) <Compare[str!]> pure
+  result := iif(a.Len > b.Len, -1, iif(a.Len < b.Len, 1, 0))
+end
+test lunghe for each ["re", "casa", "a", "io"]
+? [5, 2, 9].Sort(), " ", ["re", "casa", "a"].Sort(lunghe)
 var array[array[int]] m := [[1, 2], [3, 4]]
 m[1, 0] := 30
 ? m
@@ -440,6 +448,7 @@ Ada 36
 Bo 21
 false -1
 [49,81]
+[2,5,9] [casa,re,a]
 [[1,2],[30,4]]
 uno
 9 PERCHÉ no 7 e
@@ -841,51 +850,10 @@ func array[str]! dividi(str! s, str! sep)
   result.Append(resto)
 end
 
--- ordina a sul posto; prima(x, y) dice se x va prima di y
-func bool! crescente(any x, any y)
-  result := x < y
-end
-proc ordina(array[any]! a, (bool!: any, any)! prima := crescente)
-  ordinaTratto(a, 0, a.Len - 1, prima)
-end
-proc ordinaTratto(array[any]! a, int! lo, int! hi, (bool!: any, any)! prima)
-  if lo < hi
-    var int! i := lo, j := hi
-    var any perno := a[(lo + hi) div 2], t
-    while i <= j
-      while prima(a[i], perno)
-        i := i + 1
-      end
-      while prima(perno, a[j])
-        j := j - 1
-      end
-      if i <= j
-        t := a[i]
-        a[i] := a[j]
-        a[j] := t
-        i := i + 1
-        j := j - 1
-      end
-    end
-    ordinaTratto(a, lo, j, prima)
-    ordinaTratto(a, i, hi, prima)
-  end
-end
-
-func bool! piuLunga(any x, any y)
-  result := x.Len > y.Len
-end
-
 ? unisci(["a", "b", "c"], ", "), " ", dividi("x;y;;z", ";")
-var array[int] n := [5, 2, 9, 1]
-ordina(n)
-var array[str] p := ["re", "casa", "a"]
-ordina(p, piuLunga)
-? n, " ", p
 ```
 ```output
 a, b, c [x,y,,z]
-[1,2,5,9] [casa,re,a]
 ```
 
 ## 14. Un programma completo
@@ -974,6 +942,7 @@ cane 1
 | `var array[int] a := [1]⏎? a.Len()` | `call (with interpreter) not implemented` | `a.Len` |
 | `var array[int] a := [1]⏎? a = [1]` | `eq not implemented` | confronta gli elementi |
 | `? [1] + [2]` | `plus not implemented` | `Append` in un ciclo |
+| `func int! f(int a, int b) pure⏎  result := a - b⏎end⏎? [2, 1].Sort(f)` | `is not compatible with type Compare` | dichiarare `<Compare[int]>` dopo i parametri e tornare `-1`, `0` o `1` |
 | `var str s := "abc"⏎? s[0]` | `slice not implemented` | `s.Substr(0, 1)` |
 | `var dict[int] d := {}⏎? d["z"]` | `z: key not found in dict` | `d.Get("z", 0)` o `d.Has("z")` |
 | `class C⏎end⏎var C c := new C()` | `unexpected name 'C'` | `C()` |
