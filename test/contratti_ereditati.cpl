@@ -1,0 +1,257 @@
+-- i post ereditati (change contratti-ereditati): il metodo ridefinito mantiene anche quelli della base, con i
+-- parametri passati da chi chiama, se all'ingresso valeva il pre della base
+import contratti_ereditati_mod
+class Conto
+  var int! saldo := 100
+  proc Preleva(int! amount)
+    pre amount > 0
+    saldo := saldo - amount
+    post saldo = old.saldo - amount
+  end
+  func int! Meta(int! n)
+    pre n mod 2 = 0
+    var int k := n div 2
+    result := k
+    post result * 2 = n : "meta"
+    post result = k                       -- una variabile del corpo: non si eredita
+  end
+end
+
+class ConCommissione(Conto)
+  proc Preleva(int! amount)
+    amount := amount + 1
+    inherited(amount)
+    post old.amount + 1 = amount          -- un parametro assegnato dal corpo: non si eredita
+  end
+end
+class Largo(Conto)
+  proc Preleva(int! amount)
+    if amount > 0
+      inherited(amount)
+    end
+  end
+  func int! Meta(int! n)
+    result := iif(n = 6, 4, n div 2)
+  end
+end
+-- la promessa arriva anche piu' in basso, e inherited(...) controlla quella della versione chiamata
+class Sotto(Largo)
+  proc Preleva(int! amount)
+    inherited(amount)
+    saldo := saldo - 1
+  end
+end
+class Chiama(ConCommissione)
+  proc Preleva(int! amount)
+    inherited(amount)
+    saldo := saldo + 1
+  end
+end
+
+proc prova(any f, any x)
+  try
+    f(x)
+    ? "ok"
+  catch (error e)
+    ? e.Module(), ":", e.Line(), ": ", e.Message()
+  end
+end
+var Conto! c := Conto()
+prova(c.Preleva, 10)
+c := ConCommissione()
+prova(c.Preleva, 10)
+c := Largo()
+prova(c.Preleva, 10)
+prova(c.Preleva, -10)                     -- fuori dal pre di Conto, che per -10 non promette niente
+prova(c.Meta, 4)
+prova(c.Meta, 5)
+prova(c.Meta, 6)
+? c.saldo
+prova(Sotto().Preleva, 1)
+prova(Sotto().Preleva, 0)
+prova(Chiama().Preleva, 1)
+
+-- "not liskov": una classe aperta non promette i suoi post, ma quelli che ha ereditato si'
+class Aperta not liskov
+  func int! g(int! x)
+    result := x + 1
+    post result > x
+  end
+end
+class A1(Aperta)
+  func int! g(int! x)
+    result := x
+  end
+end
+class Semi(Conto) not liskov
+  func int! Meta(int! n)
+    result := n div 2
+    post result < 100
+  end
+end
+class Fine(Semi)
+  func int! Meta(int! n)
+    result := iif(n = 6, 4, n div 2)
+  end
+end
+prova(A1().g, 1)
+prova(Fine().Meta, 1000)
+prova(Fine().Meta, 6)
+
+-- le interfacce, anche con un metodo che viene da una base; due basi
+class Crescente
+  func int! g(int! x)
+    result := x + 1
+    post result > x
+  end
+end
+class Fermo
+  func int! g(int! x)
+    result := x
+  end
+end
+class C1 <Crescente>
+  func int! g(int! x)
+    result := x
+  end
+end
+class C2(Fermo) <Crescente>
+end
+class Pari
+  func int! g(int! x)
+    result := x * 2
+    post result mod 2 = 0 : "pari"
+  end
+end
+class Due(Crescente, Pari)
+  func int! g(int! x)
+    result := x + 1
+  end
+end
+prova(C1().g, 1)
+prova(C2().g, 1)
+prova(Due().g, 1)
+prova(Due().g, 2)
+
+-- un altro modulo: l'errore e' sulla riga del post della base
+class Mia(contratti_ereditati_mod.Base)
+  proc su(int! k)
+    n := n + k + 1
+  end
+end
+prova(Mia().su, 1)
+prova(Mia().su, 0)
+
+-- per nome, per referenza (il post vede la variabile di chi chiama), variadici, default della derivata
+class R
+  proc due(int! a, int@ b, int c ...)
+    b := a + c.Len
+    post b >= a : "b"
+  end
+  proc def(int! a := 1)
+    post a < 5 : "a"
+  end
+end
+class R1(R)
+  proc due(int! a, int@ b, int c ...)
+    b := a - 1 + c.Len
+  end
+  proc def(int! a := 7)
+  end
+end
+var int b := 0
+var R! r := R1()
+r.due(3, @b, 1, 2)
+? b
+try
+  r.due(b := @b, a := 3)
+catch (error e)
+  ? e.Line(), ": ", e.Message(), " ", b
+end
+try
+  r.def()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+
+-- stati e invarianti: prima i post, poi l'invariante; un pre che non si puo' valutare non vale
+class S
+  var bool! aperto := false
+  var int! n := 0
+  invariant n >= 0 : "n"
+  with aperto Aperto
+    proc chiudi() >> not aperto
+      aperto := false
+    end
+  end
+  proc metti(any v)
+    pre v > 0
+    n := v
+    post n = v
+  end
+end
+class S1(S)
+  proc chiudi()
+  end
+  proc metti(any v)
+    n := iif(v = nil, 0, -1)
+  end
+end
+var S! s := S1()
+s.chiudi()                                -- S.chiudi non si potrebbe chiamare: niente da mantenere
+s.aperto := true
+try
+  s.chiudi()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+prova(s.metti, nil)
+prova(s.metti, 3)
+prova(s.metti, -3)
+
+-- classi generiche; un errore dentro il corpo resta il suo
+class [T] pila
+  var array[T] a := []
+  func int quanti()
+    result := a.Len
+    post result = a.Len
+  end
+end
+class [T] pilaRotta(pila[T])
+  func int quanti()
+    result := a.Len + 1
+  end
+end
+proc proc_quanti(int x)
+  pilaRotta[int]().quanti()
+end
+prova(proc_quanti, 0)
+class Rotto(Conto)
+  proc Preleva(int! amount)
+    raise("corpo")
+  end
+end
+prova(Rotto().Preleva, 1)
+
+-- quantificatori e chiamate dentro un post ereditato
+func int doppio(int x) pure
+  result := x * 2
+end
+class Ordina
+  func array[int]! fai(array[int]! a)
+    result := a
+    post all int i := 1 to result.Len - 1 : result[i - 1] <= result[i]
+    post result.Len = a.Len and doppio(2) = 4 : "len"
+  end
+end
+class Ordina1(Ordina)
+  func array[int]! fai(array[int]! a)
+    result := a.Clone()
+    if a.Len = 3
+      result.Append(9)
+    end
+  end
+end
+prova(Ordina1().fai, [1, 2])
+prova(Ordina1().fai, [2, 1])
+prova(Ordina1().fai, [1, 2, 3])

@@ -296,3 +296,9 @@ redef_liskov:68: array[str!]: value nil is not compatible with type str!
 redef_liskov:74: parameter 'n' passed twice calling versa
 redef_liskov:128: n: value nil is not compatible with type int!
 redef_liskov:145: assert failed
+contratti_ereditati:9: contratti_ereditati.ConCommissione.Preleva does not keep the post of contratti_ereditati.Conto.Preleva
+contratti_ereditati:18: pre failed
+contratti_ereditati:26: pre failed
+contratti_ereditati:13: contratti_ereditati.Largo.Max does not keep the post of contratti_ereditati.Conto.Max
+contratti_ereditati:78: assert failed
+chiamate_metodi:7: chiamate_metodi.D.m does not keep the post of chiamate_metodi.A.m

@@ -665,6 +665,13 @@ public:
   virtual void exec(interp&) const override {}
 };
 
+// POSTS (change contratti-ereditati): solo un segno, dove cominciano i post di un metodo
+class pcodePosts: public pcode {
+public:
+  pcodePosts(){code=P_POSTS;}
+  virtual void exec(interp&) const override {}
+};
+
 // NATIVE_ARGS n (change librerie-native): in testa al corpo di una func/proc native, controlla sempre i
 // tipi dei suoi n parametri, come fa un built-in: il C++ si fida
 class pcodeNativeArgs: public ipcode {

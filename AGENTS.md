@@ -934,7 +934,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 170 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 171 of the 179 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1256,8 +1256,8 @@ the third field restricts `metodoDelleBasi` to `baseClasses[k]` (`inherited: <m>
 q`). Elsewhere (module, module funcs, attribute initializers, a class without `X` among its direct
 bases: an indirect ancestor does not count) `X.m` is the old class access, same p-code. The frame and
 `procObj::call` are untouched (callgrind: same `Ir` per call on `fib(22)` and a method loop); a
-`LOAD_INHERITED` without operand (old p-code) is still `pcode not implemented`. `verify`: opaque (row
-in `effetto()`). Not done: choosing the base with multiple inheritance (`inherited(B1).p()`),
+`LOAD_INHERITED` without operand (old p-code) is still `pcode not implemented`. `verify`: resolved
+(change contratti-ereditati). Not done: choosing the base with multiple inheritance (`inherited(B1).p()`),
 accessors of the base. Fixtures: `test/inherited.cpl` (+ `test/inherited_mod.cpl`, empty `.out`),
 `test/inherited_err.cpl`, `test/verifica/inherited.cpl`.
 
@@ -1602,7 +1602,7 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 (`corpo_eol` records it: after `IMPLEMENTS`/`LOCAL`, before the `pre`s); then `LOAD_LOCAL old.x
 <pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
 (hidden names are declared before body vars, the saves come before them in the text). Functions
-without contracts emit the same p-code as before. Not done: contracts of interfaces and their inheritance, `--contracts` levels (laws of abstract
+without contracts emit the same p-code as before. Not done: `--contracts` levels (laws of abstract
 funcs are tests, see "Laws and tests"). The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
 B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
@@ -2019,13 +2019,24 @@ of before stay good.
 the same messages; an unmodelled type is `not proved`. Imported modules are now read before the units are built (`collegaImport` inside `dividiInUnita`), so parameters of type `q.C` are known.
 `classeTermine`: the class of an object is a fixed SMT predicate per class, with the implications between classes (`is` twice gives the same answer). `chiamataNonEsatta` (receiver of a non-exact class): a
 bound method gives the obligations on the arguments of a resolved call (too many or missing ones `not proved`: a derived class may take them) and a result of the declared type; an open one gives
-`call of C.m`, one reason per known version that does not take the arguments, never `refuted`, listed only when not proved; body and contracts are still unknown. `controllaRistretti`: a write
+`call of C.m`, one reason per known version that does not take the arguments, never `refuted`, listed only when not proved; the body is still unknown (contracts: change contratti-ereditati, next paragraph). `controllaRistretti`: a write
 to an open attribute must fit the known classes that narrow it. Obligations of one group (`Obbligo::gruppo`, `motivo`) are printed as one line with `reason:`. Derived classes in modules that `verify` does not read are not seen.
 Callgrind: start-up only (`fib(18)` 10.046.254 -> 10.046.836, method loop 50.962.056 -> 50.966.125). Random programs, declarations and calls against the interpreter:
-`liskov_casuali.py <first seed> <count> <dir> [<verify>]` (120 of them in `verify_test.sh`; it finds three `verify` broken on purpose). Not done: comparing and inheriting `pre`/`post`
-(`liskov.cpl` 9.4), `redef T x := e`, opening one method only. Fixtures: `test/liskov.cpl` (+ `liskov_mod.cpl`), `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, `dichiarazioni/c40`-`c63`,
+`liskov_casuali.py <first seed> <count> <dir> [<verify>]` (120 of them in `verify_test.sh`; it finds three `verify` broken on purpose). Not done: `redef T x := e`, opening one method only. Fixtures: `test/liskov.cpl` (+ `liskov_mod.cpl`), `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, `dichiarazioni/c40`-`c63`,
 `domande_test.sh`. Manuals: `docs/classi in cpl2.md` 2.4, 2.5, 6, `docs/verify in cpl2.md` 5.4. Design notes: `liskov.cpl`. Spec: `openspec/specs/liskov-classes`,
 `attribute-narrowing` (plus requirements in `contract-verifier`, `native-translation`, `code-questions`); the change is archived as `2026-12-26-redef-e-liskov`.
+
+**Inherited contracts** (change contratti-ereditati): a method that redefines one of a base, or implements one of `<I>`, must also keep its `post`s: always checked, also without `-c`, after its own ones and before the invariants
+(`m.D.p does not keep the post of m.C.p[: msg]`, on the line of the base's `post`), with the parameter values **passed by the caller**, and only if the base's `pre`s (and state) held at entry; a `pre` that cannot be evaluated counts as false. A stricter `pre` is
+reported only by `verify`. P-code: `POSTS` (179, a no-op, no version bump) before the `post`s of a method (`contrattiChiudi`); a `.pcd` without it promises nothing; `hashIstr` and `pcodeLeggi` skip it. Runtime: `calcolaPromesse` at `ENDCLASS` fills
+`classObj::promesse` (what derived classes must keep) and `ereditate` (what this class's method must keep); a class `not liskov` adds none of its own but passes on those it got; `Init`, `Done` and generic methods are out, and so is a `post` naming a body variable or a
+non-`@` parameter that the body assigns (`leggiPromessa`; **the same rule is in `dividiInUnita` of `verify.cpp`: a new pcode that writes a variable by name goes in both**). Only a method with something to keep is bound as `methObjInv`/`methFuncObjInv`, whose call goes through
+`chiamaPromesse`: a frame of the base method for its head and `post`s, stopped by `pcodeAssert` through `thePromessa`; it runs with `ciclo()`, never `run()`. `corpoDiretto` refuses such methods. `verify`: `apriPromesse`/`chiudiPromesse` give `pre wider than C.m` and `post of C.m`
+(`Obbligo::sempre`: refuted also on approximate values when the path is certain and no value satisfies it); on a non-exact receiver `preNonEsatto` gives `pre of C.m`, never refuted nor assumed, and `preparaAttese`/`applicaAttese` assume the promised `post`s under their
+`pre`s; `inherited` is resolved (`Val::daCls`). Contracts of a class of another module are `not proved` with a reason. Callgrind: start-up only (`fib(18)` 10.046.555 -> 10.046.939, method loop 47.864.516 -> 47.868.203). Random hierarchies against a Python model:
+`contratti_casuali.py <first seed> <count> <dir> [<verify>]` (25 of them in `verify_test.sh`). Decided by the project owner (2026-12-26): no `pre` inherited, always on; an option turning **all** contracts off will be a change of its own. Not done: that option, invariants added by a derived class, contracts of
+generic methods. Fixtures: `test/contratti_ereditati.cpl` (+ `_mod`), `test/verifica/contratti_ereditati.cpl` (+ `_q`). Manuals: `docs/contratti in cpl2.md` 8.1, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/inherited-contracts` (plus requirements in `contract-verifier`,
+`native-translation`); the change is archived as `2026-12-26-contratti-ereditati`.
 
 **`reads` and `modifies`** (change reads-modifies): clauses among the modifiers after the parameters (`modif_funz`; each once, not with `pure`): module
 variables, imported modules (also those of a `from`), `nil` = none, `?` = to be filled by `elaborate`. Both are reserved words. The compiler checks only the
@@ -3285,8 +3296,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `@`/variadic) with `chiamataRisolta(g, arg, qui, nullptr, &receiver)`, which sets `Esec::haThis`/
   `thisLegato` on the head and tail runs: `P_THIS` gives the receiver there. Obligations are `pre of
   A.m` (the declaring class, also for an inherited method). Receivers that may be of a derived class
-  (parameters, attributes, `this`, bare `m()`) stay opaque: owner's decision (2026-12-21), a
-  redefinition, even in another module, does not inherit contracts. Also: in a method `LOAD` of a
+  (parameters, attributes, `this`, bare `m()`) are not resolved: only the contract of the declared class
+  is used (change contratti-ereditati). Also: in a method `LOAD` of a
   module class, alias or enum is that type when the class has the name in its `CLASSUSE`
   (`classeBloccaNome`; `tipoDiModulo`, or `leggiModulo` for a class, also in a func for a class
   declared after it), so `is(this, C)` works in methods. Not done: constructors with `Init`, generic

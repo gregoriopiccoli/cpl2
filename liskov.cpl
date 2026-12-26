@@ -2,7 +2,7 @@
    LISKOV E NON LISKOV: NOTE PER DECIDERE COME PROCEDERE                          2026-12-26
 
    FATTO: i passi 9.1, 9.2, 9.3 e 9.5 (change redef-e-liskov); i manuali sono docs/classi in
-   cpl2.md 2.4 e 2.5, docs/verify in cpl2.md 5.4. Resta il 9.4, i contratti. Le sezioni da 2 a 4
+   cpl2.md 2.4 e 2.5, docs/verify in cpl2.md 5.4. Il 9.4 e' la change contratti-ereditati. Le sezioni da 2 a 4
    descrivono com'era PRIMA della change.
 
    Solo note: questo file non contiene codice da eseguire. Parte da c2.cpl (gli animali e il
@@ -400,7 +400,7 @@
 /* ------------------------------------------------------------------------------------------
    9. PROPOSTA, IN CINQUE PASSI
 
-   I passi 9.1, 9.2, 9.3 e 9.5 sono la change redef-e-liskov. Il 9.4 e' la change dopo.
+   I passi 9.1, 9.2, 9.3 e 9.5 sono la change redef-e-liskov, il 9.4 la change contratti-ereditati.
 
    9.1 verify non tace piu' (nessuna modifica al linguaggio)                      FATTO
 
@@ -511,7 +511,18 @@
    I .pcd gia' compilati non cambiano. Una classe compilata d'ora in poi dice sempre se e' aperta
    (un pcode nuovo); una che non lo dice e' di prima: e' aperta, e non le si controlla niente.
 
-   9.4 i contratti dei metodi vincolati                                           PROPOSTA
+   9.4 i contratti dei metodi vincolati                                           FATTO
+
+   Com'e' (docs/contratti in cpl2.md 8.1). DECISO il 2026-12-26:
+     - il post ereditato si controlla sempre, anche senza -c; un'opzione per spegnere tutti i
+       contratti sara' una change a parte
+     - legge i valori passati da chi chiama, non quelli che la ridefinizione assegna
+     - senza pre la ridefinizione accetta tutto; un pre piu' severo lo dice solo verify
+     - le interfacce <I> allo stesso modo; gli invarianti aggiunti da una derivata, dopo
+   Trovato facendola: il post vale solo se all'ingresso valeva il pre della base (come in
+   Eiffel), e non si eredita se nomina una variabile del corpo o un parametro che il corpo
+   assegna. Quello che segue e' la proposta di prima, e descrive com'era.
+
 
    Perche' e' un passo a parte: una firma si confronta e basta, un contratto vale per tutti i
    valori. Per sapere se "n <= 10" e' piu' severo di "n <= saldo" serve una dimostrazione, e

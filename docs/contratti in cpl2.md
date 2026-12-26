@@ -497,8 +497,73 @@ class Conto
 end
 ```
 
-Un metodo che ne ridefinisce un altro **non eredita** i contratti della base: ha solo i suoi. Anche
-l'eredità dei contratti delle interfacce non c'è ancora.
+### 8.1 I contratti ereditati
+
+Chi ha in mano un `Conto` legge il contratto di `Conto` e ci conta, anche se l'oggetto è di una classe derivata. Per questo un
+metodo ridefinito deve mantenere anche i **`post`** della base, oltre ai suoi:
+
+```
+class Conto
+  var int! saldo := 0
+  proc Preleva(int! importo)
+    pre importo > 0 and importo < 1000
+    post saldo = old.saldo - importo
+    saldo := saldo - importo
+  end
+end
+class ConCommissione(Conto)
+  proc Preleva(int! importo)
+    importo := importo + 1
+    inherited(importo)
+  end
+end
+class Limitato(Conto)
+  proc Preleva(int! importo)
+    pre importo > 0 and importo <= 10
+    inherited(importo)
+  end
+end
+proc paga(Conto! c)
+  var int! prima := c.saldo
+  c.Preleva(50)
+  assert c.saldo = prima - 50
+end
+```
+
+`paga(ConCommissione())` si ferma sulla riga del `post` di `Conto`, sempre, anche senza `-c`:
+
+```
+m:5: m.ConCommissione.Preleva does not keep the post of m.Conto.Preleva
+```
+
+Se il `post` ha un messaggio, segue dopo i due punti. Le regole:
+
+- il `post` della base vede i parametri **passati da chi chiama**, anche se la ridefinizione li cambia: qui 50, non 51. Un
+  parametro `@` è la variabile di chi chiama, con il valore finale;
+- vale solo se all'ingresso valevano i `pre` della base. Una ridefinizione può accettare di più, e per quei valori la base non
+  prometteva niente;
+- il **`pre`** non si eredita: una ridefinizione senza `pre` accetta tutto. Un `pre` più severo di quello della base è
+  sbagliato, ma lo dice solo `verify`, perché serve una dimostrazione: quando il programma gira si ferma lì, con `pre failed`;
+- lo stesso per le interfacce `<I>`, e per tutte le classi sotto, anche se in mezzo c'è un'altra ridefinizione;
+- una classe `not liskov` (`docs/classi in cpl2.md` 2.4) non promette i suoi `post`; passa quelli che ha ereditato;
+- non si ereditano i `post` che nominano una variabile del corpo, o un parametro che il corpo assegna: parlano di valori che chi
+  chiama non conosce. Nemmeno quelli di `Init`, di `Done` e dei metodi generici.
+
+Quando la base promette troppo ci sono due rimedi: un `post` più debole (`saldo <= old.saldo - importo`) o `not liskov`.
+
+`verify` trova i due errori senza eseguire niente, e dimostra l'`assert` di `paga` per ogni `Conto`, anche di classi non ancora
+scritte:
+
+```
+$ ./verify --no-overflow m
+m:12: pre of Conto.Preleva refuted
+  counterexample: importo = 999, this.saldo = 0
+m:13: post of Conto.Preleva refuted
+  counterexample: importo = 1, this.saldo = 0
+m:17: pre wider than Conto.Preleva refuted
+  counterexample: importo = 11, this.saldo = 0
+verify: 15 proved (2 assuming attributes), 3 refuted, 0 not proved
+```
 
 Un metodo scritto dentro uno **stato** della classe (`with` nel corpo, `docs/classi in cpl2.md`,
 sezione 9) ha un `pre` implicito: l'istanza deve essere nello stato, altrimenti `m: the instance is
@@ -650,7 +715,7 @@ l'esecuzione si fermerebbe prima.
 - Invarianti: un invariante di un `repeat` è per `verify` un semplice `assert` in fondo al corpo, e un
   invariante che contiene un quantificatore non diventa un'ipotesi in testa al ciclo; gli invarianti
   delle classi generiche e di altri moduli non sono usati da `verify`.
-- I contratti delle interfacce e la loro eredità; l'eredità dei contratti nelle ridefinizioni. Le
+- **Contratti ereditati:** quelli dei metodi generici; gli invarianti che una derivata aggiunge su un attributo ereditato. Le
   leggi delle funzioni astratte ci sono, come test e, se a una riga, come ipotesi di `verify`
   (`docs/leggi in cpl2.md`); `verify` non le dimostra e non usa quelle con un corpo.
 - Livelli per spegnere i controlli a runtime (`--contracts`), e la rimozione dal `.pcd` dei controlli

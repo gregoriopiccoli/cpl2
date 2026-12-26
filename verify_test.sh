@@ -231,5 +231,9 @@ fi
 mkdir "$tmp/casuali_liskov"
 if casuali=$(python3 "$qui/liskov_casuali.py" 300 120 "$tmp/casuali_liskov"); then passati=$((passati+1))
 else fallito "liskov_casuali"; echo "$casuali" >&2; fi
+# change contratti-ereditati: gerarchie casuali con pre, post e inherited contro un modello in Python
+mkdir "$tmp/casuali_contratti"
+if casuali=$(python3 "$qui/contratti_casuali.py" 100 25 "$tmp/casuali_contratti" "$qui/verify"); then passati=$((passati+1))
+else fallito "contratti_casuali"; echo "$casuali" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

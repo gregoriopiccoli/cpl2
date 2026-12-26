@@ -508,6 +508,8 @@ derivate di `Mucca`. Un'altra parola è un errore: `only 'liskov' or 'not liskov
 `liskov` non è una parola riservata: vale solo lì. Le classi di un `.pcd` compilato prima di questa regola restano aperte, e
 non si controllano.
 
+Con la firma si tengono anche i `post`: una ridefinizione deve rispettare quelli della base (`docs/contratti in cpl2.md` 8.1).
+
 ### 2.5 Restringere un attributo: `redef`
 
 Un attributo ereditato non si dichiara di nuovo, ma una derivata può dargli un tipo più stretto con `redef`, se la classe che lo

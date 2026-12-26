@@ -1,0 +1,71 @@
+contratti_ereditati:3: import contratti_ereditati_q proved
+contratti_ereditati:7: operand proved assuming attributes
+contratti_ereditati:7: operand proved
+contratti_ereditati:8: operand proved
+contratti_ereditati:8: overflow proved
+contratti_ereditati:8: type of saldo proved
+contratti_ereditati:9: operand proved
+contratti_ereditati:9: overflow proved
+contratti_ereditati:9: operand proved
+contratti_ereditati:9: post proved
+contratti_ereditati:13: post proved
+contratti_ereditati:15: class Conto proved
+contratti_ereditati:18: operand proved assuming attributes
+contratti_ereditati:18: operand proved
+contratti_ereditati:18: pre wider than Conto.Preleva refuted
+  counterexample: amount = 999, this.saldo = 999999
+contratti_ereditati:19: overflow proved
+contratti_ereditati:20: pre of Conto.Preleva proved
+contratti_ereditati:21: overflow proved
+contratti_ereditati:21: post proved
+contratti_ereditati:21: post of Conto.Preleva refuted
+  counterexample: amount = 1, this.saldo = 0
+contratti_ereditati:23: class ConCommissione proved
+contratti_ereditati:26: operand proved assuming attributes
+contratti_ereditati:26: operand proved
+contratti_ereditati:26: pre wider than Conto.Preleva refuted
+  counterexample: amount = 999, this.saldo = 999999
+contratti_ereditati:27: pre of Conto.Preleva proved
+contratti_ereditati:28: post of Conto.Preleva proved
+contratti_ereditati:29: class Limitato proved
+contratti_ereditati:32: overflow proved
+contratti_ereditati:32: operand proved assuming attributes
+contratti_ereditati:32: operand proved
+contratti_ereditati:32: pre wider than Conto.Preleva proved
+contratti_ereditati:34: pre of Conto.Preleva proved
+contratti_ereditati:36: post of Conto.Preleva proved
+contratti_ereditati:39: post of Conto.Max refuted
+  counterexample: a = -1, b = 0
+contratti_ereditati:40: class Largo proved
+contratti_ereditati:47: post of Conto.Max proved
+contratti_ereditati:48: class Sotto proved
+contratti_ereditati:52: post proved
+contratti_ereditati:54: class Aperto proved
+contratti_ereditati:60: class A1 proved
+contratti_ereditati:62: pre wider than contratti_ereditati_q.Lontano.p not proved
+  reason: the contract is in another module
+contratti_ereditati:62: post of contratti_ereditati_q.Lontano.p not proved
+  reason: the contract is in another module
+contratti_ereditati:66: class Vicino proved
+contratti_ereditati:70: operand proved assuming attributes
+contratti_ereditati:70: operand proved
+contratti_ereditati:71: type of prima proved
+contratti_ereditati:72: pre of Conto.Preleva proved
+contratti_ereditati:73: operand proved
+contratti_ereditati:73: overflow proved
+contratti_ereditati:73: operand proved
+contratti_ereditati:73: assert proved
+contratti_ereditati:74: assert proved
+contratti_ereditati:77: pre of Conto.Preleva not proved
+  possible counterexample: c = <other value>, n = 0
+contratti_ereditati:78: assert refuted
+  counterexample: c = <other value>, n = 0
+contratti_ereditati:81: operand not proved
+  possible counterexample: a = <other value>
+contratti_ereditati:81: assert not proved
+  possible counterexample: a = <other value>
+contratti_ereditati:86: pre of Largo.Preleva proved
+contratti_ereditati:87: overflow proved
+contratti_ereditati:87: operand proved
+contratti_ereditati:87: assert proved
+verify: 50 proved (5 assuming attributes), 5 refuted, 5 not proved

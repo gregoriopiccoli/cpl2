@@ -257,6 +257,7 @@ pcode* makePCode(int c,const char* s){
 	case P_GENERATOR: return new pcodeGenerator();
 	case P_YIELD: return new pcodeYield();
 	case P_QUESTION: return new pcodeQuestion();
+	case P_POSTS: return new pcodePosts();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);
 	case P_PURE_READ: return new pcodePureRead(s);
@@ -1366,6 +1367,8 @@ public:
 	int pos=posizioneDi(intern);
 	return pos>=0?valori[pos]:nullptr;
   }
+  // il parametro in posizione pos di un frame preparato, con un valore gia' adattato e controllato
+  void mettiSlot(int pos,obj* tipo,obj* value) {valori[pos]=value;tipi[pos]=tipo;}
   // assegna il nome di questo livello in posizione pos, con adattamento e check del tipo dichiarato
   // dichiara lo slot pos (parametro di un frame preparato) con adattamento e check del tipo, senza ricerche
   // adattabile=false: il tipo non puo' adattare nessun valore (precalcolato, vedi tipoAdattabile)
@@ -5224,6 +5227,16 @@ public:
 };
 
 void eliminaTipoAstratta(tipo* t);
+// change contratti-ereditati: il contratto di un metodo di una classe che le derivate devono mantenere. inizio..testa:
+// salvataggi di old, stato e pre (conPre: l'ultima istruzione e' un PRE); post: gli intervalli dei post che non
+// nominano variabili del corpo ne' parametri assegnati dal corpo, ognuno fino al suo POST
+class procObj;
+struct promessa {
+  const procObj* m=nullptr;
+  int testa=0;
+  bool conPre=false;
+  vector<pair<int,int>> post;
+};
 class procObj : public obj {
 protected:
   friend class methObj;
@@ -5241,6 +5254,9 @@ public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
   const pcodeProgram* programma() const {return &prg;}  // change oggetti-cpp: dove sta il corpo
   int inizioCorpo() const {return pc;}
+  int nomeIntern() const {return name;}
+  // change contratti-ereditati: come chiama, controllando anche i post promessi dalle basi
+  void chiamaPromesse(int cnt,interp& in,bool nomi,instanceObj* inst,const vector<promessa>& pp);
   bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
   bool astratto=false;     // il corpo e' ABSTRACT (change leggi-e-test)
   vector<procObj*> implementa;  // le astratte dichiarate con <f> (IMPLEMENTS_FUNC, change leggi-e-test)
@@ -5691,6 +5707,10 @@ public:
   // ristretti: gli attributi ereditati con un tipo piu' stretto (redef), in ordine
   int liskov=-1;
   ankerl::unordered_dense::map<int,classObj*> vincolati;
+  // change contratti-ereditati, per nome di metodo: i contratti che le derivate devono mantenere, e quelli delle
+  // basi che il metodo di questa classe deve mantenere. I metodi li tengono vivi le basi
+  ankerl::unordered_dense::map<int,vector<promessa>> promesse,ereditate;
+  void calcolaPromesse();
   vector<pair<int,obj*>> ristretti;
   obj* restringi(int k,classObj* d,int pos);               // il tipo di redef per l'attributo k della base d, nullptr se non c'e'
   void checkRistretti();
@@ -6218,35 +6238,44 @@ public:
 // fuori dall'istanza (il chiamante non e' un metodo in esecuzione su di essa) controlla gli invarianti
 // all'uscita normale. Solo queste classi pagano: nuovoMetodoLegato sceglie la sottoclasse
 static void invariantiDopoChiamata(instanceObj* inst,interp& in,const string& chi);
+// (change contratti-ereditati) la stessa sottoclasse controlla i post promessi dalle basi
+static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c);
 class methObjInv: public methObj {
 public:
-  using methObj::methObj;
+  bool inv;
+  const vector<promessa>* er;                              // della classe che ha dato il metodo; nullptr se non ce ne sono
+  methObjInv(instanceObj* i,const procObj* p,bool v,const vector<promessa>* e):methObj{i,p},inv{v},er{e}{}
   virtual void call(int n,interp& in) override {
-	bool esterno=in.context->istanzaThis()!=inst;
-	methObj::call(n,in);
+	bool esterno=inv && in.context->istanzaThis()!=inst;
+	if (er) chiamaPromesse(n,in,false,inst,*er);
+	else methObj::call(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
   virtual void callPerNome(int n,interp& in) override {
-	bool esterno=in.context->istanzaThis()!=inst;
-	methObj::callPerNome(n,in);
+	bool esterno=inv && in.context->istanzaThis()!=inst;
+	if (er) chiamaPromesse(n,in,true,inst,*er);
+	else methObj::callPerNome(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
 };
 class methFuncObjInv: public methFuncObj {
 public:
-  using methFuncObj::methFuncObj;
+  bool inv;
+  const vector<promessa>* er;
+  methFuncObjInv(instanceObj* i,const funcObj* f,bool v,const vector<promessa>* e):methFuncObj{i,f},inv{v},er{e}{}
   virtual void call(int n,interp& in) override {
-	bool esterno=in.context->istanzaThis()!=inst;
-	methFuncObj::call(n,in);
+	bool esterno=inv && in.context->istanzaThis()!=inst;
+	if (er) chiamaPromesse(n,in,false,inst,*er);
+	else methFuncObj::call(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
   virtual void callPerNome(int n,interp& in) override {
-	bool esterno=in.context->istanzaThis()!=inst;
-	methFuncObj::callPerNome(n,in);
+	bool esterno=inv && in.context->istanzaThis()!=inst;
+	if (er) chiamaPromesse(n,in,true,inst,*er);
+	else methFuncObj::callPerNome(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
 };
-static obj* nuovoMetodoLegato(instanceObj* i,const obj* m);
 
 // change done-e-call: il Done della classe legato all'istanza. Il corpo si esegue una volta sola, e senza
 // gli invarianti: l'oggetto non serve piu'. inherited() lega invece il Done della base, un metodo come gli altri
@@ -6575,7 +6604,7 @@ public:
   }
   virtual obj* slice(const obj* idx) override {return istanzia(vector<obj*>{const_cast<obj*>(idx)});}
   obj* istanzia(const vector<obj*>& argomenti) {return lega(t->istanzia(argomenti));}
-  obj* lega(obj* f) {return nuovoMetodoLegato(inst,f);}
+  obj* lega(obj* f);
 };
 
 // come valore: un'istanziazione di un template di metodo letto dalla classe (C.m[int]) e' non legata
@@ -6628,20 +6657,27 @@ void classObj::store(int intern, obj* value) {
 // il metodo dello slot pos della classe (un metodo speciale, controllato da checkMetodiSpeciali)
 // legato all'istanza: lo slot dell'istanza non si materializza, quindi la sua stampa non cambia
 obj* classObj::legaMetodo(int pos,instanceObj* i){
-  return nuovoMetodoLegato(i,slot(pos));
+  return nuovoMetodoLegato(i,slot(pos),this);
 }
 
 // un metodo (proc o func) legato all'istanza; con gli invarianti la sottoclasse che li controlla
-static obj* nuovoMetodoLegato(instanceObj* i,const obj* m){
+// c: la classe da cui viene (quella dell'istanza, o la base di inherited), per i post che m deve mantenere
+obj* templateLegato::lega(obj* f) {return nuovoMetodoLegato(inst,f,inst->classe());}
+static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c){
   bool inv=!i->classe()->invarianti.empty();
+  const vector<promessa>* er=nullptr;
+  if (!c->ereditate.empty()) {
+	auto it=c->ereditate.find(static_cast<const procObj*>(m)->nomeIntern());
+	if (it!=c->ereditate.end()) er=&it->second;
+  }
   if (const_cast<obj*>(m)->procType()==2) {
 	const funcObj* f=static_cast<const funcObj*>(m);
-	if (inv) return new methFuncObjInv(i,f);
+	if (inv || er) return new methFuncObjInv(i,f,inv,er);
 	return new methFuncObj(i,f);
   }
   const procObj* p=static_cast<const procObj*>(m);
   if (i->classe()->posDone>=0 && m==i->classe()->slot(i->classe()->posDone)) return new methObjDone(i,p);
-  if (inv) return new methObjInv(i,p);
+  if (inv || er) return new methObjInv(i,p,inv,er);
   return new methObj(i,p);
 }
 
@@ -6653,6 +6689,7 @@ static obj* nuovoMetodoLegato(instanceObj* i,const obj* m){
 // ambiguita' le basi col nome semplice se sono nel modulo della classe, altrimenti <modulo>.<nome>
 __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj* i,int base){
   obj* trovato=nullptr;
+  classObj* da=nullptr;
   string nome=theStringIntern.get(intern);
   if (base>=0){
 	if (base>=(int)baseClasses.size()) throw domain_error("inherited: invalid base");
@@ -6660,6 +6697,7 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	int pos=b->posizioneDi(intern);
 	if (pos<0) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
 	trovato=b->slot(pos);
+	da=b;
 	if (trovato->procType()==0 && !trovato->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
   } else {
 	vector<classObj*> definite;
@@ -6669,7 +6707,7 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	  obj* v=b->slot(pos);
 	  if (v->procType()==0 && !v->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
 	  if (trovato!=nullptr && trovato!=v) definite.push_back(b);
-	  else if (trovato==nullptr) {trovato=v;definite.push_back(b);}
+	  else if (trovato==nullptr) {trovato=v;da=b;definite.push_back(b);}
 	}
 	if (definite.size()>1){
 	  string r;
@@ -6683,7 +6721,7 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
   }
   if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
   if (trovato->templateDiMetodo()) return new templateLegato(i,static_cast<templateObj*>(trovato));
-  return nuovoMetodoLegato(i,trovato);
+  return nuovoMetodoLegato(i,trovato,da);
 }
 
 // il valore di inherited: istanza, classe lessicale e metodo in cui e' scritto. Chiamato
@@ -8062,6 +8100,82 @@ void classObj::calcolaVincolati(){
   }
 }
 
+// change contratti-ereditati: il contratto di m, se ha dei post che una derivata puo' ereditare
+static bool leggiPromessa(const procObj* m,promessa& p){
+  const pcodeProgram& prg=*m->programma();
+  int da=m->inizioCorpo(),posts=-1,blocco=0;
+  // le variabili del corpo, che fuori non esistono, e i parametri che il corpo assegna: chi chiama conosce solo il
+  // valore che ha passato
+  ankerl::unordered_dense::set<int> corpo,scritti;
+  p.m=m;p.testa=da;
+  for (int i=da;posts<0;i++) {
+	const pcode& x=prg[i];
+	int c=x.getCode();
+	if (c==P_ENDPROC || c==P_ENDFUNC || c==P_ABSTRACT) return false;
+	if (c==P_POSTS) posts=i;
+	else if (c==P_BEGIN) blocco++;
+	else if (c==P_ENDBEGIN) blocco--;
+	else if (c==P_VAR || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE || c==P_CATCH) {
+	  if (c==P_VAR && theStringIntern.get(x.getIntValue()).compare(0,4,"old.")==0) {p.testa=i+2;p.conPre=false;}
+	  else corpo.insert(x.getIntValue());
+	}
+	else if (c==P_STORE || c==P_STORE_LOCAL || c==P_LOADREF || c==P_FOR_TO || c==P_FOR_DOWNTO || c==P_FOREACH_VAR || c==P_FOREACH_KEY)
+	  scritti.insert(x.getIntValue());
+	else if (blocco==0 && (c==P_PRE || c==P_STATE_PRE)) {p.testa=i+1;p.conPre=c==P_PRE;}
+  }
+  for (int j=0;j<m->getParm()->numParametri();j++) {
+	int n=m->getParm()->nomeSlot(j);
+	if (scritti.count(n) && !m->getParm()->eRif(j)) corpo.insert(n); else corpo.erase(n);
+  }
+  int inizio=posts+1;
+  bool buono=true;
+  for (int i=inizio;;i++) {
+	const pcode& x=prg[i];
+	int c=x.getCode();
+	if (c==P_ENDPROC || c==P_ENDFUNC) break;
+	if ((c==P_LOAD || c==P_LOAD_LOCAL) && corpo.count(x.getIntValue())) buono=false;
+	if (c==P_POST) {
+	  if (buono) p.post.push_back({inizio,i});
+	  inizio=i+1;
+	  buono=true;
+	}
+  }
+  return !p.post.empty();
+}
+
+// change contratti-ereditati: una classe promette i post dei suoi metodi, se non e' "not liskov", e quelli che ha
+// ereditato; il metodo visibile deve mantenere quelli delle basi e delle interfacce (non i propri: li ha nel corpo)
+void classObj::calcolaPromesse(){
+  static const int init=theStringIntern.add("Init"),done=theStringIntern.add("Done");
+  for (int i=0;i<dimensione();i++) {
+	int k=nomeSlot(i);
+	obj* v=slot(i);
+	if (k==init || k==done || v->procType()==0) continue;
+	vector<promessa> tutte;
+	for (auto* l:{&baseClasses,&implementClasses})
+	  for (classObj* b:*l) {
+		auto it=b->promesse.find(k);
+		if (it==b->promesse.end()) continue;
+		for (const promessa& p:it->second) {
+		  bool gia=false;
+		  for (const promessa& q:tutte) if (q.m==p.m) gia=true;
+		  if (!gia) tutte.push_back(p);
+		}
+	  }
+	const procObj* mio=static_cast<const procObj*>(v);
+	if (liskov>=0) {                                       // la classe di un .pcd di prima gira come girava
+	  vector<promessa> altre;
+	  for (const promessa& p:tutte) if (p.m!=mio) altre.push_back(p);
+	  if (!altre.empty()) ereditate[k]=std::move(altre);
+	}
+	promessa p;
+	bool gia=false;
+	for (const promessa& q:tutte) if (q.m==mio) gia=true;
+	if (liskov==1 && !gia && leggiPromessa(mio,p)) tutte.push_back(std::move(p));
+	if (!tutte.empty()) promesse[k]=std::move(tutte);
+  }
+}
+
 void pcodeLiskov::exec(interp& interpreter) const {interpreter.pending_class->liskov=value;}
 
 pcodeRedef::pcodeRedef(const string& s):spcode(s){
@@ -8172,7 +8286,7 @@ obj* instanceObj::loadDirect(int intern) {
   // primo accesso: si materializza dalla stessa posizione della classe
   obj* res=theClass->slot(pos);
   switch (res->procType()){                              // un metodo va legato all'istanza
-	case 1:case 2:res=nuovoMetodoLegato(this,res);break;
+	case 1:case 2:res=nuovoMetodoLegato(this,res,classe());break;
 	default:                                             // un metodo generico: il template legato
 	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
 	  else if (res->statoDiClasse()) return leggiStato(res); // uno stato: il predicato, mai materializzato
@@ -8765,23 +8879,116 @@ void pcodeCatena::exec(interp& interpreter) const {
 
 // assert: la condizione (e con n=2 il messaggio sopra di lei) si toglie dallo stack; vera prosegue,
 // falsa e' un errore a runtime riportato con la riga dell'assert
+// change contratti-ereditati: un pre o un post di una base, controllato intorno al metodo ridefinito nel frame ctx:
+// vero ferma il ciclo all'istruzione fine; un post falso nomina il metodo che non lo mantiene
+struct controlloPromessa {
+  const contextObj* ctx;
+  int fine;
+  string (*chi)(const controlloPromessa&);
+  const procObj *mio,*base;
+};
+static const controlloPromessa* thePromessa=nullptr;
 void pcodeAssert::exec(interp& interpreter) const {
   const obj* msg=nullptr;
   if (value==2) {msg=interpreter.stack[interpreter.sp];interpreter.stack.pop_back();interpreter.sp--;}
   const obj* cond=interpreter.stack[interpreter.sp];
   interpreter.stack.pop_back();
   interpreter.sp--;
-  if (cond==theTrue) return;
+  bool ered=thePromessa!=nullptr && thePromessa->ctx==interpreter.context;
+  if (cond==theTrue) {
+	if (ered && interpreter.pc==thePromessa->fine) interpreter.stop=true;
+	return;
+  }
   const char* nome=code==P_PRE?"pre":code==P_POST?"post":code==P_ASSUME?"assume":code==P_INVARIANT?"invariant":"assert";
   if (cond!=theFalse) {
 	if (code==P_INVARIANT) throw domain_error("invariant: the condition is not a bool: "+cond->print());
 	throw domain_error(string(nome)+": the condition is not a bool");
+  }
+  if (ered && code==P_POST) {
+	lockgc_ptr<obj> tieni{const_cast<obj*>(msg)};
+	throw domain_error(thePromessa->chi(*thePromessa)+(msg!=nullptr?string(": ")+testoDi(msg):string()));
   }
   if (msg!=nullptr) {
 	lockgc_ptr<obj> tieni{const_cast<obj*>(msg)};         // gia' tolto dallo stack: il suo Print puo' allocare
 	throw domain_error(string(nome)+": "+testoDi(msg));
   }
   throw domain_error(string(nome)+" failed");
+}
+
+// esegue da in.pc fino a uno stop, come run(): una chiamata in piu' di run() cambierebbe l'inlining delle chiamate
+__attribute__((noinline,cold)) static void corri(interp& in){
+  try {in.ciclo();}
+  catch (...) {thePosizioneErrore.registra(in.prg,in.pc);throw;}
+}
+
+// una chiamata di un metodo che deve mantenere i contratti pp delle basi (change contratti-ereditati). Per ognuno un
+// frame del metodo della base, con i parametri passati da chi chiama: prima del corpo i salvataggi di old, lo stato e i
+// pre, dopo i post. Se all'ingresso un pre della base e' falso (o non si puo' valutare) il metodo ridefinito accetta
+// di piu' della base, che per quei valori non prometteva niente: i suoi post non si controllano
+__attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool nomi,instanceObj* inst,const vector<promessa>& pp){
+  struct guardiaPromesse {                                 // i frame tornano alle pile nell'ordine inverso
+	vector<procVars*> v;
+	const controlloPromessa* prima=thePromessa;
+	~guardiaPromesse(){thePromessa=prima;while (!v.empty()) {v.back()->rilascia();v.pop_back();}}
+  };
+  procVars* vars=mkVars();
+  guardiaChiamata g{in,in.pc,in.prg,in.context,vars};
+  if (forma) vars->prepara(forma.get());
+  in.context=vars;
+  in.prg=&prg;
+  if (nomi) prm->initParmsPerNome(vars,in,cnt,name);
+  else prm->initParms(vars,in,cnt);
+  guardiaPromesse f;
+  vector<char> vale(pp.size(),1);
+  auto chi=[](const controlloPromessa& c){return c.mio->getName()+" does not keep the post of "+c.base->getName();};
+  for (size_t k=0;k<pp.size();k++) {
+	const procObj* m=pp[k].m;
+	lockgc_ptr<procObj> b;
+	if (const_cast<procObj*>(m)->procType()==2) b=(procObj*)new methFuncObj(inst,static_cast<const funcObj*>(m));
+	else b=(procObj*)new methObj(inst,m);
+	procVars* v=b.get()->mkVars();
+	f.v.push_back(v);
+	v->prepara(m->forma.get());
+	for (int j=0;j<m->prm->numParametri();j++) {
+	  int q=vars->posizioneDi(m->prm->nomeSlot(j));
+	  v->mettiSlot(j,m->prm->tipoSlot(j)?m->prm->tipoSlot(j):(obj*)theNil,q>=0?vars->slot(q):(obj*)theNil);
+	}
+	in.context=v;
+	in.prg=&m->prg;
+	int sp=in.sp;
+	controlloPromessa c{v,pp[k].testa-1,chi,this,m};
+	try {
+	  thePromessa=&c;
+	  if (pp[k].conPre) {in.pc=m->pc;in.ciclo();}
+	  else for (int i=m->pc;i<pp[k].testa;i++) {in.pc=i;m->prg.get(i).exec(in);}   // salvataggi e stato: nessun salto
+	} catch (...) {
+	  vale[k]=0;
+	  thePosizioneErrore=posizioneErrore{};
+	  in.stack.resize(sp+1);
+	  in.sp=sp;
+	}
+	thePromessa=f.prima;
+	in.context=vars;
+	in.prg=&prg;
+  }
+  in.pc=pc;
+  corri(in);
+  for (size_t k=0;k<pp.size();k++) {
+	if (!vale[k]) continue;
+	const procObj* m=pp[k].m;
+	if (const_cast<procObj*>(m)->procType()==2) static_cast<funcVars*>(f.v[k])->risultatoGeneratore(vars->getResult());
+	in.context=f.v[k];
+	in.prg=&m->prg;
+	for (auto& [da,a]:pp[k].post) {
+	  controlloPromessa c{f.v[k],a,chi,this,m};
+	  thePromessa=&c;
+	  in.pc=da;
+	  corri(in);
+	}
+	thePromessa=f.prima;
+  }
+  in.stack.pop_back();
+  in.stack.push_back(vars->getResult());
 }
 
 // --- eccezioni: vedi il p-code in tryApri (parser.c)
@@ -10628,6 +10835,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni
   c->checkImplementClasses();
   c->calcolaVincolati();
+  c->calcolaPromesse();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
   c->inCostruzione=false;

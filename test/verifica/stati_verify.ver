@@ -43,10 +43,8 @@ stati_verify:122: post proved
 stati_verify:126: type of result proved
 stati_verify:127: post proved
 stati_verify:131: class Rubinetto proved
-stati_verify:132: post not proved
-  possible counterexample: r = <other value>, r.aperto = false
+stati_verify:132: post proved
 stati_verify:133: state of Rubinetto.apri proved
-stati_verify:134: state of Rubinetto.chiudi not proved
-  possible counterexample: r = <other value>, r.aperto = false
+stati_verify:134: state of Rubinetto.chiudi proved
 stati_verify:137: pre of riempi proved
-verify: 34 proved (3 assuming containers), 7 refuted, 4 not proved
+verify: 36 proved (3 assuming containers), 7 refuted, 2 not proved

@@ -3575,8 +3575,11 @@ static int corniceChiudi(parserState* s){
 	return emit_pos()-lunPost;
 }
 
+// in un metodo POSTS segna dove cominciano i post: le ridefinizioni li ereditano (change contratti-ereditati)
 void contrattiChiudi(parserState* s){
-	corniceChiudi(s);
+	int post=corniceChiudi(s);
+	if (post<emit_pos() && s->nScopi>1 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-2].funzione==SCOPE_CLASSE)
+		emit_inserisci(post,P_POSTS,"");
 }
 
 static int replOpzione,replIncompleto;         // definite piu' avanti, con erroreSintassi

@@ -157,6 +157,8 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
 | `call of C.m` | la chiamata `o.m(...)` con `o` di una classe `not liskov` che può essere di una derivata: una delle versioni di `m` che `verify` conosce non accetta gli argomenti, o dà un risultato di un altro tipo. Mai `refuted`; si elenca solo se non è dimostrato, con la riga `reason:` (sezione 5.4) | `c: value ... is not compatible with type <class m.Erba>` (con `-c`), `too many parameters calling Mangia` |
+| `post of C.m` | un metodo che ridefinisce `C.m`, a fine corpo: vale ogni `post` di `C.m`, se all'ingresso valevano i suoi `pre` (sezione 5.4) | `m.D.p does not keep the post of m.C.p` |
+| `pre wider than C.m` | ogni `pre` di un metodo che ridefinisce `C.m`: dove valgono i `pre` di `C.m` vale anche questo | `pre failed` |
 | `call of C` | la chiamata `i(...)` di un'istanza costruita qui la cui classe non ha `Call`; deciso senza risolutore | `class m.C: Call not defined` |
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
@@ -813,18 +815,23 @@ end
 ```
 $ ./verify m
 m:12: pre of conto.preleva refuted
-verify: 4 proved, 1 refuted, 0 not proved
+m:17: pre of conto.preleva not proved
+  possible counterexample: c = <other value>
+verify: 4 proved, 1 refuted, 1 not proved
 ```
 
-L'`assert` è dimostrato dal `post`; in `daFuori` la chiamata non dà obblighi.
+L'`assert` è dimostrato dal `post`. In `daFuori` il `pre` non è `refuted` perché `c` può essere di una derivata che accetta anche 0.
 
 **I metodi su un ricevente che può essere di una derivata** (un parametro, un attributo, `this`, `m()` nudo in un metodo). Il
-corpo e i contratti non si usano, perché una ridefinizione può averne altri; gli argomenti sì. Dipende dal metodo
+corpo non si usa, perché una ridefinizione può averne un altro; gli argomenti e i contratti sì. Dipende dal metodo
 (`docs/classi in cpl2.md` 2.4):
 
 - **vincolato** (il caso normale): ogni derivata, anche una che `verify` non conosce, prende gli stessi parametri. Gli obblighi
   sono `arguments of C.m` e `type of p`, come per una chiamata risolta, e il risultato è un valore del tipo dichiarato. Un
-  argomento in più, o uno che manca, è `not proved`: una derivata può avere parametri in più o un default;
+  argomento in più, o uno che manca, è `not proved`: una derivata può avere parametri in più o un default. Vale anche il
+  contratto della classe dichiarata, che ogni derivata deve mantenere: `pre of C.m`, e dopo la chiamata i suoi `post`, se i `pre`
+  valevano. `pre of C.m` non è mai `refuted` e non si suppone dopo la chiamata: una derivata può accettare di più. Il contratto
+  non si usa con argomenti `@`, variadici, o se il metodo è di un altro modulo;
 - **aperto** (la classe è `not liskov`): `verify` guarda le versioni del metodo che conosce, nel modulo e in quelli letti. Se
   l'argomento non va bene per qualcuna dà `call of C.m not proved`, e dice quali. Dentro `case Lupo` o `if is(a, Lupo)` conta
   solo `Lupo` con le sue derivate.
@@ -947,6 +954,52 @@ non dà obblighi: `f` è un valore di cui si sa solo il tipo `t1`, e fallisce so
 `t1` stessa; un `not proved` su ogni chiamata del genere sarebbe rumore. Nemmeno un metodo astratto
 chiamato su `this` o su un ricevente che può essere di una classe derivata (che può ridefinirlo) dà
 l'obbligo, né `inherited` verso un metodo astratto della base.
+
+**I contratti ereditati** (`docs/contratti in cpl2.md` 8.1). Un metodo che ne ridefinisce uno vincolato dà due obblighi in più:
+`pre wider than C.m` per ogni suo `pre`, e `post of C.m` sulla riga del suo `end` per ogni `post` della base. `inherited(...)`,
+`inherited.m(...)` e `X.m(...)` chiamano un metodo preciso, quindi sono risolte come su un ricevente esatto: `pre of C.m`, i `post`
+e il tipo del risultato. Di solito basta questo a decidere:
+
+```
+class Conto
+  var int! saldo := 0
+  proc Preleva(int! importo)
+    pre importo > 0 and importo < 1000
+    post saldo = old.saldo - importo
+    saldo := saldo - importo
+  end
+end
+class ConCommissione(Conto)
+  proc Preleva(int! importo)
+    importo := importo + 1
+    inherited(importo)
+  end
+end
+class Limitato(Conto)
+  proc Preleva(int! importo)
+    pre importo > 0 and importo <= 10
+    inherited(importo)
+  end
+end
+proc paga(Conto! c)
+  var int! prima := c.saldo
+  c.Preleva(50)
+  assert c.saldo = prima - 50
+end
+```
+
+```
+$ ./verify --no-overflow m
+m:12: pre of Conto.Preleva refuted
+  counterexample: importo = 999, this.saldo = 0
+m:13: post of Conto.Preleva refuted
+  counterexample: importo = 1, this.saldo = 0
+m:17: pre wider than Conto.Preleva refuted
+  counterexample: importo = 11, this.saldo = 0
+verify: 15 proved (2 assuming attributes), 3 refuted, 0 not proved
+```
+
+Il metodo della base è in un altro modulo: i due obblighi sono `not proved`, con `reason: the contract is in another module`.
 
 **I vincoli dei generici.** Ogni istanziazione di una generica del modulo (func, proc o classe, senza
 parametri valore) controlla i vincoli come `templateObj::istanzia` dell'interprete. Scritta
@@ -1691,8 +1744,9 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
-- **Chiamate** ai metodi su un ricevente che può essere di una classe derivata: il corpo e i contratti non si usano (gli
-  argomenti sì, sezione 5.4). Ai costruttori con `Init`, con lo spread, al template di una generica quando
+- **Contratti ereditati** da una classe di un altro modulo, dei metodi generici, con argomenti `@` o variadici.
+- **Chiamate** ai metodi su un ricevente che può essere di una classe derivata: il corpo non si usa, quindi non si sa che cosa
+  altro modificano (gli argomenti e i contratti sì, sezione 5.4). Ai costruttori con `Init`, con lo spread, al template di una generica quando
   i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`)
   o gli argomenti sono per nome (con i tipi scritti, `f[int](k := 1)`, si risolve), alle generiche con parametri valore e ai metodi generici: restano opache.
   I vincoli dei metodi generici, delle generiche di altri moduli e quelli scritti nei tipi dei

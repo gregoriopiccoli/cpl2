@@ -202,7 +202,8 @@
 #define P_FDIV       176  // a / b (change divisione-float): fra due int il quoziente reale. P_DIV e' la / di prima, intera fra int: solo nel p-code vecchio
 #define P_REDEF      177  // <tipo> REDEF "a b" (change redef-e-liskov): gli attributi ereditati a e b hanno un tipo piu' stretto
 #define P_LISKOV     178  // LISKOV 1, o 0 per una classe "not liskov"; una classe senza viene da un .pcd di prima ed e' aperta
-#define MAX_PCODE    178  // ultimo codice usato da un pcode
+#define P_POSTS      179  // in un metodo con dei post: da qui in poi, fino alla fine, ci sono solo quelli (change contratti-ereditati)
+#define MAX_PCODE    179  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

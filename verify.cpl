@@ -159,9 +159,8 @@
        nomiBuiltin;
    5.2 [FATTO per i riceventi esatti, change chiamate-metodi-verify: o.m(x) con o costruito con C()
        nella stessa unita' e' risolta (type of, pre of D.m, post, this legato); RESTA: i riceventi
-       che possono essere di una derivata (parametri, attributi, this, m() nudo): una ridefinizione,
-       anche di un altro modulo, non eredita i contratti, quindi servirebbe un'assunzione segnalata
-       ("proved assuming ...", come per le leggi) o i contratti ereditati]
+       che possono essere di una derivata (parametri, attributi, this, m() nudo): FATTO per i contratti
+       (change contratti-ereditati: ogni derivata mantiene quelli della classe dichiarata); gli effetti no]
        i metodi (o.m(x)): tipo degli argomenti, pre del metodo, risultato; serve sapere la classe
        del ricevente (Val::di) e la risoluzione dinamica (override nelle derivate);
    5.3 [FATTO, change moduli-verify: q.f(x), f presa con from, q.C(), i metodi di un'istanza esatta

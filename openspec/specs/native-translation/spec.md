@@ -292,3 +292,10 @@ Un corpo tradotto che scrive un attributo SHALL controllare il tipo che l'attrib
 #### Scenario: int ristretto a int!
 - **WHEN** un metodo `native auto` di `A` esegue `x := v` con `var int x`, `A` e' `not liskov`, l'oggetto e' di `class B(A)` con `redef int! x`, e `v` e' `nil`
 - **THEN** l'assegnazione fallisce con lo stesso messaggio dell'interprete con `-c`
+
+### Requirement: Metodi tradotti con dei post da mantenere
+Una chiamata da un corpo tradotto a un metodo che deve mantenere dei `post` della base SHALL passare dall'interprete, che li controlla. Il segno `POSTS` SHALL NOT contare nell'impronta di una libreria: quelle gia' costruite restano valide.
+
+#### Scenario: classe native auto
+- **WHEN** una classe `native auto` ridefinisce un metodo senza rispettare il `post` della base
+- **THEN** l'errore e' lo stesso che senza la libreria

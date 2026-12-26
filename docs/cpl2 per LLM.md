@@ -458,6 +458,8 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
 - Un metodo ridefinito tiene la **stessa firma** (nomi e tipi dei parametri, `func` o `proc`); il risultato può essere più
   stretto, i parametri aggiunti in fondo vogliono un default. Per restringere un parametro la base si dichiara
   `class A not liskov`; allora una derivata può anche restringere un attributo: `redef Tipo x`. `class A liskov` è uguale a `class A`. Vale anche per `<I>`.
+- Un metodo ridefinito deve rispettare anche i `post` della base (con i valori passati da chi chiama), altrimenti `m.D.p does not
+  keep the post of m.C.p`. I `pre` della base non si ereditano; uno più severo è un errore di progetto che trova `verify`.
 - Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
   proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`), `Call(...)` per

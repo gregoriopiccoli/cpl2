@@ -88,7 +88,7 @@ proc lettura()
   assert g = 1
 end
 
--- un parametro (puo' essere una derivata, anche di un altro modulo) resta opaco; troppi argomenti
+-- un parametro (puo' essere una derivata): vale il contratto di A, mai refuted; troppi argomenti
 -- e un argomento per nome si abbinano come l'interprete (change argomenti-nome-verify): arguments of
 -- A.m refuted, pre of A.m refuted
 proc parametro(A! a)
@@ -111,7 +111,7 @@ proc locale()
   a.nascosto()
 end
 
--- this in un metodo puo' essere una derivata: come oggi
+-- this in un metodo puo' essere una derivata: vale il contratto della classe
 class F(A)
   proc usa()
     ? this.m(0)

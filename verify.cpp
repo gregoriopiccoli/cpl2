@@ -320,6 +320,7 @@ struct Val {
   // scritto any o ?; suggMet/suggF il metodo o la func che il valore e'; sugg il tipo dichiarato di
   // un'unione letta o del risultato di una chiamata non risolta
   int idxTipo=-1;
+  string daCls;                 // change contratti-ereditati: di un metodo letto con inherited, la base da cui viene
   string suggMet;
   PTipo sugg;
   // change reads-modifies: la variabile del modulo (o this) dal cui nome si e' arrivati al valore, solo sulla
@@ -415,7 +416,7 @@ static bool ugualiVal(const Val& a,const Val& b){
          ugualiPTipo(a.tipoS,b.tipoS) && ugualiPTipo(a.dich,b.dich) && a.elementi==b.elementi &&
          a.modello==b.modello && a.istTempl==b.istTempl && a.istArgs==b.istArgs && a.istTipo==b.istTipo &&
          a.istDich==b.istDich && a.istNonNil==b.istNonNil && a.haTesto==b.haTesto && a.testo==b.testo &&
-         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo &&
+         a.bi==b.bi && a.lunRic==b.lunRic && a.ric==b.ric && a.metodo==b.metodo && a.daCls==b.daCls &&
          a.marchioEsatto==b.marchioEsatto && a.congelato==b.congelato && a.epocaNuovo==b.epocaNuovo &&
          a.genInf==b.genInf && a.genLegato==b.genLegato;
 }
@@ -493,6 +494,9 @@ struct Obbligo {
   // classe derivata nota: dimostrato non dice niente (ce ne possono essere altre), altrimenti e' una riga reason
   int gruppo=0;
   string motivo;
+  // change contratti-ereditati: su un cammino certo e' confutato anche con valori approssimati, se nessun valore
+  // possibile lo soddisfa
+  bool sempre=false;
 };
 
 static vector<Obbligo> obblighi;
@@ -560,6 +564,10 @@ struct Unita {
   int testaFine=0;                    // [corpo, testaFine): salvataggi old. e pre
   int codaInizio=0;                   // [codaInizio, fine): i post
   bool codaOk=false;
+  // change contratti-ereditati: un metodo: i post che una derivata eredita ([inizio, POST)), quelli che non nominano
+  // variabili del corpo ne' parametri assegnati dal corpo (leggiPromessa nell'interprete); se la testa ha dei pre
+  vector<pair<int,int>> postEred;
+  bool conPre=false;
   set<string> scrittiCorpo;           // nomi scritti nel corpo (prima dei post)
   set<string> rifScritti;             // change argomenti-nome-verify: parametri scritti o passati con @ nel corpo
   bool corpoSenzaChiamate=true;       // nessuna CALL, STORESLICE, STOREX nel corpo: i contenitori passati restano
@@ -1108,6 +1116,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
     case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
+    case P_POSTS: return true;                   // contratti-ereditati: dove cominciano i post di un metodo
     case P_QUESTION: return true;                // elaborazione: elencate da stampaDomande
     case P_MODULE_LOCAL: return true;            // moduli-locali: lo legge leggiImportENomi
     case P_DEFAULT: return true;                 // var-default: segna l'attributo per Save
@@ -1764,6 +1773,9 @@ struct TabClasse {
   // fra tipi, fatti dopo (controllaTipiClasse), nell'ordine dell'interprete: genere 'f' la firma di un metodo, 'r' un
   // redef, 'd' lo stesso attributo da due basi, 'a' un attributo di un'interfaccia, 'x' un errore gia' deciso
   map<string,string> vincolati;
+  // change contratti-ereditati (calcolaPromesse): per nome di metodo, i metodi (Classe.nome, con il modulo se e' un
+  // altro) il cui contratto le derivate devono mantenere, e quelli che deve mantenere il metodo di questa classe
+  map<string,vector<string>> promesse, ereditate;
   struct Confronto { char genere; MembroClasse mio, suo; string dove, chi, errore; };
   vector<Confronto> confronti;
   size_t prima=0;               // con un errore: i confronti che l'interprete fa prima di trovarlo
@@ -1973,21 +1985,29 @@ struct Esec {
     obbligoIpotesi("type of element",eAnd(e,ipotesiContenitore()),eNot(e),approx);
   }
 
+  // change contratti-ereditati: la testa di una ridefinizione rieseguita con il pre della base (il nome dell'obbligo dei
+  // suoi pre); la testa di un metodo di un ricevente non esatto, i cui pre una derivata puo' allargare: mai confutati,
+  // e non si suppongono; l'obbligo si confuta anche con valori approssimati (Obbligo::sempre)
+  string prePromessa;
+  bool preAllargabile=false, sempreCorr=false;
   void obbligo(const string& nome,const string& ok,const string& cattivo,bool negato,bool approx,bool registra=true){
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
-    bool scritto=nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0 ||
+    bool scritto=nome.compare(0,8,"post of ")==0 || nome.compare(0,15,"pre wider than ")==0 || nome=="assert" || nome=="post" || nome=="invariant" || nome.compare(0,7,"pre of ")==0 ||
                  nome.compare(0,7,"import ")==0 || nome.compare(0,11,"constraint ")==0 ||
                  (nome.compare(0,6,"state ")==0 && nome.compare(0,9,"state of ")!=0 && nome.compare(0,10,"state for ")!=0) || nome.compare(0,13,"switch state ")==0;
     if (ok=="true" && !scritto) return;
     // la valutazione degli invarianti dopo l'havoc (modoInv 2) non registra niente: ogni valutazione
     // vera di un invariante avviene in uno stato d'ingresso o di fine giro, gia' controllati
     if (noOverflowOpzione && nome=="overflow") registra=false;
-    bool mostra=registra && modoInv!=2 && !modoLegge && (modo==M_UNITA || (modo==M_TESTA && (nome.compare(0,7,"pre of ")==0 || nome.compare(0,9,"state of ")==0)));
+    bool mostra=registra && modoInv!=2 && !modoLegge;
+    if (!prePromessa.empty()) mostra=mostra && nome==prePromessa;
+    else mostra=mostra && (modo==M_UNITA || (modo==M_TESTA && (nome.compare(0,7,"pre of ")==0 || nome.compare(0,9,"state of ")==0)));
     if (mostra) {
       Obbligo o;
       o.riga=modo==M_UNITA?riga:rigaChiamata;
       o.seq=modo==M_UNITA?seq:seqChiamata;
+      o.sempre=sempreCorr && !st.approx;
       o.nome=nome; o.ok=ok; o.cattivo=cattivo; o.negato=negato;
       o.pc=st.pc; o.approx=approx || st.approx;
       o.ingressi=ingressi; o.ctx=ctx;
@@ -2259,6 +2279,7 @@ struct Esec {
         int r=preparaLegame(*g,a2,nomeChiamato(*g,nullptr),qual+g->nome,nullptr,q==qui0,L);
         classeIgnota=false;
         if (r==1) {
+          legameNoto=make_shared<Legame>(L);
           for (size_t j=0;j<g->parms.size();j++) {
             const Parm& p=g->parms[j];
             if (p.variadico || p.rif || (p.t==T_UNK && !p.ts)) continue;
@@ -4791,6 +4812,167 @@ struct Esec {
       st.pila.insert(st.pila.end(),sopra.begin(),sopra.end());
     } else if (certa && c.esatta) obbligoFisso("call of "+di,0,"class "+(q?di:nomeModulo+"."+di)+": Call not defined");
   }
+  // ---- i contratti ereditati (change contratti-ereditati)
+
+  // il frame del metodo g sull'oggetto r per valutarne la testa o i post, con le variabili del modulo di adesso
+  void preparaContratto(Esec& f,const Val& r,const map<string,Var>& vars){
+    f.modo=M_UNITA; f.modoLegge=true; f.profondita=profondita+1;
+    f.rigaChiamata=rigaChiamata; f.seqChiamata=seqChiamata; f.riga=riga;
+    f.st.stato=st.stato; f.st.epoca=st.epoca; f.statoIngresso=statoIngresso;
+    f.st.pc=st.pc; f.st.approx=st.approx;
+    f.haThis=true; f.thisLegato=r;
+    string nt=nomeIngresso(r);
+    if (nt=="this" && !thisLibero()) nt.clear();
+    f.nomeThis=nt;
+    f.ingressi=ingressi; f.letterali=letterali; f.lunEsatte=lunEsatte;
+    for (const auto& kv:vars) if (kv.first.compare(0,2,"m:")!=0) f.st.vars[kv.first]=kv.second;
+    if (funzione) for (const auto& kv:st.vars) if (kv.first.compare(0,2,"m:")==0) f.st.vars.insert(kv);
+  }
+  // dopo la valutazione: gli ingressi che ha letto; una condizione che chiama codice ignoto ne ha gli effetti
+  void chiudiContratto(const Esec& f){
+    for (size_t j=ingressi.size();j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
+    if (f.st.stato!=st.stato) effetti();
+  }
+  // un contratto che vale dopo la chiamata: se all'ingresso valeva la testa (pc), alla fine valgono i post
+  struct Attesa { Unita* g; Val r; map<string,Var> vars; string pc; bool approx=false; };
+  shared_ptr<Legame> legameNoto;           // quello di chiamataNonEsatta
+  // i parametri di g dai valori della chiamata di s (stessi nomi); non passati: un valore qualunque del tipo, perche'
+  // il default puo' essere di una derivata. false con referenze e variadici
+  bool parametriContratto(const Unita& g,const Unita& s,const Legame& L,map<string,Var>& vars){
+    for (const Parm& p:g.parms) {
+      if (p.rif || p.variadico) return false;
+      Var x; x.t=p.t; x.tv=p.t; x.cls=p.cls; x.ts=p.ts;
+      int da=-1;
+      for (size_t j=0;j<s.parms.size();j++) if (s.parms[j].nome==p.nome) da=L.fonte[j];
+      x.v=da>=0?adatta(x.t,L.vals[da]):nuovoVar(x,x.t);
+      segnaClasse(x);
+      vars[p.nome]=x;
+    }
+    if (g.func) { Var x; x.t=conNil(g.ris); x.tv=x.t; x.cls=g.risCls; x.ts=g.risTs; x.v=vNil(); vars["result"]=x; }
+    return true;
+  }
+  vector<Attesa> preparaAttese(const vector<string>& nomi,const Unita& s,const Legame& L,const Val& r){
+    vector<Attesa> v;
+    Muto m;
+    for (const string& n:nomi) {
+      Unita* g=metodoUnita(n);
+      if (!g || !g->ok || g->postEred.empty()) continue;
+      Attesa a; a.g=g; a.r=r;
+      map<string,Var> vars;
+      if (!parametriContratto(*g,s,L,vars)) continue;
+      Esec f(ctx,true,g);
+      preparaContratto(f,r,vars);
+      try { f.esegui(g->corpo,g->testaFine); } catch (Interrotto&) { continue; }
+      if (!f.st.vivo || f.st.stato!=st.stato) continue;
+      a.vars=f.st.vars; a.pc=C().def("Bool",f.st.pc);
+      v.push_back(a);
+    }
+    return v;
+  }
+  void applicaAttese(const vector<Attesa>& v){
+    Muto m;
+    for (const Attesa& a:v) for (auto& [da,fine]:a.g->postEred) {
+      if (!st.vivo) return;
+      Esec f(ctx,true,a.g);
+      preparaContratto(f,a.r,a.vars);
+      f.modo=M_CODA;
+      f.st.pc=eAnd(st.pc,a.pc);
+      if (a.g->func) f.st.vars["result"].v=cima();
+      try { f.esegui(da,fine+1); } catch (Interrotto&) { continue; }
+      if (!f.st.vivo) continue;
+      assumi(C().def("Bool",eOr(eNot(a.pc),f.st.pc)));
+    }
+  }
+  // i pre di g, il metodo della classe dichiarata, su un ricevente che puo' essere di una derivata
+  void preNonEsatto(Unita& g,const Legame& L,const Val& r,int qui){
+    map<string,Var> vars;
+    if (!parametriContratto(g,g,L,vars)) return;
+    Muto m;
+    Esec f(ctx,true,&g);
+    preparaContratto(f,r,vars);
+    f.modo=M_TESTA; f.modoLegge=modoLegge; f.preAllargabile=true;
+    f.nomeChiamata=g.nome;
+    f.rigaChiamata=modo==M_UNITA?riga:rigaChiamata;
+    f.seqChiamata=modo==M_UNITA?qui:seqChiamata;
+    try { f.esegui(g.corpo,g.testaFine); } catch (Interrotto&) {}
+  }
+  // all'ingresso di un metodo che ne ridefinisce altri: la testa di ognuno con i parametri passati, e i pre di questo
+  // metodo, che con quelli della base devono valere
+  vector<Attesa> daMantenere;
+  void apriPromesse(){
+    if (!u || !u->metodo || u->classe.empty() || !haThis) return;
+    string m=u->nome.substr(u->classe.size()+1);
+    if (m.find('.')!=string::npos || !classiLette.count(u->classe)) return;
+    TabClasse& t=tabellaClasse(u->classe);
+    auto it=t.ereditate.find(m);
+    if (it==t.ereditate.end()) return;
+    int riga0=riga;
+    for (const string& n:it->second) {
+      Unita* g=metodoUnita(n);
+      if (!g) {                                           // di un altro modulo: non si confronta
+        string loc, c=n.substr(0,n.rfind('.'));
+        Modulo* q=moduloDiNome(c,loc);
+        bool pre=false, post=false;
+        if (q) { InModulo g0(q); if (Unita* h=metodoUnita(loc+"."+m)) { pre=h->conPre; post=!h->postEred.empty(); } }
+        if (u->conPre) { (void)pre; obbligoFisso("pre wider than "+n,-1,"the contract is in another module"); }
+        if (post) obbligoFisso("post of "+n,-1,"the contract is in another module");
+        continue;
+      }
+      if (!g->ok || (g->postEred.empty() && !u->conPre)) continue;
+      Attesa a; a.g=g; a.r=thisLegato;
+      for (const Parm& p:g->parms) { auto v=st.vars.find(p.nome); if (v!=st.vars.end()) a.vars[p.nome]=v->second; }
+      if (g->func) { auto v=st.vars.find("result"); if (v!=st.vars.end()) { a.vars["result"]=v->second; a.vars["result"].t=g->ris; } }
+      bool ok=true;
+      Esec f(ctx,true,g);
+      preparaContratto(f,thisLegato,a.vars);
+      try { f.esegui(g->corpo,g->testaFine); } catch (Interrotto&) { ok=false; }
+      if (!ok) {
+        if (u->conPre) obbligoFisso("pre wider than "+n,-1,"verify does not support its contract");
+        if (!g->postEred.empty()) obbligoFisso("post of "+n,-1,"verify does not support its contract");
+        continue;
+      }
+      if (!f.st.vivo) continue;                           // il pre della base e' sempre falso
+      chiudiContratto(f);
+      if (u->conPre) {
+        Esec h(ctx,true,u);
+        preparaContratto(h,thisLegato,st.vars);
+        h.st.pc=f.st.pc; h.st.approx=f.st.approx;
+        h.modoLegge=false; h.prePromessa="pre wider than "+n;
+        try { h.esegui(u->corpo,u->testaFine); } catch (Interrotto&) { obbligoFisso("pre wider than "+n,-1,"verify does not support its contract"); }
+        chiudiContratto(h);
+      }
+      a.vars=f.st.vars; a.pc=f.st.pc; a.approx=f.st.approx;
+      if (!g->postEred.empty()) daMantenere.push_back(a);
+    }
+    riga=riga0;
+  }
+  // alla fine: i post da mantenere, prima degli invarianti come nell'interprete
+  void chiudiPromesse(){
+    if (daMantenere.empty() || !st.vivo) return;
+    for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    for (Attesa& a:daMantenere) for (auto& [da,fine]:a.g->postEred) {
+      // un parametro @ nomina la variabile di chi chiama, con il valore di adesso
+      for (const Parm& p:a.g->parms) if (p.rif) { auto v=st.vars.find(p.nome); if (v!=st.vars.end()) a.vars[p.nome].v=v->second.v; }
+      if (a.g->func) a.vars["result"].v=st.vars["result"].v;
+      Esec f(ctx,true,a.g);
+      preparaContratto(f,thisLegato,a.vars);
+      f.st.pc=eAnd(st.pc,a.pc);
+      f.st.approx=st.approx || a.approx;
+      bool ok=true;
+      try { f.esegui(da,fine); } catch (Interrotto&) { ok=false; }
+      string nome="post of "+a.g->nome;
+      if (!ok || !f.st.vivo || f.st.pila.size()<(size_t)prg[fine].n) { obbligoFisso(nome,-1,ok?"its condition always fails here":"verify does not support its contract"); continue; }
+      if (prg[fine].n==2) f.pop();
+      Val c=f.pop();
+      chiudiContratto(f);
+      string pc0=st.pc, v=eAnd(tagE(c,2),c.b);
+      bool ap0=st.approx, ec0=erroreCerto;
+      st.pc=f.st.pc; st.approx=f.st.approx; sempreCorr=true;
+      obbligo(nome,v,eNot(v),true,c.approx || c.opaco);
+      st.pc=pc0; st.approx=ap0; erroreCerto=ec0; sempreCorr=false;
+    }
+  }
+
   void chiamata1(int k,int qui){
     long long n=prg[qui].n;
     int narg=(int)n;
@@ -4855,7 +5037,15 @@ struct Esec {
           Legame L;
           int r=preparaLegame(g,arg,nomeChiamato(g,nullptr),g.nome,nullptr,true,L);
           if (r==1) obbligoAstratta(g);
-          if (r==1 && profondita<3) { chiamataRisolta(g,L,qui,nullptr,callee.ric.get()); return; }
+          if (r==1 && profondita<3) {
+            // change contratti-ereditati: valgono anche i post che il metodo deve mantenere
+            string via=callee.daCls.empty()?classeBase(callee.ric->di):callee.daCls, m=g.nome.substr(g.nome.rfind('.')+1);
+            vector<Attesa> att;
+            if (classiLette.count(via)) att=preparaAttese(tabellaClasse(via).ereditate[m],g,L,*callee.ric);
+            chiamataRisolta(g,L,qui,nullptr,callee.ric.get());
+            applicaAttese(att);
+            return;
+          }
         }
         break;
       }
@@ -4963,7 +5153,17 @@ struct Esec {
     // la profondita'): l'obbligo state of prima degli effetti della chiamata
     // change redef-e-liskov: prima gli argomenti, come l'interprete (STATE_PRE viene dopo l'abbinamento)
     Var risV; Ty risT=T_UNK;
+    legameNoto=nullptr;
     bool risNoto=!spread && callee.ric && callee.metodo.empty() && !callee.suggMet.empty() && chiamataNonEsatta(callee,arg,risV,risT);
+    // change contratti-ereditati: un metodo vincolato: il contratto della classe dichiarata vale per ogni derivata
+    vector<Attesa> attese;
+    if (legameNoto && !callee.modF && profondita<3) {
+      Unita& g=*metodoUnita(callee.suggMet);
+      const vector<string>& pr=tabellaClasse(classeBase(callee.ric->di)).promesse[g.nome.substr(g.nome.rfind('.')+1)];
+      if (g.conPre && find(pr.begin(),pr.end(),g.nome)!=pr.end()) preNonEsatto(g,*legameNoto,*callee.ric,qui);
+      attese=preparaAttese(pr,g,*legameNoto,*callee.ric);
+    }
+    legameNoto=nullptr;
     if (callee.statoK>0 && callee.ric) obbligoStato(callee);
     // non risolta: il chiamato e' un oggetto (riceventeOggetto)
     riceventeOggetto(callee);
@@ -4982,6 +5182,7 @@ struct Esec {
       else if (moduloLocale(risV.cls) && risV.cls.find('$')!=string::npos) ipotesiStato(risV.cls,v);
     }
     else push(nuovoDi(C(),T_UNK,true));
+    applicaAttese(attese);
     if (raccogliTipi) cima().sugg=risultatoDichiarato(callee);
     (void)k;
   }
@@ -7011,6 +7212,8 @@ struct Esec {
           // il pre di un blocco begin e' un obbligo dove si entra nel blocco (testa e coda di una
           // funzione non contengono blocchi)
           if (inBlocco[k]>0) { if (modo==M_UNITA) obbligo("pre",ok,eNot(ok),true,approx); else assumi(ok); }
+          else if (!prePromessa.empty()) obbligo(prePromessa,ok,eNot(ok),true,approx);
+          else if (modo==M_TESTA && preAllargabile) obbligo("pre of "+nomeChiamata,ok,"false",false,approx);
           else if (modo==M_TESTA) obbligo("pre of "+nomeChiamata,ok,eNot(ok),true,approx);
           else assumi(ok);
         } else assumi(ok);
@@ -7044,6 +7247,29 @@ struct Esec {
         return;
       }
       case P_NOMI: pop(); push(vOpaco()); return;
+      // change contratti-ereditati: inherited(...), inherited.m(...) e X.m(...): il metodo delle basi, su this
+      case P_LOAD_INHERITED: {
+        istringstream is(x.op); string c, m, mt, via; int b=-1;
+        is >> c >> m >> b;
+        if (is.fail()) b=-1;
+        bool punto=k+1<(int)prg.size() && prg[k+1].code==P_LOADX;
+        if (punto) m=prg[k+1].op;
+        auto cl=classiLette.find(c);
+        bool noto=haThis && u && u->metodo && u->classe==c && cl!=classiLette.end() && cl->second.basiNote && !eDone("."+m);
+        if (noto) for (int j=0;j<(int)cl->second.eredita.size();j++) {
+          if (b>=0 && j!=b) continue;
+          const string& base=cl->second.eredita[j];
+          if (!classiLette.count(base) || tabellaClasse(base).incerto || tabellaClasse(base).altri) { noto=false; break; }
+          string n=metodoDiClasse(base,m);
+          if (n.empty()) continue;
+          if (mt.empty()) { mt=n; via=base; } else if (mt!=n) noto=false;
+        }
+        if (!noto || mt.empty()) break;
+        Val v=vOpaco(); v.metodo=mt; v.suggMet=mt; v.daCls=via; v.ric=make_shared<const Val>(thisLegato);
+        push(v);
+        if (punto) k++;
+        return;
+      }
       case P_LOAD_PARTIPO: {
         // un parametro valore della classe generica (dim di class [T, int dim] vector): lo stesso
         // valore in tutta l'unita' (l'istanziazione dell'istanza non cambia), del tipo dichiarato e
@@ -7449,7 +7675,7 @@ struct Esec {
         if (!haThis || statoGenitore(c,sk)<0 || modo==M_CODA) { effetti(); return; }
         bool ap=false;
         string v=catena(c,sk,thisLegato,ap);
-        if (modo==M_TESTA) obbligo("state of "+c+"."+m,v,eNot(v),true,ap);
+        if (modo==M_TESTA && !preAllargabile) obbligo("state of "+c+"."+m,v,eNot(v),true,ap);
         else assumi(v);
         return;
       }
@@ -7466,7 +7692,7 @@ struct Esec {
         r->second.v.approx=true;
         return;
       }
-      case P_MODULE_LOCAL: case P_QUESTION: case P_EFFECTS: return;
+      case P_MODULE_LOCAL: case P_QUESTION: case P_EFFECTS: case P_POSTS: return;
       // change generatori: fra la chiamata e il primo Next, e a ogni yield, gira altro codice; le variabili
       // locali restano. Non sono effetti di questa funzione (reads, modifies)
       case P_GENERATOR:
@@ -7865,6 +8091,29 @@ static void dividiInUnita(){
       int s=inizioEspressione(primoPost,(int)prg[primoPost].n,u.testaFine);
       if (s<0) u.codaOk=false;
       else u.codaInizio=s;
+    }
+    // change contratti-ereditati
+    {
+      int z=u.corpo;
+      set<string> corpo, scritti;
+      for (;z<u.fine && prg[z].code!=P_POSTS;z++) {
+        int c=prg[z].code;
+        if (c==P_VAR || c==P_VAR_STORE || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE || c==P_CATCH) {
+          string n=primaParola(prg[z].op);
+          if (n.compare(0,4,"old.")!=0 || c!=P_VAR_STORE) corpo.insert(n);
+        }
+        if (c==P_STORE || c==P_STORE_LOCAL || c==P_LOADREF || c==P_FOR_TO || c==P_FOR_DOWNTO || c==P_FOREACH_VAR || c==P_FOREACH_KEY)
+          scritti.insert(primaParola(prg[z].op));
+        if (c==P_PRE && inBlocco[z]==0) u.conPre=true;
+      }
+      for (const Parm& p:u.parms) if (scritti.count(p.nome) && !p.rif) corpo.insert(p.nome); else corpo.erase(p.nome);
+      bool buono=true;
+      for (int q=z+1, da=z+1;q<u.fine;q++) {
+        if ((prg[q].code==P_LOAD || prg[q].code==P_LOAD_LOCAL) && corpo.count(primaParola(prg[q].op))) buono=false;
+        if (prg[q].code!=P_POST) continue;
+        if (buono) u.postEred.push_back({da,q});
+        da=q+1; buono=true;
+      }
     }
     for (int q=u.corpo;q<u.fine;q++) {
       int c=prg[q].code;
@@ -8524,6 +8773,7 @@ static TabClasse& tabellaClasse(const string& nome){
       for (auto& [n,cl]:e->bloccati) bl[n]=qq(cl);
       e->bloccati=bl;
       for (auto& [n,cl]:e->vincolati) cl=qq(cl);
+      for (auto& [n,v]:e->promesse) for (string& p:v) p=qq(p.substr(0,p.rfind('.')))+"."+n;
       b=q->nomeQ+"."+loc;
       t.altri=true;
       pd=e.get();
@@ -8720,6 +8970,21 @@ static TabClasse& tabellaClasse(const string& nome){
       auto it=ti.vincolati.find(m.nome);
       if (it!=ti.vincolati.end()) t.vincolati.emplace(m.nome,it->second);
     }
+  }
+  // change contratti-ereditati: come calcolaPromesse
+  for (const MembroClasse& m:t.layout) {
+    if (!m.metodo || m.generico || m.nome=="Init" || m.nome=="Done" || m.nome.find('.')!=string::npos) continue;
+    vector<string> tutte;
+    auto prendi=[&](TabClasse& d){
+      auto it=d.promesse.find(m.nome);
+      if (it!=d.promesse.end()) for (const string& p:it->second) if (find(tutte.begin(),tutte.end(),p)==tutte.end()) tutte.push_back(p);
+    };
+    for (TabClasse* d:basi) prendi(*d);
+    for (const string& i:c.conforme) if (classiLette.count(i)) prendi(tabellaClasse(i));
+    string mio=m.origine+"."+m.nome;
+    if (c.liskov>=0) for (const string& p:tutte) if (p!=mio) t.ereditate[m.nome].push_back(p);
+    if (c.liskov==1 && find(tutte.begin(),tutte.end(),mio)==tutte.end()) tutte.push_back(mio);
+    if (!tutte.empty()) t.promesse[m.nome]=tutte;
   }
   // la riga dell'errore dell'interprete: il primo LINE prima di ENDCLASS
   int r=rigaPrecedente(c.fine);
@@ -9817,8 +10082,10 @@ int main(int argc,char** argv){
     }
     preparaUnita(e,u);
     try {
+      e.apriPromesse();
       e.esegui(u.corpo,u.fine);
       e.risultatoAllaFine();
+      e.chiudiPromesse();
       e.invarianteAllaFine();
     }
     catch (Interrotto& i) {
@@ -9924,6 +10191,7 @@ int main(int argc,char** argv){
         else if (e5=="sat" && o.ipotesiC) { cex=mod2; possibile=true; }
       }
     }
+    if (giudizio=="not proved" && o.sempre && possibile && chiedi(o,o.ok,mod2,false,A)=="unsat") { giudizio="refuted"; possibile=false; }
     if (!motivi.empty() && giudizio!="refuted") { giudizio="not proved"; cex.clear(); }
     bool dimostrato=giudizio.compare(0,6,"proved")==0;
     if (dimostrato) {

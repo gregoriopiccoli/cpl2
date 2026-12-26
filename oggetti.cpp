@@ -272,6 +272,7 @@ FREDDA static int32_t oggSetObject(void* ctx,cpl2_object o,cpl2_site* s,int32_t 
 // il corpo del metodo nome della classe c e' la func s->body di questa libreria, senza niente intorno?
 FREDDA static bool corpoDiretto(const interp& in,classObj* c,cpl2_site* s,int nome){
   if (!c->invarianti.empty()) return false;
+  if (c->ereditate.count(nome)) return false;              // change contratti-ereditati: i post della base
   int pos=c->posizioneNelLayout(nome);
   if (pos>=0 && pos==c->posDone) return false;             // change done-e-call: una volta sola
   if (pos<0 || (!s->bare && c->localeSlot(pos))) return false;

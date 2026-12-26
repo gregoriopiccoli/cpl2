@@ -945,7 +945,8 @@ test euclidea(p3, p3) = 0.0
    SUPERATO in parte (2026-12-26, change redef-e-liskov, liskov.cpl 8 e 9). Nel linguaggio
    ci sono due tipi di classe, non tre: di regola una derivata tiene la firma dei metodi, e
    "not liskov" lascia restringere; in tutti e due i casi resta un sottotipo della base (la
-   14.1 non vale). Restano da fare i contratti (14.3, liskov.cpl 9.4) e gli effetti.
+   14.1 non vale). I contratti
+   (14.3) sono la change contratti-ereditati (liskov.cpl 9.4). Restano gli effetti.
 
    14.1 cosa cambia per i tipi
 

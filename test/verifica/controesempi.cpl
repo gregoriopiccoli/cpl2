@@ -435,3 +435,24 @@ prova(redef_liskov.tipoCerto, redef_liskov.Conto())
 prova(redef_liskov.doppio, redef_liskov.Conto())
 prova(redef_liskov.lontano, redef_liskov_q.Animale(), redef_liskov_q.Fisso(), nil)
 prova(redef_liskov.misura, redef_liskov.Misura(), nil)
+-- change contratti-ereditati: contratti_ereditati.cpl, chiamate_metodi.cpl
+import contratti_ereditati
+proc contratto(any m, any c, any saldo, any x, any y)
+  if saldo <> nil
+    c.saldo := saldo
+  end
+  if y = nil
+    m(x)
+  else
+    m(x, y)
+  end
+end
+var any ce := contratti_ereditati.ConCommissione()
+prova(contratto, ce.Preleva, ce, 0, 1, nil)
+prova(contratto, ce.Preleva, ce, 999999, 999, nil)
+ce := contratti_ereditati.Limitato()
+prova(contratto, ce.Preleva, ce, 999999, 999, nil)
+ce := contratti_ereditati.Largo()
+prova(contratto, ce.Max, ce, nil, -1, 0)
+prova(contratti_ereditati.libero, contratti_ereditati.Largo(), 0)
+prova(chiamate_metodi.D().m, 1)

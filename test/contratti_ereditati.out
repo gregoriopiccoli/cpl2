@@ -1,0 +1,32 @@
+ok
+contratti_ereditati:9: contratti_ereditati.ConCommissione.Preleva does not keep the post of contratti_ereditati.Conto.Preleva
+ok
+ok
+ok
+ok
+contratti_ereditati:15: contratti_ereditati.Largo.Meta does not keep the post of contratti_ereditati.Conto.Meta: meta
+90
+contratti_ereditati:9: contratti_ereditati.Sotto.Preleva does not keep the post of contratti_ereditati.Conto.Preleva
+ok
+contratti_ereditati:9: contratti_ereditati.ConCommissione.Preleva does not keep the post of contratti_ereditati.Conto.Preleva
+ok
+ok
+contratti_ereditati:15: contratti_ereditati.Fine.Meta does not keep the post of contratti_ereditati.Conto.Meta: meta
+contratti_ereditati:105: contratti_ereditati.C1.g does not keep the post of contratti_ereditati.Crescente.g
+contratti_ereditati:105: contratti_ereditati.Fermo.g does not keep the post of contratti_ereditati.Crescente.g
+ok
+contratti_ereditati:123: contratti_ereditati.Due.g does not keep the post of contratti_ereditati.Pari.g: pari
+contratti_ereditati_mod:7: contratti_ereditati.Mia.su does not keep the post of contratti_ereditati_mod.Base.su: n cresce di k
+ok
+4
+149: contratti_ereditati.R1.due does not keep the post of contratti_ereditati.R.due: b 2
+152: contratti_ereditati.R1.def does not keep the post of contratti_ereditati.R.def: a
+183: contratti_ereditati.S1.chiudi does not keep the post of contratti_ereditati.S.chiudi: not aperto
+ok
+contratti_ereditati:190: contratti_ereditati.S1.metti does not keep the post of contratti_ereditati.S.metti
+contratti_ereditati:53: metti: invariant: n
+contratti_ereditati:217: contratti_ereditati.pilaRotta[int].quanti does not keep the post of contratti_ereditati.pila[int].quanti
+contratti_ereditati:231: corpo
+ok
+contratti_ereditati:243: contratti_ereditati.Ordina1.fai does not keep the post of contratti_ereditati.Ordina.fai
+contratti_ereditati:244: contratti_ereditati.Ordina1.fai does not keep the post of contratti_ereditati.Ordina.fai: len

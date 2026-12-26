@@ -4,6 +4,8 @@ chiamate_metodi:8: overflow refuted
   counterexample: x = 9223372036854775807
 chiamate_metodi:18: class A proved
 chiamate_metodi:21: class B proved
+chiamate_metodi:27: post of A.m refuted
+  counterexample: x = 1
 chiamate_metodi:28: class D proved
 chiamate_metodi:31: class B2 proved
 chiamate_metodi:35: class E proved
@@ -18,11 +20,14 @@ chiamate_metodi:70: pre of A.m not proved
 chiamate_metodi:75: pre of A.solo refuted
 chiamate_metodi:80: pre of A.solo proved
 chiamate_metodi:88: assert proved
+chiamate_metodi:95: pre of A.m not proved
+  possible counterexample: a = <other value>
 chiamate_metodi:100: arguments of A.m refuted
   error: too many parameters calling m
 chiamate_metodi:105: pre of A.m refuted
 chiamate_metodi:111: member nascosto of A refuted
+chiamate_metodi:117: pre of A.m not proved
 chiamate_metodi:119: class F proved
 chiamate_metodi:124: assert proved
 chiamate_metodi:126: class G proved
-verify: 15 proved, 9 refuted, 1 not proved
+verify: 15 proved, 10 refuted, 3 not proved

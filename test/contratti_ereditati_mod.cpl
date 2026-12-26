@@ -1,0 +1,9 @@
+-- importato da contratti_ereditati.cpl
+class Base
+  var int! n := 0
+  proc su(int! k)
+    pre k > 0 : "k"
+    n := n + k
+    post n = old.n + k : "n cresce di k"
+  end
+end

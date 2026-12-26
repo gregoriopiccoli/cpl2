@@ -1,0 +1,88 @@
+-- i contratti ereditati (change contratti-ereditati): pre solo piu' larghi, post da mantenere, il contratto della
+-- classe dichiarata su un ricevente non esatto, inherited
+import contratti_ereditati_q
+class Conto
+  var int! saldo := 0
+  proc Preleva(int! amount)
+    pre amount > 0 and amount < 1000 and saldo >= 0 and saldo < 1000000
+    saldo := saldo - amount
+    post saldo = old.saldo - amount
+  end
+  func int! Max(int! a, int! b)
+    result := iif(a > b, a, b)
+    post result >= a and result >= b
+  end
+end
+class ConCommissione(Conto)
+  proc Preleva(int! amount)
+    pre amount > 0 and amount < 900 and saldo >= 0 and saldo < 1000000
+    amount := amount + 1
+    inherited(amount)
+    post old.amount + 1 = amount
+  end
+end
+class Limitato(Conto)
+  proc Preleva(int! amount)
+    pre amount > 0 and amount <= 10 and saldo >= 0 and saldo < 1000000
+    inherited(amount)
+  end
+end
+class Largo(Conto)
+  proc Preleva(int! amount)
+    pre amount > -1000 and amount < 1000 and saldo >= 0 and saldo < 1000000
+    if amount > 0
+      inherited(amount)
+    end
+  end
+  func int! Max(int! a, int! b)
+    result := a
+  end
+end
+class Sotto(Largo)
+  func int! Max(int! a, int! b)
+    result := inherited.Max(b, a)
+    if a > b
+      result := a
+    end
+  end
+end
+class Aperto not liskov
+  func int! g(int! x)
+    result := x
+    post result = x
+  end
+end
+class A1(Aperto)
+  func int! g(int! x)
+    pre x > 3
+    result := 0
+  end
+end
+class Vicino(contratti_ereditati_q.Lontano)
+  proc p(int! n)
+    pre n > 1
+    ? n
+  end
+end
+
+-- c puo' essere di una derivata: vale il contratto di Conto, non i suoi pre dopo la chiamata
+proc paga(Conto! c, int! n)
+  pre c.saldo >= 0 and c.saldo < 1000000
+  var int! prima := c.saldo
+  c.Preleva(50)
+  assert c.saldo = prima - 50
+  assert c.Max(2, 5) >= 5
+end
+proc libero(Conto! c, int! n)
+  c.Preleva(n)
+  assert n > 0
+end
+proc aperto(Aperto! a)
+  assert a.g(5) = 5
+end
+-- la classe esatta mantiene anche il post della base, che Largo non scrive
+proc esatto()
+  var Largo! c := Largo()
+  c.Preleva(3)
+  assert c.saldo = -3
+end

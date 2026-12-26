@@ -1,4 +1,4 @@
--- inherited in verify: una chiamata opaca, l'unita' non si ferma (change chiamata-ereditata)
+-- inherited in verify: una chiamata risolta, con la versione della base (change contratti-ereditati)
 class A
   func int! f()
     result := 1

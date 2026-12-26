@@ -1,0 +1,8 @@
+-- importato da contratti_ereditati.cpl
+class Lontano
+  proc p(int! n)
+    pre n > 0
+    ? n
+    post n > 0
+  end
+end

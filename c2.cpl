@@ -59,13 +59,14 @@ end
 
 var Person man:=Man(), woman:=Woman()
 
+man.RoomMate(man)
 man.RoomMate(woman)
 woman.RoomMate(man)
 
 /*
--- esempio roommate con enum e with
+-- esempio roommate con enum e with  ... non mi viene ...
 
-class Person not liskov
+class Person
   enum sex Male,Female
   with sex=Male Man
     var Person.Male roommate
@@ -90,14 +91,24 @@ end
 class Conto 
   var int! saldo:=0
   proc Preleva(int! amount)
+    pre amount>0
+    saldo:=saldo-amount
     post saldo=old.saldo - amount
   end
 end
 
 class ConCommissione(Conto)
   proc Preleva(int! amount)
+    pre amount>0
     amount:=amount+1
     inherited(amount)
     post old.amount+1=amount
   end
 end
+
+var Conto conto:=ConCommissione()
+conto.Preleva(10)
+? 'saldo=',conto.saldo
+
+var int iii
+iii:="pippo"
