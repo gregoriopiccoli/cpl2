@@ -309,3 +309,4 @@ ordinamento:38: Sort: order: value <func int! ordinamento.senzaNil(int! a, int! 
 ordinamento:38: Sort: order: value <func int! ordinamento.senzaNil(int! a, int! b) -- pcode> is not compatible with type Compare[int]
 ordinamento:51: Sort: the value is constant and cannot be modified
 ordinamento:55: str < with a non str
+stati_istruzione:186: state: aperto

@@ -823,6 +823,7 @@ public:
 // state o.S (change istruzione-state): "<S> <testo di o>"; "- <riga>" toglie il selettore di uno switch state finito senza else
 class pcodeState: public pcode {
   int stato;
+  bool conMessaggio;                          // "<S>: <testo>": il messaggio sta sopra l'oggetto (change messaggio-di-state)
   string testo,op;
 public:
   explicit pcodeState(const string& s);

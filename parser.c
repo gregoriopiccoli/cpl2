@@ -780,6 +780,8 @@ typedef struct parserState {
 	int frecciaRiga,frecciaByte;
 	int ultimaRiga,ultimaFine;
 	int condRiga,condByte;
+	int (*stati)[2];    // le voci dello state in corso: il loro inizio nel buffer e la posizione di STATE
+	int nStati,capStati,statoMsg;   // statoMsg: dove comincia il p-code del messaggio (change messaggio-di-state)
 	int oldRiga,oldColonna,oldByte; // l'ultimo OLD: la diagnostica arriva alla riduzione
 	// la pila delle cornici dei contratti (change blocco-begin): il corpo di una func/proc/metodo e
 	// i blocchi begin, che si annidano. Ognuna ha l'inizio del corpo (dove vanno i salvataggi di
@@ -3470,6 +3472,8 @@ void frecciaPostChiudi(parserState* s){
 
 // change istruzione-state: state o.S. Chiamata alla riduzione che precede l'oggetto: il token corrente e' il suo primo
 void stateApri(parserState* s){
+	if (s->nStati==s->capStati) {s->capStati=s->capStati?s->capStati*2:8;s->stati=realloc(s->stati,s->capStati*sizeof(*s->stati));}
+	s->stati[s->nStati++][0]=emit_pos();
 	contrattoApri(s);
 	s->condRiga=s->tokRiga;s->condByte=s->tokByte;
 }
@@ -3483,7 +3487,30 @@ void stateChiudi(parserState* s,const char* stato){
 		while (b>a && strchr(" \t.",s->rigaTesto[b-1])!=NULL) b--;
 		snprintf(op+n,sizeof(op)-n,"%.*s",b-a,s->rigaTesto+a);
 	}
+	s->stati[s->nStati-1][1]=emit_pos();
 	emit_s(P_STATE,op);
+}
+// state a.X, b.Y : messaggio (change messaggio-di-state). Il messaggio e' scritto dopo le voci e vale per tutte: ognuna
+// si riemette come <oggetto> <messaggio> STATE "X: a", con il CHECK davanti, e la forma senza messaggio si toglie
+void stateMessaggio(parserState* s){
+	contrattoChiudi(s);
+	int inizio=s->stati[0][0],fine=emit_pos(),c,riga=rigaPrima(inizio);
+	char op[4200],con[4210];
+	for(int i=0;i<s->nStati;i++){
+		if (rigaPrima(emit_pos())!=riga) emit_line(riga,"");     // un messaggio su piu' righe, fra parentesi
+		copiaConLabel(s,s->stati[i][0],s->stati[i][1]);
+		copiaConLabel(s,s->statoMsg,fine);
+		emit_leggi(s->stati[i][1],&c,op,sizeof(op));
+		int n=(int)strcspn(op," ");
+		snprintf(con,sizeof(con),"%.*s:%s",n,op,op+n);
+		emit_s(P_STATE,con);
+	}
+	int len;
+	char* t=emit_stacca(fine,&len);
+	emit_tronca(inizio);
+	emit_inserisciTesto(inizio,t,len);
+	free(t);
+	for(int p=inizio,q;(q=emit_leggi(p,&c,op,sizeof(op)))>=0;p=q) if (c==P_LINE) emit_ultimaLinea=p;
 }
 void switchStateApri(parserState* s){
 	if (s->nSwitchState<(int)(sizeof(s->rigaSwitchState)/sizeof(int))) s->rigaSwitchState[s->nSwitchState]=s->ultimaRiga;

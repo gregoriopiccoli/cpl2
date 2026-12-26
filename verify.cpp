@@ -1165,7 +1165,8 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_FUNC_TYPE: pop=(int)n+1; push=1; return true;
     case P_PROC_TYPE: pop=(int)n; push=1; return true;
     case P_VAR_STORE: case P_BLOCK_VAR_STORE: pop=2; push=1; return true;
-    case P_POP: case P_TYPEDECL: case P_STATE: pop=1; return true;
+    case P_POP: case P_TYPEDECL: pop=1; return true;
+    case P_STATE: pop=primaParola(x.op).back()==':'?2:1; return true;   // con il messaggio (change messaggio-di-state)
     case P_PRINT: case P_PRINT_CONT: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME: case P_IMPORT:
     case P_IMPLEMENTS: case P_INHERIT: case P_RAISE: case P_IMPLEMENTS_FUNC:
       pop=(int)n; return true;
@@ -7359,8 +7360,10 @@ struct Esec {
         return;
       }
       case P_STATE: {
-        const Val r=pop();
         string cond="false", msg, n=primaParola(x.op);
+        bool conMsg=n.back()==':';                     // change messaggio-di-state
+        if (conMsg) { pop(); n.pop_back(); }
+        const Val r=pop();
         bool approx=r.approx;
         string t3=r.opaco && !r.tipo?tagE(r,3):"false";
         if (n=="-") {
@@ -7376,7 +7379,7 @@ struct Esec {
           return;
         }
         int e=statoNome(r,n,cond,approx,msg);
-        string nome="state "+(x.op.size()>n.size()+1?x.op.substr(n.size()+1)+".":string())+n;
+        string nome="state "+(x.op.size()>n.size()+1?x.op.substr(n.size()+1+conMsg)+".":string())+n;
         if (e<0) { effetti(); obbligo(nome,C().def("Bool",eAnd(t3,C().nuovo("Bool","b"))),r.opaco?eNot(t3):"true",false,approx); return; }
         if (e==0 && !msg.empty() && t3=="true") { obbligoFisso(nome,0,"state: "+msg); erroreCerto=true; return; }
         string ok=C().def("Bool",eAnd(t3,cond));

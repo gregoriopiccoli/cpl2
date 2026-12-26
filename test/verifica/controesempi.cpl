@@ -465,3 +465,5 @@ prova(ordinamento.forse, array[int](1, 2), nil, array[ordinamento.Persona]())
 prova(ordinamento.forse, array[int](1, nil), 0, array[ordinamento.Persona]())
 prova(ordinamento.costante)
 prova(ordinamento.letterali)
+-- change messaggio-di-state
+prova(stati_istruzione.conMessaggio, file.MemFile())

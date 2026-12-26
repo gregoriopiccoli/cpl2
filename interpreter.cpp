@@ -9916,16 +9916,21 @@ static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,str
 pcodeState::pcodeState(const string& s):op{s}{
   code=P_STATE;
   size_t b=s.find(' ');
-  stato=s[0]=='-'?-1:theStringIntern.add(s.substr(0,b));
+  string n=s.substr(0,b);
+  conMessaggio=!n.empty() && n.back()==':';
+  if (conMessaggio) n.pop_back();
+  stato=s[0]=='-'?-1:theStringIntern.add(n);
   testo=b==string::npos || b+1>=s.size()?"the value":s.substr(b+1);
 }
 void pcodeState::exec(interp& interpreter) const {
   if (stato>=0) {                                          // l'oggetto resta sulla pila mentre si valuta lo stato
 	string nome;
-	int r=statoOggetto(interpreter.stack[interpreter.sp],stato,"state",testo,nome);
+	int r=statoOggetto(interpreter.stack[interpreter.sp-(conMessaggio?1:0)],stato,"state",testo,nome);
+	if (r<=0 && conMessaggio) throw domain_error("state: "+testoDi(interpreter.stack[interpreter.sp]));
 	if (r<0) throw domain_error("state: "+testo+" is nil");
 	if (r==0) throw domain_error("state: "+testo+" is not in state "+nome);
   }
+  if (conMessaggio) {interpreter.stack.pop_back();interpreter.sp--;}
   interpreter.stack.pop_back();
   interpreter.sp--;
 }

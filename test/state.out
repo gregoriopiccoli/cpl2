@@ -35,3 +35,13 @@ true
 229: r: value <File closed> is not compatible with type File.Readable!
 239: result: value <instance of state.File> is not compatible with type state.File.Opened!
 251: result: value <instance of state.File> is not compatible with type <class state.File>! with(...)
+giusto
+267: state: lo stato non è quello atteso!
+267: state: lo stato non è quello atteso!
+giusto
+269: state: non pronto: true
+269: state: non pronto: false (nil)
+271: state: class state.File has no state Opend
+273: nonPura is not pure
+277: state: non pronto: false
+267: state: lo stato non è quello atteso!

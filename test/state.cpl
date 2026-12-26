@@ -255,3 +255,41 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+-- un messaggio (change messaggio-di-state): uno per tutte le voci
+func str! perche(any x) pure
+  result := "non pronto: " + Str((x is File))
+end
+proc nonPura()
+end
+proc conMessaggio(int caso, any x, any y)
+  try
+    if caso = 1
+      state x.Opened : "lo stato non è quello atteso!"
+    elseif caso = 2
+      state x.Opened, y.Opened : perche(y) + iif(x = nil or y = nil, " (nil)", "")
+    elseif caso = 3
+      state x.Opend : "mai: il nome dello stato e' sbagliato"
+    elseif caso = 4
+      state x.Opened : nonPura()
+    elseif caso = 5
+      state x.Opened, y.Opened : perche(
+        [i * 2 for each int i in [1, 2]]
+      )
+    end
+    ? "giusto"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+end
+var File ap := File(), ch := File()
+ap.Open("a")
+conMessaggio(1, ap, nil)
+conMessaggio(1, ch, nil)
+conMessaggio(1, nil, nil)
+conMessaggio(2, ap, ap)
+conMessaggio(2, ap, ch)
+conMessaggio(2, ap, nil)
+conMessaggio(3, ap, nil)
+conMessaggio(4, ap, nil)
+conMessaggio(5, ap, ch)
+conMessaggio(1, file.File(), nil)

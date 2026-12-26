@@ -521,7 +521,8 @@ quadrato grande true true 4.0
 ### Stati
 
 Nel corpo di una classe `with <condizione> Nome ... end` dichiara uno stato: i metodi scritti dentro si chiamano solo quando la
-condizione è vera. `o.Nome` è un `bool`, `classe.Nome` un tipo. `state o.Nome` ferma il programma se `o` non è in quello stato.
+condizione è vera. `o.Nome` è un `bool`, `classe.Nome` un tipo. `state o.Nome` ferma il programma se `o` non è in quello stato
+(con un messaggio: `state o.Nome : "testo"`).
 `A >> B` in fondo a una firma vuol dire: all'inizio vale `A`, alla fine vale `B`.
 
 ```cpl2

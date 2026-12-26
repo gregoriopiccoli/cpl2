@@ -1516,7 +1516,8 @@ archived as `2026-12-13-stati-classi`.
 messages name the object as written); `switch state e` has `case Opened, Closed` (bare state names) and `case nil`; no `else` means no branch, not an error.
 **`state` is contextual**, not reserved: `passaToken` gives `TOK_STATE` only at the start of a statement followed on the same line by a name or `this`
 (`seguitoDaNome`), or after `switch`; `state := 1`, `state.x`, `state(1)` are the variable. P-code (no version bump, neither in `pcodejump[]`): `<object> STATE
-"<State> <text>"` (174, pops) and `CASE_STATE "<label> <State>"` (175, jumps like `CASE_TYPE`, the selector stays); a `switch state` without `else` ends with
+"<State> <text>"` (174, pops) and `CASE_STATE "<label> <State>"` (175, jumps like `CASE_TYPE`, the selector stays); an optional message, one for the whole statement (`state a.X, b.Y : "text"`, change messaggio-di-state: `stateMessaggio` in `parser.c`), is copied into every item, `<object> <message> STATE "X: a"`: the `:` after the state says that the message is on top of the
+object, and it replaces the messages for a false state and for `nil`; a `switch state` without `else` ends with
 `STATE "- <line>"` instead of `POP`, a mark for `verify` only. **States of `file.File`/`file.MemFile`**: `Opened`, `Closed`, `Readable`, `Writable`, accessors
 (`get_Opened`...) and types (`file.File.Opened`: `statoFileType`, genre `STATO_FILE`, `theStatiFile`); **a new state of a native type goes in `statoOggetto`, in
 `nativi/`, in `testiFirme`**. **The type of `result` is checked again at `ENDFUNC`** with `-c` (`controllaFineFunc`, it used to be only for `nil`): base types are skipped, so states,
@@ -1530,7 +1531,7 @@ of File.Read`... **A new method of `File` that needs or changes the mode goes in
 `Done`), so nearly all its `pre of File.*` are `not proved`. Not done: that case, narrowing a variable's type after `state`, a state in a container or an attribute for files, states of
 generic classes and of other modules in `verify`. Fixtures: `test/state.cpl`, `test/state_err.cpl`, `test/verifica/stati_istruzione.cpl`. Manuals: `docs/stati nelle classi.md`
 7.1, 7.2, 8, `docs/moduli in cpl2.md` 4.2, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/state-statement`, `state-switch` (plus requirements in
-`class-states`, `file-module`, `type-checking`, `contract-verifier`); the change is archived as `2026-12-25-istruzione-state`.
+`class-states`, `file-module`, `type-checking`, `contract-verifier`); the changes are archived as `2026-12-25-istruzione-state` and `2026-12-26-messaggio-di-state`.
 
 **Pure functions** (change funzioni-pure): `pure` after the parameters of a func/proc/method, where
 `local` goes (both allowed, any order, each once: `'pure' is repeated`; nonterminal `modif_funz`,

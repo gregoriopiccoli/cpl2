@@ -7,8 +7,9 @@ var file.File f := file.File()
 state f.Opened
 --
 -- state f                        syntax error: unexpected end of line, expected '.', '(' or '['
--- state f.Opened f               syntax error: unexpected name 'f', expected ',', '.', '(', '[' or end of line
--- state f.x := 1                 syntax error: unexpected ':=', expected ',', '.', '(', '[' or end of line
+-- state f.Opened f               syntax error: unexpected name 'f', expected ',', '.', '(', '[', ':' or end of line
+-- state f.Opened : "a", g.Opened   syntax error: unexpected ',' (il messaggio va in fondo, uno per tutte le voci)
+-- state f.x := 1                 syntax error: unexpected ':=', expected ',', '.', '(', '[', ':' or end of line
 -- state 5                        syntax error: unexpected number 5 (qui state e' un nome)
 -- switch state f
 --   case 1                       syntax error: unexpected number 1, expected a name or 'nil'

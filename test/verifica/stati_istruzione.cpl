@@ -177,3 +177,11 @@ proc modoSbagliato()
   var file.File! f := file.File()
   f.Open("b", "x")                        -- refuted
 end
+-- change messaggio-di-state: con un messaggio gli stessi obblighi
+proc conMessaggio(file.File! g)
+  var file.File! f := file.File()
+  state f.Closed : "chiuso"               -- proved
+  state g.Opened, g.Readable : "g " + Str(g)
+  f.Open("stati_istruzione.cpl")
+  state f.Opened, f.Writable : "aperto"   -- il secondo refuted
+end

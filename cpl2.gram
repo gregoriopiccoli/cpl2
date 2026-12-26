@@ -649,7 +649,9 @@ post_stm ::= post_apri expr COLON expr.          {contrattoChiudi(sState);postCh
 post_apri ::= POST.                              {contrattoApri(sState);postApri(sState);}
 // change istruzione-state: state o.S, o2.S2. Lo scanner da' STATE solo a inizio istruzione (o dopo switch) davanti a un nome
 state_stm ::= state_apri state_voce.
-state_apri ::= STATE.                            {stateApri(sState);}
+state_stm ::= state_apri state_voce state_colon expr. {stateMessaggio(sState);}
+state_colon ::= COLON.                           {sState->inContratto++;sState->statoMsg=emit_pos();}
+state_apri ::= STATE.                            {sState->nStati=0;stateApri(sState);}
 state_apri ::= state_apri state_voce COMMA.      {stateApri(sState);}
 state_voce ::= ref DOT ID(value).                {stateChiudi(sState,value);dispose(&value);}
 

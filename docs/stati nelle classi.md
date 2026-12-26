@@ -663,6 +663,9 @@ nessun canale
 
 - L'oggetto è un nome con i suoi punti e indici: `state f.Opened`, `state this.Opened`, `state reti.canali[i].Opened`. In un
   metodo lo stato dell'istanza si scrive `state this.Opened`.
+- In fondo si può scrivere un **messaggio**, come in `assert`: `state a.Opened, b.Closed : "canali non pronti"`. È uno solo per tutta
+  l'istruzione, e prende il posto di quello normale quando un oggetto non è nello stato o è `nil`: `state: canali non pronti`. È
+  un'espressione qualunque, che può chiamare solo funzioni `pure`. Un nome di stato sbagliato mantiene il suo errore.
 - `state` è un contratto, come `assert`: si controlla con `-c` o `--contracts`. Rispetto ad `assert f.Opened` ha un messaggio più chiaro
   (`state: f is nil`, `state: class m.Canale has no state Opend`) e accetta solo stati, non attributi.
 - `state` **non è una parola riservata**: una variabile può chiamarsi `state`. È il comando solo all'inizio di

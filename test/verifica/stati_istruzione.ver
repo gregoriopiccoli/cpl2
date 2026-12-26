@@ -74,4 +74,12 @@ stati_istruzione:165: pre of File.Read refuted
 stati_istruzione:173: type of f proved
 stati_istruzione:174: pre of File.Read proved
 stati_istruzione:178: pre of File.Open refuted
-verify: 46 proved (1 assuming attributes), 8 refuted, 10 not proved
+stati_istruzione:183: state f.Closed proved
+stati_istruzione:184: state g.Opened not proved
+  possible counterexample: g = <other value>
+stati_istruzione:184: state g.Readable not proved
+  possible counterexample: g = <other value>
+stati_istruzione:186: state f.Opened proved
+stati_istruzione:186: state f.Writable refuted
+  counterexample: g = <other value>
+verify: 48 proved (1 assuming attributes), 9 refuted, 12 not proved
