@@ -143,10 +143,11 @@ function espr(c,n) {
   if (c=="MemFile") return "(file.MemFile())." n
   if (c=="Socket") return "(socket.Socket())." n
   if (c=="Zip") return "(zip.Zip())." n
+  if (c=="Pipe") return "(file.Pipe())." n
   if (c=="Server") return "server." n
   return c "." n
 }
-BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "import param"; print "import zip"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
+BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "import param"; print "import zip"; print "import os"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
 { if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
   else print "? " espr($1,$2) }
 END {
@@ -156,6 +157,7 @@ END {
   print "? \"D generator \", gen().Dict"
   print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
   print "? \"D Socket \", socket.Socket().Dict"; print "? \"D socket \", socket.Dict"
+  print "? \"D Pipe \", file.Pipe().Dict"; print "? \"D os \", os.Dict"
   print "? \"D Zip \", zip.Zip().Dict"; print "? \"D zip \", zip.Dict"
   print "? \"D Server \", server.Dict"; print "? \"D ipc \", ipc.Dict"
   print "? \"D math \", math.Dict"; print "? \"D file \", file.Dict"; print "? \"D time \", time.Dict"
@@ -173,10 +175,11 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
         x=v[i]
         if (c=="builtin" && x=="error") continue
         if (c=="math" && (x=="Pi" || x=="PI" || x=="E" || x=="Inf")) continue
-        if (c=="file" && (x=="File" || x=="MemFile")) continue
+        if (c=="file" && (x=="File" || x=="MemFile" || x=="Pipe")) continue
         if (c=="MemFile" && t["File " x]) continue
         if (c=="socket" && x=="Socket") continue
         if (c=="zip" && (x=="Zip" || x ~ /_ZIP/)) continue
+        if (c=="os" && (x=="SLASH" || x=="NEW_LINE" || x ~ /^PLATFORM_/)) continue
         if (c=="ipc" && (x=="Server" || x=="Proxy")) continue
         if (!t[c " " x]) printf "%s.%s ", c, x
       } }' "$tmp/firme/tabella.txt" "$tmp/firme/uscita.txt")
@@ -192,7 +195,7 @@ if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify);
 else fallito "generatori_casuali"; echo "$casuali" >&2; fi
 # change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione
 mkdir "$tmp/done"
-if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" "$qui/archivio.cpp" "$qui/zlib/libzcpl2.a" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
+if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" "$qui/archivio.cpp" "$qui/sistema.cpp" "$qui/zlib/libzcpl2.a" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
 elif casuali=$(python3 "$qui/done_casuali.py" 1 60 "$tmp/done" "$tmp/igc"); then passati=$((passati+1))
 else fallito "done_casuali"; echo "$casuali" >&2; fi
 # change istruzione-state: programmi casuali con file, stati, switch state e risultati con uno stato
@@ -212,6 +215,12 @@ mkdir "$tmp/casuali_ipc"
 if [ -x "$tmp/igc" ]; then
   if casuali=$(python3 "$qui/ipc_casuali.py" 1 25 "$tmp/casuali_ipc" "$tmp/igc"); then passati=$((passati+1))
   else fallito "ipc_casuali"; echo "$casuali" >&2; fi
+fi
+# change modulo-os: Pipe aperti da os.Exec in tutti i modi, quello che dice verify contro l'interprete
+mkdir "$tmp/casuali_os"
+if [ -x "$tmp/igc" ]; then
+  if casuali=$(python3 "$qui/os_casuali.py" 1 40 "$tmp/casuali_os" "$tmp/igc"); then passati=$((passati+1))
+  else fallito "os_casuali"; echo "$casuali" >&2; fi
 fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

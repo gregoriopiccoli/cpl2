@@ -411,3 +411,17 @@ archivio.Open("ce.zip")
 prova(zip_stati.diretto, archivio)
 prova(zip_stati.elenco, archivio)
 archivio.Close()
+-- change modulo-os: os_pipe.cpl
+import os
+import os_pipe
+prova(os_pipe.generi)
+prova(os_pipe.chiuso)
+prova(os_pipe.nessunoScrive)
+prova(os_pipe.stesso)
+prova(os_pipe.vuoto)
+prova(os_pipe.memoria)
+prova(os_pipe.modo)
+prova(os_pipe.attesa, -1)
+var file.Pipe perOs := file.Pipe()
+os.Exec("echo uno", wait := true, output := perOs)
+prova(os_pipe.apertoFinora, perOs)

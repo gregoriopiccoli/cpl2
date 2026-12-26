@@ -6,7 +6,7 @@ Questo manuale descrive i moduli di cpl2:
 - `import` e l'accesso qualificato;
 - `from ... import`;
 - i nomi locali (`local`);
-- i moduli nativi (`time`, `file`, `math`, `socket`, `zip`...) e `builtin`;
+- i moduli nativi (`time`, `file`, `math`, `socket`, `zip`, `os`...) e `builtin`;
 - `thismodule`;
 - come si trovano e si compilano i file;
 - gli import circolari e gli errori.
@@ -297,12 +297,13 @@ file:
 | modulo | contenuto |
 |---|---|
 | `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
-| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)` |
+| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)`, nomi e date dei file e il tipo `file.Pipe` (sezione 4.9) |
 | `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
 | `param` | gli argomenti della riga di comando: `Args`, `Opt`, `Val`, `Param`, `Count`, `RunningProgram`, `WorkingPath` (sezione 4.7) |
 | `socket` | le connessioni di rete: il tipo `socket.Socket`, `GetHost`, `GetHostByName`, `GetHostByAddr` (sezione 4.5) |
 | `ipc` | usare gli oggetti di un altro programma: `Register`, `Object`, `Servers`, `Serve`, i tipi `ipc.Server` e `ipc.Proxy` (sezione 4.6) |
 | `zip` | leggere e scrivere archivi zip: il tipo `zip.Zip`, `zip.Open`, `zip.Crc32` (sezione 4.8) |
+| `os` | file, cartelle e programmi da lanciare: `Copy`, `Move`, `Delete`, `Dir`, `Md`, `Exec`, `Wait`... (sezione 4.9) |
 
 ```
 import time
@@ -343,7 +344,7 @@ compilatore lo segnala: `note: 'math' is a built-in module: import math never re
 ### 4.1 Il modulo `math`
 
 Le funzioni matematiche, **pure** (tranne `Rand` e `Randomize`): si chiamano anche in una func `pure`, in un `pre`/`post` e in una
-legge (le funzioni di `time`, `file`, `socket` e `zip` invece no: `Milliseconds is not pure`).
+legge (le funzioni di `time`, `file`, `socket`, `zip` e `os` invece no: `Milliseconds is not pure`).
 
 | gruppo | nomi |
 |---|---|
@@ -895,6 +896,46 @@ Per scrivere:
   l'archivio va perso, anche quello a cui si aggiungeva con `"a"`.
 - `zip.Crc32(nome)` è il CRC di un file su disco, lo stesso numero che `ExtractFile` dà in `crc32`.
 
+### 4.9 Il modulo `os`
+
+Con `import os` si copiano e si cancellano file, si guarda nelle cartelle e si lanciano altri programmi. Qui c'è l'essenziale; il manuale è
+`docs/os in cpl2.md`.
+
+```
+import os
+import file
+
+os.Md("lavoro")
+var file.File! f := file.File()
+f.Open("lavoro/a.txt", "w")
+f.WriteLine("ciao")
+f.Close()
+os.Copy("lavoro/a.txt", "lavoro/b.txt")
+? os.Dir("lavoro/*.txt")
+if not os.Delete("lavoro/c.txt")
+  ? os.Error()
+end
+
+var file.Pipe! p := file.Pipe()
+if os.Exec(["wc", "-c", "lavoro/a.txt"], wait := true, output := p) = 0
+  ? p.Read()
+end
+```
+
+```
+[a.txt,b.txt]
+lavoro/c.txt: No such file or directory
+5 lavoro/a.txt
+```
+
+- Quello che dipende dal sistema dà `false` o `nil`, e `os.Error()` dice perché.
+- `os.Exec` prende un testo, che va alla shell, o un array con il programma e i suoi argomenti, che ci arrivano come sono: se un pezzo viene da fuori, usa
+  l'array. Con `wait := true` dà il codice di uscita, senza dà subito il numero del processo, da passare a `os.Wait(pid)`.
+- `input`, `output` ed `error` sono un `file.Pipe`, che `Exec` apre, o un `file.File` già aperto. Il `Pipe` con l'uscita di un programma può essere l'input del
+  successivo. Un `Pipe` ha gli stati di un `File`, e si chiude prima di usarlo di nuovo.
+- Nel modulo `file` ci sono anche `Path`, `Name`, `Ext` (le parti di un nome), `Time`, `SetTime`, `Touch` (la data), `Delete`, `Rename`, `ReadOnly`.
+- `os.Cd(cartella)` cambia la cartella da cui partono i nomi relativi dei file; gli `import` continuano a trovare i moduli dove prima.
+
 ---
 
 ## 5. `thismodule`
@@ -939,7 +980,7 @@ in un altro modulo, può avere un membro con quel nome (`name 'x' is blocked by 
 corrente. Quindi `./interpreter mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
 cartella lo si lanci.
 
-I moduli nativi (`time`, `file`, `math`, `socket`, `zip`...) vengono prima di un file con lo stesso nome, da ogni cartella.
+I moduli nativi (`time`, `file`, `math`, `socket`, `zip`, `os`...) vengono prima di un file con lo stesso nome, da ogni cartella.
 Un file `geo/math.cpl` si importa da fuori, con `import geo.math`.
 
 **Il nome completo.** Ogni modulo ha un nome solo: il percorso dalla cartella del programma, con i punti.
@@ -1050,6 +1091,7 @@ nella cartella corrente).
 - Nel modulo `ipc`: altre macchine, più chiamate servite nello stesso momento, chiamate che non aspettano la risposta, un `Proxy` come argomento.
 - Nel modulo `zip`: archivi con password, aggiungere un testo senza passare da un file, togliere o sostituire un file, permessi e
   collegamenti di Unix. I nomi non UTF-8 dei vecchi archivi restano byte per byte come sono.
+- Nel modulo `os`: fermare un programma lanciato, le variabili di ambiente, cancellare una cartella con il suo contenuto.
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi mai salvati (`var default` esclude solo il valore vuoto), il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Nelle func `native` scritte a mano: array, dizionari, date e istanze come parametri, metodi. In `native auto` ci sono.

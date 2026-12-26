@@ -1,0 +1,57 @@
+os_pipe:8: operand proved
+os_pipe:9: assert proved
+os_pipe:10: pre of Pipe.ReadAll proved
+os_pipe:14: assert proved
+os_pipe:19: pre of os.Exec proved
+os_pipe:20: assert proved
+os_pipe:21: pre of Pipe.Write proved
+os_pipe:23: pre of Pipe.Eof proved
+os_pipe:24: pre of Pipe.Read proved
+os_pipe:33: pre of os.Exec proved
+os_pipe:33: pre of os.Exec proved
+os_pipe:34: state p.Closed proved
+os_pipe:34: state q.Readable proved
+os_pipe:41: pre of os.Exec not proved
+  possible counterexample: f = <other value>
+os_pipe:41: pre of os.Exec not proved
+  possible counterexample: f = <other value>
+os_pipe:42: pre of File.WriteLine proved
+os_pipe:48: pre of os.Exec not proved
+  possible counterexample: cmd = <other value>
+os_pipe:49: pre of Pipe.Read not proved
+  possible counterexample: cmd = <other value>
+os_pipe:53: type of u not proved
+os_pipe:54: type of d not proved
+os_pipe:55: type of b not proved
+os_pipe:56: type of r not proved
+os_pipe:64: assert proved
+os_pipe:65: assert proved
+os_pipe:66: type of f refuted
+os_pipe:71: pre of Pipe.Read refuted
+os_pipe:75: pre of os.Exec refuted
+os_pipe:80: pre of os.Exec refuted
+os_pipe:85: operand proved
+os_pipe:86: pre of os.Exec not proved
+os_pipe:91: pre of os.Exec refuted
+os_pipe:95: pre of os.Exec refuted
+os_pipe:101: pre of os.Exec refuted
+os_pipe:105: argument input of os.Exec not proved
+  possible counterexample: x = 0
+os_pipe:105: pre of os.Exec not proved
+  possible counterexample: x = <other value>
+os_pipe:109: argument cmd of os.Exec not proved
+  possible counterexample: x = nil
+os_pipe:109: pre of os.Exec not proved
+  possible counterexample: x = <other value>
+os_pipe:113: pre of os.Wait refuted
+  counterexample: ms = -1
+os_pipe:117: pre of Pipe.Read proved
+os_pipe:119: pre of Pipe.Read refuted
+  counterexample: p = <other value>
+os_pipe:124: for i proved
+os_pipe:126: for i proved
+os_pipe:126: operand proved
+os_pipe:126: overflow proved
+os_pipe:126: type of i proved
+os_pipe:127: pre of Pipe.Read proved
+verify: 24 proved, 9 refuted, 13 not proved

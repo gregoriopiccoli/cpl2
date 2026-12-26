@@ -33,7 +33,7 @@ reali. Il modulo degli esempi si chiama `m`.
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
   `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
   l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
-  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip` non si cercano. I moduli
+  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os` non si cercano. I moduli
   letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
   vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
@@ -942,7 +942,7 @@ parametri.
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
 metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
 genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
-le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip` lette dal simbolo del loro `import`. Una chiamata
+le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os` lette dal simbolo del loro `import`. Una chiamata
 con argomenti posizionali dà:
 
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
@@ -953,9 +953,9 @@ con argomenti posizionali dà:
    abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
    un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
-   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param` e `param.Val`; `Keys()` è un `array[str]`;
+   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param`, `param.Val`, `file.Time`, `os.ReadOnly`, `os.Exec`, `os.Wait` e `os.UserName`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
-   `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc` e `zip` e i metodi di `File`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
+   `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc`, `zip` e `os` e i metodi di `File`, `Pipe`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
    controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
    `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).
@@ -1248,6 +1248,37 @@ verify: 3 proved, 1 refuted, 0 not proved
 
 `for each` su uno `Zip` chiede un archivio in lettura all'inizio e a ogni giro: è `not proved` se il corpo può chiuderlo. `z["a.txt"]` è sempre `key not
 proved`, perché che cosa c'è nell'archivio si sa solo aprendolo: se manca, il programma si ferma. Non si controllano i dati rovinati.
+
+**Pipe.** Un `file.Pipe` ha gli stati di un file, e li cambia `os.Exec`: se il risultato non è `nil`, quello passato a `input` è aperto in scrittura, quelli
+passati a `output` e `error` in lettura. Se è `nil` può essere rimasto chiuso, quindi il risultato va controllato.
+
+```
+import os
+import file
+proc elenca()
+  var file.Pipe! p := file.Pipe()
+  if os.Exec("ls", wait := true, output := p) = 0
+    ? p.ReadAll()
+    os.Exec("ls", output := p)
+  end
+end
+proc sbagliata()
+  var file.Pipe! p := file.Pipe()
+  os.Exec("sort", wait := true, input := p)
+end
+```
+
+```
+$ ./verify --all lancia
+lancia:5: operand proved
+lancia:6: pre of Pipe.ReadAll proved
+lancia:7: pre of os.Exec not proved
+lancia:12: pre of os.Exec refuted
+verify: 2 proved, 1 refuted, 1 not proved
+```
+
+Alla riga 7 manca `p.Close()`. L'obbligo `pre of os.Exec` controlla i `Pipe`, il modo dei `File`, e che un array abbia un programma: di uno non scritto lì è
+sempre `not proved`. Che il programma lanciato smetta di leggere non si può sapere prima: `Write` può ancora fallire. `os.Exec` non cambia le variabili di cpl2.
 
 **ipc.** `ipc.Serve` e ogni chiamata a un metodo di un `ipc.Proxy` valgono come una chiamata a codice sconosciuto: mentre il programma aspetta, un altro può
 chiamare qualunque metodo degli oggetti registrati. Dopo, `verify` non sa più niente delle variabili dei moduli, degli attributi, dei contenitori e dei

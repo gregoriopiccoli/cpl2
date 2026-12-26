@@ -50,7 +50,7 @@ function istruzioni(codice,   v,n,i,stampa) {
 }
 BEGIN {
   printf "" > "commenti.errori"; printf "" > "nomi.descritti"
-  print "import math\nimport file\nimport time\nimport socket\nimport ipc\nimport param\nimport zip\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
+  print "import math\nimport file\nimport time\nimport socket\nimport ipc\nimport param\nimport zip\nimport os\nclass Prova\n  var int x\nend\nfunc int conta(int! n) generator\n  for int i := 1 to n\n    yield i\n  end\nend" > "esempi.cpl"
 }
 FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
 /^type / { alias=$NF; tipo=$0; sub(/^type +/,"",tipo); sub(/ +[^ ]+$/,"",tipo) }

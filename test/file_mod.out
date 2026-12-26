@@ -24,7 +24,7 @@ true 19
 true 0
 false -1
 false -1
-[Exist,File,MemFile,Open,Size]
+[Delete,Exist,Ext,File,MemFile,Name,Open,Path,Pipe,ReadOnly,Rename,SetTime,Size,Time,Touch]
 [Close,Eof,Open,QueryHeader,Read,ReadAll,Retrieve,RetrieveHeader,RetrieveTerm,Save,SaveHeader,SaveTerm,Write,WriteLine,get_Closed,get_Opened,get_Readable,get_Writable]
 <func File file.Open(str! name, str! mode:="r") -- built-in>
 <func str File.ReadAll() -- built-in>

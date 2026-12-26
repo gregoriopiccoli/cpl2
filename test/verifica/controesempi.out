@@ -279,3 +279,13 @@ zip_stati:86: CompressFile: compression_level is not between -1 and 9: -2
 ciao
 zip_stati:92: Write: the file is not open for writing
 zip_stati:100: Extract: files: value [1] is not compatible with type array[str]
+os_pipe:66: f: value <Pipe closed> is not compatible with type File
+os_pipe:71: Read: the pipe is not open for reading
+os_pipe:75: Exec: input: nobody could write to the pipe while waiting
+os_pipe:80: Exec: the same pipe is both input and output
+os_pipe:91: Exec: cmd has no program
+os_pipe:95: Exec: input: a MemFile cannot be used by another program
+os_pipe:101: Exec: input: the file is not open for reading
+os_pipe:113: Wait: timeout is negative
+uno
+os_pipe:119: Read: the pipe is not open for reading

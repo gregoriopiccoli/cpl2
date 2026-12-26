@@ -1,7 +1,7 @@
 all: interpreter compiler asm runtest verify elaborate
 
-interpreter: interpreter.cpp rete.cpp rete.h archivio.cpp archivio.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
-	c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp zlib/libzcpl2.a -o interpreter
+interpreter: interpreter.cpp rete.cpp rete.h archivio.cpp archivio.h sistema.cpp sistema.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
+	c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a -o interpreter
 
 # zlib e minizip per il modulo zip (change modulo-zip): i sorgenti di zlib/, senza modifiche. NOCRYPT: niente password
 ZLIB=adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil

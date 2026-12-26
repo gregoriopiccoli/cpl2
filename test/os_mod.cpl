@@ -1,0 +1,223 @@
+-- il modulo nativo os e file.Pipe (change modulo-os). Tutto in una cartella sua; niente che dipenda dalla macchina
+import file
+import os
+
+os.Md("os_prove")
+os.Cd("os_prove")
+import os_mod_dopo                            -- dopo Cd un import si cerca ancora accanto al programma
+? os_mod_dopo.x
+? os.Cd().Right(9)
+
+? "-- file"
+proc scrivi(str! nome, str! testo)
+  var file.File! f := file.File()
+  f.Open(nome, "w")
+  f.Write(testo)
+  f.Close()
+end
+func str leggi(str! nome)
+  var file.File! f := file.File()
+  f.Open(nome)
+  result := f.ReadAll()
+  f.Close()
+end
+scrivi("a.txt", "uno")
+? os.Exist("a.txt"), " ", os.Exist("."), " ", file.Exist("."), " ", os.IsDir("."), " ", os.IsDir("a.txt")
+? os.Copy("a.txt", "b.txt"), " ", leggi("b.txt"), " [", os.Error(), "]"
+scrivi("a.txt", "due")
+? os.Copy("a.txt", "b.txt"), " ", leggi("b.txt"), " ", os.Copy("a.txt", "a.txt"), " ", leggi("a.txt")
+? os.Copy("manca", "b.txt"), " ", os.Error(), " ", leggi("b.txt")
+? os.Copy("a.txt", "nodir/b.txt"), " ", os.Error()
+? os.Move("b.txt", "c.txt"), " ", os.Exist("b.txt"), " ", leggi("c.txt")
+? os.ReadOnly("c.txt"), " ", os.ReadOnly("c.txt", true), " ", os.ReadOnly("c.txt"), " ", os.Copy("a.txt", "c.txt"), " ", os.Error()
+? file.ReadOnly("c.txt", false), " ", file.ReadOnly("c.txt"), " ", file.ReadOnly("manca")
+? file.Rename("c.txt", "d.txt"), " ", os.Rename("c.txt", "e.txt"), " ", os.Error()
+? file.Delete("d.txt"), " ", os.Delete("d.txt"), " ", os.Error()
+
+? "-- cartelle"
+? os.Md("doc"), " ", os.Md("doc"), " ", os.Error(), " ", os.Md("x/y"), " ", os.Error()
+? os.Md("doc/sub.txt"), os.Md("doc/altra")
+scrivi("doc/b.txt", "")
+scrivi("doc/a.txt", "")
+scrivi("doc/c.md", "")
+scrivi("doc/altra/d.txt", "")
+? os.Dir("doc/")
+? os.Dir("doc/*.*") = nil, " ", os.Dir("doc/*.txt"), " ", os.Dir("doc/*.txt", dirs := false), " ", os.Dir("doc/?.md"), " ", os.Dir("doc\a*")
+? os.Dir("doc"), " ", os.Dir("manca/*"), " ", os.Error()
+? os.Dir("doc/*.txt", split := true)["files"], " ", os.Dir("doc/*.txt", split := true)["dirs"]
+? os.DirCount("doc/"), " ", os.DirCount("doc/", recursive := true), " ", os.DirCount("doc/*.txt", recursive := true, dirs := false), " ", os.DirCount("doc/", split := true)["dirs"], " ", os.DirCount("manca/")
+? (os.Dir("doc/") is array[str]), " ", os.Rd("doc"), " ", os.Exist("doc/a.txt"), " ", os.Delete("doc/altra"), " ", os.Error()
+? os.Delete("doc/altra/d.txt"), " ", os.Rd("doc/altra"), " ", os.Rd("doc/a.txt"), " ", os.Error()
+? os.Cd("manca"), " ", os.Error(), " ", os.Cd("doc"), " ", os.Exist("a.txt"), " ", os.Cd(".."), " ", os.IsDir("doc")
+
+? "-- nomi e date"
+proc parti(str! n)
+  ? "[", file.Path(n), "] [", file.Name(n), "] [", file.Ext(n), "]"
+end
+parti("a/b/c.d.txt")
+parti("c")
+parti(".profile")
+parti("a.b/c")
+parti("a/")
+parti("..")
+parti("x\y.z")
+? file.SetTime("a.txt", #2026-07-01 10:20:30.250#), " ", file.Time("a.txt"), " ", file.Time("a.txt", true).DaysTo(#2026-07-01 10:20#)
+? file.SetTime("a.txt", #1965-03-04 05:06:07#, true), " ", file.Time("a.txt", utc := true)
+? file.Touch("a.txt"), " ", file.Time("a.txt") > #2026-01-01#, " ", file.Time("manca"), " ", file.Touch("manca"), " ", file.SetTime("manca", #2026-01-01 00:00#)
+
+? "-- Exec"
+? os.Exec("exit 3", wait := true), " ", os.Exec("  true", wait := true), " ", os.Exec("  ", wait := true), " ", os.Error()
+? os.Exec(["sh", "-c", "exit 5"], wait := true), " ", os.Exec(["manca-davvero"], wait := true), " ", os.Error()
+? os.Exec("kill -9 $$", wait := true), " ", os.Error()
+? os.Exec("exit 0", dir := "manca", wait := true), " ", os.Error()
+?? "prima "
+os.Exec(["echo", "a; b  *", "$HOME"], wait := true)
+var int pid := os.Exec("exit 4")
+? os.Wait(pid), " ", os.Wait(pid), " ", os.Error() = "process " + Str(pid) + ": not started by Exec, or already waited for"
+pid := os.Exec(["sleep", "0.3"])
+? os.Wait(pid, 20), " ", os.Error(), " ", os.Wait(pid, 10000)
+
+? "-- Pipe"
+var file.Pipe! p := file.Pipe(), q := file.Pipe(), e := file.Pipe()
+? p, " ", p.Open(), " ", p.Closed, " ", file.Pipe
+? os.Exec("echo uno; echo; printf 'due\r\ntre'", wait := true, output := p), " ", p, " ", p.Readable
+? p.Read(), "|", p.Read(), "|", p.Read().Len, "|", p.Eof(), "|", p.Read(), "|", p.Eof(), "|", p.ReadAll().Len
+state p.Readable
+p.Close()
+? os.Exec("pwd", wait := true, dir := "doc", output := p), " ", p.Read().Right(3)
+p.Close()
+-- molto piu' di quello che tiene un canale, e le due uscite insieme
+? os.Exec("head -c 3000000 /dev/zero | tr '\0' x; head -c 2000000 /dev/zero | tr '\0' y >&2", wait := true, output := p, error := q)
+? q.ReadAll().Len, " ", p.ReadAll().Len
+p.Close()
+q.Close()
+os.Exec("echo a; echo b >&2", wait := true, output := p, error := p)
+? p.ReadAll().Len
+p.Close()
+-- tutto l'input, poi tutta l'uscita
+os.Exec("cat", input := p, output := q)
+? p, " ", p.Writable
+var int i
+for i := 1 to 5000
+  p.Write("una riga lunga abbastanza da riempire il canale")
+end
+p.Write("fine", false)
+p.WriteLine()
+p.Close()
+? q.ReadAll().Len
+q.Close()
+-- catene: diretta, da un Pipe letto in parte, da uno gia' finito
+os.Exec(["printf", "b\na\n"], output := p)
+? os.Exec("sort", wait := true, input := p, output := q), " ", p.Closed, " ", q.Read(), q.Read()
+q.Close()
+os.Exec("echo 1; echo 2; echo 3", output := p)
+? p.Read(), " ", os.Exec("cat", wait := true, input := p, output := q), " ", q.Read(), q.Read(), q.Eof()
+q.Close()
+os.Exec("echo 1; echo 2", output := p)
+p.ReadAll()
+? os.Exec("cat", wait := true, input := p, output := q), " ", q.Eof(), " ", p
+q.Close()
+-- con i File, usati direttamente
+var file.File! f := file.File()
+f.Open("u.txt", "w")
+f.WriteLine("uno")
+os.Exec("echo due", wait := true, output := f)
+f.WriteLine("tre")
+f.Close()
+f.Open("u.txt")
+? f.Read()
+? os.Exec("read x; echo $x", wait := true, input := f), " ", f.Read(), " ", f.Eof()
+f.Close()
+
+? "-- tipi e stati"
+proc guarda(file.Pipe.Closed x)
+  ? "chiuso ", x
+end
+guarda(p)
+? (p is file.Pipe), " ", (p is file.File), " ", (p is file.Pipe.Closed), " ", (p is file.Pipe.Opened), " ", (os.SystemInfo() is dict[str])
+switch state p
+case Readable, Writable
+  ? "aperto"
+case Closed
+  ? "chiuso"
+end
+? os.SystemInfo()["platform"] = os.PLATFORM_UNIX, " ", os.SLASH, " ", os.NEW_LINE = Chr(10), " ", os.UserName() <> nil, " [", os.ProgramDataPath(), "]"
+? [p].Clone()
+
+? "-- errori"
+var any vuota := []
+proc prova(any quale)
+  try
+    switch quale
+    case 1
+      os.Exec(vuota)
+    case 2
+      os.Exec("cat", wait := true, input := p)
+    case 3
+      os.Exec("true", output := file.MemFile())
+    case 4
+      os.Exec("true", output := f)
+    case 5
+      os.Exec("true", input := f)
+    case 6
+      os.Exec("true", input := p, output := p)
+    case 7
+      p.Read()
+    case 8
+      p.Write("a")
+    case 9
+      os.Wait(1, -5)
+    case 10
+      os.SLASH := "x"
+    case 11
+      os.Exec([1, 2])
+    case 12
+      f.Save(p)
+    case 13
+      p.Open := 1
+    case 14
+      state p.Opened
+    case 15
+      state p.Pronto
+    case 16
+      file.Pipe(1)
+    case 17
+      os.Exec("cat", output := q)
+      os.Exec("cat", output := q)
+    case 18
+      p.Nome()
+    end
+    ? "NON FALLITO ", quale
+  catch (error err)
+    ? quale, " ", err.Message()
+  end
+end
+for i := 1 to 11
+  prova(i)
+end
+f.Open("s.txt", "w")
+for i := 12 to 16
+  prova(i)
+end
+f.Close()
+os.Exec("exec 0<&-; echo pronto", input := p, output := q)
+? q.Read()
+q.Close()
+try
+  p.Write("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message(), " ", p
+end
+p.Close()
+prova(18)
+os.Exec("echo", wait := true, output := q)
+q.Read()
+try
+  q.Read()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+q.Close()
+os.Cd("..")

@@ -2,7 +2,7 @@
 # change istruzione-state: programmi casuali con file, classi con stati, state, switch state e risultati con uno stato.
 # Un errore a runtime su una riga i cui obblighi verify da' tutti per proved (o su cui non elenca niente) e' uno sbaglio
 # di verify. L'interprete meglio se raccoglie a ogni allocazione (i Done girano a quasi ogni riga):
-#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp archivio.cpp zlib/libzcpl2.a -o <igc>
+#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a -o <igc>
 #   ./stati_casuali.py <primo seme> <quanti> <directory> <interprete> [<verify>]
 import os, random, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor

@@ -1,0 +1,86 @@
+42
+os_prove/
+-- file
+true true false true false
+true uno []
+true due true due
+false manca: No such file or directory due
+false nodir/b.txt: No such file or directory
+true false due
+false true true false c.txt: Permission denied
+true false nil
+true false c.txt: No such file or directory
+true false d.txt: No such file or directory
+-- cartelle
+true false doc: File exists false x/y: No such file or directory
+truetrue
+[a.txt,altra,b.txt,c.md,sub.txt]
+false [a.txt,b.txt,sub.txt] [a.txt,b.txt] [c.md] [a.txt,altra]
+[doc] nil manca/: No such file or directory
+[a.txt,b.txt] [sub.txt]
+5 6 3 2 nil
+true false true false doc/altra: is a directory
+true true false doc/a.txt: Not a directory
+false manca: No such file or directory true true true true
+-- nomi e date
+[a/b/] [c.d] [.txt]
+[] [c] []
+[] [.profile] []
+[a.b/] [c] []
+[a/] [] []
+[] [..] []
+[x/] [y] [.z]
+true 2026-07-01 10:20:30.250 0
+true 1965-03-04 05:06:07
+true true nil false false
+-- Exec
+3 0 nil the command is empty
+5 nil manca-davvero: No such file or directory
+nil the program was interrupted by signal 9
+nil manca: No such file or directory
+prima a; b  * $HOME
+4 nil true
+nil timed out 0
+-- Pipe
+<Pipe closed> false true Pipe
+0 <Pipe r> true
+uno||3|false|tre|true|0
+0 doc
+0
+2000000 3000000
+4
+<Pipe w> true
+240005
+0 true ab
+1 0 23true
+0 true <Pipe closed>
+uno
+due
+0 tre true
+-- tipi e stati
+chiuso <Pipe closed>
+true false true false true
+chiuso
+true / true true []
+[<Pipe closed>]
+-- errori
+1 Exec: cmd has no program
+2 Exec: input: nobody could write to the pipe while waiting
+3 Exec: output: a MemFile cannot be used by another program
+4 Exec: output: the file is not open for writing
+5 Exec: input: the file is not open for reading
+6 Exec: the same pipe is both input and output
+7 Read: the pipe is not open for reading
+8 Write: the pipe is not open for writing
+9 Wait: timeout is negative
+10 os: names of a native module cannot be assigned
+11 Exec: cmd: value [1,2] is not compatible with type str|array[str]!
+12 Save: cannot serialize <Pipe closed> at value
+13 Pipe: methods cannot be assigned
+14 state: p is not in state file.Pipe.Opened
+15 state: class file.Pipe has no state Pronto
+16 file.Pipe: the constructor takes no parameters
+pronto
+Write: the program is no longer reading <Pipe w>
+18 Pipe: method 'Nome' not found
+217: Read: end of file

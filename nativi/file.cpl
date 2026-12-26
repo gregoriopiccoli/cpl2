@@ -32,6 +32,66 @@ func int Size(str! name) >> result >= -1 native
   -- ritorna: il numero di byte; -1 se non c'e' o non e' un file normale
   -- esempio: file.Size("manca.txt") -> -1
 
+func bool Delete(str! name) native
+  -- Cancella un file. Se non ci riesce, os.Error() dice perche'; vale per tutte le funzioni qui sotto che danno un bool.
+  --   name: il percorso del file; una cartella no: per quella c'e' os.Rd
+  -- ritorna: true se l'ha cancellato
+  -- esempio: file.Delete("manca.txt") -> false
+
+func bool Rename(str! oldname, str! newname) native
+  -- Cambia nome a un file o a una cartella. Un file che ha gia' il nome nuovo viene sostituito.
+  --   oldname: il nome di adesso
+  --   newname: il nome nuovo; con un'altra cartella dello stesso disco il file si sposta
+  -- ritorna: true se ci e' riuscito
+  -- esempio: file.Rename("manca.txt", "b.txt") -> false
+
+func bool ReadOnly(str! name, bool set) native
+  -- Dice se un file e' di sola lettura, o lo cambia.
+  --   name: il percorso del file
+  --   set: true lo mette di sola lettura, false lo rende scrivibile; senza, chiede soltanto
+  -- ritorna: senza set se e' di sola lettura, con set se ci e' riuscito; nil se il file manca
+  -- esempio: file.ReadOnly("manca.txt") -> nil
+
+func str Path(str! name) native
+  -- La cartella di un nome, con la barra finale. Path, Name ed Ext insieme ridanno il nome; guardano solo il testo.
+  --   name: un percorso; anche \ separa le cartelle, e diventa /
+  -- ritorna: la parte fino all'ultima barra, "" se non ce ne sono
+  -- esempio: file.Path("doc/a.b.txt") -> doc/
+
+func str Name(str! name) native
+  -- Il nome senza cartella e senza estensione.
+  --   name: un percorso
+  -- ritorna: la parte fra l'ultima barra e l'ultimo punto
+  -- esempio: file.Name("doc/a.b.txt") -> a.b
+
+func str Ext(str! name) native
+  -- L'estensione, con il punto.
+  --   name: un percorso
+  -- ritorna: dall'ultimo punto in poi, "" se non c'e'; un punto all'inizio del nome non conta
+  -- esempio: file.Ext("doc/a.b.txt") -> .txt
+  -- esempio: file.Name(".profile"), "|", file.Ext(".profile") -> .profile|
+
+func bool Touch(str! name) native
+  -- Mette la data di adesso come data di modifica di un file che c'e'.
+  --   name: il percorso del file
+  -- ritorna: true se ci e' riuscito
+  -- esempio: file.Touch("manca.txt") -> false
+
+func datetime Time(str! name, bool! utc := false) native
+  -- La data dell'ultima modifica.
+  --   name: il percorso del file
+  --   utc: true per l'ora di Greenwich, false per quella locale
+  -- ritorna: la data, o nil se il file manca
+  -- esempio: file.Time("manca.txt") -> nil
+
+func bool SetTime(str! name, datetime! time, bool! utc := false) native
+  -- Cambia la data dell'ultima modifica.
+  --   name: il percorso del file
+  --   time: la data nuova
+  --   utc: true se time e' l'ora di Greenwich, false se e' quella locale
+  -- ritorna: true se ci e' riuscito
+  -- esempio: var file.File f := file.Open("d.txt", "w"); f.Close(); file.SetTime("d.txt", #2026-05-01 10:30#); ? file.Time("d.txt") -> 2026-05-01 10:30:00
+
 -- --- il tipo file.File ---
 
 class File
@@ -189,4 +249,74 @@ class MemFile(File)
     -- Tutto il testo, anche la parte gia' letta e anche a file chiuso.
     -- ritorna: il contenuto
     -- esempio: var file.MemFile m := file.MemFile(); m.Write("ciao"); m.Close(); ? m.Text() -> ciao
+end
+
+-- --- il tipo file.Pipe ---
+
+class Pipe
+  -- Un canale con un programma lanciato da os.Exec. file.Pipe() ne crea uno chiuso; lo apre os.Exec: in scrittura se
+  -- passato a input, in lettura se passato a output o error. Non e' un File: non ha un nome ne' un modo. Mentre cpl2
+  -- aspetta su un Pipe, legge e tiene da parte quello che arriva dagli altri dello stesso Exec: non ci si blocca.
+  -- Stampa <Pipe r>, <Pipe w> o <Pipe closed>.
+
+  func bool Open() native
+    -- Dice se e' aperto, come Opened; non apre niente (e' cosi' nel vecchio cpl).
+    -- ritorna: true se e' aperto
+    -- esempio: (file.Pipe()).Open() -> false
+
+  proc Close() native
+    -- Chiude il canale. Chiudere quello in scrittura dice al programma che l'input e' finito. Su uno chiuso non fa niente.
+    -- esempio: var file.Pipe p := file.Pipe(); p.Close(); ? p -> <Pipe closed>
+
+  func bool Eof() native
+    -- Dice se non c'e' piu' niente da leggere. Aspetta finche' non arriva qualcosa o il programma non chiude la sua uscita.
+    -- ritorna: true alla fine
+    -- esempio: var file.Pipe p := file.Pipe(); os.Exec("exit 0", wait := true, output := p); ? p.Eof() -> true
+    -- errore: (file.Pipe()).Eof() -> Eof: the pipe is not open for reading
+
+  func str Read() native
+    -- Legge una riga, aspettandola se serve.
+    -- ritorna: la riga, senza il fine riga
+    -- esempio: var file.Pipe p := file.Pipe(); os.Exec("echo uno && echo due", wait := true, output := p); ? p.Read(), p.Read() -> unodue
+    -- errore: var file.Pipe p := file.Pipe(); os.Exec("exit 0", wait := true, output := p); p.Read() -> Read: end of file
+    -- errore: (file.Pipe()).Read() -> Read: the pipe is not open for reading
+
+  func str ReadAll() native
+    -- Legge tutto quello che resta, fino a quando il programma non chiude la sua uscita.
+    -- ritorna: il testo, "" se non c'e' piu' niente
+    -- esempio: var file.Pipe p := file.Pipe(); os.Exec(["echo", "ciao"], wait := true, output := p); ? p.ReadAll().Trim() -> ciao
+    -- errore: (file.Pipe()).ReadAll() -> ReadAll: the pipe is not open for reading
+
+  proc Write(str! data := "", bool! line := true) native
+    -- Scrive un testo al programma. A differenza di File.Write va a capo da solo, come nel vecchio cpl.
+    --   data: il testo
+    --   line: false per non andare a capo
+    -- esempio: var file.Pipe p := file.Pipe(), q := file.Pipe(); os.Exec("cat", input := p, output := q); p.Write("a", false); p.Write("b"); p.Close(); ? q.Read() -> ab
+    -- errore: (file.Pipe()).Write("a") -> Write: the pipe is not open for writing
+
+  proc WriteLine(str! data := "") native
+    -- Scrive un testo e va a capo, come WriteLine di un File.
+    --   data: il testo
+    -- esempio: var file.Pipe p := file.Pipe(), q := file.Pipe(); os.Exec("sort", input := p, output := q); p.WriteLine("b"); p.WriteLine("a"); p.Close(); ? q.Read() -> a
+    -- errore: (file.Pipe()).WriteLine("a") -> WriteLine: the pipe is not open for writing
+
+  func bool get_Opened() native
+    -- Dice se e' aperto. Si scrive p.Opened; anche state p.Opened e il tipo file.Pipe.Opened
+    -- ritorna: true se e' aperto, in lettura o in scrittura
+    -- esempio: ? (file.Pipe()).Opened -> false
+
+  func bool get_Closed() native
+    -- Dice se e' chiuso. Si scrive p.Closed; anche state p.Closed e il tipo file.Pipe.Closed
+    -- ritorna: true se e' chiuso
+    -- esempio: ? (file.Pipe()).Closed -> true
+
+  func bool get_Readable() native
+    -- Dice se si puo' leggere, anche quando i dati sono finiti. Si scrive p.Readable; anche state p.Readable e il tipo file.Pipe.Readable
+    -- ritorna: true per l'uscita o l'errore di un programma
+    -- esempio: ? (file.Pipe()).Readable -> false
+
+  func bool get_Writable() native
+    -- Dice se si puo' scrivere. Si scrive p.Writable; anche state p.Writable e il tipo file.Pipe.Writable
+    -- ritorna: true per l'input di un programma
+    -- esempio: ? (file.Pipe()).Writable -> false
 end

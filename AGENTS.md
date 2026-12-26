@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
-`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
@@ -58,8 +58,8 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 make                # -> interpreter, compiler, asm, runtest, verify, elaborate   (no clean/test target)
 ```
 
-- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
-  archives, see "`zip`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
+- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
+  archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
 - `compiler`    = `cc parser.c`
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
@@ -1634,7 +1634,7 @@ apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the
 `openspec/specs/separate-bodies`; the change is archived as `2026-12-23-corpi-separati`.
 
 **Descriptions of the internal modules** (change moduli-descrittivi): a source whose first statement is
-`builtin module <name>` (`builtin`, `file`, `ipc`, `math`, `param`, `socket`, `time`, `zip`: `moduliInterni[]` in `parser.c`) describes a
+`builtin module <name>` (`builtin`, `file`, `ipc`, `math`, `os`, `param`, `socket`, `time`, `zip`: `moduliInterni[]` in `parser.c`) describes a
 module written in C++ (`socket` too). It holds only signatures ending with `native` (after the modifiers and the arrow),
 `const T x native`, `type` aliases and classes made of such signatures; only there `class str`/`array`/
 `dict`/`tuple`/`date`/`datetime`/`clocktime`/`generator` is allowed. `module` and `native` are reserved words. Compiler
@@ -1788,7 +1788,7 @@ else is allocated. Fixed: a `procObj` being declared (`lock()` in its constructo
 arguments deduced by an inferred call (`templateObj::istanzia`, only past the cache), an `int` promoted to `float` for a
 built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing otherwise). `tipo` has no virtual destructor:
 `eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
-interpreter.cpp rete.cpp archivio.cpp zlib/libzcpl2.a` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
+interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
 output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
 
 **Questions `=?` and `elaborate`** (change elaborazione): `=? "phrase" [ok|ko|ask #8hex]` is the first statement of a body (func,
@@ -2611,6 +2611,19 @@ random; `GRUPPI=250` tries 25,000, to be run with a sanitizer build; `GRANDE=1` 
 `docs/zip in cpl2.md` (every ```` ```cpl2 ```` block is a whole program, followed by its output), `docs/moduli in cpl2.md` 4.8, `docs/verify in cpl2.md` 5.4. Spec:
 `openspec/specs/zip-module` (plus requirements in `foreach-statement`, `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as
 `2026-12-26-modulo-zip` with one open task, the check on Windows.
+
+The native module **`os`** and the type **`file.Pipe`** (change modulo-os): files, directories, launched programs. **`sistema.cpp`/`sistema.h`** work on names, bytes and processes only (no interpreter object, no GC). What
+depends on the system is `false`/`nil` with the reason in `os.Error()` (`sistema::errore`, also for the functions shared with `file`: `FUNZIONI_FILE_E_OS`); a wrong state or argument is a runtime error. `Exec` uses `posix_spawn`
+(`CreateProcess` on Windows, never compiled): a `str` goes to the shell, an `array[str]` does not. **Every file the interpreter opens must be opened with `sistema::apri`** (close-on-exec), or launched programs inherit it. The pipes of one `Exec` (and of a
+chain) are a `gruppo`: while waiting on one, `motore::attendi` reads the others into memory, so nothing blocks; `Exec(wait := true)` and `Wait` do the same, and return when the program ends even if a background child keeps its output open. A `Pipe`
+already partly read and passed to `input` reaches the program through an anonymous temporary file. `SIGPIPE` is held only inside `canale::scrivi`. After `os.Cd`, relative paths of the interpreter go through `sistema::daIniziale` (imports, `Retrieve`, `--jit`,
+`WorkingPath`): **a new use of a relative path kept from the start must too**; a relative `CPL2_IPC_DIR` is not covered. `file.Pipe` is not a subtype of `File`; its `Open()` only asks. Parameter kinds `P_COMANDO`, `P_CANALE` (without `-c` the elements of
+the list are checked in the body). A user module named `os` can no longer be imported, old `.pcd`s included. `verify`: genre `#pipe`, foreign to `#file`; `condizioneExec`/`effettoExec` (the pipes are open when the result is not nil). `elaborate` does not run
+a program that imports it without `--run`. Callgrind: start-up only (+45k `Ir`). Not done: killing a program, environment variables, recursive delete. Tests: `test/os_mod.cpl` (+ `os_mod_dopo.cpl`), `make && ./os_test.sh [<interpreter>]` (needs `python3`; also with a
+sanitizer build), `test/verifica/os_pipe.cpl`, random programs: `os_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (40 of them in `verify_test.sh`). Manuals: `docs/os in cpl2.md` (every ```` ```cpl2 ```` block is a whole program, followed by
+its output), `docs/moduli in cpl2.md` 4.9, `docs/verify in cpl2.md` 5.4. Spec:
+`openspec/specs/os-module` (plus requirements in `file-module`, `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-26-modulo-os` with two open tasks, the comparison with
+the old `cpl` and the check on Windows.
 
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`
@@ -3728,7 +3741,7 @@ MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed)
 gcc -O2 parser.c -o compiler.exe
 gcc -O2 -DNOCRYPT -DNOUNCRYPT -Izlib -c zlib\*.c zlib\minizip\ioapi.c zlib\minizip\unzip.c zlib\minizip\zip.c
 ar rcs zlib\libzcpl2.a *.o
-g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp zlib\libzcpl2.a -o interpreter.exe -lws2_32
+g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib\libzcpl2.a -o interpreter.exe -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe compiler.exe
 ```

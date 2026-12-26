@@ -43,6 +43,7 @@ using namespace gc;
 #include "jit.cpp"
 #include "rete.h"                // il codice di rete del modulo socket, compilato a parte
 #include "archivio.h"            // gli archivi del modulo zip, compilato a parte
+#include "sistema.h"             // file, cartelle, programmi lanciati e canali: os e file.Pipe, compilato a parte
 #include "libreria.cpp"          // le librerie native dei moduli (change librerie-native)
 #ifdef _WIN32
 #include <io.h>                 // _isatty: la sessione interattiva stampa i prompt solo su un terminale
@@ -360,6 +361,7 @@ enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,G
                        STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
                        STATO_SOCKET, // uno stato di socket.Socket (change modulo-socket)
                        STATO_ZIP,    // uno stato di zip.Zip (change modulo-zip)
+                       STATO_PIPE,   // uno stato di file.Pipe (change modulo-os)
                        ASTRATTA};    // una func/proc astratta usata come tipo (change leggi-e-test)   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
 
 // la modalita' di una verifica di appartenenza
@@ -1668,9 +1670,9 @@ string sys::modulePathFor(const string& name, const string& baseDir) const {
     if (path[i] == '.') path[i] = '/';
   }
   path += ".pcd";
-  if (baseDir.empty() || baseDir == ".") return path;
   if (baseDir == "/") return "/" + path;
-  return baseDir + "/" + path;
+  if (!baseDir.empty() && baseDir != ".") path = baseDir + "/" + path;
+  return sistema::daIniziale(path);                       // la stessa anche dopo os.Cd (change modulo-os)
 }
 
 // --- il ciclo di esecuzione dei pcode ---
@@ -1932,7 +1934,7 @@ static ankerl::unordered_dense::set<string> theJitVerificati;
 // degli esiti che impediscono il caricamento; false = non caricare
 static bool jitControlla(const string& path){
   if (!jitOpzione || !theJitVerificati.insert(path).second) return true;
-  switch (jitPrepara(path,theJitCompilatore,"#cpl2" PCODE_VERSIONE)) {
+  switch (jitPrepara(path,sistema::daIniziale(theJitCompilatore.string()),"#cpl2" PCODE_VERSIONE)) {
 	case jitEsito::pronto:
 	case jitEsito::compilato:
 	  return true;
@@ -2139,11 +2141,15 @@ extern lockgc_ptr<socketType> theSocketType;
 class zipObj;                         // il modulo zip (change modulo-zip)
 class zipType;
 extern lockgc_ptr<zipType> theZipType;
+class pipeObj;                        // file.Pipe (change modulo-os)
+class pipeType;
+extern lockgc_ptr<pipeType> thePipeType;
+obj* tipoPipe();
 class serverIpc;                      // il modulo ipc (change modulo-ipc)
 class proxyIpc;
 extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 
-// i moduli nativi (oggi time, file, socket, ipc e zip) hanno effetti esterni o leggono stato: non puri
+// i moduli nativi (oggi time, file, socket, ipc, zip e os) hanno effetti esterni o leggono stato: non puri
 #define NATIVE_MODULE(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=false;
 // un modulo nativo senza effetti (change modulo-math: math): le sue funzioni sono pure
 #define NATIVE_MODULE_PURO(_m_) namespace nativo_##_m_ { static const char* const bi_modulo=#_m_; static const bool bi_puro=true;
@@ -2164,6 +2170,7 @@ extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 #define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
 #define BI_SELF_Socket(_o_) static_cast<socketObj*>(_o_)
 #define BI_SELF_Zip(_o_) static_cast<zipObj*>(_o_)
+#define BI_SELF_Pipe(_o_) static_cast<pipeObj*>(_o_)
 #define BI_SELF_Server(_o_) static_cast<serverIpc*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define BI_SELF_generator(_o_) static_cast<generatorObj*>(_o_)
@@ -2213,6 +2220,14 @@ inline obj* defaultBuiltin(int v){return nuovoInt(v);}
 inline obj* defaultBuiltin(bool v){return v?theTrue.get():theFalse.get();}
 inline obj* defaultBuiltin(const char* v){return new strObj(v);}
 inline obj* defaultBuiltin(double v){return new floatObj(v);}
+// i tipi di os.Exec (change modulo-os)
+inline obj* tipoComando(){
+  orType* t=new orType();
+  t->addAltType(theStrType.get());
+  t->addAltType(new arrayType(theStrType.get()));
+  return t;
+}
+obj* tipoCanale();
 // il tipo int|float (change modulo-math): un oggetto nuovo per ogni firma che lo usa
 inline obj* tipoNumero(){
   orType* t=new orType();
@@ -2516,6 +2531,9 @@ inline optional<bool> biOptBool(obj* o){
 #define P_REF_INT(_n_)        (_n_, bi_refint,  rifBuiltin{})
 #define P_REF_STR(_n_)        (_n_, bi_refstr,  rifBuiltin{})
 #define P_ARRAY_STR(_n_)      (_n_, bi_arraystr, nullptr)  // array[str], accetta nil: nel corpo un arrayObj* o nullptr (change modulo-zip)
+// change modulo-os: (str|array[str])!, il comando di os.Exec; Pipe|File, che accetta nil. Nel corpo l'obj*
+#define P_COMANDO(_n_)        (_n_, bi_comando, nullptr)
+#define P_CANALE(_n_)         (_n_, bi_canale,  nullptr)
 #define P_ANY(_n_)            (_n_, bi_any,     nullptr)   // any: qualunque valore, anche nil
 #define P_ANY_VA(_n_)         (_n_, bi_vaany,   variadicoBuiltin{})   // any nome ...: nel corpo un arrayObj* (change numeri-dal-testo)
 #define P_FLOAT(_n_)          (_n_, bi_float,   nullptr)   // accetta nil: nel corpo un optional
@@ -2546,6 +2564,12 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_arraystr new arrayType(theStrType.get())
 #define BI_CTIPO_bi_arraystr arrayObj*
 #define BI_VAL_bi_arraystr(_o_) ((_o_)==(obj*)theNil?nullptr:static_cast<arrayObj*>(_o_))
+#define BI_TIPO_bi_comando  new notType(tipoComando())
+#define BI_CTIPO_bi_comando obj*
+#define BI_VAL_bi_comando(_o_) (_o_)
+#define BI_TIPO_bi_canale   tipoCanale()
+#define BI_CTIPO_bi_canale  obj*
+#define BI_VAL_bi_canale(_o_) (_o_)
 #define BI_TIPO_bi_any      theNil.get()
 #define BI_TIPO_bi_vaany    theNil.get()
 #define BI_CTIPO_bi_vaany   arrayObj*
@@ -2606,6 +2630,7 @@ inline optional<bool> biOptBool(obj* o){
 // gli array restituiti: in cpl2 un tipo array ha sempre il tipo degli elementi
 #define BI_RIT_array_any new arrayType(theNil.get())
 #define BI_RIT_array_str new arrayType(theStrType.get())
+#define BI_RIT_dict_str new dictType(theStrType.get())
 
 // percorrere la lista dei parametri: m(j,terna) per ogni terna, j = posizione
 #define BI_ESPANDI(...) __VA_ARGS__
@@ -3474,7 +3499,7 @@ END_BUILTIN(RunningProgram)
 BUILTIN_FUNC(str, WorkingPath, ())
   std::error_code ec;
   std::filesystem::path d=theSys.dirProgramma.empty()?".":theSys.dirProgramma;
-  d=(std::filesystem::absolute(d,ec)/"").lexically_normal();
+  d=(std::filesystem::absolute(sistema::daIniziale(d.string()),ec)/"").lexically_normal();
   auto u=d.u8string();
   RETURN_STR(string(u.begin(),u.end()));
 END_BUILTIN(WorkingPath)
@@ -3742,7 +3767,7 @@ BUILTIN_PROC(Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
 	if (mode=="w") self->testo.clear();
 	self->pos=0;
   } else {
-	FILE* f=fopen(name.c_str(),m);
+	FILE* f=sistema::apri(name,m);                       // non passa ai programmi di os.Exec
 	if (f==nullptr) throw domain_error("Open: cannot open "+name+": "+strerror(errno));
 	self->f=f;
   }
@@ -3898,12 +3923,53 @@ END_BUILTIN(Text)
 
 END_NATIVE_METHODS
 
+// le funzioni che nel vecchio cpl stanno sia in file sia in os. ReadOnly: senza set (o nil) legge soltanto
+#define FUNZIONI_FILE_E_OS \
+BUILTIN_FUNC(bool, Delete, (P_NOTSTR(name))) \
+  RETURN_BOOL(sistema::cancella(name)); \
+END_BUILTIN(Delete) \
+BUILTIN_FUNC(bool, Rename, (P_NOTSTR(oldname), P_NOTSTR(newname))) \
+  RETURN_BOOL(sistema::rinomina(oldname,newname)); \
+END_BUILTIN(Rename) \
+BUILTIN_FUNC(bool, ReadOnly, (P_NOTSTR(name), P_BOOL(set))) \
+  int r=sistema::solaLettura(name); \
+  if (r<0) RETURN_NIL; \
+  if (!set) RETURN_BOOL(r==1); \
+  RETURN_BOOL(sistema::mettiSolaLettura(name,*set)); \
+END_BUILTIN(ReadOnly)
+
+// da UTC all'ora locale e ritorno; i millisecondi restano
+static int64_t oraLocale(int64_t ms){
+  int64_t resto=((ms%1000)+1000)%1000;
+  time_t s=(time_t)((ms-resto)/1000);
+  struct tm t;
+#ifdef _WIN32
+  if (localtime_s(&t,&s)!=0) return ms;
+#else
+  if (localtime_r(&s,&t)==nullptr) return ms;
+#endif
+  return (giorniDaCivile(t.tm_year+1900,t.tm_mon+1,t.tm_mday)*86400LL+t.tm_hour*3600+t.tm_min*60+t.tm_sec)*1000+resto;
+}
+static int64_t daOraLocale(int64_t ms){
+  istanteDiviso p(ms);
+  struct tm t;
+  memset(&t,0,sizeof t);
+  t.tm_year=(int)(p.anno-1900);
+  t.tm_mon=p.mese-1;
+  t.tm_mday=p.giorno;
+  t.tm_sec=p.ms/1000%60;
+  t.tm_min=p.ms/60000%60;
+  t.tm_hour=p.ms/3600000;
+  t.tm_isdst=-1;
+  return (int64_t)mktime(&t)*1000+p.ms%1000;
+}
+
 NATIVE_MODULE(file)
 
 // un File aperto, o nil se il sistema non apre il file (un modo sbagliato resta un errore)
 BUILTIN_FUNC(File, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
   const char* m=modoFile(mode);
-  FILE* f=fopen(name.c_str(),m);
+  FILE* f=sistema::apri(name,m);
   if (f==nullptr) RETURN_NIL;
   fileObj* o=new fileObj();
   o->f=f;
@@ -3929,6 +3995,44 @@ END_BUILTIN(Size)
 // il tipo: un nome del modulo che non e' un built-in, con la sua fabbrica
 static const int theFileTipoRegistrato=(moduliNativi()["file"].push_back({"File",[]()->obj*{return theFileType.get();}}),1);
 static const int theMemFileTipoRegistrato=(moduliNativi()["file"].push_back({"MemFile",[]()->obj*{return theMemFileType.get();}}),1);
+
+FUNZIONI_FILE_E_OS
+
+// le tre parti di un nome: insieme lo ridanno
+BUILTIN_FUNC(str, Path, (P_NOTSTR(name)))
+  string p,n,e;
+  sistema::dividi(name,p,n,e);
+  RETURN_STR(p);
+END_BUILTIN(Path)
+
+BUILTIN_FUNC(str, Name, (P_NOTSTR(name)))
+  string p,n,e;
+  sistema::dividi(name,p,n,e);
+  RETURN_STR(n);
+END_BUILTIN(Name)
+
+BUILTIN_FUNC(str, Ext, (P_NOTSTR(name)))
+  string p,n,e;
+  sistema::dividi(name,p,n,e);
+  RETURN_STR(e);
+END_BUILTIN(Ext)
+
+BUILTIN_FUNC(bool, Touch, (P_NOTSTR(name)))
+  RETURN_BOOL(sistema::tocca(name));
+END_BUILTIN(Touch)
+
+// la data di modifica, nil se il file manca
+BUILTIN_FUNC(datetime, Time, (P_NOTSTR(name), P_NOTBOOL_DEF(utc, false)))
+  int64_t ms;
+  if (!sistema::data(name,ms)) RETURN_NIL;
+  return nuovoIstante("Time",utc?ms:oraLocale(ms));
+END_BUILTIN(Time)
+
+BUILTIN_FUNC(bool, SetTime, (P_NOTSTR(name), P_NOTDATETIME(time), P_NOTBOOL_DEF(utc, false)))
+  RETURN_BOOL(sistema::mettiData(name,utc?time->ms:daOraLocale(time->ms)));
+END_BUILTIN(SetTime)
+
+static const int thePipeTipoRegistrato=(moduliNativi()["file"].push_back({"Pipe",[]()->obj*{return tipoPipe();}}),1);
 
 END_NATIVE_MODULE
 
@@ -4360,7 +4464,7 @@ BUILTIN_FUNC(File, OpenFile, (P_NOTSTR(name), P_STR(save_as), P_NOTBOOL_DEF(touc
   int64_t v;
   string dove;
   if (!zipEstrai(a,name,save_as,touch,v,dove)) RETURN_NIL;
-  FILE* f=fopen(dove.c_str(),"rb");
+  FILE* f=sistema::apri(dove,"rb");
   if (f==nullptr) {a.errore="cannot open "+dove+": "+strerror(errno);RETURN_NIL;}
   fileObj* o=new fileObj();
   o->f=f;
@@ -4449,6 +4553,321 @@ static const int theZipNomi=(
   moduliNativi()["zip"].push_back({"CREATE_NEW_ZIP",[]()->obj*{return new strObj("w");}}),
   moduliNativi()["zip"].push_back({"APPEND_TO_ZIP",[]()->obj*{return new strObj("a");}}),
   moduliNativi()["zip"].push_back({"CREATE_ZIP_AT_END",[]()->obj*{return new strObj("x");}}),
+  1);
+
+END_NATIVE_MODULE
+
+// --- file.Pipe e il modulo os (change modulo-os). Le chiamate al sistema stanno in sistema.cpp, che non conosce
+// l'interprete. Un uso sbagliato (stato, argomenti) e' un errore; cio' che dipende dal sistema da' false o nil, e il motivo
+// e' in os.Error(). Il distruttore di un Pipe lo chiude, come per un File
+class pipeObj: public obj {
+public:
+  sistema::canale c;
+  // gli stati, come fileObj: 0 Opened, 1 Closed, 2 Readable, 3 Writable
+  bool inStato(int s) const {
+	return s==0?c.stato!=c.CHIUSO:s==1?c.stato==c.CHIUSO:s==2?c.stato==c.LEGGE:c.stato==c.SCRIVE;
+  }
+  virtual const obj* tipoDi() const override;
+  virtual const char* nomeTipoMetodi() const override {return "Pipe";}
+  virtual string print() const override {return c.stato==c.CHIUSO?"<Pipe closed>":c.stato==c.LEGGE?"<Pipe r>":"<Pipe w>";}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["Pipe"];
+	return caricaNativo(t,"Pipe",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["Pipe"];
+	assegnaNativo(t,"Pipe",intern);
+  }
+};
+class pipeType: public baseType {
+public:
+  pipeType():baseType("Pipe"){}
+  virtual void call(int cnt,interp& i) override {
+	if (cnt!=0) throw domain_error("file.Pipe: the constructor takes no parameters");
+	i.stack[i.sp]=new pipeObj();
+  }
+  virtual bool accettaSottotipo(const obj* s) const override;
+  virtual obj* load(int intern) override;
+};
+// file.Pipe.Readable: come statoZipType
+class statoPipeType: public obj, public tipo {
+public:
+  const int stato;
+  explicit statoPipeType(int s):stato{s}{}
+  virtual const tipo* comeTipo() const override {return this;}
+  virtual genereTipo genere() const override {return genereTipo::STATO_PIPE;}
+  virtual bool contieneValore(const obj* v,verifica& c) const override {
+	if (v==(const obj*)theNil) return c.nilFoglia();
+	if (v->tipoDi()!=(const obj*)thePipeType.get()) return false;
+	return c.intp==nullptr || static_cast<const pipeObj*>(v)->inStato(stato);
+  }
+  virtual bool accettaSottotipo(const obj* s) const override {
+	const tipo* t=s->comeTipo();
+	return s==this || (stato==0 && t!=nullptr && t->genere()==genereTipo::STATO_PIPE && static_cast<const statoPipeType*>(s)->stato>=2);
+  }
+  virtual string print() const override {return string("Pipe.")+nomiStatiFile[stato];}
+};
+static lockgc_ptr<statoPipeType> theStatiPipe[4];
+obj* pipeType::load(int intern){
+  int k=statoFileDaNome(intern);
+  if (k<0) throw domain_error("class file.Pipe has no state "+theStringIntern.get(intern));
+  lockgc_ptr<statoPipeType>& t=theStatiPipe[k];
+  if (t.get()==nullptr) t=lockgc_ptr<statoPipeType>(new statoPipeType(k));
+  return t.get();
+}
+bool pipeType::accettaSottotipo(const obj* s) const {
+  const tipo* t=s->comeTipo();
+  return s==this || (t!=nullptr && t->genere()==genereTipo::STATO_PIPE);
+}
+lockgc_ptr<pipeType> thePipeType{new pipeType()};
+const obj* pipeObj::tipoDi() const {return (const obj*)thePipeType.get();}
+obj* tipoPipe(){return (obj*)thePipeType.get();}
+obj* tipoCanale(){
+  orType* t=new orType();
+  t->addAltType((obj*)thePipeType.get());
+  t->addAltType((obj*)theFileType.get());
+  return t;
+}
+
+// il canale nello stato giusto (o l'errore del metodo chi). verify ripete queste condizioni (condizioneFile)
+static sistema::canale& pipeLeggere(pipeObj* p,const char* chi){
+  if (!p->inStato(2)) throw domain_error(string(chi)+": the pipe is not open for reading");
+  return p->c;
+}
+static void pipeScrivere(pipeObj* p,const char* chi,const string& t){
+  if (!p->inStato(3)) throw domain_error(string(chi)+": the pipe is not open for writing");
+  sistema::esito r=p->c.scrivi(t);
+  if (r==sistema::FINITO) throw domain_error(string(chi)+": the program is no longer reading");
+  if (r==sistema::NO) throw domain_error(string(chi)+": "+sistema::errore);
+}
+
+NATIVE_METHODS(Pipe)
+static const bool bi_puro=false;        // change funzioni-pure: I/O
+
+// dice soltanto se e' aperto, come nel vecchio cpl: lo apre os.Exec
+BUILTIN_FUNC(bool, Open, ())
+  RETURN_BOOL(self->inStato(0));
+END_BUILTIN(Open)
+
+BUILTIN_PROC(Close, ())
+  self->c.chiudi();
+END_BUILTIN(Close)
+
+// aspetta finche' non arriva qualcosa o il programma non chiude
+BUILTIN_FUNC(bool, Eof, ())
+  bool si=false;
+  if (pipeLeggere(self,"Eof").fine(si)==sistema::NO) throw domain_error("Eof: "+sistema::errore);
+  RETURN_BOOL(si);
+END_BUILTIN(Eof)
+
+BUILTIN_FUNC(str, Read, ())
+  string r;
+  sistema::esito e=pipeLeggere(self,"Read").riga(r);
+  if (e==sistema::FINITO) throw domain_error("Read: end of file");
+  if (e==sistema::NO) throw domain_error("Read: "+sistema::errore);
+  RETURN_STR(r);
+END_BUILTIN(Read)
+
+BUILTIN_FUNC(str, ReadAll, ())
+  string r;
+  if (pipeLeggere(self,"ReadAll").tutto(r)==sistema::NO) throw domain_error("ReadAll: "+sistema::errore);
+  RETURN_STR(r);
+END_BUILTIN(ReadAll)
+
+// va a capo da solo, come nel vecchio cpl (Write di File no)
+BUILTIN_PROC(Write, (P_NOTSTR_DEF(data, ""), P_NOTBOOL_DEF(line, true)))
+  pipeScrivere(self,"Write",line?data+"\n":data);
+END_BUILTIN(Write)
+
+BUILTIN_PROC(WriteLine, (P_NOTSTR_DEF(data, "")))
+  pipeScrivere(self,"WriteLine",data+"\n");
+END_BUILTIN(WriteLine)
+
+BUILTIN_FUNC(bool, get_Opened, ())
+  RETURN_BOOL(self->inStato(0));
+END_BUILTIN(get_Opened)
+
+BUILTIN_FUNC(bool, get_Closed, ())
+  RETURN_BOOL(self->inStato(1));
+END_BUILTIN(get_Closed)
+
+BUILTIN_FUNC(bool, get_Readable, ())
+  RETURN_BOOL(self->inStato(2));
+END_BUILTIN(get_Readable)
+
+BUILTIN_FUNC(bool, get_Writable, ())
+  RETURN_BOOL(self->inStato(3));
+END_BUILTIN(get_Writable)
+
+END_NATIVE_METHODS
+
+// un ingresso o un'uscita di os.Exec: niente, un Pipe o un File
+static void capoDi(obj* o,const char* nome,bool ingresso,sistema::capo& c){
+  if (o==(obj*)theNil) return;
+  string chi=string("Exec: ")+nome+": ";
+  if (pipeObj* p=dynamic_cast<pipeObj*>(o)) {
+	if (p->inStato(3) || (!ingresso && p->inStato(2))) throw domain_error(chi+"the pipe is already open");
+	c.c=&p->c;
+	return;
+  }
+  fileObj* f=static_cast<fileObj*>(o);
+  if (f->memoria) throw domain_error(chi+"a MemFile cannot be used by another program");
+  if (ingresso && !f->leggibile()) throw domain_error(chi+"the file is not open for reading");
+  if (!ingresso && !f->scrivibile()) throw domain_error(chi+"the file is not open for writing");
+  c.f=f->f;
+}
+// i nomi trovati da Dir, marcati array[str]
+static arrayObj* nomiTrovati(const vector<string>& v){
+  lockgc_ptr<arrayObj> r(new arrayObj());
+  r->marca(new arrayType(theStrType.get()));
+  for (const string& s:v) r->append(new strObj(s));
+  return r.get();                                          // chi chiama non alloca prima di averlo messo al sicuro
+}
+
+NATIVE_MODULE(os)
+FUNZIONI_FILE_E_OS
+
+// anche una cartella (file.Exist solo un file)
+BUILTIN_FUNC(bool, Exist, (P_NOTSTR(name)))
+  RETURN_BOOL(sistema::esiste(name));
+END_BUILTIN(Exist)
+
+BUILTIN_FUNC(bool, IsDir, (P_NOTSTR(name)))
+  RETURN_BOOL(sistema::cartella(name));
+END_BUILTIN(IsDir)
+
+BUILTIN_FUNC(bool, Copy, (P_NOTSTR(f1), P_NOTSTR(f2)))
+  RETURN_BOOL(sistema::copia(f1,f2));
+END_BUILTIN(Copy)
+
+BUILTIN_FUNC(bool, Move, (P_NOTSTR(f1), P_NOTSTR(f2)))
+  RETURN_BOOL(sistema::sposta(f1,f2));
+END_BUILTIN(Move)
+
+BUILTIN_FUNC(bool, Md, (P_NOTSTR(dir)))
+  RETURN_BOOL(sistema::creaCartella(dir));
+END_BUILTIN(Md)
+
+BUILTIN_FUNC(bool, Rd, (P_NOTSTR(dir)))
+  RETURN_BOOL(sistema::togliCartella(dir));
+END_BUILTIN(Rd)
+
+// senza dir la cartella corrente, con dir la cambia
+BUILTIN_FUNC(any, Cd, (P_STR(dir)))
+  if (dir) RETURN_BOOL(sistema::cambiaCorrente(*dir));
+  string d;
+  if (!sistema::corrente(d)) RETURN_NIL;
+  RETURN_STR(d);
+END_BUILTIN(Cd)
+
+// split: un dict con files e dirs, altrimenti un array solo
+BUILTIN_FUNC(any, Dir, (P_NOTSTR_DEF(name, "*"), P_NOTBOOL_DEF(files, true), P_NOTBOOL_DEF(dirs, true), P_NOTBOOL_DEF(split, false)))
+  vector<string> f,d;
+  if (!sistema::elenca(name,f,d)) RETURN_NIL;
+  if (!files) f.clear();
+  if (!dirs) d.clear();
+  if (split) {
+	lockgc_ptr<dictObj> r(new dictObj());
+	r->storekey("files",nomiTrovati(f));
+	r->storekey("dirs",nomiTrovati(d));
+	return r.get();
+  }
+  f.insert(f.end(),d.begin(),d.end());
+  std::sort(f.begin(),f.end());
+  return nomiTrovati(f);
+END_BUILTIN(Dir)
+
+BUILTIN_FUNC(any, DirCount, (P_NOTSTR_DEF(name, "*"), P_NOTBOOL_DEF(files, true), P_NOTBOOL_DEF(dirs, true), P_NOTBOOL_DEF(split, false), P_NOTBOOL_DEF(recursive, false)))
+  int64_t f,d;
+  if (!sistema::conta(name,recursive,f,d)) RETURN_NIL;
+  if (!files) f=0;
+  if (!dirs) d=0;
+  if (!split) RETURN_INT(f+d);
+  lockgc_ptr<dictObj> r(new dictObj());
+  r->storekey("files",nuovoInt(f));
+  r->storekey("dirs",nuovoInt(d));
+  return r.get();
+END_BUILTIN(DirCount)
+
+// show vale solo su Windows; run16 e' del vecchio cpl e non fa niente
+BUILTIN_FUNC(int, Exec, (P_COMANDO(cmd), P_NOTINT_DEF(show, 1), P_NOTBOOL_DEF(wait, false), P_NOTSTR_DEF(run16, ""), P_STR(dir), P_CANALE(input), P_CANALE(output), P_CANALE(error)))
+  sistema::lancio l;
+  if (const strObj* s=dynamic_cast<const strObj*>(cmd)) {
+	size_t p=s->value.find_first_not_of(" \t\r\n");
+	if (p==string::npos) {sistema::errore="the command is empty";RETURN_NIL;}
+	l.shell=true;
+	l.comando.push_back(s->value.substr(p));
+  } else {
+	for (obj* o:static_cast<arrayObj*>(cmd)->elementi()) {   // senza -c puo' esserci altro
+	  const strObj* s=dynamic_cast<const strObj*>(o);
+	  if (s==nullptr) throw domain_error("Exec: cmd: value "+o->print()+" is not compatible with type str");
+	  l.comando.push_back(s->value);
+	}
+	if (l.comando.empty() || l.comando[0].empty()) throw domain_error("Exec: cmd has no program");
+  }
+  for (const string& s:l.comando) if (s.find('\0')!=string::npos) throw domain_error("Exec: cmd contains a 0 character");
+  l.mostra=(int)std::max<int64_t>(0,std::min<int64_t>(show,4));
+  if (dir && !dir->empty()) {l.conDir=true;l.dir=*dir;}
+  capoDi(input,"input",true,l.input);
+  capoDi(output,"output",false,l.output);
+  capoDi(error,"error",false,l.error);
+  if (l.input.c!=nullptr) {
+	if (l.input.c==l.output.c || l.input.c==l.error.c) throw domain_error("Exec: the same pipe is both input and output");
+	if (wait && l.input.c->stato==sistema::canale::CHIUSO) throw domain_error("Exec: input: nobody could write to the pipe while waiting");
+  }
+  cout.flush();                                            // le uscite nell'ordine del programma
+  fflush(stdout);
+  int64_t pid=sistema::lancia(l);
+  if (pid<0 && sistema::troppiAperti) {                    // i Pipe e i File dimenticati aperti li chiude il GC
+	stdGC().collect();
+	pid=sistema::lancia(l);
+  }
+  if (pid<0) RETURN_NIL;
+  if (!wait) RETURN_INT(pid);
+  int codice;
+  sistema::esito r=sistema::aspetta(pid,-1,codice);
+  for (FILE* f:{l.input.f,l.output.f,l.error.f}) if (f!=nullptr) sistema::riallinea(f);
+  if (r!=sistema::FATTO) RETURN_NIL;
+  RETURN_INT(codice);
+END_BUILTIN(Exec)
+
+BUILTIN_FUNC(int, Wait, (P_NOTINT(pid), P_INT(timeout)))
+  if (timeout && *timeout<0) throw domain_error("Wait: timeout is negative");
+  int codice;
+  if (sistema::aspetta(pid,timeout?std::min<int64_t>(*timeout,(int64_t)1<<50):-1,codice)!=sistema::FATTO) RETURN_NIL;
+  RETURN_INT(codice);
+END_BUILTIN(Wait)
+
+BUILTIN_FUNC(dict_str, SystemInfo, ())
+  string n,v;
+  sistema::informazioni(n,v);
+  lockgc_ptr<dictObj> r(new dictObj());
+  r->storekey("platform",new strObj(sistema::windows?"WINDOWS":"UNIX"));
+  r->storekey("name",new strObj(n));
+  r->storekey("version",new strObj(v));
+  return r.get();
+END_BUILTIN(SystemInfo)
+
+BUILTIN_FUNC(str, UserName, ())
+  string n;
+  if (!sistema::utente(n)) RETURN_NIL;
+  RETURN_STR(n);
+END_BUILTIN(UserName)
+
+BUILTIN_FUNC(str, ProgramDataPath, ())
+  RETURN_STR(sistema::datiProgrammi());
+END_BUILTIN(ProgramDataPath)
+
+// perche' l'ultima operazione di os (o la stessa di file) non e' riuscita, "" se e' riuscita
+BUILTIN_FUNC(str, Error, ())
+  RETURN_STR(sistema::errore);
+END_BUILTIN(Error)
+
+static const int theOsNomi=(
+  moduliNativi()["os"].push_back({"SLASH",[]()->obj*{return new strObj(sistema::SLASH);}}),
+  moduliNativi()["os"].push_back({"NEW_LINE",[]()->obj*{return new strObj(sistema::NEW_LINE);}}),
+  moduliNativi()["os"].push_back({"PLATFORM_WIN",[]()->obj*{return new strObj("WINDOWS");}}),
+  moduliNativi()["os"].push_back({"PLATFORM_UNIX",[]()->obj*{return new strObj("UNIX");}}),
   1);
 
 END_NATIVE_MODULE
@@ -8992,6 +9411,12 @@ static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,str
 	nome=string("zip.Zip.")+nomiStatiFile[k];
 	return z->inStato(k);
   }
+  if (pipeObj* p=dynamic_cast<pipeObj*>(v)) {
+	int k=statoFileDaNome(stato);
+	if (k<0) throw domain_error(string(chi)+": class file.Pipe has no state "+theStringIntern.get(stato));
+	nome=string("file.Pipe.")+nomiStatiFile[k];
+	return p->inStato(k);
+  }
   throw domain_error(string(chi)+": "+testo+" has no states: "+v->print());
 }
 pcodeState::pcodeState(const string& s):op{s}{
@@ -10977,6 +11402,7 @@ int eseguiELibera(const string& fn){
   terminaIpc();
   eseguiDoneFinali();
   theSys.unloadModules();
+  sistema::tornaIniziale();                               // -b: il giro seguente riparte dalla stessa cartella
   return r;
 }
 
@@ -11208,6 +11634,8 @@ void releaseSysObjs(){
   for (auto& t:theStatiSocket) t=nullptr;
   theZipType=nullptr;
   for (auto& t:theStatiZip) t=nullptr;
+  thePipeType=nullptr;
+  for (auto& t:theStatiPipe) t=nullptr;
   theServerIpcType=nullptr;
   theProxyIpcType=nullptr;
   theErrorType=nullptr;

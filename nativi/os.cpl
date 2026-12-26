@@ -1,0 +1,168 @@
+builtin module os
+-- Il modulo nativo os: file e cartelle, programmi da lanciare, informazioni sul sistema. Si usa con: import os
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import os non legge
+-- questo file. Niente qui e' puro.
+--
+-- Quello che dipende dal sistema (un file che manca, un permesso, un programma che non parte) non ferma il programma:
+-- la funzione da' false o nil, e os.Error() dice perche'.
+
+type str|array[str] comando
+
+const str SLASH native
+  -- La barra fra le cartelle: "/", o "\" su Windows.
+  -- esempio: os.SLASH.Len -> 1
+
+const str NEW_LINE native
+  -- Il fine riga dei file di testo del sistema: il carattere 10, o 13 e 10 su Windows.
+  -- esempio: os.NEW_LINE.Right(1) = Chr(10) -> true
+
+const str PLATFORM_WIN native
+  -- Il valore di SystemInfo()["platform"] su Windows.
+  -- esempio: os.PLATFORM_WIN -> WINDOWS
+
+const str PLATFORM_UNIX native
+  -- Il valore di SystemInfo()["platform"] sugli altri sistemi.
+  -- esempio: os.PLATFORM_UNIX -> UNIX
+
+-- --- file ---
+
+func bool Exist(str! name) native
+  -- Dice se un file o una cartella c'e' (file.Exist: solo un file).
+  --   name: il percorso
+  -- ritorna: true se c'e'
+  -- esempio: os.Exist("."), os.Exist("manca") -> truefalse
+
+func bool Delete(str! name) native
+  -- Cancella un file. Una cartella no: per quella c'e' Rd.
+  --   name: il percorso del file
+  -- ritorna: true se l'ha cancellato
+  -- esempio: ? os.Delete("manca.txt"), " ", os.Error() -> false manca.txt: No such file or directory
+
+func bool Rename(str! oldname, str! newname) native
+  -- Cambia nome a un file o a una cartella. Un file che ha gia' il nome nuovo viene sostituito.
+  --   oldname: il nome di adesso
+  --   newname: il nome nuovo; con un'altra cartella dello stesso disco il file si sposta
+  -- ritorna: true se ci e' riuscito
+  -- esempio: os.Rename("manca.txt", "b.txt") -> false
+
+func bool ReadOnly(str! name, bool set) native
+  -- Dice se un file e' di sola lettura, o lo cambia.
+  --   name: il percorso del file
+  --   set: true lo mette di sola lettura, false lo rende scrivibile; senza, chiede soltanto
+  -- ritorna: senza set se e' di sola lettura, con set se ci e' riuscito; nil se il file manca
+  -- esempio: os.ReadOnly("manca.txt") -> nil
+
+func bool Copy(str! f1, str! f2) native
+  -- Copia un file, con i suoi permessi. Se non ci riesce, un file f2 che c'era gia' resta com'era.
+  --   f1: il file da copiare; se e' lo stesso di f2 prende la data di adesso
+  --   f2: il nome della copia, non una cartella
+  -- ritorna: true se ci e' riuscito
+  -- esempio: var file.File f := file.Open("c1.txt", "w"); f.Write("ciao"); f.Close(); ? os.Copy("c1.txt", "c2.txt"), file.Size("c2.txt") -> true4
+
+func bool Move(str! f1, str! f2) native
+  -- Sposta un file, anche su un altro disco. Quello di partenza sparisce solo quando quello nuovo e' completo.
+  --   f1: il file da spostare
+  --   f2: il nome nuovo, non una cartella
+  -- ritorna: true se ci e' riuscito
+  -- esempio: var file.File f := file.Open("m1.txt", "w"); f.Close(); ? os.Move("m1.txt", "m2.txt"), os.Exist("m1.txt") -> truefalse
+
+-- --- cartelle ---
+
+func bool IsDir(str! name) native
+  -- Dice se un nome e' una cartella.
+  --   name: il percorso
+  -- ritorna: true solo per una cartella che c'e'
+  -- esempio: os.IsDir(".") -> true
+
+func any Dir(str! name := "*", bool! files := true, bool! dirs := true, bool! split := false) native
+  -- I nomi in una cartella, senza la cartella davanti e in ordine alfabetico.
+  --   name: la cartella e un filtro: "doc/*.txt"; * qualunque testo, ? un carattere, *.* o niente dopo la barra: tutto
+  --   files: false per non avere i file
+  --   dirs: false per non avere le cartelle
+  --   split: true per averli separati
+  -- ritorna: un array[str], con split un dict con gli array "files" e "dirs"; nil se la cartella non si legge
+  -- esempio: os.Md("e1"); os.Md("e1/b"); os.Md("e1/a"); ? os.Dir("e1/") -> [a,b]
+  -- esempio: os.Dir("manca/*") -> nil
+
+func any DirCount(str! name := "*", bool! files := true, bool! dirs := true, bool! split := false, bool! recursive := false) native
+  -- Conta come Dir, senza costruire la lista.
+  --   name: la cartella e un filtro, come per Dir
+  --   files: false per non contare i file
+  --   dirs: false per non contare le cartelle
+  --   split: true per avere i due numeri separati
+  --   recursive: true per contare anche nelle sottocartelle, tutte: il filtro dice solo che cosa contare
+  -- ritorna: un int, con split un dict con i numeri "files" e "dirs"; nil se la cartella non si legge
+  -- esempio: os.Md("e2"); os.Md("e2/b"); os.Md("e2/b/c"); ? os.DirCount("e2/"), os.DirCount("e2/", recursive := true) -> 12
+
+func bool Md(str! dir) native
+  -- Crea una cartella, una sola: quella che la contiene deve esserci.
+  --   dir: il nome
+  -- ritorna: true se l'ha creata; false anche se c'era gia'
+  -- esempio: os.Md("e3"), os.Md("e3") -> truefalse
+
+func bool Rd(str! dir) native
+  -- Toglie una cartella vuota.
+  --   dir: il nome
+  -- ritorna: true se l'ha tolta; false se non e' vuota, e resta com'era
+  -- esempio: os.Md("e4"); ? os.Rd("e4") -> true
+
+func any Cd(str dir) native
+  -- La cartella corrente, da cui partono i nomi relativi. import, Retrieve e param.WorkingPath() non cambiano.
+  --   dir: quella nuova; senza, si chiede soltanto
+  -- ritorna: senza dir la cartella corrente, con la barra finale; con dir un bool, se ci e' riuscito
+  -- esempio: os.Cd("manca") -> false
+
+-- --- programmi ---
+
+func int Exec(comando! cmd, int! show := 1, bool! wait := false, str! run16 := "", str dir, Pipe|File input, Pipe|File output, Pipe|File error) native
+  -- Lancia un programma.
+  --   cmd: una riga di comando, che va alla shell del sistema; o un array con il programma e i suoi argomenti, che
+  --     arrivano come sono, senza shell: piu' veloce, e uno spazio o un * non hanno significati speciali
+  --   show: solo su Windows, come si apre la finestra: 0 nascosta, 1 normale, 2 a icona, 3 ingrandita
+  --   wait: true per aspettare la fine
+  --   run16: non fa niente (c'era nel vecchio cpl)
+  --   dir: la cartella corrente del programma lanciato
+  --   input: da dove legge: un Pipe chiuso, che si apre in scrittura; il Pipe con l'uscita di un altro programma; un File
+  --     aperto in lettura. Senza, legge da dove legge cpl2
+  --   output: dove scrive: un Pipe chiuso, che si apre in lettura, o un File aperto in scrittura
+  --   error: dove scrive gli errori, come output; anche lo stesso Pipe
+  -- ritorna: con wait il codice di uscita, senza il numero del processo; nil se non parte o l'ha interrotto un segnale
+  -- esempio: os.Exec("exit 3", wait := true) -> 3
+  -- esempio: var file.Pipe p := file.Pipe(); os.Exec(["echo", "a  b *"], wait := true, output := p); ? p.Read() -> a  b *
+  -- esempio: ? os.Exec(["manca-davvero"]), " ", os.Error() -> nil manca-davvero: No such file or directory
+  -- errore: os.Exec([]) -> Exec: cmd has no program
+  -- errore: os.Exec("cat", wait := true, input := file.Pipe()) -> Exec: input: nobody could write to the pipe while waiting
+  -- errore: os.Exec("cat", input := file.MemFile()) -> Exec: input: a MemFile cannot be used by another program
+  -- errore: os.Exec("cat", output := file.File()) -> Exec: output: the file is not open for writing
+
+func int Wait(int! pid, int timeout) native
+  -- Aspetta la fine di un programma lanciato da Exec senza wait.
+  --   pid: il numero dato da Exec
+  --   timeout: quanti millisecondi al massimo; senza, finche' serve
+  -- ritorna: il codice di uscita, una volta sola; nil se il tempo scade (si puo' riprovare), se l'ha interrotto un
+  --   segnale o se pid non e' di Exec
+  -- esempio: os.Wait(os.Exec("exit 4")) -> 4
+  -- errore: os.Wait(1, -1) -> Wait: timeout is negative
+
+-- --- il sistema ---
+
+func dict[str] SystemInfo() native
+  -- Informazioni sul sistema operativo.
+  -- ritorna: un dict con "platform" (PLATFORM_WIN o PLATFORM_UNIX), "name" e "version"
+  -- esempio: os.SystemInfo().Keys() -> [name,platform,version]
+
+func str UserName() native
+  -- Il nome dell'utente che esegue il programma.
+  -- ritorna: il nome, o nil se il sistema non lo conosce
+  -- esempio: os.UserName() <> "" -> true
+
+func str ProgramDataPath() native
+  -- La cartella dei dati comuni dei programmi, su Windows.
+  -- ritorna: il percorso con la barra finale, "" sugli altri sistemi
+  -- esempio: (os.ProgramDataPath() = "") = (os.SLASH = "/") -> true
+
+func str Error() native
+  -- Perche' l'ultima operazione di os, o la stessa di file, non e' riuscita.
+  -- ritorna: il motivo in inglese, "" se e' riuscita
+  -- esempio: os.IsDir("."); ? os.Error() = "" -> true

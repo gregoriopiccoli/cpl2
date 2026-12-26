@@ -1,5 +1,5 @@
 
-func int fib(int n)
+func int! fib(int! n) native auto
   if n<2
     result:=1
   else

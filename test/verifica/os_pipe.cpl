@@ -1,0 +1,128 @@
+-- change modulo-os: file.Pipe, aperto da os.Exec, e gli argomenti di os.Exec
+import file
+import os
+
+-- tutti i risultati controllati: niente da segnalare
+proc legge()
+  var file.Pipe! p := file.Pipe()
+  if os.Exec("ls", wait := true, output := p) = 0
+    assert p.Readable and p.Opened
+    ? p.ReadAll()
+    p.Close()
+  end
+  p.Close()
+  assert p.Closed
+end
+
+proc dueVersi(str! testo)
+  var file.Pipe! a := file.Pipe(), b := file.Pipe()
+  if os.Exec(["sort"], input := a, output := b) <> nil
+    assert a.Writable and b.Readable
+    a.Write(testo)
+    a.Close()
+    while not b.Eof()
+      ? b.Read()
+    end
+  end
+end
+
+-- il Pipe in ingresso a una catena si chiude
+proc catena()
+  var file.Pipe! p := file.Pipe(), q := file.Pipe()
+  if os.Exec("ls", output := p) <> nil
+    if os.Exec("sort", input := p, output := q) <> nil
+      state p.Closed, q.Readable
+    end
+  end
+end
+
+-- un File resta aperto nello stesso modo; f pero' potrebbe essere un MemFile, che Exec non accetta
+proc suFile(file.File.Writable! f)
+  os.Exec("ls", wait := true, output := f, error := f)
+  f.WriteLine("fine")
+end
+
+-- Exec puo' non riuscire
+proc senzaControllo(str! cmd)
+  var file.Pipe! p := file.Pipe()
+  os.Exec([cmd], output := p)
+  ? p.Read()
+end
+
+proc risultati()
+  var str! u := os.UserName()
+  var datetime! d := file.Time("x")
+  var bool! b := os.ReadOnly("x")
+  var int! r := os.Exec("ls", wait := true)
+  var bool! c := os.Copy("a", "b")
+  var dict[str]! s := os.SystemInfo()
+end
+
+-- un Pipe non e' un File
+proc generi()
+  var any p := file.Pipe()
+  assert not (p is file.File)
+  assert (p is file.Pipe.Closed)
+  var file.File f := p
+end
+
+proc chiuso()
+  var file.Pipe! p := file.Pipe()
+  ? p.Read()
+end
+
+proc nessunoScrive()
+  os.Exec("cat", wait := true, input := file.Pipe())
+end
+
+proc stesso()
+  var file.Pipe! p := file.Pipe()
+  os.Exec("cat", input := p, output := p)
+end
+
+proc giaAperto()
+  var file.Pipe! p := file.Pipe()
+  if os.Exec("true", wait := true, output := p) = 0
+    os.Exec("true", output := p)
+  end
+end
+
+proc vuoto()
+  os.Exec([])
+end
+
+proc memoria()
+  os.Exec("cat", input := file.MemFile())
+end
+
+proc modo()
+  var file.File! f := file.File()
+  f.Open("ce.txt", "w")
+  os.Exec("cat", input := f)
+end
+
+proc numero(any x)
+  os.Exec("cat", input := x)
+end
+
+proc comando(any x)
+  os.Exec(x)
+end
+
+proc attesa(int! ms)
+  os.Wait(1, ms)
+end
+
+proc apertoFinora(file.Pipe.Readable! p)
+  ? p.Read()
+  p.Close()
+  p.Read()
+end
+
+-- lanciare altri programmi non cambia il modo di questo Pipe, neanche in un ciclo
+proc ciclo(file.Pipe.Readable! p)
+  for int i := 1 to 3
+    os.Exec("true", wait := true)
+  end
+  ? p.Read()
+end
