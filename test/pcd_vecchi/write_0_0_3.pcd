@@ -1,0 +1,231 @@
+#cpl20.0.3
+@3
+†file
+„1
+@4
+†socket
+„1
+@6
+JMio
+€0
+@7
+IWrite
+M
+‰
+xt
+}
+@8
+8mio 
+•t 0
+s2
+@9
+u
+@10
+
+@12
+Iscrivi
+S
+xf
+}
+@13
+•f 0
+_Write
+8tre 
+G1
+K
+@14
+u
+@16
+•file 0
+_MemFile
+‰
+•file 0
+_MemFile
+G0
+[m
+K
+@17
+•m 4
+_Write
+8uno 
+G1
+K
+@18
+•m 4
+_Write
+etext
+8due 
+G2 N
+K
+@19
+•scrivi 3
+•m 4
+G1
+K
+@20
+S
+•m 4
+_Write
+[w
+K
+@21
+•w 5
+8quattro 
+G1
+K
+@22
+•m 4
+_WriteLine
+8cinque
+G1
+K
+@23
+•m 4
+_Write
+8sei
+G1
+K
+@24
+•m 4
+_Text
+G0
+s1
+@25
+•w 5
+s1
+@27
+•file 0
+_File
+‰
+•file 0
+_File
+G0
+[f
+K
+@28
+•f 6
+_Open
+8write_0_0_3.txt
+8w
+G2
+K
+@29
+•f 6
+_Write
+8a
+G1
+K
+@30
+•f 6
+_Write
+8b
+G1
+K
+@31
+•f 6
+_Close
+G0
+K
+@32
+•file 0
+_Size
+8write_0_0_3.txt
+G1
+s1
+@34
+•scrivi 3
+•Mio 2
+G0
+G1
+K
+@36
+•socket 1
+_Socket
+‰
+•socket 1
+_Socket
+G0
+[s
+•socket 1
+_Socket
+G0
+[c
+K
+@37
+•s 7
+_Bind
+70
+G1
+K
+@38
+•s 7
+_Listen
+G0
+K
+@39
+•c 8
+_Connect
+8127.0.0.1
+•s 7
+_Port
+G2
+K
+@40
+•socket 1
+_Socket
+•s 7
+_Accept
+G0
+[t
+K
+@41
+•c 8
+_Write
+8abc
+G1
+8 
+•c 8
+_Write
+etext
+8def
+G2 N
+s3
+@42
+•c 8
+_Close
+G0
+K
+@43
+•t 9
+_ReadAll
+G0
+s1
+@45
+g0 1
+@46
+•m 4
+_Write
+8x
+6
+G2
+K
+@47
+8NON FALLITO
+s1
+¤1
+A0
+@48
+\error
+he.1 2
+@49
+•e.1 10
+_Message
+G0
+s1
+¥1
+A2
+A1
+¦
+@50
+§
+k0

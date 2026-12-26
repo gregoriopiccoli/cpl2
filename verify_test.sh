@@ -189,6 +189,11 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
     diff "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" >&2
   fi
 else fallito "firme dei built-in (the interpreter failed)"; cat "$tmp/firme/uscita.txt" >&2; fi
+# change write-a-capo: in un .pcd fino alla 0.0.3 Write ha ancora un parametro solo, come nell'interprete
+cp "$qui/test/pcd_vecchi/write_0_0_3.pcd" "$tmp/"
+vecchio=$("$qui/verify" "$tmp/write_0_0_3.pcd")
+case $vecchio in *"arguments of File.Write refuted"*"error: too many parameters calling Write"*) passati=$((passati+1));;
+  *) fallito "write_0_0_3.pcd"; echo "$vecchio" >&2;; esac
 # change generatori: programmi casuali contro il modello in Python; nessun obbligo proved e' la riga di un errore
 mkdir "$tmp/casuali"
 if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify); then passati=$((passati+1))

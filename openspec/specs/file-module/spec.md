@@ -54,12 +54,10 @@ file. Un modo non valido SHALL essere l'errore `Open: invalid mode: <modo>`, com
 
 ### Requirement: Scrivere
 
-`f.Write(s)` SHALL scrivere la stringa `s` cosi' com'e' e `f.WriteLine(s)` SHALL scrivere `s`
-seguita da `\n`, su un file aperto in `"w"` o `"a"`. Su un file chiuso o aperto in lettura SHALL
-essere l'errore `<metodo>: the file is not open for writing`.
+`f.Write(text := "", newline := true)` SHALL scrivere `text` seguito da `\n`, e senza `\n` se `newline` e' `false`; `f.WriteLine(s)` SHALL scrivere `s` seguita da `\n`. Il file SHALL essere aperto in `"w"` o `"a"`: su un file chiuso o aperto in lettura SHALL essere l'errore `<metodo>: the file is not open for writing`.
 
 #### Scenario: scrittura e accodamento
-- **WHEN** il programma apre `a.txt` in `"w"`, esegue `WriteLine("uno")` e `Write("du")`, chiude, apre in `"a"`, esegue `WriteLine("e")`, chiude, e poi legge tutto con `ReadAll()`
+- **WHEN** il programma apre `a.txt` in `"w"`, esegue `Write("uno")` e `Write("du", false)`, chiude, apre in `"a"`, esegue `Write("e")`, chiude, e poi legge tutto con `ReadAll()`
 - **THEN** il testo letto e' `uno\ndue\n`
 
 #### Scenario: scrittura su un file in lettura
@@ -301,7 +299,7 @@ Un `File` SHALL avere gli stati `Opened`, `Closed`, `Readable` e `Writable`, che
 
 ### Requirement: Scrivere in un Pipe
 
-`Write(data, line := true)` SHALL scrivere il testo e andare a capo se `line` e' `true`; `WriteLine(data)` SHALL andare a capo sempre. Se il programma lanciato non legge piu', SHALL essere un errore a runtime che si puo' prendere con `try`, senza terminare cpl2 per un segnale.
+`Write(data := "", newline := true)` SHALL scrivere il testo e andare a capo se `newline` e' `true`; `WriteLine(data)` SHALL andare a capo sempre. Se il programma lanciato non legge piu', SHALL essere un errore a runtime che si puo' prendere con `try`, senza terminare cpl2 per un segnale.
 
 #### Scenario: programma gia' finito
 - **WHEN** il programma lanciato e' finito e cpl2 esegue `p.Write("x")`

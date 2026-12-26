@@ -1,5 +1,5 @@
 # le prove di os_test.sh, eseguite in una cartella provvisoria. Ogni caso e' una funzione, in una cartella sua
-import os, re, shutil, stat, subprocess, sys, tempfile, time, traceback
+import os, re, shutil, stat, signal, subprocess, sys, tempfile, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 
 INT, COMP = os.environ['INT'], os.environ['COMP']
@@ -139,7 +139,7 @@ a.Write("ciao")
 a.Close()
 var file.File! f := file.File()
 f.Open("r.txt", "w")
-f.Write(b.Read() + c.Read())
+f.Write(b.Read() + c.Read(), false)
 f.Close()
 '''
     for c in ['0<&-', '1>&-', '2>&-', '0<&- 1>&- 2>&-']:
@@ -288,7 +288,9 @@ def caso_speciali(p):           # file senza una dimensione vera, e dispositivi
 
 def caso_interrotto(p):         # Ctrl-C arriva a cpl2 e al programma che sta aspettando
     p.compila('m', TESTA + '? "via"\nos.Exec(["sleep", "30"], wait := true)\n? "dopo"\n')
-    r = subprocess.Popen([INT, 'm'], cwd=p.d, stdout=subprocess.PIPE, start_new_session=True)
+    # una suite lanciata con & da uno script eredita SIGINT ignorato: qui torna quello normale
+    r = subprocess.Popen([INT, 'm'], cwd=p.d, stdout=subprocess.PIPE, start_new_session=True,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     uguale(b'via\n', r.stdout.readline())
     time.sleep(0.2)
     os.killpg(r.pid, 2)

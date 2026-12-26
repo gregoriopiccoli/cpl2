@@ -658,6 +658,27 @@ m.SetText("[" + Chr(10) + "1" + Chr(10) + "]" + Chr(10) + "*--*")
 ? m.Retrieve()                                -- [1]
 ```
 
+**Scrivere.** `f.Write(testo)` scrive il testo e va a capo; `f.Write(testo, false)`, o `f.Write(testo, newline := false)`, non va a capo.
+`f.WriteLine(testo)` va a capo sempre. Vale per `File`, `MemFile`, `file.Pipe` e `socket.Socket`, ed è la regola del vecchio cpl.
+
+```
+import file
+var file.MemFile! m := file.MemFile()
+m.Write("uno, ", false)
+m.Write("due")
+m.Write("tre")
+? m.Read()
+? m.Read()
+```
+
+```
+uno, due
+tre
+```
+
+Prima `Write` di `File` e `Socket` non andava a capo: un `.pcd` compilato allora (p-code fino a `0.0.3`) continua a non andare a capo;
+ricompilandolo (anche con `--jit`) segue la regola nuova, e dove l'a capo non serve si aggiunge `false`.
+
 **Gli stati di un file.** Un `File` e un `MemFile` hanno quattro stati, che si leggono con il punto e valgono come tipi:
 
 | stato | vero quando |
@@ -688,7 +709,7 @@ end
 var file.File! f := file.File()
 mostra(f)
 var file.MemFile! m := file.MemFile()
-m.Write("ciao")
+m.Write("ciao", false)
 ? m.Opened, " ", m.Readable, " ", (m is file.File.Writable)
 stampa(m)
 m.Close()

@@ -232,7 +232,8 @@ I programmi scritti in altri linguaggi di solito non usano il byte 0. Con questi
 
 | | che cosa fa |
 |---|---|
-| `Write(testo)` | spedisce il testo com'è |
+| `Write(testo)` | spedisce il testo e un a capo (`Chr(10)`) |
+| `Write(testo, false)` | spedisce il testo com'è |
 | `ReadLine()` | una riga, senza il fine riga (`\n` o `\r\n`); l'ultima può non averlo |
 | `Read(n)` | `n` **byte**; meno solo se la connessione finisce prima |
 | `ReadAll()` | tutto, finché l'altro chiude |
@@ -264,8 +265,8 @@ for int i := 1 to 2                        -- due richieste, poi finisce
     end
     if prima <> nil
       ? prima
-      c.Write("HTTP/1.1 200 OK" + aCapo + "Content-Type: text/html; charset=utf-8" + aCapo + "Connection: close" + aCapo + aCapo)
-      c.Write(pagina(prima))
+      c.Write("HTTP/1.1 200 OK" + aCapo + "Content-Type: text/html; charset=utf-8" + aCapo + "Connection: close" + aCapo + aCapo, false)
+      c.Write(pagina(prima), false)
     end
     c.Close()
   end
@@ -289,7 +290,7 @@ c.Connect("localhost", s.Port)
 var socket.Socket a := s.Accept()
 
 c.Send("ultimo")
-c.Write("a metà")                          -- un messaggio senza la sua fine
+c.Write("a metà", false)                   -- un messaggio senza la sua fine
 c.Close()
 ? a.Recv()
 ? a.Recv(), " (", a.Error, ")"
@@ -335,7 +336,7 @@ s.Listen()
 
 c.Connect("localhost", s.Port)
 var socket.Socket a := s.Accept()
-c.Write("mezzo mess")
+c.Write("mezzo mess", false)
 ? a.Recv(), " ", a.TimedOut                -- il messaggio non è finito
 c.Send("aggio")
 ? a.Recv(), " ", a.TimedOut                -- niente è andato perso
@@ -534,7 +535,7 @@ altri socket serve anche `invariant s.Listening`. I particolari sono in `docs/ve
 | `Connect(server, port := 50001)` | `bool` | `Closed` |
 | `Send(data)` | `bool` | `Connected` |
 | `Recv(len)` | `str` o `nil` | `Connected` |
-| `Write(text)` | `bool` | `Connected` |
+| `Write(text := "", newline := true)` | `bool` | `Connected` |
 | `ReadLine()`, `Read(count)`, `ReadAll()` | `str` o `nil` | `Connected` |
 | `Close()` | | qualunque |
 | `SetTimeout(milliseconds)` | | qualunque |

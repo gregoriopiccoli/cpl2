@@ -111,7 +111,7 @@ end
 var file.MemFile m := file.MemFile()
 ? m, " ", (m is file.File), " ", (file.File() is file.MemFile), " ", (m is file.MemFile)
 scrivi(m)
-m.Write("y")
+m.Write("y", false)
 ? m.Text().Len, " ", m.Read(), " ", m.Read(), " ", m.Eof()
 m.Close()
 ? m, " ", m.Text().Len

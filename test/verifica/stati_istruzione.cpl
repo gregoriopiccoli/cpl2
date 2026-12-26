@@ -154,7 +154,7 @@ proc ramiFile(file.File! f)
 end
 proc memoria()
   var file.MemFile! m := file.MemFile()
-  m.Write("x")
+  m.Write("x", false)
   m.Read()
   m.Close()
   ? m.Text()

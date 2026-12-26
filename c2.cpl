@@ -1,6 +1,9 @@
 import c
 
 class ddd(c.ipcSrv)
+  func int! fib(int! n)
+    result:=inherited(n)
+  end  
 end
 
 var ddd o:=ddd()

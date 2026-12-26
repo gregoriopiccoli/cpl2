@@ -1491,9 +1491,11 @@ int pcodeProgram::loadPcd(string fn){
 	unsigned char code=0;
 	pcd.getline(line,2000);
 	// le versioni note (AGENTS.md: l'interprete esegue il p-code di ogni versione dalla 0.0.2):
-	// la 0.0.2 ha il const superficiale, e CONST/STORE_INIT si caricano nella forma superficiale
+	// la 0.0.2 ha il const superficiale, e CONST/STORE_INIT si caricano nella forma superficiale;
+	// fino alla 0.0.3 Write di File e Socket non andava a capo (change write-a-capo)
 	bool v002=strcmp(line,"#cpl20.0.2")==0;
-	if (header.compare(line)!=0 && !v002){
+	bool v003=v002 || strcmp(line,"#cpl20.0.3")==0;
+	if (header.compare(line)!=0 && !v003){
 	  if (strncmp(line,"#cpl2",5)==0)                     // p-code cpl2 di un'altra versione (change formato-call)
 		cerr << fn << ": p-code version " << (line+5) << ", expected " PCODE_VERSIONE << endl;
 	  else
@@ -1511,7 +1513,8 @@ int pcodeProgram::loadPcd(string fn){
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       pcode* p;
       try {
-        p=makePCode(code,line+1);
+        if (v003 && code==P_LOADX && strcmp(line+1,"Write")==0) p=new pcodeLoadXWrite003("Write");
+        else p=makePCode(code,line+1);
       } catch (const std::exception& e) {                 // un operando rifiutato al caricamento (una data
         release();                                        // non valida in un .pcd scritto a mano): si riporta
         prg.push_back(new pcodePCodeEnd(0));              // qui, col nome del modulo, come un errore senza
@@ -2309,6 +2312,7 @@ public:
   virtual string print() const override {return metodo->print();}
   virtual bool chiamataPura() const override {return metodo->chiamataPura();}
   virtual string nomeChiamata() const override {return metodo->nomeChiamata();}
+  void cambia(cppFunc* m){metodo=m;}                       // pcodeLoadXWrite003, su un metodo appena legato
 };
 
 // il metodo nome (internato) del tipo, nullptr se non c'e'. Alla prima ricerca di un tipo i
@@ -3812,8 +3816,9 @@ BUILTIN_FUNC(str, ReadAll, ())
   RETURN_STR(perLeggere(self,"ReadAll")->leggiTutto());
 END_BUILTIN(ReadAll)
 
-BUILTIN_PROC(Write, (P_NOTSTR(text)))
-  perScrivere(self,"Write")->scrivi(text);
+// va a capo, come nel vecchio cpl; con newline := false no (change write-a-capo)
+BUILTIN_PROC(Write, (P_NOTSTR_DEF(text, ""), P_NOTBOOL_DEF(newline, true)))
+  perScrivere(self,"Write")->scrivi(newline?text+"\n":text);
 END_BUILTIN(Write)
 
 BUILTIN_PROC(WriteLine, (P_NOTSTR(text)))
@@ -4178,8 +4183,8 @@ BUILTIN_FUNC(str, Recv, (P_INT(len)))
   return testoLetto(e,r,"Recv","message");
 END_BUILTIN(Recv)
 
-BUILTIN_FUNC(bool, Write, (P_NOTSTR(text)))
-  RETURN_BOOL(socketIn(self,rete::CONNESSA,"Write").scrivi(text));
+BUILTIN_FUNC(bool, Write, (P_NOTSTR_DEF(text, ""), P_NOTBOOL_DEF(newline, true)))
+  RETURN_BOOL(socketIn(self,rete::CONNESSA,"Write").scrivi(newline?text+"\n":text));
 END_BUILTIN(Write)
 
 BUILTIN_FUNC(str, ReadLine, ())
@@ -4674,9 +4679,9 @@ BUILTIN_FUNC(str, ReadAll, ())
   RETURN_STR(r);
 END_BUILTIN(ReadAll)
 
-// va a capo da solo, come nel vecchio cpl (Write di File no)
-BUILTIN_PROC(Write, (P_NOTSTR_DEF(data, ""), P_NOTBOOL_DEF(line, true)))
-  pipeScrivere(self,"Write",line?data+"\n":data);
+// va a capo, come Write di File
+BUILTIN_PROC(Write, (P_NOTSTR_DEF(data, ""), P_NOTBOOL_DEF(newline, true)))
+  pipeScrivere(self,"Write",newline?data+"\n":data);
 END_BUILTIN(Write)
 
 BUILTIN_PROC(WriteLine, (P_NOTSTR_DEF(data, "")))
@@ -9073,6 +9078,35 @@ static bool printComune(obj* o,int iPrint){
   if (enumType* e=dynamic_cast<enumType*>(o)) return !e->haValore(iPrint);
   return true;
 }
+// change write-a-capo: Write di File, MemFile e Socket com'era fino al p-code 0.0.3. END_BUILTIN la metterebbe fra i metodi
+// del tipo: va in una tabella a parte, che si guarda solo da pcodeLoadXWrite003
+#define METODO_003(_t_,_fn_) } }; \
+  int add_##_fn_=registraBuiltin(#_t_ "@0.0.3",true,#_fn_,[]()->obj*{return new builtin_##_fn_();}); }
+namespace vecchio_File {
+static const char* const bi_modulo="File";
+static const bool bi_metodi=true;
+static const bool bi_puro=false;
+static fileObj* bi_self(obj* o){return BI_SELF_File(o);}
+BUILTIN_PROC(Write, (P_NOTSTR(text)))
+  perScrivere(self,"Write")->scrivi(text);
+METODO_003(File,Write)
+namespace vecchio_Socket {
+static const char* const bi_modulo="Socket";
+static const bool bi_metodi=true;
+static const bool bi_puro=false;
+static socketObj* bi_self(obj* o){return BI_SELF_Socket(o);}
+BUILTIN_FUNC(bool, Write, (P_NOTSTR(text)))
+  RETURN_BOOL(socketIn(self,rete::CONNESSA,"Write").scrivi(text));
+METODO_003(Socket,Write)
+void pcodeLoadXWrite003::exec(interp& interpreter) const {
+  const obj* o=interpreter.stack[interpreter.sp];
+  const char* vecchi=dynamic_cast<const fileObj*>(o)?"File@0.0.3":dynamic_cast<const socketObj*>(o)?"Socket@0.0.3":nullptr;
+  pcodeLoadX::exec(interpreter);                           // per gli altri, il Write di una classe del programma o di un Pipe
+  if (vecchi==nullptr) return;
+  static const int nome=theStringIntern.add("Write");
+  static_cast<metodoLegato*>(interpreter.stack[interpreter.sp])->cambia(cercaMetodo(metodiNativi()[vecchi],nome));
+}
+
 __attribute__((noinline)) void pcodeLoadXPrint::exec(interp& interpreter) const {
   obj* o=interpreter.stack[interpreter.sp];
   if (!printComune(o,value)) {pcodeLoadX::exec(interpreter);return;}

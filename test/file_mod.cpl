@@ -25,14 +25,14 @@ var file.File f := file.File()
 f.Open("a.txt", "w")
 ? f
 f.WriteLine("uno")
-f.Write("du")
+f.Write("du", false)
 f.Close()
 f.Close()
 ? f
 f.Open("a.txt", "a")
 f.WriteLine("e")
 f.WriteLine("tre")
-f.Write("quattro")
+f.Write("quattro", false)
 f.Close()
 f.Open("a.txt")
 ? "[", f.ReadAll(), "]"
@@ -130,7 +130,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  f.Write("x")
+  f.Write("x", false)
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()
@@ -174,3 +174,19 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+
+? "-- change write-a-capo: Write va a capo, newline := false no"
+var file.MemFile! wm := file.MemFile()
+wm.Write("uno")
+wm.Write("du", false)
+wm.Write("e", newline := true)
+wm.Write()
+wm.Write(newline := false)
+wm.Write(newline := false, text := "fine")
+? wm.Text()
+f.Open("w.txt", "w")
+f.Write("a")
+f.Write("b", false)
+f.Close()
+? file.Size("w.txt")
+? f.Write

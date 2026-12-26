@@ -142,24 +142,25 @@ class File
     -- Legge la riga seguente.
     -- ritorna: la riga senza il carattere di fine riga ("\n" o "\r\n"); anche l'ultima riga di un file
     --          che non finisce con un a capo
-    -- esempio: var file.MemFile m := file.MemFile(); m.WriteLine("a"); m.Write("b"); ? m.Read() + m.Read() -> ab
+    -- esempio: var file.MemFile m := file.MemFile(); m.WriteLine("a"); m.Write("b", false); ? m.Read() + m.Read() -> ab
     -- errore: (file.MemFile()).Read() -> Read: end of file
     -- errore: (file.File()).Read() -> Read: the file is not open for reading
 
   func str ReadAll() native
     -- Legge tutto quello che resta.
     -- ritorna: il testo fino alla fine, con gli a capo; "" se non c'e' piu' niente
-    -- esempio: var file.MemFile m := file.MemFile(); m.Write("abc"); ? m.ReadAll() -> abc
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("abc", false); ? m.ReadAll() -> abc
     -- errore: (file.File()).ReadAll() -> ReadAll: the file is not open for reading
 
-  proc Write(str! text) native
-    -- Scrive un testo, senza andare a capo.
+  proc Write(str! text := "", bool! newline := true) native
+    -- Scrive un testo e va a capo ("\n"), come nel vecchio cpl.
     --   text: il testo da scrivere
-    -- esempio: var file.MemFile m := file.MemFile(); m.Write("a"); m.Write("b"); ? m.Text() -> ab
+    --   newline: false per non andare a capo
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("a", false); m.Write("b"); m.Write("c"); ? m.Read() -> ab
     -- errore: (file.File()).Write("a") -> Write: the file is not open for writing
 
   proc WriteLine(str! text) native
-    -- Scrive un testo e va a capo ("\n").
+    -- Scrive un testo e va a capo ("\n"): lo stesso di Write(text).
     --   text: il testo da scrivere
     -- esempio: var file.MemFile m := file.MemFile(); m.WriteLine("ab"); ? (m.Text()).Len -> 3
     -- errore: (file.File()).WriteLine("a") -> WriteLine: the file is not open for writing
@@ -248,7 +249,7 @@ class MemFile(File)
   func str Text() native
     -- Tutto il testo, anche la parte gia' letta e anche a file chiuso.
     -- ritorna: il contenuto
-    -- esempio: var file.MemFile m := file.MemFile(); m.Write("ciao"); m.Close(); ? m.Text() -> ciao
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("ciao", false); m.Close(); ? m.Text() -> ciao
 end
 
 -- --- il tipo file.Pipe ---
@@ -287,10 +288,10 @@ class Pipe
     -- esempio: var file.Pipe p := file.Pipe(); os.Exec(["echo", "ciao"], wait := true, output := p); ? p.ReadAll().Trim() -> ciao
     -- errore: (file.Pipe()).ReadAll() -> ReadAll: the pipe is not open for reading
 
-  proc Write(str! data := "", bool! line := true) native
-    -- Scrive un testo al programma. A differenza di File.Write va a capo da solo, come nel vecchio cpl.
+  proc Write(str! data := "", bool! newline := true) native
+    -- Scrive un testo al programma. Poi va a capo, come File.Write.
     --   data: il testo
-    --   line: false per non andare a capo
+    --   newline: false per non andare a capo
     -- esempio: var file.Pipe p := file.Pipe(), q := file.Pipe(); os.Exec("cat", input := p, output := q); p.Write("a", false); p.Write("b"); p.Close(); ? q.Read() -> ab
     -- errore: (file.Pipe()).Write("a") -> Write: the pipe is not open for writing
 

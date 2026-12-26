@@ -6,7 +6,7 @@ import file
 proc scrivi(str! nome, str! testo)
   var file.File! f := file.File()
   f.Open(nome, "w")
-  f.Write(testo)
+  f.Write(testo, false)
   f.Close()
 end
 
@@ -165,7 +165,7 @@ catch (error err)
   ? err.Line(), ": ", err.Message()
 end
 try
-  z["a.txt"].Write("x")
+  z["a.txt"].Write("x", false)
   ? "NON FALLITO"
 catch (error err)
   ? err.Line(), ": ", err.Message()

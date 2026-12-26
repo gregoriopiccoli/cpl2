@@ -116,7 +116,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("abc")
+f.Write("abc", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 z.Open("e.zip", "w")
@@ -211,7 +211,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("abc")
+f.Write("abc", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 z.Open("t.zip", "w")
@@ -250,7 +250,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("abc")
+f.Write("abc", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 z.Open("s.zip", "w")
@@ -291,10 +291,10 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("prima")
+f.Write("prima", false)
 f.Close()
 f.Open("b.txt", "w")
-f.Write("dopo")
+f.Write("dopo", false)
 f.Close()
 
 var zip.Zip! z := zip.Zip()
@@ -335,7 +335,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("abc")
+f.Write("abc", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 
@@ -405,7 +405,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("a.txt", "w")
-f.Write("abc")
+f.Write("abc", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 z.Open("molti.zip", "w")
@@ -447,7 +447,7 @@ import file
 
 var file.File! f := file.File()
 f.Open("testo.txt", "w")
-f.Write("non sono un archivio")
+f.Write("non sono un archivio", false)
 f.Close()
 var zip.Zip! z := zip.Zip()
 ? z.Open("testo.txt"), " ", z.Error

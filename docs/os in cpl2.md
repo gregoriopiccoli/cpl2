@@ -266,7 +266,7 @@ pere
 
 ```
 
-- **`Write` va a capo da solo**, al contrario di quello di un `File`; `Write(testo, false)` no.
+- **`Write` va a capo**, come quello di un `File`; `Write(testo, false)` no.
 - **`Close` dice al programma che l'input è finito.** Senza, `sort` aspetterebbe altre righe, e `b.ReadAll()` aspetterebbe `sort`.
 - Si può scrivere tutto e poi leggere tutto, qualunque sia la quantità: mentre aspetta su un canale, cpl2 legge e tiene da parte quello che arriva dagli altri
   dello stesso programma.
@@ -415,7 +415,7 @@ In `os`:
 
 In `file`: `Path`, `Name`, `Ext`, `Time`, `SetTime`, `Touch`, `Delete`, `Rename`, `ReadOnly`.
 
-Di un `file.Pipe`: `Read`, `ReadAll`, `Eof`, `Write(testo := "", line := true)`, `WriteLine(testo := "")`, `Close`, `Open`. `Open()` non apre: dice se è
+Di un `file.Pipe`: `Read`, `ReadAll`, `Eof`, `Write(testo := "", newline := true)`, `WriteLine(testo := "")`, `Close`, `Open`. `Open()` non apre: dice se è
 aperto, come nel vecchio cpl.
 
 Errori a runtime:

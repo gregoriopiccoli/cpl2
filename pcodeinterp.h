@@ -438,6 +438,13 @@ public:
 
 // v.Print (change metodo-print): se v non dichiara Print, il metodo comune value.Print. Lo crea makePCode per
 // LOADX Print, cosi' gli altri LOADX non lo sanno
+// LOADX Write in un .pcd fino alla 0.0.3 (change write-a-capo): Write di File e Socket non andava a capo e aveva un
+// parametro solo. Lo costruisce loadPcd: il codice compilato oggi non ne sa niente
+class pcodeLoadXWrite003: public pcodeLoadX {
+public:
+  explicit pcodeLoadXWrite003(const string& v):pcodeLoadX(v){}
+  virtual void exec(interp& interpreter) const override;
+};
 class pcodeLoadXPrint: public pcodeLoadX {
 public:
   explicit pcodeLoadXPrint(const string& v):pcodeLoadX(v){}

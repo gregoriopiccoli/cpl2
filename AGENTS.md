@@ -171,11 +171,11 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
   comprehension uses it). Anything that writes to `emit_out` directly would land out of order.
-- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.3` (`0.0.2` from change formato-call,
-  `0.0.3` from change const-profondo). The version
+- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.4` (`0.0.2` from change formato-call,
+  `0.0.3` from change const-profondo, `0.0.4` from change write-a-capo). The version
   is one macro, `PCODE_VERSIONE` in `pcodes.h`, used by `parse()` (`emit_ver`), `loadPcd`, `verify`
   and `--jit`: change it there only. A first line starting with `#cpl2` but naming another version
-  is `<file>: p-code version 0.0.1, expected 0.0.3` (interpreter: exit 1, `import failed` for a
+  is `<file>: p-code version 0.0.1, expected 0.0.4` (interpreter: exit 1, `import failed` for a
   module; `verify`: `verify: <file>: ...`, exit 2); any other first line is `<file>: not a compiled
   cpl2 file` (interpreter) / `is not cpl2 p-code` (`verify`). **Rule from 0.0.2 on: whoever changes the p-code format bumps
   `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** — see "Constraint:
@@ -185,7 +185,7 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
   archived as `2026-12-13-formato-call`. **Known versions** (change const-profondo, the first bump
   under the rule): `loadPcd` accepts `#cpl20.0.2` too (`v002`) and loads its `CONST`/`STORE_INIT`
   with `profondo=false` (the shallow const of 0.0.2), so `run()` sees no versions; `verify` accepts
-  both. `--jit` expects the current header, so it recompiles a 0.0.2 that has its `.cpl`. A future
+  both; up to `0.0.3` (`v003`) `LOADX Write` is loaded as `pcodeLoadXWrite003` (see "`Write` and its newline"). `--jit` expects the current header, so it recompiles a 0.0.2 that has its `.cpl`. A future
   bump adds its version to that check and translates what changed.
 - File format: one p-code per line, first char = `pcode + 31`, rest of line = operand (int or
   string). Note `P_PLUS` (1) encodes as a leading space.
@@ -2625,6 +2625,12 @@ its output), `docs/moduli in cpl2.md` 4.9, `docs/verify in cpl2.md` 5.4. Spec:
 `openspec/specs/os-module` (plus requirements in `file-module`, `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-26-modulo-os` with two open tasks, the comparison with
 the old `cpl` and the check on Windows.
 
+**`Write` and its newline** (change write-a-capo): `Write(text := "", newline := true)` of `File`, `MemFile`, `Socket` and `Pipe` ends the line, as in the old `cpl`; `Write(text, false)` does
+not. `File` and `Socket` used not to: p-code `0.0.4`, although the format is the same, because an old `.pcd` must keep its behaviour. `loadPcd` builds `pcodeLoadXWrite003` for `LOADX Write` in a
+`.pcd` up to `0.0.3`: on a `File`/`MemFile`/`Socket` it binds the old method, kept in the tables `File@0.0.3`/`Socket@0.0.3` (`METODO_003`); new p-code pays nothing. `verify`: `Ins::write003` and the
+signatures `Write@0.0.3`, not listed by `VERIFY_FIRME`. **Whoever changes the behaviour of a built-in method of a published type can do the same.** The newline is always `\n`. The old `File.Write` had a third parameter, `EndOfFile` (truncate), not
+done: there is no `Seek`. Tests: end of `test/file_mod.cpl`, `test/pcd_vecchi/write_0_0_3.pcd`. Spec: `openspec/specs/file-module`, `socket-module`, `pcode-format`; the change is archived as `2026-12-26-write-a-capo`.
+
 The native module **`math`** (change modulo-math): pure math functions. It is declared between
 `NATIVE_MODULE_PURO(math)` (like `NATIVE_MODULE`, but `bi_puro=true`: its `cppFunc`s pass the `P`
 check of a pure context; `time`/`file` stay impure) and `END_NATIVE_MODULE`, after the `file` module.
@@ -3813,7 +3819,8 @@ make && ./runtest              # run every test in test/  (the default directory
   `pcd_vecchi/<x>`. The `<x>.cpl` beside is documentation only: never compile it into that `.pcd`
   again — the point is that it was written by an earlier compiler. The first one is
   `test/pcd_vecchi/generici_0_0_2.pcd` (generics, written before change parametri-valore); then
-  `const_0_0_2.pcd` (the shallow const of 0.0.2, written before change const-profondo).
+  `const_0_0_2.pcd` (the shallow const of 0.0.2, written before change const-profondo), `divisione_0_0_3.pcd`,
+  `write_0_0_3.pcd` (`Write` without the newline).
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.

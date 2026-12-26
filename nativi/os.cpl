@@ -58,7 +58,7 @@ func bool Copy(str! f1, str! f2) native
   --   f1: il file da copiare; se e' lo stesso di f2 prende la data di adesso
   --   f2: il nome della copia, non una cartella
   -- ritorna: true se ci e' riuscito
-  -- esempio: var file.File f := file.Open("c1.txt", "w"); f.Write("ciao"); f.Close(); ? os.Copy("c1.txt", "c2.txt"), file.Size("c2.txt") -> true4
+  -- esempio: var file.File f := file.Open("c1.txt", "w"); f.Write("ciao", false); f.Close(); ? os.Copy("c1.txt", "c2.txt"), file.Size("c2.txt") -> true4
 
 func bool Move(str! f1, str! f2) native
   -- Sposta un file, anche su un altro disco. Quello di partenza sparisce solo quando quello nuovo e' completo.

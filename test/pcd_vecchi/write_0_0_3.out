@@ -1,0 +1,8 @@
+uno due tre quattro cinque
+sei
+<proc File.Write(str! text) -- built-in>
+2
+mio tre 
+true true
+abcdef
+too many parameters calling Write

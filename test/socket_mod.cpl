@@ -43,16 +43,16 @@ a.Send("risposta")
 ? c.Recv()
 
 -- un messaggio in ritardo non va perso
-c.Write("mez")
+c.Write("mez", false)
 a.SetTimeout(30)
 ? a.Recv(), " ", a.TimedOut
-c.Write("zo" + Chr(0))
+c.Write("zo" + Chr(0), false)
 ? a.Recv(), " ", a.TimedOut, " [", a.Error, "]"
 a.SetTimeout(0)
 
 -- testo senza byte 0
 var str! nl := Chr(13) + Chr(10)
-c.Write("GET / HTTP/1.0" + nl + nl + "corpo" + Chr(10) + "èx" + "senza a capo")
+c.Write("GET / HTTP/1.0" + nl + nl + "corpo" + Chr(10) + "èx" + "senza a capo", false)
 ? a.ReadLine(), "|", a.ReadLine(), "|", a.ReadLine(), "|", a.Read(2), "|", a.Read(0), "|", a.Read(1)
 
 -- la fine: quello che e' arrivato si legge ancora, poi nil
@@ -70,13 +70,13 @@ func socket.Socket.Connected! collega(socket.Socket! chi)
   result := s.Accept()
 end
 a := collega(c)
-c.Write("a" + Chr(0) + "mezzo")
+c.Write("a" + Chr(0) + "mezzo", false)
 c.Close()
 ? a.Recv(), " ", a.Recv(), " ", a.Error
 ? a.Recv(), " [", a.Error, "]"
 a.Close()
 a := collega(c)
-c.Write("tutto" + Chr(10) + "insieme")
+c.Write("tutto" + Chr(10) + "insieme", false)
 c.Close()
 ? a.ReadAll(), " ", a.ReadAll()
 a.Close()

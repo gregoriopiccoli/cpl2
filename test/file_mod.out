@@ -42,3 +42,10 @@ false -1
 160: y: value 3 is not compatible with type File
 166: File: method 'Pippo' not found
 172: file: names of a native module cannot be assigned
+-- change write-a-capo: Write va a capo, newline := false no
+uno
+due
+
+fine
+3
+<proc File.Write(str! text:="", bool! newline:=true) -- built-in>

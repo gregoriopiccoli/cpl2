@@ -118,7 +118,7 @@ def riceve(c):
     d = b''
     while (x := c.recv(65536)): d += x
     if d != b'uno\0' + 'è'.encode() + b'\0\0GET\n': raise Exception(d)
-con('riceve', 'c.Send("uno"); c.Send("è"); c.Send(""); c.Write("GET" + Chr(10))\nc.Close()\n', riceve, '')
+con('riceve', 'c.Send("uno"); c.Send("è"); c.Send(""); c.Write("GET")\nc.Close()\n', riceve, '')
 
 def lento(c): time.sleep(.3); c.sendall(b'ec'); time.sleep(.3); c.sendall(b'co\0'); c.recv(1)
 con('lento', '''c.SetTimeout(100)

@@ -41,6 +41,7 @@ struct Ins {
   string op;     // l'operando com'e' scritto nel .pcd
   long long n;   // l'operando come intero (0 se non lo e')
   bool callConFlag=false; // CALL con N o S nell'operando "<n> NS" (change formato-call); V non conta
+  bool write003=false;    // change write-a-capo: LOADX Write di un .pcd fino alla 0.0.3
   bool spreadFlag=false;  // change argomenti-nome-verify: CALL con S (spread): resta opaca
 };
 
@@ -802,7 +803,7 @@ static const char* const testiFirme[]={
   "func bool Socket.Connect(str! server, int! port:=50001)",
   "func bool Socket.Send(str! data)",
   "func str Socket.Recv(int len)",
-  "func bool Socket.Write(str! text)",
+  "func bool Socket.Write(str! text:=\"\", bool! newline:=true)",
   "func str Socket.ReadLine()",
   "func str Socket.Read(int! count)",
   "func str Socket.ReadAll()",
@@ -831,7 +832,7 @@ static const char* const testiFirme[]={
   "func bool Pipe.Eof()",
   "func str Pipe.Read()",
   "func str Pipe.ReadAll()",
-  "proc Pipe.Write(str! data:=\"\", bool! line:=true)",
+  "proc Pipe.Write(str! data:=\"\", bool! newline:=true)",
   "proc Pipe.WriteLine(str! data:=\"\")",
   "func bool Pipe.get_Opened()",
   "func bool Pipe.get_Closed()",
@@ -893,7 +894,7 @@ static const char* const testiFirme[]={
   "func bool File.Eof()",
   "func str File.Read()",
   "func str File.ReadAll()",
-  "proc File.Write(str! text)",
+  "proc File.Write(str! text:=\"\", bool! newline:=true)",
   "proc File.WriteLine(str! text)",
   "proc File.Save(any value)",
   "func any File.Retrieve(any fallback)",
@@ -1028,6 +1029,15 @@ static void leggiFirme(){
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
   }
   nomiBuiltin.insert("error");
+  // change write-a-capo: Write in un .pcd fino alla 0.0.3 ha un parametro solo. Non e' una firma da elencare
+  for (const char* c:{"File","Socket"}) {
+    FirmaBI f=firmeBI[indiceBI[{c,"Write"}]];
+    f.testo.clear();
+    f.parms.resize(1);
+    f.parms[0].def=false;
+    indiceBI[{c,"Write@0.0.3"}]=(int)firmeBI.size();
+    firmeBI.push_back(f);
+  }
 }
 // i moduli nativi: l'import di uno di questi nomi non legge mai un file
 static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param","zip","os"};
@@ -3195,6 +3205,7 @@ struct Esec {
     }
     auto it=indiceBI.find({cont,n});
     if (it==indiceBI.end()) return false;
+    if (prg[k].write003 && (cont=="File" || cont=="Socket")) it=indiceBI.find({cont,n+"@0.0.3"});
     Val ric=pop();
     if (metodo) assumi(tagE(ric,3));     // nil, un int, un bool: errore a runtime, che si assume non avvenga
     Val v=vOpaco(); v.bi=it->second;
@@ -8950,12 +8961,13 @@ static int leggiPcd(const string& fn,string& versione){
   ifstream in(fn);            // in modo testo, come loadPcd: su Windows il .pcd ha le righe \r\n
   if (!in.good()) return 1;
   string line;
-  // le versioni note: la 0.0.2 differisce solo per il const superficiale, che verify non modella
-  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.2")) {
+  // le versioni note: la 0.0.2 ha il const superficiale, che verify non modella; fino alla 0.0.3 Write ha un parametro solo
+  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.3" && line!="#cpl20.0.2")) {
     if (line.compare(0,5,"#cpl2")==0) { versione=line.substr(5); return 2; }  // change formato-call
     return 3;
   }
   bool finito=false;
+  bool v003=line!="#cpl2" PCODE_VERSIONE;                 // change write-a-capo
   while (getline(in,line)) {
     if (line.empty()) continue;
     Ins x;
@@ -8969,6 +8981,7 @@ static int leggiPcd(const string& fn,string& versione){
       x.spreadFlag=fl.find('S')!=string::npos;
     }
     if (x.code<0 || x.code>MAX_PCODE) return 4;
+    x.write003=v003 && x.code==P_LOADX && x.op=="Write";
     prg.push_back(x);
     if ((x.op=="Print" && x.code!=P_LOADX && x.code!=P_STR_CONST) || x.op=="get_Print" ||
         (x.code==P_ENUM && (x.op+" ").find(" Print ")!=string::npos) || (x.code==P_LOADX && x.op=="Retrieve")) nomePrint=true;
@@ -9201,7 +9214,7 @@ int main(int argc,char** argv){
   leggiFirme();
   // il controllo di sincronia con l'interprete (verify_test.sh): la tabella, una firma per riga
   if (getenv("VERIFY_FIRME")) {
-    for (const FirmaBI& f:firmeBI) printf("%s %s <%s -- built-in>\n",f.cont.c_str(),f.nome.c_str(),f.testo.c_str());
+    for (const FirmaBI& f:firmeBI) if (!f.testo.empty()) printf("%s %s <%s -- built-in>\n",f.cont.c_str(),f.nome.c_str(),f.testo.c_str());
     return 0;
   }
   const char* pos[1];

@@ -78,9 +78,10 @@ class Socket
     -- ritorna: il testo; nil se la connessione e' finita, si e' interrotta o il tempo e' scaduto
     -- errore: (socket.Socket()).Recv() -> Recv: the socket is not connected
 
-  func bool Write(str! text) native
-    -- Spedisce un testo cosi' com'e', senza aggiungere niente.
+  func bool Write(str! text := "", bool! newline := true) native
+    -- Spedisce un testo e un fine riga ("\n").
     --   text: il testo
+    --   newline: false per spedire il testo cosi' com'e', senza aggiungere niente
     -- ritorna: true se spedito; come per Send
     -- errore: (socket.Socket()).Write("a") -> Write: the socket is not connected
 

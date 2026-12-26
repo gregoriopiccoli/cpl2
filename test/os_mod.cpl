@@ -12,7 +12,7 @@ import os_mod_dopo                            -- dopo Cd un import si cerca anco
 proc scrivi(str! nome, str! testo)
   var file.File! f := file.File()
   f.Open(nome, "w")
-  f.Write(testo)
+  f.Write(testo, false)
   f.Close()
 end
 func str leggi(str! nome)

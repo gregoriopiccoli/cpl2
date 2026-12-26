@@ -46,7 +46,7 @@ func int Crc32(str! name) native
   -- Il CRC a 32 bit di un file su disco, quello che un archivio zip tiene di ogni file.
   --   name: il percorso del file
   -- ritorna: un numero da 0 a 4294967295, o nil se il file non si legge
-  -- esempio: var file.File! f := file.File(); f.Open("crc.txt", "w"); f.Write("abc"); f.Close(); ? zip.Crc32("crc.txt") -> 891568578
+  -- esempio: var file.File! f := file.File(); f.Open("crc.txt", "w"); f.Write("abc", false); f.Close(); ? zip.Crc32("crc.txt") -> 891568578
 
 -- --- il tipo zip.Zip ---
 

@@ -1,0 +1,50 @@
+-- change write-a-capo: compilato con la versione 0.0.3, quando Write di File, MemFile e Socket non andava a capo e aveva
+-- un parametro solo. Il .pcd accanto non si ricompila: deve continuare a dare la stessa uscita
+import file
+import socket
+
+class Mio
+  proc Write(str! t)
+    ? "mio ", t
+  end
+end
+
+proc scrivi(any f)
+  f.Write("tre ")
+end
+
+var file.MemFile! m := file.MemFile()
+m.Write("uno ")
+m.Write(text := "due ")
+scrivi(m)
+var any w := m.Write
+w("quattro ")
+m.WriteLine("cinque")
+m.Write("sei")
+? m.Text()
+? w
+
+var file.File! f := file.File()
+f.Open("write_0_0_3.txt", "w")
+f.Write("a")
+f.Write("b")
+f.Close()
+? file.Size("write_0_0_3.txt")
+
+scrivi(Mio())
+
+var socket.Socket! s := socket.Socket(), c := socket.Socket()
+s.Bind(0)
+s.Listen()
+c.Connect("127.0.0.1", s.Port)
+var socket.Socket t := s.Accept()
+? c.Write("abc"), " ", c.Write(text := "def")
+c.Close()
+? t.ReadAll()
+
+try
+  m.Write("x", false)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Message()
+end

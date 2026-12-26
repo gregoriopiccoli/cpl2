@@ -778,13 +778,13 @@ true false
 - **`math`**: `Pi`, `E`, `Inf`, `Abs`, `Min`, `Max`, `Clamp`, `Sign`, `Pow`, `Sqr`, `Sqrt`, `Cbrt`, `Hypot`, `Exp`, `Ln`, `Log`,
   `Log2`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Power`, `Root`, `Floor`, `Ceil`, `Round`, `Trunc`, `Rand`, `Randomize`, `Gcd`, `Lcm`, `IsNan`.
 - **`file`**: `Open(nome, modo)` (`nil` se non si apre), `Exist`, `Size`, `File`, `MemFile`. Su un `File`: `Open`, `Close`, `Read` (una
-  riga), `ReadAll`, `Write`, `WriteLine`, `Eof`, gli stati `Opened`, `Closed`, `Readable`, `Writable` (`f.Opened`, `state f.Opened`, tipo `file.File.Opened`), `Save(valore)`, `Retrieve(fallback)`,
+  riga), `ReadAll`, `Write(testo, newline := true)` (**va a capo**; `f.Write(s, false)` no), `WriteLine`, `Eof`, gli stati `Opened`, `Closed`, `Readable`, `Writable` (`f.Opened`, `state f.Opened`, tipo `file.File.Opened`), `Save(valore)`, `Retrieve(fallback)`,
   `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza),
   `SaveHeader(nome, major, minor)`, `RetrieveHeader(nome, major, minor, raiseerror)` (`bool`), `QueryHeader(@nome, @major, @minor)` (`bool`).
 - **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
 - **`socket`** (TCP): `var socket.Socket! s := socket.Socket()`. Chi ascolta: `s.Bind(porta)` (solo da questa macchina; `s.Bind(porta, "0.0.0.0")`
   dalla rete), `s.Listen(conn)`, `s.Accept()` (un `Socket`, o `nil`). Chi chiama: `s.Connect(server, porta)`. Messaggi: `Send(testo)`,
-  `Recv()`; testo libero: `Write(testo)`, `ReadLine()`, `Read(byte)`, `ReadAll()`. `Close()`, `SetTimeout(millisecondi)`. `Bind`, `Listen`,
+  `Recv()`; testo libero: `Write(testo, newline := true)` (va a capo; `false`: il testo com'è), `ReadLine()`, `Read(byte)`, `ReadAll()`. `Close()`, `SetTimeout(millisecondi)`. `Bind`, `Listen`,
   `Connect`, `Send`, `Write` danno `false` se non riescono, `Accept` e le letture `nil` (anche alla fine della connessione): **guarda sempre il
   risultato**; il motivo è in `s.Error`, `s.TimedOut` dice se il tempo è scaduto. Stati `Closed`, `Bound`, `Listening`, `Connected`; un metodo nello
   stato sbagliato è un errore (`Send: the socket is not connected`). `s.Port`, `s.Addr`.
@@ -796,7 +796,7 @@ true false
   (`"doc/"` tutto, `nil` se la cartella manca). Il motivo di un `false` o `nil` è `os.Error()`. `os.Exec(["git", "status"], wait := true)` dà il codice di uscita
   (`nil` se non parte); con una `str` al posto dell'array passa dalla shell. Senza `wait` dà il pid, per `os.Wait(pid, ms)`. Per leggere l'uscita:
   `var file.Pipe! p := file.Pipe()`, `output := p`, poi `p.Read()`, `p.ReadAll()`, `p.Eof()`, e `p.Close()` prima di riusarlo. Per scrivergli, senza `wait`:
-  `input := a`, `a.Write(riga)` (va a capo da solo), `a.Close()`.
+  `input := a`, `a.Write(riga)` (va a capo), `a.Close()`.
 - **`file`**, nomi e date: `Path("a/b.txt")` = `a/`, `Name` = `b`, `Ext` = `.txt`, `Time(nome)` (`datetime`, o `nil`), `SetTime`, `Touch`.
 - **`param`** (riga di comando): `param.Args()` è l'`array[str]` degli argomenti, opzioni comprese; `param.Opt("v")` dice se c'è `-v` o `--v`;
   `param.Val("n")` è il testo di `-n=5` o `-n5`, `nil` se manca: per un numero `IntVal(param.Val("n"), 10)`. `param.WorkingPath()` è la cartella del
