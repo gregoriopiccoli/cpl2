@@ -163,6 +163,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 | `reads of f`, `modifies of f` | le clausole della firma di `f`: contengono tutte le variabili del modulo che `f`, e chi `f` chiama, può leggere o modificare; deciso senza risolutore, un `refuted` stampa `error:` e un `not proved` `reason:` (`docs/contratti in cpl2.md` 5.2) | nessuno: a runtime non si controllano |
+| `get_x changes nothing visible`, `set_x changes no module variable` | un accessore al posto di un attributo inoltrato da un delegato (sezione 5.5); mai `refuted` |
 
 Le domande `=? "frase"` non sono obblighi: `verify` elenca quelle aperte, scadute, `ko` e `ask` (con `--all` anche
 le `ok`) e ne stampa il riepilogo prima del suo, senza cambiare i conti né il codice d'uscita
@@ -340,7 +341,7 @@ dell'interprete:
 - **metodi speciali:** la forma di `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`,
   `Eq`, `Clone`, `Print`, `Done`, `Call`;
 - **accessori:** la forma di `get_x`/`set_x`, `x` sia membro sia accessore, tipi diversi;
-- **conformità:** `class C <I>` senza un membro di `I`;
+- **conformità:** `class C <I>` senza un membro esposto di `I`, o che lo rende `local`;
 - **firme e `redef`:** una ridefinizione che non tiene la firma, un `redef` non ammesso, lo stesso attributo con due tipi da due
   basi (`docs/classi in cpl2.md` 2.4 e 2.5). Con un tipo che `verify` non modella (una signature, un `with` di un altro modulo)
   l'obbligo è `not proved`.
@@ -405,7 +406,7 @@ stessa di `class C`), e con quella controlla i nomi.
   `get_x` o `set_x`; `Clone` e `Print` ci sono sempre), non `local`, e se lo si scrive non costante (un metodo, una
   `const`, un enum, uno stato). Su un'istanza costruita con `C()` e sulla classe l'esito è certo; su
   un valore che può essere di una derivata (un parametro, `this`) un membro che manca è `not
-  proved`.
+  proved`. Lo sono anche `o.Init` e `o.Done` su un parametro: chi implementa `C` con `<C>` può non averli.
 
 ```
 class C
@@ -919,6 +920,11 @@ verify: 6 proved, 0 refuted, 1 not proved
 In `pranzo` non c'è niente da dire. Il silenzio però **non è una dimostrazione**: una derivata scritta in un modulo che `verify` non legge
 può restringere ancora. Lo stesso vale per le classi di un `.pcd` compilato prima di questa regola, che non dicono se sono
 aperte.
+
+Un oggetto ricevuto da fuori può anche essere di una classe che **implementa** quella dichiarata (`class C <I>`). Un `post` di `I`
+che nomina un membro `local` di `I` allora non si suppone: chi implementa non lo deve mantenere. Su `this` e su un'istanza
+costruita con `I()` vale. Un metodo di `C` con un suo `pre`, quando il contratto di `I` nomina un `local` nella testa, dà `pre wider
+than I.m not proved` con `reason: the contract names a local member`.
 
 **Gli stati.** Uno stato di una classe del modulo (`with <condizione> Nome` nel corpo,
 `docs/stati nelle classi.md`) ha per valore la sua condizione: `verify` la calcola eseguendo la
@@ -1531,6 +1537,17 @@ di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si 
   `C()`, `Clone()`) non è congelato finché non passa da un `const`, una chiamata o un ciclo; un
   valore ricevuto da fuori non si sa (`proved assuming containers`). Un elemento letto da un
   contenitore marcato ha il tipo dei suoi elementi.
+- **Oggetti che possono delegare** (`docs/classi in cpl2.md` 6.1): un parametro `Finestra! p` può essere un decoratore di un altro
+  oggetto, anche di una classe che `verify` non legge. Quindi dopo la scrittura di un altro oggetto, di un contenitore o di una
+  variabile di modulo, e dopo una chiamata, il valore di `p.x` non si conosce più. Restano quelli di `this` e degli oggetti costruiti
+  lì, se la loro classe ha l'attributo di suo.
+
+  Un attributo inoltrato di un'istanza esatta è quello del delegato: dopo `var Nudo d := Nudo(c)` e `c.saldo := 5`, `d.saldo = 5` è
+  `proved`. Se la classe scrive `get_saldo` se ne conosce solo il tipo. Un metodo inoltrato è una chiamata sconosciuta.
+- **`get_x` e `set_x` al posto di un attributo inoltrato:** chi legge `p.x` suppone che la lettura non cambi niente, e chi lo scrive
+  che non cambino le variabili del modulo. Dove un decoratore scrive l'accessore, `verify` controlla la supposizione con gli obblighi
+  `get_x changes nothing visible` e `set_x changes no module variable`: `proved`, oppure `not proved` con il motivo (`reason: it
+  changes letture`). Mai `refuted`, perché il programma non si ferma. Un attributo `local` (un risultato salvato) si può scrivere.
 
 ```cpl2
 proc p(array[int]! a)
@@ -1851,6 +1868,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
+- **Delega:** una classe con un'interfaccia o un delegato di un altro modulo (`class C not proved`, i suoi membri inoltrati sono
+  sconosciuti); il corpo e i contratti dei metodi inoltrati; gli invarianti del decoratore dopo una chiamata o una scrittura inoltrata.
 - **Contratti ereditati** da una classe di un altro modulo, dei metodi generici, con argomenti `@` o variadici.
 - **Chiamate** ai metodi su un ricevente che può essere di una classe derivata: il corpo non si usa, quindi non si sa che cosa
   altro modificano (gli argomenti e i contratti sì, sezione 5.4). Ai costruttori con lo spread o di un altro modulo con `Init`, al template di una generica quando

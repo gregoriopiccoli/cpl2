@@ -1,0 +1,75 @@
+-- metodi e attributi
+finestra 100
+barra
+finestra 100
+1 2 2
+200 200 400
+205
+30 205
+37
+3 a
+-- il tipo
+38
+true true false
+una finestra
+-- enum e stati
+tono.chiaro tono.scuro tono.chiaro
+tono.scuro
+true true
+mostra ciao 38
+mostra a 38
+false false
+non si vede
+mostra: the instance is not in state delega_mod.Finestra.Visibile
+-- accessori al posto di un attributo
+48 38
+60 50 50
+finestra 50
+barra
+17
+finestra 7
+barra
+barra
+51
+-- due delegati
+in fuori in
+-- metodi speciali
+5 52 true true 42 3
+Lista [9,9]
+<instance of delega.Vista>
+3
+-- derivate, inherited, Clone, Dict
+finestra 100
+barra
+spessa
+finestra 100
+ridisegnata
+1 100
+1 3
+1 51
+3
+11 11 2 11
+-- un'interfaccia generica
+4 4 1 true
+-- delegate e' un nome
+3
+nome
+238: width: the delegate f of delega.Vuota is nil
+244: disegna: the delegate f of delega.Vuota is nil
+251: width: the delegates of delega.ConScrollbar form a cycle
+257: width: the delegates of delega.ConScrollbar form a cycle
+264: allarga: the delegates of delega.ConScrollbar form a cycle
+271: name 'larghezza' not found in istance of class delega.ConScrollbar
+277: Visibile: a constant cannot be assigned
+283: quante: a constant cannot be assigned
+289: name 'disegni' not found in istance of class delega.ConScrollbar
+295: width: value a is not compatible with type int!
+302: width: the instance is constant and cannot be modified
+25: pre failed
+316: width: invariant: larghezza negativa
+26: delega.Ferma.allarga does not keep the post of delega_mod.Finestra.allarga: piu' larga di n
+336: width: invariant: troppo stretta
+342: quante: invariant: troppo stretta
+12 6
+352: post failed
+10 30

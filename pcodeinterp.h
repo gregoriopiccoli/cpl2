@@ -347,6 +347,14 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// change delega
+class pcodeDelegate: public spcode {
+  vector<int> nomi;
+public:
+  explicit pcodeDelegate(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeLiskov: public ipcode {
 public:
   explicit pcodeLiskov(int v):ipcode(v){code=P_LISKOV;}

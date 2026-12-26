@@ -27,7 +27,7 @@ intended errors. Last done on 2026-12-23 (after with-verify: three `verify` summ
 
 **Suspended by default (project owner, 2026-12-26): cpl2 is not distributed yet. For every change that would need compatibility with earlier `.pcd`s or native libraries, ask the
 owner explicitly whether it must be kept, before spending a pcode number, a version branch or a test on it.** What exists stays until the owner says otherwise. The rules below apply
-when the answer is yes. Free pcode numbers: **4 and 75** (change recupero-pcode; use them before going past `MAX_PCODE`): a `.pcd` holding a free number is
+when the answer is yes. Free pcode number: **75** (change recupero-pcode; use it before going past `MAX_PCODE`; 4 is now `DELEGATE`): a `.pcd` holding a free number is
 `<file>: unknown pcode 4: recompile the source`, exit 1. In `test/native_v4/conti.pcd` the one `DIV` was replaced by `IDIV` by hand. The change is archived as `2026-12-26-recupero-pcode`.
 
 A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
@@ -2060,6 +2060,26 @@ non-`@` parameter that the body assigns (`leggiPromessa`; **the same rule is in 
 `contratti_casuali.py <first seed> <count> <dir> [<verify>]` (25 of them in `verify_test.sh`). Decided by the project owner (2026-12-26): no `pre` inherited. Not done: invariants added by a derived class, contracts of
 generic methods. Fixtures: `test/contratti_ereditati.cpl` (+ `_mod`), `test/verifica/contratti_ereditati.cpl` (+ `_q`). Manuals: `docs/contratti in cpl2.md` 8.1, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/inherited-contracts` (plus requirements in `contract-verifier`,
 `native-translation`); the change is archived as `2026-12-26-contratti-ereditati`.
+
+**What `<I>` requires** (change interfaccia-esposta; owner's decision, 2026-12-26, for every `.pcd`): the **exposed** members of `I`, i.e. not `local`, except `Init` and `Done`; `Clone` and `Print` are never missing. A
+member exposed by `I` must be exposed in `C` too (`class m.C: x is local, but m.I exposes it`). A `post` of `I` naming a `local` of `I` is not asked of an implementer (`promessaEsposta`, `nominaLocale`; all the `post`s of the method when the `local` is in its
+head: `pre`, `old.x`, state); a class deriving from `I` keeps it. **`nominaLocale` is both in `interpreter.cpp` and in `verify.cpp`: keep them alike.** `verify`: `TabClasse::escluse`; `Esec::forseConforme(r)` = `r` may be of an implementer (never `this` of a
+method body: `thisConforme`), so `member Init of I` is not proved and the contracts of `I.Clone`/`I.Print` are not assumed. `attributoUnito`: the attribute `x` of `I` and that of `C <I>` are one slot (they were two: a false `proved` through an alias);
+with different types (only under a `not liskov` interface) it is not modelled. Not done: `c is I.State` when the state's condition names a `local` stops with `name not found`; the type parameter `T` of a generic interface is still required. Tests:
+`test/interfaccia_esposta.cpl` (+ `_mod`), `test/interfaccia_esposta_err.cpl`, `test/verifica/interfaccia_esposta.cpl`, `dichiarazioni/c64`, implementing classes in `contratti_casuali.py`. Callgrind: start-up only. Manuals: `docs/classi in cpl2.md` 6, `docs/contratti in
+cpl2.md` 8.1, `docs/verify in cpl2.md` 3.1, 5.4. Spec:
+`openspec/specs/interface-members` (plus requirements in `contract-verifier`); the change is archived as `2026-12-27-interfaccia-esposta`.
+
+**Delegation** (change delega): `var F! f delegate` in `class C <I>` gives `C` the members `I` requires that `C` does not have (methods, attributes, enums, named states, `T` of a generic interface), taken from `f`. `delegate` is contextual (`modificatoreDelega`), among the modifiers after the
+list. P-code: `DELEGATE "f g"` (4, no version bump; a 4 without operand is still an old `DIV`: `unknown pcode 4`). **Decided at `ENDCLASS` on declared types** (`ereditaInoltri`, `inoltraMembro`, `controllaMezzi`: `classObj::inoltri`), before `checkImplementClasses`. At runtime the forward sits in the
+branches of `instanceObj::load`/`store` that used to fail, after the accessors, so code without delegates pays nothing. `Init`, `Done`, `Clone`, `Print` are never forwarded; in a forwarded method `this` is the delegate; a bare name never goes through a delegate, except in the contracts and
+states of `I` evaluated on the decorator (`varsInoltro`). A forwarded method with something to check on the way is a `methInoltro` (`strati`: invariants and promised `post`s per object crossed), built **from the original method** (`originale()`), never from a bound one, whose `ctx` is already the module. **Reading a name may now run code
+wherever a bare name is read: push first, then `sp++`.** `controllaCiclo` stops cycles. `verify`: `TabClasse::inoltri`/`delegati` (same messages; **whoever changes a rule in `ereditaInoltri` changes `tabellaClasse` too**); `casellaVera`/`Ctx::classeDi`: an attribute of an object survives a write to another object, a container or a module
+variable (state version 9, `variabileScritta`) or a call only if the object is `this` or built in the unit and its class has the attribute in its own layout, because any other `p` may be a decorator. `attributoInoltrato`: on an exact instance the value is the delegate's. `obblighiAccessori`: `get_x changes nothing visible`, `set_x changes no module variable`,
+never `refuted`: a read of `p.x` is assumed to change nothing, a write to change no module variable (owner's decisions, 2026-12-27). Not done: interfaces and delegates of other modules in `verify`, bodies of forwarded methods, the decorator's invariants after a forwarded call. Random nested decorators against a
+Python model: `delega_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (30 of them in `verify_test.sh`; it finds the old `verify` rule wrong). Callgrind: start-up only (`fib(18)` 10.050.846 -> 10.055.314). Fixtures: `test/delega.cpl` (+ `_mod`), `test/delega_err.cpl`, `test/verifica/delega.cpl`, `dichiarazioni/c65`-`c81`. Manuals:
+`docs/classi in cpl2.md` 6.1, `docs/verify in cpl2.md` 5.5. Spec:
+`openspec/specs/class-delegation` (plus requirements in `contract-verifier`); the change is archived as `2026-12-27-delega`.
 
 **`reads` and `modifies`** (change reads-modifies): clauses among the modifiers after the parameters (`modif_funz`; each once, not with `pure`): module
 variables, imported modules (also those of a `from`), `nil` = none, `?` = to be filled by `elaborate`. Both are reserved words. The compiler checks only the

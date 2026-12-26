@@ -1,0 +1,32 @@
+-- le classi decorate di delega.cpl, in un altro modulo (change delega)
+class Finestra
+  enum tono chiaro, scuro
+  var int! x, y
+  var int! width := 100
+  var tono colore := tono.chiaro
+  var int! disegni := 0 local
+  invariant width >= 0 : "larghezza negativa"
+  with width > 0 Visibile
+    proc mostra(str! testo := "ciao")
+      ? "mostra ", testo, " ", width
+    end
+  end
+  proc disegna()
+    disegni := disegni + 1
+    ? "finestra ", width
+  end
+  proc ridisegna()
+    this.disegna()
+  end
+  func int! quante()
+    result := disegni
+  end
+  proc allarga(int! n)
+    pre n >= 0
+    post width = old.width + n : "piu' larga di n"
+    width := width + n
+  end
+  func [T] T stesso(T v)
+    result := v
+  end
+end

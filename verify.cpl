@@ -273,5 +273,8 @@
      g) [FATTO] 3.3/3.6 operatori sui generi e 8.6 attributi (change attributi-verify).
      h) [FATTO] 6.5 e 5.11 gli stati delle classi (change stati-verify).
      i) [FATTO] 5.3, 6.6, 8.1 i moduli importati (change moduli-verify).
+     l) Delega (change delega): FATTO class C, gli attributi inoltrati, gli avvisi su get_x e set_x. Mancano le
+        interfacce e i delegati di altri moduli, il corpo dei metodi inoltrati, gli invarianti del decoratore
+        dopo una chiamata o una scrittura inoltrata.
 
 */

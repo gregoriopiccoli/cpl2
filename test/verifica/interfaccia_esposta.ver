@@ -1,0 +1,42 @@
+interfaccia_esposta:9: post proved
+interfaccia_esposta:16: post proved
+interfaccia_esposta:21: post proved
+interfaccia_esposta:25: operand proved assuming attributes
+interfaccia_esposta:26: post proved
+interfaccia_esposta:31: operand proved
+interfaccia_esposta:31: assert proved
+interfaccia_esposta:33: class I proved
+interfaccia_esposta:41: post of I.q proved
+interfaccia_esposta:42: pre wider than I.r not proved
+  reason: the contract names a local member
+interfaccia_esposta:43: operand proved assuming attributes
+interfaccia_esposta:48: type of prima proved assuming attributes
+interfaccia_esposta:49: operand proved
+interfaccia_esposta:49: overflow refuted
+  counterexample: altro = <other value>, altro.x = 9223372036854775807
+interfaccia_esposta:49: type of x proved
+interfaccia_esposta:50: operand proved
+interfaccia_esposta:50: assert not proved
+  possible counterexample: altro = <other value>, altro.x = 0
+interfaccia_esposta:52: class C proved
+interfaccia_esposta:56: post of I.p not proved
+  possible counterexample: this.nascosto = 2
+interfaccia_esposta:57: class D proved
+interfaccia_esposta:61: operand proved
+interfaccia_esposta:61: assert not proved
+  possible counterexample: o = <other value>
+interfaccia_esposta:65: operand proved
+interfaccia_esposta:65: assert proved
+interfaccia_esposta:68: pre of I.r not proved
+  possible counterexample: o = <other value>
+interfaccia_esposta:69: operand proved
+interfaccia_esposta:69: assert not proved
+  possible counterexample: o = <other value>
+interfaccia_esposta:74: operand proved
+interfaccia_esposta:74: assert proved
+interfaccia_esposta:77: member Init of I not proved
+  possible counterexample: o = <other value>
+interfaccia_esposta:81: operand proved
+interfaccia_esposta:81: assert not proved
+  possible counterexample: o = <other value>
+verify: 23 proved (3 assuming attributes), 1 refuted, 8 not proved

@@ -1,0 +1,12 @@
+-- Errori alla dichiarazione di una classe (change interfaccia-esposta): solo compilazione, da provare a mano.
+--   class C <I> senza un membro esposto p di I       -> class <m>.C does not implement <m>.I.p
+--   il programma qui sotto                           -> interfaccia_esposta_err:11: class interfaccia_esposta_err.C: x is local, but
+--                                                       interfaccia_esposta_err.I exposes it      (uscita 1)
+class I
+  var int! x := 0
+end
+class C <I>
+  var int! x := 0 local
+  proc p()
+  end
+end

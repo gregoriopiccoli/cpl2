@@ -1301,8 +1301,9 @@ un'ipotesi segnalata: l'esito di un obbligo dimostrato solo grazie a lei è `pro
 ### Requirement: Il valore di un attributo dipende dall'oggetto e dallo stato
 Due letture dello stesso attributo dello stesso oggetto senza scritture né chiamate in mezzo SHALL dare
 lo stesso valore. Dopo una scrittura precisa `o.x := v` SHALL valere `o.x = v`; gli altri attributi,
-lo stesso attributo di un oggetto diverso, le lunghezze e le chiavi dei contenitori SHALL restare
-quelli di prima. Una scrittura in un contenitore SHALL lasciare gli attributi come sono.
+le lunghezze e le chiavi dei contenitori SHALL restare quelli di prima. Dopo la scrittura di un altro
+oggetto, di un contenitore o di una variabile di modulo, un attributo SHALL restare solo se l'oggetto è
+`this` o costruito nell'unità, e la sua classe ha l'attributo di suo, non inoltrato.
 
 #### Scenario: lettura dopo scrittura
 - **WHEN** un metodo di `C` (con `var int n`) esegue `n := 3` e poi `assert n = 3`
@@ -1315,6 +1316,10 @@ quelli di prima. Una scrittura in un contenitore SHALL lasciare gli attributi co
 #### Scenario: un altro oggetto
 - **WHEN** un metodo di `C` con parametro `C! altro` esegue `n := 1`, `altro.n := 2` e poi `assert n = 1`
 - **THEN** l'`assert` non è `proved`: `altro` può essere `this`
+
+#### Scenario: un oggetto che può delegare
+- **WHEN** una proc con `Conto! p` e `any collega` costruisce `n`, chiama `collega(p, n)`, salva `p.saldo` in `prima`, scrive `n.saldo := 1000` e poi ha `assert p.saldo = prima`
+- **THEN** l'`assert` è `not proved`, perché `p` può essere un oggetto che delega a `n`
 
 ### Requirement: Scritture precise e scritture come una chiamata
 Una scrittura di un attributo SHALL essere precisa quando è su `this` in un metodo della classe (nuda o
@@ -2562,3 +2567,83 @@ un'istanza esatta di `C`.
 #### Scenario: Init con un ciclo
 - **WHEN** `Init(int! k)` assegna `n := k` dentro un `for`, e una proc esegue `var Conta c := Conta(5)` e `assert c.n = 5`
 - **THEN** l'`assert` e' `not proved`
+
+### Requirement: I membri esposti di un'interfaccia in verify
+
+L'obbligo `class C` SHALL seguire le regole dell'interprete sui membri che `<I>` chiede, con gli stessi messaggi.
+
+#### Scenario: un local non richiesto
+- **WHEN** a `C <I>` manca solo un attributo `local` di `I`
+- **THEN** con `--all` il rapporto contiene `class C proved`
+
+#### Scenario: un membro reso local
+- **WHEN** un attributo esposto di `I` e' `local` in `C <I>`
+- **THEN** il rapporto contiene `class C refuted` e `error: class m.C: x is local, but m.I exposes it`
+
+### Requirement: Un post che chi implementa non promette
+
+Dopo una chiamata di `I.p` su un ricevente che puo' essere di una classe che implementa `I`, un `post` che nomina un membro `local` di `I` SHALL NOT essere un'ipotesi. Su un'istanza certamente di `I` SHALL esserlo.
+
+#### Scenario: un parametro
+- **WHEN** `I.p()` ha `post x = nascosto and x = 1`, con `nascosto` `local`, e una proc con `I! o` esegue `o.p()` e `assert o.x = 1`
+- **THEN** l'`assert` e' `not proved`
+
+#### Scenario: un pre che nomina un local
+- **WHEN** `I.r()` ha `pre nascosto >= 0`, con `nascosto` `local`, e `C <I>` scrive `r()` con un suo `pre`
+- **THEN** il rapporto contiene `pre wider than I.r not proved` con `reason: the contract names a local member`
+
+### Requirement: I metodi che chi implementa puo' non avere
+
+Su un ricevente che puo' essere di una classe che implementa `I`, `o.Init` e `o.Done` SHALL dare l'obbligo `member` al piu' `not proved`, e i `post` di `I.Clone` e `I.Print` SHALL NOT essere ipotesi.
+
+#### Scenario: Init su un parametro
+- **WHEN** `I` ha `proc Init(int! a)` e una proc con `I! o` esegue `o.Init(3)`
+- **THEN** il rapporto contiene `member Init of I not proved`
+
+### Requirement: L'attributo di un'interfaccia e quello di chi la implementa
+
+Sullo stesso oggetto l'attributo `x` di `I` e quello di `C <I>` SHALL essere la stessa casella. Se i loro tipi sono diversi l'attributo SHALL essere un valore sconosciuto.
+
+#### Scenario: due nomi per lo stesso oggetto
+- **WHEN** un metodo di `C` con parametro `I! altro` salva `altro.x` in `prima`, scrive `x := prima + 1` e ha `assert altro.x = prima`
+- **THEN** l'`assert` e' `refuted`
+
+#### Scenario: un post mantenuto
+- **WHEN** `I.q()` ha `post x = 2` e `C.q()` scrive `x := 2`
+- **THEN** `post of I.q` e' `proved`
+
+### Requirement: Le classi con un delegato
+
+L'obbligo `class C` SHALL seguire le regole dell'interprete anche per i delegati, con gli stessi messaggi. I membri inoltrati SHALL essere membri della classe: `o.x` su un membro inoltrato SHALL NOT essere confutato come nome mancante.
+
+#### Scenario: un membro in due delegati
+- **WHEN** l'interprete rifiuta una classe perche' un membro e' in due delegati
+- **THEN** il rapporto contiene `class C refuted` e `error:` con lo stesso messaggio
+
+#### Scenario: un attributo inoltrato
+- **WHEN** una proc legge `s.width`, con `s` una `ConScrollbar` che lo inoltra
+- **THEN** il rapporto non contiene `member width of ConScrollbar refuted`
+
+### Requirement: Gli accessori al posto di un attributo inoltrato
+
+Dove una classe scrive `get_x` o `set_x` per un attributo inoltrato, il rapporto SHALL contenere l'obbligo `get_x changes nothing visible` o `set_x changes no module variable`. SHALL essere `not proved`, con il motivo, se l'accessore modifica una variabile di modulo o, per `get_x`, un attributo non `local` o il contenuto di un oggetto, o se non si sa. SHALL NOT essere `refuted`.
+
+#### Scenario: un risultato salvato
+- **WHEN** `get_width` scrive solo un attributo `local` della classe
+- **THEN** l'obbligo e' `proved`
+
+#### Scenario: un contatore
+- **WHEN** `get_width` scrive l'attributo `letture`, non `local`
+- **THEN** l'obbligo e' `not proved` con `reason: it changes letture`
+
+### Requirement: Il valore di un attributo inoltrato
+
+Di un'istanza esatta un attributo inoltrato SHALL valere quanto quello del delegato, se la classe non scrive il suo `get_x`; altrimenti se ne SHALL conoscere solo il tipo. Un metodo inoltrato SHALL contare come una chiamata sconosciuta.
+
+#### Scenario: la scrittura sul delegato
+- **WHEN** una proc esegue `var Conto c := Conto()`, `var Nudo d := Nudo(c)`, `c.saldo := 5` e poi `assert d.saldo = 5`, con `Nudo` che inoltra tutto
+- **THEN** l'`assert` e' `proved`
+
+#### Scenario: un altro nome
+- **WHEN** `var Conto p := Nudo(c)`, `prima := p.saldo`, `c.saldo := 1000` e poi `assert p.saldo = prima`
+- **THEN** l'`assert` non e' `proved`

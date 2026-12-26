@@ -148,6 +148,8 @@ procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
 modif_var(N) ::=.                                 {N=0;}
 modif_var(N) ::= modif_var(P) LOCAL.              {N=modificatoreVar(sState,P,1);}
 modif_var(N) ::= modif_var(P) CONST.              {N=modificatoreVar(sState,P,2);}
+// delegate (bit 4, change delega) non e' riservata: un nome qui e' solo quello
+modif_var(N) ::= modif_var(P) ID(value).          {N=modificatoreDelega(sState,P,value);dispose(&value);}
 
 // modificatori dopo i parametri di func/proc: local (bit 1) e pure (bit 2, change funzioni-pure),
 // in qualunque ordine, ciascuno al piu' una volta; pure segna subito lo scope della funzione

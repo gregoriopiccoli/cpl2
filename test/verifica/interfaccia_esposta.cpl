@@ -1,0 +1,86 @@
+-- i membri che <I> chiede, e quello che si puo' credere di un I ricevuto da fuori (change interfaccia-esposta)
+class I
+  var int! x := 0
+  var int! nascosto := 0 local
+  proc Init(int! a)
+    x := a
+  end
+  func I! Clone()
+    post result.x = 7 : "Clone"
+    result := I(7)
+  end
+  func str! Print() pure
+    result := "I"
+  end
+  proc p()
+    post x = nascosto and x = 1 : "interno"
+    x := 1
+    nascosto := 1
+  end
+  proc q()
+    post x = 2
+    x := 2
+  end
+  proc r()
+    pre nascosto >= 0
+    post x = 3
+    x := 3
+  end
+  proc chiama()
+    p()
+    assert x = 1                      -- this deriva da I: vale
+  end
+end
+class C <I>
+  var int! x := 0
+  proc p()
+    x := 9
+  end
+  proc q()
+    x := 2                            -- post of I.q: stesso attributo di I
+  end
+  proc r()
+    pre x > 5
+  end
+  proc chiama()
+  end
+  proc alias(I! altro)
+    var int! prima := altro.x
+    x := prima + 1
+    assert altro.x = prima            -- altro puo' essere this
+  end
+end
+class D(I)
+  proc p()
+    x := 1                            -- chi deriva mantiene anche il post interno
+  end
+end
+
+proc interno(I! o)
+  o.p()
+  assert o.x = 1                      -- falso con un C
+end
+proc esposto(I! o)
+  o.q()
+  assert o.x = 2
+end
+proc testa(I! o)
+  o.r()
+  assert o.x = 3                      -- il contratto di r nomina un local nel pre
+end
+proc esatto()
+  var I o := I(5)
+  o.p()
+  assert o.x = 1
+end
+proc senzaInit(I! o)
+  o.Init(3)                           -- un C non ha Init
+end
+proc copia(I! o)
+  var I! c := o.Clone()               -- anche il Clone di ogni istanza da' un I
+  assert c.x = 7                      -- ma non mantiene i post di I.Clone
+end
+proc testo(I! o)
+  var str! s := o.Print()
+  ? s
+end

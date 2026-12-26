@@ -1,0 +1,118 @@
+-- la delega (change delega): i membri inoltrati, gli oggetti che possono delegare, gli avvisi su get_x e set_x
+var int! totale := 0
+class Conto
+  var int! saldo := 0
+  var int! mosse := 0
+  with saldo > 0 Attivo
+    proc chiudi()
+      saldo := 0
+    end
+  end
+  proc versa(int! n)
+    pre n > 0 and n < 1000 and saldo < 1000
+    post saldo = old.saldo + n
+    saldo := saldo + n
+  end
+  func bool! Eq(any altro)
+    totale := 7
+    result := true
+  end
+  func int! Call(int! n)
+    result := n
+  end
+end
+class Nudo <Conto>                    -- inoltra tutto
+  var Conto! f delegate
+  proc Init(Conto! c)
+    f := c
+  end
+end
+class Memoria <Conto>
+  var Conto! f delegate
+  var int! ultimo := 0 local
+  var int! letture := 0
+  proc Init(Conto! c)
+    f := c
+  end
+  func int! get_saldo()               -- scrive solo un local: va bene
+    ultimo := f.saldo
+    result := ultimo
+  end
+  func int! get_mosse()               -- letture si vede da fuori
+    letture := 1
+    result := f.mosse
+  end
+  proc set_mosse(int! n)
+    totale := n
+    f.mosse := n
+  end
+end
+
+-- un'istanza esatta: l'attributo inoltrato e' quello del delegato
+proc esatta()
+  var Conto c := Conto()
+  var Nudo d := Nudo(c)
+  assert d.saldo = 0
+  c.saldo := 5
+  assert d.saldo = 5
+  assert d.saldo = 6                  -- refuted
+end
+-- con un get_x si conosce il tipo, non il valore
+proc conGet()
+  var Conto c := Conto()
+  var Memoria d := Memoria(c)
+  c.saldo := 5
+  assert d.saldo = 5                  -- not proved
+end
+-- un altro nome, di tipo Conto, per l'oggetto che delega
+proc unNome()
+  var Conto c := Conto()
+  var Conto p := Nudo(c)
+  var int! prima := p.saldo
+  assert p.saldo = prima
+  c.saldo := 1000
+  assert p.saldo = prima              -- falso: p delega a c
+end
+-- un parametro puo' delegare, anche a un oggetto costruito qui
+proc collegato(Conto! p, any collega)
+  var Conto n := Conto()
+  collega(p, n)
+  var int! prima := p.saldo
+  assert p.saldo = prima
+  n.saldo := 1000
+  assert p.saldo = prima              -- not proved: p puo' delegare a n
+  assert n.saldo = 1000
+end
+-- un get_x puo' leggere un contenitore o una variabile
+proc altro(Conto! p, array[int]! a)
+  var int! prima := p.saldo
+  a.Append(1)
+  assert p.saldo = prima              -- not proved
+  prima := p.saldo
+  totale := 1
+  assert p.saldo = prima              -- not proved
+end
+-- un oggetto costruito qui, di una classe che ha gli attributi di suo, non delega
+proc vero(Conto! p, array[int]! a)
+  var Conto n := Conto()
+  p.saldo := 3
+  n.saldo := 4
+  a.Append(1)
+  totale := 2
+  assert n.saldo = 4
+end
+-- i membri inoltrati ci sono; quelli che non ci sono no
+proc nomi()
+  var Nudo d := Nudo(Conto())
+  d.versa(3)
+  d.saldo := 4
+  ? d.Attivo, " ", d(3)
+  d.manca := 1                        -- refuted
+end
+-- Eq inoltrato esegue codice
+proc uguali()
+  var Nudo d := Nudo(Conto())
+  totale := 1
+  var bool! b := d = 3
+  assert totale = 1                   -- not proved (vale 7)
+end

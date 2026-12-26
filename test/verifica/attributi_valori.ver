@@ -1,8 +1,8 @@
 attributi_valori:5: class P proved
 attributi_valori:13: assert proved
 attributi_valori:18: operand proved
-attributi_valori:18: assert refuted
-  counterexample: b = <other value>, b.n = nil
+attributi_valori:18: assert not proved
+  possible counterexample: b = <other value>
 attributi_valori:24: operand proved
 attributi_valori:24: assert not proved
 attributi_valori:30: assert proved
@@ -51,4 +51,4 @@ attributi_valori:108: assert proved
 attributi_valori:114: operand proved
 attributi_valori:117: class S proved
 attributi_valori:123: assert proved
-verify: 34 proved (1 assuming attributes, 2 assuming containers), 5 refuted, 7 not proved
+verify: 34 proved (1 assuming attributes, 2 assuming containers), 4 refuted, 8 not proved

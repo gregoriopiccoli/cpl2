@@ -326,3 +326,9 @@ init_e_valori_enum:57: pre failed
 init_e_valori_enum:112: k: value 3 is not compatible with type colore!
 init_e_valori_enum:155: Positiva: the invariant of line 149 of init_e_valori_enum.Positiva is false
 init_e_valori_enum:215: assert failed
+interfaccia_esposta:50: assert failed
+interfaccia_esposta:49: integer overflow
+delega:58: assert failed
+delega:74: assert failed
+true 3
+delega:110: name 'manca' not found in istance of class delega.Nudo

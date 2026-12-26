@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Programmi casuali sui contratti ereditati (change contratti-ereditati): gerarchie di classi con pre, post, inherited
-# e "not liskov". Un modello in Python calcola l'esito di ogni chiamata, che deve essere quello dell'interprete; con
+# e "not liskov"; alcune classi implementano (<C>) invece di derivare, e contratti nominano un attributo local, h, che
+# chi implementa non ha (change interfaccia-esposta). Un modello in Python calcola l'esito di ogni chiamata, che deve essere quello dell'interprete; con
 # verify, cio' che e' dimostrato non deve fallire in nessuna esecuzione, e ogni controesempio di un contratto
 # confutato, eseguito, deve fallire.
 #   contratti_casuali.py <primo seme> <quanti> <cartella> [<verify>]      compilatore e interprete: quelli accanto
@@ -30,7 +31,9 @@ class Metodo:
 def metodo(rng, cls, base, func):
     m = Metodo()
     m.cls, m.func = cls, func
-    m.pre = [(lin(rng, ['n']), rng.choice(['>', '>=', '<=', '<>']), rng.randint(-4, 3)) for _ in range(rng.choice([0, 0, 1, 1, 2]))]
+    if cls.conf: base = None
+    ha = ['h'] if cls.h is not None and rng.random() < 0.3 else []
+    m.pre = [(lin(rng, ['n'] + ha), rng.choice(['>', '>=', '<=', '<>']), rng.randint(-4, 3)) for _ in range(rng.choice([0, 0, 1, 1, 2]))]
     m.corpo = []
     for _ in range(rng.randint(1, 3)):
         k = rng.random()
@@ -41,7 +44,8 @@ def metodo(rng, cls, base, func):
         if rng.random() < 0.3: ist = ('if', (lin(rng, ['n']), rng.choice(['>', '<=']), rng.randint(-2, 2)), ist)
         m.corpo.append(ist)
     if func: m.corpo.insert(0, ('r', ({'n': 1}, 0)))
-    nomi = ['s', 'n', 'old.s', 'old.n'] + (['result'] if func else [])
+    if cls.h is not None and rng.random() < 0.3: ha = ['h']
+    nomi = ['s', 'n', 'old.s', 'old.n'] + ha + (['result'] if func else [])
     m.post = []
     for _ in range(rng.choice([0, 1, 1, 2])):
         # quasi sempre un post vero: ricavato dal corpo quando e' semplice
@@ -63,9 +67,11 @@ def programma(rng):
         c.nome = 'C%d' % i
         c.base = rng.choice(classi) if classi else None
         c.aperta = rng.random() < 0.25
+        c.conf = c.base is not None and rng.random() < 0.35
+        c.h = c.base.h if c.base and not c.conf else rng.choice([0, 1, 3]) if not c.conf or rng.random() < 0.3 else None
         c.met = {}
         for nm, func in (('p', False), ('f', True)):
-            if c.base is None or rng.random() < 0.75: c.met[nm] = metodo(rng, c, c.base, func)
+            if c.base is None or c.conf or rng.random() < 0.75: c.met[nm] = metodo(rng, c, c.base, func)
         classi.append(c)
     return classi
 
@@ -76,14 +82,25 @@ def visibile(c, nm):
 def eredita(m, post):
     def scrive(i): return i[0] == 'n' or (i[0] == 'if' and scrive(i[2]))
     return not (any(scrive(i) for i in m.corpo) and ('n' in post[0][0] or 'n' in post[2][0]))
+# (metodo, i post che si chiedono): chi implementa non ha i nomi local dell'interfaccia
+def dalla_base(c, nm):
+    if not c.base: return []
+    l = promesse(c.base, nm)
+    if not c.conf or c.base.h is None: return l
+    r = []
+    for m, post in l:
+        testa = any('h' in t[0] for t, _, _ in m.pre) or 'old.h' in str(m.post)
+        post = [p for p in post if 'h' not in p[0][0] and 'h' not in p[2][0]]
+        if not testa and post: r.append((m, post))
+    return r
 def promesse(c, nm):
-    l = list(promesse(c.base, nm)) if c.base else []
+    l = list(dalla_base(c, nm))
     m = visibile(c, nm)
-    if not c.aperta and m not in l: l.append(m)
+    if not c.aperta and m not in [x for x, _ in l]: l.append((m, m.post))
     return l
 def ereditate(c, nm):
     m = visibile(c, nm)
-    return [x for x in (promesse(c.base, nm) if c.base else []) if x is not m]
+    return [x for x in dalla_base(c, nm) if x[0] is not m]
 
 def esegui(ist, m, nm, env, ogg):
     k = ist[0]
@@ -99,8 +116,8 @@ def esegui(ist, m, nm, env, ogg):
         if m.func: env['result'] = r
 def chiama(c, nm, n, ogg):
     m = visibile(c, nm)
-    er = [(x, all(CMP[op](vale(t, {'n': n}), v) for t, op, v in x.pre)) for x in ereditate(c, nm)]
-    env = {'n': n, 's': ogg['s'], 'old.n': n, 'old.s': ogg['s'], 'result': None}
+    er = [(x, post, all(CMP[op](vale(t, {'n': n, 'h': c.h}), v) for t, op, v in x.pre)) for x, post in ereditate(c, nm)]
+    env = {'n': n, 'h': c.h, 's': ogg['s'], 'old.n': n, 'old.s': ogg['s'], 'result': None}
     for j, (t, op, v) in enumerate(m.pre):
         if not CMP[op](vale(t, env), v): raise Errore('%s.%s pre %d' % (m.cls.nome, nm, j))
     for ist in m.corpo: esegui(ist, m, nm, env, ogg)
@@ -108,9 +125,9 @@ def chiama(c, nm, n, ogg):
     for j, (a, op, b) in enumerate(m.post):
         if not CMP[op](vale(a, env), vale(b, env)): raise Errore('%s.%s post %d' % (m.cls.nome, nm, j))
     env['n'] = n
-    for x, ok in er:
+    for x, post, ok in er:
         for j, (a, op, b) in enumerate(x.post):
-            if ok and eredita(x, x.post[j]) and not CMP[op](vale(a, env), vale(b, env)):
+            if ok and x.post[j] in post and eredita(x, x.post[j]) and not CMP[op](vale(a, env), vale(b, env)):
                 raise Errore('%s.%s does not keep the post of %s.%s: %d' % (m.cls.nome, nm, x.cls.nome, nm, j))
     return env['result']
 
@@ -118,8 +135,10 @@ def sorgente(classi, rng):
     r, righe = [], {}
     def s(x): r.append(x)
     for c in classi:
-        s('class %s%s%s' % (c.nome, '(%s)' % c.base.nome if c.base else '', ' not liskov' if c.aperta else ''))
-        if not c.base: s('  var int! s := 0')
+        s('class %s%s%s' % (c.nome, ('<%s>' if c.conf else '(%s)') % c.base.nome if c.base else '', ' not liskov' if c.aperta else ''))
+        if not c.base or c.conf:
+            s('  var int! s := 0')
+            if c.h is not None: s('  var int! h := %d local' % c.h)
         for nm, m in c.met.items():
             s('  %s %s(int! n)' % ('func int!' if m.func else 'proc', nm))
             for j, (t, op, v) in enumerate(m.pre):
@@ -145,10 +164,11 @@ def sorgente(classi, rng):
     for i in range(4):
         c, nm, v = rng.choice(classi), rng.choice('pf'), rng.randint(-3, 5)
         a = (lin(rng, ['x', 'y'] + (['z'] if nm == 'f' else [])), rng.choice(['<', '<=', '>', '>=', '=']), lin(rng, ['x', 'n']))
-        cand = [x for x in promesse(c, nm) if x.post]
+        cand = [x for x, post in promesse(c, nm) if [q for q in post if 'h' not in q[0][0] and 'h' not in q[2][0]]]
         if cand and rng.random() < 0.7:                    # proprio un post della classe dichiarata
             mm = rng.choice(cand)
-            p = rng.choice([q for q in mm.post if eredita(mm, q)] or mm.post)
+            pp = [q for q in mm.post if 'h' not in q[0][0] and 'h' not in q[2][0]]
+            p = rng.choice([q for q in pp if eredita(mm, q)] or pp)
             nn = {'s': 'y', 'n': 'n', 'old.n': 'n', 'old.s': 'x', 'result': 'z'}
             def tr(t):
                 d = {}
@@ -203,7 +223,7 @@ def main():
             for i, l in enumerate(ls):
                 x = re.match(r'[^:]*:(\d+): (post of \S+|pre wider than \S+|assert|post) (proved|refuted|not proved)', l)
                 if not x: continue
-                cex = dict(re.findall(r'(n|this\.s|c\.s) = (-?\d+)', ls[i + 1])) if x[3] == 'refuted' else None
+                cex = dict(re.findall(r'(n|this\.s|this\.h|c\.s) = (-?\d+)', ls[i + 1])) if x[3] == 'refuted' else None
                 esito_ver.setdefault((int(x[1]), x[2]), []).append((x[3], cex))
                 k = x[2].split(' C')[0] + ' ' + x[3]
                 conta[k] = conta.get(k, 0) + 1
@@ -211,7 +231,7 @@ def main():
         prove = [(c, nm, n, s0) for c in classi for nm in 'pf' for n in (-3, -1, 0, 1, 2, 5) for s0 in (0, 7)]
         for (rg, ob), l in esito_ver.items():
             for e, cex in l:
-                if e != 'refuted' or not cex or 'n' not in cex or ob == 'assert': continue
+                if e != 'refuted' or not cex or 'n' not in cex or 'this.h' in cex or ob == 'assert': continue
                 if abs(int(cex['n'])) > 10**9 or abs(int(cex.get('this.s', 0))) > 10**9: continue   # integer overflow
                 for c in classi:
                     for nm, m in c.met.items():
@@ -271,17 +291,17 @@ def main():
                         if all(e == 'proved' for e, _ in l) and fatti: male.append('verify: riga %d %s dimostrato, falso con %r' % (rg, ob, fatti[0]))
                         for e, cex in l:
                             if e != 'refuted': continue
-                            if not cex or 'n' not in cex or abs(int(cex['n'])) > 10**9 or abs(int(cex.get('this.s', 0))) > 10**9: continue
+                            if not cex or 'n' not in cex or 'this.h' in cex or abs(int(cex['n'])) > 10**9 or abs(int(cex.get('this.s', 0))) > 10**9: continue
                             q = (int(cex['n']), int(cex.get('this.s', 0)))
                             es = [e2 for (k, qq, n, s0, e2) in falliti if k == c.nome and qq == nm and (n, s0) == q]
                             if not es or es[0] is None: male.append('verify: riga %d %s confutato, ma con %r va bene' % (rg, ob, q))
                     if ob.startswith('pre wider than') and righe.get(rg) is m:
                         b = [x for x in classi if x.nome == ob.split()[3].split('.')[0]][0].met[nm]
-                        def passa(z, n): return all(CMP[op](vale(t2, {'n': n}), v) for t2, op, v in z.pre)
+                        def passa(z, n): return all(CMP[op](vale(t2, {'n': n, 'h': c.h}), v) for t2, op, v in z.pre)
                         if len(l) == len([x for x in m.pre if True]) and all(e == 'proved' for e, _ in l) and any(passa(b, n) and not passa(m, n) for n in range(-50, 51)):
                             male.append('verify: riga %d %s dimostrato, falso' % (rg, ob))
                         for e, cex in l:
-                            if e == 'refuted' and (not passa(b, int(cex['n'])) or passa(m, int(cex['n']))): male.append('verify: riga %d %s confutato male' % (rg, ob))
+                            if e == 'refuted' and 'this.h' not in cex and (not passa(b, int(cex['n'])) or passa(m, int(cex['n']))): male.append('verify: riga %d %s confutato male' % (rg, ob))
         if male:
             sbagliati += 1
             print('seme %d: %s' % (seme, '; '.join(male[:3])))

@@ -480,6 +480,7 @@ prova(enum_di_classe.altroModuloMale, enum_di_classe_q.Luce.tinta.calda)
 prova(enum_di_classe.senzaVuoto)
 -- change init-e-valori-enum-verify
 import init_e_valori_enum
+import interfaccia_esposta
 prova(init_e_valori_enum.diversi)
 prova(init_e_valori_enum.costante)
 prova(init_e_valori_enum.ingresso, init_e_valori_enum.colore.blu)
@@ -491,3 +492,12 @@ prova(init_e_valori_enum.invarianteRotto)
 var any nodo := init_e_valori_enum.Nodo()
 nodo.n := 1
 prova(nodo.copre, nodo)
+var any ie := interfaccia_esposta.C()
+prova(ie.alias, ie)
+ie.x := 9223372036854775807
+prova(ie.alias, ie)
+-- change delega
+import delega
+prova(delega.esatta)
+prova(delega.unNome)
+prova(delega.nomi)

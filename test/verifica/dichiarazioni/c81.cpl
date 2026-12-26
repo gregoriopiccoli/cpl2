@@ -1,0 +1,19 @@
+class F
+  var int! x := 0
+  proc p(int! n)
+  end
+  func int! q() pure
+    result := 1
+  end
+end
+class G
+  var int! x := 0 local
+end
+class C <F>
+  var G! g delegate
+  proc p(int! n)
+  end
+  func int! q()
+    result := 1
+  end
+end

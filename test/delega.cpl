@@ -1,0 +1,399 @@
+-- var T f delegate (change delega): i membri di <I> che la classe non ha sono quelli dell'attributo f
+import delega_mod
+from delega_mod import Finestra
+
+class ConScrollbar <Finestra>
+  var Finestra! f delegate
+  var int! barre := 0
+  proc Init(Finestra! w)
+    f := w
+  end
+  proc disegna()
+    f.disegna()
+    ? "barra"
+    barre := barre + 1
+  end
+  func int! doppia()
+    result := this.width * 2
+  end
+end
+
+? "-- metodi e attributi"
+var Finestra w := Finestra()
+var ConScrollbar s := ConScrollbar(w)
+s.disegna()
+s.ridisegna()             -- this e' la finestra: senza barra
+? s.barre, " ", s.quante(), " ", w.quante()
+s.width := 200
+? w.width, " ", s.width, " ", s.doppia()
+s.allarga(n := 5)
+? w.width
+var Finestra w2 := Finestra()
+w2.width := 30
+s.f := w2
+? s.width, " ", w.width
+var any m := s.allarga
+m(7)
+? w2.width
+? s.stesso(3), " ", s.stesso[str]("a")
+
+? "-- il tipo"
+proc larga(Finestra! q)
+  q.width := q.width + 1
+  ? q.width
+end
+larga(s)
+? (s is Finestra), " ", (s is ConScrollbar), " ", (w is ConScrollbar)
+switch type s
+  case Finestra
+    ? "una finestra"
+end
+
+? "-- enum e stati"
+? s.colore, " ", s.tono.scuro, " ", ConScrollbar.tono.chiaro
+s.colore := Finestra.tono.scuro
+? w2.colore
+? s.Visibile, " ", (s is Finestra.Visibile)
+s.mostra()
+s.mostra("a")
+state s.Visibile
+s.width := 0
+? s.Visibile, " ", (s is Finestra.Visibile)
+switch state s
+  case Visibile
+    ? "si vede"
+  else
+    ? "non si vede"
+end
+try
+  s.mostra()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+s.width := 38
+
+? "-- accessori al posto di un attributo"
+class ConBordo <Finestra>
+  var Finestra! f delegate
+  proc Init(Finestra! w)
+    f := w
+  end
+  func int! get_width()
+    result := f.width + 10
+  end
+end
+var ConBordo b := ConBordo(s)
+? b.width, " ", s.width
+b.width := 50
+? b.width, " ", s.width, " ", w2.width
+b.disegna()
+var Finestra! tanti := ConScrollbar(ConBordo(ConScrollbar(Finestra())))
+tanti.width := 7
+? tanti.width
+tanti.disegna()
+b.allarga(1)
+? w2.width
+
+? "-- due delegati"
+class Lettore
+  proc Init(str! t)
+    testo := t
+  end
+  var str! testo
+  func str! leggi()
+    result := testo
+  end
+end
+class Scrittore
+  var str! ultimo := ""
+  proc scrivi(str! t)
+    ultimo := t
+  end
+end
+class Canale <Lettore, Scrittore>
+  var Lettore! da delegate
+  var Scrittore! verso local delegate
+  proc Init(Lettore! a, Scrittore! b)
+    da := a
+    verso := b
+  end
+end
+var Canale k := Canale(Lettore("in"), Scrittore())
+k.scrivi("fuori")
+? k.leggi(), " ", k.ultimo, " ", k.testo
+
+? "-- metodi speciali"
+class Lista
+  var array[any] a := []
+  func any Slice(int! i)
+    result := a[i]
+  end
+  proc Storeslice(int! i, any v)
+    a[i] := v
+  end
+  func any Multislice(int! i, int! j)
+    result := a[i] * 10 + a[j]
+  end
+  proc Multistoreslice(any v, int! i, int! j)
+    a[i] := v
+    a[j] := v
+  end
+  func bool! Eq(any o)
+    result := o = a.Len
+  end
+  func int! Call(int! n)
+    result := n + a.Len
+  end
+  func str! Print() pure
+    result := "Lista " + Str(a)
+  end
+end
+class Vista <Lista>
+  var Lista! l := Lista() delegate
+end
+var Vista v := Vista()
+v.a.Append(1)
+v.a.Append(2)
+v[0] := 5
+? v[0], " ", v[0, 1], " ", v = 2, " ", v <> 3, " ", v(40), " ", v(n := 1)
+v[0, 1] := 9
+? v.l
+? v
+proc usa((int!: int!) f)
+  ? f(1)
+end
+usa(v)
+
+? "-- derivate, inherited, Clone, Dict"
+class Spessa(ConScrollbar)
+  proc disegna()
+    inherited()
+    ? "spessa"
+  end
+  proc ridisegna()
+    inherited()
+    ? "ridisegnata"
+  end
+  func int! get_width()
+    result := 1
+  end
+end
+var Spessa sp := Spessa(Finestra())
+sp.disegna()
+sp.ridisegna()
+? sp.width, " ", sp.f.width
+sp.width := 3
+? sp.width, " ", sp.f.width
+var ConScrollbar c := s.Clone()
+c.width := 1
+? c.width, " ", s.width
+var int trovati := 0
+for each str nome in s.Dict
+  if nome = "width" or nome = "allarga" or nome = "f"
+    trovati := trovati + 1
+  end
+end
+? trovati
+class Chiude <ConScrollbar>
+  var ConScrollbar! dentro delegate
+end
+var Chiude ch := Chiude()
+ch.dentro := s
+ch.width := 11
+? ch.width, " ", w2.width, " ", ch.barre, " ", ch.f.width
+
+? "-- un'interfaccia generica"
+class [T] Cella
+  var T valore
+  func T prendi()
+    result := valore
+  end
+end
+class Contata <Cella[int]>
+  var Cella[int]! dentro := Cella[int]() delegate
+  var int! letture := 0
+  func int prendi()
+    letture := letture + 1
+    result := dentro.prendi()
+  end
+end
+var Contata ct := Contata()
+ct.valore := 4
+? ct.prendi(), " ", ct.valore, " ", ct.letture, " ", (ct is Cella[int])
+
+? "-- delegate e' un nome"
+var int delegate := 3
+? delegate
+class Nomi <Lettore>
+  var Lettore! delegate := Lettore("nome") delegate
+end
+? Nomi().leggi()
+
+-- errori a runtime
+class Vuota <Finestra>
+  var Finestra f delegate
+end
+try
+  ? Vuota().width
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Vuota().disegna()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.f := s
+  ? s.width
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.width := 1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+var ConScrollbar s3 := ConScrollbar(s)
+try
+  s3.allarga(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+s.f := w
+try
+  ? s.larghezza
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.Visibile := true
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.quante := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.disegni := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.width := "a"
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+const ConScrollbar fissa := ConScrollbar(Finestra())
+try
+  fissa.width := 4
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- contratti e invarianti
+try
+  s.allarga(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  s.width := -1
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class Ferma <Finestra>
+  var Finestra! f := Finestra() delegate
+  invariant f.width >= 10 : "troppo stretta"
+  func int! get_width()
+    result := 50
+  end
+end
+var Ferma fe := Ferma()
+try
+  fe.allarga(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  fe.width := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  fe.quante()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- un post ereditato, senza pre, che legge un attributo sostituito da get_x (un nome nudo che esegue codice)
+class Base
+  var int! a := 1
+  proc sposta(int! n)
+    post a >= old.a
+    a := a + n
+  end
+end
+class Doppia <Base>
+  var Base! f := Base() delegate
+  func int! get_a()
+    result := f.a * 2
+  end
+end
+class Quadrupla <Base>
+  var Base! f := Doppia() delegate
+  func int! get_a()
+    result := f.a * 2
+  end
+end
+var Quadrupla qu := Quadrupla()
+qu.sposta(2)
+? qu.a, " ", qu.f.a
+try
+  qu.sposta(-1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- un metodo con un post promesso, inoltrato per piu' livelli, vede sempre il suo modulo
+var int passo := 10
+class Conta
+  var int! n := 0
+  proc avanti()
+    post n > old.n
+    n := n + passo
+  end
+  func int! quanto(int! k)
+    post result >= 0
+    result := n + k * passo
+  end
+end
+class Strato <Conta>
+  var Conta! f delegate
+  proc Init(Conta! c)
+    f := c
+  end
+end
+var Strato st := Strato(Strato(Strato(Strato(Conta()))))
+st.avanti()
+? st.n, " ", st.quanto(2)

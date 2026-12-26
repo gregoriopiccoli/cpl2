@@ -1,0 +1,8 @@
+class I
+  var int! x := 0
+  var int! y := 0 local
+end
+class C <I>
+  var int! x := 0 local
+  var str! y := ""
+end

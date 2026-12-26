@@ -2,7 +2,7 @@
 #define P_PLUS         1
 #define P_MINUS        2
 #define P_MULT         3
-// 4 libero (era DIV, la / intera di prima della change divisione-float)
+#define P_DELEGATE     4  // DELEGATE "f g": attributi delegati (change delega). Senza operando era DIV, la / intera di prima: non si carica
 #define P_MOD          5
 #define P_UMINUS       6
 #define P_IDIV         7

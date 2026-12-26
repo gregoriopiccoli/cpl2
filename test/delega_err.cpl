@@ -1,0 +1,36 @@
+-- Errori della delega (change delega). Si compila soltanto: gli errori a ENDCLASS sono in test/verifica/dichiarazioni/
+-- (c65-c81), quelli presi da un try in fondo a delega.cpl. Qui i casi a mano.
+-- Eseguito con ./interpreter delega_err stampa 1 e poi, su stderr, con codice 1:
+--   delega_err:20: width: the delegate f of delega_err.Cornice is nil
+class Finestra
+  var int! width := 1
+end
+class Cornice <Finestra>
+  var Finestra f delegate
+  proc Init(Finestra w)
+    f := w
+  end
+end
+var Cornice c := Cornice(Finestra())
+? c.width
+c.f := nil
+
+-- la lettura di un attributo inoltrato con il delegato a nil
+? "prima"
+? c.width
+
+-- errori del compilatore (togliere il commento a uno alla volta):
+--   var int! x delegate                      fuori da una classe
+--     'delegate' is allowed only in a class body
+--   class C <Finestra>
+--     var Finestra f delegate delegate       'delegate' is repeated
+--   end
+--   class C <Finestra>
+--     var bool! b := true
+--     with b
+--       var Finestra f delegate              'delegate' cannot be inside a with
+--     end
+--   end
+--   class C <Finestra>
+--     var Finestra f delegato                syntax error: unexpected name 'delegato', expected ',', 'local', 'const',
+--   end                                      'delegate' or end of line

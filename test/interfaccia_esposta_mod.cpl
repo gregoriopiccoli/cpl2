@@ -1,0 +1,19 @@
+-- importato da interfaccia_esposta.cpl
+class Base
+  var int! x := 0
+  var int! dentro := 0 local
+  proc Init(int! a)
+    x := a
+  end
+  proc p()
+    post x = dentro
+    x := dentro
+  end
+end
+class [T] Cella
+  var any v := nil
+  var int! letture := 0 local
+  proc Init(any a)
+    v := a
+  end
+end

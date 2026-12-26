@@ -469,7 +469,11 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
   `class A not liskov`; allora una derivata può anche restringere un attributo: `redef Tipo x`. `class A liskov` è uguale a `class A`. Vale anche per `<I>`.
 - Un metodo ridefinito deve rispettare anche i `post` della base (con i valori passati da chi chiama), altrimenti `m.D.p does not
   keep the post of m.C.p`. I `pre` della base non si ereditano; uno più severo è un errore di progetto che trova `verify`.
-- Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
+- Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`. `I` può essere una classe
+  qualunque: `C` deve avere i suoi metodi e attributi non `local` (e non `local` nemmeno in `C`), tranne `Init` e `Done`.
+- Delega: `class ConScrollbar <Finestra>` con `var Finestra! f delegate` inoltra a `f` i metodi e gli attributi di `Finestra` che la classe non scrive
+  (`s.width` è `s.f.width`). Serve `<I>`. Nei metodi inoltrati `this` è `f`. `get_width`/`set_width` prendono il posto dell'attributo. Nei metodi della
+  classe si scrive `f.x`, non `x`. `Init`, `Done`, `Clone`, `Print` non si inoltrano.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
   proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`), `Call(...)` per
   `c(...)`, `proc Done()` quando l'oggetto è rilasciato (in un momento non prevedibile; `c.Done()` subito, una volta sola).

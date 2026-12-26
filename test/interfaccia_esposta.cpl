@@ -1,0 +1,161 @@
+-- <I> chiede i membri esposti di I (change interfaccia-esposta): non i local, non Init e Done; Clone e Print, se mancano,
+-- sono quelli di ogni istanza
+class Conto
+  var int! saldo := 0
+  var int! mosse := 0 local
+  proc Init(int! s, str! chi)
+    saldo := s
+  end
+  proc Done()
+  end
+  func any Clone()
+    result := Conto(saldo, "copia")
+  end
+  func str Print() pure
+    result := "conto"
+  end
+  proc segna() local
+    mosse := mosse + 1
+  end
+  proc versa(int! n)
+    post saldo = old.saldo + n : "saldo"
+    post mosse > 0 : "mosse"
+    saldo := saldo + n
+    segna()
+  end
+  proc preleva(int! n)
+    pre mosse >= 0
+    post saldo = old.saldo - n : "prelievo"
+    saldo := saldo - n
+  end
+end
+
+-- nessun local, nessun costruttore, nessuno dei metodi che ogni istanza ha gia'
+class Finto <Conto>
+  var int! saldo := 100
+  proc versa(int! n)
+    saldo := saldo + n
+  end
+  proc preleva(int! n)             -- la testa di Conto.preleva nomina un local: il suo contratto non riguarda Finto
+  end
+end
+proc usa(Conto! c)
+  c.versa(5)
+  ? c.saldo
+end
+usa(Conto(1, "a"))
+usa(Finto())
+Finto().preleva(3)
+? (Finto() is Conto)
+? Str(Finto())
+
+-- il post esposto si chiede ancora
+class Sbagliato <Conto>
+  var int! saldo := 0
+  proc versa(int! n)
+  end
+  proc preleva(int! n)
+  end
+end
+try
+  Sbagliato().versa(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- chi deriva ha anche i local: mantiene tutto
+class Derivato(Conto)
+  proc versa(int! n)
+    saldo := saldo + n
+  end
+  proc preleva(int! n)
+  end
+end
+try
+  Derivato(0, "d").versa(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Derivato(0, "d").preleva(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+
+-- un local di I e un membro di C con lo stesso nome sono due cose diverse
+class Altro <Conto>
+  var int! saldo := 0
+  var str! mosse := "e2 e4"
+  proc versa(int! n)
+    saldo := saldo + n
+  end
+  proc preleva(int! n)
+    saldo := saldo - n
+  end
+end
+var Altro! al := Altro()
+al.versa(2)
+? al.saldo, " ", al.mosse
+
+-- per un'interfaccia che eredita i local, e per chi implementa chi implementa
+class Medio(Conto)
+end
+class Lontano <Medio>
+  var int! saldo := 0
+  proc versa(int! n)
+    saldo := saldo + n
+  end
+  proc preleva(int! n)
+  end
+end
+Lontano().versa(1)
+class Terzo <Finto>
+  var int! saldo := 0
+  proc versa(int! n)
+    saldo := saldo + n
+  end
+  proc preleva(int! n)
+  end
+end
+Terzo().versa(1)
+? (Terzo() is Conto)
+
+-- lo stato che protegge un metodo nomina un local: come un pre
+class Porta
+  var bool! chiusa := false local
+  var int! passati := 0
+  with not chiusa
+    proc entra()
+      post passati = old.passati + 1
+      passati := passati + 1
+    end
+  end
+end
+class Varco <Porta>
+  var int! passati := 0
+  proc entra()
+  end
+end
+Varco().entra()
+? "varco"
+
+-- un'interfaccia di un altro modulo, e un'istanziazione di una generica (il parametro T e' un suo membro esposto)
+import interfaccia_esposta_mod
+class Fuori <interfaccia_esposta_mod.Base>
+  var int! x := 1
+  proc p()
+    x := 8
+  end
+end
+var interfaccia_esposta_mod.Base! fu := Fuori()
+fu.p()
+? fu.x
+class Falsa <interfaccia_esposta_mod.Cella[int]>
+  var any T := nil
+  var any v := 3
+end
+var interfaccia_esposta_mod.Cella[int]! ce := Falsa()
+? ce.v

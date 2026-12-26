@@ -789,8 +789,11 @@ Cosa succede nel diamante:
 
 `class Q <I>` dichiara che `Q` **è un** `I` senza ereditare niente da `I`. È un contratto nominale:
 
-- `Q` deve avere **ogni nome** di `I`, propri o ereditati. Altrimenti, alla creazione della classe:
+- `Q` deve avere **ogni nome esposto** di `I`, propri o ereditati. Altrimenti, alla creazione della classe:
   `class m.Rotto does not implement m.Forma.area`;
+- non servono i membri `local` di `I`, che da fuori non si vedono, né `Init` e `Done`, che servono a creare e rilasciare un `I`,
+  non a usarlo. `Clone` e `Print`, se `Q` non li scrive, sono quelli che ogni istanza ha già;
+- un nome esposto da `I` dev'essere esposto anche in `Q`: `class m.Q: x is local, but m.Forma exposes it`;
 - `Q` **non eredita** niente da `I`: né attributi, né metodi, né valori iniziali;
 - un'istanza di `Q` appartiene a `I` per `is` e per `--typecheck`, quindi si può usare dove si aspetta
   un `I`.
@@ -824,15 +827,109 @@ Regole:
 - **Controlla anche le firme.** `Q.area` deve tenere la firma di `Forma.area` e un attributo deve avere lo stesso tipo, con le
   regole della sezione 2.4: `class m.C: attribute x is str, not int as in m.I (allowed only if m.I is 'not liskov')`. Con
   un'interfaccia `not liskov` contano solo i nomi.
+- **Chiede anche i `post`** dei metodi di `I` (`docs/contratti in cpl2.md` 8.1), tranne quelli che nominano un membro `local`
+  di `I`: `Q` non ce l'ha.
+- **Un `local` non vincola.** `Q` può usare lo stesso nome di un `local` di `I` per un'altra cosa, con un altro tipo.
 - **Nominale.** Una classe con gli stessi membri ma senza `<Forma>` non è una `Forma`.
 
-Derivazione e conformità a confronto:
+### 6.1 La delega: `delegate`
+
+`<I>` obbliga a scrivere ogni membro di `I`. Se la classe contiene un oggetto che li ha già, basta dirlo: un attributo dichiarato
+`delegate` dà alla classe i membri di `I` che lei **non** scrive. È il modo di fare un decoratore, un proxy o un adattatore.
+
+```cpl2
+class Finestra
+  var int! width := 100
+  proc disegna()
+    ? "finestra ", width
+  end
+  proc ridisegna()
+    disegna()
+  end
+end
+class ConScrollbar <Finestra>
+  var Finestra! f delegate
+  proc Init(Finestra! w)
+    f := w
+  end
+  proc disegna()
+    f.disegna()
+    ? "barra"
+  end
+end
+class ConBordo <Finestra>
+  var Finestra! f delegate
+  proc Init(Finestra! w)
+    f := w
+  end
+  func int! get_width()
+    result := f.width + 10
+  end
+end
+
+var Finestra w := Finestra()
+var ConScrollbar s := ConScrollbar(w)
+s.disegna()
+s.width := 200                  -- è l'attributo di w
+? w.width, " ", s.width
+s.ridisegna()                   -- ridisegna è di w: niente barra
+var Finestra! b := ConBordo(s)
+? b.width
+b.width := 50                   -- senza set_width: va al delegato
+? b.width, " ", w.width
+```
+
+```output
+finestra 100
+barra
+200 200
+finestra 200
+210
+60 50
+```
+
+Attenzione a `this`. **In un metodo inoltrato `this` è il delegato**, non il decoratore: `s.ridisegna()` vale `s.f.ridisegna()`,
+quindi il `disegna()` che parte è quello di `Finestra`, senza la barra. Nei metodi scritti in `ConScrollbar`, `this` è la
+`ConScrollbar`. Chi vuole la barra anche lì scrive `ridisegna()` nel decoratore.
+
+Regole:
+
+- **Serve l'interfaccia.** Si inoltrano solo i membri che `<I>` chiede (la regola è quella sopra); gli altri si raggiungono con
+  `s.f.nome`. Senza `<...>`: `class m.C: the delegate f needs an interface: class C <...>`.
+- **Il tipo è una classe**, con o senza `!`. Non serve che dichiari `<I>`: conta che abbia i membri. Con `any`, un'unione o altro:
+  `the type of the delegate f is any, not a class`.
+- **Vince la classe.** Un membro scritto in lei o ereditato da una sua base non si inoltra.
+- **Più delegati** sono ammessi: ognuno dà i suoi membri. Se uno stesso membro è in due e la classe non lo scrive:
+  `class m.C: x of m.I is in the classes of two delegates, a and b`. L'ordine non decide mai.
+- **Gli attributi non si copiano.** `s.width` legge e scrive quello di `f` in quel momento; se `f` cambia, cambia anche `s.width`.
+- **`get_x` e `set_x`** nella classe prendono il posto dell'attributo inoltrato `x`; la metà che manca va al delegato. Il tipo deve
+  restare quello: `get_x is str!, not int! as attribute x of m.I`.
+- **I nomi nudi non cambiano.** Nei metodi della classe si scrive `f.width` o `this.width`, non `width`.
+- **Metodi speciali.** `Eq`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice` e `Call` si inoltrano come gli altri. `Init`, `Done`,
+  `Clone` e `Print` no: sono della classe.
+- **Enum e stati.** `s.tono.scuro` è l'enum di `I`. Uno stato con nome vale quando vale per il delegato: `s.Visibile`,
+  `s is Finestra.Visibile`.
+- **Contratti.** Un metodo inoltrato controlla i suoi contratti sul delegato, e poi i `post` di `I` anche sul decoratore: un `get_width`
+  che dà sempre 5 non mantiene `post width = old.width + n`. Una chiamata o una scrittura da fuori controlla anche gli invarianti
+  del decoratore.
+- **Derivate.** Una derivata inoltra quello che inoltra la base; può ridefinire un metodo inoltrato (`inherited()` lo raggiunge), non
+  un attributo: `'x' is forwarded by base class m.C and cannot be redefined`.
+- **A runtime.** Con il delegato a `nil`: `width: the delegate f of m.C is nil`. Con un giro di delegati (`s.f := s`):
+  `width: the delegates of m.C form a cycle`.
+
+`delegate` va dopo la lista del `var`, con `local` e `const` in qualunque ordine e dopo il valore iniziale: `var Lista! l := Lista()
+local delegate`. Fuori da una classe o dentro un `with` è un errore del compilatore. Non è una parola riservata.
+
+Un `get_x` può fare qualunque lavoro, ma chi legge `w.width` si aspetta di leggere un attributo: se cambia qualcosa che si vede da
+fuori, `verify` lo segnala (`docs/verify in cpl2.md` 5.5).
+
+### 6.2 Derivazione e conformità a confronto
 
 | | `class B(A)` | `class B <A>` |
 |---|---|---|
 | `B` è un `A` (`is`, `--typecheck`) | sì | sì |
-| `B` riceve i membri di `A` | sì | no |
-| `B` deve avere i nomi di `A` | (li ha, ereditati) | sì, scritti o ereditati da una base |
+| `B` riceve i membri di `A` | sì | no, salvo quelli di un delegato |
+| `B` deve avere i nomi esposti di `A` | (li ha, ereditati) | sì, scritti o ereditati da una base |
 | conflitti di nomi fra più `A` | regole della sezione 4 | nessuno: niente si eredita |
 | `inherited` e `A.m(...)` raggiungono `A` | sì | no |
 
@@ -1213,8 +1310,10 @@ classe derivata ha bisogno del suo segno. Quando conviene è in
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
   dalla base diretta che lo contiene. Non c'è nemmeno un modo di scegliere la base di `inherited`
   (`inherited(B1).p()`), né la chiamata qualificata degli accessori della base.
-- **Contratti ereditati:** `pre` e `post` di un metodo non si confrontano con quelli della base o dell'interfaccia, e non si
-  ereditano: si confrontano solo le firme.
+- **Contratti ereditati:** i `pre` non si ereditano (i `post` sì, `docs/contratti in cpl2.md` 8.1).
+- **Delega:** `this` in un metodo inoltrato è sempre il delegato; niente delegato in un parametro valore o in una variabile di modulo; se
+  la condizione di uno stato di `I` nomina un `local` di `I`, `c is I.Stato` con una `C <I>` che non delega si ferma con `name not
+  found`.
 - **`redef`** con un valore iniziale (`redef T x := e`).
 - **Accesso statico alla classe:** è da vietare (`classi.cpl`). Oggi `Punto.x` vale `nil` e
   `Punto.m(...)` dà `calling unbound method`, tranne che nella chiamata qualificata della sezione 4.1.

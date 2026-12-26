@@ -1,6 +1,7 @@
 DA FARE: (87)
 
-88. togliere i pasticci per la compatibilità dei pcode, verrà introdotta quando cpl2 sarà davvero usato, per ora non interessa
+89. due problemi in "elaborate" per avere "reads" e "modifies": non funziona se la riga è \ e non mette gli attributi della classe in reads
+88. un modulo può delegare? utile per singleton
 
 87. modulo ipc, il seguito: prova su Windows; altre macchine; Serve in un thread (parllelism.cpl 12.4)
 
@@ -42,6 +43,8 @@ DA FARE: (87)
 63. verify come -c: le voci aperte di verify.cpl (le parti segnate RESTA)
 
 FATTO:
+
+88. togliere i pasticci per la compatibilità dei pcode, verrà introdotta quando cpl2 sarà davvero usato, per ora non interessa
 
 86. modulo ipc, con i gruppi di server (fatto: change modulo-ipc)
 

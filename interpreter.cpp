@@ -206,6 +206,7 @@ pcode* makePCode(int c,const char* s){
 	case P_DEFAULT:return new pcodeDefault(s);
 	case P_REDEF:return new pcodeRedef(s);
 	case P_LISKOV:return new pcodeLiskov(atoi(s));
+	case P_DELEGATE:return new pcodeDelegate(s);
 	case P_EMPTY_OF:return new pcodeEmptyOf(s);
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
@@ -1581,7 +1582,8 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       pcode* p;
-      if (code<=0 || pcodetxt[code][0]=='\0') {            // un codice libero: era di un pcode che non c'e' piu'
+      // un codice libero: era di un pcode che non c'e' piu'. DELEGATE ha il numero di DIV, che non aveva operando
+      if (code<=0 || pcodetxt[code][0]=='\0' || (code==P_DELEGATE && line[1]=='\0')) {
         release();
         prg.push_back(new pcodePCodeEnd(0));
         cerr << fn << ": unknown pcode " << (int)code << ": recompile the source" << endl;
@@ -1796,6 +1798,7 @@ protected:
   friend class pcodeInherit;
   friend class pcodeRedef;
   friend class pcodeLiskov;
+  friend class pcodeDelegate;
   friend class pcodeImplements;
   friend class pcodeEndClass;
   friend class pcodeClassUse;
@@ -5314,6 +5317,12 @@ struct promessa {
   bool conPre=false;
   vector<pair<int,int>> post;
 };
+// una promessa da controllare con this = inst; su: il decoratore che inoltra (change delega), per il messaggio
+struct promessaSu {
+  const promessa* p;
+  instanceObj* inst;
+  bool su;
+};
 class procObj : public obj {
 protected:
   friend class methObj;
@@ -5334,6 +5343,7 @@ public:
   int nomeIntern() const {return name;}
   // change contratti-ereditati: come chiama, controllando anche i post promessi dalle basi
   void chiamaPromesse(int cnt,interp& in,bool nomi,instanceObj* inst,const vector<promessa>& pp);
+  void chiamaPromesse(int cnt,interp& in,bool nomi,const vector<promessaSu>& pp);
   bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
   bool astratto=false;     // il corpo e' ABSTRACT (change leggi-e-test)
   vector<procObj*> implementa;  // le astratte dichiarate con <f> (IMPLEMENTS_FUNC, change leggi-e-test)
@@ -5789,12 +5799,26 @@ public:
   ankerl::unordered_dense::map<int,vector<promessa>> promesse,ereditate;
   void calcolaPromesse();
   vector<pair<int,obj*>> ristretti;
+  // la delega (change delega): i nomi degli attributi delegati, propri ed ereditati, e i membri che la classe non ha e
+  // che inoltra, calcolati a ENDCLASS. genere: 'm' metodo, 'a' attributo, 's' stato con nome, 'v' un valore
+  // dell'interfaccia (un enum, un parametro di tipo). membro e tipo: come li vede chi implementa o deriva da questa classe
+  struct inoltro {char genere='a';int delegato=-1;obj* membro=nullptr;obj* tipo=nullptr;classObj* da=nullptr;};
+  vector<int> delegati;
+  int delegatiPropri=0;
+  ankerl::unordered_dense::map<int,inoltro> inoltri;
+  bool vede(int k,obj*& membro,obj*& tipo);                // un membro esposto, suo o inoltrato
+  void ereditaInoltri();
+  bool inoltraMembro(classObj* i,int k,obj* suo,obj* tipo);
+  void controllaMezzi(int k,obj* tipo,const string& dove,classObj* chi);
+  void controllaMembro(classObj* i,int k,obj* mio,obj* tipoMio,obj* suo,obj* tipoSuo,int delegato=-1);
+  int statoInoltrato(int k,instanceObj* ist,interp& in);
   obj* restringi(int k,classObj* d,int pos);               // il tipo di redef per l'attributo k della base d, nullptr se non c'e'
   void checkRistretti();
-  void checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi);
+  void checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi,const string& del="");
   void calcolaVincolati();
   //
   virtual void trace(Tracer& t) override {for(auto& [k,c]:vincolati) t(c);for(auto& [k,o]:ristretti) t(o);for(auto* v:{&invariantiPropri,&invarianti}) for(auto& x:*v) {if (x.cls) t(x.cls);if (x.pred) t(x.pred);if (x.msg) t(x.msg);}
+	for(auto& [k,x]:inoltri) {if (x.membro) t(x.membro);if (x.tipo) t(x.tipo);if (x.da) t(x.da);}
 	for(auto& [k,s]:stati) if (s.pred) t(s.pred);if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
@@ -5831,6 +5855,11 @@ public:
 	if (this==a) return true;
 	for(const classObj* b:baseClasses) if (b->derivaDa(a)) return true;
 	for(const classObj* i:implementClasses) if (i->derivaDa(a)) return true;
+	return false;
+  }
+  bool ereditaDa(const classObj* a) const {               // solo attraverso le basi: i membri di a sono anche suoi
+	if (this==a) return true;
+	for(const classObj* b:baseClasses) if (b->ereditaDa(a)) return true;
 	return false;
   }
   virtual const tipo* comeTipo() const override {return this;}
@@ -6135,6 +6164,7 @@ public:
   virtual void nomiDefiniti(vector<int>& n) const override {
 	const layout* l=layoutInUso();
 	for (size_t p=0;p<l->nomi.size();p++) if (!localeSlot((int)p)) n.push_back(l->nomi[p]);
+	for (auto& [k,x]:theClass->inoltri) n.push_back(k);     // change delega
   }
   virtual string descriviLocale() const override;
   //
@@ -6145,7 +6175,17 @@ public:
   bool doneFatto=false;                                    // Done gia' eseguito, a mano o dal GC (change done-e-call)
   virtual void call(int n,interp& in) override;            // i(...): i.Call(...)
   virtual void callPerNome(int n,interp& in) override;
-  virtual bool chiamataPura() const override {return theClass->posCall<0 || theClass->slot(theClass->posCall)->chiamataPura();}
+  virtual bool chiamataPura() const override {
+	if (theClass->posCall>=0) return theClass->slot(theClass->posCall)->chiamataPura();
+	const obj* c=callInoltrato(theClass);
+	return c==nullptr || c->chiamataPura();
+  }
+  static const obj* callInoltrato(const classObj* c);      // il Call del delegato, nullptr se non si inoltra
+  obj* leggiInoltro(int intern,classObj* c);               // o.X con X inoltrato dalla classe c (change delega)
+  bool scriviInoltro(int intern,obj* value);
+  instanceObj* delegatoDi(int intern,const classObj::inoltro& x);
+  void controllaCiclo(int intern);
+  obj* inoltroSpeciale(const char* nome);                  // Slice, Eq...: il metodo legato del delegato, o l'errore
   virtual string nomeChiamata() const override {return "Call";}
   string testoDaPrint() const;
   virtual void congela() override;
@@ -6283,6 +6323,8 @@ public:
   //
   explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();pura=p->pura;}
   virtual string getName() const override {return orig->getName();}
+  instanceObj* legato() const {return inst;}
+  const procObj* originale() const {return orig;}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
 	methVars* r=thePilaMethVars.prendi();
@@ -6303,6 +6345,8 @@ public:
   //
   explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();pura=f->pura;}
   virtual string getName() const override {return orig->getName();}
+  const funcObj* originale() const {return orig;}
+  instanceObj* legato() const {return inst;}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
 	methFuncVars* r=thePilaMethFuncVars.prendi();
@@ -6319,6 +6363,7 @@ public:
 static void invariantiDopoChiamata(instanceObj* inst,interp& in,const string& chi);
 // (change contratti-ereditati) la stessa sottoclasse controlla i post promessi dalle basi
 static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c);
+static obj* avvolgi(obj* r,const struct strato& s);
 class methObjInv: public methObj {
 public:
   bool inv;
@@ -6355,6 +6400,71 @@ public:
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
 };
+
+// --- la delega (change delega) ---
+// i frame in cui si valutano, con this = il decoratore, i contratti e gli stati scritti in un'altra classe: un nome
+// nudo che l'istanza non ha ma inoltra si legge dal delegato (width e' s.width). Fuori dalle pile: li tiene un lock
+template<class V> class varsInoltro: public V {
+public:
+  using V::V;
+  obj* load(int intern) override {
+	obj* o=this->loadDirect(intern);
+	if (o!=nullptr) return o;
+	o=this->inst->loadDirect(intern);
+	if (o!=nullptr) return o;
+	if (this->inst->classe()->inoltri.count(intern)) return this->inst->load(intern);
+	return this->superlevel->load(intern);
+  }
+  void rilascia() override {this->svuota();this->unlock();}
+};
+template<class M,class V> class methNudo: public M {
+public:
+  using M::M;
+  procVars* mkVars() override {
+	V* r;
+	if constexpr (is_base_of<funcObj,M>::value) r=new V(this->inst,this->ctx,this->result_type,this->risultatoAdattabile);
+	else r=new V(this->inst,this->ctx);
+	r->lock();
+	return r;
+  }
+};
+typedef methNudo<methObj,varsInoltro<methVars>> methObjNudo;
+typedef methNudo<methFuncObj,varsInoltro<methFuncVars>> methFuncObjNudo;
+
+// un metodo inoltrato: quello del delegato, piu' che cosa controllare per ogni oggetto attraversato, dal delegato
+// (strati[0]) al decoratore piu' esterno: gli invarianti, se la chiamata viene da fuori di lui, e i post promessi
+struct strato {instanceObj* inst;bool inv;const vector<promessa>* er;};
+template<class M> static void chiamaInoltrata(M* m,const vector<strato>& strati,int n,interp& in,bool nomi){
+  vector<char> esterno;
+  vector<promessaSu> pp;
+  for (size_t k=0;k<strati.size();k++) {
+	esterno.push_back(strati[k].inv && in.context->istanzaThis()!=strati[k].inst);
+	if (strati[k].er) for (const promessa& p:*strati[k].er) pp.push_back({&p,strati[k].inst,k>0});
+  }
+  int nome=m->nomeIntern();                                // la chiamata toglie m dallo stack: chi chiama lo tiene
+  if (!pp.empty()) m->chiamaPromesse(n,in,nomi,pp);
+  else if (nomi) m->base_callPerNome(n,in);
+  else m->base_call(n,in);
+  for (size_t k=0;k<strati.size();k++) if (esterno[k]) invariantiDopoChiamata(strati[k].inst,in,theStringIntern.get(nome));
+}
+template<class M,class F> class methInoltro: public M {
+public:
+  vector<strato> strati;
+  methInoltro(instanceObj* i,const F* f,vector<strato>&& s):M{i,f},strati{std::move(s)}{}
+  void trace(Tracer& t) override {for (strato& s:strati) t(s.inst);M::trace(t);}
+  void base_call(int n,interp& in) {M::call(n,in);}
+  void base_callPerNome(int n,interp& in) {M::callPerNome(n,in);}
+  void call(int n,interp& in) override {
+	lockgc_ptr<obj> tieni{this};
+	chiamaInoltrata(this,strati,n,in,false);
+  }
+  void callPerNome(int n,interp& in) override {
+	lockgc_ptr<obj> tieni{this};
+	chiamaInoltrata(this,strati,n,in,true);
+  }
+};
+typedef methInoltro<methObj,procObj> methObjInoltro;
+typedef methInoltro<methFuncObj,funcObj> methFuncObjInoltro;
 
 // change done-e-call: il Done della classe legato all'istanza. Il corpo si esegue una volta sola, e senza
 // gli invarianti: l'oggetto non serve piu'. inherited() lega invece il Done della base, un metodo come gli altri
@@ -6665,10 +6775,11 @@ class templateLegato: public obj {
 public:
   instanceObj* inst;
   templateObj* t;
+  vector<strato> strati;                                   // un metodo generico inoltrato: i decoratori (change delega)
   templateLegato(instanceObj* i,templateObj* tt):inst{i},t{tt}{}
   virtual bool chiamataPura() const override {return t->chiamataPura();}
   virtual string nomeChiamata() const override {return t->nomeChiamata();}
-  virtual void trace(Tracer& tr) override {tr(inst);tr(t);}
+  virtual void trace(Tracer& tr) override {tr(inst);tr(t);for (strato& s:strati) tr(s.inst);}
   virtual string print() const override {return t->print();}
   // chiamato senza argomenti di tipo: inferiti dagli argomenti (change inferenza-generici)
   virtual void call(int n,interp& i) override {
@@ -6725,6 +6836,8 @@ obj* classObj::load(int intern) {
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
   if (inCostruzione) return superlevel->load(intern);     // dal corpo della classe: il modulo
+  auto it=inoltri.find(intern);                            // un enum dell'interfaccia (change delega)
+  if (it!=inoltri.end() && it->second.genere=='v') return it->second.membro;
   throw domain_error("name '"+theStringIntern.get(intern)+"' not found in class "+getName());
 }
 
@@ -6741,7 +6854,11 @@ obj* classObj::legaMetodo(int pos,instanceObj* i){
 
 // un metodo (proc o func) legato all'istanza; con gli invarianti la sottoclasse che li controlla
 // c: la classe da cui viene (quella dell'istanza, o la base di inherited), per i post che m deve mantenere
-obj* templateLegato::lega(obj* f) {return nuovoMetodoLegato(inst,f,inst->classe());}
+obj* templateLegato::lega(obj* f) {
+  obj* r=nuovoMetodoLegato(inst,f,inst->classe());
+  for (const strato& s:strati) {lockgc_ptr<obj> tieni{r};r=avvolgi(r,s);}
+  return r;
+}
 static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c){
   bool inv=!i->classe()->invarianti.empty();
   const vector<promessa>* er=nullptr;
@@ -6774,10 +6891,10 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	if (base>=(int)baseClasses.size()) throw domain_error("inherited: invalid base");
 	classObj* b=baseClasses[base];
 	int pos=b->posizioneDi(intern);
-	if (pos<0) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
-	trovato=b->slot(pos);
+	if (pos<0 && !b->inoltri.count(intern)) throw domain_error("inherited: "+b->getName()+" does not define "+nome);
+	if (pos>=0) trovato=b->slot(pos);
 	da=b;
-	if (trovato->procType()==0 && !trovato->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
+	if (pos>=0 && trovato->procType()==0 && !trovato->templateDiMetodo()) throw domain_error("inherited: "+nome+" is not a method");
   } else {
 	vector<classObj*> definite;
 	for(classObj* b:baseClasses){
@@ -6797,6 +6914,19 @@ __attribute__((noinline)) obj* classObj::metodoDelleBasi(int intern,instanceObj*
 	  }
 	  throw domain_error("inherited: "+nome+" is ambiguous in "+getName()+": call "+r);
 	}
+  }
+  // un membro che una base inoltra (change delega)
+  if (trovato==nullptr) {
+	classObj* prima=nullptr;
+	for(classObj* b:baseClasses){
+	  auto it=b->inoltri.find(intern);
+	  if (it==b->inoltri.end() || (base>=0 && b!=baseClasses[base])) continue;
+	  if (it->second.genere!='m') throw domain_error("inherited: "+nome+" is not a method");
+	  if (prima!=nullptr && prima->inoltri.at(intern).delegato!=it->second.delegato)
+		throw domain_error("inherited: "+nome+" is ambiguous in "+getName()+": call "+prima->nomeCorto()+"."+nome+" or "+b->nomeCorto()+"."+nome);
+	  if (prima==nullptr) prima=b;
+	}
+	if (prima!=nullptr) return i->leggiInoltro(intern,prima);
   }
   if (trovato==nullptr) throw domain_error("inherited: no base class of "+getName()+" defines "+nome);
   if (trovato->templateDiMetodo()) return new templateLegato(i,static_cast<templateObj*>(trovato));
@@ -6909,6 +7039,7 @@ string classObj::descriviStato(int k) const {
 // la catena di k dall'esterno: ogni condizione e' la sua with.<k> legata all'istanza, chiamata senza
 // argomenti in cima allo stack come in eseguiInizializzatori; il primo k falso, 0 se valgono tutte
 __attribute__((noinline)) int classObj::statoVale(int k,instanceObj* ist,interp& in){
+  if (!ist->classe()->inoltri.empty() && !ist->classe()->ereditaDa(this)) return statoInoltrato(k,ist,in);
   int catena[64];
   int n=0;
   for(int j=k;j!=0 && n<64;j=stati.at(j).padre) catena[n++]=j;
@@ -7026,18 +7157,13 @@ static void eseguiDoneFinali(){
 }
 
 // i(...) e' i.Call(...): il metodo legato prende il posto dell'istanza sotto gli argomenti
-__attribute__((noinline,cold)) static void erroreSenzaCall(const classObj* c){
-  throw domain_error("class "+c->getName()+": Call not defined");
-}
 void instanceObj::call(int n,interp& in){
-  if (theClass->posCall<0) erroreSenzaCall(theClass);
-  obj* m=theClass->legaMetodo(theClass->posCall,this);
+  obj* m=theClass->posCall<0?inoltroSpeciale("Call"):theClass->legaMetodo(theClass->posCall,this);
   in.stack[in.sp-n]=m;
   m->call(n,in);
 }
 void instanceObj::callPerNome(int n,interp& in){
-  if (theClass->posCall<0) erroreSenzaCall(theClass);
-  obj* m=theClass->legaMetodo(theClass->posCall,this);
+  obj* m=theClass->posCall<0?inoltroSpeciale("Call"):theClass->legaMetodo(theClass->posCall,this);
   in.stack[in.sp-n]=m;
   m->callPerNome(n,in);
 }
@@ -7227,9 +7353,8 @@ void classObj::checkAccessori(){
 // pcodeSlice/pcodeStoreSlice tengono contenitore e argomenti sullo stack durante la chiamata:
 // il GC li vede e sp resta coerente con la dimensione dello stack
 obj* instanceObj::slice(const obj* idx){
-  if (theClass->posSlice<0) throw domain_error("class "+theClass->getName()+": Slice not defined");
   interp& in=*interpCorrente;
-  obj* m=theClass->legaMetodo(theClass->posSlice,this);
+  obj* m=theClass->posSlice<0?inoltroSpeciale("Slice"):theClass->legaMetodo(theClass->posSlice,this);
   in.stack.push_back(m);in.sp++;
   in.stack.push_back(const_cast<obj*>(idx));in.sp++;
   m->call(1,in);
@@ -7245,9 +7370,10 @@ obj* instanceObj::slice(const obj* idx){
 // c = o (change uguaglianza-istanze): senza Eq l'identita', mai un errore; con Eq la chiamata, come
 // slice, sullo stack dell'interprete corrente (pcodeEq/pcodeNe lasciano gli operandi sullo stack)
 obj* instanceObj::eq(const obj* o) const {
-  if (theClass->posEq<0) return o==this?theTrue:theFalse;
+  static const int iEq=theStringIntern.add("Eq");
+  if (theClass->posEq<0 && !theClass->inoltri.count(iEq)) return o==this?theTrue:theFalse;
   interp& in=*interpCorrente;
-  obj* m=theClass->legaMetodo(theClass->posEq,const_cast<instanceObj*>(this));
+  obj* m=theClass->posEq<0?const_cast<instanceObj*>(this)->inoltroSpeciale("Eq"):theClass->legaMetodo(theClass->posEq,const_cast<instanceObj*>(this));
   in.stack.push_back(m);in.sp++;
   in.stack.push_back(const_cast<obj*>(o));in.sp++;
   m->call(1,in);
@@ -7278,9 +7404,8 @@ __attribute__((noinline)) string instanceObj::testoDaPrint() const {
 }
 
 void instanceObj::storeslice(obj* idx,obj* value){
-  if (theClass->posStoreslice<0) throw domain_error("class "+theClass->getName()+": Storeslice not defined");
   interp& in=*interpCorrente;
-  obj* m=theClass->legaMetodo(theClass->posStoreslice,this);
+  obj* m=theClass->posStoreslice<0?inoltroSpeciale("Storeslice"):theClass->legaMetodo(theClass->posStoreslice,this);
   in.stack.push_back(m);in.sp++;
   in.stack.push_back(idx);in.sp++;
   in.stack.push_back(value);in.sp++;
@@ -7895,9 +8020,8 @@ obj* instanceObj::cloneDiDefault(int intern){
 // c[i, j] / c[i, j] := v su un'istanza (change indici-multipli): come slice/storeslice, il metodo
 // legato e gli argomenti sullo stack dell'interprete in esecuzione; il valore per primo
 obj* instanceObj::multislice(const vector<obj*>& idx){
-  if (theClass->posMultislice<0) throw domain_error("class "+theClass->getName()+": Multislice not defined");
   interp& in=*interpCorrente;
-  obj* m=theClass->legaMetodo(theClass->posMultislice,this);
+  obj* m=theClass->posMultislice<0?inoltroSpeciale("Multislice"):theClass->legaMetodo(theClass->posMultislice,this);
   in.stack.push_back(m);in.sp++;
   for (obj* i:idx) {in.stack.push_back(i);in.sp++;}
   m->call((int)idx.size(),in);
@@ -7906,9 +8030,8 @@ obj* instanceObj::multislice(const vector<obj*>& idx){
   return r;
 }
 void instanceObj::multistoreslice(const vector<obj*>& idx,obj* value){
-  if (theClass->posMultistoreslice<0) throw domain_error("class "+theClass->getName()+": Multistoreslice not defined");
   interp& in=*interpCorrente;
-  obj* m=theClass->legaMetodo(theClass->posMultistoreslice,this);
+  obj* m=theClass->posMultistoreslice<0?inoltroSpeciale("Multistoreslice"):theClass->legaMetodo(theClass->posMultistoreslice,this);
   in.stack.push_back(m);in.sp++;
   in.stack.push_back(value);in.sp++;
   for (obj* i:idx) {in.stack.push_back(i);in.sp++;}
@@ -8133,12 +8256,12 @@ static vector<parametroLetto> parametriDi(const obj* m){
 
 // il metodo k della classe ha la firma di quello di una base (o di un'interfaccia) che lo vincola: stesso genere, stessi
 // parametri; il risultato puo' essere piu' stretto, e si possono aggiungere in fondo parametri che chi chiama puo' non passare
-void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi){
+void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi,const string& del){
   static const int nInit=theStringIntern.add("Init");
   if (k==nInit) return;
   auto errore=[&](const string& m){
 	string n=theStringIntern.get(k);
-	throw domain_error("class "+getName()+": "+n+" does not keep the signature of "+dove+"."+n+": "+m+soloSeAperta(chi));
+	throw domain_error("class "+getName()+": "+n+del+" does not keep the signature of "+dove+"."+n+": "+m+soloSeAperta(chi));
   };
   auto eFunc=[](obj* m){return m->templateDiMetodo()?static_cast<const templateObj*>(m)->genere==templateObj::FUNZIONE:m->procType()==2;};
   if (eFunc(mio)!=eFunc(suo)) errore(eFunc(mio)?"it is a func, not a proc":"it is a proc, not a func");
@@ -8167,16 +8290,17 @@ void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* c
 
 // un membro e' vincolato se lo vincola la classe stessa, una base o un'interfaccia che ce l'ha
 void classObj::calcolaVincolati(){
-  for(int i=0;i<dimensione();i++) {
-	int k=nomeSlot(i);
-	if (theStringIntern.get(k).find('.')!=string::npos) continue;
-	if (liskov==1) {vincolati[k]=this;continue;}
+  auto vincola=[this](int k){
+	if (theStringIntern.get(k).find('.')!=string::npos) return;
+	if (liskov==1) {vincolati[k]=this;return;}
 	for(auto* v:{&baseClasses,&implementClasses})
 	  for(classObj* b:*v) if (!vincolati.count(k)) {
 		auto it=b->vincolati.find(k);
 		if (it!=b->vincolati.end()) vincolati[k]=it->second;
 	  }
-  }
+  };
+  for(int i=0;i<dimensione();i++) vincola(nomeSlot(i));
+  for(auto& [k,x]:inoltri) vincola(k);                     // change delega
 }
 
 // change contratti-ereditati: il contratto di m, se ha dei post che una derivata puo' ereditare
@@ -8222,23 +8346,60 @@ static bool leggiPromessa(const procObj* m,promessa& p){
   return !p.post.empty();
 }
 
+// change interfaccia-esposta: il p-code [da,a) del metodo m nomina un membro local di i (nel metodo un membro nudo e' sempre
+// un LOAD), direttamente o nella condizione dello stato che lo protegge
+static bool nominaLocale(const procObj* m,int da,int a,const classObj* i){
+  const pcodeProgram& prg=*m->programma();
+  for (int j=da;j<a;j++) {
+	int c=prg[j].getCode();
+	if (c==P_LOAD) {
+	  int p=i->posizioneDi(prg[j].getIntValue());
+	  if (p>=0 && i->localeSlot(p)) return true;
+	}
+	else if (c==P_STATE_PRE) {
+	  const classObj* d=dynamic_cast<const classObj*>(m->getCtx());
+	  int k=static_cast<const pcodeStatePre&>(prg[j]).k;
+	  while (d!=nullptr && k!=0) {
+		auto it=d->stati.find(k);
+		if (it==d->stati.end()) break;
+		if (const procObj* w=it->second.pred) {
+		  int f=w->inizioCorpo();
+		  while ((*w->programma())[f].getCode()!=P_ENDFUNC) f++;
+		  if (nominaLocale(w,w->inizioCorpo(),f,i)) return true;
+		}
+		k=it->second.padre;
+	  }
+	}
+  }
+  return false;
+}
+// quello che della promessa p si puo' chiedere a chi implementa i senza derivarne: non ha i membri local di i
+static bool promessaEsposta(promessa& p,const classObj* i){
+  if (nominaLocale(p.m,p.m->inizioCorpo(),p.testa,i)) return false;
+  vector<pair<int,int>> buoni;
+  for (auto& [da,a]:p.post) if (!nominaLocale(p.m,da,a,i)) buoni.push_back({da,a});
+  p.post=std::move(buoni);
+  return !p.post.empty();
+}
+
 // change contratti-ereditati: una classe promette i post dei suoi metodi, se non e' "not liskov", e quelli che ha
 // ereditato; il metodo visibile deve mantenere quelli delle basi e delle interfacce (non i propri: li ha nel corpo)
 void classObj::calcolaPromesse(){
   static const int init=theStringIntern.add("Init"),done=theStringIntern.add("Done");
-  for (int i=0;i<dimensione();i++) {
-	int k=nomeSlot(i);
-	obj* v=slot(i);
-	if (k==init || k==done || v->procType()==0) continue;
+  vector<pair<int,obj*>> metodi;                           // il valore nullptr: inoltrato (change delega)
+  for (int i=0;i<dimensione();i++) metodi.push_back({nomeSlot(i),slot(i)});
+  for (auto& [k,x]:inoltri) if (x.genere=='m') metodi.push_back({k,nullptr});
+  for (auto& [k,v]:metodi) {
+	if (k==init || k==done || (v!=nullptr && v->procType()==0)) continue;
 	vector<promessa> tutte;
 	for (auto* l:{&baseClasses,&implementClasses})
 	  for (classObj* b:*l) {
 		auto it=b->promesse.find(k);
 		if (it==b->promesse.end()) continue;
-		for (const promessa& p:it->second) {
+		for (promessa p:it->second) {
 		  bool gia=false;
 		  for (const promessa& q:tutte) if (q.m==p.m) gia=true;
-		  if (!gia) tutte.push_back(p);
+		  if (!gia && (l==&baseClasses || promessaEsposta(p,b))) tutte.push_back(std::move(p));
 		}
 	  }
 	const procObj* mio=static_cast<const procObj*>(v);
@@ -8249,8 +8410,8 @@ void classObj::calcolaPromesse(){
 	}
 	promessa p;
 	bool gia=false;
-	for (const promessa& q:tutte) if (q.m==mio) gia=true;
-	if (liskov==1 && !gia && leggiPromessa(mio,p)) tutte.push_back(std::move(p));
+	for (const promessa& q:tutte) if (mio!=nullptr && q.m==mio) gia=true;
+	if (liskov==1 && !gia && mio!=nullptr && leggiPromessa(mio,p)) tutte.push_back(std::move(p));
 	if (!tutte.empty()) promesse[k]=std::move(tutte);
   }
 }
@@ -8324,35 +8485,312 @@ void pcodeClassUse::exec(interp& interpreter) const {
 }
 
 void classObj::checkImplementClasses(){
-  // deve controllare che tutte le cose presenti nelle classi implementate ci siano nella classe attuale
+  // deve controllare che tutte le cose esposte dalle classi implementate ci siano nella classe attuale, esposte (change
+  // interfaccia-esposta): non i membri local; non Init e Done, che chiama chi crea e chi rilascia l'oggetto; Clone e
+  // Print, se mancano, sono quelli di ogni istanza
+  static const int init=theStringIntern.add("Init"),done=theStringIntern.add("Done"),
+	clone=theStringIntern.add("Clone"),print=theStringIntern.add("Print");
   for(auto& i:implementClasses) {
 	// cerca gli oggetti della classe implementata nella classe attuale  
 	for(int j=0;j<i->dimensione();j++) {
 	  int k=i->nomeSlot(j);
 	  if (theStringIntern.get(k).find('.')!=string::npos) continue; // nomi nascosti (campi.init)
+	  if (k==init || k==done || i->localeSlot(j)) continue;
 	  if (!isLocal(k)) {
+		if (k==clone || k==print || inoltraMembro(i,k,i->slot(j),i->tipoSlot(j))) continue;
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
 		string err="class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
 	  }
-	  // change redef-e-liskov: la firma dei metodi, il tipo degli attributi
-	  auto vi=i->vincolati.find(k);
-	  if (liskov<0 || vi==i->vincolati.end() || i->parametriTipo.count(k)) continue;
 	  int p=posizioneDi(k);
-	  obj* mio=slot(p);
-	  obj* suo=i->slot(j);
-	  bool mm=mio->procType()!=0 || mio->templateDiMetodo(),ms=suo->procType()!=0 || suo->templateDiMetodo();
-	  string n=theStringIntern.get(k);
-	  if (mm!=ms) throw domain_error("class "+getName()+": "+n+" is "+(mm?"a method, not an attribute":"an attribute, not a method")+" as in "+i->getName()+soloSeAperta(vi->second));
-	  if (ms) {
-		if (mio->templateDiMetodo()!=suo->templateDiMetodo())
-		  throw domain_error("class "+getName()+": "+n+" is generic in "+(ms && suo->templateDiMetodo()?i->getName()+" but not in "+getName():getName()+" but not in "+i->getName()));
-		checkFirma(k,mio,suo,i->getName(),vi->second);
+	  if (localeSlot(p))
+		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" is local, but "+i->getName()+" exposes it");
+	  controllaMembro(i,k,slot(p),tipoSlot(p),i->slot(j),i->tipoSlot(j));
+	}
+	// quello che la classe implementata inoltra a sua volta (change delega)
+	for(auto& [k,x]:i->inoltri) {
+	  if (isLocal(k)) {
+		int p=posizioneDi(k);
+		if (localeSlot(p)) throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" is local, but "+i->getName()+" exposes it");
+		controllaMembro(i,k,slot(p),tipoSlot(p),x.membro,x.tipo);
 	  }
-	  else if (!(sottotipo(tipoSlot(p),i->tipoSlot(j)) && sottotipo(i->tipoSlot(j),tipoSlot(p))))
-		throw domain_error("class "+getName()+": attribute "+n+" is "+nomeArgomento(tipoSlot(p))+", not "+nomeArgomento(i->tipoSlot(j))+" as in "+i->getName()+soloSeAperta(vi->second));
+	  else if (!inoltraMembro(i,k,x.membro,x.tipo))
+		throw domain_error("class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k));
 	}
   }
+}
+
+// change redef-e-liskov: la firma dei metodi, il tipo degli attributi, come nella classe implementata i
+void classObj::controllaMembro(classObj* i,int k,obj* mio,obj* tipoMio,obj* suo,obj* tipoSuo,int delegato){
+  auto vi=i->vincolati.find(k);
+  if (liskov<0 || vi==i->vincolati.end() || i->parametriTipo.count(k)) return;
+  bool mm=mio->procType()!=0 || mio->templateDiMetodo(),ms=suo->procType()!=0 || suo->templateDiMetodo();
+  string n=theStringIntern.get(k),del=delegato<0?string():" of the delegate "+theStringIntern.get(delegato);
+  if (mm!=ms) throw domain_error("class "+getName()+": "+n+del+" is "+(mm?"a method, not an attribute":"an attribute, not a method")+" as in "+i->getName()+soloSeAperta(vi->second));
+  if (ms) {
+	if (mio->templateDiMetodo()!=suo->templateDiMetodo())
+	  throw domain_error("class "+getName()+": "+n+del+" is generic in "+(ms && suo->templateDiMetodo()?i->getName()+" but not in "+getName():getName()+" but not in "+i->getName()));
+	checkFirma(k,mio,suo,i->getName(),vi->second,del);
+  }
+  else if (!(sottotipo(tipoMio,tipoSuo) && sottotipo(tipoSuo,tipoMio)))
+	throw domain_error("class "+getName()+": attribute "+n+del+" is "+nomeArgomento(tipoMio)+", not "+nomeArgomento(tipoSuo)+" as in "+i->getName()+soloSeAperta(vi->second));
+}
+
+// --- la delega (change delega): le regole a ENDCLASS, ripetute in verify.cpp come le altre ---
+
+pcodeDelegate::pcodeDelegate(const string& s):spcode(s){
+  code=P_DELEGATE;
+  istringstream is(s);
+  string n;
+  while (is >> n) nomi.push_back(theStringIntern.add(n));
+}
+void pcodeDelegate::exec(interp& interpreter) const {
+  for(int n:nomi) {interpreter.pending_class->delegati.push_back(n);interpreter.pending_class->delegatiPropri++;}
+}
+
+bool classObj::vede(int k,obj*& membro,obj*& tipo){
+  int p=posizioneDi(k);
+  if (p>=0) {
+	if (localeSlot(p)) return false;
+	membro=slot(p);tipo=tipoSlot(p);
+	return true;
+  }
+  auto it=inoltri.find(k);
+  if (it==inoltri.end()) return false;
+  membro=it->second.membro;tipo=it->second.tipo;
+  return true;
+}
+
+// la classe del tipo di un delegato, con o senza !; nullptr se il tipo non e' una classe
+static classObj* classeDelegato(obj* t){
+  const tipo* x=t==nullptr || t==(obj*)theNil?nullptr:t->comeTipo();
+  if (x!=nullptr && x->genere()==genereTipo::NOT) {
+	t=const_cast<obj*>((const obj*)static_cast<const notType*>(t)->inter());
+	x=t==(obj*)theNil?nullptr:t->comeTipo();
+  }
+  return x!=nullptr && x->genere()==genereTipo::CLASSE?static_cast<classObj*>(t):nullptr;
+}
+
+// prima delle interfacce: i delegati propri, e i delegati e gli inoltri delle basi
+void classObj::ereditaInoltri(){
+  for(int d:delegati) {
+	int p=posizioneDi(d);
+	if (p<0 || classeDelegato(tipoSlot(p))==nullptr)
+	  throw domain_error("class "+getName()+": the type of the delegate "+theStringIntern.get(d)+" is "+(p<0?string("any"):nomeArgomento(tipoSlot(p)))+", not a class");
+	if (implementClasses.empty())
+	  throw domain_error("class "+getName()+": the delegate "+theStringIntern.get(d)+" needs an interface: class "+nomeCorto()+" <...>");
+  }
+  for(classObj* b:baseClasses) {
+	for(int d:b->delegati) if (std::find(delegati.begin(),delegati.end(),d)==delegati.end()) delegati.push_back(d);
+	for(auto& [k,x]:b->inoltri) {
+	  string n=theStringIntern.get(k);
+	  int p=posizioneDi(k);
+	  if (p<0) {
+		auto it=inoltri.find(k);
+		if (it!=inoltri.end() && it->second.delegato!=x.delegato)
+		  throw domain_error("class "+getName()+": "+n+" is forwarded by two base classes, to "+theStringIntern.get(it->second.delegato)+" and "+theStringIntern.get(x.delegato));
+		inoltri.emplace(k,x);
+		if (x.genere=='a') {
+		  auto vi=b->vincolati.find(k);
+		  controllaMezzi(k,x.tipo,b->getName(),vi==b->vincolati.end()?nullptr:vi->second);
+		}
+		continue;
+	  }
+	  // la classe ha un membro con il nome di uno che la base inoltra: solo un metodo suo al posto di un metodo
+	  obj* mio=slot(p);
+	  bool mm=mio->procType()!=0 || mio->templateDiMetodo();
+	  if (x.genere!='m') throw domain_error("class "+getName()+": '"+n+"' is forwarded by base class "+b->getName()+" and cannot be redefined");
+	  if (!mm) throw domain_error("class "+getName()+": '"+n+"' is a method in base class "+b->getName()+" and cannot be redefined as an attribute");
+	  bool proprio=!mio->templateDiMetodo() && static_cast<const procObj*>(mio)->getCtx()==this;
+	  if (mio->templateDiMetodo()) proprio=static_cast<templateObj*>(mio)->modulo==this;
+	  if (!proprio) {
+		bool sotto=false;                                    // ridefinito in una base che deriva da b
+		for(classObj* c:baseClasses) if (c!=b && c->ereditaDa(b) && c->posizioneDi(k)>=0 && c->slot(c->posizioneDi(k))==mio) sotto=true;
+		if (sotto) continue;
+		throw domain_error("class "+getName()+": method '"+n+"' inherited from two base classes, one of which forwards it, must be redefined in the class");
+	  }
+	  if (x.membro->chiamataPura() && !mio->chiamataPura())
+		throw domain_error("class "+getName()+": "+n+" redefines a pure method and must be pure");
+	  controllaMembro(b,k,mio,tipoSlot(p),x.membro,x.tipo);
+	}
+  }
+}
+
+// get_x e set_x della classe al posto dell'attributo inoltrato x: il tipo con cui si legge e si scrive resta quello
+void classObj::controllaMezzi(int k,obj* tipo,const string& dove,classObj* chi){
+  auto it=accessori.find(k);
+  if (it==accessori.end() || liskov<0 || chi==nullptr) return;
+  string n=theStringIntern.get(k);
+  auto errore=[&](const string& a,obj* t){
+	throw domain_error("class "+getName()+": "+a+n+" is "+nomeArgomento(t)+", not "+nomeArgomento(tipo)+" as attribute "+n+" of "+dove+soloSeAperta(chi));
+  };
+  if (it->second.get>=0) {
+	obj* t=static_cast<const funcObj*>(slot(it->second.get))->tipoRisultato();
+	if (!sottotipo(t,tipo)) errore("get_",t);
+  }
+  if (it->second.set>=0) {
+	obj* t=static_cast<const procObj*>(slot(it->second.set))->getParm()->tipoParametro(0);
+	if (!sottotipo(tipo,t)) errore("set_",t);
+  }
+}
+
+// la classe non ha il membro k di i (suo: il valore, tipo: il tipo di un attributo): lo si inoltra all'unico delegato
+// che lo ha. false: nessuno lo ha
+bool classObj::inoltraMembro(classObj* i,int k,obj* suo,obj* tipo){
+  if (delegati.empty()) return false;
+  auto gia=inoltri.find(k);
+  bool metodo=suo->procType()!=0 || suo->templateDiMetodo();
+  if (gia==inoltri.end()) {
+	inoltro x;
+	x.da=i;
+	if (suo->statoDiClasse()) x.genere='s';
+	else if (metodo) x.genere='m';
+	else if (suo!=(obj*)theNil) x.genere='v';
+	if (x.genere=='v') {x.membro=suo;x.tipo=tipo;}
+	else for(int d:delegati) {
+	  classObj* c=classeDelegato(tipoSlot(posizioneDi(d)));
+	  obj *m,*t;
+	  if (c==nullptr || !c->vede(k,m,t)) continue;
+	  if (x.genere=='s' && !m->statoDiClasse()) continue;
+	  if (x.membro!=nullptr)
+		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" of "+i->getName()+" is in the classes of two delegates, "+
+		                   theStringIntern.get(x.delegato)+" and "+theStringIntern.get(d));
+	  x.delegato=d;x.membro=m;x.tipo=t;
+	}
+	if (x.membro==nullptr) return false;
+	gia=inoltri.emplace(k,x).first;
+  }
+  inoltro x=gia->second;
+  if (x.genere=='v' || x.genere=='s') return true;
+  controllaMembro(i,k,x.membro,x.tipo,suo,tipo,x.delegato);
+  auto vi=i->vincolati.find(k);
+  if (!metodo) controllaMezzi(k,tipo,i->getName(),vi==i->vincolati.end()?nullptr:vi->second);
+  return true;
+}
+
+// uno stato di una classe da cui ist non eredita: con un nome vale quello che ist ha (suo, o del delegato); senza, la
+// condizione con i nomi letti attraverso i delegati
+__attribute__((noinline)) int classObj::statoInoltrato(int k,instanceObj* ist,interp& in){
+  vector<int> catena;
+  for(int j=k;j!=0;j=stati.at(j).padre) catena.push_back(j);
+  classObj* c=ist->classe();
+  for(size_t q=catena.size();q-->0;) {
+	const stato& s=stati.at(catena[q]);
+	int p=s.nome<0?-1:c->posizioneDi(s.nome);
+	auto it=s.nome<0?c->inoltri.end():c->inoltri.find(s.nome);
+	obj* r;
+	if ((p>=0 && c->slot(p)->statoDiClasse()) || (p<0 && it!=c->inoltri.end() && it->second.genere=='s')) r=ist->load(s.nome);
+	else {
+	  if (s.pred==nullptr) throw domain_error("class "+getName()+": with condition not found");
+	  obj* m=new methFuncObjNudo(ist,static_cast<const funcObj*>(s.pred));
+	  in.stack.push_back(m);in.sp++;
+	  m->call(0,in);
+	  r=in.stack[in.sp];
+	  in.stack.pop_back();in.sp--;
+	}
+	if (r==theFalse) return catena[q];
+	if (r!=theTrue) throw domain_error("with: the condition is not a bool: "+r->print());
+  }
+  return 0;
+}
+
+// --- la delega: gli accessi ---
+
+const obj* instanceObj::callInoltrato(const classObj* c){
+  static const int iCall=theStringIntern.add("Call");
+  auto it=c->inoltri.find(iCall);
+  return it==c->inoltri.end() || it->second.genere!='m'?nullptr:it->second.membro;
+}
+
+__attribute__((noinline)) obj* instanceObj::inoltroSpeciale(const char* nome){
+  obj* m=leggiInoltro(theStringIntern.add(nome),theClass);
+  if (m==nullptr) throw domain_error("class "+theClass->getName()+": "+nome+" not defined");
+  return m;
+}
+
+static inline void controllaLocale(contextObj* c,int nome);
+// l'oggetto a cui inoltrare: il valore dell'attributo in questo momento
+instanceObj* instanceObj::delegatoDi(int intern,const classObj::inoltro& x){
+  obj* v=loadDirect(x.delegato);
+  instanceObj* d=v==nullptr || v==(obj*)theNil?nullptr:dynamic_cast<instanceObj*>(v);
+  if (d==nullptr)
+	throw domain_error(theStringIntern.get(intern)+": the delegate "+theStringIntern.get(x.delegato)+" of "+theClass->getName()+
+	                   (v==nullptr || v==(obj*)theNil?" is nil":" is not an instance"));
+  controllaLocale(d,intern);
+  return d;
+}
+
+// ogni tanto, scendendo di delegato in delegato, si guarda se si torna qui: a quella profondita' un ciclo e' gia'
+// cominciato, e questa istanza ne fa parte
+static int theProfInoltri=0;
+__attribute__((noinline,cold)) void instanceObj::controllaCiclo(int intern){
+  instanceObj* p=this;
+  for (int q=0;q<theProfInoltri;q++) {
+	classObj* c=p->theClass;
+	auto it=c->inoltri.find(intern);
+	if (c->posizioneDi(intern)>=0 || it==c->inoltri.end() || it->second.genere=='v') return;
+	p=dynamic_cast<instanceObj*>(p->loadDirect(it->second.delegato));
+	if (p==nullptr) return;
+	if (p==this) throw domain_error(theStringIntern.get(intern)+": the delegates of "+theClass->getName()+" form a cycle");
+  }
+}
+struct profonditaInoltri {
+  profonditaInoltri(instanceObj* i,int intern){if (++theProfInoltri%64==0) {try {i->controllaCiclo(intern);} catch (...) {theProfInoltri--;throw;}}}
+  ~profonditaInoltri(){theProfInoltri--;}
+};
+
+// un metodo legato r (del delegato, o gia' avvolto) con un oggetto attraversato in piu'
+static obj* avvolgi(obj* r,const strato& s){
+  if (templateLegato* t=dynamic_cast<templateLegato*>(r)) {
+	templateLegato* n=new templateLegato(t->inst,t->t);
+	n->strati=t->strati;
+	n->strati.push_back({s.inst,s.inv,nullptr});            // un metodo generico non ha promesse
+	return n;
+  }
+  vector<strato> l;
+  if (r->procType()==2) {
+	methFuncObj* f=static_cast<methFuncObj*>(r);
+	if (auto* x=dynamic_cast<methFuncObjInoltro*>(f)) l=x->strati;
+	else if (auto* y=dynamic_cast<methFuncObjInv*>(f)) l.push_back({y->legato(),y->inv,y->er});
+	else l.push_back({f->legato(),false,nullptr});
+	l.push_back(s);
+	return new methFuncObjInoltro(f->legato(),f->originale(),std::move(l));   // dall'originale: ctx e' quello della sua classe
+  }
+  methObj* p=static_cast<methObj*>(r);
+  if (auto* x=dynamic_cast<methObjInoltro*>(p)) l=x->strati;
+  else if (auto* y=dynamic_cast<methObjInv*>(p)) l.push_back({y->legato(),y->inv,y->er});
+  else l.push_back({p->legato(),false,nullptr});
+  l.push_back(s);
+  return new methObjInoltro(p->legato(),p->originale(),std::move(l));
+}
+
+__attribute__((noinline)) obj* instanceObj::leggiInoltro(int intern,classObj* c){
+  auto it=c->inoltri.find(intern);
+  if (it==c->inoltri.end()) return nullptr;
+  const classObj::inoltro x=it->second;
+  if (x.genere=='v') return x.membro;
+  profonditaInoltri prof(this,intern);
+  lockgc_ptr<instanceObj> io{this},d{delegatoDi(intern,x)};
+  obj* r=d.get()->load(intern);
+  if (x.genere!='m') return r;
+  auto e=c->ereditate.find(intern);
+  strato s{this,!theClass->invarianti.empty(),e==c->ereditate.end()?nullptr:&e->second};
+  if ((!s.inv && s.er==nullptr) || (r->procType()==0 && dynamic_cast<templateLegato*>(r)==nullptr)) return r;
+  lockgc_ptr<obj> tieni{r};
+  return avvolgi(r,s);
+}
+
+[[noreturn]] static void erroreCostanteIn(const contextObj* c,int intern);
+__attribute__((noinline)) bool instanceObj::scriviInoltro(int intern,obj* value){
+  auto it=theClass->inoltri.find(intern);
+  if (it==theClass->inoltri.end()) return false;
+  const classObj::inoltro x=it->second;
+  if (x.genere!='a') erroreCostanteIn(this,intern);
+  profonditaInoltri prof(this,intern);
+  lockgc_ptr<instanceObj> io{this},d{delegatoDi(intern,x)};
+  d.get()->store(intern,value);
+  if (!theClass->invarianti.empty()) dopoScritturaInvariante(intern);
+  return true;
 }
 
 string instanceObj::descriviLocale() const {return "class "+theClass->getName();}
@@ -8381,6 +8819,7 @@ obj* instanceObj::loadDirect(int intern) {
 __attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
   auto it=theClass->accessori.find(intern);
   if (it==theClass->accessori.end()) return nullptr;
+  if (it->second.get<0 && theClass->inoltri.count(intern)) return nullptr;   // la meta' che manca e' del delegato
   if (it->second.get<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is write-only");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(it->second.get,this);
@@ -8394,6 +8833,7 @@ __attribute__((noinline)) obj* instanceObj::leggiAccessore(int intern){
 __attribute__((noinline)) bool instanceObj::scriviAccessore(int intern,obj* value){
   auto it=theClass->accessori.find(intern);
   if (it==theClass->accessori.end()) return false;
+  if (it->second.set<0 && theClass->inoltri.count(intern)) return false;
   if (it->second.set<0) throw domain_error("class "+theClass->getName()+": "+theStringIntern.get(intern)+" is read-only");
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(it->second.set,this);
@@ -8410,6 +8850,8 @@ obj* instanceObj::load(int intern) {
   o=leggiAccessore(intern);
   if (o!=nullptr) return o;
   o=cloneDiDefault(intern);                                // o.Clone() senza Clone nella classe
+  if (o!=nullptr) return o;
+  o=leggiInoltro(intern,theClass);                         // un membro del delegato (change delega)
   if (o!=nullptr) return o;
   // l'istanza non fa piu' parte della catena dei metodi (ci pensano methVars/methFuncVars):
   // qui si arriva solo da obj.nome, e un nome che non e' dell'istanza e' un errore
@@ -8465,6 +8907,7 @@ __attribute__((noinline)) void instanceObj::inizializzaCostante(int intern, obj*
 void instanceObj::store(int intern, obj* value){
   if (storeDirect(intern,value)) return;
   if (scriviAccessore(intern,value)) return;
+  if (scriviInoltro(intern,value)) return;
   string err="name '"+theStringIntern.get(intern)+"' not found in istance of class "+theClass->getName();
   throw out_of_range(err);
 }
@@ -8629,7 +9072,8 @@ bool firmaType::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
   if (genereDi(v)==genereTipo::CLASSE) {                   // un'istanza vale la firma del suo Call (change done-e-call)
 	const classObj* k=static_cast<const instanceObj*>(v)->classe();
-	return k->posCall>=0 && sottotipo(k->slot(k->posCall)->tipoDi(),this);
+	const obj* m=k->posCall>=0?k->slot(k->posCall):instanceObj::callInoltrato(k);
+	return m!=nullptr && sottotipo(m->tipoDi(),this);
   }
   if (genereDi(v)!=genereTipo::FIRMA) return false;
   return sottotipo(v->tipoDi(),this);
@@ -8958,6 +9402,7 @@ struct controlloPromessa {
   int fine;
   string (*chi)(const controlloPromessa&);
   const procObj *mio,*base;
+  const classObj* su;                                      // il decoratore che inoltra, nullptr se il metodo e' il suo
 };
 static const controlloPromessa* thePromessa=nullptr;
 void pcodeAssert::exec(interp& interpreter) const {
@@ -8998,6 +9443,11 @@ __attribute__((noinline,cold)) static void corri(interp& in){
 // pre, dopo i post. Se all'ingresso un pre della base e' falso (o non si puo' valutare) il metodo ridefinito accetta
 // di piu' della base, che per quei valori non prometteva niente: i suoi post non si controllano
 __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool nomi,instanceObj* inst,const vector<promessa>& pp){
+  vector<promessaSu> l;
+  for (const promessa& p:pp) l.push_back({&p,inst,false});
+  chiamaPromesse(cnt,in,nomi,l);
+}
+__attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool nomi,const vector<promessaSu>& pp){
   struct guardiaPromesse {                                 // i frame tornano alle pile nell'ordine inverso
 	vector<procVars*> v;
 	const controlloPromessa* prima=thePromessa;
@@ -9012,11 +9462,17 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
   else prm->initParms(vars,in,cnt);
   guardiaPromesse f;
   vector<char> vale(pp.size(),1);
-  auto chi=[](const controlloPromessa& c){return c.mio->getName()+" does not keep the post of "+c.base->getName();};
+  auto chi=[](const controlloPromessa& c){return (c.su?c.su->getName()+"."+theStringIntern.get(c.mio->name):c.mio->getName())+" does not keep the post of "+c.base->getName();};
   for (size_t k=0;k<pp.size();k++) {
-	const procObj* m=pp[k].m;
+	const promessa& pr=*pp[k].p;
+	const procObj* m=pr.m;
+	instanceObj* inst=pp[k].inst;
 	lockgc_ptr<procObj> b;
-	if (const_cast<procObj*>(m)->procType()==2) b=(procObj*)new methFuncObj(inst,static_cast<const funcObj*>(m));
+	if (!inst->classe()->inoltri.empty()) {                 // i nomi che l'istanza inoltra (change delega)
+	  if (const_cast<procObj*>(m)->procType()==2) b=(procObj*)new methFuncObjNudo(inst,static_cast<const funcObj*>(m));
+	  else b=(procObj*)new methObjNudo(inst,m);
+	}
+	else if (const_cast<procObj*>(m)->procType()==2) b=(procObj*)new methFuncObj(inst,static_cast<const funcObj*>(m));
 	else b=(procObj*)new methObj(inst,m);
 	procVars* v=b.get()->mkVars();
 	f.v.push_back(v);
@@ -9028,11 +9484,12 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
 	in.context=v;
 	in.prg=&m->prg;
 	int sp=in.sp;
-	controlloPromessa c{v,pp[k].testa-1,chi,this,m};
+	const classObj* su=pp[k].su?inst->classe():nullptr;
+	controlloPromessa c{v,pr.testa-1,chi,this,m,su};
 	try {
 	  thePromessa=&c;
-	  if (pp[k].conPre) {in.pc=m->pc;in.ciclo();}
-	  else for (int i=m->pc;i<pp[k].testa;i++) {in.pc=i;m->prg.get(i).exec(in);}   // salvataggi e stato: nessun salto
+	  if (pr.conPre) {in.pc=m->pc;in.ciclo();}
+	  else for (int i=m->pc;i<pr.testa;i++) {in.pc=i;m->prg.get(i).exec(in);}   // salvataggi e stato: nessun salto
 	} catch (...) {
 	  vale[k]=0;
 	  thePosizioneErrore=posizioneErrore{};
@@ -9047,12 +9504,12 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
   corri(in);
   for (size_t k=0;k<pp.size();k++) {
 	if (!vale[k]) continue;
-	const procObj* m=pp[k].m;
+	const procObj* m=pp[k].p->m;
 	if (const_cast<procObj*>(m)->procType()==2) static_cast<funcVars*>(f.v[k])->risultatoGeneratore(vars->getResult());
 	in.context=f.v[k];
 	in.prg=&m->prg;
-	for (auto& [da,a]:pp[k].post) {
-	  controlloPromessa c{f.v[k],a,chi,this,m};
+	for (auto& [da,a]:pp[k].p->post) {
+	  controlloPromessa c{f.v[k],a,chi,this,m,pp[k].su?pp[k].inst->classe():nullptr};
 	  thePromessa=&c;
 	  in.pc=da;
 	  corri(in);
@@ -9477,8 +9934,9 @@ void pcodeConst::exec(interp& interpreter) const {
 }
 
 void pcodeLoad::exec(interp& interpreter) const {
-  interpreter.sp++;
+  // prima la lettura: un nome nudo puo' eseguire codice (uno stato, un get_x), che trova sp in cima alla pila
   interpreter.stack.push_back(interpreter.context->load(value));
+  interpreter.sp++;
 }
 
 // cache in linea (purelexical.cpl 13.3): la riga ricorda la posizione dove ha trovato il nome.
@@ -9615,15 +10073,15 @@ static inline bool slotDelNome(const contextObj* c,int pos,int intern){
 
 void pcodeLoadLocal::exec(interp& interpreter) const {
   contextObj* c=interpreter.context;
-  interpreter.sp++;
   interpreter.stack.push_back(slotDelNome(c,pos,value)?c->slot(pos):c->load(value));
+  interpreter.sp++;
 }
 
 void pcodeLoadModule::exec(interp& interpreter) const {
   contextObj* c=interpreter.context;
   contextObj* m=c->moduloPerPosizione(pos,value,idVerificato);
-  interpreter.sp++;
   interpreter.stack.push_back(m!=nullptr?m->slot(pos):c->load(value));
+  interpreter.sp++;
 }
 
 void pcodeStoreModule::exec(interp& interpreter) const {
@@ -9882,6 +10340,11 @@ static int statoOggetto(obj* v,int stato,const char* chi,const string& testo,str
   if (instanceObj* i=dynamic_cast<instanceObj*>(v)) {
 	classObj* c=i->classe();
 	int pos=c->posizioneDi(stato);
+	auto it=c->inoltri.find(stato);
+	if (pos<0 && it!=c->inoltri.end() && it->second.genere=='s') {   // lo stato del delegato (change delega)
+	  nome=it->second.membro->print();
+	  return i->load(stato)==(obj*)theTrue;
+	}
 	if (pos<0 || !c->slot(pos)->statoDiClasse()) throw domain_error(string(chi)+": class "+c->getName()+" has no state "+theStringIntern.get(stato));
 	nome=c->slot(pos)->print();
 	return i->leggiStato(c->slot(pos))==(obj*)theTrue;
@@ -11025,6 +11488,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni
+  if (!c->delegati.empty() || !c->basi().empty()) c->ereditaInoltri();  // change delega
   c->checkImplementClasses();
   c->calcolaVincolati();
   c->calcolaPromesse();

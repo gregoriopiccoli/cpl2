@@ -86,7 +86,7 @@ init_e_valori_enum:206: assert not proved
   possible counterexample: f = <other value>
 init_e_valori_enum:213: operand proved
 init_e_valori_enum:215: operand proved
-init_e_valori_enum:215: assert refuted
-  counterexample: p = <other value>, p.n = 1
+init_e_valori_enum:215: assert not proved
+  possible counterexample: p = <other value>, p.n = 1
 init_e_valori_enum:217: class Nodo proved
-verify: 66 proved (2 assuming attributes, 3 assuming containers), 9 refuted, 11 not proved
+verify: 66 proved (2 assuming attributes, 3 assuming containers), 8 refuted, 12 not proved

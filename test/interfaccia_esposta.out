@@ -1,0 +1,12 @@
+6
+105
+true
+<instance of interfaccia_esposta.Finto>
+21: interfaccia_esposta.Sbagliato.versa does not keep the post of interfaccia_esposta.Conto.versa: saldo
+22: interfaccia_esposta.Derivato.versa does not keep the post of interfaccia_esposta.Conto.versa: mosse
+28: interfaccia_esposta.Derivato.preleva does not keep the post of interfaccia_esposta.Conto.preleva: prelievo
+2 e2 e4
+true
+varco
+8
+3

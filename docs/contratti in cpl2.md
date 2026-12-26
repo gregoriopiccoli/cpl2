@@ -569,6 +569,9 @@ Se il `post` ha un messaggio, segue dopo i due punti. Le regole:
   sbagliato, ma lo dice solo `verify`, perché serve una dimostrazione: quando il programma gira si ferma lì, con `pre failed`;
 - lo stesso per le interfacce `<I>`, e per tutte le classi sotto, anche se in mezzo c'è un'altra ridefinizione;
 - una classe `not liskov` (`docs/classi in cpl2.md` 2.4) non promette i suoi `post`; passa quelli che ha ereditato;
+- chi **implementa** (`class C <I>`) mantiene i `post` di `I`, tranne quelli che nominano un membro `local` di `I`, che `C` non
+  ha. Se il `local` sta in un `pre`, in un `old.x` o nello stato di quel metodo, di quel metodo non si chiede nessun `post`. Chi
+  **deriva** (`class C(I)`) ha anche i `local`, quindi li mantiene tutti;
 - non si ereditano i `post` che nominano una variabile del corpo, o un parametro che il corpo assegna: parlano di valori che chi
   chiama non conosce. Nemmeno quelli di `Init`, di `Done` e dei metodi generici.
 

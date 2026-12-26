@@ -3,14 +3,13 @@ module native auto
 import ipc
 
 var int yyy
+var int xxx
 
 class ipcSrv
-  
-  var int xxx
-  
-  func int! add1(int! i) reads nil modifies yyy
+    
+  func int! add1(int! i) reads yyy modifies xxx
     result:=i+1
-    yyy:=xxx 
+    xxx:=yyy
   end  
   
   func int! fib(int! n)

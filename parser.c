@@ -1417,6 +1417,21 @@ int modificatoreVar(parserState* s,int m,int bit){
 	return m|bit;
 }
 
+// var T f delegate (bit 4, change delega): l'attributo a cui la classe inoltra i membri di <I> che non ha
+int modificatoreDelega(parserState* s,int m,const char* parola){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	if (strcmp(parola,"delegate")!=0) {
+		errorePuro(s,riga,colonna,byte,"syntax error: unexpected name '%s', expected ',', 'local', 'const', 'delegate' or end of line\n",parola);
+		return m;
+	}
+	if (m&4) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n","delegate");return m;}
+	scope* c=s->nScopi>0?&s->scopi[s->nScopi-1]:NULL;
+	if (c==NULL || c->funzione!=SCOPE_CLASSE) {errorePuro(s,riga,colonna,byte,"'%s' is allowed only in a class body\n","delegate");return m;}
+	if (c->nw>0) {errorePuro(s,riga,colonna,byte,"'%s' cannot be inside a with\n","delegate");return m;}
+	return m|4;
+}
+
 // fine di una dichiarazione var/const (L: i modificatori in coda)
 void varChiudi(parserState* s,int L){
 	int coda=(L&2) && !s->inConst;
@@ -1478,6 +1493,15 @@ void varChiudi(parserState* s,int L){
 	}
 	listaVarSvuota(s);
 	constChiudi(s);
+	if ((L&4) && s->nNomiDecl>0) {
+		size_t len=1;
+		for(int i=0;i<s->nNomiDecl;i++) len+=strlen(s->nomiDecl[i])+1;
+		char* op=malloc(len);
+		op[0]='\0';
+		for(int i=0;i<s->nNomiDecl;i++) {if (i>0) strcat(op," ");strcat(op,s->nomiDecl[i]);}
+		emit_s(P_DELEGATE,op);
+		free(op);
+	}
 	varLocaleChiudi(s,L&1);
 }
 
@@ -4616,6 +4640,7 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 	memset(att,0,sizeof(att));
 #ifdef ATTESI_DISPONIBILI
 	for(int t=0;t<NTERMINALI;t++) att[t]=(char)atteso(st,t);
+	if (att[TOK_ID] && att[TOK_LOCAL] && att[TOK_CONST]) att[TOK_ID]=0;   // dopo la lista di un var il solo nome e' delegate
 #endif
 	descriviTrovato(major,testo,trovato,sizeof(trovato));
 	elencoAttesi(att,attesi,sizeof(attesi));

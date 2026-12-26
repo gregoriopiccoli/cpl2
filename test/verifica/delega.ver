@@ -1,0 +1,62 @@
+delega:6: operand proved assuming attributes
+delega:12: operand proved assuming attributes
+delega:13: operand proved
+delega:13: overflow proved
+delega:13: operand proved
+delega:13: post proved
+delega:14: operand proved
+delega:14: overflow proved
+delega:14: type of saldo proved
+delega:23: class Conto proved
+delega:29: class Nudo proved
+delega:37: get_saldo changes nothing visible proved
+delega:38: type of ultimo proved assuming attributes
+delega:39: type of result proved
+delega:40: type of result proved
+delega:41: get_mosse changes nothing visible not proved
+  reason: it changes letture
+delega:43: type of result proved assuming attributes
+delega:44: type of result proved
+delega:45: set_mosse changes no module variable not proved
+  reason: it changes totale
+delega:47: modifiable proved assuming containers
+delega:49: class Memoria proved
+delega:55: assert proved
+delega:56: modifiable proved assuming containers
+delega:57: assert proved
+delega:58: assert refuted
+delega:64: modifiable proved assuming containers
+delega:65: operand proved
+delega:65: assert not proved
+delega:72: assert proved
+delega:73: modifiable proved assuming containers
+delega:74: assert refuted
+delega:80: type of prima proved assuming attributes
+delega:81: operand proved
+delega:81: assert proved
+delega:82: modifiable proved assuming containers
+delega:83: operand proved
+delega:83: assert not proved
+  possible counterexample: p = <other value>, collega = <other value>
+delega:84: assert proved
+delega:88: type of prima proved assuming attributes
+delega:89: modifiable proved assuming containers
+delega:89: type of element proved assuming containers
+delega:90: operand proved
+delega:90: assert not proved
+  possible counterexample: p = <other value>, a = <other value>, p.saldo = 0
+delega:91: type of prima proved
+delega:93: operand proved
+delega:93: assert not proved
+  possible counterexample: p = <other value>, a = <other value>, p.saldo = 0
+delega:98: modifiable proved assuming containers
+delega:99: modifiable proved assuming containers
+delega:100: modifiable proved assuming containers
+delega:100: type of element proved assuming containers
+delega:102: assert proved
+delega:108: modifiable proved assuming containers
+delega:110: modifiable proved assuming containers
+delega:110: member manca of Nudo refuted
+delega:117: assert not proved
+  possible counterexample: totale = 0
+verify: 45 proved (6 assuming attributes, 13 assuming containers), 3 refuted, 7 not proved
