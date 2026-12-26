@@ -365,9 +365,7 @@ before `benchPcd`, so compilation is never measured. Without `--jit` nothing cha
 Open work, see `todo.md`. Design notes (comments only, not fixtures, never run by `runtest`): `verify.cpl` (what `verify`
 does not check yet compared with the interpreter and `-c`, with examples and priorities),
 `typedhole.cpl` and `stati.cpl` (object states/typestate: decisions and open questions; the
-`with` in a class is implemented, see "Class states"), `verifica_ottimizzazioni.cpl` (missing from the working tree and from git on 2026-12-23; `verify` as an optimizer: the `CALL <n> V`
-entry that skips proved `pre`s and parameter checks, posts, the bundle; only the format is
-done), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
+`with` in a class is implemented, see "Class states"), `purefunctions.cpl` (pure functions and effects: `pure` is implemented, see "Pure
 functions"; `reads`/`modifies` are done, see "`reads` and `modifies`"; ghost functions are an idea; its `-?` hole for
 `euclidea` was filled on 2026-12-20: the hole turned into `--?`, the developed block closed by
 `--? end` (the convention of these "vibe" holes), the body `result := math.Hypot(x.x - y.x, x.y -
@@ -3805,13 +3803,13 @@ Not done (the full list, with examples and priorities, is the note `verify.cpl`)
 `invariant`s of generic classes and other modules, `with` types inside unions and containers, strings and containers, generics, states, invariants
 and attributes of other modules' classes, states of generic classes,
 spread arguments (built-ins too), a built-in taken with `from` or held in a variable, the
-UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned in
-`verifica_ottimizzazioni.cpl`: `verify` rewrites a call whose `pre of f` and `type of x` are all
+UTF-8 validity and `file`/`File` errors of built-ins, removing proved checks from the `.pcd` (planned,
+`verify` as an optimizer: `verify` rewrites a call whose `pre of f` and `type of x` are all
 proved into `CALL <n> V`; today only the format exists, `V` runs as a plain `CALL` and `verify`
 resolves it like one without flags, so a rewritten `.pcd` stays verifiable). Two things stand in
-the way of the unchecked entry, both in `verifica_ottimizzazioni.cpl`: the head of a body is
+the way of the unchecked entry: the head of a body is
 `STATE_PRE` (methods inside a `with`), then the `old` saves, then the `pre`s, so one second
-entry point after the last `PRE` would also skip the `old` saves (9.g: move them after the
+entry point after the last `PRE` would also skip the `old` saves (idea: move them after the
 `pre`s); and the state check of `STATE_PRE` (obligation `state of C.m`, change stati-verify) would
 have to be proved too.
 

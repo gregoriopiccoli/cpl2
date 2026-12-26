@@ -1872,4 +1872,4 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Stati delle classi** generiche e di altri moduli; `refuted` di `state of C.m` su un ricevente che
   può essere di una derivata; le condizioni che chiamano metodi opachi.
 - **Ottimizzazione:** togliere dal `.pcd` i controlli dimostrati. Il formato esiste (`CALL <n> V`), ma
-  `verify` non riscrive ancora niente; il piano è in `verifica_ottimizzazioni.cpl`.
+  `verify` non riscrive ancora niente.

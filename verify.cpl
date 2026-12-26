@@ -238,8 +238,7 @@
 
    8.1 [FATTO in parte, change moduli-verify: i moduli importati si leggono, non si verificano]
        verify fra moduli: ogni .pcd e' verificato da solo; i moduli importati non sono letti;
-   8.2 ottimizzazione: togliere dal .pcd i controlli dimostrati (CALL <n> V,
-       verifica_ottimizzazioni.cpl);
+   8.2 ottimizzazione: togliere dal .pcd i controlli dimostrati (CALL <n> V);
    8.3 le stringhe, i float, le date e i contenitori come teorie del risolutore (stringhe e array
        di z3) per decidere 3.1-3.4 invece di lasciarli opachi;
    8.4 pcode senza modello: EVENT, COMMENT ("unsupported" ferma l'unita').
