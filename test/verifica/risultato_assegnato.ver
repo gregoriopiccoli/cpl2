@@ -1,4 +1,5 @@
 risultato_assegnato:8: type of result refuted
+  found nil, expected int!
   counterexample: b = false
 risultato_assegnato:20: pre of uno proved
 risultato_assegnato:20: overflow not proved

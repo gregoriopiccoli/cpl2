@@ -99,7 +99,7 @@ wait
 ls *.so v1/*.so v2/*.so v3/*.so > so.txt
 uguale "libraries" 15 "$(grep -c . so.txt)"
 
-uguale "uso" "$(cat uso.out)" "$("$I" uso 2>&1)"
+uguale "uso" "$(cat uso.out)" "$("$I" --contracts uso 2>&1)"
 uguale "uso -c" "$(cat uso.out)" "$("$I" -c uso 2>&1)"
 uguale "tipi" "1103.5
 6.5
@@ -107,7 +107,7 @@ niltruetruetrue9
 true 8 -9223372036854775808
 4: post: result > 0
 5: unknown C++ exception
-24: x: value nil is not compatible with type bool!" "$("$I" tipi 2>&1)"
+24: x: value nil is not compatible with type bool!" "$("$I" --contracts tipi 2>&1)"
 
 cat > pt.cpl <<'FINE'
 import testo

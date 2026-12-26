@@ -1,0 +1,31 @@
+tipi_trovati:2: import tipi_trovati_q proved
+tipi_trovati:4: class Sasso proved
+tipi_trovati:6: class Prato proved
+tipi_trovati:8: type of c refuted
+  found Sasso, expected tipi_trovati_q.Erba
+  counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:9: type of c refuted
+  found tipi_trovati_q.Cibo, expected tipi_trovati_q.Erba
+  counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:10: type of c not proved
+  found tipi_trovati_q.Cibo, expected tipi_trovati_q.Erba
+  possible counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:12: type of c refuted
+  found int, expected tipi_trovati_q.colore!
+  counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:13: type of z refuted
+  found str, expected int
+  counterexample: x = nil, y = <other value>, c = <other value>
+tipi_trovati:14: type of e refuted
+  found Sasso, expected tipi_trovati_q.Erba
+  counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:15: type of s not proved
+  found class Sasso, expected Sasso
+  possible counterexample: x = nil, y = nil, c = <other value>
+tipi_trovati:17: type of g refuted
+  found array[Sasso|Prato|int], expected array[Sasso]
+  counterexample: x = nil, y = 0, c = <other value>
+tipi_trovati:18: type of w refuted
+  found func or proc tipi_trovati_q.mangia, expected int
+  counterexample: x = nil, y = 0, c = <other value>
+verify: 3 proved, 7 refuted, 2 not proved

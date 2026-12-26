@@ -1083,7 +1083,8 @@ in `docs/contratti in cpl2.md`, sezione 5.1.
 ## 9. Stati: `with` nel corpo della classe
 
 Un blocco `with <condizione> [Nome] ... end` nel corpo di una classe dichiara uno **stato**: i metodi
-e gli attributi scritti dentro valgono solo quando la condizione è vera.
+e gli attributi scritti dentro valgono solo quando la condizione è vera. È un contratto: si controlla con `-c` o `--contracts`
+(`docs/contratti in cpl2.md` 1).
 
 ```
 class Conto
@@ -1125,7 +1126,7 @@ k.preleva(2)
 ## 10. Invarianti: `invariant`
 
 Nel corpo di una classe, fuori dai metodi, `invariant <cond> [: <msg>]` dichiara un predicato sullo
-stato di un'istanza che deve valere **fra una chiamata e l'altra**:
+stato di un'istanza che deve valere **fra una chiamata e l'altra**. Si controlla con `-c` o `--contracts`:
 
 ```
 class Conto

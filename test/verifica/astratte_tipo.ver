@@ -1,8 +1,11 @@
 astratte_tipo:17: type of result proved
 astratte_tipo:21: type of result not proved
+  found nil, expected int!
   possible counterexample: i = 0, f = <other value>
 astratte_tipo:22: type of result proved
 astratte_tipo:29: type of f refuted
+  found func t4, expected t1
 astratte_tipo:33: type of f refuted
+  found any, expected t1
   counterexample: g = 0
 verify: 2 proved, 2 refuted, 1 not proved

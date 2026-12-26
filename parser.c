@@ -789,6 +789,7 @@ typedef struct parserState {
 	int nCornici,capCornici;
 	int inPost;         // si sta leggendo l'espressione di un post
 	int inizioPost;     // posizione del buffer all'inizio del post corrente
+	int inizioContratto;                       // dove contrattoApri ha emesso CHECK
 	int* intervalli;    // coppie [inizio,fine) dei post (tipo 0) e dei salvataggi di old (tipo 1): terne
 	int nInt,capInt;
 	char** oldNomi;     // i nomi nascosti "old.x" gia' salvati nel corpo corrente
@@ -1919,11 +1920,12 @@ void invariantApri(parserState* s){
 		invFunzApri(s);
 		return;
 	}
-	contrattoApri(s);                          // contesto puro: le chiamate sono marcate P
+	s->inContratto++;                          // contesto puro: le chiamate sono marcate P
 	if (s->invCiclo && s->nCicli>0) {
 		s->invTipo=1;
 		// la LINE della riga dell'invariant e' l'ultimo pcode emesso (dopo il primo token della riga)
 		s->invInizio=emit_ultimaLinea>=0?emit_ultimaLinea:emit_pos();
+		emit_inserisci(s->invInizio,P_CHECK,"");
 	} else {
 		diagPos(s->invRiga,s->invColonna,"'invariant' must be at the start of a loop body or in a class body\n");
 		mostraSeCorrente(s,s->invRiga,s->invByte);
@@ -1951,6 +1953,7 @@ void invariantChiudi(parserState* s,int n){
 		invFunzChiudi(s,nome);
 		if (s->invTipo==2) {
 			snprintf(nome,sizeof nome,"%d %d %d",s->invK,s->invRigaDecl,n);
+			emit(P_CHECK);
 			emit_s(P_CLASS_INVARIANT,nome);
 		}
 		return;
@@ -2003,6 +2006,7 @@ static void withPreMetodo(parserState* s){
 	if (c==NULL || f->funzione!=SCOPE_FUNZIONE || c->nome==NULL || f->nome==NULL) return;
 	char op[600];
 	snprintf(op,sizeof op,"%s %d %s",c->nome,c->withPila[c->nw-1],f->nome);
+	emit(P_CHECK);
 	emit_s(P_STATE_PRE,op);
 }
 
@@ -2015,6 +2019,7 @@ static void withGuardia(parserState* s){
 	char* op=malloc(len);
 	snprintf(op,len,"%d",c->withPila[c->nw-1]);
 	for(int i=0;i<s->nNomiDecl;i++){strcat(op," ");strcat(op,s->nomiDecl[i]);}
+	emit(P_CHECK);
 	emit_s(P_GUARD,op);
 	free(op);
 }
@@ -3095,7 +3100,8 @@ static int contestoPuro(parserState* s){
 	scope* t=&s->scopi[s->nScopi-1];
 	return t->funzione==SCOPE_FUNZIONE && (t->pura || t->chiamatePure);
 }
-void contrattoApri(parserState* s){s->inContratto++;}
+// change opzioni-check: CHECK segna dove comincia il pezzo; la fine e' il suo PRE, POST, ASSERT, ASSUME, STATE...
+void contrattoApri(parserState* s){s->inContratto++;s->inizioContratto=emit_pos();emit(P_CHECK);}
 void contrattoChiudi(parserState* s){if (s->inContratto>0) s->inContratto--;}
 
 static void errorePuro(parserState* s,int riga,int colonna,int byte,const char* msg,const char* nome){
@@ -3485,7 +3491,7 @@ void postApri(parserState* s){
 	if (scopeGeneratore(s) && s->nCornici>0 && !s->cornici[s->nCornici-1].blocco)
 		errorePuro(s,s->contrRiga,s->contrColonna,s->contrByte,"'%s' cannot be used in a generator\n","post");
 	s->inPost++;
-	s->inizioPost=emit_pos();
+	s->inizioPost=s->inizioContratto;          // il CHECK di contrattoApri
 	emit_line(s->contrRiga,s->rigaTesto);
 }
 void postChiudi(parserState* s,int n){
@@ -3515,6 +3521,7 @@ void emitOld(parserState* s,const char* nome){
 	for(int i=c?c->baseOld:0;i<s->nOld;i++) if (strcmp(s->oldNomi[i],nascosto)==0) gia=1;
 	if (!gia) {
 		int a=emit_pos();
+		emit(P_CHECK);
 		emit(P_ANY_TYPE);
 		emitLoadNome(s,nome);
 		emit_s(blocco?P_BLOCK_VAR_STORE:P_VAR_STORE,nascosto);
@@ -3579,7 +3586,7 @@ static int corniceChiudi(parserState* s){
 void contrattiChiudi(parserState* s){
 	int post=corniceChiudi(s);
 	if (post<emit_pos() && s->nScopi>1 && s->scopi[s->nScopi-1].funzione==SCOPE_FUNZIONE && s->scopi[s->nScopi-2].funzione==SCOPE_CLASSE)
-		emit_inserisci(post,P_POSTS,"");
+		{emit_inserisci(post,P_POSTS,"");emit_inserisci(post,P_CHECK,"");}
 }
 
 static int replOpzione,replIncompleto;         // definite piu' avanti, con erroreSintassi

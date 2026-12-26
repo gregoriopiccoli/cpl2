@@ -626,6 +626,7 @@ $ ./verify --all h
 h:3: overflow proved
 h:4: assert proved
 h:8: type of n refuted
+  found int, expected int! with(...)
   counterexample: k = 0
 verify: 2 proved, 1 refuted, 0 not proved
 ```

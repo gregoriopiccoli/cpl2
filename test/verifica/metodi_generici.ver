@@ -3,6 +3,7 @@ metodi_generici:9: post proved
 metodi_generici:12: overflow refuted
   counterexample: x = nil, k = 9223372036854775807
 metodi_generici:16: type of r not proved
+  found any, expected int
 metodi_generici:18: overflow proved
 metodi_generici:19: overflow proved
 metodi_generici:21: pre of doppio proved

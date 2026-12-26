@@ -26,6 +26,7 @@ zip_stati:58: pre of Zip.CompressFile not proved
 zip_stati:66: pre of Zip.Dir not proved
 zip_stati:72: pre of Zip.Open not proved
 zip_stati:78: type of c not proved
+  found nil, expected int!
 zip_stati:82: pre of zip.Open refuted
 zip_stati:86: pre of Zip.CompressFile proved
 zip_stati:86: pre of Zip.CompressFile refuted
@@ -38,9 +39,11 @@ zip_stati:92: pre of File.Write refuted
   counterexample: z = <other value>
 zip_stati:96: key refuted
 zip_stati:100: argument files of Zip.Extract refuted
+  found array[int], expected array[str]
   counterexample: z = <other value>
 zip_stati:100: pre of Zip.Extract proved
 zip_stati:105: type of z refuted
+  found file.File, expected zip.Zip
   counterexample: f = <other value>
 zip_stati:109: pre of Zip.OpenFile proved
 zip_stati:109: type of f proved

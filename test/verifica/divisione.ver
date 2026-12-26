@@ -1,5 +1,6 @@
 divisione:6: overflow proved
 divisione:6: type of result refuted
+  found float, expected int!
   counterexample: a = 0, b = 0
 divisione:11: overflow proved
 divisione:11: overflow proved
@@ -11,11 +12,13 @@ divisione:24: operand not proved
 divisione:30: pre of math.Round not proved
   possible counterexample: x = <other value>, d = nil
 divisione:31: type of c not proved
+  found float, expected int!
   possible counterexample: x = <other value>, d = nil
 divisione:32: argument digits of math.Round proved
 divisione:32: pre of math.Round not proved
   possible counterexample: x = <other value>, d = nil
 divisione:32: type of e not proved
+  found float, expected int!
   possible counterexample: x = <other value>, d = 0
 divisione:37: pre of math.Rand proved
 divisione:37: overflow proved

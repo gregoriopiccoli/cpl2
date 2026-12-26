@@ -31,7 +31,29 @@ sta per il nome del modulo.
 Nelle condizioni si possono usare `implies`, i confronti concatenati (`0 <= i < n`) e i quantificatori
 `all`/`exists` (sezione 7).
 
-I contratti sono **sempre attivi**, con o senza `--typecheck`: non ci sono livelli per spegnerli.
+**Quando si controllano.** L'interprete valuta i contratti solo se glielo si chiede, come i tipi e i test:
+
+| comando | tipi | contratti | test |
+|---|---|---|---|
+| `./interpreter m` | no | no | no |
+| `./interpreter --typecheck m` | sì | no | no |
+| `./interpreter --contracts m` | no | sì | no |
+| `./interpreter -l m` (`--laws`) | no | sì | sì |
+| `./interpreter -c m` (`--check`) | sì | sì | sì |
+
+Si prova il programma con `-c`, che controlla tutto, e lo si usa senza: a contratti spenti le condizioni **non si valutano**, e il
+programma va veloce come se non ci fossero. Un `assert` falso allora passa in silenzio. Le condizioni chiamano solo func pure, quindi un
+programma corretto dà la stessa uscita nei due modi; non lo fa uno che conta di prendere con `catch` l'errore di un contratto: per
+una condizione che deve valere sempre, come il controllo di un dato letto da un file, si usa `if` con `raise`.
+
+- Sono contratti `pre`, `post` (anche ereditati, sezione 8.1), la freccia, `assert`, `assume`, `invariant`, i blocchi `begin`, `state` e gli
+  stati delle classi (`docs/classi in cpl2.md` 9).
+- Gli errori delle operazioni (un indice fuori range, `nil` in una somma, un trabocco, la divisione per zero) ci sono sempre.
+- Un `.pcd` compilato prima che ci fosse l'opzione controlla sempre i suoi contratti: basta ricompilarlo.
+- Il corpo di una func `native auto` tradotta in C++ controlla sempre tipi e contratti; i `pre` e i `post` della sua firma, quando la
+  chiama cpl2, seguono l'opzione.
+
+Tutti gli errori di contratto mostrati in questo manuale si vedono con `-c` o `--contracts`.
 
 ---
 
@@ -530,7 +552,7 @@ proc paga(Conto! c)
 end
 ```
 
-`paga(ConCommissione())` si ferma sulla riga del `post` di `Conto`, sempre, anche senza `-c`:
+`paga(ConCommissione())` si ferma sulla riga del `post` di `Conto` (con `-c` o `--contracts`):
 
 ```
 m:5: m.ConCommissione.Preleva does not keep the post of m.Conto.Preleva
@@ -718,7 +740,7 @@ l'esecuzione si fermerebbe prima.
 - **Contratti ereditati:** quelli dei metodi generici; gli invarianti che una derivata aggiunge su un attributo ereditato. Le
   leggi delle funzioni astratte ci sono, come test e, se a una riga, come ipotesi di `verify`
   (`docs/leggi in cpl2.md`); `verify` non le dimostra e non usa quelle con un corpo.
-- Livelli per spegnere i controlli a runtime (`--contracts`), e la rimozione dal `.pcd` dei controlli
+- Spegnere solo una parte dei contratti (per esempio i `post`), e la rimozione dal `.pcd` dei controlli
   dimostrati da `verify` (il formato `CALL <n> V` esiste, ma `verify` non riscrive ancora niente).
 - `old` che fotografa il contenuto di un contenitore, e `old(espressione)`.
 - **Purezza:** la mutazione degli oggetti in una funzione pura (`a[i] :=`, `o.x :=` su un altro

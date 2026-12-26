@@ -10,7 +10,8 @@ interrompe il programma con un errore a runtime quando e' falsa.
 ### Requirement: Un assert vero non fa niente
 
 `assert <condizione>` e `assert <condizione> : <messaggio>` SHALL proseguire senza effetti quando
-la condizione vale `true`, con e senza `--typecheck`.
+la condizione vale `true`. Senza il controllo dei contratti (capability `runtime-checks`) SHALL NOT valutare
+ne' la condizione ne' il messaggio.
 
 #### Scenario: condizione vera
 - **WHEN** il programma esegue `assert 1<2`, poi `assert 1<2 : "mai"` e poi `? "dopo"`
@@ -22,7 +23,7 @@ la condizione vale `true`, con e senza `--typecheck`.
 
 ### Requirement: Un assert falso interrompe il programma
 
-Quando la condizione vale `false`, l'esecuzione SHALL fallire con un errore a runtime riportato come
+Quando si controllano i contratti e la condizione vale `false`, l'esecuzione SHALL fallire con un errore a runtime riportato come
 gli altri (`<modulo>:<riga>: <messaggio>` su stderr, codice d'uscita 1, riga dell'`assert`): il
 messaggio SHALL essere `assert failed` nella forma senza messaggio, e `assert: <testo>` nella
 forma `assert <condizione> : <messaggio>`, dove `<testo>` e' il valore del messaggio come lo
@@ -57,7 +58,8 @@ Una condizione che non vale `true` ne' `false` (compreso `nil`) SHALL far fallir
 
 Ogni chiamata scritta nella condizione o nel messaggio di un `assert` SHALL controllare a runtime,
 prima di eseguire il chiamato, che sia puro (capability `pure-functions`); altrimenti SHALL essere
-l'errore a runtime `<nome> is not pure` alla riga dell'`assert`, con o senza `--typecheck`.
+l'errore a runtime `<nome> is not pure` alla riga dell'`assert`, quando
+l'`assert` si valuta.
 
 #### Scenario: assert con una funzione pura
 - **WHEN** si esegue `func int doppio(int n) pure`, `result := 2 * n`, `end`, `assert doppio(3) = 6`

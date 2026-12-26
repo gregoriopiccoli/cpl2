@@ -1,4 +1,5 @@
 inferenza_funzioni:17: type of e1 refuted
+  found vector[int, 20], expected vector[int, 10]
 inferenza_funzioni:25: infer n of p refuted
 inferenza_funzioni:34: infer n of p not proved
   possible counterexample: v1 = nil, v3 = nil
@@ -11,4 +12,5 @@ inferenza_funzioni:46: infer n of p refuted
 inferenza_funzioni:49: infer n of q not proved
   possible counterexample: a = <other value>
 inferenza_funzioni:52: type of f1 refuted
+  found nil, expected vector[int, 10]!
 verify: 0 proved, 6 refuted, 2 not proved

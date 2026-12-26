@@ -1,11 +1,14 @@
 metodo_print:9: class punto proved
 metodo_print:12: class vuota proved
 metodo_print:17: type of s not proved
+  found any, expected str!
   possible counterexample: n = nil, v = nil, c = <other value>
 metodo_print:19: type of result not proved
+  found any, expected str!
   possible counterexample: n = nil, v = 0, c = <other value>
 metodo_print:23: assert proved
 metodo_print:24: type of result not proved
+  found str, expected int
   possible counterexample: n = 0
 metodo_print:32: assert proved
 metodo_print:34: operand proved

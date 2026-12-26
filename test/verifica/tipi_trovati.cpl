@@ -1,0 +1,19 @@
+-- la riga found ..., expected ... (change tipo-trovato-atteso): nomi di altri moduli, letterali, tipi e func come valori
+import tipi_trovati_q
+class Sasso
+end
+class Prato(tipi_trovati_q.Erba)
+end
+proc a(any x, int|str y, tipi_trovati_q.Cibo! c)
+  tipi_trovati_q.mangia(Sasso())
+  tipi_trovati_q.mangia(tipi_trovati_q.Cibo())
+  tipi_trovati_q.mangia(c)
+  tipi_trovati_q.mangia(Prato())
+  tipi_trovati_q.tinta(3)
+  var int z := y
+  var tipi_trovati_q.Erba e := Sasso()
+  var Sasso s := Sasso
+  var (int: int) f := 3
+  var array[Sasso] g := [Sasso(), Prato(), 3]
+  var int w := tipi_trovati_q.mangia
+end

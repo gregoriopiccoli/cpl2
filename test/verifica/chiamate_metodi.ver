@@ -16,6 +16,7 @@ chiamate_metodi:50: assert proved
 chiamate_metodi:55: pre of A.m refuted
 chiamate_metodi:65: pre of A.m refuted
 chiamate_metodi:70: type of x refuted
+  found nil, expected int!
 chiamate_metodi:70: pre of A.m not proved
 chiamate_metodi:75: pre of A.solo refuted
 chiamate_metodi:80: pre of A.solo proved

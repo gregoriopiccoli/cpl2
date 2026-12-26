@@ -25,10 +25,15 @@ ipc_effetti:55: assert proved
 ipc_effetti:60: assert not proved
   possible counterexample: n = 0
 ipc_effetti:65: type of s not proved
+  found nil, expected ipc.Server!
 ipc_effetti:68: type of c not proved
+  found nil, expected ipc.Proxy!
 ipc_effetti:72: argument name of ipc.Object refuted
+  found int, expected str!
 ipc_effetti:75: argument obj of ipc.Register refuted
+  found nil, expected any!
 ipc_effetti:78: type of c refuted
+  found ipc.Server, expected ipc.Proxy
   counterexample: s = <other value>
 ipc_effetti:81: call of ipc.Proxy refuted
   error: ipc.Proxy: use ipc.Object

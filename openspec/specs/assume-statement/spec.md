@@ -11,7 +11,7 @@ c'è un dimostratore che lo usi senza dimostrarlo.
 Una condizione `true` non fa nulla; `false` SHALL essere un errore a runtime sulla riga
 dell'`assume`: `assume failed`, oppure `assume: <msg>` con il messaggio stampato; una condizione che
 non è un `bool` SHALL essere `assume: the condition is not a bool`. Il messaggio è valutato anche
-quando la condizione è vera. Con e senza `--typecheck`.
+quando la condizione è vera. Come un `assert`, si valuta solo quando si controllano i contratti.
 
 #### Scenario: assume vera
 - **WHEN** il programma esegue `assume 1<2` e poi `? "ok"`

@@ -778,7 +778,7 @@ Con `import param` un programma legge gli argomenti scritti nella riga di comand
 ./interpreter [opzioni dell'interprete] programma [argomenti del programma]
 ```
 
-**Quello che segue il nome del programma è tutto suo**, anche un'opzione come `-c`: il controllo dei tipi si accende con
+**Quello che segue il nome del programma è tutto suo**, anche un'opzione come `-c`: i controlli si accendono con
 `./interpreter -c conta`, mentre in `./interpreter conta -c` l'opzione arriva a `conta`. Se nessun modulo importa `param`, gli argomenti non
 servono a niente e alla fine l'interprete lo dice: `note: conta does not import param: its arguments are ignored: -c`.
 

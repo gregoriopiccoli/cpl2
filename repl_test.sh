@@ -105,7 +105,7 @@ input '? 1';                                                     caso "programma
 input 'var int s := 0' 'for each int v in [1, 2, 3] while v < 3 until s > 0' '  s := s + v' 'end' '? s'; caso "while e until nella testa di un for each" 0 "1" "" -- "$I" -i
 input 'func int p() generator' '  yield 1' '  yield 2' 'end' 'var any g := p()' '? g.Next()' '? g.Next(), g.Eof()'; caso "un generatore fra piu' pezzi" 0 $'1\n2true' "" -- "$I" -i
 input 'class C' '  proc Done()' '    ? "via"' '  end' 'end' 'var C c := C()' 'var C d := C()' 'd.Done()' '? 1'; caso "Done alla fine della sessione" 0 $'via\n1\nvia' "" -- "$I" -i
-input 'var any state := 1' '? state' 'import file' 'var file.MemFile m := file.MemFile()' 'state m.Opened, \' ' m.Readable' 'switch state m' 'case Opened' '? "aperto"' 'end' 'state m.Closed'; caso "state, il nome e il comando" 0 $'1\naperto' "stdin:1: state: m is not in state file.MemFile.Closed" -- "$I" -i
+input 'var any state := 1' '? state' 'import file' 'var file.MemFile m := file.MemFile()' 'state m.Opened, \' ' m.Readable' 'switch state m' 'case Opened' '? "aperto"' 'end' 'state m.Closed'; caso "state, il nome e il comando" 0 $'1\naperto' "stdin:1: state: m is not in state file.MemFile.Closed" -- "$I" -i --contracts
 # --- opzioni
 input 'var int n := "a"' '? 3';                                  caso "con il check di tipo" 0 "3" "is not compatible with type int" -- "$I" -i -c
 input '';                                                        caso "con la misura" 1 "" "-i and -b cannot be combined" -- "$I" -i -b prog.pcd

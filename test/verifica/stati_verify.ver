@@ -20,6 +20,7 @@ stati_verify:52: assert proved
 stati_verify:54: assert proved
 stati_verify:56: assert refuted
 stati_verify:61: type of v refuted
+  found Conto, expected Conto.Attivo
 stati_verify:64: state of Pila.cima proved
 stati_verify:67: type of b proved
 stati_verify:68: assert proved

@@ -476,6 +476,15 @@ static Val nuovoDi(Ctx& c,Ty t,bool approx){
 // ---------------------------------------------------------------------------------------------
 // gli obblighi
 
+// change tipo-trovato-atteso: il tipo di un valore per la riga "found T, expected U": le etichette che puo' avere (0 nil,
+// 1 int, 2 bool, 3 altro) si chiedono al solver solo quando l'obbligo non e' dimostrato
+struct Trovato {
+  string tag[4];
+  string nome;               // il tipo quando l'etichetta e' 3, "" se non lo si sa
+  string prima, dopo;        // un letterale: array[ ... ], gli elementi in el
+  bool tupla=false;
+  vector<Trovato> el;
+};
 struct Obbligo {
   int riga;
   long seq;
@@ -497,6 +506,8 @@ struct Obbligo {
   // change contratti-ereditati: su un cammino certo e' confutato anche con valori approssimati, se nessun valore
   // possibile lo soddisfa
   bool sempre=false;
+  string atteso;                        // change tipo-trovato-atteso: "" se non si sa scrivere
+  shared_ptr<Trovato> trovato;
 };
 
 static vector<Obbligo> obblighi;
@@ -1967,6 +1978,11 @@ struct Esec {
     if (T.t==T_ANY) return;
     bool approx=v.approx;      // il marchio non dipende dal valore del contenitore
     string e=entra(T,v,approx);
+    tipiInizio(tipoMsg(T),v);
+    obbligoElemento1(r,e,approx);
+    tipiFine();
+  }
+  void obbligoElemento1(const Val& r,string e,bool approx){
     if (r.marchioEsatto) {
       if (e=="true") return;
       e=C().def("Bool",e);
@@ -1990,6 +2006,107 @@ struct Esec {
   // e non si suppongono; l'obbligo si confuta anche con valori approssimati (Obbligo::sempre)
   string prePromessa;
   bool preAllargabile=false, sempreCorr=false;
+  // ---- change tipo-trovato-atteso
+  string attesoCorr;
+  shared_ptr<Trovato> trovatoCorr;
+  // il nome di una classe o di un enum come si legge dal programma verificato: Erba, q.Erba
+  static string nomeMsg(string n){
+    if (!n.empty() && (n[0]=='@' || n[0]=='&')) {
+      n=n.substr(1);
+      return M==&principale || n.find('.')!=string::npos?n:M->nomeQ+"."+n;
+    }
+    return qualifica(M,&principale,n);
+  }
+  static string tipoMsg(const TipoS& T){
+    if (T.with>=0) { TipoS B=T; B.with=-1; string b=tipoMsg(B); return b.empty()?"":b+" with(...)"; }
+    string bang=T.t==T_OTHERN || T.t==T_CLSN?"!":"", n;
+    switch (T.t) {
+      case T_INT: return "int";
+      case T_INTN: return "int!";
+      case T_BOOL: return "bool";
+      case T_BOOLN: return "bool!";
+      case T_ANY: return "any";
+      case T_CLS: case T_CLSN: {
+        size_t d=T.cls.find('$');
+        if (d==string::npos) { n=nomeMsg(T.cls); return n.empty()?"":n+bang; }
+        string b=T.cls.substr(0,d);
+        auto c=classiLette.find(b);
+        if (c==classiLette.end()) return "";
+        auto s=c->second.stati.find(atoi(T.cls.c_str()+d+1));
+        return s==c->second.stati.end() || s->second.nome.empty()?"":nomeMsg(b)+"."+s->second.nome+bang;
+      }
+      case T_OTHER: case T_OTHERN: break;
+      default: return "";
+    }
+    if (eUnione(T)) {
+      for (const TipoS& a:T.args) { string x=tipoMsg(a); if (x.empty()) return ""; n+=(n.empty()?"":"|")+x; }
+      return bang.empty()?n:"("+n+")!";
+    }
+    if (T.cls.compare(0,3,"#e:")==0) { n=nomeMsg(T.cls.substr(3)); return n.empty()?"":n+bang; }
+    if (eFile(T.cls)) {
+      int k=statoDiFile(T.cls);
+      static const char* f[]={".Opened",".Closed",".Readable",".Writable"};
+      static const char* s[]={".Closed",".Bound",".Listening",".Connected"};     // statoDi
+      if (k>3) return "";
+      return nomeFile(T.cls)+(k<0?"":eSocket(T.cls)?s[k]:f[k])+bang;
+    }
+    if (T.cls=="#server" || T.cls=="#proxy") return (T.cls=="#server"?"ipc.Server":"ipc.Proxy")+bang;
+    if (genereContenitore(T.cls)) {
+      if (T.args.empty()) return "";
+      for (const TipoS& a:T.args) { string x=tipoMsg(a); if (x.empty()) return ""; n+=(n.empty()?"":", ")+x; }
+      return T.cls.substr(1)+"["+n+"]"+bang;
+    }
+    return T.cls.size()>1 && T.cls[0]=='#'?T.cls.substr(1)+bang:"";
+  }
+  // un'istanziazione di una classe generica: vector[int, 10]
+  static string istanzaMsg(const string& templ,const PElementi& args){
+    string n=nomeMsg(templ), a;
+    if (n.empty() || !args) return "";
+    for (const Val& x:*args) {
+      string s;
+      if (x.tipo || !x.classe.empty()) s=tipoMsg(tipoCompleto(x));
+      else if (x.tag=="1" && !x.approx && interoLetterale(x.i)) s=x.i.compare(0,3,"(- ")==0?"-"+x.i.substr(3,x.i.size()-4):x.i;
+      else if (x.tag=="2" && (x.b=="true" || x.b=="false")) s=x.b;
+      if (s.empty()) return "";
+      a+=(a.empty()?"":", ")+s;
+    }
+    return a.empty()?"":n+"["+a+"]";
+  }
+  Trovato trovatoDi(const Val& v,int prof=0){
+    Trovato r;
+    for (int k=0;k<4;k++) r.tag[k]=tagE(v,k);
+    // un tipo, una classe, una func usati come valori: l'etichetta non conta
+    string cosa;
+    if (!v.classe.empty()) cosa="class "+nomeMsg(v.classe);
+    else if (v.tipo || v.istTipo || !v.modello.empty()) cosa="a type";
+    else if (v.simbolo || !v.nativo.empty()) cosa="a module";
+    else if (!v.func.empty() && v.di.compare(0,1,"@")!=0) {
+      auto j=unitaPerNome.find(v.func);
+      cosa=string(v.modF?"func or proc ":j!=unitaPerNome.end() && !unita[j->second].func?"proc ":"func ")+
+           (v.modF?v.modF->nomeQ+"."+v.func:nomeMsg("&"+v.func));
+    }
+    else if (!v.metodo.empty() || v.ric || v.bi>=0 || !v.generica.empty()) cosa="a func or proc";
+    if (!cosa.empty()) { for (string& t:r.tag) t="false"; r.tag[3]="true"; r.nome=cosa; return r; }
+    if (v.istArgs) r.nome=istanzaMsg(v.istTempl,v.istArgs);
+    else if (genereContenitore(v.di)) {
+      string g=v.di.substr(1);
+      if (v.elementi && !v.elementi->empty() && v.elementi->size()<=50 && prof<4) {
+        r.prima=g+"["; r.dopo="]"; r.tupla=v.di=="#tuple";
+        for (const Val& e:*v.elementi) r.el.push_back(trovatoDi(e,prof+1));
+      }
+      else if (v.dich) { TipoS T=*v.dich; T.t=conNil(T.t); r.nome=tipoMsg(T); }
+      if (r.nome.empty() && r.el.empty()) r.nome=v.di=="#array" || v.di=="#dict"?g+"[any]":g;
+    }
+    else if (!v.di.empty() && v.di!="|") { TipoS T; T.t=v.di[0]=='#'?T_OTHER:T_CLS; T.cls=v.di[0]=='#'?v.di:classeBase(v.di); r.nome=tipoMsg(T); }
+    else if (v.sugg) { TipoS T=*v.sugg; T.t=conNil(T.t); r.nome=tipoMsg(T); }
+    return r;
+  }
+  // i tipi dell'obbligo che segue; vanno tolti dopo (tipiFine)
+  void tipiInizio(const string& atteso,const Val& v){
+    attesoCorr=atteso;
+    if (!atteso.empty()) trovatoCorr=make_shared<Trovato>(trovatoDi(v));
+  }
+  void tipiFine(){ attesoCorr.clear(); trovatoCorr.reset(); }
   void obbligo(const string& nome,const string& ok,const string& cattivo,bool negato,bool approx,bool registra=true){
     if (!st.vivo) return;
     // un controllo implicito sempre vero non si elenca; assert, pre e post scritti si', anche ovvi
@@ -2013,6 +2130,7 @@ struct Esec {
       o.ingressi=ingressi; o.ctx=ctx;
       o.ipotesiC=conIpotesiC;
       o.gruppo=gruppoCorr; o.motivo=motivoCorr;
+      o.atteso=attesoCorr; o.trovato=trovatoCorr;
       obblighi.push_back(o);
     }
     // l'esecuzione prosegue solo se non c'e' stato un errore. Un errore certo (l'ipotesi e' false)
@@ -2286,7 +2404,11 @@ struct Esec {
             if (L.fonte[j]>=0) { controllaTipo(p.nome,p.t,p.cls,p.ts,L.vals[L.fonte[j]]); continue; }
             bool ap=false;
             // una derivata puo' avere un default che la base non ha
-            if (!p.def && entra(tipoParmS(p),vNil(),ap)=="false") obbligoFisso("type of "+p.nome,-1,"");
+            if (!p.def && entra(tipoParmS(p),vNil(),ap)=="false") {
+              tipiInizio(tipoMsg(tipoParmS(p)),vNil());
+              obbligoFisso("type of "+p.nome,-1,"");
+              tipiFine();
+            }
           }
           for (const Parm& p:g->parms) {
             if (!p.variadico || p.elem.t==T_UNK) continue;
@@ -2479,7 +2601,9 @@ struct Esec {
     if (u->risPar>=0 || u->ris==conNil(u->ris)) return;
     for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
     string ok=C().def("Bool",eNot(tagE(r->second.v,0)));
+    tipiInizio(tipoMsg(T),r->second.v);
     obbligo("type of result",ok,eNot(ok),true,r->second.v.approx);
+    tipiFine();
   }
 
   void controllaTipo1(const string& nome,const TipoS& T,const Val& v){
@@ -2490,6 +2614,11 @@ struct Esec {
     bool approx=v.approx;
     string ok=C().def("Bool",entra(T,v,approx));
     if (raccogliTipi) nonEntra(nome,v,ok);
+    if (ok!="true") tipiInizio(tipoMsg(T),v);
+    controllaTipo2(nome,T,v,ok,approx);
+    tipiFine();
+  }
+  void controllaTipo2(const string& nome,const TipoS& T,const Val& v,const string& ok,bool approx){
     // change moduli-verify: quando l'approssimazione viene solo da cio' che non si sa del tipo (una
     // classe di un altro modulo, un'istanza di classe ignota), fallisce di certo cio' che fallirebbe
     // per ogni risposta: la condizione con le incognite vere (ottimista), se il valore e' esatto
@@ -3243,8 +3372,10 @@ struct Esec {
     string ok=eOr(eAnd(eNil,nilOk),eAnd(eNot(eNil),ist?stessa:"false"));
     bool approx=ignoto || v.approx;
     if (ok=="false") approx=false;           // sbagliato qualunque sia il valore
-    if (approx) obbligo("type of "+nome,ok,eNot(ok),true,true);
-    else obbligo("type of "+nome,ok,eNot(ok),true,false);
+    string atteso=istanzaMsg(x.istTempl,x.istArgs);
+    tipiInizio(atteso.empty() || !x.istNonNil?atteso:atteso+"!",v);
+    obbligo("type of "+nome,ok,eNot(ok),true,approx);
+    tipiFine();
     if (erroreCerto) return valoreDichiarato(x,true);
     return r;
   }
@@ -3980,7 +4111,9 @@ struct Esec {
       if (ok=="true") continue;
       ok=C().def("Bool",ok);
       bool prima=erroreCerto;
+      tipiInizio(p.tipo,v);
       obbligo("argument "+p.nome+" of "+nome,ok,eNot(ok),true,approx);
+      tipiFine();
       erroreCerto|=prima;
     }
     // change contenitori-verify: un metodo che modifica il ricevente: modifiable prima delle
@@ -4218,7 +4351,7 @@ struct Esec {
     Obbligo o;
     o.riga=riga; o.seq=seq; o.nome=nome; o.ok="true"; o.cattivo="false"; o.negato=true;
     o.pc=st.pc; o.approx=st.approx; o.ctx=ctx;
-    o.fisso=fisso; o.errore=errore;
+    o.fisso=fisso; o.errore=errore; o.atteso=attesoCorr; o.trovato=trovatoCorr;
     obblighi.push_back(o);
   }
   // change astratte-verify: una func/proc astratta (chiusa da ABSTRACT, senza corpo). La sua chiamata
@@ -9713,6 +9846,7 @@ static int leggiPcd(const string& fn,string& versione){
       x.spreadFlag=fl.find('S')!=string::npos;
     }
     if (x.code<0 || x.code>MAX_PCODE) return 4;
+    if (x.code==P_CHECK) continue;                       // change opzioni-check: verify controlla sempre tutto
     x.write003=v003 && x.code==P_LOADX && x.op=="Write";
     prg.push_back(x);
     if ((x.op=="Print" && x.code!=P_LOADX && x.code!=P_STR_CONST) || x.op=="get_Print" ||
@@ -9940,6 +10074,45 @@ static void stampaDomande(){
     printf("verify: questions: %d open, %d outdated, %d ko, %d ask, %d ok\n",conti[0],conti[1],conti[2],conti[3],conti[4]);
 }
 
+// change tipo-trovato-atteso: il tipo trovato fra i valori che non soddisfano l'obbligo (dove). nil si nomina solo da
+// solo: un tipo senza ! lo comprende
+static string scriviTrovato(const Obbligo& o,const string& dove,const Trovato& T,bool attributi){
+  bool puo[4];
+  for (int k=0;k<4;k++) {
+    string m;
+    puo[k]=T.tag[k]=="true" || (T.tag[k]!="false" && chiedi(o,eAnd(dove,T.tag[k]),m,false,attributi)!="unsat");
+  }
+  string r;
+  auto metti=[&](const string& n){ r+=(r.empty()?"":"|")+n; };
+  if (puo[3]) {
+    string n=T.nome;
+    if (!T.el.empty()) {
+      vector<string> v;
+      for (const Trovato& e:T.el) {
+        string x=scriviTrovato(o,dove,e,attributi);
+        if (x.empty()) x="any";
+        if (T.tupla || find(v.begin(),v.end(),x)==v.end()) v.push_back(x);
+      }
+      if (!T.tupla && v.size()>1) v.erase(remove(v.begin(),v.end(),string("nil")),v.end());   // array[int] comprende nil
+      for (const string& x:v) n+=(n.empty()?"":T.tupla?", ":"|")+x;
+      n=T.prima+n+T.dopo;
+    }
+    if (n.empty()) return "any";
+    if (puo[1]) metti("int");
+    if (puo[2]) metti("bool");
+    metti(n);
+    return r;
+  }
+  if (puo[1]) metti("int");
+  if (puo[2]) metti("bool");
+  return r.empty() && puo[0]?"nil":r;
+}
+static void stampaTipi(const Obbligo& o,bool attributi){
+  if (!o.trovato || o.atteso.empty()) return;
+  string t=scriviTrovato(o,o.fisso!=-2?"true":eNot(o.ok),*o.trovato,attributi);
+  if (!t.empty() && t!=o.atteso) printf("  found %s, expected %s\n",t.c_str(),o.atteso.c_str());
+}
+
 int main(int argc,char** argv){
   initpcodetxt();
   leggiFirme();
@@ -10119,6 +10292,7 @@ int main(int argc,char** argv){
       if (o.fisso!=1 || tuttiOpzione) printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),g);
       if (o.fisso==0) printf("  error: %s\n",o.errore.c_str());
       if (o.fisso==-1 && !o.errore.empty()) printf("  reason: %s\n",o.errore.c_str());   // change reads-modifies
+      if (o.fisso!=1) stampaTipi(o,false);
       continue;
     }
     // change redef-e-liskov: i motivi delle classi derivate note, dimostrati o no
@@ -10204,6 +10378,7 @@ int main(int argc,char** argv){
     else aperti++;
     if (!dimostrato || tuttiOpzione) {
       printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),giudizio.c_str());
+      if (!dimostrato && motivi.empty()) stampaTipi(o,A);
       if (!cex.empty()) printf("  %scounterexample: %s\n",possibile?"possible ":"",cex.c_str());
       if (!motivi.empty() && giudizio!="refuted") printf("  reason: %s\n",motivi.c_str());
     }

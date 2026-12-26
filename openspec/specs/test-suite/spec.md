@@ -172,8 +172,8 @@ test sono superati e con codice di uscita 1 quando almeno un test e' fallito.
 
 `runtest` SHALL eseguire i test in modalita' normale e SHALL NOT usare l'opzione di misura
 dell'interprete, ne' confrontare l'output di una misura con un file `.out`. Le sole opzioni che
-`runtest` SHALL passare all'interprete sono `--typecheck` e, per i test completi, `--jit` e
-`--laws`, cosi' che i `test` di una fixture girino e un test fallito faccia fallire la fixture.
+`runtest` SHALL passare all'interprete sono `--check` e `--jit` per i test completi, `--typecheck` per i `.pcd`
+conservati, cosi' che i `test` di una fixture girino e un test fallito faccia fallire la fixture.
 
 #### Scenario: Nessuna tabella di misura nel confronto
 

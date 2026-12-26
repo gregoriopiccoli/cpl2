@@ -214,17 +214,27 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 `./interpreter [options] <path> [arguments]`: **options go before the path**; everything after it, `-c` and `--` included, belongs to
 the program (`param`, change modulo-param). Options have a long and a short spelling: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
-(report GC), `--typecheck`/`-c` (check di tipo nelle assegnazioni), `--jit` (only the long
+(report GC), `--check`/`-c` (all the checks: types, contracts, tests), `--typecheck` and `--contracts` (long only, one kind each), `--jit` (only the long
 spelling: recompile stale sources, see below), `--no-native` (long only: ignore the native libraries), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
-(run the program's `test` statements, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
-combinare (`./interpreter -b -c fib.pcd` misura con il check acceso).
+(run the program's `test` statements, with the contracts, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
+combinare (`./interpreter -b -c fib.pcd` misura con tipi e contratti controllati, senza i test; lo stesso con `-i`).
+
+**Checks** (change opzioni-check): **without options nothing is checked**, neither types nor contracts (owner's decision, 2026-12-26); `-c` checks everything. Contracts are `pre`, `post` (inherited too), `assert`, `assume`,
+`invariant`, `state`, class states. Wherever this file says that a contract is checked, it means with `--contracts`, `-l` or `-c`; errors of operations, built-in arguments and the rules at `ENDCLASS` are always there. The compiler emits
+`CHECK` (180, no operand, no version bump) before every piece of contract and every `old` save; the piece ends at its `PRE`, `POST`, `ASSERT`, `ASSUME`, `INVARIANT`, `STATE`, `STATE_PRE`, `GUARD`, `CLASS_INVARIANT`, `POSTS`, or at the `POP` after
+`VAR_STORE old.x`. `sistemaControlli` (end of `loadPcd`) removes the mark when contracts are on, the whole piece when they are off, so `run()` never sees it; `STATE_PRE` stays, turned off (`protetto` needs it), and in the cpl2 body of a `native` the
+piece is jumped over, because `numeraCorpo` counts the pcodes. **A new contract pcode needs a `CHECK` before it and a row in `sistemaControlli`.** A `.pcd` without `CHECK` (compiled earlier) always checks its contracts. `verify` drops `CHECK` in
+`leggiPcd`; `hashIstr` and `pcodeLeggi` skip it, so fingerprints and libraries of before stay good. A body translated to C++ always checks types and contracts. Callgrind, `fib(23)` with a `pre` and a `post`: 136.814.988 -> 91.005.455 without
+options (88.581.947 without contracts written), 164.920.972 with `-c` as before. Tests: `make && ./check_test.sh [<interpreter>]`, `test/pcd_vecchi/contratti_0_0_4.pcd`. Spec: `openspec/specs/runtime-checks` (plus requirements in
+`interpreter-cli`, `pcode-format`, `assert-statement`, `assume-statement`, `state-statement`, `inherited-contracts`, `test-suite`);
+the change is archived as `2026-12-26-opzioni-check`.
 
 ```sh
 ./compiler mio.cpl             # writes mio.pcd next to the source
 ./interpreter mio.pcd          # single run; the .pcd can be omitted: ./interpreter mio
 ./interpreter -b mio.pcd       # nanobench loop instead of a single run — ~30-60s for fib(34)
 ./interpreter --bench mio.pcd  # same thing, long spelling
-./interpreter -c mio.pcd       # esegue con il check di tipo acceso
+./interpreter -c mio.pcd       # esegue controllando tutto: tipi, contratti, test
 ./interpreter --help           # usage on stdout, exit 0
 ```
 
@@ -365,7 +375,7 @@ without running or measuring anything.
 Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
 accende solo con `--typecheck`/`-c`: senza l'opzione un'assegnazione incompatibile non viene
 rifiutata. I rami di rifiuto stanno in fondo a `test/type_check.cpl` dentro `try`/`catch`, e
-`runtest` passa `--typecheck` ai test completi (modalita' rigorosa); i casi manuali rimasti in
+`runtest` passa `--check` ai test completi (modalita' rigorosa); i casi manuali rimasti in
 `test/type_check_err.cpl` richiedono `-c` nella riga.
 
 **An unassigned `result`** (change risultato-assegnato): with `-c`, a func reaching `ENDFUNC` with
@@ -934,7 +944,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 171 of the 179 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 172 of the 180 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -1497,7 +1507,7 @@ only obligation is on an approximate path; same result with z3 4.8.12 and 4.13.3
 Spec: `openspec/specs/class-states` (plus a requirement in `contract-verifier`); the change is
 archived as `2026-12-13-stati-classi`.
 
-**`state` and `switch state`** (change istruzione-state): `state f.Opened[, g.Closed]` is a kind of `assert` that takes only states (always on, also without `-c`;
+**`state` and `switch state`** (change istruzione-state): `state f.Opened[, g.Closed]` is a kind of `assert` that takes only states (a contract, checked like `assert`;
 messages name the object as written); `switch state e` has `case Opened, Closed` (bare state names) and `case nil`; no `else` means no branch, not an error.
 **`state` is contextual**, not reserved: `passaToken` gives `TOK_STATE` only at the start of a statement followed on the same line by a name or `this`
 (`seguitoDaNome`), or after `switch`; `state := 1`, `state.x`, `state(1)` are the variable. P-code (no version bump, neither in `pcodejump[]`): `<object> STATE
@@ -1602,7 +1612,7 @@ module names and fields, not body locals — which `contrattiChiudi` moves to th
 (`corpo_eol` records it: after `IMPLEMENTS`/`LOCAL`, before the `pre`s); then `LOAD_LOCAL old.x
 <pos>`. The value is saved, not a copy of the content. Frame layout and compiler positions agree
 (hidden names are declared before body vars, the saves come before them in the text). Functions
-without contracts emit the same p-code as before. Not done: `--contracts` levels (laws of abstract
+without contracts emit the same p-code as before. Not done: turning off only some contracts (laws of abstract
 funcs are tests, see "Laws and tests"). The calls in a `pre`/`post` (and in `assert`/`assume`) carry the `P` flag: the callee must be
 pure (`<f> is not pure`, see "Pure functions"). A short form on the signature line is the arrow `A >>
 B` (see "Contract arrow"). Fixtures: `test/contratti.cpl`, `test/contratti_err.cpl`, `test/post_coda.cpl`,
@@ -2026,7 +2036,7 @@ Callgrind: start-up only (`fib(18)` 10.046.254 -> 10.046.836, method loop 50.962
 `domande_test.sh`. Manuals: `docs/classi in cpl2.md` 2.4, 2.5, 6, `docs/verify in cpl2.md` 5.4. Design notes: `liskov.cpl`. Spec: `openspec/specs/liskov-classes`,
 `attribute-narrowing` (plus requirements in `contract-verifier`, `native-translation`, `code-questions`); the change is archived as `2026-12-26-redef-e-liskov`.
 
-**Inherited contracts** (change contratti-ereditati): a method that redefines one of a base, or implements one of `<I>`, must also keep its `post`s: always checked, also without `-c`, after its own ones and before the invariants
+**Inherited contracts** (change contratti-ereditati): a method that redefines one of a base, or implements one of `<I>`, must also keep its `post`s: checked with the other contracts (change opzioni-check; at first always), after its own ones and before the invariants
 (`m.D.p does not keep the post of m.C.p[: msg]`, on the line of the base's `post`), with the parameter values **passed by the caller**, and only if the base's `pre`s (and state) held at entry; a `pre` that cannot be evaluated counts as false. A stricter `pre` is
 reported only by `verify`. P-code: `POSTS` (179, a no-op, no version bump) before the `post`s of a method (`contrattiChiudi`); a `.pcd` without it promises nothing; `hashIstr` and `pcodeLeggi` skip it. Runtime: `calcolaPromesse` at `ENDCLASS` fills
 `classObj::promesse` (what derived classes must keep) and `ereditate` (what this class's method must keep); a class `not liskov` adds none of its own but passes on those it got; `Init`, `Done` and generic methods are out, and so is a `post` naming a body variable or a
@@ -2034,7 +2044,7 @@ non-`@` parameter that the body assigns (`leggiPromessa`; **the same rule is in 
 `chiamaPromesse`: a frame of the base method for its head and `post`s, stopped by `pcodeAssert` through `thePromessa`; it runs with `ciclo()`, never `run()`. `corpoDiretto` refuses such methods. `verify`: `apriPromesse`/`chiudiPromesse` give `pre wider than C.m` and `post of C.m`
 (`Obbligo::sempre`: refuted also on approximate values when the path is certain and no value satisfies it); on a non-exact receiver `preNonEsatto` gives `pre of C.m`, never refuted nor assumed, and `preparaAttese`/`applicaAttese` assume the promised `post`s under their
 `pre`s; `inherited` is resolved (`Val::daCls`). Contracts of a class of another module are `not proved` with a reason. Callgrind: start-up only (`fib(18)` 10.046.555 -> 10.046.939, method loop 47.864.516 -> 47.868.203). Random hierarchies against a Python model:
-`contratti_casuali.py <first seed> <count> <dir> [<verify>]` (25 of them in `verify_test.sh`). Decided by the project owner (2026-12-26): no `pre` inherited, always on; an option turning **all** contracts off will be a change of its own. Not done: that option, invariants added by a derived class, contracts of
+`contratti_casuali.py <first seed> <count> <dir> [<verify>]` (25 of them in `verify_test.sh`). Decided by the project owner (2026-12-26): no `pre` inherited. Not done: invariants added by a derived class, contracts of
 generic methods. Fixtures: `test/contratti_ereditati.cpl` (+ `_mod`), `test/verifica/contratti_ereditati.cpl` (+ `_q`). Manuals: `docs/contratti in cpl2.md` 8.1, `docs/verify in cpl2.md` 5.4. Spec: `openspec/specs/inherited-contracts` (plus requirements in `contract-verifier`,
 `native-translation`); the change is archived as `2026-12-26-contratti-ereditati`.
 
@@ -2232,8 +2242,8 @@ computed even when the first is false), and each comparison uses `lt`/`le` of th
 types, int/float promotion and errors are those of `<`/`<=` alone. Fixture:
 `test/confronto_concatenato.cpl`.
 
-`assert <cond>` and `assert <cond> : <msg>` run (`ASSERT 1`/`ASSERT 2`, `pcodeAssert`, always on,
-with or without `-c`): a `true` condition does nothing, `false` is a runtime error on the line of
+`assert <cond>` and `assert <cond> : <msg>` run (`ASSERT 1`/`ASSERT 2`, `pcodeAssert`, checked with
+`--contracts` or `-c`): a `true` condition does nothing, `false` is a runtime error on the line of
 the `assert` — `assert failed`, or `assert: <msg>` with the message `print()`ed — and anything
 else is `assert: the condition is not a bool`. The message is evaluated even when the condition
 is true (the grammar emits it before `ASSERT`). It is a statement, not a call: `assert(c, "m")` is
@@ -3590,6 +3600,11 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   changed: `chiamate_builtin_modulo`, `chiamate_metodi`, `classi`. `verify` on every fixture 45.9 s ->
   47.1 s. Manual: `docs/verify in cpl2.md` 3, 5.4, 8. Spec: `openspec/specs/contract-verifier` (the change is
   archived as `2026-12-22-argomenti-nome-verify`).
+- **`found T, expected U`** (change tipo-trovato-atteso): a line under a `type of x`/`argument p of f` that is not proved. `tipiInizio(expected, value)`/`tipiFine()` around `obbligo()` store
+  `Obbligo::atteso`/`trovato` (`tipoMsg`, `trovatoDi`); `stampaTipi`, called by `main`, asks the solver which tags the failing values may have, only for the lines printed. The obligation's own line must keep
+  ending with the outcome: `elaborate` reads it. **A new genre or kind of type needs a case in `tipoMsg`, a new kind of `Val` one in `trovatoDi`.** No line when either type is unknown or both are
+  equal. Test: `test/verifica/tipi_trovati.cpl` (+ `_q`). Spec: `openspec/specs/contract-verifier`; the change is archived as
+  `2026-12-26-tipo-trovato-atteso`.
 - **`begin` blocks**: `inBlocco[k]` (computed in `dividiInUnita`) is the `BEGIN`/`ENDBEGIN`
   depth of each pcode. A block's `PRE` is the obligation `pre` in `M_UNITA` (a function's `PRE` stays
   a hypothesis there and `pre of f` in `M_TESTA`), its `POST` the obligation `post`; both are
@@ -3834,12 +3849,12 @@ make && ./runtest              # run every test in test/  (the default directory
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
   `mkdtemp()` directory — and a full test's interpreter **runs with that directory as its current
-  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --typecheck --jit --laws '<name>')`, change modulo-file),
+  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --check --jit '<name>')`, change modulo-file),
   so files a program writes with a relative path end up there too — removed at the end of the run even when tests failed. Only the `.cpl` files
   are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
   runs is the one `runtest` just compiled.
 - **Imported modules are compiled by `--jit`** (change runtest-jit): full tests run with
-  `./interpreter --typecheck --jit`, so a module without a `.pcd` in the temporary directory is
+  `./interpreter --check --jit`, so a module without a `.pcd` in the temporary directory is
   compiled from its `.cpl` by `./compiler` at the first `import`, whatever its name and whether it
   has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
   does not compile makes its importers fail (`run failed (code 1)`; the first shows the compiler's
@@ -3856,12 +3871,12 @@ make && ./runtest              # run every test in test/  (the default directory
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.
-- Full tests always run with **type checking on**: the command is `./interpreter --typecheck --jit
-  --laws`, the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
+- Full tests always run with **type checking on**: the command is `./interpreter --check
+  --jit`, the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
   check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
   as `run failed (code N)` before any comparison — which is why the rejection cases are wrapped in
-  `try`/`catch` (see above): under `runtest` they are verified with the check on. `--laws` (change
-  leggi-e-test) runs the fixture's `test` statements: a failing one makes the interpreter exit 1, so
+  `try`/`catch` (see above): under `runtest` they are verified with the check on. `--check` also turns on `--laws` (change
+  leggi-e-test), which runs the fixture's `test` statements: a failing one makes the interpreter exit 1, so
   the fixture fails as `run failed (code 1)`; the `test: ...` summary line goes to stderr and shows up
   in the report (only for fixtures that have a `test`). Failing `test`s live in compile-only fixtures
   (`test/leggi_falliti.cpl`), with the expected stderr in a comment.

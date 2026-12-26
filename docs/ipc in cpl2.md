@@ -624,6 +624,7 @@ controllo:9: assert proved
 controllo:10: assert not proved
   possible counterexample: n = 0
 controllo:14: type of c not proved
+  found nil, expected ipc.Proxy!
 verify: 1 proved, 0 refuted, 2 not proved
 ```
 

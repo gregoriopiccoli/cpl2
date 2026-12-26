@@ -1,5 +1,7 @@
 chiamate_builtin_modulo:4: arguments of At refuted
   error: too many parameters calling At
 chiamate_builtin_modulo:5: argument source of At refuted
+  found nil, expected str!
 chiamate_builtin_modulo:6: argument code of Chr refuted
+  found str, expected int!
 verify: 0 proved, 3 refuted, 0 not proved

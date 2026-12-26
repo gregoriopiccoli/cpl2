@@ -85,49 +85,6 @@ sono richieste con l'opzione di help, con codice di uscita 0.
 - **WHEN** l'utente esegue `./interpreter --help` ridirigendo stderr su `/dev/null`
 - **THEN** lo standard output contiene le istruzioni d'uso per intero, comprese le righe sulla derivazione `.pcd` e sul terminatore `--`
 
-### Requirement: Opzione di tipo-check `--typecheck` e `-c`
-L'interprete SHALL riconoscere l'opzione di tipo-check con le due grafie `--typecheck` e `-c`,
-prima del percorso, come opzione senza valore. Quando l'opzione e'
-presente, l'esecuzione o la misura del p-code indicato SHALL avvenire con il check di tipo
-attivato; quando e' assente, il check resta disattivato. La grafia a un solo trattino
-`-typecheck` non esiste: resta opzione sconosciuta.
-
-#### Scenario: Nome lungo dell'opzione
-- **WHEN** l'utente esegue `./interpreter --typecheck type_check_err.pcd` e il file e' un p-code valido
-- **THEN** l'interprete esegue il programma con il check di tipo attivato, come descritto nella spec `type-checking`
-
-#### Scenario: Nome corto dell'opzione
-- **WHEN** l'utente esegue `./interpreter -c type_check_err.pcd`
-- **THEN** l'interprete esegue il programma con il check di tipo attivato, come con la grafia `--typecheck`
-
-#### Scenario: Opzione in coda alla riga
-- **WHEN** l'utente esegue `./interpreter type_check_err.pcd -c`
-- **THEN** l'interprete esegue il programma senza il check, con `-c` come suo argomento
-
-#### Scenario: Opzione senza valore richiesta male
-- **WHEN** l'utente esegue `./interpreter -c=on type_check_err.pcd`
-- **THEN** l'interprete segnala su stderr che `-c` non accetta un valore, insieme alle istruzioni d'uso, e termina con codice di uscita 1
-
-#### Scenario: Grafia a un solo trattino
-- **WHEN** l'utente esegue `./interpreter -typecheck type_check_err.pcd`
-- **THEN** l'interprete segnala `-typecheck` come opzione sconosciuta su stderr insieme alle istruzioni d'uso, non esegue nessun programma e termina con codice di uscita 1
-
-#### Scenario: Insieme all'opzione di misura
-- **WHEN** l'utente esegue `./interpreter -b -c fib.pcd` e `fib.pcd` e' un p-code valido
-- **THEN** l'interprete misura `fib.pcd` eseguendolo con il check di tipo attivato, e nessuna opzione richiede l'altra
-
-#### Scenario: Ripetizione della stessa opzione
-- **WHEN** l'utente esegue `./interpreter --typecheck -c fib.pcd`
-- **THEN** l'interprete esegue `fib.pcd` una sola volta con il check attivato, senza segnalare alcun errore per la ripetizione
-
-#### Scenario: Insieme al terminatore `--`
-- **WHEN** l'utente esegue `./interpreter -c -- fib.pcd`
-- **THEN** l'interprete esegue `fib.pcd` con il check attivato, perche' `fib.pcd` segue il terminatore e resta un percorso
-
-#### Scenario: Le istruzioni d'uso elencano l'opzione
-- **WHEN** l'utente esegue `./interpreter --help` e legge lo standard output
-- **THEN** le istruzioni d'uso riportano che il check di tipo si attiva con `--typecheck` o `-c` e che cosa fa, generate dalla stessa tabella delle altre opzioni
-
 ### Requirement: Opzione di help `-h` e `--help`
 L'interprete SHALL riconoscere l'opzione di help con le due grafie `--help` e `-h`, prima del percorso. Quando l'opzione e' presente SHALL stampare le
 istruzioni d'uso sullo standard output, SHALL NOT eseguire ne' misurare alcun programma e
@@ -466,7 +423,7 @@ sessione nel suo modulo. Le istruzioni d'uso SHALL elencare l'opzione.
 
 ### Requirement: L'opzione interattiva con le altre opzioni
 
-L'opzione interattiva SHALL combinarsi con `--typecheck`/`-c`, `--jit` e `--gc`. Con
+L'opzione interattiva SHALL combinarsi con `--check`/`-c`, `--typecheck`, `--contracts`, `--jit` e `--gc`. Con
 `--bench`/`-b` SHALL essere un errore di command line, `-i and -b cannot be combined`, seguito dalle
 istruzioni d'uso su stderr e dal codice di uscita 1.
 
@@ -491,7 +448,7 @@ modalita' test (spec `law-tests`). Le istruzioni d'uso SHALL elencarla.
 - **THEN** i test non girano, e `--laws` e' un argomento del programma
 
 ### Requirement: Con quali opzioni si combina l'opzione dei test
-L'opzione dei test SHALL combinarsi con `--typecheck`/`-c`, `--jit` e `--gc`. Con `--bench`/`-b` o
+L'opzione dei test SHALL combinarsi con `--check`/`-c`, `--typecheck`, `--contracts`, `--jit` e `--gc`. Con `--bench`/`-b` o
 con `--interactive`/`-i` SHALL essere un errore di command line, `-l and -b cannot be combined` o
 `-l and -i cannot be combined`, seguito dalle istruzioni d'uso, con codice di uscita 1.
 
@@ -516,3 +473,25 @@ Se ci sono argomenti e durante l'esecuzione nessun modulo ha importato `param`, 
 #### Scenario: opzione scritta nel posto sbagliato
 - **WHEN** l'utente esegue `./interpreter fib.pcd -c` e `fib` non importa `param`
 - **THEN** il programma gira, e su stderr compare `note: fib does not import param: its arguments are ignored: -c`
+
+### Requirement: Opzione per controllare tutto
+L'interprete SHALL riconoscere `--check` e `-c`, prima del percorso, senza valore: equivalgono a `--typecheck --contracts --laws`. Con `-b` o `-i` SHALL accendere tipi e contratti senza i test.
+
+#### Scenario: tutto
+- **WHEN** si esegue `./interpreter -c m`
+- **THEN** si controllano tipi e contratti e girano i test di `m`
+
+#### Scenario: con la misura
+- **WHEN** si esegue `./interpreter -b -c fib`
+- **THEN** `fib` e' misurato con tipi e contratti controllati, senza test e senza errori
+
+### Requirement: Le opzioni dei singoli controlli
+L'interprete SHALL riconoscere `--typecheck` e `--contracts`, solo con il nome lungo, e `--laws` o `-l`, che SHALL accendere anche i contratti. Le istruzioni d'uso SHALL elencarle.
+
+#### Scenario: solo i tipi
+- **WHEN** si esegue `./interpreter --typecheck m` e `m` ha un `assert` falso
+- **THEN** l'`assert` non si valuta
+
+#### Scenario: una legge con un corpo
+- **WHEN** si esegue `./interpreter -l m` e un `post` di una legge e' falso
+- **THEN** il test fallisce

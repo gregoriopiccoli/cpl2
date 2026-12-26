@@ -478,8 +478,8 @@ Output (con `-c`):
 Qui `nv` è dichiarata `Pila.NonVuota`, ma dopo `togli()` la pila è vuota: `nv.NonVuota` e `(nv is
 Pila.NonVuota)` dicono `false`. Il tipo garantisce lo stato al momento dell'assegnazione, non dopo.
 
-Senza `-c` i parametri non si controllano, ma un metodo dello stato chiamato sull'istanza sbagliata
-fallisce comunque con il suo `pre` implicito: con l'esempio della sezione 6 senza `-c`, il primo
+Con `--contracts` da solo i parametri non si controllano, ma un metodo dello stato chiamato sull'istanza sbagliata
+fallisce comunque con il suo `pre` implicito (senza opzioni non si controlla niente): con l'esempio della sezione 6 il primo
 `mostra(p)` dà `4: cima: the instance is not in state m.Pila.NonVuota`.
 
 ### 6.2 Classi generiche
@@ -652,7 +652,7 @@ catch (error e)
 end
 ```
 
-Output (con e senza `-c`):
+Output (con `-c` o `--contracts`):
 
 ```
 aperto: riga
@@ -663,7 +663,7 @@ nessun canale
 
 - L'oggetto è un nome con i suoi punti e indici: `state f.Opened`, `state this.Opened`, `state reti.canali[i].Opened`. In un
   metodo lo stato dell'istanza si scrive `state this.Opened`.
-- `state` controlla **sempre**, anche senza `-c`, come `assert`. Rispetto ad `assert f.Opened` ha un messaggio più chiaro
+- `state` è un contratto, come `assert`: si controlla con `-c` o `--contracts`. Rispetto ad `assert f.Opened` ha un messaggio più chiaro
   (`state: f is nil`, `state: class m.Canale has no state Opend`) e accetta solo stati, non attributi.
 - `state` **non è una parola riservata**: una variabile può chiamarsi `state`. È il comando solo all'inizio di
   un'istruzione, seguito sulla stessa riga da un nome o da `this`; `state := 1`, `state.x := 1` e `state(1)` usano la variabile.

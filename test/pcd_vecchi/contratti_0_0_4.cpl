@@ -1,0 +1,55 @@
+-- compilato prima della change opzioni-check: senza CHECK i contratti si controllano con qualunque opzione
+proc prova(any f, any a ...)
+  try
+    f(a!)
+    ? "NON FALLITO"
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+class Conto
+  var int! saldo := 0
+  proc Preleva(int! n)
+    pre n > 0
+    saldo := saldo - n
+    post saldo = old.saldo - n
+  end
+  with saldo > 100 Ricco
+    proc Regala()
+      saldo := 0
+    end
+    var int! premio
+  end
+  proc Rompi()
+    saldo := -5000
+  end
+  invariant saldo > -1000
+end
+class Caro(Conto)
+  proc Preleva(int! n)
+    inherited(n)
+    saldo := saldo - 1
+  end
+end
+proc premia(any c)
+  c.premio := 1
+end
+proc ciclo()
+  for int i := 1 to 3
+    invariant i < 3
+  end
+end
+proc falso()
+  assert 1 = 2 : "falso"
+end
+proc stato(any c)
+  state c.Ricco
+end
+prova(Conto().Preleva, 0)
+prova(Caro().Preleva, 5)
+prova(Conto().Regala)
+prova(premia, Conto())
+prova(Conto().Rompi)
+prova(ciclo)
+prova(falso)
+prova(stato, Conto())

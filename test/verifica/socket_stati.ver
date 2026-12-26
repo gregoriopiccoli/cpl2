@@ -24,12 +24,14 @@ socket_stati:58: pre of Socket.Send proved
 socket_stati:60: post proved
 socket_stati:61: pre of Socket.Accept proved
 socket_stati:65: type of s refuted
+  found socket.Socket, expected socket.Socket.Connected!
 socket_stati:71: pre of Socket.Connect refuted
   counterexample: porta = 65536
 socket_stati:74: type of result proved
 socket_stati:75: type of result proved
 socket_stati:78: pre of Socket.Bind proved
 socket_stati:79: type of result not proved
+  found socket.Socket, expected socket.Socket.Connected!
 socket_stati:80: type of result proved
 socket_stati:83: pre of Socket.Send proved
 socket_stati:89: pre of Socket.Connect refuted
@@ -39,6 +41,7 @@ socket_stati:97: overflow proved
 socket_stati:97: pre of Socket.SetTimeout refuted
 socket_stati:102: pre of Socket.Accept proved
 socket_stati:102: type of c not proved
+  found nil, expected socket.Socket!
   possible counterexample: s = <other value>
 socket_stati:107: switch state covers every state proved
 socket_stati:109: assert proved

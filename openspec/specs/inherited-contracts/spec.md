@@ -6,7 +6,7 @@ I `post` che un metodo ridefinito deve mantenere da quelli delle basi e delle in
 ## Requirements
 
 ### Requirement: Una ridefinizione mantiene i post della base
-Un metodo che ne ridefinisce un altro SHALL rispettare, oltre ai suoi, i `post` promessi dalle basi e dalle interfacce della sua classe. Si SHALL controllare a ogni uscita normale, dopo i suoi `post` e prima degli invarianti, con e senza `-c`, comunque il metodo sia chiamato. Un `post` falso SHALL fermare la chiamata sulla riga del `post` con `<m>.<D>.<metodo> does not keep the post of <m>.<C>.<metodo>`, seguito da `: <msg>` se il `post` ha un messaggio.
+Un metodo che ne ridefinisce un altro SHALL rispettare, oltre ai suoi, i `post` promessi dalle basi e dalle interfacce della sua classe. Si SHALL controllare a ogni uscita normale, dopo i suoi `post` e prima degli invarianti, quando si controllano i contratti, comunque il metodo sia chiamato. Un `post` falso SHALL fermare la chiamata sulla riga del `post` con `<m>.<D>.<metodo> does not keep the post of <m>.<C>.<metodo>`, seguito da `: <msg>` se il `post` ha un messaggio.
 
 #### Scenario: una commissione
 - **WHEN** `Conto.Preleva(int! amount)` ha `post saldo = old.saldo - amount` e `ConCommissione` lo ridefinisce togliendo `amount + 1`

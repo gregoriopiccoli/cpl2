@@ -12,6 +12,7 @@ attributi_tipi:32: overflow refuted
 attributi_tipi:32: type of result proved
 attributi_tipi:37: modifiable proved assuming containers
 attributi_tipi:37: type of conta refuted
+  found str, expected int
   counterexample: p = <other value>
 attributi_tipi:44: operand proved assuming attributes
 attributi_tipi:46: class nome proved

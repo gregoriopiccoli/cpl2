@@ -1,12 +1,15 @@
 param_argomenti:5: type of s not proved
+  found nil, expected str!
 param_argomenti:15: assert proved
 param_argomenti:19: argument text of IntVal proved
 param_argomenti:32: assert proved
 param_argomenti:35: argument name of param.Opt refuted
+  found int, expected str!
   counterexample: k = 0
 param_argomenti:40: state k.Connected not proved
   possible counterexample: k = <other value>
 param_argomenti:41: pre of Socket.Recv proved
 param_argomenti:41: type of s not proved
+  found nil, expected str!
   possible counterexample: k = <other value>
 verify: 4 proved, 1 refuted, 3 not proved

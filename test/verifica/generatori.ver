@@ -7,6 +7,7 @@ generatori:24: assert not proved
 generatori:30: assert not proved
   possible counterexample: x = 1, x = 4611686018427387905
 generatori:36: type of yield refuted
+  found str, expected int
   counterexample: n = -9223372036854775808
 generatori:45: overflow proved
 generatori:45: type of yield proved
@@ -71,6 +72,7 @@ generatori:155: pre of generator.Next not proved
 generatori:162: assert not proved
 generatori:170: assert proved
 generatori:173: type of g refuted
+  found generator[int], expected generator[str]
 generatori:176: for each refuted
 generatori:183: operand proved assuming attributes
 generatori:186: invariant of conto proved assuming attributes

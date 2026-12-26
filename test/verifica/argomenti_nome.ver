@@ -2,6 +2,7 @@ argomenti_nome:12: pre of p refuted
 argomenti_nome:15: pre of p proved
 argomenti_nome:20: pre of p proved
 argomenti_nome:25: type of a refuted
+  found nil, expected int!
 argomenti_nome:25: pre of p not proved
 argomenti_nome:30: arguments of p refuted
   error: parameter 'c' not found calling p
@@ -30,6 +31,7 @@ argomenti_nome:69: arguments of incrementa refuted
 argomenti_nome:74: post proved
 argomenti_nome:78: assert proved
 argomenti_nome:81: type of element refuted
+  found str, expected int
 argomenti_nome:85: post proved
 argomenti_nome:89: assert proved
 argomenti_nome:94: pre of At refuted

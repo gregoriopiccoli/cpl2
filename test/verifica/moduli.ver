@@ -9,7 +9,9 @@ moduli:13: assert proved
 moduli:17: name k of moduli_q refuted
 moduli:21: name z of moduli_q refuted
 moduli:25: type of y refuted
+  found str, expected int
 moduli:29: type of p refuted
+  found any, expected moduli_q.punto
   counterexample: x = 0
 moduli:34: pre of moduli_q.punto.meta refuted
   counterexample: d = 0
@@ -18,6 +20,7 @@ moduli:39: assert proved
 moduli:40: operand not proved
 moduli:40: overflow not proved
 moduli:44: type of i refuted
+  found any, expected int!
   counterexample: p = nil, x = nil
 moduli:45: assert refuted
   counterexample: p = nil, x = 0

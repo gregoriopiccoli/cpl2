@@ -75,7 +75,7 @@ static void pcodeLeggi(int domande){
 		while (pos+l<emit_len && emit_buf[pos+l]!='\n') l++;
 		if (l+1>cap) {cap=l*2+16;op=realloc(op,cap);}
 		dopo=emit_leggi(pos,&cod,op,cap);
-		if (cod==P_POSTS) {pos=dopo;continue;}                 // change contratti-ereditati: solo un segno
+		if (cod==P_POSTS || cod==P_CHECK) {pos=dopo;continue;}   // contratti-ereditati, opzioni-check: solo segni
 		if (cod==P_QUESTION && !domande) {pos=dopo;continue;}   // change elaborazione: la traduzione non la vede
 		if (nP==capP) {capP=capP?capP*2:1024;theP=realloc(theP,capP*sizeof(istr));}
 		theP[nP].cod=cod;theP[nP].op=strdup(op);theP[nP].pos=pos;

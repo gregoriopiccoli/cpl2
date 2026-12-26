@@ -21,12 +21,17 @@ os_pipe:48: pre of os.Exec not proved
 os_pipe:49: pre of Pipe.Read not proved
   possible counterexample: cmd = <other value>
 os_pipe:53: type of u not proved
+  found nil, expected str!
 os_pipe:54: type of d not proved
+  found nil, expected datetime!
 os_pipe:55: type of b not proved
+  found nil, expected bool!
 os_pipe:56: type of r not proved
+  found nil, expected int!
 os_pipe:64: assert proved
 os_pipe:65: assert proved
 os_pipe:66: type of f refuted
+  found file.Pipe, expected file.File
 os_pipe:71: pre of Pipe.Read refuted
 os_pipe:75: pre of os.Exec refuted
 os_pipe:80: pre of os.Exec refuted
@@ -36,10 +41,12 @@ os_pipe:91: pre of os.Exec refuted
 os_pipe:95: pre of os.Exec refuted
 os_pipe:101: pre of os.Exec refuted
 os_pipe:105: argument input of os.Exec not proved
+  found any, expected Pipe|File
   possible counterexample: x = 0
 os_pipe:105: pre of os.Exec not proved
   possible counterexample: x = <other value>
 os_pipe:109: argument cmd of os.Exec not proved
+  found any, expected str|array[str]!
   possible counterexample: x = nil
 os_pipe:109: pre of os.Exec not proved
   possible counterexample: x = <other value>

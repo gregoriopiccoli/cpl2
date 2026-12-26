@@ -36,9 +36,9 @@ uscita reale.
 
 ```sh
 ./compiler prog.cpl            # scrive prog.pcd; gli errori vanno su stderr
-./interpreter -c prog.pcd      # -c accende il controllo dei tipi: usalo sempre
+./interpreter -c prog.pcd      # -c controlla tipi, contratti e test: usalo sempre
 ./interpreter -c --jit prog    # compila da solo il programma e i moduli importati
-./interpreter -c --laws prog   # esegue anche le istruzioni test
+./interpreter prog             # senza opzioni non controlla niente: un assert falso passa
 ./interpreter -c prog a.txt -v # quello che segue prog sono i suoi argomenti (import param)
 ./verify prog.pcd              # cerca di dimostrare i contratti (serve z3)
 ```
@@ -635,12 +635,13 @@ riga 19: array: index 5 out of range
 - `pre` e `post` vanno all'inizio del corpo (i `post` anche alla fine). `old.x` nel `post` è il valore di `x`
   all'ingresso. Forma breve sulla firma: `precondizione >> postcondizione`.
 - `assert cond : "messaggio"` è un'istruzione, senza parentesi.
+- I contratti si valutano solo con `-c` o `--contracts`: per un controllo che serve sempre usa `if` con `raise`.
 - `invariant cond` va all'inizio del corpo di un ciclo, o in una classe.
 - `pure`, dopo i parametri, dichiara una func senza effetti. Nei contratti si possono chiamare solo func `pure`.
 - `reads a, b` e `modifies c`, nello stesso punto, dicono quali variabili del modulo (o moduli importati) la funzione legge e modifica, comprese le
   funzioni che chiama; `nil` è nessuna. Non si combinano con `pure`. Le controlla `verify`, non l'interprete; sono facoltative. Con `modifies ?` la
   lista la scrive `elaborate`.
-- `test f(args) = valore` è una prova, eseguita solo con `--laws`. Scrivine per ogni func: è il modo previsto di
+- `test f(args) = valore` è una prova, eseguita solo con `-c` (o `--laws`). Scrivine per ogni func: è il modo previsto di
   provare il codice.
 
 ```cpl2
@@ -991,7 +992,7 @@ Errori che **non** danno alcun messaggio:
 - una riga che comincia con `+ b` o `- b`: è un'istruzione a sé, non la continuazione di quella sopra, se quella non finisce con `\`;
 - `result := x` in mezzo a una func: non esce, le righe dopo si eseguono comunque;
 - `7 / 2` quando si voleva `3`: dà `3.5`, e senza `-c` finisce anche in una variabile `int`. Per l'intero c'è `div`;
-- eseguire senza `-c`: i tipi sbagliati passano e il programma fallisce più avanti, o dà un risultato sbagliato.
+- eseguire senza `-c`: i tipi sbagliati e i contratti falsi passano, e il programma fallisce più avanti, o dà un risultato sbagliato.
 
 ## 16. Prima di consegnare il codice
 
@@ -999,4 +1000,4 @@ Errori che **non** danno alcun messaggio:
 2. Nessun `return`, `break`, `continue`, `==`, `!=`, `+=`, `then`, `new`, `self`.
 3. Ogni variabile, anche nella testa dei cicli, ha un tipo e un valore iniziale.
 4. Le conversioni in stringa passano da `Str()`, o da `?` con le virgole.
-5. Compila, esegui con `-c`, e correggi seguendo `modulo:riga`. Se ci sono dei `test`, aggiungi `--laws`.
+5. Compila, esegui con `-c`, e correggi seguendo `modulo:riga`: girano anche i `test`.

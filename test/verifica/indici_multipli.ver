@@ -3,4 +3,5 @@ indici_multipli:15: type of k proved
 indici_multipli:16: operand proved
 indici_multipli:16: assert proved
 indici_multipli:22: type of w refuted
+  found vector[int, 20], expected vector[int, 10]
 verify: 4 proved, 1 refuted, 0 not proved

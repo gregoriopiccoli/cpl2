@@ -1,14 +1,24 @@
 generi:8: type of o refuted
+  found int, expected str
 generi:11: type of s refuted
+  found int, expected str
 generi:17: type of d refuted
+  found date, expected datetime
 generi:20: type of d refuted
+  found datetime, expected date
 generi:23: type of s refuted
+  found float, expected str
 generi:26: type of a refuted
+  found tuple[int, int], expected array[int]
 generi:29: type of w refuted
+  found array[int], expected dict[int]
   counterexample: x = <other value>
 generi:32: type of s refuted
+  found bool, expected str
 generi:35: type of c refuted
+  found date, expected clocktime
 generi:38: type of t proved
 generi:39: type of y proved
 generi:45: type of s refuted
+  found nil, expected str!
 verify: 2 proved, 10 refuted, 0 not proved

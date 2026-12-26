@@ -1,15 +1,25 @@
 contenitori:5: type of a refuted
+  found array[int|str], expected array[int]
 contenitori:11: type of a refuted
+  found array[int], expected array[int!]
 contenitori:17: type of d refuted
+  found dict[int|str], expected dict[int]
 contenitori:20: type of t refuted
+  found tuple[int, int], expected tuple[int, str]
 contenitori:23: type of t refuted
+  found tuple[int, str, int], expected tuple[int, str]
 contenitori:26: type of a refuted
+  found array[array[int]|array[str]], expected array[array[int]]
 contenitori:29: type of b proved
 contenitori:32: type of b not proved
+  found array[int], expected array[float]
   possible counterexample: a = <other value>
 contenitori:36: type of b not proved
+  found array[any], expected array[str]
 contenitori:40: type of b not proved
+  found array[any], expected array[float]
 contenitori:43: type of result proved
 contenitori:46: type of p refuted
+  found array[str|int], expected array[str]
 contenitori:46: type of q proved
 verify: 3 proved, 7 refuted, 3 not proved

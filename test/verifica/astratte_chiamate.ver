@@ -13,6 +13,7 @@ astratte_chiamate:29: type of result proved
 astratte_chiamate:33: arguments of f refuted
   error: too many parameters calling f
 astratte_chiamate:33: type of result not proved
+  found any, expected int
 astratte_chiamate:37: type of result proved
 astratte_chiamate:42: implementation of f refuted
   error: abstract function called

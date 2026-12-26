@@ -296,7 +296,7 @@ classi non hanno ancora una stampa propria.
 
 ```sh
 ./interpreter -l prog          # l'opzione va prima del programma
-./interpreter -l -c prog       # con il controllo di tipo
+./interpreter -c prog          # con il controllo dei tipi: -c (--check) accende anche i test
 ```
 
 - Il programma principale gira **come senza l'opzione**; ogni `test` gira **nel punto in cui è
@@ -305,11 +305,12 @@ classi non hanno ancora una stampa propria.
 - Alla fine, se almeno un `test` è girato, su stderr: `test: <p> passed, <f> failed`, con `, <s>
   skipped` quando una legge è stata saltata. Il codice di uscita è 1 se almeno un test è fallito,
   altrimenti quello dell'esecuzione normale.
-- Si combina con `-c`, `--jit`, `--gc`; con `-b` o `-i` è un errore di command line (`-l and -b cannot
-  be combined`).
-- `runtest` esegue i test completi con `--laws`: un `test` che fallisce fa fallire la fixture.
+- Accende anche i contratti (`--contracts`): il corpo di una legge è fatto di `post`.
+- Si combina con `--typecheck`, `--jit`, `--gc`; con `-b` o `-i` è un errore di command line (`-l and -b cannot
+  be combined`). Con `-c -b` e `-c -i` i test non girano.
+- `runtest` esegue i test completi con `--check`: un `test` che fallisce fa fallire la fixture.
 
-Senza `-l` un `test` non valuta niente: né la funzione, né i campioni, né gli argomenti.
+Senza `-l` né `-c` un `test` non valuta niente: né la funzione, né i campioni, né gli argomenti.
 
 ---
 

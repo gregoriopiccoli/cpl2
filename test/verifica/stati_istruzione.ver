@@ -31,6 +31,7 @@ stati_istruzione:69: type of result proved
 stati_istruzione:73: type of result proved
 stati_istruzione:74: pre of Canale.Close proved
 stati_istruzione:75: type of result not proved
+  found Canale, expected Canale.Opened!
 stati_istruzione:78: type of result proved
 stati_istruzione:80: type of result proved
 stati_istruzione:83: state of Canale.Read proved

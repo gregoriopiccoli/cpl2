@@ -33,6 +33,9 @@ static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro
 // change leggi-e-test: --laws/-l esegue le istruzioni test del programma principale (il suo modulo
 // e' theNomePrincipale); main stampa il riepilogo dei contatori
 static int leggiOpzione=0;
+// change opzioni-check: --contracts, le condizioni dei contratti; --check/-c accende tipi, contratti e test
+static int contrattiOpzione=0;
+static int checkOpzione=0;
 static string theNomePrincipale;
 static int theTestPassati=0,theTestFalliti=0,theLeggiSaltate=0;
 
@@ -258,6 +261,7 @@ pcode* makePCode(int c,const char* s){
 	case P_YIELD: return new pcodeYield();
 	case P_QUESTION: return new pcodeQuestion();
 	case P_POSTS: return new pcodePosts();
+	case P_CHECK: return new pcodeCheck();
 	case P_NATIVE_ARGS: return new pcodeNativeArgs(atoi(s));
 	case P_NATIVE: return new pcodeNative(s);
 	case P_PURE_READ: return new pcodePureRead(s);
@@ -1482,6 +1486,46 @@ class procContextObj : public contextObj {
 
 // --- il sistema ---
 
+// change opzioni-check: CHECK segna dove comincia un pezzo di contratto; il pezzo finisce al primo pcode che lo controlla
+// (o al POP dopo il salvataggio di old.x). A contratti accesi si toglie il segno, a contratti spenti tutto il pezzo: run()
+// non vede niente in nessun caso. Un programma compilato prima non ha CHECK e controlla sempre i suoi contratti
+__attribute__((noinline,cold)) void pcodeProgram::sistemaControlli(){
+  vector<pcode*> v;
+  int nativo=-1;                                          // nel corpo cpl2 di una native: l'etichetta della fine
+  auto metti=[&](pcode* p){v.push_back(p);};
+  for (size_t i=0;i<prg.size();i++) {
+	pcode* p=prg[i];
+	int c=p->getCode();
+	if (c==P_NATIVE) nativo=static_cast<pcodeNative*>(p)->label;
+	else if (c==P_LABEL && p->getIntValue()==nativo) nativo=-1;
+	if (c!=P_CHECK) {metti(p);continue;}
+	if (contrattiOpzione) {delete p;continue;}
+	size_t f=i+1;
+	for (;f<prg.size();f++) {
+	  int d=prg[f]->getCode();
+	  if (d==P_PRE || d==P_POST || d==P_ASSERT || d==P_ASSUME || d==P_INVARIANT || d==P_STATE || d==P_STATE_PRE ||
+		  d==P_GUARD || d==P_CLASS_INVARIANT || d==P_POSTS) break;
+	  // pcodeVarStore si presenta come P_VAR
+	  if ((d==P_VAR || d==P_BLOCK_VAR_STORE) && theStringIntern.get(prg[f]->getIntValue()).compare(0,4,"old.")==0) {f++;break;}
+	}
+	if (f>=prg.size()) {metti(p);continue;}
+	if (prg[f]->getCode()==P_STATE_PRE) {
+	  delete p;
+	  static_cast<pcodeStatePre*>(prg[f])->spento=true;
+	  metti(prg[f]);
+	}
+	else if (nativo>=0) {                                 // la libreria conta le istruzioni del corpo: non si tolgono
+	  for (size_t k=i;k<=f;k++) metti(prg[k]);
+	  static_cast<pcodeCheck*>(p)->fine=(int)v.size()-1;
+	}
+	else for (size_t k=i;k<=f;k++) delete prg[k];
+	i=f;
+  }
+  prg.clear();
+  labelPos.clear();
+  for (pcode* p:v) add(p);
+}
+
 int pcodeProgram::loadPcd(string fn){
   {                                                       // nome di partenza: il file senza percorso ne' .pcd
 	size_t b=fn.find_last_of('/');
@@ -1509,6 +1553,7 @@ int pcodeProgram::loadPcd(string fn){
 	  return 0;
 	}
 	pcd.getline(line,2000);
+	bool conCheck=false;
 	bool malformato=false;                                // un INT_CONST fuori da 64 bit (interi-senza-trabocco)
 	while (!pcd.eof() && code!=P_PCODEEND) {
       code=((unsigned char)line[0])-31;
@@ -1531,6 +1576,7 @@ int pcodeProgram::loadPcd(string fn){
         else if (code==P_STORE_INIT) static_cast<pcodeStoreInit*>(p)->profondo=false;
       }
       if (code==P_MODULE_LOCAL) locale=true;
+      if (code==P_CHECK) conCheck=true;
       prg.push_back(p);
       // gestione delle label
       if (code==P_LABEL){
@@ -1546,6 +1592,7 @@ int pcodeProgram::loadPcd(string fn){
 	  cerr << fn << " has errors!" << endl;
 	  return 0;
 	}
+	if (conCheck) sistemaControlli();
     return 1;
   }
   // file non apribile: prima non diceva niente (vedi D4). Il messaggio nomina
@@ -1967,7 +2014,7 @@ __attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
   while (&prg.get(i)!=this) i++;
   pcs.clear();
   for (i++;i<prg.size() && !(prg.get(i).getCode()==P_LABEL && prg.get(i).getIntValue()==label);i++)
-	if (prg.get(i).getCode()!=P_LINE && prg.get(i).getCode()!=P_QUESTION) pcs.push_back(i);
+	if (prg.get(i).getCode()!=P_LINE && prg.get(i).getCode()!=P_QUESTION && prg.get(i).getCode()!=P_CHECK) pcs.push_back(i);
 }
 
 // le func/proc native di un programma appena letto (change librerie-native): apre la libreria accanto al
@@ -9588,6 +9635,8 @@ void pcodeStoreX::exec(interp& interpreter) const {
   interpreter.sp--;
 }
 
+void pcodeCheck::exec(interp& interpreter) const {if (fine>=0) interpreter.pc=fine;}
+
 void pcodeGoto::exec(interp& interpreter) const {
   //cout << "GoTo " << value << " at " << interpreter->prg->getLabelPos(value) << endl;
   int p=interpreter.prg->getLabelPos(value);
@@ -11355,6 +11404,7 @@ pcodeStatePre::pcodeStatePre(const string& s):spcode(s){
 
 // la classe come per inherited (lessicale, il template risolto sull'istanza), l'istanza del frame
 void pcodeStatePre::exec(interp& interpreter) const {
+  if (spento) return;
   contextObj* m=interpreter.prg->modulo;
   obj* i=interpreter.context->istanzaThis();
   if (m==nullptr || i==nullptr) throw domain_error("with: not inside a method");
@@ -12111,16 +12161,18 @@ static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
 static int interattivoOpzione=0;
-#define N_OPT 9
+#define N_OPT 11
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
   {"test",'t',NULL,"run the standard tests",CLI_OPZIONE,&testOpzione},
   {"gc",'g',NULL,"print the garbage collector report",CLI_OPZIONE,&gcOpzione},
-  {"typecheck",'c',NULL,"turn on type checking of assignments",CLI_OPZIONE,&tipocheckOpzione},
+  {"check",'c',NULL,"check everything: --typecheck --contracts --laws",CLI_OPZIONE,&checkOpzione},
+  {"typecheck",0,NULL,"check the types of assignments, parameters and results",CLI_OPZIONE,&tipocheckOpzione},
+  {"contracts",0,NULL,"check pre, post, assert, assume, invariant and state",CLI_OPZIONE,&contrattiOpzione},
   {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
   {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione},
-  {"laws",'l',NULL,"run the program and its test statements (laws and examples)",CLI_OPZIONE,&leggiOpzione},
+  {"laws",'l',NULL,"run the test statements too (laws and examples), with --contracts",CLI_OPZIONE,&leggiOpzione},
   {"no-native",0,NULL,"ignore the native libraries of the modules and run their cpl2 bodies",CLI_OPZIONE,&noNativeOpzione}
 };
 
@@ -12161,6 +12213,8 @@ int main(int argc, char** argv){
   helpOpzione=0;
   testOpzione=0;
   gcOpzione=0;
+  checkOpzione=0;
+  contrattiOpzione=0;
   tipocheckOpzione=0;
   jitOpzione=0;
   interattivoOpzione=0;
@@ -12176,6 +12230,13 @@ int main(int argc, char** argv){
     uso(stderr);
     return 1;
   }
+  // change opzioni-check: -l accende i contratti (una legge con un corpo e' fatta di post); -c tutto, ma con -b e -i
+  // senza i test
+  if (checkOpzione) {
+	tipocheckOpzione=contrattiOpzione=1;
+	if (!benchOpzione && !interattivoOpzione && !testOpzione) leggiOpzione=1;
+  }
+  if (leggiOpzione) contrattiOpzione=1;
   int rc=-1;
   {
     vector<string> riga;

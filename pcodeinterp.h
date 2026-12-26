@@ -1301,6 +1301,7 @@ public:
 class pcodeStatePre: public spcode {
 public:
   int classe,k,metodo;
+  bool spento=false;     // a contratti spenti (change opzioni-check): resta, perche' una ridefinizione ne tiene conto
   explicit pcodeStatePre(const string& s);
   virtual void exec(interp& interpreter) const override;
 };
@@ -1317,6 +1318,15 @@ public:
 class pcodeThis: public pcode {
 public:
   pcodeThis(){code=P_THIS;}
+  virtual void exec(interp& interpreter) const override;
+};
+
+// CHECK (change opzioni-check): resta nel programma solo nel corpo di una func native, a contratti spenti, e salta il
+// pezzo di contratto che segue; altrimenti lo toglie sistemaControlli
+class pcodeCheck: public pcode {
+public:
+  int fine=-1;
+  pcodeCheck(){code=P_CHECK;}
   virtual void exec(interp& interpreter) const override;
 };
 
@@ -1341,6 +1351,7 @@ public:
   const pcode& get(int i){return *prg[i];}
   int getLabelPos(int l){return labelPos[l];}
   int loadPcd(string fn);
+  void sistemaControlli();
   void putLabelPos(int id){
 	if ((int)labelPos.size()<=id) labelPos.resize(id+1);
  	labelPos[id]=prg.size()-1;

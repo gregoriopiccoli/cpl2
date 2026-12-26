@@ -3,12 +3,17 @@ classi:8: class bbb proved
 classi:10: class ccc proved
 classi:14: class ddd proved
 classi:23: type of b refuted
+  found aaa, expected bbb
 classi:31: type of d refuted
+  found nil, expected aaa!
 classi:34: type of b not proved
+  found aaa, expected bbb
   possible counterexample: x = <other value>, y = nil
 classi:35: type of a proved
 classi:38: type of z refuted
+  found str, expected bbb
 classi:41: type of b refuted
+  found ddd, expected bbb
 classi:44: type of x proved
 classi:44: operand not proved
   possible counterexample: n = nil
@@ -16,7 +21,9 @@ classi:44: overflow not proved
   possible counterexample: n = nil
 classi:44: type of result proved
 classi:47: type of b not proved
+  found aaa, expected bbb
 classi:50: type of x refuted
+  found nil, expected int!
 classi:53: name zzz refuted
   counterexample: n = nil
 classi:57: assert proved
@@ -28,12 +35,14 @@ classi:63: operand not proved
 classi:63: overflow not proved
   possible counterexample: n = -1
 classi:63: type of result not proved
+  found any, expected int
   possible counterexample: n = 0
 classi:66: operand not proved
   possible counterexample: n = nil
 classi:66: overflow not proved
   possible counterexample: n = nil
 classi:66: type of result not proved
+  found any, expected int
   possible counterexample: n = nil
 classi:69: type of result proved
 classi:75: name rr refuted

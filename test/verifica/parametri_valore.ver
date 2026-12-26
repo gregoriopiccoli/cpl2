@@ -7,6 +7,7 @@ parametri_valore:18: operand not proved
 parametri_valore:18: assert not proved
   possible counterexample: k = 1
 parametri_valore:23: type of a not proved
+  found any, expected int
 parametri_valore:24: type of b proved
 parametri_valore:25: operand proved
 parametri_valore:25: assert not proved

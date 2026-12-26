@@ -514,8 +514,8 @@
    9.4 i contratti dei metodi vincolati                                           FATTO
 
    Com'e' (docs/contratti in cpl2.md 8.1). DECISO il 2026-12-26:
-     - il post ereditato si controlla sempre, anche senza -c; un'opzione per spegnere tutti i
-       contratti sara' una change a parte
+     - il post ereditato si controlla con gli altri contratti: -c o --contracts (change
+       opzioni-check, che ha cambiato la prima scelta, "sempre")
      - legge i valori passati da chi chiama, non quelli che la ridefinizione assegna
      - senza pre la ridefinizione accetta tutto; un pre piu' severo lo dice solo verify
      - le interfacce <I> allo stesso modo; gli invarianti aggiunti da una derivata, dopo

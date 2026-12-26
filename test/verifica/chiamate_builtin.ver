@@ -1,6 +1,8 @@
 chiamate_builtin:14: argument find of At refuted
+  found int, expected str!
   counterexample: i = 0, s = nil
 chiamate_builtin:14: argument source of At refuted
+  found nil, expected str!
   counterexample: i = 0, s = nil
 chiamate_builtin:20: argument find of At proved
 chiamate_builtin:20: pre of At not proved
@@ -9,6 +11,7 @@ chiamate_builtin:27: pre of str.Left not proved
   possible counterexample: s = <other value>
 chiamate_builtin:28: pre of math.Sqrt proved
 chiamate_builtin:34: argument count of str.Left refuted
+  found nil, expected int!
   counterexample: s = <other value>, n = nil
 chiamate_builtin:34: pre of str.Left refuted
   counterexample: s = <other value>, n = -9223372036854775808

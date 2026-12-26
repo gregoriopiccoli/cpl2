@@ -19,7 +19,7 @@
 // anche in caso di fallimenti (D5). La directory dei test non viene toccata.
 // Nell'appoggio si copiano solo i .cpl, mai i .pcd di test/: i moduli importati
 // li compila --jit dell'interprete dal loro sorgente (change runtest-jit).
-// I test completi girano anche con --laws (change leggi-e-test): le istruzioni test di una
+// I test completi girano con --check, quindi anche con --laws (change leggi-e-test): le istruzioni test di una
 // fixture girano, e un test fallito fa uscire l'interprete con 1, quindi fallire la fixture.
 //
 // Il rapporto finisce interamente su stderr (D6), perche' il codice di uscita —
@@ -468,7 +468,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 
 	// esecuzione con ./interpreter in modalita' normale e senza nessuna opzione
 	// di misura (D4): la tabella di nanobench non entra mai nel confronto. Il
-	// check di tipo invece e' sempre acceso (--typecheck): e' l'unica opzione
+	// controllo invece e' sempre completo (--check: tipi, contratti, test): e' l'unica opzione
 	// passata, cosi' i test girano nella modalita' piu' rigorosa e un'assegnazione
 	// rifiutata fa fallire il test con il codice di uscita dell'interprete
 	if (eseguibile(BIN_INTERPRETE_QUI)!=0){
@@ -493,7 +493,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		fallito(rap,nome,motivo);
 		return;
 	}
-	rc=eseguiInterprete(appoggio,radice,"--typecheck --jit --laws",nome,catturato);
+	rc=eseguiInterprete(appoggio,radice,"--check --jit",nome,catturato);
 	if (rc!=0){
 		if (rc<0) snprintf(motivo,sizeof motivo,"run terminated abnormally");
 		else snprintf(motivo,sizeof motivo,"run failed (code %d)",rc);

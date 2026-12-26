@@ -1,5 +1,6 @@
 numeri_dal_testo:4: argument text of IntVal proved
 numeri_dal_testo:4: type of n not proved
+  found nil, expected int!
   possible counterexample: s = nil
 numeri_dal_testo:5: type of result proved
 numeri_dal_testo:9: argument text of IntVal proved
@@ -20,6 +21,7 @@ numeri_dal_testo:47: operand refuted
 numeri_dal_testo:51: operand refuted
   counterexample: a = <other value>
 numeri_dal_testo:55: argument text of IntVal refuted
+  found int, expected str
   counterexample: n = 0
 numeri_dal_testo:59: argument text of FloatVal proved
 numeri_dal_testo:59: type of result proved

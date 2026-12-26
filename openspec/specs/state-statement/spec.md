@@ -7,7 +7,7 @@ Definire l'istruzione `state <oggetto>.<Stato>`: come si riconosce senza riserva
 
 ### Requirement: state controlla lo stato di un oggetto
 
-`state <oggetto>.<Stato>` SHALL non fare niente se l'oggetto e' in quello stato, e SHALL essere un errore a runtime sulla riga dell'istruzione altrimenti. SHALL valere con e senza `--typecheck`.
+`state <oggetto>.<Stato>` SHALL non fare niente se l'oggetto e' in quello stato, e SHALL essere un errore a runtime sulla riga dell'istruzione altrimenti. E' un contratto: SHALL valere solo quando si controllano i contratti (capability `runtime-checks`).
 
 #### Scenario: oggetto nello stato
 - **WHEN** `f` e' un'istanza con lo stato `Opened` vero e il programma esegue `state f.Opened`

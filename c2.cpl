@@ -88,27 +88,31 @@ end
 
 -- ESEMPIO PER POST EREDITATO
 
-class Conto 
+class Conto not liskov
   var int! saldo:=0
   proc Preleva(int! amount)
-    pre amount>0
+    pre 0<amount<=1000 and saldo>=amount
     saldo:=saldo-amount
-    post saldo=old.saldo - amount
+    post saldo=old.saldo-amount
   end
+  proc Deposita(int! amount)
+    pre 0<amount<=1000 
+    saldo:=saldo+amount
+    post saldo=old.saldo+amount
+  end  
+  invariant 0<=saldo
 end
 
 class ConCommissione(Conto)
   proc Preleva(int! amount)
-    pre amount>0
-    amount:=amount+1
+    pre 0<amount<=1000 and saldo>amount
     inherited(amount)
-    post old.amount+1=amount
+    inherited(1)
+    post saldo=old.saldo-amount-1
   end
 end
 
 var Conto conto:=ConCommissione()
+conto.Deposita(100)
 conto.Preleva(10)
 ? 'saldo=',conto.saldo
-
-var int iii
-iii:="pippo"

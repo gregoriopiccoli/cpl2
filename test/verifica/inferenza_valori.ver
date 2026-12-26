@@ -1,7 +1,11 @@
 inferenza_valori:15: infer n of p refuted
 inferenza_valori:34: class A proved
 inferenza_valori:36: type of d1 refuted
+  found vector[int, 20], expected vector[int, 10]
 inferenza_valori:37: type of d2 refuted
+  found vector[int, 10], expected vector[str, 10]
 inferenza_valori:38: type of d3 refuted
+  found vector[int, 10], expected vector[int!, 10]
 inferenza_valori:41: type of d5 refuted
+  found vector[int, 30], expected vector[int, 10]
 verify: 1 proved, 5 refuted, 0 not proved

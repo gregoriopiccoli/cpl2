@@ -1,18 +1,24 @@
 unioni_alias_enum:13: type of u refuted
+  found float, expected int|str
   counterexample: x = <other value>
 unioni_alias_enum:18: assert proved
 unioni_alias_enum:22: type of u refuted
+  found nil, expected (int|str)!
   counterexample: i = nil
 unioni_alias_enum:26: type of u proved
 unioni_alias_enum:38: type of u not proved
+  found array[str], expected array[int]|str
   possible counterexample: a = <other value>
 unioni_alias_enum:43: type of v refuted
+  found str, expected array[int]
   counterexample: s = <other value>
 unioni_alias_enum:47: type of b proved
 unioni_alias_enum:52: type of c refuted
+  found int, expected colore
   counterexample: n = 0
 unioni_alias_enum:57: assert proved
 unioni_alias_enum:61: type of c refuted
+  found forma, expected colore
 unioni_alias_enum:65: type of k proved
 unioni_alias_enum:70: assert proved
 unioni_alias_enum:74: assert proved

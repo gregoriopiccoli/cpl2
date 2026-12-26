@@ -10,6 +10,7 @@ nomi_membri:44: class C proved
 nomi_membri:52: class D proved
 nomi_membri:56: name nonCe refuted
 nomi_membri:56: type of a not proved
+  found any, expected int
 nomi_membri:57: class E proved
 nomi_membri:62: member q of C refuted
 nomi_membri:66: member q of C refuted

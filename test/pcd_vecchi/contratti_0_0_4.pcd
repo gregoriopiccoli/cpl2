@@ -1,0 +1,285 @@
+#cpl20.0.4
+@2
+Iprova
+S
+xf
+S
+za
+}
+@3
+g0 1
+@4
+ïf 0
+ïa 1
+®
+G1 S
+K
+@5
+8NON FALLITO
+s1
+§1
+A0
+@6
+\error
+he.1 2
+@7
+ïe.1 2
+_Line
+G0
+8: 
+ïe.1 2
+_Message
+G0
+s3
+•1
+A2
+A1
+¶
+@8
+ß
+@9
+u
+@10
+JConto
+Ä0
+—1
+@11
+L
+â
+Zsaldo
+K
+@12
+IPreleva
+L
+â
+xn
+}
+S
+\saldo
+[old.saldo
+K
+@13
+ïn 0
+70
++
+Ç1
+@14
+\saldo
+ïn 0
+!
+asaldo
+K
+@15
+@16
+“
+@15
+\saldo
+ïold.saldo 1
+ïn 0
+!
+)
+É1
+u
+@17
+N
+Hwith.1
+}
+@17
+\saldo
+7100
++
+b
+K
+v
+¥1 0 17 Ricco
+@18
+IRegala
+}
+∂Conto 1 Regala
+@19
+70
+asaldo
+K
+@20
+u
+@21
+L
+â
+Zpremio
+µ1 premio
+K
+@22
+@23
+IRompi
+}
+@24
+75000
+%
+asaldo
+K
+@25
+u
+@26
+S
+Hinvariant.1
+}
+@26
+\saldo
+71000
+%
++
+b
+K
+v
+æ1 26 1
+Icampi.init
+}
+@11
+70
+asaldo
+K
+u
+@27
+
+@28
+JCaro
+\Conto
+Ä1
+—1
+@29
+IPreleva
+L
+â
+xn
+}
+@30
+^Caro Preleva
+ïn 0
+G1
+K
+@31
+\saldo
+71
+!
+asaldo
+K
+@32
+u
+@33
+
+@34
+Ipremia
+S
+xc
+}
+@35
+ïc 0
+71
+cpremio
+K
+@36
+u
+@37
+Iciclo
+}
+@38
+L
+´i.2
+K
+71
+73
+71
+ãi.2
+A3
+@39
+ïi.2 0
+73
+'
+Ω1
+@38
+ïi.2 0
+ç4
+@40
+éi.2
+B3
+A4
+K
+K
+@41
+u
+@42
+Ifalso
+}
+@43
+71
+72
+)
+8falso
+Å2
+@44
+u
+@45
+Istato
+S
+xc
+}
+@46
+ïc 0
+ÕRicco c
+@47
+u
+@48
+ïprova 0
+ïConto 1
+G0
+_Preleva
+70
+G2
+K
+@49
+ïprova 0
+ïCaro 2
+G0
+_Preleva
+75
+G2
+K
+@50
+ïprova 0
+ïConto 1
+G0
+_Regala
+G1
+K
+@51
+ïprova 0
+ïpremia 3
+ïConto 1
+G0
+G2
+K
+@52
+ïprova 0
+ïConto 1
+G0
+_Rompi
+G1
+K
+@53
+ïprova 0
+ïciclo 4
+G1
+K
+@54
+ïprova 0
+ïfalso 5
+G1
+K
+@55
+ïprova 0
+ïstato 6
+ïConto 1
+G0
+G2
+K
+k0

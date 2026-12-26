@@ -1,0 +1,10 @@
+-- importato da tipi_trovati.cpl
+class Cibo
+end
+class Erba(Cibo)
+end
+enum colore rosso, blu
+proc mangia(Erba c)
+end
+proc tinta(colore! c)
+end

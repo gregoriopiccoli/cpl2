@@ -1,2 +1,3 @@
 tipi_with_modulo:5: type of s refuted
+  found int, expected int! with(...)
 verify: 0 proved, 1 refuted, 0 not proved

@@ -2,14 +2,19 @@ tipi_with:12: post proved
 tipi_with:16: overflow refuted
   counterexample: i = 9223372036854775807
 tipi_with:19: type of result refuted
+  found int, expected int! with(...)
   counterexample: k = -9223372036854775808
 tipi_with:23: overflow proved
 tipi_with:23: type of i refuted
+  found int, expected int! with(...)
 tipi_with:26: type of x refuted
+  found int, expected int! with(...)
   counterexample: n = -9223372036854775808
 tipi_with:29: assert proved
 tipi_with:32: type of y refuted
+  found nil, expected int with(...)
 tipi_with:36: type of s not proved
+  found int, expected int! with(...)
   possible counterexample: lim = nil
 tipi_with:40: assert proved
 tipi_with:43: overflow proved

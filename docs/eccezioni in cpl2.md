@@ -34,7 +34,7 @@ end
 - **Almeno un ramo.** Un `try` ha almeno un `catch` o il `finally`; senza nessuno dei due è un errore
   di compilazione: `'try' needs a catch or a finally`.
 - **Un solo meccanismo.** Gli errori a runtime (divisione per zero, indice fuori range, tipo sbagliato
-  con `-c`, `pre` falso, ...) e i valori lanciati con `raise` sono **la stessa cosa**: tutti si
+  con `-c`, `pre` falso con `-c` o `--contracts`, ...) e i valori lanciati con `raise` sono **la stessa cosa**: tutti si
   prendono con `try`/`catch`.
 
 ---

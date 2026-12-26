@@ -1,0 +1,8 @@
+13: pre failed
+15: contratti_0_0_4.Caro.Preleva does not keep the post of contratti_0_0_4.Conto.Preleva
+18: Regala: the instance is not in state contratti_0_0_4.Conto.Ricco
+35: premio: the instance is not in state contratti_0_0_4.Conto.Ricco
+4: Rompi: the invariant of line 26 of contratti_0_0_4.Conto is false
+39: invariant failed
+43: assert: falso
+46: state: c is not in state contratti_0_0_4.Conto.Ricco

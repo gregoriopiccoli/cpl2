@@ -17,8 +17,10 @@ var_default:40: type of p proved
 var_default:43: default of u refuted
   error: u: type int|str has no default value
 var_default:43: type of u not proved
+  found any, expected int|str
 var_default:46: default of c refuted
   error: c: type colore has no default value
 var_default:46: type of c proved
 var_default:49: type of p refuted
+  found int, expected int with(...)
 verify: 12 proved, 7 refuted, 1 not proved

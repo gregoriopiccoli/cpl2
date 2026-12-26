@@ -211,10 +211,14 @@ var array[int] a := [1, "x"]
 
 ```
 m:9: type of h not proved
+  found Forma, expected Cerchio
   possible counterexample: f = <other value>, c = nil
 m:11: type of t refuted
+  found Testo, expected Forma
 m:12: type of s refuted
+  found int, expected str
 m:13: type of a refuted
+  found array[int|str], expected array[int]
 verify: 4 proved, 3 refuted, 1 not proved
 ```
 
@@ -232,6 +236,7 @@ end
 
 ```
 m:5: type of result refuted
+  found nil, expected int!
   counterexample: b = false
 ```
 
@@ -258,12 +263,16 @@ end
 ```
 $ ./verify --all m
 m:5: type of u refuted
+  found float, expected int|str
   counterexample: x = <other value>, i = nil, n = 0, s = <other value>
 m:6: type of w refuted
+  found nil, expected (int|str)!
   counterexample: x = <other value>, i = nil, n = 0, s = <other value>
 m:8: type of a refuted
+  found str, expected array[int]
   counterexample: x = <other value>, i = 0, n = 0, s = <other value>
 m:9: type of c refuted
+  found int, expected colore
   counterexample: x = <other value>, i = 0, n = 0, s = <other value>
 m:11: assert proved
 verify: 1 proved, 4 refuted, 0 not proved
@@ -427,7 +436,7 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 
 Le garanzie:
 
-- **`proved` non è mai sbagliato** per un'esecuzione con `--typecheck`. Un errore a runtime che
+- **`proved` non è mai sbagliato** per un'esecuzione con `-c` (tipi e contratti controllati). Un errore a runtime che
   capiterebbe prima sullo stesso percorso conta come "non violato": l'esecuzione non arriva lì.
 - **`refuted`** vuol dire che il controesempio porta all'errore su un percorso senza approssimazioni,
   **supponendo che ogni chiamata precedente ritorni normalmente** (come si suppone che passino i
@@ -453,6 +462,10 @@ Il riepilogo conta le dimostrazioni con un'ipotesi fra le `proved` e le dice fra
 `verify: 8 proved (1 assuming laws, 2 assuming attributes, 1 assuming containers), ...` (una con più
 ipotesi conta in ognuna).
 - **`not proved`** non dice niente: il "possibile controesempio" va controllato a mano.
+
+Sotto un obbligo di tipo (`type of x`, `argument p of f`) la riga `found T, expected U` dice il tipo dei valori che non vanno bene e
+quello che serviva. `found nil` vuol dire che solo `nil` non va bene; `found any` che del valore non si conosce il tipo. Manca quando
+uno dei due tipi non si sa scrivere, e quando c'è già una riga `reason:`.
 
 Nei controesempi un valore che non è `nil`, un intero o un bool (una stringa, un oggetto...) si scrive
 `<other value>`.
@@ -530,6 +543,7 @@ end
 
 ```
 m:2: type of a refuted
+  found nil, expected int!
   counterexample: x = 0
 m:3: assert refuted
   counterexample: x = 0
@@ -1111,8 +1125,10 @@ end
 ```
 $ ./verify --all es2
 es2:4: argument find of At refuted
+  found int, expected str!
   counterexample: i = 0, s = nil
 es2:4: argument source of At refuted
+  found nil, expected str!
   counterexample: i = 0, s = nil
 es2:8: pre of math.Sqrt refuted
   counterexample: n = -1
@@ -1445,6 +1461,7 @@ cs:2: modifiable proved assuming containers
 cs:2: type of element proved assuming containers
 cs:3: modifiable proved assuming containers
 cs:3: type of element refuted
+  found str, expected int
   counterexample: a = <other value>
 cs:7: index proved
 cs:7: index not proved

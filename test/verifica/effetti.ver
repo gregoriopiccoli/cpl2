@@ -55,6 +55,7 @@ effetti:107: operand not proved
 effetti:107: overflow not proved
   possible counterexample: this.n = -9223372036854775807
 effetti:107: type of result not proved
+  found any, expected int!
   possible counterexample: this.n = 0
 effetti:108: type of result proved
 effetti:109: class C proved

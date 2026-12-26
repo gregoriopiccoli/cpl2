@@ -1,8 +1,12 @@
 tipi:8: type of y refuted
+  found nil, expected int!
 tipi:12: type of b refuted
+  found int, expected bool
 tipi:18: type of n not proved
+  found any, expected int
   possible counterexample: s = <other value>
 tipi:27: type of result refuted
+  found nil, expected int!
   counterexample: x = nil
 tipi:28: type of result proved
 tipi:32: type of d proved

@@ -1,4 +1,5 @@
 risultato_non_nil:21: type of result refuted
+  found nil, expected int!
   counterexample: n = -6882980853002207233
 risultato_non_nil:23: type of result proved
 risultato_non_nil:29: overflow proved
@@ -6,8 +7,10 @@ risultato_non_nil:30: overflow not proved
   possible counterexample: n = -1
 risultato_non_nil:36: overflow proved
 risultato_non_nil:38: type of result not proved
+  found nil, expected int!
   possible counterexample: n = -1
 risultato_non_nil:50: type of d not proved
+  found nil, expected int!
   possible counterexample: n = 0
 risultato_non_nil:52: pre of viaAltra proved
 verify: 4 proved, 1 refuted, 3 not proved

@@ -243,6 +243,7 @@ int initpcodetxt(){
     pcodetxt[P_REDEF]=(char*)"REDEF"; //177
     pcodetxt[P_LISKOV]=(char*)"LISKOV"; //178
     pcodetxt[P_POSTS]=(char*)"POSTS"; //179
+    pcodetxt[P_CHECK]=(char*)"CHECK"; //180
     
     return 1;
 }

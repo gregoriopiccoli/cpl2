@@ -1,7 +1,10 @@
 deduzione_tipi:6: type of c proved
 deduzione_tipi:7: type of d proved
 deduzione_tipi:12: type of a not proved
+  found array[any], expected array[str]
 deduzione_tipi:13: type of b not proved
+  found dict[any], expected dict[str]
 deduzione_tipi:19: type of b not proved
+  found array[str], expected array[str!]
   possible counterexample: d = <other value>
 verify: 2 proved, 0 refuted, 3 not proved

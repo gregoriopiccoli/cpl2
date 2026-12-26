@@ -160,3 +160,14 @@ In un `.pcd` `0.0.2` o `0.0.3` il metodo `Write` di `file.File`, `file.MemFile` 
 #### Scenario: modulo 0.0.3 e programma 0.0.4
 - **WHEN** un programma `0.0.4` importa un modulo `0.0.3` e tutti e due chiamano `Write("a")` sullo stesso file
 - **THEN** solo quello del programma va a capo
+
+### Requirement: Il segno CHECK davanti ai contratti
+Il compilatore SHALL emettere `CHECK` prima di ogni pezzo di contratto e di ogni salvataggio di `old`, senza cambiare la versione del p-code. L'interprete SHALL toglierlo al caricamento, con tutto il pezzo quando i contratti non si controllano. `CHECK` SHALL NOT contare nelle impronte delle domande e delle librerie native, e `verify` SHALL ignorarlo.
+
+#### Scenario: nessun costo
+- **WHEN** si esegue senza opzioni una func con un `pre` e un `post`
+- **THEN** le sue chiamate eseguono gli stessi pcode della func senza contratti
+
+#### Scenario: libreria di prima
+- **WHEN** si ricompila solo il `.pcd` di un modulo con func `native auto` che hanno contratti
+- **THEN** la libreria costruita prima si usa ancora

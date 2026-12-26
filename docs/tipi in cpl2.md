@@ -21,8 +21,8 @@ Nei messaggi `m` sta per il nome del modulo.
   tipato) ha un **tipo dichiarato**, obbligatorio: `var int x`, `var any y`.
 - **Promozione.** Il tipo dichiarato **adatta sempre** il valore: un `int` assegnato a un `float`
   diventa un `float`, e un array aperto assegnato a un `array[int]` viene marcato.
-- **Controllo.** Il tipo dichiarato **controlla** il valore solo con `--typecheck` / `-c`: senza
-  l'opzione un'assegnazione incompatibile passa. `runtest` usa sempre `-c`.
+- **Controllo.** Il tipo dichiarato **controlla** il valore solo con `--typecheck`, o con `-c` che controlla
+  tutto (anche contratti e test): senza, un'assegnazione incompatibile passa. `runtest` usa sempre `-c`.
 - **Operatori.** Controllano **sempre** i tipi dei loro operandi: `1 + "a"` è un errore con o senza
   `-c`.
 - **`verify`.** Usa i tipi dichiarati per dimostrare che certi errori non possono capitare (vedi
