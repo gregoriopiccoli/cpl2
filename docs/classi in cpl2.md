@@ -424,8 +424,9 @@ end
 | attributo `p` | metodo `p` | errore: `'p' is a method in base class m.A and cannot be redefined as an attribute` |
 | metodo `x` | attributo `x` | errore: `attribute 'x' already defined in base class m.A` |
 
-La firma del metodo ridefinito non viene controllata: per la classe conta solo il nome. Le eccezioni
-sono tre, controllate alla fine della classe:
+Il metodo della derivata deve tenere la **firma** di quello della base, a meno che la base non sia `not liskov`
+(sezione 2.4); il tipo di un attributo si può restringere con `redef` (sezione 2.5). Tre altre regole, controllate come
+quelle alla fine della classe, valgono sempre:
 
 - un metodo `pure` si ridefinisce solo con un metodo `pure` (sezione 8.4);
 - un metodo generico si ridefinisce solo con un metodo generico, con gli stessi generi di parametri
@@ -445,6 +446,99 @@ dell'istanza**. Nell'esempio sopra `Animale.descrivi` chiama `verso()`, e su un 
 var Animale a := Cane("Rex")     -- ammesso anche con --typecheck
 ? (a is Cane), " ", (a is Animale)  -- true true
 ```
+
+### 2.4 La stessa firma, o `not liskov`
+
+Chi ha in mano un `Animale` può contare su quello che `Animale` promette, anche se l'oggetto è di una classe derivata. Per
+questo una ridefinizione tiene la firma del metodo della base:
+
+- una `proc` resta `proc`, una `func` resta `func`;
+- gli stessi parametri, nello stesso ordine, con lo stesso nome, lo stesso tipo e lo stesso modo (`@`, `...`, `*`); un
+  parametro con un valore di default lo deve avere ancora, anche diverso;
+- il risultato può essere di un tipo **più stretto** (`Erba!` al posto di `Cibo!`);
+- si possono **aggiungere** parametri in fondo, se chi non li passa non sbaglia: con un default, variadici, o di un tipo che
+  accetta `nil`.
+
+`Init` è fuori dalle regole. Di un metodo generico si confrontano nomi, numero e modo dei parametri, non i tipi.
+
+Qualche volta però il mondo non è fatto così: una mucca è un animale, ma non mangia tutto quello che un animale può mangiare.
+La classe base lo dice con `not liskov` in fondo all'intestazione, dopo le basi e `<I>`, e le derivate possono restringere:
+
+```
+class Cibo
+end
+class Erba(Cibo)
+end
+class Animale not liskov
+  proc Mangia(Cibo c)
+    ? "mangia"
+  end
+end
+class Mucca(Animale)
+  proc Mangia(Erba c)
+    ? "rumina"
+  end
+end
+
+var Animale a := Mucca()
+a.Mangia(Erba())                 -- rumina
+a.Mangia(Cibo())                 -- con -c: c: value <instance of m.Cibo> is not compatible with type <class m.Erba>
+```
+
+Il prezzo è l'ultima riga: una chiamata giusta per i tipi scritti può fallire quando il programma gira. `verify` elenca quelle
+a rischio (`docs/verify in cpl2.md` 5.4).
+
+Senza `not liskov` su `Animale`, la dichiarazione di `Mucca` è un errore, anche senza `-c`:
+
+```
+class m.Mucca: Mangia does not keep the signature of m.Animale.Mangia: parameter c is m.Erba, not m.Cibo (allowed only if m.Animale is 'not liskov')
+```
+
+La regola completa: un membro è **vincolato** se almeno una delle classi sopra che ce l'hanno non è `not liskov`. Quindi:
+
+- `Mucca` chiude di nuovo quello che `Animale` lasciava aperto: una `Frisona(Mucca)` deve prendere un `Erba c`, a meno che anche
+  `Mucca` sia `not liskov`;
+- una classe `not liskov` sotto una normale apre solo i membri nuovi: quelli ereditati li ha promessi un'altra.
+
+Al posto di `not liskov` si può scrivere `liskov`: `class Conto liskov` è la stessa cosa di `class Conto`, ma dice a chi legge
+che la scelta è voluta. Riguarda i membri che la classe lascia alle sue derivate, non quelli che lei stessa ridefinisce:
+`class Mucca(Animale) liskov` può ancora restringere `Mangia`, perché `Animale` è `not liskov`; non possono più farlo le
+derivate di `Mucca`. Un'altra parola è un errore: `only 'liskov' or 'not liskov' is allowed here, not 'liskow'`.
+
+`liskov` non è una parola riservata: vale solo lì. Le classi di un `.pcd` compilato prima di questa regola restano aperte, e
+non si controllano.
+
+### 2.5 Restringere un attributo: `redef`
+
+Un attributo ereditato non si dichiara di nuovo, ma una derivata può dargli un tipo più stretto con `redef`, se la classe che lo
+dichiara è `not liskov`:
+
+```
+class Persona not liskov
+  var Persona compagno
+  proc Entra(Persona p)
+    compagno := p
+  end
+end
+class Uomo(Persona)
+  redef Uomo compagno
+end
+
+var Persona p := Uomo()
+p.Entra(Uomo())
+? is(p.compagno, Uomo)           -- true
+p.Entra(Persona())               -- con -c: compagno: value <instance of m.Persona> is not compatible with type <class m.Uomo>
+```
+
+- L'attributo è lo stesso, non uno nuovo: cambia solo il tipo, per tutte le scritture su un `Uomo`, anche quelle dei metodi della
+  base. Il controllo c'è con `-c`, come per ogni assegnazione.
+- `redef T a, b` ne restringe più d'uno. Non prende un valore iniziale: quello della base resta, e con `-c` deve andare bene
+  anche per il tipo nuovo.
+- Il tipo nuovo deve essere un sottotipo di quello della base (`class m.B: redef x: str is not a subtype of int, its type in m.A`).
+  In una classe generica può nominare i parametri: `redef T valore`.
+- Lo stesso attributo arrivato da due basi con tipi diversi va ristretto nella derivata: `class m.C: attribute 'x' has different
+  types in m.A and m.B: narrow it with redef`.
+- Non si può mettere in un `with` di classe. `redef` non è riservata: vale solo all'inizio di una riga del corpo di una classe.
 
 ---
 
@@ -725,8 +819,9 @@ Regole:
   `Base`.
 - **Ereditata dalle derivate.** Una derivata di `Quadrato` è una `Forma` anche senza scriverlo.
 - **Combinabile con le basi.** `class C(A, B) <I, J>`: prima le basi, poi le interfacce.
-- **Controlla i nomi, non le firme.** `area` deve esistere in `Q`, ma il suo tipo non viene confrontato
-  con quello di `Forma.area`.
+- **Controlla anche le firme.** `Q.area` deve tenere la firma di `Forma.area` e un attributo deve avere lo stesso tipo, con le
+  regole della sezione 2.4: `class m.C: attribute x is str, not int as in m.I (allowed only if m.I is 'not liskov')`. Con
+  un'interfaccia `not liskov` contano solo i nomi.
 - **Nominale.** Una classe con gli stessi membri ma senza `<Forma>` non è una `Forma`.
 
 Derivazione e conformità a confronto:
@@ -1115,8 +1210,9 @@ classe derivata ha bisogno del suo segno. Quando conviene è in
 - **Antenati non diretti come qualificatori:** `X.m` con `X` antenato non diretto non c'è; si passa
   dalla base diretta che lo contiene. Non c'è nemmeno un modo di scegliere la base di `inherited`
   (`inherited(B1).p()`), né la chiamata qualificata degli accessori della base.
-- **Interfacce:** non controllano la firma dei metodi; l'eredità dei contratti (`pre`/`post`) delle
-  interfacce non c'è.
+- **Contratti ereditati:** `pre` e `post` di un metodo non si confrontano con quelli della base o dell'interfaccia, e non si
+  ereditano: si confrontano solo le firme.
+- **`redef`** con un valore iniziale (`redef T x := e`).
 - **Accesso statico alla classe:** è da vietare (`classi.cpl`). Oggi `Punto.x` vale `nil` e
   `Punto.m(...)` dà `calling unbound method`, tranne che nella chiamata qualificata della sezione 4.1.
 - **Attributi costanti:** un valore assegnato in `Init` invece che nella dichiarazione; la

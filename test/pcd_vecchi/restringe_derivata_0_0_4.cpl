@@ -1,0 +1,10 @@
+// p-code scritto prima della change redef-e-liskov (mai ricompilarlo); la base, base_rg, e' stata ricompilata dopo:
+// una classe di un .pcd di prima resta libera di restringere
+from base_rg import Cibo, Erba, Animal
+class Mucca(Animal)
+  proc Mangia(Erba c)
+    ? "mucca"
+  end
+end
+var Animal m := Mucca()
+m.Mangia(Erba())

@@ -1,0 +1,6 @@
+class A not liskov
+  var int x
+end
+class B(A)
+  redef int! y
+end

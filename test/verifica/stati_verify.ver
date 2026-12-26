@@ -34,8 +34,7 @@ stati_verify:95: assert proved
 stati_verify:102: operand refuted
   counterexample: this.n = nil
 stati_verify:104: class Aiuto proved
-stati_verify:107: type of result not proved
-  possible counterexample: this.aiuto = <other value>
+stati_verify:107: type of result proved
 stati_verify:111: class Servo proved
 stati_verify:114: state of Servo.lavora not proved
 stati_verify:121: operand refuted
@@ -50,4 +49,4 @@ stati_verify:133: state of Rubinetto.apri proved
 stati_verify:134: state of Rubinetto.chiudi not proved
   possible counterexample: r = <other value>, r.aperto = false
 stati_verify:137: pre of riempi proved
-verify: 33 proved (3 assuming containers), 7 refuted, 5 not proved
+verify: 34 proved (3 assuming containers), 7 refuted, 4 not proved

@@ -455,6 +455,9 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
 - Nei metodi gli attributi si usano per nome; `this.x` serve se un parametro ha lo stesso nome. Non c'è `self`.
 - Derivare: `class B(A)`. Chiamare la versione della base: `inherited(args)`. L'`Init` della base **non** parte da solo se
   la derivata ha il suo.
+- Un metodo ridefinito tiene la **stessa firma** (nomi e tipi dei parametri, `func` o `proc`); il risultato può essere più
+  stretto, i parametri aggiunti in fondo vogliono un default. Per restringere un parametro la base si dichiara
+  `class A not liskov`; allora una derivata può anche restringere un attributo: `redef Tipo x`. `class A liskov` è uguale a `class A`. Vale anche per `<I>`.
 - Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
   proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`), `Call(...)` per
@@ -946,6 +949,7 @@ cane 1
 | `var int x = 3` | `hint: use ':=' to assign` | `var int x := 3` |
 | `var x := 3` | `a declaration needs a type` | `var int x := 3` |
 | `var int x := 1⏎x += 1` | `unexpected '='` | `x := x + 1` |
+| `class A⏎proc p(int a)⏎end⏎end⏎class B(A)⏎proc p(str a)⏎end⏎end` | `p does not keep the signature of` | la stessa firma, o `class A not liskov` se le derivate devono restringere |
 | `state f.Opened := 1` | `unexpected ':='` | `state` afferma uno stato, non lo cambia: si chiama il metodo che lo cambia |
 | `if 1 == 1⏎end` | `unexpected '='` | `if 1 = 1` |
 | `? 1 != 2` | `unexpected '!'` | `? 1 <> 2` |

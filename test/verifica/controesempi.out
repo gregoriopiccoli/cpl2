@@ -168,6 +168,7 @@ moduli:25: y: value a is not compatible with type int
 moduli:29: p: value 0 is not compatible with type <class moduli_q.punto>
 moduli_q:18: pre failed
 moduli:44: i: value nil is not compatible with type int!
+moduli:45: assert failed
 contenitori_scritture:8: array[int]: value x is not compatible with type int
 contenitori_scritture:14: array[int]: value y is not compatible with type int
 contenitori_scritture:20: array[float]: value z is not compatible with type float
@@ -289,3 +290,9 @@ os_pipe:101: Exec: input: the file is not open for reading
 os_pipe:113: Wait: timeout is negative
 uno
 os_pipe:119: Read: the pipe is not open for reading
+redef_liskov:46: c: value <instance of redef_liskov.Erba> is not compatible with type <class redef_liskov.Carne>
+redef_liskov:65: n: value nil is not compatible with type int!
+redef_liskov:68: array[str!]: value nil is not compatible with type str!
+redef_liskov:74: parameter 'n' passed twice calling versa
+redef_liskov:128: n: value nil is not compatible with type int!
+redef_liskov:145: assert failed

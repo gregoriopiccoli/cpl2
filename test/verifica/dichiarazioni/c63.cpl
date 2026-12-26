@@ -1,0 +1,7 @@
+class I
+  proc p()
+  end
+end
+class C <I>
+  var int p
+end

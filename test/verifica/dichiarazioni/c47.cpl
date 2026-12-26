@@ -1,0 +1,10 @@
+class A
+  func int f(int a, int b := 2)
+    result := a
+  end
+end
+class B(A)
+  func int f(int a, int b)
+    result := a
+  end
+end

@@ -1,0 +1,146 @@
+-- verify: istanze che possono essere di una classe derivata (change redef-e-liskov). In una classe normale ogni
+-- ridefinizione tiene la firma, quindi una chiamata si controlla; con "not liskov" verify guarda le derivate che conosce
+import redef_liskov_q
+class Cibo
+end
+class Erba(Cibo)
+end
+class Carne(Cibo)
+end
+class Animal not liskov
+  proc Mangia(Cibo c)
+  end
+  func int peso()
+    result := 1
+  end
+end
+class Mucca(Animal)
+  proc Mangia(Erba c)
+  end
+end
+class Lupo(Animal)
+  proc Mangia(Carne c)
+  end
+  func str peso()
+    result := "tanto"
+  end
+end
+proc sfama(Animal! a, Cibo! c)
+  a.Mangia(c)                       -- call of Animal.Mangia not proved: Lupo e Mucca restringono
+end
+proc sceglie(Animal! a)
+  switch type a
+    case Lupo
+      a.Mangia(Carne())             -- nessuna riga: tutte le versioni note lo accettano
+    case Mucca
+      a.Mangia(Carne())             -- not proved: Mucca
+    else
+      a.Mangia(Carne())             -- nessuna riga: qui non e' una Mucca
+  end
+  var any p := a.peso()             -- not proved: Lupo.peso returns str
+end
+proc nessuna(Animal! a)
+  a.Mangia(1)                       -- not proved, mai refuted: una derivata sconosciuta puo' allargare
+end
+proc esatta()
+  Lupo().Mangia(Erba())             -- type of c refuted
+end
+
+class Conto
+  func int! versa(int! n, int! volte := 1)
+    result := n
+  end
+  proc nota(str! testo ...)
+  end
+end
+class ContoOro(Conto)
+  func int! versa(int! n, int! volte := 2, str causale)
+    result := 0
+  end
+end
+proc risultato(Conto! c)
+  var int! r := c.versa(3)          -- nessuna riga: ogni derivata da' un int!
+end
+proc tipoSbagliato(Conto! c, any v)
+  c.versa(v)                        -- type of n refuted
+end
+proc tipoCerto(Conto! c)
+  c.nota("a", nil)                  -- type of element refuted
+end
+proc manca(Conto! c)
+  c.versa()                         -- not proved: una derivata potrebbe avere un default
+end
+proc doppio(Conto! c)
+  c.versa(1, n := 2)                -- arguments of Conto.versa refuted
+end
+proc inPiu(Conto! c)
+  c.versa(1, 2, "x")                -- not proved: ContoOro lo accetta, Conto no
+end
+
+class Person not liskov
+  var Person roommate
+  var int eta
+  proc RoomMate(Person p)
+    roommate := p                   -- not proved: Man
+  end
+  proc Lascia()
+    roommate := nil                 -- nessuna riga
+  end
+end
+class Man(Person)
+  redef Man roommate
+  proc legge()
+    var Man m := roommate           -- proved: il tipo ristretto
+  end
+end
+proc scrive(Person! p, Man! m, Person q)
+  p.roommate := m                   -- nessuna riga
+  p.roommate := q                   -- not proved: Man.roommate is Man
+end
+proc filtra(Person! p, Person! q)
+  if is(p, Man)
+    p.eta := 1
+  else
+    p.roommate := q                 -- nessuna riga: p non e' un Man
+  end
+end
+proc dopo(Man! m, Person! q)
+  m.roommate := q                   -- not proved: q puo' essere un Man
+end
+
+-- lo stesso oggetto risponde sempre allo stesso modo
+proc stesso(Animal! a)
+  if is(a, Lupo)
+    assert is(a, Lupo)              -- proved
+    assert is(a, Animal)            -- proved
+  end
+end
+
+-- classi di un altro modulo
+class Capra(redef_liskov_q.Animale)
+  proc Mangia(redef_liskov_q.Erba c)
+  end
+end
+proc lontano(redef_liskov_q.Animale! a, redef_liskov_q.Fisso! f, any v)
+  a.Mangia(redef_liskov_q.Cibo())   -- not proved: Toro e Capra
+  a.Mangia(redef_liskov_q.Erba())
+  var int! n := f.conta(2)          -- nessuna riga
+  f.usa(redef_liskov_q.Cibo(), v)   -- type of n refuted
+end
+-- dopo una chiamata con un altro risultato l'oggetto puo' ancora essere un Lupo: la chiamata non si e' fermata
+proc altroRisultato(Animal! a)
+  var any p := a.peso()             -- not proved: Lupo.peso returns str
+  if is(a, Lupo)
+    a.Mangia(Erba())                -- not proved: Lupo.Mangia takes Carne
+  end
+end
+-- il risultato di un tipo unione
+class Misura
+  func int|str quanto()
+    result := 2
+  end
+end
+proc misura(Misura! m, any v)
+  var int! n := m.quanto()          -- not proved: puo' essere un testo
+  assert v = 1                      -- not proved: se era un int si arriva qui
+end

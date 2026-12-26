@@ -200,7 +200,9 @@
 #define P_STATE      174  // state o.S (change istruzione-state): "<S> <testo di o>", toglie l'oggetto; "- <riga>": lo switch state finito senza else
 #define P_CASE_STATE 175  // un case di switch state: "<etichetta> <S>", salta se l'oggetto in cima (che resta) e' nello stato
 #define P_FDIV       176  // a / b (change divisione-float): fra due int il quoziente reale. P_DIV e' la / di prima, intera fra int: solo nel p-code vecchio
-#define MAX_PCODE    176  // ultimo codice usato da un pcode
+#define P_REDEF      177  // <tipo> REDEF "a b" (change redef-e-liskov): gli attributi ereditati a e b hanno un tipo piu' stretto
+#define P_LISKOV     178  // LISKOV 1, o 0 per una classe "not liskov"; una classe senza viene da un .pcd di prima ed e' aperta
+#define MAX_PCODE    178  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

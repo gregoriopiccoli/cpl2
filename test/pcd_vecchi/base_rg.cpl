@@ -1,0 +1,11 @@
+// la base della prova restringe_derivata_0_0_4: ricompilata con la change redef-e-liskov, quindi non aperta
+class Cibo
+end
+class Erba(Cibo)
+end
+class Animal
+  var int n
+  proc Mangia(Cibo c)
+    ? "animale"
+  end
+end

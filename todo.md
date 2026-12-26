@@ -1,5 +1,7 @@
 DA FARE: (87)
 
+88. togliere i pasticci per la compatibilità dei pcode, verrà introdotta quando cpl2 sarà davvero usato, per ora non interessa
+
 87. modulo ipc, il seguito: prova su Windows; altre macchine; Serve in un thread (parllelism.cpl 12.4)
 
 85. modulo socket, il seguito: prova su Windows; IPv6; aspettare piu' socket insieme (con i thread)

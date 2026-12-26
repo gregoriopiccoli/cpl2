@@ -1,0 +1,623 @@
+/* ------------------------------------------------------------------------------------------
+   LISKOV E NON LISKOV: NOTE PER DECIDERE COME PROCEDERE                          2026-12-26
+
+   FATTO: i passi 9.1, 9.2, 9.3 e 9.5 (change redef-e-liskov); i manuali sono docs/classi in
+   cpl2.md 2.4 e 2.5, docs/verify in cpl2.md 5.4. Resta il 9.4, i contratti. Le sezioni da 2 a 4
+   descrivono com'era PRIMA della change.
+
+   Solo note: questo file non contiene codice da eseguire. Parte da c2.cpl (gli animali e il
+   cibo, le camere condivise) e riprende due disegni scritti prima di avere gli esempi: la
+   sezione 14 di purefunctions.cpl (liskov) e la 18 di purelexical.cpl (redef, ridefinizioni).
+   Le decisioni prese il 2026-12-26 sono segnate DECISO; la change e' redef-e-liskov.
+   I risultati segnati "provato" vengono da programmi eseguiti oggi. Quello che ancora non
+   esiste e' segnato PROPOSTA.
+
+   Indice
+     1. il punto in breve
+     2. cosa fa oggi c2.cpl
+     3. dove verify tace
+     4. cosa si puo' ridefinire oggi
+     5. le regole di Liskov che cpl2 ha gia'
+     6. il secondo esempio: le camere condivise, e redef
+     7. come si scrive lo stesso problema senza errori possibili
+     8. c2.cpl e i disegni di prima
+     9. proposta, in cinque passi
+    10. domande da decidere
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   1. IL PUNTO IN BREVE
+
+   Una Mucca e' un Animal, ma non mangia tutto quello che un Animal puo' mangiare. La
+   ridefinizione RESTRINGE il parametro:
+
+     class Animal            proc Mangia(Cibo c)
+     class Mucca(Animal)     proc Mangia(Erba c)
+     class Lupo(Animal)      proc Mangia(Carne c)
+
+   Per Liskov e' vietato: chi ha in mano un Animal puo' dargli qualunque Cibo, quindi una
+   ridefinizione puo' solo accettare di piu'. Ma il mondo e' fatto cosi', e Eiffel lo
+   permette (parametri covarianti). Il prezzo e' che una chiamata corretta secondo i tipi
+   scritti puo' fallire quando il programma gira.
+
+   cpl2 oggi sta con Eiffel: permette di restringere, e controlla alla chiamata. E' una
+   buona scelta. Mancano due cose:
+
+     - sapere PRIMA quali chiamate sono a rischio (oggi verify lo dice solo in parte)
+     - poter contare sul fatto che, dove non e' scritto altro, il rischio non c'e'
+
+   La scelta (DECISO, sezione 9): la regola di Liskov e' quella NORMALE. Le classi come Animal,
+   che permettono di restringere, lo dicono con "not liskov". Oggi e' il contrario: sono tutte
+   aperte e non c'e' modo di chiuderle.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   2. COSA FA OGGI c2.cpl (provato)
+
+     36  l.Mangia(c)     Carne a un Lupo         va bene
+     37  m.Mangia(e)     Erba a una Mucca        va bene
+     40  l.Mangia(e)     Erba a un Lupo          errore
+     41  m.Mangia(c)     Carne a una Mucca       errore
+
+   interpreter -c si ferma al primo:
+     c2:40: c: value <instance of c2.Erba> is not compatible with type <class c2.Carne>
+
+   verify li trova tutti e due, senza eseguire niente:
+     c2:40: type of c refuted
+     c2:41: type of c refuted
+
+   Senza -c nessun errore: i corpi sono vuoti e il parametro non si controlla. Se il corpo
+   usasse un attributo della sola Carne (c.proteine), l'errore arriverebbe li' dentro, e
+   parlerebbe dell'attributo che manca, non del cibo sbagliato:
+     name 'proteine' not found in istance of class zitto.Cibo
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   3. DOVE verify TACE (provato)
+
+   In c2.cpl verify riesce perche' sa che dentro l c'e' ESATTAMENTE un Lupo: l'assegnazione
+   e' poche righe sopra. Basta passare da una funzione:
+
+     proc sfama(Animal! a, Cibo! c)
+       a.Mangia(c)                      <- la riga a rischio
+     end
+     sfama(l, c)
+     sfama(l, e)                        <- con -c si ferma
+
+     verify --all: 6 proved, 0 refuted, 0 not proved      (le sei sono le classi)
+
+   Non dice "non so": non dice NIENTE. Lo stesso in un ciclo:
+
+     for each Animal! a in [m, l]
+       a.Mangia(c)
+     end
+
+   E' il difetto piu' serio trovato, perche' e' il modo normale di usare l'ereditarieta': i
+   casi in cui la classe esatta e' nota sono quelli in cui servirebbe meno. Chi legge
+   "0 not proved" crede che sia tutto controllato.
+
+   Tace anche su una chiamata dello stesso oggetto. Se Animal ha
+
+     proc Doppio(Cibo c)
+       Mangia(c)
+     end
+
+   m.Doppio(Cibo()) su una Mucca fallisce dentro Animal, in un corpo giusto per Animal.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   4. COSA SI PUO' RIDEFINIRE OGGI (provato)
+
+   Restringere un parametro e' solo un caso. La firma di una ridefinizione non si confronta
+   mai con quella della base, quindi passa tutto:
+
+     base                        ridefinizione               cosa succede
+     --------------------------  --------------------------  -----------------------------------
+     proc p(Cibo c)              proc p(Erba c)              errore con altro cibo (c2.cpl)
+     proc p(Cibo c)              proc p(any c)               niente: accetta di piu'
+     proc p(int a)               proc p(int a, int! b)       p(1) fallisce: manca b
+     func int! k(int x)          func int! k(int y)          k(x := 3) fallisce: x non c'e'
+     func Cibo! f()              func Erba! f()              niente: promette di piu'
+     func int f()                func str f()                chi aspetta un int riceve un testo
+     func int g()                proc g()                    chi aspetta un int riceve nil
+     pre n >= 0                  pre n > 10                  f(5) fallisce: pre failed
+
+   Le righe non sono uguali. La prima e' una SPECIALIZZAZIONE: ha un senso nel mondo reale,
+   Erba e' un Cibo. Un str al posto di un int non specializza niente: e' quasi sempre uno
+   sbaglio.
+
+   Anche "class C <I>" chiede solo che i metodi ci siano: le firme non si guardano. Con
+     class I    proc p(int a)
+     class C <I>    proc p(str a, int b)
+   la classe C e' accettata, e x.p(1) su un I fallisce.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   5. LE REGOLE DI LISKOV CHE cpl2 HA GIA'
+
+   In sei punti la regola c'e' gia', per tutte le classi e senza chiederlo:
+
+     metodo pure               la ridefinizione deve essere pure
+     metodo dentro un with     la ridefinizione puo' solo allargare lo stato
+     vincoli di un generico    uguali o piu' larghi di quelli della base
+     invarianti                quelli della base valgono anche nella derivata
+     func astratta, <f>        la firma deve essere adatta
+     tipi funzione             (Cibo) non accetta l.Mangia (provato)
+
+   Il terzo e' curioso accanto a c2.cpl. Lo stesso animale scritto in due modi:
+
+     proc Mangia(Erba c)            su Mangia(Cibo c)              accettato
+     proc [T<Erba>] Mangia(T c)     su [T<Cibo>] Mangia(T c)       rifiutato:
+       the constraint vincolo.Erba of T in m is narrower than in vincolo.A
+
+   Anche l'ultimo: l.Mangia(e) si puo' scrivere, ma l.Mangia non e' un (Cibo). Il metodo
+   preso da solo dice la verita', la chiamata attraverso Animal no.
+
+   Non e' un errore. Vuol dire pero' che la funzione che confronta due firme (sottotipo fra
+   firmaType) esiste gia'. E che la regola normale, in cpl2, e' quasi sempre stata Liskov: i metodi
+   comuni erano l'eccezione.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   6. IL SECONDO ESEMPIO: LE CAMERE CONDIVISE, E redef
+
+   Qui a restringersi e' l'ATTRIBUTO, non il parametro di un metodo:
+
+     class Person
+       var Person roommate
+       proc RoomMate(Person p)
+         roommate := p
+       end
+     end
+
+     class Man(Person)
+       redef Man roommate
+     end
+
+     class Woman(Person)
+       redef Woman roommate
+     end
+
+   redef oggi non esiste: in c2.cpl e' un errore di sintassi. La forma "redef <tipo> <nome>" e'
+   quella gia' scelta in purelexical.cpl 18.4.
+
+   6.1 cosa vuol dire
+
+   Non e' un attributo nuovo: e' LO STESSO, con un tipo piu' stretto negli oggetti Man. Il
+   metodo RoomMate non si riscrive. Quello di Person fa "roommate := p", e il controllo usa il
+   tipo che l'attributo ha in QUELL'oggetto:
+
+     man.RoomMate(woman)       errore alla riga di "roommate := p", dentro Person
+     man.roommate := woman     lo stesso errore, alla riga dell'assegnazione
+     man.RoomMate(altroMan)    va bene
+
+       roommate: value <instance of r.Woman> is not compatible with type <class r.Man>
+
+   Provato in una copia dell'interprete modificata per l'occasione: e' bastato accettare la
+   ridichiarazione con un tipo piu' stretto, il resto fa gia' cosi'. Ogni istanza usa i tipi
+   della propria classe, posizione per posizione.
+
+     leggere    sempre sicuro: chi si aspetta una Person riceve un Man, che e' una Person
+     scrivere   puo' fallire, come Mangia
+
+   Come tutti i tipi si controlla con -c. Senza -c, man.RoomMate(woman) passa.
+
+   Con redef, Man puo' anche contare sul tipo stretto nei suoi metodi: roommate e' un Man.
+
+   6.2 le regole                                                                  DECISO
+
+     - solo nel corpo di una classe che ha basi; la base puo' essere in un altro modulo
+     - il nome deve essere un attributo ereditato, il tipo nuovo un sottotipo di quello di prima
+     - "var" su un nome ereditato resta l'errore di oggi (attribute 'x' already defined in base
+       class): serve a chi riusa un nome per sbaglio
+     - si puo' restringere ancora piu' in basso: class Boy(Man) con redef Boy roommate
+     - solo se l'attributo e' aperto: la classe che lo dichiara e' "not liskov" (9.3)
+     - local, const e gli attributi dentro un with restano quello che erano
+     - anche int -> int!, o un tipo con with: sono sottotipi come gli altri
+
+   Gli errori si danno quando la classe e' dichiarata, anche senza -c:
+
+     class c2.Man: redef roomate: no base class has this attribute
+     class m.B: redef x: str is not a subtype of int, its type in m.A
+
+   Il primo serve subito: in c2.cpl, nella classe Man, c'e' scritto "roomate" con una m sola.
+   Con "var" sarebbe nato un attributo nuovo, in silenzio, e la camera sarebbe rimasta mista.
+   E' il motivo migliore per avere una parola apposta.
+
+   6.3 il valore iniziale della base
+
+   Gli inizializzatori delle basi girano prima, sull'oggetto finito. Quindi con
+
+     class Person
+       var Person roommate := Person()
+
+   costruire un Man fallirebbe con -c: una Person qualunque non e' un Man. E' giusto (l'oggetto
+   nascerebbe sbagliato), ma chi scrive Man non ci puo' fare niente. Tre strade:
+
+     a) nessuna regola: chi prevede derivate lascia l'attributo a nil
+     b) redef Man roommate := Man()    il valore nuovo SOSTITUISCE quello della base, che
+                                       non si calcola nemmeno
+     c) il valore della base si controlla solo a costruzione finita
+
+   Proposta: a) subito, b) se serve. La c) lascia un momento in cui il tipo mente.
+
+   6.4 redef e invariante
+
+   Lo stesso si puo' dire gia' oggi con un invariante (provato):
+
+     class Man(Person)
+       invariant roommate = nil or (roommate is Man) : "camera mista"
+     end
+
+                              redef                        invariante
+     -----------------------  ---------------------------  ------------------------------
+     controlla                solo con -c                  sempre
+     quando                   alla scrittura               alla fine del metodo chiamato
+                                                           da fuori, o della scrittura
+     messaggio                valore e tipo                il testo scritto
+     nei metodi di Man        roommate e' un Man           roommate e' una Person
+     dice anche               solo il tipo                 qualunque condizione
+                                                           (eta' simili, camera libera...)
+
+   Per un tipo e' meglio redef; l'invariante resta per tutto il resto.
+
+   6.5 due basi
+
+     class A(Person)     redef Man roommate
+     class B(Person)     redef Woman roommate
+     class C(A, B)
+
+   L'attributo e' uno solo, arrivato per due strade con due tipi. Se uno dei due e' sottotipo
+   dell'altro si puo' prendere il piu' stretto; altrimenti C deve scrivere il suo redef, con un
+   tipo che vada bene a tutte e due, o la dichiarazione e' un errore. E' la regola che c'e' gia'
+   per un metodo ereditato da due basi.
+   Proposta: chiedere sempre il redef in C quando i due tipi sono diversi. Una regola sola.
+
+   6.6 negli altri linguaggi (attributi modificabili)
+
+     Eiffel          si', con redefine. Il parametro si scrive spesso "like roommate": segue il
+                     tipo dell'attributo, senza riscrivere il metodo
+     Dart            si', con la parola covariant, e controlla a runtime: il piu' vicino
+     TypeScript      si', senza nessun controllo a runtime
+     Kotlin, Scala   solo per gli attributi in sola lettura (val)
+     Java, C++       no: la derivata ha due attributi con lo stesso nome
+
+   In cpl2 c'e' gia' qualcosa di simile: un array[int] ricorda il suo tipo e rifiuta un str
+   anche quando ci si arriva da una variabile any.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   7. COME SI SCRIVE LO STESSO PROBLEMA SENZA ERRORI POSSIBILI
+
+   Tre modi, tutti gia' possibili oggi e provati.
+
+   7.1 il cibo e' un parametro della classe
+
+     class [T<Cibo>] Mangiatore(Animal)
+       proc Mangia(T! c)
+       end
+     end
+     class Mucca(Mangiatore[Erba])
+     end
+     class Lupo(Mangiatore[Carne])
+     end
+
+     proc [T<Cibo>] sfama(Mangiatore[T]! a, T! c)
+       a.Mangia(c)
+     end
+
+     sfama(m, Erba())       va bene
+     sfama(m, Carne())      cannot infer T of proc ...: Erba and Carne
+
+   L'errore e' alla chiamata di sfama, dove i due pezzi si incontrano. In un array[Animal] ci
+   stanno tutti gli animali, ma per farli mangiare bisogna chiedere (a is Mangiatore[Erba]).
+   E' giusto: chi sfama la fattoria deve sapere chi mangia cosa.
+   verify oggi sa poco delle classi che derivano da un generico: class Mucca not proved.
+
+   7.2 la base ammette che non tutto va bene
+
+     class Animal
+       func bool! Accetta(Cibo! c) pure
+         result := true
+       end
+       proc Mangia(Cibo! c)
+         pre Accetta(c)
+       end
+     end
+     class Mucca(Animal)
+       func bool! Accetta(Cibo! c) pure
+         result := (c is Erba)
+       end
+     end
+
+     if a.Accetta(c)
+       a.Mangia(c)
+     end
+
+   Questa e' Liskov: la base non promette di mangiare tutto, promette di mangiare quello che
+   Accetta. Chi ha un Animal sa come chiedere, senza conoscere le derivate. Il pre c'e'
+   anche senza -c. Il messaggio pero' e' solo "pre failed".
+
+   7.3 come in c2.cpl, chiedendo prima la classe
+
+     switch type a
+       case Lupo
+         a.Mangia(Carne())
+       case Mucca
+         a.Mangia(Erba())
+     end
+
+   Il piu' breve. Un animale nuovo pero' obbliga a cercare tutti gli switch.
+
+   Quindi: la covarianza di c2.cpl e' comoda e va tenuta. Chi vuole la garanzia ha 7.1 e 7.2,
+   e i messaggi di verify dovrebbero portare li'.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   8. c2.cpl E I DISEGNI DI PRIMA
+
+   8.1 purelexical.cpl 18.5 dice gia' quello che c2.cpl fa vedere
+
+   C'e' persino lo stesso esempio, la mucca e l'erba. Le scelte di allora:
+     - una ridefinizione puo' restringere i parametri, o cambiarne il numero: niente Liskov
+     - l'errore arriva quando il programma gira, con -c; il controllo prima dice "non so"
+     - una sola regola: una proc non ridefinisce una func, ne' viceversa. NON FATTA (sezione 4)
+     - gli attributi si restringono con redef (18.4). NON FATTO
+   Il "non so" del secondo punto e' quello che verify oggi non dice (sezione 3).
+
+   8.2 purefunctions.cpl 14 invece va in un'altra direzione
+
+   Prevede tre tipi di classe:
+
+     class A not liskov     le derivate NON sono degli A: ereditare e' solo riuso di codice
+     class B liskov         le derivate rispettano i contratti di B
+     class C                come oggi: possono prendere il posto di C, senza garanzie
+
+   Se Animal fosse "not liskov" in quel senso, questa riga di c2.cpl sarebbe un errore:
+
+     var Animal m := Mucca()
+
+   mentre c2.cpl la usa, ed e' proprio il suo senso: una Mucca E' un Animal, solo che mangia
+   meno cose. Dunque "non liskov" vuol dire due cose diverse:
+
+     nella sezione 14   non puo' prendere il posto della base
+     in c2.cpl          puo' prenderlo, ma qualche chiamata puo' fallire
+
+   DECISO: "not liskov" ha il significato di c2.cpl. Un Man resta una Person, e puo' stare al suo
+   posto. Il riuso di codice senza sottotipo e' un'altra idea; se un giorno servira' avra' un
+   altro nome. Anche i tre tipi di classe diventano due: con "not liskov" e senza.
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   9. PROPOSTA, IN CINQUE PASSI
+
+   I passi 9.1, 9.2, 9.3 e 9.5 sono la change redef-e-liskov. Il 9.4 e' la change dopo.
+
+   9.1 verify non tace piu' (nessuna modifica al linguaggio)                      FATTO
+
+   Vale per i metodi aperti (Animal "not liskov"); per gli altri vedi 9.3.
+   Una chiamata a.m(x) con a di tipo Animal, ma forse di una classe derivata: verify guarda
+   tutte le ridefinizioni di m che conosce, nel modulo e in quelli letti. Se l'argomento non va
+   bene per qualcuna, lo dice e dice quale:
+
+     m:2: call of Animal.Mangia not proved
+       reason: Mucca.Mangia takes Erba, Lupo.Mangia takes Carne
+
+     - se vanno bene tutte, non dice niente: i programmi di oggi non si riempiono di righe
+     - dentro "case Lupo" guarda solo Lupo e le sue derivate
+     - refuted resta riservato alla classe esatta, come adesso
+     - una derivata scritta in un modulo che verify non legge puo' sempre restringere:
+       qui il silenzio non e' una dimostrazione, e il manuale deve dirlo
+     - lo stesso per numero e nomi dei parametri e per il tipo del risultato; il pre dopo (9.4)
+     - oggi tace anche quando sbaglia per la base stessa: x.p("ciao") con x di tipo A! e
+       "proc p(int a)" in A non da' nessuna riga (provato)
+
+   9.2 redef Man roommate                                                         FATTO
+
+   Le regole della sezione 6. Nell'interprete e' un passo piccolo: un pcode nuovo, che i .pcd
+   di prima non contengono, e nessun costo nelle letture e nelle scritture.
+
+   verify va aggiornato INSIEME, o direbbe il falso. Oggi alla riga "roommate := p" di Person
+   risponde proved; con un Man non sarebbe piu' vero:
+
+     c2:48: type of roommate not proved
+       reason: Man.roommate is Man, Woman.roommate is Woman
+
+   Lo stesso per man.roommate := x quando non si sa se man e' una Person o un Man. In cambio,
+   nei metodi di Man, verify sa che roommate e' un Man (o nil).
+   Da controllare anche il codice tradotto in C++ (native auto), che legge e scrive gli
+   attributi di tipo semplice per conto suo: un int ristretto a int! non deve sfuggirgli.
+
+   9.3 liskov e' la regola normale; "not liskov" apre una classe                  FATTO
+
+     class Animal not liskov
+       proc Mangia(Cibo c)
+       end
+     end
+     class Mucca(Animal)
+       proc Mangia(Erba c)          ammesso: Animal e' aperta
+       end
+     end
+     class Frisona(Mucca)
+       proc Mangia(Trifoglio c)     errore: Mucca non e' aperta
+       end
+     end
+
+   "not liskov" sta in fondo all'intestazione, dopo le basi e <I>, prima di "native auto".
+   liskov non e' una parola riservata: vale solo li'. Si puo' anche scrivere "class Conto
+   liskov", che e' lo stesso di "class Conto" (FATTO, change liskov-facoltativo).
+
+   La regola e' una sola:
+
+     un membro e' VINCOLATO se almeno una delle classi sopra che ce l'hanno non e' "not liskov"
+
+   Quindi Mucca chiude di nuovo quello che Animal lasciava aperto, a meno di scrivere "not
+   liskov" anche li'. E una classe "not liskov" sotto una normale apre solo i membri che
+   dichiara lei: quelli ereditati restano vincolati, perche' la promessa l'ha fatta un'altra.
+
+   Per un membro vincolato:
+
+     1. niente redef, se e' un attributo
+     2. un metodo si ridefinisce con la stessa firma: proc o func, stessi tipi e nomi dei
+        parametri, nello stesso ordine
+     3. il risultato puo' essere piu' stretto (func Erba! f() al posto di func Cibo! f()): e'
+        sempre sicuro
+     4. si possono aggiungere parametri in fondo, ma chi chiama attraverso la base non li passa
+
+     parametro aggiunto     con p(1) riceve          (provato)
+     ---------------------  -----------------------  --------------------------------------
+     int! b := 7            7                        ammesso
+     str r ...              []                       ammesso
+     int b                  nil                      ammesso: nil e' un valore per int
+     int! b                 errore con -c            VIETATO
+
+   I parametri piu' larghi (any al posto di Cibo) sarebbero sicuri, ma non sono ammessi: "la
+   stessa firma" si spiega in due parole.
+
+   Init resta fuori: una derivata si costruisce sempre con il suo nome.
+
+   Si controlla quando la classe e' dichiarata, anche senza -c. Le chiamate non costano niente
+   in piu'. Il messaggio dice anche come se ne esce:
+
+     class m.Mucca: Mangia does not keep the signature of m.Animal.Mangia: parameter c is
+     m.Erba, not m.Cibo (allowed only if m.Animal is 'not liskov')
+
+   9.3.1 perche' come regola normale
+
+     - verify puo' ragionare su quasi tutte le chiamate. Se Mangia e' vincolato, tutte le
+       derivate prendono gli stessi tipi, anche quelle che nessuno ha ancora scritto: quindi
+       a.Mangia(x) si dimostra o si rifiuta senza sapere che animale e'
+     - chi scrive una classe da' gia' per scontato che le derivate la possano sostituire.
+       L'eccezione e' Animal, e si vede dalla prima riga
+     - costa poco: nei programmi di test/ ci sono 46 fra metodi ridefiniti e metodi di
+       interfacce (escluso Init), e nessuno cambia la firma
+
+   9.3.2 cosa costa
+
+     - i sorgenti che restringono vanno segnati: c2.cpl vuole "not liskov" su Animal e Person
+     - se Animal e' in un modulo di altri e non e' segnata, chi scrive Mucca non puo'
+       restringere: deve chiederlo all'autore, o usare 7.1 o 7.2
+     - un sorgente del vecchio cpl che restringe va segnato anche lui
+
+   I .pcd gia' compilati non cambiano. Una classe compilata d'ora in poi dice sempre se e' aperta
+   (un pcode nuovo); una che non lo dice e' di prima: e' aperta, e non le si controlla niente.
+
+   9.4 i contratti dei metodi vincolati                                           PROPOSTA
+
+   Perche' e' un passo a parte: una firma si confronta e basta, un contratto vale per tutti i
+   valori. Per sapere se "n <= 10" e' piu' severo di "n <= saldo" serve una dimostrazione, e
+   quindi verify. Oggi pero' il buco c'e' (provato):
+
+     class Conto
+       var int! saldo := 100
+       proc Preleva(int! n)
+         pre 0 < n and n <= saldo : "importo"
+         post saldo = old.saldo - n : "saldo"
+         saldo := saldo - n
+       end
+     end
+     class ConCommissione(Conto)
+       proc Preleva(int! n)
+         saldo := saldo - n - 1
+       end
+     end
+     class Limitato(Conto)
+       proc Preleva(int! n)
+         pre n <= 10 : "al massimo 10"
+         saldo := saldo - n
+       end
+     end
+
+   Usati come Conto, prelevando 50:
+     ConCommissione   lascia 49 invece di 50. Il post di Conto e' falso, e nessuno lo dice: ne'
+                      l'interprete con -c ne' verify
+     Limitato         si ferma con "pre: al massimo 10", anche se chi chiama ha rispettato
+                      Conto. verify non lo prevede
+
+   Due cose, per i metodi vincolati:
+
+     a) l'interprete: il post della base si EREDITA. Si controlla anche dopo il metodo
+        ridefinito, insieme al suo (come in Eiffel). Il pre no: se la ridefinizione non ne ha,
+        accetta di piu', ed e' giusto
+
+     b) verify, per ogni ridefinizione:
+          il pre   si puo' solo indebolire    vale quello della base ==> vale il suo
+          il post  si puo' solo rafforzare    vale il suo ==> vale quello della base
+
+   In cambio, su c.Preleva(50) verify puo' usare il contratto di Conto senza sapere che conto e'.
+   Con a) il post vale davvero anche per una derivata che verify non ha mai visto: se fosse
+   falso, il programma si sarebbe fermato li'.
+
+   Lo stesso per un invariante aggiunto da una derivata su un attributo ereditato: e' un redef
+   travestito, e puo' far fallire una scrittura che per la base andava bene.
+
+   Da decidere: quando il post si eredita, ConCommissione smette di girare. E' lo scopo, ma e'
+   un errore che arriva durante l'esecuzione, non alla dichiarazione.
+
+   9.5 class C <I>: le firme                                                      DECISO
+
+   Oggi si controlla solo che i nomi ci siano. Con la regola di 9.3 anche le firme: i metodi di
+   C devono avere quelle di I, e gli attributi lo stesso tipo, tranne quando I e' "not liskov".
+   ------------------------------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------------------------------
+   10. DOMANDE
+
+   10.1 Quale regola vale quando non si scrive niente?
+        DECISO: Liskov. Chi vuole restringere scrive "not liskov" nella classe di sopra.
+        E' il contrario di purelexical.cpl 18.5, che lasciava tutto aperto.
+
+   10.2 "not liskov" della sezione 14 (ereditare senza essere sottotipo)?
+        DECISO: no, "not liskov" vuol dire "si puo' restringere" (sezione 8).
+
+   10.3 Serve poter aprire UN metodo solo?
+
+          class Animal
+            proc Dormi(int ore)
+            proc Mangia(Cibo c) ...        <- solo questo
+
+        Con "not liskov" su Animal si apre anche Dormi. Si potrebbe scriverlo sul metodo.
+        Proposta: non adesso. Intanto si puo' dividere la classe: Dormi in una base normale,
+        Mangia in una derivata "not liskov".
+
+   10.4 Sotto una classe "not liskov", le ridefinizioni che non sono una specializzazione
+        (str al posto di int, una proc al posto di una func) restano ammesse?
+        Proposta: si', perche' "not liskov" vuol dire proprio che non si promette niente. Chi
+        chiama lo sa da verify (9.1), che guarda anche il risultato.
+
+   10.5 Senza -c il cibo sbagliato passa in silenzio (sezione 2). Va bene cosi'?
+        Proposta: si', e' la regola di tutti i tipi: -c e verify esistono per questo.
+
+   10.6 redef: il valore iniziale (6.3). Basta lasciare l'attributo a nil nella base?
+        Proposta: si' all'inizio; "redef Man roommate := e" si puo' aggiungere dopo.
+
+   10.7 redef: piu' nomi insieme, "redef Man roommate, amico"?
+        Proposta: si', come var. Senza valori e senza const o local in coda: quelli li ha
+        gia' decisi la base.
+
+   10.8 redef deve essere una parola riservata?
+        Proposta: no, vale solo all'inizio di una riga nel corpo di una classe (come state).
+        Chi ha gia' una variabile redef non se ne accorge. typedhole.cpl vuole la stessa
+        parola per restringere una variabile dentro un corpo: il significato e' lo stesso.
+
+   10.9 Anche i metodi avrebbero bisogno di una parola (override, purelexical.cpl 18.1)?
+        redef protegge dal nome scritto male; con un metodo, Mangai al posto di Mangia oggi
+        crea un metodo nuovo in silenzio. Obbligare a scriverla romperebbe tutti i sorgenti.
+        Proposta: non adesso.
+
+   10.10 Da dove si comincia?
+        DECISO: 9.1, 9.2, 9.3 e 9.5 insieme, nella change redef-e-liskov, con c2.cpl
+        segnato. Toccano la stessa parte di verify, "che cosa cambiano le classi derivate che
+        conosco", e con questi c2.cpl fa tutto quello che promette. Subito dopo una seconda
+        change con 9.4 (i contratti).
+   ------------------------------------------------------------------------------------------ */

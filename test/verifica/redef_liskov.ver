@@ -1,0 +1,59 @@
+redef_liskov:3: import redef_liskov_q proved
+redef_liskov:5: class Cibo proved
+redef_liskov:7: class Erba proved
+redef_liskov:9: class Carne proved
+redef_liskov:16: class Animal proved
+redef_liskov:20: class Mucca proved
+redef_liskov:27: class Lupo proved
+redef_liskov:29: call of Animal.Mangia not proved
+  reason: Lupo.Mangia takes Carne c, Mucca.Mangia takes Erba c
+redef_liskov:36: call of Animal.Mangia not proved
+  reason: Mucca.Mangia takes Erba c
+redef_liskov:40: call of Animal.peso not proved
+  reason: Lupo.peso returns str
+redef_liskov:43: call of Animal.Mangia not proved
+  reason: Animal.Mangia takes Cibo c, Lupo.Mangia takes Carne c, Mucca.Mangia takes Erba c
+redef_liskov:46: type of c refuted
+redef_liskov:55: class Conto proved
+redef_liskov:60: class ContoOro proved
+redef_liskov:65: type of n refuted
+  counterexample: c = <other value>, v = nil
+redef_liskov:68: type of element refuted
+  counterexample: c = <other value>
+redef_liskov:71: type of n not proved
+redef_liskov:74: arguments of Conto.versa refuted
+  error: parameter 'n' passed twice calling versa
+redef_liskov:77: arguments of Conto.versa not proved
+redef_liskov:84: type of roommate not proved
+  reason: Man.roommate is Man
+redef_liskov:89: class Person proved
+redef_liskov:93: type of m proved
+redef_liskov:95: class Man proved
+redef_liskov:97: modifiable proved assuming containers
+redef_liskov:98: modifiable proved assuming containers
+redef_liskov:98: type of roommate not proved
+  reason: Man.roommate is Man
+redef_liskov:102: modifiable proved assuming containers
+redef_liskov:104: modifiable proved assuming containers
+redef_liskov:108: modifiable proved assuming containers
+redef_liskov:108: type of roommate not proved
+  possible counterexample: m = <other value>, q = <other value>
+redef_liskov:114: assert proved
+redef_liskov:115: assert proved
+redef_liskov:123: class Capra proved
+redef_liskov:125: call of redef_liskov_q.Animale.Mangia not proved
+  reason: redef_liskov_q.Toro.Mangia takes Erba c, Capra.Mangia takes redef_liskov_q.Erba c
+redef_liskov:128: type of n refuted
+  counterexample: a = <other value>, f = <other value>, v = nil
+redef_liskov:132: call of Animal.peso not proved
+  reason: Lupo.peso returns str
+redef_liskov:134: call of Animal.Mangia not proved
+  reason: Lupo.Mangia takes Carne c
+redef_liskov:142: class Misura proved
+redef_liskov:144: type of n not proved
+  possible counterexample: m = <other value>, v = nil
+redef_liskov:145: operand not proved
+  possible counterexample: m = <other value>, v = false
+redef_liskov:145: assert not proved
+  possible counterexample: m = <other value>, v = nil
+verify: 21 proved (5 assuming containers), 5 refuted, 15 not proved

@@ -19,8 +19,8 @@ moduli:40: operand not proved
 moduli:40: overflow not proved
 moduli:44: type of i refuted
   counterexample: p = nil, x = nil
-moduli:45: assert not proved
-  possible counterexample: p = nil, x = 0
+moduli:45: assert refuted
+  counterexample: p = nil, x = 0
 moduli:56: class derivata proved
 moduli:58: assert proved
-verify: 10 proved, 7 refuted, 3 not proved
+verify: 10 proved, 8 refuted, 2 not proved

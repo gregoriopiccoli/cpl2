@@ -240,6 +240,8 @@ int initpcodetxt(){
     pcodetxt[P_STATE]=(char*)"STATE"; //174
     pcodetxt[P_CASE_STATE]=(char*)"CASE_STATE"; //175
     pcodetxt[P_FDIV]=(char*)"FDIV";       // 176
+    pcodetxt[P_REDEF]=(char*)"REDEF"; //177
+    pcodetxt[P_LISKOV]=(char*)"LISKOV"; //178
     
     return 1;
 }

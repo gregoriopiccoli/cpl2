@@ -1,0 +1,10 @@
+class A
+  func int f()
+    result := 1
+  end
+end
+class B(A)
+  func str f()
+    result := "a"
+  end
+end

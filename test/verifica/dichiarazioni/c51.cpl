@@ -1,0 +1,10 @@
+class A
+  func [T] T g(T x)
+    result := x
+  end
+end
+class B(A)
+  func [T] T g(T y)
+    result := y
+  end
+end

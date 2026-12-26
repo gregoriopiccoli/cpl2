@@ -1,0 +1,8 @@
+class A
+  proc r(int@ a, str s ...)
+  end
+end
+class B(A)
+  proc r(int@ a, str s*)
+  end
+end

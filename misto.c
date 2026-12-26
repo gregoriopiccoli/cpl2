@@ -201,6 +201,14 @@ static void hashSchema(void){
 		for(int j=0;j<c->nBasi;j++) hashS(c->basi[j]);
 		for(int j=0;j<c->n;j++) hashS(tf("%d %s %s",c->m[j].genere,c->m[j].nome,testoH(c->m[j].h)));
 	}
+	// change redef-e-liskov: gli attributi ristretti e le classi aperte (LISKOV 1 no: le librerie di prima restano buone)
+	for(int i=0;i<nP;i++) {
+		if (theP[i].cod==P_LISKOV && strcmp(theP[i].op,"0")==0) hashS("not liskov");
+		if (theP[i].cod!=P_REDEF) continue;
+		int da=i;
+		while (da>0 && theP[da-1].cod!=P_LINE) da--;
+		for(;da<=i;da++) hashS(tf("%d %s",theP[da].cod,theP[da].op));
+	}
 }
 
 // --- il corpo che si traduce

@@ -1,0 +1,39 @@
+// p-code scritto prima della change redef-e-liskov, quando una ridefinizione poteva cambiare la firma come voleva.
+// Il .pcd accanto non va mai ricompilato.
+class Cibo
+end
+class Erba(Cibo)
+end
+class I
+  var int n
+  proc p(int a)
+  end
+end
+class Animal
+  proc Mangia(Cibo c)
+    ? "animale"
+  end
+  func int f()
+    result := 1
+  end
+end
+class Mucca(Animal) <I>
+  var str n
+  proc Mangia(Erba c)
+    ? "mucca"
+  end
+  func str f()
+    result := "uno"
+  end
+  proc p(str a, int! b)
+    ? a, b
+  end
+end
+var Animal m := Mucca()
+m.Mangia(Erba())
+? m.f()
+try
+  m.Mangia(Cibo())
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end

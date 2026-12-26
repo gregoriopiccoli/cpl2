@@ -156,6 +156,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
+| `call of C.m` | la chiamata `o.m(...)` con `o` di una classe `not liskov` che può essere di una derivata: una delle versioni di `m` che `verify` conosce non accetta gli argomenti, o dà un risultato di un altro tipo. Mai `refuted`; si elenca solo se non è dimostrato, con la riga `reason:` (sezione 5.4) | `c: value ... is not compatible with type <class m.Erba>` (con `-c`), `too many parameters calling Mangia` |
 | `call of C` | la chiamata `i(...)` di un'istanza costruita qui la cui classe non ha `Call`; deciso senza risolutore | `class m.C: Call not defined` |
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
@@ -301,7 +302,10 @@ dell'interprete:
 - **metodi speciali:** la forma di `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`,
   `Eq`, `Clone`, `Print`, `Done`, `Call`;
 - **accessori:** la forma di `get_x`/`set_x`, `x` sia membro sia accessore, tipi diversi;
-- **conformità:** `class C <I>` senza un membro di `I`.
+- **conformità:** `class C <I>` senza un membro di `I`;
+- **firme e `redef`:** una ridefinizione che non tiene la firma, un `redef` non ammesso, lo stesso attributo con due tipi da due
+  basi (`docs/classi in cpl2.md` 2.4 e 2.5). Con un tipo che `verify` non modella (una signature, un `with` di un altro modulo)
+  l'obbligo è `not proved`.
 
 ```
 var int kkk := 1000000
@@ -783,9 +787,7 @@ un'istanza di una classe `C` non generica del modulo: un valore costruito con `C
 anche passato per variabili locali. Il metodo è quello che l'interprete esegue per `C` (la
 ridefinizione più vicina), l'obbligo si chiama `pre of D.m` con `D` la classe che lo dichiara, e nei
 suoi `pre`/`post` `this` è il ricevente. Leggere `o.m` non esegue codice: le variabili del modulo
-restano come sono. Un ricevente che può essere di una classe derivata (un parametro, un attributo,
-`this`, `m()` nudo in un metodo) resta opaco: una ridefinizione, anche in un altro modulo, non eredita
-i contratti di `C.m`.
+restano come sono. Se il ricevente può essere di una classe derivata il corpo non si guarda: si veda più avanti.
 
 ```
 class conto
@@ -815,6 +817,60 @@ verify: 4 proved, 1 refuted, 0 not proved
 ```
 
 L'`assert` è dimostrato dal `post`; in `daFuori` la chiamata non dà obblighi.
+
+**I metodi su un ricevente che può essere di una derivata** (un parametro, un attributo, `this`, `m()` nudo in un metodo). Il
+corpo e i contratti non si usano, perché una ridefinizione può averne altri; gli argomenti sì. Dipende dal metodo
+(`docs/classi in cpl2.md` 2.4):
+
+- **vincolato** (il caso normale): ogni derivata, anche una che `verify` non conosce, prende gli stessi parametri. Gli obblighi
+  sono `arguments of C.m` e `type of p`, come per una chiamata risolta, e il risultato è un valore del tipo dichiarato. Un
+  argomento in più, o uno che manca, è `not proved`: una derivata può avere parametri in più o un default;
+- **aperto** (la classe è `not liskov`): `verify` guarda le versioni del metodo che conosce, nel modulo e in quelli letti. Se
+  l'argomento non va bene per qualcuna dà `call of C.m not proved`, e dice quali. Dentro `case Lupo` o `if is(a, Lupo)` conta
+  solo `Lupo` con le sue derivate.
+
+```
+class Cibo
+end
+class Erba(Cibo)
+end
+class Carne(Cibo)
+end
+class Animal not liskov
+  proc Mangia(Cibo c)
+  end
+end
+class Mucca(Animal)
+  proc Mangia(Erba c)
+  end
+end
+class Lupo(Animal)
+  proc Mangia(Carne c)
+  end
+end
+proc sfama(Animal! a, Cibo! c)
+  a.Mangia(c)
+end
+proc pranzo(Animal! a)
+  switch type a
+    case Lupo
+      a.Mangia(Carne())
+    else
+      a.Mangia(Erba())
+  end
+end
+```
+
+```
+$ ./verify an
+an:20: call of Animal.Mangia not proved
+  reason: Lupo.Mangia takes Carne c, Mucca.Mangia takes Erba c
+verify: 6 proved, 0 refuted, 1 not proved
+```
+
+In `pranzo` non c'è niente da dire. Il silenzio però **non è una dimostrazione**: una derivata scritta in un modulo che `verify` non legge
+può restringere ancora. Lo stesso vale per le classi di un `.pcd` compilato prima di questa regola, che non dicono se sono
+aperte.
 
 **Gli stati.** Uno stato di una classe del modulo (`with <condizione> Nome` nel corpo,
 `docs/stati nelle classi.md`) ha per valore la sua condizione: `verify` la calcola eseguendo la
@@ -1051,7 +1107,7 @@ effetti di una chiamata). L'obbligo `name x of q` si decide senza risolutore, co
 si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./verify
 q`.
 
-Ogni altra chiamata è **opaca**: i metodi su un ricevente che può essere di una derivata, `inherited`,
+Ogni altra chiamata è **opaca**: `inherited`,
 le funzioni dei moduli non letti, lo spread, il template di una generica quando i tipi dedotti non
 sono esatti. Lo sono anche `o.x`, `a[i]` e `a[i] := ...` quando `verify` non sa che `o` è un'istanza di
 una classe del modulo o che `a` è un contenitore (gli altri casi sono nella sezione 5.5), `is` con un
@@ -1300,8 +1356,9 @@ di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si 
   un `clocktime` confrontato con una data, `1.5 = "a"`. Un operando che può essere nil resta un
   `operand` da dimostrare.
 - **Attributi:** `o.x`, con `o` un'istanza di una classe del modulo, è un valore del **tipo
-  dichiarato** di `x` (nil compreso), su qualunque ricevente: una derivata non può ridichiarare un
-  attributo. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` con un valore iniziale non è
+  dichiarato** di `x` (nil compreso), su qualunque ricevente: una derivata può solo restringerlo con `redef`, quindi in
+  lettura il tipo della base vale sempre. In scrittura no: `p.x := v`, `x := v` in un metodo della base compreso, deve andare bene
+  anche per le derivate note che lo restringono, altrimenti è `type of x not proved` con `reason: Uomo.x is Uomo`. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` con un valore iniziale non è
   nil: su un'istanza costruita qui (`var punto p := punto()`) è un fatto, altrimenti un'ipotesi
   (`proved assuming attributes`, sezione 4). Un attributo `T!` senza valore iniziale può essere nil.
 - **Marchi e congelamento dei contenitori:** un letterale scritto in uno slot `array[T]`/`dict[T]`
@@ -1634,8 +1691,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
 - **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
   delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
-- **Chiamate** ai metodi su un ricevente che può essere di una classe derivata (un
-  parametro, `this`), ai costruttori con `Init`, con lo spread, al template di una generica quando
+- **Chiamate** ai metodi su un ricevente che può essere di una classe derivata: il corpo e i contratti non si usano (gli
+  argomenti sì, sezione 5.4). Ai costruttori con `Init`, con lo spread, al template di una generica quando
   i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`)
   o gli argomenti sono per nome (con i tipi scritti, `f[int](k := 1)`, si risolve), alle generiche con parametri valore e ai metodi generici: restano opache.
   I vincoli dei metodi generici, delle generiche di altri moduli e quelli scritti nei tipi dei

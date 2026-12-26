@@ -42,7 +42,7 @@ end
 
 proc tipi(moduli_q.punto p, any x)
   var moduli_q.intero i := x        -- type of i refuted: x = nil (intero e' int! in moduli_q)
-  assert is(p, moduli_q.punto)      -- not proved: p puo' essere nil, che is non accetta
+  assert is(p, moduli_q.punto)      -- refuted: p = nil, che is non accetta
   var moduli_q.colore c := moduli_q.colore.rosso   -- type of c vero (non elencato): un enum di moduli_q
   for each moduli_q.colore v in moduli_q.colore   -- for each vero: un enum di moduli_q
     ? v

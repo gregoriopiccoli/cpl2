@@ -1,0 +1,17 @@
+-- importato da liskov.cpl (change redef-e-liskov): classi di un altro modulo
+class Cibo
+end
+class Erba(Cibo)
+end
+class Animale not liskov
+  var Cibo ultimo
+  proc Mangia(Cibo c)
+    ultimo := c
+  end
+end
+class Fisso
+  var int n
+  func Cibo! dai(int a)
+    result := Cibo()
+  end
+end

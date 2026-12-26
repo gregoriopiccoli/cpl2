@@ -1264,6 +1264,9 @@
 
    18.4 i campi: non si ridichiarano, si possono restringere con redef
 
+   FATTO (2026-12-26, change redef-e-liskov): redef c'e', se la classe che dichiara il campo e'
+   "not liskov" (liskov.cpl 9).
+
    override vale solo per func e proc. Un campo ereditato non si ridichiara con var, ne'
    con override ne' senza: errore. Il corpo della classe gira alla creazione dell'istanza
    (16.2), dopo quello della base: per cambiare il valore iniziale basta ASSEGNARE il campo
@@ -1310,6 +1313,10 @@
    allo store di a. Vedi le questioni aperte (18.9).
 
    18.5 firma: il metodo si identifica dal nome
+
+   SUPERATO (2026-12-26, change redef-e-liskov): la regola normale e' il contrario, una
+   ridefinizione tiene la firma. Quello che segue vale sotto una classe "not liskov", tranne
+   il controllo proc/func, che li' non c'e'. Vedi liskov.cpl 9.3.
 
    Un metodo si identifica dal NOME, non dalla firma: niente overload, e l'override non deve
    rispettare il principio di sostituzione di Liskov. Una derivata puo' specializzare i
@@ -1385,7 +1392,7 @@
    - l'attributo override fa parte della definizione del membro ma NON dell'interfaccia
      pubblicata: a chi importa interessa la firma, non come e' nata
 
-   18.9 questioni aperte
+   18.9 questioni aperte (per redef vale la seconda strada: nessuna regola speciale)
 
    - inizializzazione di un campo ristretto con redef (18.4), due strade:
      * verifica a fine costruzione: mentre girano i corpi delle classi lo slot si controlla

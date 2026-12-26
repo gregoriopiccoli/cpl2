@@ -164,6 +164,7 @@ struct Ctx {
   // applicazioni), l'ultima versione dello stato, le ipotesi di legge (solo nella seconda query) e
   // le applicazioni di func pure create nell'unita'
   set<string> dichiarati;
+  map<string,vector<pair<struct Modulo*,string>>> classiDi;   // change redef-e-liskov: oggetto -> le classi chieste (classeTermine)
   int versioni=0;
   vector<string> leggi;
   vector<shared_ptr<Applicazione>> applicazioni;
@@ -488,6 +489,10 @@ struct Obbligo {
   string errore;        // il messaggio dell'interprete per un obbligo class confutato
   bool ipotesiC=false;  // change contenitori-verify: ok contiene un'ipotesi sui contenitori (libera
                         // senza le ipotesi: le interrogazioni senza sono certamente sat, si saltano)
+  // change redef-e-liskov: gli obblighi di uno stesso gruppo escono come uno solo. Uno con motivo e' cio' che fa una
+  // classe derivata nota: dimostrato non dice niente (ce ne possono essere altre), altrimenti e' una riga reason
+  int gruppo=0;
+  string motivo;
 };
 
 static vector<Obbligo> obblighi;
@@ -1098,7 +1103,8 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: case P_EFFECTS: return true;
     // stati delle classi (change stati-classi): nessun effetto sulla pila; STATE_PRE (il pre
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
-    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: return true;
+    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: case P_LISKOV: return true;
+    case P_REDEF: pop=1; return true;
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
     case P_NATIVE_ARGS: case P_NATIVE: return true;   // change librerie-native: vedi passo()
@@ -1711,6 +1717,82 @@ struct Obbligo;
 static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false,
                      bool conContenitori=false);
 static const set<string>& casaStabili(Modulo* m);   // change moduli-verify (dopo struct Tabelle)
+// i corpi delle classi del modulo e le loro tabelle (vedi leggiClassi e tabellaClasse)
+struct MembroClasse {
+  string nome;
+  bool metodo=false;            // func/proc o template di metodo; altrimenti attributo, enum, stato
+  string origine;               // la classe che lo ha dichiarato (per un metodo: la sua identita')
+  int genere=0;                 // 1 proc, 2 func (procType dell'interprete), 0 altro
+  int nParm=0;
+  bool va=false, rif0=false;    // un variadico, il primo parametro per riferimento (accessori)
+  bool pura=false, protetto=false;
+  bool generico=false;
+  bool locale=false, costante=false;  // change nomi-membri-verify: LOCAL, CONST o un nome dichiarato
+  vector<bool> valore;          // per parametro di tipo: e' un parametro valore (n=1)
+  string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
+  bool soloTipi=true;           // nessun vincolo e nessun parametro valore
+  string tipoRis, tipoParm0;    // il p-code del tipo del risultato / del primo parametro
+  // change attributi-verify: un attributo (var/const): il p-code del suo tipo [tipoDa, tipoA), se ha un
+  // valore iniziale (campi.init), se quel valore esegue codice, se e' protetto da uno stato (GUARD)
+  int tipoDa=-1, tipoA=-1;
+  bool iniziale=false, inizialeCodice=false, guardato=false;
+  // change stati-verify: statoK il k dello stato (membro di genere stato, il nome dello stato) o dello
+  // stato che protegge un metodo (STATE_PRE); guardiaK lo stato del GUARD di un attributo; iniziale
+  // costante: il pcode del letterale del valore iniziale (-1 se non e' un letterale scalare)
+  int statoK=0, guardiaK=0;
+  int letterale=-1;
+  // change redef-e-liskov: il modulo in cui e' scritto (gli indici sono nel suo p-code); di un metodo i parametri e il
+  // tipo del risultato [risDa, risA)
+  struct Parametro { string nome; char modo=0; bool def=false, bang=false; int da=-1, a=-1; };   // modo: 0, '@', '.', '*'
+  Modulo* mod=nullptr;
+  vector<Parametro> parametri;
+  int risDa=-1, risA=-1;
+};
+struct Ristretto { string nome; int da, a; };    // redef
+
+struct TabClasse {
+  vector<MembroClasse> layout;  // propri in ordine di dichiarazione, poi gli ereditati
+  map<string,string> bloccati;  // nome -> classe che lo blocca
+  bool incerto=false;           // una base o un'interfaccia (anche indiretta) non e' del modulo
+  // change moduli-verify: membri che vengono da una base di un modulo letto (nomi qualificati, p-code
+  // di un altro modulo): l'obbligo class C si decide, ma per gli altri usi la tabella e' incerta
+  bool altri=false;
+  string errore;                // il primo errore, "" se nessuno
+  bool fatta=false, inCorso=false;
+  int riga=0;
+  // change redef-e-liskov: i membri che le derivate non possono restringere -> la classe che li vincola; i confronti
+  // fra tipi, fatti dopo (controllaTipiClasse), nell'ordine dell'interprete: genere 'f' la firma di un metodo, 'r' un
+  // redef, 'd' lo stesso attributo da due basi, 'a' un attributo di un'interfaccia, 'x' un errore gia' deciso
+  map<string,string> vincolati;
+  struct Confronto { char genere; MembroClasse mio, suo; string dove, chi, errore; };
+  vector<Confronto> confronti;
+  size_t prima=0;               // con un errore: i confronti che l'interprete fa prima di trovarlo
+};
+
+struct ClasseLetta {
+  int inizio=-1, fine=-1;
+  vector<string> eredita, conforme;  // basi (INHERIT) e interfacce (IMPLEMENTS), nomi semplici
+  bool basiNote=true;
+  vector<MembroClasse> propri;
+  vector<string> usati;              // CLASSUSE
+  // change attributi-verify: invarianti propri (CLASS_INVARIANT), valori iniziali propri che eseguono codice
+  bool invarianti=false, inizializzatoriCodice=false;
+  // change stati-verify: gli stati propri (CLASS_WITH "<k> <genitore> <riga> [Nome]"); Init; ogni
+  // valore iniziale e' un letterale scalare (inizialiCostanti), nell'ordine (attributo, pcode)
+  struct Stato { int genitore=0, riga=0; string nome; };
+  map<int,Stato> stati;
+  bool haInit=false, inizialiCostanti=true;
+  vector<pair<string,int>> iniziali;
+  // change invarianti-classe-verify: i k degli invarianti propri (CLASS_INVARIANT "<k> <riga> <n>")
+  vector<int> invK;
+  int liskov=-1;                     // change redef-e-liskov: LISKOV 1 o 0, -1 assente (un .pcd di prima)
+  vector<Ristretto> ristretti;       // REDEF
+};
+
+static map<string,ClasseLetta> classiLette;
+
+static TabClasse& tabellaClasse(const string& nome);
+static void qualificaS(TipoS& t,Modulo* da,Modulo* a);
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -1844,6 +1926,8 @@ struct Esec {
   }
   // l'obbligo modifiable su una scrittura in r (D4): certo se r e' congelato, nessuno se e' costruito
   // qui, altrimenti un'ipotesi segnalata
+  int gruppoCorr=0;           // change redef-e-liskov: il gruppo e il motivo dell'obbligo che si sta registrando
+  string motivoCorr;
   bool conIpotesiC=false;     // l'obbligo che si sta registrando ha un'ipotesi sui contenitori
   void obbligoIpotesi(const string& nome,const string& ok,const string& cattivo,bool approx){
     conIpotesiC=true;
@@ -1908,6 +1992,7 @@ struct Esec {
       o.pc=st.pc; o.approx=approx || st.approx;
       o.ingressi=ingressi; o.ctx=ctx;
       o.ipotesiC=conIpotesiC;
+      o.gruppo=gruppoCorr; o.motivo=motivoCorr;
       obblighi.push_back(o);
     }
     // l'esecuzione prosegue solo se non c'e' stato un errore. Un errore certo (l'ipotesi e' false)
@@ -2020,8 +2105,246 @@ struct Esec {
       if (r==1) return "true";
       if (r==0 && (v.esatta || v.di[0]=='#')) return "false";
     }
-    return ignoto(approx);
+    // change redef-e-liskov: la stessa domanda sullo stesso oggetto ha la stessa risposta (la classe non cambia)
+    string loc=cls;
+    Modulo* q=M;
+    if (cls.find('.')!=string::npos) q=moduloDiNome(cls,loc);
+    if (ottimista || v.id.empty() || !q || cls.empty() || cls[0]=='@' || cls[0]=='#') return ignoto(approx);
+    approx=true;
+    return classeTermine(v,q,loc);
   }
+  // l'oggetto v e' un'istanza della classe c del modulo m, o di una derivata: un termine fisso per l'oggetto, con le
+  // implicazioni fra le classi chieste per lui
+  static bool derivaNota(Modulo* ma,const string& a,Modulo* mb,const string& b){
+    InModulo g(ma);
+    return derivaDa(a,qualifica(mb,ma,b))==1;
+  }
+  string classeTermine(const Val& v,Modulo* m,const string& c){
+    static map<string,int> numeri;
+    string p=idTermine(v);
+    auto termine=[&](Modulo* mm,const string& cc){
+      string q=mm->nomeQ+"."+cc;
+      auto it=numeri.emplace(q,(int)numeri.size()).first;
+      string f="cls"+to_string(it->second);
+      C().dichiara("(declare-fun "+f+" (Int) Bool)",f);
+      return "("+f+" "+p+")";
+    };
+    string t=termine(m,c);
+    auto& gia=C().classiDi[p];
+    for (auto& [mm,cc]:gia) if (mm==m && cc==c) return t;
+    for (auto& [mm,cc]:gia) {
+      if (derivaNota(mm,cc,m,c)) C().assioma("(=> "+termine(mm,cc)+" "+t+")");
+      if (derivaNota(m,c,mm,cc)) C().assioma("(=> "+t+" "+termine(mm,cc)+")");
+    }
+    gia.push_back({m,c});
+    return t;
+  }
+
+  // ---- change redef-e-liskov: chiamate e scritture su un'istanza di cui non si sa la classe esatta
+
+  // una classe nota che l'oggetto puo' avere, e il metodo m che usa ("Classe.metodo" del suo modulo)
+  struct Versione { Modulo* mod; string cls, metodo; };
+  static string versioneDi(const string& cls,const string& m){
+    for (const MembroClasse& x:classiLette[cls].propri) if (x.nome==m) return x.metodo && !x.generico?cls+"."+m:"";
+    return metodoDiClasse(cls,m);
+  }
+  // la classe loc del modulo q e le derivate note (di q e del modulo corrente); di piu' classi con lo stesso metodo
+  // solo quelle senza una base fra queste
+  static vector<Versione> versioniNote(Modulo* q,const string& loc,const string& m){
+    vector<Versione> v;
+    vector<Modulo*> mm={q};
+    if (q!=M) mm.push_back(M);
+    for (Modulo* x:mm) {
+      InModulo g(x);
+      string base=qualifica(q,x,loc);
+      vector<string> nomi;
+      for (auto& [n,c]:classiLette) nomi.push_back(n);
+      for (const string& n:nomi) {
+        if (derivaDa(n,base)!=1) continue;
+        string w=versioneDi(n,m);
+        if (!w.empty()) v.push_back({x,n,w});
+      }
+    }
+    vector<Versione> r;
+    for (const Versione& a:v) {
+      bool sotto=false;
+      for (const Versione& b:v) if ((a.mod!=b.mod || a.cls!=b.cls) && a.mod==b.mod && a.metodo==b.metodo && derivaNota(a.mod,a.cls,b.mod,b.cls)) sotto=true;
+      if (!sotto) r.push_back(a);
+    }
+    return r;
+  }
+  // l'oggetto r usa la versione k: e' della sua classe, e non di una classe nota con un'altra versione (tranne le sue basi)
+  string usaVersione(const Val& r,const vector<Versione>& vs,size_t k,Modulo* q,const string& loc){
+    const Versione& a=vs[k];
+    string t=a.mod==q && a.cls==loc?"true":classeTermine(r,a.mod,a.cls);
+    for (size_t j=0;j<vs.size();j++) {
+      const Versione& b=vs[j];
+      if (j==k || (a.mod==b.mod && a.metodo==b.metodo) || derivaNota(a.mod,a.cls,b.mod,b.cls)) continue;
+      t=eAnd(t,eNot(classeTermine(r,b.mod,b.cls)));
+    }
+    return t;
+  }
+  static TipoS tipoParmS(const Parm& p){ if (p.ts) return *p.ts; TipoS t; t.t=p.t; t.cls=p.cls; return t; }
+  static TipoS tipoRisS(const Unita& g){ if (g.risTs) return *g.risTs; TipoS t; t.t=g.ris; t.cls=g.risCls; return t; }
+  static Unita* metodoUnita(const string& n){
+    for (Unita& x:unita) if (x.metodo && x.nome==n) return &x;
+    return nullptr;
+  }
+  // il metodo g accetta gli argomenti (numero, nomi, tipi): un termine
+  string accettaArgomenti(const Unita& g,const vector<Val>& arg){
+    vector<string> nomi; vector<bool> rif; int posVA=-1, posVD=-1;
+    for (size_t j=0;j<g.parms.size();j++) {
+      const Parm& p=g.parms[j];
+      nomi.push_back(p.nome); rif.push_back(p.rif);
+      if (p.variadico) (p.va?posVA:posVD)=(int)j;
+    }
+    Legame L;
+    if (!abbina(nomi,rif,posVA,posVD,arg,"",L).empty()) return "false";
+    string ok="true";
+    bool ap=false;
+    for (size_t j=0;j<g.parms.size();j++) {
+      const Parm& p=g.parms[j];
+      if (p.variadico) continue;
+      if (L.fonte[j]<0) { if (!p.def && !p.rif && p.t!=T_UNK) ok=eAnd(ok,entra(tipoParmS(p),vNil(),ap)); continue; }
+      const Val& v=L.vals[L.fonte[j]];
+      if (p.rif) { if (v.rif.empty()) return "false"; continue; }
+      if (p.t!=T_UNK || p.ts) ok=eAnd(ok,entra(tipoParmS(p),v,ap));
+    }
+    if (posVA>=0 && g.parms[posVA].elem.t!=T_UNK) for (int e:L.extra) ok=eAnd(ok,entra(g.parms[posVA].elem,L.vals[e],ap));
+    if (posVD>=0 && g.parms[posVD].elem.t!=T_UNK) for (auto& x:L.extraNomi) ok=eAnd(ok,entra(g.parms[posVD].elem,L.vals[x.second],ap));
+    return ok;
+  }
+  static string senzaModulo(string t){
+    string m=nomeModulo+".";
+    for (size_t i=0;(i=t.find(m,i))!=string::npos;) {
+      if (i>0 && (isalnum((unsigned char)t[i-1]) || t[i-1]=='_' || t[i-1]=='.')) { i++; continue; }
+      t.erase(i,m.size());
+    }
+    return t;
+  }
+  static string cheCosaPrende(const Unita& g){
+    string r;
+    int n=0;
+    for (const Parm& p:g.parms) {
+      string t=stampaTipoS(p.variadico?p.elem:tipoParmS(p),true);
+      if (t.empty()) return "takes other parameters";
+      r+=(n++?", ":"")+senzaModulo(t)+(p.rif?"@ ":" ")+p.nome+(p.variadico?p.va?" ...":"*":"");
+    }
+    return n==0?"takes no parameters":n==1?"takes "+r:"takes ("+r+")";
+  }
+  int nuovoGruppo(){ static int n=0; return ++n; }
+
+  // la chiamata di un metodo su un ricevente di classe non esatta. Vincolato: tutte le derivate prendono gli stessi
+  // parametri, quindi gli obblighi sugli argomenti sono quelli di una chiamata risolta, e in ris un valore del tipo
+  // dichiarato (true). Aperto: l'obbligo call of, un motivo per ogni versione nota che non accetta gli argomenti (false)
+  bool chiamataNonEsatta(const Val& callee,const vector<Val>& arg,Var& ris,Ty& risT){
+    string m=callee.suggMet.substr(callee.suggMet.rfind('.')+1);
+    Modulo* q=callee.modF?callee.modF:M;
+    Modulo* qui0=M;
+    string loc=classeBase(callee.ric->di);
+    if (q!=M) { string l; if (moduloDiNome(loc,l)!=q) return false; loc=l; }
+    if (m=="Init" || eDone(callee.suggMet)) return false;
+    Val ric=traduci(*callee.ric,qui0,q);
+    vector<Val> a2;
+    for (const Val& a:arg) a2.push_back(traduci(a,qui0,q));
+    string qual=q==qui0?"":q->nomeQ+".";
+    {
+      InModulo g0(q);
+      if (!classiLette.count(loc)) return false;
+      Unita* g=metodoUnita(callee.suggMet);
+      if (!g || !g->ok) return false;
+      if (tabellaClasse(loc).vincolati.count(m)) {
+        Legame L;
+        classeIgnota=true;
+        int r=preparaLegame(*g,a2,nomeChiamato(*g,nullptr),qual+g->nome,nullptr,q==qui0,L);
+        classeIgnota=false;
+        if (r==1) {
+          for (size_t j=0;j<g->parms.size();j++) {
+            const Parm& p=g->parms[j];
+            if (p.variadico || p.rif || (p.t==T_UNK && !p.ts)) continue;
+            if (L.fonte[j]>=0) { controllaTipo(p.nome,p.t,p.cls,p.ts,L.vals[L.fonte[j]]); continue; }
+            bool ap=false;
+            // una derivata puo' avere un default che la base non ha
+            if (!p.def && entra(tipoParmS(p),vNil(),ap)=="false") obbligoFisso("type of "+p.nome,-1,"");
+          }
+          for (const Parm& p:g->parms) {
+            if (!p.variadico || p.elem.t==T_UNK) continue;
+            Val c=vOpacoDi(p.va?"#array":"#dict");
+            auto T=make_shared<TipoS>(); T->t=T_OTHER; T->cls=c.di; T->args.push_back(p.elem);
+            c.dich=T; c.marchioEsatto=true;
+            nuovoOggetto(c);
+            if (p.va) for (int e:L.extra) obbligoElemento(c,L.vals[e]);
+            else for (auto& x:L.extraNomi) obbligoElemento(c,L.vals[x.second]);
+          }
+        }
+        if (!g->func) { risT=T_UNK; ris.v=vNil(); return true; }
+        TipoS t=tipoRisS(*g);
+        if (g->risPar>=0 || (t.t==T_UNK)) return false;
+        if (q!=qui0) { qualificaS(t,q,qui0); if (t.t==T_UNK || t.with>=0) return false; }
+        ris.ts=make_shared<const TipoS>(t);
+        // come in chiamataRisolta: il valore di un'unione e' un any limitato alle sue alternative
+        if (eUnione(t)) risT=T_ANY; else { ris.cls=t.cls; risT=t.t; }
+        return true;
+      }
+    }
+    vector<Versione> vs;
+    { InModulo g0(qui0); vs=versioniNote(q,loc,m); }
+    TipoS base; bool baseFunc=false;
+    { InModulo g0(q); if (Unita* g=metodoUnita(callee.suggMet)) { base=tipoRisS(*g); baseFunc=g->func; } }
+    gruppoCorr=nuovoGruppo();
+    string tutti="true";
+    for (size_t k=0;k<vs.size();k++) {
+      string ok, mot, passa;
+      {
+        InModulo g0(vs[k].mod);
+        Unita* g=metodoUnita(vs[k].metodo);
+        if (!g || !g->ok) continue;
+        vector<Val> a3;
+        for (const Val& a:arg) a3.push_back(traduci(a,qui0,vs[k].mod));
+        ok=passa=accettaArgomenti(*g,a3);
+        string chi=(vs[k].mod==qui0?"":vs[k].mod->nomeQ+".")+vs[k].metodo;
+        mot=chi+" "+cheCosaPrende(*g);
+        if (vs[k].mod==q && ok!="false") {
+          if (g->func!=baseFunc) { ok="false"; mot=chi+" is a "+(g->func?"func":"proc"); }
+          else if (g->func && sottotipo3(tipoRisS(*g),base)==0) { ok="false"; mot=chi+" returns "+senzaModulo(stampaTipoS(tipoRisS(*g),true)); }
+        }
+      }
+      if (ok=="true") continue;
+      // un altro risultato non ferma la chiamata: dopo si suppongono accettati solo gli argomenti
+      string usa=usaVersione(ric,vs,k,q,loc);
+      if (passa!="true") tutti=eAnd(tutti,C().def("Bool",eOr(eNot(usa),passa)));
+      ok=C().def("Bool",eOr(eNot(usa),ok));
+      motivoCorr=mot;
+      obbligo("call of "+qual+loc+"."+m,ok,"false",false,true);
+      motivoCorr.clear();
+    }
+    gruppoCorr=0;
+    if (tutti!="false") assumi(tutti);
+    return false;
+  }
+  // l'attributo n di r (di classe non esatta) riceve v: le classi derivate note che lo restringono (redef)
+  void controllaRistretti(const Val& r,const string& di,const string& n,const Val& v){
+    if (!classiLette.count(di)) return;
+    vector<string> nomi;
+    for (auto& [c,l]:classiLette) for (const Ristretto& x:l.ristretti) if (x.nome==n && c!=di) nomi.push_back(c);
+    string tutti="true";
+    for (const string& c:nomi) {
+      if (derivaDa(c,di)!=1) continue;
+      InfoAttr a;
+      bool ap=false;
+      string ok, tipo;
+      if (infoAttributo(c,n,a)) { TipoS t=completoD(a.d); ok=entra(t,v,ap); tipo=senzaModulo(stampaTipoS(t,true)); }
+      else ok=C().nuovo("Bool","b");
+      if (ok=="true") continue;
+      ok=C().def("Bool",eOr(eNot(classeTermine(r,M,c)),ok));
+      motivoCorr=c+"."+n+" is "+(tipo.empty()?"narrower":tipo);
+      obbligo("type of "+n,ok,"false",false,true);
+      motivoCorr.clear();
+      tutti=eAnd(tutti,ok);
+    }
+    if (tutti!="false") assumi(tutti);
+  }
+  bool classeIgnota=false;    // preparaLegame per un metodo vincolato: una derivata puo' avere parametri in piu'
 
   // true se il valore e' certamente sbagliato: lo slot riceve allora un valore qualunque del tipo
   bool controllaTipo(const string& nome,Ty t,const string& cls,const PTipo& ts,const Val& v){
@@ -2558,7 +2881,7 @@ struct Esec {
     if (tutti) {
       Val r=*vs[0]; r.approx=approx; r.opaco=opaco;
       for (const Val* v:vs) if (v->id!=r.id) r.id.clear();    // oggetti diversi: identita' sconosciuta
-      for (const Val* v:vs) { if (!ugualiPTipo(v->sugg,r.sugg)) r.sugg.reset(); if (v->suggMet!=r.suggMet) r.suggMet.clear(); }
+      for (const Val* v:vs) { if (!ugualiPTipo(v->sugg,r.sugg)) r.sugg.reset(); if (v->suggMet!=r.suggMet || (v->ric && r.ric && v->ric->id!=r.ric->id)) r.suggMet.clear(); }
       return r;
     }
     for (const Val* v:vs) if (v->tipo || !v->func.empty() || !v->rif.empty() || !v->classe.empty() || !v->generica.empty() ||
@@ -4085,7 +4408,7 @@ struct Esec {
     return "";
   }
   // un tipo come lo stampa l'interprete (stampaTipo), "" se non lo si sa stampare
-  string stampaTipoS(const TipoS& T,bool corto=false){
+  static string stampaTipoS(const TipoS& T,bool corto=false){
     string n;
     switch (T.t) {
       case T_INT: return "int";
@@ -4094,6 +4417,7 @@ struct Esec {
       case T_BOOLN: return "bool!";
       case T_ANY: return "any";
       case T_CLS: case T_CLSN:
+        if (corto && T.cls.find('.')!=string::npos && T.cls.find('$')==string::npos) return T.cls+(T.t==T_CLSN?"!":"");   // di un altro modulo
         if (!classiModulo.count(T.cls) || T.cls.find('.')!=string::npos) return "";
         // change vincoli-verify: corto come nomeArgomento dei messaggi dei generici (m.C)
         if (corto) return nomeModulo+"."+T.cls+(T.t==T_CLSN?"!":"");
@@ -4335,7 +4659,9 @@ struct Esec {
     string e=abbina(nomi,rif,posVA,posVD,raw,chiamato,L);
     if (e=="?") return -1;
     if (!e.empty()) {
-      if (chiamato.empty()) { obbligoFisso("arguments of "+nomeObbligo,-1,""); return 0; }
+      if (chiamato.empty() || (classeIgnota && (e.compare(0,8,"too many")==0 || e.find("' not found")!=string::npos))) {
+        obbligoFisso("arguments of "+nomeObbligo,-1,""); return 0;
+      }
       obbligoFisso("arguments of "+nomeObbligo,0,e); return 0;
     }
     L.chiavi.assign(g.parms.size(),"");
@@ -4635,6 +4961,9 @@ struct Esec {
     }
     // change stati-verify: un metodo protetto da uno stato, non risolto (ricevente non esatto, o oltre
     // la profondita'): l'obbligo state of prima degli effetti della chiamata
+    // change redef-e-liskov: prima gli argomenti, come l'interprete (STATE_PRE viene dopo l'abbinamento)
+    Var risV; Ty risT=T_UNK;
+    bool risNoto=!spread && callee.ric && callee.metodo.empty() && !callee.suggMet.empty() && chiamataNonEsatta(callee,arg,risV,risT);
     if (callee.statoK>0 && callee.ric) obbligoStato(callee);
     // non risolta: il chiamato e' un oggetto (riceventeOggetto)
     riceventeOggetto(callee);
@@ -4644,7 +4973,15 @@ struct Esec {
       if (funzione) st.vars.erase("m:"+a.rif);
     }
     effetti();
-    push(nuovoDi(C(),T_UNK,true));
+    if (risNoto && risT==T_UNK) push(risV.v);                          // una proc: nil
+    else if (risNoto) {
+      Val v=nuovoVar(risV,risT);
+      push(v);
+      // come per una chiamata risolta: con -c il tipo e' controllato alla fine della func
+      if (risV.ts->with>=0) { bool ap=false; assumi(entra(*risV.ts,v,ap)); }
+      else if (moduloLocale(risV.cls) && risV.cls.find('$')!=string::npos) ipotesiStato(risV.cls,v);
+    }
+    else push(nuovoDi(C(),T_UNK,true));
     if (raccogliTipi) cima().sugg=risultatoDichiarato(callee);
     (void)k;
   }
@@ -5317,7 +5654,10 @@ struct Esec {
       guardiaPulita=effettiCatena==e0;
     }
     Var x; x.t=a.d.t; x.tv=a.d.t; x.cls=a.d.cls; x.ts=a.d.s;
+    gruppoCorr=nuovoGruppo();
     bool certo=controllaTipo(n,x.t,x.cls,x.ts,v);
+    if (!certo && !r.esatta) controllaRistretti(r,classeBase(r.di),n,v);      // change redef-e-liskov
+    gruppoCorr=0;
     Val w=certo?nuovoVar(x,x.t):adattaS(x,v);
     // change invarianti-classe-verify: su un'istanza esatta gli invarianti si valutano (D4): la
     // scrittura resta precisa anche se la gerarchia ne ha
@@ -6807,6 +7147,19 @@ struct Esec {
             }
           }
         }
+        // change redef-e-liskov: e di un'istanza non esatta
+        if (!st.pila.empty() && !cima().esatta && !cima().tipo && !cima().istTipo && cima().classe.empty() && cima().di.find('$')==string::npos) {
+          string loc, mt;
+          Modulo* q=moduloDiNome(cima().di,loc);
+          if (q) { InModulo g(q); mt=metodoDiClasse(loc,x.op); }
+          if (!mt.empty()) {
+            riceventeOggetto(cima());
+            Val r=pop();
+            Val v=vOpaco(); v.suggMet=mt; v.modF=q; v.ric=make_shared<const Val>(r);
+            push(v);
+            return;
+          }
+        }
         if (!st.pila.empty() && cima().esatta && !cima().tipo) {
           string mt=metodoDiClasse(cima().di,x.op);
           if (!mt.empty()) {
@@ -7085,6 +7438,7 @@ struct Esec {
       case P_ENUM: return;
       case P_BEGIN: case P_ENDBEGIN: return;    // segnano il blocco: nessun effetto (inBlocco)
       case P_LOCAL: return;                     // nomi-locali: vale solo per gli accessi con il punto
+      case P_LISKOV: return;                    // redef-e-liskov (REDEF e' nel corpo di una classe, che si salta)
       case P_CLASS_WITH: case P_GUARD: return;  // stati-classi: registrano lo stato a runtime
       case P_STATE_PRE: {
         // change stati-verify: il pre implicito di un metodo protetto, "<Classe> <k> <metodo>":
@@ -7318,6 +7672,7 @@ static void calcolaStabili(){
 }
 
 static void leggiClassi();
+static void collegaImport(Modulo* n);
 static void dividiInUnita(){
   // i simboli degli import di moduli nativi: IMPORTID x seguito da IMPORT (non un nome puntato)
   for (int k=0;k+1<(int)prg.size();k++)
@@ -7328,6 +7683,9 @@ static void dividiInUnita(){
     }
   fineDi.assign(prg.size(),0);
   for (int k=0;k<(int)prg.size();k++) fineDi[k]=fineCorrispondente(k);
+  // change moduli-verify: i moduli importati. Prima delle unita' (change redef-e-liskov): i tipi dei parametri e dei
+  // risultati possono nominare una loro classe
+  collegaImport(M);
   inBlocco.assign(prg.size(),0);
   for (int k=0,d=0;k<(int)prg.size();k++) {
     if (prg[k].code==P_BEGIN) d++;
@@ -7355,6 +7713,7 @@ static void dividiInUnita(){
         c.basi.insert(c.basi.end(),pila.end()-x.n,pila.end());
         pila.resize(pila.size()-x.n);
       }
+      else if (x.code==P_LISKOV) break;
       else { c.basiNote=false; break; }               // m.A, mia[int]...: una base che non si conosce
     }
     for (int j=k+1;j<fineDi[k];j++)
@@ -7885,63 +8244,6 @@ static void uso(FILE* out){
 // basi che non sono classi del modulo non si decidono (incerto). Chi cambia una regola
 // nell'interprete la cambia anche qui.
 
-struct MembroClasse {
-  string nome;
-  bool metodo=false;            // func/proc o template di metodo; altrimenti attributo, enum, stato
-  string origine;               // la classe che lo ha dichiarato (per un metodo: la sua identita')
-  int genere=0;                 // 1 proc, 2 func (procType dell'interprete), 0 altro
-  int nParm=0;
-  bool va=false, rif0=false;    // un variadico, il primo parametro per riferimento (accessori)
-  bool pura=false, protetto=false;
-  bool generico=false;
-  bool locale=false, costante=false;  // change nomi-membri-verify: LOCAL, CONST o un nome dichiarato
-  vector<bool> valore;          // per parametro di tipo: e' un parametro valore (n=1)
-  string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
-  bool soloTipi=true;           // nessun vincolo e nessun parametro valore
-  string tipoRis, tipoParm0;    // il p-code del tipo del risultato / del primo parametro
-  // change attributi-verify: un attributo (var/const): il p-code del suo tipo [tipoDa, tipoA), se ha un
-  // valore iniziale (campi.init), se quel valore esegue codice, se e' protetto da uno stato (GUARD)
-  int tipoDa=-1, tipoA=-1;
-  bool iniziale=false, inizialeCodice=false, guardato=false;
-  // change stati-verify: statoK il k dello stato (membro di genere stato, il nome dello stato) o dello
-  // stato che protegge un metodo (STATE_PRE); guardiaK lo stato del GUARD di un attributo; iniziale
-  // costante: il pcode del letterale del valore iniziale (-1 se non e' un letterale scalare)
-  int statoK=0, guardiaK=0;
-  int letterale=-1;
-};
-
-struct TabClasse {
-  vector<MembroClasse> layout;  // propri in ordine di dichiarazione, poi gli ereditati
-  map<string,string> bloccati;  // nome -> classe che lo blocca
-  bool incerto=false;           // una base o un'interfaccia (anche indiretta) non e' del modulo
-  // change moduli-verify: membri che vengono da una base di un modulo letto (nomi qualificati, p-code
-  // di un altro modulo): l'obbligo class C si decide, ma per gli altri usi la tabella e' incerta
-  bool altri=false;
-  string errore;                // il primo errore, "" se nessuno
-  bool fatta=false, inCorso=false;
-  int riga=0;
-};
-
-struct ClasseLetta {
-  int inizio=-1, fine=-1;
-  vector<string> eredita, conforme;  // basi (INHERIT) e interfacce (IMPLEMENTS), nomi semplici
-  bool basiNote=true;
-  vector<MembroClasse> propri;
-  vector<string> usati;              // CLASSUSE
-  // change attributi-verify: invarianti propri (CLASS_INVARIANT), valori iniziali propri che eseguono codice
-  bool invarianti=false, inizializzatoriCodice=false;
-  // change stati-verify: gli stati propri (CLASS_WITH "<k> <genitore> <riga> [Nome]"); Init; ogni
-  // valore iniziale e' un letterale scalare (inizialiCostanti), nell'ordine (attributo, pcode)
-  struct Stato { int genitore=0, riga=0; string nome; };
-  map<int,Stato> stati;
-  bool haInit=false, inizialiCostanti=true;
-  vector<pair<string,int>> iniziali;
-  // change invarianti-classe-verify: i k degli invarianti propri (CLASS_INVARIANT "<k> <riga> <n>")
-  vector<int> invK;
-};
-
-static map<string,ClasseLetta> classiLette;
-
 static TabClasse& tabellaClasse(const string& nome);
 static string metodoDiClasse(const string& cls,const string& m){
   if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&' || !classiLette.count(cls)) return "";
@@ -8025,6 +8327,7 @@ static void leggiClassi(){
         v.insert(v.end(),pila.end()-x.n,pila.end());
         pila.resize(pila.size()-x.n);
       }
+      else if (x.code==P_LISKOV) { c.liskov=(int)x.n; break; }
       else { c.basiNote=false; break; }
     }
     int generica=-1;
@@ -8064,6 +8367,11 @@ static void leggiClassi(){
           break;
         }
         case P_CONST: if (MembroClasse* m=proprio(primaParola(x.op))) m->costante=true; break;
+        case P_REDEF: {
+          istringstream is(x.op); string n;
+          while (is >> n) c.ristretti.push_back({n,rigaPrecedente(j)+1,j});
+          break;
+        }
         case P_LOCAL: {
           istringstream is(x.op); string n;
           while (is >> n) if (MembroClasse* m=proprio(n)) m->locale=true;
@@ -8113,7 +8421,7 @@ static void leggiClassi(){
             MembroClasse m;
             m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2; m.costante=true;
             int e=j+1;
-            int primoParm=-1;
+            int primoParm=-1, daParm=j+1;
             while (e<fine && prg[e].code!=P_ENDPARM) {
               int d=prg[e].code;
               if (d==P_PARM || d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT || d==P_PARM_VA || d==P_PARM_VD) {
@@ -8123,8 +8431,11 @@ static void leggiClassi(){
                   m.rif0=d==P_PARM_REF || d==P_PARM_REF_DEFAULT;
                 }
                 m.nParm++;
+                m.parametri.push_back({primaParola(prg[e].op),(char)(d==P_PARM_REF || d==P_PARM_REF_DEFAULT?'@':d==P_PARM_VA?'.':d==P_PARM_VD?'*':0),
+                                       d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT,prg[e-1].code==P_NOT_TYPE,daParm,e});
                 if (d==P_PARM_VA || d==P_PARM_VD) m.va=true;
                 if (d==P_PARM_DEFAULT || d==P_PARM_REF_DEFAULT) while (e<fine && prg[e].code!=P_ENDPARM_DEFAULT) e++;
+                daParm=e+1;
               }
               e++;
             }
@@ -8135,6 +8446,7 @@ static void leggiClassi(){
             if (m.genere==2) {
               int r=rigaPrecedente(j);
               int da=max(r,generica)+1;
+              m.risDa=da; m.risA=j;
               m.tipoRis=chiaveTipo(da,j)+"|"+chiaveSemplice(da,j);
             }
             if (generica>=0) {
@@ -8158,6 +8470,7 @@ static void leggiClassi(){
         default: break;
       }
     }
+    for (MembroClasse& m:c.propri) m.mod=M;
     classiLette[primaParola(prg[k].op)]=c;
   }
 }
@@ -8168,7 +8481,7 @@ static TabClasse& tabellaClasse(const string& nome){
   t.inCorso=true;
   const ClasseLetta& c=classiLette[nome];
   string qn=nomeModulo+"."+nome;
-  auto errore=[&](const string& msg){ if (t.errore.empty()) t.errore="class "+qn+": "+msg; };
+  auto errore=[&](const string& msg){ if (t.errore.empty()) { t.errore="class "+qn+": "+msg; t.prima=t.confronti.size(); } };
   auto pos=[&](const string& n)->int{
     for (int i=0;i<(int)t.layout.size();i++) if (t.layout[i].nome==n) return i;
     return -1;
@@ -8184,6 +8497,8 @@ static TabClasse& tabellaClasse(const string& nome){
     t.layout.push_back(m);
   }
   vector<TabClasse*> basi;
+  vector<string> nomiBasi;
+  set<string> trovati;                            // i redef che hanno trovato il loro attributo
   vector<unique_ptr<TabClasse>> esterne;   // le tabelle delle basi di altri moduli, qualificate
   for (const string& b0:c.eredita) {
     string b=b0;
@@ -8208,6 +8523,7 @@ static TabClasse& tabellaClasse(const string& nome){
       map<string,string> bl;
       for (auto& [n,cl]:e->bloccati) bl[n]=qq(cl);
       e->bloccati=bl;
+      for (auto& [n,cl]:e->vincolati) cl=qq(cl);
       b=q->nomeQ+"."+loc;
       t.altri=true;
       pd=e.get();
@@ -8220,9 +8536,24 @@ static TabClasse& tabellaClasse(const string& nome){
     if (d.altri) t.altri=true;
     basi.push_back(&d);
     string dq=qual(b);
+    nomiBasi.push_back(dq);
     for (const MembroClasse& v:d.layout) {
       int p=pos(v.nome);
-      if (p<0) { t.layout.push_back(v); continue; }
+      // change redef-e-liskov: il redef di un attributo della base, false se non c'e'
+      auto stretto=[&](MembroClasse& nv)->bool{
+        for (const Ristretto& x:c.ristretti) {
+          if (x.nome!=v.nome) continue;
+          trovati.insert(x.nome);
+          if (v.metodo || v.tipoDa<0) { errore("redef "+x.nome+": it is not an attribute in base class "+dq); return true; }
+          auto vi=d.vincolati.find(x.nome);
+          if (vi!=d.vincolati.end()) { errore("redef "+x.nome+": allowed only if "+qual(vi->second)+" is 'not liskov'"); return true; }
+          nv.tipoDa=x.da; nv.tipoA=x.a; nv.mod=M;
+          t.confronti.push_back({'r',nv,v,dq,"",""});
+          return true;
+        }
+        return false;
+      };
+      if (p<0) { MembroClasse nv=v; if (!c.ristretti.empty()) stretto(nv); t.layout.push_back(nv); continue; }
       const MembroClasse& es=t.layout[p];
       const string& n=v.nome;
       if (propri.count(n)) {
@@ -8260,6 +8591,8 @@ static TabClasse& tabellaClasse(const string& nome){
           // sono piu' larghi; altrimenti non si sa (sottotipo fra vincoli: non modellato)
           if (v.vincoli!=es.vincoli && !es.soloTipi) t.incerto=true;
         }
+        // change redef-e-liskov: un membro vincolato si ridefinisce con la stessa firma
+        if (c.liskov>=0 && n!="Init" && d.vincolati.count(n)) t.confronti.push_back({'f',es,v,qual(v.origine),qual(d.vincolati[n]),""});
         continue;
       }
       // gia' ereditato da un'altra base
@@ -8270,13 +8603,24 @@ static TabClasse& tabellaClasse(const string& nome){
         continue;
       }
       if (!v.metodo && !es.metodo) {
-        if (v.origine==es.origine) continue;
+        if (v.origine==es.origine) {
+          MembroClasse nv=es;
+          if (stretto(nv)) continue;
+          if (v.mod!=es.mod || v.tipoDa!=es.tipoDa) {
+            string altra;
+            for (size_t q=0;q+1<basi.size() && altra.empty();q++) for (const MembroClasse& y:basi[q]->layout) if (y.nome==n) altra=nomiBasi[q];
+            t.confronti.push_back({'d',es,v,altra,dq,""});
+          }
+          continue;
+        }
         errore("attribute '"+n+"' inherited from both "+da1+" and "+da2);
         continue;
       }
       errore("'"+n+"' inherited from "+da1+" and "+da2+" as both a method and an attribute");
     }
   }
+  for (const Ristretto& x:c.ristretti)
+    if (!trovati.count(x.nome) && !t.incerto) errore("redef "+x.nome+": no base class has this attribute");
   // nomi bloccati: i propri, poi quelli delle basi (vince il primo)
   for (const string& n:c.usati) t.bloccati.emplace(n,nome);
   for (TabClasse* d:basi) for (auto& [n,b]:d->bloccati) t.bloccati.emplace(n,b);
@@ -8352,9 +8696,30 @@ static TabClasse& tabellaClasse(const string& nome){
     for (const MembroClasse& m:ti.layout)
       if (pos(m.nome)<0) {
         if (t.incerto) continue;                          // potrebbe venire da una base ignota
-        if (t.errore.empty()) t.errore="class "+qn+" does not implement "+qual(i)+"."+m.nome;
+        if (t.errore.empty()) { t.errore="class "+qn+" does not implement "+qual(i)+"."+m.nome; t.prima=t.confronti.size(); }
         break;
       }
+      // change redef-e-liskov: la firma dei metodi, il tipo degli attributi
+      else if (c.liskov>=0 && ti.vincolati.count(m.nome)) {
+        const MembroClasse& mio=t.layout[pos(m.nome)];
+        string chi=qual(ti.vincolati[m.nome]), solo=" (allowed only if "+chi+" is 'not liskov')";
+        if (mio.metodo!=m.metodo)
+          t.confronti.push_back({'x',mio,m,"","",m.nome+" is "+(mio.metodo?"a method, not an attribute":"an attribute, not a method")+" as in "+qual(i)+solo});
+        else if (m.metodo && mio.generico!=m.generico)
+          t.confronti.push_back({'x',mio,m,"","",m.nome+" is generic in "+(m.generico?qual(i)+" but not in "+qn:qn+" but not in "+qual(i))});
+        else if (m.metodo) { if (m.nome!="Init") t.confronti.push_back({'f',mio,m,qual(i),chi,""}); }
+        else if (m.tipoDa>=0 && mio.tipoDa>=0) t.confronti.push_back({'a',mio,m,qual(i),chi,""});
+      }
+  }
+  // change redef-e-liskov: chi vincola ogni membro (calcolaVincolati)
+  for (const MembroClasse& m:t.layout) {
+    if (c.liskov==1) { t.vincolati[m.nome]=nome; continue; }
+    for (TabClasse* d:basi) { auto it=d->vincolati.find(m.nome); if (it!=d->vincolati.end()) t.vincolati.emplace(m.nome,it->second); }
+    for (const string& i:c.conforme) if (classiLette.count(i)) {
+      TabClasse& ti=tabellaClasse(i);
+      auto it=ti.vincolati.find(m.nome);
+      if (it!=ti.vincolati.end()) t.vincolati.emplace(m.nome,it->second);
+    }
   }
   // la riga dell'errore dell'interprete: il primo LINE prima di ENDCLASS
   int r=rigaPrecedente(c.fine);
@@ -8362,6 +8727,108 @@ static TabClasse& tabellaClasse(const string& nome){
   t.inCorso=false;
   t.fatta=true;
   return t;
+}
+
+// ---- change redef-e-liskov: i confronti fra tipi delle dichiarazioni (checkFirma, restringi, checkImplementClasses)
+
+// il tipo scritto in [da, a) del modulo mod, visto dal modulo corrente; false se non e' modellato
+static bool conosciuto(const TipoS& t,bool fuori){
+  if (t.t==T_UNK || (fuori && t.with>=0) || ((t.t==T_OTHER || t.t==T_OTHERN) && t.cls.empty())) return false;
+  for (const TipoS& x:t.args) if (!conosciuto(x,fuori)) return false;
+  return true;
+}
+static bool tipoScritto(Modulo* mod,int da,int a,TipoS& t){
+  Modulo* qui0=M;
+  vector<TipoD> pila;
+  {
+    InModulo g(mod?mod:M);
+    if (!valutaTipi(da,a,pila) || pila.size()!=1 || pila[0].par>=0 || !pila[0].modello.empty() || pila[0].istArgs) return false;
+    t=completoD(pila[0]);
+  }
+  if (!conosciuto(t,mod && mod!=qui0)) return false;
+  if (mod && mod!=qui0) qualificaS(t,mod,qui0);
+  return conosciuto(t,false);
+}
+// 1 il primo e' un sottotipo del secondo (con uguali anche il contrario), 0 no, -1 non si sa; in sa e sb come li stampa
+// l'interprete (vuoti se non si sa)
+static int confrontaTipi(Modulo* ma,int da,int a,Modulo* mb,int db,int b,bool uguali,string& sa,string& sb){
+  bool with=false;
+  for (int k=da;k<a;k++) if (ma==M && prg[k].code==P_WITH_TYPE) with=true;
+  if (ma==mb && !with) {
+    InModulo g(ma);
+    if (chiaveTipo(da,a)==chiaveTipo(db,b)) return 1;
+  }
+  TipoS A, B;
+  if (!tipoScritto(ma,da,a,A) || !tipoScritto(mb,db,b,B)) return -1;
+  auto nome=[](const TipoS& t)->string{
+    if ((t.t==T_CLS || t.t==T_CLSN) && t.cls.find('.')!=string::npos) return t.cls+(t.t==T_CLSN?"!":"");
+    if (t.cls.compare(0,3,"#e:")==0) return t.cls.substr(3)+(t.t==T_OTHERN?"!":"");
+    return Esec::stampaTipoS(t,true);
+  };
+  sa=nome(A); sb=nome(B);
+  int r=sottotipo3(A,B);
+  if (r==0 || !uguali) return r;
+  int q=sottotipo3(B,A);
+  return q==0?0:min(r,q);
+}
+static int accettaNil(const TipoS& t){
+  if (eUnione(t)) { if (t.t==T_OTHERN) return 0; for (const TipoS& a:t.args) if (accettaNil(a)==1) return 1; return 0; }
+  return t.t==T_UNK?-1:t.t==conNil(t.t)?1:0;
+}
+// l'esito dei confronti della classe: 1 bene, 0 l'errore in msg, -1 non si sa
+static int controllaTipiClasse(const string& nome,const TabClasse& t,string& msg){
+  int esito=1;
+  string qn="class "+nomeModulo+"."+nome+": ";
+  size_t quanti=t.errore.empty()?t.confronti.size():t.prima;
+  for (size_t k=0;k<quanti;k++) {
+    const TabClasse::Confronto& c=t.confronti[k];
+    const MembroClasse &m=c.mio, &s=c.suo;
+    const string& n=s.nome;
+    string solo=" (allowed only if "+c.chi+" is 'not liskov')", sa, sb;
+    if (c.genere=='x') { msg=qn+c.errore; return 0; }
+    if (c.genere!='f') {
+      int r=confrontaTipi(m.mod,m.tipoDa,m.tipoA,s.mod,s.tipoDa,s.tipoA,c.genere!='r',sa,sb);
+      if (r==0 && (c.genere=='d' || (!sa.empty() && !sb.empty()))) {
+        msg=qn+(c.genere=='r'?"redef "+n+": "+sa+" is not a subtype of "+sb+", its type in "+c.dove:
+                c.genere=='d'?"attribute '"+n+"' has different types in "+c.dove+" and "+c.chi+": narrow it with redef":
+                "attribute "+n+" is "+sa+", not "+sb+" as in "+c.dove+solo);
+        return 0;
+      }
+      if (r!=1) esito=-1;
+      continue;
+    }
+    auto errore=[&](const string& e){ msg=qn+n+" does not keep the signature of "+c.dove+"."+n+": "+e+solo; return 0; };
+    if (m.genere!=s.genere) return errore(m.genere==2?"it is a func, not a proc":"it is a proc, not a func");
+    auto modo=[](char q){ return string(q=='@'?"by reference":q=='.'?"variadic":q=='*'?"named variadic":"by value"); };
+    for (size_t i=0;i<s.parametri.size();i++) {
+      const MembroClasse::Parametro& ps=s.parametri[i];
+      string p="parameter "+ps.nome;
+      if (i>=m.parametri.size()) return errore(p+" is missing");
+      const MembroClasse::Parametro& pm=m.parametri[i];
+      if (pm.nome!=ps.nome) return errore("parameter "+to_string(i+1)+" is named "+pm.nome+", not "+ps.nome);
+      if (pm.modo!=ps.modo) return errore(p+" is "+modo(pm.modo)+", not "+modo(ps.modo));
+      if (!m.generico) {
+        int r=confrontaTipi(m.mod,pm.da,pm.a,s.mod,ps.da,ps.a,true,sa,sb);
+        if (r==0 && !sa.empty() && !sb.empty()) return errore(p+" is "+sa+", not "+sb);
+        if (r!=1) esito=-1;
+      }
+      if (ps.def && !pm.def) return errore(p+" needs a default value");
+    }
+    for (size_t i=s.parametri.size();i<m.parametri.size();i++) {
+      const MembroClasse::Parametro& pm=m.parametri[i];
+      if (pm.def || pm.modo!=0) continue;
+      TipoS w;
+      int nil=pm.bang?0:m.generico?1:tipoScritto(m.mod,pm.da,pm.a,w)?accettaNil(w):-1;
+      if (nil==0) return errore("the added parameter "+pm.nome+" needs a default value");
+      if (nil<0) esito=-1;
+    }
+    if (m.genere==2 && !m.generico) {
+      int r=confrontaTipi(m.mod,m.risDa,m.risA,s.mod,s.risDa,s.risA,false,sa,sb);
+      if (r==0 && !sa.empty() && !sb.empty()) return errore("the result is "+sa+", not a subtype of "+sb);
+      if (r!=1) esito=-1;
+    }
+  }
+  return esito;
 }
 
 static string nomeModuloDi(const string& fn){
@@ -9168,7 +9635,6 @@ static Modulo* caricaModulo(Modulo* m,const string& q){
   }
   dividiInUnita();
   for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
-  collegaImport(n);
   for (auto& [c,t]:classiLette) tabellaClasse(c);
   eseguiModuloInSilenzio();
   return n;
@@ -9256,9 +9722,6 @@ int main(int argc,char** argv){
 
   dividiInUnita();
   for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
-  // change moduli-verify: i moduli importati, prima delle tabelle delle classi (una base puo' essere
-  // di un modulo letto) e dei riassunti (il codice di modulo li usa)
-  collegaImport(&principale);
   if (getenv("VERIFY_UNITA"))
     for (auto& [pp,mm]:moduliLetti)
       fprintf(stderr,"module %s: %s%s\n",mm->nomeQ.c_str(),pp.c_str(),
@@ -9316,6 +9779,11 @@ int main(int argc,char** argv){
     o.pc="true"; o.approx=false; o.ctx=make_shared<Ctx>();
     o.fisso=!t.errore.empty()?0:t.incerto?-1:1;
     o.errore=t.errore;
+    // change redef-e-liskov: i confronti fra tipi, nell'ordine dell'interprete
+    string msg;
+    int r=controllaTipiClasse(n,t,msg);
+    if (r==0) { o.fisso=0; o.errore=msg; }
+    else if (r<0 && o.fisso==1) o.fisso=-1;
     obblighi.push_back(o);
   }
 
@@ -9375,7 +9843,8 @@ int main(int argc,char** argv){
     return a.riga!=b.riga?a.riga<b.riga:a.seq<b.seq;
   });
   int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0, conCont=0;
-  for (const Obbligo& o:obblighi) {
+  for (size_t io=0;io<obblighi.size();io++) {
+    const Obbligo& o=obblighi[io];
     string mod1, mod2;
     if (o.fisso!=-2) {
       const char* g=o.fisso==1?"proved":o.fisso==0?"refuted":"not proved";
@@ -9383,6 +9852,23 @@ int main(int argc,char** argv){
       if (o.fisso!=1 || tuttiOpzione) printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),g);
       if (o.fisso==0) printf("  error: %s\n",o.errore.c_str());
       if (o.fisso==-1 && !o.errore.empty()) printf("  reason: %s\n",o.errore.c_str());   // change reads-modifies
+      continue;
+    }
+    // change redef-e-liskov: i motivi delle classi derivate note, dimostrati o no
+    string motivi;
+    size_t jo=io+(o.motivo.empty()?1:0);
+    for (;o.gruppo>0 && jo<obblighi.size() && obblighi[jo].gruppo==o.gruppo && !obblighi[jo].motivo.empty();jo++) {
+      const Obbligo& x=obblighi[jo];
+      string mx;
+      bool ax=!x.ctx->ipotesiAttributi.empty();
+      if (chiedi(x,eNot(x.ok),mx)=="unsat" || (ax && chiedi(x,eNot(x.ok),mx,false,true)=="unsat")) continue;
+      motivi+=(motivi.empty()?"":", ")+x.motivo;
+    }
+    if (o.gruppo>0) io=max(io,jo-1);
+    if (!o.motivo.empty()) {
+      if (motivi.empty()) continue;
+      aperti++;
+      printf("%s:%d: %s not proved\n  reason: %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),motivi.c_str());
       continue;
     }
     string esito=o.ipotesiC?"sat":chiedi(o,eNot(o.ok),mod1);
@@ -9438,6 +9924,7 @@ int main(int argc,char** argv){
         else if (e5=="sat" && o.ipotesiC) { cex=mod2; possibile=true; }
       }
     }
+    if (!motivi.empty() && giudizio!="refuted") { giudizio="not proved"; cex.clear(); }
     bool dimostrato=giudizio.compare(0,6,"proved")==0;
     if (dimostrato) {
       dimostrati++;
@@ -9450,6 +9937,7 @@ int main(int argc,char** argv){
     if (!dimostrato || tuttiOpzione) {
       printf("%s:%d: %s %s\n",nomeModulo.c_str(),o.riga,o.nome.c_str(),giudizio.c_str());
       if (!cex.empty()) printf("  %scounterexample: %s\n",possibile?"possible ":"",cex.c_str());
+      if (!motivi.empty() && giudizio!="refuted") printf("  reason: %s\n",motivi.c_str());
     }
   }
   string leggiUsate;

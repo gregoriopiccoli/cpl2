@@ -1,0 +1,37 @@
+/*
+
+   change redef-e-liskov: cio' che non puo' stare in un try (nessun .out accanto: solo compilazione).
+   Le dichiarazioni rifiutate a ENDCLASS, una per regola, sono in test/verifica/dichiarazioni/c40-c63, dove
+   verify_test.sh confronta il messaggio dell'interprete con quello di verify.
+
+   Errori del compilatore (ognuno contato, togliendo il commento):
+     class E
+       redef int x                      'redef' in a class without base classes
+     end
+     class E(P)
+       redef int x, x                   name 'x' is already narrowed in this class
+       with x > 0
+         redef int! x                   'redef' cannot be inside a with
+       end
+     end
+     class E(P) leskov                  only 'liskov' or 'not liskov' is allowed here, not 'leskov'
+     end
+     class E(P) not leskov              after 'not' only 'liskov' is allowed, not 'leskov'
+     end
+
+   Eseguito: ci si aspetta su stderr
+     liskov_err:35: class liskov_err.D: p does not keep the signature of liskov_err.P.p: parameter a is int!, not int (allowed only if liskov_err.P is 'not liskov')
+   e l'uscita 1.
+
+*/
+
+class P
+  var int x
+  proc p(int a)
+  end
+end
+
+class D(P)
+  proc p(int! a)
+  end
+end

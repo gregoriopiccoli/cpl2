@@ -1,0 +1,12 @@
+class A not liskov
+  proc p(int a)
+  end
+end
+class B(A)
+  proc p(int! a)
+  end
+end
+class C(B)
+  proc p(str a)
+  end
+end

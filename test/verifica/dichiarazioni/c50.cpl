@@ -1,0 +1,12 @@
+class Cibo
+end
+class Erba(Cibo)
+end
+class A
+  proc p(Cibo c)
+  end
+end
+class B(A)
+  proc p(Erba c)
+  end
+end

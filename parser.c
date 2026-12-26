@@ -626,6 +626,9 @@ typedef struct scope {
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
 	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
 	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
+	// solo classe (change redef-e-liskov): gli attributi con redef; quelli dell'istruzione corrente da redefDa
+	int nrd,caprd,redefDa;
+	char** redef;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -972,6 +975,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
 	sc->pura=0;sc->generatore=0;sc->chiamatePure=0;sc->segnoAuto=0;
 	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
+	sc->nrd=0;sc->caprd=0;sc->redefDa=0;sc->redef=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -1004,6 +1008,8 @@ static void scopeSvuota(scope* sc){
 	free(sc->cost);
 	for(int i=0;i<sc->ne;i++) free(sc->est[i]);
 	free(sc->est);
+	for(int i=0;i<sc->nrd;i++) free(sc->redef[i]);
+	free(sc->redef);
 	free(sc->nome);
 	free(sc->effetti);
 	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
@@ -3983,7 +3989,7 @@ static const char* testiToken[]={
 	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
-	[TOK_ASSUME]="'assume'", [TOK_STATE]="'state'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
+	[TOK_ASSUME]="'assume'", [TOK_STATE]="'state'", [TOK_REDEF]="'redef'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
 	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_STAMPACONT]="'?\?'", [TOK_IMPRONTA]="a fingerprint",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
@@ -4271,6 +4277,39 @@ void classeAuto(parserState* s,const char* parola){
 	if (replOpzione) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is not allowed in the interactive session\n","native");
 	else if (s->descrittivo) erroreDescrittivo(s);
 	else if (s->nScopi>0) s->scopi[s->nScopi-1].segnoAuto=1;
+}
+// class C not liskov (change redef-e-liskov)
+// liskov scritto per esteso (change liskov-facoltativo): lo stesso p-code della classe senza la parola
+void classeNormale(parserState* s,const char* parola){
+	if (strcmp(parola,"liskov")!=0) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"only 'liskov' or 'not liskov' is allowed here, not '%s'\n",parola);
+	emit_i(P_LISKOV,1);
+}
+void classeAperta(parserState* s,const char* parola){
+	if (strcmp(parola,"liskov")!=0) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"after 'not' only 'liskov' is allowed, not '%s'\n",parola);
+	emit_i(P_LISKOV,0);
+}
+// redef T x, y (change redef-e-liskov): l'attributo resta quello della base, quindi il nome non entra nello scope
+void redefApri(parserState* s){
+	scope* c=&s->scopi[s->nScopi-1];
+	if (c->nw>0) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' cannot be inside a with\n","redef");
+	else if (!c->haBasi) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' in a class without base classes\n","redef");
+	c->redefDa=c->nrd;
+}
+void redefNome(parserState* s,const char* nome){
+	scope* c=&s->scopi[s->nScopi-1];
+	if (elencoHa(c->redef,c->nrd,nome)) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"name '%s' is already narrowed in this class\n",nome);
+	else elencoAggiungi(&c->redef,&c->nrd,&c->caprd,nome);
+}
+void redefChiudi(parserState* s){
+	scope* c=&s->scopi[s->nScopi-1];
+	size_t l=1;
+	for(int i=c->redefDa;i<c->nrd;i++) l+=strlen(c->redef[i])+1;
+	char* op=malloc(l);
+	op[0]='\0';
+	for(int i=c->redefDa;i<c->nrd;i++) {if (i>c->redefDa) strcat(op," ");strcat(op,c->redef[i]);}
+	emit_s(P_REDEF,op);
+	free(op);
+	membroClasse(s);
 }
 // la fine della firma di una func, proc o metodo senza native: in un modulo o in una classe segnati e' native auto
 void corpoAuto(parserState* s){
@@ -4632,6 +4671,10 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	int colonna=colonnaDi(st->rigaTesto,byte);
 	if (codice==TOK_ID && st->prec1==TOK_VAR && strcmp(testo,"default")==0) codice=TOK_DEFAULT;   // solo qui: altrove e' un nome
 	if (codice==TOK_ID && strcmp(testo,"state")==0 && (st->inizioTok || st->prec1==TOK_SWITCH) && seguitoDaNome(s)) codice=TOK_STATE;
+	// change redef-e-liskov: nel corpo di una classe un'istruzione non puo' cominciare con un nome
+	// (chiamatePure: la condizione di un with di classe, che il parser chiude solo con questo token)
+	if (codice==TOK_ID && st->inizioTok && st->nScopi>0 && strcmp(testo,"redef")==0 &&
+	    (st->scopi[st->nScopi-1].funzione==SCOPE_CLASSE || st->scopi[st->nScopi-1].chiamatePure)) codice=TOK_REDEF;
 	st->tokRiga=riga;
 	st->tokByte=byte;
 	copiaPila(p,st);

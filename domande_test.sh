@@ -58,6 +58,25 @@ diverso "un post"                     "$F" 3 's/result >= 0/result > 0/'
 diverso "un parametro"                "$F" 3 's/f(int n) pure/f(int! n) pure/'
 diverso "il risultato"                "$F" 3 's/func int f/func int! f/'
 diverso "una costante"                "$F" 3 's/K := 2/K := 3/'
+# change redef-e-liskov: LISKOV 1 non conta (un .pcd di prima da' le stesse impronte), not liskov e redef si'
+lk='class B not liskov
+  var any x
+end
+class c(B)
+  =? "tiene x"
+  redef int x
+  proc p(int a)
+    x := a
+  end
+end'
+l(){ printf '%s\n' "$lk" | sed "$1" | imp 1; }
+L="$(l '')"
+esito "redef: 8 cifre" 1 "$(printf %s "$L" | grep -cE '^[0-9a-f]{8}$')"
+for q in 's/redef int x/redef int! x/' '/redef int x/d' 's/class B not liskov/class B/;/redef/d' 's/class c(B)/class c(B) not liskov/'; do
+  x="$(l "$q")"; if [ -n "$x" ] && [ "$x" != "$L" ]; then ok=$((ok+1)); else no=$((no+1)); echo "FAILED  redef e liskov: $q ($x)"; fi
+done
+esito "liskov scritto non cambia l'impronta" "$L" "$(l 's/class c(B)/class c(B) liskov/')"
+esito "impronta di una classe scritta prima di LISKOV" 96aa88f5 "$(printf 'class A\n  proc p()\n  end\nend\nclass c(A) <A>\n  =? "x"\n  proc p()\n  end\nend\n' | imp 1)"
 diverso "un tipo"                     "$F" 3 's/this > 0/this > 1/'
 diverso "una func senza domanda"      "$F" 3 '4s/n + 1/1 + n/'
 diverso "il contratto di una func con domanda" "$F" 3 's/pre n >= 0/pre n > 0/'

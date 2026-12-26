@@ -1,0 +1,11 @@
+class O not liskov
+  var any x
+end
+class A(O) not liskov
+  redef int x
+end
+class B(O) not liskov
+  redef int! x
+end
+class C(A, B)
+end

@@ -227,5 +227,9 @@ if [ -x "$tmp/igc" ]; then
   if casuali=$(python3 "$qui/os_casuali.py" 1 40 "$tmp/casuali_os" "$tmp/igc"); then passati=$((passati+1))
   else fallito "os_casuali"; echo "$casuali" >&2; fi
 fi
+# change redef-e-liskov: classi casuali; dichiarazioni, chiamate e scritture come dice l'interprete
+mkdir "$tmp/casuali_liskov"
+if casuali=$(python3 "$qui/liskov_casuali.py" 300 120 "$tmp/casuali_liskov"); then passati=$((passati+1))
+else fallito "liskov_casuali"; echo "$casuali" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

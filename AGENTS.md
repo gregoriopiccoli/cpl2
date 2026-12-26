@@ -934,7 +934,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 168 of the 176 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
+Only 170 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 8 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: `event`/`emitevent`,
 `observer`, `OLD` (no longer emitted: `old.x` compiles to a hidden local),
@@ -961,7 +961,7 @@ right before `ABSTRACT` (grammar action, `L&2`), so the abstract func is pure: c
 context (the call then fails with `abstract function called`, not `is not pure`), and a non-pure
 redefinition of a pure abstract method is `class <m>.<C>: m redefines a pure method and must be
 pure`; sources without `pure abstract` emit the same p-code. Laws of abstract funcs: see "Laws and
-tests". Not done: checking that a class redefines its abstract methods. Fixtures:
+tests". A redefinition keeps the signature (see "Same signature, `not liskov`, `redef`"). Not done: checking that a class redefines its abstract methods. Fixtures:
 `test/astratte.cpl`, `test/astratte_err.cpl`, `test/verifica/astratte.cpl`.
 
 **Generic classes** (change classi-generiche): `class [T, U<ordinabile>] mia` emits `GENERIC_CLASS
@@ -2005,6 +2005,27 @@ abstract was added after a report on `pf.cpl` (a func with the right signature b
 accepted as a `t1` parameter); extending it to non-abstract funcs was discussed and **rejected** by the
 project owner (2026-12-19): a func with a body is not a type, `<g>` on it stays `... is not an abstract
 func or proc`.
+
+**Same signature, `not liskov`, `redef`** (change redef-e-liskov): a method that redefines one of a base, or implements one of `<I>`, keeps its signature (func or proc, names, types and
+modes of the parameters, a default where the base has one; the result may be a subtype, added parameters need a default, `...`/`*` or a type that accepts nil); `Init` is excluded, of
+generic methods the types are not compared. `class A(B) <I> not liskov` lets the derived classes narrow, and `redef T x, y` in a derived class gives an inherited attribute a narrower type
+(same slot, the type is in the layout of the class, so writes made by the methods of the base are checked too; an attribute of an interface must have the same type). A member is
+**bound** when at least one class above that has it is not `not liskov` (`classObj::vincolati`, name -> the class that binds it, `calcolaVincolati`). Checked at `ENDCLASS`, also without `-c`
+(`restringi`, `checkFirma`, in `expandBaseClasses` and `checkImplementClasses`): calls cost nothing. P-code: `REDEF "x y"` (177, pops the type) and `LISKOV 1|0` (178, in **every** class,
+after `INHERIT`/`IMPLEMENTS`); no version bump: **a class without `LISKOV` comes from an earlier `.pcd`, it is open and never checked** (`test/pcd_vecchi/restringe_0_0_4.pcd`, and
+`restringe_derivata_0_0_4.pcd` over the recompiled `base_rg.pcd`). `liskov` and `redef` are contextual names; `class A liskov` (change liskov-facoltativo, `classeNormale`) gives the same p-code as `class A`. `LISKOV 1` is in no fingerprint (`hashIstr`, `hashSchema`): libraries and `ok` questions
+of before stay good.
+**`verify`**: `tabellaClasse` queues the type comparisons (`TabClasse::confronti`, in the interpreter's order; `prima` = those before the error already found) and `controllaTipiClasse` does them with
+the same messages; an unmodelled type is `not proved`. Imported modules are now read before the units are built (`collegaImport` inside `dividiInUnita`), so parameters of type `q.C` are known.
+`classeTermine`: the class of an object is a fixed SMT predicate per class, with the implications between classes (`is` twice gives the same answer). `chiamataNonEsatta` (receiver of a non-exact class): a
+bound method gives the obligations on the arguments of a resolved call (too many or missing ones `not proved`: a derived class may take them) and a result of the declared type; an open one gives
+`call of C.m`, one reason per known version that does not take the arguments, never `refuted`, listed only when not proved; body and contracts are still unknown. `controllaRistretti`: a write
+to an open attribute must fit the known classes that narrow it. Obligations of one group (`Obbligo::gruppo`, `motivo`) are printed as one line with `reason:`. Derived classes in modules that `verify` does not read are not seen.
+Callgrind: start-up only (`fib(18)` 10.046.254 -> 10.046.836, method loop 50.962.056 -> 50.966.125). Random programs, declarations and calls against the interpreter:
+`liskov_casuali.py <first seed> <count> <dir> [<verify>]` (120 of them in `verify_test.sh`; it finds three `verify` broken on purpose). Not done: comparing and inheriting `pre`/`post`
+(`liskov.cpl` 9.4), `redef T x := e`, opening one method only. Fixtures: `test/liskov.cpl` (+ `liskov_mod.cpl`), `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, `dichiarazioni/c40`-`c63`,
+`domande_test.sh`. Manuals: `docs/classi in cpl2.md` 2.4, 2.5, 6, `docs/verify in cpl2.md` 5.4. Design notes: `liskov.cpl`. Spec: `openspec/specs/liskov-classes`,
+`attribute-narrowing` (plus requirements in `contract-verifier`, `native-translation`, `code-questions`); the change is archived as `2026-12-26-redef-e-liskov`.
 
 **`reads` and `modifies`** (change reads-modifies): clauses among the modifiers after the parameters (`modif_funz`; each once, not with `pure`): module
 variables, imported modules (also those of a `from`), `nil` = none, `?` = to be filled by `elaborate`. Both are reserved words. The compiler checks only the

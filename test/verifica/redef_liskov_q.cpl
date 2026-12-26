@@ -1,0 +1,20 @@
+-- modulo letto da redef_liskov.cpl (change redef-e-liskov)
+class Cibo
+end
+class Erba(Cibo)
+end
+class Animale not liskov
+  proc Mangia(Cibo c)
+  end
+end
+class Toro(Animale)
+  proc Mangia(Erba c)
+  end
+end
+class Fisso
+  proc usa(Cibo! c, int! n)
+  end
+  func int! conta(int! n)
+    result := n
+  end
+end

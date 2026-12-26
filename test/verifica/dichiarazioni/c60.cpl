@@ -1,0 +1,8 @@
+class I
+  proc p(int a)
+  end
+end
+class C <I>
+  proc p(str a)
+  end
+end

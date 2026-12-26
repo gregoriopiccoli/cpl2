@@ -24,6 +24,7 @@ static int eEtichetta(int c){
 static void hashIstr(statoH* h,int c,const char* op){
 	if (op==NULL) op="";
 	if (c==P_LINE || c==P_PURE_READ || c==P_NATIVE_ARGS || c==P_EFFECTS) return;
+	if (c==P_LISKOV && strcmp(op,"1")==0) return;       // change redef-e-liskov: la regola normale non cambia le impronte
 	if (c==P_CLASS_WITH || c==P_CLASS_INVARIANT) {       // il numero di riga non conta
 		int k=(int)strcspn(op," ");
 		if (c==P_CLASS_WITH) k+=1+(int)strcspn(op+k+1," ");
@@ -127,6 +128,7 @@ static void contaBasi(int pos){
 				if (m.genere==N_CLASSE) dichiarazioneConta(m.pos);
 			}
 			da=i+1;break;
+		case P_LISKOV: da=i+1;break;                         // change redef-e-liskov
 		default: if (!eTipo(theP[i].cod) && !eLetterale(theP[i].cod) && theP[i].cod!=P_ANY_TYPE &&
 		             theP[i].cod!=P_DATE_TYPE && theP[i].cod!=P_DATETIME_TYPE && theP[i].cod!=P_TIME_TYPE) return;
 	}

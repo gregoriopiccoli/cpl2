@@ -1,0 +1,188 @@
+// change redef-e-liskov: di regola una ridefinizione tiene la firma; una classe "not liskov" lascia che le derivate
+// restringano parametri e risultati, e con redef gli attributi
+import liskov_mod
+import file
+
+-- la regola normale: stessa firma, risultato piu' stretto, parametri in piu' con un default o che accettano nil
+class A liskov                     -- la parola e' facoltativa: la classe e' la stessa anche senza
+  var int x
+  func liskov_mod.Cibo! f(int a, int b := 2)
+    result := liskov_mod.Cibo()
+  end
+  proc p(int a, str resto ...)
+    ? "A.p ", a
+  end
+  proc Init(int v)
+    x := v
+  end
+end
+class B(A)
+  func liskov_mod.Erba! f(int a, int b := 3, int c := 4, any d)
+    ? a, " ", b, " ", c, " ", d
+    result := liskov_mod.Erba()
+  end
+  proc Init()                      -- Init e' fuori dalle regole
+    inherited(7)
+  end
+end
+var A a := B()
+? a.x, " ", is(a.f(1), liskov_mod.Erba)
+a.p(1, "u", "v")
+
+-- not liskov: Mangia si restringe, roommate con redef
+class Persona not liskov
+  var Persona compagno
+  var array[any] note
+  var default int eta
+  const int k := 1
+  proc Entra(Persona p)
+    compagno := p
+  end
+  proc Segna(any v)
+    if note = nil
+      note := []
+    end
+    note.Append(v)
+  end
+end
+class Uomo(Persona)
+  redef Uomo compagno
+  redef array[str] note
+  redef int! eta
+  proc Entra(Uomo p)
+    ? "un uomo"
+    inherited(p)
+  end
+end
+class Ragazzo(Uomo)               -- Uomo non e' not liskov: qui la firma e' quella di Uomo
+  proc Entra(Uomo p)
+    ? "un ragazzo"
+    inherited(p)
+  end
+end
+var Persona u := Uomo()
+u.Entra(Uomo())
+? is(u.compagno, Uomo), " ", u.eta
+u.Segna("s")
+? u.note
+Ragazzo().Entra(Uomo())
+var any copia := u.Clone()
+? is(copia.compagno, Uomo), " ", copia.note
+
+-- il valore passa per un file
+var file.MemFile m := file.MemFile()
+u.compagno := nil
+m.Save(u)
+var any riletto := m.Retrieve()
+? is(riletto, Uomo), " ", riletto.note
+
+-- lo stesso attributo da due basi, ristretto in due modi: la derivata sceglie
+class O not liskov
+  var any v
+end
+class O1(O) not liskov
+  redef int v
+end
+class O2(O) not liskov
+  redef int|str v
+end
+class O3(O1, O2)
+  redef int! v
+end
+var O3 o3 := O3()
+o3.v := 5
+? o3.v
+
+-- in un generico il tipo nuovo puo' nominare il parametro
+class [T] Scatola(O)
+  redef T v
+end
+var Scatola[str] sc := Scatola[str]()
+sc.v := "dentro"
+? sc.v
+
+-- basi di un altro modulo
+class Mucca(liskov_mod.Animale)
+  redef liskov_mod.Erba ultimo
+  proc Mangia(liskov_mod.Erba c)
+    inherited(c)
+  end
+end
+class Preciso(liskov_mod.Fisso)
+  func liskov_mod.Erba! dai(int a)
+    result := liskov_mod.Erba()
+  end
+end
+var liskov_mod.Animale mucca := Mucca()
+mucca.Mangia(liskov_mod.Erba())
+? is(mucca.ultimo, liskov_mod.Erba), " ", is(Preciso().dai(1), liskov_mod.Erba)
+
+-- interfacce: la stessa firma, anche da una classe not liskov
+class I
+  var int n
+  proc salva(str nome)
+  end
+end
+class C <I> not liskov
+  var int n
+  proc salva(str nome, bool forza := false)
+    ? "salvo ", nome
+  end
+end
+C().salva("uno")
+
+-- un metodo generico: nomi, numero e modo dei parametri
+class G
+  func [T] T id(T v)
+    result := v
+  end
+end
+class G2(G)
+  func [T] T id(T v, int volte := 1)
+    result := v
+  end
+end
+? G2().id(3)
+
+-- redef e liskov restano nomi
+var int redef := 1, liskov := 2
+redef := redef + liskov
+? redef
+
+-- errori a runtime (con -c)
+try
+  u.Entra(Persona())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  u.compagno := Persona()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  u.Segna(3)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  mucca.Mangia(liskov_mod.Cibo())
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  sc.v := 3
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  o3.v := nil
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

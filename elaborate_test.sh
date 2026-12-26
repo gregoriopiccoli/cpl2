@@ -467,10 +467,11 @@ test f for each [1]
 }
 
 caso_tipi(){       # change deduzione-tipi: var ? x := e prende il tipo di e, senza assistente
-  printf 'class punto\n  var ? x := 1\n  const ? K := "k"\n  func int! area()\n    var ? a := x\n    result := iif(a = nil, 0, a)\n  end\nend\nproc p(punto v, int|str u, any boh)\n  var ? a := v.area()\n  var ? b := u\n  var ? c := boh\nend\nvar ? i := 1, j := 2  -- ? resta nel commento\nvar ?! f := 2.5\nvar any q := 3\nvar ? l := [1, 2]; var ? m := {"a": [punto()]}\nvar ? n\nvar ? r := 1, s := "a"\nvar ? d := [k * 2 for each ? k in l]\nfor ? z := 1 to 2\n  ? z\nend\nfor each int e, ? k in l\n  ? e, k\nend\nfor each ? e, ? k in m\n  ? k\nend\nvar ? t := [\n  1.5\n]\n' > m.cpl; cp m.cpl prima
+  # punto e' not liskov: una derivata potrebbe cambiare il risultato di area, quindi il tipo di a non e' dimostrato
+  printf 'class punto not liskov\n  var ? x := 1\n  const ? K := "k"\n  func int! area()\n    var ? a := x\n    result := iif(a = nil, 0, a)\n  end\nend\nproc p(punto v, int|str u, any boh)\n  var ? a := v.area()\n  var ? b := u\n  var ? c := boh\nend\nvar ? i := 1, j := 2  -- ? resta nel commento\nvar ?! f := 2.5\nvar any q := 3\nvar ? l := [1, 2]; var ? m := {"a": [punto()]}\nvar ? n\nvar ? r := 1, s := "a"\nvar ? d := [k * 2 for each ? k in l]\nfor ? z := 1 to 2\n  ? z\nend\nfor each int e, ? k in l\n  ? e, k\nend\nfor each ? e, ? k in m\n  ? k\nend\nvar ? t := [\n  1.5\n]\n' > m.cpl; cp m.cpl prima
   out="$("$E" --list m.cpl)"; uguale "list non scrive" "$(cat prima)" "$(cat m.cpl)"; contiene list 'm.cpl:2: ? x: int' "$out"
   out="$("$E" --types m.cpl 2>&1)"; uguale rc 1 $?
-  uguale sorgente 'class punto
+  uguale sorgente 'class punto not liskov
   var int x := 1
   const str K := "k"
   func int! area()

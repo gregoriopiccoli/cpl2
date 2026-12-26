@@ -1,0 +1,6 @@
+redef_liskov_q:3: class Cibo proved
+redef_liskov_q:5: class Erba proved
+redef_liskov_q:9: class Animale proved
+redef_liskov_q:13: class Toro proved
+redef_liskov_q:20: class Fisso proved
+verify: 5 proved, 0 refuted, 0 not proved

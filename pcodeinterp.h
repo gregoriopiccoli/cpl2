@@ -345,6 +345,20 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// change redef-e-liskov
+class pcodeRedef: public spcode {
+  vector<int> nomi;
+public:
+  explicit pcodeRedef(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodeLiskov: public ipcode {
+public:
+  explicit pcodeLiskov(int v):ipcode(v){code=P_LISKOV;}
+  virtual void exec(interp& interpreter) const override;
+};
+
 class pcodeEmptyOf: public interningpcode {
 public:
   explicit pcodeEmptyOf(const string& v):interningpcode(v){code=P_EMPTY_OF;}

@@ -65,6 +65,10 @@ bi_testata ::= MODULE NATIVE ID(value).           {moduloAuto(sState,value);disp
 bi_testata ::= MODULE LOCAL.                      {moduloLocale(sState);}
 bi_testata ::= MODULE LOCAL NATIVE ID(value).     {if (moduloLocale(sState)) moduloAuto(sState,value);dispose(&value);}
 classe_auto ::= .
+// "class C(A) not liskov" (change redef-e-liskov): le derivate possono restringere; liskov non e' riservata
+classe_liskov ::= .                               {emit_i(P_LISKOV,1);}
+classe_liskov ::= ID(value).                      {classeNormale(sState,value);dispose(&value);}
+classe_liskov ::= NOT ID(value).                  {classeAperta(sState,value);dispose(&value);}
 classe_auto ::= NATIVE ID(value).                 {classeAuto(sState,value);dispose(&value);}
 corpo_auto ::= .                                  {corpoAuto(sState);}
 
@@ -210,7 +214,7 @@ test_pezzo ::= expr.                               {emit(P_TEST_SEP);}
 
 // --- classi ---
 
-classdecl ::= classname classinherit impl classe_auto EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
+classdecl ::= classname classinherit impl classe_liskov classe_auto EOL classcmd_list END. {campiInitChiudi(sState);scopeChiudiClasse(sState);}
 
 classname ::= CLASS cgeneric ID(value).           {soggettoRegistra(sState,value);classeApri(sState,value);dispose(&value);}   // CLASS, o GENERIC_CLASS con parametri di tipo (change classi-generiche)
 
@@ -239,6 +243,11 @@ classcmd_list ::= classcmd_list classcmd.
 classcmd ::= funcdecl EOL.                        {membroClasse(sState);}
 classcmd ::= procdecl EOL.                        {membroClasse(sState);}
 classcmd ::= vardecl EOL.                         {emit(P_POP);membroClasse(sState);}
+// redef T x, y (change redef-e-liskov): attributi ereditati con un tipo piu' stretto
+classcmd ::= redef_testa type redef_list EOL.     {redefChiudi(sState);}
+redef_testa ::= REDEF.                            {redefApri(sState);}
+redef_list ::= ID(value).                         {redefNome(sState,value);dispose(&value);}
+redef_list ::= redef_list COMMA ID(value).        {redefNome(sState,value);dispose(&value);}
 classcmd ::= enum EOL.                            {membroClasse(sState);}
 classcmd ::= invariant_stm EOL.                   {membroClasse(sState);}
 // la domanda sulla classe, o la classe da scrivere (change domande-classi)

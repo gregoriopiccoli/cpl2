@@ -448,7 +448,7 @@ static string controllaMembri(vector<string> l){
   Testo t=analizza(l);
   if (!t.errore.empty()) return "in the code: "+t.errore;
   if (t.ist.size()==2) return "the code is empty";
-  static const set<string> membri={"var","const","func","proc","enum","with","invariant"};
+  static const set<string> membri={"var","const","func","proc","enum","with","invariant","redef"};
   for (size_t k=1;k+1<t.ist.size();k++) {
     const string p=prima(t.ist[k]);
     if (t.ist[k].prof==0) return "in the code: an 'end' without its block";

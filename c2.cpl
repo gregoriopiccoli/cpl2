@@ -1,12 +1,103 @@
-import c
+/*
+   Prova per liskov e anti-likov
+   Due esempi da Eiffel, animali con cibo e persone con camere condivise
+*/
 
-class ddd(c.ipcSrv)
-  func int! fib(int! n)
-    result:=inherited(n)
-  end  
+-- esempio con animali
+
+class Cibo
 end
 
-var ddd o:=ddd()
-? 'inizio'
-? o.fib(34)
-? 'fine'
+class Carne(Cibo)
+end
+
+class Erba(Cibo)
+end
+
+class Animal not liskov
+  var str name
+  proc Mangia(Cibo c)
+  end
+end
+
+class Mucca(Animal)
+  proc Mangia(Erba c)
+  end
+end
+
+class Lupo(Animal)
+  proc Mangia(Carne c)
+  end
+end
+
+var Animal m:=Mucca(),l:=Lupo()
+var Cibo c:=Carne(),e:=Erba()
+
+l.Mangia(c)
+m.Mangia(e)
+
+-- ora questi danno errore
+l.Mangia(e)
+m.Mangia(c)
+    
+-- esempio con camere condivise
+
+class Person not liskov
+  var Person roommate
+  proc RoomMate(Person p)
+    roommate:=p
+  end
+end  
+
+class Man(Person)
+  redef Man roommate
+end
+
+class Woman(Person)
+  redef Woman roommate
+end
+
+var Person man:=Man(), woman:=Woman()
+
+man.RoomMate(woman)
+woman.RoomMate(man)
+
+/*
+-- esempio roommate con enum e with
+
+class Person not liskov
+  enum sex Male,Female
+  with sex=Male Man
+    var Person.Male roommate
+    proc RoomMate(Person.Man p)
+      _mate(p)
+    end
+  end
+  with sex=Female Woman
+    var Person.Female roommate
+    proc RoomMate(Person.Woman p)
+      _mate(p)
+    end
+  end
+  proc _mate(Person p) local
+    roommate:=p
+  end  
+end      
+*/
+
+-- ESEMPIO PER POST EREDITATO
+
+class Conto 
+  var int! saldo:=0
+  proc Preleva(int! amount)
+    post saldo=old.saldo - amount
+  end
+end
+
+class ConCommissione(Conto)
+  proc Preleva(int! amount)
+    amount:=amount+1
+    inherited(amount)
+    post old.amount+1=amount
+  end
+end

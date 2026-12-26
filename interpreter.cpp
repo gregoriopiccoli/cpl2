@@ -199,6 +199,8 @@ pcode* makePCode(int c,const char* s){
 	case P_STORE_INIT:return new pcodeStoreInit(s);
 	case P_EMPTY:return new pcodeEmpty(s);
 	case P_DEFAULT:return new pcodeDefault(s);
+	case P_REDEF:return new pcodeRedef(s);
+	case P_LISKOV:return new pcodeLiskov(atoi(s));
 	case P_EMPTY_OF:return new pcodeEmptyOf(s);
 	case P_STOREX:return new pcodeStoreX(s);
 	case P_GOTO:return new pcodeGoto(atoi(s));
@@ -1723,6 +1725,8 @@ protected:
   friend class pcodeClass; 
 
   friend class pcodeInherit;
+  friend class pcodeRedef;
+  friend class pcodeLiskov;
   friend class pcodeImplements;
   friend class pcodeEndClass;
   friend class pcodeClassUse;
@@ -5682,8 +5686,18 @@ public:
   void calcolaInvarianti();
   void invariantiValgono(instanceObj* ist,interp& in,const string& chi);
   string nomeCorto() const {return theStringIntern.get(name);}
+  // la regola di Liskov (change redef-e-liskov): 1 vale, 0 "not liskov", -1 una classe di un .pcd di prima (aperta, e
+  // non le si controlla niente). vincolati: i membri che le derivate non possono restringere -> la classe che li vincola;
+  // ristretti: gli attributi ereditati con un tipo piu' stretto (redef), in ordine
+  int liskov=-1;
+  ankerl::unordered_dense::map<int,classObj*> vincolati;
+  vector<pair<int,obj*>> ristretti;
+  obj* restringi(int k,classObj* d,int pos);               // il tipo di redef per l'attributo k della base d, nullptr se non c'e'
+  void checkRistretti();
+  void checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi);
+  void calcolaVincolati();
   //
-  virtual void trace(Tracer& t) override {for(auto* v:{&invariantiPropri,&invarianti}) for(auto& x:*v) {if (x.cls) t(x.cls);if (x.pred) t(x.pred);if (x.msg) t(x.msg);}
+  virtual void trace(Tracer& t) override {for(auto& [k,c]:vincolati) t(c);for(auto& [k,o]:ristretti) t(o);for(auto* v:{&invariantiPropri,&invarianti}) for(auto& x:*v) {if (x.cls) t(x.cls);if (x.pred) t(x.pred);if (x.msg) t(x.msg);}
 	for(auto& [k,s]:stati) if (s.pred) t(s.pred);if (origine) t(origine);if (campi) t(campi);for(auto& c:inizializzatori) t(c);for(auto& d:baseClasses) t(d);for(auto& i:implementClasses) t(i);for(auto& [k,o]:origini) t(o);for(auto& [k,c]:bloccati) t(c);contextObj::trace(t);}
   //
   explicit classObj(int n, contextObj* c);
@@ -7849,8 +7863,9 @@ void classObj::expandBaseClasses(){
 		continue;
 	  }
 	  if (pos<0){
-        // nome nuovo: si eredita
-        aggiungi(k,d->tipoSlot(i),v);
+        // nome nuovo: si eredita, con il tipo di redef se c'e'
+		obj* stretto=ristretti.empty()?nullptr:restringi(k,d,i);
+        aggiungi(k,stretto?stretto:d->tipoSlot(i),v);
         if (d->flagSlot(i)) marcaFlag(posizioneDi(k),d->flagSlot(i));  // un metodo o un enum ereditato resta costante, un membro local resta local
         if (!metodo) origini[k]=d->origini.at(k);
         continue;
@@ -7900,6 +7915,11 @@ void classObj::expandBaseClasses(){
 				       " is narrower than in "+daDove(v,d,k));
 			}
 		}
+		// change redef-e-liskov: un membro vincolato si ridefinisce con la stessa firma
+		if (liskov>=0) {
+		  auto vi=d->vincolati.find(k);
+		  if (vi!=d->vincolati.end()) checkFirma(k,esistente,v,daDove(v,d,k),vi->second);
+		}
 		continue;
 	  }
 	  // gia' ereditato da un'altra classe base
@@ -7909,7 +7929,18 @@ void classObj::expandBaseClasses(){
 		errore("method '"+nome+"' inherited from "+da1+" and "+da2+" must be redefined in the class");
 	  }
 	  if (!metodo && !metodoEsistente){
-		if (origini.at(k)==d->origini.at(k)) continue;        // stesso attributo arrivato per due strade
+		if (origini.at(k)==d->origini.at(k)) {                // stesso attributo arrivato per due strade
+		  // con un redef nelle basi i tipi possono essere diversi (change redef-e-liskov)
+		  if (!ristretti.empty() && restringi(k,d,i)) continue;
+		  obj* t1=tipoSlot(pos);
+		  obj* t2=d->tipoSlot(i);
+		  if (t1!=t2 && !(sottotipo(t1,t2) && sottotipo(t2,t1))) {
+			string altra;
+			for(classObj* b:baseClasses) if (altra.empty() && b->posizioneDi(k)>=0) altra=b->getName();
+			errore("attribute '"+nome+"' has different types in "+altra+" and "+d->getName()+": narrow it with redef");
+		  }
+		  continue;
+		}
 		errore("attribute '"+nome+"' inherited from both "+da1+" and "+da2);
 	  }
 	  errore("'"+nome+"' inherited from "+da1+" and "+da2+" as both a method and an attribute");
@@ -7917,6 +7948,138 @@ void classObj::expandBaseClasses(){
   }
 }
 	
+// --- la regola di Liskov e redef (change redef-e-liskov) ---
+
+static string soloSeAperta(const classObj* c){return " (allowed only if "+c->getName()+" is 'not liskov')";}
+
+// un membro della classe che non e' un attributo: un metodo, un enum, uno stato, un parametro di tipo
+static bool eAttributo(classObj* c,int pos){
+  obj* v=c->slot(pos);
+  return v->procType()==0 && !v->templateDiMetodo() && !v->statoDiClasse() && !c->parametriTipo.count(c->nomeSlot(pos)) &&
+         !(v!=(obj*)theNil && c->costanteSlot(pos));
+}
+
+__attribute__((noinline)) obj* classObj::restringi(int k,classObj* d,int pos){
+  for(auto& [n,t]:ristretti) if (n==k) {
+	string chi="class "+getName()+": redef "+theStringIntern.get(k)+": ";
+	if (!eAttributo(d,pos)) throw domain_error(chi+"it is not an attribute in base class "+d->getName());
+	auto vi=d->vincolati.find(k);
+	if (vi!=d->vincolati.end()) throw domain_error(chi+"allowed only if "+vi->second->getName()+" is 'not liskov'");
+	erroreSeTemplate(t);
+	if (t!=(obj*)theNil && t->comeTipo()==nullptr) throw domain_error(chi+t->print()+" is not a type");
+	if (!sottotipo(t,d->tipoSlot(pos)))
+	  throw domain_error(chi+nomeArgomento(t)+" is not a subtype of "+nomeArgomento(d->tipoSlot(pos))+", its type in "+d->getName());
+	return t;
+  }
+  return nullptr;
+}
+
+// dopo expandBaseClasses: ogni redef ha trovato il suo attributo
+void classObj::checkRistretti(){
+  for(auto& [k,t]:ristretti) {
+	bool trovato=false;
+	for(classObj* b:baseClasses) {
+	  int p=b->posizioneDi(k);
+	  if (p<0) continue;
+	  trovato=true;
+	  if (!eAttributo(b,p)) throw domain_error("class "+getName()+": redef "+theStringIntern.get(k)+": it is not an attribute in base class "+b->getName());
+	}
+	if (!trovato) throw domain_error("class "+getName()+": redef "+theStringIntern.get(k)+": no base class has this attribute");
+  }
+}
+
+// i parametri di un metodo generico, letti nel p-code: la firma si conosce solo a ogni istanziazione. Il tipo resta
+// nullptr e non si confronta; di un parametro aggiunto si sa almeno se il tipo finisce con "!"
+struct parametroLetto {parametroFirma p;bool nonNil;};
+static vector<parametroLetto> parametriDi(const obj* m){
+  vector<parametroLetto> r;
+  if (!m->templateDiMetodo()) {
+	for(const parametroFirma& p:static_cast<const firmaType*>(m->tipoDi())->elenco()) {
+	  verifica c;
+	  r.push_back({p,p.tipo!=(obj*)theNil && !staIn(p.tipo,theNil,c)});
+	}
+	return r;
+  }
+  const templateObj* t=static_cast<const templateObj*>(m);
+  const pcodeProgram& prg=*t->prg;
+  int i=t->inizio;
+  while (prg[i].getCode()!=P_FUNC && prg[i].getCode()!=P_PROC) i++;
+  for(i++;prg[i].getCode()!=P_ENDPARM;i++) {
+	int c=prg[i].getCode();
+	if (c!=P_PARM && c!=P_PARM_DEFAULT && c!=P_PARM_REF && c!=P_PARM_REF_DEFAULT && c!=P_PARM_VA && c!=P_PARM_VD) continue;
+	bool rif=c==P_PARM_REF || c==P_PARM_REF_DEFAULT;
+	r.push_back({{prg[i].getIntValue(),nullptr,rif || c==P_PARM_DEFAULT,(char)(c==P_PARM_VA?'.':c==P_PARM_VD?'*':0),rif},prg[i-1].getCode()==P_NOT_TYPE});
+	if (c==P_PARM_DEFAULT || c==P_PARM_REF_DEFAULT) while (prg[i].getCode()!=P_ENDPARM_DEFAULT) i++;
+  }
+  return r;
+}
+
+// il metodo k della classe ha la firma di quello di una base (o di un'interfaccia) che lo vincola: stesso genere, stessi
+// parametri; il risultato puo' essere piu' stretto, e si possono aggiungere in fondo parametri che chi chiama puo' non passare
+void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* chi){
+  static const int nInit=theStringIntern.add("Init");
+  if (k==nInit) return;
+  auto errore=[&](const string& m){
+	string n=theStringIntern.get(k);
+	throw domain_error("class "+getName()+": "+n+" does not keep the signature of "+dove+"."+n+": "+m+soloSeAperta(chi));
+  };
+  auto eFunc=[](obj* m){return m->templateDiMetodo()?static_cast<const templateObj*>(m)->genere==templateObj::FUNZIONE:m->procType()==2;};
+  if (eFunc(mio)!=eFunc(suo)) errore(eFunc(mio)?"it is a func, not a proc":"it is a proc, not a func");
+  vector<parametroLetto> pm=parametriDi(mio),ps=parametriDi(suo);
+  auto modo=[](const parametroFirma& p){return p.perRif?"by reference":p.variadico=='.'?"variadic":p.variadico=='*'?"named variadic":"by value";};
+  for(size_t i=0;i<ps.size();i++) {
+	const parametroFirma& s=ps[i].p;
+	string n="parameter "+theStringIntern.get(s.nome);
+	if (i>=pm.size()) errore(n+" is missing");
+	const parametroFirma& m=pm[i].p;
+	if (m.nome!=s.nome) errore("parameter "+to_string(i+1)+" is named "+theStringIntern.get(m.nome)+", not "+theStringIntern.get(s.nome));
+	if (m.perRif!=s.perRif || m.variadico!=s.variadico) errore(n+" is "+modo(m)+", not "+modo(s));
+	if (m.tipo && s.tipo && !(sottotipo(m.tipo,s.tipo) && sottotipo(s.tipo,m.tipo)))
+	  errore(n+" is "+nomeArgomento(m.tipo)+", not "+nomeArgomento(s.tipo));
+	if (s.haDefault && !m.haDefault) errore(n+" needs a default value");
+  }
+  for(size_t i=ps.size();i<pm.size();i++) {
+	const parametroFirma& m=pm[i].p;
+	if (!m.haDefault && m.variadico==0 && pm[i].nonNil) errore("the added parameter "+theStringIntern.get(m.nome)+" needs a default value");
+  }
+  if (!eFunc(mio) || mio->templateDiMetodo()) return;
+  obj* rm=static_cast<const firmaType*>(mio->tipoDi())->risultatoFirma();
+  obj* rs=static_cast<const firmaType*>(suo->tipoDi())->risultatoFirma();
+  if (!sottotipo(rm,rs)) errore("the result is "+nomeArgomento(rm)+", not a subtype of "+nomeArgomento(rs));
+}
+
+// un membro e' vincolato se lo vincola la classe stessa, una base o un'interfaccia che ce l'ha
+void classObj::calcolaVincolati(){
+  for(int i=0;i<dimensione();i++) {
+	int k=nomeSlot(i);
+	if (theStringIntern.get(k).find('.')!=string::npos) continue;
+	if (liskov==1) {vincolati[k]=this;continue;}
+	for(auto* v:{&baseClasses,&implementClasses})
+	  for(classObj* b:*v) if (!vincolati.count(k)) {
+		auto it=b->vincolati.find(k);
+		if (it!=b->vincolati.end()) vincolati[k]=it->second;
+	  }
+  }
+}
+
+void pcodeLiskov::exec(interp& interpreter) const {interpreter.pending_class->liskov=value;}
+
+pcodeRedef::pcodeRedef(const string& s):spcode(s){
+  code=P_REDEF;
+  size_t i=0;
+  while (i<s.size()) {
+	size_t j=s.find(' ',i);
+	if (j==string::npos) j=s.size();
+	if (j>i) nomi.push_back(theStringIntern.add(s.substr(i,j-i)));
+	i=j+1;
+  }
+}
+void pcodeRedef::exec(interp& interpreter) const {
+  for(int n:nomi) interpreter.pending_class->ristretti.push_back({n,interpreter.stack[interpreter.sp]});
+  interpreter.stack.pop_back();
+  interpreter.sp--;
+}
+
 void classObj::checkNomiBloccati(){
   // dopo expandBaseClasses: il layout ha i membri propri e quelli ereditati. Si uniscono le tabelle
   // delle basi (gia' complete: ognuna ha fatto lo stesso alla sua creazione); vince il primo, quindi
@@ -7979,6 +8142,22 @@ void classObj::checkImplementClasses(){
 		string err="class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
 	  }
+	  // change redef-e-liskov: la firma dei metodi, il tipo degli attributi
+	  auto vi=i->vincolati.find(k);
+	  if (liskov<0 || vi==i->vincolati.end() || i->parametriTipo.count(k)) continue;
+	  int p=posizioneDi(k);
+	  obj* mio=slot(p);
+	  obj* suo=i->slot(j);
+	  bool mm=mio->procType()!=0 || mio->templateDiMetodo(),ms=suo->procType()!=0 || suo->templateDiMetodo();
+	  string n=theStringIntern.get(k);
+	  if (mm!=ms) throw domain_error("class "+getName()+": "+n+" is "+(mm?"a method, not an attribute":"an attribute, not a method")+" as in "+i->getName()+soloSeAperta(vi->second));
+	  if (ms) {
+		if (mio->templateDiMetodo()!=suo->templateDiMetodo())
+		  throw domain_error("class "+getName()+": "+n+" is generic in "+(ms && suo->templateDiMetodo()?i->getName()+" but not in "+getName():getName()+" but not in "+i->getName()));
+		checkFirma(k,mio,suo,i->getName(),vi->second);
+	  }
+	  else if (!(sottotipo(tipoSlot(p),i->tipoSlot(j)) && sottotipo(i->tipoSlot(j),tipoSlot(p))))
+		throw domain_error("class "+getName()+": attribute "+n+" is "+nomeArgomento(tipoSlot(p))+", not "+nomeArgomento(i->tipoSlot(j))+" as in "+i->getName()+soloSeAperta(vi->second));
 	}
   }
 }
@@ -10434,18 +10613,21 @@ void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   // le regole qui sotto (e i loro messaggi) sono ripetute in verify.cpp, tabellaClasse (change
   // verifica-dichiarazioni-classi): chi ne cambia una cambia anche quella
+  // (firme, redef e interfacce: controllaTipiClasse, change redef-e-liskov)
   //cout << "end declaring class " << c->print() << endl;
   c->cercaCampi();                                         // prima di ereditare: solo il campi.init proprio
   if (!c->stati.empty()) c->cercaStati();                  // idem per le condizioni with.<k> (change stati-classi)
   if (!c->invariantiPropri.empty()) c->cercaInvarianti();  // idem per invariant.<k> (change invarianti)
   c->checkIstanziazioni();                                 // al piu' un'istanziazione di ogni template generico
   c->expandBaseClasses();                                  // verifica anche i conflitti di nomi con le classi base
+  if (!c->ristretti.empty()) c->checkRistretti();
   c->calcolaInizializzatori();
   c->calcolaInvarianti();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni
   c->checkImplementClasses();
+  c->calcolaVincolati();
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
   c->inCostruzione=false;

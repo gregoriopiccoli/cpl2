@@ -1,0 +1,7 @@
+class A not liskov
+  proc p(int a)
+  end
+end
+class B(A)
+  redef int p
+end

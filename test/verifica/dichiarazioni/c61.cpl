@@ -1,0 +1,6 @@
+class I
+  var int x
+end
+class C <I>
+  var str x
+end
