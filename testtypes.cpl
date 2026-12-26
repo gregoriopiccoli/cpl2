@@ -1,0 +1,335 @@
+-- testtypes.cpl: esempi del check di tipo di cpl2, uno per regola.
+--
+--   ./compiler testtypes.cpl && ./interpreter -c testtypes.pcd
+--
+-- Ogni riga stampa il risultato seguito da '=atteso'. Va eseguito con -c (--typecheck): senza,
+-- le assegnazioni non si controllano (la promozione int -> float e la marcatura dei contenitori
+-- avvengono comunque). I rifiuti fermerebbero il programma (non c'e' try/catch), quindi stanno in
+-- commento con il messaggio atteso: per provarne uno, toglierne il commento e rieseguire con -c.
+-- In fondo, typecheck(false) mostra gli stessi rifiuti accettati a check spento.
+
+? typecheck(),'=true'                        -- il check e' acceso (-c)
+
+-- ============================================================================================
+-- 1. tipi di base: int str bool float date datetime clocktime
+-- ============================================================================================
+var int i := 1
+var str s := "ciao"
+var bool b := true
+var float f := 1.5
+var date d := #2026-12-06#
+var datetime dt := #2026-12-06 10:30#
+var clocktime ct := #10:30:15#
+? i,'=1'
+? s,'=ciao'
+? b,'=true'
+? f,'=1.5'
+? d,'=2026-12-06'
+? dt,'=2026-12-06 10:30:00'
+? ct,'=10:30:15'
+-- var int ei := "x"                         -- ei: il valore x non e' compatibile con il tipo int
+-- var int ei := 1.5                         -- un float non diventa int
+-- var str es := 1                           -- nessuna conversione verso str
+-- var bool eb := 0                          -- ne' verso bool
+-- var date ed := #2026-12-06 10:30#         -- un datetime non e' una date
+-- var datetime edt := #2026-12-06#          -- ne' una date un datetime: d.WithTime()
+-- i := "x"                                  -- anche l'assegnazione, non solo la dichiarazione
+? d.WithTime(#08:00#),'=2026-12-06 08:00:00' -- da date a datetime si passa esplicitamente
+
+-- ============================================================================================
+-- 2. la sola conversione: int -> float (con e senza -c)
+-- ============================================================================================
+var float pf := 2
+? pf,'=2.0'
+pf := 3
+? pf,'=3.0'
+var float|str fs := 1                        -- l'unione non accetta l'int ma un float si'
+? fs,'=1.0'
+var int|float fi := 1                        -- l'unione accetta gia' l'int: resta int
+? fi,'=1'
+? (fi is int),'=true'
+? (1 is float),'=false'                      -- is non converte: int non e' sottotipo di float
+? (1 = 1.0),'=true'                          -- l'aritmetica e i confronti promuovono
+-- var int ip := 1 + 0.5                     -- niente diventa int
+
+-- ============================================================================================
+-- 3. nil, T! e any
+-- ============================================================================================
+var int n := nil                             -- un tipo senza ! ammette nil in assegnazione
+? n,'=nil'
+? (nil is int),'=false'                      -- ma nil non appartiene a int per is
+? (nil is any),'=true'
+var int! nn := 5
+? nn,'=5'
+-- var int! en := nil                        -- en: il valore nil non e' compatibile con il tipo int!
+-- nn := nil                                 -- idem in assegnazione
+var int not nn2 := 6                         -- T not e' sinonimo di T!
+? nn2,'=6'
+var any a := 1
+a := "x"                                     -- any accetta tutto e non promuove ne' marca
+a := [1]
+? a,'=[1]'
+var ? q := 2.5                               -- ? e' any
+? q,'=2.5'
+var any! an := 0
+-- an := nil                                 -- any! rifiuta solo nil
+
+-- ============================================================================================
+-- 4. unioni
+-- ============================================================================================
+var int|str u := 1
+u := "due"
+? u,'=due'
+? (u is int|str),'=true'
+? (u is int|bool),'=false'
+-- u := true                                 -- u: il valore true non e' compatibile con il tipo int|str
+var int|any ua := 1                          -- un'alternativa any conta solo per is:
+? ua,'=1'
+-- var int|any eua := "x"                    -- in assegnazione si guarda solo int: eua: il valore x non e' compatibile con il tipo int|any
+? (nil is int|any),'=true'                   -- per is nil sta nell'unione solo grazie ad any
+
+-- ============================================================================================
+-- 5. alias di tipo (trasparenti) e tipi con with (predicati, solo con -c e in is)
+-- ============================================================================================
+type int|str intostr
+var intostr ia := 3
+? ia,'=3'
+? (ia is intostr),'=true'
+type int with this>0 positivo
+var positivo pos := 5
+? pos,'=5'
+? (5 is positivo),'=true'
+? (-1 is positivo),'=false'                  -- is esegue sempre il predicato
+-- var positivo epos := -1                   -- epos: il valore -1 non e' compatibile con il tipo int with(...)
+-- var positivo epos := "x"                  -- il tipo base rifiuta prima: il predicato non gira
+type int not with this<>0 nonzero
+-- var nonzero enz := nil                    -- la forma ! rifiuta nil prima del predicato
+var float with this>0 fpos := 1              -- la promozione guarda la base; il predicato vede 1.0
+? fpos,'=1.0'
+var int with this<10 piccolo := 3            -- il with anche dentro la dichiarazione
+? piccolo,'=3'
+
+-- ============================================================================================
+-- 6. enum
+-- ============================================================================================
+enum colore rosso, verde, blu
+var colore c := colore.verde
+? c,'=colore.verde'
+? (c is colore),'=true'
+? (1 is colore),'=false'
+-- var colore ec := 1                        -- solo valori di quell'enum
+var colore! cn := colore.blu                 -- e nil solo senza !
+? cn,'=colore.blu'
+
+-- ============================================================================================
+-- 7. tuple: per arita' e posizione, mai marcate, mai promosse
+-- ============================================================================================
+var tuple[int,str] t := |1,"a"|
+? t,'=|1,a|'
+? (t is tuple[int,str]),'=true'
+? (t is tuple[int]),'=false'                 -- arita' diversa
+? (t is tuple[any,str]),'=true'              -- covarianti per posizione
+? (|1,2| is tuple[float,float]),'=false'      -- gli elementi di una tupla non si promuovono, quindi:
+-- var tuple[float,float] etf := |1,2|       -- etf: il valore |1,2| non e' compatibile con il tipo tuple[float,float]
+-- var tuple[int,int] et := |1,"a"|          -- et: ... non e' compatibile con il tipo tuple[int,int]
+
+-- ============================================================================================
+-- 8. array e dict: aperti e marcati
+-- ============================================================================================
+-- un letterale nasce aperto (array[any]): il primo slot array[E] lo marca E, per sempre
+var array[int] ai := [1,2,3]
+? (ai is array[int]),'=true'
+ai.Append(4)
+ai[0] := 10
+? ai,'=[10,2,3,4]'
+-- ai.Append("x")                            -- array[int]: il valore x non e' compatibile con il tipo int
+-- ai[0] := "x"                              -- idem per indice
+-- var array[int] eai := ["x"]               -- eai: il valore [x] non e' compatibile con il tipo array[int]
+var array[str] vuoto := []                   -- un vuoto si marca con qualunque tipo
+? (vuoto is array[str]),'=true'
+? (vuoto is array[int]),'=false'             -- marcato: conta il tipo, non il contenuto
+
+-- un nome any non marca: l'array aperto accetta tutto e is guarda gli elementi
+var any aperto := [1,2]
+? (aperto is array[int]),'=true'
+aperto.Append("x")
+? (aperto is array[int]),'=false'
+? aperto,'=[1,2,x]'
+
+-- il marchio e' dell'oggetto: si controlla anche passando da un altro nome
+var any alias := []
+var array[int] marcato := alias
+? (alias is array[int]),'=true'
+-- alias.Append("s")                         -- array[int]: il valore s non e' compatibile con il tipo int
+
+-- array[any] marca any: niente controlli sugli elementi, ma non e' array[int]
+var array[any] aa := [1]
+aa.Append("x")
+? (aa is array[int]),'=false'
+
+-- covarianza: array[int] sta in array[any], la scrittura si controlla contro l'oggetto
+var array[any] cov := ai
+? (cov is array[int]),'=true'
+-- cov.Append("x")                           -- array[int]: il valore x non e' compatibile con il tipo int
+-- var array[str] es2 := ai                  -- es2: array[int] non sta in array[str]
+
+-- promozione degli elementi di un contenitore marcato float
+var array[float] af := [1,2]
+? af,'=[1.0,2.0]'
+af.Append(3)
+af[0] := 7
+? af,'=[7.0,2.0,3.0]'
+
+-- annidati: si marcano anche gli interni
+var array[array[int]] mat := [[1],[2,3]]
+? (mat[0] is array[int]),'=true'
+-- mat[0].Append("x")                        -- array[int]: il valore x non e' compatibile con il tipo int
+
+-- dict: il tipo e' quello dei valori, le chiavi restano stringhe
+var dict[int] di := {"a":1}
+di["b"] := 2
+? (di is dict[int]),'=true'
+? di.Len(),'=2'
+-- di["c"] := "x"                            -- dict[int]: il valore x non e' compatibile con il tipo int
+var dict[float] dff := {"x":1}
+? dff["x"],'=1.0'
+
+-- i built-in restituiscono contenitori marcati
+var any k := di.Keys()
+? (k is array[str]),'=true'
+-- k.Append(1)                               -- array[str]: il valore 1 non e' compatibile con il tipo str
+? (di.Values() is array[int]),'=false'       -- Values() e' array[any]
+? (|1,2|.ToArray() is array[any]),'=true'
+
+-- comprehension: nascono aperte e si marcano assegnandole
+var int x
+var array[int] quad := [x*x for each x in [1,2,3]]
+? quad,'=[1,4,9]'
+? (quad is array[int]),'=true'
+
+-- ============================================================================================
+-- 9. costruttore tipizzato: il contenitore nasce marcato
+-- ============================================================================================
+var any ca := array[int](1,2,3)
+? (ca is array[int]),'=true'
+-- ca.Append("x")                            -- gia' marcato anche se il nome e' any
+? array[float](1,2),'=[1.0,2.0]'
+? (array[str]() is array[str]),'=true'
+var any cd := dict[int]("a":1, "b":2)
+? (cd is dict[int]),'=true'
+var any cm := array[array[int]]([1])         -- gli argomenti sono sempre elementi
+? cm.Len(),'=1'
+type array[int] int_a
+? (int_a(4,5) is array[int]),'=true'         -- anche tramite un alias di array
+-- var any ec2 := array[int](1,"x")          -- array[int]: il valore x non e' compatibile con il tipo int
+
+-- ============================================================================================
+-- 10. parametri e risultato
+-- ============================================================================================
+func float meta(float v)
+  result := v/2
+end
+? meta(3),'=1.5'                             -- il parametro promuove l'int
+func int conta(array[int] v)
+  result := v.Len()
+end
+var any lib := [1,2]
+? conta(lib),'=2'
+? (lib is array[int]),'=true'                -- passato come argomento, l'array e' stato marcato
+func float uno()
+  result := 1                                -- anche result si adatta
+end
+? uno(),'=1.0'
+proc soloInt(int! v)
+  ? v,'=4'
+end
+soloInt(4)
+-- soloInt("x")                              -- v: il valore x non e' compatibile con il tipo int!
+-- soloInt(nil)                              -- int! rifiuta nil anche come parametro
+-- func int er()                             -- result: il valore x non e' compatibile con il tipo int
+--   result := "x"
+-- end
+-- ? er()
+
+-- i built-in controllano sempre i parametri, anche senza -c
+? At("a", "casa"),'=1'
+-- ? At(1, "casa")                           -- At: find: il valore 1 non e' compatibile con il tipo str!
+
+-- ============================================================================================
+-- 11. tipi funzione: la firma
+-- ============================================================================================
+func int per10(int v)
+  result := v*10
+end
+func int piu1(int v, str w:="x")
+  result := v+1
+end
+proc stampa(int|str v)
+end
+func int|str largo(int v)
+  result := v
+end
+var (int: int) g := per10
+? g(2),'=20'
+g := piu1                                    -- un parametro in piu' con default va bene
+? g(2),'=3'
+? (per10 is (int:int, str)),'=false'         -- un parametro in meno no
+? (stampa is (str)),'=true'                  -- parametri controvarianti: int|str accetta str
+? (largo is (int:int)),'=false'              -- risultato covariante: int|str non sta in int
+? (largo is (int|str:int)),'=true'           -- (risultato: parametri): prima il risultato
+? (largo is (int:int|str)),'=false'          -- qui e' il parametro a essere int|str: largo vuole int
+var (int) pr := per10                        -- una func dove serve una proc
+? (stampa is (int:int)),'=false'             -- non il contrario
+var (int: int v) gn := per10                 -- i nomi del tipo vincolano i nomi
+? gn(v:=3),'=30'
+? (piu1 is (int: int w)),'=false'
+? (At is (int: str!, str!)),'=true'          -- anche i built-in hanno una firma
+? ("ab".Left is (str: int!)),'=true'         -- e i metodi built-in legati
+-- var (int: int) eg := stampa               -- eg: ... non e' compatibile con il tipo (int:int)
+-- var (str: int) eg := per10                -- il risultato int non sta in str
+
+-- ============================================================================================
+-- 12. classi: ereditarieta' e conformita' dichiarata
+-- ============================================================================================
+class Animale
+  var str verso := "..."
+end
+class Cane(Animale)
+  var str verso2 := "bau"
+end
+class Cucciolo(Cane)
+end
+class Forma
+end
+class Quadrato <Forma>                       -- conformita' dichiarata, nominale
+end
+class Quadratino(Quadrato)                   -- ereditata dalle derivate
+end
+class Cerchio                                -- stessa forma di Forma, nessuna dichiarazione
+end
+var Animale an2 := Cucciolo()                -- transitivo
+? (an2 is Cane),'=true'
+? (an2 is Animale),'=true'
+? (Animale() is Cane),'=false'
+var Forma fo := Quadratino()
+? (fo is Forma),'=true'
+? (Cerchio() is Forma),'=false'
+var Animale vuota := nil                     -- nil in una variabile di classe senza !
+? (nil is Animale),'=false'
+? (Cane() is Animale|int),'=true'
+-- var Animale ea := 5                       -- ea: il valore 5 non e' compatibile con il tipo <class testtypes.Animale>
+-- var Cane ec3 := Animale()                 -- la base non sta nella derivata
+-- var Forma ef := Cerchio()                 -- la conformita' e' nominale
+
+-- ============================================================================================
+-- 13. typecheck(): il check si puo' leggere e spegnere dal programma
+-- ============================================================================================
+? typecheck(false),'=true'                   -- spegne e restituisce lo stato precedente
+var int libero := "x"                        -- a check spento passa
+? libero,'=x'
+var float ancora := 2                        -- ma la promozione avviene comunque
+? ancora,'=2.0'
+var array[int] senza := ["y"]                -- e la marcatura (con la prima alternativa)
+? (senza is array[int]),'=true'
+? typecheck(true),'=false'                   -- riacceso
+? typecheck(),'=true'

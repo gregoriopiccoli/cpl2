@@ -1,0 +1,42 @@
+/*
+   Definizione delle proprietà delle funzioni che si possono usare per eseguire
+   l'ordinamento di un array.
+   Ovviamente deve essere un generico, perché il tipo deve poter essere definito
+   quando viene effettivamente usato, ma in questo caso è difficile specificare
+   come istanziare il tipo della funzione.
+*/
+
+func [T] int compare(T a, T b) pure abstract
+invariant -1<=compare(a,b)<=1
+invariant compare(a,a)=0
+invariant compare(a,b)=1 implies compare(b,a)=-1
+invariant compare(a,b)=0 implies compare(b,a)=0
+
+/*
+   Qui viene definita la funzione, che non è generica!
+   Come si potrebbe specificare questo caso?
+   Potrebbe essere nella derivazione come <compare[int]>?
+*/
+
+func int rev(int a, int b)<compare[int]>
+  if a=nil 
+    result:=iif(b=nil,0,-1)
+  elseif b=nil
+    result:=1  
+  elseif a>b
+    result:=-1
+  elseif a<b
+    result:=1
+  else
+    result:=0
+  end
+end        
+
+var array[int] a
+a.Sort(rev)
+
+class base
+end
+
+class [T] tpl
+end
