@@ -76,7 +76,7 @@
    2.3 [FATTO per gli alias del modulo e, change moduli-verify, dei moduli letti (q.ia)]
        alias (type array[int] ia): oggi T_UNK; l'alias di un tipo modellato andrebbe risolto al tipo;
    2.4 [FATTO per gli enum del modulo (genere "#e:<nome>") e dei moduli letti ("#e:q.colore", change
-       moduli-verify); RESTA: enum di classe, un nome che non e' un valore (colore.blu)]
+       moduli-verify); enum di classe: fatti (change enum-di-classe-verify); quale valore contiene una variabile: fatto (change init-e-valori-enum-verify); RESTA: enum delle classi generiche, un nome che non e' un valore (colore.blu)]
        enum: proc q(int! n)  var colore c := n   -- silenzioso; l'interprete con -c: "c: value 3 is
        not compatible with type colore";
    2.5 [FATTO per le classi di altri moduli (q.punto, change moduli-verify; una classe di un modulo
@@ -173,8 +173,9 @@
        parameters calling p"), "is by reference: pass @name", tipi uguali per le referenze;
    5.5 [FATTO, change argomenti-nome-verify: arguments of p refuted] il numero di argomenti:
        p(1, 2, 3) su una proc con due parametri;
-   5.6 costruttori: C(1) su una classe senza Init ("without Init the constructor takes no
-       parameters"), gli argomenti di Init, gli inizializzatori degli attributi;
+   5.6 [FATTO per gli argomenti di Init e gli inizializzatori, change init-e-valori-enum-verify;
+       RESTA: C(1) su una classe senza Init ("without Init the constructor takes no parameters"),
+       le classi generiche e di altri moduli] costruttori;
    5.7 [FATTO, change vincoli-verify: constraint T of f, type arguments of f] i vincoli
        all'istanziazione ("int does not satisfy the constraint"), scritta e inferita, il numero di
        argomenti di tipo, un argomento che non e' un tipo; le generiche con vincoli si risolvono.

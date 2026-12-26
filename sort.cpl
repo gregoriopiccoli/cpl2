@@ -1,28 +1,23 @@
 /*
-   Definizione delle proprietà delle funzioni che si possono usare per eseguire
-   l'ordinamento di un array.
-   Ovviamente deve essere un generico, perché il tipo deve poter essere definito
-   quando viene effettivamente usato, ma in questo caso è difficile specificare
-   come istanziare il tipo della funzione.
-*/
+   Le proprietà delle funzioni che si possono usare per ordinare un array sono
+   già definite nell'interprete, con l'astratta generica Compare e le sue leggi:
 
-func [T] int compare(T a, T b) pure abstract
-invariant -1<=compare(a,b)<=1
-invariant compare(a,a)=0
-invariant compare(a,b)=1 implies compare(b,a)=-1
-invariant compare(a,b)=0 implies compare(b,a)=0
+     func [T] int! Compare(T a, T b) pure abstract
+     law [T] Compare.valori(T a, T b) -1 <= Compare(a, b) <= 1
+     law [T] Compare.opposti(T a, T b) Compare(a, b) = -Compare(b, a)
+     law [T] Compare.transitiva(T a, T b, T c) (Compare(a, b) <= 0 and Compare(b, c) <= 0) implies Compare(a, c) <= 0
+*/
 
 /*
-   Qui viene definita la funzione, che non è generica!
-   Come si potrebbe specificare questo caso?
-   Potrebbe essere nella derivazione come <compare[int]>?
+   La funzione di confronto non è generica: il tipo si istanzia nella
+   derivazione, con <Compare[int]>. Deve essere pure e tornare int!
 */
 
-func int rev(int a, int b)<compare[int]>
+func int! rev(int a, int b) <Compare[int]> pure
   if a=nil 
-    result:=iif(b=nil,0,-1)
+    result:=iif(b=nil,0,1)
   elseif b=nil
-    result:=1  
+    result:=-1  
   elseif a>b
     result:=-1
   elseif a<b
@@ -32,11 +27,10 @@ func int rev(int a, int b)<compare[int]>
   end
 end        
 
-var array[int] a
-a.Sort(rev)
+-- le leggi di Compare, provate con: ./interpreter -c sort
+test rev for each [nil, 1, 2, 3, 4]
 
-class base
-end
+var array[int] a := [3, nil, 1, 2, 4, 5, nil, 1]
+? a.Sort(rev)
+? a.Sort()
 
-class [T] tpl
-end

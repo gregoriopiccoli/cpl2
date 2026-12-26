@@ -1,0 +1,99 @@
+-- verify: gli enum dichiarati in una classe (change enum-di-classe-verify)
+import enum_di_classe_q
+enum colore rosso, verde
+
+class Persona
+  enum sesso maschio, femmina
+  enum colore blu, giallo          -- nasconde quello del modulo nel corpo della classe
+  var sesso genere
+  var colore occhi
+  proc Init(Persona.sesso s)
+    genere := s
+  end
+  with genere = sesso.maschio Uomo
+  end
+  proc cambia(sesso! s)
+    genere := s
+    assert (s is sesso)
+    assert (s is Persona.sesso)
+    assert not (s is colore)
+  end
+  proc intero(int! n)
+    genere := n
+  end
+  proc occhiBlu()
+    occhi := colore.blu
+  end
+  proc altroEnum()
+    genere := colore.blu
+  end
+end
+
+-- ereditato: e' lo stesso enum
+class Studente(Persona)
+  proc promosso()
+    genere := sesso.femmina
+    genere := Studente.sesso.maschio
+  end
+end
+
+proc daFuori(Persona! p)
+  p.genere := Persona.sesso.maschio
+  p.genere := Studente.sesso.femmina
+  p.genere := p.sesso.maschio
+end
+
+proc delModulo(Persona! p)
+  p.occhi := colore.rosso
+end
+
+proc variabile(int! n)
+  var Persona.sesso s := n
+end
+
+proc parametro(Studente.sesso! s)
+  var Persona.sesso! t := s
+  assert (t is Persona.sesso)
+end
+
+proc giro()
+  for each Persona.sesso! s in Persona.sesso
+    assert (s is Persona.sesso)
+  end
+end
+
+proc sceglie(Persona.sesso! s)
+  switch type s
+    case colore
+      assert false
+    case Persona.sesso
+      assert true
+  end
+end
+
+proc confronto(int! n)
+  var bool b := n = Persona.sesso.maschio
+end
+
+-- un enum di una classe di un altro modulo
+proc altroModulo(enum_di_classe_q.Luce! l, enum_di_classe_q.Luce.tinta! t)
+  var enum_di_classe_q.Luce.tinta! u := t
+  u := enum_di_classe_q.Luce.tinta.calda
+end
+proc altroModuloMale(enum_di_classe_q.Luce.tinta! t)
+  var Persona.sesso u := t
+end
+
+-- il messaggio e' quello dell'interprete: solo il nome dell'enum
+proc senzaVuoto()
+  var default Persona.sesso d
+end
+
+-- in una generica ogni istanziazione ha il suo enum: non si sa
+class [T] Scatola
+  enum colore pieno, vuoto
+  var colore c
+  proc riempi()
+    c := colore.pieno
+  end
+end

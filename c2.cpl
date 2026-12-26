@@ -2,7 +2,7 @@
    Prova per liskov e anti-likov
    Due esempi da Eiffel, animali con cibo e persone con camere condivise
 */
-
+/*
 -- esempio con animali
 
 class Cibo
@@ -62,30 +62,36 @@ var Person man:=Man(), woman:=Woman()
 man.RoomMate(man)
 man.RoomMate(woman)
 woman.RoomMate(man)
-
-/*
--- esempio roommate con enum e with  ... non mi viene ...
-
-class Person
-  enum sex Male,Female
-  with sex=Male Man
-    var Person.Male roommate
-    proc RoomMate(Person.Man p)
-      _mate(p)
-    end
-  end
-  with sex=Female Woman
-    var Person.Female roommate
-    proc RoomMate(Person.Woman p)
-      _mate(p)
-    end
-  end
-  proc _mate(Person p) local
-    roommate:=p
-  end  
-end      
 */
 
+-- esempio roommate con enum e with  ... non mi viene ...
+
+enum sex Male,Female
+
+class Person
+  var Person roommate
+  var sex genere
+  proc Init(sex s)
+    genere:=s
+  end  
+  with genere=sex.Male Man
+  end
+  with genere=sex.Female Woman
+  end
+  proc RoomMate(Person p)
+    pre Man -> (p is Person.Man) 
+    pre Woman -> (p is Person.Woman)
+    roommate:=p
+  end
+end      
+
+var Person man:=Person(sex.Male), woman:=Person(sex.Female),otherman:=Person(sex.Male)
+
+man.RoomMate(otherman)
+man.RoomMate(woman)
+woman.RoomMate(man)
+
+/*
 -- ESEMPIO PER POST EREDITATO
 
 class Conto not liskov
@@ -116,3 +122,4 @@ var Conto conto:=ConCommissione()
 conto.Deposita(100)
 conto.Preleva(10)
 ? 'saldo=',conto.saldo
+*/

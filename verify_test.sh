@@ -235,5 +235,9 @@ else fallito "liskov_casuali"; echo "$casuali" >&2; fi
 mkdir "$tmp/casuali_contratti"
 if casuali=$(python3 "$qui/contratti_casuali.py" 100 25 "$tmp/casuali_contratti" "$qui/verify"); then passati=$((passati+1))
 else fallito "contratti_casuali"; echo "$casuali" >&2; fi
+# change init-e-valori-enum-verify: enum, costruttori con Init e chiamate che modificano attributi, contro l'interprete
+mkdir "$tmp/casuali_enum"
+if casuali=$(python3 "$qui/enum_casuali.py" 1 60 "$tmp/casuali_enum" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+else fallito "enum_casuali"; echo "$casuali" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

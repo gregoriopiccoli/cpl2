@@ -310,3 +310,19 @@ ordinamento:38: Sort: order: value <func int! ordinamento.senzaNil(int! a, int! 
 ordinamento:51: Sort: the value is constant and cannot be modified
 ordinamento:55: str < with a non str
 stati_istruzione:186: state: aperto
+enum_di_classe:22: genere: value 0 is not compatible with type sesso
+enum_di_classe:28: genere: value colore.blu is not compatible with type sesso
+enum_di_classe:47: occhi: value colore.rosso is not compatible with type colore
+enum_di_classe:51: s: value 0 is not compatible with type sesso
+enum_di_classe:75: int op = with a non int
+enum_di_classe:84: u: value tinta.calda is not compatible with type sesso
+enum_di_classe:89: d: type sesso has no default value
+init_e_valori_enum:15: assert failed
+init_e_valori_enum:18: assert failed
+init_e_valori_enum:31: assert failed
+init_e_valori_enum:52: spegni: the instance is not in state init_e_valori_enum.Lampada.Accesa
+init_e_valori_enum:106: assert failed
+init_e_valori_enum:57: pre failed
+init_e_valori_enum:112: k: value 3 is not compatible with type colore!
+init_e_valori_enum:155: Positiva: the invariant of line 149 of init_e_valori_enum.Positiva is false
+init_e_valori_enum:215: assert failed

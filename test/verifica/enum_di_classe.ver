@@ -1,0 +1,35 @@
+enum_di_classe:2: import enum_di_classe_q proved
+enum_di_classe:11: type of genere proved
+enum_di_classe:13: operand proved
+enum_di_classe:17: assert proved
+enum_di_classe:18: assert proved
+enum_di_classe:19: assert proved
+enum_di_classe:22: type of genere refuted
+  found int, expected Persona.sesso
+  counterexample: n = 0
+enum_di_classe:28: type of genere refuted
+  found Persona.colore, expected Persona.sesso
+enum_di_classe:30: class Persona proved
+enum_di_classe:38: class Studente proved
+enum_di_classe:41: modifiable proved assuming containers
+enum_di_classe:42: modifiable proved assuming containers
+enum_di_classe:43: modifiable proved assuming containers
+enum_di_classe:47: modifiable proved assuming containers
+enum_di_classe:47: type of occhi refuted
+  found colore, expected Persona.colore
+  counterexample: p = <other value>
+enum_di_classe:51: type of s refuted
+  found int, expected Persona.sesso
+  counterexample: n = 0
+enum_di_classe:56: assert proved
+enum_di_classe:61: assert proved
+enum_di_classe:70: assert proved
+enum_di_classe:75: operand refuted
+  counterexample: n = -9223372036854775808
+enum_di_classe:84: type of u refuted
+  found enum_di_classe_q.Luce.tinta, expected Persona.sesso
+  counterexample: t = <other value>
+enum_di_classe:89: default of d refuted
+  error: d: type sesso has no default value
+enum_di_classe:89: type of d proved
+verify: 16 proved (4 assuming containers), 7 refuted, 0 not proved

@@ -122,7 +122,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 |---|---|---|
 | `assert` | ogni `assert` | `assert failed` |
 | `invariant` | ogni invariante di ciclo, all'ingresso del ciclo e alla fine di ogni giro (sezione 5.3) | `invariant failed` |
-| `invariant of C` | gli invarianti della classe `C` (propri ed ereditati): alla fine di ogni metodo non `local` e di `Init`, dopo `C()` senza `Init`, dopo una scrittura `o.x := v` da fuori (sezione 5.5) | `m: the invariant of line 3 of m.C is false` |
+| `invariant of C` | gli invarianti della classe `C` (propri ed ereditati): alla fine di ogni metodo non `local` e di `Init`, dopo la costruzione di una classe senza un `Init` suo, dopo una scrittura `o.x := v` da fuori (sezione 5.5) | `m: the invariant of line 3 of m.C is false` |
 | `post` | ogni `post`, nella sua funzione o nel suo blocco | `post failed` |
 | `pre` | il `pre` di un blocco `begin` | `pre failed` |
 | `pre of f` | il `pre` di `f`, **in ogni punto in cui `f` è chiamata** (sezione 5.4); per un built-in, le condizioni sul valore degli argomenti che controlla (sezione 5.4) | `pre failed`; `Chr: invalid code: -1` |
@@ -285,6 +285,33 @@ Le classi, gli enum e gli alias di un modulo letto (`q.punto`, `q.colore`, `q.in
 come quelli del modulo, anche nei parametri (`proc p(q.punto x)`): `q.quadro` deriva da `q.punto` se
 lo dice `q`; fra una classe di `q` e una del modulo non si sa (se ne parla nella sezione 5.4).
 
+Anche l'enum di una classe è un tipo (`sesso` nel corpo della classe e nei suoi metodi, `Persona.sesso`
+fuori, `q.Persona.sesso` da un altro modulo). Una classe derivata eredita lo stesso enum
+(`Studente.sesso` è `Persona.sesso`), e due enum con lo stesso nome in posti diversi sono tipi diversi:
+
+```
+class Persona
+  enum sesso maschio, femmina
+  var sesso genere
+  proc cambia(sesso s, int! n)
+    genere := s
+    genere := n
+  end
+end
+```
+
+```
+$ ./verify --all m
+m:5: type of genere proved
+m:6: type of genere refuted
+  found int, expected Persona.sesso
+  counterexample: s = nil, n = 0
+m:8: class Persona proved
+verify: 2 proved, 1 refuted, 0 not proved
+```
+
+L'enum di una classe generica resta sconosciuto: ogni istanziazione ha il suo.
+
 Un **tipo `with`** del modulo (`type int! with this > 0 pos`, o scritto direttamente nel tipo di un
 parametro, di una variabile, del risultato) è la sua base più il predicato (change with-verify): una
 scrittura controlla la base e poi il predicato, valutato con `this` uguale al valore come fa
@@ -293,7 +320,7 @@ controllo. Un parametro `pos` vale base e predicato all'ingresso; una variabile 
 in una funzione e il risultato `pos` di una chiamata risolta li valgono quando il predicato non legge
 variabili del modulo e non chiama niente. `is` e `switch type` usano la stessa regola. Esempi e
 dettagli in `docs/tipi con with.md`, sezione 7. Restano non controllati: un `with` dentro un'unione o un
-contenitore, gli attributi di tipo `with`, i tipi `with` di altri moduli, gli enum di una classe e i
+contenitore, gli attributi di tipo `with`, i tipi `with` di altri moduli e i
 tipi dei moduli non letti; una scrittura lì dà un valore sconosciuto e conta come una chiamata. Gli
 stati `C.Nome` di una classe del modulo si controllano (sezione 5.4).
 
@@ -487,7 +514,7 @@ del loro tipo. Il controesempio dà i valori di questi ingressi.
 
 Fanno eccezione le **costanti del modulo** il cui valore è un letterale: `nil`, un intero, un
 booleano, una stringa (con il suo testo), oppure un `float`, una `date`, un `datetime` o un
-`clocktime` (di questi `verify` sa solo che non sono `nil`). Una funzione le legge con quel valore,
+`clocktime` (di questi `verify` sa solo che non sono `nil`), oppure il valore di un enum. Una funzione le legge con quel valore,
 anche dopo una chiamata, e non compaiono nel controesempio. Una costante con un valore calcolato
 (`const int k := f()`) o di un tipo `with` è un valore qualunque del suo tipo, come una variabile
 (per un tipo `with`, con il predicato se questo non legge il modulo). In
@@ -909,8 +936,8 @@ quando valgono anche quelli che lo contengono). Così:
   contiene.
 
 Una condizione che chiama un metodo opaco dà gli effetti di una chiamata e un valore sconosciuto.
-`C()` di una classe senza `Init` i cui valori iniziali sono tutti letterali (`var int saldo := 0`)
-costruisce un'istanza con quei valori: è quello che permette di confutare una chiamata fuori dallo
+`C(args)` costruisce un'istanza con i valori che le danno gli inizializzatori e `Init` (sotto, "I
+costruttori"): è quello che permette di confutare una chiamata fuori dallo
 stato. Anche il `post` di una proc (la freccia `proc apri() >> Aperto`) vale dopo una chiamata
 risolta. L'esempio completo è nella sezione 8 di `docs/stati nelle classi.md`.
 
@@ -1148,6 +1175,59 @@ negativo: `Sqrt(-1)` è un errore. Dopo, la verifica assume che non lo sia, e `"
 dimostrato. Restano opache le chiamate a un built-in con
 lo spread, un metodo su un valore di genere sconosciuto (`any`), un built-in preso
 con `from` o messo in una variabile.
+
+**I costruttori.** `C(args)`, con `C` una classe non generica del modulo, è una chiamata risolta di `Init`: gli argomenti
+danno `arguments of C.Init`, `type of k` e `pre of C.Init`. In più `verify` **esegue** la costruzione: gli attributi nil, gli
+inizializzatori (prima quelli delle basi), poi `Init`. L'oggetto nuovo ha quindi i valori che gli hanno dato, e se la classe eredita
+`Init` il suo invariante si controlla lì.
+
+```
+enum colore rosso, verde
+class Lampada
+  var colore! c := colore.rosso
+  var int! giri := 0
+  with c = colore.verde Accesa
+    proc spegni()
+      c := colore.rosso
+    end
+  end
+  proc Init(colore! k)
+    c := k
+  end
+  proc gira()
+    pre giri < 100
+    giri := giri + 1
+  end
+end
+proc uso()
+  var Lampada l := Lampada(colore.verde)
+  l.gira()
+  l.spegni()
+  Lampada(colore.rosso).spegni()
+end
+proc quale(colore! k)
+  assert k = colore.rosso
+end
+```
+
+```
+$ ./verify --all m
+m:5: operand proved
+m:14: operand proved assuming attributes
+m:15: operand proved
+m:15: overflow proved
+m:15: type of giri proved
+m:17: class Lampada proved
+m:20: pre of Lampada.gira proved
+m:22: state of Lampada.spegni refuted
+m:25: assert refuted
+  counterexample: k = colore.verde
+verify: 7 proved (1 assuming attributes), 2 refuted, 0 not proved
+```
+
+`l` nasce `Accesa`, e `gira` non scrive `c`: `l.spegni()` alla riga 21 è certo e non si elenca. La lampada rossa della riga 22 non è
+`Accesa`. Se `Init` ha un ciclo, un `try` o chiama codice sconosciuto la costruzione non si segue: conta come una chiamata qualunque, e
+gli attributi hanno un valore qualunque del loro tipo.
 
 **I moduli importati.** Una func/proc di un modulo letto (`q.f(x)`, o `f(x)` dopo `from q import f`)
 si risolve come una del modulo: i suoi `pre` sono obblighi `pre of q.f` sulla riga della chiamata, i
@@ -1420,6 +1500,9 @@ di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si 
 
 - **Interi e bool:** il valore, con aritmetica esatta a 64 bit (anche la moltiplicazione e `div` fra
   variabili, lasciate al risolutore).
+- **Enum:** quale valore è. `=`, `<>` e `switch` fra valori dello stesso enum si decidono, anche dopo un
+  `if`; nell'`else` di uno `switch` restano solo i valori non elencati. Due enum diversi non hanno valori
+  uguali. Il controesempio scrive il valore (`k = colore.verde`).
 - **Stringhe, float, date, contenitori, oggetti:** solo il **genere** o la **classe**: abbastanza per
   `type of x`, non per il valore. `s.Len` di una stringa è un intero non negativo sconosciuto.
 - **Operatori sui generi:** con operandi di genere noto `verify` ripete le regole dell'interprete.
@@ -1482,8 +1565,10 @@ verify: 5 proved (4 assuming containers), 2 refuted, 1 not proved
   contenitori. Sono **precise** solo le scritture su `this` in un metodo e su un'istanza costruita qui
   di una classe senza invarianti, di un attributo non protetto da uno stato: le altre (`p.n := 3` su un
   parametro) possono eseguire codice (un invariante, anche di una derivata di un altro modulo, una
-  condizione di stato) e contano come una chiamata. Una **chiamata** rende sconosciuti tutti gli
-  attributi, come un ciclo quelli che scrive. `C()` di una classe senza `Init` né valori iniziali dà
+  condizione di stato) e contano come una chiamata sconosciuta. Una **chiamata risolta** rende sconosciuti
+  gli attributi con un nome che il codice chiamato può scrivere, su qualunque oggetto; gli altri restano.
+  Una chiamata sconosciuta (un `any`, e in un metodo `q()` o `this.m()`) li rende sconosciuti tutti, come un
+  ciclo. `C()` di una classe senza `Init` né valori iniziali dà
   un oggetto diverso da ogni altro, con gli attributi nil.
 - **Attributi negli ingressi:** un attributo di un parametro o di `this` letto all'ingresso è un
   ingresso, e compare nel controesempio (`p.visite = nil`). Un attributo né `local` né `const` né
@@ -1495,8 +1580,8 @@ verify: 5 proved (4 assuming containers), 2 refuted, 1 not proved
 - **Invarianti di classe:** gli invarianti di una classe del modulo (propri ed ereditati, nell'ordine
   in cui li controlla l'interprete) si valutano eseguendo le loro condizioni con `this` legato
   all'oggetto, come le condizioni degli stati. Sono l'obbligo `invariant of C` alla fine di ogni
-  metodo non `local` (esclusi gli inizializzatori), alla fine di `Init`, sulla riga di `C()` per una
-  classe senza `Init`, e dopo una scrittura `o.x := v` fuori dai metodi di `o`. Su un oggetto che può
+  metodo non `local` (esclusi gli inizializzatori), alla fine di `Init`, sulla riga della costruzione per una
+  classe senza un `Init` suo, e dopo una scrittura `o.x := v` fuori dai metodi di `o`. Su un oggetto che può
   essere di una classe derivata (un parametro) l'obbligo si può confutare (una derivata ha almeno gli
   invarianti di `C`) ma non dimostrare (può averne altri). All'ingresso di un metodo, e alla prima
   lettura di un attributo di un oggetto da fuori, l'invariante è un'ipotesi (`proved assuming
@@ -1756,7 +1841,7 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
   le scritture di attributi attraverso `@x`; i tipi `with` dentro unioni e contenitori, di altri
   moduli, i predicati che leggono nomi locali (l'interprete dà `name not found`, `verify` `not
-  proved`); gli enum di classe;
+  proved`); gli enum di una classe generica;
   quale alternativa di un'unione marca un contenitore; il valore di una costante del
   modulo che non è un letterale (`const int k := f()`, un contenitore, un'istanza).
 - **Built-in:** i built-in chiamati con spread, presi con `from` o da una variabile; la
@@ -1768,7 +1853,7 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
 - **Contratti ereditati** da una classe di un altro modulo, dei metodi generici, con argomenti `@` o variadici.
 - **Chiamate** ai metodi su un ricevente che può essere di una classe derivata: il corpo non si usa, quindi non si sa che cosa
-  altro modificano (gli argomenti e i contratti sì, sezione 5.4). Ai costruttori con `Init`, con lo spread, al template di una generica quando
+  altro modificano (gli argomenti e i contratti sì, sezione 5.4). Ai costruttori con lo spread o di un altro modulo con `Init`, al template di una generica quando
   i tipi dedotti non sono esatti (un parametro di una classe base, un array letto da uno slot `any`)
   o gli argomenti sono per nome (con i tipi scritti, `f[int](k := 1)`, si risolve), alle generiche con parametri valore e ai metodi generici: restano opache.
   I vincoli dei metodi generici, delle generiche di altri moduli e quelli scritti nei tipi dei

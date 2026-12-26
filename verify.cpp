@@ -173,9 +173,18 @@ struct Ctx {
   // identita'), 2 scrittura in un contenitore, 3 creazione dell'oggetto id (attributi nil), 4 unione
   // (le madri con le condizioni dei cammini). Le ipotesi "non nil" sugli attributi (solo nelle query
   // con le ipotesi, come le leggi)
-  struct Versione { int tipo=0; int madre=-1; int K=-1; string id; vector<string> val; bool approx=false;
+  // tipo 8 (change init-e-valori-enum-verify): una chiamata che fra gli attributi modifica solo quelli con un nome in nomi
+  struct Versione { int tipo=0; int madre=-1; shared_ptr<const set<string>> nomi; int K=-1; string id; vector<string> val; bool approx=false;
                     vector<int> madri; vector<string> pcs; };
   map<int,Versione> vers;
+  // le identita' degli oggetti creati in questa unita': due di loro sono certamente diversi
+  set<string> creati;
+  string stessoOggetto(const string& a,const string& b) const {
+    return a!=b && creati.count(a) && creati.count(b)?"false":eEq(a,b);
+  }
+  // l'attributo K dell'oggetto p in una versione (attrIn), gia' calcolato
+  struct Letto { vector<string> t; bool pulita=true; set<int> basi; };
+  map<pair<pair<int,int>,string>,Letto> letti;
   vector<string> ipotesiAttributi;
   // change contenitori-verify: le ipotesi segnalate sui contenitori (un marchio dichiarato, un valore
   // non congelato), e il contatore delle epoche di congelamento
@@ -407,6 +416,17 @@ struct Applicazione {
 
 static long nIdentita=0;
 static string nuovaIdentita(){ return "o"+to_string(nIdentita++); }
+// change init-e-valori-enum-verify: ogni valore di un enum ha un'identita' fissa, ev<k>, uguale in ogni unita' e in
+// ogni modulo; come termine e' il letterale -k (idTermine). nomiEv[k-1]: (chiave dell'enum, valore)
+static vector<pair<string,string>> nomiEv;
+static map<pair<string,string>,int> numeriEv;
+static string identitaEnum(const string& chiave,const string& valore){
+  auto i=numeriEv.insert({{chiave,valore},(int)nomiEv.size()+1});
+  if (i.second) nomiEv.push_back({chiave,valore});
+  return "ev"+to_string(i.first->second);
+}
+static bool eIdEnum(const string& id){ return id.compare(0,2,"ev")==0; }
+static bool eEnum(const string& genere){ return genere.compare(0,3,"#e:")==0; }
 
 static bool ugualiVal(const Val& a,const Val& b){
   return a.tag==b.tag && a.i==b.i && a.b==b.b && a.tipo==b.tipo && a.ty==b.ty && a.func==b.func && a.rif==b.rif && a.nomeArg==b.nomeArg &&
@@ -535,6 +555,11 @@ struct Effetti {
   map<Voce,Punto> letti, scritti;
   vector<pair<shared_ptr<Effetti>,Voce>> chiama;     // la funzione chiamata e da dove viene il ricevente
   bool ignotoL=false, ignotoS=false, chiuso=false;
+  // change init-e-valori-enum-verify: i nomi degli attributi che puo' scrivere, su qualunque oggetto; attrIgnoti: di piu'.
+  // contratti: le unita' che una chiamata esegue attorno al corpo (invarianti, post ereditati), solo per questi
+  set<string> attributi;
+  bool attrIgnoti=false;
+  vector<shared_ptr<Effetti>> contratti;
   bool contenuto=false;      // change done-e-call (solo per i Done): puo' modificare oggetti diversi da this
   bool file=false;           // change istruzione-state (solo per i Done): apre o chiude un file
   Punto motivoL, motivoS;
@@ -556,7 +581,13 @@ static int registroMuto=0;            // effetti() non e' codice sconosciuto: si
 static int registroRiga=0;
 // un modulo letto ha un tipo with il cui predicato chiama o legge qualcosa: un tipo non modellato puo' eseguirlo
 static bool conTipiWith=false;
-struct Muto { bool si; explicit Muto(bool s=true):si(s){ if (si) registroMuto++; } ~Muto(){ if (si) registroMuto--; } };
+// noto: anche gli attributi che il codice puo' scrivere sono gia' registrati (change init-e-valori-enum-verify)
+static int registroNoto=0;
+struct Muto {
+  bool si, noto;
+  explicit Muto(bool s=true,bool n=false):si(s),noto(s&&n){ if (si) registroMuto++; if (noto) registroNoto++; }
+  ~Muto(){ if (si) registroMuto--; if (noto) registroNoto--; }
+};
 
 struct Unita {
   shared_ptr<Effetti> eff=make_shared<Effetti>();   // change reads-modifies
@@ -1246,7 +1277,7 @@ static TipoS completoD(const TipoD& d){
   TipoS r; r.t=d.par>=0?T_UNK:d.t; r.cls=d.par>=0?"":d.cls; return r;
 }
 static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
-struct InfoAttr { int K=-1; TipoD d; bool iniziale=false, guardato=false, libero=false; int guardiaK=0; string origine; };
+struct InfoAttr { int K=-1; string nome; TipoD d; bool iniziale=false, guardato=false, libero=false; int guardiaK=0; string origine; };
 static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
 static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
@@ -1271,6 +1302,27 @@ static map<string,TipoD> parametriValore;
 // del tipo) e gli enum del modulo (nome -> valori). Un enum e' il genere "#e:<nome>"
 static map<string,pair<int,int>> aliasModulo;
 static map<string,set<string>> enumModulo;
+// change enum-di-classe-verify: gli enum di una classe non generica stanno in enumModulo con il nome
+// "C:e" (C la classe che lo dichiara; ':' non sta in un nome), quindi il genere e' "#e:C:e", "#e:q.C:e"
+// da un altro modulo. enumClassi: dove un enum si vede per nome nel corpo della classe (dopo la sua
+// dichiarazione, fino a ENDCLASS: i tipi di attributi e parametri si valutano li'); genere "" in una
+// classe generica (ogni istanziazione ha il suo: sconosciuto)
+struct EnumClasse { int da, fine; string nome, genere; };
+static vector<EnumClasse> enumClassi;
+// l'enum n visto per nome nel pcode k del corpo di una classe, nullptr se non c'e'
+static const EnumClasse* enumQui(int k,const string& n){
+  for (const EnumClasse& e:enumClassi) if (e.nome==n && e.da<k && k<e.fine) return &e;
+  return nullptr;
+}
+// il genere di C.n / o.n / n in un metodo, n un enum della classe cls (anche ereditato, anche di un
+// modulo letto); "" se non lo e' o non si sa
+static string enumDiClasse(const string& cls,const string& n);
+static bool nelCorpoDi(const string& cls,int k);      // il pcode k e' nel corpo della classe cls
+// il nome di un enum come lo stampa l'interprete: solo il suo, senza modulo ne' classe
+static string nomeCortoEnum(const string& g){
+  size_t p=g.find_last_of(".:");
+  return p==string::npos?g:g.substr(p+1);
+}
 static bool risolviAlias(const string& n,TipoD& d);
 
 // un'unione: le alternative (appiattite) in un TipoS di genere "|"; t e' il tipo dei valori dello
@@ -1493,6 +1545,9 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         // change moduli-verify: q in q.C, il simbolo di un import di un modulo letto
         if (d.par<0 && d.t==T_UNK && d.cls.empty() && !classiModulo.count(n) && !aliasModulo.count(n) &&
             !enumModulo.count(n) && !tipiModulo.count(n)) { d.simbolo=simboloDi(n); if ((n=="file" || n=="socket" || n=="ipc" || n=="zip") && nativiImportati.count(n)) d.modFile=n; }
+        // change enum-di-classe-verify: nel corpo di una classe un suo enum nasconde i nomi del modulo
+        if (d.par<0 && x.code==P_LOAD)
+          if (const EnumClasse* e=enumQui(k,n)) { d=tipoD(e->genere.empty()?T_UNK:T_OTHER); d.cls=e->genere; }
         pila.push_back(d);
         break;
       }
@@ -1518,6 +1573,13 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         TipoD& d=pila.back();
         if (d.simbolo) { Modulo* q=d.simbolo; if (!tipoDiAltroModulo(q,x.op,d)) d=tipoD(T_UNK); d.simbolo=nullptr; }
         else if (d.t==T_CLS && d.par<0 && d.cls.find('$')==string::npos && membroStato(d.cls,x.op,o,sk)) d.cls=o+"$"+to_string(sk);
+        // change enum-di-classe-verify: C.e; dentro il corpo di C solo un enum gia' dichiarato li' (gli
+        // ereditati arrivano a ENDCLASS)
+        else if (d.t==T_CLS && d.par<0 && !(d.s && d.s->with>=0) && !enumDiClasse(d.cls,x.op).empty()) {
+          string g=enumDiClasse(d.cls,x.op);
+          if (nelCorpoDi(d.cls,k) && !enumQui(k,x.op)) g.clear();
+          d=tipoD(g.empty()?T_UNK:T_OTHER); d.cls=g;
+        }
         else if (string g=genereFile(d.modFile,x.op);!g.empty()) { d=tipoD(T_OTHER); d.cls=g; }
         else if (d.t==T_OTHER && eFile(d.cls) && d.cls.find('$')==string::npos && statoFile(x.op,eSocket(d.cls))>=0) d.cls+="$"+to_string(statoFile(x.op,eSocket(d.cls)));
         else d=tipoD(T_UNK);
@@ -1751,6 +1813,7 @@ struct MembroClasse {
   bool va=false, rif0=false;    // un variadico, il primo parametro per riferimento (accessori)
   bool pura=false, protetto=false;
   bool generico=false;
+  bool enumerazione=false;      // change enum-di-classe-verify
   bool locale=false, costante=false;  // change nomi-membri-verify: LOCAL, CONST o un nome dichiarato
   vector<bool> valore;          // per parametro di tipo: e' un parametro valore (n=1)
   string vincoli;               // il p-code dei vincoli e dei tipi valore (confronto esatto)
@@ -2015,6 +2078,7 @@ struct Esec {
   shared_ptr<Trovato> trovatoCorr;
   // il nome di una classe o di un enum come si legge dal programma verificato: Erba, q.Erba
   static string nomeMsg(string n){
+    if (size_t p=n.find(':');p!=string::npos) { string c=nomeMsg(n.substr(0,p)); return c.empty()?"":c+"."+n.substr(p+1); }
     if (!n.empty() && (n[0]=='@' || n[0]=='&')) {
       n=n.substr(1);
       return M==&principale || n.find('.')!=string::npos?n:M->nomeQ+"."+n;
@@ -2767,6 +2831,38 @@ struct Esec {
     auto i=unitaPerNome.find(n);
     if (i==unitaPerNome.end()) return false;
     lega(unita[i->second].eff,ric);
+    if (!contornoMetodo(unita[i->second],c.ric.get(),c.daCls,registro->contratti)) registro->attrIgnoti=true;
+    return true;
+  }
+  // change init-e-valori-enum-verify: il codice che la chiamata del metodo g esegue oltre al corpo: gli invarianti della
+  // classe del ricevente e i metodi delle basi di cui deve mantenere i post. false: non si sa
+  static bool contornoMetodo(const Unita& g,const Val* ric,const string& daCls,vector<shared_ptr<Effetti>>& out){
+    if (!g.metodo || !ric) return true;
+    string cls=ric->di, via=daCls.empty()?cls:daCls, loc;
+    if (moduloDiNome(cls,loc)) return false;
+    vector<string> nomi;
+    if (daCls.empty()) {                      // inherited si chiama da dentro: nessun invariante
+      vector<pair<string,int>> inv;
+      if (!ric->esatta || !invariantiGerarchia(cls,inv)) return false;
+      for (auto& [k,n]:inv) nomi.push_back(k+".invariant."+to_string(n));
+    }
+    if (!classiLette.count(via)) return false;
+    for (const string& x:tabellaClasse(via).ereditate[g.nome.substr(g.nome.rfind('.')+1)]) nomi.push_back(x);
+    for (const string& x:nomi) {
+      auto i=unitaPerNome.find(x);
+      if (i==unitaPerNome.end()) return false;
+      out.push_back(unita[i->second].eff);
+    }
+    return true;
+  }
+  // gli attributi che la chiamata di g puo' scrivere, in nomi; false se non si sa
+  static bool attributiScritti(const Unita& g,const Val* ric,const string& daCls,set<string>& nomi){
+    vector<shared_ptr<Effetti>> e={g.eff};
+    if (!contornoMetodo(g,ric,daCls,e)) return false;
+    for (auto& x:e) {
+      if (!x->chiuso || x->ignotoS || x->attrIgnoti) return false;
+      nomi.insert(x->attributi.begin(),x->attributi.end());
+    }
     return true;
   }
   // change done-e-call: quello che un Done automatico puo' cambiare, a un LINE o durante una chiamata. Non e' un
@@ -2781,7 +2877,7 @@ struct Esec {
       break;
     }
     if (e==0) return;
-    if (e==2) { Muto m; effetti(); return; }
+    if (e==2) { Muto m(true,true); effetti(); return; }
     for (auto it=st.vars.begin();it!=st.vars.end();) {
       Var& x=it->second;
       bool m=it->first.compare(0,2,"m:")==0;
@@ -2829,13 +2925,15 @@ struct Esec {
         if (x.code==P_LOAD_LOCAL && !predicato) break;
         int d=x.code==P_LOAD_MODULE?(M->variabili.count(n) && !M->costanti.count(n)) || M->daFrom.count(n)?doveSta(n):0:doveSta(n);
         Voce v=d==1?Voce(M,n):d==2?voceThis:voceNessuna;
-        if (d==3) { ignoto(true,x.code==P_LOADREF); break; }
+        if (d==3) { ignoto(true,x.code==P_LOADREF); if (x.code==P_LOADREF) registro->attributi.insert(n); break; }
         leggo(v);
+        if (x.code==P_LOADREF) registro->attributi.insert(n);
         if (x.code==P_LOADREF) scrivo(v);             // @x: chi la riceve la puo' scrivere
         return v;
       }
       case P_STORE_MODULE: case P_STORE: case P_STORE_INIT: {
         int d=doveSta(n);
+        if (d!=0) registro->attributi.insert(n);
         if (d==1) scrivo(Voce(M,n)); else if (d==2) scrivo(voceThis);
         if (d==3) ignoto(false,true);
         muto=d!=3;
@@ -2860,6 +2958,7 @@ struct Esec {
         if (!r) break;
         if (r->simbolo || r->tm) { scrivo(Voce(r->tm?M:r->simbolo,n)); muto=!conTipiWith; break; }
         muto=membroNoto(*r,n);
+        registro->attributi.insert(n);
         scrivo(r->radice);
         break;
       }
@@ -2922,6 +3021,7 @@ struct Esec {
   // e i parametri @ (che possono essere un altro nome di una di quelle) come sempre
   void effetti(const set<string>* solo=nullptr){
     if (registro && !registroMuto) ignoto(true,true);
+    if (registro && !registroNoto) registro->attrIgnoti=true;
     modiPersi++;
     st.stato=++C().versioni;
     eventoCongelo();            // una chiamata puo' congelare (const su un parametro)
@@ -3017,7 +3117,7 @@ struct Esec {
       if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
     }
     effettiDone();
-    if (mod) { Muto m; effetti(); }     // il corpo si esegue comunque: i suoi effetti si registrano li'
+    if (mod) { Muto m(true,true); effetti(); }     // il corpo si esegue comunque: i suoi effetti si registrano li'
     st.stato=++C().versioni;   // il ciclo o il try possono aver scritto negli oggetti
     eventoCongelo();           // ... e congelato (un const nel corpo, a un altro giro)
     st.approx=true;
@@ -3035,6 +3135,7 @@ struct Esec {
     if (tutti) {
       Val r=*vs[0]; r.approx=approx; r.opaco=opaco;
       for (const Val* v:vs) if (v->id!=r.id) r.id.clear();    // oggetti diversi: identita' sconosciuta
+      if (r.id.empty() && !r.tipo && eEnum(r.di)) r.id=unisciId(vs,pcs);
       for (const Val* v:vs) { if (!ugualiPTipo(v->sugg,r.sugg)) r.sugg.reset(); if (v->suggMet!=r.suggMet || (v->ric && r.ric && v->ric->id!=r.ric->id)) r.suggMet.clear(); }
       return r;
     }
@@ -3068,7 +3169,21 @@ struct Esec {
       r.esatta&=v->esatta;
     }
     if (r.di.empty()) r.esatta=false;
+    if (o && r.id.empty() && eEnum(r.di)) r.id=unisciId(vs,pcs);
     return r;
+  }
+  // change init-e-valori-enum-verify: l'identita' di un valore di enum dopo la fusione, quella del ramo percorso
+  string unisciId(const vector<const Val*>& vs,const vector<string>& pcs){
+    string t;
+    for (int k=(int)vs.size()-1;k>=0;k--) {
+      if (vs[k]->opaco && vs[k]->id.empty()) return "";
+      string x=vs[k]->opaco?idTermine(*vs[k]):"0";
+      t=k==(int)vs.size()-1?x:eIte(pcs[k],x,t);
+    }
+    if (atomico(t)) return C().dichiarati.count(t)?t:"";
+    t=C().def("Int",t);
+    C().dichiarati.insert(t);
+    return t;
   }
 
   void unisci(vector<Stato>& v){
@@ -3237,6 +3352,7 @@ struct Esec {
     if (v.tag=="1" && interoLetterale(v.i)) { r.tag="1"; r.i=v.i; return true; }
     if (v.tag=="2" && (v.b=="true" || v.b=="false")) { r.tag="2"; r.b=v.b; return true; }
     static const set<string> generi={"#str","#float","#date","#datetime","#clocktime"};
+    if (v.tag=="3" && eIdEnum(v.id) && !v.di.empty()) { r.tag="3"; r.opaco=true; r.di=v.di; r.esatta=true; r.id=v.id; return true; }
     if (v.tag=="3" && v.esatta && generi.count(v.di) && v.classe.empty() && v.func.empty() && v.bi<0) {
       r.tag="3"; r.opaco=true; r.di=v.di; r.esatta=true; r.haTesto=v.haTesto; r.testo=v.testo;
       return true;
@@ -3260,7 +3376,7 @@ struct Esec {
     if (ts!=tsModulo.end()) x.ts=ts->second;
     x.cost=true;
     x.v=c->second;
-    if (x.v.tag=="3") x.v.id=nuovaIdentita();
+    if (x.v.tag=="3" && !eIdEnum(x.v.id)) x.v.id=nuovaIdentita();
     st.vars["m:"+n]=x;
     out=x.v;
     return true;
@@ -3544,7 +3660,9 @@ struct Esec {
       approxOp=a.approx || b.approx;
     }
     operando(ok,cattivo,approxOp);
-    string fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
+    string fresco=ugualiEnum(a,b);
+    if (!fresco.empty()) approx=a.approx || b.approx;
+    else fresco=a.opaco || b.opaco?C().nuovo("Bool","b"):"false";
     string r=eIte(conNil,eAnd(tagE(a,0),tagE(b,0)),
              eIte(eAnd(tagE(a,1),tagE(b,1)),eEq(a.i,b.i),
              eIte(eAnd(tagE(a,2),tagE(b,2)),eEq(a.b,b.b),fresco)));
@@ -3590,7 +3708,7 @@ struct Esec {
     return eAnd(t3,C().nuovo("Bool","b"));
   }
   // i valori dell'enum e (del modulo, o q.e di un modulo letto: change moduli-verify)
-  bool valoriEnum(const string& e,decltype(enumModulo)::mapped_type& out){
+  static bool valoriEnum(const string& e,decltype(enumModulo)::mapped_type& out){
     string loc;
     Modulo* q=moduloDiNome(e,loc);
     if (q) { InModulo g(q); auto it=enumModulo.find(loc); if (it==enumModulo.end()) return false; out=it->second; return true; }
@@ -4215,7 +4333,7 @@ struct Esec {
     else if (f.cont=="math") {}                                 // Rand e Randomize: solo lo stato del generatore
     else if (delSocket) {}                                      // l'effetto dipende dal risultato: piu' sotto
     else if (delFile && f.nome!="Retrieve") effettoFile(f,arg,ric);
-    else if (!f.puro) { Muto m(f.nome!="Retrieve" && f.nome!="Serve"); effetti(); }
+    else if (!f.puro) { Muto m(f.nome!="Retrieve" && f.nome!="Serve",true); effetti(); }
     else if (f.muta) {
       // change indici-chiavi-verify: la lunghezza di un array dopo Append/Insert/Remove/Clear
       string l0; bool e0=false;
@@ -4352,7 +4470,7 @@ struct Esec {
     if (s!=q->simboli.end() && s->second->esito==0) { Val v=vOpaco(); v.simbolo=s->second; return v; }
     Var x; Val c; bool hc=false;
     if (varDi(q,n,x,&c,&hc)) {
-      if (hc) { if (c.tag=="3") c.id=nuovaIdentita(); return c; }
+      if (hc) { if (eIdEnum(c.id)) c.di=x.cls; else if (c.tag=="3") c.id=nuovaIdentita(); return c; }
       return nuovoVar(x,x.tv);
     }
     return nuovoDi(C(),T_UNK,true);
@@ -4669,6 +4787,7 @@ struct Esec {
   // il nome di una classe, di un enum o di un'astratta: di un altro modulo (geo.base.punto), con il
   // simbolo dell'import (base.punto) o come lo si e' preso con from; "" se dal modulo non si raggiunge
   static string nomeSorgente(string n){
+    if (size_t p=n.find(':');p!=string::npos) { string c=nomeSorgente(n.substr(0,p)); return c.empty()?"":c+"."+n.substr(p+1); }
     if (!n.empty() && n[0]=='@') n=n.substr(1);
     if (n.empty() || n[0]=='&' || n[0]=='#' || n.find('$')!=string::npos) return "";
     size_t p=n.find_last_of('.');
@@ -5184,7 +5303,7 @@ struct Esec {
     st.pila.resize(st.pila.size()-narg-1);
     bool lega=registro && callee.bi<0 && legaChiamata(callee);
     legataQui=lega || !registro;
-    Muto muto(lega);                                                    // change reads-modifies
+    Muto muto(lega,true);                                               // change reads-modifies
     if (callee.bi>=0 && !prg[qui].spreadFlag) { genAperto=callee.genInf; chiamataBuiltinPerNome(firmeBI[callee.bi],arg,callee.ric.get()); return; }
     // change contenitori-verify: un costruttore tipizzato (array[int](1, 2), dict[int]("a":1)): un
     // contenitore nuovo marcato esattamente con il tipo; ogni elemento (di un dict i valori, alternati
@@ -5244,6 +5363,7 @@ struct Esec {
             string via=callee.daCls.empty()?classeBase(callee.ric->di):callee.daCls, m=g.nome.substr(g.nome.rfind('.')+1);
             vector<Attesa> att;
             if (classiLette.count(via)) att=preparaAttese(tabellaClasse(via).ereditate[m],g,L,*callee.ric);
+            daClsChiamata=callee.daCls;
             chiamataRisolta(g,L,qui,nullptr,callee.ric.get());
             applicaAttese(att);
             return;
@@ -5291,6 +5411,15 @@ struct Esec {
         oggettoNuovo(v,false);
         push(v);
         return;
+      }
+    }
+    // change init-e-valori-enum-verify: con Init, o inizializzatori che eseguono codice, la costruzione si esegue
+    if (!callee.classe.empty() && !spread) {
+      vector<pair<string,int>> ini;
+      if (narg>0 || !costruzioneNota(callee.classe,ini,0)) {
+        Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
+        bool precisa=false;
+        if (costruisci(callee.classe,arg,qui,v,precisa)) { push(v); return; }
       }
     }
     if (!callee.classe.empty() && !prg[qui].callConFlag) {
@@ -5481,8 +5610,106 @@ struct Esec {
     v=pop();
     return true;
   }
+  // un letterale appena costruito (per identita'): in quella versione dello stato si sa la sua
+  // lunghezza (array, tupla) o le sue chiavi (dict: completo se tutte costanti)
+  struct Letterale { int stato=0; int lun=-1; set<string> chiavi; bool completo=false; };
+  // change init-e-valori-enum-verify: eseguire il corpo di un inizializzatore o di Init su un oggetto nuovo, dallo stato di
+  // adesso. Nessun obbligo registrato: quelli del corpo sono della sua unita', qui sono ipotesi (se la costruzione
+  // finisce non c'e' stato un errore). false se non si segue (pcode non modellati, un errore certo, un ciclo o altro
+  // che renda approssimato il cammino): chi chiama torna agli effetti di una chiamata
+  struct Corsa { string pc; int stato=0; set<string> congelati; map<string,Letterale> letterali; set<string> lunEsatte; };
+  string daClsChiamata;
+  bool corri(Unita& g,const Val& ric,const map<string,Var>* parametri,Corsa& c){
+    if (registro || profondita>=3 || !g.ok || !st.vivo) return false;
+    Esec f(ctx,true,&g);
+    f.modoLegge=true; f.profondita=profondita+1;
+    f.rigaChiamata=rigaChiamata; f.seqChiamata=seqChiamata;
+    f.st.pc=st.pc; f.st.approx=st.approx; f.st.stato=st.stato; f.st.epoca=st.epoca; f.st.congelatiId=st.congelatiId;
+    f.statoIngresso=statoIngresso;
+    f.haThis=true; f.thisLegato=ric; f.nomeThis="";
+    if (modo==M_UNITA) f.ingressi=ingressi;
+    f.letterali=letterali; f.lunEsatte=lunEsatte;
+    if (funzione) for (const auto& kv:st.vars) if (kv.first.compare(0,2,"m:")==0) f.st.vars.insert(kv);
+    if (parametri) for (const Parm& p:g.parms) {
+      auto i=parametri->find(p.nome);
+      if (i==parametri->end()) return false;
+      f.st.vars[p.nome]=i->second;
+    }
+    size_t nIngr=ingressi.size();
+    try { f.esegui(g.corpo,g.fine); } catch (Interrotto&) { return false; }
+    if (!f.st.vivo || (f.st.approx && !st.approx)) return false;
+    if (modo==M_UNITA) for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
+    c.pc=f.st.pc; c.stato=f.st.stato; c.congelati=f.st.congelatiId; c.letterali=f.letterali; c.lunEsatte=f.lunEsatte;
+    return true;
+  }
+  // lo stato degli oggetti alla fine della corsa
+  void riprendi(const Corsa& c){
+    st.pc=c.pc; st.stato=c.stato; st.congelatiId=c.congelati; letterali=c.letterali; lunEsatte=c.lunEsatte;
+  }
+  static bool conInizializzatori(const string& cls,vector<string>& out,int prof=0){      // nell'ordine dell'interprete
+    vector<string> basi;
+    if (!basiDiClasse(cls,basi) || prof>100) return false;
+    for (const string& b:basi) if (!conInizializzatori(b,out,prof+1)) return false;
+    string n=cls+".campi.init";
+    if (unitaPerNome.count(n) && find(out.begin(),out.end(),n)==out.end()) out.push_back(n);
+    return true;
+  }
+  // C(args): l'oggetto con gli attributi nil, gli inizializzatori (basi prima), poi Init. In precisa se tutto e' stato
+  // eseguito. false (e niente di fatto, salvo l'obbligo di un abbinamento sbagliato) se la costruzione non si risolve
+  bool costruisci(const string& cls,const vector<Val>& arg,int qui,Val& v,bool& precisa){
+    if (registro || profondita>=3 || !tabellaCerta(cls)) return false;
+    vector<string> campi;
+    if (!conInizializzatori(cls,campi)) return false;
+    string in=metodoDiClasse(cls,"Init");
+    Unita* g=nullptr;
+    Legame L;
+    if (!in.empty()) {
+      auto i=unitaPerNome.find(in);
+      if (i==unitaPerNome.end() || !unita[i->second].ok) return false;
+      g=&unita[i->second];
+      if (preparaLegame(*g,arg,"Init",g->nome,nullptr,true,L)!=1) return false;
+    } else if (!arg.empty() || membroCertoDi(cls,"Init")) return false;
+    precisa=true;
+    nuovoOggetto(v);
+    // gli argomenti non sono piu' sulla pila, ma esistono da prima dell'oggetto
+    size_t np=st.pila.size();
+    for (const Val& a:arg) if (a.nomeArg.empty() && a.rif.empty()) st.pila.push_back(a);
+    oggettoNuovo(v,true);
+    st.pila.resize(np);
+    for (const string& n:campi) {
+      Unita& u=unita[unitaPerNome[n]];
+      Val r=v; r.esatta=false;          // a meta' costruzione i T! con un valore iniziale possono essere ancora nil
+      Corsa c;
+      bool ok=corri(u,r,nullptr,c);
+      set<string> solo;
+      bool noti=u.eff->chiuso && !u.eff->ignotoS;
+      if (noti) for (auto& [w,p]:u.eff->scritti) if (w.first==casa) solo.insert(w.second);
+      { InModulo gc(casa); effetti(noti?&solo:nullptr); }
+      if (ok) riprendi(c); else precisa=false;
+    }
+    if (g) {
+      bool ok=false;
+      chiamataRisolta(*g,L,qui,nullptr,&v,"",true,&ok);
+      pop();
+      if (!ok) precisa=false;
+    }
+    nuovoOggetto(v);
+    // gli invarianti: quelli della classe che dichiara Init sono obblighi della sua unita'
+    if (haInvarianti(cls) && (!g || g->classe!=cls)) {
+      if (precisa) obbligoInvariante(cls,v);
+      else {
+        bool ap=true, noto=false;
+        string q=invarianteDi(cls,v,ap,noto);
+        obbligo("invariant of "+cls,q,"false",false,true);
+      }
+    }
+    return true;
+  }
+
   void chiamataRisolta(Unita& g,const Legame& L,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr,
-                       const string& qual=""){
+                       const string& qual="",bool inLinea=false,bool* riuscita=nullptr){
+    string daCls=daClsChiamata;
+    daClsChiamata.clear();
     size_t np=g.parms.size();
     vector<Ty> tp(np);
     vector<string> cp(np);
@@ -5570,6 +5797,11 @@ struct Esec {
       obbligo("pre of "+qual+g.nome,"false","false",false,true);
       codaOk=false;
     }
+    // change init-e-valori-enum-verify: Init si esegue (i pre sono gia' obblighi della testa)
+    Corsa corsa;
+    bool eseguita=inLinea && st.vivo && codaOk && corri(g,*ricevente,np?&testa.st.vars:nullptr,corsa);
+    if (riuscita) *riuscita=eseguita;
+    int prima=st.stato;
     // change reads-modifies: se si sa che cosa il chiamato puo' modificare, le altre variabili restano
     if (!soloNativa(g)) {
       Muto m;                                               // la chiamata e' gia' registrata (legaChiamata)
@@ -5578,6 +5810,11 @@ struct Esec {
       if (noti) for (auto& [v,p]:g.eff->scritti) if (v.first==casa) solo.insert(v.second);
       InModulo gc(casa);
       effetti(noti?&solo:nullptr);
+      set<string> nomi;
+      if (!eseguita && attributiScritti(g,ricevente,daCls,nomi)) {
+        Ctx::Versione v; v.tipo=8; v.madre=prima; v.nomi=make_shared<const set<string>>(nomi);
+        st.stato=nuovaVersione(v);
+      }
     }   // gli effetti sulle variabili del chiamante, nel suo modulo
     // change argomenti-nome-verify: una variabile passata con @ a un parametro che il corpo scrive (o
     // ripassa con @) e' un valore qualunque del suo tipo dichiarato
@@ -5586,6 +5823,7 @@ struct Esec {
       auto it=st.vars.find(L.chiavi[j]);
       if (it!=st.vars.end() && !it->second.cost) { it->second.v=nuovoVar(it->second,it->second.t); segnaClasse(it->second); }
     }
+    if (eseguita) { riprendi(corsa); push(vNil()); return; }
     Val r=vNil();
     if (g.func) {
       // il risultato: un valore del tipo o nil (la func puo' non assegnare result), salvo che il
@@ -5668,9 +5906,6 @@ struct Esec {
 
   // ---- change indici-chiavi-verify: lunghezze e chiavi dei contenitori
 
-  // un letterale appena costruito (per identita'): in quella versione dello stato si sa la sua
-  // lunghezza (array, tupla) o le sue chiavi (dict: completo se tutte costanti)
-  struct Letterale { int stato=0; int lun=-1; set<string> chiavi; bool completo=false; };
   map<string,Letterale> letterali;
   int statoIngresso=0;          // la versione dello stato all'ingresso dell'unita': gli ingressi
   set<string> lunEsatte;        // termini lun(id, stato) legati da uguaglianze a una lunghezza esatta
@@ -5870,7 +6105,41 @@ struct Esec {
   string idTermine(const Val& v){
     if (v.id.empty()) return C().nuovo("Int","on");   // "on": "o<n>" sono le identita' (nuovaIdentita)
     C().dichiara("(declare-const "+v.id+" Int)",v.id);
+    if (eIdEnum(v.id) && C().dichiarati.insert("val:"+v.id).second) C().assioma("(= "+v.id+" (- "+v.id.substr(2)+"))");
     return v.id;
+  }
+  // ---- change init-e-valori-enum-verify: i valori degli enum
+
+  // il nome dell'enum di un genere #e:... uguale da ogni modulo
+  static string chiaveEnum(const string& genere){
+    string e=genere.substr(3), loc;
+    Modulo* q=moduloDiNome(e,loc);
+    return q?q->nomeQ+" "+loc:M->nomeQ+" "+e;
+  }
+  // l'identita' di v, un valore non nil dell'enum: quella di uno dei suoi valori (se non si sa quale, l'ultimo quando
+  // non e' nessuno degli altri: cosi' nessun modello inventa un valore che l'enum non ha). "" se non si conosce
+  string idDiEnum(const Val& v){
+    if (v.id.empty() || eIdEnum(v.id)) return v.id;
+    decltype(enumModulo)::mapped_type vals;
+    if (!valoriEnum(v.di.substr(3),vals) || vals.empty()) return "";
+    string ch=chiaveEnum(v.di), p=idTermine(v), r;
+    for (const string& n:vals) {
+      Val w; w.id=identitaEnum(ch,n);
+      string t=idTermine(w);
+      r=r.empty()?t:eIte(eEq(p,t),t,r);
+    }
+    return C().def("Int",r);
+  }
+  // a = b fra due valori di enum (non nil), "" se non si decide
+  string ugualiEnum(const Val& a,const Val& b){
+    if (a.tipo || b.tipo || !eEnum(a.di) || !eEnum(b.di)) return "";
+    if (chiaveEnum(a.di)!=chiaveEnum(b.di)) return "false";
+    string x=idDiEnum(a), y=idDiEnum(b);
+    if (x.empty() || y.empty()) return "";
+    if (eIdEnum(x) && eIdEnum(y)) { idTermine(a); idTermine(b); return x==y?"true":"false"; }
+    if (eIdEnum(x)) idTermine(a);
+    if (eIdEnum(y)) idTermine(b);
+    return eEq(x,y);
   }
   // ---- change attributi-verify: i valori degli attributi
 
@@ -5915,27 +6184,44 @@ struct Esec {
   }
   // l'attributo K dell'oggetto p nella versione s, risalendo la catena (D4). pulita: ogni scrittura
   // attraversata e' esatta; basi le versioni base raggiunte
+  // Il risultato si ricorda: con le versioni 8 le catene attraversano le chiamate, e risalire ogni ramo di ogni
+  // unione costerebbe un tempo esponenziale
   vector<string> attrIn(const InfoAttr& a,const string& p,int s,bool& pulita,set<int>& basi){
+    pair<pair<int,int>,string> chiave={{a.K,s},p};
+    auto f=C().letti.find(chiave);
+    if (f==C().letti.end()) {
+      Ctx::Letto l;
+      l.t=attrIn1(a,p,s,l.pulita,l.basi);
+      static const char* sorte[]={"Int","Int","Bool","Int"};
+      for (int j=0;j<4;j++) if (l.t[j].size()>300) l.t[j]=C().def(sorte[j],l.t[j]);
+      f=C().letti.insert({chiave,l}).first;
+    }
+    pulita=pulita && f->second.pulita;
+    basi.insert(f->second.basi.begin(),f->second.basi.end());
+    return f->second.t;
+  }
+  vector<string> attrIn1(const InfoAttr& a,const string& p,int s,bool& pulita,set<int>& basi){
     auto it=C().vers.find(s);
-    if (it==C().vers.end() || it->second.tipo==7) { basi.insert(s); return baseAttr(a,p,s); }
+    if (it==C().vers.end() || it->second.tipo==7 ||
+        (it->second.tipo==8 && it->second.nomi->count(a.nome))) { basi.insert(s); return baseAttr(a,p,s); }
     const Ctx::Versione& v=it->second;
     switch (v.tipo) {
       case 1: {
         // change stati-verify: la scrittura di questo stesso oggetto (identita' uguale come termine)
         // decide da sola: le versioni prima non contano
-        if (v.K==a.K && eEq(p,v.id)=="true") { if (v.approx) pulita=false; return v.val; }
+        if (v.K==a.K && C().stessoOggetto(p,v.id)=="true") { if (v.approx) pulita=false; return v.val; }
         vector<string> m=attrIn(a,p,v.madre,pulita,basi);
         if (v.K!=a.K) return m;
         if (v.approx) pulita=false;
-        string c=eEq(p,v.id);
+        string c=C().stessoOggetto(p,v.id);
         vector<string> r;
         for (int j=0;j<4;j++) r.push_back(eIte(c,v.val[j],m[j]));
         return r;
       }
       case 3: {
-        if (eEq(p,v.id)=="true") return {"0","0","false","0"};
+        if (C().stessoOggetto(p,v.id)=="true") return {"0","0","false","0"};
         vector<string> m=attrIn(a,p,v.madre,pulita,basi);
-        string c=eEq(p,v.id);
+        string c=C().stessoOggetto(p,v.id);
         return {eIte(c,"0",m[0]),eIte(c,"0",m[1]),eIte(c,"false",m[2]),eIte(c,"0",m[3])};
       }
       case 4: {
@@ -6036,6 +6322,7 @@ struct Esec {
       if (!c) {
         vector<string> b=baseAttr(a,p,statoIngresso);
         Val w; w.tag=b[0]; w.i=b[1]; w.b=b[2]; w.opaco=v.opaco;
+        if (eEnum(a.d.cls)) w.di=a.d.cls;
         if (v.opaco) { w.id=C().def("Int",b[3]); C().dichiarati.insert(w.id); }
         ingressi.push_back({q,w});
       }
@@ -6122,7 +6409,7 @@ struct Esec {
     string m;
     if (r==0) {
       m=stampaTipoS(T,true);
-      if (m.empty()) m=T.cls.compare(0,3,"#e:")==0?T.cls.substr(3):T.cls;     // un enum, una classe di un altro modulo
+      if (m.empty()) m=T.cls.compare(0,3,"#e:")==0?nomeCortoEnum(T.cls):T.cls;     // un enum, una classe di un altro modulo
       m=nomeVisibile(n)+": type "+m+" has no default value";
     }
     obbligoFisso("default of "+nomeVisibile(n),r,m);
@@ -6136,13 +6423,14 @@ struct Esec {
   void oggettoNuovo(const Val& o,bool attributiNil){
     string p=idTermine(o);
     auto distinto=[&](const Val& v){
-      if (v.id.empty() || v.id==o.id || tagE(v,3)=="false") return;
+      if (v.id.empty() || v.id==o.id || tagE(v,3)=="false" || eEnum(v.di)) return;
       fattoSulCammino(eNot(eEq(p,idTermine(v))));
     };
     for (const auto& [k,x]:st.vars) distinto(x.v);
     for (const Val& v:st.pila) distinto(v);
     for (const auto& in:ingressi) distinto(in.second);
     if (haThis) distinto(thisLegato);
+    C().creati.insert(p);
     if (attributiNil) {
       Ctx::Versione ver; ver.tipo=3; ver.madre=st.stato; ver.id=p;
       st.stato=nuovaVersione(ver);
@@ -6231,7 +6519,7 @@ struct Esec {
     c.approx=v.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
     effettiDone();
-    if (f.st.stato!=st.stato) { effettiCatena++; c.approx=true; Muto m; effetti(); }   // gia' registrati da f
+    if (f.st.stato!=st.stato) { effettiCatena++; c.approx=true; Muto m(true,true); effetti(); }   // gia' registrati da f
     else memoCatena[chiave]=c;
     return c;
   }
@@ -6314,7 +6602,7 @@ struct Esec {
     c.approx=r.approx || f.st.approx;
     for (size_t j=nIngr;j<f.ingressi.size();j++) ingressi.push_back(f.ingressi[j]);
     effettiDone();
-    if (f.st.stato!=st.stato) { c.approx=true; Muto m; effetti(); }
+    if (f.st.stato!=st.stato) { c.approx=true; Muto m(true,true); effetti(); }
     else memoCatena[chiave]=c;
     return c;
   }
@@ -6519,7 +6807,7 @@ struct Esec {
   // altre che non sono basi non lo cambiano. esatto: il modo viene solo da versioni 5 di questo file
   string modoIn(const string& p,int s,bool& esatto){
     auto it=C().vers.find(s);
-    if (it!=C().vers.end() && it->second.tipo!=6) {
+    if (it!=C().vers.end() && it->second.tipo!=6 && it->second.tipo!=8) {
       const Ctx::Versione& v=it->second;
       if (v.tipo==5) {
         string c=eEq(p,v.id);
@@ -7147,6 +7435,10 @@ struct Esec {
         // change stati-verify: in un metodo un nome nudo che e' uno stato della classe (il predicato su
         // this) o un suo metodo (legato a this, senza codice)
         else if (statoNudo(nome)) return;
+        // change enum-di-classe-verify: in un metodo un enum della classe (costante, non ridefinibile)
+        else if (string g=u && u->metodo && !u->nomiDichiarati.count(nome)?enumDiClasse(u->classe,nome):"";!g.empty()) {
+          Val t=vTipo(T_OTHER); t.di=g; push(t); return;
+        }
         // change moduli-verify: il simbolo di un import di un modulo letto (in un metodo solo se la
         // classe blocca il nome)
         else if (!st.vars.count(nome) && simboloModulo(nome)) return;
@@ -7390,7 +7682,9 @@ struct Esec {
         Val c=pop();
         Val& s=cima();
         bool approx=s.approx || (c.tag!="0" && (c.approx || s.opaco || c.opaco));        // case nil: basta l'etichetta
-        string fresco=approx?C().nuovo("Bool","b"):"false";
+        string fresco=ugualiEnum(s,c);
+        if (!fresco.empty()) approx=s.approx || c.approx;
+        else fresco=approx?C().nuovo("Bool","b"):"false";
         string m=eAnd(eEq(s.tag,c.tag),eOr(tagE(s,0),eOr(eAnd(tagE(s,1),eEq(s.i,c.i)),
                  eOr(eAnd(tagE(s,2),eEq(s.b,c.b)),eAnd(tagE(s,3),fresco)))));
         salta((int)x.n,k,C().def("Bool",m),approx);
@@ -7636,6 +7930,20 @@ struct Esec {
             }
           }
         }
+        // change enum-di-classe-verify: C.e (anche da un alias di C) e o.e, un enum della classe
+        if (!st.pila.empty() && !cima().istTipo) {
+          const Val& c=cima();
+          bool istanza=c.classe.empty() && !c.tipo;
+          string g=!c.classe.empty()?enumDiClasse(c.classe,x.op):
+                   c.tipo && c.ty!=T_CLS?"":enumDiClasse(c.di,x.op);
+          if (!g.empty()) {
+            if (istanza) riceventeOggetto(cima());
+            pop();
+            Val t=vTipo(T_OTHER); t.di=g;
+            push(t);
+            return;
+          }
+        }
         // change attributi-verify: un attributo di un'istanza di una classe del modulo: leggerlo non
         // esegue codice (non e' un accessore: e' un membro)
         if (!st.pila.empty() && attributoDi(cima(),x.op)) {
@@ -7657,7 +7965,9 @@ struct Esec {
           decltype(enumModulo)::mapped_type vals;
           if (valoriEnum(cima().di.substr(3),vals) && vals.count(x.op)) {
             Val t=pop();
-            push(vOpacoDi(t.di.c_str()));
+            Val v=vOpacoDi(t.di.c_str());
+            v.id=identitaEnum(chiaveEnum(t.di),x.op);
+            push(v);
             return;
           }
         }
@@ -8622,6 +8932,19 @@ static string valoreSexp(const Sexp& e){
   return "?";
 }
 
+// change init-e-valori-enum-verify: un ingresso di un enum di cui la query usa il valore, e il valore del modello con il
+// suo nome (le stesse regole di idDiEnum: un numero che non e' un valore dell'enum vale come il primo dei suoi nomi)
+static bool conValoreEnum(const Obbligo& o,const Val& v){
+  decltype(enumModulo)::mapped_type vals;
+  return !v.tipo && eEnum(v.di) && !v.id.empty() && o.ctx->dichiarati.count(v.id) && Esec::valoriEnum(v.di.substr(3),vals) && !vals.empty();
+}
+static string nomeValoreEnum(const string& di,const string& n){
+  decltype(enumModulo)::mapped_type vals;
+  Esec::valoriEnum(di.substr(3),vals);
+  string e=nomeCortoEnum(di), ch=Esec::chiaveEnum(di);
+  for (const string& w:vals) if ("-"+identitaEnum(ch,w).substr(2)==n) return e+"."+w;
+  return e+"."+*vals.begin();
+}
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
 static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi,bool conAttributi,
                      bool conContenitori){
@@ -8636,7 +8959,7 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
     q << "(assert " << o.pc << ")\n";
     q << "(assert " << obiettivo << ")\n";
     q << "(check-sat)\n";
-    for (const auto& in:o.ingressi) q << "(get-value (" << in.second.tag << " " << in.second.i << " " << in.second.b << "))\n";
+    for (const auto& in:o.ingressi) q << "(get-value (" << in.second.tag << " " << in.second.i << " " << in.second.b << (conValoreEnum(o,in.second)?" "+in.second.id:string()) << "))\n";
   }
   string out=f+".out";
   string cmd=virgolette(solver)+" -T:10 "+virgolette(f)+" > "+virgolette(out)+" 2>&1";
@@ -8662,11 +8985,12 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
     vector<string> parti;
     for (const auto& in:o.ingressi) {
       Sexp e;
-      if (!leggiSexp(s,p,e) || !e.lista || e.figli.size()!=3) break;
+      if (!leggiSexp(s,p,e) || !e.lista || e.figli.size()<3) break;
       string t=valoreSexp(e.figli[0].figli.size()==2?e.figli[0].figli[1]:Sexp());
       string i=valoreSexp(e.figli[1].figli.size()==2?e.figli[1].figli[1]:Sexp());
       string b=valoreSexp(e.figli[2].figli.size()==2?e.figli[2].figli[1]:Sexp());
       string v=t=="0"?"nil":t=="1"?i:t=="2"?b:"<other value>";
+      if (t=="3" && e.figli.size()==4) v=nomeValoreEnum(in.second.di,valoreSexp(e.figli[3].figli.size()==2?e.figli[3].figli[1]:Sexp()));
       parti.push_back(nomeVisibile(in.first)+" = "+v);
     }
     for (size_t k=0;k<parti.size();k++) modello+=(k?", ":"")+parti[k];
@@ -8816,7 +9140,12 @@ static void leggiClassi(){
           break;
         }
         case P_CLASS_INVARIANT: c.invarianti=true; c.invK.push_back(atoi(x.op.c_str())); break;
-        case P_ENUM: attributo(primaParola(x.op),true); break;
+        case P_ENUM: {
+          string e=primaParola(x.op);
+          attributo(e,true);
+          if (MembroClasse* m=proprio(e)) m->enumerazione=true;
+          break;
+        }
         case P_CLASS_WITH: {
           istringstream is(x.op); string a,b,r,n;
           is >> a >> b >> r >> n;
@@ -8931,6 +9260,22 @@ static void leggiClassi(){
     }
     for (MembroClasse& m:c.propri) m.mod=M;
     classiLette[primaParola(prg[k].op)]=c;
+  }
+  // change enum-di-classe-verify: gli enum dei corpi delle classi (le classi non si annidano)
+  for (int k=0;k<(int)prg.size();k++) {
+    if (prg[k].code!=P_CLASS && prg[k].code!=P_GENERIC_CLASS) continue;
+    string cls=primaParola(prg[k].op);
+    for (int j=k+1;j<fineDi[k];j++) {
+      if (prg[j].code!=P_ENUM) continue;
+      istringstream is(prg[j].op); string e,v;
+      is >> e;
+      bool generica=prg[k].code==P_GENERIC_CLASS;
+      enumClassi.push_back({j,fineDi[k],e,generica?"":"#e:"+cls+":"+e});
+      if (generica) continue;
+      set<string>& vs=enumModulo[cls+":"+e];
+      while (is >> v) vs.insert(v);
+    }
+    k=fineDi[k];
   }
 }
 
@@ -9237,7 +9582,7 @@ static int confrontaTipi(Modulo* ma,int da,int a,Modulo* mb,int db,int b,bool ug
   if (!tipoScritto(ma,da,a,A) || !tipoScritto(mb,db,b,B)) return -1;
   auto nome=[](const TipoS& t)->string{
     if ((t.t==T_CLS || t.t==T_CLSN) && t.cls.find('.')!=string::npos) return t.cls+(t.t==T_CLSN?"!":"");
-    if (t.cls.compare(0,3,"#e:")==0) return t.cls.substr(3)+(t.t==T_OTHERN?"!":"");
+    if (t.cls.compare(0,3,"#e:")==0) return nomeCortoEnum(t.cls)+(t.t==T_OTHERN?"!":"");
     return Esec::stampaTipoS(t,true);
   };
   sa=nome(A); sb=nome(B);
@@ -9414,7 +9759,7 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
         int K=-1;
         for (int j=0;j<(int)chiaviAttributi.size();j++) if (chiaviAttributi[j]==ch) K=j;
         if (K<0) { K=(int)chiaviAttributi.size(); chiaviAttributi.push_back(ch); }
-        a.K=K; a.d=pila[0]; a.iniziale=m->iniziale; a.guardato=m->guardato;
+        a.K=K; a.nome=n; a.d=pila[0]; a.iniziale=m->iniziale; a.guardato=m->guardato;
         a.guardiaK=m->guardiaK; a.origine=m->origine;
         a.libero=!m->locale && !m->costante && !m->guardato;
         ok=true;
@@ -9427,6 +9772,26 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
 static const MembroClasse* membroDi(const TabClasse& t,const string& n){
   for (const MembroClasse& m:t.layout) if (m.nome==n) return &m;
   return nullptr;
+}
+
+static bool nelCorpoDi(const string& cls,int k){
+  auto c=classiLette.find(cls);
+  return c!=classiLette.end() && c->second.inizio<k && k<c->second.fine;
+}
+static string enumDiClasse(const string& cls0,const string& n){
+  string cls=classeBase(cls0), loc;
+  if (cls.empty() || cls[0]=='#' || cls[0]=='@' || cls[0]=='&') return "";
+  if (Modulo* q=moduloDiNome(cls,loc)) {
+    Modulo* qui0=M;
+    string g;
+    { InModulo gm(q); g=enumDiClasse(loc,n); }
+    return g.empty()?"":qualifica(q,qui0,g);
+  }
+  if (!classiLette.count(cls)) return "";
+  // una base di un altro modulo va bene: qui servono solo il nome e l'origine, gia' qualificata
+  TabClasse& t=tabellaClasse(cls);
+  const MembroClasse* m=t.incerto?nullptr:membroDi(t,n);
+  return m && m->enumerazione?"#e:"+m->origine+":"+n:"";
 }
 
 // ---- change stati-verify: gli stati delle classi
@@ -9574,6 +9939,12 @@ static int effettiDeiDone(set<string>& solo,bool& altre){
   }
   return solo.empty() && !altre?0:1;
 }
+static bool aggiungiAttributi(Effetti& E,const Effetti& c,bool noto){
+  bool ig=!noto || c.attrIgnoti || c.ignotoS, cambiato=ig && !E.attrIgnoti;
+  E.attrIgnoti|=ig;
+  for (const string& n:c.attributi) cambiato|=E.attributi.insert(n).second;
+  return cambiato;
+}
 static void calcolaEffetti(){
   for (Unita& u:unita) if (u.metodo && eDone(u.nome)) doneEff.push_back(u.eff);
   nomiDiFile(0,(int)prg.size(),M->nomiFile);
@@ -9609,9 +9980,11 @@ static void calcolaEffetti(){
     cambiato=false;
     for (Unita& u:unita) {
       Effetti& E=*u.eff;
+      for (auto& c:E.contratti) cambiato|=aggiungiAttributi(E,*c,c->chiuso || nostri.count(c.get()));
       for (auto& [c,ric]:E.chiama) {
         bool noto=c->chiuso || nostri.count(c.get());          // un modulo che non e' ancora stato chiuso: non si sa
         if (c.get()==&E) continue;
+        cambiato|=aggiungiAttributi(E,*c,noto);
         for (int s=0;s<2;s++) {
           auto& a=s?E.scritti:E.letti;
           for (auto& [v,p]:s?c->scritti:c->letti) {
@@ -9837,6 +10210,7 @@ struct Tabelle {
   decltype(::parametriValore) parametriValore;
   decltype(::aliasModulo) aliasModulo;
   decltype(::enumModulo) enumModulo;
+  decltype(::enumClassi) enumClassi;
   decltype(::leggiUsabili) leggiUsabili;
   decltype(::leggiEscluse) leggiEscluse;
   decltype(::classiLette) classiLette;
@@ -9878,6 +10252,7 @@ struct Tabelle {
     std::swap(::parametriValore,parametriValore);
     std::swap(::aliasModulo,aliasModulo);
     std::swap(::enumModulo,enumModulo);
+    std::swap(::enumClassi,enumClassi);
     std::swap(::leggiUsabili,leggiUsabili);
     std::swap(::leggiEscluse,leggiEscluse);
     std::swap(::classiLette,classiLette);

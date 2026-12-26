@@ -1,0 +1,3 @@
+-- modulo di init_e_valori_enum.cpl: i valori di un enum di un altro modulo
+enum tinta calda, fredda
+const tinta PREFERITA := tinta.fredda

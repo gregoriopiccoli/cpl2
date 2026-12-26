@@ -467,3 +467,27 @@ prova(ordinamento.costante)
 prova(ordinamento.letterali)
 -- change messaggio-di-state
 prova(stati_istruzione.conMessaggio, file.MemFile())
+-- change enum-di-classe-verify
+import enum_di_classe
+import enum_di_classe_q
+var any pe := enum_di_classe.Persona(enum_di_classe.Persona.sesso.maschio)
+prova(pe.intero, 0)
+prova(pe.altroEnum)
+prova(enum_di_classe.delModulo, pe)
+prova(enum_di_classe.variabile, 0)
+prova(enum_di_classe.confronto, 0)
+prova(enum_di_classe.altroModuloMale, enum_di_classe_q.Luce.tinta.calda)
+prova(enum_di_classe.senzaVuoto)
+-- change init-e-valori-enum-verify
+import init_e_valori_enum
+prova(init_e_valori_enum.diversi)
+prova(init_e_valori_enum.costante)
+prova(init_e_valori_enum.ingresso, init_e_valori_enum.colore.blu)
+prova(init_e_valori_enum.spenta)
+prova(init_e_valori_enum.valoreIniziale, 11)
+prova(init_e_valori_enum.preDiInit)
+prova(init_e_valori_enum.argomentoSbagliato)
+prova(init_e_valori_enum.invarianteRotto)
+var any nodo := init_e_valori_enum.Nodo()
+nodo.n := 1
+prova(nodo.copre, nodo)

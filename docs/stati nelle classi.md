@@ -736,7 +736,7 @@ riga dell'`end`.
   `C.Nome` dà `type of x`.
 
 La condizione si calcola eseguendo la funzione nascosta del `with` sull'istanza. Se l'istanza è
-**certamente** della classe (costruita lì con `C()`), l'obbligo si può dimostrare o confutare; se può
+**certamente** della classe (costruita lì con `C(args)`, `Init` compreso), l'obbligo si può dimostrare o confutare; se può
 essere di una derivata (un parametro, un attributo, `this`) resta `not proved` quando non si dimostra,
 mai `refuted`.
 

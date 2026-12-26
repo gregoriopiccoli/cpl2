@@ -1,0 +1,99 @@
+/*
+   Ordinare un array con Sort.
+
+   ./compiler "docs/esempio di Sort.cpl"
+   ./interpreter -c "docs/esempio di Sort.pcd"      (-c esegue anche i test)
+
+   Una funzione di confronto dichiara <Compare[T]>. Compare e' predefinita: non si importa e non si riscrive.
+   E' come se ogni modulo cominciasse con
+
+     func [T] int! Compare(T a, T b) pure abstract
+     law [T] Compare.valori(T a, T b) -1 <= Compare(a, b) <= 1
+     law [T] Compare.opposti(T a, T b) Compare(a, b) = -Compare(b, a)
+     law [T] Compare.transitiva(T a, T b, T c) (Compare(a, b) <= 0 and Compare(b, c) <= 0) implies Compare(a, c) <= 0
+*/
+
+-- 1. senza funzione: l'ordine di <, con i nil all'inizio
+var array[int] a := [3, nil, 1, 2]
+a.Sort()
+? "crescente:   ", a
+
+-- 2. con una funzione: -1 se a viene prima di b, 0 se sono uguali, 1 se a viene dopo.
+--    Servono <Compare[int]>, pure e il risultato int!
+func int! rev(int a, int b) <Compare[int]> pure
+  if a = nil
+    result := iif(b = nil, 0, -1)
+  elseif b = nil
+    result := 1
+  elseif a > b
+    result := -1
+  elseif a < b
+    result := 1
+  else
+    result := 0
+  end
+end
+a.Sort(rev)
+? "decrescente: ", a
+
+-- le tre leggi di Compare, provate su tutte le combinazioni di questi valori
+test rev for each [nil, 1, 2, 3]
+
+-- 3. Sort ordina l'array stesso e lo restituisce: per tenere l'originale si ordina una copia
+var array[str] nomi := ["pera", "fico", "mela"]
+var array[str] ordinati := nomi.Clone().Sort()
+? "originale:   ", nomi
+? "copia:       ", ordinati
+
+-- 4. oggetti: prima per eta', a parita' di eta' per nome
+class Persona
+  var str! nome := ""
+  var int! eta := 0
+  proc Init(str! n, int! e)
+    nome := n
+    eta := e
+  end
+  func str Print() pure
+    result := nome + " " + Str(eta)
+  end
+end
+class Studente(Persona)
+end
+
+func int! perEta(Persona! a, Persona! b) <Compare[Persona!]> pure
+  if a.eta <> b.eta
+    result := iif(a.eta < b.eta, -1, 1)
+  elseif a.nome <> b.nome
+    result := iif(a.nome < b.nome, -1, 1)
+  else
+    result := 0
+  end
+end
+test perEta for each [Persona("Ada", 36), Persona("Bo", 36), Persona("Ada", 20)]
+
+var array[Persona!] p := [Persona("Cy", 36), Persona("Bo", 20), Persona("Ada", 36)]
+? "persone:     ", p.Sort(perEta)
+
+-- un confronto fra Persone ordina anche gli Studenti
+var array[Studente!] s := [Studente("Eva", 25), Studente("Dan", 22)]
+? "studenti:    ", s.Sort(perEta)
+
+-- 5. gli errori
+func int! senzaDichiarazione(int a, int b) pure
+  result := 0
+end
+func int! differenza(int! a, int! b) <Compare[int!]> pure
+  result := a - b                    -- sbagliato: puo' dare -8 o 8, non solo -1, 0, 1
+end
+try
+  a.Sort(senzaDichiarazione)
+catch (error e)
+  ? e.Message()
+end
+try
+  [1, 9].Sort(differenza)
+catch (error e)
+  ? e.Message()
+end
+-- con i valori giusti fra i campioni il test trova l'errore prima di Sort. Togliendo il commento:
+-- test differenza for each [1, 9]        -> law Compare.valori failed for differenza: a = 1, b = 9

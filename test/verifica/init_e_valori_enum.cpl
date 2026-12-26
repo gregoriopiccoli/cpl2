@@ -1,0 +1,217 @@
+-- verify: i valori degli enum, i costruttori eseguiti, gli attributi che una chiamata non scrive
+-- (change init-e-valori-enum-verify)
+import init_e_valori_enum_q
+enum colore rosso, verde, blu
+const colore PRIMO := colore.rosso
+var any salvato := nil
+
+-- ---- i valori degli enum
+proc valori()
+  assert colore.rosso <> colore.verde
+  assert PRIMO = colore.rosso
+  assert init_e_valori_enum_q.PREFERITA = init_e_valori_enum_q.tinta.fredda
+end
+proc diversi()
+  assert colore.rosso = colore.blu
+end
+proc costante()
+  assert PRIMO = colore.verde
+end
+proc rami(colore! k)
+  switch k
+    case colore.rosso
+      assert k = colore.rosso
+    case colore.verde
+      assert k <> colore.rosso
+    else
+      assert k = colore.blu         -- non ce ne sono altri
+  end
+end
+proc ingresso(colore! k)
+  assert k <> colore.blu
+end
+proc fusione(bool! b)
+  var colore k := colore.rosso
+  if b
+    k := colore.verde
+  end
+  assert (k = colore.verde) = b
+end
+-- due enum diversi non hanno valori in comune
+proc altroEnum(colore! k, init_e_valori_enum_q.tinta! t)
+  assert k <> t
+end
+
+-- ---- i costruttori
+class Lampada
+  var colore! c := colore.rosso
+  var int! giri := 0
+  var int! altro := 2 + 3
+  var array[int]! storia := []
+  with c = colore.verde Accesa
+    proc spegni()
+      c := colore.rosso
+    end
+  end
+  proc Init(colore! k, int! g := 1)
+    pre g > 0
+    c := k
+    if g > 10
+      giri := 10
+    else
+      giri := g
+    end
+  end
+  proc gira()
+    pre giri < 100
+    giri := giri + 1
+  end
+  proc ricorda()
+    storia.Append(1)
+  end
+  proc passa()
+    altro := 7
+    giri := 1
+    inc(@giri)
+    assert altro = 7
+    assert giri = 1                 -- inc l'ha cambiato: non si sa
+  end
+end
+
+proc inc(int!@ x)
+  if x < 100
+    x := x + 1
+  end
+end
+
+proc nuova()
+  var Lampada l := Lampada(colore.verde)
+  assert l.giri = 1
+  assert l.altro = 5
+  l.spegni()
+  assert l.c = colore.rosso         -- di spegni non si usa il corpo: non si sa
+end
+proc perNome()
+  var Lampada l := Lampada(g:=30, k:=colore.blu), m := Lampada(colore.verde)
+  assert l.giri = 10
+  assert m.giri = 1
+  assert not l.Accesa
+end
+proc spenta()
+  Lampada(colore.blu).spegni()
+end
+proc valoreIniziale(int! g)
+  pre g > 0
+  var Lampada l := Lampada(colore.verde, g)
+  assert l.giri = g
+end
+proc preDiInit()
+  Lampada(colore.verde, 0)
+end
+proc argomentoSbagliato()
+  Lampada(3)
+end
+
+-- una base: gli inizializzatori della base, poi i suoi, poi Init
+class Torcia(Lampada)
+  var int! pila := altro * 2
+  proc Init()
+    inherited.Init(colore.verde, 2)
+  end
+end
+proc derivata()
+  var Torcia t := Torcia()
+  assert t.pila = 10
+end
+
+-- un ciclo in Init: non si segue
+class Conta
+  var int! n := 0
+  proc Init(int! k)
+    for int i := 1 to 3
+      n := k
+    end
+  end
+end
+proc conCiclo()
+  var Conta c := Conta(5)
+  assert c.n = 5
+end
+
+-- l'invariante della derivata, che Init (della base) non conosce
+class Base
+  var int! n := 1
+  proc Init(int! k)
+    n := k
+  end
+end
+class Positiva(Base)
+  invariant n > 0
+end
+proc invarianteTenuto()
+  Positiva(3)
+end
+proc invarianteRotto()
+  Positiva(0)
+end
+
+-- ---- gli attributi dopo una chiamata
+proc azzera(Lampada! l)
+  l.giri := 0
+end
+proc niente(any x)
+end
+proc perSalvato()
+  if salvato <> nil
+    salvato.c := colore.blu
+  end
+end
+var int volte := 0
+proc conta()
+  volte := 1
+end
+proc restano()
+  var Lampada l := Lampada(colore.verde)
+  l.gira()
+  conta()
+  niente(l)
+  assert l.c = colore.verde
+  state l.Accesa
+  l.spegni()
+end
+proc cambiano()
+  var Lampada l := Lampada(colore.verde)
+  l.gira()
+  assert l.giri = 1                 -- gira scrive giri
+end
+proc suParametro()
+  var Lampada l := Lampada(colore.verde)
+  azzera(l)                         -- l.giri := 0 su un parametro puo' eseguire l'invariante di una derivata
+  assert l.c = colore.verde
+end
+proc attraverso()
+  var Lampada l := Lampada(colore.verde)
+  salvato := l
+  perSalvato()
+  assert l.c = colore.verde         -- lo stesso oggetto con un altro nome
+end
+proc contenuto()
+  var Lampada l := Lampada(colore.verde)
+  l.ricorda()
+  assert l.storia.Len = 0           -- l'attributo resta, il suo contenuto no
+end
+proc sconosciuta(any f)
+  var Lampada l := Lampada(colore.verde)
+  f(l)
+  assert l.c = colore.verde
+end
+
+-- p puo' essere this: la scrittura di n si vede anche da p.n
+class Nodo
+  var int! n := 0
+  proc copre(Nodo! p)
+    pre p.n = 1
+    n := 2
+    assert p.n = 1
+  end
+end

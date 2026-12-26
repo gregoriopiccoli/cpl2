@@ -1,0 +1,92 @@
+init_e_valori_enum:3: import init_e_valori_enum_q proved
+init_e_valori_enum:10: assert proved
+init_e_valori_enum:11: assert proved
+init_e_valori_enum:12: assert proved
+init_e_valori_enum:15: assert refuted
+init_e_valori_enum:18: assert refuted
+init_e_valori_enum:23: assert proved
+init_e_valori_enum:25: assert proved
+init_e_valori_enum:27: assert proved
+init_e_valori_enum:31: assert refuted
+  counterexample: k = colore.blu
+init_e_valori_enum:38: assert proved
+init_e_valori_enum:42: assert proved
+init_e_valori_enum:49: overflow proved
+init_e_valori_enum:51: operand proved
+init_e_valori_enum:66: operand proved assuming attributes
+init_e_valori_enum:67: operand proved
+init_e_valori_enum:67: overflow proved
+init_e_valori_enum:67: type of giri proved
+init_e_valori_enum:70: modifiable proved assuming containers
+init_e_valori_enum:70: type of element proved assuming containers
+init_e_valori_enum:76: operand proved
+init_e_valori_enum:76: assert not proved
+init_e_valori_enum:77: operand proved
+init_e_valori_enum:77: assert not proved
+init_e_valori_enum:79: class Lampada proved
+init_e_valori_enum:83: overflow proved
+init_e_valori_enum:88: pre of Lampada.Init proved
+init_e_valori_enum:89: assert proved
+init_e_valori_enum:90: assert proved
+init_e_valori_enum:92: operand proved
+init_e_valori_enum:92: assert not proved
+init_e_valori_enum:95: pre of Lampada.Init proved
+init_e_valori_enum:95: pre of Lampada.Init proved
+init_e_valori_enum:96: assert proved
+init_e_valori_enum:97: assert proved
+init_e_valori_enum:98: assert proved
+init_e_valori_enum:101: pre of Lampada.Init proved
+init_e_valori_enum:101: state of Lampada.spegni refuted
+init_e_valori_enum:105: pre of Lampada.Init proved
+init_e_valori_enum:106: assert refuted
+  counterexample: g = 11
+init_e_valori_enum:109: pre of Lampada.Init refuted
+init_e_valori_enum:112: type of k refuted
+  found int, expected colore!
+init_e_valori_enum:112: pre of Lampada.Init proved
+init_e_valori_enum:117: operand not proved
+init_e_valori_enum:117: overflow not proved
+init_e_valori_enum:117: type of pila proved
+init_e_valori_enum:119: pre of Lampada.Init proved
+init_e_valori_enum:121: class Torcia proved
+init_e_valori_enum:124: assert proved
+init_e_valori_enum:131: for i proved
+init_e_valori_enum:133: for i proved
+init_e_valori_enum:133: operand proved
+init_e_valori_enum:133: overflow proved
+init_e_valori_enum:133: type of i proved
+init_e_valori_enum:135: class Conta proved
+init_e_valori_enum:138: operand proved
+init_e_valori_enum:138: assert not proved
+init_e_valori_enum:147: class Base proved
+init_e_valori_enum:149: operand proved assuming attributes
+init_e_valori_enum:150: class Positiva proved
+init_e_valori_enum:152: invariant of Positiva proved
+init_e_valori_enum:155: invariant of Positiva refuted
+init_e_valori_enum:160: modifiable proved assuming containers
+init_e_valori_enum:174: pre of Lampada.Init proved
+init_e_valori_enum:175: pre of Lampada.gira proved
+init_e_valori_enum:178: assert proved
+init_e_valori_enum:179: state l.Accesa proved
+init_e_valori_enum:183: pre of Lampada.Init proved
+init_e_valori_enum:184: pre of Lampada.gira proved
+init_e_valori_enum:185: operand proved
+init_e_valori_enum:185: assert not proved
+init_e_valori_enum:188: pre of Lampada.Init proved
+init_e_valori_enum:190: operand proved
+init_e_valori_enum:190: assert not proved
+init_e_valori_enum:193: pre of Lampada.Init proved
+init_e_valori_enum:196: operand proved
+init_e_valori_enum:196: assert not proved
+init_e_valori_enum:199: pre of Lampada.Init proved
+init_e_valori_enum:201: assert not proved
+init_e_valori_enum:204: pre of Lampada.Init proved
+init_e_valori_enum:206: operand proved
+init_e_valori_enum:206: assert not proved
+  possible counterexample: f = <other value>
+init_e_valori_enum:213: operand proved
+init_e_valori_enum:215: operand proved
+init_e_valori_enum:215: assert refuted
+  counterexample: p = <other value>, p.n = 1
+init_e_valori_enum:217: class Nodo proved
+verify: 66 proved (2 assuming attributes, 3 assuming containers), 9 refuted, 11 not proved

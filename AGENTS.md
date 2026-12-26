@@ -3325,8 +3325,8 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   is used (change contratti-ereditati). Also: in a method `LOAD` of a
   module class, alias or enum is that type when the class has the name in its `CLASSUSE`
   (`classeBloccaNome`; `tipoDiModulo`, or `leggiModulo` for a class, also in a func for a class
-  declared after it), so `is(this, C)` works in methods. Not done: constructors with `Init`, generic
-  methods and classes, class invariants after the call, pure-method applications. Test:
+  declared after it), so `is(this, C)` works in methods. Not done: generic
+  methods and classes, class invariants after the call, pure-method applications (constructors: change init-e-valori-enum-verify). Test:
   `test/verifica/chiamate_metodi.cpl` (seven refuted cases in `controesempi.cpl`). Manual: `docs/verify
   in cpl2.md` 5.4. Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-21-chiamate-metodi-verify`.
@@ -3518,6 +3518,21 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `type of result` now proved: an element of a marked `array[int]` is an int), `riceventi` (one z3
   value). Manual: `docs/verify in cpl2.md` 3, 4, 5.5, 8. Spec: `openspec/specs/contract-verifier`
   (the change is archived as `2026-12-22-contenitori-verify`).
+- **Class enums** (change enum-di-classe-verify): the enum `e` of a non-generic class `C` is in `enumModulo` as `C:e` (`:` cannot be in a name), genre `#e:C:e`, `#e:q.C:e` from another
+  module; `C` is the class that declares it, so `D.e` of a derived class is the same type. `enumDiClasse(cls, n)` finds it through the member table (`MembroClasse::enumerazione`; a base of another module is fine): used by `LOADX`
+  on a class, an alias of it or an instance, and by a bare `LOAD` in a method. In the types written in a class body (`valutaTipi`) the lookup is by position (`enumClassi`, `enumQui`): an own enum already declared hides the module's
+  one, an inherited one is not visible there (the interpreter says `name not found`). Generic classes: unknown, each instantiation has its own. The interpreter's messages print only the enum's name (`nomeCortoEnum`), the
+  `found`/`expected` line and `--types` write `C.e`. Which value a variable holds: next entry. Test:
+  `test/verifica/enum_di_classe.cpl` (+ `_q`; seven refuted cases in `controesempi.cpl`). Spec: `openspec/specs/contract-verifier`; the change is archived as `2026-12-26-enum-di-classe-verify`.
+- **Enum values, constructors, attributes after a call** (change init-e-valori-enum-verify). **Values**: each value of an enum has a fixed identity `ev<k>` (`identitaEnum`, key = the enum's full name `chiaveEnum`; in SMT the literal `-k`), the
+  same in every unit and module; `ugualiEnum` decides `=`, `<>`, `CASE`; an unknown value is one of the enum's (`idDiEnum`); `unisciId` keeps the identity at a merge (enums only); enum constants are portable; a counterexample prints
+  `k = colore.blu`. **Constructors**: `costruisci` runs a construction with `Init` or with initializers that run code: nil attributes, `campi.init` of the bases first, then `Init` (`chiamataRisolta` with `inLinea`, so its arguments and `pre`s are obligations). `corri` runs a body
+  silently in the caller's state and gives up (effects of a call, exact instance kept) on a loop, a `try`, a certain error, an unmodelled pcode, depth 3. An inherited `Init` gives `invariant of C` on the construction line.
+  **Attributes**: `Effetti::attributi` = the names of the attributes the code may write, on any object (fixed point in `calcolaEffetti`; `contratti` = invariants and inherited `post`s run around the call); after a resolved call a state version of kind 8
+  keeps the attributes with other names, not the contents of containers. **A new pcode that writes an attribute must add its name to `registro->attributi`; a new `effetti()` inside a `Muto` drops them all (`attrIgnoti`) unless the `Muto` has `noto`**,
+  which says that they are already recorded. `attrIn` is memoized (`Ctx::letti`): without it the time is exponential. Random programs against the interpreter: `enum_casuali.py <first seed> <count> <dir> [<interpreter> [<verify>]]` (60 of them in `verify_test.sh`; it finds
+  `verify` broken on purpose). Not done: constructors of generic classes and of other modules, `C(1)` without `Init`, bare calls in a method (`q()`, `this.m()`: still unknown code), bodies other than `Init`. Test: `test/verifica/init_e_valori_enum.cpl` (+ `_q`; nine refuted cases in
+  `controesempi.cpl`). Manual: `docs/verify in cpl2.md` 5.4, 5.5. Spec: `openspec/specs/contract-verifier`; the change is archived as `2026-12-26-init-e-valori-enum-verify`.
 - **Calls of abstracts** (change astratte-verify): a call `verify` resolves (a module func by name,
   the method of an exact receiver, an instantiation of a generic, `chiamataAltroModulo`) whose unit is
   abstract (`astratta()`: `prg[g.fine].code == P_ABSTRACT`) gives, after `preparaLegame` returns 1 and

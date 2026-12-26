@@ -1,0 +1,5 @@
+-- modulo di enum_di_classe.cpl: un enum in una classe di un altro modulo
+class Luce
+  enum tinta calda, fredda
+  var tinta t
+end
