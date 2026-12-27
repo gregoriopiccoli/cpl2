@@ -5,7 +5,7 @@ usi:
 
 - a **runtime** ogni contratto è un controllo: una condizione falsa ferma il programma con un errore
   sulla riga del contratto;
-- **staticamente** `./verify` prova a dimostrare, senza eseguire niente, che i contratti valgono sempre,
+- **staticamente** `./cpl2-verify` prova a dimostrare, senza eseguire niente, che i contratti valgono sempre,
   e se non valgono trova un controesempio (sezione 9).
 
 Ogni esempio è stato eseguito: gli output e i messaggi riportati sono quelli reali. Nei messaggi `m`
@@ -35,11 +35,11 @@ Nelle condizioni si possono usare `implies`, i confronti concatenati (`0 <= i < 
 
 | comando | tipi | contratti | test |
 |---|---|---|---|
-| `./interpreter m` | no | no | no |
-| `./interpreter --typecheck m` | sì | no | no |
-| `./interpreter --contracts m` | no | sì | no |
-| `./interpreter -l m` (`--laws`) | no | sì | sì |
-| `./interpreter -c m` (`--check`) | sì | sì | sì |
+| `./cpl2 m` | no | no | no |
+| `./cpl2 --typecheck m` | sì | no | no |
+| `./cpl2 --contracts m` | no | sì | no |
+| `./cpl2 -l m` (`--laws`) | no | sì | sì |
+| `./cpl2 -c m` (`--check`) | sì | sì | sì |
 
 Si prova il programma con `-c`, che controlla tutto, e lo si usa senza: a contratti spenti le condizioni **non si valutano**, e il
 programma va veloce come se non ci fossero. Un `assert` falso allora passa in silenzio. Le condizioni chiamano solo func pure, quindi un
@@ -370,7 +370,7 @@ end
 Le liste le controlla `verify` (righe scelte):
 
 ```
-$ ./verify --all --no-overflow m
+$ ./cpl2-verify --all --no-overflow m
 m:4: modifies of leggi proved
 m:7: modifies of registra proved
 m:11: reads of somma proved
@@ -409,7 +409,7 @@ m:21: assert proved
 - Modificare vuol dire assegnare la variabile, passarla con `@`, o cambiarne il contenuto **attraverso il suo nome**: `conti["a"] := 1`, `conti.x := 1`,
   `elenco.Append(1)`, `registro.WriteLine("x")` con un `File`.
 - Una lista lunga continua sulla riga dopo con `\`.
-- `reads ?` e `modifies ?` chiedono la lista a `elaborate` (`docs/elaborazione in cpl2.md` 3.3). `verify --effects` la stampa per ogni funzione, anche
+- `reads ?` e `modifies ?` chiedono la lista a `elaborate` (`docs/elaborazione in cpl2.md` 3.3). `cpl2-verify --effects` la stampa per ogni funzione, anche
   senza clausole.
 - In un generatore riguardano il corpo, e valgono anche per chi lo crea chiamandolo (`docs/generatori in cpl2.md` 8).
 - `pure` non si combina con le due clausole: `a pure func cannot have 'reads' or 'modifies'`.
@@ -600,7 +600,7 @@ Quando la base promette troppo ci sono due rimedi: un `post` più debole (`saldo
 scritte:
 
 ```
-$ ./verify --no-overflow m
+$ ./cpl2-verify --no-overflow m
 m:12: pre of Conto.Preleva refuted
   counterexample: importo = 999, this.saldo = 0
 m:13: post of Conto.Preleva refuted
@@ -621,11 +621,11 @@ not in state m.C.Nome`. Si controlla prima dei `pre` scritti.
 Qui c'è un riassunto; il manuale completo è `docs/verify in cpl2.md`.
 
 ```sh
-./compiler prog.cpl
-./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
-./verify --all prog           # elenca anche gli obblighi dimostrati
-./verify --no-overflow prog   # senza gli obblighi overflow
-./verify --solver /path/z3 prog
+./cpl2-comp prog.cpl
+./cpl2-verify prog.pcd            # il .pcd si puo' omettere: ./cpl2-verify prog
+./cpl2-verify --all prog          # elenca anche gli obblighi dimostrati
+./cpl2-verify --no-overflow prog  # senza gli obblighi overflow
+./cpl2-verify --solver /path/z3 prog
 ```
 
 `verify` legge il p-code, non esegue niente, e per ogni **obbligo** chiede a un risolutore SMT (`z3`)
@@ -704,7 +704,7 @@ var int! z := dimezza(0)
 ```
 
 ```
-$ ./verify v1
+$ ./cpl2-verify v1
 v1:4: overflow refuted
   counterexample: x = -9223372036854775808
 v1:13: overflow refuted

@@ -27,7 +27,7 @@ func int! rev(int a, int b) <Compare[int]> pure
   end
 end        
 
--- le leggi di Compare, provate con: ./interpreter -c sort
+-- le leggi di Compare, provate con: ./cpl2 -c sort
 test rev for each [nil, 1, 2, 3, 4]
 
 var array[int] a := [3, nil, 1, 2, 4, 5, nil, 1]

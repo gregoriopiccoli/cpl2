@@ -1,7 +1,13 @@
-all: interpreter compiler asm runtest verify elaborate
+# le librerie scritte in cpl2 (change libreria-tui): i loro .pcd non vanno in git
+LIB=$(patsubst %.cpl,%.pcd,$(wildcard lib/*.cpl))
 
-interpreter: interpreter.cpp predefiniti.h rete.cpp rete.h archivio.cpp archivio.h sistema.cpp sistema.h terminale.cpp terminale.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c ricerca.cpp jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
-	c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o interpreter
+all: cpl2 cpl2-comp cpl2-asm runtest cpl2-verify cpl2-elaborate $(LIB)
+
+lib/%.pcd: lib/%.cpl cpl2-comp
+	./cpl2-comp $<
+
+cpl2: interpreter.cpp predefiniti.h rete.cpp rete.h archivio.cpp archivio.h sistema.cpp sistema.h terminale.cpp terminale.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c ricerca.cpp jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
+	c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o cpl2
 
 # zlib e minizip per il modulo zip (change modulo-zip): i sorgenti di zlib/, senza modifiche. NOCRYPT: niente password
 ZLIB=adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil
@@ -14,25 +20,25 @@ zlib/%.o: zlib/%.c $(wildcard zlib/*.h) $(wildcard zlib/minizip/*.h)
 	cc -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_UNISTD_H -DNOCRYPT -DNOUNCRYPT -Izlib -c $< -o $@
 
 # i nomi predefiniti scritti in cpl2 (change sort-e-compare): il p-code come array di byte, committato come cpl2.c
-predefiniti.h: predefiniti.cpl compiler
-	./compiler < predefiniti.cpl > predefiniti.tmp
+predefiniti.h: predefiniti.cpl cpl2-comp
+	./cpl2-comp < predefiniti.cpl > predefiniti.tmp
 	(echo "// generato da make: il p-code di predefiniti.cpl"; echo "static const unsigned char thePredefiniti[]={"; od -An -v -tu1 predefiniti.tmp | sed 's/  */ /g;s/^ //;s/ *$$//;s/ /,/g;s/$$/,/'; echo "0};") > $@
 	rm -f predefiniti.tmp
 
-compiler: parser.c domande.c traduci.c misto.c costruisci.c cpl2.c cpl2.h pcodes.h pcodes.c emit.c cli.c
-	cc parser.c -o compiler
+cpl2-comp: parser.c domande.c traduci.c misto.c costruisci.c cpl2.c cpl2.h pcodes.h pcodes.c emit.c cli.c
+	cc parser.c -o cpl2-comp
 	
 cpl2.c: cpl2.gram
 	lemon cpl2.gram
 
-asm: asm.c pcodes.h pcodes.c emit.c cli.c
-	cc asm.c -o asm
+cpl2-asm: asm.c pcodes.h pcodes.c emit.c cli.c
+	cc asm.c -o cpl2-asm
 
 runtest: runtest.c cli.c
 	cc runtest.c -o runtest
 
-verify: verify.cpp pcodes.h pcodes.c cli.c ricerca.cpp
-	c++ -g -O2 verify.cpp -o verify
+cpl2-verify: verify.cpp pcodes.h pcodes.c cli.c ricerca.cpp
+	c++ -g -O2 verify.cpp -o cpl2-verify
 
-elaborate: elaborate.cpp ricerca.cpp jit.cpp cli.c pcodes.h
-	c++ -std=c++17 -g -O2 elaborate.cpp -o elaborate
+cpl2-elaborate: elaborate.cpp ricerca.cpp jit.cpp cli.c pcodes.h
+	c++ -std=c++17 -g -O2 elaborate.cpp -o cpl2-elaborate

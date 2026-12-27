@@ -43,22 +43,22 @@ Quando il modulo non c'e' in nessuna cartella il messaggio su stderr SHALL nomin
 
 ### Requirement: Opzione --path
 
-`interpreter`, `verify` ed `elaborate` SHALL accettare `--path <cartella>` e `-p <cartella>`, anche piu' volte. Un percorso relativo SHALL partire dalla cartella corrente all'avvio.
+`cpl2`, `verify` ed `elaborate` SHALL accettare `--path <cartella>` e `-p <cartella>`, anche piu' volte. Un percorso relativo SHALL partire dalla cartella corrente all'avvio.
 
 #### Scenario: dopo os.Cd
 - **WHEN** l'interprete e' lanciato con `-p comuni`, e il programma esegue `os.Cd("altrove")` e poi importa un modulo che chiede `comuni/x`
 - **THEN** si carica `comuni/x.pcd` della cartella di partenza
 
 #### Scenario: opzione dopo il programma
-- **WHEN** si esegue `interpreter prog -p comuni`
+- **WHEN** si esegue `cpl2 prog -p comuni`
 - **THEN** `-p` e `comuni` sono argomenti del programma
 
 ### Requirement: Una cartella di --path che non esiste
 
-Una cartella di `--path` che non esiste SHALL dare `path not found: <cartella>` su stderr, senza eseguire niente, con codice d'uscita 1 per `interpreter` e 2 per `verify` ed `elaborate`.
+Una cartella di `--path` che non esiste SHALL dare `path not found: <cartella>` su stderr, senza eseguire niente, con codice d'uscita 1 per `cpl2` e 2 per `verify` ed `elaborate`.
 
 #### Scenario: errore di battitura
-- **WHEN** si esegue `interpreter --path comuin prog` e `comuin` non esiste
+- **WHEN** si esegue `cpl2 --path comuin prog` e `comuin` non esiste
 - **THEN** stderr contiene `path not found: comuin`, il programma non parte e il codice e' 1
 
 ### Requirement: La cartella dell'interprete
@@ -66,11 +66,11 @@ Una cartella di `--path` che non esiste SHALL dare `path not found: <cartella>` 
 La cartella `lib` e gli altri programmi di cpl2 SHALL essere cercati accanto all'eseguibile vero, anche quando e' lanciato dal `PATH` o attraverso un collegamento simbolico. Se `lib` non c'e' SHALL non essere un errore.
 
 #### Scenario: dal PATH
-- **WHEN** `/opt/cpl2` e' nel `PATH`, contiene `interpreter` e `lib/tui.pcd`, e da un'altra cartella si esegue `interpreter prog` con `import tui`
+- **WHEN** `/opt/cpl2` e' nel `PATH`, contiene `cpl2` e `lib/tui.pcd`, e da un'altra cartella si esegue `cpl2 prog` con `import tui`
 - **THEN** si carica `/opt/cpl2/lib/tui.pcd`
 
 #### Scenario: da un collegamento
-- **WHEN** `~/bin/interpreter` e' un collegamento a `/opt/cpl2/interpreter`
+- **WHEN** `~/bin/cpl2` e' un collegamento a `/opt/cpl2/cpl2`
 - **THEN** la libreria e' `/opt/cpl2/lib`
 
 ### Requirement: Due file con lo stesso nome completo

@@ -5,7 +5,7 @@
 RADICE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 unset CPL2_ASSISTANT
-E="$RADICE/elaborate"
+E="$RADICE/cpl2-elaborate"
 
 # l'assistente finto: la prima richiesta (descrivi) riceve una frase; le altre r1, r2, r3 (l'ultima si ripete).
 # Le richieste restano in q1, q2... e d1, d2...
@@ -78,7 +78,7 @@ test trovaMax([-3, -1]) = -1
   uguale "commento non ripetuto" 1 "$(grep -c 'con soli negativi' m.cpl)"
   contiene "le prove dopo il test" 'test trovaMax([-3, -1]) = -1
 law trovaMax.presente' "$(cat m.cpl)"
-  out="$("$RADICE/compiler" m.cpl && "$RADICE/interpreter" -c -l m 2>&1)"; contiene "i test passano" ", 0 failed" "$out"
+  out="$("$RADICE/cpl2-comp" m.cpl && "$RADICE/cpl2" -c -l m 2>&1)"; contiene "i test passano" ", 0 failed" "$out"
   out="$("$E" --list m.cpl)"; contiene "valido" '" ok' "$out"
 }
 caso_ask(){
@@ -507,7 +507,7 @@ var array[float] t := [
   contiene "tipi diversi" 'm.cpl:19: ? r, s left: the values have different types' "$out"
   contiene ignoto 'm.cpl:12: ? c left: the type of the value is not known' "$out"
   contiene "non dimostrato" 'm:10: type of a not proved' "$out"
-  "$RADICE/compiler" m.cpl; "$RADICE/interpreter" -c m > esce 2>&1; uguale "gira con -c" 0 $?
+  "$RADICE/cpl2-comp" m.cpl; "$RADICE/cpl2" -c m > esce 2>&1; uguale "gira con -c" 0 $?
 }
 caso_tipi_rifiutati(){   # una scrittura successiva non va d'accordo: resta ?, gli altri cambiano
   printf 'var ? a := 1\na := "x"\nvar ? b := 2.5\nvar ? c := []\nvar ? n := nil\n? a, b, c, n\n' > m.cpl
@@ -561,7 +561,7 @@ caso_liste_attributi(){   # change attributi-negli-effetti
   printf 'var int yyy\nvar int xxx\nclass S\n  var int zzz\n  func int! add1(int! i) reads ? modifies ?\n    result:=i+1\n    xxx:=yyy\n    zzz:=xxx\n  end\nend\n' > m.cpl
   out="$("$E" m.cpl 2>&1)"; uguale rc 0 $?
   uguale firma '  func int! add1(int! i) reads xxx, yyy modifies this.zzz, xxx' "$(sed -n 5p m.cpl)"
-  "$(dirname "$E")/compiler" m.cpl; contiene verify 'modifies of S.add1 proved' "$("$(dirname "$E")/verify" --all m.pcd)"
+  "$(dirname "$E")/cpl2-comp" m.cpl; contiene verify 'modifies of S.add1 proved' "$("$(dirname "$E")/cpl2-verify" --all m.pcd)"
 }
 caso_liste_righe(){  # una lista lunga va a capo con \; le righe del rapporto sono quelle del risultato
   { printf 'var int! '; for i in 1 2 3 4 5 6; do printf 'una_variabile_lunga_%s := 0%s' $i "$([ $i -lt 6 ] && echo ', ')"; done; printf '\nvar any f := nil\nproc p() modifies ?\n'; for i in 1 2 3 4 5 6; do printf '  una_variabile_lunga_%s := 1\n' $i; done; printf 'end\nproc boh() modifies ?\n  p()\n  f()\nend\n'; } > m.cpl
@@ -579,8 +579,8 @@ caso_liste_opzioni(){
 }
 caso_liste_e_segni(){   # riempire una lista non fa scadere una domanda
   printf 'var int! a := 0\nproc p(int! n) modifies ?\n  =? "mette n in a"\n  post a = n\n  a := n\nend\nclass C\n  =? "una classe"\n  proc m() modifies ?\n    a := 2\n  end\nend\n' > m.cpl
-  "$(dirname "$E")/compiler" m.cpl; "$(dirname "$E")/asm" m.pcd | grep '^ *QUESTION' > q1
-  "$E" --effects m.cpl > /dev/null 2>&1; uguale rc 0 $?; "$(dirname "$E")/compiler" m.cpl; "$(dirname "$E")/asm" m.pcd | grep '^ *QUESTION' > q2
+  "$(dirname "$E")/cpl2-comp" m.cpl; "$(dirname "$E")/cpl2-asm" m.pcd | grep '^ *QUESTION' > q1
+  "$E" --effects m.cpl > /dev/null 2>&1; uguale rc 0 $?; "$(dirname "$E")/cpl2-comp" m.cpl; "$(dirname "$E")/cpl2-asm" m.pcd | grep '^ *QUESTION' > q2
   uguale "impronte" "$(cat q1)" "$(cat q2)"; contiene metodo 'proc m() modifies a' "$(cat m.cpl)"
 }
 

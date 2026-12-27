@@ -14,35 +14,35 @@ L'interprete SHALL eseguire il p-code derivato dal primo argomento che non e' un
 misurarlo quando l'opzione di misura e' presente. Gli argomenti successivi sono del programma.
 
 #### Scenario: Esecuzione del file indicato
-- **WHEN** l'utente esegue `./interpreter fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete carica ed esegue quel programma, come faceva quando il nome era scritto dentro il sorgente
 
 #### Scenario: Nessun argomento
-- **WHEN** l'utente esegue `./interpreter` senza argomenti
+- **WHEN** l'utente esegue `./cpl2` senza argomenti
 - **THEN** l'interprete stampa le istruzioni d'uso su stderr, non esegue nessun programma e termina con codice di uscita 1
 
 #### Scenario: Piu' di un argomento
-- **WHEN** l'utente esegue `./interpreter primo.pcd fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 primo.pcd fib.pcd`
 - **THEN** l'interprete esegue `primo.pcd`, con `fib.pcd` come suo argomento
 
 #### Scenario: Flag `-bench` senza percorso
-- **WHEN** l'utente esegue `./interpreter -b`
+- **WHEN** l'utente esegue `./cpl2 -b`
 - **THEN** l'interprete stampa le istruzioni d'uso su stderr, non esegue e non misura nessun programma e termina con codice di uscita 1
 
 #### Scenario: Flag `-bench` con piu' percorsi
-- **WHEN** l'utente esegue `./interpreter -b primo.pcd fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -b primo.pcd fib.pcd`
 - **THEN** l'interprete misura `primo.pcd`, con `fib.pcd` come suo argomento
 
 #### Scenario: Argomento che sembra un'opzione
-- **WHEN** l'utente esegue `./interpreter -w fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -w fib.pcd`
 - **THEN** l'interprete segnala `-w` come opzione sconosciuta su stderr e termina con codice di uscita 1, senza cercare il file di nome `-w`
 
 #### Scenario: Flag in posizione non riconosciuta
-- **WHEN** l'utente esegue `./interpreter primo.pcd -b`
+- **WHEN** l'utente esegue `./cpl2 primo.pcd -b`
 - **THEN** l'interprete esegue `primo.pcd` una volta, con `-b` come suo argomento
 
 #### Scenario: Flag scritto con due trattini
-- **WHEN** l'utente esegue `./interpreter --bench fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 --bench fib.pcd`
 - **THEN** l'interprete riconosce `--bench` come opzione e misura `fib.pcd`
 
 ### Requirement: Senza un solo percorso l'interprete non esegue niente
@@ -51,15 +51,15 @@ d'uso su stderr e terminare con codice di uscita 1, senza eseguire ne' misurare 
 presente l'opzione di help: in quel caso vale il requisito sull'opzione di help.
 
 #### Scenario: solo un'opzione
-- **WHEN** l'utente esegue `./interpreter -c`
+- **WHEN** l'utente esegue `./cpl2 -c`
 - **THEN** l'interprete stampa le istruzioni d'uso su stderr, non esegue nessun programma e termina con codice di uscita 1
 
 #### Scenario: help con due percorsi
-- **WHEN** l'utente esegue `./interpreter -h primo.pcd fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -h primo.pcd fib.pcd`
 - **THEN** l'interprete stampa le istruzioni d'uso su stdout e termina con codice di uscita 0, senza eseguire nessun programma
 
 #### Scenario: interattivo senza percorso
-- **WHEN** l'utente esegue `./interpreter -i` con lo standard input vuoto
+- **WHEN** l'utente esegue `./cpl2 -i` con lo standard input vuoto
 - **THEN** l'interprete non stampa le istruzioni d'uso e termina con codice di uscita 0
 
 ### Requirement: Le istruzioni d'uso elencano le opzioni dichiarate
@@ -70,19 +70,19 @@ accompagnano un errore di command line, con codice di uscita 1, e sullo standard
 sono richieste con l'opzione di help, con codice di uscita 0.
 
 #### Scenario: L'uso nomina le tre grafie dell'opzione di misura
-- **WHEN** l'utente esegue `./interpreter` senza argomenti e legge stderr
+- **WHEN** l'utente esegue `./cpl2` senza argomenti e legge stderr
 - **THEN** le istruzioni d'uso riportano che il file si misura con `--bench` o `-b`, e non riportano `bench` come terza grafia accettata
 
 #### Scenario: L'uso resta su stderr
-- **WHEN** l'utente esegue `./interpreter -z fib.pcd` ridirigendo stderr su `/dev/null`
+- **WHEN** l'utente esegue `./cpl2 -z fib.pcd` ridirigendo stderr su `/dev/null`
 - **THEN** lo standard output non contiene le istruzioni d'uso ne' la segnalazione dell'opzione sconosciuta
 
 #### Scenario: L'help elenca se stesso
-- **WHEN** l'utente esegue `./interpreter --help` e legge lo standard output
+- **WHEN** l'utente esegue `./cpl2 --help` e legge lo standard output
 - **THEN** le istruzioni d'uso riportano che l'help si chiede con `--help` o `-h`
 
 #### Scenario: L'help esplicito va sullo standard output
-- **WHEN** l'utente esegue `./interpreter --help` ridirigendo stderr su `/dev/null`
+- **WHEN** l'utente esegue `./cpl2 --help` ridirigendo stderr su `/dev/null`
 - **THEN** lo standard output contiene le istruzioni d'uso per intero, comprese le righe sulla derivazione `.pcd` e sul terminatore `--`
 
 ### Requirement: Opzione di help `-h` e `--help`
@@ -93,43 +93,43 @@ diagnostiche di command line sbagliata hanno la precedenza sull'help. Dopo il te
 `--` l'opzione non e' riconosciuta e vale come percorso.
 
 #### Scenario: Help con il nome corto
-- **WHEN** l'utente esegue `./interpreter -h`
+- **WHEN** l'utente esegue `./cpl2 -h`
 - **THEN** l'interprete stampa le istruzioni d'uso sullo standard output, non esegue ne' misura nessun programma e il codice di uscita e' 0
 
 #### Scenario: Help con il nome lungo
-- **WHEN** l'utente esegue `./interpreter --help`
+- **WHEN** l'utente esegue `./cpl2 --help`
 - **THEN** l'interprete stampa le istruzioni d'uso sullo standard output e il codice di uscita e' 0, come con la grafia `-h`
 
 #### Scenario: Help con un percorso presente
-- **WHEN** l'utente esegue `./interpreter -h fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -h fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete stampa l'help sullo standard output e termina con codice 0, senza eseguire `fib.pcd` e senza produrre alcuna tabella di misura
 
 #### Scenario: Help in coda alla riga
-- **WHEN** l'utente esegue `./interpreter fib.pcd -h` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 fib.pcd -h` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete esegue `fib.pcd`, con `-h` come suo argomento
 
 #### Scenario: Help insieme all'opzione di misura
-- **WHEN** l'utente esegue `./interpreter -h -b fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -h -b fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete stampa l'help sullo standard output e termina con codice 0, senza misurare `fib.pcd`
 
 #### Scenario: Stessa opzione ripetuta
-- **WHEN** l'utente esegue `./interpreter -h --help`
+- **WHEN** l'utente esegue `./cpl2 -h --help`
 - **THEN** l'interprete stampa l'help una sola volta e non segnala alcun errore per la ripetizione
 
 #### Scenario: Help che non accetta un valore
-- **WHEN** l'utente esegue `./interpreter -h=x`
+- **WHEN** l'utente esegue `./cpl2 -h=x`
 - **THEN** l'interprete segnala su stderr che `-h` non accetta un valore, con le istruzioni d'uso su stderr e codice di uscita 1, e non stampa alcun help sullo standard output
 
 #### Scenario: Opzione sconosciuta insieme all'help
-- **WHEN** l'utente esegue `./interpreter -h -z fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -h -z fib.pcd`
 - **THEN** l'interprete segnala su stderr `-z` come opzione sconosciuta insieme alle istruzioni d'uso, non stampa l'help sullo standard output e termina con codice di uscita 1
 
 #### Scenario: Help dopo il terminatore
-- **WHEN** l'utente esegue `./interpreter -- -h` e il file `-h.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 -- -h` e il file `-h.pcd` esiste
 - **THEN** l'interprete tratta `-h` come un percorso e carica `-h.pcd`, perche' dopo `--` gli argomenti sono percorsi
 
 #### Scenario: L'help non viene cercato come file
-- **WHEN** l'utente esegue `./interpreter --help` e non esiste alcun file di nome `--help.pcd` ne' `-h.pcd`
+- **WHEN** l'utente esegue `./cpl2 --help` e non esiste alcun file di nome `--help.pcd` ne' `-h.pcd`
 - **THEN** l'interprete stampa l'help ed esce con 0, senza tentare di aprire quei file
 
 ### Requirement: Riconoscimento delle opzioni
@@ -139,35 +139,35 @@ dal nome lungo (`--bench`, `--help`) o dal nome corto (`-b`, `-h`), e `--` SHALL
 riconoscimento: l'argomento successivo a `--` e' il percorso. `-` da solo non e' un'opzione.
 
 #### Scenario: Nome lungo dell'opzione
-- **WHEN** l'utente esegue `./interpreter --bench fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 --bench fib.pcd`
 - **THEN** l'interprete riconosce `--bench` come opzione e misura `fib.pcd`
 
 #### Scenario: Opzione corta
-- **WHEN** l'utente esegue `./interpreter -b fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -b fib.pcd`
 - **THEN** l'interprete riconosce `-b` come la stessa opzione di `--bench` e misura `fib.pcd`
 
 #### Scenario: Opzione corta unita al valore
-- **WHEN** l'utente esegue `./interpreter -b=on fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -b=on fib.pcd`
 - **THEN** l'interprete segnala che `-b` non accetta un valore, su stderr, con le istruzioni d'uso e codice di uscita 1
 
 #### Scenario: Opzione sconosciuta corta
-- **WHEN** l'utente esegue `./interpreter -z fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -z fib.pcd`
 - **THEN** su stderr compare un messaggio che segnala `-z` come opzione sconosciuta insieme alle istruzioni d'uso, non viene eseguito ne' misurato nulla e il codice di uscita e' 1
 
 #### Scenario: Percorso con directory esplicita
-- **WHEN** l'utente esegue `./interpreter ./-b` e il file `./-b.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 ./-b` e il file `./-b.pcd` esiste
 - **THEN** l'interprete carica `./-b.pcd`, perche' il percorso e' `./-b` e non inizia con `-`
 
 #### Scenario: Terminatore `--`
-- **WHEN** l'utente esegue `./interpreter -- --bench` e il file `--bench.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 -- --bench` e il file `--bench.pcd` esiste
 - **THEN** l'interprete carica il file di nome `--bench.pcd`, perche' dopo `--` gli argomenti sono percorsi
 
 #### Scenario: Percorso dopo il terminatore
-- **WHEN** l'utente esegue `./interpreter --bench -- fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 --bench -- fib.pcd`
 - **THEN** l'interprete misura `fib.pcd`, perche' `fib.pcd` segue il terminatore e resta un percorso
 
 #### Scenario: Il solo trattino non e' un'opzione
-- **WHEN** l'utente esegue `./interpreter -`
+- **WHEN** l'utente esegue `./cpl2 -`
 - **THEN** l'interprete non cerca alcuna opzione `-` e tratta `-` come un percorso
 
 ### Requirement: Derivazione del percorso da caricare
@@ -176,39 +176,39 @@ nome di base non contiene alcun punto, ad esso SHALL essere accodato `.pcd`; se 
 uno, il percorso indicato SHALL essere usato invariato.
 
 #### Scenario: Nome senza estensione
-- **WHEN** l'utente esegue `./interpreter fib` e il file `fib.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 fib` e il file `fib.pcd` esiste
 - **THEN** l'interprete carica ed esegue `fib.pcd`
 
 #### Scenario: Nome gia' con estensione
-- **WHEN** l'utente esegue `./interpreter fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 fib.pcd`
 - **THEN** l'interprete usa il percorso `fib.pcd` come indicato, senza appendere nulla
 
 #### Scenario: Estensione diversa da `.pcd`
-- **WHEN** l'utente esegue `./interpreter fib.cpl`
+- **WHEN** l'utente esegue `./cpl2 fib.cpl`
 - **THEN** l'interprete tenta di caricare `fib.cpl` e segnala che il file non e' un p-code compilato, senza cercare `fib.pcd` al suo posto
 
 #### Scenario: Punto nella directory e non nel nome di base
-- **WHEN** l'utente esegue `./interpreter dir.d/x`
+- **WHEN** l'utente esegue `./cpl2 dir.d/x`
 - **THEN** l'interprete carica `dir.d/x.pcd`, considerando il punto della directory come parte della directory
 
 #### Scenario: File in una sottodirectory
-- **WHEN** l'utente esegue `./interpreter test/simple_class` e `test/simple_class.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 test/simple_class` e `test/simple_class.pcd` esiste
 - **THEN** l'interprete carica ed esegue `test/simple_class.pcd`
 
 #### Scenario: Nome senza estensione per file accanto al sorgente
-- **WHEN** l'utente esegue `./interpreter q` e il file `q.pcd` esiste nella directory corrente
+- **WHEN** l'utente esegue `./cpl2 q` e il file `q.pcd` esiste nella directory corrente
 - **THEN** l'interprete lo carica ed esegue correttamente
 
 #### Scenario: estensione qualunque usata invariata
-- **WHEN** l'utente esegue `./interpreter y.txt` e `y.txt` non esiste
+- **WHEN** l'utente esegue `./cpl2 y.txt` e `y.txt` non esiste
 - **THEN** su stderr compare `cannot open p-code file: y.txt`, senza cercare `y.pcd`, e il codice di uscita e' 1
 
 #### Scenario: nome di base corto con estensione
-- **WHEN** l'utente esegue `./interpreter x.pc` e `x.pc` contiene un p-code valido
+- **WHEN** l'utente esegue `./cpl2 x.pc` e `x.pc` contiene un p-code valido
 - **THEN** l'interprete carica ed esegue `x.pc`
 
 #### Scenario: file con il nome di un modulo nativo
-- **WHEN** l'utente esegue `./interpreter time.pcd` e `time.pcd` e' un programma che stampa `sono il file`
+- **WHEN** l'utente esegue `./cpl2 time.pcd` e `time.pcd` e' un programma che stampa `sono il file`
 - **THEN** l'interprete esegue il file e stampa `sono il file`, invece di caricare il modulo nativo `time`
 
 ### Requirement: Il punto si cerca solo nel nome di base
@@ -216,11 +216,11 @@ Per decidere se accodare `.pcd`, il punto SHALL essere cercato solo nel nome di 
 directory, e la directory indicata SHALL essere conservata.
 
 #### Scenario: directory con un punto e nome senza
-- **WHEN** l'utente esegue `./interpreter a.b/c/x` e il file `a.b/c/x.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 a.b/c/x` e il file `a.b/c/x.pcd` esiste
 - **THEN** l'interprete carica ed esegue `a.b/c/x.pcd`
 
 #### Scenario: directory relativa esplicita
-- **WHEN** l'utente esegue `./interpreter ./x` e il file `x.pcd` esiste nella directory corrente
+- **WHEN** l'utente esegue `./cpl2 ./x` e il file `x.pcd` esiste nella directory corrente
 - **THEN** l'interprete carica ed esegue `./x.pcd`
 
 ### Requirement: Esecuzione e misura usano la stessa derivazione
@@ -228,11 +228,11 @@ L'esecuzione normale e la misura SHALL caricare il file con la stessa regola di 
 percorso, e un file che non si apre SHALL essere segnalato con il percorso derivato.
 
 #### Scenario: misura di un nome senza estensione
-- **WHEN** l'utente esegue `./interpreter -b x` e il file `x.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 -b x` e il file `x.pcd` esiste
 - **THEN** l'interprete misura `x.pcd`
 
 #### Scenario: file derivato assente
-- **WHEN** l'utente esegue `./interpreter manca` e `manca.pcd` non esiste
+- **WHEN** l'utente esegue `./cpl2 manca` e `manca.pcd` non esiste
 - **THEN** su stderr compare `cannot open p-code file: manca.pcd` e il codice di uscita e' 1
 
 ### Requirement: Diagnostica e codice di uscita per un file non caricabile
@@ -243,15 +243,15 @@ programma e SHALL terminare con codice di uscita 1. Tali diagnostiche SHALL NOT 
 sullo standard output, che senza `--gc` SHALL restare vuoto.
 
 #### Scenario: File inesistente
-- **WHEN** l'utente esegue `./interpreter non_esiste`
+- **WHEN** l'utente esegue `./cpl2 non_esiste`
 - **THEN** su stderr compare un messaggio che indica che `non_esiste.pcd` non puo' essere aperto, non viene eseguito nulla e il codice di uscita e' 1
 
 #### Scenario: File che non e' un p-code
-- **WHEN** l'utente esegue `./interpreter primo.cpl`
+- **WHEN** l'utente esegue `./cpl2 primo.cpl`
 - **THEN** su stderr compare `primo.cpl: not a compiled cpl2 file` e il codice di uscita e' 1
 
 #### Scenario: P-code con errori di compilazione
-- **WHEN** l'utente esegue `./interpreter rotto.pcd`, prodotto da un sorgente con errori di sintassi
+- **WHEN** l'utente esegue `./cpl2 rotto.pcd`, prodotto da un sorgente con errori di sintassi
 - **THEN** su stderr compare un messaggio che indica che il file ha errori, il programma non viene eseguito e il codice di uscita e' 1
 
 #### Scenario: L'output del programma resta su stdout
@@ -259,11 +259,11 @@ sullo standard output, che senza `--gc` SHALL restare vuoto.
 - **THEN** l'output del programma compare sullo standard output, non viene dirottato e non viene mescolato alle diagnostiche
 
 #### Scenario: P-code incompleto con costanti
-- **WHEN** l'utente esegue `./interpreter t.pcd`, dove `t.pcd` contiene costanti intere e stringa ma non termina con `PCODEEND`
+- **WHEN** l'utente esegue `./cpl2 t.pcd`, dove `t.pcd` contiene costanti intere e stringa ma non termina con `PCODEEND`
 - **THEN** su stderr compare `t.pcd has errors!`, lo standard output e' vuoto (nessun report del GC) e il codice di uscita e' 1
 
 #### Scenario: P-code con la sola intestazione
-- **WHEN** l'utente esegue `./interpreter h.pcd`, dove `h.pcd` contiene solo la riga di intestazione, con o senza a capo finale
+- **WHEN** l'utente esegue `./cpl2 h.pcd`, dove `h.pcd` contiene solo la riga di intestazione, con o senza a capo finale
 - **THEN** su stderr compare `h.pcd has errors!`, l'interprete non termina in modo anomalo e il codice di uscita e' 1
 
 ### Requirement: Codice di uscita in caso di esecuzione
@@ -271,7 +271,7 @@ Quando il file caricato e' un p-code valido e il programma arriva in fondo, l'in
 SHALL terminare con codice di uscita 0.
 
 #### Scenario: Programma eseguito fino in fondo
-- **WHEN** l'utente esegue `./interpreter primo.pcd` e il programma termina normalmente
+- **WHEN** l'utente esegue `./cpl2 primo.pcd` e il programma termina normalmente
 - **THEN** il codice di uscita dell'interprete e' 0
 
 ### Requirement: Misura di un p-code con il flag `-bench`
@@ -283,43 +283,43 @@ trattino, SHALL essere trattata come opzione sconosciuta. La derivazione del per
 descritta nel requisito sulla derivazione.
 
 #### Scenario: Misura del file indicato
-- **WHEN** l'utente esegue `./interpreter -b fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -b fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete carica `fib.pcd`, lo esegue piu' volte dentro il ciclo di misura e stampa su stdout la tabella dei tempi
 
 #### Scenario: Grafia con un solo trattino
-- **WHEN** l'utente esegue `./interpreter -bench fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -bench fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete segnala `-bench` come opzione sconosciuta su stderr con le istruzioni d'uso e il codice di uscita e' 1, e non misura `fib.pcd`
 
 #### Scenario: Misura con il nome lungo dell'opzione
-- **WHEN** l'utente esegue `./interpreter --bench fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 --bench fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete misura `fib.pcd`
 
 #### Scenario: Misura con il nome corto dell'opzione
-- **WHEN** l'utente esegue `./interpreter -b fib.pcd` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -b fib.pcd` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete misura `fib.pcd`, come con la grafia `--bench`
 
 #### Scenario: Misura con l'opzione dopo il percorso
-- **WHEN** l'utente esegue `./interpreter fib.pcd -b` e `fib.pcd` e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 fib.pcd -b` e `fib.pcd` e' un p-code valido
 - **THEN** l'interprete esegue `fib.pcd` una volta, senza misura, con `-b` come suo argomento
 
 #### Scenario: Stessa opzione ripetuta
-- **WHEN** l'utente esegue `./interpreter --bench -b fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 --bench -b fib.pcd`
 - **THEN** l'interprete misura `fib.pcd` una sola volta, e non segnala alcun errore per la ripetizione
 
 #### Scenario: Misura di un nome senza estensione
-- **WHEN** l'utente esegue `./interpreter -b fib` e il file `fib.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 -b fib` e il file `fib.pcd` esiste
 - **THEN** l'interprete misura `fib.pcd`, non un file di nome `fib`
 
 #### Scenario: Misura di un percorso con punto nella directory
-- **WHEN** l'utente esegue `./interpreter -b dir.d/x` e il file `dir.d/x.pcd` esiste
+- **WHEN** l'utente esegue `./cpl2 -b dir.d/x` e il file `dir.d/x.pcd` esiste
 - **THEN** l'interprete misura `dir.d/x.pcd`, considerando il punto della directory come parte della directory
 
 #### Scenario: Misura di un p-code prodotto dal compilatore
-- **WHEN** il compilatore traduce un sorgente in una sottodirectory, per esempio `tmp/sub/mio.cpl` in `tmp/sub/mio.pcd`, e l'utente esegue `./interpreter -b tmp/sub/mio`
+- **WHEN** il compilatore traduce un sorgente in una sottodirectory, per esempio `tmp/sub/mio.cpl` in `tmp/sub/mio.pcd`, e l'utente esegue `./cpl2 -b tmp/sub/mio`
 - **THEN** l'interprete misura `tmp/sub/mio.pcd`, il file appena prodotto dal compilatore nella sottodirectory
 
 #### Scenario: La tabella di misura resta su stdout
-- **WHEN** la misura di `./interpreter -b primo.pcd` termina
+- **WHEN** la misura di `./cpl2 -b primo.pcd` termina
 - **THEN** l'output del programma misurato e la tabella dei tempi compaiono sullo standard output; il rapporto del GC li segue solo con `--gc`, come nelle esecuzioni normali
 
 ### Requirement: Esito del caricamento in modalita' bench
@@ -330,23 +330,23 @@ modalita' normale, nominando il percorso derivato, SHALL NOT eseguire alcuna mis
 terminare con codice di uscita 1.
 
 #### Scenario: File inesistente
-- **WHEN** l'utente esegue `./interpreter -b non_esiste`
+- **WHEN** l'utente esegue `./cpl2 -b non_esiste`
 - **THEN** su stderr compare il messaggio che indica che `non_esiste.pcd` non puo' essere aperto, non viene prodotta alcuna tabella di misura e il codice di uscita e' 1
 
 #### Scenario: File che non e' un p-code
-- **WHEN** l'utente esegue `./interpreter -b primo.cpl`
+- **WHEN** l'utente esegue `./cpl2 -b primo.cpl`
 - **THEN** su stderr compare `primo.cpl: not a compiled cpl2 file`, non viene prodotta alcuna tabella di misura e il codice di uscita e' 1
 
 #### Scenario: File caricabile
-- **WHEN** l'utente esegue `./interpreter -b primo.pcd` e il file e' un p-code valido
+- **WHEN** l'utente esegue `./cpl2 -b primo.pcd` e il file e' un p-code valido
 - **THEN** su stdout compare la tabella di misura e il codice di uscita e' 0
 
 #### Scenario: La diagnostica non finisce su stdout
-- **WHEN** l'utente esegue `./interpreter -b non_esiste` e ridirige stderr su `/dev/null`
+- **WHEN** l'utente esegue `./cpl2 -b non_esiste` e ridirige stderr su `/dev/null`
 - **THEN** lo standard output non contiene la diagnostica e non contiene alcuna tabella di misura
 
 #### Scenario: La diagnostica compare una volta sola
-- **WHEN** l'utente esegue `./interpreter -b non_esiste`
+- **WHEN** l'utente esegue `./cpl2 -b non_esiste`
 - **THEN** su stderr il messaggio che indica che `non_esiste.pcd` non puo' essere aperto compare esattamente una volta
 
 ### Requirement: Il nome di modulo del programma principale
@@ -355,11 +355,11 @@ senza l'estensione, cioe' senza la parte dall'ultimo punto in poi; senza punto, 
 intero. Il nome SHALL comparire nei messaggi d'errore runtime e nella stampa di `thismodule`.
 
 #### Scenario: nome da un percorso con estensione
-- **WHEN** l'utente esegue `./interpreter dir/prog.pcd` e il programma esegue `? thismodule`
+- **WHEN** l'utente esegue `./cpl2 dir/prog.pcd` e il programma esegue `? thismodule`
 - **THEN** stampa `<module prog>`
 
 #### Scenario: nome da un'estensione corta
-- **WHEN** l'utente esegue `./interpreter -c pp.pc` e il programma assegna `"a"` a un `var int i` alla riga 2
+- **WHEN** l'utente esegue `./cpl2 -c pp.pc` e il programma assegna `"a"` a un `var int i` alla riga 2
 - **THEN** su stderr compare `pp:2: i: value a is not compatible with type int`
 
 ### Requirement: Misura e test liberano i moduli dopo ogni esecuzione
@@ -370,11 +370,11 @@ il programma principale, i moduli importati e i moduli nativi. Ogni esecuzione S
 ripartire con la cache dei moduli vuota, caricando ed eseguendo di nuovo programma e import.
 
 #### Scenario: gli import si rieseguono a ogni iterazione
-- **WHEN** l'utente esegue `./interpreter -b p.pcd` e `p` importa un modulo `a` che stampa `a`
+- **WHEN** l'utente esegue `./cpl2 -b p.pcd` e `p` importa un modulo `a` che stampa `a`
 - **THEN** `a` compare una volta per ogni iterazione della misura
 
 #### Scenario: -t senza oggetti bloccati
-- **WHEN** l'utente esegue `./interpreter -t -g` con `cnt10000000.pcd` e `fib.pcd` presenti
+- **WHEN** l'utente esegue `./cpl2 -t -g` con `cnt10000000.pcd` e `fib.pcd` presenti
 - **THEN** l'elenco degli oggetti bloccati a fine processo e' vuoto e nessun oggetto di `cnt10000000` o `fib` resta in memoria
 
 ### Requirement: Codice d'uscita di --test
@@ -386,15 +386,15 @@ runtime SHALL essere riportato una volta su stderr come `<modulo>:<riga>: <messa
 SHALL fermare la sequenza, senza terminare il processo in modo anomalo.
 
 #### Scenario: sequenza riuscita
-- **WHEN** l'utente esegue `./interpreter -t` con `cnt10000000.pcd` e `fib.pcd` validi nella directory corrente
+- **WHEN** l'utente esegue `./cpl2 -t` con `cnt10000000.pcd` e `fib.pcd` validi nella directory corrente
 - **THEN** il codice di uscita e' 0
 
 #### Scenario: p-code mancanti
-- **WHEN** l'utente esegue `./interpreter -t` in una directory senza `cnt10000000.pcd` ne' `fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -t` in una directory senza `cnt10000000.pcd` ne' `fib.pcd`
 - **THEN** su stderr compare `cannot open p-code file:` per ciascuno, le prove C++ vengono eseguite e il codice di uscita e' 1
 
 #### Scenario: errore runtime
-- **WHEN** l'utente esegue `./interpreter -t` e `cnt10000000.pcd` fallisce a runtime alla riga 2
+- **WHEN** l'utente esegue `./cpl2 -t` e `cnt10000000.pcd` fallisce a runtime alla riga 2
 - **THEN** su stderr compare una riga `cnt10000000:2: <messaggio>`, la sequenza si ferma e il codice di uscita e' 1
 
 ### Requirement: I messaggi sulle opzioni dell'interprete sono in inglese
@@ -404,11 +404,11 @@ istruzioni d'uso, con uno dei messaggi `unknown option: <opzione>`,
 del compilatore. Le istruzioni d'uso e gli altri messaggi dell'interprete non cambiano.
 
 #### Scenario: opzione sconosciuta
-- **WHEN** l'utente esegue `./interpreter -z fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -z fib.pcd`
 - **THEN** su stderr compare `unknown option: -z` seguito dalle istruzioni d'uso, e il codice di uscita e' 1
 
 #### Scenario: valore non accettato
-- **WHEN** l'utente esegue `./interpreter -c=on fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -c=on fib.pcd`
 - **THEN** su stderr compare `option -c does not take a value: on` e il codice di uscita e' 1
 
 ### Requirement: Opzione interattiva `--interactive` e `-i`
@@ -418,7 +418,7 @@ la sessione interattiva; con l'opzione e un percorso SHALL eseguire il programma
 sessione nel suo modulo. Le istruzioni d'uso SHALL elencare l'opzione.
 
 #### Scenario: uso
-- **WHEN** l'utente esegue `./interpreter --help`
+- **WHEN** l'utente esegue `./cpl2 --help`
 - **THEN** le istruzioni d'uso riportano l'opzione con le grafie `--interactive` e `-i`
 
 ### Requirement: L'opzione interattiva con le altre opzioni
@@ -428,11 +428,11 @@ L'opzione interattiva SHALL combinarsi con `--check`/`-c`, `--typecheck`, `--con
 istruzioni d'uso su stderr e dal codice di uscita 1.
 
 #### Scenario: con il check di tipo
-- **WHEN** lo standard input di `./interpreter -i -c` contiene `var int n := "a"`
+- **WHEN** lo standard input di `./cpl2 -i -c` contiene `var int n := "a"`
 - **THEN** su stderr compare l'errore del check di tipo e la sessione continua
 
 #### Scenario: con la misura
-- **WHEN** l'utente esegue `./interpreter -i -b fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -i -b fib.pcd`
 - **THEN** su stderr compare `-i and -b cannot be combined` seguito dalle istruzioni d'uso, nulla viene eseguito e il codice di uscita e' 1
 
 ### Requirement: L'opzione dei test
@@ -440,11 +440,11 @@ L'interprete SHALL riconoscere l'opzione dei test con le grafie `--laws` e `-l`,
 modalita' test (spec `law-tests`). Le istruzioni d'uso SHALL elencarla.
 
 #### Scenario: opzione dei test
-- **WHEN** viene eseguito `./interpreter -l prog.pcd` e `prog` ha un test che passa
+- **WHEN** viene eseguito `./cpl2 -l prog.pcd` e `prog` ha un test che passa
 - **THEN** il programma gira, su stderr compare `test: 1 passed, 0 failed` e il codice di uscita e' 0
 
 #### Scenario: opzione dopo il percorso
-- **WHEN** viene eseguito `./interpreter prog.pcd --laws`
+- **WHEN** viene eseguito `./cpl2 prog.pcd --laws`
 - **THEN** i test non girano, e `--laws` e' un argomento del programma
 
 ### Requirement: Con quali opzioni si combina l'opzione dei test
@@ -453,45 +453,45 @@ con `--interactive`/`-i` SHALL essere un errore di command line, `-l and -b cann
 `-l and -i cannot be combined`, seguito dalle istruzioni d'uso, con codice di uscita 1.
 
 #### Scenario: con il tipo-check
-- **WHEN** viene eseguito `./interpreter -l -c prog.pcd`
+- **WHEN** viene eseguito `./cpl2 -l -c prog.pcd`
 - **THEN** il programma gira con il controllo di tipo acceso e i suoi test girano
 
 #### Scenario: con la misura
-- **WHEN** viene eseguito `./interpreter -l -b prog.pcd`
+- **WHEN** viene eseguito `./cpl2 -l -b prog.pcd`
 - **THEN** su stderr compare `-l and -b cannot be combined` seguito dalle istruzioni d'uso, e il codice di uscita e' 1
 
 ### Requirement: Gli argomenti dopo il programma sono del programma
 Tutti gli argomenti dopo il percorso SHALL essere consegnati al programma senza essere interpretati, anche quando sono uguali a un'opzione dell'interprete o a `--`.
 
 #### Scenario: opzione dell'interprete dopo il programma
-- **WHEN** l'utente esegue `./interpreter -c prog.pcd -g -- x`
+- **WHEN** l'utente esegue `./cpl2 -c prog.pcd -g -- x`
 - **THEN** il programma gira con il check di tipo, senza rapporto del GC, e i suoi argomenti sono `-g`, `--` e `x`
 
 ### Requirement: Nota per gli argomenti non usati
 Se ci sono argomenti e durante l'esecuzione nessun modulo ha importato `param`, l'interprete SHALL scrivere alla fine su stderr `note: <programma> does not import param: its arguments are ignored: <argomenti>`, senza cambiare il codice di uscita.
 
 #### Scenario: opzione scritta nel posto sbagliato
-- **WHEN** l'utente esegue `./interpreter fib.pcd -c` e `fib` non importa `param`
+- **WHEN** l'utente esegue `./cpl2 fib.pcd -c` e `fib` non importa `param`
 - **THEN** il programma gira, e su stderr compare `note: fib does not import param: its arguments are ignored: -c`
 
 ### Requirement: Opzione per controllare tutto
 L'interprete SHALL riconoscere `--check` e `-c`, prima del percorso, senza valore: equivalgono a `--typecheck --contracts --laws`. Con `-b` o `-i` SHALL accendere tipi e contratti senza i test.
 
 #### Scenario: tutto
-- **WHEN** si esegue `./interpreter -c m`
+- **WHEN** si esegue `./cpl2 -c m`
 - **THEN** si controllano tipi e contratti e girano i test di `m`
 
 #### Scenario: con la misura
-- **WHEN** si esegue `./interpreter -b -c fib`
+- **WHEN** si esegue `./cpl2 -b -c fib`
 - **THEN** `fib` e' misurato con tipi e contratti controllati, senza test e senza errori
 
 ### Requirement: Le opzioni dei singoli controlli
 L'interprete SHALL riconoscere `--typecheck` e `--contracts`, solo con il nome lungo, e `--laws` o `-l`, che SHALL accendere anche i contratti. Le istruzioni d'uso SHALL elencarle.
 
 #### Scenario: solo i tipi
-- **WHEN** si esegue `./interpreter --typecheck m` e `m` ha un `assert` falso
+- **WHEN** si esegue `./cpl2 --typecheck m` e `m` ha un `assert` falso
 - **THEN** l'`assert` non si valuta
 
 #### Scenario: una legge con un corpo
-- **WHEN** si esegue `./interpreter -l m` e un `post` di una legge e' falso
+- **WHEN** si esegue `./cpl2 -l m` e un `post` di una legge e' falso
 - **THEN** il test fallisce

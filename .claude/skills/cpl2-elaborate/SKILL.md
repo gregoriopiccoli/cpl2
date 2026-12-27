@@ -11,7 +11,7 @@ averle rieseguite gli strumenti, non tu.
 ## Divieti
 
 - **Non scrivere mai a mano** nel sorgente un esito (`ok`, `ko`, `ask`) o un'impronta (`#3f2a91c0`), né contratti, leggi e test della risposta:
-  passa sempre da `elaborate --answer`.
+  passa sempre da `cpl2-elaborate --answer`.
 - Esaminando un `=?`, **non cambiare le istruzioni**. Se il codice è sbagliato l'esito è `ko`; la correzione proponila all'utente a parole e
   applicala solo se la chiede.
 - Mai `assume`.
@@ -22,7 +22,7 @@ averle rieseguite gli strumenti, non tu.
 
 ## Prima di cominciare
 
-`elaborate`, `compiler`, `verify` e `interpreter` stanno nella stessa cartella, di solito la radice del repository di cpl2. Se non ci sono, `make`; se il
+`cpl2-elaborate`, `cpl2-comp`, `cpl2-verify` e `cpl2` stanno nella stessa cartella, di solito la radice del repository di cpl2. Se non ci sono, `make`; se il
 progetto è un altro, chiedi all'utente dove sono. Sotto, `$CPL2` è quella cartella.
 
 Leggi, se non le conosci già:
@@ -36,7 +36,7 @@ confronta con quella.
 Poi l'elenco dei segni:
 
 ```sh
-$CPL2/elaborate --list prog.cpl
+$CPL2/cpl2-elaborate --list prog.cpl
 ```
 
 Lavora su quelli che l'utente ha indicato; altrimenti sui `-?`, sui `=?` `open` e sugli `outdated`. **Dall'ultimo al primo**: una risposta aggiunge
@@ -47,7 +47,7 @@ righe e sposta i segni che vengono dopo. Se hai dubbi sulle righe, rilancia `--l
 `var ? x := 1` chiede il tipo di `x`. Lo deduce il comando, senza una tua risposta:
 
 ```sh
-$CPL2/elaborate --types prog.cpl
+$CPL2/cpl2-elaborate --types prog.cpl
 ```
 
 Non sostituire i `?` a mano. Quelli rimasti (`left: ...`) riferiscili con il loro motivo; se l'utente vuole, proponi tu un tipo o `any`. Se ci sono anche
@@ -59,7 +59,7 @@ eseguendo con `-c`.
 Anche queste le riempie il comando da solo, con le variabili del modulo e, nei metodi, gli attributi (`this.x`) che la funzione legge e modifica:
 
 ```sh
-$CPL2/elaborate --effects prog.cpl
+$CPL2/cpl2-elaborate --effects prog.cpl
 ```
 
 Per quelle rimaste (`left: line 12: ...`) riferisci il motivo. Se l'utente vuole, proponi tu la lista leggendo il codice, ma digli che `verify` la darà
@@ -70,7 +70,7 @@ Per quelle rimaste (`left: line 12: ...`) riferisci il motivo. Se l'utente vuole
 1. **Che cosa fa il codice, senza sapere che cosa dovrebbe fare.**
 
    ```sh
-   $CPL2/elaborate --line 12 --code prog.cpl
+   $CPL2/cpl2-elaborate --line 12 --code prog.cpl
    ```
 
    stampa il codice senza la frase e senza commenti. Dallo a un agente separato, con **solo** quel testo e questa richiesta: "di' che cosa fa davvero
@@ -97,7 +97,7 @@ Per quelle rimaste (`left: line 12: ...`) riferisci il motivo. Se l'utente vuole
 6. **Consegnala**:
 
    ```sh
-   $CPL2/elaborate --line 12 --answer risposta.txt prog.cpl
+   $CPL2/cpl2-elaborate --line 12 --answer risposta.txt prog.cpl
    ```
 
    Se è `rejected`, il messaggio dice perché. Prima di correggere la risposta chiediti se il rifiuto ti sta dicendo che **l'esito** è sbagliato: un

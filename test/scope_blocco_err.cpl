@@ -15,7 +15,7 @@
 --   var int a := 1, b := a, a   in un blocco
 --                      -> name 'a' is already declared in this block
 --
--- D. un errore non preso: ./interpreter -c test/scope_blocco_err.pcd stampa 1 su stdout, poi su
+-- D. un errore non preso: ./cpl2 -c test/scope_blocco_err.pcd stampa 1 su stdout, poi su
 --    stderr  scope_blocco_err:25: fuori name not found  ed esce con 1.
 
 if true

@@ -15,10 +15,10 @@
        -> integer constant out of range: 99999999999999999999
 
    P-code scritto a mano con INT_CONST 99999999999999999999 (o 12x):
-     ./interpreter h.pcd   -> stderr: h.pcd has errors!   exit 1
+     ./cpl2 h.pcd   -> stderr: h.pcd has errors!   exit 1
 
    Caso non catturato:
-     ./interpreter int_overflow_err
+     ./cpl2 int_overflow_err
      stderr: int_overflow_err:28: integer overflow
      exit 1
 

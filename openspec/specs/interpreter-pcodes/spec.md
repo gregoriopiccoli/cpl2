@@ -520,12 +520,12 @@ contiene `CASE` non SHALL terminare con l'errore `pcode not implemented`.
 
 ### Requirement: Rappresentazione leggibile di CASE
 
-Il p-code `CASE` SHALL avere il nome testuale `CASE`, così che `./asm` lo mostri come
+Il p-code `CASE` SHALL avere il nome testuale `CASE`, così che `./cpl2-asm` lo mostri come
 `CASE <label>` e la conversione inversa del listato lo riconosca.
 
 #### Scenario: Listato di asm
 
-- **WHEN** `./asm` legge un `.pcd` che contiene il p-code `CASE` con operando 3
+- **WHEN** `./cpl2-asm` legge un `.pcd` che contiene il p-code `CASE` con operando 3
 - **THEN** il listato contiene una riga `CASE 3`
 
 ### Requirement: Esecuzione del p-code UMINUS sugli interi
@@ -691,11 +691,11 @@ p-code: l'esecuzione di un `.pcd` che li contiene non SHALL terminare con l'erro
 ### Requirement: Rappresentazione leggibile dei p-code del for
 
 I p-code SHALL avere i nomi testuali `FOR_TO`, `FOR_DOWNTO`, `FOR_TEST` e `FOR_NEXT`, così che
-`./asm` li mostri con il loro operando e la conversione inversa del listato li riconosca.
+`./cpl2-asm` li mostri con il loro operando e la conversione inversa del listato li riconosca.
 
 #### Scenario: Listato di asm
 
-- **WHEN** `./asm` legge un `.pcd` compilato da `for i:=1 to 3 ... end`
+- **WHEN** `./cpl2-asm` legge un `.pcd` compilato da `for i:=1 to 3 ... end`
 - **THEN** il listato contiene le righe `FOR_TO i`, `FOR_TEST <n>` e `FOR_NEXT i`
 
 ### Requirement: Esecuzione del p-code FOREACH_INIT
@@ -848,12 +848,12 @@ fabbrica dei p-code: l'esecuzione di un `.pcd` che li contiene non SHALL termina
 ### Requirement: Rappresentazione leggibile dei p-code del for each
 
 I p-code SHALL avere i nomi testuali `FOREACH_INIT`, `FOREACH_VAR`, `FOREACH_KEY` e
-`FOREACH_NEXT`, così che `./asm` li mostri con il loro operando e la conversione inversa del
+`FOREACH_NEXT`, così che `./cpl2-asm` li mostri con il loro operando e la conversione inversa del
 listato li riconosca.
 
 #### Scenario: Listato di asm
 
-- **WHEN** `./asm` legge un `.pcd` compilato da `for each v,k in a ... end`
+- **WHEN** `./cpl2-asm` legge un `.pcd` compilato da `for each v,k in a ... end`
 - **THEN** il listato contiene le righe `FOREACH_INIT`, `FOREACH_VAR v`, `FOREACH_KEY k` e
   `FOREACH_NEXT <n>`
 
@@ -896,16 +896,16 @@ precedente sostituito, e togliere chiave e valore dallo stack.
 ### Requirement: COMPR_APPEND riconosciuto da interprete e asm
 
 L'interprete SHALL riconoscere `COMPR_APPEND` nella fabbrica dei p-code (l'esecuzione non termina
-con `pcode not implemented`) e `./asm` SHALL mostrarlo con il suo nome nel listato, con l'operando quando c'è.
+con `pcode not implemented`) e `./cpl2-asm` SHALL mostrarlo con il suo nome nel listato, con l'operando quando c'è.
 
 #### Scenario: Listato di asm
 
-- **WHEN** `./asm` legge un `.pcd` compilato da `? [x for each x in [1,2]]`
+- **WHEN** `./cpl2-asm` legge un `.pcd` compilato da `? [x for each x in [1,2]]`
 - **THEN** il listato contiene la riga `COMPR_APPEND`
 
 #### Scenario: Listato di asm di una dict comprehension
 
-- **WHEN** `./asm` legge un `.pcd` compilato da `? {k:x for each x,k in [1,2]}`
+- **WHEN** `./cpl2-asm` legge un `.pcd` compilato da `? {k:x for each x,k in [1,2]}`
 - **THEN** il listato contiene la riga `COMPR_APPEND 2`
 
 ### Requirement: Esecuzione del p-code IS
@@ -1022,12 +1022,12 @@ l'esecuzione di un `.pcd` che li contiene non SHALL terminare con l'errore
 
 ### Requirement: Rappresentazione leggibile dei p-code della data
 
-`asm` SHALL rappresentare `DATE_TYPE` senza operando e `DATE_CONST` con l'operando di otto
+`cpl2-asm` SHALL rappresentare `DATE_TYPE` senza operando e `DATE_CONST` con l'operando di otto
 cifre, cosi' come sono nel `.pcd`.
 
 #### Scenario: Listing di un programma con una data
 
-- **WHEN** si legge con `./asm` il p-code compilato da `var date d := #20261011#`
+- **WHEN** si legge con `./cpl2-asm` il p-code compilato da `var date d := #20261011#`
 - **THEN** il listing contiene `DATE_TYPE` e `DATE_CONST 20261011`
 
 ### Requirement: Esecuzione del p-code FLOAT_TYPE
@@ -1350,13 +1350,13 @@ durante la valutazione di un predicato; durante l'esecuzione normale il `WITH_TY
 
 ### Requirement: WITH_TYPE e ENDWITH nella rappresentazione leggibile
 
-`asm` SHALL riconoscere i p-code `WITH_TYPE` e `ENDWITH` e SHALL stamparli con quei nomi nella
+`cpl2-asm` SHALL riconoscere i p-code `WITH_TYPE` e `ENDWITH` e SHALL stamparli con quei nomi nella
 rappresentazione leggibile del p-code; la conversione inversa SHALL li ritradurre negli stessi
 codici.
 
 #### Scenario: Elenco leggibile
 
-- **WHEN** un programma contiene un tipo con `with` compilato e lo si passa ad `asm`
+- **WHEN** un programma contiene un tipo con `with` compilato e lo si passa ad `cpl2-asm`
 - **THEN** l'elenco mostra `WITH_TYPE` e `ENDWITH` sui rispettivi p-code
 
 ### Requirement: Divisione intera per zero

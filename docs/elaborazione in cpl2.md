@@ -5,7 +5,7 @@ Due segni scritti nel sorgente si rivolgono a un assistente (un modello linguist
 - **`-? "che cosa deve fare"`** chiede di **scrivere** il codice;
 - **`=? "che cosa dovrebbe fare"`** chiede di **controllare** che il codice già scritto lo faccia davvero.
 
-Li svolge **`elaborate`**, un comando a parte che riscrive il sorgente. Il compilatore, l'interprete e `verify` non chiamano mai
+Li svolge **`elaborate`**, uno strumento a parte (il comando è `cpl2-elaborate`) che riscrive il sorgente. Il compilatore, l'interprete e `verify` non chiamano mai
 l'assistente: il risultato sta tutto nel sorgente, e chi lo riceve lo compila e lo esegue senza assistente.
 
 La risposta a un `=?` non è un parere: sono contratti, leggi e `test`, che gli strumenti di cpl2 rieseguono. Un `test` che smentisce la
@@ -39,11 +39,11 @@ end
 ```
 
 ```
-$ ./elaborate --list m.cpl
+$ ./cpl2-elaborate --list m.cpl
 m.cpl:2: =? "restituisce il massimo di a" open
 m.cpl:12: -? "il numero di giorni di quelle settimane" to write
 
-$ ./elaborate --assistant ./assistente m.cpl
+$ ./cpl2-elaborate --assistant ./assistente m.cpl
 m.cpl:2: =? "restituisce il massimo di a" ko
   checks: 0 post, 1 test (run)
   m:11: test trovaMax failed: expected -1, got 0
@@ -80,7 +80,7 @@ Il codice di `trovaMax` non è stato toccato: correggerlo spetta a chi l'ha scri
 `result := iif(a.Len > 0, a[0], nil)` l'impronta non corrisponde più, e la domanda torna da esaminare:
 
 ```
-$ ./elaborate --list m.cpl
+$ ./cpl2-elaborate --list m.cpl
 m.cpl:2: =? "restituisce il massimo di a" outdated
 m.cpl:14: =? "il numero di giorni di quelle settimane" open
 ```
@@ -222,7 +222,7 @@ var ? vuoto := []
 ```
 
 ```
-$ ./elaborate m.cpl
+$ ./cpl2-elaborate m.cpl
 m.cpl:2: ? x: int
 m.cpl:4: ? n: int
 m.cpl:5: ? nomi: array[str]
@@ -292,7 +292,7 @@ end
 ```
 
 ```
-$ ./elaborate m.cpl
+$ ./cpl2-elaborate m.cpl
 m.cpl:3: modifies of leggi: letti
 m.cpl:6: modifies of prossimo: letti
 m.cpl:6: reads of prossimo: letti, totale
@@ -305,13 +305,13 @@ e modificata compare in tutte e due. (`verify` accetta anche `reads totale modif
 In un metodo le liste contengono anche gli attributi, `modifies this.zzz, xxx`.
 
 `--effects` fa solo questo lavoro; `--list`, `--dry-run` e `--line` (la riga della firma) valgono come per i tipi. Le liste si riempiono dopo i tipi, e non
-cambiano l'impronta delle domande. Per rifare una lista quando il codice è cambiato si rimette il `?`; per vederla soltanto, `verify --effects`.
+cambiano l'impronta delle domande. Per rifare una lista quando il codice è cambiato si rimette il `?`; per vederla soltanto, `cpl2-verify --effects`.
 
 ## 4. Il comando
 
 ```
-$ ./elaborate -h
-usage: elaborate [options] <source>
+$ ./cpl2-elaborate -h
+usage: cpl2-elaborate [options] <source>
 writes the code asked by -? "...", answers the questions =? "...", deduces the types ? and fills reads ? and modifies ? of a cpl2 source
   --list         list the marks and write nothing
   --line         <n>: only the mark on line n, whatever its verdict
@@ -327,7 +327,7 @@ writes the code asked by -? "...", answers the questions =? "...", deduces the t
 ```
 
 Senza `--line` lavora sui tipi `?`, sulle liste `reads ?` e `modifies ?`, sui `-?`, sui `=?` aperti e su quelli scaduti. Uscita: `0` tutto fatto (anche con esiti `ko` e `ask`), `1` qualcosa è
-rimasto com'era, `2` errore nella riga di comando o sorgente che non si compila. `compiler`, `verify` e `interpreter` devono stare
+rimasto com'era, `2` errore nella riga di comando o sorgente che non si compila. `cpl2-comp`, `cpl2-verify` e `cpl2` devono stare
 accanto a `elaborate`; `verify` ha bisogno di `z3`.
 
 Il sorgente si scrive **una volta sola**, alla fine, e solo se nel frattempo non è cambiato: altrimenti `elaborate: m.cpl has changed in the
@@ -348,7 +348,7 @@ Con Claude Code si fa con due opzioni: `--tools ""` toglie gli strumenti, `--saf
 comando con cui `elaborate` è stato provato:
 
 ```sh
-./elaborate --assistant 'claude -p --safe-mode --tools "" --no-session-persistence' m.cpl
+./cpl2-elaborate --assistant 'claude -p --safe-mode --tools "" --no-session-persistence' m.cpl
 ```
 
 Per ogni `=?` l'assistente è chiamato due volte. La prima volta vede il codice **senza la frase e senza commenti** e dice che cosa fa; la
@@ -359,7 +359,7 @@ seconda riceve la frase, il sorgente e quella descrizione. Chi legge subito la f
 Se la risposta c'è già, scritta a mano o da un assistente con cui si sta lavorando, si consegna senza lanciarne un altro:
 
 ```
-$ ./elaborate --line 2 --answer risposta.txt m.cpl
+$ ./cpl2-elaborate --line 2 --answer risposta.txt m.cpl
 m.cpl:2: =? "restituisce il massimo di a" rejected: 'verdict ok', but laws or tests fail:
   m:11: test trovaMax failed: expected -1, got 0
 ```
@@ -367,7 +367,7 @@ m.cpl:2: =? "restituisce il massimo di a" rejected: 'verdict ok', but laws or te
 I controlli sono gli stessi, ma il tentativo è uno solo: se la risposta è rifiutata il sorgente resta com'era e l'uscita è 1. Serve `--line`,
 perché una risposta riguarda un segno solo; `-` al posto del file legge da stdin.
 
-`./elaborate --line 2 --code m.cpl` stampa il codice a cui si riferisce la domanda, senza la frase e senza commenti: serve a farlo
+`./cpl2-elaborate --line 2 --code m.cpl` stampa il codice a cui si riferisce la domanda, senza la frase e senza commenti: serve a farlo
 descrivere da chi non sa che cosa dovrebbe fare.
 
 ### La skill per Claude Code
@@ -448,7 +448,7 @@ Quale prova scegliere:
 `verify` elenca le domande che non sono `ok` (con `--all` anche quelle) e ne fa un riepilogo:
 
 ```
-$ ./verify m
+$ ./cpl2-verify m
 m:6: operand not proved
   possible counterexample: a = <other value>
 m:16: overflow refuted

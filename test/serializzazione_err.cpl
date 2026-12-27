@@ -1,6 +1,6 @@
 -- serializzazione: il caso non preso (solo compilazione; i casi presi sono in fondo a
 -- test/serializzazione.cpl). Eseguito a mano:
---   $ ./interpreter test/serializzazione_err
+--   $ ./cpl2 test/serializzazione_err
 --   serializzazione_err:12: Save: cannot serialize <func str serializzazione_err.f() -- pcode> at value[0]
 -- con uscita 1
 import file

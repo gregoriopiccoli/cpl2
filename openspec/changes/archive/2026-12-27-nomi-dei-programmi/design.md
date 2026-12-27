@@ -6,6 +6,7 @@ Contato il 2026-12-27 nei file sotto git, senza le change archiviate: 269 `./int
 Nel codice i nomi contano in pochi posti: `ricerca::programma(argv[0], "compiler")` e `strumento("verify")` cercano i programmi accanto, `runtest.c` li lancia, i testi d'uso li stampano, `parser.c` li scrive nella prima riga dei file di `--native`.
 
 ## Decisioni
+D2 e D3 confermate dal proprietario il 2026-12-27, con la cancellazione dei cinque eseguibili vecchi.
 
 ### D1. I nomi
 Quelli confermati con `cartella-lib` (D9). L'interprete e' `cpl2` senza altro, perche' e' il programma che si usa di piu'. Trattino e non punto: su Windows `cpl2.comp` sembrerebbe un file con estensione `.comp`, e `cpl2.exe` accanto a `cpl2.comp.exe` si legge male.

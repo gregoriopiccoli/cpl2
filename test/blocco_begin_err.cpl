@@ -30,7 +30,7 @@
 --   end
 -- e6.cpl:3:11: name 'z' is already declared outside this block
 --
--- il listato (./asm) di begin "ordina" / ? 1 / end:
+-- il listato (./cpl2-asm) di begin "ordina" / ? 1 / end:
 --   LINE 1
 --   BEGIN ordina
 --   LINE 2

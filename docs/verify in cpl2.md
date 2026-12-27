@@ -2,7 +2,7 @@
 
 `verify` prova a dimostrare, **senza eseguire niente**, che un programma cpl2 non si fermerà su un
 contratto falso o su un errore a runtime. Quando non ci riesce, cerca un **controesempio**: valori
-degli ingressi che portano all'errore.
+degli ingressi che portano all'errore. Il comando è `cpl2-verify`; `verify`, in queste pagine, è lo strumento.
 
 Questo manuale descrive:
 
@@ -21,14 +21,14 @@ reali. Il modulo degli esempi si chiama `m`.
 ## 1. Uso
 
 ```sh
-./compiler prog.cpl
-./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
-./verify --all prog           # elenca anche gli obblighi dimostrati
-./verify --solver /path/z3 prog
-./verify --path ../comuni prog  # cerca anche li' i moduli importati (-p, ripetibile)
-./verify --no-overflow prog     # non controlla gli overflow degli interi
-./verify --types prog           # solo i tipi dedotti delle variabili dichiarate con ? o any
-./verify --effects prog         # solo le variabili del modulo che ogni funzione legge e modifica
+./cpl2-comp prog.cpl
+./cpl2-verify prog.pcd               # il .pcd si puo' omettere: ./cpl2-verify prog
+./cpl2-verify --all prog             # elenca anche gli obblighi dimostrati
+./cpl2-verify --solver /path/z3 prog
+./cpl2-verify --path ../comuni prog  # cerca anche li' i moduli importati (-p, ripetibile)
+./cpl2-verify --no-overflow prog     # non controlla gli overflow degli interi
+./cpl2-verify --types prog           # solo i tipi dedotti delle variabili dichiarate con ? o any
+./cpl2-verify --effects prog         # solo le variabili del modulo che ogni funzione legge e modifica
 ```
 
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
@@ -94,7 +94,7 @@ end
 ```
 
 ```
-$ ./verify m
+$ ./cpl2-verify m
 m:2: operand refuted
   counterexample: a = nil, b = nil
 m:2: overflow refuted
@@ -269,7 +269,7 @@ end
 ```
 
 ```
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:5: type of u refuted
   found float, expected int|str
   counterexample: x = <other value>, i = nil, n = 0, s = <other value>
@@ -309,7 +309,7 @@ end
 ```
 
 ```
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:5: type of genere proved
 m:6: type of genere refuted
   found int, expected Persona.sesso
@@ -377,7 +377,7 @@ end
 ```
 
 ```
-$ ./verify --all es
+$ ./cpl2-verify --all es
 ...
 es:7: class beta proved
 es:11: class cattura refuted
@@ -437,7 +437,7 @@ end
 ```
 
 ```
-$ ./verify mem
+$ ./cpl2-verify mem
 mem:8: name conto refuted
 mem:13: member q of C refuted
   counterexample: c = <other value>
@@ -478,7 +478,7 @@ Le garanzie:
   **supponendo che ogni chiamata precedente ritorni normalmente** (come si suppone che passino i
   controlli impliciti precedenti).
 - **`proved assuming laws`** vale quanto le leggi usate: `verify` non le dimostra, le prende per vere.
-  `./interpreter -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
+  `./cpl2 -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
   restano nascoste come loro.
 - **`proved assuming attributes`** vale per ogni programma salvo due casi rari: un oggetto ancora in
   costruzione, il cui attributo `T!` è letto prima che il suo valore iniziale sia scritto (succede solo
@@ -549,7 +549,7 @@ end
 ```
 
 ```
-$ ./verify m
+$ ./cpl2-verify m
 m:6: overflow refuted
   counterexample: i = 9223372036854775708
 m:10: operand not proved
@@ -636,7 +636,7 @@ end
 ```
 
 ```
-$ ./verify --all chi
+$ ./cpl2-verify --all chi
 chi:3: assert proved
 chi:11: assert not proved
 verify: 1 proved, 0 refuted, 1 not proved
@@ -667,7 +667,7 @@ end
 ```
 
 ```
-$ ./verify cic
+$ ./cpl2-verify cic
 cic:2: for i refuted
   counterexample: n = 0
 cic:3: overflow not proved
@@ -693,7 +693,7 @@ end
 ```
 
 ```
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:3: operand proved
 m:3: post not proved
   possible counterexample: n = 0
@@ -728,7 +728,7 @@ end
 ```
 
 ```
-$ ./verify m
+$ ./cpl2-verify m
 verify: 20 proved, 0 refuted, 0 not proved
 ```
 
@@ -805,7 +805,7 @@ end
 ```
 
 ```
-$ ./verify es3
+$ ./cpl2-verify es3
 es3:11: pre of p refuted
 es3:13: arguments of p refuted
   error: parameter 'c' not found calling p
@@ -863,7 +863,7 @@ end
 ```
 
 ```
-$ ./verify m
+$ ./cpl2-verify m
 m:12: pre of conto.preleva refuted
 m:17: pre of conto.preleva not proved
   possible counterexample: c = <other value>
@@ -919,7 +919,7 @@ end
 ```
 
 ```
-$ ./verify an
+$ ./cpl2-verify an
 an:20: call of Animal.Mangia not proved
   reason: Lupo.Mangia takes Carne c, Mucca.Mangia takes Erba c
 verify: 6 proved, 0 refuted, 1 not proved
@@ -995,11 +995,11 @@ prova()
 ```
 
 ```
-$ ./verify as
+$ ./cpl2-verify as
 as:13: implementation of t1 refuted
   error: abstract function called
 verify: 2 proved, 1 refuted, 0 not proved
-$ ./interpreter -c as
+$ ./cpl2 -c as
 6
 as:1: abstract function called
 ```
@@ -1044,7 +1044,7 @@ end
 ```
 
 ```
-$ ./verify --no-overflow m
+$ ./cpl2-verify --no-overflow m
 m:12: pre of Conto.Preleva refuted
   counterexample: importo = 999, this.saldo = 0
 m:13: post of Conto.Preleva refuted
@@ -1086,11 +1086,11 @@ prova({})
 ```
 
 ```
-$ ./verify vn
+$ ./cpl2-verify vn
 vn:9: constraint T of somma refuted
   counterexample: v = 0
 verify: 2 proved, 1 refuted, 0 not proved
-$ ./interpreter -c vn
+$ ./cpl2 -c vn
 2
 1
 vn:9: proc vn.somma: dict[any] does not satisfy the constraint array[any] of T
@@ -1171,7 +1171,7 @@ end
 ```
 
 ```
-$ ./verify --all es2
+$ ./cpl2-verify --all es2
 es2:4: argument find of At refuted
   found int, expected str!
   counterexample: i = 0, s = nil
@@ -1227,7 +1227,7 @@ end
 ```
 
 ```
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:5: operand proved
 m:14: operand proved assuming attributes
 m:15: operand proved
@@ -1274,7 +1274,7 @@ Leggere `q.x` non esegue codice: una variabile di `q` è un valore qualunque del
 effetti di una chiamata). L'obbligo `name x of q` si decide senza risolutore, come `class C`: `q.z` con
 `z` `local` in `q`, `q.k := 2` con `k` costante, `from q import zz` con `zz` che `q` non dichiara sono
 `refuted`. Un modulo che non c'è o ha errori di compilazione è `import q refuted`; dopo, il programma
-si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./verify
+si verifica come se ci fosse. I moduli letti non si verificano: i loro obblighi si vedono con `./cpl2-verify
 q`.
 
 Ogni altra chiamata è **opaca**: `inherited`,
@@ -1363,7 +1363,7 @@ end
 ```
 
 ```
-$ ./verify --all copia
+$ ./cpl2-verify --all copia
 copia:5: pre of File.Open proved
 copia:6: pre of File.Eof proved
 copia:7: pre of File.Read proved
@@ -1423,7 +1423,7 @@ end
 ```
 
 ```
-$ ./verify --all rete
+$ ./cpl2-verify --all rete
 rete:4: pre of Socket.Bind proved
 rete:5: pre of Socket.Listen not proved
 rete:9: pre of Socket.Bind proved
@@ -1464,7 +1464,7 @@ end
 ```
 
 ```
-$ ./verify --all archivi
+$ ./cpl2-verify --all archivi
 archivi:5: pre of Zip.Extract proved
 archivi:10: pre of Zip.Extract refuted
 archivi:13: for each proved
@@ -1495,7 +1495,7 @@ end
 ```
 
 ```
-$ ./verify --all lancia
+$ ./cpl2-verify --all lancia
 lancia:5: operand proved
 lancia:6: pre of Pipe.ReadAll proved
 lancia:7: pre of os.Exec not proved
@@ -1578,7 +1578,7 @@ end
 ```
 
 ```
-$ ./verify --all cs
+$ ./cpl2-verify --all cs
 cs:2: modifiable proved assuming containers
 cs:2: type of element proved assuming containers
 cs:3: modifiable proved assuming containers
@@ -1650,7 +1650,7 @@ end
 ```
 
 ```
-$ ./verify cc
+$ ./cpl2-verify cc
 cc:7: overflow not proved
   possible counterexample: n = 9223372036854775807, this.saldo = 1
 cc:11: overflow not proved
@@ -1689,7 +1689,7 @@ end
 ```
 
 ```
-$ ./verify --all at
+$ ./cpl2-verify --all at
 at:9: assert proved
 at:11: class punto proved
 at:14: operand proved assuming attributes
@@ -1730,7 +1730,7 @@ end
 ```
 
 ```
-$ ./verify ind
+$ ./cpl2-verify ind
 ind:5: index refuted
   counterexample: a = <other value>, i = 0, d = <other value>, k = <other value>
 ind:9: key not proved
@@ -1785,7 +1785,7 @@ end
 ```
 
 ```
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:9: assert proved
 m:10: operand proved
 m:10: assert proved assuming laws
@@ -1830,7 +1830,7 @@ elenca con il motivo (sezione 7). Una legge falsa rende "dimostrato" quello che 
 
 ## 7. Diagnosi
 
-`VERIFY_UNITA=1 ./verify m` elenca su stderr le unità trovate, con l'intervallo del p-code, la testa
+`VERIFY_UNITA=1 ./cpl2-verify m` elenca su stderr le unità trovate, con l'intervallo del p-code, la testa
 (`pre` e salvataggi di `old`) e la coda (`post`):
 
 ```

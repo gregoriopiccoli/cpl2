@@ -83,10 +83,10 @@ def programma(r):
     return re.sub(r'^(\s*)((?:\w+ := )?(\w+)\.(?:Accept|Recv|ReadLine|Read)\()', r'\1\3.SetTimeout(5); \2', '\n'.join(p) + '\n', flags=re.M)
 
 def prova(seme):
-    d, igc, ver = sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else QUI + '/verify'
+    d, igc, ver = sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else QUI + '/cpl2-verify'
     n = f'so{seme}'; src = f'{d}/{n}.cpl'
     testo = programma(random.Random(seme)); open(src, 'w').write(testo)
-    c = subprocess.run([QUI + '/compiler', src], capture_output=True, text=True)
+    c = subprocess.run([QUI + '/cpl2-comp', src], capture_output=True, text=True)
     if c.returncode: return seme, 'NON COMPILA ' + c.stderr[:300], 0, 0
     v = subprocess.run([ver, '--all', f'{d}/{n}'], capture_output=True, text=True, timeout=300)
     if 'verify: ' not in v.stdout: return seme, 'VERIFY ' + v.stderr[:300], 0, 0

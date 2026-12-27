@@ -200,9 +200,9 @@ var any q := f.Retrieve()
 ''')
     atteso = [p.d + '/app/', 'true', '7 /', '5', p.d + '/app/']
     os.mkdir(p.d + '/bin')                  # --jit cerca il compilatore accanto all'interprete
-    shutil.copy(INT, p.d + '/bin/interpreter')
-    shutil.copy(COMP, p.d + '/bin/compiler')
-    int_rel = 'bin/interpreter'
+    shutil.copy(INT, p.d + '/bin/cpl2')
+    shutil.copy(COMP, p.d + '/bin/cpl2-comp')
+    int_rel = 'bin/cpl2'
     for cmd in [int_rel + ' --jit app/m', int_rel + ' app/m', 'cd app && ../' + int_rel + ' m', 'cd app && touch -d "+5 sec" util.cpl && ../' + int_rel + ' --jit m.pcd']:
         r = subprocess.run(['bash', '-c', cmd], cwd=p.d, capture_output=True, text=True)
         uguale((cmd, atteso, ''), (cmd, r.stdout.splitlines(), r.stderr))

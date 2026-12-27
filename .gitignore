@@ -2,12 +2,12 @@
 /tmp/*
 
 # programmi compilati da make e dai test in C/C++ (solo nella cartella principale)
-/asm
-/compiler
-/elaborate
-/interpreter
+/cpl2-asm
+/cpl2-comp
+/cpl2-elaborate
+/cpl2
 /runtest
-/verify
+/cpl2-verify
 /cli_test
 /gc_test
 /jit_test
@@ -24,7 +24,7 @@
 !/test/pcd_vecchi/*.pcd
 !/test/native_v4/*.pcd
 
-# librerie native e il C++ generato da compiler --native. Quelli di test/native_v<n>/ si conservano
+# librerie native e il C++ generato da cpl2-comp --native. Quelli di test/native_v<n>/ si conservano
 /*.so
 /*.dll
 /*_native.cpp

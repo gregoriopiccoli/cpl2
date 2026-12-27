@@ -37,7 +37,7 @@ end
 ```
 
 ```sh
-./compiler --build geo.cpl
+./cpl2-comp --build geo.cpl
 ```
 
 Da `geo.cpl` nascono quattro file:
@@ -228,9 +228,9 @@ compilata continua a funzionare con gli interpreti più nuovi.
 
 | per | serve |
 |---|---|
-| tradurre (`--native`) | `compiler` |
-| creare la libreria (`--build`) | anche un compilatore C++17 e gli header di cpl2, che stanno accanto a `compiler` |
-| eseguire | `interpreter`, il `.pcd` e la libreria: niente compilatori |
+| tradurre (`--native`) | `cpl2-comp` |
+| creare la libreria (`--build`) | anche un compilatore C++17 e gli header di cpl2, che stanno accanto a `cpl2-comp` |
+| eseguire | `cpl2`, il `.pcd` e la libreria: niente compilatori |
 
 La libreria vale per un solo sistema e processore; il `.pcd` va ovunque. Finora la traduzione è stata provata solo su Linux
 con `g++`.

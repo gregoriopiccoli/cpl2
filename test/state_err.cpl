@@ -1,4 +1,4 @@
--- change istruzione-state: uno state falso non preso. Con ./interpreter state_err, su stderr
+-- change istruzione-state: uno state falso non preso. Con ./cpl2 state_err, su stderr
 --   state_err:7: state: f is not in state file.File.Opened
 -- e uscita 1. Gli errori a runtime presi stanno in state.cpl; quelli di compilazione sono qui sotto
 --

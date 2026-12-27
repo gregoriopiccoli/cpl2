@@ -9,14 +9,14 @@ Definire quali controlli fa l'interprete durante l'esecuzione: niente senza opzi
 Senza `--typecheck`, `--contracts`, `--laws` e `--check` l'interprete SHALL NOT controllare i tipi, SHALL NOT valutare le condizioni dei contratti e SHALL NOT eseguire i test.
 
 #### Scenario: un assert falso
-- **WHEN** un programma ha `assert 1 = 2` e poi `? "fine"`, e si esegue `./interpreter m`
+- **WHEN** un programma ha `assert 1 = 2` e poi `? "fine"`, e si esegue `./cpl2 m`
 - **THEN** stampa `fine` e il codice d'uscita e' 0
 
 ### Requirement: L'opzione dei contratti
 Con `--contracts` l'interprete SHALL controllare `pre`, `post` (scritti ed ereditati), `assert`, `assume`, `invariant`, `state` e gli stati di classe di metodi e attributi, e SHALL NOT per questo controllare i tipi.
 
 #### Scenario: un pre violato
-- **WHEN** `f` ha `pre n > 0` e si esegue `./interpreter --contracts m`, che chiama `f(0)`
+- **WHEN** `f` ha `pre n > 0` e si esegue `./cpl2 --contracts m`, che chiama `f(0)`
 - **THEN** l'esecuzione si ferma con `pre failed`
 
 ### Requirement: Gli errori che restano sempre

@@ -7,7 +7,7 @@ import random,subprocess,sys,os,re
 from concurrent.futures import ThreadPoolExecutor
 primo,quanti,dirp,interp=int(sys.argv[1]),int(sys.argv[2]),*map(os.path.abspath,sys.argv[3:5])
 ver=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 else None
-comp=os.path.join(os.path.dirname(os.path.abspath(__file__)),"compiler")
+comp=os.path.join(os.path.dirname(os.path.abspath(__file__)),"cpl2-comp")
 os.makedirs(dirp,exist_ok=True)
 class Err(Exception):
     def __init__(s,riga,msg): s.riga,s.msg=riga,msg

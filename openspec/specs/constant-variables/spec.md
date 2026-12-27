@@ -135,7 +135,7 @@ valore. Un `@<nome>` su una costante SHALL fallire con `@<nome>: a constant cann
 - **THEN** il `catch` riceve `k: a constant cannot be assigned` e `k` vale ancora `1`
 
 #### Scenario: sessione interattiva
-- **WHEN** `./interpreter -i` legge `const int k := 1`, poi `k := 2`, poi `? k`
+- **WHEN** `./cpl2 -i` legge `const int k := 1`, poi `k := 2`, poi `? k`
 - **THEN** stampa su stderr una riga che contiene `k: a constant cannot be assigned`, la sessione continua e stampa `1`
 
 ### Requirement: Costanti nei blocchi

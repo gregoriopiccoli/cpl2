@@ -1,6 +1,6 @@
 // elaborate: svolge i -? ed esamina i =? di un sorgente cpl2 con un assistente esterno (change elaborazione).
 //
-//   ./elaborate prog.cpl            riscrive prog.cpl: -? diventa codice sotto un =?, =? riceve prove ed esito
+//   ./cpl2-elaborate prog.cpl            riscrive prog.cpl: -? diventa codice sotto un =?, =? riceve prove ed esito
 //
 // L'assistente e' un comando scelto dall'utente: riceve la richiesta su stdin e risponde su stdout con pezzi di
 // testo. Non scrive file: le voci le controlla e le mette al loro posto questo programma, quindi l'esame di un =?
@@ -53,7 +53,7 @@ static const cliOpzione tabOpzioni[]={
 static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
 
 static void uso(FILE* f){
-  fprintf(f,"usage: elaborate [options] <source>\n"
+  fprintf(f,"usage: cpl2-elaborate [options] <source>\n"
             "writes the code asked by -? \"...\", answers the questions =? \"...\", deduces the types ? and fills reads ? and modifies ? of a cpl2 source\n");
   for (const cliOpzione& o:tabOpzioni) {
     string n=string("--")+o.lungo+(o.corto?string(", -")+o.corto:"");
@@ -353,7 +353,7 @@ static void copiaModuli(const fs::path& origine,const fs::path& rel,const vector
       fs::create_directories(qui.parent_path(),e);
       scriviFile(qui,s);
       copiaModuli(origine,r.parent_path(),dividi(s),visti);
-      lancia(strumento("compiler")+" "+jitQuota(qui.string()),"","",lavoro/"mod.out",lavoro/"mod.err",0);
+      lancia(strumento(ricerca::COMPILATORE)+" "+jitQuota(qui.string()),"","",lavoro/"mod.out",lavoro/"mod.err",0);
     } else if (fs::exists(pcd,e)) { fs::create_directories(qp.parent_path(),e); fs::copy_file(pcd,qp,e); }
     else if (string p; ricerca::inRadici(nome,radici,p)) guardaLibreria(p,visti);
     if (leggiFile(qp,s)) { cercaPericolosi(s); }
@@ -376,7 +376,7 @@ static Compilato compila(const vector<string>& righe){
   Compilato c;
   fs::path cpl=lavoro/(nomeBase+".cpl"), pcd=lavoro/(nomeBase+".pcd");
   scriviFile(cpl,unisci(righe));
-  int rc=lancia(strumento("compiler")+" "+jitQuota(nomeBase+".cpl"),lavoro,"",lavoro/"comp.out",lavoro/"comp.err",0);
+  int rc=lancia(strumento(ricerca::COMPILATORE)+" "+jitQuota(nomeBase+".cpl"),lavoro,"",lavoro/"comp.out",lavoro/"comp.err",0);
   leggiFile(lavoro/"comp.err",c.errori);
   c.ok=rc==0;
   if (!c.ok) { if (c.errori.empty()) c.errori="the compiler could not be run"; return c; }
@@ -716,7 +716,7 @@ static Prove prova(const vector<string>& righe,int rigaDomanda){
   }
   string out,err;
   // verify
-  int rc=lancia(strumento("verify")+opzioniPath()+" --all "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento(ricerca::VERIFICATORE)+opzioniPath()+" --all "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   if (rc==0 || rc==1) {
     P.verificato=true;
@@ -737,7 +737,7 @@ static Prove prova(const vector<string>& righe,int rigaDomanda){
   } else P.nota="verify not available: "+rifila(err);
   // leggi e test
   if (usaFile && !runOpzione) { P.nota=string("not run: the program uses the module ")+usaFile+" (--run to run it)"; return P; }
-  rc=lancia(strumento("interpreter")+opzioniPath()+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
+  rc=lancia(strumento(ricerca::INTERPRETE)+opzioniPath()+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
 #ifdef _WIN32
             "NUL","NUL",
 #else
@@ -959,7 +959,7 @@ static vector<TipoIgnoto> tipiIgnoti(const Testo& T){
 struct Verificato { bool ok=false; string errore; multiset<string> confutati,aperti; };
 static vector<string> tipiDedotti(){       // verify --types sul programma compilato per ultimo
   string out;
-  lancia(strumento("verify")+opzioniPath()+" --types "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  lancia(strumento(ricerca::VERIFICATORE)+opzioniPath()+" --types "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out);
   return dividi(out);
 }
@@ -967,7 +967,7 @@ static bool nonAdatto(const string& r){return r.size()>10 && r.compare(r.size()-
 static Verificato verifica(){             // il programma compilato per ultimo
   Verificato v;
   string out,err;
-  int rc=lancia(strumento("verify")+opzioniPath()+" "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento(ricerca::VERIFICATORE)+opzioniPath()+" "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   v.ok=rc==0 || rc==1;
   if (!v.ok) { v.errore=rifila(err); return v; }
@@ -1100,7 +1100,7 @@ static int riempiListe(vector<string>& righe,int soloRiga,bool& cambiato){
   for (const ListaIgnota& x:listeIgnote(analizza(righe))) if (soloRiga==0 || x.riga==soloRiga) L.push_back(x);
   if (L.empty()) return 0;
   string out,err;
-  int rc=lancia(strumento("verify")+opzioniPath()+" --effects "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento(ricerca::VERIFICATORE)+opzioniPath()+" --effects "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   map<pair<int,bool>,pair<string,string>> liste;                  // riga, modifies -> nome, lista
   for (const string& r:dividi(out)) {                             // m:5: reads of f: a, b
@@ -1230,7 +1230,7 @@ int main(int argc,char** argv){
   const string aCapo=originale.find("\r\n")!=string::npos?"\r\n":"\n";
   nomeBase=file.stem().string();
   radice=ricerca::eseguibile(argv[0]).parent_path();
-  for (const char* s:{"compiler","verify","interpreter"}) {
+  for (const char* s:{ricerca::COMPILATORE,ricerca::VERIFICATORE,ricerca::INTERPRETE}) {
 #ifdef _WIN32
     fs::path p=radice/(string(s)+".exe");
 #else

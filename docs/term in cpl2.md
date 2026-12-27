@@ -5,7 +5,7 @@ colori. È la base per fare menu, liste ed editor a caratteri. Il modulo non ha 
 
 La descrizione breve di ogni funzione è in `nativi/term.cpl`.
 
-Ogni blocco `cpl2` è un programma intero. Quelli seguiti da un blocco `output` stampano quello con `./interpreter -c`; gli altri usano lo schermo e si
+Ogni blocco `cpl2` è un programma intero. Quelli seguiti da un blocco `output` stampano quello con `./cpl2 -c`; gli altri usano lo schermo e si
 provano in un terminale.
 
 ## Indice
@@ -48,7 +48,7 @@ prima sullo schermo: `Draw` confronta e scrive solo quello che è cambiato, quin
 uno schermo di 200 colonne per 50 righe).
 
 `Open` dà `false` quando non c'è un terminale adatto, per esempio in un programma lanciato da un servizio. Usa il terminale del processo e non lo
-standard input: funziona anche con `cat dati.txt | ./interpreter prog`.
+standard input: funziona anche con `cat dati.txt | ./cpl2 prog`.
 
 `term` non è una parola riservata: chi non importa il modulo può chiamare così una variabile.
 
@@ -288,7 +288,7 @@ Non si controlla che il terminale sia aperto, né che gli stili usati in `Draw` 
 
 ## 13. Cosa non c'è ancora
 
-- Finestre, campi, liste e pulsanti pronti.
+- Finestre, campi, liste e pulsanti: li dà la libreria `tui`, scritta sopra questo modulo (`docs/tui in cpl2.md`).
 - Un testo incollato arriva come tanti tasti, uno per carattere.
 - I 256 colori e i colori RGB; il titolo della finestra; gli appunti.
 - Aspettare insieme un tasto e un'altra cosa, come un `Socket` o un `Pipe`: per ora si alternano attese brevi.

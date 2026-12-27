@@ -16,7 +16,7 @@ func, proc, classi, enum, type, import) e i valori assegnati SHALL restare visib
 successivi.
 
 #### Scenario: stato fra due pezzi
-- **WHEN** lo standard input di `./interpreter -i` contiene le righe `var int x := 3` e `? x + 1`
+- **WHEN** lo standard input di `./cpl2 -i` contiene le righe `var int x := 3` e `? x + 1`
 - **THEN** lo standard output e' `4` e il codice di uscita e' 0
 
 #### Scenario: pezzo su piu' righe
@@ -68,7 +68,7 @@ Quando lo standard input e' un terminale la sessione SHALL stampare sullo standa
 input non e' un terminale SHALL NOT stampare alcun prompt.
 
 #### Scenario: input da file
-- **WHEN** l'utente esegue `./interpreter -i < script.cpl` con `script.cpl` che contiene `? "ciao"`
+- **WHEN** l'utente esegue `./cpl2 -i < script.cpl` con `script.cpl` che contiene `? "ciao"`
 - **THEN** lo standard output e' esattamente `ciao` seguito da un a capo
 
 ### Requirement: Fine della sessione
@@ -94,11 +94,11 @@ stato raggiunto. Un file che non si carica SHALL essere riportato come oggi, con
 sessione.
 
 #### Scenario: ispezione dopo il programma
-- **WHEN** `prog.cpl` dichiara `var int totale := 10`, e' compilato, e lo standard input di `./interpreter -i prog.pcd` contiene `? totale * 2`
+- **WHEN** `prog.cpl` dichiara `var int totale := 10`, e' compilato, e lo standard input di `./cpl2 -i prog.pcd` contiene `? totale * 2`
 - **THEN** lo standard output e' `20`
 
 #### Scenario: programma che fallisce
-- **WHEN** `prog.cpl` contiene `var int a := 7` e `? 1 div 0`, e lo standard input di `./interpreter -i prog.pcd` contiene `? a`
+- **WHEN** `prog.cpl` contiene `var int a := 7` e `? 1 div 0`, e lo standard input di `./cpl2 -i prog.pcd` contiene `? a`
 - **THEN** su stderr compare `prog:2: integer division by zero`, lo standard output e' `7` e il codice di uscita e' 0
 
 ### Requirement: Gli import della sessione
@@ -107,7 +107,7 @@ Gli `import` della sessione SHALL cercare i moduli relativi alla directory del p
 con `-i`; senza programma, relativi alla directory corrente.
 
 #### Scenario: modulo accanto al programma
-- **WHEN** `dir/prog.pcd` e `dir/m.pcd` esistono, `m` dichiara `var int v := 5`, e lo standard input di `./interpreter -i dir/prog.pcd` contiene `import m` e `? m.v`
+- **WHEN** `dir/prog.pcd` e `dir/m.pcd` esistono, `m` dichiara `var int v := 5`, e lo standard input di `./cpl2 -i dir/prog.pcd` contiene `import m` e `? m.v`
 - **THEN** lo standard output e' `5`
 
 ### Requirement: La sessione trova il compilatore accanto all'interprete
@@ -117,8 +117,8 @@ trovato come per `--jit`. Se il compilatore non c'e', la sessione SHALL stampare
 `jit: compiler not found: <percorso>` e SHALL terminare con codice di uscita 1 prima di leggere input.
 
 #### Scenario: interprete senza compilatore
-- **WHEN** l'interprete e' copiato da solo in un'altra directory e l'utente esegue `./interpreter -i`
-- **THEN** su stderr compare `jit: compiler not found: ` seguito dal percorso cercato e il codice di uscita e' 1
+- **WHEN** l'interprete e' copiato da solo in un'altra directory e l'utente esegue `./cpl2 -i`
+- **THEN** su stderr compare `jit: compiler not found: ` seguito dal percorso cercato, che finisce con `cpl2-comp`, e il codice di uscita e' 1
 
 ### Requirement: I comandi della sessione
 
@@ -159,5 +159,5 @@ Quando lo standard input e' un terminale la sessione SHALL stampare all'avvio, s
 Windows). Quando lo standard input non e' un terminale SHALL NOT stamparla.
 
 #### Scenario: input da file
-- **WHEN** l'utente esegue `./interpreter -i < script.cpl`
+- **WHEN** l'utente esegue `./cpl2 -i < script.cpl`
 - **THEN** stderr non contiene `interactive session`

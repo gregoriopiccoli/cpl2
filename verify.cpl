@@ -3,7 +3,7 @@
    VERIFY: COSA NON FA ANCORA (nota di progetto, 2026-12-20)
 
    Obiettivo del proprietario: verify deve fare tutti i controlli che l'interprete fa con -c
-   (./interpreter -c), e in generale prevedere ogni errore a runtime che si puo' decidere senza
+   (./cpl2 -c), e in generale prevedere ogni errore a runtime che si puo' decidere senza
    eseguire. Gli obblighi che verify conosce oggi sono in docs/verify in cpl2.md, sezione 3. Qui sotto, per
    argomento, quello che manca: cosa fa l'interprete, cosa fa verify oggi (di solito: niente, o un
    valore opaco che rende "not proved" cio' che ne dipende).

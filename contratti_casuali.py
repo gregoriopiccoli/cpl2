@@ -217,7 +217,7 @@ def main():
         esito_ver = {}
         if ver:
             open(base + 'v.cpl', 'w').write('\n'.join(lib) + '\n')
-            subprocess.run([QUI + '/compiler', base + 'v.cpl'], check=True)
+            subprocess.run([QUI + '/cpl2-comp', base + 'v.cpl'], check=True)
             t = subprocess.run([ver, '--all', '--no-overflow', base + 'v.pcd'], capture_output=True, text=True)
             ls = t.stdout.split('\n')
             for i, l in enumerate(ls):
@@ -260,8 +260,8 @@ def main():
         attesi = [re.sub(r'^(C\d\.\w pre \d+)$', r'pre: \1', a) for a in attesi]
         attesi = [re.sub(r'^C\d\.\w post (\d+)$', r'post: \1', a) for a in attesi]
         open(base + '.cpl', 'w').write('\n'.join(r) + '\n')
-        subprocess.run([QUI + '/compiler', base + '.cpl'], check=True)
-        t = subprocess.run([QUI + '/interpreter', '-c', base + '.pcd'], capture_output=True, text=True)
+        subprocess.run([QUI + '/cpl2-comp', base + '.cpl'], check=True)
+        t = subprocess.run([QUI + '/cpl2', '-c', base + '.pcd'], capture_output=True, text=True)
         male = []
         o = t.stdout.split('\n')[:-1]
         if o != attesi or t.returncode:

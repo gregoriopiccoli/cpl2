@@ -1,6 +1,6 @@
 -- test che falliscono (change leggi-e-test): solo compilazione, perche' runtest esegue i test completi
 -- con --laws e un test fallito li farebbe fallire. Verifica a mano:
---   ./compiler test/leggi_falliti.cpl && ./interpreter -l test/leggi_falliti.pcd
+--   ./cpl2-comp test/leggi_falliti.cpl && ./cpl2 -l test/leggi_falliti.pcd
 -- stdout: "inizio" e "fine"; stderr:
 --   leggi_falliti:51: law somma.zero failed for somma: a = 5
 --   leggi_falliti:51: law somma.zero failed for somma: a = -1

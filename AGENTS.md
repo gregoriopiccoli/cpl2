@@ -3,21 +3,21 @@
 Compiler + interpreter for a new language (`cpl2`). Flat single project: no packages, no CI,
 no README, no formatters. Sources at the repo root; code comments, grammar notes and commit
 messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
-runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
+runtime errors, usage, `--jit`, `runtest`, `cpl2-asm`) is in **English**; a new message must be too.
 
-The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
+The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `tui`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
 `generici`, `generatori`, `eventi`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `term`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
-changes. To recheck it: every ```` ```cpl2 ```` block is a whole program whose stdout with `./interpreter -c --jit` is the
+changes. To recheck it: every ```` ```cpl2 ```` block is a whole program whose stdout with `./cpl2 -c --jit` is the
 ` ```output ` block after it (`file=geo.cpl` marks a module to save beside it), and every row of the table in section 15
 is a source (`⏎` = newline) whose compile or run must print the quoted message; last done on 2026-12-25. Each manual describes
 the language as it runs today, with examples whose outputs were produced by running them, and ends
 with a "Cosa non c'è ancora" section. A change that alters documented behaviour, or does an item of
 those lists, updates the manual too. To recheck them, run the examples: compile each fenced block,
-compare a block followed by `verify` output (`$ ./verify ...` or `m:<line>: ...` lines) with what
-`./verify` prints, and the `? x -- value` comments and "Output" blocks with `./interpreter` (with and
+compare a block followed by `verify` output (`$ ./cpl2-verify ...` or `m:<line>: ...` lines) with what
+`./cpl2-verify` prints, and the `? x -- value` comments and "Output" blocks with `./cpl2` (with and
 without `-c`); many blocks are fragments continuing an earlier one, schemas (`<istruzioni>`) or
 intended errors. Last done on 2026-12-23 (after with-verify: three `verify` summaries, the output of
 `esempi di leggi.cpl` and the limits listed for `verify` were stale); before that on 2026-12-19 (after invarianti, const-profondo, risultato-assegnato): all
@@ -31,7 +31,7 @@ when the answer is yes. Free pcode number: **75** (change recupero-pcode; use it
 `<file>: unknown pcode 4: recompile the source`, exit 1. In `test/native_v4/conti.pcd` the one `DIV` was replaced by `IDIV` by hand. The change is archived as `2026-12-26-recupero-pcode`.
 
 A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
-`./interpreter prog.pcd`, without `--jit` and without recompiling, with the behaviour it had
+`./cpl2 prog.pcd`, without `--jit` and without recompiling, with the behaviour it had
 when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer allowed, and
 `--jit` is not the answer: it needs the source, which a user may not have. So, for every change:
 
@@ -60,16 +60,21 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 ## Build
 
 ```sh
-make                # -> interpreter, compiler, asm, runtest, verify, elaborate   (no clean/test target)
+make                # -> cpl2, cpl2-comp, cpl2-asm, runtest, cpl2-verify, cpl2-elaborate   + lib/*.pcd   (no clean/test target)
 ```
 
-- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
+- `cpl2` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
   archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `terminale.cpp` the full screen terminal, see "`term`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
-- `compiler`    = `cc parser.c`
-- `asm`         = `cc asm.c`
-- `runtest`     = `cc runtest.c` (the test runner, see "Tests")
-- `verify`      = `c++ -g -O2 verify.cpp` (the contract verifier, see "`verify`"; needs `z3` only to run)
-- `elaborate`   = `c++ -std=c++17 -g -O2 elaborate.cpp` (`-?` and `=?` through an assistant, see "Questions")
+- `cpl2-comp` = `cc parser.c`
+- `cpl2-asm` = `cc asm.c`
+- `runtest` = `cc runtest.c` (the test runner, see "Tests")
+- `cpl2-verify` = `c++ -g -O2 verify.cpp` (the contract verifier, see "`verify`"; needs `z3` only to run)
+- `cpl2-elaborate` = `c++ -std=c++17 -g -O2 elaborate.cpp` (`-?` and `=?` through an assistant, see "Questions")
+- **Names** (change nomi-dei-programmi, 2026-12-27; they were `interpreter`, `compiler`, `verify`, `elaborate`, `asm`: no aliases, owner's decision; archived changes keep the old ones). "The interpreter", "the compiler", `verify` and
+  `elaborate` in this file and in the manuals are the tools `cpl2`, `cpl2-comp`, `cpl2-verify`, `cpl2-elaborate`; the source files keep their names. In C++ the names are only in `ricerca.cpp` (`INTERPRETE`, `COMPILATORE`, `VERIFICATORE`), in C in `runtest.c`.
+  Messages keep the short prefixes (`verify: 3 proved...`, `elaborate:`, `jit:`), only `usage:` has the command. `raccordoApri` accepts the first line `// Generated by "compiler --native` too: files generated before must stay rewritable. The rule of `cpl2` in the
+  Makefile must keep its recipe, or `make` would build it from `cpl2.c`. Spec: `openspec/specs/program-names` (plus requirements in `jit-compilation`, `interactive-session`,
+  `message-language`, `module-search`, `native-build`); the change is archived as `2026-12-27-nomi-dei-programmi` with one open task, the check on Windows.
 - `lemon` must be installed; **any version will do.** The project pins no lemon version and never
   will — regenerate with whatever `lemon` is installed. Differences in the generated template
   boilerplate are not a problem: a newer lemon rewrites ~300 unrelated lines of `cpl2.c` and that's
@@ -83,11 +88,11 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
 ## Compiler — sources in argv, one `.pcd` per source
 
 ```sh
-./compiler fib.cpl primo.cpl          # cpl2 sources -> fib.pcd, primo.pcd
-./compiler < fib.cpl > fib.pcd        # no args: still reads stdin, still writes stdout
-./asm fib.pcd                         # binary p-code -> readable text (inspect only)
-./asm fib                             # name with no dot: tries fib, then fib.pcd
-./asm < fib.pcd                       # same, reading the p-code from stdin
+./cpl2-comp fib.cpl primo.cpl    # cpl2 sources -> fib.pcd, primo.pcd
+./cpl2-comp < fib.cpl > fib.pcd  # no args: still reads stdin, still writes stdout
+./cpl2-asm fib.pcd               # binary p-code -> readable text (inspect only)
+./cpl2-asm fib                   # name with no dot: tries fib, then fib.pcd
+./cpl2-asm < fib.pcd             # same, reading the p-code from stdin
 ```
 
 - With file arguments the compiler writes **nothing on stdout**: each source produces its own p-code
@@ -102,7 +107,7 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
   a failure other than "absent" (permissions) is **not** a fallback: `fib` unreadable reports `fib`,
   never silently compiles `fib.cpl`.
 - The **resolved** path — not the typed one — is what `srcFile` and `pcodePath()` receive, so
-  `./compiler fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl:` and still writes
+  `./cpl2-comp fib` resolving to `fib.cpl` gives diagnostics prefixed `fib.cpl:` and still writes
   `fib.pcd` (same stem, so the output name never changes). The `cannot open source: ...`
   diagnostic has no prefix and names every path that was actually tried, i.e. both `fib` and
   `fib.cpl` only when the fallback ran (`cannot open source: fib, fib.cpl: <reason>`); an
@@ -195,20 +200,20 @@ make                # -> interpreter, compiler, asm, runtest, verify, elaborate 
 - File format: one p-code per line, first char = `pcode + 31`, rest of line = operand (int or
   string). Note `P_PLUS` (1) encodes as a leading space.
 - Last line must be `PCODEEND 0`, otherwise `loadPcd` prints `<file> has errors!` and runs nothing.
-- `emit_asm` is hardcoded to `0` in `parse()`; `./asm` is the only way to get readable p-code.
+- `emit_asm` is hardcoded to `0` in `parse()`; `./cpl2-asm` is the only way to get readable p-code.
 
-## `asm` is a checker, not a pipeline stage
+## `cpl2-asm` is a checker, not a pipeline stage
 
-`asm.c` is only there to eyeball a `.pcd`: `./asm fib.pcd` prints the readable listing. It takes
+`asm.c` is only there to eyeball a `.pcd`: `./cpl2-asm fib.pcd` prints the readable listing. It takes
 **at most one path** and reads from it instead of stdin; with no argument (or the lone `-`) the old
-`./asm < fib.pcd` pipeline still works, and the listing goes to stdout in both modes — `asm` never
-writes a file. It declares no options, so `./asm -b fib.pcd` reports `-b` as unknown on stderr and
-exits 1; `--` ends option recognition, so `./asm -- -file.pcd` reads the file named `-file.pcd`. A
+`./cpl2-asm < fib.pcd` pipeline still works, and the listing goes to stdout in both modes — `cpl2-asm` never
+writes a file. It declares no options, so `./cpl2-asm -b fib.pcd` reports `-b` as unknown on stderr and
+exits 1; `--` ends option recognition, so `./cpl2-asm -- -file.pcd` reads the file named `-file.pcd`. A
 path it cannot open is reported on stderr and exits 1, naming the path **as typed**. As a second
 chance — like the interpreter's D2 rule, but as a fallback and not a derivation — when the typed
-path doesn't exist (ENOENT only) and its base name carries no dot, `asm` retries the same path with
+path doesn't exist (ENOENT only) and its base name carries no dot, `cpl2-asm` retries the same path with
 `.pcd` appended; the dot is looked for **in the base name only**, so `dir.d/x` still tries
-`dir.d/x.pcd`. An existing typed path always wins: `./asm x` reads `x`, never `x.pcd`.
+`dir.d/x.pcd`. An existing typed path always wins: `./cpl2-asm x` reads `x`, never `x.pcd`.
 It still contains the reverse pass (readable ->
 binary, keyed off the first line) and that round trip is byte-exact today, but nothing needs it — the
 interpreter reads the binary `.pcd` the compiler just wrote, so don't build anything on top of it.
@@ -217,12 +222,12 @@ The conversion exit codes are unchanged from the stdin-only days: 2 = binary -> 
 
 ## Running a program — one path, plus options
 
-`./interpreter [options] <path> [arguments]`: **options go before the path**; everything after it, `-c` and `--` included, belongs to
+`./cpl2 [options] <path> [arguments]`: **options go before the path**; everything after it, `-c` and `--` included, belongs to
 the program (`param`, change modulo-param). Options have a long and a short spelling: `--bench`/`-b` (misura), `--help`/`-h` (uso), `--gc`/`-g`
 (report GC), `--check`/`-c` (all the checks: types, contracts, tests), `--typecheck` and `--contracts` (long only, one kind each), `--jit` (only the long
 spelling: recompile stale sources, see below), `--no-native` (long only: ignore the native libraries), `--interactive`/`-i` (the session, see below), `--laws`/`-l`
 (run the program's `test` statements, with the contracts, see "Laws and tests"; not with `-b` or `-i`). `-b` e `-c` si possono
-combinare (`./interpreter -b -c fib.pcd` misura con tipi e contratti controllati, senza i test; lo stesso con `-i`).
+combinare (`./cpl2 -b -c fib.pcd` misura con tipi e contratti controllati, senza i test; lo stesso con `-i`).
 
 **Checks** (change opzioni-check): **without options nothing is checked**, neither types nor contracts (owner's decision, 2026-12-26); `-c` checks everything. Contracts are `pre`, `post` (inherited too), `assert`, `assume`,
 `invariant`, `state`, class states. Wherever this file says that a contract is checked, it means with `--contracts`, `-l` or `-c`; errors of operations, built-in arguments and the rules at `ENDCLASS` are always there. The compiler emits
@@ -235,18 +240,18 @@ options (88.581.947 without contracts written), 164.920.972 with `-c` as before.
 the change is archived as `2026-12-26-opzioni-check`.
 
 ```sh
-./compiler mio.cpl             # writes mio.pcd next to the source
-./interpreter mio.pcd          # single run; the .pcd can be omitted: ./interpreter mio
-./interpreter -b mio.pcd       # nanobench loop instead of a single run — ~30-60s for fib(34)
-./interpreter --bench mio.pcd  # same thing, long spelling
-./interpreter -c mio.pcd       # esegue controllando tutto: tipi, contratti, test
-./interpreter --help           # usage on stdout, exit 0
+./cpl2-comp mio.cpl     # writes mio.pcd next to the source
+./cpl2 mio.pcd          # single run; the .pcd can be omitted: ./cpl2 mio
+./cpl2 -b mio.pcd       # nanobench loop instead of a single run — ~30-60s for fib(34)
+./cpl2 --bench mio.pcd  # same thing, long spelling
+./cpl2 -c mio.pcd       # esegue controllando tutto: tipi, contratti, test
+./cpl2 --help           # usage on stdout, exit 0
 ```
 
 `--help` and `-h` print the usage — the same text as the error path, the options included — on
 **stdout** and exit **0**, running and measuring nothing. They win over the path, so
-`./interpreter -h mio.pcd` prints the help and ignores `mio.pcd`; they don't win over a malformed
-line, so `./interpreter -h -z mio.pcd` still reports `-z` as unknown. Usage printed because of an
+`./cpl2 -h mio.pcd` prints the help and ignores `mio.pcd`; they don't win over a malformed
+line, so `./cpl2 -h -z mio.pcd` still reports `-z` as unknown. Usage printed because of an
 error stays on **stderr** with exit **1**.
 
 Neither running nor benchmarking your own file requires editing `main()` any more. `main()`
@@ -260,7 +265,7 @@ benchPcd("mio.pcd");   // nanobench loop around eseguiELibera() = runModule() + 
 `runModule()` loads the main program **from that path, as is**, through
 `sys::caricaModulo(name, path)` — the same routine an `import` reaches after the cache, the
 native modules and `modulePathFor()` in `sys::loadModule(name)`. So the main program is never
-looked up by name: `./interpreter time.pcd` runs the file, not the native module `time`.
+looked up by name: `./cpl2 time.pcd` runs the file, not the native module `time`.
 (`runPcd()` still exists but nothing calls it.) The main program's module name —
 the prefix of runtime errors, what `thismodule` prints, its key in the module cache — is
 `nomeModulo(fn)`: the base name without the part from the last dot (`dir/prog.pcd` -> `prog`,
@@ -290,15 +295,15 @@ native modules alike), and each run starts with an empty cache, imports included
 
 A name with no extension gets `.pcd` appended, and the dot is looked for **in the base name
 only**, so `dir.d/x` stays `dir.d/x.pcd`. A name that already has an extension is used verbatim:
-`./interpreter fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code, and
-`./interpreter y.txt` reports `cannot open p-code file: y.txt`.
+`./cpl2 fib.cpl` tries to load `fib.cpl` and says it is not compiled p-code, and
+`./cpl2 y.txt` reports `cannot open p-code file: y.txt`.
 
 Options are recognized before the path, long (`--bench`, `--help`) or short (`-b`, `-h`),
 and `--` ends option recognition so the next argument is the path. An argument starting with `-`
 that is not the lone `-` is an **option**, not a path: an unrecognized one is reported as unknown
 on stderr and nothing runs — that includes `-bench`, the old single-dash spelling that no longer
-exists (`./interpreter -bench mio.pcd` is an error now). `./interpreter -b -- mio.pcd` measures
-`mio.pcd`. A path that really starts with `-` needs `./` (`./interpreter ./-b`) or the `--`
+exists (`./cpl2 -bench mio.pcd` is an error now). `./cpl2 -b -- mio.pcd` measures
+`mio.pcd`. A path that really starts with `-` needs `./` (`./cpl2 ./-b`) or the `--`
 terminator.
 
 A file that can't be opened, isn't compiled p-code, or has compile errors prints the reason on
@@ -311,12 +316,12 @@ before `return rc`), and without that option the standard output is only the pro
 it is printed afterwards in both modes, so `> out.txt` then captures the program output, the
 nanobench table *and* that report.
 
-**`--interactive`/`-i`** (change repl) opens an interactive session: `./interpreter -i` on an empty
-module named `stdin`, `./interpreter -i prog.pcd` after running `prog` in `prog`'s module (also when
+**`--interactive`/`-i`** (change repl) opens an interactive session: `./cpl2 -i` on an empty
+module named `stdin`, `./cpl2 -i prog.pcd` after running `prog` in `prog`'s module (also when
 `prog` stopped on a runtime error: the module is cached before it runs; a file that doesn't load is
 exit 1, no session). Zero or one path, then the program's arguments; `-i -b` is `-i and -b cannot be combined` + usage, exit 1;
 it combines with `-c`, `--jit`, `--gc`. `sessione()` reads stdin a line at a time into a **piece**
-and after every line runs `compiler --repl < pezzo.cpl > pezzo.pcd` in a temporary directory
+and after every line runs `cpl2-comp --repl < pezzo.cpl > pezzo.pcd` in a temporary directory
 (`jitCompilaPezzo` in `jit.cpp`, the compiler found like `--jit`'s, checked before anything runs:
 `jit: compiler not found: ...`, exit 1): 2 = read another line, 1 = drop the piece (the compiler
 already printed `<line>:<col>:` diagnostics), 0 = `eseguiPezzo`: a new `pcodeProgram` with `nome`/
@@ -328,7 +333,7 @@ programs live in `theProgrammiSessione` until the end (funcs/classes point to th
 before `releaseSysObjs`. No echo (print with `?`), language rules unchanged (`name already in
 context`), lines count from 1 in each piece, `import` relative to the program's directory (or `.`),
 prompts `cpl2> `/`...> ` on stdout only when stdin is a terminal (`isatty`/`_isatty`), so
-`./interpreter -i < script.cpl` prints only the program's output; end of input ends the session with
+`./cpl2 -i < script.cpl` prints only the program's output; end of input ends the session with
 0 (a pending incomplete piece is compiled without `--repl` to print its error). No line editing: use
 `rlwrap`. **Leaving** (change repl-uscita): `:quit` exits with 0. A line read with an empty piece
 whose first non-blank character is `:` is a **session command**, never compiled (`unknown session
@@ -352,10 +357,10 @@ the dates would not recompile; without a `.cpl` nothing is compiled and the load
 version) — the main program and every module an
 `import` loads from a file (native modules such as `time` are never looked up). The main program
 may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another extension is used
-verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
+verbatim and has no source. The compiler is `cpl2-comp` (`cpl2-comp.exe` on Windows) **in the
 directory of the interpreter**, the real executable (`ricerca::programma`, see "Module search"). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
 (stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (nor manca.cpl)`, `jit:
-compiler not found: <dir>/compiler`, `jit: compilation of fib.cpl failed` (for a module
+compiler not found: <dir>/cpl2-comp`, `jit: compilation of fib.cpl failed` (for a module
 the import then fails as usual: `p:1: import failed: q1`). Each path is checked once per process
 (`theJitVerificati`, never emptied by `unloadModules`), and with `-b` the main program is prepared
 before `benchPcd`, so compilation is never measured. Without `--jit` nothing changes: a stale
@@ -370,8 +375,8 @@ functions"; `reads`/`modifies` are done, see "`reads` and `modifies`"; ghost fun
 `--? end` (the convention of these "vibe" holes), the body `result := math.Hypot(x.x - y.x, x.y -
 y.y)` (the file imports `math`; a first version used Newton's square root), `euclidea` is `pure`; then
 tests with 5 points (`punto(x, y)`, a pure helper building a `point`; `test euclidea for each [p1 ...
-p5]` plus six exact distances): `./interpreter -c -l purefunctions` gives `test: 7 passed, 0
-failed`). Plain `./interpreter` is **not** a smoke test: with no arguments and with the benchmark flag and no path it prints usage on stderr and exits 1
+p5]` plus six exact distances): `./cpl2 -c -l purefunctions` gives `test: 7 passed, 0
+failed`). Plain `./cpl2` is **not** a smoke test: with no arguments and with the benchmark flag and no path it prints usage on stderr and exits 1
 without running or measuring anything.
 
 Il check di tipo (`STORE`/`STOREX`/`VAR_STORE`, parametri, `result`) e' **spento di default** e si
@@ -815,10 +820,10 @@ Debug switches in `interpreter.cpp`:
   is generated from it via `cliOpzioni()`, so it never needs a second edit. It must stay valid C
   **and** C++ (`interpreter.cpp` is C++, `parser.c` is C), and it never allocates: the caller
   supplies the options table and the positionals array. The text of the three scan errors is in
-  `cliMessaggioErrore()` (written into the caller's buffer, English, the same in `compiler`,
-  `interpreter`, `asm` and `runtest`): `unknown option: -x`, `option --out requires a value`,
+  `cliMessaggioErrore()` (written into the caller's buffer, English, the same in `cpl2-comp`,
+  `cpl2`, `cpl2-asm` and `runtest`): `unknown option: -x`, `option --out requires a value`,
   `option -c does not take a value: on` (the option is named without its `=value`).
-- An unknown option is an error, not a path: `./interpreter -z` and `compiler -x fib.cpl` report
+- An unknown option is an error, not a path: `./cpl2 -z` and `cpl2-comp -x fib.cpl` report
   it on stderr (`unknown option: -x`) and run nothing. The compiler stops the whole invocation for it (unlike an
   unreadable source, which is counted and skipped); the interpreter prints usage and exits 1.
 - `jit.cpp` holds `--jit` and is `#include`d by `interpreter.cpp` after `cli.c` (it is in the
@@ -828,7 +833,7 @@ Debug switches in `interpreter.cpp`:
   top of `sys::caricaModulo` and from `main` before `benchPcd`. It must stay **portable to
   Windows (MinGW-w64)**: the C++17 standard library for everything (`std::filesystem` for
   paths and dates, `std::system` to run the compiler), and `_WIN32` branches only for the
-  name `compiler.exe`, the shell quoting (cmd.exe needs the whole command wrapped in an extra
+  name `cpl2-comp.exe`, the shell quoting (cmd.exe needs the whole command wrapped in an extra
   pair of `"`) and the exit code of `std::system` (`WEXITSTATUS` on POSIX only).
 - `gc_test.cpp` (like `test/gc_test.cpp`, no longer in the working tree on 2026-12-23) is standalone (its own `GCObject` copy and `main`), not in the Makefile:
   `c++ -g -O2 gc_test.cpp -o gc_test && ./gc_test`. `cli_test.c` is standalone in the same way and
@@ -836,8 +841,8 @@ Debug switches in `interpreter.cpp`:
   `cc -g -O2 cli_test.c -o cli_test && ./cli_test` (add `-x c++` to compile it as C++ and prove
   the dual-language constraint). `jit_test.cpp` is standalone too and runs `jit.cpp` against
   the real compiler in a temporary directory with a space in its name:
-  `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler`. `test/gc_test.cpp` is a different, untracked variant — don't
-  confuse them. `repl_test.sh` (the interactive session and `compiler --repl`) and
+  `c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./cpl2-comp`. `test/gc_test.cpp` is a different, untracked variant — don't
+  confuse them. `repl_test.sh` (the interactive session and `cpl2-comp --repl`) and
   `verify_test.sh` (`verify`, see "`verify`: the contract verifier") are in the repository
   (committed in `c8c0c73`, with `.gitignore`) and are not in the Makefile: `make && ./repl_test.sh`,
   `make && ./verify_test.sh` (needs `z3`).
@@ -938,8 +943,8 @@ A new pcode whose operand names a **variable** read or written by name must also
 
 Every Makefile rule lists the files its translation unit includes (checked with `cc -MM`/
 `c++ -MM`; only the vendored `nanobench.h` and `ankler/` are left out), so after a `pcodes.h`/
-`pcodes.c` edit a plain `make` rebuilds `interpreter`, `compiler` and `asm` together. Keep it that
-way when a new file is `#include`d: a stale `asm` turns new mnemonics into pcode 0.
+`pcodes.c` edit a plain `make` rebuilds `cpl2`, `cpl2-comp` and `cpl2-asm` together. Keep it that
+way when a new file is `#include`d: a stale `cpl2-asm` turns new mnemonics into pcode 0.
 
 The trailing `// 78` numeric comments in `pcodes.c` are hand-written and already stale — two
 entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h`.
@@ -1408,7 +1413,7 @@ decision). The folders are `sys::radici`, absolute from the start (so `os.Cd` do
 root in which it was found (`lib/tui/lista` is `tui.lista`). Two files with one full name: `module tui is already loaded from p/tui.pcd, cannot load .../lib/tui.pcd` (owner's decision); one file reached from two roots is one module with the first name. `module local`
 between different roots compares the real folders. Without extra folders messages are as before (one place tried). `verify`: `caricaModulo` repeats `sys::loadModule` (**change both**), `Modulo::radice`, `esito` 4 = name already used. `elaborate` does not copy library
 modules, passes `--path` on and reads their p-code for `cercaPericolosi` (`guardaLibreria`). Compiler and p-code unchanged. Callgrind: start-up only. Tests: `make && ./lib_test.sh [<interpreter>]` (needs `python3`; installs cpl2 in a temporary folder; random layouts
-against a Python model, interpreter and `verify` compared: `SEME=2 GIRI=500` for others). Not tried on Windows. Not done: program names with a hyphen (`cpl2-verify`, a separate change). Manual: `docs/moduli in cpl2.md` 7.1. Spec:
+against a Python model, interpreter and `verify` compared: `SEME=2 GIRI=500` for others). Not tried on Windows. Manual: `docs/moduli in cpl2.md` 7.1. Spec:
 `openspec/specs/module-search` (plus requirements in `interpreter-modules`, `jit-compilation`, `value-serialization`, `contract-verifier`, `elaborate-tool`, `local-modules`); the change is archived as `2026-12-27-cartella-lib` with one open task, the check on Windows.
 
 **Local modules** (change moduli-locali): `module local` (also `module local native auto`; first statement, not with `--repl`;
@@ -1419,7 +1424,7 @@ directory (`pre`, full name up to the last dot) is `theSys.prefisso` (same direc
 `geo.cpl` of `geo/`), else `module geo.base is local to geo`: checked on every import, cached modules too, before running or
 caching it. `Retrieve` passes no importer: no check. The symbol of a local module gets `FLAG_LOCALE` in the importer, so
 `geo.base`, `from geo import base` and `Dict` follow the rules of local names; `from geo.base import f` and `type base.punto
-punto` expose names. The directory is relative to the main program: `./interpreter geo/prova` may import `base`. Imports only go
+punto` expose names. The directory is relative to the main program: `./cpl2 geo/prova` may import `base`. Imports only go
 down, so a module in `geo/sub/` cannot reach `geo/base` at all. `verify`: `Modulo::interno`, a fixed `import geo.base refuted`
 with the interpreter's message, the symbol in `Modulo::locali`; read modules are not verified, so their own forbidden imports
 show only when verifying them. Not done: a list of allowed importers. Tests: `moduli_test.sh` (`test/moduli/zona*`, `loc_*`,
@@ -1673,7 +1678,7 @@ The descriptions are `nativi/<module>.cpl`; after each signature a comment in a 
 <message>`. **A new or changed built-in goes there too** (and in `testiFirme` of `verify.cpp`); a new native
 module also in `moduliInterni[]`. `make && ./nativi_test.sh` checks that every signature (defaults included),
 name and module is described and equal to the real one, that every parameter is described, and runs the
-examples with `./interpreter -c`. Not checked: `pure` and the contracts of the arrow (documentation only:
+examples with `./cpl2 -c`. Not checked: `pure` and the contracts of the arrow (documentation only:
 `verify` does not read them, it keeps `condizioniBI`). User modules in C++: see "Native libraries". Fixtures: `test/moduli_descrittivi.cpl`, `test/moduli_descrittivi_err.cpl` (compile-only).
 Manual: `docs/moduli in cpl2.md` section 4. Spec:
 `openspec/specs/builtin-descriptions`; the change is archived as `2026-12-23-moduli-descrittivi`.
@@ -1686,7 +1691,7 @@ also has a cpl2 body (`... func f`), run when the library is missing. Boundary t
 p-code (`emit_leggi`/`emit_precedente`, from `firmaPos`). Body: `[PURE] NATIVE_ARGS n` (162), `old`s, `pre`s, `NATIVE
 "<L|-> f <signature>"` (163), cpl2 body, `LABEL L`, `post`s. In a fallback body `NATIVE` is inserted when the body
 closes, after the last `pre` of the head (`cornice::finePre`). No version bump (new pcodes only).
-`compiler --native x.cpl` also writes `x_native.h` and `x_native.cpp` (`raccordoNativo`; a file whose first line
+`cpl2-comp --native x.cpl` also writes `x_native.h` and `x_native.cpp` (`raccordoNativo`; a file whose first line
 is not the generator's is never overwritten); the `.pcd` is the same. **Interpreter**: `libreria.cpp`
 (`#include`d like `jit.cpp`, no dependency on the interpreter, no `windows.h`) opens the library once per
 process; `collegaNative` (in `caricaModulo` and `benchPcd`, after `loadPcd`) compares every signature and sets
@@ -1706,7 +1711,7 @@ bodies), `test/native_err.cpl` (its commented cases are run by `native_test.sh`)
 `openspec/specs/native-libraries` (plus a requirement in `builtin-descriptions`); the change is archived as
 `2026-12-23-librerie-native` with one open task, the check on Windows.
 
-**`compiler --build x.cpl`** (change native-build, `costruisci.c`, included by `parser.c` after `traduci.c`): `--native`, then
+**`cpl2-comp --build x.cpl`** (change native-build, `costruisci.c`, included by `parser.c` after `traduci.c`): `--native`, then
 `$CXX -std=c++17 -O2 -shared -fPIC [-Wl,-z,defs] -I <dir of compiler> [x.cpp] x_native.cpp $CPL2_CXXFLAGS -o x.tmp<pid>.so` and a
 `rename` onto `x.so`: a failure leaves the old library, and a program using it goes on (rewriting a mapped `.so` in place
 is a bus error). `x.cpp` only when some func has a hand-written body (missing: `cannot open x.cpp: the C++ body of 'f' goes
@@ -1824,7 +1829,7 @@ hashed in `hashIstr`.** `traduci.c` and `numeraCorpo` skip `QUESTION`: the C++ a
 source, so **never run a real one without the user's consent**). It has its own small scanner (`analizza`: statements, bodies, blocks;
 **a new block keyword or comment form must go there too**), copies the program and the imported modules to a temporary directory, sends the
 request on stdin, parses the answer (`leggiRisposta`: `verdict`, `comment`, `head`, `at`, `after`, `code`), builds the new source
-(`applica`: for a `=?` it can only add lines), compiles, runs `verify` and `interpreter -c --no-native --laws` (`prova`: 10 s, 2 GB; not
+(`applica`: for a `=?` it can only add lines), compiles, runs `verify` and `cpl2 -c --no-native --laws` (`prova`: 10 s, 2 GB; not
 when `file` is used, unless `--run`) and accepts or rejects (`giudica`), 3 answers at most. Marks are done from the last to the first;
 verdicts carry a temporary fingerprint, replaced at the end by the computed one; one write with `rename`, only if the source has not
 changed. `-?` becomes the code under an open `=?`, or a `begin` block in the middle of a body; inside an expression it is left. Fixed in
@@ -1857,7 +1862,7 @@ laws` counted as a run test; new laws were inserted inside an existing law with 
 
 **Deduced types** (change deduzione-tipi): `elaborate` replaces the `?` that is the type of a variable (`var`, `const`, attributes, heads of loops, comprehensions,
 quantifiers) with the type of its value, before the marks and without an assistant; `--types` does only that. `any` is never touched: the p-code is the same
-(`ANY_TYPE`), so only `elaborate` (`tipiIgnoti`, on tokens, which now carry line and byte) tells them apart. The types come from **`verify --types`**:
+(`ANY_TYPE`), so only `elaborate` (`tipiIgnoti`, on tokens, which now carry line and byte) tells them apart. The types come from **`cpl2-verify --types`**:
 `Val::idxTipo` is the `ANY_TYPE` of a type value, `scriviVal` writes a value's type as source (possible tags asked to the solver), `registraTipo` collects them at
 `VAR_STORE`, loop heads and `campi.init`; `Val::sugg` (declared result of an unresolved call, union of a slot) and `idxCompr`/`comprTipi` (comprehensions) are read
 only there. **A new `Val` that knows its type otherwise needs a case in `scriviVal`.** No `!` at the top level (`?!` gives `T!`). `deduciTipi` works in rounds (a type
@@ -2097,7 +2102,7 @@ that runs no program code needs one, a new pcode that reads or writes a module v
 change of the content through the name (`Val::radice`); aliases, parameters, attributes and invariants of derived classes are not seen, so object
 contents are still unknown after every call. After a resolved call only the variables the callee may modify become arbitrary (`effetti(&solo)`), also without
 clauses; loop heads and `try` still forget all of them. Fixed obligations `reads of f`/`modifies of f` (`obblighiEffetti`; `error:` or `reason:`);
-`verify --effects` prints the lists, `riempiListe` in `elaborate.cpp` puts them in place of `?` (`--effects`: only that). Checked with random programs: no
+`cpl2-verify --effects` prints the lists, `riempiListe` in `elaborate.cpp` puts them in place of `?` (`--effects`: only that). Checked with random programs: no
 `assert` proved by `verify` failed when run (~3600). Not done: attributes of other objects, content of parameters, redefinitions and implementations of abstracts bound by the
 clauses (so calls on a non-exact receiver, `this.m()` too, are unknown). Fixtures: `test/reads_modifies.cpl` (+ `geometria_rm.cpl`),
 `test/reads_modifies_err.cpl`, `test/verifica/effetti.cpl`, `caso_liste*` in `elaborate_test.sh`. Manuals: `docs/contratti in cpl2.md` 5.2, `docs/elaborazione in
@@ -2730,9 +2735,17 @@ action. `terminaTerm` (end of `main`, each `-b` turn) and `termChiudi` (after ea
 written at closing; **code that prints on a terminal without `cout`/`cerr` would spoil the screen.** Only `TextWidth` and `Fit` are pure (namespace `puro_term`). `term` is not a reserved word, only `import term` takes the native module. `verify`: no effects, `Key`, `Width`, `Height`, `MouseRow`, `MouseCol` may be nil, conditions of
 `Key`, `Fit`, `Style` in `condizioniBI`; whether the terminal is open, and unknown styles, are not checked. `elaborate` does not run a program that imports it without `--run`. Callgrind: start-up only (+12k `Ir`); a `Draw` of 200x50: 0.09 ms unchanged, 0.33 ms all
 changed. Not done: controls and windows, pasted text as one piece, more than 16 colours. Tests: `test/term_mod.cpl`, `test/term_nome.cpl`, `make && ./term_test.sh [<interpreter>]` (needs `python3`: a pseudo-terminal and a small emulator in `term_test.py`; `SEME=2 GIRI=60` for other random screens; the
-interpreter given needs a `compiler` beside it), `test/verifica/term_mod.cpl`. The `_WIN32` branches were never compiled. Manuals: `docs/term in cpl2.md`, `docs/moduli in cpl2.md` 4.10, `docs/verify in cpl2.md` 5.4. Spec:
+interpreter given needs a `cpl2-comp` beside it), `test/verifica/term_mod.cpl`. The `_WIN32` branches were never compiled. Manuals: `docs/term in cpl2.md`, `docs/moduli in cpl2.md` 4.10, `docs/verify in cpl2.md` 5.4. Spec:
 `openspec/specs/term-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-27-modulo-term` with two open tasks: a trial by hand on a real terminal and
 the check on Windows.
+
+**The library `tui`** (change libreria-tui): windows and controls over `term`, written in cpl2 only: `lib/tui.cpl`, one file, found by `import tui` through `lib/` (see "Module search"); `make` compiles every `lib/*.cpl` (the `.pcd`s are not in git). English
+names, Italian comments. Keys go down with methods (`Key`, `Mouse`: `true` = used, else up to the container), what happens is told with events. `Draw` is `pure` and everything is redrawn at every turn; so `Block` must have neither `Init` nor initializers. Methods of the exported classes that are internal are named
+`tui_...` (a program's class deriving from them must not redefine them by accident): **a new internal method or attribute of a class gets that prefix**. The library's styles are upper case letters (`T B F I S`). `disegna`/`giro` serve both `Run` and `Play` (`daMandare` not nil = `Play`). `Dialog`
+is `Message` and `Confirm`. With a `lib/` in the repository the message for a missing module names that folder too (`moduli_test.sh`). Not done: menus, tables, moving windows, scroll bars, selecting text. Tests: `test/tui_controlli.cpl`, `test/tui_finestre.cpl`, `make && ./tui_test.sh [<interpreter>]` (needs `python3`; the terminal
+emulator is the first part of `term_test.py`, **up to the line `# --- i tasti ---`: keep it**; random overlays and layouts against a Python model: `SEME=2 GIRI=40` for others), and in `verify_test.sh` the outcomes of `cpl2-verify lib/tui` against `test/verifica/lib_tui.esiti` (no `refuted`; after changing the library read
+the new `not proved` one by one, then regenerate). Manual: `docs/tui in cpl2.md` (every ```` ```cpl2 ```` block is a whole program, followed by its output). Spec:
+`openspec/specs/tui-library`; the change is archived as `2026-12-27-libreria-tui` with one open task, a trial by hand on a real terminal.
 
 **`Write` and its newline** (change write-a-capo): `Write(text := "", newline := true)` of `File`, `MemFile`, `Socket` and `Pipe` ends the line, as in the old `cpl`; `Write(text, false)` does
 not. `File` and `Socket` used not to: p-code `0.0.4`, although the format is the same, because an old `.pcd` must keep its behaviour. `loadPcd` builds `pcodeLoadXWrite003` for `LOADX Write` in a
@@ -3121,7 +3134,7 @@ accepted. A bare alias still prints `nil`
 
 ## `verify`: the contract verifier
 
-`./verify [--all] [--no-overflow] [--types] [--effects] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
+`./cpl2-verify [--all] [--no-overflow] [--types] [--effects] [--solver <path>] prog.pcd` (change verificatore-contratti) proves, without
 running anything, the checks of a compiled program. It reads the `.pcd` (no extension: `.pcd`
 appended, as in the interpreter), writes no file, and asks an SMT solver: `z3` from the `PATH`,
 or `--solver` (any solver speaking SMT-LIB2 with `-T:10`). Errors on stderr, exit 2: `verify:
@@ -3755,7 +3768,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   is not listed), `arguments of <f>` (certain error) with too many arguments, `effetti()` only for
   impure ones, the result from `risultatoBI` (approximate, non-nil except `risNil`; `array[str]`/
   `array[any]` with `dich`). Not done: value/domain errors of the bodies, named/spread calls, `from
-  math import Sqrt`, a built-in in a variable. `VERIFY_FIRME=1 ./verify` prints the table and exits;
+  math import Sqrt`, a built-in in a variable. `VERIFY_FIRME=1 ./cpl2-verify` prints the table and exits;
   `verify_test.sh` builds from it a program printing each signature and the `Dict`s of `builtin`, of a
   value of each type and of the native modules, runs it with the interpreter and fails if a
   signature differs or a `Dict` name is missing (constants and the `File`/`MemFile` types excepted):
@@ -3813,7 +3826,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `test/verifica/dichiarazioni/c*.cpl`, one interpreter-rejected class per rule: `verify_test.sh`
   checks that `verify`'s first `class ... refuted` + `error:` equals the interpreter's stderr line, and
   that a `.pcd` written with errors is `verify: <x>.pcd has errors`, exit 2. The open gaps between
-  `verify` and `./interpreter -c` are listed, with examples and priorities, in the note `verify.cpl`
+  `verify` and `./cpl2 -c` are listed, with examples and priorities, in the note `verify.cpl`
   (root; comments only). Manual: `docs/verify in cpl2.md` 3.2. Spec: `openspec/specs/contract-verifier`;
   the change is archived as `2026-12-20-verifica-dichiarazioni-classi`.
 - **Solver**: per obligation a file `q<n>.smt2` in a `mkdtemp` directory (removed at the end): the
@@ -3825,16 +3838,16 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
 - **Adding a pcode**: give it a row in `effetto()` (stack effect) — then it is opaque and counts
   as a call, which is always sound — or model it in `passo()`. A pcode with no row stops the unit
   (`unsupported`).
-- `VERIFY_UNITA=1 ./verify x` lists the units with their head and tail on stderr (debug).
+- `VERIFY_UNITA=1 ./cpl2-verify x` lists the units with their head and tail on stderr (debug).
 
-Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `verify --all`), not seen by `runtest`
+Tests: `test/verifica/<x>.cpl` + `<x>.ver` (stdout of `cpl2-verify --all`), not seen by `runtest`
 (it does not recurse); `verify_test.sh` compiles every `.cpl` first (imported modules need their `.pcd`).
 `controesempi.cpl` + `.out` runs every refuted case with its
 counterexample values through the interpreter (`-c --jit`) and must fail at the obligation with
 the matching message; `rifiutato.cpl`, `blocchi_modulo.cpl`, `classi_modulo.cpl`, `inferenza_valori.cpl`, `dichiarazioni_classi.cpl` and `moduli_import.cpl` check a module-level refutation
 (`verify` exit 1). `verify_test.sh` does it all (`make && ./verify_test.sh`): it compiles each
-`<x>.cpl` in a temporary directory, runs `./verify --all <x>.pcd`, compares the stdout with
-`<x>.ver`, checks the exit code, and runs `./interpreter -c --jit controesempi.cpl` against
+`<x>.cpl` in a temporary directory, runs `./cpl2-verify --all <x>.pcd`, compares the stdout with
+`<x>.ver`, checks the exit code, and runs `./cpl2 -c --jit controesempi.cpl` against
 `controesempi.out`, and that `rifiutato.cpl` stops with `rifiutato:9: assert failed`; by hand, do
 the same in a scratch copy of the directory. The counterexample values come from z3: the `.ver` files were made with 4.13.3, on 2026-12-13
 regenerated with 4.8.12 (same outcomes, three values differ) and on 2026-12-19 regenerated again
@@ -3873,12 +3886,12 @@ Only the `--jit` code is meant to be portable; it is verified by hand on a Windo
 MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed):
 
 ```bat
-gcc -O2 parser.c -o compiler.exe
+gcc -O2 parser.c -o cpl2-comp.exe
 gcc -O2 -DNOCRYPT -DNOUNCRYPT -Izlib -c zlib\*.c zlib\minizip\ioapi.c zlib\minizip\unzip.c zlib\minizip\zip.c
 ar rcs zlib\libzcpl2.a *.o
-g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o interpreter.exe -lws2_32
+g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o cpl2.exe -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
-jit_test.exe compiler.exe
+jit_test.exe cpl2-comp.exe
 ```
 
 `runtest.c` builds with MinGW-w64 too (`gcc -O2 runtest.c -o runtest.exe`; 2026-12-21, it used to
@@ -3886,20 +3899,20 @@ fail on `sys/wait.h`): the platform parts are `_WIN32` branches in `creaDirector
 (no `mkdtemp`: a random `runtest-xxxxxx` in `TEMP`/`TMP`), `esegui` (the command wrapped in an extra
 pair of `"` for `cmd.exe`, `system` gives the exit code), `virgolette` (`"..."` with backslashes),
 `compila`, `eseguiInterprete` (`cd /d ... && ... > ...`) and `eseguibile` (`F_OK`), with the binaries
-`compiler.exe`/`interpreter.exe`. Only checked with `-D_WIN32 -fsyntax-only` and stub headers so far.
+`cpl2-comp.exe`/`cpl2.exe`. Only checked with `-D_WIN32 -fsyntax-only` and stub headers so far.
 
-Then try: `interpreter.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
-compilation), `interpreter.exe --jit fib.cpl`, a program in a directory with spaces
-(`interpreter.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a
-modified module, and an interpreter copied alone into another directory (`jit: compiler not found: ...\compiler.exe`).
+Then try: `cpl2.exe --jit fib` after editing `fib.cpl` (recompiles), again (no
+compilation), `cpl2.exe --jit fib.cpl`, a program in a directory with spaces
+(`cpl2.exe --jit "mia dir\fib"`, also with `\` as separator), a program importing a
+modified module, and an interpreter copied alone into another directory (`jit: compiler not found: ...\cpl2-comp.exe`).
 
 ## Tests
 
 `runtest` is the runner for the fixtures in `test/` (and for any other directory you point it at).
 Every `.cpl` in the directory it scans is a test, in one of two forms:
 
-- `<name>.cpl` + `<name>.out` is a **full test**: `runtest` compiles the `.cpl` with the `compiler`
-  binary, runs the resulting p-code with the `interpreter` binary, captures the **standard output**
+- `<name>.cpl` + `<name>.out` is a **full test**: `runtest` compiles the `.cpl` with the `cpl2-comp`
+  binary, runs the resulting p-code with the `cpl2` binary, captures the **standard output**
   of that single run and compares it with the `.out` **byte for byte** — no trimming, no whitespace
   tolerance, no normalisation. Identical output passes, anything else fails.
 - **Runtime error cases live in the full test of their feature** (change errori-nei-test): at the
@@ -3910,7 +3923,7 @@ Every `.cpl` in the directory it scans is a test, in one of two forms:
   `import`/`from`: not allowed in a `try` body), compiler errors (in comments), and one uncaught
   case with the expected stderr line and exit 1. A new feature's error cases follow the same split.
 - `<name>.cpl` with **no** `<name>.out` is a **compile-only test**: `runtest` compiles it with
-  `compiler` and that is the whole test — it is never run through `interpreter`. Exit 0 from the
+  `cpl2-comp` and that is the whole test — it is never run through `cpl2`. Exit 0 from the
   compiler counts it as passed, anything else counts it as failed (named on stderr like any other
   failure). This is how a source whose pcodes aren't implemented yet (`simple_class.cpl`'s `class`,
   `simple_import.cpl`'s `import`) still gets checked.
@@ -3931,19 +3944,19 @@ make && ./runtest              # run every test in test/  (the default directory
   found). Every failing test is named on stderr; a full test's differing lines are shown too.
 - Nothing is written into the test directory: the `.pcd` and the captured output go to a temporary
   `mkdtemp()` directory — and a full test's interpreter **runs with that directory as its current
-  directory** (`(cd '<tmp>' && '<cwd>/interpreter' --check --jit '<name>')`, change modulo-file),
+  directory** (`(cd '<tmp>' && '<cwd>/cpl2' --check --jit '<name>')`, change modulo-file),
   so files a program writes with a relative path end up there too — removed at the end of the run even when tests failed. Only the `.cpl` files
   are copied there: a pre-existing `.pcd` in `test/` is neither read nor touched — the p-code a test
   runs is the one `runtest` just compiled.
 - **Imported modules are compiled by `--jit`** (change runtest-jit): full tests run with
-  `./interpreter --check --jit`, so a module without a `.pcd` in the temporary directory is
-  compiled from its `.cpl` by `./compiler` at the first `import`, whatever its name and whether it
+  `./cpl2 --check --jit`, so a module without a `.pcd` in the temporary directory is
+  compiled from its `.cpl` by `./cpl2-comp` at the first `import`, whatever its name and whether it
   has an `.out` or not; a module already compiled by its own test is not recompiled. A module that
   does not compile makes its importers fail (`run failed (code 1)`; the first shows the compiler's
   diagnostics, later ones `<x>.pcd has errors!`, since the compiler leaves a partial `.pcd`).
 - **Kept p-code of earlier versions** (change parametri-valore): every `<dir>/pcd_vecchi/<x>.pcd`
   with an `<x>.out` beside is copied byte for byte to `<tmp>/pcd_vecchi` and run **without
-  recompiling and without `--jit`** (`./interpreter --typecheck <x>.pcd`), and its stdout compared
+  recompiling and without `--jit`** (`./cpl2 --typecheck <x>.pcd`), and its stdout compared
   with `<x>.out`; a `.pcd` without `.out` fails. These run after the full tests and are reported as
   `pcd_vecchi/<x>`. The `<x>.cpl` beside is documentation only: never compile it into that `.pcd`
   again — the point is that it was written by an earlier compiler. The first one is
@@ -3953,7 +3966,7 @@ make && ./runtest              # run every test in test/  (the default directory
 - Full tests run before compile-only ones, each group in name order, so two consecutive runs report
   the same outcome. Tests run in normal mode, never with `--bench`, so a nanobench table never
   enters the comparison.
-- Full tests always run with **type checking on**: the command is `./interpreter --check
+- Full tests always run with **type checking on**: the command is `./cpl2 --check
   --jit`, the only options `runtest` passes (no `--bench`, no `--gc`), and there is no switch to turn the
   check off. An assignment the check rejects aborts the program with a non-zero exit, so the test fails
   as `run failed (code N)` before any comparison — which is why the rejection cases are wrapped in
@@ -3973,7 +3986,7 @@ occurred (reported once as `<module>:<line>: <message>` by the same `try` as a n
 sequence stops). It used to exit 255 (`rc` was never set) and abort on a runtime error.
 
 Verification of the **expected p-code block written inside a source file** stays manual, and it is
-what `AGENTS.md` describes with `./asm < x.pcd`: several fixtures in `test/` embed their expected
+what `AGENTS.md` describes with `./cpl2-asm < x.pcd`: several fixtures in `test/` embed their expected
 p-code as a comment block inside the same file (`test/simple_class.cpl` is the clearest example).
 `runtest` executes programs and compares output; it does not read those comments. `test_expr.txt` is
 a scratchpad of cpl2 snippets by feature plus a commented-out C++ reference block; it is not in

@@ -339,7 +339,7 @@
 --        verify puo' segnalare i cicli adatti (8.4)
 --
 --      FATTO il 2026-12-25 (change reads-modifies; docs/contratti in cpl2.md 5.2): le liste le controlla
---      verify, che ora prova l'assert anche senza la clausola; verify --effects le stampa, elaborate
+--      verify, che ora prova l'assert anche senza la clausola; cpl2-verify --effects le stampa, elaborate
 --      riempie "reads ?" e "modifies ?". Manca: attributi e contenuto dei parametri (D10)
 --
 -- 10.5 Ordine proposto

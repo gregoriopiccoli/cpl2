@@ -4,7 +4,7 @@
 qui=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
-cd "$tmp" && exec python3 - "$qui" "${1:-$qui/interpreter}" <<'FINE'
+cd "$tmp" && exec python3 - "$qui" "${1:-$qui/cpl2}" <<'FINE'
 import os, shutil, subprocess, sys
 QUI, INT = sys.argv[1], os.path.abspath(sys.argv[2])
 QUA = os.path.realpath(os.getcwd())
@@ -17,7 +17,7 @@ def esito(nome, atteso, avuto):
 
 def compila(nome, testo):
     open(nome + '.cpl', 'w').write(testo)
-    subprocess.run([QUI + '/compiler', nome + '.cpl'], check=True)
+    subprocess.run([QUI + '/cpl2-comp', nome + '.cpl'], check=True)
 
 def lancia(*riga, prog=INT, dentro='', cwd=None, env=None):
     p = subprocess.run([prog, *riga], input=dentro.encode(), capture_output=True, cwd=cwd, env=env, timeout=60)
@@ -88,7 +88,7 @@ for nome, riga, amb in (('dal PATH', ['interp_nel_path', 'dove'], dict(os.enviro
     u = subprocess.run(riga, capture_output=True, text=True, env=amb)
     esito(f'RunningProgram {nome}', (0, VERO, ''), (u.returncode, u.stdout.split('\n')[-2], u.stderr))
 prova('con ..', ['../dove'], f'{QUA}/\n{VERO}\n', cwd='altra dir')
-prova('trovato nel PATH', ['dove'], f'{QUA}/\n{VERO}\n', prog='interpreter', env={**os.environ, 'PATH': os.path.dirname(VERO) + ':' + os.environ['PATH']}) if os.path.basename(VERO) == 'interpreter' else None
+prova('trovato nel PATH', ['dove'], f'{QUA}/\n{VERO}\n', prog='cpl2', env={**os.environ, 'PATH': os.path.dirname(VERO) + ':' + os.environ['PATH']}) if os.path.basename(VERO) == 'cpl2' else None
 
 # --- la nota
 compila('senza', '? "ok"\n')
@@ -111,7 +111,7 @@ prova('--laws', ['-l', 'leggi', '-l'], '[-l]\n', 'test: 1 passed, 0 failed\n')
 rc, out, err = lancia('-b', 'args', 'x')
 esito('misura', (0, True, True), (rc, out.count('1|x\n') > 1, 'note' not in err))
 rc, out, err = lancia()
-esito('istruzioni d\'uso', (1, '', True), (rc, out, 'usage: interpreter [options] <file.pcd> [arguments of the program]' in err))
+esito('istruzioni d\'uso', (1, '', True), (rc, out, 'usage: cpl2 [options] <file.pcd> [arguments of the program]' in err))
 rc, out, err = lancia('-h', 'args', 'x')
 esito('help', (0, True, ''), (rc, 'import param' in out, err))
 rc, out, err = lancia('-z', 'args')

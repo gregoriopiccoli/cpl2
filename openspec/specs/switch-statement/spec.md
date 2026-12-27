@@ -151,7 +151,7 @@ una costante intera, come il `-` dei `case` negativi.
 
 #### Scenario: Nessun p-code per il più unario nel case
 
-- **WHEN** si compila uno `switch` con `case +1` e se ne guarda il listato con `./asm`
+- **WHEN** si compila uno `switch` con `case +1` e se ne guarda il listato con `./cpl2-asm`
 - **THEN** la costante compare come `INT_CONST 1` seguita direttamente da `CASE`, come per `case 1`
 
 #### Scenario: Più unario davanti a una costante non intera

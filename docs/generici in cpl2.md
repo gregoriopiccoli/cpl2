@@ -11,7 +11,7 @@ Questo manuale descrive i generici come funzionano oggi in cpl2. Gli argomenti s
 - i parametri valore (`class [T, int dim] vector`);
 - gli errori e le prestazioni.
 
-Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali. Negli
+Ogni esempio è stato eseguito con `./cpl2 -c`: gli output riportati sono quelli reali. Negli
 output `m` è il nome del modulo, cioè del file senza estensione.
 
 ---

@@ -73,11 +73,11 @@ La cartella SHALL essere quella relativa al programma principale: un programma l
 poter importare. Un modulo interno SHALL poter essere eseguito come programma.
 
 #### Scenario: prova del gruppo
-- **WHEN** `geo/base` e' interno e si esegue `./interpreter geo/prova.pcd`, che contiene `import base`
+- **WHEN** `geo/base` e' interno e si esegue `./cpl2 geo/prova.pcd`, che contiene `import base`
 - **THEN** l'import riesce
 
 #### Scenario: modulo interno come programma
-- **WHEN** si esegue `./interpreter geo/base.pcd`
+- **WHEN** si esegue `./cpl2 geo/base.pcd`
 - **THEN** il modulo si esegue
 
 ### Requirement: Il simbolo di un modulo interno e' local

@@ -5,7 +5,7 @@ effetto hanno sui metodi e sugli attributi, come diventano tipi e predicati, e c
 cambi di stato nelle funzioni. I dettagli delle classi sono in `docs/classi in cpl2.md` (sezione 9 per
 un riassunto degli stati), quelli dei contratti in `docs/contratti in cpl2.md`.
 
-Ogni esempio è stato compilato ed eseguito con `./interpreter -c` (o senza `-c`, quando è detto): gli
+Ogni esempio è stato compilato ed eseguito con `./cpl2 -c` (o senza `-c`, quando è detto): gli
 output e i messaggi riportati sono quelli reali. Il modulo di ogni esempio si chiama `m`, quindi i
 messaggi nominano `m.Porta`, `m.Conto`...; i numeri prima dei due punti nei messaggi presi con
 `try`/`catch` sono le righe dell'esempio.
@@ -774,7 +774,7 @@ end
 ```
 
 ```
-$ ./verify --all conti
+$ ./cpl2-verify --all conti
 conti:3: operand proved assuming attributes
 conti:5: operand proved
 conti:5: overflow proved
@@ -843,7 +843,7 @@ end
 ```
 
 ```
-$ ./verify --all canali
+$ ./cpl2-verify --all canali
 canali:3: type of result proved
 canali:7: operand proved assuming attributes
 canali:8: post proved

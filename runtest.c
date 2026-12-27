@@ -2,11 +2,11 @@
 //
 // Un test e' un file .cpl della directory dei test. Se ha accanto un .out con
 // lo stesso nome di base e' un test completo (D1): il sorgente si compila con
-// ./compiler, il p-code prodotto si esegue con ./interpreter --typecheck (il
+// ./cpl2-comp, il p-code prodotto si esegue con ./cpl2 --typecheck (il
 // check di tipo nelle assegnazioni sempre acceso) catturando il solo
 // standard output, e quel contenuto si confronta byte per byte con il .out
 // (D3). Se il .out manca, e' un test di sola compilazione: si compila con
-// ./compiler e basta, mai eseguito, ma entra lo stesso nel rapporto. Un .out
+// ./cpl2-comp e basta, mai eseguito, ma entra lo stesso nel rapporto. Un .out
 // senza .cpl e' un'incoerenza nominata nel rapporto che conta come fallimento.
 //
 // Come parser.c e interpreter.cpp, anche qui la command line la legge la forma
@@ -39,15 +39,15 @@
 #include <direct.h>
 #include <process.h>
 #include <time.h>
-#define BIN_COMPILATORE "compiler.exe"
-#define BIN_INTERPRETE "interpreter.exe"
-#define BIN_INTERPRETE_QUI "interpreter.exe"
+#define BIN_COMPILATORE "cpl2-comp.exe"
+#define BIN_INTERPRETE "cpl2.exe"
+#define BIN_INTERPRETE_QUI "cpl2.exe"
 #define SEP "\\"
 #else
 #include <sys/wait.h>
-#define BIN_COMPILATORE "./compiler"
-#define BIN_INTERPRETE "interpreter"
-#define BIN_INTERPRETE_QUI "./interpreter"
+#define BIN_COMPILATORE "./cpl2-comp"
+#define BIN_INTERPRETE "cpl2"
+#define BIN_INTERPRETE_QUI "./cpl2"
 #define SEP "/"
 #endif
 
@@ -420,7 +420,7 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 // ------------------------------------------------------------------
 
 // esegue un test e aggiorna il rapporto: copia il .cpl nell'appoggio, compila
-// con ./compiler, e per un test completo esegue con ./interpreter catturando il
+// con ./cpl2-comp, e per un test completo esegue con ./cpl2 catturando il
 // solo stdout e confronta con il .out originale. Con soloCompilazione la fase
 // di esecuzione salta: il test e' superato appena la compilazione ha esito 0
 // (requisito "Test di sola compilazione"). Un qualsiasi passaggio che non riesce
@@ -458,7 +458,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	}
 
 	// test di sola compilazione: la riuscita della compilazione e' l'esito, e
-	// ./interpreter non viene mai toccato (requisito "Test di sola
+	// ./cpl2 non viene mai toccato (requisito "Test di sola
 	// compilazione")
 	if (soloCompilazione){
 		rap->superati++;
@@ -466,7 +466,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		return;
 	}
 
-	// esecuzione con ./interpreter in modalita' normale e senza nessuna opzione
+	// esecuzione con ./cpl2 in modalita' normale e senza nessuna opzione
 	// di misura (D4): la tabella di nanobench non entra mai nel confronto. Il
 	// controllo invece e' sempre completo (--check: tipi, contratti, test): e' l'unica opzione
 	// passata, cosi' i test girano nella modalita' piu' rigorosa e un'assegnazione
@@ -480,7 +480,7 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	// il .pcd glielo si da senza estensione: e' l'interprete ad aggiungere
 	// ".pcd", sempre sul file appena prodotto dal compilatore (D2, 3.2).
 	// --jit: un modulo importato senza .pcd (o con il .cpl piu' recente) si
-	// compila dal suo sorgente con ./compiler, qualunque sia il nome o il tipo del
+	// compila dal suo sorgente con ./cpl2-comp, qualunque sia il nome o il tipo del
 	// suo test; il programma principale e' gia' aggiornato e non si ricompila
 	// l'interprete gira con la directory di appoggio come directory corrente (change
 	// modulo-file): i file che il programma scrive con un percorso relativo finiscono li' e

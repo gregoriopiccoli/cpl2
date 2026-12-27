@@ -1,4 +1,4 @@
-// costruisci.c: compiler --build crea la libreria nativa di un modulo (change native-build). Incluso da
+// costruisci.c: cpl2-comp --build crea la libreria nativa di un modulo (change native-build). Incluso da
 // parser.c dopo traduci.c, di cui usa tf (stringhe nell'arena). Il comando e' quello della guida:
 //   $CXX -std=c++17 -O2 -shared -fPIC -I <cpl2> [x.cpp] x_native.cpp $CPL2_CXXFLAGS -o <temporaneo>
 // e poi il temporaneo prende il posto di x.so (x.dll su Windows): un errore non tocca la libreria che c'e',

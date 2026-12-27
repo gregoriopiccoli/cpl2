@@ -13014,7 +13014,7 @@ static void riportaErrore(std::exception_ptr ep,const string& chi){
 
 // --- la sessione interattiva (change repl) ---
 // Legge lo standard input a righe e le accumula in un pezzo; dopo ogni riga il pezzo si compila
-// con `compiler --repl` (jitCompilaPezzo): 0 = completo, si esegue nel contesto del modulo e si
+// con `cpl2-comp --repl` (jitCompilaPezzo): 0 = completo, si esegue nel contesto del modulo e si
 // svuota; 1 = errori (gia' stampati dal compilatore), si scarta; 2 = incompleto, si legge un'altra
 // riga. I programmi dei pezzi restano fino alla fine: func e classi dichiarate in un pezzo puntano
 // al suo programma.
@@ -13300,7 +13300,7 @@ static const cliOpzione tabOpzioni[N_OPT]={
 // (codice 0). Per questo `uso()` riceve il FILE* su cui scrivere e non sceglie da
 // se', e `cliOpzioni()` riceve lo stesso puntatore.
 static void uso(FILE* out){
-  fprintf(out,"usage: interpreter [options] <file.pcd> [arguments of the program]\n");
+  fprintf(out,"usage: cpl2 [options] <file.pcd> [arguments of the program]\n");
   cliOpzioni(tabOpzioni,N_OPT,out);
   fprintf(out,"  a name without extension gets .pcd appended\n");
   fprintf(out,"  after -- the next argument is the file, also when it starts with -\n");
@@ -13318,8 +13318,8 @@ static void uso(FILE* out){
 // D1/D3: le opzioni si riconoscono in qualunque posizione e "--" le termina,
 // quindi non serve piu' contare le forme della command line. Un argomento che
 // comincia con "-" e non e' il solo "-" non e' piu' un percorso, quindi
-// "./interpreter -h" non prova piu' ad aprire il file di nome "-h", e
-// "./interpreter -bench fib.pcd" non prova piu' a misurare: `-bench` non e' piu'
+// "./cpl2 -h" non prova piu' ad aprire il file di nome "-h", e
+// "./cpl2 -bench fib.pcd" non prova piu' a misurare: `-bench` non e' piu'
 // una grafia dell'opzione di misura ed e' segnalata come sconosciuta.
 int main(int argc, char** argv){
   const char* percorsi[N_OPT];
@@ -13393,7 +13393,7 @@ int main(int argc, char** argv){
     return 1;
   } else if (interattivoOpzione && !testOpzione) {
     // la sessione: il compilatore si cerca prima di eseguire qualsiasi cosa
-    std::filesystem::path comp=ricerca::programma(argv[0],"compiler");
+    std::filesystem::path comp=ricerca::programma(argv[0],ricerca::COMPILATORE);
     std::error_code ec;
     if (!std::filesystem::is_regular_file(comp,ec)) {
       cerr << "jit: compiler not found: " << comp.string() << endl;
@@ -13437,7 +13437,7 @@ int main(int argc, char** argv){
         rc=test_cc_translation();                       // -t: non guarda i percorsi
       } else {
         string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
-        if (jitOpzione) theJitCompilatore=ricerca::programma(argv[0],"compiler");
+        if (jitOpzione) theJitCompilatore=ricerca::programma(argv[0],ricerca::COMPILATORE);
         if (leggiOpzione) theNomePrincipale=nomeModulo(percorso);
         if (!benchOpzione)
           rc=runModule(percorso);

@@ -3,7 +3,7 @@
 ## Purpose
 Func e proc di un modulo cpl2 con il corpo in C++, in una libreria (`.so`, `.dll` su Windows) accanto al
 `.pcd`: la dichiarazione con `native` e il corpo cpl2 di riserva, i tipi al confine, il raccordo generato da
-`compiler --native`, il caricamento con il controllo delle firme e il comportamento di contratti ed errori.
+`cpl2-comp --native`, il caricamento con il controllo delle firme e il comportamento di contratti ed errori.
 
 ## Requirements
 
@@ -105,13 +105,13 @@ dichiarazione, da prendere con `catch`. Un'eccezione che non deriva da `std::exc
 - **THEN** stampa `contatore: the counter is closed`
 
 ### Requirement: Opzione --native del compilatore
-`compiler --native <x>.cpl` SHALL scrivere, oltre a `<x>.pcd`, `<x>_native.h` con una dichiarazione C++ per ogni
+`cpl2-comp --native <x>.cpl` SHALL scrivere, oltre a `<x>.pcd`, `<x>_native.h` con una dichiarazione C++ per ogni
 func e proc `native` nel namespace `<x>`, e `<x>_native.cpp` con il raccordo. SHALL NOT creare né modificare
 `<x>.cpp`. Il `.pcd` SHALL essere identico a quello scritto senza l'opzione. Con errori di compilazione i due
 file SHALL NOT essere scritti.
 
 #### Scenario: file generati
-- **WHEN** si esegue `./compiler --native testo.cpl`
+- **WHEN** si esegue `./cpl2-comp --native testo.cpl`
 - **THEN** `testo_native.h` contiene `int64_t contaVocali(const std::string& s);` ed esistono `testo_native.cpp` e `testo.pcd`
 
 #### Scenario: niente da generare
@@ -125,7 +125,7 @@ modulo che non è un nome C++ SHALL essere l'errore `module name '<x>' is not a 
 sorgente SHALL essere l'errore `--native needs a source file`.
 
 #### Scenario: un file dell'utente
-- **WHEN** `testo_native.h` contiene testo scritto a mano e si esegue `./compiler --native testo.cpl`
+- **WHEN** `testo_native.h` contiene testo scritto a mano e si esegue `./cpl2-comp --native testo.cpl`
 - **THEN** il file resta com'era e il compilatore esce con 1
 
 ### Requirement: Nomi riservati in C++
@@ -148,7 +148,7 @@ senza `native` SHALL NOT cercare nessuna libreria.
 
 #### Scenario: il programma principale
 - **WHEN** `prog.cpl` dichiara una func `native` e accanto a `prog.pcd` c'è `prog.so`
-- **THEN** `./interpreter prog` la usa
+- **THEN** `./cpl2 prog` la usa
 
 ### Requirement: Libreria che non corrisponde
 L'interprete SHALL confrontare versione dell'interfaccia e firma di ogni funzione con quelle del `.pcd`, e SHALL
@@ -170,7 +170,7 @@ con una func o proc senza corpo di riserva SHALL NOT essere eseguito, con il mes
 `<pcd>: native '<f>' has no cpl2 body`.
 
 #### Scenario: confronto
-- **WHEN** si esegue `./interpreter --no-native` su un programma che usa solo `testo`
+- **WHEN** si esegue `./cpl2 --no-native` su un programma che usa solo `testo`
 - **THEN** l'uscita è la stessa che con la libreria
 
 ### Requirement: Librerie di versioni precedenti
@@ -202,7 +202,7 @@ dell'interfaccia, che porta anche riga e valore di un errore; quella di
 un modulo senza `native auto` SHALL dichiarare la versione 1.
 
 #### Scenario: un modulo senza native auto
-- **WHEN** si esegue `compiler --native testo.cpl` e nessuna func di `testo` è `native auto`
+- **WHEN** si esegue `cpl2-comp --native testo.cpl` e nessuna func di `testo` è `native auto`
 - **THEN** la libreria dichiara la versione 1 e funziona anche con un interprete che conosce solo quella
 
 ### Requirement: Contenitori al confine di native auto
@@ -240,7 +240,7 @@ SHALL dichiarare la 1, la 2 o la 3, come prima. Le librerie già compilate con q
 funzionare, e la libreria SHALL NOT dipendere dalle classi C++ interne dell'interprete.
 
 #### Scenario: solo calcoli
-- **WHEN** si esegue `compiler --native numeri.cpl`
+- **WHEN** si esegue `cpl2-comp --native numeri.cpl`
 - **THEN** la libreria dichiara la versione 2 e `numeri_native.cpp` è uguale a quello di prima di questa change
 
 #### Scenario: una libreria della versione 3

@@ -1,0 +1,1018 @@
+-- tui: finestre e controlli a caratteri, sopra il modulo term (change libreria-tui). Manuale: docs/tui in cpl2.md
+--
+-- I tasti scendono con i metodi (Key, Mouse) fino al controllo che ha il fuoco; quello che succede si annuncia con gli
+-- eventi. A ogni giro si ridisegna tutto: Draw e' pure e da' righe e stili, e term.Draw scrive solo le differenze.
+-- I nomi che cominciano con tui_ sono interni: chi deriva da una classe non rischia di ridefinirli per caso.
+-- Le maiuscole sono i nomi degli stili della libreria: T titolo, B pulsante, F fuoco, I campo, S riga scelta.
+import term
+import time
+
+-- --- il disegno ---
+
+-- righe e stili, uno per carattere. Senza Init ne' inizializzatori, perche' si costruisce anche nelle funzioni pure
+class Block
+  var array[str] lines
+  var array[str] styles
+end
+
+func Block! Blank(int! width, int! height) pure width >= 0 and width <= 1000000 >>
+  var array[str]! righe := []
+  var array[str]! stili := []
+  var str! vuota := term.Fit("", width)
+  for int i := 1 to height
+    righe.Append(vuota)
+    stili.Append(vuota)
+  end
+  result := Block()
+  result.lines := righe
+  result.styles := stili
+end
+
+-- quanti caratteri di t stanno in cols colonne
+func int! tui_caratteri(str! t, int! cols) pure local cols >= 0 and cols <= 1000000 >> result >= 0
+  if term.TextWidth(t) <= cols
+    result := t.Len
+  else
+    var str! p := term.Fit(t, cols, ".")
+    result := p.Len
+    if t.Left(p.Len) <> p                   -- un carattere largo resterebbe a meta'
+      result := iif(p.Len > 0, p.Len - 1, 0)
+    end
+  end
+end
+
+-- text largo esattamente width colonne, con i suoi stili
+func tuple[str, str]! tui_taglia(str! text, str! styles, int! width) pure local width >= 0 and width <= 1000000 >>
+  var str! t := term.Fit(text, width)
+  result := |t, term.Fit(styles.Left(tui_caratteri(text, width)), t.Len)|
+end
+
+-- scrive src sopra dest, con l'angolo in row, col. Quello che esce da dest si perde; un carattere largo coperto a meta'
+-- diventa uno spazio
+proc Paste(Block! dest, Block! src, int! row, int! col) pure col >= 0 and col <= 1000000 >>
+  pre dest.lines <> nil and dest.styles <> nil and dest.lines.Len = dest.styles.Len : "dest is not a complete Block"
+  pre src.lines <> nil and src.styles <> nil : "src is not a complete Block"
+  var array[str]! dl := dest.lines
+  var array[str]! ds := dest.styles
+  var array[str]! sl := src.lines
+  var array[str]! ss := src.styles
+  for int i := 0 to sl.Len - 1
+    var int! r := row + i
+    if r >= 0 and r < dl.Len
+      var str! t := dl[r]
+      var str! s := ds[r]
+      var int! largo := term.TextWidth(t)
+      var str! p := sl[i]
+      var str! ps := iif(i < ss.Len, ss[i], "")
+      if col < largo and p <> ""
+        var int! posto := largo - col
+        if term.TextWidth(p) > posto
+          var tuple[str, str]! corto := tui_taglia(p, ps, posto)
+          p := corto[0]
+          ps := corto[1]
+        end
+        ps := term.Fit(ps, p.Len)
+        var int! fine := col + term.TextWidth(p)
+        var tuple[str, str]! prima := tui_taglia(t, s, col)
+        var str! dopo := ""
+        var str! dopoS := ""
+        if fine < largo
+          var int! b := tui_caratteri(t, fine)
+          while b < t.Len and term.TextWidth(t.Substr(b, 1)) = 0      -- un segno combinato del carattere coperto
+            b := b + 1
+          end
+          dopo := t.Substr(b)
+          dopoS := s.Substr(b)
+          if term.TextWidth(dopo) > largo - fine
+            var int! n := 1                     -- con i suoi segni combinati
+            while n < dopo.Len and term.TextWidth(dopo.Substr(n, 1)) = 0
+              n := n + 1
+            end
+            dopo := " " + dopo.Substr(n)
+            dopoS := " " + dopoS.Substr(n)
+          end
+        end
+        dl[r] := prima[0] + p + dopo
+        ds[r] := prima[1] + ps + dopoS
+      end
+    end
+  end
+end
+
+-- --- i controlli ---
+
+-- la base di tutto quello che sta in una finestra. Un controllo nuovo ne deriva, e ridefinisce Draw e quello che gli serve
+class Control
+  var int! top := 0, left := 0              -- dove sta in chi lo contiene: lo decide lui, come width e height
+  var int! width := 0, height := 0
+  var int! minWidth := 0, minHeight := 1
+  var bool! grow := false                   -- prende una parte dello spazio che avanza, nel verso di chi lo contiene
+  var bool! fill := false                   -- nell'altro verso prende tutto lo spazio, non solo il minimo; un Panel sempre
+  var bool! focused := false
+
+  -- il disegno, di height righe larghe width colonne
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+  end
+  -- dove sta il cursore, |riga, colonna| dall'angolo del controllo; nil se non si vede
+  func tuple[int, int] Cursor() pure
+  end
+  func bool! CanFocus() pure
+    result := false
+  end
+  -- un tasto, con i nomi di term.Key: true se il controllo l'ha usato
+  func bool! Key(str! key)
+    result := false
+  end
+  -- un evento del mouse dentro il controllo: click, wheel-up...; riga e colonna sono contate dal suo angolo
+  func bool! Mouse(str! key, int! row, int! col)
+    result := false
+  end
+  -- aggiorna minWidth e minHeight. Si chiama prima di ogni disegno
+  proc Measure()
+  end
+  -- width e height sono cambiati: chi contiene altri controlli li dispone
+  proc Arrange()
+  end
+  -- prende il fuoco; direction 1 dal primo, -1 dall'ultimo
+  proc Focus(int! direction := 1)
+    focused := true
+  end
+  proc Blur()
+    focused := false
+  end
+  -- sposta il fuoco all'interno: false se non c'e' un altro posto in quel verso
+  func bool! Next(int! direction)
+    result := false
+  end
+end
+
+func int! tui_colonne(int! n) pure local >> result >= 0 and result <= 1000000 and (result = n or n < 0 or n > 1000000)
+  result := iif(n < 0, 0, iif(n > 1000000, 1000000, n))
+end
+
+-- le righe di un testo: a capo a ogni Chr(10), e fra due parole quando supera width colonne (0: mai)
+func array[str]! Wrap(str! text, int! width := 0) pure width >= 0 and width <= 1000000 >>
+  var array[str]! righe := []
+  var str! riga := ""
+  var str! parola := ""
+  var str! acapo := Chr(10)
+  for int i := 0 to text.Len
+    var str! c := iif(i < text.Len, text.Substr(i, 1), acapo)
+    if c <> " " and c <> acapo
+      parola := parola + c
+    else
+      if width > 0 and riga <> "" and term.TextWidth(riga + parola) > width
+        righe.Append(riga.Trim())
+        riga := ""
+      end
+      riga := riga + parola
+      while width > 0 and term.TextWidth(riga) > width and tui_caratteri(riga, width) > 0     -- una parola troppo lunga
+        var int! n := tui_caratteri(riga, width)
+        righe.Append(riga.Left(n))
+        riga := riga.Substr(n)
+      end
+      parola := ""
+      if c = acapo
+        righe.Append(riga)
+        riga := ""
+      else
+        riga := riga + " "
+      end
+    end
+  end
+  result := righe
+end
+
+-- un testo, anche su piu' righe
+class Label(Control)
+  var str! text := ""
+  proc Init(str! text := "")
+    this.text := text
+    Measure()
+  end
+  proc Measure()
+    var array[str]! righe := Wrap(text)
+    var int! w := 0
+    for each str! r in righe
+      w := Max(w, term.TextWidth(r))
+    end
+    minWidth := w
+    minHeight := righe.Len
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var Block! b := Block()
+    b.lines := Wrap(text)
+    b.styles := []
+    Paste(result, b, 0, 0)
+  end
+end
+
+class Button(Control)
+  var str! text := ""
+  event pressed()
+  proc Init(str! text)
+    this.text := text
+    Measure()
+  end
+  proc Measure()
+    minWidth := term.TextWidth(text) + 4
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var Block! b := Block()
+    b.lines := ["[ " + text + " ]"]
+    b.styles := [term.Fit("", text.Len + 4, iif(focused, "F", "B"))]
+    Paste(result, b, 0, 0)
+  end
+  func bool! Key(str! key)
+    result := key = "enter" or key = " "
+    if result
+      pressed()
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := key = "click"
+    if result
+      pressed()
+    end
+  end
+end
+
+class CheckBox(Control)
+  var str! text := ""
+  var bool! checked := false
+  event changed(bool! checked)
+  proc Init(str! text, bool! checked := false)
+    this.text := text
+    this.checked := checked
+    Measure()
+  end
+  proc Measure()
+    minWidth := term.TextWidth(text) + 4
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var Block! b := Block()
+    b.lines := [iif(checked, "[x] ", "[ ] ") + text]
+    b.styles := [iif(focused, "FFF", "")]
+    Paste(result, b, 0, 0)
+  end
+  func bool! Key(str! key)
+    result := key = "enter" or key = " "
+    if result
+      tui_inverti()
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := key = "click"
+    if result
+      tui_inverti()
+    end
+  end
+  proc tui_inverti() local
+    checked := not checked
+    changed(checked)
+  end
+end
+
+-- un campo di una riga. Il programma puo' assegnare text quando vuole: pos si adatta
+class Field(Control)
+  var str! text := ""
+  var int! pos := 0                         -- il cursore: quanti caratteri ha prima
+  event changed(str! text)
+  proc Init(int! width := 20, str! text := "")
+    minWidth := width
+    this.text := text
+    pos := text.Len
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func int! tui_qui() pure local >> result >= 0
+    result := iif(pos < 0, 0, iif(pos > text.Len, text.Len, pos))
+  end
+  -- il primo carattere che si vede: il cursore deve stare dentro
+  func int! tui_primo() pure local >> result >= 0
+    result := 0
+    var int! p := tui_qui()
+    while result < p and term.TextWidth(text.Substr(result, p - result)) >= width
+      result := result + 1
+    end
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var int! w := tui_colonne(width)
+    var Block! b := Block()
+    b.lines := [term.Fit(text.Substr(tui_primo()), w)]
+    b.styles := [term.Fit("", w, "I")]
+    Paste(result, b, 0, 0)
+  end
+  func tuple[int, int] Cursor() pure
+    if focused
+      var int! a := tui_primo()
+      result := |0, term.TextWidth(text.Substr(a, tui_colonne(tui_qui() - a)))|
+    end
+  end
+  proc tui_scrivi(str! nuovo, int! p) local
+    text := nuovo
+    pos := p
+    changed(text)
+  end
+  func bool! Key(str! key)
+    var int! p := tui_qui()
+    result := true
+    if key = "left"
+      result := p > 0
+      pos := iif(p > 0, p - 1, 0)
+    elseif key = "right"
+      result := p < text.Len
+      pos := iif(p < text.Len, p + 1, p)
+    elseif key = "home"
+      pos := 0
+    elseif key = "end"
+      pos := text.Len
+    elseif key = "backspace"
+      if p > 0
+        tui_scrivi(text.Left(p - 1) + text.Substr(p), p - 1)
+      end
+    elseif key = "delete"
+      if p < text.Len
+        tui_scrivi(text.Left(p) + text.Substr(p + 1), p)
+      end
+    elseif key.Len = 1
+      tui_scrivi(text.Left(p) + key + text.Substr(p), p + 1)
+    else
+      result := false
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := key = "click"
+    if result
+      var int! a := tui_primo()
+      pos := a + tui_caratteri(text.Substr(a), tui_colonne(col))
+    end
+  end
+end
+
+-- un elenco che scorre. row e' la riga scelta; con items vuoto non vale niente
+class List(Control)
+  var array[str]! items := []
+  var int! row := 0
+  var int! first := 0                       -- la prima riga che si vede, prima di adattarla a row
+  event moved(int! row)
+  event chosen(int! row)
+  proc Init(array[str]! items := [], int! width := 20, int! height := 5)
+    this.items := items
+    minWidth := width
+    minHeight := height
+    grow := true
+    fill := true
+  end
+  func bool! CanFocus() pure
+    result := items.Len > 0
+  end
+  func int! tui_qui() pure local >> result >= 0
+    result := iif(row < 0 or items.Len = 0, 0, iif(row >= items.Len, items.Len - 1, row))
+  end
+  func int! tui_prima() pure local >> result >= 0
+    var int! r := tui_qui()
+    result := iif(first < 0, 0, first)
+    if r < result
+      result := r
+    elseif height > 0 and r - result >= height
+      result := r - height + 1
+    end
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var int! w := tui_colonne(width)
+    var int! a := tui_prima()
+    var array[str]! righe := []
+    var array[str]! stili := []
+    for int i := a to a + height - 1
+      if i < items.Len
+        var str! t := term.Fit(items[i], w)
+        righe.Append(t)
+        stili.Append(iif(i <> tui_qui(), "", term.Fit("", t.Len, iif(focused, "F", "S"))))
+      end
+    end
+    var Block! b := Block()
+    b.lines := righe
+    b.styles := stili
+    Paste(result, b, 0, 0)
+  end
+  proc tui_vai(int! r) local
+    var int! prec := tui_qui()
+    first := tui_prima()
+    row := iif(r < 0, 0, iif(r >= items.Len, items.Len - 1, r))
+    if row <> prec
+      moved(row)
+    end
+  end
+  func bool! Key(str! key)
+    var int! r := tui_qui()
+    var int! pagina := iif(height > 1, height - 1, 1)
+    result := items.Len > 0
+    if not result
+    elseif key = "up"
+      result := r > 0
+      tui_vai(r - 1)
+    elseif key = "down"
+      result := r < items.Len - 1
+      tui_vai(r + 1)
+    elseif key = "pageup"
+      tui_vai(r - pagina)
+    elseif key = "pagedown"
+      tui_vai(r + pagina)
+    elseif key = "home"
+      tui_vai(0)
+    elseif key = "end"
+      tui_vai(items.Len - 1)
+    elseif key = "enter" or key = " "
+      row := r
+      chosen(r)
+    else
+      result := false
+    end
+  end
+  -- un click sceglie la riga; un click su quella gia' scelta vale enter
+  func bool! Mouse(str! key, int! row, int! col)
+    var int! r := tui_prima() + row
+    result := true
+    if key = "wheel-up" and items.Len > 0
+      tui_vai(tui_qui() - 1)
+    elseif key = "wheel-down" and items.Len > 0
+      tui_vai(tui_qui() + 1)
+    elseif key = "click" and r >= 0 and r < items.Len
+      if r = tui_qui()
+        chosen(r)
+      else
+        tui_vai(r)
+      end
+    else
+      result := false
+    end
+  end
+end
+
+-- --- chi contiene altri controlli ---
+
+class Panel(Control)
+  var array[Control]! controls := []
+  var int! current := -1                    -- quello che ha, o ha avuto per ultimo, il fuoco
+  var int! marginRows := 0, marginCols := 0 -- lo spazio attorno, da ogni lato
+  var int! gap := 0                         -- fra un controllo e l'altro
+  invariant current >= -1 and current < controls.Len
+
+  proc Add(Control! c)
+    controls.Append(c)
+  end
+  func bool! CanFocus() pure
+    result := exists Control! c in controls : c.CanFocus()
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    for each Control! c in controls
+      if c.width > 0 and c.height > 0
+        var Block! suo := c.Draw()          -- mai fuori dal suo posto, anche se Draw sbaglia misura
+        var Block! b := Blank(tui_colonne(c.width), c.height)
+        Paste(b, suo, 0, 0)
+        Paste(result, b, c.top, tui_colonne(c.left))
+      end
+    end
+  end
+  func tuple[int, int] Cursor() pure
+    if current >= 0
+      var Control! c := controls[current]
+      var tuple[int, int] p := c.Cursor()
+      if p <> nil
+        if p[0] >= 0 and p[0] < c.height and p[1] >= 0 and p[1] < c.width
+          result := |c.top + p[0], c.left + p[1]|
+        end
+      end
+    end
+  end
+  func bool! Key(str! key)
+    result := current >= 0 and controls[current].Key(key)
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := false
+    for int i := 0 to controls.Len - 1
+      var Control! c := controls[i]
+      if not result and row >= c.top and row < c.top + c.height and col >= c.left and col < c.left + c.width
+        if key = "click" and c.CanFocus() and not (i = current and c.focused)
+          tui_passa(i, 1)
+        end
+        c.Mouse(key, row - c.top, col - c.left)
+        result := true
+      end
+    end
+  end
+  proc tui_passa(int! i, int! direction) local i >= 0 and i < controls.Len >>
+    if current >= 0
+      controls[current].Blur()
+    end
+    current := i
+    controls[i].Focus(direction)
+  end
+  -- il primo controllo che puo' avere il fuoco dopo da, in quel verso; -1 se non c'e'
+  func int! tui_cerca(int! da, int! direction) local >> result >= -1 and result < controls.Len
+    result := -1
+    for int k := 1 to controls.Len
+      var int! i := da + k * direction
+      if result < 0 and i >= 0 and i < controls.Len
+        if controls[i].CanFocus()
+          result := i
+        end
+      end
+    end
+  end
+  proc Focus(int! direction := 1)
+    var int! i := tui_cerca(iif(direction > 0, -1, controls.Len), direction)
+    focused := true
+    if i >= 0
+      tui_passa(i, direction)
+    end
+  end
+  proc Blur()
+    focused := false
+    if current >= 0
+      controls[current].Blur()
+    end
+  end
+  func bool! Next(int! direction)
+    result := current >= 0 and controls[current].Next(direction)
+    if not result
+      var int! i := tui_cerca(current, direction)
+      result := i >= 0
+      if result
+        tui_passa(i, direction)
+      end
+    end
+  end
+  -- da' il fuoco a un controllo, anche dentro un altro pannello; false se non c'e' o non puo' averlo
+  func bool! FocusOn(Control! c)
+    result := false
+    for int i := 0 to controls.Len - 1
+      if not result
+        var Control! x := controls[i]
+        if x = c and x.CanFocus()
+          tui_passa(i, 1)
+          result := true
+        elseif (x is Panel)
+          var Panel! p := x
+          var int! prima := current
+          if p.FocusOn(c)
+            if prima >= 0 and prima <> i
+              controls[prima].Blur()
+            end
+            current := i
+            p.focused := true
+            result := true
+          end
+        end
+      end
+    end
+  end
+  -- divide lo spazio fra i minimi: chi cresce si spartisce quello che avanza, se non basta restano corti gli ultimi
+  func array[int]! tui_dividi(array[int]! minimi, int! spazio) local
+    var int! resto := spazio - gap * iif(controls.Len > 0, controls.Len - 1, 0)
+    var int! chi := 0
+    var array[int]! r := []
+    for int i := 0 to minimi.Len - 1
+      var int! m := iif(minimi[i] < 0, 0, minimi[i])
+      m := iif(m > resto, iif(resto > 0, resto, 0), m)
+      r.Append(m)
+      resto := resto - m
+      if controls[i].grow
+        chi := chi + 1
+      end
+    end
+    for int i := 0 to r.Len - 1
+      if controls[i].grow and resto > 0 and chi > 0
+        var int! parte := (resto + chi - 1) div chi
+        r[i] := r[i] + parte
+        resto := resto - parte
+        chi := chi - 1
+      end
+    end
+    result := r
+  end
+end
+
+-- uno sotto l'altro
+class Rows(Panel)
+  proc Init(array[Control]! controls := [])
+    this.controls := controls
+  end
+  proc Measure()
+    var int! w := 0
+    var int! h := gap * iif(controls.Len > 0, controls.Len - 1, 0)
+    for each Control! c in controls
+      c.Measure()
+      w := Max(w, c.minWidth)
+      h := h + c.minHeight
+    end
+    minWidth := w + 2 * marginCols
+    minHeight := h + 2 * marginRows
+  end
+  proc Arrange()
+    var array[int]! alti := tui_dividi([c.minHeight for each Control! c in controls], height - 2 * marginRows)
+    var int! r := marginRows
+    var int! largo := Max(0, width - 2 * marginCols)
+    for int i := 0 to controls.Len - 1
+      var Control! c := controls[i]
+      c.top := r
+      c.left := marginCols
+      c.height := alti[i]
+      c.width := iif(c.fill or (c is Panel), largo, Min(largo, c.minWidth))
+      c.Arrange()
+      r := r + alti[i] + gap
+    end
+  end
+  func bool! Key(str! key)
+    result := inherited(key)
+    if not result and (key = "up" or key = "down")
+      result := Next(iif(key = "up", -1, 1))
+    end
+  end
+end
+
+-- uno accanto all'altro, con una colonna in mezzo
+class Columns(Panel)
+  proc Init(array[Control]! controls := [], int! gap := 1)
+    this.controls := controls
+    this.gap := gap
+  end
+  proc Measure()
+    var int! w := gap * iif(controls.Len > 0, controls.Len - 1, 0)
+    var int! h := 0
+    for each Control! c in controls
+      c.Measure()
+      w := w + c.minWidth
+      h := Max(h, c.minHeight)
+    end
+    minWidth := w + 2 * marginCols
+    minHeight := h + 2 * marginRows
+  end
+  proc Arrange()
+    var array[int]! larghi := tui_dividi([c.minWidth for each Control! c in controls], width - 2 * marginCols)
+    var int! x := marginCols
+    var int! alto := Max(0, height - 2 * marginRows)
+    for int i := 0 to controls.Len - 1
+      var Control! c := controls[i]
+      c.top := marginRows
+      c.left := x
+      c.width := larghi[i]
+      c.height := iif(c.fill or (c is Panel), alto, Min(alto, c.minHeight))
+      c.Arrange()
+      x := x + larghi[i] + gap
+    end
+  end
+  func bool! Key(str! key)
+    result := inherited(key)
+    if not result and (key = "left" or key = "right")
+      result := Next(iif(key = "left", -1, 1))
+    end
+  end
+end
+
+-- --- le finestre ---
+
+-- una finestra dispone i controlli come Rows. Con grow occupa tutto lo schermo, altrimenti quanto serve, al centro
+class Window(Rows)
+  var str! title := ""
+  var int! interval := 0                    -- ogni quanti millisecondi emette tick; 0 mai
+  var bool! closed := false
+  var int! tui_scadenza := 0 local                   -- quando tocca al prossimo tick
+  var bool! tui_occupata := false local
+  event closing(bool!@ cancel := false) until cancel
+  event tick()
+  proc Init(str! title := "")
+    this.title := title
+  end
+  -- chiude la finestra, se nessun osservatore di closing lo rifiuta
+  func bool! Close()
+    var bool! no := false
+    closing(@no)
+    if not no
+      closed := true
+    end
+    result := closed
+  end
+  -- la prepara per Run: si puo' mostrare di nuovo una finestra gia' chiusa
+  proc tui_apri(int! now)
+    marginRows := 1
+    marginCols := 2
+    closed := false
+    tui_scadenza := now + interval
+    if current < 0
+      Focus(1)
+    end
+  end
+  -- quanti millisecondi mancano al prossimo tick; nil se non ne aspetta
+  func int tui_attesa(int! now)
+    if interval > 0 and not tui_occupata
+      result := Max(0, tui_scadenza - now)
+    end
+  end
+  proc tui_scaduto(int! now)
+    if now >= tui_scadenza
+      tui_tick(now)
+    end
+  end
+  -- emette tick. Finche' un osservatore lavora, per esempio in un'altra Run, non ne partono altri
+  proc tui_tick(int! now)
+    if interval > 0 and not tui_occupata
+      tui_occupata := true
+      tui_scadenza := now + interval
+      try
+        tick()
+      finally
+        tui_occupata := false
+      end
+    end
+  end
+  -- si mette sullo schermo
+  proc tui_posto(int! screenWidth, int! screenHeight)
+    Measure()
+    width := iif(grow, screenWidth, Min(screenWidth, Max(minWidth, term.TextWidth(title) + 6)))
+    height := iif(grow, screenHeight, Min(screenHeight, minHeight))
+    left := Max(0, (screenWidth - width) div 2)
+    top := Max(0, (screenHeight - height) div 2)
+    Arrange()
+  end
+  func Block! Draw() pure
+    result := inherited()
+    var int! w := tui_colonne(width - 2)
+    var str! t := iif(title = "" or w < 4, "", " " + term.Fit(title, Min(w - 3, term.TextWidth(title))) + " ")
+    var array[str]! righe := ["┌" + term.Fit("─" + t, w, "─") + "┐"]
+    var array[str]! stili := ["  " + term.Fit("", t.Len, "T")]
+    var Block! b := Block()
+    b.lines := righe
+    b.styles := stili
+    Paste(result, b, 0, 0)
+    b.styles := []
+    b.lines := ["└" + term.Fit("", w, "─") + "┘"]
+    if height > 1
+      Paste(result, b, height - 1, 0)
+    end
+    b.lines := ["│"]
+    for int r := 1 to height - 2
+      Paste(result, b, r, 0)
+      Paste(result, b, r, tui_colonne(width - 1))
+    end
+  end
+  func bool! Key(str! key)
+    result := inherited(key)
+    if not result
+      result := key = "tab" or key = "shift-tab" or key = "esc"
+      if key = "esc"
+        Close()
+      elseif result
+        var int! verso := iif(key = "tab", 1, -1)
+        if CanFocus() and not Next(verso)
+          Focus(verso)
+        end
+      end
+    end
+  end
+end
+
+-- --- il giro dei tasti ---
+
+var array[Window]! pila := [] local         -- le finestre aperte, quella sotto per prima
+var array[str] daMandare local              -- i tasti di Play; nil quando si usa il terminale
+var int! larga := 80, alta := 25 local      -- lo schermo di Play
+var bool! finiti := false local             -- Play ha mandato tutto: ogni giro finisce
+var Block! mostrato := Blank(0, 0) local    -- l'ultimo schermo
+
+-- l'ultimo schermo mostrato da Run o Play, con gli stili
+func Block! Screen()
+  result := mostrato
+end
+
+func int! oppure(int n, int! altro) pure local
+  result := altro
+  if n <> nil
+    result := n
+  end
+end
+
+-- una finestra coperta: quello che aveva il fuoco si vede solo in grassetto
+proc smorza(Block! b) local b.styles <> nil >>
+  var array[str]! s := b.styles
+  for int i := 0 to s.Len - 1
+    var str! x := s[i]
+    var int! p := x.At("F")
+    while p >= 0
+      x := x.Left(p) + "S" + x.Substr(p + 1)
+      p := x.At("F")
+    end
+    s[i] := x
+  end
+end
+
+proc disegna() local
+  var int! w := iif(daMandare <> nil, larga, oppure(term.Width(), 80))
+  var int! h := iif(daMandare <> nil, alta, oppure(term.Height(), 25))
+  var Block! s := Blank(tui_colonne(w), h)
+  var tuple[int, int] cursore
+  for each Window! f in pila
+    f.tui_posto(w, h)
+    var Block! b := f.Draw()
+    if f <> pila[pila.Len - 1]
+      smorza(b)
+    end
+    Paste(s, b, f.top, tui_colonne(f.left))
+    cursore := f.Cursor()
+    if cursore <> nil
+      cursore := |cursore[0] + f.top, cursore[1] + f.left|
+    end
+  end
+  mostrato := s
+  if daMandare = nil
+    if cursore = nil
+      term.Draw(s.lines, s.styles)
+    else
+      term.Draw(s.lines, s.styles, cursore[0], cursore[1])
+    end
+  end
+end
+
+func bool! delMouse(str! k) pure local
+  result := k.Len > 1 and (k.Right(5) = "click" or k.Right(4) = "drag" or k.Right(7) = "release" or
+                           k.Right(8) = "wheel-up" or k.Right(10) = "wheel-down")
+end
+
+-- un giro: disegna, aspetta un tasto, lo consegna alla finestra in cima
+proc giro(Window! w) local
+  disegna()
+  var str k
+  var int riga, colonna
+  if daMandare <> nil
+    if daMandare.Len = 0
+      finiti := true
+    else
+      k := daMandare.Remove(0)
+      if k = "tick"
+        k := nil
+        for each Window! f in [x for each Window! x in pila]
+          f.tui_tick(0)
+        end
+      elseif k.At(" ") > 0                 -- "click 3 10"
+        var str! posto := k.Substr(k.At(" ") + 1)
+        var int! s := posto.At(" ")
+        riga := IntVal(posto.Left(Max(0, s)), 0)
+        colonna := IntVal(posto.Substr(s + 1), 0)
+        k := k.Left(k.At(" "))
+      end
+    end
+  else
+    var int attesa
+    var int! ora := time.Milliseconds()
+    for each Window! f in pila
+      var int suo := f.tui_attesa(ora)
+      if suo <> nil
+        attesa := Min(attesa, suo)
+      end
+    end
+    k := term.Key(attesa)
+    riga := term.MouseRow()
+    colonna := term.MouseCol()
+    ora := time.Milliseconds()
+    for each Window! f in [x for each Window! x in pila]
+      f.tui_scaduto(ora)
+    end
+  end
+  if k <> nil and not w.closed
+    if not delMouse(k)
+      w.Key(k)
+    elseif riga >= w.top and riga < w.top + w.height and colonna >= w.left and colonna < w.left + w.width
+      w.Mouse(k, riga - w.top, colonna - w.left)
+    end
+  end
+end
+
+proc finoAllaFine(Window! w) local
+  w.tui_apri(iif(daMandare = nil, time.Milliseconds(), 0))
+  pila.Append(w)
+  try
+    while not w.closed and not finiti
+      giro(w)
+    end
+  finally
+    pila.Remove(pila.Len - 1)
+  end
+end
+
+-- mostra w e ritorna quando si chiude. Chiamata mentre un'altra e' aperta la mostra sopra. false se il terminale non si
+-- apre: il motivo e' in term.Error()
+func bool! Run(Window! w, bool! mouse := true)
+  var bool! mio := daMandare = nil and not term.Opened()
+  result := not mio or term.Open(mouse := mouse)
+  if result
+    try
+      finoAllaFine(w)
+    finally
+      if mio
+        term.Close()
+      end
+    end
+  end
+end
+
+-- come Run, senza terminale: manda i tasti e da' le righe dello schermo dopo l'ultimo. Un click e' "click 3 10" (riga e
+-- colonna), "tick" fa passare il tempo. Se i tasti finiscono prima, le finestre restano aperte e Play ritorna
+func array[str]! Play(Window! w, array[str]! keys, int! width := 80, int! height := 25) width >= 0 and height >= 0 >>
+  if daMandare <> nil or pila.Len > 0
+    raise("tui.Play: a window is already open")
+  end
+  daMandare := keys.Clone()
+  larga := width
+  alta := height
+  finiti := false
+  try
+    finoAllaFine(w)
+    if not finiti
+      disegna()
+    end
+  finally
+    daMandare := nil
+    finiti := false
+  end
+  result := mostrato.lines
+end
+
+-- --- finestre pronte ---
+
+-- la finestra di Message e Confirm
+class Dialog(Window)
+  var bool! answer := false
+  var Button! si
+  var Button no
+  proc Init(str! testo, str! title, str! si, str no)
+    var array[Control]! pulsanti := []
+    this.title := title
+    Add(Label(testo))
+    Add(Label())
+    this.si := Button(si)
+    pulsanti.Append(this.si)
+    if no <> nil
+      this.no := Button(no)
+      pulsanti.Append(this.no)
+    end
+    Add(Columns(pulsanti, 2))
+  end
+  proc accetta() observer si.pressed
+    answer := true
+    Close()
+  end
+  proc rifiuta() observer no.pressed
+    Close()
+  end
+end
+
+-- un avviso; ritorna quando si chiude
+proc Message(str! text, str! title := "", str! ok := "OK")
+  Run(Dialog(aCapo(text), title, ok, nil))
+end
+
+-- una domanda: true se si sceglie il primo pulsante; esc vale no
+func bool! Confirm(str! text, str! title := "", str! yes := "Yes", str! no := "No")
+  var Dialog! d := Dialog(aCapo(text), title, yes, no)
+  Run(d)
+  result := d.answer
+end
+
+func str! aCapo(str! text) pure local
+  result := ""
+  var str! sep := ""
+  for each str! r in Wrap(text, 60)
+    result := result + sep + r
+    sep := Chr(10)
+  end
+end
+
+-- i colori di una parte: title, button, focus, field, selected. I nomi dei colori sono quelli di term.Style
+proc Theme(str! part, str fore, str back, bool! bold := false, bool! underline := false, bool! reverse := false)
+  var dict[str]! lettere := {"title":"T", "button":"B", "focus":"F", "field":"I", "selected":"S"}
+  if not lettere.Has(part)
+    raise("tui.Theme: unknown part: " + part)
+  end
+  term.Style(lettere[part], fore, back, bold, underline, reverse)
+end
+
+Theme("title", bold := true)
+Theme("button", bold := true)
+Theme("focus", reverse := true)
+Theme("field", underline := true)
+Theme("selected", bold := true)

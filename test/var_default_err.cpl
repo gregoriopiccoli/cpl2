@@ -1,4 +1,4 @@
--- var default: cio' che un try non puo' prendere (change var-default). Con ./interpreter -c si ferma a
+-- var default: cio' che un try non puo' prendere (change var-default). Con ./cpl2 -c si ferma a
 -- C con
 --   var_default_err:14: p: type var_default_err.punto has no default value
 -- Errori del compilatore (togliere il commento):

@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" && exec python3 - "$qui" <<'FINE'
 import os, socket, struct, subprocess, sys, threading, time
 QUI = sys.argv[1]
-INT = QUI + '/interpreter'
+INT = QUI + '/cpl2'
 falliti = passati = 0
 
 def esito(nome, atteso, avuto):
@@ -18,7 +18,7 @@ def esito(nome, atteso, avuto):
 
 def compila(nome, testo):
     open(nome + '.cpl', 'w').write('import socket\n' + testo)
-    r = subprocess.run([QUI + '/compiler', nome + '.cpl'], capture_output=True, text=True)
+    r = subprocess.run([QUI + '/cpl2-comp', nome + '.cpl'], capture_output=True, text=True)
     if r.returncode: print(r.stderr, file=sys.stderr); sys.exit(2)
 
 def lancia(nome, prima=None):

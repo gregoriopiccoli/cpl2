@@ -235,7 +235,7 @@ altri p-code non implementati: l'esecuzione non SHALL terminare con `not impl!`.
 #### Scenario: Listato di una dict comprehension
 
 - **WHEN** viene compilato un sorgente con `? {k:x for each x:k in [1] : ["a"] with x>0}` e il
-  `.pcd` viene letto con `./asm`
+  `.pcd` viene letto con `./cpl2-asm`
 - **THEN** il listato non contiene `COMMENT` e contiene `DICT 0`, `FOREACH_INIT 2`, `FOREACH_NEXT` e
   `COMPR_APPEND 2`
 

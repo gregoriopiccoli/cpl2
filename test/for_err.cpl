@@ -5,7 +5,7 @@
    dichiarata nel contesto corrente, passo sbagliato, limiti non int) sono ora in for.cpl, in
    fondo, dentro try/catch, e li controlla runtest.
 
-   Verifica a mano: ./interpreter --typecheck test/for_err.pcd scrive su stderr
+   Verifica a mano: ./cpl2 --typecheck test/for_err.pcd scrive su stderr
      for_err:13: j: the for variable must be declared in the current context
    e esce con 1; il corpo non viene eseguito.
 

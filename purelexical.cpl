@@ -791,7 +791,7 @@
    ankerl::unordered_dense e' gia' una hash map molto veloce: il guadagno non va dato per
    scontato sulla sola ricerca. Deve venire dall'insieme: niente costruzione di mappe per
    frame, niente risalita di superlevel, niente hash sugli accessi frequenti.
-   Banco di prova: ./interpreter -b fib.pcd prima e dopo. A passi:
+   Banco di prova: ./cpl2 -b fib.pcd prima e dopo. A passi:
      1. locali (dove pesa di piu')
      2. modulo
      3. LOADX con la cache

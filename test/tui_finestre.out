@@ -1,0 +1,75 @@
+--- lo spazio che avanza
+|┌─ spazio ─────────────────────────────┐|
+|│ Nome                           [ a ] │|
+|│ x                                    │|
+|│ y                                    │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|│ [ fondo ]                            │|
+|└──────────────────────────────────────┘|
+4 25 5 5 36
+|┌─ spazio ───┐|
+|│ Nome       │|
+|│ x          │|
+|└────────────┘|
+|┌|
+--- caratteri larghi sotto un'altra finestra
+risposta: false
+|                                        |
+|     ┌─ 日本語日本語日本語 ───────┐     |
+|     │ 日本┌────────────────┐語   │     |
+|     │ a日 │ Sicuro?        │ 語  │     |
+|     │ eé日│                │本語 │     |
+|     │ 🙂🙂│ [ Sì ]  [ No ] │🙂   │     |
+|     │ [ ap└────────────────┘     │     |
+|     └────────────────────────────┘     |
+|                                        |
+risposta: false
+|                                        |
+|     ┌─ 日本語日本語日本語 ───────┐     |
+|     │ 日本語日本語日本語日本語   │     |
+|     │ a日本語日本語日本語日本語  │     |
+|     │ eé日本語日本語日本語日本語 │     |
+|     │ 🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂   │     |
+|     │ [ apri ]                   │     |
+|     └────────────────────────────┘     |
+|                                        |
+risposta: true
+|                                        |
+|     ┌─ 日本語日本語日本語 ───────┐     |
+|     │ 日本語日本語日本語日本語   │     |
+|     │ a日本語日本語日本語日本語  │     |
+|     │ eé日本語日本語日本語日本語 │     |
+|     │ 🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂   │     |
+|     │ [ apri ]                   │     |
+|     └────────────────────────────┘     |
+|                                        |
+risposta: false
+|                                        |
+|                                        |
+--- rifiutare la chiusura
+chiudo? false
+false
+chiudo? false
+chiudo? true
+true
+--- il tempo
+|       ┌────┐       |
+|       │ 3  │       |
+|       └────┘       |
+--- un controllo del programma, anche sbagliato
+|   ┌─ stelle ───┐   |
+|   │ ***** dopo │   |
+|   └────────────┘   |
+--- una finestra due volte
+true
+|  ┌─ due volte ─┐   |
+|  │ [ b ]       │   |
+|  └─────────────┘   |
+false
+tui_finestre 139: rotto
+[ ┌─ ancora ─┐ , └──────────┘ ]
+tui.Play: a window is already open
+tui.Theme: unknown part: bordo
+Style: unknown color: rosso

@@ -1,6 +1,6 @@
 -- Errori degli eventi (change eventi). Si compila soltanto: gli errori a ENDCLASS sono in test/verifica/dichiarazioni/
 -- (c82-c97), quelli presi da un try in eventi.cpl. Qui i casi a mano.
--- Eseguito con ./interpreter eventi_err stampa 1 e poi, su stderr, con codice 1:
+-- Eseguito con ./cpl2 eventi_err stampa 1 e poi, su stderr, con codice 1:
 --   eventi_err:21: module eventi_err: b cannot observe t.finito: eventi_err.T has no event finito
 class T
   var int! g := 0

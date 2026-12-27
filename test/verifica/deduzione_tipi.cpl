@@ -1,5 +1,5 @@
 -- change deduzione-tipi: i tre difetti di verify trovati lavorando ai tipi dedotti (vedi anche
--- elaborate_test.sh, che prova verify --types).
+-- elaborate_test.sh, che prova cpl2-verify --types).
 
 -- un'unione passata per parametro ha una delle sue alternative: non puo' essere un bool
 proc unione(int|str u, int|array[int] v)

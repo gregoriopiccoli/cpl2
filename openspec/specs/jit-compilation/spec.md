@@ -14,15 +14,15 @@ come le altre opzioni, e SHALL elencarla nelle istruzioni d'uso. Non SHALL esist
 corta: `-j` SHALL essere un'opzione sconosciuta.
 
 #### Scenario: opzione dopo il percorso
-- **WHEN** l'utente esegue `./interpreter fib --jit`
+- **WHEN** l'utente esegue `./cpl2 fib --jit`
 - **THEN** l'interprete esegue `fib.pcd` senza ricompilare, con `--jit` come argomento del programma
 
 #### Scenario: forma corta inesistente
-- **WHEN** l'utente esegue `./interpreter -j fib`
+- **WHEN** l'utente esegue `./cpl2 -j fib`
 - **THEN** l'interprete segnala `-j` come opzione sconosciuta su stderr e termina con codice di uscita 1
 
 #### Scenario: istruzioni d'uso
-- **WHEN** l'utente esegue `./interpreter --help`
+- **WHEN** l'utente esegue `./cpl2 --help`
 - **THEN** l'elenco delle opzioni comprende `--jit`
 
 ### Requirement: Un sorgente più recente del p-code viene ricompilato
@@ -33,15 +33,15 @@ esiste e il p-code manca o ha una data di modifica strettamente precedente, l'in
 compilarlo e poi caricare il p-code prodotto; altrimenti SHALL caricare il p-code esistente.
 
 #### Scenario: sorgente modificato dopo la compilazione
-- **WHEN** `fib.pcd` è stato compilato da `fib.cpl`, poi `fib.cpl` viene modificato per stampare `nuovo`, e l'utente esegue `./interpreter --jit fib`
+- **WHEN** `fib.pcd` è stato compilato da `fib.cpl`, poi `fib.cpl` viene modificato per stampare `nuovo`, e l'utente esegue `./cpl2 --jit fib`
 - **THEN** l'interprete ricompila `fib.cpl` e stampa `nuovo`
 
 #### Scenario: p-code aggiornato
-- **WHEN** `fib.pcd` è più recente di `fib.cpl` e l'utente esegue `./interpreter --jit fib`
+- **WHEN** `fib.pcd` è più recente di `fib.cpl` e l'utente esegue `./cpl2 --jit fib`
 - **THEN** l'interprete non lancia il compilatore e esegue `fib.pcd`
 
 #### Scenario: p-code assente
-- **WHEN** esiste solo `fib.cpl` e l'utente esegue `./interpreter --jit fib`
+- **WHEN** esiste solo `fib.cpl` e l'utente esegue `./cpl2 --jit fib`
 - **THEN** l'interprete compila `fib.cpl`, crea `fib.pcd` e lo esegue
 
 #### Scenario: modulo importato modificato
@@ -49,7 +49,7 @@ compilarlo e poi caricare il p-code prodotto; altrimenti SHALL caricare il p-cod
 - **THEN** l'interprete ricompila `q1.cpl` prima di caricarlo
 
 #### Scenario: senza --jit nulla cambia
-- **WHEN** `fib.cpl` è più recente di `fib.pcd` e l'utente esegue `./interpreter fib`
+- **WHEN** `fib.cpl` è più recente di `fib.pcd` e l'utente esegue `./cpl2 fib`
 - **THEN** l'interprete esegue il vecchio `fib.pcd` senza compilare
 
 #### Scenario: modulo nativo
@@ -64,7 +64,7 @@ l'interprete SHALL compilarlo anche quando le date direbbero il contrario, e poi
 p-code prodotto. Se il sorgente non esiste, il p-code SHALL essere rifiutato come senza `--jit`.
 
 #### Scenario: p-code di una versione precedente
-- **WHEN** `fib.pcd` è più recente di `fib.cpl` ma inizia con `#cpl20.0.1`, e l'utente esegue `./interpreter --jit fib`
+- **WHEN** `fib.pcd` è più recente di `fib.cpl` ma inizia con `#cpl20.0.1`, e l'utente esegue `./cpl2 --jit fib`
 - **THEN** l'interprete ricompila `fib.cpl`, `fib.pcd` inizia con `#cpl20.0.2` e il programma viene eseguito
 
 #### Scenario: modulo importato di una versione precedente
@@ -72,7 +72,7 @@ p-code prodotto. Se il sorgente non esiste, il p-code SHALL essere rifiutato com
 - **THEN** l'interprete ricompila `q1.cpl` prima di caricarlo e l'`import` riesce
 
 #### Scenario: versione precedente senza sorgente
-- **WHEN** esiste solo `fib.pcd`, con l'intestazione `#cpl20.0.1`, e l'utente esegue `./interpreter --jit fib`
+- **WHEN** esiste solo `fib.pcd`, con l'intestazione `#cpl20.0.1`, e l'utente esegue `./cpl2 --jit fib`
 - **THEN** l'interprete non lancia il compilatore, su stderr compare `fib.pcd: p-code version 0.0.1, expected 0.0.2` e il codice d'uscita è 1
 
 ### Requirement: Con --jit il programma si indica anche con il sorgente
@@ -82,15 +82,15 @@ stesso percorso con estensione `.pcd`. Un nome senza estensione SHALL restare `<
 nome con un'altra estensione SHALL essere caricato com'è, senza sorgente da controllare.
 
 #### Scenario: sorgente indicato in command line
-- **WHEN** l'utente esegue `./interpreter --jit fib.cpl`
+- **WHEN** l'utente esegue `./cpl2 --jit fib.cpl`
 - **THEN** l'interprete applica la regola di ricompilazione a `fib.cpl` ed esegue `fib.pcd`
 
 #### Scenario: estensione diversa
-- **WHEN** l'utente esegue `./interpreter --jit fib.txt` e `fib.txt` non esiste
+- **WHEN** l'utente esegue `./cpl2 --jit fib.txt` e `fib.txt` non esiste
 - **THEN** su stderr compare `cannot open p-code file: fib.txt` e il codice di uscita è 1
 
 #### Scenario: senza --jit il sorgente non è accettato
-- **WHEN** l'utente esegue `./interpreter fib.cpl`
+- **WHEN** l'utente esegue `./cpl2 fib.cpl`
 - **THEN** l'interprete segnala che `fib.cpl` non è un p-code compilato
 
 ### Requirement: Né p-code né sorgente
@@ -99,27 +99,27 @@ Con `--jit`, se mancano sia `<nome>.pcd` sia `<nome>.cpl` il caricamento SHALL f
 `cannot open p-code file: <nome>.pcd (nor <nome>.cpl)` su stderr, senza lanciare il compilatore.
 
 #### Scenario: programma assente
-- **WHEN** l'utente esegue `./interpreter --jit manca` e non esistono né `manca.pcd` né `manca.cpl`
+- **WHEN** l'utente esegue `./cpl2 --jit manca` e non esistono né `manca.pcd` né `manca.cpl`
 - **THEN** su stderr compare `cannot open p-code file: manca.pcd (nor manca.cpl)` e il codice di uscita è 1
 
 ### Requirement: Il compilatore è quello accanto all'interprete
 
-L'interprete SHALL lanciare l'eseguibile `compiler` (`compiler.exe` su Windows) della directory
+L'interprete SHALL lanciare l'eseguibile `cpl2-comp` (`cpl2-comp.exe` su Windows) della directory
 dell'eseguibile dell'interprete, anche quando è lanciato dal `PATH` o da un collegamento simbolico,
 passandogli il percorso del sorgente. Se l'eseguibile non esiste SHALL fallire
 con `jit: compiler not found: <percorso>` e codice di uscita 1.
 
 #### Scenario: compilatore accanto all'interprete
-- **WHEN** l'interprete è in `bin/` e l'utente esegue `bin/interpreter --jit fib` da un'altra directory
-- **THEN** la compilazione usa `bin/compiler`
+- **WHEN** l'interprete è in `bin/` e l'utente esegue `bin/cpl2 --jit fib` da un'altra directory
+- **THEN** la compilazione usa `bin/cpl2-comp`
 
 #### Scenario: interprete nel PATH
-- **WHEN** `/opt/cpl2` è nel `PATH` e l'utente esegue `interpreter --jit fib` da un'altra directory
-- **THEN** la compilazione usa `/opt/cpl2/compiler`
+- **WHEN** `/opt/cpl2` è nel `PATH` e l'utente esegue `cpl2 --jit fib` da un'altra directory
+- **THEN** la compilazione usa `/opt/cpl2/cpl2-comp`
 
 #### Scenario: compilatore mancante
-- **WHEN** la directory dell'interprete non contiene `compiler` e serve una compilazione
-- **THEN** su stderr compare `jit: compiler not found: <directory>/compiler` e il codice di uscita è 1
+- **WHEN** la directory dell'interprete non contiene `cpl2-comp` e serve una compilazione
+- **THEN** su stderr compare `jit: compiler not found: <directory>/cpl2-comp` e il codice di uscita è 1
 
 ### Requirement: Una compilazione fallita ferma il caricamento
 
@@ -128,7 +128,7 @@ la diagnostica del compilatore, `jit: compilation of <sorgente> failed` e SHALL 
 p-code: il programma principale termina con codice di uscita 1, un `import` fallisce.
 
 #### Scenario: errore di sintassi nel programma
-- **WHEN** `fib.cpl` contiene un errore di sintassi alla riga 3 ed è più recente di `fib.pcd`, e l'utente esegue `./interpreter --jit fib`
+- **WHEN** `fib.cpl` contiene un errore di sintassi alla riga 3 ed è più recente di `fib.pcd`, e l'utente esegue `./cpl2 --jit fib`
 - **THEN** su stderr compaiono una riga che inizia con `fib.cpl:3:` e contiene `syntax error`, e poi `jit: compilation of fib.cpl failed`; non viene eseguito niente e il codice di uscita è 1
 
 #### Scenario: errore in un modulo importato
@@ -142,11 +142,11 @@ per processo. Una compilazione riuscita SHALL NOT stampare niente. Con l'opzione
 programma principale SHALL essere verificato, ed eventualmente compilato, prima della misura.
 
 #### Scenario: compilazione silenziosa
-- **WHEN** l'utente esegue `./interpreter --jit fib` e `fib.cpl` va ricompilato e compila senza errori
+- **WHEN** l'utente esegue `./cpl2 --jit fib` e `fib.cpl` va ricompilato e compila senza errori
 - **THEN** stdout e stderr contengono solo l'output del programma
 
 #### Scenario: misura dopo la compilazione
-- **WHEN** l'utente esegue `./interpreter -b --jit fib` e `fib.cpl` è più recente di `fib.pcd`
+- **WHEN** l'utente esegue `./cpl2 -b --jit fib` e `fib.cpl` è più recente di `fib.pcd`
 - **THEN** `fib.cpl` viene compilato una volta prima della misura e la misura esegue `fib.pcd`
 
 ### Requirement: --jit funziona su Linux e su Windows
@@ -155,9 +155,9 @@ Il comportamento di `--jit` SHALL essere lo stesso su Linux e su Windows con Min
 percorsi con spazi e con separatore `\` su Windows.
 
 #### Scenario: percorso con spazi
-- **WHEN** il sorgente è in `mia dir/fib.cpl` e l'utente esegue `./interpreter --jit "mia dir/fib"`
+- **WHEN** il sorgente è in `mia dir/fib.cpl` e l'utente esegue `./cpl2 --jit "mia dir/fib"`
 - **THEN** l'interprete compila ed esegue il programma come per un percorso senza spazi
 
 #### Scenario: Windows
-- **WHEN** su Windows l'utente esegue `interpreter.exe --jit fib` con `compiler.exe` accanto e `fib.cpl` più recente di `fib.pcd`
-- **THEN** l'interprete lancia `compiler.exe fib.cpl` ed esegue il p-code aggiornato
+- **WHEN** su Windows l'utente esegue `cpl2.exe --jit fib` con `cpl2-comp.exe` accanto e `fib.cpl` più recente di `fib.pcd`
+- **THEN** l'interprete lancia `cpl2-comp.exe fib.cpl` ed esegue il p-code aggiornato

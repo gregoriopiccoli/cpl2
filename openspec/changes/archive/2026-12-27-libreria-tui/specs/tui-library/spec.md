@@ -1,0 +1,97 @@
+## ADDED Requirements
+
+### Requirement: La libreria e' in lib
+
+`make` SHALL compilare `lib/tui.cpl`, e `import tui` SHALL funzionare da un programma in qualunque cartella, senza opzioni.
+
+#### Scenario: programma in un'altra cartella
+- **WHEN** dopo `make` si esegue da un'altra cartella un programma con `import tui` e `? tui`
+- **THEN** stampa `<module tui>`
+
+### Requirement: Mostrare una finestra
+
+`tui.Run(w)` SHALL aprire il terminale, mostrare `w` e ritornare `true` quando si chiude, rimettendo il terminale com'era anche dopo un errore. Se il terminale non si apre SHALL ritornare `false` senza mostrare niente.
+
+#### Scenario: chiusura con esc
+- **WHEN** con una finestra aperta da `tui.Run(w)` si preme `esc`
+- **THEN** `Run` ritorna `true` e lo schermo di prima e' di nuovo visibile
+
+#### Scenario: errore in un osservatore
+- **WHEN** un osservatore di `ok.pressed` esegue `raise("no")` e si preme il pulsante
+- **THEN** il terminale torna com'era e l'errore arriva a chi ha chiamato `Run`
+
+### Requirement: Finestre sopra finestre
+
+`tui.Run` chiamata mentre un'altra finestra e' aperta SHALL mostrare la nuova sopra e ritornare quando questa si chiude. Tasti e click SHALL arrivare solo alla finestra in cima. Un carattere largo coperto a meta' SHALL lasciare uno spazio, e le righe SHALL restare allineate.
+
+#### Scenario: una conferma
+- **WHEN** un osservatore esegue `if tui.Confirm("Cancello?")` e l'utente sceglie il pulsante del si'
+- **THEN** `Confirm` da' `true`, e la finestra di prima riceve di nuovo i tasti
+
+### Requirement: Il percorso di un tasto
+
+Un tasto SHALL arrivare al controllo che ha il fuoco; se `Key` risponde `false` SHALL passare a chi lo contiene, fino alla finestra. La finestra SHALL usare `tab` e `shift-tab` per spostare il fuoco fra i controlli che possono averlo, ed `esc` per chiudersi.
+
+#### Scenario: tab
+- **WHEN** una finestra contiene un'etichetta, un campo e un pulsante, e si preme `tab` con il fuoco sul campo
+- **THEN** il fuoco passa al pulsante, e un altro `tab` lo riporta al campo
+
+#### Scenario: nessun controllo
+- **WHEN** si preme `tab` in una finestra senza controlli
+- **THEN** non succede niente
+
+### Requirement: I click
+
+Un click SHALL arrivare al controllo che sta in quel punto, con riga e colonna contate dal suo angolo, e SHALL dargli il fuoco se puo' averlo. Un click su un `Button` SHALL emettere `pressed` come `enter`.
+
+#### Scenario: click su un pulsante
+- **WHEN** il fuoco e' su un campo e si fa click su un pulsante
+- **THEN** il pulsante prende il fuoco ed emette `pressed` una volta
+
+### Requirement: Gli eventi dei controlli
+
+I controlli SHALL annunciare con un evento quello che fa l'utente: `Button.pressed()`, `Field.changed(text)`, `CheckBox.changed(checked)`, `List.moved(row)` e `List.chosen(row)`. Quando l'evento parte, gli attributi del controllo SHALL essere gia' aggiornati.
+
+#### Scenario: un campo
+- **WHEN** in un campo che contiene `ca` si scrive `s`
+- **THEN** l'evento `changed` passa `cas`, e `text` e' gia' `cas`
+
+### Requirement: Rifiutare la chiusura
+
+Prima di chiudersi una finestra SHALL emettere `closing(cancel)`. Se un osservatore mette `cancel` a `true` la finestra SHALL restare aperta e gli altri osservatori SHALL NOT girare.
+
+#### Scenario: modifiche non salvate
+- **WHEN** un osservatore di `closing` mette `cancel := true` e si preme `esc`
+- **THEN** la finestra resta aperta
+
+### Requirement: La disposizione
+
+`Rows` SHALL mettere i controlli uno sotto l'altro e `Columns` uno accanto all'altro. Ognuno SHALL avere almeno la sua misura minima, finche' c'e' posto; lo spazio che avanza SHALL andare a quelli con `grow`. Quando il terminale cambia dimensione la disposizione SHALL essere rifatta.
+
+#### Scenario: un campo che cresce
+- **WHEN** `Columns` contiene un'etichetta larga 6 e un campo con minimo 10 e `grow`, in 40 colonne
+- **THEN** l'etichetta resta larga 6 e il campo occupa il resto
+
+### Requirement: Il disegno di un controllo
+
+`Draw()` SHALL essere `pure` e dare un `Block` con `height` righe larghe `width` colonne. Una classe del programma che deriva da `Control` e ridefinisce `Draw` e `Key` SHALL stare in una finestra come i controlli della libreria.
+
+#### Scenario: un controllo del programma
+- **WHEN** una classe `Stelle(tui.Control)` ridefinisce `Draw` ed e' aggiunta a una finestra
+- **THEN** la finestra mostra il suo disegno al suo posto
+
+### Requirement: Il tempo che passa
+
+Una finestra con `interval` maggiore di 0 SHALL emettere `tick()` circa ogni `interval` millisecondi, anche se nessuno preme tasti.
+
+#### Scenario: un orologio
+- **WHEN** una finestra con `interval := 1000` resta aperta tre secondi senza tasti
+- **THEN** `tick` e' stato emesso due o tre volte e lo schermo si e' aggiornato
+
+### Requirement: Provare senza terminale
+
+`tui.Play(w, keys, width, height)` SHALL mandare a `w` i tasti dati e ritornare le righe dello schermo dopo l'ultimo, senza aprire il terminale. Le finestre aperte dagli osservatori SHALL prendere i tasti che restano.
+
+#### Scenario: scrivere un nome
+- **WHEN** si esegue `tui.Play(Saluto(), ["A", "d", "a"], 40, 8)`
+- **THEN** il risultato ha 8 righe larghe 40 colonne e una contiene `Ada`

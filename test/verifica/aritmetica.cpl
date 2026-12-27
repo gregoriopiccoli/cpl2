@@ -1,7 +1,7 @@
 /*
 
    verify: obblighi aritmetici (overflow, division by zero) e post di funzioni con un ramo.
-   L'atteso di ./verify --all e' aritmetica.ver; i casi confutati si eseguono in controesempi.cpl.
+   L'atteso di ./cpl2-verify --all e' aritmetica.ver; i casi confutati si eseguono in controesempi.cpl.
 
 */
 

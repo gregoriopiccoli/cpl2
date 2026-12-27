@@ -6,7 +6,7 @@ legge dall'altra. Il modulo nativo `socket` usa TCP con indirizzi IPv4: i dati a
 Se tutti e due i programmi sono scritti in cpl2 e girano sulla stessa macchina, di solito è più comodo il modulo `ipc` (`docs/ipc in cpl2.md`),
 che chiama direttamente i metodi degli oggetti. I socket servono per parlare con un'altra macchina, o con programmi scritti in altri linguaggi.
 
-Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./interpreter -c`. Quando l'esempio è
+Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./cpl2 -c`. Quando l'esempio è
 fatto di più programmi, ogni blocco ha il nome del suo file. Per provarli si aprono due finestre: prima si avvia chi ascolta, poi chi chiama.
 
 ## Indice
@@ -511,7 +511,7 @@ proc giusta()
 end
 ```
 
-`./verify --all controllo.pcd`:
+`./cpl2-verify --all controllo.pcd`:
 
 ```output verify=controllo.cpl
 controllo:5: pre of Socket.Bind proved

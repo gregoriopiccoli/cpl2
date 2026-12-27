@@ -1,4 +1,4 @@
--- verify --no-overflow: gli obblighi overflow non si elencano, il resto si'. Senza l'opzione
+-- cpl2-verify --no-overflow: gli obblighi overflow non si elencano, il resto si'. Senza l'opzione
 -- (no_overflow.ver) la somma di fib e' "overflow not proved" (fib(92) trabocca davvero) e
 -- successivo ha "overflow refuted"; con l'opzione (verify_test.sh) restano solo dividi e assert
 

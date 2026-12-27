@@ -2,7 +2,7 @@
 # Prove delle opzioni di controllo dell'interprete (change opzioni-check): --typecheck, --contracts, --laws/-l, --check/-c.
 #   make && ./check_test.sh [<interprete>]
 qui=$(cd "$(dirname "$0")" && pwd)
-I=${1:-$qui/interpreter}
+I=${1:-$qui/cpl2}
 case $I in /*) ;; *) I=$PWD/$I;; esac
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -57,7 +57,7 @@ cat > ferma.cpl <<'F'
 assert 1 = 2
 ? "fine"
 F
-"$qui/compiler" m.cpl falla.cpl ferma.cpl || exit 1
+"$qui/cpl2-comp" m.cpl falla.cpl ferma.cpl || exit 1
 nl=$'\n'
 caso "senza opzioni" 0 "tipi no${nl}contratti no${nl}operazioni si" m
 caso "--typecheck" 0 "tipi si${nl}contratti no${nl}operazioni si" --typecheck m
@@ -79,7 +79,7 @@ if out=$("$I" -c -b falla 2>&1 | grep -c "test:"); [ "$out" = 0 ]; then passati=
 # un .pcd di prima controlla sempre i contratti
 caso ".pcd di prima" 0 "$(cat "$qui/test/pcd_vecchi/contratti_0_0_4.out")" "$qui/test/pcd_vecchi/contratti_0_0_4.pcd"
 # tutti i generi di contratto, compilati oggi: spenti e accesi
-cp "$qui/test/pcd_vecchi/contratti_0_0_4.cpl" .; "$qui/compiler" contratti_0_0_4.cpl
+cp "$qui/test/pcd_vecchi/contratti_0_0_4.cpl" .; "$qui/cpl2-comp" contratti_0_0_4.cpl
 caso "contratti spenti" 0 "$(for k in 1 2 3 4 5 6 7 8; do echo "NON FALLITO"; done)" contratti_0_0_4
 caso "contratti accesi" 0 "$(cat "$qui/test/pcd_vecchi/contratti_0_0_4.out")" --contracts contratti_0_0_4
 # la sessione interattiva segue le opzioni

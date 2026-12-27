@@ -143,5 +143,5 @@ pcode nuovo, la versione del p-code SHALL restare invariata, e `verify` SHALL tr
 come `pre` e `post`.
 
 #### Scenario: verify di una freccia
-- **WHEN** si esegue `verify --all` su un modulo con `func int Isqrt(int n) n >= 0 >> result >= 0` e una chiamata `Isqrt(-1)`
+- **WHEN** si esegue `cpl2-verify --all` su un modulo con `func int Isqrt(int n) n >= 0 >> result >= 0` e una chiamata `Isqrt(-1)`
 - **THEN** l'obbligo `pre of Isqrt` della chiamata è `refuted`

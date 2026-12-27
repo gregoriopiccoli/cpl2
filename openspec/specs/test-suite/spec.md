@@ -47,8 +47,8 @@ nominandolo, e SHALL contare come fallimento del giro di test.
 
 ### Requirement: Esecuzione di un test
 
-Per ogni test `runtest` SHALL compilare il file `.cpl` con il binario `compiler`, come farebbe
-l'utente dalla command line, e SHALL eseguire con il binario `interpreter` il p-code prodotto dal
+Per ogni test `runtest` SHALL compilare il file `.cpl` con il binario `cpl2-comp`, come farebbe
+l'utente dalla command line, e SHALL eseguire con il binario `cpl2` il p-code prodotto dal
 compilatore, con il check di tipo nelle assegnazioni acceso (opzione `--typecheck`) e la
 ricompilazione dei moduli importati (opzione `--jit`). `runtest` SHALL catturare l'output
 dell'esecuzione per confrontarlo con il file `.out`.
@@ -56,12 +56,12 @@ dell'esecuzione per confrontarlo con il file `.out`.
 #### Scenario: Compilazione del sorgente
 
 - **WHEN** `runtest` esegue il test `parm_default`
-- **THEN** invoca `compiler` sul file `.cpl` del test e ottiene il `.pcd` corrispondente
+- **THEN** invoca `cpl2-comp` sul file `.cpl` del test e ottiene il `.pcd` corrispondente
 
 #### Scenario: Esecuzione del p-code prodotto
 
 - **WHEN** la compilazione di un test e' riuscita
-- **THEN** `runtest` esegue con `interpreter` il `.pcd` appena prodotto dal compilatore, non un `.pcd` preesistente ne' un altro file
+- **THEN** `runtest` esegue con `cpl2` il `.pcd` appena prodotto dal compilatore, non un `.pcd` preesistente ne' un altro file
 
 #### Scenario: Output catturato
 
@@ -71,7 +71,7 @@ dell'esecuzione per confrontarlo con il file `.out`.
 #### Scenario: Check di tipo acceso
 
 - **WHEN** `runtest` esegue il p-code di un test completo
-- **THEN** l'interprete gira con il check di tipo acceso, esattamente come `./interpreter --typecheck --jit` sul `.pcd` del test, senza che l'utente debba passare alcuna opzione a `runtest`
+- **THEN** l'interprete gira con il check di tipo acceso, esattamente come `./cpl2 --typecheck --jit` sul `.pcd` del test, senza che l'utente debba passare alcuna opzione a `runtest`
 
 #### Scenario: Assegnazione rifiutata dal check di tipo
 
@@ -193,16 +193,16 @@ conservati, cosi' che i `test` di una fixture girino e un test fallito faccia fa
 ### Requirement: Test di sola compilazione
 
 Un file `.cpl` della directory dei test che non abbia accanto un file `.out` con lo stesso nome di
-base SHALL essere compilato con il binario `compiler` come un test qualunque, e SHALL essere
-contato nel rapporto. `runtest` SHALL NOT eseguire con `./interpreter` il p-code di un test di
+base SHALL essere compilato con il binario `cpl2-comp` come un test qualunque, e SHALL essere
+contato nel rapporto. `runtest` SHALL NOT eseguire con `./cpl2` il p-code di un test di
 sola compilazione. La compilazione riuscita SHALL rendere il test superato; una compilazione
 fallita o terminata in modo anomalo SHALL renderlo fallito, nominandolo nel rapporto, senza
 interrompere il giro.
 
 #### Scenario: Sorgente che compila
 
-- **WHEN** nella directory dei test esiste `simple_class.cpl` senza `simple_class.out` e `compiler` lo compila con esito 0
-- **THEN** `runtest` conta `simple_class` fra i test superati senza aver mai invocato `./interpreter` su di esso
+- **WHEN** nella directory dei test esiste `simple_class.cpl` senza `simple_class.out` e `cpl2-comp` lo compila con esito 0
+- **THEN** `runtest` conta `simple_class` fra i test superati senza aver mai invocato `./cpl2` su di esso
 
 #### Scenario: Sorgente che non compila
 
@@ -269,7 +269,7 @@ file scritti dai programmi.
 ### Requirement: P-code conservato delle versioni precedenti
 
 Ogni `<dir>/pcd_vecchi/<x>.pcd` con accanto `<x>.out` SHALL essere copiato byte per byte nella
-directory temporanea ed eseguito senza ricompilarlo e senza `--jit` (`./interpreter --typecheck
+directory temporanea ed eseguito senza ricompilarlo e senza `--jit` (`./cpl2 --typecheck
 <x>.pcd`, con la sua directory temporanea come directory corrente), confrontando lo standard output
 con `<x>.out` come per un test completo. Questi test SHALL girare dopo i test completi ed essere
 riportati come `pcd_vecchi/<x>`.

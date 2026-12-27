@@ -116,5 +116,5 @@ tipo dalla pila e salta al ramo se il selettore, che resta sulla pila, gli appar
 compilare in `NIL` e `CASE <label>`.
 
 #### Scenario: listato
-- **WHEN** si compila `switch type v`, `case int, nil`, `? 1`, `end` e si legge il p-code con `./asm`
+- **WHEN** si compila `switch type v`, `case int, nil`, `? 1`, `end` e si legge il p-code con `./cpl2-asm`
 - **THEN** il listato contiene `INT_TYPE`, `CASE_TYPE <n>`, `NIL`, `CASE <n>` con la stessa label

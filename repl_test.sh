@@ -1,12 +1,12 @@
 #!/bin/bash
-# repl_test.sh: verifica la sessione interattiva (./interpreter -i) e l'opzione --repl del
+# repl_test.sh: verifica la sessione interattiva (./cpl2 -i) e l'opzione --repl del
 # compilatore. A parte, come cli_test.c e jit_test.cpp: runtest non fornisce standard input.
 #   make && ./repl_test.sh
 # Lavora in una directory temporanea; stampa ogni caso fallito ed esce con 1 se ce n'e' uno.
 
 RADICE=$(cd "$(dirname "$0")" && pwd)
-I="$RADICE/interpreter"
-C="$RADICE/compiler"
+I="$RADICE/cpl2"
+C="$RADICE/cpl2-comp"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cd "$T" || exit 1
@@ -67,7 +67,7 @@ input 'if true';                                                 caso "blocco no
 # --- '\' in fondo alla riga (change continuazione-riga)
 input '? 1 + \' '  2' '? 5';                                     caso "continuazione" 0 $'3\n5' "" -- "$I" -i
 input '? 3 \' '' '? 4';                                          caso "continuazione chiusa da una riga vuota" 0 $'3\n4' "" -- "$I" -i
-input '? 1 + \';                                                 caso "compiler --repl: continuazione incompleta" 2 "" "" -- bash -c "'$C' --repl > /dev/null"
+input '? 1 + \';                                                 caso "cpl2-comp --repl: continuazione incompleta" 2 "" "" -- bash -c "'$C' --repl > /dev/null"
 input '? 1 \ + 2' '? 4';                                         caso "'\' non in fondo" 0 "4" "'\' must be at the end of the line" -- "$I" -i
 
 # --- uscita, comandi, Ctrl-C (change repl-uscita)
@@ -113,7 +113,7 @@ input '';                                                        caso "con la mi
 input 'import param' '? param.Args()';                            caso "argomenti del programma" 0 "[prog.pcd,-b]" "" -- "$I" -i prog.pcd prog.pcd -b
 "$I" --help | grep -q -- "--interactive, -i" && echo "ok      uso con --interactive, -i" || { echo "FAILED  uso con --interactive, -i"; falliti=$((falliti+1)); }
 mkdir -p solo; cp "$I" solo/
-input '? 1';                                                     caso "interprete senza compilatore" 1 "" "jit: compiler not found: " -- solo/interpreter -i
+input '? 1';                                                     caso "interprete senza compilatore" 1 "" "jit: compiler not found: " -- solo/cpl2 -i
 
 if [ $falliti = 0 ]; then echo "repl_test: all passed"; exit 0; fi
 echo "repl_test: $falliti failed"; exit 1

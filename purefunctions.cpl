@@ -4,7 +4,7 @@ class point
   var float x,y
 end
 -- verify (change attributi-verify): x e y sono float! senza valore iniziale, quindi point() li lascia
--- nil e euclidea su un point() appena costruito fallisce davvero: ./verify purefunctions da'
+-- nil e euclidea su un point() appena costruito fallisce davvero: ./cpl2-verify purefunctions da'
 -- "purefunctions:27: operand refuted" con a.x = nil, b.x = nil (e lo stesso per y). Con
 --   var float! x := 0.0, y := 0.0
 -- le due sottrazioni diventano "operand proved assuming attributes" (un T! con valore iniziale non e'
@@ -32,7 +32,7 @@ end
 proc p(point x, point y, distance d)
 end
 
--- test di euclidea con 5 punti (./interpreter -l purefunctions): le leggi di distance su ogni
+-- test di euclidea con 5 punti (./cpl2 -l purefunctions): le leggi di distance su ogni
 -- combinazione dei punti, e qualche distanza esatta
 func point punto(float x, float y) pure
   result := point()
@@ -619,7 +619,7 @@ test euclidea(p3, p3) = 0.0
    Si verifica INSIEME un gruppo di .pcd: il programma principale e la chiusura dei suoi
    import (IMPORT/FROM), esclusi i moduli nativi. Un import che non si trova e' un errore:
    il mondo deve essere chiuso. Il risultato e' un unico .zip con il p-code riscritto, che
-   l'interprete esegue cosi' com'e' (./interpreter prog.zip: sys::loadModule cerca i moduli
+   l'interprete esegue cosi' com'e' (./cpl2 prog.zip: sys::loadModule cerca i moduli
    dentro lo zip; niente --jit, il pacchetto non cambia).
 
      a.cpl  b.cpl  main.cpl

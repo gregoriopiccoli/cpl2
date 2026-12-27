@@ -2,7 +2,7 @@
 -- Tutti gli altri rifiuti (inizializzazioni, parametro, nil in A!) sono in fondo a
 -- class_types.cpl, ciascuno in un try.
 --
--- Con: ./compiler test/class_types_err.cpl && ./interpreter --typecheck test/class_types_err.pcd
+-- Con: ./cpl2-comp test/class_types_err.cpl && ./cpl2 --typecheck test/class_types_err.pcd
 -- ci si aspetta su stderr
 --   class_types_err:15: y: value <instance of class_types_err.A> is not compatible with type <class class_types_err.D>
 -- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.

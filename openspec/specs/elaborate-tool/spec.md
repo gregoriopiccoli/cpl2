@@ -7,7 +7,7 @@ Il comando `elaborate`, che con un assistente scelto dall'utente svolge i `-?` e
 
 ### Requirement: Il comando elaborate
 
-`./elaborate <sorgente>` SHALL elaborare i `-?` che sono istruzioni e i `=?` aperti o scaduti di quel sorgente. `--line <n>` SHALL limitarsi al
+`./cpl2-elaborate <sorgente>` SHALL elaborare i `-?` che sono istruzioni e i `=?` aperti o scaduti di quel sorgente. `--line <n>` SHALL limitarsi al
 segno di quella riga, qualunque esito abbia. Compilatore, interprete e `verify` SHALL non chiamare mai l'assistente.
 
 #### Scenario: esito ancora valido
@@ -273,7 +273,7 @@ Riempire una lista SHALL non cambiare l'impronta delle domande `=?`.
 
 #### Scenario: domanda nella stessa funzione
 - **WHEN** una proc con `modifies ?` ha una domanda `=?` con un esito
-- **THEN** dopo `elaborate --effects` l'esito non e' scaduto
+- **THEN** dopo `cpl2-elaborate --effects` l'esito non e' scaduto
 
 ### Requirement: I programmi che usano la rete non si eseguono da soli
 

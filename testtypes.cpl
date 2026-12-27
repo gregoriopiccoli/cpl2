@@ -1,6 +1,6 @@
 -- testtypes.cpl: esempi del check di tipo di cpl2, uno per regola.
 --
---   ./compiler testtypes.cpl && ./interpreter -c testtypes.pcd
+--   ./cpl2-comp testtypes.cpl && ./cpl2 -c testtypes.pcd
 --
 -- Ogni riga stampa il risultato seguito da '=atteso'. Va eseguito con -c (--typecheck): senza,
 -- le assegnazioni non si controllano (la promozione int -> float e la marcatura dei contenitori

@@ -6,7 +6,7 @@
    un parametro successivo) sono ora in frame_layout.cpl, in
    fondo, dentro try/catch, e li controlla runtest.
 
-   Verifica a mano: ./interpreter --typecheck test/frame_layout_err.pcd scrive su stderr
+   Verifica a mano: ./cpl2 --typecheck test/frame_layout_err.pcd scrive su stderr
      frame_layout_err:19: k: name already in context
    (la riga del secondo var) e esce con 1.
 

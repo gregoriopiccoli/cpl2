@@ -4,9 +4,9 @@
 # GRUPPI=n cambia quanti gruppi di 100 archivi alterati a caso si provano (12). GRANDE=1 aggiunge l'archivio da 500 MB con 100.000 file e quello con un file oltre 4 GB (circa 10 GB di disco in
 # TMPDIR, qualche minuto)
 qui=$(cd "$(dirname "$0")" && pwd)
-export INT=${1:-$qui/interpreter}
+export INT=${1:-$qui/cpl2}
 case $INT in /*) ;; *) INT=$PWD/$INT;; esac
-export COMP=$qui/compiler GRANDE
+export COMP=$qui/cpl2-comp GRANDE
 command -v python3 > /dev/null || { echo "zip_test: python3 not found" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

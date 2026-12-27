@@ -54,7 +54,7 @@ La compilazione di `+ <fattore>` SHALL produrre esattamente lo stesso p-code del
 
 #### Scenario: Il listato non contiene un'istruzione per il più unario
 
-- **WHEN** si compila `? +i` e se ne guarda il listato con `./asm`
+- **WHEN** si compila `? +i` e se ne guarda il listato con `./cpl2-asm`
 - **THEN** il listato contiene `LOAD i` seguito direttamente da `PRINT 1`
 
 ### Requirement: Il più unario non controlla il tipo

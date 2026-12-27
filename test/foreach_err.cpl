@@ -5,7 +5,7 @@
    chiave, valori non iterabili, variabile non dichiarata nel contesto corrente, with non
    booleano) sono ora in foreach.cpl, in fondo, dentro try/catch, e li controlla runtest.
 
-   Verifica a mano: ./interpreter --typecheck test/foreach_err.pcd scrive su stderr
+   Verifica a mano: ./cpl2 --typecheck test/foreach_err.pcd scrive su stderr
      foreach_err:14: k: tuples have no key
    e esce con 1; il corpo non viene eseguito.
 

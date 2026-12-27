@@ -6,7 +6,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; cd "$T" || exit 1
 ok=0; no=0
 esito(){ if [ "$2" = "$3" ]; then ok=$((ok+1)); else no=$((no+1)); echo "FAILED  $1"; echo "  expected: $2"; echo "  found:    $3"; fi; }
 # imp <n>: l'impronta calcolata dell'n-esima domanda del sorgente su stdin
-imp(){ cat > i.cpl; "$RADICE/compiler" i.cpl && "$RADICE/asm" i.pcd | grep '^QUESTION' | sed -n "$1p" | cut -d' ' -f4; }
+imp(){ cat > i.cpl; "$RADICE/cpl2-comp" i.cpl && "$RADICE/cpl2-asm" i.pcd | grep '^QUESTION' | sed -n "$1p" | cut -d' ' -f4; }
 
 base='const int K := 2
 type int with this > 0 positivo
@@ -182,7 +182,7 @@ diverso "classe generica: il corpo"       "$F" 1 's/:= dim/:= dim + 1/'
 diverso "classe generica: i parametri"    "$F" 1 's/int dim/int! dim/'
 
 # --- errori
-primo(){ printf "$1" > e.cpl; "$RADICE/compiler" e.cpl 2>&1 | head -1; }
+primo(){ printf "$1" > e.cpl; "$RADICE/cpl2-comp" e.cpl 2>&1 | head -1; }
 dove="'=?' must be the first statement of a func, proc, method, class or begin block"
 esito "errore: modulo"        "e.cpl:1:1: $dove" "$(primo '=? "x"\n')"
 esito "errore: dopo un'istruzione" "e.cpl:3:3: $dove" "$(primo 'proc p()\n  ? 1\n  =? "x"\nend\n')"
@@ -228,16 +228,16 @@ end
 E2
   }
   printf 'import m\nvar m.nodo x := m.nodo()\nx.somma(3)\nx.somma(4)\n? x.v, " ", m.pura(1)\n' > u.cpl
-  "$RADICE/compiler" u.cpl
-  corri(){ "$RADICE/interpreter" -c u 2>&1; }
-  nat '-- a' '-- b' > m.cpl; "$RADICE/compiler" --build m.cpl > b.txt 2>&1; atteso="$(corri)"; cp m_native.cpp senza.cpp
-  esito "native: risultato" "$("$RADICE/interpreter" -c --no-native u)" "$atteso"
-  nat '=? "a"' '=? "b"' > m.cpl; "$RADICE/compiler" m.cpl
+  "$RADICE/cpl2-comp" u.cpl
+  corri(){ "$RADICE/cpl2" -c u 2>&1; }
+  nat '-- a' '-- b' > m.cpl; "$RADICE/cpl2-comp" --build m.cpl > b.txt 2>&1; atteso="$(corri)"; cp m_native.cpp senza.cpp
+  esito "native: risultato" "$("$RADICE/cpl2" -c --no-native u)" "$atteso"
+  nat '=? "a"' '=? "b"' > m.cpl; "$RADICE/cpl2-comp" m.cpl
   esito "native: libreria senza domanda, .pcd con" "$atteso" "$(corri)"
-  "$RADICE/compiler" --build m.cpl > b.txt 2>&1
+  "$RADICE/cpl2-comp" --build m.cpl > b.txt 2>&1
   esito "native: libreria con la domanda" "$atteso" "$(corri)"
   esito "native: stesso C++" "$(grep -v '^ *//' senza.cpp)" "$(grep -v '^ *//' m_native.cpp)"
-  nat '-- a' '-- b' > m.cpl; "$RADICE/compiler" m.cpl
+  nat '-- a' '-- b' > m.cpl; "$RADICE/cpl2-comp" m.cpl
   esito "native: libreria con la domanda, .pcd senza" "$atteso" "$(corri)"
 fi
 echo "domande_test: $ok passed, $no failed"

@@ -9549,7 +9549,7 @@ static const cliOpzione tabOpzioni[]={
 static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
 
 static void uso(FILE* out){
-  fprintf(out,"usage: verify [options] <file.pcd>\n");
+  fprintf(out,"usage: cpl2-verify [options] <file.pcd>\n");
   fprintf(out,"Proves the contracts, assertions and runtime checks of a cpl2 program without running it.\n");
   cliOpzioni(tabOpzioni,nOpzioni,out);
 }

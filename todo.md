@@ -150,7 +150,7 @@ FATTO:
     speciale Clone delle classi (func senza parametri); senza Clone, la copia di default degli
     attributi, senza Init, con il controllo degli invarianti. Archiviata (2026-12-19-clonazione)
 52. manuali in docs/ ricontrollati rieseguendo gli esempi (output di verify, commenti delle righe ?,
-    blocchi "Output"): corretti l'output di verify --all su conta (type of result), "Pila is not
+    blocchi "Output"): corretti l'output di cpl2-verify --all su conta (type of result), "Pila is not
     pure" in leggi, i metodi speciali che non possono essere generici (anche Slice, Storeslice, Eq)
 51. specifiche openspec: le 13 che non passavano "openspec validate --specs --strict" (requisiti con
     piu' di 500 caratteri) divise in requisiti piu' piccoli, con gli stessi scenari e sei nuovi;
@@ -219,7 +219,7 @@ FATTO:
 5. test test test test -> runner dei test `runtest` (change add-test-runner): coppia `.cpl`+`.out`
    per directory, confronto byte per byte sullo standard output, codice di uscita 0/1.
    Restano fuori perimetro: un formato di test piu' ricco (esito atteso, argomenti, stdin,
-   timeout), il confronto dei listing p-code dentro il sorgente (resta manuale con `./asm < x.pcd`),
+   timeout), il confronto dei listing p-code dentro il sorgente (resta manuale con `./cpl2-asm < x.pcd`),
    il difetto noto di `benchPcd()` e il ramo `--test`/`-t` dell'interprete (convive con `runtest`).
 
 FATTO PRIMA (era nel commento in testa a interpreter.cpp, senza numero):

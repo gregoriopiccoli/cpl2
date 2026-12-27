@@ -8,7 +8,7 @@
    quindi la verifica resta a mano, un caso alla volta (gli altri commentati), con le attese
    nei commenti. Il modulo si chiama come il file: nomi_bloccati_err.
 
-   P-code atteso per la classe B (./asm): i nomi di modulo usati nei metodi, in ordine di primo
+   P-code atteso per la classe B (./cpl2-asm): i nomi di modulo usati nei metodi, in ordine di primo
    uso, subito prima di ENDCLASS; v (parametro) non c'e'
 
      CLASS B

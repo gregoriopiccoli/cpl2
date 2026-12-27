@@ -66,11 +66,11 @@ def prova(a):
     seme, d, igc = a
     n = os.path.join(d, f'd{seme}')
     open(n + '.cpl', 'w').write(programma(random.Random(seme)))
-    c = subprocess.run([QUI + '/compiler', n + '.cpl'], capture_output=True, text=True)
+    c = subprocess.run([QUI + '/cpl2-comp', n + '.cpl'], capture_output=True, text=True)
     if c.returncode: return seme, 'compile: ' + c.stderr[:300], 0
     e = subprocess.run([igc, '-c', n + '.pcd'], capture_output=True, text=True, timeout=60)
     if e.returncode: return seme, 'run: ' + e.stderr[-300:], 0
-    v = subprocess.run([QUI + '/verify', '--all', n + '.pcd'], capture_output=True, text=True, timeout=300)
+    v = subprocess.run([QUI + '/cpl2-verify', '--all', n + '.pcd'], capture_output=True, text=True, timeout=300)
     if v.returncode not in (0, 1): return seme, 'verify: ' + v.stderr[:300], 0
     esiti = {}
     for x in re.finditer(r'^\w+:(\d+): (assert|post) (.*)$', v.stdout, re.M): esiti.setdefault(int(x[1]), []).append(x[3])

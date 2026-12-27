@@ -8,7 +8,7 @@ import random, re, subprocess, sys, os
 from concurrent.futures import ThreadPoolExecutor
 qui = os.path.dirname(os.path.abspath(__file__))
 primo, quanti, dir = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-VERIFY = sys.argv[4] if len(sys.argv) > 4 else qui + "/verify"
+VERIFY = sys.argv[4] if len(sys.argv) > 4 else qui + "/cpl2-verify"
 TIPI = ["any", "int", "int!", "str", "bool", "int|str", "K0", "K0!", "K1", "K1!", "K2", "K3"]
 VALORI = ["nil", "1", '"s"', "true", "K0()", "K1()", "K2()", "K3()"]
 SOTTO = {"any": TIPI, "int": ["int", "int!"], "int|str": ["int|str", "int", "int!", "str"], "str": ["str"], "bool": ["bool"],
@@ -112,8 +112,8 @@ def prova(seme):
     testo, uso = programma(seme)
     open(f + ".cpl", "w").write(testo)
     open(f + "u.cpl", "w").write(uso)
-    if subprocess.run([qui + "/compiler", f + ".cpl", f + "u.cpl"]).returncode: return seme, "does not compile", 0, 0
-    i = subprocess.run([qui + "/interpreter", "-c", f + "u"], capture_output=True, text=True, timeout=60)
+    if subprocess.run([qui + "/cpl2-comp", f + ".cpl", f + "u.cpl"]).returncode: return seme, "does not compile", 0, 0
+    i = subprocess.run([qui + "/cpl2", "-c", f + "u"], capture_output=True, text=True, timeout=60)
     v = subprocess.run([VERIFY, "--all", f], capture_output=True, text=True, timeout=300)
     righe = v.stdout.split("\n")
     if not righe[-2:-1] or not righe[-2].startswith("verify:"): return seme, "verify: " + v.stderr, 0, 0

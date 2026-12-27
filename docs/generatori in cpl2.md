@@ -4,7 +4,7 @@ Un **generatore** è una func che consegna molti valori, uno alla volta, a chi l
 le sue variabili; può anche non finire mai, perché decide chi lo usa quando smettere.
 
 Ogni blocco `cpl2` di questo manuale è un programma intero, e il blocco `output` che lo segue è quello che stampa con
-`./interpreter -c`.
+`./cpl2 -c`.
 
 ## Indice
 

@@ -24,7 +24,7 @@ sta per il nome del modulo.
 | `test <f> for each [<campioni>]` | a livello di modulo | esegue le leggi del soggetto di `f` su tutte le combinazioni dei campioni |
 | `test <f>(<argomenti>) = <valore>` | a livello di modulo | un esempio: la chiamata deve valere il valore |
 | `test <f>(<argomenti>)` | a livello di modulo | un esempio: la chiamata non deve sollevare errori |
-| `./interpreter -l prog` | command line | esegue il programma e i suoi `test` |
+| `./cpl2 -l prog` | command line | esegue il programma e i suoi `test` |
 
 `law` e `test` sono parole riservate.
 
@@ -67,7 +67,7 @@ test manhattan(P(0, 0), P(3, 4)) = 5
 Senza opzioni il programma stampa `7` ed esce con 0: i `test` sono saltati. Con `-l`:
 
 ```
-$ ./interpreter -l m
+$ ./cpl2 -l m
 7
 m:27: law distanza.simmetria failed for sbagliata: p = <instance of m.punto>, q = <instance of m.punto>
 m:27: law distanza.simmetria failed for sbagliata: p = <instance of m.punto>, q = <instance of m.punto>
@@ -233,7 +233,7 @@ end
 ```
 
 ```
-$ ./interpreter -c m
+$ ./cpl2 -c m
 true false
 2
 m:13: f: value <func int m.t4(int i) -- pcode> is not compatible with type <func int m.t1(int i) -- pcode>
@@ -338,8 +338,8 @@ classi non hanno ancora una stampa propria.
 ## 6. L'opzione `--laws`/`-l`
 
 ```sh
-./interpreter -l prog          # l'opzione va prima del programma
-./interpreter -c prog          # con il controllo dei tipi: -c (--check) accende anche i test
+./cpl2 -l prog  # l'opzione va prima del programma
+./cpl2 -c prog  # con il controllo dei tipi: -c (--check) accende anche i test
 ```
 
 - Il programma principale gira **come senza l'opzione**; ogni `test` gira **nel punto in cui è

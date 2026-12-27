@@ -10,8 +10,8 @@ def esito(nome, atteso, avuto):
     falliti += 1; print(f'lib_test: FAIL {nome}\n  expected {atteso!r}\n  got      {avuto!r}', file=sys.stderr)
 
 os.mkdir(C)
-for x in ('compiler', 'verify', 'elaborate'): shutil.copy(f'{QUI}/{x}', C)
-shutil.copy(os.environ['INT'], C + '/interpreter')
+for x in ('cpl2-comp', 'cpl2-verify', 'cpl2-elaborate'): shutil.copy(f'{QUI}/{x}', C)
+shutil.copy(os.environ['INT'], C + '/cpl2')
 Z3 = shutil.which('z3') is not None
 AMB = dict(os.environ); AMB.pop('CPL2_ASSISTANT', None)
 def scrivi(d, **m):   # geo__forma: geo/forma
@@ -19,12 +19,12 @@ def scrivi(d, **m):   # geo__forma: geo/forma
         f = f'{d}/{n.replace("__", "/")}.cpl'; os.makedirs(os.path.dirname(f), exist_ok=True); open(f, 'w').write(t)
 def compila(*d):
     f = [os.path.join(a, x) for y in d for a, _, l in os.walk(y) for x in l if x.endswith('.cpl')]
-    r = subprocess.run([C + '/compiler', *f], capture_output=True, text=True)
+    r = subprocess.run([C + '/cpl2-comp', *f], capture_output=True, text=True)
     if r.returncode: print(r.stderr, file=sys.stderr); sys.exit(2)
 def gira(riga, cwd=T, amb=None, ingresso=''):
     r = subprocess.run(riga, cwd=cwd, env=amb or AMB, input=ingresso, capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout, r.stderr
-I = C + '/interpreter'; V = C + '/verify'; E = C + '/elaborate'
+I = C + '/cpl2'; V = C + '/cpl2-verify'; E = C + '/cpl2-elaborate'
 
 # --- senza lib/ il messaggio e' quello di sempre
 scrivi('p', manca='import nonce\n', prog='import tui\n? tui\n? tui.chi()\n')
@@ -55,14 +55,14 @@ esito('a program of lib', (0, '11\n', ''), gira([I, L + '/demo']))
 
 # --- l'eseguibile dal PATH, da un collegamento
 amb = dict(AMB, PATH=C + ':' + AMB['PATH'])
-esito('from the PATH', (0, TUI, ''), gira(['interpreter', 'p/prog'], amb=amb))
+esito('from the PATH', (0, TUI, ''), gira(['cpl2', 'p/prog'], amb=amb))
 os.mkdir('bin'); os.symlink(I, 'bin/cpl'); os.symlink(V, 'bin/ver')
 esito('from a link', (0, TUI, ''), gira(['bin/cpl', 'p/prog']))
 os.remove('p/prog.pcd')
-esito('--jit from the PATH', (0, TUI, ''), gira(['interpreter', '--jit', 'p/prog'], amb=amb))
+esito('--jit from the PATH', (0, TUI, ''), gira(['cpl2', '--jit', 'p/prog'], amb=amb))
 os.remove('p/prog.pcd')
 esito('--jit from a link', (0, TUI, ''), gira(['bin/cpl', '--jit', 'p/prog']))
-esito('session from the PATH', (0, TUI, ''), gira(['interpreter', '-i'], amb=amb, ingresso='import tui\n? tui\n? tui.chi()\n'))
+esito('session from the PATH', (0, TUI, ''), gira(['cpl2', '-i'], amb=amb, ingresso='import tui\n? tui\n? tui.chi()\n'))
 esito('session after a program', (0, TUI + '7\n', ''), gira([I, '-i', 'p/prog'], ingresso='? tui.Bottone().n\n'))
 os.remove(L + '/util.pcd')
 esito('--jit compiles in lib', (0, TUI, ''), gira([I, '--jit', 'p/prog'])); esito('--jit: lib/util.pcd', True, os.path.exists(L + '/util.pcd'))
@@ -108,7 +108,7 @@ if shutil.which(os.environ.get('CXX', 'c++')):
     for h in os.listdir(QUI):
         if h.startswith('cpl2_') and h.endswith('.h'): shutil.copy(f'{QUI}/{h}', C)
     scrivi(L, veloce='func int doppio(int n) native auto\n  result := n * 2\nend\n'); scrivi('p', nat='import veloce\n? veloce.doppio(21)\n'); compila('p')
-    r = subprocess.run([C + '/compiler', '--build', L + '/veloce.cpl'], capture_output=True, text=True)
+    r = subprocess.run([C + '/cpl2-comp', '--build', L + '/veloce.cpl'], capture_output=True, text=True)
     esito('native: build', (0, ''), (r.returncode, r.stderr))
     esito('native: in lib', (0, '42\n', ''), gira([I, 'p/nat']))
     open(L + '/veloce.so', 'w').write('no')
@@ -131,6 +131,9 @@ if Z3:
     u = ela('p/contr.cpl'); esito('elaborate: file through lib', True, 'not run: the program uses the module file' in u)
     u = ela('-p', 'xa', 'p/pulito.cpl'); esito('elaborate: --path', (False, False, True), ('not run' in u, 'import failed' in u, 'post result = 3' in u))
     if 'post result = 3' not in u: print(u, file=sys.stderr)
+    os.rename(V, V + '.via'); prima = open('p/contr.cpl').read()
+    esito('elaborate without cpl2-verify', (2, '', f'elaborate: cpl2-verify not found: {V}\n'), gira([E, 'p/contr.cpl'])); esito('the source is untouched', prima, open('p/contr.cpl').read())
+    os.rename(V + '.via', V)
     esito('elaborate: path not found', (2, '', 'elaborate: path not found: boh\n'), gira([E, '-p', 'boh', 'p/prog.cpl']))
 
 # --- disposizioni a caso contro un modello: ogni modulo stampa il suo file
@@ -152,7 +155,7 @@ def caso(n):
             if i.split('.')[-1] not in visti: visti.add(i.split('.')[-1]); righe.append(f'import {i}\n? {i.split(".")[-1]}')
         file[f] = [r.split('\n')[0][7:] for r in righe if r.startswith('import ')]; open(f + '.cpl', 'w').write('\n'.join(righe) + '\n')
     # senza p-code: i chiusi
-    r = subprocess.run([C + '/compiler', *[f + '.cpl' for f in file if f not in chiusi]], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    r = subprocess.run([C + '/cpl2-comp', *[f + '.cpl' for f in file if f not in chiusi]], capture_output=True, text=True); assert r.returncode == 0, r.stderr
     # il modello
     mod = {}; uscita = []; primo = []   # nome -> (radice, file)
     class Errore(Exception): pass

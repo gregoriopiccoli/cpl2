@@ -54,7 +54,7 @@ posizione, come i locali (`LOAD_LOCAL`, `STORE_LOCAL`). Le dichiarazioni SHALL e
 
 #### Scenario: p-code di una variabile di blocco
 - **WHEN** una proc senza parametri contiene `if true`, `var int x := 1`, `? x`, `end`
-- **THEN** `./asm` mostra `BLOCK_VAR_STORE x.1` e `LOAD_LOCAL x.1 0`
+- **THEN** `./cpl2-asm` mostra `BLOCK_VAR_STORE x.1` e `LOAD_LOCAL x.1 0`
 
 #### Scenario: Dict non mostra i nomi nascosti
 - **WHEN** un modulo esegue un `if true` con `var int x := 1` e poi `? thismodule.Dict`

@@ -109,11 +109,11 @@ check di tipo con `--typecheck`, ricerca per nome quando la posizione non corris
 - **THEN** l'esecuzione fallisce con `i: value a is not compatible with type int`, come con `STORE`
 
 ### Requirement: asm mostra e riconverte i nuovi pcode
-`./asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` (es.
+`./cpl2-asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` (es.
 `LOAD_LOCAL n 0`) e la conversione inversa SHALL restare byte per byte identica.
 
 #### Scenario: listing di fib
-- **WHEN** si esegue `./asm fib.pcd` dopo aver ricompilato `fib.cpl`
+- **WHEN** si esegue `./cpl2-asm fib.pcd` dopo aver ricompilato `fib.cpl`
 - **THEN** le letture di `n` compaiono come `LOAD_LOCAL n 0` e `LOAD fib` resta invariato
 
 ### Requirement: Le posizioni del modulo contano tutte le sue dichiarazioni
@@ -171,9 +171,9 @@ frame e' di un metodo o quando la posizione non corrisponde.
 - **THEN** l'esecuzione fallisce con `g: value a is not compatible with type int`, come con `STORE`
 
 ### Requirement: asm mostra LOAD_MODULE e STORE_MODULE
-`./asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` e la conversione
+`./cpl2-asm` SHALL mostrare i due pcode con il loro nome e l'operando `<nome> <pos>` e la conversione
 inversa SHALL restare byte per byte identica.
 
 #### Scenario: listing di fib
-- **WHEN** si esegue `./asm fib.pcd` dopo aver ricompilato `fib.cpl`
+- **WHEN** si esegue `./cpl2-asm fib.pcd` dopo aver ricompilato `fib.cpl`
 - **THEN** nel corpo compaiono `LOAD_MODULE fib 0` e `LOAD_LOCAL n 0`

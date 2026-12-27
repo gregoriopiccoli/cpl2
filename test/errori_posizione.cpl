@@ -3,7 +3,7 @@
    errori a runtime con modulo e riga: ogni caso termina il programma con una riga su stderr
    "<modulo>:<riga>: <messaggio>" e exit 1, lo stdout resta all'output del programma. Test di
    sola compilazione (nessun .out accanto): la verifica resta a mano, un caso alla volta (gli
-   altri commentati), con ./interpreter --typecheck test/errori_posizione.pcd. Il modulo si
+   altri commentati), con ./cpl2 --typecheck test/errori_posizione.pcd. Il modulo si
    chiama come il file: errori_posizione. L'errore in un modulo importato riporta il nome del
    modulo importato e la riga nel suo sorgente.
 

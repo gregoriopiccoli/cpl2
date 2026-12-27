@@ -1,9 +1,9 @@
 // jit_test.cpp: verifica standalone di jit.cpp (come cli_test.c per cli.c), fuori dal Makefile.
 //
-//   Linux:   c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./compiler
-//   Windows: g++ -std=c++17 -g -O2 jit_test.cpp -o jit_test.exe && jit_test.exe compiler.exe
+//   Linux:   c++ -std=c++17 -g -O2 jit_test.cpp -o jit_test && ./jit_test ./cpl2-comp
+//   Windows: g++ -std=c++17 -g -O2 jit_test.cpp -o jit_test.exe && jit_test.exe cpl2-comp.exe
 //
-// L'argomento e' il compilatore vero (default ./compiler, compiler.exe su Windows): i casi di
+// L'argomento e' il compilatore vero (default ./cpl2-comp, cpl2-comp.exe su Windows): i casi di
 // compilazione riuscita e fallita lo lanciano davvero, su sorgenti scritti in una directory
 // temporanea con uno spazio nel nome. Le date si impostano con std::filesystem, quindi il test
 // non dipende dall'orologio ne' da script di shell.
@@ -54,9 +54,9 @@ static void esito(jitEsito ottenuto,jitEsito atteso,const std::string& nome){
 
 int main(int argc,char** argv){
 #ifdef _WIN32
-  fs::path compilatore=argc>1?argv[1]:"compiler.exe";
+  fs::path compilatore=argc>1?argv[1]:"cpl2-comp.exe";
 #else
-  fs::path compilatore=argc>1?argv[1]:"./compiler";
+  fs::path compilatore=argc>1?argv[1]:"./cpl2-comp";
 #endif
   compilatore=fs::absolute(compilatore);
   if (!fs::is_regular_file(compilatore)) {
@@ -74,8 +74,8 @@ int main(int argc,char** argv){
   verifica(jitSorgente("a/b.pcd")==fs::path("a/b.cpl"),"sorgente di a/b.pcd");
 
   // --- il compilatore: accanto all'eseguibile vero, qualunque sia argv[0]
-  verifica(ricerca::programma("altrove/jit_test","compiler").parent_path()==ricerca::eseguibile("altrove/jit_test").parent_path(),"compilatore accanto all'eseguibile");
-  verifica(ricerca::programma("jit_test","compiler").stem()=="compiler","nome del compilatore");
+  verifica(ricerca::programma("altrove/jit_test",ricerca::COMPILATORE).parent_path()==ricerca::eseguibile("altrove/jit_test").parent_path(),"compilatore accanto all'eseguibile");
+  verifica(ricerca::programma("jit_test",ricerca::COMPILATORE).stem()=="cpl2-comp","nome del compilatore");
 
   // --- jitPrepara su file veri, in una directory con uno spazio nel nome
   fs::path dir=fs::temp_directory_path()/"cpl2 jit_test";

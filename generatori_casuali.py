@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Programmi casuali con i generatori (change generatori), confrontati con un modello in Python:
 #   generatori_casuali.py <primo seme> <quanti> <directory> [--verify]
-# Per ogni seme scrive p<seme>.cpl, lo esegue con ./interpreter -c e ne confronta l'uscita con quella del modello (un
+# Per ogni seme scrive p<seme>.cpl, lo esegue con ./cpl2 -c e ne confronta l'uscita con quella del modello (un
 # programma che nel modello fa troppi passi si salta). Con --verify guarda anche che nessun assert, Next o pre dichiarato
-# proved da ./verify sia la riga in cui l'esecuzione si ferma. Si lancia dalla radice del progetto.
+# proved da ./cpl2-verify sia la riga in cui l'esecuzione si ferma. Si lancia dalla radice del progetto.
 import random,subprocess,sys,os
 primo,quanti,cart=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3]
 VER='--verify' in sys.argv
@@ -176,13 +176,13 @@ for seme in range(primo,primo+quanti):
     try: exec(MODELLO+'\nPRE=%r\n'%P.pre+'\n'.join(P.p),amb)
     except amb['Fuel']: saltati+=1; continue
     f=os.path.join(cart,'p%d'%seme); open(f+'.cpl','w').write('\n'.join(P.c)+'\n')
-    q=subprocess.run([qui+'/compiler',f+'.cpl'],capture_output=True)
-    q=q if q.returncode else subprocess.run([qui+'/interpreter','-c',f],capture_output=True,timeout=20)
+    q=subprocess.run([qui+'/cpl2-comp',f+'.cpl'],capture_output=True)
+    q=q if q.returncode else subprocess.run([qui+'/cpl2','-c',f],capture_output=True,timeout=20)
     u=(q.stdout+q.stderr).decode()
     if u!=''.join(x+'\n' for x in out): male+=1; print('DIVERSO',seme); open(f+'.py.out','w').write('\n'.join(out)+'\n'); open(f+'.cpl.out','w').write(u)
     fatti+=1
     if VER:
-        v=subprocess.run([qui+'/verify','--all',f+'.pcd'],capture_output=True,text=True).stdout.split('\n')
+        v=subprocess.run([qui+'/cpl2-verify','--all',f+'.pcd'],capture_output=True,text=True).stdout.split('\n')
         ok=set()
         no=set()
         for l in v:

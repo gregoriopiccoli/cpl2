@@ -8,20 +8,20 @@ quali file compila, con quale comando, dove cerca gli header e che cosa resta qu
 
 ### Requirement: Opzione --build del compilatore
 
-`compiler --build <x>.cpl` SHALL scrivere gli stessi file di `--native` e poi creare con il compilatore C++ la libreria del
+`cpl2-comp --build <x>.cpl` SHALL scrivere gli stessi file di `--native` e poi creare con il compilatore C++ la libreria del
 modulo, `<x>.so` (`<x>.dll` su Windows), accanto a `<x>.pcd`. Se riesce esce con 0 e SHALL NOT stampare niente, tranne le note di `--native`.
 `--native` senza `--build` SHALL NOT lanciare il compilatore C++.
 
 #### Scenario: native auto
-- **WHEN** si esegue `./compiler --build numeri.cpl`, un modulo con sole func `native auto`
+- **WHEN** si esegue `./cpl2-comp --build numeri.cpl`, un modulo con sole func `native auto`
 - **THEN** esistono `numeri.pcd`, `numeri_native.h`, `numeri_native.cpp` e `numeri.so`, e un programma che importa `numeri` usa la libreria
 
 #### Scenario: solo --native
-- **WHEN** si esegue `./compiler --native numeri.cpl` in una cartella senza `numeri.so`
+- **WHEN** si esegue `./cpl2-comp --native numeri.cpl` in una cartella senza `numeri.so`
 - **THEN** `numeri.so` non viene creata
 
 #### Scenario: standard input
-- **WHEN** si esegue `./compiler --build < numeri.cpl`
+- **WHEN** si esegue `./cpl2-comp --build < numeri.cpl`
 - **THEN** l'errore e' `--build needs a source file` e il codice di uscita e' 1
 
 ### Requirement: File C++ scritti a mano
@@ -31,7 +31,7 @@ file non si puo' aprire SHALL essere l'errore contato `cannot open <x>.cpp: the 
 prima di quelle func. Se tutte sono `native auto`, un `<x>.cpp` presente SHALL essere ignorato.
 
 #### Scenario: corpo scritto a mano
-- **WHEN** `saluti.cpl` dichiara `func str! saluta(str! nome) native`, `saluti.cpp` ne contiene il corpo e si esegue `./compiler --build saluti.cpl`
+- **WHEN** `saluti.cpl` dichiara `func str! saluta(str! nome) native`, `saluti.cpp` ne contiene il corpo e si esegue `./cpl2-comp --build saluti.cpl`
 - **THEN** `saluti.so` esiste e `saluti.saluta("Anna")` da' il risultato del C++
 
 #### Scenario: il file manca
@@ -40,7 +40,7 @@ prima di quelle func. Se tutte sono `native auto`, un `<x>.cpp` presente SHALL e
 
 #### Scenario: un file estraneo
 - **WHEN** accanto a un modulo `numeri.cpl` con sole func `native auto` c'e' un `numeri.cpp` che non si compila
-- **THEN** `./compiler --build numeri.cpl` crea `numeri.so` ed esce con 0
+- **THEN** `./cpl2-comp --build numeri.cpl` crea `numeri.so` ed esce con 0
 
 ### Requirement: Scelta del compilatore C++
 
@@ -49,11 +49,11 @@ le opzioni di `CPL2_CXXFLAGS` dopo i sorgenti. Entrambe SHALL poter contenere pi
 apici SHALL funzionare.
 
 #### Scenario: una libreria in piu'
-- **WHEN** `controllo.cpp` usa `zlib` e si esegue `CPL2_CXXFLAGS=-lz ./compiler --build controllo.cpl`
+- **WHEN** `controllo.cpp` usa `zlib` e si esegue `CPL2_CXXFLAGS=-lz ./cpl2-comp --build controllo.cpl`
 - **THEN** `controllo.so` esiste e si carica
 
 #### Scenario: cartella con uno spazio
-- **WHEN** si esegue `./compiler --build "mia dir/numeri.cpl"`
+- **WHEN** si esegue `./cpl2-comp --build "mia dir/numeri.cpl"`
 - **THEN** esiste `mia dir/numeri.so`
 
 ### Requirement: Compilazione C++ fallita
@@ -63,11 +63,11 @@ Se il compilatore C++ non parte o fallisce, i suoi messaggi SHALL arrivare su st
 `.pcd` SHALL restare valido e gli altri sorgenti SHALL essere compilati lo stesso.
 
 #### Scenario: errore nel C++
-- **WHEN** `saluti.cpp` contiene un errore e si esegue `./compiler --build saluti.cpl numeri.cpl`
+- **WHEN** `saluti.cpp` contiene un errore e si esegue `./cpl2-comp --build saluti.cpl numeri.cpl`
 - **THEN** stderr contiene l'errore del compilatore C++ e `saluti.cpl: C++ compilation failed: `, `numeri.so` esiste e il codice di uscita e' 1
 
 #### Scenario: compilatore assente
-- **WHEN** si esegue `CXX=nonesiste ./compiler --build numeri.cpl`
+- **WHEN** si esegue `CXX=nonesiste ./cpl2-comp --build numeri.cpl`
 - **THEN** stderr contiene `numeri.cpl: C++ compilation failed: nonesiste ` e il codice di uscita e' 1
 
 ### Requirement: Sostituzione della libreria
@@ -76,16 +76,16 @@ La libreria esistente SHALL essere sostituita solo da una compilazione riuscita:
 di prima, senza file temporanei. Su Linux un programma che la sta usando SHALL poter finire con la vecchia.
 
 #### Scenario: fallimento con una libreria presente
-- **WHEN** `saluti.so` esiste, `saluti.cpp` contiene un errore e si esegue `./compiler --build saluti.cpl`
+- **WHEN** `saluti.so` esiste, `saluti.cpp` contiene un errore e si esegue `./cpl2-comp --build saluti.cpl`
 - **THEN** `saluti.so` e' quella di prima, byte per byte, e nella cartella non ci sono file temporanei
 
 ### Requirement: Dove si trovano gli header
 
-`--build` SHALL cercare `cpl2_native.h` nella cartella del compilatore, anche quando `compiler` e' trovato attraverso
+`--build` SHALL cercare `cpl2_native.h` nella cartella del compilatore, anche quando `cpl2-comp` e' trovato attraverso
 `PATH`. Se non c'e' SHALL essere l'errore contato `cpl2_native.h not found: --build needs the headers beside the compiler`.
 
 #### Scenario: compiler nel PATH
-- **WHEN** la cartella di cpl2 e' in `PATH` e da un'altra cartella si esegue `compiler --build numeri.cpl`
+- **WHEN** la cartella di cpl2 e' in `PATH` e da un'altra cartella si esegue `cpl2-comp --build numeri.cpl`
 - **THEN** `numeri.so` viene creata
 
 ### Requirement: --build con errori cpl2 o senza func native
@@ -96,3 +96,15 @@ Senza func, proc o metodi `native` SHALL dare la nota `no native func or proc` e
 #### Scenario: un errore cpl2
 - **WHEN** un modulo `native auto` contiene `var int x = 3` e si usa `--build`
 - **THEN** compare l'errore di sintassi, il codice di uscita e' 1 e la libreria non viene creata
+
+### Requirement: La prima riga dei file generati
+
+La prima riga dei file scritti da `--native` SHALL essere `// Generated by "cpl2-comp --native <x>.cpl": do not edit`. Il compilatore SHALL riscrivere i file che cominciano con quella riga o con quella di prima, `// Generated by "compiler --native ...`, e nessun altro.
+
+#### Scenario: file generato prima del cambio di nome
+- **WHEN** `geo_native.cpp` comincia con `// Generated by "compiler --native geo.cpl"` e si esegue `./cpl2-comp --native geo.cpl`
+- **THEN** il file viene riscritto, con la prima riga nuova
+
+#### Scenario: file scritto a mano
+- **WHEN** `geo_native.cpp` comincia con un'altra riga
+- **THEN** l'errore e' `geo_native.cpp was not generated by the compiler: not overwritten` e il file resta com'era

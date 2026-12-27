@@ -38,5 +38,5 @@ L'interprete SHALL pushare il risultato della funzione definita in un modulo imp
 L'interprete SHALL gestire correttamente una sequenza di chiamate a funzioni/procedure definite in moduli importati (anche ripetute) senza errori di accesso alla memoria, permettendo al programma di completare l'esecuzione.
 
 #### Scenario: q.cpl completo senza segfault
-- **WHEN** viene eseguito `./interpreter q.pcd` (o `./interpreter q`) con `q` che importa `q1` e chiama `q1.doppio`
+- **WHEN** viene eseguito `./cpl2 q.pcd` (o `./cpl2 q`) con `q` che importa `q1` e chiama `q1.doppio`
 - **THEN** il programma produce l'output completo previsto (inclusa la riga finale) e termina normalmente

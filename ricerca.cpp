@@ -58,7 +58,11 @@ inline fs::path eseguibile(const char* argv0){
   return fs::absolute(argv0,ec).lexically_normal();
 }
 
-// un programma di cpl2 (compiler, verify, interpreter): stanno tutti nella stessa cartella
+// i programmi di cpl2 (change nomi-dei-programmi): questo e' l'unico posto in C++ con i loro nomi. Stanno nella stessa cartella
+constexpr const char* INTERPRETE="cpl2";
+constexpr const char* COMPILATORE="cpl2-comp";
+constexpr const char* VERIFICATORE="cpl2-verify";
+
 inline fs::path programma(const char* argv0,const char* nome){
   fs::path p=eseguibile(argv0).parent_path()/nome;
 #ifdef _WIN32

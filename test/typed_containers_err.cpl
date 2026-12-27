@@ -2,7 +2,7 @@
 -- Tutti gli altri rifiuti (inizializzazioni, scritture per indice, Append, alias covarianti,
 -- parametri, costruttori tipizzati) sono in fondo a typed_containers.cpl, ciascuno in un try.
 --
--- Con: ./compiler test/typed_containers_err.cpl && ./interpreter --typecheck test/typed_containers_err.pcd
+-- Con: ./cpl2-comp test/typed_containers_err.cpl && ./cpl2 --typecheck test/typed_containers_err.pcd
 -- ci si aspetta su stderr
 --   typed_containers_err:11: array[int]: value x is not compatible with type int
 -- e l'uscita 1. Senza --typecheck il programma arriva in fondo senza errori.

@@ -1,4 +1,4 @@
-# Programmi casuali con os.Exec e file.Pipe (change modulo-os): quello che dice verify confrontato con ./interpreter -c.
+# Programmi casuali con os.Exec e file.Pipe (change modulo-os): quello che dice verify confrontato con ./cpl2 -c.
 #   make && python3 os_casuali.py <primo seme> <quanti> <cartella> <interprete> [<verify>]
 # Un obbligo proved non deve fallire, uno refuted non deve passare, e un errore deve avere il suo obbligo. L'interprete
 # che raccoglie a ogni allocazione controlla anche il GC:
@@ -7,8 +7,8 @@ import random,sys,subprocess,os,re
 from concurrent.futures import ThreadPoolExecutor
 import threading
 R=os.path.dirname(os.path.abspath(__file__))+'/'; D=os.path.abspath(sys.argv[3]); os.makedirs(D,exist_ok=True)
-INT=os.path.abspath(sys.argv[4]) if len(sys.argv)>4 else R+'interpreter'
-VER=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 else R+'verify'
+INT=os.path.abspath(sys.argv[4]) if len(sys.argv)>4 else R+'cpl2'
+VER=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 else R+'cpl2-verify'
 lock=threading.Lock()
 def prog(seed):
     r=random.Random(seed)
@@ -60,7 +60,7 @@ def uno(seed):
     n='o%d'%seed; b=D+'/'+n
     with lock: t=prog(seed)
     open(b+'.cpl','w').write('\n'.join(t)+'\n')
-    c=subprocess.run([R+'compiler',b+'.cpl'],capture_output=True,text=True)
+    c=subprocess.run([R+'cpl2-comp',b+'.cpl'],capture_output=True,text=True)
     if c.returncode: return seed,'COMP '+c.stderr,0,0
     x=subprocess.run([INT,'-c',n],cwd=D,capture_output=True,text=True,timeout=20,stdin=subprocess.DEVNULL,errors='replace')
     v=subprocess.run([VER,'--all',b+'.pcd'],capture_output=True,text=True)

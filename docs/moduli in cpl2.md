@@ -22,7 +22,7 @@ Ogni esempio è stato eseguito: gli output e i messaggi riportati sono quelli re
 procedure, classi, enum, tipi (`type`) e i simboli dei moduli che importa.
 
 - **Il programma principale** è anch'esso un modulo. Il suo nome è quello del file senza estensione:
-  `./interpreter dir/prog.pcd` → modulo `prog`. Il nome compare negli errori a runtime
+  `./cpl2 dir/prog.pcd` → modulo `prog`. Il nome compare negli errori a runtime
   (`prog:12: ...`) e nella stampa (`<module prog>`).
 - **Nomi con il punto.** Un modulo in una sottocartella ha il nome con il punto: `geo/forme.cpl` è
   `geo.forme`.
@@ -246,7 +246,7 @@ le sta accanto:
 - **Il simbolo è `local` da solo**: in `geo` si scrive `base.x`, da fuori `geo.base` e `from geo import base` sono errori.
 - **I valori possono uscire.** Un'istanza di una classe interna si può restituire e usare; per dichiarare una variabile di quel
   tipo la facciata deve esporre la classe con `type`. `Retrieve` rilegge le istanze delle classi interne.
-- **Le prove del gruppo** si mettono nella cartella: `./interpreter geo/prova` può importare `base`, perché la cartella è
+- **Le prove del gruppo** si mettono nella cartella: `./cpl2 geo/prova` può importare `base`, perché la cartella è
   quella del programma. Per lo stesso motivo, un modulo interno accanto al programma è importabile da tutti i moduli di lì.
 - Con la traduzione in C++ si scrive `module local native auto`.
 
@@ -778,11 +778,11 @@ Con `import ipc` un programma chiama i metodi degli oggetti di un altro programm
 Con `import param` un programma legge gli argomenti scritti nella riga di comando dopo il suo nome:
 
 ```sh
-./interpreter [opzioni dell'interprete] programma [argomenti del programma]
+./cpl2 [opzioni dell'interprete] programma [argomenti del programma]
 ```
 
 **Quello che segue il nome del programma è tutto suo**, anche un'opzione come `-c`: i controlli si accendono con
-`./interpreter -c conta`, mentre in `./interpreter conta -c` l'opzione arriva a `conta`. Se nessun modulo importa `param`, gli argomenti non
+`./cpl2 -c conta`, mentre in `./cpl2 conta -c` l'opzione arriva a `conta`. Se nessun modulo importa `param`, gli argomenti non
 servono a niente e alla fine l'interprete lo dice: `note: conta does not import param: its arguments are ignored: -c`.
 
 Un programma che conta le righe dei file, `conta.cpl`:
@@ -812,7 +812,7 @@ end
 ```
 
 ```sh
-./interpreter -c conta dati.txt manca.txt -max=2 -v
+./cpl2 -c conta dati.txt manca.txt -max=2 -v
 ```
 
 | funzione | risultato |
@@ -833,7 +833,7 @@ end
   sembra un `-o` con il valore `utput=x`: per le opzioni di una lettera conviene non averne altre, con un trattino solo, che cominciano allo stesso modo.
 - Le funzioni sono pure, quindi si usano anche in un `pre` o in una func `pure`. Per `verify` gli argomenti sono ignoti: `Val` e `Param` possono dare
   `nil`.
-- In una sessione interattiva gli argomenti si danno dopo il programma: `./interpreter -i prog a b`.
+- In una sessione interattiva gli argomenti si danno dopo il programma: `./cpl2 -i prog a b`.
 
 ### 4.8 Il modulo `zip`
 
@@ -982,6 +982,7 @@ end
 - `Key` dà un carattere o il nome di un tasto (`enter`, `up`, `ctrl-s`, `resize`), e con `term.Open(mouse := true)` anche `click` e la rotella.
 - `TextWidth` e `Fit` misurano e incolonnano un testo; sono `pure`.
 - Il terminale torna com'era in ogni caso, anche dopo un errore. Quello che si stampa con `?` intanto compare dopo la chiusura.
+- Per finestre, campi e pulsanti c'è la libreria `tui`, scritta in cpl2 in `lib/tui.cpl`: `docs/tui in cpl2.md`.
 
 ---
 
@@ -1024,7 +1025,7 @@ in un altro modulo, può avere un membro con quel nome (`name 'x' is blocked by 
 
 `import geo.forme` cerca il file `geo/forme.pcd`: i punti diventano separatori di cartella e si aggiunge
 `.pcd`. La ricerca parte dalla **cartella del modulo che contiene l'`import`**, non dalla cartella
-corrente. Quindi `./interpreter mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
+corrente. Quindi `./cpl2 mod/main` trova `mod/contatore.pcd` e `mod/geo/forme.pcd` da qualunque
 cartella lo si lanci.
 
 I moduli nativi (`time`, `file`, `math`, `socket`, `zip`, `os`...) vengono prima di un file con lo stesso nome, da ogni cartella.
@@ -1047,7 +1048,7 @@ Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive 
 2. nella cartella `lib` accanto all'interprete, se c'è.
 
 ```sh
-./interpreter -p ../comuni -p /opt/ditta main      # prima del programma: quello che lo segue è suo
+./cpl2 -p ../comuni -p /opt/ditta main  # prima del programma: quello che lo segue è suo
 ```
 
 - Il nome completo parte dalla cartella in cui il modulo si è trovato: `lib/tui/lista.pcd` è `tui.lista`, senza niente davanti. Il
@@ -1058,7 +1059,7 @@ Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive 
 - Due file diversi con lo stesso nome completo, in cartelle di ricerca diverse, non possono stare nello stesso programma. Lo stesso file
   raggiunto per due strade è un modulo solo, con il primo nome.
 - Le cartelle di `--path` sono relative a dove si lancia l'interprete, anche dopo `os.Cd`.
-- L'interprete trova `lib` e `compiler` accanto al proprio file vero, anche lanciato dal `PATH` o da un collegamento.
+- L'interprete trova `lib` e `cpl2-comp` accanto al proprio file vero, anche lanciato dal `PATH` o da un collegamento.
 - `verify` ed `elaborate` hanno la stessa opzione e trovano gli stessi moduli.
 - Un `module local` che sta direttamente in `lib` lo importano solo i moduli di quella cartella.
 
@@ -1073,15 +1074,15 @@ Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive 
 Ogni modulo è compilato a parte (un `.pcd` per ogni `.cpl`):
 
 ```sh
-./compiler main.cpl geo/forme.cpl contatore.cpl
-./interpreter main
+./cpl2-comp main.cpl geo/forme.cpl contatore.cpl
+./cpl2 main
 ```
 
 Con `--jit` l'interprete compila da solo ogni `.cpl` più recente del suo `.pcd`, o senza `.pcd`: il
 programma e ogni modulo che un `import` carica da file.
 
 ```sh
-./interpreter --jit main      # compila main, geo/forme e contatore se servono
+./cpl2 --jit main  # compila main, geo/forme e contatore se servono
 ```
 
 Un modulo che non compila fa fallire l'import (`jit: compilation of x.cpl failed`, poi `import failed:
@@ -1112,7 +1113,7 @@ import cb                          var int y := 2
 ? "fine ca, cb.y = ", cb.y         ? "cb vede ca.x = ", ca.x
 ```
 
-`./interpreter ca` stampa:
+`./cpl2 ca` stampa:
 
 ```
 inizio ca
@@ -1151,7 +1152,7 @@ modulo (`geo.forme:7: ...`).
 
 ## 10. Il modulo nella sessione interattiva
 
-`./interpreter -i` lavora in un modulo vuoto di nome `stdin`. `./interpreter -i prog` lavora nel modulo
+`./cpl2 -i` lavora in un modulo vuoto di nome `stdin`. `./cpl2 -i prog` lavora nel modulo
 `prog`, dopo averlo eseguito. Gli `import` della sessione si cercano nella cartella del programma (o
 nella cartella corrente).
 
@@ -1173,7 +1174,7 @@ nella cartella corrente).
 - Un'interfaccia dichiarata del modulo, da compilare e verificare contro i moduli importati, senza
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri
-  moduli; i moduli letti non si verificano (si verificano a parte, `./verify q`).
+  moduli; i moduli letti non si verificano (si verificano a parte, `./cpl2-verify q`).
 - Un `import` dalla cartella superiore.
 - Per un modulo interno, un elenco di chi può importarlo (oggi: la sua cartella e la facciata).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.

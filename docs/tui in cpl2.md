@@ -1,0 +1,482 @@
+# Finestre e controlli a caratteri: la libreria `tui`
+
+Con `import tui` un programma mostra finestre con campi, pulsanti ed elenchi nel terminale. La libreria è scritta tutta in
+cpl2, in `lib/tui.cpl`, sopra il modulo nativo `term` (`docs/term in cpl2.md`): si può leggere, e chi vuole un controllo che
+manca lo scrive nello stesso modo.
+
+Ogni blocco `cpl2` di questo manuale è un programma intero, seguito da quello che stampa. Per poterli eseguire senza terminale
+usano `tui.Play`, che manda i tasti dati e ritorna le righe dello schermo (capitolo 9); in un programma vero al suo posto c'è `tui.Run`.
+
+## Indice
+
+1. Una finestra
+2. I controlli
+3. Gli eventi
+4. La disposizione
+5. Il fuoco, i tasti, il mouse
+6. Più finestre: `Message`, `Confirm`, `Run`
+7. Chiudere una finestra, e rifiutarsi
+8. Il tempo che passa
+9. Provare senza terminale: `Play`
+10. Un controllo tuo
+11. I colori
+12. Tutti i nomi
+13. Cosa non c'è ancora
+
+## 1. Una finestra
+
+Una finestra è una classe che deriva da `tui.Window`. In `Init` si aggiungono i controlli; quello che l'utente fa arriva con gli eventi
+(`docs/eventi in cpl2.md`).
+
+```cpl2
+import tui
+
+class Saluto(tui.Window)
+  var tui.Field! nome := tui.Field(12)
+  var tui.Button! ok := tui.Button("OK")
+  proc Init()
+    title := "Saluto"
+    Add(tui.Columns([tui.Label("Nome"), nome]))
+    Add(ok)
+  end
+  proc conferma() observer ok.pressed
+    tui.Message("Ciao " + nome.text)
+    Close()
+  end
+end
+
+proc mostra(array[str]! righe)
+  for each str! r in righe
+    ? r
+  end
+end
+
+mostra(tui.Play(Saluto(), ["A", "d", "a"], 34, 6))
+mostra(tui.Play(Saluto(), ["A", "d", "a", "tab", "enter"], 34, 7))
+```
+
+```output
+                                  
+      ┌─ Saluto ──────────┐       
+      │ Nome Ada          │       
+      │ [ OK ]            │       
+      └───────────────────┘       
+                                  
+                                  
+      ┌─ Sa┌──────────┐───┐       
+      │ Nom│ Ciao Ada │   │       
+      │ [ O│          │   │       
+      └────│ [ OK ]   │───┘       
+           └──────────┘           
+                                  
+```
+
+Nel programma vero l'ultima parte è una riga sola:
+
+```
+tui.Run(Saluto())
+```
+
+`Run` apre il terminale, mostra la finestra, e ritorna `true` quando si chiude. Il terminale torna com'era in ogni caso, anche se un
+osservatore finisce con un errore, che poi arriva a chi ha chiamato `Run`. Se il terminale non si può aprire (l'uscita è un file,
+per esempio) ritorna `false`, e il motivo è in `term.Error()`. Quello che si stampa con `?` intanto compare dopo la chiusura.
+
+La finestra si adatta a quello che contiene e sta al centro; con `grow := true` occupa tutto lo schermo.
+
+## 2. I controlli
+
+| controllo | cosa fa | attributi | eventi |
+|---|---|---|---|
+| `Label(text := "")` | un testo, anche su più righe (`Chr(10)`) | `text` | |
+| `Button(text)` | un pulsante: `enter`, spazio o click | `text` | `pressed()` |
+| `CheckBox(text, checked := false)` | una casella da spuntare | `text`, `checked` | `changed(checked)` |
+| `Field(width := 20, text := "")` | un campo di una riga; scorre se il testo è più lungo | `text`, `pos` (il cursore) | `changed(text)` |
+| `List(items := [], width := 20, height := 5)` | un elenco che scorre | `items`, `row` (la riga scelta) | `moved(row)`, `chosen(row)` |
+
+Gli attributi si leggono e si assegnano quando si vuole: lo schermo si ridisegna da solo dopo ogni tasto. Non serve avvisare
+nessuno, e un valore fuori posto non è un errore: `row` oltre la fine di `items` vale l'ultima riga.
+
+```cpl2
+import tui
+
+class Spesa(tui.Window)
+  var tui.List! cose := tui.List(["pane", "latte", "uova", "caffè"], 12, 3)
+  var tui.CheckBox! urgente := tui.CheckBox("urgente")
+  proc Init()
+    title := "Spesa"
+    Add(cose)
+    Add(urgente)
+  end
+  proc scelta(int! row) observer cose.chosen
+    ? "scelto: ", cose.items[row]
+  end
+  proc fretta(bool! checked) observer urgente.changed
+    ? "urgente: ", checked
+  end
+end
+
+for each str! r in tui.Play(Spesa(), ["down", "down", "down", "enter", "tab", " "], 24, 6)
+  ? r
+end
+```
+
+```output
+scelto: caffè
+urgente: true
+    ┌─ Spesa ──────┐    
+    │ latte        │    
+    │ uova         │    
+    │ caffè        │    
+    │ [x] urgente  │    
+    └──────────────┘    
+```
+
+## 3. Gli eventi
+
+Un osservatore si scrive `proc f(...) observer attributo.evento`, con i parametri dell'evento. Quando parte, l'attributo del controllo è
+già aggiornato: in `changed(text)` del campo `nome`, `nome.text` è già `text`. Assegnare un attributo dal programma non fa partire niente:
+gli eventi raccontano quello che fa l'utente.
+
+Gli osservatori possono stare anche fuori dalla finestra, in una classe che ha la finestra o il controllo in un attributo (esempio al capitolo 7).
+
+## 4. La disposizione
+
+Una finestra mette i controlli uno sotto l'altro. Per il resto ci sono due contenitori, che possono stare uno dentro l'altro:
+
+- `tui.Rows([...])`: uno sotto l'altro;
+- `tui.Columns([...], gap := 1)`: uno accanto all'altro, con `gap` colonne in mezzo.
+
+Ogni controllo ha una misura minima (`minWidth`, `minHeight`), che calcola da solo o prende dai parametri. Lo spazio che avanza, nel verso
+del contenitore, va in parti uguali a quelli con `grow := true`. Nell'altro verso un controllo è largo il minimo, o tutto lo spazio con
+`fill := true`. Un elenco nasce con tutti e due; un contenitore riempie sempre l'altro verso, e cresce solo se glielo si chiede. Se lo spazio non basta si
+tagliano gli ultimi.
+
+```cpl2
+import tui
+
+var tui.Field! cerca := tui.Field(5)
+cerca.grow := true
+var tui.Window! w := tui.Window("Archivio")
+w.grow := true                                -- tutto lo schermo
+w.Add(tui.Columns([tui.Label("Cerca"), cerca, tui.Button("Vai")]))
+w.Add(tui.List(["Rossi", "Verdi", "Bianchi"]))
+w.Add(tui.Label("esc per uscire"))
+
+for each str! r in tui.Play(w, ["R", "o"], 40, 8)
+  ? r
+end
+? cerca.width
+```
+
+```output
+┌─ Archivio ───────────────────────────┐
+│ Cerca Ro                     [ Vai ] │
+│ Rossi                                │
+│ Verdi                                │
+│ Bianchi                              │
+│                                      │
+│                                      │
+└──────────────────────────────────────┘
+22
+```
+
+Quando il terminale cambia dimensione la disposizione si rifà. `marginRows` e `marginCols` sono lo spazio lasciato attorno, `gap` quello fra un
+controllo e l'altro: sono attributi dei contenitori.
+
+## 5. Il fuoco, i tasti, il mouse
+
+Un controllo alla volta ha il **fuoco**: si vede in negativo, e in un campo dal cursore. I tasti arrivano a lui; quelli che non usa passano a
+chi lo contiene, fino alla finestra.
+
+| tasto | cosa fa |
+|---|---|
+| `tab`, `shift-tab` | il controllo dopo, quello prima; dall'ultimo si torna al primo |
+| frecce su e giù | lo stesso, fra controlli uno sotto l'altro, quando il controllo non le usa |
+| frecce a sinistra e a destra | lo stesso, fra controlli uno accanto all'altro |
+| `enter`, spazio | premono un pulsante, cambiano una casella, scelgono la riga di un elenco |
+| `esc` | chiude la finestra |
+
+`FocusOn(controllo)` dà il fuoco dal programma, anche a un controllo dentro un contenitore; dà `false` se il controllo non c'è o non può averlo.
+
+Un tasto per tutta la finestra si prende ridefinendo `Key` e lasciando gli altri a `inherited`. Qui `ctrl-s` arriva prima al metodo della finestra,
+poi ai controlli:
+
+```cpl2
+import tui
+
+class Nota(tui.Window)
+  var tui.Field! testo := tui.Field(16)
+  proc Init()
+    title := "Nota"
+    Add(testo)
+  end
+  func bool! Key(str! key)
+    if key = "ctrl-s"
+      ? "salvo: ", testo.text
+      result := true
+    else
+      result := inherited(key)
+    end
+  end
+end
+
+tui.Play(Nota(), ["o", "k", "ctrl-s"])
+```
+
+```output
+salvo: ok
+```
+
+Con il mouse un click dà il fuoco al controllo e lo usa: preme il pulsante, cambia la casella, porta il cursore in quel punto del campo, sceglie la
+riga dell'elenco. Un click sulla riga già scelta vale `enter`. La rotella scorre l'elenco. Mentre il mouse è del programma, il terminale non
+lascia selezionare il testo (di solito basta tenere premuto `shift`): `tui.Run(w, mouse := false)` non lo prende.
+
+## 6. Più finestre: `Message`, `Confirm`, `Run`
+
+Le finestre di dialogo sono chiamate che aspettano la risposta, come una func qualunque:
+
+- `tui.Message(text, title := "", ok := "OK")` mostra un avviso;
+- `tui.Confirm(text, title := "", yes := "Yes", no := "No")` dà `true` se si sceglie il primo pulsante; `esc` vale no;
+- `tui.Run(finestra)` da dentro un osservatore mostra una finestra tua sopra quella aperta, e ritorna quando si chiude.
+
+I testi lunghi vanno a capo a 60 colonne. Solo la finestra in cima riceve tasti e click; le altre si vedono sotto.
+
+```cpl2
+import tui
+
+class Elenco(tui.Window)
+  var tui.List! nomi := tui.List(["Rossi", "Verdi", "Bianchi"], 26, 4)
+  proc Init()
+    title := "Clienti"
+    Add(nomi)
+  end
+  proc cancella(int! row) observer nomi.chosen
+    if tui.Confirm("Cancello " + nomi.items[row] + "?", yes := "Sì")
+      nomi.items.Remove(row)
+    end
+  end
+end
+
+for each str! r in tui.Play(Elenco(), ["down", "enter"], 34, 7)
+  ? r
+end
+for each str! r in tui.Play(Elenco(), ["down", "enter", "enter"], 34, 7)
+  ? r
+end
+```
+
+```output
+  ┌─ Clienti ──────────────────┐  
+  │ Ros┌─────────────────┐     │  
+  │ Ver│ Cancello Verdi? │     │  
+  │ Bia│                 │     │  
+  │    │ [ Sì ]  [ No ]  │     │  
+  └────└─────────────────┘─────┘  
+                                  
+  ┌─ Clienti ──────────────────┐  
+  │ Rossi                      │  
+  │ Bianchi                    │  
+  │                            │  
+  │                            │  
+  └────────────────────────────┘  
+                                  
+```
+
+Per una finestra che dà un risultato basta un attributo: la si crea, si chiama `Run`, si legge.
+
+## 7. Chiudere una finestra, e rifiutarsi
+
+`Close()` chiude la finestra, e così fa `esc`. Prima emette `closing(cancel)`: un osservatore che mette `cancel := true` la tiene aperta, e quelli dopo di lui non
+partono. `Close` dà `true` se la finestra si è chiusa davvero.
+
+```cpl2
+import tui
+
+class Editor(tui.Window)
+  var tui.Field! testo := tui.Field(16)
+  var bool! salvato := true
+  proc Init()
+    title := "Editor"
+    Add(testo)
+  end
+  proc cambia(str! text) observer testo.changed
+    salvato := false
+  end
+end
+
+class Guardia
+  var Editor finestra
+  proc controlla(bool!@ cancel) observer finestra.closing
+    cancel := not finestra.salvato and not tui.Confirm("Esco senza salvare?")
+  end
+end
+
+var Editor! e := Editor()
+var Guardia! g := Guardia()
+g.finestra := e
+tui.Play(e, ["a", "esc", "tab", "enter"])      -- No
+? e.closed
+tui.Play(e, ["esc", "enter"])                  -- Yes
+? e.closed
+```
+
+```output
+false
+true
+```
+
+Una finestra chiusa si può mostrare di nuovo: ritrova i valori che aveva.
+
+## 8. Il tempo che passa
+
+Con `interval` maggiore di 0 la finestra emette `tick()` ogni tanti millisecondi, anche se nessuno preme tasti. Lo fanno anche le finestre
+sotto a un'altra. Se un osservatore di `tick` è lento, o apre un'altra finestra, il prossimo `tick` aspetta che abbia finito.
+
+```cpl2
+import tui
+
+class Conto(tui.Window)
+  var tui.Label! quanto := tui.Label("0 secondi")
+  var int! n := 0
+  proc Init()
+    title := "Conto"
+    interval := 1000
+    Add(quanto)
+  end
+end
+class Motore
+  var Conto conto
+  proc avanza() observer conto.tick
+    conto.n := conto.n + 1
+    conto.quanto.text := Str(conto.n) + " secondi"
+  end
+end
+
+var Conto! c := Conto()
+var Motore! m := Motore()
+m.conto := c
+for each str! r in tui.Play(c, ["tick", "tick", "tick"], 24, 3)
+  ? r
+end
+```
+
+```output
+     ┌─ Conto ───┐      
+     │ 3 secondi │      
+     └───────────┘      
+```
+
+## 9. Provare senza terminale: `Play`
+
+`tui.Play(finestra, tasti, width := 80, height := 25)` fa lo stesso lavoro di `Run` senza aprire il terminale: manda i tasti uno per uno e ritorna le righe
+dello schermo dopo l'ultimo. Serve per le prove automatiche.
+
+- I tasti hanno i nomi di `term.Key`: `"a"`, `"enter"`, `"ctrl-s"`...
+- Un click è `"click 3 10"`, riga e colonna dello schermo contate da 0; lo stesso per `"wheel-up 3 10"`.
+- `"tick"` fa passare il tempo: le finestre con `interval` emettono `tick`.
+- Le finestre aperte dagli osservatori prendono i tasti che restano. Se i tasti finiscono con una finestra aperta, `Play` ritorna lo stesso,
+  e le chiamate in attesa (`Confirm`, `Run`) finiscono come se nessuno avesse risposto.
+- `tui.Screen()` dà l'ultimo schermo con gli stili: `lines` e `styles`.
+
+## 10. Un controllo tuo
+
+Si deriva `tui.Control` e si ridefinisce quello che serve:
+
+| metodo | cosa fa |
+|---|---|
+| `func tui.Block! Draw() pure` | il disegno, `height` righe larghe `width` colonne; quello che esce si taglia |
+| `proc Measure()` | aggiorna `minWidth` e `minHeight`; si chiama prima di ogni disegno |
+| `func bool! CanFocus() pure` | `true` se può avere il fuoco |
+| `func bool! Key(str! key)` | un tasto; `true` se l'ha usato |
+| `func bool! Mouse(str! key, int! row, int! col)` | `click`, `wheel-up`...; riga e colonna dal suo angolo |
+| `func tuple[int, int] Cursor() pure` | dove sta il cursore, `nil` se non si vede |
+
+Un `Block` ha le righe (`lines`) e gli stili (`styles`, una lettera per carattere, come in `term.Draw`). `tui.Blank(larghezza, altezza)` ne dà uno vuoto,
+`tui.Paste(dest, src, riga, colonna)` ne scrive uno sopra un altro. `Draw` è `pure`: legge gli attributi e non ne cambia.
+
+```cpl2
+import tui
+import term
+
+class Stelle(tui.Control)
+  var int! n
+  event voted(int! n)
+  proc Init(int! n := 3)
+    this.n := n
+    minWidth := 5
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func tui.Block! Draw() pure
+    result := tui.Blank(5, 1)
+    result.lines[0] := term.Fit("", n, "★") + term.Fit("", 5 - n, "☆")
+  end
+  func bool! Key(str! key)
+    result := key >= "1" and key <= "5"
+    if result
+      n := IntVal(key, 0)
+      voted(n)
+    end
+  end
+end
+
+class Voto(tui.Window)
+  var Stelle! s := Stelle()
+  proc Init()
+    Add(tui.Columns([tui.Label("Ti piace?"), s]))
+  end
+  proc grazie(int! n) observer s.voted
+    ? "voto ", n
+  end
+end
+
+for each str! r in tui.Play(Voto(), ["4"], 30, 3)
+  ? r
+end
+```
+
+```output
+voto 4
+     ┌─────────────────┐      
+     │ Ti piace? ★★★★☆ │      
+     └─────────────────┘      
+```
+
+I nomi che cominciano con `tui_` nelle classi della libreria sono interni.
+
+## 11. I colori
+
+La libreria usa cinque stili, e `tui.Theme(parte, fore, back, bold, underline, reverse)` li cambia. Le parti sono `title`, `button`, `focus`, `field` e
+`selected`; i colori sono quelli di `term.Style`.
+
+```
+tui.Theme("title", "yellow", bold := true)
+tui.Theme("focus", "black", "cyan")
+```
+
+Nei controlli tuoi gli stili sono quelli definiti con `term.Style`: usa lettere **minuscole**, perché le maiuscole sono della libreria.
+
+## 12. Tutti i nomi
+
+- Classi: `Window`, `Rows`, `Columns`, `Label`, `Button`, `CheckBox`, `Field`, `List`; per scriverne altre `Control`, `Panel` (la base di chi contiene controlli), `Block`.
+- `Window`: `title`, `grow`, `interval`, `closed`; `Add(controllo)`, `FocusOn(controllo)`, `Close()`; eventi `closing(cancel)`, `tick()`.
+- Ogni controllo: `top`, `left`, `width`, `height` (li decide chi lo contiene), `minWidth`, `minHeight`, `grow`, `fill`, `focused` (da leggere).
+- Funzioni: `Run`, `Play`, `Screen`, `Message`, `Confirm`, `Theme`, `Blank`, `Paste`, `Wrap(testo, larghezza)` (le righe di un testo, a capo fra le parole).
+
+| errore | messaggio |
+|---|---|
+| `Play` da dentro un osservatore | `tui.Play: a window is already open` |
+| una parte che non c'è in `Theme` | `tui.Theme: unknown part: bordo` |
+| un `Block` senza righe dato a `Paste` (con `-c`) | `pre: src is not a complete Block` |
+
+`tui.cpl` si compila con `make`, e `import tui` funziona da qualunque cartella (`docs/moduli in cpl2.md` 7.1). `cpl2-verify` sulla libreria non trova errori;
+quelli che lascia `not proved` sono quasi tutti su valori letti da array o da oggetti di cui non conosce la classe esatta.
+
+## 13. Cosa non c'è ancora
+
+- Menu, tabelle, schede, un testo su più righe da modificare, una barra di avanzamento.
+- Finestre da spostare o ridimensionare, e barre di scorrimento. Una finestra più grande dello schermo si taglia.
+- Selezionare testo in un campo, copiare e incollare: un testo incollato arriva come tanti tasti.
+- Togliere un controllo con un metodo: si può cambiare `controls`, ma `current` deve restare un suo indice o `-1`.
+- Lavori lunghi in sottofondo: mentre un osservatore gira lo schermo sta fermo.

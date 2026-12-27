@@ -99,9 +99,9 @@ var positivo p := -3
 ```
 
 ```
-$ ./interpreter a
+$ ./cpl2 a
 -3
-$ ./interpreter -c a
+$ ./cpl2 -c a
 a:2: p: value -3 is not compatible with type int with(...)
 ```
 
@@ -587,7 +587,7 @@ end
 ```
 
 ```
-$ ./interpreter f
+$ ./cpl2 f
 f:2: func f.id: a with type cannot be a constraint
 ```
 
@@ -622,7 +622,7 @@ end
 ```
 
 ```
-$ ./verify --all h
+$ ./cpl2-verify --all h
 h:3: overflow proved
 h:4: assert proved
 h:8: type of n refuted
@@ -647,7 +647,7 @@ end
 ```
 
 ```
-$ ./verify h2
+$ ./cpl2-verify h2
 h2:4: assert refuted
   counterexample: s = 5, lim = 6
 verify: 0 proved, 1 refuted, 0 not proved

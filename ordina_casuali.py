@@ -41,7 +41,7 @@ for seme in range(primo, primo + quanti):
             righe.append("? %s.Sort(guasto).Sort()" % t); attese.append(stampa(sorted(a, key=chiave)))
     base = os.path.join(cartella, "ord%d" % seme)
     with open(base + ".cpl", "w") as f: f.write("\n".join(righe) + "\n")
-    subprocess.run([os.path.join(qui, "compiler"), base + ".cpl"], check=True)
+    subprocess.run([os.path.join(qui, "cpl2-comp"), base + ".cpl"], check=True)
     p = subprocess.run([interprete, "-c", base], capture_output=True, text=True)
     if p.returncode or p.stdout.splitlines() != attese:
         sbagliati += 1

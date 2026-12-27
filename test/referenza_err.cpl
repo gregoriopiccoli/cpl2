@@ -6,7 +6,7 @@ proc p(int@ x)
 end
 var int v := 1
 
--- caso non preso: ./interpreter referenza_err.pcd scrive su stderr
+-- caso non preso: ./cpl2 referenza_err.pcd scrive su stderr
 --   referenza_err:12: parameter 'x' is by reference: pass @name calling p
 -- ed esce con 1
 p(v)

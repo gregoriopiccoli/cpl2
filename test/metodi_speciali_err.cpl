@@ -20,7 +20,7 @@
 class Vuota
 end
 
-// caso non preso: ./interpreter metodi_speciali_err.pcd scrive su stderr
+// caso non preso: ./cpl2 metodi_speciali_err.pcd scrive su stderr
 //   metodi_speciali_err:23: class metodi_speciali_err.Vuota: without Init the constructor takes no parameters
 // ed esce con 1
 Vuota(1)

@@ -5,7 +5,7 @@ i modi di **passare** gli argomenti nel punto di chiamata. Le stesse regole valg
 del modulo, per i metodi, per il costruttore (`Init`), per `inherited` e, con poche differenze
 (sezione 9), per i built-in.
 
-Ogni esempio è stato eseguito con `./interpreter -c`: gli output e i messaggi riportati sono quelli
+Ogni esempio è stato eseguito con `./cpl2 -c`: gli output e i messaggi riportati sono quelli
 reali. Nei messaggi `m` sta per il nome del modulo.
 
 ---

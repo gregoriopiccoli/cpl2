@@ -61,7 +61,7 @@
      40  l.Mangia(e)     Erba a un Lupo          errore
      41  m.Mangia(c)     Carne a una Mucca       errore
 
-   interpreter -c si ferma al primo:
+   cpl2 -c si ferma al primo:
      c2:40: c: value <instance of c2.Erba> is not compatible with type <class c2.Carne>
 
    verify li trova tutti e due, senza eseguire niente:
@@ -87,7 +87,7 @@
      sfama(l, c)
      sfama(l, e)                        <- con -c si ferma
 
-     verify --all: 6 proved, 0 refuted, 0 not proved      (le sei sono le classi)
+     cpl2-verify --all: 6 proved, 0 refuted, 0 not proved      (le sei sono le classi)
 
    Non dice "non so": non dice NIENTE. Lo stesso in un ciclo:
 

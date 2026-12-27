@@ -18,7 +18,7 @@ partire da 1 e contare i caratteri UTF-8. La fine della riga SHALL stare nella c
 l'ultimo carattere della riga; la fine del file, nella stessa posizione sull'ultima riga letta.
 
 #### Scenario: colonna di un simbolo
-- **WHEN** la riga 5 di `d.cpl` e' `var int y = 3` e viene eseguito `compiler d.cpl`
+- **WHEN** la riga 5 di `d.cpl` e' `var int y = 3` e viene eseguito `cpl2-comp d.cpl`
 - **THEN** su stderr compare una riga che inizia con `d.cpl:5:11: syntax error: `
 
 ### Requirement: Un errore di sintassi mostra la riga con il segno
@@ -27,7 +27,7 @@ Dopo il messaggio SHALL comparire la riga del sorgente, preceduta dal suo numero
 riga con un `^` sotto la colonna dell'errore, allineato anche quando la riga contiene tabulazioni.
 
 #### Scenario: riga e segno
-- **WHEN** la riga 5 di `d.cpl` e' `var int y = 3` e viene eseguito `compiler d.cpl`
+- **WHEN** la riga 5 di `d.cpl` e' `var int y = 3` e viene eseguito `cpl2-comp d.cpl`
 - **THEN** al messaggio seguono la riga `var int y = 3` preceduta da `5 | ` e una riga con `^` sotto il carattere `=`
 
 #### Scenario: tabulazione prima del token
@@ -35,7 +35,7 @@ riga con un `^` sotto la colonna dell'errore, allineato anche quando la riga con
 - **THEN** la riga del segno riproduce la tabulazione e il `^` cade sotto il token
 
 #### Scenario: modalita' standard input
-- **WHEN** viene eseguito `compiler < d.cpl` con lo stesso errore
+- **WHEN** viene eseguito `cpl2-comp < d.cpl` con lo stesso errore
 - **THEN** la riga dell'errore inizia con `5:11: syntax error: `
 
 ### Requirement: Un errore di sintassi descrive il token trovato

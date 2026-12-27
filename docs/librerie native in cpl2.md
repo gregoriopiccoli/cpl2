@@ -32,7 +32,7 @@ func float! media(float! a, float! b) pure native
 **2. Il raccordo.** Dalla cartella del modulo (`$CPL2` è la cartella di cpl2):
 
 ```sh
-$CPL2/compiler --native saluti.cpl
+$CPL2/cpl2-comp --native saluti.cpl
 ```
 
 scrive tre file:
@@ -73,7 +73,7 @@ double saluti::media(double a, double b) {
 Si compila la libreria:
 
 ```sh
-$CPL2/compiler --build saluti.cpl
+$CPL2/cpl2-comp --build saluti.cpl
 ```
 
 `--build` fa quello che fa `--native` e poi chiama il compilatore C++ con `saluti.cpp` e `saluti_native.cpp`. Dà lo
@@ -94,7 +94,7 @@ import saluti
 ```
 
 ```
-$ $CPL2/interpreter --jit prova
+$ $CPL2/cpl2 --jit prova
 ciao Anna
 2.5
 ```
@@ -305,7 +305,7 @@ int64_t controllo::crc(const std::string& dati) {
 ```
 
 ```sh
-CPL2_CXXFLAGS=-lz $CPL2/compiler --build controllo.cpl
+CPL2_CXXFLAGS=-lz $CPL2/cpl2-comp --build controllo.cpl
 ```
 
 `controllo.crc("ciao")` dà `3996799345`. Le funzioni C non lanciano eccezioni: controlla il codice che
@@ -313,16 +313,16 @@ restituiscono e lancia tu `cpl2::error`.
 
 ## 9. Provare
 
-- **Le due versioni a confronto.** Con `native ...`, `./interpreter --no-native prog` ignora le librerie e usa i
+- **Le due versioni a confronto.** Con `native ...`, `./cpl2 --no-native prog` ignora le librerie e usa i
   corpi cpl2. L'uscita deve essere la stessa:
 
   ```sh
-  $CPL2/interpreter prog > a.txt; $CPL2/interpreter --no-native prog > b.txt; cmp a.txt b.txt
+  $CPL2/cpl2 prog > a.txt; $CPL2/cpl2 --no-native prog > b.txt; cmp a.txt b.txt
   ```
 
 - **Gli esempi `test`.** `test testo.fib(10) = 55` nel programma, eseguito con `--laws`, prova la versione in uso.
 - **Gli avvisi.** Compila con `-Wall -Wextra`: il codice generato non ne produce.
-- **Gli errori di memoria.** Con gdb: compila la libreria con `-g -O0`, poi `gdb --args $CPL2/interpreter prog`.
+- **Gli errori di memoria.** Con gdb: compila la libreria con `-g -O0`, poi `gdb --args $CPL2/cpl2 prog`.
 - **`verify`** non legge il C++. Con `native ...` verifica il corpo cpl2, quindi `proved` riguarda quello. Senza
   corpo di riserva i `post` risultano `not proved`, ma chi chiama la func li usa come ipotesi, perché a runtime
   sono sempre controllati.
@@ -344,9 +344,9 @@ senza.pcd: native 'f': the library has func int! (int!), expected func int! (str
 
 Con il corpo di riserva è una nota e si esegue il cpl2; senza, il modulo non si carica.
 
-### `compiler --build`
+### `cpl2-comp --build`
 
-`compiler --build x.cpl` crea la libreria in un passo, `x.so` (`x.dll` su Windows) accanto a `x.pcd`:
+`cpl2-comp --build x.cpl` crea la libreria in un passo, `x.so` (`x.dll` su Windows) accanto a `x.pcd`:
 
 - **Che cosa compila:** `x_native.cpp` e, se il modulo ha func con il C++ scritto da te, `x.cpp`. Se `x.cpp` manca:
   `saluti.cpl: cannot open saluti.cpp: the C++ body of 'saluta' goes there`; intanto `saluti_native.h` è stato scritto,
@@ -358,7 +358,7 @@ Con il corpo di riserva è una nota e si esegue il cpl2; senza, il modulo non si
 - **Mentre un programma la usa:** su Linux la libreria si può rifare, il programma in corso finisce con la vecchia.
   Rifacendola a mano con `c++ ... -o x.so`, invece, può cadere.
 - **Una funzione dichiarata e non scritta** su Linux è subito un errore, `undefined reference`.
-- Ricompila sempre, senza guardare le date, e cerca gli header nella cartella di `compiler`.
+- Ricompila sempre, senza guardare le date, e cerca gli header nella cartella di `cpl2-comp`.
 
 Con più file C++, o per non ricompilare quando non serve, c'è un `Makefile`:
 
@@ -369,7 +369,7 @@ MODULI = saluti
 all: $(MODULI:=.so)
 
 %_native.cpp: %.cpl
-	$(CPL2)/compiler --native $<
+	$(CPL2)/cpl2-comp --native $<
 
 %.so: %.cpp %_native.cpp
 	c++ -std=c++17 -O2 -Wall -shared -fPIC -Wl,-z,defs -I $(CPL2) $^ -o $@
@@ -396,7 +396,7 @@ né dei sorgenti.
 g++ -std=c++17 -O2 -shared -static saluti.cpp saluti_native.cpp -I %CPL2% -o saluti.dll
 ```
 
-`compiler --build` usa lo stesso comando; una `.dll` in uso non si può sostituire (`cannot write saluti.dll`). `-static`
+`cpl2-comp --build` usa lo stesso comando; una `.dll` in uso non si può sostituire (`cannot write saluti.dll`). `-static`
 evita di dover distribuire anche le DLL di MinGW. Su Windows questa parte non è ancora stata provata.
 
 ## 12. Quando conviene
@@ -481,7 +481,7 @@ end
 ```
 
 ```sh
-$CPL2/compiler --build numeri.cpl
+$CPL2/cpl2-comp --build numeri.cpl
 ```
 
 Non c'è un `numeri.cpp`: tutto il C++ sta in `numeri_native.cpp`. Senza la libreria si esegue lo stesso corpo in

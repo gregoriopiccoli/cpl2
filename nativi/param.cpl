@@ -1,6 +1,6 @@
 builtin module param
 -- Il modulo nativo param: gli argomenti scritti nella riga di comando dopo il nome del programma. Si usa con: import param
---   ./interpreter [opzioni dell'interprete] programma [argomenti del programma]
+--   ./cpl2 [opzioni dell'interprete] programma [argomenti del programma]
 --
 -- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import param non legge
 -- questo file. Le funzioni sono pure: la riga di comando non cambia mentre il programma gira.

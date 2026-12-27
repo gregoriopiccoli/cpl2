@@ -11,7 +11,7 @@ Questo manuale descrive le classi come funzionano oggi in cpl2. Gli argomenti so
 - i modificatori dei membri: `abstract`, `const`, `local`, `pure`;
 - gli stati di una classe (`with` nel corpo).
 
-Ogni esempio è stato eseguito con `./interpreter -c`: gli output riportati sono quelli reali.
+Ogni esempio è stato eseguito con `./cpl2 -c`: gli output riportati sono quelli reali.
 
 ---
 
@@ -1300,7 +1300,7 @@ class punto native auto
 end
 ```
 
-`compiler --build geo.cpl` crea la libreria accanto a `geo.pcd`. Senza la libreria la classe funziona lo stesso, in cpl2.
+`cpl2-comp --build geo.cpl` crea la libreria accanto a `geo.pcd`. Senza la libreria la classe funziona lo stesso, in cpl2.
 Il segno non cambia che cosa fa la classe: attributi costanti, stati, invarianti e ridefinizioni valgono come sempre. Una
 classe derivata ha bisogno del suo segno. Quando conviene è in
 [`librerie native in cpl2.md`](<librerie native in cpl2.md>), sezione 16.

@@ -4,7 +4,7 @@ Una classe può contenere un oggetto e usarlo per fare una parte del proprio lav
 metodi e gli attributi che passano la richiesta a quell'oggetto: lo fa la classe. È il modo di scrivere un decoratore, un proxy, un
 adattatore, o un oggetto composto da più parti.
 
-Ogni blocco ```` ```cpl2 ```` è un programma intero, seguito dal suo output con `./interpreter -c`. Le classi in generale sono in
+Ogni blocco ```` ```cpl2 ```` è un programma intero, seguito dal suo output con `./cpl2 -c`. Le classi in generale sono in
 `docs/classi in cpl2.md`. Nei messaggi `m` è il nome del modulo.
 
 ## 1. Il primo esempio

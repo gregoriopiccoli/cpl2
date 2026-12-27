@@ -210,7 +210,7 @@ def main():
             righe += ['prova(x%d, x%d)' % (p, q)] + ['? x%d.a, " ", x%d.b' % (j, j) for j in range(len(ogg))]
             nome = 'd%d_%d' % (seme, giro)
             open(os.path.join(dove, nome + '.cpl'), 'w').write('\n'.join(testa + ['proc prova(F! p, F! q)'] + corpo(l, False) + ['end'] + righe) + '\n')
-            c = comando([os.path.join(QUI, 'compiler'), nome + '.cpl'], dove)
+            c = comando([os.path.join(QUI, 'cpl2-comp'), nome + '.cpl'], dove)
             if c.returncode: print('%s: compiler: %s' % (nome, c.stderr)); errori += 1; continue
             e = comando([interprete, '-c', nome + '.pcd'], dove)
             if e.stdout.split('\n')[:-1] != m.uscita or (e.returncode != 0) != fermo or (fermo and 'post' not in e.stderr):
@@ -219,7 +219,7 @@ def main():
             nome = 'v%d' % seme
             sorg = testa + ['proc prova(F! p, F! q)'] + corpo(l, True) + ['end']
             open(os.path.join(dove, nome + '.cpl'), 'w').write('\n'.join(sorg) + '\n')
-            comando([os.path.join(QUI, 'compiler'), nome + '.cpl'], dove)
+            comando([os.path.join(QUI, 'cpl2-comp'), nome + '.cpl'], dove)
             v = comando([verify, '--all', nome + '.pcd'], dove)
             if v.returncode > 1 or ' refuted\n  error:' in v.stdout: print('%s: %s%s' % (nome, v.stdout, v.stderr)); errori += 1; continue
             prima = len(testa) + 2

@@ -21,7 +21,7 @@ esito() { # esito <0 = passato> <nome>
 cp "$dir"/*.cpl "$tmp"/ && cd "$tmp" || exit 2
 
 for f in *.cpl; do
-  "$qui/compiler" "$f"; rc=$?
+  "$qui/cpl2-comp" "$f"; rc=$?
   [ $rc -eq 0 ] && [ ! -e "${f%.cpl}.pcd" ] && [ "$(sed -n 1p "$f")" = "builtin module ${f%.cpl}" ]
   esito $? "$f (exit $rc, or a .pcd was written, or the first line is not 'builtin module ${f%.cpl}')"
 done
@@ -96,8 +96,8 @@ cat commenti.errori >&2
 
 # le firme: Clone di un istanza non e' nella tabella di verify, la stampa l'interprete
 printf 'class Prova\nend\nvar any p := Prova()\n? p.Clone\n' > clone.cpl
-{ VERIFY_FIRME=1 "$qui/verify"
-  "$qui/compiler" clone.cpl && printf 'instance Clone %s\n' "$("$qui/interpreter" clone)"
+{ VERIFY_FIRME=1 "$qui/cpl2-verify"
+  "$qui/cpl2-comp" clone.cpl && printf 'instance Clone %s\n' "$("$qui/cpl2" clone)"
 } | sed 's/ <\(.*\) -- built-in>$/ \1/' | sort > firme.attese
 sort firme.descritte > firme.ordinate
 diff firme.attese firme.ordinate >&2
@@ -107,11 +107,11 @@ esito $? "signatures (< in the interpreter, > described)"
 { grep -v '^builtin$' moduli.attesi | while read -r m; do
     printf 'import %s\nfor each str n in %s.Dict\n  ? "%s ", n\nend\n' "$m" "$m" "$m"
   done; } > nomi.cpl
-"$qui/compiler" nomi.cpl && "$qui/interpreter" nomi | sort > nomi.attesi
+"$qui/cpl2-comp" nomi.cpl && "$qui/cpl2" nomi | sort > nomi.attesi
 sort nomi.descritti | diff nomi.attesi - >&2
 esito $? "names of the modules (< in the interpreter, > described)"
 
-"$qui/compiler" esempi.cpl && "$qui/interpreter" -c esempi > esempi.uscita
+"$qui/cpl2-comp" esempi.cpl && "$qui/cpl2" -c esempi > esempi.uscita
 rc=$?
 diff esempi.attesi esempi.uscita > esempi.diff
 if [ $rc -eq 0 ] && [ ! -s esempi.diff ] && [ "$(cat esempi.numero)" -gt 0 ]; then esito 0

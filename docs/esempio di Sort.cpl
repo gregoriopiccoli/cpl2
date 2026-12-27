@@ -1,8 +1,8 @@
 /*
    Ordinare un array con Sort.
 
-   ./compiler "docs/esempio di Sort.cpl"
-   ./interpreter -c "docs/esempio di Sort.pcd"      (-c esegue anche i test)
+   ./cpl2-comp "docs/esempio di Sort.cpl"
+   ./cpl2 -c "docs/esempio di Sort.pcd"      (-c esegue anche i test)
 
    Una funzione di confronto dichiara <Compare[T]>. Compare e' predefinita: non si importa e non si riscrive.
    E' come se ogni modulo cominciasse con

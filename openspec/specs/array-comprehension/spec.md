@@ -172,7 +172,7 @@ né altri p-code non implementati: l'esecuzione non SHALL terminare con `not imp
 #### Scenario: Listato di una comprehension
 
 - **WHEN** viene compilato un sorgente con `? [x for each x in [1,2,3] with x>1]` e il `.pcd` viene
-  letto con `./asm`
+  letto con `./cpl2-asm`
 - **THEN** il listato non contiene `COMMENT` e contiene `FOREACH_INIT`, `FOREACH_NEXT` e
   `COMPR_APPEND`
 

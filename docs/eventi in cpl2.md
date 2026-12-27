@@ -4,7 +4,7 @@ Un oggetto **avvisa** che è successo qualcosa, e altri reagiscono, senza che lu
 chiama; chi reagisce scrive `observer` nella firma di una sua proc. È il pattern *observer*, con in più quello che `verify` sa
 controllare: che cosa un osservatore può modificare.
 
-Ogni blocco ```` ```cpl2 ```` è un programma intero, seguito dal suo output con `./interpreter -c`. Nei messaggi `m` è il nome del
+Ogni blocco ```` ```cpl2 ```` è un programma intero, seguito dal suo output con `./cpl2 -c`. Nei messaggi `m` è il nome del
 modulo. I contratti (`pre`, invarianti) si controllano con `-c` o `--contracts`.
 
 ## 1. Il primo esempio
@@ -392,7 +392,7 @@ end
 ```
 
 ```text
-$ ./verify --all m
+$ ./cpl2-verify --all m
 m:3: operand proved
 m:6: pre of Termometro.cambiato proved
 m:7: operand proved

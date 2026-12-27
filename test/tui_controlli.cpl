@@ -1,0 +1,84 @@
+-- la libreria tui (change libreria-tui): ogni controllo, i tasti, il mouse, il fuoco, gli eventi
+import tui
+
+proc mostra(array[str]! r)
+  for each str! x in r
+    ? "|", x, "|"
+  end
+end
+-- le lettere degli stili, solo le righe che ne hanno
+proc stili()
+  for each str! x, int! i in tui.Screen().styles
+    if x.Trim() <> ""
+      ? i, ": ", x
+    end
+  end
+end
+
+class Prova(tui.Window)
+  var tui.Field! nome := tui.Field(8)
+  var tui.CheckBox! si := tui.CheckBox("Caffè")
+  var tui.List! elenco := tui.List(["uno", "due", "tre", "quattro", "cinque"], 10, 3)
+  var tui.Button! ok := tui.Button("OK")
+  proc Init()
+    title := "Prova"
+    Add(tui.Columns([tui.Label("Nome"), nome]))
+    Add(si)
+    Add(elenco)
+    Add(ok)
+  end
+  proc a(str! t) observer nome.changed
+    ? "nome: ", t, " ", nome.text = t
+  end
+  proc b(bool! c) observer si.changed
+    ? "caffè: ", c, " ", si.checked = c
+  end
+  proc c(int! r) observer elenco.moved
+    ? "riga: ", r, " ", elenco.row = r
+  end
+  proc d(int! r) observer elenco.chosen
+    ? "scelta: ", elenco.items[r]
+  end
+  proc e() observer ok.pressed
+    ? "ok"
+  end
+end
+
+? "--- disegno"
+mostra(tui.Play(Prova(), [], 30, 10))
+stili()
+? "--- campo"
+var Prova! p := Prova()
+mostra(tui.Play(p, ["a", "è", "日", "left", "x", "home", "delete", "end", "backspace", "f5"], 30, 4))
+? p.nome.text, " ", p.nome.pos
+? "--- campo che scorre"
+p := Prova()
+mostra(tui.Play(p, [("abcdefghijkl").Substr(i, 1) for each str! c, int! i in tui.Wrap("a b c d e f g h i j k l", 1)], 30, 4))
+? p.Cursor()
+p.nome.text := "ab"
+? p.Cursor()
+? "--- tab, casella, elenco"
+p := Prova()
+mostra(tui.Play(p, ["tab", " ", "tab", "down", "down", "down", "enter", "end", "down", "enter"], 30, 10))
+stili()
+? p.elenco.row, " ", p.ok.focused, " ", p.elenco.focused
+? "--- shift-tab, frecce"
+p := Prova()
+tui.Play(p, ["shift-tab", "enter", "up", "up", "shift-tab", " ", "down", "pagedown", "home", "home", "up", "up"], 30, 10)
+? p.nome.focused, " ", p.current
+? "--- mouse"
+p := Prova()
+mostra(tui.Play(p, ["click 6 13", "click 3 11", "click 4 11", "click 4 11", "wheel-down 4 11", "wheel-up 4 11", "wheel-down 4 11", "wheel-down 4 11", "wheel-down 4 11",
+                    "click 2 16", "click 0 0", "right-click 6 11", "drag 6 11", "release 6 11"], 30, 10))
+? p.nome.focused, " ", p.Cursor(), " ", p.closed
+? "--- fuoco dal programma"
+? p.FocusOn(p.elenco), " ", p.elenco.focused, " ", p.nome.focused, " ", p.FocusOn(p.nome), " ", p.elenco.focused, " ", p.nome.focused, " ", p.FocusOn(tui.Button("x"))
+? "--- senza controlli, elenco vuoto"
+var tui.Window! w := tui.Window("vuota")
+mostra(tui.Play(w, ["tab", "shift-tab", "a", "enter", "click 1 1"], 20, 4))
+w := tui.Window("")
+w.Add(tui.List())
+? w.CanFocus()
+mostra(tui.Play(w, ["tab", "down", "end", "enter", "click 1 5", "wheel-up 1 5"], 30, 7))
+? "--- testi"
+? tui.Wrap("uno due tre", 7), tui.Wrap("abcdefgh ij", 3), tui.Wrap("a" + Chr(10) + "b"), tui.Wrap(""), tui.Wrap("日本日本", 3)

@@ -34,7 +34,7 @@ Nella sessione interattiva l'intestazione SHALL essere l'errore
 `'builtin module' is not allowed in the interactive session`, e la sessione SHALL continuare.
 
 #### Scenario: intestazione in un pezzo
-- **WHEN** a `./interpreter -i` si danno le righe `builtin module math` e `? 2`
+- **WHEN** a `./cpl2 -i` si danno le righe `builtin module math` e `? 2`
 - **THEN** la prima è rifiutata con quel messaggio e la seconda stampa `2`
 
 ### Requirement: Una descrizione non produce p-code
@@ -43,7 +43,7 @@ da stdin SHALL NOT scrivere niente su stdout. Gli errori SHALL essere segnalati 
 sorgente.
 
 #### Scenario: nessun file scritto
-- **WHEN** si esegue `./compiler nativi/math.cpl`
+- **WHEN** si esegue `./cpl2-comp nativi/math.cpl`
 - **THEN** l'uscita è 0 e `nativi/math.pcd` non esiste
 
 #### Scenario: import non legge la descrizione

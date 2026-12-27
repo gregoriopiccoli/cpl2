@@ -6,7 +6,7 @@ girano sulla stessa macchina e sono dello stesso utente. Il nome viene da *inter
 Serve per esempio a tenere in un programma solo i dati che usano in molti, a dividere un calcolo fra più programmi, a comandare un programma da un altro. Per parlare con
 un'altra macchina, o con programmi non scritti in cpl2, ci sono i socket (`docs/socket in cpl2.md`).
 
-Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./interpreter -c`. Quando l'esempio è
+Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./cpl2 -c`. Quando l'esempio è
 fatto di più programmi, ogni blocco ha il nome del suo file: si avviano in finestre diverse, prima quello che offre gli oggetti.
 
 ## Indice
@@ -617,7 +617,7 @@ proc collega()
 end
 ```
 
-`./verify --all controllo.pcd`:
+`./cpl2-verify --all controllo.pcd`:
 
 ```output verify=controllo.cpl
 controllo:9: assert proved

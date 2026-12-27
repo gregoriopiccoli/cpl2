@@ -3,7 +3,7 @@
    errori a runtime dell'alias di tipo. Test di sola compilazione (nessun .out accanto).
    Contiene un caso rappresentativo NON preso (categoria D, attivo) e la dichiarazione di tipo
    che fallisce (categoria B, commentata: una dichiarazione non puo' stare in un try), da
-   verificare a mano un caso alla volta con ./interpreter --typecheck test/type_alias_err.pcd:
+   verificare a mano un caso alla volta con ./cpl2 --typecheck test/type_alias_err.pcd:
    una riga su stderr "<modulo>:<riga>: <messaggio>" e exit 1. L'uso prima della dichiarazione
    e' anche in type_alias.cpl, in fondo, dentro try/catch, e lo controlla runtest.
 

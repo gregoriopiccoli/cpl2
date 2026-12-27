@@ -5,7 +5,7 @@
 # Lavora su una copia di test/moduli; stampa ogni caso fallito ed esce con 1 se ce n'e' uno.
 
 RADICE=$(cd "$(dirname "$0")" && pwd)
-I="$RADICE/interpreter"
+I="$RADICE/cpl2"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cp -r "$RADICE/test/moduli" "$T/m m" && cd "$T/m m" || exit 1
@@ -37,7 +37,7 @@ caso "da un'altra cartella" 0 "$prog" -- bash -c 'cd / && "$1" -c "$2/prog"' - "
 caso "errore non preso" 1 "$base
 $giro
 geo.base:8: integer division by zero" -- "$I" --jit errore
-caso "import failed: il nome scritto" 1 "cannot open p-code file: geo/nonce.pcd (nor geo/nonce.cpl)
+caso "import failed: il nome scritto" 1 "cannot open p-code file: geo/nonce.pcd (nor geo/nonce.cpl, $RADICE/lib/nonce.pcd)
 geo.manca:1: import failed: nonce" -- "$I" --jit manca
 caso "programma con il nome di un nativo" 0 "true <module time>" -- "$I" --jit time
 caso "import incrociato col programma" 0 "1
@@ -82,7 +82,7 @@ caso "--bench" 0 "si" -- misura
 
 caso "libreria nativa: senza" 0 "8" -- "$I" --jit nativo
 if command -v "${CXX:-c++}" > /dev/null; then
-  caso "libreria nativa: --build" 0 "" -- "$RADICE/compiler" --build geo/veloce.cpl
+  caso "libreria nativa: --build" 0 "" -- "$RADICE/cpl2-comp" --build geo/veloce.cpl
   caso "libreria nativa: con" 0 "8" -- "$I" nativo
 fi
 
@@ -117,24 +117,24 @@ caso "interno: sessione della facciata" 0 "eseguo base
 caso "interno tradotto: senza libreria" 1 "49
 loc_nativo:3: module nat.motore is local to nat" -- "$I" --jit loc_nativo
 if command -v "${CXX:-c++}" > /dev/null; then
-  caso "interno tradotto: --build" 0 "" -- "$RADICE/compiler" --build nat/motore.cpl
+  caso "interno tradotto: --build" 0 "" -- "$RADICE/cpl2-comp" --build nat/motore.cpl
   caso "interno tradotto: con la libreria" 1 "49
 loc_nativo:3: module nat.motore is local to nat" -- "$I" loc_nativo
 fi
-primo(){ printf '%b' "$1" > e.cpl; "$RADICE/compiler" $2 e.cpl 2>&1 | head -1; }
+primo(){ printf '%b' "$1" > e.cpl; "$RADICE/cpl2-comp" $2 e.cpl 2>&1 | head -1; }
 caso "module local non in testa" 0 "e.cpl:2:1: 'module local' must be the first statement" -- primo 'var int x\nmodule local\n'
 caso "module local due volte" 0 "e.cpl:2:1: 'module local' must be the first statement" -- primo 'module local\nmodule local\n'
 caso "module local native altro" 0 "e.cpl:1:21: after 'native' only 'auto' is allowed here, not 'x'" -- primo 'module local native x\n'
 caso "module altro" 0 "e.cpl:1:8: syntax error: unexpected name 'x', expected 'native' or 'local'" -- primo 'module x\n'
-caso "module local nella sessione" 0 "1:1: 'module local' is not allowed in the interactive session" -- bash -c 'echo "module local" | "$1" --repl 2>&1 >/dev/null | head -1' - "$RADICE/compiler"
+caso "module local nella sessione" 0 "1:1: 'module local' is not allowed in the interactive session" -- bash -c 'echo "module local" | "$1" --repl 2>&1 >/dev/null | head -1' - "$RADICE/cpl2-comp"
 
 if command -v z3 > /dev/null; then
-  "$RADICE/compiler" verifica.cpl
+  "$RADICE/cpl2-comp" verifica.cpl
   caso "verify: ogni util la sua pre" 1 "verifica:9: pre of b.due.prova refuted
 verifica:12: pre of a.uno.prova refuted
 verifica:15: name nonce of geo.base refuted
-verify: 8 proved, 3 refuted, 0 not proved" -- "$RADICE/verify" verifica
-  moduli(){ VERIFY_UNITA=1 "$RADICE/verify" "$1" 2>&1 | grep '^module '; }
+verify: 8 proved, 3 refuted, 0 not proved" -- "$RADICE/cpl2-verify" verifica
+  moduli(){ VERIFY_UNITA=1 "$RADICE/cpl2-verify" "$1" 2>&1 | grep '^module '; }
   caso "verify: i moduli letti, una volta ognuno" 0 "module a.uno: ./a/uno.pcd
 module a.util: ./a/util.pcd
 module b.due: ./b/due.pcd
@@ -144,7 +144,7 @@ module geo.base: ./geo/base.pcd
 module geo.sub.fondo: ./geo/sub/fondo.pcd
 module geo.sub.giro: ./geo/sub/giro.pcd" -- moduli verifica
   caso "verify: import incrociato col programma" 0 "module ciclo2: ./ciclo2.pcd" -- moduli ciclo
-  v(){ "$RADICE/verify" "$1" | head -${2:-3}; }
+  v(){ "$RADICE/cpl2-verify" "$1" | head -${2:-3}; }
   caso "verify: import vietato" 0 "loc_import:1: import zona.base refuted
   error: $vietato
 verify: 0 proved, 1 refuted, 0 not proved" -- v loc_import
@@ -152,7 +152,7 @@ verify: 0 proved, 1 refuted, 0 not proved" -- v loc_import
   error: $vietato" -- v loc_from 2
   caso "verify: simbolo della facciata" 0 "loc_punto:2: name base of zona refuted
 verify: 1 proved, 1 refuted, 0 not proved" -- v loc_punto
-  caso "verify: facciata e stessa cartella" 0 "" -- bash -c '"$1" zona | grep import; "$1" zona/prova | grep import; true' - "$RADICE/verify"
+  caso "verify: facciata e stessa cartella" 0 "" -- bash -c '"$1" zona | grep import; "$1" zona/prova | grep import; true' - "$RADICE/cpl2-verify"
 else echo "moduli_test: z3 not found: verify cases skipped"; fi
 
 echo "moduli_test: $passati passed, $falliti failed"

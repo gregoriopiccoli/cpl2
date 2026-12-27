@@ -80,7 +80,7 @@ inline int jitLancia(const std::filesystem::path& compilatore,const std::filesys
 #endif
 }
 
-// la sessione interattiva (change repl): compila un pezzo con `compiler --repl < cpl > pcd`.
+// la sessione interattiva (change repl): compila un pezzo con `cpl2-comp --repl < cpl > pcd`.
 // Restituisce il codice d'uscita del compilatore (0 compilato, 1 errori gia' stampati, 2 pezzo
 // incompleto), -2 se e' stato terminato da un segnale (POSIX) o -1 se non si e' potuto lanciare.
 // Senza repl (fine dell'input) il compilatore stampa anche l'errore di un pezzo incompleto. La diagnostica va sullo stderr dell'interprete.

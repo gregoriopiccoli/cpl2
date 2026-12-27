@@ -18,7 +18,7 @@
 --
 -- Caso non catturato: il compilatore non vede f quando compila p (dichiarata dopo), quindi
 -- l'assegnazione va per nome e la ferma l'interprete:
---   ./interpreter nomi_costanti_err
+--   ./cpl2 nomi_costanti_err
 --   stderr: nomi_costanti_err:26: f: a constant cannot be assigned
 --   exit 1
 

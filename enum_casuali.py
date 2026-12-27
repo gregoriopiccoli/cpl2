@@ -217,7 +217,7 @@ def prova(seme, dove, interprete, verify):
     # un primo giro: le affermazioni false la prima volta che si eseguono si negano, salvo una ogni tanto
     a = os.path.join(dove, 'ep%d' % seme)
     with open(a + '.cpl', 'w') as h: h.write(g.testo(True))
-    e = esegui([QUI + '/compiler', a + '.cpl'])
+    e = esegui([QUI + '/cpl2-comp', a + '.cpl'])
     if e: return seme, 'compilazione: ' + e, 0, 0, 0
     viste = set()
     for l in esegui([interprete, '-c', a + '.pcd']).splitlines():
@@ -228,7 +228,7 @@ def prova(seme, dove, interprete, verify):
     a, b = os.path.join(dove, 'es%d' % seme), os.path.join(dove, 'ev%d' % seme)
     for f, s in ((a, True), (b, False)):
         with open(f + '.cpl', 'w') as h: h.write(g.testo(s))
-        e = esegui([QUI + '/compiler', f + '.cpl'])
+        e = esegui([QUI + '/cpl2-comp', f + '.cpl'])
         if e: return seme, 'compilazione: ' + e, 0, 0, 0
     traccia = []
     for l in esegui([interprete, '-c', a + '.pcd']).splitlines():
@@ -255,8 +255,8 @@ if __name__ == '__main__':
     if len(sys.argv) < 4:
         sys.exit('usage: enum_casuali.py <first seed> <count> <dir> [<interpreter> [<verify>]]')
     primo, quanti, dove = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-    interprete = sys.argv[4] if len(sys.argv) > 4 else QUI + '/interpreter'
-    verify = sys.argv[5] if len(sys.argv) > 5 else QUI + '/verify'
+    interprete = sys.argv[4] if len(sys.argv) > 4 else QUI + '/cpl2'
+    verify = sys.argv[5] if len(sys.argv) > 5 else QUI + '/cpl2-verify'
     os.makedirs(dove, exist_ok=True)
     male = dim = conf = tot = 0
     with ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as ex:

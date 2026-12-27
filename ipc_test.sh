@@ -5,7 +5,7 @@
 qui=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
-cd "$tmp" && exec python3 - "$qui" "${1:-$qui/interpreter}" <<'FINE'
+cd "$tmp" && exec python3 - "$qui" "${1:-$qui/cpl2}" <<'FINE'
 import os, signal, socket, subprocess, sys, time
 QUI, INT = sys.argv[1], os.path.abspath(sys.argv[2])
 REG = os.environ['CPL2_IPC_DIR'] = os.getcwd() + '/ipc'
@@ -18,7 +18,7 @@ def esito(nome, atteso, avuto):
 
 def compila(nome, testo):
     open(nome + '.cpl', 'w').write(testo)
-    r = subprocess.run([QUI + '/compiler', nome + '.cpl'], capture_output=True, text=True)
+    r = subprocess.run([QUI + '/cpl2-comp', nome + '.cpl'], capture_output=True, text=True)
     if r.returncode: print(r.stderr, file=sys.stderr); sys.exit(2)
 
 def lancia(nome): return subprocess.Popen([INT, '-c', nome], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

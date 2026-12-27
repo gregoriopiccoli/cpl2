@@ -43,10 +43,10 @@
 
    Per provare questo file (dalla radice del progetto):
 
-     ./compiler "docs/esempi di leggi.cpl"
-     ./interpreter -c "docs/esempi di leggi"        -- il programma, con il check di tipo
-     ./interpreter -c -l "docs/esempi di leggi"     -- anche i test
-     ./verify "docs/esempi di leggi"                -- la verifica senza eseguire
+     ./cpl2-comp "docs/esempi di leggi.cpl"
+     ./cpl2 -c "docs/esempi di leggi"               -- il programma, con il check di tipo
+     ./cpl2 -c -l "docs/esempi di leggi"            -- anche i test
+     ./cpl2-verify "docs/esempi di leggi"           -- la verifica senza eseguire
 
    Gli output reali sono in fondo al file. Manuali: docs/contratti in cpl2.md, docs/leggi in cpl2.md,
    docs/verify in cpl2.md.
@@ -238,7 +238,7 @@ test assoluto(-9)
 -- corpo, ma conosce le leggi di combina e le usa come ipotesi: i due assert sono "proved assuming
 -- laws" (dimostrati se le leggi valgono). La prima viene da combina.commutativa. La seconda NON
 -- viene da combina.zero: verify usa una legge solo se una chiamata del soggetto lega tutti i suoi
--- parametri, e in combina(a, 0) lo 0 non e' un parametro (VERIFY_UNITA=1 ./verify ... lo dice:
+-- parametri, e in combina(a, 0) lo 0 non e' un parametro (VERIFY_UNITA=1 ./cpl2-verify ... lo dice:
 -- "law combina.zero: not used: no call of the subject binds every parameter"). Viene da
 -- combina.neutro, la stessa legge con lo 0 messo in un parametro.
 proc usa(combina f, int! x, int! y)
@@ -251,7 +251,7 @@ end
    ---------------------------------------------------------------------------------------------
    Output reali
 
-   $ ./interpreter -c "docs/esempi di leggi"
+   $ ./cpl2 -c "docs/esempi di leggi"
    8 3 4
    2 1
    pre: servono a >= 0 e b > 0
@@ -259,11 +259,11 @@ end
    6
    saldo: invariant: saldo negativo
 
-   $ ./interpreter -c -l "docs/esempi di leggi"
+   $ ./cpl2 -c -l "docs/esempi di leggi"
    (lo stesso output, poi su stderr)
    test: 6 passed, 0 failed
 
-   $ ./verify "docs/esempi di leggi"
+   $ ./cpl2-verify "docs/esempi di leggi"
    esempi di leggi:109: pre of quoziente refuted
    esempi di leggi:165: overflow not proved
      possible counterexample: n = 9223372036854775807, this.saldo = 1

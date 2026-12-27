@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # change attributi-negli-effetti: classi a caso (basi, derivate, inherited, stati, contratti, @, contenitori, oggetti in un
-# attributo). verify --effects da' le liste di ogni metodo; l'interprete lo esegue su un oggetto e su uno uguale con un valore
+# attributo). cpl2-verify --effects da' le liste di ogni metodo; l'interprete lo esegue su un oggetto e su uno uguale con un valore
 # diverso in quello che il metodo non dovrebbe leggere:
 #  - quello che cambia sta in modifies;
 #  - quello che non sta in reads non cambia ne' l'uscita ne' il resto.
@@ -8,7 +8,7 @@
 import random,subprocess,sys,os,re
 from concurrent.futures import ThreadPoolExecutor
 primo,quanti,dirp,interp,ver=int(sys.argv[1]),int(sys.argv[2]),*map(os.path.abspath,sys.argv[3:6])
-comp=os.path.join(os.path.dirname(os.path.abspath(__file__)),"compiler")
+comp=os.path.join(os.path.dirname(os.path.abspath(__file__)),"cpl2-comp")
 VARI=["n","m","k","l","p","g1","g2"]            # attributi (l array, p oggetto), variabili del modulo
 VISTA='Str(o.n)+" "+Str(o.m)+" "+Str(o.k)+" "+o.l.Print()+" "+Str(o.p.x)+" "+Str(g1)+" "+Str(g2)'
 def programma(r):

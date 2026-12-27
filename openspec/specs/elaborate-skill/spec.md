@@ -8,7 +8,7 @@ comando `elaborate`, che le controlla, e chi scrive il codice non e' chi lo appr
 
 ### Requirement: La skill passa da elaborate
 
-La skill `cpl2-elaborate` SHALL consegnare ogni risposta con `elaborate --answer`. SHALL vietare di scrivere a mano nel sorgente un esito o
+La skill `cpl2-elaborate` SHALL consegnare ogni risposta con `cpl2-elaborate --answer`. SHALL vietare di scrivere a mano nel sorgente un esito o
 un'impronta.
 
 #### Scenario: domanda esaminata
@@ -58,15 +58,15 @@ di scrivere, invece di inventarla.
 
 ### Requirement: La skill e i tipi ?
 
-La skill SHALL far sostituire i `?` a `elaborate --types` e non a mano, e riferire quelli rimasti con il loro motivo.
+La skill SHALL far sostituire i `?` a `cpl2-elaborate --types` e non a mano, e riferire quelli rimasti con il loro motivo.
 
 #### Scenario: richiesta dell'utente
 - **WHEN** l'utente chiede di dedurre i tipi di un sorgente
-- **THEN** la skill lancia `elaborate --types` e non cambia da se' le dichiarazioni
+- **THEN** la skill lancia `cpl2-elaborate --types` e non cambia da se' le dichiarazioni
 
 ### Requirement: Le liste le riempie il comando
 
-La skill SHALL riempire `reads ?` e `modifies ?` con `elaborate --effects`, senza scrivere le liste a mano, e SHALL riferire il motivo di quelle rimaste.
+La skill SHALL riempire `reads ?` e `modifies ?` con `cpl2-elaborate --effects`, senza scrivere le liste a mano, e SHALL riferire il motivo di quelle rimaste.
 
 #### Scenario: lista rimasta
 - **WHEN** il comando lascia un `modifies ?`

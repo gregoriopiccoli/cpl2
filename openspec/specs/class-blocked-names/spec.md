@@ -32,7 +32,7 @@ sorgente (`var`, func/proc, class, simbolo di `import`).
 
 #### Scenario: inizializzatore di un membro
 - **WHEN** il corpo di `B` dichiara `var int a := limite` fuori da ogni metodo, e nessun metodo di `B` usa `limite`
-- **THEN** `B` blocca `limite` (l'inizializzatore si compila come un corpo di metodo): il listing di `asm` mostra `CLASSUSE limite`
+- **THEN** `B` blocca `limite` (l'inizializzatore si compila come un corpo di metodo): il listing di `cpl2-asm` mostra `CLASSUSE limite`
 
 #### Scenario: condizione di un with della classe
 - **WHEN** il corpo di `B` ha `with limite > 0` (con un `var int q` dentro) e nessun metodo di `B` usa `limite`, e `class D(B)` dichiara `var int limite := 5`
@@ -59,7 +59,7 @@ classe. Una classe che non blocca nessun nome SHALL produrre lo stesso p-code di
 
 #### Scenario: classe con nomi bloccati
 - **WHEN** un metodo di `B` usa `limite`, poi `aiuto`, poi di nuovo `limite`, tutti nomi del modulo
-- **THEN** il listing di `asm` mostra `CLASSUSE limite aiuto` sulla riga che precede `ENDCLASS`
+- **THEN** il listing di `cpl2-asm` mostra `CLASSUSE limite aiuto` sulla riga che precede `ENDCLASS`
 
 #### Scenario: classe senza nomi di modulo
 - **WHEN** i metodi di una classe usano solo parametri, variabili proprie e membri

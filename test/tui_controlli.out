@@ -1,0 +1,111 @@
+--- disegno
+|                              |
+|      ┌─ Prova ───────┐       |
+|      │ Nome          │       |
+|      │ [ ] Caffè     │       |
+|      │ uno           │       |
+|      │ due           │       |
+|      │ tre           │       |
+|      │ [ OK ]        │       |
+|      └───────────────┘       |
+|                              |
+1:         TTTTTTT               
+2:              IIIIIIII         
+4:         SSSSSSSSSSSSS         
+7:         BBBBBB                
+--- campo
+nome: a true
+nome: aè true
+nome: aè日 true
+nome: aèx日 true
+nome: èx日 true
+nome: èx true
+|      ┌─ Prova ───────┐       |
+|      │ Nome èx       │       |
+|      │ [ ] Caffè     │       |
+|      └───────────────┘       |
+èx 2
+--- campo che scorre
+nome: a true
+nome: ab true
+nome: abc true
+nome: abcd true
+nome: abcde true
+nome: abcdef true
+nome: abcdefg true
+nome: abcdefgh true
+nome: abcdefghi true
+nome: abcdefghij true
+nome: abcdefghijk true
+nome: abcdefghijkl true
+|      ┌─ Prova ───────┐       |
+|      │ Nome fghijkl  │       |
+|      │ [ ] Caffè     │       |
+|      └───────────────┘       |
+|1,14|
+|1,9|
+--- tab, casella, elenco
+caffè: true true
+riga: 1 true
+riga: 2 true
+riga: 3 true
+scelta: quattro
+riga: 4 true
+ok
+|                              |
+|      ┌─ Prova ───────┐       |
+|      │ Nome          │       |
+|      │ [x] Caffè     │       |
+|      │ tre           │       |
+|      │ quattro       │       |
+|      │ cinque        │       |
+|      │ [ OK ]        │       |
+|      └───────────────┘       |
+|                              |
+1:         TTTTTTT               
+2:              IIIIIIII         
+6:         SSSSSSSSSSSSS         
+7:         FFFFFF                
+4 true false
+--- shift-tab, frecce
+ok
+nome:   true
+true 0
+--- mouse
+riga: 2 true
+caffè: true true
+riga: 0 true
+scelta: uno
+riga: 1 true
+riga: 0 true
+riga: 1 true
+riga: 2 true
+riga: 3 true
+|                              |
+|      ┌─ Prova ───────┐       |
+|      │ Nome          │       |
+|      │ [x] Caffè     │       |
+|      │ due           │       |
+|      │ tre           │       |
+|      │ quattro       │       |
+|      │ [ OK ]        │       |
+|      └───────────────┘       |
+|                              |
+true |1,7| false
+--- fuoco dal programma
+true true false true false true false
+--- senza controlli, elenco vuoto
+|                    |
+|    ┌─ vuota ─┐     |
+|    └─────────┘     |
+|                    |
+false
+|   ┌──────────────────────┐   |
+|   │                      │   |
+|   │                      │   |
+|   │                      │   |
+|   │                      │   |
+|   │                      │   |
+|   └──────────────────────┘   |
+--- testi
+[uno due,tre][abc,def,gh,ij][a,b][][日,本,日,本]

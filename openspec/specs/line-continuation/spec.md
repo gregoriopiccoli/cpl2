@@ -48,7 +48,7 @@ Un `\` fuori da stringhe e commenti che non e' in fondo alla riga SHALL essere l
 
 ### Requirement: Un pezzo della sessione che finisce con \ e' incompleto
 
-`compiler --repl` SHALL uscire con 2, senza stampare niente, quando l'input finisce subito dopo una riga che termina con `\`.
+`cpl2-comp --repl` SHALL uscire con 2, senza stampare niente, quando l'input finisce subito dopo una riga che termina con `\`.
 
 #### Scenario: sessione interattiva
 - **WHEN** nella sessione si scrivono le righe `? 1 + \` e `  2`

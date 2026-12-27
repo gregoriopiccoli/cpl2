@@ -30,7 +30,7 @@ L'etichetta SHALL essere riportata nel p-code (operando di `BEGIN`) e SHALL NOT 
 né i messaggi a runtime.
 
 #### Scenario: etichetta nel p-code
-- **WHEN** si compila `begin "ordina"`, `? 1`, `end` e si legge il p-code con `./asm`
+- **WHEN** si compila `begin "ordina"`, `? 1`, `end` e si legge il p-code con `./cpl2-asm`
 - **THEN** il listato contiene `BEGIN ordina` e, dopo le istruzioni del blocco, `ENDBEGIN`
 
 ### Requirement: Il pre del blocco si controlla all'ingresso

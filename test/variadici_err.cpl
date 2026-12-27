@@ -5,7 +5,7 @@
 proc pa(int a ...)
 end
 
--- caso non preso: ./interpreter variadici_err.pcd scrive su stderr
+-- caso non preso: ./cpl2 variadici_err.pcd scrive su stderr
 --   variadici_err:11: parameter 'a' is variadic calling pa
 -- ed esce con 1
 pa(a:=[1,2])

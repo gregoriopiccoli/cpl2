@@ -6,13 +6,13 @@ programmi normali; i manuali completi sono in `docs/<argomento> in cpl2.md`.
 cpl2 somiglia a Pascal, Lua e Python ma **non è nessuno dei tre**. Se una costruzione non è descritta qui, non darla
 per scontata: probabilmente non esiste.
 
-Ogni blocco `cpl2` è un programma completo, eseguito con `./interpreter -c`; il blocco `output` che lo segue è la sua
+Ogni blocco `cpl2` è un programma completo, eseguito con `./cpl2 -c`; il blocco `output` che lo segue è la sua
 uscita reale.
 
 ## 1. Le regole da non sbagliare
 
 1. **Assegnare è `:=`**. `=` è il confronto. Non esistono `==`, `!=`, `+=`, `++`. Diverso è `<>`.
-2. **Ogni dichiarazione ha un tipo**: `var int x := 1`. Mai `var x := 1`. Se il tipo non importa: `var any x := 1`. (`var ? x := 1` vale lo stesso finché `elaborate --types` non mette il tipo del valore: tu scrivi il tipo.)
+2. **Ogni dichiarazione ha un tipo**: `var int x := 1`. Mai `var x := 1`. Se il tipo non importa: `var any x := 1`. (`var ? x := 1` vale lo stesso finché `cpl2-elaborate --types` non mette il tipo del valore: tu scrivi il tipo.)
 3. **Non esistono `return`, `break`, `continue`** e non esisteranno. Il risultato si assegna a `result`, e la func
    prosegue fino al suo `end`. Un ciclo finisce quando la sua condizione è falsa.
 4. **I blocchi finiscono con `end`** (`repeat` con `until`). Niente graffe, niente `then`, niente `do`, niente `:` a fine
@@ -35,16 +35,16 @@ uscita reale.
 ## 2. Compilare ed eseguire
 
 ```sh
-./compiler prog.cpl            # scrive prog.pcd; gli errori vanno su stderr
-./interpreter -c prog.pcd      # -c controlla tipi, contratti e test: usalo sempre
-./interpreter -c --jit prog    # compila da solo il programma e i moduli importati
-./interpreter prog             # senza opzioni non controlla niente: un assert falso passa
-./interpreter -c prog a.txt -v # quello che segue prog sono i suoi argomenti (import param)
-./verify prog.pcd              # cerca di dimostrare i contratti (serve z3)
+./cpl2-comp prog.cpl     # scrive prog.pcd; gli errori vanno su stderr
+./cpl2 -c prog.pcd       # -c controlla tipi, contratti e test: usalo sempre
+./cpl2 -c --jit prog     # compila da solo il programma e i moduli importati
+./cpl2 prog              # senza opzioni non controlla niente: un assert falso passa
+./cpl2 -c prog a.txt -v  # quello che segue prog sono i suoi argomenti (import param)
+./cpl2-verify prog.pcd   # cerca di dimostrare i contratti (serve z3)
 ```
 
 - Per far tradurre i corpi in C++ si scrive `native auto` in fondo alla firma di una func o alla riga di una classe, o
-  `module native auto` come prima istruzione del file, e si compila con `./compiler --build geo.cpl` (crea `geo.so`). Il
+  `module native auto` come prima istruzione del file, e si compila con `./cpl2-comp --build geo.cpl` (crea `geo.so`). Il
   risultato non cambia: usalo solo se chi chiede il programma vuole più velocità.
 - Il file sorgente ha estensione `.cpl`. Il programma è il codice a livello di modulo: non c'è un `main`.
 - **Il compilatore controlla la sintassi, non i nomi né i tipi.** Un nome sbagliato o un argomento del tipo sbagliato
@@ -790,7 +790,7 @@ senza prefisso. Un `import` si scrive su una riga propria, di solito in cima. `i
 simbolo è `base`); dentro `geo/` si scrive `import base`, ed è lo stesso modulo. Errori e stampe usano il nome completo,
 `geo.base`. `module local`, prima istruzione di `geo/base.cpl`, lo rende interno: lo importano solo i moduli di `geo/` e
 `geo.cpl`; per gli altri l'errore è `module geo.base is local to geo`. Un modulo che non è accanto a chi lo importa si cerca nelle cartelle
-di `--path` (`./interpreter -p ../comuni prog`, ripetibile) e poi in `lib/`, accanto all'interprete.
+di `--path` (`./cpl2 -p ../comuni prog`, ripetibile) e poi in `lib/`, accanto all'interprete.
 
 ```cpl2 file=geo.cpl
 const float! PI2 := 6.28
@@ -854,7 +854,7 @@ true false
 - **`file`**, nomi e date: `Path("a/b.txt")` = `a/`, `Name` = `b`, `Ext` = `.txt`, `Time(nome)` (`datetime`, o `nil`), `SetTime`, `Touch`.
 - **`param`** (riga di comando): `param.Args()` è l'`array[str]` degli argomenti, opzioni comprese; `param.Opt("v")` dice se c'è `-v` o `--v`;
   `param.Val("n")` è il testo di `-n=5` o `-n5`, `nil` se manca: per un numero `IntVal(param.Val("n"), 10)`. `param.WorkingPath()` è la cartella del
-  programma, con la barra finale. Le opzioni dell'interprete vanno prima del programma: `./interpreter -c prog -v`.
+  programma, con la barra finale. Le opzioni dell'interprete vanno prima del programma: `./cpl2 -c prog -v`.
 - **`ipc`** (oggetti di un altro programma, stessa macchina): `ipc.Register("conto", Conto(), group := "")` offre un'istanza (dà un `ipc.Server`, `nil` se il
   nome è usato), `ipc.Serve()` serve le chiamate finché ci sono server (`ipc.Serve(ms)` al massimo `ms` millisecondi), `s.Unregister()` la toglie. Di là:
   `var ipc.Proxy c := ipc.Object("conto")` (`nil` se non c'è; `timeout := ms`), poi `c.Versa(5)`. Argomenti e risultati sono copie, niente `@x`; un errore
@@ -864,6 +864,34 @@ true false
   `resize`, `click` (con `term.MouseRow()`, `term.MouseCol()`); `term.Key(ms)` dà `nil` se il tempo scade. `stili` ha per ogni riga un nome di stile per carattere:
   `term.Style("t", fore := "yellow", back := nil, bold := true)`. `term.Width()`, `term.Height()`; per incolonnare `term.Fit(testo, colonne)` e
   `term.TextWidth(testo)`, non `Len`. `term.Close()` alla fine; le `?` fatte intanto compaiono dopo.
+- **`tui`** (finestre e controlli, libreria in cpl2 sopra `term`): si deriva `tui.Window`, si aggiungono i controlli in `Init` con `Add`, si osservano i loro eventi,
+  e `tui.Run(Finestra())` la mostra fino a `esc` o `Close()`. Controlli: `tui.Label(testo)`, `tui.Button(testo)` (evento `pressed()`), `tui.Field(larghezza, testo)`
+  (`changed(text)`), `tui.CheckBox(testo)` (`changed(checked)`), `tui.List(righe, larghezza, altezza)` (`moved(row)`, `chosen(row)`), `tui.Rows([...])`,
+  `tui.Columns([...])`. `tui.Message(testo)`, `tui.Confirm(testo)` dà un `bool`. `tui.Play(finestra, ["A", "tab", "enter"], 40, 8)` prova senza terminale e dà le righe:
+
+```cpl2
+import tui
+
+class Saluto(tui.Window)
+  var tui.Field! nome := tui.Field(12)
+  var tui.Button! ok := tui.Button("OK")
+  proc Init()
+    title := "Saluto"
+    Add(tui.Columns([tui.Label("Nome"), nome]))
+    Add(ok)
+  end
+  proc conferma() observer ok.pressed
+    ? "ciao " + nome.text
+    Close()
+  end
+end
+
+tui.Play(Saluto(), ["A", "d", "a", "tab", "enter"], 40, 8)      -- in un programma vero: tui.Run(Saluto())
+```
+
+```output
+ciao Ada
+```
 - Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
 - Non ci sono lettura di una riga da tastiera, espressioni regolari, JSON.
 

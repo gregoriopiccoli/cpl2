@@ -28,7 +28,7 @@
 -- (con func int distance(int x, int y) pure abstract). Una func che implementa una proc, con un
 -- parametro in piu' che ha un default, va bene.
 --
--- Il caso eseguito: ./compiler test/leggi_err.cpl && ./interpreter test/leggi_err.pcd stampa "prima"
+-- Il caso eseguito: ./cpl2-comp test/leggi_err.cpl && ./cpl2 test/leggi_err.pcd stampa "prima"
 -- e poi su stderr "leggi_err:38: func leggi_err.h: leggi_err.g is not an abstract func or proc",
 -- codice di uscita 1.
 func int g()

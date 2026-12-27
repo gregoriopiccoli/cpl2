@@ -15,23 +15,23 @@ nell'interprete), leggerlo senza eseguirlo e senza scrivere file, e accettare le
 di caricamento e del solver vanno su stderr con codice d'uscita 2.
 
 #### Scenario: file assente
-- **WHEN** si esegue `./verify manca`
+- **WHEN** si esegue `./cpl2-verify manca`
 - **THEN** su stderr compare `verify: cannot open p-code file: manca.pcd` e il codice d'uscita è 2
 
 #### Scenario: non è p-code
-- **WHEN** si esegue `./verify prog.cpl`
+- **WHEN** si esegue `./cpl2-verify prog.cpl`
 - **THEN** su stderr compare `verify: prog.cpl is not cpl2 p-code` e il codice d'uscita è 2
 
 #### Scenario: solver assente
-- **WHEN** si esegue `./verify --solver /non/esiste prog.pcd`
+- **WHEN** si esegue `./cpl2-verify --solver /non/esiste prog.pcd`
 - **THEN** su stderr compare `verify: solver not found: /non/esiste` e il codice d'uscita è 2
 
 #### Scenario: opzione sconosciuta
-- **WHEN** si esegue `./verify -z prog.pcd`
+- **WHEN** si esegue `./cpl2-verify -z prog.pcd`
 - **THEN** su stderr compare `unknown option: -z`, poi l'uso, e il codice d'uscita è 2
 
 #### Scenario: help
-- **WHEN** si esegue `./verify --help`
+- **WHEN** si esegue `./cpl2-verify --help`
 - **THEN** l'uso, con le opzioni, va su stdout e il codice d'uscita è 0
 
 ### Requirement: Il rapporto
@@ -376,7 +376,7 @@ testa: rende il percorso approssimato, quindi non dà mai un `proved` sbagliato,
 testa del metodo come i `pre` espliciti.
 
 #### Scenario: classe con stati
-- **WHEN** si esegue `./verify --all` su un programma con la classe `File` a stati e un `assert 1 + 1 = 2` nel modulo
+- **WHEN** si esegue `./cpl2-verify --all` su un programma con la classe `File` a stati e un `assert 1 + 1 = 2` nel modulo
 - **THEN** nessuna riga del rapporto è `unsupported`, e l'`assert` è `proved`
 
 #### Scenario: metodo protetto con un pre esplicito
@@ -391,7 +391,7 @@ effetto sull'analisi, e il flag `P` SHALL non impedire di risolvere una chiamata
 differenza di `N` e `S`); il controllo di purezza del chiamato non produce obblighi.
 
 #### Scenario: pre di una funzione pura
-- **WHEN** si esegue `./verify --all` su `func int f(int n) pure`, `pre n >= 0`, `result := n`, `end` e `var int y := f(2)` nel modulo
+- **WHEN** si esegue `./cpl2-verify --all` su `func int f(int n) pure`, `pre n >= 0`, `result := n`, `end` e `var int y := f(2)` nel modulo
 - **THEN** la chiamata `f(2)` è risolta, `pre of f` è `proved` e nessuna unità è `unsupported`
 
 ### Requirement: I parametri variadici sono container
@@ -533,7 +533,7 @@ nell'esecuzione senza l'opzione dei test e non SHALL produrre obblighi. Il corpo
 SHALL essere un'unita' da verificare.
 
 #### Scenario: programma con leggi e test
-- **WHEN** `verify --all` gira su un modulo con una func astratta, una legge, un'implementazione `<f>`, un `test` e un `assert 1 + 1 = 2` dopo il test
+- **WHEN** `cpl2-verify --all` gira su un modulo con una func astratta, una legge, un'implementazione `<f>`, un `test` e un `assert 1 + 1 = 2` dopo il test
 - **THEN** l'`assert` e' `proved` e nessun obbligo riguarda la legge o il test
 
 ### Requirement: = e <> su un'istanza contano come una chiamata
@@ -599,7 +599,7 @@ SHALL assumere gli invarianti come ipotesi.
 essere unita' come le altre e `CLASS_INVARIANT` SHALL essere un no-op.
 
 #### Scenario: una classe con invariante
-- **WHEN** `verify --all` legge un modulo con una classe che ha `invariant saldo >= 0`
+- **WHEN** `cpl2-verify --all` legge un modulo con una classe che ha `invariant saldo >= 0`
 - **THEN** non compare nessun obbligo `invariant` per la classe e la verifica delle altre unita' non cambia
 
 ### Requirement: verify e gli indici multipli
@@ -609,7 +609,7 @@ risolte, parametri valore) e su ogni altro valore come `SLICE` (opaco), e `MULTI
 
 #### Scenario: un assert dopo un indice multiplo
 - **WHEN** una func del modulo esegue `var array[any] m := [[1]]`, `var any x := m[0, 0]`, `var int k := 2` e `assert k = 2`
-- **THEN** `verify --all` riporta l'`assert` come `proved`
+- **THEN** `cpl2-verify --all` riporta l'`assert` come `proved`
 
 ### Requirement: Le chiamate di una func pura sono una funzione degli argomenti
 `verify` SHALL modellare una chiamata risolta di una func pura del modulo con risultato `int`, `int!`,
@@ -618,7 +618,7 @@ o `bool`, dello stato, che cambia a ogni effetto), cosi' che due chiamate con gl
 nello stesso stato abbiano lo stesso risultato. Non e' un'ipotesi: l'esito resta `proved`.
 
 #### Scenario: due chiamate uguali
-- **WHEN** il modulo ha `func int sq(int x) pure` con `result := x * x` e `func int g(int y)` con `assert sq(y) = sq(y)`, e si esegue `verify --all`
+- **WHEN** il modulo ha `func int sq(int x) pure` con `result := x * x` e `func int g(int y)` con `assert sq(y) = sq(y)`, e si esegue `cpl2-verify --all`
 - **THEN** la riga dell'`assert` e' `assert proved`
 
 #### Scenario: uno stato cambiato
@@ -631,7 +631,7 @@ modellata come un'applicazione della funzione dell'astratta con l'implementazion
 argomento: la stessa implementazione con gli stessi argomenti da' lo stesso risultato.
 
 #### Scenario: la stessa implementazione due volte
-- **WHEN** il modulo ha `func int distanza(int a, int b) pure abstract` e `func int g(distanza d, int x)` con `assert d(x, 1) = d(x, 1)`, e si esegue `verify --all`
+- **WHEN** il modulo ha `func int distanza(int a, int b) pure abstract` e `func int g(distanza d, int x)` con `assert d(x, 1) = d(x, 1)`, e si esegue `cpl2-verify --all`
 - **THEN** la riga dell'`assert` e' `assert proved`
 
 ### Requirement: Le leggi a una riga sono ipotesi segnalate
@@ -642,7 +642,7 @@ leggi (`proved assuming laws`), poi con entrambe (`proved assuming laws and attr
 query senza ipotesi nuove.
 
 #### Scenario: la simmetria di un'astratta
-- **WHEN** il modulo ha `func int distanza(int a, int b) pure abstract`, `law distanza.simmetria(int a, int b) distanza(a, b) = distanza(b, a)` e `func int g(distanza d, int! x, int! y)` con `assert d(x, y) = d(y, x)`, e si esegue `verify --all`
+- **WHEN** il modulo ha `func int distanza(int a, int b) pure abstract`, `law distanza.simmetria(int a, int b) distanza(a, b) = distanza(b, a)` e `func int g(distanza d, int! x, int! y)` con `assert d(x, y) = d(y, x)`, e si esegue `cpl2-verify --all`
 - **THEN** la riga dell'`assert` e' `assert proved assuming laws`
 
 #### Scenario: senza la legge
@@ -682,7 +682,7 @@ compilatore l'ha scritto ma ha trovato `n` errori), come fa l'interprete: `verif
 errors` su stderr, nessun rapporto, codice d'uscita 2.
 
 #### Scenario: lettura di una variabile di modulo in una func pura
-- **WHEN** `t.cpl` dichiara `var int k := 1000` e `func int f(int i) pure` con `result := k`, la compilazione fallisce (`'k' is a module variable: a pure func cannot read it`) e lascia `t.pcd`, e si esegue `verify t`
+- **WHEN** `t.cpl` dichiara `var int k := 1000` e `func int f(int i) pure` con `result := k`, la compilazione fallisce (`'k' is a module variable: a pure func cannot read it`) e lascia `t.pcd`, e si esegue `cpl2-verify t`
 - **THEN** stderr contiene `verify: t.pcd has errors`, stdout e' vuoto e il codice d'uscita e' 2
 
 ### Requirement: L'obbligo class sulle dichiarazioni di classe
@@ -694,7 +694,7 @@ confutato quando una lo e', non dimostrato quando una base o un'interfaccia non 
 modulo e nessuna violazione e' certa.
 
 #### Scenario: classe corretta
-- **WHEN** il modulo `m` dichiara `class A` con `var int x` alla riga 1 e `end` alla riga 3, e si esegue `verify --all m`
+- **WHEN** il modulo `m` dichiara `class A` con `var int x` alla riga 1 e `end` alla riga 3, e si esegue `cpl2-verify --all m`
 - **THEN** il rapporto contiene `m:3: class A proved`
 
 #### Scenario: base di un altro modulo
@@ -708,7 +708,7 @@ con il messaggio che l'interprete darebbe a runtime per la prima regola violata,
 controlli dell'interprete. Il codice d'uscita SHALL essere 1, come per ogni confutazione.
 
 #### Scenario: la cattura di c3
-- **WHEN** `beta` deriva da `alfa` e un suo metodo legge la variabile di modulo `kkk`, `cattura` deriva da `beta` e dichiara `var int kkk`, e si esegue `verify c3`
+- **WHEN** `beta` deriva da `alfa` e un suo metodo legge la variabile di modulo `kkk`, `cattura` deriva da `beta` e dichiara `var int kkk`, e si esegue `cpl2-verify c3`
 - **THEN** il rapporto contiene `c3:27: class cattura refuted` seguito da `  error: class c3.cattura: name 'kkk' is blocked by class c3.beta (module name used in its methods)` e il codice d'uscita e' 1
 
 ### Requirement: Le regole di ereditarieta' degli attributi
@@ -1958,7 +1958,7 @@ domande SHALL non cambiare i conti del riepilogo ne' il codice d'uscita.
 
 ### Requirement: I tipi dedotti
 
-`./verify --types prog.pcd` SHALL stampare, per ogni variabile dichiarata con `?` o `any`, `<modulo>:<riga>: type of <nome>: <tipo>`, il tipo del valore
+`./cpl2-verify --types prog.pcd` SHALL stampare, per ogni variabile dichiarata con `?` o `any`, `<modulo>:<riga>: type of <nome>: <tipo>`, il tipo del valore
 scritto come nel sorgente o `unknown`, senza verificare gli obblighi. L'uscita SHALL essere 0.
 
 #### Scenario: un'istanza di una classe generica
@@ -1967,7 +1967,7 @@ scritto come nel sorgente o `unknown`, senza verificare gli obblighi. L'uscita S
 
 ### Requirement: Le scritture che non possono riuscire
 
-`./verify --types` SHALL stampare `<modulo>:<riga>: type of <nome>: mismatch` quando nessun valore non nil assegnato in quel punto puo' stare nel tipo
+`./cpl2-verify --types` SHALL stampare `<modulo>:<riga>: type of <nome>: mismatch` quando nessun valore non nil assegnato in quel punto puo' stare nel tipo
 dichiarato, anche su un cammino approssimato.
 
 #### Scenario: dopo un ciclo
@@ -2067,7 +2067,7 @@ chiamato contiene codice che `verify` non segue. Il contenuto degli oggetti SHAL
 
 ### Requirement: L'opzione --effects
 
-`verify --effects` SHALL stampare per ogni func, proc e metodo con un corpo le righe `<modulo>:<riga>: reads of <f>: <lista>` e `modifies of`, con `nil` per
+`cpl2-verify --effects` SHALL stampare per ogni func, proc e metodo con un corpo le righe `<modulo>:<riga>: reads of <f>: <lista>` e `modifies of`, con `nil` per
 la lista vuota e `not known: <motivo>` se una parte del codice non si segue, senza verificare niente e con uscita 0.
 
 #### Scenario: funzione senza clausole
@@ -2677,7 +2677,7 @@ SHALL essere `refuted`; se una base non si conosce SHALL essere `not proved`.
 
 ### Requirement: Gli attributi con --effects
 
-`verify --effects` SHALL elencare nei metodi gli attributi di `this`, scritti `this.x`, insieme alle variabili dei moduli.
+`cpl2-verify --effects` SHALL elencare nei metodi gli attributi di `this`, scritti `this.x`, insieme alle variabili dei moduli.
 
 #### Scenario: un metodo che scrive un attributo
 - **WHEN** il metodo `add1` della riga 12 esegue `xxx := yyy` e `zzz := xxx`, con `zzz` attributo
@@ -2767,9 +2767,9 @@ Per `verify` una funzione del modulo `term` SHALL lasciare com'erano variabili d
 `verify` SHALL cercare i moduli importati nelle stesse cartelle e nello stesso ordine dell'interprete. Un modulo che non c'e' in nessuna, o un import che l'interprete rifiuta perche' due file hanno lo stesso nome completo, SHALL dare `import <nome> refuted`.
 
 #### Scenario: nella libreria
-- **WHEN** `tui.pcd` c'e' solo in `lib/` e si esegue `verify --all prog.pcd` su un programma con `import tui`
+- **WHEN** `tui.pcd` c'e' solo in `lib/` e si esegue `cpl2-verify --all prog.pcd` su un programma con `import tui`
 - **THEN** il rapporto contiene `import tui proved`
 
 #### Scenario: con --path
 - **WHEN** `x.pcd` c'e' solo in `comuni/` e il programma esegue `import x`
-- **THEN** `verify --path comuni --all prog` da' `import x proved`, e `verify prog` da' `import x refuted`
+- **THEN** `cpl2-verify --path comuni --all prog` da' `import x proved`, e `cpl2-verify prog` da' `import x refuted`

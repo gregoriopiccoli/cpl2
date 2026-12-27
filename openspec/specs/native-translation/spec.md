@@ -22,16 +22,16 @@ comportarsi come con `native ...`: stessi controlli, corpo cpl2 se la libreria m
 - **THEN** si compila e stampa `3`
 
 #### Scenario: un metodo
-- **WHEN** `lista.cpl` contiene `class pesante(nodo)` con `func int doppio() native auto`, si esegue `compiler --build lista.cpl` e si chiama `doppio()` su un `pesante` con `peso` 5
+- **WHEN** `lista.cpl` contiene `class pesante(nodo)` con `func int doppio() native auto`, si esegue `cpl2-comp --build lista.cpl` e si chiama `doppio()` su un `pesante` con `peso` 5
 - **THEN** il risultato è `10` e il corpo eseguito è quello C++
 
 ### Requirement: Corpi generati
-`compiler --native <x>.cpl` SHALL scrivere in `<x>_native.cpp` il corpo C++ di ogni func e proc `native auto`. Se
+`cpl2-comp --native <x>.cpl` SHALL scrivere in `<x>_native.cpp` il corpo C++ di ogni func e proc `native auto`. Se
 tutte le func e proc `native` del modulo sono `native auto`, la libreria SHALL potersi compilare dal solo
 `<x>_native.cpp`.
 
 #### Scenario: nessun file scritto a mano
-- **WHEN** si esegue `compiler --native numeri.cpl`, si compila `numeri_native.cpp` in `numeri.so` e si esegue `uso.cpl`
+- **WHEN** si esegue `cpl2-comp --native numeri.cpl`, si compila `numeri_native.cpp` in `numeri.so` e si esegue `uso.cpl`
 - **THEN** l'uscita è uguale a `uso.out`
 
 ### Requirement: Stessi risultati di cpl2
@@ -75,7 +75,7 @@ dall'interprete, dall'interno del corpo C++: istanze, variabili del modulo e di 
 continuare a non passare dall'interprete per le singole istruzioni.
 
 #### Scenario: gli esempi
-- **WHEN** si esegue `compiler --native` su `numeri.cpl`
+- **WHEN** si esegue `cpl2-comp --native` su `numeri.cpl`
 - **THEN** esce con 0 e traduce le sei func
 
 #### Scenario: una variabile del modulo
@@ -102,7 +102,7 @@ lettura e scrittura con uno o più indici; `for each` e comprensioni su una coll
 `Remove`, `Has`, `Get`, `Keys`, `Clear` e `Clone`.
 
 #### Scenario: gli esempi con i contenitori
-- **WHEN** si esegue `compiler --native contenitori.cpl`, si compila `contenitori_native.cpp` in `contenitori.so` e si esegue `uso_contenitori.cpl`
+- **WHEN** si esegue `cpl2-comp --native contenitori.cpl`, si compila `contenitori_native.cpp` in `contenitori.so` e si esegue `uso_contenitori.cpl`
 - **THEN** l'uscita è uguale a `uso_contenitori.out`, come senza la libreria
 
 ### Requirement: Contenitori ricevuti
@@ -185,7 +185,7 @@ classe che ha un corpo cpl2, `Init` e corpi separati compresi. SHALL NOT riguard
 inizializzatori degli attributi, le condizioni di `with`, gli invarianti e le classi derivate.
 
 #### Scenario: gli esempi
-- **WHEN** si esegue `compiler --build lista.cpl`, con `class lista native auto`, e poi `uso_lista.cpl`
+- **WHEN** si esegue `cpl2-comp --build lista.cpl`, con `class lista native auto`, e poi `uso_lista.cpl`
 - **THEN** l'uscita è uguale a `uso_lista.out`, come senza la libreria
 
 #### Scenario: una classe derivata
@@ -199,7 +199,7 @@ SHALL essere l'errore `'module native auto' must be the first statement`; nella 
 is not allowed in the interactive session`.
 
 #### Scenario: gli esempi
-- **WHEN** si esegue `compiler --build conti.cpl`, che comincia con `module native auto`, e poi `uso_lista.cpl`
+- **WHEN** si esegue `cpl2-comp --build conti.cpl`, che comincia con `module native auto`, e poi `uso_lista.cpl`
 - **THEN** l'uscita è uguale a `uso_lista.out`, come senza la libreria
 
 #### Scenario: una func scritta a mano
@@ -252,7 +252,7 @@ Gli esiti di `verify` su un programma SHALL essere gli stessi con e senza `nativ
 
 #### Scenario: un modulo segnato
 - **WHEN** si aggiunge `module native auto` al posto di una prima riga vuota di un sorgente
-- **THEN** `verify --all` stampa le stesse righe di prima
+- **THEN** `cpl2-verify --all` stampa le stesse righe di prima
 
 ### Requirement: Print nel codice tradotto
 

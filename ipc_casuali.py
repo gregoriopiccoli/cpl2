@@ -38,24 +38,24 @@ def programma(r, nome):
     return '\n'.join(p) + '\n'
 
 def prova(seme):
-    d, igc, ver = os.path.abspath(sys.argv[3]), os.path.abspath(sys.argv[4]), sys.argv[5] if len(sys.argv) > 5 else QUI + '/verify'
+    d, igc, ver = os.path.abspath(sys.argv[3]), os.path.abspath(sys.argv[4]), sys.argv[5] if len(sys.argv) > 5 else QUI + '/cpl2-verify'
     n = f'ip{seme}'; r = random.Random(seme); testo = programma(r, n); open(f'{d}/{n}.cpl', 'w').write(testo)
     # l'altro programma: chiama finche' il server c'e'
     altro = f'import ipc\nvar ipc.Proxy c\nwhile c = nil\n  c := ipc.Object("{n}")\nend\ntry\n  while true\n' + ''.join(f'    c.m{r.randint(0, 2)}({r.randint(0, 3)})\n' for _ in range(6)) + '  end\ncatch (error e)\nend\n'
     open(f'{d}/{n}x.cpl', 'w').write(altro)
-    c = subprocess.run([QUI + '/compiler', f'{d}/{n}.cpl', f'{d}/{n}x.cpl'], capture_output=True, text=True)
+    c = subprocess.run([QUI + '/cpl2-comp', f'{d}/{n}.cpl', f'{d}/{n}x.cpl'], capture_output=True, text=True)
     if c.returncode: return seme, 'NON COMPILA ' + c.stderr[:300], 0, 0
     v = subprocess.run([ver, '--all', f'{d}/{n}'], capture_output=True, text=True, timeout=300)
     if 'verify: ' not in v.stdout: return seme, 'VERIFY ' + v.stderr[:300], 0, 0
     amb = dict(os.environ, CPL2_IPC_DIR=f'{d}/ipc')
-    x = subprocess.Popen([QUI + '/interpreter', f'{d}/{n}x'], env=amb, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    x = subprocess.Popen([QUI + '/cpl2', f'{d}/{n}x'], env=amb, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     uscite = ''
     try:
         for giro in range(3):                                 # quando arriva una chiamata cambia da una volta all'altra
             e = subprocess.run([igc, '-c', n], capture_output=True, text=True, timeout=60, env=amb, cwd=d)
             if e.returncode: return seme, 'INTERPRETE ' + e.stderr[:300], 0, 0
             uscite += e.stdout
-            if giro < 2: x.wait(10); x = subprocess.Popen([QUI + '/interpreter', f'{d}/{n}x'], env=amb, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if giro < 2: x.wait(10); x = subprocess.Popen([QUI + '/cpl2', f'{d}/{n}x'], env=amb, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired: return seme, 'FERMO', 0, 0
     finally: x.kill(); x.wait()
     righe = {}; prov = 0

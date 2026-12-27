@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prova di verify (change verificatore-contratti): per ogni test/verifica/<x>.cpl con <x>.ver
-# compila in una directory temporanea, esegue ./verify --all e confronta byte per byte; controlla
+# compila in una directory temporanea, esegue ./cpl2-verify --all e confronta byte per byte; controlla
 # il codice d'uscita (1 se c'e' un "refuted", altrimenti 0) e che senza --all restino solo i non
 # dimostrati. Poi esegue controesempi.cpl con l'interprete (-c --jit) contro controesempi.out:
 # ogni obbligo confutato deve fallire davvero. Senza il solver esce con 2.
@@ -20,11 +20,11 @@ passati=0
 fallito() { echo "verify_test: FAIL $1" >&2; falliti=$((falliti+1)); }
 # i moduli importati da un test (change moduli-verify): verify legge il loro .pcd, quindi si compila
 # tutto prima (chi non compila, apposta, lascia un .pcd con errori: lo ritrova il suo test)
-(cd "$tmp" && for f in *.cpl; do "$qui/compiler" "$f"; done) >/dev/null 2>&1
+(cd "$tmp" && for f in *.cpl; do "$qui/cpl2-comp" "$f"; done) >/dev/null 2>&1
 for ver in "$dir"/*.ver; do
   b=$(basename "$ver" .ver)
-  if ! (cd "$tmp" && "$qui/compiler" "$b.cpl"); then fallito "$b (compilation)"; continue; fi
-  (cd "$tmp" && "$qui/verify" --all "$b") > "$tmp/$b.tutti"
+  if ! (cd "$tmp" && "$qui/cpl2-comp" "$b.cpl"); then fallito "$b (compilation)"; continue; fi
+  (cd "$tmp" && "$qui/cpl2-verify" --all "$b") > "$tmp/$b.tutti"
   rc=$?
   if ! cmp -s "$ver" "$tmp/$b.tutti"; then
     fallito "$b (--all output)"; diff "$ver" "$tmp/$b.tutti" >&2; continue
@@ -32,7 +32,7 @@ for ver in "$dir"/*.ver; do
   atteso=0
   grep -Eq '^verify: [0-9]* proved( \([^)]*\))?, [1-9][0-9]* refuted' "$ver" && atteso=1
   if [ $rc -ne $atteso ]; then fallito "$b (exit $rc, expected $atteso)"; continue; fi
-  (cd "$tmp" && "$qui/verify" "$b") > "$tmp/$b.breve"
+  (cd "$tmp" && "$qui/cpl2-verify" "$b") > "$tmp/$b.breve"
   # senza --all: le righe "proved" e "proved assuming ..." (che non hanno controesempio) spariscono
   awk '/: .* proved( assuming .*)?$/ && !/ not proved$/ {next} /: question ".*" ok$/ {next} {print}' "$ver" > "$tmp/$b.atteso"
   if ! cmp -s "$tmp/$b.atteso" "$tmp/$b.breve"; then
@@ -41,36 +41,36 @@ for ver in "$dir"/*.ver; do
   passati=$((passati+1))
 done
 # i controesempi contro l'interprete
-(cd "$tmp" && "$qui/compiler" controesempi.cpl && "$qui/interpreter" -c --jit controesempi) > "$tmp/controesempi.uscita" 2>&1
+(cd "$tmp" && "$qui/cpl2-comp" controesempi.cpl && "$qui/cpl2" -c --jit controesempi) > "$tmp/controesempi.uscita" 2>&1
 if cmp -s "$dir/controesempi.out" "$tmp/controesempi.uscita"; then passati=$((passati+1))
 else fallito "controesempi"; diff "$dir/controesempi.out" "$tmp/controesempi.uscita" >&2; fi
 # l'assert di modulo di rifiutato.cpl
-(cd "$tmp" && "$qui/interpreter" -c rifiutato) > /dev/null 2> "$tmp/rifiutato.err"
+(cd "$tmp" && "$qui/cpl2" -c rifiutato) > /dev/null 2> "$tmp/rifiutato.err"
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/rifiutato.err")" = "rifiutato:9: assert failed" ]; then passati=$((passati+1))
 else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
 # la scrittura di modulo di tipi_with_modulo.cpl (change with-verify)
-(cd "$tmp" && "$qui/interpreter" -c tipi_with_modulo) > /dev/null 2> "$tmp/tipi_with_modulo.err"
+(cd "$tmp" && "$qui/cpl2" -c tipi_with_modulo) > /dev/null 2> "$tmp/tipi_with_modulo.err"
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/tipi_with_modulo.err")" = "tipi_with_modulo:5: s: value 7 is not compatible with type int! with(...)" ]; then passati=$((passati+1))
 else fallito "tipi_with_modulo (exit $rc: $(cat "$tmp/tipi_with_modulo.err"))"; fi
 # il nome che moduli_import.cpl prende con from e il modulo non dichiara (change moduli-verify)
-(cd "$tmp" && "$qui/interpreter" -c moduli_import) > /dev/null 2> "$tmp/moduli_import.err"
+(cd "$tmp" && "$qui/cpl2" -c moduli_import) > /dev/null 2> "$tmp/moduli_import.err"
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/moduli_import.err")" = "moduli_import:4: from moduli_q: name 'zz' not found" ]; then passati=$((passati+1))
 else fallito "moduli_import (exit $rc: $(cat "$tmp/moduli_import.err"))"; fi
 # il pre di un blocco begin di modulo di blocchi_modulo.cpl
-(cd "$tmp" && "$qui/interpreter" -c blocchi_modulo) > /dev/null 2> "$tmp/blocchi_modulo.err"
+(cd "$tmp" && "$qui/cpl2" -c blocchi_modulo) > /dev/null 2> "$tmp/blocchi_modulo.err"
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/blocchi_modulo.err")" = "blocchi_modulo:5: pre failed" ]; then passati=$((passati+1))
 else fallito "blocchi_modulo (exit $rc: $(cat "$tmp/blocchi_modulo.err"))"; fi
 # il primo errore certo di chiamate_builtin_modulo.cpl (change argomenti-builtin-verify)
-(cd "$tmp" && "$qui/interpreter" -c chiamate_builtin_modulo) > /dev/null 2> "$tmp/cbm.err"
+(cd "$tmp" && "$qui/cpl2" -c chiamate_builtin_modulo) > /dev/null 2> "$tmp/cbm.err"
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/cbm.err")" = "chiamate_builtin_modulo:4: too many parameters calling At" ]; then passati=$((passati+1))
 else fallito "chiamate_builtin_modulo (exit $rc: $(cat "$tmp/cbm.err"))"; fi
 # --no-overflow: no_overflow.cpl senza gli obblighi overflow (i suoi .ver li ha), il resto uguale
-(cd "$tmp" && "$qui/verify" --no-overflow --all no_overflow) > "$tmp/no_overflow.nov"
+(cd "$tmp" && "$qui/cpl2-verify" --no-overflow --all no_overflow) > "$tmp/no_overflow.nov"
 rc=$?
 cat > "$tmp/no_overflow.atteso" <<'FINE'
 no_overflow:15: assert proved
@@ -86,9 +86,9 @@ mkdir "$tmp/dich"
 cp "$dir"/dichiarazioni/*.cpl "$tmp/dich"/
 for f in "$tmp"/dich/*.cpl; do
   b=$(basename "$f" .cpl)
-  (cd "$tmp/dich" && "$qui/compiler" "$b.cpl") || { fallito "dichiarazioni/$b (compilation)"; continue; }
-  int=$(cd "$tmp/dich" && "$qui/interpreter" "$b" 2>&1)
-  ver=$(cd "$tmp/dich" && "$qui/verify" "$b" | awk '/: class .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  (cd "$tmp/dich" && "$qui/cpl2-comp" "$b.cpl") || { fallito "dichiarazioni/$b (compilation)"; continue; }
+  int=$(cd "$tmp/dich" && "$qui/cpl2" "$b" 2>&1)
+  ver=$(cd "$tmp/dich" && "$qui/cpl2-verify" "$b" | awk '/: class .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
   if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
   else fallito "dichiarazioni/$b (interpreter: $int; verify: $ver)"; fi
 done
@@ -98,9 +98,9 @@ mkdir "$tmp/arg"
 cp "$dir"/argomenti/*.cpl "$tmp/arg"/
 for f in "$tmp"/arg/*.cpl; do
   b=$(basename "$f" .cpl)
-  (cd "$tmp/arg" && "$qui/compiler" "$b.cpl") || { fallito "argomenti/$b (compilation)"; continue; }
-  int=$(cd "$tmp/arg" && "$qui/interpreter" "$b" 2>&1)
-  ver=$(cd "$tmp/arg" && "$qui/verify" "$b" | awk '/: arguments of .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  (cd "$tmp/arg" && "$qui/cpl2-comp" "$b.cpl") || { fallito "argomenti/$b (compilation)"; continue; }
+  int=$(cd "$tmp/arg" && "$qui/cpl2" "$b" 2>&1)
+  ver=$(cd "$tmp/arg" && "$qui/cpl2-verify" "$b" | awk '/: arguments of .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
   if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
   else fallito "argomenti/$b (interpreter: $int; verify: $ver)"; fi
 done
@@ -110,23 +110,23 @@ mkdir "$tmp/vinc"
 cp "$dir"/vincoli/*.cpl "$tmp/vinc"/
 for f in "$tmp"/vinc/*.cpl; do
   b=$(basename "$f" .cpl)
-  (cd "$tmp/vinc" && "$qui/compiler" "$b.cpl") || { fallito "vincoli/$b (compilation)"; continue; }
-  int=$(cd "$tmp/vinc" && "$qui/interpreter" "$b" 2>&1)
-  ver=$(cd "$tmp/vinc" && "$qui/verify" "$b" | awk '/: (constraint|type arguments) .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
+  (cd "$tmp/vinc" && "$qui/cpl2-comp" "$b.cpl") || { fallito "vincoli/$b (compilation)"; continue; }
+  int=$(cd "$tmp/vinc" && "$qui/cpl2" "$b" 2>&1)
+  ver=$(cd "$tmp/vinc" && "$qui/cpl2-verify" "$b" | awk '/: (constraint|type arguments) .* refuted$/ {r=$1; getline; sub(/^  error: /,""); print r " " $0; exit}')
   if [ -n "$int" ] && [ "$int" = "$ver" ]; then passati=$((passati+1))
   else fallito "vincoli/$b (interpreter: $int; verify: $ver)"; fi
 done
 # un .pcd scritto con errori di compilazione (PCODEEND 1) e' rifiutato come dall'interprete
 printf 'var int k := 1\nfunc int f(int i) pure\n  result := k\nend\n' > "$tmp/puro_err.cpl"
-(cd "$tmp" && "$qui/compiler" puro_err.cpl) 2>/dev/null
-(cd "$tmp" && "$qui/verify" puro_err) > "$tmp/puro_err.out" 2> "$tmp/puro_err.err"
+(cd "$tmp" && "$qui/cpl2-comp" puro_err.cpl) 2>/dev/null
+(cd "$tmp" && "$qui/cpl2-verify" puro_err) > "$tmp/puro_err.out" 2> "$tmp/puro_err.err"
 rc=$?
 if [ $rc -eq 2 ] && [ ! -s "$tmp/puro_err.out" ] && [ "$(cat "$tmp/puro_err.err")" = "verify: puro_err.pcd has errors" ]; then passati=$((passati+1))
 else fallito "puro_err (exit $rc: $(cat "$tmp/puro_err.err"))"; fi
 # la tabella dei built-in di verify (change argomenti-builtin-verify) contro l'interprete: ogni firma
 # deve essere quella stampata dall'interprete, e ogni nome dei Dict deve essere nella tabella
 mkdir "$tmp/firme"
-VERIFY_FIRME=1 "$qui/verify" > "$tmp/firme/tabella.txt"
+VERIFY_FIRME=1 "$qui/cpl2-verify" > "$tmp/firme/tabella.txt"
 awk '
 function espr(c,n) {
   if (c=="builtin") return n
@@ -163,7 +163,7 @@ END {
   print "? \"D math \", math.Dict"; print "? \"D file \", file.Dict"; print "? \"D time \", time.Dict"
   print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? \"D error \", e.Dict"; print "end"
 }' "$tmp/firme/tabella.txt" > "$tmp/firme/firme.cpl"
-if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > "$tmp/firme/uscita.txt" 2>&1; then
+if (cd "$tmp/firme" && "$qui/cpl2-comp" firme.cpl && "$qui/cpl2" firme) > "$tmp/firme/uscita.txt" 2>&1; then
   # le firme: nell'ordine della tabella
   cut -d' ' -f3- "$tmp/firme/tabella.txt" > "$tmp/firme/attese.txt"
   grep -v '^D ' "$tmp/firme/uscita.txt" > "$tmp/firme/stampate.txt"
@@ -191,7 +191,7 @@ if (cd "$tmp/firme" && "$qui/compiler" firme.cpl && "$qui/interpreter" firme) > 
 else fallito "firme dei built-in (the interpreter failed)"; cat "$tmp/firme/uscita.txt" >&2; fi
 # change write-a-capo: in un .pcd fino alla 0.0.3 Write ha ancora un parametro solo, come nell'interprete
 cp "$qui/test/pcd_vecchi/write_0_0_3.pcd" "$tmp/"
-vecchio=$("$qui/verify" "$tmp/write_0_0_3.pcd")
+vecchio=$("$qui/cpl2-verify" "$tmp/write_0_0_3.pcd")
 case $vecchio in *"arguments of File.Write refuted"*"error: too many parameters calling Write"*) passati=$((passati+1));;
   *) fallito "write_0_0_3.pcd"; echo "$vecchio" >&2;; esac
 # change generatori: programmi casuali contro il modello in Python; nessun obbligo proved e' la riga di un errore
@@ -233,23 +233,28 @@ if casuali=$(python3 "$qui/liskov_casuali.py" 300 120 "$tmp/casuali_liskov"); th
 else fallito "liskov_casuali"; echo "$casuali" >&2; fi
 # change contratti-ereditati: gerarchie casuali con pre, post e inherited contro un modello in Python
 mkdir "$tmp/casuali_contratti"
-if casuali=$(python3 "$qui/contratti_casuali.py" 100 25 "$tmp/casuali_contratti" "$qui/verify"); then passati=$((passati+1))
+if casuali=$(python3 "$qui/contratti_casuali.py" 100 25 "$tmp/casuali_contratti" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "contratti_casuali"; echo "$casuali" >&2; fi
 # change init-e-valori-enum-verify: enum, costruttori con Init e chiamate che modificano attributi, contro l'interprete
 mkdir "$tmp/casuali_enum"
-if casuali=$(python3 "$qui/enum_casuali.py" 1 60 "$tmp/casuali_enum" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+if casuali=$(python3 "$qui/enum_casuali.py" 1 60 "$tmp/casuali_enum" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "enum_casuali"; echo "$casuali" >&2; fi
 # change delega: decoratori annidati, derivate, get_x e set_x contro un modello in Python
 mkdir "$tmp/casuali_delega"
-if casuali=$(python3 "$qui/delega_casuali.py" 215 30 "$tmp/casuali_delega" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+if casuali=$(python3 "$qui/delega_casuali.py" 215 30 "$tmp/casuali_delega" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "delega_casuali"; echo "$casuali" >&2; fi
-# change attributi-negli-effetti: le liste di verify --effects contro quello che i metodi leggono e modificano davvero
+# change attributi-negli-effetti: le liste di cpl2-verify --effects contro quello che i metodi leggono e modificano davvero
 mkdir "$tmp/casuali_effetti"
-if casuali=$(python3 "$qui/effetti_casuali.py" 1 300 "$tmp/casuali_effetti" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+if casuali=$(python3 "$qui/effetti_casuali.py" 1 300 "$tmp/casuali_effetti" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "effetti_casuali"; echo "$casuali" >&2; fi
 # change eventi: emittenti, osservatori che si collegano e scollegano, contro un modello in Python; i "proved" eseguiti
 mkdir "$tmp/casuali_eventi"
-if casuali=$(python3 "$qui/eventi_casuali.py" 1 150 "$tmp/casuali_eventi" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+if casuali=$(python3 "$qui/eventi_casuali.py" 1 150 "$tmp/casuali_eventi" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "eventi_casuali"; echo "$casuali" >&2; fi
+# change libreria-tui: gli esiti sulla libreria, senza valori e senza righe (cambiano a ogni ritocco): nessun refuted, e nessun
+# "not proved" in piu' di quelli gia' letti uno per uno. Per rifarlo dopo averli letti: lo stesso comando > test/verifica/lib_tui.esiti
+"$qui/cpl2-verify" "$qui/lib/tui.pcd" 2>&1 | grep -E "^tui:.* (refuted|not proved)$" | sed 's/^tui:[0-9]*: //' | LC_ALL=C sort | uniq -c > "$tmp/lib_tui.esiti"
+if diff "$qui/test/verifica/lib_tui.esiti" "$tmp/lib_tui.esiti" >&2; then passati=$((passati+1))
+else fallito "lib/tui"; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

@@ -5,7 +5,7 @@ parlare con un programma lanciato c'è il tipo `file.Pipe`, un canale, che sta n
 
 I nomi delle funzioni sono quelli del vecchio cpl. La descrizione breve di ognuna è in `nativi/os.cpl` e `nativi/file.cpl`.
 
-Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./interpreter -c` su Linux. Gli esempi creano file
+Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./cpl2 -c` su Linux. Gli esempi creano file
 nella cartella corrente: conviene provarli in una cartella vuota.
 
 ## Indice
@@ -383,7 +383,7 @@ ciao
 ```
 
 ```
-$ ./verify m.pcd
+$ ./cpl2-verify m.pcd
 m:14: pre of Pipe.Read not proved
 verify: 2 proved, 0 refuted, 1 not proved
 ```

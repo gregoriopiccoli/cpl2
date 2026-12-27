@@ -1,0 +1,175 @@
+-- la libreria tui (change libreria-tui): disposizione, finestre sovrapposte, chiusura, tempo, controlli del programma, errori
+import tui
+
+proc mostra(array[str]! r)
+  for each str! x in r
+    ? "|", x, "|"
+  end
+end
+
+? "--- lo spazio che avanza"
+var tui.Field! f := tui.Field(5)
+f.grow := true
+var tui.Label! l := tui.Label("Nome")
+var tui.Columns! c := tui.Columns([l, f, tui.Button("a")])
+var tui.Window! w := tui.Window("spazio")
+var tui.List! e := tui.List(["x", "y"], 5, 2)
+w.grow := true
+w.Add(c)
+w.Add(e)
+w.Add(tui.Button("fondo"))
+mostra(tui.Play(w, [], 40, 9))
+? l.width, " ", f.width, " ", f.left, " ", e.height, " ", e.width
+mostra(tui.Play(w, [], 14, 4))                  -- non ci sta: si taglia
+mostra(tui.Play(w, [], 1, 1))
+mostra(tui.Play(w, [], 0, 0))
+
+? "--- caratteri larghi sotto un'altra finestra"
+class Sotto(tui.Window)
+  var tui.Button! apri := tui.Button("apri")
+  proc Init()
+    title := "日本語日本語日本語"
+    Add(tui.Label("日本語日本語日本語日本語" + Chr(10) + "a日本語日本語日本語日本語" + Chr(10) + "e" + "é日本語日本語日本語日本語" + Chr(10) + "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"))
+    Add(apri)
+  end
+  proc vai() observer apri.pressed
+    ? "risposta: ", tui.Confirm("Sicuro?", yes := "Sì")
+  end
+end
+mostra(tui.Play(Sotto(), ["enter"], 40, 9))
+mostra(tui.Play(Sotto(), ["enter", "tab", "enter"], 40, 9))
+mostra(tui.Play(Sotto(), ["enter", "right", "left", "enter"], 40, 9))
+mostra(tui.Play(Sotto(), ["enter", "esc", "esc"], 40, 2))
+
+? "--- rifiutare la chiusura"
+class Editor(tui.Window)
+  var bool! salvato := false
+  proc Init()
+    title := "Editor"
+  end
+  func bool! Key(str! key)
+    if key = "ctrl-s"
+      salvato := true
+    end
+    result := key = "ctrl-s" or inherited(key)
+  end
+end
+class Guardia
+  var Editor e
+  proc no(bool!@ cancel) observer e.closing
+    ? "chiudo? ", e.salvato
+    cancel := not e.salvato
+  end
+end
+var Editor! ed := Editor()
+var Guardia! g := Guardia()
+g.e := ed
+tui.Play(ed, ["esc"], 20, 3)
+? ed.closed
+tui.Play(ed, ["esc", "ctrl-s", "esc"], 20, 3)
+? ed.closed
+
+? "--- il tempo"
+class Orologio(tui.Window)
+  var tui.Label! ora := tui.Label("0")
+  var int! n := 0
+  proc Init()
+    interval := 1000
+    Add(ora)
+  end
+  proc avanti() observer self.tick
+    n := n + 1
+    ora.text := Str(n)
+    if n = 2
+      tui.Message("due")
+    end
+  end
+  var Orologio self
+end
+var Orologio! o := Orologio()
+o.self := o
+mostra(tui.Play(o, ["tick", "tick", "tick", "enter", "tick"], 20, 3))
+
+? "--- un controllo del programma, anche sbagliato"
+class Stelle(tui.Control)
+  var int! n := 3
+  proc Measure()
+    minWidth := 5
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func tui.Block! Draw() pure
+    result := tui.Blank(5, 1)
+    result.lines[0] := term_fit(n)
+  end
+  func bool! Key(str! key)
+    result := key = "+"
+    if result
+      n := n + 1
+    end
+  end
+end
+func str! term_fit(int! n) pure
+  result := ""
+  for int i := 1 to n
+    result := result + "*"
+  end
+end
+var Stelle! s := Stelle()
+w := tui.Window("stelle")
+w.Add(tui.Rows([tui.Columns([s, tui.Label("dopo")])]))
+mostra(tui.Play(w, ["+", "x", "+", "+", "+"], 20, 3))    -- sei stelle in cinque colonne: si tagliano
+
+? "--- una finestra due volte"
+w := tui.Window("due volte")
+w.Add(tui.Button("b"))
+tui.Play(w, ["esc"], 20, 3)
+? w.closed
+mostra(tui.Play(w, [], 20, 3))
+? w.closed
+
+-- errori a runtime
+class Rotta(tui.Window)
+  var tui.Button! b := tui.Button("no")
+  proc Init()
+    Add(b)
+  end
+  proc x() observer b.pressed
+    raise("rotto")
+  end
+end
+try
+  tui.Play(Rotta(), ["enter"])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Module(), " ", err.Line(), ": ", err.Message()
+end
+? tui.Play(tui.Window("ancora"), [], 14, 2)       -- dopo un errore si puo' ricominciare
+class Dentro(tui.Window)
+  var tui.Button! b := tui.Button("x")
+  proc Init()
+    Add(b)
+  end
+  proc x() observer b.pressed
+    tui.Play(Dentro(), [])
+  end
+end
+try
+  tui.Play(Dentro(), ["enter"])
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+try
+  tui.Theme("bordo", "red")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end
+try
+  tui.Theme("title", "rosso")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message()
+end

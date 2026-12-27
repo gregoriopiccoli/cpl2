@@ -63,7 +63,7 @@ p(v1,v3)
 
    STATO (2026-12-18): verify (change verifica-parametri-valore, archiviata in
    openspec/changes/archive/2026-12-18-verifica-parametri-valore) dimostra tutto l'esempio e trova
-   l'errore voluto della riga 41: ./verify --all deptypes da' "5 proved, 1 refuted, 0 not proved",
+   l'errore voluto della riga 41: ./cpl2-verify --all deptypes da' "5 proved, 1 refuted, 0 not proved",
    con "deptypes:41: infer n of p refuted" (a runtime: cannot infer n of proc deptypes.p: 10 and
    20). Cosa e' servito:
    - in verify il parametro variadico (values ...) e' un array, mai nil all'ingresso (lo slot resta
@@ -99,8 +99,8 @@ p(v1,v3)
      accetta in quello slot (prima non deduceva niente). Un .pcd vecchio con una classe come D ora
      si ferma: eccezione voluta alla regola sul p-code delle versioni precedenti.
 
-   STATO (2026-12-19): ricontrollato. ./interpreter -c deptypes stampa l'istanza, "p: 10" e si
-   ferma alla riga 41 con "deptypes:41: cannot infer n of proc deptypes.p: 10 and 20"; ./verify
+   STATO (2026-12-19): ricontrollato. ./cpl2 -c deptypes stampa l'istanza, "p: 10" e si
+   ferma alla riga 41 con "deptypes:41: cannot infer n of proc deptypes.p: 10 and 20"; ./cpl2-verify
    --all deptypes da' ancora "5 proved, 1 refuted, 0 not proved" con "deptypes:41: infer n of p
    refuted". Delle note che seguono resta da fare:
    - la forma implicita (n usato senza [int n]) e gli argomenti calcolati (vector[int, n+1]);

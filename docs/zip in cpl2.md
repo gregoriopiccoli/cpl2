@@ -5,7 +5,7 @@ programmi: un archivio fatto da cpl2 si apre ovunque, e cpl2 apre quelli fatti d
 
 I nomi delle funzioni sono quelli del vecchio cpl. La descrizione breve di ogni funzione è in `nativi/zip.cpl`.
 
-Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./interpreter -c`. Gli esempi creano i loro file
+Ogni blocco `cpl2` è un programma intero e il blocco `output` che lo segue è quello che stampa con `./cpl2 -c`. Gli esempi creano i loro file
 nella cartella corrente: conviene provarli in una cartella vuota.
 
 ## Indice
@@ -539,7 +539,7 @@ end
 ```
 
 ```
-$ ./verify archivi
+$ ./cpl2-verify archivi
 archivi:14: pre of Zip.Extract not proved
   possible counterexample: nome = <other value>
 archivi:19: pre of Zip.Extract refuted
