@@ -1,0 +1,830 @@
+-- Un gestore di file a due pannelli, come Norton Commander o mc, con la libreria tui (docs/tui in cpl2.md).
+--
+--   ./cpl2 --jit "docs/commander con tui" [cartella a sinistra] [cartella a destra]
+--
+-- tab cambia pannello, enter entra in una cartella o mostra un file, backspace torna su, spazio o ins segna, una lettera
+-- salta al prossimo nome che comincia cosi'. F9 apre il menu, che dice gli altri tasti.
+import tui
+import term
+import os
+import file
+import param
+import time
+
+-- --- nomi e percorsi. Una cartella ha sempre la barra finale ---
+
+-- i metodi di str contano i caratteri, e si fermano su un nome che non e' UTF-8. Con quei nomi si puo' solo concatenare
+func bool! buono(str! nome)
+  try
+    result := nome.Len >= 0
+  catch (error e)
+    result := false
+  end
+end
+
+-- un nome come si puo' mostrare
+func str! pulito(str! nome)
+  result := iif(buono(nome), nome, "(nome illeggibile)")
+end
+
+func bool! nascosto(str! nome)
+  result := pulito(nome).At(".") = 0
+end
+
+func str! conBarra(str! dir) pure
+  result := iif(dir.Right(1) = os.SLASH, dir, dir + os.SLASH)
+end
+
+func str! padre(str! dir) pure
+  var int! p := dir.Left(dir.Len - 1).RAt(os.SLASH)
+  result := iif(p < 0, dir, dir.Left(p + 1))
+end
+
+func str! ultimo(str! percorso) pure
+  result := percorso.Substr(percorso.RAt(os.SLASH) + 1)
+end
+
+-- il percorso intero di una cartella scritta dall'utente; nil se non c'e'
+func str intera(str! dir)
+  var str prima := os.Cd()
+  if os.Cd(dir)
+    result := conBarra(os.Cd())
+    os.Cd(prima)
+  end
+end
+
+func str! misura(int! n) pure
+  if n < 10000000
+    result := Str(n)
+  elseif n < 10000 * 1048576
+    result := Str(n div 1048576) + "M"
+  else
+    result := Str(n div 1073741824) + "G"
+  end
+end
+
+func str! quanti(int! n) pure
+  result := Str(n) + iif(n = 1, " elemento", " elementi")
+end
+
+-- --- un pannello ---
+
+class Voce
+  var str! nome := ""
+  var str! testo := ""
+  var bool! cartella := false
+  var bool! legame := false
+  var int! byte := 0
+  var datetime data
+  var any chiave                            -- secondo l'ordine scelto
+  proc Init(str! dir, str! nome, bool! cartella)
+    this.nome := nome
+    this.cartella := cartella
+    testo := pulito(nome)
+    legame := os.IsLink(dir + nome)
+    if not cartella
+      byte := Max(0, file.Size(dir + nome))
+    end
+    data := file.Time(dir + nome)
+  end
+end
+
+-- prima le cartelle, poi la chiave, poi il nome
+func int! confronta(Voce a, Voce b) <Compare[Voce]> pure
+  if a.cartella <> b.cartella
+    result := iif(a.cartella, -1, 1)
+  elseif a.chiave <> b.chiave
+    result := iif(a.chiave < b.chiave, -1, 1)
+  else
+    result := iif(a.testo = b.testo, 0, iif(a.testo < b.testo, -1, 1))
+  end
+end
+
+class Pannello(tui.List)
+  var str! dir := ""
+  var tui.Frame! cornice := tui.Frame()
+  var array[Voce]! voci := []                -- le stesse di items; la prima puo' essere ".."
+  var dict[bool]! segnati := {}
+  var str! ordine := "nome"
+  var bool! nascosti := false
+  var int! largo := 0                       -- la larghezza per cui sono fatte le righe
+  proc Init(str! dir)
+    inherited()
+    this.dir := dir
+    cornice.Add(this)
+    cornice.grow := true
+    if not vai(dir)
+      this.dir := conBarra(os.Cd())
+      vai(this.dir)
+    end
+  end
+  -- mostra una cartella, sulla riga di scelto; false, e resta dov'era, se non si legge
+  func bool! vai(str! dove, str! scelto := "")
+    var any d := os.Dir(dove, split := true)
+    result := d <> nil
+    if result
+      if dove <> dir
+        segnati.Clear()
+      end
+      dir := dove
+      var array[Voce]! v := [Voce(dir, x, true) for each str! x in d["dirs"] with nascosti or not nascosto(x)]
+      for each str! x in d["files"]
+        if nascosti or not nascosto(x)
+          v.Append(Voce(dir, x, false))
+        end
+      end
+      for each Voce! x in v
+        x.chiave := chiaveDi(x)
+      end
+      v.Sort(confronta)
+      if padre(dir) <> dir
+        v.Insert(0, Voce(dir, "..", true))
+      end
+      voci := v
+      for each str! x in segnati.Keys()
+        if not (exists Voce! y in v : y.nome = x)
+          segnati.Remove(x)
+        end
+      end
+      row := Min(Max(0, row), Max(0, v.Len - 1))
+      for each Voce! y, int i in v
+        if y.nome = scelto
+          row := i
+        end
+      end
+      righe()
+    end
+  end
+  func any chiaveDi(Voce! x)
+    switch ordine
+      case "misura"
+        result := -x.byte
+      case "data"
+        result := iif(x.data = nil, 0, #1970-01-01 00:00#.SecondsTo(x.data) * -1)
+      case "tipo"
+        result := iif(x.cartella or x.testo.RAt(".") < 1, "", x.testo.Substr(x.testo.RAt(".") + 1).Lower())
+      else
+        result := x.testo.Lower()
+    end
+  end
+  -- rilegge la cartella; se non c'e' piu', quella che la conteneva
+  proc rileggi(str scelto)
+    var str! nome := iif(voci.Len > 0, voci[Min(row, voci.Len - 1)].nome, "")
+    if scelto <> nil
+      nome := scelto
+    end
+    while not vai(dir, nome) and padre(dir) <> dir
+      dir := padre(dir)
+    end
+  end
+  -- le righe da mostrare, larghe come il pannello
+  proc righe()
+    var int! perData := iif(width >= 44, 15, 0)
+    var int! perMisura := iif(width >= 24, 9, 0)
+    var int! perNome := Max(0, width - perData - perMisura - 2)
+    var array[str]! r := []
+    var array[str]! s := []
+    for each Voce! v in voci
+      var bool! segnato := segnati.Has(v.nome)
+      var str! t := iif(segnato, "*", " ") + iif(v.legame, "@", iif(v.cartella, os.SLASH, " ")) + term.Fit(v.testo, perNome)
+      if perMisura > 0
+        var str! m := iif(v.nome = "..", "SU", iif(v.cartella, "DIR", misura(v.byte)))
+        t := t + term.Fit("", perMisura - m.Len) + m
+      end
+      if perData > 0 and v.data <> nil
+        t := t + " " + v.data.Format("DD-MM-YY HH:mm")
+      end
+      r.Append(t)
+      s.Append(iif(segnato, "m", iif(v.cartella, "d", "")))
+    end
+    items := r
+    styles := s
+    largo := width
+  end
+  proc Arrange()
+    if width <> largo
+      righe()
+    end
+    var str! t := dir                       -- di un percorso lungo conta la fine
+    if term.TextWidth(t) > width - 4 and width > 6
+      while term.TextWidth(t) > width - 5
+        t := t.Substr(1)
+      end
+      t := "…" + t
+    end
+    cornice.title := t
+  end
+  func Voce qui()
+    if voci.Len > 0
+      result := voci[Min(row, voci.Len - 1)]
+    end
+  end
+  -- i nomi su cui lavorare: quelli segnati, o quello scelto
+  func array[str]! scelti()
+    result := segnati.Keys()
+    var Voce v := qui()
+    if result.Len = 0 and v <> nil
+      if v.nome <> ".."
+        result := [v.nome]
+      end
+    end
+  end
+  proc segna(str! nome, bool! acceso)
+    if nome = ".."
+    elseif acceso
+      segnati[nome] := true
+    elseif segnati.Has(nome)
+      segnati.Remove(nome)
+    end
+  end
+  proc su()
+    if padre(dir) <> dir
+      vai(padre(dir), ultimo(dir.Left(dir.Len - 1)))
+    end
+  end
+  proc cerca(str! lettera)
+    var int! trovata := -1
+    for int k := 1 to voci.Len
+      var int! i := (row + k) mod voci.Len
+      if trovata < 0 and voci[i].testo.Left(1).Lower() = lettera.Lower()
+        trovata := i
+      end
+    end
+    if trovata >= 0
+      row := trovata
+    end
+  end
+  func bool! Key(str! key)
+    if key = " " or key = "insert"
+      var Voce v := qui()
+      if v <> nil
+        segna(v.nome, not segnati.Has(v.nome))
+        righe()
+        inherited("down")
+      end
+      result := true
+    elseif key = "backspace"
+      su()
+      result := true
+    else
+      result := inherited(key)
+    end
+  end
+end
+
+-- --- copiare, spostare, cancellare ---
+
+-- un pezzo di lavoro: copia, crea, sposta, cancella, togli (una cartella vuota), legame, leggi
+class Passo
+  var str! cosa := ""
+  var str! da := ""
+  var str! a := ""
+  proc Init(str! cosa, str! da, str! a := "")
+    this.cosa := cosa
+    this.da := da
+    this.a := a
+  end
+end
+
+-- fa i passi un po' alla volta, a ogni tick: lo schermo resta vivo, ed esc interrompe
+class Lavoro(tui.Window)
+  var array[Passo]! passi := []              -- quelli da fare, il prossimo per ultimo
+  var int! fatti := 0
+  var int! saltati := 0
+  var str! esistenti := ""                  -- "si" o "no": la risposta per tutti i file che ci sono gia'
+  var bool! saltaTutti := false
+  var tui.Label! cosa := tui.Label()
+  var tui.Label! conto := tui.Label()
+  var Lavoro io                             -- la finestra ascolta se stessa
+  proc Init(str! title, array[Passo]! daFare)
+    this.title := title
+    interval := 1
+    for int i := daFare.Len - 1 downto 0
+      passi.Append(daFare[i])
+    end
+    Add(cosa)
+    Add(conto)
+    Add(tui.Label("esc interrompe"))
+    io := this
+    racconta("")
+  end
+  proc racconta(str! nome)
+    cosa.text := term.Fit(pulito(nome), 56)
+    conto.text := Str(fatti) + " fatti, " + Str(passi.Len) + " da fare" + iif(saltati > 0, ", " + Str(saltati) + " saltati", "")
+  end
+  proc lavora() observer io.tick
+    var int! fine := time.Milliseconds() + 40
+    while passi.Len > 0 and not closed and time.Milliseconds() < fine
+      var Passo! p := passi.Remove(passi.Len - 1)
+      racconta(p.da)
+      var str errore := prova(p)
+      if errore = nil
+        fatti := fatti + 1
+      elseif saltaTutti
+        saltati := saltati + 1
+      else
+        switch tui.Choose(pulito(errore), ["Riprova", "Salta", "Salta tutti", "Annulla"], "Errore")
+          case 0
+            passi.Append(p)
+          case 1
+            saltati := saltati + 1
+          case 2
+            saltati := saltati + 1
+            saltaTutti := true
+          else
+            Close()
+        end
+      end
+    end
+    racconta("")
+    if passi.Len = 0
+      Close()
+    end
+  end
+  -- se si puo' scrivere a. Non si puo' quando c'e' gia' e l'utente vuole tenerlo
+  func bool! libero(str! a)
+    result := not os.Exist(a) and not os.IsLink(a)
+    if not result and esistenti = ""
+      switch tui.Choose("C'è già " + pulito(a) + Chr(10) + "Lo sostituisco?", ["Sì", "Sì a tutti", "No", "No a tutti", "Annulla"], "Attenzione")
+        case 0
+          result := true
+        case 1
+          esistenti := "si"
+        case 2
+        case 3
+          esistenti := "no"
+        else
+          Close()
+      end
+    end
+    result := result or esistenti = "si"
+    if not result
+      saltati := saltati + 1
+      fatti := fatti - 1                     -- non e' un errore, ma non e' neanche fatto
+    end
+  end
+  -- fa un passo; nil se e' andato, altrimenti il motivo
+  func str prova(Passo! p)
+    var bool! bene := true
+    switch p.cosa
+      case "copia"
+        if p.da = p.a
+          result := pulito(p.da) + ": è lo stesso file"
+        elseif libero(p.a)
+          bene := os.Copy(p.da, p.a)
+        end
+      case "crea"
+        bene := os.IsDir(p.a) or os.Md(p.a)
+      case "cancella"
+        bene := os.Delete(p.da)
+      case "togli"
+        bene := os.Rd(p.da)
+      case "ripulisci"                      -- la cartella spostata; se qualcosa e' stato saltato resta
+        os.Rd(p.da)
+      case "legame"
+        result := pulito(p.da) + ": è un collegamento a una cartella, non lo copio"
+      case "leggi"
+        bene := os.Dir(p.da) <> nil
+      case "sposta"
+        result := sposta(p)
+    end
+    if not bene
+      result := os.Error()
+    end
+  end
+  func str sposta(Passo! p)
+    var bool! cartella := os.IsDir(p.da) and not os.IsLink(p.da)
+    if p.da = p.a
+      result := pulito(p.da) + ": è lo stesso file"
+    elseif cartella
+      if os.IsDir(p.a) or not os.Rename(p.da, p.a)   -- c'e' gia', o e' su un altro disco: un pezzo alla volta
+        var array[str] nomi := os.Dir(p.da + os.SLASH)
+        if nomi = nil
+          result := os.Error()
+        else
+          passi.Append(Passo("ripulisci", p.da))
+          for int i := nomi.Len - 1 downto 0
+            passi.Append(Passo("sposta", p.da + os.SLASH + nomi[i], p.a + os.SLASH + nomi[i]))
+          end
+          passi.Append(Passo("crea", p.da, p.a))
+        end
+      end
+    elseif libero(p.a)
+      if not os.Rename(p.da, p.a) and not os.Move(p.da, p.a)
+        result := os.Error()
+      end
+    end
+  end
+end
+
+-- i passi per copiare da in a, contando tutto prima di cominciare: una cartella copiata in se stessa non gira in tondo
+proc passiCopia(array[Passo]! passi, str! da, str! a)
+  if not os.IsDir(da)
+    passi.Append(Passo("copia", da, a))
+  elseif os.IsLink(da)
+    passi.Append(Passo("legame", da, a))
+  else
+    var array[str] nomi := os.Dir(da + os.SLASH)
+    passi.Append(Passo("crea", da, a))
+    if nomi = nil
+      passi.Append(Passo("leggi", da + os.SLASH))
+    else
+      for each str! n in nomi
+        passiCopia(passi, da + os.SLASH + n, a + os.SLASH + n)
+      end
+    end
+  end
+end
+
+-- di un collegamento si cancella il collegamento, mai quello che indica
+proc passiCancella(array[Passo]! passi, str! da)
+  if os.IsLink(da) or not os.IsDir(da)
+    passi.Append(Passo("cancella", da))
+  else
+    var array[str] nomi := os.Dir(da + os.SLASH)
+    if nomi = nil
+      passi.Append(Passo("leggi", da + os.SLASH))
+    else
+      for each str! n in nomi
+        passiCancella(passi, da + os.SLASH + n)
+      end
+    end
+    passi.Append(Passo("togli", da))
+  end
+end
+
+-- --- guardare un file ---
+
+const int! MASSIMO := 5000                  -- le righe che si leggono
+
+class Vista(tui.Window)
+  var array[str]! testo := []
+  var tui.List! righe := tui.List()
+  var int! colonna := 0
+  proc Init(str! percorso, str! nome)
+    title := pulito(nome)
+    grow := true
+    var file.File! f := file.File()
+    f.Open(percorso)
+    while testo.Len < MASSIMO and not f.Eof()
+      testo.Append(leggibile(f.Read()))
+    end
+    if not f.Eof()
+      testo.Append("--- il resto non si vede: solo le prime " + Str(MASSIMO) + " righe ---")
+    end
+    f.Close()
+    righe.items := testo
+    Add(righe)
+  end
+  func bool! Key(str! key)
+    if key = "left" or key = "right"
+      colonna := Max(0, colonna + iif(key = "left", -10, 10))
+      righe.items := [r.Substr(colonna) for each str! r in testo]
+      result := true
+    else
+      result := inherited(iif(key = "f3" or key = "f10" or key = "q", "esc", key))
+    end
+  end
+end
+
+func str! leggibile(str! riga)
+  result := "(riga non di testo)"
+  try
+    if riga.At(Chr(9)) < 0
+      result := riga
+    else
+      result := ""
+      for int i := 0 to riga.Len - 1
+        var str! c := riga.Substr(i, 1)
+        result := result + iif(c = Chr(9), term.Fit("", 8 - term.TextWidth(result) mod 8), c)
+      end
+    end
+  catch (error e)
+  end
+end
+
+-- --- il programma ---
+
+class Commander(tui.Window)
+  var Pannello! sinistro
+  var Pannello! destro
+  var tui.Label! stato := tui.Label()
+  var tui.MenuItem! mVede := tui.MenuItem("Mostra", "f3")
+  var tui.MenuItem! mModifica := tui.MenuItem("Modifica", "f4")
+  var tui.MenuItem! mCopia := tui.MenuItem("Copia...", "f5")
+  var tui.MenuItem! mSposta := tui.MenuItem("Sposta o rinomina...", "f6")
+  var tui.MenuItem! mCrea := tui.MenuItem("Nuova cartella...", "f7")
+  var tui.MenuItem! mCancella := tui.MenuItem("Cancella...", "f8")
+  var tui.MenuItem! mEsci := tui.MenuItem("Esci", "f10")
+  var tui.MenuItem! mSegna := tui.MenuItem("Segna...", "+")
+  var tui.MenuItem! mLascia := tui.MenuItem("Togli i segni", "-")
+  var tui.MenuItem! mInverti := tui.MenuItem("Inverti", "*")
+  var tui.MenuItem! mNome := tui.MenuItem("Per nome", checked := true)
+  var tui.MenuItem! mTipo := tui.MenuItem("Per tipo", checked := false)
+  var tui.MenuItem! mMisura := tui.MenuItem("Per misura", checked := false)
+  var tui.MenuItem! mData := tui.MenuItem("Per data", checked := false)
+  var tui.MenuItem! mNascosti := tui.MenuItem("File nascosti", "alt-.", false)
+  var tui.MenuItem! mVai := tui.MenuItem("Vai a...", "ctrl-g")
+  var tui.MenuItem! mRileggi := tui.MenuItem("Rileggi", "ctrl-r")
+  var tui.MenuItem! mScambia := tui.MenuItem("Scambia i pannelli", "ctrl-u")
+  var tui.MenuItem! mUguale := tui.MenuItem("La stessa cartella di là", "ctrl-o")
+  var tui.MenuBar! menu := tui.MenuBar([
+    tui.Menu("File", [mVede, mModifica, nil, mCopia, mSposta, mCrea, mCancella, nil, mEsci]),
+    tui.Menu("Segni", [mSegna, mLascia, mInverti]),
+    tui.Menu("Ordine", [mNome, mTipo, mMisura, mData]),
+    tui.Menu("Pannello", [mVai, mRileggi, mUguale, mScambia, nil, mNascosti])])
+  var Commander io                          -- la finestra ascolta se stessa
+
+  proc Init(str! a, str! b)
+    title := "Commander"
+    grow := true
+    sinistro := Pannello(a)
+    destro := Pannello(b)
+    var tui.Columns! due := tui.Columns([sinistro.cornice, destro.cornice], 0)
+    due.grow := true
+    Add(menu)
+    Add(due)
+    Add(stato)
+    Add(tui.Label("F3 Mostra  F4 Modifica  F5 Copia  F6 Sposta  F7 Cartella  F8 Cancella  F9 Menu  F10 Esci"))
+    io := this
+  end
+  func Pannello! attivo()
+    result := iif(destro.focused, destro, sinistro)
+  end
+  func Pannello! altro()
+    result := iif(destro.focused, sinistro, destro)
+  end
+  proc Measure()                            -- prima di ogni disegno: la riga di stato dice sempre le cose di adesso
+    var Pannello! p := attivo()
+    var int! n := 0
+    var int! tot := 0
+    for each Voce! v in p.voci
+      if p.segnati.Has(v.nome)
+        n := n + 1
+        tot := tot + v.byte
+      end
+    end
+    var Voce v := p.qui()
+    stato.text := iif(n > 0, "Segnati: " + quanti(n) + ", " + misura(tot) + " byte", "")
+    if n = 0 and v <> nil
+      stato.text := v.testo
+    end
+    mVede.enabled := false
+    if v <> nil
+      mVede.enabled := not v.cartella
+    end
+    mModifica.enabled := mVede.enabled
+    inherited()
+  end
+  func bool! Key(str! key)
+    result := inherited(key)
+    if not result and key.Len = 1
+      attivo().cerca(key)
+      result := true
+    end
+  end
+  proc chiudi(bool!@ cancel) observer io.closing
+    cancel := not tui.Confirm("Esco dal programma?", "Commander", "Sì", "No")
+  end
+  proc esci() observer mEsci.chosen
+    Close()
+  end
+
+  -- entrare, guardare
+  proc aSinistra(int! row) observer sinistro.chosen
+    apri(sinistro)
+  end
+  proc aDestra(int! row) observer destro.chosen
+    apri(destro)
+  end
+  proc apri(Pannello! p)
+    var Voce v := p.qui()
+    if v = nil
+    elseif v.nome = ".."
+      p.su()
+    elseif v.cartella
+      if not buono(v.nome)
+        tui.Message("Una cartella con un nome illeggibile si può copiare, spostare e cancellare, ma non aprire.", "Errore")
+      elseif not p.vai(p.dir + v.nome + os.SLASH)
+        tui.Message(pulito(os.Error()), "Errore")
+      end
+    else
+      mostra()
+    end
+  end
+  proc mostra() observer mVede.chosen
+    var Voce! v := attivo().qui()
+    var str! nome := attivo().dir + v.nome
+    if not file.Exist(nome)                 -- un tubo o un dispositivo: leggerlo potrebbe non finire mai
+      tui.Message(pulito(nome) + ": non è un file normale", "Errore")
+    else
+      try
+        tui.Run(Vista(nome, v.nome))
+      catch (error e)
+        tui.Message(pulito(e.Message()), "Errore")
+      end
+    end
+  end
+  proc modifica() observer mModifica.chosen
+    var str! nome := attivo().dir + attivo().qui().nome
+    if term.Opened()
+      var str! v := Chr(34)
+      var array[str]! cmd := ["sh", "-c", "exec ${EDITOR:-vi} " + v + "$1" + v, "sh", nome]
+      if os.SystemInfo()["platform"] = os.PLATFORM_WIN
+        cmd := ["notepad", nome]
+      end
+      term.Close()                          -- l'editor ha bisogno del terminale
+      var int esito := os.Exec(cmd, wait := true)
+      var str motivo := os.Error()
+      term.Open(mouse := true)
+      if esito = nil
+        tui.Message("L'editor non è partito: " + iif(motivo = nil, "", motivo), "Errore")
+      end
+      entrambi()
+    end
+  end
+
+  -- le operazioni
+  proc entrambi()
+    sinistro.rileggi()
+    destro.rileggi()
+  end
+  proc esegui(str! titolo, array[Passo]! passi)
+    var Lavoro! l := Lavoro(titolo, passi)
+    tui.Run(l)
+    if l.passi.Len = 0 and l.saltati = 0
+      attivo().segnati.Clear()
+    end
+    entrambi()
+  end
+  func str! elenco(array[str]! nomi)
+    result := iif(nomi.Len = 1, pulito(nomi[0]), quanti(nomi.Len))
+  end
+  -- chiede dove, e prepara i passi da ogni nome scelto al suo posto
+  proc trasferisci(str! verbo, bool! sposta)
+    var Pannello! p := attivo()
+    var array[str]! nomi := p.scelti()
+    if nomi.Len > 0
+      var str dove := tui.Input(verbo + " " + elenco(nomi) + " in:", verbo, pulito(altro().dir), 50, verbo, "Annulla")
+      if dove <> nil and dove <> ""
+        if dove = pulito(altro().dir)       -- anche se il nome vero non si puo' scrivere
+          dove := altro().dir
+        elseif dove.Left(1) <> os.SLASH and dove.At(":") <> 1
+          dove := p.dir + dove
+        end
+        var bool! dentro := os.IsDir(dove)
+        var array[Passo]! passi := []
+        var str errore
+        if not dentro and (nomi.Len > 1 or dove.Right(1) = os.SLASH)
+          errore := dove + ": la cartella non c'è"
+        end
+        for each str! n in nomi
+          var str! a := iif(dentro, conBarra(dove) + n, dove)
+          var str! inizio := p.dir + n + os.SLASH
+          if buono(n) and a.At(inizio) = 0
+            errore := pulito(n) + ": una cartella non può andare dentro se stessa"
+          elseif sposta
+            passi.Append(Passo("sposta", p.dir + n, a))
+          else
+            passiCopia(passi, p.dir + n, a)
+          end
+        end
+        if errore <> nil
+          tui.Message(errore, "Errore")
+        else
+          esegui(verbo, passi)
+        end
+      end
+    end
+  end
+  proc copia() observer mCopia.chosen
+    trasferisci("Copia", false)
+  end
+  proc sposta() observer mSposta.chosen
+    trasferisci("Sposta", true)
+  end
+  proc crea() observer mCrea.chosen
+    var str nome := tui.Input("Nome della cartella:", "Nuova cartella", "", 40, "Crea", "Annulla")
+    if nome <> nil and nome <> ""
+      if os.Md(attivo().dir + nome)
+        attivo().rileggi(nome)
+        altro().rileggi()
+      else
+        tui.Message(pulito(os.Error()), "Errore")
+      end
+    end
+  end
+  proc cancella() observer mCancella.chosen
+    var array[str]! nomi := attivo().scelti()
+    if nomi.Len > 0
+      if tui.Choose("Cancello " + elenco(nomi) + "?" + Chr(10) + "Non si può tornare indietro.", ["Cancella", "Annulla"], "Cancella") = 0
+        var array[Passo]! passi := []
+        for each str! n in nomi
+          passiCancella(passi, attivo().dir + n)
+        end
+        esegui("Cancella", passi)
+      end
+    end
+  end
+
+  -- i segni
+  proc segna() observer mSegna.chosen
+    var Pannello! p := attivo()
+    var str filtro := tui.Input("Segna i file come:", "Segna", "*", 30, "Segna", "Annulla")
+    if filtro <> nil
+      if filtro <> "" and filtro.At(os.SLASH) < 0
+        var array[str]! trovati := os.Dir(p.dir + filtro, dirs := false)
+        for each Voce! v in p.voci
+          if exists str! x in trovati : x = v.nome
+            p.segna(v.nome, true)
+          end
+        end
+        p.righe()
+      end
+    end
+  end
+  proc lascia() observer mLascia.chosen
+    attivo().segnati.Clear()
+    attivo().righe()
+  end
+  proc inverti() observer mInverti.chosen
+    var Pannello! p := attivo()
+    for each Voce! v in p.voci
+      p.segna(v.nome, not p.segnati.Has(v.nome))
+    end
+    p.righe()
+  end
+
+  -- l'ordine e i pannelli
+  proc ordina(str! come)
+    mNome.checked := come = "nome"
+    mTipo.checked := come = "tipo"
+    mMisura.checked := come = "misura"
+    mData.checked := come = "data"
+    sinistro.ordine := come
+    destro.ordine := come
+    entrambi()
+  end
+  proc perNome() observer mNome.chosen
+    ordina("nome")
+  end
+  proc perTipo() observer mTipo.chosen
+    ordina("tipo")
+  end
+  proc perMisura() observer mMisura.chosen
+    ordina("misura")
+  end
+  proc perData() observer mData.chosen
+    ordina("data")
+  end
+  proc conNascosti() observer mNascosti.chosen
+    mNascosti.checked := not mNascosti.checked
+    sinistro.nascosti := mNascosti.checked
+    destro.nascosti := mNascosti.checked
+    entrambi()
+  end
+  proc vaiA() observer mVai.chosen
+    var str dove := tui.Input("Cartella:", "Vai a", pulito(attivo().dir), 50, "Vai", "Annulla")
+    if dove <> nil and dove <> ""
+      if dove.Left(1) <> os.SLASH and dove.At(":") <> 1
+        dove := attivo().dir + dove
+      end
+      var str d := intera(dove)
+      if d = nil
+        tui.Message(pulito(dove) + ": la cartella non c'è", "Errore")
+      elseif not attivo().vai(d)
+        tui.Message(pulito(os.Error()), "Errore")
+      end
+    end
+  end
+  proc rileggi() observer mRileggi.chosen
+    entrambi()
+  end
+  proc uguale() observer mUguale.chosen
+    altro().vai(attivo().dir)
+  end
+  proc scambia() observer mScambia.chosen
+    var str! d := sinistro.dir
+    sinistro.vai(destro.dir)
+    destro.vai(d)
+  end
+end
+
+term.Style("d", bold := true)
+term.Style("m", "yellow", bold := true)
+
+func str! cartella(int! n)
+  var array[str]! a := param.Args()
+  result := conBarra(os.Cd())
+  if n < a.Len
+    var str d := intera(a[n])
+    if d <> nil
+      result := d
+    end
+  end
+end
+
+var Commander! programma := Commander(cartella(0), cartella(1))
+if not tui.Run(programma)
+  ? "Serve un terminale: ", term.Error()
+end

@@ -848,7 +848,7 @@ true false
   il motivo in `z.Error`. Leggere: `z.Dir()` (i nomi), `z.Has(nome)`, `z[nome]` (un `file.MemFile`: `z["a.txt"].ReadAll()`; un errore se manca),
   `for each any f, str nome in z`, `z.ExtractFile(nome, dove)`, `z.Extract(cartella)` (`false` se uno non riesce o ha un nome che esce dalla cartella).
   Scrivere: `z.CompressFile(file, nome)`, `z.Compress(cartella, "*.txt")`, poi `z.Close()`. Stati `Opened`, `Closed`, `Readable`, `Writable`.
-- **`os`** (file, cartelle, programmi): `Exist`, `IsDir`, `Copy(da, a)`, `Move`, `Rename`, `Delete`, `Md`, `Rd`, `Cd` danno un `bool`; `os.Dir("doc/*.txt")` i nomi
+- **`os`** (file, cartelle, programmi): `Exist`, `IsDir`, `IsLink`, `Copy(da, a)`, `Move`, `Rename`, `Delete`, `Md`, `Rd`, `Cd` danno un `bool`; `os.Dir("doc/*.txt")` i nomi
   (`"doc/"` tutto, `nil` se la cartella manca). Il motivo di un `false` o `nil` è `os.Error()`. `os.Exec(["git", "status"], wait := true)` dà il codice di uscita
   (`nil` se non parte); con una `str` al posto dell'array passa dalla shell. Senza `wait` dà il pid, per `os.Wait(pid, ms)`. Per leggere l'uscita:
   `var file.Pipe! p := file.Pipe()`, `output := p`, poi `p.Read()`, `p.ReadAll()`, `p.Eof()`, e `p.Close()` prima di riusarlo. Per scrivergli, senza `wait`:
@@ -869,7 +869,8 @@ true false
 - **`tui`** (finestre e controlli, libreria in cpl2 sopra `term`): si deriva `tui.Window`, si aggiungono i controlli in `Init` con `Add`, si osservano i loro eventi,
   e `tui.Run(Finestra())` la mostra fino a `esc` o `Close()`. Controlli: `tui.Label(testo)`, `tui.Button(testo)` (evento `pressed()`), `tui.Field(larghezza, testo)`
   (`changed(text)`), `tui.CheckBox(testo)` (`changed(checked)`), `tui.List(righe, larghezza, altezza)` (`moved(row)`, `chosen(row)`), `tui.Rows([...])`,
-  `tui.Columns([...])`. `tui.Message(testo)`, `tui.Confirm(testo)` dà un `bool`. `tui.Play(finestra, ["A", "tab", "enter"], 40, 8)` prova senza terminale e dà le righe:
+  `tui.Columns([...])`, `tui.Frame(titolo, [...])`. Menu: `tui.MenuBar([tui.Menu("File", [salva, nil, esci])])` con `salva` un attributo `tui.MenuItem("Salva", "ctrl-s")` (evento
+  `chosen()`). `tui.Message(testo)`, `tui.Confirm(testo)` dà un `bool`, `tui.Input(testo)` un `str` o `nil`, `tui.Choose(testo, ["Sì", "No"])` il numero del pulsante o `-1`. `tui.Play(finestra, ["A", "tab", "enter"], 40, 8)` prova senza terminale e dà le righe:
 
 ```cpl2
 import tui

@@ -229,5 +229,96 @@ p.aperto(); esito('Timer: a dialog opened by an observer', True, p.leggi(lambda:
 p.premi('\r'); esito('Timer: the window is redrawn', True, p.leggi(lambda: 't6' in T(), 10)); p.premi('\x1b')
 esito('Timer: no key reaches the field', (0, True), (p.fine(), 'campo <>' in p.v.normale)); p.via()
 
+# --- change tui-menu: docs/commander con tui.cpl su file veri
+import shutil, stat, tempfile
+F = {n: f'\x1b[{c}~' for n, c in ((3, 13), (4, 14), (5, 15), (6, 17), (7, 18), (8, 19), (9, 20), (10, 21))}
+shutil.copy(os.path.dirname(os.environ['LIB']) + '/docs/commander con tui.cpl', 'comm.cpl')
+r = subprocess.run([COMP, 'comm.cpl'], capture_output=True, text=True); esito('commander compiles', '', r.stderr)
+def mondo():                                  # a e b, i due pannelli, e quello che nessuno deve toccare
+    subprocess.run(['chmod', '-R', 'u+rwx', 'w'], capture_output=True); shutil.rmtree('w', ignore_errors=True)
+    for d in ('w/a/sub/deep', 'w/a/vuota', 'w/b', 'w/fuori'): os.makedirs(d)
+    for n, x in (('a/uno.txt', 'uno'), ('a/due.dat', 'duedue'), ('a/sub/x', 'x'), ('a/sub/deep/y', 'y'), ('a/.nasc', ''), ('fuori/prezioso', '!'), ('b/uno.txt', 'vecchio')):
+        open('w/' + n, 'w').write(x)
+    os.symlink('../../fuori', 'w/a/sub/legame'); os.symlink('manca', 'w/a/rotto')
+    os.makedirs(b'w/a/sub/mal\xff'); open(b'w/a/sub/mal\xff/z', 'w').write('z')
+def albero(d): return sorted(os.fsencode(os.path.join(a, x))[len(d) + 1:].decode('latin1') for a, b, c in os.walk(d) for x in b + c)
+class Perso(Exception): pass
+class Comm(ProgTui):
+    def __init__(s, a='w/a', b='w/b'):
+        global INT
+        open('comm.sh', 'w').write(f'#!/bin/sh\nEDITOR="${{ED:-true}}" exec "{INT}" -c -p "{os.environ["LIB"]}" comm {a} {b}\n'); os.chmod('comm.sh', 0o755)
+        vero, INT = INT, os.path.abspath('comm.sh')
+        try: Prog.__init__(s, None, opzioni=(), col=120, rig=26)
+        finally: INT = vero
+        s.k('', 'F10 Esci')
+    def k(s, tasti, *attesi, no=None):        # preme, e aspetta che si veda tutto (e no non si veda piu')
+        if tasti: s.premi(tasti)
+        ok = s.leggi(lambda: all(x in s.testo() for x in attesi) and (no is None or no not in s.testo()), 8)
+        if not ok:                            # perso il passo non si preme piu' niente: i tasti dopo cancellerebbero altro
+            esito(f'commander: {tasti[-40:]!r} {attesi} not {no}', '', s.testo()); s.via(); raise Perso
+        if tasti == '\x1b': s.leggi(lambda: False, .15)            # un tasto subito dopo esc sarebbe alt-
+    def basta(s): s.k(F[10], 'Esco dal'); s.premi('\r'); esito('commander: end', (0, COMERA), (s.fine(), s.comera())); s.via()
+PEZZI = ['sub', 'sub/deep', 'sub/deep/y', 'sub/mal\xff', 'sub/mal\xff/z', 'sub/x']
+RESTA = ['.nasc', 'due.dat', 'rotto', 'uno.txt', 'vuota']
+
+def prova0():
+    mondo(); p = Comm()
+    p.k('s', ' sub '); p.k(F[8], 'Cancello sub'); p.k('\r', no='Cancello'); p.k('', no='│ sub')
+    esito('commander: delete a folder', (RESTA, ['prezioso']), (albero('w/a'), os.listdir('w/fuori')))
+    p.k('r', 'rotto'); p.k(F[8], 'Cancello rotto'); p.k('\r', no='@rotto'); p.k('u'); p.k(F[8], 'Cancello uno.txt'); p.k('\x1b', no='Cancello')
+    esito('commander: delete a link; esc', ['.nasc', 'due.dat', 'uno.txt', 'vuota'], albero('w/a'))
+    p.k(F[7], 'Nome della cartella'); p.k('città\r', '/città'); esito('commander: new folder', True, os.path.isdir('w/a/città'))
+    p.k(F[7], 'Nome della cartella'); p.k('città\r', 'Errore'); p.k('\r', no='Errore')
+    p.basta()
+def prova1():
+    mondo(); p = Comm()
+    p.k('s'); p.k(F[5], 'Copia sub in:'); p.k('\r', 'collegamento'); p.k('\t\r', no='collegamento')
+    esito('commander: copy a folder', PEZZI + ['uno.txt'], albero('w/b'))
+    open('w/b/sub/x', 'w').write('altro')         # di nuovo: tutto c'e' gia'
+    p.k(F[5], 'Copia sub in:'); p.k('\r', 'sostituisco'); p.k('\t\t\t\r', 'collegamento'); p.k('\t\r', no='collegamento')
+    esito('commander: no to all', 'altro', open('w/b/sub/x').read())
+    p.k(F[5], 'Copia sub in:'); p.k('\r', 'sostituisco'); p.k('\t\r', 'collegamento'); p.k('\t\r', no='collegamento')
+    esito('commander: yes to all', 'x', open('w/b/sub/x').read())
+    p.k(F[5], 'in:'); p.k('\x7f' * 200 + 'sub/deep\r', 'dentro se stessa'); p.k('\r', no='stessa')
+    p.k(F[5], 'in:'); p.k('\x7f' * 200 + 'manca/\r', 'non c\'è'); p.k('\r', no='Errore')
+    p.k('u'); p.k(F[5], 'Copia uno.txt'); p.k('\x7f' * 200 + 'tre.txt\r', '│  tre.txt', no='in:'); p.k(F[5], 'Copia uno.txt'); p.k('\x7f' * 200 + 'uno.txt\r', 'lo stesso file'); p.k('\x1b', no='stesso')
+    esito('commander: copy with a new name', ('uno', 'uno'), (open('w/a/tre.txt').read(), open('w/a/uno.txt').read()))
+    p.basta()
+def prova2():
+    mondo(); os.makedirs('w/b/sub'); open('w/b/sub/x', 'w').write('altro'); p = Comm()
+    p.k('s'); p.k(F[6], 'Sposta sub in:'); p.k('\r', 'sostituisco'); p.k('\t\t\r', no='sostituisco'); p.k('', no='da fare')
+    esito('commander: move into an existing folder', (['.nasc', 'due.dat', 'rotto', 'sub', 'sub/x', 'uno.txt', 'vuota'], sorted(PEZZI + ['sub/legame', 'uno.txt']), 'altro'), (albero('w/a'), albero('w/b'), open('w/b/sub/x').read()))
+    p.k('v'); p.k(F[6], 'Sposta vuota in:'); p.k('\x7f' * 200 + 'piena\r', '/piena'); esito('commander: rename', True, os.path.isdir('w/a/piena'))
+    p.basta()
+def prova3():
+    altro = tempfile.mkdtemp(dir='/dev/shm') if os.path.isdir('/dev/shm') else None
+    if altro and os.stat(altro).st_dev != os.stat('.').st_dev:
+        mondo(); os.remove('w/a/sub/legame'); p = Comm('w/a', altro)
+        p.k('s'); p.k(F[6], 'Sposta sub in:'); p.k('\r', no='Sposta sub in:'); p.k('', no='da fare')
+        esito('commander: move to another disk', (RESTA, PEZZI), (albero('w/a'), albero(altro))); p.basta()
+    if altro: shutil.rmtree(altro)
+def prova4():
+    mondo(); p = Comm()
+    p.k(' ' , '..'); p.k('\x1b[H\x1b[B  ', 'Segnati: 2 elementi'); p.k('-', no='Segnati'); p.k('+', 'Segna i file'); p.k('.dat\r', 'Segnati: 1 elemento,'); p.k('*', 'Segnati: 4'); p.k('-', no='Segnati')
+    p.k('\x1b.', '.nasc'); p.k(F[9], 'Sposta o rinomina'); p.k('\x1b[C\x1b[C', '√ Per nome'); p.k('\x1b[B\x1b[B\r', no='√')
+    righe = [r[5:19].strip() for r in p.testo().split('\n') if r.startswith('│ │')]
+    esito('commander: by size, hidden files', ['..', 'sub', 'vuota', 'due.dat', 'uno.txt', '.nasc', 'rotto'], [x for x in righe if x])
+    p.k('u'); p.k('\r', '┌─ uno.txt'); p.k('q', no='┌─ uno.txt'); p.k('s'); p.k('\r', 'legame', 'illeggibile'); p.k('\x7f', 'vuota')
+    p.k('\x07', 'Cartella:'); p.k('\x7f' * 200 + 'manca\r', "non c'è"); p.k('\r', no='Errore'); p.k('\x07', 'Cartella:'); p.k('\x7f' * 200 + 'sub/deep\r', 'sub/deep/')
+    os.rename('w/a/sub', 'w/a/via'); p.k('\x12', '/via'); os.rename('w/a/via', 'w/a/sub')          # la cartella mostrata non c'e' piu': si sale
+    p.k('u'); p.k(F[4], 'F10 Esci', 'due.dat')
+    p.k('\x1b[<0;6;2M\x1b[<0;6;2m', 'Sposta o rinomina'); p.k('\x1b[<0;100;20M\x1b[<0;100;20m', no='Sposta o rinomina')
+    p.basta()
+def prova5():
+    if os.getuid():                               # permessi: si dice, e si va avanti
+        mondo(); os.chmod('w/a/sub/deep', 0); os.chmod('w/b', 0o555); p = Comm()
+        p.k('s'); p.k(F[5], 'Copia sub'); p.k('\r', 'Errore', 'enied'); p.k('\t\t\r', no='Errore'); esito('commander: read only folder', ['uno.txt'], albero('w/b'))
+        p.k(F[8], 'Cancello sub'); p.k('\r', 'Errore', 'enied'); p.k('\t\t\r', no='Errore'); p.k('\r'); p.k('d'); p.k('\r', 'Errore'); p.k('\r', no='Errore'); p.basta()
+        os.chmod('w/b', 0o755); os.chmod('w/a/sub/deep', 0o755)
+    mondo(); p = Comm(); p.k(F[8].replace('19', '15'), 'F10 Esci'); p.basta()
+for f in (prova0, prova1, prova2, prova3, prova4, prova5):
+    try: f()
+    except Perso: pass
+
 print(f'tui_test: {passati} passed, {falliti} failed', file=sys.stderr)
 sys.exit(1 if falliti else 0)

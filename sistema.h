@@ -24,6 +24,7 @@ bool somiglia(const char* n,const char* f);
 // --- file
 bool esiste(const std::string& n);                       // file o cartella
 bool cartella(const std::string& n);
+bool collegamento(const std::string& n);     // un collegamento simbolico, anche se quello che indica non c'e'
 int solaLettura(const std::string& n);                   // 1 si', 0 no, -1 non c'e'
 bool mettiSolaLettura(const std::string& n,bool si);
 bool cancella(const std::string& n);                     // non una cartella

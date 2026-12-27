@@ -925,6 +925,7 @@ static const char* const testiFirme[]={
   "func bool os.ReadOnly(str! name, bool set)",
   "func bool os.Exist(str! name)",
   "func bool os.IsDir(str! name)",
+  "func bool os.IsLink(str! name)",
   "func bool os.Copy(str! f1, str! f2)",
   "func bool os.Move(str! f1, str! f2)",
   "func bool os.Md(str! dir)",

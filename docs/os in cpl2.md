@@ -395,6 +395,7 @@ In `os`:
 | | |
 |---|---|
 | `Exist(nome)`, `IsDir(nome)` | c'è un file o una cartella; è una cartella |
+| `IsLink(nome)` | è un collegamento simbolico, anche rotto. Da guardare prima di entrare in una cartella per cancellarla: `Delete` toglie il collegamento, non quello che indica |
 | `Delete(nome)` | cancella un file |
 | `Rename(vecchio, nuovo)` | cambia nome |
 | `ReadOnly(nome)`, `ReadOnly(nome, b)` | è di sola lettura; lo cambia |

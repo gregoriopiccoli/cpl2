@@ -75,6 +75,12 @@ func bool IsDir(str! name) native
   -- ritorna: true solo per una cartella che c'e'
   -- esempio: os.IsDir(".") -> true
 
+func bool IsLink(str! name) native
+  -- Dice se un nome e' un collegamento simbolico. Exist e IsDir rispondono invece per quello che il collegamento indica.
+  --   name: il percorso
+  -- ritorna: true per un collegamento, anche se quello che indica non c'e'
+  -- esempio: os.IsLink(".") -> false
+
 func any Dir(str! name := "*", bool! files := true, bool! dirs := true, bool! split := false) native
   -- I nomi in una cartella, senza la cartella davanti e in ordine alfabetico.
   --   name: la cartella e un filtro: "doc/*.txt"; * qualunque testo, ? un carattere, *.* o niente dopo la barra: tutto

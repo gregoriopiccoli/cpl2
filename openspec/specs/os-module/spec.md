@@ -174,3 +174,11 @@ Un programma lanciato con `Exec` SHALL ricevere da cpl2 solo input, output ed er
 #### Scenario: su Linux
 - **WHEN** il programma esegue `? os.SystemInfo()["platform"] = os.PLATFORM_UNIX, " ", os.SLASH`
 - **THEN** stampa `true /`
+
+### Requirement: IsLink
+
+`os.IsLink(name)` SHALL dare `true` se `name` e' un collegamento simbolico, anche quando quello che indica non c'e', e `false` in ogni altro caso.
+
+#### Scenario: collegamento a una cartella
+- **WHEN** `legame` e' un collegamento alla cartella `vera`
+- **THEN** `os.IsLink("legame")` e `os.IsDir("legame")` danno `true`, e `os.IsLink("vera")` da' `false`

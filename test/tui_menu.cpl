@@ -1,0 +1,128 @@
+-- change tui-menu: menu, tasti rapidi, Frame, Input, Choose, List.styles
+import tui
+
+proc mostra(array[str]! r)
+  for each str! x in r
+    ? "|", x, "|"
+  end
+end
+
+class Prova(tui.Window)
+  var tui.MenuItem! apri := tui.MenuItem("Apri", "f3")
+  var tui.MenuItem! salva := tui.MenuItem("Salva", "ctrl-s")
+  var tui.MenuItem! esci := tui.MenuItem("Esci", "x")
+  var tui.MenuItem! nomi := tui.MenuItem("Per nome", checked := true)
+  var tui.MenuItem! giorni := tui.MenuItem("Per data", checked := false)
+  var tui.MenuBar! barra := tui.MenuBar([tui.Menu("File", [apri, salva, nil, esci]), tui.Menu("Vuoto"), tui.Menu("Ordina", [nomi, giorni])])
+  var tui.Field! campo := tui.Field(10)
+  proc Init()
+    title := "Prova"
+    grow := true
+    salva.enabled := false
+    Add(barra)
+    Add(tui.Frame("Dati", [campo]))
+  end
+  proc a() observer apri.chosen
+    ? "apri"
+  end
+  proc s() observer salva.chosen
+    ? "salva"
+  end
+  proc e() observer esci.chosen
+    ? "esci: ", tui.Confirm("Esco?")
+  end
+  proc n() observer nomi.chosen
+    nomi.checked := true
+    giorni.checked := false
+  end
+  proc d() observer giorni.chosen
+    ? "date"
+    nomi.checked := false
+    giorni.checked := true
+  end
+end
+
+? "--- aprire e scegliere"
+var Prova! p := Prova()
+mostra(tui.Play(p, [], 34, 9))
+mostra(tui.Play(p, ["f9"], 34, 9))
+for each str! r in tui.Screen().styles
+  ? "|", r, "|"
+end
+mostra(tui.Play(p, ["f9", "enter"], 34, 9))
+mostra(tui.Play(p, ["f9", "down"], 34, 9))        -- salta la voce spenta e la riga
+mostra(tui.Play(p, ["f9", "left"], 34, 9))
+mostra(tui.Play(p, ["f9", "left", "down", "enter", "f9", "left"], 34, 9))
+mostra(tui.Play(p, ["f9", "up", "enter"], 34, 9)) -- la finestra si apre dopo che il menu si e' chiuso
+
+? "--- tasti"
+tui.Play(p, ["f9", "esc"])
+? p.closed
+tui.Play(p, ["f9", "f9", "f3"])
+tui.Play(p, ["f9", "e", "enter", "enter"])        -- la prima lettera, poi Yes
+tui.Play(p, ["f9", "x", "esc"])                   -- il tasto della voce, a menu aperto
+tui.Play(p, ["ctrl-s"])                           -- spenta
+tui.Play(p, ["x", "f3"])                          -- x lo prende il campo
+? p.campo.text
+tui.Play(p, ["f9", "right", "down", "enter", "home", "end", " ", "q", "right", "end", "enter"])
+
+? "--- mouse"
+tui.Play(p, ["click 1 4", "click 3 5"])
+tui.Play(p, ["click 1 20", "click 4 20"])
+tui.Play(p, ["click 1 4", "click 1 20", "click 4 20"])        -- da un menu all'altro
+tui.Play(p, ["click 1 4", "click 4 5", "click 5 5", "click 8 30", "f3"])   -- spenta, riga, fuori: si chiude
+tui.Play(p, ["click 1 30", "f3"])                 -- la barra dove non c'e' un titolo
+
+? "--- schermo piccolo"
+for each tuple[int, int] m in [|12, 5|, |5, 3|, |1, 1|, |0, 0|, |34, 4|]
+  mostra(tui.Play(p, ["f9", "end"], m[0], m[1]))
+  ? "-"
+end
+
+? "--- la voce dal programma"
+p.salva.Press()
+p.salva.enabled := true
+p.salva.Press()
+p.barra.Open()                                    -- senza una finestra aperta non fa niente
+
+? "--- cornici una dentro l'altra"
+var tui.Window! w := tui.Window("w")
+w.Add(tui.Columns([tui.Frame("日本", [tui.Label("a"), tui.Frame("", [tui.Button("b")])]), tui.Frame("un titolo lungo", [tui.List(["x", "y"], 6, 2)])]))
+mostra(tui.Play(w, [], 32, 8))
+
+? "--- domande"
+class Chiede(tui.Window)
+  var tui.Button! nome := tui.Button("nome")
+  var tui.Button! quale := tui.Button("quale")
+  proc Init()
+    Add(nome)
+    Add(quale)
+  end
+  proc n() observer nome.pressed
+    var str r := tui.Input("Il nome", "Nuovo", "ab", 12)
+    ? "<", r, ">"
+  end
+  proc q() observer quale.pressed
+    ? tui.Choose("C'è già", ["Sì", "Tutti", "No"], "Copia")
+  end
+end
+var Chiede! c := Chiede()
+mostra(tui.Play(c, ["enter", "c"], 34, 9))
+tui.Play(c, ["enter", "c", "enter"])
+tui.Play(c, ["enter", "c", "esc"])
+tui.Play(c, ["enter", "tab", "enter"])
+tui.Play(c, ["enter", "tab", "tab", "enter"])
+mostra(tui.Play(c, ["tab", "enter", "right"], 34, 7))
+tui.Play(c, ["home", "tab", "tab", "enter", "enter"])
+w := Chiede()
+tui.Play(w, ["down", "enter", "enter", "enter", "right", "enter", "enter", "left", "enter", "enter", "esc"])
+
+? "--- gli stili delle righe"
+var tui.List! l := tui.List(["uno", "due", "tre", "quattro"], 7, 4)
+l.styles := ["m", "m", ""]
+w := tui.Window()
+w.Add(l)
+tui.Play(w, [], 11, 6)
+for each str! r in tui.Screen().styles
+  ? "|", r, "|"
+end

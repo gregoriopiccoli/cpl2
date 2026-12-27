@@ -115,6 +115,11 @@ bool esiste(const string& n){
   std::error_code ec;
   return !n.empty() && fs::exists(percorsoDi(n),ec);
 }
+// un collegamento simbolico, anche rotto (change tui-menu)
+bool collegamento(const string& n){
+  std::error_code ec;
+  return fs::is_symlink(fs::symlink_status(percorsoDi(n),ec));
+}
 bool cartella(const string& n){
   comincia();
   std::error_code ec;

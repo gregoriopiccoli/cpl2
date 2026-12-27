@@ -4930,6 +4930,10 @@ BUILTIN_FUNC(bool, IsDir, (P_NOTSTR(name)))
   RETURN_BOOL(sistema::cartella(name));
 END_BUILTIN(IsDir)
 
+BUILTIN_FUNC(bool, IsLink, (P_NOTSTR(name)))              // change tui-menu
+  RETURN_BOOL(sistema::collegamento(name));
+END_BUILTIN(IsLink)
+
 BUILTIN_FUNC(bool, Copy, (P_NOTSTR(f1), P_NOTSTR(f2)))
   RETURN_BOOL(sistema::copia(f1,f2));
 END_BUILTIN(Copy)

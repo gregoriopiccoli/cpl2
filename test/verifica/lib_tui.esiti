@@ -4,23 +4,30 @@
       1 argument row of term.Draw not proved
       1 argument start of str.Substr not proved
       1 argument text of term.Fit not proved
+      1 argument text of term.TextWidth not proved
       1 argument width of term.Fit not proved
-     24 index not proved
+      3 division by zero not proved
+     31 index not proved
+      2 invariant of ChoiceDialog not proved
       4 invariant of Columns not proved
       3 invariant of Dialog not proved
-      9 invariant of Panel not proved
+      2 invariant of Frame not proved
+      4 invariant of InputDialog not proved
+     12 invariant of MenuWindow not proved
+     10 invariant of Panel not proved
       4 invariant of Rows not proved
       7 invariant of Window not proved
       1 member FocusOn of Control not proved
-     32 operand not proved
-     74 overflow not proved
-      4 post not proved
-      2 pre of Paste not proved
+     49 operand not proved
+    108 overflow not proved
+      5 post not proved
+      3 pre of MenuBar.tui_colonna not proved
+      7 pre of Paste not proved
       1 pre of array.Remove not proved
       1 pre of smorza not proved
       3 pre of str.Left not proved
-     10 pre of str.Substr not proved
-     13 pre of term.Fit not proved
+     11 pre of str.Substr not proved
+     19 pre of term.Fit not proved
       1 pre of term.Key not proved
       3 pre of term.Style not proved
       1 pre of tui_caratteri not proved
@@ -30,34 +37,41 @@
       1 type of alto not proved
       1 type of attesa not proved
       1 type of b not proved
-      4 type of c not proved
+      5 type of c not proved
+      2 type of col not proved
       1 type of cursore not proved
+      2 type of d not proved
       1 type of dl not proved
       1 type of ds not proved
       2 type of element not proved
       1 type of first not proved
       1 type of h not proved
-      3 type of height not proved
-      2 type of i not proved
-      1 type of k not proved
+      4 type of height not proved
+      3 type of i not proved
+      2 type of k not proved
       1 type of larghi not proved
       1 type of largo not proved
-      1 type of left not proved
+      2 type of left not proved
       1 type of lines not proved
       1 type of m not proved
       4 type of p not proved
       1 type of pos not proved
       1 type of prec not proved
       2 type of ps not proved
-      3 type of r not proved
-     13 type of result not proved
+      4 type of r not proved
+     20 type of result not proved
       1 type of righe not proved
       2 type of s not proved
       1 type of sl not proved
+      1 type of sotto not proved
       1 type of ss not proved
+      1 type of stile not proved
       1 type of t not proved
-      2 type of testo not proved
-      1 type of top not proved
-      4 type of w not proved
-      3 type of width not proved
+      4 type of testo not proved
+      1 type of text not proved
+      2 type of top not proved
+      1 type of v not proved
+      1 type of viste not proved
+      5 type of w not proved
+      4 type of width not proved
       2 type of x not proved

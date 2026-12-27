@@ -3,7 +3,8 @@
 -- I tasti scendono con i metodi (Key, Mouse) fino al controllo che ha il fuoco; quello che succede si annuncia con gli
 -- eventi. A ogni giro si ridisegna tutto: Draw e' pure e da' righe e stili, e term.Draw scrive solo le differenze.
 -- I nomi che cominciano con tui_ sono interni: chi deriva da una classe non rischia di ridefinirli per caso.
--- Le maiuscole sono i nomi degli stili della libreria: T titolo, B pulsante, F fuoco, I campo, S riga scelta.
+-- Le maiuscole sono i nomi degli stili della libreria: T titolo, B pulsante, F fuoco, I campo, S riga scelta,
+-- M barra dei menu.
 import term
 import time
 
@@ -143,6 +144,10 @@ class Control
   end
   -- sposta il fuoco all'interno: false se non c'e' un altro posto in quel verso
   func bool! Next(int! direction)
+    result := false
+  end
+  -- un tasto che nessuno ha usato, offerto a tutti i controlli della finestra: true se era il suo
+  func bool! Shortcut(str! key)
     result := false
   end
 end
@@ -367,6 +372,7 @@ class List(Control)
   var array[str]! items := []
   var int! row := 0
   var int! first := 0                       -- la prima riga che si vede, prima di adattarla a row
+  var array[str]! styles := []              -- lo stile di ogni riga, una lettera; "" o niente: nessuno
   event moved(int! row)
   event chosen(int! row)
   proc Init(array[str]! items := [], int! width := 20, int! height := 5)
@@ -401,7 +407,13 @@ class List(Control)
       if i < items.Len
         var str! t := term.Fit(items[i], w)
         righe.Append(t)
-        stili.Append(iif(i <> tui_qui(), "", term.Fit("", t.Len, iif(focused, "F", "S"))))
+        var str! stile := " "
+        if i = tui_qui()
+          stile := iif(focused, "F", "S")
+        elseif i < styles.Len
+          stile := iif(styles[i] = "", " ", styles[i])
+        end
+        stili.Append(term.Fit("", t.Len, stile))
       end
     end
     var Block! b := Block()
@@ -502,6 +514,14 @@ class Panel(Control)
   end
   func bool! Key(str! key)
     result := current >= 0 and controls[current].Key(key)
+  end
+  func bool! Shortcut(str! key)
+    result := false
+    for each Control! c in controls
+      if not result
+        result := c.Shortcut(key)
+      end
+    end
   end
   func bool! Mouse(str! key, int! row, int! col)
     result := false
@@ -646,6 +666,44 @@ class Rows(Panel)
   end
 end
 
+-- scrive una cornice sul bordo di un disegno, con il titolo in alto
+proc tui_incornicia(Block! d, str! title) pure local
+  pre d.lines <> nil and d.styles <> nil
+  var int! height := d.lines.Len
+  var int! width := iif(height > 0, term.TextWidth(d.lines[0]), 0)
+  var int! w := tui_colonne(width - 2)
+  var str! t := iif(title = "" or w < 4, "", " " + term.Fit(title, tui_colonne(Min(w - 3, term.TextWidth(title)))) + " ")
+  var Block! b := Block()
+  b.lines := ["┌" + term.Fit("─" + t, w, "─") + "┐"]
+  b.styles := ["  " + term.Fit("", t.Len, "T")]
+  Paste(d, b, 0, 0)
+  b.styles := []
+  b.lines := ["└" + term.Fit("", w, "─") + "┘"]
+  if height > 1
+    Paste(d, b, height - 1, 0)
+  end
+  b.lines := ["│"]
+  for int r := 1 to height - 2
+    Paste(d, b, r, 0)
+    Paste(d, b, r, tui_colonne(width - 1))
+  end
+end
+
+-- come Rows, dentro una cornice
+class Frame(Rows)
+  var str! title := ""
+  proc Init(str! title := "", array[Control]! controls := [])
+    this.title := title
+    this.controls := controls
+    marginRows := 1
+    marginCols := 1
+  end
+  func Block! Draw() pure
+    result := inherited()
+    tui_incornicia(result, title)
+  end
+end
+
 -- uno accanto all'altro, con una colonna in mezzo
 class Columns(Panel)
   proc Init(array[Control]! controls := [], int! gap := 1)
@@ -750,29 +808,18 @@ class Window(Rows)
     top := Max(0, (screenHeight - height) div 2)
     Arrange()
   end
+  -- un click fuori dalla finestra, mentre e' quella in cima; riga e colonna dello schermo
+  proc tui_fuori(int! row, int! col)
+  end
   func Block! Draw() pure
     result := inherited()
-    var int! w := tui_colonne(width - 2)
-    var str! t := iif(title = "" or w < 4, "", " " + term.Fit(title, Min(w - 3, term.TextWidth(title))) + " ")
-    var array[str]! righe := ["┌" + term.Fit("─" + t, w, "─") + "┐"]
-    var array[str]! stili := ["  " + term.Fit("", t.Len, "T")]
-    var Block! b := Block()
-    b.lines := righe
-    b.styles := stili
-    Paste(result, b, 0, 0)
-    b.styles := []
-    b.lines := ["└" + term.Fit("", w, "─") + "┘"]
-    if height > 1
-      Paste(result, b, height - 1, 0)
-    end
-    b.lines := ["│"]
-    for int r := 1 to height - 2
-      Paste(result, b, r, 0)
-      Paste(result, b, r, tui_colonne(width - 1))
-    end
+    tui_incornicia(result, title)
   end
   func bool! Key(str! key)
     result := inherited(key)
+    if not result
+      result := Shortcut(key)
+    end
     if not result
       result := key = "tab" or key = "shift-tab" or key = "esc"
       if key = "esc"
@@ -901,6 +948,8 @@ proc giro(Window! w) local
       w.Key(k)
     elseif riga >= w.top and riga < w.top + w.height and colonna >= w.left and colonna < w.left + w.width
       w.Mouse(k, riga - w.top, colonna - w.left)
+    elseif k = "click"
+      w.tui_fuori(riga, colonna)
     end
   end
 end
@@ -955,6 +1004,333 @@ func array[str]! Play(Window! w, array[str]! keys, int! width := 80, int! height
   result := mostrato.lines
 end
 
+-- --- i menu ---
+
+-- una voce: il testo, il tasto che la sceglie senza aprire il menu ("f5", "ctrl-s") e l'evento chosen
+class MenuItem
+  var str! text := ""
+  var str! key := ""
+  var bool! enabled := true
+  var bool checked                          -- true o false: una voce da spuntare; la spunta la cambia il programma
+  event chosen()
+  proc Init(str! text, str! key := "", bool checked)
+    this.text := text
+    this.key := key
+    this.checked := checked
+  end
+  -- come se l'utente l'avesse scelta
+  proc Press()
+    if enabled
+      chosen()
+    end
+  end
+end
+
+-- un menu: le sue voci, con nil dove ci va una riga di separazione
+class Menu
+  var str! title := ""
+  var array[MenuItem]! items := []
+  proc Init(str! title, array[MenuItem]! items := [])
+    this.title := title
+    this.items := items
+  end
+end
+
+-- il nome di un tasto come si legge in un menu: ctrl-s e' Ctrl-S
+func str! tui_tasto(str! key) pure local
+  result := ""
+  var bool! inizio := true
+  for int i := 0 to key.Len - 1
+    var str! c := key.Substr(i, 1)
+    result := result + iif(inizio, c.Upper(), c)
+    inizio := c = "-"
+  end
+end
+
+-- la riga dei menu, di solito il primo controllo di una finestra. Non prende il fuoco: si apre con key o con un click
+class MenuBar(Control)
+  var array[Menu]! menus := []
+  var str! key := "f9"
+  var int! tui_aperto := -1
+  proc Init(array[Menu]! menus := [])
+    this.menus := menus
+    fill := true
+  end
+  proc Measure()
+    minWidth := tui_colonna(menus.Len)
+  end
+  -- la colonna dove comincia il titolo i
+  func int! tui_colonna(int! i) pure i >= 0 >> result >= 0
+    result := 0
+    for int k := 0 to Min(i, menus.Len) - 1
+      result := result + term.TextWidth(menus[k].title) + 2
+    end
+  end
+  -- il menu con il titolo in quella colonna; -1 se non c'e'
+  func int! tui_titolo(int! col) pure
+    result := -1
+    for int i := 0 to menus.Len - 1
+      if col >= tui_colonna(i) and col < tui_colonna(i + 1)
+        result := i
+      end
+    end
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var str! riga := ""
+    var str! stile := ""
+    for int i := 0 to menus.Len - 1
+      var str! t := " " + menus[i].title + " "
+      riga := riga + t
+      stile := stile + term.Fit("", t.Len, iif(i = tui_aperto, "F", "M"))
+    end
+    var int! w := tui_colonne(width)
+    var Block! b := Block()
+    b.lines := [term.Fit(riga, w)]
+    b.styles := [term.Fit(stile, w, "M")]
+    Paste(result, b, 0, 0)
+  end
+  -- apre il menu i; ritorna quando si e' chiuso, dopo l'evento della voce scelta
+  proc Open(int! i := 0)
+    if pila.Len > 0 and i >= 0 and i < menus.Len
+      var MenuWindow! m := MenuWindow(this, pila[pila.Len - 1])
+      m.tui_mostra(i)
+      try
+        Run(m)
+      finally
+        tui_aperto := -1
+      end
+      var MenuItem scelta := m.chosen
+      if scelta <> nil
+        scelta.Press()
+      end
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    var int! i := tui_titolo(col)
+    result := key = "click" and i >= 0
+    if result
+      Open(i)
+    end
+  end
+  func bool! Shortcut(str! key)
+    result := key = this.key and menus.Len > 0
+    if result
+      Open()
+    else
+      var MenuItem scelta
+      for each Menu! m in menus
+        for each MenuItem v in m.items
+          if v <> nil and scelta = nil
+            if v.enabled and v.key = key and key <> ""
+              scelta := v
+            end
+          end
+        end
+      end
+      if scelta <> nil
+        result := true
+        scelta.Press()
+      end
+    end
+  end
+end
+
+-- |riga, colonna| di c dall'angolo di p, che lo contiene anche in un altro pannello; nil se non c'e'
+func tuple[int, int] tui_dove(Panel! p, Control! c) pure local
+  for each Control! x in p.controls
+    if result = nil
+      if x = c
+        result := |x.top, x.left|
+      elseif (x is Panel)
+        var tuple[int, int] d := tui_dove(x, c)
+        if d <> nil
+          result := |x.top + d[0], x.left + d[1]|
+        end
+      end
+    end
+  end
+end
+
+-- un menu aperto: una finestra sotto il suo titolo. La apre MenuBar
+class MenuWindow(Window)
+  var MenuBar! tui_barra
+  var Window! tui_sotto
+  var int! tui_quale := 0
+  var int! tui_riga := -1                   -- la voce scelta; -1 se non se ne puo' scegliere nessuna
+  var int! tui_primo := 0                   -- la prima che si vede, se non ci stanno tutte
+  var MenuItem chosen
+  proc Init(MenuBar! barra, Window! sotto)
+    tui_barra := barra
+    tui_sotto := sotto
+  end
+  func array[MenuItem]! tui_voci() pure
+    result := tui_barra.menus[tui_quale].items
+  end
+  proc tui_mostra(int! i)
+    tui_quale := i
+    tui_barra.tui_aperto := i
+    tui_riga := -1
+    tui_primo := 0
+    tui_muovi(1)
+  end
+  func bool! tui_buona(int! i) pure
+    var array[MenuItem]! v := tui_voci()
+    result := false
+    if i >= 0 and i < v.Len
+      var MenuItem x := v[i]
+      if x <> nil
+        result := x.enabled
+      end
+    end
+  end
+  -- alla prossima voce che si puo' scegliere, girando in tondo
+  proc tui_muovi(int! verso)
+    var int! n := tui_voci().Len
+    var int! r := iif(tui_riga < 0 and verso < 0, 0, tui_riga)
+    var bool! trovata := false
+    for int k := 1 to n
+      if not trovata
+        r := (r + verso + n) mod n
+        trovata := tui_buona(r)
+      end
+    end
+    tui_riga := iif(trovata, r, -1)
+  end
+  proc Measure()
+    var int! testo := 0
+    var int! tasto := 0
+    for each MenuItem v in tui_voci()
+      if v <> nil
+        testo := Max(testo, term.TextWidth(v.text) + iif(v.enabled, 0, 2))
+        tasto := Max(tasto, term.TextWidth(v.key))
+      end
+    end
+    minWidth := testo + iif(tasto > 0, tasto + 2, 0) + iif(tui_spunte(), 2, 0) + 4
+    minHeight := tui_voci().Len + 2
+  end
+  func bool! tui_spunte() pure
+    result := false
+    for each MenuItem v in tui_voci()
+      if v <> nil
+        result := result or v.checked <> nil
+      end
+    end
+  end
+  proc tui_posto(int! screenWidth, int! screenHeight)
+    Measure()
+    var tuple[int, int] d := tui_dove(tui_sotto, tui_barra)
+    var int! r := tui_sotto.top
+    var int! c := tui_sotto.left
+    if d <> nil
+      r := r + d[0]
+      c := c + d[1]
+    end
+    width := Min(screenWidth, minWidth)
+    top := Min(r + 1, Max(0, screenHeight - 3))
+    height := Min(minHeight, Max(0, screenHeight - top))
+    left := Max(0, Min(c + tui_barra.tui_colonna(tui_quale), screenWidth - width))
+    var int! viste := Max(1, height - 2)
+    if tui_riga >= 0 and tui_riga < tui_primo
+      tui_primo := tui_riga
+    elseif tui_riga >= tui_primo + viste
+      tui_primo := tui_riga - viste + 1
+    end
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var int! w := tui_colonne(width - 2)
+    var array[MenuItem]! voci := tui_voci()
+    var str! linea := term.Fit("", w, "─")
+    var Block! b := Block()
+    var bool! spunte := tui_spunte()
+    for int r := 1 to height - 2
+      var int! i := tui_primo + r - 1
+      if i < voci.Len
+        var MenuItem v := voci[i]
+        if v = nil
+          b.lines := [linea]
+          b.styles := []
+        else
+          var str! t := " " + iif(spunte, iif(v.checked = true, "√ ", "  "), "") + iif(v.enabled, v.text, "(" + v.text + ")")
+          var str! k := tui_tasto(v.key) + " "
+          t := term.Fit(t, tui_colonne(w - term.TextWidth(k))) + k
+          b.lines := [t]
+          b.styles := [term.Fit("", t.Len, iif(i = tui_riga, "F", " "))]
+        end
+        Paste(result, b, r, 1)
+      end
+    end
+    tui_incornicia(result, "")
+  end
+  proc tui_scegli()
+    if tui_buona(tui_riga)
+      chosen := tui_voci()[tui_riga]
+      Close()
+    end
+  end
+  func bool! Key(str! key)
+    var int! n := tui_barra.menus.Len
+    result := true
+    if key = "esc" or key = tui_barra.key
+      Close()
+    elseif key = "left" or key = "right"
+      tui_mostra((tui_quale + iif(key = "left", n - 1, 1)) mod n)
+    elseif key = "up" or key = "down"
+      tui_muovi(iif(key = "up", -1, 1))
+    elseif key = "home" or key = "end"
+      tui_riga := iif(key = "home", -1, tui_voci().Len)
+      tui_muovi(iif(key = "home", 1, -1))
+    elseif key = "enter" or key = " "
+      tui_scegli()
+    else
+      var array[MenuItem]! voci := tui_voci()
+      var int! dove := -1
+      for int k := 1 to voci.Len                 -- il tasto rapido di una voce, o la prima lettera della prossima
+        var int! i := (Max(0, tui_riga) + k) mod voci.Len
+        if tui_buona(i)
+          var MenuItem! v := voci[i]
+          if v.key = key
+            tui_riga := i
+            tui_scegli()
+            dove := i
+          elseif dove < 0 and key.Len = 1 and v.text.Left(1).Lower() = key.Lower()
+            dove := i
+          end
+        end
+      end
+      if not closed and dove >= 0
+        tui_riga := dove
+      end
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    var int! i := tui_primo + row - 1
+    result := true
+    if key = "click" and row > 0 and row < height - 1 and tui_buona(i)
+      tui_riga := i
+      tui_scegli()
+    elseif key = "wheel-up" or key = "wheel-down"
+      tui_muovi(iif(key = "wheel-up", -1, 1))
+    end
+  end
+  -- su un altro titolo lo apre, altrove chiude
+  proc tui_fuori(int! row, int! col)
+    var tuple[int, int] d := tui_dove(tui_sotto, tui_barra)
+    var int! i := -1
+    if d <> nil
+      if row = tui_sotto.top + d[0]
+        i := tui_barra.tui_titolo(col - tui_sotto.left - d[1])
+      end
+    end
+    if i >= 0 and i <> tui_quale
+      tui_mostra(i)
+    else
+      Close()
+    end
+  end
+end
+
 -- --- finestre pronte ---
 
 -- la finestra di Message e Confirm
@@ -996,6 +1372,87 @@ func bool! Confirm(str! text, str! title := "", str! yes := "Yes", str! no := "N
   result := d.answer
 end
 
+-- la finestra di Input
+class InputDialog(Window)
+  var Field! field := Field(40)
+  var Button! tui_si
+  var Button! tui_no
+  var str value                             -- la risposta; nil se si rinuncia
+  proc Init(str! testo, str! title, str! value, int! width, str! ok, str! cancel)
+    this.title := title
+    field.minWidth := width
+    field.fill := true
+    field.text := value
+    field.pos := value.Len
+    tui_si := Button(ok)
+    tui_no := Button(cancel)
+    Add(Label(testo))
+    Add(field)
+    Add(Label())
+    Add(Columns([tui_si, tui_no], 2))
+  end
+  proc tui_accetta() observer tui_si.pressed
+    value := field.text
+    Close()
+  end
+  proc tui_rifiuta() observer tui_no.pressed
+    Close()
+  end
+  func bool! Key(str! key)
+    result := inherited(key)
+    if not result and key = "enter"         -- dal campo
+      result := true
+      tui_accetta()
+    end
+  end
+end
+
+-- chiede un testo; nil se si preme esc o il secondo pulsante
+func str Input(str! text, str! title := "", str! value := "", int! width := 40, str! ok := "OK", str! cancel := "Cancel")
+  var InputDialog! d := InputDialog(aCapo(text), title, value, width, ok, cancel)
+  Run(d)
+  result := d.value
+end
+
+-- la finestra di Choose
+class ChoiceDialog(Window)
+  var int! answer := -1
+  proc Init(str! testo, str! title, array[str]! buttons)
+    var array[Control]! pulsanti := []
+    this.title := title
+    for int i := 0 to buttons.Len - 1
+      var Button! b := Button(buttons[i])
+      pulsanti.Append(b)
+      ChoiceLink(b, this, i)                -- resta vivo finche' c'e' il pulsante che osserva
+    end
+    Add(Label(testo))
+    Add(Label())
+    Add(Columns(pulsanti, 2))
+  end
+end
+-- un pulsante e il suo numero
+class ChoiceLink
+  var Button! tui_pulsante
+  var ChoiceDialog! tui_finestra
+  var int! tui_numero := 0
+  proc Init(Button! b, ChoiceDialog! d, int! n)
+    tui_pulsante := b
+    tui_finestra := d
+    tui_numero := n
+  end
+  proc tui_premuto() observer tui_pulsante.pressed
+    tui_finestra.answer := tui_numero
+    tui_finestra.Close()
+  end
+end
+
+-- una domanda con quanti pulsanti si vuole: il numero di quello scelto, da 0; -1 con esc
+func int! Choose(str! text, array[str]! buttons, str! title := "")
+  var ChoiceDialog! d := ChoiceDialog(aCapo(text), title, buttons)
+  Run(d)
+  result := d.answer
+end
+
 func str! aCapo(str! text) pure local
   result := ""
   var str! sep := ""
@@ -1005,9 +1462,9 @@ func str! aCapo(str! text) pure local
   end
 end
 
--- i colori di una parte: title, button, focus, field, selected. I nomi dei colori sono quelli di term.Style
+-- i colori di una parte: title, button, focus, field, selected, menu. I nomi dei colori sono quelli di term.Style
 proc Theme(str! part, str fore, str back, bool! bold := false, bool! underline := false, bool! reverse := false)
-  var dict[str]! lettere := {"title":"T", "button":"B", "focus":"F", "field":"I", "selected":"S"}
+  var dict[str]! lettere := {"title":"T", "button":"B", "focus":"F", "field":"I", "selected":"S", "menu":"M"}
   if not lettere.Has(part)
     raise("tui.Theme: unknown part: " + part)
   end
@@ -1019,3 +1476,4 @@ Theme("button", bold := true)
 Theme("focus", reverse := true)
 Theme("field", underline := true)
 Theme("selected", bold := true)
+Theme("menu", reverse := true)
