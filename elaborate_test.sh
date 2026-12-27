@@ -551,11 +551,17 @@ caso_liste(){       # change reads-modifies: reads ? e modifies ? si riempiono s
   printf 'var int! x := 0\nproc cambia()\n  x := 1\nend\n' > q.cpl; cp m.cpl prima
   out="$("$E" --list m.cpl)"; uguale "list non scrive" "$(cat prima)" "$(cat m.cpl)"; contiene list 'm.cpl:10: reads of legge: variabile_uno' "$out"
   out="$("$E" --effects m.cpl 2>&1)"; uguale rc 1 $?
-  uguale firma 'proc tutte(int! n) modifies variabile_due, variabile_quattro, variabile_tre, variabile_uno reads nil local  -- firma' "$(sed -n 4p m.cpl)"
+  uguale firma 'proc tutte(int! n) modifies variabile_due, variabile_quattro, variabile_tre, variabile_uno reads variabile_uno local  -- firma' "$(sed -n 4p m.cpl)"
   contiene legge 'func int! legge() reads variabile_uno modifies nil' "$(cat m.cpl)"
   contiene "--effects non tocca i tipi" 'var ? s' "$(cat m.cpl)"
   contiene modulo 'proc fuori() modifies q reads variabile_uno' "$(cat m.cpl)"
   contiene resta 'proc boh() modifies ?' "$(cat m.cpl)"; contiene motivo 'modifies ? of boh left: line 18: a call that verify does not follow' "$out"
+}
+caso_liste_attributi(){   # change attributi-negli-effetti
+  printf 'var int yyy\nvar int xxx\nclass S\n  var int zzz\n  func int! add1(int! i) reads ? modifies ?\n    result:=i+1\n    xxx:=yyy\n    zzz:=xxx\n  end\nend\n' > m.cpl
+  out="$("$E" m.cpl 2>&1)"; uguale rc 0 $?
+  uguale firma '  func int! add1(int! i) reads xxx, yyy modifies this.zzz, xxx' "$(sed -n 5p m.cpl)"
+  "$(dirname "$E")/compiler" m.cpl; contiene verify 'modifies of S.add1 proved' "$("$(dirname "$E")/verify" --all m.pcd)"
 }
 caso_liste_righe(){  # una lista lunga va a capo con \; le righe del rapporto sono quelle del risultato
   { printf 'var int! '; for i in 1 2 3 4 5 6; do printf 'una_variabile_lunga_%s := 0%s' $i "$([ $i -lt 6 ] && echo ', ')"; done; printf '\nvar any f := nil\nproc p() modifies ?\n'; for i in 1 2 3 4 5 6; do printf '  una_variabile_lunga_%s := 1\n' $i; done; printf 'end\nproc boh() modifies ?\n  p()\n  f()\nend\n'; } > m.cpl

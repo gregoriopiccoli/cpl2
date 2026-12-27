@@ -295,12 +295,14 @@ end
 $ ./elaborate m.cpl
 m.cpl:3: modifies of leggi: letti
 m.cpl:6: modifies of prossimo: letti
-m.cpl:6: reads of prossimo: totale
+m.cpl:6: reads of prossimo: letti, totale
 m.cpl:10: modifies ? of avvisa left: line 11: a call that verify does not follow
 ```
 
-Le firme sono diventate `proc leggi() modifies letti` e `func int! prossimo(int! n) reads totale modifies letti`: quello che è in `modifies` non si ripete in
-`reads`. Una lista lunga va a capo con `\`. Se il codice contiene qualcosa che `verify` non sa seguire il `?` resta, con il motivo, e l'uscita è 1.
+Le firme sono diventate `proc leggi() modifies letti` e `func int! prossimo(int! n) reads letti, totale modifies letti`: una variabile letta
+e modificata compare in tutte e due. (`verify` accetta anche `reads totale modifies letti`, perché ciò che è in `modifies` si può anche leggere.) Una lista lunga va a capo con `\`. Se il codice contiene qualcosa che `verify` non sa seguire il `?` resta, con il motivo, e l'uscita è 1.
+
+In un metodo le liste contengono anche gli attributi, `modifies this.zzz, xxx`.
 
 `--effects` fa solo questo lavoro; `--list`, `--dry-run` e `--line` (la riga della firma) valgono come per i tipi. Le liste si riempiono dopo i tipi, e non
 cambiano l'impronta delle domande. Per rifare una lista quando il codice è cambiato si rimette il `?`; per vederla soltanto, `verify --effects`.

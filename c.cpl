@@ -6,10 +6,13 @@ var int yyy
 var int xxx
 
 class ipcSrv
-    
-  func int! add1(int! i) reads yyy modifies xxx
+
+  var int zzz 
+      
+  func int! add1(int! i) reads xxx, yyy modifies this.zzz, xxx
     result:=i+1
     xxx:=yyy
+    zzz:=xxx
   end  
   
   func int! fib(int! n)

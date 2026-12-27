@@ -821,6 +821,10 @@ typedef struct parserState {
 	// change reads-modifies: i nomi delle clausole, controllati a fine sorgente, e i moduli importati
 	struct nomeEffetto {char* nome;int riga,colonna;}* effNomi;
 	int nEffNomi,capEffNomi;
+	// change attributi-negli-effetti: i this.x delle firme della classe aperta, e la posizione dell'ultimo this
+	struct nomeEffetto* effAttr;
+	int nEffAttr,capEffAttr;
+	int effThisRiga,effThisColonna,effThisByte;
 	char** effModuli;
 	int nEffModuli,capEffModuli;
 	int clRiga,clColonna,clByte;                // l'ultimo token with, while o until
@@ -1746,6 +1750,7 @@ void classeDaScrivere(parserState* s,const char* frase){
 	emit(P_POP);
 	intervalloIniziale(s,a);
 }
+static void controllaEffettiThis(parserState* s,scope* c);
 void scopeChiudiClasse(parserState* s){
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].daScrivere==1 && s->scopi[s->nScopi-1].nMembri>1)
 		classeDaScrivereErrore(s,s->scopi[s->nScopi-1].daScrivereRiga,s->scopi[s->nScopi-1].daScrivereColonna,0);
@@ -1754,6 +1759,7 @@ void scopeChiudiClasse(parserState* s){
 			s->capClassi=s->capClassi?s->capClassi*2:8;
 			s->classi=realloc(s->classi,s->capClassi*sizeof(classeSospesa));
 		}
+		controllaEffettiThis(s,&s->scopi[s->nScopi-1]);    // change attributi-negli-effetti
 		classeSospesa* c=&s->classi[s->nClassi++];
 		c->pos=emit_pos();
 		scopeSospendi(s,&c->sc);
@@ -2856,6 +2862,47 @@ void effettiNome(parserState* s,const char* nome){
 	strcpy(e->nome,nome);
 	e->riga=riga;e->colonna=colonna;
 }
+// this.x (nome) o this ("") in una lista: solo nella firma di un metodo
+void effettiThisApri(parserState* s){
+	s->effThisRiga=s->thisRiga;s->effThisColonna=s->thisColonna;s->effThisByte=s->thisByte;
+}
+void effettiThis(parserState* s,const char* nome){
+	if (s->nScopi==0) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (!scopeInMetodo(s)){
+		errorePuro(s,s->effThisRiga,s->effThisColonna,s->effThisByte,"'%s' is allowed only in the lists of a method\n","this");
+		return;
+	}
+	int l=f->effetti?(int)strlen(f->effetti):0,byte,riga,colonna;
+	if (l>0 && f->effetti[l-1]!='=') effettiTesto(f,",");
+	effettiTesto(f,"this");
+	if (nome[0]=='\0') return;
+	effettiTesto(f,".");
+	effettiTesto(f,nome);
+	ultimoId(s,&riga,&colonna,&byte);
+	if (s->nEffAttr==s->capEffAttr){
+		s->capEffAttr=s->capEffAttr?s->capEffAttr*2:8;
+		s->effAttr=realloc(s->effAttr,s->capEffAttr*sizeof(*s->effAttr));
+	}
+	struct nomeEffetto* e=&s->effAttr[s->nEffAttr++];
+	e->nome=malloc(strlen(nome)+1);
+	strcpy(e->nome,nome);
+	e->riga=riga;e->colonna=colonna;
+}
+// alla fine della classe c: senza basi i suoi attributi si conoscono tutti (con le basi li controlla verify)
+static void controllaEffettiThis(parserState* s,scope* c){
+	for(int i=0;i<s->nEffAttr;i++){
+		struct nomeEffetto* e=&s->effAttr[i];
+		if (c && !c->haBasi && (scopeCerca(c,e->nome)<0 || elencoHa(c->cost,c->nc,e->nome))){
+			diagPos(e->riga,e->colonna,"'%s' is not a variable attribute of this class\n",e->nome);
+			s->errors++;
+		}
+		free(e->nome);
+	}
+	free(s->effAttr);
+	s->effAttr=NULL;
+	s->nEffAttr=s->capEffAttr=0;
+}
 // fine della funzione, con il suo scope ancora in cima
 void effettiChiudi(parserState* s){
 	if (s->nScopi<2) return;
@@ -2880,6 +2927,7 @@ static void controllaEffetti(parserState* s,int repl){
 		free(e->nome);
 	}
 	free(s->effNomi);
+	controllaEffettiThis(s,NULL);                      // una classe non finita, dopo un errore di sintassi
 	for(int i=0;i<s->nEffModuli;i++) free(s->effModuli[i]);
 	free(s->effModuli);
 	s->effNomi=NULL;s->effModuli=NULL;

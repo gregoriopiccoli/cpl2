@@ -2092,11 +2092,14 @@ change of the content through the name (`Val::radice`); aliases, parameters, att
 contents are still unknown after every call. After a resolved call only the variables the callee may modify become arbitrary (`effetti(&solo)`), also without
 clauses; loop heads and `try` still forget all of them. Fixed obligations `reads of f`/`modifies of f` (`obblighiEffetti`; `error:` or `reason:`);
 `verify --effects` prints the lists, `riempiListe` in `elaborate.cpp` puts them in place of `?` (`--effects`: only that). Checked with random programs: no
-`assert` proved by `verify` failed when run (~3600). Not done: attributes, content of parameters, redefinitions and implementations of abstracts bound by the
+`assert` proved by `verify` failed when run (~3600). Not done: attributes of other objects, content of parameters, redefinitions and implementations of abstracts bound by the
 clauses (so calls on a non-exact receiver, `this.m()` too, are unknown). Fixtures: `test/reads_modifies.cpl` (+ `geometria_rm.cpl`),
 `test/reads_modifies_err.cpl`, `test/verifica/effetti.cpl`, `caso_liste*` in `elaborate_test.sh`. Manuals: `docs/contratti in cpl2.md` 5.2, `docs/elaborazione in
 cpl2.md` 3.3. Spec: `function-effects` (plus requirements in `contract-verifier`, `elaborate-tool`, `elaborate-skill`); the change is archived as
 `2026-12-25-reads-modifies`.
+**Attributes** (change attributi-negli-effetti): in a method the lists also take `this.x` and `this` (all of them); compile errors at the end of the class (`controllaEffettiThis`, names only without bases). `verify`: the `Voce` `(nullptr, "this.x")` (`delRicevente`), translated to the receiver by whoever calls;
+`voceThis` is only where the value `this` comes from and is never recorded. `mioAttributo(u, n)`: 1 a non-const attribute, 0 not, -1 a base is not known. A method's code run elsewhere (contracts, states, invariants) names its own `this` through `voceMio()`. A missing attribute is `refuted` (owner's decision, 2026-12-27);
+attributes read by states and invariants count. Random programs: `effetti_casuali.py <first seed> <count> <dir> <interpreter> <verify>` (300 of them in `verify_test.sh`). Fixture: `test/verifica/effetti_attributi.cpl`. Spec: `function-effects`, `contract-verifier`, `elaborate-tool`; the change is archived as `2026-12-27-attributi-negli-effetti`.
 
 **Contract arrow** (change freccia-contratti): `A >> B` at the end of the signature line of a
 func/proc/method (after parameters, `<I>`, `local`/`pure`, `observer`) or of a `begin` line (after the

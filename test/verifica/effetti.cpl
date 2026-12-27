@@ -96,14 +96,14 @@ class C
   proc Init() modifies totale
     totale := 1
   end
-  proc cambia(int! i) modifies nil
+  proc cambia(int! i) modifies this.n
     n := i
     this.n := i
   end
   proc conta() modifies letti
     letti := n
   end
-  func int! get_doppio() reads totale
+  func int! get_doppio() reads totale, this.n
     result := n * totale
   end
 end

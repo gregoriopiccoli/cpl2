@@ -653,7 +653,7 @@ riga 19: array: index 5 out of range
 - `invariant cond` va all'inizio del corpo di un ciclo, o in una classe.
 - `pure`, dopo i parametri, dichiara una func senza effetti. Nei contratti si possono chiamare solo func `pure`.
 - `reads a, b` e `modifies c`, nello stesso punto, dicono quali variabili del modulo (o moduli importati) la funzione legge e modifica, comprese le
-  funzioni che chiama; `nil` è nessuna. Non si combinano con `pure`. Le controlla `verify`, non l'interprete; sono facoltative. Con `modifies ?` la
+  funzioni che chiama; `nil` è nessuna. In un metodo anche gli attributi: `modifies this.n`, o `this` per tutti. Non si combinano con `pure`. Le controlla `verify`, non l'interprete; sono facoltative. Con `modifies ?` la
   lista la scrive `elaborate`.
 - `test f(args) = valore` è una prova, eseguita solo con `-c` (o `--laws`). Scrivine per ogni func: è il modo previsto di
   provare il codice.

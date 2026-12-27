@@ -385,6 +385,25 @@ m:21: assert proved
 - Nella lista vanno le variabili del modulo, anche dichiarate dopo o prese con `from`, e i **moduli importati**: `modifies q` è qualunque cosa dello
   stato di `q` e dei moduli che `q` importa. Le costanti non contano. Un altro nome è un errore di compilazione: `'zz' is not a variable of this module nor
   an imported module`.
+- In un metodo ci vanno anche gli **attributi** del suo oggetto, scritti `this.x`; `this` da solo vuol dire "qualunque attributo":
+
+  ```cpl2
+  var int! operazioni := 0
+  class Conto
+    var int! saldo := 0
+    var dict[int]! voci := {}
+    proc versa(str! nome, int! n) reads operazioni, this.saldo, this.voci modifies operazioni, this.saldo, this.voci
+      saldo := saldo + n
+      voci[nome] := n
+      operazioni := operazioni + 1
+    end
+  end
+  ```
+
+  Un nome senza `this` è sempre una variabile del modulo. Contano gli attributi propri, ereditati e `local`; non le costanti. Se manca
+  un attributo l'obbligo è `refuted`: `error: not in the list: this.voci (line 7)`. Fuori da un metodo il compilatore dice `'this' is allowed
+  only in the lists of a method`. Un nome sbagliato, `'w' is not a variable attribute of this class`, lo dice il compilatore se la classe
+  non ha basi, altrimenti `verify`. Contano anche gli attributi letti dagli stati e dagli invarianti della classe.
 - `nil` è la lista vuota. Senza una clausola quel lato non è limitato: `modifies letti` da solo non dice niente sulle letture. Quello che è in `modifies` si
   può anche leggere.
 - Modificare vuol dire assegnare la variabile, passarla con `@`, o cambiarne il contenuto **attraverso il suo nome**: `conti["a"] := 1`, `conti.x := 1`,
@@ -407,7 +426,7 @@ Restano `not proved` le chiamate di un valore (`f()` con `f` una variabile), di 
 `this.m()` e `m()` dentro la classe), e l'accesso a un membro di un valore `any`, che potrebbe avere un accessore.
 
 **Limite:** le modifiche fatte attraverso un **altro nome** dello stesso oggetto non si contano: dopo `var dict[int] d := conti`, `d["a"] := 1` cambia
-anche `conti`; lo stesso vale per un parametro e per gli attributi di un oggetto. Per questo, dopo ogni chiamata, `verify` considera comunque sconosciuto il
+anche `conti`; lo stesso vale per un parametro e per gli attributi di un altro oggetto (`p.x := 1`, con `p` un parametro). Per questo, dopo ogni chiamata, `verify` considera comunque sconosciuto il
 contenuto degli oggetti: le clausole non rendono mai sbagliato un altro `proved`. Non si contano nemmeno gli invarianti che una classe derivata aggiunge.
 
 ---

@@ -56,7 +56,7 @@ eseguendo con `-c`.
 
 ## Le liste `reads ?` e `modifies ?`
 
-Anche queste le riempie il comando da solo, con le variabili del modulo che la funzione legge e modifica:
+Anche queste le riempie il comando da solo, con le variabili del modulo e, nei metodi, gli attributi (`this.x`) che la funzione legge e modifica:
 
 ```sh
 $CPL2/elaborate --effects prog.cpl

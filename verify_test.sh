@@ -243,5 +243,9 @@ else fallito "enum_casuali"; echo "$casuali" >&2; fi
 mkdir "$tmp/casuali_delega"
 if casuali=$(python3 "$qui/delega_casuali.py" 215 30 "$tmp/casuali_delega" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
 else fallito "delega_casuali"; echo "$casuali" >&2; fi
+# change attributi-negli-effetti: le liste di verify --effects contro quello che i metodi leggono e modificano davvero
+mkdir "$tmp/casuali_effetti"
+if casuali=$(python3 "$qui/effetti_casuali.py" 1 300 "$tmp/casuali_effetti" "$qui/interpreter" "$qui/verify"); then passati=$((passati+1))
+else fallito "effetti_casuali"; echo "$casuali" >&2; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

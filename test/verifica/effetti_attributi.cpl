@@ -1,0 +1,78 @@
+-- gli attributi di this in reads e modifies (change attributi-negli-effetti)
+var int! g := 0
+class Base
+  var int! n := 0
+  var dict[int]! voci := {}
+  const int! K := 3
+  var int! cache := 0 local
+  proc incr() modifies this.n
+    n := n + K
+  end
+  proc metti(str! k) modifies nil
+    voci[k] := g
+  end
+  proc metti2(str! k) reads g, this modifies this
+    this.voci.Clear()
+    cache := 1
+    n := g
+  end
+end
+class Punto
+  var int! x := 0
+end
+class D(Base)
+  var Punto! p := Punto()
+  with n > 0 Attivo
+    proc usa() modifies this.p, this.n
+      p.x := n
+    end
+  end
+  proc eredita() modifies this.n
+    inherited.incr()
+  end
+  proc sbaglia() modifies this.zz, this.K
+    ? Str(n), At("a", "b"), K
+  end
+  proc altro(Base! b) reads nil modifies nil
+    b.n := 1
+  end
+  proc me()
+    var D d := this
+    d.n := 1
+  end
+  proc rif()
+    tocca(@n)
+  end
+  proc lista()
+    if this.Attivo
+      ? this.p.x
+    end
+  end
+  proc incr() modifies this.n, this.p
+    inherited()
+    p := Punto()
+  end
+end
+class [T] G
+  var array[T]! e := []
+  var int! k := 0
+  proc add(T v) modifies this.e
+    e.Append(v)
+    k := e.Len
+    ? Chr(65)
+  end
+end
+proc tocca(int!@ r)
+  r := 1
+end
+var Base! o := Base()
+proc fuori() modifies o
+  o.incr()
+end
+proc nuovo()
+  var D! d := D()
+  d.n := 5
+  d.usa()
+  d.incr()
+  ? d.Attivo
+end

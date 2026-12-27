@@ -166,8 +166,13 @@ eff_apri ::= MODIFIES.                            {effettiApri(sState,2);}
 eff_lista ::= NIL.
 eff_lista ::= QUESTIONMARK.                       {effettiNome(sState,"?");}
 eff_lista ::= eff_nomi.
-eff_nomi ::= ID(value).                           {effettiNome(sState,value);dispose(&value);}
-eff_nomi ::= eff_nomi COMMA ID(value).            {effettiNome(sState,value);dispose(&value);}
+eff_nomi ::= eff_nome.
+eff_nomi ::= eff_nomi COMMA eff_nome.
+eff_nome ::= ID(value).                           {effettiNome(sState,value);dispose(&value);}
+// change attributi-negli-effetti: un attributo dell'istanza, o tutti
+eff_nome ::= eff_this.                            {effettiThis(sState,"");}
+eff_nome ::= eff_this DOT ID(value).              {effettiThis(sState,value);dispose(&value);}
+eff_this ::= THIS.                                {effettiThisApri(sState);}
 
 observer ::=.
 observer ::= OBSERVER.

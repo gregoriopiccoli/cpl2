@@ -1,0 +1,38 @@
+effetti_attributi:8: modifies of Base.incr proved
+effetti_attributi:9: operand proved assuming attributes
+effetti_attributi:9: overflow not proved
+  possible counterexample: this.n = -9223372036854775808, this.K = -1
+effetti_attributi:9: type of n proved
+effetti_attributi:11: modifies of Base.metti refuted
+  error: not in the list: this.voci (line 12)
+effetti_attributi:12: modifiable proved assuming containers
+effetti_attributi:12: type of element not proved
+  found any, expected int
+  possible counterexample: k = <other value>, this.voci = <other value>
+effetti_attributi:14: reads of Base.metti2 proved
+effetti_attributi:14: modifies of Base.metti2 proved
+effetti_attributi:15: modifiable proved assuming containers
+effetti_attributi:17: type of n not proved
+  found any, expected int!
+  possible counterexample: k = <other value>, this.voci = <other value>
+effetti_attributi:19: class Base proved
+effetti_attributi:22: class Punto proved
+effetti_attributi:25: operand proved assuming attributes
+effetti_attributi:26: modifies of D.usa proved
+effetti_attributi:27: modifiable proved assuming containers
+effetti_attributi:27: type of x proved
+effetti_attributi:30: modifies of D.eredita proved
+effetti_attributi:33: modifies of D.sbaglia refuted
+  error: 'zz' is not a variable attribute of D
+effetti_attributi:36: reads of D.altro proved
+effetti_attributi:36: modifies of D.altro proved
+effetti_attributi:37: modifiable proved assuming containers
+effetti_attributi:41: modifiable proved assuming containers
+effetti_attributi:51: modifies of D.incr proved
+effetti_attributi:55: class D proved
+effetti_attributi:59: modifies of G.add refuted
+  error: not in the list: this.k (line 61)
+effetti_attributi:69: modifies of fuori not proved
+  reason: line 70: a call that verify does not follow
+effetti_attributi:75: state of D.usa proved
+verify: 21 proved (2 assuming attributes, 5 assuming containers), 3 refuted, 4 not proved

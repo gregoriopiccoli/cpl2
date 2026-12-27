@@ -35,11 +35,11 @@ func int concreta(int i) <astratta> reads totale
 end
 class C
   var int n := 0
-  proc sposta(int i) modifies totale
+  proc sposta(int i) modifies totale, this.n
     n := i
     totale := i
   end
-  func int leggi() reads totale ...
+  func int leggi() reads this, totale ...
 end
 ... func C.leggi
   result := n + totale

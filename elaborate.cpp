@@ -1050,7 +1050,7 @@ static int deduciTipi(vector<string>& righe,int soloRiga,bool& cambiato){
 // --- reads ? e modifies ? (change reads-modifies) -----------------------------------------------
 // la lista la da' verify --effects: nessun assistente. Le righe lunghe si spezzano con '\'
 
-struct ListaIgnota { int riga,r,c; bool modifies; vector<string> altra; bool altraIgnota=false; };
+struct ListaIgnota { int riga,r,c; bool modifies; };
 static vector<ListaIgnota> listeIgnote(const Testo& T){
   vector<ListaIgnota> v;
   for (const Ist& q:T.ist) {
@@ -1059,11 +1059,6 @@ static vector<ListaIgnota> listeIgnote(const Testo& T){
     for (size_t j=1;j<t.size();j++) {
       if (t[j].k!='p' || t[j].s!="?" || t[j-1].k!='i' || (t[j-1].s!="reads" && t[j-1].s!="modifies")) continue;
       ListaIgnota x; x.riga=q.r0; x.r=t[j].r; x.c=t[j].c; x.modifies=t[j-1].s=="modifies";
-      if (!x.modifies) for (size_t k=1;k+1<t.size();k++) {       // cio' che e' in modifies si puo' anche leggere
-        if (t[k].k!='i' || t[k].s!="modifies") continue;
-        if (t[k+1].s=="?") x.altraIgnota=true;
-        for (size_t p=k+1;p<t.size() && t[p].k=='i';p+=2) { x.altra.push_back(t[p].s); if (p+1>=t.size() || t[p+1].s!=",") break; }
-      }
       v.push_back(x);
     }
   }
@@ -1107,12 +1102,6 @@ static int riempiListe(vector<string>& righe,int soloRiga,bool& cambiato){
       continue;
     }
     vector<string> v=elementi(p->second.second);
-    if (!x.modifies) {
-      vector<string> altra=x.altra;
-      auto m=liste.find({x.riga,true});
-      if (x.altraIgnota && m!=liste.end() && m->second.second.compare(0,11,"not known: ")!=0) altra=elementi(m->second.second);
-      v.erase(remove_if(v.begin(),v.end(),[&](const string& w){return find(altra.begin(),altra.end(),w)!=altra.end();}),v.end());
-    }
     string& riga=righe[x.r-1];
     string prima=riga.substr(0,x.c), dopo=riga.substr(x.c+1), tutta;
     size_t rientro=prima.find_first_not_of(" \t");

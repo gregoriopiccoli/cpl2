@@ -247,13 +247,13 @@ Il rapporto SHALL elencare gli obblighi `type of` che le sostituzioni aggiungono
 
 ### Requirement: Le liste reads ? e modifies ?
 
-`elaborate` SHALL sostituire il `?` di `reads ?` e `modifies ?` con la lista calcolata da `verify`, senza assistente, dopo i tipi e prima dei segni. In
-`reads` SHALL non ripetere cio' che e' in `modifies`. Una lista che supera la larghezza della riga SHALL continuare sulla riga dopo con `\`. `--effects`
+`elaborate` SHALL sostituire il `?` di `reads ?` e `modifies ?` con la lista calcolata da `verify`, senza assistente, dopo i tipi e prima dei segni. Una
+variabile letta e modificata SHALL comparire in tutte e due. Una lista che supera la larghezza della riga SHALL continuare sulla riga dopo con `\`. `--effects`
 SHALL fare solo questo.
 
 #### Scenario: due liste
 - **WHEN** la firma e' `func int! f(int! n) reads ? modifies ?` e la funzione legge `totale` e incrementa `letti`
-- **THEN** diventa `func int! f(int! n) reads totale modifies letti`
+- **THEN** diventa `func int! f(int! n) reads letti, totale modifies letti`
 
 #### Scenario: nessuna variabile
 - **WHEN** una proc con `modifies ?` non modifica variabili di moduli
@@ -306,3 +306,11 @@ Se il programma o un modulo importato importa `os`, `elaborate` SHALL eseguire t
 #### Scenario: senza --run
 - **WHEN** `elaborate` esamina un programma che importa `os`
 - **THEN** non lo esegue e scrive `not run: the program uses the module os (--run to run it)`
+
+### Requirement: Gli attributi nelle liste riempite
+
+Al posto di `reads ?` e `modifies ?` di un metodo `elaborate` SHALL scrivere anche gli attributi, come `this.x`, uno per uno.
+
+#### Scenario: un metodo con un attributo
+- **WHEN** `func int! add1(int! i) reads ? modifies ?` esegue `xxx := yyy` e `zzz := xxx`, con `zzz` attributo
+- **THEN** la firma diventa `func int! add1(int! i) reads xxx, yyy modifies this.zzz, xxx`

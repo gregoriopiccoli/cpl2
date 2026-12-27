@@ -550,10 +550,12 @@ struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool pa
 
 // change reads-modifies: che cosa una funzione puo' leggere e modificare delle variabili dei moduli. Si
 // raccoglie eseguendo in silenzio ogni unita' (calcolaEffetti), poi si chiude sulle chiamate. Una voce e'
-// (modulo, nome); (nullptr, "this") e' il contenuto del ricevente di un metodo, che chi chiama traduce.
+// (modulo, nome); (nullptr, "this.x") e' un attributo del ricevente di un metodo, che chi chiama traduce.
 // ignotoL/ignotoS: c'e' codice che verify non segue (il primo motivo), quindi l'insieme puo' non bastare
 typedef pair<Modulo*,string> Voce;
 static const Voce voceThis(nullptr,"this"), voceNessuna(nullptr,"");
+// change attributi-negli-effetti: "this.x" e' l'attributo x del ricevente. voceThis resta la provenienza di this stesso
+static bool delRicevente(const Voce& v){ return !v.first && v!=voceNessuna; }
 struct Punto { string unita; int riga=0; string testo; };
 struct Effetti {
   string nome;
@@ -596,6 +598,7 @@ struct Muto {
 };
 
 struct Unita {
+  int classeQui=-1;            // il CLASS o GENERIC_CLASS di un metodo
   shared_ptr<Effetti> eff=make_shared<Effetti>();   // change reads-modifies
   string nome;
   bool func=false, metodo=false, ok=true;
@@ -1288,6 +1291,7 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
 static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
 static bool membroLocale(const string& cls,const string& n);
+static int mioAttributo(const Unita& u,const string& n);
 static bool senzaPrint(const string& cls);
 static bool classeLetta(const string& cls);                // una classe non generica del modulo
 // change delega: n e' un attributo che la classe ha di suo; un attributo inoltrato (della tabella dell'interfaccia), con il
@@ -2784,7 +2788,11 @@ struct Esec {
   set<string> nomiFile;
   Punto qui(){ Punto p; p.unita=registro->nome; p.riga=registroRiga; return p; }
   void leggo(const Voce& v){ if (registro && v!=voceNessuna) registro->letti.insert({v,qui()}); }
-  void scrivo(const Voce& v){ if (registro && v!=voceNessuna) registro->scritti.insert({v,qui()}); }
+  void scrivo(const Voce& v){ if (registro && v!=voceNessuna && v!=voceThis) registro->scritti.insert({v,qui()}); }
+  // change attributi-negli-effetti: da dove viene this. Nel codice di un altro metodo eseguito qui (contratti, stati,
+  // invarianti) e' il ricevente. dThis: l'attributo n di un this che viene da b
+  Voce voceMio() const { return haThis?thisLegato.radice:voceThis; }
+  static Voce dThis(const Voce& b,const string& n){ return b==voceThis?Voce(nullptr,"this."+n):b; }
   void ignoto(bool l,bool s){
     Punto p=qui();
     int c=pcodeCorrente<(int)prg.size()?prg[pcodeCorrente].code:-1;
@@ -2963,7 +2971,12 @@ struct Esec {
       case P_LOAD_LOCAL: case P_LOAD_MODULE: case P_LOAD: case P_LOADREF: {
         if (x.code==P_LOAD_LOCAL && !predicato) break;
         int d=x.code==P_LOAD_MODULE?(M->variabili.count(n) && !M->costanti.count(n)) || M->daFrom.count(n)?doveSta(n):0:doveSta(n);
-        Voce v=d==1?Voce(M,n):d==2?voceThis:voceNessuna;
+        Voce v=d==1?Voce(M,n):voceNessuna;
+        if (d==2) {                                  // un membro: conta solo un attributo che puo' cambiare
+          int a=mioAttributo(*u,n);
+          if (a>0 || (a<0 && x.code==P_LOADREF)) v=dThis(voceMio(),n);
+          else if (a<0) ignoto(true,false);
+        }
         if (d==3) { ignoto(true,x.code==P_LOADREF); if (x.code==P_LOADREF) registro->attributi.insert(n); break; }
         leggo(v);
         if (x.code==P_LOADREF) registro->attributi.insert(n);
@@ -2973,12 +2986,12 @@ struct Esec {
       case P_STORE_MODULE: case P_STORE: case P_STORE_INIT: {
         int d=doveSta(n);
         if (d!=0) registro->attributi.insert(n);
-        if (d==1) scrivo(Voce(M,n)); else if (d==2) scrivo(voceThis);
+        if (d==1) scrivo(Voce(M,n)); else if (d==2 && mioAttributo(*u,n)!=0) scrivo(dThis(voceMio(),n));
         if (d==3) ignoto(false,true);
         muto=d!=3;
         break;
       }
-      case P_THIS: return voceThis;
+      case P_THIS: return voceMio();
       case P_LOADX: {
         const Val* r=sotto(0);
         if (!r) break;
@@ -2989,8 +3002,19 @@ struct Esec {
           leggo(Voce(q,n));
           return Voce(q,n);
         }
-        { InfoAttr a; string f, fc; if (istanzaQui(*r) && attributoInoltrato(r->di,n,a,f,fc)) { muto=true; return r->radice; } }
+        { InfoAttr a; string f, fc; if (istanzaQui(*r) && attributoInoltrato(r->di,n,a,f,fc)) {
+          muto=true;
+          if (r->radice!=voceThis) return r->radice;
+          if (f.empty()) { muto=false; return voceNessuna; }          // un get_x
+          leggo(dThis(voceThis,f));
+          return dThis(voceThis,f);
+        } }
         muto=membroNoto(*r,n) || r->natF=="V" || !genereFile(r->nativo,n).empty();
+        if (r->radice==voceThis) {                   // this.n
+          if (mioAttributo(*u,n)<=0) return voceNessuna;
+          leggo(dThis(voceThis,n));
+          return dThis(voceThis,n);
+        }
         return r->radice;
       }
       case P_STOREX: {
@@ -2999,11 +3023,13 @@ struct Esec {
         if (r->simbolo || r->tm) { scrivo(Voce(r->tm?M:r->simbolo,n)); muto=!conTipiWith; break; }
         muto=membroNoto(*r,n);
         registro->attributi.insert(n);
-        scrivo(r->radice);
+        if (r->radice!=voceThis) scrivo(r->radice);
+        else if (mioAttributo(*u,n)!=0) scrivo(dThis(voceThis,n));
         break;
       }
-      case P_SLICE: if (sotto(1)) return sotto(1)->radice; break;
-      case P_MULTISLICE: if (sotto(x.n)) return sotto(x.n)->radice; break;
+      // this[i] chiama Slice: da dove viene il suo risultato non si sa
+      case P_SLICE: if (sotto(1) && sotto(1)->radice!=voceThis) return sotto(1)->radice; break;
+      case P_MULTISLICE: if (sotto(x.n) && sotto(x.n)->radice!=voceThis) return sotto(x.n)->radice; break;
       case P_STORESLICE: if (sotto(2)) { scrivo(sotto(2)->radice); contenutoDi(*sotto(2)); } break;
       case P_MULTISTORESLICE: if (sotto(x.n+1)) { scrivo(sotto(x.n+1)->radice); contenutoDi(*sotto(x.n+1)); } break;
       case P_EQ: case P_NE: {
@@ -3030,7 +3056,7 @@ struct Esec {
     const Ins& x=prg[k];
     if (profondita==0) registroRiga=riga;
     pcodeCorrente=k;
-    bool muto=false;
+    bool muto=false, suThis=x.code==P_LOADX && !st.pila.empty() && cima().radice==voceThis;
     registraContenuto(x);
     Voce v=registraPcode(x,muto);
     int c=x.code;
@@ -3054,7 +3080,7 @@ struct Esec {
         c==P_LOADX || c==P_SLICE || c==P_MULTISLICE) cima().radice=v;
     if (c==P_THISMODULE) cima().tm=true;
     // change delega
-    if (c==P_LOAD || c==P_LOADX) cima().attrLocale=u->metodo && !u->classe.empty() && membroLocale(u->classe,n) && (c==P_LOADX?v==voceThis:doveSta(n)==2);
+    if (c==P_LOAD || c==P_LOADX) cima().attrLocale=u->metodo && !u->classe.empty() && membroLocale(u->classe,n) && (c==P_LOADX?suThis:doveSta(n)==2);
   }
 
   // le variabili stabili del modulo di questo Esec (anche mentre e' corrente un altro modulo)
@@ -8651,6 +8677,7 @@ static void dividiInUnita(){
     u.metodo=classe>=0;
     u.nome=u.metodo?nomeClasse+"."+prg[k].op:prg[k].op;
     if (u.metodo && prg[classe].code==P_CLASS) u.classe=nomeClasse;
+    u.classeQui=classe;
     u.inizio=k;
     u.fine=fineDi[k];
     auto gen=generiche.find(k);
@@ -9924,7 +9951,7 @@ static void preparaUnita(Esec& e,const Unita& u){
   if (u.func) { Var r; r.t=u.ris; r.tv=conNil(u.ris); r.cls=u.risCls; r.ts=u.risTs; r.v=vNil(); e.st.vars["result"]=r; }
   // change attributi-verify: in un metodo di una classe del modulo this e' sempre lo stesso oggetto
   // (un'istanza della classe o di una derivata), cosi' i suoi attributi si ritrovano
-  if (u.metodo && !u.classe.empty()) { e.haThis=true; e.thisLegato=vOpaco(); e.thisLegato.di=u.classe; e.segnaClasseDi(e.thisLegato,e.idTermine(e.thisLegato)); }
+  if (u.metodo && !u.classe.empty()) { e.haThis=true; e.thisLegato=vOpaco(); e.thisLegato.radice=voceThis; e.thisLegato.di=u.classe; e.segnaClasseDi(e.thisLegato,e.idTermine(e.thisLegato)); }
   // change stati-verify: un parametro dichiarato C.Nome (con -c controllato alla chiamata) e' nil o
   // un'istanza nello stato
   for (const Parm& p:u.parms) {
@@ -10044,6 +10071,34 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
 static const MembroClasse* membroDi(const TabClasse& t,const string& n){
   for (const MembroClasse& m:t.layout) if (m.nome==n) return &m;
   return nullptr;
+}
+
+// change attributi-negli-effetti: n e' un attributo non costante della classe del metodo u: 1 si', 0 no, -1 non si sa
+// (una base che non si conosce). Di una classe generica si guardano le dichiarazioni nel suo corpo
+static bool basiLette(const string& cls,int prof=0){
+  auto it=classiLette.find(cls);
+  if (it==classiLette.end() || !it->second.basiNote || prof>100) return false;
+  for (const string& b:it->second.eredita)
+    if (classiLette.count(b)?!basiLette(b,prof+1):!tabellaClasse(cls).altri) return false;
+  return true;
+}
+static int mioAttributo(const Unita& u,const string& n){
+  if (!u.metodo || u.classeQui<0) return 0;
+  if (!u.classe.empty()) {
+    const TabClasse& t=tabellaClasse(u.classe);
+    if (const MembroClasse* m=membroDi(t,n)) return !m->metodo && !m->costante;
+    return t.incerto && !basiLette(u.classe)?-1:0;
+  }
+  int r=0;
+  bool basi=false;
+  for (int k=u.classeQui+1;k<fineDi[u.classeQui];k++) {
+    int c=prg[k].code;
+    if (c==P_FUNC || c==P_PROC) { if (prg[k].op==n) return 0; k=fineDi[k]; continue; }
+    if (c==P_VAR && prg[k].op==n) r=1;
+    if (c==P_CONST && prg[k].op==n) return 0;
+    if (c==P_INHERIT) basi=true;
+  }
+  return r || !basi?r:-1;
 }
 
 // ---- change delega
@@ -10305,7 +10360,7 @@ static void calcolaEffetti(){
         for (int s=0;s<2;s++) {
           auto& a=s?E.scritti:E.letti;
           for (auto& [v,p]:s?c->scritti:c->letti) {
-            const Voce& w=v==voceThis?ric:v;
+            const Voce& w=delRicevente(v) && ric!=voceThis?ric:v;
             if (w!=voceNessuna && a.insert({w,p}).second) cambiato=true;
           }
           bool& ig=s?E.ignotoS:E.ignotoL;
@@ -10345,7 +10400,7 @@ static void obblighiAccessori(){
       o.riga=rigaFirma(u); o.seq=-1; o.nome=n+(s?" changes no module variable":" changes nothing visible");
       o.ok="true"; o.cattivo="false"; o.negato=true; o.pc="true"; o.approx=false; o.ctx=make_shared<Ctx>();
       set<string> visti;
-      for (auto& [v,p]:E.scritti) if (v!=voceThis) visti.insert(v.first==M?v.second:v.first?v.first->nomeQ+"."+v.second:v.second);
+      for (auto& [v,p]:E.scritti) if (!delRicevente(v)) visti.insert(v.first==M?v.second:v.first?v.first->nomeQ+"."+v.second:v.second);
       if (!s) for (const string& w:E.attributi) {
         // solo il nome si conosce: conta come local se lo e' qui e nessun'altra classe ne ha uno visibile
         bool locale=membroLocale(cls,w), variabile=M->variabili.count(w) && !membroDi(t,w);
@@ -10391,7 +10446,7 @@ static string dove(const Punto& p,const string& unita){
 }
 static string elencoVoci(const map<Voce,Punto>& m){
   set<string> s;
-  for (auto& [v,p]:m) if (v!=voceThis) s.insert(nomeInClausola(v));
+  for (auto& [v,p]:m) s.insert(delRicevente(v)?v.second:nomeInClausola(v));
   string r;
   for (const string& x:s) r+=(r.empty()?"":", ")+x;
   return r;
@@ -10447,14 +10502,28 @@ static void obblighiEffetti(){
       }
       map<string,Punto> fuori;
       for (auto& [v,p]:s?E.scritti:E.letti) {
-        if (v==voceThis) continue;
+        const bool mio=delRicevente(v);
         bool si=false;
         for (const string& a:ammessi) {
-          if (v.first==&principale && v.second==a) si=true;
-          Modulo* q=v.first==&principale?nullptr:moduloDiClausola(a);
+          if ((mio || v.first==&principale) && v.second==a) si=true;
+          if (mio && a=="this") si=true;
+          Modulo* q=mio || v.first==&principale?nullptr:moduloDiClausola(a);
           if (q && raggiunge(q,v.first)) si=true;
         }
-        if (!si) fuori.insert({v.first==&principale?v.second:v.first->nomeQ+"."+v.second,p});
+        if (!si) fuori.insert({mio || v.first==&principale?v.second:v.first->nomeQ+"."+v.second,p});
+      }
+      // change attributi-negli-effetti: un this.x che non e' un attributo della classe
+      string estraneo; int e=1;
+      for (const string& a:liste[s]) if (a.compare(0,5,"this.")==0) {
+        int c=mioAttributo(*u,a.substr(5));
+        if (c<=0 && (estraneo.empty() || (c==0 && e<0))) { estraneo=a.substr(5); e=c; }
+      }
+      if (!estraneo.empty() && (e==0 || fuori.empty())) {
+        o.fisso=e;
+        o.errore=e==0?"'"+estraneo+"' is not a variable attribute of "+u->nome.substr(0,u->nome.find('.'))
+                     :"a base of "+u->nome.substr(0,u->nome.find('.'))+" is not known: "+estraneo+" may not be one of its attributes";
+        obblighi.push_back(o);
+        continue;
       }
       const bool ig=s?E.ignotoS:E.ignotoL;
       o.fisso=!fuori.empty()?0:ig?-1:1;

@@ -28,3 +28,14 @@ end
 --   syntax error: unexpected end of line, expected a name, 'nil' or '?'
 -- var int reads := 1
 --   syntax error: unexpected reserved word 'reads', expected a name, 'with', 'not' or '|'
+-- change attributi-negli-effetti
+-- proc q() modifies this.a
+-- end
+--   'this' is allowed only in the lists of a method
+-- class C
+--   const int k := 1
+--   proc m() modifies this.k reads this.w
+--   end
+-- end
+--   'k' is not a variable attribute of this class
+--   'w' is not a variable attribute of this class
