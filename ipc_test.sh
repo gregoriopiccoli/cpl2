@@ -297,6 +297,38 @@ def pochi():
     resource.setrlimit(resource.RLIMIT_NOFILE, (40, 40))
 esito('forgotten proxies', '300\n', fine(subprocess.Popen([INT, '-c', 'dimenticati'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=pochi)))
 
+# --- change modulo-time: i timer scattano durante Serve, anche mentre qualcuno chiama
+compila('battito', '''import ipc
+import time
+class S
+  var int! n := 0
+  var time.Timer! t := time.Timer(100)
+  func int volte()
+    result := n
+  end
+  proc s() observer t.elapsed
+    n := n + 1
+    if n = 8
+      ipc.Object("battito").Unregister2()
+    end
+  end
+  proc Unregister2()
+    t.Stop()
+  end
+end
+var S! s := S()
+var ipc.Server! r := ipc.Register("battito", s)
+var int! k := ipc.Serve(350)
+? k, " ", s.n >= 2 and s.n <= 3
+r.Unregister()
+s.t.Stop()
+s := S()
+r := ipc.Register("battito", s)
+ipc.Serve(1500)
+? s.n, " ", s.t.Active()
+''')
+esito('timers during Serve', '0 true\n8 false\n', fine(lancia('battito')))
+
 # --- la cartella deve essere privata
 os.chmod(REG, 0o755)
 compila('cartella', 'import ipc\n? ipc.Servers()\n')

@@ -63,6 +63,7 @@ standard input: funziona anche con `cat dati.txt | ./cpl2 prog`.
 | tasti funzione | `f1` ... `f12` |
 | con modificatori | davanti, in quest'ordine: `ctrl-`, `alt-`, `shift-`. `ctrl-s`, `alt-x`, `shift-tab`, `ctrl-shift-up` |
 | la finestra è cambiata | `resize` (sezione 8) |
+| è scattato un `time.Timer` | `timer`: è il momento di ridisegnare (`docs/moduli in cpl2.md` 4.11). Solo se il programma ne ha accesi |
 
 Un carattere ha `k.Len = 1`, tutti gli altri nomi sono più lunghi.
 

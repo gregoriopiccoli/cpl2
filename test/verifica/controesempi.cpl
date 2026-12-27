@@ -515,3 +515,8 @@ prova(term_mod.aspetta, -1)
 prova(term_mod.riempi, "x")
 prova(term_mod.stile)
 prova(term_mod.colore)
+-- change modulo-time
+import timer
+prova(timer.aspetta, -1)
+prova(timer.nuovo, -1)
+prova(timer.nuovo, 0)

@@ -1,0 +1,16 @@
+-- change modulo-time: senza time.Timer le attese non toccano il programma
+import time
+import term
+var int! n := 0
+proc cambia()
+  n := 5
+end
+proc aspetta()
+  n := 2
+  time.Sleep(50)
+  assert n = 2
+  term.Key(10)
+  assert n = 2
+  ? time.DateTime(), time.ClockTime(), time.Seconds()
+  assert n = 2
+end

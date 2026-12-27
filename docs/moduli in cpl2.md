@@ -296,7 +296,7 @@ file:
 
 | modulo | contenuto |
 |---|---|
-| `time` | `time.Date(utc := false)`: la data di oggi; `time.Milliseconds()`: millisecondi dall'avvio |
+| `time` | la data e l'ora di adesso, le attese e i timer: `Date`, `ClockTime`, `DateTime`, `Seconds`, `Milliseconds`, `Sleep`, la classe `Timer` (sezione 4.11) |
 | `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)`, nomi e date dei file e il tipo `file.Pipe` (sezione 4.9) |
 | `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
 | `param` | gli argomenti della riga di comando: `Args`, `Opt`, `Val`, `Param`, `Count`, `RunningProgram`, `WorkingPath` (sezione 4.7) |
@@ -983,6 +983,67 @@ end
 - `TextWidth` e `Fit` misurano e incolonnano un testo; sono `pure`.
 - Il terminale torna com'era in ogni caso, anche dopo un errore. Quello che si stampa con `?` intanto compare dopo la chiusura.
 - Per finestre, campi e pulsanti c'è la libreria `tui`, scritta in cpl2 in `lib/tui.cpl`: `docs/tui in cpl2.md`.
+
+### 4.11 Il modulo `time`
+
+| nome | cosa dà |
+|---|---|
+| `time.Date(utc := false)` | la data di oggi |
+| `time.ClockTime(utc := false)` | l'ora, con i millisecondi |
+| `time.DateTime(utc := false)` | data e ora |
+| `time.Seconds()` | i secondi dal 1970-01-01, UTC |
+| `time.Milliseconds()` | i millisecondi dall'avvio dell'interprete; non torna mai indietro, serve a misurare |
+| `time.Sleep(milliseconds)` | ferma il programma |
+| `time.Timer(interval := 0, once := false, at)` | un oggetto che emette l'evento `elapsed` a tempo |
+
+Con `utc := false` l'ora è quella del computer. I calcoli su date e ore (`AddDays`, `SecondsTo`, `Format`...) sono metodi dei valori.
+
+**I timer.** Si ascolta l'evento `elapsed` come ogni altro evento (`docs/eventi in cpl2.md`):
+
+```cpl2
+import time
+
+class Battito
+  var int! n := 0
+  var time.Timer! t := time.Timer(100)
+  proc batte() observer t.elapsed
+    n := n + 1
+    ? "battito ", n
+    if n = 3
+      t.Stop()
+    end
+  end
+end
+
+var Battito! b := Battito()
+time.Sleep(600)
+? b.t.Active()
+```
+
+```output
+battito 1
+battito 2
+battito 3
+false
+```
+
+- Un timer scatta **solo mentre il programma aspetta**: in `time.Sleep`, in `term.Key` (quindi durante `tui.Run`) e in `ipc.Serve`. Mai fra due
+  istruzioni: una variabile non cambia sotto gli occhi di chi la sta usando. Durante un calcolo lungo si scatta in ritardo, e gli scatti
+  persi diventano uno solo. `time.Sleep(0)` fa scattare quelli scaduti.
+- `t.interval` si legge e si assegna, in millisecondi: assegnarlo fa ripartire il conto, `0` spegne, come `t.Stop()`. `t.Active()` dice se è acceso.
+- `once := true` scatta una volta e si spegne; il suo osservatore può riaccenderlo con `t.interval := n`.
+- `at` è l'ora del primo scatto, un `datetime` o un `clocktime`: `time.Timer(at := #18:30#)`. Un `clocktime` già passato vale per domani, un
+  `datetime` già passato scatta alla prima attesa. Dopo si continua ogni `interval`, se c'è.
+- Finché il suo osservatore lavora un timer non scatta di nuovo, anche se l'osservatore aspetta. Gli altri sì.
+- Un timer acceso resta vivo anche se nessuna variabile lo tiene, e con lui chi lo osserva: si spegne con `Stop()`. La fine del programma non lo aspetta.
+- Un errore in un osservatore arriva a chi stava aspettando; il timer resta acceso.
+- `t.Fire()` emette `elapsed` subito: serve alle prove. Una copia (`Clone`) e un timer riletto con `Retrieve` sono spenti.
+- Con un timer nel programma `verify` tratta `time.Sleep` e `term.Key` come codice che non vede; senza, sa che non cambiano niente.
+
+| errore | messaggio |
+|---|---|
+| un'attesa negativa | `Sleep: milliseconds is negative` |
+| un intervallo negativo | `Timer: interval is negative` |
 
 ---
 

@@ -280,6 +280,8 @@ errori a runtime. Una variabile o un attributo `const` si osserva come gli altri
 
 In `Init` conviene assegnarla **per ultima**: da quel momento l'oggetto può essere chiamato, e gli altri attributi devono essere pronti.
 
+Un evento che parte da solo, a tempo, è `elapsed` di un `time.Timer`: `docs/moduli in cpl2.md` 4.11.
+
 ## 4. Quanto vive un collegamento
 
 **L'oggetto osservato tiene vivi i suoi osservatori.** Un pannello che nessuna variabile nomina continua a girare finché esiste il

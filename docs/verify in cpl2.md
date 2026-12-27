@@ -1120,6 +1120,7 @@ con argomenti posizionali dà:
    `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param`, `param.Val`, `file.Time`, `os.ReadOnly`, `os.Exec`, `os.Wait`, `os.UserName`, `term.Key`, `term.Width`, `term.Height`, `term.MouseRow` e `term.MouseCol`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
    `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc`, `zip`, `os` e `term` (tranne `TextWidth` e `Fit`) e i metodi di `File`, `Pipe`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
+   `time.Sleep` e `term.Key` possono cambiare le variabili solo se un modulo usa `time.Timer`, i cui osservatori girano durante le attese;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
    controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
    `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).

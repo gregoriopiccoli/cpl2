@@ -100,3 +100,11 @@ Una finestra con `interval` maggiore di 0 SHALL emettere `tick()` circa ogni `in
 #### Scenario: scrivere un nome
 - **WHEN** si esegue `tui.Play(Saluto(), ["A", "d", "a"], 40, 8)`
 - **THEN** il risultato ha 8 righe larghe 40 colonne e una contiene `Ada`
+
+### Requirement: I timer durante tui.Run
+
+Durante `tui.Run` i timer del programma SHALL scattare, e dopo ogni scatto lo schermo SHALL essere ridisegnato. I controlli SHALL NOT ricevere un tasto per questo.
+
+#### Scenario: un osservatore cambia un'etichetta
+- **WHEN** l'osservatore di un `time.Timer(1000)` assegna `ora.text` mentre la finestra e' aperta
+- **THEN** la finestra mostra il testo nuovo senza che si prema un tasto

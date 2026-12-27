@@ -56,6 +56,7 @@ FNR==1 { chiudiFirma(); modulo=FILENAME; sub(/\.cpl$/,"",modulo); classe="" }
 /^type / { alias=$NF; tipo=$0; sub(/^type +/,"",tipo); sub(/ +[^ ]+$/,"",tipo) }
 /^class / { classe=$2; sub(/\(.*/,"",classe); if (modulo!="builtin") print modulo, classe > "nomi.descritti" }
 /^end/ { chiudiFirma(); classe="" }
+/^ *event / { chiudiFirma() }
 /^const / { print modulo, $3 > "nomi.descritti" }
 /^ *(func|proc) / {
   chiudiFirma()
@@ -96,10 +97,14 @@ cat commenti.errori >&2
 
 # le firme: Clone di un istanza non e' nella tabella di verify, la stampa l'interprete
 printf 'class Prova\nend\nvar any p := Prova()\n? p.Clone\n' > clone.cpl
+# e la classe time.Timer, scritta in cpl2 (change modulo-time): le sue firme, senza gli eventi
+printf 'import time\nvar any t := time.Timer()\n' > timer.cpl
+for m in Init get_interval set_interval Active Stop Fire; do printf '? "Timer %s ", t.%s\n' $m $m; done >> timer.cpl
 { VERIFY_FIRME=1 "$qui/cpl2-verify"
   "$qui/cpl2-comp" clone.cpl && printf 'instance Clone %s\n' "$("$qui/cpl2" clone)"
+  "$qui/cpl2-comp" timer.cpl && "$qui/cpl2" timer | sed 's/<methf /<func /;s/<methp /<proc /;s/time\.//;s/ -- pcode>/ -- built-in>/'   # non stampa i default
 } | sed 's/ <\(.*\) -- built-in>$/ \1/' | sort > firme.attese
-sort firme.descritte > firme.ordinate
+sed '/^Timer /s/:=[^,)]*//g' firme.descritte | sort > firme.ordinate
 diff firme.attese firme.ordinate >&2
 esito $? "signatures (< in the interpreter, > described)"
 

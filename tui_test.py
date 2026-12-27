@@ -198,5 +198,36 @@ esito('Run: the error', True, 'maschera:18: rotto' in p.v.normale); p.via()
 r = subprocess.run([INT, *OPZ, 'maschera'], capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
 esito('Run: no terminal', (0, True), (r.returncode, r.stdout.startswith('fine false  false ') and len(r.stdout) > 25))
 
+# change modulo-time: un time.Timer durante Run
+compila('conta', '''import tui
+import time
+class C(tui.Window)
+  var tui.Field! f := tui.Field(5)
+  var tui.Label! l := tui.Label("t0")
+  var int! n := 0
+  var time.Timer! t := time.Timer(100)
+  proc Init()
+    Add(f)
+    Add(l)
+  end
+  proc s() observer t.elapsed
+    n := n + 1
+    l.text := "t" + Str(n)
+    if n = 3
+      tui.Message("tre")
+    end
+  end
+end
+var C! c := C()
+tui.Run(c)
+? "campo <", c.f.text, ">"
+''')
+open('conta.sh', 'w').write(f'#!/bin/sh\nexec "{INT}" -c -p "{os.environ["LIB"]}" conta\n'); os.chmod('conta.sh', 0o755)
+vero, INT = INT, os.path.abspath('conta.sh'); p = Prog(None, opzioni=(), col=30, rig=9); INT = vero
+T = lambda: '\n'.join(''.join(c[0] for c in p.v.riga(r)) for r in range(9))
+p.aperto(); esito('Timer: a dialog opened by an observer', True, p.leggi(lambda: 'tre' in T(), 10))
+p.premi('\r'); esito('Timer: the window is redrawn', True, p.leggi(lambda: 't6' in T(), 10)); p.premi('\x1b')
+esito('Timer: no key reaches the field', (0, True), (p.fine(), 'campo <>' in p.v.normale)); p.via()
+
 print(f'tui_test: {passati} passed, {falliti} failed', file=sys.stderr)
 sys.exit(1 if falliti else 0)

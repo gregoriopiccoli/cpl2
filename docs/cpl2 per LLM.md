@@ -835,7 +835,9 @@ true false
   riga), `ReadAll`, `Write(testo, newline := true)` (**va a capo**; `f.Write(s, false)` no), `WriteLine`, `Eof`, gli stati `Opened`, `Closed`, `Readable`, `Writable` (`f.Opened`, `state f.Opened`, tipo `file.File.Opened`), `Save(valore)`, `Retrieve(fallback)`,
   `SaveTerm()`, `RetrieveTerm()` (fine di un gruppo di valori: lì `Retrieve(fallback)` dà `fallback`, o `nil`, e non avanza),
   `SaveHeader(nome, major, minor)`, `RetrieveHeader(nome, major, minor, raiseerror)` (`bool`), `QueryHeader(@nome, @major, @minor)` (`bool`).
-- **`time`**: `time.Date()` è la data di oggi, `time.Milliseconds()` il tempo dall'avvio.
+- **`time`**: `time.Date()`, `time.ClockTime()`, `time.DateTime()` sono data e ora di adesso, `time.Milliseconds()` il tempo dall'avvio, `time.Sleep(ms)` aspetta.
+  `time.Timer(ms, once := false, at := #18:30#)` emette l'evento `elapsed()` (`proc f() observer t.elapsed`), ma **solo durante** `time.Sleep`, `term.Key`,
+  `tui.Run` e `ipc.Serve`; `t.Stop()` lo spegne.
 - **`socket`** (TCP): `var socket.Socket! s := socket.Socket()`. Chi ascolta: `s.Bind(porta)` (solo da questa macchina; `s.Bind(porta, "0.0.0.0")`
   dalla rete), `s.Listen(conn)`, `s.Accept()` (un `Socket`, o `nil`). Chi chiama: `s.Connect(server, porta)`. Messaggi: `Send(testo)`,
   `Recv()`; testo libero: `Write(testo, newline := true)` (va a capo; `false`: il testo com'è), `ReadLine()`, `Read(byte)`, `ReadAll()`. `Close()`, `SetTimeout(millisecondi)`. `Bind`, `Listen`,

@@ -1,0 +1,26 @@
+/* La classe time.Timer (change modulo-time). L'interprete e cpl2-verify ne contengono il p-code, in timer.h, che make
+   rigenera da questo file: vanno committati tutti e due. Le func timer... sono in C++, in tempo.cpp, e le vede solo
+   questo file: l'elenco dei timer accesi sta li'. */
+class Timer
+  var bool! once := false
+  event elapsed()
+  proc Init(int! interval := 0, bool! once := false, clocktime|datetime at)
+    this.once := once
+    timerStart(this, interval, at)
+  end
+  func int! get_interval()
+    result := timerInterval(this)
+  end
+  proc set_interval(int! interval)
+    timerStart(this, interval, nil)
+  end
+  func bool! Active()
+    result := timerActive(this)
+  end
+  proc Stop()
+    timerStart(this, 0, nil)
+  end
+  proc Fire()
+    elapsed()
+  end
+end

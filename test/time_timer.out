@@ -1,0 +1,53 @@
+<func clocktime time.ClockTime(bool! utc:=false) -- built-in> <func datetime time.DateTime(bool! utc:=false) -- built-in>
+<func int time.Seconds() -- built-in> <proc time.Sleep(int! milliseconds) -- built-in> <class time.Timer>
+true true
+true
+true
+true
+--- l'ordine
+a 1
+a 2
+  b 1
+a 3
+200 true
+3 1 false 0
+--- solo durante le attese; gli scatti persi diventano uno
+0
+a 1
+1
+--- once, e riacceso dal suo osservatore
+a 1
+1 false true
+acceso: false
+acceso: false
+acceso: false
+3
+--- a un'ora
+true 0
+passata 1
+false
+0
+fra poco 1
+1 false
+0 true
+--- un osservatore che aspetta
+comincia 1
+intanto 1
+finisce 1
+1 1
+--- senza variabili resta vivo
+vivo 1
+--- Fire, Clone, Save
+a 1
+3600000
+0 true true
+false true
+--- una classe derivata
+derivata 1
+time_timer:139: no true
+time_timer:139: no true
+153: Sleep: milliseconds is negative
+time_timer:159: Timer: interval is negative
+time_timer:165: Timer: interval is negative
+time_timer:171: interval: value a is not compatible with type int!
+177: time: names of a native module cannot be assigned

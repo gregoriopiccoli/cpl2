@@ -312,5 +312,41 @@ for amb, a in (({}, {31, 1}), ({'NO_COLOR': '1'}, {1})):
     p = Prog('colori', ambiente=amb); p.leggi(lambda: p.v.celle.get((0, 9)))
     esito(f'colors {amb}', [('c', frozenset(a)), ('o', frozenset(a)), (' ', frozenset()), ('m', frozenset())], [p.v.riga(0)[j] for j in (0, 3, 4, 5)]); p.premi('x'); p.fine(); p.via()
 
+# change modulo-time: i timer mentre Key aspetta
+compila('battito', '''import term
+import time
+class B
+  var int! n := 0
+  var time.Timer! t := time.Timer(60)
+  proc s() observer t.elapsed
+    n := n + 1
+  end
+end
+var B! b := B()
+? term.Open()
+var str k := ""
+while k <> "q"
+  k := term.Key()
+  term.Draw([Str(b.n), iif(k = nil, "nil", k)])
+end
+b.t.interval := 1
+k := ""
+while k <> "z"
+  k := term.Key()
+end
+b.t.interval := 5000
+var int! t := time.Milliseconds()
+k := term.Key(100)
+t := time.Milliseconds() - t
+b.t.Stop()
+var str k2 := term.Key(100)
+term.Close()
+? k, " ", t >= 100 and t < 2000, " ", k2
+''')
+p = Prog('battito'); p.aperto()
+esito('timer: Key gives timer', True, p.leggi(lambda: ''.join(p.v.riga(0)[j][0] for j in range(2)).strip() in [str(x) for x in range(4, 99)], 10) and ''.join(p.v.riga(1)[j][0] for j in range(5)) == 'timer')
+p.premi('q'); p.leggi(lambda: False, .2); p.premi('z')         # con uno scatto al millisecondo un tasto si legge lo stesso
+esito('timer: keys and timeouts', (0, True), (p.fine(10), 'nil true nil' in p.v.normale)); esito('timer: the terminal is back', COMERA, p.comera()); p.via()
+
 print(f'term_test: {passati} passed, {falliti} failed')
 sys.exit(1 if falliti else 0)

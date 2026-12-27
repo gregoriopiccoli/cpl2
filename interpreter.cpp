@@ -2013,6 +2013,7 @@ __attribute__((noinline,cold)) static void controllaModuloLocale(const string& n
   throw domain_error("module "+nome+" is local to "+(pre.empty()?ricerca::cartellaDi(pcd):pre.substr(0,pre.size()-1)));
 }
 
+static void caricaTimer(moduleObj* time);
 static bool theParamImportato=false;       // qualcuno ha importato param: unloadModules non lo azzera (change modulo-param)
 moduleObj* sys::loadModule(string name, const contextObj* chi) {
   // un modulo nativo ha la precedenza su un file .pcd con lo stesso nome, anche se e' il programma
@@ -2028,6 +2029,7 @@ moduleObj* sys::loadModule(string name, const contextObj* chi) {
     for (auto& [nome,fabbrica] : nat->second)
       ctx->add(theStringIntern.add(nome), theNil, fabbrica());
     GC::get().resume();
+    if (name=="time") caricaTimer(ctx);                     // change modulo-time: la classe Timer, scritta in cpl2
     nativi[name] = ctx;
     return ctx;
   }
@@ -3562,6 +3564,19 @@ END_BUILTIN(MakeClockTime)
 // l'istante da cui conta Milliseconds: l'avvio del processo (inizializzazione statica)
 static const chrono::steady_clock::time_point theAvvio=chrono::steady_clock::now();
 
+// change modulo-time: i timer stanno in tempo.cpp, incluso piu' avanti; qui quello che serve alle attese
+static int64_t oraLocale(int64_t ms);
+static int64_t istanteOra(bool utc){                       // adesso, in millisecondi dal 1970
+  int64_t ms=chrono::duration_cast<chrono::milliseconds>(chrono::system_clock::now().time_since_epoch()).count();
+  return utc?ms:oraLocale(ms);
+}
+static bool timerAccesi();
+static bool scattaTimer();
+static int64_t prossimoTimer();
+static void dormi(int64_t ms);
+static void terminaTimer();
+static void rilasciaTimer();
+
 NATIVE_MODULE(time)
 
 // la data corrente, del fuso locale o UTC
@@ -3584,6 +3599,25 @@ BUILTIN_FUNC(int, Milliseconds, ())
   auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-theAvvio);
   RETURN_INT((int64_t)ms.count());
 END_BUILTIN(Milliseconds)
+
+// change modulo-time: l'ora con i millisecondi; Sleep fa scattare i timer (tempo.cpp)
+BUILTIN_FUNC(clocktime, ClockTime, (P_NOTBOOL_DEF(utc, false)))
+  return new clocktimeObj(istanteDiviso(istanteOra(utc)).ms);
+END_BUILTIN(ClockTime)
+
+BUILTIN_FUNC(datetime, DateTime, (P_NOTBOOL_DEF(utc, false)))
+  return nuovoIstante("DateTime",istanteOra(utc));
+END_BUILTIN(DateTime)
+
+BUILTIN_FUNC(int, Seconds, ())
+  RETURN_INT(chrono::duration_cast<chrono::seconds>(chrono::system_clock::now().time_since_epoch()).count());
+END_BUILTIN(Seconds)
+
+// verify ripete questa condizione: condizioniBI in verify.cpp
+BUILTIN_PROC(Sleep, (P_NOTINT(milliseconds)))
+  if (milliseconds<0) throw domain_error("Sleep: milliseconds is negative");
+  dormi(milliseconds);
+END_BUILTIN(Sleep)
 
 END_NATIVE_MODULE
 
@@ -5112,7 +5146,19 @@ BUILTIN_FUNC(str, Key, (P_INT(timeout)))
   if (timeout && *timeout<0) throw domain_error("Key: timeout is negative");
   termAperto("Key");
   string k;
-  terminale::esito e=terminale::tasto(timeout?*timeout:-1,k);
+  terminale::esito e;
+  if (!timerAccesi()) e=terminale::tasto(timeout?*timeout:-1,k);
+  else {
+	// change modulo-time: un tasto gia' arrivato passa davanti ai timer, se no uno molto fitto non lo farebbe mai leggere
+	const int64_t adesso=rete::orologio(), fine=!timeout || *timeout>INT64_MAX/2-adesso?-1:adesso+*timeout;
+	e=terminale::tasto(0,k);
+	while (e==terminale::SCADUTO) {
+	  if (scattaTimer()) RETURN_STR("timer");              // il programma ridisegna, come dopo resize
+	  int64_t manca=fine<0?-1:fine-rete::orologio(), p=prossimoTimer();
+	  if (fine>=0 && manca<=0) break;
+	  e=terminale::tasto(p<0?manca:manca<0?p:min(manca,p),k);
+	}
+  }
   if (e==terminale::PERSO) throw domain_error("Key: the terminal is gone");
   if (e==terminale::SCADUTO) RETURN_NIL;
   RETURN_STR(k);
@@ -8272,6 +8318,7 @@ obj* rileggiValore(fileObj* f,const string& ipc){
   return v;
 }
 
+#include "tempo.cpp"             // i timer del modulo time (change modulo-time)
 #include "ipc.cpp"               // il modulo ipc (change modulo-ipc)
 
 // o.Clone quando la classe non ha Clone (ne' un membro con quel nome): il metodo built-in legato
@@ -12983,8 +13030,10 @@ int runModule(const string& fn){
 // scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
 int eseguiELibera(const string& fn){
   int r=runModule(fn);
+  terminaTimer();
   terminaIpc();
   eseguiDoneFinali();
+  terminaTimer();
   terminaTerm();
   theSys.unloadModules();
   sistema::tornaIniziale();                               // -b: il giro seguente riparte dalla stessa cartella
@@ -13202,6 +13251,7 @@ void releaseSysObjs(){
   //cout << "--- removing system objects ---\n";
   theSys.release();
   // 
+  rilasciaTimer();
   if (theModuloPredefiniti!=nullptr) {theModuloPredefiniti->release();theModuloPredefiniti=nullptr;theCompare=nullptr;}
   theNil=nullptr;
   theTrue=nullptr;
@@ -13453,6 +13503,7 @@ int main(int argc, char** argv){
       rc=1;
     }
   }
+  terminaTimer();                                          // change modulo-time: non scattano piu', e non tengono vivo niente
   terminaIpc();                                            // change modulo-ipc: prima dei Done nessuno chiama piu' da fuori
   eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora
   terminaIpc();                                            // un Done potrebbe aver registrato un server

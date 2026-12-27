@@ -341,3 +341,6 @@ term_mod:31: Key: timeout is negative
 term_mod:34: Fit: fill must be one character, one column wide
 term_mod:37: Style: name must be one character, not a space
 term_mod:40: Style: unknown color: giallo
+timer:18: Sleep: milliseconds is negative
+timer:22: Timer: interval is negative
+timer:23: u: value 3 is not compatible with type <class time.Timer>

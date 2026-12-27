@@ -3,7 +3,7 @@
 true
 6
 [colore,f,i]
-[Date,Milliseconds]
+[ClockTime,Date,DateTime,Milliseconds,Seconds,Sleep,Timer]
 [Asc,At,Chr,Compare,FloatVal,IntVal,MakeClockTime,MakeDate,MakeDateTime,Max,Min,RAt,Str,Val,error,typecheck]
 [B,C,bi,c,k,nomi_dict_mod,ordinati,time]
 [a1,a2,a3] []

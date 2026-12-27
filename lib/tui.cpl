@@ -888,6 +888,9 @@ proc giro(Window! w) local
     k := term.Key(attesa)
     riga := term.MouseRow()
     colonna := term.MouseCol()
+    if k = "timer"                         -- e' scattato un time.Timer: basta ridisegnare
+      k := nil
+    end
     ora := time.Milliseconds()
     for each Window! f in [x for each Window! x in pila]
       f.tui_scaduto(ora)

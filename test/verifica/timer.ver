@@ -1,0 +1,20 @@
+timer:5: pre of time.Timer proved
+timer:7: operand not proved
+  possible counterexample: this.t = <other value>
+timer:7: overflow not proved
+  possible counterexample: this.t = <other value>
+timer:9: class Conta proved
+timer:13: pre of time.Sleep proved
+timer:14: assert not proved
+  possible counterexample: n = 0
+timer:18: pre of time.Sleep refuted
+  counterexample: ms = -1
+timer:19: assert not proved
+  possible counterexample: ms = 0, n = 0
+timer:22: pre of time.Timer refuted
+  counterexample: ms = -1
+timer:23: type of u refuted
+  found int, expected time.Timer
+  counterexample: ms = 0
+timer:26: pre of time.Sleep proved
+verify: 4 proved, 3 refuted, 4 not proved

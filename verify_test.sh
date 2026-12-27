@@ -181,6 +181,7 @@ if (cd "$tmp/firme" && "$qui/cpl2-comp" firme.cpl && "$qui/cpl2" firme) > "$tmp/
         if (c=="zip" && (x=="Zip" || x ~ /_ZIP/)) continue
         if (c=="os" && (x=="SLASH" || x=="NEW_LINE" || x ~ /^PLATFORM_/)) continue
         if (c=="ipc" && (x=="Server" || x=="Proxy")) continue
+        if (c=="time" && x=="Timer") continue
         if (!t[c " " x]) printf "%s.%s ", c, x
       } }' "$tmp/firme/tabella.txt" "$tmp/firme/uscita.txt")
   if cmp -s "$tmp/firme/attese.txt" "$tmp/firme/stampate.txt" && [ -z "$mancanti" ]; then passati=$((passati+1))

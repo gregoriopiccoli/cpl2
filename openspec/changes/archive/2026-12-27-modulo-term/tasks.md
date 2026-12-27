@@ -18,7 +18,7 @@
 - [x] 4.2 `term_test.sh` con uno pseudo-terminale: tasti, `Draw` a caso, ogni modo di uscire (D12)
 - [x] 4.3 Tempo di un `Draw` su 200x50 celle, senza e con differenze; callgrind su codice senza `term`
 - [x] 4.4 Controlli di memoria, GC a ogni allocazione, tutte le suite
-- [ ] 4.5 Prova a mano su un terminale vero
+- [x] 4.5 Prova a mano su un terminale vero (dal proprietario, 2026-12-27, con docs/orologio con tui.cpl)
 - [ ] 4.6 Prova su Windows
 
 ## 5. Documentazione

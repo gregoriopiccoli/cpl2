@@ -18,7 +18,7 @@
 - [x] 4.2 Sovrapposizioni e disposizioni a caso contro un modello in Python
 - [x] 4.3 `Run` in uno pseudo-terminale, con un errore in un osservatore: il terminale torna com'era
 - [x] 4.4 `verify` sulla libreria, con l'atteso (D10); tutte le suite
-- [ ] 4.5 Prova a mano su un terminale vero
+- [x] 4.5 Prova a mano su un terminale vero (dal proprietario, 2026-12-27, con docs/orologio con tui.cpl)
 
 ## 5. Documentazione
 - [x] 5.1 `docs/tui in cpl2.md` con esempi eseguiti; `docs/term in cpl2.md` 13, `docs/moduli in cpl2.md`, `cpl2 per LLM`, `AGENTS.md`

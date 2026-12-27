@@ -120,6 +120,7 @@ evento_mod ::= .
 evento_mod ::= eff_apri eff_lista.
 evento_fino ::= .                                 {eventoGiro(sState);eventoFine(sState,0);}
 evento_fino ::= evento_until expr.                {eventoFine(sState,1);}
+evento_fino ::= NATIVE.                           {eventoGiro(sState);eventoFine(sState,0);eventoNativo(sState);}   // change modulo-time: nelle descrizioni
 evento_until ::= UNTIL.                           {eventoGiro(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE

@@ -31,6 +31,7 @@
 #include "pcodes.c"
 #include "cli.c"
 #include "ricerca.cpp"
+#include "timer.h"                 // il p-code di timer.cpl (change modulo-time)
 
 using namespace std;
 
@@ -1047,6 +1048,10 @@ static const char* const testiFirme[]={
   "func int file.Size(str! name)",
   "func date time.Date(bool! utc:=false)",
   "func int time.Milliseconds()",
+  "func clocktime time.ClockTime(bool! utc:=false)",
+  "func datetime time.DateTime(bool! utc:=false)",
+  "func int time.Seconds()",
+  "proc time.Sleep(int! milliseconds)",
   // change modulo-param
   "func array[str] param.Args()",
   "func int param.Count(bool! full:=false)",
@@ -1137,6 +1142,9 @@ static void leggiFirme(){
   }
 }
 // i moduli nativi: l'import di uno di questi nomi non legge mai un file
+// change modulo-time: la classe time.Timer, scritta in cpl2 (timer.cpl), e' un modulo letto dal p-code interno, solo se
+// qualcuno la nomina. Allora le attese (time.Sleep, term.Key) eseguono gli osservatori
+static Modulo* theModuloTimer=nullptr;
 static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param","zip","os","term"};
 // i simboli degli import di moduli nativi del modulo verificato (import math)
 static set<string> nativiImportati;
@@ -4218,6 +4226,7 @@ struct Esec {
       return;
     }
     if (c=="dict" && n=="Remove") { preBI("pre of "+nome,C().nuovo("Bool","b"),"false",false); return; }   // key not found
+    if (c=="time" && n=="Sleep" && a(0)) { preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false); return; }   // change modulo-time
     if (c=="term") {                                       // change modulo-term: Key, Fit, Style
       if (n=="Key" && a(0)) preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false);
       if (n=="Fit" && a(1)) preIntBI(nome,{a(1)},fra("0",a(1)->i,"1000000"),false);
@@ -4483,7 +4492,9 @@ struct Esec {
     if (ric && f.muta && registro) contenutoDi(*ric);
     if ((f.cont=="ipc" && f.nome!="Serve") || f.cont=="Server") {}     // change modulo-ipc: non eseguono codice del programma
     else if (f.cont=="os") {}                                   // solo i Pipe di Exec: piu' sotto
-    else if (f.cont=="term") {}                                 // solo lo schermo e i tasti
+    else if (f.cont=="time" || f.cont=="term") {               // change modulo-time: i timer scattano solo durante le attese
+      if ((f.nome=="Sleep" || f.nome=="Key") && (theModuloTimer || doneIgnoto || inCaricamento>0)) effetti();
+    }
     else if (f.cont=="math") {}                                 // Rand e Randomize: solo lo stato del generatore
     else if (delSocket) {}                                      // l'effetto dipende dal risultato: piu' sotto
     else if (delFile && f.nome!="Retrieve") effettoFile(f,arg,ric);
@@ -5861,6 +5872,7 @@ struct Esec {
       if (q) {
         bool semplice=false;
         { InModulo g(q); vector<pair<string,int>> ini; semplice=narg==0 && costruzioneNota(loc,ini,0) && !haInvarianti(loc); }
+        if (q==theModuloTimer && narg>0 && loc=="Timer") preIntBI("time.Timer",{&arg[0]},eOp(">=",arg[0].i,"0"),false);   // change modulo-time
         if (!semplice) effetti();
         Val v=vOpaco(); v.di=callee.classe; v.esatta=true;
         nuovoOggetto(v);      // change contenitori-verify: un oggetto nuovo non e' congelato
@@ -8340,6 +8352,7 @@ struct Esec {
           }
         }
         // change moduli-verify: q.x su un modulo letto
+        if (!st.pila.empty() && x.op=="Timer" && cima().nativo=="time" && theModuloTimer) cima().simbolo=theModuloTimer;   // change modulo-time
         if (!st.pila.empty() && cima().simbolo) {
           Modulo* q=cima().simbolo;
           pop();
@@ -11353,9 +11366,12 @@ static void attiva(Modulo* m){
 
 // la lettura di un .pcd nelle tabelle del modulo corrente: 0 letto, 1 non si apre, 2 un'altra
 // versione del p-code (in versione), 3 non e' p-code cpl2, 4 con errori (PCODEEND <n>, n > 0)
+static int leggiPcd(istream& in,string& versione);
 static int leggiPcd(const string& fn,string& versione){
   ifstream in(fn);            // in modo testo, come loadPcd: su Windows il .pcd ha le righe \r\n
-  if (!in.good()) return 1;
+  return in.good()?leggiPcd(in,versione):1;
+}
+static int leggiPcd(istream& in,string& versione){
   string line;
   // le versioni note: la 0.0.2 ha il const superficiale, che verify non modella; fino alla 0.0.3 Write ha un parametro solo
   if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.3" && line!="#cpl20.0.2")) {
@@ -11419,6 +11435,7 @@ static bool baseEsterna(const string& b,Modulo*& q,string& loc){
   return q && loc.find('.')==string::npos;
 }
 static Modulo* simboloDi(const string& n){
+  if (n=="time" && theModuloTimer && nativiImportati.count(n)) return theModuloTimer;      // change modulo-time
   auto s=M->simboli.find(n);
   return s==M->simboli.end() || s->second->esito!=0?nullptr:s->second;
 }
@@ -11511,8 +11528,16 @@ static int leggiPcd(const string& fn,string& versione);
 static void eseguiModuloInSilenzio();
 static Modulo* caricaModulo(Modulo* m,const string& q);
 // legge i moduli che il modulo corrente n importa (non i nativi) e ne ricava simboli e nomi presi
+static void caricaTimer();
 static void collegaImport(Modulo* n){
   leggiImportENomi(n);
+  // change modulo-time: import time con un LOADX Timer, o from time import Timer
+  if (!theModuloTimer) for (auto& [k,nomi]:n->importi) {
+    bool c=false;
+    if (prg[k].code==P_FROM) c=nomi[0]=="time" && find(nomi.begin()+1,nomi.end(),"Timer")!=nomi.end();
+    else if (nativiImportati.count("time")) for (const Ins& x:prg) c|=x.code==P_LOADX && x.op=="Timer";
+    if (c) { caricaTimer(); break; }
+  }
   for (auto& [k,nomi]:n->importi) {
     size_t fino=prg[k].code==P_FROM?1:nomi.size();
     for (size_t i=0;i<fino;i++) {
@@ -11528,9 +11553,29 @@ static void collegaImport(Modulo* n){
         // il simbolo di un modulo interno e' un nome local di chi lo importa (change moduli-locali)
         if (n->perNome[q2]->interno) n->locali.insert(d==string::npos?q2:q2.substr(d+1));
       }
+    } else if (nomi[0]=="time" && theModuloTimer) {        // change modulo-time
+      for (size_t i=1;i<nomi.size();i++) if (nomi[i]=="Timer") n->presi[nomi[i]]={theModuloTimer,nomi[i]};
     } else if (n->perNome.count(nomi[0]))
       for (size_t i=1;i<nomi.size();i++) n->presi[nomi[i]]={n->perNome[nomi[0]],nomi[i]};
   }
+}
+static void caricaTimer(){
+  Modulo* n=new Modulo;
+  moduliLetti["<time>"].reset(n);
+  theModuloTimer=n;
+  n->nomeQ="time";
+  moduliPerNome["time"]=n;
+  n->tab=new Tabelle;
+  InModulo g(n);
+  nomeModulo="time";
+  string versione;
+  struct caricando { caricando(){inCaricamento++;} ~caricando(){inCaricamento--;} } guardiaPrint;
+  istringstream in(string((const char*)thePcodeTimer,sizeof(thePcodeTimer)-1));
+  leggiPcd(in,versione);
+  dividiInUnita();
+  for (int j=0;j<(int)unita.size();j++) unitaPerNome[unita[j].nome]=j;
+  for (auto& [c,t]:classiLette) tabellaClasse(c);
+  eseguiModuloInSilenzio();
 }
 // il modulo importato da m con il nome puntato q: letto una volta per percorso, con i suoi import
 static Modulo* caricaModulo(Modulo* m,const string& q){

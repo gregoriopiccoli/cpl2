@@ -1,0 +1,6 @@
+timer_senza:10: pre of time.Sleep proved
+timer_senza:11: assert proved
+timer_senza:12: pre of term.Key proved
+timer_senza:13: assert proved
+timer_senza:15: assert proved
+verify: 5 proved, 0 refuted, 0 not proved

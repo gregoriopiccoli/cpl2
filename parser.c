@@ -4248,7 +4248,7 @@ static void descrittivoToken(parserState* s,scannerStatus* sc,int codice,int rig
 	if (codice==TOK_EOL){
 		// una firma o una costante finita senza native (se un errore di sintassi non l'ha gia' segnalata)
 		if (s->descrittivo && !s->istrSaltata && !s->nativeIstr && s->errors==s->istrErrori &&
-		    (s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_CONST)) erroreDescrittivo(s);
+		    (s->primoIstr==TOK_FUNC || s->primoIstr==TOK_PROC || s->primoIstr==TOK_CONST || s->primoIstr==TOK_EVENT)) erroreDescrittivo(s);
 		s->nativeIstr=0;
 		s->istrSaltata=0;
 		return;
@@ -4271,7 +4271,7 @@ static void descrittivoToken(parserState* s,scannerStatus* sc,int codice,int rig
 	const char* cima=sc->nBlocchi>0 && sc->nBlocchi<=MAX_APERTE?sc->blocchi[sc->nBlocchi-1].testo:NULL;
 	int ok;
 	if (sc->nBlocchi==0) ok=codice==TOK_FUNC || codice==TOK_PROC || codice==TOK_CONST || codice==TOK_TYPE || codice==TOK_CLASS || codice==TOK_BUILTIN;
-	else if (cima!=NULL && strcmp(cima,"class")==0) ok=codice==TOK_FUNC || codice==TOK_PROC;
+	else if (cima!=NULL && strcmp(cima,"class")==0) ok=codice==TOK_FUNC || codice==TOK_PROC || codice==TOK_EVENT;
 	else {s->istrSaltata=1;return;}
 	if (!ok) erroreDescrittivo(s);
 }
@@ -4316,6 +4316,10 @@ static void nativeSvuota(void){
 
 // native in fondo a una firma: dove e' ammesso (i tipi li guarda nativoFirma)
 static int nativoAutomatica=0;                 // si legge un native auto: metodi, generici e ogni tipo (change oggetti-cpp)
+// change modulo-time: event e(...) native
+void eventoNativo(parserState* s){
+	if (!s->descrittivo) errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a 'native' %s is allowed only in a builtin module\n","event");
+}
 void nativoControlla(parserState* s){
 	if (s->descrittivo || s->inConst) return;   // const ... native: costanteNativa
 	if (scopeGeneratore(s)) {errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a generator cannot be '%s'\n","native");return;}

@@ -366,6 +366,12 @@ end
      └───────────┘      
 ```
 
+Vale anche ogni `time.Timer` del programma (`docs/moduli in cpl2.md` 4.11): scatta mentre la finestra è aperta, e dopo lo schermo si ridisegna. `tick` finisce con
+la finestra, un `Timer` no: si spegne con `Stop()`. In `Play` i timer non scattano: si provano con `Fire()`.
+
+Un programma completo è `docs/orologio con tui.cpl`: un orologio a cifre grandi con una sveglia, fatto con due `Timer`
+(`./cpl2 --jit "docs/orologio con tui"`).
+
 ## 9. Provare senza terminale: `Play`
 
 `tui.Play(finestra, tasti, width := 80, height := 25)` fa lo stesso lavoro di `Run` senza aprire il terminale: manda i tasti uno per uno e ritorna le righe

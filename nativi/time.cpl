@@ -1,8 +1,8 @@
 builtin module time
--- Il modulo nativo time: la data di oggi e il tempo trascorso. Si usa con: import time
+-- Il modulo nativo time: la data e l'ora, il tempo trascorso, le attese e i timer. Si usa con: import time
 --
 -- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import time non legge
--- questo file. Le due funzioni non sono pure: il risultato cambia da una chiamata all'altra.
+-- questo file. Le funzioni non sono pure: il risultato cambia da una chiamata all'altra.
 
 func date Date(bool! utc := false) native
   -- La data di oggi.
@@ -15,3 +15,59 @@ func int Milliseconds() >> result >= 0 native
   -- L'orologio non torna mai indietro, anche se si cambia l'ora del computer.
   -- ritorna: un int >= 0
   -- esempio: var int t := time.Milliseconds(); ? time.Milliseconds() - t >= 0 -> true
+
+func clocktime ClockTime(bool! utc := false) native
+  -- L'ora di adesso, con i millisecondi.
+  --   utc: false per il fuso orario del computer, true per l'ora universale (UTC)
+  -- ritorna: un clocktime
+  -- esempio: (time.ClockTime() is clocktime) -> true
+
+func datetime DateTime(bool! utc := false) native
+  -- La data e l'ora di adesso, con i millisecondi.
+  --   utc: false per il fuso orario del computer, true per l'ora universale (UTC)
+  -- ritorna: un datetime
+  -- esempio: var datetime d := time.DateTime(); ? d <= time.DateTime() -> true
+
+func int Seconds() native
+  -- I secondi passati dalla mezzanotte UTC del 1970-01-01.
+  -- ritorna: un int
+  -- esempio: time.Seconds() > 1700000000 -> true
+
+proc Sleep(int! milliseconds) milliseconds >= 0 >> native
+  -- Ferma il programma. E' una delle attese in cui scattano i timer accesi, con term.Key e ipc.Serve.
+  --   milliseconds: quanto aspettare, almeno; 0 fa solo scattare i timer scaduti
+  -- esempio: var int t := time.Milliseconds(); time.Sleep(20); ? time.Milliseconds() - t >= 20 -> true
+  -- errore: time.Sleep(-1) -> Sleep: milliseconds is negative
+
+-- Emette l'evento elapsed a tempo, ma solo mentre il programma aspetta: in time.Sleep, term.Key (quindi tui.Run) e
+-- ipc.Serve. Durante un calcolo lungo gli scatti persi diventano uno solo. Un timer acceso resta vivo anche senza variabili.
+-- once, un attributo, dice se dopo uno scatto si spegne. Una copia (Clone) e un timer riletto con Retrieve sono spenti.
+class Timer
+  proc Init(int! interval := 0, bool! once := false, clocktime|datetime at) native
+    -- Crea un timer; e' acceso se interval e' maggiore di 0 o se c'e' at.
+    --   interval: ogni quanti millisecondi scatta
+    --   once: true per scattare una volta sola
+    --   at: l'ora locale del primo scatto; un clocktime gia' passato vale per domani
+    -- esempio: ? time.Timer(1000).interval -> 1000
+    -- errore: time.Timer(-1) -> Timer: interval is negative
+  event elapsed() native
+    -- Il timer e' scattato.
+  func int! get_interval() native
+    -- t.interval, i millisecondi fra uno scatto e l'altro.
+    -- ritorna: 0 se il timer e' spento o scatta una volta sola a un'ora data
+    -- esempio: ? time.Timer(at := #2020-01-01 10:00#).interval -> 0
+  proc set_interval(int! interval) native
+    -- t.interval := n fa ripartire il conto da adesso; 0 spegne.
+    --   interval: millisecondi
+    -- esempio: var time.Timer t := time.Timer(50); t.interval := 0; ? t.Active() -> false
+  func bool! Active() native
+    -- Se il timer e' acceso.
+    -- ritorna: un bool
+    -- esempio: ? time.Timer().Active(), " ", time.Timer(at := #10:00#).Active() -> false true
+  proc Stop() native
+    -- Spegne il timer.
+    -- esempio: var time.Timer t := time.Timer(50); t.Stop(); ? t.Active() -> false
+  proc Fire() native
+    -- Emette subito elapsed, senza aspettare e senza cambiare la prossima scadenza; serve alle prove.
+    -- esempio: var time.Timer t := time.Timer(); t.Fire(); ? t.Active() -> false
+end

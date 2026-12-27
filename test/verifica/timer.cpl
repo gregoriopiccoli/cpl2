@@ -1,0 +1,29 @@
+-- change modulo-time: con un time.Timer le attese eseguono gli osservatori
+import time
+var int! n := 0
+class Conta
+  var time.Timer! t := time.Timer(10)
+  proc scatta() observer t.elapsed
+    n := n + 1
+  end
+end
+var Conta! c := Conta()
+proc attesa()
+  n := 1
+  time.Sleep(50)
+  assert n = 1                                -- non provato: scatta puo' aver girato
+end
+proc aspetta(int! ms)
+  n := 2
+  time.Sleep(ms)                              -- refuted con ms negativo
+  assert n = 2
+end
+proc nuovo(int! ms)
+  var time.Timer! t := time.Timer(ms)         -- refuted con ms negativo
+  var time.Timer u := 3                       -- refuted
+end
+proc bene()
+  time.Sleep(10)
+  time.Timer(10, once := true)
+  time.Timer()
+end

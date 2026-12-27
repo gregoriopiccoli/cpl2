@@ -1,0 +1,91 @@
+/* Un orologio a schermo con la libreria tui (docs/tui in cpl2.md): ./cpl2 --jit "docs/orologio con tui"
+   Le cifre sono un controllo scritto qui; la casella toglie i secondi, "Sveglia" suona dopo il tempo scelto nell'elenco.
+   Si esce con esc. */
+import tui
+import term
+import time
+
+-- cinque righe per cifra, tre colonne ciascuna: # e' un quadretto pieno
+const array[str]! CIFRE := ["#### ## ## ####", " #  #  #  #  # ", "###  #####  ###", "###  ####  ####", "# ## ####  #  #",
+                            "####  ###  ####", "####  #### ####", "###  #  #  #  #", "#### ##### ####", "#### ####  ####"]
+const array[int]! SECONDI := [10, 60, 300]        -- le attese della sveglia
+
+term.Style("o", fore := "green", bold := true)
+
+class Cifre(tui.Control)
+  var str! testo := "00:00:00"
+  proc Measure()
+    minWidth := testo.Len * 7
+    minHeight := 5
+  end
+  func tui.Block! Draw() pure
+    result := tui.Blank(iif(width >= 0 and width <= 1000, width, 0), height)
+    for int riga := 0 to 4
+      var str! r := ""
+      for int i := 0 to testo.Len - 1
+        var str! c := testo.Substr(i, 1)
+        if c = ":"
+          r := r + iif(riga = 1 or riga = 3, "  ██   ", "       ")
+        else
+          var str! pezzo := CIFRE[IntVal(c, 0)].Substr(riga * 3, 3)
+          for int k := 0 to 2
+            r := r + iif(pezzo.Substr(k, 1) = "#", "██", "  ")
+          end
+          r := r + " "
+        end
+      end
+      var tui.Block! b := tui.Block()
+      b.lines := [r]
+      b.styles := [term.Fit("", r.Len, "o")]
+      tui.Paste(result, b, riga, 0)
+    end
+  end
+end
+
+class Orologio(tui.Window)
+  var Cifre! cifre := Cifre()
+  var tui.Label! giorno := tui.Label()
+  var tui.CheckBox! secondi := tui.CheckBox("secondi", true)
+  var tui.List! attese := tui.List(["10 secondi", "1 minuto", "5 minuti"], 12, 3)
+  var tui.Button! sveglia := tui.Button("Sveglia")
+  var tui.Label! stato := tui.Label("nessuna sveglia")
+  var time.Timer! battito := time.Timer(200)   -- fa avanzare l'ora
+  var time.Timer allarme                       -- la sveglia, nil finche' non si punta
+
+  proc Init()
+    title := "Orologio"
+    attese.fill := false
+    Add(cifre)
+    Add(giorno)
+    Add(tui.Label())
+    Add(tui.Columns([secondi, attese, tui.Rows([sveglia, stato])], 3))
+    aggiorna()
+  end
+  proc aggiorna()
+    var datetime! ora := time.DateTime()
+    cifre.testo := ora.Format(iif(secondi.checked, "HH:mm:ss", "HH:mm"))
+    giorno.text := ora.Format("dddd D MMMM YYYY")
+  end
+  proc passa() observer battito.elapsed
+    aggiorna()
+  end
+  proc suona() observer allarme.elapsed        -- l'orologio va avanti anche con il messaggio aperto
+    stato.text := "nessuna sveglia"
+    tui.Message("Sono le " + time.ClockTime().Format("HH:mm:ss"), "Sveglia")
+  end
+  proc cambia(bool! checked) observer secondi.changed
+    aggiorna()
+  end
+  proc punta() observer sveglia.pressed
+    var datetime! quando := time.DateTime().AddSeconds(SECONDI[attese.row])
+    if allarme <> nil
+      allarme.Stop()
+    end
+    allarme := time.Timer(at := quando)
+    stato.text := "alle " + quando.Format("HH:mm:ss")
+  end
+end
+
+if not tui.Run(Orologio())
+  ? "serve un terminale: ", term.Error()
+end

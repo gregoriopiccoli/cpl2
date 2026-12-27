@@ -389,9 +389,13 @@ BUILTIN_FUNC(int, Serve, (P_INT(milliseconds)))
   for (size_t k=theRichieste.size();k>0 && !theServerIpc.empty();k--) {serviUna();n.gira(0);}
   while (!theServerIpc.empty() && (fine<0 || rete::orologio()<fine)) {
 	smistaIpc();
+	scattaTimer();                                         // change modulo-time: fra una chiamata e l'altra
+	if (theServerIpc.empty()) break;
 	if (serviUna()) {n.gira(0);continue;}
-	n.gira(fine<0?-1:max((int64_t)0,fine-rete::orologio()));
+	int64_t manca=fine<0?-1:max((int64_t)0,fine-rete::orologio()), p=prossimoTimer();
+	n.gira(p<0?manca:manca<0?p:min(manca,p));
   }
+  scattaTimer();
   if (theServerIpc.empty()) svuotaIpc(5000);             // l'ultima risposta
   RETURN_INT(theServite-prima);
 END_BUILTIN(Serve)

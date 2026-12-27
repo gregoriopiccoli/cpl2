@@ -1,0 +1,182 @@
+-- change modulo-time: l'ora, Sleep e la classe time.Timer. I tempi hanno margine: contano l'ordine e quante volte
+import time
+import file
+from time import Timer
+
+? time.ClockTime, " ", time.DateTime
+? time.Seconds, " ", time.Sleep, " ", time.Timer
+? (time.ClockTime() is clocktime), " ", (time.DateTime(utc := true) is datetime)
+? time.Date() <= time.DateTime().Date()
+var datetime u := time.DateTime(true)
+var int secondi := #1970-01-01 00:00#.SecondsTo(u) - time.Seconds()
+? secondi >= -1 and secondi <= 0
+var int t0 := time.Milliseconds()
+time.Sleep(60)
+var int passati := time.Milliseconds() - t0
+? passati >= 60 and passati < 1000
+
+class Conta
+  var str! nome := ""
+  var int! n := 0
+  var time.Timer t
+  var bool! zitto := false
+  proc Init(str! nome := "", time.Timer t)
+    this.nome := nome
+    this.t := t
+  end
+  proc scatta() observer t.elapsed
+    n := n + 1
+    if not zitto
+      ? nome, " ", n
+    end
+  end
+end
+
+? "--- l'ordine"
+var Conta! a := Conta("a", time.Timer(200))
+var Conta! b := Conta("  b", time.Timer(500))
+time.Sleep(700)
+? a.t.interval, " ", a.t.Active()
+a.t.interval := 0
+b.t.Stop()
+time.Sleep(250)
+? a.n, " ", b.n, " ", a.t.Active(), " ", b.t.interval
+
+? "--- solo durante le attese; gli scatti persi diventano uno"
+a := Conta("a", Timer(100))
+var int! fine := time.Milliseconds() + 350
+while time.Milliseconds() < fine
+end
+? a.n
+time.Sleep(0)
+? a.n
+a.t.Stop()
+
+? "--- once, e riacceso dal suo osservatore"
+a := Conta("a", time.Timer(20, once := true))
+time.Sleep(150)
+? a.n, " ", a.t.Active(), " ", a.t.once
+class Riaccendi
+  var int! n := 0
+  var time.Timer! t := time.Timer(20, once := true)
+  proc scatta() observer t.elapsed
+    n := n + 1
+    ? "acceso: ", t.Active()
+    if n < 3
+      t.interval := 20
+    end
+  end
+end
+var Riaccendi! r := Riaccendi()
+time.Sleep(300)
+? r.n
+
+? "--- a un'ora"
+a := Conta("passata", time.Timer(at := #2020-01-01 10:00#))
+? a.t.Active(), " ", a.t.interval
+time.Sleep(0)
+? a.t.Active()
+a := Conta("fra poco", time.Timer(at := time.DateTime().AddMilliseconds(150)))
+time.Sleep(20)
+? a.n
+time.Sleep(300)
+? a.n, " ", a.t.Active()
+a := Conta("domani", time.Timer(at := time.ClockTime().AddMilliseconds(-1000)))
+time.Sleep(30)
+? a.n, " ", a.t.Active()
+a.t.Stop()
+
+? "--- un osservatore che aspetta"
+class Lento
+  var int! n := 0
+  var time.Timer! t := time.Timer(50)
+  proc scatta() observer t.elapsed
+    n := n + 1
+    ? "comincia ", n
+    time.Sleep(220)
+    ? "finisce ", n
+  end
+end
+a := Conta("intanto", time.Timer(100, once := true))
+var Lento! l := Lento()
+time.Sleep(60)
+l.t.Stop()
+? l.n, " ", a.n
+
+? "--- senza variabili resta vivo"
+proc lascia()
+  var Conta! c := Conta("vivo", time.Timer(50, once := true))
+end
+lascia()
+time.Sleep(100)
+
+? "--- Fire, Clone, Save"
+a := Conta("a", time.Timer(3600000, once := true))
+a.t.Fire()
+? a.t.interval
+var time.Timer! copia := a.t.Clone()
+? copia.interval, " ", copia.once, " ", a.t.Active()
+var file.MemFile! f := file.MemFile()
+f.Save(a.t)
+f.SetText(f.Text())
+var time.Timer! riletto := f.Retrieve()
+? riletto.Active(), " ", riletto.once
+a.t.Stop()
+
+? "--- una classe derivata"
+class Doppio(time.Timer)
+  proc Init()
+    inherited(20, once := true)
+  end
+end
+a := Conta("derivata", Doppio())
+time.Sleep(60)
+
+-- errori a runtime
+class Rotto
+  var time.Timer! t := time.Timer(20)
+  proc scatta() observer t.elapsed
+    raise("no")
+  end
+end
+var Rotto! k := Rotto()
+for int i := 1 to 2
+  try
+    time.Sleep(200)
+    ? "NON FALLITO"
+  catch (error e)
+    ? e.Module(), ":", e.Line(), ": ", e.Message(), " ", k.t.Active()
+  end
+end
+k.t.Stop()
+try
+  time.Sleep(-1)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  time.Timer(-1)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end
+try
+  k.t.interval := -5
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end
+try
+  time.Timer("a")
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Module(), ":", e.Line(), ": ", e.Message()
+end
+try
+  time.Timer := 1
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+time.Timer(1)                              -- acceso alla fine: il programma non lo aspetta
