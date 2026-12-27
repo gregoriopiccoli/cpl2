@@ -630,6 +630,9 @@ typedef struct scope {
 	// solo classe (change redef-e-liskov): gli attributi con redef; quelli dell'istruzione corrente da redefDa
 	int nrd,caprd,redefDa;
 	char** redef;
+	int aperta;         // solo classe (change liskov-sui-membri): not liskov
+	int promesso;       // solo funzione: dichiarata liskov, con il suo motivo
+	char* motivo;
 } scope;
 
 // una classe chiusa in attesa di CLASSUSE: i nomi non locali usati nei suoi metodi che non sono
@@ -744,6 +747,11 @@ typedef struct parserState {
 	int menoRiga,menoColonna,menoByte;            // l'ultima istruzione che comincia con '-'
 	int nSwitchState,rigaSwitchState[100];   // gli switch state aperti e la loro riga (change istruzione-state)
 	int inizioTok;      // il prossimo token e' il primo di un'istruzione
+	// change liskov-sui-membri: 1 fra func/proc e la fine dei parametri (firmaPar le parentesi aperte), 2 fra i
+	// modificatori, dove liskov e' una parola, 0 altrove; firmaImpl fra '<' e '>' di <f>
+	int zonaFirma,firmaPar,firmaImpl;
+	int liskRiga,liskColonna,liskByte;
+	char* motivoVar;    // il motivo di liskov dopo la lista di un var
 	int primoIstr;      // il primo token dell'istruzione corrente (0 = riga vuota finora)
 	int moduloAuto;     // module native auto (change oggetti-cpp)
 	int autoInizio,autoRiga,autoColonna;   // la firma di un native auto con il corpo sotto (change traduzione-cpp)
@@ -927,6 +935,7 @@ void initParserState(parserState* s){
 	s->nNascosti=0;
 	s->parVA[0]=s->parVD[0]='\0';
 	s->nSwitchState=0;
+	s->zonaFirma=0;s->motivoVar=NULL;
 	s->inizioTok=1;s->primoIstr=0;s->abstractIstr=0;s->testa=0;s->coda=0;
 	s->contrRiga=s->contrColonna=s->contrByte=0;
 	s->oldRiga=s->oldColonna=s->oldByte=0;
@@ -986,6 +995,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->pura=0;sc->generatore=0;sc->chiamatePure=0;sc->segnoAuto=0;
 	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
 	sc->nrd=0;sc->caprd=0;sc->redefDa=0;sc->redef=NULL;
+	sc->aperta=0;sc->promesso=0;sc->motivo=NULL;
 }
 
 // chiude lo scope in cima; senza scope aperti (dopo un errore di sintassi) non fa nulla
@@ -1006,6 +1016,7 @@ static void scopeRiapri(parserState* s,scope* da){
 static void scopeSvuota(scope* sc){
 	for(int i=0;i<sc->n;i++) free(sc->nomi[i]);
 	free(sc->nomi);
+	free(sc->motivo);
 	for(int i=0;i<sc->nu;i++) free(sc->usati[i]);
 	free(sc->usati);
 	for(int i=0;i<sc->nr;i++) free(sc->rif[i]);
@@ -1429,7 +1440,7 @@ int modificatoreDelega(parserState* s,int m,const char* parola){
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
 	if (strcmp(parola,"delegate")!=0) {
-		errorePuro(s,riga,colonna,byte,"syntax error: unexpected name '%s', expected ',', 'local', 'const', 'delegate' or end of line\n",parola);
+		errorePuro(s,riga,colonna,byte,"syntax error: unexpected name '%s', expected ',', 'local', 'const', 'delegate', 'liskov' or end of line\n",parola);
 		return m;
 	}
 	if (m&4) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n","delegate");return m;}
@@ -1437,6 +1448,51 @@ int modificatoreDelega(parserState* s,int m,const char* parola){
 	if (c==NULL || c->funzione!=SCOPE_CLASSE) {errorePuro(s,riga,colonna,byte,"'%s' is allowed only in a class body\n","delegate");return m;}
 	if (c->nw>0) {errorePuro(s,riga,colonna,byte,"'%s' cannot be inside a with\n","delegate");return m;}
 	return m|4;
+}
+
+// var T x, y liskov [: "motivo"] (bit 8, change liskov-sui-membri): nessuna derivata restringe questi attributi
+int modificatoreNome(parserState* s,int m,const char* parola,const char* motivo){
+	int riga,colonna,byte;
+	if (strcmp(parola,"liskov")!=0) {
+		if (motivo) {
+			ultimoId(s,&riga,&colonna,&byte);
+			errorePuro(s,riga,colonna,byte,"'%s' cannot have a reason\n",parola);
+		}
+		return modificatoreDelega(s,m,parola);
+	}
+	ultimoId(s,&riga,&colonna,&byte);
+	if (m&8) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n","liskov");return m;}
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_CLASSE) {
+		errorePuro(s,riga,colonna,byte,"'%s' is allowed only on a member of a class\n","liskov");
+		return m;
+	}
+	free(s->motivoVar);
+	s->motivoVar=motivo?strdup(motivo):NULL;
+	return m|8;
+}
+// fra i modificatori di un metodo (il token LISKOV)
+void modificatoreLiskov(parserState* s,const char* motivo){
+	if (s->nScopi==0 || s->scopi[s->nScopi-1].funzione!=SCOPE_FUNZIONE) return;      // dopo un errore
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->promesso) errorePuro(s,s->liskRiga,s->liskColonna,s->liskByte,"'%s' is repeated\n","liskov");
+	else if (s->nScopi<2 || f[-1].funzione!=SCOPE_CLASSE) errorePuro(s,s->liskRiga,s->liskColonna,s->liskByte,"'%s' is allowed only on a member of a class\n","liskov");
+	else if (f->nome && strcmp(f->nome,"Init")==0) errorePuro(s,s->liskRiga,s->liskColonna,s->liskByte,"%s cannot be 'liskov'\n","Init");
+	else {
+		f->promesso=1;
+		f->motivo=motivo?strdup(motivo):NULL;
+	}
+}
+// PROMISED "a b[: motivo]" dopo la dichiarazione. In una classe normale, senza motivo, non serve: lo stesso p-code
+static void promessiEmetti(int aperta,char** nomi,int n,const char* motivo){
+	if (n==0 || (!aperta && motivo==NULL)) return;
+	size_t len=motivo?strlen(motivo)+3:1;
+	for(int i=0;i<n;i++) len+=strlen(nomi[i])+1;
+	char* op=malloc(len);
+	op[0]='\0';
+	for(int i=0;i<n;i++) {if (i>0) strcat(op," ");strcat(op,nomi[i]);}
+	if (motivo) {strcat(op,": ");strcat(op,motivo);}
+	emit_s(P_PROMISED,op);
+	free(op);
 }
 
 // fine di una dichiarazione var/const (L: i modificatori in coda)
@@ -1509,6 +1565,9 @@ void varChiudi(parserState* s,int L){
 		emit_s(P_DELEGATE,op);
 		free(op);
 	}
+	if (L&8) promessiEmetti(s->scopi[s->nScopi-1].aperta,s->nomiDecl,s->nNomiDecl,s->motivoVar);
+	free(s->motivoVar);
+	s->motivoVar=NULL;
 	varLocaleChiudi(s,L&1);
 }
 
@@ -3007,6 +3066,8 @@ void eventoChiudi(parserState* s){
 void funzioneLocaleChiudi(parserState* s,int locale){
 	effettiChiudi(s);
 	osservatoreChiudi(s);
+	if (s->nScopi>=2 && s->scopi[s->nScopi-1].promesso && s->scopi[s->nScopi-1].nome)
+		promessiEmetti(s->scopi[s->nScopi-2].aperta,&s->scopi[s->nScopi-1].nome,1,s->scopi[s->nScopi-1].motivo);
 	if (!locale || s->nScopi<2) return;
 	scope* f=&s->scopi[s->nScopi-1];
 	if (f->nome==NULL || !localeAmmesso(s,s->nScopi-2)) return;
@@ -4189,7 +4250,7 @@ static const char* testiToken[]={
 	[TOK_REPEAT]="'repeat'", [TOK_TRY]="'try'", [TOK_CATCH]="'catch'", [TOK_FINALLY]="'finally'",
 	[TOK_RAISE]="'raise'", [TOK_PRE]="'pre'", [TOK_POST]="'post'", [TOK_ASSERT]="'assert'",
 	[TOK_INVARIANT]="'invariant'",
-	[TOK_ASSUME]="'assume'", [TOK_STATE]="'state'", [TOK_REDEF]="'redef'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
+	[TOK_ASSUME]="'assume'", [TOK_STATE]="'state'", [TOK_REDEF]="'redef'", [TOK_LISKOV]="'liskov'", [TOK_RESULT]="'result'", [TOK_IMPLIES]="'implies'",
 	[TOK_OR]="'or'", [TOK_AND]="'and'", [TOK_LE]="'<='", [TOK_EQ]="'='", [TOK_GE]="'>='", [TOK_FRECCIA]="'>>'", [TOK_PUNTINI]="'...'", [TOK_DOMANDA]="'=?'", [TOK_STAMPACONT]="'?\?'", [TOK_IMPRONTA]="a fingerprint",
 	[TOK_NE]="'<>'", [TOK_DIV]="'/'", [TOK_MOD]="'mod'", [TOK_IDIV]="'div'",
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
@@ -4484,13 +4545,21 @@ void classeAuto(parserState* s,const char* parola){
 }
 // class C not liskov (change redef-e-liskov)
 // liskov scritto per esteso (change liskov-facoltativo): lo stesso p-code della classe senza la parola
-void classeNormale(parserState* s,const char* parola){
-	if (strcmp(parola,"liskov")!=0) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"only 'liskov' or 'not liskov' is allowed here, not '%s'\n",parola);
-	emit_i(P_LISKOV,1);
+static void liskovEmetti(int vale,const char* motivo){
+	if (motivo==NULL) {emit_i(P_LISKOV,vale);return;}
+	char* op=malloc(strlen(motivo)+3);
+	sprintf(op,"%d %s",vale,motivo);
+	emit_s(P_LISKOV,op);
+	free(op);
 }
-void classeAperta(parserState* s,const char* parola){
+void classeNormale(parserState* s,const char* parola,const char* motivo){
+	if (strcmp(parola,"liskov")!=0) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"only 'liskov' or 'not liskov' is allowed here, not '%s'\n",parola);
+	liskovEmetti(1,motivo);
+}
+void classeAperta(parserState* s,const char* parola,const char* motivo){
 	if (strcmp(parola,"liskov")!=0) errorePuro(s,s->idRiga,s->idColonna,s->idByte,"after 'not' only 'liskov' is allowed, not '%s'\n",parola);
-	emit_i(P_LISKOV,0);
+	liskovEmetti(0,motivo);
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].funzione==SCOPE_CLASSE) s->scopi[s->nScopi-1].aperta=1;
 }
 // redef T x, y (change redef-e-liskov): l'attributo resta quello della base, quindi il nome non entra nello scope
 void redefApri(parserState* s){
@@ -4765,6 +4834,7 @@ void erroreSintassi(parserState* st,int major,const char* testo){
 	memset(att,0,sizeof(att));
 #ifdef ATTESI_DISPONIBILI
 	for(int t=0;t<NTERMINALI;t++) att[t]=(char)atteso(st,t);
+	att[TOK_LISKOV]=0;                                                    // non si suggerisce: fuori da una classe non c'e'
 	if (att[TOK_ID] && att[TOK_LOCAL] && att[TOK_CONST]) att[TOK_ID]=0;   // dopo la lista di un var il solo nome e' delegate
 #endif
 	descriviTrovato(major,testo,trovato,sizeof(trovato));
@@ -4869,6 +4939,34 @@ static int seguitoDaNome(const scannerStatus* s){
 	return c==TOK_ID || c==TOK_THIS || c==TOK_THISMODULE || c==TOK_RESULT;
 }
 
+// change liskov-sui-membri: liskov e' una parola solo fra i modificatori di una firma. La condizione della freccia puo'
+// cominciare subito dopo: li' un nome liskov vuole le parentesi
+static int firmaToken(parserState* s,int codice,const char* testo){
+	int prima=s->prec1;
+	if (codice==TOK_EOL || codice==0) {s->zonaFirma=0;return codice;}
+	if (s->inizioTok) {
+		s->zonaFirma=codice==TOK_FUNC || codice==TOK_PROC;
+		s->firmaPar=s->firmaImpl=0;
+		return codice;
+	}
+	if (s->zonaFirma==1) {
+		if (codice==TOK_LPAR) s->firmaPar++;
+		else if (codice==TOK_RPAR && --s->firmaPar==0) s->zonaFirma=2;
+	}
+	else if (s->zonaFirma==2) {
+		if (s->firmaImpl) {if (codice==TOK_GT) s->firmaImpl=0;return codice;}
+		int inLista=prima==TOK_READS || prima==TOK_MODIFIES || prima==TOK_COMMA || prima==TOK_DOT || codice==TOK_COMMA || codice==TOK_DOT;
+		if (codice==TOK_ID && strcmp(testo,"liskov")==0 && !inLista) return TOK_LISKOV;
+		if (codice==TOK_LT && prima==TOK_RPAR) s->firmaImpl=1;
+		else if (!inLista && codice!=TOK_LOCAL && codice!=TOK_PURE && codice!=TOK_GENERATOR && codice!=TOK_READS && codice!=TOK_MODIFIES &&
+		         codice!=TOK_COLON && codice!=TOK_STR_CONST) {
+			s->zonaFirma=codice!=TOK_FRECCIA;     // comincia altro; la prima ')' poteva anche essere del tipo del risultato
+			s->firmaPar=codice==TOK_LPAR;
+		}
+	}
+	return codice;
+}
+
 // passa un token al parser registrando prima, per le diagnostiche, la sua posizione, la pila del
 // parser, i blocchi e (dopo) i due token precedenti (vedi D2, D3)
 static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,char* testo,int riga,int byte){
@@ -4880,6 +4978,8 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	// (chiamatePure: la condizione di un with di classe, che il parser chiude solo con questo token)
 	if (codice==TOK_ID && st->inizioTok && st->nScopi>0 && strcmp(testo,"redef")==0 &&
 	    (st->scopi[st->nScopi-1].funzione==SCOPE_CLASSE || st->scopi[st->nScopi-1].chiamatePure)) codice=TOK_REDEF;
+	codice=firmaToken(st,codice,testo);
+	if (codice==TOK_LISKOV) {st->liskRiga=riga;st->liskColonna=colonna;st->liskByte=byte;}
 	st->tokRiga=riga;
 	st->tokByte=byte;
 	copiaPila(p,st);

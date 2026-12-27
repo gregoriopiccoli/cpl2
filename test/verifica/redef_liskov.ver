@@ -63,4 +63,15 @@ redef_liskov:145: operand not proved
   possible counterexample: m = <other value>, v = false
 redef_liskov:145: assert not proved
   possible counterexample: m = <other value>, v = nil
-verify: 21 proved (5 assuming containers), 5 refuted, 15 not proved
+redef_liskov:151: post proved
+redef_liskov:155: post proved
+redef_liskov:160: class Doc proved
+redef_liskov:164: class Fatt proved
+redef_liskov:167: operand proved
+redef_liskov:167: assert proved
+redef_liskov:168: call of Doc.Aggiungi not proved
+  reason: Fatt.Aggiungi takes Erba! c ('not liskov': si esplora)
+redef_liskov:170: operand proved
+redef_liskov:170: assert not proved
+  possible counterexample: d = <other value>
+verify: 28 proved (5 assuming containers), 5 refuted, 17 not proved

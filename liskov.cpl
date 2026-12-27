@@ -456,9 +456,13 @@
    liskov non e' una parola riservata: vale solo li'. Si puo' anche scrivere "class Conto
    liskov", che e' lo stesso di "class Conto" (FATTO, change liskov-facoltativo).
 
+   FATTO (change liskov-sui-membri): in una classe aperta "liskov" su un metodo o su un attributo
+   lo promette da solo, e "liskov" e "not liskov" possono avere un motivo (: "testo").
+
    La regola e' una sola:
 
-     un membro e' VINCOLATO se almeno una delle classi sopra che ce l'hanno non e' "not liskov"
+     un membro e' VINCOLATO se almeno una delle classi sopra che ce l'hanno non e' "not liskov",
+     o l'ha dichiarato "liskov"
 
    Quindi Mucca chiude di nuovo quello che Animal lasciava aperto, a meno di scrivere "not
    liskov" anche li'. E una classe "not liskov" sotto una normale apre solo i membri che

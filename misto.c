@@ -203,8 +203,11 @@ static void hashSchema(void){
 		for(int j=0;j<c->n;j++) hashS(tf("%d %s %s",c->m[j].genere,c->m[j].nome,testoH(c->m[j].h)));
 	}
 	// change redef-e-liskov: gli attributi ristretti e le classi aperte (LISKOV 1 no: le librerie di prima restano buone)
+	int aperta=0;
 	for(int i=0;i<nP;i++) {
-		if (theP[i].cod==P_LISKOV && strcmp(theP[i].op,"0")==0) hashS("not liskov");
+		if (theP[i].cod==P_LISKOV && theP[i].op[0]=='0') hashS("not liskov");   // il motivo non conta
+		if (theP[i].cod==P_LISKOV) aperta=theP[i].op[0]=='0';
+		if (theP[i].cod==P_PROMISED && aperta) hashS(tf("liskov %.*s",(int)strcspn(theP[i].op,":"),theP[i].op));
 		if (theP[i].cod!=P_REDEF) continue;
 		int da=i;
 		while (da>0 && theP[da-1].cod!=P_LINE) da--;

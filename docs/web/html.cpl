@@ -1,0 +1,67 @@
+-- HTML come albero e non come testo: i caratteri speciali li tratta Testo(), e un programma puo' leggere la pagina che ha fatto
+func str! sicuro(str! s) pure
+  result := ""
+  for int i := 0 to s.Len - 1
+    var str! c := s.Substr(i, 1)
+    switch c
+      case "&"
+        result := result + "&amp;"
+      case "<"
+        result := result + "&lt;"
+      case ">"
+        result := result + "&gt;"
+      case "'"
+        result := result + "&#39;"
+      else
+        result := result + iif(c = Chr(34), "&quot;", c)
+    end
+  end
+end
+class Nodo
+  var str! tag := ""
+  var dict[any]! attr := {}                   -- true: solo il nome; false o nil: non si scrive
+  var array[any]! figli := []                 -- altri Nodo, o testo
+  proc Init(str! tag, dict[any]! attr, array[any]! figli)
+    this.tag := tag
+    this.attr := attr
+    this.figli := figli
+  end
+  func str! Testo() pure
+    result := "<" + tag
+    for each str! k in attr.Keys() with attr[k] <> nil
+      if is(attr[k], bool)
+        result := result + iif(attr[k], " " + k, "")
+      else
+        result := result + " " + k + "=" + Chr(34) + sicuro(Str(attr[k])) + Chr(34)
+      end
+    end
+    result := result + ">"
+    if not (tag = "input" or tag = "br" or tag = "meta")
+      for each any f in figli
+        if is(f, Nodo)
+          result := result + f.Testo()
+        else
+          result := result + sicuro(Str(f))
+        end
+      end
+      result := result + "</" + tag + ">"
+    end
+  end
+  -- tutti i nodi con quel tag, a qualunque profondita'
+  func array[any]! Trova(str! tag) pure
+    result := []
+    if this.tag = tag
+      result.Append(this)
+    end
+    for each any f in figli
+      if is(f, Nodo)
+        for each any x in f.Trova(tag)
+          result.Append(x)
+        end
+      end
+    end
+  end
+end
+func Nodo! El(str! tag, dict[any]! attr, any figli ...)
+  result := Nodo(tag, attr, figli)
+end

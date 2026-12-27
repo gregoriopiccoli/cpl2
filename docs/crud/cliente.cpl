@@ -1,0 +1,118 @@
+-- GENERATO da genera.cpl con crea.sh: non modificare. In fondo, da cliente_mano.cpl, la parte scritta a mano
+import tui
+class Cliente
+  var str! codice := ""
+  var str! ragione := ""
+  var float! sconto := 0.0
+end
+class ClienteDao
+  var dict[Cliente]! righe := {}
+  func str! Controlla(Cliente! r)
+    result := ""
+    if r.codice = ""
+      result := result + "Codice obbligatorio; "
+    end
+    if r.ragione = ""
+      result := result + "Ragione sociale obbligatorio; "
+    end
+    result := result + Regole(r)
+  end
+  func str! Regole(Cliente! r) ...
+  func str! Scrivi(Cliente! r)
+    result := Controlla(r)
+    if result = ""
+      righe[r.codice] := r
+    end
+  end
+  func Cliente Leggi(str! k)
+    result := righe.Get(k)
+  end
+  proc Cancella(str! k)
+    righe.Remove(k)
+  end
+  func array[str]! Elenco()
+    result := righe.Keys()
+  end
+end
+class ClienteMaschera(tui.Window)
+  event conferma()
+  var Cliente! r
+  var tui.Field! codice_ := tui.Field(6)
+  var tui.Field! ragione_ := tui.Field(20)
+  var tui.Field! sconto_ := tui.Field(6)
+  var tui.Label! errore := tui.Label("")
+  var tui.Button! salva := tui.Button("Salva")
+  proc Init(Cliente! r)
+    title := "Cliente"
+    this.r := r
+    codice_.text := r.codice
+    Add(tui.Columns([tui.Label("Codice"), codice_]))
+    ragione_.text := r.ragione
+    Add(tui.Columns([tui.Label("Ragione sociale"), ragione_]))
+    sconto_.text := Str(r.sconto)
+    Add(tui.Columns([tui.Label("Sconto"), sconto_]))
+    Add(errore)
+    Add(salva)
+  end
+  proc premuto() observer salva.pressed
+    r.codice := codice_.text
+    r.ragione := ragione_.text
+    r.sconto := FloatVal(sconto_.text, 0.0)
+    conferma()
+  end
+end
+class ClienteControllo
+  var ClienteDao! dao
+  var ClienteMaschera maschera
+  proc Init(ClienteDao! dao)
+    this.dao := dao
+  end
+  func ClienteMaschera! Apri(str! k)
+    var Cliente r := dao.Leggi(k)
+    if r = nil
+      r := Cliente()
+    end
+    maschera := ClienteMaschera(r.Clone())
+    result := maschera
+  end
+  proc salva() observer maschera.conferma
+    maschera.errore.text := dao.Scrivi(maschera.r)
+    if maschera.errore.text = ""
+      maschera.Close()
+    end
+  end
+end
+func str! ClienteAllinea(array[str]! colonne)
+  var bool! c
+  result := ""
+  c := exists str x in colonne : x = "codice"
+  if not c
+    result := result + "alter table Cliente add codice varchar(6); "
+  end
+  c := exists str x in colonne : x = "ragione"
+  if not c
+    result := result + "alter table Cliente add ragione varchar(20); "
+  end
+  c := exists str x in colonne : x = "sconto"
+  if not c
+    result := result + "alter table Cliente add sconto decimal(12,2); "
+  end
+end
+
+-- SCRITTO A MANO (cliente_mano.cpl): la regola di business, poi una prova senza terminale
+... func ClienteDao.Regole
+  result := iif(r.sconto > 50.0, "Sconto oltre il 50%; ", "")
+end
+proc mostra(array[str]! righe)
+  for each str! r in righe
+    if r.Trim() <> ""
+      ? r
+    end
+  end
+end
+var ClienteDao! dao := ClienteDao()
+var ClienteControllo! c := ClienteControllo(dao)
+mostra(tui.Play(c.Apri("A1"), ["A", "1", "tab", "tab", "9", "9", "tab", "enter"], 60, 9))
+mostra(tui.Play(c.Apri("A1"), ["A", "1", "tab", "A", "d", "a", "tab", "5", "tab", "enter"], 60, 9))
+? dao.Elenco(), " ", dao.Leggi("A1").ragione, " ", dao.Leggi("A1").sconto
+? ClienteAllinea(["codice", "ragione"])

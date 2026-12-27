@@ -144,3 +144,28 @@ proc misura(Misura! m, any v)
   var int! n := m.quanto()          -- not proved: puo' essere un testo
   assert v = 1                      -- not proved: se era un int si arriva qui
 end
+-- change liskov-sui-membri: membri promessi di una classe aperta
+class Doc not liskov : "si esplora"
+  var int! numero := 0
+  proc Numera(int! n) liskov
+    post numero = n
+    numero := n
+  end
+  proc Segna(int! n)
+    post numero = n
+    numero := n
+  end
+  proc Aggiungi(Cibo! c)
+  end
+end
+class Fatt(Doc)
+  proc Aggiungi(Erba! c)
+  end
+end
+proc documenti(Doc! d)
+  d.Numera(7)
+  assert d.numero = 7               -- proved: promesso
+  d.Aggiungi(Cibo())                -- not proved, con il motivo
+  d.Segna(8)
+  assert d.numero = 8               -- not proved: aperto
+end

@@ -1,0 +1,28 @@
+-- la cucitura come oggetto: tiene i due lati, controlla che vadano d'accordo, collega gli eventi, traduce gli esiti
+import ruoli, schermo, archivio, adattatori
+class Cucitura
+  var schermo.Form! f
+  var archivio.Tabella! t
+  var int! letta := 0
+  var ruoli.Lato! a, b
+  invariant ruoli.differenze(a, b) = "" : "i due lati non vanno d'accordo: " + ruoli.differenze(a, b)
+  proc Init(schermo.Form! f, archivio.Tabella! t)
+    this.f := f
+    this.t := t
+    a := adattatori.LatoForm(f)
+    b := adattatori.LatoTabella(t)
+    letta := t.versione
+  end
+  proc salva() observer f.inviato
+    pre ruoli.differenze(a, b) = "" : "i due lati non vanno d'accordo"
+    switch t.Salva({c.nome : c.testo for each schermo.Controllo c, int i in f.controlli}, letta)
+      case archivio.esito.ok
+        f.messaggio := "salvato"
+        letta := t.versione
+      case archivio.esito.vuoto
+        f.messaggio := "manca un valore"
+      case archivio.esito.lungo
+        f.messaggio := "un testo e' troppo lungo"
+    end
+  end
+end

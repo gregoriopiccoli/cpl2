@@ -1,0 +1,61 @@
+import fatti, sqlite, html
+from html import El
+from fatti import Concetto, modo
+var fatti.Vocabolario! voc := fatti.Vocabolario()
+voc.Fatto("lungo", modo.minimo, 0)
+voc.Fatto("vuoto", modo.basta_un_no, true)
+voc.Fatto("scelta", modo.uno_solo, "")
+voc.Fatto("scrive", modo.uno_solo, "utente")
+voc.Fatto("esistono", modo.tutti, "1 = 1")              -- le righe che per questo programma ci sono
+voc.Fatto("si_scelgono", modo.tutti, "1 = 1")           -- quelle che si possono scegliere adesso
+
+func Concetto! testo(int! n)
+  result := Concetto("testo", {"lungo": n})
+end
+func Concetto! riferimento(str! t)
+  result := Concetto("riferimento", {"scelta": t})
+end
+var Concetto! obbligatorio := Concetto("obbligatorio", {"vuoto": false})
+var Concetto! calcolato := Concetto("calcolato", {"scrive": "sistema"})
+var Concetto! sola_lettura := Concetto("sola lettura", {"scrive": "nessuno"})
+var Concetto! annullabile := Concetto("annullabile", {"si_scelgono": "annullata = 0"})
+var Concetto! per_azienda := Concetto("per azienda", {"esistono": "azienda = 1"})
+
+var sqlite.Db! db := sqlite.Db()
+db.Exec("create table citta (codice varchar(4), nome varchar(30), annullata int, azienda int)")
+for each any c in [|"PI", "Pisa", 0, 1|, |"PO", "Potenza", 1, 1|, |"MI", "Milano", 0, 2|]
+  db.Exec("insert into citta values (?, ?, ?, ?)", c[0], c[1], c[2], c[3])
+end
+var dict[any]! tabelle := {"citta": [annullabile, per_azienda]}
+
+-- lo strato pagina: legge i fatti gia' combinati, non sa quali concetti li hanno detti
+func html.Nodo! controllo(array[Concetto]! cc, str! valore)
+  var dict[any]! f := voc.Combina(cc)
+  if f["scrive"] <> "utente"
+    result := El("output", {}, valore)
+  elseif f["scelta"] = ""
+    result := El("input", {"required": not f["vuoto"], "maxlength": iif(f["lungo"] = 0, nil, f["lungo"]), "value": valore})
+  else
+    var dict[any]! t := voc.Combina(tabelle[f["scelta"]])
+    result := El("select", {"required": not f["vuoto"]})
+    -- "si puo' lasciare vuoto" e "non e' stato ancora scelto" sono due cose: senza la voce vuota il browser sceglierebbe la prima
+    if f["vuoto"] or valore = ""
+      result.figli.Append(El("option", {"value": ""}))
+    end
+    for each any r in db.Query("select * from " + f["scelta"] + " where " + t["esistono"] + " and ((" + t["si_scelgono"] + ") or codice = ?)", valore)
+      result.figli.Append(El("option", {"value": r["codice"], "selected": r["codice"] = valore}, r["nome"]))
+    end
+  end
+end
+? "1 ", controllo([testo(4), riferimento("citta")], "").Testo()
+? "2 ", controllo([testo(4), riferimento("citta"), obbligatorio], "").Testo()
+? "3 ", controllo([riferimento("citta"), obbligatorio], "PO").Testo()
+? "4 ", controllo([testo(20), testo(12), obbligatorio], "x").Testo()
+? "5 ", controllo([testo(20), obbligatorio, calcolato], "x").Testo()
+try
+  ? controllo([calcolato, sola_lettura], "x").Testo()
+catch (error e)
+  ? "6 ", e.Message()
+end
+voc.decisioni["scrive: calcolato + sola lettura"] := "sistema"
+? "7 ", controllo([calcolato, sola_lettura], "x").Testo()

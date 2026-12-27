@@ -1,0 +1,17 @@
+-- le parole della cucitura, senza nominare nessun framework. Un lato sa dire dei fatti: "codice.obbligatorio" -> "true"
+class Lato
+  func dict[str]! Fatti() pure abstract
+end
+-- la regola "vanno d'accordo": che cosa non torna fra i due lati, "" se va tutto bene
+func str! differenze(Lato! a, Lato! b) pure
+  var dict[str]! x := a.Fatti(), y := b.Fatti()
+  result := ""
+  for each str! k in x.Keys()
+    if x[k] <> y.Get(k, "manca")
+      result := result + k + ": " + x[k] + " / " + y.Get(k, "manca") + "; "
+    end
+  end
+  for each str! k in y.Keys() with not x.Has(k)
+    result := result + k + ": manca / " + y[k] + "; "
+  end
+end

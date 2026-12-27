@@ -1,0 +1,9 @@
+-- change liskov-sui-membri: il motivo di una classe normale
+class A liskov : "deciso"
+  proc p(int a)
+  end
+end
+class B(A)
+  proc p(int! a)
+  end
+end

@@ -18,9 +18,22 @@
      end
      class E(P) not leskov              after 'not' only 'liskov' is allowed, not 'leskov'
      end
+     class E                            (change liskov-sui-membri)
+       proc Init(int a) liskov          Init cannot be 'liskov'
+       end
+       proc p() liskov local liskov     'liskov' is repeated
+       end
+       var int a liskov liskov          'liskov' is repeated
+       var E b delegate : "x"           'delegate' cannot have a reason
+     end
+     func int f() liskov                'liskov' is allowed only on a member of a class
+     end
+     var int k liskov                   'liskov' is allowed only on a member of a class
+     class E not liskov : k             syntax error: unexpected name 'k', expected a string
+     end
 
    Eseguito: ci si aspetta su stderr
-     liskov_err:35: class liskov_err.D: p does not keep the signature of liskov_err.P.p: parameter a is int!, not int (allowed only if liskov_err.P is 'not liskov')
+     liskov_err:50: class liskov_err.D: p does not keep the signature of liskov_err.P.p: parameter a is int!, not int (allowed only if liskov_err.P is 'not liskov')
    e l'uscita 1.
 
 */

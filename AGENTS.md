@@ -27,7 +27,7 @@ intended errors. Last done on 2026-12-23 (after with-verify: three `verify` summ
 
 **Suspended by default (project owner, 2026-12-26): cpl2 is not distributed yet. For every change that would need compatibility with earlier `.pcd`s or native libraries, ask the
 owner explicitly whether it must be kept, before spending a pcode number, a version branch or a test on it.** What exists stays until the owner says otherwise. The rules below apply
-when the answer is yes. Free pcode number: **75** (change recupero-pcode; use it before going past `MAX_PCODE`; 4 is now `DELEGATE`): a `.pcd` holding a free number is
+when the answer is yes. No free pcode number is left (change recupero-pcode freed 4, now `DELEGATE`, and 75, now `PROMISED`): a `.pcd` holding one of these without an operand is
 `<file>: unknown pcode 4: recompile the source`, exit 1. In `test/native_v4/conti.pcd` the one `DIV` was replaced by `IDIV` by hand. The change is archived as `2026-12-26-recupero-pcode`.
 
 A `.pcd` compiled by any earlier compiler, from version `0.0.2` on, **must run** with
@@ -959,7 +959,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 174 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 4 fall through
+Only 175 of the 179 defined pcodes are implemented in `makePCode()`. The remaining 4 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
 case that should not happen (`genericoFunzione` outside module and class). Generic
@@ -2064,9 +2064,16 @@ bound method gives the obligations on the arguments of a resolved call (too many
 `call of C.m`, one reason per known version that does not take the arguments, never `refuted`, listed only when not proved; the body is still unknown (contracts: change contratti-ereditati, next paragraph). `controllaRistretti`: a write
 to an open attribute must fit the known classes that narrow it. Obligations of one group (`Obbligo::gruppo`, `motivo`) are printed as one line with `reason:`. Derived classes in modules that `verify` does not read are not seen.
 Callgrind: start-up only (`fib(18)` 10.046.254 -> 10.046.836, method loop 50.962.056 -> 50.966.125). Random programs, declarations and calls against the interpreter:
-`liskov_casuali.py <first seed> <count> <dir> [<verify>]` (120 of them in `verify_test.sh`; it finds three `verify` broken on purpose). Not done: `redef T x := e`, opening one method only. Fixtures: `test/liskov.cpl` (+ `liskov_mod.cpl`), `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, `dichiarazioni/c40`-`c63`,
+`liskov_casuali.py <first seed> <count> <dir> [<verify>]` (120 of them in `verify_test.sh`; it finds three `verify` broken on purpose). Not done: `redef T x := e`. Fixtures: `test/liskov.cpl` (+ `liskov_mod.cpl`), `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, `dichiarazioni/c40`-`c63`,
 `domande_test.sh`. Manuals: `docs/classi in cpl2.md` 2.4, 2.5, 6, `docs/verify in cpl2.md` 5.4. Design notes: `liskov.cpl`. Spec: `openspec/specs/liskov-classes`,
 `attribute-narrowing` (plus requirements in `contract-verifier`, `native-translation`, `code-questions`); the change is archived as `2026-12-26-redef-e-liskov`.
+
+**`liskov` on a member** (change liskov-sui-membri): in a class `not liskov`, `proc p() liskov` or `var int x, y liskov` promises that member alone (signature and `post`s, no `redef`); the opposite, `not liskov` on a member, does not exist (owner's decision). `liskov` and `not liskov`, on the
+class too, take a reason `: "text"` (a string constant), shown in the errors and in the `reason:` lines of `verify`. The word becomes `TOK_LISKOV` only among the modifiers of a signature (`firmaToken`: **a new modifier must be added to its list**); after a `var` list it arrives as an `ID` (`modificatoreNome`).
+P-code: `PROMISED "a b[: reason]"` (75, after the declaration, no version bump), only in an open class or with a reason, so the other sources keep their `.pcd`; `LISKOV "0 text"` with a reason. `classObj::promessi` and `percheVincolato` in the interpreter, `ClasseLetta::promessi`, `TabClasse::perche` and
+`percheVincolato` in `verify.cpp` give the same messages: **change both**. `hashSchema` counts the promised names of an open class, not the reasons; the fingerprint of `=?` counts both. Callgrind: start-up only (`fib(18)` 10.108.492 -> 10.110.734, method loop 48.015.988 -> 48.017.921). `liskov_casuali.py` and
+`contratti_casuali.py` generate promised members (the first finds a `verify` that ignores them). Fixtures: end of `test/liskov.cpl` and `test/verifica/redef_liskov.cpl`, `test/liskov_err.cpl`, `dichiarazioni/c98`-`c102`, `domande_test.sh`. Manuals: `docs/classi in cpl2.md` 2.4, `docs/contratti in cpl2.md` 8.1,
+`docs/verify in cpl2.md` 5.4. Spec: `liskov-classes`, `inherited-contracts`, `contract-verifier`, `code-questions`; the change is archived as `2026-12-27-liskov-sui-membri`.
 
 **Inherited contracts** (change contratti-ereditati): a method that redefines one of a base, or implements one of `<I>`, must also keep its `post`s: checked with the other contracts (change opzioni-check; at first always), after its own ones and before the invariants
 (`m.D.p does not keep the post of m.C.p[: msg]`, on the line of the base's `post`), with the parameter values **passed by the caller**, and only if the base's `pre`s (and state) held at entry; a `pre` that cannot be evaluated counts as false. A stricter `pre` is

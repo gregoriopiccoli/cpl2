@@ -11,24 +11,1661 @@ loro con regole per coordinarle.
 
 Soprattutto il coordinamento tra parti lontane che devono seguire specifiche comuni è molto poco coperto.
 
+(Base di discussione, 2026-12-27. "Provato" = eseguito oggi con cpl2 e cpl2-verify. "PROPOSTA" = non esiste. "?" = da discutere)
+
+## A che distanza arriva una regola
+
+Ogni strumento di un linguaggio collega pezzi di codice che non si vedono tra loro. Di ogni regola si possono chiedere
+quattro cose:
+
+  - dove e' scritta
+  - chi lega, e se lega anche il codice che non esiste ancora
+  - chi avvisa quando e' violata, e quando: compilatore, verify, esecuzione, nessuno
+  - di chi e' la colpa
+
+In cpl2, dalla distanza piu' corta alla piu' lunga:
+
+  distanza                                    strumento
+  ------------------------------------------  ------------------------------------------
+  un valore e il suo uso                      tipi, T!, with
+  chi chiama e chi e' chiamato                pre, post
+  prima e dopo, nel tempo                     stati, A >> B
+  i metodi di una classe                      invariant
+  una funzione e le variabili del modulo      reads, modifies, pure
+  la base e le derivate, anche altrove        stessa firma, post ereditati, redef
+  chi emette e chi osserva                    event, con pre e modifies
+  tutte le implementazioni, anche future      abstract, <f>, law
+  chi puo' importare un modulo                module local
+  classi diverse che variano insieme          quasi niente (vedi "gerarchie parallele")
+  il programma intero                         niente
+  piu' programmi della stessa famiglia        niente
+
+Tre osservazioni:
+
+  1. Gli strumenti che arrivano piu' lontano nominano un ruolo, non una persona. Un "pre" parla di "chi mi chiama", una
+     "law" di "chi mi implementa", un "event" di "chi mi osserva". La distanza si copre dando un nome a chi non si conosce.
+  2. verify lavora vicino: guarda una funzione per volta, e degli altri conosce le promesse. Funziona proprio perche' la
+     regola lontana e' stata tradotta in tante regole vicine. Una regola non locale e' utile se si sa tradurre cosi'.
+  3. Le ultime tre righe hanno in comune che la regola non appartiene a nessuno dei pezzi che lega. Non c'e' un posto
+     dove scriverla, e finisce in un documento, o nella testa di qualcuno.
+
+  ? Il posto che manca e' un nuovo tipo di dichiarazione, o e' il modulo che gia' c'e' (la facciata geo.cpl di geo/)?
+
+## Quello che manca: le regole trasversali
+
+Di regole vicine siamo pieni: tipi, contratti, invarianti, prove. Mancano sempre quelle trasversali, cioe' le architetture. Un
+caso: un programmatore aggiunge un controllo solo nell'interfaccia, senza riportarlo nel BO-Dao. Da quel giorno chi usa le
+API scrive valori con regole diverse.
+
+Provato, con tre moduli. Il BO accetta uno sconto fino a 50; la maschera comincia a rifiutare gli sconti oltre 30, salvo
+clienti speciali:
+
+      bo:3:       post                    proved
+      maschera:4: post                    proved
+      maschera:9: pre of bo.scrivi        proved
+      dalla maschera, sconto 40           rifiutato
+      dalla API, sconto 40                scritto
+
+Ogni pezzo, da solo, e' giusto. La maschera rispetta il BO, anzi e' piu' severa; il BO mantiene quello che promette. Non c'e' un
+contratto violato, ne' un colpevole: per questo nessuno strumento avvisa. E' la definizione di regola trasversale:
+
+      una regola che si puo' violare senza che nessuno dei pezzi, preso da solo, sia sbagliato
+
+Non e' una regola piu' lontana delle altre: e' una regola di un altro tipo. Un "post" parla di un pezzo, e viaggia. Questa
+parla di una RELAZIONE fra due pezzi, e non puo' stare in nessuno dei due. Se la si scrive nella maschera, chi tocca il BO non la
+vede, e viceversa.
+
+Scritta fuori, invece, si controlla. Un terzo modulo, regole.cpl:
+
+      proc maschera_non_rifiuta_di_piu(int! sconto, bool! speciale)
+        assert bo.accetta(sconto, speciale) implies maschera.lascia(sconto, speciale)
+      end
+      proc maschera_non_promette_troppo(int! sconto, bool! speciale)
+        assert maschera.lascia(sconto, speciale) implies bo.accetta(sconto, speciale)
+      end
+
+      controllo aggiunto solo nella maschera    la prima:   not proved, possible counterexample: sconto = 31, speciale = false
+      controllo aggiunto solo nel BO            la seconda: not proved, possible counterexample: sconto = 31, speciale = false
+      d'accordo                                 tutte e due proved
+
+Il controesempio e' il valore preciso su cui i due pezzi non vanno d'accordo. Quindi la capacita' di controllare c'e'. Manca
+il resto: qualcuno che si ricordi di scrivere quelle due proc, per ogni tabella, per ogni regola, per sempre.
+
+### Le forme
+
+Le regole trasversali che ci vengono in mente hanno poche forme:
+
+  vanno d'accordo      la maschera rifiuta le stesse cose del BO; il manuale dice cio' che il codice fa
+  copre                ogni campo ha il suo controllo, la sua colonna, la sua riga di guida
+  solo di qui          si scrive nella tabella solo dal Dao; si rifiuta un valore solo con una Regola
+  in quest'ordine      prima i permessi, poi il BO; si apre, si usa, si chiude
+  insieme o niente     se cambia questo cambia anche quello; testata e righe si salvano insieme
+
+### Tre modi di difendersi, dal piu' forte
+
+  1. Togliere il posto. Se la maschera non puo' rifiutare un valore da sola, il caso non esiste: puo' solo mostrare le Regole del
+     record, che sono le stesse del BO. La regola trasversale diventa di struttura, e si vede senza risolutore:
+
+         rule only Regola refuses in Maschera
+         (quello che sta davanti alla chiamata di Dao.Scrivi viene solo dalle Regole)
+
+  2. Confrontare: le due proc di sopra, ma scritte una volta nel pattern, per tutte le occorrenze:
+
+         rule Maschera.lascia agrees with Dao.accetta
+
+  3. Avvisare: chi tocca la Maschera si sente dire che fa parte di CrudTabella, e che un controllo nuovo va fra le Regole.
+
+La prima e' la migliore, ma toglie liberta', e qualcuno avra' un buon motivo per un controllo solo di interfaccia ("sei
+sicuro?"). Allora si dichiara, come le parti saltate: un avviso non e' un rifiuto, e deve essere scritto quale dei due e'.
+
+### Perche' AGENTS.md non basta
+
+Oggi e' quasi l'unico posto dove una regola trasversale si puo' dire. Pero':
+
+  - la segue chi lo legge. Il programmatore che ha cambiato la maschera forse non usa un LLM, e non l'ha aperto
+  - non si attiva da solo: non sa che si sta toccando la Maschera, e spera che qualcuno se ne ricordi in mezzo ad altre 4000 righe
+  - non avvisa quando la regola e' violata, ne' da chi, ne' da quando
+  - parla di nomi che non controlla
+  - un LLM che ne salta una non se ne accorge, e non lo dice
+
+E' una raccomandazione, non un'architettura. Una regola trasversale per esistere deve avere cinque cose:
+
+  un nome, i partecipanti, la relazione, come si controlla, e il fatto di scattare quando cambia UNO QUALUNQUE dei partecipanti
+
+L'ultima e' quella che nessuno strumento da'. I contratti scattano quando si tocca il pezzo che li contiene; qui a scattare deve
+essere la relazione, da qualunque lato la si tocchi. Il "pattern" piu' avanti e' il tentativo di darle una casa; -?, =?, -! e le
+guide sono modi di riempirla e farla rispettare.
+
+  ? Il programmatore dell'esempio non ha dichiarato niente e non ha letto niente. Che cosa lo ferma? Se la risposta e' "si
+    ricorda di...", il sistema e' debole quanto AGENTS.md.
+
+## Prima dei programmi: l'architettura di una linea di prodotti
+
+Le regole e l'architettura si decidono prima di cominciare a scrivere un programma. Anzi, spesso valgono di piu' quando sono
+trasversali a una "software product line": un pensiero comune a piu' prodotti (2026-12-27).
+
+Quindi l'architettura non e' una parte del programma, e non ne e' neanche la descrizione. E' un'opera a se', con un suo autore,
+una sua versione e una vita piu' lunga di quella dei programmi che la seguono. Ne vengono quattro conseguenze.
+
+### 1. Il programma non sceglie di entrarci
+
+Se per seguire l'architettura il programma deve importarla, o scrivere "plays", siamo da capo: chi non lo fa e' libero.
+L'architettura va data da fuori, da chi costruisce il prodotto, e riconosce i partecipanti da quello che fanno:
+
+      PROPOSTA
+      architecture Gestionale                          -- vive in una cartella comune, non nel prodotto
+        pattern CrudTabella
+          role Tabella    every table used by the program
+          role Dao        whoever writes a Tabella             -- riconosciuto da un fatto
+          role Maschera   whoever calls Dao.Scrivi from a tui.Window
+          rule one Dao for each Tabella
+          rule only Regola refuses in Maschera
+        end
+      end
+
+      $ cpl2-verify --architecture gestionale prodotto.pcd
+
+Il programmatore che aggiunge un controllo nella maschera non ha dichiarato niente e non ha letto niente. Ma la sua classe
+chiama Dao.Scrivi: e' una Maschera, che lo sappia o no, e la risposta gli arriva quando compila il prodotto:
+
+      Gestionale.CrudTabella: only Regola refuses in Maschera
+        ClienteMaschera, line 58: this condition is not a Regola of Cliente: the API would accept what it refuses
+
+E' la risposta alla domanda "che cosa lo ferma?". "plays" resta per i casi in cui il ruolo non si capisce dai fatti.
+
+### 2. Dire che cosa e' comune e che cosa puo' cambiare
+
+Una linea di prodotti e' fatta di parti comuni e di differenze previste. Un'architettura che elenca solo obblighi verra' aggirata
+al primo prodotto diverso. Deve dire anche dove si puo' variare:
+
+      fixed      il Dao: c'e' sempre, e solo lui scrive
+      optional   la Lista: un prodotto puo' non averla
+      choice     la Maschera: tui, web, o nessuna (solo API)
+      open       le Regole: ogni prodotto aggiunge le sue
+
+Il resto e' un'eccezione, e si scrive nel prodotto con il motivo: without Schema : "...". Le eccezioni di tutti i prodotti, messe
+insieme, sono la cosa piu' utile che torna a chi ha disegnato l'architettura: se cinque prodotti saltano la stessa parte, o
+la regola e' sbagliata, o e' una variante che non era stata prevista.
+
+### 3. I livelli, e chi puo' cambiare che cosa
+
+      azienda  ->  linea di prodotti  ->  prodotto  ->  modulo
+
+Un livello puo' aggiungere regole; puo' togliere quelle di sopra? E' la domanda di Liskov, una scala piu' su, e la risposta che
+abbiamo dato per le classi sembra andare bene anche qui: di norma no, si puo' solo restringere; si puo' allargare soltanto dove il
+livello di sopra l'ha previsto ("not liskov" per le classi, "choice" e "optional" qui).
+
+E' anche la legge di Conway messa al lavoro: chi decide l'architettura non e' chi scrive il prodotto, e le regole sono il modo in cui
+i due gruppi si parlano. Oggi quella conversazione passa da documenti, riunioni e revisioni.
+
+### 4. L'architettura cambia, e i prodotti ci sono gia'
+
+Una regola nuova, il primo giorno, e' violata da tutti i prodotti esistenti. Se blocca, nessuno la attiva; se avvisa e basta,
+nessuno la guarda. La strada di mezzo: le violazioni di oggi si registrano, quelle nuove si rifiutano, e chi tocca un pezzo vecchio
+lo adegua. Il numero puo' solo scendere.
+
+  - Ogni prodotto dice quale versione dell'architettura segue.
+  - Passare alla versione dopo da' un elenco di posti da cambiare: e' un'agenda per elaborate, con -! per i pezzi meccanici e -?
+    per gli altri.
+  - Anche un'architettura va provata. Una regola che non ha mai rifiutato niente forse non controlla niente: accanto a ogni
+    regola ci vuole un esempio che la rispetta e uno che la viola, come il caso dello sconto a 40.
+
+### Che cosa ci sta dentro
+
+A questo livello trovano posto tutti i pezzi di queste note, e il loro costo si divide fra i prodotti:
+
+  pattern e regole      le relazioni che devono valere
+  modelli per -!        nella prova CRUD 131 righe per una tabella sola: troppe. Per mille tabelle in dieci prodotti, niente
+  tipi e Regole comuni  un codice fiscale e' giusto o sbagliato allo stesso modo dappertutto
+  guide                 i perche', per chi scrive e per l'LLM
+  domande =?            quelle che si ripetono in ogni prodotto: "ogni operazione si puo' annullare"
+
+Per l'LLM e' il pezzo decisivo. Sa come si fanno i programmi in generale, non come si fanno qui: "giusto" vuol dire giusto per
+questa linea di prodotti. Oggi glielo dice un AGENTS.md per ogni repository, copiato e poi cambiato in ognuno: dopo un anno sono
+dieci architetture diverse. Un'architettura sola, da cui estrarre la parte che serve a chi sta lavorando, resta una.
+
+  ? Chi garantisce che il prodotto sia controllato con --architecture? Non chi lo scrive: il punto in cui si pubblica. Ma
+    chi lavora deve poterlo sapere prima, con lo stesso comando.
+  ? Le regole parlano di fatti di cpl2. Un prodotto vero ha anche SQL, HTML, altri linguaggi, e framework scritti da altri: e' il
+    capitolo che segue.
+  ? Quanto deve sapere l'architettura del dominio (tabella, maschera), e quanto e' generale (classe, chiama, importa)? Forse i
+    termini del dominio li definisce lei stessa, a partire dai fatti generali: "Maschera = chi chiama Dao.Scrivi da una
+    finestra".
+
+## Le cuciture: unire React a Hibernate
+
+Quando un gruppo dice "usiamo React" decide di esternalizzare dal prodotto l'architettura dell'interfaccia. "Usiamo
+Hibernate" esternalizza il colloquio con il database. Quello che manca sono le regole per unire React a Hibernate (2026-12-27).
+
+Quindi le linee di prodotti ci sono gia', e sono enormi: un framework e' un'architettura comune a migliaia di prodotti,
+scritta prima e da altri. Conviene guardare perche' funziona, e dove smette.
+
+### Perche' un framework funziona
+
+Non perche' ha un buon manuale: perche' e' lui che chiama il nostro codice. Un componente React riceve i dati dall'alto e
+ridisegna; non e' una raccomandazione, e' la forma in cui si scrive. Chi ci sta dentro segue l'architettura senza deciderlo ogni
+volta. E' lo stesso motivo per cui "togliere il posto" era la difesa piu' forte.
+
+Ogni framework pero' copre il suo strato, in verticale, e fuori di li' non sa niente. E' giusto cosi': React non deve sapere che
+esiste un database, Hibernate non deve sapere che esiste una maschera. E' information hiding fatto bene, fra
+prodotti di aziende diverse. Il risultato e' che il punto in cui si incontrano non e' di nessuno.
+
+E' la legge di Conway: i due gruppi non si parlano, e la cucitura fra loro la rifa' da capo ogni prodotto, a mano.
+
+### Che cosa si rompe nella cucitura
+
+Tutte regole trasversali: React e' usato bene, Hibernate e' usato bene, il programma e' sbagliato.
+
+  obbligatorio, lunghezza      nullable=false e length=20 di la', un campo di testo libero di qua
+  regola fra due campi         scritta nel servizio, sconosciuta alla maschera fino al salvataggio
+  errore del database          "violato il vincolo UK_CLI_03": quale campo? che cosa si dice all'utente?
+  modifiche contemporanee      Hibernate se ne accorge (versione del record); la maschera deve decidere che cosa farne
+  dati caricati a richiesta    il server legge quando servono; la maschera li chiede quando la sessione e' gia' chiusa
+  importi                      decimali esatti di la', numeri in virgola mobile nel browser
+  vuoto                        null, campo che manca, stringa vuota: tre cose da una parte, due dall'altra
+  date                         con o senza fuso orario
+  una operazione               una transazione di la'; tre chiamate, di cui la seconda fallisce, di qua
+
+### Che cosa si e' provato
+
+  un framework solo per tutto      Django puo' ricavare la maschera dal modello, obbligatori e lunghezze compresi. Vicinissimo
+                                   all'idea della lista di campi. Il prezzo: si prende tutto, e la cucitura funziona
+                                   finche' non si cambia uno dei due lati
+  un contratto fra i due           OpenAPI, GraphQL: descrivono la forma dei dati, qualche volta obbligatori e lunghezze. Le regole
+                                   fra campi, il significato degli errori, l'ordine delle chiamate restano quasi sempre fuori
+  un generatore                    parte bene; il problema arriva alla seconda generazione, quando il codice e' gia' stato toccato
+  lo stesso linguaggio ai due lati la stessa regola gira di qua e di la'. Risolve bene i valori, non i tempi, gli errori, le
+                                   transazioni
+
+Ognuno prende un pezzo della cucitura. Nessuno la tratta come una cosa con un nome.
+
+### Una proposta: i ruoli in mezzo, gli adattatori ai lati
+
+Scrivere regole "React-Hibernate" non conviene: cambiato uno dei due si butta tutto, e con cinque framework per lato le coppie sono
+venticinque. Le regole si scrivono fra i ruoli, che non cambiano, e ogni framework dice una volta sola come riempie il suo:
+
+        React      \                                                  /  Hibernate
+        Angular    --  Maschera  ==  le regole della cucitura  ==  Dao  --  SQL a mano
+        tui        /                                                  \  altro
+
+      adapter Hibernate fills Dao                             PROPOSTA
+        obbligatorio(campo)     is  nullable = false
+        lunghezza(campo)        is  length
+        conflitto               is  l'eccezione sulla versione
+
+      adapter React fills Maschera
+        obbligatorio(campo)     is  la proprieta' "required" del controllo
+        rifiuta(campo)          is  cio' che impedisce la chiamata di salvataggio
+
+      seam Maschera, Dao
+        rule obbligatorio agrees                        -- per ogni campo, uguale ai due lati
+        rule lunghezza    agrees
+        rule Maschera.rifiuta only Regola
+        rule Maschera handles Dao.conflitto             -- decidere qualcosa, qualunque cosa, ma non ignorarlo
+        rule every error of Dao names a campo
+
+Cinque adattatori per lato invece di venticinque coppie. L'adattatore non e' codice che gira nel prodotto: e' un traduttore di
+fatti. Dice allo strumento dove guardare. E' anche la risposta al problema dei confini di linguaggio: verify non deve
+capire Java e JavaScript, gli basta ricevere dai due lati gli stessi fatti.
+
+I fatti possono arrivare in tre modi, e bisogna dire quale:
+
+  letti        da un'annotazione, da uno schema, dal database          certi
+  dichiarati   dall'adattatore o da chi scrive                         certi quanto chi li dichiara
+  dedotti      da un LLM che legge il codice React                     da confermare, con il punto del codice accanto
+
+Il terzo e' nuovo. "Questo componente rifiuta gli sconti oltre 30" nessun analizzatore generale lo ricava facilmente da un componente
+scritto a mano; un LLM spesso si'. Lui trova il fatto, la regola lo confronta con l'altro lato, e il risultato e' un valore
+preciso da provare: 40, dalla maschera e dalla API.
+
+### Allora che cos'e' l'architettura di un prodotto
+
+  - i framework scelti        gli strati, comprati fatti
+  - le cuciture               le relazioni fra loro: oggi implicite, rifatte ogni volta, e senza un responsabile
+  - le regole del dominio     che cosa e' un cliente, quando uno sconto e' valido: non devono dipendere dai primi
+
+Il primo punto si decide con una riunione, il terzo con l'analisi. Il secondo di solito non si decide: succede.
+
+Per questo una linea di prodotti ha piu' valore nelle cuciture che negli strati. Gli strati li sanno fare tutti, e cambiano
+ogni pochi anni; le regole che li uniscono sono quelle che un'azienda ha imparato sbagliando.
+
+DECISO (2026-12-27): cpl2 esplora le strade per descrivere le cuciture.
+
+### Prima esplorazione: che cosa si puo' gia' descrivere
+
+Provato, in docs/cuciture/: un finto framework di interfaccia (required, maxlength), uno di persistenza (nullable, length,
+versione) che non si conoscono, e la stessa cucitura scritta con il cpl2 di oggi. Sono bastati tre pezzi.
+
+  1. I ruoli: le parole comuni. Un Lato sa dire dei fatti, "codice.obbligatorio" -> "true", senza nominare nessun framework.
+  2. Gli adattatori: 15 righe per framework. "obbligatorio" e' "required" di qua, "not nullable" di la'.
+  3. La cucitura e' una classe che tiene i due lati:
+
+      class Cucitura
+        var schermo.Form! f
+        var archivio.Tabella! t
+        var ruoli.Lato! a, b                                             -- i due adattatori
+        invariant ruoli.differenze(a, b) = "" : ...                      -- la relazione
+        proc salva() observer f.inviato                                  -- il collegamento
+          pre ruoli.differenze(a, b) = "" : ...
+          switch t.Salva(..., letta)                                     -- la traduzione degli esiti
+            case archivio.esito.vuoto ...
+
+Poi qualcuno, che non sa niente della cucitura, aggiunge un campo alla sola maschera. Al primo salvataggio:
+
+      i due lati non vanno d'accordo: citta.lunghezza: 15 / manca; citta.obbligatorio: true / manca;
+
+E' la proprieta' che mancava ad AGENTS.md: scatta da qualunque lato si tocchi, e non chiede a chi tocca di saperlo.
+
+### Quello che la prova ha mostrato
+
+  Una cucitura e' una cosa, non solo una regola. Fa quattro mestieri: confronta i due lati, li collega, traduce fra i loro
+  vocabolari (gli esiti dell'uno nei messaggi dell'altro), e ricorda (la versione letta). In cpl2 l'oggetto adatto c'era gia': una
+  classe con un invariante che parla di due oggetti altrui.
+
+  Ma si accorge tardi:
+
+  a) Scatta quando la si attraversa, non quando si cambia un lato. Fra le due cose possono passare mesi. Chi ha aggiunto il campo lo
+     deve sapere quando compila.
+  b) Con il solo invariante, che si controlla alla fine, avvisava dopo aver scritto nella tabella. Ci e' voluto anche un "pre".
+  c) Senza -c non avvisa mai.
+  d) verify non dimostra l'invariante: i fatti sono dentro array e dict, che non segue. Eppure qui sono tutti scritti nel
+     sorgente, e basterebbe eseguirli.
+
+  Lascia dei buchi:
+
+  e) Il conflitto fra modifiche contemporanee sparisce: lo "switch" sugli esiti non ha quel caso, e nessuno lo dice. In una
+     cucitura e' il difetto peggiore, perche' tradurre e' il suo mestiere: ogni esito di la' deve avere una risposta di qua.
+  f) Si puo' non passarci: t.Salva(...) chiamata direttamente funziona. Manca "solo di qui".
+
+  E da' fastidio in due punti:
+
+  g) Un oggetto non si puo' costruire dentro un invariante, perche' Init assegna e non e' puro. Per questo i fatti sono diventati
+     testi in un dict, e si e' perso il tipo.
+  h) I nomi devono coincidere ai due lati. In un caso vero "ragione" di qua e' "RAG_SOC" di la': la corrispondenza dei nomi e' una
+     parte della cucitura, forse la prima.
+
+### Seconda esplorazione: SQL e HTML veri
+
+Provato, in docs/web/: SQLite, un Dao, una pagina HTML e una API, uniti dagli stessi ruoli di docs/cuciture/ (ruoli.cpl non e' cambiato).
+
+  SQL     una libreria nativa, 107 righe di C++ e 105 di cpl2. I valori passano sempre con "?", mai dentro la frase:
+              db.Query("select * from clienti where codice = ?", c)
+  HTML    un albero di oggetti, non un testo: El("p", {}, ragione). Ne vengono due cose. I caratteri speciali li tratta un posto solo.
+          E il programma puo' leggere la pagina che ha fatto: Trova("input") da' i campi con required e maxlength.
+  HTTP    un server minimo sul modulo socket
+
+I fatti questa volta non li ha dichiarati nessuno, sono letti:
+
+  dalla pagina      <input name="ragione" required maxlength="30">
+  dal database      pragma table_info(clienti)   ->   ragione varchar(20) not null
+
+e la cucitura risponde:   ragione.lunghezza: 30 / 20;
+
+L'effetto di quella differenza, visto dal vivo: 25 caratteri la maschera li accetta, "Salva" li rifiuta. E' il programma pessimo da usare.
+
+Che cosa si e' imparato:
+
+  a) SQLite non fa rispettare varchar(20): senza il Dao ne scrive 37 senza dire niente. Un fatto letto dallo schema non e' una regola
+     applicata: bisogna sapere chi la applica.
+  b) SQLite sa dire che cosa tocca una frase, senza eseguirla:
+              db.Uses("update clienti set sconto = sconto + 1 where codice = ?")
+              read clienti.codice, read clienti.sconto, update clienti.sconto
+     Sono i "reads" e "modifies" di una frase SQL, dati da chi la capisce davvero. "Chi scrive clienti.sconto?" ha una risposta
+     certa per ogni frase scritta per intero nel sorgente, e una tabella rinominata si scopre senza eseguire.
+  c) Le regole del Dao arrivano alla pagina mentre si scrive: a ogni tasto sei righe di JavaScript chiedono al Dao che cosa non
+     va. Le regole restano in un posto solo, compreso "non oltre il 50%", che nessuno schema contiene. Costa un viaggio in rete:
+     bene dentro un'azienda, meno bene altrove. L'alternativa e' tradurre le func pure in JavaScript, come "native auto" le
+     traduce in C++.
+  d) "required" e "maxlength" nella pagina sono quindi copie comode, non le regole. Si possono generare dai fatti del Dao: allora la
+     cucitura non si controlla, sparisce.
+  e) verify si ferma al confine: una riga di Query e' un dict[any], e da li' in poi non sa piu' niente (38 "not proved" in
+     clienti.cpl). Per avere i tipi serve un record vicino alla tabella, scritto o generato.
+
+I modi di parlare con l'HTML, dal piu' semplice:
+
+  1. il server fa le pagine, come qui. Basta per tutto il CRUD+L, e i fatti si leggono dall'albero
+  2. come sopra, con poche righe fisse di JavaScript per i controlli mentre si scrive (punto c)
+  3. cpl2 serve solo dati, e l'interfaccia e' un framework (React). I fatti vanno ricavati dai suoi sorgenti: e' il caso vero, e il
+     piu' difficile
+  4. le finestre di "tui" disegnate nel browser: la stessa Maschera su due framework. Sarebbe la prova migliore per gli adattatori
+
+  ? Un server vero (piu' richieste insieme, accessi, protezioni) non e' lavoro per una prova. Serve a cpl2, o basta stare dietro a uno
+    che c'e' gia'?
+
+### Il ResultSet
+
+PROPOSTA (2026-12-27), provata in una copia di lavoro, non ancora in docs/web/: il ResultSet non e' una classe, e' un generatore di record.
+
+      for each Cliente! c in db.Leggi[Cliente]("select * from clienti where sconto > ?", 4.0)
+        ? c.ragione, c.Netto(100.0)
+      end
+
+      class Cliente(sqlite.Record)
+        var str! codice := "", ragione := ""
+        proc Da(sqlite.Riga! r)                      -- l'unico punto in cui un nome di colonna diventa un attributo
+          codice := r.Get("codice") ...
+
+  - Le righe si leggono una alla volta; chi le vuole tutte fa una lista: [c for each Cliente! c in ...]
+  - Ogni riga e' un oggetto suo: resta buona quando si passa alla successiva
+  - Dopo Da() i campi hanno un tipo. Con -c un null in un "str!" si ferma li', con il nome del campo
+  - Da() e' una cucitura: e' il posto delle corrispondenze (ragione := r.Get("RAG_SOC"))
+
+  Da risolvere:
+  a) Se il ciclo finisce prima (while, errore), la frase SQL resta aperta finche' non passa il GC: nella prova, fino alla fine del
+     programma. "yield" non puo' stare in un try, quindi il generatore non ha un "finally".
+  b) Una colonna che manca si scopre alla prima riga; con zero righe, mai. Le colonne della frase si conoscono gia' quando si prepara:
+     il confronto con il record si puo' fare li', una volta sola, e verify potrebbe farlo senza eseguire.
+  c) Da() si scrive a mano, e ripete i nomi dei campi: e' un lavoro per -!, a partire dalla lista di campi.
+
+### Le strade, a confronto
+
+  strada                                   si accorge                     che cosa descrive bene          prova
+  ---------------------------------------  -----------------------------  ------------------------------  ----------------
+  assert in un terzo modulo                prima di eseguire (verify)     le condizioni: chi accetta che  regole.cpl, sopra
+                                           con il valore preciso          cosa
+  classe con invariante sui due lati       quando la si attraversa        fatti, eventi, esiti, memoria   docs/cuciture/
+                                                                                                          docs/web/
+  tutto da un dato solo (-!)               non serve: nascono uguali      i campi                         docs/crud/
+  ruoli e regole dati da fuori (pattern)   quando si compila il prodotto  chi c'e', solo di qui           non esiste
+
+Nessuna basta da sola, e non dicono la stessa cosa: la prima parla di valori, la seconda di oggetti vivi, la terza di origine, la
+quarta di struttura. Un costrutto "seam" dovrebbe tenerle insieme in un posto solo.
+
+### Una forma da provare
+
+PROPOSTA, nata dai punti da (a) a (h):
+
+      seam Salvataggio(schermo.Form f, archivio.Tabella t)
+        names    ragione = RAG_SOC                                       -- (h) le corrispondenze
+        agree    f.required = not t.nullable, f.maxlength = t.length     -- (a) (d) deciso quando si compila, se i fatti sono scritti
+        refuse   only Regola                                             -- la maschera non rifiuta da sola
+        on f.inviato  ->  t.Salva
+        map esito                                                        -- (e) completo, altrimenti non si compila
+          ok         -> "salvato"
+          vuoto      -> "manca un valore"
+          lungo      -> "un testo e' troppo lungo"
+          conflitto  -> ricarica
+        only way to t.Salva                                              -- (f) chi non passa di qui e' un errore
+      end
+
+Tre di queste cose sono utili anche da sole, e piccole: lo "switch" su un enum incompleto (e), "solo di qui" per una func (f),
+verificare un "assert" di modulo i cui valori sono tutti scritti nel sorgente (d).
+
+  ? "seam" e' un costrutto, o una classe con qualche regola in piu'? La prova dice che la classe arriva sorprendentemente vicino.
+  ? Prossima prova, su docs/web/: i nomi che non coincidono (ragione, RAG_SOC), e un terzo lato (la stampa, o tui).
+  ? Una cucitura ha due lati, o puo' averne tre (maschera, BO, stampa; oppure anche i dati gia' salvati)?
+  ? I framework cambiano versione: l'adattatore va provato contro un esempio, come le regole dell'architettura.
+
+## I concetti trasversali: C(20), obbligatorio, riferimento
+
+Ci sono concetti trasversali, come il campo C(20) o il campo obbligatorio, e nessun sistema per catturare questa informazione. L'integrita'
+referenziale nel database si riflette quasi sempre in un controllo di esistenza nell'interfaccia, accompagnato quasi sempre da una
+lista di browse o da un suggester. Di esempi cosi' se ne trovano a migliaia (2026-12-27).
+
+La cucitura diceva che due pezzi devono andare d'accordo. Qui si dice perche': sono due riflessi della stessa cosa. E la cosa non e'
+scritta da nessuna parte; ci sono solo i riflessi.
+
+### Una tabella che nessuno vede
+
+                       schema            controllo           pagina                  cancella
+      testo(20)        varchar(20)       v.Len <= 20         maxlength="20"          -
+      obbligatorio     not null          v.Trim() <> ""      required                -
+      riferimento      references        esiste?             browse o suggester      "usata da 12 clienti"
+
+Il codice di oggi e' organizzato per colonne: un file per lo schema, uno per i controlli, uno per la pagina. Un concetto e' una riga, e
+si trova sparso in tutti i file. Se la riga non ha un nome, nessuno puo' accorgersi che manca una casella.
+
+### Prova: scrivere le righe
+
+In docs/concetti/ (185 righe, con SQLite e HTML veri) un concetto e' un nome, dei parametri e una func per ogni strato. Un cliente diventa:
+
+      Campo("ragione", testo(20), obbligatorio())
+      Campo("citta", testo(4), riferimento("citta", "codice", "nome"))
+
+e da queste due righe vengono la "create table" con la "references", la pagina con maxlength, required e l'elenco delle citta', il
+controllo "XX non esiste in citta", le proposte per chi scrive "p": Pisa, Potenza. Gli strati non sanno quali concetti esistono.
+
+Il risultato piu' utile sono pero' le caselle vuote:
+
+      caselle vuote: riferimento / cancella
+
+L'avevo lasciata vuota apposta, ed e' quella che si dimentica davvero. Che cosa vede l'utente che cancella Pisa?
+"FOREIGN KEY constraint failed". Aggiunto uno strato "stampa", la tabella elenca da sola le caselle nuove da riempire.
+
+Una casella puo' contenere una func, oppure il motivo per cui li' non serve ("non riguarda altre tabelle"). Vuota e' una dimenticanza: la
+differenza fra "no" e "non ci ho pensato" e' tutta qui.
+
+### Perche' i linguaggi non ce l'hanno
+
+  - Una classe raccoglie una colonna o una riga, non tutte e due. Se il concetto e' una classe con un metodo per strato, aggiungere
+    uno strato obbliga a toccare tutti i concetti; se lo strato e' una classe, il contrario. E' un problema noto (expression problem).
+    Qui servono entrambe le direzioni, e in piu' sapere quali caselle mancano.
+  - I tipi descrivono i valori: "un testo di al massimo 20 caratteri" si puo' dire. Non descrivono dove la cosa si riflette. E il predicato
+    di un "with" si puo' eseguire, non leggere: da "this.Len <= 20" nessuno ricava maxlength="20".
+  - La programmazione ad aspetti (AOP) partiva dallo stesso male, ma inserisce lo stesso codice in molti punti. Qui in ogni punto serve
+    codice diverso.
+  - Django c'e' andato vicino: un suo campo sa dare il tipo di colonna, il controllo e il controllo della pagina, e una ForeignKey
+    diventa da sola una scelta fra valori. Ma le colonne le ha decise Django: uno strato nuovo non ha una casella.
+
+### Una forma da provare
+
+PROPOSTA:
+
+      layer Schema, Controllo, Pagina, Cancella
+
+      concept testo(int! n)
+        in Schema      "varchar(" + Str(n) + ")"
+        in Controllo   v.Len <= n : "al massimo " + Str(n) + " caratteri"
+        in Pagina      maxlength := n
+        not in Cancella : "non riguarda altre tabelle"
+      end
+
+      concept riferimento(Tabella t)
+        implies il tipo della chiave di t                     -- "citta" e' testo(4) perche' lo e' citta.codice
+        in Schema      "references " + t.nome
+        in Controllo   t.Esiste(v) : v + " non esiste"
+        in Pagina      usually suggester or browse            -- quasi sempre
+        in Cancella    "usata da " + Str(quanti) + " " + nome
+      end
+
+      record Cliente
+        ragione  testo(20), obbligatorio
+        citta    riferimento(Citta), in Pagina browse
+        agente   riferimento(Agente), not in Pagina : "lo assegna il sistema"
+      end
+
+Che cosa c'e' di nuovo rispetto alla prova:
+
+  1. Il "quasi sempre". E' la parola giusta, e i linguaggi non la conoscono: hanno "obbligatorio" e "facoltativo". Servono tre forze:
+        in           sempre: se manca e' un errore
+        usually      di solito: se manca ci vuole un motivo scritto
+        may          si puo': nessuno chiede niente
+     Il "quasi" diventa un elenco di eccezioni motivate, che si puo' leggere.
+  2. "implies": nella prova ho scritto testo(4) accanto al riferimento, ripetendo la lunghezza di citta.codice. E' gia' una copia che si
+     puo' rompere.
+  3. Un riflesso si puo' usare in due modi: per generare (la pagina nasce da li') o per controllare (la pagina e' scritta a mano, e si
+     confronta con cio' che il concetto si aspetta). E' lo stesso testo, letto in due direzioni; il secondo modo serve per React e per
+     tutto quello che esiste gia'.
+
+### Concetti piu' grandi di un campo
+
+Le migliaia di esempi non sono tutti campi. Salendo:
+
+  di un campo       testo, obbligatorio, riferimento, importo con valuta, partita IVA, "lo calcola il sistema"
+  fra campi         data inizio <= data fine; se c'e' l'agente c'e' la provvigione
+  di una tabella    storico delle modifiche, cancellazione logica, un'azienda per riga (multi-tenant)
+  fra tabelle       testata e righe, numerazione progressiva, saldo = somma dei movimenti
+
+Piu' si sale, meno il concetto e' visibile e piu' costa dimenticarlo. "Un'azienda per riga" vuol dire che ogni select deve avere il suo
+filtro: una sola dimenticata e un cliente vede i dati di un altro. Nessun tipo lo dice. Come concetto:
+
+      concept multiazienda
+        in Schema     una colonna azienda, obbligatoria
+        in every SQL on this table   where azienda = ?
+
+e l'ultima riga si puo' controllare davvero, perche' SQLite dice quali tabelle e colonne tocca ogni frase (Uses, in docs/web/): una frase che
+legge clienti e non legge clienti.azienda e' sospetta. Leggerla non prova che il filtro sia giusto; non leggerla prova che manca.
+
+### Quando i concetti si incontrano
+
+Succede di continuo (2026-12-27). Quindi non si puo' scrivere una regola per ogni coppia: con 100 concetti le coppie sono 4.950, e poi ci sono
+le terne. E non si puo' neanche scrivere il riflesso finito, come nella prima prova: due concetti che scrivono la stessa casella si
+pestano i piedi.
+
+Provato, in docs/concetti/incontri.cpl: i concetti non si parlano. Ognuno aggiunge dei fatti a un vocabolario comune, e lo strato
+legge i fatti gia' combinati, senza sapere chi li ha detti.
+
+      testo(4)              lungo: 4
+      obbligatorio          vuoto: no
+      riferimento(citta)    scelta: citta
+      calcolato             scrive: il sistema
+      annullabile           si_scelgono: annullata = 0              (della tabella citta)
+      per azienda           esistono: azienda = 1                   (della tabella citta)
+
+Il modo di combinarsi e' del fatto, non della coppia:
+
+      minimo         lungo          testo(20) e testo(12) -> 12
+      un no basta    vuoto
+      tutti          esistono, si_scelgono: le condizioni si sommano
+      uno solo       scelta, scrive: due valori diversi sono un conflitto
+
+Quello che ne esce, senza una riga scritta per una coppia:
+
+      riferimento, su citta annullabile e per azienda        solo Pisa: Potenza e' annullata, Milano e' di un'altra azienda
+      lo stesso, su un cliente vecchio che ha Potenza        Pisa e Potenza: non si puo' piu' scegliere, ma quello che c'e' resta
+      obbligatorio + calcolato                               nessun "required": lo scrive il sistema
+      calcolato + sola lettura                               incontro non deciso, scrive: calcolato + sola lettura (sistema, nessuno)
+
+L'ultimo e' il punto. Non si elencano gli incontri: si scoprono, e solo quelli che capitano davvero in un campo. La decisione si
+scrive una volta, e vale per tutti i prodotti.
+
+Tre lezioni:
+
+  1. Un incontro difficile spesso e' una parola che manca. "Che cosa fa un riferimento verso una riga annullata?" sembrava una regola per la
+     coppia. Divise "le righe che esistono" e "quelle che si scelgono adesso", la regola e' sparita.
+  2. Anch'io ne ho sbagliato uno: avevo scritto che un riferimento obbligatorio non ha la voce vuota. Provato, su un cliente nuovo il browser
+     sceglierebbe Pisa da solo, e nessuno se ne accorgerebbe. Mancava un'altra parola: "si puo' lasciare vuoto" non e' "non e'
+     stato ancora scelto". Un incontro sbagliato non da' errore, da' un programma che si comporta male.
+  3. Il lavoro di chi disegna l'architettura e' quindi il vocabolario: pochi fatti, scelti bene, e come si combinano. I concetti possono
+     essere migliaia e li scrivono in tanti; il vocabolario e' piccolo, e cambiarlo tocca tutti.
+
+      PROPOSTA
+      fact lungo        int     combines min
+      fact vuoto        bool    combines and
+      fact si_scelgono  SQL     combines all
+      fact scrive       chi     combines never              -- due valori diversi: qualcuno deve decidere
+
+      meet calcolato, sola_lettura : scrive := sistema  "il sistema scrive anche dove l'utente legge soltanto"
+
+  Che cosa la prova non dice: con sei concetti un vocabolario di sei fatti basta. Con cento? Se crescesse come i concetti, non si
+  sarebbe guadagnato niente. E restano fuori gli incontri fra fatti diversi ("vuoto: no" con "scelta" su una tabella vuota: non si
+  puo' salvare mai) e quelli in cui conta l'ordine (togliere gli spazi, poi misurare la lunghezza).
+
+### La "Ontology Pipeline"
+
+Jessica Talisman descrive un percorso per dare un significato condiviso ai dati (2026-12-27): vocabolario controllato -> metadati -> tassonomia ->
+thesauro -> ontologia -> knowledge graph. Ogni passo prepara il successivo. Queste note ci sono arrivate dal lato dei programmi, senza
+partire da li', e i passi si riconoscono:
+
+  vocabolario controllato   i nomi dei concetti e dei fatti: "obbligatorio", "si_scelgono"
+  metadati                  di ogni fatto: il tipo, chi lo applica davvero, se e' letto, dichiarato o dedotto
+  tassonomia                "la partita IVA e' un testo". Qui MANCAVA: i concetti erano un elenco piatto
+  thesauro                  obbligatorio = required = not null = nullable=false. Sono gli adattatori delle cuciture
+  ontologia                 "implies", "meet", il modo in cui un fatto si combina
+  knowledge graph           i prodotti veri: quali campi, di quali tabelle, con quali concetti ed eccezioni
+
+Che cosa insegna:
+
+  1. L'ordine. Qui si era saltati quasi subito alle regole (ontologia) con sei parole scelte al volo. "Una parola che manca" era un
+     lavoro da vocabolario, scoperto tardi. Prima si raccolgono i termini veri, coi loro sinonimi, poi si scrivono le regole.
+  2. La tassonomia puo' tenere piccolo il vocabolario: se partita IVA, codice fiscale e IBAN sono "codici con controllo", i fatti si dicono
+     una volta sola, sul genere.
+  3. Il thesauro e' un'opera a se', e forse la prima utile: basta da solo a confrontare React e Hibernate.
+
+Che cosa serve qui in piu':
+
+  - Un'ontologia dice che cosa e' vero; un programma deve anche farlo. "Riferimento" non finisce in una definizione, finisce in un
+    elenco a discesa, in un controllo, in un messaggio. I riflessi non sono nella pipeline.
+  - Quello che manca. Un'ontologia OWL ragiona a mondo aperto: cio' che non e' detto e' ignoto, non sbagliato. La casella vuota invece deve
+    essere un errore: serve il mondo chiuso (nel web semantico e' il mestiere di SHACL, non di OWL).
+  - Il "quasi sempre" con il motivo, e il conflitto che aspetta una persona.
+
+  ? Il vocabolario deve essere scritto in cpl2, o cpl2 deve saper leggere quello che un'azienda ha gia' (SKOS, OWL)?
+
+### Non ancora: esplorare e decidere
+
+Mi ha colpito "quello che non c'e' non e' sbagliato, non e' ancora stato scoperto". C'e' un collegamento con le classi "not liskov": quando
+conosco bene ho classi di Liskov, quando esploro ho ancora classi che non lo rispettano; lo faranno, forse, piu' avanti nello sviluppo
+delle idee (2026-12-27).
+
+#### L'esempio: documenti, fatture, DDT
+
+Esistono documenti molto generici, di cui non sappiamo ancora che cosa hanno nelle righe. Hanno pero' gia' tante caratteristiche in comune: per
+esempio si salvano su una tabella di testata e una di righe, con un rapporto uno a molti e una parte della chiave in comune. Poi ci sono
+documenti che evolvono verso righe con il prezzo, le fatture, e altri che il prezzo non l'hanno, i DDT.
+
+Provato, in docs/documenti/, con SQLite vero.
+
+  Tappa 1, si esplora:
+
+      class Documento not liskov
+        var array[Riga]! righe := []
+        proc Aggiungi(Riga! r) ...
+        proc Salva(...) ...                       -- testata e righe: funziona gia', per qualunque riga
+      end
+      class DDT(Documento)
+      end
+      class Fattura(Documento)
+        proc Aggiungi(RigaPrezzo! r) ...          -- piu' stretta: e' la scoperta
+      end
+
+      call of Documento.Aggiungi not proved       reason: Fattura.Aggiungi takes RigaPrezzo! r
+
+  Se si promette Liskov troppo presto (class Documento, e basta):
+
+      class Fattura refuted      Aggiungi does not keep the signature of Documento.Aggiungi
+
+  Tappa 2, si decide. Mancava una parola: di che righe e' fatto un documento.
+
+      class [R<Riga>] Documento ...
+      class [R<RigaPrezzo>] ConPrezzo(Documento[R])           Totale()
+      class [R<Riga>] ConTrasporto(Documento[R])              vettore, Colli()
+
+      class DDT(ConTrasporto[Riga])
+      class Fattura(ConPrezzo[RigaPrezzo])
+      class Accompagnatoria(ConPrezzo[RigaPrezzo], ConTrasporto[RigaPrezzo])
+
+  Nessuna classe e' piu' "not liskov", Fattura non ridefinisce niente, e chi incassa chiede un ConPrezzo: un DDT e' rifiutato.
+
+Che cosa fa vedere:
+
+  1. Lo stesso fatto, nella tappa 1 e' "non dimostrato", con la promessa e' "sbagliato". La differenza non e' nel codice: e' in quello
+     che chi scrive dichiara di sapere. Una violazione di Liskov spesso e' una parola che manca.
+  2. Non si conosce tutto alla stessa velocita'. "Testata e righe" era gia' deciso quando il contenuto delle righe era ignoto, e il suo
+     modulo (salvataggio.cpl) dalla tappa 1 alla 2 non e' cambiato di una riga. Quindi "non ancora" non si dice di una classe
+     intera: si dice di un suo aspetto. In Documento era aperto Aggiungi, non Salva.
+  3. "Testata e righe" e' un concetto trasversale: due tabelle, la chiave in comune, la cancellazione delle righe con la testata, una
+     transazione sola, e nella maschera una griglia sotto i campi. Vale anche per ordini, ricette, distinte.
+  4. La famiglia non e' un albero. La fattura accompagnatoria ha il prezzo e il trasporto: "con prezzo" e "con trasporto" sono
+     caratteristiche che si sommano, non rami. Di nuovo concetti, questa volta grandi come una classe.
+  5. Un documento nasce da un altro: la fattura dal DDT, aggiungendo proprio quello che al DDT manca. Anche questa e' una relazione che si
+     ritrova dappertutto (preventivo -> ordine -> DDT -> fattura) e che oggi non ha un nome.
+
+cpl2 ha gia' una famiglia di "non ancora", nata un pezzo alla volta:
+
+      non ancora                      deciso
+      -? "..."                        il codice
+      var ? x                         var int! x
+      reads ?   modifies ?            reads a, b
+      =? "..."                        =? "..." ok
+      not proved                      proved, refuted
+      class A not liskov              class A
+      casella vuota                   una func, o "not in X : motivo"
+
+"verify" lavora da sempre cosi': tre risposte, non due. E' mondo aperto finche' non sa, mondo chiuso dove sa.
+
+#### Liskov del metodo, non della classe
+
+IDEA (2026-12-27): "liskov" puo' essere del metodo. Una classe "not liskov" puo' avere metodi "liskov".
+
+      class Documento not liskov
+        proc Salva(...) liskov                   -- promesso: chi deriva lo mantiene
+        proc Numera(int! n) liskov
+        proc Aggiungi(Riga! r)                   -- ancora aperto
+      end
+
+E' la forma giusta per "non si conosce tutto alla stessa velocita'": la classe dice che si sta esplorando, i metodi promessi quello che
+si e' gia' capito. Esplorare vuol dire aggiungere promesse una alla volta; quando le hanno tutti, si toglie "not liskov" dalla classe.
+Il progresso si vede e si conta: "Documento: 2 metodi promessi su 3".
+
+FATTO (change liskov-sui-membri), sui metodi e sugli attributi, con il motivo: docs/classi in cpl2.md 2.4.
+
+Provato prima di farlo, spezzando la classe in due (la parte promessa in una base normale, il resto "not liskov"):
+
+      proc usa(Documento! d)
+        d.Numera(7)
+        assert d.numero = 7        tutto aperto: not proved          Numera promesso: proved
+        d.Aggiungi(Riga())         not proved in tutti e due i casi, perche' Fattura.Aggiungi vuole RigaPrezzo
+
+e una Fattura che cambia la firma di Numera e' rifiutata. Quindi il significato c'e' gia', e l'interprete tiene gia' il conto membro per membro
+(la tabella "vincolati" di una classe). Mancava il modo di scriverlo senza inventare una classe in piu'.
+
+  - Perche' cosi' e non il contrario (una classe normale con un metodo aperto): "class A" deve restare una promessa intera. Chi la usa
+    non deve andare a cercare le eccezioni fra i metodi. Una classe "not liskov" avvisa gia' dal nome, e i suoi metodi possono solo
+    promettere di piu'.
+  - Che cosa si promette: quello che promette oggi una classe normale, cioe' la firma e i "post".
+  - Anche gli attributi: "var array[Riga]! righe liskov" vuol dire che nessuna derivata puo' fare "redef" del tipo.
+  - Chi deriva da una classe aperta trova comunque vincolati i metodi promessi.
+
+  - "liskov" su un metodo di una classe normale e' ammesso, e serve a scrivere il motivo.
+  ? Un metodo promesso che ne chiama uno aperto: la firma regge, ma il suo "post" puo' dipendere da un pezzo che cambiera'. verify lo dice gia'
+    dentro il metodo ("not proved"). Basta?
+
+Resta la differenza fra "non ancora" e "no": un metodo senza "liskov" in una classe aperta puo' voler dire l'uno o l'altro. Con le
+promesse sui metodi pesa meno, perche' restano pochi e in vista. Il motivo lo dice: not liskov : "le righe non si conoscono ancora".
+
+Lo stesso vale una scala piu' su. Una regola di architettura nasce come domanda, diventa un'abitudine, poi una regola:
+
+      esplorata      si raccolgono i casi, non si dice niente a nessuno
+      di solito      chi non la segue scrive il motivo
+      sempre         chi non la segue e' un errore
+
+e i motivi raccolti nel secondo stadio dicono se il terzo e' maturo. Serve anche il ritorno: un caso nuovo che non ci sta puo' riaprire
+una regola che sembrava chiusa. Non e' un fallimento, e' una scoperta.
+
+I due errori opposti:
+  - chiudere troppo presto: la regola e' sbagliata, e la si aggira
+  - non chiudere mai: il "provvisorio" di dieci anni fa. Lo strumento puo' almeno contare i "non ancora", e dire da quanto tempo
+    nessuno li tocca
+
+  Una cosa decisa puo' appoggiarsi su una non ancora decisa? Si', purche' si veda quale pezzo e' aperto: "usa" qui sopra e' dimostrata su
+  Numera e "not proved" su Aggiungi, nella stessa func.
+
+### Da dove vengono i concetti
+
+Non si inventano, si riconoscono: ogni azienda li ha gia', senza nome. E' un lavoro adatto a un LLM: leggere mille tabelle e maschere,
+trovare i riflessi che compaiono sempre insieme, e proporre la riga con le sue eccezioni:
+
+      "references" compare 412 volte. In 380 c'e' un controllo di esistenza, in 371 un browse o un suggester. Ecco i 32 posti senza controllo.
+
+(I numeri sono inventati, la forma no.) L'LLM propone il nome e la riga; una persona decide se e' un concetto o un caso; da li' in poi il
+controllo e' meccanico. E la linea di prodotti e' questo: non un insieme di programmi, ma il suo elenco di concetti.
+
+  ? Le caselle hanno tipi diversi: lo schema vuole un testo, il controllo una func pura, la pagina un nodo. Nella prova sono "any" e si e'
+    perso ogni controllo. In un costrutto lo strato direbbe il tipo delle sue caselle.
+  ? "concept" e "pattern" sono la stessa cosa? Il pattern dice quali pezzi ci sono (Dao, Maschera), il concetto che cosa li attraversa. Forse
+    il pattern da' le colonne e i concetti le righe.
+
 ## Moduli: "divide et impera" e information hiding
+
+Nascondere serve a poter cambiare. Ma quello che si nasconde va distinto da quello che si promette: "local" nasconde, i
+contratti promettono. Un modulo che espone solo firme nasconde anche i malintesi.
+
+  ? Un modulo dice che cosa offre. Non dice che cosa pretende dal resto del programma, ne' in che ordine va usato.
 
 ## Moduli e legge di Conway
 
+Se il confine fra due moduli e' un confine fra due gruppi di persone, il contratto e' la loro conversazione scritta. E
+dice anche di chi e' la colpa: "pre" falso, chi chiama; "post" falso, chi e' chiamato.
+
+  ? Cambiare un "pre" pubblico e' un fatto fra gruppi, cambiare un corpo no. Uno strumento potrebbe confrontare due
+    versioni di un modulo e dire se le promesse si sono ristrette (e' la domanda di "pre wider than", fra ieri e oggi).
+
 ## Moduli: pattern Singleton
+
+Un modulo esiste gia' una volta sola: il pattern sparisce. Restano i suoi due difetti: lo stato globale, che
+reads/modifies rende almeno visibile, e il fatto che chi importa sceglie anche l'implementazione: non si puo' dire
+"mi serve un orologio" e ricevere quello finto in una prova.
+
+  ? Un modulo che dichiara di rispettare un'interfaccia, e un programma principale che sceglie quale usare?
 
 ## Classi: il principio Open/Close 
 
+Che cosa e' chiuso? Non il codice: le promesse. Aperto il corpo, chiusi firma e "post". Detto cosi' il principio
+si puo' controllare, e in cpl2 si controlla (post ereditati, stessa firma).
+
+Resta l'altra meta': con le classi e' facile aggiungere un tipo e difficile aggiungere un'operazione, con "switch" su un
+enum e' il contrario. Il secondo caso e' indifeso. Provato: enum colore rosso, verde, blu e uno "switch" senza "blu" e
+senza "else": la func restituisce nil e verify non dice niente.
+
+  ? PROPOSTA: per uno "switch" su un enum lo stesso avviso che c'e' gia' per "switch state": "switch covers every value".
+
 ## Classi: l'ereditarietà come costruttore di vincoli strutturali
+
+La base scrive regole per classi che non conosce: e' il primo strumento non locale dei linguaggi a oggetti. Il prezzo e'
+che i vincoli viaggiano anche al contrario: la derivata dipende da come la base e' fatta dentro (fragile base class).
+La delega con "delegate" tiene la parte buona, l'interfaccia da rispettare, e lascia separati i due oggetti.
+
+  ? Quali vincoli vogliamo dalla base: solo le promesse, o anche la forma ("chi ridefinisce Apri ridefinisca Chiudi")?
 
 ## Classi non liskov: analisi alta con tassonomie
 
+Nell'analisi si classifica il mondo, e il mondo restringe: la Mucca e' un Animale, ma non mangia ogni Cibo. Vietarlo
+costringe a scrivere un modello falso; permetterlo in silenzio nasconde un rischio. "not liskov" lo scrive nella base, e
+verify indica le chiamate a rischio.
+
+  ? La tassonomia serve a capire, i tipi a sostituire. Sono la stessa gerarchia, o due viste dello stesso programma?
+
 ## Classi non liskov: gerarchie parallele
+
+Animale/Cibo: a ogni derivata da una parte ne corrisponde una dall'altra. Provate due strade:
+
+  a) class Animale not liskov, con Mucca.Mangia(Erba! c)
+     pasto(Mucca(), Carne()) si ferma quando gira; verify avvisa: "Mucca.Mangia takes Erba! c", not proved.
+  b) class [C<Cibo>] Animale, con class Mucca(Animale[Erba])
+     la coppia sta nel tipo, e la chiamata e' "cannot infer C of proc b.pasto: b.Erba and b.Carne". Si ferma anche
+     questa quando gira, ma prima di entrare in pasto. verify su quella riga tace.
+
+La seconda dice la verita' con due gerarchie. Con quattro (animale, cibo, stalla, veterinario) servono tre parametri,
+ripetuti in ogni firma. Manca il modo di dire una volta sola che Mucca, Erba e Stalla stanno insieme.
+
+  PROPOSTA, solo per discutere: la famiglia, un nome per piu' ruoli che si scelgono insieme
+
+      family Allevamento                 family Bovini(Allevamento)
+        Animale a                          a = Mucca
+        Cibo c                             c = Erba
+        Ricovero r                         r = Stalla
+      end                                end
+
+  ? E' un costrutto nuovo, o un modulo con dei tipi dentro, passato come parametro?
 
 ## Contratti: ci siamo capiti? verifichiamo ...
 
+Un contratto e' una frase che si puo' controllare. Il guadagno non e' solo trovare errori: scriverlo obbliga due persone
+ad accorgersi che pensavano cose diverse. Quello che non si riesce a scrivere come contratto di solito non era chiaro.
+
+  ? Una parte dell'intenzione resta fuori dai contratti, perche' e' vaga o perche' riguarda molti pezzi. E' il posto di =?.
+
 ## Test in esecuzione, check di tipo per tipi non provabili staticamente, verifica formale
 
+Sono tre momenti in cui la stessa regola avvisa: il test su un caso, il controllo su ogni esecuzione, verify su tutte.
+La regola si scrive una volta, e si sceglie quanto spendere per crederci. Un LLM aggiunge un quarto momento, diverso
+dagli altri: legge anche cio' che nessuno ha scritto come regola, ma puo' sbagliare.
+
+## Un lettore non locale: -? e =?
+
+Compilatore e verify sono locali per costruzione. Un LLM no: puo' leggere tutto il codice, i nomi, i commenti, e
+riconoscere un'intenzione. E' il primo strumento che lavora alla distanza del programma intero. Ma da solo:
+
+  - non dimostra: una risposta sbagliata ha lo stesso tono di una giusta
+  - non ricorda: domani rilegge da capo, e puo' rispondere diversamente
+  - non lega: dice che la regola oggi vale, non impedisce di romperla domani
+  - costa, e piu' codice legge piu' e' facile che gli sfugga qualcosa
+
+La scelta gia' fatta con elaborate risponde proprio a questo: l'LLM propone, gli strumenti controllano, l'impronta
+ricorda. Un "ok" senza prove si scarta. La domanda e' se lo stesso schema regge a distanza.
+
+### Oggi anche =? e' locale
+
+  - Sta in testa a una func, una classe o un blocco. In testa a un modulo e' un errore di compilazione (provato).
+  - L'assistente riceve solo il sorgente della domanda, non i moduli importati.
+  - L'impronta segue le func del modulo, non quelle degli altri. Provato: prezzo() chiama q.sconto(), si cambia
+    sconto() da "p div 10" a "p div 5", e l'impronta della domanda "toglie lo sconto del 10%" resta la stessa: un "ok"
+    dato prima resterebbe "ok", ed e' falso.
+
+L'ultimo punto e' un difetto anche senza parlare di architetture.
+
+  PROPOSTA: seguire i nomi gia' scritti nel codice, e "see" per gli altri (qui sotto).
+
+### Guardare lontano: see
+
+PROPOSTA (l'idea di "see" piace, 2026-12-27; i dettagli sono da discutere). Ci sono due casi.
+
+Quello che il codice nomina gia' non ha bisogno di sintassi: se prezzo() chiama q.sconto(), il legame e' scritto.
+L'assistente riceve la parte di q che serve, e l'impronta segue la regola di oggi: chi ha una sua =? conta solo con
+firma, contratti e frase, gli altri anche con il corpo.
+
+Quello che c'entra ma non e' nominato si elenca con "see", dopo la frase:
+
+      func int! prezzo(int! p)
+        =? "applica le regole di Listino" see listino.Regole, tui
+
+      -? "la finestra per modificare un Ordine" see ordini.Ordine, tui
+
+  - Elenca moduli, classi o func. E' una parola speciale solo in quel posto: non diventa riservata.
+  - Sono nomi, non testo dentro la frase: se Regole cambia nome o sparisce e' un errore.
+  - Non e' un import. Per chiedere "la ui non parla con il database" non si deve creare la dipendenza da evitare.
+  - Dice che cosa si manda all'assistente oltre al sorgente e a quello che il codice nomina.
+  - Serve a leggere: -? scrive solo dove si trova. Se servono modifiche altrove, l'assistente puo' proporre delle -?
+    aperte negli altri file, da svolgere una per una.
+  - Quando una -? e' svolta, la =? che resta conserva il suo "see".
+
+Un insieme, anche futuro (secondo passo):
+
+      =? "ogni comando si puo' annullare" see all <Comando>
+
+Sono tutte le classi che implementano Comando. La domanda scade anche quando ne nasce una nuova: lega codice che non
+esiste ancora, come "law" e "abstract".
+
+L'impronta. Il compilatore legge un sorgente per volta, e conviene che resti cosi'. La parte lontana la calcolano verify
+ed elaborate, che i moduli li leggono gia', e la scrivono come secondo numero:
+
+      =? "applica le regole di Listino" see listino.Regole ok #22d448cd #9a10c3f7
+
+Cosi' si sa anche se la domanda e' scaduta per una modifica fatta qui o altrove.
+
+Dove si scrive una domanda che non appartiene a nessuno dei moduli: in un terzo modulo che li importa, per esempio
+regole.cpl. Li' leggi e test possono usarli tutti, e quindi portare delle prove.
+
+I passi: 1) seguire i nomi gia' scritti, che corregge il difetto dello sconto; 2) "see" con nomi espliciti;
+3) "see all <I>" e =? in testa a un modulo.
+
+  ? "see tui" vuol dire tutto il modulo: bastano le promesse (firme, contratti, frasi) o contano anche i corpi?
+  ? Quali cartelle guarda "see": quelle di import (solo verso il basso, --path, lib) o tutto il progetto?
+  ? Chi ha un "see" verso di me dovrebbe saperlo: un comando che, cambiato un modulo, elenca le domande lontane scadute?
+
+### Che cosa potrebbero fare
+
+  1. Domandare sul programma: =? su un modulo, sulla facciata di una cartella, o in un terzo modulo con "see".
+         =? "l'interfaccia utente non parla mai con il database"
+         =? "ogni comando si puo' annullare"
+  2. Scrivere a distanza: -? "aggiungi il comando Esporta" tocca la classe, il menu, la guida, le prove. La difficolta' non
+     e' il codice, e' sapere tutti i posti. Una regola "ogni comando ha una voce di menu" li elenca, e dice quando e' finito.
+  3. Riconoscere: leggere il codice che c'e' e dire "queste tre classi sono una famiglia", "qui c'e' un Observer fatto a
+     mano". La risposta utile non e' il commento, e' la dichiarazione che da domani lo fa controllare.
+
+Il punto comune: l'LLM e' un traduttore, da una frase che vale per tutto il programma a tante regole vicine, che poi
+compilatore e verify controllano senza di lui. Serve quando la regola nasce o cambia, non a ogni compilazione.
+
+### Che cosa vale come prova
+
+Per una func la prova di "ok" e' un post, una legge, un test. Per "la ui non importa il database" nessuno dei tre va
+bene: serve una prova sulla struttura. Quindi l'LLM non toglie il bisogno di un linguaggio per le regole di struttura:
+lo aumenta, perche' senza non c'e' modo di controllare quello che dice.
+
+I fatti da interrogare in buona parte ci sono gia', perche' verify li calcola: chi importa chi, chi deriva da chi, chi
+implementa che cosa, chi legge e modifica quali variabili (cpl2-verify --effects), chi osserva quali eventi.
+
+  PROPOSTA, solo per discutere: leggi sulla struttura del programma
+
+      law strati.ui        all modulo m in ui : not m.importa(db)
+      law ordini.nascita   solo fabbrica costruisce Ordine
+      law comandi.menu     ogni classe <Comando> compare in Menu.voci
+
+  ? Bastano poche forme fisse (non importa, solo X costruisce Y, ogni X ha il suo Y) o serve un linguaggio di domande?
+
+### L'impronta di una domanda lontana
+
+Se l'impronta di una domanda sul programma contenesse tutto il codice, scadrebbe a ogni modifica e nessuno la
+guarderebbe piu'. Due rimedi, da usare insieme:
+
+  - la struttura al posto dei corpi: import, classi, firme, contratti. Cambiare un corpo non cambia l'architettura
+  - la regola che c'e' gia': chi ha una sua =? conta solo con firma, contratti e frase. Le domande si compongono: quella
+    del modulo si appoggia a quelle delle sue func, quella del programma a quelle dei moduli
+
+### L'information hiding serve anche all'LLM
+
+"Puo' leggere tutta la codebase" e' vero fino a una certa dimensione, e anche sotto conviene di no. Un modulo riassunto
+in firme, contratti, effetti e frasi e' piu' corto e piu' affidabile del suo codice, perche' gli strumenti lo hanno
+controllato. E' la stessa ragione per cui serve alle persone. In termini di Conway, l'LLM e' un collega bravo
+che ogni mattina ha dimenticato tutto: quello che non e' scritto nel codice, per lui non esiste.
+
+  ? Un comando che scrive questo riassunto (come i file di nativi/ per i moduli interni) servirebbe a tutti e due?
+  ? Se l'LLM risponde "ko" su una regola lontana, chi e' il colpevole fra i pezzi che la violano insieme?
+
+## Oltre -? e =?: altri modi di chiedere aiuto
+
+Un'osservazione (2026-12-27): il coordinamento fra pezzi lontani e' proprio cio' che gli LLM hanno portato. I sistemi di
+harness, con i loro file, guidano il ragionamento lontano; e scrivere il codice giusto, non solo codice che compila, viene
+da li'.
+
+"Giusto" infatti e' una parola lontana: giusto rispetto a che cosa? Al resto del programma, alle abitudini del progetto, al
+motivo per cui una cosa e' stata fatta. Il compilatore dice solo se una frase e' ben formata.
+
+Due precisazioni:
+
+  - La capacita' dell'LLM e' leggere e collegare in quel momento. Il coordinamento che dura sta nei file: senza, la sessione
+    dopo ricomincia da zero. Il linguaggio puo' dare a quella conoscenza un posto.
+  - L'harness non e' solo un file di istruzioni: e' anche il giro "provo, sbaglio, correggo" con compilatore, prove e verify.
+    Quando l'LLM collega male, e' quello che se ne accorge.
+
+### Un caso vero: AGENTS.md di questo progetto
+
+Sono 4000 righe, e le piu' preziose sono regole lontane scritte a parole:
+
+      A new pcode that modifies an object needs a case in registraContenuto
+      A new pcode whose operand names something of the module must be hashed in hashIstr
+      a new pcode that reads a variable goes in codiciLoad
+      whoever changes a rule in ereditaInoltri changes tabellaClasse too
+
+Le regole su "un nuovo pcode" sono una decina, sparse nel file. E' un pattern: un ruolo Pcode, e per ognuno un posto da
+riempire in dieci tabelle. Funziona, ma mostra i limiti della forma:
+
+  - si legge tutto, sempre, anche per cambiare una virgola
+  - la regola sta lontano dal codice di cui parla: se registraContenuto cambia nome nessuno avvisa
+  - non si sa quali regole sono state seguite, ne' quali sono invecchiate
+  - e' scritta per l'LLM, ma una persona ne avrebbe bisogno altrettanto
+
+### Che cosa manca
+
+-? e =? hanno tre cose in comune: stanno in un punto, li mette una persona, si svolgono quando lo si chiede. Il ragionamento
+lontano ha altri tre momenti: prima di scrivere, quando si cambia, quando si cerca.
+
+PROPOSTE; le parole sono provvisorie.
+
+1. GUIDARE, prima di scrivere: una frase nel codice per chi ci mettera' mano.
+
+      guide "un nuovo comando vuole la voce di menu e la riga nella guida" see Menu, guida
+      guide "gli importi sono sempre in centesimi: i float qui hanno gia' fatto danni"
+
+   Non chiede niente e non ha un esito. E' il pezzo di AGENTS.md messo accanto a cio' di cui parla. I nomi in "see" li
+   controlla il compilatore. Chi lavora su Menu (LLM o persona) riceve le guide che lo nominano, e solo quelle. Il file
+   dell'harness si puo' estrarre dal codice, invece di tenerlo allineato a mano.
+   Vale soprattutto per i perche': una scelta strana senza il suo motivo verra' "corretta" dal primo che passa.
+
+2. CHE COSA HO ROTTO?, quando si cambia: si parte da una modifica, non da un punto.
+
+      cpl2-elaborate --change          (cio' che e' cambiato dall'ultima volta)
+
+   Gli strumenti trovano i candidati: chi chiama, chi implementa, chi ha un "see" o una "guide" verso quel codice, che ruolo
+   ha in un pattern. L'LLM giudica quali vanno davvero cambiati, e li' lascia una -? o riapre una =?. Le regole lontane si
+   violano quasi sempre cosi': cambiando un pezzo e non l'altro. E' forse l'aiuto che oggi manca di piu'.
+
+3. C'E' GIA'?, quando si cerca: prima di scrivere una func, chiedere se il programma sa gia' farlo.
+
+      cpl2-elaborate --find "togliere gli accenti da un testo"
+
+   La duplicazione e' il primo sintomo di non vedere lontano, e anche gli LLM ci cadono. La risposta e' un elenco di nomi, che si
+   controlla subito.
+
+4. DARE UN NOME, a cio' che c'e': "queste tre classi fanno un Observer a mano", "questi 7 punti cambiano sempre insieme". La
+   risposta e' una dichiarazione da accettare o rifiutare: pattern, plays, law, guide.
+
+5. METTERE D'ACCORDO due testi: il manuale e il codice, il BO e la maschera, una "guide" e cio' che si fa davvero.
+
+      =? "il capitolo 4 descrive questi comandi" see "docs/manuale.md"
+
+   Non serve un operatore nuovo: basta che "see" accetti un documento.
+
+6. FARE L'AVVERSARIO: non "e' giusto?", ma "trova un caso in cui e' sbagliato". La risposta e' un test che fallisce, quindi
+   si controlla da sola. E' la forma piu' affidabile, perche' un avversario che sbaglia non fa danni.
+
+### La scala
+
+Una regola lontana puo' stare su quattro gradini, e il lavoro e' farla salire:
+
+  guide        la sa chi la legge                      nessuno controlla
+  =?           la giudica un LLM, con delle prove       si sa quando e' scaduta
+  law, test    si controlla su dei casi                 sempre uguale, non costa quasi niente
+  pattern,     vale per costruzione, o lo dice verify   non si puo' dimenticare
+  contratti, -!
+
+Quando una "guide" viene violata due volte, vuol dire che va portata piu' su: ed e' un lavoro in cui l'LLM aiuta, perche'
+sa tradurre la frase in legge. Molte regole pero' resteranno sul primo gradino, ed e' giusto: "qui preferiamo la
+chiarezza alla velocita'" non diventera' mai una legge.
+
+Il criterio per ogni nuovo aiuto e' sempre lo stesso: che cosa lascia scritto? Se l'LLM collega due pezzi e non resta
+niente nel codice, domani qualcuno deve collegarli di nuovo.
+
+  ? "guide" e' un commento con dei nomi controllati. Basta questo a farlo mantenere, dove i commenti non lo sono?
+  ? Deve scadere anche una "guide", quando cambia molto il codice di cui parla?
+  ? --change parte da git, o dalle impronte? Con le impronte non serve git, e si sa anche che cosa era gia' stato guardato.
+
+### Che cos'e' elaborate: la parte procedurale
+
+Non bisogna scegliere se elaborate chiama l'LLM o se l'LLM chiama elaborate (idea del 2026-12-27). elaborate e' un sistema
+procedurale, senza giudizio, che sa fare tre cose. Chi ragiona sta dall'altra parte, e puo' essere chiamato o chiamare.
+
+  l'agenda     dove serve un intervento: i segni aperti, scaduti, i ruoli vuoti, le guide toccate da una modifica
+  i fatti      quello che del codice si sa con certezza: chi legge, chi modifica, chi chiama, chi implementa
+  il varco     l'unica strada per scrivere: compila, verifica, prova, e solo allora accetta, con l'impronta
+
+      elaborate chiama l'LLM        un giro automatico: tutti i segni di un progetto, di notte, senza nessuno davanti
+      l'LLM chiama elaborate        un lavoro con una persona: l'LLM esplora, chiede fatti, propone, consegna al varco
+
+Il varco e' lo stesso nei due casi, e questo conta: una risposta vale per le prove che ha superato, non per chi l'ha data.
+Vale anche per una persona, che puo' usare gli stessi comandi.
+
+Quello che c'e' gia':
+
+      cpl2-elaborate --list               l'agenda: i segni di un sorgente
+      cpl2-elaborate --types, --effects   riempie i tipi ? e le liste reads ? e modifies ?, senza LLM
+      cpl2-verify --types, --effects      gli stessi fatti, solo letti
+      cpl2-elaborate --line n --answer    il varco
+      cpl2-elaborate --line n --code      il codice di cui parla una domanda
+
+Quindi non e' da inventare: e' da allargare, da un sorgente a tutto il programma e da due tipi di fatti a molti.
+
+PROPOSTA, i fatti da chiedere (nomi provvisori; oggi non esistono):
+
+      --who-calls q.sconto                chi la chiama, in tutti i moduli
+      --who-writes ordini.totale          chi puo' cambiare questa variabile, anche passando per altri
+      --implements Comando                le classi con <Comando>
+      --promises tui                      il modulo riassunto: firme, contratti, effetti, frasi, guide
+      --context prezzi.prezzo             tutto quello che serve per lavorare qui, e niente altro
+      --touched                           dopo una modifica: segni scaduti e pezzi collegati
+
+### Le tre domande di chi apre un programma
+
+Quelle che servono davvero, a una persona come a un LLM (2026-12-27):
+
+  chi usa che cosa                    guarda il programma com'e'
+  che cosa succede se tocco questo    guarda il programma come sarebbe
+  quali sono le regole qui            guarda quello che si e' promesso
+
+CHI USA CHE COSA e' la base delle altre due: chiama, legge, modifica, costruisce, implementa, deriva, osserva, importa. Nei due
+versi (che cosa uso io, chi usa me) e anche per strade indirette. verify ne conosce gia' una buona parte.
+
+CHE COSA SUCCEDE SE TOCCO QUESTO non e' "chi mi usa": quell'elenco e' quasi sempre troppo lungo. Dipende da che cosa si tocca:
+
+  il corpo, mantenendo le promesse     nessuno
+  un "pre" piu' stretto                chi chiama
+  un "post" piu' debole                chi contava su quella promessa
+  la firma, un nome                    chi lo usa
+  un attributo in piu' in un record    chi deve coprire tutti i campi: maschera, colonne, file salvati
+
+E si puo' provare invece di stimare: si fa la modifica su una copia, si ripassa verify su tutto il programma, e la risposta e'
+la differenza degli esiti. Provato, con listino.sconto usata da ordini e da banco:
+
+      modifica a listino.sconto              che cosa cambia
+      -------------------------------------  -----------------------------------------------------------
+      sconto 30 invece di 20                 niente
+      post: result <= 150 invece di <= 50    ordini:4: post              proved -> not proved
+      pre: quantita >= 10 invece di > 0      ordini:5: pre of listino.sconto   proved -> refuted
+                                             banco:3: pre of listino.sconto    proved -> refuted
+      il corpo da' 60                        listino:4: post             proved -> refuted
+
+E' la risposta giusta in tutti e quattro i casi, e nel primo e' "niente" detto con sicurezza: la cosa che piu' manca a
+chi ha paura di toccare il codice degli altri.
+
+Il primo limite, e il piu' grave: vede solo le regole vicine. Se si aggiunge un controllo nella maschera e non nel BO la risposta e'
+"niente", ed e' falsa (vedi "le regole trasversali"). Diventa vera solo se la relazione e' scritta da qualche parte, perche'
+allora anche lei e' fra gli esiti che cambiano.
+
+Il secondo: vale per cio' che e' promesso. Se banco conta sul fatto che lo sconto e' 20 e nessuno l'ha scritto, "niente" e'
+sbagliato. Percio' la risposta ha due parti, da tenere separate:
+
+      cambiano:             gli esiti qui sopra                            certo
+      potrebbero contarci:  chi la usa e non ha contratti ne' domande      da guardare: qui serve l'LLM
+
+QUALI SONO LE REGOLE QUI: oggi per saperlo bisogna leggere la classe, le sue basi, le interfacce, il modulo, i documenti. Le
+regole ci sono, ma sono scritte altrove: e' la definizione stessa di regola lontana. Lo strumento le raccoglie nel punto in
+cui si lavora. Per chi sta scrivendo sono di tre specie:
+
+  su che cosa posso contare     i pre di questa func, gli invarianti, lo stato (with), i tipi, i post di chi chiamo
+  che cosa devo garantire       i post miei e quelli ereditati, le leggi dell'astratta che implemento, gli invarianti
+                                all'uscita, il pre dell'evento che osservo, il mio ruolo in un pattern
+  che cosa non posso fare       modifies, pure, const, module local, i "not" e "only" dei pattern
+
+Per esempio (l'uscita e' inventata, i fatti no: gli strumenti li conoscono gia', tranne guide e pattern):
+
+      $ cpl2-elaborate --rules ordini.Conto.Preleva
+
+      you can rely on
+        importo > 0                             pre, line 12
+        saldo >= 0                              invariant of Conto, line 5
+      you must ensure
+        saldo = old.saldo - importo             post, line 13
+        result <= importo                       post of banca.Conto.Preleva (redefined)
+        saldo >= 0                              invariant of Conto, line 5
+      you must not
+        modify anything but this.saldo          modifies, line 11
+      told, not checked
+        "gli importi sono in centesimi"         guide, line 2
+        "ogni movimento finisce nel registro"   =? ok, line 9
+
+L'ultimo gruppo va tenuto distinto: sono regole vere, ma nessuno strumento avvisa se si violano. E' anche il punto in cui si
+vede che cosa conviene far salire di gradino.
+
+Le tre domande si tengono: "chi usa che cosa" da' i candidati, "quali regole qui" dice che cosa rispettare mentre si scrive,
+"che cosa succede se" controlla dopo aver scritto. E' il giro di lavoro di chiunque modifichi un programma: guardare,
+capire i limiti, cambiare, verificare.
+
+  ? "Qui" e' una func, o anche una riga? In mezzo a un corpo si sa di piu': in questo ramo r non e' nil, il file e' aperto.
+  ? "Che cosa succede se" su un programma grande: verify su tutto costa. Bastano i moduli che usano quello cambiato, e solo
+    se e' cambiata una promessa.
+  ? Quando manca la regola: "su questa func non c'e' scritto niente" e' una risposta utile. Un elenco dei punti molto usati e
+    senza promesse direbbe dove il programma e' fragile.
+
+### Perche' non basta grep
+
+Un LLM esplora gia' il codice, cercando testo. Funziona spesso, e quando non funziona non lo sa. I fatti di uno strumento
+sono diversi in tre cose:
+
+  1. Sono completi, o dicono di non esserlo. Provato: per una func con una -? ancora aperta
+           e:9: reads of triplo: not known: line 10: code that verify does not support
+     "Non lo so, per questo motivo" e' l'informazione piu' preziosa: dice dove il ragionamento serve davvero. grep, quando non
+     trova niente, non distingue "non c'e'" da "non l'ho visto".
+  2. Seguono le strade indirette. "somma" modifica "tot"; chi chiama somma lo modifica anche lui, senza nominarlo.
+  3. Sono corti. --promises al posto di leggere mille righe lascia spazio per ragionare.
+
+Lo stesso motore serve a tutto il resto: le regole di un pattern sono domande su questi fatti ("not Maschera uses Dao"),
+l'impronta lontana e' un riassunto di questi fatti, "covers" e' un confronto fra due elenchi. Prima i fatti, poi le regole:
+e' probabilmente l'ordine in cui costruirli.
+
+### Chi fa che cosa
+
+  si puo' calcolare         lo strumento      chi usa chi, che cosa e' scaduto, che cosa manca
+  si puo' produrre          -!                le parti che nascono da un dato
+  serve giudizio            l'LLM             e' la stessa cosa? e' giusto cosi'? come si scrive?
+  serve una decisione       la persona        che cosa vogliamo, a che cosa si rinuncia (without ... : "motivo")
+
+La regola: mai chiedere a un livello quello che sa fare quello sopra. Un LLM che cerca chi chiama una func spreca attenzione e
+puo' sbagliare; uno strumento che indovina un'intenzione sbaglia di sicuro.
+
+  ? elaborate e verify: i fatti li calcola verify, l'agenda e il varco sono di elaborate. Un terzo comando solo per esplorare,
+    o tutto in elaborate? Per chi lo usa conviene un posto solo.
+  ? In che forma si risponde a un LLM: testo come oggi, JSON, o un server (MCP) che tiene in memoria il programma letto?
+  ? Un fatto "not known" dovrebbe finire nell'agenda? E' un punto in cui il codice non si lascia capire.
+
+## Generare invece di controllare: -! e data
+
+PROPOSTA (idea del 2026-12-27). Finora una regola lontana si controlla. C'e' un altro modo di farla valere: scriverla una
+volta sola come dato, e produrre da quel dato tutti i pezzi che devono andare d'accordo. Se la classe, la finestra e la
+tabella escono dallo stesso elenco di campi, non possono dimenticarsene uno.
+
+  -?  chiede a un LLM: serve giudizio, la risposta puo' cambiare, va accompagnata da prove
+  -!  applica un modello: non serve giudizio, stessi dati stesso codice, si puo' rifare quando si vuole
+
+Un esempio:
+
+      data campi := [
+        {"nome": "ragione", "tipo": "str",   "obbligatorio": true},
+        {"nome": "sconto",  "tipo": "float", "obbligatorio": false}
+      ]
+
+      -! modelli.scheda("Cliente", campi)
+
+"data" non e' una variabile: per il programma non esiste, lo legge solo chi genera.
+
+### Il modello e' una func di cpl2
+
+Non serve un secondo linguaggio per i template: un modello e' una func pura che riceve dati e restituisce una str.
+Provato, con "const any campi" al posto di "data" e la chiamata scritta a mano: una func di 15 righe produce dai dati di
+sopra
+
+      class Cliente
+        var str ragione
+        var float sconto
+        func str! Controlla()
+          result := ""
+          if ragione = nil
+            result := result + "ragione manca; "
+          end
+        end
+      end
+
+che si compila e gira. Il modello scritto cosi' pero' si legge male: e' pieno di virgolette, Chr(10) e Chr(34), perche' le
+stringhe di cpl2 stanno su una riga e non hanno escape. Servirebbe un testo su piu' righe con dei buchi.
+
+Anche i dati ci sono gia': array e dict di cpl2 si scrivono come il JSON, tranne null, che in cpl2 e' nil. Quindi
+"json" dopo "data" puo' voler dire "accetta anche null", oppure, meglio, si puo' mettere li' un tipo, che controlla i dati
+prima di generare:
+
+      data array[campo] campi := [ ... ]
+
+L'operatore e' libero: oggi "-! x" si legge "meno (not x)", che e' sempre un errore quando gira. Basta riconoscerlo solo
+all'inizio di un'istruzione, come =?.
+
+### Dove va il codice prodotto
+
+  a) nel sorgente, sotto il segno, fra due righe che lo delimitano
+  b) da nessuna parte: lo produce il compilatore ogni volta
+
+Meglio la (a): si legge, si mette in git, le righe degli errori sono vere, e verify e un LLM vedono codice normale. Il
+rischio e' che qualcuno lo corregga a mano e perda tutto alla generazione dopo. Lo stesso rimedio di =?: un'impronta dei
+dati e del modello, e una del codice prodotto.
+
+      -! modelli.scheda("Cliente", campi) #5c01d2aa #e97b3340
+
+  - cambia la prima: i dati o il modello sono cambiati, il codice va rifatto
+  - cambia la seconda: qualcuno ha toccato il codice generato; non si sovrascrive senza dirlo
+
+La parte scritta a mano resta fuori: il modello puo' dichiarare un metodo con "..." e il corpo si scrive altrove con
+"... proc Cliente.Salva", che c'e' gia' ("corpi separati").
+
+### A distanza
+
+I dati possono stare in un altro modulo: "-! finestre.scheda(ordini.campi)". Un solo elenco, molti punti che ne
+dipendono, e chi genera sa quali sono rimasti indietro.
+
+  ? Da dove altro si leggono i dati: un file .json, lo schema di un database? E i fatti del programma stesso (gli
+    attributi di una classe, i valori di un enum)? Con questi ultimi non si ripete neanche l'elenco.
+  ? Il modello e' codice che gira mentre si compila: va limitato a func pure, senza file ne' rete?
+  ? E' un comando a parte, o fa parte di elaborate? L'assistente non c'entra: deve funzionare senza.
+  ? Il modello puo' lasciare dei -? nel codice che produce, per le parti che richiedono giudizio?
+
 ## Pattern: ruoli, relazioni, vincoli strutturali e comportamentali
+
+Un pattern e' fatto di ruoli (chi partecipa), relazioni (chi conosce chi) e vincoli (che cosa deve valere). Oggi si scrive il
+codice che ne risulta, e il pattern resta nella testa di chi l'ha scritto. Chi arriva dopo ne vede i pezzi.
+
+Alcuni sono diventati costrutti, e da quel momento si controllano:
+
+  Singleton -> modulo     Observer -> event/observer     Decorator -> delegate     State -> with     Iterator -> yield
+
+Ma non si puo' fare un costrutto per ogni pattern. Tre strade, che non si escludono:
+
+  a) altri costrutti, solo per i pattern che tornano sempre
+  b) un modo generale di dichiarare ruoli e vincoli, e di dire "questa classe fa la parte di X" (la famiglia di sopra ne
+     e' il caso piu' semplice)
+  c) la frase: =? "e' un Command: ogni esecuzione si puo' annullare", con l'LLM che la traduce in leggi
+
+La (c) si puo' provare subito e mostra quali vincoli tornano spesso: quelli sono i candidati per la (b).
+
+### Una sintassi per i pattern
+
+PROPOSTA per la (b) (idea del 2026-12-27): il pattern elenca i ruoli e le loro relazioni; ogni classe dichiara che parte
+fa, anche in piu' pattern; ogni ruolo deve essere coperto. Le parole sono provvisorie.
+
+      pattern Comandi
+        role Azione some <Eseguibile>              -- almeno una, e implementa Eseguibile
+        role Storia one                            -- una sola
+        role Voce   one for each Azione            -- ogni azione ha la sua voce di menu
+
+        rule Voce has Azione                       -- un attributo di quel tipo
+        rule only Storia calls Azione.Annulla
+        rule not Azione uses Voce                  -- l'azione non sa di essere in un menu
+      end
+
+      class Esporta <Eseguibile>       plays Comandi.Azione
+      class VoceEsporta(tui.MenuItem)  plays Comandi.Voce for Esporta
+      class Cronologia                 plays Comandi.Storia, Salvataggio.Originator
+
+Perche' arriva lontano: il pattern non conosce le classi, le classi non si conoscono tra loro, e la regola le lega
+lo stesso. Chi aggiunge la classe Stampa <Eseguibile> plays Comandi.Azione si sente dire:
+
+      Comandi: role Voce is empty for Stampa
+
+E' l'elenco dei posti da toccare, che oggi si tiene a memoria.
+
+Tre tipi di regole, dalla piu' facile:
+
+  quantita'       one, some, any number, one for each X
+  struttura       implementa, deriva, ha un attributo, costruisce, chiama, osserva, non usa
+  comportamento   una "law" fra i ruoli: Annulla dopo Esegui rimette le cose com'erano
+
+Prima e seconda si decidono guardando il programma, senza risolutore. La terza si prova con "test", come le leggi di
+oggi sulle astratte: una legge scritta una volta vale per ogni classe che fa quella parte.
+
+I punti difficili:
+
+  1. Quando un ruolo e' davvero vuoto? Una classe da sola non lo sa, serve vedere tutto il programma. Il compilatore legge
+     un sorgente per volta: lo dira' verify, partendo dal programma principale. Una libreria deve poter lasciare un ruolo
+     vuoto, perche' lo riempira' chi la usa.
+  2. Lo stesso pattern puo' comparire piu' volte, con classi diverse: due famiglie di animali, due menu. Serve un nome per
+     ogni occorrenza:
+           occurrence Bovini   of Allevamento
+           class Mucca(Animale)  plays Bovini.Bestia
+           class Erba(Cibo)      plays Bovini.Pasto
+     E' la "family" delle gerarchie parallele: un pattern i cui ruoli sono tutti "one".
+  3. Che cosa puo' fare una parte: solo una classe, o anche un modulo, una func, il valore di un enum, un oggetto? Nella
+     nostra tui una voce di menu e' un attributo, non una classe: l'esempio qui sopra e' gia' troppo rigido.
+  4. "Chiama" e "costruisce" si vedono bene se il tipo e' noto. Attraverso un any no: la risposta deve essere "non
+     dimostrato", non "va bene".
+  5. Un pattern senza regole e' un commento con una sintassi. Deve poter essere falso, altrimenti non serve.
+
+  ? Il pattern vincola soltanto, o le classi possono usarlo (Bovini.Pasto come tipo)? Con il secondo le gerarchie
+    parallele si risolvono davvero; senza, si sa solo che la famiglia e' completa.
+  ? La parte si dichiara nella classe (plays) o nell'occorrenza, che elenca tutto in un posto? Nella classe la vede chi la
+    modifica; nell'occorrenza si puo' dire anche di classi di una libreria, che non si possono toccare.
+
+### Come si incastrano i segni
+
+Il pattern dice quali posti sono vuoti. Gli altri li riempiono o li controllano:
+
+  posto vuoto, contenuto meccanico         -!   un modello, dai dati
+  posto vuoto, serve giudizio              -?   un LLM, con "see Comandi" per conoscere ruoli e regole
+  vincolo scritto come regola              verify
+  vincolo che si sa dire solo a parole     =?   un LLM, con delle prove
+  pattern che c'e' ma nessuno ha scritto   un LLM lo riconosce e propone "pattern" e "plays"; da li' in poi lo controlla verify
+
+"see Comandi" prende il posto di "see all <Comando>": il pattern sa gia' chi ne fa parte. E le "leggi sulla struttura" del
+capitolo su -? e =? sono le regole di un pattern: un solo costrutto invece di due.
+
+La distanza si copre quindi in quattro modi: controllare (verify), generare (-!), interpretare (-? e =?),
+dichiarare chi c'e' (pattern). Il pattern viene prima degli altri, perche' da' un nome a cio' che gli altri devono guardare.
+
+## Un caso vero: tre strati, CRUD+L su una tabella
+
+Il programma gestionale tipico. Per ogni tabella servono sempre le stesse parti:
+
+  Dao         legge e scrive la tabella, con tutti i controlli e le regole di business
+  Controllo   tipo servlet: riceve le richieste e collega le altre parti
+  Maschera    presenta il record e lo fa modificare
+  Lista       l'elenco dei valori, la L di CRUD+L
+  Schema      mantiene allineato il database
+
+E tutto puo' nascere da una lista di campi con le loro caratteristiche. E' il caso in cui le idee di prima servono insieme.
+
+### Il pattern
+
+      pattern CrudTabella
+        role Campi      one data                    -- la lista dei campi: una parte puo' essere un dato
+        role Dao        one
+        role Controllo  one
+        role Maschera   one
+        role Lista      one
+        role Schema     one
+
+        rule Controllo uses Dao, Maschera, Lista
+        rule not Maschera uses Dao                  -- la maschera non scrive mai da sola
+        rule not Dao uses Maschera, Controllo       -- le regole non dipendono da come si presentano
+        rule only Dao uses database                 -- nessuno scavalca i controlli
+        rule Maschera covers Campi                  -- ogni campo ha il suo controllo
+        rule Schema   covers Campi                  -- ogni campo ha la sua colonna
+      end
+
+      occurrence Clienti of CrudTabella
+      occurrence Ordini  of CrudTabella
+
+Le regole con "not" e "only" sono i tre strati: e' l'architettura, scritta una volta e valida per ogni tabella, anche per
+quelle che verranno. "covers" e' nuova: non lega una classe a un'altra, ma una classe a ogni elemento di un dato.
+
+### La prova: generare tutto dalla lista
+
+Provato in piccolo (docs/crud/, vedi LEGGIMI.md), con un dict al posto del database e la nostra tui per la maschera. I dati:
+
+      [ {"nome": "codice",  "tipo": "str",   "lungo": 6,  "etichetta": "Codice",          "obbligatorio": true,  "chiave": true},
+        {"nome": "ragione", "tipo": "str",   "lungo": 20, "etichetta": "Ragione sociale", "obbligatorio": true,  "chiave": false},
+        {"nome": "sconto",  "tipo": "float", "lungo": 6,  "etichetta": "Sconto",          "obbligatorio": false, "chiave": false} ]
+
+Da 3 campi escono 99 righe: il record, il Dao con i controlli, la maschera, il controllo e una funzione che confronta le
+colonne del database e scrive le "alter table" mancanti (senza Lista). I modelli sono 129 righe e valgono per ogni
+tabella. A mano si scrive solo la regola di business:
+
+      ... func ClienteDao.Regole
+        result := iif(r.sconto > 50.0, "Sconto oltre il 50%; ", "")
+      end
+
+Il programma gira, e nella maschera l'errore generato e quello scritto a mano compaiono insieme:
+
+      | Ragione sociale obbligatorio; Sconto oltre il 50%; |
+
+Aggiungere il campo "citta" e' una riga di dati. Nel codice sono 12 righe in 7 punti: attributo, controllo, campo della
+maschera, disposizione, lettura, scrittura, colonna. Sono i 7 posti che a mano si dimenticano.
+
+### Che cosa ha insegnato la prova
+
+  1. Un modello sbagliato sbaglia dappertutto, e in silenzio. Il primo modello annidava i controlli dei campi obbligatori:
+     "Ragione sociale obbligatorio" non usciva piu'. Il codice si compilava, e verify non confutava niente. I modelli vanno
+     provati piu' del codice normale: per esempio con una legge, "un record con un campo obbligatorio vuoto non si salva
+     mai", scritta sul pattern e valida per ogni tabella.
+  2. La parte a mano ha funzionato bene con i corpi separati: il modello dichiara "Regole ...", il corpo sta fuori dal
+     codice generato. E se manca e' un errore di compilazione: un posto vuoto che si vede gia' oggi.
+  3. Generatore e pattern non si sostituiscono. Il generatore fa giuste le parti che produce; il pattern controlla
+     anche la maschera che un giorno qualcuno scrivera' a mano perche' quella generata non basta.
+     Il modello puo' scrivere lui i "plays".
+  4. I modelli con le righe segnate (* per ogni campo, ! per gli obbligatori) si leggono meglio delle stringhe sommate,
+     ma l'errore del punto 1 e' nato li'.
+
+### La regola piu' violata: saltare una parte
+
+Dall'esperienza: la violazione piu' frequente non e' fare male una parte, e' non farla, perche' "qui non serve".
+Non si scrive la gestione degli aggiornamenti del database. Oppure la tabella e' semplice, si salta il Dao e si va diretti
+sulla tabella, con i controlli nella maschera. Ogni volta la scelta e' ragionevole, da vicino. Il costo e' lontano: il
+giorno in cui si aggiunge un campo, o qualcuno scrive nella tabella da un'altra strada.
+
+Tre conseguenze per il pattern:
+
+  1. Saltare si puo', in silenzio no. Un ruolo vuoto e' un errore finche' non si scrive che e' vuoto, e perche':
+
+         occurrence Causali of CrudTabella
+           without Schema : "tabella fissa, la crea l'installazione"
+
+     Le rinunce si elencano come le domande aperte: chi arriva dopo sa che cosa manca, e che non e' una svista.
+
+  2. "plays" non basta, perche' e' volontario. Chi va diretto sulla tabella non dichiara nessun pattern, quindi non viola
+     niente. La regola deve partire da un fatto che non si puo' evitare di scrivere: si usa una tabella.
+
+         rule only CrudTabella.Dao uses database         -- in tutto il programma, non solo fra chi partecipa
+         rule every table has CrudTabella                -- ogni tabella nominata ha la sua occorrenza
+
+     E' una differenza di fondo: certe regole valgono per chi entra nel pattern, altre dicono che non si puo' starne fuori.
+
+  3. Si salta quello che costa. Se le parti nascono dalla lista dei campi, il Dao di una tabella semplice e il suo
+     aggiornamento costano quanto non averli. Il generatore toglie il motivo, il pattern toglie il silenzio.
+
+  ? "database" e "table" devono essere fatti che verify riconosce: basta l'uso di un modulo, o serve sapere quale
+    tabella? Una query scritta in una str nasconde il nome (vedi anche sanitizedSql.cpl).
+
+### Una sola analisi, due posti: i controlli del BO e quelli della maschera
+
+Spesso il Dao si pensa come Business Object ed esposto come API; poi si sviluppa l'interfaccia usando le API. In questo modo
+si perde di vista che i controlli dell'interfaccia e quelli del BO nascono dalla stessa analisi. Se un campo e'
+obbligatorio lo e' nel BO, ma anche la maschera deve dire che va inserito. Un programma che lo dice quando si preme
+"Salva" e' pessimo da usare. La prima prova, qui sopra, faceva proprio questo errore.
+
+La stessa regola ha due compiti diversi:
+
+  nel BO          impedire      non deve passare mai, da qualunque strada si arrivi
+  nella maschera  informare     prima, vicino al campo, mentre si scrive
+
+L'API ne racconta solo uno: dice "ti rifiuto", non dice in anticipo che cosa pretende. E' l'information hiding applicato alla
+cosa sbagliata: quello che il BO pretende e' una promessa, e va mostrato.
+
+Con i contratti si vede di chi e' il compito. Quello che il BO pretende e' un "pre" di Scrivi, e un "pre" e' un dovere di chi
+chiama: la maschera. Se l'utente riceve quell'errore al salvataggio, la colpa e' della maschera, non sua.
+
+Non tutte le regole si possono anticipare allo stesso modo:
+
+  regola                                   si sa                           al salvataggio
+  ---------------------------------------  ------------------------------  ------------------------------------
+  un campo: obbligatorio, lungo, formato   mentre si scrive                non deve mai fallire
+  piu' campi dello stesso record           quando ci sono tutti            non deve mai fallire
+  altri dati: gia' esistente, fido         chiedendo al BO, prima          puo' fallire: intanto e' cambiato qualcosa
+
+Solo la terza riga giustifica un errore quando si salva.
+
+Provato (docs/crud/controlli.cpl): ogni regola e' una func pura del record, che da' il messaggio o "". Le stesse func
+servono al "pre" del Dao e alla maschera:
+
+      func str! regola_sconto() pure
+        result := iif(categoria <> "A" and sconto > 10.0, "Sconto: oltre il 10% solo per la categoria A", "")
+      end
+
+      | Categoria B                                  |
+      | Sconto 20                                    |
+      | Sconto: oltre il 10% solo per la categoria A |      <- mentre si scrive, sotto il campo
+
+Vale anche per la regola di business scritta a mano, che quindi non resta piu' solo nel Dao.
+
+La maschera deve sapere quando rivalutare una regola, e sotto quale campo mostrarla. Non serve dichiararlo: verify lo
+ricava gia' dal codice (provato):
+
+      $ cpl2-verify --effects m
+      reads of Cliente.regola_sconto: this.categoria, this.sconto
+
+Quindi per il generatore una regola e': un nome, una condizione, un messaggio; i campi si sanno.
+
+Il pattern puo' chiederlo:
+
+      role Regola any number of Record
+      rule Dao.Scrivi requires every Regola              -- impedire
+      rule Maschera shows every Regola                   -- informare
+
+e una -? puo' scrivere una regola nuova sapendo che comparira' in tutti e due i posti.
+
+  ? Appena si apre una maschera vuota ogni campo obbligatorio e' gia' "sbagliato" (succede nella prova). Un campo non
+    ancora toccato e uno sbagliato sono due stati diversi: segnare l'obbligo (*) subito, l'errore dopo.
+  ? verify oggi non dimostra il "pre" di Scrivi nemmeno se la maschera controlla prima (provato: "not proved" anche con
+    "if r.ok()" subito sopra). E' la dimostrazione che servirebbe qui: "da questa maschera Scrivi non puo' rifiutare".
+  ? Se l'interfaccia e' un browser o un altro programma, le regole devono viaggiare. Come dati (obbligatorio, lunghezza) e'
+    facile; come func bisogna tradurle, o chiederle al BO campo per campo.
+  ? Allora l'API di un BO non sono solo le operazioni: sono operazioni, regole e campi che ogni regola guarda?
+
+### Dove diventa difficile
+
+  - Il database ha memoria. Dalla lista di oggi e dalle colonne di ieri si ricava che manca "ragione_sociale" e avanza
+    "ragione": non che e' stata rinominata. E' una distanza nel tempo, e va scritta nel dato ("prima": "ragione").
+    Togliere una colonna o accorciarla perde dati: deve chiederlo a qualcuno.
+  - Le tabelle si parlano. Un ordine ha un cliente: il campo "cliente" di Ordini nella maschera si sceglie dalla Lista di
+    Clienti, e cancellare un cliente con ordini va impedito. Quindi un'occorrenza del pattern si collega a un'altra, e
+    nel dato serve un campo come "tabella": "Clienti".
+  - Regole su piu' campi ("lo sconto dipende dalla categoria") o su piu' tabelle ("non superare il fido"): il dato non le
+    contiene. O si scrivono a mano, o si chiedono: -? "lo sconto non supera quello della categoria" see Clienti.
+  - Quanto mettere nel dato. Ogni eccezione vuole una caratteristica in piu', e alla fine la lista dei campi diventa un
+    linguaggio di programmazione scritto male. Il confine giusto: nel dato cio' che serve a piu' strati, il resto a mano.
+
+  ? La lista dei campi e' "data", o la classe del record con delle annotazioni sugli attributi? Con la seconda, tipi e nomi
+    si scrivono una volta sola e li controlla il compilatore.
+  ? I permessi: "ogni richiesta passa dal controllo dei permessi prima di arrivare al Dao" e' una regola del pattern?
+    E' un ordine di chiamate, non solo un "chi usa chi".
+  ? Le transazioni: salvare testata e righe di un ordine insieme riguarda due Dao. Chi ne e' responsabile?
+
+## Da decidere
+
+  0. La domanda da cui dipendono le altre: come si scrive una relazione fra pezzi, che scatti quando si tocca uno qualunque
+     dei due, anche se chi lo tocca non ne sa niente?
+     Una risposta possibile: l'architettura si da' da fuori, e riconosce i partecipanti da quello che fanno. Quali sono i
+     fatti inevitabili da cui riconoscere un Dao, una Maschera, una Tabella?
+     E quando i due pezzi sono framework diversi: la prima prova e' in docs/cuciture/. "seam" come costrutto, o i tre passi
+     piccoli (switch completo, "solo di qui", assert di modulo sui fatti scritti)?
+     E se le relazioni non si scrivessero affatto, ma nascessero dai concetti (docs/concetti/)? Due riflessi della stessa cosa vanno
+     d'accordo da soli; resta da controllare solo quello che e' scritto a mano.
+  1. In una linea di prodotti vera: che cosa e' fisso, che cosa e' opzionale, che cosa e' a scelta? Provare a scriverlo per i tre
+     strati direbbe se le quattro parole bastano.
+  2. Dove si scrive una regola che non appartiene a nessuno dei pezzi: un terzo modulo (regole.cpl), la facciata, una
+     dichiarazione nuova? Il "pattern" puo' essere questa dichiarazione.
+  3. Prima le leggi sulla struttura (si controllano) o prima =? sui moduli (si scoprono le leggi che servono)?
+  4. I due passi piccoli, che valgono da soli: "switch" su un enum incompleto, impronta che attraversa i moduli
+     (il passo 1 di "see").
+  5. "pattern" sul caso CRUD: le regole scritte sopra bastano? Mancano almeno il legame fra occorrenze (ordini e clienti)
+     e l'ordine delle chiamate (permessi, transazioni).
+  6. "data" oppure annotazioni sugli attributi della classe del record? (aperto)
+  7. elaborate come agenda, fatti e varco. I fatti che servono per primi: chi usa che cosa, che cosa succede se tocco
+     questo, quali sono le regole qui. Con quelli si provano "guide" e "--change", e il
+     banco di prova c'e' gia': le regole di AGENTS.md.
+  8. Le regole come func pure del record, usate sia per impedire sia per informare: e' la forma giusta?
 
 */

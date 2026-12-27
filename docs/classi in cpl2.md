@@ -527,12 +527,52 @@ derivate di `Mucca`. Un'altra parola è un errore: `only 'liskov' or 'not liskov
 `liskov` non è una parola riservata: vale solo lì. Le classi di un `.pcd` compilato prima di questa regola restano aperte, e
 non si controllano.
 
+**Promettere un membro alla volta.** Mentre si esplora, non si capisce tutto alla stessa velocità. In una classe `not liskov` si può
+scrivere `liskov` su un solo membro: per quello vale la regola normale, gli altri restano aperti. Dopo `liskov` e dopo `not liskov`
+può esserci un motivo, `: "testo"`, come nei messaggi di `assert` e `pre`:
+
+```
+class Riga
+end
+class RigaPrezzo(Riga)
+end
+class Documento not liskov : "le righe non si conoscono ancora"
+  var int! numero := 0
+  var str cliente liskov
+  proc Numera(int! n) liskov : "il numero è fiscale"
+    post numero = n
+    numero := n
+  end
+  proc Aggiungi(Riga! r)
+  end
+end
+class Fattura(Documento)
+  proc Aggiungi(RigaPrezzo! r)             -- ammesso: Aggiungi è ancora aperto
+  end
+  proc Numera(str! n)                      -- errore
+  end
+end
+```
+
+```
+m:20: class m.Fattura: Numera does not keep the signature of m.Documento.Numera: parameter n is str!, not int! (Numera is 'liskov' in m.Documento: il numero è fiscale)
+```
+
+- Nei metodi `liskov` sta fra i modificatori, dopo i parametri, con `local`, `pure`, `reads`..., in qualunque ordine; negli
+  attributi dopo la lista, e vale per tutti i nomi della lista. Un metodo promesso tiene firma e `post`, un attributo promesso
+  non si può restringere con `redef` (`class m.B: redef x: x is 'liskov' in m.A`).
+- In una classe normale tutto è già promesso: `liskov` su un membro si può scrivere, e serve solo a dare il motivo. Il contrario,
+  `not liskov` su un membro, non c'è: chi usa una classe normale non deve cercare le eccezioni fra i metodi.
+- Il motivo è una costante stringa. Quello di `not liskov` lo mostra `verify`, accanto alla chiamata che non può dimostrare.
+- `Init` non si promette (`Init cannot be 'liskov'`), e fuori da una classe la parola è un errore (`'liskov' is allowed only on a member of
+  a class`). Se la condizione della freccia comincia con una variabile che si chiama `liskov`, va fra parentesi.
+
 Con la firma si tengono anche i `post`: una ridefinizione deve rispettare quelli della base (`docs/contratti in cpl2.md` 8.1).
 
 ### 2.5 Restringere un attributo: `redef`
 
 Un attributo ereditato non si dichiara di nuovo, ma una derivata può dargli un tipo più stretto con `redef`, se la classe che lo
-dichiara è `not liskov`:
+dichiara è `not liskov` e non ha promesso proprio quell'attributo (`liskov`, 2.4):
 
 ```
 class Persona not liskov

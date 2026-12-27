@@ -17,6 +17,8 @@ SOTTO = {"any": TIPI, "int": ["int", "int!"], "int|str": ["int|str", "int", "int
 
 def programma(seme):
     r = random.Random(seme)
+    r2 = random.Random(seme + 10**6)                        # change liskov-sui-membri: liskov, a volte con il motivo
+    def promesso(): return r2.choice(["", "", " liskov", ' liskov : "perche\' %d"' % r2.randint(1, 9)])
     v = ["class K0", "end", "class K1(K0)", "end", "class K2(K0)", "end", "class K3(K1)", "end"]
     classi = []            # (nome, basi, metodi: nome -> parametri, risultato; attributi: nome -> tipo)
     for i in range(r.randint(2, 5)):
@@ -28,7 +30,7 @@ def programma(seme):
             corpo = []
             for x in ("x", "y"):
                 att[x] = r.choice(TIPI)
-                corpo.append("  var %s %s" % (att[x], x))
+                corpo.append("  var %s %s" % (att[x], x) + promesso())
             met = {"m": [("p", r.choice(TIPI))], "g": [("p", r.choice(TIPI)), ("q", r.choice(TIPI))], "f": r.choice(TIPI[:-3])}
             nuovi = list(met)
         else:
@@ -48,13 +50,13 @@ def programma(seme):
                     met[n] = met[n] + [("z%d" % i, r.choice(["int", "str", "any"]))]
                 else:
                     met[n] = [(a, r.choice(SOTTO[t] if r.random() < .5 else TIPI)) for a, t in met[n]]
-        intest = "class " + nome + ("(%s)" % base[0] if base else "") + (" not liskov" if aperta else "")
+        intest = "class " + nome + ("(%s)" % base[0] if base else "") + (" not liskov" + r2.choice(["", ' : "si esplora"']) if aperta else r2.choice(["", "", ' liskov : "deciso"']))
         v.append(intest); v += corpo
         for n in nuovi:
             if n == "f":
-                v += ["  func %s f()" % met[n], "    result := %s" % valore(r, met[n]), "  end"]
+                v += ["  func %s f()" % met[n] + promesso(), "    result := %s" % valore(r, met[n]), "  end"]
             else:
-                v += ["  proc %s(%s)" % (n, ", ".join("%s %s" % (t, a) for a, t in met[n]))]
+                v += ["  proc %s(%s)" % (n, ", ".join("%s %s" % (t, a) for a, t in met[n])) + promesso()]
                 if r.random() < .4: v.append("    x := p")
                 v.append("  end")
         senza = [x for x in "xy" if att[x].endswith("!")]       # un T! deve avere un valore alla fine della costruzione

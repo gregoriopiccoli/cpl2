@@ -189,3 +189,41 @@ try
 catch (error err)
   ? err.Line(), ": ", err.Message()
 end
+-- change liskov-sui-membri: una classe aperta promette un membro alla volta, con un motivo
+class Doc not liskov : "si esplora"
+  var int numero
+  var str cliente, nota liskov : "serve per i solleciti" local
+  var int liskov
+  proc Numera(int! n) liskov : "il numero e' fiscale"
+    post numero = n
+    numero := n
+  end
+  proc Azzera() modifies this.liskov, this.numero liskov
+    post numero = 0
+    numero := 0
+    liskov := 0
+  end
+  proc Aggiungi(liskov_mod.Cibo! c) (liskov = nil) >>
+    post numero = 1
+    numero := 1
+  end
+end
+class Fatt(Doc)
+  proc Numera(int! n)
+    numero := n + 1
+  end
+  proc Aggiungi(liskov_mod.Erba! c)                 -- aperto: la firma e il post possono cambiare
+    numero := 2
+  end
+end
+var Doc! doc := Fatt()
+doc.Aggiungi(liskov_mod.Erba())
+? doc.numero
+doc.Azzera()
+? doc.numero, " ", doc.liskov
+try
+  doc.Numera(7)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

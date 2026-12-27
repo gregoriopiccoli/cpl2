@@ -1,0 +1,6 @@
+-- ./cpl2 -c docs/web/server [porta] [file] [quante richieste], poi http://127.0.0.1:8080/
+import clienti, http, param
+var str! file := iif(param.Args().Len > 1, param.Args()[1], "clienti.db")
+var int! porta := iif(param.Args().Len > 0, IntVal(param.Args()[0], 8080), 8080)
+? "http://127.0.0.1:", porta, "/"
+http.Servi(clienti.Clienti(clienti.Dao(file)), porta, iif(param.Args().Len > 2, IntVal(param.Args()[2], 1), 1000000))

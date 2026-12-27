@@ -1,0 +1,11 @@
+-- change liskov-sui-membri: la firma di un metodo promesso, due livelli sotto
+class A not liskov
+  proc p(int a) liskov : "la usano tutti"
+  end
+end
+class B(A) not liskov
+end
+class C(B)
+  proc p(str a)
+  end
+end

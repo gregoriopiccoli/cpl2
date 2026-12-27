@@ -73,6 +73,9 @@ def programma(rng):
         for nm, func in (('p', False), ('f', True)):
             if c.base is None or c.conf or rng.random() < 0.75: c.met[nm] = metodo(rng, c, c.base, func)
         classi.append(c)
+    r2 = random.Random(rng.random())                       # change liskov-sui-membri: metodi promessi
+    for c in classi:
+        for m in c.met.values(): m.promesso = r2.random() < 0.3
     return classi
 
 def visibile(c, nm):
@@ -96,7 +99,7 @@ def dalla_base(c, nm):
 def promesse(c, nm):
     l = list(dalla_base(c, nm))
     m = visibile(c, nm)
-    if not c.aperta and m not in [x for x, _ in l]: l.append((m, m.post))
+    if (not c.aperta or (m.cls is c and m.promesso)) and m not in [x for x, _ in l]: l.append((m, m.post))
     return l
 def ereditate(c, nm):
     m = visibile(c, nm)
@@ -140,7 +143,7 @@ def sorgente(classi, rng):
             s('  var int! s := 0')
             if c.h is not None: s('  var int! h := %d local' % c.h)
         for nm, m in c.met.items():
-            s('  %s %s(int! n)' % ('func int!' if m.func else 'proc', nm))
+            s('  %s %s(int! n)%s' % ('func int!' if m.func else 'proc', nm, ' liskov' if m.promesso else ''))
             for j, (t, op, v) in enumerate(m.pre):
                 s('    pre %s %s (%d) : "%s.%s pre %d"' % (testo(t), op, v, c.nome, nm, j))
                 righe[len(r)] = m

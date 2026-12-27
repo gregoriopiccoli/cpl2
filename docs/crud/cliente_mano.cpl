@@ -1,0 +1,18 @@
+
+-- SCRITTO A MANO (cliente_mano.cpl): la regola di business, poi una prova senza terminale
+... func ClienteDao.Regole
+  result := iif(r.sconto > 50.0, "Sconto oltre il 50%; ", "")
+end
+proc mostra(array[str]! righe)
+  for each str! r in righe
+    if r.Trim() <> ""
+      ? r
+    end
+  end
+end
+var ClienteDao! dao := ClienteDao()
+var ClienteControllo! c := ClienteControllo(dao)
+mostra(tui.Play(c.Apri("A1"), ["A", "1", "tab", "tab", "9", "9", "tab", "enter"], 60, 9))
+mostra(tui.Play(c.Apri("A1"), ["A", "1", "tab", "A", "d", "a", "tab", "5", "tab", "enter"], 60, 9))
+? dao.Elenco(), " ", dao.Leggi("A1").ragione, " ", dao.Leggi("A1").sconto
+? ClienteAllinea(["codice", "ragione"])

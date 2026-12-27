@@ -1,0 +1,42 @@
+-- un concetto ha un nome, dei parametri, e un riflesso in ogni strato. Prova per architetture.cpl: vedi LEGGIMI.md
+class Concetto
+  var str! nome := ""
+  var array[any]! par := []
+  proc Init(str! nome, any par ...)
+    this.nome := nome
+    this.par := par
+  end
+end
+class Campo
+  var str! nome := ""
+  var array[Concetto]! concetti := []
+  proc Init(str! nome, Concetto! concetti ...)
+    this.nome := nome
+    this.concetti := concetti
+  end
+end
+-- la tabella concetti x strati. In una casella c'e' una func, o il motivo per cui li' non serve; vuota e' una dimenticanza
+class Riflessi
+  var array[str]! strati := []
+  var dict[any]! caselle := {}
+  proc Metti(str! concetto, str! strato, any riflesso)
+    caselle[concetto + " / " + strato] := riflesso
+  end
+  func any Prendi(Concetto! c, str! strato)
+    result := caselle.Get(c.nome + " / " + strato)
+    if result = nil
+      raise(c.nome + " / " + strato + ": nessuno ha detto come si riflette")
+    end
+  end
+  func array[str]! Vuote(array[Campo]! campi)
+    var dict[any]! viste := {}
+    for each Campo! k in campi
+      for each Concetto! c in k.concetti
+        for each str! s in strati with not caselle.Has(c.nome + " / " + s)
+          viste[c.nome + " / " + s] := true
+        end
+      end
+    end
+    result := viste.Keys()
+  end
+end

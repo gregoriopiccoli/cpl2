@@ -911,7 +911,7 @@ corpo non si usa, perché una ridefinizione può averne un altro; gli argomenti 
   contratto della classe dichiarata, che ogni derivata deve mantenere: `pre of C.m`, e dopo la chiamata i suoi `post`, se i `pre`
   valevano. `pre of C.m` non è mai `refuted` e non si suppone dopo la chiamata: una derivata può accettare di più. Il contratto
   non si usa con argomenti `@`, variadici, o se il metodo è di un altro modulo;
-- **aperto** (la classe è `not liskov`): `verify` guarda le versioni del metodo che conosce, nel modulo e in quelli letti. Se
+- **aperto** (la classe è `not liskov`, e il metodo non è dichiarato `liskov`): `verify` guarda le versioni del metodo che conosce, nel modulo e in quelli letti. Se
   l'argomento non va bene per qualcuna dà `call of C.m not proved`, e dice quali. Dentro `case Lupo` o `if is(a, Lupo)` conta
   solo `Lupo` con le sue derivate.
 
@@ -952,6 +952,13 @@ $ ./cpl2-verify an
 an:20: call of Animal.Mangia not proved
   reason: Lupo.Mangia takes Carne c, Mucca.Mangia takes Erba c
 verify: 6 proved, 0 refuted, 1 not proved
+```
+
+Se la classe dice perché è aperta, il motivo è nella stessa riga. Con `class Animal not liskov : "la dieta dipende dall'animale"`:
+
+```
+an:20: call of Animal.Mangia not proved
+  reason: Lupo.Mangia takes Carne c ('not liskov': la dieta dipende dall'animale), Mucca.Mangia takes Erba c ('not liskov': la dieta dipende dall'animale)
 ```
 
 In `pranzo` non c'è niente da dire. Il silenzio però **non è una dimostrazione**: una derivata scritta in un modulo che `verify` non legge

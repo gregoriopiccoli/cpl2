@@ -1,0 +1,36 @@
+-- due "framework" che non si conoscono e la loro cucitura: vedi LEGGIMI.md
+import ruoli, schermo, archivio, adattatori, cucitura
+var schermo.Form! f := schermo.Form()
+f.controlli := [schermo.Controllo("codice", true, 6), schermo.Controllo("ragione", true, 20)]
+var archivio.Tabella! t := archivio.Tabella()
+t.colonne := [archivio.Colonna("codice", false, 6), archivio.Colonna("ragione", false, 20)]
+? "1 d'accordo: [", ruoli.differenze(adattatori.LatoForm(f), adattatori.LatoTabella(t)), "]"
+var cucitura.Cucitura! c := cucitura.Cucitura(f, t)
+f.controlli[0].testo := "A1"
+f.controlli[1].testo := "Ada"
+f.Invia()
+? "2 ", f.messaggio
+-- qualcuno tocca un lato solo: un campo in piu' nella maschera
+f.controlli.Append(schermo.Controllo("citta", true, 15))
+? "3 ", ruoli.differenze(adattatori.LatoForm(f), adattatori.LatoTabella(t))
+try
+  f.controlli[2].testo := "Pisa"
+  f.Invia()
+  ? "4 nessun avviso: ", f.messaggio
+catch (error e)
+  ? "4 ", e.Message()
+end
+? "  la tabella intanto e' alla versione ", t.versione, " (era 2)"
+try
+  cucitura.Cucitura(f, t)
+catch (error e)
+  ? "5 ", e.Message()
+end
+-- un altro programma cambia la tabella: conflitto
+f.controlli.Remove(2)
+t.versione := 9
+f.messaggio := ""
+f.Invia()
+? "6 dopo un conflitto: [", f.messaggio, "]"
+-- chi va diretto sulla tabella non passa dalla cucitura
+? "7 senza la cucitura: ", t.Salva({"codice": "B2", "ragione": "Bo"}, t.versione)

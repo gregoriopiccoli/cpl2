@@ -1,5 +1,5 @@
 /*
-   Prova per liskov e anti-likov
+   Prova per liskov e anti-liksov
    Due esempi da Eiffel, animali con cibo e persone con camere condivise
 */
 /*
@@ -74,7 +74,7 @@ class Person
   proc Init(sex s)
     genere:=s
   end  
-  with genere=sex.Male Man
+  with genere=sex.Male Man -- molto interessante: stato senza metodi o attributi
   end
   with genere=sex.Female Woman
   end

@@ -1,0 +1,7 @@
+-- change liskov-sui-membri: redef di un attributo promesso
+class A not liskov
+  var int x, y liskov
+end
+class B(A)
+  redef int! y
+end

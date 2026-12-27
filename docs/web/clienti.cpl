@@ -1,0 +1,132 @@
+-- tre strati veri: SQLite, un Dao, una pagina HTML e una API. E la cucitura fra la pagina e la tabella
+import sqlite, html, http, ruoli
+from html import El
+
+-- il Dao: l'unico che conosce SQL. Le regole di un campo le legge dalla tabella, quella di business e' scritta qui
+class Dao
+  var sqlite.Db! db
+  var array[dict[any]]! colonne := []
+  proc Init(str! file)
+    db := sqlite.Db(file)
+    db.Exec("create table if not exists clienti (codice varchar(6) not null primary key, ragione varchar(20) not null, sconto real)")
+    colonne := db.Query("pragma table_info(clienti)")
+  end
+  func int! lunghezza(str! tipo) pure
+    result := iif(tipo.At("(") < 0, 0, IntVal(tipo.Substr(tipo.At("(") + 1, tipo.Len - tipo.At("(") - 2), 0))
+  end
+  func dict[str]! Errori(dict[str]! r)
+    result := {}
+    for each any c in colonne
+      var str! v := r.Get(c["name"], "")
+      var int! l := lunghezza(c["type"])
+      if c["notnull"] = 1 and v.Trim() = ""
+        result[c["name"]] := "va inserito"
+      elseif l > 0 and v.Len > l
+        result[c["name"]] := "al massimo " + Str(l) + " caratteri"
+      end
+    end
+    if FloatVal(r.Get("sconto", ""), 0.0) > 50.0
+      result["sconto"] := "non oltre il 50%"
+    end
+  end
+  func dict[str]! Scrivi(dict[str]! r)
+    result := Errori(r)
+    if result.Len = 0
+      db.Exec("insert or replace into clienti values (?, ?, ?)", r["codice"], r["ragione"], FloatVal(r.Get("sconto", "")))
+    end
+  end
+  func array[dict[any]]! Elenco()
+    result := db.Query("select * from clienti order by codice")
+  end
+end
+
+func html.Nodo! riga(str! nome, str! etichetta, dict[any]! attr, dict[str]! r, dict[str]! errori)
+  attr["name"] := nome
+  attr["value"] := r.Get(nome, "")
+  result := El("p", {}, El("label", {}, etichetta + " ", El("input", attr)), El("b", {"id": "err_" + nome}, " " + errori.Get(nome, "")))
+end
+-- la maschera, scritta a mano: required e maxlength li fa rispettare il browser, prima di spedire
+func html.Nodo! maschera(dict[str]! r, dict[str]! errori)
+  result := El("form", {"method": "post", "action": "/salva"},
+    riga("codice", "Codice", {"required": true, "maxlength": 6}, r, errori),
+    riga("ragione", "Ragione sociale", {"required": true, "maxlength": 30}, r, errori),
+    riga("sconto", "Sconto", {"type": "number", "max": 50, "step": "0.1"}, r, errori),
+    El("button", {}, "Salva"))
+end
+func str! pagina(html.Nodo! n)
+  result := "<!doctype html>" + El("html", {}, El("head", {}, El("meta", {"charset": "utf-8"}), El("script", {"src": "/pagina.js", "defer": true})), El("body", {}, n)).Testo()
+end
+
+-- gli adattatori: la pagina e la tabella dicono gli stessi fatti
+class LatoPagina(ruoli.Lato)
+  var html.Nodo! n
+  proc Init(html.Nodo! n)
+    this.n := n
+  end
+  func dict[str]! Fatti() pure
+    result := {}
+    for each any i in n.Trova("input")
+      result[i.attr["name"] + ".obbligatorio"] := Str(i.attr.Get("required", false))
+      result[i.attr["name"] + ".lunghezza"] := Str(i.attr.Get("maxlength", 0))
+    end
+  end
+end
+class LatoTabella(ruoli.Lato)
+  var Dao! d
+  proc Init(Dao! d)
+    this.d := d
+  end
+  func dict[str]! Fatti() pure
+    result := {}
+    for each any c in d.colonne
+      result[c["name"] + ".obbligatorio"] := Str(c["notnull"] = 1)
+      result[c["name"] + ".lunghezza"] := Str(d.lunghezza(c["type"]))
+    end
+  end
+end
+
+-- a ogni tasto la pagina chiede al Dao che cosa non va: le regole restano in un posto solo
+func str! script() pure
+  result := "document.addEventListener('input', async e => {" + \
+    " const f = e.target.form;" + \
+    " const r = await fetch('/controlla', {method: 'POST', body: new URLSearchParams(new FormData(f))});" + \
+    " const errori = new URLSearchParams(await r.text());" + \
+    " for (const b of f.querySelectorAll('b')) b.textContent = ' ' + (errori.get(b.id.slice(4)) || '');" + \
+    "});"
+end
+class Clienti(http.Programma)
+  var Dao! dao
+  proc Init(Dao! dao)
+    this.dao := dao
+  end
+  func http.Risposta! Rispondi(http.Richiesta! r)
+    var dict[str]! errori := {}
+    switch r.metodo + " " + r.percorso
+      case "GET /"
+        var html.Nodo! t := El("table", {})
+        for each any c in dao.Elenco()
+          t.figli.Append(El("tr", {}, El("td", {}, c["codice"]), El("td", {}, c["ragione"]), El("td", {}, iif(c["sconto"] = nil, "", c["sconto"]))))
+        end
+        result := http.Risposta(pagina(El("div", {}, t, El("a", {"href": "/nuovo"}, "Nuovo"))))
+      case "GET /nuovo"
+        result := http.Risposta(pagina(maschera({}, {})))
+      case "POST /salva"
+        errori := dao.Scrivi(r.dati)
+        result := http.Risposta(pagina(iif(errori.Len = 0, El("a", {"href": "/"}, "Salvato"), maschera(r.dati, errori))))
+      case "GET /pagina.js"
+        result := http.Risposta(script(), 200, "text/javascript")
+      case "POST /controlla"
+        var str! testo := ""
+        errori := dao.Errori(r.dati)
+        for each str! k in errori.Keys()
+          testo := testo + iif(testo = "", "", "&") + k + "=" + http.codifica(errori[k])
+        end
+        result := http.Risposta(testo, 200, "text/plain")
+      case "POST /api/clienti"
+        errori := dao.Scrivi(r.dati)
+        result := http.Risposta(iif(errori.Len = 0, "ok", Str(errori)), iif(errori.Len = 0, 200, 422), "text/plain")
+      else
+        result := http.Risposta("non c'e'", 404, "text/plain")
+    end
+  end
+end

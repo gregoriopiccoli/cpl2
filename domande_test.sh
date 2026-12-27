@@ -75,6 +75,11 @@ esito "redef: 8 cifre" 1 "$(printf %s "$L" | grep -cE '^[0-9a-f]{8}$')"
 for q in 's/redef int x/redef int! x/' '/redef int x/d' 's/class B not liskov/class B/;/redef/d' 's/class c(B)/class c(B) not liskov/'; do
   x="$(l "$q")"; if [ -n "$x" ] && [ "$x" != "$L" ]; then ok=$((ok+1)); else no=$((no+1)); echo "FAILED  redef e liskov: $q ($x)"; fi
 done
+# change liskov-sui-membri: promettere un membro cambia l'impronta solo in una classe aperta; un motivo sempre
+esito "liskov su un membro di una classe normale" "$L" "$(l '/^class c/,$s/p(int a)/p(int a) liskov/')"
+for q in 's/  var any x/  var any x liskov/' 's/B not liskov/B not liskov : "m"/' '/^class c/,$s/p(int a)/p(int a) liskov : "m"/'; do
+  x="$(l "$q")"; if [ -n "$x" ] && [ "$x" != "$L" ]; then ok=$((ok+1)); else no=$((no+1)); echo "FAILED  liskov sui membri: $q ($x)"; fi
+done
 esito "liskov scritto non cambia l'impronta" "$L" "$(l 's/class c(B)/class c(B) liskov/')"
 esito "impronta di una classe scritta prima di LISKOV" 96aa88f5 "$(printf 'class A\n  proc p()\n  end\nend\nclass c(A) <A>\n  =? "x"\n  proc p()\n  end\nend\n' | imp 1)"
 diverso "un tipo"                     "$F" 3 's/this > 0/this > 1/'

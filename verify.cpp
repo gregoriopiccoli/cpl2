@@ -1206,7 +1206,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: case P_EFFECTS: return true;
     // stati delle classi (change stati-classi): nessun effetto sulla pila; STATE_PRE (il pre
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
-    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: case P_LISKOV: case P_DELEGATE: case P_OBSERVER: case P_EMITEVENT: return true;
+    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: case P_LISKOV: case P_PROMISED: case P_DELEGATE: case P_OBSERVER: case P_EMITEVENT: return true;
     case P_REDEF: pop=1; return true;
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
@@ -1916,6 +1916,9 @@ struct TabClasse {
   // fra tipi, fatti dopo (controllaTipiClasse), nell'ordine dell'interprete: genere 'f' la firma di un metodo, 'r' un
   // redef, 'd' lo stesso attributo da due basi, 'a' un attributo di un'interfaccia, 'x' un errore gia' deciso
   map<string,string> vincolati;
+  // change liskov-sui-membri: di un membro vincolato, se e' stato promesso da solo (liskov sul membro) e il motivo
+  struct Vincolo { bool membro=false; string motivo; };
+  map<string,Vincolo> perche;
   // change contratti-ereditati (calcolaPromesse): per nome di metodo, i metodi (Classe.nome, con il modulo se e' un
   // altro) il cui contratto le derivate devono mantenere, e quelli che deve mantenere il metodo di questa classe
   map<string,vector<string>> promesse, ereditate;
@@ -1931,7 +1934,7 @@ struct TabClasse {
   vector<Inoltro> inoltri;
   const Inoltro* inoltro(const string& n) const { for (const Inoltro& x:inoltri) if (x.nome==n) return &x; return nullptr; }
   // anche 'g' e 's': get_x e set_x al posto dell'attributo inoltrato x. delegato: " of the delegate f" nel messaggio
-  struct Confronto { char genere; MembroClasse mio, suo; string dove, chi, errore, delegato; };
+  struct Confronto { char genere; MembroClasse mio, suo; string dove, chi, errore, delegato, solo; };
   vector<Confronto> confronti;
   vector<Osservazione> osserva;  // change eventi: ereditate, poi proprie (controllaOsservatori)
   size_t prima=0;               // con un errore: i confronti che l'interprete fa prima di trovarlo
@@ -1954,6 +1957,8 @@ struct ClasseLetta {
   // change invarianti-classe-verify: i k degli invarianti propri (CLASS_INVARIANT "<k> <riga> <n>")
   vector<int> invK;
   int liskov=-1;                     // change redef-e-liskov: LISKOV 1 o 0, -1 assente (un .pcd di prima)
+  string motivo;                     // change liskov-sui-membri: il motivo di LISKOV; i membri di PROMISED con il loro
+  map<string,string> promessi;
   vector<Ristretto> ristretti;       // REDEF
   vector<string> delegati;           // DELEGATE (change delega)
   vector<Osservazione> osserva;      // OBSERVER (change eventi)
@@ -2642,6 +2647,12 @@ struct Esec {
     }
     vector<Versione> vs;
     { InModulo g0(qui0); vs=versioniNote(q,loc,m); }
+    string perche;                      // change liskov-sui-membri: il motivo della classe che apre m
+    {
+      InModulo g0(q);
+      auto o=classiLette.find(callee.suggMet.substr(0,callee.suggMet.rfind('.')));
+      if (o!=classiLette.end() && !o->second.motivo.empty()) perche=" ('not liskov': "+o->second.motivo+")";
+    }
     TipoS base; bool baseFunc=false;
     { InModulo g0(q); if (Unita* g=metodoUnita(callee.suggMet)) { base=tipoRisS(*g); baseFunc=g->func; } }
     gruppoCorr=nuovoGruppo();
@@ -2667,7 +2678,7 @@ struct Esec {
       string usa=usaVersione(ric,vs,k,q,loc);
       if (passa!="true") tutti=eAnd(tutti,C().def("Bool",eOr(eNot(usa),passa)));
       ok=C().def("Bool",eOr(eNot(usa),ok));
-      motivoCorr=mot;
+      motivoCorr=mot+perche;
       obbligo("call of "+qual+loc+"."+m,ok,"false",false,true);
       motivoCorr.clear();
     }
@@ -9292,7 +9303,7 @@ static void dividiInUnita(){
     if (u.func) {
       int s=k-1;
       while (s>=0 && prg[s].code!=P_LINE && prg[s].code!=P_ENDFUNC && prg[s].code!=P_ENDPROC && prg[s].code!=P_ABSTRACT &&
-             prg[s].code!=P_LOCAL && prg[s].code!=P_EFFECTS && prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
+             prg[s].code!=P_LOCAL && prg[s].code!=P_PROMISED && prg[s].code!=P_EFFECTS && prg[s].code!=P_INHERIT && prg[s].code!=P_POP && prg[s].code!=P_GENERIC_FUNC) s--;
       vector<TipoD> p;
       if (valutaTipi(s+1,k,p,pt) && !p.empty()) {
         u.ris=p.back().t; u.risCls=p.back().cls; u.risTs=p.back().s; u.risPar=p.back().par; u.risParNonNil=p.back().parNonNil;
@@ -9890,7 +9901,12 @@ static void leggiClassi(){
         v.insert(v.end(),pila.end()-x.n,pila.end());
         pila.resize(pila.size()-x.n);
       }
-      else if (x.code==P_LISKOV) { c.liskov=(int)x.n; break; }
+      else if (x.code==P_LISKOV) {
+        c.liskov=atoi(x.op.c_str());
+        size_t s=x.op.find(' ');
+        if (s!=string::npos) c.motivo=x.op.substr(s+1);
+        break;
+      }
       else { c.basiNote=false; break; }
     }
     int generica=-1;
@@ -9943,6 +9959,12 @@ static void leggiClassi(){
         case P_OBSERVER: {
           istringstream is(x.op); Osservazione o;
           if (is >> o.proc >> o.var >> o.evento) c.osserva.push_back(o);
+          break;
+        }
+        case P_PROMISED: {                               // change liskov-sui-membri: "a b[: motivo]"
+          size_t p=x.op.find(':');
+          istringstream is(x.op.substr(0,p)); string n;
+          while (is >> n) c.promessi[n]=p==string::npos?"":x.op.substr(min(p+2,x.op.size()));
           break;
         }
         case P_DELEGATE: {
@@ -10054,6 +10076,13 @@ static void leggiClassi(){
 static bool tipoScritto(Modulo* mod,int da,int a,TipoS& t);
 static string tipoStampato(const TipoS& t);
 static bool ereditaDaLetta(const string& a,const string& b,int prof);
+// change liskov-sui-membri: come classObj::percheVincolato; chi e' il nome qualificato della classe che vincola n in d
+static string percheVincolato(const TabClasse& d,const string& n,const string& chi){
+  auto it=d.perche.find(n);
+  string m=it==d.perche.end() || it->second.motivo.empty()?"":it->second.motivo;
+  if (it!=d.perche.end() && it->second.membro) return n+" is 'liskov' in "+chi+(m.empty()?"":": "+m);
+  return "allowed only if "+chi+" is 'not liskov'"+(m.empty()?"":"; "+chi+" is 'liskov': "+m);
+}
 static TabClasse& tabellaClasse(const string& nome){
   TabClasse& t=tabClassi[nome];
   if (t.fatta || t.inCorso) return t;
@@ -10128,7 +10157,7 @@ static TabClasse& tabellaClasse(const string& nome){
           trovati.insert(x.nome);
           if (v.metodo || v.tipoDa<0) { errore("redef "+x.nome+": it is not an attribute in base class "+dq); return true; }
           auto vi=d.vincolati.find(x.nome);
-          if (vi!=d.vincolati.end()) { errore("redef "+x.nome+": allowed only if "+qual(vi->second)+" is 'not liskov'"); return true; }
+          if (vi!=d.vincolati.end()) { errore("redef "+x.nome+": "+percheVincolato(d,x.nome,qual(vi->second))); return true; }
           nv.tipoDa=x.da; nv.tipoA=x.a; nv.mod=M;
           t.confronti.push_back({'r',nv,v,dq,"","",""});
           return true;
@@ -10180,7 +10209,7 @@ static TabClasse& tabellaClasse(const string& nome){
           if (v.vincoli!=es.vincoli && !es.soloTipi) t.incerto=true;
         }
         // change redef-e-liskov: un membro vincolato si ridefinisce con la stessa firma
-        if (c.liskov>=0 && n!="Init" && d.vincolati.count(n)) t.confronti.push_back({'f',es,v,qual(v.origine),qual(d.vincolati[n]),"",""});
+        if (c.liskov>=0 && n!="Init" && d.vincolati.count(n)) t.confronti.push_back({'f',es,v,qual(v.origine),qual(d.vincolati[n]),"",""," ("+percheVincolato(d,n,qual(d.vincolati[n]))+")"});
         continue;
       }
       // gia' ereditato da un'altra base
@@ -10277,24 +10306,27 @@ static TabClasse& tabellaClasse(const string& nome){
     else if (ng.empty() || ns.empty()) t.incerto=true;    // un tipo non modellato
   }
   // un membro della classe (o del suo delegato) accanto a quello suo di dove (controllaMembro)
-  auto confronta=[&](const MembroClasse& mio,const MembroClasse& m,const string& dove,const map<string,string>& vinc,const string& del){
+  auto confronta=[&](const MembroClasse& mio,const MembroClasse& m,const string& dove,const TabClasse& tv,const string& del){
+    const map<string,string>& vinc=tv.vincolati;
     auto vi=vinc.find(m.nome);
     if (c.liskov<0 || vi==vinc.end()) return;
-    string chi=qual(vi->second), solo=" (allowed only if "+chi+" is 'not liskov')", d=del.empty()?"":" of the delegate "+del;
+    string chi=qual(vi->second), solo=" ("+percheVincolato(tv,m.nome,chi)+")", d=del.empty()?"":" of the delegate "+del;
     if (mio.metodo!=m.metodo)
       t.confronti.push_back({'x',mio,m,"","",m.nome+d+" is "+(mio.metodo?"a method, not an attribute":"an attribute, not a method")+" as in "+dove+solo,""});
     else if (m.metodo && mio.generico!=m.generico)
       t.confronti.push_back({'x',mio,m,"","",m.nome+d+" is generic in "+(m.generico?dove+" but not in "+qn:qn+" but not in "+dove),""});
-    else if (m.metodo) t.confronti.push_back({'f',mio,m,dove,chi,"",d});
-    else if (m.tipoDa>=0 && mio.tipoDa>=0) t.confronti.push_back({'a',mio,m,dove,chi,"",d});
+    else if (m.metodo) t.confronti.push_back({'f',mio,m,dove,chi,"",d,solo});
+    else if (m.tipoDa>=0 && mio.tipoDa>=0) t.confronti.push_back({'a',mio,m,dove,chi,"",d,solo});
   };
   // ---- change delega (ereditaInoltri, inoltraMembro, controllaMezzi)
-  auto mezzi=[&](const MembroClasse& m,const string& dove,const map<string,string>& vinc){
+  auto mezzi=[&](const MembroClasse& m,const string& dove,const TabClasse& tv){
+    const map<string,string>& vinc=tv.vincolati;
     auto vi=vinc.find(m.nome);
     if (c.liskov<0 || vi==vinc.end() || m.tipoDa<0) return;
+    string solo=" ("+percheVincolato(tv,m.nome,qual(vi->second))+")";
     int g=pos("get_"+m.nome), s=pos("set_"+m.nome);
-    if (g>=0 && t.layout[g].genere==2 && t.layout[g].nParm==0) t.confronti.push_back({'g',t.layout[g],m,dove,qual(vi->second),"",""});
-    if (s>=0 && t.layout[s].genere==1 && t.layout[s].nParm==1) t.confronti.push_back({'s',t.layout[s],m,dove,qual(vi->second),"",""});
+    if (g>=0 && t.layout[g].genere==2 && t.layout[g].nParm==0) t.confronti.push_back({'g',t.layout[g],m,dove,qual(vi->second),"","",solo});
+    if (s>=0 && t.layout[s].genere==1 && t.layout[s].nParm==1) t.confronti.push_back({'s',t.layout[s],m,dove,qual(vi->second),"","",solo});
   };
   for (const string& d:c.delegati) {
     int p=pos(d);
@@ -10324,7 +10356,7 @@ static TabClasse& tabellaClasse(const string& nome){
         if (const TabClasse::Inoltro* y=t.inoltro(x.nome)) {
           if (y->delegato!=x.delegato) errore(x.nome+" is forwarded by two base classes, to "+y->delegato+" and "+x.delegato);
         } else t.inoltri.push_back(x);
-        if (x.genere=='a') mezzi(x.membro,dq,d.vincolati);
+        if (x.genere=='a') mezzi(x.membro,dq,d);
         continue;
       }
       const MembroClasse mio=t.layout[p];
@@ -10339,7 +10371,7 @@ static TabClasse& tabellaClasse(const string& nome){
         continue;
       }
       if (x.membro.pura && !mio.pura) { errore(x.nome+" redefines a pure method and must be pure"); continue; }
-      confronta(mio,x.membro,dq,d.vincolati,"");
+      confronta(mio,x.membro,dq,d,"");
     }
   }
   // il membro m di i, che la classe non ha: false se nessun delegato lo ha
@@ -10370,8 +10402,8 @@ static TabClasse& tabellaClasse(const string& nome){
       y=&t.inoltri.back();
     }
     if (y->genere=='v' || y->genere=='s') return true;
-    confronta(y->membro,m,qual(i),ti.vincolati,y->delegato);
-    if (!m.metodo) mezzi(m,qual(i),ti.vincolati);
+    confronta(y->membro,m,qual(i),ti,y->delegato);
+    if (!m.metodo) mezzi(m,qual(i),ti);
     return true;
   };
   // conformita'
@@ -10395,16 +10427,23 @@ static TabClasse& tabellaClasse(const string& nome){
       else if (t.layout[pos(m.nome)].evento!=m.evento)     // change eventi
         t.confronti.push_back({'x',t.layout[pos(m.nome)],m,"","",m.nome+(m.evento?" must be an event, as in ":" is an event, but not in ")+qual(i),""});
       // change redef-e-liskov: la firma dei metodi, il tipo degli attributi
-      else confronta(t.layout[pos(m.nome)],m,qual(i),ti.vincolati,"");
+      else confronta(t.layout[pos(m.nome)],m,qual(i),ti,"");
   }
   // change redef-e-liskov: chi vincola ogni membro (calcolaVincolati)
   auto vincola=[&](const string& n){
-    if (c.liskov==1) { t.vincolati[n]=nome; return; }
-    for (TabClasse* d:basi) { auto it=d->vincolati.find(n); if (it!=d->vincolati.end()) t.vincolati.emplace(n,it->second); }
+    auto pr=c.promessi.find(n);
+    if (c.liskov==1 || pr!=c.promessi.end()) {
+      t.vincolati[n]=nome;
+      t.perche[n]={pr!=c.promessi.end(),pr!=c.promessi.end()?pr->second:c.motivo};
+      return;
+    }
+    auto eredita=[&](TabClasse& d){
+      auto it=d.vincolati.find(n);
+      if (it!=d.vincolati.end() && t.vincolati.emplace(n,it->second).second) t.perche[n]=d.perche[n];
+    };
+    for (TabClasse* d:basi) eredita(*d);
     for (const string& i:c.conforme) if (classiLette.count(i)) {
-      TabClasse& ti=tabellaClasse(i);
-      auto it=ti.vincolati.find(n);
-      if (it!=ti.vincolati.end()) t.vincolati.emplace(n,it->second);
+      eredita(tabellaClasse(i));
     }
   };
   for (const MembroClasse& m:t.layout) vincola(m.nome);
@@ -10434,7 +10473,7 @@ static TabClasse& tabellaClasse(const string& nome){
     for (const string& i:c.conforme) if (classiLette.count(i)) prendi(tabellaClasse(i),true);
     string mio=m.origine.empty()?"":m.origine+"."+m.nome;
     if (c.liskov>=0) for (const string& p:tutte) if (p!=mio) t.ereditate[m.nome].push_back(p);
-    if (c.liskov==1 && !mio.empty() && find(tutte.begin(),tutte.end(),mio)==tutte.end()) tutte.push_back(mio);
+    if ((c.liskov==1 || c.promessi.count(m.nome)) && !mio.empty() && find(tutte.begin(),tutte.end(),mio)==tutte.end()) tutte.push_back(mio);
     if (!tutte.empty()) t.promesse[m.nome]=tutte;
   }
   // change eventi (controllaOsservatori)
@@ -10558,7 +10597,8 @@ static int controllaTipiClasse(const string& nome,const TabClasse& t,string& msg
     const TabClasse::Confronto& c=t.confronti[k];
     const MembroClasse &m=c.mio, &s=c.suo;
     const string& n=s.nome;
-    string solo=" (allowed only if "+c.chi+" is 'not liskov')", sa, sb;
+    const string& solo=c.solo;
+    string sa, sb;
     if (c.genere=='x') { msg=qn+c.errore; return 0; }
     if (c.genere=='o') {                                   // change eventi: mio la proc, suo la variabile
       TipoS T; string e;

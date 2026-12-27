@@ -1,0 +1,16 @@
+-- change liskov-sui-membri: i membri promessi di un'interfaccia aperta
+class I not liskov
+  var int x liskov : "la chiave"
+  proc q(int a)
+  end
+end
+class B <I>
+  var int x
+  proc q(str a)
+  end
+end
+class C <I>
+  var str x
+  proc q(int a)
+  end
+end

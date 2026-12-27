@@ -1,0 +1,4 @@
+*.so
+*_native.cpp
+*_native.h
+*.db

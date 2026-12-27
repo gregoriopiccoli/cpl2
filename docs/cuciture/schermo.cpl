@@ -1,0 +1,20 @@
+-- un finto framework di interfaccia (la parte di React): non sa niente di database
+class Controllo
+  var str! nome := ""
+  var bool! required := false
+  var int! maxlength := 0
+  var str! testo := ""
+  proc Init(str! nome, bool! required, int! maxlength)
+    this.nome := nome
+    this.required := required
+    this.maxlength := maxlength
+  end
+end
+class Form
+  var array[Controllo]! controlli := []
+  var str! messaggio := ""
+  event inviato()
+  proc Invia()
+    inviato()
+  end
+end

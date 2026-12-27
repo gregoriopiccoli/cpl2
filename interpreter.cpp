@@ -210,7 +210,8 @@ pcode* makePCode(int c,const char* s){
 	case P_EMITEVENT:if (*s) return new pcodeEmitEvent(s); else return new pcodeNotImpl(P_EMITEVENT,s);
 	case P_OBSERVER:return new pcodeObserver(s);
 	case P_REDEF:return new pcodeRedef(s);
-	case P_LISKOV:return new pcodeLiskov(atoi(s));
+	case P_LISKOV:return new pcodeLiskov(s);
+	case P_PROMISED:return new pcodePromised(s);
 	case P_DELEGATE:return new pcodeDelegate(s);
 	case P_EMPTY_OF:return new pcodeEmptyOf(s);
 	case P_STOREX:return new pcodeStoreX(s);
@@ -1608,8 +1609,9 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       pcode* p;
-      // un codice libero: era di un pcode che non c'e' piu'. DELEGATE ha il numero di DIV, che non aveva operando
-      if (code<=0 || pcodetxt[code][0]=='\0' || (code==P_DELEGATE && line[1]=='\0')) {
+      // un codice libero: era di un pcode che non c'e' piu'. DELEGATE ha il numero di DIV e PROMISED
+      // quello di OLD, che non avevano operando
+      if (code<=0 || pcodetxt[code][0]=='\0' || ((code==P_DELEGATE || code==P_PROMISED) && line[1]=='\0')) {
         release();
         prg.push_back(new pcodePCodeEnd(0));
         cerr << fn << ": unknown pcode " << (int)code << ": recompile the source" << endl;
@@ -1835,6 +1837,7 @@ protected:
   friend class pcodeInherit;
   friend class pcodeRedef;
   friend class pcodeLiskov;
+  friend class pcodePromised;
   friend class pcodeDelegate;
   friend class pcodeImplements;
   friend class pcodeEndClass;
@@ -6102,6 +6105,10 @@ public:
   // ristretti: gli attributi ereditati con un tipo piu' stretto (redef), in ordine
   int liskov=-1;
   ankerl::unordered_dense::map<int,classObj*> vincolati;
+  // change liskov-sui-membri: il motivo della classe, e i membri dichiarati liskov con il loro ("" se non c'e')
+  string motivo;
+  ankerl::unordered_dense::map<int,string> promessi;
+  string percheVincolato(int k) const;
   // change contratti-ereditati, per nome di metodo: i contratti che le derivate devono mantenere, e quelli delle
   // basi che il metodo di questa classe deve mantenere. I metodi li tengono vivi le basi
   ankerl::unordered_dense::map<int,vector<promessa>> promesse,ereditate;
@@ -8572,7 +8579,13 @@ void classObj::expandBaseClasses(){
 	
 // --- la regola di Liskov e redef (change redef-e-liskov) ---
 
-static string soloSeAperta(const classObj* c){return " (allowed only if "+c->getName()+" is 'not liskov')";}
+// perche' le derivate di questa classe non possono restringere k (change liskov-sui-membri): promesso, o la classe e' normale
+__attribute__((noinline,cold)) string classObj::percheVincolato(int k) const {
+  auto it=promessi.find(k);
+  if (it!=promessi.end()) return theStringIntern.get(k)+" is 'liskov' in "+getName()+(it->second.empty()?"":": "+it->second);
+  return "allowed only if "+getName()+" is 'not liskov'"+(motivo.empty()?"":"; "+getName()+" is 'liskov': "+motivo);
+}
+static string soloSeAperta(const classObj* c,int k){return " ("+c->percheVincolato(k)+")";}
 
 // un membro della classe che non e' un attributo: un metodo, un enum, uno stato, un parametro di tipo
 static bool eAttributo(classObj* c,int pos){
@@ -8586,7 +8599,7 @@ __attribute__((noinline)) obj* classObj::restringi(int k,classObj* d,int pos){
 	string chi="class "+getName()+": redef "+theStringIntern.get(k)+": ";
 	if (!eAttributo(d,pos)) throw domain_error(chi+"it is not an attribute in base class "+d->getName());
 	auto vi=d->vincolati.find(k);
-	if (vi!=d->vincolati.end()) throw domain_error(chi+"allowed only if "+vi->second->getName()+" is 'not liskov'");
+	if (vi!=d->vincolati.end()) throw domain_error(chi+vi->second->percheVincolato(k));
 	erroreSeTemplate(t);
 	if (t!=(obj*)theNil && t->comeTipo()==nullptr) throw domain_error(chi+t->print()+" is not a type");
 	if (!sottotipo(t,d->tipoSlot(pos)))
@@ -8643,7 +8656,7 @@ void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* c
   if (k==nInit) return;
   auto errore=[&](const string& m){
 	string n=theStringIntern.get(k);
-	throw domain_error("class "+getName()+": "+n+del+" does not keep the signature of "+dove+"."+n+": "+m+soloSeAperta(chi));
+	throw domain_error("class "+getName()+": "+n+del+" does not keep the signature of "+dove+"."+n+": "+m+soloSeAperta(chi,k));
   };
   auto eFunc=[](obj* m){return m->templateDiMetodo()?static_cast<const templateObj*>(m)->genere==templateObj::FUNZIONE:m->procType()==2;};
   if (eFunc(mio)!=eFunc(suo)) errore(eFunc(mio)?"it is a func, not a proc":"it is a proc, not a func");
@@ -8674,7 +8687,7 @@ void classObj::checkFirma(int k,obj* mio,obj* suo,const string& dove,classObj* c
 void classObj::calcolaVincolati(){
   auto vincola=[this](int k){
 	if (theStringIntern.get(k).find('.')!=string::npos) return;
-	if (liskov==1) {vincolati[k]=this;return;}
+	if (liskov==1 || promessi.count(k)) {vincolati[k]=this;return;}
 	for(auto* v:{&baseClasses,&implementClasses})
 	  for(classObj* b:*v) if (!vincolati.count(k)) {
 		auto it=b->vincolati.find(k);
@@ -8793,12 +8806,31 @@ void classObj::calcolaPromesse(){
 	promessa p;
 	bool gia=false;
 	for (const promessa& q:tutte) if (mio!=nullptr && q.m==mio) gia=true;
-	if (liskov==1 && !gia && mio!=nullptr && leggiPromessa(mio,p)) tutte.push_back(std::move(p));
+	if ((liskov==1 || promessi.count(k)) && !gia && mio!=nullptr && leggiPromessa(mio,p)) tutte.push_back(std::move(p));
 	if (!tutte.empty()) promesse[k]=std::move(tutte);
   }
 }
 
-void pcodeLiskov::exec(interp& interpreter) const {interpreter.pending_class->liskov=value;}
+pcodeLiskov::pcodeLiskov(const string& s):spcode(s){
+  code=P_LISKOV;
+  value=atoi(s.c_str());
+  size_t i=s.find(' ');
+  if (i!=string::npos) motivo=s.substr(i+1);
+}
+void pcodeLiskov::exec(interp& interpreter) const {interpreter.pending_class->liskov=value;interpreter.pending_class->motivo=motivo;}
+
+// change liskov-sui-membri: "a b[: motivo]"
+pcodePromised::pcodePromised(const string& s):spcode(s){
+  code=P_PROMISED;
+  size_t p=s.find(':');
+  if (p!=string::npos) motivo=s.substr(min(p+2,s.size()));
+  istringstream is(s.substr(0,p));
+  string n;
+  while (is >> n) nomi.push_back(theStringIntern.add(n));
+}
+void pcodePromised::exec(interp& interpreter) const {
+  for(int n:nomi) interpreter.pending_class->promessi[n]=motivo;
+}
 
 pcodeRedef::pcodeRedef(const string& s):spcode(s){
   code=P_REDEF;
@@ -8910,14 +8942,14 @@ void classObj::controllaMembro(classObj* i,int k,obj* mio,obj* tipoMio,obj* suo,
   if (liskov<0 || vi==i->vincolati.end() || i->parametriTipo.count(k)) return;
   bool mm=mio->procType()!=0 || mio->templateDiMetodo(),ms=suo->procType()!=0 || suo->templateDiMetodo();
   string n=theStringIntern.get(k),del=delegato<0?string():" of the delegate "+theStringIntern.get(delegato);
-  if (mm!=ms) throw domain_error("class "+getName()+": "+n+del+" is "+(mm?"a method, not an attribute":"an attribute, not a method")+" as in "+i->getName()+soloSeAperta(vi->second));
+  if (mm!=ms) throw domain_error("class "+getName()+": "+n+del+" is "+(mm?"a method, not an attribute":"an attribute, not a method")+" as in "+i->getName()+soloSeAperta(vi->second,k));
   if (ms) {
 	if (mio->templateDiMetodo()!=suo->templateDiMetodo())
 	  throw domain_error("class "+getName()+": "+n+del+" is generic in "+(ms && suo->templateDiMetodo()?i->getName()+" but not in "+getName():getName()+" but not in "+i->getName()));
 	checkFirma(k,mio,suo,i->getName(),vi->second,del);
   }
   else if (!(sottotipo(tipoMio,tipoSuo) && sottotipo(tipoSuo,tipoMio)))
-	throw domain_error("class "+getName()+": attribute "+n+del+" is "+nomeArgomento(tipoMio)+", not "+nomeArgomento(tipoSuo)+" as in "+i->getName()+soloSeAperta(vi->second));
+	throw domain_error("class "+getName()+": attribute "+n+del+" is "+nomeArgomento(tipoMio)+", not "+nomeArgomento(tipoSuo)+" as in "+i->getName()+soloSeAperta(vi->second,k));
 }
 
 // --- la delega (change delega): le regole a ENDCLASS, ripetute in verify.cpp come le altre ---
@@ -9006,7 +9038,7 @@ void classObj::controllaMezzi(int k,obj* tipo,const string& dove,classObj* chi){
   if (it==accessori.end() || liskov<0 || chi==nullptr) return;
   string n=theStringIntern.get(k);
   auto errore=[&](const string& a,obj* t){
-	throw domain_error("class "+getName()+": "+a+n+" is "+nomeArgomento(t)+", not "+nomeArgomento(tipo)+" as attribute "+n+" of "+dove+soloSeAperta(chi));
+	throw domain_error("class "+getName()+": "+a+n+" is "+nomeArgomento(t)+", not "+nomeArgomento(tipo)+" as attribute "+n+" of "+dove+soloSeAperta(chi,k));
   };
   if (it->second.get>=0) {
 	obj* t=static_cast<const funcObj*>(slot(it->second.get))->tipoRisultato();

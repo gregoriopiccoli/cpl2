@@ -468,6 +468,8 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
 - Un metodo ridefinito tiene la **stessa firma** (nomi e tipi dei parametri, `func` o `proc`); il risultato può essere più
   stretto, i parametri aggiunti in fondo vogliono un default. Per restringere un parametro la base si dichiara
   `class A not liskov`; allora una derivata può anche restringere un attributo: `redef Tipo x`. `class A liskov` è uguale a `class A`. Vale anche per `<I>`.
+  In una classe `not liskov` un solo membro si promette con `liskov` dopo i parametri o dopo la lista: `proc Salva() liskov`, `var int x liskov`.
+  Dopo `liskov` e `not liskov` si può scrivere il motivo: `: "testo"`.
 - Un metodo ridefinito deve rispettare anche i `post` della base (con i valori passati da chi chiama), altrimenti `m.D.p does not
   keep the post of m.C.p`. I `pre` della base non si ereditano; uno più severo è un errore di progetto che trova `verify`.
 - Interfaccia: metodi `abstract`, senza corpo né `end`; una classe la dichiara con `class C <I>`. `I` può essere una classe

@@ -1,0 +1,5 @@
+-- la cucitura, senza rete
+import clienti, ruoli
+var clienti.Dao! d := clienti.Dao(":memory:")
+? ruoli.differenze(clienti.LatoPagina(clienti.maschera({}, {})), clienti.LatoTabella(d))
+? clienti.maschera({"ragione": "<b>D'Angelo</b>"}, {}).Trova("input")[1].Testo()

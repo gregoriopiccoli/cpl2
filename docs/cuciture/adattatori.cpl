@@ -1,0 +1,28 @@
+-- ogni framework dice una volta sola come riempie il suo ruolo
+import ruoli, schermo, archivio
+class LatoForm(ruoli.Lato)
+  var schermo.Form! f
+  proc Init(schermo.Form! f)
+    this.f := f
+  end
+  func dict[str]! Fatti() pure
+    result := {}
+    for each schermo.Controllo! c in f.controlli
+      result[c.nome + ".obbligatorio"] := Str(c.required)
+      result[c.nome + ".lunghezza"] := Str(c.maxlength)
+    end
+  end
+end
+class LatoTabella(ruoli.Lato)
+  var archivio.Tabella! t
+  proc Init(archivio.Tabella! t)
+    this.t := t
+  end
+  func dict[str]! Fatti() pure
+    result := {}
+    for each archivio.Colonna! c in t.colonne
+      result[c.name + ".obbligatorio"] := Str(not c.nullable)
+      result[c.name + ".lunghezza"] := Str(c.length)
+    end
+  end
+end

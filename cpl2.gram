@@ -67,8 +67,12 @@ bi_testata ::= MODULE LOCAL NATIVE ID(value).     {if (moduloLocale(sState)) mod
 classe_auto ::= .
 // "class C(A) not liskov" (change redef-e-liskov): le derivate possono restringere; liskov non e' riservata
 classe_liskov ::= .                               {emit_i(P_LISKOV,1);}
-classe_liskov ::= ID(value).                      {classeNormale(sState,value);dispose(&value);}
-classe_liskov ::= NOT ID(value).                  {classeAperta(sState,value);dispose(&value);}
+classe_liskov ::= ID(value) motivo(M).            {classeNormale(sState,value,M);dispose(&value);dispose(&M);}
+classe_liskov ::= NOT ID(value) motivo(M).        {classeAperta(sState,value,M);dispose(&value);dispose(&M);}
+// change liskov-sui-membri: il motivo di liskov e di not liskov, facoltativo come il messaggio di assert
+%type motivo {char*}
+motivo(M) ::= .                                   {M=NULL;}
+motivo(M) ::= COLON STR_CONST(value).             {M=value;}
 classe_auto ::= NATIVE ID(value).                 {classeAuto(sState,value);dispose(&value);}
 corpo_auto ::= .                                  {corpoAuto(sState);}
 
@@ -156,7 +160,8 @@ modif_var(N) ::=.                                 {N=0;}
 modif_var(N) ::= modif_var(P) LOCAL.              {N=modificatoreVar(sState,P,1);}
 modif_var(N) ::= modif_var(P) CONST.              {N=modificatoreVar(sState,P,2);}
 // delegate (bit 4, change delega) non e' riservata: un nome qui e' solo quello
-modif_var(N) ::= modif_var(P) ID(value).          {N=modificatoreDelega(sState,P,value);dispose(&value);}
+// liskov (bit 8, change liskov-sui-membri) lo stesso, con un motivo
+modif_var(N) ::= modif_var(P) ID(value) motivo(M). {N=modificatoreNome(sState,P,value,M);dispose(&value);dispose(&M);}
 
 // modificatori dopo i parametri di func/proc: local (bit 1) e pure (bit 2, change funzioni-pure),
 // in qualunque ordine, ciascuno al piu' una volta; pure segna subito lo scope della funzione
@@ -164,6 +169,8 @@ modif_var(N) ::= modif_var(P) ID(value).          {N=modificatoreDelega(sState,P
 modif_funz(N) ::=.                                {N=0;}
 modif_funz(N) ::= modif_funz(P) LOCAL.            {N=modificatoreFunzione(sState,P,1);}
 modif_funz(N) ::= modif_funz(P) PURE.             {N=modificatoreFunzione(sState,P,2);}
+// change liskov-sui-membri: LISKOV e' il nome liskov, solo qui (passaToken)
+modif_funz(N) ::= modif_funz(P) LISKOV motivo(M). {N=P;modificatoreLiskov(sState,M);dispose(&M);}
 modif_funz(N) ::= modif_funz(P) GENERATOR.        {N=generatoreFirma(sState,P);}   // change generatori
 // change reads-modifies: reads a, b / modifies a, q: le variabili del modulo (o i moduli importati) che la
 // funzione legge e modifica; nil nessuna, ? da riempire con elaborate. Le controlla verify

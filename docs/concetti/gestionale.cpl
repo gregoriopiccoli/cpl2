@@ -1,0 +1,107 @@
+-- i concetti di un gestionale, uno per uno: tutto quello che vuol dire "riferimento" sta in un posto solo
+import concetti, sqlite, html
+from html import El
+from concetti import Concetto, Campo, Riflessi
+
+var Riflessi! r := Riflessi()
+r.strati := ["schema", "controllo", "pagina", "cancella"]
+
+-- testo(n): il vecchio C(20)
+func Concetto! testo(int! n)
+  result := Concetto("testo", n)
+end
+func str! testo_schema(Concetto! c) local
+  result := "varchar(" + Str(c.par[0]) + ")"
+end
+func str! testo_controllo(Concetto! c, str! v, any db) local
+  result := iif(v.Len > c.par[0], "al massimo " + Str(c.par[0]) + " caratteri", "")
+end
+proc testo_pagina(Concetto! c, html.Nodo! input, any db) local
+  input.attr["maxlength"] := c.par[0]
+end
+r.Metti("testo", "schema", testo_schema)
+r.Metti("testo", "controllo", testo_controllo)
+r.Metti("testo", "pagina", testo_pagina)
+r.Metti("testo", "cancella", "non riguarda altre tabelle")
+
+-- obbligatorio
+func Concetto! obbligatorio()
+  result := Concetto("obbligatorio")
+end
+func str! obbl_schema(Concetto! c) local
+  result := "not null"
+end
+func str! obbl_controllo(Concetto! c, str! v, any db) local
+  result := iif(v.Trim() = "", "va inserito", "")
+end
+proc obbl_pagina(Concetto! c, html.Nodo! input, any db) local
+  input.attr["required"] := true
+end
+r.Metti("obbligatorio", "schema", obbl_schema)
+r.Metti("obbligatorio", "controllo", obbl_controllo)
+r.Metti("obbligatorio", "pagina", obbl_pagina)
+r.Metti("obbligatorio", "cancella", "non riguarda altre tabelle")
+
+-- riferimento(tabella, chiave, descrizione): integrita' nel database, esistenza nel controllo, proposte nella pagina
+func Concetto! riferimento(str! tabella, str! chiave, str! descrizione)
+  result := Concetto("riferimento", tabella, chiave, descrizione)
+end
+func str! rif_schema(Concetto! c) local
+  result := "references " + c.par[0] + "(" + c.par[1] + ")"
+end
+func str! rif_controllo(Concetto! c, str! v, any db) local
+  var array[dict[any]]! n := db.Query("select count(*) as n from " + c.par[0] + " where " + c.par[1] + " = ?", v)
+  result := iif(v <> "" and n[0]["n"] = 0, v + " non esiste in " + c.par[0], "")
+end
+-- il suggeritore: le righe che cominciano con quello che si e' scritto
+func array[dict[any]]! proposte(Concetto! c, str! inizio, any db)
+  result := db.Query("select " + c.par[1] + " as k, " + c.par[2] + " as d from " + c.par[0] + " where " + c.par[2] + " like ? order by 2 limit 10", inizio + "%")
+end
+proc rif_pagina(Concetto! c, html.Nodo! input, any db) local
+  input.attr["list"] := "lista_" + c.par[0]
+  input.figli.Append(El("datalist", {"id": "lista_" + c.par[0]}, [El("option", {"value": p["k"]}, p["d"]) for each any p in proposte(c, "", db)]!))
+end
+r.Metti("riferimento", "schema", rif_schema)
+r.Metti("riferimento", "controllo", rif_controllo)
+r.Metti("riferimento", "pagina", rif_pagina)
+
+-- gli strati: ognuno chiede ai concetti il proprio riflesso, e non sa quali siano
+func str! crea_tabella(str! nome, array[Campo]! campi)
+  result := ""
+  for each Campo! k in campi
+    result := result + iif(result = "", "", ", ") + k.nome
+    for each Concetto! c in k.concetti
+      var any f := r.Prendi(c, "schema")
+      result := result + iif(is(f, str), "", " " + f(c))
+    end
+  end
+  result := "create table " + nome + " (" + result + ")"
+end
+func dict[str]! errori(array[Campo]! campi, dict[str]! riga, any db)
+  result := {}
+  for each Campo! k in campi
+    for each Concetto! c in k.concetti
+      var any f := r.Prendi(c, "controllo")
+      var str! e := iif(is(f, str), "", f(c, riga.Get(k.nome, ""), db))
+      if e <> "" and not result.Has(k.nome)
+        result[k.nome] := e
+      end
+    end
+  end
+end
+func html.Nodo! maschera(array[Campo]! campi, any db)
+  result := El("form", {})
+  for each Campo! k in campi
+    var html.Nodo! i := El("input", {"name": k.nome})
+    for each Concetto! c in k.concetti
+      var any f := r.Prendi(c, "pagina")
+      if not is(f, str)
+        f(c, i, db)
+      end
+    end
+    result.figli.Append(i)
+    for each any x in i.figli
+      result.figli.Append(x)
+    end
+  end
+end

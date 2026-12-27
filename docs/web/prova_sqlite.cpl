@@ -1,0 +1,35 @@
+import sqlite
+var sqlite.Db! db := sqlite.Db()
+db.Exec("create table clienti (codice varchar(6) not null primary key, ragione varchar(20) not null, sconto real)")
+? db.Exec("insert into clienti values (?, ?, ?)", "A1", "D'Angelo & figli", 12.5)
+db.Exec("insert into clienti values (?, ?, ?)", "B2", "Bò", nil)
+for each any r in db.Query("select * from clienti order by codice")
+  ? r["codice"], " ", r["ragione"], " ", r["sconto"]
+end
+? db.Query("select count(*) as n from clienti where ragione = ?", "x' or '1'='1")[0]["n"]
+? db.Uses("update clienti set sconto = sconto + 1 where codice = ?")
+for each any c in db.Query("pragma table_info(clienti)")
+  ? c["name"], " ", c["type"], " ", c["notnull"]
+end
+try
+  db.Exec("insert into clienti values (?, ?, ?)", "A1", "due volte", nil)
+catch (error e)
+  ? e.Message()
+end
+try
+  db.Exec("insert into clienti values (?, ?, ?)", "C3")
+catch (error e)
+  ? e.Message()
+end
+try
+  db.Query("select * from client")
+catch (error e)
+  ? e.Message()
+end
+? db.Exec("insert into clienti values ('D4', 'un nome lungo piu'' di venti caratteri', 1)")
+db.Close()
+try
+  db.Query("select 1")
+catch (error e)
+  ? e.Message()
+end

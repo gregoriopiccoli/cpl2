@@ -1,0 +1,36 @@
+import concetti, gestionale, sqlite
+from concetti import Campo, Concetto
+from gestionale import testo, obbligatorio, riferimento
+var sqlite.Db! db := sqlite.Db()
+db.Exec("pragma foreign_keys = on")
+db.Exec("create table citta (codice varchar(4) primary key, nome varchar(30))")
+for each any c in [|"PI", "Pisa"|, |"PO", "Potenza"|, |"MI", "Milano"|]
+  db.Exec("insert into citta values (?, ?)", c[0], c[1])
+end
+-- tutto quello che si dice di un cliente
+var array[Campo]! cliente := [
+  Campo("ragione", testo(20), obbligatorio()),
+  Campo("citta", testo(4), riferimento("citta", "codice", "nome"))]
+? "1 ", gestionale.crea_tabella("clienti", cliente)
+db.Exec(gestionale.crea_tabella("clienti", cliente))
+? "2 ", gestionale.maschera(cliente, db).Testo()
+? "3 ", gestionale.errori(cliente, {"ragione": "", "citta": "XX"}, db)
+? "4 ", gestionale.errori(cliente, {"ragione": "Rossi", "citta": "PI"}, db)
+? "5 ", [p["d"] for each any p in gestionale.proposte(riferimento("citta", "codice", "nome"), "p", db)]
+? "6 caselle vuote: ", gestionale.r.Vuote(cliente)
+db.Exec("insert into clienti values (?, ?)", "Rossi", "PI")
+try
+  db.Exec("delete from citta where codice = ?", "PI")
+catch (error e)
+  ? "7 ", e.Message()
+end
+-- arriva uno strato nuovo: che cosa manca lo dice la tabella
+gestionale.r.strati.Append("stampa")
+? "8 caselle vuote: ", gestionale.r.Vuote(cliente)
+-- arriva un concetto nuovo
+cliente.Append(Campo("piva", Concetto("partita iva")))
+try
+  gestionale.errori(cliente, {"ragione": "Rossi", "citta": "PI"}, db)
+catch (error e)
+  ? "9 ", e.Message()
+end

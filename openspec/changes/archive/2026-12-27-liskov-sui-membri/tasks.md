@@ -1,0 +1,14 @@
+# Tasks
+- [x] 1.1 Grammatica, `passaToken`, `testiToken[]`, modificatori di func, proc e attributi; errori di compilazione; `make` senza conflitti
+- [x] 1.1b Il motivo nei quattro posti; solo una costante stringa
+- [x] 1.2 Pcode `PROMISED` (75) in `pcodes.h`, `pcodes.c`, parser; il 75 senza operando resta `unknown pcode`
+- [x] 1.3 Tutte le fixture esistenti danno lo stesso `.pcd` byte per byte
+- [x] 2.1 Interprete: `promessi`, `calcolaVincolati`, `calcolaPromesse`, messaggi, con il motivo
+- [x] 2.2 Callgrind: `fib` e ciclo di metodi, solo avvio
+- [x] 3.1 `verify`: lettura, tabella della classe, messaggi uguali all'interprete, motivo nella riga `reason:`
+- [x] 3.2 Rivedere ogni `.ver` cambiato
+- [x] 4.1 `domande.c`, `misto.c`: impronte; controllare `elaborate.cpp`
+- [x] 5.1 Test: `test/liskov.cpl`, `test/liskov_err.cpl`, `test/verifica/redef_liskov.cpl`, casi in `dichiarazioni/`, `domande_test.sh` (nessun caso nuovo in `controesempi.cpl`: i rifiutati nuovi sono errori di dichiarazione, in `dichiarazioni/`)
+- [x] 5.2 Membri promessi in `liskov_casuali.py` e `contratti_casuali.py`; controllare che trovino un `verify` rotto apposta
+- [x] 5.3 Tutte le suite
+- [x] 6.1 Manuali, `docs/documenti/tappa1.cpl` con `Salva` promesso, `liskov.cpl`, `architetture.cpl`, `AGENTS.md`

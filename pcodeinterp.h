@@ -375,9 +375,19 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
-class pcodeLiskov: public ipcode {
+class pcodeLiskov: public spcode {
+  int value;
+  string motivo;
 public:
-  explicit pcodeLiskov(int v):ipcode(v){code=P_LISKOV;}
+  explicit pcodeLiskov(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
+class pcodePromised: public spcode {
+  vector<int> nomi;
+  string motivo;
+public:
+  explicit pcodePromised(const string& s);
   virtual void exec(interp& interpreter) const override;
 };
 

@@ -1,0 +1,40 @@
+-- "testata e righe": quello che tutti i documenti hanno in comune, qualunque cosa ci sia nelle righe.
+-- Due tabelle, uno a molti, e la chiave della testata e' la prima parte della chiave delle righe
+import sqlite
+func str! elenco(dict[any]! campi, str! dopo) local
+  result := ""
+  for each str! k in campi.Keys()
+    result := result + ", " + k + dopo
+  end
+end
+func array[any]! valori(dict[any]! campi) local
+  result := [campi[k] for each str! k in campi.Keys()]
+end
+proc Crea(sqlite.Db! db, str! nome, dict[any]! testata, dict[any]! riga)
+  db.Exec("create table " + nome + " (numero int primary key" + elenco(testata, "") + ")")
+  db.Exec("create table " + nome + "_righe (numero int references " + nome + "(numero) on delete cascade, riga int" + elenco(riga, "") + ", primary key (numero, riga))")
+end
+proc Inserisci(sqlite.Db! db, str! nome, dict[any]! campi) local
+  var str! k := elenco(campi, "")
+  var str! segni := ""
+  for int i := 1 to campi.Len
+    segni := segni + iif(i = 1, "?", ", ?")
+  end
+  db.Exec("insert into " + nome + " (" + k.Substr(2) + ") values (" + segni + ")", valori(campi)!)
+end
+proc Salva(sqlite.Db! db, str! nome, int! numero, dict[any]! testata, array[any]! righe)
+  testata["numero"] := numero
+  db.Exec("begin")
+  try
+    Inserisci(db, nome, testata)
+    for each any r, int i in righe
+      r["numero"] := numero
+      r["riga"] := i + 1
+      Inserisci(db, nome + "_righe", r)
+    end
+    db.Exec("commit")
+  catch (error e)
+    db.Exec("rollback")
+    raise(e)
+  end
+end

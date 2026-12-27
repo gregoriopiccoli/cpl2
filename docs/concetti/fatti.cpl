@@ -1,0 +1,50 @@
+-- i concetti non si parlano: ognuno aggiunge dei fatti, e ogni fatto dice come si combina. Vedi LEGGIMI.md
+class Concetto
+  var str! nome := ""
+  var dict[any]! fatti := {}
+  proc Init(str! nome, dict[any]! fatti)
+    this.nome := nome
+    this.fatti := fatti
+  end
+end
+-- come si combinano due valori dello stesso fatto
+enum modo minimo, tutti, basta_un_no, uno_solo
+class Vocabolario
+  var dict[any]! modi := {}                 -- fatto -> modo
+  var dict[any]! base := {}                 -- fatto -> valore se nessun concetto ne parla
+  var dict[any]! decisioni := {}            -- "fatto: a + b" -> valore, deciso da una persona
+  proc Fatto(str! nome, modo! m, any base)
+    modi[nome] := m
+    this.base[nome] := base
+  end
+  func dict[any]! Combina(array[Concetto]! cc)
+    var dict[any]! chi := {}
+    result := {}
+    for each Concetto! c in cc
+      for each str! f in c.fatti.Keys()
+        var any v := c.fatti[f], w := result.Get(f)
+        if not modi.Has(f)
+          raise(c.nome + ": il fatto " + f + " non e' nel vocabolario")
+        elseif modi[f] = modo.tutti
+          result[f] := iif(w = nil, v, iif(w = nil, "", w) + " and " + v)
+        elseif w = nil
+          result[f] := v
+        elseif modi[f] = modo.minimo
+          result[f] := Min(v, w)
+        elseif modi[f] = modo.basta_un_no
+          result[f] := v and w
+        elseif v <> w
+          var str! k := f + ": " + Min(chi[f], c.nome) + " + " + Max(chi[f], c.nome)
+          if not decisioni.Has(k)
+            raise("incontro non deciso, " + k + " (" + Str(w) + ", " + Str(v) + ")")
+          end
+          result[f] := decisioni[k]
+        end
+        chi[f] := c.nome
+      end
+    end
+    for each str! f in base.Keys() with not result.Has(f)
+      result[f] := base[f]
+    end
+  end
+end

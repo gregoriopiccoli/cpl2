@@ -1,0 +1,131 @@
+-- Prova per architetture.cpl ("Un caso vero: tre strati"): i modelli che da una lista di campi producono le parti di un
+-- programma CRUD. Un modello e' un elenco di righe con dei buchi; nelle righe ' sta per le virgolette.
+-- riempie i buchi @N (nome), @c (campo), @e (etichetta), @t (tipo), @v (vuoto), @l (lunghezza), @q (tipo sql), @k (chiave), @x (da testo)
+func str! metti(str! riga, str! buco, str! testo) pure
+  var str! resto := riga
+  var int! p := resto.At(buco)
+  result := ""
+  while p >= 0
+    result := result + resto.Left(p) + testo
+    resto := resto.Substr(p + buco.Len)
+    p := resto.At(buco)
+  end
+  result := result + resto
+end
+func str! riga(str! modello, str! nome, any! c) pure
+  var str! t := c["tipo"], v := Chr(34) + Chr(34), q := "varchar(" + Str(c["lungo"]) + ")", x := "@d.text", s := "r.@c"
+  if t = "float"
+    v := "0.0"
+    q := "decimal(12,2)"
+    x := "FloatVal(@d.text, 0.0)"
+    s := "Str(r.@c)"
+  end
+  result := metti(modello, "@s", s)
+  result := metti(result, "@x", x)
+  result := metti(metti(result, "@d", c["nome"] + "_"), "@N", nome)
+  result := metti(metti(metti(result, "@c", c["nome"]), "@e", c["etichetta"]), "@t", t)
+  result := metti(metti(metti(result, "@v", v), "@q", q), "@l", Str(c["lungo"]))
+end
+-- le righe con lo stesso segno in fila sono un blocco: "*" per ogni campo, "!" per gli obbligatori, "#" per la chiave
+func str! segno(str! m) pure
+  result := iif(m.Len > 0 and "*!#".At(m.Left(1)) >= 0, m.Left(1), "")
+end
+func str! applica(array[str!]! modello, str! nome, array[any]! campi) pure
+  var int! i := 0, j
+  var str! s
+  result := ""
+  while i < modello.Len
+    s := segno(modello[i])
+    j := i + 1
+    while iif(j < modello.Len, s <> "" and segno(modello[iif(j < modello.Len, j, 0)]) = s, false)
+      j := j + 1
+    end
+    for each any c, int n in campi
+      if s = "*" or (s = "!" and c["obbligatorio"]) or (s = "#" and c["chiave"]) or (s = "" and n = 0)
+        for int k := i to j - 1
+          result := result + metti(riga(modello[k].Substr(s.Len), nome, c), "'", Chr(34)) + Chr(10)
+        end
+      end
+    end
+    i := j
+  end
+end
+const array[str!]! RECORD := ["class @N", "*  var @t! @c := @v", "end"]
+const array[str!]! DAO := [
+  "class @NDao",
+  "  var dict[@N]! righe := {}",
+  "  func str! Controlla(@N! r)",
+  "    result := ''",
+  "!    if r.@c = @v",
+  "!      result := result + '@e obbligatorio; '",
+  "!    end",
+  "    result := result + Regole(r)",
+  "  end",
+  "  func str! Regole(@N! r) ...",
+  "  func str! Scrivi(@N! r)",
+  "    result := Controlla(r)",
+  "    if result = ''",
+  "#      righe[r.@c] := r",
+  "    end",
+  "  end",
+  "  func @N Leggi(str! k)",
+  "    result := righe.Get(k)",
+  "  end",
+  "  proc Cancella(str! k)",
+  "    righe.Remove(k)",
+  "  end",
+  "  func array[str]! Elenco()",
+  "    result := righe.Keys()",
+  "  end",
+  "end"]
+const array[str!]! MASCHERA := [
+  "class @NMaschera(tui.Window)",
+  "  event conferma()",
+  "  var @N! r",
+  "*  var tui.Field! @c_ := tui.Field(@l)",
+  "  var tui.Label! errore := tui.Label('')",
+  "  var tui.Button! salva := tui.Button('Salva')",
+  "  proc Init(@N! r)",
+  "    title := '@N'",
+  "    this.r := r",
+  "*    @c_.text := @s",
+  "*    Add(tui.Columns([tui.Label('@e'), @c_]))",
+  "    Add(errore)",
+  "    Add(salva)",
+  "  end",
+  "  proc premuto() observer salva.pressed",
+  "*    r.@c := @x",
+  "    conferma()",
+  "  end",
+  "end"]
+const array[str!]! CONTROLLO := [
+  "class @NControllo",
+  "  var @NDao! dao",
+  "  var @NMaschera maschera",
+  "  proc Init(@NDao! dao)",
+  "    this.dao := dao",
+  "  end",
+  "  func @NMaschera! Apri(str! k)",
+  "    var @N r := dao.Leggi(k)",
+  "    if r = nil",
+  "      r := @N()",
+  "    end",
+  "    maschera := @NMaschera(r.Clone())",
+  "    result := maschera",
+  "  end",
+  "  proc salva() observer maschera.conferma",
+  "    maschera.errore.text := dao.Scrivi(maschera.r)",
+  "    if maschera.errore.text = ''",
+  "      maschera.Close()",
+  "    end",
+  "  end",
+  "end"]
+const array[str!]! ALLINEA := [
+  "func str! @NAllinea(array[str]! colonne)",
+  "  var bool! c",
+  "  result := ''",
+  "*  c := exists str x in colonne : x = '@c'",
+  "*  if not c",
+  "*    result := result + 'alter table @N add @c @q; '",
+  "*  end",
+  "end"]

@@ -1,0 +1,83 @@
+-- si decide: la parola che mancava e' "di che righe e' fatto". Le due famiglie si separano, il salvataggio non cambia
+import sqlite, salvataggio
+from tappa1 import Riga, RigaPrezzo
+class [R<Riga>] Documento
+  var int! numero := 0
+  var str! cliente := ""
+  var array[R]! righe := []
+  proc Aggiungi(R! r)
+    righe.Append(r)
+  end
+  proc Salva(sqlite.Db! db, str! nome)
+    salvataggio.Salva(db, nome, numero, {"cliente": cliente}, [r.Campi() for each R! r in righe])
+  end
+end
+-- quello che ha senso solo se le righe hanno un prezzo
+class [R<RigaPrezzo>] ConPrezzo(Documento[R])
+  func float! Totale() pure
+    result := 0.0
+    for each R! r in righe
+      result := result + r.quanti * r.prezzo
+    end
+  end
+end
+-- un'altra caratteristica, indipendente dal prezzo
+class [R<Riga>] ConTrasporto(Documento[R])
+  var str! vettore := ""
+  func int! Colli() pure
+    result := 0
+    for each R! r in righe
+      result := result + r.quanti
+    end
+  end
+end
+class DDT(ConTrasporto[Riga])
+end
+class Fattura(ConPrezzo[RigaPrezzo])
+  -- la fattura nasce da un DDT: aggiunge proprio quello che manca, il prezzo
+  proc Da(DDT! d, dict[float]! listino)
+    cliente := d.cliente
+    for each Riga! r in d.righe
+      Aggiungi(RigaPrezzo(r.articolo, r.quanti, listino[r.articolo]))
+    end
+  end
+end
+? "--- tappa 2"
+var sqlite.Db! db := sqlite.Db()
+salvataggio.Crea(db, "ddt", {"cliente": ""}, Riga("", 0).Campi())
+salvataggio.Crea(db, "fatture", {"cliente": ""}, RigaPrezzo("", 0, 0.0).Campi())
+var DDT! d := DDT()
+d.numero := 7
+d.cliente := "Rossi"
+d.Aggiungi(Riga("vite", 10))
+d.Aggiungi(Riga("dado", 4))
+d.Salva(db, "ddt")
+var Fattura! f := Fattura()
+f.numero := 1
+f.Da(d, {"vite": 0.5, "dado": 0.25})
+f.Salva(db, "fatture")
+? db.Query("select r.* from fatture t join fatture_righe r on r.numero = t.numero")
+? "totale ", f.Totale()
+proc incassa(ConPrezzo[RigaPrezzo]! c) local
+  ? "incasso ", c.Totale()
+end
+incassa(f)
+try
+  var any x := d
+  incassa(x)
+catch (error e)
+  ? e.Message()
+end
+try
+  f.Aggiungi(Riga("vite", 1))
+catch (error e)
+  ? e.Message()
+end
+-- la fattura accompagnatoria e' tutte e due le cose
+class Accompagnatoria(ConPrezzo[RigaPrezzo], ConTrasporto[RigaPrezzo])
+end
+var Accompagnatoria! a := Accompagnatoria()
+a.Aggiungi(RigaPrezzo("vite", 10, 0.5))
+a.vettore := "Bianchi"
+incassa(a)
+? "colli ", a.Colli(), ", vettore ", a.vettore

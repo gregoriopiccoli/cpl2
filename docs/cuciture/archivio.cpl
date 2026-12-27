@@ -1,0 +1,32 @@
+-- un finto framework di persistenza (la parte di Hibernate): non sa niente di maschere
+class Colonna
+  var str! name := ""
+  var bool! nullable := true
+  var int! length := 0
+  proc Init(str! name, bool! nullable, int! length)
+    this.name := name
+    this.nullable := nullable
+    this.length := length
+  end
+end
+enum esito ok, vuoto, lungo, conflitto
+class Tabella
+  var array[Colonna]! colonne := []
+  var int! versione := 1
+  func esito! Salva(dict[str]! riga, int! letta)
+    result := esito.ok
+    if letta <> versione
+      result := esito.conflitto
+    end
+    for each Colonna! c in colonne while result = esito.ok
+      if not c.nullable and riga.Get(c.name, "") = ""
+        result := esito.vuoto
+      elseif riga.Get(c.name, "").Len > c.length
+        result := esito.lungo
+      end
+    end
+    if result = esito.ok
+      versione := versione + 1
+    end
+  end
+end

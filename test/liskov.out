@@ -20,3 +20,6 @@ salvo uno
 175: c: value <instance of liskov_mod.Cibo> is not compatible with type <class liskov_mod.Erba>
 181: v: value 3 is not compatible with type str
 187: v: value nil is not compatible with type int!
+2
+0 0
+198: liskov.Fatt.Numera does not keep the post of liskov.Doc.Numera

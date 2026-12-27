@@ -1,0 +1,12 @@
+-- La lista dei campi: da qui nasce tutto. Stampa il sorgente generato (vedi crea.sh)
+import modelli
+const any campi := [
+  {"nome": "codice",  "tipo": "str",   "lungo": 6,  "etichetta": "Codice",          "obbligatorio": true,  "chiave": true},
+  {"nome": "ragione", "tipo": "str",   "lungo": 20, "etichetta": "Ragione sociale", "obbligatorio": true,  "chiave": false},
+  {"nome": "sconto",  "tipo": "float", "lungo": 6,  "etichetta": "Sconto",          "obbligatorio": false, "chiave": false}
+]
+? "-- GENERATO da genera.cpl con crea.sh: non modificare. In fondo, da cliente_mano.cpl, la parte scritta a mano"
+? "import tui"
+for each any m in [modelli.RECORD, modelli.DAO, modelli.MASCHERA, modelli.CONTROLLO, modelli.ALLINEA]
+  ??  modelli.applica(m, "Cliente", campi)
+end

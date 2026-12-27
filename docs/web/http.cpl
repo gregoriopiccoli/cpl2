@@ -1,0 +1,128 @@
+-- un server HTTP minimo sul modulo socket: una richiesta alla volta, solo form "urlencoded". Per provare, non per pubblicare
+import socket
+class Richiesta
+  var str! metodo := "", percorso := ""
+  var dict[str]! dati := {}
+end
+class Risposta
+  var int! stato := 200
+  var str! tipo := "text/html"
+  var str! corpo := ""
+  proc Init(str! corpo, int! stato := 200, str! tipo := "text/html")
+    this.corpo := corpo
+    this.stato := stato
+    this.tipo := tipo
+  end
+end
+class Programma
+  func Risposta! Rispondi(Richiesta! r) abstract
+end
+-- %C3%B2 -> ò: i byte si ricompongono in caratteri
+func str! decodifica(str! s)
+  var int! i := 0, codice := 0, mancano := 0
+  result := ""
+  while i < s.Len
+    var str! c := s.Substr(i, 1)
+    if c = "%" and i + 2 < s.Len
+      var int! b := "0123456789ABCDEF".At(s.Substr(i + 1, 1).Upper()) * 16 + "0123456789ABCDEF".At(s.Substr(i + 2, 1).Upper())
+      i := i + 2
+      if b >= 128 and b < 192 and mancano > 0
+        codice := codice * 64 + b - 128
+        mancano := mancano - 1
+      elseif b >= 240
+        codice := b - 240
+        mancano := 3
+      elseif b >= 224
+        codice := b - 224
+        mancano := 2
+      elseif b >= 192
+        codice := b - 192
+        mancano := 1
+      else
+        codice := iif(b < 0 or b >= 128, 63, b)
+      end
+      if mancano = 0
+        result := result + Chr(codice)
+      end
+    else
+      result := result + iif(c = "+", " ", c)
+    end
+    i := i + 1
+  end
+end
+-- solo i caratteri che hanno un significato in un form; gli altri passano in UTF-8
+func str! codifica(str! s) pure
+  result := ""
+  for int i := 0 to s.Len - 1
+    var str! c := s.Substr(i, 1)
+    var int! q := "%&+=#".At(c)
+    result := result + iif(q < 0, c, "%" + "25262B3D23".Substr(iif(q < 0, 0, q) * 2, 2))
+  end
+end
+func dict[str]! campi(str! s)
+  var str! resto := s
+  result := {}
+  while resto <> ""
+    var int! f := iif(resto.At("&") < 0, resto.Len, resto.At("&"))
+    var str! p := resto.Left(f)
+    if p.At("=") > 0
+      result[decodifica(p.Left(p.At("=")))] := decodifica(p.Substr(p.At("=") + 1))
+    end
+    resto := resto.Substr(f + 1)
+  end
+end
+func Richiesta leggi(socket.Socket! s) local
+  var str riga := s.ReadLine()
+  var int! lungo := 0
+  if riga <> nil and riga.At(" ") > 0
+    result := Richiesta()
+    result.metodo := riga.Left(riga.At(" "))
+    var str! p := riga.Substr(riga.At(" ") + 1)
+    p := p.Left(iif(p.At(" ") < 0, p.Len, p.At(" ")))
+    if p.At("?") >= 0
+      result.dati := campi(p.Substr(p.At("?") + 1))
+      p := p.Left(p.At("?"))
+    end
+    result.percorso := p
+    riga := s.ReadLine()
+    while iif(riga = nil, false, riga <> "")
+      if riga.Lower().At("content-length:") = 0
+        lungo := IntVal(riga.Substr(15), 0)
+      end
+      riga := s.ReadLine()
+    end
+    if lungo > 0 and lungo < 100000
+      var str corpo := s.Read(lungo)
+      if corpo <> nil
+        result.dati := campi(corpo)
+      end
+    end
+  end
+end
+proc Servi(Programma! p, int! porta, int! richieste := 1000000)
+  var socket.Socket! s := socket.Socket()
+  if s.Bind(porta) and s.Listen(5)
+    for int i := 1 to richieste
+      var socket.Socket c := s.Accept()
+      if c <> nil
+        c.SetTimeout(5000)
+        var Richiesta r := leggi(c)
+        if r <> nil
+          var Risposta! a := Risposta("", 500)
+          try
+            a := p.Rispondi(r)
+          catch (error e)
+            ? r.percorso, ": ", e.Module(), ":", e.Line(), ": ", e.Message()
+            a := Risposta("errore interno", 500, "text/plain")
+          end
+          var str! nl := Chr(13) + Chr(10)
+          c.Write("HTTP/1.1 " + Str(a.stato) + " -" + nl + "Content-Type: " + a.tipo + "; charset=utf-8" + nl + "Connection: close" + nl + nl + a.corpo, false)
+        end
+        c.Close()
+      end
+    end
+  else
+    ? "la porta ", porta, " non si apre: ", s.Error
+  end
+  s.Close()
+end

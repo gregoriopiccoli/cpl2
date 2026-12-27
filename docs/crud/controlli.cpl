@@ -1,0 +1,82 @@
+-- Prova per architetture.cpl ("Una sola analisi, due posti"): ogni regola e' scritta una volta, come func pura del record. Il Dao
+-- la usa per impedire (pre), la maschera per informare mentre si scrive. Non e' generato.
+--   ./cpl2-verify --effects docs/crud/controlli      dice quali campi guarda ogni regola
+import tui
+class Cliente
+  var str! ragione := ""
+  var str! categoria := ""
+  var float! sconto := 0.0
+  func str! regola_ragione() pure
+    result := iif(ragione = "", "Ragione sociale: va inserita", "")
+  end
+  func str! regola_sconto() pure
+    result := iif(categoria <> "A" and sconto > 10.0, "Sconto: oltre il 10% solo per la categoria A", "")
+  end
+end
+class Dao
+  var int! scritti := 0
+  proc Scrivi(Cliente! r)
+    pre r.regola_ragione() = "" and r.regola_sconto() = ""
+    scritti := scritti + 1
+  end
+end
+class Maschera(tui.Window)
+  var Cliente! r := Cliente()
+  var Dao! dao
+  var tui.Field! f_ragione := tui.Field(12)
+  var tui.Field! f_categoria := tui.Field(2)
+  var tui.Field! f_sconto := tui.Field(6)
+  var tui.Label! e_ragione := tui.Label("")
+  var tui.Label! e_sconto := tui.Label("")
+  var tui.Button! salva := tui.Button("Salva")
+  proc Init(Dao! dao)
+    this.dao := dao
+    title := "Cliente"
+    Add(tui.Columns([tui.Label("Ragione sociale *"), f_ragione]))
+    Add(e_ragione)
+    Add(tui.Columns([tui.Label("Categoria"), f_categoria]))
+    Add(tui.Columns([tui.Label("Sconto"), f_sconto]))
+    Add(e_sconto)
+    Add(salva)
+    controlla()
+  end
+  proc controlla()
+    r.ragione := f_ragione.text
+    r.categoria := f_categoria.text
+    r.sconto := FloatVal(f_sconto.text, 0.0)
+    e_ragione.text := r.regola_ragione()
+    e_sconto.text := r.regola_sconto()
+  end
+  proc c1(str! text) observer f_ragione.changed
+    controlla()
+  end
+  proc c2(str! text) observer f_categoria.changed
+    controlla()
+  end
+  proc c3(str! text) observer f_sconto.changed
+    controlla()
+  end
+  proc premuto() observer salva.pressed
+    if r.regola_ragione() = "" and r.regola_sconto() = ""
+      dao.Scrivi(r)
+      Close()
+    end
+  end
+end
+proc mostra(array[str]! righe)
+  for each str! x in righe
+    if x.Trim().Len > 0
+      ? x
+    end
+  end
+end
+var Dao! d := Dao()
+mostra(tui.Play(Maschera(d), [], 56, 9))
+mostra(tui.Play(Maschera(d), ["A", "d", "a", "tab", "B", "tab", "2", "0"], 56, 9))
+tui.Play(Maschera(d), ["A", "d", "a", "tab", "A", "tab", "2", "0", "tab", "enter"], 56, 9)
+? d.scritti
+try
+  d.Scrivi(Cliente())
+catch (error e)
+  ? e.Message()
+end

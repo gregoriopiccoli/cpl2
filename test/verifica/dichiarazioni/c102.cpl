@@ -1,0 +1,12 @@
+-- change liskov-sui-membri: promesso in una classe normale, con un motivo; il delegato
+class I
+  func int f() liskov : "si conta"
+  end
+end
+class F
+  func str f()
+  end
+end
+class C <I>
+  var F! f1 := F() delegate
+end
