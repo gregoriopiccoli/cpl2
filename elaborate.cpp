@@ -20,6 +20,7 @@
 #include <vector>
 #include "pcodes.h"
 #include "cli.c"
+#include "ricerca.cpp"
 #include "jit.cpp"
 #ifndef _WIN32
 #include <fcntl.h>
@@ -34,6 +35,7 @@ static const int TENTATIVI=3;
 static const int SECONDI=10;
 
 static int elencaOpzione,tipiOpzione,effettiOpzione,codiceOpzione,provaOpzione,runOpzione,helpOpzione;
+static cliLista cartellePath;              // change cartella-lib
 static const char *rigaOpzione,*assistenteOpzione,*rispostaOpzione;
 static const cliOpzione tabOpzioni[]={
   {"list",0,nullptr,"list the marks and write nothing",CLI_OPZIONE,&elencaOpzione},
@@ -45,6 +47,7 @@ static const cliOpzione tabOpzioni[]={
   {"answer",0,nullptr,"<file>: with --line, use the answer in this file (-: stdin) instead of an assistant",CLI_VALORE,&rispostaOpzione},
   {"code",0,nullptr,"with --line, print the code a =? is about, without the question and the comments",CLI_OPZIONE,&codiceOpzione},
   {"run",0,nullptr,"run laws and tests even if the program uses the module file",CLI_OPZIONE,&runOpzione},
+  {"path",'p',nullptr,"<folder>: search it too for the imported modules, before lib (can be repeated)",CLI_LISTA,&cartellePath},
   {"help",'h',nullptr,"print this help",CLI_OPZIONE,&helpOpzione},
 };
 static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
@@ -306,7 +309,31 @@ static const char* usaFile;               // il modulo nativo pericoloso (file, 
 
 static bool haPcode(const string& pcd,int codice,const string& op){return pcd.find("\n"+string(1,(char)(codice+31))+op+"\n")!=string::npos;}
 static void cercaPericolosi(const string& pcd){
-  for (const char* m:{"file","socket","ipc","zip","os"}) if (usaFile==nullptr && haPcode(pcd,P_IMPORTID,m)) usaFile=m;
+  for (const char* m:{"file","socket","ipc","zip","os","term"}) if (usaFile==nullptr && haPcode(pcd,P_IMPORTID,m)) usaFile=m;
+}
+
+// change cartella-lib: i moduli di --path e di lib non si copiano, verify e l'interprete li trovano da soli. Si guarda che cosa
+// importano, leggendo i nomi nel p-code
+static vector<string> radici;
+static void guardaLibreria(const string& pcd,set<string>& visti){
+  string s;
+  if (!visti.insert("="+pcd).second || !leggiFile(pcd,s)) return;
+  cercaPericolosi(s);
+  vector<string> nomi;
+  for (const string& r:dividi(s)) {
+    if (r.empty()) continue;
+    if ((unsigned char)r[0]==P_IMPORTID+31) nomi.push_back(r.substr(1));
+    else if ((unsigned char)r[0]==P_IMPORTIDX+31 && !nomi.empty()) nomi.back()+="."+r.substr(1);
+  }
+  for (const string& n:nomi) {                         // anche i nomi presi da un from: non sono file, non si trovano
+    string f=ricerca::percorso(n,ricerca::cartellaDi(pcd));
+    if (ricerca::presente(f) || ricerca::inRadici(n,radici,f)) guardaLibreria(f,visti);
+  }
+}
+static string opzioniPath(){
+  string r;
+  for (int i=0;i<cartellePath.n;i++) r+=" --path "+jitQuota(radici[i]);
+  return r;
 }
 
 // copia i moduli importati (i sorgenti, o il .pcd se il sorgente non c'e') e li compila
@@ -328,6 +355,7 @@ static void copiaModuli(const fs::path& origine,const fs::path& rel,const vector
       copiaModuli(origine,r.parent_path(),dividi(s),visti);
       lancia(strumento("compiler")+" "+jitQuota(qui.string()),"","",lavoro/"mod.out",lavoro/"mod.err",0);
     } else if (fs::exists(pcd,e)) { fs::create_directories(qp.parent_path(),e); fs::copy_file(pcd,qp,e); }
+    else if (string p; ricerca::inRadici(nome,radici,p)) guardaLibreria(p,visti);
     if (leggiFile(qp,s)) { cercaPericolosi(s); }
   };
   for (const Ist& q:T.ist) {
@@ -688,7 +716,7 @@ static Prove prova(const vector<string>& righe,int rigaDomanda){
   }
   string out,err;
   // verify
-  int rc=lancia(strumento("verify")+" --all "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento("verify")+opzioniPath()+" --all "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   if (rc==0 || rc==1) {
     P.verificato=true;
@@ -709,7 +737,7 @@ static Prove prova(const vector<string>& righe,int rigaDomanda){
   } else P.nota="verify not available: "+rifila(err);
   // leggi e test
   if (usaFile && !runOpzione) { P.nota=string("not run: the program uses the module ")+usaFile+" (--run to run it)"; return P; }
-  rc=lancia(strumento("interpreter")+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
+  rc=lancia(strumento("interpreter")+opzioniPath()+" -c --no-native --laws "+jitQuota(nomeBase),lavoro,
 #ifdef _WIN32
             "NUL","NUL",
 #else
@@ -931,7 +959,7 @@ static vector<TipoIgnoto> tipiIgnoti(const Testo& T){
 struct Verificato { bool ok=false; string errore; multiset<string> confutati,aperti; };
 static vector<string> tipiDedotti(){       // verify --types sul programma compilato per ultimo
   string out;
-  lancia(strumento("verify")+" --types "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  lancia(strumento("verify")+opzioniPath()+" --types "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out);
   return dividi(out);
 }
@@ -939,7 +967,7 @@ static bool nonAdatto(const string& r){return r.size()>10 && r.compare(r.size()-
 static Verificato verifica(){             // il programma compilato per ultimo
   Verificato v;
   string out,err;
-  int rc=lancia(strumento("verify")+" "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento("verify")+opzioniPath()+" "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   v.ok=rc==0 || rc==1;
   if (!v.ok) { v.errore=rifila(err); return v; }
@@ -1072,7 +1100,7 @@ static int riempiListe(vector<string>& righe,int soloRiga,bool& cambiato){
   for (const ListaIgnota& x:listeIgnote(analizza(righe))) if (soloRiga==0 || x.riga==soloRiga) L.push_back(x);
   if (L.empty()) return 0;
   string out,err;
-  int rc=lancia(strumento("verify")+" --effects "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
+  int rc=lancia(strumento("verify")+opzioniPath()+" --effects "+jitQuota(nomeBase),lavoro,"",lavoro/"ver.out",lavoro/"ver.err",0);
   leggiFile(lavoro/"ver.out",out); leggiFile(lavoro/"ver.err",err);
   map<pair<int,bool>,pair<string,string>> liste;                  // riga, modifies -> nome, lista
   for (const string& r:dividi(out)) {                             // m:5: reads of f: a, b
@@ -1158,6 +1186,8 @@ static bool chiedi(const string& richiesta,string& risposta){
 int main(int argc,char** argv){
   const char* pos[1];
   cliScansione sc;
+  vector<const char*> cartelle(argc);
+  cartellePath={cartelle.data(),0};
   cliInizia(&sc,argc,argv);
   cliScansiona(&sc,tabOpzioni,nOpzioni,pos,1);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
@@ -1166,6 +1196,9 @@ int main(int argc,char** argv){
   }
   if (helpOpzione) { uso(stdout); return 0; }
   if (sc.nPosizionali!=1) { uso(stderr); return 2; }
+  string manca;
+  radici=ricerca::radici(argv[0],cartellePath.v,cartellePath.n,manca);
+  if (!manca.empty()) { fprintf(stderr,"elaborate: path not found: %s\n",manca.c_str()); return 2; }
   int soloRiga=0;
   if (rigaOpzione) {
     soloRiga=atoi(rigaOpzione);
@@ -1196,7 +1229,7 @@ int main(int argc,char** argv){
   const string mostrato=pos[0];
   const string aCapo=originale.find("\r\n")!=string::npos?"\r\n":"\n";
   nomeBase=file.stem().string();
-  radice=jitCompilatore(argv[0]).parent_path();
+  radice=ricerca::eseguibile(argv[0]).parent_path();
   for (const char* s:{"compiler","verify","interpreter"}) {
 #ifdef _WIN32
     fs::path p=radice/(string(s)+".exe");

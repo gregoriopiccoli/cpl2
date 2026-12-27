@@ -79,6 +79,14 @@ VERO = os.path.realpath(INT)
 prova('qui', ['dove'], f'{QUA}/\n{VERO}\n')
 prova('in una sottocartella', ['altra dir/giù/dove'], f'{QUA}/altra dir/giù/\n{VERO}\n')
 prova('assoluto', [QUA + '/dove'], f'{QUA}/\n{VERO}\n', cwd='/')
+# lanciato dal PATH, da un collegamento, con os.Cd prima della domanda: sempre il file vero
+compila('dopo_cd', 'import param, os\nos.Cd("/")\n? param.RunningProgram()\n')
+os.symlink(VERO, 'collegato')
+os.symlink(VERO, 'altra dir/interp_nel_path')
+for nome, riga, amb in (('dal PATH', ['interp_nel_path', 'dove'], dict(os.environ, PATH=QUA + '/altra dir:' + os.environ['PATH'])),
+                        ('da un collegamento', ['./collegato', 'dove'], None), ('dopo os.Cd', ['./collegato', 'dopo_cd'], None)):
+    u = subprocess.run(riga, capture_output=True, text=True, env=amb)
+    esito(f'RunningProgram {nome}', (0, VERO, ''), (u.returncode, u.stdout.split('\n')[-2], u.stderr))
 prova('con ..', ['../dove'], f'{QUA}/\n{VERO}\n', cwd='altra dir')
 prova('trovato nel PATH', ['dove'], f'{QUA}/\n{VERO}\n', prog='interpreter', env={**os.environ, 'PATH': os.path.dirname(VERO) + ':' + os.environ['PATH']}) if os.path.basename(VERO) == 'interpreter' else None
 

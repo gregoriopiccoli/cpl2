@@ -30,6 +30,7 @@
 #include "pcodes.h"
 #include "pcodes.c"
 #include "cli.c"
+#include "ricerca.cpp"
 
 using namespace std;
 
@@ -368,7 +369,10 @@ struct Modulo {
   string percorso;              // il .pcd
   // esito della lettura: 0 letto; 1 manca il .pcd ma c'e' il .cpl; 2 non c'e' nessuno dei due;
   // 3 con errori o non leggibile (un'altra versione, non p-code)
+  // 4 un altro modulo letto prima, da un altro file, ha lo stesso nome completo (errore)
   int esito=0;
+  int radice=0;                 // change cartella-lib: come sys::origini nell'interprete
+  string errore;
   bool interno=false;                   // module local (change moduli-locali)
   Tabelle* tab=nullptr;
   // gli import: indice di IMPORT -> i moduli (nomi puntati); indice di FROM -> il modulo e i nomi
@@ -383,6 +387,7 @@ struct Modulo {
   set<string> nomiFile;                 // change reads-modifies: le variabili dichiarate file.File o file.MemFile
 };
 static Modulo principale;
+static vector<string> radici;     // le cartelle di --path e lib/ (ricerca.cpp)
 static Modulo* M=&principale;   // il modulo le cui tabelle sono nelle variabili globali
 static void attiva(Modulo* m);
 static map<string,unique_ptr<Modulo>> moduliLetti;   // i moduli letti, per percorso
@@ -932,6 +937,20 @@ static const char* const testiFirme[]={
   "func str os.UserName()",
   "func str os.ProgramDataPath()",
   "func str os.Error()",
+  // change modulo-term
+  "func bool term.Open(bool! ctrl_c:=false, bool! mouse:=false)",
+  "proc term.Close()",
+  "func bool term.Opened()",
+  "func str term.Error()",
+  "func str term.Key(int timeout)",
+  "func int term.MouseRow()",
+  "func int term.MouseCol()",
+  "func int term.Width()",
+  "func int term.Height()",
+  "proc term.Draw(array[str] lines, array[str] styles, int row, int col)",
+  "proc term.Style(str! name, str fore, str back, bool! bold:=false, bool! underline:=false, bool! reverse:=false)",
+  "func int term.TextWidth(str! text)",
+  "func str term.Fit(str! text, int! width, str! fill:=\" \")",
   // change modulo-zip
   "func bool Zip.Open(str! name, str! mode:=\"r\")",
   "func bool Zip.Close()",
@@ -1091,7 +1110,7 @@ static void leggiFirme(){
       f.parms.push_back(q);
     }
     f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") ||
-             (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")));
+             (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")) || (f.cont=="term" && f.nome!="TextWidth" && f.nome!="Fit"));
     f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove" || f.nome=="Sort")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
     static const set<string> nilSocket={"Accept","Recv","ReadLine","Read","ReadAll","GetHost","GetHostByName","GetHostByAddr"};
@@ -1099,7 +1118,8 @@ static void leggiFirme(){
              (f.cont=="ipc" && (f.nome=="Register" || f.nome=="Object")) || (f.cont=="param" && (f.nome=="Param" || f.nome=="Val")) ||
              f.cont=="zip" || (f.cont=="Zip" && f.nome=="OpenFile") ||
              (f.cont=="file" && (f.nome=="Time" || f.nome=="ReadOnly")) ||          // change modulo-os
-             (f.cont=="os" && (f.nome=="ReadOnly" || f.nome=="Exec" || f.nome=="Wait" || f.nome=="UserName"));
+             (f.cont=="os" && (f.nome=="ReadOnly" || f.nome=="Exec" || f.nome=="Wait" || f.nome=="UserName")) ||
+             (f.cont=="term" && (f.nome=="Key" || f.nome=="Width" || f.nome=="Height" || f.nome=="MouseRow" || f.nome=="MouseCol"));
     indiceBI[{f.cont,f.nome}]=(int)firmeBI.size();
     firmeBI.push_back(f);
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
@@ -1117,7 +1137,7 @@ static void leggiFirme(){
   }
 }
 // i moduli nativi: l'import di uno di questi nomi non legge mai un file
-static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param","zip","os"};
+static const set<string> moduliNativiBI={"time","file","math","socket","ipc","param","zip","os","term"};
 // i simboli degli import di moduli nativi del modulo verificato (import math)
 static set<string> nativiImportati;
 // le costanti dei moduli nativi (math.Pi...): float
@@ -4097,6 +4117,16 @@ struct Esec {
     preBI("pre of "+nome,b?"true":"false",b?"false":"true",v.approx);
   }
   static bool nonVuota(const string& t){ return !t.empty(); }
+  static bool unSolo(const string& t){                // un carattere solo: un byte iniziale e le sue continuazioni
+    if (t.empty()) return false;
+    for (size_t i=1;i<t.size();i++) if (((unsigned char)t[i]&0xC0)!=0x80) return false;
+    return true;
+  }
+  static bool unoStile(const string& t){ return t!=" " && unSolo(t); }
+  static bool coloreBI(const string& t){              // terminale::colore
+    static const set<string> C={"black","red","green","yellow","blue","magenta","cyan","white"};
+    return C.count(t.compare(0,7,"bright-")==0?t.substr(7):t)>0;
+  }
   static bool quadreChiuse(const string& p){          // formattaParti: "[" senza "]" e' un errore
     for (size_t i=0;i<p.size();i++) if (p[i]=='[') { size_t f=p.find(']',i+1); if (f==string::npos) return false; i=f; }
     return true;
@@ -4188,6 +4218,19 @@ struct Esec {
       return;
     }
     if (c=="dict" && n=="Remove") { preBI("pre of "+nome,C().nuovo("Bool","b"),"false",false); return; }   // key not found
+    if (c=="term") {                                       // change modulo-term: Key, Fit, Style
+      if (n=="Key" && a(0)) preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false);
+      if (n=="Fit" && a(1)) preIntBI(nome,{a(1)},fra("0",a(1)->i,"1000000"),false);
+      // il nome di uno stile e il riempimento: un carattere solo. Le colonne di uno non ASCII qui non si sanno
+      const Val* u=n=="Style"?a(0):n=="Fit"?a(2):nullptr;
+      if (u && (!u->haTesto || (n=="Fit" && u->testo.size()>1 && unSolo(u->testo)))) preBI("pre of "+nome,ignotoSe(tagE(*u,3)),"false",u->approx);
+      else if (u) preTestoBI(nome,*u,n=="Fit"?unSolo:unoStile);
+      if (n=="Style") for (size_t j=1;j<3;j++) if (a(j)) {
+        if (a(j)->haTesto) preTestoBI(nome,*a(j),coloreBI);
+        else preBI("pre of "+nome,ignotoSe(tagE(*a(j),3)),"false",a(j)->approx);
+      }
+      return;
+    }
     if (c!="math") return;
     // math: un int e' promosso a float (mathReale: nan da argomenti non nan e' un errore)
     const Val* x=a(0);
@@ -4440,6 +4483,7 @@ struct Esec {
     if (ric && f.muta && registro) contenutoDi(*ric);
     if ((f.cont=="ipc" && f.nome!="Serve") || f.cont=="Server") {}     // change modulo-ipc: non eseguono codice del programma
     else if (f.cont=="os") {}                                   // solo i Pipe di Exec: piu' sotto
+    else if (f.cont=="term") {}                                 // solo lo schermo e i tasti
     else if (f.cont=="math") {}                                 // Rand e Randomize: solo lo stato del generatore
     else if (delSocket) {}                                      // l'effetto dipende dal risultato: piu' sotto
     else if (delFile && f.nome!="Retrieve") effettoFile(f,arg,ric);
@@ -4606,14 +4650,16 @@ struct Esec {
     int e=it->second->esito;
     // change moduli-locali: come controllaModuloLocale dell'interprete
     if (e==0 && it->second->interno) {
-      string completo=M->prefisso+nome;
-      size_t d=completo.find_last_of('.');
-      string pre=d==string::npos?"":completo.substr(0,d+1);
-      if (pre!=M->prefisso && M->nomeQ+"."!=pre) {
-        obbligoFisso("import "+nome,0,"module "+completo+" is local to "+pre.substr(0,pre.size()-1));
+      Modulo* q=it->second;
+      string pre=ricerca::prefisso(q->nomeQ);
+      bool puo=q->radice==M->radice?pre==M->prefisso || M->nomeQ+"."==pre
+                                   :ricerca::stessaCartella(ricerca::cartellaDi(q->percorso),ricerca::cartellaDi(M->percorso));
+      if (!puo) {
+        obbligoFisso("import "+nome,0,"module "+q->nomeQ+" is local to "+(pre.empty()?ricerca::cartellaDi(q->percorso):pre.substr(0,pre.size()-1)));
         return;
       }
     }
+    if (e==4) { obbligoFisso("import "+nome,0,it->second->errore); return; }
     if (e==0) obbligo("import "+nome,"true","false",true,false);
     else if (e==1) obbligo("import "+nome,C().nuovo("Bool","b"),"false",false,true);
     else obbligo("import "+nome,"false","true",true,false);
@@ -8851,7 +8897,7 @@ static void leggiModelli(int g,int k){
 static void calcolaStabili(){
   stabili.clear();
   for (const Ins& x:prg) {
-    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc" && x.op!="param" && x.op!="zip" && x.op!="os") return;
+    if ((x.code==P_IMPORTID || x.code==P_IMPORTIDX) && x.op!="time" && x.op!="file" && x.op!="socket" && x.op!="ipc" && x.op!="param" && x.op!="zip" && x.op!="os" && x.op!="term") return;
   }
   vector<int> dentro(prg.size()+1,0);
   for (int k=0;k<(int)prg.size();k++) {
@@ -9490,12 +9536,14 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
 
 static int tuttiOpzione=0, helpOpzione=0;
 static const char* solverOpzione=nullptr;
+static cliLista cartellePath;              // change cartella-lib
 static const cliOpzione tabOpzioni[]={
   {"all",0,NULL,"also list the proved obligations",CLI_OPZIONE,&tuttiOpzione},
   {"no-overflow",0,NULL,"do not check integer overflow (assume it never happens)",CLI_OPZIONE,&noOverflowOpzione},
   {"types",0,NULL,"only print the types deduced for the variables declared with ? or any",CLI_OPZIONE,&tipiOpzione},
   {"effects",0,NULL,"only print the module variables that each function reads and modifies",CLI_OPZIONE,&effettiOpzione},
   {"solver",0,NULL,"the SMT solver to run (default: z3 in the PATH)",CLI_VALORE,&solverOpzione},
+  {"path",'p',NULL,"search this folder too for the imported modules, before lib (can be repeated)",CLI_LISTA,&cartellePath},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
 };
 static const int nOpzioni=sizeof(tabOpzioni)/sizeof(tabOpzioni[0]);
@@ -11486,21 +11534,35 @@ static void collegaImport(Modulo* n){
 }
 // il modulo importato da m con il nome puntato q: letto una volta per percorso, con i suoi import
 static Modulo* caricaModulo(Modulo* m,const string& q){
+  // come sys::loadModule nell'interprete (change cartella-lib)
   string completo=m->prefisso+q;
-  if (completo==principale.nomeQ) return &principale;      // un import incrociato: in cache c'e' gia' il programma
-  string rel=q;
-  for (char& c:rel) if (c=='.') c='/';
-  string base=dirDi(m->percorso)+"/"+rel;
-  string pcd=base+".pcd";
+  if (m->radice==0 && completo==principale.nomeQ) return &principale;      // un import incrociato: in cache c'e' gia' il programma
+  string pcd=dirDi(m->percorso)+"/"+ricerca::percorso(q,"");
+  int rad=m->radice;
+  if (!ricerca::presente(pcd)) {
+    string altro;
+    if (int r=ricerca::inRadici(q,radici,altro)) { rad=r; pcd=altro; completo=q; }
+  }
   auto it=moduliLetti.find(pcd);
   if (it!=moduliLetti.end()) return it->second.get();
+  string conflitto;
+  if (!radici.empty()) {
+    if (rad!=0 && ricerca::stessoFile(principale.percorso,pcd)) return &principale;
+    for (auto& [p,l]:moduliLetti) if (l->radice!=rad && l->esito!=4 && ricerca::stessoFile(p,pcd)) return l.get();
+    auto altro=moduliPerNome.find(completo);
+    if (altro!=moduliPerNome.end() && altro->second->radice!=rad)
+      conflitto="module "+completo+" is already loaded from "+altro->second->percorso+", cannot load "+pcd;
+  }
+  string base=pcd.substr(0,pcd.size()-4);
   Modulo* n=new Modulo;
   moduliLetti[pcd].reset(n);
   n->nomeQ=completo;
+  n->radice=rad;
+  n->percorso=pcd;
+  if (!conflitto.empty()) { n->esito=4; n->errore=conflitto; n->tab=new Tabelle; return n; }
   size_t punto=completo.find_last_of('.');
   if (punto!=string::npos) n->prefisso=completo.substr(0,punto+1);
   moduliPerNome[n->nomeQ]=n;
-  n->percorso=pcd;
   n->tab=new Tabelle;
   InModulo g(n);
   nomeModulo=n->nomeQ;
@@ -11606,6 +11668,8 @@ int main(int argc,char** argv){
   }
   const char* pos[1];
   cliScansione sc;
+  vector<const char*> cartelle(argc);
+  cartellePath={cartelle.data(),0};
   cliInizia(&sc,argc,argv);
   cliScansiona(&sc,tabOpzioni,nOpzioni,pos,1);
   if (sc.errore!=CLI_ERRORE_NESSUNO) {
@@ -11617,6 +11681,9 @@ int main(int argc,char** argv){
   }
   if (helpOpzione) { uso(stdout); return 0; }
   if (sc.nPosizionali!=1) { uso(stderr); return 2; }
+  string manca;
+  radici=ricerca::radici(argv[0],cartellePath.v,cartellePath.n,manca);
+  if (!manca.empty()) { fprintf(stderr,"verify: path not found: %s\n",manca.c_str()); return 2; }
   string fn=pos[0];
   {
     size_t s=fn.find_last_of("/\\");
@@ -11646,7 +11713,7 @@ int main(int argc,char** argv){
   if (getenv("VERIFY_UNITA"))
     for (auto& [pp,mm]:moduliLetti)
       fprintf(stderr,"module %s: %s%s\n",mm->nomeQ.c_str(),pp.c_str(),
-              mm->esito==0?"":mm->esito==1?" (no .pcd, .cpl present)":mm->esito==2?" (missing)":" (errors)");
+              mm->esito==0?"":mm->esito==1?" (no .pcd, .cpl present)":mm->esito==2?" (missing)":mm->esito==4?" (name already used)":" (errors)");
   for (auto& [n,c]:classiLette) tabellaClasse(n);
   funzioniPure();
   leggiDelModulo();

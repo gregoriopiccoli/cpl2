@@ -819,31 +819,6 @@ static std::string utf8Di(const std::filesystem::path& p){
   return std::string(u.begin(),u.end());
 }
 
-std::string eseguibile(const char* argv0){
-  std::error_code ec;
-#ifdef _WIN32
-  std::vector<wchar_t> b(32768);
-  DWORD n=GetModuleFileNameW(nullptr,b.data(),(DWORD)b.size());
-  if (n>0 && n<b.size()) return utf8Di(std::filesystem::path(std::wstring(b.data(),n)));
-#else
-  std::filesystem::path p=std::filesystem::read_symlink("/proc/self/exe",ec);
-  if (!ec) return utf8Di(p);
-  // senza /proc: argv[0], cercato nel PATH quando non ha una directory
-  if (strchr(argv0,'/')==nullptr) {
-    const char* path=getenv("PATH");
-    std::string s=path!=nullptr?path:"";
-    for (size_t a=0;a<=s.size();) {
-      size_t b=s.find(':',a);
-      if (b==std::string::npos) b=s.size();
-      std::filesystem::path q=std::filesystem::path(b>a?s.substr(a,b-a):".")/argv0;
-      if (std::filesystem::is_regular_file(q,ec)) return utf8Di(std::filesystem::absolute(q,ec).lexically_normal());
-      a=b+1;
-    }
-  }
-#endif
-  return utf8Di(std::filesystem::absolute(argv0,ec).lexically_normal());
-}
-
 void argomenti(int argc,char** argv,std::vector<std::string>& r){
   r.assign(argv,argv+argc);
 #ifdef _WIN32

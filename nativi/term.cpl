@@ -1,0 +1,112 @@
+builtin module term
+-- Il modulo nativo term: il terminale a schermo intero. Si usa con: import term
+--
+-- Questo file descrive soltanto: il codice e' in C++ dentro l'interprete, e import term non legge
+-- questo file. Solo TextWidth e Fit sono pure.
+--
+-- Il programma tiene lo schermo come un array di righe e lo ridisegna tutto con Draw, che scrive solo quello che e'
+-- cambiato. Key aspetta un tasto. Il terminale torna com'era con Close, e anche alla fine del programma, dopo un errore,
+-- un segnale o Ctrl-Z.
+--
+-- Con il terminale aperto quello che si stampa con ? non rovina il disegno: resta in memoria e compare dopo Close. Se
+-- l'uscita e' rediretta su un file ci va subito.
+
+-- --- aprire e chiudere ---
+
+func bool Open(bool! ctrl_c := false, bool! mouse := false) native
+  -- Prende il terminale del processo, anche se input e output sono rediretti, e passa a uno schermo a parte.
+  --   ctrl_c: true perche' Ctrl-C arrivi da Key come "ctrl-c"; altrimenti termina il programma
+  --   mouse: true perche' Key dia anche i click e la rotella; il testo si seleziona allora tenendo premuto Shift
+  -- ritorna: true se ci riesce, false se non c'e' un terminale adatto (il motivo in Error)
+
+proc Close() native
+  -- Rimette il terminale com'era, e scrive quello che il programma ha stampato intanto. Se e' chiuso non fa niente.
+
+func bool Opened() native
+  -- Il terminale e' aperto?
+  -- ritorna: true fra Open e Close
+  -- esempio: term.Opened() -> false
+
+func str Error() native
+  -- Perche' l'ultima Open non e' riuscita.
+  -- ritorna: il motivo in inglese, "" se e' riuscita
+  -- esempio: term.Error() = "" -> true
+
+-- --- tasti e mouse ---
+
+func str Key(int timeout) native
+  -- Aspetta un tasto. Un carattere e' se stesso ("a", "è", " "); gli altri tasti hanno un nome: enter, tab, esc,
+  -- backspace, delete, insert, up, down, left, right, home, end, pageup, pagedown, f1 ... f12. I modificatori stanno
+  -- davanti, in quest'ordine: ctrl-, alt-, shift- ("ctrl-s", "shift-tab", "ctrl-shift-up").
+  -- "resize" dice che il terminale ha cambiato dimensione, o che il programma riprende dopo Ctrl-Z.
+  -- Con il mouse: click, right-click, middle-click, drag, release, wheel-up, wheel-down.
+  --   timeout: quanti millisecondi al massimo; senza, finche' serve; 0 non aspetta
+  -- ritorna: il tasto, o nil se il tempo scade
+  -- errore: term.Key() -> Key: the terminal is not open
+  -- errore: term.Key(-1) -> Key: timeout is negative
+
+func int MouseRow() native
+  -- La riga dell'ultimo evento del mouse dato da Key.
+  -- ritorna: la riga dello schermo, da 0; nil prima del primo evento
+  -- esempio: term.MouseRow() -> nil
+
+func int MouseCol() native
+  -- La colonna dell'ultimo evento del mouse dato da Key.
+  -- ritorna: la colonna dello schermo, da 0; nil prima del primo evento
+  -- esempio: term.MouseCol() -> nil
+
+-- --- lo schermo ---
+
+func int Width() native
+  -- Le colonne del terminale, anche chiuso.
+  -- ritorna: il numero di colonne, o nil se non c'e' un terminale
+  -- esempio: term.Width() = nil or term.Width() > 0 -> true
+
+func int Height() native
+  -- Le righe del terminale, anche chiuso.
+  -- ritorna: il numero di righe, o nil se non c'e' un terminale
+  -- esempio: term.Height() = nil or term.Height() > 0 -> true
+
+proc Draw(array[str] lines, array[str] styles, int row, int col) native
+  -- Mostra lines sullo schermo, dall'alto: quello che non ci sta si taglia, il resto resta vuoto. Scrive solo quello che
+  -- e' cambiato. Un carattere di controllo compare come ?.
+  --   lines: le righe
+  --   styles: per ogni riga una stringa con uno stile (si veda Style) per carattere; lo spazio, e quello che manca, sono
+  --     lo stile normale
+  --   row: la riga del cursore, da 0; senza row o col il cursore non si vede
+  --   col: la colonna del cursore, da 0
+  -- errore: term.Draw(["ciao"]) -> Draw: the terminal is not open
+
+proc Style(str! name, str fore, str back, bool! bold := false, bool! underline := false, bool! reverse := false) native
+  -- Definisce, o ridefinisce, uno stile per Draw. I colori sono black, red, green, yellow, blue, magenta, cyan e white,
+  -- anche con bright- davanti. Con la variabile d'ambiente NO_COLOR non vuota i colori non si usano.
+  --   name: un carattere, non lo spazio
+  --   fore: il colore del testo; senza, quello del terminale
+  --   back: il colore dello sfondo; senza, quello del terminale
+  --   bold: grassetto
+  --   underline: sottolineato
+  --   reverse: testo e sfondo scambiati
+  -- errore: term.Style("t", "giallo") -> Style: unknown color: giallo
+  -- errore: term.Style("titolo") -> Style: name must be one character, not a space
+
+-- --- misurare un testo ---
+
+func int TextWidth(str! text) pure native
+  -- Quante colonne occupa un testo: 2 un ideogramma o un'emoji, 0 un segno che si combina con il carattere di prima, 1
+  -- gli altri.
+  --   text: il testo
+  -- ritorna: il numero di colonne
+  -- esempio: term.TextWidth("caffè") -> 5
+  -- esempio: term.TextWidth("日本") -> 4
+
+func str Fit(str! text, int! width, str! fill := " ") pure width >= 0 and width <= 1000000 >> native
+  -- Porta un testo a una larghezza esatta: lo taglia, o aggiunge fill in fondo.
+  --   text: il testo
+  --   width: le colonne, al piu' un milione
+  --   fill: un carattere largo una colonna
+  -- ritorna: un testo di width colonne; un carattere largo che resterebbe a meta' diventa fill
+  -- esempio: term.Fit("ab", 4, ".") -> ab..
+  -- esempio: term.Fit("abcdef", 4) -> abcd
+  -- esempio: term.Fit("日本", 3, ".") -> 日.
+  -- errore: term.Fit("ab", -1) -> Fit: width is negative
+  -- errore: term.Fit("ab", 4, "--") -> Fit: fill must be one character, one column wide

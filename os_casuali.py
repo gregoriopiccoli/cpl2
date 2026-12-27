@@ -2,7 +2,7 @@
 #   make && python3 os_casuali.py <primo seme> <quanti> <cartella> <interprete> [<verify>]
 # Un obbligo proved non deve fallire, uno refuted non deve passare, e un errore deve avere il suo obbligo. L'interprete
 # che raccoglie a ogni allocazione controlla anche il GC:
-#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a -o <igc>
+#   c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o <igc>
 import random,sys,subprocess,os,re
 from concurrent.futures import ThreadPoolExecutor
 import threading

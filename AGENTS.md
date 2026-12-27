@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
-`generici`, `generatori`, `eventi`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `generatori`, `eventi`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `term`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
@@ -63,8 +63,8 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 make                # -> interpreter, compiler, asm, runtest, verify, elaborate   (no clean/test target)
 ```
 
-- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
-  archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
+- `interpreter` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
+  archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `terminale.cpp` the full screen terminal, see "`term`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
 - `compiler`    = `cc parser.c`
 - `asm`         = `cc asm.c`
 - `runtest`     = `cc runtest.c` (the test runner, see "Tests")
@@ -353,8 +353,7 @@ version) — the main program and every module an
 `import` loads from a file (native modules such as `time` are never looked up). The main program
 may then be named `fib`, `fib.pcd` or `fib.cpl` (all run `fib.pcd`); another extension is used
 verbatim and has no source. The compiler is `compiler` (`compiler.exe` on Windows) **in the
-directory of the interpreter**, found from `argv[0]` (no directory in `argv[0]`: the current
-directory). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
+directory of the interpreter**, the real executable (`ricerca::programma`, see "Module search"). Its own diagnostics reach stderr; a successful compilation prints nothing. Messages
 (stderr, exit 1, nothing run): `cannot open p-code file: manca.pcd (nor manca.cpl)`, `jit:
 compiler not found: <dir>/compiler`, `jit: compilation of fib.cpl failed` (for a module
 the import then fails as usual: `p:1: import failed: q1`). Each path is checked once per process
@@ -824,7 +823,7 @@ Debug switches in `interpreter.cpp`:
   unreadable source, which is counted and skipped); the interpreter prints usage and exits 1.
 - `jit.cpp` holds `--jit` and is `#include`d by `interpreter.cpp` after `cli.c` (it is in the
   Makefile prerequisites). It knows nothing about the interpreter: `jitPercorsoProgramma`
-  (main program name), `jitCompilatore(argv0)`, `jitPrepara(pcd, compiler)` returning a
+  (main program name), `jitPrepara(pcd, compiler)` returning a
   `jitEsito`; the messages are written by `jitControlla()` in `interpreter.cpp`, called at the
   top of `sys::caricaModulo` and from `main` before `benchPcd`. It must stay **portable to
   Windows (MinGW-w64)**: the C++17 standard library for everything (`std::filesystem` for
@@ -1403,6 +1402,15 @@ class (a method or enum of the class itself; inherited ones are caught at runtim
 variable: `var any cb := f`, then `cb := g`. Fixtures: `test/nomi_costanti.cpl` (+
 `test/nomi_costanti_mod.cpl`, empty `.out`), `test/nomi_costanti_err.cpl`.
 
+**Module search** (change cartella-lib): native modules, the folder of the importing module, the folders of `--path`/`-p` (repeatable, `CLI_LISTA` in `cli.c`; also in `verify` and `elaborate`), `lib/` beside the real executable (missing `lib`: nothing).
+**`ricerca.cpp`** (included by the three programs) is the only place that knows where the executable, its sibling programs and `lib` are, and turns a name into a file: a folder has the module if the `.pcd` **or** the `.cpl` is there, and the search stops there (owner's
+decision). The folders are `sys::radici`, absolute from the start (so `os.Cd` does not matter); a module belongs to root 0 (the program) or k, `sys::origini` keeps root and file per full name, `guardiaCartella` also restores `sys::radice`. The full name starts from the
+root in which it was found (`lib/tui/lista` is `tui.lista`). Two files with one full name: `module tui is already loaded from p/tui.pcd, cannot load .../lib/tui.pcd` (owner's decision); one file reached from two roots is one module with the first name. `module local`
+between different roots compares the real folders. Without extra folders messages are as before (one place tried). `verify`: `caricaModulo` repeats `sys::loadModule` (**change both**), `Modulo::radice`, `esito` 4 = name already used. `elaborate` does not copy library
+modules, passes `--path` on and reads their p-code for `cercaPericolosi` (`guardaLibreria`). Compiler and p-code unchanged. Callgrind: start-up only. Tests: `make && ./lib_test.sh [<interpreter>]` (needs `python3`; installs cpl2 in a temporary folder; random layouts
+against a Python model, interpreter and `verify` compared: `SEME=2 GIRI=500` for others). Not tried on Windows. Not done: program names with a hyphen (`cpl2-verify`, a separate change). Manual: `docs/moduli in cpl2.md` 7.1. Spec:
+`openspec/specs/module-search` (plus requirements in `interpreter-modules`, `jit-compilation`, `value-serialization`, `contract-verifier`, `elaborate-tool`, `local-modules`); the change is archived as `2026-12-27-cartella-lib` with one open task, the check on Windows.
+
 **Local modules** (change moduli-locali): `module local` (also `module local native auto`; first statement, not with `--repl`;
 `moduloLocale` in `parser.c`) emits `MODULE_LOCAL` (164, no operand, a no-op) at the start of the p-code; `loadPcd` sets
 `pcodeProgram::locale` (`moduleObj::interno()`). No version bump: other sources emit the same p-code. `IMPORT`/`FROM` pass the
@@ -1646,7 +1654,7 @@ apart from `LINE`, `LOAD`/`LOAD_MODULE` and `PURE_READ`. Not done: repeating the
 `openspec/specs/separate-bodies`; the change is archived as `2026-12-23-corpi-separati`.
 
 **Descriptions of the internal modules** (change moduli-descrittivi): a source whose first statement is
-`builtin module <name>` (`builtin`, `file`, `ipc`, `math`, `os`, `param`, `socket`, `time`, `zip`: `moduliInterni[]` in `parser.c`) describes a
+`builtin module <name>` (`builtin`, `file`, `ipc`, `math`, `os`, `param`, `socket`, `term`, `time`, `zip`: `moduliInterni[]` in `parser.c`) describes a
 module written in C++ (`socket` too). It holds only signatures ending with `native` (after the modifiers and the arrow),
 `const T x native`, `type` aliases and classes made of such signatures; only there `class str`/`array`/
 `dict`/`tuple`/`date`/`datetime`/`clocktime`/`generator` is allowed. `module` and `native` are reserved words. Compiler
@@ -1800,7 +1808,7 @@ else is allocated. Fixed: a `procObj` being declared (`lock()` in its constructo
 arguments deduced by an inferred call (`templateObj::istanzia`, only past the cache), an `int` promoted to `float` for a
 built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing otherwise). `tipo` has no virtual destructor:
 `eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
-interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib/libzcpl2.a` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
+interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
 output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
 
 **Questions `=?` and `elaborate`** (change elaborazione): `=? "phrase" [ok|ko|ask #8hex]` is the first statement of a body (func,
@@ -2479,7 +2487,7 @@ parallel form emits `FOREACH_INIT 2`, which replaces the two collections on top 
 
 `import` without `from` loads and executes modules: the dotted name is mapped to a `.pcd` path
 by replacing `.` with `/` and appending `.pcd`, searched relative to the directory of the p-code
-that contains the `import` (and propagated to imported modules). Each module is loaded once and
+that contains the `import` (and propagated to imported modules), then in `--path` and `lib/` (see "Module search"). Each module is loaded once and
 cached in `sys`; it runs in its own context with `theBuiltIn` as superlevel, locked for the
 process lifetime. `IMPORT` validates the N string names on top of the stack, calls `loadModule`
 for each in order from bottom to top, removes them without printing, and raises `domain_error`
@@ -2714,6 +2722,17 @@ sanitizer build), `test/verifica/os_pipe.cpl`, random programs: `os_casuali.py <
 its output), `docs/moduli in cpl2.md` 4.9, `docs/verify in cpl2.md` 5.4. Spec:
 `openspec/specs/os-module` (plus requirements in `file-module`, `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-26-modulo-os` with two open tasks, the comparison with
 the old `cpl` and the check on Windows.
+
+The native module **`term`** (change modulo-term): the terminal in full screen: keys, mouse, lines of text with styles. **`terminale.cpp`/`terminale.h`** work on keys, cells and bytes only (no interpreter object, no GC), ANSI sequences written directly on `/dev/tty`,
+never on stdout. `Draw` takes the whole screen as `array[str]` (and a parallel array of style names, one character per character) and writes only the cells that changed (`theSchermate`). Widths from the tables `strette`/`larghe` (generated from
+Python's `unicodedata`, Unicode 16; the rule is `larghezza` in `term_test.py`). **The terminal must always be restored**: `ripristina` runs in the signal handlers, so it and what it calls may use only async-signal-safe functions; `gestoreFine` then gives the signal back to its previous
+action. `terminaTerm` (end of `main`, each `-b` turn) and `termChiudi` (after each piece of `-i`): **any new way of ending a program needs one of them**. While it is open, `cout` and `cerr` go to `trattieni` if they are a terminal, and are
+written at closing; **code that prints on a terminal without `cout`/`cerr` would spoil the screen.** Only `TextWidth` and `Fit` are pure (namespace `puro_term`). `term` is not a reserved word, only `import term` takes the native module. `verify`: no effects, `Key`, `Width`, `Height`, `MouseRow`, `MouseCol` may be nil, conditions of
+`Key`, `Fit`, `Style` in `condizioniBI`; whether the terminal is open, and unknown styles, are not checked. `elaborate` does not run a program that imports it without `--run`. Callgrind: start-up only (+12k `Ir`); a `Draw` of 200x50: 0.09 ms unchanged, 0.33 ms all
+changed. Not done: controls and windows, pasted text as one piece, more than 16 colours. Tests: `test/term_mod.cpl`, `test/term_nome.cpl`, `make && ./term_test.sh [<interpreter>]` (needs `python3`: a pseudo-terminal and a small emulator in `term_test.py`; `SEME=2 GIRI=60` for other random screens; the
+interpreter given needs a `compiler` beside it), `test/verifica/term_mod.cpl`. The `_WIN32` branches were never compiled. Manuals: `docs/term in cpl2.md`, `docs/moduli in cpl2.md` 4.10, `docs/verify in cpl2.md` 5.4. Spec:
+`openspec/specs/term-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`); the change is archived as `2026-12-27-modulo-term` with two open tasks: a trial by hand on a real terminal and
+the check on Windows.
 
 **`Write` and its newline** (change write-a-capo): `Write(text := "", newline := true)` of `File`, `MemFile`, `Socket` and `Pipe` ends the line, as in the old `cpl`; `Write(text, false)` does
 not. `File` and `Socket` used not to: p-code `0.0.4`, although the format is the same, because an old `.pcd` must keep its behaviour. `loadPcd` builds `pcodeLoadXWrite003` for `LOADX Write` in a
@@ -3857,7 +3876,7 @@ MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed)
 gcc -O2 parser.c -o compiler.exe
 gcc -O2 -DNOCRYPT -DNOUNCRYPT -Izlib -c zlib\*.c zlib\minizip\ioapi.c zlib\minizip\unzip.c zlib\minizip\zip.c
 ar rcs zlib\libzcpl2.a *.o
-g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp zlib\libzcpl2.a -o interpreter.exe -lws2_32
+g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o interpreter.exe -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe compiler.exe
 ```

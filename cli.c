@@ -21,6 +21,14 @@
 // CLI_VALORE chiede anche un testo
 #define CLI_OPZIONE 0
 #define CLI_VALORE  1
+// change cartella-lib: come CLI_VALORE, ma si puo' ripetere; i valori restano nell'ordine
+#define CLI_LISTA   2
+
+// i valori di un'opzione CLI_LISTA: l'array e' del chiamante, che ne prevede almeno argc
+typedef struct {
+  const char** v;
+  int n;
+} cliLista;
 
 // come la scansione ha potuto fermarsi. CLI_ERRORE_NESSUNO vuol dire che la
 // command line e' stata letta tutta
@@ -34,8 +42,8 @@ typedef struct {
   char        corto;       // nome corto senza "-", 0 se non esiste
   const char* alias;       // altra grafia con un solo trattino, NULL se non esiste
   const char* descrizione; // cosa fa l'opzione, per le istruzioni d'uso
-  int         tipo;        // CLI_OPZIONE oppure CLI_VALORE
-  void*       dest;        // int* per CLI_OPZIONE, const char** per CLI_VALORE
+  int         tipo;        // CLI_OPZIONE, CLI_VALORE o CLI_LISTA
+  void*       dest;        // int* per CLI_OPZIONE, const char** per CLI_VALORE, cliLista* per CLI_LISTA
 } cliOpzione;
 
 // stato della scansione, inizializzato da cliInizia()
@@ -128,7 +136,7 @@ int cliScansiona(cliScansione* s,const cliOpzione* tab,int n,const char** pos,in
 				s->erroreValore=valore;
 				return s->nPosizionali;
 			}
-			if (op->tipo==CLI_VALORE){
+			if (op->tipo!=CLI_OPZIONE){
 				// il valore e' quello dopo l'equale, altrimenti quello
 				// immediatamente successivo; se non c'e', e' un errore (D4)
 				if (valore==NULL){
@@ -142,7 +150,10 @@ int cliScansiona(cliScansione* s,const cliOpzione* tab,int n,const char** pos,in
 					valore=s->argv[s->indice];
 				}
 				// il valore resta grezzo: chi lo converte e' lo strumento (D9)
-				*(const char**)op->dest = valore;
+				if (op->tipo==CLI_LISTA){
+					cliLista* l=(cliLista*)op->dest;
+					l->v[l->n++]=valore;
+				}else *(const char**)op->dest = valore;
 			}else{
 				if (valore!=NULL){
 					s->errore=CLI_ERRORE_NONVALORE;
@@ -186,7 +197,7 @@ void cliOpzioni(const cliOpzione* tab,int n,FILE* out){
 		// l'alias si scrive con un solo trattino, quindi va stampato con il
 		// trattino: e' la grafia che l'utente scrive, non il nome interno
 		if (tab[k].alias!=NULL){fprintf(out,"%s-%s",primo?"":", ",tab[k].alias);primo=0;}
-		if (tab[k].tipo==CLI_VALORE) fprintf(out," <value>");
+		if (tab[k].tipo!=CLI_OPZIONE) fprintf(out," <value>");
 		if (tab[k].descrizione!=NULL) fprintf(out,"  %s",tab[k].descrizione);
 		fprintf(out,"\n");
 	}

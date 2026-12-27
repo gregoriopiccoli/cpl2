@@ -322,6 +322,7 @@ writes the code asked by -? "...", answers the questions =? "...", deduces the t
   --answer       <file>: with --line, use the answer in this file (-: stdin) instead of an assistant
   --code         with --line, print the code a =? is about, without the question and the comments
   --run          run laws and tests even if the program uses the module file
+  --path, -p     <folder>: search it too for the imported modules, before lib (can be repeated)
   --help, -h     print this help
 ```
 
@@ -393,7 +394,8 @@ In tutti e due i casi i controlli, l'esito e l'impronta sono di `elaborate`.
 - Ogni risposta si prova in una cartella temporanea: deve compilarsi e rispettare la tabella della sezione 2. Se no, il motivo torna
   all'assistente; dopo 3 risposte rifiutate quel segno resta com'era.
 - I test eseguono il programma, compreso il codice appena scritto: senza librerie native, per 10 secondi al massimo. Se il programma o un
-  modulo che importa usa `file`, `socket`, `ipc`, `zip` o `os`, **non si esegue** senza `--run`: `not run: the program uses the module file (--run to run it)`.
+  modulo che importa usa `file`, `socket`, `ipc`, `zip`, `os` o `term`, **non si esegue** senza `--run`: `not run: the program uses the module file (--run to run it)`. Vale anche per i moduli trovati in `lib` o in una cartella di `--path`
+  (`docs/moduli in cpl2.md` 7.1).
 
 Un `pre` aggiunto cambia che cosa può passare chi chiama: il rapporto lo elenca (`new condition for the callers: pre n >= 0`). Un `post`
 aggiunto si controlla a ogni chiamata: se smentisce il codice, il programma si ferma lì.

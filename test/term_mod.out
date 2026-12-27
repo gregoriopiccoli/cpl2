@@ -1,0 +1,19 @@
+5 4 0 2 1
+ab.. abcd 日. ───||
+true
+ab   | x**
+[uno  ]
+false nil nil <>
+<module term>
+32: Key: the terminal is not open
+34: Key: timeout is negative
+36: Draw: the terminal is not open
+38: Style: name must be one character, not a space
+40: Style: name must be one character, not a space
+42: Style: unknown color: giallo
+44: Style: unknown color: bright-
+46: Fit: width is negative
+48: Fit: fill must be one character, one column wide
+50: Fit: fill must be one character, one column wide
+52: Fit: width is too large
+63: Width is not pure

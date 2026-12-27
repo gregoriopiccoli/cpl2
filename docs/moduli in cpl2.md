@@ -304,6 +304,7 @@ file:
 | `ipc` | usare gli oggetti di un altro programma: `Register`, `Object`, `Servers`, `Serve`, i tipi `ipc.Server` e `ipc.Proxy` (sezione 4.6) |
 | `zip` | leggere e scrivere archivi zip: il tipo `zip.Zip`, `zip.Open`, `zip.Crc32` (sezione 4.8) |
 | `os` | file, cartelle e programmi da lanciare: `Copy`, `Move`, `Delete`, `Dir`, `Md`, `Exec`, `Wait`... (sezione 4.9) |
+| `term` | il terminale a schermo intero: `Open`, `Close`, `Key`, `Draw`, `Style`, `TextWidth`, `Fit`... (sezione 4.10) |
 
 ```
 import time
@@ -311,7 +312,9 @@ import time
 from time import Date
 ```
 
-- Un modulo nativo **vince su un file con lo stesso nome**: `import time` non legge mai `time.pcd`.
+- Un modulo nativo **vince su un file con lo stesso nome**: `import time` non legge mai `time.pcd`. Un file `lib/time.cpl` si importa con
+  `import lib.time`.
+- Il nome non è riservato: chi non importa `term` può chiamare così una variabile, una func o una classe.
 - I suoi nomi non si assegnano: `time.Date := 1` → `time: names of a native module cannot be assigned`.
 
 **Dove si leggono le firme.** Nella cartella `nativi/` c'è un sorgente per ogni modulo interno:
@@ -344,7 +347,7 @@ compilatore lo segnala: `note: 'math' is a built-in module: import math never re
 ### 4.1 Il modulo `math`
 
 Le funzioni matematiche, **pure** (tranne `Rand` e `Randomize`): si chiamano anche in una func `pure`, in un `pre`/`post` e in una
-legge (le funzioni di `time`, `file`, `socket`, `zip` e `os` invece no: `Milliseconds is not pure`).
+legge (le funzioni di `time`, `file`, `socket`, `zip`, `os` e `term` (tranne `TextWidth` e `Fit`) invece no: `Milliseconds is not pure`).
 
 | gruppo | nomi |
 |---|---|
@@ -957,6 +960,29 @@ lavoro/c.txt: No such file or directory
 - Nel modulo `file` ci sono anche `Path`, `Name`, `Ext` (le parti di un nome), `Time`, `SetTime`, `Touch` (la data), `Delete`, `Rename`, `ReadOnly`.
 - `os.Cd(cartella)` cambia la cartella da cui partono i nomi relativi dei file; gli `import` continuano a trovare i moduli dove prima.
 
+### 4.10 Il modulo `term`
+
+Con `import term` il programma usa tutto lo schermo del terminale. Il manuale è `docs/term in cpl2.md`.
+
+```
+import term
+
+if term.Open()
+  var str! k := ""
+  while k <> "esc"
+    term.Draw(["Premi un tasto, esc per uscire", "ultimo: " + k])
+    k := term.Key()
+  end
+  term.Close()
+end
+```
+
+- `Draw` mostra un array di righe e scrive solo quello che è cambiato: a ogni giro si ridisegna tutto. Un secondo array dà gli stili, un carattere per
+  carattere, definiti con `term.Style("t", fore := "yellow", bold := true)`.
+- `Key` dà un carattere o il nome di un tasto (`enter`, `up`, `ctrl-s`, `resize`), e con `term.Open(mouse := true)` anche `click` e la rotella.
+- `TextWidth` e `Fit` misurano e incolonnano un testo; sono `pure`.
+- Il terminale torna com'era in ogni caso, anche dopo un errore. Quello che si stampa con `?` intanto compare dopo la chiusura.
+
 ---
 
 ## 5. `thismodule`
@@ -1014,6 +1040,33 @@ Un file `geo/math.cpl` si importa da fuori, con `import geo.math`.
   `<instance of geo.base.punto>`. Solo `import failed: base` riporta il nome scritto nell'`import`.
 
 Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive `base.x`.
+
+**La libreria e `--path`.** Se la cartella del modulo che importa non ha il file, la ricerca prosegue, nell'ordine:
+
+1. nelle cartelle date con `--path` (`-p`), una per volta e nell'ordine in cui sono scritte;
+2. nella cartella `lib` accanto all'interprete, se c'è.
+
+```sh
+./interpreter -p ../comuni -p /opt/ditta main      # prima del programma: quello che lo segue è suo
+```
+
+- Il nome completo parte dalla cartella in cui il modulo si è trovato: `lib/tui/lista.pcd` è `tui.lista`, senza niente davanti. Il
+  file di `Save` contiene quel nome, e `Retrieve` cerca nelle stesse cartelle.
+- Un modulo della libreria cerca prima accanto a sé: `lib/tui` che importa `util` trova `lib/util`, non quello del programma.
+- La ricerca si ferma alla prima cartella che ha il `.pcd` **o** il `.cpl`. Con il solo `.cpl`, senza `--jit`, l'import fallisce: non si
+  passa in silenzio alla libreria al posto di un modulo che ci si è scordati di compilare.
+- Due file diversi con lo stesso nome completo, in cartelle di ricerca diverse, non possono stare nello stesso programma. Lo stesso file
+  raggiunto per due strade è un modulo solo, con il primo nome.
+- Le cartelle di `--path` sono relative a dove si lancia l'interprete, anche dopo `os.Cd`.
+- L'interprete trova `lib` e `compiler` accanto al proprio file vero, anche lanciato dal `PATH` o da un collegamento.
+- `verify` ed `elaborate` hanno la stessa opzione e trovano gli stessi moduli.
+- Un `module local` che sta direttamente in `lib` lo importano solo i moduli di quella cartella.
+
+| errore | messaggio |
+|---|---|
+| il modulo non è in nessuna cartella | `cannot open p-code file: p/manca.pcd (nor /opt/cpl2/lib/manca.pcd)`, poi `import failed: manca` |
+| due file con lo stesso nome | `module tui is already loaded from p/tui.pcd, cannot load /opt/cpl2/lib/tui.pcd` |
+| una cartella di `--path` che non c'è | `path not found: comuin`, prima di eseguire |
 
 ### 7.2 Compilare
 
@@ -1113,6 +1166,7 @@ nella cartella corrente).
 - Nel modulo `zip`: archivi con password, aggiungere un testo senza passare da un file, togliere o sostituire un file, permessi e
   collegamenti di Unix. I nomi non UTF-8 dei vecchi archivi restano byte per byte come sono.
 - Nel modulo `os`: fermare un programma lanciato, le variabili di ambiente, cancellare una cartella con il suo contenuto.
+- Nel modulo `term`: finestre e controlli pronti, il testo incollato come un pezzo solo, più di 16 colori.
 - Serializzazione: le istanze di classi generiche, una forma propria di una classe (`ToData`/`FromData`),
   attributi mai salvati (`var default` esclude solo il valore vuoto), il tipo dei contenitori marcati nel file, `file.Save(v, nome)`.
 - Nelle func `native` scritte a mano: array, dizionari, date e istanze come parametri, metodi. In `native auto` ci sono.
@@ -1120,7 +1174,7 @@ nella cartella corrente).
   rileggerli.
 - `verify` fra moduli: le generiche, gli stati, gli invarianti e gli attributi delle classi di altri
   moduli; i moduli letti non si verificano (si verificano a parte, `./verify q`).
-- Un percorso di ricerca dei moduli (oggi: solo la cartella del modulo che importa), o un `import` dalla cartella superiore.
+- Un `import` dalla cartella superiore.
 - Per un modulo interno, un elenco di chi può importarlo (oggi: la sua cartella e la facciata).
 - In una funzione pura la lettura delle variabili di un altro modulo con `q.x` non è controllata.
 - Nella sessione interattiva il compilatore non vede i pezzi precedenti: una variabile di blocco con il

@@ -1,0 +1,55 @@
+-- change modulo-term: le funzioni di term per verify
+import term
+
+var int! conta := 1
+
+-- il tasto puo' mancare
+func str! tasto()
+  result := term.Key(100)
+end
+func int! largo()
+  result := term.Width()
+end
+func int! riga()
+  result := term.MouseRow()
+end
+func int! misura(str! t)
+  result := term.TextWidth(t)
+end
+func str! adatta(str! t)
+  result := term.Fit(t, 10)
+end
+
+-- le condizioni sugli argomenti
+func str! taglia(str! t, int! n)
+  result := term.Fit(t, n)
+end
+func str! tagliaBene(str! t, int! n) n >= 0 and n <= 200 >>
+  result := term.Fit(t, n, ".")
+end
+func str aspetta(int! ms)
+  result := term.Key(ms)
+end
+proc riempi(str! t)
+  ? term.Fit(t, 3, "--")
+end
+proc stile()
+  term.Style("titolo")
+end
+proc colore()
+  term.Style("t", "giallo")
+end
+proc coloreBene()
+  term.Style("t", "bright-red", bold := true)
+end
+
+-- non toccano le variabili del programma
+proc disegna(array[str] righe)
+  conta := 5
+  if term.Open()
+    term.Draw(righe)
+    var str k := term.Key()
+    term.Close()
+  end
+  assert conta = 5
+end

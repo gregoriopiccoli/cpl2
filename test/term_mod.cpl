@@ -1,0 +1,70 @@
+-- il modulo nativo term (change modulo-term): quello che si puo' provare senza un terminale. Il resto e' in term_test.sh
+import term
+
+-- misure: ideogrammi ed emoji 2 colonne, segni che si combinano 0
+? term.TextWidth("caffè"), " ", term.TextWidth("日本"), " ", term.TextWidth(""), " ", term.TextWidth("😀"), " ", term.TextWidth("e" + Chr(769))
+? term.Fit("ab", 4, "."), " ", term.Fit("abcdef", 4), " ", term.Fit("日本", 3, "."), " ", term.Fit("", 3, "─"), "|", term.Fit("abc", 0), "|"
+? term.Fit("e" + Chr(769) + "f", 1) = "e" + Chr(769)
+? term.Fit("ab", 5) + "|", " ", term.Fit(width := 3, text := "x", fill := "*")
+
+-- pure: servono a chi compone le righe
+func str riga(str! testo, int! n) pure
+  result := "[" + term.Fit(testo, n) + "]"
+end
+? riga("uno", 5)
+
+-- il terminale chiuso
+? term.Opened(), " ", term.MouseRow(), " ", term.MouseCol(), " <", term.Error(), ">"
+term.Close()
+
+-- gli stili si possono definire prima di Open
+term.Style("t", fore := "yellow", back := "bright-blue", bold := true)
+term.Style("è", reverse := true)
+
+-- il nome term e' di chi non importa il modulo: qui e' il modulo
+? term
+
+-- errori a runtime
+proc prova(int! caso)
+  try
+    switch caso
+      case 1
+        ? term.Key()
+      case 2
+        ? term.Key(-1)
+      case 3
+        term.Draw(["a"])
+      case 4
+        term.Style("titolo")
+      case 5
+        term.Style(" ")
+      case 6
+        term.Style("t", fore := "giallo")
+      case 7
+        term.Style("t", back := "bright-")
+      case 8
+        ? term.Fit("a", -1)
+      case 9
+        ? term.Fit("a", 3, "日")
+      case 10
+        ? term.Fit("a", 3, "")
+      case 11
+        ? term.Fit("a", 1000001)
+    end
+    ? "NON FALLITO"
+  catch (error err)
+    ? err.Line(), ": ", err.Message()
+  end
+end
+for int i := 1 to 11
+  prova(i)
+end
+func int pura() pure
+  result := term.Width()
+end
+try
+  ? pura()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

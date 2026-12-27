@@ -2741,3 +2741,35 @@ Se per un osservatore dei moduli letti il rispetto di `modifies` non e' `proved`
 #### Scenario: un osservatore sbagliato
 - **WHEN** un osservatore di `cambiato` scrive `t.gradi`, e chi emette ha `assert gradi = g` dopo l'emissione
 - **THEN** l'`assert` e' `proved assuming observers`
+
+### Requirement: Le funzioni di term non cambiano il programma
+
+Per `verify` una funzione del modulo `term` SHALL lasciare com'erano variabili dei moduli, attributi e contenitori. I risultati di `Key`, `Width`, `Height`, `MouseRow` e `MouseCol` SHALL poter essere `nil`.
+
+#### Scenario: variabile del modulo
+- **WHEN** una proc esegue `n := 1`, poi `term.Key()`, poi `assert n = 1`, con `n` variabile del modulo
+- **THEN** l'`assert` e' `proved`
+
+#### Scenario: risultato che puo' mancare
+- **WHEN** una proc esegue `var str! k := term.Key(100)`
+- **THEN** `type of k` e' `not proved`
+
+### Requirement: Le condizioni delle funzioni di term
+
+`verify` SHALL dare `pre of term.Fit`, `pre of term.Key` e `pre of term.Style` per una larghezza o un tempo negativi e per un nome di stile che non e' un solo carattere. SHALL non dare obblighi sul terminale aperto o chiuso.
+
+#### Scenario: larghezza negativa
+- **WHEN** una proc esegue `term.Fit("a", n)` con `n` un parametro `int!`
+- **THEN** `pre of term.Fit` e' `refuted` con un `n` negativo
+
+### Requirement: I moduli di libreria in verify
+
+`verify` SHALL cercare i moduli importati nelle stesse cartelle e nello stesso ordine dell'interprete. Un modulo che non c'e' in nessuna, o un import che l'interprete rifiuta perche' due file hanno lo stesso nome completo, SHALL dare `import <nome> refuted`.
+
+#### Scenario: nella libreria
+- **WHEN** `tui.pcd` c'e' solo in `lib/` e si esegue `verify --all prog.pcd` su un programma con `import tui`
+- **THEN** il rapporto contiene `import tui proved`
+
+#### Scenario: con --path
+- **WHEN** `x.pcd` c'e' solo in `comuni/` e il programma esegue `import x`
+- **THEN** `verify --path comuni --all prog` da' `import x proved`, e `verify prog` da' `import x refuted`

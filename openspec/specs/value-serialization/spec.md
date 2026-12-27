@@ -216,7 +216,7 @@ invariante falso SHALL essere l'errore di invariante usuale, con `Retrieve` come
 ### Requirement: Caricamento del modulo della classe
 
 In lettura il modulo di una classe o di un enum SHALL essere trovato per nome completo: dalla
-cache, fra i moduli nativi o dal file relativo alla cartella del programma principale, qualunque modulo chiami `Retrieve`,
+cache, fra i moduli nativi o dal file relativo alla cartella del programma principale o, se manca, alle altre cartelle di ricerca (spec `module-search`), qualunque modulo chiami `Retrieve`,
 eseguendone il codice se non era caricato, anche quando e' un programma principale. Un
 modulo che non si carica o una classe che non c'e' SHALL essere un errore `Retrieve:
 <file>:<riga>: ...`.
@@ -232,6 +232,10 @@ modulo che non si carica o una classe che non c'e' SHALL essere un errore `Retri
 #### Scenario: Retrieve durante il caricamento di un modulo
 - **WHEN** il codice di modulo di `geo/avvio` chiama `Retrieve` su un file che contiene `i geo.dati.punto`
 - **THEN** il modulo caricato e' `geo/dati`, cercato dalla cartella del programma
+
+#### Scenario: classe di una libreria
+- **WHEN** il file contiene `i tui.Lista`, il programma non importa `tui` e `tui.pcd` c'e' solo in `lib/`
+- **THEN** `Retrieve` carica `lib/tui.pcd` e restituisce un'istanza di `tui.Lista`
 
 ### Requirement: Errori di formato
 

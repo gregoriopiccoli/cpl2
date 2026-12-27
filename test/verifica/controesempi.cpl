@@ -508,3 +508,10 @@ prova(et.vecchio, 0)
 prova(eventi.Coppia().male)
 prova(eventi.daFuori)
 prova(eventi.daUnModulo)
+-- change modulo-term
+import term_mod
+prova(term_mod.taglia, "x", 1000001)
+prova(term_mod.aspetta, -1)
+prova(term_mod.riempi, "x")
+prova(term_mod.stile)
+prova(term_mod.colore)

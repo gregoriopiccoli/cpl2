@@ -34,6 +34,7 @@ var array[int] a := [3, nil, 1, 2, 4, 5, nil, 1]
 ? a.Sort(rev)
 ? a.Sort()
 
+-- prima i nil, poi i pari ordinati crescenti, poi i dispari
 func int! pp(int a, int b) <Compare[int]> pure
   if a=nil
     result:=iif(b=nil,0,-1)
@@ -42,5 +43,14 @@ func int! pp(int a, int b) <Compare[int]> pure
   else
     var bool a_pari:=(a mod 2)=0
     var bool b_pari:=(b mod 2)=0
+    if a_pari=b_pari
+      result:=iif(a<b,-1,iif(a=b,0,1))
+    elseif a_pari  
+      result:=-1
+    else
+      result:=1
+    end
   end       
 end
+
+? a.Sort(pp)

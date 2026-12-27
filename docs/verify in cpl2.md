@@ -25,6 +25,7 @@ reali. Il modulo degli esempi si chiama `m`.
 ./verify prog.pcd             # il .pcd si puo' omettere: ./verify prog
 ./verify --all prog           # elenca anche gli obblighi dimostrati
 ./verify --solver /path/z3 prog
+./verify --path ../comuni prog  # cerca anche li' i moduli importati (-p, ripetibile)
 ./verify --no-overflow prog     # non controlla gli overflow degli interi
 ./verify --types prog           # solo i tipi dedotti delle variabili dichiarate con ? o any
 ./verify --effects prog         # solo le variabili del modulo che ogni funzione legge e modifica
@@ -33,7 +34,8 @@ reali. Il modulo degli esempi si chiama `m`.
 - **Ingresso:** il `.pcd` compilato, non il sorgente. `verify` non scrive file. Legge anche i
   `.pcd` dei moduli che il programma importa (e quelli che importano loro), trovati come li trova
   l'interprete: il nome puntato diventa un percorso relativo alla directory del `.pcd` che fa
-  l'`import` (`a.b` -> `a/b.pcd`); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os` non si cercano. I moduli
+  l'`import` (`a.b` -> `a/b.pcd`), poi le cartelle di `--path` e `lib` accanto a `verify`
+  (`docs/moduli in cpl2.md` 7.1); i moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os`, `term` non si cercano. I moduli
   letti non si verificano: servono per le chiamate e i nomi del programma (sezione 5.4). Un `.pcd` più
   vecchio del suo `.cpl` si usa com'è, con una nota su stderr: `verify: note: ./q.pcd is older than
   ./q.cpl` (ricompilarlo, o usare `--jit` nell'interprete).
@@ -1104,7 +1106,7 @@ parametri.
 int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>`): quelli di `builtin`, i
 metodi di `str`, `array`, `dict`, `tuple`, `date`, `datetime`, `clocktime` su un valore di cui sa il
 genere (una costante, un parametro o una variabile di quel tipo, il risultato di un altro built-in) e
-le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os` lette dal simbolo del loro `import`. Una chiamata
+le funzioni dei moduli nativi `math`, `time`, `file`, `param`, `socket`, `ipc`, `zip`, `os`, `term` lette dal simbolo del loro `import`. Una chiamata
 con argomenti posizionali dà:
 
 1. l'obbligo **`argument p of f`** per ogni parametro, con le regole che l'interprete applica
@@ -1115,9 +1117,9 @@ con argomenti posizionali dà:
    abbina come l'interprete: un parametro con default saltato vale il suo default); un `@v` passato a
    un built-in è sempre un errore;
 3. un risultato qualunque del **tipo dichiarato**, mai `nil` tranne per un risultato `any` e per
-   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param`, `param.Val`, `file.Time`, `os.ReadOnly`, `os.Exec`, `os.Wait` e `os.UserName`; `Keys()` è un `array[str]`;
+   `file.Open` (che dà `nil` quando il file non si apre), le letture di un `Socket`, `zip.Open`, `zip.Crc32`, `Zip.OpenFile`, `ipc.Register`, `ipc.Object`, `param.Param`, `param.Val`, `file.Time`, `os.ReadOnly`, `os.Exec`, `os.Wait`, `os.UserName`, `term.Key`, `term.Width`, `term.Height`, `term.MouseRow` e `term.MouseCol`; `Keys()` è un `array[str]`;
 4. **nessun effetto** se il built-in è puro: le variabili del modulo restano come sono.
-   `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc`, `zip` e `os` e i metodi di `File`, `Pipe`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
+   `typecheck`, le funzioni di `time`, `file`, `socket`, `ipc`, `zip`, `os` e `term` (tranne `TextWidth` e `Fit`) e i metodi di `File`, `Pipe`, `Socket`, `Zip` e `Server` sono chiamate con effetti;
 5. l'obbligo **`pre of f`** per ogni condizione sul **valore** degli argomenti che il built-in
    controlla (l'errore dell'interprete è nella colonna a destra), e **`overflow`** per le funzioni di
    `math` che danno un intero troppo grande (`Abs`, `Sqr`, `Gcd`, `Lcm`, `Pow`).
@@ -1137,6 +1139,8 @@ con argomenti posizionali dà:
 | `math.Sqrt`, `Ln`, `Log`, `Log2`, `Arcsin`, `Arccos`, `Sin`, `Cos`, `Tan`, `Pow` | l'argomento nel dominio | `Sqrt: argument out of domain: -1.0` |
 | `math.Floor`, `Ceil`, `Round`, `Trunc`, `Sign` | un float che sta in un `int` | `Round: the value does not fit an int: inf` |
 | `math.Clamp(x, low, high)` | `low <= high` | `Clamp: low is greater than high` |
+| `term.Key(timeout)`, `term.Fit(text, width, fill)` | `timeout >= 0`; `0 <= width <= 1000000`, `fill` un carattere solo | `Fit: width is negative` |
+| `term.Style(name, fore, back)` | `name` un carattere, non lo spazio; colori che esistono | `Style: unknown color: giallo` |
 
 **`a.Sort(f)`** dà l'obbligo `argument order of array.Sort`: `proved` se `f` è una func del modulo che dichiara `<Compare[X]>`, con `X`
 adatto agli elementi di `a`; `refuted` se non lo dichiara, se `X` non va bene o se non è una funzione; `not proved` se `verify` non

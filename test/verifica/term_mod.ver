@@ -1,0 +1,25 @@
+term_mod:8: pre of term.Key proved
+term_mod:8: type of result not proved
+  found nil, expected str!
+term_mod:11: type of result not proved
+  found nil, expected int!
+term_mod:12: type of result proved
+term_mod:14: type of result not proved
+  found nil, expected int!
+term_mod:15: type of result proved
+term_mod:20: pre of term.Fit proved
+term_mod:25: pre of term.Fit refuted
+  counterexample: t = <other value>, n = 1000001
+term_mod:28: pre of term.Fit proved
+term_mod:31: pre of term.Key refuted
+  counterexample: ms = -1
+term_mod:31: type of result proved
+term_mod:34: pre of term.Fit proved
+term_mod:34: pre of term.Fit refuted
+  counterexample: t = <other value>
+term_mod:37: pre of term.Style refuted
+term_mod:40: pre of term.Style refuted
+term_mod:50: argument lines of term.Draw proved
+term_mod:51: type of k proved
+term_mod:54: assert proved
+verify: 10 proved, 5 refuted, 3 not proved

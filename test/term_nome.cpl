@@ -1,0 +1,10 @@
+-- term non e' una parola riservata (change modulo-term): chi non importa il modulo usa il nome come vuole
+var int! term := 3
+? term
+class Schermo
+  var int! os := 4
+  proc zip()
+    ? "zip ", os
+  end
+end
+Schermo().zip()

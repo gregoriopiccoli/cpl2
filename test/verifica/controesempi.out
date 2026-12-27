@@ -336,3 +336,8 @@ eventi:9: pre: nuovo = gradi
 eventi:98: mossa: the invariant of line 88 of eventi.Coppia is false
 eventi:127: event cambiato can be emitted only by eventi.Termometro
 eventi:130: event pronto can be emitted only by eventi_q
+term_mod:25: Fit: width is too large
+term_mod:31: Key: timeout is negative
+term_mod:34: Fit: fill must be one character, one column wide
+term_mod:37: Style: name must be one character, not a space
+term_mod:40: Style: unknown color: giallo

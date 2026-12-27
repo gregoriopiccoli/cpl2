@@ -6,8 +6,8 @@
 // verifica da sole, con file veri.
 //
 // Portabile fra Linux e Windows (MinGW-w64): si usa la libreria standard C++ per tutto quello che
-// offre (std::filesystem per file, date e percorsi, argv[0] per trovare il compilatore,
-// std::system per lanciarlo). I rami _WIN32 sono solo tre: il nome compiler.exe, la quotatura del
+// offre (std::filesystem per file, date e percorsi, std::system per lanciare il compilatore, che lo
+// trova ricerca.cpp). I rami _WIN32 sono solo due: la quotatura del
 // comando per la shell e la lettura del codice d'uscita di std::system.
 
 #ifndef CPL2_JIT_CPP
@@ -47,24 +47,6 @@ inline std::filesystem::path jitSorgente(const std::filesystem::path& pcd){
   std::filesystem::path cpl(pcd);
   cpl.replace_extension(".cpl");
   return cpl;
-}
-
-// il compilatore: l'eseguibile accanto all'interprete. La libreria standard non sa dove sta
-// l'eseguibile corrente, quindi si usa il percorso con cui l'interprete e' stato lanciato
-// (argv[0]); senza directory (interprete trovato nel PATH) si cerca nella directory corrente.
-inline std::filesystem::path jitCompilatore(const char* argv0){
-  std::error_code ec;
-  std::filesystem::path dir;
-  if (argv0!=nullptr && *argv0!='\0') {
-    std::filesystem::path a(argv0);
-    if (a.has_parent_path()) dir=std::filesystem::absolute(a,ec).lexically_normal().parent_path();
-  }
-  if (dir.empty()) dir=std::filesystem::current_path(ec);
-#ifdef _WIN32
-  return dir/"compiler.exe";
-#else
-  return dir/"compiler";
-#endif
 }
 
 // un argomento della riga di comando protetto per la shell di std::system

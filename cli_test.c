@@ -21,11 +21,13 @@
 
 // la tabella di prova: un flag con tre grafie e un'opzione con valore, cosi' da
 // coprire tutte le forme che il modulo deve riconoscere
-#define NOPZIONI_TEST 2
+#define NOPZIONI_TEST 3
 
 typedef struct {
 	int bench;
 	const char* out;
+	const char* valori[9];
+	cliLista path;
 	cliOpzione tab[NOPZIONI_TEST];
 } ambienteTest;
 
@@ -50,6 +52,14 @@ static void ambienteInizia(void){
 	a.tab[1].descrizione="scrive il risultato su";
 	a.tab[1].tipo=CLI_VALORE;
 	a.tab[1].dest=&a.out;
+	a.path.v=a.valori;
+	a.path.n=0;
+	a.tab[2].lungo="path";
+	a.tab[2].corto='p';
+	a.tab[2].alias=NULL;
+	a.tab[2].descrizione="una cartella in piu', ripetibile";
+	a.tab[2].tipo=CLI_LISTA;
+	a.tab[2].dest=&a.path;
 }
 
 // scandisce argv[0]="prog" seguito dagli n argomenti dati, azzerando ogni volta
@@ -206,6 +216,12 @@ int main(void){
 	// raccolti, cosi' nessuno strumento li traduce per meta'
 	scansiona(2,"-z","fib.pcd");
 	verifica("l'errore ferma la scansione",s.errore==CLI_ERRORE_SCONOSCIUTA&&nPos==0);
+
+	// --- un'opzione ripetibile (change cartella-lib): i valori nell'ordine
+	scansiona(6,"--path","x","-p","y","--path=z","fib.pcd");
+	verifica("opzione ripetuta",s.errore==CLI_ERRORE_NESSUNO&&a.path.n==3&&strcmp(a.valori[0],"x")==0&&strcmp(a.valori[1],"y")==0&&strcmp(a.valori[2],"z")==0&&nPos==1);
+	scansiona(1,"-p");
+	verifica("opzione ripetibile senza valore",s.errore==CLI_ERRORE_VALORE&&a.path.n==0);
 
 	// --- le istruzioni d'uso nascono dalla tabella (D8)
 	{

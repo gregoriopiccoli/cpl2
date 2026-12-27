@@ -8,6 +8,7 @@
 // temporanea con uno spazio nel nome. Le date si impostano con std::filesystem, quindi il test
 // non dipende dall'orologio ne' da script di shell.
 
+#include "ricerca.cpp"
 #include "jit.cpp"
 #include "pcodes.h"                                   // PCODE_VERSIONE: l'intestazione attesa
 #include <chrono>
@@ -72,14 +73,9 @@ int main(int argc,char** argv){
   verifica(jitPercorsoProgramma("./x")==fs::path("./x.pcd"),"./x -> ./x.pcd");
   verifica(jitSorgente("a/b.pcd")==fs::path("a/b.cpl"),"sorgente di a/b.pcd");
 
-  // --- jitCompilatore: accanto all'interprete, o nella directory corrente
-#ifdef _WIN32
-  const char* nomeComp="compiler.exe";
-#else
-  const char* nomeComp="compiler";
-#endif
-  verifica(jitCompilatore("bin/interpreter")==fs::absolute("bin")/nomeComp,"compilatore accanto a bin/interpreter");
-  verifica(jitCompilatore("interpreter")==fs::current_path()/nomeComp,"compilatore nella directory corrente");
+  // --- il compilatore: accanto all'eseguibile vero, qualunque sia argv[0]
+  verifica(ricerca::programma("altrove/jit_test","compiler").parent_path()==ricerca::eseguibile("altrove/jit_test").parent_path(),"compilatore accanto all'eseguibile");
+  verifica(ricerca::programma("jit_test","compiler").stem()=="compiler","nome del compilatore");
 
   // --- jitPrepara su file veri, in una directory con uno spazio nel nome
   fs::path dir=fs::temp_directory_path()/"cpl2 jit_test";

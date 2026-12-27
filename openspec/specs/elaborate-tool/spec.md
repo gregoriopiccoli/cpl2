@@ -314,3 +314,19 @@ Al posto di `reads ?` e `modifies ?` di un metodo `elaborate` SHALL scrivere anc
 #### Scenario: un metodo con un attributo
 - **WHEN** `func int! add1(int! i) reads ? modifies ?` esegue `xxx := yyy` e `zzz := xxx`, con `zzz` attributo
 - **THEN** la firma diventa `func int! add1(int! i) reads xxx, yyy modifies this.zzz, xxx`
+
+### Requirement: I programmi che usano term non si eseguono da soli
+
+Se il programma o un modulo importato importa `term`, `elaborate` SHALL eseguire test e leggi solo con `--run`, e altrimenti SHALL dire perche' non li ha eseguiti.
+
+#### Scenario: senza --run
+- **WHEN** `elaborate` esamina un programma che importa `term`
+- **THEN** non lo esegue e scrive `not run: the program uses the module term (--run to run it)`
+
+### Requirement: Moduli di libreria in elaborate
+
+`elaborate` SHALL trovare i moduli importati come l'interprete, comprese le cartelle di `--path` e `lib`, e passare quelle cartelle a `verify` e all'interprete. Un programma che usa `file`, `socket`, `ipc`, `zip`, `os` o `term` attraverso un modulo di libreria SHALL non essere eseguito senza `--run`.
+
+#### Scenario: la libreria usa i file
+- **WHEN** il programma importa `archivio`, che sta in `lib/` ed esegue `import file`, e si lancia `elaborate` senza `--run`
+- **THEN** il rapporto contiene `not run: the program uses the module file (--run to run it)`

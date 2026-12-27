@@ -789,7 +789,8 @@ p.Push(4)
 senza prefisso. Un `import` si scrive su una riga propria, di solito in cima. `import geo.base` carica `geo/base.cpl` (il
 simbolo è `base`); dentro `geo/` si scrive `import base`, ed è lo stesso modulo. Errori e stampe usano il nome completo,
 `geo.base`. `module local`, prima istruzione di `geo/base.cpl`, lo rende interno: lo importano solo i moduli di `geo/` e
-`geo.cpl`; per gli altri l'errore è `module geo.base is local to geo`.
+`geo.cpl`; per gli altri l'errore è `module geo.base is local to geo`. Un modulo che non è accanto a chi lo importa si cerca nelle cartelle
+di `--path` (`./interpreter -p ../comuni prog`, ripetibile) e poi in `lib/`, accanto all'interprete.
 
 ```cpl2 file=geo.cpl
 const float! PI2 := 6.28
@@ -858,11 +859,16 @@ true false
   nome è usato), `ipc.Serve()` serve le chiamate finché ci sono server (`ipc.Serve(ms)` al massimo `ms` millisecondi), `s.Unregister()` la toglie. Di là:
   `var ipc.Proxy c := ipc.Object("conto")` (`nil` se non c'è; `timeout := ms`), poi `c.Versa(5)`. Argomenti e risultati sono copie, niente `@x`; un errore
   del metodo arriva a chi chiama. `ipc.Servers(group := "g")` è l'elenco dei nomi.
+- **`term`** (terminale a schermo intero): `term.Open(mouse := false)` (`false` se non c'è un terminale), poi a ogni giro `term.Draw(righe, stili, riga, colonna)`
+  con **tutto** lo schermo come `array[str]`, e `k := term.Key()`: un carattere, o `enter`, `esc`, `tab`, `backspace`, `up`, `pagedown`, `f1`, `ctrl-s`, `shift-tab`,
+  `resize`, `click` (con `term.MouseRow()`, `term.MouseCol()`); `term.Key(ms)` dà `nil` se il tempo scade. `stili` ha per ogni riga un nome di stile per carattere:
+  `term.Style("t", fore := "yellow", back := nil, bold := true)`. `term.Width()`, `term.Height()`; per incolonnare `term.Fit(testo, colonne)` e
+  `term.TextWidth(testo)`, non `Len`. `term.Close()` alla fine; le `?` fatte intanto compaiono dopo.
 - Sempre disponibili: `At`, `RAt`, `Asc`, `Chr`, `Str`, `MakeDate`, `MakeDateTime`, `MakeClockTime`.
-- Non ci sono lettura da tastiera, espressioni regolari, JSON.
+- Non ci sono lettura di una riga da tastiera, espressioni regolari, JSON.
 
 Le firme complete, con un esempio per ogni funzione, sono in `nativi/builtin.cpl`, `nativi/math.cpl`, `nativi/file.cpl`,
-`nativi/param.cpl`, `nativi/socket.cpl`, `nativi/ipc.cpl`, `nativi/zip.cpl`, `nativi/os.cpl` e `nativi/time.cpl`.
+`nativi/param.cpl`, `nativi/socket.cpl`, `nativi/ipc.cpl`, `nativi/zip.cpl`, `nativi/os.cpl`, `nativi/term.cpl` e `nativi/time.cpl`.
 
 ## 13. Funzioni utili da copiare
 

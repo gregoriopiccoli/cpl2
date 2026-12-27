@@ -45,10 +45,12 @@ static int theTestPassati=0,theTestFalliti=0,theLeggiSaltate=0;
 using namespace gc;
 
 #include "cli.c"
+#include "ricerca.cpp"
 #include "jit.cpp"
 #include "predefiniti.h"           // generato: il p-code di predefiniti.cpl (change sort-e-compare)
 #include "rete.h"                // il codice di rete del modulo socket, compilato a parte
 #include "archivio.h"            // gli archivi del modulo zip, compilato a parte
+#include "terminale.h"           // tasti, schermo e mouse: term, compilato a parte
 #include "sistema.h"             // file, cartelle, programmi lanciati e canali: os e file.Pipe, compilato a parte
 #include "libreria.cpp"          // le librerie native dei moduli (change librerie-native)
 #ifdef _WIN32
@@ -1726,13 +1728,20 @@ public:
   string currentDir;                       // la cartella del modulo in esecuzione: da li' partono i suoi import
   string prefisso;                         // il nome completo di quella cartella, col punto in fondo ("geo."); vuoto per il programma
   string dirProgramma;                     // la cartella del programma principale
+  // change cartella-lib: le cartelle di --path e lib/ (ricerca.cpp). Un modulo appartiene a quella in cui la ricerca l'ha
+  // trovato, contata da 1; 0 la cartella del programma. Il suo nome completo parte da li'
+  vector<string> radici;
+  int radice=0;                            // quella del modulo in esecuzione
+  struct origineModulo {int radice=0;string pcd;};
+  ankerl::unordered_dense::map<string,origineModulo> origini;   // per nome completo, come modules
   // dei valori che esistono sempre
   // metodi del sistema 
   sys(): currentDir("."), dirProgramma(".") {}
-  void iniziaProgramma(const string& fn){currentDir=dirProgramma=dirOfPath(fn);prefisso.clear();}
+  void iniziaProgramma(const string& fn){currentDir=dirProgramma=dirOfPath(fn);prefisso.clear();radice=0;}
   virtual ~sys(){release();};
   moduleObj* loadModule(string name, const contextObj* chi=nullptr);   // chi importa; nullptr = Retrieve, nessun controllo
-  moduleObj* caricaModulo(const string& name, const string& path, const string& pre, const contextObj* chi=nullptr);   // pre: il prefisso dei suoi import
+  bool cerca(const string& nome,string& completo,string& pcd,int& rad) const;   // il file di un import; false = in nessuna cartella
+  moduleObj* caricaModulo(const string& name, const string& path, const string& pre, const contextObj* chi=nullptr, int rad=0);   // pre: il prefisso dei suoi import
   void unloadModules();
   int execModule(string name);
   // 
@@ -1743,6 +1752,7 @@ public:
 		c->release(); 
 	}
 	modules.clear();
+	origini.clear();
 	for(auto& [k,c]:nativi) c->release();
 	nativi.clear();
   }
@@ -1754,9 +1764,10 @@ sys theSys;
 // da dove partono gli import, cartella e prefisso insieme: ripristinati all'uscita, anche per un'eccezione
 class guardiaCartella {
   string dir=theSys.currentDir,pre=theSys.prefisso;
+  int rad=theSys.radice;
 public:
-  guardiaCartella(const string& d,const string& p){theSys.currentDir=d;theSys.prefisso=p;}
-  ~guardiaCartella(){theSys.currentDir=dir;theSys.prefisso=pre;}
+  guardiaCartella(const string& d,const string& p,int r=0){theSys.currentDir=d;theSys.prefisso=p;theSys.radice=r;}
+  ~guardiaCartella(){theSys.currentDir=dir;theSys.prefisso=pre;theSys.radice=rad;}
   guardiaCartella(const guardiaCartella&)=delete;
 };
 
@@ -1769,15 +1780,8 @@ string sys::dirOfPath(const string& fn) const {
 }
 
 string sys::modulePathFor(const string& name, const string& baseDir) const {
-  // trasforma una specifica di modulo del tipo a.b.c in una path di caricamento del pcd dalla cartella di default del sistema	
-  string path = name;
-  for (size_t i = 0; i < path.size(); i++) {
-    if (path[i] == '.') path[i] = '/';
-  }
-  path += ".pcd";
-  if (baseDir == "/") return "/" + path;
-  if (!baseDir.empty() && baseDir != ".") path = baseDir + "/" + path;
-  return sistema::daIniziale(path);                       // la stessa anche dopo os.Cd (change modulo-os)
+  // il .pcd del modulo a.b.c dalla cartella baseDir, la stessa anche dopo os.Cd (change modulo-os)
+  return sistema::daIniziale(ricerca::percorso(name,baseDir));
 }
 
 // --- il ciclo di esecuzione dei pcode ---
@@ -2000,10 +2004,13 @@ bool withType::valuta(interp& i,const obj* valore) const {
 
 // change moduli-locali: un modulo interno (module local) lo importano solo i moduli della sua cartella e la
 // facciata, il modulo che ha il nome della cartella. pre = la cartella del modulo; quella di chi importa e'
-// theSys.prefisso, perche' un import gira solo nel codice di modulo
-__attribute__((noinline,cold)) static void controllaModuloLocale(const string& nome,const string& pre,const contextObj* chi){
-  if (chi==nullptr || pre==theSys.prefisso || chi->getName()+"."==pre) return;
-  throw domain_error("module "+nome+" is local to "+pre.substr(0,pre.size()-1));
+// theSys.prefisso, perche' un import gira solo nel codice di modulo. Cartelle di radici diverse (change cartella-lib) si
+// confrontano sul disco: quella del programma e lib/ hanno tutte e due il prefisso vuoto
+__attribute__((noinline,cold)) static void controllaModuloLocale(const string& nome,const string& pcd,const string& pre,int rad,const contextObj* chi){
+  if (chi==nullptr) return;
+  if (rad==theSys.radice) {if (pre==theSys.prefisso || chi->getName()+"."==pre) return;}
+  else if (ricerca::stessaCartella(ricerca::cartellaDi(pcd),theSys.currentDir)) return;
+  throw domain_error("module "+nome+" is local to "+(pre.empty()?ricerca::cartellaDi(pcd):pre.substr(0,pre.size()-1)));
 }
 
 static bool theParamImportato=false;       // qualcuno ha importato param: unloadModules non lo azzera (change modulo-param)
@@ -2024,9 +2031,40 @@ moduleObj* sys::loadModule(string name, const contextObj* chi) {
     nativi[name] = ctx;
     return ctx;
   }
-  size_t punto = name.find_last_of('.');
-  string pre = punto == string::npos ? prefisso : prefisso+name.substr(0,punto+1);
-  return caricaModulo(prefisso+name, modulePathFor(name, currentDir), pre, chi);
+  // gia' caricato dalla cartella di chi importa: niente ricerca
+  string completo=prefisso+name, pcd;
+  int rad=radice;
+  if (modules.count(completo) && origini[completo].radice==radice) return caricaModulo(completo,origini[completo].pcd,ricerca::prefisso(completo),chi,rad);
+  if (!cerca(name,completo,pcd,rad) && !radici.empty()) {
+	// un messaggio solo con tutti i posti provati; senza altre cartelle resta quello di caricaModulo
+	cerr << "cannot open p-code file: " << pcd << " (nor ";
+	if (jitOpzione) cerr << jitSorgente(pcd).string() << ", ";
+	for (size_t i=0;i<radici.size();i++) cerr << (i?", ":"") << ricerca::percorso(name,radici[i]);
+	cerr << ")" << endl;
+	return nullptr;
+  }
+  auto stesso=modules.find(completo);
+  if (stesso!=modules.end() && !ricerca::stessoFile(origini[completo].pcd,pcd))
+	throw domain_error("module "+completo+" is already loaded from "+origini[completo].pcd+", cannot load "+pcd);
+  if (stesso==modules.end() && !radici.empty())            // lo stesso file raggiunto da un'altra radice ha un altro nome
+	for (auto& [n,o]:origini) if (o.radice!=rad && ricerca::stessoFile(o.pcd,pcd)) {completo=n;rad=o.radice;pcd=o.pcd;break;}
+  return caricaModulo(completo, pcd, ricerca::prefisso(completo), chi, rad);
+}
+
+// change cartella-lib: prima la cartella di chi importa, poi le radici. Se non c'e' resta il file della prima
+bool sys::cerca(const string& nome,string& completo,string& pcd,int& rad) const {
+  completo=prefisso+nome;
+  rad=radice;
+  pcd=modulePathFor(nome,currentDir);
+  if (radici.empty()) return true;                         // un posto solo: se manca lo dice chi lo apre
+  if (ricerca::presente(pcd)) return true;
+  string altro;
+  int r=ricerca::inRadici(nome,radici,altro);
+  if (r==0) return false;
+  completo=nome;
+  rad=r;
+  pcd=altro;
+  return true;
 }
 
 // carica ed esegue il p-code di path come modulo di nome completo name, e lo mette in cache sotto quel
@@ -2135,19 +2173,19 @@ __attribute__((noinline)) static void eseguiProgramma(contextObj* ctx, pcodeProg
 }
 
 
-moduleObj* sys::caricaModulo(const string& name, const string& modPath, const string& pre, const contextObj* chi) {
+moduleObj* sys::caricaModulo(const string& name, const string& modPath, const string& pre, const contextObj* chi, int rad) {
   // un modulo gia' in cache si tiene: niente lettura, niente --jit, niente nuova esecuzione.
   // Sovrascriverlo lascerebbe il vecchio bloccato e irraggiungibile (era il caso di -t)
   auto gia = modules.find(name);
   if (gia != modules.end()) {
-    if (gia->second->interno()) controllaModuloLocale(name,pre,chi);
+    if (gia->second->interno()) controllaModuloLocale(name,modPath,pre,rad,chi);
     return gia->second;
   }
   if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
   if (loaded && prg->locale) {                            // prima di eseguirlo e di metterlo in cache
-    try {controllaModuloLocale(name,pre,chi);}
+    try {controllaModuloLocale(name,modPath,pre,rad,chi);}
     catch (...) {delete prg;throw;}
   }
   if (!loaded || !collegaNative(*prg,modPath)) {
@@ -2159,7 +2197,8 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath, const st
   prg->modulo = ctx;                                      // thismodule
   ctx->lock();
   modules[name] = ctx;
-  guardiaCartella g(dirOfPath(modPath), pre);
+  origini[name] = {rad,modPath};
+  guardiaCartella g(dirOfPath(modPath), pre, rad);
   eseguiProgramma(ctx, prg);
   return ctx;
 }
@@ -4991,6 +5030,156 @@ static const int theOsNomi=(
   moduliNativi()["os"].push_back({"PLATFORM_UNIX",[]()->obj*{return new strObj("UNIX");}}),
   1);
 
+END_NATIVE_MODULE
+
+// --- il modulo term (change modulo-term): il terminale a schermo intero. Tasti, celle e sequenze stanno in terminale.cpp,
+// che non conosce l'interprete. Con il terminale aperto quello che il programma stampa si tiene fino a Close
+class uscitaTrattenuta: public std::streambuf {
+  int uscita;
+  virtual int overflow(int c) override {
+	char b=(char)c;
+	if (c!=EOF) terminale::trattieni(&b,1,uscita);
+	return 0;
+  }
+  virtual std::streamsize xsputn(const char* s,std::streamsize n) override {terminale::trattieni(s,n,uscita);return n;}
+public:
+  std::streambuf* prima=nullptr;                           // quello di cout o cerr, mentre e' sostituito
+  explicit uscitaTrattenuta(int u):uscita(u){}
+  void metti(std::ostream& o){if (terminale::eTerminale(uscita)) prima=o.rdbuf(this);}
+  void togli(std::ostream& o){if (prima!=nullptr) {o.rdbuf(prima);prima=nullptr;}}
+};
+static uscitaTrattenuta theCoutTrattenuto(1), theCerrTrattenuto(2);
+static void termChiudi(){
+  terminale::chiudi();                                     // scrive anche quello che era trattenuto
+  theCoutTrattenuto.togli(cout);
+  theCerrTrattenuto.togli(cerr);
+}
+// fine del programma, di un giro di -b, di un pezzo di -i
+static void terminaTerm(){
+  termChiudi();
+  terminale::finisci();
+}
+static void termAperto(const char* chi){
+  if (!terminale::aperto()) throw domain_error(string(chi)+": the terminal is not open");
+}
+// le righe di Draw; nil vale vuoto. Senza -c nell'array puo' esserci altro
+static vector<string> termRighe(arrayObj* a,const char* nome){
+  vector<string> r;
+  if (a==nullptr) return r;
+  r.reserve(a->elementi().size());
+  for (obj* o:a->elementi()) {
+	const strObj* s=dynamic_cast<const strObj*>(o);
+	if (s==nullptr && o!=theNil.get()) throw domain_error(string("Draw: ")+nome+": value "+o->print()+" is not compatible with type str");
+	r.push_back(s==nullptr?"":s->value);
+  }
+  return r;
+}
+static int termColore(const std::optional<string>& c){
+  if (!c) return -1;
+  int n=terminale::colore(*c);
+  if (n<0) throw domain_error("Style: unknown color: "+*c);
+  return n;
+}
+
+NATIVE_MODULE(term)
+
+BUILTIN_FUNC(bool, Open, (P_NOTBOOL_DEF(ctrl_c, false), P_NOTBOOL_DEF(mouse, false)))
+  if (terminale::aperto()) throw domain_error("Open: the terminal is already open");
+  cout.flush();
+  cerr.flush();
+  fflush(stdout);
+  termChiudi();                                            // un segnale che non ha fermato il programma puo' averlo chiuso
+  if (!terminale::apri(ctrl_c,mouse)) RETURN_BOOL(false);
+  theCoutTrattenuto.metti(cout);
+  theCerrTrattenuto.metti(cerr);
+  RETURN_BOOL(true);
+END_BUILTIN(Open)
+
+BUILTIN_PROC(Close, ())
+  termChiudi();
+END_BUILTIN(Close)
+
+BUILTIN_FUNC(bool, Opened, ())
+  RETURN_BOOL(terminale::aperto());
+END_BUILTIN(Opened)
+
+BUILTIN_FUNC(str, Error, ())
+  RETURN_STR(terminale::errore);
+END_BUILTIN(Error)
+
+// verify ripete questa condizione: condizioniBI in verify.cpp
+BUILTIN_FUNC(str, Key, (P_INT(timeout)))
+  if (timeout && *timeout<0) throw domain_error("Key: timeout is negative");
+  termAperto("Key");
+  string k;
+  terminale::esito e=terminale::tasto(timeout?*timeout:-1,k);
+  if (e==terminale::PERSO) throw domain_error("Key: the terminal is gone");
+  if (e==terminale::SCADUTO) RETURN_NIL;
+  RETURN_STR(k);
+END_BUILTIN(Key)
+
+BUILTIN_FUNC(int, MouseRow, ())
+  if (terminale::mouseRiga<0) RETURN_NIL;
+  RETURN_INT(terminale::mouseRiga);
+END_BUILTIN(MouseRow)
+
+BUILTIN_FUNC(int, MouseCol, ())
+  if (terminale::mouseColonna<0) RETURN_NIL;
+  RETURN_INT(terminale::mouseColonna);
+END_BUILTIN(MouseCol)
+
+BUILTIN_FUNC(int, Width, ())
+  int c,r;
+  if (!terminale::dimensioni(c,r)) RETURN_NIL;
+  RETURN_INT(c);
+END_BUILTIN(Width)
+
+BUILTIN_FUNC(int, Height, ())
+  int c,r;
+  if (!terminale::dimensioni(c,r)) RETURN_NIL;
+  RETURN_INT(r);
+END_BUILTIN(Height)
+
+BUILTIN_PROC(Draw, (P_ARRAY_STR(lines), P_ARRAY_STR(styles), P_INT(row), P_INT(col)))
+  termAperto("Draw");
+  string ignoto;
+  if (!terminale::disegna(termRighe(lines,"lines"),termRighe(styles,"styles"),row?*row:-1,col?*col:-1,ignoto))
+	throw domain_error("Draw: unknown style: "+ignoto);
+END_BUILTIN(Draw)
+
+// verify ripete la condizione su name: condizioniBI in verify.cpp
+BUILTIN_PROC(Style, (P_NOTSTR(name), P_STR(fore), P_STR(back), P_NOTBOOL_DEF(bold, false), P_NOTBOOL_DEF(underline, false), P_NOTBOOL_DEF(reverse, false)))
+  char32_t c=0;
+  if (name.empty() || name==" " || cpl2::testo::utf8Carattere(name,0,c)!=(int)name.size()) throw domain_error("Style: name must be one character, not a space");
+  terminale::stile s;
+  s.fore=termColore(fore);
+  s.back=termColore(back);
+  s.grassetto=bold;
+  s.sottolineato=underline;
+  s.inverso=reverse;
+  terminale::definisci(c,s);
+END_BUILTIN(Style)
+
+// le due che servono a chi compone le righe in una func pura: non toccano il terminale
+namespace puro_term {
+static const bool bi_puro=true;
+
+BUILTIN_FUNC(int, TextWidth, (P_NOTSTR(text)))
+  int64_t n=terminale::larghezza(text);
+  if (n<0) throw domain_error("TextWidth: invalid UTF-8 string");
+  RETURN_INT(n);
+END_BUILTIN(TextWidth)
+
+// verify ripete la condizione su width: condizioniBI in verify.cpp
+BUILTIN_FUNC(str, Fit, (P_NOTSTR(text), P_NOTINT(width), P_NOTSTR_DEF(fill, " ")))
+  if (width<0) throw domain_error("Fit: width is negative");
+  if (width>1000000) throw domain_error("Fit: width is too large");
+  char32_t c=0;
+  if (fill.empty() || cpl2::testo::utf8Carattere(fill,0,c)!=(int)fill.size() || terminale::larghezza(fill)!=1) throw domain_error("Fit: fill must be one character, one column wide");
+  if (terminale::larghezza(text)<0) throw domain_error("Fit: invalid UTF-8 string");
+  RETURN_STR(terminale::porta(text,width,fill));
+END_BUILTIN(Fit)
+}
 END_NATIVE_MODULE
 
 // --- il modulo math (change modulo-math): funzioni matematiche pure. Gli argomenti float! arrivano
@@ -7895,7 +8084,10 @@ struct lettore {
   static bool moduloDisponibile(const string& nome){
 	if (theSys.modules.count(nome) || moduliNativi().count(nome)) return true;
 	std::error_code ec;
-	string pcd=theSys.modulePathFor(nome,theSys.dirProgramma);
+	guardiaCartella g(theSys.dirProgramma,"");
+	string completo,pcd;
+	int rad;
+	if (!theSys.cerca(nome,completo,pcd,rad)) return false;
 	if (std::filesystem::exists(pcd,ec)) return true;
 	return jitOpzione && std::filesystem::exists(jitSorgente(pcd),ec);
   }
@@ -12793,6 +12985,7 @@ int eseguiELibera(const string& fn){
   int r=runModule(fn);
   terminaIpc();
   eseguiDoneFinali();
+  terminaTerm();
   theSys.unloadModules();
   sistema::tornaIniziale();                               // -b: il giro seguente riparte dalla stessa cartella
   return r;
@@ -12958,6 +13151,7 @@ static int sessione(moduleObj* ctx,const std::filesystem::path& compilatore,cons
     if (r==0) {
       theFaseSessione=FASE_ESECUZIONE;
       eseguiPezzo(ctx,pcd.string(),dir);
+      termChiudi();                                      // il prossimo pezzo si legge dallo stesso terminale
     }
     else if (r<0) cerr << "cannot run the compiler: " << compilatore.string() << endl;
   }
@@ -13081,7 +13275,8 @@ static int benchOpzione=0;
 static int helpOpzione=0;
 static int testOpzione=0;
 static int interattivoOpzione=0;
-#define N_OPT 11
+static cliLista theCartellePath;                          // --path (change cartella-lib)
+#define N_OPT 12
 static const cliOpzione tabOpzioni[N_OPT]={
   {"bench",'b',NULL,"measure the file instead of running it once",CLI_OPZIONE,&benchOpzione},
   {"help",'h',NULL,"print this usage",CLI_OPZIONE,&helpOpzione},
@@ -13093,7 +13288,8 @@ static const cliOpzione tabOpzioni[N_OPT]={
   {"jit",0,NULL,"recompile the .cpl newer than their .pcd before loading",CLI_OPZIONE,&jitOpzione},
   {"interactive",'i',NULL,"read and run cpl2 from standard input, after the file if one is given",CLI_OPZIONE,&interattivoOpzione},
   {"laws",'l',NULL,"run the test statements too (laws and examples), with --contracts",CLI_OPZIONE,&leggiOpzione},
-  {"no-native",0,NULL,"ignore the native libraries of the modules and run their cpl2 bodies",CLI_OPZIONE,&noNativeOpzione}
+  {"no-native",0,NULL,"ignore the native libraries of the modules and run their cpl2 bodies",CLI_OPZIONE,&noNativeOpzione},
+  {"path",'p',NULL,"search this folder too for the imported modules, before lib (can be repeated)",CLI_LISTA,&theCartellePath}
 };
 
 // D8 (libera): l'elenco delle opzioni non e' scritto a mano, arriva dalla stessa
@@ -13140,6 +13336,8 @@ int main(int argc, char** argv){
   interattivoOpzione=0;
   leggiOpzione=0;
   noNativeOpzione=0;
+  vector<const char*> cartelle(argc);
+  theCartellePath={cartelle.data(),0};
   cliInizia(&sc,argc,argv);
   sc.soloPrimo=1;                                          // il resto della riga e' del programma (change modulo-param)
   nPercorsi=cliScansiona(&sc,tabOpzioni,N_OPT,percorsi,N_OPT);
@@ -13166,7 +13364,15 @@ int main(int argc, char** argv){
       theArgomenti[1]=riga[sc.indice-1];
       theArgomenti.insert(theArgomenti.end(),riga.begin()+sc.indice,riga.end());
     }
-    theEseguibile=rete::eseguibile(argv[0]);
+    {auto u=ricerca::eseguibile(argv[0]).u8string();theEseguibile.assign(u.begin(),u.end());}
+  }
+  if (!helpOpzione) {
+    string manca;
+    theSys.radici=ricerca::radici(argv[0],theCartellePath.v,theCartellePath.n,manca);
+    if (!manca.empty()) {
+      cerr << "path not found: " << manca << endl;
+      return 1;
+    }
   }
   bool eseguito=false;                                     // il programma e' partito: serve alla nota sugli argomenti
   // D4: l'help esce qui, prima di pcodePathFor(), quindi non deriva il percorso, non
@@ -13187,7 +13393,7 @@ int main(int argc, char** argv){
     return 1;
   } else if (interattivoOpzione && !testOpzione) {
     // la sessione: il compilatore si cerca prima di eseguire qualsiasi cosa
-    std::filesystem::path comp=jitCompilatore(argv[0]);
+    std::filesystem::path comp=ricerca::programma(argv[0],"compiler");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(comp,ec)) {
       cerr << "jit: compiler not found: " << comp.string() << endl;
@@ -13218,6 +13424,7 @@ int main(int argc, char** argv){
       ctx->lock();
       theSys.modules["stdin"]=ctx;
     }
+    termChiudi();
     if (ctx!=nullptr) rc=sessione(ctx,comp,dir);
   } else {
     // D2: la derivazione resta qui, una volta sola, cosi' la tabella del bench mostra
@@ -13230,7 +13437,7 @@ int main(int argc, char** argv){
         rc=test_cc_translation();                       // -t: non guarda i percorsi
       } else {
         string percorso=jitOpzione?jitPercorsoProgramma(percorsi[0]).string():pcodePathFor(percorsi[0]);
-        if (jitOpzione) theJitCompilatore=jitCompilatore(argv[0]);
+        if (jitOpzione) theJitCompilatore=ricerca::programma(argv[0],"compiler");
         if (leggiOpzione) theNomePrincipale=nomeModulo(percorso);
         if (!benchOpzione)
           rc=runModule(percorso);
@@ -13249,6 +13456,7 @@ int main(int argc, char** argv){
   terminaIpc();                                            // change modulo-ipc: prima dei Done nessuno chiama piu' da fuori
   eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora
   terminaIpc();                                            // un Done potrebbe aver registrato un server
+  terminaTerm();                                           // change modulo-term: da qui gli errori trattenuti si vedono
   if (eseguito && theArgomenti.size()>2 && !theParamImportato) {
     // un'opzione dell'interprete scritta dopo il programma non deve perdersi in silenzio
     cerr << "note: " << nomeModulo(theArgomenti[1]) << " does not import param: its arguments are ignored:";
