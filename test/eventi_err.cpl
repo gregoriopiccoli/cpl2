@@ -1,0 +1,48 @@
+-- Errori degli eventi (change eventi). Si compila soltanto: gli errori a ENDCLASS sono in test/verifica/dichiarazioni/
+-- (c82-c97), quelli presi da un try in eventi.cpl. Qui i casi a mano.
+-- Eseguito con ./interpreter eventi_err stampa 1 e poi, su stderr, con codice 1:
+--   eventi_err:21: module eventi_err: b cannot observe t.finito: eventi_err.T has no event finito
+class T
+  var int! g := 0
+  event cambiato(int! n)
+  proc imposta(int! x)
+    g := x
+    cambiato(x)
+  end
+end
+var T! t := T()
+proc a(int! n) observer t.cambiato
+  ? n
+end
+t.imposta(1)
+
+-- un osservatore di modulo sbagliato
+proc b(int! n) observer t.finito
+end
+
+-- altri errori a runtime (uno alla volta):
+--   proc b(int! n) observer z.cambiato       (senza var z)
+--   end
+--     module eventi_err: b cannot observe z.cambiato: z is not declared
+--   var int! i := 1
+--   proc b(int! n) observer i.cambiato
+--   end
+--     module eventi_err: b cannot observe i.cambiato: the type of i is int!, not a class
+--   import math
+--   proc b() observer math.Pi
+--   end
+--     module eventi_err: b cannot observe math.Pi: module math has no event Pi
+-- errori del compilatore (togliere il commento a uno alla volta; t e' un attributo di tipo T):
+--   func int a(int! n) observer t.cambiato   a func cannot be an observer: 'a' must be a proc
+--   proc [U] a(int! n) observer t.cambiato   a generic proc cannot be an observer
+--   proc Init() observer t.cambiato          Init cannot be an observer
+--   event Init()   (in una classe)            Init cannot be an event
+--   event e(int n) reads nil                 'reads' is not allowed on an event
+--   event e(int n) >> n > 1                  an event cannot have a post condition
+--   event e(int n ...)                       an event cannot have variadic parameters
+--   event e(int n) until old.n > 1           'old' can only be used in a post condition
+--   event e(int n) modifies zz               'zz' is not a variable of this module nor an imported module
+--   event e()
+--   e := 1                                   'e' is a constant and cannot be assigned
+--   event [U] e(U n)                         syntax error: unexpected '[', expected a name
+--   proc a(int! n) observer cambiato         syntax error: unexpected end of line, expected '.'

@@ -204,6 +204,9 @@ pcode* makePCode(int c,const char* s){
 	case P_STORE_INIT:return new pcodeStoreInit(s);
 	case P_EMPTY:return new pcodeEmpty(s);
 	case P_DEFAULT:return new pcodeDefault(s);
+	case P_EVENT:return new pcodeEvent(s);
+	case P_EMITEVENT:if (*s) return new pcodeEmitEvent(s); else return new pcodeNotImpl(P_EMITEVENT,s);
+	case P_OBSERVER:return new pcodeObserver(s);
 	case P_REDEF:return new pcodeRedef(s);
 	case P_LISKOV:return new pcodeLiskov(atoi(s));
 	case P_DELEGATE:return new pcodeDelegate(s);
@@ -1152,6 +1155,7 @@ struct layout {
   // scrive anche nel layout condiviso di una funzione, sempre lo stesso bit per lo stesso nome
   static constexpr char FLAG_COSTANTE=1, FLAG_LOCALE=2;
   static constexpr char FLAG_GUARDATO=4;  // un attributo dentro un with (change stati-classi): si scrive solo nello stato
+  static constexpr char FLAG_OSSERVATO=16;  // la variabile di un observer: scriverla cambia il collegamento (change eventi)
   static constexpr char FLAG_INVARIANTE=8;  // un attributo di una classe con invarianti: dopo una scrittura esterna si controllano (change invarianti)
   mutable vector<char> flag;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
@@ -1171,6 +1175,18 @@ public:
   virtual string print() const override {return "<uninit>";}
 };
 lockgc_ptr<obj> theUninit{new uninitObj()};
+
+// --- gli osservatori di un'istanza o di un modulo (change eventi), in ordine di collegamento ---
+// Li tiene vivi l'osservato (trace). id: mai riusato, cosi' chi gira sa se un collegamento e' ancora quello
+struct legame {long id;obj* chi;int var,evento,proc;};
+struct elencoOsservatori {
+  vector<legame> v;
+  void trace(Tracer& t) {for (legame& l:v) t(l.chi);}
+};
+class contextObj;
+void scriviOsservato(contextObj* c,int pos,obj* value);
+// una proc di una classe o di un modulo che osserva var.evento; le posizioni solo per una classe
+struct osservazione {int proc,var,evento;};
 
 class contextObj : public obj {
 protected:
@@ -1393,16 +1409,24 @@ public:
 	if (j<(int)valori.size() && forma->nomi[j]==intern) dichiaraSlot(j,tipo,value,adattabile);
 	else add(intern,tipo,value);
   }
-  void storeSlot(int pos, obj* value) {
+  // la forma da integrare sempre: solo storeDirect, che e' a ogni scrittura di un attributo da un metodo (gcc smette di
+  // farlo da solo quando si aggiunge un altro chiamante di storeSlot)
+  __attribute__((always_inline)) void storeSlotInLinea(int pos, obj* value) {
 	obj* tipo=tipi[pos];
 	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(forma->nomi[pos],tipo,value);
 	valori[pos]=value;
   }
+  void storeSlot(int pos, obj* value) {storeSlotInLinea(pos,value);}
+  // change eventi: la variabile intern di questo contesto, osservata, e' passata da prima a dopo
+  virtual void ricollega(int intern,obj* prima,obj* dopo) {}
   virtual void store(int intern, obj* value) override {
 	int pos=posizioneDi(intern);
 	if (pos>=0) {
-	  if (costanteSlot(pos)) erroreCostante(intern);
+	  if (char f=flagSlot(pos)) {
+		if (f&layout::FLAG_COSTANTE) erroreCostante(intern);
+		if (f&layout::FLAG_OSSERVATO) {scriviOsservato(this,pos,value);return;}
+	  }
 	  storeSlot(pos,value);
 	}
 	else superlevel->store(intern,value);
@@ -1515,7 +1539,7 @@ __attribute__((noinline,cold)) void pcodeProgram::sistemaControlli(){
 	for (;f<prg.size();f++) {
 	  int d=prg[f]->getCode();
 	  if (d==P_PRE || d==P_POST || d==P_ASSERT || d==P_ASSUME || d==P_INVARIANT || d==P_STATE || d==P_STATE_PRE ||
-		  d==P_GUARD || d==P_CLASS_INVARIANT || d==P_POSTS) break;
+		  d==P_OBSERVER || d==P_GUARD || d==P_CLASS_INVARIANT || d==P_POSTS) break;
 	  // pcodeVarStore si presenta come P_VAR
 	  if ((d==P_VAR || d==P_BLOCK_VAR_STORE) && theStringIntern.get(prg[f]->getIntValue()).compare(0,4,"old.")==0) {f++;break;}
 	}
@@ -1627,8 +1651,13 @@ class moduleObj: public contextObj {
   pcodeProgram* prg;	
   string name;
 public:
+  // change eventi: chi osserva gli eventi del modulo, e che cosa osservano le proc del modulo
+  elencoOsservatori* osservatori=nullptr;
+  vector<osservazione> osserva;
+  virtual void trace(Tracer& t) override {if (osservatori) osservatori->trace(t);contextObj::trace(t);}
+  virtual void ricollega(int intern,obj* prima,obj* dopo) override;
   moduleObj(const string n,pcodeProgram* p):contextObj(theBuiltIn){name=n;prg=p;}
-  virtual ~moduleObj(){release();}
+  virtual ~moduleObj(){release();delete osservatori;}
   virtual void release(){
 	  if (lockCnt()) unlock();
 	  if (prg) prg->release();
@@ -5344,6 +5373,7 @@ public:
   // change contratti-ereditati: come chiama, controllando anche i post promessi dalle basi
   void chiamaPromesse(int cnt,interp& in,bool nomi,instanceObj* inst,const vector<promessa>& pp);
   void chiamaPromesse(int cnt,interp& in,bool nomi,const vector<promessaSu>& pp);
+  bool evento=false;       // dichiarata con event (change eventi)
   bool pura=false;         // il corpo comincia con PURE: dichiarata pure (change funzioni-pure)
   bool astratto=false;     // il corpo e' ABSTRACT (change leggi-e-test)
   vector<procObj*> implementa;  // le astratte dichiarate con <f> (IMPLEMENTS_FUNC, change leggi-e-test)
@@ -5799,6 +5829,9 @@ public:
   ankerl::unordered_dense::map<int,vector<promessa>> promesse,ereditate;
   void calcolaPromesse();
   vector<pair<int,obj*>> ristretti;
+  // change eventi: le proc observer, prima quelle delle basi, e gli attributi osservati
+  vector<osservazione> osserva;
+  void controllaOsservatori();
   // la delega (change delega): i nomi degli attributi delegati, propri ed ereditati, e i membri che la classe non ha e
   // che inoltra, calcolati a ENDCLASS. genere: 'm' metodo, 'a' attributo, 's' stato con nome, 'v' un valore
   // dell'interfaccia (un enum, un parametro di tipo). membro e tipo: come li vede chi implementa o deriva da questa classe
@@ -6157,7 +6190,7 @@ class instanceObj: public contextObj {
   classObj* theClass;
 public:
   //
-  virtual void trace(Tracer& t) override {t(theClass);contextObj::trace(t);}
+  virtual void trace(Tracer& t) override {t(theClass);if (osservatori) osservatori->trace(t);contextObj::trace(t);}
   virtual const obj* tipoDi() const override {return theClass;}
   classObj* classe() const {return theClass;}
   // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
@@ -6191,6 +6224,9 @@ public:
   virtual void congela() override;
   void dopoScritturaInvariante(int intern);                // change invarianti
   virtual bool istanzaCongelata() const override {return congelato;}
+  elencoOsservatori* osservatori=nullptr;                  // chi osserva i suoi eventi (change eventi)
+  virtual ~instanceObj() override {delete osservatori;}
+  virtual void ricollega(int intern,obj* prima,obj* dopo) override;
   instanceObj(classObj* c):contextObj{c->superlevel}{theClass=c;prepara(c->layoutProprio());} // l'istanza vede il modulo della classe come sua base, cioè le procedure eseguite nell'istanza vedono quello che vede la classe come modulo
   virtual obj* load(int intern) override;
   virtual obj* loadDirect(int intern) override;
@@ -6371,16 +6407,43 @@ public:
   methObjInv(instanceObj* i,const procObj* p,bool v,const vector<promessa>* e):methObj{i,p},inv{v},er{e}{}
   virtual void call(int n,interp& in) override {
 	bool esterno=inv && in.context->istanzaThis()!=inst;
+	lockgc_ptr<obj> tieni{esterno?this:nullptr};              // C().m(): la chiamata toglie dallo stack l'unico riferimento
 	if (er) chiamaPromesse(n,in,false,inst,*er);
 	else methObj::call(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
   virtual void callPerNome(int n,interp& in) override {
 	bool esterno=inv && in.context->istanzaThis()!=inst;
+	lockgc_ptr<obj> tieni{esterno?this:nullptr};              // C().m(): la chiamata toglie dallo stack l'unico riferimento
 	if (er) chiamaPromesse(n,in,true,inst,*er);
 	else methObj::callPerNome(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
+};
+// un evento (change eventi): lo emette solo il codice che gira sulla stessa istanza, o nel modulo che lo dichiara
+[[noreturn]] void erroreEmette(const procObj* p);
+class eventObj: public procObj {
+public:
+  eventObj(int n,interp& i):procObj{n,i}{evento=true;}
+  virtual void call(int n,interp& in) override {
+	if (in.prg->modulo!=ctx) erroreEmette(this);
+	procObj::call(n,in);
+  }
+  virtual void callPerNome(int n,interp& in) override {
+	if (in.prg->modulo!=ctx) erroreEmette(this);
+	procObj::callPerNome(n,in);
+  }
+};
+class methObjEvento: public methObj {
+  // l'invariante vale prima che giri chiunque: un osservatore puo' chiamare l'oggetto
+  void prima(interp& in) {
+	if (in.context->istanzaThis()!=inst) erroreEmette(orig);
+	invariantiDopoChiamata(inst,in,theStringIntern.get(name));
+  }
+public:
+  using methObj::methObj;
+  virtual void call(int n,interp& in) override {prima(in);methObj::call(n,in);}
+  virtual void callPerNome(int n,interp& in) override {prima(in);methObj::callPerNome(n,in);}
 };
 class methFuncObjInv: public methFuncObj {
 public:
@@ -6389,12 +6452,14 @@ public:
   methFuncObjInv(instanceObj* i,const funcObj* f,bool v,const vector<promessa>* e):methFuncObj{i,f},inv{v},er{e}{}
   virtual void call(int n,interp& in) override {
 	bool esterno=inv && in.context->istanzaThis()!=inst;
+	lockgc_ptr<obj> tieni{esterno?this:nullptr};              // C().m(): la chiamata toglie dallo stack l'unico riferimento
 	if (er) chiamaPromesse(n,in,false,inst,*er);
 	else methFuncObj::call(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
   }
   virtual void callPerNome(int n,interp& in) override {
 	bool esterno=inv && in.context->istanzaThis()!=inst;
+	lockgc_ptr<obj> tieni{esterno?this:nullptr};              // C().m(): la chiamata toglie dallo stack l'unico riferimento
 	if (er) chiamaPromesse(n,in,true,inst,*er);
 	else methFuncObj::callPerNome(n,in);
 	if (esterno) invariantiDopoChiamata(inst,in,theStringIntern.get(name));
@@ -6843,6 +6908,8 @@ obj* classObj::load(int intern) {
 
 void classObj::store(int intern, obj* value) {
   if (!inCostruzione) classeLocale(this,intern);
+  if (flagSlot(posizioneDi(intern))&layout::FLAG_OSSERVATO)
+	throw domain_error("class "+getName()+": "+theStringIntern.get(intern)+" is observed and can be assigned only in an instance");
   contextObj::store(intern,value);
 }
 
@@ -6873,6 +6940,7 @@ static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c){
   }
   const procObj* p=static_cast<const procObj*>(m);
   if (i->classe()->posDone>=0 && m==i->classe()->slot(i->classe()->posDone)) return new methObjDone(i,p);
+  if (p->evento) return new methObjEvento(i,p);
   if (inv || er) return new methObjInv(i,p,inv,er);
   return new methObj(i,p);
 }
@@ -7419,6 +7487,7 @@ void instanceObj::storeslice(obj* idx,obj* value){
 // della clonazione, perche' finche' non e' dentro il suo contenitore il GC non la vedrebbe; un errore
 // (un Clone scritto che fallisce) sblocca tutto uscendo. Le copie non sono congelate e tengono il
 // marchio dell'originale; i valori che non sono contenitori ne' istanze restano condivisi
+static void collegaOsservatore(obj* osservato,obj* chi,const osservazione& o);
 struct copiaProfonda {
   ankerl::unordered_dense::map<const obj*,obj*> fatte;
   vector<lockgc_ptr<obj>> bloccate;
@@ -7496,6 +7565,10 @@ instanceObj* instanceObj::copiaDiDefault(copiaProfonda& cp){
 	obj* t=tipoSlot(p);
 	obj* c=cp.copia(v);
 	r->materializza(p,t,c);
+  }
+  for (const osservazione& o:theClass->osserva) {           // change eventi: la copia di un osservatore osserva
+	int p=r->posizioneDi(o.var);
+	if (p>=0) collegaOsservatore(r->slot(p),r,o);
   }
   if (!theClass->invarianti.empty()) theClass->invariantiValgono(r,*interpCorrente,"Clone");
   if (theClass->posDone>=0) cp.conDone.push_back(r);
@@ -8045,6 +8118,8 @@ void classObj::addBaseClass(classObj* d){
   // aggiungerà tutto quello che viene derivato alla chiusura della classe
 }
 
+static bool eEvento(obj* o){return o->procType()==1 && static_cast<const procObj*>(o)->evento;}
+
 void classObj::expandBaseClasses(){
   // esplora le classi da cui deriva questa classe e mette tutti i metodi/attributi che trova se non sono già definiti
   // in questo modo prima mette i metodi della classe, poi aggiunge quelli delle classi da cui deriva
@@ -8112,6 +8187,12 @@ void classObj::expandBaseClasses(){
 	  }
 	  obj* esistente=slot(pos);
 	  bool metodoEsistente=eMetodo(esistente);
+	  // change eventi: chi emette conta sui contratti del suo evento
+	  if (metodo && metodoEsistente && v!=esistente && (eEvento(v) || eEvento(esistente))) {
+		if (!propri.count(k)) errore("event '"+nome+"' inherited from "+daDove(esistente,this,k)+" and "+daDove(v,d,k));
+		if (eEvento(v)) errore("event '"+nome+"' of base class "+daDove(v,d,k)+" cannot be redefined");
+		errore("'"+nome+"' is a method in base class "+d->getName()+" and cannot be redefined as an event");
+	  }
 	  if (propri.count(k)){
 		// ridefinito nella classe: accettato solo se sono metodi tutti e due
 		if (!metodo) errore("attribute '"+nome+"' already defined in base class "+d->getName());
@@ -8505,6 +8586,8 @@ void classObj::checkImplementClasses(){
 	  int p=posizioneDi(k);
 	  if (localeSlot(p))
 		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" is local, but "+i->getName()+" exposes it");
+	  if (eEvento(slot(p))!=eEvento(i->slot(j)))
+		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+(eEvento(slot(p))?" is an event, but not in ":" must be an event, as in ")+i->getName());
 	  controllaMembro(i,k,slot(p),tipoSlot(p),i->slot(j),i->tipoSlot(j));
 	}
 	// quello che la classe implementata inoltra a sua volta (change delega)
@@ -8637,7 +8720,7 @@ void classObj::controllaMezzi(int k,obj* tipo,const string& dove,classObj* chi){
 // la classe non ha il membro k di i (suo: il valore, tipo: il tipo di un attributo): lo si inoltra all'unico delegato
 // che lo ha. false: nessuno lo ha
 bool classObj::inoltraMembro(classObj* i,int k,obj* suo,obj* tipo){
-  if (delegati.empty()) return false;
+  if (delegati.empty() || eEvento(suo)) return false;        // un evento lo dichiara chi lo emette (change eventi)
   auto gia=inoltri.find(k);
   bool metodo=suo->procType()!=0 || suo->templateDiMetodo();
   if (gia==inoltri.end()) {
@@ -8650,7 +8733,7 @@ bool classObj::inoltraMembro(classObj* i,int k,obj* suo,obj* tipo){
 	else for(int d:delegati) {
 	  classObj* c=classeDelegato(tipoSlot(posizioneDi(d)));
 	  obj *m,*t;
-	  if (c==nullptr || !c->vede(k,m,t)) continue;
+	  if (c==nullptr || !c->vede(k,m,t) || eEvento(m)) continue;
 	  if (x.genere=='s' && !m->statoDiClasse()) continue;
 	  if (x.membro!=nullptr)
 		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" of "+i->getName()+" is in the classes of two delegates, "+
@@ -8889,7 +8972,8 @@ bool instanceObj::storeDirect(int intern, obj* value){
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos)); // primo accesso: dalla stessa posizione della classe
   // il nome ora c'è, si salva come da contenitore (non risale: il nome e' locale)
-  storeSlot(pos,value);
+  if (f&layout::FLAG_OSSERVATO) scriviOsservato(this,pos,value);
+  else storeSlotInLinea(pos,value);
   if (f&layout::FLAG_INVARIANTE) dopoScritturaInvariante(intern);
   return true;
 }
@@ -8901,6 +8985,7 @@ __attribute__((noinline)) void instanceObj::inizializzaCostante(int intern, obj*
   if (pos<0) throw domain_error("STORE_INIT: "+theStringIntern.get(intern)+" is not an attribute of "+theClass->getName());
   if (pos>=dimensione() || slot(pos)==theUninit)
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos));
+  if (flagSlot(pos)&layout::FLAG_OSSERVATO) {scriviOsservato(this,pos,value);return;}
   storeSlot(pos,value);
 }
 
@@ -9957,6 +10042,7 @@ static inline void controllaLocale(contextObj* c,int nome){
 __attribute__((noinline,cold)) static void flagStoreX(contextObj* c,int pos,int nome){
   if (c->localeSlot(pos)) erroreLocale(nome,c);
   if (c->costanteSlot(pos)) erroreCostanteIn(c,nome);
+  if (!(c->flagSlot(pos)&layout::FLAG_GUARDATO)) return;
   instanceObj* i=static_cast<instanceObj*>(c);           // solo un'istanza ha attributi protetti
   i->classe()->controllaGuardia(nome,i);
 }
@@ -10105,7 +10191,8 @@ void pcodeStoreX::exec(interp& interpreter) const {
   if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
 	char f=c->flagSlot(cachePos);
 	if (f) flagStoreX(c,cachePos,value);                 // stessa riga, contesti diversi: i bit sono del contesto
-	c->storeSlot(cachePos,val);
+	if (f&layout::FLAG_OSSERVATO) scriviOsservato(c,cachePos,val);
+	else c->storeSlot(cachePos,val);
 	if (f&layout::FLAG_INVARIANTE) static_cast<instanceObj*>(c)->dopoScritturaInvariante(value);
   }
   else {
@@ -10231,6 +10318,7 @@ void pcodeLoadRef::exec(interp& interpreter) const {
 	}
 	if (c->contestoPosizionale()==nullptr) throw domain_error("@"+n+": not a variable");
 	if (c->costanteSlot(p)) throw domain_error("@"+nomeVisibile(value)+": a constant cannot be passed by reference");
+	if (c->flagSlot(p)&layout::FLAG_OSSERVATO) throw domain_error("@"+nomeVisibile(value)+": an observed variable cannot be passed by reference");
 	obj* v=c->slot(p);
 	obj* r=dynamic_cast<refObj*>(v)!=nullptr?v:new refObj(c,p);
 	interpreter.sp++;
@@ -10703,6 +10791,8 @@ static void foreachLocale(interp& interpreter,int nome){
   if (!interpreter.context->isLocal(nome))
     forErrore(nomeVisibile(nome)+": the for each variable must be declared in the current context");
   if (interpreter.context->costanteSlot(interpreter.context->posizioneDi(nome))) erroreCostante(nome);
+  if (interpreter.context->flagSlot(interpreter.context->posizioneDi(nome))&layout::FLAG_OSSERVATO)
+    forErrore(nomeVisibile(nome)+": an observed variable cannot be a loop variable");
   if (dynamic_cast<refObj*>(interpreter.context->load(nome))!=nullptr)
     forErrore(nomeVisibile(nome)+": a reference parameter cannot be a loop variable");
 }
@@ -11471,6 +11561,226 @@ void pcodeImplements::exec(interp& interpreter) const {
   interpreter.context=c;
 }
 
+// --- eventi e osservatori (change eventi) ---
+
+[[noreturn]] __attribute__((noinline,cold)) void erroreEmette(const procObj* p){
+  string chi=p->getCtx()->getName();
+  throw domain_error("event "+theStringIntern.get(p->nomeIntern())+" can be emitted only by "+chi);
+}
+
+void pcodeEvent::exec(interp& interpreter) const {
+  eventObj* p=new eventObj(value,interpreter);
+  lockgc_ptr<procObj> viva(p);
+  lanciaErroreParametri();
+  makeProcOrFunc(interpreter,value,p,nullptr,nullptr);
+}
+
+// l'elenco di chi osserva v: di un'istanza o di un modulo, nullptr per gli altri valori
+static elencoOsservatori** elencoDi(obj* v){
+  if (v==nullptr || v==(obj*)theNil) return nullptr;
+  if (auto* i=dynamic_cast<instanceObj*>(v)) return &i->osservatori;
+  if (auto* m=dynamic_cast<moduleObj*>(v)) return &m->osservatori;
+  return nullptr;
+}
+static void collegaOsservatore(obj* osservato,obj* chi,const osservazione& o){
+  static long contatore=0;
+  elencoOsservatori** e=elencoDi(osservato);
+  if (e==nullptr) return;
+  if (*e==nullptr) *e=new elencoOsservatori();
+  (*e)->v.push_back({++contatore,chi,o.var,o.evento,o.proc});
+}
+static void ricollegaOsservatore(obj* chi,const vector<osservazione>& oss,int var,obj* prima,obj* dopo){
+  if (prima==dopo) return;
+  if (elencoOsservatori** e=elencoDi(prima); e!=nullptr && *e!=nullptr) {
+	vector<legame>& v=(*e)->v;
+	v.erase(std::remove_if(v.begin(),v.end(),[&](const legame& l){return l.chi==chi && l.var==var;}),v.end());
+  }
+  for (const osservazione& o:oss) if (o.var==var) collegaOsservatore(dopo,chi,o);
+}
+void moduleObj::ricollega(int intern,obj* prima,obj* dopo){ricollegaOsservatore(this,osserva,intern,prima,dopo);}
+void instanceObj::ricollega(int intern,obj* prima,obj* dopo){ricollegaOsservatore(this,theClass->osserva,intern,prima,dopo);}
+// una variabile osservata: il valore nuovo con le regole di sempre, poi il collegamento
+__attribute__((noinline,cold)) void scriviOsservato(contextObj* c,int pos,obj* value){
+  lockgc_ptr<obj> prima{c->slot(pos)};
+  c->storeSlot(pos,value);
+  c->ricollega(c->nomeSlot(pos),prima.get(),c->slot(pos));
+}
+
+// change eventi: EMITEVENT "-" non mette nessuno sullo stack, e l'evento controlla solo il suo pre
+static bool theSoloPre=false;
+// gli osservatori di un'emissione, sullo stack: quelli collegati quando comincia. Uno scollegato nel frattempo si salta
+class emissioneObj: public obj {
+public:
+  obj* emette;
+  vector<legame> v;
+  size_t i=0;
+  explicit emissioneObj(obj* e):emette{e}{}
+  virtual void trace(Tracer& t) override {t(emette);for (legame& l:v) t(l.chi);}
+  virtual string print() const override {return "<event>";}
+};
+pcodeEmitEvent::pcodeEmitEvent(const string& s):spcode(s){
+  code=P_EMITEVENT;
+  if (s[0]=='-') evento=theStringIntern.add(s.size()>2?s.substr(2):""); else label=atoi(s.c_str());
+}
+void pcodeEmitEvent::exec(interp& in) const {
+  if (label<0) {
+	obj* chi=in.context->istanzaThis();
+	if (chi==nullptr) chi=in.prg->modulo;
+	emissioneObj* e=new emissioneObj(chi);
+	in.stack.push_back(e);in.sp++;
+	elencoOsservatori** o=elencoDi(chi);
+	if (theSoloPre) theSoloPre=false;
+	else if (o!=nullptr && *o!=nullptr) for (const legame& l:(*o)->v) if (l.evento==evento) e->v.push_back(l);
+	return;
+  }
+  emissioneObj* e=static_cast<emissioneObj*>(in.stack[in.sp]);
+  while (e->i<e->v.size()) {
+	const legame l=e->v[e->i++];
+	const vector<legame>& ora=(*elencoDi(e->emette))->v;
+	if (std::none_of(ora.begin(),ora.end(),[&](const legame& x){return x.id==l.id;})) continue;
+	obj* m;
+	if (auto* i=dynamic_cast<instanceObj*>(l.chi)) m=i->classe()->legaMetodo(i->classe()->posizioneDi(l.proc),i);
+	else {contextObj* c=static_cast<contextObj*>(l.chi);m=c->slot(c->posizioneDi(l.proc));}
+	// il frame dell'evento ha solo i suoi parametri; uno per referenza e' la referenza, e passa com'e'
+	int n=min(in.context->dimensione(),static_cast<const procObj*>(m)->getParm()->numParametri());
+	in.stack.push_back(m);in.sp++;
+	for (int j=0;j<n;j++) {in.stack.push_back(in.context->slot(j));in.sp++;}
+	m->call(n,in);
+	in.stack.pop_back();in.sp--;
+	return;
+  }
+  in.pc=in.prg->getLabelPos(label);
+}
+
+template<class E> static void controllaFirmaOsservatore(const procObj* p,const procObj* ev,E& errore){
+  const procParm *a=p->getParm(),*b=ev->getParm();
+  if (a->posVA>=0 || a->posVD>=0) errore("an observer cannot have variadic parameters");
+  for (int j=0;j<a->numParametri();j++) {
+	string q="parameter "+theStringIntern.get(a->nomeSlot(j));
+	if (j>=b->numParametri()) {
+	  if (!a->eRif(j) && const_cast<procParm*>(a)->getDefaultExp(a->nomeSlot(j)).first<0) errore("the added "+q+" needs a default value");
+	  continue;
+	}
+	if (a->eRif(j)!=b->eRif(j)) errore(q+" is "+(a->eRif(j)?"by reference":"by value")+", not "+(a->eRif(j)?"by value":"by reference"));
+	const obj *ta=a->tipoParametro(j),*tb=b->tipoParametro(j);
+	if (!sottotipo(tb,ta) || (a->eRif(j) && !sottotipo(ta,tb))) errore(q+" is "+nomeArgomento(ta)+", the event gives "+nomeArgomento(tb));
+  }
+}
+
+// chi osserva t.evento, con t del tipo dato: il tipo e' una classe con quell'evento, e la proc ne prende i parametri
+static void controllaOsservatore(const string& chi,const procObj* p,int var,const obj* tipo,int evento){
+  string n=theStringIntern.get(p->nomeIntern()),v=theStringIntern.get(var),e=theStringIntern.get(evento);
+  auto errore=[&](const string& m){throw domain_error(chi+": "+n+" cannot observe "+v+"."+e+": "+m);};
+  classObj* c=classeDelegato(const_cast<obj*>(tipo));
+  if (c==nullptr) errore("the type of "+v+" is "+nomeArgomento(tipo)+", not a class");
+  int pos=c->posizioneDi(evento);
+  if (pos<0 || !eEvento(c->slot(pos))) errore(c->getName()+" has no event "+e);
+  const procObj* ev=static_cast<const procObj*>(c->slot(pos));
+  controllaFirmaOsservatore(p,ev,errore);
+}
+// a fine classe: gli osservatori ereditati prima dei propri, ognuno una volta; si ricontrollano tutti, perche' il
+// metodo e il tipo dell'attributo possono essere quelli di questa classe
+void classObj::controllaOsservatori(){
+  vector<osservazione> tutti;
+  auto aggiungiO=[&](const osservazione& o){
+	for (const osservazione& x:tutti) if (x.proc==o.proc && x.var==o.var && x.evento==o.evento) return;
+	tutti.push_back(o);
+  };
+  for (classObj* b:baseClasses) for (const osservazione& o:b->osserva) aggiungiO(o);
+  for (const osservazione& o:osserva) aggiungiO(o);
+  osserva=tutti;
+  for (const osservazione& o:osserva) {
+	const procObj* p=static_cast<const procObj*>(slot(posizioneDi(o.proc)));
+	int q=posizioneDi(o.var);
+	if (q<0 || slot(q)!=(obj*)theNil)
+	  throw domain_error("class "+getName()+": "+theStringIntern.get(o.proc)+" cannot observe "+theStringIntern.get(o.var)+"."+
+	                     theStringIntern.get(o.evento)+": "+theStringIntern.get(o.var)+" is not an attribute of the class");
+	controllaOsservatore("class "+getName(),p,o.var,tipoSlot(q),o.evento);
+	marcaFlag(q,layout::FLAG_OSSERVATO);
+  }
+}
+
+// le scritture per posizione non guardano i flag: quelle della variabile osservata passano dal nome, che da' sempre lo
+// stesso risultato. Le altre variabili non pagano niente
+void pcodeProgram::osservata(int nome){
+  for (pcode*& p:prg) if ((p->getCode()==P_STORE_LOCAL || p->getCode()==P_STORE_MODULE) && p->getIntValue()==nome) {
+	delete p;
+	p=new pcodeStore(theStringIntern.get(nome));
+  }
+}
+void osservataSessione(contextObj* m,int nome);
+
+pcodeObserver::pcodeObserver(const string& s):spcode(s){
+  code=P_OBSERVER;
+  istringstream is(s);
+  string a,b,c;
+  is >> a >> b >> c;
+  if (c.empty()) {c=b;b=a;a="";}                          // in testa al corpo
+  proc=a.empty()?-1:theStringIntern.add(a);var=theStringIntern.add(b);evento=theStringIntern.add(c);
+}
+// nel corpo di un osservatore, comunque lo si chiami: il pre dell'evento, con i parametri ricevuti. Non si controlla se
+// l'osservato e' nil, o se il pre nomina un parametro che l'osservatore tralascia (la stessa regola e' in verify.cpp)
+__attribute__((noinline)) static void preDellEvento(interp& in,int var,int evento){
+  contextObj* c=in.context;
+  obj* t=c->istanzaThis();
+  obj* v=t!=nullptr?static_cast<instanceObj*>(t)->loadDirect(var):in.prg->modulo->loadDirect(var);
+  if (v==nullptr || v==(obj*)theNil) return;
+  auto* i=dynamic_cast<instanceObj*>(v);
+  contextObj* dove=i!=nullptr?static_cast<contextObj*>(i->classe()):static_cast<contextObj*>(v);
+  int pos=dove->posizioneDi(evento);
+  if (pos<0) return;
+  const procObj* ev=static_cast<const procObj*>(dove->slot(pos));
+  int n=ev->getParm()->numParametri(),k=0;
+  const pcodeProgram& p=*ev->programma();
+  bool pre=false;
+  for (int q=ev->inizioCorpo();p[q].getCode()!=P_ENDPROC;q++) if (p[q].getCode()==P_PRE) pre=true;
+  if (!pre) return;
+  int miei=0;                                              // quanti ne prende l'osservatore: i suoi PARM, prima di qui
+  for (int q=in.pc;(*in.prg)[q].getCode()!=P_PROC;q--) {
+	int cod=(*in.prg)[q].getCode();
+	if (cod==P_PARM || cod==P_PARM_DEFAULT || cod==P_PARM_REF || cod==P_PARM_REF_DEFAULT) miei++;
+  }
+  miei=min(miei,n);
+  for (int q=ev->inizioCorpo();p[q].getCode()!=P_PRE;q++) {
+	int cod=p[q].getCode();
+	if (cod==P_LOAD_LOCAL || cod==P_LOAD_REF_LOCAL) for (int j=miei;j<n;j++) if (ev->getParm()->nomeSlot(j)==p[q].getIntValue()) return;
+  }
+  procObj* m=i!=nullptr?new methObj(i,ev):const_cast<procObj*>(ev);
+  in.stack.push_back(m);in.sp++;
+  for (;k<miei;k++) {in.stack.push_back(c->slot(k));in.sp++;}
+  // un parametro tralasciato resta nil anche se il suo tipo lo esclude: il pre non lo nomina
+  struct guardia {decltype(tipocheckOpzione) prima=tipocheckOpzione;guardia(){theSoloPre=true;}~guardia(){theSoloPre=false;tipocheckOpzione=prima;}} g;
+  if (miei<n) tipocheckOpzione=0;
+  m->procObj::call(miei,in);
+  in.stack.pop_back();in.sp--;
+}
+void pcodeObserver::exec(interp& interpreter) const {
+  if (proc<0) {preDellEvento(interpreter,var,evento);return;}
+  osservazione o{proc,var,evento};
+  if (classObj* c=dynamic_cast<classObj*>(interpreter.context)) {c->osserva.push_back(o);return;}
+  moduleObj* m=dynamic_cast<moduleObj*>(interpreter.context);
+  if (m==nullptr) throw domain_error("observer is allowed only at module level and in a class body");
+  const procObj* p=static_cast<const procObj*>(m->slot(m->posizioneDi(proc)));
+  string n=theStringIntern.get(proc),v=theStringIntern.get(var),e=theStringIntern.get(evento),chi="module "+m->getName();
+  auto errore=[&](const string& x){throw domain_error(chi+": "+n+" cannot observe "+v+"."+e+": "+x);};
+  int q=m->posizioneDi(var);
+  if (q<0) errore(v+" is not declared");
+  if (auto* mo=dynamic_cast<moduleObj*>(m->slot(q)); mo!=nullptr && m->costanteSlot(q)) {   // import x: x.evento
+	int k=mo->posizioneDi(evento);
+	if (k<0 || !eEvento(mo->slot(k))) errore("module "+mo->getName()+" has no event "+e);
+	controllaFirmaOsservatore(p,static_cast<const procObj*>(mo->slot(k)),errore);
+  }
+  else {
+	if (m->slot(q)->procType()!=0) errore(v+" is not a variable");
+	controllaOsservatore(chi,p,var,m->tipoSlot(q),evento);
+	m->marcaFlag(q,layout::FLAG_OSSERVATO);
+	interpreter.prg->osservata(var);
+	osservataSessione(m,var);
+  }
+  m->osserva.push_back(o);
+  collegaOsservatore(m->slot(q),m,o);
+}
+
 void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
   // le regole qui sotto (e i loro messaggi) sono ripetute in verify.cpp, tabellaClasse (change
@@ -11492,6 +11802,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   c->checkImplementClasses();
   c->calcolaVincolati();
   c->calcolaPromesse();
+  if (!c->osserva.empty() || !c->basi().empty()) c->controllaOsservatori();   // change eventi
   // ripristina il contaner del modulo
   interpreter.context=interpreter.saved_ctx;
   c->inCostruzione=false;
@@ -12515,6 +12826,7 @@ static void riportaErrore(std::exception_ptr ep,const string& chi){
 // riga. I programmi dei pezzi restano fino alla fine: func e classi dichiarate in un pezzo puntano
 // al suo programma.
 static vector<pcodeProgram*> theProgrammiSessione;
+void osservataSessione(contextObj* m,int nome){for (pcodeProgram* p:theProgrammiSessione) if (p->modulo==m) p->osservata(nome);}
 
 static bool staTerminale(){
 #ifdef _WIN32

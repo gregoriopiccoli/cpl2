@@ -621,6 +621,7 @@ typedef struct scope {
 	// solo funzione (change reads-modifies): le clausole come operando di EFFECTS (" reads=a,b modifies=?"),
 	// bit 1 reads, bit 2 modifies
 	char* effetti;
+	char* osserva;             // change eventi: "<variabile> <evento>" di una proc observer
 	int effClausole;
 	int generatore;     // solo funzione (change generatori): func T f() generator
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
@@ -665,6 +666,7 @@ typedef struct corpoSospeso {
 
 typedef struct parserState {
 	int labelCnt;
+	int eventoTesta,eventoUscita;  // change eventi: le label del giro degli osservatori
 	int errors;
 	int lineNo;
 	scope* scopi;       // la pila degli scope aperti; in fondo quello del modulo, aperto da parse()
@@ -813,7 +815,7 @@ typedef struct parserState {
 	// (le chiamate vi si marcano P), posizioni degli ultimi PURE, ? a inizio istruzione e
 	// THISMODULE, e i nomi letti da una funzione pura non ancora dichiarati, controllati a fine sorgente
 	int inContratto;
-	int funzProc;       // l'ultimo FUNC o PROC letto: i messaggi dicono func o proc
+	int funzProc;       // l'ultimo FUNC, PROC o EVENT letto: i messaggi dicono func o proc
 	int pureRiga,pureColonna,pureByte;
 	int genRiga,genColonna,genByte;     // l'ultimo generator, yield o result (change generatori)
 	int stampaRiga,stampaColonna,stampaByte;
@@ -974,7 +976,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->nb=0;sc->capb=0;sc->blocchi=NULL;
 	sc->nv=0;sc->capv=0;sc->capn=0;sc->vis=NULL;sc->nas=NULL;
 	sc->nc=0;sc->capc=0;sc->cost=NULL;
-	sc->nome=NULL;sc->effetti=NULL;sc->effClausole=0;sc->haBasi=0;sc->inizializzatore=0;
+	sc->nome=NULL;sc->effetti=NULL;sc->osserva=NULL;sc->effClausole=0;sc->haBasi=0;sc->inizializzatore=0;
 	sc->nbasi=0;sc->capbasi=0;sc->basi=NULL;
 	sc->npt=0;sc->cappt=0;sc->partipo=NULL;
 	sc->npv=0;sc->cappv=0;sc->partipov=NULL;
@@ -1020,6 +1022,7 @@ static void scopeSvuota(scope* sc){
 	free(sc->redef);
 	free(sc->nome);
 	free(sc->effetti);
+	free(sc->osserva);
 	for(int i=0;i<sc->nbasi;i++) free(sc->basi[i]);
 	free(sc->basi);
 	for(int i=0;i<sc->npt;i++) free(sc->partipo[i]);
@@ -2934,9 +2937,76 @@ static void controllaEffetti(parserState* s,int repl){
 	s->nEffNomi=s->capEffNomi=s->nEffModuli=s->capEffModuli=0;
 }
 
+// --- eventi e osservatori (change eventi) ---
+//
+// Un evento e' una proc con il corpo scritto qui, il giro degli osservatori
+//   EMITEVENT "- <evento>", LABEL t, <pre>, EMITEVENT <fine>, [<until> IF_FALSE t | GOTO t], LABEL <fine>, POP, ENDPROC
+// Il primo mette sullo stack gli osservatori collegati adesso, "EMITEVENT <l>" chiama il prossimo o salta a l.
+void contrattiChiudi(parserState* s);
+void corpoApri(parserState* s);
+void funzioneLocaleChiudi(parserState* s,int locale);
+static void osservatoreErrore(parserState* s,const char* msg,const char* nome){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	errorePuro(s,riga,colonna,byte,msg,nome);
+}
+// observer v.e nella firma: si emette dopo la proc (OBSERVER "<proc> <v> <e>")
+void osservatoreFirma(parserState* s,const char* v,const char* e){
+	if (s->nScopi<2) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->funzione!=SCOPE_FUNZIONE || f->nome==NULL) return;
+	if (s->funzProc==TOK_FUNC) {osservatoreErrore(s,"a func cannot be an observer: '%s' must be a proc\n",f->nome);return;}
+	if (f->npt>0) {osservatoreErrore(s,"a generic proc cannot be an observer\n","");return;}
+	if (f[-1].funzione==SCOPE_CLASSE && (strcmp(f->nome,"Init")==0 || strcmp(f->nome,"Done")==0)) {osservatoreErrore(s,"%s cannot be an observer\n",f->nome);return;}
+	f->osserva=realloc(f->osserva,strlen(v)+strlen(e)+2);
+	sprintf(f->osserva,"%s %s",v,e);
+}
+static void osservatoreChiudi(parserState* s){
+	if (s->nScopi<2) return;
+	scope* f=&s->scopi[s->nScopi-1];
+	if (f->osserva==NULL || f->nome==NULL) return;
+	char* op=malloc(strlen(f->nome)+strlen(f->osserva)+2);
+	sprintf(op,"%s %s",f->nome,f->osserva);
+	emit_s(P_OBSERVER,op);
+	free(op);
+}
+// il giro comincia prima del pre, che quindi si controlla anche dopo ogni osservatore: ognuno deve lasciarlo vero
+void eventoApri(parserState* s){
+	if (s->nScopi>0 && (s->scopi[s->nScopi-1].effClausole&1)) errorePuro(s,s->effRiga,s->effColonna,s->effByte,"'%s' is not allowed on an event\n","reads");
+	corpoApri(s);
+	const char* nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";
+	if (s->nScopi>1 && s->scopi[s->nScopi-2].funzione==SCOPE_CLASSE && (strcmp(nome,"Init")==0 || strcmp(nome,"Done")==0)) osservatoreErrore(s,"%s cannot be an event\n",nome);
+	char* op=malloc(strlen(nome)+3);
+	sprintf(op,"- %s",nome);
+	emit_s(P_EMITEVENT,op);
+	free(op);
+	s->eventoTesta=s->labelCnt++;
+	s->eventoUscita=s->labelCnt++;
+	emit_i(P_LABEL,s->eventoTesta);
+}
+// dopo la freccia. Un post non c'e': senza osservatori nessuno lo garantirebbe
+void eventoGiro(parserState* s){
+	if (s->nCornici>0 && s->nInt>s->cornici[s->nCornici-1].baseInt) errorePuro(s,s->frecciaRiga,colonnaDi(s->rigaTesto,s->frecciaByte),s->frecciaByte,"an event cannot have a post condition\n","");
+	emit_i(P_EMITEVENT,s->eventoUscita);
+	s->inContratto++;                                       // le chiamate di until devono essere pure
+}
+void eventoFine(parserState* s,int fino){
+	contrattoChiudi(s);
+	emit_i(fino?P_IF_FALSE:P_GOTO,s->eventoTesta);
+	emit_i(P_LABEL,s->eventoUscita);
+	emit(P_POP);
+}
+void eventoChiudi(parserState* s){
+	contrattiChiudi(s);
+	emit(P_ENDPROC);
+	funzioneLocaleChiudi(s,0);
+	scopeChiudi(s);
+}
+
 // fine di una func/proc (lo scope della funzione e' ancora in cima): con local emette LOCAL f
 void funzioneLocaleChiudi(parserState* s,int locale){
 	effettiChiudi(s);
+	osservatoreChiudi(s);
 	if (!locale || s->nScopi<2) return;
 	scope* f=&s->scopi[s->nScopi-1];
 	if (f->nome==NULL || !localeAmmesso(s,s->nScopi-2)) return;
@@ -2993,6 +3063,7 @@ void parametriInizio(parserState* s){
 
 // tipo: 0 regolare (anche con default), '.' variadico posizionale, '*' variadico nominato
 void parametroOrdine(parserState* s,const char* nome,int tipo){
+	if (tipo && s->funzProc==TOK_EVENT) {erroreParametro(s,"an event cannot have variadic parameters\n","","");return;}
 	if (tipo=='.' && s->parVA[0]) erroreParametro(s,"only one '...' parameter is allowed\n","","");
 	else if (tipo=='*' && s->parVD[0]) erroreParametro(s,"only one '*' parameter is allowed\n","","");
 	else if (s->parVD[0]) erroreParametro(s,"parameter '%s' follows the named variadic parameter '%s'\n",nome,s->parVD);
@@ -3483,6 +3554,8 @@ void testChiudi(parserState* s,char tipo){
 void corpoApri(parserState* s){
 	if (s->nScopi>0 && s->scopi[s->nScopi-1].pura) emit(P_PURE);   // change funzioni-pure: la testata
 	withPreMetodo(s);                          // change stati-classi: prima dei salvataggi di old e dei pre
+	// change eventi: il pre dell'evento vale nel corpo di chi lo osserva, quindi si controlla come gli altri (OBSERVER "<v> <e>")
+	if (s->nScopi>0 && s->scopi[s->nScopi-1].osserva) {emit(P_CHECK);emit_s(P_OBSERVER,s->scopi[s->nScopi-1].osserva);}
 	corniceApri(s,0);
 }
 
@@ -4811,7 +4884,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	if (codice==TOK_INHERITED) {st->inhRiga=riga;st->inhColonna=colonna;st->inhByte=byte;}
 	if (codice==TOK_CONST) {st->constRiga=riga;st->constColonna=colonna;st->constByte=byte;}
 	if (codice==TOK_LOCAL) {st->localRiga=riga;st->localColonna=colonna;st->localByte=byte;}
-	if (codice==TOK_FUNC || codice==TOK_PROC) st->funzProc=codice;
+	if (codice==TOK_FUNC || codice==TOK_PROC || codice==TOK_EVENT) st->funzProc=codice;
 	if (codice==TOK_GENERATOR || codice==TOK_YIELD || codice==TOK_RESULT) {st->genRiga=riga;st->genColonna=colonna;st->genByte=byte;}
 	if (codice==TOK_PURE) {st->pureRiga=riga;st->pureColonna=colonna;st->pureByte=byte;}
 	if (codice==TOK_WITH || codice==TOK_WHILE || codice==TOK_UNTIL) {st->clRiga=riga;st->clColonna=colonna;st->clByte=byte;}

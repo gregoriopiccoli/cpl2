@@ -63,10 +63,10 @@
 #define P_PROC        42
 #define P_CLASS       43
 #define P_ABSTRACT    85
-#define P_EVENT       78
+#define P_EVENT       78      // una proc senza corpo (change eventi): il giro degli osservatori lo scrive il compilatore
 #define P_ENDPROC     86
 #define P_ENDFUNC     87
-#define P_EMITEVENT   88
+#define P_EMITEVENT   88      // "- <evento>": gli osservatori collegati adesso; "<label>": chiama il prossimo, o salta
 #define P_ENDCLASS    96
 #define P_INHERIT     97
 
@@ -124,7 +124,7 @@
 
 #define P_LOCAL       79
 #define P_CONST       80
-#define P_OBSERVER    81
+#define P_OBSERVER    81      // "<proc> <variabile> <evento>", dopo la proc; "<variabile> <evento>" in testa al suo corpo: il pre dell'evento
 
 #define P_PRINT       84
 

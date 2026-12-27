@@ -34,3 +34,13 @@ var array[int] a := [3, nil, 1, 2, 4, 5, nil, 1]
 ? a.Sort(rev)
 ? a.Sort()
 
+func int! pp(int a, int b) <Compare[int]> pure
+  if a=nil
+    result:=iif(b=nil,0,-1)
+  elseif b=nil
+    result:=1
+  else
+    var bool a_pari:=(a mod 2)=0
+    var bool b_pari:=(b mod 2)=0
+  end       
+end

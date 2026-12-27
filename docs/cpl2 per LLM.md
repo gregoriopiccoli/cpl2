@@ -565,6 +565,39 @@ riga
 false
 ```
 
+### Eventi
+
+`event nome(parametri)` è una proc senza corpo: chiamarla esegue tutti gli osservatori collegati. La chiama solo la classe (o il modulo) che la
+dichiara. `proc p(...) observer x.nome` gira quando emette l'oggetto che sta nell'attributo `x`: assegnare `x` collega, `nil` scollega; non c'è
+niente da registrare. Con `until cond` gli altri osservatori non girano più quando `cond` è vera. `modifies nil` promette che gli osservatori non
+toccano chi emette (lo controlla `verify`).
+
+```cpl2
+class Finestra
+  event chiusura(bool!@ annulla) modifies nil until annulla
+  proc chiudi()
+    var bool! no := false
+    chiusura(@no)
+    ? iif(no, "resta aperta", "chiusa")
+  end
+end
+class Editor
+  var Finestra w
+  proc chiede(bool!@ no) observer w.chiusura
+    no := true
+  end
+end
+var Finestra! f := Finestra()
+var Editor! e := Editor()
+f.chiudi()
+e.w := f
+f.chiudi()
+```
+```output
+chiusa
+resta aperta
+```
+
 ### Generici ed enum
 
 I parametri di tipo stanno fra quadre **prima** del nome: `class [T] pila`, `func [T] T primo(...)`. Una classe si usa con
@@ -927,6 +960,7 @@ cane 1
 | `var int x := 1⏎x += 1` | `unexpected '='` | `x := x + 1` |
 | `class A⏎proc p(int a)⏎end⏎end⏎class B(A)⏎proc p(str a)⏎end⏎end` | `p does not keep the signature of` | la stessa firma, o `class A not liskov` se le derivate devono restringere |
 | `state f.Opened := 1` | `unexpected ':='` | `state` afferma uno stato, non lo cambia: si chiama il metodo che lo cambia |
+| `class T⏎event e()⏎end⏎var T! t := T()⏎t.e()` | `event e can be emitted only by` | si emette da un metodo di `T`: `e()` |
 | `if 1 == 1⏎end` | `unexpected '='` | `if 1 = 1` |
 | `? 1 != 2` | `unexpected '!'` | `? 1 <> 2` |
 | `if 1 = 1 then⏎end` | `unexpected name 'then'` | `if 1 = 1` |

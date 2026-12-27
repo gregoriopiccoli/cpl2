@@ -1,0 +1,15 @@
+-- modulo di test/eventi.cpl: un evento di modulo e una classe che emette
+event pronto(int! n) modifies nil
+
+proc fai(int! n)
+  pronto(n)
+end
+
+class Orologio
+  var int! ore := 0
+  event scocca(int! h) modifies nil h = ore >>
+  proc avanza()
+    ore := ore + 1
+    scocca(ore)
+  end
+end

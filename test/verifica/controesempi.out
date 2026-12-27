@@ -332,3 +332,7 @@ delega:58: assert failed
 delega:74: assert failed
 true 3
 delega:110: name 'manca' not found in istance of class delega.Nudo
+eventi:9: pre: nuovo = gradi
+eventi:98: mossa: the invariant of line 88 of eventi.Coppia is false
+eventi:127: event cambiato can be emitted only by eventi.Termometro
+eventi:130: event pronto can be emitted only by eventi_q

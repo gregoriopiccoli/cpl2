@@ -118,7 +118,7 @@ static nomeMod nomeModulo(const char* nome){
 	for(int i=0;i<nP;i++) {
 		int c=theP[i].cod;
 		const char* op=theP[i].op;
-		if (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS) {
+		if (c==P_FUNC || c==P_PROC || c==P_EVENT || c==P_CLASS || c==P_GENERIC_CLASS) {
 			int l=(int)strcspn(op," "),fine=c==P_CLASS || c==P_GENERIC_CLASS;
 			if ((int)strlen(nome)==l && strncmp(op,nome,l)==0) {r.genere=fine?N_CLASSE:N_FUNC;r.pos=i;}
 			while (i<nP && (fine?theP[i].cod!=P_ENDCLASS:(theP[i].cod!=P_ENDFUNC && theP[i].cod!=P_ENDPROC && theP[i].cod!=P_ABSTRACT))) i++;

@@ -1,0 +1,67 @@
+eventi:2: import eventi_q proved
+eventi:9: operand proved
+eventi:14: pre of Termometro.cambiato proved
+eventi:15: assert proved
+eventi:20: operand proved
+eventi:20: assert not proved
+  possible counterexample: g = 0
+eventi:24: pre of Termometro.cambiato refuted
+  counterexample: g = -9223372036854775808
+eventi:26: class Termometro proved
+eventi:32: modifies of Termometro.cambiato proved
+eventi:33: operand proved
+eventi:33: assert proved
+eventi:35: pre of Termometro.cambiato at the end proved
+eventi:36: modifies of Termometro.cambiato proved
+eventi:37: pre of Pannello.positivo when observing Termometro.cambiato not proved
+  possible counterexample: v = 0, this.t = <other value>
+eventi:39: pre of Termometro.cambiato at the end proved
+eventi:40: modifies of Termometro.cambiato proved
+eventi:41: operand proved
+eventi:41: pre of Pannello.ripete when observing Termometro.cambiato proved
+eventi:43: pre of Termometro.cambiato at the end proved
+eventi:44: modifies of Termometro.cambiato proved
+eventi:45: operand proved assuming attributes
+eventi:45: overflow proved
+eventi:45: type of testo proved
+eventi:46: pre of Termometro.cambiato at the end proved
+eventi:47: modifies of Termometro.contato refuted
+  error: the observer changes altra (line 49)
+eventi:51: class Pannello proved
+eventi:61: pre of Porta.chiusura proved
+eventi:62: assert proved
+eventi:63: assert not proved
+  possible counterexample: this.aperta = true
+eventi:71: assert proved assuming observers
+eventi:73: class Porta proved
+eventi:76: modifies of Porta.mossa refuted
+  error: the observer changes aperta (line 77)
+eventi:77: modifiable proved assuming containers
+eventi:79: modifies of Porta.chiusura proved
+eventi:81: pre of Porta.chiusura at the end proved
+eventi:82: class Vento proved
+eventi:88: operand proved
+eventi:94: invariant of Coppia proved assuming attributes
+eventi:98: invariant of Coppia refuted
+  counterexample: this.a = 0, this.b = 0
+eventi:100: invariant of Coppia not proved
+  possible counterexample: this.a = 0, this.b = 0
+eventi:101: class Coppia proved
+eventi:109: assert proved
+eventi:110: assert not proved
+  possible counterexample: g = 0, conta = 1
+eventi:114: modifies of eventi_q.pronto proved
+eventi:114: pre of eventi_q.pronto at the end not proved
+  reason: the event is in another module
+eventi:115: assert not proved
+  possible counterexample: n = -6882980853002207233
+eventi:116: observer of eventi_q.pronto proved
+eventi:119: modifies of eventi_q.Orologio.scocca proved
+eventi:122: class Torre proved
+eventi:127: emission of Termometro.cambiato refuted
+  error: event cambiato can be emitted only by eventi.Termometro
+eventi:130: emission of eventi_q.pronto refuted
+  error: event pronto can be emitted only by eventi_q
+eventi:135: pre of Termometro.cambiato proved
+eventi:136: pre of Termometro.cambiato not proved
+verify: 39 proved (2 assuming attributes, 1 assuming containers, 1 assuming observers), 6 refuted, 8 not proved

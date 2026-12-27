@@ -14,7 +14,7 @@ static void dichiarazioneConta(int pos){ordine(&thePos_d,tf("%d",pos));}
 
 static int eEtichetta(int c){
 	switch (c) {
-		case P_LABEL: case P_GOTO: case P_IF_FALSE: case P_IF_TRUE: case P_IF_OR: case P_IF_AND: case P_CASE: case P_CASE_TYPE:
+		case P_LABEL: case P_EMITEVENT: case P_GOTO: case P_IF_FALSE: case P_IF_TRUE: case P_IF_OR: case P_IF_AND: case P_CASE: case P_CASE_TYPE:
 		case P_FOR_TEST: case P_FOREACH_NEXT: case P_ENDTRY: case P_ENDCATCH: case P_TRY: return 1;
 	}
 	return 0;
@@ -112,7 +112,7 @@ static int fineClasse(int i){
 static int domandaClasse(int pos){                      // la classe ha una sua domanda
 	for(int i=pos;i<nP;i++) switch (theP[i].cod) {
 		case P_QUESTION: return 1;
-		case P_VAR: case P_FUNC: case P_PROC: case P_ENUM: case P_GENERIC_FUNC: case P_ENDCLASS: return 0;
+		case P_VAR: case P_FUNC: case P_PROC: case P_EVENT: case P_ENUM: case P_GENERIC_FUNC: case P_ENDCLASS: return 0;
 	}
 	return 0;
 }
@@ -144,7 +144,7 @@ static void hashClasse(int pos,int senzaCorpi){
 	for(int i=rigaPrimaDi(pos);i<fine;i++) {
 		int c=theP[i].cod;
 		if (c==P_CLASSUSE) continue;                         // dipende da che cosa dichiara il modulo
-		if (c==P_FUNC || c==P_PROC) {
+		if (c==P_FUNC || c==P_PROC || c==P_EVENT) {
 			int f=fineFunz(i),d=-1;
 			for(int k=i;k<f && d<0 && theP[k].cod!=P_BEGIN;k++) if (theP[k].cod==P_QUESTION) d=k;
 			if (d>=0 || (senzaCorpi && strchr(theP[i].op,'.')==NULL)) {
@@ -166,7 +166,7 @@ static void hashClasse(int pos,int senzaCorpi){
 static void hashDichiarazione(int pos){
 	int c=theP[pos].cod;
 	if (c==P_CLASS || c==P_GENERIC_CLASS) {hashClasse(pos,domandaClasse(pos));return;}
-	if (c!=P_FUNC && c!=P_PROC) {hashTratto(rigaPrimaDi(pos),pos+1);return;}
+	if (c!=P_FUNC && c!=P_PROC && c!=P_EVENT) {hashTratto(rigaPrimaDi(pos),pos+1);return;}
 	int fine=fineFunz(pos),d=-1,p=pos;
 	for(int i=pos;i<fine && d<0 && theP[i].cod!=P_BEGIN;i++) if (theP[i].cod==P_QUESTION) d=i;
 	if (d<0) {hashTratto(rigaPrimaDi(pos),fine);return;}

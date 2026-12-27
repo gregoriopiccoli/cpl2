@@ -1,0 +1,36 @@
+p: 5
+q: 5
+q: 6
+p: 7
+q: 9
+p: 9
+6
+controlla e1
+true
+controlla e1
+registra e1
+controlla e2
+registra e2
+false
+GRANDE g 3
+modulo 10
+GRANDE g 12
+modulo 12
+GRANDE g 13
+pronto 4
+ore 1
+solo: 20
+copia: 30
+nodo n1
+cella 3
+228: event cambiato can be emitted only by eventi.Termometro
+235: event cambiato can be emitted only by eventi.Termometro
+7: pre: nuovo = gradi
+201: mossa: the invariant of line 192 of eventi.Coppia is false
+p: 9
+6: pre: nuovo = gradi
+6: pre: nuovo = gradi
+279: @mt: an observed variable cannot be passed by reference
+285: mt: an observed variable cannot be a loop variable
+292: class eventi.Pannello: t is observed and can be assigned only in an instance
+301: no

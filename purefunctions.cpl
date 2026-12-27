@@ -530,6 +530,7 @@ test euclidea(p3, p3) = 0.0
 
 /* ------------------------------------------------------------------------------------------
    9b. EVENTI E OSSERVATORI
+   (ripresa il 2026-12-27 nella change eventi, che sostituisce questa sezione: docs/eventi in cpl2.md)
 
    Emettere un segnale esegue gli osservatori registrati sull'oggetto: codice che chi emette
    non vede e che puo' cambiare a runtime (registrazioni dinamiche). Per il checker un

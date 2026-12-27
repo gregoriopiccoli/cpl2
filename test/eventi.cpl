@@ -1,0 +1,313 @@
+-- eventi e osservatori (change eventi)
+import eventi_mod
+
+class Termometro
+  var int! gradi := 0
+  event cambiato(int! nuovo) modifies nil nuovo = gradi >>
+  event sbagliato(int! nuovo) nuovo = gradi >>
+  proc imposta(int! g)
+    gradi := g
+    cambiato(g)
+  end
+  proc sbaglia()
+    sbagliato(gradi + 1)
+  end
+  func any dammi()
+    result := cambiato
+  end
+end
+
+class Pannello
+  var Termometro t
+  var str! nome := ""
+  proc Init(Termometro x, str! n)
+    nome := n
+    t := x
+  end
+  proc aggiorna(int! v) observer t.cambiato
+    ? nome, ": ", v
+  end
+end
+
+-- nessun osservatore, poi due, in ordine di collegamento
+var Termometro! a := Termometro()
+var Termometro! b := Termometro()
+a.imposta(1)
+var Pannello p := Pannello(a, "p")
+var Pannello q := Pannello(a, "q")
+a.imposta(5)
+-- il collegamento segue la variabile
+p.t := b
+a.imposta(6)
+b.imposta(7)
+p.t := nil
+b.imposta(8)
+p.t := a
+p.t := a
+a.imposta(9)
+
+-- until, e la risposta con un parametro @
+class Finestra
+  var bool! aperta := true
+  event chiusura(bool!@ annulla := false) modifies nil aperta >> until annulla
+  event tutti(int!@ quanti)
+  proc chiudi()
+    pre aperta
+    var bool! no := false
+    chiusura(@no)
+    if not no
+      aperta := false
+    end
+  end
+  func int! conta()
+    var int! n := 0
+    tutti(@n)
+    result := n
+  end
+end
+class Editor
+  var Finestra w
+  var bool! daSalvare := false
+  var str! nome := ""
+  proc controlla(bool!@ annulla) observer w.chiusura
+    ? "controlla ", nome
+    if daSalvare
+      annulla := true
+    end
+  end
+  proc registra() observer w.chiusura
+    ? "registra ", nome
+  end
+  proc uno(int!@ q, int altro := 3) observer w.tutti
+    q := q + altro
+  end
+end
+var Finestra! f := Finestra()
+var Editor e1 := Editor()
+var Editor e2 := Editor()
+e1.nome := "e1"
+e2.nome := "e2"
+e1.w := f
+e2.w := f
+? f.conta()
+e1.daSalvare := true
+f.chiudi()
+? f.aperta
+e1.daSalvare := false
+f.chiudi()
+? f.aperta
+
+-- derivate: eredita eventi e osservatori, l'osservatore ridefinito resta collegato
+class Preciso(Termometro)
+  proc decimi(int! d)
+    gradi := d
+    cambiato(d)
+  end
+end
+class Grande(Pannello)
+  proc aggiorna(int! v)
+    ? "GRANDE ", nome, " ", v
+  end
+end
+var Preciso! pr := Preciso()
+var Grande g := Grande(pr, "g")
+pr.decimi(3)
+
+-- una proc del modulo osserva una variabile del modulo e un modulo importato
+var Termometro mt := b
+proc mostra(int! v) observer mt.cambiato
+  ? "modulo ", v
+end
+proc arriva(int! n) observer eventi_mod.pronto
+  ? "pronto ", n
+end
+proc cambia(Termometro x)
+  mt := x
+end
+b.imposta(10)
+cambia(pr)
+b.imposta(11)
+pr.imposta(12)
+mt := nil
+pr.imposta(13)
+eventi_mod.fai(4)
+
+-- una classe di un altro modulo
+class Torre
+  var eventi_mod.Orologio! o
+  proc Init(eventi_mod.Orologio! x)
+    o := x
+  end
+  proc suona(int! h) observer o.scocca
+    ? "ore ", h
+  end
+end
+var eventi_mod.Orologio! oro := eventi_mod.Orologio()
+var Torre tr := Torre(oro)
+oro.avanza()
+
+-- nessun altro riferimento: l'osservato tiene vivo l'osservatore
+proc crea(Termometro! x)
+  Pannello(x, "solo")
+end
+var Termometro! c := Termometro()
+crea(c)
+var any rif := nil
+for int i := 1 to 200000
+  rif := [i]
+end
+c.imposta(20)
+
+-- la copia di un osservatore osserva (qui la copia del termometro)
+var Pannello k := p.Clone()
+k.nome := "copia"
+k.t.imposta(30)
+
+-- collegarsi e scollegarsi durante l'emissione: gira chi era collegato all'inizio e lo e' ancora
+class Nodo
+  var Termometro t
+  var Nodo altro
+  var str! nome := ""
+  proc stacca(int! v) observer t.cambiato
+    ? "nodo ", nome
+    if altro <> nil
+      altro.t := nil
+    end
+  end
+end
+var Termometro! d := Termometro()
+var Nodo n1 := Nodo()
+var Nodo n2 := Nodo()
+n1.nome := "n1"
+n2.nome := "n2"
+n1.t := d
+n2.t := d
+n1.altro := n2
+d.imposta(1)
+
+-- gli invarianti valgono quando si emette
+class Coppia
+  var int! x := 0
+  var int! y := 0
+  invariant x = y
+  event mossa()
+  proc bene()
+    x := x + 1
+    y := y + 1
+    mossa()
+  end
+  proc male()
+    x := x + 1
+    mossa()
+    y := y + 1
+  end
+end
+Coppia().bene()
+
+-- classi generiche
+class [T] Cella
+  var T v
+  event scritta(T nuovo)
+  proc metti(T x)
+    v := x
+    scritta(x)
+  end
+end
+class Vista
+  var Cella[int] c
+  proc vedi(int x) observer c.scritta
+    ? "cella ", x
+  end
+end
+var Vista vi := Vista()
+vi.c := Cella[int]()
+vi.c.metti(3)
+
+-- errori a runtime
+try
+  a.cambiato(5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  var any h := a.dammi()
+  h(5)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  a.sbaglia()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Coppia().male()
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- il pre dell'evento vale nel corpo dell'osservatore, anche chiamato a mano, e l'osservatore lo lascia vero
+p.t := a
+p.aggiorna(9)
+try
+  p.aggiorna(99)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+class Guasta
+  var Termometro t
+  proc rompi() observer t.cambiato
+    t.gradi := -1
+  end
+end
+var Termometro! y := Termometro()
+var Guasta gu := Guasta()
+gu.t := y
+try
+  y.imposta(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+proc rif_t(Termometro@ x)
+end
+try
+  rif_t(@mt)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  for each mt in [a, b]
+  end
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+try
+  Pannello.t := a
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end
+-- un errore in un osservatore arriva a chi emette, e gli altri non girano
+class Rompe
+  var Termometro t
+  proc no(int! v) observer t.cambiato
+    raise("no")
+  end
+end
+var Termometro! z := Termometro()
+var Rompe r := Rompe()
+r.t := z
+var Pannello dopo := Pannello(z, "dopo")
+try
+  z.imposta(1)
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Line(), ": ", err.Message()
+end

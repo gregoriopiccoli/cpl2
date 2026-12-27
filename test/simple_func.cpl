@@ -29,7 +29,13 @@ event e()
 /*
 EVENT e
 ENDPARM
-EMITEVENT
+EMITEVENT - e      gli osservatori collegati, sullo stack
+LABEL 0
+EMITEVENT 1        il prossimo osservatore, o salta a 1
+GOTO 0
+LABEL 1
+POP
+ENDPROC
 */
 
 -- procedura con un po' di parametri

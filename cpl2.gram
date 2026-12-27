@@ -113,7 +113,14 @@ funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo_auto PUNTINI. {corpoSospendi(sState,TOK_PROC,L);}
 funcdecl ::= funcname procparlist impl modif_funz(L) observer firma_fine freccia nativo PUNTINI. {nativoSospendi(sState,TOK_FUNC);corpoSospendi(sState,TOK_FUNC,L);}
 procdecl ::= procname procparlist impl modif_funz(L) observer firma_fine freccia nativo PUNTINI. {nativoSospendi(sState,TOK_PROC);corpoSospendi(sState,TOK_PROC,L);}
-procdecl ::= eventname procparlist.                                     {emit(P_EMITEVENT);scopeChiudi(sState);}
+// change eventi: una proc senza corpo; il corpo, il giro degli osservatori, lo scrive il compilatore (eventoCorpo)
+procdecl ::= eventname procparlist evento_mod evento_apri freccia evento_fino. {eventoChiudi(sState);}
+evento_apri ::= .                                 {eventoApri(sState);}
+evento_mod ::= .
+evento_mod ::= eff_apri eff_lista.
+evento_fino ::= .                                 {eventoGiro(sState);eventoFine(sState,0);}
+evento_fino ::= evento_until expr.                {eventoFine(sState,1);}
+evento_until ::= UNTIL.                           {eventoGiro(sState);}
 // fine della firma: comincia il corpo (pre e post in testa, old salvati qui). Si riduce prima della
 // freccia, che deve stare nella cornice dei contratti dopo PURE e STATE_PRE
 corpodecl ::= ripresa EOL stm_list END.           {corpoRipresoChiudi(sState);}
@@ -136,8 +143,7 @@ freccia_dopo ::= FRECCIA.                         {frecciaPostApri(sState);}
 
 funcname ::= FUNC generic type ID(value).         {soggettoRegistra(sState,value,0);withNomeMetodo(sState,value);emit_s(P_FUNC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
 procname ::= PROC generic ID(value).              {soggettoRegistra(sState,value,0);withNomeMetodo(sState,value);emit_s(P_PROC,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parTipoFunzione(sState);parametriInizio(sState);dispose(&value);}
-// un evento non ha corpo: lo scope "non funzione" tiene i suoi parametri fuori dal frame che lo contiene
-eventname ::= EVENT ID(value).                    {emit_s(P_EVENT,value);scopeApri(sState,0);parametriInizio(sState);dispose(&value);} // possono esserci evento con genericità?
+eventname ::= EVENT ID(value).                    {withNomeMetodo(sState,value);emit_s(P_EVENT,value);scopeDichiara(sState,value);nomeCostante(sState,value);scopeApri(sState,1);scopeNome(sState,value);parametriInizio(sState);dispose(&value);}
 
 procparlist ::= LPAR pardecl_list RPAR.           {emit(P_ENDPARM);}
              
@@ -175,7 +181,8 @@ eff_nome ::= eff_this DOT ID(value).              {effettiThis(sState,value);dis
 eff_this ::= THIS.                                {effettiThisApri(sState);}
 
 observer ::=.
-observer ::= OBSERVER.
+// change eventi: la proc gira quando l'oggetto che sta in v emette e
+observer ::= OBSERVER ID(v) DOT ID(e).            {osservatoreFirma(sState,v,e);dispose(&v);dispose(&e);}
              
              
 pardecl_list ::= .

@@ -1,0 +1,137 @@
+-- change eventi: chi emette, chi osserva, che cosa resta noto dopo un'emissione
+import eventi_q
+var int! conta := 0
+var int! altra := 0
+
+-- modifies nil: gli attributi e le variabili del modulo restano; il pre lega il parametro all'attributo
+class Termometro
+  var int! gradi := 0
+  event cambiato(int! nuovo) modifies nil nuovo = gradi >>
+  event libero(int! nuovo)
+  event contato(int! n) modifies conta
+  proc imposta(int! g)
+    gradi := g
+    cambiato(g)
+    assert gradi = g
+  end
+  proc senzaLista(int! g)                    -- senza modifies non resta niente
+    gradi := g
+    libero(g)
+    assert gradi = g
+  end
+  proc vecchio(int! g)                       -- il pre non vale
+    gradi := 1
+    cambiato(2)
+  end
+end
+
+-- chi osserva
+class Pannello
+  var Termometro t
+  var int! testo := 0
+  proc aggiorna(int! v) observer t.cambiato
+    assert v = t.gradi
+    testo := v
+  end
+  proc positivo(int! v) observer t.cambiato  -- un pre che l'evento non garantisce
+    pre v > 0
+    testo := v
+  end
+  proc ripete(int! v) observer t.cambiato    -- un pre che l'evento garantisce
+    pre v = t.gradi
+    testo := v
+  end
+  proc breve() observer t.cambiato           -- il parametro tralasciato
+    testo := testo - testo
+  end
+  proc somma(int! n) observer t.contato
+    conta := n
+    altra := n
+  end
+end
+
+-- un evento con un osservatore che non mantiene modifies
+class Porta
+  var bool! aperta := true
+  event mossa() modifies nil
+  event chiusura(bool!@ annulla := false) modifies nil aperta >> until annulla
+  proc chiudi()
+    pre aperta
+    var bool! no := false
+    chiusura(@no)
+    assert aperta
+    assert not no                            -- lo puo' cambiare un osservatore
+    if not no
+      aperta := false
+    end
+  end
+  proc muovi()
+    aperta := true
+    mossa()
+    assert aperta                            -- solo se gli osservatori mantengono l'evento
+  end
+end
+class Vento
+  var Porta p
+  proc sbatte() observer p.mossa
+    p.aperta := false
+  end
+  proc trattiene(bool!@ no) observer p.chiusura
+    no := true
+  end
+end
+
+-- l'invariante vale quando si emette
+class Coppia
+  var int! a := 0
+  var int! b := 0
+  invariant a = b
+  event mossa()
+  proc bene()
+    a := 1
+    b := 1
+    mossa()
+  end
+  proc male()
+    a := 1
+    b := 2
+    mossa()
+    b := 1
+  end
+end
+
+-- un evento del modulo: le variabili che modifies non nomina
+event contate(int! n) modifies conta
+proc emette(int! g)
+  conta := g
+  altra := g
+  contate(g)
+  assert altra = g
+  assert conta = g                           -- la nomina modifies
+end
+
+-- eventi di un altro modulo
+proc arriva(int! n) observer eventi_q.pronto
+  assert n > 0
+end
+class Torre
+  var eventi_q.Orologio o
+  proc suona(int! h) observer o.scocca
+    ? h
+  end
+end
+
+-- da fuori non si emette
+proc daFuori()
+  var Termometro! t := Termometro()
+  t.cambiato(0)
+end
+proc daUnModulo()
+  eventi_q.pronto(1)
+end
+proc aMano()                                 -- un osservatore chiamato a mano: il pre dell'evento vale anche li'
+  var Pannello! p := Pannello()
+  p.t := Termometro()
+  p.aggiorna(0)
+  p.aggiorna(7)
+end

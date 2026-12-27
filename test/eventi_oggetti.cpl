@@ -1,0 +1,93 @@
+-- change eventi: Retrieve, Done, osservatori e osservati const, un decoratore che osserva il suo delegato
+import file
+class T
+  var int! g := 0
+  event e(int! x) modifies nil
+  proc fai(int! x)
+    g := x
+    e(x)
+  end
+  proc avvisa(int! x)
+    e(x)
+  end
+end
+class P
+  var T t
+  var str! nome := ""
+  proc vedi(int! x) observer t.e
+    ? nome, " ", x
+  end
+  proc Done()
+    ? "done"
+  end
+end
+class Costante
+  const T! t := T()
+  proc vedi(int! x) observer t.e
+    ? "costante ", x
+  end
+end
+-- Retrieve: chi si ricrea osserva, l'altro no
+var T! t := T()
+var P! p := P()
+p.nome := "a"
+p.t := t
+var file.MemFile! f := file.MemFile()
+f.SetText("")
+f.Save([p, t])
+f.SetText(f.Text())
+var any l := f.Retrieve()
+l[0].nome := "b"
+l[1].fai(1)
+t.fai(2)
+-- const
+var Costante! c := Costante()
+c.t.avvisa(3)
+const T! ct := T()
+proc costa(int! x) observer ct.e
+  ? "const ", x
+end
+ct.avvisa(4)
+-- Done: solo quando nessuno lo tiene piu'
+p.t := nil
+p := P()
+t.fai(5)
+l := nil
+for int i := 1 to 300000
+  l := [i]
+end
+? "fine"
+-- delega
+class I
+  var int! g := 0
+  event e(int! x)
+  proc fai(int! x)
+  end
+end
+class Vera <I>
+  var int! g := 0
+  event e(int! x)
+  proc fai(int! x)
+    g := x
+    e(x)
+  end
+end
+class Deco <I>
+  var I! f delegate
+  event e(int! x)
+  proc Init(I! w)
+    f := w
+  end
+  proc sale(int! x) observer f.e
+    ? "deco"
+    e(x + 100)
+  end
+end
+var Deco! d := Deco(Deco(Vera()))
+proc sopra(int! x) observer d.e
+  ? "sopra ", x
+end
+d.fai(7)
+? d.g
+d.f := Vera()
+d.fai(8)

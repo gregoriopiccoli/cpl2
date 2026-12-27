@@ -330,6 +330,8 @@ t.valore := 5
   derivate. `o.m := ...` dà `m: a constant cannot be assigned`. Gli attributi `var` restano
   assegnabili; gli attributi `const` no (sezione 8.2).
 
+- **Eventi:** `event cambiato(int! nuovo)` dichiara un avviso che la classe emette chiamandolo; `proc p(int! v) observer t.cambiato` è un metodo che
+  gira quando lo emette l'oggetto nell'attributo `t` (`docs/eventi in cpl2.md`). Un evento si eredita e non si ridefinisce.
 - **Generatori:** un metodo func può essere un generatore, con `yield` (`docs/generatori in cpl2.md` 6).
 
 ### 1.7 La classe come tipo
@@ -917,6 +919,8 @@ Regole:
   un attributo: `'x' is forwarded by base class m.C and cannot be redefined`.
 - **A runtime.** Con il delegato a `nil`: `width: the delegate f of m.C is nil`. Con un giro di delegati (`s.f := s`):
   `width: the delegates of m.C form a cycle`.
+
+Un **evento** di `I` non si inoltra: `C` lo dichiara, e se vuole ripetere quello del delegato lo osserva (`docs/eventi in cpl2.md` 5).
 
 `delegate` va dopo la lista del `var`, con `local` e `const` in qualunque ordine e dopo il valore iniziale: `var Lista! l := Lista()
 local delegate`. Fuori da una classe o dentro un `with` è un errore del compilatore. Non è una parola riservata.

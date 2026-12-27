@@ -163,6 +163,11 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `type arguments of f` | un'istanziazione scritta con un numero sbagliato di argomenti di tipo, o con un argomento che non è un tipo; deciso senza risolutore, solo quando è certamente un errore | `class m.pila takes 1 type arguments, got 2`, `proc m.q: 5 is not a type` |
 | `infer n of p` | una chiamata inferita di una generica con parametri valore: i valori dedotti dagli argomenti devono coincidere | `cannot infer n of proc m.p: 10 and 20` |
 | `reads of f`, `modifies of f` | le clausole della firma di `f`: contengono tutte le variabili del modulo che `f`, e chi `f` chiama, può leggere o modificare; deciso senza risolutore, un `refuted` stampa `error:` e un `not proved` `reason:` (`docs/contratti in cpl2.md` 5.2) | nessuno: a runtime non si controllano |
+| `modifies of T.e` | ogni osservatore dell'evento `e`: non cambia, di chi emette, quello che il `modifies` dell'evento non nomina (sezione 5.4); deciso senza risolutore, un `refuted` stampa `error:` | nessuno: chi emette ci conta |
+| `pre of T.e at the end` | la fine di un osservatore di `e`: il `pre` dell'evento vale ancora, per il prossimo | `pre failed` |
+| `pre of P.a when observing T.e` | un `pre` scritto nell'osservatore `a`: segue da quello dell'evento. Mai `refuted` | `pre failed` |
+| `emission of T.e` | la chiamata di un evento: il codice gira sulla stessa istanza, o nel modulo che lo dichiara | `event e can be emitted only by m.T` |
+| `observer of v.e` | una proc del modulo con `observer v.e`: la variabile ha una classe con quell'evento, e la firma lo accetta | `module m: a cannot observe v.e: ...` |
 | `get_x changes nothing visible`, `set_x changes no module variable` | un accessore al posto di un attributo inoltrato da un delegato (sezione 5.5); mai `refuted` |
 
 Le domande `=? "frase"` non sono obblighi: `verify` elenca quelle aperte, scadute, `ko` e `ask` (con `--all` anche
@@ -458,9 +463,10 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 | `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
 | `proved assuming laws and attributes` | servono tutte e due le ipotesi |
 | `proved assuming containers` | l'obbligo vale **se un contenitore letto da uno slot tipizzato ha esattamente il marchio del tipo dello slot e un valore ricevuto da fuori non è congelato** (sezione 5.5); con le altre ipotesi `proved assuming laws and containers`, `... attributes and containers`, `... laws, attributes and containers` |
+| `proved assuming observers` | l'obbligo vale **se gli osservatori di un evento emesso prima mantengono il suo `modifies`**: `verify` ne ha letto uno per cui non l'ha dimostrato (sezione 5.4); con le altre ipotesi si legge `... and observers` |
 | `refuted` | il risolutore ha trovato ingressi che lo violano: segue un `counterexample:` (per un obbligo deciso senza risolutore, come `class C` o `arguments of f`: l'errore è certo, segue `error:`) |
 | `not proved` | né dimostrato né confutato, di solito per un'approssimazione (sezione 5); segue un `possible counterexample:` |
-| `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `EVENT`): il resto dell'unità non è verificato |
+| `unsupported <PCODE>` | l'unità si è fermata su un pcode che `verify` non conosce (per esempio `COMMENT`): il resto dell'unità non è verificato |
 
 Le garanzie:
 
@@ -1496,6 +1502,13 @@ verify: 2 proved, 1 refuted, 1 not proved
 Alla riga 7 manca `p.Close()`. L'obbligo `pre of os.Exec` controlla i `Pipe`, il modo dei `File`, e che un array abbia un programma: di uno non scritto lì è
 sempre `not proved`. Che il programma lanciato smetta di leggere non si può sapere prima: `Write` può ancora fallire. `os.Exec` non cambia le variabili di cpl2.
 
+**Gli eventi** (`docs/eventi in cpl2.md`). Ogni osservatore si controlla contro l'evento, una volta sola; chi emette usa solo la dichiarazione
+dell'evento. Alla chiamata `cambiato(g)` ci sono `emission of T.cambiato`, `invariant of T` (gli osservatori possono chiamare l'oggetto) e `pre of
+T.cambiato`. Dopo, restano noti gli attributi di chi emette e le variabili del suo modulo che il `modifies` dell'evento non nomina; il resto, con i
+parametri `@`, è sconosciuto. Senza `modifies` è sconosciuto tutto. Se un osservatore letto non mantiene la clausola, quello che ne segue è
+`proved assuming observers`. Nel corpo di un osservatore il `pre` dell'evento è un'ipotesi, letta sull'oggetto osservato. Gli osservatori di
+moduli che `verify` non legge non si vedono.
+
 **ipc.** `ipc.Serve` e ogni chiamata a un metodo di un `ipc.Proxy` valgono come una chiamata a codice sconosciuto: mentre il programma aspetta, un altro può
 chiamare qualunque metodo degli oggetti registrati. Dopo, `verify` non sa più niente delle variabili dei moduli, degli attributi, dei contenitori e dei
 file; le variabili locali che tengono un numero o una stringa restano. Lo stesso vale per `modifies`: `proc p() modifies nil` con una `ipc.Serve` dentro è `not proved`. Il risultato
@@ -1845,6 +1858,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   ipotesi in testa al ciclo.
 - **`Done`:** una chiamata `o.Done()` è opaca (la seconda volta il corpo non gira), quindi i suoi `post` non diventano ipotesi; un `Done` che
   confronta con `=` una variabile del modulo conta come codice sconosciuto (`verify` in un metodo non ne conosce il tipo).
+- **Eventi:** il `pre` di un evento di un altro modulo per chi lo osserva; che la condizione di `until` è falsa all'inizio di un osservatore; un
+  evento che si emette da solo senza fine; gli osservatori nei moduli non letti.
 - **Generatori:** l'errore `the generator is running`; `Next` dopo un ciclo o un `Close` in un solo ramo resta `not proved`; un generatore
   tenuto in un attributo, in un contenitore o ricevuto come parametro (si sa solo il tipo degli elementi).
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,

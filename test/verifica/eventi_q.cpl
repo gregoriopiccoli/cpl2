@@ -1,0 +1,18 @@
+-- change eventi: il modulo importato da eventi.cpl
+event pronto(int! n) modifies nil n > 0 >>
+var int! volte := 0
+proc fai(int! n)
+  pre n > 0
+  volte := 5
+  pronto(n)
+  assert volte = 5
+end
+class Orologio
+  var int! ora := 0
+  event scocca(int! h) modifies nil
+  proc avanza()
+    ora := 3
+    scocca(ora)
+    assert ora = 3
+  end
+end

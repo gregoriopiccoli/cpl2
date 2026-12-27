@@ -347,6 +347,26 @@ public:
   virtual void exec(interp& interpreter) const override;
 };
 
+// change eventi. EVENT: come PROC, la proc che fa girare gli osservatori. EMITEVENT "- <evento>" mette sullo stack gli
+// osservatori collegati adesso; EMITEVENT <l> chiama il prossimo, o salta a l. OBSERVER "<proc> <variabile> <evento>"
+class pcodeEvent: public interningpcode {
+public:
+  explicit pcodeEvent(const string& v):interningpcode(v){code=P_EVENT;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeEmitEvent: public spcode {
+  int label=-1,evento=0;
+public:
+  explicit pcodeEmitEvent(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeObserver: public spcode {
+  int proc=0,var=0,evento=0;
+public:
+  explicit pcodeObserver(const string& s);
+  virtual void exec(interp& interpreter) const override;
+};
+
 // change delega
 class pcodeDelegate: public spcode {
   vector<int> nomi;
@@ -1352,6 +1372,7 @@ public:
 	if (p->getCode()==P_LABEL) putLabelPos(p->getIntValue());
   }
   const pcode& get(int i){return *prg[i];}
+  void osservata(int nome);  // change eventi: le scritture per posizione di nome passano dal nome
   int getLabelPos(int l){return labelPos[l];}
   int loadPcd(string fn);
   int caricaPcd(std::istream& pcd,const string& fn);

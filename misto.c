@@ -174,7 +174,7 @@ static void leggiSchema(void){
 			C->basi=(const char**)tieni(malloc((n+1)*sizeof(char*)));
 			for(int k=p.n-n;k<p.n;k++) if (k>=0 && p.v[k] && p.v[k]->t=='c') C->basi[C->nBasi++]=p.v[k]->cls;
 			p.n=p.n>n?p.n-n:0;
-		} else if (c==P_FUNC || c==P_PROC) {
+		} else if (c==P_FUNC || c==P_PROC || c==P_EVENT) {
 			if (strchr(op,'.')==NULL) {
 				membroM* m=aggiungiMembro(C,op,(int)strlen(op),N_FUNC,c==P_FUNC && p.n>0?p.v[p.n-1]:NULL);
 				m->nat=natCerca(qui?tf("%s.%s",C->nome,op):op);

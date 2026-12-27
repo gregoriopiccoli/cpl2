@@ -1,0 +1,16 @@
+-- change eventi
+class T
+  var int! g := 0
+  event cambiato(int! n)
+  event chiede(bool!@ r)
+  proc p()
+  end
+end
+class C <T>
+  var int! g := 0
+  proc cambiato(int! n)
+  end
+  event chiede(bool!@ r)
+  proc p()
+  end
+end

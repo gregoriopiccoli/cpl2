@@ -6,7 +6,7 @@ messages are in Italian — keep them that way. Every message a user sees (compi
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
 The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
-`generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
+`generici`, `generatori`, `eventi`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
 copy, typical errors with their real messages): update it too when the syntax, a built-in or one of the quoted messages
@@ -947,11 +947,9 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 171 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 7 fall through
+Only 174 of the 178 defined pcodes are implemented in `makePCode()`. The remaining 4 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
-errors and then blow up at runtime: `event`/`emitevent`,
-`observer`,
-the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
+errors and then blow up at runtime: the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
 case that should not happen (`genericoFunzione` outside module and class). Generic
 **classes**, module-level generic **funcs/procs** and generic **methods** run (see below; the
 constraint grammar is change vincoli-generici, fixture `test/generici_vincoli.cpl`, compile-only). Recount with the `case P_` labels of
@@ -2548,6 +2546,20 @@ in `verify_test.sh`). Fixtures: `test/generatori.cpl`, `test/generatori_classi.c
 `openspec/specs/generators` (plus requirements in `foreach-statement`, `generic-inference`, `contract-verifier`, `native-translation`,
 `builtin-descriptions`); the change is archived as `2026-12-25-generatori`.
 
+**Events and observers** (change eventi): `event e(params) [modifies list] [A >>] [until c]` in a class or a module is a proc without a body; emitting is calling it, only from the same
+instance or the module. `proc p(...) observer x.e`: `x` an attribute, or a module variable or imported module for a module proc. **The link is the variable**: assigning it links, `nil` unlinks. P-code (`EVENT` 78, `OBSERVER` 81, `EMITEVENT` 88, never run before; no version bump): `EVENT e`, params, `ENDPARM`, `EMITEVENT "- e"` (pushes the observers linked now), `LABEL t`, `[A PRE 2]`, `EMITEVENT <end>`,
+`[<until> IF_FALSE t | GOTO t]`, `LABEL end`, `POP`, `ENDPROC`: the `pre` is in the loop, so it is checked again after every observer. After an observer proc `OBSERVER "p x e"` (three words); at the head of its body `CHECK` `OBSERVER "x e"`
+(two words) checks the event's `pre`, also for a call by hand (`preDellEvento`). **Runtime**: observed attributes have `FLAG_OSSERVATO` in the layout; module variables are written by position, so `loadPcd` replaces the writes of those names only.
+Every write of an observed name must end in `scriviOsservato` -> `ricollega`: **a new way to write a variable must go there too** (`@x` and loop heads are errors). The observed object keeps its observers alive; `Clone` and `Save` do not copy the list. Class
+invariants are checked at every emission. Declaration rules are decided at `ENDCLASS` (or at the `OBSERVER` of a module proc); **`tabellaClasse`/`controllaOsservatore` in `verify.cpp` repeat them with the same messages**. `storeSlotInLinea` is `always_inline` only for
+`storeDirect`: without it gcc stopped inlining `storeSlot` there (+10 `Ir` per attribute write). Fixed in passing: calling a method on a temporary of a class with invariants used freed memory (`tieni` in `methObjInv`/`methFuncObjInv`).
+**`verify`**: each side is checked against the event only. Observer: `modifies of T.e` (fixed, from the effects), the event's `pre` is a hypothesis at entry (`apriOsservati`) and `pre of T.e at the end`, `pre of P.p when observing T.e`. Emitter: `emission of T.e`,
+`invariant of T`, `pre of T.e`; afterwards state version 10 keeps the attributes and module variables that `modifies` does not name; if some observer read is not proved to respect it, what follows is `proved assuming observers`
+(`Ctx::ipotesiOsservatori`). Callgrind (attribute loop + `fib(18)`): 77.295.758 -> 77.256.742. Not done: `observer C.e` (a class, linked by hand), weak links, generic events, the `pre` of an event of another module in `verify`. Random programs against
+a Python model: `eventi_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (150 of them in `verify_test.sh`; it finds two `verify` broken on purpose). Fixtures: `test/eventi.cpl` (+ `_mod`), `test/eventi_oggetti.cpl`, `test/eventi_err.cpl`,
+`test/verifica/eventi.cpl` (+ `_q`), `dichiarazioni/c82`-`c97`. Manuals: `docs/eventi in cpl2.md` (every ```` ```cpl2 ```` block is a whole program, followed by its output), `docs/classi in cpl2.md` 1.6, 6.1, `docs/verify in cpl2.md` 3, 4, 5.4. Spec: `events`,
+`event-observers` (plus requirements in `contract-verifier`, `pure-functions`); the change is archived as `2026-12-27-eventi`.
+
 The native module **`file`** (change modulo-file): text files. `file.File` is a type
 (`fileType`, a `baseType` named `File` whose `call` with no arguments replaces itself on the stack
 with a closed `fileObj`; arguments: `file.File: the constructor takes no parameters`), registered in
@@ -3125,7 +3137,7 @@ keys" below), `type of element` and `modifiable` (see "Container writes" below),
 below), `pre of f` and `overflow` also for the domain errors of built-ins (see "Domain errors of
 built-ins"), `class C`
 (each non-generic class of the module: the declaration rules the interpreter checks at `ENDCLASS`,
-see "Class declarations" below; refuted ones print `  error: <message>`). `unsupported <PCODE>` (not proved) means the unit stopped there: `EVENT`,
+see "Class declarations" below; refuted ones print `  error: <message>`). `unsupported <PCODE>` (not proved) means the unit stopped there:
 `COMMENT` (generics), an unbalanced stack (`LOCAL` is a no-op: it only restricts dotted access). **`proved` must never be wrong** for a run
 with `--typecheck` (a runtime error earlier on the path counts as not violating), and it never uses
 a law: `proved assuming laws` is only as good as the one-line laws of the module, which `verify` takes

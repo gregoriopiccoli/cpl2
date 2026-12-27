@@ -1,0 +1,13 @@
+-- change eventi
+class T
+  var int! g := 0
+  event cambiato(int! n)
+  event chiede(bool!@ r)
+  proc p()
+  end
+end
+class P
+  var T t
+  proc a(int! v ...) observer t.cambiato
+  end
+end

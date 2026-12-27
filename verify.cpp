@@ -194,6 +194,7 @@ struct Ctx {
   // non congelato), e il contatore delle epoche di congelamento
   vector<string> ipotesiContenitori;
   int epoche=0;
+  vector<string> ipotesiOsservatori;     // change eventi: un osservatore letto non mantiene l'evento
   void dichiara(const string& riga,const string& nome){
     if (dichiarati.insert(nome).second) righe.push_back(riga);
   }
@@ -557,6 +558,8 @@ static const Voce voceThis(nullptr,"this"), voceNessuna(nullptr,"");
 // change attributi-negli-effetti: "this.x" e' l'attributo x del ricevente. voceThis resta la provenienza di this stesso
 static bool delRicevente(const Voce& v){ return !v.first && v!=voceNessuna; }
 struct Punto { string unita; int riga=0; string testo; };
+// change eventi: il this di un oggetto appena costruito (Init e gli inizializzatori): nessun altro lo vede ancora
+static const Voce voceNuova(nullptr,"new");
 struct Effetti {
   string nome;
   map<Voce,Punto> letti, scritti;
@@ -566,6 +569,8 @@ struct Effetti {
   // contratti: le unita' che una chiamata esegue attorno al corpo (invarianti, post ereditati), solo per questi
   set<string> attributi;
   bool attrIgnoti=false;
+  // change eventi: e da dove viene l'oggetto di ciascuna di quelle scritture (voceThis: il this della funzione)
+  map<pair<Voce,string>,Punto> attrSu;
   vector<shared_ptr<Effetti>> contratti;
   bool contenitori=false;    // change delega: puo' cambiare il contenuto di un oggetto o di un contenitore che altri vedono
   bool contenuto=false;      // change done-e-call (solo per i Done): puo' modificare oggetti diversi da this
@@ -609,6 +614,11 @@ struct Unita {
   vector<string> parTipo;             // func generica: i nomi dei parametri di tipo, in ordine
   set<string> nomiDichiarati;         // parametri e var del corpo (e i parametri di tipo, il nome)
   string classe;                      // la classe non generica che la contiene ("" fuori o generica)
+  // change eventi: giro il pcode EMITEVENT <fine>; la clausola modifies (senza, gli osservatori possono fare di tutto)
+  bool evento=false, haModifica=false;
+  int giro=-1;
+  vector<string> modifica;
+  bool conOsserva=false;              // un osservatore: controlla il pre dell'evento in testa al corpo (OBSERVER "<v> <e>")
   bool generatore=false;              // change generatori: ha GENERATOR, la chiamata da' un generatore
   bool genInfinito=false;             // ... e nessun cammino arriva alla fine del corpo (riassunti)
   bool risNonNil=false;               // func: ogni cammino arriva alla fine con result non nil
@@ -1165,7 +1175,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_FOR_NEXT: case P_BEGIN: case P_ENDBEGIN: case P_LOCAL: case P_EFFECTS: return true;
     // stati delle classi (change stati-classi): nessun effetto sulla pila; STATE_PRE (il pre
     // implicito) non e' modellato in passo(), quindi e' opaco e conta come una chiamata
-    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: case P_LISKOV: case P_DELEGATE: return true;
+    case P_CLASS_WITH: case P_GUARD: case P_STATE_PRE: case P_LISKOV: case P_DELEGATE: case P_OBSERVER: case P_EMITEVENT: return true;
     case P_REDEF: pop=1; return true;
     case P_CLASS_INVARIANT: return true;          // change invarianti: registra l'invariante a runtime
     case P_INVARIANT: pop=(int)n; return true;
@@ -1399,7 +1409,7 @@ static bool risolviAlias(const string& n,TipoD& d){
 static void leggiTemplate(){
   for (int k=0;k<(int)prg.size();k++) {
     int c=prg[k].code;
-    if (c==P_CLASS || c==P_WITH_TYPE || c==P_FUNC || c==P_PROC) { if (fineDi[k]>k) k=fineDi[k]; continue; }
+    if (c==P_CLASS || c==P_WITH_TYPE || c==P_FUNC || c==P_PROC || c==P_EVENT) { if (fineDi[k]>k) k=fineDi[k]; continue; }
     if (c!=P_GENERIC_CLASS && c!=P_GENERIC_FUNC) continue;
     InfoTemplate t;
     string nome;
@@ -1816,11 +1826,13 @@ static map<int,set<string>> comprTipi;             // COMPR_APPEND -> i tipi deg
 static int anyDiAttributo(const string& cls,const string& n);
 struct Obbligo;
 static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi=false,bool conAttributi=false,
-                     bool conContenitori=false);
+                     bool conContenitori=false,bool conOsservatori=false);
 static const set<string>& casaStabili(Modulo* m);   // change moduli-verify (dopo struct Tabelle)
 // i corpi delle classi del modulo e le loro tabelle (vedi leggiClassi e tabellaClasse)
+struct Osservazione { string proc, var, evento; };         // change eventi
 struct MembroClasse {
   string nome;
+  bool evento=false;            // change eventi
   bool metodo=false;            // func/proc o template di metodo; altrimenti attributo, enum, stato
   string origine;               // la classe che lo ha dichiarato (per un metodo: la sua identita')
   int genere=0;                 // 1 proc, 2 func (procType dell'interprete), 0 altro
@@ -1883,6 +1895,7 @@ struct TabClasse {
   // anche 'g' e 's': get_x e set_x al posto dell'attributo inoltrato x. delegato: " of the delegate f" nel messaggio
   struct Confronto { char genere; MembroClasse mio, suo; string dove, chi, errore, delegato; };
   vector<Confronto> confronti;
+  vector<Osservazione> osserva;  // change eventi: ereditate, poi proprie (controllaOsservatori)
   size_t prima=0;               // con un errore: i confronti che l'interprete fa prima di trovarlo
 };
 
@@ -1905,6 +1918,7 @@ struct ClasseLetta {
   int liskov=-1;                     // change redef-e-liskov: LISKOV 1 o 0, -1 assente (un .pcd di prima)
   vector<Ristretto> ristretti;       // REDEF
   vector<string> delegati;           // DELEGATE (change delega)
+  vector<Osservazione> osserva;      // OBSERVER (change eventi)
 };
 
 static map<string,ClasseLetta> classiLette;
@@ -1914,6 +1928,20 @@ static TabClasse& tabellaClasse(const string& nome);
 // nell'interprete)
 static TabClasse::Escluso nominaLocali(const Unita& g,const TabClasse& t);
 static void qualificaS(TipoS& t,Modulo* da,Modulo* a);
+// change eventi: chi osserva un evento con questo nome, nei moduli letti. unita: la proc ("" se verify non la conosce);
+// cls la classe che osserva ("" per una proc del modulo); T la classe della variabile, come la vede mod ("" non si
+// sa), o modT il modulo osservato
+struct Osservatore { Modulo* mod; string unita, cls, var, evento, T; Modulo* modT=nullptr; };
+static const vector<Osservatore>& osservatori();
+static const MembroClasse* membroDi(const TabClasse& t,const string& n);
+static set<string> attributiNoti(const Unita& ev);
+static vector<string> attributiDi(const string& cls);
+static int mantiene(const Osservatore& o,const Unita& ev,string& motivo);
+static bool riguarda(const Osservatore& o,const Unita& ev);
+static string testoPre(const Unita& ev);
+static int controllaOsservatore(const MembroClasse& p,const string& var,const TipoS& T,const string& evento,string& msg);
+static int controllaFirmaOsservatore(const MembroClasse& p,const MembroClasse& ev,string& msg);
+static MembroClasse membroUnita(const Unita& g);
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -2789,6 +2817,10 @@ struct Esec {
   Punto qui(){ Punto p; p.unita=registro->nome; p.riga=registroRiga; return p; }
   void leggo(const Voce& v){ if (registro && v!=voceNessuna) registro->letti.insert({v,qui()}); }
   void scrivo(const Voce& v){ if (registro && v!=voceNessuna && v!=voceThis) registro->scritti.insert({v,qui()}); }
+  void scriveAttributo(const Voce& su,const string& n){
+    registro->attributi.insert(n);
+    registro->attrSu.insert({{su,n},qui()});
+  }
   // change attributi-negli-effetti: da dove viene this. Nel codice di un altro metodo eseguito qui (contratti, stati,
   // invarianti) e' il ricevente. dThis: l'attributo n di un this che viene da b
   Voce voceMio() const { return haThis?thisLegato.radice:voceThis; }
@@ -2842,7 +2874,7 @@ struct Esec {
     if (prof==0) {
       if (!tabellaCerta(c)) return false;
       string init=metodoDiClasse(c,"Init");
-      if (!init.empty()) { auto i=unitaPerNome.find(init); if (i==unitaPerNome.end()) return false; lega(unita[i->second].eff,voceNessuna); }
+      if (!init.empty()) { auto i=unitaPerNome.find(init); if (i==unitaPerNome.end()) return false; lega(unita[i->second].eff,voceNuova); }
       else if (membroCertoDi(c,"Init")) return false;
       vector<pair<string,int>> inv;
       if (!invariantiGerarchia(c,inv)) return false;
@@ -2850,7 +2882,7 @@ struct Esec {
     }
     for (const string& b:basi) if (!legaCostruttore(b,prof+1)) return false;
     auto i=unitaPerNome.find(c+".campi.init");
-    if (i!=unitaPerNome.end()) lega(unita[i->second].eff,voceNessuna);
+    if (i!=unitaPerNome.end()) lega(unita[i->second].eff,voceNuova);
     return true;
   }
   // il chiamato e' una funzione che si conosce (comunque siano gli argomenti): i suoi effetti si aggiungono
@@ -2869,11 +2901,18 @@ struct Esec {
     if (c.natF=="T") return true;
     if (c.natF.compare(0,2,"m:")==0) { scrivo(c.radice); return c.natF!="m:Retrieve"; }
     string n=!c.effF.empty()?c.effF:!c.func.empty()?c.func:!c.metodo.empty()?c.metodo:c.generica;
-    if (n.empty()) return false;
+    // change eventi: un evento non si ridefinisce, quindi si conosce anche se il ricevente non e' esatto
+    if (n.empty()) {
+      InModulo g(q);
+      auto i=unitaPerNome.find(c.suggMet);
+      if (i==unitaPerNome.end() || !unita[i->second].evento) return false;
+      n=c.suggMet;
+    }
     InModulo g(q);
     auto i=unitaPerNome.find(n);
     if (i==unitaPerNome.end()) return false;
     lega(unita[i->second].eff,ric);
+    if (unita[i->second].evento) return true;
     if (!contornoMetodo(unita[i->second],c.ric.get(),c.daCls,registro->contratti)) registro->attrIgnoti=true;
     return true;
   }
@@ -2977,15 +3016,15 @@ struct Esec {
           if (a>0 || (a<0 && x.code==P_LOADREF)) v=dThis(voceMio(),n);
           else if (a<0) ignoto(true,false);
         }
-        if (d==3) { ignoto(true,x.code==P_LOADREF); if (x.code==P_LOADREF) registro->attributi.insert(n); break; }
+        if (d==3) { ignoto(true,x.code==P_LOADREF); if (x.code==P_LOADREF) scriveAttributo(voceMio(),n); break; }
         leggo(v);
-        if (x.code==P_LOADREF) registro->attributi.insert(n);
+        if (x.code==P_LOADREF && d!=0) scriveAttributo(d==2?voceMio():voceNessuna,n);
         if (x.code==P_LOADREF) scrivo(v);             // @x: chi la riceve la puo' scrivere
         return v;
       }
       case P_STORE_MODULE: case P_STORE: case P_STORE_INIT: {
         int d=doveSta(n);
-        if (d!=0) registro->attributi.insert(n);
+        if (d==2 || d==3) scriveAttributo(voceMio(),n);
         if (d==1) scrivo(Voce(M,n)); else if (d==2 && mioAttributo(*u,n)!=0) scrivo(dThis(voceMio(),n));
         if (d==3) ignoto(false,true);
         muto=d!=3;
@@ -3022,7 +3061,7 @@ struct Esec {
         if (!r) break;
         if (r->simbolo || r->tm) { scrivo(Voce(r->tm?M:r->simbolo,n)); muto=!conTipiWith; break; }
         muto=membroNoto(*r,n);
-        registro->attributi.insert(n);
+        scriveAttributo(r->radice,n);
         if (r->radice!=voceThis) scrivo(r->radice);
         else if (mioAttributo(*u,n)!=0) scrivo(dThis(voceThis,n));
         break;
@@ -5204,6 +5243,285 @@ struct Esec {
       st.pila.insert(st.pila.end(),sopra.begin(),sopra.end());
     } else if (certa && c.esatta) obbligoFisso("call of "+di,0,"class "+(q?di:nomeModulo+"."+di)+": Call not defined");
   }
+  // ---- change eventi
+
+  // l'evento che il chiamato e' (di un metodo, di this per nome, di un modulo), nel suo modulo
+  static Unita* eventoDi(const Val& c){
+    const string& n=!c.metodo.empty()?c.metodo:!c.suggMet.empty()?c.suggMet:c.func;
+    if (n.empty()) return nullptr;
+    auto i=unitaPerNome.find(n);
+    return i!=unitaPerNome.end() && unita[i->second].evento?&unita[i->second]:nullptr;
+  }
+  // emettere: chi puo' farlo, l'invariante (gli osservatori possono chiamare l'oggetto), il pre, poi gli effetti degli
+  // osservatori. Non si ridefinisce, quindi si risolve anche su un ricevente non esatto. false: non e' un evento
+  bool emissione(const Val& callee,const vector<Val>& arg,int qui){
+    Modulo* q=callee.modF && callee.modF!=M?callee.modF:nullptr;
+    string nome, corto, di;
+    {
+      InModulo g0(q?q:M);
+      Unita* g=eventoDi(callee);
+      if (!g) return false;
+      nome=(q?q->nomeQ+".":"")+g->nome;
+      corto=prg[g->inizio].op;
+      di=nomeModulo+(g->classe.empty()?"":"."+g->classe);
+    }
+    Unita* g=q?nullptr:eventoDi(callee);
+    bool metodo=callee.ric!=nullptr;
+    int mio=metodo?(haThis && !callee.ric->id.empty() && callee.ric->id==thisLegato.id?1:haThis?-1:0):q?0:1;
+    if (mio!=1) obbligoFisso("emission of "+nome,mio,mio==0?"event "+corto+" can be emitted only by "+di:"the object may not be the one that runs this code");
+    if (mio==1 && g && g->ok && profondita<3) {
+      Legame L;
+      if (preparaLegame(*g,arg,nomeChiamato(*g,nullptr),g->nome,nullptr,true,L)==1) {
+        bool inv=metodo && u && !u->classe.empty() && haInvarianti(u->classe);
+        if (inv) obbligoInvariante(u->classe,thisLegato);
+        chiamataRisolta(*g,L,qui,nullptr,callee.ric.get());
+        if (inv && modo==M_UNITA) ipotesiInvariante(u->classe,thisLegato);
+        return true;
+      }
+    }
+    for (const Val& a:arg) if (!a.rif.empty()) {
+      auto it=st.vars.find(a.rif);
+      if (it!=st.vars.end() && !it->second.cost) it->second.v=nuovoDi(C(),it->second.tv,true);
+      if (funzione) st.vars.erase("m:"+a.rif);
+    }
+    effetti();
+    push(vNil());
+    return true;
+  }
+  // dopo gli osservatori: con modifies restano gli attributi della classe dell'evento, su chi emette, e le variabili del
+  // modulo che la clausola non nomina. Se un osservatore letto non la mantiene, solo sotto un'ipotesi segnalata
+  void effettiEmissione(const Unita& g,const Val* ric){
+    Muto m;                                               // gia' registrata (legaChiamata)
+    if (!inVerifica || registro || !g.haModifica) { effetti(); return; }
+    bool tutti=true;
+    for (const Osservatore& o:osservatori()) {
+      string motivo;
+      if (o.evento==prg[g.inizio].op && riguarda(o,g) && mantiene(o,g,motivo)!=1) tutti=false;
+    }
+    set<string> solo;
+    for (const string& n:g.modifica) if (n.compare(0,4,"this")!=0) solo.insert(n);
+    int prima=st.stato;
+    string ho;
+    map<string,Var> vecchie;
+    if (!tutti) { ho=C().nuovo("Bool","ho"); C().ipotesiOsservatori.push_back(ho); vecchie=st.vars; }
+    effetti(tutti?&solo:nullptr);
+    for (auto& [n,x]:vecchie) {
+      bool modulo=n.compare(0,2,"m:")==0;
+      if (x.cost || x.rif || (funzione && !modulo) || solo.count(modulo?n.substr(2):n)) continue;
+      auto it=st.vars.find(n);
+      Val nuovo=it!=st.vars.end()?it->second.v:nuovoVar(x,x.tv);
+      Var y=x;
+      y.v=unisciVal({&x.v,&nuovo},{ho,eNot(ho)});
+      st.vars[n]=y;
+    }
+    if (!ric) return;
+    Ctx::Versione v; v.tipo=10; v.madre=prima; v.id=idTermine(*ric);
+    v.nomi=make_shared<const set<string>>(attributiNoti(g));
+    if (!tutti) v.pcs.push_back(ho);
+    st.stato=nuovaVersione(v);
+  }
+  // l'unita' da eseguire: di un evento la testa, poi gli osservatori (qualunque cosa), poi la condizione di until
+  void eseguiUnita(){
+    if (!u->evento || u->giro<0) { esegui(u->corpo,u->fine); return; }
+    esegui(u->corpo,u->giro);
+    if (!st.vivo) return;
+    if (registro && !registroMuto) registraEmissione();
+    { Muto m(true,true); effetti(); }
+    int e=-1;
+    for (int k=u->giro+1;k<u->fine;k++) if (prg[k].code==P_IF_FALSE) e=k;
+    if (e<0) return;
+    esegui(u->giro+1,e);
+    if (st.vivo) { Val c=pop(); richiediBool(c); }
+  }
+  // gli effetti di chi emette: quello che la clausola permette, e quelli degli osservatori letti. Un modulo importato non
+  // vede quelli del programma che lo importa
+  void registraEmissione(){
+    Effetti& E=*registro;
+    auto ignota=[&](const char* testo){
+      Punto p=qui(); p.testo=testo;
+      if (!E.ignotoL) { E.ignotoL=true; E.motivoL=p; }
+      if (!E.ignotoS) { E.ignotoS=true; E.motivoS=p; }
+      E.attrIgnoti=true;
+    };
+    if (M!=&principale) { ignota("an event that the modules importing this one may observe"); return; }
+    if (!u->haModifica) { ignota("an event without modifies"); return; }
+    for (const string& n:u->modifica) {
+      if (n=="this") { if (!u->classe.empty()) for (const MembroClasse& m:tabellaClasse(u->classe).layout) if (!m.metodo && !m.costante) { scrivo(Voce(nullptr,"this."+m.nome)); scriveAttributo(voceThis,m.nome); } }
+      else if (n.compare(0,5,"this.")==0) { scrivo(Voce(nullptr,n)); scriveAttributo(voceThis,n.substr(5)); }
+      else if (M->variabili.count(n)) scrivo(Voce(M,n));
+    }
+    for (const Osservatore& o:osservatori()) {
+      if (o.evento!=prg[u->inizio].op || !riguarda(o,*u)) continue;
+      if (o.unita.empty()) { ignota("an observer that verify does not know"); continue; }
+      InModulo g(o.mod);
+      const Unita& p=unita[unitaPerNome[o.unita]];
+      lega(p.eff,voceNessuna);
+      Val r; r.di=o.cls; r.esatta=true;
+      if (!o.cls.empty() && !contornoMetodo(p,&r,"",E.contratti)) E.attrIgnoti=true;
+    }
+  }
+  // un osservatore: l'oggetto osservato e i parametri all'ingresso. pre: la testa dell'evento all'ingresso ("" se non si
+  // valuta); nessuno: l'oggetto e' nil, e nessuno ha emesso
+  struct Osservato { Unita* ev=nullptr; Val r; string nessuno, pre; map<string,Var> vars; vector<pair<string,string>> rif; string nome; };
+  vector<Osservato> osservato;
+  bool valutaPre(const Osservato& o,string& p){
+    Esec f(ctx,true,o.ev);
+    preparaContratto(f,o.r,o.vars);
+    if (o.ev->classe.empty()) f.haThis=false;
+    f.st.pc=eAnd(st.pc,eNot(o.nessuno));
+    for (const auto& kv:o.vars) if (nilEscluso(kv.second.t)) f.st.pc=eAnd(f.st.pc,eNot(tagE(kv.second.v,0)));
+    try { f.esegui(o.ev->corpo,o.ev->testaFine); } catch (Interrotto&) { return false; }
+    chiudiContratto(f);
+    p=f.st.vivo?C().def("Bool",f.st.pc):"false";
+    return true;
+  }
+  // l'osservazione var.evento della proc p; 1 fatto, 0 l'evento non ha un pre, -1 non si sa (motivo)
+  int leggiOsservato(const Unita& p,const string& var,const string& evento,Osservato& o,bool& tralascia,string& motivo){
+    Modulo* q=nullptr;
+    string cls;
+    if (!p.classe.empty()) {
+      InfoAttr a;
+      if (!haThis || !infoAttributo(p.classe,var,a)) { motivo="the type of "+var+" is not known"; return -1; }
+      o.r=leggiAttributo(thisLegato,var,a);
+      cls=o.r.di;
+    } else if (M->simboli.count(var)) q=M->simboli[var];
+    else { o.r=leggiModulo(var); cls=o.r.di; }
+    string loc=cls;
+    if (!q) q=moduloDiNome(cls,loc);
+    if (cls.empty() && !q) { motivo="the type of "+var+" is not known"; return -1; }
+    if (q) {
+      InModulo g(q);
+      auto i=unitaPerNome.find(cls.empty()?evento:metodoDiClasse(loc,evento));
+      o.nome=q->nomeQ+"."+(cls.empty()?"":loc+".")+evento;
+      if (i!=unitaPerNome.end() && !unita[i->second].conPre) return 0;
+      motivo="the event is in another module";
+      return -1;
+    }
+    auto i=unitaPerNome.find(metodoDiClasse(loc,evento));
+    if (i==unitaPerNome.end() || !unita[i->second].evento || !unita[i->second].ok) { motivo="the event is not known"; return -1; }
+    o.ev=&unita[i->second];
+    o.nome=o.ev->nome;
+    // l'oggetto puo' essere di una classe che dichiara quell'evento per conto suo (<I>)
+    for (auto& [k,c]:classiLette) {
+      if (derivaDa(k,loc)==0) continue;
+      auto j=unitaPerNome.find(metodoDiClasse(k,evento));
+      if (j==unitaPerNome.end() || j->second==i->second || testoPre(unita[j->second])==testoPre(*o.ev)) continue;
+      motivo="the pre of "+unita[j->second].nome+" is not the same";
+      return -1;
+    }
+    if (!o.ev->conPre) return 0;
+    o.nessuno=tagE(o.r,0);
+    set<string> persi;
+    for (size_t j=0;j<o.ev->parms.size();j++) {
+      const Parm& e=o.ev->parms[j];
+      Var x; x.t=e.t; x.tv=e.t; x.cls=e.cls; x.ts=e.ts;
+      if (j<p.parms.size() && st.vars.count(p.parms[j].nome)) {
+        x.v=adatta(x.t,st.vars[p.parms[j].nome].v);
+        if (e.rif) o.rif.push_back({e.nome,p.parms[j].nome});
+      } else { x.v=nuovoVar(x,x.t); persi.insert(e.nome); }
+      segnaClasse(x);
+      o.vars[e.nome]=x;
+    }
+    tralascia=false;
+    for (int k=o.ev->corpo;k<o.ev->testaFine;k++)
+      if ((prg[k].code==P_LOAD_LOCAL || prg[k].code==P_LOAD_REF_LOCAL) && persi.count(primaParola(prg[k].op))) tralascia=true;
+    if (!valutaPre(o,o.pre)) { motivo="verify does not support its pre"; return -1; }
+    return 1;
+  }
+  // all'ingresso di un osservatore il pre dell'evento vale: lo controlla l'interprete (OBSERVER in testa), salvo che
+  // nomini un parametro tralasciato o che la proc ridefinisca un osservatore senza dirlo: allora vale per chi emette
+  void apriOsservati(){
+    if (!u || u->evento || M!=&principale) return;
+    set<pair<string,string>> visti;
+    for (const Osservatore& x:osservatori()) {
+      if (x.mod!=M || x.unita!=u->nome || x.cls!=u->classe || !visti.insert({x.var,x.evento}).second) continue;
+      Osservato o;
+      bool tralascia=false;
+      string motivo;
+      int r=leggiOsservato(*u,x.var,x.evento,o,tralascia,motivo);
+      if (o.nome.empty()) o.nome=x.var+"."+x.evento;
+      if (r<0) { obbligoFisso("pre of "+o.nome+" at the end",-1,motivo); o.ev=nullptr; o.pre="true"; o.nessuno="false"; st.approx=true; }     // l'interprete controlla un pre che qui non si sa
+      if (r==0) { o.ev=nullptr; o.pre="true"; o.nessuno="false"; }
+      if (r==1 && u->conOsserva && !tralascia) assumi(eOr(o.nessuno,o.pre));
+      osservato.push_back(o);
+    }
+  }
+  // un pre dell'osservatore, o il suo stato: chi emette non lo garantisce, deve seguire dal pre dell'evento
+  void obbligoOsservato(const string& cosa,const string& ok){
+    if (osservato.empty() || modo!=M_UNITA || modoLegge || !prePromessa.empty()) return;
+    for (const Osservato& o:osservato)
+      obbligo(cosa+" of "+u->nome+" when observing "+o.nome,eOr(eOr(o.nessuno,eNot(o.pre)),ok),"false",false,true);
+  }
+  // alla fine: il prossimo osservatore deve trovarlo ancora vero, sull'oggetto dell'ingresso
+  void chiudiOsservati(){
+    if (!st.vivo) return;
+    for (int k=u->fine;k>=u->corpo && !osservato.empty();k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    for (Osservato& o:osservato) {
+      if (!o.ev) continue;
+      for (auto& [e,p]:o.rif) o.vars[e].v=st.vars[p].v;
+      string p, nome="pre of "+o.nome+" at the end";
+      string pc0=st.pc, id=idTermine(o.r);
+      // chi emette ha gli attributi della classe dell'evento nelle sue caselle, se nessuna classe letta li inoltra
+      bool caselle=!o.ev->classe.empty() && !C().classeDi.count(id);
+      for (auto& [k,c]:classiLette) if (caselle && derivaDa(k,o.ev->classe)!=0) for (const string& n:attributiDi(o.ev->classe)) if (!casellaVera(k,n)) caselle=false;
+      if (caselle) { C().letti.clear(); C().classeDi[id]={M,o.ev->classe}; }
+      st.pc=eAnd(st.pc,o.pre);
+      bool ok=valutaPre(o,p);
+      st.pc=pc0;
+      if (caselle) { C().letti.clear(); C().classeDi.erase(id); }
+      if (!ok) { obbligoFisso(nome,-1,"verify does not support its pre"); continue; }
+      obbligo(nome,eOr(eOr(o.nessuno,eNot(o.pre)),p),"false",false,true);
+    }
+  }
+  void osserva(int k){
+    istringstream is(prg[k].op);
+    string p, v, e;
+    is >> p >> v >> e;
+    if (!e.empty()) {
+      if (funzione) return;
+      int riga0=riga;
+      for (int j=k;j>=0;j--) if (prg[j].code==P_LINE) { riga=(int)prg[j].n; break; }     // dentro il corpo, come l'interprete
+      osservaModulo(p,v,e);
+      riga=riga0;
+      return;
+    }
+    if (modo!=M_TESTA || !u) return;                      // nell'unita': apriOsservati
+    Osservato o;
+    bool tralascia=false;
+    string motivo;
+    int r=leggiOsservato(*u,p,v,o,tralascia,motivo);
+    if (o.nome.empty()) o.nome=p+"."+v;
+    if (r==1 && !tralascia) obbligo("pre of "+o.nome,eOr(o.nessuno,o.pre),"false",false,true);
+    else if (r<0) obbligo("pre of "+o.nome,C().nuovo("Bool","b"),"false",false,true);
+  }
+  // la dichiarazione di un osservatore del modulo (pcodeObserver::exec)
+  void osservaModulo(const string& p,const string& v,const string& e){
+    auto i=unitaPerNome.find(p);
+    if (i==unitaPerNome.end()) return;
+    MembroClasse m=membroUnita(unita[i->second]);
+    string msg;
+    int r=1;
+    auto q=M->simboli.find(v);
+    auto x=st.vars.find(v);
+    if (nativiImportati.count(v)) { r=0; msg="module "+v+" has no event "+e; }
+    else if (q!=M->simboli.end()) {
+      if (q->second->esito!=0) r=-1;
+      else {
+        InModulo g(q->second);
+        auto j=unitaPerNome.find(e);
+        if (j==unitaPerNome.end() || !unita[j->second].evento) { r=0; msg="module "+nomeModulo+" has no event "+e; }
+        else {
+          MembroClasse ev=membroUnita(unita[j->second]);
+          InModulo g2(&principale);
+          r=controllaFirmaOsservatore(m,ev,msg);
+        }
+      }
+    }
+    else if (x==st.vars.end()) { r=0; msg=v+" is not declared"; }
+    else if (!M->variabili.count(v)) { r=0; msg=v+" is not a variable"; }
+    else r=controllaOsservatore(m,v,tipoDiVar(x->second),e,msg);
+    obbligoFisso("observer of "+v+"."+e,r,r==0?"module "+nomeModulo+": "+p+" cannot observe "+v+"."+e+": "+msg:"");
+  }
   // ---- i contratti ereditati (change contratti-ereditati)
 
   // il frame del metodo g sull'oggetto r per valutarne la testa o i post, con le variabili del modulo di adesso
@@ -5424,6 +5742,7 @@ struct Esec {
       push(fileNuovo(callee.di.c_str(),callee.di=="#memfile"?"3":"0",false));
       return;
     }
+    if (!prg[qui].spreadFlag && emissione(callee,arg,qui)) return;       // change eventi
     // change moduli-verify: una func o un metodo di un altro modulo letto
     if (callee.modF && callee.modF!=M && !eDone(callee.metodo)) { if (chiamataAltroModulo(callee,arg,narg,qui)) return; }
     auto f=funcModulo.find(callee.func);
@@ -5897,7 +6216,8 @@ struct Esec {
     if (riuscita) *riuscita=eseguita;
     int prima=st.stato;
     // change reads-modifies: se si sa che cosa il chiamato puo' modificare, le altre variabili restano
-    if (!soloNativa(g)) {
+    if (g.evento) effettiEmissione(g,ricevente);
+    else if (!soloNativa(g)) {
       Muto m;                                               // la chiamata e' gia' registrata (legaChiamata)
       set<string> solo;
       bool noti=g.eff->chiuso && !g.eff->ignotoS;
@@ -6300,7 +6620,8 @@ struct Esec {
     // variabile, puo' cambiare l'attributo; nota: la classe si conosce, e l'attributo e' inoltrato
     bool nota=false, vera=false;
     { auto c=C().classeDi.find(p); if (c!=C().classeDi.end()) { nota=true; InModulo g(c->second.first); vera=casellaVera(c->second.second,a.nome); } }
-    if (it==C().vers.end() || it->second.tipo==7 || (it->second.tipo==8 && it->second.nomi->count(a.nome)) ||
+    // change eventi: dopo un'emissione restano solo gli attributi di chi emette che il modifies non nomina
+    if (it==C().vers.end() || it->second.tipo==7 || (it->second.tipo==10 && !(it->second.id==p && it->second.nomi->count(a.nome))) || (it->second.tipo==8 && it->second.nomi->count(a.nome)) ||
         (!vera && (it->second.tipo==2 || it->second.tipo==8 || it->second.tipo==9 || (it->second.tipo==1 && (nota || it->second.id!=p)) ||
                    (it->second.tipo==3 && nota && it->second.id==p)))) { basi.insert(s); return baseAttr(a,p,s); }
     const Ctx::Versione& v=it->second;
@@ -6329,6 +6650,14 @@ struct Esec {
           vector<string> m=attrIn(a,p,v.madri[k],pulita,basi);
           for (int j=0;j<4;j++) r[j]=eIte(v.pcs[k],m[j],r[j]);
         }
+        return r;
+      }
+      case 10: {
+        vector<string> m=attrIn(a,p,v.madre,pulita,basi);
+        if (v.pcs.empty()) return m;
+        basi.insert(s);
+        vector<string> b=baseAttr(a,p,s), r;
+        for (int j=0;j<4;j++) r.push_back(eIte(v.pcs[0],m[j],b[j]));
         return r;
       }
       default: return attrIn(a,p,v.madre,pulita,basi);
@@ -6807,6 +7136,7 @@ struct Esec {
     invarianteQui();
   }
   void invarianteQui(){
+    if (u && u->evento) return;                             // change eventi: si controlla a ogni emissione
     if (!u || !u->metodo || u->classe.empty() || !haThis || !st.vivo || modo!=M_UNITA) return;
     string m=u->nome.substr(u->classe.size()+1);
     if (m.find('.')!=string::npos) return;                  // with.<k>, invariant.<k>, campi.init
@@ -6922,7 +7252,7 @@ struct Esec {
   // altre che non sono basi non lo cambiano. esatto: il modo viene solo da versioni 5 di questo file
   string modoIn(const string& p,int s,bool& esatto){
     auto it=C().vers.find(s);
-    if (it!=C().vers.end() && it->second.tipo!=6 && it->second.tipo!=8) {
+    if (it!=C().vers.end() && it->second.tipo!=6 && it->second.tipo!=8 && it->second.tipo!=10) {
       const Ctx::Versione& v=it->second;
       if (v.tipo==5) {
         string c=eEq(p,v.id);
@@ -7167,7 +7497,7 @@ struct Esec {
       int c=prg[j].code;
       if (c==P_THISMODULE && !funzione) return false;
       if (c==P_LOADX && prg[j].op=="Retrieve") return false;
-      if (!funzione && (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE)) {
+      if (!funzione && (c==P_FUNC || c==P_PROC || c==P_EVENT || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE)) {
         for (int q=j;q<fineDi[j];q++)
           if ((prg[q].code!=P_LOAD_LOCAL && nomina(q)) || prg[q].code==P_THISMODULE || (prg[q].code==P_LOADX && prg[q].op=="Retrieve")) return false;
         j=fineDi[j];
@@ -7322,7 +7652,7 @@ struct Esec {
         if (st.vivo) pop();
         continue;
       }
-      if (x.code==P_FUNC || x.code==P_PROC) {
+      if (x.code==P_FUNC || x.code==P_PROC || x.code==P_EVENT) {
         // nel codice di modulo: la dichiarazione; il corpo e' un'altra unita'
         if (st.vivo) {
           if (x.code==P_FUNC) pop();
@@ -7831,7 +8161,7 @@ struct Esec {
           else if (!prePromessa.empty()) obbligo(prePromessa,ok,eNot(ok),true,approx);
           else if (modo==M_TESTA && preAllargabile) obbligo("pre of "+nomeChiamata,ok,"false",false,approx);
           else if (modo==M_TESTA) obbligo("pre of "+nomeChiamata,ok,eNot(ok),true,approx);
-          else assumi(ok);
+          else { obbligoOsservato("pre",ok); assumi(ok); }
         } else assumi(ok);
         return;
       }
@@ -8326,7 +8656,7 @@ struct Esec {
         bool ap=false;
         string v=catena(c,sk,thisLegato,ap);
         if (modo==M_TESTA && !preAllargabile) obbligo("state of "+c+"."+m,v,eNot(v),true,ap);
-        else assumi(v);
+        else { obbligoOsservato("state",v); assumi(v); }
         return;
       }
       case P_CLASS_INVARIANT: return;           // invarianti di classe: nessun obbligo (le funzioni nascoste sono unita')
@@ -8360,6 +8690,8 @@ struct Esec {
         if (haThis && u && u->metodo && modo==M_UNITA && !u->classe.empty()) ipotesiInvariante(u->classe,thisLegato);
         return;
       }
+      case P_EMITEVENT: return;                 // change eventi: l'inizio (il giro: eseguiUnita)
+      case P_OBSERVER: osserva(k); return;
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
       case P_PURE_READ: return;                 // il controllo di una lettura in una funzione pura: nessun effetto
       // change leggi-e-test: <f> di una func/proc controlla solo la dichiarazione; un test senza
@@ -8421,7 +8753,7 @@ struct Esec {
 static int fineCorrispondente(int k){
   int c=prg[k].code;
   int apre, chiude1, chiude2=-1;
-  if (c==P_FUNC || c==P_PROC) { apre=-1; chiude1=P_ENDFUNC; chiude2=P_ENDPROC; }
+  if (c==P_FUNC || c==P_PROC || c==P_EVENT) { apre=-1; chiude1=P_ENDFUNC; chiude2=P_ENDPROC; }
   else if (c==P_CLASS || c==P_GENERIC_CLASS) { apre=c; chiude1=P_ENDCLASS; }
   else if (c==P_WITH_TYPE) { apre=P_WITH_TYPE; chiude1=P_ENDWITH; }
   else if (c==P_TRY) { apre=P_TRY; chiude1=P_ENDFINALLY; }
@@ -8429,7 +8761,7 @@ static int fineCorrispondente(int k){
   int prof=0;
   for (int j=k+1;j<(int)prg.size();j++) {
     int d=prg[j].code;
-    if ((apre==-1 && (d==P_FUNC || d==P_PROC)) || d==apre) prof++;
+    if ((apre==-1 && (d==P_FUNC || d==P_PROC || d==P_EVENT)) || d==apre) prof++;
     else if (d==chiude1 || d==chiude2 || (apre==-1 && d==P_ABSTRACT)) { if (prof==0) return j; prof--; }   // ABSTRACT chiude una func/proc astratta
   }
   return (int)prg.size()-1;
@@ -8524,7 +8856,7 @@ static void calcolaStabili(){
   vector<int> dentro(prg.size()+1,0);
   for (int k=0;k<(int)prg.size();k++) {
     int c=prg[k].code, f=-1;
-    if (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE) f=fineDi[k];
+    if (c==P_FUNC || c==P_PROC || c==P_EVENT || c==P_CLASS || c==P_GENERIC_CLASS || c==P_WITH_TYPE) f=fineDi[k];
     else if (c==P_GENERIC_FUNC) { int g=funzioneGenerica(k); if (g>=0) f=fineDi[g]; }
     if (f>=k) { dentro[k]++; dentro[f+1]--; }
   }
@@ -8604,7 +8936,7 @@ static void dividiInUnita(){
   for (int k=0;k<(int)prg.size();k++) {
     const Ins& x=prg[k];
     switch (x.code) {
-      case P_FUNC: case P_PROC:
+      case P_FUNC: case P_PROC: case P_EVENT:
         nomiModulo.insert(x.op);
         if (prg[fineDi[k]].code==P_ABSTRACT) astratteModulo.insert(x.op);
         k=fineDi[k];
@@ -8670,7 +9002,7 @@ static void dividiInUnita(){
       classiGeneriche[c]=val;
     }
     if (k>fineClasse) classe=-1;
-    if (prg[k].code!=P_FUNC && prg[k].code!=P_PROC) continue;
+    if (prg[k].code!=P_FUNC && prg[k].code!=P_PROC && prg[k].code!=P_EVENT) continue;
     if (prg[k].op.compare(0,4,"law.")==0) continue;   // una legge (change leggi-e-test): non e' un'unita'
     Unita u;
     u.func=prg[k].code==P_FUNC;
@@ -8744,6 +9076,22 @@ static void dividiInUnita(){
     for (int q=u.corpo;q<u.fine;q++) if (prg[q].code==P_GENERATOR) { u.generatore=u.risNonNil=true; break; }
     u.codaInizio=u.fine;
     u.codaOk=true;
+    // change eventi
+    u.evento=prg[k].code==P_EVENT;
+    for (int q=u.corpo;q<u.fine;q++) {
+      if (prg[q].code==P_EMITEVENT && prg[q].op[0]!='-') u.giro=q;
+      if (prg[q].code==P_OBSERVER) { u.conOsserva=true; u.testaFine=max(u.testaFine,q+1); }
+    }
+    if (u.evento) for (int q=u.fine+1;q<=u.fine+2 && q<(int)prg.size();q++) if (prg[q].code==P_EFFECTS && primaParola(prg[q].op)==prg[k].op) {
+      istringstream is(prg[q].op);
+      string w;
+      is >> w;
+      while (is >> w) if (w.compare(0,9,"modifies=")==0) {
+        istringstream l(w.substr(9));
+        u.haModifica=w!="modifies=?";
+        while (getline(l,w,',')) u.modifica.push_back(w);
+      }
+    }
     if (primoPost>=0) {
       int s=inizioEspressione(primoPost,(int)prg[primoPost].n,u.testaFine);
       if (s<0) u.codaOk=false;
@@ -8790,6 +9138,7 @@ static void dividiInUnita(){
           x.code==P_PRINT || x.code==P_PRINT_CONT || x.code==P_DICT)      // possono eseguire un Print (metodo-print)
         u.corpoSenzaChiamate=false;
     }
+    if (u.evento) for (const Parm& p:u.parms) if (p.rif) u.rifScritti.insert(p.nome);
     unita.push_back(u);
     if (!u.metodo && gen==generiche.end()) funcModulo[prg[k].op]=(int)unita.size()-1;
     // una func generica senza parametri valore: le chiamate alle sue istanziazioni si risolvono
@@ -9084,7 +9433,7 @@ static string nomeValoreEnum(const string& di,const string& n){
 }
 // "sat", "unsat", "unknown"; in modello i valori degli ingressi
 static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bool conLeggi,bool conAttributi,
-                     bool conContenitori){
+                     bool conContenitori,bool conOsservatori){
   string f=dirTemp+"/q"+to_string(nQuery++)+".smt2";
   {
     ofstream q(f);
@@ -9093,6 +9442,7 @@ static string chiedi(const Obbligo& o,const string& obiettivo,string& modello,bo
     if (conLeggi) for (const string& r:o.ctx->leggi) q << r << "\n";
     if (conAttributi) for (const string& r:o.ctx->ipotesiAttributi) q << "(assert " << r << ")\n";
     if (conContenitori) for (const string& r:o.ctx->ipotesiContenitori) q << "(assert " << r << ")\n";
+    if (conOsservatori) for (const string& r:o.ctx->ipotesiOsservatori) q << "(assert " << r << ")\n";
     q << "(assert " << o.pc << ")\n";
     q << "(assert " << obiettivo << ")\n";
     q << "(check-sat)\n";
@@ -9229,6 +9579,29 @@ static int rigaPrecedente(int k){
   return -1;
 }
 
+// i parametri della func o proc in j; ritorna il suo ENDPARM
+static int leggiParametri(MembroClasse& m,int j,int fine){
+  int e=j+1;
+  int primoParm=-1, daParm=j+1;
+  while (e<fine && prg[e].code!=P_ENDPARM) {
+    int d=prg[e].code;
+    if (d==P_PARM || d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT || d==P_PARM_VA || d==P_PARM_VD) {
+      if (primoParm<0) {
+        primoParm=e;
+        m.tipoParm0=chiaveTipo(j+1,e)+"|"+chiaveSemplice(j+1,e);
+        m.rif0=d==P_PARM_REF || d==P_PARM_REF_DEFAULT;
+      }
+      m.nParm++;
+      m.parametri.push_back({primaParola(prg[e].op),(char)(d==P_PARM_REF || d==P_PARM_REF_DEFAULT?'@':d==P_PARM_VA?'.':d==P_PARM_VD?'*':0),
+                             d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT,prg[e-1].code==P_NOT_TYPE,daParm,e});
+      if (d==P_PARM_VA || d==P_PARM_VD) m.va=true;
+      if (d==P_PARM_DEFAULT || d==P_PARM_REF_DEFAULT) while (e<fine && prg[e].code!=P_ENDPARM_DEFAULT) e++;
+      daParm=e+1;
+    }
+    e++;
+  }
+  return e;
+}
 static void leggiClassi(){
   for (int k=0;k<(int)prg.size();k++) {
     if (prg[k].code!=P_CLASS) continue;
@@ -9297,6 +9670,11 @@ static void leggiClassi(){
           while (is >> n) c.ristretti.push_back({n,rigaPrecedente(j)+1,j});
           break;
         }
+        case P_OBSERVER: {
+          istringstream is(x.op); Osservazione o;
+          if (is >> o.proc >> o.var >> o.evento) c.osserva.push_back(o);
+          break;
+        }
         case P_DELEGATE: {
           istringstream is(x.op); string n;
           while (is >> n) c.delegati.push_back(n);
@@ -9313,7 +9691,7 @@ static void leggiClassi(){
           break;
         }
         case P_GENERIC_FUNC: generica=j; break;
-        case P_FUNC: case P_PROC: {
+        case P_FUNC: case P_PROC: case P_EVENT: {
           int fine=fineDi[j];
           // change attributi-verify: i valori iniziali (LINE, espressione, STORE/STORE_INIT x, POP);
           // un'espressione che puo' eseguire codice (chiamate, membri, Eq...) lo dice
@@ -9349,26 +9727,8 @@ static void leggiClassi(){
           if (x.op=="Init") c.haInit=true;
           if (x.op.find('.')==string::npos) {
             MembroClasse m;
-            m.nome=x.op; m.metodo=true; m.genere=x.code==P_PROC?1:2; m.costante=true;
-            int e=j+1;
-            int primoParm=-1, daParm=j+1;
-            while (e<fine && prg[e].code!=P_ENDPARM) {
-              int d=prg[e].code;
-              if (d==P_PARM || d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT || d==P_PARM_VA || d==P_PARM_VD) {
-                if (primoParm<0) {
-                  primoParm=e;
-                  m.tipoParm0=chiaveTipo(j+1,e)+"|"+chiaveSemplice(j+1,e);
-                  m.rif0=d==P_PARM_REF || d==P_PARM_REF_DEFAULT;
-                }
-                m.nParm++;
-                m.parametri.push_back({primaParola(prg[e].op),(char)(d==P_PARM_REF || d==P_PARM_REF_DEFAULT?'@':d==P_PARM_VA?'.':d==P_PARM_VD?'*':0),
-                                       d==P_PARM_DEFAULT || d==P_PARM_REF || d==P_PARM_REF_DEFAULT,prg[e-1].code==P_NOT_TYPE,daParm,e});
-                if (d==P_PARM_VA || d==P_PARM_VD) m.va=true;
-                if (d==P_PARM_DEFAULT || d==P_PARM_REF_DEFAULT) while (e<fine && prg[e].code!=P_ENDPARM_DEFAULT) e++;
-                daParm=e+1;
-              }
-              e++;
-            }
+            m.nome=x.op; m.metodo=true; m.genere=x.code==P_FUNC?2:1; m.evento=x.code==P_EVENT; m.costante=true;
+            int e=leggiParametri(m,j,fine);
             for (int q=e+1;q<=e+2 && q<=fine;q++) {
               if (prg[q].code==P_PURE) m.pura=true;
               if (prg[q].code==P_STATE_PRE) { m.protetto=true; m.statoK=atoi(secondaParola(prg[q].op).c_str()); }
@@ -9508,6 +9868,12 @@ static TabClasse& tabellaClasse(const string& nome){
       if (p<0) { MembroClasse nv=v; if (!c.ristretti.empty()) stretto(nv); t.layout.push_back(nv); continue; }
       const MembroClasse& es=t.layout[p];
       const string& n=v.nome;
+      if (v.metodo && es.metodo && (v.evento || es.evento) && !(v.origine==es.origine && v.mod==es.mod)) {       // change eventi
+        if (!propri.count(n)) errore("event '"+n+"' inherited from "+qual(es.origine)+" and "+qual(v.origine));
+        else if (v.evento) errore("event '"+n+"' of base class "+qual(v.origine)+" cannot be redefined");
+        else errore("'"+n+"' is a method in base class "+dq+" and cannot be redefined as an event");
+        continue;
+      }
       if (propri.count(n)) {
         if (!v.metodo) { errore("attribute '"+n+"' already defined in base class "+dq); continue; }
         if (!es.metodo) { errore("'"+n+"' is a method in base class "+dq+" and cannot be redefined as an attribute"); continue; }
@@ -9708,7 +10074,7 @@ static TabClasse& tabellaClasse(const string& nome){
   }
   // il membro m di i, che la classe non ha: false se nessun delegato lo ha
   auto inoltra=[&](const string& i,TabClasse& ti,const MembroClasse& m)->bool{
-    if (t.delegati.empty()) return false;
+    if (t.delegati.empty() || m.evento) return false;      // un evento lo dichiara chi lo emette (change eventi)
     const TabClasse::Inoltro* y=t.inoltro(m.nome);
     if (!y) {
       TabClasse::Inoltro x;
@@ -9723,7 +10089,7 @@ static TabClasse& tabellaClasse(const string& nome){
         TabClasse& td=tabellaClasse(dc);
         if (td.incerto || td.altri || td.inCorso) { t.incerto=true; continue; }
         const MembroClasse* k=nullptr;
-        for (const MembroClasse& z:td.layout) if (z.nome==m.nome && !z.locale) k=&z;
+        for (const MembroClasse& z:td.layout) if (z.nome==m.nome && !z.locale && !z.evento) k=&z;
         if (!k) if (const TabClasse::Inoltro* z=td.inoltro(m.nome)) k=&z->membro;
         if (!k || (x.genere=='s' && (k->metodo || k->statoK<=0))) continue;
         if (trovato) { errore(m.nome+" of "+qual(i)+" is in the classes of two delegates, "+x.delegato+" and "+d); return true; }
@@ -9756,6 +10122,8 @@ static TabClasse& tabellaClasse(const string& nome){
       }
       else if (t.layout[pos(m.nome)].locale)
         t.confronti.push_back({'x',t.layout[pos(m.nome)],m,"","",m.nome+" is local, but "+qual(i)+" exposes it",""});
+      else if (t.layout[pos(m.nome)].evento!=m.evento)     // change eventi
+        t.confronti.push_back({'x',t.layout[pos(m.nome)],m,"","",m.nome+(m.evento?" must be an event, as in ":" is an event, but not in ")+qual(i),""});
       // change redef-e-liskov: la firma dei metodi, il tipo degli attributi
       else confronta(t.layout[pos(m.nome)],m,qual(i),ti.vincolati,"");
   }
@@ -9798,6 +10166,23 @@ static TabClasse& tabellaClasse(const string& nome){
     if (c.liskov>=0) for (const string& p:tutte) if (p!=mio) t.ereditate[m.nome].push_back(p);
     if (c.liskov==1 && !mio.empty() && find(tutte.begin(),tutte.end(),mio)==tutte.end()) tutte.push_back(mio);
     if (!tutte.empty()) t.promesse[m.nome]=tutte;
+  }
+  // change eventi (controllaOsservatori)
+  {
+    auto aggiungi=[&](const Osservazione& o){
+      for (const Osservazione& x:t.osserva) if (x.proc==o.proc && x.var==o.var && x.evento==o.evento) return;
+      t.osserva.push_back(o);
+    };
+    for (TabClasse* d:basi) for (const Osservazione& o:d->osserva) aggiungi(o);
+    for (const Osservazione& o:c.osserva) aggiungi(o);
+    for (const Osservazione& o:t.osserva) {
+      int p=pos(o.proc), v=pos(o.var);
+      if (p<0) continue;
+      if (v<0 && t.incerto) continue;
+      if (v<0 || t.layout[v].metodo || t.layout[v].enumerazione || t.layout[v].statoK>0)
+        t.confronti.push_back({'x',t.layout[p],t.layout[p],"","",o.proc+" cannot observe "+o.var+"."+o.evento+": "+o.var+" is not an attribute of the class",""});
+      else t.confronti.push_back({'o',t.layout[p],t.layout[v],o.evento,o.var,"",""});
+    }
   }
   // la riga dell'errore dell'interprete: il primo LINE prima di ENDCLASS
   int r=rigaPrecedente(c.fine);
@@ -9853,6 +10238,47 @@ static int accettaNil(const TipoS& t){
   if (eUnione(t)) { if (t.t==T_OTHERN) return 0; for (const TipoS& a:t.args) if (accettaNil(a)==1) return 1; return 0; }
   return t.t==T_UNK?-1:t.t==conNil(t.t)?1:0;
 }
+// change eventi: p osserva var.evento, con var del tipo T (controllaOsservatore, controllaFirmaOsservatore)
+static int controllaFirmaOsservatore(const MembroClasse& p,const MembroClasse& ev,string& msg){
+  int esito=1;
+  if (p.va) { msg="an observer cannot have variadic parameters"; return 0; }
+  for (size_t j=0;j<p.parametri.size();j++) {
+    const MembroClasse::Parametro& a=p.parametri[j];
+    string q="parameter "+a.nome, sa, sb;
+    if (j>=ev.parametri.size()) {
+      if (a.modo!='@' && !a.def) { msg="the added "+q+" needs a default value"; return 0; }
+      continue;
+    }
+    const MembroClasse::Parametro& b=ev.parametri[j];
+    if (a.modo!=b.modo) { msg=q+" is "+(a.modo=='@'?"by reference, not by value":"by value, not by reference"); return 0; }
+    int r=confrontaTipi(ev.mod,b.da,b.a,p.mod,a.da,a.a,a.modo=='@',sb,sa);
+    if (r==0 && !sa.empty() && !sb.empty()) { msg=q+" is "+sa+", the event gives "+sb; return 0; }
+    if (r!=1) esito=-1;
+  }
+  return esito;
+}
+static int controllaOsservatore(const MembroClasse& p,const string& var,const TipoS& T,const string& evento,string& msg){
+  if (!((T.t==T_CLS || T.t==T_CLSN) && T.with<0 && T.cls.find('$')==string::npos && T.cls[0]!='@')) {
+    string s=T.with>=0?"":T.t==T_ANY?"any":tipoStampato(T);
+    if (s.empty()) return -1;
+    msg="the type of "+var+" is "+s+", not a class";
+    return 0;
+  }
+  string loc;
+  Modulo* q=moduloDiNome(T.cls,loc);
+  if (!q) loc=T.cls;
+  MembroClasse ev;
+  {
+    InModulo g(q?q:M);
+    if (!classiLette.count(loc)) return -1;
+    TabClasse& t=tabellaClasse(loc);
+    const MembroClasse* e=membroDi(t,evento);
+    if ((!e || !e->evento) && t.incerto) return -1;
+    if (!e || !e->evento) { msg=nomeModulo+"."+loc+" has no event "+evento; return 0; }
+    ev=*e;
+  }
+  return controllaFirmaOsservatore(p,ev,msg);
+}
 // l'esito dei confronti della classe: 1 bene, 0 l'errore in msg, -1 non si sa
 static int controllaTipiClasse(const string& nome,const TabClasse& t,string& msg){
   int esito=1;
@@ -9864,6 +10290,13 @@ static int controllaTipiClasse(const string& nome,const TabClasse& t,string& msg
     const string& n=s.nome;
     string solo=" (allowed only if "+c.chi+" is 'not liskov')", sa, sb;
     if (c.genere=='x') { msg=qn+c.errore; return 0; }
+    if (c.genere=='o') {                                   // change eventi: mio la proc, suo la variabile
+      TipoS T; string e;
+      int r=tipoScritto(s.mod,s.tipoDa,s.tipoA,T)?controllaOsservatore(m,c.chi,T,c.dove,e):-1;
+      if (r==0) { msg=qn+m.nome+" cannot observe "+c.chi+"."+c.dove+": "+e; return 0; }
+      if (r!=1) esito=-1;
+      continue;
+    }
     if (c.genere=='g' || c.genere=='s') {                  // change delega (controllaMezzi)
       bool g=c.genere=='g';
       int r=g?confrontaTipi(m.mod,m.risDa,m.risA,s.mod,s.tipoDa,s.tipoA,false,sa,sb):
@@ -10093,7 +10526,7 @@ static int mioAttributo(const Unita& u,const string& n){
   bool basi=false;
   for (int k=u.classeQui+1;k<fineDi[u.classeQui];k++) {
     int c=prg[k].code;
-    if (c==P_FUNC || c==P_PROC) { if (prg[k].op==n) return 0; k=fineDi[k]; continue; }
+    if (c==P_FUNC || c==P_PROC || c==P_EVENT) { if (prg[k].op==n) return 0; k=fineDi[k]; continue; }
     if (c==P_VAR && prg[k].op==n) r=1;
     if (c==P_CONST && prg[k].op==n) return 0;
     if (c==P_INHERIT) basi=true;
@@ -10292,7 +10725,7 @@ static void nomiDiFile(int a,int b,set<string>& nomi){
   bool tipo=false;
   for (int k=a;k<b;k++) {
     int c=prg[k].code;
-    if (k>a && (c==P_FUNC || c==P_PROC || c==P_CLASS || c==P_GENERIC_CLASS) && fineDi[k]>k) { k=fineDi[k]; tipo=false; continue; }
+    if (k>a && (c==P_FUNC || c==P_PROC || c==P_EVENT || c==P_CLASS || c==P_GENERIC_CLASS) && fineDi[k]>k) { k=fineDi[k]; tipo=false; continue; }
     if (c==P_LINE) tipo=false;
     else if (c==P_LOADX && k>0 && eFile(genereFile(primaParola(prg[k-1].op),prg[k].op)) &&
              nativiImportati.count(primaParola(prg[k-1].op))) tipo=true;
@@ -10336,7 +10769,7 @@ static void calcolaEffetti(){
         d.riga=e.riga; d.st=e.st; d.haThis=e.haThis; d.thisLegato=e.thisLegato; d.thisConforme=e.thisConforme; d.ctx=e.ctx;
         d.esegui(p.defIni,p.defFine);
       }
-      e.esegui(u.corpo,u.fine);
+      e.eseguiUnita();
       e.risultatoAllaFine();
       e.invarianteAllaFine();
     } catch (Interrotto& i) {
@@ -10352,8 +10785,18 @@ static void calcolaEffetti(){
     cambiato=false;
     for (Unita& u:unita) {
       Effetti& E=*u.eff;
-      for (auto& c:E.contratti) cambiato|=aggiungiAttributi(E,*c,c->chiuso || nostri.count(c.get()));
-      for (auto& [c,ric]:E.chiama) {
+      for (auto& c:E.contratti) {
+        cambiato|=aggiungiAttributi(E,*c,c->chiuso || nostri.count(c.get()));
+        if (c.get()!=&E) for (auto& [v,p]:c->attrSu) if (E.attrSu.insert({{delRicevente(v.first)?voceNessuna:v.first,v.second},p}).second) cambiato=true;
+      }
+      for (auto& [c,ric0]:E.chiama) {
+        const Voce& ric=ric0==voceNuova?voceNessuna:ric0;
+        // change eventi: le scritture sul this del chiamato sono sul ricevente; quelle su un oggetto nuovo non contano
+        if (c.get()!=&E) for (auto& [v,p]:c->attrSu) {
+          if (v.first==voceThis && ric0==voceNuova) continue;
+          const Voce& w=v.first==voceThis?ric:delRicevente(v.first) && ric!=voceThis?voceNessuna:v.first;
+          if (E.attrSu.insert({{w,v.second},p}).second) cambiato=true;
+        }
         bool noto=c->chiuso || nostri.count(c.get());          // un modulo che non e' ancora stato chiuso: non si sa
         if (c.get()==&E) continue;
         cambiato|=aggiungiAttributi(E,*c,noto);
@@ -10454,7 +10897,7 @@ static string elencoVoci(const map<Voce,Punto>& m){
 // verify --effects: per ogni func, proc e metodo le liste da scrivere nella firma
 static void stampaEffettiCalcolati(){
   for (const Unita& u:unita) {
-    if (prg[u.inizio].op.find('.')!=string::npos || prg[u.fine].code==P_ABSTRACT) continue;
+    if (prg[u.inizio].op.find('.')!=string::npos || prg[u.fine].code==P_ABSTRACT || u.evento) continue;
     for (int s=0;s<2;s++) {
       const Effetti& E=*u.eff;
       string l=elencoVoci(s?E.scritti:E.letti);
@@ -10496,7 +10939,7 @@ static void obblighiEffetti(){
       o.riga=rigaFirma(*u); o.seq=-1; o.nome=string(s?"modifies of ":"reads of ")+u->nome;
       o.ok="true"; o.cattivo="false"; o.negato=true; o.pc="true"; o.approx=false; o.ctx=make_shared<Ctx>();
       if (liste[s].size()==1 && liste[s][0]=="?") {
-        o.fisso=-1; o.errore="the list is still ?: elaborate can fill it";
+        o.fisso=-1; o.errore=u->evento?"the list is still ?: for an event write what the observers may modify":"the list is still ?: elaborate can fill it";
         obblighi.push_back(o);
         continue;
       }
@@ -10525,6 +10968,7 @@ static void obblighiEffetti(){
         obblighi.push_back(o);
         continue;
       }
+      if (u->evento) continue;                  // change eventi: la clausola la mantiene chi osserva (obblighiOsservatori)
       const bool ig=s?E.ignotoS:E.ignotoL;
       o.fisso=!fuori.empty()?0:ig?-1:1;
       if (!fuori.empty()) {
@@ -10537,6 +10981,166 @@ static void obblighiEffetti(){
       }
       obblighi.push_back(o);
     }
+  }
+}
+
+// ---- change eventi: chi osserva e la clausola modifies degli eventi
+
+static MembroClasse membroUnita(const Unita& g){
+  MembroClasse m;
+  m.nome=g.nome; m.metodo=true; m.genere=g.func?2:1; m.evento=g.evento; m.mod=M;
+  leggiParametri(m,g.inizio,g.fine);
+  return m;
+}
+static string testoPre(const Unita& ev){
+  string s;
+  for (int k=ev.corpo;k<ev.testaFine;k++)
+    if (prg[k].code!=P_LINE && prg[k].code!=P_LABEL && prg[k].code!=P_EMITEVENT) s+=to_string(prg[k].code)+" "+prg[k].op+" "+to_string(prg[k].n)+";";
+  return s;
+}
+static const vector<Osservatore>& osservatori(){
+  static vector<Osservatore> tutti;
+  static bool fatti=false;
+  if (fatti) return tutti;
+  fatti=true;
+  vector<Modulo*> moduli={&principale};
+  for (auto& [p,m]:moduliLetti) if (m->esito==0) moduli.push_back(m.get());
+  for (Modulo* m:moduli) {
+    InModulo g(m);
+    vector<string> classi;
+    for (auto& [n,c]:classiLette) classi.push_back(n);
+    for (const string& n:classi) {
+      TabClasse& t=tabellaClasse(n);
+      for (const Osservazione& x:t.osserva) {
+        Osservatore o{m,"",n,x.var,x.evento,""};
+        string w=metodoDiClasse(n,x.proc);
+        // un metodo ereditato si controlla nella sua classe, dove l'osservazione e' la stessa
+        if (!w.empty() && w!=n+"."+x.proc && !t.altri) continue;
+        if (!w.empty() && unitaPerNome.count(w)) o.unita=w;
+        for (const MembroClasse& a:t.layout) if (a.nome==x.var) {
+          TipoS T;
+          if (tipoScritto(a.mod,a.tipoDa,a.tipoA,T) && (T.t==T_CLS || T.t==T_CLSN)) o.T=T.cls;
+        }
+        tutti.push_back(o);
+      }
+    }
+    for (int k=0;k<(int)prg.size();k++) {
+      if (prg[k].code==P_CLASS) { k=fineDi[k]; continue; }
+      if (prg[k].code!=P_OBSERVER) continue;
+      istringstream is(prg[k].op);
+      Osservazione x;
+      if (!(is >> x.proc >> x.var >> x.evento)) continue;
+      Osservatore o{m,"","",x.var,x.evento,""};
+      bool generica=false;
+      for (int j=0;j<k;j++) if (prg[j].code==P_GENERIC_CLASS && fineDi[j]>k) generica=true;
+      if (!generica) {                                    // in una classe generica: non si conosce
+        if (unitaPerNome.count(x.proc)) o.unita=x.proc;
+        auto s=m->simboli.find(x.var);
+        if (s!=m->simboli.end()) o.modT=s->second;
+      }
+      tutti.push_back(o);
+    }
+  }
+  return tutti;
+}
+// un oggetto puo' essere insieme di a (modulo ma) e di b (modulo mb)
+static bool insieme(Modulo* ma,const string& a,Modulo* mb,const string& b){
+  vector<Modulo*> moduli={ma};
+  if (mb!=ma) moduli.push_back(mb);
+  if (ma!=&principale && mb!=&principale) moduli.push_back(&principale);
+  for (Modulo* m:moduli) {
+    InModulo g(m);
+    string x=qualifica(ma,m,a), y=qualifica(mb,m,b);
+    if (derivaDa(x,y)!=0 || derivaDa(y,x)!=0) return true;
+    for (auto& [k,c]:classiLette) if (derivaDa(k,x)!=0 && derivaDa(k,y)!=0) return true;
+  }
+  return false;
+}
+// o puo' osservare l'evento ev del modulo corrente (hanno lo stesso nome)
+static bool riguarda(const Osservatore& o,const Unita& ev){
+  if (o.modT) return ev.classe.empty() && o.modT==M;
+  if (ev.classe.empty()) return false;
+  if (o.T.empty()) return true;
+  string loc;
+  Modulo* q;
+  { InModulo g(o.mod); q=moduloDiNome(o.T,loc); }
+  return insieme(q?q:o.mod,q?loc:o.T,M,ev.classe);
+}
+static vector<string> attributiDi(const string& cls){
+  vector<string> v;
+  for (const MembroClasse& m:tabellaClasse(cls).layout) if (!m.metodo && !m.enumerazione && m.statoK==0) v.push_back(m.nome);
+  return v;
+}
+// gli attributi che gli osservatori non possono cambiare
+static set<string> attributiNoti(const Unita& ev){
+  set<string> s;
+  if (ev.classe.empty()) return s;
+  for (const string& n:ev.modifica) if (n=="this") return s;
+  for (const string& n:attributiDi(ev.classe)) if (find(ev.modifica.begin(),ev.modifica.end(),"this."+n)==ev.modifica.end()) s.insert(n);
+  return s;
+}
+// l'osservatore o lascia stare quello che il modifies di ev (del modulo corrente) non nomina: 1 si', 0 no, -1 non si sa
+static int mantiene(const Osservatore& o,const Unita& ev,string& motivo){
+  if (!ev.haModifica) return 1;
+  if (o.unita.empty()) { motivo="verify does not know the observer"; return -1; }
+  vector<shared_ptr<Effetti>> e;
+  bool noto=true;
+  {
+    InModulo g(o.mod);
+    const Unita& p=unita[unitaPerNome[o.unita]];
+    e.push_back(p.eff);
+    Val r; r.di=o.cls; r.esatta=true;
+    if (!o.cls.empty()) noto=Esec::contornoMetodo(p,&r,"",e);
+  }
+  set<string> vietati=attributiNoti(ev);
+  bool se=!o.cls.empty() && !ev.classe.empty() && insieme(o.mod,o.cls,M,ev.classe);      // puo' osservare se stesso
+  map<string,string> certi, dubbi;
+  for (auto& x:e) {
+    for (auto& [v,p]:x->attrSu) {
+      if (!vietati.count(v.second)) continue;
+      const bool suo=v.first==voceThis && x==e[0];
+      if (suo && !se) continue;
+      bool osservato=o.cls.empty()?v.first==Voce(o.mod,o.var):v.first==Voce(nullptr,"this."+o.var);
+      (osservato?certi:dubbi).insert({v.second,dove(p,e[0]->nome)});
+    }
+    for (auto& [v,p]:x->scritti)
+      if (v.first==M && find(ev.modifica.begin(),ev.modifica.end(),v.second)==ev.modifica.end()) certi.insert({v.second,dove(p,e[0]->nome)});
+  }
+  auto elenco=[](const map<string,string>& m){
+    string s;
+    for (auto& [n,d]:m) s+=(s.empty()?"":", ")+n+" ("+d+")";
+    return s;
+  };
+  if (!certi.empty()) { motivo="the observer changes "+elenco(certi); return 0; }
+  if (!dubbi.empty()) { motivo="the observer may change "+elenco(dubbi); return -1; }
+  for (auto& x:e) if (!x->chiuso || x->ignotoS || x->attrIgnoti) {
+    motivo=x->ignotoS?dove(x->motivoS,e[0]->nome)+": "+x->motivoS.testo:"it runs code that verify does not follow";
+    return -1;
+  }
+  if (!noto) { motivo="it runs code that verify does not follow"; return -1; }
+  return 1;
+}
+// ogni osservatore del programma contro il modifies del suo evento
+static void obblighiOsservatori(){
+  for (Osservatore o:osservatori()) {
+    if (o.mod!=&principale || o.unita.empty()) continue;
+    string T=o.T, loc;
+    if (T.empty() && !o.modT && o.cls.empty()) { auto c=clsModulo.find(o.var); if (c!=clsModulo.end()) T=c->second; }
+    Modulo* q=o.modT;
+    if (!q && !T.empty()) q=moduloDiNome(T,loc);
+    if (!o.modT && T.empty()) continue;                     // l'errore, o il dubbio, e' gia' nella dichiarazione
+    if (!q) loc=T;
+    Obbligo x;
+    x.riga=rigaFirma(unita[unitaPerNome[o.unita]]); x.seq=-1;
+    x.ok="true"; x.cattivo="false"; x.negato=true; x.pc="true"; x.approx=false; x.ctx=make_shared<Ctx>();
+    {
+      InModulo g(q?q:&principale);
+      auto i=unitaPerNome.find(o.modT?o.evento:metodoDiClasse(loc,o.evento));
+      if (i==unitaPerNome.end() || !unita[i->second].evento || !unita[i->second].haModifica) continue;
+      x.nome="modifies of "+(q && q!=&principale?q->nomeQ+".":string())+unita[i->second].nome;
+      x.fisso=mantiene(o,unita[i->second],x.errore);
+    }
+    obblighi.push_back(x);
   }
 }
 
@@ -10823,7 +11427,7 @@ static void leggiImportENomi(Modulo* m){
     const Ins& x=prg[k];
     string n=primaParola(x.op);
     switch (x.code) {
-      case P_FUNC: case P_PROC: case P_CLASS: case P_GENERIC_CLASS:
+      case P_FUNC: case P_PROC: case P_EVENT: case P_CLASS: case P_GENERIC_CLASS:
         m->dichiarati.insert(n);
         if (fineDi[k]>k) k=fineDi[k];
         break;
@@ -11136,9 +11740,11 @@ int main(int argc,char** argv){
     preparaUnita(e,u);
     try {
       e.apriPromesse();
-      e.esegui(u.corpo,u.fine);
+      e.apriOsservati();
+      e.eseguiUnita();
       e.risultatoAllaFine();
       e.chiudiPromesse();
+      e.chiudiOsservati();
       e.invarianteAllaFine();
     }
     catch (Interrotto& i) {
@@ -11146,6 +11752,7 @@ int main(int argc,char** argv){
     }
     istanziaLeggi(e.ctx);
   }
+  obblighiOsservatori();            // change eventi: il modulo e' gia' stato eseguito, i tipi delle variabili si sanno
 
   if (tipiOpzione) {
     for (auto& [c,t]:tipiDedotti) {
@@ -11162,7 +11769,7 @@ int main(int argc,char** argv){
   stable_sort(obblighi.begin(),obblighi.end(),[](const Obbligo& a,const Obbligo& b){
     return a.riga!=b.riga?a.riga<b.riga:a.seq<b.seq;
   });
-  int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0, conCont=0;
+  int dimostrati=0, confutati=0, aperti=0, conLeggi=0, conAttr=0, conCont=0, conOss=0;
   for (size_t io=0;io<obblighi.size();io++) {
     const Obbligo& o=obblighi[io];
     string mod1, mod2;
@@ -11245,6 +11852,22 @@ int main(int argc,char** argv){
         else if (e5=="sat" && o.ipotesiC) { cex=mod2; possibile=true; }
       }
     }
+    // change eventi: un osservatore letto non mantiene il suo evento; prima da sola, poi con le altre ipotesi
+    if (giudizio=="not proved" && !o.ctx->ipotesiOsservatori.empty()) {
+      bool L=!o.ctx->leggi.empty();
+      string e6=chiedi(o,eNot(o.ok),mod2,false,false,o.ipotesiC,true);
+      if (e6=="unsat") giudizio=o.ipotesiC?"proved assuming containers and observers":"proved assuming observers";
+      else if ((L || A) && chiedi(o,eNot(o.ok),mod2,L,A,o.ipotesiC,true)=="unsat") {
+        vector<string> nomi;
+        if (L) nomi.push_back("laws");
+        if (A) nomi.push_back("attributes");
+        if (o.ipotesiC) nomi.push_back("containers");
+        giudizio="proved assuming "+nomi[0];
+        for (size_t j=1;j<nomi.size();j++) giudizio+=", "+nomi[j];
+        giudizio+=" and observers";
+      }
+      if (giudizio!="not proved") { cex.clear(); possibile=false; }
+    }
     if (giudizio=="not proved" && o.sempre && possibile && chiedi(o,o.ok,mod2,false,A)=="unsat") { giudizio="refuted"; possibile=false; }
     if (!motivi.empty() && giudizio!="refuted") { giudizio="not proved"; cex.clear(); }
     bool dimostrato=giudizio.compare(0,6,"proved")==0;
@@ -11253,6 +11876,7 @@ int main(int argc,char** argv){
       if (giudizio.find("laws")!=string::npos) conLeggi++;
       if (giudizio.find("attributes")!=string::npos) conAttr++;
       if (giudizio.find("containers")!=string::npos) conCont++;
+      if (giudizio.find("observers")!=string::npos) conOss++;
     }
     else if (giudizio=="refuted") confutati++;
     else aperti++;
@@ -11267,6 +11891,7 @@ int main(int argc,char** argv){
   if (conLeggi>0) leggiUsate=to_string(conLeggi)+" assuming laws";
   if (conAttr>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conAttr)+" assuming attributes";
   if (conCont>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conCont)+" assuming containers";
+  if (conOss>0) leggiUsate+=(leggiUsate.empty()?"":", ")+to_string(conOss)+" assuming observers";
   if (!leggiUsate.empty()) leggiUsate=" ("+leggiUsate+")";
   stampaDomande();
   printf("verify: %d proved%s, %d refuted, %d not proved\n",dimostrati,leggiUsate.c_str(),confutati,aperti);
