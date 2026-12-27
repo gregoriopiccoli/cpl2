@@ -5,7 +5,7 @@ no README, no formatters. Sources at the repo root; code comments, grammar notes
 messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
 runtime errors, usage, `--jit`, `runtest`, `asm`) is in **English**; a new message must be too.
 
-The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`,
+The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
 `generici`, `generatori`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
@@ -2078,7 +2078,7 @@ wherever a bare name is read: push first, then `sp++`.** `controllaCiclo` stops 
 variable (state version 9, `variabileScritta`) or a call only if the object is `this` or built in the unit and its class has the attribute in its own layout, because any other `p` may be a decorator. `attributoInoltrato`: on an exact instance the value is the delegate's. `obblighiAccessori`: `get_x changes nothing visible`, `set_x changes no module variable`,
 never `refuted`: a read of `p.x` is assumed to change nothing, a write to change no module variable (owner's decisions, 2026-12-27). Not done: interfaces and delegates of other modules in `verify`, bodies of forwarded methods, the decorator's invariants after a forwarded call. Random nested decorators against a
 Python model: `delega_casuali.py <first seed> <count> <dir> <interpreter> [<verify>]` (30 of them in `verify_test.sh`; it finds the old `verify` rule wrong). Callgrind: start-up only (`fib(18)` 10.050.846 -> 10.055.314). Fixtures: `test/delega.cpl` (+ `_mod`), `test/delega_err.cpl`, `test/verifica/delega.cpl`, `dichiarazioni/c65`-`c81`. Manuals:
-`docs/classi in cpl2.md` 6.1, `docs/verify in cpl2.md` 5.5. Spec:
+`docs/delega in cpl2.md`, `docs/classi in cpl2.md` 6.1, `docs/verify in cpl2.md` 5.5. Spec:
 `openspec/specs/class-delegation` (plus requirements in `contract-verifier`); the change is archived as `2026-12-27-delega`.
 
 **`reads` and `modifies`** (change reads-modifies): clauses among the modifiers after the parameters (`modif_funz`; each once, not with `pure`): module

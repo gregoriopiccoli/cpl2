@@ -835,7 +835,8 @@ Regole:
 ### 6.1 La delega: `delegate`
 
 `<I>` obbliga a scrivere ogni membro di `I`. Se la classe contiene un oggetto che li ha già, basta dirlo: un attributo dichiarato
-`delegate` dà alla classe i membri di `I` che lei **non** scrive. È il modo di fare un decoratore, un proxy o un adattatore.
+`delegate` dà alla classe i membri di `I` che lei **non** scrive. È il modo di fare un decoratore, un proxy o un adattatore
+(manuale completo: `docs/delega in cpl2.md`).
 
 ```cpl2
 class Finestra
