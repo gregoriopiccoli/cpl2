@@ -344,3 +344,9 @@ term_mod:40: Style: unknown color: giallo
 timer:18: Sleep: milliseconds is negative
 timer:22: Timer: interval is negative
 timer:23: u: value 3 is not compatible with type <class time.Timer>
+attributi_importati:32: nome: value 5 is not compatible with type str!
+attributi_importati:35: nome: value nil is not compatible with type str!
+attributi_importati:38: peso: value nil is not compatible with type float!
+attributi_importati:57: conto: value uno is not compatible with type int!
+attributi_importati:62: mio: value 3 is not compatible with type str!
+attributi_importati:68: c: value ab is not compatible with type int

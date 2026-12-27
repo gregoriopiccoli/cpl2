@@ -1752,6 +1752,24 @@ un'istanza con `Slice` sì).
 
 ---
 
+**Attributi delle classi importate.** Di un attributo di una classe di un altro modulo, o ereditato da una sua classe, `verify` conosce il **tipo**
+dichiarato, non il valore:
+
+```
+import tui
+class Saluto(tui.Window)
+  var tui.Field! nome := tui.Field(12)
+  proc conferma()
+    var str s := "Ciao " + nome.text        -- operand proved assuming attributes, type of s proved
+    nome.text := "Ada"
+    assert nome.text = "Ada"                -- not proved: dopo una scrittura si sa solo che è un str!
+  end
+end
+```
+
+Leggerlo non conta come codice sconosciuto, e due letture senza niente in mezzo danno lo stesso valore: dopo `if c.n <> nil`, `c.n` non è nil. Scriverlo dà
+l'obbligo `type of text`, poi vale come una chiamata a codice che non si vede. Un `T!` con un valore iniziale non è nil per ipotesi, come per gli attributi del modulo.
+
 ### 5.6 Func pure e leggi
 
 **Una func pura è una funzione dei suoi argomenti.** Una chiamata risolta di una func `pure` del
@@ -1875,7 +1893,7 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   contenitore dentro un'istanza congelata; `COMPR_APPEND`, `MULTISTORESLICE` e le scritture attraverso
   `@x`.
 - **Valori** di stringhe, float, date e contenitori (di un float si sa solo che è un float); gli
-  attributi delle classi generiche e di altri moduli, quelli di tipo `with`, `C.x` letto dalla classe,
+  attributi delle classi generiche, quelli delle classi di altri moduli (se ne sa solo il tipo, sezione 5.5), quelli di tipo `with`, `C.x` letto dalla classe,
   le scritture di attributi attraverso `@x`; i tipi `with` dentro unioni e contenitori, di altri
   moduli, i predicati che leggono nomi locali (l'interprete dà `name not found`, `verify` `not
   proved`); gli enum di una classe generica;
@@ -1885,8 +1903,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   validità UTF-8 delle stringhe, la fine di un
   file e gli errori del disco (`Open: cannot open ...`); lo stato di un file, di un socket o di uno `Zip` tenuto in un contenitore, e quello di ogni
   file o socket in un programma che usa `Retrieve`; le chiavi di un dict scritto nel codice.
-- **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; gli attributi
-  delle loro istanze (un valore qualunque del loro tipo); una classe di un modulo che deriva da una di
+- **Moduli:** le generiche, gli stati e gli invarianti delle classi di altri moduli; il valore degli
+  attributi delle loro istanze; una classe di un modulo che deriva da una di
   un altro (`not proved`); i moduli importati da un modulo letto non si verificano.
 - **Delega:** una classe con un'interfaccia o un delegato di un altro modulo (`class C not proved`, i suoi membri inoltrati sono
   sconosciuti); il corpo e i contratti dei metodi inoltrati; gli invarianti del decoratore dopo una chiamata o una scrittura inoltrata.

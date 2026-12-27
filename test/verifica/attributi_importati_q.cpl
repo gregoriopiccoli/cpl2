@@ -1,0 +1,23 @@
+-- change attributi-importati: le classi lette da attributi_importati.cpl
+enum colore rosso, verde
+type int|str misto
+class Base
+  var str! nome := "b"
+  var int n
+end
+class Campo(Base)
+  var float! peso := 1.0
+  var str! vuoto                            -- senza valore iniziale: puo' essere nil
+  var colore tinta := colore.rosso
+  var misto m := 1
+  var array[int]! dati := [1]
+  var Base! altro := Base()
+  var int with this>0 positivo := 1
+  var str segreto local
+  const int! K := 3
+end
+class ConAccessore
+  func str get_nome()
+    result := "x"
+  end
+end

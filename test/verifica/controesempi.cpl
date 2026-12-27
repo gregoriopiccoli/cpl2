@@ -520,3 +520,14 @@ import timer
 prova(timer.aspetta, -1)
 prova(timer.nuovo, -1)
 prova(timer.nuovo, 0)
+-- change attributi-importati
+import attributi_importati
+import attributi_importati_q
+var any im := attributi_importati_q.Campo()
+prova(attributi_importati.sbagliaTipo, im)
+prova(attributi_importati.sbagliaNil, im)
+prova(attributi_importati.sbagliaDerivata, im, nil)
+var any mia := attributi_importati.Mia()
+prova(mia.sbaglia)
+prova(attributi_importati.fuori, mia)
+prova(attributi_importati.somma, "b")

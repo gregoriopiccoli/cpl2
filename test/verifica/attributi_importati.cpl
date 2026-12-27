@@ -1,0 +1,80 @@
+-- change attributi-importati: il tipo degli attributi delle classi importate, e di chi ne deriva
+import attributi_importati_q
+from attributi_importati_q import Campo
+var int! g := 0
+
+proc tipi(attributi_importati_q.Campo! c)
+  var str! a := "ciao " + c.nome + "!"
+  var str! b := c.vuoto                     -- non provato: puo' essere nil
+  var float f := c.peso * 2.0
+  var str d := c.altro.nome
+  var int k := c.dati[0]
+  var attributi_importati_q.colore t := c.tinta
+  var int|str m := c.m
+  var int p := c.positivo                   -- un with: sconosciuto
+end
+proc stabile(attributi_importati_q.Campo! c)
+  g := 1
+  if c.n <> nil
+    var int! x := c.n                       -- lo stesso valore di prima
+    c.nome := "z"
+  end
+  var str! s := c.nome
+  c.n := nil
+  var int! y := c.n                         -- non provato: qualcuno puo' averlo scritto
+end
+proc leggere(attributi_importati_q.Campo! c)
+  g := 1
+  var str s := c.nome
+  assert g = 1                              -- leggere non esegue codice
+end
+proc sbagliaTipo(attributi_importati_q.Campo! c)
+  c.nome := 5                               -- refuted
+end
+proc sbagliaNil(attributi_importati_q.Campo! c)
+  c.nome := nil                             -- refuted
+end
+proc sbagliaDerivata(Campo! c, int i)
+  c.peso := i                               -- refuted: i puo' essere nil
+end
+proc accessore(attributi_importati_q.ConAccessore! c)
+  g := 1
+  var str s := c.nome                       -- un accessore: codice che non si vede
+  assert g = 1
+end
+
+class Mia(attributi_importati_q.Campo)
+  var str! mio := "m"
+  var int! conto := 0
+  func str! testo()
+    result := mio + nome + this.nome + this.mio + altro.nome
+  end
+  func str! interno()
+    segreto := "s"
+    result := "" + segreto                  -- non provato: puo' essere nil
+  end
+  proc sbaglia()
+    conto := "uno"                          -- refuted
+  end
+end
+proc fuori(Mia! m)
+  var str! s := m.mio + m.nome
+  m.mio := 3                                -- refuted
+end
+
+proc somma(any x)
+  var str a := "a" + x
+  var str b := x + "a"
+  var int c := "a" + x                      -- refuted
+end
+
+-- nello stesso modulo un attributo di tipo unione e' una delle sue alternative
+class Unione
+  var int|str v := 1
+end
+proc unione(Unione! u, int|str x)
+  var int|str m := u.v
+  u.v := x
+  m := u.v
+  var bool b := u.v                         -- non provato
+end

@@ -3553,6 +3553,10 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   `type of f refuted`, run in `controesempi.cpl`). Manuals: `docs/verify in cpl2.md` 1, 3, 3.1, 5.4, 8,
   `docs/moduli in cpl2.md` 7.2, 11. Spec: `openspec/specs/contract-verifier`; the change is archived as
   `2026-12-22-moduli-verify`.
+- **Attributes of imported classes** (change attributi-importati): `attributoEsterno` gives the declared type of an attribute that `infoAttributo` does not know because the class is of a module read, or inherits from one (`TabClasse::altri`); evaluated in the module that wrote it (`MembroClasse::mod`), carried here by `portaTipo`.
+  Type only, never the value: `leggiEsterno` gives any value of that type, always approximate, the same one until the state version changes (`Ctx::lettiEsterni`), with no effects; a write gives `type of x`, then `effetti()` as before. In a sum a string plus an unknown value is a string. `valutaTipi` knows the types taken with `from`. Fixed in
+  passing: an attribute of a union type could be a value of no alternative (a false `refuted`); **the axioms on its tag go in `baseAttr`, never on the value read**, which may come from a write checked only on its own path. Test: `test/verifica/attributi_importati.cpl` (+ `_q`; six refuted cases in `controesempi.cpl`). Manual: `docs/verify in cpl2.md` 5.5. Spec:
+  `openspec/specs/contract-verifier`; the change is archived as `2026-12-27-attributi-importati`.
 - **Container writes** (change contenitori-verify): obligations `type of element` and `modifiable`.
   `Val::marchioEsatto` says `dich` is exactly the container's mark: `segnaClasse` sets it when a fresh
   literal (`elementi` still there, never stored) goes into a slot `array[T]`/`dict[T]`; also a typed

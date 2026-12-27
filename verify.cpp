@@ -191,6 +191,8 @@ struct Ctx {
   // l'attributo K dell'oggetto p in una versione (attrIn), gia' calcolato
   struct Letto { vector<string> t; bool pulita=true; set<int> basi; };
   map<pair<pair<int,int>,string>,Letto> letti;
+  // change attributi-importati: l'attributo (nome qualificato) di un oggetto di una classe importata in una versione
+  map<pair<int,string>,shared_ptr<struct Val>> lettiEsterni;
   vector<string> ipotesiAttributi;
   // change contenitori-verify: le ipotesi segnalate sui contenitori (un marchio dichiarato, un valore
   // non congelato), e il contatore delle epoche di congelamento
@@ -401,7 +403,7 @@ struct InModulo {
 // il nome qualificato da un modulo: una classe o un enum di q visti da un altro modulo (q.C). Un nome
 // gia' qualificato resta com'e' (di un terzo modulo), uno del modulo a perde la qualifica
 static string qualifica(const Modulo* da,const Modulo* a,const string& c){
-  if (c.empty() || da==a) return c;
+  if (c.empty() || da==a || c=="|") return c;               // "|": un'unione, non una classe
   if (c[0]=='#') return c.compare(0,3,"#e:")==0?"#e:"+qualifica(da,a,c.substr(3)):c;
   if (c[0]=='&' || c[0]=='@') return "";
   string suff;
@@ -1328,6 +1330,8 @@ static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
 struct InfoAttr { int K=-1; string nome; TipoD d; bool iniziale=false, guardato=false, libero=false; int guardiaK=0; string origine; };
 static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
+struct AttrEsterno { TipoD d; bool iniziale=false, scrivibile=false; string chiave; };
+static bool attributoEsterno(const string& cls,const string& n,bool nudo,AttrEsterno& a);
 static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
 static bool membroLocale(const string& cls,const string& n);
 static int mioAttributo(const Unita& u,const string& n);
@@ -1599,6 +1603,11 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         // change moduli-verify: q in q.C, il simbolo di un import di un modulo letto
         if (d.par<0 && d.t==T_UNK && d.cls.empty() && !classiModulo.count(n) && !aliasModulo.count(n) &&
             !enumModulo.count(n) && !tipiModulo.count(n)) { d.simbolo=simboloDi(n); if ((n=="file" || n=="socket" || n=="ipc" || n=="zip") && nativiImportati.count(n)) d.modFile=n; }
+        // change attributi-importati: un tipo preso con from
+        if (d.par<0 && d.t==T_UNK && d.cls.empty() && !d.simbolo && M && !M->variabili.count(n)) {
+          auto p=M->presi.find(n);
+          if (p!=M->presi.end() && p->second.first && p->second.first->esito==0 && !tipoDiAltroModulo(p->second.first,p->second.second,d)) d=TipoD();
+        }
         // change enum-di-classe-verify: nel corpo di una classe un suo enum nasconde i nomi del modulo
         if (d.par<0 && x.code==P_LOAD)
           if (const EnumClasse* e=enumQui(k,n)) { d=tipoD(e->genere.empty()?T_UNK:T_OTHER); d.cls=e->genere; }
@@ -3690,6 +3699,8 @@ struct Esec {
   // il genere del risultato con etichetta 3 di un'operazione definita: #float, #str o "" se puo'
   // essere l'uno o l'altro (o se un operando non e' noto)
   string genereRisultato(int code,const Val& a,const Val& b){
+    // change attributi-importati: una stringa piu' un valore sconosciuto e' una stringa, o un errore
+    if (code==P_PLUS && ((g3(a,"#str")!="false" && !genereNoto(b)) || (g3(b,"#str")!="false" && !genereNoto(a)))) return "#str";
     if (!genereNoto(a) || !genereNoto(b)) return "";
     bool f=g3(a,"#float")!="false" || g3(b,"#float")!="false";
     bool st=code==P_PLUS && g3(a,"#str")!="false" && g3(b,"#str")!="false";
@@ -6652,6 +6663,8 @@ struct Esec {
       C().assioma(nelRange(r[1]));
       Val v; v.tag=r[0]; v.i=r[1]; v.b=r[2];
       C().assioma(vincolo(conNil(a.d.t),v));     // nil possibile: var T! x senza valore iniziale
+      // change attributi-importati: di un'unione, l'etichetta di una delle alternative
+      if (a.d.s) { v.opaco=true; limitaUnione(v,*a.d.s); }
     }
     return r;
   }
@@ -6773,6 +6786,28 @@ struct Esec {
     if (!haThis || !u || !u->metodo || u->classe.empty() || u->nomiDichiarati.count(n) || st.vars.count(n)) return false;
     return infoAttributo(u->classe,n,a);
   }
+  // change attributi-importati: leggere un attributo non esegue codice (vedi attributoEsterno)
+  bool attributoNudoEsterno(const string& n,AttrEsterno& a){
+    if (!haThis || !u || !u->metodo || u->classe.empty() || u->nomiDichiarati.count(n) || st.vars.count(n)) return false;
+    return attributoEsterno(u->classe,n,true,a);
+  }
+  Val leggiEsterno(const Val& r,const AttrEsterno& a){
+    pair<int,string> ch(st.stato,r.id+"|"+a.chiave);
+    auto f=C().lettiEsterni.find(ch);
+    if (!r.id.empty() && f!=C().lettiEsterni.end()) return *f->second;
+    Var x; x.t=a.d.t; x.tv=conNil(a.d.t); x.cls=a.d.cls; x.ts=a.d.s;
+    Val v=nuovoVar(x,x.tv);
+    v.approx=true;
+    // come in leggiAttributo: un T! con un valore iniziale non e' nil, ma e' un'ipotesi
+    if (a.iniziale && nilEscluso(a.d.t) && !inInizializzatori()) C().ipotesiAttributi.push_back(eNot(tagE(v,0)));
+    if (raccogliTipi && a.d.s && eUnione(*a.d.s)) v.sugg=a.d.s;
+    if (!r.id.empty()) C().lettiEsterni[ch]=make_shared<Val>(v);
+    return v;
+  }
+  // una scrittura: il tipo si controlla, poi gli effetti di prima
+  void scriviEsterno(const string& n,const AttrEsterno& a,const Val& v){
+    if (a.d.t!=T_UNK) controllaTipo(n,a.d.t,a.d.cls,a.d.s,v);
+  }
   Val leggiAttributo(const Val& r,const string& n,const InfoAttr& a){
     // change invarianti-classe-verify: un'istanza letta da fuori rispetta i suoi invarianti
     // (un'ipotesi segnalata, alla versione corrente)
@@ -6804,6 +6839,13 @@ struct Esec {
     if (v.opaco && !interoLetterale(t[3])) { v.id=C().def("Int",t[3]); C().dichiarati.insert(v.id); }
     Var x; x.t=ty; x.tv=ty; x.cls=a.d.cls; x.ts=a.d.s; x.v=v;
     segnaClasse(x);
+    // change attributi-importati: di un'unione il genere del suo solo oggetto. Senza assiomi sull'etichetta: il valore puo'
+    // venire da una scrittura, controllata solo sul suo cammino
+    if (a.d.s && eUnione(*a.d.s) && x.v.di.empty()) {
+      Val w=vOpaco(); w.tag=C().nuovo("Int","u");
+      limitaUnione(w,*a.d.s);
+      x.v.di=w.di; x.v.esatta=false;
+    }
     // nel controesempio: l'attributo all'ingresso di un ingresso
     if (ingresso && basi.count(statoIngresso)) {
       string q=nome+"."+n;
@@ -7933,9 +7975,10 @@ struct Esec {
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
         auto it=st.vars.find(nome);
-        InfoAttr att;
+        InfoAttr att; AttrEsterno es;
         if (it!=st.vars.end()) push(it->second.v);
         else if (attributoNudo(nome,att)) push(leggiAttributo(thisLegato,nome,att));
+        else if (attributoNudoEsterno(nome,es)) push(leggiEsterno(thisLegato,es));
         // change stati-verify: in un metodo un nome nudo che e' uno stato della classe (il predicato su
         // this) o un suo metodo (legato a this, senza codice)
         else if (statoNudo(nome)) return;
@@ -8006,6 +8049,8 @@ struct Esec {
           obbligo("name "+nomeVisibile(nome),"false","true",true,st.approx);
         } else {
           if (dichiarazione(nome)==2) nomeForse(nome);
+          AttrEsterno es;
+          if (attributoNudoEsterno(nome,es) && !(es.d.t==T_UNK)) scriviEsterno(nome,es,cima());
           // per nome: un campo o una variabile di modulo; e' come una chiamata
           effetti();
         }
@@ -8329,12 +8374,20 @@ struct Esec {
           push(v);
           return;
         }
+        // change attributi-importati: il tipo del valore; il resto come prima
+        if (st.pila.size()>=2 && istanzaQui(cima(1))) {
+          string n=primaParola(x.op);
+          AttrEsterno es;
+          if (attributoEsterno(cima(1).di,n,false,es) && es.scrivibile) { riceventeOggetto(cima(1)); scriviEsterno(n,es,cima()); }
+        }
         break;
       case P_STORE_INIT: {
         registraAttributo(nome);
         eventoCongelo();      // change contenitori-verify: un attributo costante congela il valore
         InfoAttr a;
         if (!st.pila.empty() && attributoNudo(nome,a)) { scriviAttributo(thisLegato,nome,a,cima()); cima().elementi.reset(); return; }
+        AttrEsterno es;
+        if (!st.pila.empty() && attributoNudoEsterno(nome,es)) scriviEsterno(nome,es,cima());
         break;
       }
       case P_LOADX: {
@@ -8462,6 +8515,16 @@ struct Esec {
           push(leggiAttributo(r,x.op,a));
           if (raccogliTipi && a.d.s && eUnione(*a.d.s)) cima().sugg=a.d.s;
           return;
+        }
+        // change attributi-importati
+        if (!st.pila.empty() && istanzaQui(cima())) {
+          AttrEsterno es;
+          if (attributoEsterno(cima().di,x.op,false,es)) {
+            riceventeOggetto(cima());
+            Val r=pop();
+            push(leggiEsterno(r,es));
+            return;
+          }
         }
         // change delega: un attributo inoltrato: quello del delegato, se la classe e' esatta e nessun get_x lo
         // sostituisce; altrimenti un valore del tipo che ha nell'interfaccia. Si suppone che get_x non cambi niente
@@ -11444,6 +11507,14 @@ static void qualificaS(TipoS& t,Modulo* da,Modulo* a){
   if (!t.cls.empty()) { string c=qualifica(da,a,t.cls); if (c.empty()) t.t=T_UNK; t.cls=c; }
   for (TipoS& x:t.args) qualificaS(x,da,a);
 }
+// un tipo valutato nel modulo q, visto da qui0. Quello che vale solo in q (generici, istanziazioni, parametri) si perde: un
+// tipo sconosciuto; e cosi' un with di q (change with-verify: il suo predicato e' nel p-code di q)
+static void portaTipo(TipoD& d,Modulo* q,Modulo* qui0){
+  if (q==qui0 && d.par<0 && d.modello.empty() && d.istTempl.empty() && !(d.s && d.s->with>=0)) return;
+  if (!d.modello.empty() || !d.istTempl.empty() || d.par>=0 || (d.s && d.s->with>=0)) { d=tipoD(T_UNK); return; }
+  if (!d.cls.empty()) { string c=qualifica(q,qui0,d.cls); if (c.empty()) d.t=T_UNK; d.cls=c; }
+  if (d.s) { auto c=make_shared<TipoS>(*d.s); qualificaS(*c,q,qui0); d.s=c; }
+}
 static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d){
   Modulo* qui0=M;
   d=TipoD();
@@ -11454,12 +11525,37 @@ static bool tipoDiAltroModulo(Modulo* q,const string& n,TipoD& d){
     else if (aliasModulo.count(n)) { if (!risolviAlias(n,d)) d=tipoD(T_UNK); }
     else return false;
   }
-  // quello che vale solo in q (generici, istanziazioni, parametri) si perde: un tipo sconosciuto
-  if (!d.modello.empty() || !d.istTempl.empty() || d.par>=0) { d=tipoD(T_UNK); return true; }
-  // change with-verify: un tipo with di q (il suo predicato e' nel p-code di q): sconosciuto
-  if (d.s && d.s->with>=0) { d=tipoD(T_UNK); return true; }
-  if (!d.cls.empty()) { string c=qualifica(q,qui0,d.cls); if (c.empty()) d.t=T_UNK; d.cls=c; }
-  if (d.s) { auto c=make_shared<TipoS>(*d.s); qualificaS(*c,q,qui0); d.s=c; }
+  portaTipo(d,q,qui0);
+  return true;
+}
+// change attributi-importati: l'attributo n di un'istanza di cls, quando infoAttributo non lo conosce perche' la classe e'
+// di un modulo letto, o ha una base di un altro modulo. Se ne sa il tipo dichiarato, non chi lo scrive: a ogni versione
+// dello stato vale un valore qualunque di quel tipo. nudo: letto per nome in un metodo (anche un local)
+static bool attributoEsterno(const string& cls,const string& n,bool nudo,AttrEsterno& a){
+  Modulo* qui0=M;
+  string loc;
+  Modulo* q=moduloDiNome(classeBase(cls),loc);
+  if (!q) loc=classeBase(cls);
+  MembroClasse m;
+  {
+    unique_ptr<InModulo> g(q?new InModulo(q):nullptr);
+    if (!classiLette.count(loc)) return false;
+    const TabClasse& t=tabellaClasse(loc);
+    if (t.incerto || t.inCorso || (!q && !t.altri)) return false;
+    const MembroClasse* x=membroDi(t,n);
+    if (!x || x->metodo || x->tipoDa<0 || !x->mod || (x->locale && !nudo)) return false;
+    m=*x;
+    a.chiave=(q?q->nomeQ:qui0->nomeQ)+":"+x->origine+"."+n;
+  }
+  {
+    InModulo g(m.mod);
+    vector<TipoD> pila;
+    a.d=valutaTipi(m.tipoDa,m.tipoA,pila) && pila.size()==1?pila[0]:tipoD(T_UNK);
+    if (a.d.istArgs) a.d=tipoD(T_UNK);
+  }
+  portaTipo(a.d,m.mod,qui0);
+  a.iniziale=m.iniziale;
+  a.scrivibile=!m.costante && !m.guardato && !m.locale;
   return true;
 }
 static string dirDi(const string& p){

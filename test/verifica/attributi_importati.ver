@@ -1,0 +1,73 @@
+attributi_importati:2: import attributi_importati_q proved
+attributi_importati:3: import attributi_importati_q proved
+attributi_importati:7: operand proved assuming attributes
+attributi_importati:8: type of b not proved
+  found nil, expected str!
+  possible counterexample: c = <other value>
+attributi_importati:9: operand proved assuming attributes
+attributi_importati:10: type of d proved
+attributi_importati:11: index not proved
+  possible counterexample: c = <other value>
+attributi_importati:11: type of k proved
+attributi_importati:12: type of t proved
+attributi_importati:13: type of m proved
+attributi_importati:14: type of p not proved
+  found any, expected int
+  possible counterexample: c = <other value>
+attributi_importati:19: type of x proved
+attributi_importati:20: modifiable proved assuming containers
+attributi_importati:22: type of s proved assuming attributes
+attributi_importati:23: modifiable proved assuming containers
+attributi_importati:24: type of y not proved
+  found nil, expected int!
+  possible counterexample: c = <other value>
+attributi_importati:28: type of s proved
+attributi_importati:29: assert proved
+attributi_importati:32: modifiable proved assuming containers
+attributi_importati:32: type of nome refuted
+  found int, expected str!
+  counterexample: c = <other value>
+attributi_importati:35: modifiable proved assuming containers
+attributi_importati:35: type of nome refuted
+  found nil, expected str!
+  counterexample: c = <other value>
+attributi_importati:38: modifiable proved assuming containers
+attributi_importati:38: type of peso refuted
+  found nil, expected float!
+  counterexample: c = <other value>, i = nil
+attributi_importati:42: type of s not proved
+  found any, expected str
+  possible counterexample: c = <other value>
+attributi_importati:43: assert not proved
+  possible counterexample: c = <other value>, g = 0
+attributi_importati:50: operand proved assuming attributes
+attributi_importati:50: operand proved
+attributi_importati:50: operand proved
+attributi_importati:50: operand proved assuming attributes
+attributi_importati:54: operand not proved
+attributi_importati:57: type of conto refuted
+  found str, expected int!
+attributi_importati:59: class Mia proved
+attributi_importati:61: operand proved assuming attributes
+attributi_importati:62: modifiable proved assuming containers
+attributi_importati:62: type of mio refuted
+  found int, expected str!
+  counterexample: m = <other value>
+attributi_importati:66: operand not proved
+  possible counterexample: x = nil
+attributi_importati:67: operand not proved
+  possible counterexample: x = nil
+attributi_importati:68: operand not proved
+  possible counterexample: x = 0
+attributi_importati:68: type of c refuted
+  found str, expected int
+  counterexample: x = 0
+attributi_importati:74: class Unione proved
+attributi_importati:76: type of m proved
+attributi_importati:77: modifiable proved assuming containers
+attributi_importati:77: type of v proved
+attributi_importati:78: type of m proved
+attributi_importati:79: type of b not proved
+  found int|str, expected bool
+  possible counterexample: u = <other value>, x = nil, u.v = nil
+verify: 29 proved (6 assuming attributes, 7 assuming containers), 6 refuted, 11 not proved
