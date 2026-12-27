@@ -57,6 +57,8 @@ def programma(seme):
                 v += ["  proc %s(%s)" % (n, ", ".join("%s %s" % (t, a) for a, t in met[n]))]
                 if r.random() < .4: v.append("    x := p")
                 v.append("  end")
+        senza = [x for x in "xy" if att[x].endswith("!")]       # un T! deve avere un valore alla fine della costruzione
+        if senza: v += ["  proc Init()"] + ["    %s := %s" % (x, valore(r, att[x])) for x in senza] + ["  end"]
         v.append("end")
         classi.append((nome, base, met, att))
     prove = []

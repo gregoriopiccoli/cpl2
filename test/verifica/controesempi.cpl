@@ -531,3 +531,12 @@ var any mia := attributi_importati.Mia()
 prova(mia.sbaglia)
 prova(attributi_importati.fuori, mia)
 prova(attributi_importati.somma, "b")
+-- change uso-prima-assegnazione
+import uso_prima
+prova(uso_prima.mai)
+prova(uso_prima.unRamo, false)
+prova(uso_prima.aliasNil)
+prova(uso_prima.Male, false)
+prova(uso_prima.Prima)
+prova(uso_prima.costruzioni)
+prova(uso_prima.ChiamaDopo)

@@ -643,7 +643,8 @@ tradotte, ricorsione compresa.
 Le differenze:
 
 - **senza `--contracts`** cpl2 non valuta i contratti, il corpo tradotto sì;
-- **senza `-c`** cpl2 non controlla i tipi nelle assegnazioni, il C++ sì: `var int! z := nil` è un errore solo in C++.
+- **senza `-c`** cpl2 non controlla i tipi nelle assegnazioni, il C++ sì: `var int! z := nil` è un errore solo in C++, e così leggere una variabile o un attributo `T!` mai assegnato (`z: used before
+  being assigned`).
   Un `result` mai assegnato invece resta `nil` in tutti e due. Senza `-c` un `array[int]` può contenere una stringa: il
   C++ non può leggerla e si ferma con `array[int]: value x is not compatible with type int`, anche se la stringa è
   solo vicina all'elemento letto;

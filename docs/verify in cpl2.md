@@ -133,6 +133,8 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `operand` | `nil` o un bool in un'aritmetica o in `< <= > >=`; una condizione di `if`, `while`, `not`, `and`, `or` che non è un bool; `=`/`<>` fra valori incompatibili (`1 = "1"`) | `the left operand of + is nil`, `the condition is not a bool`, ... |
 | `type of x` | una scrittura in `x` (sezione 3.1) | `x: value ... is not compatible with type ...` (con `-c`) |
 | `type of result` alla fine | la fine di una func il cui risultato esclude `nil` (`int!`, `C!`, ...) o è un tipo che può smettere di valere (uno stato, un tipo `with`, un contenitore): `result` è ancora di quel tipo (sezione 3.1) | `result: value nil is not compatible with type int!` (con `-c`) |
+| `use of x` | la lettura di una variabile, di un riferimento o di un attributo `T!` che forse non ha ancora un valore; anche `p(@x)`, se `p` lo legge prima di scriverlo (sezione 5.1) | `x: used before being assigned` (con `-c`) |
+| `value of C.x` | la fine di `Init`, o la costruzione di una classe senza un `Init` suo: l'attributo `T!` `x` ha un valore (non se è dentro un `with` di classe) | `C: attribute x has no value` (con `-c`) |
 | `name x` | un nome letto o scritto che né il modulo né la funzione dichiarano (in un metodo, né la classe: sezione 3.3); anche `@x` | `x name not found`, `@x: not a variable` |
 | `member x of C` | `o.x`, `o.x := v`, `C.x` con `C` una classe del modulo: `x` è un membro, non `local`, non costante se scritto (sezione 3.3) | `name 'x' not found in istance of class m.C`, `x is local to class m.C`, `class m.C: x is read-only`, `x: a constant cannot be assigned` |
 | `argument p of f` | ogni argomento di una chiamata a un built-in (sezione 5.4) | `At: find: value 1 is not compatible with type str!` (sempre, anche senza `-c`) |
@@ -462,7 +464,7 @@ Le classi generiche e quelle con una base di un altro modulo non danno questi ob
 |---|---|
 | `proved` | l'obbligo vale **sempre** |
 | `proved assuming laws` | l'obbligo vale **se valgono le leggi** del modulo (sezione 5.6) |
-| `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
+| `proved assuming attributes` | l'obbligo vale **se gli attributi `T!` hanno un valore e gli oggetti rispettano gli invarianti della loro classe** (sezione 5.5) |
 | `proved assuming laws and attributes` | servono tutte e due le ipotesi |
 | `proved assuming containers` | l'obbligo vale **se un contenitore letto da uno slot tipizzato ha esattamente il marchio del tipo dello slot e un valore ricevuto da fuori non è congelato** (sezione 5.5); con le altre ipotesi `proved assuming laws and containers`, `... attributes and containers`, `... laws, attributes and containers` |
 | `proved assuming observers` | l'obbligo vale **se gli osservatori di un evento emesso prima mantengono il suo `modifies`**: `verify` ne ha letto uno per cui non l'ha dimostrato (sezione 5.4); con le altre ipotesi si legge `... and observers` |
@@ -481,9 +483,9 @@ Le garanzie:
   `./cpl2 -l` le prova sui campioni. Con `--all` si elencano come le `proved`, senza `--all`
   restano nascoste come loro.
 - **`proved assuming attributes`** vale per ogni programma salvo due casi rari: un oggetto ancora in
-  costruzione, il cui attributo `T!` è letto prima che il suo valore iniziale sia scritto (succede solo
-  se l'inizializzatore di un attributo, o di una classe base precedente, anche di un altro modulo, con
-  l'ereditarietà multipla, chiama un metodo che legge l'attributo); un oggetto il cui invariante è
+  costruzione, il cui attributo `T!` è letto prima che abbia un valore (succede solo se `Init` o un
+  inizializzatore, anche di una classe base o di un altro modulo, chiama un metodo che legge l'attributo,
+  o passa `this` a chi lo legge); un oggetto il cui invariante è
   falso, cioè un metodo chiamato da un altro metodo della stessa istanza a metà di una modifica, o un
   attributo cambiato senza passare dall'oggetto (il contenuto di un array condiviso). Si elenca e si
   nasconde come le `proved`.
@@ -563,6 +565,38 @@ verify: 2 proved, 2 refuted, 2 not proved
 
 `limite` vale 100, quindi `i + limite` trabocca davvero per `i` oltre `9223372036854775707`;
 `soglia` è una variabile, che il codice del modulo può aver cambiato (anche in `nil`).
+
+**Le variabili `T!`** partono senza valore: finché `verify` non sa che sono state assegnate, ogni lettura è un obbligo `use of x`.
+Una volta assegnata, una variabile `T!` non torna `nil`, qualunque cosa faccia un ciclo o una chiamata.
+
+```
+proc somma(bool! b)
+  var int! i
+  if b
+    i := 1
+  end
+  ? i
+end
+class Conto
+  var int! saldo
+  var str! nome
+  proc Init(str! n)
+    nome := n
+  end
+end
+```
+
+```
+$ ./cpl2-verify m
+m:6: use of i refuted
+  counterexample: b = false
+m:13: value of Conto.saldo refuted
+  counterexample: n = <other value>
+verify: 2 proved, 2 refuted, 0 not proved
+```
+
+Il valore di una variabile del modulo letta in una funzione dipende da quando la si chiama: una `var int! m` senza valore iniziale dà
+`use of m not proved`. Si risolve dandole un valore nella dichiarazione.
 
 ### 5.2 I percorsi
 
@@ -694,22 +728,17 @@ end
 
 ```
 $ ./cpl2-verify --all m
-m:3: operand proved
 m:3: post not proved
   possible counterexample: n = 0
-m:3: type of result proved
 m:5: for i proved
-m:6: operand not proved
-  possible counterexample: n = 0
 m:6: overflow not proved
   possible counterexample: n = 0
-m:6: type of result proved
 m:7: for i proved
 m:7: operand proved
 m:7: overflow not proved
   possible counterexample: n = 9223372036854775807
 m:7: type of i proved
-verify: 7 proved, 0 refuted, 4 not proved
+verify: 4 proved, 0 refuted, 3 not proved
 ```
 
 Il `post` è vero, ma `verify` non lo sa dimostrare: dopo il ciclo `result` è un `int` qualunque. Lo
@@ -729,7 +758,7 @@ end
 
 ```
 $ ./cpl2-verify m
-verify: 20 proved, 0 refuted, 0 not proved
+verify: 10 proved, 0 refuted, 0 not proved
 ```
 
 Per un ciclo con invarianti `verify` fa un'induzione:
@@ -1539,9 +1568,10 @@ di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si 
 - **Attributi:** `o.x`, con `o` un'istanza di una classe del modulo, è un valore del **tipo
   dichiarato** di `x` (nil compreso), su qualunque ricevente: una derivata può solo restringerlo con `redef`, quindi in
   lettura il tipo della base vale sempre. In scrittura no: `p.x := v`, `x := v` in un metodo della base compreso, deve andare bene
-  anche per le derivate note che lo restringono, altrimenti è `type of x not proved` con `reason: Uomo.x is Uomo`. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` con un valore iniziale non è
-  nil: su un'istanza costruita qui (`var punto p := punto()`) è un fatto, altrimenti un'ipotesi
-  (`proved assuming attributes`, sezione 4). Un attributo `T!` senza valore iniziale può essere nil.
+  anche per le derivate note che lo restringono, altrimenti è `type of x not proved` con `reason: Uomo.x is Uomo`. In un metodo il nome nudo `x` è `this.x`. Un attributo `T!` non è
+  nil, perché la costruzione lo controlla (`value of C.x`): su un'istanza costruita qui (`var punto p := punto()`) è un fatto, altrimenti un'ipotesi
+  (`proved assuming attributes`, sezione 4). Fanno eccezione gli attributi
+  dentro un `with` di classe, e quelli di `this` in `Init` finché non sono assegnati: leggerli è un obbligo `use of x`.
 - **Marchi e congelamento dei contenitori:** un letterale scritto in uno slot `array[T]`/`dict[T]`
   (un `var`, un parametro alla chiamata, un attributo) è marcato **esattamente** con quel tipo, come
   fa l'interprete; anche un costruttore tipizzato (`array[int](1, 2)`), `d.Keys()` (`array[str]`),
@@ -1768,7 +1798,7 @@ end
 ```
 
 Leggerlo non conta come codice sconosciuto, e due letture senza niente in mezzo danno lo stesso valore: dopo `if c.n <> nil`, `c.n` non è nil. Scriverlo dà
-l'obbligo `type of text`, poi vale come una chiamata a codice che non si vede. Un `T!` con un valore iniziale non è nil per ipotesi, come per gli attributi del modulo.
+l'obbligo `type of text`, poi vale come una chiamata a codice che non si vede. Un `T!` non è nil per ipotesi, come per gli attributi del modulo.
 
 ### 5.6 Func pure e leggi
 

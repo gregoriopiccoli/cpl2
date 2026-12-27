@@ -1,0 +1,10 @@
+-- change uso-prima-assegnazione: le classi importate da uso_prima.cpl
+class Base
+  var int! n
+  proc Init()
+    n := 1
+  end
+end
+class Vuota
+  var int! v
+end

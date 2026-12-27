@@ -1,0 +1,8 @@
+-- change uso-prima-assegnazione: nel codice di modulo (l'interprete si ferma alla riga 8)
+var int! m, dopo
+proc niente()
+end
+m := 1
+niente()
+? m                                         -- aveva un valore: ce l'ha ancora
+? dopo                                      -- refuted

@@ -403,6 +403,14 @@ non-nil at entry). Fixtures: end of `test/type_check.cpl`, `test/verifica/risult
 `openspec/specs/type-checking` (plus a requirement in `contract-verifier`); the change is archived as
 `2026-12-19-risultato-assegnato`.
 
+**Reading a `T!` before it has a value** (change uso-prima-assegnazione; for every `.pcd`, owner's decision, 2026-12-27): with `-c`, reading a variable, a `@` parameter or an attribute whose type excludes nil while it is still nil is `i: used before being assigned` (`i = nil` is a read, `@i` is not), and a `T!` attribute must
+have a value after `Init`, before the invariants (`C: attribute a has no value`; also `Retrieve`), except inside a class `with`, where only the read is checked. No new pcode. `armaLetture` swaps the entries of `pcodejump[]` of the five read pcodes (`interp::codiciLoad`) when types are checked, so without `-c` nothing is tested:
+**a new pcode that reads a variable goes in `codiciLoad`**. `classObj::senzaNil` (`calcolaSenzaNil`, at `ENDCLASS`) lists the attributes to check in `attributiAssegnati`. `native auto` checks always (`primaDiLeggere` in `traduci.c` and `misto.c`, `membro`/`oggStep`/`oggLocal` in `oggetti.cpp`).
+**`verify`**: obligations `use of x` (`usoDi`, at every read) and `value of C.x` (`valoriAllaFine` at the end of `Init`, `valoriCostruzione` for a class without its own). A `T!` slot that had a value never becomes nil again (`rifatto`, used wherever a variable is forgotten: **a new place that forgets a variable must use it, not `nuovoVar`**); `certoAssegnato` is the syntactic
+rule for what `Init` surely assigns, through `inherited` too; outside the construction every `T!` attribute not inside a `with` is non-nil (`proved assuming attributes`), also without an initial value. Callgrind without `-c`: `fib(18)` 10.113.641 -> 10.110.666, method loop 63.063.219 -> 63.304.695; with `-c` 12.105.597 -> 12.315.685, 72.465.933 -> 74.687.532.
+Random programs against a Python model: `uso_prima_casuali.py <first seed> <count> <dir> <interpreter> [<verify>|-] [nativo]` (60 of them in `verify_test.sh`, 12 translated in `native_test.sh`). Not done: `result` read before being assigned, an element of a container, module variables read by a function (`not proved` unless initialized). Fixtures: `test/uso_prima.cpl`,
+`test/uso_prima_err.cpl`, `test/verifica/uso_prima.cpl` (+ `_q`, `_modulo`). Manuals: `docs/tipi in cpl2.md` 3, `docs/classi in cpl2.md` 1.2, `docs/verify in cpl2.md` 3, 5.1. Spec: `type-checking`, `contract-verifier`, `native-translation`, `value-serialization`; the change is archived as `2026-12-27-uso-prima-assegnazione`.
+
 **Runtime errors** are C++ exceptions and are reported **once**, by `main`: one line on
 **stderr**, `<module>:<line>: <message>` (`<module>: <message>` when the p-code has no `LINE`),
 then exit **1** (also with `--bench`); stdout keeps only what the program printed. Throw sites
@@ -3417,7 +3425,7 @@ compiles to `SLICE` and stays opaque. Spec: `openspec/specs/contract-verifier`; 
   or guarded); `gerarchiaInvarianti(cls)` (bases and conformance, unknown classes count as yes).
   `LOADX x` on an instance of such a class (`attributoDi`), and in a method a bare `LOAD x` the unit
   does not declare (`attributoNudo`, needs `haThis`: `preparaUnita` now gives every method unit a
-  stable `thisLegato`) read the attribute with no `effetti()`. A `T!` attribute with an initial value
+  stable `thisLegato`) read the attribute with no `effetti()`. A `T!` attribute (with an initial value; since change uso-prima-assegnazione every one not inside a `with`)
   is non-nil outside `campi.init` units: an axiom on an `esatta` receiver, else an entry of
   `Ctx::ipotesiAttributi`. **C**: `Ctx::vers` records how a version was born (1 attribute write
   `K`, object id, value terms; 2 container write; 3 creation of an object with nil attributes; 4 merge

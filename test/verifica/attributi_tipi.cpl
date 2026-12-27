@@ -3,7 +3,7 @@ import math
 
 class punto
   var float! x := 0.0, y := 0.0
-  var float! z
+  var float z
   var int conta
 
   -- un attributo nudo in un metodo e' quello di this

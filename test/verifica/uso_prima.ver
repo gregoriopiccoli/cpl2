@@ -1,0 +1,75 @@
+uso_prima:3: import uso_prima_q proved
+uso_prima:9: use of i refuted
+uso_prima:17: use of i refuted
+  counterexample: b = false
+uso_prima:26: assert proved
+uso_prima:30: use of k refuted
+uso_prima:41: for i proved
+uso_prima:42: overflow not proved
+  possible counterexample: n = 0
+uso_prima:43: for i proved
+uso_prima:43: operand proved
+uso_prima:43: overflow not proved
+  possible counterexample: n = 9223372036854775807
+uso_prima:43: type of i proved
+uso_prima:48: for i proved
+uso_prima:49: type of t proved
+uso_prima:50: for i proved
+uso_prima:50: operand proved
+uso_prima:50: overflow not proved
+  possible counterexample: n = 9223372036854775807
+uso_prima:50: type of i proved
+uso_prima:51: use of t not proved
+  possible counterexample: n = -2
+uso_prima:56: operand not proved
+  possible counterexample: x = nil
+uso_prima:60: use of s not proved
+  possible counterexample: x = nil
+uso_prima:63: use of m not proved
+  possible counterexample: m = nil
+uso_prima:76: overflow refuted
+  counterexample: x = 9223372036854775807
+uso_prima:83: use of j not proved
+  possible counterexample: b = false
+uso_prima:84: use of k not proved
+  possible counterexample: b = false
+uso_prima:90: class Senza proved
+uso_prima:101: value of Bene.a proved
+uso_prima:103: operand proved assuming attributes
+uso_prima:105: class Bene proved
+uso_prima:112: value of Male.a refuted
+  counterexample: c = false
+uso_prima:113: class Male proved
+uso_prima:117: use of a refuted
+uso_prima:119: value of Prima.a proved
+uso_prima:120: class Prima proved
+uso_prima:125: use of a proved assuming attributes
+uso_prima:125: overflow not proved
+uso_prima:126: value of Deriva.d proved
+uso_prima:126: value of Deriva.a proved
+uso_prima:126: value of Deriva.b proved assuming attributes
+uso_prima:127: class Deriva proved
+uso_prima:130: class Eredita proved
+uso_prima:136: value of Fuori.f proved
+uso_prima:136: value of Fuori.n proved
+uso_prima:137: class Fuori proved
+uso_prima:140: type of result proved
+uso_prima:148: use of canale not proved
+uso_prima:150: class Stato proved
+uso_prima:152: operand proved assuming attributes
+uso_prima:155: value of Senza.a refuted
+  error: Senza: attribute a has no value
+uso_prima:157: value of Eredita.e not proved
+uso_prima:159: value of uso_prima_q.Vuota.v refuted
+  error: Vuota: attribute v has no value
+uso_prima:171: use of a not proved
+  possible counterexample: c = true
+uso_prima:176: value of Chiama.a proved
+uso_prima:176: value of Chiama.b proved
+uso_prima:180: class Chiama proved
+uso_prima:184: use of z refuted
+uso_prima:186: value of ChiamaDopo.z proved
+uso_prima:186: value of ChiamaDopo.a proved
+uso_prima:186: value of ChiamaDopo.b proved
+uso_prima:187: class ChiamaDopo proved
+verify: 37 proved (4 assuming attributes), 9 refuted, 13 not proved

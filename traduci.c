@@ -490,6 +490,13 @@ static int soloPop(int i,int fine){                    // il valore appena messo
 	for(i++;i<fine && theP[i].cod==P_LINE;i++);
 	return i<fine && theP[i].cod==P_POP;
 }
+// change uso-prima-assegnazione: prima di leggere una variabile che esclude nil e puo' non avere ancora un valore
+static void primaDiLeggere(int x){
+	if (x<0 || vars[x].t=='o' || vars[x].declNil || !vnil[x]) return;
+	legge(x);
+	scrivi(tf("if (!%s.ok) cpl2::rt::err(%d,\"%s: used before being assigned\");",vars[x].c,riga,visibile(vars[x].nome)));
+	vnil[x]=0;
+}
 static void spingiVar(int x,int i,int fine){
 	voce* v=spingi('v');
 	v->t=vars[x].t;v->ct=vars[x].ct;
@@ -1211,7 +1218,7 @@ static void istruzione(int i,int fine,int daFunc){
 			}
 			break;
 		}
-		case P_LOAD_LOCAL: spingiVar(varTrova(op),i,fine); break;
+		case P_LOAD_LOCAL: x=varTrova(op);primaDiLeggere(x);spingiVar(x,i,fine); break;
 		case P_LOAD_RESULT:
 			if (vResult<0) no("'result' in a proc");
 			spingiVar(vResult,i,fine);

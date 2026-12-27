@@ -372,3 +372,11 @@ Una classe o un tipo salvati come valore dal vecchio cpl (`Cm.C`, `Bint`) SHALL 
 #### Scenario: un tipo
 - **WHEN** un valore del vecchio cpl e' la riga `Bint`
 - **THEN** `Retrieve` fallisce con un errore che finisce con `cannot read a class or a type: Bint`
+
+### Requirement: Attributi senza valore dopo Retrieve
+
+Con `--typecheck`/`-c`, un'istanza letta da `Retrieve` con un attributo che esclude `nil` e non ha un valore, ne' nel file ne' dall'inizializzatore, SHALL dare un errore che nomina la classe e l'attributo.
+
+#### Scenario: attributo aggiunto dopo il salvataggio
+- **WHEN** il file e' stato scritto prima che la classe avesse `var int! b`, senza valore iniziale
+- **THEN** `Retrieve` si ferma con un messaggio che contiene `attribute b has no value`

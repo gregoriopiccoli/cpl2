@@ -14,9 +14,9 @@ true true
 salvo uno
 3
 3
-154: p: value <instance of liskov.Persona> is not compatible with type <class liskov.Uomo>
-160: compagno: value <instance of liskov.Persona> is not compatible with type <class liskov.Uomo>
+157: p: value <instance of liskov.Persona> is not compatible with type <class liskov.Uomo>
+163: compagno: value <instance of liskov.Persona> is not compatible with type <class liskov.Uomo>
 45: array[str]: value 3 is not compatible with type str
-172: c: value <instance of liskov_mod.Cibo> is not compatible with type <class liskov_mod.Erba>
-178: v: value 3 is not compatible with type str
-184: v: value nil is not compatible with type int!
+175: c: value <instance of liskov_mod.Cibo> is not compatible with type <class liskov_mod.Erba>
+181: v: value 3 is not compatible with type str
+187: v: value nil is not compatible with type int!

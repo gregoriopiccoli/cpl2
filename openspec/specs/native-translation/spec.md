@@ -299,3 +299,11 @@ Una chiamata da un corpo tradotto a un metodo che deve mantenere dei `post` dell
 #### Scenario: classe native auto
 - **WHEN** una classe `native auto` ridefinisce un metodo senza rispettare il `post` della base
 - **THEN** l'errore e' lo stesso che senza la libreria
+
+### Requirement: L'uso prima dell'assegnazione nel codice tradotto
+
+Un corpo `native auto` che legge un nome il cui tipo esclude `nil` prima che abbia un valore SHALL dare lo stesso errore, sulla stessa riga, del corpo cpl2 eseguito con `--typecheck`.
+
+#### Scenario: variabile non assegnata
+- **WHEN** un corpo `native auto` dichiara `var int! i` e la legge prima di assegnarla
+- **THEN** l'errore e' `i: used before being assigned`, con la libreria e senza

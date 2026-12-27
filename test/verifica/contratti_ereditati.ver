@@ -51,7 +51,7 @@ contratti_ereditati:70: operand proved assuming attributes
 contratti_ereditati:70: operand proved
 contratti_ereditati:71: type of prima proved
 contratti_ereditati:72: pre of Conto.Preleva proved
-contratti_ereditati:73: operand proved
+contratti_ereditati:73: use of prima proved
 contratti_ereditati:73: overflow proved
 contratti_ereditati:73: operand proved
 contratti_ereditati:73: assert proved

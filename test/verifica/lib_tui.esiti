@@ -18,7 +18,7 @@
       4 invariant of Rows not proved
       7 invariant of Window not proved
       1 member FocusOn of Control not proved
-     47 operand not proved
+     36 operand not proved
     108 overflow not proved
       5 post not proved
       3 pre of MenuBar.tui_colonna not proved
@@ -58,7 +58,7 @@
       1 type of prec not proved
       2 type of ps not proved
       4 type of r not proved
-     20 type of result not proved
+     13 type of result not proved
       1 type of righe not proved
       2 type of s not proved
       1 type of sl not proved
@@ -68,7 +68,7 @@
       1 type of t not proved
       4 type of testo not proved
       1 type of text not proved
-      2 type of top not proved
+      1 type of top not proved
       1 type of v not proved
       1 type of viste not proved
       5 type of w not proved

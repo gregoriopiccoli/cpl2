@@ -7,7 +7,7 @@ class Base
 end
 class Campo(Base)
   var float! peso := 1.0
-  var str! vuoto                            -- senza valore iniziale: puo' essere nil
+  var str! vuoto                            -- senza valore iniziale: glielo da' Init
   var colore tinta := colore.rosso
   var misto m := 1
   var array[int]! dati := [1]
@@ -15,6 +15,9 @@ class Campo(Base)
   var int with this>0 positivo := 1
   var str segreto local
   const int! K := 3
+  proc Init()
+    vuoto := ""
+  end
 end
 class ConAccessore
   func str get_nome()

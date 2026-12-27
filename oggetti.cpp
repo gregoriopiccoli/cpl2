@@ -54,7 +54,15 @@ FREDDA static int32_t oggStep(void* ctx,int32_t k){
   try {
 	const pcode& p=(*in.prg)[pc];
 	if (scritturaControllata(in,p)) {checkAcceso c(true);p.exec(in);}
-	else p.exec(in);
+	else {
+	  const int c=p.getCode();
+	  obj* sotto=c==P_LOADX?in.stack[in.sp]:nullptr;
+	  p.exec(in);
+	  if (in.pc==pc && in.stack[in.sp]==theNil) {            // change uso-prima-assegnazione: come le letture di ciclo()
+		if (c==P_LOADX) lettoNil(sotto->contestoPosizionale(),p.getIntValue());
+		else if (c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE || c==P_LOAD_REF_LOCAL) lettoNilNome(in.context,p.getIntValue());
+	  }
+	}
 	return in.pc!=pc;
   } catch (...) {
 	e.sollevata=current_exception();
@@ -148,6 +156,7 @@ FREDDA static int32_t oggLocal(void* ctx,int32_t k,int32_t type,cpl2_value* out)
   esitoMisto& e=mistoDi(ctx);
   try {
 	const obj* v=variabileDi(e,k);
+	if (v==theNil) lettoNil(e.context,(*e.prg)[(*e.pcs)[(size_t)k]].getIntValue());
 	return leggiValore(v,type,out)?0:nonCompatibile(e,v,type,"",nullptr);
   } catch (...) {e.sollevata=current_exception();return -1;}
 }
@@ -176,12 +185,17 @@ FREDDA static obj* membroLento(obj* o,cpl2_site* s,int nome){
 	r=o->load(nome);
   }
   if (c!=nullptr) {int pos=s->pos;aggiornaCache(c,nome,pos);s->pos=pos;}
+  if (r==theNil) lettoNil(c,nome);
   return r;
 }
 static inline obj* membro(obj* o,cpl2_site* s){
   int nome=nomeSito(s);
   contextObj* c=o->contestoPosizionale();
-  if (c!=nullptr && c->slotDichiarato(s->pos,nome) && (s->bare || !c->localeSlotHit(s->pos))) return c->slot(s->pos);
+  if (c!=nullptr && c->slotDichiarato(s->pos,nome) && (s->bare || !c->localeSlotHit(s->pos))) {
+	obj* v=c->slot(s->pos);
+	if (v==theNil && nilEscluso(c->tipoSlot(s->pos))) lettoNil(c,nome);
+	return v;
+  }
   return membroLento(o,s,nome);
 }
 // un corpo chiamato direttamente da un altro non ha un frame: per chi guarda il this del chiamante (gli invarianti, gli

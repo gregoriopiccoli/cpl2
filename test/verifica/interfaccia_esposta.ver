@@ -11,10 +11,9 @@ interfaccia_esposta:42: pre wider than I.r not proved
   reason: the contract names a local member
 interfaccia_esposta:43: operand proved assuming attributes
 interfaccia_esposta:48: type of prima proved assuming attributes
-interfaccia_esposta:49: operand proved
+interfaccia_esposta:49: use of prima proved
 interfaccia_esposta:49: overflow refuted
   counterexample: altro = <other value>, altro.x = 9223372036854775807
-interfaccia_esposta:49: type of x proved
 interfaccia_esposta:50: operand proved
 interfaccia_esposta:50: assert not proved
   possible counterexample: altro = <other value>, altro.x = 0
@@ -39,4 +38,4 @@ interfaccia_esposta:77: member Init of I not proved
 interfaccia_esposta:81: operand proved
 interfaccia_esposta:81: assert not proved
   possible counterexample: o = <other value>
-verify: 23 proved (3 assuming attributes), 1 refuted, 8 not proved
+verify: 22 proved (3 assuming attributes), 1 refuted, 8 not proved

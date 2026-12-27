@@ -197,9 +197,11 @@ end
 ? trovati
 class Chiude <ConScrollbar>
   var ConScrollbar! dentro delegate
+  proc Init(ConScrollbar! c)
+    dentro := c
+  end
 end
-var Chiude ch := Chiude()
-ch.dentro := s
+var Chiude ch := Chiude(s)
 ch.width := 11
 ? ch.width, " ", w2.width, " ", ch.barre, " ", ch.f.width
 

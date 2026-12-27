@@ -77,6 +77,23 @@ end
 ? Contatore().doppio          -- 0
 ```
 
+**Un attributo `T!` deve avere un valore alla fine della costruzione**: dall'inizializzatore, o da `Init` (anche quello della base,
+chiamato con `inherited`). Con `-c` si controlla dopo `Init` e prima degli invarianti, sulla riga della costruzione:
+
+```
+class Conto
+  var str! nome
+  var int! saldo
+  proc Init(str! n)
+    nome := n
+  end
+end
+var Conto c := Conto("Ada")    -- con -c: m:8: Conto: attribute saldo has no value
+```
+
+Dentro `Init` leggere un `T!` non ancora assegnato è `saldo: used before being assigned`. Fanno eccezione gli attributi dentro un
+`with` di classe (sezione 9), che nascono `nil`: se ne controlla solo la lettura.
+
 `var default T x, y` inizializza ogni attributo col valore vuoto del tipo (`0`, `""`, `[]`, ...: `docs/tipi in cpl2.md`, sezione 3.1),
 con un contenitore nuovo per ogni istanza. In più `Save` **non scrive** l'attributo finché ha quel valore. Il tipo si controlla
 alla dichiarazione della classe (in una classe generica, all'istanziazione), e non si può usare dentro un `with` di classe.

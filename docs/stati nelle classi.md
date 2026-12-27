@@ -319,7 +319,8 @@ Un attributo dichiarato dentro uno stato è **protetto**:
   nell'esempio della sezione 2);
 - si **scrive** solo quando l'istanza è nello stato, da fuori o da un metodo: altrimenti `<attributo>:
   the instance is not in state ...` (`ospite: the instance is not in state m.Porta.Aperta`);
-- non può avere un valore iniziale (sezione 2.3): parte da `nil`.
+- non può avere un valore iniziale (sezione 2.3): parte da `nil`. Se è un `T!`, la costruzione non pretende che abbia un valore
+  (per gli altri attributi `T!` sì), ma con `-c` leggerlo prima di averlo scritto è `ospite: used before being assigned`.
 
 **L'ordine delle scritture conta.** In una transizione si scrive prima l'attributo che fa entrare
 nello stato e poi quelli protetti; uscendo, prima quelli protetti e poi quello che fa uscire. Per

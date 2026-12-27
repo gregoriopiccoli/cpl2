@@ -88,6 +88,9 @@ class O2(O) not liskov
 end
 class O3(O1, O2)
   redef int! v
+  proc Init()
+    v := 0
+  end
 end
 var O3 o3 := O3()
 o3.v := 5

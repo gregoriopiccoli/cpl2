@@ -1,0 +1,11 @@
+# Tasks
+- [x] 1.1 Interprete: letture (`LOAD`, `LOAD_LOCAL`, `LOAD_MODULE`, `LOAD_REF_LOCAL`, `LOADX`), `typecheck()`
+- [x] 1.2 Interprete: fine della costruzione, `Retrieve`
+- [x] 1.3 Callgrind con e senza `-c`
+- [x] 2.1 `native auto`: corpi puri e misti
+- [x] 3.1 `verify`: `use of i`, `value of C.x`, attributi non nil
+- [x] 3.2 Rivedere ogni `.ver` cambiato contro il programma di prima
+- [x] 4.1 Test: `test/uso_prima.cpl`, `_err`, `test/verifica/uso_prima.cpl`, casi in `controesempi.cpl`; correggere `delega_mod.cpl`, `delega.cpl`, `liskov.cpl`
+- [x] 4.2 Programmi a caso: interprete contro modello, `proved` contro esecuzione, `native auto` contro interprete
+- [x] 4.3 Tutte le suite
+- [x] 5.1 Manuali (`tipi`, `classi`, `verify`, `cpl2 per LLM`, `librerie native`), `AGENTS.md`

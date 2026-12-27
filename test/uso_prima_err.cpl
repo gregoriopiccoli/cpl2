@@ -1,0 +1,6 @@
+-- change uso-prima-assegnazione: a mano, ./cpl2 -c uso_prima_err stampa su stderr
+--   uso_prima_err:6: i: used before being assigned
+-- ed esce con 1; senza -c stampa nil ed esce con 0
+var int! i
+
+? i

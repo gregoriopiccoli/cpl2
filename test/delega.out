@@ -54,22 +54,22 @@ ridisegnata
 -- delegate e' un nome
 3
 nome
-238: width: the delegate f of delega.Vuota is nil
-244: disegna: the delegate f of delega.Vuota is nil
-251: width: the delegates of delega.ConScrollbar form a cycle
-257: width: the delegates of delega.ConScrollbar form a cycle
-264: allarga: the delegates of delega.ConScrollbar form a cycle
-271: name 'larghezza' not found in istance of class delega.ConScrollbar
-277: Visibile: a constant cannot be assigned
-283: quante: a constant cannot be assigned
-289: name 'disegni' not found in istance of class delega.ConScrollbar
-295: width: value a is not compatible with type int!
-302: width: the instance is constant and cannot be modified
+240: width: the delegate f of delega.Vuota is nil
+246: disegna: the delegate f of delega.Vuota is nil
+253: width: the delegates of delega.ConScrollbar form a cycle
+259: width: the delegates of delega.ConScrollbar form a cycle
+266: allarga: the delegates of delega.ConScrollbar form a cycle
+273: name 'larghezza' not found in istance of class delega.ConScrollbar
+279: Visibile: a constant cannot be assigned
+285: quante: a constant cannot be assigned
+291: name 'disegni' not found in istance of class delega.ConScrollbar
+297: width: value a is not compatible with type int!
+304: width: the instance is constant and cannot be modified
 25: pre failed
-316: width: invariant: larghezza negativa
+318: width: invariant: larghezza negativa
 26: delega.Ferma.allarga does not keep the post of delega_mod.Finestra.allarga: piu' larga di n
-336: width: invariant: troppo stretta
-342: quante: invariant: troppo stretta
+338: width: invariant: troppo stretta
+344: quante: invariant: troppo stretta
 12 6
-352: post failed
+354: post failed
 10 30

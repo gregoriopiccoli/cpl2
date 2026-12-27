@@ -1,0 +1,229 @@
+-- change uso-prima-assegnazione: con -c un nome il cui tipo esclude nil non si legge prima di avere un valore
+import file
+type int! pieno
+var int! m
+func int! leggiM()
+  result := m
+end
+proc prova(any f, any a, any b)
+  try
+    ? f(a, b)
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+
+? "-- variabili"
+func int! rami(bool b, any x)
+  var int! i
+  if b
+    i := 1
+  else
+    i := 2
+  end
+  result := i
+end
+func int unRamo(bool b, any x)
+  var int! i
+  if b
+    i := 1
+  end
+  result := i
+end
+func any inAny(any a, any b)
+  var str! s
+  var any x := s
+  result := x
+end
+func any confronto(any a, any b)
+  var int! i
+  result := i = nil
+end
+func any alias(any a, any b)
+  var pieno k
+  result := k
+end
+func any ammesso(any a, any b)
+  var int i
+  result := i
+end
+func int! ciclo(int n, any b)
+  var int! t
+  for int i := 1 to n
+    t := i
+  end
+  result := t
+end
+func any giri(any a, any b)
+  for int i := 1 to 2
+    var int! t
+    if i = 1
+      t := 5
+    end
+    ? t                                    -- al secondo giro e' di nuovo senza valore
+  end
+end
+prova(rami, true, nil)
+prova(rami, false, nil)
+prova(unRamo, true, nil)
+prova(unRamo, false, nil)
+prova(inAny, nil, nil)
+prova(confronto, nil, nil)
+prova(alias, nil, nil)
+prova(ammesso, nil, nil)
+prova(ciclo, 3, nil)
+prova(ciclo, 0, nil)
+prova(giri, nil, nil)
+try
+  leggiM()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+m := 3
+? leggiM()
+
+? "-- riferimenti"
+proc riempi(int!@ x)
+  x := 4
+end
+proc guarda(int!@ x)
+  ? x
+end
+var int! q
+try
+  guarda(@q)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+riempi(@q)
+guarda(@q)
+? q
+
+? "-- attributi"
+class Vuota
+  var int! a
+end
+class Init1
+  var int! a, b
+  var int c
+  proc Init(bool tutto)
+    a := 1
+    if tutto
+      b := a + 1
+    end
+  end
+end
+class Deriva(Init1)
+  var str! nome
+  proc Init()
+    inherited(true)
+    nome := "d"
+  end
+end
+class Presto
+  var int! a
+  proc Init()
+    ? a
+    a := 1
+  end
+end
+class Invariante
+  var int! a
+  invariant a > 0
+end
+class Stato
+  var bool! aperto := false
+  with aperto Aperto
+    var int! canale
+  end
+  func int! leggi()
+    result := canale
+  end
+end
+class [T] Scatola
+  var T v
+  proc Init(any x)
+    if x <> nil
+      v := x
+    end
+  end
+end
+class Contiene <Stato>
+  var Stato! s := Stato() delegate
+end
+type int! ii
+proc costruisci(any f)
+  try
+    ? f() <> nil
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+costruisci(Vuota)
+costruisci(Deriva)
+costruisci(Presto)
+costruisci(Invariante)
+try
+  ? Init1(true).b
+  ? Init1(false).a
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+var Stato s := Stato()                      -- dentro un with: si controlla la lettura
+try
+  ? s.canale
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  ? s.leggi()
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  ? Contiene().canale
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+s.aperto := true
+s.canale := 7
+? s.canale, " ", s.leggi()
+? Scatola[int](nil).v, " ", Scatola[ii](3).v
+try
+  ? Scatola[ii](nil).v
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+
+? "-- Retrieve"
+class Vecchia
+  var int x := 1
+end
+class Nuova
+  var int x := 1
+  var int! y
+  proc Init()
+    y := 2
+  end
+end
+var file.MemFile! mf := file.MemFile()
+mf.Save(Vecchia())
+var str! testo := mf.Text()
+var int! p := testo.At("Vecchia")
+mf.SetText(testo.Left(p) + "Nuova" + testo.Substr(p + 7))
+try
+  ? mf.Retrieve().x
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+
+? "-- typecheck()"
+var int! w
+typecheck(false)
+? w
+typecheck(true)
+try
+  ? w
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end

@@ -9,6 +9,8 @@ In fondo anche i tipi hanno il ruolo di definire il layout della memoria, più c
 La modularità aiuta a spezzare e a nascondere, ma non da nessuno strumento per collegare parti diverse tra
 loro con regole per coordinarle.
 
+Soprattutto il coordinamento tra parti lontane che devono seguire specifiche comuni è molto poco coperto.
+
 ## Moduli: "divide et impera" e information hiding
 
 ## Moduli e legge di Conway

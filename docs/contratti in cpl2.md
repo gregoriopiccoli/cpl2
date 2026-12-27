@@ -669,7 +669,7 @@ Come ipotesi `verify` usa:
 | esito | significato |
 |---|---|
 | `proved` | vale sempre (per un'esecuzione con `--typecheck`) |
-| `proved assuming laws`, `... attributes`, `... containers` (anche insieme) | vale se valgono le leggi del modulo; se gli attributi `T!` con un valore iniziale non sono nil e gli oggetti rispettano i loro invarianti; se i contenitori hanno il marchio del loro slot e non sono congelati (`docs/verify in cpl2.md` 4) |
+| `proved assuming laws`, `... attributes`, `... containers` (anche insieme) | vale se valgono le leggi del modulo; se gli attributi `T!` hanno un valore e gli oggetti rispettano i loro invarianti; se i contenitori hanno il marchio del loro slot e non sono congelati (`docs/verify in cpl2.md` 4) |
 | `refuted` | il risolutore ha trovato input che lo violano: segue un `counterexample:` |
 | `not proved` | né dimostrato né confutato: un'approssimazione (ciclo, chiamata opaca, tipo non modellato), con un `possible counterexample:` |
 | `unsupported <PCODE>` | l'unità si è fermata su un costrutto che `verify` non conosce |

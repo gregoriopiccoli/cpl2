@@ -2,7 +2,7 @@ numeri_dal_testo:4: argument text of IntVal proved
 numeri_dal_testo:4: type of n not proved
   found nil, expected int!
   possible counterexample: s = nil
-numeri_dal_testo:5: type of result proved
+numeri_dal_testo:5: use of n proved
 numeri_dal_testo:9: argument text of IntVal proved
 numeri_dal_testo:13: argument text of FloatVal proved
 numeri_dal_testo:17: argument text of FloatVal proved

@@ -54,6 +54,11 @@ else fallito "rifiutato (exit $rc: $(cat "$tmp/rifiutato.err"))"; fi
 rc=$?
 if [ $rc -eq 1 ] && [ "$(cat "$tmp/tipi_with_modulo.err")" = "tipi_with_modulo:5: s: value 7 is not compatible with type int! with(...)" ]; then passati=$((passati+1))
 else fallito "tipi_with_modulo (exit $rc: $(cat "$tmp/tipi_with_modulo.err"))"; fi
+# la lettura di modulo di uso_prima_modulo.cpl (change uso-prima-assegnazione)
+(cd "$tmp" && "$qui/cpl2" -c uso_prima_modulo) > /dev/null 2> "$tmp/uso_prima_modulo.err"
+rc=$?
+if [ $rc -eq 1 ] && [ "$(cat "$tmp/uso_prima_modulo.err")" = "uso_prima_modulo:8: dopo: used before being assigned" ]; then passati=$((passati+1))
+else fallito "uso_prima_modulo (exit $rc: $(cat "$tmp/uso_prima_modulo.err"))"; fi
 # il nome che moduli_import.cpl prende con from e il modulo non dichiara (change moduli-verify)
 (cd "$tmp" && "$qui/cpl2" -c moduli_import) > /dev/null 2> "$tmp/moduli_import.err"
 rc=$?
@@ -197,6 +202,8 @@ case $vecchio in *"arguments of File.Write refuted"*"error: too many parameters 
   *) fallito "write_0_0_3.pcd"; echo "$vecchio" >&2;; esac
 # change generatori: programmi casuali contro il modello in Python; nessun obbligo proved e' la riga di un errore
 mkdir "$tmp/casuali"
+if casuali=$(python3 "$qui/uso_prima_casuali.py" 1 60 "$tmp/usoprima" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))   # change uso-prima-assegnazione
+else fallito "uso_prima_casuali.py: $casuali"; fi
 if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify); then passati=$((passati+1))
 else fallito "generatori_casuali"; echo "$casuali" >&2; fi
 # change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione

@@ -302,6 +302,7 @@ if command -v python3 > /dev/null; then
   gruppo contenitori_casuali cont 14 $semic
   gruppo oggetti_casuali ogg 5 $semio
   wait
+  uguale "random programs with unassigned names" "uso_prima_casuali: 12 passed, 0 failed" "$(python3 "$qui/uso_prima_casuali.py" 1 12 "$tmp/usoprima" "$qui/cpl2" - nativo | tail -1)"
   for i in $semi; do uguale "random program $i" ok "$(cat scalari$i.txt)"; done
   for i in $semic; do uguale "random program with containers $i" ok "$(cat cont$i.txt)"; done
   for i in $semio; do uguale "random program with classes $i" ok "$(cat ogg$i.txt)"; done

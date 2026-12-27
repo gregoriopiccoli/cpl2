@@ -581,9 +581,15 @@ static void dichiaraM(int i,int fine){
 	st[sp-1].th=h;
 }
 
+static int senzaValore(int x){
+	for(int j=thePos[thisNat].nat;j<thePos[thisNat].fineCorpo;j++)
+		if ((theP[j].cod==P_VAR || theP[j].cod==P_BLOCK_VAR) && strcmp(theP[j].op,vars[x].nome)==0) return 1;
+	return 0;
+}
 static void caricaLocale(int i,int fine){
 	int x=varCerca(theP[i].op);
 	if (x<0) {generale(i);return;}                        // la variabile di un catch
+	primaDiLeggere(x);
 	if (vars[x].t!='o') {
 		if (popDopo(i,fine)) {spingiLit('N',"");return;}
 		spingiVar(x,i,fine);
@@ -601,6 +607,11 @@ static void caricaLocale(int i,int fine){
 	}
 	vars[x].usata=1;
 	if (vars[x].parm) usaFrame=1;
+	// change uso-prima-assegnazione: dichiarata senza valore e ancora nil: se il suo tipo lo ammette lo sa l'interprete
+	else if (senzaValore(x)) {
+		usaFrame=1;
+		scrivi(tf("if (%s==m.o->nil) {m.passo(%d);m.togli(1);}",vars[x].c,theK[i]));
+	}
 	spingiP(vars[x].c,vars[x].h,x);
 }
 static void scriviLocale(int i,int fine){

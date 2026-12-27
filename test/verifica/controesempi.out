@@ -350,3 +350,10 @@ attributi_importati:38: peso: value nil is not compatible with type float!
 attributi_importati:57: conto: value uno is not compatible with type int!
 attributi_importati:62: mio: value 3 is not compatible with type str!
 attributi_importati:68: c: value ab is not compatible with type int
+uso_prima:9: i: used before being assigned
+uso_prima:17: i: used before being assigned
+uso_prima:30: k: used before being assigned
+controesempi:51: Male: attribute a has no value
+uso_prima:117: a: used before being assigned
+uso_prima:155: Senza: attribute a has no value
+uso_prima:184: z: used before being assigned

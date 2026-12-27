@@ -5,7 +5,7 @@ var int! g := 0
 
 proc tipi(attributi_importati_q.Campo! c)
   var str! a := "ciao " + c.nome + "!"
-  var str! b := c.vuoto                     -- non provato: puo' essere nil
+  var str! b := c.vuoto                     -- proved assuming attributes: lo assegna Init
   var float f := c.peso * 2.0
   var str d := c.altro.nome
   var int k := c.dati[0]

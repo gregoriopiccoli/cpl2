@@ -1,0 +1,37 @@
+-- variabili
+1
+2
+1
+31: i: used before being assigned
+35: s: used before being assigned
+40: i: used before being assigned
+44: k: used before being assigned
+nil
+3
+55: t: used before being assigned
+5
+63: t: used before being assigned
+6: m: used before being assigned
+3
+-- riferimenti
+90: x: used before being assigned
+4
+4
+-- attributi
+157: Vuota: attribute a has no value
+true
+126: a: used before being assigned
+157: Invariante: attribute a has no value
+2
+168: Init1: attribute b has no value
+174: canale: used before being assigned
+140: canale: used before being assigned
+184: canale: used before being assigned
+7 7
+nil 3
+193: Scatola[int!]: attribute v has no value
+-- Retrieve
+215: Retrieve: uso_prima.Nuova: attribute y has no value
+-- typecheck()
+nil
+226: w: used before being assigned

@@ -1,0 +1,187 @@
+-- change uso-prima-assegnazione: use of i (letture prima di avere un valore) e value of C.x (attributi che
+-- Init dimentica)
+import uso_prima_q
+type int! pieno
+var int! m
+
+proc mai()
+  var int! i
+  ? i                                       -- refuted
+  ? i                                       -- una volta sola
+end
+proc unRamo(bool! b)
+  var int! i
+  if b
+    i := 1
+  end
+  ? i                                       -- refuted
+end
+proc rami(bool! b)
+  var int! i
+  if b
+    i := 1
+  else
+    i := 2
+  end
+  assert i > 0
+end
+proc aliasNil()
+  var pieno k
+  if k = nil                                -- refuted: anche il confronto e' una lettura
+    ? "nil"
+  end
+end
+proc ammesso()
+  var int i
+  ? i
+end
+proc ciclo(int! n)
+  var int! t
+  t := 0
+  for int i := 1 to n
+    t := t + 1
+  end
+  ? t                                       -- aveva un valore: ce l'ha ancora
+end
+proc cicloVuoto(int! n)
+  var int! t
+  for int i := 1 to n
+    t := i
+  end
+  ? t                                       -- non provato
+end
+proc prova(any x)
+  var str! s
+  try
+    s := "a" + x
+  catch (error e)
+    ? "errore"
+  end
+  ? s                                       -- non provato
+end
+proc leggeM()
+  ? m                                       -- non provato: dipende da quando la si chiama
+end
+
+-- riferimenti
+proc riempi(int!@ x)
+  x := 4
+end
+proc forse(bool! b, int!@ x)
+  if b
+    x := 4
+  end
+end
+proc cresce(int!@ x)
+  x := x + 1
+end
+proc usaRif(bool! b)
+  var int! i, j, k
+  riempi(@i)
+  ? i
+  forse(b, @j)
+  ? j                                       -- non provato
+  cresce(@k)                                -- non provato: cresce legge x
+end
+
+-- attributi
+class Senza
+  var int! a
+end
+class Bene
+  var int! a, b
+  var str! s := "s"
+  proc Init(int! b, bool! c)
+    a := 1
+    if c
+      this.b := b
+    else
+      this.b := a
+    end
+  end
+  func float doppio()
+    result := a * 2.0
+  end
+end
+class Male
+  var int! a
+  proc Init(bool! c)
+    if c
+      a := 1
+    end
+  end                                       -- refuted
+end
+class Prima
+  var int! a
+  proc Init()
+    ? a                                     -- refuted
+    a := 1
+  end
+end
+class Deriva(Bene)
+  var int! d
+  proc Init()
+    inherited(1, true)
+    d := a + 1
+  end
+end
+class Eredita(Bene)
+  var int! e                                -- l'Init ereditato non la conosce
+end
+class Fuori(uso_prima_q.Base)
+  var int! f
+  proc Init()
+    inherited()
+    f := 1
+  end
+end
+class Stato
+  var bool! aperto := false
+  with aperto Aperto
+    var int! canale
+  end
+  proc apri()
+    aperto := true
+    canale := 1
+  end
+  func int! leggi()
+    result := canale                        -- non provato
+  end
+end
+proc usa(Bene! b)
+  var float! x := b.a * 2.0
+end
+proc costruzioni()
+  var any x := Senza()                      -- refuted
+  x := Bene(1, true)
+  x := Eredita(1, true)                     -- non provato
+  x := uso_prima_q.Base()
+  x := uso_prima_q.Vuota()                  -- refuted
+  x := Fuori()
+end
+
+-- in Init un attributo gia' assegnato non torna nil, qualunque metodo si chiami
+class Chiama
+  var int! a, b
+  proc Init(bool! c)
+    if c
+      a := 1
+    end
+    niente()
+    ? a                                     -- non provato
+    b := 2
+    niente()
+    ? b                                     -- ha un valore: nessun obbligo
+    a := 1
+  end
+  proc niente()
+    ? "niente"
+  end
+end
+class ChiamaDopo(Chiama)
+  var int! z
+  proc Init()
+    inherited(z = 1)                        -- refuted
+    z := 3
+  end
+end

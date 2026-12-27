@@ -1,7 +1,7 @@
 -- le classi decorate di delega.cpl, in un altro modulo (change delega)
 class Finestra
   enum tono chiaro, scuro
-  var int! x, y
+  var int! x := 0, y := 0
   var int! width := 100
   var tono colore := tono.chiaro
   var int! disegni := 0 local

@@ -1818,6 +1818,10 @@ struct posizioneErrore {
   }
 } thePosizioneErrore;
 
+class interp;
+// change uso-prima-assegnazione: chi legge un nome che vale nil. In un contesto, o cercando il nome come LOAD
+__attribute__((noinline,cold)) void lettoNil(contextObj* c,int intern);
+__attribute__((noinline,cold)) void lettoNilNome(contextObj* c,int intern);
 class interp {
 protected:
   // questo si può eliminare rendendo interp un oggetto GCed
@@ -1890,8 +1894,15 @@ public:
   inline static void* pcodejump[256];
   inline static void* saltoLine[2]={nullptr,nullptr};     // normale, con i Done in attesa
   static void armaDone(bool si){if (saltoLine[1]) pcodejump[P_LINE]=saltoLine[si];}
+  // change uso-prima-assegnazione: con il controllo dei tipi le voci delle letture portano a quelle che guardano
+  // se il valore e' nil; senza, il ciclo non ha nessun test in piu'
+  static constexpr int LETTURE=5;
+  static constexpr int codiciLoad[LETTURE]={P_LOAD,P_LOAD_LOCAL,P_LOAD_MODULE,P_LOAD_REF_LOCAL,P_LOADX};
+  inline static void* saltoLoad[2][LETTURE]={};           // normali, controllate
+  static void armaLetture(bool si){if (saltoLoad[1][0]) for(int i=0;i<LETTURE;i++) pcodejump[codiciLoad[i]]=saltoLoad[si][i];}
 #else
   static void armaDone(bool){}
+  static void armaLetture(bool){}
 #endif
   __attribute__((noinline)) void ciclo() {
 #ifdef RUN_WITH_SWITCH
@@ -1917,6 +1928,9 @@ public:
       pcodejump[P_LINE]=&&p_line;
       saltoLine[0]=&&p_line;
       saltoLine[1]=&&p_line_done;
+      for(int i=0;i<LETTURE;i++) saltoLoad[0][i]=pcodejump[codiciLoad[i]];
+      saltoLoad[1][0]=&&p_load_c;saltoLoad[1][1]=&&p_load_local_c;saltoLoad[1][2]=saltoLoad[1][3]=&&p_load_nome_c;saltoLoad[1][4]=&&p_loadx_c;
+      armaLetture(tipocheckOpzione);
       initPcodeJumps=false;
     } 
 #endif	  
@@ -1965,6 +1979,27 @@ public:
       p_endparm:stop=true;goto endpcode;
       p_line: currentSourceLine=ppp.getIntValue();/*ppp.exec(*this);*/goto endpcode;
       p_line_done: currentSourceLine=ppp.getIntValue();eseguiDoneInAttesa(*this);goto endpcode;
+      // solo con --typecheck (change uso-prima-assegnazione)
+      p_load_c:stack.push_back(context->load(ppp.getIntValue()));sp++;
+	  if (stack[sp]==theNil && tipocheckOpzione) lettoNilNome(context,ppp.getIntValue());
+	  goto endpcode;
+      p_load_local_c:{
+		const localpcode& l=static_cast<const localpcode&>(ppp);
+		int pos=l.getPos(),nome=l.getIntValue();
+		stack.push_back(context->slotDichiarato(pos,nome)?context->slot(pos):context->load(nome));
+		sp++;
+		if (stack[sp]==theNil && tipocheckOpzione) lettoNilNome(context,nome);
+	  }
+	  goto endpcode;
+      p_load_nome_c:ppp.exec(*this);                      // LOAD_MODULE, LOAD_REF_LOCAL
+	  if (stack[sp]==theNil && tipocheckOpzione) lettoNilNome(context,ppp.getIntValue());
+	  goto endpcode;
+      p_loadx_c:{
+		obj* o=stack[sp];
+		ppp.exec(*this);
+		if (stack[sp]==theNil && tipocheckOpzione) lettoNil(o->contestoPosizionale(),ppp.getIntValue());
+	  }
+	  goto endpcode;
       default_pcode: ppp.exec(*this);
 	  endpcode:
 #else      
@@ -2855,7 +2890,7 @@ namespace impuro_typecheck {            // change funzioni-pure: cambia lo stato
 static const bool bi_puro=false;
 BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
   bool precedente=tipocheckOpzione!=0;
-  if (on) tipocheckOpzione=*on?1:0;
+  if (on) {tipocheckOpzione=*on?1:0;interp::armaLetture(*on);}
   RETURN_BOOL(precedente);
 END_BUILTIN(typecheck)
 }
@@ -6056,6 +6091,10 @@ public:
   vector<invariante> invariantiPropri,invarianti;
   void cercaInvarianti();
   void calcolaInvarianti();
+  // change uso-prima-assegnazione: le posizioni degli attributi che escludono nil; finita la costruzione hanno un valore
+  vector<int> senzaNil;
+  void calcolaSenzaNil();
+  void attributiAssegnati(const instanceObj* ist,const string& chi) const;
   void invariantiValgono(instanceObj* ist,interp& in,const string& chi);
   string nomeCorto() const {return theStringIntern.get(name);}
   // la regola di Liskov (change redef-e-liskov): 1 vale, 0 "not liskov", -1 una classe di un .pcd di prima (aperta, e
@@ -7488,6 +7527,7 @@ template<bool NOMI> static void costruisci(classObj* c,int n,interp& in){
   in.stack[in.sp-n]=m;
   if constexpr (NOMI) m->callPerNome(n,in); else m->call(n,in);
   in.stack[in.sp]=ist;
+  if (tipocheckOpzione && !c->senzaNil.empty()) c->attributiAssegnati(ist,c->nomeCorto());
   if (!c->invarianti.empty()) c->invariantiValgono(ist,in,c->nomeCorto());
   if (c->posDone>=0) registraDone(ist);
 }
@@ -7498,6 +7538,7 @@ void classObj::call(int parmCnt,interp& interpreter){
   instanceObj* theInstance=new instanceObj(this);
   interpreter.stack[interpreter.sp]=theInstance;
   if (!inizializzatori.empty()) eseguiInizializzatori(this,theInstance,interpreter);
+  if (tipocheckOpzione && !senzaNil.empty()) attributiAssegnati(theInstance,nomeCorto());
   if (!invarianti.empty()) invariantiValgono(theInstance,interpreter,theStringIntern.get(name));
   if (posDone>=0) registraDone(theInstance);
 }
@@ -7528,6 +7569,21 @@ void classObj::calcolaInvarianti(){
   for(const invariante& v:invariantiPropri) invarianti.push_back(v);
   if (invarianti.empty()) return;
   for(int p=0;p<dimensione();p++) if (!costanteSlot(p)) marcaFlag(p,layout::FLAG_INVARIANTE);
+}
+
+// change uso-prima-assegnazione. Un attributo dentro un with non puo' avere un valore iniziale e puo' non essere scrivibile
+// nello stato in cui l'oggetto nasce: se ne controlla solo la lettura
+void classObj::calcolaSenzaNil(){
+  for(int p=0;p<dimensione();p++) {
+	if (slot(p)!=theNil || (flagSlot(p)&layout::FLAG_GUARDATO)) continue;    // un attributo nella classe vale nil
+	const tipo* t=tipoSlot(p)==theNil?nullptr:tipoSlot(p)->comeTipo();
+	if (t!=nullptr && !t->ammetteNil()) senzaNil.push_back(p);
+  }
+}
+__attribute__((noinline)) void classObj::attributiAssegnati(const instanceObj* ist,const string& chi) const {
+  for(int p:senzaNil)
+	if (p>=ist->dimensione() || ist->slot(p)==theNil || ist->slot(p)==theUninit)
+	  throw domain_error(chi+": attribute "+theStringIntern.get(nomeSlot(p))+" has no value");
 }
 
 // ogni invariante e' la sua funzione nascosta legata all'istanza, chiamata in cima allo stack come in
@@ -8316,6 +8372,8 @@ obj* rileggiValore(fileObj* f,const string& ipc){
   string fineV;
   bool c=f->leggiRiga(fineV);
   if (!c || fineV!=FINE_VALORE) l.errore("'" FINE_VALORE "' expected at the end of the value",c?f->riga:f->riga+1);
+  if (tipocheckOpzione) for (instanceObj* i:l.istanze)     // change uso-prima-assegnazione
+	i->classe()->attributiAssegnati(i,(ipc.empty()?"Retrieve: ":ipc+": ")+i->classe()->getName());
   for (instanceObj* i:l.istanze)                          // alla fine: con i cicli un'istanza era incompleta
 	if (!i->classe()->invarianti.empty()) i->classe()->invariantiValgono(i,*interpCorrente,ipc.empty()?"Retrieve":ipc);
   for (instanceObj* i:l.istanze) if (i->classe()->posDone>=0) registraDone(i);
@@ -9098,6 +9156,7 @@ __attribute__((noinline)) obj* instanceObj::leggiInoltro(int intern,classObj* c)
   profonditaInoltri prof(this,intern);
   lockgc_ptr<instanceObj> io{this},d{delegatoDi(intern,x)};
   obj* r=d.get()->load(intern);
+  if (r==theNil && tipocheckOpzione) lettoNil(d.get(),intern);
   if (x.genere!='m') return r;
   auto e=c->ereditate.find(intern);
   strato s{this,!theClass->invarianti.empty(),e==c->ereditate.end()?nullptr:&e->second};
@@ -10259,6 +10318,28 @@ void pcodeConst::exec(interp& interpreter) const {
   if (p<0) throw out_of_range(theStringIntern.get(value)+" name not found");
   interpreter.context->marcaCostante(p);
   if (profondo) interpreter.context->slot(p)->congela();  // il valore e cio' che contiene (change const-profondo)
+}
+
+// un tipo che esclude nil, e il valore nil: il nome non e' ancora stato assegnato (chi chiama ha gia' visto il nil)
+static bool nilEscluso(const obj* t){
+  if (t==nullptr || t==theNil) return false;
+  const tipo* x=t->comeTipo();
+  return x!=nullptr && !x->ammetteNil();
+}
+void lettoNil(contextObj* c,int intern){
+  int p=c==nullptr?-1:c->posizioneDi(intern);
+  if (p<0) return;
+  const obj* t=c->tipoSlot(p);
+  if (refObj* r=dynamic_cast<refObj*>(c->slot(p))) t=r->ctx->tipoSlot(r->pos);   // un parametro @: il tipo della variabile
+  if (nilEscluso(t)) throw domain_error(nomeVisibile(intern)+": used before being assigned");
+}
+void lettoNilNome(contextObj* c,int intern){
+  for (;c!=nullptr;c=c->getSuperlevel()) {
+	if (c->posizioneDi(intern)>=0) {lettoNil(c,intern);return;}
+	obj* o=c->istanzaThis();                             // in un metodo, dopo il frame, i nomi dell'istanza
+	contextObj* i=o==nullptr?nullptr:o->contestoPosizionale();
+	if (i!=nullptr && i->posizioneDi(intern)>=0) {lettoNil(i,intern);return;}
+  }
 }
 
 void pcodeLoad::exec(interp& interpreter) const {
@@ -12038,6 +12119,7 @@ void pcodeEndClass::exec(interp& interpreter) const {
   if (!c->ristretti.empty()) c->checkRistretti();
   c->calcolaInizializzatori();
   c->calcolaInvarianti();
+  c->calcolaSenzaNil();
   c->checkNomiBloccati();                                  // nessun membro con un nome bloccato nella gerarchia
   c->checkMetodiSpeciali();                                // forma di Init/Slice/Storeslice, e le loro posizioni
   c->checkAccessori();                                     // forma e coerenza di get_X/set_X, e le loro posizioni

@@ -1,9 +1,7 @@
 attributi_importati:2: import attributi_importati_q proved
 attributi_importati:3: import attributi_importati_q proved
 attributi_importati:7: operand proved assuming attributes
-attributi_importati:8: type of b not proved
-  found nil, expected str!
-  possible counterexample: c = <other value>
+attributi_importati:8: type of b proved assuming attributes
 attributi_importati:9: operand proved assuming attributes
 attributi_importati:10: type of d proved
 attributi_importati:11: index not proved
@@ -70,4 +68,4 @@ attributi_importati:78: type of m proved
 attributi_importati:79: type of b not proved
   found int|str, expected bool
   possible counterexample: u = <other value>, x = nil, u.v = nil
-verify: 29 proved (6 assuming attributes, 7 assuming containers), 6 refuted, 11 not proved
+verify: 30 proved (7 assuming attributes, 7 assuming containers), 6 refuted, 10 not proved

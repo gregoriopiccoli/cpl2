@@ -568,7 +568,8 @@ degli attributi (`var int z := 7`), poi assegna gli attributi salvati con le reg
 un `int` diventa `float` in un attributo `float`, un array finisce marcato in un attributo
 `array[str]`, e con `-c` un valore del tipo sbagliato è un errore. Un attributo che è nel file ma non
 nella classe è un errore; uno che è nella classe ma non nel file tiene il valore dell'inizializzatore
-(una classe può crescere dopo il salvataggio). Gli attributi `const` e quelli dentro un `with` di
+(una classe può crescere dopo il salvataggio); con `-c`, se è un `T!` senza inizializzatore, è l'errore
+`Retrieve: m.C: attribute y has no value`. Gli attributi `const` e quelli dentro un `with` di
 classe si scrivono come in un inizializzatore. Gli invarianti di classe si controllano alla fine,
 quando tutto il valore è stato letto.
 

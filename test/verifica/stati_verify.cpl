@@ -103,7 +103,7 @@ class Aiuto
   end
 end
 class Servo
-  var Aiuto! aiuto
+  var Aiuto! aiuto := Aiuto()
   with aiuto.pronto() Pronto
     proc lavora()
     end

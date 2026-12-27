@@ -8,7 +8,9 @@ delega:14: operand proved
 delega:14: overflow proved
 delega:14: type of saldo proved
 delega:23: class Conto proved
+delega:28: value of Nudo.f proved
 delega:29: class Nudo proved
+delega:36: value of Memoria.f proved
 delega:37: get_saldo changes nothing visible proved
 delega:38: type of ultimo proved assuming attributes
 delega:39: type of result proved
@@ -32,6 +34,7 @@ delega:72: assert proved
 delega:73: modifiable proved assuming containers
 delega:74: assert refuted
 delega:80: type of prima proved assuming attributes
+delega:81: use of prima proved
 delega:81: operand proved
 delega:81: assert proved
 delega:82: modifiable proved assuming containers
@@ -42,10 +45,12 @@ delega:84: assert proved
 delega:88: type of prima proved assuming attributes
 delega:89: modifiable proved assuming containers
 delega:89: type of element proved assuming containers
+delega:90: use of prima proved
 delega:90: operand proved
 delega:90: assert not proved
   possible counterexample: p = <other value>, a = <other value>, p.saldo = 0
 delega:91: type of prima proved
+delega:93: use of prima proved
 delega:93: operand proved
 delega:93: assert not proved
   possible counterexample: p = <other value>, a = <other value>, p.saldo = 0
@@ -59,4 +64,4 @@ delega:110: modifiable proved assuming containers
 delega:110: member manca of Nudo refuted
 delega:117: assert not proved
   possible counterexample: totale = 0
-verify: 45 proved (6 assuming attributes, 13 assuming containers), 3 refuted, 7 not proved
+verify: 50 proved (6 assuming attributes, 13 assuming containers), 3 refuted, 7 not proved

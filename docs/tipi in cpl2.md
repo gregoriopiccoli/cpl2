@@ -165,6 +165,19 @@ passato senza default.
   `(nil is int)` è `false` anche se `var int x := nil` è accettato. Vedi sezione 10.
 - **`=` e `<>` con `nil` a destra** funzionano con qualunque valore: `x = nil`, `x <> nil`.
 
+Una variabile `T!` si può dichiarare senza valore, ma **va assegnata prima di leggerla**. Con `-c` la lettura è un errore,
+anche se è solo un confronto (`i = nil`):
+
+```
+var int! i
+? i                 -- con -c: m:2: i: used before being assigned
+i := 1
+? i                 -- 1
+```
+
+Passare `@i` a una proc che lo riempie non è una lettura. Gli attributi `T!` devono avere un valore alla fine della costruzione
+(`docs/classi in cpl2.md`, sezione 1.2). Senza `-c` non si controlla niente, come per gli altri tipi.
+
 ### 3.1 `var default`: partire dal valore vuoto
 
 `var default T a, b` dichiara variabili che partono dal **valore vuoto** del tipo invece che da `nil`:
@@ -602,6 +615,8 @@ descrivi([1, 2])     -- altro [1,2]
 | parametri, `result :=` | si adatta | si adatta e si controlla |
 | `result` mai assegnato, alla fine di una func | niente (`nil`) | si controlla come `result := nil` |
 | `result`, alla fine di una func | niente | si controlla di nuovo, se il tipo può smettere di valere (stato, `with`, contenitore, ...) |
+| lettura di una variabile o di un attributo `T!` mai assegnato | niente (`nil`) | errore `x: used before being assigned` |
+| attributi `T!` alla fine della costruzione e di `Retrieve` | niente | devono avere un valore |
 | elementi di un contenitore marcato | si adatta | si adatta e si controlla |
 | predicato di un tipo `with` in un'assegnazione | non gira | gira |
 | parametri dei **built-in** | si adatta e si controlla **sempre** | uguale |

@@ -1330,7 +1330,7 @@ static TipoD tipoD(Ty t){ TipoD d; d.t=t; return d; }
 struct InfoAttr { int K=-1; string nome; TipoD d; bool iniziale=false, guardato=false, libero=false; int guardiaK=0; string origine; };
 static bool infoAttributo(const string& cls,const string& n,InfoAttr& a);
 static bool gerarchiaInvarianti(const string& cls);
-struct AttrEsterno { TipoD d; bool iniziale=false, scrivibile=false; string chiave; };
+struct AttrEsterno { TipoD d; bool iniziale=false, scrivibile=false, guardato=false; string chiave; };
 static bool attributoEsterno(const string& cls,const string& n,bool nudo,AttrEsterno& a);
 static bool invariantiGerarchia(const string& cls,vector<pair<string,int>>& out,int prof=0);
 static bool membroLocale(const string& cls,const string& n);
@@ -1980,6 +1980,14 @@ static string testoPre(const Unita& ev);
 static int controllaOsservatore(const MembroClasse& p,const string& var,const TipoS& T,const string& evento,string& msg);
 static int controllaFirmaOsservatore(const MembroClasse& p,const MembroClasse& ev,string& msg);
 static MembroClasse membroUnita(const Unita& g);
+// change uso-prima-assegnazione: se k e' un salto (o apre un try, il cui corpo puo' interrompersi) sposta in avanti
+// il punto da cui un'istruzione si esegue di certo
+static bool arrivaSalto(int k,int& salto);
+// gli attributi di cls senza valore iniziale il cui tipo esclude nil (non dentro un with); false se non si sanno
+static bool attributiSenza(const string& cls,vector<MembroClasse>& out);
+// con prima>=0 solo cio' che Init fa di certo prima di quel pcode (le chiamate a inherited non contano)
+static bool certoAssegnato(const string& cls,const string& n,int prof=0,int prima=-1);
+static string classeDiInit(const string& cls);
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -2364,6 +2372,35 @@ struct Esec {
     return v;
   }
 
+  // change uso-prima-assegnazione: un valore nuovo per uno slot riscritto da codice che non si segue. Di un tipo che
+  // esclude nil, chi aveva un valore non torna nil: ogni scrittura e' controllata
+  Val rifatto(const Var& x){
+    if (!nilEscluso(x.t) || x.tv==x.t || x.modello) return nuovoVar(x,x.tv);
+    string p=tagE(x.v,0);
+    if (p=="false") return nuovoVar(x,x.t);
+    Val v=nuovoVar(x,x.tv);
+    if (p!="true") C().assioma(eOr(p,eNot(tagE(v,0))));
+    return v;
+  }
+  // la lettura del nome n, che forse non ha ancora un valore: l'obbligo use of n, poi non e' nil
+  void usoDi(Var& x,const string& n){
+    if (!nilEscluso(x.t) || x.modello) return;
+    string nil=tagE(x.v,0);
+    if (nil=="false") return;
+    bool prima=erroreCerto;
+    obbligo("use of "+nomeVisibile(n),eNot(nil),nil,true,x.v.approx);
+    erroreCerto=prima;
+    if (nil=="true") { x.v=nuovoVar(x,x.t); x.v.approx=true; }
+    else if (x.t==T_INTN) x.v.tag="1";
+    else if (x.t==T_BOOLN) x.v.tag="2";
+    else if (!(x.ts && eUnione(*x.ts))) x.v.tag="3";
+  }
+  void usoDelNome(const string& chiave,const string& n){
+    auto it=st.vars.find(chiave);
+    if (it==st.vars.end() || n.find("old.")==0) return;
+    usoDi(it->second,n);
+    if (!st.pila.empty()) { PTipo s=cima().sugg; cima()=it->second.v; cima().sugg=s; }
+  }
   Val nuovoVar(const Var& x,Ty t){
     if (x.modello) return valoreDichiarato(x,true);
     Val v=nuovoDi(C(),t,true);
@@ -3003,7 +3040,7 @@ struct Esec {
       bool m=it->first.compare(0,2,"m:")==0;
       if (x.cost || (!x.rif && !solo.count(m?it->first.substr(2):it->first))) { ++it; continue; }
       if (funzione && m) { it=st.vars.erase(it); continue; }
-      if (x.rif || !funzione) x.v=nuovoVar(x,x.tv);
+      if (x.rif || !funzione) x.v=rifatto(x);
       ++it;
     }
   }
@@ -3128,7 +3165,9 @@ struct Esec {
     }
     return voceNessuna;
   }
+  int pcOra=-1;                 // il pcode che si sta eseguendo
   void passo(int& k){
+    pcOra=k;
     if (!registro || !funzione) { passo1(k); return; }
     const Ins& x=prg[k];
     if (profondita==0) registroRiga=riga;
@@ -3174,7 +3213,7 @@ struct Esec {
       Var& x=it->second;
       if (solo && !x.rif && !solo->count(it->first.compare(0,2,"m:")==0?it->first.substr(2):it->first)) { ++it; continue; }
       if (funzione && it->first.compare(0,2,"m:")==0 && !x.cost) { it=st.vars.erase(it); continue; }
-      if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabiliDi().count(it->first))) x.v=nuovoVar(x,x.tv);
+      if (!x.cost && (x.rif || !funzione) && !(!funzione && !x.rif && stabiliDi().count(it->first))) x.v=rifatto(x);
       ++it;
     }
   }
@@ -3259,7 +3298,7 @@ struct Esec {
       if (it==st.vars.end()) continue;
       if (it->second.t==T_UNK) mod=true;
       if (funzione && n.compare(0,2,"m:")==0 && !it->second.cost) { st.vars.erase(it); continue; }
-      if (!it->second.cost) it->second.v=nuovoVar(it->second,it->second.tv);
+      if (!it->second.cost) it->second.v=rifatto(it->second);
     }
     effettiDone();
     if (mod) { Muto m(true,true); effetti(); }     // il corpo si esegue comunque: i suoi effetti si registrano li'
@@ -5845,6 +5884,7 @@ struct Esec {
             daClsChiamata=callee.daCls;
             chiamataRisolta(g,L,qui,nullptr,callee.ric.get());
             applicaAttese(att);
+            if (!callee.daCls.empty() && g.nome==g.classe+".Init") dopoInitBase(g.classe);
             return;
           }
         }
@@ -5883,6 +5923,7 @@ struct Esec {
       Modulo* q=!callee.classe.empty() && !prg[qui].callConFlag?moduloDiNome(callee.classe,loc):nullptr;
       if (q) {
         bool semplice=false;
+        valoriCostruzioneIn(q,loc);
         { InModulo g(q); vector<pair<string,int>> ini; semplice=narg==0 && costruzioneNota(loc,ini,0) && !haInvarianti(loc); }
         if (q==theModuloTimer && narg>0 && loc=="Timer") preIntBI("time.Timer",{&arg[0]},eOp(">=",arg[0].i,"0"),false);   // change modulo-time
         if (!semplice) effetti();
@@ -5893,6 +5934,7 @@ struct Esec {
         return;
       }
     }
+    if (!callee.classe.empty() && classiLette.count(callee.classe)) valoriCostruzione(callee.classe,"");
     // change init-e-valori-enum-verify: con Init, o inizializzatori che eseguono codice, la costruzione si esegue
     if (!callee.classe.empty() && !spread) {
       vector<pair<string,int>> ini;
@@ -6189,6 +6231,18 @@ struct Esec {
     return true;
   }
 
+  // il parametro @ n nel corpo di g: letto prima di una scrittura certa (legge), scritto su ogni cammino (sempre)
+  static void usoRiferimento(const Unita& g,const string& n,bool& legge,bool& sempre){
+    legge=sempre=false;
+    int salto=g.corpo;                       // fin dove arriva un salto gia' incontrato
+    for (int k=g.corpo;k<g.fine;k++) {
+      const Ins& x=prg[k];
+      if (arrivaSalto(k,salto)) continue;
+      if (primaParola(x.op)!=n) continue;
+      if (x.code==P_STORE_REF_LOCAL && k>=salto) { sempre=true; return; }
+      if (x.code==P_LOAD_REF_LOCAL || x.code==P_LOADREF || x.code==P_LOAD || x.code==P_LOAD_LOCAL) legge=true;
+    }
+  }
   void chiamataRisolta(Unita& g,const Legame& L,int qui,const vector<PTipo>* targs=nullptr,const Val* ricevente=nullptr,
                        const string& qual="",bool inLinea=false,bool* riuscita=nullptr){
     string daCls=daClsChiamata;
@@ -6282,6 +6336,20 @@ struct Esec {
     }
     // change init-e-valori-enum-verify: Init si esegue (i pre sono gia' obblighi della testa)
     Corsa corsa;
+    // change uso-prima-assegnazione: @v senza ancora un valore a un parametro che il corpo legge prima di scriverlo
+    vector<char> rifSempre(np,0);
+    for (size_t j=0;j<np && !L.chiavi.empty();j++) {
+      auto it=L.chiavi[j].empty()?st.vars.end():st.vars.find(L.chiavi[j]);
+      if (it==st.vars.end() || !nilEscluso(it->second.t) || it->second.modello) continue;
+      bool legge=true, sempre=false;
+      if (!g.evento && !g.generatore && !astratta(g)) usoRiferimento(g,g.parms[j].nome,legge,sempre);
+      rifSempre[j]=sempre;
+      string nil=tagE(it->second.v,0);
+      if (legge && nil!="false") {
+        size_t p=L.chiavi[j].find(':');
+        obbligo("use of "+nomeVisibile(p==string::npos?L.chiavi[j]:L.chiavi[j].substr(p+1)),eNot(nil),"false",false,it->second.v.approx);
+      }
+    }
     bool eseguita=inLinea && st.vivo && codaOk && corri(g,*ricevente,np?&testa.st.vars:nullptr,corsa);
     if (riuscita) *riuscita=eseguita;
     int prima=st.stato;
@@ -6305,7 +6373,7 @@ struct Esec {
     for (size_t j=0;j<np && !L.chiavi.empty();j++) {
       if (L.chiavi[j].empty() || !g.rifScritti.count(g.parms[j].nome)) continue;
       auto it=st.vars.find(L.chiavi[j]);
-      if (it!=st.vars.end() && !it->second.cost) { it->second.v=nuovoVar(it->second,it->second.t); segnaClasse(it->second); }
+      if (it!=st.vars.end() && !it->second.cost) { it->second.v=rifSempre[j] || !nilEscluso(it->second.t)?nuovoVar(it->second,it->second.t):rifatto(it->second); segnaClasse(it->second); }
     }
     if (eseguita) { riprendi(corsa); push(vNil()); return; }
     Val r=vNil();
@@ -6754,6 +6822,12 @@ struct Esec {
   bool inInizializzatori(){
     return u && u->nome.find(".campi.init")!=string::npos;
   }
+  // change uso-prima-assegnazione: r e' this, dentro Init o un inizializzatore: i suoi T! possono non avere ancora un valore
+  bool inCostruzione(const Val& r){
+    if (!u || !haThis || r.id.empty() || r.id!=thisLegato.id) return false;
+    const string& n=u->nome;
+    return inInizializzatori() || (n.size()>5 && n.compare(n.size()-5,5,".Init")==0);
+  }
   // r e' un'istanza (non la classe, non un tipo) di una classe del modulo con l'attributo n modellato
   static bool istanzaQui(const Val& r){
     return !r.tipo && !r.istTipo && r.classe.empty() && !r.di.empty() && !strchr("#@&",r.di[0]);
@@ -6791,7 +6865,7 @@ struct Esec {
     if (!haThis || !u || !u->metodo || u->classe.empty() || u->nomiDichiarati.count(n) || st.vars.count(n)) return false;
     return attributoEsterno(u->classe,n,true,a);
   }
-  Val leggiEsterno(const Val& r,const AttrEsterno& a){
+  Val leggiEsterno(const Val& r,const string& n,const AttrEsterno& a){
     pair<int,string> ch(st.stato,r.id+"|"+a.chiave);
     auto f=C().lettiEsterni.find(ch);
     if (!r.id.empty() && f!=C().lettiEsterni.end()) return *f->second;
@@ -6799,9 +6873,10 @@ struct Esec {
     Val v=nuovoVar(x,x.tv);
     v.approx=true;
     // come in leggiAttributo: un T! con un valore iniziale non e' nil, ma e' un'ipotesi
-    if (a.iniziale && nilEscluso(a.d.t) && !inInizializzatori()) C().ipotesiAttributi.push_back(eNot(tagE(v,0)));
+    if (nilEscluso(a.d.t) && !a.guardato && !(a.iniziale && inInizializzatori())) C().ipotesiAttributi.push_back(eNot(tagE(v,0)));
     if (raccogliTipi && a.d.s && eUnione(*a.d.s)) v.sugg=a.d.s;
     if (!r.id.empty()) C().lettiEsterni[ch]=make_shared<Val>(v);
+    if (a.guardato) { x.v=v; usoDi(x,n); return x.v; }
     return v;
   }
   // una scrittura: il tipo si controlla, poi gli effetti di prima
@@ -6816,9 +6891,11 @@ struct Esec {
     bool pulita=true;
     set<int> basi;
     vector<string> t=attrIn(a,p,st.stato,pulita,basi);
-    // D9: un T! con valore iniziale non e' nil (fuori dagli inizializzatori): un fatto su un'istanza
-    // esatta (costruita del tutto), altrimenti un'ipotesi segnalata
-    if (a.iniziale && nilEscluso(a.d.t) && !inInizializzatori())
+    // D9: un T! non e' nil (fuori dalla costruzione, che lo controlla: change uso-prima-assegnazione; in Init, se ha un
+    // valore iniziale; gli inizializzatori delle basi girano prima): un fatto su un'istanza esatta (costruita del
+    // tutto), altrimenti un'ipotesi segnalata. Non un attributo dentro un with
+    bool forse=nilEscluso(a.d.t) && (a.guardato || (inCostruzione(r) && (!a.iniziale || (inInizializzatori() && a.origine==u->classe))));
+    if (nilEscluso(a.d.t) && !forse)
       for (int b:basi) {
         string nn=eNot(eEq(baseAttr(a,p,b)[0],"0"));
         if (r.esatta) { if (C().dichiarati.insert("nnf:"+nn).second) C().assioma(nn); }
@@ -6845,6 +6922,18 @@ struct Esec {
       Val w=vOpaco(); w.tag=C().nuovo("Int","u");
       limitaUnione(w,*a.d.s);
       x.v.di=w.di; x.v.esatta=false;
+    }
+    // gia' assegnato di certo da questo Init: non torna nil, qualunque codice sia girato nel frattempo
+    if (forse && !a.guardato && !inInizializzatori() && pcOra>=0 && certoAssegnato(u->classe,n,0,pcOra)) {
+      if (ty==T_INTN) x.v.tag="1";
+      else if (ty==T_BOOLN) x.v.tag="2";
+      else if (!(x.ts && eUnione(*x.ts))) x.v.tag="3";
+      else usoDi(x,n);
+    }
+    else if (forse) {
+      // senza chiamate di mezzo, all'ingresso di Init un T! senza valore iniziale e' nil
+      if (inCostruzione(r) && pulita && basi.size()==1 && *basi.begin()==statoIngresso) x.v.approx=false;
+      usoDi(x,n);
     }
     // nel controesempio: l'attributo all'ingresso di un ingresso
     if (ingresso && basi.count(statoIngresso)) {
@@ -7235,6 +7324,62 @@ struct Esec {
     if (u && eDone(u->nome)) return;                       // change done-e-call: dopo Done non si controllano
     if (st.vivo && u) for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
     invarianteQui();
+  }
+  // change uso-prima-assegnazione: alla fine di Init ogni attributo T! ha un valore. All'ingresso sono nil
+  void valoriAllaFine(){
+    if (!u || !u->metodo || u->classe.empty() || u->nome!=u->classe+".Init" || !haThis || !st.vivo || modo!=M_UNITA) return;
+    for (int k=u->fine;k>=u->corpo;k--) if (prg[k].code==P_LINE) { riga=(int)prg[k].n; break; }
+    vector<MembroClasse> senza;
+    if (!attributiSenza(u->classe,senza)) return;
+    for (const MembroClasse& m:senza) {
+      string nome="value of "+u->classe+"."+m.nome;
+      InfoAttr a;
+      if (certoAssegnato(u->classe,m.nome)) { obbligoFisso(nome,1,""); continue; }
+      if (!infoAttributo(u->classe,m.nome,a)) { obbligoFisso(nome,-1,""); continue; }
+      string p=idTermine(thisLegato);
+      bool pulita=true; set<int> basi;
+      vector<string> v=attrIn(a,p,st.stato,pulita,basi);
+      string entra=eEq(baseAttr(a,p,statoIngresso)[0],"0"), nil=eEq(v[0],"0");
+      bool noto=pulita && (basi.empty() || (basi.size()==1 && *basi.begin()==statoIngresso));
+      obbligo(nome,eOr(eNot(entra),eNot(nil)),eAnd(entra,nil),true,!noto);
+    }
+  }
+  // alla costruzione di una classe che non ha un Init suo (se lo ha, gli obblighi sono della sua unita')
+  void valoriCostruzione(const string& cls,const string& qual){
+    vector<MembroClasse> senza;
+    if (!attributiSenza(cls,senza)) return;
+    string in=classeDiInit(cls);
+    if (in==cls) return;
+    vector<MembroClasse> base;
+    vector<pair<string,int>> ini;
+    bool codice=!in.empty() || !costruzioneNota(cls,ini,0);     // codice che potrebbe assegnarlo
+    if (!in.empty()) {
+      string loc; Modulo* q=moduloDiNome(in,loc);
+      InModulo g(q?q:M);
+      attributiSenza(q?loc:in,base);
+    }
+    for (const MembroClasse& m:senza) {
+      bool sua=false;
+      for (const MembroClasse& b:base) if (b.nome==m.nome && b.tipoDa==m.tipoDa && b.mod==m.mod) sua=true;
+      if (sua || certoAssegnato(cls,m.nome)) continue;
+      obbligoFisso("value of "+qual+cls+"."+m.nome,codice?-1:0,codice?"":cls+": attribute "+m.nome+" has no value");
+    }
+  }
+  void valoriCostruzioneIn(Modulo* q,const string& loc){
+    InModulo g(q);
+    valoriCostruzione(loc,q->nomeQ+".");
+  }
+  // dopo inherited(...) in Init: la base ha dato un valore ai suoi (l'obbligo e' suo: qui un'ipotesi segnalata)
+  void dopoInitBase(const string& cls){
+    vector<MembroClasse> senza;
+    if (!haThis || !attributiSenza(cls,senza)) return;
+    for (const MembroClasse& m:senza) {
+      InfoAttr a;
+      if (!infoAttributo(cls,m.nome,a)) continue;
+      bool pulita=true; set<int> basi;
+      vector<string> v=attrIn(a,idTermine(thisLegato),st.stato,pulita,basi);
+      C().ipotesiAttributi.push_back(eOr(eNot(st.pc),eNot(eEq(v[0],"0"))));
+    }
   }
   void invarianteQui(){
     if (u && u->evento) return;                             // change eventi: si controlla a ogni emissione
@@ -7967,18 +8112,18 @@ struct Esec {
       case P_LOAD_LOCAL: case P_LOAD_REF_LOCAL:
         if (x.code==P_LOAD_LOCAL && !funzione && tipoDiModulo(nome)) return;
         if (x.code==P_LOAD_LOCAL && !funzione && simboloModulo(nome)) return;     // change moduli-verify
-        push(leggi(nome)); simboloNativo(nome); return;
+        push(leggi(nome)); usoDelNome(nome,nome); simboloNativo(nome); return;
       case P_LOAD_MODULE:
         if (tipoDiModulo(nome)) return;
         if (simboloModulo(nome)) return;                                         // change moduli-verify
-        push(leggiModulo(nome)); simboloNativo(nome); return;
+        push(leggiModulo(nome)); usoDelNome(chiaveModulo(nome),nome); simboloNativo(nome); return;
       case P_LOAD_RESULT: push(leggi("result")); return;
       case P_LOAD: {
         auto it=st.vars.find(nome);
         InfoAttr att; AttrEsterno es;
-        if (it!=st.vars.end()) push(it->second.v);
+        if (it!=st.vars.end()) { push(it->second.v); usoDelNome(nome,nome); }
         else if (attributoNudo(nome,att)) push(leggiAttributo(thisLegato,nome,att));
-        else if (attributoNudoEsterno(nome,es)) push(leggiEsterno(thisLegato,es));
+        else if (attributoNudoEsterno(nome,es)) push(leggiEsterno(thisLegato,nome,es));
         // change stati-verify: in un metodo un nome nudo che e' uno stato della classe (il predicato su
         // this) o un suo metodo (legato a this, senza codice)
         else if (statoNudo(nome)) return;
@@ -8522,7 +8667,7 @@ struct Esec {
           if (attributoEsterno(cima().di,x.op,false,es)) {
             riceventeOggetto(cima());
             Val r=pop();
-            push(leggiEsterno(r,es));
+            push(leggiEsterno(r,x.op,es));
             return;
           }
         }
@@ -10626,6 +10771,74 @@ static bool infoAttributo(const string& cls,const string& n,InfoAttr& a){
   fatti[q]={ok,a};
   return ok;
 }
+// change uso-prima-assegnazione (vedi le dichiarazioni prima di Esec)
+static bool arrivaSalto(int k,int& salto){
+  const Ins& x=prg[k];
+  if (x.code==P_TRY) { salto=max(salto,fineDi[k]+1); return true; }
+  if (!eSalto(x.code)) return false;
+  auto t=posLabel.find((int)x.n);
+  salto=t==posLabel.end()?(int)prg.size():max(salto,t->second);
+  return true;
+}
+static bool attributiSenza(const string& cls,vector<MembroClasse>& out){
+  if (!classiLette.count(cls)) return false;
+  const TabClasse& t=tabellaClasse(cls);
+  if (t.incerto || t.inCorso) return false;
+  for (const MembroClasse& m:t.layout) {
+    if (m.metodo || m.enumerazione || m.tipoDa<0 || m.iniziale || m.guardato || !m.mod || m.nome.find('.')!=string::npos) continue;
+    InModulo g(m.mod);
+    vector<TipoD> pila;
+    if (valutaTipi(m.tipoDa,m.tipoA,pila) && pila.size()==1 && Esec::nilEscluso(pila[0].t)) out.push_back(m);
+  }
+  return true;
+}
+// la classe che dichiara l'Init di cls (q.C se di un altro modulo), "" se non ce n'e'
+static string classeDiInit(const string& cls){
+  if (!classiLette.count(cls)) return "";
+  const MembroClasse* m=membroDi(tabellaClasse(cls),"Init");
+  return m && m->metodo?m->origine:"";
+}
+// Init di cls assegna n su ogni cammino: x := v o this.x := v fuori dai rami, o inherited(...) a un Init che lo fa
+static bool certoAssegnato(const string& cls,const string& n,int prof,int prima){
+  if (prof>20) return false;
+  string in=classeDiInit(cls);
+  if (in.empty()) return false;
+  if (in!=cls) {
+    string loc; Modulo* q=moduloDiNome(in,loc);
+    InModulo g(q?q:M);
+    return certoAssegnato(q?loc:in,n,prof+1);
+  }
+  auto i=unitaPerNome.find(cls+".Init");
+  if (i==unitaPerNome.end() || !unita[i->second].ok) return false;
+  const Unita& u=unita[i->second];
+  bool nascosto=u.nomiDichiarati.count(n);                 // un parametro o una variabile con lo stesso nome
+  int salto=u.testaFine;
+  for (int k=u.testaFine;k<(prima<0?u.fine:min(prima,u.fine));k++) {
+    const Ins& x=prg[k];
+    if (arrivaSalto(k,salto) || k<salto) continue;
+    if (x.code==P_STORE && primaParola(x.op)==n && !nascosto) return true;
+    if (x.code==P_STOREX && primaParola(x.op)==n) {
+      int e=inizioEspressione(k,1,u.testaFine);
+      if (e>u.testaFine && prg[e-1].code==P_THIS) return true;
+    }
+    if (x.code==P_LOAD_INHERITED && prima<0) {
+      istringstream is(x.op); string c,m; int b=-1;
+      is >> c >> m >> b;
+      if (is.fail()) b=-1;
+      if (prg[k+1].code==P_LOADX) m=prg[k+1].op;
+      if (m!="Init") continue;
+      const vector<string>& basi=classiLette[cls].eredita;
+      for (int j=0;j<(int)basi.size();j++) {
+        if (b>=0 && b!=j) continue;
+        Modulo* q=nullptr; string loc;
+        bool altra=baseEsterna(basi[j],q,loc);
+        InModulo g(altra?q:M);
+        if (certoAssegnato(altra?loc:basi[j],n,prof+1)) return true;
+      }
+    }
+  }
+  return false;
+}
 static const MembroClasse* membroDi(const TabClasse& t,const string& n){
   for (const MembroClasse& m:t.layout) if (m.nome==n) return &m;
   return nullptr;
@@ -11554,7 +11767,7 @@ static bool attributoEsterno(const string& cls,const string& n,bool nudo,AttrEst
     if (a.d.istArgs) a.d=tipoD(T_UNK);
   }
   portaTipo(a.d,m.mod,qui0);
-  a.iniziale=m.iniziale;
+  a.iniziale=m.iniziale; a.guardato=m.guardato;
   a.scrivibile=!m.costante && !m.guardato && !m.locale;
   return true;
 }
@@ -11954,6 +12167,7 @@ int main(int argc,char** argv){
       e.risultatoAllaFine();
       e.chiudiPromesse();
       e.chiudiOsservati();
+      e.valoriAllaFine();
       e.invarianteAllaFine();
     }
     catch (Interrotto& i) {

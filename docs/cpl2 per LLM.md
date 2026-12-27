@@ -95,7 +95,8 @@ Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`:
 - **Ogni tipo ammette `nil`.** Una variabile senza valore iniziale vale `nil`, e `nil + 1` è un errore: dai sempre un
   valore iniziale, o scrivi `var default int n, m`: parte dal valore vuoto del tipo (`0`, `0.0`, `false`, `""`, `[]`, `{}`; non per
   classi, enum, unioni e tuple; senza `:=`). Un attributo `var default` con quel valore non viene scritto da `Save`.
-- **`T!` rifiuta `nil`**: `int!`, `array[str!]`. È la forma consigliata per i parametri obbligatori.
+- **`T!` rifiuta `nil`**: `int!`, `array[str!]`. È la forma consigliata per i parametri obbligatori. Una variabile `T!` va assegnata prima di
+  leggerla, e un attributo `T!` deve avere un valore dalla dichiarazione o da `Init`: altrimenti con `-c` è un errore.
 - `const int! MAX := 10` è una costante, anche in profondità: un array costante non si può modificare.
 - Una variabile dichiarata in un blocco (`if`, `for`, ...) esiste solo lì. Dentro un blocco non si può ridichiarare un nome
   del corpo che lo contiene; una func invece può avere una variabile con il nome di una del modulo.
@@ -1009,6 +1010,8 @@ cane 1
 | `? "n: " + 5` | `str + with a non str` | `? "n: ", 5`, o `"n: " + Str(5)` |
 | `? not 1 = 2` | `not with a non boolean expression` | `? not (1 = 2)` |
 | `? 1 is int` | `unexpected reserved word 'is'` | `? (1 is int)` |
+| `var int! x⏎? x` | `x: used before being assigned` | `var int! x := 0` |
+| `class C⏎  var int! n⏎end⏎C()` | `C: attribute n has no value` | `var int! n := 0`, o un valore in `Init` |
 | `var int x⏎x := x + 1` | `the left operand of + is nil` | `var int x := 0` |
 | `for i := 1 to 3⏎end` | `the for variable must be declared in the current context` | `for int i := 1 to 3` |
 | `for each x in [1]⏎end` | `the for each variable must be declared` | `for each int x in [1]` |

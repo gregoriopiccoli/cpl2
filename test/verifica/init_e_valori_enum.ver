@@ -44,7 +44,7 @@ init_e_valori_enum:109: pre of Lampada.Init refuted
 init_e_valori_enum:112: type of k refuted
   found int, expected colore!
 init_e_valori_enum:112: pre of Lampada.Init proved
-init_e_valori_enum:117: operand not proved
+init_e_valori_enum:117: operand proved assuming attributes
 init_e_valori_enum:117: overflow not proved
 init_e_valori_enum:117: type of pila proved
 init_e_valori_enum:119: pre of Lampada.Init proved
@@ -89,4 +89,4 @@ init_e_valori_enum:215: operand proved
 init_e_valori_enum:215: assert not proved
   possible counterexample: p = <other value>, p.n = 1
 init_e_valori_enum:217: class Nodo proved
-verify: 66 proved (2 assuming attributes, 3 assuming containers), 8 refuted, 12 not proved
+verify: 67 proved (3 assuming attributes, 3 assuming containers), 8 refuted, 11 not proved
