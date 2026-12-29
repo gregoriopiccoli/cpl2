@@ -1,6 +1,6 @@
 // costruisci.c: cpl2-comp --build crea la libreria nativa di un modulo (change native-build). Incluso da
 // parser.c dopo traduci.c, di cui usa tf (stringhe nell'arena). Il comando e' quello della guida:
-//   $CXX -std=c++17 -O2 -shared -fPIC -I <cpl2> [x.cpp] x_native.cpp $CPL2_CXXFLAGS -o <temporaneo>
+//   $CXX -std=c++17 -O2 -shared -fPIC -I <cpl2> [x.cpp] x_native.cpp $CPL2_CXXFLAGS [-l<native link>...] -o <temporaneo>
 // e poi il temporaneo prende il posto di x.so (x.dll su Windows): un errore non tocca la libreria che c'e',
 // e un programma che la sta usando non cade (riscriverla sul posto lo farebbe cadere).
 
@@ -116,6 +116,8 @@ static int costruisciLibreria(const char* pcd){
 	if (cxx==NULL || cxx[strspn(cxx," \t")]=='\0') cxx=CXX_PREDEFINITO;
 	const char* opz=getenv("CPL2_CXXFLAGS");
 	if (opz==NULL) opz="";
+	const char* librerie="";                           // native link: per ultime, le puo' usare anche una .a di CPL2_CXXFLAGS
+	for(int i=0;i<nLibrerie;i++) librerie=tf("%s -l%s",librerie,theLibrerie[i]);
 #ifdef _WIN32
 	int pid=_getpid();
 #else
@@ -123,7 +125,7 @@ static int costruisciLibreria(const char* pcd){
 #endif
 	const char* lib=tf("%s." LIB_EST,stem);
 	const char* tmp=tf("%s.tmp%d." LIB_EST,stem,pid);
-	const char* base=tf("%s " CXX_OPZIONI " -I %s%s %s%s%s -o ",cxx,quotaPercorso(inc),mano,quotaPercorso(tf("%s_native.cpp",stem)),*opz?" ":"",opz);
+	const char* base=tf("%s " CXX_OPZIONI " -I %s%s %s%s%s%s -o ",cxx,quotaPercorso(inc),mano,quotaPercorso(tf("%s_native.cpp",stem)),*opz?" ":"",opz,librerie);
 	const char* cmd=tf("%s%s",base,quotaPercorso(tmp));
 #ifdef _WIN32
 	cmd=tf("\"%s\"",cmd);                              // cmd.exe /c toglie la prima e l'ultima virgoletta della riga

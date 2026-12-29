@@ -285,11 +285,12 @@ cpl2 non chiama niente quando un'istanza non serve più: la chiusura è esplicit
 
 ## 8. Usare una libreria esistente
 
-Si include e si aggiunge al comando di compilazione. Con zlib:
+Si include nel C++ e si nomina nel modulo con `native link`. Con zlib:
 
 `controllo.cpl`:
 
 ```
+native link "z"
 func int! crc(str! dati) pure native
 ```
 
@@ -305,11 +306,22 @@ int64_t controllo::crc(const std::string& dati) {
 ```
 
 ```sh
-CPL2_CXXFLAGS=-lz $CPL2/cpl2-comp --build controllo.cpl
+$CPL2/cpl2-comp --build controllo.cpl
 ```
 
 `controllo.crc("ciao")` dà `3996799345`. Le funzioni C non lanciano eccezioni: controlla il codice che
 restituiscono e lancia tu `cpl2::error`.
+
+**`native link "nome"`** dice a `--build` quale libreria collegare:
+
+- **Il nome** è quello che il linker vuole dopo `-l`: `"z"` per zlib, `"sqlite3"` per SQLite. Più librerie si separano con virgole, o si scrivono su più righe.
+- **Chi compila** ha bisogno del pacchetto di sviluppo (`zlib1g-dev`, `libsqlite3-dev`); a chi usa il modulo basta la libreria normale.
+- **Dove:** a livello di modulo, in qualunque punto. Senza `--build` non fa niente, e nel `.pcd` non resta: cambiarla non cambia il programma.
+- **Se la libreria non c'è** l'errore è quello del linker, seguito da `C++ compilation failed: ...`.
+- **Cartelle non standard** e altre opzioni vanno in `CPL2_CXXFLAGS`: `CPL2_CXXFLAGS="-L/opt/x/lib -Wl,-rpath,/opt/x/lib"`.
+- Un nome contiene solo lettere, cifre, `_`, `+`, `-` e `.`: altrimenti è `invalid library name: "..."`.
+- **Su Windows** (mai provato) `--build` cerca la libreria statica, `libsqlite3.a`, che finisce dentro la `.dll`. Con la sola `sqlite3.dll` si può provare
+  `CPL2_CXXFLAGS=-Wl,-Bdynamic`.
 
 ## 9. Provare
 
@@ -352,7 +364,7 @@ Con il corpo di riserva è una nota e si esegue il cpl2; senza, il modulo non si
   `saluti.cpl: cannot open saluti.cpp: the C++ body of 'saluta' goes there`; intanto `saluti_native.h` è stato scritto,
   con le firme da copiare. Se le func sono tutte `native auto`, un `x.cpp` accanto è ignorato.
 - **Variabili d'ambiente:** `CXX` sceglie il compilatore C++ (altrimenti `c++`, su Windows `g++`), `CPL2_CXXFLAGS` aggiunge
-  opzioni in fondo al comando: `-lz`, `-O3`, `-g -O0`. `CXXFLAGS` non è letta.
+  opzioni dopo i sorgenti: `-O3`, `-g -O0`, `-L/opt/x/lib`. `CXXFLAGS` non è letta. Le librerie di `native link` (sezione 8) vengono dopo.
 - **Se il C++ ha un errore,** dopo i messaggi del compilatore C++ compare `x.cpl: C++ compilation failed: <comando>`, da
   copiare e rilanciare, e il codice di uscita conta un errore. La libreria di prima resta dov'era, e il `.pcd` è buono.
 - **Mentre un programma la usa:** su Linux la libreria si può rifare, il programma in corso finisce con la vecchia.

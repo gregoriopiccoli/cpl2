@@ -1,4 +1,5 @@
 -- SQLite per cpl2, come libreria nativa (sqlite.cpp). Prova per architetture.cpl: vedi LEGGIMI.md
+native link "sqlite3"            -- per compilarla serve il pacchetto di sviluppo (libsqlite3-dev)
 func int! apri(str! file) local native
 proc chiudi(int! db) local native
 func int! prepara(int! db, str! sql) local native

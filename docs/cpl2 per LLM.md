@@ -43,6 +43,7 @@ uscita reale.
 ./cpl2-verify prog.pcd   # cerca di dimostrare i contratti (serve z3)
 ```
 
+- Un modulo con il C++ scritto a mano nomina le librerie da collegare con `native link "sqlite3"`, a livello di modulo.
 - Per far tradurre i corpi in C++ si scrive `native auto` in fondo alla firma di una func o alla riga di una classe, o
   `module native auto` come prima istruzione del file, e si compila con `./cpl2-comp --build geo.cpl` (crea `geo.so`). Il
   risultato non cambia: usalo solo se chi chiede il programma vuole più velocità.

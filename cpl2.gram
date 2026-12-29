@@ -39,6 +39,7 @@ cmd_list ::= cmd_list cmd.
 cmd_list ::= .
 
 cmd ::= bi_testata EOL.
+cmd ::= native_link EOL.
 cmd ::= import EOL.
 cmd ::= funcdecl EOL.
 cmd ::= procdecl EOL.
@@ -58,6 +59,10 @@ bi_testata ::= BUILTIN MODULE BUILTIN.            {moduloDescrittivo(sState,"bui
 nativo ::= NATIVE.                                {nativoControlla(sState);}
 // native auto (change traduzione-cpp): il corpo e' cpl2, il compilatore lo traduce in C++; auto non e' riservata
 nativo_auto ::= NATIVE ID(value).                 {nativoAuto(sState,value);dispose(&value);}
+// native link "sqlite3", "z" (change librerie-da-collegare): le librerie che --build collega; link non e' riservata
+native_link ::= link_testa STR_CONST(value).      {nativoLibreria(sState,value);dispose(&value);}
+native_link ::= native_link COMMA STR_CONST(value). {nativoLibreria(sState,value);dispose(&value);}
+link_testa ::= NATIVE ID(value).                  {nativoLink(sState,value);dispose(&value);}
 // "module native auto" e "class C native auto" (change oggetti-cpp): il segno vale per ogni corpo contenuto;
 // corpo_auto si riduce dopo la firma di ogni func, proc e metodo, dove altrimenti ci sarebbe "native auto"
 bi_testata ::= MODULE NATIVE ID(value).           {moduloAuto(sState,value);dispose(&value);}

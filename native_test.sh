@@ -207,6 +207,28 @@ mkdir bin && ln -s "$C" bin/cplc && rm vuota/nn.so
 uguale "--build, a link in PATH" "si" "$(cd vuota && PATH="$tmp/b/bin:$PATH" cplc --build nn.cpl 2>&1; [ -e nn.so ] && echo si)"
 cp "$C" bin/solo
 uguale "--build, no headers" "vuota/nn.cpl: cpl2_native.h not found: --build needs the headers beside the compiler (1)" "$(con_rc bin/solo --build vuota/nn.cpl)"
+# native link (change librerie-da-collegare): una libreria fatta qui, per non dipendere da quelle installate
+mkdir lk
+echo 'extern "C" int sette_c() { return 7; }' > lk/sette.cpp; $CC -shared -fPIC lk/sette.cpp -o lk/libsette.so
+printf 'func int! sette() native\nnative link "sette", "m"\nnative link "sette"\n? sette()\nvar int link := 2\n? link\n' > lk/lk.cpl
+printf '#include "lk_native.h"\nextern "C" int sette_c();\nint64_t lk::sette() { return sette_c(); }\n' > lk/lk.cpp
+echo 'func int! uno() native auto
+  result := 1
+end' > lk/no.cpl
+uguale "native link" "7 2" "$(CPL2_CXXFLAGS="-L$tmp/b/lk -Wl,-rpath,$tmp/b/lk" "$C" --build lk/lk.cpl lk/no.cpl 2>&1; echo $("$I" lk/lk 2>&1))"
+sed 's/"sette", "m"/"nonesiste", "m"/' lk/lk.cpl > lk/lk2.cpl; sed 's/lk/lk2/' lk/lk.cpp | sed 's/lk::/lk2::/' > lk/lk2.cpp
+CXX="echo" "$C" --build lk/lk2.cpl lk/no.cpl > e.txt 2>&1
+uguale "native link, the command" "1 1 0" "$(grep -c "lk2_native.cpp -lnonesiste -lm -lsette -o " e.txt) $(grep -c "no_native.cpp -o " e.txt) $(grep "no_native.cpp" e.txt | grep -c -e -lm)"
+"$C" --build lk/lk2.cpl 2> e.txt; uguale "native link, no library" "1 1" "$? $(grep -c "^lk/lk2.cpl: C++ compilation failed: .* -lnonesiste -lm -lsette -o" e.txt)"
+grep -v '^native link' lk/lk.cpl > lk/senza.cpl; "$C" lk/lk.cpl lk/senza.cpl 2>&1
+uguale "native link, nothing in the p-code" "" "$("$qui/cpl2-asm" lk/lk.pcd | grep -v LINE > a.txt; "$qui/cpl2-asm" lk/senza.pcd | grep -v LINE | diff a.txt -)"
+nolink() { printf 'func int! uno() native\n%s\n' "$1" > lk/x.cpl; echo $(CXX=touch "$C" --build lk/x.cpl 2>&1 | head -1); }
+uguale "native link, a command" 'lk/x.cpl:2:1: invalid library name: "z; touch qui"' "$(nolink 'native link "z; touch qui"')"
+uguale "native link, an option" 'lk/x.cpl:2:1: invalid library name: "-Wl,x"' "$(nolink 'native link "-Wl,x"')"
+uguale "native link, empty" 'lk/x.cpl:2:1: invalid library name: ""' "$(nolink 'native link "z", ""')"
+uguale "native link, another word" "lk/x.cpl:2:8: only 'native link' can start a statement, not 'native lib'" "$(nolink 'native lib "z"')"
+uguale "native link in a session" "1:1: 'native link' is not allowed in the interactive session" "$(echo 'native link "z"' | "$C" --repl 2>&1 >/dev/null | head -1)"
+uguale "native link in a builtin module" "1" "$(printf 'builtin module math\nnative link "z"\n' | "$C" 2>&1 | grep -c "a builtin module can only contain declarations")"
 uguale "--build, nothing native" "pt.cpl: note: no native func or proc (0)" "$(con_rc "$C" --build pt)"
 uguale "--build, standard input" "--build needs a source file (1)" "$(con_rc "$C" --build < pt.cpl)"
 printf 'module native auto\nvar int x = 3\n' > vuota/r.cpl; printf 'func int! g() native auto\n  var int x = 1\nend\n' > vuota/s.cpl

@@ -1732,7 +1732,8 @@ bodies), `test/native_err.cpl` (its commented cases are run by `native_test.sh`)
 is a bus error). `x.cpp` only when some func has a hand-written body (missing: `cannot open x.cpp: the C++ body of 'f' goes
 there`). `CXX`/`CPL2_CXXFLAGS` go to the shell unquoted, paths quoted. Headers: the directory of `argv[0]`, else `PATH`,
 symlinks followed. A failure is `x.cpl: C++ compilation failed: <command>`, one error. `--native` alone never runs the C++
-compiler, nor does `--jit`. Tests: "--build" in `native_test.sh`. The `_WIN32` branches were never tried on Windows. Spec:
+compiler, nor does `--jit`. **`native link "sqlite3", "z"`** (change librerie-da-collegare), a statement of the module, adds `-lsqlite3 -lz` at the end of that command, after `CPL2_CXXFLAGS`; no p-code, no fingerprint. `link` is contextual. Names go to the shell unquoted: `nativoLibreria`
+accepts only letters, digits and `_+-.`, never a leading `-`: **keep it so**. The development package is needed to compile (owner's decision, 2026-12-29), so there is no form with the exact file name. Example: `docs/web/sqlite.cpl`. The change is archived as `2026-12-29-librerie-da-collegare` with one open task, the check on Windows. Tests: "--build" in `native_test.sh`. The `_WIN32` branches were never tried on Windows. Spec:
 `openspec/specs/native-build`; the change is archived as `2026-12-24-native-build` with one open task, the check on
 Windows.
 

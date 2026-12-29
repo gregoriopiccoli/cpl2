@@ -1,6 +1,3 @@
 #!/bin/sh
-# compila la libreria nativa di SQLite: usa quella installata nel sistema (anche senza il pacchetto di sviluppo)
-cd "$(dirname "$0")" || exit 1
-L=$(ls /usr/lib/*/libsqlite3.so* /usr/lib/libsqlite3.so* /usr/lib64/libsqlite3.so* 2>/dev/null | head -1)
-[ -n "$L" ] || { echo "libsqlite3 non trovata"; exit 1; }
-CPL2_CXXFLAGS="$L" ../../cpl2-comp --build sqlite.cpl
+# compila la libreria nativa di SQLite: serve il pacchetto di sviluppo (libsqlite3-dev); per usarla basta la libreria installata
+cd "$(dirname "$0")" && ../../cpl2-comp --build sqlite.cpl

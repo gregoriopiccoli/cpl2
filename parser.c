@@ -4380,6 +4380,9 @@ typedef struct nativa {
 } nativa;
 static nativa* theNative=NULL;
 static int nNative=0,capNative=0;
+// native link (change librerie-da-collegare): i nomi per -l, nell'ordine del testo e senza ripetizioni
+static char** theLibrerie=NULL;
+static int nLibrerie=0;
 
 static void nativeSvuota(void){
 	for(int i=0;i<nNative;i++){
@@ -4387,6 +4390,27 @@ static void nativeSvuota(void){
 		free(theNative[i].ris);free(theNative[i].parm);free(theNative[i].tipi);free(theNative[i].nome);free(theNative[i].firma);free(theNative[i].partipo);
 	}
 	nNative=0;
+	for(int i=0;i<nLibrerie;i++) free(theLibrerie[i]);
+	nLibrerie=0;
+}
+
+// native link "sqlite3": in un modulo descrittivo l'ha gia' rifiutata descrittivoToken
+void nativoLink(parserState* s,const char* parola){
+	if (s->descrittivo) return;
+	if (strcmp(parola,"link")!=0)
+		errorePuro(s,s->idRiga,s->idColonna,s->idByte,"only 'native link' can start a statement, not 'native %s'\n",parola);
+	else if (replOpzione) errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"'%s' is not allowed in the interactive session\n","native link");
+}
+// il nome finisce in un comando della shell (costruisci.c): solo caratteri che li' non vogliono dire niente
+void nativoLibreria(parserState* s,const char* nome){
+	int ok=nome[0]!='\0' && nome[0]!='-';
+	for(const char* p=nome;*p;p++)
+		if (!((*p>='a' && *p<='z') || (*p>='A' && *p<='Z') || (*p>='0' && *p<='9') || strchr("_+-.",*p)!=NULL)) ok=0;
+	if (!ok) {errorePuro(s,s->istrRiga,s->istrColonna,s->istrByte,"invalid library name: \"%s\"\n",nome);return;}
+	for(int i=0;i<nLibrerie;i++) if (strcmp(theLibrerie[i],nome)==0) return;
+	theLibrerie=realloc(theLibrerie,(nLibrerie+1)*sizeof(char*));
+	theLibrerie[nLibrerie]=malloc(strlen(nome)+1);
+	strcpy(theLibrerie[nLibrerie++],nome);
 }
 
 // native in fondo a una firma: dove e' ammesso (i tipi li guarda nativoFirma)
