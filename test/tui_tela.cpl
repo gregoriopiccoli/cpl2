@@ -1,0 +1,93 @@
+-- tui.Canvas, tui.Shape e tui.Link (change tui-canvas). Mouse e tasti a caso contro un modello sono in tui_test.py
+import tui
+
+class Omino(tui.Shape)
+  proc Measure()
+    width := 3
+    height := 3
+  end
+  func tui.Block! Draw() pure
+    result := tui.Block()
+    result.lines := [tui.HOLE + "O" + tui.HOLE, "/|" + "\", "/" + tui.HOLE + "\"]
+    result.styles := []
+  end
+end
+
+class Tavolo(tui.Window)
+  var tui.Canvas! c := tui.Canvas(36, 12)
+  proc Init(array[tui.Shape]! forme)
+    title := "Tavolo"
+    c.Load(forme)
+    Add(c)
+  end
+  proc a() observer c.changed
+    ? "changed ", c.modified
+  end
+  proc b(tui.Shape! shape) observer c.opened
+    ? "opened ", shape.text
+  end
+  proc d(tui.Shape! source, tui.Shape! target) observer c.connected
+    ? "connected ", source.text, "-", target.text
+    c.Insert(tui.Link(source, target, "", "^>v<"))
+  end
+end
+
+func tui.Shape! messa(tui.Shape! s, int! row, int! col)
+  s.row := row
+  s.col := col
+  result := s
+end
+func array[tui.Shape]! forme()
+  var tui.Shape! k := messa(tui.Shape("Casa"), 0, 8)
+  k.container := true
+  k.resizable := true
+  k.width := 26
+  k.height := 11
+  var tui.Shape! o := messa(Omino("io"), 2, 0)
+  var tui.Shape! u := messa(tui.Shape("uno"), 1, 14)
+  var tui.Shape! d := messa(tui.Shape("due"), 7, 22)
+  result := [o, u, d, tui.Link(o, u), tui.Link(u, d, "si", "^>v<", true), k]
+end
+proc prova(str! cosa, array[str]! tasti, bool! connetti := false, bool! stili := false)
+  ? "--- ", cosa
+  var Tavolo! t := Tavolo(forme())
+  if connetti
+    t.c.Connect()
+  end
+  for each str! r, int! i in tui.Play(t, tasti, 40, 14)
+    ? r, "|", iif(stili, tui.Screen().styles[i], "")
+  end
+  ? [s.text for each tui.Shape! s in t.c.Selected()], " ", t.c.modified, " ", t.c.connecting, " ", t.c.shapes.Len
+end
+
+prova("ferme", [])
+prova("scelta e spostata", ["click 3 18", "drag 5 20", "release 5 20"], stili := true)
+prova("click su quella scelta", ["click 3 18", "release 3 18", "click 3 18", "release 3 18"])
+prova("via dal bordo", ["click 3 18", "drag 0 0", "drag 8 3", "release 8 3"])
+prova("il contenitore porta quello che contiene", ["click 1 25", "drag 1 23", "release 1 23"])
+prova("la misura del contenitore", ["click 11 20", "release 11 20", "click 11 35", "drag 12 31", "release 12 31"])
+prova("cancellare toglie anche le linee", ["click 3 18", "release 3 18", "delete"])
+prova("annullare e ripetere", ["click 3 18", "release 3 18", "delete", "ctrl-u", "ctrl-u", "ctrl-y", "ctrl-u"])
+prova("il riquadro", ["click 9 12", "drag 1 24", "release 1 24"])
+prova("collegare con due click", ["click 4 3", "release 4 3", "click 8 26", "release 8 26"], connetti := true)
+prova("collegare trascinando", ["click 4 3", "drag 8 20", "release 8 26"], connetti := true)
+prova("rinunciare", ["click 4 3", "release 4 3", "esc"], connetti := true)
+prova("un click nel vuoto rinuncia", ["click 6 12", "release 6 12"], connetti := true)
+prova("una linea si sceglie", ["click 3 10", "release 3 10", "enter", "delete"])
+prova("le frecce si annullano insieme", ["click 3 18", "release 3 18", "right", "down", "ctrl-down", "ctrl-u"])
+
+? "--- dal programma"
+var tui.Canvas! c := tui.Canvas()
+c.Insert(tui.Shape("a" + Chr(10) + "日本"))
+c.Insert(tui.Shape("b"))
+c.Insert(tui.Link(c.shapes[0], c.shapes[1]))
+? c.Text(), c.modified
+c.modified := false
+var tui.Shape! a := c.shapes[0]
+c.Checkpoint()
+a.text := "cambiata"
+? c.Text(), c.modified
+? c.Undo(), " ", c.modified, " ", c.shapes[0].text = a.text, " ", c.shapes[2].source = c.shapes[0]
+? c.Undo(), c.Undo(), c.Undo(), c.Undo(), " ", c.shapes.Len, " ", c.modified
+? c.Text() = "", " ", c.Delete()
+? tui.Center("uno due" + Chr(10) + "tre", 9)

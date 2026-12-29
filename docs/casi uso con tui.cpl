@@ -1,0 +1,489 @@
+-- Un piccolo editor di diagrammi dei casi d'uso, con la libreria tui (docs/tui in cpl2.md): l'area di lavoro e' tui.Canvas,
+-- le forme derivano da tui.Shape.
+--
+--   ./cpl2 --jit "docs/casi uso con tui" [file]
+--
+-- Un click sceglie una forma, trascinandola si sposta, un click su una forma gia' scelta apre le sue proprieta'. Le lettere
+-- a, c, s, n aggiungono una forma, l, i, e, g un collegamento; F9 apre il menu. Un sistema si allarga dall'angolo ◢.
+import tui
+import term
+import file
+import os
+import param
+
+const str! LF := Chr(10)
+const str! FRECCIA := "^>v<"
+const str! TRIANGOLO := "△▷▽◁"
+const array[str]! LEGAMI := ["associazione", "include", "extend", "generalizzazione"]
+
+func int! largo(str! testo) pure
+  result := 0
+  for each str! r in tui.Wrap(testo)
+    result := Max(result, term.TextWidth(r))
+  end
+end
+
+-- --- le forme ---
+
+class Attore(tui.Shape)
+  proc Measure()
+    width := Max(3, largo(text))
+    height := 3 + (tui.Wrap(text)).Len
+  end
+  func tui.Block! Draw() pure
+    var str! prima := term.Fit("", Max(0, (width - 3) div 2), tui.HOLE)
+    var str! dopo := term.Fit("", Max(0, width - 3 - prima.Len), tui.HOLE)
+    var str! h := tui.HOLE
+    result := tui.Block()
+    result.lines := [prima + h + "O" + h + dopo, prima + "/|" + "\" + dopo, prima + "/" + h + "\" + dopo]
+    for each str! r in tui.Center(text, Max(0, width))
+      result.lines.Append(r)
+    end
+    result.styles := []
+  end
+end
+
+class CasoUso(tui.Shape)
+  proc Measure()
+    width := largo(text) + 4
+    height := (tui.Wrap(text)).Len + 2
+  end
+  func tui.Block! Draw() pure
+    var int! w := Max(0, width - 4)
+    var str! linea := term.Fit("", w, "─")
+    var str! h := tui.HOLE
+    result := tui.Block()
+    result.lines := [h + "╭" + linea + "╮" + h]
+    for each str! r in tui.Center(text, w)
+      result.lines.Append("( " + r + " )")
+    end
+    result.lines.Append(h + "╰" + linea + "╯" + h)
+    result.styles := []
+  end
+end
+
+class Sistema(tui.Shape)
+  proc Init(str! text := "")
+    container := true
+    resizable := true
+    width := 36
+    height := 14
+    inherited(text)
+  end
+end
+
+class Nota(tui.Shape)
+end
+
+class Legame(tui.Link)
+  var int! tipo := 0                        -- in LEGAMI
+  var str! nome := ""                       -- quello scritto dall'utente; include ed extend ne hanno uno loro
+  proc Init(tui.Shape! source, tui.Shape! target, int! tipo, str! nome := "")
+    inherited(source, target)
+    this.tipo := tipo
+    this.nome := nome
+    Measure()
+  end
+  proc Measure()
+    dashed := tipo = 1 or tipo = 2
+    head := iif(tipo = 0, "", iif(tipo = 3, TRIANGOLO, FRECCIA))
+    text := iif(dashed, "«" + LEGAMI[tipo] + "»", nome)
+  end
+end
+
+-- --- il file: un dict per forma, cosi' non dipende dai nomi delle classi ---
+
+func str! genere(tui.Shape! s)
+  result := iif((s is Attore), "attore", iif((s is CasoUso), "caso", iif((s is Sistema), "sistema", "nota")))
+end
+
+func tui.Shape! nuova(str! genere, str! testo)
+  switch genere
+    case "attore"
+      result := Attore(testo)
+    case "caso"
+      result := CasoUso(testo)
+    case "sistema"
+      result := Sistema(testo)
+    case "nota"
+      result := Nota(testo)
+    else
+      raise("forma sconosciuta: " + genere)
+  end
+end
+
+proc salvaForme(str! dove, array[tui.Shape]! forme)
+  var array[tui.Shape]! nodi := [s for each tui.Shape! s in forme with not (s is Legame)]
+  var array[any]! dati := []
+  for each tui.Shape! s in nodi
+    dati.Append({"genere": genere(s), "testo": s.text, "riga": s.row, "colonna": s.col, "larghezza": s.width, "altezza": s.height})
+  end
+  for each tui.Shape! s in forme
+    if (s is Legame)
+      var Legame! l := s
+      var int! da := 0
+      var int! a := 0
+      for each tui.Shape! x, int! i in nodi
+        da := iif(x = l.source, i, da)
+        a := iif(x = l.target, i, a)
+      end
+      dati.Append({"genere": "legame", "tipo": LEGAMI[l.tipo], "testo": l.nome, "da": da, "a": a})
+    end
+  end
+  var file.File! f := file.File()
+  f.Open(dove, "w")
+  f.SaveHeader("Casi d'uso", 1, 0)
+  f.Save(dati)
+  f.Close()
+end
+
+-- un errore se il file non e' un diagramma
+func array[tui.Shape]! leggiForme(str! dove)
+  var file.File! f := file.File()
+  f.Open(dove)
+  if not f.RetrieveHeader("Casi d'uso", 1, 0, false)
+    raise(dove + ": non è un diagramma dei casi d'uso")
+  end
+  var array[tui.Shape]! forme := []
+  var array[tui.Shape]! nodi := []
+  for each any d in f.Retrieve()
+    if d["genere"] = "legame"
+      var int! tipo := 0
+      for each str! x, int! i in LEGAMI
+        tipo := iif(x = d["tipo"], i, tipo)
+      end
+      forme.Append(Legame(nodi[d["da"]], nodi[d["a"]], tipo, d["testo"]))
+    else
+      var tui.Shape! s := nuova(d["genere"], d["testo"])
+      s.row := Max(0, d["riga"])
+      s.col := Max(0, d["colonna"])
+      if s.resizable
+        s.width := Max(3, d["larghezza"])
+        s.height := Max(3, d["altezza"])
+      end
+      nodi.Append(s)
+      forme.Append(s)
+    end
+  end
+  f.Close()
+  result := forme
+end
+
+-- --- le proprieta' di una forma ---
+
+class Proprieta(tui.Window)
+  var tui.TextArea! testo
+  var tui.List! tipi := tui.List(LEGAMI.Clone(), 30, 4)
+  var tui.CheckBox! inverti := tui.CheckBox("Inverti il verso")
+  var tui.Button! ok := tui.Button("OK")
+  var tui.Button! cancella := tui.Button("Cancella la forma")
+  var tui.Button! annulla := tui.Button("Annulla")
+  var str! risposta := ""                   -- "ok", "cancella", o niente
+  proc Init(str! title, str! testo, int! tipo, bool! nuova)
+    this.title := title
+    this.testo := tui.TextArea(testo, 40, 3)
+    this.testo.SelectAll()                  -- scrivere sostituisce
+    Add(tui.Label("Testo (enter va a capo, tab esce)"))
+    Add(this.testo)
+    Add(tui.Label())
+    if tipo >= 0
+      tipi.row := tipo
+      Add(tui.Label("Tipo (include ed extend hanno il loro testo)"))
+      Add(tipi)
+      Add(inverti)
+      Add(tui.Label())
+    end
+    Add(tui.Columns(iif(nuova, [ok, annulla], [ok, cancella, annulla]), 2))
+  end
+  proc fOk() observer ok.pressed
+    risposta := "ok"
+    Close()
+  end
+  proc fCancella() observer cancella.pressed
+    risposta := "cancella"
+    Close()
+  end
+  proc fAnnulla() observer annulla.pressed
+    Close()
+  end
+  func bool! Key(str! key)
+    if key = "ctrl-s"                       -- OK da qualunque punto
+      fOk()
+      result := true
+    else
+      result := inherited(key)
+    end
+  end
+end
+
+-- --- il programma ---
+
+class Editor(tui.Window)
+  var str! nome := ""
+  var int! legame := 0                      -- il tipo del collegamento che si sta facendo
+  var tui.Canvas! area := tui.Canvas()
+  var tui.Label! stato := tui.Label()
+  var tui.MenuItem! mNuovo := tui.MenuItem("Nuovo", "ctrl-n")
+  var tui.MenuItem! mApri := tui.MenuItem("Apri...", "ctrl-o")
+  var tui.MenuItem! mSalva := tui.MenuItem("Salva", "ctrl-s")
+  var tui.MenuItem! mCome := tui.MenuItem("Salva con nome...", "f2")
+  var tui.MenuItem! mTesto := tui.MenuItem("Esporta come testo...", "ctrl-t")
+  var tui.MenuItem! mEsci := tui.MenuItem("Esci", "ctrl-q")
+  var tui.MenuItem! mAttore := tui.MenuItem("Attore...", "a")
+  var tui.MenuItem! mCaso := tui.MenuItem("Caso d'uso...", "c")
+  var tui.MenuItem! mSistema := tui.MenuItem("Sistema...", "s")
+  var tui.MenuItem! mNota := tui.MenuItem("Nota...", "n")
+  var tui.MenuItem! mAssocia := tui.MenuItem("Associazione", "l")
+  var tui.MenuItem! mInclude := tui.MenuItem("Include", "i")
+  var tui.MenuItem! mExtend := tui.MenuItem("Extend", "e")
+  var tui.MenuItem! mGenera := tui.MenuItem("Generalizzazione", "g")
+  var tui.MenuItem! mAnnulla := tui.MenuItem("Annulla", "ctrl-u")
+  var tui.MenuItem! mRipeti := tui.MenuItem("Ripeti", "ctrl-y")
+  var tui.MenuItem! mProprieta := tui.MenuItem("Proprietà...", "enter")
+  var tui.MenuItem! mCancella := tui.MenuItem("Cancella", "delete")
+  var tui.MenuItem! mTutto := tui.MenuItem("Seleziona tutto", "ctrl-a")
+  var tui.MenuBar! menu := tui.MenuBar([
+    tui.Menu("File", [mNuovo, mApri, mSalva, mCome, mTesto, nil, mEsci]),
+    tui.Menu("Inserisci", [mAttore, mCaso, mSistema, mNota, nil, mAssocia, mInclude, mExtend, mGenera]),
+    tui.Menu("Modifica", [mAnnulla, mRipeti, nil, mProprieta, mCancella, mTutto])])
+
+  proc Init()
+    grow := true
+    Add(menu)
+    Add(area)
+    Add(stato)
+  end
+  proc Measure()
+    var int! n := (area.Selected()).Len
+    title := iif(nome = "", "senza nome", nome) + iif(area.modified, " *", "")
+    mSalva.enabled := area.modified or nome = ""
+    mProprieta.enabled := n > 0
+    mCancella.enabled := n > 0
+    if area.connecting
+      stato.text := "Collegamento (" + LEGAMI[legame] + "): click sulle due forme, o trascina dall'una all'altra; esc rinuncia"
+    elseif n = 0
+      stato.text := "a attore  c caso d'uso  s sistema  n nota   l associa  i include  e extend  g generalizza   F9 menu"
+    else
+      stato.text := Str(n) + iif(n = 1, " scelta", " scelte") + ": trascina per spostare, click o enter proprietà, canc cancella, esc lascia"
+    end
+    inherited()
+  end
+  func bool! Key(str! key)
+    result := inherited(iif(key = "esc" and not area.connecting and (area.Selected()).Len = 0, "", key))     -- esc non chiude
+  end
+  func bool! Close()
+    result := false
+    if lascia()
+      result := inherited()
+    end
+  end
+
+  -- --- forme ---
+
+  proc inserisci(str! genere, str! titolo)
+    var Proprieta! p := Proprieta(titolo, "", -1, true)
+    tui.Run(p)
+    if p.risposta = "ok"
+      area.Insert(nuova(genere, p.testo.text))
+    end
+  end
+  proc fAttore() observer mAttore.chosen
+    inserisci("attore", "Attore")
+  end
+  proc fCaso() observer mCaso.chosen
+    inserisci("caso", "Caso d'uso")
+  end
+  proc fSistema() observer mSistema.chosen
+    inserisci("sistema", "Sistema")
+  end
+  proc fNota() observer mNota.chosen
+    inserisci("nota", "Nota")
+  end
+  proc collega(int! tipo)
+    legame := tipo
+    area.Connect()
+  end
+  proc fAssocia() observer mAssocia.chosen
+    collega(0)
+  end
+  proc fInclude() observer mInclude.chosen
+    collega(1)
+  end
+  proc fExtend() observer mExtend.chosen
+    collega(2)
+  end
+  proc fGenera() observer mGenera.chosen
+    collega(3)
+  end
+  proc collegate(tui.Shape! source, tui.Shape! target) observer area.connected
+    area.Insert(Legame(source, target, legame))
+    area.Select(nil)
+  end
+  proc proprieta(tui.Shape! shape) observer area.opened
+    var int! tipo := -1
+    var str! testo := shape.text
+    if (shape is Legame)
+      var Legame! l := shape
+      tipo := l.tipo
+      testo := l.nome
+    end
+    var Proprieta! p := Proprieta("Proprietà", testo, tipo, false)
+    tui.Run(p)
+    if p.risposta = "cancella"
+      area.Select(shape)
+      area.Delete()
+    elseif p.risposta = "ok" and (p.testo.modified or tipo >= 0 and (p.tipi.row <> tipo or p.inverti.checked))
+      area.Checkpoint()
+      if (shape is Legame)
+        var Legame! g := shape
+        g.nome := unaRiga(p.testo.text)
+        g.tipo := p.tipi.row
+        if p.inverti.checked
+          var tui.Shape! x := g.source
+          g.source := g.target
+          g.target := x
+        end
+      else
+        shape.text := p.testo.text
+      end
+    end
+  end
+  func str! unaRiga(str! t)
+    result := ""
+    for each str! r in tui.Wrap(t)
+      result := (result + " " + r).Trim()
+    end
+  end
+  proc fProprieta() observer mProprieta.chosen
+    var array[tui.Shape]! s := area.Selected()
+    if s.Len > 0
+      proprieta(s[0])
+    end
+  end
+  proc fCancella() observer mCancella.chosen
+    area.Delete()
+  end
+  proc fAnnulla() observer mAnnulla.chosen
+    area.Undo()
+  end
+  proc fRipeti() observer mRipeti.chosen
+    area.Redo()
+  end
+  proc fTutto() observer mTutto.chosen
+    area.SelectAll()
+  end
+
+  -- --- file ---
+
+  func bool! lascia()
+    result := true
+    if area.modified
+      var int! r := tui.Choose("Il diagramma è cambiato. Lo salvo?", ["Salva", "Non salvare", "Annulla"], "Casi d'uso")
+      result := r = 1 or r = 0 and salva()
+    end
+  end
+  proc errore(str! perche)
+    tui.Message(perche, "Errore")
+  end
+  -- un file che non c'e' si comincia
+  proc carica(str! quale)
+    try
+      if os.Exist(quale) and not file.Exist(quale)
+        raise(quale + ": non è un file normale")
+      end
+      area.Load(iif(file.Exist(quale), leggiForme(quale), []))
+      nome := quale
+    catch (error e)
+      errore(e.Message())
+    end
+  end
+  func bool! salva()
+    result := iif(nome = "", salvaCome(), scrivi(nome))
+  end
+  -- chiede un nome; nil se si rinuncia
+  func str chiediNome(str! titolo, str! proposta)
+    var str n := tui.Input("Nome del file:", titolo, proposta, 50, "Salva", "Annulla")
+    if n <> nil and n <> ""
+      if n = nome or not os.Exist(n)
+        result := n
+      elseif not file.Exist(n)
+        errore(n + ": non è un file normale")
+      elseif tui.Choose(n + " c'è già. Lo sostituisco?", ["Sostituisci", "Annulla"], titolo) = 0
+        result := n
+      end
+    end
+  end
+  func bool! salvaCome()
+    var str n := chiediNome("Salva con nome", nome)
+    result := false
+    if n <> nil
+      result := scrivi(n)
+    end
+  end
+  func bool! scrivi(str! dove)
+    result := false
+    try
+      salvaForme(dove, area.shapes)
+      if (leggiForme(dove)).Len <> area.shapes.Len      -- si rilegge: il disco puo' essere pieno
+        raise(dove + ": non è stato scritto tutto")
+      end
+      nome := dove
+      area.modified := false
+      result := true
+    catch (error e)
+      errore(e.Message())
+    end
+  end
+  proc fNuovo() observer mNuovo.chosen
+    if lascia()
+      area.Load([])
+      nome := ""
+    end
+  end
+  proc fApri() observer mApri.chosen
+    if lascia()
+      var str n := tui.Input("Nome del file:", "Apri", file.Path(nome), 50, "Apri", "Annulla")
+      if n <> nil and n <> ""
+        carica(n)
+      end
+    end
+  end
+  proc fSalva() observer mSalva.chosen
+    salva()
+  end
+  proc fCome() observer mCome.chosen
+    salvaCome()
+  end
+  proc fTesto() observer mTesto.chosen
+    var str n := chiediNome("Esporta come testo", iif(nome = "", "", file.Path(nome) + file.Name(nome) + ".txt"))
+    if n <> nil
+      if n = nome
+        errore("Questo è il file del diagramma: scegli un altro nome.")
+      else
+        try
+          var file.File! f := file.File()
+          f.Open(n, "w")
+          f.Write(area.Text(), false)
+          f.Close()
+        catch (error e)
+          errore(e.Message())
+        end
+      end
+    end
+  end
+  proc fEsci() observer mEsci.chosen
+    Close()
+  end
+end
+
+var array[str]! argomenti := param.Args()
+if not term.Open(mouse := true)
+  ? "Serve un terminale: ", term.Error()
+else
+  var Editor! e := Editor()
+  if argomenti.Len > 0
+    e.carica(argomenti[0])
+  end
+  tui.Run(e)
+  term.Close()
+end

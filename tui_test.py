@@ -236,6 +236,159 @@ for storia, t, p, sel, fatte, rc, larg, alt in passi:
         vis = [y for y in vis if y]; attese.append(''.join(y[0] for y in vis) + '|' + ''.join('F' if y[1] else ' ' for y in vis))
     esito(f'TextArea {storia}: screen', attese, out[q:q + alt]); q += alt
 
+# --- change tui-canvas: mouse e tasti a caso su un Canvas contro un modello; le linee seguite cella per cella
+class Area2:
+    def __init__(s, ff): s.f = ff; s.p = (0, 0); s.o = (0, 0); s.modo = ''; s.fatti = []; s.rifatti = []; s.aperte = []; s.unito = False; s.cambiato = False
+    def copia(s): return [dict(x) for x in s.f]
+    def salva(s): s.fatti.append(s.copia()); s.rifatti = []; s.unito = False
+    def su(s, r, c):
+        for strato in (0, 1):
+            for x in reversed(s.f):
+                if x['k'] != strato: continue
+                a, b = r - x['r'], c - x['c']
+                if 0 <= a < x['h'] and 0 <= b < x['w'] and (not x['k'] or a in (0, x['h'] - 1) or b in (0, x['w'] - 1)): return x
+    def solo(s, x):
+        for y in s.f: y['s'] = y is x
+    def muovi(s): return [x for x in s.f if x['s'] or any(k['k'] and k['s'] and k is not x and x['r'] >= k['r'] and x['c'] >= k['c'] and x['r'] + x['h'] <= k['r'] + k['h'] and x['c'] + x['w'] <= k['c'] + k['w'] for k in s.f)]
+    def sposta(s, chi, dr, dc):
+        dr = max([dr] + [-x['r'] for x in chi]); dc = max([dc] + [-x['c'] for x in chi])
+        for x in chi: x['r'] += dr; x['c'] += dc
+        return dr, dc
+    def tasto(s, k):
+        g = k.split(' ')
+        if len(g) == 3 and g[0]:
+            k, r, c = g[0], int(g[1]) + s.o[0], int(g[2]) + s.o[1]
+            if k.endswith('click'):
+                s.p = s.da = s.q = (r, c); s.fatto = (0, 0); s.cambiato = s.unito = False; x = s.preso = s.su(r, c)
+                if x is None:
+                    if k == 'click': s.solo(None)
+                    s.modo = 'r'
+                elif k != 'click': x['s'] = not x['s']; s.modo = ''
+                elif x['s']: s.modo = 'm' if x['k'] and (r, c) == (x['r'] + x['h'] - 1, x['c'] + x['w'] - 1) else 'a'
+                else: s.solo(x); s.modo = 's'
+            elif k == 'drag':
+                d = (r - s.da[0], c - s.da[1])
+                if s.modo == 'a' and d != (0, 0): s.modo = 's'
+                if s.modo == 'r': s.q = (r, c)
+                elif s.modo in ('s', 'm') and (s.cambiato or d != (0, 0)) and d != s.fatto:
+                    if not s.cambiato: s.salva(); s.cambiato = True; s.mossi = s.muovi()
+                    if s.modo == 's': f = s.sposta(s.mossi, d[0] - s.fatto[0], d[1] - s.fatto[1]); s.fatto = (s.fatto[0] + f[0], s.fatto[1] + f[1])
+                    else: s.preso['w'] = max(x_min(s.preso), c - s.preso['c'] + 1); s.preso['h'] = max(3, r - s.preso['r'] + 1)
+            else:
+                if s.modo == 'a': s.aperte.append(s.preso['t'])
+                elif s.modo == 'r' and s.q != s.da:
+                    a, b = min(s.da[0], s.q[0]), min(s.da[1], s.q[1]); e, f = max(s.da[0], s.q[0]), max(s.da[1], s.q[1])
+                    for x in s.f:
+                        if x['r'] >= a and x['c'] >= b and x['r'] + x['h'] - 1 <= e and x['c'] + x['w'] - 1 <= f: x['s'] = True
+                s.modo = ''; s.cambiato = False
+            return
+        frecce = {'up': (-1, 0), 'down': (1, 0), 'left': (0, -1), 'right': (0, 1)}; scelte = [x for x in s.f if x['s']]
+        t = k.replace('shift-', '').replace('ctrl-', '')
+        if t in frecce:
+            n = 5 if 'ctrl-' in k else 1; dr, dc = (n * y for y in frecce[t])
+            if not scelte: s.p = (max(0, s.p[0] + dr), max(0, s.p[1] + dc)); return
+            chi = [x for x in scelte if x['k']] if 'shift-' in k else s.muovi()
+            if chi:
+                if not s.unito: s.salva()
+                if 'shift-' in k:
+                    for x in chi: x['w'] = max(x_min(x), x['w'] + dc); x['h'] = max(3, x['h'] + dr)
+                else: s.sposta(chi, dr, dc)
+                s.unito = True
+        elif k == 'delete':
+            if scelte: s.salva(); s.f = [x for x in s.f if not x['s']]
+        elif k == 'ctrl-a':
+            for x in s.f: x['s'] = True
+        elif k in ('ctrl-u', 'ctrl-y'):
+            a, b = (s.fatti, s.rifatti) if k == 'ctrl-u' else (s.rifatti, s.fatti)
+            if a: b.append(s.f); s.f = a.pop(); s.modo = ''; s.unito = s.cambiato = False
+        elif k == 'esc': s.solo(None) if scelte else None; s.unito = s.unito and not scelte
+        elif k == 'enter':
+            if scelte: s.aperte.append(scelte[0]['t'])
+            else: s.solo(s.su(*s.p))
+def x_min(x): return len(x['t']) + 6
+righe = ['import tui', """func tui.Shape! f(str! t, int! r, int! c, int! w, int! h, bool! k)
+  result := tui.Shape(t)
+  result.container := k
+  result.resizable := k
+  result.row := r
+  result.col := c
+  result.width := w
+  result.height := h
+  result.Measure()
+end
+class O
+  var tui.Canvas c
+  proc apre(tui.Shape! shape) observer c.opened
+    ?? "!", shape.text, " "
+  end
+end
+proc vedi(tui.Canvas! c)
+  c.Measure()
+  c.Arrange()
+  for each tui.Shape! s in c.shapes
+    ?? s.text, ",", s.row, ",", s.col, ",", s.width, ",", s.height, iif(s.selected, ",1 ", ",0 ")
+  end
+  ? "|", c.pointRow, ",", c.pointCol, "|", c.firstRow, ",", c.firstCol
+end
+var tui.Canvas! c := tui.Canvas()
+var O! o := O()
+var bool! ok := false
+"""]; storie = []
+for n in range(GIRI * 3):
+    ff = []
+    for i in range(rnd.randint(1, 5)):
+        t = 'pqrst'[i] * rnd.randint(1, 4); k = rnd.random() < .3; x = dict(t=t, r=rnd.randint(0, 12), c=rnd.randint(0, 25), w=rnd.randint(10, 20) if k else len(t) + 4, h=rnd.randint(4, 9) if k else 3, k=int(k), s=False); ff.append(x)
+    righe += ['c := tui.Canvas()', 'c.width := 30', 'c.height := 12', 'o.c := c', 'c.Load([' + ', '.join(f'f("{x["t"]}", {x["r"]}, {x["c"]}, {x["w"]}, {x["h"]}, {str(bool(x["k"])).lower()})' for x in ff) + '])', 'vedi(c)']
+    mosse = []
+    for _ in range(25):
+        z = rnd.random(); punto = lambda: f'{rnd.randint(0, 11)} {rnd.randint(0, 29)}'
+        if z < .6:
+            x = rnd.choice(ff); p = punto() if rnd.random() < .3 else (lambda a, b: f'{min(11, a)} {min(29, b)}')(x['r'] + rnd.choice([0, 1, x['h'] - 1]), x['c'] + rnd.choice([0, 1, x['w'] - 1]))
+            mosse.append(rnd.choice(['click', 'click', 'click', 'ctrl-click']) + ' ' + p)
+            for _ in range(rnd.choice([0, 0, 1, 3])): p = punto(); mosse.append('drag ' + p)
+            mosse.append('release ' + p)
+        else: mosse.append(rnd.choice(['up', 'down', 'left', 'right', 'ctrl-down', 'ctrl-right', 'shift-right', 'shift-up', 'delete', 'ctrl-a', 'ctrl-u', 'ctrl-u', 'ctrl-y', 'esc', 'enter']))
+    for k in mosse:
+        g = k.split(' '); righe.append(f'ok := c.Mouse("{g[0]}", {g[1]}, {g[2]})' if len(g) == 3 else f'ok := c.Key("{k}")'); righe.append('vedi(c)')
+    storie.append((ff, mosse))
+compila('tela', '\n'.join(righe) + '\n')
+rc, out, err = gira('tela'); esito('Canvas: the program', (0, ''), (rc, err)); out = out.split('\n'); q = 0
+def leggi_tela(r):
+    a = [x[1:] for x in r.split(' ') if x.startswith('!')]; forme, punto, primo = ' '.join(x for x in r.split(' ') if not x.startswith('!')).split('|')
+    return a, forme.strip(), tuple(map(int, punto.split(','))), tuple(map(int, primo.split(',')))
+for ff, mosse in storie:
+    if falliti > 5 or q >= len(out) - 1: break
+    m = Area2([dict(x) for x in ff]); q += 1
+    for i, k in enumerate(mosse):
+        m.aperte = []; m.tasto(k); a, forme, punto, m.o = leggi_tela(out[q]); q += 1
+        bene = esito(f'Canvas {ff} {mosse[:i + 1]}', (m.aperte, ' '.join(f'{x["t"]},{x["r"]},{x["c"]},{x["w"]},{x["h"]},{int(x["s"])}' for x in m.f), m.p), (a, forme, punto))
+        if falliti > 5: break
+righe = ['import tui', 'var tui.Canvas! c := tui.Canvas()', 'var tui.Shape! a := tui.Shape("a")', 'var tui.Shape! b := tui.Shape("b")']; posti = []
+for n in range(GIRI * 12):                    # una linea sola: seguendo i segni da a si deve arrivare a b
+    r1, c1, r2, c2 = rnd.randint(0, 9), rnd.randint(0, 20), rnd.randint(0, 9), rnd.randint(0, 20)
+    if rnd.random() < .5: r1, r2 = 0, rnd.randint(3, 9)
+    posti.append((r1, c1, r2, c2)); righe += ['a := tui.Shape("a")', 'b := tui.Shape("b")', f'a.row := {r1}', f'a.col := {c1}', f'b.row := {r2}', f'b.col := {c2}', 'c.Load([a, b, tui.Link(a, b)])', '? c.Text(), "="']
+compila('linee', '\n'.join(righe) + '\n'); rc, out, err = gira('linee'); esito('Link: the program', (0, ''), (rc, err))
+LATI = {g: i for i, g in enumerate(' ╵╶└╷│┌├╴┘─┴┐┤┬┼')}; VERSI = {1: (-1, 0, 4), 2: (0, 1, 8), 4: (1, 0, 1), 8: (0, -1, 2)}
+for (r1, c1, r2, c2), dis in zip(posti, out.split('=\n')):
+    r0, c0 = min(r1, r2), min(c1, c2); dis = [list(x.ljust(40)) for x in dis.split('\n')] + [list(' ' * 40)] * 2
+    dentro = lambda r, c, a, b: a - r0 <= r < a - r0 + 3 and b - c0 <= c < b - c0 + 5
+    libero = max(r2 - r1 - 3, r1 - r2 - 3) > 0 or max(c2 - c1 - 5, c1 - c2 - 5) > 0; arrivi = set()
+    for a in range(3):
+        for b in range(5):
+            for v, (dr, dc, opp) in VERSI.items():
+                r, c, lato = r1 - r0 + a + dr, c1 - c0 + b + dc, opp; passi = 0
+                if dentro(r, c, r1, c1): continue
+                while passi < 99 and 0 <= r < len(dis) and 0 <= c < 40:
+                    if dentro(r, c, r2, c2): arrivi.add('b' if passi else 'tocca'); break
+                    g = LATI.get(dis[r][c], 0)
+                    if not g & lato or dentro(r, c, r1, c1): break
+                    u = g - lato
+                    if u not in VERSI: arrivi.add('rotta'); break
+                    r, c, lato, passi = r + VERSI[u][0], c + VERSI[u][1], VERSI[u][2], passi + 1
+    esito(f'Link {(r1, c1, r2, c2)}\n' + '\n'.join(''.join(x) for x in dis), libero, 'b' in arrivi)
+    if falliti > 8: break
+
 # --- Run in un terminale
 compila('maschera', '''import tui
 import term
@@ -414,7 +567,7 @@ def prova4():
     p.k('u'); p.k('\r', '┌─ uno.txt'); p.k('q', no='┌─ uno.txt'); p.k('s'); p.k('\r', 'legame', 'illeggibile'); p.k('\x7f', 'vuota')
     p.k('\x07', 'Cartella:'); p.k('\x7f' * 200 + 'manca\r', "non c'è"); p.k('\r', no='Errore'); p.k('\x07', 'Cartella:'); p.k('\x7f' * 200 + 'sub/deep\r', 'sub/deep/')
     os.rename('w/a/sub', 'w/a/via'); p.k('\x12', '/via'); os.rename('w/a/via', 'w/a/sub')          # la cartella mostrata non c'e' piu': si sale
-    p.k('u'); p.k(F[4], 'F10 Esci', 'due.dat')
+    p.k('u'); p.v.celle = {}; p.k(F[4], 'F10 Esci', 'due.dat')      # si aspetta lo schermo nuovo, non quello di prima
     p.k('\x1b[<0;6;2M\x1b[<0;6;2m', 'Sposta o rinomina'); p.k('\x1b[<0;100;20M\x1b[<0;100;20m', no='Sposta o rinomina')
     p.basta()
 def prova5():
@@ -471,6 +624,41 @@ def edit2():
     p.k('\x01\x18' + 'x' * 60); p.k('', 'colonna 61'); p.k('\x01\x03\x1b[F' + '\x16' * 30, 'colonna 1861')     # disco pieno: niente si perde
     p.k('\x13', 'Nome del file'); p.k('g.txt\r', 'non è stato scritto tutto'); p.k('\r', 'senza nome *', 'colonna 1861', no='Errore'); p.k('\x11', 'Lo salvo?'); p.premi('\t\r'); p.fine(); p.via()
 for f in (edit0, edit1, edit2):
+    try: f()
+    except Perso: pass
+
+# --- change tui-canvas: docs/casi uso con tui.cpl su file veri
+shutil.copy(os.path.dirname(os.environ['LIB']) + '/docs/casi uso con tui.cpl', 'casi.cpl')
+r = subprocess.run([COMP, 'casi.cpl'], capture_output=True, text=True); esito('use cases compile', '', r.stderr)
+class Casi(Comm):
+    def __init__(s, *nomi):
+        global INT
+        open('casi.sh', 'w').write(f'#!/bin/sh\nexec "{INT}" -c -p "{os.environ["LIB"]}" casi {" ".join(nomi)}\n'); os.chmod('casi.sh', 0o755)
+        vero, INT = INT, os.path.abspath('casi.sh')
+        try: Prog.__init__(s, None, opzioni=(), col=110, rig=30)
+        finally: INT = vero
+        s.k('', 'F9 menu')
+    def topo(s, cosa, r, c, su=False): s.premi(f'\x1b[<{cosa};{c + 1};{r + 1}{"m" if su else "M"}')
+    def clic(s, r, c, *attesi, no=None): s.topo(0, r, c); s.topo(0, r, c, True); s.k('', *attesi, no=no)
+    def tira(s, r, c, r2, c2, *attesi): s.topo(0, r, c); s.topo(32, r2, c2); s.topo(0, r2, c2, True); s.k('', *attesi)
+def casi0():
+    p = Casi('d.casi'); p.clic(3, 40); p.k('s', '┌─ Sistema'); p.k('Negozio\x13', '┌─ Negozio', '1 scelta')
+    p.clic(8, 4, 'a attore'); p.k('a', '┌─ Attore'); p.k('Cliente\t\r', 'Cliente', '/|\\', 'd.casi *')
+    p.clic(5, 50, 'a attore'); p.k('c', "┌─ Caso d'uso"); p.k('Compra\x13', '( Compra )'); p.clic(12, 50, 'a attore'); p.k('c', "┌─ Caso d'uso"); p.k('Paga\x13', '( Paga )')
+    a, b = cerca(p, 'Compra'), cerca(p, 'Paga'); o = cerca(p, 'Cliente')
+    p.k('l', 'Collegamento (associazione)'); p.clic(o[0], o[1]); p.clic(*a, 'a attore'); p.k('', '─( Compra )')
+    p.k('i', 'Collegamento (include)'); p.tira(*a, *b, 'a attore', '«include»')
+    p.clic(*b, '1 scelta'); p.clic(*b, 'Proprietà', 'Cancella la forma'); p.k('Paga ora\x13', '( Paga ora )', no='Proprietà'); p.tira(*b, b[0] + 1, b[1] + 6); esito('use cases: dragged', True, p.leggi(lambda: cerca(p, 'Paga ora') == (b[0] + 1, b[1] + 6), 8))
+    l = cerca(p, '«include»'); p.k('\x1b', 'a attore'); p.clic(*l, '1 scelta'); p.clic(*l, 'Inverti il verso'); p.k('\t\x1b[B\x13', '«extend»', no='Proprietà')
+    p.k('\x13', no='d.casi *'); prima = p.testo(); p.k('\x14', 'Nome del file'); p.k('\r', no='Nome del file'); p.k('\x1b[21~'); p.premi('\x11'); esito('use cases: end', (0, COMERA), (p.fine(), p.comera())); p.via()
+    t = open('d.txt').read(); esito('use cases: text', True, all(x in t for x in ('┌─ Negozio', '( Compra )', '( Paga ora )', '«extend»', '/|\\')))
+    p = Casi('d.casi'); corpo = lambda x: x.split('\n')[2:-2]
+    p.k('', '«extend»'); esito('use cases: the same after reading', [x.replace('F', ' ') for x in corpo(prima)], corpo(p.testo()))
+    a = cerca(p, 'Compra'); p.clic(*a, '1 scelta'); p.k('\x1b[3~', 'd.casi *', no='Compra'); p.k('', no='«extend»'); p.k('\x15', '«extend»', 'Compra', no='d.casi *'); p.k('\x01', '6 scelte'); p.k('\x1b', 'a attore'); p.premi('\x11'); esito('use cases: exit', (0, COMERA), (p.fine(), p.comera())); p.via()
+def casi1():
+    open('no.txt', 'w').write('ciao\n'); p = Casi('altro.casi'); p.k('\x0f', 'Nome del file'); p.k('\x7f' * 20 + 'no.txt\r', 'non è un diagramma'); p.k('\r', 'altro.casi', no='Errore')
+    p.k('n', '┌─ Nota'); p.k('\x1b', no='┌─ Nota'); p.k('n', '┌─ Nota'); p.k('uno\rdue\x13', '│ due │'); p.k('\x11', 'Lo salvo?'); p.premi('\t\r'); esito('use cases: exit without saving', (0, False), (p.fine(), os.path.exists('altro.casi'))); p.via()
+for f in (casi0, casi1):
     try: f()
     except Perso: pass
 

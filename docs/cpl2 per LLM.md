@@ -880,7 +880,9 @@ true false
 - **`tui`** (finestre e controlli, libreria in cpl2 sopra `term`): si deriva `tui.Window`, si aggiungono i controlli in `Init` con `Add`, si osservano i loro eventi,
   e `tui.Run(Finestra())` la mostra fino a `esc` o `Close()`. Controlli: `tui.Label(testo)`, `tui.Button(testo)` (evento `pressed()`), `tui.Field(larghezza, testo)`
   (`changed(text)`), `tui.CheckBox(testo)` (`changed(checked)`), `tui.List(righe, larghezza, altezza)` (`moved(row)`, `chosen(row)`),
-  `tui.TextArea(testo, larghezza, altezza)`, un testo su più righe (`changed()`, `moved(row, col)`; `text`, `modified`, `lines`, `Insert`, `MoveTo`, `Undo`, `Find`), `tui.Rows([...])`,
+  `tui.TextArea(testo, larghezza, altezza)`, un testo su più righe (`changed()`, `moved(row, col)`; `text`, `modified`, `lines`, `Insert`, `MoveTo`, `Undo`, `Find`),
+  `tui.Canvas(larghezza, altezza)`, un'area con forme da scegliere e spostare con il mouse (`changed()`, `opened(shape)`, `connected(source, target)`; `shapes`, `Load`, `Insert`, `Delete`, `Selected`, `Connect`,
+  `Checkpoint`, `Undo`, `Text`): le forme derivano da `tui.Shape(testo)` (`row`, `col`; si ridefiniscono `Measure` e `Draw`), le linee sono `tui.Link(da, a, testo)`, `tui.Rows([...])`,
   `tui.Columns([...])`, `tui.Frame(titolo, [...])`. Menu: `tui.MenuBar([tui.Menu("File", [salva, nil, esci])])` con `salva` un attributo `tui.MenuItem("Salva", "ctrl-s")` (evento
   `chosen()`). `tui.Message(testo)`, `tui.Confirm(testo)` dà un `bool`, `tui.Input(testo)` un `str` o `nil`, `tui.Choose(testo, ["Sì", "No"])` il numero del pulsante o `-1`. `tui.Play(finestra, ["A", "tab", "enter"], 40, 8)` prova senza terminale e dà le righe:
 

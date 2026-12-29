@@ -96,7 +96,7 @@ La finestra si adatta a quello che contiene e sta al centro; con `grow := true` 
 | `Field(width := 20, text := "")` | un campo di una riga; scorre se il testo è più lungo | `text`, `pos` (il cursore) | `changed(text)` |
 | `List(items := [], width := 20, height := 5)` | un elenco che scorre | `items`, `row` (la riga scelta), `styles` (lo stile di ogni riga: una lettera di `term.Style`, o `""`) | `moved(row)`, `chosen(row)` |
 
-Il controllo `TextArea`, un testo su più righe, è al 2.1.
+Il controllo `TextArea`, un testo su più righe, è al 2.1; `Canvas`, un'area con forme da spostare, al 2.2.
 
 Gli attributi si leggono e si assegnano quando si vuole: lo schermo si ridisegna da solo dopo ogni tasto (se ne arrivano molti insieme, come da un testo incollato, dopo l'ultimo). Non serve avvisare
 nessuno, e un valore fuori posto non è un errore: `row` oltre la fine di `items` vale l'ultima riga.
@@ -211,6 +211,135 @@ chiede con `text` quando serve. Partono anche per i metodi (`Insert`, `Undo`...)
 
 ```
 ./cpl2 --jit "docs/editor con tui" lettera.txt
+```
+
+### 2.2 Un'area con forme da spostare: `Canvas`
+
+`tui.Canvas(width := 40, height := 12)` è un'area di lavoro dove stanno delle forme (`tui.Shape`), piccoli disegni fatti di caratteri: si scelgono con il mouse, si
+spostano, si cancellano, si collegano con delle linee (`tui.Link`). Come `List` nasce con `grow` e `fill`. L'area non ha un limite in basso e a destra: quello che
+non si vede si raggiunge scorrendo.
+
+```cpl2
+import tui
+
+class Tavolo(tui.Window)
+  var tui.Canvas! area := tui.Canvas(34, 9)
+  proc Init()
+    title := "Tavolo"
+    var tui.Shape! a := tui.Shape("ordine")
+    var tui.Shape! b := tui.Shape("fattura")
+    b.row := 5
+    b.col := 20
+    area.Load([a, b, tui.Link(a, b, "poi", "^>v<")])
+    Add(area)
+  end
+  proc proprieta(tui.Shape! shape) observer area.opened
+    var str n := tui.Input("Testo:", "Proprietà", shape.text)
+    if n <> nil
+      area.Checkpoint()                       -- così si annulla
+      shape.text := n
+    end
+  end
+end
+
+-- un click sceglie, il secondo apre: al posto del testo si scrive "bolla". Poi la forma si trascina
+var array[str]! tasti := ["click 2 5", "release 2 5", "click 2 5", "release 2 5", "backspace", "backspace", "backspace", "backspace",
+  "backspace", "backspace", "b", "o", "l", "l", "a", "enter", "click 2 5", "drag 3 7", "release 3 7"]
+for each str! r in tui.Play(Tavolo(), tasti, 38, 11)
+  ? r
+end
+```
+
+```output
+┌─ Tavolo ───────────────────────────┐
+│                                    │
+│   ┌───────┐                        │
+│   │ bolla │poi─┐                   │
+│   └───────┘    │                   │
+│                │                   │
+│                │    ┌─────────┐    │
+│                └───>│ fattura │    │
+│                     └─────────┘    │
+│                                    │
+└────────────────────────────────────┘
+```
+
+| mouse e tasti | cosa fanno |
+|---|---|
+| click su una forma | la sceglie; con `ctrl-` o `shift-` la aggiunge alle scelte, o la toglie |
+| trascinare una forma | sposta tutte quelle scelte |
+| click su una forma già scelta, o `enter` | emette `opened(shape)`: è il posto per una finestra di proprietà |
+| trascinare dal vuoto | sceglie tutte le forme dentro il riquadro |
+| trascinare l'angolo `◢` di una forma `resizable` già scelta | ne cambia la misura; dalla tastiera `shift-` e le frecce |
+| frecce, `ctrl-` e le frecce | spostano le forme scelte, di 1 o di 5; se non ce ne sono muovono il punto |
+| `delete` | cancella le forme scelte, e le linee che arrivano a loro |
+| `ctrl-a`, `esc` | sceglie tutto, niente |
+| `ctrl-u`, `ctrl-y` | annullano e ripetono |
+| rotella; con `shift-` | scorre in verticale; in orizzontale |
+
+| attributo o metodo di `Canvas` | cosa fa |
+|---|---|
+| `shapes` | le forme, quelle davanti per ultime |
+| `Load(shapes)` | mette altre forme e riparte da capo, senza niente da annullare |
+| `Insert(shape)` | aggiunge una forma nel punto (`pointRow`, `pointCol`: l'ultimo click) e la sceglie |
+| `Delete()` | cancella quelle scelte; `false` se non ce ne sono |
+| `Selected()`, `Select(shape)`, `SelectAll()` | la scelta; `Select(nil)` la toglie |
+| `ShapeAt(row, col)` | la forma in quel punto dell'area, o `nil` |
+| `Connect()` | fa scegliere due forme, con due click o trascinando dall'una all'altra; poi parte `connected(source, target)`. `connecting` dice se si sta scegliendo |
+| `Checkpoint()` | da chiamare **prima** di cambiare una forma dal programma: `Undo()` torna lì |
+| `Undo()`, `Redo()`, `modified` | come in `TextArea` |
+| `Text()` | tutto il disegno come testo |
+
+Gli eventi sono `changed()`, `opened(shape)` e `connected(source, target)`. Le linee non si aggiungono da sole: è l'osservatore di `connected` che fa `Insert(tui.Link(source, target))`,
+così può sceglierne il tipo o rifiutare.
+
+**Una forma** ha `text`, `row` e `col` (l'angolo, nell'area intera), `width`, `height`, `style` (una lettera di `term.Style`), `selected`, `resizable` e `container`. Una forma `container`, come il
+bordo di un sistema, sta dietro alle altre, si prende dal bordo, e spostandola porta con sé le forme che stanno tutte dentro. Per un altro disegno si deriva la classe:
+
+```cpl2
+import tui
+
+class Attore(tui.Shape)
+  proc Measure()                              -- la misura; si chiama prima di ogni disegno
+    width := Max(5, text.Len)
+    height := 4
+  end
+  func tui.Block! Draw() pure                 -- height righe larghe width colonne
+    result := tui.Block()
+    result.lines := tui.Center("O" + Chr(10) + "/|\" + Chr(10) + "/ \" + Chr(10) + text, Max(0, width))
+    result.styles := []
+  end
+end
+
+var tui.Canvas! c := tui.Canvas()
+c.Insert(Attore("Mario"))
+c.pointRow := 0
+c.pointCol := 16
+c.Insert(tui.Shape("Paga"))
+c.Insert(tui.Link(c.shapes[0], c.shapes[1], "usa"))
+? c.Text()
+```
+
+```output
+  O             ┌──────┐
+ /|\ ────usa────│ Paga │
+ / \            └──────┘
+Mario
+
+```
+
+`tui.HOLE` in un disegno è un buco: si vede quello che c'è sotto, e le linee arrivano fino al primo carattere vero. `tui.Center(testo, larghezza)` dà le righe di un testo, ognuna al centro.
+
+**Una linea**, `tui.Link(source, target, text := "", head := "", dashed := false)`, è una forma anche lei: si sceglie, si apre, si cancella. Segue le due forme quando si spostano. `head` è la
+punta verso `target`, quattro caratteri per i versi su, destra, giù e sinistra (`"^>v<"`, `"△▷▽◁"`). Fra due forme che si toccano non c'è posto e la linea non si vede; la scritta manca se coprirebbe la punta.
+
+Dopo `Undo` e `Redo` le forme sono **altri oggetti**, uguali a quelli di allora: un programma non tenga da parte una forma, la chieda a `Selected()` o a `shapes`. Per lo stesso motivo una forma non
+deve avere attributi che portano alla finestra o al `Canvas`: a ogni modifica ne verrebbe copiato tutto.
+
+`docs/casi uso con tui.cpl` è un editor di diagrammi dei casi d'uso fatto così: attori, casi d'uso, sistemi, note, i quattro collegamenti, le proprietà, il salvataggio e l'esportazione come testo.
+
+```
+./cpl2 --jit "docs/casi uso con tui" negozio.casi
 ```
 
 ## 3. Gli eventi
@@ -618,11 +747,11 @@ Nei controlli tuoi gli stili sono quelli definiti con `term.Style`: usa lettere 
 
 ## 13. Tutti i nomi
 
-- Classi: `Window`, `Rows`, `Columns`, `Frame`, `Label`, `Button`, `CheckBox`, `Field`, `TextArea`, `List`, `MenuBar`, `Menu`, `MenuItem`; per scriverne altre `Control`, `Panel` (la base di chi contiene controlli), `Block`.
+- Classi: `Window`, `Rows`, `Columns`, `Frame`, `Label`, `Button`, `CheckBox`, `Field`, `TextArea`, `Canvas` (con `Shape` e `Link`), `List`, `MenuBar`, `Menu`, `MenuItem`; per scriverne altre `Control`, `Panel` (la base di chi contiene controlli), `Block`.
 - `Window`: `title`, `grow`, `interval`, `closed`; `Add(controllo)`, `FocusOn(controllo)`, `Close()`; eventi `closing(cancel)`, `tick()`.
 - Ogni controllo: `top`, `left`, `width`, `height` (li decide chi lo contiene), `minWidth`, `minHeight`, `grow`, `fill`, `focused` (da leggere).
 - `MenuBar`: `menus`, `key`, `Open(i)`. `Menu`: `title`, `items`. `MenuItem`: `text`, `key`, `enabled`, `checked`, `Press()`, evento `chosen()`.
-- Funzioni: `Run`, `Play`, `Screen`, `Message`, `Confirm`, `Input`, `Choose`, `Theme`, `Clipboard`, `SetClipboard`, `Blank`, `Paste`, `Wrap(testo, larghezza)` (le righe di un testo, a capo fra le parole).
+- Funzioni: `Run`, `Play`, `Screen`, `Message`, `Confirm`, `Input`, `Choose`, `Theme`, `Clipboard`, `SetClipboard`, `Blank`, `Paste`, `Wrap(testo, larghezza)` (le righe di un testo, a capo fra le parole), `Center(testo, larghezza)`. Costante: `HOLE`.
 
 | errore | messaggio |
 |---|---|
@@ -637,6 +766,7 @@ quelli che lascia `not proved` sono quasi tutti su valori letti da array o da og
 
 - Sottomenu, tabelle, schede, una barra di avanzamento.
 - In `TextArea`: andare a capo da sola quando la riga è più larga, i numeri di riga, i colori secondo la sintassi, cercare all'indietro.
+- In `Canvas`: linee che girano intorno alle forme, o con i vertici scelti dall'utente; copiare e incollare forme; portare una forma davanti o dietro (si cambia l'ordine di `shapes`); scorrere da sola quando si trascina oltre il bordo.
 - Finestre da spostare o ridimensionare, e barre di scorrimento. Una finestra più grande dello schermo si taglia.
 - Selezionare testo in un `Field`, e gli appunti del sistema. Un testo incollato arriva come tanti tasti: in una `TextArea` senza `tabText` una tabulazione sposta il fuoco.
 - Togliere un controllo con un metodo: si può cambiare `controls`, ma `current` deve restare un suo indice o `-1`.

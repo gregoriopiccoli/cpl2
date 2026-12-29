@@ -1,16 +1,19 @@
       1 argument col of term.Draw not proved
       2 argument count of str.Left not proved
       1 argument count of str.Substr not proved
+      2 argument fill of term.Fit not proved
       1 argument name of term.Style not proved
       1 argument row of term.Draw not proved
       1 argument start of str.Substr not proved
-      1 argument text of term.Fit not proved
+      2 argument text of term.Fit not proved
       2 argument text of term.TextWidth not proved
-      3 argument width of term.Fit not proved
-      4 division by zero not proved
-      1 for each not proved
+      6 argument width of term.Fit not proved
+      2 argument x of math.Abs not proved
+      2 argument x of math.Sign not proved
+      5 division by zero not proved
+      6 for each not proved
       1 for r not proved
-     62 index not proved
+     84 index not proved
       2 invariant of ChoiceDialog not proved
       4 invariant of Columns not proved
       3 invariant of Dialog not proved
@@ -22,21 +25,30 @@
      32 invariant of TextArea not proved
       7 invariant of Window not proved
       1 member FocusOn of Control not proved
-     49 operand not proved
-    149 overflow not proved
-      5 post not proved
+      1 member Points of Shape not proved
+      1 member dashed of Shape not proved
+      2 member head of Shape not proved
+      1 member source of Shape not proved
+      1 member target of Shape not proved
+      2 member tui_celle of Shape not proved
+      2 member tui_scritta of Shape not proved
+    114 operand not proved
+    296 overflow not proved
+      6 post not proved
+      1 pre of Canvas.tui_linee not proved
       3 pre of MenuBar.tui_colonna not proved
-      7 pre of Paste not proved
+      8 pre of Paste not proved
       2 pre of TextArea.tui_pezzo not proved
       3 pre of TextArea.tui_sostituisci not proved
       3 pre of TextEdit.fine not proved
       1 pre of array.Insert not proved
-      2 pre of array.Remove not proved
+      4 pre of array.Remove not proved
+      2 pre of math.Sign not proved
       1 pre of smorza not proved
-      5 pre of str.At not proved
-      7 pre of str.Left not proved
-     14 pre of str.Substr not proved
-     23 pre of term.Fit not proved
+      6 pre of str.At not proved
+      8 pre of str.Left not proved
+     16 pre of str.Substr not proved
+     35 pre of term.Fit not proved
       1 pre of term.Key not proved
       3 pre of term.Style not proved
       1 pre of tui_caratteri not proved
@@ -44,57 +56,70 @@
       1 pre of tui_unisci not proved
       4 type of a not proved
       1 type of alti not proved
-      1 type of alto not proved
+      2 type of alto not proved
       1 type of attesa not proved
       1 type of b not proved
-      7 type of c not proved
-      2 type of c1 not proved
-      4 type of c2 not proved
-      5 type of col not proved
+     13 type of c not proved
+      4 type of c1 not proved
+      6 type of c2 not proved
+      2 type of chi not proved
+     10 type of col not proved
       1 type of cursore not proved
       2 type of d not proved
       2 type of da not proved
+      1 type of dc not proved
       1 type of dl not proved
+      1 type of dr not proved
       1 type of ds not proved
       3 type of e not proved
       1 type of first not proved
-      1 type of h not proved
-      4 type of height not proved
+      2 type of firstCol not proved
+      2 type of firstRow not proved
+      1 type of griglia not proved
+      2 type of h not proved
+      8 type of height not proved
       3 type of i not proved
       1 type of k not proved
       1 type of larghi not proved
-      1 type of largo not proved
+      3 type of largo not proved
       2 type of left not proved
-      3 type of lines not proved
+      5 type of lines not proved
       2 type of m not proved
-      1 type of n not proved
+      2 type of n not proved
       1 type of nuove not proved
-      4 type of p not proved
+      5 type of p not proved
       1 type of pagina not proved
+      1 type of pointCol not proved
+      1 type of pointRow not proved
       1 type of pos not proved
       1 type of prec not proved
       2 type of ps not proved
-      8 type of r not proved
-      2 type of r1 not proved
-      4 type of r2 not proved
-     18 type of result not proved
-      1 type of righe not proved
-      3 type of row not proved
-      2 type of s not proved
+     14 type of r not proved
+      3 type of r1 not proved
+      5 type of r2 not proved
+     27 type of result not proved
+      3 type of righe not proved
+      8 type of row not proved
+      5 type of s not proved
+      1 type of shape not proved
+      1 type of shapes not proved
       1 type of sl not proved
       1 type of sotto not proved
       1 type of ss not proved
       1 type of stile not proved
-      3 type of t not proved
-      4 type of testo not proved
+      1 type of styles not proved
+      7 type of t not proved
+      5 type of testo not proved
       2 type of text not proved
       1 type of top not proved
       1 type of tui_ac not proved
       2 type of tui_alto not proved
       1 type of tui_ar not proved
+      1 type of tui_dc not proved
+      1 type of tui_dr not proved
       1 type of tui_sx not proved
       1 type of v not proved
       1 type of viste not proved
-      6 type of w not proved
-      4 type of width not proved
-      2 type of x not proved
+      8 type of w not proved
+      8 type of width not proved
+      3 type of x not proved

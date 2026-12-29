@@ -8,6 +8,7 @@
 import term
 import time
 import file
+import math
 
 -- --- il disegno ---
 
@@ -1666,6 +1667,823 @@ func array[str]! Play(Window! w, array[str]! keys, int! width := 80, int! height
     finiti := false
   end
   result := mostrato.lines
+end
+
+-- --- un'area di lavoro con forme da spostare ---
+
+const str! HOLE := Chr(1)                   -- in un disegno di Shape: qui si vede quello che c'e' sotto
+
+-- una posizione nell'area, dentro limiti che nessuna somma supera
+func int! tui_pos(int! n) pure local >> result >= -1000000000 and result <= 1000000000
+  result := iif(n < -1000000000, -1000000000, iif(n > 1000000000, 1000000000, n))
+end
+
+func int! tui_largo(array[str]! righe) pure local >> result >= 0
+  result := 0
+  for each str! r in righe
+    result := Max(result, term.TextWidth(r))
+  end
+end
+
+-- le righe di un testo, ognuna al centro di width colonne
+func array[str]! Center(str! text, int! width) pure width >= 0 and width <= 1000000 >>
+  var array[str]! righe := []
+  for each str! r in Wrap(text)
+    righe.Append(term.Fit(term.Fit("", tui_colonne((width - term.TextWidth(r)) div 2)) + r, width))
+  end
+  result := righe
+end
+
+-- come Paste, ma i HOLE non coprono, e l'angolo puo' stare fuori da ogni lato
+proc tui_sopra(Block! dest, Block! src, int! row, int! col, str! stile := "") pure local
+  pre src.lines <> nil and src.styles <> nil
+  var Block! b := Block()
+  for each str! t, int! i in src.lines
+    var str! s := iif(stile <> "", term.Fit("", t.Len, stile), iif(i < src.styles.Len, term.Fit(src.styles[i], t.Len), term.Fit("", t.Len)))
+    var int! c := col
+    if c < 0
+      var int! n := tui_caratteri(t, tui_colonne(-c))
+      c := c + term.TextWidth(t.Left(n))
+      t := t.Substr(n)
+      s := s.Substr(n)
+      if c < 0 and t <> ""                  -- un carattere largo a meta' del bordo
+        t := " " + t.Substr(1)
+      end
+      c := 0
+    end
+    while t <> ""
+      var int! p := t.At(HOLE)
+      if p = 0
+        t := t.Substr(1)
+        s := s.Substr(1)
+        c := c + 1
+      else
+        var int! n := iif(p < 0, t.Len, p)
+        b.lines := [t.Left(n)]
+        b.styles := [s.Left(n)]
+        Paste(dest, b, row + i, tui_colonne(c))
+        c := c + term.TextWidth(t.Left(n))
+        t := t.Substr(n)
+        s := s.Substr(n)
+      end
+    end
+  end
+end
+
+-- una forma: di suo un riquadro con un testo. Chi ne deriva ridefinisce Draw, e Measure se ha un'altra misura.
+-- Una forma non tiene riferimenti alla finestra o al Canvas: per annullare se ne fanno copie
+class Shape
+  var str! text := ""
+  var int! row := 0, col := 0               -- l'angolo in alto a sinistra, nell'area intera
+  var int! width := 3, height := 3
+  var str! style := " "                     -- una lettera di term.Style
+  var bool! selected := false
+  var bool! resizable := false              -- la misura la decide l'utente, dall'angolo in basso a destra
+  var bool! container := false              -- sta dietro, si prende dal bordo, e porta con se' quello che contiene
+  proc Init(str! text := "")
+    this.text := text
+    Measure()
+  end
+  -- aggiorna width e height. Si chiama prima di ogni disegno
+  proc Measure()
+    var array[str]! righe := Wrap(text)
+    var int! w := tui_largo(righe) + 4
+    if resizable
+      width := Max(width, iif(container, w + 2, w))
+      height := Max(height, iif(container, 3, righe.Len + 2))
+    else
+      width := w
+      height := righe.Len + 2
+    end
+  end
+  -- height righe larghe width colonne
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    if container
+      result.lines := [term.Fit("", tui_colonne(width), HOLE) for each str! x in result.lines]
+      tui_incornicia(result, text)
+    else
+      tui_incornicia(result, "")
+      var Block! b := Block()
+      b.lines := Center(text, tui_colonne(width - 2))
+      b.styles := []
+      Paste(result, b, 1, 1)
+    end
+    result.styles := [term.Fit("", x.Len, style) for each str! x in result.lines]
+  end
+  -- quel punto dell'area e' della forma?
+  func bool! Contains(int! row, int! col) pure
+    var int! r := tui_pos(row) - tui_pos(this.row)
+    var int! c := tui_pos(col) - tui_pos(this.col)
+    result := r >= 0 and r < height and c >= 0 and c < width
+    if result and container
+      result := r = 0 or r = height - 1 or c = 0 or c = width - 1
+    end
+  end
+  func bool! tui_dentro(int! row, int! col, int! width, int! height) pure
+    result := this.row >= row and this.col >= col
+    result := result and tui_pos(this.row) + tui_pos(this.height) <= tui_pos(row) + tui_pos(height)
+    result := result and tui_pos(this.col) + tui_pos(this.width) <= tui_pos(col) + tui_pos(width)
+  end
+  -- la riga, o la colonna, dove una linea che arriva da quel verso (1 da destra o da sotto, -1 dall'altra parte) tocca il disegno
+  func int! tui_bordoCol(int! r, int! verso) pure
+    var array[str]! righe := (Draw()).lines
+    var str! t := iif(r >= row and r - row < righe.Len, righe[r - row], "")      -- un Draw puo' dare meno righe di height
+    var int! n := 0
+    while n < t.Len and t.Substr(iif(verso < 0, n, t.Len - 1 - n), 1) = HOLE
+      n := n + 1
+    end
+    n := iif(n = t.Len, 0, n)
+    result := iif(verso < 0, col + n, col + width - 1 - n)
+  end
+  func int! tui_bordoRiga(int! c, int! verso) pure
+    var array[str]! t := (Draw()).lines
+    var int! n := 0
+    while n < t.Len and tui_vuoto(t[iif(verso < 0, n, t.Len - 1 - n)], c - col)
+      n := n + 1
+    end
+    n := iif(n = t.Len, 0, n)
+    result := iif(verso < 0, row + n, row + height - 1 - n)
+  end
+end
+
+func bool! tui_vuoto(str! riga, int! c) pure local
+  result := riga.Substr(tui_caratteri(riga, tui_colonne(c)), 1) = HOLE
+end
+
+-- un punto della parte che due tratti hanno in comune, se si puo' il centro di uno dei due; -1 se non ne hanno
+func int! tui_comune(int! a, int! lungoA, int! b, int! lungoB) pure local
+  pre tui_pos(a) = a and tui_pos(b) = b and tui_pos(lungoA) = lungoA and tui_pos(lungoB) = lungoB
+  var int! da := Max(a, b)
+  var int! fino := Min(a + lungoA, b + lungoB) - 1
+  var int! ca := a + lungoA div 2
+  var int! cb := b + lungoB div 2
+  result := iif(da > fino, -1, iif(cb >= da and cb <= fino, cb, iif(ca >= da and ca <= fino, ca, da + (fino - da) div 2)))
+end
+
+-- una linea fra due forme, che le segue quando si spostano. text e' scritto in mezzo
+class Link(Shape)
+  var Shape! source
+  var Shape! target
+  var bool! dashed := false
+  var str! head := ""                       -- la punta verso target: quattro caratteri, su destra giu' sinistra, come "^>v<"
+  proc Init(Shape! source, Shape! target, str! text := "", str! head := "", bool! dashed := false)
+    this.source := source
+    this.target := target
+    this.text := text
+    this.head := head
+    this.dashed := dashed
+  end
+  proc Measure()
+  end
+  func Block! Draw() pure                   -- lo disegna il Canvas: le linee che si toccano si uniscono
+    result := Blank(0, 0)
+  end
+  -- i vertici |riga, colonna|, dal bordo di source a quello di target; vuoto se non c'e' posto per una linea
+  func array[tuple[int!, int!]!]! Points() pure
+    var Shape! a := source
+    var Shape! b := target
+    var int! versoC := iif(b.col >= a.col + a.width, 1, iif(a.col >= b.col + b.width, -1, 0))
+    var int! versoR := iif(b.row >= a.row + a.height, 1, iif(a.row >= b.row + b.height, -1, 0))
+    var int! spazioC := iif(versoC > 0, b.col - a.col - a.width, a.col - b.col - b.width)
+    var int! spazioR := iif(versoR > 0, b.row - a.row - a.height, a.row - b.row - b.height)
+    result := []
+    if versoC <> 0 and spazioC > 0 and (spazioC >= 3 or versoR = 0 or spazioR <= 0)
+      var int! r := tui_comune(a.row, a.height, b.row, b.height)
+      var int! ra := iif(r >= 0, r, a.row + a.height div 2)
+      var int! rb := iif(r >= 0, r, b.row + b.height div 2)
+      var int! ca := a.tui_bordoCol(ra, versoC)
+      var int! cb := b.tui_bordoCol(rb, -versoC)
+      var int! m := iif(versoC > 0, a.col + a.width + (spazioC - 1) div 2, b.col + b.width + (spazioC - 1) div 2)
+      result := iif(ra = rb, [|ra, ca|, |rb, cb|], [|ra, ca|, |ra, m|, |rb, m|, |rb, cb|])
+    elseif versoR <> 0 and spazioR > 0
+      var int! c := tui_comune(a.col, a.width, b.col, b.width)
+      var int! ca := iif(c >= 0, c, a.col + a.width div 2)
+      var int! cb := iif(c >= 0, c, b.col + b.width div 2)
+      var int! ra := a.tui_bordoRiga(ca, versoR)
+      var int! rb := b.tui_bordoRiga(cb, -versoR)
+      var int! m := iif(versoR > 0, a.row + a.height + (spazioR - 1) div 2, b.row + b.height + (spazioR - 1) div 2)
+      result := iif(ca = cb, [|ra, ca|, |rb, cb|], [|ra, ca|, |m, ca|, |m, cb|, |rb, cb|])
+    end
+  end
+  -- le celle |riga, colonna, lati| fra i due bordi, esclusi. Lati: 1 su, 2 destra, 4 giu', 8 sinistra
+  func array[tuple[int!, int!, int!]!]! tui_celle() pure
+    var array[tuple[int!, int!]!]! p := Points()
+    var array[tuple[int!, int!, int!]!]! celle := []
+    var int! entra := 0
+    var bool! prima := true
+    for int i := 1 to p.Len - 1
+      var int! r := p[i - 1][0]
+      var int! c := p[i - 1][1]
+      var int! dr := math.Sign(p[i][0] - r)
+      var int! dc := math.Sign(p[i][1] - c)
+      var int! lato := iif(dr < 0, 1, iif(dc > 0, 2, iif(dr > 0, 4, 8)))
+      if dr = 0 or dc = 0                   -- solo tratti dritti
+        while r <> p[i][0] or c <> p[i][1]
+          if not prima
+            celle.Append(|r, c, entra + lato|)
+          end
+          prima := false
+          entra := iif(lato > 2, lato div 4, lato * 4)
+          r := r + dr
+          c := c + dc
+        end
+      end
+    end
+    result := celle
+  end
+  -- |riga, colonna| dove comincia il testo: in mezzo al tratto piu' lungo; nil se non c'e', o se coprirebbe la punta
+  func tuple[int!, int!] tui_scritta() pure
+    var array[tuple[int!, int!]!]! p := Points()
+    var int! lungo := -1
+    if text <> ""
+      for int i := 1 to p.Len - 1
+        var int! n := Max(math.Abs(p[i][0] - p[i - 1][0]), math.Abs(p[i][1] - p[i - 1][1]))
+        if n > lungo
+          lungo := n
+          result := |(p[i][0] + p[i - 1][0]) div 2, Max(0, (p[i][1] + p[i - 1][1] + 1 - term.TextWidth(text)) div 2)|
+        end
+      end
+      var array[tuple[int!, int!, int!]!]! x := tui_celle()
+      if head <> "" and x.Len > 0 and result <> nil
+        var tuple[int!, int!, int!]! u := x[x.Len - 1]
+        result := iif(u[0] = result[0] and u[1] >= result[1] and u[1] < result[1] + term.TextWidth(text), nil, result)
+      end
+    end
+  end
+  func bool! Contains(int! row, int! col) pure
+    var tuple[int!, int!] s := tui_scritta()
+    result := exists tuple[int!, int!, int!]! x in tui_celle() : x[0] = row and x[1] = col
+    if s <> nil
+      result := result or row = s[0] and col >= s[1] and col < s[1] + term.TextWidth(text)
+    end
+  end
+end
+
+-- i lati di due linee che passano dalla stessa cella
+func int! tui_unisciLati(int! a, int! b) pure local a >= 0 and b >= 0 >>
+  result := a
+  for each int! l in [1, 2, 4, 8, 16, 32]   -- 16 linea continua, 32 scelta
+    if (b div l) mod 2 = 1 and (a div l) mod 2 = 0
+      result := result + l
+    end
+  end
+end
+
+-- com'era tutto prima di una modifica
+class CanvasState
+  var array[Shape]! forme := []
+  var int! versione := 0
+end
+
+-- shapes sono le forme, quelle davanti per ultime; i container stanno comunque dietro a tutto, e le linee dietro alle altre.
+-- L'area non ha un limite in basso e a destra. Il punto e' dove si e' fatto click, o dove porta il cursore
+class Canvas(Control)
+  var array[Shape]! shapes := []
+  var int! firstRow := 0, firstCol := 0     -- l'angolo dell'area che si vede
+  var int! pointRow := 0, pointCol := 0
+  var bool! connecting := false             -- si stanno scegliendo le due forme da collegare
+  var Shape tui_primo                       -- la prima delle due
+  var str! tui_modo := ""                   -- cosa fa il mouse: apri, sposta, misura, riquadro, collega
+  var Shape tui_preso
+  var array[Shape]! tui_mossi := []
+  var int! tui_r := 0, tui_c := 0           -- dove si e' premuto
+  var int! tui_dr := 0, tui_dc := 0         -- quanto si e' gia' spostato
+  var int! tui_qr := 0, tui_qc := 0         -- l'altro angolo del riquadro
+  var bool! tui_cambiato := false           -- questo trascinamento ha gia' modificato qualcosa
+  var bool! tui_insieme := false            -- l'ultima modifica e' uno spostamento con le frecce: il prossimo si unisce
+  var array[CanvasState]! tui_fatte := []
+  var array[CanvasState]! tui_disfatte := []
+  var int! tui_versione := 0, tui_ultima := 0, tui_salvata := 0
+  event changed()
+  event opened(Shape! shape)
+  event connected(Shape! source, Shape! target)
+
+  proc Init(int! width := 40, int! height := 12)
+    minWidth := width
+    minHeight := height
+    grow := true
+    fill := true
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  proc Measure()
+    for each Shape! s in shapes
+      s.Measure()
+    end
+  end
+
+  -- --- le forme ---
+
+  -- mette altre forme al posto di quelle che ci sono, senza niente da annullare e senza eventi
+  proc Load(array[Shape]! shapes)
+    this.shapes := shapes
+    tui_fatte := []
+    tui_disfatte := []
+    tui_versione := 0
+    tui_ultima := 0
+    tui_salvata := 0
+    firstRow := 0
+    firstCol := 0
+    pointRow := 0
+    pointCol := 0
+    tui_ferma()
+  end
+  proc tui_ferma()
+    connecting := false
+    tui_primo := nil
+    tui_preso := nil
+    tui_modo := ""
+    tui_mossi := []
+    tui_insieme := false
+  end
+  -- da chiamare prima di cambiare una forma dal programma: Undo torna a questo momento
+  proc Checkpoint()
+    tui_disfatte := []
+    tui_fatte.Append(tui_stato(shapes.Clone()))
+    if tui_fatte.Len > 200
+      tui_fatte.Remove(0)
+    end
+    tui_ultima := tui_ultima + 1
+    tui_versione := tui_ultima
+    tui_insieme := false
+  end
+  func CanvasState! tui_stato(array[Shape]! forme)
+    result := CanvasState()
+    result.forme := forme
+    result.versione := tui_versione
+  end
+  -- dopo Undo e Redo le forme sono altri oggetti, uguali a quelli di allora
+  func bool! Undo()
+    result := tui_fatte.Len > 0
+    if result
+      tui_disfatte.Append(tui_stato(shapes))
+      tui_torna(tui_fatte.Remove(tui_fatte.Len - 1))
+    end
+  end
+  func bool! Redo()
+    result := tui_disfatte.Len > 0
+    if result
+      tui_fatte.Append(tui_stato(shapes))
+      tui_torna(tui_disfatte.Remove(tui_disfatte.Len - 1))
+    end
+  end
+  proc tui_torna(CanvasState! s)
+    tui_ferma()
+    shapes := s.forme
+    tui_versione := s.versione
+    changed()
+  end
+  -- come in TextArea
+  func bool! get_modified() pure
+    result := tui_versione <> tui_salvata
+  end
+  proc set_modified(bool! modified)
+    tui_salvata := iif(modified, -1, tui_versione)
+  end
+
+  -- aggiunge una forma nel punto, e la sceglie; il punto va sotto, per la prossima. Un Link sta fra le sue due forme
+  proc Insert(Shape! shape)
+    Checkpoint()
+    shape.Measure()
+    if not (shape is Link)
+      shape.row := Max(0, pointRow)
+      shape.col := Max(0, pointCol)
+      pointRow := shape.row + shape.height + 1
+    end
+    shapes.Append(shape)
+    Select(shape)
+    tui_mostra(shape)
+    changed()
+  end
+  -- toglie le forme scelte e le linee che arrivano a loro; false se non ce ne sono
+  func bool! Delete()
+    result := exists Shape! s in shapes : s.selected
+    if result
+      Checkpoint()
+      tui_ferma()
+      shapes := [s for each Shape! s in shapes with not tui_via(s)]
+      changed()
+    end
+  end
+  func bool! tui_via(Shape! s) pure
+    result := s.selected
+    if not result and (s is Link)
+      var Link! l := s
+      result := l.source.selected or l.target.selected
+    end
+  end
+  func array[Shape]! Selected() pure
+    result := [s for each Shape! s in shapes with s.selected]
+  end
+  -- sceglie una forma sola; nil nessuna
+  proc Select(Shape shape)
+    for each Shape! s in shapes
+      s.selected := false
+    end
+    if shape <> nil
+      shape.selected := true
+    end
+  end
+  proc SelectAll()
+    for each Shape! s in shapes
+      s.selected := true
+    end
+  end
+  -- la forma che si vede in quel punto dell'area; nil se non c'e'
+  func Shape ShapeAt(int! row, int! col) pure
+    for int strato := 1 to 3
+      for each Shape! s in shapes
+        if tui_strato(s) = strato
+          if s.Contains(row, col)
+            result := s
+          end
+        end
+      end
+    end
+  end
+  func int! tui_strato(Shape! s) pure
+    result := iif(s.container, 1, iif((s is Link), 2, 3))
+  end
+  -- fa scegliere due forme, con due click o trascinando dall'una all'altra; poi parte connected
+  proc Connect()
+    tui_ferma()
+    Select(nil)
+    connecting := true
+  end
+
+  -- --- spostare ---
+
+  -- le forme che si muovono: quelle scelte e quello che sta nei container scelti
+  func array[Shape]! tui_daMuovere() pure
+    var array[Shape]! r := []
+    for each Shape! s in shapes
+      if not (s is Link)
+        if s.selected or (exists Shape! k in shapes : k.container and k.selected and k <> s and s.tui_dentro(k.row, k.col, k.width, k.height))
+          r.Append(s)
+        end
+      end
+    end
+    result := r
+  end
+  -- sposta tutto insieme, senza uscire in alto o a sinistra: |righe, colonne| di quanto si e' mosso
+  func tuple[int!, int!]! tui_sposta(array[Shape]! chi, int! dr, int! dc)
+    var int! r := dr
+    var int! c := dc
+    for each Shape! s in chi
+      r := Max(r, -s.row)
+      c := Max(c, -s.col)
+    end
+    for each Shape! s in chi
+      s.row := s.row + r
+      s.col := s.col + c
+    end
+    result := |r, c|
+  end
+  proc tui_trascina(int! row, int! col)
+    var int! dr := tui_pos(row) - tui_pos(tui_r)
+    var int! dc := tui_pos(col) - tui_pos(tui_c)
+    if tui_modo = "apri" and (dr <> 0 or dc <> 0)
+      tui_modo := "sposta"
+    end
+    if tui_modo = "riquadro"
+      tui_qr := row
+      tui_qc := col
+    elseif (tui_modo = "sposta" or tui_modo = "misura") and (dr <> tui_dr or dc <> tui_dc)
+      if not tui_cambiato
+        Checkpoint()                        -- le copie vanno da parte: tui_preso resta quella che si vede
+        tui_cambiato := true
+        tui_mossi := tui_daMuovere()
+      end
+      if tui_modo = "sposta"
+        var tuple[int!, int!]! fatto := tui_sposta(tui_mossi, dr - tui_dr, dc - tui_dc)
+        tui_dr := tui_dr + fatto[0]
+        tui_dc := tui_dc + fatto[1]
+      elseif tui_preso <> nil
+        tui_preso.width := Max(3, col - tui_preso.col + 1)
+        tui_preso.height := Max(3, row - tui_preso.row + 1)
+      end
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    var int! r := tui_pos(row) + tui_pos(firstRow)
+    var int! c := tui_pos(col) + tui_pos(firstCol)
+    result := true
+    if key = "click" or key = "ctrl-click" or key = "shift-click"
+      tui_premi(r, c, key <> "click")
+    elseif key = "drag"
+      tui_trascina(r, c)
+    elseif key = "release"
+      tui_lascia(r, c)
+    elseif key = "wheel-up" or key = "wheel-down"
+      firstRow := firstRow + iif(key = "wheel-up", -3, 3)      -- Arrange li rimette nei limiti
+    elseif key.Right(8) = "wheel-up" or key.Right(10) = "wheel-down"
+      firstCol := firstCol + iif(key.Right(8) = "wheel-up", -6, 6)
+    else
+      result := false
+    end
+  end
+  proc tui_premi(int! row, int! col, bool! aggiungi)
+    var Shape s := ShapeAt(row, col)
+    pointRow := row
+    pointCol := col
+    tui_r := row
+    tui_c := col
+    tui_qr := row
+    tui_qc := col
+    tui_dr := 0
+    tui_dc := 0
+    tui_cambiato := false
+    tui_insieme := false
+    tui_modo := ""
+    tui_preso := s
+    if connecting
+      tui_collega(s)
+    elseif s = nil
+      if not aggiungi
+        Select(nil)
+      end
+      tui_modo := "riquadro"
+    elseif aggiungi
+      s.selected := not s.selected
+    elseif s.selected
+      tui_modo := iif(s.resizable and row = s.row + s.height - 1 and col = s.col + s.width - 1, "misura", "apri")
+    else
+      Select(s)
+      tui_modo := "sposta"
+    end
+  end
+  proc tui_collega(Shape s)
+    var Shape a := tui_primo
+    if s = nil or (s is Link)
+      tui_ferma()                           -- un click altrove rinuncia
+      Select(nil)
+    elseif a = nil
+      tui_primo := s
+      Select(s)
+      tui_modo := "collega"
+    elseif a <> s
+      tui_ferma()
+      connected(a, s)
+    end
+  end
+  proc tui_lascia(int! row, int! col)
+    var str! modo := tui_modo
+    var Shape s := tui_preso
+    tui_modo := ""
+    tui_preso := nil
+    tui_mossi := []
+    if modo = "apri" and s <> nil
+      opened(s)
+    elseif modo = "collega" and connecting
+      var Shape x := ShapeAt(row, col)      -- trascinando; lasciato sulla prima si aspetta un altro click
+      if x <> nil and not (x is Link)
+        tui_collega(x)
+      end
+    elseif modo = "riquadro" and (tui_qr <> tui_r or tui_qc <> tui_c)
+      for each Shape! x in shapes
+        if not (x is Link)
+          if x.tui_dentro(Min(tui_r, tui_qr), Min(tui_c, tui_qc), math.Abs(tui_c - tui_qc) + 1, math.Abs(tui_r - tui_qr) + 1)
+            x.selected := true
+          end
+        end
+      end
+    elseif tui_cambiato
+      changed()
+    end
+    tui_cambiato := false
+  end
+
+  -- --- tasti ---
+
+  func bool! Key(str! key)
+    var bool! scelte := (exists Shape! s in shapes : s.selected) and not connecting
+    var int! m := key.At("shift-")
+    var str! k := iif(m = 0, key.Substr(6), key)
+    var int! passo := iif(k.At("ctrl-") = 0, 5, 1)
+    var int! dr := iif(k = "up" or k = "ctrl-up", -passo, iif(k = "down" or k = "ctrl-down", passo, 0))
+    var int! dc := iif(k = "left" or k = "ctrl-left", -passo, iif(k = "right" or k = "ctrl-right", passo, 0))
+    result := true
+    if dr <> 0 or dc <> 0
+      if not scelte
+        pointRow := Max(0, pointRow + dr)
+        pointCol := Max(0, pointCol + dc)
+        tui_vedi(pointRow, pointCol, 1, 1)
+      else
+        tui_conFrecce(dr, dc, m = 0)
+      end
+    elseif key = "delete" or key = "backspace"
+      result := Delete()
+    elseif key = "enter" or key = " "
+      if scelte
+        var array[Shape]! x := Selected()
+        opened(x[0])
+      elseif connecting
+        tui_collega(ShapeAt(pointRow, pointCol))
+      else
+        Select(ShapeAt(pointRow, pointCol))
+      end
+    elseif key = "ctrl-a"
+      SelectAll()
+    elseif key = "ctrl-u" or key = "ctrl-z"
+      Undo()
+    elseif key = "ctrl-y"
+      Redo()
+    elseif key = "esc" and (scelte or connecting)
+      tui_ferma()
+      Select(nil)
+    else
+      result := false
+    end
+  end
+  proc tui_conFrecce(int! dr, int! dc, bool! misura)
+    var array[Shape]! chi := tui_daMuovere()
+    if misura
+      chi := [s for each Shape! s in shapes with s.selected and s.resizable]
+    end
+    if chi.Len > 0
+      if not tui_insieme
+        Checkpoint()
+      end
+      if misura
+        for each Shape! s in chi
+          s.width := Max(3, s.width + dc)
+          s.height := Max(3, s.height + dr)
+        end
+      else
+        tui_sposta(chi, dr, dc)
+      end
+      tui_insieme := true
+      tui_mostra(chi[0])
+      changed()
+    end
+  end
+
+  -- --- sullo schermo ---
+
+  proc tui_mostra(Shape! s)
+    if not (s is Link)
+      tui_vedi(s.row, s.col, s.height, s.width)
+    end
+  end
+  -- scorre quanto basta perche' quel rettangolo si veda
+  proc tui_vedi(int! row, int! col, int! alto, int! largo)
+    if height > 0 and width > 0
+      firstRow := Min(Max(firstRow, tui_pos(row) + tui_pos(alto) - tui_pos(height)), row)
+      firstCol := Min(Max(firstCol, tui_pos(col) + tui_pos(largo) - tui_pos(width)), col)
+    end
+  end
+  -- |riga, colonna, righe, colonne| di quello che c'e'
+  func tuple[int!, int!, int!, int!]! tui_estensione() pure
+    var int! r1 := 1000000
+    var int! c1 := 1000000
+    var int! r2 := 0
+    var int! c2 := 0
+    for each Shape! s in shapes
+      if (s is Link)
+        var Link! l := s
+        var tuple[int!, int!] t := l.tui_scritta()
+        if t <> nil
+          c1 := Min(c1, t[1])
+          c2 := Max(c2, t[1] + term.TextWidth(l.text))
+        end
+      else
+        r1 := Min(r1, s.row)
+        c1 := Min(c1, s.col)
+        r2 := Max(r2, s.row + s.height)
+        c2 := Max(c2, s.col + s.width)
+      end
+    end
+    result := |Min(r1, r2), Min(c1, c2), Max(0, r2 - r1), Max(0, c2 - c1)|
+  end
+  proc Arrange()
+    var tuple[int!, int!, int!, int!]! e := tui_estensione()
+    firstRow := tui_fra(firstRow, 0, Max(Max(0, e[0] + e[2] - height div 2), pointRow))
+    firstCol := tui_fra(firstCol, 0, Max(Max(0, e[1] + e[3] - width div 2), pointCol))
+  end
+  -- il disegno di una parte dell'area
+  func Block! tui_parte(int! row, int! col, int! largo, int! alto, bool! scelte) pure
+    result := Blank(tui_colonne(largo), alto)
+    for int strato := 1 to 3
+      if strato = 2
+        tui_linee(result, row, col, tui_colonne(largo), scelte)
+      else
+        for each Shape! s in shapes
+          if tui_strato(s) = strato and s.row < row + alto and s.row + s.height > row and s.col < col + largo and s.col + s.width > col
+            tui_sopra(result, s.Draw(), s.row - row, s.col - col, iif(scelte and s.selected, iif(focused, "F", "S"), ""))
+            if scelte and s.selected and s.resizable
+              tui_segno(result, "◢", s.row + s.height - 1 - row, s.col + s.width - 1 - col, iif(focused, "F", "S"))
+            end
+          end
+        end
+      end
+    end
+  end
+  proc tui_segno(Block! dest, str! testo, int! row, int! col, str! stile) pure
+    var Block! b := Block()
+    b.lines := [testo]
+    b.styles := []
+    tui_sopra(dest, b, row, col, stile)
+  end
+  proc tui_linee(Block! dest, int! row, int! col, int! largo, bool! scelte) pure
+    pre dest.lines <> nil and dest.styles <> nil
+    var array[any]! griglia := [nil for each str! x in dest.lines]
+    var array[int]! vuota := []
+    var str! acceso := iif(focused, "F", "S")
+    for int k := 1 to largo
+      vuota.Append(0)
+    end
+    for each Shape! s in shapes
+      if (s is Link)
+        var Link! l := s
+        for each tuple[int!, int!, int!]! x in l.tui_celle()
+          var int! r := x[0] - row
+          var int! c := x[1] - col
+          if r >= 0 and r < griglia.Len and c >= 0 and c < largo
+            if griglia[r] = nil
+              griglia[r] := vuota.Clone()
+            end
+            griglia[r][c] := tui_unisciLati(griglia[r][c], x[2] + iif(l.dashed, 0, 16) + iif(scelte and l.selected, 32, 0))
+          end
+        end
+      end
+    end
+    var Block! b := Block()
+    for each any riga, int! r in griglia
+      if riga <> nil
+        var str! t := ""
+        var str! st := ""
+        for each int! v in riga
+          var int! lati := v mod 16
+          t := t + iif(v = 0, HOLE, iif((v div 16) mod 2 = 0 and lati = 5, "╎", iif((v div 16) mod 2 = 0 and lati = 10, "╌", (" ╵╶└╷│┌├╴┘─┴┐┤┬┼").Substr(lati, 1))))
+          st := st + iif(v >= 32, acceso, " ")
+        end
+        b.lines := [t]
+        b.styles := [st]
+        tui_sopra(dest, b, r, 0)
+      end
+    end
+    for each Shape! s in shapes             -- le punte e le scritte sopra tutte le linee
+      if (s is Link)
+        var Link! l := s
+        var str! stile := iif(scelte and l.selected, acceso, l.style)
+        var tuple[int!, int!] t := l.tui_scritta()
+        if t <> nil
+          tui_segno(dest, l.text, t[0] - row, t[1] - col, stile)
+        end
+        if l.head <> ""
+          var array[tuple[int!, int!, int!]!]! x := l.tui_celle()
+          var array[tuple[int!, int!]!]! p := l.Points()
+          if x.Len > 0
+            var tuple[int!, int!, int!]! u := x[x.Len - 1]
+            var tuple[int!, int!]! f := p[p.Len - 1]
+            tui_segno(dest, l.head.Substr(iif(f[0] < u[0], 0, iif(f[1] > u[1], 1, iif(f[0] > u[0], 2, 3))), 1), u[0] - row, u[1] - col, stile)
+          end
+        end
+      end
+    end
+  end
+  func Block! Draw() pure
+    result := tui_parte(firstRow, firstCol, width, height, true)
+    if tui_modo = "riquadro" and (tui_r <> tui_qr or tui_c <> tui_qc)
+      var int! w := math.Abs(tui_c - tui_qc) - 1
+      var int! h := math.Abs(tui_r - tui_qr) + 1
+      var Block! b := Block()
+      b.styles := []
+      b.lines := [term.Fit("", tui_colonne(w + 2), "·")]
+      for int i := 2 to h - 1
+        b.lines.Append(iif(w < 0, "·", "·" + term.Fit("", tui_colonne(w), HOLE) + "·"))
+      end
+      if h > 1
+        b.lines.Append(b.lines[0])
+      end
+      tui_sopra(result, b, Min(tui_r, tui_qr) - firstRow, Min(tui_c, tui_qc) - firstCol)
+    end
+  end
+  func tuple[int, int] Cursor() pure
+    if focused and (connecting or not (exists Shape! s in shapes : s.selected))
+      result := |pointRow - firstRow, pointCol - firstCol|
+    end
+  end
+  -- tutto il disegno come testo, senza gli spazi in fondo alle righe
+  func str! Text()
+    Measure()
+    var tuple[int!, int!, int!, int!]! e := tui_estensione()
+    var Block! b := tui_parte(e[0], e[1], e[3], e[2], false)
+    var array[str]! righe := []
+    for each str! r in b.lines
+      var int! n := r.Len
+      while n > 0 and r.Substr(Max(0, n - 1), 1) = " "
+        n := n - 1
+      end
+      righe.Append(r.Left(n) + Chr(10))
+    end
+    result := ""
+    for each str! r in righe
+      result := result + r
+    end
+  end
 end
 
 -- --- i menu ---
