@@ -20,14 +20,14 @@ func str! insieme(array[str]! a)
   end
 end
 func array[str]! chiave(str! t)
-  result := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_table_info(?) where pk > 0 order by pk", t).Rows()]
+  result := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_table_info(?) where pk > 0 order by pk", t)]
 end
 -- le chiavi esterne che stanno dentro la chiave primaria, o la coprono tutta (un Master weak): "colonne -> tabella"
 func dict[str]! padri(str! t)
   var array[str]! pk := chiave(t)
   var dict[any]! col := {}
   var dict[str]! tab := {}
-  for each dict[any]! r in db.Query[dict[any]]("select id, [table] as t, [from] as c from pragma_foreign_key_list(?) order by id, seq", t).Rows()
+  for each dict[any]! r in db.Query[dict[any]]("select id, [table] as t, [from] as c from pragma_foreign_key_list(?) order by id, seq", t)
     if not col.Has(r["id"])
       col[r["id"]] := []
     end

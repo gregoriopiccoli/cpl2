@@ -1,6 +1,6 @@
       4 for each not proved
       1 for i not proved
-     21 operand not proved
+     20 operand not proved
       7 overflow not proved
       1 pre of MakeClockTime not proved
       1 pre of MakeDate not proved

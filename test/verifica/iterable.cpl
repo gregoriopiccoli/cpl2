@@ -1,0 +1,116 @@
+-- change iterable: for each su un'istanza, un file, un tipo che non si conosce
+import file
+class Conta <Iterable[int]>
+  var int! n := 0
+  func int! Next()
+    n := n + 1
+    result := n
+  end
+  func bool! Eof()
+    result := n >= 3
+  end
+  proc Close()
+    n := 3
+  end
+end
+class Molle(Conta)
+end
+class Largo <Iterable[int]>
+  func int! Next()
+    result := 1
+  end
+  func bool Eof()
+    result := true
+  end
+  proc Close()
+  end
+end
+class P
+end
+var int! g := 0
+proc esatta()
+  var int! s := 0
+  for each int! x in Conta()
+    s := x
+  end
+end
+proc par(Conta! c)
+  for each int! x in c
+    ? x
+  end
+end
+proc nullo(Conta c)
+  for each int! x in c
+    ? x
+  end
+end
+proc derivata()
+  for each int! x in Molle()
+    ? x
+  end
+end
+proc largo()
+  for each int! x in Largo()
+    ? x
+  end
+end
+proc no()
+  for each any x in P()
+    ? x
+  end
+end
+proc forse(P! p)
+  g := 1
+  for each any x in p
+    ? x
+  end
+  assert g = 1
+end
+proc globale(Conta! c)
+  g := 1
+  for each int! x in c
+  end
+  assert g = 1
+end
+proc righe()
+  var file.MemFile! m := file.MemFile()
+  m.SetText("a")
+  g := 1
+  for each any x in m
+    assert x <> nil
+    m.Close()
+  end
+  assert g = 1
+end
+proc chiuso()
+  for each str! x in file.MemFile()
+    ? x
+  end
+end
+proc chiave(Conta! c)
+  for each any x, any k in c
+    ? x
+  end
+end
+proc d(file.File! f)
+  for each str! x in f
+    ? x
+  end
+end
+proc e(Iterable[str]! r)
+  for each str! x in r
+    ? x
+  end
+end
+-- un file chiuso
+proc chiusoFile()
+  var file.File! f := file.File()
+  for each str! x in f
+    ? x
+  end
+end
+-- Next di un file, come Read
+proc dopo()
+  var file.File! f := file.File()
+  f.Next()
+end

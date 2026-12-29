@@ -143,7 +143,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `default of x` | `var default T x` con un tipo che certamente non ha un valore vuoto (`refuted`, senza risolutore, con `error:`) o che non si conosce, come `T` di una classe generica (`not proved`); se il tipo ha un valore vuoto non si elenca niente, e `x` vale quel valore | `x: type m.punto has no default value` |
 | `class C` | la dichiarazione di ogni classe `C` del modulo (sezione 3.2) | `class m.C: name 'x' is blocked by class m.B ...`, `attribute 'x' already defined in base class m.A`, ... (anche senza `-c`) |
 | `for i` | l'inizio di ogni `for` (e di un `all`/`exists` su un intervallo): inizio, fine e passo interi, passo positivo con `to` e negativo con `downto`; la fine di ogni giro: `i` è ancora un intero (sezione 5.3) | `i: the for step with to must be positive`, `i: for start, end and step must be int`, `i: the for variable must be int` |
-| `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla o un enum; con la chiave, non una tupla né un enum; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
+| `for each` | l'inizio di ogni `for each`, comprensione o quantificatore su una collezione: è un array, un dict, una tupla, un enum, un file aperto in lettura o un'istanza di una classe `<Iterable[...]>`; con la chiave, solo array e dict; nel parallelo, stessa lunghezza (sezione 5.3) | `for each on a non-iterable value: 5`, `k: tuples have no key`, `parallel for each on collections of different lengths` |
 | `index` | `a[i]`, `a[i] := v` su un array o una tupla: `i` intero, `0 <= i < a.Len`; un indice su una stringa, un intero, una data (sezione 5.5) | `array: index 5 out of range`, `slicing an array with a non integer index`, `slice not implemented` |
 | `key` | `d[k]` in lettura su un dict: la chiave c'è (sezione 5.5) | `b: key not found in dict` |
 | `type of element` | `a[i] := v`, `d[k] := v`, `a.Append(v)`, `a.Insert(i, v)` e gli argomenti di un costruttore tipizzato (`array[int](1, 2)`) su un array o un dict marcato: `v` entra nel tipo degli elementi (sezione 5.5) | `array[int]: value x is not compatible with type int` (con `-c`) |
@@ -680,11 +680,17 @@ verify: 1 proved, 0 refuted, 1 not proved
 Le testate dei cicli danno i loro obblighi. `for i` all'inizio controlla inizio, fine e passo (interi,
 passo del segno del verso: un passo `0` scritto nel codice è sempre confutato) e alla fine di ogni giro,
 sulla riga dell'`end`, che `i` sia ancora un intero. `for each` controlla che la collezione si possa
-scorrere: confutato quando il valore è certamente altro (`nil`, un int, una stringa, un'istanza),
+scorrere: confutato quando il valore è certamente altro (`nil`, un int, una stringa, un'istanza appena creata di una classe che non dichiara `Iterable`),
 nessun obbligo per un array, un dict, una tupla o un enum che non può essere `nil`, `not proved` per
 un valore di genere ignoto (il risultato di un metodo). Un `any` può essere `nil` o un intero: è
 confutato. Con la variabile di chiave la collezione non può essere una tupla né un enum; nel `for each`
 parallelo (`v:w in A : B`) la lunghezza si decide solo per due collezioni scritte nel codice.
+
+Un'istanza (`docs/classi in cpl2.md` 6.3) va bene se la sua classe dichiara `Iterable`, anche attraverso una base. A ogni giro il ciclo chiama
+`Eof` e `Next`, quindi dopo si dimenticano le variabili di modulo e gli attributi, come dopo una chiamata a codice sconosciuto. Resta `not proved`:
+- un parametro `P x` di una classe che non dichiara `Iterable`, perché può arrivare una derivata che la dichiara;
+- una classe il cui `Eof` è `bool` e non `bool!`: potrebbe dare `nil`, che è un errore;
+- un parametro `Iterable[T]`: `verify` non conosce questo tipo.
 
 ```
 proc passo(int! n)

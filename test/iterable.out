@@ -1,0 +1,27 @@
+[2,4,6][10,20,30,40][1,2]
+1 2 3 4 true
+truefalse
+{a:1,b:2,c:3}
+truefalsefalsetruetruefalsetruefalsefalse
+truetruefalsetruetrue
+g1;g2;
+a;b;c;
+[1,2,3][1,2][g1,g2]
+<generic func iterable.tutti[T]>
+ab
+Next: end of file
+a
+uno
+due
+for each on a non-iterable value: <instance of iterable.Falsa>
+for each: the file is not open for reading
+for each: the file is not open for reading
+for each: the pipe is not open for reading
+k: an Iterable has no key
+r: value <generator iterable.gen> is not compatible with type <class builtin.Iterable[str]>!
+<generic class builtin.Iterable[T]><class builtin.Iterable[int]>
+ii
+1: 2 3 5: 
+1 2 true
+5true
+for each: Eof: the result is not a bool: nil

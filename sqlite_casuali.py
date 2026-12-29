@@ -31,7 +31,7 @@ class R
 end
 var sqlite.Connection! c := sqlite.DB("caso.db").Connect()
 c.Exec("begin")
-for each R! x in c.Query[R]("select * from a order by id").Rows()
+for each R! x in c.Query[R]("select * from a order by id")
   c.Exec("insert into z values (?, ?, ?, ?, ?, ?, ?, ?)", x.id, x.i, x.f, x.s, x.b, x.d, x.t, x.o)
 end
 c.Exec("commit")

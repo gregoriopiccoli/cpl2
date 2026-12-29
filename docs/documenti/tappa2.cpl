@@ -56,7 +56,7 @@ var Fattura! f := Fattura()
 f.numero := 1
 f.Da(d, {"vite": 0.5, "dado": 0.25})
 f.Salva(db, "fatture")
-? [x for each dict[any]! x in db.Query[dict[any]]("select r.* from fatture t join fatture_righe r on r.numero = t.numero").Rows()]
+? [x for each dict[any]! x in db.Query[dict[any]]("select r.* from fatture t join fatture_righe r on r.numero = t.numero")]
 ? "totale ", f.Totale()
 proc incassa(ConPrezzo[RigaPrezzo]! c) local
   ? "incasso ", c.Totale()

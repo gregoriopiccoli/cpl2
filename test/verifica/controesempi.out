@@ -367,3 +367,9 @@ attributi_per_nome:77: LoadAttr: name: value nil is not compatible with type str
 attributi_per_nome:122: due is not an attribute of attributi_per_nome.P
 attributi_per_nome:126: name 'q' not found in istance of class attributi_per_nome.P
 attributi_per_nome:129: name 'LoadAttr' not found in class attributi_per_nome.P
+iterable:6: integer overflow
+iterable:43: for each on a non-iterable value: nil
+iterable:58: for each on a non-iterable value: <instance of iterable.P>
+iterable:91: k: an Iterable has no key
+iterable:108: for each: the file is not open for reading
+iterable:115: Next: the file is not open for reading

@@ -989,7 +989,7 @@ string dictObj::print() const {
 class iterObj : public obj {
 public:
   int nomeValore=-1,nomeChiave=-1;
-  virtual bool haChiave() const {return true;}
+  virtual const char* senzaChiave() const {return nullptr;}  // perche' for each v, k non si puo' (nullptr: si puo')
   virtual bool next(obj*& valore,obj*& chiave,interp& interpreter)=0;
   virtual string print() const override {return "<iteratore>";}
 };
@@ -1060,7 +1060,7 @@ class enumIter : public iterObj {
 public:
   explicit enumIter(enumType* e):en{e}{}
   virtual void trace(Tracer& t) override {t(en);}
-  virtual bool haChiave() const override {return false;}
+  virtual const char* senzaChiave() const override {return ": enums have no key";}
   virtual bool next(obj*& valore,obj*&,interp&) override {
 	if (pos>=(int)en->elementi().size()) return false;
 	valore=en->elementi()[pos++];
@@ -1094,7 +1094,7 @@ public:
   //
   virtual void trace(Tracer& t) override {t(tu);}
   //
-  virtual bool haChiave() const override {return false;}
+  virtual const char* senzaChiave() const override {return ": tuples have no key";}
   virtual bool next(obj*& valore,obj*&,interp&) override {
 	if (pos>=tu->size()) return false;
 	valore=tu->elem(pos++);
@@ -1489,9 +1489,11 @@ public:
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
-// Compare (change sort-e-compare) e' scritta in cpl2: predefiniti.cpl, con il p-code in predefiniti.h. Il suo modulo si
-// carica alla prima lettura del nome (caricaPredefinito); prima il nome si vede solo in builtin.Dict
-static const int theNomeCompare=theStringIntern.add("Compare");
+// Compare (change sort-e-compare) e Iterable (change iterable) sono scritte in cpl2: predefiniti.cpl, con il p-code in
+// predefiniti.h. Il loro modulo si carica alla prima lettura di uno dei due nomi (caricaPredefinito); prima si vedono solo
+// in builtin.Dict
+static const int theNomeCompare=theStringIntern.add("Compare"),theNomeIterable=theStringIntern.add("Iterable");
+static bool ePredefinito(int intern){return intern==theNomeCompare || intern==theNomeIterable;}
 static obj* caricaPredefinito(int intern);
 
 class builtInContainer : public contextObj {
@@ -1509,7 +1511,7 @@ public:
   // i nomi dei built-in non si assegnano (change nomi-dict): ne' builtin.At := 1 ne' At := 5 quando
   // nessun contesto piu' interno dichiara At (prima sostituiva il built-in per tutto il processo)
   virtual void store(int intern, obj* value) override {
-	if (posizioneDi(intern)<0 && intern!=theNomeCompare) throw out_of_range(theStringIntern.get(intern)+" name not found");
+	if (posizioneDi(intern)<0 && !ePredefinito(intern)) throw out_of_range(theStringIntern.get(intern)+" name not found");
 	throw domain_error("builtin: names of a native module cannot be assigned");
   }
   virtual string print() const override {return "<module builtin>";}
@@ -4044,6 +4046,13 @@ BUILTIN_FUNC(str, Read, ())
   RETURN_STR(r);
 END_BUILTIN(Read)
 
+// Read con il nome di Iterable (change iterable)
+BUILTIN_FUNC(str, Next, ())
+  string r;
+  if (!perLeggere(self,"Next")->leggiRiga(r)) throw domain_error("Next: end of file");
+  RETURN_STR(r);
+END_BUILTIN(Next)
+
 BUILTIN_FUNC(str, ReadAll, ())
   RETURN_STR(perLeggere(self,"ReadAll")->leggiTutto());
 END_BUILTIN(ReadAll)
@@ -4897,13 +4906,20 @@ BUILTIN_FUNC(bool, Eof, ())
   RETURN_BOOL(si);
 END_BUILTIN(Eof)
 
-BUILTIN_FUNC(str, Read, ())
+static obj* pipeRiga(pipeObj* p,const char* chi){
   string r;
-  sistema::esito e=pipeLeggere(self,"Read").riga(r);
-  if (e==sistema::FINITO) throw domain_error("Read: end of file");
-  if (e==sistema::NO) throw domain_error("Read: "+sistema::errore);
-  RETURN_STR(r);
+  sistema::esito e=pipeLeggere(p,chi).riga(r);
+  if (e==sistema::FINITO) throw domain_error(string(chi)+": end of file");
+  if (e==sistema::NO) throw domain_error(string(chi)+": "+sistema::errore);
+  return new strObj(r);
+}
+BUILTIN_FUNC(str, Read, ())
+  return pipeRiga(self,"Read");
 END_BUILTIN(Read)
+
+BUILTIN_FUNC(str, Next, ())
+  return pipeRiga(self,"Next");
+END_BUILTIN(Next)
 
 BUILTIN_FUNC(str, ReadAll, ())
   string r;
@@ -6436,6 +6452,7 @@ static classObj* classeDelTemplate(classObj* k,templateObj* t,int parametro){
 	  trovata=c;
 	}
 	for(classObj* b:c->basi()) da.push_back(b);
+	for(classObj* b:c->conformita()) da.push_back(b);       // un contratto dell'interfaccia che nomina T (change iterable)
   }
   if (!trovata) throw domain_error("class "+k->getName()+" does not derive from "+t->nomeLungo());
   return trovata;
@@ -6983,6 +7000,29 @@ struct legamiTipo {
   void deduciModello(const modelloIstanza* m,classObj* k);
 };
 
+static templateObj* theCompare=nullptr;                    // nullptr finche' nessuno legge uno dei due nomi (caricaPredefinito)
+static templateObj* theIterable=nullptr;
+static lockgc_ptr<obj> theTipoRiga;                        // str!, il tipo di quello che danno file e pipe
+
+// il tipo degli elementi di un tipo nativo che vale come Iterable (change iterable): generator[T], file.File, file.MemFile,
+// file.Pipe e i loro stati. false: gli altri
+static __attribute__((noinline,cold)) bool elementoNativo(const obj* S,const obj*& e){
+  const tipo* t=S?S->comeTipo():nullptr;
+  if (t==nullptr) return false;
+  const genereTipo g=t->genere();
+  if (g==genereTipo::GENERATORE) {e=static_cast<const generatorType*>(S)->elem();return true;}
+  if (g!=genereTipo::STATO_FILE && g!=genereTipo::STATO_PIPE && S!=(const obj*)theFileType.get() && S!=(const obj*)theMemFileType.get() && S!=tipoPipe()) return false;
+  if (theTipoRiga.get()==nullptr) theTipoRiga=new notType(theStrType);
+  e=theTipoRiga;
+  return true;
+}
+// T e' Iterable[U] e un valore di tipo nativo S gli va bene
+static __attribute__((noinline,cold)) bool iterabileNativo(const classObj* T,const obj* S){
+  const obj* e=nullptr;
+  return theIterable!=nullptr && T->origine==theIterable && elementoNativo(S,e) &&
+         sottotipo(e,const_cast<classObj*>(T)->slot(T->posizioneDi(theIterable->parametri[0])));
+}
+
 // dal valore x per il tipo del parametro P (D3)
 void legamiTipo::deduci(const obj* P,obj* x){
   if (x==(obj*)theNil) return;
@@ -6995,6 +7035,7 @@ void legamiTipo::deduci(const obj* P,obj* x){
 		if (!static_cast<const variabileTipo*>(P)->valore) lega(static_cast<const variabileTipo*>(P)->indice,tipoValore(x));
 	  }
 	  else if (instanceObj* in=dynamic_cast<instanceObj*>(x)) deduciModello(static_cast<const modelloIstanza*>(P),in->classe());
+	  else deduciTipo(P,x->tipoDi());                       // un generatore o un file per Iterable[T] (change iterable)
 	  return;
 	case genereTipo::NOT: deduci(static_cast<const notType*>(P)->inter(),x); return;
 	case genereTipo::ARRAY:
@@ -7031,6 +7072,11 @@ void legamiTipo::deduciTipo(const obj* P,const obj* S){
 	case genereTipo::SEGNAPOSTO:
 	  if (static_cast<const segnaposto*>(P)->variabile) lega(static_cast<const variabileTipo*>(P)->indice,const_cast<obj*>(S));
 	  else if (const classObj* k=dynamic_cast<const classObj*>(S)) deduciModello(static_cast<const modelloIstanza*>(P),const_cast<classObj*>(k));
+	  else {
+		const modelloIstanza* m=static_cast<const modelloIstanza*>(P);
+		const obj* e=nullptr;
+		if (theIterable!=nullptr && m->t==theIterable && elementoNativo(S,e)) deduciTipo(m->argomenti[0],e);
+	  }
 	  return;
 	case genereTipo::NOT:
 	  deduciTipo(static_cast<const notType*>(P)->inter(),ts && ts->genere()==genereTipo::NOT?static_cast<const notType*>(S)->inter():S);
@@ -8937,12 +8983,14 @@ void classObj::checkImplementClasses(){
 	  int k=i->nomeSlot(j);
 	  if (theStringIntern.get(k).find('.')!=string::npos) continue; // nomi nascosti (campi.init)
 	  if (k==init || k==done || i->localeSlot(j)) continue;
+	  const bool parametro=i->parametriTipo.count(k)!=0;    // T di un'interfaccia generica: non e' richiesto (change iterable)
 	  if (!isLocal(k)) {
-		if (k==clone || k==print || inoltraMembro(i,k,i->slot(j),i->tipoSlot(j))) continue;
+		if (k==clone || k==print || inoltraMembro(i,k,i->slot(j),i->tipoSlot(j)) || parametro) continue;
 		// c'è un oggetto in una classe implementata che non esiste nella classe attuale
 		string err="class "+getName()+" does not implement "+i->getName()+"."+theStringIntern.get(k);
 		throw domain_error(err);
 	  }
+	  if (parametro) continue;
 	  int p=posizioneDi(k);
 	  if (localeSlot(p))
 		throw domain_error("class "+getName()+": "+theStringIntern.get(k)+" is local, but "+i->getName()+" exposes it");
@@ -9628,13 +9676,14 @@ bool firmaType::accettaSottotipo(const obj* s) const {
 // classe: un'istanza di una classe che deriva da questa (vedi classObj::derivaDa)
 bool classObj::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
-  if (genereDi(v)!=genereTipo::CLASSE) return false;
+  if (genereDi(v)!=genereTipo::CLASSE) return iterabileNativo(this,v->tipoDi());
   return static_cast<const classObj*>(v->tipoDi())->derivaDa(this);
 }
 bool classObj::accettaSottotipo(const obj* s) const {
   genereTipo g=s->comeTipo()->genere();
   if (g==genereTipo::STATO) return static_cast<const statoType*>(s)->classe->derivaDa(this);  // change stati-classi
-  return g==genereTipo::CLASSE && static_cast<const classObj*>(s)->derivaDa(this);
+  if (g!=genereTipo::CLASSE) return iterabileNativo(this,s);
+  return static_cast<const classObj*>(s)->derivaDa(this);
 }
 
 // enum: solo i suoi valori
@@ -11175,7 +11224,7 @@ class generatorIter : public iterObj {
 public:
   explicit generatorIter(generatorObj* x):g{x}{}
   virtual void trace(Tracer& t) override {t(g);}
-  virtual bool haChiave() const override {return false;}
+  virtual const char* senzaChiave() const override {return ": generators have no key";}
   virtual bool next(obj*& valore,obj*& chiave,interp& in) override {
 	if (!g->prossimo(in,"for each")) return false;
 	valore=g->prendi();
@@ -11201,6 +11250,63 @@ BUILTIN_PROC(Close, ())
 END_BUILTIN(Close)
 END_NATIVE_METHODS
 
+// le righe di un file, di un MemFile o di un Pipe (change iterable). Deve essere aperto in lettura quando il ciclo comincia;
+// poi, se il corpo lo chiude, il ciclo e' finito
+class righeIter : public iterObj {
+  fileObj* f;
+  pipeObj* p;
+  bool aperto() const {return f!=nullptr?f->inStato(2):p->inStato(2);}
+public:
+  righeIter(fileObj* ff,pipeObj* pp):f{ff},p{pp}{}       // niente throw qui: il GC conosce gia' l'oggetto
+  virtual void trace(Tracer& t) override {if (f!=nullptr) t(f);else t(p);}
+  virtual const char* senzaChiave() const override {return ": files have no key";}
+  virtual bool next(obj*& valore,obj*&,interp&) override {
+	if (!aperto()) return false;
+	string r;
+	if (f!=nullptr) {if (!f->leggiRiga(r)) return false;}
+	else {
+	  sistema::esito e=p->c.riga(r);
+	  if (e==sistema::NO) throw domain_error("for each: "+sistema::errore);
+	  if (e==sistema::FINITO) return false;
+	}
+	valore=new strObj(r);
+	return true;
+  }
+};
+
+// la classe dichiara <Iterable[...]>, anche attraverso una base o un'altra interfaccia
+static bool dichiaraIterable(const classObj* c){
+  if (theIterable==nullptr) return false;
+  if (c->origine==theIterable) return true;
+  for(const classObj* b:c->basi()) if (dichiaraIterable(b)) return true;
+  for(const classObj* b:c->conformita()) if (dichiaraIterable(b)) return true;
+  return false;
+}
+// un'istanza di una di queste classi: Eof e Next si leggono per nome, quindi valgono ridefinizioni e deleghe
+class istanzaIter : public iterObj {
+  instanceObj* o;
+  obj* chiama(int nome,interp& in){
+	obj* m=o->load(nome);
+	in.stack.push_back(m);in.sp++;
+	m->call(0,in);
+	obj* r=in.stack[in.sp];
+	in.stack.pop_back();in.sp--;
+	return r;
+  }
+public:
+  explicit istanzaIter(instanceObj* x):o{x}{}
+  virtual void trace(Tracer& t) override {t(o);}
+  virtual const char* senzaChiave() const override {return ": an Iterable has no key";}
+  virtual bool next(obj*& valore,obj*&,interp& in) override {
+	static const int eof=theStringIntern.add("Eof"),nx=theStringIntern.add("Next");
+	const obj* fine=chiama(eof,in);
+	if (fine==theTrue) return false;
+	if (fine!=theFalse) throw domain_error("for each: Eof: the result is not a bool: "+fine->print());
+	valore=chiama(nx,in);
+	return true;
+  }
+};
+
 // for each: l'iteratore resta in cima allo stack per tutto il ciclo (lo toglie il POP
 // finale); le variabili sono controllate una volta sola, quando vengono registrate.
 
@@ -11212,6 +11318,9 @@ static iterObj* nuovoIter(obj* c){
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
   if (generatorObj* g=dynamic_cast<generatorObj*>(c)) return new generatorIter(g);
   if (iterObj* z=nuovoArchivioIter(c)) return z;
+  if (fileObj* f=dynamic_cast<fileObj*>(c)) {perLeggere(f,"for each");return new righeIter(f,nullptr);}
+  if (pipeObj* p=dynamic_cast<pipeObj*>(c)) {pipeLeggere(p,"for each");return new righeIter(nullptr,p);}
+  if (instanceObj* x=dynamic_cast<instanceObj*>(c)) if (dichiaraIterable(x->classe())) return new istanzaIter(x);
   forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
 }
@@ -11267,7 +11376,7 @@ void pcodeForeachVar::exec(interp& interpreter) const {
 void pcodeForeachKey::exec(interp& interpreter) const {
   foreachLocale(interpreter,value);
   iterObj* it=foreachIter(interpreter);
-  if (!it->haChiave()) forErrore(nomeVisibile(value)+(dynamic_cast<enumIter*>(it)?": enums have no key":dynamic_cast<generatorIter*>(it)?": generators have no key":": tuples have no key"));
+  if (const char* no=it->senzaChiave()) forErrore(nomeVisibile(value)+no);
   it->nomeChiave=value;
 }
 
@@ -11598,27 +11707,27 @@ static void leggiDiFunzione(procObj* f,vector<leggeTrovata>& out){
 // --- Compare e array.Sort (change sort-e-compare)
 
 static moduleObj* theModuloPredefiniti=nullptr;
-static templateObj* theCompare=nullptr;                    // nullptr finche' nessuno legge il nome
 
 void builtInContainer::nomiDefiniti(vector<int>& n) const {
   contextObj::nomiDefiniti(n);
-  if (posizioneDi(theNomeCompare)<0) n.push_back(theNomeCompare);
+  if (posizioneDi(theNomeCompare)<0) {n.push_back(theNomeCompare);n.push_back(theNomeIterable);}
 }
 
 static __attribute__((noinline,cold)) obj* caricaPredefinito(int intern){
-  if (intern!=theNomeCompare || theModuloPredefiniti!=nullptr) return nullptr;
+  if (!ePredefinito(intern) || theModuloPredefiniti!=nullptr) return nullptr;
   pcodeProgram* p=new pcodeProgram();
   p->nome="builtin";
   istringstream testo(string((const char*)thePredefiniti,sizeof(thePredefiniti)-1));
-  if (!p->caricaPcd(testo,"predefiniti")) throw domain_error("Compare: the built-in p-code is not valid");
+  if (!p->caricaPcd(testo,"predefiniti")) throw domain_error(theStringIntern.get(intern)+": the built-in p-code is not valid");
   theModuloPredefiniti=new moduleObj("builtin",p);
   theModuloPredefiniti->lock();
   p->modulo=theModuloPredefiniti;
   eseguiProgramma(theModuloPredefiniti,p);
-  obj* c=theModuloPredefiniti->slot(theModuloPredefiniti->posizioneDi(intern));
-  theCompare=static_cast<templateObj*>(c);
-  theBuiltIn->adx(intern,theNil,c);
-  return c;
+  theCompare=static_cast<templateObj*>(theModuloPredefiniti->slot(theModuloPredefiniti->posizioneDi(theNomeCompare)));
+  theIterable=static_cast<templateObj*>(theModuloPredefiniti->slot(theModuloPredefiniti->posizioneDi(theNomeIterable)));
+  theBuiltIn->adx(theNomeCompare,theNil,theCompare);
+  theBuiltIn->adx(theNomeIterable,theNil,theIterable);
+  return intern==theNomeCompare?theCompare:theIterable;
 }
 
 // con -b i moduli si scaricano a ogni giro: le istanziazioni di Compare e delle sue leggi hanno le loro classi
@@ -13474,7 +13583,8 @@ void releaseSysObjs(){
   theSys.release();
   // 
   rilasciaTimer();
-  if (theModuloPredefiniti!=nullptr) {theModuloPredefiniti->release();theModuloPredefiniti=nullptr;theCompare=nullptr;}
+  if (theModuloPredefiniti!=nullptr) {theModuloPredefiniti->release();theModuloPredefiniti=nullptr;theCompare=theIterable=nullptr;}
+  theTipoRiga=nullptr;
   theNil=nullptr;
   theTrue=nullptr;
   for(auto& p:theInteriPiccoli) p=nullptr;     // la tabella degli interi piccoli (nuovoInt non si usa piu')

@@ -24,7 +24,7 @@ var sqlite.Connection! c := db.Connect()
 c.Exec("create table clienti (codice text not null primary key, ragione text, sconto real)")
 c.Exec("insert into clienti values (?, ?, ?)", "A1", "D'Angelo", 12.5)
 c.Exec("insert into clienti values (?, ?, ?)", "B2", "Bianchi", 3)
-for each Cliente! k in c.Query[Cliente]("select * from clienti where sconto > ?", 4.0).Rows()
+for each Cliente! k in c.Query[Cliente]("select * from clienti where sconto > ?", 4.0)
   ? k.codice, " ", k.ragione, " ", k.sconto
 end
 ```
@@ -88,14 +88,14 @@ sqlite: CHECK constraint failed: saldo >= 0
 
 ## 4. `ResultSet[T]`: le righe
 
-Le righe si leggono quando servono: una query da milioni di righe usa poca memoria, purché il programma non le tenga tutte.
+Un `ResultSet[T]` è un `Iterable[T]` (`docs/classi in cpl2.md` 6.3): si mette direttamente in un `for each`, che ne scorre le righe che restano. Le righe si leggono quando servono: una query da milioni di righe
+usa poca memoria, purché il programma non le tenga tutte.
 
 | metodo | che cosa fa |
 |---|---|
-| `Rows()` | le righe che restano, per `for each` |
 | `Eof()` | `true` se non ce ne sono altre |
 | `Next()` | la prossima riga; dopo l'ultima è un errore |
-| `Close()` | lascia le altre |
+| `Close()` | lascia le altre; dentro un `for each` lo fa finire |
 | `Columns` | i nomi delle colonne |
 
 Ogni riga è un **oggetto nuovo**: resta buona quando si passa alla successiva, e si può mettere in una lista.
@@ -120,7 +120,7 @@ while not r.Eof()
   end
 end
 ? primo.n, " ", r.Columns
-var array[Numero]! tutti := [x for each Numero! x in c.Query[Numero](NUMERI).Rows()]
+var array[Numero]! tutti := [x for each Numero! x in c.Query[Numero](NUMERI)]
 ? tutti.Len
 ```
 
@@ -234,7 +234,6 @@ Nel corpo del ciclo la riga ha il tipo dichiarato, quindi `k.codice` è controll
 
 ## 7. Cosa non c'è ancora
 
-- Un `for each` direttamente sul `ResultSet`, senza `Rows()`.
 - Frasi preparate da rieseguire con altri valori, e una transazione come oggetto.
 - I blob: leggerne uno è un errore.
 - Altri database.

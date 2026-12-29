@@ -48,7 +48,7 @@ Un valore SHALL essere scritto solo se sta nel tipo dell'attributo, anche senza 
 
 ### Requirement: Una riga alla volta
 
-Un `ResultSet` SHALL leggere le righe quando servono, senza tenere quelle gia' date. `Eof()` SHALL dire se sono finite, `Next()` SHALL dare la prossima, e un errore dopo l'ultima; `Rows()` SHALL darle a un `for each`.
+Un `ResultSet[T]` SHALL essere un `Iterable[T]` e leggere le righe quando servono, senza tenere quelle gia' date. `Eof()` SHALL dire se sono finite, `Next()` SHALL dare la prossima, e un errore dopo l'ultima; un `for each` SHALL scorrerlo direttamente.
 
 #### Scenario: un milione di righe
 - **WHEN** un `for each` scorre un milione di righe senza conservarle

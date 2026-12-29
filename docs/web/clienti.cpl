@@ -9,7 +9,7 @@ class Dao
   proc Init(str! file)
     db := sqlite.DB(file).Connect()
     db.Exec("create table if not exists clienti (codice varchar(6) not null primary key, ragione varchar(20) not null, sconto real)")
-    colonne := [x for each dict[any]! x in db.Query[dict[any]]("pragma table_info(clienti)").Rows()]
+    colonne := [x for each dict[any]! x in db.Query[dict[any]]("pragma table_info(clienti)")]
   end
   func int! lunghezza(str! tipo) pure
     result := iif(tipo.At("(") < 0, 0, IntVal(tipo.Substr(tipo.At("(") + 1, tipo.Len - tipo.At("(") - 2), 0))
@@ -36,7 +36,7 @@ class Dao
     end
   end
   func array[dict[any]]! Elenco()
-    result := [x for each dict[any]! x in db.Query[dict[any]]("select * from clienti order by codice").Rows()]
+    result := [x for each dict[any]! x in db.Query[dict[any]]("select * from clienti order by codice")]
   end
 end
 

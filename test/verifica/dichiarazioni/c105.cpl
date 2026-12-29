@@ -1,0 +1,11 @@
+-- change iterable
+class C2
+end
+class C <Iterable[array[C2]]>
+  func bool! Eof()
+    result := true
+  end
+  proc Close()
+  end
+end
+? 1

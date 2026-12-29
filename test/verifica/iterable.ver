@@ -1,0 +1,33 @@
+iterable:6: operand proved assuming attributes
+iterable:6: overflow refuted
+  counterexample: this.n = 9223372036854775807
+iterable:6: type of n proved
+iterable:7: type of result proved
+iterable:8: type of result proved
+iterable:10: operand proved assuming attributes
+iterable:15: class Conta proved
+iterable:17: class Molle proved
+iterable:27: class Largo proved
+iterable:29: class P proved
+iterable:43: for each refuted
+  counterexample: c = nil
+iterable:53: for each not proved
+iterable:58: for each refuted
+iterable:64: for each not proved
+  possible counterexample: p = <other value>
+iterable:67: assert not proved
+  possible counterexample: p = <other value>, g = 0
+iterable:73: assert not proved
+  possible counterexample: c = <other value>, g = 0
+iterable:80: assert proved
+iterable:83: assert not proved
+  possible counterexample: g = 0
+iterable:91: for each refuted
+  counterexample: c = <other value>
+iterable:96: for each not proved
+  possible counterexample: f = <other value>
+iterable:101: for each not proved
+  possible counterexample: r = <other value>
+iterable:108: for each refuted
+iterable:115: pre of File.Next refuted
+verify: 10 proved (2 assuming attributes), 6 refuted, 7 not proved

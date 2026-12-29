@@ -1,0 +1,173 @@
+-- change iterable: Iterable[T], l'interfaccia di quello che si scorre con for each
+import file
+import os
+class Conta <Iterable[int]>
+  var int! n := 0
+  var int! fino := 3
+  proc Init(int! f := 3)
+    fino := f
+  end
+  func int! Next()
+    n := n + 1
+    result := n
+  end
+  func bool! Eof()
+    result := n >= fino
+  end
+  proc Close()
+    fino := n
+  end
+end
+class Sotto(Conta)
+  func int! Next()
+    result := inherited() * 10
+  end
+end
+class Decora <Iterable[int]>
+  var Conta! c delegate
+  proc Init(Conta! x)
+    c := x
+  end
+end
+class Falsa
+  func int! Next()
+    result := 1
+  end
+  func bool! Eof()
+    result := true
+  end
+end
+func int! gen(int! n) generator
+  for int i := 1 to n
+    yield i
+  end
+end
+func str! gs() generator
+  yield "g1"
+  yield "g2"
+end
+? [x * 2 for each int! x in Conta()], [x for each int! x in Sotto(4)], [x for each int! x in Decora(Conta(2))]
+var Conta! c := Conta(5)
+for each int! x in c until x = 2
+  ?? x, " "
+end
+for each int! x in c
+  ?? x, " "
+  if x = 4
+    c.Close()
+  end
+end
+? c.Eof()
+? all int x in Conta() : x > 0, exists int x in Conta() : x = 9
+? {k:v for each str k:int v in ["a", "b", "c"] : Conta()}
+? is(c, Iterable[int]), is(c, Iterable[any]), is(c, Iterable[str]), is(gen(1), Iterable[int]), is(gen(1), Iterable[any]), is(gen(1), Iterable[str]), is(gen(1), Iterable[int|str]), is([1], Iterable[int]), is(Falsa(), Iterable[int])
+var file.MemFile! m := file.MemFile()
+m.SetText("a" + Chr(10) + "b" + Chr(10) + "c")
+? is(m, Iterable[str]), is(m, Iterable[str!]), is(m, Iterable[int]), is(m, Iterable[any]), is(file.File(), Iterable[str])
+proc stampa(Iterable[str]! r)
+  for each str! x in r
+    ?? x, ";"
+  end
+  ? ""
+end
+stampa(gs())
+stampa(m)
+func [T] array[T]! tutti(Iterable[T]! r)
+  result := [x for each T x in r]
+end
+? tutti(gen(3)), tutti(Conta(2)), tutti(gs())
+? tutti
+m.SetText("a" + Chr(10) + "b")
+? m.Next(), m.Read()
+try
+  m.Next()
+catch (error e)
+  ? e
+end
+m.SetText("a" + Chr(10) + "b")
+for each str! x in m
+  ? x
+  m.Close()
+end
+var file.Pipe! p := file.Pipe()
+os.Exec("echo uno; echo due", output := p)
+for each str! x in p
+  ? x
+end
+proc male(any x)
+  try
+    for each any y in x
+      ? y
+    end
+  catch (error e)
+    ? e
+  end
+end
+male(Falsa())
+male(m)
+male(file.File())
+male(file.Pipe())
+try
+  for each any v, any k in Conta()
+  end
+catch (error e)
+  ? e
+end
+try
+  stampa(gen(2))
+catch (error e)
+  ? e
+end
+? Iterable, Iterable[int]
+type Iterable[int] ii
+switch type c
+  case ii
+    ? "ii"
+end
+-- un ciclo dentro un altro sullo stesso oggetto: si dividono gli elementi
+var Conta! c2 := Conta(5)
+for each int! x in c2
+  ?? x, ": "
+  for each int! y in c2 while y < 4
+    ?? y, " "
+  end
+end
+? ""
+-- la chiusura dal corpo, con un generatore
+var generator[int!]! ge := gen(9)
+for each int! x in ge
+  ?? x, " "
+  if x = 2
+    ge.Close()
+  end
+end
+? ge.Eof()
+-- il parametro di tipo di un'interfaccia generica non e' richiesto, nemmeno quando un contratto lo nomina
+class [T, int n] Sorgente
+  func T dai()
+    post is(result, T) : "non e' un T"
+  end
+  func int quanti() abstract
+end
+class Cinque <Sorgente[int, 2]>
+  func int dai()
+    result := 5
+  end
+  func int quanti()
+    result := 2
+  end
+end
+? Cinque().dai(), is(Cinque(), Sorgente[int, 2])
+class Bugiarda <Iterable[int]>
+  func int Next()
+    result := 1
+  end
+  func bool Eof()
+    result := nil
+  end
+  proc Close()
+  end
+end
+male(Bugiarda())
+-- le dichiarazioni sbagliate sono in test/verifica/dichiarazioni/c103 e seguenti
+

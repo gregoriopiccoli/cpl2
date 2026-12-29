@@ -179,7 +179,7 @@ if (cd "$tmp/firme" && "$qui/cpl2-comp" firme.cpl && "$qui/cpl2" firme) > "$tmp/
     { c=$2; l=$3; gsub(/[][]/,"",l); n=split(l,v,",")
       for (i=1;i<=n;i++) {
         x=v[i]
-        if (c=="builtin" && (x=="error" || x=="Compare")) continue
+        if (c=="builtin" && (x=="error" || x=="Compare" || x=="Iterable")) continue
         if (c=="math" && (x=="Pi" || x=="PI" || x=="E" || x=="Inf")) continue
         if (c=="file" && (x=="File" || x=="MemFile" || x=="Pipe")) continue
         if (c=="MemFile" && t["File " x]) continue
@@ -207,6 +207,9 @@ if casuali=$(python3 "$qui/uso_prima_casuali.py" 1 60 "$tmp/usoprima" "$qui/cpl2
 else fallito "uso_prima_casuali.py: $casuali"; fi
 if casuali=$(python3 "$qui/generatori_casuali.py" 1 25 "$tmp/casuali" --verify); then passati=$((passati+1))
 else fallito "generatori_casuali"; echo "$casuali" >&2; fi
+mkdir "$tmp/iterable"                                    # change iterable
+if casuali=$(python3 "$qui/iterable_casuali.py" 1 60 "$tmp/iterable" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
+else fallito "iterable_casuali"; echo "$casuali" >&2; fi
 # change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione
 mkdir "$tmp/done"
 if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" "$qui/archivio.cpp" "$qui/sistema.cpp" "$qui/terminale.cpp" "$qui/zlib/libzcpl2.a" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"

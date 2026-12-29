@@ -65,7 +65,7 @@ class BO
   end
   -- la chiave del padre e' il gruppo del figlio: ogni riga si cancella con le regole del figlio, e porta via i suoi figli
   proc CancellaGruppo(array[any]! gruppo)
-    for each dict[any]! r in [x for each dict[any]! x in a.db.Query[dict[any]]("select * from " + tabella + " where " + dove(gruppo.Len), gruppo!).Rows()]
+    for each dict[any]! r in [x for each dict[any]! x in a.db.Query[dict[any]]("select * from " + tabella + " where " + dove(gruppo.Len), gruppo!)]
       Cancella([r[c] for each str! c in chiave])
     end
   end
@@ -108,9 +108,9 @@ proc crea(sqlite.Connection! db, str! seguito)
   db.Exec("insert into listini values ('ESTATE', 'RONDELLA')")
 end
 proc stato(sqlite.Connection! db, str! quando)
-  ? "  ", quando, ": ", [r["codice"] for each dict[any]! r in db.Query[dict[any]]("select codice from articoli order by 1").Rows()], ", taglie ", \
-    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia x from taglie order by 1").Rows()], ", barre ", \
-    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia || '/' || barra x from barre order by 1").Rows()]
+  ? "  ", quando, ": ", [r["codice"] for each dict[any]! r in db.Query[dict[any]]("select codice from articoli order by 1")], ", taglie ", \
+    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia x from taglie order by 1")], ", barre ", \
+    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia || '/' || barra x from barre order by 1")]
 end
 crea(a.db, "")
 stato(a.db, "prima")

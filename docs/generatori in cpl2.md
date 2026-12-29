@@ -93,6 +93,8 @@ true false
 Un generatore si scorre **una volta sola**. Dopo un `for each` interrotto si riprende da dove era arrivato, tranne l'elemento che ha
 fermato il ciclo: `while` ha dovuto prenderlo per esaminarlo. Alla fine del ciclo un generatore in una variabile non viene chiuso.
 
+Un `generator[T]` vale anche come `Iterable[T]`, insieme ai file e alle classi che si scorrono (`docs/classi in cpl2.md` 6.3): un parametro `Iterable[int]! r` li accetta tutti.
+
 ```cpl2
 func int conta(int! n) generator
   for int i := 1 to n

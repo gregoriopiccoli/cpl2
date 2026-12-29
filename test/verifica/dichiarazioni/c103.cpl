@@ -1,0 +1,7 @@
+-- change iterable
+class C <Iterable[int]>
+  func int! Next()
+    result := 1
+  end
+end
+? 1

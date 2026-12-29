@@ -1,0 +1,12 @@
+-- change iterable
+class C <Iterable[int]>
+  func str! Next()
+    result := ""
+  end
+  func bool! Eof()
+    result := true
+  end
+  proc Close()
+  end
+end
+? 1

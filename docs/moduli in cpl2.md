@@ -297,7 +297,7 @@ file:
 | modulo | contenuto |
 |---|---|
 | `time` | la data e l'ora di adesso, le attese e i timer: `Date`, `ClockTime`, `DateTime`, `Seconds`, `Milliseconds`, `Sleep`, la classe `Timer` (sezione 4.11) |
-| `file` | il tipo `file.File` (`Open`, `Read`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)`, nomi e date dei file e il tipo `file.Pipe` (sezione 4.9) |
+| `file` | il tipo `file.File` (si scorre per righe: `for each str! riga in f`; `Open`, `Read` o `Next`, `ReadAll`, `Write`, `WriteLine`, `Eof`, `Close`, `Save`, `Retrieve`), il tipo `file.MemFile` (un file in memoria, sezione 4.2), `file.Open(nome, modo)`, `file.Exist(nome)`, `file.Size(nome)`, nomi e date dei file e il tipo `file.Pipe` (sezione 4.9) |
 | `math` | le funzioni matematiche e le costanti `Pi`, `E`, `Inf` (sezione 4.1) |
 | `param` | gli argomenti della riga di comando: `Args`, `Opt`, `Val`, `Param`, `Count`, `RunningProgram`, `WorkingPath` (sezione 4.7) |
 | `socket` | le connessioni di rete: il tipo `socket.Socket`, `GetHost`, `GetHostByName`, `GetHostByAddr` (sezione 4.5) |

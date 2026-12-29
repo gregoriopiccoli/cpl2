@@ -44,7 +44,7 @@ var sqlite.Connection! c := d.Connect()
 ? c.Exec("insert into clienti values (?, ?, ?, ?, ?, ?, ?), ('C3', '', 1.5, 0, null, '2026-01-02T03:04:05.250', '10:11:12.013')", "B2", nil, nil, nil, nil, nil, nil)
 ? c.Exec("create table vuota (x int)"), " ", c.Exec("update clienti set sconto = 0 where codice = 'zz'"), " ", c.Exec("select * from clienti")
 ? "-- righe"
-for each Cliente! k in c.Query[Cliente]("select * from clienti order by codice").Rows()
+for each Cliente! k in c.Query[Cliente]("select * from clienti order by codice")
   ? k.chi(), " ", k.sconto, " ", k.attivo, " ", k.nato, " ", k.visto, " ", k.ora, " ", k.altro
 end
 var any r := c.Query[Cliente]("select codice, codice || '!' as ragione from clienti where codice > ? order by 1", "A1")
@@ -55,7 +55,7 @@ prova(r.Next)
 ? "-- mescolare Next e Rows, Eof due volte"
 r := c.Query[dict[any]]("select codice from clienti order by 1")
 ? r.Next()["codice"], " ", r.Eof(), " ", r.Eof()
-for each dict[any]! k in r.Rows()
+for each dict[any]! k in r
   ? k["codice"]
 end
 ? "-- dict"
@@ -103,11 +103,11 @@ senza.Exec("create table b (k int references a(k))")
 prova(c.Uses, "select * from client")
 ? "-- modificare durante la lettura"
 var int n := 0
-for each Cliente! k in c.Query[Cliente]("select codice from clienti order by codice").Rows()
+for each Cliente! k in c.Query[Cliente]("select codice from clienti order by codice")
   c.Exec("update clienti set ragione = ? where codice = ?", "r" + Str(n), k.codice)
   n := n + 1
 end
-? [x["ragione"] for each dict[any]! x in c.Query[dict[any]]("select ragione from clienti order by codice").Rows()]
+? [x["ragione"] for each dict[any]! x in c.Query[dict[any]]("select ragione from clienti order by codice")]
 ? "-- chiusure"
 r := c.Query[Cliente]("select codice from clienti")
 r.Next()
@@ -116,7 +116,7 @@ r.Close()
 ? r.Eof()
 r := c.Query[Cliente]("select codice from clienti")
 r.Next()
-var any g := c.Query[Cliente]("select codice from clienti").Rows()
+var any g := c.Query[Cliente]("select codice from clienti")
 g.Next()
 c.Close()
 c.Close()
@@ -242,7 +242,7 @@ class N
 end
 const str! TANTI := "with recursive x(i) as (select 1 union all select i + 1 from x where i < 300000) select i as n, 'riga ' || i as s from x"
 func any soloRighe()
-  result := sqlite.DB().Connect().Query[N](TANTI).Rows()
+  result := sqlite.DB().Connect().Query[N](TANTI)
 end
 var int! k := 0
 for each N! x in soloRighe()

@@ -901,6 +901,7 @@ Cosa succede nel diamante:
   `class m.Rotto does not implement m.Forma.area`;
 - non servono i membri `local` di `I`, che da fuori non si vedono, né `Init` e `Done`, che servono a creare e rilasciare un `I`,
   non a usarlo. `Clone` e `Print`, se `Q` non li scrive, sono quelli che ogni istanza ha già;
+- non serve il parametro di tipo di un'interfaccia generica: `class Q <Cella[int]>` non deve avere un `T`;
 - un nome esposto da `I` dev'essere esposto anche in `Q`: `class m.Q: x is local, but m.Forma exposes it`;
 - `Q` **non eredita** niente da `I`: né attributi, né metodi, né valori iniziali;
 - un'istanza di `Q` appartiene a `I` per `is` e per `--typecheck`, quindi si può usare dove si aspetta
@@ -1043,6 +1044,80 @@ fuori, `verify` lo segnala (`docs/verify in cpl2.md` 5.5).
 | `B` deve avere i nomi esposti di `A` | (li ha, ereditati) | sì, scritti o ereditati da una base |
 | conflitti di nomi fra più `A` | regole della sezione 4 | nessuno: niente si eredita |
 | `inherited` e `A.m(...)` raggiungono `A` | sì | no |
+
+### 6.3 Classi da scorrere: `Iterable`
+
+`Iterable[T]` è un'interfaccia predefinita: una classe che la dichiara si usa in un `for each`.
+
+```
+class [T] Iterable
+  func T Next() abstract          -- il prossimo elemento
+  func bool Eof() abstract        -- true se non ce ne sono altri
+  proc Close() abstract           -- basta così
+end
+```
+
+```cpl2
+class Conto <Iterable[int]>
+  var int! n, fino
+  proc Init(int! f)
+    n := 0
+    fino := f
+  end
+  func int! Next()
+    n := n + 1
+    result := n
+  end
+  func bool! Eof()
+    result := n >= fino
+  end
+  proc Close()
+    fino := n
+  end
+end
+? [x * x for each int! x in Conto(5) with x <> 3]
+
+var Conto! c := Conto(10)
+for each int! x in c until x = 2
+  ?? x, " "
+end
+for each int! x in c                  -- riprende da dove era arrivato
+  ?? x, " "
+  if x = 4
+    c.Close()                         -- finisce prima
+  end
+end
+? c.Eof()
+
+func [T] int! quanti(Iterable[T]! r)
+  result := 0
+  for each T x in r
+    result := result + 1
+  end
+end
+func str! nomi() generator
+  yield "Anna"
+  yield "Bruno"
+end
+? quanti(Conto(3)), " ", quanti(nomi())
+```
+
+```
+[1,4,16,25]
+1 2 3 4 true
+3 2
+```
+
+- **Il ciclo** a ogni giro chiama `Eof()` e, se è falso, `Next()`. Vale anche nelle comprensioni, in `all` ed `exists` e nel `for each` parallelo. `nil` è un elemento come gli altri.
+- **Conta la dichiarazione.** Una classe con `Next` ed `Eof` che non scrive `<Iterable[...]>` non si scorre: `for each on a non-iterable value: <instance of m.C>`.
+- **La posizione sta nell'oggetto.** Un secondo ciclo continua dal punto in cui è arrivato il primo, e due cicli annidati sullo stesso oggetto si dividono gli elementi.
+- **`Close()` la chiama chi vuole finire prima**, anche dentro il ciclo; il `for each` non la chiama mai. Dopo `Close()`, `Eof()` deve dare `true`. Chi non ha niente da chiudere scrive una proc vuota.
+- **Niente chiave**: `for each v, k` è l'errore `k: an Iterable has no key`.
+- **Come tipo**, `Iterable[T]` accetta anche valori che non sono istanze: i `generator[T]`, e `file.File`, `file.MemFile` e `file.Pipe`, che sono `Iterable[str]` e danno le loro righe. Array e dict no: non hanno `Next`.
+- **`Iterable[Derivata]` non è un `Iterable[Base]`** se è una classe a dichiararlo, come per ogni classe generica (capitolo 7); un generatore invece sì.
+- `Eof` conviene dichiararlo `bool!`: se dà `nil` il ciclo è un errore, `for each: Eof: the result is not a bool: nil`.
+
+Una classe che contiene un array è più semplice da scorrere con un metodo generatore, o con l'array stesso: `for each r in ordine.righe`. Un programma che dichiara un suo `Iterable` usa il suo, e `for each` non lo riconosce.
 
 ---
 

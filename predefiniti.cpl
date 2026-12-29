@@ -8,3 +8,11 @@ law [T] Compare.valori(T a, T b) -1 <= Compare(a, b) <= 1
 -- scambiare i valori cambia il segno; quindi Compare(a, a) = 0
 law [T] Compare.opposti(T a, T b) Compare(a, b) = -Compare(b, a)
 law [T] Compare.transitiva(T a, T b, T c) (Compare(a, b) <= 0 and Compare(b, c) <= 0) implies Compare(a, c) <= 0
+
+/* quello che si scorre (change iterable): una classe che dichiara <Iterable[T]> si usa in un for each, che a ogni giro
+   chiama Eof e, se e' falso, Next. Close la chiama solo il programma, per finire prima */
+class [T] Iterable
+  func T Next() abstract
+  func bool Eof() abstract
+  proc Close() abstract
+end

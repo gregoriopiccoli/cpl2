@@ -1,0 +1,16 @@
+-- change iterable
+class C <Iterable[int]> not liskov
+  func int! Next()
+    result := 1
+  end
+  func bool! Eof()
+    result := true
+  end
+  proc Close()
+  end
+end
+class D(C)
+  func str Next()
+  end
+end
+? 1

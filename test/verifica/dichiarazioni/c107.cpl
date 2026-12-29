@@ -1,0 +1,10 @@
+-- change iterable
+class C <Iterable[int]>
+  func int Next()
+  end
+  func int Eof()
+  end
+  proc Close()
+  end
+end
+? 1

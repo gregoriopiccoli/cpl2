@@ -872,8 +872,10 @@ true false
   `resize`, `click` (con `term.MouseRow()`, `term.MouseCol()`); `term.Key(ms)` dà `nil` se il tempo scade. `stili` ha per ogni riga un nome di stile per carattere:
   `term.Style("t", fore := "yellow", back := nil, bold := true)`. `term.Width()`, `term.Height()`; per incolonnare `term.Fit(testo, colonne)` e
   `term.TextWidth(testo)`, non `Len`. `term.Close()` alla fine; le `?` fatte intanto compaiono dopo.
+- **Classi da scorrere**: `class Righe <Iterable[str]>` con `func str! Next()`, `func bool! Eof()` e `proc Close()` si usa in `for each str! r in Righe()`. Conta la dichiarazione, non i nomi. Il ciclo non torna all'inizio e
+  non chiama mai `Close`, che serve a chi vuole finire prima. Un parametro `Iterable[str]! r` accetta anche un `generator[str!]` e un file: `for each str! riga in f` legge le righe di un file aperto.
 - **`sqlite`** (database SQLite, libreria in `lib/`): `var sqlite.Connection! c := sqlite.DB("dati.db").Connect()`; `c.Exec("insert into t values (?, ?)", a, b)` (dà le righe
-  cambiate); `for each Cliente! k in c.Query[Cliente]("select codice, nome from clienti where x > ?", v).Rows()`: ogni riga è un oggetto della classe scritta fra `[ ]`, che deve avere un attributo
+  cambiate); `for each Cliente! k in c.Query[Cliente]("select codice, nome from clienti where x > ?", v)`: ogni riga è un oggetto della classe scritta fra `[ ]`, che deve avere un attributo
   per ogni colonna e un `Init` senza parametri. Senza classe: `c.Query[dict[any]](sql).Next()["n"]`. I valori vanno sempre ai `?`, mai uniti alla stringa.
 - **`tui`** (finestre e controlli, libreria in cpl2 sopra `term`): si deriva `tui.Window`, si aggiungono i controlli in `Init` con `Add`, si osservano i loro eventi,
   e `tui.Run(Finestra())` la mostra fino a `esc` o `Close()`. Controlli: `tui.Label(testo)`, `tui.Button(testo)` (evento `pressed()`), `tui.Field(larghezza, testo)`

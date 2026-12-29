@@ -146,6 +146,13 @@ class File
     -- errore: (file.MemFile()).Read() -> Read: end of file
     -- errore: (file.File()).Read() -> Read: the file is not open for reading
 
+  func str Next() native
+    -- Legge una riga, come Read: con Eof e Close fa di un file un Iterable[str].
+    -- ritorna: la riga, senza il fine riga
+    -- esempio: var file.MemFile m := file.MemFile(); m.SetText("uno"); ? m.Next(), m.Eof() -> unotrue
+    -- esempio: var file.MemFile m := file.MemFile(); m.Write("a"); m.Write("b"); ? [x for each str! x in m] -> [a,b]
+    -- errore: (file.MemFile()).Next() -> Next: end of file
+
   func str ReadAll() native
     -- Legge tutto quello che resta.
     -- ritorna: il testo fino alla fine, con gli a capo; "" se non c'e' piu' niente
@@ -281,6 +288,12 @@ class Pipe
     -- esempio: var file.Pipe p := file.Pipe(); os.Exec("echo uno && echo due", wait := true, output := p); ? p.Read(), p.Read() -> unodue
     -- errore: var file.Pipe p := file.Pipe(); os.Exec("exit 0", wait := true, output := p); p.Read() -> Read: end of file
     -- errore: (file.Pipe()).Read() -> Read: the pipe is not open for reading
+
+  func str Next() native
+    -- Legge una riga, come Read: con Eof e Close fa di un canale un Iterable[str].
+    -- ritorna: la riga, senza il fine riga
+    -- esempio: var file.Pipe p := file.Pipe(); os.Exec("echo uno && echo due", wait := true, output := p); ? [x for each str! x in p] -> [uno,due]
+    -- errore: (file.Pipe()).Next() -> Next: the pipe is not open for reading
 
   func str ReadAll() native
     -- Legge tutto quello che resta, fino a quando il programma non chiude la sua uscita.

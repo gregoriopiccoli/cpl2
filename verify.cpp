@@ -360,6 +360,10 @@ static string classeBase(const string& c){
   return d==string::npos?c:c.substr(0,d);
 }
 
+// change iterable: la classe cls (di questo modulo o di uno letto) dichiara Iterable? 1 si', 0 no, -1 non si sa; fine:
+// con 1, il suo Eof da' un bool! (una derivata non puo' allargarlo)
+static int iterabileClasse(const string& cls,bool& fine,int prof=0);
+
 // change moduli-verify: un modulo, il programma o uno importato. Le tabelle che lo descrivono (prg,
 // unita, classiLette...) sono variabili globali quando il modulo e' quello corrente (M), altrimenti
 // stanno in tab (struct Tabelle, in fondo al file): attiva() le scambia. Qui i dati che non cambiano
@@ -552,6 +556,7 @@ static vector<Obbligo> obblighi;
 // cls: la classe di un tipo T_CLS/T_CLSN; par: il tipo e' il parametro di tipo par della func
 // generica (T, o T! con parNonNil), -1 altrimenti
 struct Parm { string nome; Ty t=T_UNK; string cls; PTipo ts; int par=-1; bool parNonNil=false; bool def=false, rif=false, variadico=false;
+              bool oggetti=false;      // change iterable: un'istanziazione che non si conosce (Iterable[str]): nil o un oggetto
               // change argomenti-nome-verify: il tipo degli elementi di un variadico, l'espressione
               // del default [defIni, defFine) (il pcode dopo PARM_DEFAULT fino a ENDPARM_DEFAULT)
               TipoS elem; int defIni=-1, defFine=-1; bool va=false;
@@ -919,6 +924,7 @@ static const char* const testiFirme[]={
   "proc Pipe.Close()",
   "func bool Pipe.Eof()",
   "func str Pipe.Read()",
+  "func str Pipe.Next()",
   "func str Pipe.ReadAll()",
   "proc Pipe.Write(str! data:=\"\", bool! newline:=true)",
   "proc Pipe.WriteLine(str! data:=\"\")",
@@ -996,6 +1002,7 @@ static const char* const testiFirme[]={
   "func bool File.get_Writable()",
   "func bool File.Eof()",
   "func str File.Read()",
+  "func str File.Next()",
   "func str File.ReadAll()",
   "proc File.Write(str! text:=\"\", bool! newline:=true)",
   "proc File.WriteLine(str! text)",
@@ -1137,6 +1144,7 @@ static void leggiFirme(){
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
   }
   nomiBuiltin.insert("error");
+  nomiBuiltin.insert("Iterable");                   // change iterable
   nomiBuiltin.insert("Compare");                    // change sort-e-compare: scritta in cpl2, non ha una firma nella tabella
   // change write-a-capo: Write in un .pcd fino alla 0.0.3 ha un parametro solo. Non e' una firma da elencare
   for (const char* c:{"File","Socket"}) {
@@ -1315,7 +1323,7 @@ static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict"
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
 // modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
 // un'istanziazione; valore: un letterale (l'argomento valore di un'istanziazione)
-struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false;
+struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false, oggetti=false;
                string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore;
                Modulo* simbolo=nullptr;      // change moduli-verify: il simbolo di un import (q in q.C)
                string modFile; };        // change istruzione-state: il simbolo di import file (o socket)
@@ -1541,7 +1549,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (pila.empty()) return false;
         if (pila.back().istArgs) pila.back().istNonNil=true;
         pila.back().t=nonNil(pila.back().t);
-        if (pila.back().par>=0) pila.back().parNonNil=true;
+        if (pila.back().par>=0 || pila.back().t==T_UNK) pila.back().parNonNil=true;     // anche un tipo non modellato: Iterable[str]!
         if (pila.back().s) { auto c=make_shared<TipoS>(*pila.back().s); c->t=nonNil(c->t); pila.back().s=c; }
         break;
       case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: {
@@ -1657,6 +1665,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         effetto(x,pop,push);
         if ((int)pila.size()<pop) return false;
         TipoD r=tipoD(T_UNK);
+        r.oggetti=true;
         // ...salvo un'istanziazione di una classe generica del modulo: i suoi argomenti come valori
         // (tipi o letterali; un parametro di tipo, un'istanziazione annidata: ignoti)
         const TipoD& tm=pila[pila.size()-pop];
@@ -1947,6 +1956,7 @@ struct TabClasse {
 struct ClasseLetta {
   int inizio=-1, fine=-1;
   vector<string> eredita, conforme;  // basi (INHERIT) e interfacce (IMPLEMENTS), nomi semplici
+  vector<pair<int,int>> iterabili;   // change iterable: le interfacce Iterable[X], con il p-code di X
   bool basiNote=true;
   vector<MembroClasse> propri;
   vector<string> usati;              // CLASSUSE
@@ -1971,6 +1981,23 @@ struct ClasseLetta {
 static map<string,ClasseLetta> classiLette;
 
 static TabClasse& tabellaClasse(const string& nome);
+// change iterable: in j comincia Iterable[X] predefinita: la posizione del suo GENERIC_INST, o -1. Se il programma dichiara
+// un Iterable suo lo si sa solo dopo (iterableDelProgramma)
+static const int TIPO_BOOL=-2;       // al posto di una posizione: il tipo bool, che non e' scritto nel p-code
+static bool tipoScritto(Modulo* mod,int da,int a,TipoS& t);
+static string tipoStampato(const TipoS& t);
+static int iterabileScritto(int j,int fine){
+  if (prg[j].code!=P_LOAD || prg[j].op!="Iterable") return -1;
+  int h=1;
+  for (int k=j+1;k<fine && prg[k].code!=P_LINE;k++) {
+    int po,pu;
+    if (!effetto(prg[k],po,pu)) return -1;
+    if (h-po<1) return prg[k].code==P_GENERIC_INST && prg[k].n==1 && h==2?k:-1;
+    h+=pu-po;
+  }
+  return -1;
+}
+static bool iterableDelProgramma(){ return nomiModulo.count("Iterable")!=0; }
 // change interfaccia-esposta: quello che nel contratto di g nomina un membro local della classe di t (nominaLocale
 // nell'interprete)
 static TabClasse::Escluso nominaLocali(const Unita& g,const TabClasse& t);
@@ -3905,7 +3932,16 @@ struct Esec {
     if (c.di=="#tuple") { g='t'; return t3; }
     if (c.di=="#generator") { g='g'; return t3; }
     if (c.di=="#zip") { g='f'; return eAnd(t3,modoFile(c,2,approx)); }     // change modulo-zip: aperto in lettura
-    if (!c.di.empty()) return "false";      // un altro genere, un'istanza, una funzione
+    // change iterable: le righe di un file o di un canale, aperto in lettura quando il ciclo comincia; un'istanza di una classe
+    // che dichiara Iterable. Una che non la dichiara puo' essere di una derivata che si', se non e' esatta
+    if (c.di=="#file" || c.di=="#memfile" || c.di=="#pipe") { g='r'; return eAnd(t3,modoFile(c,2,approx)); }
+    if (!c.di.empty()) {
+      if (c.di[0]=='#') return "false";     // un altro genere
+      bool fine=false;
+      int r=iterabileClasse(c.di,fine);
+      if (r==0 && (c.esatta || c.di[0]=='&' || c.di[0]=='@')) return "false";
+      if (r==1) { g='i'; return fine?t3:eAnd(t3,C().nuovo("Bool","b")); }
+    }
     return eAnd(t3,C().nuovo("Bool","b"));
   }
   // i valori dell'enum e (del modulo, o q.e di un modulo letto: change moduli-verify)
@@ -5211,6 +5247,7 @@ struct Esec {
     if (c.di=="#array") chiave="int";
     if (c.di=="#dict") chiave="str";
     if (c.di=="#zip" && !c.tipo) { v=nativiImportati.count("file")?"file.MemFile":""; chiave="str"; return; }
+    if (!c.tipo && (c.di=="#file" || c.di=="#memfile" || c.di=="#pipe")) { v="str"; return; }     // change iterable
     if (c.tipo) { if (c.di.compare(0,3,"#e:")==0) v=nomeSorgente(c.di.substr(3)); return; }
     if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple" && c.di!="#generator") return;
     if (c.elementi) { v=tipoComune(*c.elementi,0); return; }
@@ -7522,7 +7559,7 @@ struct Esec {
 
   // il codice [a,b) contiene un for each che puo' percorrere un generatore, cioe' eseguire codice qualunque: il
   // ciclo gia' aperto (il suo FOREACH_INIT e' prima di a) lo sa foreachGen; per uno dentro si guarda da
-  // dove viene la collezione: un letterale o una variabile di un tipo che non e' un generatore
+  // dove viene la collezione: un letterale o una variabile di un tipo che non e' un generatore ne' una classe
   bool forseGeneratori(int a,int b){
     int aperti=0;
     for (int k=a;k<b;k++) {
@@ -7538,7 +7575,7 @@ struct Esec {
         if (it!=st.vars.end()) g=it->second.cost?it->second.v.di:it->second.cls;
         else if (x.code==P_LOAD_MODULE || !funzione) { auto c=clsModulo.find(n); if (c!=clsModulo.end()) g=c->second; }
         if (g.empty() && enumModulo.count(n)) continue;
-        if (g.empty() || g=="#generator" || g=="|") return true;
+        if (g.empty() || g=="#generator" || g[0]!='#') return true;     // un'istanza: change iterable
       } else if (prg[k].code==P_FOREACH_NEXT && --aperti<0) {
         aperti=0;
         auto g=foreachGen.find(st.pila.size());
@@ -7625,7 +7662,7 @@ struct Esec {
   // i metodi di File e MemFile, e file.Open: la condizione sul modo, poi quello nuovo. Nessuno esegue codice del
   // programma, salvo Retrieve (chiamataBuiltin)
   void condizioneFile(const FirmaBI& f,const string& nome,const vector<Val>& arg,const Val* ric){
-    static const set<string> leggono={"Read","ReadAll","Eof","Retrieve","RetrieveTerm","RetrieveHeader","QueryHeader",
+    static const set<string> leggono={"Read","Next","ReadAll","Eof","Retrieve","RetrieveTerm","RetrieveHeader","QueryHeader",
       "ExtractFile","Extract","OpenFile","Has","Dir"};                  // di Zip (change modulo-zip: zipLeggere, zipScrivere)
     static const set<string> scrivono={"Write","WriteLine","Save","SaveTerm","SaveHeader","CompressFile","Compress"};
     if (f.cont=="Pipe" && f.nome=="Open") return;          // una domanda, non un'apertura
@@ -8869,9 +8906,9 @@ struct Esec {
           char g;
           string o=iterabile(c,approx,g);
           ok=eAnd(ok,o);
-          cattivo=eOr(cattivo,g=='?'?(c.tipo?"false":eNot(c.opaco?tagE(c,3):"false")):eNot(o));
+          cattivo=eOr(cattivo,g=='?' || g=='i'?(c.tipo?"false":eNot(c.opaco?tagE(c,3):"false")):eNot(o));
           genere=g;
-          if (g=='g' || g=='?') gen=max(gen,c.genLegato?1:2);
+          if (g=='g' || g=='?' || g=='i') gen=max(gen,c.genLegato?1:2);
           lun.push_back(lunghezzaNota(c));
         }
         if (coll.size()==2) {
@@ -8915,7 +8952,7 @@ struct Esec {
         foreachNomi[st.pila.size()].push_back(nome);
         // pcodeForeachKey: "k: tuples have no key" (enums have no key)
         char g=foreachGenere.count(st.pila.size())?foreachGenere[st.pila.size()]:'?';
-        if (g=='t' || g=='e' || g=='g') {                    // generators have no key
+        if (g=='t' || g=='e' || g=='g' || g=='i' || g=='r') {    // generators have no key
           bool prima=erroreCerto;
           obbligo("for each","false","",true,false);
           erroreCerto|=prima;
@@ -8951,6 +8988,11 @@ struct Esec {
             it->second.v=&n==&nomi[0]?fileNuovo("#memfile","1",false):vOpacoDi("#str");
             it->second.v.approx=true;
             modiPersi=persi;
+          }
+          // change iterable: una riga di un file, mai nil
+          if (foreachGenere[st.pila.size()]=='r' && (it->second.t==T_ANY || it->second.cls=="#str")) {
+            it->second.v=vOpacoDi("#str");
+            it->second.v.approx=true;
           }
           // il predicato del tipo with della variabile: con -c l'assegnazione l'ha controllato
           const PTipo& T=it->second.ts;
@@ -9257,17 +9299,19 @@ static void dividiInUnita(){
   // le classi del modulo: CLASS, le basi (LOAD <nome>), INHERIT n, le interfacce, IMPLEMENTS m
   for (int k=0;k<(int)prg.size();k++) {
     if (prg[k].code!=P_CLASS) continue;
+    int it;
     InfoClasse c;
     vector<string> pila;
     for (int j=k+1;j<fineDi[k];j++) {
       const Ins& x=prg[j];
       if (x.code==P_LINE) break;
-      if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
+      if ((it=iterabileScritto(j,fineDi[k]))>=0) { pila.push_back("Iterable"); j=it; }
+      else if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
       // change moduli-verify: q.A, una classe di un modulo importato (il simbolo si risolve dopo)
       else if (x.code==P_LOADX && !pila.empty()) pila.back()+="."+x.op;
       else if (x.code==P_INHERIT || x.code==P_IMPLEMENTS) {
         if ((long long)pila.size()<x.n) { c.basiNote=false; break; }
-        c.basi.insert(c.basi.end(),pila.end()-x.n,pila.end());
+        for (auto b=pila.end()-x.n;b!=pila.end();++b) if (*b!="Iterable") c.basi.push_back(*b);
         pila.resize(pila.size()-x.n);
       }
       else if (x.code==P_LISKOV) break;
@@ -9388,7 +9432,7 @@ static void dividiInUnita(){
         Parm p;
         p.nome=x.op;
         if (pila.empty()) { u.ok=false; break; }
-        p.t=pila.back().t; p.cls=pila.back().cls; p.ts=pila.back().s; p.par=pila.back().par; p.parNonNil=pila.back().parNonNil;
+        p.t=pila.back().t; p.cls=pila.back().cls; p.ts=pila.back().s; p.par=pila.back().par; p.parNonNil=pila.back().parNonNil; p.oggetti=pila.back().oggetti;
         p.istTempl=pila.back().istTempl; p.istArgs=pila.back().istArgs; p.istNonNil=pila.back().istNonNil;
         pila.pop_back();
         p.def=x.code==P_PARM_DEFAULT || x.code==P_PARM_REF_DEFAULT;
@@ -9958,17 +10002,21 @@ static void leggiClassi(){
     if (prg[k].code!=P_CLASS) continue;
     ClasseLetta c;
     c.inizio=k; c.fine=fineDi[k];
-    int j=k+1;
+    int j=k+1, it;
     vector<string> pila;
+    vector<pair<int,int>> iterabili;
     for (;j<c.fine;j++) {
       const Ins& x=prg[j];
       if (x.code==P_LINE) break;
-      if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
+      if ((it=iterabileScritto(j,c.fine))>=0) { pila.push_back("Iterable"); iterabili.push_back({j+1,it}); j=it; }
+      else if (x.code==P_LOAD || x.code==P_LOAD_LOCAL || x.code==P_LOAD_MODULE) pila.push_back(primaParola(x.op));
       else if (x.code==P_LOADX && !pila.empty()) pila.back()+="."+x.op;    // change moduli-verify: q.A
       else if (x.code==P_INHERIT || x.code==P_IMPLEMENTS) {
         if ((long long)pila.size()<x.n) { c.basiNote=false; break; }
         vector<string>& v=x.code==P_INHERIT?c.eredita:c.conforme;
-        v.insert(v.end(),pila.end()-x.n,pila.end());
+        for (auto b=pila.end()-x.n;b!=pila.end();++b) if (*b!="Iterable" || iterabili.empty()) v.push_back(*b);
+        if (x.code==P_IMPLEMENTS) c.iterabili=iterabili;
+        else if (!iterabili.empty()) c.basiNote=false;     // Iterable come base: i suoi metodi astratti si ereditano
         pila.resize(pila.size()-x.n);
       }
       else if (x.code==P_LISKOV) {
@@ -10412,7 +10460,7 @@ static TabClasse& tabellaClasse(const string& nome){
       if (s.empty()) t.incerto=true;
       else errore("the type of the delegate "+d+" is "+s+", not a class");
     }
-    if (c.conforme.empty() && !t.incerto && c.basiNote) errore("the delegate "+d+" needs an interface: class "+nome+" <...>");
+    if (c.conforme.empty() && c.iterabili.empty() && !t.incerto && c.basiNote) errore("the delegate "+d+" needs an interface: class "+nome+" <...>");
   }
   for (size_t bi=0;bi<basi.size();bi++) {
     TabClasse& d=*basi[bi];
@@ -10476,10 +10524,34 @@ static TabClasse& tabellaClasse(const string& nome){
     if (!m.metodo) mezzi(m,qual(i),ti);
     return true;
   };
-  // conformita'
+  // conformita'. Prima Iterable[X] (change iterable): una tabella fatta a mano, con i tre metodi di predefiniti.cpl
+  vector<pair<string,TabClasse*>> conformi;
+  TabClasse iterabile;
+  if (!c.iterabili.empty()) {
+    TipoS X;
+    bool f;
+    int altre=0;
+    for (const vector<string>* v:{&c.eredita,&c.conforme}) for (const string& b:*v) if (iterabileClasse(b,f)!=0) altre++;
+    if (iterableDelProgramma() || c.iterabili.size()>1 || altre || !tipoScritto(M,c.iterabili[0].first,c.iterabili[0].second,X)) t.incerto=true;
+    else {
+      string chi="builtin.Iterable["+tipoStampato(X)+"]";
+      for (int k=0;k<3;k++) {
+        MembroClasse m;
+        m.nome=k==0?"Next":k==1?"Eof":"Close"; m.metodo=true; m.genere=k==2?1:2; m.origine=chi; m.mod=M;
+        if (k==0) { m.risDa=c.iterabili[0].first; m.risA=c.iterabili[0].second; }
+        if (k==1) m.risDa=m.risA=TIPO_BOOL;
+        iterabile.layout.push_back(m);
+        iterabile.vincolati[m.nome]=chi;
+      }
+      conformi.push_back({chi,&iterabile});
+    }
+  }
   for (const string& i:c.conforme) {
     if (!classiLette.count(i)) { t.incerto=true; continue; }
-    TabClasse& ti=tabellaClasse(i);
+    conformi.push_back({i,&tabellaClasse(i)});
+  }
+  for (auto& [i,tp]:conformi) {
+    TabClasse& ti=*tp;
     if (ti.inCorso || ti.incerto) { t.incerto=true; if (ti.inCorso) continue; }
     vector<MembroClasse> chiesti=ti.layout;
     for (const TabClasse::Inoltro& x:ti.inoltri) chiesti.push_back(x.membro);
@@ -10512,9 +10584,7 @@ static TabClasse& tabellaClasse(const string& nome){
       if (it!=d.vincolati.end() && t.vincolati.emplace(n,it->second).second) t.perche[n]=d.perche[n];
     };
     for (TabClasse* d:basi) eredita(*d);
-    for (const string& i:c.conforme) if (classiLette.count(i)) {
-      eredita(tabellaClasse(i));
-    }
+    for (auto& [i,tp]:conformi) eredita(*tp);
   };
   for (const MembroClasse& m:t.layout) vincola(m.nome);
   for (const TabClasse::Inoltro& x:t.inoltri) vincola(x.nome);     // change delega
@@ -10580,6 +10650,7 @@ static bool conosciuto(const TipoS& t,bool fuori){
   return true;
 }
 static bool tipoScritto(Modulo* mod,int da,int a,TipoS& t){
+  if (da==TIPO_BOOL) { t=TipoS(); t.t=T_BOOL; return true; }
   Modulo* qui0=M;
   vector<TipoD> pila;
   {
@@ -10601,7 +10672,7 @@ static string tipoStampato(const TipoS& t){
 static int confrontaTipi(Modulo* ma,int da,int a,Modulo* mb,int db,int b,bool uguali,string& sa,string& sb){
   bool with=false;
   for (int k=da;k<a;k++) if (ma==M && prg[k].code==P_WITH_TYPE) with=true;
-  if (ma==mb && !with) {
+  if (ma==mb && !with && da>=0 && db>=0) {
     InModulo g(ma);
     if (chiaveTipo(da,a)==chiaveTipo(db,b)) return 1;
   }
@@ -10730,6 +10801,34 @@ static int controllaTipiClasse(const string& nome,const TabClasse& t,string& msg
   return esito;
 }
 
+static int iterabileClasse(const string& cls0,bool& fine,int prof){
+  string cls=classeBase(cls0), loc;
+  if (prof==0) fine=false;
+  if (prof>50 || cls.empty() || cls[0]=='#') return -1;
+  if (cls[0]=='&' || cls[0]=='@') return 0;                 // una func
+  Modulo* q=moduloDiNome(cls,loc);
+  if (!q) baseEsterna(cls,q,loc);
+  if (q) { InModulo g(q); return iterabileClasse(loc,fine,prof+1); }
+  auto it=classiLette.find(cls);
+  if (it==classiLette.end()) return -1;
+  int r=0;
+  if (!it->second.iterabili.empty()) r=iterableDelProgramma()?-1:1;
+  if (!it->second.basiNote) r=-1;
+  if (r!=1) for (const vector<string>* v:{&it->second.eredita,&it->second.conforme}) for (const string& b:*v) {
+    int x=iterabileClasse(b,fine,prof+1);
+    if (x==1) { r=1; break; }
+    if (x<0) r=-1;
+  }
+  if (r==1 && prof<=1) {
+    fine=false;
+    TabClasse& t=tabellaClasse(cls);
+    TipoS b;
+    const MembroClasse* m=membroDi(t,"Eof");
+    if (m && m->metodo && m->genere==2 && tipoScritto(m->mod?m->mod:M,m->risDa,m->risA,b)) fine=b.t==T_BOOLN;
+  }
+  return r;
+}
+
 static string nomeModuloDi(const string& fn){
   size_t s=fn.find_last_of("/\\");
   string base=s==string::npos?fn:fn.substr(s+1);
@@ -10752,7 +10851,8 @@ static void preparaUnita(Esec& e,const Unita& u){
     if (p.istArgs) { x.modello=true; x.istTempl=p.istTempl; x.istArgs=p.istArgs; x.istNonNil=p.istNonNil; }
     x.v=x.modello?e.valoreDichiarato(x,false):nuovoDi(e.C(),p.variadico?nonNil(p.t):p.t,false);
     // T! con T parametro di tipo: il tipo e' sconosciuto, ma l'argomento non e' nil (-c)
-    if (p.par>=0 && p.parNonNil && !x.modello) e.C().assioma(eNot(tagE(x.v,0)));
+    if (p.oggetti && !p.variadico && !x.modello) e.C().assioma(eOr(tagE(x.v,0),tagE(x.v,3)));
+    if (p.parNonNil && !x.modello) e.C().assioma(eNot(tagE(x.v,0)));
     if (p.ts && !p.variadico) e.limitaUnione(x.v,*p.ts);
     e.segnaClasse(x);
     e.st.vars[p.nome]=x;

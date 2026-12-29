@@ -179,7 +179,7 @@ class Connection
   end
 end
 
-class [T] ResultSet
+class [T] ResultSet <Iterable[T]>
   var array[str]! Columns := []
   var Connection c local                     -- tiene viva la connessione
   var int! st := 0 local                     -- 0: finito o chiuso
@@ -243,13 +243,6 @@ class [T] ResultSet
       result := leggi()
     finally
       avanti()
-    end
-  end
-
-  -- le righe che restano, per for each
-  func T! Rows() generator
-    while not Eof()
-      yield Next()
     end
   end
 

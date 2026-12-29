@@ -24,7 +24,7 @@ end
 -- chi ruba ha una tabella sola, e un elenco che si trova fuori: nome, codice fiscale, nascita, cap
 func array[str]! scoperti(str! tabella)
   result := []
-  for each dict[any]! r in db.Query[dict[any]]("select * from " + tabella + " order by 1").Rows() with r.Has("diagnosi")
+  for each dict[any]! r in db.Query[dict[any]]("select * from " + tabella + " order by 1") with r.Has("diagnosi")
     var array[str]! chi := [p[1] for each any p in persone with (r.Has("cf") and r["cf"] = p[0]) or (r.Has("nascita") and r["nascita"] = p[2] and r["cap"] = p[3])]
     if r.Has("nome")
       chi := [r["nome"]]
@@ -43,7 +43,7 @@ end
 var dict[str]! fatti := {"cf": "identifica", "nome": "identifica", "nascita": "restringe", "cap": "restringe", "diagnosi": "sensibile", "id": "muto"}
 ? "=== 2. la regola"
 for each str! t in ["a_pazienti", "b_pazienti", "b_sensibili", "c_pazienti", "c_sensibili", "d_sensibili"]
-  var array[str]! campi := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_table_info(?)", t).Rows()]
+  var array[str]! campi := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_table_info(?)", t)]
   if exists str! c in campi : fatti[c] = "sensibile"
     var array[str]! male := [c + " " + fatti[c] for each str! c in campi with fatti[c] = "identifica" or fatti[c] = "restringe"]
     ? "  ", t, ": ", iif(male.Len = 0, "ok", "sensibile insieme a " + Str(male))

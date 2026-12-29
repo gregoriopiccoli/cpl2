@@ -42,7 +42,7 @@ func html.Nodo! controllo(array[Concetto]! cc, str! valore)
     if f["vuoto"] or valore = ""
       result.figli.Append(El("option", {"value": ""}))
     end
-    for each any r in db.Query[dict[any]]("select * from " + f["scelta"] + " where " + t["esistono"] + " and ((" + t["si_scelgono"] + ") or codice = ?)", valore).Rows()
+    for each any r in db.Query[dict[any]]("select * from " + f["scelta"] + " where " + t["esistono"] + " and ((" + t["si_scelgono"] + ") or codice = ?)", valore)
       result.figli.Append(El("option", {"value": r["codice"], "selected": r["codice"] = valore}, r["nome"]))
     end
   end

@@ -56,8 +56,8 @@ f.cliente := "Rossi"
 f.Aggiungi(RigaPrezzo("vite", 10, 0.5))
 f.Aggiungi(RigaPrezzo("dado", 4, 0.25))
 f.Salva(db, "fatture")
-? [x for each dict[any]! x in db.Query[dict[any]]("select t.cliente, r.* from ddt t join ddt_righe r on r.numero = t.numero").Rows()]
-? [x for each dict[any]! x in db.Query[dict[any]]("select t.cliente, r.* from fatture t join fatture_righe r on r.numero = t.numero").Rows()]
+? [x for each dict[any]! x in db.Query[dict[any]]("select t.cliente, r.* from ddt t join ddt_righe r on r.numero = t.numero")]
+? [x for each dict[any]! x in db.Query[dict[any]]("select t.cliente, r.* from fatture t join fatture_righe r on r.numero = t.numero")]
 try
   riempi(f)
 catch (error e)

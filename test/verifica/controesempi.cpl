@@ -552,3 +552,13 @@ prova(attributi_per_nome.argomento)
 prova(attributi_per_nome.tipoMetodo)
 prova(attributi_per_nome.tipoManca)
 prova(attributi_per_nome.sullaClasse)
+-- change iterable
+import iterable
+var iterable.Conta! quasi := iterable.Conta()
+quasi.n := 9223372036854775807
+prova(quasi.Next)
+prova(iterable.nullo, nil)
+prova(iterable.no)
+prova(iterable.chiave, iterable.Conta())
+prova(iterable.chiusoFile)
+prova(iterable.dopo)
