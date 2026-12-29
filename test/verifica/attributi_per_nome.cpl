@@ -1,0 +1,130 @@
+-- change attributi-per-nome: LoadAttr, StoreAttr, AttrType in verify
+var int! g := 0
+class P
+  var int x := 1
+  var str s := "a"
+  var int k local
+  var array[int]! v := [1]
+  func int due() pure
+    result := 2
+  end
+  -- modifies: un attributo qualunque di this
+  proc uno(str! n) modifies this.x
+    this.StoreAttr(n, 2)
+  end
+  proc tutti(str! n) modifies this
+    this.StoreAttr(n, 2)
+  end
+  proc costante() modifies this.x
+    this.StoreAttr("x", 2)
+  end
+  proc sbaglia() modifies this.x
+    this.StoreAttr("s", "b")
+  end
+  proc aggiunge(str! n) modifies this.x
+    var any a := this.LoadAttr(n)
+    a.Append(1)
+  end
+  proc legge(str! n) reads this.x
+    ? this.LoadAttr(n)
+  end
+end
+class Q
+  var int! y := 1
+  invariant y > 0
+end
+
+-- con il nome costante: come o.x
+proc manca()
+  var P p := P()
+  ? p.LoadAttr("q")
+end
+proc tipoSbagliato()
+  var P p := P()
+  p.StoreAttr("x", "a")
+end
+proc valore()
+  var P p := P()
+  p.StoreAttr("x", 7)
+  assert p.x = 7
+  assert p.LoadAttr("x") = 7
+end
+const str! NOME := "x"
+proc valoreCostante()
+  var P p := P()
+  p.StoreAttr(value := 3, name := NOME)
+  assert p.LoadAttr(name := NOME) = 3
+end
+proc metodo()
+  var P p := P()
+  var any f := p.LoadAttr("due")
+  p.StoreAttr("due", nil)
+end
+proc unLocale()
+  var P p := P()
+  ? p.LoadAttr("k")
+end
+proc interno()
+  var P p := P()
+  ? p.LoadAttr("campi.init")
+end
+proc invariante()
+  var Q q := Q()
+  q.StoreAttr("y", 0)
+end
+proc argomento()
+  var P p := P()
+  ? p.LoadAttr(nil)
+end
+proc parametro(P! p)
+  ? p.LoadAttr("q")
+end
+
+-- con un nome qualunque
+proc leggeQualunque(str! n)
+  var P p := P()
+  p.x := 1
+  ? p.LoadAttr(n)
+  assert p.x = 1
+end
+proc scriveQualunque(str! n)
+  var P p := P()
+  p.x := 1
+  g := 1
+  p.StoreAttr(n, 2)
+  assert g = 1
+  assert p.x = 1
+end
+proc chiama(str! n)
+  var P p := P()
+  p.x := 1
+  g := 1
+  p.tutti(n)
+  assert g = 1
+  assert p.x = 1
+end
+proc unAny(any o, str! n)
+  g := 1
+  o.StoreAttr(n, 2)
+  assert g = 1
+end
+
+-- il tipo
+proc tipi(str! n)
+  var P p := P()
+  var any a := p.AttrType("x"), b := p.AttrType(n)
+  p.x := 5
+  ? p.AttrType("s")
+  assert p.x = 5
+end
+proc tipoMetodo()
+  var P p := P()
+  ? p.AttrType("due")
+end
+proc tipoManca()
+  var P p := P()
+  ? p.AttrType("q")
+end
+proc sullaClasse()
+  ? P.LoadAttr("x")
+end

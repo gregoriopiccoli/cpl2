@@ -77,6 +77,11 @@ public:
    string get(int k){
 	 return imap[k-1];
    }
+   // il numero di s, 0 se nessuno l'ha mai internata: un nome che arriva da fuori non fa crescere la tabella
+   int cerca(const string& s) const {
+	 auto ff=map.find(s);
+     return ff==map.end()?0:ff->second;
+   }
 };
 
 // --- il singleton che gestisce la lista degli identificatori
@@ -6525,7 +6530,14 @@ public:
   virtual obj* multislice(const vector<obj*>& idx) override;                 // c[i,j]: c.Multislice(i,j)
   virtual void multistoreslice(const vector<obj*>& idx,obj* value) override; // c[i,j]:=v: c.Multistoreslice(v,i,j)
   obj* leggiAccessore(int intern);                         // o.X con get_X (nullptr: X non e' un accessore)
-  obj* cloneDiDefault(int intern);                         // o.Clone senza Clone: il built-in (nullptr: non e' Clone)
+  obj* metodoDiIstanza(int intern);                        // i metodi di ogni istanza: o.Clone senza Clone, o.LoadAttr... (nullptr: altro)
+  // change attributi-per-nome
+  int nomeDefinito(const string& nome) const;              // il nome internato, se l'istanza puo' definirlo; altrimenti l'errore
+  obj* leggiPerNome(const string& nome);
+  void scriviPerNome(const string& nome,obj* value);
+  obj* tipoPerNome(const string& nome);
+  obj* tipoAttributo(int intern);
+  void adattaPerNome(int intern,lockgc_ptr<obj>& value);
   instanceObj* copiaDiDefault(struct copiaProfonda& cp);   // la copia degli attributi (change clonazione)
   obj* leggiStato(obj* st);                                // o.S con S stato della classe: true/false
   bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
@@ -7889,6 +7901,19 @@ NATIVE_METHODS(instance)
 BUILTIN_FUNC(any, Clone, ())
   return cloneValore(self);
 END_BUILTIN(Clone)
+// change attributi-per-nome: o.x e o.x := v con il nome deciso a runtime, e il tipo dichiarato di x
+BUILTIN_FUNC(any, LoadAttr, (P_NOTSTR(name)))
+  return self->leggiPerNome(name);
+END_BUILTIN(LoadAttr)
+BUILTIN_FUNC(any, AttrType, (P_NOTSTR(name)))
+  return self->tipoPerNome(name);
+END_BUILTIN(AttrType)
+namespace impuro_StoreAttr {            // scrive: non e' puro
+static const bool bi_puro=false;
+BUILTIN_PROC(StoreAttr, (P_NOTSTR(name), P_ANY(value)))
+  self->scriviPerNome(name,value);
+END_BUILTIN(StoreAttr)
+}
 END_NATIVE_METHODS
 
 // il metodo di ogni valore non nil (change metodo-print): "value" non e' un tipo, e' il nome con cui si stampa
@@ -8390,10 +8415,12 @@ obj* rileggiValore(fileObj* f,const string& ipc){
 #include "tempo.cpp"             // i timer del modulo time (change modulo-time)
 #include "ipc.cpp"               // il modulo ipc (change modulo-ipc)
 
-// o.Clone quando la classe non ha Clone (ne' un membro con quel nome): il metodo built-in legato
-obj* instanceObj::cloneDiDefault(int intern){
-  static const int iClone=theStringIntern.add("Clone");
-  if (intern!=iClone) return nullptr;
+// o.Clone quando la classe non ha Clone (ne' un membro con quel nome), e LoadAttr, StoreAttr, AttrType, che nessuna
+// classe puo' dichiarare: il metodo built-in legato
+obj* instanceObj::metodoDiIstanza(int intern){
+  static const int iClone=theStringIntern.add("Clone"),iLoad=theStringIntern.add("LoadAttr"),iStore=theStringIntern.add("StoreAttr"),
+	iTipo=theStringIntern.add("AttrType");
+  if (intern!=iClone && intern!=iLoad && intern!=iStore && intern!=iTipo) return nullptr;
   static tabellaMetodi& t=metodiNativi()["instance"];
   return new metodoLegato(this,cercaMetodo(t,intern));
 }
@@ -9266,7 +9293,7 @@ obj* instanceObj::load(int intern) {
   if (o!=nullptr) return o;
   o=leggiAccessore(intern);
   if (o!=nullptr) return o;
-  o=cloneDiDefault(intern);                                // o.Clone() senza Clone nella classe
+  o=metodoDiIstanza(intern);                               // o.Clone() senza Clone nella classe, o.LoadAttr()
   if (o!=nullptr) return o;
   o=leggiInoltro(intern,theClass);                         // un membro del delegato (change delega)
   if (o!=nullptr) return o;
@@ -9321,6 +9348,83 @@ __attribute__((noinline)) void instanceObj::inizializzaCostante(int intern, obj*
 	materializza(pos,theClass->tipoSlot(pos),theClass->slot(pos));
   if (flagSlot(pos)&layout::FLAG_OSSERVATO) {scriviOsservato(this,pos,value);return;}
   storeSlot(pos,value);
+}
+
+// --- gli attributi per nome (change attributi-per-nome)
+
+[[noreturn]] __attribute__((noinline,cold)) static void erroreNomeIstanza(const string& nome,const classObj* c){
+  throw out_of_range("name '"+nome+"' not found in istance of class "+c->getName());
+}
+// un nome interno (campi.init, with.1) non si raggiunge, e nemmeno i metodi che ogni istanza ha senza dichiararli
+int instanceObj::nomeDefinito(const string& nome) const {
+  int k=nome.find('.')!=string::npos?0:theStringIntern.cerca(nome);
+  if (k==0 || (posizioneNelLayout(k)<0 && !theClass->accessori.count(k) && !theClass->inoltri.count(k))) erroreNomeIstanza(nome,theClass);
+  return k;
+}
+obj* instanceObj::leggiPerNome(const string& nome){
+  int k=nomeDefinito(nome);
+  controllaLocale(this,k);                                 // come LOADX
+  obj* r=load(k);
+  if (r==theNil && tipocheckOpzione) lettoNil(this,k);
+  return r;
+}
+// il tipo dichiarato dell'attributo k: di un accessore quello del risultato di get_x, o del parametro di set_x; di un
+// attributo inoltrato quello che ha nel delegato
+obj* instanceObj::tipoAttributo(int k){
+  controllaLocale(this,k);
+  int pos=posizioneNelLayout(k);
+  if (pos>=0) {
+	if (!eAttributo(theClass,pos)) throw domain_error(theStringIntern.get(k)+" is not an attribute of "+theClass->getName());
+	return theClass->tipoSlot(pos);
+  }
+  auto a=theClass->accessori.find(k);
+  if (a!=theClass->accessori.end() && a->second.get>=0) return static_cast<funcObj*>(theClass->slot(a->second.get))->tipoRisultato();
+  auto it=theClass->inoltri.find(k);
+  if (it!=theClass->inoltri.end()) {
+	if (it->second.genere!='a') throw domain_error(theStringIntern.get(k)+" is not an attribute of "+theClass->getName());
+	profonditaInoltri prof(this,k);
+	return delegatoDi(k,it->second)->tipoAttributo(k);
+  }
+  return static_cast<procObj*>(theClass->slot(a->second.set))->getParm()->tipoSlot(0);
+}
+obj* instanceObj::tipoPerNome(const string& nome){
+  obj* t=tipoAttributo(nomeDefinito(nome));
+  return t==nullptr?theNil.get():t;
+}
+// senza --typecheck: value adattato e controllato con il tipo di chi lo ricevera', prima di scrivere. Quello che store
+// rifiuta per un altro motivo (una costante, un accessore in sola lettura) resta a lui, con il suo errore
+void instanceObj::adattaPerNome(int k,lockgc_ptr<obj>& value){
+  int pos=posizioneNelLayout(k), nome=k;
+  obj* tipo;
+  if (pos>=0) {
+	char f=flagSlot(pos);
+	if (f&layout::FLAG_COSTANTE) return;
+	if (f&layout::FLAG_GUARDATO) theClass->controllaGuardia(k,this);   // l'errore dello stato viene prima di quello del tipo
+	tipo=theClass->tipoSlot(pos);
+  } else {
+	auto a=theClass->accessori.find(k);
+	if (a!=theClass->accessori.end() && a->second.set>=0) {
+	  procParm* pp=static_cast<procObj*>(theClass->slot(a->second.set))->getParm();
+	  tipo=pp->tipoSlot(0);
+	  nome=pp->nomeSlot(0);
+	} else {
+	  auto it=theClass->inoltri.find(k);
+	  if (it==theClass->inoltri.end() || it->second.genere!='a') return;
+	  profonditaInoltri prof(this,k);
+	  delegatoDi(k,it->second)->adattaPerNome(k,value);
+	  return;
+	}
+  }
+  struct acceso {int prima=tipocheckOpzione;acceso(){tipocheckOpzione=1;}~acceso(){tipocheckOpzione=prima;}} g;
+  value=lockgc_ptr<obj>(adattaTipo(tipo,value.get()));     // con i tipi accesi un contenitore che non entra resta aperto
+  checkTipoLento(nome,tipo,value.get());
+}
+void instanceObj::scriviPerNome(const string& nome,obj* value){
+  int k=nomeDefinito(nome);
+  controllaLocale(this,k);                                 // come STOREX
+  lockgc_ptr<obj> v{value};
+  if (!tipocheckOpzione) adattaPerNome(k,v);
+  store(k,v.get());
 }
 
 void instanceObj::store(int intern, obj* value){

@@ -1,0 +1,200 @@
+-- operazioni e transazioni che si compongono, per t.cpl punto 9: cancellare il padre cancella i figli, tutto o niente.
+-- Con un savepoint la stessa func vale da sola e dentro un'altra: la piu' esterna e' la transazione, le altre ne sono una parte
+import sqlite
+
+class Archivio
+  var sqlite.Db! db := sqlite.Db()
+  var int! livello := 0
+  proc Atomica(any operazione, any args ...)
+    livello := livello + 1
+    var str! nome := "s" + Str(livello)
+    db.Exec("savepoint " + nome)
+    try
+      operazione(args!)
+      db.Exec("release " + nome)
+    catch (error e)
+      db.Exec("rollback to " + nome)
+      db.Exec("release " + nome)
+      raise(e)
+    finally
+      livello := livello - 1
+    end
+  end
+end
+var Archivio! a := Archivio()
+
+-- un BO sa la sua tabella e la sua chiave. I figli non li elenca lui: ci si iscrivono (e' l'occorrenza a dirlo)
+class BO
+  var str! nome := ""
+  var str! tabella := ""
+  var array[str]! chiave := []
+  var array[any]! figli := []
+  var array[array[str]]! citazioni := []            -- [tabella, colonna]: riferimenti fuori dal gruppo
+  proc Init(str! nome, str! tabella, array[str]! chiave, any padre := nil)
+    this.nome := nome
+    this.tabella := tabella
+    this.chiave := chiave
+    if padre <> nil
+      padre.figli.Append(this)
+    end
+  end
+  func str! dove(int! n)
+    result := ""
+    for int i := 0 to n - 1
+      result := result + iif(i = 0, "", " and ") + chiave[i] + " = ?"
+    end
+  end
+  -- la regola di chi deriva: puo' rifiutare
+  proc Controlla(array[any]! k)
+  end
+  proc Cancella(array[any]! k)
+    a.Atomica(this.cancella, k)
+  end
+  proc cancella(array[any]! k)
+    Controlla(k)
+    for each array[str]! c in citazioni
+      var int! n := a.db.Query("select count(*) n from " + c[0] + " where " + c[1] + " = ?", k!)[0]["n"]
+      if n > 0
+        raise(nome + " " + Str(k) + ": usata da " + Str(n) + " " + c[0])
+      end
+    end
+    for each any f in figli
+      f.CancellaGruppo(k)
+    end
+    a.db.Exec("delete from " + tabella + " where " + dove(k.Len), k!)
+  end
+  -- la chiave del padre e' il gruppo del figlio: ogni riga si cancella con le regole del figlio, e porta via i suoi figli
+  proc CancellaGruppo(array[any]! gruppo)
+    for each dict[any]! r in a.db.Query("select * from " + tabella + " where " + dove(gruppo.Len), gruppo!)
+      Cancella([r[c] for each str! c in chiave])
+    end
+  end
+  -- anche cambiare la chiave si compone lungo la stessa relazione
+  proc CambiaChiave(array[any]! k, array[any]! nuova)
+    a.Atomica(this.cambia, k, nuova)
+  end
+  proc cambia(array[any]! k, array[any]! nuova)
+    var str! s := ""
+    for int i := 0 to nuova.Len - 1
+      s := s + iif(i = 0, "", ", ") + chiave[i] + " = ?"
+    end
+    a.db.Exec("update " + tabella + " set " + s + " where " + dove(k.Len), nuova!, k!)
+    for each any f in figli
+      f.cambia(k, nuova)
+    end
+  end
+end
+class TaglieBO(BO)
+  proc Controlla(array[any]! k)
+    if a.db.Query("select giacenza g from taglie where articolo = ? and taglia = ?", k!)[0]["g"] > 0
+      raise("taglia " + Str(k) + ": c'e' ancora merce")
+    end
+  end
+end
+
+var BO! articoli := BO("Articoli", "articoli", ["codice"])
+var TaglieBO! taglie := TaglieBO("Taglie", "taglie", ["articolo", "taglia"], articoli)
+var BO! barre := BO("Barre", "barre", ["articolo", "taglia", "barra"], taglie)
+articoli.citazioni.Append(["listini", "articolo"])
+
+proc crea(sqlite.Db! db, str! seguito)
+  db.Exec("create table articoli (codice text primary key)")
+  db.Exec("create table taglie (articolo text, taglia text, giacenza int, primary key (articolo, taglia)" + iif(seguito = "", "", ", foreign key (articolo) references articoli(codice)" + seguito) + ")")
+  db.Exec("create table barre (articolo text, taglia text, barra text, primary key (articolo, taglia, barra)" + iif(seguito = "", "", ", foreign key (articolo, taglia) references taglie(articolo, taglia)" + seguito) + ")")
+  db.Exec("create table listini (codice text, articolo text, primary key (codice, articolo))")
+  db.Exec("insert into articoli values ('DADO'), ('RONDELLA'), ('VITE')")
+  db.Exec("insert into taglie values ('VITE', 'L', 0), ('VITE', 'M', 0), ('DADO', 'L', 0), ('DADO', 'M', 5)")
+  db.Exec("insert into barre values ('VITE', 'L', '801'), ('VITE', 'M', '802'), ('DADO', 'L', '803'), ('DADO', 'M', '804')")
+  db.Exec("insert into listini values ('ESTATE', 'RONDELLA')")
+end
+proc stato(sqlite.Db! db, str! quando)
+  ? "  ", quando, ": ", [r["codice"] for each dict[any]! r in db.Query("select codice from articoli order by 1")], ", taglie ", \
+    [r["x"] for each dict[any]! r in db.Query("select articolo || '/' || taglia x from taglie order by 1")], ", barre ", \
+    [r["x"] for each dict[any]! r in db.Query("select articolo || '/' || taglia || '/' || barra x from barre order by 1")]
+end
+crea(a.db, "")
+stato(a.db, "prima")
+
+? "=== 1. il padre, i figli, i figli dei figli"
+articoli.Cancella(["VITE"])
+stato(a.db, "cancellata VITE")
+
+? "=== 2. un figlio rifiuta, quando il primo e' gia' cancellato"
+try
+  articoli.Cancella(["DADO"])
+catch (error e)
+  ? "  ", e.Message()
+end
+stato(a.db, "dopo il rifiuto")
+
+? "=== 3. chi la cita non e' un figlio: non si cancella, si rifiuta"
+try
+  articoli.Cancella(["RONDELLA"])
+catch (error e)
+  ? "  ", e.Message()
+end
+
+? "=== 4. lo stesso DADO con on delete cascade: il database non chiede ai BO"
+var sqlite.Db! d2 := sqlite.Db()
+d2.Exec("pragma foreign_keys = on")
+crea(d2, " on delete cascade")
+d2.Exec("delete from articoli where codice = 'DADO'")
+stato(d2, "cascade")
+
+? "=== 5. una transazione piu' grande, che va avanti anche se una parte fallisce"
+a.db.Exec("insert into articoli values ('MOLLA')")
+proc pulizia()
+  for each str! k in ["MOLLA", "DADO"]
+    try
+      articoli.Cancella([k])
+    catch (error e)
+      ? "  salto ", k, ": ", e.Message()
+    end
+  end
+end
+a.Atomica(pulizia)
+stato(a.db, "con le transazioni annidate")
+-- la stessa, ma chi sta dentro si limita a unirsi: niente savepoint
+a.db.Exec("insert into articoli values ('MOLLA')")
+proc puliziaPiatta()
+  for each str! k in ["MOLLA", "DADO"]
+    try
+      a.db.Exec("delete from barre where articolo = ? and taglia = 'L'", k)
+      a.db.Exec("delete from taglie where articolo = ? and taglia = 'L'", k)
+      if k = "DADO"
+        raise("taglia M: c'e' ancora merce")
+      end
+      a.db.Exec("delete from articoli where codice = ?", k)
+    catch (error e)
+      ? "  salto ", k, ": ", e.Message()
+    end
+  end
+end
+a.db.Exec("begin")
+puliziaPiatta()
+a.db.Exec("commit")
+stato(a.db, "un solo begin/commit")
+
+? "=== 6. cambiare la chiave del padre"
+articoli.CambiaChiave(["DADO"], ["DADO-6"])
+stato(a.db, "DADO -> DADO-6")
+
+-- punto 1: il nome della classe lo dice il pattern, {nome}BO; l'occorrenza scrive solo le eccezioni
+? "=== 7. i nomi"
+class ClientBO
+end
+class ClientiUI
+end
+class ListiniBO
+end
+class ListiniUI
+end
+proc nomi(str! occ, dict[str]! eccezioni)
+  for each str! ruolo in ["BO", "UI"]
+    var str! c := eccezioni.Get(ruolo, occ + ruolo)
+    ? "  ", occ, ".", ruolo, " = ", c, iif((exists str! n in thismodule.Dict : n = c), "", ": non c'e'")
+  end
+end
+nomi("Listini", {})
+nomi("Clienti", {})
+nomi("Clienti", {"BO": "ClientBO"})

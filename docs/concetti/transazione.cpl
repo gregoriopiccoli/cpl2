@@ -1,0 +1,179 @@
+-- il concetto "transazione" di t.cpl, con SQLite vero: Master, MasterDetail, Detail, interrotti a meta'
+-- Detail: solo righe, senza testata. Qui un listino: le righe hanno in comune il codice, che non e' in nessun'altra tabella
+import sqlite
+
+-- chi scrive vuole una transazione aperta nella firma: chi non ce l'ha non puo' scrivere, chi l'ha ricevuta non ne apre un'altra
+class Transazione
+  var sqlite.Db! db
+  var bool! aperta := false
+  proc Init(sqlite.Db! db) >> Aperta
+    this.db := db
+    db.Exec("begin")
+    aperta := true
+  end
+  with aperta Aperta
+    proc Conferma() >> not Aperta
+      db.Exec("commit")
+      aperta := false
+    end
+    proc Exec(str! sql, any values ...) >> Aperta
+      db.Exec(sql, values!)
+    end
+  end
+  -- in un finally: se nessuno ha confermato, non e' successo niente
+  proc Chiudi()
+    if aperta
+      db.Exec("rollback")
+      aperta := false
+    end
+  end
+end
+
+var sqlite.Db! db := sqlite.Db()
+db.Exec("create table clienti (codice text primary key, nome text not null)")
+db.Exec("create table fatture (numero int primary key, cliente text)")
+db.Exec("create table fatture_righe (numero int, riga int, articolo text, quanti int check (quanti > 0), primary key (numero, riga))")
+db.Exec("create table listino (codice text, articolo text, prezzo int check (prezzo > 0), primary key (codice, articolo))")
+
+-- una riga di dati: articolo e un numero
+class Riga
+  var str! articolo := ""
+  var int! n := 0
+  proc Init(str! articolo, int! n)
+    this.articolo := articolo
+    this.n := n
+  end
+end
+proc scriviCliente(Transazione.Aperta! t, str! codice, str nome) >> t.Aperta
+  t.Exec("insert into clienti values (?, ?)", codice, nome)
+end
+proc scriviFattura(Transazione.Aperta! t, int! numero, str! cliente, array[Riga]! righe) >> t.Aperta
+  t.Exec("insert into fatture values (?, ?)", numero, cliente)
+  for each Riga! r, int! i in righe
+    t.Exec("insert into fatture_righe values (?, ?, ?, ?)", numero, i + 1, r.articolo, r.n)
+  end
+end
+-- le righe di prima si tolgono e si scrivono quelle nuove
+proc scriviListino(Transazione.Aperta! t, str! codice, array[Riga]! righe) >> t.Aperta
+  t.Exec("delete from listino where codice = ?", codice)
+  for each Riga! r in righe
+    t.Exec("insert into listino values (?, ?, ?)", codice, r.articolo, r.n)
+  end
+end
+proc stato(str! quando)
+  ? quando
+  ? "    clienti ", db.Query("select count(*) n from clienti")[0]["n"], ", fatture ", db.Query("select count(*) n from fatture")[0]["n"], \
+    ", righe ", db.Query("select count(*) n from fatture_righe")[0]["n"], ", listino ", \
+    [r["articolo"] + " " + Str(r["prezzo"]) for each dict[any]! r in db.Query("select articolo, prezzo from listino order by articolo")]
+end
+
+? "=== 1. senza transazione, il secondo record e' sbagliato"
+db.Exec("insert into listino values ('A', 'dado', 5), ('A', 'rondella', 2), ('A', 'vite', 10)")
+stato("prima")
+try
+  db.Exec("insert into clienti values (?, ?)", "R", nil)
+catch (error e)
+  ? "  Master: ", e.Message()
+end
+try
+  db.Exec("insert into fatture values (1, 'R')")
+  db.Exec("insert into fatture_righe values (1, 1, 'vite', 10)")
+  db.Exec("insert into fatture_righe values (1, 2, 'dado', 0)")
+catch (error e)
+  ? "  MasterDetail: ", e.Message()
+end
+try
+  db.Exec("delete from listino where codice = 'A'")
+  db.Exec("insert into listino values ('A', 'dado', 6)")
+  db.Exec("insert into listino values ('A', 'rondella', 0)")
+catch (error e)
+  ? "  Detail: ", e.Message()
+end
+stato("dopo")
+
+? "=== 2. le stesse tre cose, con la transazione"
+db.Exec("delete from fatture")
+db.Exec("delete from fatture_righe")
+db.Exec("delete from listino")
+db.Exec("insert into listino values ('A', 'dado', 5), ('A', 'rondella', 2), ('A', 'vite', 10)")
+stato("prima")
+proc prova(int! quale)
+  var Transazione! t := Transazione(db)
+  try
+    switch quale
+      case 1
+        scriviCliente(t, "R", nil)
+      case 2
+        scriviFattura(t, 1, "R", [Riga("vite", 10), Riga("dado", 0)])
+      case 3
+        scriviListino(t, "A", [Riga("dado", 6), Riga("rondella", 0)])
+    end
+    t.Conferma()
+  catch (error e)
+    ? "  ", e.Message()
+  finally
+    t.Chiudi()
+  end
+end
+prova(1)
+prova(2)
+prova(3)
+stato("dopo")
+
+? "=== 3. due cose che salvano: ognuna con la sua transazione, o tutte e due nella stessa"
+try
+  var Transazione! t1 := Transazione(db)
+  scriviFattura(t1, 1, "R", [Riga("vite", 10)])
+  var Transazione! t2 := Transazione(db)
+  scriviListino(t2, "A", [Riga("vite", 11)])
+catch (error e)
+  ? "  due begin: ", e.Message()
+end
+db.Exec("rollback")
+var Transazione! t := Transazione(db)
+scriviFattura(t, 1, "R", [Riga("vite", 10)])
+scriviListino(t, "A", [Riga("dado", 5), Riga("rondella", 2), Riga("vite", 11)])
+t.Conferma()
+stato("insieme")
+try
+  scriviListino(t, "A", [])
+catch (error e)
+  ? "  dopo Conferma: ", e.Message()
+end
+
+? "=== 4. due persone aprono lo stesso listino, e ognuna salva in una transazione perfetta"
+func array[Riga]! leggi() 
+  result := [Riga(r["articolo"], r["prezzo"]) for each dict[any]! r in db.Query("select articolo, prezzo from listino where codice = 'A' order by articolo")]
+end
+proc salva(array[Riga]! nuove, any lette)
+  var Transazione! t := Transazione(db)
+  try
+    -- senza testata non c'e' un posto per la versione: si confrontano tutte le righe
+    if lette <> nil and impronta(leggi()) <> lette
+      raise("il listino e' cambiato mentre lo modificavi")
+    end
+    scriviListino(t, "A", nuove)
+    t.Conferma()
+  catch (str s)
+    ? "  ", s
+  finally
+    t.Chiudi()
+  end
+end
+func str! impronta(array[Riga]! righe)
+  result := ""
+  for each Riga! r in righe
+    result := result + r.articolo + "=" + Str(r.n) + ";"
+  end
+end
+for each bool! controlla in [false, true]
+  var array[Riga]! anna := leggi()
+  var array[Riga]! bruno := leggi()
+  var any vista := iif(controlla, impronta(bruno), nil)
+  anna.Append(Riga(iif(controlla, "molla", "chiodo"), 1))
+  bruno[0].n := bruno[0].n + 100
+  salva(anna, nil)
+  salva(bruno, vista)
+  stato(iif(controlla, "con il confronto", "senza controllo: il chiodo di Anna"))
+end
+db.Close()

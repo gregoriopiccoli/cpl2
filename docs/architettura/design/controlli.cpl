@@ -1,0 +1,32 @@
+-- abstract factory: i prodotti e la fabbrica, senza sapere quali famiglie ci sono
+class Bottone
+  func str! Mostra(str! testo) pure abstract
+end
+class Casella
+  func str! Mostra(bool! si) pure abstract
+end
+class Fabbrica
+  func Bottone! NuovoBottone() abstract
+  func Casella! NuovaCasella() abstract
+end
+-- la fabbrica scritta una volta sola: una famiglia e' l'elenco dei suoi tipi
+class [B<Bottone>, C<Casella>] Famiglia <Fabbrica>
+  func B! NuovoBottone()
+    result := B()
+  end
+  func C! NuovaCasella()
+    result := C()
+  end
+end
+-- chi usa: riceve una fabbrica e non nomina nessuna famiglia
+class Maschera
+  var Bottone! ok
+  var Casella! privacy
+  proc Init(Fabbrica! f)
+    ok := f.NuovoBottone()
+    privacy := f.NuovaCasella()
+  end
+  func str! Mostra() pure
+    result := privacy.Mostra(true) + " " + ok.Mostra("Salva")
+  end
+end

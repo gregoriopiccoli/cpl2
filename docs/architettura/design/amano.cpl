@@ -1,0 +1,10 @@
+-- la stessa fabbrica come nei libri: una classe per famiglia
+import controlli, web
+class WebAMano <controlli.Fabbrica>
+  func controlli.Bottone! NuovoBottone()
+    result := web.BottoneWeb()
+  end
+  func controlli.Casella! NuovaCasella()
+    result := web.CasellaWeb()
+  end
+end

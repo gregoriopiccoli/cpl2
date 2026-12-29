@@ -1,0 +1,127 @@
+-- controlla le rule di un'architettura sul codice compilato. Vedi LEGGIMI.md
+--   ./cpl2 -c docs/architettura/verifica <architettura> <cartella dei .pcd> [tutti]
+-- con tutti legge ogni modulo della cartella, anche quelli che l'architettura non nomina: serve a "only"
+import lettore, fatti, param, os
+-- "class vista.Bordo, class vista.Maiuscolo" -> i nomi
+func array[str]! chi(any scheda, str! ruolo)
+  var str! s := scheda.ruoli.Get(ruolo, "")
+  s := iif(s.At("     (") < 0, s, s.Left(fatti.max0(s.At("     ("))))
+  result := [x for each str! x in lettore.token(s) with x <> "class" and x <> "module" and x <> "event" and x <> "some" and x <> ","]
+end
+func str! prova(str! a, str! verbo, array[str]! b)
+  result := ""
+  if not fatti.noti.Has(a)
+    result := a + " non c'e'"
+  else
+    switch verbo
+      case "implements", "delegates", "uses", "defines", "observes"
+        for each str! x in b
+          if not fatti.ha(fatti.Tutti(a, verbo), x)
+            result := result + iif(result = "", "", ", ") + a + iif(verbo = "implements", " non implementa ", iif(verbo = "delegates", " non delega a ", iif(verbo = "uses", " non usa ", iif(verbo = "observes", " non osserva ", " non definisce ")))) + x
+          end
+        end
+      case "hides"
+        for each str! v in fatti.noti[a].variabili
+          if not fatti.ha(fatti.noti[a].locali, v)
+            result := a + "." + v + " si vede da fuori"
+          end
+        end
+      else
+        result := "?"
+    end
+  end
+end
+-- un ruolo dell'occorrenza, o di quella passata come parametro: kit.Factory
+func any scheda(any o, any s, str! ruolo)
+  result := iif(s.ruoli.Has(ruolo), s, nil)
+  if result = nil and ruolo.At(".") > 0 and lettore.padre(o) <> ""
+    if exists str! p in s.pattern : lettore.nodi[p].nomePar = ruolo.Left(fatti.max0(ruolo.At(".")))
+      result := lettore.schede.Get(lettore.padre(o))
+    end
+  end
+end
+func array[str]! quali(any o, any s, str! ruolo)
+  var any x := scheda(o, s, ruolo)
+  result := iif(x = nil, [], chi(x, iif(x = s, ruolo, ruolo.Substr(ruolo.At(".") + 1))))
+end
+const array[str]! VERBI := ["implements", "delegates", "uses", "defines", "observes", "hides", "covers"]
+const dict[str]! DICE := {"implements": " implementa ", "delegates": " delega a ", "uses": " usa ", "defines": " definisce ", "observes": " osserva "}
+proc regola(any o, any s, any r)
+  var array[str]! t := [x for each str! x in r.t while x <> ":"]
+  var str! motivo := iif(r.t.Len > t.Len, " -- " + r.t[r.t.Len - 1].Substr(1), "")
+  var str! testo := lettore.unito(t, " ")
+  var str! prima := iif(t[0] = "not" or t[0] = "only", t[0], "")
+  if prima <> ""
+    t := lettore.coda(t, 1)
+  end
+  var array[str]! male := []
+  var bool! sa := t.Len >= 3 and scheda(o, s, t[0]) <> nil and lettore.dove(VERBI, t[1]) >= 0
+  if sa
+    var bool! nomi := t[1] = "defines" or t[1] = "hides"          -- a destra c'e' un nome, non un ruolo
+    var array[str]! b := []
+    for each str! q in lettore.coda(t, 2) with q <> ","
+      sa := sa and (nomi or scheda(o, s, q) <> nil)
+      for each str! x in iif(nomi, [q], quali(o, s, q))
+        b.Append(x)
+      end
+    end
+    var array[str]! a := quali(o, s, t[0])
+    if t[1] = "covers"
+      for each str! x in b
+        var int! n := ([y for each str! y in a with fatti.ha(fatti.Tutti(y, "implements"), x)]).Len
+        if n <> 1
+          male.Append(iif(n = 0, "nessuno fa ", Str(n) + " fanno ") + x)
+        end
+      end
+    elseif prima = "only"
+      -- fra i moduli letti, chi altro lo fa?
+      for each str! y in fatti.noti.Keys() with not fatti.ha(a, y) and not fatti.ha(b, y)
+        for each str! x in b with fatti.ha(fatti.Tutti(y, t[1]), x)
+          male.Append(y + DICE[t[1]] + x)
+        end
+      end
+    else
+      for each str! y in a
+        if prima = "not"
+          for each str! x in b with prova(y, t[1], [x]) = ""
+            male.Append(y + DICE[t[1]] + x)
+          end
+        elseif prova(y, t[1], b) <> ""
+          male.Append(prova(y, t[1], b))
+        end
+      end
+    end
+  end
+  ? "   ", iif(sa, iif(male.Len = 0, "ok   ", "NO   "), "?    "), testo, iif(male.Len = 0, "", ": " + lettore.unito(male, ", ") + motivo)
+end
+if param.Args().Len < 2
+  ? "uso: verifica <architettura> <cartella dei .pcd> [tutti]"
+else
+  var str! io := param.Param(0)
+  fatti.asm := iif(io.RAt("/") < 0, "", io.Left(io.RAt("/") + 1)) + "cpl2-asm"
+  fatti.cartella := param.Args()[1]
+  lettore.tuttoQuanto(param.Args()[0])
+  -- prima tutti i moduli nominati: "only" guarda anche le altre occorrenze
+  for each any o in lettore.tutti with o.genere = "occurrence"
+    var any s := lettore.schede[o.nome]
+    for each str! k in s.ruoli.Keys()
+      for each str! x in chi(s, k)
+        fatti.Leggi(iif(x.At(".") < 0, x, x.Left(fatti.max0(x.At(".")))))
+      end
+    end
+  end
+  if param.Args().Len > 2
+    for each str! x in os.Dir(fatti.cartella + "/*.pcd", dirs := false)
+      fatti.Leggi(x.Left(x.Len - 4))
+    end
+  end
+  for each any o in lettore.tutti with o.genere = "occurrence"
+    ? o.nome, " of ", lettore.unito(o.basi, ", ")
+    var any s := lettore.schede[o.nome]
+    for each str! p in s.pattern
+      for each any r in lettore.nodi[p].righe with r.parola = "rule"
+        regola(o, s, r)
+      end
+    end
+  end
+end

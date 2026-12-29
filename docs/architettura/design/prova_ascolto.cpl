@@ -1,0 +1,66 @@
+import ascolto, lista
+proc righe(str! che, any a, any b, any c)
+  ? "  ", che, ": ", a.righe, " ", b.righe, " ", c.righe
+end
+? "=== il primo si toglie mentre viene avvisato: anche gli altri due devono ricevere tutto"
+var ascolto.Conto! k := ascolto.Conto()
+var array[any]! e := [ascolto.Registro(n, k) for each str! n in ["a", "b", "c"]]
+e[0].unaVolta := true
+k.Versa(10)
+k.Versa(5)
+righe("event", e[0], e[1], e[2])
+var lista.ContoL! l := lista.ContoL()
+var array[any]! f := [lista.RegistroL(n, l) for each str! n in ["a", "b", "c"]]
+f[0].unaVolta := true
+l.Versa(10)
+l.Versa(5)
+righe("lista", f[0], f[1], f[2])
+? "=== lo stesso ascoltatore collegato due volte"
+var ascolto.Conto! k2 := ascolto.Conto()
+var ascolto.Registro! r2 := ascolto.Registro("a", k2)
+r2.c := k2
+k2.Versa(1)
+? "  event: ", r2.righe
+var lista.ContoL! l2 := lista.ContoL()
+var lista.RegistroL! g2 := lista.RegistroL("a", l2)
+l2.Registra(g2)
+l2.Versa(1)
+? "  lista: ", g2.righe
+? "=== avvisare prima di aver finito: l'ascoltatore vede il saldo vecchio"
+try
+  k2.VersaMale(7)
+catch (error x)
+  ? "  event: ", x.Message()
+end
+l2.VersaMale(7)
+? "  lista: ", g2.righe[g2.righe.Len - 1]
+? "=== un ascoltatore che nessuno nomina piu'"
+class Conta
+  var ascolto.Conto c
+  proc sente() observer c.movimento
+    ? "  event: sono ancora qui"
+  end
+end
+proc dimenticato(ascolto.Conto! k)
+  var Conta! x := Conta()
+  x.c := k
+end
+var ascolto.Conto! k3 := ascolto.Conto()
+dimenticato(k3)
+k3.Versa(1)
+? "=== un ascoltatore che sbaglia ferma chi avvisa, a cose fatte"
+class Rompe
+  var ascolto.Conto c
+  proc sente() observer c.movimento
+    raise("disco pieno")
+  end
+end
+var ascolto.Conto! k4 := ascolto.Conto()
+var Rompe! rr := Rompe()
+rr.c := k4
+var ascolto.Registro! dopo := ascolto.Registro("dopo", k4)
+try
+  k4.Versa(100)
+catch (error x)
+  ? "  Versa: ", x.Message(), "; il saldo e' ", k4.saldo, "; il secondo ascoltatore: ", dopo.righe
+end

@@ -1,0 +1,51 @@
+-- observer come nei libri: un'interfaccia, una lista, Registra e Togli
+class Ascoltatore
+  proc Avvisa(int! importo) abstract
+end
+class ContoL
+  var int! saldo := 0
+  var array[Ascoltatore]! chi := [] 
+  proc Registra(Ascoltatore! a)
+    chi.Append(a)
+  end
+  proc Togli(Ascoltatore! a)
+    var int! dove := -1
+    for each Ascoltatore! x, int! i in chi while dove < 0
+      if x = a
+        dove := i
+      end
+    end
+    if dove >= 0
+      chi.Remove(dove)
+    end
+  end
+  proc Versa(int! n)
+    saldo := saldo + n
+    for each Ascoltatore! a in chi
+      a.Avvisa(n)
+    end
+  end
+  proc VersaMale(int! n)
+    for each Ascoltatore! a in chi
+      a.Avvisa(n)
+    end
+    saldo := saldo + n
+  end
+end
+class RegistroL <Ascoltatore>
+  var str! nome := ""
+  var array[str]! righe := []
+  var ContoL! c
+  var bool! unaVolta := false
+  proc Init(str! nome, ContoL! c)
+    this.nome := nome
+    this.c := c
+    c.Registra(this)
+  end
+  proc Avvisa(int! importo)
+    righe.Append(Str(importo) + "/" + Str(c.saldo))
+    if unaVolta
+      c.Togli(this)
+    end
+  end
+end

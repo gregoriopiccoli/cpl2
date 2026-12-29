@@ -703,7 +703,7 @@ class generator
     -- esempio: var any g := conta(3); g.Close(); ? g.Eof() -> true
 end
 
--- --- il metodo di ogni istanza ---
+-- --- i metodi di ogni istanza ---
 
 class instance
   -- "instance" non e' un tipo del linguaggio: indica le istanze di qualunque classe del programma.
@@ -712,6 +712,29 @@ class instance
     -- Una copia profonda, se la classe non dichiara un suo Clone. Init non si chiama.
     -- ritorna: un'istanza nuova della stessa classe, modificabile anche se l'originale e' costante
     -- esempio: var Prova p := Prova(); p.x := 5; var any q := p.Clone(); p.x := 6; ? q.x -> 5
+
+  func any LoadAttr(str! name) pure native
+    -- Legge un attributo con il nome deciso a runtime: p.LoadAttr("x") e' p.x, accessori e stati compresi. Nessuna classe puo'
+    -- dichiarare un membro con questo nome.
+    -- name: il nome di un membro che la classe ha gia'
+    -- ritorna: il valore; di un metodo, il metodo legato all'istanza, che si puo' chiamare
+    -- esempio: var Prova p := Prova(); p.x := 5; ? p.LoadAttr("x") -> 5
+    -- errore: var Prova p := Prova(); p.LoadAttr("y") -> name 'y' not found in istance of class esempi.Prova
+
+  proc StoreAttr(str! name, any value) native
+    -- Scrive un attributo con il nome deciso a runtime: p.StoreAttr("x", 5) e' p.x := 5. Il tipo si controlla sempre, anche
+    -- senza -c. Un metodo non si puo' scrivere.
+    -- name: il nome di un attributo che la classe ha gia'
+    -- value: il nuovo valore
+    -- esempio: var Prova p := Prova(); p.StoreAttr("x", 7); ? p.x -> 7
+    -- errore: var Prova p := Prova(); p.StoreAttr("x", "a") -> x: value a is not compatible with type int
+
+  func any AttrType(str! name) pure native
+    -- Il tipo con cui un attributo e' dichiarato.
+    -- name: il nome di un attributo che la classe ha gia'
+    -- ritorna: il tipo, da usare con is, switch type o Str; nil se e' any
+    -- esempio: var Prova p := Prova(); ? p.AttrType("x") -> int
+    -- errore: var Prova p := Prova(); p.AttrType("y") -> name 'y' not found in istance of class esempi.Prova
 end
 
 -- --- il metodo di ogni valore ---

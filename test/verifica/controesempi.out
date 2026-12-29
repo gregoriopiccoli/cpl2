@@ -357,3 +357,13 @@ controesempi:51: Male: attribute a has no value
 uso_prima:117: a: used before being assigned
 uso_prima:155: Senza: attribute a has no value
 uso_prima:184: z: used before being assigned
+attributi_per_nome:40: name 'q' not found in istance of class attributi_per_nome.P
+attributi_per_nome:44: x: value a is not compatible with type int
+attributi_per_nome:61: due: a constant cannot be assigned
+attributi_per_nome:65: k is local to class attributi_per_nome.P
+attributi_per_nome:69: name 'campi.init' not found in istance of class attributi_per_nome.P
+attributi_per_nome:73: y: the invariant of line 34 of attributi_per_nome.Q is false
+attributi_per_nome:77: LoadAttr: name: value nil is not compatible with type str!
+attributi_per_nome:122: due is not an attribute of attributi_per_nome.P
+attributi_per_nome:126: name 'q' not found in istance of class attributi_per_nome.P
+attributi_per_nome:129: name 'LoadAttr' not found in class attributi_per_nome.P

@@ -1,0 +1,15 @@
+import controlli, web, testo, amano, mista
+for each any f in [web.Web, amano.WebAMano, testo.Testo, mista.Mista, mista.MistaAMano]
+  ? f, ": ", controlli.Maschera(f()).Mostra()
+end
+? "una famiglia incompleta, o con un prodotto al posto di un altro"
+try
+  var any x := controlli.Famiglia[web.CasellaWeb, web.BottoneWeb]()
+catch (error e)
+  ? "  ", e.Message()
+end
+try
+  var any x := controlli.Famiglia[web.BottoneWeb]()
+catch (error e)
+  ? "  ", e.Message()
+end

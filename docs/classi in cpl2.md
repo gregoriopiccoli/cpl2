@@ -403,6 +403,55 @@ c.preleva(3)
 - La classe è quella che contiene la dichiarazione: un metodo soltanto ereditato, o di una classe di un
   altro modulo, è `C.m is not declared with '...'`.
 
+### 1.9 Attributi con il nome deciso a runtime
+
+Ogni istanza ha tre metodi per raggiungere un attributo **già dichiarato** con il nome in una stringa. Servono a chi riempie o
+legge oggetti di classi che non conosce, per esempio con le colonne di una tabella.
+
+| chiamata | vale come |
+|---|---|
+| `o.LoadAttr(name)` | `o.x`, con `x` il testo di `name`. Di un metodo dà il metodo legato all'istanza, che si può chiamare |
+| `o.StoreAttr(name, value)` | `o.x := value`. Su un metodo è un errore |
+| `o.AttrType(name)` | il tipo con cui `x` è dichiarato: un valore da usare con `is`, `switch type`, `Str`. `nil` se è `any` |
+
+```
+class Persona
+  var int id
+  var str nome
+  var float saldo := 0.0
+  func str saluto() pure
+    result := "ciao " + nome
+  end
+end
+proc riempi(any o, dict[any] riga)
+  for each any v, str colonna in riga
+    o.StoreAttr(colonna, v)
+  end
+end
+var Persona p := Persona()
+riempi(p, {"id": 7, "nome": "Anna", "saldo": 12})
+? p.id, " ", p.nome, " ", p.saldo                  -- 7 Anna 12.0
+var str quale := "nome"
+? p.LoadAttr(quale), " ", p.LoadAttr("saluto")()   -- Anna ciao Anna
+var any t := p.AttrType("id")
+? t, " ", is("sette", t)                           -- int false
+```
+
+- **Il resto è uguale a `o.x`:** accessori, stati, deleghe, eventi e invarianti valgono, con gli stessi errori. `AttrType` di un accessore
+  è il tipo del risultato di `get_x`, o del parametro di `set_x` se c'è solo quello.
+- **Il tipo si controlla sempre**, anche senza `-c`: `p.StoreAttr("id", "sette")` è `id: value sette is not compatible with type int`, e `id`
+  non cambia.
+- **Non creano attributi:** un nome che manca è `name 'cognome' not found in istance of class m.Persona`. Un nome `local` resta non
+  raggiungibile, anche con `this.LoadAttr`. Nemmeno `Clone` e `Print` si raggiungono, se la classe non li dichiara.
+- `AttrType` di un metodo, di uno stato o di un enum è `saluto is not an attribute of m.Persona`.
+- **Solo sulle istanze:** non sulle classi né sui moduli, e non da un altro processo con `ipc`. In un metodo si scrive `this.LoadAttr(n)`.
+- **Nessuna classe può dichiararli:** `'LoadAttr' is a method of every instance and cannot be declared in a class`. Fuori dalle classi i tre
+  nomi sono liberi.
+- `LoadAttr` e `AttrType` sono puri, `StoreAttr` no.
+
+Quando il nome si conosce si scrive `o.x`: è più veloce, e `verify` lo controlla. Con un nome qualunque `verify` non può dire se
+l'attributo c'è (`docs/verify in cpl2.md` 5.4).
+
 ---
 
 ## 2. Derivazione
@@ -1395,6 +1444,7 @@ classe derivata ha bisogno del suo segno. Quando conviene è in
   condizione che chiama un metodo del proprio stato non termina).
 - **Metodi speciali generici:** `Init`, `Slice`, `Storeslice`, `Multislice`, `Multistoreslice`, `Eq`, `Clone`, `Print`, `Done`, `Call` e gli accessori non
   possono essere generici.
+- **Attributi per nome:** niente valore di ripiego per un nome che manca (si usa `try`), né `LoadAttr` su classi e moduli.
 - **Rilascio:** `Done` non gira appena l'oggetto diventa irraggiungibile, ma alla raccolta successiva; non c'è un blocco che la chiami da solo
   all'uscita (si usa `try ... finally` con `o.Done()`).
 - **Chiamata:** un `array[C]` non entra in un `array[(int: int)]`: solo la singola istanza vale come funzione.

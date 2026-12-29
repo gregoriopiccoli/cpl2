@@ -1,0 +1,164 @@
+-- "occurrence" di t.cpl: i ruoli diventano tabelle e classi vere, e si controlla quello che si e' dichiarato.
+-- Detail: la chiave ha una parte uguale per tutte le righe (gruppo) e una che le distingue (riga).
+-- Strong: il gruppo e' solo suo. Weak: il gruppo e' la chiave di un'altra entita'
+import sqlite
+var sqlite.Db! db := sqlite.Db()
+db.Exec("create table clienti (codice text primary key, nome text)")
+db.Exec("create table articoli (codice text primary key, nome text)")
+db.Exec("create table taglie (articolo text references articoli(codice), taglia text, primary key (articolo, taglia))")
+db.Exec("create table listini (codice text, articolo text references articoli(codice), prezzo int, primary key (codice, articolo))")
+db.Exec("create table fatture (serie text, numero int, cliente text references clienti(codice), primary key (serie, numero))")
+db.Exec("create table fatture_righe (serie text, numero int, riga int, articolo text references articoli(codice), primary key (serie, numero, riga), foreign key (serie, numero) references fatture(serie, numero))")
+db.Exec("create table clienti_sensibili (cliente text primary key references clienti(codice), salute text)")
+db.Exec("create table contratti (cliente text references clienti(codice), numero int, testo text, primary key (cliente, numero))")
+db.Exec("create table abilitazioni (utente text references clienti(codice), articolo text references articoli(codice), primary key (utente, articolo))")
+
+func str! insieme(array[str]! a)
+  result := ""
+  for each str! x in a
+    result := result + iif(result = "", "", ", ") + x
+  end
+end
+func array[str]! chiave(str! t)
+  result := [r["name"] for each dict[any]! r in db.Query("select name from pragma_table_info(?) where pk > 0 order by pk", t)]
+end
+-- le chiavi esterne che stanno dentro la chiave primaria, o la coprono tutta (un Master weak): "colonne -> tabella"
+func dict[str]! padri(str! t)
+  var array[str]! pk := chiave(t)
+  var dict[any]! col := {}
+  var dict[str]! tab := {}
+  for each dict[any]! r in db.Query("select id, [table] as t, [from] as c from pragma_foreign_key_list(?) order by id, seq", t)
+    if not col.Has(r["id"])
+      col[r["id"]] := []
+    end
+    col[r["id"]].Append(r["c"])
+    tab[r["id"]] := r["t"]
+  end
+  result := {}
+  for each any c, str! k in col
+    if c.Len <= pk.Len and (all str! x in c : exists str! y in pk : x = y)
+      result[insieme(c)] := tab[k]
+    end
+  end
+end
+
+-- 1. che cosa si vede dallo schema, senza che nessuno dichiari niente
+? "=== lo schema da solo"
+for each str! t in ["clienti", "clienti_sensibili", "contratti", "taglie", "listini", "fatture", "fatture_righe", "abilitazioni"]
+  var dict[str]! p := padri(t)
+  ?? t, " (", insieme(chiave(t)), "): "
+  var str! intera := insieme(chiave(t))
+  if p.Has(intera)
+    ? "Master weak di ", p[intera], ": una riga per padre"
+  elseif p.Len > 0
+    ? "weak di ", insieme([p[k] + " per " + k for each str! k in p.Keys()]), ", o strong con un altro gruppo; Master o Detail"
+  elseif chiave(t).Len = 1
+    ? "Master strong"
+  else
+    ? "strong; Master o Detail"
+  end
+end
+
+-- 2. le occorrenze: i ruoli sono classi, e il pattern dice che cosa devono saper fare
+class EntityBO
+  proc Salva() abstract
+  proc Cancella() abstract
+end
+class ClientBO <EntityBO>
+  proc Salva()
+  end
+  proc Cancella()
+  end
+end
+class ListinoBO <EntityBO>
+  proc Salva()
+  end
+  proc Cancella()
+  end
+end
+class TaglieBO
+  proc Salva()
+  end
+end
+class ClientiUI
+end
+-- una classe va bene per il ruolo? Lo dice il vincolo di un generico, senza creare un'istanza
+proc [C<EntityBO>] conforme()
+end
+
+class Occorrenza
+  var str! nome := ""
+  var str! pattern := ""
+  var str! tabella := ""
+  var array[str]! gruppo := []
+  var array[str]! riga := []
+  var str! padre := ""
+  var dict[any]! ruoli := {}
+end
+func Occorrenza! occ(str! nome, str! pattern, str! tabella, array[str]! gruppo, array[str]! riga, str! padre, dict[any]! ruoli)
+  result := Occorrenza()
+  result.nome := nome
+  result.pattern := pattern
+  result.tabella := tabella
+  result.gruppo := gruppo
+  result.riga := riga
+  result.padre := padre
+  result.ruoli := ruoli
+end
+func array[str]! esamina(Occorrenza! o)
+  result := []
+  var str! pk := insieme(chiave(o.tabella))
+  if pk = ""
+    result.Append("la tabella " + o.tabella + " non c'e', o non ha una chiave")
+  else
+    var str! detta := insieme(o.gruppo) + iif(o.gruppo.Len > 0 and o.riga.Len > 0, ", ", "") + insieme(o.riga)
+    if detta <> pk
+      result.Append("la chiave e' (" + pk + "), non (" + detta + ")")
+    end
+    var str vero := padri(o.tabella).Get(insieme(o.gruppo))
+    if o.pattern = "Detail strong" and vero <> nil
+      result.Append("il gruppo (" + insieme(o.gruppo) + ") e' la chiave di " + vero + ": e' weak")
+    elseif o.pattern = "Detail weak" and vero = nil
+      result.Append("il gruppo (" + insieme(o.gruppo) + ") non e' la chiave di nessuno: e' strong, o manca la chiave esterna")
+    elseif o.pattern = "Detail weak" and vero <> o.padre
+      result.Append("il gruppo e' la chiave di " + vero + ", non di " + o.padre)
+    end
+  end
+  for each str! ruolo in ["BO", "UI", "controller"]
+    if not o.ruoli.Has(ruolo)
+      result.Append("role " + ruolo + " is empty")
+    end
+  end
+  if o.ruoli.Has("BO")
+    try
+      var any c := o.ruoli["BO"]
+      conforme[c]()
+    catch (error e)
+      result.Append(e.Message())
+    end
+  end
+end
+? "=== le occorrenze"
+for each Occorrenza! o in [ \
+    occ("Clienti", "Master", "clienti", [], ["codice"], "", {"BO": ClientBO, "UI": ClientiUI, "controller": ClientiUI}), \
+    occ("Listini", "Detail strong", "listini", ["codice"], ["articolo"], "", {"BO": ListinoBO, "UI": ClientiUI, "controller": ClientiUI}), \
+    occ("Taglie", "Detail weak", "taglie", ["articolo"], ["taglia"], "articoli", {"BO": TaglieBO, "UI": ClientiUI}), \
+    occ("Taglie2", "Detail strong", "taglie", ["articolo"], ["taglia"], "", {"BO": ListinoBO, "UI": ClientiUI, "controller": ClientiUI}), \
+    occ("Listini2", "Detail weak", "listini", ["codice"], ["articolo"], "articoli", {"BO": ListinoBO, "UI": ClientiUI, "controller": ClientiUI}), \
+    occ("RigheFattura", "Detail weak", "fatture_righe", ["serie", "numero"], ["riga"], "fatture", {"BO": ListinoBO, "UI": ClientiUI, "controller": ClientiUI})]
+  var array[str]! e := esamina(o)
+  ? o.nome, " of ", o.pattern, iif(e.Len = 0, ": ok", ":")
+  for each str! x in e
+    ? "    ", x
+  end
+end
+
+-- 3. il gruppo vuoto: per un weak lo dice il padre, per uno strong non lo dice nessuno
+? "=== vuoto o inesistente"
+db.Exec("insert into articoli values ('VITE', 'vite')")
+for each str! k in ["VITE", "BOH"]
+  ? "  taglie di ", k, ": ", db.Query("select count(*) n from taglie where articolo = ?", k)[0]["n"], \
+    " righe, l'articolo ", iif(db.Query("select 1 from articoli where codice = ?", k).Len > 0, "c'e'", "non c'e'")
+end
+? "  listino ESTATE: ", db.Query("select count(*) n from listini where codice = 'ESTATE'")[0]["n"], " righe, e nient'altro da guardare"
+db.Close()

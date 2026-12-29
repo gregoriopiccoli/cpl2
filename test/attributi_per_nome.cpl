@@ -1,0 +1,235 @@
+-- change attributi-per-nome: LoadAttr, StoreAttr, AttrType, un attributo con il nome deciso a runtime
+enum colore rosso, blu
+type int with this > 0 positivo
+class Base
+  var str! nome := "base"
+  func str! saluta(str! a) pure
+    result := a + " " + nome
+  end
+end
+class C(Base)
+  var int x := 1
+  var float f
+  var date! d := #2026-01-01#
+  var array[int] v
+  var int|str u
+  var positivo p
+  var colore c
+  var any q
+  var int k local
+  const int fisso := 9
+  var int interno := 0
+  func int get_doppio()
+    result := interno * 2
+  end
+  proc set_doppio(int val)
+    interno := val div 2
+  end
+  func int get_solo()
+    result := 5
+  end
+  proc set_scrivi(str val)
+    nome := "[" + val + "]"
+  end
+  proc somma(int a)
+    x := x + a
+  end
+  func any dentro(str! n)
+    result := this.LoadAttr(n)
+  end
+  with x > 0 Positivo
+    var int g
+    proc soloPositivo()
+      ? "positivo ", x
+    end
+  end
+end
+proc prova(any o, str! n, any v)
+  try
+    o.StoreAttr(n, v)
+    ? n, " := ", o.LoadAttr(n)
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+proc leggi(any o, str! n)
+  try
+    ? n, " = ", o.LoadAttr(n)
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+proc tipo(any o, str! n)
+  try
+    ? n, ": ", o.AttrType(n)
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+
+var C c := C()
+? "-- lettura"
+for each str n in ["x", "nome", "d", "doppio", "solo", "Positivo", "fisso", "q"]
+  leggi(c, n)
+end
+? "-- metodi"
+var any m := c.LoadAttr("somma")
+m(5)
+? c.x, " ", c.LoadAttr("saluta")("ciao"), " ", c.LoadAttr("saluta")(a := "ehi")
+c.LoadAttr("soloPositivo")()
+? "-- scrittura"
+prova(c, "x", 7)
+prova(c, "f", 1)
+prova(c, "v", [1, 2])
+prova(c, "u", "s")
+prova(c, "p", 3)
+prova(c, "c", colore.blu)
+prova(c, "doppio", 10)
+prova(c, "g", 4)
+prova(c, "x", nil)
+c.StoreAttr("scrivi", "z")
+? c.nome
+c.StoreAttr(value := 8, name := "x")
+? c.LoadAttr(name := "x")
+? "-- tipi"
+for each str n in ["x", "f", "d", "v", "u", "p", "c", "q", "nome", "doppio", "scrivi", "fisso"]
+  tipo(c, n)
+end
+var any t := c.AttrType("d"), tq := c.AttrType("q")
+? is(#2026-02-02#, t), " ", is(1, t), " ", is(nil, t), " ", is(1, tq)
+? "-- errori"
+prova(c, "x", "a")
+prova(c, "d", nil)
+prova(c, "v", ["a"])
+prova(c, "p", -3)
+prova(c, "doppio", "a")
+prova(c, "somma", nil)
+prova(c, "fisso", 1)
+prova(c, "solo", 1)
+prova(c, "Positivo", true)
+prova(c, "k", 1)
+prova(c, "zz", 1)
+prova(c, "campi.init", 1)
+prova(c, "Clone", nil)
+prova(c, "LoadAttr", nil)
+leggi(c, "zz")
+leggi(c, "")
+leggi(c, "campi.init")
+leggi(c, "with.1")
+leggi(c, "k")
+leggi(c, "scrivi")
+leggi(c, "Clone")
+leggi(c, "Print")
+leggi(c, "StoreAttr")
+tipo(c, "somma")
+tipo(c, "Positivo")
+tipo(c, "zz")
+tipo(c, "k")
+c.x := -1
+prova(c, "g", "a")
+? c.x, " ", c.v, " ", c.d
+try
+  ? c.dentro("k")
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+try
+  c.LoadAttr(nil)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+? "-- costante"
+const C kc := C()
+prova(kc, "x", 3)
+? "-- non sulle classi, non nel Dict"
+leggi(C, "x")
+? (all str n in c.Dict : n <> "LoadAttr" and n <> "StoreAttr" and n <> "AttrType")
+func any LoadAttr(str n)
+  result := "del modulo " + n
+end
+? LoadAttr("x")
+? "-- purezza"
+func any puro(C! o) pure
+  result := o.LoadAttr("x")
+  o.StoreAttr("x", 1)
+end
+try
+  puro(c)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+? "-- invariante"
+class Conto
+  var int! saldo := 0
+  invariant saldo >= 0 : "saldo negativo"
+end
+prova(Conto(), "saldo", -1)
+prova(Conto(), "saldo", 2)
+? "-- T! senza valore"
+class Riga
+  var int fase := 0
+  with fase = 1
+    var date! quando
+  end
+end
+var Riga r := Riga()
+r.StoreAttr("fase", 1)
+leggi(r, "quando")
+prova(r, "quando", "ieri")
+prova(r, "quando", #2026-03-04#)
+? "-- delega"
+class Figura
+  var float! lato
+  proc Init(float! lato)
+    this.lato := lato
+  end
+  func float! area() pure
+    result := lato * lato
+  end
+end
+class Decorata <Figura>
+  var Figura! f delegate
+  proc Init(Figura! f)
+    this.f := f
+  end
+end
+var Decorata de := Decorata(Figura(2.0))
+prova(de, "lato", 3)
+prova(de, "lato", "largo")
+prova(de, "area", nil)
+? de.LoadAttr("area")(), " ", de.f.lato, " ", de.AttrType("lato")
+tipo(de, "area")
+? "-- eventi"
+class Sorgente
+  event detto(str! s)
+  proc di(str! s)
+    detto(s)
+  end
+end
+class Ascolta
+  var Sorgente s
+  proc sente(str! s) observer s.detto
+    ? "sento ", s
+  end
+end
+var Sorgente so := Sorgente()
+var Ascolta a := Ascolta()
+a.StoreAttr("s", so)
+so.di("uno")
+a.StoreAttr("s", nil)
+so.di("due")
+? "-- classe generica"
+class [T] Scatola
+  var T dato
+end
+var any sc := Scatola[int]()
+prova(sc, "dato", 5)
+prova(sc, "dato", "x")
+tipo(sc, "dato")
+tipo(sc, "T")
+? "-- tante scritture"
+for int i := 1 to 3000
+  c.StoreAttr("f", i)
+  c.StoreAttr("v", [i, i + 1])
+end
+? c.f, " ", c.v

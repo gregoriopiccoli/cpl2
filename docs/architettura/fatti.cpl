@@ -1,0 +1,149 @@
+-- i fatti di un modulo cpl2, letti dal suo p-code con cpl2-asm: chi implementa, delega, nomina, definisce
+import file, os
+class Fatti
+  var str! nome := ""                 -- modulo.Classe, o modulo
+  var array[str]! basi := []
+  var array[str]! implementa := []
+  var array[str]! delega := []
+  var array[str]! nomina := []
+  var array[str]! definisce := []
+  var array[str]! osserva := []       -- modulo.Classe.evento
+  var dict[str]! tipi := {}           -- degli attributi
+  var array[str]! variabili := []     -- modulo: le var; local quelle nascoste
+  var array[str]! locali := []
+end
+var dict[any]! noti := {}
+var array[str]! letti := []
+var str! asm := ""                    -- il percorso di cpl2-asm
+var str! cartella := ""
+func bool! ha(array[str]! a, str! x) pure
+  result := exists str! y in a : y = x
+end
+func array[str]! parole(str! s)
+  result := []
+  var str! resto := s.Trim()
+  while resto <> ""
+    var int! i := resto.At(" ")
+    result.Append(iif(i < 0, resto, resto.Left(iif(i < 0, 0, i))))
+    resto := iif(i < 0, "", resto.Substr(i + 1).Trim())
+  end
+end
+proc Leggi(str! modulo)
+  if not ha(letti, modulo)
+    letti.Append(modulo)
+    var file.Pipe! p := file.Pipe()
+    if os.Exec([asm, cartella + "/" + modulo + ".pcd"], output := p) = nil
+      raise("non si legge " + modulo)
+    end
+    var Fatti! m := Fatti()
+    m.nome := modulo
+    noti[modulo] := m
+    var any c := nil
+    var any ev := nil
+    var bool! corpo := false
+    var array[str]! nomi := []        -- i nomi letti sulla riga corrente
+    while not p.Eof()
+      var array[str]! t := parole(p.Read())
+      var str! op := iif(t.Len > 1, t[iif(t.Len > 1, 1, 0)], "")
+      switch t[0]
+        case "LINE"
+          nomi := []
+        case "CLASS", "GENERIC_CLASS"
+          c := Fatti()
+          c.nome := modulo + "." + op
+          noti[c.nome] := c
+        case "ENDCLASS"
+          c := nil
+        case "EVENT"
+          -- un evento e' un fatto a parte: modulo.Classe.evento, con quello che promette
+          corpo := true
+          (iif(c = nil, m, c)).definisce.Append(op)
+          ev := Fatti()
+          ev.nome := (iif(c = nil, m, c)).nome + "." + op
+          noti[ev.nome] := ev
+        case "PRE"
+          if ev <> nil
+            ev.definisce.Append("pre")
+          end
+        case "EFFECTS"
+          if ev <> nil and t[t.Len - 1].At("modifies=") = 0
+            ev.definisce.Append("modifies")
+          end
+        case "OBSERVER"
+          if c <> nil and t.Len = 4
+            c.osserva.Append(tipoDi(c, t[2]) + "." + t[3])
+          end
+        case "TYPEDECL"
+          -- type q.G[A, B] Nome: un'istanza vale come una classe derivata da G, che nomina A e B
+          var Fatti! al := Fatti()
+          al.nome := modulo + "." + op
+          al.basi := [x for each str! x, int! i in nomi with i = 0]
+          al.nomina := [x for each str! x in nomi]
+          noti[al.nome] := al
+          m.nomina := [x for each str! x in m.nomina with not ha(nomi, x)]
+        case "FUNC", "PROC"
+          ev := nil
+          corpo := true
+          if op.At(".") < 0
+            (iif(c = nil, m, c)).definisce.Append(op)
+          end
+        case "ENDFUNC", "ENDPROC"
+          corpo := false
+        case "LOAD", "LOAD_LOCAL", "LOAD_MODULE"
+          nomi.Append(modulo + "." + op)
+          (iif(c = nil, m, c)).nomina.Append(modulo + "." + op)
+        case "LOADX"
+          -- q.C: il nome prima era un modulo importato
+          var str! q := iif(nomi.Len = 0, "", nomi[max0(nomi.Len - 1)])
+          var str! x := q.Substr(q.At(".") + 1) + "." + op
+          nomi := [y for each str! y, int! i in nomi with i < nomi.Len - 1]
+          nomi.Append(x)
+          (iif(c = nil, m, c)).nomina.Append(x)
+        case "INHERIT"
+          c.basi := nomi
+          nomi := []
+        case "IMPLEMENTS"
+          c.implementa := nomi
+          nomi := []
+        case "DELEGATE"
+          c.delega := nomi
+        case "VAR", "VAR_STORE"
+          if c = nil and not corpo
+            m.variabili.Append(op)
+          elseif c <> nil and not corpo and nomi.Len > 0
+            c.tipi[op] := nomi[max0(nomi.Len - 1)]
+          end
+        case "LOCAL"
+          if c = nil
+            for each str! x, int! i in t with i > 0
+              m.locali.Append(x)
+            end
+          end
+      end
+    end
+  end
+end
+func str! tipoDi(any c, str! x) local
+  result := c.tipi.Get(x, "")
+  for each str! b in c.basi while result = "" and noti.Has(b)
+    result := tipoDi(noti[b], x)
+  end
+end
+func int! max0(int! a) pure
+  result := iif(a < 0, 0, a)
+end
+-- quello che vale per una classe, anche preso dalle basi
+func array[str]! Tutti(str! nome, str! che)
+  result := []
+  if noti.Has(nome)
+    var any f := noti[nome]
+    for each str! x in iif(che = "implements", f.implementa, iif(che = "delegates", f.delega, iif(che = "defines", f.definisce, iif(che = "observes", f.osserva, f.nomina))))
+      result.Append(x)
+    end
+    for each str! b in f.basi
+      for each str! x in Tutti(b, che)
+        result.Append(x)
+      end
+    end
+  end
+end

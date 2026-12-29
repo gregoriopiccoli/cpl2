@@ -136,6 +136,7 @@ awk '
 function espr(c,n) {
   if (c=="builtin") return n
   if (c=="value") return "(1)." n
+  if (c=="instance") return "Offerta()." n
   if (c=="str") return "\"\"." n
   if (c=="array") return "[1]." n
   if (c=="dict") return "{\"a\":1}." n
@@ -259,6 +260,10 @@ else fallito "effetti_casuali"; echo "$casuali" >&2; fi
 mkdir "$tmp/casuali_eventi"
 if casuali=$(python3 "$qui/eventi_casuali.py" 1 150 "$tmp/casuali_eventi" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
 else fallito "eventi_casuali"; echo "$casuali" >&2; fi
+# change attributi-per-nome: lo stesso programma con il punto, con LoadAttr/StoreAttr e un nome costante, e con un nome qualunque
+mkdir "$tmp/casuali_attributi"
+if casuali=$(python3 "$qui/attributi_casuali.py" 1 60 "$tmp/casuali_attributi" "$qui/cpl2" "$qui/cpl2-verify"); then passati=$((passati+1))
+else fallito "attributi_casuali"; echo "$casuali" >&2; fi
 # change libreria-tui: gli esiti sulla libreria, senza valori e senza righe (cambiano a ogni ritocco): nessun refuted, e nessun
 # "not proved" in piu' di quelli gia' letti uno per uno. Per rifarlo dopo averli letti: lo stesso comando > test/verifica/lib_tui.esiti
 "$qui/cpl2-verify" "$qui/lib/tui.pcd" 2>&1 | grep -E "^tui:.* (refuted|not proved)$" | sed 's/^tui:[0-9]*: //' | LC_ALL=C sort | uniq -c > "$tmp/lib_tui.esiti"

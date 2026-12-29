@@ -477,6 +477,8 @@ Un contenitore ricorda il tipo con cui è nato: un `array[int]` rifiuta una stri
 - Delega: `class ConScrollbar <Finestra>` con `var Finestra! f delegate` inoltra a `f` i metodi e gli attributi di `Finestra` che la classe non scrive
   (`s.width` è `s.f.width`). Serve `<I>`. Nei metodi inoltrati `this` è `f`. `get_width`/`set_width` prendono il posto dell'attributo. Nei metodi della
   classe si scrive `f.x`, non `x`. `Init`, `Done`, `Clone`, `Print` non si inoltrano.
+- Attributo con il nome in una stringa, solo se la classe lo dichiara già: `o.LoadAttr("x")` (di un metodo dà il metodo, che si può chiamare),
+  `o.StoreAttr("x", v)` (il tipo si controlla sempre), `o.AttrType("x")` (il tipo dichiarato). Se il nome si conosce si scrive `o.x`.
 - Metodi speciali: `Eq(o)` per `=`, `Slice(i)` per `c[i]`, `Storeslice(i, v)` per `c[i] := v`, `get_x()` e `set_x(v)` per la
   proprietà `x`, `func str Print() pure` per il testo di `? c` e `Str(c)` (senza, `<instance of modulo.C>`), `Call(...)` per
   `c(...)`, `proc Done()` quando l'oggetto è rilasciato (in un momento non prevedibile; `c.Done()` subito, una volta sola).
@@ -1034,6 +1036,7 @@ cane 1
 | `var int a := 1 \ + 2` | `'\' must be at the end of the line` | `\` solo in fondo alla riga |
 | `func int f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
 | `func generator[int] f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
+| `class C⏎  func any LoadAttr(str n)⏎  end⏎end` | `is a method of every instance and cannot be declared in a class` | un altro nome |
 | `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
 
 Errori che **non** danno alcun messaggio:

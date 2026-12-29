@@ -153,6 +153,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `state f.X` | ogni nome di un'istruzione `state f.X, g.Y`: l'oggetto è in quello stato (`docs/stati nelle classi.md` 8) | `state: f is not in state m.C.X`, `state: f is nil`, `state: class m.C has no state X` |
 | `switch state covers every state` | uno `switch state` senza `else`: qualche `case` vale sempre. Mai `refuted`: è un avviso | nessuno: senza un ramo non si fa niente |
 | `pre of File.Read` e degli altri metodi di `File` | il file è aperto nel modo giusto; per `Open`, che è chiuso e che il modo è `"r"`, `"w"` o `"a"` (sezione 5.4) | `Read: the file is not open for reading`, `Open: the file is already open` |
+| `pre of instance.LoadAttr`, `StoreAttr`, `AttrType` | l'attributo si può raggiungere; con un nome che `verify` non conosce è sempre `not proved` (sezione 5.4) | `name 'q' not found in istance of class m.C`, `m is not an attribute of m.C` |
 | `pre of Socket.Send` e degli altri metodi di `Socket` | il socket è nello stato giusto, la porta è valida (sezione 5.4) | `Send: the socket is not connected`, `Bind: invalid port: 70000` |
 | `pre of Zip.Extract` e degli altri metodi di `Zip` | l'archivio è aperto nel modo giusto, il livello di compressione è valido (sezione 5.4) | `Extract: the archive is not open for reading` |
 | `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
@@ -1542,6 +1543,54 @@ verify: 2 proved, 1 refuted, 1 not proved
 
 Alla riga 7 manca `p.Close()`. L'obbligo `pre of os.Exec` controlla i `Pipe`, il modo dei `File`, e che un array abbia un programma: di uno non scritto lì è
 sempre `not proved`. Che il programma lanciato smetta di leggere non si può sapere prima: `Write` può ancora fallire. `os.Exec` non cambia le variabili di cpl2.
+
+**Attributi per nome.** Se `verify` conosce il testo del nome (una stringa scritta lì, o una costante), `p.LoadAttr("id")` e `p.StoreAttr("id", v)` valgono
+come `p.id` e `p.id := v`: stessi obblighi, stessa precisione. Altrimenti l'obbligo `pre of instance.LoadAttr` o `StoreAttr` è `not proved`.
+
+```
+class Persona
+  var int id := 0
+  var str nome := ""
+end
+proc noto()
+  var Persona p := Persona()
+  p.StoreAttr("id", 7)
+  assert p.id = 7
+  p.StoreAttr("nome", 7)
+end
+proc qualunque(str! colonna)
+  var Persona p := Persona()
+  p.id := 7
+  ? p.LoadAttr(colonna)
+  assert p.id = 7
+  p.StoreAttr(colonna, 8)
+  assert p.id = 7
+end
+```
+
+```
+$ ./cpl2-verify --all nomi
+nomi:4: class Persona proved
+nomi:8: assert proved
+nomi:9: type of nome refuted
+  found int, expected str
+nomi:14: pre of instance.LoadAttr not proved
+  reason: verify does not know the name
+nomi:15: assert proved
+nomi:16: pre of instance.StoreAttr not proved
+  reason: verify does not know the name
+nomi:17: operand proved
+nomi:17: assert not proved
+  possible counterexample: colonna = <other value>
+verify: 4 proved, 1 refuted, 3 not proved
+```
+
+- `LoadAttr` con un nome qualunque dà un valore qualunque e non cambia niente. Come per `p.x`, si suppone che un accessore non cambi niente di visibile.
+- Dopo `StoreAttr` con un nome qualunque ogni attributo di ogni oggetto è sconosciuto (l'accessore `set_x` potrebbe scriverne altri); le variabili dei
+  moduli restano. Conviene quindi tenerla in una proc sua.
+- In un metodo, `modifies this.x` con dentro `this.StoreAttr(n, v)` è `not proved`; `modifies this` è dimostrato.
+- Su un ricevente `any` è una chiamata a codice sconosciuto, come ogni altro metodo: può essere un `ipc.Proxy`.
+- Un `Done` che usa `StoreAttr` con un nome qualunque fa dimenticare tutto a ogni riga, anche le variabili dei moduli.
 
 **Gli eventi** (`docs/eventi in cpl2.md`). Ogni osservatore si controlla contro l'evento, una volta sola; chi emette usa solo la dichiarazione
 dell'evento. Alla chiamata `cambiato(g)` ci sono `emission of T.cambiato`, `invariant of T` (gli osservatori possono chiamare l'oggetto) e `pre of

@@ -1,0 +1,116 @@
+architecture Gestionale
+
+  pattern Entity
+    role DB          table {NAME}
+    role BO          class {Name}BO <EntityBO>
+    role controller  class {Name}Servlet
+    role UI          class {Name}UI
+    field key
+    operation Salva, Cancella, CambiaChiave "transaction"
+    rule only BO uses DB : "nessuno scavalca i controlli"
+    rule not BO uses controller, UI : "le regole non sanno come si presentano"
+    rule not UI uses BO : "la maschera passa dal controller"
+  end
+
+  -- la forma: che cosa si salva insieme lo dicono il parametro e modifies
+  pattern Master(Entity)
+    operation Salva(key) modifies DB
+  end
+  pattern Detail(Entity)
+    field group, line
+    field key := group, line
+    operation Salva(group) modifies DB
+  end
+  pattern MasterDetail(Entity)
+    role DB.Headers  table {NAME}
+    role DB.Rows     table {NAME}_RIGHE
+    field line
+    operation Salva(key) modifies DB.Headers, DB.Rows
+  end
+
+  -- la forza: un altro pattern, che si aggiunge a uno qualunque dei tre
+  pattern [Entity owner] Weak
+    field key := owner.key, ...
+    law vive(e) exists o in owner : o.key = e.owner.key
+    operation Cancella observer owner.Cancella
+    operation CambiaChiave observer owner.CambiaChiave
+  end
+
+  concept "transaction" for operation
+    Un'operazione riesce tutta, o non e' successo niente.
+    Vale anche quando e' dentro un'altra.
+
+    law intera(op) failed(op) implies DB = old.DB
+    role DB          "un savepoint per ogni livello"
+    role BO          "apre, scrive, conferma"
+    role controller  "se fallisce, dice che non e' stato salvato niente"
+    role UI          "resta aperta con quello che si e' scritto"
+  end
+
+  concept "progressivo fiscale" (field numero, field serie, field data) for MasterDetail
+    Un numero progressivo che non ammette salti nella numerazione.
+    In tutti i documenti che usano un progressivo fiscale i numeri assegnati devono essere contigui
+    e ogni documento o non ha un documento con numeri più bassi del suo (è il primo della serie)
+    oppure esiste un documento con il suo numero meno uno.
+
+    law contiguo(d) d.numero = 1 or exists e in DB : e.serie = d.serie and e.numero = d.numero - 1
+    law unico(d, e) d <> e and d.serie = e.serie implies d.numero <> e.numero
+    rule only BO.Salva modifies numero : "mai quando si apre la maschera"
+    rule not BO uses Cancella : "si annulla: il numero resta occupato"
+    role DB          "unique(serie, numero)"
+    role BO          "prende il numero dentro Salva"
+    role controller  "due registrazioni insieme: la seconda riprova"
+    role UI          "sola lettura: assegnato alla registrazione"
+  end
+
+  concept "identifica" (field f) for field
+    Dice chi e' la persona.
+
+    role DB          "mai nella stessa tabella di un dato sensibile"
+    not role BO : "nessun controllo in piu'"
+    not role controller : "nessun controllo in piu'"
+    role UI          "si vede solo con il permesso"
+  end
+
+  concept "sensibile" (field f) for field
+    Un dato sulla salute, sulle idee, sulla vita privata.
+
+    role DB          "mai nella stessa tabella di un dato che identifica"
+    role BO          "chi lo legge resta scritto"
+    role controller  "un permesso a parte"
+    role UI          "si chiede, non arriva da solo"
+  end
+end
+
+occurrence Clienti of Master
+  role BO class ClientBO
+  field key := codice
+end
+occurrence Articoli of Master
+  field key := codice
+end
+occurrence Taglie of Detail, Weak[Articoli]
+  field group := articolo
+  field line := taglia
+end
+occurrence Barre of Detail, Weak[Taglie]
+  field group := articolo, taglia
+  field line := barra
+end
+occurrence Listini of Detail
+  field group := codice
+  field line := articolo
+end
+occurrence Fatture of MasterDetail
+  field key := serie, numero
+  field line := riga
+  field numero "progressivo fiscale"(serie, data)
+end
+occurrence Pazienti of Master
+  field key := id
+  field nome "identifica"
+end
+occurrence DatiSanitari of Master, Weak[Pazienti]
+  field key := id
+  field diagnosi "sensibile"
+end

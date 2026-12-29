@@ -1,0 +1,6 @@
+-- singleton come modulo: ce n'e' gia' uno solo
+var int! n := 0 local
+func int! Prossimo()
+  n := n + 1
+  result := n
+end

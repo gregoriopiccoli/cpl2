@@ -1,0 +1,394 @@
+-- legge un'architettura (.arch): i nodi, e per ogni occorrenza una scheda con quello che ne segue. Lo usano leggi e verifica
+import file
+
+const str! VIRG := Chr(34)
+const array[str]! PAROLE := ["role", "field", "operation", "rule", "law"]
+class Riga
+  var int! n := 0
+  var bool! nega := false             -- not role UI : "motivo"
+  var str! parola := ""
+  var array[str]! t := []             -- i token dopo la parola; un testo comincia con le virgolette
+end
+class Nodo
+  var str! genere := ""
+  var str! nome := ""
+  var int! n := 0
+  var array[str]! basi := []          -- pattern: le basi; occorrenza: i pattern; con il parametro: Weak[Articoli]
+  var str! perChi := ""               -- concept ... for X
+  var int! parametri := 0
+  var str! tipoPar := ""              -- pattern [Entity owner] Weak
+  var str! nomePar := ""
+  var int! testo := 0                 -- righe di testo libero
+  var array[Riga]! righe := []
+end
+var dict[any]! nodi := {}
+var array[Nodo]! tutti := []
+var int! errori := 0
+var dict[any]! detti := {}
+
+proc errore(int! n, str! m)
+  var str! e := "  riga " + Str(n) + ": " + m
+  if not detti.Has(e)
+    ? e
+    detti[e] := true
+    errori := errori + 1
+  end
+end
+func bool! parolaChar(str! c) pure
+  result := (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") or c = "_" or c = "{" or c = "}" or c = "." or c > "~"
+end
+func array[str]! token(str! s)
+  result := []
+  var int! i := 0
+  while i < s.Len
+    var str! c := s.Substr(i, 1)
+    if c = VIRG
+      var int! f := s.Substr(i + 1).At(VIRG)
+      f := iif(f < 0, s.Len, f)
+      result.Append(s.Substr(i, f + 1))
+      i := i + f + 2
+    elseif s.Substr(i, 2) = "--"
+      i := s.Len
+    elseif s.Substr(i, 2) = ":="
+      result.Append(":=")
+      i := i + 2
+    elseif parolaChar(c)
+      var int! f := i
+      while f < s.Len and parolaChar(s.Substr(f, 1))
+        f := f + 1
+      end
+      result.Append(s.Substr(i, f - i))
+      i := f
+    else
+      if c <> " "
+        result.Append(c)
+      end
+      i := i + 1
+    end
+  end
+end
+func array[str]! coda(array[str]! t, int! da)
+  result := [x for each str! x, int! i in t with i >= da]
+end
+-- "Weak[Articoli], Detail" -> ["Weak[Articoli]", "Detail"]
+func array[str]! elenco(array[str]! t)
+  result := []
+  var str! e := ""
+  var int! dentro := 0
+  for each str! x in t
+    dentro := dentro + iif(x = "[" or x = "(", 1, iif(x = "]" or x = ")", -1, 0))
+    if x = "," and dentro = 0
+      result.Append(e)
+      e := ""
+    else
+      e := e + x
+    end
+  end
+  if e <> ""
+    result.Append(e)
+  end
+end
+func str! unito(array[str]! t, str! sep) pure
+  result := ""
+  for each str! x, int! i in t
+    result := result + iif(i = 0, "", sep) + x
+  end
+end
+func int! dove(array[str]! t, str! x) pure
+  result := -1
+  for each str! y, int! i in t while result < 0
+    if y = x
+      result := i
+    end
+  end
+end
+
+-- lettura: quattro contenitori, cinque istruzioni dentro
+proc apri(array[str]! t, int! n, array[Nodo]! pila)
+  var Nodo! x := Nodo()
+  x.genere := t[0]
+  x.n := n
+  var array[str]! r := coda(t, 1)
+  switch t[0]
+    case "pattern"
+      if r[0] = "["
+        x.parametri := 1
+        x.tipoPar := r[1]
+        x.nomePar := r[2]
+        r := coda(r, dove(r, "]") + 1)
+      end
+      x.nome := r[0]
+      if r.Len > 1
+        x.basi := elenco([y for each str! y in coda(r, 1) with y <> "(" and y <> ")"])
+      end
+    case "concept"
+      x.nome := r[0]
+      x.parametri := ([y for each str! y in r with y = "field"]).Len - iif(r[r.Len - 1] = "field", 1, 0)
+      x.perChi := iif(dove(r, "for") < 0, "", r[r.Len - 1])
+    case "occurrence"
+      x.nome := r[0]
+      if r.Len < 3 or r[1] <> "of"
+        errore(n, "occurrence " + r[0] + ": manca of")
+      else
+        x.basi := elenco(coda(r, 2))
+      end
+    else
+      x.nome := r[0]
+  end
+  if nodi.Has(x.nome)
+    errore(n, x.nome + " c'e' gia'")
+  end
+  nodi[x.nome] := x
+  tutti.Append(x)
+  pila.Append(x)
+end
+proc leggi(str! nome)
+  var file.File! f := file.File()
+  f.Open(nome)
+  var array[Nodo]! pila := []
+  var int! n := 0
+  var bool! testo := false            -- il testo di un concept va dall'intestazione alla prima riga vuota
+  while not f.Eof()
+    var str! s := f.Read()
+    n := n + 1
+    var array[str]! t := token(s)
+    if s.Trim() = ""
+      testo := false
+    elseif t.Len = 0
+      -- solo un commento
+    elseif t[0] = "end" and t.Len = 1
+      testo := false
+      if pila.Len = 0
+        errore(n, "end di troppo")
+      else
+        pila.Remove(pila.Len - 1)
+      end
+    elseif testo
+      pila[pila.Len - 1].testo := pila[pila.Len - 1].testo + 1
+      if exists str! p in PAROLE : p = t[0]
+        errore(n, "'" + t[0] + "' dentro il testo: manca una riga vuota prima?")
+      end
+    elseif t[0] = "architecture" or t[0] = "pattern" or t[0] = "concept" or t[0] = "occurrence"
+      if pila.Len > 0 and (pila[pila.Len - 1].genere <> "architecture" or t[0] = "architecture")
+        errore(n, t[0] + " dentro " + pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end?")
+      end
+      apri(t, n, pila)
+      testo := t[0] = "concept"
+    else
+      var Riga! r := Riga()
+      r.n := n
+      r.nega := t[0] = "not"
+      if r.nega
+        t := coda(t, 1)
+      end
+      r.parola := t[0]
+      r.t := coda(t, 1)
+      if not (exists str! p in PAROLE : p = r.parola) or pila.Len = 0
+        errore(n, "non capisco: " + s.Trim())
+      else
+        pila[pila.Len - 1].righe.Append(r)
+      end
+    end
+  end
+  f.Close()
+  if pila.Len > 0
+    errore(n, pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end")
+  end
+end
+
+-- i pattern di un'occorrenza, basi comprese, dalla piu' generale
+proc catena(str! nome, int! n, array[str]! fatti)
+  var str! p := iif(nome.At("[") < 0, nome, nome.Left(iif(nome.At("[") < 0, 0, nome.At("["))))
+  if not nodi.Has(p) or nodi[p].genere <> "pattern"
+    errore(n, "il pattern " + p + " non c'e'")
+  else
+    for each str! b in nodi[p].basi
+      catena(b, n, fatti)
+    end
+    if dove(fatti, p) < 0
+      fatti.Append(p)
+    end
+  end
+end
+func str! padre(Nodo! o)
+  result := ""
+  for each str! b in o.basi with b.At("[") > 0
+    result := b.Substr(b.At("[") + 1).Left(b.Len - b.At("[") - 2)
+  end
+end
+-- i figli dicono di chi sono: il padre non li elenca
+proc albero(str! nome, str! op, str! rientro)
+  ? rientro, nome, ".", op
+  for each Nodo! x in tutti with x.genere = "occurrence" and padre(x) = nome
+    albero(x.nome, op, rientro + "    ")
+  end
+end
+
+func str! metti(str! s, str! che, str! con) pure
+  var int! i := s.At(che)
+  result := iif(i < 0, s, s.Left(max(i, 0)) + con + s.Substr(max(i, 0) + che.Len))
+end
+func int! max(int! a, int! b) pure local
+  result := iif(a > b, a, b)
+end
+-- quello che si sa di un'occorrenza, messi insieme i suoi pattern e quello che ha scritto lei
+class Scheda
+  var array[str]! pattern := []
+  var dict[str]! ruoli := {}
+  var dict[str]! campi := {}
+  var dict[str]! operazioni := {}
+  var array[str]! concetti := []
+  var array[str]! regole := []
+  func array[str]! Campo(str! c)
+    result := elenco(token(campi.Get(c, "")))
+  end
+  func array[str]! Chiave()
+    result := []
+    for each str! c in Campo("key")
+      if campi.Has(c)
+        for each str! x in Campo(c)
+          result.Append(x)
+        end
+      else
+        result.Append(c)
+      end
+    end
+  end
+end
+var dict[any]! schede := {}
+
+proc usaConcetti(Nodo! o, Scheda! s, Riga! r)
+  for each str! c, int! i in r.t with c.Left(1) = VIRG
+    if not nodi.Has(c)
+      errore(r.n, "il concetto " + c + VIRG + " non c'e'")
+    else
+      var array[str]! dopo := coda(r.t, i + 1)
+      if r.parola = "field"
+        var int! dati := 1 + iif(dopo.Len > 0 and unito(dopo, " ").Left(1) = "(", elenco([x for each str! x in dopo with x <> "(" and x <> ")"]).Len, 0)
+        if nodi[c].parametri <> dati
+          errore(r.n, c + VIRG + " vuole " + Str(nodi[c].parametri) + " campi, qui sono " + Str(dati))
+        end
+      end
+      if nodi[c].perChi <> r.parola and dove(s.pattern, nodi[c].perChi) < 0
+        errore(r.n, c + VIRG + " e' per " + nodi[c].perChi + ", ma " + o.nome + " e' " + unito(o.basi, ", "))
+      end
+      if dove(s.concetti, c) < 0
+        s.concetti.Append(c)
+      end
+    end
+  end
+end
+proc raccogli(Nodo! o)
+  var Scheda! s := Scheda()
+  schede[o.nome] := s
+  for each str! b in o.basi
+    catena(b, o.n, s.pattern)
+  end
+  var array[any]! fonti := [nodi[p] for each str! p in s.pattern]
+  fonti.Append(o)
+  for each any x in fonti
+    var bool! qui := x.genere = "occurrence"
+    for each Riga! r in x.righe
+      switch r.parola
+        case "role"
+          if qui and not s.ruoli.Has(r.t[0])
+            errore(r.n, unito(o.basi, ", ") + " non ha il ruolo " + r.t[0])
+          end
+          s.ruoli[r.t[0]] := metti(metti(unito(coda(r.t, 1), " "), "{NAME}", o.nome.Upper()), "{Name}", o.nome) + iif(qui, "     (scritto qui)", "")
+        case "field"
+          var int! a := dove(r.t, ":=")
+          if a > 0 and r.t[a + 1].Left(5) <> "owner"
+            if qui and not s.campi.Has(r.t[0])
+              errore(r.n, "nessun pattern chiede " + r.t[0])
+            end
+            s.campi[r.t[0]] := unito(coda(r.t, a + 1), " ")
+          elseif a < 0 and not qui
+            for each str! c in elenco(r.t) with not s.campi.Has(c)
+              s.campi[c] := ""
+            end
+          end
+        case "operation"
+          var array[str]! nomi := [y for each str! y in r.t while y <> "(" and y <> "modifies" and y <> "observer" and y.Left(1) <> VIRG]
+          if dove(r.t, "observer") < 0
+            for each str! c in elenco(nomi)
+              s.operazioni[c] := iif(r.t.Len > nomi.Len and dove(r.t, "modifies") > 0, unito(coda(r.t, nomi.Len), " "), s.operazioni.Get(c, ""))
+            end
+          end
+        case "rule"
+          s.regole.Append(iif(r.nega, "not ", "") + unito(r.t, " "))
+      end
+      if r.parola = "field" or r.parola = "operation"
+        usaConcetti(o, s, r)
+      end
+    end
+  end
+  -- "class", "some class", niente: il pattern non sa il nome, lo deve dare l'occorrenza
+  for each str! k in s.ruoli.Keys() with (exists str! x in ["", "class", "module", "event", "some class", "some module"] : x = s.ruoli[k])
+    errore(o.n, o.nome + ": il ruolo " + k + " e' vuoto")
+  end
+  for each str! k in s.ruoli.Keys()
+    var array[str]! quali := elenco([x for each str! x in token(s.ruoli[k]) with x <> "(" and x <> "scritto" and x <> "qui" and x <> ")"])
+    if quali.Len > 1 and not (exists any p in s.pattern : exists Riga! r in nodi[p].righe : r.parola = "role" and r.t[0] = k and dove(r.t, "some") > 0)
+      errore(o.n, o.nome + ": il ruolo " + k + " e' uno solo")
+    end
+  end
+  for each str! c in s.campi.Keys() with s.campi[c] = ""
+    errore(o.n, o.nome + ": manca " + c)
+  end
+  for each str! c in s.concetti
+    for each Riga! r in nodi[c].righe with r.parola = "rule"
+      s.regole.Append(iif(r.nega, "not ", "") + unito(r.t, " "))
+    end
+    for each str! ruolo in s.ruoli.Keys() with ruolo.At(".") < 0
+      if not (exists Riga! r in nodi[c].righe : r.parola = "role" and r.t[0] = ruolo)
+        errore(nodi[c].n, c + VIRG + " / " + ruolo + ": nessuno ha detto che cosa fare (" + o.nome + ")")
+      end
+    end
+  end
+end
+proc controllaPadre(Nodo! o)
+  var str! p := padre(o)
+  if p <> "" and not schede.Has(p)
+    errore(o.n, o.nome + ": " + p + " non c'e'")
+  elseif p <> ""
+    for each str! b in schede[o.nome].pattern with nodi[b].tipoPar <> "" and dove(schede[p].pattern, nodi[b].tipoPar) < 0
+      errore(o.n, o.nome + ": " + b + " vuole un " + nodi[b].tipoPar + ", " + p + " non lo e'")
+    end
+    var bool! gruppo := schede[o.nome].campi.Has("group")
+    var int! mia := (iif(gruppo, schede[o.nome].Campo("group"), schede[o.nome].Chiave())).Len
+    var array[str]! sua := schede[p].Chiave()
+    if iif(gruppo, mia <> sua.Len, mia < sua.Len)
+      errore(o.n, o.nome + ": la chiave di " + p + " e' (" + unito(sua, ", ") + "), " + Str(sua.Len) + " campi, qui " + Str(mia))
+    end
+  end
+end
+func int! quanti(str! genere)
+  result := ([x for each Nodo! x in tutti with x.genere = genere]).Len
+end
+proc mostra(Nodo! o)
+  var Scheda! s := schede[o.nome]
+  ? "== ", o.nome, " of ", unito(o.basi, ", "), "   chiave (", unito(s.Chiave(), ", "), ")"
+  for each str! k in s.ruoli.Keys()
+    ? "   role ", k, ": ", s.ruoli[k]
+  end
+  for each str! k in s.operazioni.Keys()
+    ? "   operation ", k, " ", s.operazioni[k]
+  end
+  for each str! c in s.concetti
+    ? "   concept ", c, VIRG
+    for each Riga! r in nodi[c].righe with r.parola = "role"
+      ? "      ", iif(r.nega, "not ", ""), r.t[0], ": ", unito([x for each str! x in coda(r.t, 1) with x <> ":"], " ").Substr(1)
+    end
+  end
+  ? "   ", s.regole.Len, " regole"
+end
+
+proc tuttoQuanto(str! nome)
+  leggi(nome)
+  for each Nodo! o in tutti with o.genere = "occurrence"
+    raccogli(o)
+  end
+  for each Nodo! o in tutti with o.genere = "occurrence"
+    controllaPadre(o)
+  end
+end

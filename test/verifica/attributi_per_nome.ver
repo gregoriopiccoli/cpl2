@@ -1,0 +1,62 @@
+attributi_per_nome:12: modifies of P.uno not proved
+  reason: line 13: an attribute whose name verify does not know
+attributi_per_nome:13: pre of instance.StoreAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:15: modifies of P.tutti proved
+attributi_per_nome:16: pre of instance.StoreAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:18: modifies of P.costante proved
+attributi_per_nome:19: modifiable proved assuming containers
+attributi_per_nome:21: modifies of P.sbaglia refuted
+  error: not in the list: this.s (line 22)
+attributi_per_nome:22: modifiable proved assuming containers
+attributi_per_nome:24: modifies of P.aggiunge not proved
+  reason: line 26: an access that may call an accessor
+attributi_per_nome:25: pre of instance.LoadAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:28: reads of P.legge not proved
+  reason: line 29: a call that verify does not follow
+attributi_per_nome:29: pre of instance.LoadAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:31: class P proved
+attributi_per_nome:34: operand proved assuming attributes
+attributi_per_nome:35: class Q proved
+attributi_per_nome:40: member q of P refuted
+attributi_per_nome:44: type of x refuted
+  found str, expected int
+attributi_per_nome:49: assert proved
+attributi_per_nome:50: assert proved
+attributi_per_nome:56: assert proved
+attributi_per_nome:61: member due of P refuted
+attributi_per_nome:65: member k of P refuted
+attributi_per_nome:69: pre of instance.LoadAttr refuted
+attributi_per_nome:72: invariant of Q proved
+attributi_per_nome:73: invariant of Q refuted
+attributi_per_nome:77: argument name of instance.LoadAttr refuted
+  found nil, expected str!
+attributi_per_nome:77: pre of instance.LoadAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:80: member q of P not proved
+  possible counterexample: p = <other value>
+attributi_per_nome:87: pre of instance.LoadAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:88: assert proved
+attributi_per_nome:94: pre of instance.StoreAttr not proved
+  reason: verify does not know the name
+attributi_per_nome:95: assert proved
+attributi_per_nome:96: operand proved
+attributi_per_nome:96: assert not proved
+  possible counterexample: n = <other value>
+attributi_per_nome:103: assert proved
+attributi_per_nome:104: operand proved
+attributi_per_nome:104: assert not proved
+  possible counterexample: n = <other value>
+attributi_per_nome:109: assert not proved
+  possible counterexample: o = <other value>, n = <other value>, g = 0
+attributi_per_nome:115: pre of instance.AttrType not proved
+  reason: verify does not know the name
+attributi_per_nome:118: assert proved
+attributi_per_nome:122: pre of instance.AttrType refuted
+attributi_per_nome:126: member q of P refuted
+attributi_per_nome:129: member LoadAttr of P refuted
+verify: 17 proved (1 assuming attributes, 2 assuming containers), 11 refuted, 15 not proved

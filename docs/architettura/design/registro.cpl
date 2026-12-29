@@ -1,0 +1,20 @@
+-- singleton come oggetto: serve quando va passato, o sta dietro un'interfaccia
+class Registro
+  var array[str]! righe := []
+  proc Init()
+    if unico <> nil
+      raise("Registro: ce n'e' gia' uno")
+    end
+  end
+  proc Scrivi(str! s)
+    righe.Append(s)
+  end
+  func Registro! Clone()
+    result := this
+  end
+end
+var Registro unico local
+unico := Registro()
+func Registro! Istanza()
+  result := unico
+end

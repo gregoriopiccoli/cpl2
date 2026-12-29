@@ -1127,10 +1127,24 @@ int scopePosizioneModulo(parserState* s,const char* nome){
 // Nello scope di una classe registra i membri (servono a escluderli dai nomi bloccati), ma senza
 // posizioni: scopePosizione continua a dare -1 per la classe.
 static void controllaNonParTipo(parserState* s,const char* nome);
+static void ultimoId(parserState* s,int* riga,int* colonna,int* byte);
+// change attributi-per-nome: i metodi che ogni istanza ha e nessuna classe ridefinisce, anche come accessori
+static void controllaNomeIstanza(parserState* s,const char* nome){
+	static const char* riservati[]={"LoadAttr","StoreAttr","AttrType",NULL};
+	const char* x=strncmp(nome,"get_",4)==0 || strncmp(nome,"set_",4)==0?nome+4:nome;
+	for(int i=0;riservati[i];i++) if (strcmp(x,riservati[i])==0) {
+		int riga,colonna,byte;
+		ultimoId(s,&riga,&colonna,&byte);
+		diagPos(riga,colonna,"'%s' is a method of every instance and cannot be declared in a class\n",x);
+		mostraSeCorrente(s,riga,byte);
+		s->errors++;
+	}
+}
 void scopeDichiara(parserState* s,const char* nome){
 	if (s->nScopi==0) return;
 	controllaNonParTipo(s,nome);
 	scope* sc=&s->scopi[s->nScopi-1];
+	if (sc->funzione==SCOPE_CLASSE && !s->descrittivo) controllaNomeIstanza(s,nome);
 	elencoAggiungi(&sc->nomi,&sc->n,&sc->cap,nome);
 }
 

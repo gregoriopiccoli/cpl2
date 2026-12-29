@@ -1,0 +1,133 @@
+architecture Design
+
+  -- l'idea, uguale in ogni linguaggio
+  pattern Singleton
+    role One
+    law uno(a, b) a in One and b in One implies a = b
+  end
+  -- in cpl2: un modulo si carica una volta sola
+  pattern ModuleSingleton(Singleton)
+    role One         module
+    rule One hides variables : "lo stato si cambia solo con le sue func"
+  end
+  -- quando va passato, o sta dietro un'interfaccia
+  pattern ObjectSingleton(Singleton)
+    role One         class
+    role Home        module
+    rule Home hides variables : "chi la vede la puo' sostituire"
+    rule One defines Init, Clone : "Init rifiuta il secondo, Clone rende se stesso"
+  end
+
+  pattern Decorator
+    role Component   class
+    role Concrete    some class
+    role Decorator   some class
+    rule Concrete implements Component
+    rule Decorator implements Component
+    rule not Decorator uses Concrete : "deve andare bene su tutto, anche su un'altra decorazione"
+    rule not Concrete uses Decorator
+  end
+  -- in cpl2: "delegate" inoltra da solo tutto quello che non si ridefinisce
+  pattern DelegateDecorator(Decorator)
+    rule Decorator delegates Component : "a mano, un metodo aggiunto domani resta fuori"
+  end
+
+  pattern Observer
+    role Subject     class
+    role Observer    some class
+    rule not Subject uses Observer : "chi avvisa non sa chi ascolta"
+  end
+  -- in cpl2: un event, e l'observer nella firma di una proc
+  pattern EventObserver(Observer)
+    role Notice      event
+    rule Observer observes Notice
+    rule Notice defines modifies : "senza, chi ascolta puo' cambiare chi avvisa"
+    rule Notice defines pre : "si avvisa a cose fatte: il pre dice che cosa e' gia' vero"
+  end
+  -- come nei libri: serve dove il linguaggio non ha gli eventi
+  pattern ListObserver(Observer)
+    role Listener    class
+    rule Observer implements Listener
+    rule Subject defines Registra, Togli
+  end
+
+  pattern AbstractFactory
+    role Factory     class
+    role Product     some class
+    role Client      some class
+    rule Client uses Factory
+  end
+  -- una famiglia: un'occorrenza per ognuna, tutte dello stesso kit
+  pattern [AbstractFactory kit] Family
+    role Maker       class
+    role Made        some class
+    rule Maker implements kit.Factory
+    rule Made covers kit.Product : "ogni prodotto, una volta, in ogni famiglia"
+    rule Maker uses Made
+    rule only Maker uses Made : "chi ne nomina uno resta legato a questa famiglia, o la mescola con un'altra"
+  end
+  -- in cpl2: la fabbrica e' una classe generica sola, e una famiglia e' l'elenco dei suoi tipi
+  pattern GenericFactory(AbstractFactory)
+    role Template    class
+    rule Template implements Factory
+  end
+  pattern [GenericFactory kit] TypeFamily(Family)
+    rule Maker uses kit.Template : "scritta a mano, ogni famiglia ripete le stesse func"
+  end
+end
+
+occurrence Contatore of ModuleSingleton
+  role One module contatore
+end
+occurrence Registro of ObjectSingleton
+  role One class registro.Registro
+  role Home module registro
+end
+occurrence RegistroAperto of ObjectSingleton
+  role One class aperto.Registro
+  role Home module aperto
+end
+occurrence Viste of DelegateDecorator
+  role Component class vista.Vista
+  role Concrete class vista.Testo
+  role Decorator class vista.Bordo, class vista.Maiuscolo
+end
+occurrence VisteSbagliate of DelegateDecorator
+  role Component class vista.Vista
+  role Concrete class vista.Testo
+  role Decorator class vista.AMano, class vista.SoloTesto
+end
+occurrence Movimenti of EventObserver
+  role Subject class ascolto.Conto
+  role Observer class ascolto.Registro
+  role Notice event ascolto.Conto.movimento
+end
+occurrence MovimentiDistratti of EventObserver
+  role Subject class ascolto.Conto
+  role Observer class ascolto.Registro, class ascolto.Distratto
+  role Notice event ascolto.Conto.movimento
+end
+occurrence MovimentiSpia of EventObserver
+  role Subject class ascolto.ContoSpia
+  role Observer class ascolto.RegistroSpia
+  role Notice event ascolto.ContoSpia.movimento
+end
+occurrence MovimentiLista of ListObserver
+  role Subject class lista.ContoL
+  role Observer class lista.RegistroL
+  role Listener class lista.Ascoltatore
+end
+occurrence Controlli of GenericFactory
+  role Factory class controlli.Fabbrica
+  role Product class controlli.Bottone, class controlli.Casella
+  role Client class controlli.Maschera
+  role Template class controlli.Famiglia
+end
+occurrence Web of TypeFamily[Controlli]
+  role Maker class web.Web
+  role Made class web.BottoneWeb, class web.CasellaWeb
+end
+occurrence Testo of TypeFamily[Controlli]
+  role Maker class testo.Testo
+  role Made class testo.BottoneTesto, class testo.CasellaTesto
+end

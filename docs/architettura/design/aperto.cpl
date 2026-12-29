@@ -1,0 +1,5 @@
+-- singleton mancato: la variabile si cambia da fuori, la classe si puo' usare e clonare
+class Registro
+  var array[str]! righe := []
+end
+var Registro! unico := Registro()

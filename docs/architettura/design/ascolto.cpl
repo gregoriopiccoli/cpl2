@@ -1,0 +1,56 @@
+-- observer con event: chi avvisa non conosce chi ascolta, e il collegamento e' la variabile
+class Conto
+  var int! saldo := 0
+  event movimento(int! importo, int! prima) modifies nil saldo = prima + importo >>
+  proc Versa(int! n)
+    var int! prima := saldo
+    saldo := saldo + n
+    movimento(n, prima)
+  end
+  proc VersaMale(int! n)                 -- avvisa prima di aver finito
+    movimento(n, saldo)
+    saldo := saldo + n
+  end
+end
+class Registro
+  var str! nome := ""
+  var array[str]! righe := []
+  var Conto c
+  var bool! unaVolta := false
+  proc Init(str! nome, Conto c)
+    this.nome := nome
+    this.c := c                          -- per ultima: da qui puo' essere chiamato
+  end
+  proc scrivi(int! importo) observer c.movimento
+    righe.Append(Str(importo) + "/" + Str(c.saldo))
+    if unaVolta
+      c := nil
+    end
+  end
+end
+-- sbagliati, per le rule di design.arch
+class ContoSpia                          -- sa chi ascolta, e il suo evento non dice che cosa si puo' toccare
+  var int! saldo := 0
+  var any primo
+  event movimento(int! importo)
+  proc Versa(int! n)
+    saldo := saldo + n
+    movimento(n)
+    if is(primo, RegistroSpia)
+      primo.righe := 0
+    end
+  end
+end
+class RegistroSpia
+  var ContoSpia c
+  var int! righe := 1
+  proc scrivi(int! importo) observer c.movimento
+    c.saldo := 0
+  end
+end
+class Distratto                          -- dice di ascoltare, ma guarda solo quando glielo chiedono
+  var Conto c
+  func int Vede()
+    result := c.saldo
+  end
+end

@@ -1,0 +1,47 @@
+-- decorator: Decoratore delega quello che non cambia, chi deriva ridefinisce il resto
+class Vista
+  func str! Disegna() pure abstract
+  func str! Riga() pure abstract
+end
+class Testo <Vista>
+  func str! Riga() pure
+    result := "ciao"
+  end
+  func str! Disegna() pure
+    result := Riga()
+  end
+end
+class Decoratore <Vista>
+  var Vista! dentro delegate
+  proc Init(Vista! dentro)
+    this.dentro := dentro
+  end
+end
+class Bordo(Decoratore)
+  func str! Disegna() pure
+    result := "[" + dentro.Disegna() + "]"
+  end
+end
+class Maiuscolo(Decoratore)
+  func str! Riga() pure
+    result := dentro.Riga().Upper()
+  end
+end
+-- due sbagliati, per le rule di design.arch
+class AMano <Vista>                     -- inoltra a mano: un metodo nuovo di Vista va aggiunto anche qui
+  var Vista! dentro
+  proc Init(Vista! dentro)
+    this.dentro := dentro
+  end
+  func str! Riga() pure
+    result := dentro.Riga()
+  end
+  func str! Disegna() pure
+    result := "<" + dentro.Disegna() + ">"
+  end
+end
+class SoloTesto(Decoratore)             -- sa che cosa c'e' dentro: su un'altra decorazione non fa niente
+  func str! Disegna() pure
+    result := iif(is(dentro, Testo), "*" + dentro.Disegna() + "*", dentro.Disegna())
+  end
+end

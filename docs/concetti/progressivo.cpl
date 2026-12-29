@@ -1,0 +1,56 @@
+-- il progressivo fiscale di t.cpl, eseguito: che cosa vede la definizione, e che cosa no
+class Doc
+  var str! serie := ""
+  var int! numero := 0
+  var date! data := #2026-01-01#
+  proc Init(str! serie, int! numero, date! data)
+    this.serie := serie
+    this.numero := numero
+    this.data := data
+  end
+end
+-- la definizione di t.cpl, parola per parola
+func bool contigui(array[Doc]! docs) pure
+  result := all Doc d in docs : \
+    ((not (exists Doc e in docs : e.numero < d.numero)) or (exists Doc e in docs : e.numero = d.numero - 1))
+end
+-- la stessa, per serie, con i doppioni, il primo numero e le date
+func bool fiscale(array[Doc]! docs) pure
+  result := all Doc d in docs : \
+    (d.numero >= 1
+     and (d.numero = 1 or (exists Doc e in docs : e.serie = d.serie and e.numero = d.numero - 1))
+     and (all Doc e in docs : e = d or e.serie <> d.serie or
+           (e.numero <> d.numero and (e.numero < d.numero implies e.data <= d.data))))
+end
+func array[Doc]! fai(str! serie, array[int]! numeri)
+  result := [Doc(serie, n, #2026-01-01#.AddDays(n)) for each int n in numeri]
+end
+proc prova(str! nome, array[Doc]! d)
+  ? nome, ": contigui ", contigui(d), ", fiscale ", fiscale(d)
+end
+prova("1 2 3", fai("A", [1, 2, 3]))
+prova("1 2 4 (un salto)", fai("A", [1, 2, 4]))
+prova("1 2 2 3 (un doppione)", fai("A", [1, 2, 2, 3]))
+prova("5 6 7 (il primo e' 5)", fai("A", [5, 6, 7]))
+prova("A 1 2 3, B 2 (due serie)", [Doc("A", 1, #2026-01-01#), Doc("A", 2, #2026-01-02#), Doc("A", 3, #2026-01-03#), Doc("B", 2, #2026-01-02#)])
+prova("il 3 ha una data prima del 2", [Doc("A", 1, #2026-01-01#), Doc("A", 2, #2026-01-09#), Doc("A", 3, #2026-01-03#)])
+prova("1 2 (il 3 e' stato cancellato)", fai("A", [1, 2]))
+prova("nessun documento", [])
+-- quando si prende il numero: due maschere aperte insieme, la prima si abbandona
+? "--- il numero preso quando"
+var array[Doc]! archivio := []
+var int! ultimo := 0
+func int! prossimo() 
+  ultimo := ultimo + 1
+  result := ultimo
+end
+var int! m1 := prossimo()
+var int! m2 := prossimo()
+archivio.Append(Doc("A", m2, #2026-01-01#))
+prova("si apre la maschera", archivio)
+func int! dopo(array[Doc]! docs) pure
+  result := docs.Len + 1
+end
+archivio := []
+archivio.Append(Doc("A", dopo(archivio), #2026-01-01#))
+prova("si registra", archivio)

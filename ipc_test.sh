@@ -254,6 +254,13 @@ esito('killed server', 'ipc: eterno: the server is closed\n[]nil\n', fine(v))
 s = lancia('eterno'); aspetta('eterno'); s.kill(); s.communicate()
 s = lancia('eterno'); time.sleep(.3); esito('name free again', None, s.poll()); s.kill(); s.communicate()
 
+# --- change attributi-per-nome: da fuori si chiamano i metodi della classe, non LoadAttr e StoreAttr
+compila('chiuso', 'import ipc\nclass c\n  var int x := 1\nend\nvar any s := ipc.Register("chiuso", c())\nipc.Serve()\n')
+s = lancia('chiuso'); aspetta('chiuso')
+compila('curioso', 'import ipc\nvar any c := ipc.Object("chiuso")\nproc prova(any f)\n  try\n    f("x", 2)\n  catch (error e)\n    ? e\n  end\nend\nprova(c.LoadAttr)\nprova(c.StoreAttr)\nprova(c.AttrType)\n')
+esito('by name', ''.join(f"ipc: chiuso: method '{m}' not found\n" for m in ('LoadAttr', 'StoreAttr', 'AttrType')), fine(lancia('curioso')))
+s.kill(); s.communicate()
+
 # --- un server che finisce per un errore si toglie da solo
 compila('errore', 'import ipc\nclass c\nend\nvar any s := ipc.Register("breve", c())\n? 1 div 0\n')
 esito('error', 'errore:5: integer division by zero\n', fine(lancia('errore'))); esito('error: removed', None, leggi('breve'))

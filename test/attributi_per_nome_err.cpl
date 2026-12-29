@@ -1,0 +1,21 @@
+-- change attributi-per-nome: caso non catturato. Atteso su stderr, exit 1:
+--   attributi_per_nome_err:21: name 'zz' not found in istance of class attributi_per_nome_err.C
+--
+-- errori di compilazione (da provare togliendo i commenti):
+--   class D
+--     var int LoadAttr
+--     func any StoreAttr(str n)
+--     end
+--     func int get_AttrType()
+--     end
+--   end
+-- '...' is a method of every instance and cannot be declared in a class, uno per nome (3 errori)
+class C
+  var int x := 1
+end
+var C c := C()
+? c.LoadAttr("x")
+-- fuori dalle classi i nomi sono liberi
+var int StoreAttr := 1
+? StoreAttr
+c.LoadAttr("zz")

@@ -82,6 +82,18 @@ caso ".pcd di prima" 0 "$(cat "$qui/test/pcd_vecchi/contratti_0_0_4.out")" "$qui
 cp "$qui/test/pcd_vecchi/contratti_0_0_4.cpl" .; "$qui/cpl2-comp" contratti_0_0_4.cpl
 caso "contratti spenti" 0 "$(for k in 1 2 3 4 5 6 7 8; do echo "NON FALLITO"; done)" contratti_0_0_4
 caso "contratti accesi" 0 "$(cat "$qui/test/pcd_vecchi/contratti_0_0_4.out")" --contracts contratti_0_0_4
+# change attributi-per-nome: StoreAttr controlla il tipo anche senza opzioni, o.x := v no
+cat > nome.cpl <<'F'
+class C
+  var int x := 1
+end
+var C c := C()
+c.x := "a"
+? c.x
+c.StoreAttr("x", "b")
+F
+"$qui/cpl2-comp" nome.cpl
+caso "StoreAttr senza opzioni" 1 "a${nl}nome:7: x: value b is not compatible with type int" nome
 # la sessione interattiva segue le opzioni
 [ "$(echo 'assert 1 = 2' | "$I" -i 2>&1)" = "" ] && [ "$(echo 'assert 1 = 2' | "$I" -c -i 2>&1)" = "stdin:1: assert failed" ] &&
   passati=$((passati+1)) || { falliti=$((falliti+1)); echo "FAILED sessione" >&2; }

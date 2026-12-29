@@ -1,0 +1,38 @@
+import contatore, registro, aperto, vista, file
+proc prova(str! che, any f)
+  try
+    f()
+    ? "  ", che, ": si puo'"
+  catch (error e)
+    ? "  ", che, ": ", e.Message()
+  end
+end
+proc a1()
+  aperto.unico := aperto.Registro()
+end
+proc a2()
+  var any x := aperto.unico.Clone()
+end
+proc m1()
+  contatore.n := 5
+end
+proc r1()
+  var any x := registro.Registro()
+end
+proc r2()
+  registro.unico := nil
+end
+? "=== singleton"
+prova("aperto: sostituirlo", a1)
+prova("aperto: farne un altro con Clone", a2)
+prova("modulo: cambiare n da fuori", m1)
+prova("oggetto: farne un altro", r1)
+prova("oggetto: toglierlo", r2)
+? "  oggetto: Clone rende ", iif(registro.Istanza().Clone() = registro.Istanza(), "lo stesso", "un altro")
+var file.MemFile! f := file.MemFile()
+f.Save(registro.Istanza())
+? "  oggetto: riletto da un file e' ", iif(f.Retrieve() = registro.Istanza(), "lo stesso", "un altro")
+? "=== decorator"
+var vista.Vista! v := vista.Bordo(vista.Maiuscolo(vista.Testo()))
+? "  Riga ", v.Riga(), ", Disegna ", v.Disegna()
+? "  SoloTesto su Testo ", vista.SoloTesto(vista.Testo()).Disegna(), ", su Bordo ", vista.SoloTesto(vista.Bordo(vista.Testo())).Disegna()

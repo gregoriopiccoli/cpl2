@@ -1,0 +1,14 @@
+-- sbagliate: famiglie mescolate, e un cliente che ne nomina una. cpl2 non ha niente da dire
+import controlli, web, testo
+type controlli.Famiglia[testo.BottoneTesto, web.CasellaWeb] Mista
+class MistaAMano <controlli.Fabbrica>
+  func controlli.Bottone! NuovoBottone()
+    result := testo.BottoneTesto()
+  end
+  func controlli.Casella! NuovaCasella()
+    result := web.CasellaWeb()
+  end
+end
+class MascheraFurba
+  var controlli.Bottone! ok := web.BottoneWeb()
+end

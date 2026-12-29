@@ -1,0 +1,12 @@
+import controlli
+class BottoneTesto <controlli.Bottone>
+  func str! Mostra(str! testo) pure
+    result := "[ " + testo + " ]"
+  end
+end
+class CasellaTesto <controlli.Casella>
+  func str! Mostra(bool! si) pure
+    result := iif(si, "[x]", "[ ]")
+  end
+end
+type controlli.Famiglia[BottoneTesto, CasellaTesto] Testo

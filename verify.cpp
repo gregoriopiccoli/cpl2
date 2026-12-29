@@ -801,6 +801,10 @@ static const char* const testiFirme[]={
   "func any builtin.Val(str text, any fallback)",
   "func any builtin.Max(any values ...)",
   "func any builtin.Min(any values ...)",
+  // change attributi-per-nome: di ogni istanza (Clone e' una chiamata opaca)
+  "func any instance.LoadAttr(str! name)",
+  "proc instance.StoreAttr(str! name, any value)",
+  "func any instance.AttrType(str! name)",
   "func str value.Print()",                     // il metodo di ogni valore non nil (change metodo-print)
   "func date builtin.MakeDate(int! year, int! month, int! day)",
   "func datetime builtin.MakeDateTime(int! year, int! month, int! day, int! hour:=0, int! minute:=0, int! second:=0, int! millisecond:=0)",
@@ -1117,7 +1121,7 @@ static void leggiFirme(){
       q.nome=n;
       f.parms.push_back(q);
     }
-    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") ||
+    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") || f.nome=="StoreAttr" ||
              (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")) || (f.cont=="term" && f.nome!="TextWidth" && f.nome!="Fit"));
     f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove" || f.nome=="Sort")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
@@ -4502,6 +4506,63 @@ struct Esec {
     }
     if (!ok) preBI("pre of array.Sort",eOr(eNot(nil),C().nuovo("Bool","b")),"false",true);
   }
+  // change attributi-per-nome: o.LoadAttr(n), o.StoreAttr(n, v), o.AttrType(n) su un'istanza. Con il testo di n noto la
+  // chiamata e' o.n o o.n := v: si esegue quel pcode al suo posto, con gli stessi obblighi, valore ed effetti
+  void attributoPerNome(const FirmaBI& f,const vector<Val>& arg,const Val& r){
+    const string pre="pre of instance."+f.nome;
+    const bool scrive=f.nome=="StoreAttr", tipo=f.nome=="AttrType";
+    const bool noto=!arg.empty() && arg[0].haTesto;
+    const string n=noto?arg[0].testo:"";
+    // i metodi di ogni istanza: un membro solo se la classe (o una derivata) lo dichiara
+    static const set<string> comuni={"Clone","Print","LoadAttr","StoreAttr","AttrType"};
+    if (noto && (n.empty() || n.find_first_of(". \t\r\n")!=string::npos)) {      // nessuna classe ha un membro cosi'
+      bool prima=erroreCerto;
+      obbligo(pre,"false","true",true,st.approx);
+      erroreCerto|=prima;
+      push(risultatoBI(f));
+      return;
+    }
+    if (noto && !tipo && !comuni.count(n)) {
+      const int k=pcOra;
+      struct Al {Ins& x;Ins prima;Al(Ins& y,Ins nuovo):x(y),prima(y){x=nuovo;}~Al(){x=prima;}} al(prg[k],Ins{scrive?P_STOREX:P_LOADX,n,0});
+      push(r);
+      if (scrive) push(arg.size()>1?arg[1]:vNil());
+      int q=k;
+      passo(q);
+      if (scrive) { pop(); push(vNil()); }
+      return;
+    }
+    if (tipo) {
+      const string cls=classeBase(r.di);
+      const MembroClasse* m=noto && classiLette.count(cls) && !tabellaClasse(cls).incerto?membroDi(tabellaClasse(cls),n):nullptr;
+      bool prima=erroreCerto;
+      if (m && m->locale) controllaMembro(r,n,false);
+      else if (m && (m->metodo || m->statoK>0 || m->enumerazione)) obbligo(pre,"false","true",true,st.approx);
+      else if (string msg; !m && noto && esitoMembro(cls,n,false,true,msg)==3) controllaMembro(r,n,false);
+      else if (!m) obbligoFisso(pre,-1,noto?"":"verify does not know the name");
+      erroreCerto|=prima;
+      push(risultatoBI(f));
+      return;
+    }
+    obbligoFisso(pre,-1,noto?"":"verify does not know the name");
+    // un attributo qualunque di this e' "this.?": non sta in nessuna lista, tranne quelle con this. Un accessore o uno
+    // stato puo' leggere anche altro; che non cambi niente di visibile (e set_x nessuna variabile di modulo) si suppone,
+    // come per p.x (change delega)
+    const Voce suo=dThis(r.radice,"?");
+    if (registro) ignoto(true,false);
+    if (!scrive) {
+      push(risultatoBI(f));
+      cima().radice=suo;
+      return;
+    }
+    scrivo(suo);
+    if (registro) {
+      registro->attrIgnoti=registro->contenitori=true;
+      if (u && eDone(u->nome)) registro->contenuto=true;
+    }
+    { Muto m; static const set<string> nessuna; effetti(&nessuna); }
+    push(vNil());
+  }
   void chiamataBuiltin(const FirmaBI& f,const vector<Val>& arg,const Val* ric=nullptr,const vector<bool>* passati=nullptr){
     string nome=f.cont=="builtin"?f.nome:f.cont+"."+f.nome;
     for (size_t j=0;j<f.parms.size();j++) {
@@ -4521,6 +4582,7 @@ struct Esec {
       tipiFine();
       erroreCerto|=prima;
     }
+    if (f.cont=="instance" && ric) { attributoPerNome(f,arg,*ric); return; }
     // change contenitori-verify: un metodo che modifica il ricevente: modifiable prima delle
     // condizioni di dominio (il corpo guarda per primo il congelamento), poi il tipo dell'elemento
     // scritto (Append(v), Insert(i, v))
@@ -8561,6 +8623,14 @@ struct Esec {
             return;
           }
         }
+        // change attributi-per-nome: nessuna classe li dichiara, quindi sono quelli di ogni istanza
+        if ((x.op=="LoadAttr" || x.op=="StoreAttr" || x.op=="AttrType") && !st.pila.empty() && istanzaQui(cima())) {
+          riceventeOggetto(cima());
+          Val r=pop();
+          Val v=vOpaco(); v.bi=indiceBI.at({"instance",x.op}); v.ric=make_shared<const Val>(r);
+          push(v);
+          return;
+        }
         // change moduli-verify: q.x su un modulo letto
         if (!st.pila.empty() && x.op=="Timer" && cima().nativo=="time" && theModuloTimer) cima().simbolo=theModuloTimer;   // change modulo-time
         if (!st.pila.empty() && cima().simbolo) {
@@ -11267,7 +11337,8 @@ static string dove(const Punto& p,const string& unita){
 }
 static string elencoVoci(const map<Voce,Punto>& m){
   set<string> s;
-  for (auto& [v,p]:m) s.insert(delRicevente(v)?v.second:nomeInClausola(v));
+  const bool tutti=m.count(Voce(nullptr,"this.?"))>0;        // change attributi-per-nome: un attributo qualunque
+  for (auto& [v,p]:m) s.insert(!delRicevente(v)?nomeInClausola(v):tutti?"this":v.second);
   string r;
   for (const string& x:s) r+=(r.empty()?"":", ")+x;
   return r;
@@ -11322,6 +11393,7 @@ static void obblighiEffetti(){
         continue;
       }
       map<string,Punto> fuori;
+      const Punto* uno=nullptr;                 // change attributi-per-nome: un attributo di this con un nome che non si sa
       for (auto& [v,p]:s?E.scritti:E.letti) {
         const bool mio=delRicevente(v);
         bool si=false;
@@ -11331,7 +11403,8 @@ static void obblighiEffetti(){
           Modulo* q=mio || v.first==&principale?nullptr:moduloDiClausola(a);
           if (q && raggiunge(q,v.first)) si=true;
         }
-        if (!si) fuori.insert({mio || v.first==&principale?v.second:v.first->nomeQ+"."+v.second,p});
+        if (!si && mio && v.second=="this.?") uno=&p;
+        else if (!si) fuori.insert({mio || v.first==&principale?v.second:v.first->nomeQ+"."+v.second,p});
       }
       // change attributi-negli-effetti: un this.x che non e' un attributo della classe
       string estraneo; int e=1;
@@ -11348,12 +11421,13 @@ static void obblighiEffetti(){
       }
       if (u->evento) continue;                  // change eventi: la clausola la mantiene chi osserva (obblighiOsservatori)
       const bool ig=s?E.ignotoS:E.ignotoL;
-      o.fisso=!fuori.empty()?0:ig?-1:1;
+      o.fisso=!fuori.empty()?0:ig || uno?-1:1;
       if (!fuori.empty()) {
         o.errore="not in the list:";
         const char* sep=" ";
         for (auto& [n,p]:fuori) { o.errore+=sep+n+" ("+dove(p,E.nome)+")"; sep=", "; }
-      } else if (ig) {
+      } else if (uno && (s || !ig)) o.errore=dove(*uno,E.nome)+": an attribute whose name verify does not know";
+      else if (ig) {
         const Punto& p=s?E.motivoS:E.motivoL;
         o.errore=dove(p,E.nome)+": "+p.testo;
       }

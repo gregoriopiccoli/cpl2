@@ -1,0 +1,61 @@
+-- Master strong + Master weak per la privacy (t.cpl, punto 10): di qua chi e', di la' che cosa ha. Che cosa si scopre
+-- rubando una tabella sola? I nomi e le malattie sono inventati
+import sqlite
+var sqlite.Db! db := sqlite.Db()
+-- A: tutto insieme. B: divise, con il codice fiscale come chiave. C: divise, con un codice senza significato.
+-- D: come C, ma di la' sono rimasti nascita e cap
+db.Exec("create table a_pazienti (cf text primary key, nome text, nascita text, cap text, diagnosi text)")
+db.Exec("create table b_pazienti (cf text primary key, nome text, nascita text, cap text)")
+db.Exec("create table b_sensibili (cf text primary key references b_pazienti(cf), diagnosi text)")
+db.Exec("create table c_pazienti (id text primary key, cf text, nome text, nascita text, cap text)")
+db.Exec("create table c_sensibili (id text primary key references c_pazienti(id), diagnosi text)")
+db.Exec("create table d_sensibili (id text primary key references c_pazienti(id), nascita text, cap text, diagnosi text)")
+var array[any]! persone := [|"CFROSSI", "Rossi", "1980-03-01", "20100", "asma"|, |"CFBIANCHI", "Bianchi", "1975-07-12", "85100", "diabete"|, \
+                            |"CFVERDI", "Verdi", "1980-03-01", "20100", "gotta"|, |"CFNERI", "Neri", "1962-11-30", "56100", "asma"|]
+var array[str]! codici := ["k7", "q2", "z9", "b4"]        -- in un programma vero: a caso, e lunghi
+for each any p, int! i in persone
+  db.Exec("insert into a_pazienti values (?, ?, ?, ?, ?)", p.ToArray()!)
+  db.Exec("insert into b_pazienti values (?, ?, ?, ?)", p[0], p[1], p[2], p[3])
+  db.Exec("insert into b_sensibili values (?, ?)", p[0], p[4])
+  db.Exec("insert into c_pazienti values (?, ?, ?, ?, ?)", codici[i], p[0], p[1], p[2], p[3])
+  db.Exec("insert into c_sensibili values (?, ?)", codici[i], p[4])
+  db.Exec("insert into d_sensibili values (?, ?, ?, ?)", codici[i], p[2], p[3], p[4])
+end
+-- chi ruba ha una tabella sola, e un elenco che si trova fuori: nome, codice fiscale, nascita, cap
+func array[str]! scoperti(str! tabella)
+  result := []
+  for each dict[any]! r in db.Query("select * from " + tabella + " order by 1") with r.Has("diagnosi")
+    var array[str]! chi := [p[1] for each any p in persone with (r.Has("cf") and r["cf"] = p[0]) or (r.Has("nascita") and r["nascita"] = p[2] and r["cap"] = p[3])]
+    if r.Has("nome")
+      chi := [r["nome"]]
+    end
+    if chi.Len = 1
+      result.Append(chi[0] + " " + r["diagnosi"])
+    end
+  end
+end
+? "=== 1. rubata una tabella sola: di chi si sa la malattia"
+for each str! t in ["a_pazienti", "b_pazienti", "b_sensibili", "c_pazienti", "c_sensibili", "d_sensibili"]
+  ? "  ", t, ": ", scoperti(t).Len, " su ", persone.Len, " ", scoperti(t)
+end
+
+-- 2. la regola, sulle parole dei campi: nessuna tabella ha un campo sensibile con uno che identifica. Vale anche la chiave
+var dict[str]! fatti := {"cf": "identifica", "nome": "identifica", "nascita": "restringe", "cap": "restringe", "diagnosi": "sensibile", "id": "muto"}
+? "=== 2. la regola"
+for each str! t in ["a_pazienti", "b_pazienti", "b_sensibili", "c_pazienti", "c_sensibili", "d_sensibili"]
+  var array[str]! campi := [r["name"] for each dict[any]! r in db.Query("select name from pragma_table_info(?)", t)]
+  if exists str! c in campi : fatti[c] = "sensibile"
+    var array[str]! male := [c + " " + fatti[c] for each str! c in campi with fatti[c] = "identifica" or fatti[c] = "restringe"]
+    ? "  ", t, ": ", iif(male.Len = 0, "ok", "sensibile insieme a " + Str(male))
+  end
+end
+
+-- 3. chi rimette insieme quello che si e' diviso? SQLite dice quali colonne legge ogni frase
+? "=== 3. le frasi"
+for each str! q in ["select nome from c_pazienti where id = ?", "select diagnosi, count(*) from c_sensibili group by diagnosi", \
+                    "select p.nome, s.diagnosi from c_pazienti p join c_sensibili s on s.id = p.id"]
+  var array[str]! usi := db.Uses(q)
+  var bool! chi := exists str! u in usi : u.At("read ") = 0 and fatti.Get(u.Substr(u.RAt(".") + 1), "") = "identifica"
+  var bool! cosa := exists str! u in usi : u.At("read ") = 0 and fatti.Get(u.Substr(u.RAt(".") + 1), "") = "sensibile"
+  ? "  ", iif(chi and cosa, "RIUNISCE ", "ok       "), q
+end

@@ -1,0 +1,12 @@
+import controlli
+class BottoneWeb <controlli.Bottone>
+  func str! Mostra(str! testo) pure
+    result := "<button>" + testo + "</button>"
+  end
+end
+class CasellaWeb <controlli.Casella>
+  func str! Mostra(bool! si) pure
+    result := iif(si, "<input type=checkbox checked>", "<input type=checkbox>")
+  end
+end
+type controlli.Famiglia[BottoneWeb, CasellaWeb] Web
