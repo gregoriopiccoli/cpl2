@@ -7,6 +7,7 @@
 -- M barra dei menu.
 import term
 import time
+import file
 
 -- --- il disegno ---
 
@@ -475,6 +476,647 @@ class List(Control)
   end
 end
 
+-- --- un testo da modificare ---
+
+var str! appunti := "" local                -- quello che si e' copiato, uno per tutto il programma
+
+func str! Clipboard()
+  result := appunti
+end
+proc SetClipboard(str! text)
+  appunti := text
+end
+
+-- le righe di un testo: sempre almeno una; dopo l'ultimo a capo ce n'e' una vuota. Un "\r" prima dell'a capo si perde
+func array[str]! tui_righe(str! text) local
+  var file.MemFile! f := file.MemFile()     -- Wrap guarda un carattere alla volta: su un file grande e' lenta
+  f.SetText(text)
+  result := [r for each str! r in f]
+  if text = "" or text.Right(1) = Chr(10)
+    result.Append("")
+  end
+end
+
+-- il contrario. A meta' per volta, se no il tempo cresce con il quadrato del testo
+func str! tui_unisci(array[str]! righe, int! da, int! a) pure local da >= 0 and a < righe.Len >>
+  if da > a
+    result := ""
+  elseif da = a
+    result := righe[da]
+  else
+    var int! m := da + (a - da) div 2
+    result := tui_unisci(righe, da, m) + Chr(10) + tui_unisci(righe, m + 1, a)
+  end
+end
+
+-- una riga come si vede: gli spazi al posto delle tabulazioni
+func str! tui_svolgi(str! riga, int! passo) pure local
+  var str! tab := Chr(9)
+  var int! p := riga.At(tab)
+  if p < 0
+    result := riga
+  else
+    var int! ogni := Max(1, passo)
+    var str! resto := riga
+    var int! c := 0
+    result := ""
+    while p >= 0
+      var str! pezzo := resto.Left(p)
+      c := c + term.TextWidth(pezzo)
+      var int! n := ogni - c mod ogni
+      result := result + pezzo + term.Fit("", tui_colonne(n))
+      c := c + n
+      resto := resto.Substr(p + 1)
+      p := resto.At(tab)
+    end
+    result := result + resto
+  end
+end
+
+func bool! tui_diParola(str! c) pure local
+  result := c <> "" and (c.Upper() <> c.Lower() or c >= "0" and c <= "9" or c = "_" or c > "~")
+end
+
+func int! tui_fra(int! n, int! da, int! a) pure local
+  result := Max(da, Min(n, a))
+end
+
+-- una modifica da annullare: in riga, col c'era tolto, adesso c'e' messo
+class TextEdit
+  var int! riga := 0, col := 0
+  var array[str]! tolto := [""]
+  var array[str]! messo := [""]
+  var int! prima := 0, dopo := 0            -- le versioni del testo
+  var int! cr := 0, cc := 0                 -- dov'era il cursore
+  -- dove finisce un testo che comincia in riga, col
+  func tuple[int!, int!]! fine(array[str]! t) pure
+    pre t.Len > 0 and riga >= 0 and riga <= 1000000000000 and col >= 0 and col <= 1000000000000
+    result := |riga + t.Len - 1, iif(t.Len = 1, col, 0) + t[t.Len - 1].Len|
+  end
+end
+
+-- un testo su piu' righe. lines, row e col si leggono; per cambiarli ci sono text e i metodi, che tengono in ordine
+-- selezione e annullamenti
+class TextArea(Control)
+  var array[str]! lines := [""]
+  var int! row := 0, col := 0               -- il cursore: la riga, e quanti caratteri ha prima
+  var int! tabSize := 4                     -- ogni quante colonne si ferma una tabulazione del testo
+  var str! tabText := ""                    -- quello che scrive il tasto tab; "": passa al controllo dopo
+  var bool! readonly := false
+  var int! tui_alto := 0, tui_sx := 0       -- la prima riga e la prima colonna che si vedono
+  var bool! tui_segui := true               -- il cursore deve vedersi; la rotella lo puo' lasciare fuori
+  var int! tui_ar := -1, tui_ac := 0        -- l'altro capo della selezione; -1 se non c'e'
+  var int! tui_meta := -1, tui_mr := 0, tui_mc := 0    -- la colonna da tenere salendo e scendendo, e da dove vale
+  var array[TextEdit]! tui_fatte := []
+  var array[TextEdit]! tui_disfatte := []
+  var int! tui_versione := 0, tui_ultima := 0, tui_salvata := 0
+  event changed()
+  event moved(int! row, int! col)
+  invariant lines.Len > 0
+
+  proc Init(str! text := "", int! width := 40, int! height := 10)
+    lines := tui_righe(text)
+    minWidth := width
+    minHeight := height
+    grow := true
+    fill := true
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+
+  -- tutto il testo. Assegnarlo riparte da capo: cursore all'inizio, niente da annullare, nessun evento
+  func str! get_text() pure
+    result := tui_unisci(lines, 0, lines.Len - 1)
+  end
+  proc set_text(str! text)
+    lines := tui_righe(text)
+    row := 0
+    col := 0
+    tui_ar := -1
+    tui_alto := 0
+    tui_sx := 0
+    tui_segui := true
+    tui_fatte := []
+    tui_disfatte := []
+    tui_versione := 0
+    tui_ultima := 0
+    tui_salvata := 0
+  end
+  -- il testo e' diverso da quando si e' assegnato text, o modified := false. Annullando fino a li' torna false
+  func bool! get_modified() pure
+    result := tui_versione <> tui_salvata
+  end
+  proc set_modified(bool! modified)
+    tui_salvata := iif(modified, -1, tui_versione)
+  end
+
+  -- --- posizioni ---
+
+  -- rimette dentro il testo un cursore spostato dal programma
+  proc tui_aggiusta()
+    row := tui_fra(row, 0, lines.Len - 1)
+    col := tui_fra(col, 0, lines[row].Len)
+    if tui_ar >= 0
+      tui_ar := Min(tui_ar, lines.Len - 1)
+      tui_ac := tui_fra(tui_ac, 0, lines[tui_ar].Len)
+    end
+  end
+  -- la colonna del carattere c della riga r, contata dall'inizio della riga
+  func int! tui_x(int! r, int! c) pure
+    result := term.TextWidth(tui_svolgi(lines[r].Left(c), tabSize))
+  end
+  -- il contrario: l'ultimo carattere che comincia entro la colonna x
+  func int! tui_posizione(int! r, int! x) pure
+    result := 0
+    var int! b := lines[r].Len
+    while result < b
+      var int! m := (result + b + 1) div 2
+      if tui_x(r, m) <= x
+        result := m
+      else
+        b := m - 1
+      end
+    end
+  end
+  -- la selezione |riga, col, riga, col| in ordine; nil se non c'e'
+  func tuple[int!, int!, int!, int!] tui_scelta() pure
+    if tui_ar >= 0 and (tui_ar <> row or tui_ac <> col)
+      if tui_ar < row or tui_ar = row and tui_ac < col
+        result := |tui_ar, tui_ac, row, col|
+      else
+        result := |row, col, tui_ar, tui_ac|
+      end
+    end
+  end
+  func array[str]! tui_pezzo(int! r1, int! c1, int! r2, int! c2) pure
+    pre r1 >= 0 and r1 <= r2 and r2 < lines.Len and c1 >= 0 and c2 >= iif(r1 = r2, c1, 0)
+    if r1 = r2
+      result := [lines[r1].Substr(c1, c2 - c1)]
+    else
+      var array[str]! p := [lines[r1].Substr(c1)]
+      for int r := r1 + 1 to r2 - 1
+        p.Append(lines[r])
+      end
+      p.Append(lines[r2].Left(c2))
+      result := p
+    end
+  end
+  -- porta il cursore in quel punto, o nel piu' vicino che c'e'. Con select allunga la selezione fin li'
+  proc MoveTo(int! row, int! col, bool! select := false)
+    tui_aggiusta()
+    var int! r := this.row
+    var int! c := this.col
+    if not select
+      tui_ar := -1
+    elseif tui_ar < 0
+      tui_ar := r
+      tui_ac := c
+    end
+    this.row := row
+    this.col := col
+    tui_segui := true
+    tui_aggiusta()
+    if this.row <> r or this.col <> c
+      moved(this.row, this.col)
+    end
+  end
+  proc tui_verticale(int! quante, bool! select)
+    var int! x := iif(tui_meta >= 0 and tui_mr = row and tui_mc = col, tui_meta, tui_x(row, col))
+    var int! r := tui_fra(row + quante, 0, lines.Len - 1)
+    MoveTo(r, tui_posizione(r, x), select)
+    tui_meta := x
+    tui_mr := row
+    tui_mc := col
+  end
+  proc tui_perParole(int! verso, bool! select)
+    var int! r := row
+    var int! c := col
+    var str! t := lines[r]
+    if verso > 0 and c = t.Len and r < lines.Len - 1
+      r := r + 1
+      c := 0
+    elseif verso < 0 and c = 0 and r > 0
+      r := r - 1
+      c := lines[r].Len
+    elseif verso > 0
+      while c < t.Len and not tui_diParola(t.Substr(c, 1))
+        c := c + 1
+      end
+      while c < t.Len and tui_diParola(t.Substr(c, 1))
+        c := c + 1
+      end
+    else
+      while c > 0 and not tui_diParola(t.Substr(Max(0, c - 1), 1))
+        c := c - 1
+      end
+      while c > 0 and tui_diParola(t.Substr(Max(0, c - 1), 1))
+        c := c - 1
+      end
+    end
+    MoveTo(r, c, select)
+  end
+
+  -- --- modifiche ---
+
+  -- mette nuove al posto di quello che c'e' fra i due punti
+  proc tui_sostituisci(int! r1, int! c1, int! r2, int! c2, array[str]! nuove)
+    pre r1 >= 0 and r1 <= r2 and r2 < lines.Len and c1 >= 0 and c2 >= iif(r1 = r2, c1, 0) and nuove.Len > 0
+    var str! testa := lines[r1].Left(c1)
+    var str! coda := lines[r2].Substr(c2)
+    var int! n := nuove.Len
+    var array[str]! mezzo := nuove.Clone()
+    mezzo[0] := testa + mezzo[0]
+    mezzo[n - 1] := mezzo[n - 1] + coda
+    if r2 - r1 + n <= 8                     -- poche righe: sul posto
+      for int r := r1 + 1 to r2
+        lines.Remove(r1 + 1)
+      end
+      lines[r1] := mezzo[0]
+      for int i := 1 to n - 1
+        lines.Insert(r1 + i, mezzo[i])
+      end
+    else
+      var array[str]! tutte := []
+      for int r := 0 to r1 - 1
+        tutte.Append(lines[r])
+      end
+      for each str! x in mezzo
+        tutte.Append(x)
+      end
+      for int r := r2 + 1 to lines.Len - 1
+        tutte.Append(lines[r])
+      end
+      lines := tutte
+    end
+  end
+  -- dopo una modifica: il cursore, gli eventi
+  proc tui_fatto(int! r, int! c)
+    var int! pr := row
+    var int! pc := col
+    tui_ar := -1
+    tui_meta := -1
+    row := r
+    col := c
+    tui_segui := true
+    tui_aggiusta()
+    changed()
+    if row <> pr or col <> pc
+      moved(row, col)
+    end
+  end
+  -- una modifica dell'utente, che si puo' annullare. I caratteri scritti, o cancellati, di seguito si annullano insieme
+  proc tui_cambia(int! r1, int! c1, int! r2, int! c2, array[str]! nuove, bool! insieme := false)
+    var array[str]! via := tui_pezzo(r1, c1, r2, c2)
+    var bool! toglie := not (via.Len = 1 and via[0] = "")
+    var bool! mette := not (nuove.Len = 1 and nuove[0] = "")
+    if not readonly and (toglie or mette)
+      var bool! unita := false
+      tui_ultima := tui_ultima + 1
+      if insieme and tui_fatte.Len > 0 and tui_disfatte.Len = 0 and tui_versione <> tui_salvata
+        var TextEdit! e := tui_fatte[tui_fatte.Len - 1]
+        if e.tolto.Len = 1 and e.messo.Len = 1 and e.riga = r1 and r1 = r2 and nuove.Len = 1
+          var str! m := e.messo[0]
+          if not toglie and m <> "" and e.col + m.Len = c1 and (m.Right(1) <> " " or nuove[0] = " ")
+            e.messo[0] := m + nuove[0]
+            unita := true
+          elseif not mette and m = "" and e.col = c2
+            e.tolto[0] := via[0] + e.tolto[0]
+            e.col := c1
+            unita := true
+          end
+          if unita
+            e.dopo := tui_ultima
+          end
+        end
+      end
+      if not unita
+        var TextEdit! x := TextEdit()
+        x.riga := r1
+        x.col := c1
+        x.tolto := via
+        x.messo := nuove.Clone()
+        x.prima := tui_versione
+        x.dopo := tui_ultima
+        x.cr := row
+        x.cc := col
+        tui_fatte.Append(x)
+        tui_disfatte := []
+      end
+      tui_sostituisci(r1, c1, r2, c2, nuove)
+      tui_versione := tui_ultima
+      var int! n := nuove.Len
+      tui_fatto(r1 + n - 1, iif(n = 1, c1, 0) + nuove[n - 1].Len)
+    end
+  end
+  proc tui_scrivi(array[str]! nuove, bool! insieme := false)
+    var tuple[int!, int!, int!, int!] s := tui_scelta()
+    if s = nil
+      tui_cambia(row, col, row, col, nuove, insieme)
+    else
+      tui_cambia(s[0], s[1], s[2], s[3], nuove)
+    end
+  end
+  -- scrive un testo al posto della selezione, o dove sta il cursore
+  proc Insert(str! text)
+    tui_aggiusta()
+    tui_scrivi(tui_righe(text))
+  end
+  func bool! Undo()
+    result := tui_fatte.Len > 0 and not readonly
+    if result
+      var TextEdit! e := tui_fatte.Remove(tui_fatte.Len - 1)
+      var tuple[int!, int!]! f := e.fine(e.messo)
+      tui_sostituisci(e.riga, e.col, f[0], f[1], e.tolto)
+      tui_disfatte.Append(e)
+      tui_versione := e.prima
+      tui_fatto(e.cr, e.cc)
+    end
+  end
+  func bool! Redo()
+    result := tui_disfatte.Len > 0 and not readonly
+    if result
+      var TextEdit! e := tui_disfatte.Remove(tui_disfatte.Len - 1)
+      var tuple[int!, int!]! f := e.fine(e.tolto)
+      tui_sostituisci(e.riga, e.col, f[0], f[1], e.messo)
+      tui_fatte.Append(e)
+      tui_versione := e.dopo
+      f := e.fine(e.messo)
+      tui_fatto(f[0], f[1])
+    end
+  end
+
+  -- --- selezione e appunti ---
+
+  func str! Selected() pure
+    var tuple[int!, int!, int!, int!] s := tui_scelta()
+    result := ""
+    if s <> nil
+      var array[str]! p := tui_pezzo(s[0], s[1], s[2], s[3])
+      result := tui_unisci(p, 0, p.Len - 1)
+    end
+  end
+  proc SelectAll()
+    MoveTo(0, 0)
+    MoveTo(lines.Len - 1, lines[lines.Len - 1].Len, true)
+  end
+  -- mettono la selezione negli appunti; false se non c'e'
+  func bool! Copy()
+    tui_aggiusta()
+    result := tui_scelta() <> nil
+    if result
+      SetClipboard(Selected())
+    end
+  end
+  func bool! Cut()
+    result := not readonly and Copy()
+    if result
+      tui_scrivi([""])
+    end
+  end
+
+  -- --- cercare ---
+
+  -- seleziona il prossimo text dopo il cursore, ricominciando dall'inizio; false se non c'e'. Dentro una riga sola
+  func bool! Find(str! text, bool! matchCase := false)
+    tui_aggiusta()
+    result := false
+    var tuple[int!, int!, int!, int!] s := tui_scelta()
+    var int! r := iif(s = nil, row, s[2])
+    var int! da := iif(s = nil, col, s[3])
+    var str! t := iif(matchCase, text, text.Lower())
+    var int! i := 0
+    while text <> "" and not result and i <= lines.Len
+      var str! riga := lines[r].Substr(da)
+      var int! p := (iif(matchCase, riga, riga.Lower())).At(t)
+      if p >= 0
+        result := true
+        MoveTo(r, da + p)
+        MoveTo(r, da + p + t.Len, true)
+      else
+        r := (r + 1) mod lines.Len
+        da := 0
+        i := i + 1
+      end
+    end
+  end
+  -- sostituisce text dappertutto, in una modifica sola; ritorna quante volte
+  func int! ReplaceAll(str! text, str! replacement, bool! matchCase := false)
+    var array[str]! tutte := []
+    var str! t := iif(matchCase, text, text.Lower())
+    var int! r := row
+    var int! c := col
+    result := 0
+    if t <> "" and not readonly
+      for each str! riga in lines
+        var str! resto := riga
+        var str! dove := iif(matchCase, riga, riga.Lower())
+        var str! nuova := ""
+        var int! p := dove.At(t)
+        if p < 0
+          tutte.Append(riga)
+        else
+          while p >= 0
+            result := result + 1
+            nuova := nuova + resto.Left(p) + replacement
+            resto := resto.Substr(p + t.Len)
+            dove := dove.Substr(p + t.Len)
+            p := dove.At(t)
+          end
+          for each str! x in tui_righe(nuova + resto)
+            tutte.Append(x)
+          end
+        end
+      end
+      if result > 0
+        tui_cambia(0, 0, lines.Len - 1, lines[lines.Len - 1].Len, tutte)
+        MoveTo(r, c)
+      end
+    end
+  end
+
+  -- --- sullo schermo ---
+
+  proc Arrange()
+    tui_aggiusta()
+    if tui_segui and height > 0 and width > 0
+      if row < tui_alto
+        tui_alto := row
+      elseif row >= tui_alto + height
+        tui_alto := row - height + 1
+      end
+      var int! x := tui_x(row, col)
+      if x < tui_sx                         -- con un po' di riga prima del cursore
+        tui_sx := Max(0, x - width div 2)
+      elseif x >= tui_sx + width
+        tui_sx := x - width + 1
+      end
+    end
+    tui_alto := tui_fra(tui_alto, 0, Max(0, lines.Len - height))
+  end
+  func Block! Draw() pure
+    result := Blank(tui_colonne(width), height)
+    var int! w := tui_colonne(width)
+    var array[str]! righe := []
+    var array[str]! stili := []
+    var tuple[int!, int!, int!, int!] s := tui_scelta()
+    for int r := tui_alto to Min(tui_alto + height, lines.Len) - 1
+      var str! t := tui_svolgi(lines[r], tabSize)
+      var int! da := 0                      -- i caratteri scelti della riga, contati in t
+      var int! a := 0
+      if s <> nil
+        if r >= s[0] and r <= s[2]
+          if r > s[0]
+            da := 0
+          else
+            da := (tui_svolgi(lines[r].Left(s[1]), tabSize)).Len
+          end
+          if r < s[2]                       -- anche l'a capo
+            t := t + " "
+            a := t.Len
+          else
+            a := (tui_svolgi(lines[r].Left(s[3]), tabSize)).Len
+          end
+        end
+      end
+      if tui_sx > 0
+        var int! n := tui_caratteri(t, tui_colonne(tui_sx))
+        var bool! rotto := n < t.Len and term.TextWidth(t.Left(n)) < tui_sx
+        t := t.Substr(n)
+        if rotto                            -- un carattere largo a meta' del bordo
+          t := " " + t.Substr(1)
+        end
+        da := Max(0, da - n)
+        a := Max(0, a - n)
+      end
+      t := term.Fit(t, w)
+      da := Min(da, t.Len)
+      a := Min(a, t.Len)
+      righe.Append(t)
+      stili.Append(term.Fit("", tui_colonne(da)) + term.Fit("", tui_colonne(a - da), iif(focused, "F", "S")))
+    end
+    var Block! b := Block()
+    b.lines := righe
+    b.styles := stili
+    Paste(result, b, 0, 0)
+  end
+  func tuple[int, int] Cursor() pure
+    if focused and row >= 0 and row < lines.Len
+      result := |row - tui_alto, tui_x(row, tui_fra(col, 0, lines[row].Len)) - tui_sx|
+    end
+  end
+
+  -- --- tasti e mouse ---
+
+  func bool! Key(str! key)
+    var int! m := key.At("shift-")
+    var bool! sel := m >= 0
+    var str! k := iif(m >= 0, key.Left(Max(0, m)) + key.Substr(Max(0, m) + 6), key)
+    tui_aggiusta()
+    result := tui_movimento(k, sel)
+    if not result and not sel
+      result := tui_comando(k)
+    end
+  end
+  func bool! tui_movimento(str! k, bool! sel)
+    var tuple[int!, int!, int!, int!] s := tui_scelta()
+    var int! pagina := Max(1, height - 1)
+    result := true
+    if k = "left"
+      if s <> nil and not sel
+        MoveTo(s[0], s[1])
+      elseif col > 0
+        MoveTo(row, col - 1, sel)
+      elseif row > 0
+        MoveTo(row - 1, lines[row - 1].Len, sel)
+      end
+    elseif k = "right"
+      if s <> nil and not sel
+        MoveTo(s[2], s[3])
+      elseif col < lines[row].Len
+        MoveTo(row, col + 1, sel)
+      elseif row < lines.Len - 1
+        MoveTo(row + 1, 0, sel)
+      end
+    elseif k = "up"
+      tui_verticale(-1, sel)
+    elseif k = "down"
+      tui_verticale(1, sel)
+    elseif k = "pageup"
+      tui_alto := Max(0, tui_alto - pagina)
+      tui_verticale(-pagina, sel)
+    elseif k = "pagedown"
+      tui_alto := tui_alto + pagina
+      tui_verticale(pagina, sel)
+    elseif k = "home"
+      MoveTo(row, 0, sel)
+    elseif k = "end"
+      MoveTo(row, lines[row].Len, sel)
+    elseif k = "ctrl-home"
+      MoveTo(0, 0, sel)
+    elseif k = "ctrl-end"
+      MoveTo(lines.Len - 1, lines[lines.Len - 1].Len, sel)
+    elseif k = "ctrl-left"
+      tui_perParole(-1, sel)
+    elseif k = "ctrl-right"
+      tui_perParole(1, sel)
+    else
+      result := false
+    end
+  end
+  func bool! tui_comando(str! k)
+    result := true
+    if k = "ctrl-a"
+      SelectAll()
+    elseif k = "ctrl-c"
+      result := Copy()
+    elseif readonly                         -- gli altri tasti restano a chi contiene il controllo
+      result := false
+    elseif k = "backspace" or k = "delete"
+      if tui_scelta() <> nil
+        tui_scrivi([""])
+      elseif k = "backspace" and col > 0
+        tui_cambia(row, col - 1, row, col, [""], true)
+      elseif k = "backspace" and row > 0
+        tui_cambia(row - 1, lines[row - 1].Len, row, 0, [""])
+      elseif k = "delete" and col < lines[row].Len
+        tui_cambia(row, col, row, col + 1, [""])
+      elseif k = "delete" and row < lines.Len - 1
+        tui_cambia(row, col, row + 1, 0, [""])
+      end
+    elseif k = "enter"
+      tui_scrivi(["", ""])
+    elseif k = "tab" and tabText <> ""
+      Insert(tabText)
+    elseif k = "ctrl-x"
+      result := Cut()
+    elseif k = "ctrl-v"
+      Insert(Clipboard())
+    elseif k = "ctrl-u" or k = "ctrl-z"     -- ctrl-z di solito sospende il programma, e qui non arriva
+      Undo()
+    elseif k = "ctrl-y"
+      Redo()
+    elseif k.Len = 1
+      tui_scrivi([k], true)
+    else
+      result := false
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := true
+    if key = "click" or key = "shift-click" or key = "drag" and focused
+      tui_aggiusta()
+      var int! r := tui_fra(tui_alto + row, 0, lines.Len - 1)
+      MoveTo(r, tui_posizione(r, tui_sx + col), key <> "click")
+    elseif key = "wheel-up" or key = "wheel-down"
+      tui_alto := tui_alto + iif(key = "wheel-up", -3, 3)     -- Arrange lo rimette nei limiti
+      tui_segui := false
+    else
+      result := false
+    end
+  end
+end
+
 -- --- chi contiene altri controlli ---
 
 class Panel(Control)
@@ -841,6 +1483,8 @@ var array[str] daMandare local              -- i tasti di Play; nil quando si us
 var int! larga := 80, alta := 25 local      -- lo schermo di Play
 var bool! finiti := false local             -- Play ha mandato tutto: ogni giro finisce
 var Block! mostrato := Blank(0, 0) local    -- l'ultimo schermo
+var Window dipinta local                    -- la finestra in cima quando lo si e' disegnato, e quando
+var int! dipintaAlle := 0 local
 
 -- l'ultimo schermo mostrato da Run o Play, con gli stili
 func Block! Screen()
@@ -868,13 +1512,22 @@ proc smorza(Block! b) local b.styles <> nil >>
   end
 end
 
+-- misura e dispone le finestre, quella sotto per prima
+proc disponi() local
+  var int! w := iif(daMandare <> nil, larga, oppure(term.Width(), 80))
+  var int! h := iif(daMandare <> nil, alta, oppure(term.Height(), 25))
+  for each Window! f in pila
+    f.tui_posto(w, h)
+  end
+end
+
+-- dopo disponi
 proc disegna() local
   var int! w := iif(daMandare <> nil, larga, oppure(term.Width(), 80))
   var int! h := iif(daMandare <> nil, alta, oppure(term.Height(), 25))
   var Block! s := Blank(tui_colonne(w), h)
   var tuple[int, int] cursore
   for each Window! f in pila
-    f.tui_posto(w, h)
     var Block! b := f.Draw()
     if f <> pila[pila.Len - 1]
       smorza(b)
@@ -902,10 +1555,11 @@ end
 
 -- un giro: disegna, aspetta un tasto, lo consegna alla finestra in cima
 proc giro(Window! w) local
-  disegna()
+  disponi()
   var str k
   var int riga, colonna
   if daMandare <> nil
+    disegna()
     if daMandare.Len = 0
       finiti := true
     else
@@ -924,15 +1578,23 @@ proc giro(Window! w) local
       end
     end
   else
-    var int attesa
     var int! ora := time.Milliseconds()
-    for each Window! f in pila
-      var int suo := f.tui_attesa(ora)
-      if suo <> nil
-        attesa := Min(attesa, suo)
-      end
+    if dipinta = w and ora - dipintaAlle < 50        -- un testo incollato: se c'e' gia' un altro tasto si disegna dopo
+      k := term.Key(0)
     end
-    k := term.Key(attesa)
+    if k = nil
+      disegna()
+      dipinta := w
+      dipintaAlle := time.Milliseconds()
+      var int attesa
+      for each Window! f in pila
+        var int suo := f.tui_attesa(dipintaAlle)
+        if suo <> nil
+          attesa := Min(attesa, suo)
+        end
+      end
+      k := term.Key(attesa)
+    end
     riga := term.MouseRow()
     colonna := term.MouseCol()
     if k = "timer"                         -- e' scattato un time.Timer: basta ridisegnare
@@ -962,6 +1624,7 @@ proc finoAllaFine(Window! w) local
       giro(w)
     end
   finally
+    dipinta := nil
     pila.Remove(pila.Len - 1)
   end
 end
@@ -995,6 +1658,7 @@ func array[str]! Play(Window! w, array[str]! keys, int! width := 80, int! height
   try
     finoAllaFine(w)
     if not finiti
+      disponi()
       disegna()
     end
   finally

@@ -1,0 +1,141 @@
+--- disegno
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │ uno due      │  |                    |
+|  │     tab      │  |                    |
+|  │ 日本語 fine  │  |                 |
+|  │ [ OK ]       │  |    BBBBBB          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<uno due
+	tab
+日本語 fine> scelto <> 0,0 false |0,0|
+--- scelta su piu' righe
+moved 0,1
+moved 1,0
+moved 2,0
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │ uno due      │  |     FFFFFFF        |
+|  │     tab      │  |    FFFFFFFF        |
+|  │ 日本語 fine  │  |                 |
+|  │ [ OK ]       │  |    BBBBBB          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<uno due
+	tab
+日本語 fine> scelto <no due
+	tab
+> 2,0 false |2,0|
+--- coperta
+moved 0,7
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │ uno due      │  |    SSSSSSS         |
+|  │     tab      │  |                    |
+|  │ 日本語 fine  │  |                 |
+|  │ [ OK ]       │  |    FFFFFF          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<uno due
+	tab
+日本語 fine> scelto <uno due> 0,7 false nil
+--- scorre
+moved 2,8
+changed true
+moved 3,0
+changed true
+moved 3,1
+changed true
+moved 3,2
+changed true
+moved 3,3
+changed true
+moved 3,4
+changed true
+moved 3,5
+changed true
+moved 3,6
+changed true
+moved 3,7
+changed true
+moved 3,8
+changed true
+moved 3,9
+changed true
+moved 3,10
+changed true
+moved 3,11
+changed true
+moved 3,12
+changed true
+moved 3,13
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │   tab        │  |                    |
+|  │ 本語 fine    │  |                  |
+|  │ cdefghilmno  │  |                    |
+|  │ [ OK ]       │  |    BBBBBB          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<uno due
+	tab
+日本語 fine
+abcdefghilmno> scelto <> 3,13 true |2,11|
+--- taglia e incolla
+moved 0,7
+changed true
+moved 0,0
+moved 1,0
+changed true
+moved 1,7
+changed true
+moved 1,14
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │              │  |                    |
+|  │  dueuno due  │  |                    |
+|  │  語 fine     │  |                   |
+|  │ [ OK ]       │  |    BBBBBB          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<
+uno dueuno due	tab
+日本語 fine> scelto <> 1,14 true |1,11|
+--- mouse
+moved 2,1
+moved 1,0
+|  ┌─ Nota ───────┐  |    TTTTTT          |
+|  │ uno due      │  |                    |
+|  │     tab      │  |    FFFFFFFF        |
+|  │ 日本語 fine  │  |    F            |
+|  │ [ OK ]       │  |    BBBBBB          |
+|  └──────────────┘  |                    |
+|                    |                    |
+<uno due
+	tab
+日本語 fine> scelto <	tab
+日> 1,0 false |1,0|
+--- annullare: per parole, e fino al testo salvato
+<ab x> <ab cdx> <ab x> <x> falsefalse
+<ab x> <ab cdx> <ab x> <ab 
+x> truefalse
+truetruefalsetruetruetruefalse
+dopo una modifica non si ripete: false
+--- cercare
+falsefalse00
+true 0,4 <Casa>  true 0,9 <casa>  true 1,7 <CASA>  true 0,4 <Casa>  .
+true 0,9 falsefalse <casa>
+3 <tenda
+ tenda
+
+la tenda
+> true <Casa casa
+la CASA> 500
+--- metodi
+casa
+la CASA true casa
+la CASA
+<Casa a
+b
+> 2,0 falsefalse
+true <> 1
+truefalsefalsefalsefalse <  >
+true <a  >
+--- sola lettura
+falsefalsefalsefalsetruetruetruefalse <a  > a  

@@ -128,6 +128,114 @@ for (f, w, h, a), o in zip(attesi, out.split('\n')):
     if falliti > 9: break
     esito(f'layout {f} in {w}x{h}', a, o)
 
+# --- change tui-textarea: tasti a caso in una TextArea contro un modello che tiene il testo in una stringa sola
+def svolta(riga):                             # le celle: (carattere, posizione nella riga), None la seconda meta' di uno largo
+    c = []
+    for i, g in enumerate(riga):
+        if g == '\t': c += [(' ', i)] * (4 - len(c) % 4)
+        else: c += [(g, i)] + [None] * (larghezza(g) - 1)
+    return c
+def colonna(riga, k): return len(svolta(riga[:k]))
+def acolonna(riga, x): return max(k for k in range(len(riga) + 1) if colonna(riga, k) <= x)
+class Area:
+    def __init__(s, t): s.t = s.inizio = t; s.p = 0; s.a = None; s.meta = None; s.app = ''; s.fatte = 0; s.rifare = None
+    def rc(s, p=None): p = s.p if p is None else p; r = s.t.count('\n', 0, p); return r, p - (s.t.rfind('\n', 0, p) + 1)
+    def pos(s, r, c): rr = s.t.split('\n'); return sum(len(x) + 1 for x in rr[:r]) + c
+    def scelta(s): return None if s.a is None or s.a == s.p else (min(s.a, s.p), max(s.a, s.p))
+    def vai(s, p, sel):
+        if not sel: s.a = None
+        elif s.a is None: s.a = s.p
+        s.p = p
+    def cambia(s, a, b, x):
+        if a != b or x: s.t = s.t[:a] + x + s.t[b:]; s.rifare = None; s.fatte += 1; s.p = a + len(x); s.a = s.meta = None
+    def scrivi(s, x): a, b = s.scelta() or (s.p, s.p); s.cambia(a, b, x)
+    def verticale(s, n, sel):
+        rr = s.t.split('\n'); r, c = s.rc(); x = s.meta[1] if s.meta and s.meta[0] == s.p else colonna(rr[r], c)
+        q = min(max(r + n, 0), len(rr) - 1); s.vai(s.pos(q, acolonna(rr[q], x)), sel); s.meta = (s.p, x)
+    def tasto(s, k):
+        sel = 'shift-' in k; k = k.replace('shift-', ''); r, c = s.rc(); rr = s.t.split('\n'); d = s.scelta()
+        if k == 'left': s.vai(d[0] if d and not sel else max(0, s.p - 1), sel)
+        elif k == 'right': s.vai(d[1] if d and not sel else min(len(s.t), s.p + 1), sel)
+        elif k in ('up', 'down'): s.verticale(-1 if k == 'up' else 1, sel)
+        elif k in ('pageup', 'pagedown'): s.verticale(-3 if k == 'pageup' else 3, sel)
+        elif k == 'home': s.vai(s.pos(r, 0), sel)
+        elif k == 'end': s.vai(s.pos(r, len(rr[r])), sel)
+        elif k == 'ctrl-home': s.vai(0, sel)
+        elif k == 'ctrl-end': s.vai(len(s.t), sel)
+        elif k == 'ctrl-right':
+            m = re.match(r'\n|[^\w🙂\n]*[\w🙂]*', s.t[s.p:]); s.vai(s.p + m.end(), sel)
+        elif k == 'ctrl-left':
+            m = re.match(r'\n|[^\w🙂\n]*[\w🙂]*', s.t[:s.p][::-1]); s.vai(s.p - m.end(), sel)
+        elif k == 'ctrl-a': s.a = 0; s.p = len(s.t)
+        elif k == 'ctrl-c': s.app = s.t[d[0]:d[1]] if d else s.app
+        elif k == 'ctrl-x':
+            if d: s.app = s.t[d[0]:d[1]]; s.scrivi('')
+        elif k == 'ctrl-v': s.scrivi(s.app)
+        elif k == 'backspace': s.scrivi('') if d else s.cambia(max(0, s.p - 1), s.p, '')
+        elif k == 'delete': s.scrivi('') if d else s.cambia(s.p, min(len(s.t), s.p + 1), '')
+        elif k == 'enter': s.scrivi('\n')
+        else: s.scrivi(k)
+MOSSE = ['left', 'right', 'up', 'down', 'home', 'end', 'pageup', 'pagedown', 'ctrl-home', 'ctrl-end', 'ctrl-left', 'ctrl-right']
+SCRITTI = ['a', 'b', 'è', ' ', '日', '_', '7', '.', '-']
+ALTRI = ['backspace', 'delete', 'enter', 'ctrl-a', 'ctrl-c', 'ctrl-x', 'ctrl-v']
+righe = ['import tui', '''func str! testo(array[str]! r)
+  result := r[0]
+  for int i := 1 to r.Len - 1
+    result := result + Chr(10) + r[i]
+  end
+end
+proc vedi(tui.TextArea! t)
+  t.Arrange()
+  var tui.Block! b := t.Draw()
+  var tuple[int, int] c := t.Cursor()
+  ? t.row, " ", t.col, " ", t.modified, " ", t.tui_alto, " ", t.tui_sx, " ", c[0], " ", c[1]
+  ? t.lines.Len
+  for each str! x in t.lines
+    ? x
+  end
+  ? (t.Selected()).Len
+  for each str! x, int! i in b.lines
+    ? x, "|", b.styles[i]
+  end
+end
+var tui.TextArea! t := tui.TextArea()'''.replace('var tui.TextArea! t := tui.TextArea()', 'var tui.TextArea! t := tui.TextArea()\nvar bool! ok := false')]
+passi = []
+for n in range(GIRI * 3):
+    larg, alt = rnd.randint(1, 12), 4
+    t = '\n'.join(''.join(rnd.choice(['a', 'cd', 'è', ' ', '日', '\t', '🙂', '.']) for _ in range(rnd.randint(0, 9))) for _ in range(rnd.randint(1, 8)))
+    m = Area(t); righe += [f't := tui.TextArea(testo({lista(t.split(chr(10)))}))', 'tui.SetClipboard("")', f't.width := {larg}', f't.height := {alt}', 't.focused := true']; storia = [f'{t!r} {larg}']; k = ''
+    for _ in range(40):
+        x = rnd.random()
+        if x < .04:                           # annullare tutto riporta all'inizio, ripetere tutto a dopo
+            fine = m.t if m.fatte else m.rifare; m.meta = None if m.fatte else m.meta; m.t, m.rifare, m.fatte, m.a = m.inizio, fine, 0, None; k = 'undo'; righe.append('while t.Undo()\nend\nt.MoveTo(0, 0)'); m.p = 0
+        elif x < .08:
+            if m.rifare is not None: m.t, m.fatte, m.meta = m.rifare, 1, None
+            m.rifare = None; k = 'redo'; righe.append('while t.Redo()\nend\nt.MoveTo(0, 0)'); m.p = 0; m.a = None
+        elif x < .12:
+            r, c = rnd.randint(0, 9), rnd.randint(0, 9); k = f'moveto {r} {c}'; righe.append(f't.MoveTo({r}, {c})'); rr = m.t.split('\n'); r = min(r, len(rr) - 1); m.vai(m.pos(r, min(c, len(rr[r]))), False)
+        else:
+            if k not in ALTRI or rnd.random() < .4: k = rnd.choice(rnd.choice([MOSSE, ['shift-' + y if not y.startswith('ctrl-') else 'ctrl-shift-' + y[5:] for y in MOSSE], SCRITTI, SCRITTI, ALTRI]))
+            righe.append(f'ok := t.Key("{k}")'); m.tasto(k)
+        righe.append('vedi(t)'); storia.append(k); passi.append((list(storia), m.t, m.p, m.scelta(), m.fatte, m.rc(), larg, alt))
+compila('area', '\n'.join(righe) + '\n')
+rc, out, err = gira('area'); esito('TextArea: the program', (0, ''), (rc, err)); out = out.split('\n'); q = 0
+for storia, t, p, sel, fatte, rc, larg, alt in passi:
+    if falliti > 5 or q + 1 >= len(out): break
+    r, c, mod, alto, sx, cr, cc = out[q].split(' '); n = int(out[q + 1]); alto, sx = int(alto), int(sx)
+    esito(f'TextArea {storia}: text', (t, rc), ('\n'.join(out[q + 2:q + 2 + n]), (int(r), int(c)))); q += 2 + n
+    esito(f'TextArea {storia}: selection', (sel[1] - sel[0] if sel else 0, fatte > 0), (int(out[q]), mod == 'true')); q += 1
+    rr = t.split('\n'); esito(f'TextArea {storia}: cursor', (rc[0] - alto, colonna(rr[rc[0]], rc[1]) - sx, True, True), (int(cr), int(cc), 0 <= int(cr) < alt, 0 <= int(cc) < larg))
+    attese = []
+    for i in range(alto, alto + alt):
+        if i >= len(rr): attese.append(' ' * larg + '|' + ' ' * larg); continue
+        inizio = sum(len(x) + 1 for x in rr[:i]); cel = [y and (y[0], bool(sel and sel[0] <= inizio + y[1] < sel[1])) for y in svolta(rr[i])]
+        cel.append((' ', bool(sel and sel[0] <= inizio + len(rr[i]) < sel[1]))); cel += [(' ', False)] * (sx + larg + 1)
+        if cel[sx] is None: cel[sx] = (' ', cel[sx - 1][1])
+        vis = cel[sx:sx + larg]
+        if cel[sx + larg] is None: vis[-1] = (' ', False if sx + larg == 0 else vis[-1][1])
+        vis = [y for y in vis if y]; attese.append(''.join(y[0] for y in vis) + '|' + ''.join('F' if y[1] else ' ' for y in vis))
+    esito(f'TextArea {storia}: screen', attese, out[q:q + alt]); q += alt
+
 # --- Run in un terminale
 compila('maschera', '''import tui
 import term
@@ -255,7 +363,7 @@ class Comm(ProgTui):
         if tasti: s.premi(tasti)
         ok = s.leggi(lambda: all(x in s.testo() for x in attesi) and (no is None or no not in s.testo()), 8)
         if not ok:                            # perso il passo non si preme piu' niente: i tasti dopo cancellerebbero altro
-            esito(f'commander: {tasti[-40:]!r} {attesi} not {no}', '', s.testo()); s.via(); raise Perso
+            esito(f'{type(s).__name__}: {tasti[-40:]!r} {attesi} not {no}', '', s.testo()); s.via(); raise Perso
         if tasti == '\x1b': s.leggi(lambda: False, .15)            # un tasto subito dopo esc sarebbe alt-
     def basta(s): s.k(F[10], 'Esco dal'); s.premi('\r'); esito('commander: end', (0, COMERA), (s.fine(), s.comera())); s.via()
 PEZZI = ['sub', 'sub/deep', 'sub/deep/y', 'sub/mal\xff', 'sub/mal\xff/z', 'sub/x']
@@ -317,6 +425,52 @@ def prova5():
         os.chmod('w/b', 0o755); os.chmod('w/a/sub/deep', 0o755)
     mondo(); p = Comm(); p.k(F[8].replace('19', '15'), 'F10 Esci'); p.basta()
 for f in (prova0, prova1, prova2, prova3, prova4, prova5):
+    try: f()
+    except Perso: pass
+
+# --- change tui-textarea: docs/editor con tui.cpl su file veri
+shutil.copy(os.path.dirname(os.environ['LIB']) + '/docs/editor con tui.cpl', 'edit.cpl')
+r = subprocess.run([COMP, 'edit.cpl'], capture_output=True, text=True); esito('editor compiles', '', r.stderr)
+class Edit(Comm):
+    def __init__(s, *nomi, prima=''):
+        global INT
+        open('edit.sh', 'w').write(f'#!/bin/sh\n{prima}\nexec "{INT}" -c -p "{os.environ["LIB"]}" edit {" ".join(nomi)}\n'); os.chmod('edit.sh', 0o755)
+        vero, INT = INT, os.path.abspath('edit.sh')
+        try: Prog.__init__(s, None, opzioni=(), col=90, rig=20)
+        finally: INT = vero
+        s.k('', 'Ctrl-Q esce')
+    def basta(s): s.premi('\x11'); esito('editor: end', (0, COMERA), (s.fine(), s.comera())); s.via()
+def byte(n): return open(n, 'rb').read()
+def edit0():
+    p = Edit('nuovo.txt'); p.k('uno\rdue è\r\ttre', 'nuovo.txt *', 'Riga 3 di 3, colonna 8'); p.k('\x13', no='nuovo.txt *')
+    esito('editor: a new file', 'uno\ndue è\n    tre'.encode(), byte('nuovo.txt'))
+    p.k('\x1b[1;2A\x18', 'Riga 2 di 2'); p.k('\x15', 'Riga 2 di 3, colonna 6', no='*'); p.k('\x01\x03\x1b[1;5F\x16', 'Riga 5 di 5'); p.k('\x13', no='*')
+    esito('editor: ctrl-c copies, ctrl-v pastes', 'uno\ndue è\n    treuno\ndue è\n    tre'.encode(), byte('nuovo.txt'))
+    p.k('\x06', 'Testo da cercare'); p.k('due\r', 'Riga 2 di 5, colonna 4'); p.k('\x1bOR', 'Riga 4 di 5, colonna 4')
+    p.k('\x12', 'Testo da sostituire'); p.k('\r', 'Al posto di due'); p.k('2\r', '2 sostituzioni'); p.k('\r', '2 è', no='due'); p.k('\x07', 'Numero'); p.k('1\r', 'Riga 1 di')
+    p.k('\x11', 'Lo salvo?'); p.k('\x1b', no='Lo salvo?'); p.k('\x11', 'Lo salvo?'); p.premi('\r')
+    esito('editor: save and exit', (0, COMERA), (p.fine(), p.comera())); p.via(); esito('editor: replaced', 'uno\n2 è\n    treuno\n2 è\n    tre'.encode(), byte('nuovo.txt'))
+def edit1():                                  # il file resta uguale, byte per byte, a parte la modifica
+    for n, x in enumerate((b'a\r\nb\r\n', b'\tx\n\n\n', b'', b'\xef\xbb\xbfa\nb', '日本\n'.encode() * 50)):
+        open('f.txt', 'wb').write(x); p = Edit('f.txt'); p.k('Z\x13', 'colonna 2', no='*'); p.basta(); esito(f'editor: file {n}', b'Z' + x, byte('f.txt'))
+    open('f.txt', 'wb').write(b'a\r\nb\nc'); p = Edit(); p.k('\x0f', 'Nome del file'); p.k('f.txt\r', 'mescola'); p.k('\r', 'CRLF', no='mescola'); p.k('Z\x13', no='*'); p.basta()
+    esito('editor: mixed line ends', b'Za\r\nb\r\nc', byte('f.txt'))
+    open('f.txt', 'wb').write(b'a\xff\nb'); p = Edit(); p.k('ciao\x0f', 'Lo salvo?'); p.k('\t\r', 'Nome del file'); p.k('f.txt\r', 'non è un testo UTF-8'); p.k('\r', 'ciao', 'senza nome *', no='UTF-8')
+    p.k('\x0f', 'Lo salvo?'); p.k('\x1b', no='Lo salvo?'); p.k('\x1bOQ', 'Nome del file'); p.k('f.txt\r', "c'è già"); p.k('\t\r', no='già'); esito('editor: not replaced', b'a\xff\nb', byte('f.txt'))
+    p.k('\x11', 'Lo salvo?'); p.premi('\t\r'); esito('editor: exit without saving', 0, p.fine()); p.via()
+def edit2():
+    open('f.txt', 'w').write('uno'); p = Edit('f.txt'); time.sleep(.05); open('f.txt', 'w').write('altro'); os.utime('f.txt', (1e9, 1e9))
+    p.k('Z\x13', 'cambiato sul disco'); p.k('\t\r', 'f.txt *', no='disco'); esito('editor: changed on disk', b'altro', byte('f.txt'))
+    p.k('\x13', 'cambiato sul disco'); p.k('\r', no='*'); esito('editor: replaced on request', b'Zuno', byte('f.txt'))
+    if os.getuid():
+        os.chmod('f.txt', 0o444); p.k('Y\x13', 'Errore', 'enied'); p.k('\r', 'f.txt *', no='Errore'); p.k('\x15', no='*'); os.chmod('f.txt', 0o644)
+    p.k('\x1b[20~', 'Salva con nome'); p.k('\x1b[C', 'Annulla  '); p.k('\x1b', no='Taglia'); p.k('\x1b[<0;4;4M\x1b[<32;5;4M\x1b[<0;5;4m\x7f', 'Riga 1 di 1', '*'); p.k('\x15', 'Zuno', no='*')
+    p.basta(); r = subprocess.run([INT, *OPZ, 'edit'], capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
+    esito('editor: no terminal', (0, True), (r.returncode, r.stdout.startswith('Serve un terminale: ')))
+    p = Edit(prima="trap '' XFSZ; ulimit -f 1"); p.k('ciao\x13', 'Nome del file'); p.k('/dev/null\r', 'non è un file normale'); p.k('\r', no='Errore')
+    p.k('\x01\x18' + 'x' * 60); p.k('', 'colonna 61'); p.k('\x01\x03\x1b[F' + '\x16' * 30, 'colonna 1861')     # disco pieno: niente si perde
+    p.k('\x13', 'Nome del file'); p.k('g.txt\r', 'non è stato scritto tutto'); p.k('\r', 'senza nome *', 'colonna 1861', no='Errore'); p.k('\x11', 'Lo salvo?'); p.premi('\t\r'); p.fine(); p.via()
+for f in (edit0, edit1, edit2):
     try: f()
     except Perso: pass
 

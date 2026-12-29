@@ -879,7 +879,8 @@ true false
   per ogni colonna e un `Init` senza parametri. Senza classe: `c.Query[dict[any]](sql).Next()["n"]`. I valori vanno sempre ai `?`, mai uniti alla stringa.
 - **`tui`** (finestre e controlli, libreria in cpl2 sopra `term`): si deriva `tui.Window`, si aggiungono i controlli in `Init` con `Add`, si osservano i loro eventi,
   e `tui.Run(Finestra())` la mostra fino a `esc` o `Close()`. Controlli: `tui.Label(testo)`, `tui.Button(testo)` (evento `pressed()`), `tui.Field(larghezza, testo)`
-  (`changed(text)`), `tui.CheckBox(testo)` (`changed(checked)`), `tui.List(righe, larghezza, altezza)` (`moved(row)`, `chosen(row)`), `tui.Rows([...])`,
+  (`changed(text)`), `tui.CheckBox(testo)` (`changed(checked)`), `tui.List(righe, larghezza, altezza)` (`moved(row)`, `chosen(row)`),
+  `tui.TextArea(testo, larghezza, altezza)`, un testo su più righe (`changed()`, `moved(row, col)`; `text`, `modified`, `lines`, `Insert`, `MoveTo`, `Undo`, `Find`), `tui.Rows([...])`,
   `tui.Columns([...])`, `tui.Frame(titolo, [...])`. Menu: `tui.MenuBar([tui.Menu("File", [salva, nil, esci])])` con `salva` un attributo `tui.MenuItem("Salva", "ctrl-s")` (evento
   `chosen()`). `tui.Message(testo)`, `tui.Confirm(testo)` dà un `bool`, `tui.Input(testo)` un `str` o `nil`, `tui.Choose(testo, ["Sì", "No"])` il numero del pulsante o `-1`. `tui.Play(finestra, ["A", "tab", "enter"], 40, 8)` prova senza terminale e dà le righe:
 

@@ -4,7 +4,7 @@ Con `import tui` un programma mostra finestre con campi, pulsanti ed elenchi nel
 cpl2, in `lib/tui.cpl`, sopra il modulo nativo `term` (`docs/term in cpl2.md`): si può leggere, e chi vuole un controllo che
 manca lo scrive nello stesso modo.
 
-Due programmi completi sono `docs/orologio con tui.cpl` e `docs/commander con tui.cpl`, un gestore di file a due pannelli.
+Tre programmi completi sono `docs/orologio con tui.cpl`, `docs/commander con tui.cpl`, un gestore di file a due pannelli, e `docs/editor con tui.cpl`, un editor di testo.
 
 Ogni blocco `cpl2` di questo manuale è un programma intero, seguito da quello che stampa. Per poterli eseguire senza terminale
 usano `tui.Play`, che manda i tasti dati e ritorna le righe dello schermo (capitolo 10); in un programma vero al suo posto c'è `tui.Run`.
@@ -96,7 +96,9 @@ La finestra si adatta a quello che contiene e sta al centro; con `grow := true` 
 | `Field(width := 20, text := "")` | un campo di una riga; scorre se il testo è più lungo | `text`, `pos` (il cursore) | `changed(text)` |
 | `List(items := [], width := 20, height := 5)` | un elenco che scorre | `items`, `row` (la riga scelta), `styles` (lo stile di ogni riga: una lettera di `term.Style`, o `""`) | `moved(row)`, `chosen(row)` |
 
-Gli attributi si leggono e si assegnano quando si vuole: lo schermo si ridisegna da solo dopo ogni tasto. Non serve avvisare
+Il controllo `TextArea`, un testo su più righe, è al 2.1.
+
+Gli attributi si leggono e si assegnano quando si vuole: lo schermo si ridisegna da solo dopo ogni tasto (se ne arrivano molti insieme, come da un testo incollato, dopo l'ultimo). Non serve avvisare
 nessuno, e un valore fuori posto non è un errore: `row` oltre la fine di `items` vale l'ultima riga.
 
 ```cpl2
@@ -132,6 +134,83 @@ urgente: true
     │ caffè        │    
     │ [x] urgente  │    
     └──────────────┘    
+```
+
+### 2.1 Un testo su più righe: `TextArea`
+
+`tui.TextArea(text := "", width := 40, height := 10)` è un testo da modificare: scorre nei due versi, si seleziona, si annulla. Come `List` nasce con `grow` e `fill`.
+
+```cpl2
+import tui
+
+class Appunti(tui.Window)
+  var tui.TextArea! testo := tui.TextArea("comprare" + Chr(10) + "il pane", 16, 4)
+  proc Init()
+    title := "Appunti"
+    Add(testo)
+  end
+end
+
+var Appunti! a := Appunti()
+for each str! r in tui.Play(a, ["down", "end", "enter", "e", " ", "i", "l", " ", "ctrl-v", "l", "a", "t", "t", "e"], 26, 6)
+  ? r
+end
+? a.testo.modified, " ", a.testo.row, " ", a.testo.col
+while a.testo.Undo()
+end
+? a.testo.text, " ", a.testo.modified
+? a.testo.Find("PANE"), " ", a.testo.Selected()
+```
+
+```output
+   ┌─ Appunti ────────┐   
+   │ comprare         │   
+   │ il pane          │   
+   │ e il latte       │   
+   │                  │   
+   └──────────────────┘   
+true 2 10
+comprare
+il pane false
+true pane
+```
+
+| tasto | cosa fa |
+|---|---|
+| frecce, `home`, `end`, `pageup`, `pagedown` | muovono il cursore; con `ctrl-` le frecce ai lati vanno per parole, `home` e `end` all'inizio e alla fine del testo |
+| gli stessi con `shift-`, o trascinare il mouse | selezionano |
+| `ctrl-a` | seleziona tutto |
+| `ctrl-c`, `ctrl-x`, `ctrl-v` | copiano, tagliano, incollano |
+| `ctrl-u`, `ctrl-y` | annullano e ripetono; quello che si scrive di seguito si annulla a parole |
+| `tab` | passa al controllo dopo, o scrive `tabText` se non è `""` (`Chr(9)`, o degli spazi); `shift-tab` esce sempre |
+
+| attributo o metodo | cosa fa |
+|---|---|
+| `text` | tutto il testo. Assegnarlo riparte da capo: cursore all'inizio, niente da annullare |
+| `modified` | `true` se il testo è diverso da quando si è assegnato `text`, o `modified := false` (dopo un salvataggio). Annullando fino a lì torna `false` |
+| `lines`, `row`, `col` | le righe e il cursore, da leggere; righe e caratteri si contano da 0 |
+| `MoveTo(row, col, select := false)` | sposta il cursore; con `select` allunga la selezione fin lì |
+| `Insert(text)` | scrive al posto della selezione, o al cursore |
+| `Selected()`, `SelectAll()`, `Copy()`, `Cut()` | la selezione |
+| `Undo()`, `Redo()` | `false` se non c'è niente da annullare o ripetere |
+| `Find(text, matchCase := false)` | seleziona il prossimo dopo il cursore, poi ricomincia dall'inizio; cerca dentro una riga alla volta |
+| `ReplaceAll(text, replacement, matchCase := false)` | sostituisce dappertutto e dice quante volte; si annulla in un colpo solo |
+| `readonly` | `true`: si legge, si seleziona e si copia, non si scrive |
+| `tabSize` | ogni quante colonne si ferma una tabulazione del testo (4) |
+
+Gli eventi sono `changed()`, dopo ogni modifica, e `moved(row, col)`. `changed` non passa il testo perché unire le righe di un testo grande a ogni tasto costa: lo si
+chiede con `text` quando serve. Partono anche per i metodi (`Insert`, `Undo`...), non quando si assegna `text`.
+
+- Gli appunti sono uno per tutto il programma, `tui.Clipboard()` e `tui.SetClipboard(testo)`, e **non** sono quelli del sistema: per quelli si usano i comandi del
+  terminale (di solito `ctrl-shift-v`, e `shift` con il mouse per selezionare).
+- `ctrl-c` di solito termina il programma, prima di arrivare al controllo. Perché copi si apre il terminale da sé: `term.Open(ctrl_c := true, mouse := true)`, poi `tui.Run`, poi
+  `term.Close()`. `ctrl-z` sospende il programma: per questo si annulla con `ctrl-u`.
+- Il testo deve essere UTF-8, e un `Chr(13)` prima di un a capo si perde: un programma che legge file `CRLF` lo rimette quando scrive.
+
+`docs/editor con tui.cpl` è un editor completo fatto così: menu, salvataggio, ricerca, avvisi se si esce senza salvare o se il file è cambiato sul disco.
+
+```
+./cpl2 --jit "docs/editor con tui" lettera.txt
 ```
 
 ## 3. Gli eventi
@@ -539,11 +618,11 @@ Nei controlli tuoi gli stili sono quelli definiti con `term.Style`: usa lettere 
 
 ## 13. Tutti i nomi
 
-- Classi: `Window`, `Rows`, `Columns`, `Frame`, `Label`, `Button`, `CheckBox`, `Field`, `List`, `MenuBar`, `Menu`, `MenuItem`; per scriverne altre `Control`, `Panel` (la base di chi contiene controlli), `Block`.
+- Classi: `Window`, `Rows`, `Columns`, `Frame`, `Label`, `Button`, `CheckBox`, `Field`, `TextArea`, `List`, `MenuBar`, `Menu`, `MenuItem`; per scriverne altre `Control`, `Panel` (la base di chi contiene controlli), `Block`.
 - `Window`: `title`, `grow`, `interval`, `closed`; `Add(controllo)`, `FocusOn(controllo)`, `Close()`; eventi `closing(cancel)`, `tick()`.
 - Ogni controllo: `top`, `left`, `width`, `height` (li decide chi lo contiene), `minWidth`, `minHeight`, `grow`, `fill`, `focused` (da leggere).
 - `MenuBar`: `menus`, `key`, `Open(i)`. `Menu`: `title`, `items`. `MenuItem`: `text`, `key`, `enabled`, `checked`, `Press()`, evento `chosen()`.
-- Funzioni: `Run`, `Play`, `Screen`, `Message`, `Confirm`, `Input`, `Choose`, `Theme`, `Blank`, `Paste`, `Wrap(testo, larghezza)` (le righe di un testo, a capo fra le parole).
+- Funzioni: `Run`, `Play`, `Screen`, `Message`, `Confirm`, `Input`, `Choose`, `Theme`, `Clipboard`, `SetClipboard`, `Blank`, `Paste`, `Wrap(testo, larghezza)` (le righe di un testo, a capo fra le parole).
 
 | errore | messaggio |
 |---|---|
@@ -556,8 +635,9 @@ quelli che lascia `not proved` sono quasi tutti su valori letti da array o da og
 
 ## 14. Cosa non c'è ancora
 
-- Sottomenu, tabelle, schede, un testo su più righe da modificare, una barra di avanzamento.
+- Sottomenu, tabelle, schede, una barra di avanzamento.
+- In `TextArea`: andare a capo da sola quando la riga è più larga, i numeri di riga, i colori secondo la sintassi, cercare all'indietro.
 - Finestre da spostare o ridimensionare, e barre di scorrimento. Una finestra più grande dello schermo si taglia.
-- Selezionare testo in un campo, copiare e incollare: un testo incollato arriva come tanti tasti.
+- Selezionare testo in un `Field`, e gli appunti del sistema. Un testo incollato arriva come tanti tasti: in una `TextArea` senza `tabText` una tabulazione sposta il fuoco.
 - Togliere un controllo con un metodo: si può cambiare `controls`, ma `current` deve restare un suo indice o `-1`.
 - Lavori lunghi in sottofondo: mentre un osservatore gira lo schermo sta fermo (si fanno a pezzi, capitolo 9).

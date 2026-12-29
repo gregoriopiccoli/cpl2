@@ -1,0 +1,273 @@
+-- Un piccolo editor di testo, con la libreria tui (docs/tui in cpl2.md): tutto il lavoro sul testo lo fa tui.TextArea.
+--
+--   ./cpl2 --jit "docs/editor con tui" [file]
+--
+-- F9 apre il menu, che dice i tasti; shift con le frecce, o il mouse, seleziona. Legge e scrive file UTF-8 e tiene i fine
+-- riga che trova, "\n" o "\r\n".
+import tui
+import term
+import file
+import os
+import param
+
+const str! CR := Chr(13)
+const str! LF := Chr(10)
+
+-- le righe una dopo l'altra, con quel fine riga in mezzo
+func str! unite(array[str]! righe, str! fine)
+  var file.MemFile! m := file.MemFile()
+  for each str! r, int! i in righe
+    if i > 0
+      m.Write(fine, false)
+    end
+    m.Write(r, false)
+  end
+  result := m.Text()
+end
+
+class Editor(tui.Window)
+  var str! nome := ""                       -- il file; "" se non ne ha ancora uno
+  var str! fine := LF
+  var datetime data                         -- del file, quando lo si e' letto o scritto; nil se non c'era
+  var str! cercato := ""
+  var tui.TextArea! testo := tui.TextArea()
+  var tui.Label! stato := tui.Label()
+  var tui.MenuItem! mNuovo := tui.MenuItem("Nuovo", "ctrl-n")
+  var tui.MenuItem! mApri := tui.MenuItem("Apri...", "ctrl-o")
+  var tui.MenuItem! mSalva := tui.MenuItem("Salva", "ctrl-s")
+  var tui.MenuItem! mCome := tui.MenuItem("Salva con nome...", "f2")
+  var tui.MenuItem! mEsci := tui.MenuItem("Esci", "ctrl-q")
+  var tui.MenuItem! mAnnulla := tui.MenuItem("Annulla", "ctrl-u")
+  var tui.MenuItem! mRipeti := tui.MenuItem("Ripeti", "ctrl-y")
+  var tui.MenuItem! mTaglia := tui.MenuItem("Taglia", "ctrl-x")
+  var tui.MenuItem! mCopia := tui.MenuItem("Copia", "ctrl-c")
+  var tui.MenuItem! mIncolla := tui.MenuItem("Incolla", "ctrl-v")
+  var tui.MenuItem! mTutto := tui.MenuItem("Seleziona tutto", "ctrl-a")
+  var tui.MenuItem! mTrova := tui.MenuItem("Trova...", "ctrl-f")
+  var tui.MenuItem! mAncora := tui.MenuItem("Trova il prossimo", "f3")
+  var tui.MenuItem! mCambia := tui.MenuItem("Sostituisci tutti...", "ctrl-r")
+  var tui.MenuItem! mRiga := tui.MenuItem("Vai alla riga...", "ctrl-g")
+  var tui.MenuBar! menu := tui.MenuBar([
+    tui.Menu("File", [mNuovo, mApri, mSalva, mCome, nil, mEsci]),
+    tui.Menu("Modifica", [mAnnulla, mRipeti, nil, mTaglia, mCopia, mIncolla, nil, mTutto]),
+    tui.Menu("Cerca", [mTrova, mAncora, mCambia, nil, mRiga])])
+
+  proc Init()
+    grow := true
+    Add(menu)
+    Add(testo)
+    Add(stato)
+    testo.tabText := "    "
+  end
+  proc Measure()                            -- prima di ogni disegno: titolo e stato dicono sempre le cose di adesso
+    title := iif(nome = "", "senza nome", nome) + iif(testo.modified, " *", "")
+    stato.text := "Riga " + Str(testo.row + 1) + " di " + Str(testo.lines.Len) + ", colonna " + Str(testo.col + 1) + \
+                  iif(fine = LF, "", "   CRLF") + "   F9 menu  Ctrl-S salva  Ctrl-Q esce"
+    mSalva.enabled := testo.modified or nome = ""
+    mCopia.enabled := testo.Selected() <> ""
+    mTaglia.enabled := mCopia.enabled
+    mAncora.enabled := cercato <> ""
+    inherited()
+  end
+  func bool! Key(str! key)
+    if key = "esc"                          -- toglie la selezione: per uscire c'e' ctrl-q
+      testo.MoveTo(testo.row, testo.col)
+      result := true
+    else
+      result := inherited(key)
+    end
+  end
+  func bool! Close()
+    result := false
+    if lascia()
+      result := inherited()
+    end
+  end
+
+  -- --- file ---
+
+  -- si puo' abbandonare questo testo? Se e' cambiato lo chiede
+  func bool! lascia()
+    result := true
+    if testo.modified
+      var int! r := tui.Choose("Il testo è cambiato. Lo salvo?", ["Salva", "Non salvare", "Annulla"], "Editor")
+      result := r = 1 or r = 0 and salva()
+    end
+  end
+  proc errore(str! perche)
+    tui.Message(perche, "Errore")
+  end
+  -- mostra un file; se non c'e' si comincia a scriverlo. false, e tutto resta com'era, se non si legge
+  func bool! carica(str! quale)
+    result := false
+    if os.Exist(quale) and not file.Exist(quale)
+      errore(quale + ": non è un file normale")
+    else
+      try
+        var str! tutto := ""
+        var datetime quando := file.Time(quale)
+        if file.Exist(quale)
+          var file.File! f := file.File()
+          f.Open(quale)
+          tutto := f.ReadAll()
+          f.Close()
+        end
+        var tui.TextArea! prova := tui.TextArea(tutto)       -- un errore qui se non e' UTF-8
+        var str! f1 := iif(tutto.At(CR + LF) >= 0, CR + LF, LF)
+        testo.text := tutto
+        testo.tabText := iif(tutto.At(Chr(9)) >= 0, Chr(9), "    ")
+        nome := quale
+        fine := f1
+        data := quando
+        result := true
+        if unite(prova.lines, f1) <> tutto
+          errore("Questo file mescola fine riga diversi. Salvando diventano tutti " + iif(f1 = LF, "LF.", "CRLF."))
+        end
+      catch (error e)
+        errore(iif(e.Message().At("UTF-8") >= 0, quale + ": non è un testo UTF-8", e.Message()))
+      end
+    end
+  end
+  func bool! salva()
+    result := false
+    if nome = ""
+      result := salvaCome()
+    elseif file.Time(nome) = data
+      result := scrivi(nome)
+    elseif tui.Choose(nome + " è cambiato sul disco da quando è stato letto. Lo sostituisco?", ["Sostituisci", "Annulla"], "Salva") = 0
+      result := scrivi(nome)
+    end
+  end
+  func bool! salvaCome()
+    var str n := tui.Input("Nome del file:", "Salva con nome", nome, 50, "Salva", "Annulla")
+    result := false
+    if n <> nil and n <> ""
+      if n = nome
+        result := salva()
+      elseif not os.Exist(n)
+        result := scrivi(n)
+      elseif not file.Exist(n)
+        errore(n + ": non è un file normale")
+      elseif tui.Choose(n + " c'è già. Lo sostituisco?", ["Sostituisci", "Annulla"], "Salva") = 0
+        result := scrivi(n)
+      end
+    end
+  end
+  func bool! scrivi(str! dove)
+    var str! tutto := unite(testo.lines, fine)
+    result := false
+    try
+      var file.File! f := file.File()
+      f.Open(dove, "w")
+      f.Write(tutto, false)
+      f.Close()
+      f.Open(dove)                          -- il disco puo' essere pieno: si rilegge
+      result := f.ReadAll() = tutto
+      f.Close()
+      if result
+        nome := dove
+        data := file.Time(dove)
+        testo.modified := false
+      else
+        errore(dove + ": non è stato scritto tutto. Il testo è ancora qui: salvalo da un'altra parte.")
+      end
+    catch (error e)
+      errore(e.Message())
+    end
+  end
+  proc fNuovo() observer mNuovo.chosen
+    if lascia()
+      testo.text := ""
+      testo.tabText := "    "
+      nome := ""
+      fine := LF
+      data := nil
+    end
+  end
+  proc fApri() observer mApri.chosen
+    if lascia()
+      var str n := tui.Input("Nome del file:", "Apri", file.Path(nome), 50, "Apri", "Annulla")
+      if n <> nil and n <> ""
+        carica(n)
+      end
+    end
+  end
+  proc fSalva() observer mSalva.chosen
+    salva()
+  end
+  proc fCome() observer mCome.chosen
+    salvaCome()
+  end
+  proc fEsci() observer mEsci.chosen
+    Close()
+  end
+
+  -- --- modifica: gli stessi tasti li usa gia' TextArea, qui ci sono per il menu ---
+
+  proc fAnnulla() observer mAnnulla.chosen
+    testo.Undo()
+  end
+  proc fRipeti() observer mRipeti.chosen
+    testo.Redo()
+  end
+  proc fTaglia() observer mTaglia.chosen
+    testo.Cut()
+  end
+  proc fCopia() observer mCopia.chosen
+    testo.Copy()
+  end
+  proc fIncolla() observer mIncolla.chosen
+    testo.Insert(tui.Clipboard())
+  end
+  proc fTutto() observer mTutto.chosen
+    testo.SelectAll()
+  end
+
+  -- --- cerca ---
+
+  proc fTrova() observer mTrova.chosen
+    var str! scelto := testo.Selected()
+    var str t := tui.Input("Testo da cercare:", "Trova", iif(scelto = "" or scelto.At(LF) >= 0, cercato, scelto), 40, "Trova", "Annulla")
+    if t <> nil and t <> ""
+      cercato := t
+      fAncora()
+    end
+  end
+  proc fAncora() observer mAncora.chosen
+    if not testo.Find(cercato)
+      tui.Message(cercato + ": non c'è", "Trova")
+    end
+  end
+  proc fCambia() observer mCambia.chosen
+    var str t := tui.Input("Testo da sostituire:", "Sostituisci tutti", cercato, 40, "Avanti", "Annulla")
+    if t <> nil and t <> ""
+      cercato := t
+      var str con := tui.Input("Al posto di " + t + ":", "Sostituisci tutti", "", 40, "Sostituisci", "Annulla")
+      if con <> nil
+        var int! n := testo.ReplaceAll(t, con)
+        tui.Message(iif(n = 1, "Una sostituzione", Str(n) + " sostituzioni"), "Sostituisci tutti")
+      end
+    end
+  end
+  proc fRiga() observer mRiga.chosen
+    var str t := tui.Input("Numero della riga:", "Vai alla riga", "", 10, "Vai", "Annulla")
+    if t <> nil
+      var int n := IntVal(t)
+      if n <> nil
+        testo.MoveTo(Max(1, Min(n, testo.lines.Len)) - 1, 0)
+      end
+    end
+  end
+end
+
+var array[str]! argomenti := param.Args()
+if not term.Open(ctrl_c := true, mouse := true)      -- aperto qui perche' ctrl-c copi, invece di finire il programma
+  ? "Serve un terminale: ", term.Error()
+else
+  var Editor! e := Editor()
+  if argomenti.Len > 0
+    e.carica(argomenti[0])
+  end
+  tui.Run(e)
+  term.Close()
+end

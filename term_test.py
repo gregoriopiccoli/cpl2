@@ -1,6 +1,6 @@
 # Prove del modulo term (change modulo-term): lanciato da term_test.sh. Il programma cpl2 ha come terminale uno
 # pseudo-terminale; qui si premono i tasti e un piccolo emulatore dice che cosa si vedrebbe.
-import errno, fcntl, os, random, select, signal, struct, subprocess, sys, termios, time, unicodedata
+import errno, fcntl, os, random, re, select, signal, struct, subprocess, sys, termios, time, unicodedata
 INT, COMP = os.environ['INT'], os.environ['COMP']
 SEME = int(os.environ.get('SEME', '1')); GIRI = int(os.environ.get('GIRI', '12'))
 passati = falliti = 0

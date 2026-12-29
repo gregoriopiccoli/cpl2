@@ -1,0 +1,80 @@
+-- tui.TextArea (change tui-textarea): scrivere, scegliere, annullare, cercare. I tasti a caso contro un modello sono in tui_test.py
+import tui
+
+const str! NL := Chr(10)
+class Nota(tui.Window)
+  var tui.TextArea! t := tui.TextArea("uno due" + NL + Chr(9) + "tab" + NL + "日本語 fine", 12, 3)
+  proc Init()
+    title := "Nota"
+    Add(t)
+    Add(tui.Button("OK"))
+  end
+  proc a() observer t.changed
+    ? "changed ", t.modified
+  end
+  proc b(int! row, int! col) observer t.moved
+    ? "moved ", row, ",", col
+  end
+end
+proc prova(str! cosa, array[str]! tasti)
+  ? "--- ", cosa
+  var Nota! n := Nota()
+  for each str! x, int! i in tui.Play(n, tasti, 20, 7)
+    ? "|", x, "|", tui.Screen().styles[i], "|"
+  end
+  ? "<", n.t.text, "> scelto <", n.t.Selected(), "> ", n.t.row, ",", n.t.col, " ", n.t.modified, " ", n.t.Cursor()
+end
+prova("disegno", [])
+prova("scelta su piu' righe", ["right", "shift-down", "shift-down"])
+prova("coperta", ["shift-end", "tab"])
+prova("scorre", ["ctrl-end", "enter", "a", "b", "c", "d", "e", "f", "g", "h", "i", "l", "m", "n", "o"])
+prova("taglia e incolla", ["shift-end", "ctrl-x", "down", "ctrl-v", "ctrl-v"])
+prova("mouse", ["click 3 6", "drag 4 8", "shift-click 2 5", "wheel-down 2 5", "right-click 2 5"])
+
+? "--- annullare: per parole, e fino al testo salvato"
+var tui.TextArea! t := tui.TextArea("x")
+for each str! k in ["a", "b", " ", "c", "d", "backspace", "backspace", "enter"]
+  t.Key(k)
+end
+while t.Undo()
+  ?? "<", t.text, "> "
+end
+? t.modified, t.Undo()
+while t.Redo()
+  ?? "<", t.text, "> "
+end
+? t.modified, t.Redo()
+t.Undo()
+t.modified := false
+t.Key("z")
+? t.modified, t.Undo(), t.modified, t.Undo(), t.modified, t.Redo(), t.modified
+t.Key("q")
+? "dopo una modifica non si ripete: ", t.Redo()
+
+? "--- cercare"
+t.text := "Casa casa" + NL + "la CASA"
+? t.modified, t.Undo(), t.row, t.col
+for int i := 1 to 4
+  ?? t.Find("casa"), " ", t.row, ",", t.col, " <", t.Selected(), ">  "
+end
+? "."
+? t.Find("casa", true), " ", t.row, ",", t.col, " ", t.Find("Casa casa la"), t.Find(""), " <", t.Selected(), ">"
+? t.ReplaceAll("casa", "tenda" + NL), " <", t.text, "> ", t.Undo(), " <", t.text, "> ", t.ReplaceAll("a", "a", true), t.ReplaceAll("zz", ""), t.ReplaceAll("", "x")
+
+? "--- metodi"
+t.MoveTo(9, 9)
+t.MoveTo(0, 5, true)
+? t.Selected(), " ", t.Copy(), " ", tui.Clipboard()
+t.Insert("a" + Chr(13) + NL + "b" + NL)
+? "<", t.text, "> ", t.row, ",", t.col, " ", t.Copy(), t.Cut()
+t.SelectAll()
+? t.Cut(), " <", t.text, "> ", t.lines.Len
+t.tabText := "  "
+? t.Key("tab"), t.Key("shift-tab"), t.Key("esc"), t.Key("ctrl-c"), t.Key("alt-x"), " <", t.text, ">"
+t.row := 50                                 -- un valore fuori posto non e' un errore
+t.col := -3
+? t.Key("a"), " <", t.text, ">"
+? "--- sola lettura"
+t.readonly := true
+t.Insert("no")
+? t.Key("b"), t.Key("enter"), t.Key("backspace"), t.Undo(), t.Key("home"), t.Key("shift-end"), t.Key("ctrl-c"), t.Cut(), " <", t.text, "> ", tui.Clipboard()
