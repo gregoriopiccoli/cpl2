@@ -34,6 +34,10 @@
 /docs/native/*.dll
 /docs/native/*_native.cpp
 /docs/native/*_native.h
+/lib/*.so
+/lib/*.dll
+/lib/*_native.cpp
+/lib/*_native.h
 
 # la documentazione e il sorgente di cpl
 /cpl/*

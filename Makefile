@@ -1,10 +1,16 @@
 # le librerie scritte in cpl2 (change libreria-tui): i loro .pcd non vanno in git
 LIB=$(patsubst %.cpl,%.pcd,$(wildcard lib/*.cpl))
 
-all: cpl2 cpl2-comp cpl2-asm runtest cpl2-verify cpl2-elaborate $(LIB)
+all: cpl2 cpl2-comp cpl2-asm runtest cpl2-verify cpl2-elaborate $(LIB) lib/sqlite.so
 
 lib/%.pcd: lib/%.cpl cpl2-comp
 	./cpl2-comp $<
+
+# il C++ di lib/sqlite (change libreria-sqlite): serve il pacchetto di sviluppo di SQLite. Senza, il resto di cpl2 va lo stesso
+lib/sqlite.so: lib/sqlite.pcd lib/sqlite.cpp cpl2_native.h
+	@if echo '#include <sqlite3.h>' | $${CXX:-c++} -fsyntax-only -x c++ - 2>/dev/null; then \
+	  echo ./cpl2-comp --build lib/sqlite.cpl; ./cpl2-comp --build lib/sqlite.cpl; \
+	else echo "note: lib/sqlite is not built: the SQLite development package (libsqlite3-dev) is missing"; fi
 
 cpl2: interpreter.cpp predefiniti.h timer.h tempo.cpp rete.cpp rete.h archivio.cpp archivio.h sistema.cpp sistema.h terminale.cpp terminale.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c ricerca.cpp jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
 	c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o cpl2

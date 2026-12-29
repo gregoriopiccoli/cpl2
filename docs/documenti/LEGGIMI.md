@@ -9,6 +9,5 @@ Accompagna `architetture.cpl`, capitolo «Non ancora: esplorare e decidere». L'
 | `tappa2.cpl` | si decide: `class [R<Riga>] Documento`, con prezzo, con trasporto, e la fattura accompagnatoria |
 
 ```sh
-docs/web/crea.sh                                     # una volta: la libreria di SQLite
-./cpl2 -c --jit --path docs/web docs/documenti/tappa2      # importa tappa1, e quindi esegue anche quella
+./cpl2 -c --jit docs/documenti/tappa2      # importa tappa1, e quindi esegue anche quella
 ```

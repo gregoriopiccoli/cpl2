@@ -21,7 +21,7 @@ var Concetto! sola_lettura := Concetto("sola lettura", {"scrive": "nessuno"})
 var Concetto! annullabile := Concetto("annullabile", {"si_scelgono": "annullata = 0"})
 var Concetto! per_azienda := Concetto("per azienda", {"esistono": "azienda = 1"})
 
-var sqlite.Db! db := sqlite.Db()
+var sqlite.Connection! db := sqlite.DB().Connect()
 db.Exec("create table citta (codice varchar(4), nome varchar(30), annullata int, azienda int)")
 for each any c in [|"PI", "Pisa", 0, 1|, |"PO", "Potenza", 1, 1|, |"MI", "Milano", 0, 2|]
   db.Exec("insert into citta values (?, ?, ?, ?)", c[0], c[1], c[2], c[3])
@@ -42,7 +42,7 @@ func html.Nodo! controllo(array[Concetto]! cc, str! valore)
     if f["vuoto"] or valore = ""
       result.figli.Append(El("option", {"value": ""}))
     end
-    for each any r in db.Query("select * from " + f["scelta"] + " where " + t["esistono"] + " and ((" + t["si_scelgono"] + ") or codice = ?)", valore)
+    for each any r in db.Query[dict[any]]("select * from " + f["scelta"] + " where " + t["esistono"] + " and ((" + t["si_scelgono"] + ") or codice = ?)", valore).Rows()
       result.figli.Append(El("option", {"value": r["codice"], "selected": r["codice"] = valore}, r["nome"]))
     end
   end

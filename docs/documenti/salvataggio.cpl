@@ -10,11 +10,11 @@ end
 func array[any]! valori(dict[any]! campi) local
   result := [campi[k] for each str! k in campi.Keys()]
 end
-proc Crea(sqlite.Db! db, str! nome, dict[any]! testata, dict[any]! riga)
+proc Crea(sqlite.Connection! db, str! nome, dict[any]! testata, dict[any]! riga)
   db.Exec("create table " + nome + " (numero int primary key" + elenco(testata, "") + ")")
   db.Exec("create table " + nome + "_righe (numero int references " + nome + "(numero) on delete cascade, riga int" + elenco(riga, "") + ", primary key (numero, riga))")
 end
-proc Inserisci(sqlite.Db! db, str! nome, dict[any]! campi) local
+proc Inserisci(sqlite.Connection! db, str! nome, dict[any]! campi) local
   var str! k := elenco(campi, "")
   var str! segni := ""
   for int i := 1 to campi.Len
@@ -22,7 +22,7 @@ proc Inserisci(sqlite.Db! db, str! nome, dict[any]! campi) local
   end
   db.Exec("insert into " + nome + " (" + k.Substr(2) + ") values (" + segni + ")", valori(campi)!)
 end
-proc Salva(sqlite.Db! db, str! nome, int! numero, dict[any]! testata, array[any]! righe)
+proc Salva(sqlite.Connection! db, str! nome, int! numero, dict[any]! testata, array[any]! righe)
   testata["numero"] := numero
   db.Exec("begin")
   try

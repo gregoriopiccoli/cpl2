@@ -4,12 +4,12 @@ from html import El
 
 -- il Dao: l'unico che conosce SQL. Le regole di un campo le legge dalla tabella, quella di business e' scritta qui
 class Dao
-  var sqlite.Db! db
+  var sqlite.Connection! db
   var array[dict[any]]! colonne := []
   proc Init(str! file)
-    db := sqlite.Db(file)
+    db := sqlite.DB(file).Connect()
     db.Exec("create table if not exists clienti (codice varchar(6) not null primary key, ragione varchar(20) not null, sconto real)")
-    colonne := db.Query("pragma table_info(clienti)")
+    colonne := [x for each dict[any]! x in db.Query[dict[any]]("pragma table_info(clienti)").Rows()]
   end
   func int! lunghezza(str! tipo) pure
     result := iif(tipo.At("(") < 0, 0, IntVal(tipo.Substr(tipo.At("(") + 1, tipo.Len - tipo.At("(") - 2), 0))
@@ -36,7 +36,7 @@ class Dao
     end
   end
   func array[dict[any]]! Elenco()
-    result := db.Query("select * from clienti order by codice")
+    result := [x for each dict[any]! x in db.Query[dict[any]]("select * from clienti order by codice").Rows()]
   end
 end
 

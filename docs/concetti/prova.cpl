@@ -1,7 +1,7 @@
 import concetti, gestionale, sqlite
 from concetti import Campo, Concetto
 from gestionale import testo, obbligatorio, riferimento
-var sqlite.Db! db := sqlite.Db()
+var sqlite.Connection! db := sqlite.DB().Connect()
 db.Exec("pragma foreign_keys = on")
 db.Exec("create table citta (codice varchar(4) primary key, nome varchar(30))")
 for each any c in [|"PI", "Pisa"|, |"PO", "Potenza"|, |"MI", "Milano"|]

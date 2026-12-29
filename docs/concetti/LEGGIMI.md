@@ -16,7 +16,6 @@ una volta sola, ognuno con il suo riflesso nello schema, nel controllo e nella p
 | `privacy.cpl` | Master strong e Master weak: rubata una tabella sola, di chi si sa la malattia; la regola sui campi; le frasi SQL che riuniscono i dati (stessa riga di comando) |
 
 ```sh
-docs/web/crea.sh                                     # una volta: la libreria di SQLite
 ./cpl2 -c --jit --path docs/web docs/concetti/prova
 ./cpl2 -c --jit --path docs/web docs/concetti/incontri
 ```

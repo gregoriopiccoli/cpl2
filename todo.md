@@ -1,5 +1,6 @@
 DA FARE: (87)
 
+90. for each su un'istanza: come deve essere fatta una classe per poterla scorrere (oggi serve un metodo generatore, come Rows() di sqlite.ResultSet)
 89. due problemi in "elaborate" per avere "reads" e "modifies": non funziona se la riga è \ e non mette gli attributi della classe in reads
 88. un modulo può delegare? utile per singleton
 

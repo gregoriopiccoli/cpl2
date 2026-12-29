@@ -50,12 +50,12 @@ func str! rif_schema(Concetto! c) local
   result := "references " + c.par[0] + "(" + c.par[1] + ")"
 end
 func str! rif_controllo(Concetto! c, str! v, any db) local
-  var array[dict[any]]! n := db.Query("select count(*) as n from " + c.par[0] + " where " + c.par[1] + " = ?", v)
+  var array[dict[any]]! n := [x for each dict[any]! x in db.Query[dict[any]]("select count(*) as n from " + c.par[0] + " where " + c.par[1] + " = ?", v).Rows()]
   result := iif(v <> "" and n[0]["n"] = 0, v + " non esiste in " + c.par[0], "")
 end
 -- il suggeritore: le righe che cominciano con quello che si e' scritto
 func array[dict[any]]! proposte(Concetto! c, str! inizio, any db)
-  result := db.Query("select " + c.par[1] + " as k, " + c.par[2] + " as d from " + c.par[0] + " where " + c.par[2] + " like ? order by 2 limit 10", inizio + "%")
+  result := [x for each dict[any]! x in db.Query[dict[any]]("select " + c.par[1] + " as k, " + c.par[2] + " as d from " + c.par[0] + " where " + c.par[2] + " like ? order by 2 limit 10", inizio + "%").Rows()]
 end
 proc rif_pagina(Concetto! c, html.Nodo! input, any db) local
   input.attr["list"] := "lista_" + c.par[0]

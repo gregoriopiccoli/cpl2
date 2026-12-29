@@ -269,5 +269,9 @@ else fallito "attributi_casuali"; echo "$casuali" >&2; fi
 "$qui/cpl2-verify" "$qui/lib/tui.pcd" 2>&1 | grep -E "^tui:.* (refuted|not proved)$" | sed 's/^tui:[0-9]*: //' | LC_ALL=C sort | uniq -c > "$tmp/lib_tui.esiti"
 if diff "$qui/test/verifica/lib_tui.esiti" "$tmp/lib_tui.esiti" >&2; then passati=$((passati+1))
 else fallito "lib/tui"; fi
+# change libreria-sqlite: lo stesso per lib/sqlite
+"$qui/cpl2-verify" "$qui/lib/sqlite.pcd" 2>&1 | grep -E "^sqlite:.* (refuted|not proved)$" | sed 's/^sqlite:[0-9]*: //' | LC_ALL=C sort | uniq -c > "$tmp/lib_sqlite.esiti"
+if diff "$qui/test/verifica/lib_sqlite.esiti" "$tmp/lib_sqlite.esiti" >&2; then passati=$((passati+1))
+else fallito "lib/sqlite"; fi
 echo "verify_test: $passati passed, $falliti failed" >&2
 [ $falliti -eq 0 ]

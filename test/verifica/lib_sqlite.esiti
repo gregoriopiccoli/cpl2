@@ -1,0 +1,18 @@
+      4 for each not proved
+      1 for i not proved
+     21 operand not proved
+      7 overflow not proved
+      1 pre of MakeClockTime not proved
+      1 pre of MakeDate not proved
+      1 pre of clocktime.Format not proved
+      2 pre of str.At not proved
+      1 type of e not proved
+      1 type of h not proved
+      1 type of n not proved
+      1 type of prima not proved
+      1 type of qui not proved
+      1 type of resto not proved
+      1 type of result not proved
+      2 type of st not proved
+      3 type of t not proved
+      1 type of v not proved

@@ -3,7 +3,7 @@
 import sqlite
 
 class Archivio
-  var sqlite.Db! db := sqlite.Db()
+  var sqlite.Connection! db := sqlite.DB().Connect()
   var int! livello := 0
   proc Atomica(any operazione, any args ...)
     livello := livello + 1
@@ -53,7 +53,7 @@ class BO
   proc cancella(array[any]! k)
     Controlla(k)
     for each array[str]! c in citazioni
-      var int! n := a.db.Query("select count(*) n from " + c[0] + " where " + c[1] + " = ?", k!)[0]["n"]
+      var int! n := a.db.Query[dict[any]]("select count(*) n from " + c[0] + " where " + c[1] + " = ?", k!).Next()["n"]
       if n > 0
         raise(nome + " " + Str(k) + ": usata da " + Str(n) + " " + c[0])
       end
@@ -65,7 +65,7 @@ class BO
   end
   -- la chiave del padre e' il gruppo del figlio: ogni riga si cancella con le regole del figlio, e porta via i suoi figli
   proc CancellaGruppo(array[any]! gruppo)
-    for each dict[any]! r in a.db.Query("select * from " + tabella + " where " + dove(gruppo.Len), gruppo!)
+    for each dict[any]! r in [x for each dict[any]! x in a.db.Query[dict[any]]("select * from " + tabella + " where " + dove(gruppo.Len), gruppo!).Rows()]
       Cancella([r[c] for each str! c in chiave])
     end
   end
@@ -86,7 +86,7 @@ class BO
 end
 class TaglieBO(BO)
   proc Controlla(array[any]! k)
-    if a.db.Query("select giacenza g from taglie where articolo = ? and taglia = ?", k!)[0]["g"] > 0
+    if a.db.Query[dict[any]]("select giacenza g from taglie where articolo = ? and taglia = ?", k!).Next()["g"] > 0
       raise("taglia " + Str(k) + ": c'e' ancora merce")
     end
   end
@@ -97,7 +97,7 @@ var TaglieBO! taglie := TaglieBO("Taglie", "taglie", ["articolo", "taglia"], art
 var BO! barre := BO("Barre", "barre", ["articolo", "taglia", "barra"], taglie)
 articoli.citazioni.Append(["listini", "articolo"])
 
-proc crea(sqlite.Db! db, str! seguito)
+proc crea(sqlite.Connection! db, str! seguito)
   db.Exec("create table articoli (codice text primary key)")
   db.Exec("create table taglie (articolo text, taglia text, giacenza int, primary key (articolo, taglia)" + iif(seguito = "", "", ", foreign key (articolo) references articoli(codice)" + seguito) + ")")
   db.Exec("create table barre (articolo text, taglia text, barra text, primary key (articolo, taglia, barra)" + iif(seguito = "", "", ", foreign key (articolo, taglia) references taglie(articolo, taglia)" + seguito) + ")")
@@ -107,10 +107,10 @@ proc crea(sqlite.Db! db, str! seguito)
   db.Exec("insert into barre values ('VITE', 'L', '801'), ('VITE', 'M', '802'), ('DADO', 'L', '803'), ('DADO', 'M', '804')")
   db.Exec("insert into listini values ('ESTATE', 'RONDELLA')")
 end
-proc stato(sqlite.Db! db, str! quando)
-  ? "  ", quando, ": ", [r["codice"] for each dict[any]! r in db.Query("select codice from articoli order by 1")], ", taglie ", \
-    [r["x"] for each dict[any]! r in db.Query("select articolo || '/' || taglia x from taglie order by 1")], ", barre ", \
-    [r["x"] for each dict[any]! r in db.Query("select articolo || '/' || taglia || '/' || barra x from barre order by 1")]
+proc stato(sqlite.Connection! db, str! quando)
+  ? "  ", quando, ": ", [r["codice"] for each dict[any]! r in db.Query[dict[any]]("select codice from articoli order by 1").Rows()], ", taglie ", \
+    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia x from taglie order by 1").Rows()], ", barre ", \
+    [r["x"] for each dict[any]! r in db.Query[dict[any]]("select articolo || '/' || taglia || '/' || barra x from barre order by 1").Rows()]
 end
 crea(a.db, "")
 stato(a.db, "prima")
@@ -135,7 +135,7 @@ catch (error e)
 end
 
 ? "=== 4. lo stesso DADO con on delete cascade: il database non chiede ai BO"
-var sqlite.Db! d2 := sqlite.Db()
+var sqlite.Connection! d2 := sqlite.DB().Connect()
 d2.Exec("pragma foreign_keys = on")
 crea(d2, " on delete cascade")
 d2.Exec("delete from articoli where codice = 'DADO'")

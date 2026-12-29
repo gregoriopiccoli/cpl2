@@ -4,9 +4,9 @@ import sqlite
 
 -- chi scrive vuole una transazione aperta nella firma: chi non ce l'ha non puo' scrivere, chi l'ha ricevuta non ne apre un'altra
 class Transazione
-  var sqlite.Db! db
+  var sqlite.Connection! db
   var bool! aperta := false
-  proc Init(sqlite.Db! db) >> Aperta
+  proc Init(sqlite.Connection! db) >> Aperta
     this.db := db
     db.Exec("begin")
     aperta := true
@@ -29,7 +29,7 @@ class Transazione
   end
 end
 
-var sqlite.Db! db := sqlite.Db()
+var sqlite.Connection! db := sqlite.DB().Connect()
 db.Exec("create table clienti (codice text primary key, nome text not null)")
 db.Exec("create table fatture (numero int primary key, cliente text)")
 db.Exec("create table fatture_righe (numero int, riga int, articolo text, quanti int check (quanti > 0), primary key (numero, riga))")
@@ -62,9 +62,9 @@ proc scriviListino(Transazione.Aperta! t, str! codice, array[Riga]! righe) >> t.
 end
 proc stato(str! quando)
   ? quando
-  ? "    clienti ", db.Query("select count(*) n from clienti")[0]["n"], ", fatture ", db.Query("select count(*) n from fatture")[0]["n"], \
-    ", righe ", db.Query("select count(*) n from fatture_righe")[0]["n"], ", listino ", \
-    [r["articolo"] + " " + Str(r["prezzo"]) for each dict[any]! r in db.Query("select articolo, prezzo from listino order by articolo")]
+  ? "    clienti ", db.Query[dict[any]]("select count(*) n from clienti").Next()["n"], ", fatture ", db.Query[dict[any]]("select count(*) n from fatture").Next()["n"], \
+    ", righe ", db.Query[dict[any]]("select count(*) n from fatture_righe").Next()["n"], ", listino ", \
+    [r["articolo"] + " " + Str(r["prezzo"]) for each dict[any]! r in db.Query[dict[any]]("select articolo, prezzo from listino order by articolo").Rows()]
 end
 
 ? "=== 1. senza transazione, il secondo record e' sbagliato"
@@ -143,7 +143,7 @@ end
 
 ? "=== 4. due persone aprono lo stesso listino, e ognuna salva in una transazione perfetta"
 func array[Riga]! leggi() 
-  result := [Riga(r["articolo"], r["prezzo"]) for each dict[any]! r in db.Query("select articolo, prezzo from listino where codice = 'A' order by articolo")]
+  result := [Riga(r["articolo"], r["prezzo"]) for each dict[any]! r in db.Query[dict[any]]("select articolo, prezzo from listino where codice = 'A' order by articolo").Rows()]
 end
 proc salva(array[Riga]! nuove, any lette)
   var Transazione! t := Transazione(db)

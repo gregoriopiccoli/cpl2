@@ -2,7 +2,7 @@
 -- Detail: la chiave ha una parte uguale per tutte le righe (gruppo) e una che le distingue (riga).
 -- Strong: il gruppo e' solo suo. Weak: il gruppo e' la chiave di un'altra entita'
 import sqlite
-var sqlite.Db! db := sqlite.Db()
+var sqlite.Connection! db := sqlite.DB().Connect()
 db.Exec("create table clienti (codice text primary key, nome text)")
 db.Exec("create table articoli (codice text primary key, nome text)")
 db.Exec("create table taglie (articolo text references articoli(codice), taglia text, primary key (articolo, taglia))")
@@ -20,14 +20,14 @@ func str! insieme(array[str]! a)
   end
 end
 func array[str]! chiave(str! t)
-  result := [r["name"] for each dict[any]! r in db.Query("select name from pragma_table_info(?) where pk > 0 order by pk", t)]
+  result := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_table_info(?) where pk > 0 order by pk", t).Rows()]
 end
 -- le chiavi esterne che stanno dentro la chiave primaria, o la coprono tutta (un Master weak): "colonne -> tabella"
 func dict[str]! padri(str! t)
   var array[str]! pk := chiave(t)
   var dict[any]! col := {}
   var dict[str]! tab := {}
-  for each dict[any]! r in db.Query("select id, [table] as t, [from] as c from pragma_foreign_key_list(?) order by id, seq", t)
+  for each dict[any]! r in db.Query[dict[any]]("select id, [table] as t, [from] as c from pragma_foreign_key_list(?) order by id, seq", t).Rows()
     if not col.Has(r["id"])
       col[r["id"]] := []
     end
@@ -157,8 +157,8 @@ end
 ? "=== vuoto o inesistente"
 db.Exec("insert into articoli values ('VITE', 'vite')")
 for each str! k in ["VITE", "BOH"]
-  ? "  taglie di ", k, ": ", db.Query("select count(*) n from taglie where articolo = ?", k)[0]["n"], \
-    " righe, l'articolo ", iif(db.Query("select 1 from articoli where codice = ?", k).Len > 0, "c'e'", "non c'e'")
+  ? "  taglie di ", k, ": ", db.Query[dict[any]]("select count(*) n from taglie where articolo = ?", k).Next()["n"], \
+    " righe, l'articolo ", iif(not db.Query[dict[any]]("select 1 from articoli where codice = ?", k).Eof(), "c'e'", "non c'e'")
 end
-? "  listino ESTATE: ", db.Query("select count(*) n from listini where codice = 'ESTATE'")[0]["n"], " righe, e nient'altro da guardare"
+? "  listino ESTATE: ", db.Query[dict[any]]("select count(*) n from listini where codice = 'ESTATE'").Next()["n"], " righe, e nient'altro da guardare"
 db.Close()

@@ -8,7 +8,7 @@ class [R<Riga>] Documento
   proc Aggiungi(R! r)
     righe.Append(r)
   end
-  proc Salva(sqlite.Db! db, str! nome)
+  proc Salva(sqlite.Connection! db, str! nome)
     salvataggio.Salva(db, nome, numero, {"cliente": cliente}, [r.Campi() for each R! r in righe])
   end
 end
@@ -43,7 +43,7 @@ class Fattura(ConPrezzo[RigaPrezzo])
   end
 end
 ? "--- tappa 2"
-var sqlite.Db! db := sqlite.Db()
+var sqlite.Connection! db := sqlite.DB().Connect()
 salvataggio.Crea(db, "ddt", {"cliente": ""}, Riga("", 0).Campi())
 salvataggio.Crea(db, "fatture", {"cliente": ""}, RigaPrezzo("", 0, 0.0).Campi())
 var DDT! d := DDT()
@@ -56,7 +56,7 @@ var Fattura! f := Fattura()
 f.numero := 1
 f.Da(d, {"vite": 0.5, "dado": 0.25})
 f.Salva(db, "fatture")
-? db.Query("select r.* from fatture t join fatture_righe r on r.numero = t.numero")
+? [x for each dict[any]! x in db.Query[dict[any]]("select r.* from fatture t join fatture_righe r on r.numero = t.numero").Rows()]
 ? "totale ", f.Totale()
 proc incassa(ConPrezzo[RigaPrezzo]! c) local
   ? "incasso ", c.Totale()

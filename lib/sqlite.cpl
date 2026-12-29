@@ -1,0 +1,318 @@
+-- sqlite: database SQLite (change libreria-sqlite). Manuale: docs/sqlite in cpl2.md
+--
+-- DB dice com'e' il database, Connection esegue le frasi, ResultSet da' le righe una alla volta, ognuna un oggetto della
+-- classe scritta in Query[T]. Colonne e attributi si corrispondono per nome. Il C++ e' in sqlite.cpp
+native link "sqlite3"
+
+func int! apri(str! file, bool! sola_lettura, int! attesa, bool! chiavi) local native
+proc chiudi(int! db) local native
+func int! prepara(int! db, str! sql) local native
+proc lega_int(int! st, int! i, int! v) local native
+proc lega_float(int! st, int! i, float! v) local native
+proc lega_testo(int! st, int! i, str! v) local native
+func int! parametri(int! st) local native
+func bool! passo(int! st) local native
+func int! colonne(int! st) local native
+func str! nome(int! st, int! i) local native
+func int! genere(int! st, int! i) local native
+func int! intero(int! st, int! i) local native
+func float! reale(int! st, int! i) local native
+func str! testo(int! st, int! i) local native
+proc finisci(int! st) local native
+func int! modificate(int! db) local native
+func int! totale(int! db) local native
+func str! usi(int! db, str! sql) local native
+
+-- il valore di una colonna, con i generi di SQLite: 1 int, 2 float, 3 testo, 4 blob, 5 NULL
+func any valore(int! st, int! i) local
+  switch genere(st, i)
+    case 1
+      result := intero(st, i)
+    case 2
+      result := reale(st, i)
+    case 3
+      result := testo(st, i)
+    case 4
+      raise("a blob cannot be read")
+  end
+end
+
+-- i valori vanno ai ? della frase, mai nel suo testo
+proc lega(int! st, array[any]! valori) local
+  if valori.Len <> parametri(st)
+    raise("the statement has " + Str(parametri(st)) + " parameters, got " + Str(valori.Len))
+  end
+  for each any v, int i in valori
+    switch type v
+      case nil
+        -- un parametro non legato vale gia' NULL
+      case int
+        lega_int(st, i + 1, v)
+      case bool
+        lega_int(st, i + 1, iif(v, 1, 0))
+      case float
+        lega_float(st, i + 1, v)
+      case str, date, datetime, clocktime
+        lega_testo(st, i + 1, Str(v))
+      else
+        raise("parameter " + Str(i + 1) + " cannot be saved: " + Str(v))
+    end
+  end
+end
+
+-- una data, un istante o un'ora scritti come li scrive Str, l'istante anche con la T; nil se il testo e' altro
+func date leggiData(str! t) pure local
+  if t.Len = 10
+    try
+      var date! d := MakeDate(IntVal(t.Left(4), -1), IntVal(t.Substr(5, 2), 0), IntVal(t.Substr(8, 2), 0))
+      if Str(d) = t
+        result := d
+      end
+    catch (error e)
+    end
+  end
+end
+func clocktime leggiOra(str! t) pure local
+  if t.Len = 8 or t.Len = 12
+    try
+      var clocktime! o := MakeClockTime(IntVal(t.Left(2), -1), IntVal(t.Substr(3, 2), -1), IntVal(t.Substr(6, 2), -1), IntVal(t.Substr(9), 0))
+      if o.Format(iif(t.Len = 8, "HH:mm:ss", "HH:mm:ss.SSS")) = t
+        result := o
+      end
+    catch (error e)
+    end
+  end
+end
+func datetime leggiIstante(str! t) pure local
+  var date d := leggiData(t.Left(10))
+  if d <> nil and t.Len = 10
+    result := d.WithTime()
+  elseif d <> nil and (t.Substr(10, 1) = " " or t.Substr(10, 1) = "T")
+    var clocktime o := leggiOra(t.Substr(11))
+    if o <> nil
+      result := d.WithTime(o)
+    end
+  end
+end
+
+-- i tipi in cui un valore di SQLite entra, o no, senza convertirlo
+const array[str]! SEMPLICI := ["nil", "int", "int!", "float", "float!", "str", "str!"] local
+
+-- v come lo vuole il tipo t: SQLite non ha bool ne' date. Quello che non si converte torna com'e', e lo rifiuta StoreAttr
+func any converti(any v, any t) local
+  result := v
+  if v <> nil and not is(v, t)
+    if is(v, int)
+      if not is(v * 1.0, t) and is(v <> 0, t)
+        result := v <> 0
+      end
+    elseif is(v, str)
+      for each any x in [leggiData(v), leggiIstante(v), leggiOra(v)]
+        if x <> nil and is(result, str) and is(x, t)
+          result := x
+        end
+      end
+    end
+  end
+end
+
+-- un errore dice sempre quale colonna e quale frase: la riga segnalata e' di questo file, non del programma
+func str! doveSbaglia(str! colonna, str! messaggio, str! sql) pure local
+  result := "column '" + colonna + "': " + messaggio + " (" + sql + ")"
+end
+
+class Connection
+  var int! h := 0 local
+
+  proc Init(str! file := ":memory:", bool! readonly := false, int! timeout := 5000, bool! foreign_keys := true)
+    h := apri(file, readonly, timeout, foreign_keys)
+  end
+
+  -- le righe di una frase, ognuna un T: una classe con un attributo per colonna, o dict[any]
+  func [T] ResultSet[T]! Query(str! sql, any values ...)
+    var int! st := prepara(h, sql)
+    try
+      lega(st, values)
+      result := ResultSet[T](this, st, sql)
+    catch (error e)
+      finisci(st)
+      raise
+    end
+  end
+
+  -- quante righe ha cambiato
+  func int! Exec(str! sql, any values ...)
+    var int! st := prepara(h, sql)
+    var int! prima := totale(h)
+    try
+      lega(st, values)
+      while passo(st)
+      end
+    finally
+      finisci(st)
+    end
+    -- una frase che non tocca righe lascia il conto di quella prima
+    result := iif(totale(h) = prima, 0, modificate(h))
+  end
+
+  -- che cosa tocca una frase, senza eseguirla: "read clienti.nome", "update clienti.sconto", "insert clienti"
+  func array[str]! Uses(str! sql)
+    var str! resto := usi(h, sql)
+    var int! a := resto.At(Chr(10))
+    result := []
+    while a >= 0
+      result.Append(resto.Left(a))
+      resto := resto.Substr(a + 1)
+      a := resto.At(Chr(10))
+    end
+  end
+
+  -- chiude anche i ResultSet ancora aperti
+  proc Close()
+    if h <> 0
+      chiudi(h)
+      h := 0
+    end
+  end
+  proc Done()
+    Close()
+  end
+end
+
+class [T] ResultSet
+  var array[str]! Columns := []
+  var Connection c local                     -- tiene viva la connessione
+  var int! st := 0 local                     -- 0: finito o chiuso
+  var str! sql := "" local
+  var array[any]! tipi := [] local           -- il tipo in cui convertire ogni colonna, nil se non serve
+  var bool! righe := false local             -- T e' un dict
+  var bool! iniziato := false local
+  var str guasto local                       -- l'errore trovato andando avanti: lo dice la chiamata dopo
+
+  proc Init(Connection! connessione, int! frase, str! testo_sql)
+    c := connessione
+    sql := testo_sql
+    if colonne(frase) = 0
+      raise("the statement gives no rows, use Exec (" + sql + ")")
+    end
+    var any campione := T()
+    righe := is(campione, dict[any])
+    for int i := 0 to colonne(frase) - 1
+      var str! n := nome(frase, i)
+      if exists str x in Columns : x = n
+        raise(doveSbaglia(n, "it appears twice, use 'as'", sql))
+      end
+      var any t := nil
+      if not righe
+        try
+          t := campione.AttrType(n)
+        catch (error e)
+          raise(doveSbaglia(n, e.Message(), sql))
+        end
+      end
+      Columns.Append(n)
+      tipi.Append(iif(exists str s in SEMPLICI : s = Str(t), nil, t))
+    end
+    st := frase
+  end
+
+  -- true se non ci sono altre righe
+  func bool! Eof()
+    if st <> 0
+      if iniziato
+        parametri(st)                        -- un errore se la connessione e' stata chiusa
+      else
+        iniziato := true
+        avanti()
+      end
+    end
+    if guasto <> nil
+      var str! e := guasto
+      guasto := nil
+      raise(e)
+    end
+    result := st = 0
+  end
+
+  -- la prossima riga, un oggetto nuovo
+  func T! Next()
+    if Eof()
+      raise("Next: no more rows (" + sql + ")")
+    end
+    try
+      result := leggi()
+    finally
+      avanti()
+    end
+  end
+
+  -- le righe che restano, per for each
+  func T! Rows() generator
+    while not Eof()
+      yield Next()
+    end
+  end
+
+  proc Close()
+    if st <> 0
+      finisci(st)
+      st := 0
+    end
+  end
+  proc Done()
+    Close()
+  end
+
+  -- subito alla riga dopo: letta l'ultima la frase si chiude, e non blocca chi scrive
+  proc avanti() local
+    try
+      if not passo(st)
+        Close()
+      end
+    catch (error e)
+      guasto := e.Message()
+      Close()
+    end
+  end
+  func T! leggi() local
+    var any r := T()
+    var str! qui := ""
+    try
+      for each str n, int i in Columns
+        qui := n
+        var any v := valore(st, i)
+        if tipi[i] <> nil
+          v := converti(v, tipi[i])
+        end
+        if righe
+          r[n] := v
+        else
+          r.StoreAttr(n, v)
+        end
+      end
+    catch (error e)
+      raise(doveSbaglia(qui, e.Message(), sql))
+    end
+    result := r
+  end
+end
+
+-- com'e' un database: descriverlo non lo apre
+class DB
+  var str! file := ":memory:"
+  var bool! readonly := false                -- true: deve esistere, e non si puo' modificare
+  var int! timeout := 5000                   -- quanti millisecondi aspettare un database occupato
+  var bool! foreign_keys := true             -- le chiavi esterne si rispettano
+
+  proc Init(str! file := ":memory:", bool! readonly := false, int! timeout := 5000, bool! foreign_keys := true)
+    this.file := file
+    this.readonly := readonly
+    this.timeout := timeout
+    this.foreign_keys := foreign_keys
+  end
+
+  -- ogni connessione e' nuova: con ":memory:", un database vuoto diverso
+  func Connection! Connect()
+    result := Connection(file, readonly, timeout, foreign_keys)
+  end
+end

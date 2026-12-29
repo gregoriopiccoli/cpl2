@@ -983,6 +983,7 @@ end
 - `Key` dà un carattere o il nome di un tasto (`enter`, `up`, `ctrl-s`, `resize`), e con `term.Open(mouse := true)` anche `click` e la rotella.
 - `TextWidth` e `Fit` misurano e incolonnano un testo; sono `pure`.
 - Il terminale torna com'era in ogni caso, anche dopo un errore. Quello che si stampa con `?` intanto compare dopo la chiusura.
+- Per i database SQLite c'è la libreria `sqlite`, in `lib/sqlite.cpl`: `docs/sqlite in cpl2.md`.
 - Per finestre, campi e pulsanti c'è la libreria `tui`, scritta in cpl2 in `lib/tui.cpl`: `docs/tui in cpl2.md`.
 
 ### 4.11 Il modulo `time`
