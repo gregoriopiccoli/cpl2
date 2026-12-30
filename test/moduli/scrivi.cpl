@@ -1,2 +1,2 @@
 import geo.salva
-salva.scrivi("dati.txt")
+geo.salva.scrivi("dati.txt")

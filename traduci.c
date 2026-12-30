@@ -140,10 +140,15 @@ static nomeMod nomeModulo(const char* nome){
 				r.genere=N_COST;r.lit=k;r.meno=meno;r.tipo=tipo;
 			}
 		} else if (c==P_IMPORT || c==P_FROM) {
-			int k=i-atoi(op);
-			for(int j=k;j<i;j++) if (j>=0 && theP[j].op!=NULL) {
-				const char* u=strrchr(theP[j].op,'.');
-				if (strcmp(u?u+1:theP[j].op,nome)==0) {r.genere=c==P_IMPORT?N_IMPORT:N_FROM;r.pos=j;}
+			// all'indietro, un nome alla volta: IMPORTID [IMPORTIDX...]. Di import vale il primo componente, e se il nome
+			// ha i punti pos e' un IMPORTIDX: non un modulo nativo (change import-con-punti)
+			int j=i-1;
+			for(int q=atoi(op);q>0 && j>=0;q--,j--) {
+				int punti=0;
+				while (j>0 && theP[j].cod==P_IMPORTIDX) {j--;punti++;}
+				if (theP[j].op==NULL || strcmp(theP[j].op,nome)!=0) continue;
+				if (punti && r.genere==N_IMPORT && theP[r.pos].cod==P_IMPORTID) continue;
+				r.genere=c==P_IMPORT?N_IMPORT:N_FROM;r.pos=j+(punti?1:0);
 			}
 		}
 	}
@@ -715,7 +720,7 @@ static void caricaNome(const char* op,int locale,int daFunc){
 	else if (m.genere==N_VAR) no(tf("'%s' is a module variable",n));
 	else if (m.genere==N_FROM) no(tf("'%s' comes from another module",n));
 	else if (m.genere==N_IMPORT) {
-		if (strcmp(theP[m.pos].op,"math")!=0) no(tf("'%s' is another module",n));
+		if (theP[m.pos].cod!=P_IMPORTID || strcmp(theP[m.pos].op,"math")!=0) no(tf("'%s' is another module",n));
 		v=spingi('M');v->nome=n;
 	} else if (m.genere!=N_NIENTE) {v=spingi('X');v->nome=n;}
 	else {

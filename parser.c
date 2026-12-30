@@ -836,6 +836,8 @@ typedef struct parserState {
 	int nEffAttr,capEffAttr;
 	int effThisRiga,effThisColonna,effThisByte;
 	char** effModuli;
+	char** radiciImport;                      // i primi componenti degli import (change import-con-punti)
+	int nRadiciImport,capRadiciImport;
 	int nEffModuli,capEffModuli;
 	int clRiga,clColonna,clByte;                // l'ultimo token with, while o until
 	int effRiga,effColonna,effByte;             // l'ultimo token reads o modifies
@@ -879,6 +881,7 @@ void initParserState(parserState* s){
 	s->tmRiga=s->tmColonna=s->tmByte=0;
 	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
 	s->effNomi=NULL;s->nEffNomi=s->capEffNomi=0;s->effModuli=NULL;s->nEffModuli=s->capEffModuli=0;
+	s->radiciImport=NULL;s->nRadiciImport=s->capRadiciImport=0;
 	s->leggi=NULL;s->nLeggi=s->capLeggi=0;
 	s->soggetti=NULL;s->nSoggetti=s->capSoggetti=0;
 	s->inLegge=0;
@@ -2908,6 +2911,27 @@ static int moduloInterno(const char* nome);
 void effettiModulo(parserState* s,const char* nome){
 	if (!moduloInterno(nome)) elencoAggiungi(&s->effModuli,&s->nEffModuli,&s->capEffModuli,nome);
 }
+// p e v uniti con un punto; li libera
+char* nomePuntato(char* p,char* v){
+	char* r=malloc(strlen(p)+strlen(v)+2);
+	sprintf(r,"%s.%s",p,v);
+	free(p);free(v);
+	return r;
+}
+// un import (change import-con-punti): dichiara il primo componente, una volta sola: import geo.base e import geo.altro
+// mettono due moduli nello stesso geo. L'elenco dei moduli tiene il nome intero
+void importDichiara(parserState* s,const char* nome){
+	char* radice=malloc(strlen(nome)+1);
+	strcpy(radice,nome);
+	radice[strcspn(radice,".")]='\0';
+	if (!elencoHa(s->radiciImport,s->nRadiciImport,radice)){
+		elencoAggiungi(&s->radiciImport,&s->nRadiciImport,&s->capRadiciImport,radice);
+		scopeDichiara(s,radice);
+		nomeCostante(s,radice);
+	}
+	free(radice);
+	effettiModulo(s,nome);
+}
 static void effettiTesto(scope* f,const char* t){
 	size_t l=f->effetti?strlen(f->effetti):0;
 	f->effetti=realloc(f->effetti,l+strlen(t)+1);
@@ -3006,6 +3030,9 @@ static void controllaEffetti(parserState* s,int repl){
 	controllaEffettiThis(s,NULL);                      // una classe non finita, dopo un errore di sintassi
 	for(int i=0;i<s->nEffModuli;i++) free(s->effModuli[i]);
 	free(s->effModuli);
+	for(int i=0;i<s->nRadiciImport;i++) free(s->radiciImport[i]);
+	free(s->radiciImport);
+	s->radiciImport=NULL;s->nRadiciImport=s->capRadiciImport=0;
 	s->effNomi=NULL;s->effModuli=NULL;
 	s->nEffNomi=s->capEffNomi=s->nEffModuli=s->capEffModuli=0;
 }

@@ -397,7 +397,7 @@ L'interprete SHALL eseguire `IMPORT` usando l'intero N del suo operando come num
 da consumare: SHALL caricare (o prendere dalla cache) ed eseguire, in ordine dal basso verso la
 cima, il modulo nominato da ciascuna delle N stringhe in cima allo stack, quindi SHALL rimuoverle
 lasciando intatto ciò che sta sotto di esse, senza stampare nulla. Per ogni modulo SHALL aggiungere
-un simbolo con il nome dell'ultimo componente (`c` per `a.b.c`) che vale il contesto del modulo.
+il simbolo descritto in `interpreter-modules`.
 
 #### Scenario: Un solo modulo
 
@@ -406,8 +406,8 @@ un simbolo con il nome dell'ultimo componente (`c` per `a.b.c`) che vale il cont
 
 #### Scenario: Più moduli
 
-- **WHEN** il programma esegue `import a, a.b.c` (`IMPORT 2` con `a` sotto `a.b.c`), dove `a/b/c`
-  dichiara `var int y := 7`, e poi `? a.x, " ", c.y`
+- **WHEN** il programma esegue `import a, d.b.c` (`IMPORT 2` con `a` sotto `d.b.c`), dove `d/b/c`
+  dichiara `var int y := 7`, e poi `? a.x, " ", d.b.c.y`
 - **THEN** l'output è `1 7` ed entrambe le stringhe sono state rimosse dallo stack
 
 #### Scenario: Stack pulito per il comando successivo
@@ -461,7 +461,7 @@ l'errore `pcode not implemented`.
 #### Scenario: Programma cpl2 con nome puntato
 
 - **WHEN** viene eseguito il p-code compilato da un sorgente che contiene `import a.b.c` seguito da
-  `? c.y`, con il modulo `a/b/c` che dichiara `var int y := 7`
+  `? a.b.c.y`, con il modulo `a/b/c` che dichiara `var int y := 7`
 - **THEN** il programma si esegue senza l'errore `pcode not implemented` e stampa `7`
 
 ### Requirement: Esecuzione del p-code CASE

@@ -7,9 +7,9 @@ architecture Gestionale
     role UI          class {Name}UI
     field key
     operation Salva, Cancella, CambiaChiave "transaction"
-    rule only BO uses DB : "nessuno scavalca i controlli"
-    rule not BO uses controller, UI : "le regole non sanno come si presentano"
-    rule not UI uses BO : "la maschera passa dal controller"
+    rule only BO knows DB : "nessuno scavalca i controlli"
+    rule BO not knows controller, UI : "le regole non sanno come si presentano"
+    rule UI not knows BO : "la maschera passa dal controller"
   end
 
   -- la forma: che cosa si salva insieme lo dicono il parametro e modifies
@@ -56,7 +56,7 @@ architecture Gestionale
     law contiguo(d) d.numero = 1 or exists e in DB : e.serie = d.serie and e.numero = d.numero - 1
     law unico(d, e) d <> e and d.serie = e.serie implies d.numero <> e.numero
     rule only BO.Salva modifies numero : "mai quando si apre la maschera"
-    rule not BO uses Cancella : "si annulla: il numero resta occupato"
+    rule BO not defines Cancella : "si annulla: il numero resta occupato"
     role DB          "unique(serie, numero)"
     role BO          "prende il numero dentro Salva"
     role controller  "due registrazioni insieme: la seconda riprova"

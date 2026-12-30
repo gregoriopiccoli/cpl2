@@ -8,7 +8,7 @@ Le proc che osservano un evento: la dichiarazione con `observer`, il collegament
 ### Requirement: La dichiarazione di un osservatore
 
 `observer x.evento`, dopo i modificatori della firma di una proc, SHALL farne un osservatore. In un metodo `x` SHALL essere un attributo della classe, proprio
-o ereditato; in una proc del modulo una variabile del modulo o un modulo importato. Una func, `observer` senza nome e un altro genere di nome SHALL essere
+o ereditato; in una proc del modulo una variabile del modulo o un modulo importato, anche con i punti (`observer geo.base.cambiato`). Una func, `observer` senza nome e un altro genere di nome SHALL essere
 errori.
 
 #### Scenario: un metodo

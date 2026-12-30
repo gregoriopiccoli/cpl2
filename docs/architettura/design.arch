@@ -24,8 +24,8 @@ architecture Design
     role Decorator   some class
     rule Concrete implements Component
     rule Decorator implements Component
-    rule not Decorator uses Concrete : "deve andare bene su tutto, anche su un'altra decorazione"
-    rule not Concrete uses Decorator
+    rule Decorator not knows Concrete : "usa i metodi di Component, non sa quale classe c'e' dentro"
+    rule Concrete not knows Decorator
   end
   -- in cpl2: "delegate" inoltra da solo tutto quello che non si ridefinisce
   pattern DelegateDecorator(Decorator)
@@ -35,7 +35,7 @@ architecture Design
   pattern Observer
     role Subject     class
     role Observer    some class
-    rule not Subject uses Observer : "chi avvisa non sa chi ascolta"
+    rule Subject not knows Observer : "chi avvisa non sa chi ascolta"
   end
   -- in cpl2: un event, e l'observer nella firma di una proc
   pattern EventObserver(Observer)
@@ -55,7 +55,7 @@ architecture Design
     role Factory     class
     role Product     some class
     role Client      some class
-    rule Client uses Factory
+    rule Client knows Factory
   end
   -- una famiglia: un'occorrenza per ognuna, tutte dello stesso kit
   pattern [AbstractFactory kit] Family
@@ -63,8 +63,8 @@ architecture Design
     role Made        some class
     rule Maker implements kit.Factory
     rule Made covers kit.Product : "ogni prodotto, una volta, in ogni famiglia"
-    rule Maker uses Made
-    rule only Maker uses Made : "chi ne nomina uno resta legato a questa famiglia, o la mescola con un'altra"
+    rule Maker knows Made
+    rule only Maker knows Made : "chi ne nomina uno resta legato a questa famiglia, o la mescola con un'altra"
   end
   -- in cpl2: la fabbrica e' una classe generica sola, e una famiglia e' l'elenco dei suoi tipi
   pattern GenericFactory(AbstractFactory)
@@ -72,7 +72,68 @@ architecture Design
     rule Template implements Factory
   end
   pattern [GenericFactory kit] TypeFamily(Family)
-    rule Maker uses kit.Template : "scritta a mano, ogni famiglia ripete le stesse func"
+    rule Maker knows kit.Template : "scritta a mano, ogni famiglia ripete le stesse func"
+  end
+
+  -- le frecce vanno in un verso solo: View -> Controller -> Model
+  pattern MVC
+    role Model       class
+    role View        some class
+    role Controller  one class
+    role Notified    class                         -- la View, vista da chi la avvisa
+    rule Model not knows View, Controller : "si prova, si salva e si rilegge senza uno schermo"
+    rule Controller not knows View
+    rule View implements Notified : "una View che nessuno avvisa resta indietro"
+    rule Notified defines UpdateView
+    rule Controller defines UpdateViews : "un posto solo, dove finisce ogni operazione"
+  end
+  -- chi segue si restringe insieme a chi guida: e' il solo motivo per cui qui ci sono dei redef
+  pattern DocumentMVC(MVC)
+    role Questions   class                         -- "lo salvo?", "con che nome?"
+    role Dialogs     class
+    rule View follows Model by doc
+    rule Controller follows Model by doc
+    rule View follows Controller by comandi
+    rule Dialogs implements Questions
+    rule Model not knows Dialogs
+    rule Controller not knows Dialogs : "altrimenti senza terminale non si prova"
+  end
+  pattern DocumentOfItemsMVC(DocumentMVC)
+    role Item        some class                    -- tutta la gerarchia
+    role ItemEditor  class                         -- le proprieta' di un item
+    role ItemDialogs some class
+    rule ItemDialogs implements ItemEditor
+    rule Item not knows Model, View, Controller, ItemDialogs : "un item non sa dove sta, ne' come si mostra"
+    rule Controller not knows ItemDialogs
+  end
+  -- come una View mostra i singoli item: un'occorrenza per ogni View che lo fa
+  pattern [DocumentOfItemsMVC sys] ItemViews
+    role Owner       class
+    role ItemView    one class for each sys.Item
+    rule ItemView follows sys.Item by item
+    rule ItemView not knows Owner : "si prova da sola"
+    rule sys.Item not knows ItemView
+  end
+
+  -- la View non decide niente e non conosce i dati: mostra quello che le si dice, e racconta che cosa fa l'utente
+  pattern MVP
+    role Model       some class
+    role Screen      class                         -- la View, vista dal Presenter
+    role View        some class
+    role Presenter   one class
+    rule View implements Screen
+    rule Presenter follows Screen by view : "uno per schermo, e conosce solo l'interfaccia"
+    rule Presenter not knows View : "si prova con uno schermo finto"
+    rule View not knows Model : "riceve testi gia' pronti, e non fa controlli suoi"
+    rule Screen not knows Model
+    rule Model not knows Presenter, Screen, View
+  end
+  -- in cpl2 i gesti dell'utente sono eventi: la View non sa nemmeno che c'e' un Presenter
+  pattern EventMVP(MVP)
+    role Gesture     some event
+    rule View not knows Presenter
+    rule Screen not knows Presenter
+    rule Presenter observes Gesture : "un gesto che nessuno ascolta e' un bottone che non fa niente"
   end
 end
 
@@ -89,8 +150,14 @@ occurrence RegistroAperto of ObjectSingleton
 end
 occurrence Viste of DelegateDecorator
   role Component class vista.Vista
-  role Concrete class vista.Testo
-  role Decorator class vista.Bordo, class vista.Maiuscolo
+  role Concrete class vista.Testo, class scorri.Finestra
+  role Decorator class vista.Bordo, class vista.Maiuscolo, class scorri.ConBarra
+end
+-- le decorazioni che vanno solo su quello che si puo' scorrere
+occurrence Scorrevoli of DelegateDecorator
+  role Component class scorri.Scorribile
+  role Concrete class scorri.Finestra
+  role Decorator class scorri.ConBarra
 end
 occurrence VisteSbagliate of DelegateDecorator
   role Component class vista.Vista
@@ -130,4 +197,58 @@ end
 occurrence Testo of TypeFamily[Controlli]
   role Maker class testo.Testo
   role Made class testo.BottoneTesto, class testo.CasellaTesto
+end
+-- la famiglia, un livello alla volta: i ruoli che non si ridicono restano quelli di sopra
+occurrence Documenti of DocumentMVC
+  role Model class documento.Documento
+  role View class documento.Vista
+  role Controller class documento.Comandi
+  role Notified class documento.Avvisata
+  role Questions class documento.Domande
+  role Dialogs class dialoghi.Risposte
+end
+occurrence DocumentiDiItem(Documenti) of DocumentOfItemsMVC
+  role Model class items.DocumentoDiItem
+  role View class items.VistaDiItem, class items.Disegno, class items.Elenco, class items.Conta
+  role Controller class items.ComandiItem
+  role Item class items.Item, class items.Nodo, class items.Linea
+  role ItemEditor class items.Proprieta
+  role ItemDialogs class dialoghi.ProprietaPronte
+end
+occurrence CasiDUso(DocumentiDiItem) of DocumentOfItemsMVC
+  role Model class casi.Diagramma
+  role View class casi.DisegnoCasi, class casi.ElencoCasi, class items.Conta
+  role Controller class casi.ComandiCasi
+  role Item class casi.Attore, class casi.CasoUso
+end
+occurrence Figure of ItemViews[DocumentiDiItem]
+  role Owner class items.Disegno
+  role ItemView class items.ItemView, class items.NodoView, class items.LineaView
+end
+occurrence FigureCasi(Figure) of ItemViews[CasiDUso]
+  role Owner class casi.DisegnoCasi
+  role ItemView class casi.AttoreView, class casi.CasoUsoView
+end
+occurrence CasiSbagliati(DocumentiDiItem) of DocumentOfItemsMVC
+  role Model class casi.Diagramma
+  role View class items.Elenco, class casi.ElencoCasi, class casimale.VistaStorta
+  role Item class casi.Attore, class casimale.CasoFurbo
+end
+occurrence FigureSbagliate(Figure) of ItemViews[CasiSbagliati]
+  role Owner class casi.DisegnoCasi
+  role ItemView class casimale.AttoreStorto, class casi.CasoUsoView
+end
+occurrence SchedaCliente of EventMVP
+  role Model class clienti.Cliente, class clienti.Archivio
+  role Screen class scheda.Schermo
+  role View class schermi.Finestra, class schermi.Finto
+  role Presenter class scheda.Presenter
+  role Gesture event scheda.Schermo.cambiato, event scheda.Schermo.salvare, event scheda.Schermo.lasciare
+end
+occurrence SchedaSbagliata of EventMVP
+  role Model class clienti.Cliente, class clienti.Archivio
+  role Screen class scheda.Schermo
+  role View class schermi.Finestra, class schedamale.Furbo
+  role Presenter class schedamale.Legato
+  role Gesture event scheda.Schermo.cambiato, event scheda.Schermo.salvare, event scheda.Schermo.lasciare
 end

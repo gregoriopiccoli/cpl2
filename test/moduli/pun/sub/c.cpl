@@ -1,0 +1,6 @@
+class K
+  var int q := 7
+  func int m()
+    result := q
+  end
+end

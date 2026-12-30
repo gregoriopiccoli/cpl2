@@ -1,0 +1,10 @@
+import base
+var int y := 4
+event ev(int n)
+proc suona(int n)
+  ev(n)
+end
+func int! f() modifies base
+  base.z := base.z + 1
+  result := base.z
+end

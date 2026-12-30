@@ -385,7 +385,13 @@ struct Modulo {
   // gli import: indice di IMPORT -> i moduli (nomi puntati); indice di FROM -> il modulo e i nomi
   map<int,vector<string>> importi;
   map<string,Modulo*> perNome;          // nome puntato importato -> modulo letto (non i nativi)
-  map<string,Modulo*> simboli;          // simbolo di un import (l'ultima componente) -> modulo
+  map<string,Modulo*> simboli;          // simbolo di un import (il primo componente) -> modulo, o una cartella
+  // change import-con-punti: import geo.base crea la cartella geo, con base in simboli; reale il modulo geo se e' importato
+  // anche lui. E' di un solo importatore (di). Non ha tabelle: chi trova un simbolo passa da nomeDiCartella
+  bool cartella=false;
+  Modulo* reale=nullptr;
+  Modulo* di=nullptr;
+  map<string,string> scontri;           // nome puntato importato -> l'errore di importaIn nell'interprete
   map<string,pair<Modulo*,string>> presi;   // from q import x: x -> (q, x)
   // i nomi del modulo (codice di modulo, fuori dai corpi): variabili, costanti (const), local, quelli
   // dichiarati da func, proc, class, type, enum, import (costanti), e quelli presi con from (una
@@ -396,6 +402,16 @@ struct Modulo {
 static Modulo principale;
 static vector<string> radici;     // le cartelle di --path e lib/ (ricerca.cpp)
 static Modulo* M=&principale;   // il modulo le cui tabelle sono nelle variabili globali
+// change import-con-punti: il nome n del simbolo q. 1 un modulo della cartella (figlio); 0 un nome di q, che di una cartella
+// diventa il modulo avvolto; -1 la cartella non ce l'ha e non avvolge niente
+static int nomeDiCartella(Modulo*& q,const string& n,Modulo*& figlio){
+  if (!q || !q->cartella) return 0;
+  auto s=q->simboli.find(n);
+  if (s!=q->simboli.end()) { figlio=s->second; return 1; }
+  if (!q->reale) return -1;
+  q=q->reale;
+  return 0;
+}
 static void attiva(Modulo* m);
 static map<string,unique_ptr<Modulo>> moduliLetti;   // i moduli letti, per percorso
 // la guardia: rende corrente un modulo e ripristina il precedente all'uscita (anche per eccezioni)
@@ -1524,6 +1540,7 @@ static void leggiParametriValore(int g){
 static bool membroStato(const string& cls,const string& n,string& origine,int& k);
 
 static Modulo* simboloDi(const string& n);
+static Modulo* moduloScritto(Modulo* m,const string& scritto);
 // change with-verify: una base di un tipo with che verify modella: int, bool, any, un genere di base o
 // un contenitore, una classe del modulo (non un'unione, non un altro with)
 static bool baseWith(const TipoS& b){
@@ -1646,7 +1663,12 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         // change stati-verify: C.Nome, uno stato con nome di una classe del modulo
         string o; int sk=0;
         TipoD& d=pila.back();
-        if (d.simbolo) { Modulo* q=d.simbolo; if (!tipoDiAltroModulo(q,x.op,d)) d=tipoD(T_UNK); d.simbolo=nullptr; }
+        if (d.simbolo) {
+          Modulo* q=d.simbolo, *f=nullptr;
+          int c=nomeDiCartella(q,x.op,f);
+          if (c || q->esito!=0 || !tipoDiAltroModulo(q,x.op,d)) d=tipoD(T_UNK);
+          d.simbolo=c>0 && f->esito==0?f:nullptr;
+        }
         else if (d.t==T_CLS && d.par<0 && d.cls.find('$')==string::npos && membroStato(d.cls,x.op,o,sk)) d.cls=o+"$"+to_string(sk);
         // change enum-di-classe-verify: C.e; dentro il corpo di C solo un enum gia' dichiarato li' (gli
         // ereditati arrivano a ENDCLASS)
@@ -2371,7 +2393,8 @@ struct Esec {
   // v.Print e' di certo il metodo comune: v non dichiara un suo Print
   bool printComune(const Val& v){
     if (v.simbolo) {
-      Modulo* q=v.simbolo;
+      Modulo* q=v.simbolo, *f=nullptr;
+      if (int c=nomeDiCartella(q,"Print",f)) return c<0;
       return !(q->variabili.count("Print") || q->costanti.count("Print") || q->dichiarati.count("Print") || q->daFrom.count("Print"));
     }
     if (!stampaEsegue() || !v.nativo.empty() || !v.opaco || !v.func.empty() || !v.metodo.empty() || v.bi>=0) return true;
@@ -3152,8 +3175,9 @@ struct Esec {
         const Val* r=sotto(0);
         if (!r) break;
         if (r->simbolo || r->tm) {
-          Modulo* q=r->tm?M:r->simbolo;
+          Modulo* q=r->tm?M:r->simbolo, *f=nullptr;
           muto=true;
+          if (nomeDiCartella(q,n,f) || q->esito!=0) break;
           if (!variabileDi(q,n)) break;
           leggo(Voce(q,n));
           return Voce(q,n);
@@ -3176,7 +3200,12 @@ struct Esec {
       case P_STOREX: {
         const Val* r=sotto(1);
         if (!r) break;
-        if (r->simbolo || r->tm) { scrivo(Voce(r->tm?M:r->simbolo,n)); muto=!conTipiWith; break; }
+        if (r->simbolo || r->tm) {
+          Modulo* q=r->tm?M:r->simbolo, *f=nullptr;
+          if (nomeDiCartella(q,n,f)==0) scrivo(Voce(q,n));
+          muto=!conTipiWith;
+          break;
+        }
         muto=membroNoto(*r,n);
         scriveAttributo(r->radice,n);
         if (r->radice!=voceThis) scrivo(r->radice);
@@ -4830,6 +4859,8 @@ struct Esec {
         return;
       }
     }
+    // change import-con-punti: il modulo geo ha gia' un nome base
+    if (auto s=M->scontri.find(nome);e==0 && s!=M->scontri.end()) { obbligoFisso("import "+nome,0,s->second); return; }
     if (e==4) { obbligoFisso("import "+nome,0,it->second->errore); return; }
     if (e==0) obbligo("import "+nome,"true","false",true,false);
     else if (e==1) obbligo("import "+nome,C().nuovo("Bool","b"),"false",false,true);
@@ -5110,6 +5141,15 @@ struct Esec {
     }
     return "";
   }
+  // come si scrive il modulo di nome completo q: il suo simbolo, o il percorso nelle cartelle (geo.base)
+  static string simboloScritto(const map<string,Modulo*>& simboli,const string& q){
+    for (auto& [a,m]:simboli) {
+      if (!m) continue;
+      if (m->cartella?m->reale && m->reale->nomeQ==q:m->nomeQ==q) return a;
+      if (m->cartella) { string s=simboloScritto(m->simboli,q); if (!s.empty()) return a+"."+s; }
+    }
+    return "";
+  }
   // ---- change deduzione-tipi (--types): il tipo di un valore, scritto come nel sorgente
   // il nome di una classe, di un enum o di un'astratta: di un altro modulo (geo.base.punto), con il
   // simbolo dell'import (base.punto) o come lo si e' preso con from; "" se dal modulo non si raggiunge
@@ -5121,8 +5161,8 @@ struct Esec {
     if (p==string::npos) return n;
     string q=n.substr(0,p), x=n.substr(p+1);
     for (auto& [a,m]:M->presi) if (m.first && m.first->nomeQ==q && m.second==x) return a;
-    for (auto& [a,m]:M->simboli) if (m && m->nomeQ==q) return a+"."+x;
-    return "";
+    string s=simboloScritto(M->simboli,q);
+    return s.empty()?"":s+"."+x;
   }
   static string tipoSorgente(const TipoS& T){
     if (T.with>=0) return "";
@@ -5602,7 +5642,7 @@ struct Esec {
       if (!haThis || !infoAttributo(p.classe,var,a)) { motivo="the type of "+var+" is not known"; return -1; }
       o.r=leggiAttributo(thisLegato,var,a);
       cls=o.r.di;
-    } else if (M->simboli.count(var)) q=M->simboli[var];
+    } else if (moduloScritto(M,var)) q=moduloScritto(M,var);
     else { o.r=leggiModulo(var); cls=o.r.di; }
     string loc=cls;
     if (!q) q=moduloDiNome(cls,loc);
@@ -5719,13 +5759,13 @@ struct Esec {
     MembroClasse m=membroUnita(unita[i->second]);
     string msg;
     int r=1;
-    auto q=M->simboli.find(v);
+    Modulo* q=moduloScritto(M,v);
     auto x=st.vars.find(v);
     if (nativiImportati.count(v)) { r=0; msg="module "+v+" has no event "+e; }
-    else if (q!=M->simboli.end()) {
-      if (q->second->esito!=0) r=-1;
+    else if (q) {
+      if (q->esito!=0) r=-1;
       else {
-        InModulo g(q->second);
+        InModulo g(q);
         auto j=unitaPerNome.find(e);
         if (j==unitaPerNome.end() || !unita[j->second].evento) { r=0; msg="module "+nomeModulo+" has no event "+e; }
         else {
@@ -8605,10 +8645,16 @@ struct Esec {
         }
         // change moduli-verify: q.x := v su un modulo letto: name x of q e il tipo dichiarato in q
         if (st.pila.size()>=2 && cima(1).simbolo) {
-          Modulo* q=cima(1).simbolo;
+          Modulo* q=cima(1).simbolo, *figlio=nullptr;
           string n=primaParola(x.op);
-          obbligoNomeModulo(q,n,true);
           Var t;
+          if (nomeDiCartella(q,n,figlio)) {              // change import-con-punti: non e' una variabile
+            obbligo("name "+n+" of "+q->nomeQ,"false","true",true,false);
+            Val v=pop(); pop();
+            push(v);
+            return;
+          }
+          obbligoNomeModulo(q,n,true);
           // un tipo non modellato (with: il predicato esegue codice) o un nome che non e' una variabile
           // di q: gli effetti di una chiamata
           if (varDi(q,n,t) && t.t!=T_UNK) controllaTipo(n,t.t,t.cls,nullptr,cima());
@@ -8671,8 +8717,18 @@ struct Esec {
         // change moduli-verify: q.x su un modulo letto
         if (!st.pila.empty() && x.op=="Timer" && cima().nativo=="time" && theModuloTimer) cima().simbolo=theModuloTimer;   // change modulo-time
         if (!st.pila.empty() && cima().simbolo) {
-          Modulo* q=cima().simbolo;
+          Modulo* q=cima().simbolo, *figlio=nullptr;
           pop();
+          if (int c=nomeDiCartella(q,x.op,figlio)) {     // change import-con-punti
+            // un modulo interno lo raggiunge solo il codice di chi l'ha importato
+            bool ok=c>0 && (!figlio->interno || q->di==M);
+            obbligo("name "+x.op+" of "+q->nomeQ,ok?"true":"false",ok?"false":"true",true,false);
+            Val v=ok?vOpaco():nuovoDi(C(),T_UNK,true);
+            if (ok && figlio->esito==0) v.simbolo=figlio; else v.approx=true;
+            push(v);
+            return;
+          }
+          if (q->esito!=0) { push(nuovoDi(C(),T_UNK,true)); return; }
           obbligoNomeModulo(q,x.op,false);
           push(valoreDi(q,x.op));
           return;
@@ -9277,7 +9333,7 @@ static void dividiInUnita(){
   for (int k=0;k+1<(int)prg.size();k++)
     if (prg[k].code==P_IMPORTID && moduliNativiBI.count(prg[k].op)) {
       int j=k+1;
-      while (j<(int)prg.size() && prg[j].code==P_IMPORTID) j++;
+      while (j<(int)prg.size() && (prg[j].code==P_IMPORTID || (prg[j].code==P_IMPORTIDX && j>k+1))) j++;
       if (j<(int)prg.size() && prg[j].code==P_IMPORT && prg[k+1].code!=P_IMPORTIDX) nativiImportati.insert(prg[k].op);
     }
   fineDi.assign(prg.size(),0);
@@ -9374,12 +9430,7 @@ static void dividiInUnita(){
           aliasModulo[x.op]={a+1,k};
         }
         break;
-      case P_IMPORTID: case P_IMPORTIDX: {           // il modulo, il suo ultimo componente, i nomi di from
-        nomiModulo.insert(x.op);
-        size_t d=x.op.rfind('.');
-        if (d!=string::npos) nomiModulo.insert(x.op.substr(d+1));
-        break;
-      }
+      case P_IMPORTID: nomiModulo.insert(x.op); break;   // il primo componente di un import, i nomi di from
     }
   }
   leggiTemplate();                                 // change vincoli-verify
@@ -11368,7 +11419,7 @@ static void calcolaEffetti(){
 }
 // il modulo di una clausola: l'ultima componente del nome di un import (anche di un from)
 static Modulo* moduloDiClausola(const string& n){
-  for (auto& [w,q]:principale.perNome) if (w==n || (w.size()>n.size() && w.compare(w.size()-n.size()-1,string::npos,"."+n)==0)) return q;
+  for (auto& [w,q]:principale.perNome) if (w==n) return q;
   return nullptr;
 }
 static string dove(const Punto& p,const string& unita);
@@ -11423,10 +11474,8 @@ static string nomeInClausola(const Voce& v){
   if (v.first==&principale) return v.second;
   string per;
   for (auto& [w,q]:principale.perNome) {
-    size_t d=w.find_last_of('.');
-    string s=d==string::npos?w:w.substr(d+1);
-    if (q==v.first) return s;
-    if (per.empty() && raggiunge(q,v.first)) per=s;
+    if (q==v.first) return w;
+    if (per.empty() && raggiunge(q,v.first)) per=w;
   }
   return per.empty()?v.first->nomeQ:per;
 }
@@ -11587,8 +11636,7 @@ static const vector<Osservatore>& osservatori(){
       for (int j=0;j<k;j++) if (prg[j].code==P_GENERIC_CLASS && fineDi[j]>k) generica=true;
       if (!generica) {                                    // in una classe generica: non si conosce
         if (unitaPerNome.count(x.proc)) o.unita=x.proc;
-        auto s=m->simboli.find(x.var);
-        if (s!=m->simboli.end()) o.modT=s->second;
+        o.modT=moduloScritto(m,x.var);
       }
       tutti.push_back(o);
     }
@@ -11865,12 +11913,13 @@ static int leggiPcd(const string& fn,string& versione){
 static int leggiPcd(istream& in,string& versione){
   string line;
   // le versioni note: la 0.0.2 ha il const superficiale, che verify non modella; fino alla 0.0.3 Write ha un parametro solo
-  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.3" && line!="#cpl20.0.2")) {
+  if (!getline(in,line) || (line!="#cpl2" PCODE_VERSIONE && line!="#cpl20.0.4" && line!="#cpl20.0.3" && line!="#cpl20.0.2")) {
     if (line.compare(0,5,"#cpl2")==0) { versione=line.substr(5); return 2; }  // change formato-call
     return 3;
   }
   bool finito=false;
-  bool v003=line!="#cpl2" PCODE_VERSIONE;                 // change write-a-capo
+  bool v004=line!="#cpl2" PCODE_VERSIONE, puntato=false;  // change import-con-punti: come caricaPcd nell'interprete
+  bool v003=v004 && line!="#cpl20.0.4";                   // change write-a-capo
   while (getline(in,line)) {
     if (line.empty()) continue;
     Ins x;
@@ -11885,6 +11934,11 @@ static int leggiPcd(istream& in,string& versione){
     }
     if (x.code<0 || x.code>MAX_PCODE || pcodetxt[x.code][0]=='\0') return 4;   // anche un codice libero (4, 75)
     if (x.code==P_CHECK) continue;                       // change opzioni-check: verify controlla sempre tutto
+    if (v004) {
+      if (x.code==P_IMPORTIDX) puntato=true;
+      else if (x.code==P_FROM) puntato=false;
+      else if (x.code==P_IMPORT && puntato) return 5;
+    }
     x.write003=v003 && x.code==P_LOADX && x.op=="Write";
     prg.push_back(x);
     if ((x.op=="Print" && x.code!=P_LOADX && x.code!=P_STR_CONST) || x.op=="get_Print" ||
@@ -11919,11 +11973,55 @@ static Modulo* moduloDiNome(const string& c,string& locale){
   return it->second;
 }
 static bool baseEsterna(const string& b,Modulo*& q,string& loc){
-  size_t d=b.find('.');
+  size_t d=b.rfind('.');
   if (d==string::npos) return false;
-  q=simboloDi(b.substr(0,d));
+  q=d==b.find('.') && b.compare(0,d,"time")==0?simboloDi("time"):moduloScritto(M,b.substr(0,d));
+  if (q && (q->esito!=0 || q->cartella)) q=nullptr;
   loc=b.substr(d+1);
-  return q && loc.find('.')==string::npos;
+  return q!=nullptr;
+}
+// il modulo che m scrive geo.base (o geo); nullptr se non e' un modulo importato
+static Modulo* moduloScritto(Modulo* m,const string& scritto){
+  const map<string,Modulo*>* dove=&m->simboli;
+  for (size_t da=0;;) {
+    size_t p=scritto.find('.',da);
+    auto s=dove->find(scritto.substr(da,p==string::npos?p:p-da));
+    if (s==dove->end()) return nullptr;
+    if (p==string::npos) return s->second->cartella?s->second->reale:s->second;
+    if (!s->second->cartella) return nullptr;
+    dove=&s->second->simboli;
+    da=p+1;
+  }
+}
+// change import-con-punti: come importaIn nell'interprete (chi cambia l'uno cambia l'altro)
+static vector<unique_ptr<Modulo>> theCartelle;
+static void importaIn(Modulo* chi,const string& scritto,Modulo* m){
+  map<string,Modulo*>* dove=&chi->simboli;
+  auto scontro=[&](Modulo* mo,const string& n){
+    if (mo->esito==0 && !mo->locali.count(n) && (mo->variabili.count(n) || mo->costanti.count(n) || mo->dichiarati.count(n) || mo->daFrom.count(n)))
+      chi->scontri[scritto]="import "+scritto+": module "+mo->nomeQ+" already has a name '"+n+"'";
+  };
+  for (size_t da=0;;) {
+    size_t p=scritto.find('.',da), p2=p==string::npos?p:scritto.find('.',p+1);
+    string n=scritto.substr(da,p==string::npos?p:p-da);
+    Modulo*& s=(*dove)[n];
+    if (p==string::npos) {
+      if (s && s->cartella && !s->reale) { for (auto& [f,x]:s->simboli) scontro(m,f); s->reale=m; }
+      else if (!s) s=m;
+      return;
+    }
+    if (!s || !s->cartella) {
+      theCartelle.emplace_back(new Modulo);
+      Modulo* c=theCartelle.back().get();
+      c->cartella=true; c->reale=s; c->di=chi;
+      string coda=scritto.substr(p), pieno=m->nomeQ;
+      c->nomeQ=pieno.size()>coda.size() && pieno.compare(pieno.size()-coda.size(),string::npos,coda)==0?pieno.substr(0,pieno.size()-coda.size()):scritto.substr(0,p);
+      s=c;
+    }
+    if (s->reale) scontro(s->reale,scritto.substr(p+1,p2==string::npos?p2:p2-p-1));
+    dove=&s->simboli;
+    da=p+1;
+  }
 }
 static Modulo* simboloDi(const string& n){
   if (n=="time" && theModuloTimer && nativiImportati.count(n)) return theModuloTimer;      // change modulo-time
@@ -12034,8 +12132,7 @@ static void leggiImportENomi(Modulo* m){
       case P_IMPORT: {
         auto it=m->importi.find(k);
         if (it!=m->importi.end()) for (const string& q:it->second) {
-          size_t d=q.find_last_of('.');
-          m->dichiarati.insert(d==string::npos?q:q.substr(d+1));
+          m->dichiarati.insert(q.substr(0,q.find('.')));
         }
         break;
       }
@@ -12072,10 +12169,11 @@ static void collegaImport(Modulo* n){
   for (auto& [k,nomi]:n->importi) {
     if (prg[k].code==P_IMPORT) {
       for (const string& q2:nomi) if (n->perNome.count(q2)) {
-        size_t d=q2.find_last_of('.');
-        n->simboli[d==string::npos?q2:q2.substr(d+1)]=n->perNome[q2];
+        // una cartella con il nome di un modulo nativo (math.x) non si modella: i suoi nomi restano sconosciuti
+        if (q2.find('.')!=string::npos && moduliNativiBI.count(q2.substr(0,q2.find('.')))) continue;
+        importaIn(n,q2,n->perNome[q2]);
         // il simbolo di un modulo interno e' un nome local di chi lo importa (change moduli-locali)
-        if (n->perNome[q2]->interno) n->locali.insert(d==string::npos?q2:q2.substr(d+1));
+        if (n->perNome[q2]->interno && q2.find('.')==string::npos) n->locali.insert(q2);
       }
     } else if (nomi[0]=="time" && theModuloTimer) {        // change modulo-time
       for (size_t i=1;i<nomi.size();i++) if (nomi[i]=="Timer") n->presi[nomi[i]]={theModuloTimer,nomi[i]};
@@ -12113,6 +12211,17 @@ static Modulo* caricaModulo(Modulo* m,const string& q){
     if (int r=ricerca::inRadici(q,radici,altro)) { rad=r; pcd=altro; completo=q; }
   }
   auto it=moduliLetti.find(pcd);
+  // il nome completo prima del file, come nell'interprete: il file puo' essere gia' letto con un altro nome
+  if (auto stesso=moduliPerNome.find(completo);it!=moduliLetti.end() && stesso!=moduliPerNome.end() && stesso->second!=it->second.get() &&
+      stesso->second->radice!=rad && !ricerca::stessoFile(stesso->second->percorso,pcd)) {
+    unique_ptr<Modulo>& u=moduliLetti[completo+" "+pcd];     // non e' un percorso: solo per tenerlo
+    if (!u) {
+      u.reset(new Modulo);
+      u->nomeQ=completo; u->radice=rad; u->percorso=pcd; u->esito=4; u->tab=new Tabelle;
+      u->errore="module "+completo+" is already loaded from "+stesso->second->percorso+", cannot load "+pcd;
+    }
+    return u.get();
+  }
   if (it!=moduliLetti.end()) return it->second.get();
   string conflitto;
   if (!radici.empty()) {
@@ -12265,6 +12374,7 @@ int main(int argc,char** argv){
     case 2: fprintf(stderr,"verify: %s: p-code version %s, expected " PCODE_VERSIONE "\n",fn.c_str(),versione.c_str()); return 2;
     case 3: fprintf(stderr,"verify: %s is not cpl2 p-code\n",fn.c_str()); return 2;
     case 4: fprintf(stderr,"verify: %s has errors\n",fn.c_str()); return 2;
+    case 5: fprintf(stderr,"verify: %s: compiled when 'import a.b' defined 'b' instead of 'a.b': recompile the source\n",fn.c_str()); return 2;
   }
   solver=solverOpzione?solverOpzione:"z3";
   if (!trovaSolver(solver)) { fprintf(stderr,"verify: solver not found: %s\n",solver.c_str()); return 2; }

@@ -1,0 +1,96 @@
+-- La scheda di un'attivita', in Model-View-Presenter: lo schermo visto dal presenter, e il presenter
+import modello
+
+class Schermo
+  event cambiato()
+  event accettare()
+  event lasciare()
+  func str! Nome() pure abstract              -- quello che c'e' scritto, com'e'
+  func str! Inizio() pure abstract
+  func str! Giorni() pure abstract
+  func str! Fatto() pure abstract
+  func str! Dopo() pure abstract
+  proc Mostra(str! nome, str! inizio, str! giorni, str! fatto, str! dopo) abstract
+  proc Gruppo(str! testo) abstract            -- giorni e fatto si calcolano dalle attivita' contenute
+  proc Avviso(str! testo) abstract
+  proc Chiudi() abstract
+end
+
+class Presenter
+  var modello.Progetto! doc
+  var modello.Attivita! a
+  var Schermo! view
+  var dict[any] valori                        -- la risposta: nil finche' non si accetta
+  proc Init(modello.Progetto! doc, modello.Attivita! a, Schermo! view)
+    this.doc := doc
+    this.a := a
+    this.view := view
+    var str! prima := ""
+    for each int! d in a.dopo
+      var modello.Attivita q := doc.Trova(d)
+      if q <> nil
+        prima := prima + iif(prima = "", "", ", ") + q.codice
+      end
+    end
+    view.Mostra(a.nome, modello.ScriviData(a.inizio), Str(a.giorni), Str(a.fatto), prima)
+    if a.figli.Len > 0
+      view.Gruppo(Str(modello.Lavorativi(a.da, a.fine)) + " giorni, " + Str(a.quanto) + "%: si calcolano da quello che contiene")
+    end
+  end
+  -- |i valori, che cosa non va|
+  func tuple[dict[any], str]! letti()
+    var str! errore := ""
+    var date inizio := modello.LeggiData(view.Inizio().Trim())
+    var int giorni := IntVal(view.Giorni())
+    var int fatto := IntVal(view.Fatto())
+    var array[int]! dopo := []
+    if inizio = nil and view.Inizio().Trim() <> ""
+      errore := "l'inizio è una data, giorno/mese/anno, o niente"
+    elseif giorni = nil
+      errore := "i giorni sono un numero"
+    elseif fatto = nil
+      errore := "il fatto è un numero da 0 a 100"
+    end
+    for each str! codice in codici(view.Dopo()) while errore = ""
+      var modello.Attivita q := doc.DaCodice(codice)
+      if q = nil
+        errore := "non c'è un'attività " + codice
+      elseif not (exists int! d in dopo : d = q.id)
+        dopo.Append(q.id)
+      end
+    end
+    var dict[any] v
+    if errore = ""
+      v := {"nome": view.Nome().Trim(), "inizio": inizio, "giorni": giorni, "fatto": fatto, "dopo": dopo}
+      errore := doc.Errore(a.id, v)
+    end
+    result := |v, errore|
+  end
+  func array[str]! codici(str! testo) pure    -- separati da virgole o spazi
+    result := []
+    var str! c := ""
+    for int i := 0 to testo.Len
+      var str! x := iif(i < testo.Len, testo.Substr(i, 1), ",")
+      if x <> "," and x <> " "
+        c := c + x
+      elseif c <> ""
+        result.Append(c)
+        c := ""
+      end
+    end
+  end
+  proc controlla() observer view.cambiato
+    view.Avviso(letti()[1])
+  end
+  proc accetta() observer view.accettare
+    var tuple[dict[any], str]! l := letti()
+    view.Avviso(l[1])
+    if l[1] = ""
+      valori := l[0]
+      view.Chiudi()
+    end
+  end
+  proc lascia() observer view.lasciare
+    view.Chiudi()
+  end
+end

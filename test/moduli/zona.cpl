@@ -3,10 +3,10 @@ import zona.base
 import zona.api
 import zona.sub
 from zona.base import calcola
-type base.punto punto
+type zona.base.punto punto
 func punto nuovo()
-  result := base.punto()
+  result := zona.base.punto()
 end
 func any interno()
-  result := base
+  result := zona.base
 end

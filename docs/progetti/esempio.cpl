@@ -1,0 +1,22 @@
+-- scrive sito.prog, un progetto d'esempio:  ./cpl2 --jit docs/progetti/esempio
+import modello
+var modello.Progetto! p := modello.Progetto(#2027-01-11#)
+p.nome := "Sito nuovo"
+proc metti(int! dove, bool! dentro, str! nome, int! giorni, int! fatto, array[int]! dopo)
+  var str! e := p.Aggiungi({"nome": nome, "inizio": nil, "giorni": giorni, "fatto": fatto, "dopo": dopo}, dove, dentro)
+  if e <> ""
+    raise(nome + ": " + e)
+  end
+end
+metti(0, false, "Analisi", 1, 0, [])                  -- 1
+metti(1, true, "Interviste", 3, 100, [])              -- 2
+metti(1, true, "Requisiti", 4, 50, [2])               -- 3
+metti(1, true, "Requisiti approvati", 0, 0, [3])      -- 4: una milestone
+metti(1, false, "Sviluppo", 1, 0, [4])                -- 5: tutto quello che contiene aspetta la 4
+metti(5, true, "Grafica", 5, 20, [])                  -- 6
+metti(5, true, "Pagine", 8, 0, [6])                   -- 7
+metti(5, true, "Archivio", 6, 0, [])                  -- 8
+metti(5, false, "Prove", 4, 0, [7, 8])                -- 9
+metti(9, false, "In linea", 0, 0, [9])                -- 10
+p.Salva("sito.prog")
+? "scritto sito.prog"

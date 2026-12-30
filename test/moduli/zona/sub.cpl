@@ -1,2 +1,2 @@
 import sub.x
-var int copia := x.v
+var int copia := sub.x.v

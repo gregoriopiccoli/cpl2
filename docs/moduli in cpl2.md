@@ -64,13 +64,13 @@ end
 -- main.cpl
 import geo.forme
 import contatore
-? forme.lati, " ", forme.area(1.0)
-var forme.Quadrato q := forme.Quadrato()
-? q.area(), " ", forme.colore.verde
-var forme.misure m := [1, 2]
+? geo.forme.lati, " ", geo.forme.area(1.0)
+var geo.forme.Quadrato q := geo.forme.Quadrato()
+? q.area(), " ", geo.forme.colore.verde
+var geo.forme.misure m := [1, 2]
 ? m
-forme.lati := 6
-? forme.lati
+geo.forme.lati := 6
+? geo.forme.lati
 contatore.incr()
 contatore.incr()
 ? contatore.n
@@ -94,11 +94,28 @@ carico contatore
 2. **Esegue il codice del modulo una sola volta**, nel suo contesto, la prima volta che un qualunque
    modulo lo importa. Gli import successivi, anche da altri moduli, trovano il modulo già pronto in una
    cache e non lo rieseguono.
-3. **Aggiunge un simbolo** al modulo che importa, con il nome dell'**ultimo componente**:
-   `import geo.forme` → `forme`; `import contatore` → `contatore`. Il simbolo vale il modulo stesso, ed
-   è una costante.
+3. **Aggiunge un simbolo** al modulo che importa, e il modulo si usa con **il nome scritto nell'`import`**:
+   `import contatore` → `contatore`; `import geo.forme` → `geo.forme`. Il simbolo è una costante.
 
 `import a, b.c` importa più moduli in una riga.
+
+**I nomi con il punto.** `import geo.forme` crea un `geo` che contiene il modulo `forme`; un altro import dalla stessa cartella
+aggiunge un modulo allo stesso `geo`:
+
+```
+import geo.forme
+import geo.altro
+? geo.Dict                       -- [altro,forme], in un ordine qualunque
+? geo.forme.lati, " ", geo.altro
+```
+
+- `geo` contiene **solo quello che questo modulo ha importato**: è suo, un altro modulo ha il proprio. `geo.nonce` →
+  `no module geo.nonce has been imported`.
+- **Se c'è anche `geo.cpl`**, `import geo` e `import geo.forme`, in qualunque ordine, si sommano: `geo.x` è un nome del modulo `geo`,
+  `geo.forme` il modulo nella cartella. Se il modulo `geo` ha già un suo nome `forme`, il secondo dei due import è un errore:
+  `import geo.forme: module geo already has a name 'forme'`.
+- Per un nome più corto si assegna il modulo a una variabile, `var any f := geo.forme`, o si prendono i nomi con `from`. Di una classe
+  si può fare un alias: `type geo.forme.Quadrato Quadrato`.
 
 ### 2.2 Accesso qualificato
 
@@ -106,18 +123,18 @@ Attraverso il simbolo si raggiungono tutti i nomi del modulo:
 
 | scrittura | significato |
 |---|---|
-| `forme.lati` | legge la variabile del modulo |
-| `forme.lati := 6` | la **scrive**: il cambiamento è visto da tutti, il modulo è uno solo |
-| `forme.area(1.0)` | chiama una funzione del modulo |
-| `forme.Quadrato()` | crea un'istanza di una sua classe |
-| `var forme.Quadrato q`, `var forme.misure m` | usa una sua classe o un suo tipo come tipo |
-| `class Mia(forme.Quadrato)` | deriva da una sua classe |
-| `forme.colore.verde` | un valore di una sua enum |
+| `geo.forme.lati` | legge la variabile del modulo |
+| `geo.forme.lati := 6` | la **scrive**: il cambiamento è visto da tutti, il modulo è uno solo |
+| `geo.forme.area(1.0)` | chiama una funzione del modulo |
+| `geo.forme.Quadrato()` | crea un'istanza di una sua classe |
+| `var geo.forme.Quadrato q`, `var geo.forme.misure m` | usa una sua classe o un suo tipo come tipo |
+| `class Mia(geo.forme.Quadrato)` | deriva da una sua classe |
+| `geo.forme.colore.verde` | un valore di una sua enum |
 
 - **Costanti.** Le costanti e i nomi dichiarati di un modulo (funzioni, classi, enum, tipi, simboli di
-  import) non si assegnano da fuori: `forme.PI := 3.0` → `PI: a constant cannot be assigned`,
-  `forme.area := 1` → `area: a constant cannot be assigned`.
-- **Nomi inesistenti.** Un nome che il modulo non ha è un errore: `forme.nonce` → `nonce name not
+  import) non si assegnano da fuori: `geo.forme.PI := 3.0` → `PI: a constant cannot be assigned`,
+  `geo.forme.area := 1` → `area: a constant cannot be assigned`.
+- **Nomi inesistenti.** Un nome che il modulo non ha è un errore: `geo.forme.nonce` → `nonce name not
   found`.
 
 **Una costante è profonda.** `const` (anche `var ... const`) non solo impedisce di riassegnare il nome:
@@ -150,7 +167,7 @@ Non esiste `import *`. Un nome si nasconde a chi importa con `local` (sezione 2.
 ### 2.3 Le funzioni restano del loro modulo
 
 Una funzione o una classe di un modulo vede **i nomi del modulo in cui è scritta**, da chiunque sia
-chiamata. In `forme.area` il nome `PI` è sempre il `PI` di `geo.forme`, anche se chi chiama ha un suo
+chiamata. In `geo.forme.area` il nome `PI` è sempre il `PI` di `geo.forme`, anche se chi chiama ha un suo
 `PI`. Lo stesso vale per i metodi di una classe importata, anche quando sono ereditati da una classe di
 un altro modulo.
 
@@ -159,8 +176,7 @@ un altro modulo.
 - **Solo al livello del modulo.** Dentro una funzione, un metodo o un `try` è un errore di sintassi.
   Di solito si mette in testa al file, ma si può scrivere più avanti: il modulo viene caricato quando
   l'esecuzione arriva all'`import`.
-- **Nomi unici.** Il simbolo è un nome come gli altri: due import con lo stesso ultimo componente, o un
-  import con il nome di una variabile, sono l'errore `contatore: name already in context`. Anche
+- **Nomi unici.** Il simbolo è un nome come gli altri: un import con il nome di una variabile è l'errore `contatore: name already in context`. Anche
   importare due volte lo stesso modulo nello stesso file dà questo errore.
 
 ### 2.5 Nomi locali: `local`
@@ -214,9 +230,9 @@ end
 -- geo.cpl, accanto alla cartella geo/: la facciata
 import geo.base
 from geo.base import calcola       -- espone una func
-type base.punto punto              -- espone una classe
+type geo.base.punto punto          -- espone una classe
 func punto nuovo()
-  result := base.punto()
+  result := geo.base.punto()
 end
 ```
 
@@ -226,7 +242,7 @@ import geo
 ? geo.calcola(4)                   -- 8
 var geo.punto p := geo.nuovo()
 ? p                                -- <instance of geo.base.punto>
-? geo.base                         -- errore: base is local to module geo
+? geo.geo.base                     -- errore: base is local to module geo
 import geo.base                    -- errore: module geo.base is local to geo
 ```
 
@@ -243,7 +259,8 @@ le sta accanto:
 
 - **L'errore viene prima di eseguire il modulo**, anche se altri lo hanno già caricato. `verify` lo segnala senza eseguire
   (`import geo.base refuted`). Il compilatore non lo vede: compila un file alla volta.
-- **Il simbolo è `local` da solo**: in `geo` si scrive `base.x`, da fuori `geo.base` e `from geo import base` sono errori.
+- **Resta di chi lo importa**: in `geo` si scrive `geo.base.x`; da fuori non si raggiunge, neanche passando dal `geo` che sta dentro il
+  modulo `geo`.
 - **I valori possono uscire.** Un'istanza di una classe interna si può restituire e usare; per dichiarare una variabile di quel
   tipo la facciata deve esporre la classe con `type`. `Retrieve` rilegge le istanze delle classi interne.
 - **Le prove del gruppo** si mettono nella cartella: `./cpl2 geo/prova` può importare `base`, perché la cartella è
@@ -1103,7 +1120,7 @@ Un file `geo/math.cpl` si importa da fuori, con `import geo.math`.
 - errori, `e.Module()` e stampe mostrano il nome completo: `geo.base:3: ...`, `<module geo.base>`,
   `<instance of geo.base.punto>`. Solo `import failed: base` riporta il nome scritto nell'`import`.
 
-Il simbolo resta l'ultimo componente: dopo `import base` in `geo/api` si scrive `base.x`.
+Nel codice si usa il nome scritto nell'`import`: dopo `import base`, in `geo/api` si scrive `base.x`.
 
 **La libreria e `--path`.** Se la cartella del modulo che importa non ha il file, la ricerca prosegue, nell'ordine:
 
@@ -1158,7 +1175,7 @@ controlla i nomi `q.x` e `from q import x`; un modulo che manca è l'obbligo `im
 
 ### 7.3 Moduli e prestazioni
 
-L'accesso qualificato (`forme.lati`) usa una cache in linea nel p-code: la prima volta si cerca il nome,
+L'accesso qualificato (`geo.forme.lati`) usa una cache in linea nel p-code: la prima volta si cerca il nome,
 le successive si va diretti alla sua posizione.
 
 ---

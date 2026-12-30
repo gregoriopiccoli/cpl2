@@ -1598,7 +1598,9 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
 	// fino alla 0.0.3 Write di File e Socket non andava a capo (change write-a-capo)
 	bool v002=strcmp(line,"#cpl20.0.2")==0;
 	bool v003=v002 || strcmp(line,"#cpl20.0.3")==0;
-	if (header.compare(line)!=0 && !v003){
+	// fino alla 0.0.4 import geo.base creava il simbolo base: un file che lo fa va ricompilato (change import-con-punti)
+	bool v004=v003 || strcmp(line,"#cpl20.0.4")==0, puntato=false;
+	if (header.compare(line)!=0 && !v004){
 	  if (strncmp(line,"#cpl2",5)==0)                     // p-code cpl2 di un'altra versione (change formato-call)
 		cerr << fn << ": p-code version " << (line+5) << ", expected " PCODE_VERSIONE << endl;
 	  else
@@ -1615,6 +1617,16 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
       if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
+      if (v004) {
+        if (code==P_IMPORTIDX) puntato=true;
+        else if (code==P_IMPORT && puntato) {
+          release();
+          prg.push_back(new pcodePCodeEnd(0));
+          cerr << fn << ": compiled when 'import a.b' defined 'b' instead of 'a.b': recompile the source" << endl;
+          return 0;
+        }
+        else if (code==P_FROM) puntato=false;
+      }
       pcode* p;
       // un codice libero: era di un pcode che non c'e' piu'. DELEGATE ha il numero di DIV e PROMISED
       // quello di OLD, che non avevano operando
@@ -1726,6 +1738,48 @@ public:
 	throw domain_error(getName()+": names of a native module cannot be assigned");
   }
 };
+
+// change import-con-punti: import geo.base crea in chi importa il simbolo geo, una cartella che contiene il modulo base;
+// import geo.altro ci aggiunge altro. E' di chi importa: un altro modulo vede solo i suoi import. Se chi importa ha
+// importato anche il modulo geo, la cartella lo avvolge: i suoi nomi e quelli dei moduli dentro, che non possono coincidere
+class cartellaObj: public contextObj {
+  string name;
+  contextObj* di;                                        // il modulo che importa
+public:
+  moduleObj* modulo=nullptr;
+  cartellaObj(const string& n,contextObj* d):contextObj(nullptr),name(n),di(d){}
+  virtual void trace(Tracer& t) override {t(modulo);t(di);contextObj::trace(t);}
+  virtual contextObj* contestoPosizionale() override {return nullptr;}   // LOADX e STOREX passano da load e store
+  virtual string getName() const override {return name;}
+  virtual string print() const override {return "<module "+name+">";}
+  // il valore di un nome, nullptr se non c'e'. Un modulo interno lo raggiunge solo il codice di chi l'ha importato
+  obj* cerca(int intern) const;
+  bool daChiImporta() const;
+  [[noreturn]] void manca(int intern) const {
+	throw domain_error("no module "+name+"."+theStringIntern.get(intern)+" has been imported");
+  }
+  virtual obj* load(int intern) override {
+	if (obj* o=cerca(intern)) return o;
+	if (modulo==nullptr) manca(intern);
+	return modulo->load(intern);
+  }
+  virtual void store(int intern,obj* value) override {
+	cerca(intern);                                         // un nome local
+	if (posizioneDi(intern)>=0) erroreCostante(intern);
+	if (modulo==nullptr) manca(intern);
+	modulo->store(intern,value);
+  }
+  virtual void nomiDefiniti(vector<int>& n) const override {
+	bool suo=daChiImporta();
+	for (int p=0;p<dimensione();p++) if (suo || !localeSlot(p)) n.push_back(nomeSlot(p));
+	if (modulo!=nullptr) modulo->nomiDefiniti(n);
+  }
+};
+// il modulo di un simbolo di import, anche avvolto da una cartella
+static moduleObj* moduloDi(obj* o){
+  if (auto* c=dynamic_cast<cartellaObj*>(o)) return c->modulo;
+  return dynamic_cast<moduleObj*>(o);
+}
 
 class sys {
 public:
@@ -10341,6 +10395,73 @@ void pcodeImportIdx::exec(interp& interpreter) const {
   interpreter.sp--;
 }
 
+bool cartellaObj::daChiImporta() const {return interpCorrente!=nullptr && interpCorrente->prg!=nullptr && interpCorrente->prg->modulo==di;}
+obj* cartellaObj::cerca(int intern) const {
+  int p=posizioneDi(intern);
+  if (p>=0) {
+	if (localeSlot(p) && !daChiImporta()) erroreLocale(intern,di);
+	return slot(p);
+  }
+  if (modulo==nullptr) return nullptr;
+  p=modulo->posizioneDi(intern);
+  if (p>=0 && modulo->localeSlot(p)) erroreLocale(intern,modulo);
+  return p>=0?modulo->slot(p):nullptr;
+}
+
+// il simbolo di un import (change import-con-punti): dentro c il primo componente del nome vale il modulo, o la cartella
+// con dentro il resto. Un nome gia' presente (anche lo stesso modulo importato due volte) e' "name already in context"
+static void importaIn(contextObj* c,contextObj* chi,const string& scritto,moduleObj* m){
+  size_t da=0;
+  auto scontro=[&](moduleObj* mo,const string& n){
+	int p=mo->posizioneDi(theStringIntern.add(n));
+	if (p>=0 && !mo->localeSlot(p))
+	  throw domain_error("import "+scritto+": module "+mo->getName()+" already has a name '"+n+"'");
+  };
+  for (;;) {
+	size_t dot=scritto.find('.',da);
+	string n=scritto.substr(da,dot==string::npos?dot:dot-da);
+	int nome=theStringIntern.add(n), pos=c->posizioneDi(nome);
+	cartellaObj* k=pos<0?nullptr:dynamic_cast<cartellaObj*>(c->slot(pos));
+	if (k==nullptr && pos>=0 && dot!=string::npos && c->costanteSlot(pos) && c->tipoSlot(pos)==(obj*)theNil)
+	  if (moduleObj* mo=dynamic_cast<moduleObj*>(c->slot(pos))) {      // import geo, poi import geo.base: geo si avvolge
+		size_t dopo=scritto.find('.',dot+1);
+		scontro(mo,scritto.substr(dot+1,dopo==string::npos?dopo:dopo-dot-1));
+		k=new cartellaObj(mo->getName(),chi);
+		k->modulo=mo;
+		c->setSlot(pos,k);
+	  }
+	if (dot==string::npos) {
+	  if (k!=nullptr && k->modulo==nullptr) {              // import geo.base, poi import geo
+		for (int p=0;p<k->dimensione();p++) scontro(m,theStringIntern.get(k->nomeSlot(p)));
+		k->modulo=m;
+		if (m->interno()) c->marcaFlag(pos,layout::FLAG_LOCALE);
+		return;
+	  }
+	  c->add(nome,theNil,m);
+	  c->marcaCostanteNome(nome);                          // il simbolo di un import e' costante
+	  // il simbolo di un modulo interno non esce da chi lo importa (change moduli-locali)
+	  if (m->interno()) c->marcaFlag(c->posizioneDi(nome),layout::FLAG_LOCALE);
+	  return;
+	}
+	if (k==nullptr) {
+	  // il nome completo della cartella: quello del modulo senza i componenti che seguono
+	  // (o quello scritto, se il modulo e' gia' caricato da un'altra radice con un altro nome)
+	  string pieno=m->getName(), coda=scritto.substr(dot);
+	  if (pieno.size()>coda.size() && pieno.compare(pieno.size()-coda.size(),string::npos,coda)==0) pieno.resize(pieno.size()-coda.size());
+	  else pieno=scritto.substr(0,dot);
+	  lockgc_ptr<cartellaObj> nuova{new cartellaObj(pieno,chi)};
+	  c->add(nome,theNil,nuova.get());
+	  c->marcaCostanteNome(nome);
+	  k=nuova.get();
+	} else if (k->modulo!=nullptr) {
+	  size_t dopo=scritto.find('.',dot+1);
+	  scontro(k->modulo,scritto.substr(dot+1,dopo==string::npos?dopo:dopo-dot-1));
+	}
+	c=k;
+	da=dot+1;
+  }
+}
+
 void pcodeImport::exec(interp& interpreter) const {
   // l'operando è il numero di nomi generati dalla lista import
   int n=value;
@@ -10354,16 +10475,7 @@ void pcodeImport::exec(interp& interpreter) const {
     // carica il modulo, se non ancora presente 
     moduleObj* modctx=theSys.loadModule(modname,interpreter.prg->modulo);
     if (modctx==nullptr) throw domain_error("import failed: " + modname);
-    // crea il simbolo del modulo con il nome locale (ultimo componente)
-    size_t dot = modname.find_last_of('.');
-    string localName = dot == string::npos ? modname : modname.substr(dot+1);
-    // un nome locale gia' presente (anche lo stesso modulo importato due volte) e' l'errore
-    // "name already in context" di add
-    int simbolo=theStringIntern.add(localName);
-    interpreter.context->add(simbolo, theNil, modctx);
-    interpreter.context->marcaCostanteNome(simbolo);         // il simbolo di un import e' costante
-    // il simbolo di un modulo interno non esce da chi lo importa (change moduli-locali)
-    if (modctx->interno()) interpreter.context->marcaFlag(interpreter.context->posizioneDi(simbolo),layout::FLAG_LOCALE);
+    importaIn(interpreter.context,interpreter.prg->modulo,modname,modctx);
   }
   for (int j=0;j<n;j++) {
     interpreter.stack.pop_back();
@@ -10585,6 +10697,7 @@ static bool printComune(obj* o,int iPrint){
   if (o==(obj*)theNil || dynamic_cast<inheritedObj*>(o)!=nullptr) return false;
   if (instanceObj* i=dynamic_cast<instanceObj*>(o))
 	return i->posizioneNelLayout(iPrint)<0 && i->classe()->accessori.count(iPrint)==0;
+  if (cartellaObj* c=dynamic_cast<cartellaObj*>(o)) return c->cerca(iPrint)==nullptr;
   if (contextObj* c=dynamic_cast<contextObj*>(o)) return c->posizioneNelLayout(iPrint)<0;
   if (enumType* e=dynamic_cast<enumType*>(o)) return !e->haValore(iPrint);
   return true;
@@ -12148,7 +12261,7 @@ void pcodeEvent::exec(interp& interpreter) const {
 static elencoOsservatori** elencoDi(obj* v){
   if (v==nullptr || v==(obj*)theNil) return nullptr;
   if (auto* i=dynamic_cast<instanceObj*>(v)) return &i->osservatori;
-  if (auto* m=dynamic_cast<moduleObj*>(v)) return &m->osservatori;
+  if (auto* m=moduloDi(v)) return &m->osservatori;
   return nullptr;
 }
 static void collegaOsservatore(obj* osservato,obj* chi,const osservazione& o){
@@ -12287,12 +12400,30 @@ pcodeObserver::pcodeObserver(const string& s):spcode(s){
   if (c.empty()) {c=b;b=a;a="";}                          // in testa al corpo
   proc=a.empty()?-1:theStringIntern.add(a);var=theStringIntern.add(b);evento=theStringIntern.add(c);
 }
+// il valore di v in observer v.e di una proc del modulo m; v puo' essere un modulo importato con i punti
+static obj* osservatoNome(contextObj* m,int v){
+  int p=m->posizioneDi(v);
+  if (p>=0) return m->slot(p);
+  const string t=theStringIntern.get(v);
+  obj* o=m;
+  for (size_t da=0;t.find('.')!=string::npos;) {
+	size_t dot=t.find('.',da);
+	int n=theStringIntern.add(t.substr(da,dot==string::npos?dot:dot-da));
+	contextObj* c=dynamic_cast<contextObj*>(o);
+	if (c==nullptr || (o!=m && dynamic_cast<cartellaObj*>(o)==nullptr) || (p=c->posizioneDi(n))<0) return nullptr;
+	o=c->slot(p);
+	if (dot==string::npos) return moduloDi(o);
+	da=dot+1;
+  }
+  return nullptr;
+}
 // nel corpo di un osservatore, comunque lo si chiami: il pre dell'evento, con i parametri ricevuti. Non si controlla se
 // l'osservato e' nil, o se il pre nomina un parametro che l'osservatore tralascia (la stessa regola e' in verify.cpp)
 __attribute__((noinline)) static void preDellEvento(interp& in,int var,int evento){
   contextObj* c=in.context;
   obj* t=c->istanzaThis();
-  obj* v=t!=nullptr?static_cast<instanceObj*>(t)->loadDirect(var):in.prg->modulo->loadDirect(var);
+  obj* v=t!=nullptr?static_cast<instanceObj*>(t)->loadDirect(var):osservatoNome(in.prg->modulo,var);
+  if (cartellaObj* k=dynamic_cast<cartellaObj*>(v)) v=k->modulo;
   if (v==nullptr || v==(obj*)theNil) return;
   auto* i=dynamic_cast<instanceObj*>(v);
   contextObj* dove=i!=nullptr?static_cast<contextObj*>(i->classe()):static_cast<contextObj*>(v);
@@ -12333,8 +12464,9 @@ void pcodeObserver::exec(interp& interpreter) const {
   string n=theStringIntern.get(proc),v=theStringIntern.get(var),e=theStringIntern.get(evento),chi="module "+m->getName();
   auto errore=[&](const string& x){throw domain_error(chi+": "+n+" cannot observe "+v+"."+e+": "+x);};
   int q=m->posizioneDi(var);
-  if (q<0) errore(v+" is not declared");
-  if (auto* mo=dynamic_cast<moduleObj*>(m->slot(q)); mo!=nullptr && m->costanteSlot(q)) {   // import x: x.evento
+  obj* chiOsserva=osservatoNome(m,var);
+  if (chiOsserva==nullptr) errore(v+" is not declared");
+  if (auto* mo=moduloDi(chiOsserva); mo!=nullptr && (q<0 || m->costanteSlot(q))) {   // import x: x.evento
 	int k=mo->posizioneDi(evento);
 	if (k<0 || !eEvento(mo->slot(k))) errore("module "+mo->getName()+" has no event "+e);
 	controllaFirmaOsservatore(p,static_cast<const procObj*>(mo->slot(k)),errore);
@@ -12347,7 +12479,7 @@ void pcodeObserver::exec(interp& interpreter) const {
 	osservataSessione(m,var);
   }
   m->osserva.push_back(o);
-  collegaOsservatore(m->slot(q),m,o);
+  collegaOsservatore(chiOsserva,m,o);
 }
 
 void pcodeEndClass::exec(interp& interpreter) const {

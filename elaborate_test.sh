@@ -243,7 +243,7 @@ caso_infinito(){
 }
 caso_file(){
   mkdir geo; printf 'import file\nproc scrivi()\n  var file.File f := file.File()\n  f.Open("scritto.txt", "w")\n  f.WriteLine("a")\n  f.Close()\nend\n' > geo/base.cpl
-  printf 'import geo.base\nbase.scrivi()\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n' > m.cpl; cp m.cpl prima
+  printf 'import geo.base\ngeo.base.scrivi()\nfunc int! f(int! n)\n  =? "n piu uno"\n  result := n + 1\nend\n' > m.cpl; cp m.cpl prima
   printf 'verdict ok\nafter test f(1) = 2\n' > r1
   el m.cpl; uguale rc 1 $rc; contiene motivo "not run: the program uses the module file" "$out"; uguale file "$(cat prima)" "$(cat m.cpl)"
   rm q*; el --run m.cpl; uguale "run rc" 0 $rc; contiene run '" ok #' "$(cat m.cpl)"; uguale "scritto altrove" "" "$(ls scritto.txt 2>/dev/null)"

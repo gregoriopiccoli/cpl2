@@ -93,13 +93,13 @@ fromid_list(N) ::= fromid_list(P) COMMA ID(value). {N = P+1;emit_s(P_IMPORTID,va
 fromid_list(N) ::= ID(value).                     {N = 1;emit_s(P_IMPORTID,value);scopeDichiara(sState,value);scopeDichiaraEsterno(sState,value);dispose(&value);}
 
 %type importid_list {int}
-importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;scopeDichiara(sState,I);nomeCostante(sState,I);effettiModulo(sState,I);dispose(&I);}
-importid_list(N) ::= importid(I).                 {N = 1;scopeDichiara(sState,I);nomeCostante(sState,I);effettiModulo(sState,I);dispose(&I);}
+importid_list(N) ::= importid_list(P) COMMA importid(I). {N = P+1;importDichiara(sState,I);dispose(&I);}
+importid_list(N) ::= importid(I).                 {N = 1;importDichiara(sState,I);dispose(&I);}
 
-// il valore di importid e' l'ultimo componente del nome: e' il simbolo che IMPORT crea nel contesto
+// il valore di importid e' il nome intero, con i punti: IMPORT ne crea il primo componente (change import-con-punti)
 %type importid {char*}
 importid(N) ::= ID(value).                        {emit_s(P_IMPORTID,value);N=value;}
-importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);dispose(&P);N=value;}
+importid(N) ::= importid(P) DOT ID(value).        {emit_s(P_IMPORTIDX,value);N=nomePuntato(P,value);}
 
 // --- funzioni, procedure ed eventi ---
 
@@ -187,7 +187,11 @@ eff_lista ::= QUESTIONMARK.                       {effettiNome(sState,"?");}
 eff_lista ::= eff_nomi.
 eff_nomi ::= eff_nome.
 eff_nomi ::= eff_nomi COMMA eff_nome.
-eff_nome ::= ID(value).                           {effettiNome(sState,value);dispose(&value);}
+eff_nome ::= nome_puntato(value).                 {effettiNome(sState,value);dispose(&value);}
+// geo.base: un modulo importato con i punti (change import-con-punti)
+%type nome_puntato {char*}
+nome_puntato(N) ::= ID(value).                    {N=value;}
+nome_puntato(N) ::= nome_puntato(P) DOT ID(value). {N=nomePuntato(P,value);}
 // change attributi-negli-effetti: un attributo dell'istanza, o tutti
 eff_nome ::= eff_this.                            {effettiThis(sState,"");}
 eff_nome ::= eff_this DOT ID(value).              {effettiThis(sState,value);dispose(&value);}
@@ -195,7 +199,7 @@ eff_this ::= THIS.                                {effettiThisApri(sState);}
 
 observer ::=.
 // change eventi: la proc gira quando l'oggetto che sta in v emette e
-observer ::= OBSERVER ID(v) DOT ID(e).            {osservatoreFirma(sState,v,e);dispose(&v);dispose(&e);}
+observer ::= OBSERVER nome_puntato(v) DOT ID(e).          {osservatoreFirma(sState,v,e);dispose(&v);dispose(&e);}
              
              
 pardecl_list ::= .

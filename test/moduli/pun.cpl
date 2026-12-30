@@ -1,0 +1,9 @@
+var int v := 1
+var int nascosto := 2 local
+event e(int n)
+proc suona(int n)
+  e(n)
+end
+class C
+  var int k := 9
+end

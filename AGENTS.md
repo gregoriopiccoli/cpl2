@@ -181,11 +181,11 @@ make                # -> cpl2, cpl2-comp, cpl2-asm, runtest, cpl2-verify, cpl2-e
   `parse()` writes out with `emit_flush()` at the end of each source. `emit_pos()` and
   `emit_rotate(from,mid)` let a grammar action move already-emitted p-code (the array
   comprehension uses it). Anything that writes to `emit_out` directly would land out of order.
-- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.4` (`0.0.2` from change formato-call,
-  `0.0.3` from change const-profondo, `0.0.4` from change write-a-capo). The version
+- `.pcd` header is `#cpl2` + the p-code version, `#cpl20.0.5` (`0.0.2` from change formato-call,
+  `0.0.3` from change const-profondo, `0.0.4` from change write-a-capo, `0.0.5` from change import-con-punti). The version
   is one macro, `PCODE_VERSIONE` in `pcodes.h`, used by `parse()` (`emit_ver`), `loadPcd`, `verify`
   and `--jit`: change it there only. A first line starting with `#cpl2` but naming another version
-  is `<file>: p-code version 0.0.1, expected 0.0.4` (interpreter: exit 1, `import failed` for a
+  is `<file>: p-code version 0.0.1, expected 0.0.5` (interpreter: exit 1, `import failed` for a
   module; `verify`: `verify: <file>: ...`, exit 2); any other first line is `<file>: not a compiled
   cpl2 file` (interpreter) / `is not cpl2 p-code` (`verify`). **Rule from 0.0.2 on: whoever changes the p-code format bumps
   `PCODE_VERSIONE` and the interpreter must keep running the earlier versions** — see "Constraint:
@@ -1431,14 +1431,20 @@ modules, passes `--path` on and reads their p-code for `cercaPericolosi` (`guard
 against a Python model, interpreter and `verify` compared: `SEME=2 GIRI=500` for others). Not tried on Windows. Manual: `docs/moduli in cpl2.md` 7.1. Spec:
 `openspec/specs/module-search` (plus requirements in `interpreter-modules`, `jit-compilation`, `value-serialization`, `contract-verifier`, `elaborate-tool`, `local-modules`); the change is archived as `2026-12-27-cartella-lib` with one open task, the check on Windows.
 
+**Imports with dots** (change import-con-punti; owner's decision, 2026-12-30): `import geo.base` makes the module usable as `geo.base` (it used to be the symbol `base`): the importer gets the constant `geo`, a `cartellaObj` holding `base`; `import geo.altro` adds to the same one. It belongs to
+the importer. If the module `geo` is imported too, in any order, the `cartellaObj` wraps it (`modulo`): names of both, and a clash is `import geo.base: module geo already has a name 'base'` (`importaIn`). **An import symbol may now be a `cartellaObj`, not a `moduleObj`: use `moduloDi`.** An internal module inside it is reached only
+by the code of its importer (`daChiImporta`). `observer geo.base.e`, `reads geo.base` take the dotted name (`nome_puntato`); `from` is unchanged. P-code `0.0.5`, same pcodes: a `.pcd` up to `0.0.4` with a dotted `import` is rejected (`compiled when 'import a.b' defined 'b' instead of 'a.b': recompile the source`; `--jit` recompiles it), the
+others run as before. `verify`: a `Modulo` with `cartella`, `reale`, `di`, built by its own `importaIn` (**change both**); whoever uses `Val::simbolo` passes through `nomeDiCartella`, a written dotted name through `moduloScritto`. In the compiler `importDichiara` declares the first component once. Not done: `import a.b as x`. Tests:
+`moduli_test.sh` (`punti*`, `pun/`), the random layouts of `lib_test.py`, whose model has the symbols too. Manual: `docs/moduli in cpl2.md` 2.1. Spec: `interpreter-modules` (plus requirements in `interpreter-pcodes`, `pcode-format`, `local-modules`, `contract-verifier`, `function-effects`, `event-observers`, `native-modules`); the change is archived as `2026-12-30-import-con-punti`.
+
 **Local modules** (change moduli-locali): `module local` (also `module local native auto`; first statement, not with `--repl`;
 `moduloLocale` in `parser.c`) emits `MODULE_LOCAL` (164, no operand, a no-op) at the start of the p-code; `loadPcd` sets
 `pcodeProgram::locale` (`moduleObj::interno()`). No version bump: other sources emit the same p-code. `IMPORT`/`FROM` pass the
 importer (`interpreter.prg->modulo`) to `sys::loadModule(name, chi)`; `controllaModuloLocale` allows it when the module's
 directory (`pre`, full name up to the last dot) is `theSys.prefisso` (same directory) or the importer's full name (the façade
 `geo.cpl` of `geo/`), else `module geo.base is local to geo`: checked on every import, cached modules too, before running or
-caching it. `Retrieve` passes no importer: no check. The symbol of a local module gets `FLAG_LOCALE` in the importer, so
-`geo.base`, `from geo import base` and `Dict` follow the rules of local names; `from geo.base import f` and `type base.punto
+caching it. `Retrieve` passes no importer: no check. The symbol of a local module gets `FLAG_LOCALE` in the importer (or in its `cartellaObj`), so
+it follows the rules of local names; `from geo.base import f` and `type geo.base.punto
 punto` expose names. The directory is relative to the main program: `./cpl2 geo/prova` may import `base`. Imports only go
 down, so a module in `geo/sub/` cannot reach `geo/base` at all. `verify`: `Modulo::interno`, a fixed `import geo.base refuted`
 with the interpreter's message, the symbol in `Modulo::locali`; read modules are not verified, so their own forbidden imports
@@ -2792,7 +2798,8 @@ keys against a model that keeps one flat string (`SEME=2 GIRI=40` for others) an
 **`tui.Canvas`** (change tui-canvas): a work area with shapes (`Shape`, to derive: `Measure`, pure `Draw`) and lines between them (`Link`, a `Shape` too, drawn by the `Canvas`, which joins the lines meeting in a cell). Undo keeps deep copies: **`Checkpoint` puts the copy aside and keeps the live objects**, so the shape being
 dragged or edited stays the one on the screen; after `Undo` the shapes are other objects. So a `Shape` must not refer to the window or the `Canvas`. A click on a selected shape emits `opened` at the `release`, if it was not dragged. Layers: `container` shapes, lines, the others (`tui_strato`; the model in `tui_test.py` repeats it). `HOLE` is
 transparent. Every position goes through `tui_pos` before a sum (else `verify` refutes it). Example: `docs/casi uso con tui.cpl`, a use case editor, whose files are a list of dicts. Tests: `test/tui_tela.cpl`; in `tui_test.py` random mouse and keys against a model, every line followed cell by cell, the editor on real files.
-Not done: lines around the shapes, copying shapes, scrolling while dragging past the border. Manual: `docs/tui in cpl2.md` 2.2. Spec: `tui-library`; the change is archived as `2026-12-29-tui-canvas`.
+Not done: lines around the shapes, copying shapes, scrolling while dragging past the border. Manual: `docs/tui in cpl2.md` 2.2. Spec: `tui-library`; the change is archived as `2026-12-29-tui-canvas`. Another example, in several modules: `docs/progetti/` (work breakdown structure and Gantt chart, `LEGGIMI.md`), whose architecture `progetti.arch` is checked by
+`docs/architettura/verifica`; tests: its `prova.cpl`, and the end of `tui_test.py`.
 
 **The library `sqlite`** (change libreria-sqlite): `lib/sqlite.cpl` with its C++ in `lib/sqlite.cpp` (`native link "sqlite3"`), no language change. `DB(file, readonly, timeout, foreign_keys)` only describes, `Connect()` gives a `Connection` (`Query[T]`, `Exec`, `Uses`, `Close`); `ResultSet[T]` reads one row at a time
 (`Next`, `Eof`, `Close`: an `Iterable[T]`; `Columns`), each row a new `T()` filled by column name with `StoreAttr`, or a dict when `T` is one. A column without attribute is an error of `Query` (`AttrType` on a sample). `converti` turns ints into `bool` and texts into dates only when the value does not fit the attribute's type.

@@ -3,4 +3,4 @@ import file
 var file.File f := file.File()
 f.Open("corto.txt")
 var any p := f.Retrieve()
-? p, " ", (p is base.punto)
+? p, " ", (p is geo.base.punto)

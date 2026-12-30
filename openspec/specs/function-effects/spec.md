@@ -23,7 +23,7 @@ ciascuna una volta sola. La lista e' `nil`, `?` o uno o piu' nomi separati da vi
 
 ### Requirement: I nomi delle liste
 
-Ogni nome semplice SHALL essere una variabile del modulo, anche dichiarata dopo o presa con `from`, o un modulo importato non nativo. Altrimenti il
+Ogni nome SHALL essere una variabile del modulo, anche dichiarata dopo o presa con `from`, o un modulo importato non nativo, scritto come nell'`import` (`geo.base`). Altrimenti il
 compilatore SHALL dare l'errore `'x' is not a variable of this module nor an imported module`. Gli attributi si scrivono con `this`.
 
 #### Scenario: costante

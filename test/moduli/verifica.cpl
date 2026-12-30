@@ -2,15 +2,15 @@ import a.uno
 import b.due
 import geo.base
 import geo.api
-? uno.prova(1), " ", due.prova(-1)
-var base.punto p := base.punto()
-? api.leggiPunto(base.punto())
+? a.uno.prova(1), " ", b.due.prova(-1)
+var geo.base.punto p := geo.base.punto()
+? geo.api.leggiPunto(geo.base.punto())
 proc sbaglia1()
-  ? due.prova(1)
+  ? b.due.prova(1)
 end
 proc sbaglia2()
-  ? uno.prova(-1)
+  ? a.uno.prova(-1)
 end
 proc sbaglia3()
-  ? base.nonce
+  ? geo.base.nonce
 end

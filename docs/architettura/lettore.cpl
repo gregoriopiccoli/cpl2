@@ -14,6 +14,7 @@ class Nodo
   var str! nome := ""
   var int! n := 0
   var array[str]! basi := []          -- pattern: le basi; occorrenza: i pattern; con il parametro: Weak[Articoli]
+  var str! famiglia := ""             -- occurrence Casi(ConItem) of ...: da quale occorrenza deriva
   var str! perChi := ""               -- concept ... for X
   var int! parametri := 0
   var str! tipoPar := ""              -- pattern [Entity owner] Weak
@@ -127,6 +128,10 @@ proc apri(array[str]! t, int! n, array[Nodo]! pila)
       x.perChi := iif(dove(r, "for") < 0, "", r[r.Len - 1])
     case "occurrence"
       x.nome := r[0]
+      if r.Len > 3 and r[1] = "(" and r[3] = ")"
+        x.famiglia := r[2]
+        r := [y for each str! y, int! i in r with i < 1 or i > 3]
+      end
       if r.Len < 3 or r[1] <> "of"
         errore(n, "occurrence " + r[0] + ": manca of")
       else
@@ -284,9 +289,17 @@ proc raccogli(Nodo! o)
   for each str! b in o.basi
     catena(b, o.n, s.pattern)
   end
+  if o.famiglia <> "" and not schede.Has(o.famiglia)
+    errore(o.n, o.nome + ": la famiglia " + o.famiglia + " non c'e' prima di qui")
+  end
   var array[any]! fonti := [nodi[p] for each str! p in s.pattern]
   fonti.Append(o)
   for each any x in fonti
+    if x = o and schede.Has(o.famiglia)       -- i ruoli che non si ridicono sono quelli della famiglia
+      for each str! v, str! k in schede[o.famiglia].ruoli with s.ruoli.Has(k)
+        s.ruoli[k] := v
+      end
+    end
     var bool! qui := x.genere = "occurrence"
     for each Riga! r in x.righe
       switch r.parola
@@ -323,12 +336,12 @@ proc raccogli(Nodo! o)
     end
   end
   -- "class", "some class", niente: il pattern non sa il nome, lo deve dare l'occorrenza
-  for each str! k in s.ruoli.Keys() with (exists str! x in ["", "class", "module", "event", "some class", "some module"] : x = s.ruoli[k])
+  for each str! k in s.ruoli.Keys() with (exists str! x in ["", "class", "module", "event", "some class", "some module", "some event", "one class"] : x = s.ruoli[k]) or s.ruoli[k].At(" for each ") > 0
     errore(o.n, o.nome + ": il ruolo " + k + " e' vuoto")
   end
   for each str! k in s.ruoli.Keys()
     var array[str]! quali := elenco([x for each str! x in token(s.ruoli[k]) with x <> "(" and x <> "scritto" and x <> "qui" and x <> ")"])
-    if quali.Len > 1 and not (exists any p in s.pattern : exists Riga! r in nodi[p].righe : r.parola = "role" and r.t[0] = k and dove(r.t, "some") > 0)
+    if quali.Len > 1 and not (exists any p in s.pattern : exists Riga! r in nodi[p].righe : r.parola = "role" and r.t[0] = k and (dove(r.t, "some") > 0 or dove(r.t, "each") > 0))
       errore(o.n, o.nome + ": il ruolo " + k + " e' uno solo")
     end
   end

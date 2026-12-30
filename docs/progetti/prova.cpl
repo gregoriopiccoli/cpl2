@@ -1,0 +1,62 @@
+-- Prove senza terminale: il calcolo delle date, i cerchi, l'annulla, e la finestra con i tasti di tui.Play.
+--   ./cpl2 -c --jit docs/progetti/prova
+import modello, finestre, tui, os
+
+func modello.Progetto! esempio()
+  result := modello.Progetto(#2027-01-04#)
+  result.nome := "Sito nuovo"
+  metti(result, "Analisi", 0, 0, false, [])
+  metti(result, "Interviste", 3, 1, true, [])
+  metti(result, "Requisiti", 4, 1, true, [2])
+  metti(result, "Approvati", 0, 1, true, [3])
+  metti(result, "Sviluppo", 1, 1, false, [])
+  metti(result, "Pagine", 6, 5, true, [4])
+  metti(result, "Archivio", 4, 5, true, [4])
+  metti(result, "Prove", 3, 5, false, [6, 7])
+  result.Trova(2).fatto := 100
+  result.Trova(3).fatto := 50
+  result.Calcola()
+end
+proc metti(modello.Progetto! p, str! nome, int! giorni, int! dove, bool! dentro, array[int]! dopo)
+  var str! e := p.Aggiungi({"nome": nome, "inizio": nil, "giorni": giorni, "fatto": 0, "dopo": dopo}, dove, dentro)
+  assert e = "" : e
+end
+proc stampa(modello.Progetto! p, array[modello.Attivita]! quali)
+  for each modello.Attivita! a in quali
+    ? "  ", a.codice, " ", a.nome, " ", a.da, " ", a.fine, " ", a.peso, "g ", a.quanto, "%"
+    stampa(p, a.figli)
+  end
+end
+
+var modello.Progetto! p := esempio()
+? "=== le date"
+stampa(p, p.attivita)
+? "=== i cerchi, e quello che non va"
+var dict[any]! v := p.Valori(p.Trova(2))
+v["dopo"] := [8]
+? "  ", p.Cambia(2, v)
+v["dopo"] := [1]
+? "  ", p.Cambia(2, v)
+v["dopo"] := []
+v["giorni"] := -1
+? "  ", p.Cambia(2, v)
+? "  Requisiti dentro Interviste, che aspetta: ", p.Rientra(3)
+? "=== annulla"
+v["giorni"] := 8
+? "  ", p.Cambia(2, v), p.Trova(8).da, " annulla ", p.Annulla(), " ", p.Trova(8).da, " ripeti ", p.Ripeti(), " ", p.Trova(8).da, " ", p.Annulla()
+? "  Sviluppo tolto: ", p.Cancella(5), p.Trova(8).dopo, " ", p.Trova(8).da, " annulla ", p.Annulla(), " ", p.Trova(8).dopo, " ", p.Trova(8).da
+? "=== il file"
+p.Salva("prova.prog")
+? "  ", p.Cambiato(), " ", modello.Leggi("prova.prog").Trova(8).da
+os.Delete("prova.prog")
+? "=== la finestra"
+var finestre.Principale! w := finestre.Principale(#2027-01-08#)
+esempio().Salva("prova.prog")
+w.comandi.Carica("prova.prog", #2027-01-08#)
+for each str! r in tui.Play(w, ["down"], 100, 14)
+  ? r
+end
+for each str! r in tui.Play(w, ["+", "+", "tab", "down", "enter"], 100, 18)
+  ? r
+end
+os.Delete("prova.prog")

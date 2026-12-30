@@ -66,7 +66,7 @@ caso "nome corto ambiguo" 1 "a/uno: a <module a.util>
 b/due: b <module b.util>
 ambiguo:6: Retrieve: ambiguo.txt:1: module util is ambiguous: a.util, b.util" -- "$I" --jit -c ambiguo
 
-sessione(){ printf 'import geo.base\nimport geo.api\nbase.x := 6\n? api.leggi(), " ", base\n' | "$I" --jit "$@"; }
+sessione(){ printf 'import geo.base\nimport geo.api\ngeo.base.x := 6\n? geo.api.leggi(), " ", geo.base\n' | "$I" --jit "$@"; }
 caso "sessione interattiva" 0 "$base
 $giro
 6 <module geo.base>" -- sessione -i
@@ -86,6 +86,38 @@ if command -v "${CXX:-c++}" > /dev/null; then
   caso "libreria nativa: con" 0 "8" -- "$I" nativo
 fi
 
+# --- import con i punti (change import-con-punti): geo.base e' il modulo base dentro geo
+punti="<module pun> <module pun.altro> <module pun.sub> <module pun.sub.c>
+[altro,sub,v,e,suona,C][c]
+8 9 4 4 2.0
+11 true
+ev 5
+e 6
+411
+nascosto is local to module pun
+altro: a constant cannot be assigned
+k name not found
+punti:51: import pun.v: module pun already has a name 'v'"
+caso "con i punti: il modulo e la cartella insieme" 1 "$punti" -- "$I" --jit -c punti
+caso "con i punti: la cartella, poi il modulo" 1 "14[altro,v,e,suona,C]
+punti2:4: module pun.base is local to pun" -- "$I" --jit -c punti2
+caso "con i punti: un nome che il modulo ha gia'" 1 "punti3:2: import pun: module pun already has a name 'v'" -- "$I" --jit -c punti3
+sulPosto(){ printf "$1" | "$I" --jit -i; }
+caso "con i punti: nella sessione" 0 "a/uno: a <module a.util>
+b/due: b <module b.util>
+<module a> <module a.uno> [uno]
+[due]
+stdin:1: uno name not found
+stdin:1: no module a.altro has been imported
+stdin:1: uno: a constant cannot be assigned
+stdin:1: uno: name already in context" -- sulPosto 'import a.uno, b.due\n? a, " ", a.uno, " ", a.Dict\n? b.Dict\n? uno\n? a.altro\na.uno := 1\nimport a.uno\n'
+"$RADICE/cpl2-comp" util_due.cpl; sed '1s/.*/#cpl20.0.4/' util_due.pcd > di_prima.pcd
+caso "con i punti: un .pcd di prima" 1 "di_prima.pcd: compiled when 'import a.b' defined 'b' instead of 'a.b': recompile the source" -- "$I" di_prima
+cp di_prima.pcd util_due.pcd; touch util_due.pcd
+caso "con i punti: --jit lo ricompila" 0 "a/uno: a <module a.util>
+b/due: b <module b.util>
+<instance of a.util.dato> <instance of b.util.dato> 3" -- "$I" --jit util_due
+
 # --- moduli interni (change moduli-locali)
 uso="eseguo base
 8 6 11
@@ -101,7 +133,7 @@ loc_cache:2: $vietato" -- "$I" --jit loc_cache
 caso "interno: con il punto dalla facciata" 1 "eseguo base
 loc_punto:2: base is local to module zona" -- "$I" --jit loc_punto
 caso "interno: from dalla facciata" 1 "eseguo base
-loc_from2:2: base is local to module zona" -- "$I" --jit loc_from2
+loc_from2:2: from zona: name 'base' not found" -- "$I" --jit loc_from2
 caso "interno: cartella nella cartella" 1 "zona.male:1: module zona.sub.x is local to zona.sub" -- "$I" --jit loc_male
 caso "interno: programma dentro la cartella" 0 "eseguo base
 10 <module base>" -- "$I" --jit zona/prova
@@ -113,7 +145,7 @@ caso "interno: Retrieve" 0 "eseguo base
 riga(){ printf '%s\n' "$1" | "$I" --jit -i $2; }
 caso "interno: sessione" 0 "stdin:1: $vietato" -- riga 'import zona.base'
 caso "interno: sessione della facciata" 0 "eseguo base
-<module zona.base>" -- riga '? base' zona
+<module zona.base>" -- riga '? zona.base' zona
 caso "interno tradotto: senza libreria" 1 "49
 loc_nativo:3: module nat.motore is local to nat" -- "$I" --jit loc_nativo
 if command -v "${CXX:-c++}" > /dev/null; then
@@ -153,6 +185,41 @@ verify: 0 proved, 1 refuted, 0 not proved" -- v loc_import
   caso "verify: simbolo della facciata" 0 "loc_punto:2: name base of zona refuted
 verify: 1 proved, 1 refuted, 0 not proved" -- v loc_punto
   caso "verify: facciata e stessa cartella" 0 "" -- bash -c '"$1" zona | grep import; "$1" zona/prova | grep import; true' - "$RADICE/cpl2-verify"
+  "$RADICE/cpl2-comp" punti.cpl punti2.cpl punti3.cpl
+  caso "verify: con i punti" 1 "punti:5: name v of pun refuted
+punti:9: operand not proved
+punti:9: overflow not proved
+punti:9: type of result not proved
+  found any, expected int
+punti:23: type of result not proved
+  found nil, expected int!
+punti:28: name nascosto of pun not proved
+punti:33: name altro of pun not proved
+punti:38: name k of pun not proved
+punti:43: name niente of pun refuted
+  counterexample: n = 0
+punti:44: name altro of pun refuted
+  counterexample: n = 0
+punti:45: name zz of pun.sub refuted
+  counterexample: n = 0
+punti:46: type of y refuted
+  found str, expected int
+  counterexample: n = 0
+punti:48: reads of h refuted
+  error: not in the list: pun.altro.y (line 49)
+punti:49: type of result not proved
+  found nil, expected int!
+  possible counterexample: n = 0
+punti:51: import pun.v refuted
+  error: import pun.v: module pun already has a name 'v'
+verify: 10 proved, 7 refuted, 8 not proved" -- "$RADICE/cpl2-verify" punti
+  caso "verify: con i punti, modulo interno" 1 "punti2:4: import pun.base refuted
+  error: module pun.base is local to pun
+verify: 2 proved, 1 refuted, 0 not proved" -- "$RADICE/cpl2-verify" punti2
+  caso "verify: un nome che il modulo ha gia'" 1 "punti3:2: import pun refuted
+  error: import pun: module pun already has a name 'v'
+verify: 1 proved, 1 refuted, 0 not proved" -- "$RADICE/cpl2-verify" punti3
+  caso "verify: un .pcd di prima" 2 "verify: di_prima.pcd: compiled when 'import a.b' defined 'b' instead of 'a.b': recompile the source" -- "$RADICE/cpl2-verify" di_prima
 else echo "moduli_test: z3 not found: verify cases skipped"; fi
 
 echo "moduli_test: $passati passed, $falliti failed"

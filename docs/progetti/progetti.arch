@@ -1,0 +1,71 @@
+-- Com'e' fatto il programma di questa cartella. Si controlla con:
+--   ./cpl2 -c --jit docs/architettura/verifica docs/progetti/progetti.arch docs/progetti
+-- La lingua e' spiegata in docs/Guida architetture.md. I primi quattro pattern sono quelli di docs/architettura/design.arch
+architecture Progetti
+
+  pattern MVC
+    role Model       class
+    role View        some class
+    role Controller  one class
+    role Notified    class                         -- la View, vista da chi la avvisa
+    rule Model not knows View, Controller : "si prova, si salva e si rilegge senza uno schermo"
+    rule Controller not knows View
+    rule View implements Notified : "una View che nessuno avvisa resta indietro"
+    rule Notified defines UpdateView
+    rule Controller defines UpdateViews : "un posto solo, dove finisce ogni operazione"
+  end
+  pattern DocumentMVC(MVC)
+    role Questions   class                         -- "lo salvo?", "con che nome?"
+    role Dialogs     class
+    rule View follows Model by doc
+    rule Controller follows Model by doc
+    rule View follows Controller by comandi
+    rule Dialogs implements Questions
+    rule Model not knows Dialogs
+    rule Controller not knows Dialogs : "altrimenti senza terminale non si prova"
+  end
+  pattern MVP
+    role Model       some class
+    role Screen      class                         -- la View, vista dal Presenter
+    role View        some class
+    role Presenter   one class
+    rule View implements Screen
+    rule Presenter follows Screen by view : "uno per schermo, e conosce solo l'interfaccia"
+    rule Presenter not knows View : "si prova con uno schermo finto"
+    rule View not knows Model : "riceve testi gia' pronti, e non fa controlli suoi"
+    rule Screen not knows Model
+    rule Model not knows Presenter, Screen, View
+  end
+  pattern EventMVP(MVP)
+    role Gesture     some event
+    rule View not knows Presenter
+    rule Screen not knows Presenter
+    rule Presenter observes Gesture : "un gesto che nessuno ascolta e' un bottone che non fa niente"
+  end
+
+  -- piu' View che si muovono insieme: hanno in comune che cosa si guarda, e non si conoscono fra loro
+  pattern LinkedViews(DocumentMVC)
+    role Shared      class                         -- la riga scelta, i rami chiusi, lo scorrimento
+    rule View knows Shared
+    rule View not knows View : "si puo' togliere, o aggiungerne una"
+    rule Shared not knows View, Controller
+    rule Model not knows Shared : "che cosa si guarda non e' del documento, e non si salva"
+  end
+end
+
+occurrence Progetto of LinkedViews
+  role Model class modello.Progetto
+  role View class viste.Albero, class viste.Gantt
+  role Controller class controller.Comandi
+  role Notified class controller.Avvisata
+  role Questions class controller.Domande
+  role Dialogs class finestre.DomandeTui
+  role Shared class viste.Quadro
+end
+occurrence Scheda of EventMVP
+  role Model class modello.Progetto, class modello.Attivita
+  role Screen class scheda.Schermo
+  role View class finestre.Scheda
+  role Presenter class scheda.Presenter
+  role Gesture event scheda.Schermo.cambiato, event scheda.Schermo.accettare, event scheda.Schermo.lasciare
+end

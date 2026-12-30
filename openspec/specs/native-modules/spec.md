@@ -55,7 +55,7 @@ né caricare il file `.pcd` derivato da quel nome, anche quando quel file e' il 
 - **THEN** stampa `true`
 
 #### Scenario: file omonimo in una sottocartella
-- **WHEN** `geo/math.pcd` dichiara `x` uguale a `7` e il programma esegue `import geo.math` e `? math.x`
+- **WHEN** `geo/math.pcd` dichiara `x` uguale a `7` e il programma esegue `import geo.math` e `? geo.math.x`
 - **THEN** stampa `7`
 
 ### Requirement: I nomi di un modulo nativo non si assegnano

@@ -746,7 +746,7 @@ static void caricaM(int i,int fine,int daFunc){
 			v->n=f;v->nome=n;v->i0=v->i1=i;
 			return;
 		}
-	} else if (m.genere==N_COST || (m.genere==N_IMPORT && strcmp(theP[m.pos].op,"math")==0) || (m.genere==N_NIENTE && !thisClasse)) {
+	} else if (m.genere==N_COST || (m.genere==N_IMPORT && theP[m.pos].cod==P_IMPORTID && strcmp(theP[m.pos].op,"math")==0) || (m.genere==N_NIENTE && !thisClasse)) {
 		if (semplice(i,fine,daFunc)) return;
 	}
 	generale(i);

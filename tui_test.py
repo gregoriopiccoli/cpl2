@@ -662,5 +662,37 @@ for f in (casi0, casi1):
     try: f()
     except Perso: pass
 
+# --- docs/progetti: l'albero delle attivita' e il Gantt, su file veri
+shutil.copytree(os.path.dirname(os.environ['LIB']) + '/docs/progetti', 'progetti', ignore=shutil.ignore_patterns('*.pcd'))
+r = subprocess.run([COMP] + [os.path.join('progetti', x) for x in sorted(os.listdir('progetti')) if x.endswith('.cpl')], capture_output=True, text=True); esito('projects compile', '', r.stderr)
+class Progetti(Casi):
+    def __init__(s, *nomi, primo='F9 menu'):
+        global INT
+        open('progetti.sh', 'w').write(f'#!/bin/sh\nexec "{INT}" -c -p "{os.environ["LIB"]}" progetti/progetti {" ".join(nomi)}\n'); os.chmod('progetti.sh', 0o755)
+        vero, INT = INT, os.path.abspath('progetti.sh')
+        try: Prog.__init__(s, None, opzioni=(), col=120, rig=20)
+        finally: INT = vero
+        s.k('', primo)
+    def riga(s, t): return next((x for x in s.testo().split('\n') if t in x), '')
+    def barra(s, t):                          # riga, prima e ultima colonna della barra
+        r = cerca(s, t)[0]; x = s.testo().split('\n')[r]; c = [i for i, y in enumerate(x) if y in '█▒']; return r, c[0], c[-1]
+def prog0():
+    p = Progetti('s.prog'); p.k('p', 'Nome del progetto'); p.k('\x7f' * 10 + 'Sito\r', 'Comincia il'); p.k('\x7f' * 12 + '4/1/2027\r', 'Sito', 's.prog *', no='Comincia')
+    p.k('n', '┌─ Nuova attività'); p.k('Analisi\r', '1 Analisi', no='┌─ Nuova'); p.k('d', '┌─ Nuova attività'); p.k('Interviste\t\x7f3\r', '1.1 Interviste', 'mer 06/01/2027', no='┌─ Nuova')
+    p.k('n', '┌─ Nuova attività'); p.k('Requisiti\t\t\t9.9', 'non c\'è un\'attività 9.9'); p.k('\x7f\x7f\x7f1.1\r', '1.2 Requisiti', 'gio 07/01/2027 - mer 13/01/2027', no='┌─ Nuova')
+    p.k('', '┐'); p.k('++', '- ven 15/01/2027'); p.k('-', '- gio 14/01/2027'); p.k('\x1b[1;2D', '1.2: gio 07/01/2027'); p.k('\x1b[1;2C', '1.2: ven 08/01/2027'); p.k('\x15', '1.2: gio 07/01/2027')
+    p.k('<', '2 Requisiti', no='1.2 Req'); p.k('>', '1.2 Requisiti'); r, a, b = p.barra('1.2 Requisiti')
+    p.tira(r, a, r, a + 4, '1.2: lun 11/01/2027'); r, a, b = p.barra('1.2 Requisiti'); p.tira(r, b, r, b + 7, '- lun 25/01/2027'); r, a, b = p.barra('1.2 Requisiti')
+    p.clic(r, a + 1, '┌─ 1.2 Requisiti'); p.k('\x1b', no='┌─ 1.2'); o = cerca(p, '1.1 Interviste'); p.clic(o[0], o[1], '1.1: lun 04'); o = cerca(p, '▾ 1'); p.clic(o[0], o[1], '▸ 1 Analisi', no='1.1 Interviste'); p.clic(o[0], o[1], '▾ 1 Analisi', '1.1 Interviste')
+    p.k('\t'); p.k('3', '2027'); p.k('1', '04 05 06'); p.k('2', '11     18'); p.k('\x13', no='s.prog *'); prima = p.testo()
+    p.k('\x1b[A\x1b[A\x1b[3~', 'Cancello Analisi'); p.k('\r', 'n aggiunge', no='Analisi'); p.k('\x15', '1.2 Requisiti', no='s.prog *'); p.premi('\x11'); esito('projects: end', (0, COMERA), (p.fine(), p.comera())); p.via()
+    p = Progetti('s.prog'); esito('projects: the same after reading', [x[:48] for x in prima.split('\n')[2:8]], [x[:48] for x in p.testo().split('\n')[2:8]])
+    p.k('n', '┌─ Nuova'); p.k('Altra\r', 'Altra', 's.prog *', no='┌─ Nuova'); p.k('\x11', 'Lo salvo?'); p.premi('\t\r'); esito('projects: exit without saving', (0, False), (p.fine(), 'Altra' in open('s.prog').read())); p.via()
+def prog1():
+    p = Progetti('no.txt', primo='non è un progetto'); p.k('\r', 'senza nome', no='non è un'); p.premi('\x11'); esito('projects: bad file', 0, p.fine()); p.via()
+for f in (prog0, prog1):
+    try: f()
+    except Perso: pass
+
 print(f'tui_test: {passati} passed, {falliti} failed', file=sys.stderr)
 sys.exit(1 if falliti else 0)

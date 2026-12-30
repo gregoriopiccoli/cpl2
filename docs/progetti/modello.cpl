@@ -1,0 +1,449 @@
+-- Il Model: un progetto e' un albero di attivita' (la Work Breakdown Structure). Qui si calcolano le date, e si annulla.
+-- Non sa niente di finestre.
+import file, os
+
+-- --- i giorni lavorativi: da lunedi' a venerdi' ---
+
+func date! Lavorativo(date! d) pure
+  result := iif(d.DayOfWeek() > 5, d.AddDays(8 - d.DayOfWeek()), d)
+end
+-- n giorni lavorativi dopo d, o prima se n e' negativo
+func date! PiuLavorativi(date! d, int! n) pure
+  result := Lavorativo(d).AddDays(n div 5 * 7)
+  for int i := 1 to assoluto(n mod 5)
+    result := result.AddDays(iif(n > 0, 1, -1))
+    while result.DayOfWeek() > 5
+      result := result.AddDays(iif(n > 0, 1, -1))
+    end
+  end
+end
+func int! assoluto(int! n) pure local
+  result := iif(n < 0, -n, n)
+end
+-- quanti ce ne sono da a, compreso, a b, escluso
+func int! Lavorativi(date! a, date! b) pure
+  var int! n := Max(0, a.DaysTo(b))
+  result := n div 7 * 5
+  for int i := 0 to n mod 7 - 1
+    result := result + iif(a.AddDays(i).DayOfWeek() > 5, 0, 1)
+  end
+end
+
+func str! ScriviData(date d) pure
+  result := ""
+  if d <> nil
+    result := d.Format("DD/MM/YYYY")
+  end
+end
+-- 4/1/2027, 04-01-2027, 4.1.27; nil se non e' una data
+func date LeggiData(str! testo) pure
+  var array[str]! pezzi := [""]
+  for int i := 0 to testo.Len - 1
+    var str! c := testo.Substr(i, 1)
+    if c = "/" or c = "-" or c = "."
+      pezzi.Append("")
+    else
+      pezzi[pezzi.Len - 1] := pezzi[pezzi.Len - 1] + c
+    end
+  end
+  if pezzi.Len = 3
+    var int g := IntVal(pezzi[0])
+    var int m := IntVal(pezzi[1])
+    var int a := IntVal(pezzi[2])
+    if g <> nil and m <> nil and a <> nil
+      var int! anno := a + iif(a >= 0 and a < 100, 2000, 0)
+      if m >= 1 and m <= 12 and anno >= 1900 and anno <= 2999
+        if g >= 1 and g <= MakeDate(anno, m, 1).DaysInMonth()
+          result := MakeDate(anno, m, g)
+        end
+      end
+    end
+  end
+end
+
+-- --- il progetto ---
+
+class Attivita
+  var int! id := 0                            -- non cambia mai, neanche dopo un annulla: chi guarda ricorda questo
+  var str! nome := ""
+  var date inizio                             -- non prima di; nil appena si puo'
+  var int! giorni := 1                        -- lavorativi; 0 e' una milestone
+  var int! fatto := 0                         -- per cento
+  var array[int]! dopo := []                  -- gli id di quelle che devono essere finite
+  var array[Attivita]! figli := []            -- se ce ne sono, giorni e fatto si calcolano da loro
+  -- calcolati da Progetto.Calcola
+  var str! codice := ""                       -- 1.2.3
+  var date! da := #2000-01-03#
+  var date! fine := #2000-01-04#              -- il giorno dopo l'ultimo
+  var int! peso := 0                          -- i giorni di lavoro, sommando i figli
+  var int! quanto := 0                        -- per cento
+end
+
+class Copia                                   -- per annullare
+  var int! versione := 0
+  var str! nome := ""
+  var date! inizio := #2000-01-03#
+  var array[Attivita]! attivita := []
+end
+
+const int! MAXCOPIE := 200
+
+class Progetto
+  var str! nome := "Progetto"
+  var date! inizio := #2000-01-03#
+  var array[Attivita]! attivita := []
+  var int! prossimo := 1 local
+  var int! versione := 0 local
+  var int! ultima := 0 local
+  var int! salvata := 0 local
+  var array[Copia]! prima := [] local
+  var array[Copia]! annullate := [] local
+  var dict[Attivita]! indice := {} local
+  var dict[Attivita]! padri := {} local
+  var dict[int]! stati := {} local            -- mentre si calcola: 1 cominciata, 2 finita
+
+  proc Init(date! inizio)
+    this.inizio := Lavorativo(inizio)
+  end
+
+  -- --- guardare ---
+
+  func bool! Cambiato() pure
+    result := versione <> salvata
+  end
+  func Attivita Trova(int! id) pure
+    result := indice.Get(Str(id))
+  end
+  func Attivita Padre(int! id) pure
+    result := padri.Get(Str(id))
+  end
+  func Attivita DaCodice(str! codice) pure
+    for each Attivita! a in indice until result <> nil
+      if a.codice = codice
+        result := a
+      end
+    end
+  end
+  func array[Attivita]! Fratelli(int! id) pure
+    var Attivita p := Padre(id)
+    result := attivita
+    if p <> nil
+      result := p.figli
+    end
+  end
+  func dict[any]! Valori(Attivita! a) pure
+    result := {"nome": a.nome, "inizio": a.inizio, "giorni": a.giorni, "fatto": a.fatto, "dopo": a.dopo}
+  end
+  -- la prima data che le attivita' da aspettare permettono, contando anche quello che vale per chi la contiene; o nil
+  func date Limite(int! id) pure
+    var Attivita x := Trova(id)
+    var bool! sua := true
+    while x <> nil
+      for each int! p in x.dopo
+        var Attivita q := Trova(p)
+        if q <> nil
+          result := Max(result, Lavorativo(q.fine))
+        end
+      end
+      if not sua
+        result := Max(result, x.inizio)
+      end
+      sua := false
+      x := Padre(x.id)
+    end
+  end
+
+  -- --- le date ---
+
+  proc registra(array[Attivita]! quali, Attivita padre, str! codice)
+    for each Attivita! a, int! i in quali
+      if a.id <= 0 or indice.Has(Str(a.id))
+        raise("il numero " + Str(a.id) + " non va bene, o c'è due volte")
+      end
+      a.codice := codice + Str(i + 1)
+      indice[Str(a.id)] := a
+      if padre <> nil
+        padri[Str(a.id)] := padre
+      end
+      prossimo := Max(prossimo, a.id + 1)
+      registra(a.figli, a, a.codice + ".")
+    end
+  end
+  -- false se per sapere le sue date servono le sue date: le attivita' si aspettano in cerchio
+  func bool! calcola(Attivita! a)
+    var int! come := stati.Get(Str(a.id), 0)
+    result := come <> 1
+    if come = 0
+      stati[Str(a.id)] := 1
+      if a.figli.Len > 0
+        a.peso := 0
+        var int! somma := 0
+        var date da
+        var date! fino := #1900-01-01#
+        for each Attivita! f in a.figli while result
+          result := calcola(f)
+          da := Min(da, f.da)
+          fino := Max(fino, f.fine)
+          a.peso := a.peso + f.peso
+          somma := somma + f.peso * f.quanto
+        end
+        a.da := da
+        a.fine := fino
+        a.quanto := iif(a.peso > 0, somma div Max(1, a.peso), iif((all Attivita! f in a.figli : f.quanto = 100), 100, 0))
+      else
+        var Attivita x := a
+        while x <> nil
+          for each int! p in x.dopo while result
+            var Attivita q := Trova(p)
+            result := q = nil or calcola(q)
+          end
+          x := Padre(x.id)
+        end
+        var date limite := Limite(a.id)
+        a.da := Lavorativo(iif(limite = nil and a.inizio = nil, inizio, Max(limite, a.inizio)))
+        a.fine := iif(a.giorni = 0, a.da, PiuLavorativi(a.da, a.giorni - 1).AddDays(1))
+        a.peso := a.giorni
+        a.quanto := a.fatto
+      end
+      stati[Str(a.id)] := 2
+    end
+  end
+  func bool! Calcola()
+    indice := {}
+    padri := {}
+    stati := {}
+    registra(attivita, nil, "")
+    result := true
+    for each Attivita! a in attivita while result
+      result := calcola(a)
+    end
+  end
+
+  -- --- modificare: ogni operazione si annulla da sola se non va bene, e dice perche'; "" se e' andata ---
+
+  func Copia! copia()
+    result := Copia()
+    result.versione := versione
+    result.nome := nome
+    result.inizio := inizio
+    result.attivita := attivita.Clone()
+  end
+  proc rimetti(Copia! c)
+    versione := c.versione
+    nome := c.nome
+    inizio := c.inizio
+    attivita := c.attivita
+    Calcola()
+  end
+  proc segna()
+    prima.Append(copia())
+  end
+  func str! concludi()
+    result := ""
+    if Calcola()
+      ultima := ultima + 1
+      versione := ultima
+      annullate := []
+      if prima.Len > MAXCOPIE
+        prima.Remove(0)
+      end
+    else
+      rimetti(prima.Remove(prima.Len - 1))
+      result := "così le attività si aspettano in cerchio"
+    end
+  end
+  proc applica(Attivita! a, dict[any]! valori)
+    for each any v, str! k in valori
+      a.StoreAttr(k, v)
+    end
+  end
+  -- che cosa non va in questi valori, per l'attivita' id o per una nuova (0)
+  func str! Errore(int! id, dict[any]! valori)
+    var int! giorni := valori["giorni"]
+    var int! fatto := valori["fatto"]
+    result := ""
+    if valori["nome"] = ""
+      result := "manca il nome"
+    elseif giorni < 0 or giorni > 9999
+      result := "i giorni vanno da 0 (una milestone) a 9999"
+    elseif fatto < 0 or fatto > 100
+      result := "il fatto va da 0 a 100"
+    end
+    var Attivita a := Trova(id)
+    if result = "" and a <> nil
+      var dict[any]! vecchi := Valori(a)
+      applica(a, valori)
+      if not Calcola()
+        result := "così le attività si aspettano in cerchio"
+      end
+      applica(a, vecchi)
+      Calcola()
+    end
+  end
+  func str! Cambia(int! id, dict[any]! valori)
+    result := Errore(id, valori)
+    var Attivita a := Trova(id)
+    if result = "" and a <> nil
+      segna()
+      applica(a, valori)
+      result := concludi()
+    end
+  end
+  -- dopo l'attivita' dove, o come ultima dentro; con dove = 0 in fondo. L'id di quella nuova e' in Nuova
+  var int! Nuova := 0
+  func str! Aggiungi(dict[any]! valori, int! dove, bool! dentro)
+    result := Errore(0, valori)
+    if result = ""
+      segna()
+      var Attivita! a := Attivita()
+      a.id := prossimo
+      applica(a, valori)
+      var Attivita x := Trova(dove)
+      if x = nil
+        attivita.Append(a)
+      elseif dentro
+        x.figli.Append(a)
+      else
+        var array[Attivita]! f := Fratelli(dove)
+        f.Insert(posto(f, dove) + 1, a)
+      end
+      Nuova := a.id
+      result := concludi()
+    end
+  end
+  func int! posto(array[Attivita]! quali, int! id) pure >> result >= -1 and result < quali.Len
+    result := -1
+    for each Attivita! a, int! i in quali
+      result := iif(a.id = id, i, result)
+    end
+  end
+  proc togliLegami(Attivita! via)
+    for each Attivita! a in indice
+      a.dopo := [d for each int! d in a.dopo with d <> via.id]
+    end
+    for each Attivita! f in via.figli
+      togliLegami(f)
+    end
+  end
+  func str! Cancella(int! id)
+    result := ""
+    var Attivita a := Trova(id)
+    if a <> nil
+      segna()
+      togliLegami(a)
+      var array[Attivita]! f := Fratelli(id)
+      f.Remove(posto(f, id))
+      result := concludi()
+    end
+  end
+  -- fra i fratelli, su (-1) o giu' (1)
+  func str! Sposta(int! id, int! verso)
+    var array[Attivita]! f := Fratelli(id)
+    var int! i := posto(f, id)
+    result := ""
+    if i >= 0 and i + verso >= 0 and i + verso < f.Len
+      segna()
+      f := Fratelli(id)
+      f.Insert(i + verso, f.Remove(i))
+      result := concludi()
+    end
+  end
+  -- diventa l'ultima figlia del fratello che ha sopra
+  func str! Rientra(int! id)
+    var array[Attivita]! f := Fratelli(id)
+    var int! i := posto(f, id)
+    result := ""
+    if i > 0
+      segna()
+      f[i - 1].figli.Append(f.Remove(i))
+      result := concludi()
+    end
+  end
+  -- esce da chi la contiene, e gli va subito sotto
+  func str! Sporgi(int! id)
+    var Attivita p := Padre(id)
+    result := ""
+    if p <> nil
+      segna()
+      var Attivita! a := p.figli.Remove(posto(p.figli, id))
+      var array[Attivita]! f := Fratelli(p.id)
+      f.Insert(posto(f, p.id) + 1, a)
+      result := concludi()
+    end
+  end
+  func str! Intesta(str! nome, date! inizio)
+    segna()
+    this.nome := nome
+    this.inizio := Lavorativo(inizio)
+    result := concludi()
+  end
+  func bool! Annulla()
+    result := prima.Len > 0
+    if result
+      annullate.Append(copia())
+      rimetti(prima.Remove(prima.Len - 1))
+    end
+  end
+  func bool! Ripeti()
+    result := annullate.Len > 0
+    if result
+      prima.Append(copia())
+      rimetti(annullate.Remove(annullate.Len - 1))
+    end
+  end
+
+  -- --- il file: dict e array, cosi' non dipende dai nomi delle classi ---
+
+  func array[any]! daSalvare(array[Attivita]! quali)
+    result := []
+    for each Attivita! a in quali
+      var dict[any]! d := Valori(a)
+      d["id"] := a.id
+      d["figli"] := daSalvare(a.figli)
+      result.Append(d)
+    end
+  end
+  proc Salva(str! dove)
+    var file.File! f := file.File()
+    f.Open(dove, "w")
+    f.SaveHeader("Progetto", 1, 0)
+    f.Save({"nome": nome, "inizio": inizio, "attivita": daSalvare(attivita)})
+    f.Close()
+    Leggi(dove)                               -- si rilegge: il disco puo' essere pieno
+    salvata := versione
+  end
+end
+
+func array[Attivita]! daLeggere(any quali) local
+  result := []
+  for each any d in quali
+    var Attivita! a := Attivita()
+    a.id := d["id"]
+    a.nome := d["nome"]
+    a.inizio := d["inizio"]
+    a.giorni := Max(0, d["giorni"])
+    a.fatto := Max(0, Min(100, d["fatto"]))
+    a.dopo := [x for each int! x in d["dopo"]]
+    a.figli := daLeggere(d["figli"])
+    result.Append(a)
+  end
+end
+-- un errore se non e' un progetto
+func Progetto! Leggi(str! dove)
+  var file.File! f := file.File()
+  if os.Exist(dove) and not file.Exist(dove)
+    raise(dove + ": non è un file normale")
+  end
+  f.Open(dove)
+  if not f.RetrieveHeader("Progetto", 1, 0, false)
+    raise(dove + ": non è un progetto")
+  end
+  var any d := f.Retrieve()
+  f.Close()
+  result := Progetto(d["inizio"])
+  result.nome := d["nome"]
+  result.attivita := daLeggere(d["attivita"])
+  if not result.Calcola()
+    raise(dove + ": le attività si aspettano in cerchio")
+  end
+end

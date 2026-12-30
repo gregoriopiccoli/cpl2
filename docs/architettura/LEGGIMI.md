@@ -1,12 +1,14 @@
 # Una sintassi per l'architettura (proposta, in prova)
 
+La guida completa, con tutti gli esempi, è `docs/Guida architetture.md`. Qui ci sono i file e le note di lavoro.
+
 Mette in ordine i tentativi di `t.cpl` e `architetture.cpl`. Non è cpl2: è una lingua accanto, con le stesse abitudini.
 
 | file | che cos'è |
 |---|---|
 | `gestionale.arch` | l'architettura di `t.cpl`, riscritta tutta con questa sintassi |
 | `leggi.cpl` (con `lettore.cpl`) | la legge, controlla quello che si può controllare senza il codice, e mostra che cosa ne segue per un'occorrenza |
-| `design.arch`, `design/` | Singleton, Decorator, Observer e Abstract Factory nella stessa sintassi, con il codice cpl2, giusto e sbagliato |
+| `design.arch`, `design/` | Singleton, Decorator, Observer, Abstract Factory, MVC e MVP nella stessa sintassi, con il codice cpl2, giusto e sbagliato |
 | `verifica.cpl` (con `fatti.cpl`) | controlla le `rule` sul codice compilato, che legge con `cpl2-asm` |
 
 ```sh
@@ -14,6 +16,8 @@ Mette in ordine i tentativi di `t.cpl` e `architetture.cpl`. Non è cpl2: è una
 ./cpl2 -c --jit docs/architettura/design/prova                                        # il codice, e le sue crepe
 ./cpl2 -c --jit docs/architettura/design/prova_ascolto                                # observer: event e lista
 ./cpl2 -c --jit docs/architettura/design/prova_famiglie                               # abstract factory
+./cpl2 -c --jit docs/architettura/design/prova_mvc                                    # mvc: piu' view, gerarchie parallele
+./cpl2 -c --jit docs/architettura/design/prova_mvp                                    # mvp: una finestra vera e una finta
 ./cpl2 -c --jit docs/architettura/verifica docs/architettura/design.arch docs/architettura/design [tutti]
 ```
 
@@ -35,7 +39,7 @@ Quattro contenitori, chiusi da `end`:
 | `architecture Gestionale` | contiene pattern e concetti |
 | `pattern Master(Entity)` | una forma: chi partecipa e che regole ci sono. Le basi fra parentesi, come le classi; `pattern [Entity owner] Weak` ha un parametro, come i generici |
 | `concept "progressivo fiscale" (field numero, ...) for MasterDetail` | un significato che attraversa i ruoli. `for` dice a che cosa si applica: un pattern, `field`, `operation` |
-| `occurrence Taglie of Detail, Weak[Articoli]` | un caso vero. Più pattern insieme, separati da virgole |
+| `occurrence Taglie of Detail, Weak[Articoli]` | un caso vero. Più pattern insieme, separati da virgole. `occurrence CasiDUso(DocumentiDiItem) of ...` deriva da un'altra: una famiglia di classi che ne specializza una, e i ruoli non riscritti restano quelli |
 
 Cinque istruzioni, che stanno dentro:
 
@@ -75,7 +79,7 @@ va dall'intestazione alla prima riga vuota (o a `end`). Se la riga vuota manca, 
 | `key (articolo) taglia` | `field group := articolo` e `field line := taglia` |
 | `in DB ...` | `role DB "..."`: la stessa parola del pattern |
 | `role DB is ... end` | `role DB.Headers`, `role DB.Rows` |
-| `one`, `some` | un ruolo è uno; `some` se possono essere tanti (tolto, e tornato con Decorator) |
+| `one`, `some` | un ruolo è uno; `some` se possono essere tanti (tolto, e tornato con Decorator); `one class for each Item`, uno per ogni classe di un altro ruolo |
 | `plays`, `family`, `layer`, `meet`, `usually`, `may`, `fact` | non ci sono. Vedi sotto |
 
 ## Che cosa controlla il lettore
@@ -104,7 +108,7 @@ pattern Decorator                          -- l'idea, uguale in ogni linguaggio
   role Concrete    some class
   role Decorator   some class
   rule Decorator implements Component
-  rule not Decorator uses Concrete : "deve andare bene su tutto, anche su un'altra decorazione"
+  rule Decorator not knows Concrete : "usa i metodi di Component, non sa quale classe c'e' dentro"
 end
 pattern DelegateDecorator(Decorator)       -- in cpl2
   rule Decorator delegates Component : "a mano, un metodo aggiunto domani resta fuori"
@@ -141,8 +145,42 @@ cambiati. Le regole chiedono che l'evento abbia `modifies` e `pre`; che gli asco
 **Abstract Factory** ha due pattern: il kit (`AbstractFactory`: la fabbrica, i prodotti, chi li usa) e `[AbstractFactory kit] Family`, con
 un'occorrenza per famiglia. In cpl2 le fabbriche spariscono: ne basta una generica, e una famiglia è una riga,
 `type controlli.Famiglia[BottoneWeb, CasellaWeb] Web`. Una famiglia mescolata, `Famiglia[testo.BottoneTesto, web.CasellaWeb]`, gira senza
-errori: i tipi e i contratti non la vedono, `rule only Maker uses Made` sì (con `tutti`, che legge ogni modulo della cartella: chi sbaglia di
+errori: i tipi e i contratti non la vedono, `rule only Maker knows Made` sì (con `tutti`, che legge ogni modulo della cartella: chi sbaglia di
 solito non è nominato nell'architettura).
+
+**MVC** ha tre pattern, uno derivato dall'altro (`MVC`, `DocumentMVC`, `DocumentOfItemsMVC`), e ha portato la parola `follows`.
+
+**MVP** (`MVP`, e `EventMVP` con gli eventi di cpl2) è per le schede: la View è passiva e non conosce i dati. Il confronto con MVC è nella guida, al 13.5.
+
+## Gerarchie parallele: `follows`
+
+Un documento di item è un documento, e va bene ovunque ne serva uno. La sua view no: `VistaDiItem` vuole un `DocumentoDiItem`, quindi non può stare al posto
+di una `Vista` qualunque. È il caso in cui una classe deve essere `not liskov`, e il suo attributo un `redef`. Il linguaggio lo permette ma non sa perché;
+l'architettura lo dice:
+
+```
+rule View follows Model by doc             -- le View scendono insieme ai Model, e a legarli e' l'attributo doc
+```
+
+`by doc` è una richiesta, come `role` e `field`: chi vuole essere una View deve avere un attributo `doc`. Il controllo legge il suo tipo nel codice, quindi
+nessuno scrive la tabella «chi va con chi». Trova:
+
+| | |
+|---|---|
+| chi segue non si è ristretto, o manca | `nessuno segue casi.Diagramma` |
+| le gerarchie non sono parallele | `VistaStorta segue Diagramma, ma non deriva da nessuna di quelle della classe subito sopra` |
+| si nomina una view generica quando ce n'è una apposta | `items.Elenco e' troppo larga: ce n'e' una piu' precisa` |
+| un `redef`, o un `not liskov`, che nessuna `follows` prevede | `redef casimale.NascostoStretto.item: nessuna follows lo prevede` |
+
+**Quante** view ci sono non lo dice `follows` ma il ruolo: `role View some class`, `role Controller one class`, `role ItemView one class for each sys.Item`. Un documento
+ha quante view si vuole; quella giusta è la più precisa del genere chiesto (l'elenco dei casi d'uso, non l'elenco generico), e una generica va bene finché
+nessuno la specializza.
+
+**Che cosa non vede.** Un parametro ristretto senza attributo (`Animal.Mangia(Cibo)`: servirebbe `by Mangia.c`). E che il programma formi la coppia giusta: una view troppo
+stretta è un errore con `-c`, una troppo larga non è un errore per nessuno. `design/prova_mvc.cpl` lo controlla eseguendo, con `AttrType`: è una prova, non una
+dimostrazione.
+
+## Sul codice
 
 `verifica.cpl` controlla le regole sul codice vero:
 
@@ -151,13 +189,14 @@ RegistroAperto of ObjectSingleton
    NO   Home hides variables: aperto.unico si vede da fuori -- chi la vede la puo' sostituire
    NO   One defines Init , Clone: aperto.Registro non definisce Init, aperto.Registro non definisce Clone -- ...
 VisteSbagliate of DelegateDecorator
-   NO   not Decorator uses Concrete: vista.SoloTesto usa vista.Testo -- deve andare bene su tutto, anche su un'altra decorazione
+   NO   Decorator not knows Concrete: vista.SoloTesto conosce vista.Testo -- usa i metodi di Component, non sa quale classe c'e' dentro
    NO   Decorator delegates Component: vista.AMano non delega a vista.Vista -- a mano, un metodo aggiunto domani resta fuori
 ```
 
-I verbi sono sette: `implements`, `delegates`, `uses`, `defines`, `observes`, `covers` (a ogni elemento di là ne corrisponde uno di qua) e
-`hides variables`; davanti ci può essere `not` o `only`. `kit.Factory` è un ruolo dell'occorrenza passata come parametro. `uses` vuol dire «nomina la classe»: un uso che passa da
-un `any` non si vede. Una regola con un altro verbo esce con `?`, non con `ok`. `defines Init, Clone` vede che ci sono, non che facciano
+I verbi sono otto: `implements`, `delegates`, `knows`, `defines`, `observes`, `covers` (a ogni elemento di là ne corrisponde uno di qua), `follows` e
+`hides variables`. `not` va prima del verbo, `only` prima del ruolo. `kit.Factory` è un ruolo dell'occorrenza passata come parametro. `knows` vuol dire «nomina la classe», non «chiama i suoi metodi»: quello che passa da
+un `any` non si vede. `A not knows B` e `not A knows B` sono la stessa regola. Una regola con un altro verbo esce con `?`, non con `ok`. Lo stesso se una
+delle classi nominate non è fra il codice letto. `defines Init, Clone` vede che ci sono, non che facciano
 la cosa giusta: quella è la `law uno`, che nessuno controlla.
 
 ## Che cosa resta aperto
@@ -166,7 +205,7 @@ la cosa giusta: quella è la `law uno`, che nessuno controlla.
   della privacy, «mai nella stessa tabella», qui è solo un testo.
 - **Le caselle sono testo.** `role DB "unique(serie, numero)"` lo capisce una persona. Per generare o controllare servirebbe una forma per
   ogni ruolo.
-- **Le frasi delle `rule`.** `only A uses B` si controlla fra classi, non ancora quando B è una tabella; `only A modifies campo` no. I verbi bastano? Poche forme fisse si
+- **Le frasi delle `rule`.** `only A knows B` si controlla fra classi, non ancora quando B è una tabella; `only A modifies campo` no. I verbi bastano? Poche forme fisse si
   controllano, una lingua libera no.
 - **`observer` o `includes`?** `observer` esiste già in cpl2 e dice la cosa giusta (il padre non sa del figlio), ma negli eventi il legame
   si crea assegnando una variabile; qui c'è sempre.

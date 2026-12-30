@@ -119,7 +119,7 @@ check di tipo con `--typecheck`, ricerca per nome quando la posizione non corris
 ### Requirement: Le posizioni del modulo contano tutte le sue dichiarazioni
 Le posizioni del modulo SHALL contare, nell'ordine del testo, ogni nome che il livello del
 modulo aggiunge al proprio contesto: `var`, func e proc, class, il simbolo creato da ogni
-`import` (l'ultimo componente del nome). Un nome gia' dichiarato NON SHALL ricevere una seconda
+`import` (il primo componente del nome). Un nome gia' dichiarato NON SHALL ricevere una seconda
 posizione.
 
 #### Scenario: dichiarazioni di tipo diverso

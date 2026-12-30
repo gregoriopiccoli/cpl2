@@ -1,0 +1,18 @@
+-- Gestione di progetti: a sinistra l'albero delle attivita' (Work Breakdown Structure), a destra il Gantt.
+--
+--   ./cpl2 --jit docs/progetti/progetti [file]
+--
+-- I tasti sono nel menu (F9). LEGGIMI.md spiega il programma, progetti.arch com'e' fatto.
+import finestre, term, tui, time, param
+
+var array[str]! argomenti := param.Args()
+if not term.Open(mouse := true)
+  ? "Serve un terminale: ", term.Error()
+else
+  var finestre.Principale! w := finestre.Principale(time.Date())
+  if argomenti.Len > 0
+    w.comandi.Carica(argomenti[0], time.Date())
+  end
+  tui.Run(w)
+  term.Close()
+end

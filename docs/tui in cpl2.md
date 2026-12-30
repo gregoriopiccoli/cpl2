@@ -342,6 +342,9 @@ deve avere attributi che portano alla finestra o al `Canvas`: a ogni modifica ne
 ./cpl2 --jit "docs/casi uso con tui" negozio.casi
 ```
 
+`docs/progetti/` è un programma in più moduli: l'albero delle attività di un progetto e il suo diagramma di Gantt, due controlli che si muovono insieme
+(`./cpl2 --jit docs/progetti/progetti`).
+
 ## 3. Gli eventi
 
 Un osservatore si scrive `proc f(...) observer attributo.evento`, con i parametri dell'evento. Quando parte, l'attributo del controllo è

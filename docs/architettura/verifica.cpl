@@ -6,7 +6,78 @@ import lettore, fatti, param, os
 func array[str]! chi(any scheda, str! ruolo)
   var str! s := scheda.ruoli.Get(ruolo, "")
   s := iif(s.At("     (") < 0, s, s.Left(fatti.max0(s.At("     ("))))
-  result := [x for each str! x in lettore.token(s) with x <> "class" and x <> "module" and x <> "event" and x <> "some" and x <> ","]
+  var bool! dentro := false                   -- fra < e > c'e' un'interfaccia, non chi e'
+  result := []
+  for each str! x in lettore.token(s)
+    if x = "<" or x = ">"
+      dentro := x = "<"
+    elseif not dentro and not fatti.ha(["class", "module", "event", "table", "some", ","], x)
+      result.Append(x)
+    end
+  end
+end
+-- follows: le gerarchie sono parallele. Quanti sono lo dice il ruolo: some, one, one ... for each
+-- le coppie |chi guida, chi segue| della famiglia da cui si deriva, e su
+func array[array[str]]! sopra(any o, str! ruolo, str! per)
+  result := []
+  if o.famiglia <> "" and lettore.schede.Has(o.famiglia)
+    for each str! v in chi(lettore.schede[o.famiglia], ruolo) with fatti.noti.Has(v)
+      result.Append([fatti.tipoDi(fatti.noti[v], per), v])
+    end
+    for each array[str]! c in sopra(lettore.nodi[o.famiglia], ruolo, per)
+      result.Append(c)
+    end
+  end
+end
+func bool! subitoSopra(str! d, str! g, array[array[str]]! coppie)
+  result := fatti.Deriva(d, g) and not (exists array[str]! c in coppie : c[0] <> g and fatti.Deriva(d, c[0]) and fatti.Deriva(c[0], g))
+end
+func bool! unoPerOgnuno(any s, str! ruolo)
+  result := exists str! p in s.pattern : exists any r in lettore.nodi[p].righe : r.parola = "role" and r.t[0] = ruolo and lettore.dove(r.t, "one") > 0
+end
+var array[str]! previsti := []                -- modulo.Classe.attributo: i redef che una follows prevede
+func array[str]! segue(any o, any s, str! ruolo, str! guida, str! per)
+  var array[str]! male := []
+  var array[str]! guide := quali(o, s, guida)
+  var array[str]! seguono := quali(o, s, ruolo)
+  var array[array[str]]! su := sopra(o, ruolo, per)
+  for each str! v in seguono with not fatti.noti.Has(v)
+    male.Append(v + " non c'e'")
+  end
+  seguono := [v for each str! v in seguono with fatti.noti.Has(v)]
+  for each str! v in seguono
+    var str! d := fatti.tipoDi(fatti.noti[v], per)
+    previsti.Append(v + "." + per)
+    if d = ""
+      male.Append(v + " non ha " + per)
+    elseif not (exists str! g in guide : fatti.Deriva(g, d))
+      male.Append(v + "." + per + " e' " + d + ", che non va bene per nessun " + guida)
+    elseif (exists array[str]! c in su : fatti.Deriva(d, c[0])) and not (exists array[str]! c in su : c[1] = v or subitoSopra(d, c[0], su) and fatti.Deriva(v, c[1]))
+      male.Append(v + " segue " + d + ", ma non deriva da nessuna di quelle della classe subito sopra")
+    elseif exists str! w in seguono : w <> v and fatti.Deriva(w, v) and fatti.tipoDi(fatti.noti[w], per) <> d and lettore.dove(guide, d) < 0
+      male.Append(v + " e' troppo larga: ce n'e' una piu' precisa")
+    end
+  end
+  if unoPerOgnuno(s, ruolo)
+    for each str! g in guide
+      var int! n := ([v for each str! v in seguono with fatti.tipoDi(fatti.noti[v], per) = g]).Len
+      if n <> 1
+        male.Append(iif(n = 0, "nessuno segue ", Str(n) + " seguono ") + g)
+      end
+    end
+  end
+  result := male
+end
+-- un redef, o una classe not liskov, che nessuna follows prevede
+proc nonPrevisti()
+  for each str! k in fatti.noti.Keys()
+    for each str! a in fatti.noti[k].ristretti with not fatti.ha(previsti, k + "." + a)
+      ? "   NO   redef ", k, ".", a, ": nessuna follows lo prevede"
+    end
+    if fatti.noti[k].aperta and not (exists str! x in previsti : x.Left(fatti.max0(x.RAt("."))) = k)
+      ? "   NO   not liskov ", k, ": non segue nessuno"
+    end
+  end
 end
 func str! prova(str! a, str! verbo, array[str]! b)
   result := ""
@@ -14,10 +85,10 @@ func str! prova(str! a, str! verbo, array[str]! b)
     result := a + " non c'e'"
   else
     switch verbo
-      case "implements", "delegates", "uses", "defines", "observes"
+      case "implements", "delegates", "knows", "defines", "observes"
         for each str! x in b
           if not fatti.ha(fatti.Tutti(a, verbo), x)
-            result := result + iif(result = "", "", ", ") + a + iif(verbo = "implements", " non implementa ", iif(verbo = "delegates", " non delega a ", iif(verbo = "uses", " non usa ", iif(verbo = "observes", " non osserva ", " non definisce ")))) + x
+            result := result + iif(result = "", "", ", ") + a + iif(verbo = "implements", " non implementa ", iif(verbo = "delegates", " non delega a ", iif(verbo = "knows", " non conosce ", iif(verbo = "observes", " non osserva ", " non definisce ")))) + x
           end
         end
       case "hides"
@@ -44,8 +115,8 @@ func array[str]! quali(any o, any s, str! ruolo)
   var any x := scheda(o, s, ruolo)
   result := iif(x = nil, [], chi(x, iif(x = s, ruolo, ruolo.Substr(ruolo.At(".") + 1))))
 end
-const array[str]! VERBI := ["implements", "delegates", "uses", "defines", "observes", "hides", "covers"]
-const dict[str]! DICE := {"implements": " implementa ", "delegates": " delega a ", "uses": " usa ", "defines": " definisce ", "observes": " osserva "}
+const array[str]! VERBI := ["implements", "delegates", "knows", "defines", "observes", "hides", "covers", "follows"]
+const dict[str]! DICE := {"implements": " implementa ", "delegates": " delega a ", "knows": " conosce ", "defines": " definisce ", "observes": " osserva "}
 proc regola(any o, any s, any r)
   var array[str]! t := [x for each str! x in r.t while x <> ":"]
   var str! motivo := iif(r.t.Len > t.Len, " -- " + r.t[r.t.Len - 1].Substr(1), "")
@@ -53,20 +124,36 @@ proc regola(any o, any s, any r)
   var str! prima := iif(t[0] = "not" or t[0] = "only", t[0], "")
   if prima <> ""
     t := lettore.coda(t, 1)
+  elseif t.Len > 1 and t[1] = "not"           -- Model not knows View: lo stesso di not Model knows View
+    prima := "not"
+    t := [x for each str! x, int! i in t with i <> 1]
   end
   var array[str]! male := []
+  var array[str]! manca := []                 -- chi non si e' potuto leggere: "nessuno la viola" non vorrebbe dire niente
   var bool! sa := t.Len >= 3 and scheda(o, s, t[0]) <> nil and lettore.dove(VERBI, t[1]) >= 0
+  if sa and (r.nega or prima <> "" and fatti.ha(["hides", "covers", "follows"], t[1]))
+    sa := false                               -- negati non vogliono dire niente di preciso
+  end
+  if sa and t[1] = "follows"
+    sa := t.Len = 5 and t[3] = "by" and scheda(o, s, t[2]) <> nil
+  end
   if sa
     var bool! nomi := t[1] = "defines" or t[1] = "hides"          -- a destra c'e' un nome, non un ruolo
     var array[str]! b := []
-    for each str! q in lettore.coda(t, 2) with q <> ","
+    for each str! q in lettore.coda(t, 2) with q <> "," and t[1] <> "follows"
       sa := sa and (nomi or scheda(o, s, q) <> nil)
       for each str! x in iif(nomi, [q], quali(o, s, q))
         b.Append(x)
       end
     end
     var array[str]! a := quali(o, s, t[0])
-    if t[1] = "covers"
+    manca := [x for each str! x in a with not fatti.noti.Has(x)]
+    for each str! x in b with not nomi and not fatti.noti.Has(x)
+      manca.Append(x)
+    end
+    if t[1] = "follows"
+      male := segue(o, s, t[0], t[2], t[4])
+    elseif t[1] = "covers"
       for each str! x in b
         var int! n := ([y for each str! y in a with fatti.ha(fatti.Tutti(y, "implements"), x)]).Len
         if n <> 1
@@ -92,7 +179,11 @@ proc regola(any o, any s, any r)
       end
     end
   end
-  ? "   ", iif(sa, iif(male.Len = 0, "ok   ", "NO   "), "?    "), testo, iif(male.Len = 0, "", ": " + lettore.unito(male, ", ") + motivo)
+  if male.Len = 0 and manca.Len > 0
+    ? "   ?    ", testo, ": non trovo ", lettore.unito(manca, ", ")
+  else
+    ? "   ", iif(sa, iif(male.Len = 0, "ok   ", "NO   "), "?    "), testo, iif(male.Len = 0, "", ": " + lettore.unito(male, ", ") + motivo)
+  end
 end
 if param.Args().Len < 2
   ? "uso: verifica <architettura> <cartella dei .pcd> [tutti]"
@@ -124,4 +215,5 @@ else
       end
     end
   end
+  nonPrevisti()
 end

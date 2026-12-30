@@ -1,2 +1,2 @@
 import geo.api
-? api.rompi()
+? geo.api.rompi()

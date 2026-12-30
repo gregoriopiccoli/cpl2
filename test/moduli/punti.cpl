@@ -1,0 +1,51 @@
+import pun, pun.altro, math
+import pun.sub.c
+? pun, " ", pun.altro, " ", pun.sub, " ", pun.sub.c
+? pun.Dict, pun.sub.Dict
+pun.v := 8
+? pun.v, " ", pun.C().k, " ", pun.altro.y, " ", pun.altro.f(), " ", math.Sqrt(4)
+class D(pun.sub.c.K)
+  func int m()
+    result := pun.sub.c.K.m() + pun.altro.y
+  end
+end
+var pun.sub.c.K! x := D()
+? x.m(), " ", (x is pun.sub.c.K)
+proc oss(int n) observer pun.altro.ev
+  ? "ev ", n
+end
+proc oss2(int n) observer pun.e
+  ? "e ", n
+end
+pun.altro.suona(5)
+pun.suona(6)
+func int! g() modifies pun.altro
+  result := pun.altro.y
+  pun.altro.y := 11
+end
+? g(), pun.altro.y
+try
+  ? pun.nascosto
+catch (error e)
+  ? e
+end
+try
+  pun.altro := 1
+catch (error e)
+  ? e
+end
+try
+  pun.k := 1
+catch (error e)
+  ? e
+end
+proc male(int! n)
+  ? pun.niente
+  pun.altro := 2
+  ? pun.sub.zz
+  pun.altro.y := "a"
+end
+func int! h(int! n) reads pun
+  result := pun.altro.y
+end
+import pun.v

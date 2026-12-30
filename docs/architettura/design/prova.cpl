@@ -1,4 +1,4 @@
-import contatore, registro, aperto, vista, file
+import contatore, registro, aperto, vista, scorri, file
 proc prova(str! che, any f)
   try
     f()
@@ -36,3 +36,10 @@ f.Save(registro.Istanza())
 var vista.Vista! v := vista.Bordo(vista.Maiuscolo(vista.Testo()))
 ? "  Riga ", v.Riga(), ", Disegna ", v.Disegna()
 ? "  SoloTesto su Testo ", vista.SoloTesto(vista.Testo()).Disegna(), ", su Bordo ", vista.SoloTesto(vista.Bordo(vista.Testo())).Disegna()
+var scorri.ConBarra! barra := scorri.ConBarra(scorri.Finestra(["uno", "due", "tre", "quattro"]))
+barra.Giu()
+? "  Bordo su ConBarra ", vista.Bordo(barra).Disegna()
+proc d1()
+  var any x := scorri.ConBarra(vista.Bordo(scorri.Finestra(["uno"])))
+end
+prova("ConBarra su Bordo", d1)

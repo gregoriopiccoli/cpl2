@@ -92,7 +92,7 @@ D = f'module tui is already loaded from q/tui.pcd, cannot load {L}/tui.pcd\n'
 esito('two files', (1, '', 'geo.forma:1: ' + D), gira([I, 'q/due']))
 esito('two files, the library first', (1, 'lista: <module tui.lista>\n', f'due2:2: module tui is already loaded from {L}/tui.pcd, cannot load q/tui.pcd\n'), gira([I, 'q/due2']))
 esito('only the library', (0, 'lista: <module tui.lista>\nok\n', ''), gira([I, 'q/uno']))
-scrivi('a', b__x='? "una volta ", thismodule\nvar int n := 1\n'); scrivi('p', strade='import b.x\nvar any y := x\nproc p()\n  ? y\nend\nimport os\nfrom x import n\n? n\n')
+scrivi('a', b__x='? "una volta ", thismodule\nvar int n := 1\n'); scrivi('p', strade='import b.x\nvar any y := b.x\nproc p()\n  ? y\nend\nimport os\nfrom x import n\n? n\n')
 compila('a', 'p')
 esito('one file, two ways', (0, 'una volta <module b.x>\n1\n', ''), gira([I, '-p', 'a', '-p', 'a/b', 'p/strade']))
 
@@ -139,12 +139,12 @@ if Z3:
 # --- disposizioni a caso contro un modello: ogni modulo stampa il suo file
 def caso(n):
     rnd = random.Random(SEME * 100000 + n); D = f'{T}/caso{n}'; radici = [f'{D}/{x}' for x in rnd.sample(['r1', 'r2', 'r3', 'p/geo', 'p'], rnd.randint(0, 3))]
-    nomi = ['a', 'b', 'geo.a', 'geo.b', 'geo.c', 'geo.sub.a', 'c']
+    nomi = ['a', 'b', 'geo.a', 'geo.b', 'geo.c', 'geo.sub.a', 'c', 'geo', 'geo.sub']
     file = {}
     for d in ['p', 'r1', 'r2', 'r3']:
         os.makedirs(f'{D}/{d}/geo/sub')
         for m in nomi:
-            if rnd.random() < .35: file[f'{D}/{d}/{m.replace(".", "/")}'] = [rnd.choice(['a', 'b', 'c', 'geo.a', 'geo.b', 'sub.a']) for _ in range(rnd.randint(0, 2))]
+            if rnd.random() < .35: file[f'{D}/{d}/{m.replace(".", "/")}'] = [rnd.choice(['a', 'b', 'c', 'geo', 'geo.a', 'geo.b', 'sub.a', 'sub']) for _ in range(rnd.randint(0, 2))]
     file[f'{D}/p/main'] = [rnd.choice(nomi) for _ in range(rnd.randint(1, 4))]
     chiusi = {f for f in file if not f.endswith('/main') and rnd.random() < .06}
     locali = {f for f in file if not f.endswith('/main') and f not in chiusi and rnd.random() < .1}
@@ -152,13 +152,25 @@ def caso(n):
         visti = set(); righe = ['module local'] if f in locali else []
         righe += [f'? "{f[len(D):]} ", thismodule']
         for i in imp:
-            if i.split('.')[-1] not in visti: visti.add(i.split('.')[-1]); righe.append(f'import {i}\n? {i.split(".")[-1]}')
+            if i not in visti: visti.add(i); righe.append(f'import {i}\n? {i}')
         file[f] = [r.split('\n')[0][7:] for r in righe if r.startswith('import ')]; open(f + '.cpl', 'w').write('\n'.join(righe) + '\n')
     # senza p-code: i chiusi
     r = subprocess.run([C + '/cpl2-comp', *[f + '.cpl' for f in file if f not in chiusi]], capture_output=True, text=True); assert r.returncode == 0, r.stderr
     # il modello
     mod = {}; uscita = []; primo = []   # nome -> (radice, file)
     class Errore(Exception): pass
+    # change import-con-punti: i simboli di ogni modulo, un albero: nome -> [modulo, i nomi dentro]
+    simboli = {}
+    def esposto(m, n): x = simboli[m].get(n); return x is not None and not (x[0] and mod[x[0]][1] in locali)
+    def lega(chi, nome, completo):
+        qui = simboli[chi]; p = nome.split('.')
+        for k, n in enumerate(p):
+            x = qui.setdefault(n, [None, {}])
+            if k == len(p) - 1:
+                if any(esposto(completo, f) for f in x[1]): raise Errore(f'import {nome}: module {completo} already has a name ')
+                x[0] = completo
+            elif x[0] and esposto(x[0], p[k + 1]): raise Errore(f'import {nome}: module {x[0]} already has a name ')
+            qui = x[1]
     def importa(nome, chi, cart, pre, rad):
         qui = f'{cart}/{nome.replace(".", "/")}'; completo = pre + nome
         if completo in mod and mod[completo][0] == rad: r2, f = mod[completo]
@@ -179,9 +191,9 @@ def caso(n):
         if completo not in mod: esegui(completo, f, pre2, r2)
         return completo
     def esegui(nome, f, pre, rad):
-        mod[nome] = (rad, f); uscita.append(f'{f[len(D):]} <module {nome}>')
+        mod[nome] = (rad, f); simboli[nome] = {}; uscita.append(f'{f[len(D):]} <module {nome}>')
         for i in file[f]:
-            try: c = importa(i, nome, os.path.dirname(f), pre, rad)
+            try: c = importa(i, nome, os.path.dirname(f), pre, rad); lega(nome, i, c)
             except Errore as e:
                 if not primo: primo.append((nome, i, str(e)))
                 raise

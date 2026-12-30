@@ -1,0 +1,304 @@
+-- Le finestre di tui: la scheda, le domande, e quella principale con il menu
+import modello, controller, viste, scheda, tui, term
+
+class Scheda(tui.Window) <scheda.Schermo>
+  event cambiato()
+  event accettare()
+  event lasciare()
+  var tui.Field! nome := tui.Field(36)
+  var tui.Field! inizio := tui.Field(12)
+  var tui.Field! giorni := tui.Field(6)
+  var tui.Field! fatto := tui.Field(6)
+  var tui.Field! dopo := tui.Field(24)
+  var tui.Label! avviso := tui.Label()
+  var tui.Button! ok := tui.Button("OK")
+  var tui.Button! no := tui.Button("Annulla")
+  proc Init(str! titolo)
+    title := titolo
+    Add(tui.Columns([tui.Label("Nome    "), nome]))
+    Add(tui.Columns([tui.Label("Giorni  "), giorni, tui.Label("lavorativi; 0 è una milestone")]))
+    Add(tui.Columns([tui.Label("Fatto   "), fatto, tui.Label("%")]))
+    Add(tui.Columns([tui.Label("Dopo    "), dopo, tui.Label("es. 1.2, 2.1")]))
+    Add(tui.Columns([tui.Label("Inizio  "), inizio, tui.Label("non prima di; vuoto: appena si può")]))
+    Add(avviso)
+    Add(tui.Columns([ok, no], 2))
+  end
+  proc c1(str! text) observer nome.changed
+    cambiato()
+  end
+  proc c2(str! text) observer inizio.changed
+    cambiato()
+  end
+  proc c3(str! text) observer giorni.changed
+    cambiato()
+  end
+  proc c4(str! text) observer fatto.changed
+    cambiato()
+  end
+  proc c5(str! text) observer dopo.changed
+    cambiato()
+  end
+  proc premutoOk() observer ok.pressed
+    accettare()
+  end
+  proc premutoNo() observer no.pressed
+    lasciare()
+  end
+  func bool! Key(str! key)                    -- enter da un campo vale OK
+    result := inherited(key)
+    if not result and (key = "enter" or key = "ctrl-s")
+      result := true
+      accettare()
+    end
+  end
+  func str! Nome() pure
+    result := nome.text
+  end
+  func str! Inizio() pure
+    result := inizio.text
+  end
+  func str! Giorni() pure
+    result := giorni.text
+  end
+  func str! Fatto() pure
+    result := fatto.text
+  end
+  func str! Dopo() pure
+    result := dopo.text
+  end
+  proc scrivi(tui.Field! f, str! t) local
+    f.text := t
+    f.pos := t.Len
+  end
+  proc Mostra(str! nome, str! inizio, str! giorni, str! fatto, str! dopo)
+    scrivi(this.nome, nome)
+    scrivi(this.inizio, inizio)
+    scrivi(this.giorni, giorni)
+    scrivi(this.fatto, fatto)
+    scrivi(this.dopo, dopo)
+  end
+  proc Gruppo(str! testo)                     -- via le due righe che non servono
+    controls[1] := tui.Label(testo)
+    controls.Remove(2)
+  end
+  proc Avviso(str! testo)
+    avviso.text := testo
+  end
+  proc Chiudi()
+    Close()
+  end
+end
+
+class ProprietaTui <controller.Proprieta>
+  func dict[any] Modifica(modello.Progetto! doc, modello.Attivita! a)
+    var Scheda! w := Scheda(iif(a.id = 0, "Nuova attività", a.codice + " " + a.nome))
+    var scheda.Presenter! p := scheda.Presenter(doc, a, w)
+    tui.Run(w)
+    result := p.valori
+  end
+end
+class DomandeTui <controller.Domande>
+  func int! Scegli(str! testo, array[str]! risposte)
+    result := tui.Choose(testo, risposte, "Progetti")
+  end
+  func str Testo(str! domanda, str! proposta)
+    result := tui.Input(domanda, "Progetti", proposta, 44, "OK", "Annulla")
+  end
+  proc Avviso(str! testo)
+    tui.Message(testo, "Progetti")
+  end
+end
+
+-- due colonne con una linea in mezzo: due quinti a sinistra, il resto a destra
+class Colonne(tui.Columns)
+  proc Init(tui.Control! a, tui.Control! b)
+    inherited([a, b])
+    grow := true
+    a.grow := false
+  end
+  proc Arrange()
+    controls[0].minWidth := Max(10, width * 2 div 5)
+    inherited()
+  end
+  func tui.Block! Draw() pure
+    result := inherited()
+    var tui.Block! b := tui.Block()
+    b.lines := ["│"]
+    b.styles := [" "]
+    for int r := 0 to height - 1
+      tui.Paste(result, b, r, Max(0, controls[1].left - 1))
+    end
+  end
+end
+
+class Principale(tui.Window)
+  var controller.Comandi! comandi
+  var viste.Quadro! quadro
+  var viste.Albero! albero
+  var viste.Gantt! gantt
+  var date! oggi
+  var tui.Label! stato := tui.Label()
+  var tui.MenuItem! mNuovo := tui.MenuItem("Nuovo", "ctrl-n")
+  var tui.MenuItem! mApri := tui.MenuItem("Apri...", "ctrl-o")
+  var tui.MenuItem! mSalva := tui.MenuItem("Salva", "ctrl-s")
+  var tui.MenuItem! mCome := tui.MenuItem("Salva con nome...", "f2")
+  var tui.MenuItem! mProgetto := tui.MenuItem("Nome e inizio...", "p")
+  var tui.MenuItem! mEsci := tui.MenuItem("Esci", "ctrl-q")
+  var tui.MenuItem! mAggiungi := tui.MenuItem("Aggiungi sotto...", "n")
+  var tui.MenuItem! mDentro := tui.MenuItem("Aggiungi dentro...", "d")
+  var tui.MenuItem! mScheda := tui.MenuItem("Scheda...", "enter")
+  var tui.MenuItem! mCancella := tui.MenuItem("Cancella", "delete")
+  var tui.MenuItem! mSu := tui.MenuItem("Sposta su", "ctrl-up")
+  var tui.MenuItem! mGiu := tui.MenuItem("Sposta giù", "ctrl-down")
+  var tui.MenuItem! mRientra := tui.MenuItem("Dentro quella sopra", ">")
+  var tui.MenuItem! mSporgi := tui.MenuItem("Fuori di un livello", "<")
+  var tui.MenuItem! mPrima := tui.MenuItem("Un giorno prima", "shift-left")
+  var tui.MenuItem! mPoi := tui.MenuItem("Un giorno dopo", "shift-right")
+  var tui.MenuItem! mPiu := tui.MenuItem("Più lunga", "+")
+  var tui.MenuItem! mMeno := tui.MenuItem("Più corta", "-")
+  var tui.MenuItem! mAnnulla := tui.MenuItem("Annulla", "ctrl-u")
+  var tui.MenuItem! mRipeti := tui.MenuItem("Ripeti", "ctrl-y")
+  var tui.MenuItem! mLarga := tui.MenuItem("Giorni larghi", "1", false)
+  var tui.MenuItem! mMedia := tui.MenuItem("Giorni", "2", true)
+  var tui.MenuItem! mStretta := tui.MenuItem("Settimane", "3", false)
+  var tui.MenuItem! mOggi := tui.MenuItem("Vai a oggi", "o")
+  var tui.MenuItem! mChiudi := tui.MenuItem("Chiudi tutti i rami", "c")
+  var tui.MenuItem! mApriTutto := tui.MenuItem("Apri tutti i rami", "a")
+  var tui.MenuBar! menu := tui.MenuBar([
+    tui.Menu("File", [mNuovo, mApri, mSalva, mCome, nil, mProgetto, nil, mEsci]),
+    tui.Menu("Attività", [mAggiungi, mDentro, mScheda, mCancella, nil, mSu, mGiu, mRientra, mSporgi, nil, mPrima, mPoi, mPiu, mMeno]),
+    tui.Menu("Modifica", [mAnnulla, mRipeti]),
+    tui.Menu("Vista", [mLarga, mMedia, mStretta, mOggi, nil, mChiudi, mApriTutto])])
+
+  proc Init(date! oggi)
+    this.oggi := oggi
+    comandi := comandi_nuovi(oggi)
+    quadro := viste.Quadro(comandi.doc)
+    albero := viste.Albero(comandi, quadro)
+    gantt := viste.Gantt(comandi, quadro, oggi)
+    gantt.Vedi(oggi)
+    grow := true
+    Add(menu)
+    Add(Colonne(albero, gantt))
+    Add(stato)
+    FocusOn(albero)
+  end
+  proc Measure()
+    var modello.Attivita a := quadro.Scelta()
+    title := iif(comandi.nome = "", "senza nome", comandi.nome) + iif(comandi.doc.Cambiato(), " *", "")
+    for each tui.MenuItem! m in [mDentro, mScheda, mCancella, mSu, mGiu, mRientra, mSporgi, mPrima, mPoi, mPiu, mMeno]
+      m.enabled := a <> nil
+    end
+    mLarga.checked := gantt.scala = 0
+    mMedia.checked := gantt.scala = 1
+    mStretta.checked := gantt.scala = 2
+    stato.text := "n aggiunge la prima attività   p nome e inizio del progetto   F9 menu"
+    if a <> nil
+      stato.text := a.codice + ": " + a.da.Format("ddd DD/MM/YYYY") + \
+        iif(a.figli.Len = 0 and a.giorni = 0, " milestone", " - " + a.fine.AddDays(-1).Format("ddd DD/MM/YYYY")) + \
+        "   n sotto  d dentro  enter scheda  tab cambia vista  F9 menu"
+    end
+    inherited()
+  end
+  func bool! Key(str! key)                    -- esc non chiude
+    result := key = "esc" or inherited(key)
+  end
+  func bool! Close()
+    result := comandi.Lascia() and inherited()
+  end
+  proc giorni(int! n) local                   -- la lunghezza
+    var modello.Attivita a := quadro.Scelta()
+    if a <> nil
+      comandi.Dura(a.id, a.giorni + n)
+    end
+  end
+  proc sposta(int! n) local                   -- l'inizio
+    var modello.Attivita a := quadro.Scelta()
+    if a <> nil
+      comandi.Comincia(a.id, modello.PiuLavorativi(a.da, n))
+    end
+  end
+
+  proc fNuovo() observer mNuovo.chosen
+    comandi.Nuovo(oggi)
+  end
+  proc fApri() observer mApri.chosen
+    comandi.Apri(oggi)
+  end
+  proc fSalva() observer mSalva.chosen
+    comandi.Salva()
+  end
+  proc fCome() observer mCome.chosen
+    comandi.SalvaCome()
+  end
+  proc fProgetto() observer mProgetto.chosen
+    comandi.Intesta()
+  end
+  proc fEsci() observer mEsci.chosen
+    Close()
+  end
+  proc fAggiungi() observer mAggiungi.chosen
+    comandi.Aggiungi(quadro.Id(), false)
+  end
+  proc fDentro() observer mDentro.chosen
+    comandi.Aggiungi(quadro.Id(), true)
+  end
+  proc fScheda() observer mScheda.chosen
+    comandi.Modifica(quadro.Id())
+  end
+  proc fCancella() observer mCancella.chosen
+    comandi.Cancella(quadro.Id())
+  end
+  proc fSu() observer mSu.chosen
+    comandi.Sposta(quadro.Id(), -1)
+  end
+  proc fGiu() observer mGiu.chosen
+    comandi.Sposta(quadro.Id(), 1)
+  end
+  proc fRientra() observer mRientra.chosen
+    comandi.Rientra(quadro.Id())
+  end
+  proc fSporgi() observer mSporgi.chosen
+    comandi.Sporgi(quadro.Id())
+  end
+  proc fPrima() observer mPrima.chosen
+    sposta(-1)
+  end
+  proc fPoi() observer mPoi.chosen
+    sposta(1)
+  end
+  proc fPiu() observer mPiu.chosen
+    giorni(1)
+  end
+  proc fMeno() observer mMeno.chosen
+    giorni(-1)
+  end
+  proc fAnnulla() observer mAnnulla.chosen
+    comandi.Annulla()
+  end
+  proc fRipeti() observer mRipeti.chosen
+    comandi.Ripeti()
+  end
+  proc fLarga() observer mLarga.chosen
+    gantt.Scala(0)
+  end
+  proc fMedia() observer mMedia.chosen
+    gantt.Scala(1)
+  end
+  proc fStretta() observer mStretta.chosen
+    gantt.Scala(2)
+  end
+  proc fOggi() observer mOggi.chosen
+    gantt.Vedi(oggi)
+  end
+  proc fChiudi() observer mChiudi.chosen
+    quadro.ChiudiTutto(true)
+  end
+  proc fApriTutto() observer mApriTutto.chosen
+    quadro.ChiudiTutto(false)
+  end
+end
+
+func controller.Comandi! comandi_nuovi(date! oggi) local
+  result := controller.Comandi(modello.Progetto(oggi), DomandeTui(), ProprietaTui())
+end

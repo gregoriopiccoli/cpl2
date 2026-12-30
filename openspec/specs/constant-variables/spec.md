@@ -172,7 +172,7 @@ non cambiano.
 
 ### Requirement: I nomi dichiarati sono costanti
 I nomi dichiarati da `func`, `proc`, `class`, `type` e `enum`, e il simbolo che `import` aggiunge
-(l'ultimo componente del nome del modulo), SHALL essere costanti con le regole di `const`: il
+(il primo componente del nome importato), SHALL essere costanti con le regole di `const`: il
 compilatore rifiuta le assegnazioni che vede e l'interprete quelle che il compilatore non vede.
 
 #### Scenario: assegnare una func

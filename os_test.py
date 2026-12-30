@@ -184,7 +184,7 @@ def caso_ordine(p):             # le uscite nell'ordine del programma, anche ver
     uguale(b'uno\ndue\ntre quattro\ncinque\n', p.leggi('r.txt'))
 
 def caso_cd(p):                 # dopo Cd: import, Retrieve, --jit, WorkingPath, con un percorso relativo
-    p.scrivi('app/util.cpl', 'import sotto.fondo\nvar int x := sotto.fondo.y + 1\n'.replace('sotto.fondo.y', 'fondo.y'))
+    p.scrivi('app/util.cpl', 'import sotto.fondo\nvar int x := sotto.fondo.y + 1\n')
     p.scrivi('app/sotto/fondo.cpl', 'var int y := 6\n')
     p.scrivi('app/dati.cpl', 'class punto\n  var int x\nend\n')
     p.scrivi('app/m.cpl', TESTA + '''import param

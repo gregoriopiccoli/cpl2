@@ -1,0 +1,193 @@
+-- Il Controller: tutte le modifiche passano di qui, e qui si avvisano le View. Non sa che cosa c'e' sullo schermo.
+import modello, os
+
+class Avvisata                                -- una View, vista da chi la avvisa
+  proc UpdateView(any cosa) abstract          -- l'attivita' cambiata; nil se puo' essere tutto
+end
+class Domande                                 -- quelle sul progetto intero
+  func int! Scegli(str! testo, array[str]! risposte) abstract       -- -1 se si rinuncia
+  func str Testo(str! domanda, str! proposta) abstract              -- nil se si rinuncia
+  proc Avviso(str! testo) abstract
+end
+class Proprieta                               -- la scheda di un'attivita'
+  func dict[any] Modifica(modello.Progetto! doc, modello.Attivita! a) abstract     -- i valori nuovi; nil se si rinuncia
+end
+
+class Comandi
+  var modello.Progetto! doc
+  var Domande! chiede
+  var Proprieta! proprieta
+  var str! nome := ""                         -- il file
+  var array[Avvisata]! viste := [] local
+  proc Init(modello.Progetto! doc, Domande! chiede, Proprieta! proprieta)
+    this.doc := doc
+    this.chiede := chiede
+    this.proprieta := proprieta
+  end
+  proc AddView(Avvisata! v)
+    viste.Append(v)
+    v.UpdateView(nil)
+  end
+  proc UpdateViews(any cosa)
+    for each Avvisata! v in viste
+      v.UpdateView(cosa)
+    end
+  end
+  proc finito(str! errore, int! id) local     -- ogni operazione finisce qui
+    UpdateViews(doc.Trova(id))
+    if errore <> ""
+      chiede.Avviso(errore)
+    end
+  end
+
+  -- --- le attivita' ---
+
+  proc Aggiungi(int! dove, bool! dentro)
+    var modello.Attivita! a := modello.Attivita()
+    a.giorni := 5
+    var dict[any] v := proprieta.Modifica(doc, a)
+    if v <> nil
+      var str! errore := doc.Aggiungi(v, dove, dentro)
+      finito(errore, iif(errore = "", doc.Nuova, dove))
+    end
+  end
+  proc Modifica(int! id)
+    var modello.Attivita a := doc.Trova(id)
+    if a <> nil
+      var dict[any] v := proprieta.Modifica(doc, a)
+      if v <> nil
+        finito(doc.Cambia(id, v), id)
+      end
+    end
+  end
+  proc Cancella(int! id)
+    var modello.Attivita a := doc.Trova(id)
+    if a <> nil
+      if a.figli.Len = 0 or chiede.Scegli("Cancello " + a.nome + " con tutto quello che contiene?", ["Cancella", "Annulla"]) = 0
+        finito(doc.Cancella(id), 0)
+      end
+    end
+  end
+  proc Sposta(int! id, int! verso)
+    finito(doc.Sposta(id, verso), id)
+  end
+  proc Rientra(int! id)
+    finito(doc.Rientra(id), id)
+  end
+  proc Sporgi(int! id)
+    finito(doc.Sporgi(id), id)
+  end
+  proc cambia(modello.Attivita! a, str! che, any valore) local
+    var dict[any]! v := doc.Valori(a)
+    v[che] := valore
+    finito(doc.Cambia(a.id, v), a.id)
+  end
+  -- comincia in un altro giorno, se quelle da aspettare lo permettono. Chi contiene altre attivita' segue loro
+  proc Comincia(int! id, date! quando)
+    var modello.Attivita a := doc.Trova(id)
+    if a <> nil
+      if a.figli.Len = 0
+        var date! d := modello.Lavorativo(Max(quando, doc.Limite(id)))
+        if d <> a.da
+          cambia(a, "inizio", d)
+        end
+      end
+    end
+  end
+  proc Dura(int! id, int! giorni)
+    var modello.Attivita a := doc.Trova(id)
+    if a <> nil
+      if a.figli.Len = 0 and giorni >= 0 and giorni <= 9999 and giorni <> a.giorni
+        cambia(a, "giorni", giorni)
+      end
+    end
+  end
+  proc Annulla()
+    if doc.Annulla()
+      UpdateViews(nil)
+    end
+  end
+  proc Ripeti()
+    if doc.Ripeti()
+      UpdateViews(nil)
+    end
+  end
+
+  -- --- il progetto e il suo file ---
+
+  proc Intesta()
+    var str n := chiede.Testo("Nome del progetto:", doc.nome)
+    if n <> nil
+      var str t := chiede.Testo("Comincia il (giorno/mese/anno):", modello.ScriviData(doc.inizio))
+      if t <> nil
+        var date d := modello.LeggiData(t)
+        if d = nil
+          chiede.Avviso(t + ": non è una data")
+        else
+          finito(doc.Intesta(n, d), 0)
+        end
+      end
+    end
+  end
+  func bool! Lascia()                         -- false se si resta
+    result := true
+    if doc.Cambiato()
+      var int! r := chiede.Scegli("Il progetto è cambiato. Lo salvo?", ["Salva", "Non salvare", "Annulla"])
+      result := r = 1 or r = 0 and Salva()
+    end
+  end
+  proc prendi(modello.Progetto! p, str! nome) local      -- le View cambiano documento
+    doc := p
+    this.nome := nome
+    UpdateViews(p)
+  end
+  proc Nuovo(date! inizio)
+    if Lascia()
+      prendi(modello.Progetto(inizio), "")
+    end
+  end
+  -- un file che non c'e' si comincia
+  proc Carica(str! quale, date! oggi)
+    try
+      if os.Exist(quale)
+        prendi(modello.Leggi(quale), quale)
+      else
+        prendi(modello.Progetto(oggi), quale)
+      end
+    catch (error e)
+      chiede.Avviso(e.Message())
+    end
+  end
+  proc Apri(date! oggi)
+    if Lascia()
+      var str n := chiede.Testo("Apri il file:", nome)
+      if n <> nil and n <> ""
+        Carica(n, oggi)
+      end
+    end
+  end
+  func bool! Salva()
+    result := iif(nome = "", SalvaCome(), scrivi(nome))
+  end
+  func bool! SalvaCome()
+    result := false
+    var str n := chiede.Testo("Salva nel file:", nome)
+    if n <> nil and n <> ""
+      if n = nome or not os.Exist(n)
+        result := scrivi(n)
+      elseif chiede.Scegli(n + " c'è già. Lo sostituisco?", ["Sostituisci", "Annulla"]) = 0
+        result := scrivi(n)
+      end
+    end
+  end
+  func bool! scrivi(str! dove) local
+    result := false
+    try
+      doc.Salva(dove)
+      nome := dove
+      result := true
+    catch (error e)
+      chiede.Avviso(e.Message())
+    end
+  end
+end

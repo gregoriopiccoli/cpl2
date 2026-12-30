@@ -1,0 +1,527 @@
+-- Le due View: l'albero e il Gantt. Mostrano le stesse righe, percio' hanno in comune un Quadro: quale riga e' scelta, che
+-- cosa e' chiuso, da dove si comincia a vedere. Non e' del progetto, e non si salva.
+import modello, controller, tui, term
+
+const int! TESTATA := 2                       -- le righe sopra le attivita', uguali nelle due viste
+
+class Riga
+  var modello.Attivita! a
+  var int! livello
+  var bool! chiusa
+  proc Init(modello.Attivita! a, int! livello, bool! chiusa)
+    this.a := a
+    this.livello := livello
+    this.chiusa := chiusa
+  end
+end
+
+class Quadro
+  var modello.Progetto! doc
+  var array[Riga]! righe := []
+  var int! riga := 0                          -- quella scelta; con righe vuoto non vale niente
+  var int! prima := 0                         -- la prima che si vede
+  var dict[bool]! chiuse := {} local          -- per id
+  proc Init(modello.Progetto! doc)
+    this.doc := doc
+    Aggiorna()
+  end
+  func modello.Attivita Scelta() pure
+    if riga >= 0 and riga < righe.Len
+      result := righe[riga].a
+    end
+  end
+  func int! Id() pure                         -- 0 se non c'e' niente
+    var modello.Attivita a := Scelta()
+    result := 0
+    if a <> nil
+      result := a.id
+    end
+  end
+  proc stendi(array[modello.Attivita]! quali, int! livello) local
+    for each modello.Attivita! a in quali
+      var bool! chiusa := a.figli.Len > 0 and chiuse.Has(Str(a.id))
+      righe.Append(Riga(a, livello, chiusa))
+      if not chiusa
+        stendi(a.figli, livello + 1)
+      end
+    end
+  end
+  proc Aggiorna()                             -- la scelta resta sulla stessa attivita', o sulla stessa riga
+    var int! era := Id()
+    righe := []
+    stendi(doc.attivita, 0)
+    var int! dove := -1
+    for each Riga! r, int! i in righe
+      dove := iif(r.a.id = era, i, dove)
+    end
+    riga := Max(0, Min(righe.Len - 1, iif(dove >= 0, dove, riga)))
+  end
+  proc Scegli(int! id)                        -- anche se e' dentro un ramo chiuso
+    var modello.Attivita p := doc.Padre(id)
+    while p <> nil
+      if chiuse.Has(Str(p.id))
+        chiuse.Remove(Str(p.id))
+      end
+      p := doc.Padre(p.id)
+    end
+    Aggiorna()
+    for each Riga! r, int! i in righe
+      riga := iif(r.a.id = id, i, riga)
+    end
+  end
+  proc Vai(int! dove)
+    riga := Max(0, Min(righe.Len - 1, dove))
+  end
+  proc Chiudi(bool! si)
+    var modello.Attivita a := Scelta()
+    if a <> nil
+      if si and a.figli.Len > 0
+        chiuse[Str(a.id)] := true
+      elseif chiuse.Has(Str(a.id))
+        chiuse.Remove(Str(a.id))
+      end
+      Aggiorna()
+    end
+  end
+  proc ChiudiTutto(bool! si)
+    var modello.Attivita a := Scelta()
+    while si and a <> nil                     -- la scelta va su quella che resta
+      Scegli(a.id)
+      a := doc.Padre(a.id)
+    end
+    chiuse := {}
+    for each Riga! r in righe with si and r.a.figli.Len > 0
+      chiudiSotto(r.a)
+    end
+    Aggiorna()
+  end
+  proc chiudiSotto(modello.Attivita! a) local
+    if a.figli.Len > 0
+      chiuse[Str(a.id)] := true
+    end
+    for each modello.Attivita! f in a.figli
+      chiudiSotto(f)
+    end
+  end
+  proc Mostra(int! quante)                    -- la riga scelta deve stare fra le quante che si vedono
+    prima := Max(0, Min(prima, righe.Len - quante))
+    prima := Min(riga, Max(prima, riga - Max(1, quante) + 1))
+  end
+end
+
+-- quello che le due viste hanno di uguale: la scelta e lo scorrimento
+class Vista(tui.Control) <controller.Avvisata>
+  var modello.Progetto! doc
+  var controller.Comandi! comandi
+  var Quadro! quadro
+  proc Init(controller.Comandi! comandi, Quadro! quadro)
+    this.comandi := comandi
+    this.quadro := quadro
+    doc := comandi.doc
+    grow := true
+    fill := true
+    minWidth := 10
+    minHeight := TESTATA + 1
+    comandi.AddView(this)
+  end
+  proc UpdateView(any cosa)
+    if doc <> comandi.doc                     -- si e' aperto un altro progetto
+      doc := comandi.doc
+      quadro.doc := doc
+    end
+    quadro.Aggiorna()
+    if (cosa is modello.Attivita)
+      quadro.Scegli(cosa.id)
+    end
+  end
+  func bool! CanFocus() pure
+    result := true
+  end
+  func int! alte() pure                       -- le righe per le attivita'
+    result := Max(0, height - TESTATA)
+  end
+  proc Arrange()
+    quadro.Mostra(alte())
+  end
+  func bool! Key(str! key)
+    var int! r := quadro.riga
+    result := true
+    if key = "up"
+      quadro.Vai(r - 1)
+    elseif key = "down"
+      quadro.Vai(r + 1)
+    elseif key = "pageup"
+      quadro.Vai(r - Max(1, alte() - 1))
+    elseif key = "pagedown"
+      quadro.Vai(r + Max(1, alte() - 1))
+    elseif key = "home"
+      quadro.Vai(0)
+    elseif key = "end"
+      quadro.Vai(quadro.righe.Len - 1)
+    elseif key = " "
+      quadro.Chiudi(not (quadro.righe.Len > 0 and quadro.righe[r].chiusa))
+    else
+      result := false
+    end
+  end
+  func bool! Mouse(str! key, int! row, int! col)
+    result := true
+    if key = "wheel-up"
+      quadro.Vai(quadro.riga - 1)
+    elseif key = "wheel-down"
+      quadro.Vai(quadro.riga + 1)
+    else
+      result := false
+    end
+  end
+  -- la riga dell'attivita' in quel punto; -1 se non c'e'
+  func int! rigaDi(int! row) pure
+    var int! r := quadro.prima + row - TESTATA
+    result := iif(row >= TESTATA and r < quadro.righe.Len, r, -1)
+  end
+end
+
+func str! adestra(str! t, int! n) pure local
+  result := term.Fit("", Max(0, n - term.TextWidth(t))) + t
+end
+
+-- --- la Work Breakdown Structure ---
+
+class Albero(Vista)
+  proc Init(controller.Comandi! comandi, Quadro! quadro)
+    inherited(comandi, quadro)
+  end
+  func int! largaNomi() pure                  -- il resto e' per giorni e fatto
+    result := Max(0, width - iif(width >= 26, 13, 0))
+  end
+  func str! coda(str! giorni, str! fatto) pure
+    result := iif(width >= 26, adestra(giorni, 7) + adestra(fatto, 6), "")
+  end
+  func tui.Block! Draw() pure
+    var int! w := Max(0, width)
+    result := tui.Blank(w, height)
+    var array[str]! righe := [term.Fit(doc.nome, w), term.Fit("Attività", largaNomi()) + coda("giorni", "fatto")]
+    var array[str]! stili := [term.Fit("", w, "T"), term.Fit("", w, "I")]
+    for int r := quadro.prima to Min(quadro.righe.Len, quadro.prima + alte()) - 1
+      var Riga! x := quadro.righe[r]
+      var modello.Attivita! a := x.a
+      var str! segno := iif(a.figli.Len = 0, "  ", iif(x.chiusa, "▸ ", "▾ "))
+      var str! t := term.Fit("", 2 * x.livello) + segno + a.codice + " " + a.nome
+      var int! giorni := iif(a.figli.Len = 0, a.giorni, modello.Lavorativi(a.da, a.fine))
+      t := term.Fit(t, largaNomi()) + coda(Str(giorni), Str(a.quanto) + "%")
+      righe.Append(t)
+      stili.Append(term.Fit("", t.Len, iif(r = quadro.riga, iif(focused, "F", "s"), iif(a.figli.Len > 0, "S", " "))))
+    end
+    var tui.Block! b := tui.Block()
+    b.lines := righe
+    b.styles := stili
+    tui.Paste(result, b, 0, 0)
+  end
+  func bool! Key(str! key)
+    var modello.Attivita a := quadro.Scelta()
+    result := key = "left" or key = "right"
+    if not result
+      result := inherited(key)
+    elseif a <> nil
+      var bool! chiusa := quadro.righe[quadro.riga].chiusa
+      if key = "right" and chiusa
+        quadro.Chiudi(false)
+      elseif key = "right" and a.figli.Len > 0
+        quadro.Vai(quadro.riga + 1)
+      elseif key = "left" and a.figli.Len > 0 and not chiusa
+        quadro.Chiudi(true)
+      elseif key = "left"                     -- a chi la contiene
+        var modello.Attivita p := doc.Padre(a.id)
+        if p <> nil
+          quadro.Scegli(p.id)
+        end
+      end
+    end
+  end
+  -- un click sceglie, sul triangolino apre e chiude, su quella gia' scelta apre la scheda
+  func bool! Mouse(str! key, int! row, int! col)
+    result := inherited(key, row, col)
+    var int! r := rigaDi(row)
+    if key = "click" and r >= 0
+      result := true
+      var Riga! x := quadro.righe[r]
+      var bool! era := r = quadro.riga
+      quadro.Vai(r)
+      if x.a.figli.Len > 0 and col >= 2 * x.livello and col < 2 * x.livello + 2
+        quadro.Chiudi(not x.chiusa)
+      elseif era
+        comandi.Modifica(x.a.id)
+      end
+    end
+  end
+end
+
+-- --- il Gantt ---
+
+-- ogni scala: quante colonne prendono quanti giorni
+const array[tuple[int, int]]! SCALE := [|3, 1|, |1, 1|, |1, 7|]
+const str! LINEE := "─│┐┘┼"
+
+func int! diviso(int! a, int! b) pure local   -- arrotonda in giu' anche i negativi
+  result := iif(a >= 0, a div b, -((b - 1 - a) div b))
+end
+
+class Gantt(Vista)
+  var date! oggi
+  var date! origine                           -- il giorno della prima colonna
+  var int! scala := 1
+  var int! vista := -1 local                  -- l'ultima scelta che si e' portata dentro lo schermo
+  var int! preso := 0 local                   -- l'attivita' che si sta trascinando
+  var bool! bordo := false local              -- se ne trascina la fine
+  var int! daColonna := 0 local
+  var int! spostata := 0 local                -- di quanti giorni
+  var bool! mossa := false local
+  proc Init(controller.Comandi! comandi, Quadro! quadro, date! oggi)
+    this.oggi := oggi
+    origine := oggi
+    inherited(comandi, quadro)
+  end
+  proc UpdateView(any cosa)
+    inherited(cosa)
+    vista := -1
+    preso := 0
+    if (cosa is modello.Progetto)
+      origine := lunedi(doc.inizio)
+    end
+  end
+  func date! lunedi(date! d) pure
+    result := d.AddDays(1 - d.DayOfWeek())
+  end
+  func int! colonna(date! d) pure
+    result := diviso(origine.DaysTo(d) * SCALE[scala][0], SCALE[scala][1])
+  end
+  func date! giorno(int! col) pure
+    result := origine.AddDays(diviso(col * SCALE[scala][1], SCALE[scala][0]))
+  end
+  -- |prima colonna, quella dopo l'ultima| di un'attivita', dov'e' o dove la si sta trascinando
+  func tuple[int, int]! barra(modello.Attivita! a) pure
+    var date! da := a.da
+    var date! fine := a.fine
+    if a.id = preso and mossa
+      if bordo
+        fine := da.AddDays(Max(1, da.DaysTo(fine) + spostata))
+      else
+        da := modello.Lavorativo(da.AddDays(spostata))
+        fine := iif(a.giorni = 0, da, modello.PiuLavorativi(da, a.giorni - 1).AddDays(1))
+      end
+    end
+    var int! c := colonna(da)
+    result := |c, Max(c + 1, iif(SCALE[scala][1] = 1, colonna(fine), colonna(fine.AddDays(-1)) + 1))|
+  end
+  proc Scala(int! n)                          -- al centro resta lo stesso giorno, se si vede la barra scelta
+    var date! mezzo := giorno(width div 2)
+    scala := Max(0, Min(SCALE.Len - 1, n))
+    origine := lunedi(mezzo.AddDays(-diviso(width div 2 * SCALE[scala][1], SCALE[scala][0])))
+    vista := -1                               -- la barra scelta deve vedersi ancora
+  end
+  proc Scorri(int! giorni)
+    origine := origine.AddDays(giorni)
+  end
+  proc Vedi(date! d)
+    origine := lunedi(d.AddDays(iif(scala = 2, -28, -7)))
+  end
+  proc Arrange()
+    inherited()
+    var modello.Attivita a := quadro.Scelta()
+    if a <> nil and width > 0
+      if vista <> a.id                        -- quando cambia la scelta, la sua barra si deve vedere
+        var int! c := colonna(a.da)
+        if c < 0 or c >= width - 2
+          Vedi(a.da)
+        end
+        vista := a.id
+      end
+    end
+  end
+
+  -- --- il disegno: una casella per carattere, cosi' le linee sanno che cosa incontrano ---
+
+  func str! angolo(str! c, str! nuovo) pure   -- due linee che si incontrano
+    var str! x := c + nuovo
+    result := iif(LINEE.At(c) < 0 or c = nuovo, nuovo, iif(x = "─┐" or x = "┐─", "┬", iif(x = "─┘" or x = "┘─", "┴", iif(x = "│┐" or x = "┐│", "┤", "┼"))))
+  end
+  proc metti(array[array[str]]! c, array[array[str]]! s, int! r, int! col, str! t, str! stile) pure local
+    if r >= 0 and r < c.Len and col >= 0
+      if col < c[r].Len
+        var str! qui := s[r][col]
+        if stile <> "l"
+          c[r][col] := t
+          s[r][col] := stile
+        elseif "bdgm".At(iif(qui = " ", "?", qui)) < 0        -- una linea non copre le barre
+          c[r][col] := iif(qui = "l", angolo(c[r][col], t), t)
+          s[r][col] := "l"
+        end
+      end
+    end
+  end
+  proc unisci(array[array[str]]! c, array[array[str]]! s, int! r1, int! c1, int! r2, int! c2) pure local
+    for int i := Max(0, c1) to Min(width, c2) - 1
+      metti(c, s, r1, i, "─", "l")
+    end
+    if c2 >= c1
+      metti(c, s, r1, c2, iif(r2 > r1, "┐", "┘"), "l")
+    end
+    for int i := Max(0, Min(r1, r2) + 1) to Min(c.Len, Max(r1, r2)) - 1
+      metti(c, s, i, c2, "│", "l")
+    end
+  end
+  func tui.Block! Draw() pure
+    var int! w := Max(0, width)
+    var int! n := Min(alte(), Max(0, quadro.righe.Len - quadro.prima))
+    var array[array[str]]! c := []
+    var array[array[str]]! s := []
+    var array[str]! fondo := []               -- lo stile delle caselle vuote: i giorni di festa, oggi
+    var array[str]! punto := []
+    for int i := 0 to w - 1
+      var date! d := giorno(i)
+      var bool! festa := scala < 2 and d.DayOfWeek() > 5
+      var bool! ora := i = colonna(oggi)
+      punto.Append(iif(ora, "┊", iif(festa and (scala = 1 or i mod 3 = 1), "·", " ")))
+      fondo.Append(iif(ora, "o", iif(festa, "w", " ")))
+    end
+    for int r := 0 to alte() - 1
+      c.Append([x for each str! x in punto])
+      s.Append([x for each str! x in fondo])
+    end
+    for int r := 0 to n - 1
+      var modello.Attivita! a := quadro.righe[quadro.prima + r].a
+      var tuple[int, int]! b := barra(a)
+      if a.figli.Len > 0
+        for int i := Max(0, b[0]) to Min(w, b[1]) - 1
+          metti(c, s, r, i, iif(b[1] = b[0] + 1, "■", iif(i = b[0], "◥", iif(i = b[1] - 1, "◤", "▀"))), "g")
+        end
+      elseif a.giorni = 0
+        metti(c, s, r, b[0], "◆", "m")
+      else
+        var int! fatte := (b[1] - b[0]) * a.fatto div 100
+        for int i := Max(0, b[0]) to Min(w, b[1]) - 1
+          metti(c, s, r, i, iif(i - b[0] < fatte, "█", "▒"), iif(i - b[0] < fatte, "d", "b"))
+        end
+      end
+    end
+    var dict[int]! dove := {}                 -- la riga di ogni attivita' che si vede nell'albero, anche fuori dallo schermo
+    for each Riga! x, int! i in quadro.righe
+      dove[Str(x.a.id)] := i - quadro.prima
+    end
+    for each Riga! x, int! i in quadro.righe
+      for each int! p in x.a.dopo with dove.Has(Str(p))
+        var modello.Attivita q := doc.Trova(p)
+        var int! r1 := dove[Str(p)]
+        var int! r2 := i - quadro.prima
+        if q <> nil and Max(r1, r2) >= 0 and Min(r1, r2) < n
+          unisci(c, s, r1, barra(q)[1], r2, barra(x.a)[0])
+        end
+      end
+    end
+    result := tui.Blank(w, height)
+    var tui.Block! b := tui.Block()
+    b.lines := testate(w)
+    b.styles := [term.Fit("", w, "T"), term.Fit("", w, "I")]
+    for int r := 0 to alte() - 1
+      var bool! scelta := r + quadro.prima = quadro.riga and r < n
+      var str! t := ""
+      var str! st := ""
+      for int i := 0 to w - 1
+        t := t + c[r][i]
+        st := st + iif(scelta and " wo".At(s[r][i]) >= 0, iif(focused, "f", "s"), s[r][i])
+      end
+      b.lines.Append(t)
+      b.styles.Append(st)
+    end
+    tui.Paste(result, b, 0, 0)
+  end
+  -- sopra i mesi e sotto i giorni; quando una colonna e' una settimana, gli anni e i mesi
+  func array[str]! testate(int! w) pure
+    var str! su := ""
+    var str! giu := ""
+    for int i := 0 to w - 1
+      var date! d := giorno(i)
+      var date! p := giorno(i - 1)
+      if i = 0 or iif(scala = 2, d.Year() <> p.Year(), d.Month() <> p.Month())
+        su := scrivi(su, i, d.Format(iif(scala = 2, "YYYY", "MMMM YYYY")))
+      end
+      if scala = 2 and (i = 0 or d.Month() <> p.Month())
+        giu := scrivi(giu, i, d.Format("MMM"))
+      elseif scala = 1 and d.DayOfWeek() = 1 or scala = 0 and i mod 3 = 0
+        giu := scrivi(giu, i, d.Format("DD"))
+      end
+    end
+    result := [term.Fit(su, w), term.Fit(giu, w)]
+  end
+  func str! scrivi(str! riga, int! col, str! t) pure      -- se non c'e' posto per due scritte vince la seconda
+    result := term.Fit(riga, Max(0, col))
+    if col > 0 and col + t.Len > width        -- a meta' no
+      t := ""
+    end
+    if col > 0 and result.Right(1) <> " "
+      result := result.Left(Max(0, col - 1)) + " "
+    end
+    result := result + t
+  end
+
+  -- --- tasti e mouse ---
+
+  func bool! Key(str! key)
+    result := key = "left" or key = "right"
+    if result
+      Scorri(iif(key = "left", -7, 7) * iif(scala = 2, 4, 1))
+    else
+      result := inherited(key)
+    end
+  end
+  -- si trascina la barra, o la sua ultima colonna per allungarla; un click su quella gia' scelta apre la scheda
+  func bool! Mouse(str! key, int! row, int! col)
+    result := inherited(key, row, col)
+    if key = "click"
+      var int! r := rigaDi(row)
+      preso := 0
+      if r >= 0
+        var modello.Attivita! a := quadro.righe[r].a
+        var tuple[int, int]! b := barra(a)
+        var bool! sopra := col >= b[0] and col < b[1]
+        if r = quadro.riga and sopra and a.figli.Len > 0
+          comandi.Modifica(a.id)
+        elseif sopra and a.figli.Len = 0
+          preso := a.id
+          bordo := a.giorni > 0 and col = b[1] - 1 and b[1] > b[0] + 1
+          daColonna := col
+          spostata := 0
+          mossa := r <> quadro.riga           -- scelta adesso: il rilascio non apre la scheda
+        end
+        quadro.Vai(r)
+        vista := quadro.Id()
+      end
+      result := true
+    elseif key = "drag" and preso > 0
+      spostata := giorno(daColonna).DaysTo(giorno(col))
+      mossa := true
+    elseif key = "release" and preso > 0
+      var modello.Attivita a := doc.Trova(preso)
+      preso := 0
+      if a <> nil
+        if not mossa
+          comandi.Modifica(a.id)
+        elseif spostata <> 0 and bordo
+          comandi.Dura(a.id, Max(1, modello.Lavorativi(a.da, a.fine.AddDays(spostata))))
+        elseif spostata <> 0
+          comandi.Comincia(a.id, a.da.AddDays(spostata))
+        end
+      end
+    end
+  end
+end
+
+term.Style("b", fore := "cyan")               -- da fare
+term.Style("d", fore := "green")              -- fatto
+term.Style("g", bold := true)                 -- un gruppo
+term.Style("m", fore := "yellow", bold := true)
+term.Style("l", fore := "magenta")            -- chi aspetta chi
+term.Style("w", fore := "blue")               -- sabato e domenica
+term.Style("o", fore := "red")                -- oggi
+term.Style("s", back := "blue", fore := "bright-white")      -- la riga scelta nella vista che non ha il fuoco
+term.Style("f", back := "blue", fore := "bright-white")
