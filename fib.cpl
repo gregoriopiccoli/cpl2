@@ -22,7 +22,7 @@ func int! fibt(int! n)
   end  
 end
 
-var int start:=time.Milliseconds()
+--var int start:=time.Milliseconds()
 --? fib
 --? '---------'
 --? fib(0)
@@ -38,8 +38,8 @@ var int start:=time.Milliseconds()
 --? fib(25)
 --? 'fib(28)=',fib(28)  
 --? 'fib(30)=',fib(30)
-? 'fib(32)=',fib(32),' in ',time.Milliseconds()-start,' ms.'
+? 'fib(32)=',fib(32) --,' in ',time.Milliseconds()-start,' ms.'
 --? 'fib(34)=',fib(34)
 
-start:=time.Milliseconds()
-? 'fibt(32)=',fibt(32),' in ',time.Milliseconds()-start,' ms.'
+--start:=time.Milliseconds()
+--? 'fibt(32)=',fibt(32),' in ',time.Milliseconds()-start,' ms.'

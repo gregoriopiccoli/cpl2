@@ -1,0 +1,189 @@
+-- change start-pool: start pool n f(x) mette il lavoro in coda, e chi lancia prosegue
+import time, file
+proc dorme(int! ms)
+  time.Sleep(ms)
+end
+proc dice(int! i)
+  ?? i, " "
+end
+
+-- uno alla volta, nell'ordine; il numero e' un numero o un nome
+const int! UNO := 1
+var array[thread]! tt := []
+for int! i := 1 to 5
+  tt.Append(start pool UNO dice(i))
+end
+var any dopo := start pool 1 dorme(0)
+while not dopo.Finished()
+  time.Sleep(1)
+end
+? ""
+
+-- chi aspetta un canale lascia il posto
+proc legge(channel[int]! c)
+  ? c.Next()
+end
+proc scrive(channel[int]! c)
+  c.Send(7)
+end
+var channel[int]! c := channel[int](1)
+var thread l := start pool 1 legge(c)
+start pool 1 scrive(c)
+l.Join()
+
+-- e chi aspetta un altro lavoro, o un own
+func int! due(int! n)
+  result := n * 2
+end
+func int! attende(int! n)
+  var thread[int]! t := start pool 1 due(n)
+  JoinAny([t])
+  result := t.Result() + 1
+end
+? (start pool 1 attende(4)).Result()
+var array[int]! coda := [] shared
+func int! preleva()
+  own coda when coda.Len > 0
+    result := coda.Remove(0)
+  end
+end
+proc mette(int! n)
+  own coda
+    coda.Append(n)
+  end
+end
+var thread[int]! p := start pool 1 preleva()
+start pool 1 mette(5)
+? JoinAny([p]), " ", p.Result()
+
+-- il risultato di un lavoro in coda si calcola quando lo si chiede
+func int! f(int! n)
+  pre n > 0
+  if n = 13
+    raise(n, "ko")
+  end
+  result := n + 1
+end
+var int! prima := time.Milliseconds()
+var thread d := start pool 1 dorme(400)
+var thread[int]! t := start pool 1 f(3)
+? t.Finished(), " ", t.Result(), " ", t.Finished(), " ", time.Milliseconds() - prima < 350, " ", d.Finished()
+
+-- gli argomenti si cedono e i pre si controllano allo start, anche in coda; un errore del corpo esce da Result
+func int! lungo(array[int]! a)
+  a.Append(0)
+  result := a.Len
+end
+var array[int]! a := [1, 2]
+t := start pool 1 lungo(a)
+try
+  ? a.Len
+catch (error e)
+  ? e.Line(), ": ", e
+end
+? t.Result()
+try
+  start pool 1 f(0)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+t := start pool 1 f(13)
+try
+  t.Join()
+catch (int e)
+  ? "preso ", e
+end
+Join([start pool 1 dice(1), start pool 1 dice(2)])
+? ""
+
+-- un file passa a chi esegue il lavoro, e torna con il risultato
+func file.MemFile! riga(file.MemFile! m, str! s)
+  m.Write(s)
+  result := m
+end
+var file.MemFile! m := file.MemFile()
+m := (start pool 1 riga(m, "in coda")).Result()
+m := (start pool 8 riga(m, "in un thread")).Result()
+? m.Text().Len
+d.Join()
+
+-- ricorsioni
+func int! fibp(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! x := start pool 4 fibp(n - 1)
+    var int! y := fibp(n - 2)
+    result := x.Result() + y
+  end
+end
+? fibp(15)
+func int! mista(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! x := start max 3 mista(n - 1), y := start pool 2 mista(n - 2)
+    result := x.Result() + y.Result()
+  end
+end
+? mista(12)
+
+-- dentro own si puo' lanciare, ma i default non vedono le variabili prese
+var int! n := 0 shared
+func int! prende()
+  own n
+    result := n
+  end
+end
+func int! conDefault(int! k := prende())
+  result := k
+end
+own n
+  n := 1
+  t := start pool 1 due(4)
+  try
+    start pool 1 conDefault()
+    ? "NON FALLITO"
+  catch (error e)
+    ? e.Line(), ": ", e
+  end
+  n := n + 1
+end
+? t.Result(), " ", prende(), " ", (start pool 1 conDefault()).Result()
+
+-- pool e' una parola solo dopo start e davanti a un numero o a un nome
+func int! pool(int! x)
+  result := x + 100
+end
+? (start pool(3)).Result(), " ", (start pool 1 pool(4)).Result(), " ", pool(5)
+
+-- errori
+func int conta(int! n) generator
+  yield n
+end
+const any TESTO := "8"
+const int! ZERO := 0
+try
+  start pool 4 conta(3)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  start pool ZERO dice(3)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  start pool TESTO dice(3)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+
+-- alla fine del programma si eseguono anche quelli in coda
+start pool 1 dorme(20)
+start pool 1 dice(8)
+start pool 1 dice(9)

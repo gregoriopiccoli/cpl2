@@ -560,7 +560,7 @@ public:
 // N = parametri per nome o referenze, S = ribaltamento x!, V = chiamata verificata (prevista dal
 // formato, per ora eseguita come la stessa CALL senza V), P = chiamata in un contesto puro (change
 // funzioni-pure: il chiamato deve essere puro). Si legge una volta, al caricamento
-const unsigned CALL_NOMI=1, CALL_RIBALTA=2, CALL_VERIFICATA=4, CALL_PURA=8, CALL_MASSIMO=16;   // l'ultima solo per START (change start-max)
+const unsigned CALL_NOMI=1, CALL_RIBALTA=2, CALL_VERIFICATA=4, CALL_PURA=8, CALL_MASSIMO=16, CALL_CODA=32;   // le ultime due solo per START (change start-max, start-pool)
 inline bool leggiOperandoCall(const char* s,int& n,unsigned& flag){
   n=0;flag=0;
   if (*s<'0' || *s>'9') return false;
@@ -570,7 +570,7 @@ inline bool leggiOperandoCall(const char* s,int& n,unsigned& flag){
   if (*s=='\0') return true;
   if (*s++!=' ' || *s=='\0') return false;
   for (;*s;s++) {
-    unsigned f=*s=='N'?CALL_NOMI:*s=='S'?CALL_RIBALTA:*s=='V'?CALL_VERIFICATA:*s=='P'?CALL_PURA:*s=='M'?CALL_MASSIMO:0;
+    unsigned f=*s=='N'?CALL_NOMI:*s=='S'?CALL_RIBALTA:*s=='V'?CALL_VERIFICATA:*s=='P'?CALL_PURA:*s=='M'?CALL_MASSIMO:*s=='C'?CALL_CODA:0;
     if (!f || (flag&f)) return false;
     flag|=f;
   }
@@ -586,6 +586,7 @@ inline string operandoCall(int n,unsigned flag){
     if (flag&CALL_VERIFICATA) r+='V';
     if (flag&CALL_PURA) r+='P';
     if (flag&CALL_MASSIMO) r+='M';
+    if (flag&CALL_CODA) r+='C';
   }
   return r;
 }

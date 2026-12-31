@@ -807,6 +807,7 @@ fact ::= LPAR expr RPAR.
 fact ::= ref.
 fact ::= START ref.                               {startEmetti(sState,0);}   // change thread-a-turno: start f(x)
 fact ::= START MAX massimo ref.                   {startEmetti(sState,1);}   // change start-max: start max 8 f(x)
+fact ::= START POOL massimo ref.                  {startEmetti(sState,2);}   // change start-pool: start pool 8 f(x)
 massimo ::= INT_CONST(value).                     {emitIntConst(sState,value);dispose(&value);}
 massimo ::= dottedid.
 fact ::= array_const.

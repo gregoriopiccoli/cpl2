@@ -27,6 +27,7 @@ class threadObj;
 typedef pair<contextObj*,int> chiaveOwn;                   // una variabile shared: il modulo e la posizione
 struct filo;
 class channelObj;
+struct segnale;
 // una func che start max esegue nel thread che l'ha lanciata (change start-max)
 struct postoStart {
   bool testa=true;                                         // i parametri e i pre: un errore e' ancora di chi fa start
@@ -38,6 +39,8 @@ struct postoStart {
   vector<channelObj*> tenuti;
   postoStart* prima=nullptr;                               // uno dentro l'altro
   bool secondario=false,guarda=false;                      // i segni del thread, da rimettere
+  threadObj* accoda=nullptr;                               // start pool: finita la testa il lavoro si mette da parte
+  threadObj* riprende=nullptr;                             // e qui riparte, dopo la testa
 };
 struct attesaOwn {filo* f;vector<chiaveOwn> k;bool daProvare;bool avuto;};
 struct ownAperto {                                         // l'own in corso di un thread
@@ -48,7 +51,7 @@ struct ownAperto {                                         // l'own in corso di 
   int pc=0;
 };
 struct filo {
-  long id=0;
+  std::atomic<long> id{0};
   bool libero=false;                                       // gira insieme agli altri, senza il turno
   int prof=0;                                              // i momenti esclusivi aperti
   gc::Heap* heap=nullptr;
@@ -77,6 +80,9 @@ struct filo {
 														   // valori; nullptr se nessuno lo usa piu'. Non lo tiene vivo
   bool sospeso=false;                                      // fermo a un yield: il canale e' pieno
   vector<channelObj*> tenuti;                              // i canali di cui tiene un elemento, dopo un Eof (change canali)
+  bool delPool=false,occupa=false;                         // esegue i lavori del pool; conta fra quelli in corso (change start-pool)
+  segnale* attende=nullptr;                                // un thread del pool senza lavoro: come svegliarlo
+  bool nascoste=false;                                     // ha un own, ma sta girando la testa di uno start pool
 #ifdef _WIN32
   std::thread os;
 #else
@@ -96,6 +102,12 @@ static vector<filo*> theUsciti;                            // finiti: manca solo
 static filo* theAspettaTutti=nullptr;                      // il principale, alla fine del programma
 static std::atomic<uint64_t> theOrdineFine{0};
 static std::atomic<int64_t> theQuanti{0};                  // theFili.size(), per start max che guarda senza fermare nessuno
+// start pool: i lavori non ancora partiti (bloccati), quanti occupano un posto, i thread che aspettano un lavoro. Si toccano con
+// theLuPool; nel momento esclusivo si possono leggere e scrivere senza, salvo per svegliare
+static std::mutex theLuPool;
+static std::deque<threadObj*> theCoda;
+static int64_t theOccupati=0;
+static vector<filo*> theOziosi;
 static vector<threadObj*> theFalliti;                      // bloccati: alla fine si guarda se qualcuno ha chiesto l'errore
 
 bool filoVivo(long id){
@@ -279,8 +291,12 @@ static bool aspettaSegnale(std::mutex& m,segnale& g,long visto){
   riprendiTurno();
   return si;
 }
+static void avanza();
 static void dormiInterno(){
   filo* me=ilMioFilo;
+  if (me->occupa) {me->occupa=false;theOccupati--;}         // chi aspetta lascia il posto agli altri lavori del pool
+  struct riprendi {filo* me;~riprendi(){if (me->delPool) {me->occupa=true;theOccupati++;}}} r{me};
+  avanza();
   cercaAbbandonati();
   if (me->sospeso && me->canale==nullptr) return;
   {
@@ -499,10 +515,22 @@ public:
   obj* risultato=nullptr;
   erroreObj* errore=nullptr;
   std::atomic<bool> chiesto{false};                        // qualcuno ha avuto l'errore
-  uint64_t ordine=0;                                       // di fine; 0: non ancora
+  std::atomic<uint64_t> ordine{0};                         // di fine; 0: non ancora. Scritto per ultimo
   long tiene=0;                                            // il thread che ha il risultato
   vector<filo*> aspettano;
   const vector<obj*>* gusci=nullptr;                       // sul posto: postoStart::tieni
+  // un lavoro di start pool: la testa e' gia' stata eseguita. Restano i valori del suo frame e il punto dove riprendere
+  struct lavoro {
+	struct casella {int pos;obj* tipo;obj* valore;};
+	vector<casella> frame;
+	vector<obj*> argomenti;                                // i parametri regolari, per rifare la chiamata
+	int pc=0;
+	int64_t posti=0;
+	pcodeProgram* da=nullptr;                              // dove sta lo start
+	int pcDa=0;
+  };
+  std::unique_ptr<lavoro> lav;                             // finche' non e' finito
+  std::atomic<bool> accodato{false};                                     // sta in theCoda
   threadObj(threadType* t,procObj* p,filo* x):tipoT{t},func{p},f{x}{}
   virtual void trace(Tracer& t) override {
 	t(tipoT);t(func);
@@ -510,6 +538,10 @@ public:
 	if (errore!=nullptr) t(errore);
 	if (f!=nullptr) for (obj* o:f->tieni) t(o);
 	if (gusci!=nullptr) for (obj* o:*gusci) t(o);
+	if (lav) {
+	  for (auto& c:lav->frame) {t(c.tipo);t(c.valore);}
+	  for (obj* o:lav->argomenti) t(o);
+	}
   }
   virtual const obj* tipoDi() const override {return tipoT;}
   virtual string print() const override {return "<thread "+func->getName()+">";}
@@ -525,6 +557,7 @@ public:
   bool finito() const {return ordine!=0;}
 };
 
+static void subito(threadObj* t);
 static void fuoriDaOwn(const char* chi){
   if (!ilMioFilo->possiede.empty()) throw domain_error(string(chi)+": not allowed inside own");
 }
@@ -570,16 +603,21 @@ NATIVE_METHODS(thread)
 static const bool bi_puro=false;                           // aspettano, e cedono il risultato
 
 BUILTIN_PROC(Join, ())
-  insieme::esclusivo e_;
   fuoriDaOwn("Join");
+  subito(self);
+  if (self->finito() && self->errore==nullptr) return;
+  insieme::esclusivo e_;
   aspettaUno({self},"Join");
   rilanciaDaThread(self);
 END_BUILTIN(Join)
 
 BUILTIN_FUNC(any, Result, ())
-  insieme::esclusivo e_;
   if (self->tipoT->elem()==nullptr) throw domain_error("Result: the thread runs a proc, it has no result");
   fuoriDaOwn("Result");
+  subito(self);
+  // finito e niente da cedere: non serve fermare nessuno
+  if (self->finito() && self->errore==nullptr && self->risultato->cessione()==obj::COMUNE) return self->risultato;
+  insieme::esclusivo e_;
   aspettaUno({self},"Result");
   rilanciaDaThread(self);
   prendiDaThread(self);
@@ -587,7 +625,6 @@ BUILTIN_FUNC(any, Result, ())
 END_BUILTIN(Result)
 
 BUILTIN_FUNC(bool, Finished, ())
-  insieme::esclusivo e_;
   RETURN_BOOL(self->finito());
 END_BUILTIN(Finished)
 END_NATIVE_METHODS
@@ -596,9 +633,11 @@ namespace impuro_thread { static const bool bi_puro=false;
 
 // tutti, anche se qualcuno e' fallito; poi l'errore del primo fallito nell'ordine dell'array
 BUILTIN_PROC(Join, (P_NOTARRAY_THREAD(threads)))
-  insieme::esclusivo e_;
   vector<threadObj*> v=threadDi(threads,"Join");
   fuoriDaOwn("Join");
+  vector<lockgc_ptr<obj>> tieni_(v.begin(),v.end());       // un lavoro eseguito qui puo' cambiare l'array
+  for (threadObj* t:v) subito(t);
+  insieme::esclusivo e_;
   for (threadObj* t:v) aspettaUno({t},"Join");
   for (threadObj* t:v) rilanciaDaThread(t);
 END_BUILTIN(Join)
@@ -707,11 +746,15 @@ static void restituisciTenuti(const void* chi,vector<channelObj*>& t);
 static void spedisciTutti(filo* me);
 static void canaleFinito(filo* me);
 static void canaliMorti();
+// i thread del pool che aspettano un lavoro non contano
+static void contaVivi(){theQuanti=(int64_t)(theFili.size()-theOziosi.size());}
 static void svegliaChiAspetta(threadObj* t){
   for (filo* f:t->aspettano) sveglia(f);
   if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
 }
 
+static void corpoDelPool(filo* me);
+static void filoFinito(filo* me,filo* padre);
 static void corpoDelFilo(filo* me){
   ilMioFilo=me;
   threadObj* t=me->t;
@@ -722,11 +765,12 @@ static void corpoDelFilo(filo* me){
   theFiloId=me->id;
   tipocheckOpzione=me->checkIniziale;
   me->check=&tipocheckOpzione;
-  interpCorrente=me->in.get();
+  interpCorrente=me->in.get();                             // nullptr per un thread del pool
   {
 	chiuso l(theLucchetto);
 	attendiTurno(me,l);
   }
+  if (me->delPool) {corpoDelPool(me);filoFinito(me,nullptr);return;}
   std::exception_ptr e;
   try {
 	dopoIlTurno(me);
@@ -755,16 +799,21 @@ static void corpoDelFilo(filo* me){
   me->in.reset();
   interpCorrente=nullptr;
   for (marchioNativo& x:theMarchiNativi) x.tipo=nullptr;
-  thePilaProcVars->liberaTutti();thePilaFuncVars->liberaTutti();thePilaMethVars->liberaTutti();thePilaMethFuncVars->liberaTutti();
-  theFili.erase(std::find(theFili.begin(),theFili.end(),me));
-  theQuanti=(int64_t)theFili.size();
-  theUsciti.push_back(me);
   canaleFinito(me);
   restituisciTenuti(me,me->tenuti);
   svegliaChiAspetta(t);
   if (t->errore==nullptr) t->unlock(); else theFalliti.push_back(t);   // con un errore lo tiene chi scrive quelli non chiesti
   filo* padre=inTesta?me->padre:nullptr;
   if (inTesta) fineTesta(me);
+  filoFinito(me,padre);
+}
+// il thread esce, nel momento esclusivo
+static void filoFinito(filo* me,filo* padre){
+  thePilaProcVars->liberaTutti();thePilaFuncVars->liberaTutti();thePilaMethVars->liberaTutti();thePilaMethFuncVars->liberaTutti();
+  theFili.erase(std::find(theFili.begin(),theFili.end(),me));
+  contaVivi();
+  theUsciti.push_back(me);
+  if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
   if (padre==nullptr) cercaAbbandonati();
   stdGC().unisci(gc::mioHeap,stdGC().primo());
   gc::mioHeap=nullptr;
@@ -856,11 +905,21 @@ static void riprendiPosto(postoStart* q){
   ilMioFilo->posto=q;
   theSecondario=theGuardaModuli=true;
 }
+// la chiamata di start pool finita la testa. Passa solo per le funzioni C++ della chiamata, mai per un catch di cpl2
+struct testaMessaDaParte {};
+// un lavoro che riparte: il frame torna com'era. Lo chiama anche chiamaPromesse, che ne legge i parametri prima del corpo
+static void frameSalvato(interp& in,const procObj* p){
+  postoStart* q=in.posto;
+  if (q->riprende==nullptr || p->getLayout()!=q->chiamato->getLayout() || frameDi(p->getLayout(),q->basi)!=1) return;
+  for (auto& c:q->riprende->lav->frame) in.context->mettiSlot(c.pos,c.tipo,c.valore);
+}
 // i parametri sono legati: i pre, un'istruzione per volta, poi la cessione. Un default puo' chiamare altre func, o la stessa
 __attribute__((noinline)) static void testaSulPosto(interp& in,const procObj* p){
   postoStart* q=in.posto;
   if (p->getLayout()!=q->chiamato->getLayout() || frameDi(p->getLayout(),q->basi)!=1) return;
+  if (q->riprende!=nullptr) frameSalvato(in,p);
   in.posto=nullptr;
+  if (q->riprende!=nullptr) {in.pc=q->riprende->lav->pc;return;}
   while (true) {
 	const pcode& x=(*in.prg)[in.pc];
 	const int c=x.getCode();
@@ -871,10 +930,19 @@ __attribute__((noinline)) static void testaSulPosto(interp& in,const procObj* p)
   bool serve=false;
   radiciDelFilo(q->tieni,q->basi,q->nudi,in,[&](obj*& o){if (o!=nullptr && o->cessione()!=obj::COMUNE) serve=true;});
   if (serve) {
-	struct cessione c(nuovaCessione("handed over to a thread",*q->di),theFiloId,theFiloId,false);
+	// un lavoro del pool non si sa chi lo eseguira': a nessuno, come un elemento di un canale
+	struct cessione c(nuovaCessione("handed over to a thread",*q->di),theFiloId,q->accoda!=nullptr?0:theFiloId,false);
 	c.esegui([&](const cessione::su& f){radiciDelFilo(q->tieni,q->basi,q->nudi,in,f);});
   }
   q->testa=false;
+  if (q->accoda==nullptr) return;
+  threadObj::lavoro* l=q->accoda->lav.get();
+  contextObj* v=in.context;
+  for (int i=0;i<v->dimensione();i++) if (v->dichiarato(i)) l->frame.push_back({i,v->tipoSlot(i),v->slot(i)});
+  const int quanti=p->parametriRegolari();
+  for (int i=0;i<quanti;i++) l->argomenti.push_back(v->slot(i));
+  l->pc=in.pc;
+  throw testaMessaDaParte{};
 }
 static threadType* tipoDelThread(procObj* p){
   if (p->procType()!=2) return theThreadType.get();
@@ -886,41 +954,48 @@ static threadType* tipoDelThread(procObj* p){
   }
   return static_cast<threadType*>(t);
 }
-static void sulPosto(interp& in,int n,bool perNome,procObj* p,int ultimo){
+// p con gli argomenti sulla pila di mio, nel thread corrente ma con le regole di un thread. L'errore, o nullptr
+static std::exception_ptr giraQui(interp& mio,postoStart& q,threadObj* t,procObj* p,int n,bool perNome){
   filo* me=ilMioFilo;
-  const int base=in.sp-n;
-  lockgc_ptr<obj> tieni{tipoDelThread(p)};
-  lockgc_ptr<threadObj> t{new threadObj(static_cast<threadType*>(tieni.get()),p,nullptr)};
-  interp mio(in.prg->modulo,in.prg);
-  mio.stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
-  mio.sp=n;
-  postoStart q;
-  q.chiamato=p;q.dopoTesta=ultimo;q.di=&in;
   q.basi[0]=thePilaProcVars->inUso();q.basi[1]=thePilaFuncVars->inUso();q.basi[2]=thePilaMethVars->inUso();q.basi[3]=thePilaMethFuncVars->inUso();
   q.nudi=theFrameNudi.size();
+  q.chiamato=p;
   q.prima=me->posto;
   q.secondario=theSecondario;q.guarda=theGuardaModuli;
   mio.posto=&q;
-  t.get()->gusci=&q.tieni;
+  t->gusci=&q.tieni;
   std::exception_ptr e;
   {
 	struct rimetti {
 	  filo* me;postoStart* q;interp* i;threadObj* t;
 	  ~rimetti(){me->posto=q->prima;segniDelPosto(q);interpCorrente=i;t->gusci=nullptr;}
-	} r{me,&q,interpCorrente,t.get()};
+	} r{me,&q,interpCorrente,t};
 	me->posto=&q;
 	theSecondario=theGuardaModuli=true;
 	interpCorrente=&mio;
 	try {
 	  if (perNome) p->callPerNome(n,mio); else p->call(n,mio);
-	  t.get()->risultato=mio.stack[0];
+	  t->risultato=mio.stack[0];
 	} catch (const filoFermato&) {throw;
+	} catch (const testaMessaDaParte&) {
 	} catch (...) {e=std::current_exception();}
-	if (e && !q.testa) t.get()->errore=erroreDaEccezione(mio,e);
+	if (e && !q.testa) t->errore=erroreDaEccezione(mio,e);
 	else if (e) theErroreParametri=nullptr;
 	thePosizioneErrore=posizioneErrore{};                  // un errore della testa vale la riga dello start
   }
   if (!q.tenuti.empty()) {insieme::esclusivo x;restituisciTenuti(&q,q.tenuti);}
+  return e;
+}
+static void sulPosto(interp& in,int n,bool perNome,procObj* p,int ultimo){
+  const int base=in.sp-n;
+  lockgc_ptr<obj> tieni{tipoDelThread(p)};
+  lockgc_ptr<threadObj> t{new threadObj(static_cast<threadType*>(tieni.get()),p,nullptr)};
+  interp mio(in.prg->modulo,in.prg);
+  mio.stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
+  mio.sp=n;mio.pc=in.pc;                                   // un errore dopo il corpo (un invariante) e' alla riga dello start
+  postoStart q;
+  q.dopoTesta=ultimo;q.di=&in;
+  std::exception_ptr e=giraQui(mio,q,t.get(),p,n,perNome);
   t.get()->tiene=theFiloId;
   t.get()->ordine=++theOrdineFine;
   if (t.get()->errore!=nullptr) {                          // lo tiene chi scrive quelli non chiesti
@@ -933,27 +1008,232 @@ static void sulPosto(interp& in,int n,bool perNome,procObj* p,int ultimo){
   in.stack[base]=t.get();
   if (e && q.testa) std::rethrow_exception(e);
 }
-// il numero di start max, tolto da sotto il chiamato
-static int64_t massimo(interp& in,int n){
+
+// --- start pool: chi lancia prosegue sempre (change start-pool) ---
+// La testa la esegue chi lancia; il lavoro poi sta in theCoda finche' c'e' un posto, o finche' qualcuno ne chiede il risultato.
+// Riparte rifacendo la chiamata con gli argomenti gia' legati: frameSalvato rimette il frame, e il corpo comincia dopo la testa
+
+static void preparaLavoro(interp& mio,postoStart& q,threadObj* t){
+  threadObj::lavoro* l=t->lav.get();
+  mio.stack.assign(1,t->func);
+  mio.stack.insert(mio.stack.end(),l->argomenti.begin(),l->argomenti.end());
+  mio.sp=(int)l->argomenti.size();mio.pc=l->pcDa;
+  q.testa=false;q.riprende=t;q.chiamato=t->func;
+  mio.posto=&q;
+}
+// t e' finito, qui
+static void lavoroFinito(threadObj* t){
+  std::optional<insieme::esclusivo> x;
+  if (t->errore!=nullptr || !t->aspettano.empty()) x.emplace();   // aspettano cambia solo nel momento esclusivo
+  t->tiene=theFiloId;
+  t->f=nullptr;
+  t->lav.reset();
+  const bool bene=t->errore==nullptr;
+  t->ordine=++theOrdineFine;
+  if (x) svegliaChiAspetta(t);
+  if (bene) t->unlock(); else theFalliti.push_back(t);
+}
+static bool ceUnPosto(){return !theCoda.empty() && !theFine && theOccupati<theCoda.front()->lav->posti;}
+static threadObj* togliPrimo(filo* f){                     // con theLuPool: il primo della coda a f
+  threadObj* t=theCoda.front();
+  theCoda.pop_front();
+  t->accodato=false;
+  t->f=f;
+  f->t=t;
+  f->occupa=true;
+  theOccupati++;
+  return t;
+}
+// i primi della coda ai thread del pool che non fanno niente. true: ci sono ancora posti, e servono thread nuovi
+static bool affida(){
+  std::lock_guard<std::mutex> l(theLuPool);
+  while (ceUnPosto() && !theOziosi.empty()) {
+	filo* f=theOziosi.back();
+	theOziosi.pop_back();
+	togliPrimo(f);
+	f->attende->avanti(true);
+	contaVivi();
+  }
+  return ceUnPosto();
+}
+// un lavoro ancora in coda, chiesto da questo thread, che lo esegue: starebbe comunque fermo ad aspettare lui
+static void subito(threadObj* t){
+  if (!t->accodato) return;                                // cambia una volta sola: se intanto parte si aspetta e basta
+  bool altri;
+  {
+	std::lock_guard<std::mutex> l(theLuPool);
+	if (!t->accodato) return;
+	theCoda.erase(std::prev(std::find(theCoda.rbegin(),theCoda.rend(),t).base()));   // spesso e' fra gli ultimi
+	t->accodato=false;
+	t->f=ilMioFilo;                                        // non puo' aspettare se stesso
+	altri=ceUnPosto();                                     // il primo della coda puo' essere un altro, con piu' posti
+  }
+  if (altri) {insieme::esclusivo x;avanza();}
+  struct finito {threadObj* t;~finito(){lavoroFinito(t);}} f_{t};
+  interp mio(t->lav->da->modulo,t->lav->da);
+  postoStart q;
+  preparaLavoro(mio,q,t);
+  giraQui(mio,q,t,t->func,mio.sp,false);
+}
+static long nuovoId(){static std::atomic<long> ultimo{1};return ++ultimo;}
+// nel momento esclusivo: fa partire i primi della coda, finche' ci sono posti. Un thread che non si puo' creare: resta in
+// coda, e lo eseguira' chi lo chiede, o il principale alla fine
+static void avanza(){
+  while (affida()) {
+	std::unique_ptr<filo> nuovo(new filo());
+	filo* f=nuovo.get();
+	f->id=nuovoId();
+	f->prof=1;
+	f->delPool=true;
+	f->checkIniziale=tipocheckOpzione;
+	{gc::Heap* mio=gc::mioHeap;f->heap=stdGC().nuovoHeap();gc::mioHeap=mio;}
+	threadObj* t=togliPrimo(f);
+	try {creaFilo(f);} catch (...) {
+	  theOccupati--;
+	  t->f=nullptr;t->accodato=true;theCoda.push_front(t);
+	  stdGC().unisci(f->heap,stdGC().primo());
+	  return;
+	}
+	nuovo.release();
+	theFili.push_back(f);
+	contaVivi();
+	chiuso l(theLucchetto);
+	inCoda(f);
+  }
+}
+// il prossimo lavoro per questo thread, che ha finito il suo. Se non ce n'e' aspetta un poco: creare un thread costa di piu'
+static bool prossimoLavoro(filo* me){
+  segnale s;
+  me->t=nullptr;
+  {
+	std::lock_guard<std::mutex> l(theLuPool);
+	if (me->occupa) {me->occupa=false;theOccupati--;}
+	if (ceUnPosto()) {togliPrimo(me);return true;}
+	if (theFine || theAspettaTutti!=nullptr) return false;
+	me->attende=&s;
+	theOziosi.push_back(me);
+	contaVivi();
+  }
+  struct via {                                             // se intanto gli hanno dato un lavoro non c'e' piu'
+	filo* me;
+	~via(){
+	  std::lock_guard<std::mutex> l(theLuPool);
+	  theOziosi.erase(std::remove(theOziosi.begin(),theOziosi.end(),me),theOziosi.end());
+	  me->attende=nullptr;
+	  contaVivi();
+	}
+  };
+  try {via v{me};aspettaSegnale(theLuPool,s,0);} catch (const filoFermato&) {}
+  return me->t!=nullptr;
+}
+// un thread del pool: un lavoro dopo l'altro finche' ce ne sono, ognuno con la sua identita'. Entra ed esce nel momento esclusivo
+static void corpoDelPool(filo* me){
+  esceEsclusivo();
+  do {
+	threadObj* t=me->t;
+	me->in.reset(new interp(t->lav->da->modulo,t->lav->da));
+	interpCorrente=me->in.get();
+	postoStart q;
+	preparaLavoro(*me->in,q,t);
+	std::exception_ptr e;
+	try {
+	  dopoIlTurno(me);
+	  t->func->call(me->in->sp,*me->in);
+	  t->risultato=me->in->stack[0];
+	} catch (const filoFermato&) {
+	} catch (...) {e=std::current_exception();}
+	if (e) t->errore=erroreDaEccezione(*me->in,e);
+	e=nullptr;
+	thePosizioneErrore=posizioneErrore{};
+	theErroreParametri=nullptr;
+	me->in.reset();
+	interpCorrente=nullptr;
+	for (marchioNativo& x:theMarchiNativi) x.tipo=nullptr;
+	if (!me->tenuti.empty()) {insieme::esclusivo x;restituisciTenuti(me,me->tenuti);}
+	lavoroFinito(t);
+	if (!prossimoLavoro(me)) break;
+	me->id=theFiloId=nuovoId();
+  } while (true);
+  entraEsclusivo();
+}
+// il numero di start max e start pool, tolto da sotto il chiamato
+static int64_t massimo(interp& in,int n,bool pool){
   const int qui=in.sp-n-1;
   obj* v=in.stack[qui];
   intObj* m=dynamic_cast<intObj*>(v);
-  if (m==nullptr) throw domain_error("start: max: value "+v->print()+" is not compatible with type int!");
+  if (m==nullptr) throw domain_error(string("start: ")+(pool?"pool":"max")+": value "+v->print()+" is not compatible with type int!");
   const int64_t r=m->value;
   in.stack.erase(in.stack.begin()+qui);
   in.sp--;
-  if (!ilMioFilo->possiede.empty()) throw domain_error("start: max cannot be used inside own");
+  if (pool && r<1) throw domain_error("start: pool: the number of places must be at least 1");
+  if (!pool && !ilMioFilo->possiede.empty()) throw domain_error("start: max cannot be used inside own");
   return r;
+}
+
+static void primoThread(){
+  if (attesa::attiva()) return;
+  thePrincipale.id=theFiloId;
+  thePrincipale.check=&tipocheckOpzione;
+#ifndef _WIN32
+  pthread_sigmask(SIG_SETMASK,nullptr,&attesa::maschera);
+#endif
+  GC::get().setDopoMarcatura2(canaliMorti);
+  insieme::entra=entraEsclusivo;insieme::esce=esceEsclusivo;
+  attesa::lascia=lasciaTurno;
+  theSosta.wait=sostaNativa;theSosta.enter=entraAMano;theSosta.leave=esceAMano;
+  attesa::riprendi=riprendiTurno;
+  attesa::fermo=dafermare;
+  cout.flush();
+}
+// il momento esclusivo anche per il primo start, quando insieme::entra non c'e' ancora
+struct esclusivoStart {esclusivoStart(){entraEsclusivo();}~esclusivoStart(){esceEsclusivo();}};
+// la testa subito, poi il lavoro in coda
+static void accoda(interp& in,int n,bool perNome,procObj* p,int ultimo,int64_t posti){
+  filo* me=ilMioFilo;
+  const int base=in.sp-n;
+  lockgc_ptr<obj> tieni{tipoDelThread(p)};
+  lockgc_ptr<threadObj> t{new threadObj(static_cast<threadType*>(tieni.get()),p,nullptr)};
+  t.get()->lav.reset(new threadObj::lavoro);
+  t.get()->lav->posti=posti;t.get()->lav->da=in.prg;t.get()->lav->pcDa=in.pc;
+  interp mio(in.prg->modulo,in.prg);
+  mio.stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
+  mio.sp=n;mio.pc=in.pc;                                   // un errore dopo il corpo (un invariante) e' alla riga dello start
+  postoStart q;
+  q.dopoTesta=ultimo;q.di=&in;q.accoda=t.get();
+  std::exception_ptr e;
+  {
+	struct nascondi {                                      // nel thread di uno start le variabili prese qui non ci sarebbero
+	  filo* me;vector<chiaveOwn> k;bool prima;
+	  explicit nascondi(filo* f):me{f},prima{f->nascoste}{k.swap(me->possiede);if (!k.empty()) me->nascoste=true;}
+	  ~nascondi(){me->possiede.swap(k);me->nascoste=prima;}
+	} s{me};
+	e=giraQui(mio,q,t.get(),p,n,perNome);
+  }
+  in.stack.resize(base+1);
+  in.sp=base;
+  in.stack[base]=t.get();
+  if (e) std::rethrow_exception(e);
+  t.get()->lock();
+  {
+	std::lock_guard<std::mutex> l(theLuPool);
+	t.get()->accodato=true;
+	theCoda.push_back(t.get());
+  }
+  if (attesa::attiva() && !affida()) return;
+  esclusivoStart x;
+  primoThread();
+  raccogliUsciti();
+  avanza();
 }
 
 static obj* nuovoCanaleDi(filo* f,procObj* p);
 void pcodeStart::exec(interp& in) const {
   filo* me=ilMioFilo;
-  const bool conMax=flag&CALL_MASSIMO;
-  std::optional<insieme::esclusivo> esc_;
-  if (!conMax) esc_.emplace();
+  const bool conMax=flag&CALL_MASSIMO,pool=flag&CALL_CODA;
+  std::optional<esclusivoStart> esc_;
+  if (!conMax && !pool) esc_.emplace();
   if (me->testa || (me->posto!=nullptr && me->posto->testa)) throw domain_error("start: not allowed while the arguments of another start are evaluated");
-  const int64_t massimi=conMax?massimo(in,value):0;
+  const int64_t massimi=conMax || pool?massimo(in,value,pool):0;
   int n=value;
   bool perNome=flag&CALL_NOMI;
   if (flag&CALL_RIBALTA) n=espandi(in,n,perNome);
@@ -963,10 +1243,15 @@ void pcodeStart::exec(interp& in) const {
   procObj* p=daLanciare(in.stack[base],n,in,perNome);
   int ultimo=0;
   const bool generatore=leggiTesta(p,ultimo);
+  if (pool) {
+	if (generatore) throw domain_error("start: pool cannot be used with a generator");
+	accoda(in,n,perNome,p,ultimo,massimi);
+	return;
+  }
   if (conMax) {
 	if (generatore) throw domain_error("start: max cannot be used with a generator");
 	if (theQuanti.load(std::memory_order_relaxed)<massimi) esc_.emplace();
-	if (!esc_ || (int64_t)theFili.size()>=massimi) {       // intanto un altro puo' averlo preso
+	if (!esc_ || theQuanti>=massimi) {       // intanto un altro puo' averlo preso
 	  esc_.reset();
 	  sulPosto(in,n,perNome,p,ultimo);
 	  return;
@@ -975,24 +1260,10 @@ void pcodeStart::exec(interp& in) const {
   raccogliUsciti();
   threadType* tt=tipoDelThread(p);
   lockgc_ptr<obj> tieni{tt};
-  if (!attesa::attiva()) {                                 // il primo thread
-	thePrincipale.id=theFiloId;
-	thePrincipale.check=&tipocheckOpzione;
-#ifndef _WIN32
-	pthread_sigmask(SIG_SETMASK,nullptr,&attesa::maschera);
-#endif
-	GC::get().setDopoMarcatura2(canaliMorti);
-	insieme::entra=entraEsclusivo;insieme::esce=esceEsclusivo;
-	attesa::lascia=lasciaTurno;
-	theSosta.wait=sostaNativa;theSosta.enter=entraAMano;theSosta.leave=esceAMano;
-	attesa::riprendi=riprendiTurno;
-	attesa::fermo=dafermare;
-	cout.flush();
-  }
-  static long ultimoId=1;
+  primoThread();
   std::unique_ptr<filo> nuovo(new filo());
   filo* f=nuovo.get();
-  f->id=++ultimoId;
+  f->id=nuovoId();
   f->testa=true;
   f->prof=1;
   f->heap=nullptr;
@@ -1005,7 +1276,7 @@ void pcodeStart::exec(interp& in) const {
   f->checkIniziale=tipocheckOpzione;
   f->in.reset(new interp(in.prg->modulo,in.prg));
   f->in->stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
-  f->in->sp=n;
+  f->in->sp=n;f->in->pc=in.pc;
   lockgc_ptr<threadObj> t{new threadObj(tt,p,f)};
   f->t=t.get();
   lockgc_ptr<obj> canale{generatore?nuovoCanaleDi(f,p):nullptr};
@@ -1014,7 +1285,7 @@ void pcodeStart::exec(interp& in) const {
   nuovo.release();
   t->lock();                                               // finche' gira, o ha un errore che nessuno ha chiesto
   theFili.push_back(f);
-  theQuanti=(int64_t)theFili.size();
+  contaVivi();
   {
 	chiuso l(theLucchetto);
 	dai(f);
@@ -1175,6 +1446,7 @@ static void ownLenta(filo* me,vector<chiaveOwn>&& k,interp& in,bool prova){
 }
 void pcodeOwn::prendi(interp& in) const {
   filo* me=ilMioFilo;
+  if (me->nascoste) throw domain_error("own: not allowed while the arguments of start are evaluated inside own");
   if (!me->possiede.empty()) throw domain_error("own: this thread already owns "+nomeVisibile(me->possiede[0].first->nomeSlot(me->possiede[0].second))+": own cannot be nested");
   contextObj* m=in.prg->modulo;
   vector<chiaveOwn> k;
@@ -1647,7 +1919,21 @@ static bool finisciFili(bool errore){
   }
   restituisciTenuti(&thePrincipale,thePrincipale.tenuti);
   theAspettaTutti=&thePrincipale;
-  while (!theFili.empty()) dormiInterno();
+  {std::lock_guard<std::mutex> l(theLuPool);for (filo* f:theOziosi) f->attende->avanti(true);}   // possono uscire
+  while (!theFili.empty() || !theCoda.empty()) {
+	if (errore) {                                          // questi non partono; uno puo' arrivare anche mentre gli altri si fermano
+	  for (threadObj* t:theCoda) {t->accodato=false;t->lav.reset();t->unlock();}
+	  theCoda.clear();
+	  if (theFili.empty()) break;
+	}
+	if (!theFili.empty()) {dormiInterno();continue;}
+	avanza();
+	if (!theFili.empty()) continue;
+	threadObj* t=theCoda.front();                          // non si possono creare thread
+	esceEsclusivo();
+	subito(t);
+	entraEsclusivo();
+  }
   theAspettaTutti=nullptr;
   raccogliUsciti();
   for (threadObj* t:theFalliti) {

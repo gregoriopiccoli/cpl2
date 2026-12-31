@@ -1,0 +1,255 @@
+-- change start-pool: chiamate di ogni specie con start. thread_test.sh prova le stesse con start max 0, start pool 1 (in coda) e
+-- start pool 8: l'uscita non cambia
+class Base
+  var int! x := 0
+  var array[int]! storia := []
+  invariant x < 100 : "x troppo grande"
+  with x > 0 Usata
+    func int! usata(int! n)
+      result := x + n
+    end
+  end
+  func int! somma(int! n, int altri ..., int nomi*)
+    pre n > 0 : "n"
+    post result = old.x + n + altri.Len + nomi.Len : "base"
+    storia.Append(n)
+    x := x + 1
+    result := x - 1 + n + altri.Len + nomi.Len
+  end
+  proc porta(int! n)
+    x := n
+  end
+end
+class Derivata(Base)
+  func int! somma(int! n, int altri ..., int nomi*)
+    result := inherited(n)
+    result := iif(n = 13, 0, result + altri.Len + nomi.Len)
+  end
+end
+class Contatore
+  proc avanti(int! k) abstract
+  func int! quanto()
+    post result >= 0
+    result := 0
+  end
+end
+class Conta <Contatore>
+  var int! n := 0
+  proc avanti(int! k)
+    n := n + k
+  end
+  func int! quanto()
+    result := n
+  end
+end
+class Decora <Contatore>
+  var Conta! c delegate
+  proc Init(Conta! k)
+    c := k
+  end
+end
+class Chiama
+  func str! Call(str! a, str! b := "b" + a)
+    result := a + b
+  end
+end
+func Base! base(int! n)
+  result := Base()
+  result.x := n
+end
+func Derivata! derivata(int! n)
+  result := Derivata()
+  result.x := n
+end
+func Decora! decora(int! n)
+  result := Decora(Conta())
+  result.avanti(n)
+end
+func [T] T! primo(array[T]! a, int! k := a.Len)
+  post k = a.Len - 1
+  a.Append(a[0])
+  result := a[0]
+end
+func int! fatt(int! n, int! m := fatt(0, 1))
+  pre n >= 0 and m > 0
+  result := iif(n = 0, m, n * m)
+end
+func int! dividi(int! a, int! b, int@ resto := 7)
+  resto := resto + a mod b
+  result := a div b * 100 + resto
+end
+func int! vecchio(array[int]! a, int! n)
+  post result = old.n + 1 and n = 0
+  n := 0
+  result := a[0] + 1
+end
+func int! falso(int! n)
+  post result > 5 : "falso " + Str(result)
+  result := n
+end
+type int! with this mod 2 = 0 pari
+func pari meta(pari n)
+  result := n div 2
+end
+try
+  ? (start base(1).somma(2, 3, 4, z := 1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start base(1).somma(0)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start base(1).somma(b := 2, n := 5)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start derivata(3).somma(4)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start derivata(3).somma(4, 1, z := 2)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start derivata(3).somma(13)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start derivata(99).somma(1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start base(0).usata(1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start base(2).usata(1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start decora(4).quanto()).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start decora(4).avanti(3)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start Chiama()("a")).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start Chiama()(b := "x", a := "y")).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start primo([3, 4])).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start primo[str](["q"])).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start primo(k := 9, a := [1])).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start fatt(3)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start fatt(3, 4)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start fatt(-1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start fatt()).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start dividi(17, 5)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start dividi(17, 0)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start vecchio([4], 4)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start vecchio([5], 4)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start falso(6)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start falso(5)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start meta(8)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start meta(7)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start meta(6)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start nessuna(1)).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  ? (start At("a", "b")).Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+var Base! b := base(1)
+start b.porta(5)
+try
+  ? b.x
+catch (error e)
+  ? e.Line(), ": ", e
+end

@@ -1,0 +1,20 @@
+1 2 3 4 5 
+7
+9
+0 5
+false 4 true true false
+80: the value was handed over to a thread at thread_pool:78
+3
+86: pre failed
+preso 13
+1 2 
+21
+610
+144
+146: own: not allowed while the arguments of start are evaluated inside own
+8 2 2
+103 104 105
+168: start: pool cannot be used with a generator
+174: start: pool: the number of places must be at least 1
+180: start: pool: value 8 is not compatible with type int!
+8 9 

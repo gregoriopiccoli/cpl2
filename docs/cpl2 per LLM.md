@@ -419,6 +419,7 @@ end
 - Chi scrive chiude quando ha finito, altrimenti chi legge ha `all threads are waiting`. Con più scrittori chiude chi li ha aspettati con `Join(tt)`.
 - `Send` cede il valore, come `start`: `the value was sent to a channel at m:3`. Il canale no: lo usano tutti i thread a cui è stato passato.
 - `start max 8 f(x)` (un numero o un nome) crea il thread solo se quelli vivi sono meno di 8, se no esegue `f(x)` subito nel thread corrente; il valore è sempre un `thread[T]`, con le stesse regole. Per le ricorsioni, con una soglia sotto cui si chiama la func normale. Mai su un generatore, dentro `own`, o su una func che aspetta qualcosa da chi la lancia.
+- `start pool 4 f(x)` mette il lavoro in coda e prosegue: al massimo 4 per volta, in ordine. È sempre un `thread[T]`; `Result()` su un lavoro ancora in coda lo esegue subito. Per tanti lavori indipendenti. Il numero è almeno 1; mai su un generatore.
 - `start g(x)` con `g` generatore dà direttamente il canale: `for each int x in start conta(3)`. Si chiude da solo e porta a chi legge gli errori del corpo.
   `yield` lì cede il valore, come `Send`.
 - Con `!` serve un nome: `type channel[int!] numeri`, poi `numeri(10)`. Un canale non si usa dentro `own`.

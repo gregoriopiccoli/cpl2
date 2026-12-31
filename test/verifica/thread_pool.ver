@@ -1,0 +1,30 @@
+thread_pool:12: type of pool refuted
+  found nil, expected int!
+  counterexample: m = nil
+thread_pool:12: pre of start pool refuted
+  counterexample: m = -6882980853002207233
+thread_pool:12: start of f proved
+thread_pool:12: pre of f proved
+thread_pool:15: pre of start pool refuted
+  counterexample: m = -6882980853002207233
+thread_pool:15: start of f proved
+thread_pool:15: pre of f proved
+thread_pool:19: pre of start pool proved
+thread_pool:19: start of f proved
+thread_pool:19: pre of f proved
+thread_pool:21: pre of start pool proved
+thread_pool:21: start of f proved
+thread_pool:21: pre of f proved
+thread_pool:23: pre of start pool proved
+thread_pool:23: start of f proved
+thread_pool:23: pre of f proved
+thread_pool:27: pre of start pool refuted
+thread_pool:27: start of f proved
+thread_pool:27: pre of f proved
+thread_pool:30: pre of start pool proved
+thread_pool:30: start of g refuted
+  error: start: pool cannot be used with a generator
+thread_pool:33: pre of start pool proved
+thread_pool:33: start of f proved
+thread_pool:33: pre of f refuted
+verify: 18 proved, 6 refuted, 0 not proved

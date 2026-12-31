@@ -1,0 +1,45 @@
+module native auto
+-- change start-pool: i corpi che lanciano e quelli lanciati sono tradotti in C++
+-- ricorsioni
+func int! fibp(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! x := start pool 4 fibp(n - 1)
+    var int! y := fibp(n - 2)
+    result := x.Result() + y
+  end
+end
+? fibp(15)
+func int! mista(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! x := start max 3 mista(n - 1), y := start pool 2 mista(n - 2)
+    result := x.Result() + y.Result()
+  end
+end
+? mista(12)
+
+-- gli argomenti ceduti e un errore del corpo, sul posto e in un thread
+func array[int]! allunga(array[int]! a, int! k)
+  if k > 5
+    raise(k, "troppo")
+  end
+  a.Append(k)
+  result := a
+end
+proc prova(int! m)
+  for each int! k in [1, 9]
+    var array[int]! v := [k]
+    var thread[array[int]] t := start pool m allunga(v, k)
+    try
+      ? t.Result()
+      ? v.Len
+    catch (error e)
+      ? e.Line(), ": ", e
+    end
+  end
+end
+prova(1)
+prova(8)

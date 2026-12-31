@@ -160,6 +160,7 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
 | `start of f` | ogni `start f(...)`: `f` si può lanciare, e le variabili di modulo che usa, anche attraverso le chiamate, sono `shared` (`docs/thread in cpl2.md` 13) | `'n' is not shared: a thread cannot use it` |
 | `type of max` | `start max n f(...)`: `n` è un `int` non `nil`. `start of f` dice anche se `f` è un generatore o se si è nel corpo di un `own` (non quando l'`own` è aperto in chi ha chiamato) | `start: max: value nil is not compatible with type int!` |
+| `type of pool`, `pre of start pool` | `start pool n f(...)`: `n` è un `int` non `nil`, e almeno 1 | `start: pool: the number of places must be at least 1` |
 | `pre of thread.Result` | ogni `t.Result()`: il thread esegue una func, non una proc | `Result: the thread runs a proc, it has no result` |
 | `pre of JoinAny` | l'array di thread non è vuoto | `JoinAny: the array is empty` |
 | `capacity of channel` | ogni `channel[T](n)`: `n` è almeno 1 (`docs/thread in cpl2.md` 13) | `channel[int]: the capacity must be at least 1` |

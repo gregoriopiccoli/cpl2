@@ -1783,7 +1783,7 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
-      if (code==P_CALL || code==P_START) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f) || (code==P_CALL && f&CALL_MASSIMO)) malformato=true;}
+      if (code==P_CALL || code==P_START) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f) || (code==P_CALL && f&(CALL_MASSIMO|CALL_CODA))) malformato=true;}
       if (v004) {
         if (code==P_IMPORTIDX) puntato=true;
         else if (code==P_IMPORT && puntato) {
@@ -5947,6 +5947,7 @@ protected:
 public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
   const pcodeProgram* programma() const {return &prg;}  // change oggetti-cpp: dove sta il corpo
+  int parametriRegolari() const {return prm->limitePosizionali();}   // change start-pool
   int inizioCorpo() const {return pc;}
   int nomeIntern() const {return name;}
   // change contratti-ereditati: come chiama, controllando anche i post promessi dalle basi
@@ -6136,6 +6137,7 @@ struct guardiaChiamata {
 };
 
 static void testaSulPosto(interp& in,const procObj* p);    // change start-max: turni.cpp
+static void frameSalvato(interp& in,const procObj* p);     // change start-pool
 // il corpo comune di call (NOMI=false, il codice di sempre) e callPerNome (NOMI=true): il ramo e'
 // risolto a compile time, le chiamate posizionali non eseguono istruzioni in piu'
 template<bool NOMI> inline void procObj::chiama(int parmCnt, interp& interpreter) {
@@ -10396,6 +10398,7 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
   in.prg=&prg;
   if (nomi) prm->initParmsPerNome(vars,in,cnt,name);
   else prm->initParms(vars,in,cnt);
+  if (in.posto!=nullptr) frameSalvato(in,this);            // un lavoro del pool: i variadici
   guardiaPromesse f;
   vector<char> vale(pp.size(),1);
   auto chi=[](const controlloPromessa& c){return (c.su?c.su->getName()+"."+theStringIntern.get(c.mio->name):c.mio->getName())+" does not keep the post of "+c.base->getName();};

@@ -1261,7 +1261,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_GENERATOR: return true;               // generatori: da qui il corpo gira al primo Next
     case P_YIELD: pop=1; return true;
     case P_GENERATOR_TYPE: pop=1; push=1; return true;
-    case P_START: pop=(int)n+1+(x.op.find('M')!=string::npos); push=1; return true;   // change thread-a-turno; M: start-max
+    case P_START: pop=(int)n+1+(x.op.find_first_of("MC")!=string::npos); push=1; return true;   // change thread-a-turno; M: start-max, C: start-pool
     case P_OWN: case P_ENDOWN: case P_SHARED: return true;
     case P_OWN_WHEN: pop=1; return true;
     case P_THREAD_TYPE: pop=(int)n; push=1; return true;
@@ -8080,13 +8080,15 @@ struct Esec {
   void avvia(int k){
     size_t n=(size_t)prg[k].n;
     const bool conMax=prg[k].op.find('M')!=string::npos;          // change start-max: il numero sta sotto il chiamato
-    if (st.pila.size()<n+1+conMax) interrompi("stack");
+    const bool pool=prg[k].op.find('C')!=string::npos;            // change start-pool
+    if (st.pila.size()<n+1+(conMax || pool)) interrompi("stack");
     Val callee=cima((int)n);
-    if (conMax) {
+    if (conMax || pool) {
       Val m=cima((int)n+1);
       st.pila.erase(st.pila.end()-(ptrdiff_t)(n+2));
       TipoS T; T.t=T_INTN;
-      controllaTipo("max",T_INTN,"",make_shared<TipoS>(T),m);
+      controllaTipo(pool?"pool":"max",T_INTN,"",make_shared<TipoS>(T),m);
+      if (pool) { string b=eOp("<=","1",m.i); obbligo("pre of start pool",b,eNot(b),true,m.approx); }
     }
     if (registro) for (size_t j=0;j<=n;j++) {
       const Val& a=cima((int)j);
@@ -8099,7 +8101,7 @@ struct Esec {
       threadNuovo=vOpacoDi(che?"#channel":"#thread");
       if (!che) threadNuovo.dich=make_shared<const TipoS>(T);       // un thread, non si sa di che tipo e' il risultato
     }
-    if (callee.bi<0) obbligoStart(callee,!conMax?"":che==1?"start: max cannot be used with a generator":dentroOwn(k)?"start: max cannot be used inside own":"");
+    if (callee.bi<0) obbligoStart(callee,pool?(che==1?"start: pool cannot be used with a generator":""):!conMax?"":che==1?"start: max cannot be used with a generator":dentroOwn(k)?"start: max cannot be used inside own":"");
     else obbligoFisso("start of "+firmeBI[callee.bi].nome,0,"start: only a func, a proc or a method written in cpl2 can be started, not <"+firmeBI[callee.bi].testo+" -- built-in>");
     if (callee.bi<0 && (!callee.func.empty() || !callee.metodo.empty() || !callee.generica.empty()) && !eDone(callee.metodo)) {
       if (registro && !legaChiamata(callee)) ignoto(true,true);

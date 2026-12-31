@@ -1,0 +1,32 @@
+6
+100: pre: n
+7
+7
+9
+14: thread_modi.Derivata.somma does not keep the post of thread_modi.Base.somma: base
+125: somma: invariant: x troppo grande
+130: usata: the instance is not in state thread_modi.Base.Usata
+3
+4
+145: Result: the thread runs a proc, it has no result
+aba
+yx
+3
+q
+69: post failed
+3
+12
+185: pre failed
+190: n: value nil is not compatible with type int!
+309
+78: integer division by zero
+5
+82: post failed
+6
+87: post: falso 5
+4
+230: n: value 7 is not compatible with type int! with(...)
+92: result: value 3 is not compatible with type int! with(...)
+240: nessuna name not found
+245: start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
+252: the value was handed over to a thread at thread_modi:250

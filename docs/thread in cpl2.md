@@ -170,6 +170,51 @@ Due consigli per andare davvero più veloci, con i tempi nella sezione 15:
   dovrebbe farlo, e appena un thread finisce il primo `start max` che passa ne crea un altro, magari per un lavoro minuscolo.
 - **Lanciare solo il primo ramo** e fare l'altro direttamente: chi lancia, invece di aspettare, lavora.
 
+### `start pool`: i lavori in più aspettano
+
+`start pool 4 f(x)` mette il lavoro in coda, e chi lancia prosegue sempre. Se ne eseguono al massimo 4 per volta, nell'ordine in cui sono arrivati:
+
+```cpl2
+import time
+
+func int! lavora(int! n)
+  time.Sleep(10)
+  result := n * n
+end
+
+var array[thread[int]]! tt := [start pool 4 lavora(n) for each int! n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]
+var int! somma := 0
+for each thread[int]! t in tt
+  somma := somma + t.Result()
+end
+? somma
+```
+```output
+385
+```
+
+- Il valore è un `thread[T]` come per gli altri `start`; finché il lavoro è in coda `Finished()` è `false`.
+- **`Result()` e `Join()` su un lavoro ancora in coda lo eseguono subito**, nel thread che lo chiede: starebbe comunque fermo ad aspettarlo. `JoinAny` invece aspetta.
+- **Occupa un posto** chi calcola o aspetta qualcosa da fuori (una pipe, un socket, un programma, `time.Sleep`). Chi aspetta un altro thread, un canale o un `own` lo
+  lascia, e parte il prossimo. Quando si sveglia prosegue subito: per un momento possono essercene più di 4 in esecuzione. Un'attesa più breve di 20 millisecondi
+  può tenere il posto.
+- Contano solo i lavori del pool, non il principale né gli altri thread. (`start max` invece conta tutti i thread, compresi quelli del pool.)
+- La coda è una per tutto il programma. Se i numeri sono diversi, il primo della coda parte quando quelli in esecuzione sono meno del **suo** numero, e gli altri
+  aspettano lui.
+- Le regole sono quelle di `start`. Gli argomenti si cedono e i `pre` si controllano alla riga dello `start`, anche se il lavoro partirà molto dopo; un errore del
+  corpo esce da `Result` o `Join`.
+- Il numero va scritto come per `max`, ed è almeno 1. Non si può usare con un generatore (`start: pool cannot be used with a generator`). Dentro `own` si può.
+- Alla fine del programma si eseguono anche i lavori rimasti in coda. Se il principale si ferma per un errore, no.
+
+Quale usare:
+
+| | se i posti sono finiti | per |
+|---|---|---|
+| `start f(x)` | un thread in più | pochi thread, o thread che durano quanto il programma |
+| `start max n f(x)` | `f(x)` la esegue chi lancia, subito | dividere un calcolo; chi lancia non ha altro da fare |
+| `start pool n f(x)` | in coda | tanti lavori indipendenti; chi lancia ha altro da fare |
+| un canale e qualche `start` | chi scrive aspetta | lavori che arrivano senza fine: la coda del pool non ha un limite |
+
 ## 3. Gli errori di un thread
 
 Un errore ferma solo il suo thread. Lo riceve chi chiama `Join()` o `Result()`, ogni volta, con la riga dove è nato.
@@ -765,6 +810,7 @@ momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
 - `start f(x)` lancia; `Join`, `Result`, `Finished` sul thread; `Join(tt)` li aspetta tutti, `JoinAny(tt)` dà la posizione del primo finito.
 - Si cede sempre. `Clone()`, `const` o `shared` per chi vuole tenere.
 - `start max 8 f(x)` crea il thread solo se quelli vivi sono meno di 8, se no esegue `f(x)` subito. Con una soglia, e non per thread che si parlano.
+- `start pool 4 f(x)` mette in coda: al massimo 4 per volta, e chi lancia prosegue. `Result` su un lavoro in coda lo esegue subito.
 - `start g(x)`, con `g` generatore, dà un canale con i suoi `yield`.
 - Canali: `channel[T](n)`, `Send`, `for each`, `Close`. Quello che si spedisce si cede, il canale no.
 - Una variabile di modulo: costante, oppure `shared` e dentro `own`.
@@ -827,9 +873,22 @@ La `fibt` della sezione 2, con la soglia, su 8 core (millisecondi):
 Senza soglia, con uno `start max` per ogni chiamata, `fibt(25)` passa da 16 a 112 millisecondi con `max 0`, e con `max 8` a più di un secondo: quasi tutto il tempo va nel
 creare thread per lavori di una riga. Una chiamata fatta sul posto costa circa sette volte una normale; un thread creato e atteso circa 0,2 millisecondi.
 
+### Con `start pool`
+
+Su 8 core, in millisecondi, contro un canale letto da altrettanti thread:
+
+| | in fila | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| 1.000 lavori da circa 0,45 ms, `start pool` | 446 | 540 | 306 | 185 | 132 |
+| gli stessi, con un canale | 446 | 470 | 279 | 172 | 139 |
+| 10.000 lavori da un microsecondo, `start pool` | 10 | 52 | 74 | 98 | 149 |
+
+Nelle ricorsioni va meglio di `start max`, perché i primi a partire sono i lavori più grandi e chi chiede un lavoro in coda se lo fa: `fib(33)` con la soglia passa da 750
+a 200 millisecondi con `pool 4` (300 con `max 4`). La soglia serve lo stesso: senza, `fib(25)` ne impiega 270 invece di 16.
+
 ## 16. Cosa non c'è ancora
 
-- Mettere in coda i lavori in più, invece di eseguirli sul posto come fa `start max`.
+- `start pool` su un generatore; più pool separati; le priorità; togliere un lavoro dalla coda; un limite alla coda.
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
 - `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.

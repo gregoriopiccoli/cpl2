@@ -1,0 +1,34 @@
+-- change start-pool: gli obblighi di start, e il numero
+const int! QUATTRO := 4
+var int! n := 0 shared
+func int! f(int! a)
+  pre a > 0
+  result := a
+end
+func int g(int! k) generator
+  yield k
+end
+proc nullo(int m)
+  start pool m f(1)
+end
+proc pochi(int! m)
+  start pool m f(1)
+end
+proc giusto(int! m)
+  if m > 0
+    start pool m f(1)
+  end
+  start pool QUATTRO f(1)
+  own n
+    start pool 1 f(1)
+  end
+end
+proc zero()
+  start pool 0 f(1)
+end
+proc generatore()
+  start pool 3 g(1)
+end
+proc argomenti()
+  start pool 3 f(0)
+end

@@ -10,6 +10,8 @@ interprete=$(realpath "${1:-$qui/cpl2}")
   python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 1 150 "$tmp/max" "$interprete" "$qui/cpl2-verify" max >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 25 12 "$tmp/maxT" "$interprete" - nativo max >> casuali.txt; r=$((r+$?))
+  python3 "$qui/thread_casuali.py" 1 200 "$tmp/pool" "$interprete" "$qui/cpl2-verify" pool >> casuali.txt; r=$((r+$?))
+  python3 "$qui/thread_casuali.py" 40 12 "$tmp/poolT" "$interprete" - nativo pool >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 300 "$tmp/canali" "$interprete" >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 16 "$tmp/canaliT" "$interprete" nativo >> casuali.txt; r=$((r+$?))
   python3 "$qui/start_casuali.py" 1 400 "$tmp/avviati" "$interprete" >> casuali.txt; r=$((r+$?))
@@ -59,6 +61,8 @@ esito('own senza end', True, c == 1 and "'own' opened here has no matching 'end'
 errore('start max senza chiamata', 'proc q()\nend\nvar any x := start max 3 q\n', "3:14: 'start' needs a call: start f(...)")
 errore('start max in una func pura', 'proc q() pure\nend\nproc p() pure\n  start max 3 q()\nend\n', "4:3: 'start' cannot be used in a pure func or in a contract")
 c, e = compila('e', 'proc q()\nend\nstart max 2 + 1 q()\n'); esito('start max con un calcolo', True, c > 0 and 'syntax error' in e)
+errore('start pool senza chiamata', 'proc q()\nend\nvar any x := start pool 3 q\n', "3:14: 'start' needs a call: start f(...)")
+c, e = compila('e', 'proc q()\nend\nstart max 2 pool 3 q()\n'); esito('start max e pool', True, c > 0 and 'syntax error' in e)
 # start, own, when e shared sono parole solo dove servono
 prova('nomi', 'var int start := 1, own := 2, when := 3, shared := 4\nstart := start + 1\nown := own + when\n? start, " ", own, " ", shared\nproc f(int start)\n  ? start\nend\nf(start)\n', '2 5 4\n2\n')
 compila('q', 'var int n := 0 shared\nproc su()\n  own n\n    n := n + 1\n    ? n\n  end\nend\n')
@@ -94,6 +98,31 @@ while p.poll() is None:
 esito('max, quanti thread', (0, 4), (p.returncode, quanti))
 esito('max, sessione', (0, '6\n1\n', ''), lancia('-i', dentro='var int libera := 1\nfunc int f(int k)\n  result := k * 2\nend\n? (start max 0 f(3)).Result()\n? libera\n'))
 compila('p', F + 'start max 0 lento(0)\nstart max 1 lento(0)\n'); c, o, e = lancia('-b', 'p'); esito('max, -b', (0, ''), (c, e))
+# --- start pool (change start-pool)
+prova('pool, errore non chiesto', F + 'start pool 1 lento(20)\nstart pool 1 rompe()\n? "fine"\n', 'fine\nfatto\n', 'p:3: ko\n', 1)
+prova('pool, errore chiesto', F + 'start pool 1 lento(200)\nvar thread t := start pool 1 rompe()\ntry\n  t.Join()\ncatch (error e)\n  ? e.Line(), " ", e\nend\n', '3 ko\nfatto\n')
+prova('pool, il principale si ferma', F + 'start pool 1 lento(20000)\nfor int i := 1 to 5\n  start pool 1 lento(0)\nend\nraise(1, "basta")\n', '', 'p:13: basta\n', 1)
+prova('pool, il principale si ferma mentre un thread esegue un lavoro in coda', F + 'proc chiede()\n  start pool 1 lento(20000)\n  var thread t := start pool 1 lento(20000)\n  t.Join()\n  ? "mai"\nend\nstart chiede()\ntime.Sleep(50)\nraise(1, "basta")\n', '', 'p:17: basta\n', 1)
+prova('pool, non contano gli altri thread', F + 'for int i := 1 to 4\n  start lento(400)\nend\nproc svelto()\n  ? "svelto"\nend\nstart pool 1 svelto()\n', 'svelto\n' + 'fatto\n' * 4)
+prova('pool, due chiedono lo stesso lavoro', F + 'func int f(int k)\n  time.Sleep(50)\n  ? "f"\n  result := k\nend\nfunc int chiede(thread[int] t)\n  t.Join()\n  result := 1\nend\nstart pool 1 lento(150)\nvar thread[int] t := start pool 1 f(3)\nvar thread[int] a := start chiede(t), b := start chiede(t)\n? a.Result() + b.Result() + t.Result()\n', 'f\n5\nfatto\n')
+prova('pool, un lavoro che aspetta se stesso', 'import time\nvar array[thread] tt := [] shared\nproc io()\n  var any t\n  own tt when tt.Len > 0\n    t := tt[0]\n  end\n  try\n    t.Join()\n  catch (error e)\n    ? e\n  end\nend\nproc dorme()\n  time.Sleep(200)\nend\nfor int i := 1 to 2\n  start pool 1 dorme()\n  var thread t := start pool 1 io()\n  own tt\n    tt := [t]\n  end\n  if i = 1\n    t.Join()\n  else\n    JoinAny([t])\n  end\n  own tt\n    tt := []\n  end\nend\n', 'Join: a thread cannot wait for itself\n' * 2)
+prova('pool, stallo', 'proc legge(channel[int]! c)\n  ? c.Next()\nend\nvar channel[int]! c := channel[int](1)\nvar thread t := start pool 1 legge(c), u := start pool 1 legge(c)\ntry\n  JoinAny([t, u])\ncatch (error e)\n  ? e\nend\nc.Send(1)\nc.Send(2)\n', 'all threads are waiting\n1\n2\n')
+prova('pool, numeri diversi', 'import time\nproc p(int k, int ms)\n  time.Sleep(ms)\n  ?? k, " "\nend\nstart pool 1 p(1, 100)\nstart pool 1 p(2, 20)\nstart pool 9 p(3, 60)\n', '1 2 3 ')
+prova('pool, typecheck in coda', 'import time\nproc dorme()\n  time.Sleep(50)\nend\nproc p()\n  var int k := "x"\nend\ntypecheck(false)\nstart pool 1 dorme()\nvar thread t := start pool 1 p()\ntypecheck(true)\ntry\n  t.Join()\ncatch (error e)\n  ? e\nend\n', 'k: value x is not compatible with type int\n')
+esito('pool, sessione', (0, '6\n1\n', ''), lancia('-i', dentro='var int libera := 1\nfunc int f(int k)\n  result := k * 2\nend\nvar any a := start pool 1 f(1), t := start pool 1 f(3)\n? t.Result()\n? libera\n'))
+compila('p', F + 'for int i := 1 to 20\n  start pool 2 lento(0)\nend\n'); c, o, e = lancia('-b', 'p'); esito('pool, -b', (0, ''), (c, e))
+compila('p', 'import time\nproc dorme()\n  time.Sleep(150)\nend\nfor int i := 1 to 9\n  start pool 3 dorme()\nend\n')
+p = subprocess.Popen([INT, 'p']); quanti = 0
+while p.poll() is None:
+    try: quanti = max(quanti, len(os.listdir('/proc/%d/task' % p.pid)))
+    except OSError: pass
+    time.sleep(0.01)
+esito('pool, quanti thread', (0, 4), (p.returncode, quanti))
+modi = open(QUI + '/test/thread_modi.cpl').read()   # la stessa uscita in tutti i modi; in coda, dietro a uno che dorme
+compila('sonno', 'import time\nproc dorme()\n  time.Sleep(1500)\nend\nproc occupa()\n  start pool 1 dorme()\nend\n')
+for m, prima in (('max 0', ''), ('max 5', ''), ('pool 8', ''), ('pool 1', ''), ('pool 1', 'import sonno\nsonno.occupa()\n')):
+    compila('thread_modi', (prima or '\n\n') + modi.replace('start ', 'start ' + m + ' ').split('\n', 2)[2])
+    esito('modi, ' + m + (', in coda' if prima else ''), (0, open(QUI + '/test/thread_modi.out').read(), ''), lancia('-c', 'thread_modi'))
 # --- canali (change canali)
 G = 'proc manda(channel[int]! c, int! n)\n  for int i := 1 to n\n    c.Send(i)\n  end\nend\nvar channel[int]! c := channel[int](1)\n'
 prova('canale, nessuno chiude', G + 'start manda(c, 2)\nfor each int x in c\n  ? x\nend\n', '1\n2\n', 'p:8: all threads are waiting\n', 1)
@@ -149,12 +178,12 @@ c, o, e = lancia('-b', 'p'); esito('-b', (0, ''), (c, e))
 prova('test', 'func int f(int k)\n  var thread[int] t := start g(k)\n  result := t.Result()\nend\nfunc int g(int k)\n  result := k + 1\nend\ntest f(1) = 2\n', '', 'test: 1 passed, 0 failed\n', 0, ('-l',))
 
 # --- corpi tradotti: la stessa uscita con il C++ e senza, anche quando il programma si ferma
-for x in ('native_thread', 'native_own', 'native_max'):
+for x in ('native_thread', 'native_own', 'native_max', 'native_pool'):
     compila(x, open(QUI + '/test/' + x + '.cpl').read())
     primo = lancia('-c', '--no-native', x)
     esito(x + ', atteso', (0, open(QUI + '/test/' + x + '.out').read(), ''), primo)
     b = subprocess.run([QUI + '/cpl2-comp', '--build', x + '.cpl'], capture_output=True, text=True)
-    esito(x + ', compilato', (0, True, True), (b.returncode, os.path.exists(x + '.so'), x == 'native_max' or 'm.interrotto()' in open(x + '_native.cpp').read()))
+    esito(x + ', compilato', (0, True, True), (b.returncode, os.path.exists(x + '.so'), x in ('native_max', 'native_pool') or 'm.interrotto()' in open(x + '_native.cpp').read()))
     esito(x, primo, lancia('-c', x))
 compila('nf', 'module native auto\nimport time\nproc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n')
 subprocess.run([QUI + '/cpl2-comp', '--build', 'nf.cpl'], capture_output=True)
