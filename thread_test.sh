@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prova dei thread (change thread-a-turno): gli errori di compilazione, come finisce un programma con dei thread, la sessione
+# Prova dei thread (change thread-a-turno e thread-insieme): gli errori di compilazione, come finisce un programma con dei thread, la sessione
 # interattiva, -b, i corpi tradotti in C++, programmi casuali contro un modello. Il resto e' in test/thread*.cpl.
 # Uso: make && ./thread_test.sh [<interprete>]   (accanto all'interprete ci deve essere cpl2-comp)
 qui=$(cd "$(dirname "$0")" && pwd)
@@ -101,6 +101,20 @@ p = subprocess.Popen([INT, 'p'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                      preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)); time.sleep(0.5); p.send_signal(signal.SIGINT)   # SIG_DFL: con & la shell lo fa ignorare
 try: p.communicate(timeout=10); esito('Ctrl-C', -2, p.returncode)
 except subprocess.TimeoutExpired: p.kill(); esito('Ctrl-C', 'fermo', 'ancora vivo')
+
+# --- insieme (change thread-insieme)
+prova('righe intere', 'proc p()\n  for int i := 1 to 1000\n    ? "aaaa", "bbbb"\n  end\nend\nJoin([start p(), start p()])\n', 'aaaabbbb\n' * 2000)
+prova('ceduto a chi lo modifica', 'proc cresce(array[int]! a, channel[int]! c)\n  c.Send(1)\n  for int i := 1 to 20000\n    a.Append(i)\n  end\nend\nvar channel[int]! c := channel[int](1)\nvar array[int]! a := [1, 2]\nvar any b := a\nvar thread t := start cresce(a, c)\nc.Next()\nvar int! ko := 0\nfor int i := 1 to 2000\n  try\n    ? b[0]\n  catch (error e)\n    if e.Message().At("the value was handed over to a thread at") >= 0\n      ko := ko + 1\n    end\n  end\nend\nt.Join()\n? ko\n', '2000\n')
+if len(os.sched_getaffinity(0)) >= 4:        # il tempo di quattro calcoli insieme e uno dopo l'altro: il migliore di tre
+    calcolo = 'func int! f()\n  result := 0\n  for int i := 1 to 400000\n    result := (result * 7 + i) mod 1000\n  end\nend\n'
+    compila('uno', calcolo + 'for int i := 1 to 4\n  f()\nend\n')
+    compila('tanti', calcolo + 'Join([start f(), start f(), start f(), start f()])\n')
+    def tempo(x):
+        t = time.time(); lancia(x); return time.time() - t
+    for giro in range(10):                   # la macchina puo' essere occupata da altro
+        a, b = min(tempo('uno') for i in range(3)), min(tempo('tanti') for i in range(3))
+        if b < a * 0.7: break
+    esito('quattro calcoli insieme', True, b < a * 0.7)
 
 # --- sessione, -b, -l
 esito('sessione', (0, '6\n5\n', ''), lancia('-i', dentro='var int n := 0 shared\nproc p(int k)\n  own n\n    n := n + k\n  end\nend\nJoin([start p(1), start p(2), start p(3)])\nown n\n  ? n\nend\nfunc int f(int k)\n  result := k\nend\nvar thread[int] t := start f(5)\n? t.Result()\n:quit\n'))

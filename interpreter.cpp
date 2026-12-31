@@ -23,13 +23,17 @@ DA FARE e FATTO: vedi todo.md
 #include <cmath>                // il modulo math (change modulo-math)
 #include <numeric>              // std::gcd (modulo math)
 #include <limits>
+#include <atomic>
+#include <mutex>
 #include "cpl2_math.h"            // con cpl2_testo.h: condivisi con il C++ tradotto (change traduzione-cpp)
 #include "ankler/unordered_dense.h"
 
 using namespace std;
 
 static int gcOpzione=0;
-static int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
+// di ogni thread, perche' StoreAttr, gli osservatori e i corpi tradotti lo cambiano per un momento; typecheck(on) lo cambia
+// in tutti (perTuttiIFili, turni.cpp)
+static thread_local int tipocheckOpzione=0;  // accende il check di tipo nelle assegnazioni: l'interruttore e' l'opzione --typecheck/-c
 static int noNativeOpzione=0;   // --no-native: ignora le librerie native, esegue i corpi cpl2
 static int jitOpzione=0;        // --jit: ricompila i .cpl piu' recenti del loro .pcd prima di caricarli
 // change leggi-e-test: --laws/-l esegue le istruzioni test del programma principale (il suo modulo
@@ -64,11 +68,13 @@ using namespace gc;
 // --- gestione della lista delle stringhe che fanno da identificatori, vengono poste in una lista e viene assegnato un numero progressivo
 
 class StringIntern {
+   std::mutex luc;                               // suo, e non il momento esclusivo: si interna anche dentro una static locale
    ankerl::unordered_dense::map<string,int> map; // mappa di interning delle stringhe
    vector<string> imap;                          // mappa inversa per riavere il valore rapidamente (si può migliorare, così salva due volte le stringhe)
    int n=0;
 public:
    int add(string s){
+	 std::lock_guard<std::mutex> l(luc);
 	 auto ff=map.find(s);  
      if (ff!=map.end()) return ff->second;
 	 map[s]=++n;
@@ -76,10 +82,12 @@ public:
 	 return n;
    }
    string get(int k){
+	 std::lock_guard<std::mutex> l(luc);
 	 return imap[k-1];
    }
    // il numero di s, 0 se nessuno l'ha mai internata: un nome che arriva da fuori non fa crescere la tabella
-   int cerca(const string& s) const {
+   int cerca(const string& s) {
+	 std::lock_guard<std::mutex> l(luc);
 	 auto ff=map.find(s);
      return ff==map.end()?0:ff->second;
    }
@@ -119,14 +127,18 @@ string nomeVisibile(int intern){
 // --- i thread (change thread-a-turno), il resto in turni.cpp
 // Un valore ceduto a un thread, o a una variabile shared, lascia un guscio vuoto che ricorda quale cessione e' stata: chi
 // lo usa finisce nei rami d'errore di sempre (indice fuori, layout vuoto, congelato), che guardano questo numero
+static std::mutex theLuCessioni;
 static vector<string> theCessioni{""};
-[[noreturn]] __attribute__((noinline,cold)) void erroreCeduto(int k){throw domain_error(theCessioni[k]);}
+[[noreturn]] __attribute__((noinline,cold)) void erroreCeduto(int k){
+  string m;
+  {std::lock_guard<std::mutex> l(theLuCessioni);m=theCessioni[k];}
+  throw domain_error(m);
+}
 static inline void intero(int k){if (__builtin_expect(k!=0,0)) erroreCeduto(k);}
-static bool theSecondario=false;                           // gira un thread diverso dal principale
-static bool theGuardaModuli=false;                         // le variabili di modulo si controllano: theSecondario, o c'e' una shared
-static bool theSenzaPadrone=false;                         // un Done usa quello che trova, anche se era di un altro thread
-static long theFiloId=1;                                   // il thread che gira
-static int theSenzaCambio=0;                               // un Print in corso: non si cambia turno
+static thread_local bool theSecondario=false;              // gira un thread diverso dal principale
+static thread_local bool theGuardaModuli=false;            // le variabili di modulo si controllano: theSecondario, o c'e' una shared
+static thread_local bool theSenzaPadrone=false;            // un Done usa quello che trova, anche se era di un altro thread
+static thread_local long theFiloId=1;                      // il thread che gira
 bool filoVivo(long id);
 // file, pipe, socket, zip, generatori: li usa un thread solo, perche' const non li congela. filo 0: di una variabile
 // shared, li prende il primo che li usa
@@ -148,6 +160,8 @@ class classObj;
 struct filoFermato {};                                     // un thread secondario, quando il principale si e' fermato
 static void soloPrincipale(const string& modulo,const string& nome,bool pura);
 static void testaFinita(interp& in);
+static void perTuttiIFili(bool check);
+static void fineAMano();
 static bool dafermare();
 class pcode;
 static void passoOwn(interp& in,const pcode& p);           // change own-in-cpp
@@ -155,7 +169,6 @@ static void ownInterrotto(interp& in);
 class obj;
 static void localeDiModulo(obj* o,int intern);
 static void variabileDiClasse(const classObj* c,int intern);
-struct guardiaCambio {guardiaCambio(){theSenzaCambio++;}~guardiaCambio(){theSenzaCambio--;}};   // un lavoro a meta' che gli altri non devono vedere
 template<class T> static inline T* mio(T* o){o->controlla(T::CHE);return o;}
 template<class T> static inline T* interoOgg(T* o){intero(o->guscio);return o;}
 
@@ -178,7 +191,7 @@ class templateObj;
 // l'interprete che sta girando: serve al check di tipo per valutare il predicato di un tipo
 // con with. Lo imposta/ripristina interp::run() (anche sulle eccezioni); fuori da una run()
 // vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
-static interp* interpCorrente=nullptr;
+static thread_local interp* interpCorrente=nullptr;
 static void eseguiDoneInAttesa(interp& in);                // change done-e-call
 static void rigaLenta(interp& in);                         // un LINE con qualcosa da fare: i Done, il cambio di turno (turni.cpp)
 
@@ -492,11 +505,12 @@ lockgc_ptr<obj> theErrorType{new baseType("error")};
 // dei contratti): come print(), ma un'istanza della cui classe c'e' Print usa quello, anche dentro un
 // contenitore (change metodo-print). print() da solo, nei messaggi dell'interprete, non esegue mai codice.
 // Chi chiama tiene o raggiungibile (sullo stack): un Print puo' allocare e far partire il GC
-static bool theTestoProgramma=false;                      // lo guarda instanceObj::print
+static thread_local vector<const obj*> theInStampa;
+static thread_local bool theTestoProgramma=false;         // lo guarda instanceObj::print
 struct guardiaTesto {
   bool prima;
-  explicit guardiaTesto(bool b):prima{theTestoProgramma}{theTestoProgramma=b;theSenzaCambio++;}
-  ~guardiaTesto(){theTestoProgramma=prima;theSenzaCambio--;}
+  explicit guardiaTesto(bool b):prima{theTestoProgramma}{theTestoProgramma=b;}
+  ~guardiaTesto(){theTestoProgramma=prima;}
 };
 static string testoDi(const obj* o){
   guardiaTesto g{true};
@@ -1285,7 +1299,15 @@ struct layout {
   layout()=default;
   layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},flag{l.flag},id{++contatore}{}   // una copia e' un layout diverso
   layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;flag=l.flag;id=++contatore;return *this;}
-  static inline long contatore=0;
+  struct conta {                                         // ogni thread ne prende un milione per volta
+	long n,fine;
+	long operator++(){
+	  if (__builtin_expect(n==fine,0)) {n=__atomic_fetch_add(&tutti,1000000,__ATOMIC_RELAXED);fine=n+1000000;}
+	  return ++n;
+	}
+  };
+  static inline long tutti=0;
+  static inline thread_local conta contatore{0,0};
 };
 
 // il valore degli slot di un frame non ancora dichiarati: distinto da nil, che e' un valore
@@ -1314,6 +1336,7 @@ protected:
   contextObj* superlevel;                               // il contesto dove verranno cercate tutte le etichette non trovate in questo contesto
   // il frame di un metodo cerca un nome nudo anche nell'istanza, prima del superlevel:
   // LOAD_MODULE/STORE_MODULE non possono andare diretti al modulo
+  virtual bool comeModulo() const {return false;}       // gli altri thread leggono i suoi nomi: si dichiara nel momento esclusivo
   bool frameDiMetodo=false;
 private:
   // i nomi del contesto sono posizionali (purelexical.cpl 12 e 15): ogni nome ha una posizione,
@@ -1352,9 +1375,11 @@ public:
   // --- accesso posizionale ---
   // la posizione del nome a questo livello (non risale il superlevel), -1 se non c'e'
   // o se lo slot non e' ancora dichiarato
+  // un'altra variabile shared la puo' scrivere chi la possiede mentre qui si guarda solo se c'e'
+  __attribute__((always_inline)) bool dichiarato(int pos) const {return __atomic_load_n(&valori[pos],__ATOMIC_RELAXED)!=(obj*)theUninit;}
   int posizioneDi(int intern) const {
 	int pos=posizioneNelLayout(intern);
-	return pos>=0 && pos<(int)valori.size() && valori[pos]!=theUninit?pos:-1;
+	return pos>=0 && pos<(int)valori.size() && dichiarato(pos)?pos:-1;
   }
   // la posizione del nome nel layout, anche se lo slot non e' ancora dichiarato; -1 se il nome
   // non e' nel layout (le istanze materializzano cosi' un membro della classe)
@@ -1370,9 +1395,9 @@ public:
   // pcode), superlevel posizionale con il nome dichiarato in pos. Altrimenti nullptr.
   contextObj* moduloPerPosizione(int pos,int intern,long& idVerificato) {
 	if (frameDiMetodo || forma==&proprio) return nullptr;
-	if (forma->id!=idVerificato) {
+	if (forma->id!=__atomic_load_n(&idVerificato,__ATOMIC_RELAXED)) {
 	  if (forma->posizioni.find(intern)!=forma->posizioni.end()) return nullptr; // il nome puo' essere locale
-	  idVerificato=forma->id;
+	  __atomic_store_n(&idVerificato,forma->id,__ATOMIC_RELAXED);
 	}
 	contextObj* m=superlevel;
 	if (m==nullptr) return nullptr;
@@ -1385,7 +1410,7 @@ public:
   // always_inline: e' nel percorso caldo di LOAD_LOCAL/STORE_LOCAL in run(), e gcc smette di
   // inlinarlo quando interpreter.cpp cresce (misurato con callgrind)
   __attribute__((always_inline)) bool slotDichiarato(int pos,int intern) const {
-	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && valori[pos]!=theUninit;
+	return pos>=0 && pos<(int)valori.size() && forma->nomi[pos]==intern && dichiarato(pos);
   }
   // i vettori coprono tutto il layout: se il layout e' cresciuto dopo la preparazione (un'istanza
   // creata prima della fine della classe, solo da p-code scritto a mano) si allungano con slot vuoti
@@ -1404,6 +1429,14 @@ public:
   // dichiara il nome, senza adattamento ne' check di tipo: ritorna la posizione.
   // Nome del layout ancora non dichiarato: occupa il suo slot; nome nuovo: in coda.
   int aggiungi(int intern, obj* tipo, obj* valore) {
+	if (__builtin_expect(insieme::entra!=nullptr,0) && comeModulo()) {
+	  lockgc_ptr<obj> t1{tipo},t2{valore};
+	  insieme::esclusivo e;
+	  return aggiungiDavvero(intern,tipo,valore);
+	}
+	return aggiungiDavvero(intern,tipo,valore);
+  }
+  int aggiungiDavvero(int intern, obj* tipo, obj* valore) {
 	if (tipo==nullptr) tipo=theNil;                     // il tipo c'e' sempre: senza tipo dichiarato vale theNil
 	int lp=posizioneNelLayout(intern);
 	if (lp>=0) {
@@ -1434,7 +1467,7 @@ public:
   virtual bool perFilo(int pos,int intern) {return false;}
   // valore e tipo nuovi per uno slot gia' dichiarato, senza check (la variabile di un catch)
   void ridichiara(int pos, obj* tipo, obj* v) {valori[pos]=v;tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;}
-  void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
+  __attribute__((always_inline)) void setSlot(int pos, obj* v) {__atomic_store_n(&valori[pos],v,__ATOMIC_RELAXED);}   // senza adattamento ne' check di tipo
   obj* tipoSlot(int pos) const {return tipi[pos];}
   int nomeSlot(int pos) const {return forma->nomi[pos];}
   // la posizione e' una costante? (nel layout: vale per ogni frame della stessa funzione)
@@ -1448,6 +1481,9 @@ public:
   bool localeSlotHit(int pos) const {return forma->flag[pos]&layout::FLAG_LOCALE;}
   void marcaFlag(int pos,char f) {
 	vector<char>& c=forma->flag;
+	if (pos<(int)c.size() && (c[pos]&f)==f) return;     // CONST in una func: gia' nel suo layout, che i thread leggono
+	std::optional<insieme::esclusivo> e;
+	if (comeModulo()) e.emplace();
 	if ((int)c.size()<=pos) c.resize(forma->nomi.size()>(size_t)pos?forma->nomi.size():pos+1,0);
 	c[pos]|=f;
   }
@@ -1548,7 +1584,7 @@ public:
 	obj* tipo=tipi[pos];
 	value=adattaTipo(tipo,value);                         // un int in un float diventa float, anche senza --typecheck
 	checkTipo(forma->nomi[pos],tipo,value);
-	valori[pos]=value;
+	setSlot(pos,value);
   }
   void storeSlot(int pos, obj* value) {storeSlotInLinea(pos,value);}
   // change eventi: la variabile intern di questo contesto, osservata, e' passata da prima a dopo
@@ -1801,6 +1837,7 @@ class moduleObj: public contextObj {
   pcodeProgram* prg;	
   string name;
 public:
+  virtual bool comeModulo() const override {return true;}
   // change eventi: chi osserva gli eventi del modulo, e che cosa osservano le proc del modulo
   elencoOsservatori* osservatori=nullptr;
   vector<osservazione> osserva;
@@ -2022,7 +2059,8 @@ struct posizioneErrore {
 	int r=riga();
 	return prg->nome+(r>0?":"+to_string(r):"")+": ";
   }
-} thePosizioneErrore;
+};
+static thread_local posizioneErrore thePosizioneErrore;
 
 class interp;
 // change uso-prima-assegnazione: chi legge un nome che vale nil. In un contesto, o cercando il nome come LOAD
@@ -2151,7 +2189,7 @@ public:
 #endif
 #ifdef RUN_WITH_SWITCH
       const pcode& ppp=(*prg)[pc];
-      goto *pcodejump[ppp.getCode()];
+      goto *__atomic_load_n(&pcodejump[ppp.getCode()],__ATOMIC_RELAXED);
       p_plus: stack[sp-1]=stack[sp-1]->plus(stack[sp]);stack.pop_back();sp--;goto endpcode;
       p_minus:stack[sp-1]=stack[sp-1]->minus(stack[sp]);stack.pop_back();sp--;goto endpcode;
       p_lt:stack[sp-1]=stack[sp-1]->lt(stack[sp]);stack.pop_back();sp--;goto endpcode;
@@ -2358,11 +2396,13 @@ __attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
 // .pcd e collega ogni NATIVE alla sua funzione, se la firma e' quella. Una funzione che manca o non
 // corrisponde usa il corpo cpl2 di riserva, con una nota; senza riserva e' un errore: false, e il modulo
 // non si esegue. Se manca tutta la libreria e ogni funzione ha la riserva non si dice niente
+static void nilNativo();
 __attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, const string& path){
   vector<pcodeNative*> native;
   for (int i=0;i<prg.size();i++)
 	if (prg.get(i).getCode()==P_NATIVE) native.push_back(const_cast<pcodeNative*>(static_cast<const pcodeNative*>(&prg.get(i))));
   if (native.empty()) return true;
+  nilNativo();
   bool ok=true;
   if (noNativeOpzione) {
 	for (pcodeNative* n : native)
@@ -2390,6 +2430,7 @@ __attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, cons
 	  if (n->nome==l.tabella->functions[i].name) f=&l.tabella->functions[i];
 	if (f!=nullptr && n->firma+n->impronta==f->signature) {
 	  n->funzione=f;
+	  if (n->impronta.empty()) n->aMano=l.tabella;
 	  if (n->misto) n->numeraCorpo(prg);
 	  continue;
 	}
@@ -2719,7 +2760,9 @@ public:
 // il metodo nome (internato) del tipo, nullptr se non c'e'. Alla prima ricerca di un tipo i
 // metodi si creano dalle fabbriche, a GC fermo, e si bloccano
 inline cppFunc* cercaMetodo(tabellaMetodi& t,int nome){
-  if (!t.pronta) {
+  if (!__atomic_load_n(&t.pronta,__ATOMIC_ACQUIRE)) {
+	insieme::esclusivo e;
+	if (t.pronta) return cercaMetodo(t,nome);
 	GC::get().pause();
 	for (auto& [n,fabbrica] : t.fabbriche) {
 	  cppFunc* f=static_cast<cppFunc*>(fabbrica());
@@ -2729,7 +2772,7 @@ inline cppFunc* cercaMetodo(tabellaMetodi& t,int nome){
 		t.accessori[theStringIntern.add(n.substr(4))]=f;   // v.X vale get_X()
 	}
 	GC::get().resume();
-	t.pronta=true;
+	__atomic_store_n(&t.pronta,true,__ATOMIC_RELEASE);
   }
   auto it=t.metodi.find(nome);
   return it==t.metodi.end()?nullptr:it->second;
@@ -3113,7 +3156,7 @@ namespace impuro_typecheck {            // change funzioni-pure: cambia lo stato
 static const bool bi_puro=false;
 BUILTIN_FUNC(bool, typecheck, (P_BOOL(on)))
   bool precedente=tipocheckOpzione!=0;
-  if (on) {tipocheckOpzione=*on?1:0;interp::armaLetture(*on);}
+  if (on) {insieme::esclusivo e;perTuttiIFili(*on);interp::armaLetture(*on);}
   RETURN_BOOL(precedente);
 END_BUILTIN(typecheck)
 }
@@ -4844,7 +4887,7 @@ static vector<string> zipNomi(arrayObj* a,const char* chi){
 // il contenuto della voce v come file.MemFile in lettura. Il GC conta gli oggetti e non i byte: dopo tanti byte letti una
 // raccolta si chiede, altrimenti un for each su un archivio grande terrebbe in memoria tutto. Chi chiama tiene lo Zip sulla pila
 static obj* zipInMemoria(zipObj* z,size_t v){
-  static size_t letti=0;
+  static thread_local size_t letti=0;
   if (letti>((size_t)64<<20)) {letti=0;stdGC().collect();}
   string t;
   if (!z->tenuto->leggi(v,t)) throw domain_error("zip: "+z->tenuto->errore);
@@ -5724,8 +5767,8 @@ END_BUILTIN(IsFinite)
 // piattaforma: con lo stesso seme la stessa serie. Senza Randomize il seme e' casuale, scelto al primo uso
 namespace impuro_casuali {
 static const bool bi_puro=false;
-static uint64_t theCaso=0;
-static bool theCasoPronto=false;
+static std::atomic<uint64_t> theCaso{0};                  // una serie sola per tutti i thread
+static std::atomic<bool> theCasoPronto{false};
 __attribute__((noinline,cold)) static void semina(){
   std::random_device d;
   theCaso=((uint64_t)d()<<32)^d()^(uint64_t)std::chrono::system_clock::now().time_since_epoch().count();
@@ -5733,7 +5776,7 @@ __attribute__((noinline,cold)) static void semina(){
 }
 static uint64_t prossimoCaso(){
   if (!theCasoPronto) semina();
-  uint64_t z=(theCaso+=0x9E3779B97F4A7C15ull);
+  uint64_t z=theCaso.fetch_add(0x9E3779B97F4A7C15ull)+0x9E3779B97F4A7C15ull;
   z=(z^(z>>30))*0xBF58476D1CE4E5B9ull;
   z=(z^(z>>27))*0x94D049BB133111EBull;
   return z^(z>>31);
@@ -5796,12 +5839,14 @@ public:
   virtual void recycle(contextObj* ctx){superlevel=ctx;}
 };
 
-pilaFrame<procVars> thePilaProcVars;
+// una per thread. Un puntatore, che si inizializza da se': una thread_local con un costruttore costa un controllo a ogni uso
+static pilaFrame<procVars> thePilaProcVarsMia;                     // del principale
+static thread_local pilaFrame<procVars>* thePilaProcVars=&thePilaProcVarsMia;
 
 void procVars::rilascia(){
   superlevel=nullptr;
   svuota();
-  thePilaProcVars.rilascia(this);
+  thePilaProcVars->rilascia(this);
 }
 
 class procParm : public contextObj  {
@@ -5938,10 +5983,10 @@ public:
   virtual string print() const override {return "<proc "+getName()+"("+prm->print()+") -- pcode>";}
   virtual void call(int parmCnt,interp& interpreter) override;
   virtual procVars* mkVars(){
-	procVars* r=thePilaProcVars.prendi();
+	procVars* r=thePilaProcVars->prendi();
 	if (r!=nullptr) {r->recycle(ctx);return r;}
 	r=new procVars(ctx);
-	thePilaProcVars.aggiungi(r);
+	thePilaProcVars->aggiungi(r);
 	return r;
   }
   virtual int procType() override {return 1;}
@@ -5977,7 +6022,8 @@ public:
   virtual void recycle(contextObj* ctx,obj* t,bool ad=true){superlevel=ctx;result_type=t;result_value=theNil;result_adattabile=ad;}
 };
 
-pilaFrame<funcVars> thePilaFuncVars;
+static pilaFrame<funcVars> thePilaFuncVarsMia;                     // del principale
+static thread_local pilaFrame<funcVars>* thePilaFuncVars=&thePilaFuncVarsMia;
 
 __attribute__((noinline,cold)) void funcVars::controllaFineFunc() {
   if (result_type==nullptr || result_type==theNil) return;
@@ -5997,7 +6043,7 @@ void funcVars::rilascia() {
   svuota();
   result_type=nullptr;
   result_value=nullptr;
-  thePilaFuncVars.rilascia(this);
+  thePilaFuncVars->rilascia(this);
 }
 
 class funcObj: public procObj {
@@ -6017,17 +6063,17 @@ public:
   virtual  string getName()const override {return ctx->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<func "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars()override {
-	funcVars* r=thePilaFuncVars.prendi();
+	funcVars* r=thePilaFuncVars->prendi();
 	if (r!=nullptr) {r->recycle(ctx,result_type,risultatoAdattabile);return r;}
 	r=new funcVars(ctx,result_type,risultatoAdattabile);
-	thePilaFuncVars.aggiungi(r);
+	thePilaFuncVars->aggiungi(r);
 	return r;
   }
   virtual int procType() override {return 2;}
 };
 
 // l'errore della lista dei parametri di una func/proc in costruzione (vedi procObj::procObj)
-static std::exception_ptr theErroreParametri;
+static thread_local std::exception_ptr theErroreParametri;
 static void lanciaErroreParametri(){
   if (!theErroreParametri) return;
   std::exception_ptr e=theErroreParametri;
@@ -6283,7 +6329,7 @@ void procParm::initParmsPerNome(procVars*& vars, interp& i, int n, int chiamato)
 // dichiarano la conformita' (derivaDa)
 // vero mentre nomeArgomento stampa un tipo: una classe si stampa m.C invece di <class m.C>, anche
 // come componente (m.A|m.B, array[m.C]), come nei nomi delle istanziazioni e nei messaggi dei generici
-static bool theNomiCorti=false;
+static thread_local bool theNomiCorti=false;
 
 class classObj: public contextObj, public tipo {
 protected:
@@ -6324,6 +6370,7 @@ public:
   // il corpo della classe sta girando (da CLASS, o dall'istanziazione, a ENDCLASS): un nome che la
   // classe non ha si cerca nel modulo (tipi degli attributi e dei parametri, basi istanziate)
   bool inCostruzione=true;
+  virtual bool comeModulo() const override {return true;}  // il nome e' gia' nel modulo mentre il corpo gira
   ankerl::unordered_dense::set<int> parametriTipo;
   // stati (change stati-classi): k -> il blocco with (il padre, 0 al primo livello; la riga; il nome,
   // -1 senza; la funzione nascosta with.<k> che ne calcola la condizione propria, presa da
@@ -6559,14 +6606,20 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
 	  if (!sottotipo(a,v))
 		throw domain_error(p+" "+nomeLungo()+": "+nomeArgomento(a)+" does not satisfy the constraint "+nomeArgomento(v)+" of "+theStringIntern.get(parametri[i]));
   }
-  for(auto& i:cache) {
-	bool uguali=true;
-	for(size_t k=0;k<argomenti.size() && uguali;k++)
-	  uguali=tipiValore[k]?valoriUguali(argomenti[k],i.argomenti[k]):
-	                       sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
-	if (uguali) return i.risultato;
-  }
+  auto inCache=[&]()->obj* {
+	for(auto& i:cache) {
+	  bool uguali=true;
+	  for(size_t k=0;k<argomenti.size() && uguali;k++)
+		uguali=tipiValore[k]?valoriUguali(argomenti[k],i.argomenti[k]):
+		                     sottotipo(argomenti[k],i.argomenti[k]) && sottotipo(i.argomenti[k],argomenti[k]);
+	  if (uguali) return i.risultato;
+	}
+	return nullptr;
+  };
+  if (obj* r=inCache()) return r;
   tieniVivi();
+  insieme::esclusivo e;                                    // la cache cresce, e contiene classi a meta': gli altri fermi
+  if (e.si) if (obj* r=inCache()) return r;                // creata da un altro thread mentre si aspettava
   string n=theStringIntern.get(nome)+"[";
   for(size_t i=0;i<argomenti.size();i++) n+=(i?", ":"")+stampaArgomento(argomenti[i]);
   n+="]";
@@ -6575,7 +6628,6 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
 }
 
 classObj* templateObj::istanziaClasse(const vector<obj*>& argomenti,const string& n){
-  guardiaCambio senza;                                     // in cache prima di essere completa
   classObj* c=new classObj(theStringIntern.add(n),modulo);
   c->origine=this;
   cache.push_back({argomenti,c,nullptr});                  // prima del corpo: nodo[T] dentro nodo la trova
@@ -6750,7 +6802,9 @@ public:
   int guscio=0;                                            // ceduta (change thread-a-turno): senza layout, ogni nome manca
   virtual genereCessione cessione() const override {return congelato?COMUNE:SPOSTATO;}
   virtual int ceduta() const override {return guscio;}
-  mutable bool inStampa=false;                             // il suo Print e' in corso (change metodo-print)
+  bool inStampa() const {                                  // il suo Print e' in corso, in questo thread (change metodo-print)
+	return std::find(theInStampa.begin(),theInStampa.end(),this)!=theInStampa.end();
+  }
   bool doneFatto=false;                                    // Done gia' eseguito, a mano o dal GC (change done-e-call)
   virtual void call(int n,interp& in) override;            // i(...): i.Call(...)
   virtual void callPerNome(int n,interp& in) override;
@@ -6800,7 +6854,7 @@ public:
   //
   virtual string print() const override {
 	intero(guscio);
-	if (theTestoProgramma && theClass->posPrint>=0 && !inStampa) return testoDaPrint();
+	if (theTestoProgramma && theClass->posPrint>=0 && !inStampa()) return testoDaPrint();
 	return "<instance of "+theClass->getName()+">" ;
   }
 };
@@ -6840,13 +6894,14 @@ public:
   void recycle(instanceObj* i,contextObj* home){inst=i;superlevel=home;}
 };
 
-pilaFrame<methVars> thePilaMethVars;
+static pilaFrame<methVars> thePilaMethVarsMia;                     // del principale
+static thread_local pilaFrame<methVars>* thePilaMethVars=&thePilaMethVarsMia;
 
 void methVars::rilascia(){
   inst=nullptr;
   superlevel=nullptr;
   svuota();
-  thePilaMethVars.rilascia(this);
+  thePilaMethVars->rilascia(this);
 }
 
 class methFuncVars: public funcVars {
@@ -6876,7 +6931,8 @@ public:
   void recycle(instanceObj* i,contextObj* home,obj* t,bool ad=true){inst=i;superlevel=home;result_type=t;result_value=theNil;result_adattabile=ad;}
 };
 
-pilaFrame<methFuncVars> thePilaMethFuncVars;
+static pilaFrame<methFuncVars> thePilaMethFuncVarsMia;                     // del principale
+static thread_local pilaFrame<methFuncVars>* thePilaMethFuncVars=&thePilaMethFuncVarsMia;
 
 void methFuncVars::rilascia(){
   inst=nullptr;
@@ -6884,7 +6940,7 @@ void methFuncVars::rilascia(){
   svuota();
   result_type=nullptr;
   result_value=nullptr;
-  thePilaMethFuncVars.rilascia(this);
+  thePilaMethFuncVars->rilascia(this);
 }
 
 class unboundMethObj: public procObj {
@@ -6921,10 +6977,10 @@ public:
   const procObj* originale() const {return orig;}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
-	methVars* r=thePilaMethVars.prendi();
+	methVars* r=thePilaMethVars->prendi();
 	if (r!=nullptr) {r->recycle(inst,ctx);return r;}
 	r=new methVars(inst,ctx);
-	thePilaMethVars.aggiungi(r);
+	thePilaMethVars->aggiungi(r);
 	return r;
   }
 };
@@ -6945,10 +7001,10 @@ public:
   instanceObj* legato() const {return inst;}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
-	methFuncVars* r=thePilaMethFuncVars.prendi();
+	methFuncVars* r=thePilaMethFuncVars->prendi();
 	if (r!=nullptr) {r->recycle(inst,ctx,result_type,risultatoAdattabile);return r;}
 	r=new methFuncVars(inst,ctx,result_type,risultatoAdattabile);
-	thePilaMethFuncVars.aggiungi(r);
+	thePilaMethFuncVars->aggiungi(r);
 	return r;
   }
 };
@@ -7029,7 +7085,7 @@ public:
 // --- la delega (change delega) ---
 // i frame in cui si valutano, con this = il decoratore, i contratti e gli stati scritti in un'altra classe: un nome
 // nudo che l'istanza non ha ma inoltra si legge dal delegato (width e' s.width). Fuori dalle pile: li tiene un lock
-static vector<contextObj*> theFrameNudi;                 // quelli in uso: anche a loro si cede (change thread-a-turno)
+static thread_local vector<contextObj*> theFrameNudi;                 // quelli in uso: anche a loro si cede (change thread-a-turno)
 template<class V> class varsInoltro: public V {
 public:
   using V::V;
@@ -7181,6 +7237,8 @@ bool contieneSegnaposto(const obj* t){
 // la func dichiarata non va in cache, se ne tiene la firma
 firmaType* templateObj::schemaFirma(){
   if (schema!=nullptr) return schema;
+  insieme::esclusivo e;
+  if (schema!=nullptr) return schema;
   lockgc_ptr<contestoTipi> ctx{new contestoTipi(modulo,vector<obj*>{})};
   if (metodo) ctx->classe=static_cast<classObj*>(modulo);
   for(size_t i=0;i<parametri.size();i++) {
@@ -7263,7 +7321,7 @@ static __attribute__((noinline,cold)) bool elementoNativo(const obj* S,const obj
   if (g==genereTipo::GENERATORE) {e=static_cast<const generatorType*>(S)->elem();return true;}
   if (g==genereTipo::CANALE) {e=static_cast<const channelType*>(S)->elem();return true;}
   if (g!=genereTipo::STATO_FILE && g!=genereTipo::STATO_PIPE && S!=(const obj*)theFileType.get() && S!=(const obj*)theMemFileType.get() && S!=tipoPipe()) return false;
-  if (theTipoRiga.get()==nullptr) theTipoRiga=new notType(theStrType);
+  if (theTipoRiga.get()==nullptr) {insieme::esclusivo e;if (theTipoRiga.get()==nullptr) theTipoRiga=new notType(theStrType);}
   e=theTipoRiga;
   return true;
 }
@@ -7760,7 +7818,8 @@ void classObj::calcolaInizializzatori(){
 // theDoneInAttesa, e il loro Done gira al primo LINE (eseguiDoneInAttesa). L'oggetto si libera poi a una
 // raccolta successiva
 static vector<instanceObj*> theConDone,theDoneInAttesa;
-static bool theDoneInCorso=false,theFaseFinale=false;
+static std::atomic<bool> theDoneInCorso{false};           // lo guarda anche chi, negli altri thread, spegne P_LINE
+static bool theFaseFinale=false;
 static void riportaErrore(std::exception_ptr ep,const string& chi="");
 
 static void scegliDone(gc::Tracer& t){
@@ -7780,6 +7839,7 @@ static void scegliDone(gc::Tracer& t){
 
 // a fine costruzione (anche Clone e Retrieve). Un'istanza creata dai Done di fine programma non ne ha diritto
 __attribute__((noinline,cold)) static void registraDone(instanceObj* i){
+  insieme::esclusivo e;
   if (theFaseFinale || i->doneFatto) return;
   GC::get().setDopoMarcatura(scegliDone);
   theConDone.push_back(i);
@@ -7806,9 +7866,14 @@ static void eseguiDone(instanceObj* i,interp& in){
 __attribute__((noinline,cold)) static void eseguiDoneInAttesa(interp& in){
   interp::armaDone(false);
   theDoneInCorso=true;
-  while (!theDoneInAttesa.empty()) {                       // la lista puo' crescere; chi gira ne e' gia' fuori
-	instanceObj* i=theDoneInAttesa.back();
-	theDoneInAttesa.pop_back();
+  while (true) {                                           // la lista puo' crescere; chi gira ne e' gia' fuori
+	instanceObj* i;
+	{
+	  insieme::esclusivo e;                                // la riempie il GC, da qualunque thread
+	  if (theDoneInAttesa.empty()) break;
+	  i=theDoneInAttesa.back();
+	  theDoneInAttesa.pop_back();
+	}
 	eseguiDone(i,in);
   }
   theDoneInCorso=false;
@@ -8080,10 +8145,9 @@ obj* instanceObj::eq(const obj* o) const {
 // stampa nel modo di sempre: Str(this) dentro Print, o un ciclo fra due istanze, si fermano li'
 __attribute__((noinline)) string instanceObj::testoDaPrint() const {
   struct inCorso {
-	const instanceObj* i;
 	guardiaTesto g{false};
-	explicit inCorso(const instanceObj* x):i{x}{i->inStampa=true;}
-	~inCorso(){i->inStampa=false;}
+	explicit inCorso(const instanceObj* x){theInStampa.push_back(x);}
+	~inCorso(){theInStampa.pop_back();}
   } guardia{this};
   interp& in=*interpCorrente;
   obj* m=theClass->legaMetodo(theClass->posPrint,const_cast<instanceObj*>(this));
@@ -9480,7 +9544,7 @@ instanceObj* instanceObj::delegatoDi(int intern,const classObj::inoltro& x){
 
 // ogni tanto, scendendo di delegato in delegato, si guarda se si torna qui: a quella profondita' un ciclo e' gia'
 // cominciato, e questa istanza ne fa parte
-static int theProfInoltri=0;
+static thread_local int theProfInoltri=0;
 __attribute__((noinline,cold)) void instanceObj::controllaCiclo(int intern){
   instanceObj* p=this;
   for (int q=0;q<theProfInoltri;q++) {
@@ -9569,7 +9633,8 @@ obj* instanceObj::loadDirect(int intern) {
 	  else if (theSecondario && res->cessione()!=obj::COMUNE)   // C.x := [...] fatto dal principale
 		throw domain_error("'"+theClass->getName()+"."+nomeVisibile(intern)+"' is not shared: a thread cannot use it");
   }
-  // con il tipo della variabile/procedura dichiarato nella classe
+  // con il tipo della variabile/procedura dichiarato nella classe. Un'istanza const la leggono tutti i thread: non si scrive
+  if (__builtin_expect(congelato,0) && attesa::attiva()) return res;
   materializza(pos,theClass->tipoSlot(pos),res);
   return res;
 }
@@ -10263,7 +10328,7 @@ struct controlloPromessa {
   const procObj *mio,*base;
   const classObj* su;                                      // il decoratore che inoltra, nullptr se il metodo e' il suo
 };
-static const controlloPromessa* thePromessa=nullptr;
+static thread_local const controlloPromessa* thePromessa=nullptr;
 void pcodeAssert::exec(interp& interpreter) const {
   const obj* msg=nullptr;
   if (value==2) {msg=interpreter.stack[interpreter.sp];interpreter.stack.pop_back();interpreter.sp--;}
@@ -10908,18 +10973,22 @@ void erroreLocale(int intern,const contextObj* c){
   throw domain_error(nomeVisibile(intern)+" is local to "+c->descriviLocale());
 }
 
+// la cache sta nel pcode, che i thread eseguono insieme (change thread-insieme): si legge una volta sola, e da li' in poi
+// si usa quello che si e' letto
 static inline void aggiornaCache(contextObj* c,int nome,int& cachePos){
-  if (cachePos>=0 && cachePos<c->dimensione() && c->nomeSlot(cachePos)==nome) return;
-  cachePos=c->posizioneDi(nome);                         // -1 se trovato risalendo (un builtin tramite un modulo)
+  const int p=__atomic_load_n(&cachePos,__ATOMIC_RELAXED);
+  if (p>=0 && p<c->dimensione() && c->nomeSlot(p)==nome) return;
+  __atomic_store_n(&cachePos,c->posizioneDi(nome),__ATOMIC_RELAXED);   // -1 se trovato risalendo (un builtin tramite un modulo)
 }
 
 void pcodeLoadX::exec(interp& interpreter) const {
   // il contenitore in cima allo stack viene sostituito dal valore del nome richiesto
   obj* o=interpreter.stack[interpreter.sp];
   contextObj* c=o->contestoPosizionale();
-  if (c!=nullptr && c->slotDichiarato(cachePos,value)) {
-	if (c->localeSlotHit(cachePos)) erroreLocale(value,c);  // stessa riga, contesti diversi
-	interpreter.stack[interpreter.sp]=c->slot(cachePos);
+  const int pos=__atomic_load_n(&cachePos,__ATOMIC_RELAXED);
+  if (c!=nullptr && c->slotDichiarato(pos,value)) {
+	if (c->localeSlotHit(pos)) erroreLocale(value,c);     // stessa riga, contesti diversi
+	interpreter.stack[interpreter.sp]=c->slot(pos);
 	return;
   }
   if (c!=nullptr) controllaLocale(c,value);
@@ -11047,11 +11116,12 @@ void pcodeStoreX::exec(interp& interpreter) const {
   obj* val=interpreter.stack[interpreter.sp];
   obj* cnt=interpreter.stack[interpreter.sp-1];
   contextObj* c=cnt->contestoPosizionale();
-  if (c!=nullptr && c->slotDichiarato(cachePos,value)) {   // stesse regole di store: adattamento e check
-	char f=c->flagSlot(cachePos);
-	if (f) flagStoreX(c,cachePos,value);                 // stessa riga, contesti diversi: i bit sono del contesto
-	if (f&layout::FLAG_OSSERVATO) scriviOsservato(c,cachePos,val);
-	else c->storeSlot(cachePos,val);
+  const int pos=__atomic_load_n(&cachePos,__ATOMIC_RELAXED);
+  if (c!=nullptr && c->slotDichiarato(pos,value)) {        // stesse regole di store: adattamento e check
+	char f=c->flagSlot(pos);
+	if (f) flagStoreX(c,pos,value);                      // stessa riga, contesti diversi: i bit sono del contesto
+	if (f&layout::FLAG_OSSERVATO) scriviOsservato(c,pos,val);
+	else c->storeSlot(pos,val);
 	if (f&layout::FLAG_INVARIANTE) static_cast<instanceObj*>(c)->dopoScritturaInvariante(value);
   }
   else {
@@ -11455,7 +11525,7 @@ public:
 };
 
 class generatorObj;
-static generatorObj* theGeneratore=nullptr;              // quello il cui corpo sta girando, per YIELD
+static thread_local generatorObj* theGeneratore=nullptr;              // quello il cui corpo sta girando, per YIELD
 
 class generatorObj: public obj, public conPadrone {
 public:
@@ -11819,11 +11889,18 @@ void pcodeNot::exec(interp& interpreter) const {
   interpreter.stack[interpreter.sp]=(v==theTrue?theFalse:theTrue);
 }
 
+// il testo di un ? intero, anche con piu' thread. cout puo' essere quello di term, che lo trattiene
+static std::mutex theLuUscita;
+static void scriviUscita(const string& t){
+  std::lock_guard<std::mutex> l(theLuUscita);
+  cout.write(t.data(),(std::streamsize)t.size()).flush();
+}
 void pcodePrint::exec(interp& interpreter) const {
   int i;
   string riga;                                            // tutta prima di scriverla: un Print puo' fallire
   for(i=1;i<=value;i++) riga+=testoDi(interpreter.stack[interpreter.sp-value+i]);
-  cout << riga << endl;
+  riga+='\n';
+  scriviUscita(riga);
   interpreter.sp-=value;
   for(i=1;i<=value;i++)
     interpreter.stack.pop_back();
@@ -11834,7 +11911,7 @@ void pcodePrint::exec(interp& interpreter) const {
 void pcodePrintCont::exec(interp& interpreter) const {
   string riga;
   for(int i=1;i<=value;i++) riga+=testoDi(interpreter.stack[interpreter.sp-value+i]);
-  cout << riga << flush;
+  scriviUscita(riga);
   interpreter.sp-=value;
   for(int i=1;i<=value;i++) interpreter.stack.pop_back();
 }
@@ -12094,12 +12171,16 @@ void builtInContainer::nomiDefiniti(vector<int>& n) const {
 }
 
 static __attribute__((noinline,cold)) obj* caricaPredefinito(int intern){
-  if (!ePredefinito(intern) || theModuloPredefiniti!=nullptr) return nullptr;
+  if (!ePredefinito(intern)) return nullptr;
+  insieme::esclusivo e;
+  if (theModuloPredefiniti!=nullptr) {                     // un altro thread, mentre si aspettava
+	int p=e.si?theBuiltIn->posizioneDi(intern):-1;
+	return p<0?nullptr:theBuiltIn->slot(p);
+  }
   pcodeProgram* p=new pcodeProgram();
   p->nome="builtin";
   istringstream testo(string((const char*)thePredefiniti,sizeof(thePredefiniti)-1));
   if (!p->caricaPcd(testo,"predefiniti")) throw domain_error(theStringIntern.get(intern)+": the built-in p-code is not valid");
-  guardiaCambio senza;
   theModuloPredefiniti=new moduleObj("builtin",p);
   theModuloPredefiniti->lock();
   p->modulo=theModuloPredefiniti;
@@ -12369,6 +12450,8 @@ bool tipoAdattabile(const obj* tipo){
 
 void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj* resultType){
   int pc;
+  insieme::esclusivo e;                                    // il nome si vede prima che la funzione sia completa
+  vector<int> costanti;                                    // i CONST del corpo
   //cout << "proc:" << theStringIntern.get(value) << " pc:" << interpreter.pc <<endl;
   // --- la firma (nomi, tipi, default dei parametri e risultato), che e' anche il tipo con cui la
   // procedura/funzione si aggiunge al contesto attuale
@@ -12409,6 +12492,7 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
   while (c!=P_ENDPROC && c!=P_ENDFUNC && c!=P_ABSTRACT) {
 	if (c==P_VAR || c==P_VAR_STORE || c==P_CATCH || c==P_BLOCK_VAR || c==P_BLOCK_VAR_STORE)
 	  aggiungiNome(pcd->getIntValue());   // pcodeVarStore risponde P_VAR: si guardano tutti e due; la variabile di un catch e' del frame
+	if (c==P_CONST) costanti.push_back(pcd->getIntValue());
 	if (c==P_STATE_PRE) po->protetto=true;
 	if (c==P_PURE) po->pura=true;
 	if (c==P_CATCH && static_cast<const pcodeCatch*>(pcd)->nascosto!=0)
@@ -12417,6 +12501,8 @@ void makeProcOrFunc(interp& interpreter, int value, procObj* p, funcObj* f, obj*
 	c=pcd->getCode();
   }
   if (c==P_ABSTRACT) {po->astratto=true;po->tipoA=nuovoTipoAstratta(po);}
+  // le costanti si segnano gia' qui: il layout e' di tutti i frame, anche in thread diversi, e poi non cambia piu'
+  for(int n:costanti) {auto i=l->posizioni.find(n);if (i!=l->posizioni.end()) l->flag[i->second]|=layout::FLAG_COSTANTE;}
   po->setLayout(l);
   // per parametri e risultato: si adatta il valore solo se il tipo lo puo' cambiare
   pp->adattabili.resize(pp->numParametri());
@@ -12533,15 +12619,17 @@ static elencoOsservatori** elencoDi(obj* v){
   return nullptr;
 }
 static void collegaOsservatore(obj* osservato,obj* chi,const osservazione& o){
-  static long contatore=0;
+  static std::atomic<long> contatore{0};
   elencoOsservatori** e=elencoDi(osservato);
   if (e==nullptr) return;
+  // una guardia: oggi non ci si arriva, un attributo osservato e' di una classe e gli import sono del principale
+  if (theSecondario && moduloDi(osservato)) throw domain_error("only the main thread can observe the events of a module");
   if (*e==nullptr) *e=new elencoOsservatori();
   (*e)->v.push_back({++contatore,chi,o.var,o.evento,o.proc});
 }
 static void ricollegaOsservatore(obj* chi,const vector<osservazione>& oss,int var,obj* prima,obj* dopo){
   if (prima==dopo) return;
-  if (elencoOsservatori** e=elencoDi(prima); e!=nullptr && *e!=nullptr) {
+  if (elencoOsservatori** e=elencoDi(prima); e!=nullptr && !(theSecondario && moduloDi(prima)) && *e!=nullptr) {
 	vector<legame>& v=(*e)->v;
 	v.erase(std::remove_if(v.begin(),v.end(),[&](const legame& l){return l.chi==chi && l.var==var;}),v.end());
   }
@@ -12557,7 +12645,7 @@ __attribute__((noinline,cold)) void scriviOsservato(contextObj* c,int pos,obj* v
 }
 
 // change eventi: EMITEVENT "-" non mette nessuno sullo stack, e l'evento controlla solo il suo pre
-static bool theSoloPre=false;
+static thread_local bool theSoloPre=false;
 // gli osservatori di un'emissione, sullo stack: quelli collegati quando comincia. Uno scollegato nel frattempo si salta
 class emissioneObj: public obj {
 public:
@@ -12755,6 +12843,7 @@ void pcodeObserver::exec(interp& interpreter) const {
 
 void pcodeEndClass::exec(interp& interpreter) const {
   classObj* c=interpreter.pending_class;
+  insieme::esclusivo e;                                    // change thread-insieme: gli altri thread vedono la classe finita
   // le regole qui sotto (e i loro messaggi) sono ripetute in verify.cpp, tabellaClasse (change
   // verifica-dichiarazioni-classi): chi ne cambia una cambia anche quella
   // (firme, redef e interfacce: controllaTipiClasse, change redef-e-liskov)
@@ -12805,7 +12894,7 @@ void enumType::nomiDefiniti(vector<int>& n) const {
 // ognuno una volta. L'array prende il posto del valore in pila prima di riempirlo (GC)
 lockgc_ptr<obj> theTipoNomi;                               // array[str], creato al primo v.Dict
 void pcodeNomi::exec(interp& interpreter) const {
-  if (theTipoNomi.get()==nullptr) theTipoNomi=new arrayType(theStrType.get());
+  if (theTipoNomi.get()==nullptr) {insieme::esclusivo e;if (theTipoNomi.get()==nullptr) theTipoNomi=new arrayType(theStrType.get());}
   static const int nomeDict=theStringIntern.add("Dict");
   vector<int> nomi;
   interpreter.stack[interpreter.sp]->nomiDefiniti(nomi);
@@ -12984,8 +13073,8 @@ static ankerl::unordered_dense::map<string,lockgc_ptr<obj>> theTipiNativi;   // 
 
 // il testo degli ultimi marchi visti: una chiamata dopo l'altra sono quasi sempre gli stessi
 struct marchioNativo {lockgc_ptr<obj> tipo;string testo;bool conWith=false;};
-static marchioNativo theMarchiNativi[8];                 // rilasciati in releaseSysObjs
-static int theMarcaProssima=0;
+static thread_local marchioNativo theMarchiNativi[8];    // rilasciati in releaseSysObjs, o alla fine del thread
+static thread_local int theMarcaProssima=0;
 
 static contenitoriNativi& contDi(void* ctx){return *static_cast<esitoNativo*>(ctx)->cont;}
 static arrayObj* arrDi(void* ctx,int64_t h){return static_cast<arrayObj*>(contDi(ctx).oggetti[(size_t)h].get());}
@@ -13144,7 +13233,13 @@ inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) con
   e.cont=cont;
   // una libreria della versione 1 vede solo la base della base, una della 2 solo la base
   cpl2_call3 chiamata{{{&e,nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi};
-  funzione->call(&chiamata.base.base,a);
+  if (aMano!=nullptr && theSosta.enter!=nullptr) {
+	theSosta.enter(aMano);
+	funzione->call(&chiamata.base.base,a);
+	theSosta.leave(aMano);
+	fineAMano();
+  }
+  else funzione->call(&chiamata.base.base,a);
   if (cont!=nullptr && cont->sollevata!=nullptr) rethrow_exception(cont->sollevata);
   if (e.errore) {
 	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
@@ -13171,7 +13266,6 @@ __attribute__((noinline)) void pcodeNative::eseguiMisto(interp& interpreter) con
   const int pc=interpreter.pc;
   generatorObj* g=generatore?theGeneratore:nullptr;      // change generatori-in-cpp
   e.base=g!=nullptr?g->base:interpreter.sp;
-  if (theOggettiNativi.nil==nullptr) theOggettiNativi.nil=theNil.get();
   cpl2_call5 chiamata{{{{{static_cast<esitoNativo*>(&e),nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi},&theOggettiNativi},
 	                  g!=nullptr?&g->stato:nullptr,g!=nullptr?&g->distruggi:nullptr};
   funzione->call(&chiamata.base.base.base.base,a);
@@ -14043,10 +14137,10 @@ void releaseSysObjs(){
   theTuplaValore=nullptr;
   theUninit=nullptr;
   theFrameNudi.clear();
-  thePilaProcVars.liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
-  thePilaFuncVars.liberaTutti();
-  thePilaMethVars.liberaTutti();
-  thePilaMethFuncVars.liberaTutti();
+  thePilaProcVars->liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
+  thePilaFuncVars->liberaTutti();
+  thePilaMethVars->liberaTutti();
+  thePilaMethFuncVars->liberaTutti();
   theBuiltIn=nullptr;
   rilasciaMetodiNativi();                                // i metodi built-in creati (NATIVE_METHODS)
   //

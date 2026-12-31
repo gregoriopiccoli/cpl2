@@ -11,11 +11,14 @@ struct voceTimer {
   bool aOra=false;                 // il primo scatto e' a oraDi, un'ora locale in millisecondi dal 1970
   int64_t oraDi=0;
   uint64_t ordine=0;               // di accensione
-  bool acceso=false, inCorso=false;
+  std::atomic<bool> acceso{false};
+  bool inCorso=false;
   explicit voceTimer(instanceObj* o):t(o){}
   int64_t scadenza(int64_t adesso,int64_t ora) const {return aOra?adesso-(ora-oraDi):scade;}
 };
-static vector<shared_ptr<voceTimer>> theTimer;
+static vector<shared_ptr<voceTimer>> theTimer;            // lo cambia solo il principale, ma ogni cessione lo guarda
+static std::mutex theLuTimer;                             // per chi lo cambia, e per gli altri thread che lo leggono
+static std::atomic<int> theQuantiTimer{0};
 static uint64_t theOrdineTimer=0;
 
 static bool timerAccesi(){return !theTimer.empty();}
@@ -23,9 +26,18 @@ static shared_ptr<voceTimer> voceDi(const obj* o){
   for (auto& v:theTimer) if (v->t.get()==o) return v;
   return nullptr;
 }
+// da qualunque thread: o e' un Timer acceso?
+static bool timerAcceso(const obj* o){
+  if (theQuantiTimer.load(std::memory_order_relaxed)==0) return false;
+  std::lock_guard<std::mutex> l(theLuTimer);
+  shared_ptr<voceTimer> v=voceDi(o);
+  return v && v->acceso;
+}
 // una voce spenta resta finche' il suo osservatore lavora: riaccesa li' dentro, non deve rientrare
 static void togliSpenti(){
+  std::lock_guard<std::mutex> l(theLuTimer);
   for (size_t i=0;i<theTimer.size();) if (!theTimer[i]->acceso && !theTimer[i]->inCorso) theTimer.erase(theTimer.begin()+i); else i++;
+  theQuantiTimer=(int)theTimer.size();
 }
 static int64_t somma(int64_t a,int64_t b){return b>INT64_MAX/2-a?INT64_MAX/2:a+b;}
 
@@ -50,7 +62,7 @@ BUILTIN_PROC(timerStart, (P_ANY(timer), P_ANY(interval), P_ANY(at)))
 	if (v) {v->acceso=false;togliSpenti();}
 	return;
   }
-  if (!v) {v=make_shared<voceTimer>(o);theTimer.push_back(v);}
+  if (!v) {v=make_shared<voceTimer>(o);std::lock_guard<std::mutex> l(theLuTimer);theTimer.push_back(v);theQuantiTimer=(int)theTimer.size();}
   v->intervallo=n->value;
   v->scade=somma(rete::orologio(),n->value);
   v->aOra=at!=theNil;

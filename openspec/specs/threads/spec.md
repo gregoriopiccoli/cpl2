@@ -1,7 +1,7 @@
 # threads Specification
 
 ## Purpose
-Eseguire una func o una proc in un thread con `start`, aspettarla e averne il risultato con `Join`, `Result`, `Finished` e `JoinAny`, con regole certe per gli errori, le attese e la fine del programma. I thread vanno a turno: uno alla volta esegue codice cpl2.
+Eseguire una func o una proc in un thread con `start`, aspettarla e averne il risultato con `Join`, `Result`, `Finished` e `JoinAny`, con regole certe per gli errori, le attese e la fine del programma. I thread girano insieme, uno per core.
 
 ## Requirements
 
@@ -37,13 +37,6 @@ In un thread diverso dal principale una variabile di modulo che non e' ne' costa
 #### Scenario: costante
 - **WHEN** la variabile e' `const int N := 1`
 - **THEN** il thread la legge
-
-### Requirement: Un thread alla volta esegue p-code
-Il p-code SHALL essere eseguito da un thread alla volta. Un thread SHALL lasciare il turno mentre aspetta una pipe, un programma, un socket, `time.Sleep`, un altro thread o una variabile, e periodicamente fra una riga e l'altra.
-
-#### Scenario: due pipe
-- **WHEN** due thread leggono ognuno la pipe di un programma, e il secondo programma scrive prima
-- **THEN** la riga del secondo si legge senza aspettare il primo
 
 ### Requirement: Join, Result e Finished
 `t.Join()` SHALL aspettare la fine del thread. `t.Result()`, solo per una func, SHALL aspettarla e dare il valore. `t.Finished()` SHALL dire senza aspettare se il thread ha finito. Se il thread si e' fermato per un errore, `Join` e `Result` SHALL rilanciarlo con la sua posizione di origine.
@@ -105,3 +98,28 @@ Un generatore lanciato con `start` SHALL fermarsi al prossimo `yield`, senza err
 #### Scenario: un generatore infinito
 - **WHEN** `for each int x in start naturali() while x < 3` finisce e il programma arriva in fondo
 - **THEN** il programma termina con codice 0
+
+### Requirement: I thread girano insieme
+I thread SHALL eseguire codice cpl2 nello stesso momento, usando piu' core quando ci sono. Fra le istruzioni di due thread che non si aspettano con `Join`, `Result`, `own` o un canale l'ordine SHALL NOT essere garantito. Quello che un thread ha fatto prima di finire, di lasciare un `own` o di spedire un valore SHALL essere visibile a chi aspetta quel fatto.
+
+#### Scenario: due calcoli
+- **WHEN** quattro thread fanno ognuno un calcolo lungo che usa solo variabili locali, su una macchina con almeno quattro core
+- **THEN** il programma finisce in molto meno della somma dei quattro tempi
+
+#### Scenario: due pipe
+- **WHEN** due thread leggono ognuno la pipe di un programma, e il secondo programma scrive prima
+- **THEN** la riga del secondo si legge senza aspettare il primo
+
+### Requirement: Un errore del programma non rompe l'interprete
+Qualunque uso di variabili e oggetti da piu' thread SHALL dare un risultato o un errore di cpl2, mai la fine improvvisa dell'interprete.
+
+#### Scenario: un oggetto ceduto
+- **WHEN** un thread modifica l'array che ha ricevuto mentre chi l'ha ceduto continua a leggerlo
+- **THEN** chi l'ha ceduto ha l'errore `the value was handed over to a thread at ...`
+
+### Requirement: Le stampe di piu' thread
+Il testo scritto da un `?` o da un `??` SHALL uscire intero, senza pezzi di altri thread in mezzo.
+
+#### Scenario: due thread che stampano
+- **WHEN** due thread eseguono mille volte `? "aaaa", "bbbb"`
+- **THEN** ogni riga dell'uscita e' `aaaabbbb`

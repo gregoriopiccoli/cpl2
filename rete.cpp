@@ -67,7 +67,7 @@ static int64_t scadenzaDa(int64_t limite){
   return limite>INT64_MAX-t?-1:t+limite;
 }
 
-bool troppi=false;
+thread_local bool troppi=false;
 static std::string testoErrore(int codice){
   if (codice==TROPPI) troppi=true;
   std::string t=std::system_category().message(codice);

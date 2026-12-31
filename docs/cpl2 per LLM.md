@@ -339,8 +339,9 @@ true
 
 ### Thread
 
-`start f(x)` esegue una func o una proc scritta in cpl2 in un thread e dà un `thread[T]` (`thread` per una proc). Il codice cpl2 va avanti uno alla
-volta: i thread servono per **aspettare** più cose insieme (programmi, pipe, socket, `time.Sleep`), non per fare calcoli più in fretta.
+`start f(x)` esegue una func o una proc scritta in cpl2 in un thread e dà un `thread[T]` (`thread` per una proc). I thread girano
+**insieme**, uno per core: servono per fare calcoli più in fretta e per aspettare più cose (programmi, pipe, socket, `time.Sleep`). L'ordine fra due thread
+che non si aspettano (`Join`, `Result`, `own`, canali) non è prevedibile, stampe comprese. `own` in un ciclo stretto rallenta: accumula in una variabile locale.
 
 ```cpl2
 var array[int] coda := [3, 4, 5] shared

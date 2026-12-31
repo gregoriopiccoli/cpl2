@@ -14,7 +14,6 @@ class interp;
 
 const obj* obj::tipoDi() const {return nullptr;}
 
-recycler<intObj> theIntRecycler;
 
 // prima di ogni altro oggetto che possa chiamare nuovoInt (stessa unita' di traduzione: le
 // globali si inizializzano in ordine di testo)
@@ -25,10 +24,10 @@ static const bool theInteriPiccoliPronti=[]{
 }();
 
 void intObj::reclaim(){
-  theIntRecycler.add(this);
+  ricInt().add(this);
 }
 
-void showIntCache(){cout << "intCache size:" << theIntRecycler.size() << " recycled:" << theIntRecycler.recycled << endl;}
+void showIntCache(){cout << "intCache size:" << ricInt().size() << " recycled:" << ricInt().recycled << endl;}
 
 // un risultato intero fuori da 64 bit e' un errore runtime (change interi-senza-trabocco), come la
 // divisione per zero; fuori linea e fredda: il percorso normale resta l'operazione e un salto

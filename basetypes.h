@@ -212,7 +212,11 @@ extern lockgc_ptr<obj> theTrue;
 extern lockgc_ptr<obj> theFalse;
 extern lockgc_ptr<obj> theNil;
 
-extern recycler<intObj> theIntRecycler;
+inline recycler<intObj>& ricInt(){
+  if (__builtin_expect(gc::mioHeap==nullptr,0)) stdGC().nuovoHeap();
+  if (__builtin_expect(gc::mioHeap->riciclo==nullptr,0)) gc::mioHeap->riciclo=new recycler<intObj>();
+  return *static_cast<recycler<intObj>*>(gc::mioHeap->riciclo);
+}
 
 // gli interi da INT_PICCOLO_MIN a INT_PICCOLO_MAX esistono una volta sola: creati all'avvio,
 // bloccati, rilasciati da releaseSysObjs alla fine di main (dopo non si usano piu')
@@ -227,6 +231,7 @@ extern lockgc_ptr<intObj> theInteriPiccoli[INT_PICCOLO_MAX-INT_PICCOLO_MIN+1];
 __attribute__((always_inline)) inline intObj* nuovoInt(int64_t v){
   if ((uint64_t)v-(uint64_t)INT_PICCOLO_MIN<=(uint64_t)(INT_PICCOLO_MAX-INT_PICCOLO_MIN))
     return theInteriPiccoli[v-INT_PICCOLO_MIN].get();
-  if (!theIntRecycler.vuoto()) {intObj* r=theIntRecycler.get();r->value=v;stdGC().addRecycled(r);return r;}
+  recycler<intObj>& ric=ricInt();
+  if (!ric.vuoto()) {intObj* r=ric.get();r->value=v;stdGC().addRecycled(r);return r;}
   return new intObj(v);
 }

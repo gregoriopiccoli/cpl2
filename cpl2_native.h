@@ -5,12 +5,13 @@
 //
 // Una libreria gia' compilata deve funzionare con ogni interprete futuro: le strutture qui sotto non
 // si cambiano. Chi ne aggiunge alza CPL2_NATIVE_VERSION e l'interprete continua ad accettare le
-// versioni precedenti.
+// versioni precedenti. Fanno eccezione le versioni da 2 a 5, con corpi tradotti che non sanno fermarsi
+// quando un altro thread lo chiede: si ricompilano (change thread-insieme).
 #ifndef CPL2_NATIVE_H
 #define CPL2_NATIVE_H
 #include <stdint.h>
 
-#define CPL2_NATIVE_VERSION 5
+#define CPL2_NATIVE_VERSION 6
 
 // CPL2_ARRAY e CPL2_DICT (versione 3): i e' il numero del contenitore, valido solo durante la chiamata;
 // CPL2_OTHER: un valore di un altro tipo, letto da un contenitore
@@ -145,12 +146,25 @@ typedef struct cpl2_function {
 } cpl2_function;
 
 typedef struct cpl2_library {
-  int32_t version;                     // la versione che serve: 5 se c'e' un generatore tradotto, 4 se un corpo tradotto usa gli oggetti dell'interprete, 3 se una func tradotta riceve o da' un array o un
-                                       // dict, 2 se c'e' una func tradotta, 1 altrimenti
+  int32_t version;                     // la versione che serve: 6 se c'e' un corpo tradotto, 1 altrimenti
   const char* module;                  // solo informativo
   int32_t count;
   const cpl2_function* functions;
 } cpl2_library;
+
+// versione 6 (change thread-insieme): i thread girano insieme, e ogni tanto uno chiede agli altri di fermarsi.
+// Il codice tradotto guarda wanted a ogni giro e chiama wait. enter e leave stanno intorno alla chiamata
+// di un corpo scritto a mano, che di una libreria gira in un thread alla volta
+typedef struct cpl2_stop {
+  int32_t wanted;
+  void (*wait)(void);
+  void (*enter)(const cpl2_library* l);
+  void (*leave)(const cpl2_library* l);
+} cpl2_stop;
+typedef struct cpl2_library6 {
+  cpl2_library base;
+  const cpl2_stop** stop;              // l'interprete ci scrive il suo quando apre la libreria
+} cpl2_library6;
 
 #ifdef _WIN32
 #define CPL2_EXPORT __declspec(dllexport)

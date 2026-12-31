@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <new>
 #include <unordered_map>
@@ -32,7 +33,10 @@ struct tipoR {
   const tipoR* nudo=nullptr;           // lo stesso senza "!": quello che porta un contenitore
   std::string testo;
 };
+// li usano piu' thread insieme (change thread-insieme): un tipo gia' fatto non cambia piu', l'elenco ha un lucchetto
 inline const tipoR* tipo(const std::string& s){
+  static std::recursive_mutex m;
+  std::lock_guard<std::recursive_mutex> l(m);
   static std::map<std::string,std::unique_ptr<tipoR>> visti;
   auto f=visti.find(s);
   if (f!=visti.end()) return f->second.get();
@@ -209,7 +213,7 @@ struct confine {
   const cpl2_call3* c;
   std::vector<rif<ogg>> oggetti;       // per numero; vuoto: non ancora visto
   confine* prima;
-  static confine*& corrente(){static confine* x=nullptr;return x;}
+  static confine*& corrente(){static thread_local confine* x=nullptr;return x;}
   explicit confine(const cpl2_call* k):c(reinterpret_cast<const cpl2_call3*>(k)),prima(corrente()){corrente()=this;}
   ~confine(){corrente()=prima;}
   void* ctx() const {return c->base.base.ctx;}
@@ -249,7 +253,7 @@ template<class O> inline bool prendi(confine& k,const cpl2_value& v,const tipoR*
   int32_t f=k.t()->info(k.ctx(),v.i,&testo);
   const tipoR* suo=nullptr;
   if (testo.n>0) {
-	static const tipoR* ultimo=nullptr;                    // quasi sempre lo stesso
+	static thread_local const tipoR* ultimo=nullptr;                    // quasi sempre lo stesso
 	if (ultimo==nullptr || ultimo->testo.compare(0,std::string::npos,testo.s,(size_t)testo.n)!=0) ultimo=tipo(std::string(testo.s,(size_t)testo.n));
 	suo=ultimo;
 	if (!sotto(suo,t->nudo)) return false;

@@ -646,6 +646,7 @@
 --      regole di 14.3-14.5 sono scritte per il passo 2, quindi i programmi non cambiano.
 --      Il passaggio fra una riga e l'altra puo' usare il trucco di Done (si cambia la voce di P_LINE nella tabella dei salti):
 --      senza thread non dovrebbe costare niente. Da misurare
+--      FATTI tutti e due (2026-12-31): il passo 2 e' la change openspec/changes/archive/2026-12-31-thread-insieme. Il linguaggio non e' cambiato
 --
 -- 14.7 Che cosa c'e' da fare nel passo 1
 --      - per ogni thread, scambiati al cambio di turno: interpCorrente, le quattro pile dei frame, thePosizioneErrore,

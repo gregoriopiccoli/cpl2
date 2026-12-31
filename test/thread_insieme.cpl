@@ -1,0 +1,110 @@
+-- i thread insieme (change thread-insieme): valori const letti da tutti, variabili shared diverse, generici, Print, Done
+class punto
+  var int! x, y
+  proc Init(int! a, int! b)
+    x := a
+    y := b
+  end
+  func int! somma() pure
+    result := x + y
+  end
+  func int! get_doppio() pure
+    result := 2 * somma()
+  end
+  func str Print() pure
+    result := "(" + Str(x) + "," + Str(y) + ")"
+  end
+end
+const array[punto] PUNTI := [punto(1, 2), punto(3, 4), punto(5, 6)]
+const dict[any] TANTI := {"a": 1, "b": [1, 2, punto(7, 8)]}
+func int! leggi(int! n)
+  result := 0
+  for int i := 1 to n
+    for each punto p in PUNTI
+      result := result + p.somma() + p.doppio + p.x
+      if Str(p) <> "(" + Str(p.x) + "," + Str(p.y) + ")" or Str(TANTI["b"]) <> "[1,2,(7,8)]"
+        raise("diverso")
+      end
+    end
+  end
+end
+var array[thread[int]] tt := []
+for int i := 1 to 4
+  tt.Append(start leggi(300))
+end
+? leggi(300)
+for each thread[int] t in tt
+  ? t.Result()
+end
+-- own di due thread su variabili diverse vanno insieme: chi tiene a aspetta che l'altro abbia usato b
+import time
+var int! a := 0 shared
+var int! b := 0 shared
+proc tieniA()
+  own a
+    a := 1
+    for int i := 1 to 100
+      time.Sleep(1)
+    end
+    a := a + 1
+  end
+end
+func int! altra()
+  own b
+    b := b + 1
+    result := b
+  end
+end
+var thread x := start tieniA()
+time.Sleep(20)
+? (start altra()).Result(), " ", x.Finished()
+x.Join()
+own a, b
+  ? a, " ", b
+end
+-- generici istanziati e dedotti insieme
+func [T] T ultimo(array[T]! v)
+  result := v[v.Len - 1]
+end
+class [T] coppia
+  var T uno
+  var T due
+end
+func int! generici(int! n)
+  result := 0
+  for int i := 1 to n
+    var any c := coppia[int](), d := coppia[array[int]]()
+    c.uno := ultimo([i, i + 1])
+    d.uno := [c.uno]
+    result := result + d.uno[0] + ultimo[int]([1, 2])
+  end
+end
+var array[thread[int]] gg := []
+for int i := 1 to 4
+  gg.Append(start generici(200))
+end
+for each thread[int] t in gg
+  ? t.Result()
+end
+-- i Done delle istanze create dai thread girano nel principale
+var int! fatti := 0 shared
+class conDone
+  var str s
+  proc Done()
+    own fatti
+      fatti := fatti + 1
+    end
+  end
+end
+proc crea(int! n)
+  for int i := 1 to n
+    var conDone c := conDone()
+    c.s := Str(i)
+  end
+end
+var array[thread] cc := [start crea(500), start crea(500), start crea(500)]
+crea(500)
+Join(cc)
+own fatti
+  ? fatti <= 2000
+end

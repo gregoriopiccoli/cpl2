@@ -10,6 +10,7 @@
 #include <functional>
 #include <list>
 #include <mutex>
+#include <thread>
 #include <typeinfo>
 #ifndef _WIN32
 #include <pthread.h>
@@ -17,49 +18,11 @@
 
 class threadObj;
 
-// --- il turno ---
-
-// le variabili globali che valgono per il thread che gira: al cambio di turno si scambiano. Chi ne aggiunge una che
-// resta impostata mentre gira del p-code la mette anche qui
-struct statoFilo {
-  interp* corrente=nullptr;
-  posizioneErrore posizione;
-  generatorObj* generatore=nullptr;
-  const controlloPromessa* promessa=nullptr;
-  std::exception_ptr parametri;
-  bool testo=false,corti=false,soloPre=false,secondario=false,guarda=false,senzaPadrone=false,troppi=false;
-  int inoltri=0,senzaCambio=0;
-  long id=0;
-  string errore;
-  pilaFrame<procVars> p1;
-  pilaFrame<funcVars> p2;
-  pilaFrame<methVars> p3;
-  pilaFrame<methFuncVars> p4;
-  vector<contextObj*> nudi;
-  void scambia(){
-	std::swap(corrente,interpCorrente);
-	std::swap(posizione,thePosizioneErrore);
-	std::swap(generatore,theGeneratore);
-	std::swap(promessa,thePromessa);
-	std::swap(parametri,theErroreParametri);
-	std::swap(testo,theTestoProgramma);
-	std::swap(corti,theNomiCorti);
-	std::swap(soloPre,theSoloPre);
-	std::swap(secondario,theSecondario);
-	std::swap(guarda,theGuardaModuli);
-	std::swap(senzaPadrone,theSenzaPadrone);
-	std::swap(troppi,sistema::troppiAperti);
-	std::swap(inoltri,theProfInoltri);
-	std::swap(senzaCambio,theSenzaCambio);
-	std::swap(id,theFiloId);
-	std::swap(errore,sistema::errore);
-	std::swap(p1,thePilaProcVars);
-	std::swap(p2,thePilaFuncVars);
-	std::swap(p3,thePilaMethVars);
-	std::swap(p4,thePilaMethFuncVars);
-	std::swap(nudi,theFrameNudi);
-  }
-};
+// --- liberi ed esclusivi (change thread-insieme) ---
+// I thread girano insieme, liberi. Per le cose rare (il GC, start, la fine di un thread, una tabella da creare) uno chiede il
+// momento esclusivo (insieme::esclusivo): aspetta che tutti gli altri siano fermi a una riga, in un'attesa o in
+// un'allocazione, cioe' dove il GC puo' passare. Entrarci e' quindi come allocare: quello che non e' raggiungibile va
+// tenuto. Uscirne no. Una variabile globale nuova, che resta impostata mentre gira del p-code, dev'essere thread_local
 
 typedef pair<contextObj*,int> chiaveOwn;                   // una variabile shared: il modulo e la posizione
 struct filo;
@@ -74,7 +37,9 @@ struct ownAperto {                                         // l'own in corso di 
 };
 struct filo {
   long id=0;
-  statoFilo s;                                             // buono quando non gira
+  bool libero=false;                                       // gira insieme agli altri, senza il turno
+  int prof=0;                                              // i momenti esclusivi aperti
+  gc::Heap* heap=nullptr;
   std::condition_variable cv;
   bool inCoda=false;                                       // sta in thePronti
   bool interna=false;                                      // aspetta un altro thread o una variabile
@@ -86,6 +51,8 @@ struct filo {
   procObj* chiamato=nullptr;
   int dopoTesta=0;                                         // il pc dell'ultimo pre della testa
   int cessione=0;                                          // l'indice in theCessioni
+  int checkIniziale=0;                                     // quello di chi ha fatto start
+  int* check=nullptr;                                      // il suo tipocheckOpzione, finche' vive
   std::exception_ptr erroreTesta;
   std::unique_ptr<interp> in;
   int n=0;
@@ -104,11 +71,11 @@ struct filo {
 #endif
 };
 
-static std::mutex theLucchetto;                            // protegge theTurno, thePronti, theEsterni
+static std::mutex theLucchetto;                            // protegge theTurno, thePronti, theEsterni, theAttivi
 static filo thePrincipale;
-static filo* theTurno=&thePrincipale;                      // nullptr: tutti aspettano qualcosa da fuori
+static filo* theTurno=&thePrincipale;                      // chi ha il momento esclusivo; nullptr: nessuno
 static std::deque<filo*> thePronti;
-static int theEsterni=0;                                   // quanti aspettano qualcosa da fuori
+static int theEsterni=0;                                   // quanti sono liberi, o aspettano qualcosa da fuori
 static std::atomic<bool> theFine{false};                   // il principale si e' fermato: gli altri smettono
 static thread_local filo* ilMioFilo=&thePrincipale;
 static vector<filo*> theFili;                              // i secondari non ancora finiti
@@ -124,37 +91,101 @@ bool filoVivo(long id){
 }
 
 typedef std::unique_lock<std::mutex> chiuso;
+static int theAttivi=0;                                    // i liberi che stanno girando
+static std::condition_variable theFermi,theRiparte;
+static bool thePrincipaleFermo=false;                      // il principale e' libero ma aspetta: i Done li vedra' dopo
+// chiede ai liberi di fermarsi: a una riga, o nei cicli dei corpi tradotti in C++ (cpl2_stop)
+static void chiediSosta(){
+  interp::armaDone(true);
+  __atomic_store_n(&theSosta.wanted,1,__ATOMIC_RELAXED);
+}
 static void dai(filo* f){theTurno=f;f->cv.notify_one();}
 static void inCoda(filo* f){f->inCoda=true;f->interna=false;thePronti.push_back(f);f->cv.notify_one();}
-static void passa(){                                       // il turno a chi aspetta da piu' tempo
-  if (thePronti.empty()) {theTurno=nullptr;return;}
+static void passa(){                                       // il momento esclusivo a chi aspetta da piu' tempo
+  if (thePronti.empty()) {theTurno=nullptr;theRiparte.notify_all();return;}
   filo* f=thePronti.front();
   thePronti.pop_front();
   f->inCoda=false;
   dai(f);
 }
-// aspetta il turno e rimette a posto lo stato. Il lucchetto e' preso
+static void spazzaMio(){gc::Heap* h=gc::mioHeap;if (h!=nullptr && h->sporco) stdGC().sweep(h);}
+// aspetta il momento esclusivo, e che gli altri siano fermi
 static void attendiTurno(filo* me,chiuso& l){
-  while (theTurno!=me) {
-	if (!me->inCoda) me->cv.wait(l);
-	else if (me->cv.wait_for(l,std::chrono::milliseconds(5))==std::cv_status::timeout && theTurno!=me && me->inCoda) interp::armaDone(true);
-  }
-  me->s.scambia();
+  if (theAttivi>0) chiediSosta();
+  while (theTurno!=me) me->cv.wait(l);
+  while (theAttivi>0) {chiediSosta();theFermi.wait(l);}
+  l.unlock();spazzaMio();l.lock();                         // prima di creare qualunque oggetto
   if (me->testa || (me==&thePrincipale && !theDoneInCorso && !theDoneInAttesa.empty())) interp::armaDone(true);
 }
 static void dopoIlTurno(filo* me){
   if (theFine && me!=&thePrincipale) throw filoFermato{};
 }
 
+static bool siPuo(){return theTurno==nullptr && thePronti.empty();}
+static void riparti(filo* me,chiuso& l){
+  while (!siPuo()) theRiparte.wait(l);
+  theAttivi++;
+  if (me==&thePrincipale) {
+	thePrincipaleFermo=false;
+	if (!theDoneInCorso && !theDoneInAttesa.empty()) interp::armaDone(true);
+  }
+}
+static void fermati(filo* me){
+  if (me==&thePrincipale) thePrincipaleFermo=true;
+  if (--theAttivi==0) theFermi.notify_all();
+}
+static void entraEsclusivo(){
+  filo* me=ilMioFilo;
+  if (me->prof++!=0 || !me->libero) return;
+  chiuso l(theLucchetto);
+  me->libero=false;
+  theEsterni--;
+  fermati(me);
+  if (theTurno==nullptr) theTurno=me; else inCoda(me);
+  attendiTurno(me,l);
+}
+// torna libero senza aspettare: il prossimo in coda aspetta che si fermi a una riga. Cosi' chi restituisce un oggetto
+// creato nel momento esclusivo non deve tenerlo
+static void esceEsclusivo(){
+  filo* me=ilMioFilo;
+  if (--me->prof!=0 || !attesa::attiva()) return;
+  chiuso l(theLucchetto);
+  me->libero=true;
+  theEsterni++;
+  theAttivi++;
+  if (me==&thePrincipale) thePrincipaleFermo=false;
+  if (!thePronti.empty()) chiediSosta();
+  passa();
+}
+static void sosta(){                                       // un thread libero a una riga
+  filo* me=ilMioFilo;
+  {
+	chiuso l(theLucchetto);
+	if (!siPuo()) {fermati(me);riparti(me,l);}
+	if (!theFine) {                                        // chi si deve fermare per sempre lo trova a ogni riga
+	  __atomic_store_n(&theSosta.wanted,0,__ATOMIC_RELAXED);
+#ifndef SOSTA_A_OGNI_RIGA
+	  if (theDoneInAttesa.empty() || theDoneInCorso || thePrincipaleFermo) interp::armaDone(false);
+#endif
+	}
+  }
+#ifdef SOSTA_A_OGNI_RIGA
+  static thread_local unsigned quante=(unsigned)me->id*7919;                    // per le prove: ordini diversi
+  if (((quante=quante*1103515245u+12345u)>>16)%8==0) std::this_thread::yield();
+#endif
+  spazzaMio();
+}
+static void sostaNativa(){if (ilMioFilo->libero) sosta();} // un ciclo di un corpo tradotto
 static void lasciaTurno(){
   filo* me=ilMioFilo;
   chiuso l(theLucchetto);
-  me->s.scambia();
+  if (me->libero) {fermati(me);return;}
   theEsterni++;
   passa();
 }
 static void riprendiTurno(){
   filo* me=ilMioFilo;
+  if (me->libero) {{chiuso l(theLucchetto);riparti(me,l);}spazzaMio();dopoIlTurno(me);return;}
   {
 	chiuso l(theLucchetto);
 	theEsterni--;
@@ -164,25 +195,31 @@ static void riprendiTurno(){
   dopoIlTurno(me);
 }
 static bool dafermare(){return theFine && ilMioFilo!=&thePrincipale;}
-
-static void cediTurno(){
+static void fineAMano(){dopoIlTurno(ilMioFilo);}
+// intorno a un corpo scritto a mano: non tocca l'heap, quindi gira come un'attesa, senza fermare il GC degli altri
+static void entraAMano(const cpl2_library* l){
+  if (ilMioFilo->libero) lasciaTurno();
+  lucchettoDi(l).lock();
+}
+static void esceAMano(const cpl2_library* l){
   filo* me=ilMioFilo;
-  {
-	chiuso l(theLucchetto);
-	if (thePronti.empty()) return;
-	me->s.scambia();
-	inCoda(me);
-	passa();
-	attendiTurno(me,l);
-  }
-  dopoIlTurno(me);
+  lucchettoDi(l).unlock();
+  if (!me->libero) return;
+  {chiuso c(theLucchetto);riparti(me,c);}
+  spazzaMio();
 }
 
 // chi ha il turno rimette in coda f, che stava in un'attesa interna
 static void sveglia(filo* f){
   if (f==nullptr) return;
   chiuso l(theLucchetto);
-  if (f->interna) inCoda(f);
+  if (f->interna) {inCoda(f);if (theTurno==nullptr) passa();}
+}
+// typecheck(si): il controllo dei tipi si accende o si spegne in tutti i thread. Nel momento esclusivo
+static void perTuttiIFili(bool si){
+  tipocheckOpzione=si;
+  if (thePrincipale.check!=nullptr) *thePrincipale.check=si;
+  for (filo* f:theFili) if (f->check!=nullptr) *f->check=si; else f->checkIniziale=si;
 }
 // prima di dire che nessuno puo' andare avanti: un generatore fermo su un canale che nessuno usa piu' puo' finire
 static void cercaAbbandonati(){
@@ -193,20 +230,47 @@ static void cercaAbbandonati(){
 // chi ha il turno sta per lasciarlo, addormentandosi o finendo. Se tutti gli altri dormono nessuno li svegliera'
 static void nessunoVaAvanti(){
   if (!thePronti.empty() || theEsterni!=0) return;
-  if (thePrincipale.interna && theAspettaTutti==nullptr) {thePrincipale.stallo=true;inCoda(&thePrincipale);return;}
+  if (thePrincipale.interna && theAspettaTutti==nullptr) {
+	thePrincipale.stallo=true;inCoda(&thePrincipale);return;
+  }
   // alla fine del programma: prima i generatori che nessuno legge, che si fermano senza errori
   bool sospesi=std::any_of(theFili.begin(),theFili.end(),[](filo* f){return f->interna && f->sospeso;});
   for (filo* f:theFili) if (f->interna && (f->sospeso || !sospesi)) {f->stallo=true;inCoda(f);}
 }
 // aspetta che un altro thread faccia sveglia(me). Se nessuno puo' piu' andare avanti l'errore e' del principale; quando
 // il principale aspetta soltanto la fine degli altri, e' di loro
+static const auto PAZIENZA=std::chrono::milliseconds(20);  // poi la strada lenta, che riconosce gli stalli
+static bool veloce(){return attesa::attiva() && ilMioFilo->libero;}
+// un contatore con chi aspetta che cambi. L'attesa si fa da fermi, senza guardare niente altro
+struct segnale {
+  std::condition_variable cv;
+  std::atomic<long> n{0};
+  int chi=0;
+  bool scatta(){n++;return chi>0;}                         // con il lucchetto; true: cv.notify_one() dopo averlo lasciato
+  void avanti(bool uno){n++;if (chi>0) {if (uno) cv.notify_one(); else cv.notify_all();}}   // con il lucchetto
+};
+static bool aspettaSegnale(std::mutex& m,segnale& g,long visto){
+  for (int i=0;i<40;i++) {                                 // spesso basta un istante
+	for (int k=0;k<20;k++) std::atomic_signal_fence(std::memory_order_seq_cst);
+	if (g.n.load(std::memory_order_relaxed)!=visto) return true;
+  }
+  lasciaTurno();
+  bool si;
+  {
+	std::unique_lock<std::mutex> l(m);
+	g.chi++;
+	si=g.cv.wait_for(l,PAZIENZA,[&]{return g.n!=visto;});
+	g.chi--;
+  }
+  riprendiTurno();
+  return si;
+}
 static void dormiInterno(){
   filo* me=ilMioFilo;
   cercaAbbandonati();
   if (me->sospeso && me->canale==nullptr) return;
   {
 	chiuso l(theLucchetto);
-	me->s.scambia();
 	me->interna=true;
 	nessunoVaAvanti();
 	passa();
@@ -217,20 +281,17 @@ static void dormiInterno(){
 }
 
 static void testaFinita(interp& in);
-// un LINE con la tabella dei salti armata: la fine della testa di start, i Done in attesa, il cambio di turno
+// un LINE con la tabella dei salti armata: la fine della testa di start, i Done in attesa, qualcuno che chiede di fermarsi
 __attribute__((noinline,cold)) static void rigaLenta(interp& in){
   filo* me=ilMioFilo;
-  interp::armaDone(false);
   dopoIlTurno(me);
-  if (me->testa) testaFinita(in);
-  if (me==&thePrincipale && !theDoneInCorso && !theDoneInAttesa.empty()) eseguiDoneInAttesa(in);
-  if (theSenzaCambio==0) cediTurno();
-  bool ancora=me->testa;
-  if (!ancora && theSenzaCambio!=0) {chiuso l(theLucchetto);ancora=!thePronti.empty();}
-#ifdef TURNO_A_OGNI_RIGA
-  if (!theFili.empty()) ancora=true;                       // per le prove: a ogni riga tocca a un altro
-#endif
-  if (ancora) interp::armaDone(true);
+  if (me->testa) {testaFinita(in);if (!me->libero) return;}
+  if (me==&thePrincipale && !theDoneInCorso && !theDoneInAttesa.empty()) {
+	if (!me->libero) interp::armaDone(false);
+	eseguiDoneInAttesa(in);
+  }
+  if (me->libero) {sosta();dopoIlTurno(me);}
+  else if (!attesa::attiva()) interp::armaDone(false);
 }
 
 // --- la cessione ---
@@ -241,6 +302,7 @@ static int nuovaCessione(const string& che,const interp& in){
   p.prg=in.prg;p.pc=in.pc;
   string m="the value was "+che+" at "+in.prg->nome+":"+to_string(p.riga());
   static ankerl::unordered_dense::map<string,int> gia;
+  std::lock_guard<std::mutex> l_(theLuCessioni);
   auto [it,nuova]=gia.try_emplace(m,(int)theCessioni.size());
   if (nuova) theCessioni.push_back(m);
   return it->second;
@@ -292,7 +354,7 @@ struct cessione {
 	  instanceObj* i=static_cast<instanceObj*>(o);
 	  if (i->osservatori!=nullptr && !i->osservatori->v.empty())
 		throw domain_error(i->print()+" has observers: it cannot be handed over to a thread");
-	  if (shared_ptr<voceTimer> v=voceDi(i)) if (v->acceso) throw domain_error("an active Timer cannot be handed over to a thread");
+	  if (timerAcceso(i)) throw domain_error("an active Timer cannot be handed over to a thread");
 	}
 	else if (t==typeid(generatorObj)) {
 	  if (static_cast<generatorObj*>(o)->iniziato) throw domain_error("a generator already started cannot be handed over to a thread");
@@ -397,11 +459,10 @@ struct cessione {
 	struct sblocca {vector<obj*> v;~sblocca(){for (obj* o:v) o->unlock();}} b;
 	b.v.reserve(lista.size());
 	for (obj* o:lista) {obj* n=crea(o);n->lock();b.v.push_back(n);nuovi[o]=n;}
-	bool conDone=false;
-	for (size_t i=0;i<lista.size();i++) {
-	  if (instanceObj* x=dynamic_cast<instanceObj*>(lista[i])) if (x->classe()->posDone>=0) conDone=true;
-	  sposta(lista[i],b.v[i]);
-	}
+	// l'elenco delle istanze con Done e' di tutti: il GC non lo deve vedere con i gusci
+	std::optional<insieme::esclusivo> e;
+	for (obj* o:lista) if (instanceObj* x=dynamic_cast<instanceObj*>(o)) if (x->classe()->posDone>=0) {e.emplace();break;}
+	for (size_t i=0;i<lista.size();i++) sposta(lista[i],b.v[i]);
 	auto cambia=[this](obj*& o){
 	  if (o==nullptr || o->cessione()!=obj::SPOSTATO) return;
 	  auto it=nuovi.find(o);
@@ -409,7 +470,7 @@ struct cessione {
 	};
 	for (obj* n:b.v) figli(n,cambia);
 	radici(cambia);
-	if (conDone) for (instanceObj*& i:theConDone) {auto it=nuovi.find(i);if (it!=nuovi.end()) i=static_cast<instanceObj*>(it->second);}
+	if (e) for (instanceObj*& i:theConDone) {auto it=nuovi.find(i);if (it!=nuovi.end()) i=static_cast<instanceObj*>(it->second);}
   }
 };
 
@@ -423,7 +484,7 @@ public:
   filo* f;                                                 // nullptr: finito
   obj* risultato=nullptr;
   erroreObj* errore=nullptr;
-  bool chiesto=false;                                      // qualcuno ha avuto l'errore
+  std::atomic<bool> chiesto{false};                        // qualcuno ha avuto l'errore
   uint64_t ordine=0;                                       // di fine; 0: non ancora
   long tiene=0;                                            // il thread che ha il risultato
   vector<filo*> aspettano;
@@ -493,12 +554,14 @@ NATIVE_METHODS(thread)
 static const bool bi_puro=false;                           // aspettano, e cedono il risultato
 
 BUILTIN_PROC(Join, ())
+  insieme::esclusivo e_;
   fuoriDaOwn("Join");
   aspettaUno({self},"Join");
   rilanciaDaThread(self);
 END_BUILTIN(Join)
 
 BUILTIN_FUNC(any, Result, ())
+  insieme::esclusivo e_;
   if (self->tipoT->elem()==nullptr) throw domain_error("Result: the thread runs a proc, it has no result");
   fuoriDaOwn("Result");
   aspettaUno({self},"Result");
@@ -508,6 +571,7 @@ BUILTIN_FUNC(any, Result, ())
 END_BUILTIN(Result)
 
 BUILTIN_FUNC(bool, Finished, ())
+  insieme::esclusivo e_;
   RETURN_BOOL(self->finito());
 END_BUILTIN(Finished)
 END_NATIVE_METHODS
@@ -516,6 +580,7 @@ namespace impuro_thread { static const bool bi_puro=false;
 
 // tutti, anche se qualcuno e' fallito; poi l'errore del primo fallito nell'ordine dell'array
 BUILTIN_PROC(Join, (P_NOTARRAY_THREAD(threads)))
+  insieme::esclusivo e_;
   vector<threadObj*> v=threadDi(threads,"Join");
   fuoriDaOwn("Join");
   for (threadObj* t:v) aspettaUno({t},"Join");
@@ -524,6 +589,7 @@ END_BUILTIN(Join)
 
 // la posizione di quello finito per primo, senza il suo errore
 BUILTIN_FUNC(int, JoinAny, (P_NOTARRAY_THREAD(threads)))
+  insieme::esclusivo e_;
   vector<threadObj*> v=threadDi(threads,"JoinAny");
   if (v.empty()) throw domain_error("JoinAny: the array is empty");
   fuoriDaOwn("JoinAny");
@@ -565,7 +631,7 @@ static void radiciDelFilo(filo* me,interp& in,const cessione::su& f){
 	if (o!=prima) me->tieni.push_back(prima);
   };
   auto tutti=[&](auto& pila){for (size_t i=0;i<pila.inUso();i++) cessione::contesto(pila.tutti()[i],inst);};
-  tutti(thePilaProcVars);tutti(thePilaFuncVars);tutti(thePilaMethVars);tutti(thePilaMethFuncVars);
+  tutti(*thePilaProcVars);tutti(*thePilaFuncVars);tutti(*thePilaMethVars);tutti(*thePilaMethFuncVars);
   for (contextObj* c:theFrameNudi) cessione::contesto(c,inst);
   obj* m=in.stack[0];
   if (methObj* x=dynamic_cast<methObj*>(m)) x->rilega(inst);
@@ -586,24 +652,27 @@ static void testaFinita(interp& in){
   const layout* l=me->chiamato->getLayout();
   int quanti=0;
   auto conta=[&](auto& pila){for (size_t i=0;i<pila.inUso();i++) if (pila.tutti()[i]->layoutInUso()==l) quanti++;};
-  conta(thePilaProcVars);conta(thePilaFuncVars);conta(thePilaMethVars);conta(thePilaMethFuncVars);
+  conta(*thePilaProcVars);conta(*thePilaFuncVars);conta(*thePilaMethVars);conta(*thePilaMethFuncVars);
   if (quanti!=1 || in.context->layoutInUso()!=l) return;  // un'altra chiamata, dentro un default o un pre
-  cessione c(me->cessione,me->padre->s.id,me->id,false);
+  cessione c(me->cessione,me->padre->id,me->id,false);
   c.esegui([&](const cessione::su& f){radiciDelFilo(me,in,f);});
   fineTesta(me);
   {
 	chiuso l2(theLucchetto);
-	me->s.scambia();
-	inCoda(me);
+	me->prof=0;
+	me->libero=true;
+	theEsterni++;
 	dai(me->padre);
-	attendiTurno(me,l2);
+	riparti(me,l2);
   }
+  spazzaMio();
   dopoIlTurno(me);
 }
 
 static void restituisciTenuti(filo* f);
 static void spedisciTutti(filo* me);
 static void canaleFinito(filo* me);
+static void canaliMorti();
 static void svegliaChiAspetta(threadObj* t){
   for (filo* f:t->aspettano) sveglia(f);
   if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
@@ -612,6 +681,14 @@ static void svegliaChiAspetta(threadObj* t){
 static void corpoDelFilo(filo* me){
   ilMioFilo=me;
   threadObj* t=me->t;
+  gc::mioHeap=me->heap;
+  pilaFrame<procVars> p1;pilaFrame<funcVars> p2;pilaFrame<methVars> p3;pilaFrame<methFuncVars> p4;
+  thePilaProcVars=&p1;thePilaFuncVars=&p2;thePilaMethVars=&p3;thePilaMethFuncVars=&p4;
+  theSecondario=theGuardaModuli=true;
+  theFiloId=me->id;
+  tipocheckOpzione=me->checkIniziale;
+  me->check=&tipocheckOpzione;
+  interpCorrente=me->in.get();
   {
 	chiuso l(theLucchetto);
 	attendiTurno(me,l);
@@ -628,6 +705,7 @@ static void corpoDelFilo(filo* me){
   } catch (...) {
 	e=std::current_exception();
   }
+  entraEsclusivo();                                        // la fine, fino a quando si lascia il turno
   bool inTesta=me->testa;
   if (e && inTesta) me->erroreTesta=e;
   else if (e) {
@@ -642,7 +720,8 @@ static void corpoDelFilo(filo* me){
   me->tieni.clear();
   me->in.reset();
   interpCorrente=nullptr;
-  thePilaProcVars.liberaTutti();thePilaFuncVars.liberaTutti();thePilaMethVars.liberaTutti();thePilaMethFuncVars.liberaTutti();
+  for (marchioNativo& x:theMarchiNativi) x.tipo=nullptr;
+  thePilaProcVars->liberaTutti();thePilaFuncVars->liberaTutti();thePilaMethVars->liberaTutti();thePilaMethFuncVars->liberaTutti();
   theFili.erase(std::find(theFili.begin(),theFili.end(),me));
   theUsciti.push_back(me);
   canaleFinito(me);
@@ -652,8 +731,9 @@ static void corpoDelFilo(filo* me){
   filo* padre=inTesta?me->padre:nullptr;
   if (inTesta) fineTesta(me);
   if (padre==nullptr) cercaAbbandonati();
+  stdGC().unisci(gc::mioHeap,stdGC().primo());
+  gc::mioHeap=nullptr;
   chiuso l(theLucchetto);
-  me->s.scambia();
   if (padre!=nullptr) dai(padre); else {nessunoVaAvanti();passa();}
 }
 
@@ -721,6 +801,7 @@ static procObj* daLanciare(obj* f,int n,interp& in,bool perNome){
 static obj* nuovoCanaleDi(filo* f,procObj* p);
 void pcodeStart::exec(interp& in) const {
   filo* me=ilMioFilo;
+  struct esc {esc(){entraEsclusivo();}~esc(){esceEsclusivo();}} esc_;
   if (me->testa) throw domain_error("start: not allowed while the arguments of another start are evaluated");
   raccogliUsciti();
   int n=value;
@@ -737,10 +818,14 @@ void pcodeStart::exec(interp& in) const {
   lockgc_ptr<obj> tieni{tt};
   if (!attesa::attiva()) {                                 // il primo thread
 	thePrincipale.id=theFiloId;
+	thePrincipale.check=&tipocheckOpzione;
 #ifndef _WIN32
 	pthread_sigmask(SIG_SETMASK,nullptr,&attesa::maschera);
 #endif
+	GC::get().setDopoMarcatura2(canaliMorti);
+	insieme::entra=entraEsclusivo;insieme::esce=esceEsclusivo;
 	attesa::lascia=lasciaTurno;
+	theSosta.wait=sostaNativa;theSosta.enter=entraAMano;theSosta.leave=esceAMano;
 	attesa::riprendi=riprendiTurno;
 	attesa::fermo=dafermare;
 	cout.flush();
@@ -748,29 +833,30 @@ void pcodeStart::exec(interp& in) const {
   static long ultimoId=1;
   std::unique_ptr<filo> nuovo(new filo());
   filo* f=nuovo.get();
-  f->id=f->s.id=++ultimoId;
-  f->s.secondario=f->s.guarda=true;
+  f->id=++ultimoId;
   f->testa=true;
+  f->prof=1;
+  f->heap=nullptr;
   f->padre=me;
   f->chiamato=p;
   f->dopoTesta=ultimo;
   f->cessione=nuovaCessione("handed over to a thread",in);
   f->n=n;
   f->perNome=perNome;
+  f->checkIniziale=tipocheckOpzione;
   f->in.reset(new interp(in.prg->modulo,in.prg));
   f->in->stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
   f->in->sp=n;
-  f->s.corrente=f->in.get();
   lockgc_ptr<threadObj> t{new threadObj(tt,p,f)};
   f->t=t.get();
   lockgc_ptr<obj> canale{generatore?nuovoCanaleDi(f,p):nullptr};
+  {gc::Heap* mio=gc::mioHeap;f->heap=stdGC().nuovoHeap();gc::mioHeap=mio;}
   try {creaFilo(f);} catch (...) {t->f=nullptr;canaleFinito(f);throw;}
   nuovo.release();
   t->lock();                                               // finche' gira, o ha un errore che nessuno ha chiesto
   theFili.push_back(f);
   {
 	chiuso l(theLucchetto);
-	me->s.scambia();
 	dai(f);
 	attendiTurno(me,l);
   }
@@ -787,6 +873,9 @@ void pcodeStart::exec(interp& in) const {
 
 static std::list<attesaOwn> theAttese;                     // in ordine di arrivo
 static vector<pair<chiaveOwn,filo*>> thePossessi;
+static std::mutex theLuOwn;                                // le due liste, fuori dai momenti esclusivi
+static segnale theLibere[64],theCambiate[64];              // per variabile: si e' liberata, e' cambiata
+static int casella(const chiaveOwn& k){return (int)(((size_t)k.first>>5)*31+k.second)&63;}
 
 static filo* padrone(const chiaveOwn& k){
   for (auto& p:thePossessi) if (p.first==k) return p.second;
@@ -842,7 +931,13 @@ static void tieniPerSe(const vector<chiaveOwn>& k,interp& in,pcodeProgram* prg,i
   int m=nuovaCessione("kept by a shared variable",in);
   in.pc=pcPrima;in.prg=prgPrima;
   cessione c(m,theFiloId,0,true);
-  c.esegui([&](const cessione::su& f){for (auto& x:k) f(x.first->slotTutti()[x.second]);});
+  c.esegui([&](const cessione::su& f){
+	for (auto& x:k) {
+	  obj *prima=x.first->slot(x.second),*o=prima;
+	  f(o);
+	  if (o!=prima) x.first->setSlot(x.second,o);
+	}
+  });
 }
 
 void pcodeShared::exec(interp& in) const {
@@ -866,15 +961,57 @@ static void ownAspetta(interp& in){
   concedi();
   while (!o.qui->avuto) dormiInterno();
 }
+// true: prese. false: occupate, e visto e' il segnale di quella da aspettare
+static bool prendiVeloce(filo* me,vector<chiaveOwn>& k,interp& in,bool conWhen,int& quale,long& visto){
+  std::lock_guard<std::mutex> l(theLuOwn);
+  for (auto& x:k) if (padrone(x)!=nullptr) {quale=casella(x);visto=theLibere[quale].n;return false;}
+  for (attesaOwn& a:theAttese) if (!a.avuto && a.daProvare && tocca(a.k,k)) {quale=casella(k[0]);visto=theLibere[quale].n;return false;}
+  for (auto& x:k) thePossessi.push_back({x,me});
+  me->possiede=k;
+  me->own.qui=theAttese.insert(theAttese.end(),attesaOwn{me,std::move(k),true,true});
+  me->own.aperto=true;
+  return true;
+}
+static void avvisa(const vector<chiaveOwn>& k,bool cambiate){
+  for (auto& x:k) {int c=casella(x);theLibere[c].avanti(true);if (cambiate) theCambiate[c].avanti(false);}
+}
+static bool lasciaVeloce(filo* me){
+  std::lock_guard<std::mutex> l(theLuOwn);
+  ownAperto& o=me->own;
+  for (attesaOwn& a:theAttese) if (!a.avuto && tocca(a.k,o.qui->k)) return false;
+  avvisa(o.qui->k,o.cambiate);
+  o.aperto=false;
+  theAttese.erase(o.qui);
+  lasciaVariabili(me);
+  return true;
+}
+static void ownLenta(filo* me,vector<chiaveOwn>&& k,interp& in,bool prova);
+static void prendiTutto(filo* me,vector<chiaveOwn>&& k,interp& in){
+  int q;long v;
+  while (veloce()) {
+	if (prendiVeloce(me,k,in,false,q,v)) return;
+	if (!aspettaSegnale(theLuOwn,theLibere[q],v)) break;
+  }
+  ownLenta(me,std::move(k),in,true);
+}
 static void ownLascia(filo* me){                           // chi le aspettava riprova. Se e' gia' chiuso non fa niente
   ownAperto& o=me->own;
   if (!o.aperto) return;
+  if (veloce() && lasciaVeloce(me)) return;
+  insieme::esclusivo e_;
   o.aperto=false;
   vector<chiaveOwn> k=std::move(o.qui->k);
   theAttese.erase(o.qui);
   lasciaVariabili(me);
+  {std::lock_guard<std::mutex> l(theLuOwn);avvisa(k,o.cambiate);}
   if (o.cambiate) for (attesaOwn& a:theAttese) if (tocca(a.k,k)) a.daProvare=true;
   concedi();
+}
+static void ownLenta(filo* me,vector<chiaveOwn>&& k,interp& in,bool prova){
+  insieme::esclusivo e_;
+  me->own.qui=theAttese.insert(theAttese.end(),attesaOwn{me,std::move(k),prova,false});
+  me->own.aperto=true;
+  try {ownAspetta(in);} catch (...) {ownLascia(me);throw;}
 }
 void pcodeOwn::prendi(interp& in) const {
   filo* me=ilMioFilo;
@@ -887,8 +1024,8 @@ void pcodeOwn::prendi(interp& in) const {
 	if (!m->condivisaSlot(p)) throw domain_error("own: '"+theStringIntern.get(n)+"' is not shared");
 	k.push_back({m,p});
   }
-  me->own=ownAperto{true,false,theAttese.insert(theAttese.end(),attesaOwn{me,std::move(k),true,false}),in.prg,in.pc};
-  try {ownAspetta(in);} catch (...) {ownLascia(me);throw;}
+  me->own=ownAperto{false,false,{},in.prg,in.pc};
+  prendiTutto(me,std::move(k),in);
   if (!conWhen) me->own.cambiate=true;
 }
 // la condizione di when e' in cima alla pila. false: era falsa, e le variabili sono di nuovo sue dopo che sono cambiate
@@ -898,9 +1035,17 @@ static bool ownCondizione(interp& in){
   in.stack.pop_back();in.sp--;
   if (c==theTrue) {o.cambiate=true;return true;}
   if (c!=theFalse) throw domain_error("when: the condition is not a bool: "+c->print());
-  lasciaVariabili(ilMioFilo);
-  o.qui->avuto=o.qui->daProvare=false;                     // finche' un altro own non le cambia
-  ownAspetta(in);
+  filo* me=ilMioFilo;
+  in.pc=o.pc;
+  vector<chiaveOwn> k=o.qui->k;
+  vector<long> visti;
+  {std::lock_guard<std::mutex> l(theLuOwn);for (auto& x:k) visti.push_back(theCambiate[casella(x)].n);}
+  ownLascia(me);                                           // non cambiate: sveglia solo chi le vuole
+  if (veloce() && k.size()==1 && aspettaSegnale(theLuOwn,theCambiate[casella(k[0])],visti[0])) {prendiTutto(me,std::move(k),in);return false;}
+  insieme::esclusivo e_;
+  bool prova=false;
+  for (size_t i=0;i<k.size();i++) if (theCambiate[casella(k[i])].n!=visti[i]) prova=true;
+  ownLenta(me,std::move(k),in,prova);
   return false;
 }
 // il corpo e' finito con un errore: le variabili si tengono quello che raggiungono, ma l'errore del corpo viene prima
@@ -957,18 +1102,83 @@ class channelObj: public obj {
 public:
   channelType* tipoC;
   size_t posti;
-  bool chiuso_=false;
   std::deque<obj*> coda;
   vector<pair<filo*,obj*>> tenuti;
   vector<filo*> lettori,scrittori;                         // chi aspetta, in ordine di arrivo
   // il canale di start su un generatore: chi lo riempie, e il suo thread, che ha l'errore del corpo
   filo* generatore=nullptr;
   threadObj* produttore=nullptr;
-  channelObj(channelType* t,size_t n):tipoC{t},posti{n}{}
-  virtual ~channelObj(){
-	for (auto& x:tenuti) stacca(x.first);
-	if (generatore!=nullptr) {generatore->canale=nullptr;sveglia(generatore->sospeso?generatore:nullptr);}   // nessuno lo legge piu'
+  // i lucchetti propri: mu protegge coda, tenuti, riservati e chiuso_ fuori dai momenti esclusivi
+  std::mutex mu;
+  segnale arrivi,spazio;
+  size_t riservati=0;                                      // posti presi da chi sta ancora cedendo il valore
+  void avvisaArrivi(bool uno){std::lock_guard<std::mutex> l(mu);arrivi.avanti(uno);}
+  void avvisaSpazio(bool uno){std::lock_guard<std::mutex> l(mu);spazio.avanti(uno);}
+  // un valore, tolto o tenuto da parte. false: il canale e' chiuso
+  bool valore(const char* chi,bool togli,lockgc_ptr<obj>& v){
+	while (veloce()) {
+	  fuoriDaOwn(chi);
+	  long visto;
+	  bool lenti=false,fine=false,sveglio=false;
+	  {
+		std::lock_guard<std::mutex> l(mu);
+		if (produttore!=nullptr) produttore->chiesto=true;
+		auto i=mioTenuto();
+		if (i!=tenuti.end() || !coda.empty()) {
+		  if (!togli) {tieni();return true;}
+		  if (i!=tenuti.end()) {v=i->second;tenuti.erase(i);stacca(ilMioFilo);}
+		  else {v=coda.front();coda.pop_front();}
+		  if (quanti()<=posti/2) sveglio=spazio.scatta();
+		  if (chiuso_ && quanti()==0) arrivi.avanti(false);
+		  lenti=!scrittori.empty() || (chiuso_ && !lettori.empty());
+		  visto=-1;
+		}
+		else {fine=chiuso_ && quanti()==0;visto=arrivi.n;}
+	  }
+	  if (visto==-1) {
+		if (sveglio) spazio.cv.notify_one();
+		if (lenti) {insieme::esclusivo e;svegliaUno(scrittori);if (chiuso_ && quanti()==0) svegliaTutti(lettori);}
+		return true;
+	  }
+	  if (fine || !aspettaSegnale(mu,arrivi,visto)) break;
+	}
+	insieme::esclusivo e;
+	if (!aspettaValore(chi)) return false;
+	if (togli) v=prendi(); else tieni();
+	return true;
   }
+  // 1 il posto e' riservato, 0 il canale e' pieno (visto), -1 chiuso
+  int riserva(long& visto){
+	std::lock_guard<std::mutex> l(mu);
+	if (chiuso_) return -1;
+	visto=spazio.n;
+	if (quanti()>=posti) return 0;
+	riservati++;
+	return 1;
+  }
+  void mettiRiservato(obj* v){
+	bool lenti,sveglio;
+	try {
+	  if (v->cessione()!=obj::COMUNE) {
+		struct cessione c(nuovaCessione("sent to a channel",*interpCorrente),theFiloId,0,false);
+		c.esegui([&](const std::function<void(obj*&)>& f){f(v);});
+	  }
+	} catch (...) {
+	  {std::lock_guard<std::mutex> l(mu);riservati--;spazio.avanti(true);if (chiuso_) arrivi.avanti(false);}
+	  {insieme::esclusivo e;svegliaUno(scrittori);svegliaUno(lettori);}
+	  throw;
+	}
+	{
+	  std::lock_guard<std::mutex> l(mu);
+	  riservati--;
+	  coda.push_back(v);
+	  sveglio=arrivi.scatta();
+	  lenti=!lettori.empty();
+	}
+	if (sveglio) arrivi.cv.notify_one();
+	if (lenti) {insieme::esclusivo e;svegliaUno(lettori);}
+  }
+  channelObj(channelType* t,size_t n):tipoC{t},posti{n}{}
   virtual void trace(Tracer& t) override {
 	t(tipoC);
 	if (produttore!=nullptr) t(produttore);
@@ -987,7 +1197,7 @@ public:
 	assegnaNativo(t,"channel",intern);
   }
 
-  size_t quanti() const {return coda.size()+tenuti.size();}
+  size_t quanti() const {return coda.size()+tenuti.size()+riservati;}
   // chi si sveglia ricontrolla: nel frattempo un altro puo' essere passato avanti
   static void svegliaUno(vector<filo*>& v){
 	if (v.empty()) return;
@@ -1017,7 +1227,7 @@ public:
 	if (produttore!=nullptr) produttore->chiesto=true;     // un errore piu' avanti lo avra' chi ci arriva; se nessuno ci arriva, senza
 														   // start non sarebbe mai successo, e non si scrive alla fine
 	while (mioTenuto()==tenuti.end() && coda.empty()) {
-	  if (chiuso_ && tenuti.empty()) {
+	  if (chiuso_ && tenuti.empty() && riservati==0) {
 		if (produttore!=nullptr) rilanciaDaThread(produttore);   // l'errore del corpo, a ogni lettore
 		return false;
 	  }
@@ -1030,7 +1240,9 @@ public:
 	auto i=mioTenuto();
 	if (i!=tenuti.end()) {v=i->second;tenuti.erase(i);stacca(ilMioFilo);}
 	else {v=coda.front();coda.pop_front();}
+	avvisaSpazio(true);
 	svegliaUno(scrittori);
+	if (chiuso_ && quanti()==0) avvisaArrivi(false);
 	if (chiuso_ && quanti()==0) svegliaTutti(lettori);     // chi aspettava di sapere se quello tenuto tornava
 	return v;
   }
@@ -1044,15 +1256,25 @@ public:
 	for (size_t i=0;i<tenuti.size();i++) if (tenuti[i].first==f) {
 	  coda.push_front(tenuti[i].second);
 	  tenuti.erase(tenuti.begin()+i);
+	  avvisaArrivi(true);
 	  svegliaUno(lettori);
 	  return;
 	}
   }
+  std::atomic<bool> chiuso_{false};
   void controllaAperto() const {if (chiuso_) throw domain_error("Send: the channel is closed");}
   void spedisci(obj* v){
 	fuoriDaOwn("Send");
 	controllaAperto();
 	lockgc_ptr<obj> o{scriviElemento(tipoC,tipoC->elem(),v)};
+	while (veloce()) {
+	  long visto=0;
+	  int c=riserva(visto);
+	  if (c<0) controllaAperto();
+	  if (c>0) {mettiRiservato(o.get());return;}
+	  if (!aspettaSegnale(mu,spazio,visto)) break;
+	}
+	insieme::esclusivo e_;
 	while (quanti()>=posti) {
 	  aspetta(scrittori);
 	  controllaAperto();
@@ -1066,6 +1288,7 @@ public:
 	  coda.push_back(v);                                   // prima che il GC possa passare: il valore nuovo e' solo qui
 	} catch (...) {svegliaUno(scrittori);throw;}           // il posto resta per un altro
 	else coda.push_back(v);
+	avvisaArrivi(true);
 	svegliaUno(lettori);
   }
   void chiudi(){                                           // Close
@@ -1074,7 +1297,7 @@ public:
   }
   void finito(){
 	if (chiuso_) return;
-	chiuso_=true;
+	{std::lock_guard<std::mutex> l(mu);chiuso_=true;arrivi.avanti(false);spazio.avanti(false);}
 	svegliaTutti(lettori);
 	svegliaTutti(scrittori);
   }
@@ -1089,6 +1312,15 @@ static obj* nuovoCanaleDi(filo* f,procObj* p){
   f->canale=c;
   return c;
 }
+static void canaliMorti(){
+  auto guarda=[](filo* f){
+	if (f->canale!=nullptr && !GC::marcato(f->canale)) {f->canale=nullptr;if (f->sospeso) sveglia(f);}
+	auto& t=f->tenuti;
+	t.erase(std::remove_if(t.begin(),t.end(),[](channelObj* c){return !GC::marcato(c);}),t.end());
+  };
+  for (filo* f:theFili) guarda(f);
+  guarda(&thePrincipale);
+}
 static bool nessunoLegge(filo* me){return me->canale==nullptr || me->canale->chiuso_;}
 // il corpo del thread: ogni yield spedisce. Il canale puo' sparire in ogni attesa: si guarda sempre da me->canale
 static void spedisciTutti(filo* me){
@@ -1102,6 +1334,17 @@ static void spedisciTutti(filo* me){
 	  ~riga(){in.prg=prg;in.pc=pc;}
 	} r{in,g};
 	try {
+	  bool fatto=false;
+	  while (veloce() && !nessunoLegge(me)) {
+		lockgc_ptr<channelObj> c{me->canale};               // al massimo per i 20 ms dell'attesa
+		long visto=0;
+		int p=c->riserva(visto);
+		if (p<0) return;
+		if (p>0) {c->mettiRiservato(v.get());fatto=true;break;}
+		if (!aspettaSegnale(c->mu,c->spazio,visto)) break;
+	  }
+	  if (!fatto) {
+	  insieme::esclusivo e_;
 	  while (!nessunoLegge(me) && me->canale->quanti()>=me->canale->posti) {
 		me->sospeso=true;
 		me->canale->scrittori.push_back(me);
@@ -1113,6 +1356,7 @@ static void spedisciTutti(filo* me){
 	  }
 	  if (nessunoLegge(me)) return;
 	  me->canale->metti(v.get());
+	  }
 	} catch (const filoFermato&) {throw;
 	} catch (...) {thePosizioneErrore.registra(in.prg,in.pc);throw;}    // un valore che non si puo' cedere
 	if (nessunoLegge(me)) return;
@@ -1148,8 +1392,9 @@ public:
   virtual void trace(Tracer& t) override {t(c);}
   virtual const char* senzaChiave() const override {return ": channels have no key";}
   virtual bool next(obj*& valore,obj*&,interp&) override {
-	if (!c->aspettaValore("for each")) return false;
-	valore=c->prendi();
+	lockgc_ptr<obj> r_;
+	if (!c->valore("for each",true,r_)) return false;
+	valore=r_.get();
 	return true;
   }
 };
@@ -1166,21 +1411,24 @@ BUILTIN_PROC(Send, (P_ANY(value)))
 END_BUILTIN(Send)
 
 BUILTIN_FUNC(any, Next, ())
-  if (!self->aspettaValore("Next")) throw domain_error("Next: the channel is closed");
-  return self->prendi();
+  lockgc_ptr<obj> r_;
+  if (!self->valore("Next",true,r_)) throw domain_error("Next: the channel is closed");
+  return r_.get();
 END_BUILTIN(Next)
 
 BUILTIN_FUNC(bool, Eof, ())
-  if (!self->aspettaValore("Eof")) RETURN_BOOL(true);
-  self->tieni();
+  lockgc_ptr<obj> r_;
+  if (!self->valore("Eof",false,r_)) RETURN_BOOL(true);
   RETURN_BOOL(false);
 END_BUILTIN(Eof)
 
 BUILTIN_PROC(Close, ())
+  insieme::esclusivo e_;
   self->chiudi();
 END_BUILTIN(Close)
 
 BUILTIN_FUNC(int, get_Len, ())
+  insieme::esclusivo e_;
   RETURN_INT((int64_t)self->quanti());
 END_BUILTIN(get_Len)
 END_NATIVE_METHODS
@@ -1189,7 +1437,7 @@ END_NATIVE_METHODS
 
 // 0 si puo' usare, 1 non e' shared, 2 e' shared ma questo thread non la possiede
 static int perIlFilo(const moduleObj* m,int pos){
-  if (m->condivisaSlot(pos)) return padrone({const_cast<moduleObj*>(m),pos})==ilMioFilo?0:2;
+  if (m->condivisaSlot(pos)) {auto& p=ilMioFilo->possiede;return std::find(p.begin(),p.end(),chiaveOwn{const_cast<moduleObj*>(m),pos})!=p.end()?0:2;}
   if (!theSecondario) return 0;
   // una costante e' congelata; resta fuori un metodo legato a un oggetto che si puo' modificare
   return m->costanteSlot(pos) && m->slot(pos)->cessione()!=obj::RIFIUTATO?0:1;
@@ -1227,6 +1475,7 @@ __attribute__((noinline)) static void soloPrincipale(const string& modulo,const 
 // errore che nessuno ha chiesto
 static bool finisciFili(bool errore){
   if (!attesa::attiva()) return true;
+  entraEsclusivo();
   bool bene=true;
   if (errore) {
 	theFine=true;
@@ -1244,6 +1493,9 @@ static bool finisciFili(bool errore){
   theFalliti.clear();
   theFine=false;
   theGuardaModuli=false;
-  attesa::lascia=nullptr;
+  attesa::lascia=nullptr;insieme::entra=insieme::esce=nullptr;
+  thePrincipale.prof=0;thePrincipale.libero=false;
+  __atomic_store_n(&theSosta.wanted,0,__ATOMIC_RELAXED);
+  theSosta.enter=theSosta.leave=nullptr;
   return bene;
 }

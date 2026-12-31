@@ -12,6 +12,7 @@
 #include <ctime>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <sys/stat.h>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -43,8 +44,8 @@ namespace fs=std::filesystem;
 using std::string;
 using std::vector;
 
-string errore;
-bool troppiAperti=false;
+thread_local string errore;
+thread_local bool troppiAperti=false;
 
 static void comincia(){errore.clear();troppiAperti=false;}
 static bool fallita(const string& chi,int codice){
@@ -381,6 +382,8 @@ bool togliCartella(const string& n){
   return fs::remove(p,ec)?true:fallita(n,ec);
 }
 static string iniziale;                                    // "" finche' non si e' cambiata cartella
+static std::mutex theLuCartella;
+static string laIniziale(){std::lock_guard<std::mutex> l(theLuCartella);return iniziale;}
 bool corrente(string& d){
   comincia();
   std::error_code ec;
@@ -391,17 +394,19 @@ bool corrente(string& d){
 }
 bool cambiaCorrente(const string& d){
   string prima;
-  if (iniziale.empty() && !corrente(prima)) return false;
+  if (laIniziale().empty() && !corrente(prima)) return false;
   comincia();
   std::error_code ec;
   fs::current_path(percorsoDi(d),ec);
   if (ec) return fallita(d,ec);
+  std::lock_guard<std::mutex> l(theLuCartella);
   if (iniziale.empty()) iniziale=prima;
   return true;
 }
 string daIniziale(const string& p){
-  if (iniziale.empty() || percorsoDi(p).is_absolute()) return p;
-  return testoDi((percorsoDi(iniziale)/percorsoDi(p)).lexically_normal());
+  string da=laIniziale();
+  if (da.empty() || percorsoDi(p).is_absolute()) return p;
+  return testoDi((percorsoDi(da)/percorsoDi(p)).lexically_normal());
 }
 void tornaIniziale(){
   std::error_code ec;
@@ -512,6 +517,16 @@ struct figlio {
 };
 static std::map<int64_t,figlio> figli;
 
+// I canali di uno stesso Exec si leggono l'uno per l'altro, anche da thread diversi, e figli e' di tutti (change
+// thread-insieme): un lucchetto solo, preso dalle funzioni pubbliche e lasciato mentre si aspetta. Con il lucchetto preso
+// non si aspetta altro e non si toccano oggetti dell'interprete
+static std::mutex theLuCanali;
+typedef std::lock_guard<std::mutex> dentro;
+struct senzaLucchetto {                                   // riprende anche se l'attesa finisce con un errore
+  senzaLucchetto(){theLuCanali.unlock();}
+  ~senzaLucchetto(){theLuCanali.lock();}
+};
+
 struct motore {
   static bool daLeggere(const canale* c){return c->stato==canale::LEGGE && c->h>=0 && !c->atteso;}
   static bool altri(const canale* mio){
@@ -555,7 +570,7 @@ struct motore {
   static void passo(int64_t scadenza,int64_t& attesa){    // chi non ha un modo di aspettare insieme guarda ogni tanto
 	int64_t m=attesa;
 	if (scadenza>=0) m=std::min(m,std::max<int64_t>(0,scadenza-adesso()));
-	::attesa::dormi(m);
+	{senzaLucchetto s;::attesa::dormi(m);}
 	attesa=std::min<int64_t>(attesa*2,20);
   }
   // aspetta che mio (se c'e') sia pronto, o che finisca il processo di pfd (se >=0), leggendo intanto gli altri canali
@@ -591,6 +606,7 @@ struct motore {
 	int n;
 	do {
 	  int64_t m=scadenza<0?-1:std::max<int64_t>(0,scadenza-adesso());
+	  senzaLucchetto s;
 	  n=attesa::aspetta(p.data(),(nfds_t)p.size(),m);
 	} while (n<0 && errno==EINTR);
 	if (n<0) {fallita("cannot wait for the program",errno);return NO;}
@@ -652,12 +668,14 @@ void canale::prendi(size_t n,string& r){
   }
 }
 esito canale::fine(bool& si){
+  dentro l(theLuCanali);
   comincia();
   if (letti>=arrivati.size() && motore::riempi(this)==NO) return NO;
   si=letti>=arrivati.size();
   return FATTO;
 }
 esito canale::riga(string& r){
+  dentro l(theLuCanali);
   comincia();
   size_t cercato=0;                                       // da letti: la parte in cui il \n non c'e'
   for (;;) {
@@ -679,6 +697,7 @@ esito canale::riga(string& r){
   }
 }
 esito canale::tutto(string& r){
+  dentro l(theLuCanali);
   comincia();
   esito x;
   while ((x=motore::riempi(this))==FATTO);
@@ -688,6 +707,7 @@ esito canale::tutto(string& r){
   return FATTO;
 }
 esito canale::scrivi(const string& t){
+  dentro l(theLuCanali);
   comincia();
   size_t fatti=0;
 #ifdef _WIN32
@@ -732,6 +752,10 @@ esito canale::scrivi(const string& t){
 #endif
 }
 void canale::chiudi(){
+  dentro l(theLuCanali);
+  chiudiDentro();
+}
+void canale::chiudiDentro(){
   motore::chiudiCapo(h);
   stato=CHIUSO;
   string().swap(arrivati);
@@ -877,11 +901,11 @@ int64_t motore::lancia(const lancio& l){
   for (intptr_t& h:suoi) chiudiCapo(h);
   if (!ok) {
 	string e=errore;
-	for (canale* c:nuovi) c->chiudi();
+	for (canale* c:nuovi) c->chiudiDentro();
 	errore=e;
 	return -1;
   }
-  if (inCatena) {g=l.input.c->g;l.input.c->chiudi();}     // i canali degli altri programmi della catena restano insieme
+  if (inCatena) {g=l.input.c->g;l.input.c->chiudiDentro();}     // i canali degli altri programmi della catena restano insieme
   if (!g && !nuovi.empty()) g=std::make_shared<gruppo>();
   for (canale* c:nuovi) entra(c,g);
   figlio f;
@@ -890,6 +914,7 @@ int64_t motore::lancia(const lancio& l){
   return (int64_t)pid;
 }
 esito aspetta(int64_t pid,int64_t ms,int& codice){
+  dentro l(theLuCanali);
   comincia();
   raccogli();
   auto it=figli.find(pid);
@@ -1078,17 +1103,18 @@ int64_t motore::lancia(const lancio& l){
   for (intptr_t& h:suoi) chiudiCapo(h);
   if (!ok) {
 	string e=errore;
-	for (canale* c:nuovi) c->chiudi();
+	for (canale* c:nuovi) c->chiudiDentro();
 	errore=e;
 	return -1;
   }
-  if (inCatena) {g=l.input.c->g;l.input.c->chiudi();}
+  if (inCatena) {g=l.input.c->g;l.input.c->chiudiDentro();}
   if (!g && !nuovi.empty()) g=std::make_shared<gruppo>();
   for (canale* c:nuovi) entra(c,g);
   figli[pid].g=g;
   return pid;
 }
 esito aspetta(int64_t pid,int64_t ms,int& codice){
+  dentro l(theLuCanali);
   comincia();
   auto it=figli.find(pid);
   if (it==figli.end()) {errore="process "+std::to_string(pid)+": not started by Exec, or already waited for";return NO;}
@@ -1112,6 +1138,7 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
 #endif
 
 int64_t lancia(const lancio& l){
+  dentro tieni(theLuCanali);
   comincia();
   return motore::lancia(l);
 }

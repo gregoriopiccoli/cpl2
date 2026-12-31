@@ -12,9 +12,9 @@
 namespace sistema {
 
 // perche' l'ultima operazione non e' riuscita, "" se e' riuscita (os.Error)
-extern std::string errore;
+extern thread_local std::string errore;
 // non riuscita perche' il processo ha troppi file aperti: chi chiama puo' far girare il GC e riprovare
-extern bool troppiAperti;
+extern thread_local bool troppiAperti;
 
 // fopen, ma il file non passa ai programmi lanciati. modo: "rb", "wb", ...
 FILE* apri(const std::string& nome,const char* modo);
@@ -76,6 +76,7 @@ public:
   esito fine(bool& si);                                  // aspetta finche' non si sa
   esito scrivi(const std::string& t);                    // tutto; FINITO: il programma non legge piu'
   void chiudi();
+  void chiudiDentro();                                    // con il lucchetto gia' preso
 private:
   friend struct motore;
   intptr_t h=-1;                                         // -1 anche in lettura, dopo la fine

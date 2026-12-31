@@ -258,7 +258,7 @@ static void inElencoMetti(const char*** v,int* n,const char* s){
 }
 static int sitoNuovo(const char* nome,const char* corpoM,int nudo){
 	nSiti++;
-	aggiungi(&siti,tf("static cpl2_site z%d={\"%s\",\"%s\",%d,0,0,0,nullptr,0};\n",nSiti,nome,corpoM,nudo));
+	aggiungi(&siti,tf("static thread_local cpl2_site z%d={\"%s\",\"%s\",%d,0,0,0,nullptr,0};\n",nSiti,nome,corpoM,nudo));
 	return nSiti;
 }
 static int sopraO(int k){                             // quante voci dell'interprete ci sono da k in su
@@ -1154,6 +1154,7 @@ static void percorriM(int da,int fine,int daFunc){
 	for(int i=da;i<fine;i++) {
 		int c=theP[i].cod;
 		const char* op=theP[i].op;
+		quiPc=i;
 		if (c==P_LINE) {riga=atoi(op);continue;}
 		if (c==P_LABEL) {
 			int l=atoi(op);
@@ -1316,6 +1317,7 @@ static const char* componiM(int k,const char* ris){
 	for(int d=1;d<=maxDiretto;d++) if (strstr(corpo.t?corpo.t:"",tf("d%d = m.metodo",d))) {aggiungi(&b,tf("%s d%d=0",posto?",":"  int",d));posto=1;}
 	if (posto) aggiungi(&b,";\n");
 	if (siti.t) aggiungi(&b,siti.t);
+	if (corpo.t && strstr(corpo.t,"cpl2_tr::checked::")) aggiungi(&b,"  cpl2::rt::giro(cpl2_ferma);\n");
 	if (nYield>0) {
 		const char* s=tf("  int g_r=0;\n  struct stato { int r=0;%s };\n  if (stato* g=m.ripresa<stato>()) {\n   %s\n    switch (g->r) {",campi.t?campi.t:"",dentro.t?dentro.t:"");
 		aggiungi(&b,s);

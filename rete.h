@@ -121,7 +121,7 @@ private:
 // i server vivi: nome e testo; false per un errore
 bool iscritti(std::vector<std::pair<std::string,std::string>>& r,std::string& errore);
 std::string chiaveCasuale();               // 32 byte, in esadecimale
-extern bool troppi;                        // un'operazione non e' riuscita per i troppi file aperti: lo azzera chi rimedia
+extern thread_local bool troppi;                        // un'operazione non e' riuscita per i troppi file aperti: lo azzera chi rimedia
 void argomenti(int argc,char** argv,std::vector<std::string>& r);   // la riga di comando in UTF-8
 int64_t orologio();                        // millisecondi, per le scadenze
 

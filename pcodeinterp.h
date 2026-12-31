@@ -760,6 +760,7 @@ public:
   bool risNil=true;                   // il risultato puo' essere nil
   string impronta;                    // " #..." di una func native auto, "" altrimenti (change traduzione-cpp)
   const cpl2_function* funzione=nullptr;
+  const cpl2_library* aMano=nullptr;  // la libreria di un corpo scritto a mano: un thread alla volta (change thread-insieme)
   bool misto=false;                   // change oggetti-cpp: " #m...", il corpo usa anche gli oggetti dell'interprete
   bool generatore=false;              // change generatori-in-cpp: il corpo di un generatore, gira a ogni ripresa
   vector<int> pcs;                    // solo misto: il pc di ogni istruzione del corpo, LINE escluse

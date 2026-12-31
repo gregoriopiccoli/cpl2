@@ -5507,13 +5507,12 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	for(int i=0;i<nNative;i++) automatiche+=theNative[i].automatica;
 	int contenitori=0;                             // change contenitori-cpp: un array o un dict in una firma
 	int misti=0;                                   // change oggetti-cpp: un corpo usa gli oggetti dell'interprete
-	int generatori=0;                              // change generatori-in-cpp: un corpo tiene il suo stato fra due riprese
 	if (automatiche) {                             // change traduzione-cpp
 		int e=traduciTutte(sorgente,ns,&tradotto);
 		if (e) return e;                             // niente file C++: il .pcd resta valido
 	}
 	for(int i=0;i<nNative;i++) {
-		if (theNative[i].automatica && thePos[i].misto) {misti=1;generatori|=eGeneratore(i);}
+		if (theNative[i].automatica && thePos[i].misto) misti=1;
 		else contenitori|=conContenitori(&theNative[i]);
 	}
 	snprintf(path,sizeof(path),"%s_native.h",stem);
@@ -5547,6 +5546,7 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	fprintf(c,NATIVO_MARCA " %s\": do not edit\n%s%s#include \"%s_native.h\"\n",src,
 	        automatiche?(contenitori || usaContenitori?"#include \"cpl2_contenitori.h\"\n":"#include \"cpl2_auto.h\"\n"):"",misti?"#include \"cpl2_oggetti.h\"\n":"",mod);
 	if (automatiche) {
+		fputs("static const cpl2_stop* cpl2_ferma=&cpl2::rt::nessuno;\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void);\n",c);
 		fputs(tradotto,c);
 		// le stesse func per il C++ scritto a mano
 		fprintf(c,"namespace %s {\n",ns);
@@ -5596,8 +5596,9 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	}
 	fprintf(c,"static const cpl2_function library_functions[]={\n");
 	for(int i=0;i<nNative;i++) fprintf(c,"  {\"%s\",\"%s%s\",n_%s},\n",theNative[i].nome,theNative[i].firma,theNative[i].impronta,theNative[i].automatica && thePos[i].misto?nomeM(i):theNative[i].nome);
-	fprintf(c,"};\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void){\n"
-	          "  static const cpl2_library l={%d,\"%s\",%d,library_functions};\n  return &l;\n}\n",generatori?5:misti?4:contenitori?3:automatiche?2:1,mod,nNative);
+	fprintf(c,"};\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void){\n");
+	if (automatiche) fprintf(c,"  static const cpl2_library6 l={{6,\"%s\",%d,library_functions},&cpl2_ferma};\n  return &l.base;\n}\n",mod,nNative);
+	else fprintf(c,"  static const cpl2_library l={1,\"%s\",%d,library_functions};\n  return &l;\n}\n",mod,nNative);
 	return errori+(fclose(c)!=0);
 }
 

@@ -339,3 +339,10 @@ Le variabili C++ di un generatore sospeso SHALL essere liberate quando finisce, 
 #### Scenario: lasciato a meta'
 - **WHEN** un programma crea molti generatori, ne chiede due elementi e li abbandona
 - **THEN** la memoria delle loro variabili viene liberata
+
+### Requirement: I corpi tradotti girano insieme
+I corpi `native auto` SHALL girare insieme a quelli degli altri thread, con gli stessi risultati dei corpi cpl2. Un calcolo lungo in un corpo tradotto SHALL NOT bloccare gli altri thread fino alla sua fine.
+
+#### Scenario: un calcolo lungo
+- **WHEN** un thread esegue un ciclo tradotto che dura due secondi e un altro crea molti oggetti
+- **THEN** il secondo va avanti durante i due secondi

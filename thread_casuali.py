@@ -207,7 +207,7 @@ def uno(seme):
     if nativo:
         p.t[0]='module native auto; '+p.t[0]; p.t[p.inizio]='proc tutto(); '+p.t[p.inizio]; p.t+=['end','tutto()']
     f=os.path.join(cart,p.nome+'.cpl'); open(f,'w').write('\n'.join(p.t)+'\n')
-    c=subprocess.run([os.path.join(os.path.dirname(interprete),'cpl2-comp')]+['--build']*nativo+[f],capture_output=True,text=True,env=dict(os.environ,CPL2_CXXFLAGS='-O0',CPL2_STACK_CHECK='1'))
+    c=subprocess.run([os.path.join(os.path.dirname(interprete),'cpl2-comp')]+['--build']*nativo+[f],capture_output=True,text=True,env=dict(os.environ,CPL2_CXXFLAGS=os.environ.get('CPL2_CXXFLAGS','-O0'),CPL2_STACK_CHECK='1'))
     if c.returncode: return '%s: non si compila: %s'%(f,c.stderr[:300])
     if nativo and not os.path.exists(f[:-4]+'.so'): return f+': manca la libreria'
     e=subprocess.run([interprete,'-c',f[:-4]],capture_output=True,text=True,timeout=300)

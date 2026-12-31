@@ -8,7 +8,7 @@
 #  - i tipi al confine e le eccezioni; --native: i file che non si riscrivono, gli errori;
 #  - gli errori di compilazione elencati in test/native_err.cpl;
 #  - "native auto" (change traduzione-cpp): docs/native/numeri.cpl e test/native_auto.cpl tradotti, con la
-#    stessa uscita dei corpi cpl2; l'impronta; test/native_v2, i file generati di allora; i corpi di
+#    stessa uscita dei corpi cpl2; l'impronta; test/native_v2, i file generati di allora, che si rifiutano; i corpi di
 #    test/native_auto_err.cpl, una volta non traducibili; programmi casuali a seme fisso (traduci_casuali.py, SEMI="1 2 ..." per altri);
 #  - array e dict in "native auto" (change contenitori-cpp): docs/native/contenitori.cpl,
 #    test/native_contenitori.cpl, test/native_v3, programmi casuali (contenitori_casuali.py, SEMIC="...");
@@ -131,8 +131,8 @@ prova() { # prova <nome> <libreria> <atteso senza riserva> <atteso con riserva>
 }
 cp senza.so buona.so
 prova "missing" "" "native library not found: senza.so" "-1"
-prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 5" \
- "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 5
+prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 6" \
+ "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 6
 -1"
 prova "not a cpl2 library" vuota.so "native library senza.so: it is not a cpl2 native library" \
  "con.pcd: note: native library con.so not used: it is not a cpl2 native library
@@ -239,17 +239,22 @@ cd ..
 # native auto (change traduzione-cpp)
 uguale "auto, library" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
 uguale "auto, --no-native" "$(cat uso_numeri.out)" "$("$I" -c --no-native uso_numeri 2>&1)"
-uguale "auto, interface 2" "$(cat uso_numeri.out)" "$("$I" -c v2/uso_numeri 2>&1)"
+# le librerie tradotte prima della change thread-insieme si rifiutano: gira il corpo cpl2, con una nota
+vecchia() { # vecchia <nome> <programma> <uscita> <quante librerie>
+  uguale "$1" "$(cat "$3")" "$("$I" -c "$2" 2> e.txt)"
+  uguale "$1, the note" "$4" "$(grep -c 'not used: it was compiled by an earlier version of cpl2: compile it again with cpl2-comp --build$' e.txt)"
+}
+vecchia "auto, interface 2" v2/uso_numeri uso_numeri.out 1
 uguale "native_auto, library" "$(cat native_auto.out)" "$("$I" -c native_auto 2>&1)"
 uguale "containers, library" "$(cat uso_contenitori.out)" "$("$I" -c uso_contenitori 2>&1)"
 uguale "containers, library, no -c" "$(cat uso_contenitori.out)" "$("$I" uso_contenitori 2>&1)"
 uguale "containers, --no-native" "$(cat uso_contenitori.out)" "$("$I" -c --no-native uso_contenitori 2>&1)"
-uguale "containers, interface 3" "$(cat uso_contenitori.out)" "$("$I" -c v3/uso_contenitori 2>&1)"
+vecchia "containers, interface 3" v3/uso_contenitori uso_contenitori.out 1
 uguale "native_contenitori, library" "$(cat native_contenitori.out)" "$("$I" -c native_contenitori 2>&1)"
 printf 'func int! f(int! n) native auto\n  var array[int!] w := [n]\n  result := w.Len\nend\n' > locale.cpl
 "$C" --native locale.cpl
-uguale "local containers only: interface 2" 1 "$(grep -c '{2,"locale",1,' locale_native.cpp)"
-uguale "containers in a signature: interface 3" 1 "$(grep -c '{3,"contenitori"' contenitori_native.cpp)"
+uguale "local containers only: interface 6" 1 "$(grep -c '{{6,"locale",1,' locale_native.cpp)"
+uguale "containers in a signature: interface 6" 1 "$(grep -c '{{6,"contenitori"' contenitori_native.cpp)"
 sed 's/result \* i/result * i * 1/' numeri.cpl > x
 { echo; echo; cat numeri.cpl; } > y; mv y numeri.cpl; "$C" numeri.cpl
 uguale "moved lines: the library is still good" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
@@ -275,12 +280,82 @@ uguale "objects, examples" "$(cat uso_lista.out)" "$("$I" -c uso_lista 2>&1)"
 uguale "objects, examples, no -c" "$(cat uso_lista.out)" "$("$I" uso_lista 2>&1)"
 uguale "objects, examples, --no-native" "$(cat uso_lista.out)" "$("$I" -c --no-native uso_lista 2>&1)"
 uguale "objects, native_oggetti" "$(cat native_oggetti.out)" "$("$I" -c native_oggetti 2>&1)"
-uguale "objects: interface 4" 1 "$(grep -c '{4,"lista"' lista_native.cpp)"
+uguale "objects: interface 6" 1 "$(grep -c '{{6,"lista"' lista_native.cpp)"
 (cd v4 && "$C" lista.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
-uguale "objects, interface 4" "$(cat uso_lista.out)" "$("$I" -c v4/uso_lista 2>&1)"
+vecchia "objects, interface 4" v4/uso_lista uso_lista.out 2
+# piu' thread insieme (change thread-insieme): una func scritta a mano gira un thread alla volta; un corpo tradotto lungo
+# non ferma gli altri, neanche il GC
+mkdir insieme; cd insieme
+cat > mano.cpl <<'FINE'
+import time
+func int! avanti() native
+func int! sommaPiano(int! n) native auto
+  result := 0
+  for int i := 1 to n
+    result := (result * 31 + i) mod 1000003
+  end
+end
+func int! fibo(int! n) native auto
+  if n < 2
+    result := n
+  else
+    result := fibo(n - 1) + fibo(n - 2)
+  end
+end
+func int! damano(int! n) native auto
+  result := 0
+  for int i := 1 to n
+    result := result + avanti() - avanti() + 1
+  end
+end
+class nodo
+  var any v
+  var any next
+end
+func int! oggetti(int! n) native auto
+  var any t := nil
+  result := 0
+  for int i := 1 to n
+    var nodo x := nodo()
+    x.v := Str(i)
+    x.next := t
+    t := x
+    if i mod 50 = 0
+      t := nil
+    end
+    result := result + 1
+  end
+end
+proc usa(int! n)
+  for int i := 1 to n
+    avanti()
+  end
+end
+FINE
+cat > mano.cpp <<'FINE'
+#include "mano_native.h"
+#include <thread>
+static long conto=0;
+int64_t mano::avanti(){long c=conto;if (c%64==0) std::this_thread::yield();conto=c+1;return conto;}
+FINE
+cat > uso.cpl <<'FINE'
+import mano, time
+Join([start mano.usa(1000), start mano.usa(1000)])
+? mano.avanti()
+var thread[int] a := start mano.sommaPiano(400000000), b := start mano.fibo(40)
+var thread[int] c := start mano.oggetti(100000), d := start mano.damano(5000)
+? c.Result(), " ", d.Result(), " ", a.Finished()
+? a.Result(), " ", b.Result()
+FINE
+"$C" uso.cpl
+uguale "threads, --build" 0 "$("$C" --build mano.cpl 2> e.txt; echo $?)"
+uguale "threads, library" "2001
+100000 0 false
+932882 102334155" "$("$I" -c uso 2>&1)"
+cd ..
 # generatori (change generatori-in-cpp)
 cp "$qui"/test/native_generatori.cpl "$qui"/test/native_generatori.out .
-uguale "generators, --build" "0 7" "$(CPL2_STACK_CHECK=1 "$C" --build native_generatori.cpl 2> e.txt; echo $?) $(grep -c '^module\|{5,"native_generatori"\|"scala","func any\|"pila.con","func any\|"separato","func any\|"firmato","func any\|"lontano","func any\|"tanti","proc' native_generatori_native.cpp)"
+uguale "generators, --build" "0 7" "$(CPL2_STACK_CHECK=1 "$C" --build native_generatori.cpl 2> e.txt; echo $?) $(grep -c '^module\|{{6,"native_generatori"\|"scala","func any\|"pila.con","func any\|"separato","func any\|"firmato","func any\|"lontano","func any\|"tanti","proc' native_generatori_native.cpp)"
 uguale "generators, library" "$(cat native_generatori.out)" "$("$I" -c native_generatori 2>&1)"
 uguale "generators, --no-native" "$(cat native_generatori.out)" "$("$I" -c --no-native native_generatori 2>&1)"
 printf 'module native auto\nfunc int f(any x) generator\n  yield 1\n  yield x\nend\nvar any g := f("a")\n? g.Next()\n? g.Next()\n' > gt.cpl

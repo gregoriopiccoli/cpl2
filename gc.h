@@ -2,6 +2,9 @@
 // Ogni collect: (1) azzera i segni e mette in pila gli oggetti bloccati, (2) marca con una pila esplicita,
 // (3) sweep compattando i sopravvissuti nello stesso vettore.
 #pragma once
+#ifndef GC_MIN_THREAD
+#define GC_MIN_THREAD 100000   // con piu' thread, per ognuno: ogni raccolta li ferma tutti
+#endif
 #include "gccommon.h"
 
 #include <iostream>
@@ -49,14 +52,15 @@ public:
 #ifdef GC_DEBUG
     checkLive();
 #endif
-    return ++locked;
+    return __atomic_add_fetch(&locked,1,__ATOMIC_RELAXED);
   }
   int unlock(){
 #ifdef GC_DEBUG
     checkLive();
 #endif
-    assert(locked>0);
-    return --locked;
+    int n=__atomic_sub_fetch(&locked,1,__ATOMIC_RELAXED);
+    assert(n>=0);
+    return n;
   }
   int lockCnt() const {return locked;}
 #ifdef GC_DEBUG
@@ -86,18 +90,26 @@ public:
   }
 };
 
-class GC {
-  std::vector<GCObject*> objs; // tutti gli oggetti gestiti
-  std::vector<GCObject*> work; // pila della marcatura
+struct Heap {
+  std::vector<GCObject*> objs;
   Pacer pacer;
+  uint64_t allocated=0;
+  bool sporco=false;                   // marcato e non ancora spazzato
+  void* riciclo=nullptr;               // il recycler degli int di questo thread
+};
+inline thread_local Heap* mioHeap=nullptr;
+class GC {
+  std::vector<Heap*> heaps;
+  std::vector<GCObject*> work; // pila della marcatura
   GCStats st;
   int paused=0;
   bool collecting=false;
+  void (*dopoMarca2)()=nullptr;             // i canali che nessuno usa piu' (turni.cpp)
   void (*dopoMarcatura)(Tracer&)=nullptr;   // change done-e-call: puo' salvare oggetti non marcati (marcandoli e bloccandoli)
 
   void mark(){
     // un solo passaggio: i bloccati sono le radici, tutti gli altri partono non marcati
-    for(GCObject* o:objs){
+    for(Heap* h:heaps) for(GCObject* o:h->objs){
       o->marked=o->locked>0;
       if(o->marked) work.push_back(o); // aggiunge agli oggetta da esplorare tutte le radici bloccate
     }
@@ -105,6 +117,7 @@ class GC {
     Tracer t(work);
     svuotaPila(t);
     if(dopoMarcatura) {dopoMarcatura(t);svuotaPila(t);}
+    if(dopoMarca2) dopoMarca2();
   }
   void svuotaPila(Tracer& t){
     while(!work.empty()){
@@ -114,19 +127,19 @@ class GC {
       p->trace(t);
     }
   }
-  void sweep(){
-    // compatta i sopravvissuti all'inizio del vettore, senza allocare
+  public:
+  void sweep(Heap* h){
+    h->sporco=false;
+    std::vector<GCObject*>& objs=h->objs;
+    std::swap(h->riciclo,mioHeap->riciclo);   // gli int liberati tornano al thread che li ha creati
     size_t j=0,n=objs.size();
     for(size_t i=0;i<n;i++){
       GCObject* o=objs[i];
-      if(o->marked)
-        objs[j++]=o;
-      else {
-        o->reclaim();
-        st.freed++;
-      }
+      if(o->marked) objs[j++]=o;
+      else o->reclaim();
     }
     objs.resize(j);
+    std::swap(h->riciclo,mioHeap->riciclo);
   }
 public:
   static GC& get(){static GC g;return g;}
@@ -136,44 +149,61 @@ public:
   GC& operator=(const GC&)=delete;
   ~GC(){ // alla chiusura reclama tutti gli oggetti ancora registrati, così vengono chiamati i distruttori
     collecting=true;
-    for(GCObject* o:objs) o->reclaim();
-    objs.clear();
+    for(Heap* h:heaps) {for(GCObject* o:h->objs) o->reclaim();h->objs.clear();}
   }
+  __attribute__((noinline)) Heap* nuovoHeap(){mioHeap=new Heap();heaps.push_back(mioHeap);return mioHeap;}
   void add(GCObject* o){
-    assert(!collecting && "nessun oggetto gestito va creato dentro trace() o in un distruttore");
-    if(paused==0 && pacer.due()) collect();
-    objs.push_back(o);
-    pacer.added++;
-    st.allocated++;
-    if(objs.size()>st.peakObjects) st.peakObjects=objs.size();
+    Heap* h=mioHeap;
+    if(__builtin_expect(h==nullptr,0)) h=nuovoHeap();
+    if(h->pacer.due() && paused==0) collect(0);
+    h->objs.push_back(o);
+    h->pacer.added++;
   }
-  void collect(int i=0){
+  // gli oggetti di un thread finito passano a un altro heap
+  void unisci(Heap* da,Heap* a){
+    if(da->sporco) sweep(da);
+    if(a->sporco) sweep(a);
+    for(Heap* h:heaps) if(h==a){
+      a->objs.insert(a->objs.end(),da->objs.begin(),da->objs.end());
+      a->pacer.added+=da->pacer.added;
+    }
+    heaps.erase(std::find(heaps.begin(),heaps.end(),da));
+    delete da;
+  }
+  Heap* primo(){return heaps[0];}
+  __attribute__((noinline)) void collect(int i=1){
+    insieme::esclusivo e;
+    if(e.si && i==0 && !mioHeap->pacer.due()) return;     // l'ha appena fatta un altro
     PauseTimer pt(st);
     st.fullCollections++;
+    for(Heap* h:heaps) if(h->sporco) sweep(h);   // di un thread fermo da allora
     collecting=true;
     mark();
-    sweep();
     collecting=false;
-    pacer.afterCollect(objs.size());
+    for(Heap* h:heaps) h->sporco=true;
+    if(i!=0 || !e.si) for(Heap* h:heaps) sweep(h); else sweep(mioHeap);   // gli altri lo fanno quando ripartono
+    if(heaps.size()>1) for(Heap* h:heaps) if(h->pacer.minObjs==GC_MIN_OBJS) h->pacer.minObjs=GC_MIN_THREAD;
+    for(Heap* h:heaps) h->pacer.afterCollect(h->sporco?0:h->objs.size());
   }
-  void collectFull(){collect();}
+  void collectFull(){collect(1);}
   static bool marcato(const GCObject* o){return o->marked;}   // solo dentro dopoMarcatura
   void setDopoMarcatura(void (*f)(Tracer&)){dopoMarcatura=f;}
+  void setDopoMarcatura2(void (*f)()){dopoMarca2=f;}
   void pause(){paused++;}
   void resume(){assert(paused>0);paused--;}
-  int setGCPercent(int p){int old=pacer.percent;pacer.percent=p;pacer.updateLimit(objs.size());return old;}
-  size_t setMinObjs(size_t m){size_t old=pacer.minObjs;pacer.minObjs=m<1?1:m;pacer.updateLimit(objs.size());return old;}
-  size_t size() const {return objs.size();}
+  int setGCPercent(int p){int old=p;return old;}
+  size_t setMinObjs(size_t m){return m;}
+  size_t size() const {size_t n=0;for(Heap* h:heaps) n+=h->objs.size();return n;}
   const GCStats& stats() const {
 #ifdef GC_DEBUG
-    std::cout << "-- stats-- live:" << objs.size() << " peak:" << st.peakObjects << " allocated:" << st.allocated << " freed:" << st.freed  << " limit:" << pacer.limit << std::endl;
+    std::cout << "-- stats-- live:" << size() << " peak:" << st.peakObjects << " allocated:" << st.allocated << " freed:" << st.freed  << " limit:" << pacer.limit << std::endl;
 #endif
     return st;
   }
-  void resetStats(){st=GCStats{};st.peakObjects=objs.size();}
+  void resetStats(){st=GCStats{};}
   void addRecycled(GCObject* o){add(o); /* alternativa ... objs.push_back(o); */}    
   void printLocked(){
-	for(const GCObject* const& o:objs) 
+	for(Heap* h:heaps) for(const GCObject* const& o:h->objs) 
 	  if (o->locked>0)
 	    cout << o->print() << endl;
   }

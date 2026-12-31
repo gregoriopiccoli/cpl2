@@ -66,3 +66,10 @@ Alla fine di `own`, e alla dichiarazione, gli oggetti modificabili raggiunti dal
 #### Scenario: un elemento tolto
 - **WHEN** dentro `own` si esegue `r := righe.Remove(0)`
 - **THEN** dopo `end` `r["a"]` si legge
+
+### Requirement: own su variabili diverse
+Due `own` che non hanno variabili in comune SHALL poter essere eseguiti nello stesso momento da thread diversi, e SHALL NOT farsi aspettare.
+
+#### Scenario: due contatori
+- **WHEN** un thread tiene `own a` durante un calcolo lungo e un altro esegue `own b`
+- **THEN** il secondo esegue il corpo senza aspettare il primo

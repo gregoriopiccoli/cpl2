@@ -429,6 +429,8 @@ chiamata**: porta in C++ il ciclo intero, non il passo del ciclo.
 - Usa gli argomenti solo durante la chiamata.
 - Il C++ non può chiamare cpl2 né leggere le variabili del modulo: passa quello che serve come parametro.
 - Se crei dei thread, aspettali o tienili in C++: cpl2 non ne sa niente.
+- Se il programma cpl2 usa i thread (`start`), le func scritte a mano della stessa libreria girano comunque una alla volta: le tue variabili globali sono al
+  sicuro. Una che dura molto fa aspettare chi ne chiama un'altra della stessa libreria, non gli altri thread.
 - Le variabili `static` durano quanto il processo: la libreria si apre una volta e non si chiude.
 - Per stampare usa `std::cout` con `std::endl`. Meglio però restituire un valore e stampare da cpl2.
 - Un nome cpl2 che in C++ è riservato prende un `_` in fondo: `func int! delete(...)` diventa `delete_`. In cpl2 il
@@ -596,8 +598,7 @@ end
 
 la nota è `c.cpl:1: note: native 'piuUno': 3 of 4 instructions run in the interpreter`.
 
-Il file generato chiede un interprete che conosca la versione 4 dell'interfaccia solo se almeno un corpo usa
-l'interprete, la 5 se fra questi c'è un generatore, e include anche `cpl2_oggetti.h`. In `<modulo>_native.h` quei corpi non ci sono: il tuo C++ non può
+Se almeno un corpo usa l'interprete, il file generato include anche `cpl2_oggetti.h`. In `<modulo>_native.h` quei corpi non ci sono: il tuo C++ non può
 chiamarli.
 
 ### Array e dizionari
@@ -645,8 +646,15 @@ La libreria si compila con lo stesso comando. Con array o dizionari il C++ inclu
 `ankler/unordered_dense.h`, che stanno nella cartella di cpl2 indicata da `-I`.
 
 Una func con un array o un dizionario nella firma si chiama da cpl2 e dalle altre func tradotte, non dal tuo C++: in
-`<modulo>_native.h` al suo posto c'è un commento. Una libreria con queste func chiede un interprete che conosca la
-versione 3 dell'interfaccia; quelle di soli valori semplici vanno anche con uno più vecchio.
+`<modulo>_native.h` al suo posto c'è un commento.
+
+### Le versioni e i thread
+
+Una libreria con `native auto` va con l'interprete della versione per cui è stata tradotta. Se è di una versione precedente l'interprete usa i corpi
+cpl2 e lo dice: `it was compiled by an earlier version of cpl2: compile it again with cpl2-comp --build`. Le librerie di soli corpi scritti a mano
+restano valide.
+
+I corpi tradotti di thread diversi girano insieme. Un ciclo lungo non blocca gli altri: a ogni giro guarda se qualcuno ha bisogno che si fermi un momento.
 
 ### Che cosa è garantito
 

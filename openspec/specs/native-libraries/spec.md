@@ -174,17 +174,19 @@ con una func o proc senza corpo di riserva SHALL NOT essere eseguito, con il mes
 - **THEN** l'uscita è la stessa che con la libreria
 
 ### Requirement: Librerie di versioni precedenti
-Una libreria compilata con una versione precedente dell'interfaccia SHALL continuare a funzionare con un
-interprete più nuovo, senza essere ricompilata. Una versione più nuova di quella conosciuta SHALL essere
-trattata come una libreria che non corrisponde.
+Una libreria di soli corpi scritti a mano, che dichiara la versione 1, SHALL continuare a funzionare senza essere ricompilata. Una libreria delle versioni da 2 a 5, cioè con corpi tradotti da un compilatore di prima, e una di versione più nuova di quella conosciuta SHALL essere trattate come una libreria che non corrisponde.
 
 #### Scenario: versione sconosciuta
 - **WHEN** una libreria dichiara la versione 99 e il modulo ha una func senza corpo di riserva
 - **THEN** l'`import` fallisce con un messaggio che contiene `library version 99`
 
 #### Scenario: una libreria della versione 1
-- **WHEN** una libreria compilata con la versione 1 dell'interfaccia si usa con un interprete che conosce la 2
+- **WHEN** si usa la libreria di `test/native_v1`, compilata con la versione 1 dell'interfaccia
 - **THEN** le sue funzioni danno gli stessi risultati e gli stessi errori di prima
+
+#### Scenario: una libreria tradotta prima
+- **WHEN** si esegue un programma con la libreria di `test/native_v4`
+- **THEN** girano i corpi cpl2, con la stessa uscita, e un avviso su stderr dice `it was compiled by an earlier version of cpl2: compile it again with cpl2-comp --build`
 
 ### Requirement: verify e le func native
 `verify` SHALL trattare una chiamata a un corpo `native` senza riserva come un valore qualunque del tipo
@@ -194,16 +196,6 @@ dichiarato, senza effetti sulle variabili del modulo, e SHALL verificare il corp
 #### Scenario: post usato dal chiamante
 - **WHEN** `func int! P() >> result > 0 native` e un programma esegue `var int! p := P()` e `assert p > 0`
 - **THEN** l'`assert` è `proved` e il `post` di `P` è `not proved`
-
-### Requirement: Versione 2 dell'interfaccia
-Una libreria generata da un modulo con almeno una func o proc `native auto`, e nessuna con un array o un dict nella
-firma, SHALL dichiarare la versione 2
-dell'interfaccia, che porta anche riga e valore di un errore; quella di
-un modulo senza `native auto` SHALL dichiarare la versione 1.
-
-#### Scenario: un modulo senza native auto
-- **WHEN** si esegue `cpl2-comp --native testo.cpl` e nessuna func di `testo` è `native auto`
-- **THEN** la libreria dichiara la versione 1 e funziona anche con un interprete che conosce solo quella
 
 ### Requirement: Contenitori al confine di native auto
 Parametri e risultato di una func, proc o metodo `native auto` SHALL poter avere qualunque tipo, anche un alias, un'unione,
@@ -221,35 +213,16 @@ una classe o un parametro di tipo; i parametri possono essere per referenza (`@`
 - **WHEN** `proc p(int@ x) native auto` ha il corpo `x := x + 1` e si chiama `p(@v)`
 - **THEN** con e senza la libreria `v` aumenta di 1
 
-### Requirement: Versione 3 dell'interfaccia
-Una libreria generata da un modulo in cui la firma di una func o proc `native auto` contiene un array o un dict SHALL
-dichiarare la versione 3 dell'interfaccia. Le altre SHALL dichiarare la 1 o la 2, come prima, e le librerie già compilate
-con quelle versioni SHALL continuare a funzionare.
+### Requirement: Versione 6 dell'interfaccia
+Una libreria con almeno una func o proc `native auto` SHALL dichiarare la versione 6 dell'interfaccia, che permette al codice C++ di fermarsi quando un altro thread lo chiede. Una senza SHALL dichiarare la versione 1. La libreria SHALL NOT dipendere dalle classi C++ interne dell'interprete.
 
-#### Scenario: solo contenitori locali
-- **WHEN** l'unica func `native auto` di un modulo è `primi(int! n)`, che usa un `array[bool]` locale
-- **THEN** la libreria dichiara la versione 2
+#### Scenario: con e senza native auto
+- **WHEN** si esegue `cpl2-comp --native` su `numeri.cpl`, che ha func `native auto`, e su `testo.cpl`, che non ne ha
+- **THEN** la prima libreria dichiara la versione 6, la seconda la 1
 
-#### Scenario: una libreria della versione 2
-- **WHEN** la libreria di `test/native_v2`, generata con la versione 2, si usa con un interprete che conosce la 3
-- **THEN** l'uscita del suo programma non cambia
+### Requirement: Una libreria scritta a mano e i thread
+I corpi C++ scritti a mano della stessa libreria SHALL essere eseguiti da un thread alla volta. Chi aspetta di entrare SHALL NOT fermare gli altri thread.
 
-### Requirement: Versione 4 dell'interfaccia
-Una libreria in cui almeno un corpo `native auto` usa l'interprete SHALL dichiarare la versione 4 dell'interfaccia. Le altre
-SHALL dichiarare la 1, la 2 o la 3, come prima. Le librerie già compilate con quelle versioni SHALL continuare a
-funzionare, e la libreria SHALL NOT dipendere dalle classi C++ interne dell'interprete.
-
-#### Scenario: solo calcoli
-- **WHEN** si esegue `cpl2-comp --native numeri.cpl`
-- **THEN** la libreria dichiara la versione 2 e `numeri_native.cpp` è uguale a quello di prima di questa change
-
-#### Scenario: una libreria della versione 3
-- **WHEN** la libreria di `test/native_v3`, generata con la versione 3, si usa con un interprete che conosce la 4
-- **THEN** l'uscita del suo programma non cambia
-
-### Requirement: Versione 5 per i generatori
-Una libreria con un generatore tradotto SHALL dichiarare la versione 5 dell'interfaccia; le altre SHALL dichiarare la versione di prima. L'interprete SHALL accettare le versioni da 1 a 5.
-
-#### Scenario: solo dove serve
-- **WHEN** si generano due moduli `native auto` che usano oggetti, uno solo con un generatore
-- **THEN** il suo raccordo dichiara la versione 5 e l'altro la 4
+#### Scenario: due thread nella stessa libreria
+- **WHEN** due thread chiamano insieme una func `native` che incrementa una variabile globale del C++, mille volte ognuno
+- **THEN** alla fine la variabile vale 2000

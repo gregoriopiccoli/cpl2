@@ -29,6 +29,23 @@
 #include <utility>
 namespace cpl2 { namespace rt {
 
+// i thread insieme (change thread-insieme): a ogni giro di un ciclo, e all'inizio di un corpo che ne chiama altri
+inline const cpl2_stop nessuno={0,nullptr,nullptr,nullptr};
+inline void giro(const cpl2_stop* f){
+#ifdef __GNUC__
+  if (__builtin_expect(__atomic_load_n(&f->wanted,__ATOMIC_RELAXED)!=0,0)) f->wait();
+#else
+  if (*(const volatile int32_t*)&f->wanted!=0) f->wait();
+#endif
+}
+// intorno a un corpo scritto a mano chiamato da uno tradotto
+struct aMano {
+  const cpl2_stop* f;
+  const cpl2_library* l;
+  aMano(const cpl2_stop* ff,const cpl2_library* ll):f{ff},l{ll}{if (f->enter!=nullptr) f->enter(l);}
+  ~aMano(){if (f->leave!=nullptr) f->leave(l);}
+};
+
 // un valore che puo' essere nil
 template<class T> struct nv {
   bool ok=false;

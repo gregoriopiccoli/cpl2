@@ -3,8 +3,9 @@
 Un **thread** esegue una func o una proc mentre il resto del programma va avanti. Serve quando si aspetta: due programmi lanciati, la risposta di un
 altro computer, una pipe da scrivere mentre se ne legge un'altra.
 
-I thread di cpl2 vanno **a turno**: il codice cpl2 lo esegue uno alla volta. Chi aspetta qualcosa da fuori lascia il turno agli altri, quindi le
-attese si sovrappongono e i programmi lanciati usano tutti i core; due calcoli scritti in cpl2 invece durano quanto uno dopo l'altro.
+Serve anche a fare prima: i thread di cpl2 girano **insieme**, uno per core. Quattro calcoli lanciati con `start` durano quasi quanto uno solo, se il
+computer ha quattro core liberi. Fra due thread che non si aspettano l'ordine non è prevedibile, e può cambiare da una volta all'altra: quando conta, si
+usa `Join`, `own` o un canale.
 
 Ogni blocco `cpl2` di questo manuale è un programma intero, e il blocco `output` che lo segue è quello che stampa con
 `./cpl2 -c`.
@@ -25,7 +26,8 @@ Ogni blocco `cpl2` di questo manuale è un programma intero, e il blocco `output
 12. La fine del programma
 13. `verify`
 14. Regole in breve
-15. Cosa non c'è ancora
+15. Quanto si guadagna
+16. Cosa non c'è ancora
 
 ---
 
@@ -608,7 +610,7 @@ coda piena di lavoro il canale è anche molto più svelto di `own ... when`, per
 
 ## 11. Pipe e programmi
 
-Mentre aspettano una pipe, un programma, un socket o `time.Sleep`, i thread lasciano il turno. Per leggere insieme le uscite di più programmi se ne usa uno
+Mentre aspettano una pipe, un programma, un socket o `time.Sleep`, i thread non occupano un core. Per leggere insieme le uscite di più programmi se ne usa uno
 per ciascuna:
 
 ```cpl2
@@ -703,13 +705,52 @@ momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
 - `start` e `own` non si usano in una func pura né in un contratto; `yield` non si usa in `own`.
 - Un thread si stampa `<thread m.f>`. `Clone` lo condivide, `Save` lo rifiuta, e si può passare a un altro thread.
 - Con `native auto` si traducono in C++ anche le func con `start` e `own`. Prendere e lasciare la variabile costa come prima; vanno più veloci i calcoli.
-  Un corpo tradotto in C++ tiene il turno finché non chiama l'interprete.
-- Il turno si cambia nelle attese e, ogni pochi millisecondi, fra una riga e l'altra: una riga sola che dura molto non lo lascia.
+- I thread girano insieme. L'ordine di quello che fanno due thread che non si aspettano non è prevedibile; il testo di un `?` esce sempre intero.
+- Le func `native` con il corpo C++ scritto a mano girano un thread alla volta per libreria; quelle tradotte (`native auto`) girano insieme.
 
-## 15. Cosa non c'è ancora
+## 15. Quanto si guadagna
 
-- I thread insieme, che userebbero più core per i calcoli scritti in cpl2 (`parllelism.cpl`, 14.6). Le regole sono già quelle: i programmi non
-  cambieranno.
+Secondi misurati su un computer con 8 core; il lavoro totale è lo stesso, diviso fra i thread.
+
+| | senza thread | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| calcoli | 0,54 | 0,58 | 0,31 | 0,16 | 0,10 |
+| oggetti e array | 1,09 | 1,20 | 0,72 | 0,42 | 0,30 |
+| stringhe e dizionari | 0,66 | 0,72 | 0,44 | 0,25 | 0,19 |
+| un `own` ogni 1.000 giri | 0,15 | 0,17 | 0,10 | 0,06 | 0,05 |
+| un `own` ogni 10 giri | 0,16 | 0,17 | 0,12 | 0,32 | 0,44 |
+
+- Chi crea molti oggetti guadagna meno di chi calcola: ogni tanto tutti i thread si fermano insieme per liberare la memoria. Per fermarsi di rado ne usano
+  anche di più: nelle prove 57 MB con 8 thread, 16 senza.
+- Prendere la stessa variabile con `own` di continuo **rallenta**: con uno ogni 10 giri 8 thread fanno peggio di uno. Si accumula in una variabile locale
+  e si usa `own` una volta alla fine, o si dà il risultato con `Result`:
+
+```cpl2
+func int! conta(int! da, int! a)
+  result := 0
+  for int i := da to a
+    if i mod 7 = 0
+      result := result + 1
+    end
+  end
+end
+
+var array[thread[int]] tt := [start conta(1 + k * 25000, (k + 1) * 25000) for each int! k in [0, 1, 2, 3]]
+var int! somma := 0
+for each thread[int] t in tt
+  somma := somma + t.Result()
+end
+? somma
+```
+```output
+14285
+```
+
+- Lanciare un thread costa: conviene per lavori di almeno qualche millisecondo.
+- Un `const` si legge da tutti i thread insieme, senza copiarlo e senza `own`.
+
+## 16. Cosa non c'è ancora
+
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
 - `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.

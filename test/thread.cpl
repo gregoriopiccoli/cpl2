@@ -15,9 +15,9 @@ while tt.Len > 0
   ? x
 end
 proc male(array[int] a)
-  ? a.Len
+  var int n := a.Len
   a.Append(1)
-  raise("ko")
+  raise("ko " + Str(n))
 end
 var array[int] a := [1, 2, 3]
 var any b := a

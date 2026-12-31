@@ -26,6 +26,16 @@ __declspec(dllimport) unsigned long __stdcall GetLastError(void);
 #include <dlfcn.h>
 #endif
 
+// i thread insieme (change thread-insieme): wanted e le funzioni in turni.cpp
+static cpl2_stop theSosta={0,nullptr,nullptr,nullptr};
+// un corpo scritto a mano non sa niente dei thread: di una libreria ne gira uno alla volta. nullptr: non serve
+static std::mutex& lucchettoDi(const cpl2_library* l){
+  static std::mutex m;
+  static std::map<const cpl2_library*,std::mutex> tutti;
+  std::lock_guard<std::mutex> g(m);
+  return tutti[l];
+}
+
 struct libreriaNativa {
   const cpl2_library* tabella=nullptr;   // nullptr: manca o non e' utilizzabile
   bool manca=false;                      // il file non c'e'
@@ -65,7 +75,12 @@ __attribute__((noinline,cold)) static libreriaNativa libreriaCarica(const std::f
   if (t==nullptr) l.errore="it is not a cpl2 native library";
   else if (t->version<1 || t->version>CPL2_NATIVE_VERSION)
 	l.errore="library version "+std::to_string(t->version)+", this interpreter knows up to "+std::to_string(CPL2_NATIVE_VERSION);
-  else l.tabella=t;
+  else if (t->version>1 && t->version<6)
+	l.errore="it was compiled by an earlier version of cpl2: compile it again with cpl2-comp --build";
+  else {
+	l.tabella=t;
+	if (t->version>=6) *reinterpret_cast<const cpl2_library6*>(t)->stop=&theSosta;
+  }
   return l;
 }
 

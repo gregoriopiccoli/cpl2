@@ -1,10 +1,11 @@
 #!/bin/bash
 # Ogni fixture completa di test/ gira importata da un programma in cui altri thread lavorano senza sosta (change
-# thread-a-turno): l'uscita deve restare la sua. Trova uno stato globale che filo::scambia non sa.
+# thread-a-turno e thread-insieme): l'uscita deve restare la sua. Trova uno stato globale che non e' thread_local.
 #   ./thread_parassiti.sh <interprete> <cartella> [<fixture>...]
-# Fuori leggi (i test girano solo nel programma principale) param_mod (gli argomenti) e thread_own
-# (prova "all threads are waiting"). Con tutte ci vogliono una decina di minuti.
-# L'interprete che serve e' compilato con -DTURNO_A_OGNI_RIGA; accanto ci deve essere cpl2-comp.
+# Fuori leggi (i test girano solo nel programma principale), param_mod (gli argomenti), thread_own, thread_generatori e
+# native_own (provano "all threads are waiting", che qui non succede mai), import_se_stesso e var_default (il nome del
+# modulo, qui cambiato). Con tutte ci vogliono una decina di minuti.
+# L'interprete che serve e' compilato con -DSOSTA_A_OGNI_RIGA; accanto ci deve essere cpl2-comp.
 interprete=$(realpath "$1"); mkdir -p "$2"; cart=$(realpath "$2"); shift 2
 cd "$(dirname "$0")/test" || exit 1
 cp -- *.cpl "$cart"
@@ -87,6 +88,6 @@ prova(){
   rm -rf "$cart/d_$x"
 }
 export -f prova; lib=$(realpath ../lib); export cart interprete lib
-if [ $# -gt 0 ]; then printf '%s\n' "$@"; else for f in *.out; do echo "${f%.out}"; done | grep -vx 'leggi\|param_mod\|thread_own'; fi | xargs -P 6 -I{} bash -c 'prova {}' > "$cart/esiti"
+if [ $# -gt 0 ]; then printf '%s\n' "$@"; else for f in *.out; do echo "${f%.out}"; done | grep -vx 'leggi\|param_mod\|thread_own\|thread_generatori\|native_own\|import_se_stesso\|var_default'; fi | xargs -P 6 -I{} bash -c 'prova {}' > "$cart/esiti"
 grep -v "^ok" "$cart/esiti"
 echo "thread_parassiti: $(grep -c '^ok' "$cart/esiti") uguali, $(grep -vc '^ok' "$cart/esiti") diversi"

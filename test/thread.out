@@ -8,10 +8,8 @@ fine a
 26 the value was handed over to a thread at thread:24
 31 the value was handed over to a thread at thread:24
 0
-3
-20 ko
-0
-20 ko
+20 ko 3
+20 ko 0
 48 start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
 1: 65 pre: k deve essere positivo
 2: 67 too many parameters calling conPre

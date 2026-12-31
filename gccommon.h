@@ -17,6 +17,17 @@
 #define GC_MIN_OBJS 5000 // 10000
 #endif
 
+// il momento esclusivo (change thread-insieme): gli altri thread sono fermi. Le funzioni sono in turni.cpp; nullptr finche' il
+// programma non lancia thread. Entrare e' un punto dove il GC puo' passare, uscire no
+namespace insieme {
+inline void (*entra)()=nullptr;
+inline void (*esce)()=nullptr;
+struct esclusivo {
+  bool si;
+  esclusivo():si{entra!=nullptr}{if (__builtin_expect(si,0)) entra();}
+  ~esclusivo(){if (__builtin_expect(si,0)) esce();}
+};
+}
 namespace gc {
 
 struct GCStats {

@@ -584,9 +584,16 @@ static void unisci(int l){
 	}
 	for(int x=0;x<nVars;x++) if (vnil[x] && !L->nil[x]) {L->nil[x]=1;cambiato=1;}
 }
+static int quiPc=0;                                    // l'istruzione che si sta traducendo
+// un salto all'indietro e' un giro di un ciclo: li' ci si ferma, se un altro thread lo chiede (change thread-insieme)
+static int indietro(int l){
+	for(int i=quiPc-1;i>=0;i--) if (theP[i].cod==P_LABEL && atoi(theP[i].op)==l) return 1;
+	return 0;
+}
 static void vai(int l){
 	etic* L=labDi(l);
 	if (!L->usata) {L->usata=1;cambiato=1;}
+	if (indietro(l)) scrivi("cpl2::rt::giro(cpl2_ferma);");
 	scrivi(tf("goto L%d;",l));
 }
 static void salta(int l){unisci(l);vai(l);vivo=0;}
@@ -1518,6 +1525,7 @@ static void istruzione(int i,int fine,int daFunc){
 static void percorri(int da,int fine,int daFunc){
 	for(int i=da;i<fine;i++) {
 		int c=theP[i].cod;
+		quiPc=i;
 		if (c==P_LINE) {riga=atoi(theP[i].op);continue;}
 		if (c==P_LABEL) {atterra(atoi(theP[i].op));continue;}
 		if (vivo) istruzione(i,fine,daFunc);
@@ -1570,6 +1578,7 @@ static const char* componi(nativa* x,const char* ris){
 	for(int k=0;k<MAX_PILA_T;k++) for(int t=0;t<4;t++) for(int n=0;n<2;n++)
 		if (slotUsato[k][t][n]) aggiungi(&b,tf("  %s s%d_%s%c{};\n",cTn("ifbs"[t],n),k,n?"n":"","ifbs"[t]));
 	for(int i=0;i<nSlotC;i++) aggiungi(&b,tf("  %s s%d_%s{};\n",theSlotC[i].tipo,theSlotC[i].k,theSlotC[i].nome));
+	if (corpo.t && strstr(corpo.t,"cpl2_tr::checked::")) aggiungi(&b,"  cpl2::rt::giro(cpl2_ferma);\n");   // una ricorsione non ha cicli
 	if (corpo.t) aggiungi(&b,corpo.t);
 	aggiungi(&b,"}\n");
 	return tieni(b.t);
@@ -1631,7 +1640,7 @@ static const char* traduciContratti(int k,const char* ns){
 			else {
 				a="";
 				for(int j=0;j<x->n;j++) a=tf("%s%scpl2::rt::opt(p_%s)",a,j?",":"",x->parm[j]);
-				a=tf("cpl2::rt::in(%d,[&]{return ::%s::%s(%s);})",riga,ns,nomeCpp(x->nome,n),a);
+				a=tf("cpl2::rt::in(%d,[&]{cpl2::rt::aMano g(cpl2_ferma,cpl2_native_library());return ::%s::%s(%s);})",riga,ns,nomeCpp(x->nome,n),a);
 			}
 			if (vResult>=0) {
 				if (!vars[vResult].nv) {vars[vResult].nv=1;cambiato=1;}

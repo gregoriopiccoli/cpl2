@@ -1,6 +1,6 @@
-// Le attese con piu' thread (change thread-a-turno). Un thread alla volta esegue p-code: chi aspetta qualcosa da fuori
-// (un canale, un programma, un socket, un tasto, il tempo) lascia il turno e lo riprende prima di tornare. Mentre non ha
-// il turno non tocca niente di condiviso: solo i descrittori che ha gia' in mano. Finche' il programma non lancia thread
+// Le attese con piu' thread (change thread-a-turno e thread-insieme). Il GC ha bisogno che tutti siano fermi: chi aspetta qualcosa da fuori
+// (un canale, un programma, un socket, un tasto, il tempo) si mette fra i fermi (lascia) e torna fra chi lavora prima di uscire (riprendi). Fino
+// ad allora non tocca niente di condiviso: solo i descrittori che ha gia' in mano. Finche' il programma non lancia thread
 // lascia vale nullptr e le attese sono quelle di sempre. Lo usano sistema.cpp, rete.cpp, terminale.cpp e l'interprete
 #ifndef ATTESA_H
 #define ATTESA_H

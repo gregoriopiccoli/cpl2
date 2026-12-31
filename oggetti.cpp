@@ -401,3 +401,4 @@ FREDDA static int32_t oggFinish(void* ctx){
 }
 static cpl2_objects theOggettiNativi={nullptr,oggStep,oggFault,oggPush,oggPushObject,oggDrop,oggSink,oggAt,oggSize,oggTake,oggSelf,
   oggArgument,oggLocal,oggVariable,oggStore,oggGet,oggGetObject,oggSet,oggSetObject,oggMethod,oggBind,oggCall,oggElement,oggCaught,oggCaughtEnd,oggFinish};
+static void nilNativo(){theOggettiNativi.nil=theNil.get();}
