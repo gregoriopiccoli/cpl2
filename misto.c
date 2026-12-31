@@ -59,7 +59,9 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_DATE_TYPE: case P_DATETIME_TYPE: case P_TIME_TYPE: case P_ANY_TYPE: *push=1; return 1;
 	case P_ARRAY: case P_TUPLE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_PROC_TYPE: *pop=n;*push=1; return 1;
 	case P_DICT: *pop=2*n;*push=1; return 1;
-	case P_THREAD_TYPE: *pop=n;*push=1; return 1;                  // change thread-a-turno: un corpo con own non arriva qui
+	case P_THREAD_TYPE: *pop=n;*push=1; return 1;                  // change thread-a-turno
+	case P_OWN: case P_ENDOWN: return 1;
+	case P_OWN_WHEN: *pop=1; return 1;
 	case P_START: *pop=n+1;*push=1; return 1;
 	case P_CALL: case P_FUNC_TYPE: case P_GENERIC_INST: case P_MULTISLICE: *pop=n+1;*push=1; return 1;
 	case P_MULTISTORESLICE: *pop=n+2;*push=1; return 1;
@@ -867,6 +869,27 @@ static void apriTry(int i){
 }
 static void verso(int l){unisci(l);vai(l);vivo=0;}
 
+// --- own (change own-in-cpp): prende le variabili fuori da un try, che dentro ha la condizione e il corpo
+
+static int fineOwn(int i){                             // l'ENDOWN di OWN i: un own non ne contiene altri
+	while (++i<nP && theP[i].cod!=P_ENDOWN);
+	return i;
+}
+static int inizioWhen(int i){return 1000000+atoi(theP[i].op);}      // un'etichetta che nel p-code non c'e': la condizione si riprova
+static int theOwn=-1;                                  // quello aperto
+static void apriOwn(int i){
+	usaFrame=1;nPassi++;
+	scrivi(tf("m.passo(%d);",theK[i]));
+	scrivi("try {");
+	theOwn=i;
+	if (atoi(strchr(theP[i].op,' '))) atterra(inizioWhen(i));
+}
+static void chiudiOwn(int i){                          // anche se non ci si arriva
+	if (vivo) {nIstr++;nPassi++;scrivi(tf("m.passo(%d);",theK[i]));}
+	scrivi("} catch (...) { m.interrotto(); throw; }");
+	theOwn=-1;
+}
+
 // --- il giro sulle istruzioni
 
 static void leggiGiro(voce* it){                        // dopo un FOREACH_NEXT: le variabili C++ dal frame
@@ -1065,6 +1088,13 @@ static void istruzioneM(int i,int fine,int daFunc){
 		vivo=0;
 		return;
 	case P_TRY: apriTry(i); return;
+	case P_OWN: apriOwn(i); return;
+	case P_OWN_WHEN:
+		inPila(sp-1);
+		sp--;
+		usaFrame=1;nPassi++;
+		saltaSe(tf("m.salta(%d)",theK[i]),inizioWhen(theOwn));
+		return;
 	case P_ENDCATCH:
 		scrivi("m.fineCatch(1);");
 		st[sp-1].h=NULL;
@@ -1117,11 +1147,13 @@ static void percorriM(int da,int fine,int daFunc){
 			dopoErrore(t);
 			continue;
 		}
+		if (c==P_ENDOWN) {chiudiOwn(i);continue;}
 		if (vivo) {
 			if (c!=P_POP) nIstr++;
 			istruzioneM(i,fine,daFunc);
 			if (provaPila && vivo && !thePos[thisNat].diretta && !contrattiM) scrivi(tf("m.altezza(%d,%d);",sopraO(0),riga));
 		} else if (c==P_TRY) i=fineTry(i);
+		else if (c==P_OWN) i=fineOwn(i);
 		if (c==P_WITH_TYPE) i=fineWith(i);
 	}
 }

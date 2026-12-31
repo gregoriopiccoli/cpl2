@@ -1,0 +1,137 @@
+module native auto
+-- own in corpi tradotti in C++ (change own-in-cpp): thread_test.sh confronta l'uscita con e senza la libreria
+var int n := 0 shared
+var array[int] coda := [] shared
+var array[dict[int]] righe := [{"a": 1}, {"a": 2}] shared
+class C
+  var int x := 1
+  proc sposta(int! k)
+    own n
+      n := n + x * k
+      x := x + 1
+    end
+  end
+end
+proc conta(int! giri)
+  for int i := 1 to giri
+    own n
+      n := n + 1
+    end
+  end
+end
+proc lavora(int! chi)
+  var bool! avanti := true
+  var int! fatti := 0
+  while avanti
+    var int k := 0
+    own coda when (coda.Len > 0 and
+                  coda[0] <> 99)
+      k := coda.Remove(0)
+    end
+    if k = 0
+      avanti := false
+    else
+      fatti := fatti + k
+      own n
+        n := n + k
+      end
+    end
+  end
+end
+func str! errori(int! come)
+  var int! s := 0
+  try
+    own n, righe
+      s := s + 1
+      if come = 1
+        raise(7, "ko")
+      elseif come = 2
+        s := s div (s - 1)
+      elseif come = 3
+        ? righe[5]
+      elseif come = 4
+        annidata()
+      else
+        s := s + n
+      end
+    end
+  catch (error e)
+    result := Str(e.Line()) + " " + e.Message() + " " + Str(s)
+  finally
+    own n
+      n := n + 1
+    end
+  end
+  if result = nil
+    result := "bene " + Str(s)
+  end
+end
+proc annidata()
+  own coda
+    ? "mai"
+  end
+end
+proc tiene()
+  var dict[int] letta, tolta
+  own righe
+    letta := righe[0]
+    tolta := righe.Remove(1)
+  end
+  ? tolta["a"]
+  try
+    ? letta["a"]
+  catch (error e)
+    ? e.Line(), " ", e
+  end
+end
+proc cond(int k)
+  try
+    own coda when 10 div k > 0
+      ? "ok"
+    end
+  catch (error e)
+    ? e.Line(), " ", e
+  end
+end
+proc fermi()
+  try
+    own coda when coda.Len > 1000
+      ? "mai"
+    end
+  catch (error e)
+    ? e.Line(), " ", e
+  end
+end
+Join([start conta(1000) for each int i in [1, 2, 3, 4]])
+own n
+  ? n
+end
+var array[thread] tt := [start lavora(i) for each int i in [1, 2, 3]]
+for int i := 1 to 20
+  own coda
+    coda.Append(i)
+  end
+end
+own coda
+  for int i := 1 to 3
+    coda.Append(0)
+  end
+end
+Join(tt)
+own n
+  ? n
+end
+for int i := 0 to 4
+  ? errori(i)
+end
+tiene()
+cond(0)
+cond(3)
+fermi()
+var C c := C()
+c.sposta(5)
+c.sposta(5)
+? c.x
+own n
+  ? n
+end

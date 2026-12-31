@@ -1,0 +1,5 @@
+- [x] 1.1 Interprete: `own` in tre passi, usati anche dall'interprete
+- [x] 1.2 Traduttore: `own`, `when`, errori; tolta l'eccezione nel compilatore
+- [x] 1.3 Prove: casi scritti, programmi casuali tradotti contro il modello, sanitizer
+- [x] 1.4 Manuali e `AGENTS.md`
+- [ ] 1.5 Prova su Windows

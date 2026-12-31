@@ -1,9 +1,19 @@
+import time
 
 func int! fib(int! n) native auto
   if n<2
     result:=1
   else
     result:=fib(n-1)+fib(n-2)
+  end
+end
+
+func int! fibp(int! n) native auto
+  if n<2
+    result:=1
+  else
+    var thread[int] t1:=start fibp(n-1), t2:=start fibp(n-2)
+    result:=t1.Result()+t2.Result()
   end
 end
 
@@ -24,3 +34,11 @@ end
 --? 'fib(30)=',fib(30)
 ? 'fib(32)=',fib(32)
 --? 'fib(34)=',fib(34)
+
+/*
+var int s
+s:=time.Milliseconds()
+? 'fib(32)=',fib(32),' ',time.Milliseconds()-s,' ms.'
+s:=time.Milliseconds()
+? 'fibp(32)=',fibp(32),' ',time.Milliseconds()-s,' ms.'
+*/

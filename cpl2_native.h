@@ -84,7 +84,8 @@ typedef struct cpl2_site {             // un punto del C++ che usa un membro: l'
 enum { CPL2_KEEP=0, CPL2_DROP=1, CPL2_MESSAGE=2 };   // il valore resta sulla pila o no; what e' tutto il messaggio
 typedef struct cpl2_objects {
   cpl2_object nil;
-  // esegue l'istruzione k del corpo (contate senza le LINE): 0, 1 se ha saltato, -1 con un errore
+  // esegue l'istruzione k del corpo (contate senza le LINE): 0, 1 se ha saltato, -1 con un errore. k < 0: un errore ha
+  // interrotto il corpo di own, che si chiude; l'errore resta quello
   int32_t (*step)(void* ctx,int32_t k);
   void (*fault)(void* ctx,int32_t line);                          // line > 0: la riga di un errore che non ne ha una
   // la pila; below: quanti valori restano sopra

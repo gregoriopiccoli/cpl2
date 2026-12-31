@@ -149,6 +149,9 @@ struct filoFermato {};                                     // un thread secondar
 static void soloPrincipale(const string& modulo,const string& nome,bool pura);
 static void testaFinita(interp& in);
 static bool dafermare();
+class pcode;
+static void passoOwn(interp& in,const pcode& p);           // change own-in-cpp
+static void ownInterrotto(interp& in);
 class obj;
 static void localeDiModulo(obj* o,int intern);
 static void variabileDiClasse(const classObj* c,int intern);

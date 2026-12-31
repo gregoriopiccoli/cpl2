@@ -22,6 +22,7 @@ struct M {
   void passo(int k){se(o->step(x,k),0);}
   bool salta(int k){int r=o->step(x,k);se(r,0);return r!=0;}
   [[noreturn]] void mai(){via(0);}
+  void interrotto(){o->step(x,-1);}    // in un catch(...): chiude own, poi l'errore prosegue
 
   // la pila dell'interprete; sotto: quanti valori restano sopra
   template<class T> void metti(const T& v,int sotto){cpl2_value y=valore(v);o->push(x,&y,sotto);}

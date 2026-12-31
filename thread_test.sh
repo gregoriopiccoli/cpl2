@@ -6,7 +6,8 @@ qui=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 interprete=$(realpath "${1:-$qui/cpl2}")
-(cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; echo $? > casuali.rc) &
+(cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; r=$?
+  python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; echo $((r+$?)) > casuali.rc) &
 cd "$tmp" && python3 - "$qui" "$interprete" <<'FINE'
 import os, signal, subprocess, sys, time
 QUI, INT = sys.argv[1], sys.argv[2]
@@ -80,17 +81,19 @@ c, o, e = lancia('-b', 'p'); esito('-b', (0, ''), (c, e))
 prova('test', 'func int f(int k)\n  var thread[int] t := start g(k)\n  result := t.Result()\nend\nfunc int g(int k)\n  result := k + 1\nend\ntest f(1) = 2\n', '', 'test: 1 passed, 0 failed\n', 0, ('-l',))
 
 # --- corpi tradotti: la stessa uscita con il C++ e senza, anche quando il programma si ferma
-N = open(QUI + '/test/native_thread.cpl').read()
-compila('nat', N)
-primo = lancia('-c', '--no-native', 'nat')
-primo = (primo[0], primo[1].replace('nat:', 'native_thread:'), primo[2])
-esito('native, atteso', (0, open(QUI + '/test/native_thread.out').read(), ''), primo)
-b = subprocess.run([QUI + '/cpl2-comp', '--build', 'nat.cpl'], capture_output=True, text=True)
-esito('native, compilato', (0, True), (b.returncode, "native 'conta' uses 'own': it runs in the interpreter" in b.stderr))
-c, o, e = lancia('-c', 'nat'); esito('native', primo, (c, o.replace('nat:', 'native_thread:'), e))
+for x in ('native_thread', 'native_own'):
+    compila(x, open(QUI + '/test/' + x + '.cpl').read())
+    primo = lancia('-c', '--no-native', x)
+    esito(x + ', atteso', (0, open(QUI + '/test/' + x + '.out').read(), ''), primo)
+    b = subprocess.run([QUI + '/cpl2-comp', '--build', x + '.cpl'], capture_output=True, text=True)
+    esito(x + ', compilato', (0, True, 'm.interrotto()' in open(x + '_native.cpp').read()), (b.returncode, os.path.exists(x + '.so'), True))
+    esito(x, primo, lancia('-c', x))
 compila('nf', 'module native auto\nimport time\nproc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n')
 subprocess.run([QUI + '/cpl2-comp', '--build', 'nf.cpl'], capture_output=True)
 esito('native, il principale si ferma', (1, '', 'nf:13: basta\n'), lancia('-c', 'nf'))
+compila('na', 'module native auto\nimport time\nvar array[int] c := [] shared\nproc p()\n  try\n    own c when c.Len > 0\n      ? "mai"\n    end\n  finally\n    ? "mai"\n  end\nend\nstart p()\ntime.Sleep(10)\nraise(1, "basta")\n')
+subprocess.run([QUI + '/cpl2-comp', '--build', 'na.cpl'], capture_output=True)
+esito('native, fermato mentre aspetta in own', (True, 1, '', 'na:15: basta\n'), (os.path.exists('na.so'), *lancia('-c', 'na')))
 print(f'thread_test: {passati} passed, {falliti} failed', file=sys.stderr)
 sys.exit(1 if falliti else 0)
 FINE

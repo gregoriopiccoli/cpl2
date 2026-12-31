@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # Programmi casuali con i thread (change thread-a-turno), confrontati con un modello in Python:
-#   thread_casuali.py <primo seme> <quanti> <directory> <interprete> [<verify>]
+#   thread_casuali.py <primo seme> <quanti> <directory> <interprete> [<verify>|-] [nativo]
 # Il principale crea array annidati, altri nomi per lo stesso oggetto, thread, own; i thread cambiano gli array che ricevono e
 # le variabili shared, in modo che il risultato non dipenda da chi arriva prima. Il modello esegue il thread allo start e
 # sa quali oggetti sono stati ceduti: chi li usa ancora deve ricevere l'errore, con la riga dello start o dell'own. Con verify
-# nessun assert dichiarato proved puo' essere quello che si ferma.
+# nessun assert dichiarato proved puo' essere quello che si ferma. Con nativo il programma sta tutto in una proc tradotta in C++
+# (change own-in-cpp): le righe restano quelle.
 import random,subprocess,sys,os,re
 from concurrent.futures import ThreadPoolExecutor
 primo,quanti,cart,interprete=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],os.path.abspath(sys.argv[4])
-verify=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 else None
+verify=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 and sys.argv[5]!='-' else None
+nativo='nativo' in sys.argv[6:]
 qui=os.path.dirname(os.path.abspath(__file__))
 os.makedirs(cart,exist_ok=True)
 
@@ -202,9 +204,12 @@ def copia(v,f=None):
 def uno(seme):
     p=Prog(seme)
     if p.genera()=='salta': return None
+    if nativo:
+        p.t[0]='module native auto; '+p.t[0]; p.t[p.inizio]='proc tutto(); '+p.t[p.inizio]; p.t+=['end','tutto()']
     f=os.path.join(cart,p.nome+'.cpl'); open(f,'w').write('\n'.join(p.t)+'\n')
-    c=subprocess.run([os.path.join(os.path.dirname(interprete),'cpl2-comp'),f],capture_output=True,text=True)
+    c=subprocess.run([os.path.join(os.path.dirname(interprete),'cpl2-comp')]+['--build']*nativo+[f],capture_output=True,text=True,env=dict(os.environ,CPL2_CXXFLAGS='-O0',CPL2_STACK_CHECK='1'))
     if c.returncode: return '%s: non si compila: %s'%(f,c.stderr[:300])
+    if nativo and not os.path.exists(f[:-4]+'.so'): return f+': manca la libreria'
     e=subprocess.run([interprete,'-c',f[:-4]],capture_output=True,text=True,timeout=300)
     a,b=e.stdout.split('\n')[:-1],p.out
     def uguali(x,y):

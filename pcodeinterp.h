@@ -689,6 +689,7 @@ class pcodeOwn: public pcode {                             // "<fine> <1|0> a b"
   vector<int> nomi;
 public:
   explicit pcodeOwn(const string& s);
+  void prendi(interp& in) const;                           // solo la prima parte: i corpi tradotti (passoOwn)
   virtual string print() const override {return string(pcodetxt[P_OWN])+" "+op;}
   virtual void exec(interp& interpreter) const override;
 };

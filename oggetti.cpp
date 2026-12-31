@@ -49,12 +49,14 @@ extern "C" {
 FREDDA static int32_t oggStep(void* ctx,int32_t k){
   esitoMisto& e=mistoDi(ctx);
   interp& in=*e.in;
+  if (k<0) {ownInterrotto(in);return 0;}                   // un errore dentro own (change own-in-cpp): resta quello in volo
   int pc=(*e.pcs)[(size_t)k];
   in.pc=pc;
   try {
 	if (theSecondario && dafermare()) throw filoFermato{};   // anche dopo un catch del C++ (change thread-a-turno)
 	const pcode& p=(*in.prg)[pc];
 	if (scritturaControllata(in,p)) {checkAcceso c(true);p.exec(in);}
+	else if (p.getCode()>=P_OWN && p.getCode()<=P_ENDOWN) passoOwn(in,p);
 	else {
 	  const int c=p.getCode();
 	  obj* sotto=c==P_LOADX?in.stack[in.sp]:nullptr;

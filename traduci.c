@@ -190,6 +190,7 @@ static void hashFunz(int k,elenco* visti,int soloContratti){
 			hashS(tf("%d%s",ordine(&etichette,tf("%.*s",(int)strcspn(op," "),op)),op+strcspn(op," ")));
 			continue;
 		}
+		if (c==P_OWN) {hashS(op+strcspn(op," "));continue;}   // change own-in-cpp: senza l'etichetta
 		if (c==P_STATE && op[0]=='-') {                   // la riga dello switch state non conta
 			hashS("-");
 			continue;

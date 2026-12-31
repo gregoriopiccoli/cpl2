@@ -625,7 +625,6 @@ typedef struct scope {
 	char* osserva;             // change eventi: "<variabile> <evento>" di una proc observer
 	int effClausole;
 	int generatore;     // solo funzione (change generatori): func T f() generator
-	int conOwn;         // solo funzione (change thread-a-turno): il corpo ha un own, quindi resta all'interprete
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
 	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
 	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
@@ -1016,7 +1015,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
-	sc->pura=0;sc->generatore=0;sc->conOwn=0;sc->chiamatePure=0;sc->segnoAuto=0;
+	sc->pura=0;sc->generatore=0;sc->chiamatePure=0;sc->segnoAuto=0;
 	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
 	sc->nrd=0;sc->caprd=0;sc->redefDa=0;sc->redef=NULL;
 	sc->aperta=0;sc->promesso=0;sc->motivo=NULL;
@@ -3949,8 +3948,6 @@ static int replOpzione,replIncompleto;         // definite piu' avanti, con erro
 static char* nativoTesto=NULL;               // da nativoSospendi a corpoSospendi
 static void nativoRiprendi(parserState* s,corpoSospeso* c);
 static void nativoPost(parserState* s,corpoSospeso* c,int l);
-static int nativeOpzione;
-static int nativoToglie(parserState* s,char** nativo,int riga,int colonna);
 static int nativoLabel;
 void corpoSospendi(parserState* s,int genere,int modif){
 	int fine=genere==TOK_FUNC?P_ENDFUNC:P_ENDPROC;
@@ -4040,7 +4037,6 @@ void corpoRiprendi(parserState* s,int genere,const char* classe,const char* nome
 void corpoRipresoChiudi(parserState* s){
 	if (s->ripresa==-1) return;
 	corpoSospeso* c=s->ripresa>=0?&s->corpi[s->ripresa]:NULL;
-	if (c) nativoToglie(s,&c->nativo,c->riga,c->colonna);
 	if (c && c->nativo) nativoRiprendi(s,c);
 	generatoreCorpo(s);
 	contrattiChiudi(s);
@@ -4170,7 +4166,6 @@ void ownApri(parserState* s,int quando){
 	for(int i=0;i<s->nOwnNomi;i++) len+=strlen(s->ownNomi[i])+1;
 	char* op=malloc(len);
 	s->ownFine=s->labelCnt++;
-	if (s->nScopi>0) s->scopi[s->nScopi-1].conOwn=1;
 	sprintf(op,"%d %d",s->ownFine,quando);
 	for(int i=0;i<s->nOwnNomi;i++) {strcat(op," ");strcat(op,s->ownNomi[i]);}
 	emit_s(P_OWN,op);
@@ -4835,25 +4830,6 @@ static void nativoAutoFirma(parserState* s){
 	s->autoRiga=s->firmaRiga;s->autoColonna=s->firmaColonna;
 }
 
-// un corpo native auto con un own (change thread-a-turno): own prende e rende le variabili attorno al suo corpo, che gira
-// nell'interprete. La func resta quella scritta in cpl2, senza NATIVE e senza C++
-static int nativoToglie(parserState* s,char** nativo,int riga,int colonna){
-	if (*nativo==NULL || strstr(*nativo," #")==NULL || s->nScopi==0 || !s->scopi[s->nScopi-1].conOwn) return 0;
-	size_t l=strcspn(*nativo," ");
-	for(int i=nNative-1;i>=0;i--) {
-		nativa* x=&theNative[i];
-		if (!x->automatica || strlen(x->nome)!=l || strncmp(x->nome,*nativo,l)!=0) continue;
-		if (nativeOpzione) diagPos(riga,colonna,"note: native '%s' uses 'own': it runs in the interpreter\n",x->nome);
-		for(int j=0;j<x->n;j++) {free(x->parm[j]);free(x->tipi[j]);}
-		free(x->ris);free(x->parm);free(x->tipi);free(x->nome);free(x->firma);free(x->partipo);
-		memmove(x,x+1,(nNative-1-i)*sizeof(nativa));
-		nNative--;
-		break;
-	}
-	free(*nativo);*nativo=NULL;
-	return 1;
-}
-
 // end di un corpo scritto sotto la firma: come corpoRipresoChiudi, ma il corpo e' gia' al suo posto
 static void nativoRiprendi(parserState* s,corpoSospeso* c);
 static void nativoPost(parserState* s,corpoSospeso* c,int l);
@@ -4861,7 +4837,6 @@ void nativoAutoChiudi(parserState* s){
 	corpoSospeso c;
 	memset(&c,0,sizeof(c));
 	c.nativo=nativoTesto;nativoTesto=NULL;
-	nativoToglie(s,&c.nativo,s->autoRiga,s->autoColonna);
 	if (c.nativo==NULL || s->nCornici==0) {generatoreCorpo(s);contrattiChiudi(s);free(c.nativo);return;}
 	c.riga=s->autoRiga;c.colonna=s->autoColonna;
 	c.nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";

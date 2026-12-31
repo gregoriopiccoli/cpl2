@@ -467,7 +467,7 @@ la prima `coda.Remove(0)` è dimostrata. Dopo `end` il loro valore è di nuovo s
 - Una variabile di modulo: costante, oppure `shared` e dentro `own`.
 - `start` e `own` non si usano in una func pura né in un contratto; `yield` non si usa in `own`.
 - Un thread si stampa `<thread m.f>`. `Clone` lo condivide, `Save` lo rifiuta, e si può passare a un altro thread.
-- Con `module native auto` una func che contiene `own` resta all'interprete (con `--native` lo dice una nota); le altre si traducono, anche con `start`.
+- Con `native auto` si traducono in C++ anche le func con `start` e `own`. Prendere e lasciare la variabile costa come prima; vanno più veloci i calcoli.
   Un corpo tradotto in C++ tiene il turno finché non chiama l'interprete.
 - Il turno si cambia nelle attese e, ogni pochi millisecondi, fra una riga e l'altra: una riga sola che dura molto non lo lascia.
 

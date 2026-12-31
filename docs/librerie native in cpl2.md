@@ -560,8 +560,6 @@ all'interprete:
 | chiamare un metodo tradotto dello stesso modulo, con parametri e risultato semplici | chiamare gli altri metodi, i metodi generici |
 | array e dizionari di valori semplici, nelle func che non usano altri oggetti | array e dizionari nelle altre func |
 
-Una func che contiene `own` (`docs/thread in cpl2.md`) resta all'interprete, e `--native` lo dice con una nota.
-
 Fanno eccezione i **generatori** (`docs/generatori in cpl2.md`): il loro corpo resta sempre all'interprete. Scritto sulla firma, `native auto` è
 l'errore `a generator cannot be 'native'`; con `module native auto` o `class ... native auto` la func resta interpretata. Chi li consuma si
 traduce.

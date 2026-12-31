@@ -62,6 +62,15 @@ struct statoFilo {
 };
 
 typedef pair<contextObj*,int> chiaveOwn;                   // una variabile shared: il modulo e la posizione
+struct filo;
+struct attesaOwn {filo* f;vector<chiaveOwn> k;bool daProvare;bool avuto;};
+struct ownAperto {                                         // l'own in corso di un thread
+  bool aperto=false;
+  bool cambiate=false;                                     // il corpo e' cominciato: chi aspetta le variabili riprova
+  std::list<attesaOwn>::iterator qui;                      // la sua voce in theAttese, con le variabili
+  pcodeProgram* prg=nullptr;                               // dove sta OWN
+  int pc=0;
+};
 struct filo {
   long id=0;
   statoFilo s;                                             // buono quando non gira
@@ -82,6 +91,7 @@ struct filo {
   bool perNome=false;
   vector<obj*> tieni;                                      // i gusci delle istanze: qualcuno sulla pila C++ li indica ancora
   vector<chiaveOwn> possiede;
+  ownAperto own;
 #ifdef _WIN32
   std::thread os;
 #else
@@ -747,7 +757,6 @@ void pcodeStart::exec(interp& in) const {
 
 // --- shared e own ---
 
-struct attesaOwn {filo* f;vector<chiaveOwn> k;bool daProvare;bool avuto;};
 static std::list<attesaOwn> theAttese;                     // in ordine di arrivo
 static vector<pair<chiaveOwn,filo*>> thePossessi;
 
@@ -821,7 +830,25 @@ void pcodeShared::exec(interp& in) const {
   tieniPerSe(k,in,in.prg,in.pc);
 }
 
-void pcodeOwn::exec(interp& in) const {
+// own in tre parti (change own-in-cpp): prende, la condizione, lascia. Le usano l'interprete, che esegue condizione e corpo
+// con un ciclo annidato, e i corpi tradotti in C++, un passo alla volta (passoOwn). Un thread ha al massimo un own aperto
+static void ownAspetta(interp& in){
+  ownAperto& o=ilMioFilo->own;
+  in.pc=o.pc;                                              // un errore mentre aspetta e' sulla riga di own
+  concedi();
+  while (!o.qui->avuto) dormiInterno();
+}
+static void ownLascia(filo* me){                           // chi le aspettava riprova. Se e' gia' chiuso non fa niente
+  ownAperto& o=me->own;
+  if (!o.aperto) return;
+  o.aperto=false;
+  vector<chiaveOwn> k=std::move(o.qui->k);
+  theAttese.erase(o.qui);
+  lasciaVariabili(me);
+  if (o.cambiate) for (attesaOwn& a:theAttese) if (tocca(a.k,k)) a.daProvare=true;
+  concedi();
+}
+void pcodeOwn::prendi(interp& in) const {
   filo* me=ilMioFilo;
   if (!me->possiede.empty()) throw domain_error("own: this thread already owns "+nomeVisibile(me->possiede[0].first->nomeSlot(me->possiede[0].second))+": own cannot be nested");
   contextObj* m=in.prg->modulo;
@@ -832,48 +859,62 @@ void pcodeOwn::exec(interp& in) const {
 	if (!m->condivisaSlot(p)) throw domain_error("own: '"+theStringIntern.get(n)+"' is not shared");
 	k.push_back({m,p});
   }
+  me->own=ownAperto{true,false,theAttese.insert(theAttese.end(),attesaOwn{me,std::move(k),true,false}),in.prg,in.pc};
+  try {ownAspetta(in);} catch (...) {ownLascia(me);throw;}
+  if (!conWhen) me->own.cambiate=true;
+}
+// la condizione di when e' in cima alla pila. false: era falsa, e le variabili sono di nuovo sue dopo che sono cambiate
+static bool ownCondizione(interp& in){
+  ownAperto& o=ilMioFilo->own;
+  obj* c=in.stack[in.sp];
+  in.stack.pop_back();in.sp--;
+  if (c==theTrue) {o.cambiate=true;return true;}
+  if (c!=theFalse) throw domain_error("when: the condition is not a bool: "+c->print());
+  lasciaVariabili(ilMioFilo);
+  o.qui->avuto=o.qui->daProvare=false;                     // finche' un altro own non le cambia
+  ownAspetta(in);
+  return false;
+}
+// il corpo e' finito con un errore: le variabili si tengono quello che raggiungono, ma l'errore del corpo viene prima
+static void ownInterrotto(interp& in){
+  ownAperto& o=ilMioFilo->own;
+  if (o.aperto && o.cambiate && !(theSecondario && dafermare())) try {tieniPerSe(o.qui->k,in,o.prg,o.pc);} catch (...) {}
+  ownLascia(ilMioFilo);
+}
+// OWN, OWN_WHEN, ENDOWN in un corpo tradotto. pc diverso da prima = la condizione era falsa, si torna al suo inizio
+static void passoOwn(interp& in,const pcode& p){
+  const int pc=in.pc;
+  ownAperto& o=ilMioFilo->own;
+  if (p.getCode()==P_OWN) {static_cast<const pcodeOwn&>(p).prendi(in);in.pc=pc;}
+  else if (p.getCode()==P_OWN_WHEN) in.pc=ownCondizione(in)?pc:o.pc+1;
+  else {
+	in.pc=o.pc;
+	tieniPerSe(o.qui->k,in,o.prg,o.pc);
+	ownLascia(ilMioFilo);
+	in.pc=pc;
+  }
+}
+
+void pcodeOwn::exec(interp& in) const {
   const int pc=in.pc,sp=in.sp;
   pcodeProgram* prg=in.prg;
   contextObj* ctx=in.context;
-  auto qui=theAttese.insert(theAttese.end(),attesaOwn{me,k,true,false});
-  struct uscita {                                          // sempre: le variabili libere, e chi le aspettava riprova
-	filo* me;
-	std::list<attesaOwn>::iterator qui;
-	bool cambiate=false;
-	~uscita(){
-	  vector<chiaveOwn> k=std::move(qui->k);
-	  theAttese.erase(qui);
-	  lasciaVariabili(me);
-	  if (cambiate) for (attesaOwn& a:theAttese) if (tocca(a.k,k)) a.daProvare=true;
-	  concedi();
-	}
-  } g{me,qui};
-  while (true) {
-	in.pc=pc;                                              // un errore mentre aspetta e' sulla riga di own
-	concedi();
-	while (!qui->avuto) dormiInterno();
-	if (!conWhen) {in.pc=pc+1;break;}
-	in.pc=pc+1;
+  prendi(in);
+  struct uscita {filo* me;~uscita(){ownLascia(me);}} g{ilMioFilo};     // sempre
+  in.pc=pc+1;
+  if (conWhen) while (true) {
 	in.ciclo();                                            // la condizione, fino a OWN_WHEN
-	obj* c=in.stack[in.sp];
-	in.stack.pop_back();in.sp--;
 	in.stop=false;
-	if (c==theTrue) break;
-	if (c!=theFalse) throw domain_error("when: the condition is not a bool: "+c->print());
-	lasciaVariabili(me);
-	qui->avuto=qui->daProvare=false;                       // finche' un altro own non le cambia
+	if (ownCondizione(in)) break;
+	in.pc=pc+1;
   }
-  g.cambiate=true;
   try {
 	in.ciclo();                                            // il corpo, fino a ENDOWN
   } catch (const filoFermato&) {throw;
-  } catch (...) {
-	try {tieniPerSe(k,in,prg,pc);} catch (...) {}              // l'errore del corpo viene prima
-	throw;
-  }
+  } catch (...) {ownInterrotto(in);throw;}
   in.pc=pc;in.prg=prg;in.context=ctx;
   in.stack.resize(sp+1);in.sp=sp;
-  tieniPerSe(k,in,prg,pc);
+  tieniPerSe(g.me->own.qui->k,in,prg,pc);
   in.pc=prg->getLabelPos(fine);
   in.stop=false;
 }

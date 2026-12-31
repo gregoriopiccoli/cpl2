@@ -171,6 +171,9 @@ geo:3: pre: n >= 0
 I controlli di tipo del corpo tradotto sono sempre accesi, anche senza `-c`. Le altre differenze, poche, sono nella guida, in
 «Che cosa è garantito».
 
+`own` (`docs/thread in cpl2.md`) diventa anch'esso un `try` del C++: prima si prendono le variabili, dentro ci sono la condizione di `when` e il corpo, e
+un errore qualunque le lascia prima di proseguire. Una condizione falsa lascia le variabili, aspetta e torna all'inizio della condizione, come un ciclo.
+
 ## 6. Quanto si guadagna
 
 | | cpl2 | C++ |

@@ -1,0 +1,14 @@
+4000
+4210
+bene 4211
+47 ko 1
+49 integer division by zero 1
+51 array: index 5 out of range 1
+70 own: this thread already owns n: own cannot be nested 1
+2
+82 the value was kept by a shared variable at native_own:76
+89 integer division by zero
+ok
+98 all threads are waiting
+3
+4230
