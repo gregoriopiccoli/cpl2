@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # Programmi casuali con i thread (change thread-a-turno), confrontati con un modello in Python:
-#   thread_casuali.py <primo seme> <quanti> <directory> <interprete> [<verify>|-] [nativo]
+#   thread_casuali.py <primo seme> <quanti> <directory> <interprete> [<verify>|-] [nativo] [max]
 # Il principale crea array annidati, altri nomi per lo stesso oggetto, thread, own; i thread cambiano gli array che ricevono e
 # le variabili shared, in modo che il risultato non dipenda da chi arriva prima. Il modello esegue il thread allo start e
 # sa quali oggetti sono stati ceduti: chi li usa ancora deve ricevere l'errore, con la riga dello start o dell'own. Con verify
 # nessun assert dichiarato proved puo' essere quello che si ferma. Con nativo il programma sta tutto in una proc tradotta in C++
-# (change own-in-cpp): le righe restano quelle.
+# (change own-in-cpp): le righe restano quelle. Con max ogni start diventa start max 0, 1, 3 o 8, un numero o una costante, e il
+# risultato dev'essere lo stesso (change start-max).
 import random,subprocess,sys,os,re
 from concurrent.futures import ThreadPoolExecutor
 primo,quanti,cart,interprete=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],os.path.abspath(sys.argv[4])
 verify=os.path.abspath(sys.argv[5]) if len(sys.argv)>5 and sys.argv[5]!='-' else None
 nativo='nativo' in sys.argv[6:]
+conMax='max' in sys.argv[6:]
 qui=os.path.dirname(os.path.abspath(__file__))
 os.makedirs(cart,exist_ok=True)
 
@@ -204,6 +206,10 @@ def copia(v,f=None):
 def uno(seme):
     p=Prog(seme)
     if p.genera()=='salta': return None
+    if conMax:
+        R=random.Random(-seme-1)
+        p.t=[re.sub(r'\bstart (?=[fp][A-Z])',lambda m:'start max %s '%R.choice(['0','1','3','8','MAX']),x) for x in p.t]
+        p.t[0]='const int MAX := %d; '%R.choice([0,2,5])+p.t[0]
     if nativo:
         p.t[0]='module native auto; '+p.t[0]; p.t[p.inizio]='proc tutto(); '+p.t[p.inizio]; p.t+=['end','tutto()']
     f=os.path.join(cart,p.nome+'.cpl'); open(f,'w').write('\n'.join(p.t)+'\n')
@@ -229,5 +235,5 @@ def uno(seme):
 with ThreadPoolExecutor(4) as ex: esiti=list(ex.map(uno,range(primo,primo+quanti)))
 male=[x for x in esiti if x]
 for x in male[:5]: print(x)
-print('thread_casuali: %d programmi, %d saltati, %d diversi'%(quanti,esiti.count(None),len(male)))
+print('thread_casuali'+' max'*conMax+': %d programmi, %d saltati, %d diversi'%(quanti,esiti.count(None),len(male)))
 sys.exit(1 if male else 0)

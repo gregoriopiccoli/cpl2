@@ -105,6 +105,71 @@ Gli argomenti si legano e i `pre` si controllano **prima** che `start` torni: un
 `start`, `own`, `when` e `shared` non sono parole riservate: `start := 1` resta una variabile. Per questo `start (` è la chiamata di una func che si
 chiama `start`: il thread di un'espressione fra parentesi si lancia dopo averla messa in una variabile.
 
+### `start max`: non più di tanti thread
+
+`start max 8 f(x)` lancia un thread solo se quelli vivi sono meno di 8. Se sono già 8 la chiamata si esegue subito, lì dove è scritta, nel thread
+che l'ha fatta. Serve quando non si sa prima quanti `start` verranno eseguiti, per esempio in una ricorsione:
+
+```cpl2
+func int! fib(int! n)
+  if n < 2
+    result := n
+  else
+    result := fib(n - 1) + fib(n - 2)
+  end
+end
+
+func int! fibt(int! n)
+  if n < 15
+    result := fib(n)
+  else
+    var thread[int]! a := start max 8 fibt(n - 1)
+    var int! b := fibt(n - 2)
+    result := a.Result() + b
+  end
+end
+? fibt(20)
+```
+```output
+6765
+```
+
+- Il massimo è un numero o un nome: `start max 8 f(x)`, `start max N f(x)`, `start max conf.thread f(x)`. Per un calcolo si usa una variabile. Con 0 non si crea
+  nessun thread.
+- Si contano tutti i thread vivi del programma tranne il principale: anche quelli di uno `start` senza `max` e quelli che stanno aspettando.
+- Il valore è sempre un `thread[T]`. Se la chiamata è stata fatta sul posto è già finito: `Finished()` è `true` e `Result()` non aspetta.
+- **Le regole sono le stesse nei due casi**: gli argomenti si cedono, le variabili di modulo devono essere costanti o `shared`, un errore del corpo esce da
+  `Result` o `Join`. Così un programma non funziona o si ferma a seconda di quanti thread ci sono in quel momento.
+- Non si può usare con un generatore (`start: max cannot be used with a generator`) né mentre si ha un `own` aperto, anche in chi ha chiamato
+  (`start: max cannot be used inside own`): il corpo potrebbe volere un'altra variabile.
+- `max` resta un nome dappertutto: `start max(3)` lancia una func che si chiama `max`.
+
+**Va usato per i calcoli, non per i thread che si parlano.** Una func che aspetta qualcosa da chi l'ha lanciata, per esempio un valore da un canale, se gira
+sul posto non lo riceverà mai, perché chi l'ha lanciata è fermo ad aspettare lei:
+
+```cpl2
+proc legge(channel[int]! c)
+  ? c.Next()
+end
+
+var channel[int]! c := channel[int](1)
+var thread t := start max 0 legge(c)
+try
+  t.Join()
+catch (error e)
+  ? e
+end
+```
+```output
+all threads are waiting
+```
+
+Due consigli per andare davvero più veloci, con i tempi nella sezione 15:
+
+- **Una soglia**, come `n < 15` qui sopra: sotto una certa grandezza si chiama la func normale. Un lavoro di pochi microsecondi costa meno del thread che
+  dovrebbe farlo, e appena un thread finisce il primo `start max` che passa ne crea un altro, magari per un lavoro minuscolo.
+- **Lanciare solo il primo ramo** e fare l'altro direttamente: chi lancia, invece di aspettare, lavora.
+
 ## 3. Gli errori di un thread
 
 Un errore ferma solo il suo thread. Lo riceve chi chiama `Join()` o `Result()`, ogni volta, con la riga dove è nato.
@@ -699,6 +764,7 @@ momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
 
 - `start f(x)` lancia; `Join`, `Result`, `Finished` sul thread; `Join(tt)` li aspetta tutti, `JoinAny(tt)` dà la posizione del primo finito.
 - Si cede sempre. `Clone()`, `const` o `shared` per chi vuole tenere.
+- `start max 8 f(x)` crea il thread solo se quelli vivi sono meno di 8, se no esegue `f(x)` subito. Con una soglia, e non per thread che si parlano.
 - `start g(x)`, con `g` generatore, dà un canale con i suoi `yield`.
 - Canali: `channel[T](n)`, `Send`, `for each`, `Close`. Quello che si spedisce si cede, il canale no.
 - Una variabile di modulo: costante, oppure `shared` e dentro `own`.
@@ -749,8 +815,21 @@ end
 - Lanciare un thread costa: conviene per lavori di almeno qualche millisecondo.
 - Un `const` si legge da tutti i thread insieme, senza copiarlo e senza `own`.
 
+### Con `start max`
+
+La `fibt` della sezione 2, con la soglia, su 8 core (millisecondi):
+
+| | func normale | `max 0` | `max 1` | `max 2` | `max 4` | `max 8` |
+|---|---|---|---|---|---|---|
+| `fibt(33)`, soglia 22 | 760 | 810 | 540 | 420 | 320 | 330 |
+| `fibt(42)`, soglia 28, tradotta con `native auto` | 1020 | 1020 | 675 | 560 | 500 | 660 |
+
+Senza soglia, con uno `start max` per ogni chiamata, `fibt(25)` passa da 16 a 112 millisecondi con `max 0`, e con `max 8` a più di un secondo: quasi tutto il tempo va nel
+creare thread per lavori di una riga. Una chiamata fatta sul posto costa circa sette volte una normale; un thread creato e atteso circa 0,2 millisecondi.
+
 ## 16. Cosa non c'è ancora
 
+- Mettere in coda i lavori in più, invece di eseguirli sul posto come fa `start max`.
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
 - `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.

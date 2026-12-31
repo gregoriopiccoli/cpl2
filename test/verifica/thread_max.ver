@@ -1,0 +1,33 @@
+thread_max:11: operand not proved
+  possible counterexample: libera = nil
+thread_max:11: overflow not proved
+  possible counterexample: libera = 9223372036854775807
+thread_max:11: type of libera proved
+thread_max:17: type of max refuted
+  found nil, expected int!
+  counterexample: m = nil
+thread_max:17: start of f proved
+thread_max:17: pre of f proved
+thread_max:20: start of f proved
+thread_max:20: pre of f proved
+thread_max:22: type of max refuted
+  found str, expected int!
+thread_max:22: start of f proved
+thread_max:22: pre of f proved
+thread_max:25: start of g refuted
+  error: start: max cannot be used with a generator
+thread_max:28: start of f proved
+thread_max:28: pre of f refuted
+thread_max:31: start of usa refuted
+  error: 'libera' is not shared: a thread cannot use it (line 11 of usa)
+thread_max:37: overflow proved
+thread_max:37: start of fibt proved
+thread_max:45: start of f proved
+thread_max:45: pre of f proved
+thread_max:47: start of f refuted
+  error: start: max cannot be used inside own
+thread_max:47: pre of f proved
+thread_max:55: start of lungo proved
+thread_max:56: assert not proved
+  possible counterexample: a = <other value>
+verify: 14 proved, 6 refuted, 3 not proved

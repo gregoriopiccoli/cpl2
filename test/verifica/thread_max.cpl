@@ -1,0 +1,57 @@
+-- change start-max: gli obblighi di start, e il numero
+var int! n := 0 shared
+var int libera := 0
+const int! MAX := 8
+func int! f(int! a)
+  pre a > 0
+  result := a
+end
+func int! usa()
+  result := 1
+  libera := libera + 1
+end
+func int g(int! k) generator
+  yield k
+end
+proc nullo(int m)
+  start max m f(1)
+end
+proc testo()
+  start max MAX f(1)
+  var str! s := "otto"
+  start max s f(1)
+end
+proc generatore()
+  start max 3 g(1)
+end
+proc argomenti()
+  start max 3 f(0)
+end
+proc variabile()
+  start max 0 usa()
+end
+func int! fibt(int! k)
+  if k < 2
+    result := k
+  else
+    var thread[int]! a := start max 8 fibt(k - 1)
+    result := a.Result()
+  end
+end
+proc dentro()
+  own n
+    n := 1
+  end
+  start max 1 f(1)
+  own n
+    start max 1 f(1)
+  end
+end
+func int! lungo(array[int]! a)
+  result := 1
+end
+proc ceduto(array[int]! a)
+  ? a.Len
+  start max 0 lungo(a)
+  assert a.Len = 1
+end

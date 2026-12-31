@@ -1261,7 +1261,7 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_GENERATOR: return true;               // generatori: da qui il corpo gira al primo Next
     case P_YIELD: pop=1; return true;
     case P_GENERATOR_TYPE: pop=1; push=1; return true;
-    case P_START: pop=(int)n+1; push=1; return true;                // change thread-a-turno
+    case P_START: pop=(int)n+1+(x.op.find('M')!=string::npos); push=1; return true;   // change thread-a-turno; M: start-max
     case P_OWN: case P_ENDOWN: case P_SHARED: return true;
     case P_OWN_WHEN: pop=1; return true;
     case P_THREAD_TYPE: pop=(int)n; push=1; return true;
@@ -8079,8 +8079,15 @@ struct Esec {
   Val threadNuovo;
   void avvia(int k){
     size_t n=(size_t)prg[k].n;
-    if (st.pila.size()<n+1) interrompi("stack");
+    const bool conMax=prg[k].op.find('M')!=string::npos;          // change start-max: il numero sta sotto il chiamato
+    if (st.pila.size()<n+1+conMax) interrompi("stack");
     Val callee=cima((int)n);
+    if (conMax) {
+      Val m=cima((int)n+1);
+      st.pila.erase(st.pila.end()-(ptrdiff_t)(n+2));
+      TipoS T; T.t=T_INTN;
+      controllaTipo("max",T_INTN,"",make_shared<TipoS>(T),m);
+    }
     if (registro) for (size_t j=0;j<=n;j++) {
       const Val& a=cima((int)j);
       if (a.opaco && (j<n || a.ric)) { const Val& o=j<n?a:*a.ric; if (o.radice!=voceNessuna) { scrivo(o.radice); contenutoDi(o); } }
@@ -8092,7 +8099,7 @@ struct Esec {
       threadNuovo=vOpacoDi(che?"#channel":"#thread");
       if (!che) threadNuovo.dich=make_shared<const TipoS>(T);       // un thread, non si sa di che tipo e' il risultato
     }
-    if (callee.bi<0) obbligoStart(callee);
+    if (callee.bi<0) obbligoStart(callee,!conMax?"":che==1?"start: max cannot be used with a generator":dentroOwn(k)?"start: max cannot be used inside own":"");
     else obbligoFisso("start of "+firmeBI[callee.bi].nome,0,"start: only a func, a proc or a method written in cpl2 can be started, not <"+firmeBI[callee.bi].testo+" -- built-in>");
     if (callee.bi<0 && (!callee.func.empty() || !callee.metodo.empty() || !callee.generica.empty()) && !eDone(callee.metodo)) {
       if (registro && !legaChiamata(callee)) ignoto(true,true);
@@ -8119,7 +8126,15 @@ struct Esec {
     return i==unitaPerNome.end()?-1:unita[i->second].generatore;
   }
   // le variabili di modulo che f usa, anche attraverso le chiamate: costanti (non contano fra gli effetti) o shared
-  void obbligoStart(const Val& c){
+  // vietato: l'errore di start max, se e' certo
+  static bool dentroOwn(int k){
+    for (int prof=0;--k>=0;) {
+      if (prg[k].code==P_ENDOWN) prof++;
+      else if (prg[k].code==P_OWN && prof--==0) return true;
+    }
+    return false;
+  }
+  void obbligoStart(const Val& c,const string& vietato){
     if (registro || !st.vivo || modoLegge || modo!=M_UNITA) return;
     if (!c.classe.empty()) {
       obbligoFisso("start of "+c.classe,0,"start: only a func, a proc or a method written in cpl2 can be started, not <class "+(c.classe.find('.')==string::npos?nomeModulo+".":"")+c.classe+">");
@@ -8141,7 +8156,7 @@ struct Esec {
         for (auto& e:intorno) eff.push_back(e.get());
       }
     }
-    string certo, forse;
+    string certo=vietato, forse;
     for (const Effetti* E:eff) {
       for (int s=0;s<2;s++) for (auto& [v,p]:s?E->scritti:E->letti) {
         if (!v.first || v.first->condivise.count(v.second) || !certo.empty()) continue;

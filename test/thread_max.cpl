@@ -1,0 +1,212 @@
+-- change start-max: start max n f(x) lancia un thread solo se quelli vivi sono meno di n, se no esegue subito
+import file
+func int! fibt(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! a := start max 8 fibt(n - 1), b := start max 8 fibt(n - 2)
+    result := a.Result() + b.Result()
+  end
+end
+? fibt(14)
+
+-- un solo ramo lanciato, l'altro lo fa chi lancia; own nei due casi
+const int! TRE := 3
+var int! vivi := 0, foglie := 0 shared
+func int! albero(int! n)
+  result := 1
+  if n > 0
+    var thread[int]! a := start max TRE albero(n - 1)
+    result := albero(n - 1) + a.Result()
+  else
+    own foglie
+      foglie := foglie + 1
+    end
+  end
+end
+? albero(9)
+own foglie
+  ? foglie
+end
+
+-- sul posto: gia' finita, nell'ordine in cui e' scritta
+proc dice(str! s)
+  ? s
+end
+func int! triplo(int! n)
+  ? "triplo di ", n
+  result := n * 3
+end
+var thread[int] t := start max 0 triplo(3)
+? t.Finished(), " ", t, " ", t.Result()
+start max 0 dice("subito")
+? "dopo"
+
+-- le regole sono quelle di un thread: gli argomenti e il risultato si cedono
+func int! allunga(array[int]! a, int! k := 4)
+  a.Append(k)
+  result := a.Len
+end
+var array[int]! v := [1, 2, 3]
+t := start max 0 allunga(v)
+? t.Result()
+try
+  ? v.Len
+catch (error e)
+  ? e.Line(), ": ", e
+end
+t := start max 0 allunga(k := 7, a := [1])
+? t.Result()
+func array[int]! stesso(array[int]! a)
+  result := a
+end
+? (start max 0 stesso([1, 2])).Result()
+
+-- le variabili di modulo
+var int libera := 1
+func int! legge()
+  result := libera + 1
+end
+t := start max 0 legge()
+try
+  ? t.Result()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+? legge()
+
+-- un errore del corpo esce da Result e Join, uno dei parametri o dei pre da start
+proc rompe(int! n)
+  pre n > 0
+  raise(n, "ko " + Str(n))
+end
+var thread q := start max 0 rompe(1)
+? "dopo"
+try
+  q.Join()
+catch (int e)
+  ? "preso ", e
+end
+try
+  start max 0 rompe(0)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  start max 0 rompe()
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+
+-- metodi, generiche, default che chiamano la stessa func, uno dentro l'altro
+class Conto
+  var int! saldo := 0
+  proc versa(int! n)
+    pre n > 0
+    saldo := saldo + n
+  end
+  func int! versato(int! n)
+    versa(n)
+    result := saldo
+  end
+end
+var Conto! c := Conto()
+c.versa(5)
+? (start max 0 c.versato(2)).Result()
+try
+  ? c.saldo
+catch (error e)
+  ? e.Line(), ": ", e
+end
+func [T] T prima(array[T]! a)
+  result := a[0]
+end
+? (start max 0 prima(["a", "b"])).Result(), " ", (start max 0 prima[int]([1])).Result()
+func int! somma(int! n, int! m := somma(0, 1))
+  result := n + m
+end
+? (start max 0 somma(5)).Result()
+proc scava(int! n, array[int]! a)
+  if n > 0
+    start max 0 scava(n - 1, [n])
+    a.Append(n)
+    ?? a.Len, a[0], " "
+  end
+end
+start max 0 scava(4, [9])
+? ""
+
+-- un file si cede come il resto, e torna con il risultato
+var file.MemFile! f := file.MemFile()
+func file.MemFile! scrive(file.MemFile! f)
+  f.Write("una riga")
+  result := f
+end
+? (start max 0 scrive(f)).Result().Text().Len
+try
+  ? f.Text()
+catch (error e)
+  ? e.Line(), ": ", e
+end
+
+-- own dentro la func, un canale
+func int! aggiunge(int! k)
+  own vivi
+    vivi := vivi + k
+    result := vivi
+  end
+end
+? (start max 0 aggiunge(5)).Result()
+proc manda(channel[int]! c)
+  c.Send(1)
+  c.Send(2)
+  c.Close()
+end
+var channel[int]! ch := channel[int](2)
+start max 0 manda(ch)
+for each int x in ch
+  ? x
+end
+
+-- max e' una parola solo dopo start e davanti a un numero o a un nome
+func int! max(int! x)
+  result := x + 100
+end
+? (start max(3)).Result(), " ", (start max 1 max(4)).Result(), " ", (start max TRE max(5)).Result(), " ", max(6)
+
+-- errori a runtime
+func int conta(int! n) generator
+  yield n
+end
+try
+  start max 8 conta(3)
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+proc lancia()
+  start max 8 dice("mai")
+end
+try
+  own vivi
+    lancia()
+  end
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+const any OTTO := "8", NULLA := nil
+try
+  start max OTTO dice("mai")
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end
+try
+  start max NULLA dice("mai")
+  ? "NON FALLITO"
+catch (error e)
+  ? e.Line(), ": ", e
+end

@@ -160,6 +160,9 @@ class classObj;
 struct filoFermato {};                                     // un thread secondario, quando il principale si e' fermato
 static void soloPrincipale(const string& modulo,const string& nome,bool pura);
 static void testaFinita(interp& in);
+struct postoStart;
+static postoStart* lasciaPosto();                          // un Done non e' della func che gira sul posto (change start-max)
+static void riprendiPosto(postoStart* p);
 static void perTuttiIFili(bool check);
 static void fineAMano();
 static bool dafermare();
@@ -1296,6 +1299,7 @@ struct layout {
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
   // layout nuovo allocato all'indirizzo di uno liberato non si confonde con quello
   long id=++contatore;
+  mutable std::atomic<int> testa{0};                     // della func, per start: vedi leggiTesta (turni.cpp); 0: da leggere
   layout()=default;
   layout(const layout& l):posizioni{l.posizioni},nomi{l.nomi},flag{l.flag},id{++contatore}{}   // una copia e' un layout diverso
   layout& operator=(const layout& l){posizioni=l.posizioni;nomi=l.nomi;flag=l.flag;id=++contatore;return *this;}
@@ -1779,7 +1783,7 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
-      if (code==P_CALL || code==P_START) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
+      if (code==P_CALL || code==P_START) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f) || (code==P_CALL && f&CALL_MASSIMO)) malformato=true;}
       if (v004) {
         if (code==P_IMPORTIDX) puntato=true;
         else if (code==P_IMPORT && puntato) {
@@ -2101,6 +2105,7 @@ public:
   // dichiarazione di una func/proc generica istanziata (change funzioni-generiche): FUNC/PROC ferma la run()
   bool dichiarando=false;
   void preparaDichiarazione(int inizio){pc=inizio;dichiarando=true;}
+  struct postoStart* posto=nullptr;                        // start max sul posto, finche' la func non comincia (change start-max)
 public:
   //
   explicit interp(contextObj* c, pcodeProgram* p):context{c},prg{p},stack_gc{new gc_array_<obj>(stack)}{init();}
@@ -6055,10 +6060,15 @@ protected:
 public:  
   void setRisultatoAdattabile(bool a){risultatoAdattabile=a;}
   obj* tipoRisultato() const {return result_type;}        // il tipo dichiarato del risultato (accessori)
+  std::atomic<obj*> tipoT{nullptr};                       // thread[<risultato>], per start: due thread possono crearlo insieme, ne resta uno
   funcObj(pcodeProgram& p,obj* t):procObj(p),result_type{t}{}
   funcObj(int n, interp& i, obj*& t):procObj(n,i),result_type{t}{}
   //
-  virtual void trace(Tracer& t) override {t(result_type);procObj::trace(t);}
+  virtual void trace(Tracer& t) override {
+	t(result_type);
+	if (obj* o=tipoT.load(std::memory_order_relaxed)) t(o);
+	procObj::trace(t);
+  }
   //
   virtual  string getName()const override {return ctx->getName()+"."+theStringIntern.get(name);}
   virtual string print() const override {return "<func "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
@@ -6125,6 +6135,7 @@ struct guardiaChiamata {
   }
 };
 
+static void testaSulPosto(interp& in,const procObj* p);    // change start-max: turni.cpp
 // il corpo comune di call (NOMI=false, il codice di sempre) e callPerNome (NOMI=true): il ramo e'
 // risolto a compile time, le chiamate posizionali non eseguono istruzioni in piu'
 template<bool NOMI> inline void procObj::chiama(int parmCnt, interp& interpreter) {
@@ -6139,6 +6150,7 @@ template<bool NOMI> inline void procObj::chiama(int parmCnt, interp& interpreter
   if constexpr (NOMI) prm->initParmsPerNome(vars,interpreter,parmCnt,name); // parametri per nome: parmCnt elementi
   else prm->initParms(vars,interpreter,parmCnt);             // dichiara i parametri: valori passati o default, tolti dallo stack
   interpreter.pc=pc;                                         // mette il program counter alla posizione del codice della procedura
+  if (__builtin_expect(interpreter.posto!=nullptr,0)) testaSulPosto(interpreter,this);
   interpreter.run();                                         // esegue il corpo fino a ENDPROC/ENDFUNC
   // al posto dell'oggetto procedura in cima allo stack, il risultato (nil per una proc)
   interpreter.stack.pop_back();
@@ -7848,7 +7860,7 @@ __attribute__((noinline,cold)) static void registraDone(instanceObj* i){
 // il Done di un'istanza gia' bloccata, in cima alla pila di in; un errore si scrive e si va avanti
 static void eseguiDone(instanceObj* i,interp& in){
   const int sp=in.sp;
-  struct senza {~senza(){theSenzaPadrone=false;}} s;        // i suoi file possono essere di un altro thread
+  struct senza {postoStart* p=lasciaPosto();~senza(){theSenzaPadrone=false;riprendiPosto(p);}} s;        // i suoi file possono essere di un altro thread
   theSenzaPadrone=true;
   try {
 	obj* m=i->classe()->legaMetodo(i->classe()->posDone,i);
@@ -10426,6 +10438,7 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
 	in.prg=&prg;
   }
   in.pc=pc;
+  if (in.posto!=nullptr) testaSulPosto(in,this);
   corri(in);
   for (size_t k=0;k<pp.size();k++) {
 	if (!vale[k]) continue;

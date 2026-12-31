@@ -1,0 +1,32 @@
+377
+512
+512
+triplo di 3
+true <thread thread_max.triplo> 9
+subito
+dopo
+4
+54: the value was handed over to a thread at thread_max:51
+2
+[1,2]
+68: 'libera' is not shared: a thread cannot use it
+2
+dopo
+preso 1
+91: pre failed
+97: n: value nil is not compatible with type int!
+7
+119: the value was handed over to a thread at thread_max:117
+a 1
+6
+22 23 24 29 
+9
+149: the value was handed over to a thread at thread_max:147
+5
+1
+2
+103 104 105 106
+184: start: max cannot be used with a generator
+190: start: max cannot be used inside own
+202: start: max: value 8 is not compatible with type int!
+208: start: max: value nil is not compatible with type int!

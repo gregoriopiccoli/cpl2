@@ -4186,12 +4186,17 @@ void ownChiudi(parserState* s){
 	s->inOwn=0;
 }
 // start f(x): la chiamata appena compilata diventa START, con lo stesso operando
-void startEmetti(parserState* s){
+void startEmetti(parserState* s,int massimo){
 	char op[64];
 	int cod=0,pos=emit_precedente(emit_pos());
 	if (pos>=0) emit_leggi(pos,&cod,op,sizeof op);
 	if (contestoPuro(s)) errorePuro(s,s->startRiga,s->startColonna,s->startByte,"'start' cannot be used in a pure func or in a contract%s\n","");
 	else if (cod!=P_CALL) errorePuro(s,s->startRiga,s->startColonna,s->startByte,"'start' needs a call: start f(...)%s\n","");
+	else if (massimo) {                          // la lettera M: il numero sta sotto il chiamato
+		strcat(op,strchr(op,' ')?"M":" M");
+		emit_tronca(pos);
+		emit_s(P_START,op);
+	}
 	else emit_cambiaPcode(pos,P_START);
 }
 
@@ -4459,7 +4464,7 @@ static const char* testiToken[]={
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
 	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
-	[TOK_THREAD]="'thread'", [TOK_START]="'start'", [TOK_OWN]="'own'", [TOK_WHEN]="'when'",
+	[TOK_THREAD]="'thread'", [TOK_START]="'start'", [TOK_MAX]="'max'", [TOK_OWN]="'own'", [TOK_WHEN]="'when'",
 	[TOK_GENERATOR]="'generator'", [TOK_YIELD]="'yield'", [TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
 };
 
@@ -5179,6 +5184,13 @@ static int startQui(const parserState* st,const scannerStatus* s){
 	return seguitoDaNome(s);
 }
 
+// change start-max: "max" subito dopo start e' una parola se sulla stessa riga segue un numero o un nome
+static int seguitoDaMassimo(const scannerStatus* s){
+	const char* p=s->base+s->fine;
+	while (*p && strchr(blankchars,*p)!=NULL) p++;
+	return isdigit((unsigned char)*p) || seguitoDaNome(s);
+}
+
 // change liskov-sui-membri: liskov e' una parola solo fra i modificatori di una firma. La condizione della freccia puo'
 // cominciare subito dopo: li' un nome liskov vuole le parentesi
 static int firmaToken(parserState* s,int codice,const char* testo){
@@ -5218,6 +5230,7 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 		codice=TOK_START;
 		st->startRiga=riga;st->startColonna=colonna;st->startByte=byte;
 	}
+	else if (codice==TOK_ID && st->prec1==TOK_START && strcmp(testo,"max")==0 && seguitoDaMassimo(s)) codice=TOK_MAX;
 	if (codice==TOK_EOL || st->inizioTok) st->ownTesta=0;
 	if (codice==TOK_ID && st->inizioTok && strcmp(testo,"own")==0 && seguitoDaNome(s)) {
 		codice=TOK_OWN;

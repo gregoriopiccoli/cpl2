@@ -1,0 +1,53 @@
+module native auto
+-- change start-max: i corpi che lanciano sono tradotti in C++
+func int! fibt(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! a := start max 8 fibt(n - 1), b := start max 8 fibt(n - 2)
+    result := a.Result() + b.Result()
+  end
+end
+? fibt(14)
+
+-- un solo ramo lanciato, l'altro lo fa chi lancia; own nei due casi
+const int! TRE := 3
+var int! vivi := 0, foglie := 0 shared
+func int! albero(int! n)
+  result := 1
+  if n > 0
+    var thread[int]! a := start max TRE albero(n - 1)
+    result := albero(n - 1) + a.Result()
+  else
+    own foglie
+      foglie := foglie + 1
+    end
+  end
+end
+? albero(9)
+own foglie
+  ? foglie
+end
+
+-- gli argomenti ceduti e un errore del corpo, sul posto e in un thread
+func array[int]! allunga(array[int]! a, int! k)
+  if k > 5
+    raise(k, "troppo")
+  end
+  a.Append(k)
+  result := a
+end
+proc prova(int! m)
+  for each int! k in [1, 9]
+    var array[int]! v := [k]
+    var thread[array[int]] t := start max m allunga(v, k)
+    try
+      ? t.Result()
+      ? v.Len
+    catch (error e)
+      ? e.Line(), ": ", e
+    end
+  end
+end
+prova(0)
+prova(8)

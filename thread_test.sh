@@ -8,6 +8,8 @@ trap 'rm -rf "$tmp"' EXIT
 interprete=$(realpath "${1:-$qui/cpl2}")
 (cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; r=$?
   python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; r=$((r+$?))
+  python3 "$qui/thread_casuali.py" 1 150 "$tmp/max" "$interprete" "$qui/cpl2-verify" max >> casuali.txt; r=$((r+$?))
+  python3 "$qui/thread_casuali.py" 25 12 "$tmp/maxT" "$interprete" - nativo max >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 300 "$tmp/canali" "$interprete" >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 16 "$tmp/canaliT" "$interprete" nativo >> casuali.txt; r=$((r+$?))
   python3 "$qui/start_casuali.py" 1 400 "$tmp/avviati" "$interprete" >> casuali.txt; r=$((r+$?))
@@ -53,6 +55,10 @@ c, e = compila('e', S + 'func int g() generator\n  own n\n    yield 1\n  end\nen
 esito('yield in own', True, c > 0 and 'yield' in e)
 c, e = compila('e', S + 'own n\n  n := 1\n')
 esito('own senza end', True, c == 1 and "'own' opened here has no matching 'end'" in e)
+# start max (change start-max)
+errore('start max senza chiamata', 'proc q()\nend\nvar any x := start max 3 q\n', "3:14: 'start' needs a call: start f(...)")
+errore('start max in una func pura', 'proc q() pure\nend\nproc p() pure\n  start max 3 q()\nend\n', "4:3: 'start' cannot be used in a pure func or in a contract")
+c, e = compila('e', 'proc q()\nend\nstart max 2 + 1 q()\n'); esito('start max con un calcolo', True, c > 0 and 'syntax error' in e)
 # start, own, when e shared sono parole solo dove servono
 prova('nomi', 'var int start := 1, own := 2, when := 3, shared := 4\nstart := start + 1\nown := own + when\n? start, " ", own, " ", shared\nproc f(int start)\n  ? start\nend\nf(start)\n', '2 5 4\n2\n')
 compila('q', 'var int n := 0 shared\nproc su()\n  own n\n    n := n + 1\n    ? n\n  end\nend\n')
@@ -70,6 +76,24 @@ prova('il principale si ferma, in un catch', F + 'proc testardo()\n  while true\
 esito('senza aspettare', True, time.time() - t < 10)
 prova('stallo del principale', 'var array[int] a := [] shared\nown a when a.Len > 0\nend\n', '', 'p:2: all threads are waiting\n', 1)
 prova('un ciclo senza attese', 'var bool ferma := false shared\nproc gira()\n  var bool f := false\n  while not f\n    own ferma\n      f := ferma\n    end\n  end\nend\nvar thread t := start gira()\nvar int k := 0\nwhile k < 100000\n  k := k + 1\nend\nown ferma\n  ferma := true\nend\nt.Join()\n? k\n', '100000\n')
+# --- start max (change start-max)
+prova('max, errore non chiesto', F + 'start max 0 rompe()\n? "fine"\n', 'fine\n', 'p:3: ko\n', 1)
+prova('max, errore chiesto', F + 'var thread t := start max 0 rompe()\ntry\n  t.Join()\ncatch (error e)\n  ? e.Line(), " ", e\nend\n', '3 ko\n')
+prova('max, un errore nei pre e poi uno del principale', 'proc p(int! n)\n  pre n > 0\nend\ntry\n  start max 0 p(0)\ncatch (error e)\n  ? e.Line()\nend\nraise(1, "basta")\n', '5\n', 'p:9: basta\n', 1)
+prova('max, il principale si ferma', F + 'proc testardo()\n  try\n    start max 1 lento(20000)\n    start max 1 lento(20000)\n  catch (error e)\n    ? "mai"\n  end\nend\nstart testardo()\nraise(1, "basta")\n', '', 'p:18: basta\n', 1)
+prova('max, chi dialoga si ferma', 'proc legge(channel[int]! c)\n  ? c.Next()\nend\nvar channel[int]! c := channel[int](1)\nvar thread t := start max 0 legge(c)\ntry\n  t.Join()\ncatch (error e)\n  ? e\nend\n', 'all threads are waiting\n')
+prova('max, stesso programma con un thread', 'proc legge(channel[int]! c)\n  ? c.Next()\nend\nvar channel[int]! c := channel[int](1)\nvar thread t := start max 1 legge(c)\nc.Send(4)\nt.Join()\n', '4\n')
+prova('max, un elemento tenuto torna al canale', 'proc guarda(channel[int]! c)\n  c.Eof()\nend\nproc prende(channel[int]! c)\n  ? c.Next()\nend\nvar channel[int]! c := channel[int](1)\nc.Send(7)\nstart max 0 guarda(c)\n(start prende(c)).Join()\n', '7\n')
+prova('max, un Done del principale', 'var int libera := 0\nclass C\n  proc Done()\n    libera := libera + 1\n  end\nend\nproc spreca()\n  for int i := 1 to 200000\n    [i]\n  end\nend\nproc crea()\n  C()\nend\ncrea()\nstart max 0 spreca()\n? libera\n', '1\n')
+compila('p', 'import time\nproc dorme()\n  time.Sleep(300)\nend\nfor int i := 1 to 8\n  start max 3 dorme()\nend\n')
+p = subprocess.Popen([INT, 'p']); quanti = 0     # tre thread e il principale, che intanto fa la quarta
+while p.poll() is None:
+    try: quanti = max(quanti, len(os.listdir('/proc/%d/task' % p.pid)))
+    except OSError: pass
+    time.sleep(0.02)
+esito('max, quanti thread', (0, 4), (p.returncode, quanti))
+esito('max, sessione', (0, '6\n1\n', ''), lancia('-i', dentro='var int libera := 1\nfunc int f(int k)\n  result := k * 2\nend\n? (start max 0 f(3)).Result()\n? libera\n'))
+compila('p', F + 'start max 0 lento(0)\nstart max 1 lento(0)\n'); c, o, e = lancia('-b', 'p'); esito('max, -b', (0, ''), (c, e))
 # --- canali (change canali)
 G = 'proc manda(channel[int]! c, int! n)\n  for int i := 1 to n\n    c.Send(i)\n  end\nend\nvar channel[int]! c := channel[int](1)\n'
 prova('canale, nessuno chiude', G + 'start manda(c, 2)\nfor each int x in c\n  ? x\nend\n', '1\n2\n', 'p:8: all threads are waiting\n', 1)
@@ -125,12 +149,12 @@ c, o, e = lancia('-b', 'p'); esito('-b', (0, ''), (c, e))
 prova('test', 'func int f(int k)\n  var thread[int] t := start g(k)\n  result := t.Result()\nend\nfunc int g(int k)\n  result := k + 1\nend\ntest f(1) = 2\n', '', 'test: 1 passed, 0 failed\n', 0, ('-l',))
 
 # --- corpi tradotti: la stessa uscita con il C++ e senza, anche quando il programma si ferma
-for x in ('native_thread', 'native_own'):
+for x in ('native_thread', 'native_own', 'native_max'):
     compila(x, open(QUI + '/test/' + x + '.cpl').read())
     primo = lancia('-c', '--no-native', x)
     esito(x + ', atteso', (0, open(QUI + '/test/' + x + '.out').read(), ''), primo)
     b = subprocess.run([QUI + '/cpl2-comp', '--build', x + '.cpl'], capture_output=True, text=True)
-    esito(x + ', compilato', (0, True, 'm.interrotto()' in open(x + '_native.cpp').read()), (b.returncode, os.path.exists(x + '.so'), True))
+    esito(x + ', compilato', (0, True, True), (b.returncode, os.path.exists(x + '.so'), x == 'native_max' or 'm.interrotto()' in open(x + '_native.cpp').read()))
     esito(x, primo, lancia('-c', x))
 compila('nf', 'module native auto\nimport time\nproc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n')
 subprocess.run([QUI + '/cpl2-comp', '--build', 'nf.cpl'], capture_output=True)

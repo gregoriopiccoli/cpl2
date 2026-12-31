@@ -10,6 +10,18 @@ func int! fib(int! n)
   end
 end
 
+func int! fibt(int! n)
+  if n<2
+    result:=1
+  elseif n>20
+    var thread[int] f1:=start max 8 fibt(n-1)
+    var int! f2:=fibt(n-2)
+    result:=f1.Result()+f2
+  else
+    result:=fibt(n-1)+fibt(n-2)  
+  end  
+end
+
 var int start:=time.Milliseconds()
 --? fib
 --? '---------'
@@ -29,3 +41,5 @@ var int start:=time.Milliseconds()
 ? 'fib(32)=',fib(32),' in ',time.Milliseconds()-start,' ms.'
 --? 'fib(34)=',fib(34)
 
+start:=time.Milliseconds()
+? 'fibt(32)=',fibt(32),' in ',time.Milliseconds()-start,' ms.'
