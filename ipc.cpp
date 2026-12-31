@@ -207,6 +207,7 @@ public:
 
 // spedisce e aspetta, servendo intanto le chiamate che arrivano a questo programma
 string proxyIpc::chiedi(const string& metodo,const string& argomenti){
+  if (theSecondario) soloPrincipale("ipc",metodo,false);
   rete::nodo& n=nodoIpc();
   const auto chiusa=[&]{return domain_error("ipc: "+nome+": the server is closed");};
   int64_t fine=limite>0?rete::orologio()+limite:-1;

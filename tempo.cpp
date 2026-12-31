@@ -135,12 +135,12 @@ static bool scattaTimer(){
 static void dormi(int64_t ms){
   const int64_t fine=somma(rete::orologio(),ms);
   while (true) {
-	scattaTimer();
+	if (!theSecondario) scattaTimer();                     // i timer sono del principale (change thread-a-turno)
 	int64_t manca=fine-rete::orologio();
 	if (manca<=0) return;
-	int64_t p=prossimoTimer();
+	int64_t p=theSecondario?-1:prossimoTimer();
 	manca=min(manca,(int64_t)3600000);                     // sleep_for con numeri enormi trabocca
-	this_thread::sleep_for(chrono::milliseconds(p>=0?min(manca,p):manca));
+	attesa::dormi(p>=0?min(manca,p):manca);
   }
 }
 

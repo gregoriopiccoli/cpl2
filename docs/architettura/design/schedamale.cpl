@@ -1,0 +1,24 @@
+-- sbagliati, per le rule di design.arch
+import clienti, scheda, schermi
+class Furbo(schermi.Finto)                    -- controlla da se': chi salva da un'altra parte ha regole diverse
+  proc Avviso(str! testo)
+    var clienti.Cliente! c := clienti.Cliente()
+    c.nome := Nome()
+    c.sconto := IntVal(Sconto(), 0)
+    inherited(iif(c.sconto > 30, "sconto troppo alto", testo))
+  end
+end
+class Legato                                  -- sa quale schermo ha davanti, e "Lascia" non fa niente
+  var scheda.Schermo! view
+  proc Init(scheda.Schermo! view)
+    this.view := view
+  end
+  proc controlla() observer view.cambiato
+    if is(view, schermi.Finestra)
+      view.Avviso("premi Salva per finire")
+    end
+  end
+  proc salva() observer view.salvare
+    view.Chiudi()
+  end
+end

@@ -1,0 +1,79 @@
+-- due schermi per lo stesso presenter: una finestra, e uno finto per le prove. Nessuno dei due sa che cos'e' un cliente
+import scheda, tui
+class Finestra(tui.Window) <scheda.Schermo>
+  event cambiato()
+  event salvare()
+  event lasciare()
+  var tui.Field! nome := tui.Field(12)
+  var tui.Field! sconto := tui.Field(4)
+  var tui.Label! avviso := tui.Label()
+  var tui.Button! ok := tui.Button("Salva")
+  var tui.Button! no := tui.Button("Lascia")
+  proc Init()
+    title := "Cliente"
+    Add(tui.Columns([tui.Label("Nome  "), nome]))
+    Add(tui.Columns([tui.Label("Sconto"), sconto]))
+    Add(avviso)
+    Add(tui.Columns([ok, no]))
+  end
+  proc scritto1(str! text) observer nome.changed
+    cambiato()
+  end
+  proc scritto2(str! text) observer sconto.changed
+    cambiato()
+  end
+  proc premuto1() observer ok.pressed
+    salvare()
+  end
+  proc premuto2() observer no.pressed
+    lasciare()
+  end
+  func str! Nome() pure
+    result := nome.text
+  end
+  func str! Sconto() pure
+    result := sconto.text
+  end
+  proc Mostra(str! nome, str! sconto)
+    this.nome.text := nome
+    this.sconto.text := sconto
+  end
+  proc Avviso(str! testo)
+    avviso.text := testo
+  end
+  proc Chiudi()
+    Close()
+  end
+end
+class Finto <scheda.Schermo>
+  event cambiato()
+  event salvare()
+  event lasciare()
+  var str! nome := ""
+  var str! sconto := ""
+  var array[str]! visto := []                 -- che cosa ha chiesto il presenter
+  proc Scrivi(str! nome, str! sconto)
+    this.nome := nome
+    this.sconto := sconto
+    cambiato()
+  end
+  proc Salva()
+    salvare()
+  end
+  func str! Nome() pure
+    result := nome
+  end
+  func str! Sconto() pure
+    result := sconto
+  end
+  proc Mostra(str! nome, str! sconto)
+    this.nome := nome
+    this.sconto := sconto
+  end
+  proc Avviso(str! testo)
+    visto.Append(testo)
+  end
+  proc Chiudi()
+    visto.Append("chiuso")
+  end
+end

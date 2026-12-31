@@ -1,0 +1,43 @@
+-- MVP: lo schermo visto dal presenter, e il presenter. Qui non c'e' ne' un tasto ne' una finestra
+import clienti
+class Schermo
+  event cambiato()                            -- quello che fa l'utente
+  event salvare()
+  event lasciare()
+  func str! Nome() pure abstract              -- quello che ha scritto, com'e'
+  func str! Sconto() pure abstract
+  proc Mostra(str! nome, str! sconto) abstract
+  proc Avviso(str! testo) abstract
+  proc Chiudi() abstract
+end
+class Presenter
+  var clienti.Archivio! archivio
+  var clienti.Cliente! cliente
+  var Schermo! view
+  proc Init(clienti.Archivio! archivio, clienti.Cliente! cliente, Schermo! view)
+    this.archivio := archivio
+    this.cliente := cliente
+    this.view := view
+    view.Mostra(cliente.nome, Str(cliente.sconto))
+  end
+  proc controlla() observer view.cambiato
+    var int n := IntVal(view.Sconto())
+    if n = nil
+      view.Avviso("lo sconto è un numero")
+    else
+      cliente.nome := view.Nome()
+      cliente.sconto := n
+      view.Avviso(cliente.Errore())
+    end
+  end
+  proc salva() observer view.salvare
+    controlla()
+    if IntVal(view.Sconto()) <> nil and cliente.Errore() = ""
+      archivio.Salva(cliente.Clone())
+      view.Chiudi()
+    end
+  end
+  proc lascia() observer view.lasciare
+    view.Chiudi()
+  end
+end

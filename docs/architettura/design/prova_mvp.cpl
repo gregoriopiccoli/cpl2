@@ -1,0 +1,22 @@
+-- lo stesso presenter con lo schermo finto e con la finestra. ./cpl2 -c --jit docs/architettura/design/prova_mvp
+import clienti, scheda, schermi, tui
+var clienti.Archivio! a := clienti.Archivio()
+? "=== schermo finto"
+var schermi.Finto! f := schermi.Finto()
+var scheda.Presenter! p := scheda.Presenter(a, clienti.Cliente(), f)
+f.Scrivi("Rossi", "tanto")
+f.Scrivi("Rossi", "80")
+f.Salva()
+f.Scrivi("Rossi", "20")
+f.Salva()
+for each str! r in f.visto
+  ? "  ", iif(r = "", "(va bene)", r)
+end
+? "  salvati: ", a.righe.Keys()
+? "=== finestra: si scrive 80 al posto di 0, e si preme Salva"
+var schermi.Finestra! w := schermi.Finestra()
+var scheda.Presenter! q := scheda.Presenter(a, clienti.Cliente(), w)
+for each str! r in tui.Play(w, ["V", "e", "r", "d", "i", "tab", "end", "backspace", "8", "0", "tab", "enter"], 30, 8)
+  ? r
+end
+? "  salvati: ", a.righe.Keys()

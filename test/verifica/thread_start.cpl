@@ -1,0 +1,118 @@
+-- change thread-a-turno: start, own, when, valori ceduti, thread[T]
+class C
+  var int! x := 0
+  proc vai(int! k)
+    pre k > 0
+    x := 1
+  end
+end
+var int! n := 0 shared
+var int libera := 0
+const int! K := 3
+var array[int] coda := [] shared
+proc h()
+  libera := 1
+end
+proc attraverso()
+  h()
+end
+proc aggiunge(int! a)
+  pre a > 0
+  post a > 1
+  own n
+    n := a
+  end
+end
+func str! nome(int! a)
+  result := Str(a + 0 * K)
+end
+func int leggi(array[int]! a)
+  result := 1
+end
+proc usaTutto()
+  (start attraverso()).Join()
+end
+proc pre0()
+  start aggiunge(0)
+end
+proc prova1()
+  var thread t := start aggiunge(2)
+  t.Join()
+  -- il post di aggiunge non e' un fatto: il thread puo' non essere finito
+  assert 1 = 1 : "arriva"
+  t.Result()
+end
+proc tipi()
+  var thread[str] s := start nome(2)
+  var thread[str!]! s2 := start nome(2)
+  var thread q := start nome(2)
+  var any r := s2.Result()
+  assert (r is str)
+end
+proc tipoSbagliato()
+  var thread[int] z := start nome(2)
+end
+proc dueVolte()
+  own n
+    n := 1
+    assert n = 1
+  end
+  own n
+    assert n = 1
+  end
+end
+proc condizione()
+  own coda when coda.Len > 0
+    coda.Remove(0)
+  end
+  own coda
+    coda.Remove(0)
+  end
+end
+proc ceduto()
+  var array[int] a := [1, 2]
+  ? a[0]
+  start leggi(a)
+  ? a[0]
+end
+proc ricevente()
+  var C c := C()
+  c.x := 5
+  var thread t := start c.vai(1)
+  assert c.x = 5
+end
+proc sconosciuto(any g)
+  start g()
+end
+proc classe()
+  start C()
+end
+proc builtIn()
+  start At("a", "b")
+end
+proc vuoto()
+  JoinAny([])
+end
+proc unoAlmeno(int! k)
+  var array[thread]! tt := [start aggiunge(1)]
+  JoinAny(tt)
+  Join(tt)
+end
+func thread[int]! dato(array[int]! a)
+  result := start leggi(a)
+end
+proc lavora()
+  while true
+    var int! k := 0
+    own coda, n when coda.Len > 0 and n >= 0
+      assert n >= 0
+      coda.Clear()
+      k := n
+      assert k >= 0
+    end
+    assert k >= 0
+  end
+end
+proc lista() reads nil modifies n
+  start aggiunge(1)
+end

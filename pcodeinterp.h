@@ -674,6 +674,42 @@ public:
 };
 
 // generatori (change generatori)
+// change thread-a-turno: turni.cpp
+class pcodeStart: public ipcode {
+  unsigned flag;
+public:
+  explicit pcodeStart(int v,unsigned f):ipcode(v),flag{f}{code=P_START;}
+  virtual string print() const override {return string(pcodetxt[P_START])+" "+operandoCall(value,flag);}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeOwn: public pcode {                             // "<fine> <1|0> a b"
+  string op;
+  int fine=0;
+  bool conWhen=false;
+  vector<int> nomi;
+public:
+  explicit pcodeOwn(const string& s);
+  virtual string print() const override {return string(pcodetxt[P_OWN])+" "+op;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeFineOwn: public pcode {                         // OWN_WHEN, ENDOWN: fermano il ciclo annidato di OWN
+public:
+  explicit pcodeFineOwn(int c){code=c;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeShared: public pcode {
+  string op;
+  vector<int> nomi;
+public:
+  explicit pcodeShared(const string& s);
+  virtual string print() const override {return string(pcodetxt[P_SHARED])+" "+op;}
+  virtual void exec(interp& interpreter) const override;
+};
+class pcodeThreadType: public ipcode {
+public:
+  explicit pcodeThreadType(int v):ipcode(v){code=P_THREAD_TYPE;}
+  virtual void exec(interp& interpreter) const override;
+};
 class pcodeGeneratorType: public pcode {
 public:
   pcodeGeneratorType(){code=P_GENERATOR_TYPE;}

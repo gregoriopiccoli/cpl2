@@ -1,0 +1,18 @@
+4000
+esco
+esco
+42 'libera' is not shared: a thread cannot use it
+2
+57 the value was kept by a shared variable at thread_own:51
+62 all threads are waiting
+72 own: this thread already owns a: own cannot be nested
+84 sbagliato {k:[1,2]}
+84 sbagliato {k:[1,2]}
+[1,9]
+89 Join: not allowed inside own
+121 all threads are waiting
+adesso 6
+1
+3
+200 -200
+33

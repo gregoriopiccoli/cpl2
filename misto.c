@@ -59,6 +59,8 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_DATE_TYPE: case P_DATETIME_TYPE: case P_TIME_TYPE: case P_ANY_TYPE: *push=1; return 1;
 	case P_ARRAY: case P_TUPLE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_PROC_TYPE: *pop=n;*push=1; return 1;
 	case P_DICT: *pop=2*n;*push=1; return 1;
+	case P_THREAD_TYPE: *pop=n;*push=1; return 1;                  // change thread-a-turno: un corpo con own non arriva qui
+	case P_START: *pop=n+1;*push=1; return 1;
 	case P_CALL: case P_FUNC_TYPE: case P_GENERIC_INST: case P_MULTISLICE: *pop=n+1;*push=1; return 1;
 	case P_MULTISTORESLICE: *pop=n+2;*push=1; return 1;
 	case P_VAR_STORE: case P_BLOCK_VAR_STORE: *pop=2;*push=1; return 1;

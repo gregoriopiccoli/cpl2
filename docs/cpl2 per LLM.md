@@ -72,7 +72,7 @@ Parole riservate, che non possono essere nomi:
 abstract all and any array assert assume begin bool builtin case catch class clocktime const date datetime
 dict Dict div downto each else elseif end enum event exists false finally float for from func generator if iif implies
 import in inherited int invariant is law local mod modifies module native nil not observer old or post pre proc pure
-raise reads repeat result step str switch test this thismodule to true try tuple type until var while with yield
+raise reads repeat result step str switch test this thismodule thread to true try tuple type until var while with yield
 ```
 
 Attenzione a `test`, `result`, `step`, `type`, `date`, `old`, `all`, `in`, `is`: sono nomi che viene spontaneo usare.
@@ -336,6 +336,61 @@ true
 
 - `Next()` oltre la fine è un errore: prima si guarda `Eof()`. `Close()` lo ferma. Si scorre una volta sola: per ricominciare si richiama la func.
 - `yield` solo nel corpo del generatore, mai dentro `try`/`catch`/`finally`. Niente `result`, `post`, parametri `@`.
+
+### Thread
+
+`start f(x)` esegue una func o una proc scritta in cpl2 in un thread e dà un `thread[T]` (`thread` per una proc). Il codice cpl2 va avanti uno alla
+volta: i thread servono per **aspettare** più cose insieme (programmi, pipe, socket, `time.Sleep`), non per fare calcoli più in fretta.
+
+```cpl2
+var array[int] coda := [3, 4, 5] shared
+var int totale := 0 shared
+
+proc lavora()
+  var bool! avanti := true
+  while avanti
+    var int! k := 0
+    own coda
+      if coda.Len > 0
+        k := coda.Remove(0)
+      end
+    end
+    avanti := k > 0
+    own totale
+      totale := totale + k
+    end
+  end
+end
+
+func int somma(array[int]! a)
+  result := 0
+  for each int! x in a
+    result := result + x
+  end
+end
+
+Join([start lavora() for each int i in [1, 2]])
+own totale
+  ? totale
+end
+var array[int] dati := [1, 2, 3]
+var thread[int] t := start somma(dati.Clone())
+? t.Result(), " ", dati.Len
+```
+```output
+12
+6 3
+```
+
+- `t.Join()` aspetta, `t.Result()` aspetta e dà il risultato, `t.Finished()`; `Join(tt)` li aspetta tutti, `JoinAny(tt)` dà la posizione del primo finito.
+  Un errore del thread esce da `Join` e `Result`.
+- **Gli argomenti si cedono**: un array, un dict, un'istanza, un file passati a un thread non si usano più da chi li ha passati (`the value was handed over
+  to a thread at m:3`). Per tenerli: `x.Clone()`, o una `const`.
+- Un thread non usa le variabili di modulo, tranne le costanti e quelle `shared`. `shared` va dopo la lista, solo a livello di modulo, e la variabile si usa
+  **solo dentro** `own x ... end`, anche nel codice del modulo. Niente `own`, `Join` o `Result` dentro un `own`.
+- `own coda when coda.Len > 0` aspetta che la condizione sia vera, poi esegue il corpo.
+- Dopo `end` di `own` un oggetto letto dalla variabile non vale più, se è ancora dentro la variabile: si legge un numero o una stringa, si fa `Clone()`, o si
+  toglie con `Remove`.
 
 ## 7. Func e proc
 
@@ -1046,6 +1101,8 @@ cane 1
 | `var int a := 1 \ + 2` | `'\' must be at the end of the line` | `\` solo in fondo alla riga |
 | `func int f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
 | `func generator[int] f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
+| `var int n := 0 shared⏎? n` | `'n' is shared: use it inside 'own n'` | `own n⏎  ? n⏎end` |
+| `var int n := 0⏎proc p()⏎  ? n⏎end⏎(start p()).Join()` | `'n' is not shared: a thread cannot use it` | un parametro, o `shared` e `own` |
 | `class C⏎  func any LoadAttr(str n)⏎  end⏎end` | `is a method of every instance and cannot be declared in a class` | un altro nome |
 | `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
 

@@ -43,6 +43,10 @@ static void hashIstr(statoH* h,int c,const char* op){
 		}
 		return;
 	}
+	if (c==P_OWN) {                                      // change thread-a-turno: senza l'etichetta
+		hashS(op+strcspn(op," "));
+		return;
+	}
 	if (c==P_CASE_STATE) {                               // change istruzione-state: l'etichetta e lo stato
 		int l=(int)strcspn(op," ");
 		hashS(tf("%d%s",ordine(&h->etichette,tf("%.*s",l,op)),op+l));
@@ -120,7 +124,7 @@ static int domandaClasse(int pos){                      // la classe ha una sua 
 static void contaBasi(int pos){
 	int da=pos+1;
 	for(int i=da;i<nP;i++) switch (theP[i].cod) {
-		case P_LOAD: case P_LOAD_LOCAL: case P_LOADX: case P_GENERIC_INST: case P_NOT_TYPE: case P_OR_TYPE: case P_ARRAY_TYPE: case P_GENERATOR_TYPE:
+		case P_LOAD: case P_LOAD_LOCAL: case P_LOADX: case P_GENERIC_INST: case P_NOT_TYPE: case P_OR_TYPE: case P_ARRAY_TYPE: case P_GENERATOR_TYPE: case P_THREAD_TYPE:
 		case P_DICT_TYPE: case P_TUPLE_TYPE: case P_UMINUS: case P_DATE_CONST: case P_TIME_CONST: case P_DATETIME_CONST: break;
 		case P_INHERIT: case P_IMPLEMENTS:
 			for(int j=da;j<i;j++) if (theP[j].cod==P_LOAD || theP[j].cod==P_LOAD_LOCAL) {

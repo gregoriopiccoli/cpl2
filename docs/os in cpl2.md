@@ -438,7 +438,7 @@ Errori a runtime:
 ## 13. Differenze dal vecchio cpl
 
 - `Exec` accetta anche un array, e non si blocca quando un programma stampa molto.
-- `Wait(pid, timeout)` prende un numero e dà il codice di uscita; nel vecchio prendeva un array e il codice si chiedeva con `TRUE`. I thread non ci sono.
+- `Wait(pid, timeout)` prende un numero e dà il codice di uscita; nel vecchio prendeva un array e il codice si chiedeva con `TRUE`. Più programmi si aspettano insieme con i thread (`docs/thread in cpl2.md` 10).
 - `Dir` di una cartella che non si legge è `nil`; nel vecchio era un array vuoto. I nomi sono in ordine.
 - `DirCount` ricorsivo entra in tutte le cartelle, anche in quelle che non passano il filtro.
 - `Delete` non cancella mai una cartella.
@@ -447,7 +447,7 @@ Errori a runtime:
 
 ## 14. Cosa non c'è ancora
 
-- Fermare un programma lanciato; aspettarne più di uno insieme.
+- Fermare un programma lanciato.
 - Leggere e cambiare le variabili di ambiente.
 - Cancellare una cartella con quello che contiene.
 - I permessi, oltre alla sola lettura.

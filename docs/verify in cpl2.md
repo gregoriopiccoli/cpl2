@@ -158,6 +158,9 @@ ogni contratto scritto e per ogni controllo che l'interprete fa a runtime:
 | `pre of Zip.Extract` e degli altri metodi di `Zip` | l'archivio è aperto nel modo giusto, il livello di compressione è valido (sezione 5.4) | `Extract: the archive is not open for reading` |
 | `type of yield` | ogni `yield` nel corpo di un generatore: il valore entra nel tipo degli elementi (`docs/generatori in cpl2.md` 8) | `yield: value x is not compatible with type int` (con `-c`) |
 | `pre of generator.Next` | ogni `g.Next()`: il generatore ha un altro elemento | `Next: the generator is finished` |
+| `start of f` | ogni `start f(...)`: `f` si può lanciare, e le variabili di modulo che usa, anche attraverso le chiamate, sono `shared` (`docs/thread in cpl2.md` 12) | `'n' is not shared: a thread cannot use it` |
+| `pre of thread.Result` | ogni `t.Result()`: il thread esegue una func, non una proc | `Result: the thread runs a proc, it has no result` |
+| `pre of JoinAny` | l'array di thread non è vuoto | `JoinAny: the array is empty` |
 | `import q` | ogni modulo di un `import` o di un `from` (non i nativi): il suo `.pcd` c'è e non ha errori (sezione 5.4). Se manca solo il `.pcd` ma c'è il `.cpl` è `not proved`: l'interprete con `--jit` lo compilerebbe | `import failed: q` |
 | `name x of q` | `q.x` letto o scritto, e `from q import x`: il modulo letto `q` dichiara `x`, che non è `local`; in scrittura è una variabile, non una costante né un nome dichiarato da `func`, `class`, `type`, `enum`, `import` (sezione 5.4) | `name 'x' not found in module q`, `from q: name 'x' not found`, `x is local to module q`, `x: a constant cannot be assigned` |
 | `constraint T of f` | un'istanziazione di una func, proc o classe generica del modulo: scritta (`f[int]`, `pila[int]`), deciso senza risolutore, un `refuted` stampa `error:`; o una chiamata senza argomenti di tipo (`f(x)`), sul tipo che l'interprete dedurrebbe dall'argomento (sezione 5.4) | `proc m.q: dict[any] does not satisfy the constraint array[any] of T` |
@@ -1977,6 +1980,8 @@ L'elenco completo, con esempi, di quello che `verify` non controlla ancora rispe
   evento che si emette da solo senza fine; gli osservatori nei moduli non letti.
 - **Generatori:** l'errore `the generator is running`; `Next` dopo un ciclo o un `Close` in un solo ramo resta `not proved`; un generatore
   tenuto in un attributo, in un contenitore o ricevuto come parametro (si sa solo il tipo degli elementi).
+- **Thread:** gli `own` e i `Join` dentro un `own` attraverso le chiamate; l'uso di un valore ceduto (il suo contenuto è solo sconosciuto); le attese senza
+  fine; quello che può fare solo il thread principale (`term`, `ipc`, `import`).
 - **Quantificatori** come formule per il risolutore, e i predicati di libreria (`Sorted`,
   `Permutation`...).
 - **Contenitori:** il valore degli elementi, gli indici multipli (`m[i, j]`), la lunghezza di un dict

@@ -1,0 +1,198 @@
+-- i valori ceduti a un thread (change thread-a-turno)
+import file, time
+class cliente
+  var str nome
+  proc Init(str n)
+    nome := n
+  end
+end
+class ordine
+  var cliente c
+  var array[int] righe := []
+  var int somma := 0
+  proc Init(cliente x)
+    c := x
+  end
+  proc aggiungi(int n)
+    righe.Append(n)
+    somma := somma + n
+  end
+  func int totale(int per := 1)
+    pre per > 0
+    result := somma * per
+  end
+end
+class urgente(ordine)
+  func int totale(int per := 1)
+    result := inherited(per) + 1
+  end
+end
+var array[cliente] clienti := [cliente("ada"), cliente("bob")]
+var ordine o := urgente(clienti[0])
+o.aggiungi(4)
+o.aggiungi(5)
+var any metodo := o.totale
+var thread[int] t := start o.totale(per := 10)
+? t.Result(), " ", t.Result(), " ", t, " ", t.Finished()
+proc prova(int k)
+  try
+    switch k
+      case 1
+        ? o.somma
+      case 2
+        ? clienti[0].nome
+      case 3
+        ? o
+      case 4
+        o.aggiungi(1)
+      case 5
+        ? metodo()
+      case 6
+        ? clienti[1].nome
+      case 7
+        var urgente u := urgente(clienti[1])
+        ? (start u.totale(0)).Result()
+      case 8
+        o.righe := []
+      case 9
+        for each int x in [1]
+          var array[int] z := [1, 2]
+          for each int y in z
+            start scarta(z)
+          end
+        end
+      case 10
+        ? o = o
+      case 11
+        ? o.Clone()
+    end
+  catch (error e)
+    ? k, ": ", e.Line(), " ", e
+  end
+end
+proc scarta(any x)
+end
+for int k := 1 to 11
+  prova(k)
+end
+-- costanti, tipi, enum, classi
+const array[int] K := [1, 2, 3]
+enum colore rosso, blu
+func [T] T ultimo(array[T] a)
+  result := a[a.Len - 1]
+end
+func str tutto(colore x)
+  result := Str(K) + Str(x) + Str(colore.blu) + cliente("eva").nome + Str(ultimo([7, 8]))
+end
+? (start tutto(colore.rosso)).Result(), " ", (start ultimo(K)).Result(), " ", (start ultimo[str](["x", "y"])).Result()
+-- file e proprietari
+const file.MemFile F := file.MemFile()
+F.WriteLine("uno")
+proc usaF()
+  F.WriteLine("due")
+end
+proc usaP(file.File f)
+  f.WriteLine("due")
+end
+try
+  (start usaF()).Join()
+catch (error e)
+  ? e.Line(), " ", e
+end
+(start usaP(F)).Join()
+try
+  ? F.Text()
+catch (error e)
+  ? e.Line(), " ", e
+end
+-- generatori
+func int conta(int n) generator
+  for int i := 1 to n
+    yield i
+  end
+end
+func int somma(generator[int] g)
+  result := 0
+  for each int x in g
+    result := result + x
+  end
+end
+? (start somma(conta(4))).Result()
+var generator[int] g := conta(4)
+g.Next()
+try
+  start somma(g)
+catch (error e)
+  ? e.Line(), " ", e
+end
+? g.Next()
+try
+  start conta(3)
+catch (error e)
+  ? e.Line(), " ", e
+end
+-- un oggetto osservato, un generatore iniziato: niente e' stato ceduto
+class Fonte
+  var int! v := 1
+  event e(int! k)
+  proc lancia()
+    e(v)
+  end
+end
+class Chi
+  var Fonte fonte
+  proc sente(int! k) observer fonte.e
+    ? "sente ", k
+  end
+end
+var Fonte fonte := Fonte()
+var Chi chi := Chi()
+chi.fonte := fonte
+var array[int] insieme := [1]
+try
+  start scarta([insieme, fonte])
+catch (error e)
+  ? e.Line(), " ", e
+end
+fonte.lancia()
+? insieme
+-- osservatore e osservato insieme
+proc emette(Fonte f, Chi c)
+  f.lancia()
+end
+chi.fonte := nil
+proc insiemeDentro()
+  var Fonte f := Fonte()
+  var Chi c := Chi()
+  c.fonte := f
+  f.v := 7
+  f.lancia()
+end
+(start insiemeDentro()).Join()
+-- una copia non cede niente; un ciclo; un dict con dentro un array condiviso due volte
+start scarta(insieme.Clone())
+? insieme.Len
+var array[any] ciclo := [1]
+ciclo.Append(ciclo)
+func int lungo(array[any] x)
+  result := x[1][1].Len
+end
+? (start lungo(ciclo)).Result()
+func dict[any] rende(dict[any] d)
+  d["a"].Append(5)
+  result := d
+end
+var array[int] dentroD := [1]
+var dict[any] dd := (start rende({"a": dentroD, "b": dentroD})).Result()
+? dd["b"].Len
+-- una variabile @ e un default
+var array[int] base := [1, 2]
+func int conDefault(int k := base.Len)
+  result := k
+end
+? (start conDefault(3)).Result()
+try
+  start conDefault()
+catch (error e)
+  ? e.Line(), " ", e
+end

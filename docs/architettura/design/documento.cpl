@@ -1,0 +1,52 @@
+-- MVC su un documento: chi lo tiene, chi lo comanda, chi lo mostra. View e controller seguono il documento
+class Documento
+  func bool! Cambiato() pure abstract
+  proc Vuota() abstract
+  func bool! Annulla() abstract
+end
+class Avvisata                                -- una view, vista da chi la avvisa
+  proc UpdateView(any cosa) abstract          -- quello che e' cambiato; nil se puo' essere tutto
+end
+class Domande                                 -- quelle sul documento intero
+  func int! Scegli(str! testo, array[str]! risposte) abstract      -- -1 se si rinuncia
+end
+class Comandi not liskov : "comanda il suo genere di documento"
+  var Documento doc
+  var Domande chiede
+  var array[Avvisata]! viste := []
+  proc Init(Documento! doc, Domande! chiede)
+    this.doc := doc
+    this.chiede := chiede
+  end
+  proc AddView(Avvisata! v)
+    viste.Append(v)
+    v.UpdateView(nil)
+  end
+  proc UpdateViews(any cosa)                  -- ogni operazione finisce qui
+    for each Avvisata! v in viste
+      v.UpdateView(cosa)
+    end
+  end
+  proc Nuovo()
+    if not doc.Cambiato() or chiede.Scegli("Il documento è cambiato. Lo abbandono?", ["Sì", "No"]) = 0
+      doc.Vuota()
+      UpdateViews(nil)
+    end
+  end
+  proc Annulla()
+    if doc.Annulla()
+      UpdateViews(nil)
+    end
+  end
+end
+class Vista <Avvisata> not liskov : "mostra il suo genere di documento"
+  var Documento doc
+  var Comandi comandi
+  proc Init(Comandi! comandi)
+    this.comandi := comandi
+    doc := comandi.doc
+    comandi.AddView(this)
+  end
+  proc UpdateView(any cosa)
+  end
+end

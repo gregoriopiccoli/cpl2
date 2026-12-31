@@ -1,0 +1,28 @@
+91 91 <thread thread_cessione.urgente.totale> true
+1: 41 the value was handed over to a thread at thread_cessione:35
+2: 43 the value was handed over to a thread at thread_cessione:35
+3: 45 the value was handed over to a thread at thread_cessione:35
+4: 47 the value was handed over to a thread at thread_cessione:35
+5: 27 the value was handed over to a thread at thread_cessione:35
+bob
+7: 21 pre failed
+8: 56 the value was handed over to a thread at thread_cessione:35
+9: 60 the value was handed over to a thread at thread_cessione:61
+10: 65 the value was handed over to a thread at thread_cessione:35
+11: 67 the value was handed over to a thread at thread_cessione:35
+[1,2,3]colore.rossocolore.blueva8 3 y
+92 the file belongs to another thread
+104 the value was handed over to a thread at thread_cessione:102
+10
+124 a generator already started cannot be handed over to a thread
+2
+130 start: <func generator[int] thread_cessione.conta(int n) -- pcode> is a generator
+153 <instance of thread_cessione.Fonte> has observers: it cannot be handed over to a thread
+sente 1
+[1]
+sente 7
+1
+2
+2
+3
+195 'base' is not shared: a thread cannot use it

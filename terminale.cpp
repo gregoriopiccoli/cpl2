@@ -19,6 +19,7 @@
 #include <termios.h>
 #include <unistd.h>
 #endif
+#include "attesa.h"
 
 namespace terminale {
 
@@ -119,7 +120,8 @@ static void chiudiSistema(){
 static bool cancellaEHt(){return false;}
 // aggiunge a coda quello che arriva entro ms (-1: per sempre). FATTO anche per un segnale: chi chiama riguarda tutto
 static esito leggi(int64_t ms,string& coda){
-  DWORD a=WaitForSingleObject(theIngresso,ms<0?INFINITE:(DWORD)std::min<int64_t>(ms,1<<30));
+  DWORD a=0;
+  attesa::fuori([&]{a=WaitForSingleObject(theIngresso,ms<0?INFINITE:(DWORD)std::min<int64_t>(ms,1<<30));});
   if (a==WAIT_TIMEOUT) return SCADUTO;
   static wchar_t alto=0;
   INPUT_RECORD r[64];
@@ -283,11 +285,12 @@ static esito leggi(int64_t ms,string& coda){
   FD_SET(theFd,&f);
   FD_SET(theSveglia[0],&f);
   struct timeval t{(time_t)(ms/1000),(int)(ms%1000*1000)};
-  int k=select(std::max(theFd,theSveglia[0])+1,&f,nullptr,nullptr,ms<0?nullptr:&t);
+  int k=0;                                                 // con altri thread si lascia il turno
+  attesa::fuori([&]{k=select(std::max(theFd,theSveglia[0])+1,&f,nullptr,nullptr,ms<0?nullptr:&t);});
   bool tasti=k>0 && FD_ISSET(theFd,&f), svegliato=k>0 && FD_ISSET(theSveglia[0],&f);
 #else
   struct pollfd p[2]={{theFd,POLLIN,0},{theSveglia[0],POLLIN,0}};
-  int k=poll(p,2,ms<0?-1:(int)std::min<int64_t>(ms,1<<30));
+  int k=attesa::aspetta(p,2,ms);
   bool tasti=k>0 && p[0].revents, svegliato=k>0 && p[1].revents;
 #endif
   if (k==0) return SCADUTO;

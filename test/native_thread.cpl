@@ -1,0 +1,74 @@
+module native auto
+-- i thread con i corpi tradotti in C++ (change thread-a-turno): thread_test.sh confronta l'uscita con e senza la libreria
+var int n := 0 shared
+class P
+  var int! x := 0
+  proc su(int! k)
+    x := x + k
+  end
+end
+func int! somma(int! a)
+  var int! t := 0
+  for int i := 1 to a
+    t := t + i
+  end
+  result := t
+end
+proc conta(int! k)
+  for int i := 1 to k
+    own n
+      n := n + 1
+    end
+  end
+end
+func array[int]! lista(int! k)
+  var array[int] a := []
+  for int i := 1 to k
+    a.Append(i)
+  end
+  result := a
+end
+func P! nuovo(int! k)
+  var P p := P()
+  for int i := 1 to k
+    p.su(i)
+  end
+  result := p
+end
+func int! lancia(int! k)
+  var array[thread] tt := []
+  for int i := 1 to k
+    tt.Append(start conta(100))
+  end
+  Join(tt)
+  result := k
+end
+func int! lung(array[int]! a)
+  result := a.Len
+end
+func int! primo(array[array[int]]! a)
+  result := a[0].Len
+end
+var thread[int!] t1 := start somma(100)
+var thread[array[int]!] t2 := start lista(50)
+var thread[P!] t3 := start nuovo(10)
+? t1.Result()
+? t2.Result().Len
+? t3.Result().x
+? lancia(4)
+own n
+  ? n
+end
+var array[int] c := [1, 2]
+var array[array[int]] cc := [c]
+var thread t4 := start lung(c)
+try
+  ? lung(c)
+catch (error e)
+  ? e
+end
+try
+  ? primo(cc)
+catch (error e)
+  ? e
+end

@@ -86,4 +86,9 @@ public:
   // metodi built-in del tipo, quello di nomeTipoMetodi() (nullptr: il tipo non ne ha)
   virtual void nomiDefiniti(std::vector<int>& nomi) const;
   virtual const char* nomeTipoMetodi() const {return nullptr;}
+  // change thread-a-turno: passato a un thread il valore resta comune, si sposta (il contenuto passa in un oggetto nuovo e
+  // questo diventa un guscio) o non si puo' passare. ceduta: 0, o la cessione che ne ha fatto un guscio (theCessioni)
+  enum genereCessione {COMUNE,SPOSTATO,RIFIUTATO};
+  virtual genereCessione cessione() const {return COMUNE;}
+  virtual int ceduta() const {return 0;}
 };

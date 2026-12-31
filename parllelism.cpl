@@ -550,3 +550,120 @@
 --
 -- Da fare prima di decidere: leggere Thread e CriticalSection nel sorgente e nella guida del
 -- vecchio cpl (rimandato), e vedere come li usano i programmi esistenti.
+
+-- 14. Lanciare a mano una func o una proc in un thread (2026-12-30, PROPOSTA, niente di implementato)
+-- ---------------------------------------------------------------------
+-- Richiesta: un modo esplicito di lanciare una func/proc in un thread; provarlo con le pipe e i programmi
+-- esterni; own sulle variabili shared, errore su tutte le altre.
+-- Riapre D4 (niente thread espliciti) e 11.3 (niente "go f()"): il motivo di quel no erano le corse sui dati, e
+-- con la regola di 14.3 non ci sono piu'.
+--
+-- 14.1 A che cosa serve, visto con le pipe
+--      I programmi lanciati con os.Exec girano gia' insieme, ognuno sul suo core. Manca il modo di ascoltarli insieme:
+--      a, b, c scrivono due righe ciascuno, ogni 0,6, 0,2 e 0,4 secondi; un for each sulle tre pipe legge (misurato):
+--        a1 a 600 ms, a2 a 1200, b1 b2 c1 c2 tutte a 1200, ma b1 era pronta a 200
+--      Non si puo' nemmeno dire "al massimo 4 programmi alla volta, appena uno finisce lancia il prossimo".
+--
+-- 14.2 Il lancio: start davanti a una chiamata
+--
+--        proc segui(str! nome, str! cmd)
+--          var file.Pipe! p := file.Pipe()
+--          os.Exec(cmd, output := p)
+--          while not p.Eof()
+--            var str! r := p.Read()                 -- aspetta senza fermare gli altri
+--            own righe
+--              righe.Append(nome + ": " + r)
+--            end
+--          end
+--        end
+--
+--        var array[str!]! righe := [] shared
+--        var thread t := start segui("a", "make")
+--        start segui("b", "ls -lR /usr")
+--        t.Wait()
+--
+--      - start f(x) e' un'espressione. Di una func int da' un thread[int], di una proc un thread; Result() aspetta e
+--        da' il valore, Wait() aspetta e basta, Done() dice se ha finito
+--      - valgono nomi, default e x!; @x no, perche' sarebbe una variabile comune senza own
+--      - un errore nel thread si ripresenta a chi chiama Result() o Wait(). Se nessuno lo chiede: su stderr, e il
+--        programma esce con 1
+--      - alla fine del programma si aspettano i thread ancora vivi
+--      - start sarebbe contestuale come state: solo se seguito da un nome sulla stessa riga
+--
+-- 14.3 La regola delle variabili
+--
+--        variabile di modulo           nel thread principale         in un altro thread
+--        const, func, class, tipi      si'                           si'
+--        shared                        solo dentro own               solo dentro own
+--        tutte le altre                si', come oggi                errore, anche solo a leggerle
+--
+--      Attenzione: 10.1 permetteva di leggere le altre, perche' chi lancia un'operazione parallela sta fermo. Qui va avanti,
+--      quindi non vale.
+--
+--      Chi controlla:
+--      - shared fuori da own: il compilatore. Perche' li veda tutti, una shared si usa solo nel suo modulo (e' anche local)
+--      - le altre: a runtime, "'n' is not shared: a thread cannot use it", solo sugli accessi alle variabili di modulo (costo da
+--        misurare)
+--      - prima di eseguire: verify, che le liste le ha gia'. "cpl2-verify --effects" su un programma di prova attraversa le
+--        chiamate (segui chiama nota, nota modifica righe -> modifies of segui: righe). Nuovo obbligo: start of f
+--      Non serve quindi un segno sulla func, come pure: una func normale si lancia cosi' com'e'.
+--
+-- 14.4 Gli argomenti: una regola sola, si CEDONO (deciso dal proprietario, 2026-12-31)
+--      - tutto cio' che si puo' modificare passa al thread: array, dict, istanze, Pipe, File, Socket. Chi lo usa ancora ha un
+--        errore. int, str, date e valori const non cambiano mai, quindi restano a tutti e due senza eccezioni alla regola
+--      - chi non vuole cedere sceglie: x.Clone() (una copia per uno), const (tutti leggono), shared (tutti modificano, con own)
+--      - si cede l'OGGETTO, non la variabile: anche gli altri nomi dello stesso array non valgono piu' (9.1)
+--      - si cede tutto quello che l'oggetto raggiunge: start stampa(ordine) cede anche ordine.cliente, che magari sta pure
+--        nell'elenco dei clienti. L'errore arriva dopo, dove lo si usa: deve dire la riga dello start
+--      - come: il contenuto si sposta in un oggetto nuovo e quello vecchio resta un guscio vuoto e segnato. Cosi' a[i] e o.x
+--        non hanno un controllo in piu': sul guscio falliscono gia', e il ramo dell'errore guarda il segno. Da provare;
+--        Len, for each e i metodi devono guardarlo da soli
+--      - anche il risultato si cede: il thread e' finito
+--      - errore: cedere una shared (va passata una copia), due volte lo stesso oggetto, un oggetto con osservatori collegati,
+--        un generatore iniziato
+--
+-- 14.5 own
+--      - own a, b ... end; un errore dentro lo rilascia; own dentro own e' un errore, anche attraverso le chiamate
+--      - Wait() e Result() dentro own sono un errore: il thread aspettato potrebbe volere la stessa variabile
+--      - gli alias (10.3): x := righe, dentro own, porterebbe fuori l'oggetto. Errore di compilazione per il nome diretto;
+--        r := righe[i], con r modificabile, e' il caso difficile, ancora aperto
+--      - serve aspettare che una variabile cambi, altrimenti chi prende da una coda vuota gira a vuoto:
+--            own coda when coda.Len > 0
+--              lavoro := coda.Remove(0)
+--            end
+--        Lascia il possesso finche' la condizione e' falsa e la riguarda quando un altro lo rilascia. Con questa una coda
+--        si scrive in cpl2, e i canali (11.2) possono aspettare
+--
+-- 14.6 Due passi, con lo stesso linguaggio
+--      1. A TURNO: thread veri del sistema, ma il p-code lo esegue uno alla volta. Il turno si lascia quando si aspetta
+--         (Pipe, Exec con wait, Wait, own, Sleep, poi socket) e ogni tanto fra una riga e l'altra.
+--         Un errore nelle regole non puo' rompere l'interprete; GC e cache restano come sono.
+--         I programmi lanciati usano tutti i core; i calcoli in cpl2 NO, ne fa uno alla volta
+--      2. INSIEME: heap, pile e cache per thread (3), GC per thread, oggetti shared trattati a parte
+--      E' la strada B, esclusa in 5 perche' non usa piu' core. Qui torna solo come primo passo: per le pipe basta, e le
+--      regole di 14.3-14.5 sono scritte per il passo 2, quindi i programmi non cambiano.
+--      Il passaggio fra una riga e l'altra puo' usare il trucco di Done (si cambia la voce di P_LINE nella tabella dei salti):
+--      senza thread non dovrebbe costare niente. Da misurare
+--
+-- 14.7 Che cosa c'e' da fare nel passo 1
+--      - per ogni thread, scambiati al cambio di turno: interpCorrente, le quattro pile dei frame, thePosizioneErrore,
+--        theGeneratore, thePromessa, theErroreParametri, i segni di stampa. Vanno cercati tutti
+--      - sistema.cpp: errore (os.Error() deve essere del thread), la tabella figli, i gruppi delle pipe. Due thread sulle pipe
+--        dello stesso Exec, uno scrive e uno legge, toccano lo stesso gruppo: attendi va fatto con un lucchetto
+--      - solo nel principale, per cominciare: import, term, ipc.Serve, i timer, i Done. Cd vale per tutto il processo
+--      - verify: own e start cambiano le shared; i thread non toccano altro, quindi il resto si verifica come oggi
+--
+-- 14.8 Prove
+--      a. le tre pipe di 14.1: le righe escono quando arrivano
+--      b. 20 programmi, 4 alla volta, con una coda shared
+--      c. un thread scrive a un programma e un altro lo legge, con piu' dati di quanti ne tiene una pipe
+--      d. programmi casuali contro un modello, e tutte le suite con un interprete che cambia turno a ogni riga
+--
+-- D21. CHIUSA (2026-12-31): prima il passo 1, a turno.
+-- D22. CHIUSA: start f(x).
+-- D23. CHIUSA: gli argomenti si cedono sempre (14.4). Join al posto di Wait, anche su un array.
+-- D24. CHIUSA: own ... when subito. La condizione usa solo le variabili elencate in own, le locali e le costanti, e chiama solo
+--      func pure. Se tutti i thread aspettano e nessuno puo' svegliarli: errore.
+-- D25. CHIUSA: JoinAny(tt) aspetta il primo che finisce e ne da' la posizione. Un bool in Join cambierebbe il tipo del risultato.
+-- D26. CHIUSA: alla fine di own la variabile si riprende gli oggetti che raggiunge, e r := righe[i] diventa un guscio (chiude 14.5).
+--      La change e' openspec/changes/archive/2026-12-31-thread-a-turno: dove dice cose diverse da questa sezione vale la change.

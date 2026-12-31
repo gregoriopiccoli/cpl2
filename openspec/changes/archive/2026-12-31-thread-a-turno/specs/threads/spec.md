@@ -1,0 +1,76 @@
+## ADDED Requirements
+
+### Requirement: start lancia una chiamata in un thread
+`start <chiamata>` SHALL eseguire in un thread una func, una proc o un metodo scritti in cpl2 e tornare senza aspettarne la fine. Il valore SHALL essere un `thread[T]` per una func con risultato `T`, un `thread` per una proc. Classi, built-in e generatori SHALL essere un errore, e cosi' un argomento `@x`.
+
+#### Scenario: una func
+- **WHEN** `f` e' `func int f(int n)` con `result := n * 2` e si esegue `var thread[int] t := start f(21)` e `? t.Result()`
+- **THEN** stampa `42`
+
+#### Scenario: un built-in
+- **WHEN** si esegue `start At("a", "casa")`
+- **THEN** c'e' un errore a runtime
+
+### Requirement: Gli argomenti si controllano allo start
+Il legame degli argomenti e i `pre` SHALL essere valutati prima che `start` torni, e un loro errore SHALL essere un errore sulla riga dello `start`.
+
+#### Scenario: troppi argomenti
+- **WHEN** `proc p()` si lancia alla riga 5 con `start p(1)`
+- **THEN** l'errore e' `too many parameters calling p`, alla riga 5
+
+### Requirement: Le variabili che un thread puo' usare
+In un thread diverso dal principale una variabile di modulo che non e' ne' costante ne' `shared` SHALL essere un errore a runtime, in lettura e in scrittura: `'n' is not shared: a thread cannot use it`. Costanti, func, classi, enum e tipi SHALL restare utilizzabili.
+
+#### Scenario: lettura
+- **WHEN** `var int n := 1` e' del modulo e una proc lanciata con `start` esegue `? n`
+- **THEN** l'errore e' `'n' is not shared: a thread cannot use it`
+
+#### Scenario: costante
+- **WHEN** la variabile e' `const int N := 1`
+- **THEN** il thread la legge
+
+### Requirement: Un thread alla volta esegue p-code
+Il p-code SHALL essere eseguito da un thread alla volta. Un thread SHALL lasciare il turno mentre aspetta una pipe, un programma, un socket, `time.Sleep`, un altro thread o una variabile, e periodicamente fra una riga e l'altra.
+
+#### Scenario: due pipe
+- **WHEN** due thread leggono ognuno la pipe di un programma, e il secondo programma scrive prima
+- **THEN** la riga del secondo si legge senza aspettare il primo
+
+### Requirement: Join, Result e Finished
+`t.Join()` SHALL aspettare la fine del thread. `t.Result()`, solo per una func, SHALL aspettarla e dare il valore. `t.Finished()` SHALL dire senza aspettare se il thread ha finito. Se il thread si e' fermato per un errore, `Join` e `Result` SHALL rilanciarlo con la sua posizione di origine.
+
+#### Scenario: un errore
+- **WHEN** la proc lanciata esegue `raise("ko")` alla riga 3 del modulo `m` e il principale chiama `t.Join()` dentro un `try`
+- **THEN** il `catch` riceve un errore con messaggio `ko` e riga `3`
+
+### Requirement: Join su un array
+`Join(tt)` SHALL aspettare tutti i thread dell'array, anche quando qualcuno e' fallito, e poi rilanciare l'errore del primo fallito nell'ordine dell'array.
+
+#### Scenario: uno fallisce
+- **WHEN** il primo di tre thread fallisce subito e gli altri durano di piu'
+- **THEN** quando `Join(tt)` da' l'errore gli altri due hanno finito
+
+### Requirement: JoinAny da' il primo che finisce
+`JoinAny(tt)` SHALL aspettare che almeno un thread dell'array sia finito e dare la posizione di quello finito per primo, senza rilanciare il suo errore. Un array vuoto SHALL essere un errore.
+
+#### Scenario: il piu' veloce
+- **WHEN** `tt` contiene un thread che dura 500 ms e uno che ne dura 100
+- **THEN** `JoinAny(tt)` da' `1`
+
+#### Scenario: uno alla volta, come finiscono
+- **WHEN** si ripete `tt.Remove(JoinAny(tt))` finche' `tt.Len > 0`
+- **THEN** i thread si ricevono nell'ordine in cui finiscono
+
+### Requirement: La fine del programma aspetta i thread
+Quando il principale finisce senza errori, il programma SHALL aspettare i thread ancora vivi. L'errore di un thread che nessuno ha ricevuto SHALL essere scritto su stderr, con codice d'uscita 1. Se il principale si ferma per un errore, gli altri thread SHALL essere fermati.
+
+#### Scenario: errore non chiesto
+- **WHEN** un thread fallisce e nessuno chiama `Join` o `Result`
+- **THEN** su stderr compare `<modulo>:<riga>: <messaggio>` e il codice d'uscita e' 1
+
+### Requirement: Thread che si aspettano a vicenda
+Quando nessun thread puo' andare avanti e nessuno aspetta qualcosa di esterno al programma, SHALL esserci l'errore `all threads are waiting`.
+
+#### Scenario: una coda che nessuno riempie
+- **WHEN** l'unico thread del programma esegue `own coda when coda.Len > 0` con la coda vuota
+- **THEN** l'errore e' `all threads are waiting`

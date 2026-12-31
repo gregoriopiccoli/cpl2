@@ -1,0 +1,58 @@
+thread_start:8: class C proved
+thread_start:21: post refuted
+  counterexample: a = 1, n = -9223372036854775808
+thread_start:27: overflow proved
+thread_start:27: overflow proved
+thread_start:33: start of attraverso refuted
+  error: 'libera' is not shared: a thread cannot use it (line 14 of h)
+thread_start:36: start of aggiunge proved
+thread_start:36: pre of aggiunge refuted
+thread_start:39: start of aggiunge proved
+thread_start:39: pre of aggiunge proved
+thread_start:42: assert proved
+thread_start:43: pre of thread.Result refuted
+  error: Result: the thread runs a proc, it has no result
+thread_start:46: start of nome proved
+thread_start:47: start of nome proved
+thread_start:48: start of nome proved
+thread_start:50: assert proved
+thread_start:53: start of nome proved
+thread_start:53: type of z refuted
+  found thread[str!], expected thread[int]
+thread_start:58: assert proved
+thread_start:61: assert not proved
+  possible counterexample: n = 0, n = 0
+thread_start:66: modifiable proved assuming containers
+thread_start:66: pre of array.Remove proved
+thread_start:69: modifiable proved assuming containers
+thread_start:69: pre of array.Remove not proved
+  possible counterexample: coda = <other value>, coda = <other value>
+thread_start:74: index proved
+thread_start:75: start of leggi proved
+thread_start:75: type of a not proved
+  found array[int], expected array[int]!
+thread_start:76: index not proved
+thread_start:81: start of C.vai proved
+thread_start:81: pre of C.vai proved
+thread_start:82: operand proved
+thread_start:82: assert not proved
+thread_start:85: start not proved
+  reason: verify does not know what runs in the thread
+thread_start:88: start of C refuted
+  error: start: only a func, a proc or a method written in cpl2 can be started, not <class thread_start.C>
+thread_start:91: start of At refuted
+  error: start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
+thread_start:94: pre of JoinAny refuted
+thread_start:97: start of aggiunge proved
+thread_start:97: pre of aggiunge proved
+thread_start:98: pre of JoinAny proved
+thread_start:102: start of leggi proved
+thread_start:108: assert proved
+thread_start:111: assert not proved
+  possible counterexample: coda = <other value>, n = 0, n = -1
+thread_start:113: assert proved
+thread_start:116: reads of lista proved
+thread_start:116: modifies of lista proved
+thread_start:117: start of aggiunge proved
+thread_start:117: pre of aggiunge proved
+verify: 31 proved (2 assuming containers), 8 refuted, 7 not proved

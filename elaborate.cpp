@@ -181,7 +181,8 @@ static Testo analizza(const vector<string>& righe){
     T.ist.push_back(q);
     bool inClasse=!pila.empty() && (pila.back().parola=="class" || pila.back().parola=="with");
     string classe=inClasse?pila.back().classe:"";
-    if (p=="if" || p=="for" || p=="while" || p=="switch" || p=="try" || p=="repeat" || (p=="with" && inClasse))
+    if (p=="if" || p=="for" || p=="while" || p=="switch" || p=="try" || p=="repeat" || (p=="with" && inClasse) ||
+        (p=="own" && q.t.size()>1 && q.t[1].k=='i'))         // change thread-a-turno
       pila.push_back({p,0,classe});
     else if (p=="class") {
       string nome; int liv=0;

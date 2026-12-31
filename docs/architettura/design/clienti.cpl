@@ -1,0 +1,17 @@
+-- il Model di prova_mvp: le regole stanno qui, e valgono per chiunque salvi
+class Cliente
+  var str! nome := ""
+  var int! sconto := 0
+  func str! Errore() pure                     -- "" se va bene
+    result := iif(nome = "", "manca il nome", iif(sconto < 0 or sconto > 50, "lo sconto va da 0 a 50", ""))
+  end
+end
+class Archivio
+  var dict[Cliente]! righe := {}
+  proc Salva(Cliente! c)
+    if c.Errore() <> ""
+      raise(c.Errore())
+    end
+    righe[c.nome] := c
+  end
+end

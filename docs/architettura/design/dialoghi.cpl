@@ -1,0 +1,15 @@
+-- le domande e le proprieta', con risposte preparate: qui ci sarebbero le finestre di tui
+import documento
+import items
+class Risposte <documento.Domande>
+  func int! Scegli(str! testo, array[str]! risposte)
+    ? "  ", testo, " Sì"
+    result := 0
+  end
+end
+class ProprietaPronte <items.Proprieta>
+  var array[any]! pronte := []
+  func dict[any] Modifica(items.Item! i)
+    result := pronte.Remove(0)
+  end
+end

@@ -1,0 +1,131 @@
+-- thread con le pipe, i programmi e i file (change thread-a-turno)
+import os, file
+proc leggi(str nome, float s)
+  var file.Pipe! p := file.Pipe()
+  os.Exec("sleep " + Str(s) + "; echo " + nome + "1; sleep " + Str(s) + "; echo " + nome + "2", output := p)
+  while not p.Eof()
+    ? p.Read()
+  end
+end
+-- finiscono di scrivere a 100 e 200, 350 e 700, 500 e 1000 ms
+Join([start leggi("a", 0.5), start leggi("b", 0.1), start leggi("c", 0.35)])
+-- un programma che legge e scrive: un thread per verso
+proc scrivi(file.Pipe! p, int n)
+  for int i := 1 to n
+    p.Write("riga di prova numero " + Str(i))
+  end
+  p.Close()
+end
+func int conta(file.Pipe! p)
+  result := 0
+  while not p.Eof()
+    p.Read()
+    result := result + 1
+  end
+end
+var file.Pipe! dentro := file.Pipe(), fuori := file.Pipe()
+os.Exec("cat", input := dentro, output := fuori)
+var thread w := start scrivi(dentro, 30000)
+var thread[int] r := start conta(fuori)
+? r.Result()
+try
+  ? dentro.Opened
+catch (error e)
+  ? e
+end
+func int prog(int k)
+  result := os.Exec("exit " + Str(k), wait := true)
+end
+var array[thread[int]] v := [start prog(i) for each int i in [3, 4, 5]]
+Join(v)
+? [t.Result() for each thread[int] t in v]
+-- venti programmi, quattro alla volta
+var int prossimo := 1, attivi := 0, massimo := 0, totale := 0 shared
+proc lavora()
+  var bool continua := true
+  while continua
+    var int k
+    own prossimo, attivi, massimo
+      k := prossimo
+      prossimo := prossimo + 1
+      continua := k <= 20
+      if continua
+        attivi := attivi + 1
+        massimo := Max(massimo, attivi)
+      end
+    end
+    if continua
+      var int esito := os.Exec("sleep 0.02; exit " + Str(k), wait := true)
+      own attivi, totale
+        attivi := attivi - 1
+        totale := totale + esito
+      end
+    end
+  end
+end
+Join([start lavora() for each int i in [1, 2, 3, 4]])
+own massimo, totale
+  ? massimo, " ", totale
+end
+-- 10 MB scritti a un programma e riletti insieme
+func str riga(int! n)
+  result := "0123456789abcdef"
+  while result.Len < n
+    result := result + result
+  end
+end
+const str! BLOCCO := riga(1048576)
+proc manda(file.Pipe! p)
+  for int i := 1 to 10
+    p.Write(BLOCCO, false)
+  end
+  p.Close()
+end
+func bool uguale(file.Pipe! p)
+  var str t := p.ReadAll()
+  result := t.Len = 10 * BLOCCO.Len and t.Left(BLOCCO.Len) = BLOCCO and t.Right(BLOCCO.Len) = BLOCCO
+end
+var file.Pipe! di := file.Pipe(), fu := file.Pipe()
+os.Exec("cat", input := di, output := fu)
+var thread man := start manda(di)
+? (start uguale(fu)).Result()
+man.Join()
+-- os.Error e' di ogni thread
+var int passo := 0 shared
+func bool fallisce()
+  os.Delete("manca")
+  own passo
+    passo := 1
+  end
+  own passo when passo = 2
+  end
+  result := os.Error().Len > 0
+end
+proc riesce()
+  own passo when passo = 1
+  end
+  var file.File f := file.File()
+  f.Open("a.txt", "w")
+  f.Write("uno")
+  f.Close()
+  os.Copy("a.txt", "b.txt")
+  ? "riesce ", os.Error()
+  own passo
+    passo := 2
+  end
+end
+var thread[bool] fa := start fallisce()
+var thread ri := start riesce()
+? fa.Result()
+ri.Join()
+-- os.Wait in un thread, e file in thread diversi
+func int linee(str nome)
+  var file.File f := file.File()
+  f.Open(nome)
+  result := 0
+  while not f.Eof()
+    f.Read()
+    result := result + 1
+  end
+end
+? [t.Result() for each thread[int] t in [start linee("a.txt"), start linee("b.txt")]]

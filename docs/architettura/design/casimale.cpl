@@ -1,0 +1,23 @@
+-- sbagliati, per le rule di design.arch
+import documento
+import items
+import casi
+class ElencoLargo(items.Elenco)               -- dice di essere dei casi d'uso, ma vuole un documento qualunque
+end
+class VistaStorta(documento.Vista)            -- salta un livello: non ha niente di quello che serve agli item
+  redef casi.Diagramma doc
+  redef casi.ComandiCasi comandi
+end
+class AttoreStorto(items.LineaView)           -- disegna un attore come una linea
+end
+class Nascosto not liskov
+  var items.Item item
+end
+class NascostoStretto(Nascosto)               -- un redef di cui l'architettura non sa niente
+  redef casi.Attore item
+end
+class CasoFurbo(casi.CasoUso)                 -- un item che conosce chi lo mostra
+  proc Clic()
+    var any x := casi.CasoUsoView(this)
+  end
+end

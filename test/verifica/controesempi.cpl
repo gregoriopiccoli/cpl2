@@ -562,3 +562,13 @@ prova(iterable.no)
 prova(iterable.chiave, iterable.Conta())
 prova(iterable.chiusoFile)
 prova(iterable.dopo)
+-- change thread-a-turno
+import thread_start
+prova(thread_start.aggiunge, 1)
+prova(thread_start.usaTutto)
+prova(thread_start.pre0)
+prova(thread_start.prova1)
+prova(thread_start.tipoSbagliato)
+prova(thread_start.classe)
+prova(thread_start.builtIn)
+prova(thread_start.vuoto)

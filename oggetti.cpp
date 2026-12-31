@@ -52,6 +52,7 @@ FREDDA static int32_t oggStep(void* ctx,int32_t k){
   int pc=(*e.pcs)[(size_t)k];
   in.pc=pc;
   try {
+	if (theSecondario && dafermare()) throw filoFermato{};   // anche dopo un catch del C++ (change thread-a-turno)
 	const pcode& p=(*in.prg)[pc];
 	if (scritturaControllata(in,p)) {checkAcceso c(true);p.exec(in);}
 	else {
@@ -317,7 +318,7 @@ FREDDA static int32_t oggMethod(void* ctx,cpl2_object ox,cpl2_site* s){
 	s->type=t;
 	s->epoch=theEpocaSiti;
   }
-  if (s->direct) return 1;
+  if (s->direct && static_cast<const instanceObj*>(o)->guscio==0) return 1; // un guscio (change thread-a-turno): l'errore lo da' membro
   try {in.stack[in.sp]=membro(o,s);return 0;}
   catch (...) {e.sollevata=current_exception();return -1;}
 }
@@ -330,7 +331,10 @@ FREDDA static int32_t oggBind(void* ctx,int32_t d,cpl2_site* s){
 FREDDA static int32_t oggCall(void* ctx,int32_t n,cpl2_object self){
   esitoMisto& e=mistoDi(ctx);
   interp& in=*e.in;
-  try {conThis t(e,self);in.stack[in.sp-n]->call(n,in);return 0;}
+  try {
+	if (theSecondario && dafermare()) throw filoFermato{};
+	conThis t(e,self);in.stack[in.sp-n]->call(n,in);return 0;
+  }
   catch (...) {e.sollevata=current_exception();return -1;}
 }
 FREDDA static int32_t oggElement(void* ctx,cpl2_object ox,const cpl2_value* k,int32_t type,cpl2_value* out){

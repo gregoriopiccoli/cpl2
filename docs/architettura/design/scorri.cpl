@@ -1,0 +1,41 @@
+-- un decoratore che ha bisogno di piu' di una Vista: chiede un'interfaccia piu' ricca, non una classe
+import vista
+class Scorribile(vista.Vista)
+  proc Sposta(int! riga) abstract
+  func int! Righe() pure abstract
+end
+class Finestra <Scorribile>
+  var int! origine := 0
+  var array[str]! testo := []
+  proc Init(array[str]! testo)
+    this.testo := testo
+  end
+  proc Sposta(int! riga)
+    origine := riga
+  end
+  func int! Righe() pure
+    result := testo.Len
+  end
+  func str! Riga() pure
+    result := testo[origine]
+  end
+  func str! Disegna() pure
+    result := Riga()
+  end
+end
+class ConBarra <Scorribile>
+  var Scorribile! dentro delegate             -- Sposta, Righe e Riga le inoltra
+  var int! riga := 0
+  proc Init(Scorribile! dentro)
+    this.dentro := dentro
+  end
+  proc Giu()
+    if riga < dentro.Righe() - 1
+      riga := riga + 1
+      dentro.Sposta(riga)
+    end
+  end
+  func str! Disegna() pure
+    result := dentro.Disegna() + " |" + Str(riga + 1) + "/" + Str(dentro.Righe())
+  end
+end

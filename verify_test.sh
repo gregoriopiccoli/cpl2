@@ -145,6 +145,7 @@ function espr(c,n) {
   if (c=="datetime") return "#2026-01-01 10:00#." n
   if (c=="clocktime") return "#10:00#." n
   if (c=="generator") return "gen()." n
+  if (c=="thread") return "fil()." n
   if (c=="File") return "(file.File())." n
   if (c=="MemFile") return "(file.MemFile())." n
   if (c=="Socket") return "(socket.Socket())." n
@@ -153,7 +154,7 @@ function espr(c,n) {
   if (c=="Server") return "server." n
   return c "." n
 }
-BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "import param"; print "import zip"; print "import os"; print "import term"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end" }
+BEGIN { print "import math"; print "import file"; print "import time"; print "import socket"; print "import ipc"; print "import param"; print "import zip"; print "import os"; print "import term"; print "class Offerta"; print "end"; print "var any server := ipc.Register(\"firme\", Offerta())"; print "func int gen() generator"; print "  yield 1"; print "end"; print "proc niente()"; print "end"; print "func thread fil()"; print "  result := start niente()"; print "end" }
 { if ($1=="error") { print "try"; print "  raise(1)"; print "catch (error e)"; print "  ? e." $2; print "end" }
   else print "? " espr($1,$2) }
 END {
@@ -161,6 +162,7 @@ END {
   print "? \"D dict \", {\"a\":1}.Dict"; print "? \"D tuple \", |1,2|.Dict"; print "? \"D date \", #2026-01-01#.Dict"
   print "? \"D datetime \", #2026-01-01 10:00#.Dict"; print "? \"D clocktime \", #10:00#.Dict"
   print "? \"D generator \", gen().Dict"
+  print "? \"D thread \", fil().Dict"
   print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
   print "? \"D Socket \", socket.Socket().Dict"; print "? \"D socket \", socket.Dict"
   print "? \"D Pipe \", file.Pipe().Dict"; print "? \"D os \", os.Dict"; print "? \"D term \", term.Dict"
@@ -212,7 +214,7 @@ if casuali=$(python3 "$qui/iterable_casuali.py" 1 60 "$tmp/iterable" "$qui/cpl2"
 else fallito "iterable_casuali"; echo "$casuali" >&2; fi
 # change done-e-call: programmi casuali con dei Done, eseguiti raccogliendo la memoria a ogni allocazione
 mkdir "$tmp/done"
-if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" "$qui/archivio.cpp" "$qui/sistema.cpp" "$qui/terminale.cpp" "$qui/zlib/libzcpl2.a" -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
+if ! c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0 "$qui/interpreter.cpp" "$qui/rete.cpp" "$qui/archivio.cpp" "$qui/sistema.cpp" "$qui/terminale.cpp" "$qui/zlib/libzcpl2.a" -pthread -o "$tmp/igc" 2>/dev/null; then fallito "done_casuali (interpreter.cpp)"
 elif casuali=$(python3 "$qui/done_casuali.py" 1 60 "$tmp/done" "$tmp/igc"); then passati=$((passati+1))
 else fallito "done_casuali"; echo "$casuali" >&2; fi
 # change istruzione-state: programmi casuali con file, stati, switch state e risultati con uno stato

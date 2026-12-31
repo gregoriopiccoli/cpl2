@@ -41,6 +41,7 @@ static int checkOpzione=0;
 static string theNomePrincipale;
 static int theTestPassati=0,theTestFalliti=0,theLeggiSaltate=0;
 
+#include "attesa.h"
 #include "gc.h"
 using namespace gc;
 
@@ -115,6 +116,46 @@ string nomeVisibile(int intern){
   throw domain_error(string(chi)+": the value is constant and cannot be modified");
 }
 
+// --- i thread (change thread-a-turno), il resto in turni.cpp
+// Un valore ceduto a un thread, o a una variabile shared, lascia un guscio vuoto che ricorda quale cessione e' stata: chi
+// lo usa finisce nei rami d'errore di sempre (indice fuori, layout vuoto, congelato), che guardano questo numero
+static vector<string> theCessioni{""};
+[[noreturn]] __attribute__((noinline,cold)) void erroreCeduto(int k){throw domain_error(theCessioni[k]);}
+static inline void intero(int k){if (__builtin_expect(k!=0,0)) erroreCeduto(k);}
+static bool theSecondario=false;                           // gira un thread diverso dal principale
+static bool theGuardaModuli=false;                         // le variabili di modulo si controllano: theSecondario, o c'e' una shared
+static bool theSenzaPadrone=false;                         // un Done usa quello che trova, anche se era di un altro thread
+static long theFiloId=1;                                   // il thread che gira
+static int theSenzaCambio=0;                               // un Print in corso: non si cambia turno
+bool filoVivo(long id);
+// file, pipe, socket, zip, generatori: li usa un thread solo, perche' const non li congela. filo 0: di una variabile
+// shared, li prende il primo che li usa
+struct conPadrone {
+  int guscio=0;
+  long filo=theFiloId;
+  void controlla(const char* che){
+	intero(guscio);
+	if (__builtin_expect(filo!=theFiloId,0)) altroFilo(che);
+  }
+  __attribute__((noinline,cold)) void altroFilo(const char* che){
+	if (filo!=0 && !theSenzaPadrone && filoVivo(filo)) throw domain_error(string("the ")+che+" belongs to another thread");
+	filo=theFiloId;
+  }
+};
+class interp;
+class contextObj;
+class classObj;
+struct filoFermato {};                                     // un thread secondario, quando il principale si e' fermato
+static void soloPrincipale(const string& modulo,const string& nome,bool pura);
+static void testaFinita(interp& in);
+static bool dafermare();
+class obj;
+static void localeDiModulo(obj* o,int intern);
+static void variabileDiClasse(const classObj* c,int intern);
+struct guardiaCambio {guardiaCambio(){theSenzaCambio++;}~guardiaCambio(){theSenzaCambio--;}};   // un lavoro a meta' che gli altri non devono vedere
+template<class T> static inline T* mio(T* o){o->controlla(T::CHE);return o;}
+template<class T> static inline T* interoOgg(T* o){intero(o->guscio);return o;}
+
 // un nome local raggiunto con il punto (change nomi-locali): <dove> e' "class m.C" o "module q1".
 // Riceve il contesto e non la stringa: costruirla nel chiamante (LOADX) gli dava un frame con
 // canary a ogni esecuzione
@@ -136,6 +177,7 @@ class templateObj;
 // vale nullptr e tipoCompatibile tratta un withType come il solo tipo base.
 static interp* interpCorrente=nullptr;
 static void eseguiDoneInAttesa(interp& in);                // change done-e-call
+static void rigaLenta(interp& in);                         // un LINE con qualcosa da fare: i Done, il cambio di turno (turni.cpp)
 
 #include "pcodeinterp.h"
 #include "cplobject.h"
@@ -273,6 +315,11 @@ pcode* makePCode(int c,const char* s){
 	case P_GENERATOR_TYPE: return new pcodeGeneratorType();
 	case P_GENERATOR: return new pcodeGenerator();
 	case P_YIELD: return new pcodeYield();
+	case P_START:{int n;unsigned f;leggiOperandoCall(s,n,f);return new pcodeStart(n,f);}
+	case P_OWN: return new pcodeOwn(s);
+	case P_OWN_WHEN: case P_ENDOWN: return new pcodeFineOwn(c);
+	case P_SHARED: return new pcodeShared(s);
+	case P_THREAD_TYPE: return new pcodeThreadType(atoi(s));
 	case P_QUESTION: return new pcodeQuestion();
 	case P_POSTS: return new pcodePosts();
 	case P_CHECK: return new pcodeCheck();
@@ -347,6 +394,7 @@ class ribaltaObj: public obj {
 public:
   obj* valore;
   explicit ribaltaObj(obj* v):valore{v}{}
+  virtual genereCessione cessione() const override {return RIFIUTATO;}
   virtual void trace(Tracer& t) override {t(valore);}
   virtual string print() const override {return "<spread "+valore->print()+">";}
 };
@@ -376,7 +424,7 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 //   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
 // any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
 
-enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,THREAD,
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
                        STATO,        // uno stato con nome di una classe (change stati-classi)
                        STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
@@ -444,8 +492,8 @@ lockgc_ptr<obj> theErrorType{new baseType("error")};
 static bool theTestoProgramma=false;                      // lo guarda instanceObj::print
 struct guardiaTesto {
   bool prima;
-  explicit guardiaTesto(bool b):prima{theTestoProgramma}{theTestoProgramma=b;}
-  ~guardiaTesto(){theTestoProgramma=prima;}
+  explicit guardiaTesto(bool b):prima{theTestoProgramma}{theTestoProgramma=b;theSenzaCambio++;}
+  ~guardiaTesto(){theTestoProgramma=prima;theSenzaCambio--;}
 };
 static string testoDi(const obj* o){
   guardiaTesto g{true};
@@ -462,6 +510,8 @@ public:
   int riga;
   erroreObj(obj* v,const string& m,const string& mod,int r):valore{v},messaggio{m},modulo{mod},riga{r}{}
   virtual void trace(Tracer& t) override {if (valore) t(valore);}
+  virtual void congela() override {if (valore) valore->congela();}
+  virtual genereCessione cessione() const override {return valore?valore->cessione():COMUNE;}
   virtual string print() const override {return messaggio;}
   virtual const obj* tipoDi() const override {return theErrorType;}
   virtual obj* load(int intern) override;
@@ -624,6 +674,20 @@ public:
     generatorType(obj* t){etype=t;}
     obj* elem() const {return etype;}
     virtual string print() const override {return "generator["+stampaTipo(etype)+"]";}
+};
+
+// thread[T], o thread (etype nullptr), di cui thread[T] e' un sottotipo (change thread-a-turno)
+class threadType : public obj, public tipo {
+	obj* etype;
+public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::THREAD;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual void trace(Tracer& t) override {if (etype) t(etype);}
+    explicit threadType(obj* t):etype{t}{}
+    obj* elem() const {return etype;}
+    virtual string print() const override {return etype?"thread["+stampaTipo(etype)+"]":"thread";}
 };
 
 class tupleType : public obj, public tipo {
@@ -791,9 +855,11 @@ lockgc_ptr<obj> theTuplaValore{new tupleType()};               // una tupla: il 
 
 // l'indice di a[i] per array e tuple: da 0 al numero di elementi meno uno, altrimenti errore a
 // runtime (prima si leggeva o scriveva fuori dal vettore: crash o memoria corrotta)
-inline size_t indiceValido(const vector<obj*>& a,int64_t i,const char* chi){
-  if (i<0 || (size_t)i>=a.size())
+inline size_t indiceValido(const vector<obj*>& a,int64_t i,const char* chi,int guscio){
+  if (i<0 || (size_t)i>=a.size()) {
+	intero(guscio);
 	throw domain_error(string(chi)+": index "+to_string(i)+" out of range");
+  }
   return (size_t)i;
 }
 
@@ -807,8 +873,11 @@ public:
 	vector<obj*> a;
 	obj* marchio=nullptr;
 	bool congelato=false;                              // const profondo: nessuna modifica (change const-profondo)
+	int guscio=0;                                      // ceduto (change thread-a-turno): anche congelato, e vuoto
 public:
   arrayObj(){}
+  virtual genereCessione cessione() const override {return congelato && !guscio?COMUNE:SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
   virtual void congela() override {if (congelato) return;congelato=true;for(obj* o:a) o->congela();}
   explicit arrayObj(const int& sz){resize(sz);}
   //
@@ -820,15 +889,15 @@ public:
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr) 
-	      return a[indiceValido(a,pos->value,"array")];
+	      return a[indiceValido(a,pos->value,"array",guscio)];
 	    throw domain_error("slicing an array with a non integer index");
 	  };
   // la scrittura non allunga: un indice oltre la fine e' un errore come in lettura (c'e' Append)
   virtual void storeslice(obj* idx,obj* value) override {
-	    if (congelato) erroreCongelato("array");
+	    if (congelato) {intero(guscio);erroreCongelato("array");}
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  size_t i=indiceValido(a,pos->value,"array");
+		  size_t i=indiceValido(a,pos->value,"array",guscio);
 		  a[i]=elemento(value);
 		} else {
 	      throw domain_error("storing in an array with a non integer index");
@@ -851,6 +920,7 @@ public:
 };
 
 string arrayObj::print() const {
+  intero(guscio);
   string res="";
   if (a.size()>0) {
 	// un Print puo' cambiare l'array: si va per posizione, e l'array resta vivo
@@ -869,7 +939,10 @@ public:
   virtual const char* nomeTipoMetodi() const override {return "tuple";}   // v.Dict: i suoi metodi built-in
 	vector<obj*> a;
 	bool congelato=false;                              // const profondo (change const-profondo)
+	int guscio=0;
 public:
+  virtual genereCessione cessione() const override {return congelato && !guscio?COMUNE:SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
   explicit tupleObj(const int& sz){a.resize(sz);}
   virtual void congela() override {if (congelato) return;congelato=true;for(obj* o:a) o->congela();}
   //
@@ -879,14 +952,14 @@ public:
   virtual obj* slice(const obj* idx) override {
 	    const intObj* pos=dynamic_cast<const intObj*>(idx);
 	    if (pos!=nullptr)
-	      return a[indiceValido(a,pos->value,"tuple")];
+	      return a[indiceValido(a,pos->value,"tuple",guscio)];
 	    throw domain_error("slicing a tuple with a non integer index");
 	  };
   virtual void storeslice(obj* idx,obj* value) override {
-	    if (congelato) erroreCongelato("tuple");
+	    if (congelato) {intero(guscio);erroreCongelato("tuple");}
 	    const intObj* pos=dynamic_cast<intObj*>(idx);
 	    if (pos!=nullptr) {
-		  a[indiceValido(a,pos->value,"tuple")]=value;
+		  a[indiceValido(a,pos->value,"tuple",guscio)]=value;
 		} else {
 	      throw domain_error("storing in a tuple with a non integer index");
 	    }
@@ -903,6 +976,7 @@ public:
 };
 
 string tupleObj::print() const {
+  intero(guscio);
   string res="|";
   int p=1;
   lockgc_ptr<obj> tieni{const_cast<tupleObj*>(this)};     // un Print puo' eseguire codice
@@ -923,7 +997,10 @@ public:
   ankerl::unordered_dense::map<string,obj*> map;
   obj* marchio=nullptr;
   bool congelato=false;                                 // const profondo (change const-profondo)
+  int guscio=0;
 public:
+  virtual genereCessione cessione() const override {return congelato && !guscio?COMUNE:SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
   virtual void congela() override {if (congelato) return;congelato=true;for(auto& [k,o]:map) o->congela();}
   //
   virtual void trace(Tracer& t) override {for(const auto& [k,o]:map) t(o);if (marchio!=nullptr) t(marchio);}
@@ -937,11 +1014,12 @@ public:
      auto ff=map.find(key);
      if (ff!=map.end())
        return ff->second;
+	 intero(guscio);
 	 string err=key+": key not found in dict";
 	 throw out_of_range(err);
   };
   virtual void storeslice(obj* idx, obj* value) override {
-	 if (congelato) erroreCongelato("dict");
+	 if (congelato) {intero(guscio);erroreCongelato("dict");}
 	 string key=testoDi(idx); 
 	 map[key]=elemento(value);
   };
@@ -962,6 +1040,7 @@ public:
 };
 
 string dictObj::print() const {
+  intero(guscio);
   string res="";
   if (map.size()>0){
 	// un Print puo' cambiare il dict: si va sulle chiavi copiate, e il dict resta vivo
@@ -992,6 +1071,7 @@ public:
   virtual const char* senzaChiave() const {return nullptr;}  // perche' for each v, k non si puo' (nullptr: si puo')
   virtual bool next(obj*& valore,obj*& chiave,interp& interpreter)=0;
   virtual string print() const override {return "<iteratore>";}
+  virtual genereCessione cessione() const override {return RIFIUTATO;}
 };
 
 // --- enum ---
@@ -1078,7 +1158,7 @@ public:
   virtual void trace(Tracer& t) override {t(a);}
   //
   virtual bool next(obj*& valore,obj*& chiave,interp&) override {
-	if (pos>=a->len()) return false;
+	if (pos>=a->len()) {intero(a->guscio);return false;}
 	valore=a->sliceidx(pos);
 	if (nomeChiave>=0) chiave=nuovoInt(pos);
 	pos++;
@@ -1096,7 +1176,7 @@ public:
   //
   virtual const char* senzaChiave() const override {return ": tuples have no key";}
   virtual bool next(obj*& valore,obj*&,interp&) override {
-	if (pos>=tu->size()) return false;
+	if (pos>=tu->size()) {intero(tu->guscio);return false;}
 	valore=tu->elem(pos++);
 	return true;
   }
@@ -1122,8 +1202,10 @@ public:
 		pos++;
 		return true;
 	  }
+	  intero(d->guscio);
 	  pos++;                                              // chiave che non c'e' piu': saltata
 	}
+	intero(d->guscio);
 	return false;
   }
 };
@@ -1164,6 +1246,7 @@ struct layout {
   static constexpr char FLAG_COSTANTE=1, FLAG_LOCALE=2;
   static constexpr char FLAG_GUARDATO=4;  // un attributo dentro un with (change stati-classi): si scrive solo nello stato
   static constexpr char FLAG_OSSERVATO=16;  // la variabile di un observer: scriverla cambia il collegamento (change eventi)
+  static constexpr char FLAG_CONDIVISA=32;  // var ... shared (change thread-a-turno): si usa solo dentro own
   static constexpr char FLAG_INVARIANTE=8;  // un attributo di una classe con invarianti: dopo una scrittura esterna si controllano (change invarianti)
   mutable vector<char> flag;
   // identita' del layout per le cache dei pcode (LOAD_MODULE): un numero mai riusato, cosi' un
@@ -1309,6 +1392,16 @@ public:
 	return pos;
   }
   obj* slot(int pos) const {return valori[pos];}
+  // change thread-a-turno: i valori per la cessione, e il contenuto di da che passa qui (da resta senza nomi)
+  vector<obj*>& slotTutti() {return valori;}
+  void prendiDa(contextObj& da) {
+	valori.swap(da.valori);tipi.swap(da.tipi);
+	if (da.forma==&da.proprio) {proprio=da.proprio;forma=&proprio;} else forma=da.forma;
+	da.valori.clear();da.tipi.clear();
+	da.proprio=layout();da.forma=&da.proprio;
+  }
+  // lo slot pos con quel nome, se il thread che gira lo puo' usare senza cercarlo per nome
+  virtual bool perFilo(int pos,int intern) {return false;}
   // valore e tipo nuovi per uno slot gia' dichiarato, senza check (la variabile di un catch)
   void ridichiara(int pos, obj* tipo, obj* v) {valori[pos]=v;tipi[pos]=tipo==nullptr?(obj*)theNil:tipo;}
   void setSlot(int pos, obj* v) {valori[pos]=v;}        // senza adattamento ne' check di tipo
@@ -1317,6 +1410,8 @@ public:
   // la posizione e' una costante? (nel layout: vale per ogni frame della stessa funzione)
   char flagSlot(int pos) const {return (size_t)pos<forma->flag.size()?forma->flag[pos]:0;}  // pos<0: nessuno
   bool costanteSlot(int pos) const {return flagSlot(pos)&layout::FLAG_COSTANTE;}
+  bool condivisaSlot(int pos) const {return flagSlot(pos)&layout::FLAG_CONDIVISA;}
+  void marcaCondivisa(int pos) {marcaFlag(pos,layout::FLAG_CONDIVISA);}
   bool localeSlot(int pos) const {return flagSlot(pos)&layout::FLAG_LOCALE;}
   // per l'hit di LOADX: pos e' una posizione del layout (slotDichiarato) e flag non e' mai piu' corto
   // di nomi (aggiungi e il layout dei frame lo allungano insieme), quindi senza controllo dei limiti
@@ -1486,6 +1581,7 @@ public:
   refObj(contextObj* c,int p):ctx{c},pos{p}{}
   virtual void trace(Tracer& t) override {t(ctx);}
   virtual string print() const override {return "<ref "+nomeVisibile(ctx->nomeSlot(pos))+">";}
+  virtual genereCessione cessione() const override {return RIFIUTATO;}
 };
 
 // la classe che implementa i builtin: ferma la ricerca perché è sempre l'ultimo livello
@@ -1616,7 +1712,7 @@ int pcodeProgram::caricaPcd(istream& pcd,const string& fn){
       //cout << line << endl;
       //cout << prg.size() << " " << pcodetxt[code] << "(" << (int)code << ") " << (char*)(line+1) << endl;
       if (code==P_INT_CONST && !intConstValida(line+1)) malformato=true;
-      if (code==P_CALL) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
+      if (code==P_CALL || code==P_START) {int n;unsigned f;if (!leggiOperandoCall(line+1,n,f)) malformato=true;}
       if (v004) {
         if (code==P_IMPORTIDX) puntato=true;
         else if (code==P_IMPORT && puntato) {
@@ -1680,6 +1776,21 @@ public:
   virtual void trace(Tracer& t) override {if (osservatori) osservatori->trace(t);contextObj::trace(t);}
   virtual void ricollega(int intern,obj* prima,obj* dopo) override;
   moduleObj(const string n,pcodeProgram* p):contextObj(theBuiltIn){name=n;prg=p;}
+  // change thread-a-turno: in un thread ogni nome del modulo passa da qui (niente accessi per posizione): costanti e
+  // variabili shared possedute, altrimenti e' un errore. Le shared si controllano anche nel principale
+  virtual contextObj* contestoPosizionale() override {return theSecondario?nullptr:this;}
+  virtual void controllaFilo(int pos) const;
+  virtual bool perFilo(int pos,int intern) override;
+  virtual obj* loadDirect(int intern) override {
+	int pos=posizioneDi(intern);
+	if (pos<0) return nullptr;
+	if (theGuardaModuli) controllaFilo(pos);
+	return slot(pos);
+  }
+  virtual void store(int intern,obj* value) override {
+	if (theGuardaModuli) {int pos=posizioneDi(intern);if (pos>=0) controllaFilo(pos);}
+	contextObj::store(intern,value);
+  }
   virtual ~moduleObj(){release();delete osservatori;}
   virtual void release(){
 	  if (lockCnt()) unlock();
@@ -1733,6 +1844,7 @@ inline ankerl::unordered_dense::map<string,tabellaMetodi>& metodiNativi(){
 class nativeModuleObj: public moduleObj {
 public:
   explicit nativeModuleObj(const string& n):moduleObj(n,nullptr){}
+  virtual void controllaFilo(int) const override {}
   virtual contextObj* contestoPosizionale() override {return nullptr;}
   virtual void store(int intern, obj* value) override {
 	throw domain_error(getName()+": names of a native module cannot be assigned");
@@ -1957,7 +2069,8 @@ public:
 #ifdef RUN_WITH_SWITCH
   inline static void* pcodejump[256];
   inline static void* saltoLine[2]={nullptr,nullptr};     // normale, con i Done in attesa
-  static void armaDone(bool si){if (saltoLine[1]) pcodejump[P_LINE]=saltoLine[si];}
+  // atomica: con i thread la cambia anche chi aspetta il turno (turni.cpp)
+  static void armaDone(bool si){if (saltoLine[1]) __atomic_store_n(&pcodejump[P_LINE],saltoLine[si],__ATOMIC_RELAXED);}
   // change uso-prima-assegnazione: con il controllo dei tipi le voci delle letture portano a quelle che guardano
   // se il valore e' nil; senza, il ciclo non ha nessun test in piu'
   static constexpr int LETTURE=5;
@@ -2042,7 +2155,7 @@ public:
       p_endfunc:if (tipocheckOpzione) context->controllaFineFunc();stop=true;goto endpcode;
       p_endparm:stop=true;goto endpcode;
       p_line: currentSourceLine=ppp.getIntValue();/*ppp.exec(*this);*/goto endpcode;
-      p_line_done: currentSourceLine=ppp.getIntValue();eseguiDoneInAttesa(*this);goto endpcode;
+      p_line_done: currentSourceLine=ppp.getIntValue();rigaLenta(*this);goto endpcode;
       // solo con --typecheck (change uso-prima-assegnazione)
       p_load_c:stack.push_back(context->load(ppp.getIntValue()));sp++;
 	  if (stack[sp]==theNil && tipocheckOpzione) lettoNilNome(context,ppp.getIntValue());
@@ -2282,6 +2395,7 @@ moduleObj* sys::caricaModulo(const string& name, const string& modPath, const st
     if (gia->second->interno()) controllaModuloLocale(name,modPath,pre,rad,chi);
     return gia->second;
   }
+  if (theSecondario) throw domain_error("module "+name+" is not loaded: only the main thread can load a module");
   if (!jitControlla(modPath)) return nullptr;            // --jit: ricompila se serve, o non carica
   pcodeProgram* prg = new pcodeProgram();
   int loaded = prg->loadPcd(modPath);
@@ -2382,6 +2496,9 @@ static const bool bi_metodi=false;
 // (i moduli nativi time e file, i metodi di File, typecheck)
 static const bool bi_puro=true;
 // il modulo file (change modulo-file): il tipo e i valori, definiti dopo il modulo time
+class threadType;
+class threadObj;                      // change thread-a-turno
+extern lockgc_ptr<threadType> theThreadType;
 class fileObj;
 class fileType;
 extern lockgc_ptr<fileType> theFileType;
@@ -2410,20 +2527,21 @@ extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 // metodiNativi) e bi_self, che nel corpo da' il ricevente col suo tipo C++: per ogni tipo con
 // metodi serve una BI_SELF_<tipo>, come BI_VAL_* per i parametri
 #define BI_SELF_str(_o_) static_cast<const strObj*>(_o_)->value
-#define BI_SELF_array(_o_) static_cast<arrayObj*>(_o_)
-#define BI_SELF_dict(_o_)  static_cast<dictObj*>(_o_)
-#define BI_SELF_tuple(_o_) static_cast<tupleObj*>(_o_)
+#define BI_SELF_array(_o_) interoOgg(static_cast<arrayObj*>(_o_))
+#define BI_SELF_dict(_o_)  interoOgg(static_cast<dictObj*>(_o_))
+#define BI_SELF_tuple(_o_) interoOgg(static_cast<tupleObj*>(_o_))
 #define BI_SELF_date(_o_)  static_cast<const dateObj*>(_o_)
 #define BI_SELF_datetime(_o_)  static_cast<const datetimeObj*>(_o_)
 #define BI_SELF_clocktime(_o_) static_cast<const clocktimeObj*>(_o_)
-#define BI_SELF_File(_o_) static_cast<fileObj*>(_o_)
-#define BI_SELF_MemFile(_o_) static_cast<fileObj*>(_o_)
-#define BI_SELF_Socket(_o_) static_cast<socketObj*>(_o_)
-#define BI_SELF_Zip(_o_) static_cast<zipObj*>(_o_)
-#define BI_SELF_Pipe(_o_) static_cast<pipeObj*>(_o_)
+#define BI_SELF_File(_o_) mio(static_cast<fileObj*>(_o_))
+#define BI_SELF_MemFile(_o_) mio(static_cast<fileObj*>(_o_))
+#define BI_SELF_Socket(_o_) mio(static_cast<socketObj*>(_o_))
+#define BI_SELF_Zip(_o_) mio(static_cast<zipObj*>(_o_))
+#define BI_SELF_Pipe(_o_) mio(static_cast<pipeObj*>(_o_))
 #define BI_SELF_Server(_o_) static_cast<serverIpc*>(_o_)
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
-#define BI_SELF_generator(_o_) static_cast<generatorObj*>(_o_)
+#define BI_SELF_generator(_o_) mio(static_cast<generatorObj*>(_o_))
+#define BI_SELF_thread(_o_) static_cast<threadObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -2552,6 +2670,7 @@ class metodoLegato : public obj {
   cppFunc* metodo;
 public:
   metodoLegato(obj* r,cppFunc* m):ricevente{r},metodo{m}{}
+  virtual genereCessione cessione() const override {return ricevente->cessione()==COMUNE?COMUNE:RIFIUTATO;}
   virtual void trace(Tracer& t) override {t(ricevente);t(metodo);}
   virtual const obj* tipoDi() const override {return metodo->tipoDi();}   // la firma del metodo, senza il ricevente
   virtual void call(int cnt,interp& i) override {metodo->chiamaSu(ricevente,cnt,i,false);}
@@ -2781,6 +2900,7 @@ inline optional<bool> biOptBool(obj* o){
 // per riferimento (change intestazione-file): nel corpo un refObj*, nullptr se non passato; si scrive con scriviRif
 #define P_REF_INT(_n_)        (_n_, bi_refint,  rifBuiltin{})
 #define P_REF_STR(_n_)        (_n_, bi_refstr,  rifBuiltin{})
+#define P_NOTARRAY_THREAD(_n_) (_n_, bi_threads, nullptr) // array[thread]! (change thread-a-turno)
 #define P_ARRAY_STR(_n_)      (_n_, bi_arraystr, nullptr)  // array[str], accetta nil: nel corpo un arrayObj* o nullptr (change modulo-zip)
 // change modulo-os: (str|array[str])!, il comando di os.Exec; Pipe|File, che accetta nil. Nel corpo l'obj*
 #define P_COMANDO(_n_)        (_n_, bi_comando, nullptr)
@@ -2814,7 +2934,10 @@ inline optional<bool> biOptBool(obj* o){
 #define BI_TIPO_bi_notbool  new notType(theBoolType.get())
 #define BI_TIPO_bi_arraystr new arrayType(theStrType.get())
 #define BI_CTIPO_bi_arraystr arrayObj*
-#define BI_VAL_bi_arraystr(_o_) ((_o_)==(obj*)theNil?nullptr:static_cast<arrayObj*>(_o_))
+#define BI_VAL_bi_arraystr(_o_) ((_o_)==(obj*)theNil?nullptr:interoOgg(static_cast<arrayObj*>(_o_)))
+#define BI_TIPO_bi_threads  new notType(new arrayType(theThreadType.get()))
+#define BI_CTIPO_bi_threads arrayObj*
+#define BI_VAL_bi_threads(_o_) static_cast<arrayObj*>(_o_)
 #define BI_TIPO_bi_comando  new notType(tipoComando())
 #define BI_CTIPO_bi_comando obj*
 #define BI_VAL_bi_comando(_o_) (_o_)
@@ -2923,6 +3046,7 @@ inline optional<bool> biOptBool(obj* o){
     void chiamaSu(obj* r,int cnt,interp& i,bool perNome) override {esegui(i,cnt,perNome,r);} \
   private: \
     void esegui(interp& i,int cnt,bool perNome,obj* r){ \
+      if (theSecondario) soloPrincipale(modulo,name,pura); \
       builtinArgs args(i,cnt,perNome,name,nomi,tipi,defs,rif,posVA,r); \
       _esegui_; \
     } \
@@ -3810,8 +3934,11 @@ END_NATIVE_MODULE
 // le due righe di fine del formato di Save (change fine-valore-e-file-cpl), le stesse del vecchio cpl
 #define FINE_VALORE "*--*"
 #define FINE_GRUPPO "*----*"
-class fileObj: public obj {
+class fileObj: public obj, public conPadrone {
 public:
+  static constexpr const char* CHE="file";
+  virtual genereCessione cessione() const override {return SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
   FILE* f=nullptr;
   string nome;
   char modo=0;                                           // 'r', 'w', 'a'; 'b' = lettura e scrittura (MemFile); 0 = chiuso (MemFile)
@@ -3916,6 +4043,7 @@ public:
   virtual const char* nomeTipoMetodi() const override {return "File";}
   virtual void nomiDefiniti(vector<int>& n) const override;   // un MemFile: anche SetText e Text
   virtual string print() const override {
+	intero(guscio);
 	if (memoria) {
 	  if (modo==0) return "<MemFile closed>";
 	  if (modo=='b') return "<MemFile rw>";
@@ -4340,18 +4468,22 @@ END_NATIVE_MODULE
 // sistema stanno in rete.cpp, che non conosce l'interprete. Un uso sbagliato (stato, porta) e' un errore; cio' che
 // dipende dalla rete da' false o nil, e il motivo e' in Error. Il distruttore chiude, come per un File
 static const char* const nomiStatiSocket[4]={"Closed","Bound","Listening","Connected"};     // l'ordine di rete::statoPresa
-class socketObj: public obj {
+class socketObj: public obj, public conPadrone {
 public:
-  rete::presa p;
+  static constexpr const char* CHE="socket";
+  virtual genereCessione cessione() const override {return SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
+  unique_ptr<rete::presa> p{new rete::presa()};            // mai nullptr; un puntatore, cosi' si cede
   // gli stati: 0 Closed, 1 Bound, 2 Listening, 3 Connected; sempre uno solo
-  bool inStato(int s) const {return (int)p.stato==s;}
+  bool inStato(int s) const {return (int)p->stato==s;}
   virtual const obj* tipoDi() const override;
   virtual const char* nomeTipoMetodi() const override {return "Socket";}
   virtual string print() const override {
-	switch (p.stato) {
-	  case rete::LEGATA:   return "<Socket bound "+p.locale+":"+std::to_string(p.porta)+">";
-	  case rete::ASCOLTA:  return "<Socket listening "+p.locale+":"+std::to_string(p.porta)+">";
-	  case rete::CONNESSA: return "<Socket connected "+p.indirizzo+">";
+	intero(guscio);
+	switch (p->stato) {
+	  case rete::LEGATA:   return "<Socket bound "+p->locale+":"+std::to_string(p->porta)+">";
+	  case rete::ASCOLTA:  return "<Socket listening "+p->locale+":"+std::to_string(p->porta)+">";
+	  case rete::CONNESSA: return "<Socket connected "+p->indirizzo+">";
 	  default: return "<Socket closed>";
 	}
   }
@@ -4412,7 +4544,7 @@ const obj* socketObj::tipoDi() const {return (const obj*)theSocketType.get();}
 static rete::presa& socketIn(socketObj* s,int k,const char* chi){
   static const char* const manca[4]={"the socket is already open","the socket is not bound","the socket is not listening","the socket is not connected"};
   if (!s->inStato(k)) throw domain_error(string(chi)+": "+manca[k]);
-  return s->p;
+  return *s->p;
 }
 static void portaValida(int64_t port,int64_t minima,const char* chi){
   if (port<minima || port>65535) throw domain_error(string(chi)+": invalid port: "+std::to_string(port));
@@ -4451,7 +4583,7 @@ END_BUILTIN(Listen)
 BUILTIN_FUNC(Socket, Accept, ())
   rete::presa& p=socketIn(self,rete::ASCOLTA,"Accept");
   lockgc_ptr<socketObj> n(new socketObj());                // conRecupero puo' far girare il GC
-  if (!conRecupero(p,[&]{return p.accetta(n->p);})) RETURN_NIL;
+  if (!conRecupero(p,[&]{return p.accetta(*n->p);})) RETURN_NIL;
   return n.get();
 END_BUILTIN(Accept)
 
@@ -4507,28 +4639,28 @@ BUILTIN_FUNC(str, ReadAll, ())
 END_BUILTIN(ReadAll)
 
 BUILTIN_PROC(Close, ())
-  self->p.chiudi();
+  self->p->chiudi();
 END_BUILTIN(Close)
 
 BUILTIN_PROC(SetTimeout, (P_NOTINT(milliseconds)))
   if (milliseconds<0) throw domain_error("SetTimeout: milliseconds is negative");
-  self->p.limite=milliseconds;
+  self->p->limite=milliseconds;
 END_BUILTIN(SetTimeout)
 
 BUILTIN_FUNC(bool, get_TimedOut, ())
-  RETURN_BOOL(self->p.scaduto);
+  RETURN_BOOL(self->p->scaduto);
 END_BUILTIN(get_TimedOut)
 
 BUILTIN_FUNC(str, get_Error, ())
-  RETURN_STR(self->p.errore);
+  RETURN_STR(self->p->errore);
 END_BUILTIN(get_Error)
 
 BUILTIN_FUNC(str, get_Addr, ())
-  RETURN_STR(self->p.indirizzo);
+  RETURN_STR(self->p->indirizzo);
 END_BUILTIN(get_Addr)
 
 BUILTIN_FUNC(int, get_Port, ())
-  RETURN_INT(self->p.porta);
+  RETURN_INT(self->p->porta);
 END_BUILTIN(get_Port)
 
 BUILTIN_FUNC(bool, get_Closed, ())
@@ -4576,14 +4708,17 @@ END_NATIVE_MODULE
 // --- il modulo zip (change modulo-zip): import zip, zip.Zip, zip.Open... I byte stanno in archivio.cpp, che non conosce
 // l'interprete. Un uso sbagliato (stato, modo, livello) e' un errore; cio' che dipende dall'archivio o dal disco da' false o
 // nil, e il motivo e' in Error. Il distruttore chiude, completando le scritture, come per un File
-class zipObj: public obj {
+class zipObj: public obj, public conPadrone {
 public:
-  archivi::archivio a;
+  static constexpr const char* CHE="archive";
+  virtual genereCessione cessione() const override {return SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
+  unique_ptr<archivi::archivio> tenuto{new archivi::archivio()};   // mai nullptr; un puntatore, cosi' si cede
   // gli stati, come fileObj: 0 Opened, 1 Closed, 2 Readable, 3 Writable
-  bool inStato(int s) const {return s==0?a.modo!=0:s==1?a.modo==0:s==2?a.leggibile():a.scrivibile();}
+  bool inStato(int s) const {const archivi::archivio& a=*tenuto;return s==0?a.modo!=0:s==1?a.modo==0:s==2?a.leggibile():a.scrivibile();}
   virtual const obj* tipoDi() const override;
   virtual const char* nomeTipoMetodi() const override {return "Zip";}
-  virtual string print() const override {return a.modo==0?"<Zip closed>":"<Zip "+a.nome+" "+string(1,a.modo)+">";}
+  virtual string print() const override {intero(guscio);const archivi::archivio& a=*tenuto;return a.modo==0?"<Zip closed>":"<Zip "+a.nome+" "+string(1,a.modo)+">";}
   virtual obj* load(int intern) override {
 	static tabellaMetodi& t=metodiNativi()["Zip"];
 	return caricaNativo(t,"Zip",this,intern);
@@ -4640,12 +4775,12 @@ const obj* zipObj::tipoDi() const {return (const obj*)theZipType.get();}
 
 // l'archivio aperto in lettura, o in scrittura (o l'errore del metodo chi). verify ripete queste condizioni (condizioneFile)
 static archivi::archivio& zipLeggere(zipObj* z,const char* chi){
-  if (!z->a.leggibile()) throw domain_error(string(chi)+": the archive is not open for reading");
-  return z->a;
+  if (!mio(z)->tenuto->leggibile()) throw domain_error(string(chi)+": the archive is not open for reading");
+  return *z->tenuto;
 }
 static archivi::archivio& zipScrivere(zipObj* z,const char* chi){
-  if (!z->a.scrivibile()) throw domain_error(string(chi)+": the archive is not open for writing");
-  return z->a;
+  if (!mio(z)->tenuto->scrivibile()) throw domain_error(string(chi)+": the archive is not open for writing");
+  return *z->tenuto;
 }
 // troppi file aperti: quelli dimenticati aperti li chiude il GC (come conRecupero)
 static bool zipApri(archivi::archivio& a,const string& name,const string& mode){
@@ -4677,11 +4812,11 @@ static obj* zipInMemoria(zipObj* z,size_t v){
   static size_t letti=0;
   if (letti>((size_t)64<<20)) {letti=0;stdGC().collect();}
   string t;
-  if (!z->a.leggi(v,t)) throw domain_error("zip: "+z->a.errore);
+  if (!z->tenuto->leggi(v,t)) throw domain_error("zip: "+z->tenuto->errore);
   letti+=t.size();
   fileObj* f=new fileObj(true);
   f->testo.swap(t);
-  f->nome=z->a.nomeVoce(v);
+  f->nome=z->tenuto->nomeVoce(v);
   f->modo='r';
   return f;
 }
@@ -4735,11 +4870,11 @@ NATIVE_METHODS(Zip)
 static const bool bi_puro=false;        // change funzioni-pure: I/O
 
 BUILTIN_FUNC(bool, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
-  RETURN_BOOL(zipApri(self->a,name,mode));
+  RETURN_BOOL(zipApri((*self->tenuto),name,mode));
 END_BUILTIN(Open)
 
 BUILTIN_FUNC(bool, Close, ())
-  RETURN_BOOL(self->a.chiudi());
+  RETURN_BOOL(self->tenuto->chiudi());
 END_BUILTIN(Close)
 
 BUILTIN_FUNC(bool, ExtractFile, (P_NOTSTR(name), P_STR(save_as), P_NOTBOOL_DEF(touch, false), P_REF_INT(crc32)))
@@ -4802,15 +4937,15 @@ BUILTIN_FUNC(bool, Compress, (P_STR(dir), P_NOTSTR_DEF(filter, "*"), P_ARRAY_STR
 END_BUILTIN(Compress)
 
 BUILTIN_FUNC(str, get_Name, ())
-  RETURN_STR(self->a.nome);
+  RETURN_STR(self->tenuto->nome);
 END_BUILTIN(get_Name)
 
 BUILTIN_FUNC(str, get_Mode, ())
-  RETURN_STR(self->a.modo==0?string():string(1,self->a.modo));
+  RETURN_STR(self->tenuto->modo==0?string():string(1,self->tenuto->modo));
 END_BUILTIN(get_Mode)
 
 BUILTIN_FUNC(str, get_Error, ())
-  RETURN_STR(self->a.errore);
+  RETURN_STR(self->tenuto->errore);
 END_BUILTIN(get_Error)
 
 BUILTIN_FUNC(bool, get_Opened, ())
@@ -4836,7 +4971,7 @@ NATIVE_MODULE(zip)
 // uno Zip aperto, o nil (un modo sbagliato resta un errore)
 BUILTIN_FUNC(Zip, Open, (P_NOTSTR(name), P_NOTSTR_DEF(mode, "r")))
   lockgc_ptr<zipObj> z(new zipObj());                      // zipApri puo' far girare il GC
-  if (!zipApri(z->a,name,mode)) RETURN_NIL;
+  if (!zipApri(*z->tenuto,name,mode)) RETURN_NIL;
   return z.get();
 END_BUILTIN(Open)
 
@@ -4860,16 +4995,20 @@ END_NATIVE_MODULE
 // --- file.Pipe e il modulo os (change modulo-os). Le chiamate al sistema stanno in sistema.cpp, che non conosce
 // l'interprete. Un uso sbagliato (stato, argomenti) e' un errore; cio' che dipende dal sistema da' false o nil, e il motivo
 // e' in os.Error(). Il distruttore di un Pipe lo chiude, come per un File
-class pipeObj: public obj {
+class pipeObj: public obj, public conPadrone {
 public:
-  sistema::canale c;
+  static constexpr const char* CHE="pipe";
+  virtual genereCessione cessione() const override {return SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
+  unique_ptr<sistema::canale> tenuto{new sistema::canale()};       // mai nullptr; lo indica anche il suo gruppo
   // gli stati, come fileObj: 0 Opened, 1 Closed, 2 Readable, 3 Writable
   bool inStato(int s) const {
+	const sistema::canale& c=*tenuto;
 	return s==0?c.stato!=c.CHIUSO:s==1?c.stato==c.CHIUSO:s==2?c.stato==c.LEGGE:c.stato==c.SCRIVE;
   }
   virtual const obj* tipoDi() const override;
   virtual const char* nomeTipoMetodi() const override {return "Pipe";}
-  virtual string print() const override {return c.stato==c.CHIUSO?"<Pipe closed>":c.stato==c.LEGGE?"<Pipe r>":"<Pipe w>";}
+  virtual string print() const override {intero(guscio);const sistema::canale& c=*tenuto;return c.stato==c.CHIUSO?"<Pipe closed>":c.stato==c.LEGGE?"<Pipe r>":"<Pipe w>";}
   virtual obj* load(int intern) override {
 	static tabellaMetodi& t=metodiNativi()["Pipe"];
 	return caricaNativo(t,"Pipe",this,intern);
@@ -4932,11 +5071,11 @@ obj* tipoCanale(){
 // il canale nello stato giusto (o l'errore del metodo chi). verify ripete queste condizioni (condizioneFile)
 static sistema::canale& pipeLeggere(pipeObj* p,const char* chi){
   if (!p->inStato(2)) throw domain_error(string(chi)+": the pipe is not open for reading");
-  return p->c;
+  return *p->tenuto;
 }
 static void pipeScrivere(pipeObj* p,const char* chi,const string& t){
   if (!p->inStato(3)) throw domain_error(string(chi)+": the pipe is not open for writing");
-  sistema::esito r=p->c.scrivi(t);
+  sistema::esito r=p->tenuto->scrivi(t);
   if (r==sistema::FINITO) throw domain_error(string(chi)+": the program is no longer reading");
   if (r==sistema::NO) throw domain_error(string(chi)+": "+sistema::errore);
 }
@@ -4950,7 +5089,7 @@ BUILTIN_FUNC(bool, Open, ())
 END_BUILTIN(Open)
 
 BUILTIN_PROC(Close, ())
-  self->c.chiudi();
+  self->tenuto->chiudi();
 END_BUILTIN(Close)
 
 // aspetta finche' non arriva qualcosa o il programma non chiude
@@ -5013,11 +5152,12 @@ static void capoDi(obj* o,const char* nome,bool ingresso,sistema::capo& c){
   if (o==(obj*)theNil) return;
   string chi=string("Exec: ")+nome+": ";
   if (pipeObj* p=dynamic_cast<pipeObj*>(o)) {
+	mio(p);
 	if (p->inStato(3) || (!ingresso && p->inStato(2))) throw domain_error(chi+"the pipe is already open");
-	c.c=&p->c;
+	c.c=p->tenuto.get();
 	return;
   }
-  fileObj* f=static_cast<fileObj*>(o);
+  fileObj* f=mio(static_cast<fileObj*>(o));
   if (f->memoria) throw domain_error(chi+"a MemFile cannot be used by another program");
   if (ingresso && !f->leggibile()) throw domain_error(chi+"the file is not open for reading");
   if (!ingresso && !f->scrivibile()) throw domain_error(chi+"the file is not open for writing");
@@ -5109,7 +5249,7 @@ BUILTIN_FUNC(int, Exec, (P_COMANDO(cmd), P_NOTINT_DEF(show, 1), P_NOTBOOL_DEF(wa
 	l.shell=true;
 	l.comando.push_back(s->value.substr(p));
   } else {
-	for (obj* o:static_cast<arrayObj*>(cmd)->elementi()) {   // senza -c puo' esserci altro
+	for (obj* o:interoOgg(static_cast<arrayObj*>(cmd))->elementi()) {   // senza -c puo' esserci altro
 	  const strObj* s=dynamic_cast<const strObj*>(o);
 	  if (s==nullptr) throw domain_error("Exec: cmd: value "+o->print()+" is not compatible with type str");
 	  l.comando.push_back(s->value);
@@ -5606,6 +5746,8 @@ public:
   // il frame in cima torna libero (gia' svuotato dal chiamante)
   void rilascia(T* f){assert(usati>0 && frame[usati-1]==f);(void)f;usati--;}
   // fine programma: sblocca tutto, il GC distruggera' i frame
+  const vector<T*>& tutti() const {return frame;}
+  size_t inUso() const {return usati;}
   void liberaTutti(){assert(usati==0);for(T* f:frame) f->unlock();frame.clear();}
 };
 
@@ -6398,6 +6540,7 @@ obj* templateObj::istanzia(const vector<obj*>& argomenti){
 }
 
 classObj* templateObj::istanziaClasse(const vector<obj*>& argomenti,const string& n){
+  guardiaCambio senza;                                     // in cache prima di essere completa
   classObj* c=new classObj(theStringIntern.add(n),modulo);
   c->origine=this;
   cache.push_back({argomenti,c,nullptr});                  // prima del corpo: nodo[T] dentro nodo la trova
@@ -6483,9 +6626,11 @@ obj* templateObj::istanziaFunzione(const vector<obj*>& argomenti,const string& n
 // moduloPerPosizione, ramo che fallisce: un frame di una func generica ha sopra il contesto dei
 // parametri di tipo; se quello non ha il nome, si guarda il modulo sotto (D5)
 __attribute__((noinline)) contextObj* contextObj::moduloOltre(contextObj* m,int pos,int intern){
+  if (theSecondario && m->perFilo(pos,intern)) return m;  // change thread-a-turno: costanti e shared possedute
   if (!m->trasparente()) return nullptr;
   for(int n:m->forma->nomi) if (n==intern) return nullptr;  // pochi nomi: T, U, il nome della funzione
   m=m->superlevel;
+  if (m!=nullptr && theSecondario && m->perFilo(pos,intern)) return m;
   if (m==nullptr || m->contestoPosizionale()!=m || !m->slotDichiarato(pos,intern)) return nullptr;
   return m;
 }
@@ -6556,6 +6701,7 @@ public:
   classObj* classe() const {return theClass;}
   // v.Dict: tutti i nomi del layout della classe, anche i membri non ancora materializzati
   virtual void nomiDefiniti(vector<int>& n) const override {
+	intero(guscio);
 	const layout* l=layoutInUso();
 	for (size_t p=0;p<l->nomi.size();p++) if (!localeSlot((int)p)) n.push_back(l->nomi[p]);
 	for (auto& [k,x]:theClass->inoltri) n.push_back(k);     // change delega
@@ -6565,6 +6711,9 @@ public:
   // l'istanza usa il layout della classe (purelexical.cpl 12.1): stesse posizioni per tutte le
   // istanze, nessuna mappa per istanza; gli slot restano vuoti (theUninit) fino al primo accesso
   bool congelato=false;                                    // const profondo (change const-profondo)
+  int guscio=0;                                            // ceduta (change thread-a-turno): senza layout, ogni nome manca
+  virtual genereCessione cessione() const override {return congelato?COMUNE:SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
   mutable bool inStampa=false;                             // il suo Print e' in corso (change metodo-print)
   bool doneFatto=false;                                    // Done gia' eseguito, a mano o dal GC (change done-e-call)
   virtual void call(int n,interp& in) override;            // i(...): i.Call(...)
@@ -6614,6 +6763,7 @@ public:
   bool scriviAccessore(int intern,obj* value);             // o.X:=v con set_X (false: X non e' un accessore)
   //
   virtual string print() const override {
+	intero(guscio);
 	if (theTestoProgramma && theClass->posPrint>=0 && !inStampa) return testoDaPrint();
 	return "<instance of "+theClass->getName()+">" ;
   }
@@ -6636,6 +6786,7 @@ public:
   obj* istanzaThis() const override {return inst;}
   //
   void trace(Tracer& t) override {t(inst);procVars::trace(t);}
+  template<class F> void rilega(F f){obj* o=inst;f(o);inst=static_cast<instanceObj*>(o);}   // change thread-a-turno
   //
   obj* load(int intern) override {
 	obj* o=this->loadDirect(intern);                      // i locali e i parametri del metodo
@@ -6670,6 +6821,7 @@ public:
   obj* istanzaThis() const override {return inst;}
   //
   void trace(Tracer& t) override {t(inst);funcVars::trace(t);}
+  template<class F> void rilega(F f){obj* o=inst;f(o);inst=static_cast<instanceObj*>(o);}
   //
   obj* load(int intern) override {
 	obj* o=this->loadDirect(intern);                      // i locali e i parametri del metodo
@@ -6727,6 +6879,8 @@ public:
   //
   explicit methObj(instanceObj* i, const procObj* p):procObj{p->prg}{name=p->name;pc=p->pc;prm=p->prm;forma=p->forma;firmaT=p->firmaT;orig=p;inst=i;ctx=p->ctx->homeMetodo();pura=p->pura;}
   virtual string getName() const override {return orig->getName();}
+  template<class F> void rilega(F f){obj* o=inst;f(o);inst=static_cast<instanceObj*>(o);}
+  virtual genereCessione cessione() const override {return inst->cessione()==COMUNE?COMUNE:RIFIUTATO;}
   instanceObj* legato() const {return inst;}
   const procObj* originale() const {return orig;}
   virtual string print() const override {return "<methp "+getName()+"("+prm->print()+") -- pcode>";}
@@ -6750,6 +6904,8 @@ public:
   explicit methFuncObj(instanceObj* i, const funcObj* f):funcObj{f->prg,f->result_type}{name=f->name;pc=f->pc;prm=f->prm;forma=f->forma;firmaT=f->firmaT;risultatoAdattabile=f->risultatoAdattabile;orig=f;inst=i;ctx=f->ctx->homeMetodo();pura=f->pura;}
   virtual string getName() const override {return orig->getName();}
   const funcObj* originale() const {return orig;}
+  template<class F> void rilega(F f){obj* o=inst;f(o);inst=static_cast<instanceObj*>(o);}
+  virtual genereCessione cessione() const override {return inst->cessione()==COMUNE?COMUNE:RIFIUTATO;}
   instanceObj* legato() const {return inst;}
   virtual string print() const override {return "<methf "+stampaTipo(result_type)+" "+getName()+"("+prm->print()+") -- pcode>";}
   virtual procVars* mkVars() override {
@@ -6837,6 +6993,7 @@ public:
 // --- la delega (change delega) ---
 // i frame in cui si valutano, con this = il decoratore, i contratti e gli stati scritti in un'altra classe: un nome
 // nudo che l'istanza non ha ma inoltra si legge dal delegato (width e' s.width). Fuori dalle pile: li tiene un lock
+static vector<contextObj*> theFrameNudi;                 // quelli in uso: anche a loro si cede (change thread-a-turno)
 template<class V> class varsInoltro: public V {
 public:
   using V::V;
@@ -6848,7 +7005,7 @@ public:
 	if (this->inst->classe()->inoltri.count(intern)) return this->inst->load(intern);
 	return this->superlevel->load(intern);
   }
-  void rilascia() override {this->svuota();this->unlock();}
+  void rilascia() override {theFrameNudi.pop_back();this->svuota();this->unlock();}
 };
 template<class M,class V> class methNudo: public M {
 public:
@@ -6858,6 +7015,7 @@ public:
 	if constexpr (is_base_of<funcObj,M>::value) r=new V(this->inst,this->ctx,this->result_type,this->risultatoAdattabile);
 	else r=new V(this->inst,this->ctx);
 	r->lock();
+	theFrameNudi.push_back(r);
 	return r;
   }
 };
@@ -6964,6 +7122,7 @@ bool contieneSegnaposto(const obj* t){
 	case genereTipo::ARRAY: return contieneSegnaposto(static_cast<const arrayType*>(t)->elem());
 	case genereTipo::DICT: return contieneSegnaposto(static_cast<const dictType*>(t)->elem());
 	case genereTipo::GENERATORE: return contieneSegnaposto(static_cast<const generatorType*>(t)->elem());
+	case genereTipo::THREAD: return contieneSegnaposto(static_cast<const threadType*>(t)->elem());
 	case genereTipo::NOT: return contieneSegnaposto(static_cast<const notType*>(t)->inter());
 	case genereTipo::WITH: return contieneSegnaposto(static_cast<const withType*>(t)->tipoBase());
 	case genereTipo::TUPLA:
@@ -7112,7 +7271,7 @@ void legamiTipo::deduci(const obj* P,obj* x){
 		if (ts.size()==tu->a.size()) for(size_t i=0;i<ts.size();i++) deduci(ts[i],tu->a[i]);
 	  }
 	  return;
-	case genereTipo::GENERATORE: deduciTipo(P,x->tipoDi()); return;
+	case genereTipo::GENERATORE: case genereTipo::THREAD: deduciTipo(P,x->tipoDi()); return;
 	default: return;                                       // unioni, firme, with, tipi senza parametri
   }
 }
@@ -7137,6 +7296,9 @@ void legamiTipo::deduciTipo(const obj* P,const obj* S){
 	  return;
 	case genereTipo::ARRAY:
 	  if (ts && ts->genere()==genereTipo::ARRAY) deduciTipo(static_cast<const arrayType*>(P)->elem(),static_cast<const arrayType*>(S)->elem());
+	  return;
+	case genereTipo::THREAD:
+	  if (ts && ts->genere()==genereTipo::THREAD) deduciTipo(static_cast<const threadType*>(P)->elem(),static_cast<const threadType*>(S)->elem());
 	  return;
 	case genereTipo::GENERATORE:
 	  if (ts && ts->genere()==genereTipo::GENERATORE) deduciTipo(static_cast<const generatorType*>(P)->elem(),static_cast<const generatorType*>(S)->elem());
@@ -7239,6 +7401,7 @@ public:
   templateObj* t;
   vector<strato> strati;                                   // un metodo generico inoltrato: i decoratori (change delega)
   templateLegato(instanceObj* i,templateObj* tt):inst{i},t{tt}{}
+  virtual genereCessione cessione() const override {return inst->cessione()==COMUNE?COMUNE:RIFIUTATO;}
   virtual bool chiamataPura() const override {return t->chiamataPura();}
   virtual string nomeChiamata() const override {return t->nomeChiamata();}
   virtual void trace(Tracer& tr) override {tr(inst);tr(t);for (strato& s:strati) tr(s.inst);}
@@ -7295,6 +7458,7 @@ static inline void classeLocale(const classObj* c,int intern){
 
 obj* classObj::load(int intern) { 
   if (!inCostruzione) classeLocale(this,intern);
+  if (theSecondario && !inCostruzione) variabileDiClasse(this,intern);
   obj* o=loadDirect(intern);
   if (o!=nullptr) return o;
   if (inCostruzione) return superlevel->load(intern);     // dal corpo della classe: il modulo
@@ -7305,6 +7469,7 @@ obj* classObj::load(int intern) {
 
 void classObj::store(int intern, obj* value) {
   if (!inCostruzione) classeLocale(this,intern);
+  if (theSecondario && !inCostruzione) variabileDiClasse(this,intern);
   if (flagSlot(posizioneDi(intern))&layout::FLAG_OSSERVATO)
 	throw domain_error("class "+getName()+": "+theStringIntern.get(intern)+" is observed and can be assigned only in an instance");
   contextObj::store(intern,value);
@@ -7324,6 +7489,7 @@ obj* templateLegato::lega(obj* f) {
   return r;
 }
 static obj* nuovoMetodoLegato(instanceObj* i,const obj* m,const classObj* c){
+  intero(i->guscio);
   bool inv=!i->classe()->invarianti.empty();
   const vector<promessa>* er=nullptr;
   if (!c->ereditate.empty()) {
@@ -7408,6 +7574,7 @@ class inheritedObj: public obj {
   int base;                                               // -1: tutte le basi; X.m: la base X
 public:
   inheritedObj(instanceObj* i,classObj* c,int m,int b):inst(i),classe(c),metodo(m),base(b){}
+  virtual genereCessione cessione() const override {return RIFIUTATO;}
   virtual void trace(Tracer& t) override {t(inst);t(classe);}
   virtual string print() const override {return "<inherited "+classe->getName()+"."+theStringIntern.get(metodo)+">";}
   virtual obj* load(int intern) override {return classe->metodoDelleBasi(intern,inst,base);}
@@ -7580,6 +7747,8 @@ __attribute__((noinline,cold)) static void registraDone(instanceObj* i){
 // il Done di un'istanza gia' bloccata, in cima alla pila di in; un errore si scrive e si va avanti
 static void eseguiDone(instanceObj* i,interp& in){
   const int sp=in.sp;
+  struct senza {~senza(){theSenzaPadrone=false;}} s;        // i suoi file possono essere di un altro thread
+  theSenzaPadrone=true;
   try {
 	obj* m=i->classe()->legaMetodo(i->classe()->posDone,i);
 	in.stack.push_back(m);in.sp++;
@@ -7852,6 +8021,7 @@ obj* instanceObj::slice(const obj* idx){
 // c = o (change uguaglianza-istanze): senza Eq l'identita', mai un errore; con Eq la chiamata, come
 // slice, sullo stack dell'interprete corrente (pcodeEq/pcodeNe lasciano gli operandi sullo stack)
 obj* instanceObj::eq(const obj* o) const {
+  intero(guscio);
   static const int iEq=theStringIntern.add("Eq");
   if (theClass->posEq<0 && !theClass->inoltri.count(iEq)) return o==this?theTrue:theFalse;
   interp& in=*interpCorrente;
@@ -7915,6 +8085,7 @@ struct copiaProfonda {
 }
 
 obj* copiaProfonda::copia(obj* v){
+  intero(v->ceduta());
   auto it=fatte.find(v);
   if (it!=fatte.end()) return it->second;
   const obj* t=v->tipoDi();
@@ -8154,6 +8325,7 @@ struct serializzatore {
   }
   // il valore v; pre va davanti alla sua prima riga (nome= per un attributo)
   void valore(obj* v,const string& pre){
+	intero(v->ceduta());
 	if (v==(obj*)theNil) {riga(pre+"nil");return;}
 	if (v==(obj*)theTrue) {riga(pre+"true");return;}
 	if (v==(obj*)theFalse) {riga(pre+"false");return;}
@@ -9344,7 +9516,7 @@ string instanceObj::descriviLocale() const {return "class "+theClass->getName();
 obj* instanceObj::loadDirect(int intern) {
   // una sola ricerca, nel layout della classe: la posizione e' la stessa nell'istanza e nella classe
   int pos=posizioneNelLayout(intern);
-  if (pos<0) return nullptr;                             // non e' un nome dell'istanza
+  if (pos<0) {intero(guscio);return nullptr;}            // non e' un nome dell'istanza
   if (pos<dimensione() && slot(pos)!=theUninit) return slot(pos); // gia' materializzato
   // primo accesso: si materializza dalla stessa posizione della classe
   obj* res=theClass->slot(pos);
@@ -9353,6 +9525,8 @@ obj* instanceObj::loadDirect(int intern) {
 	default:                                             // un metodo generico: il template legato
 	  if (res->templateDiMetodo()) res=new templateLegato(this,static_cast<templateObj*>(res));
 	  else if (res->statoDiClasse()) return leggiStato(res); // uno stato: il predicato, mai materializzato
+	  else if (theSecondario && res->cessione()!=obj::COMUNE)   // C.x := [...] fatto dal principale
+		throw domain_error("'"+theClass->getName()+"."+nomeVisibile(intern)+"' is not shared: a thread cannot use it");
   }
   // con il tipo della variabile/procedura dichiarato nella classe
   materializza(pos,theClass->tipoSlot(pos),res);
@@ -9423,7 +9597,7 @@ void instanceObj::congela(){
 
 bool instanceObj::storeDirect(int intern, obj* value){
   int pos=posizioneNelLayout(intern);
-  if (pos<0) return false;                               // non e' un nome dell'istanza
+  if (pos<0) {intero(guscio);return false;}              // non e' un nome dell'istanza
   // un metodo o un enum della classe (layout della classe), o uno stato: prima di materializzare,
   // perche' uno stato materializzato smetterebbe di essere un predicato; un attributo protetto
   // da un with si scrive solo nello stato (change stati-classi)
@@ -9673,6 +9847,16 @@ bool generatorType::contieneValore(const obj* v,verifica& c) const {
 }
 bool generatorType::accettaSottotipo(const obj* s) const {
   return s->comeTipo()->genere()==genereTipo::GENERATORE && sottotipo(static_cast<const generatorType*>(s)->etype,etype);
+}
+
+bool threadType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return genereDi(v)==genereTipo::THREAD && accettaSottotipo(v->tipoDi());
+}
+bool threadType::accettaSottotipo(const obj* s) const {
+  if (s->comeTipo()->genere()!=genereTipo::THREAD) return false;
+  const obj* e=static_cast<const threadType*>(s)->etype;
+  return etype==nullptr || (e!=nullptr && sottotipo(e,etype));
 }
 
 bool tupleType::contieneValore(const obj* v,verifica& c) const {
@@ -10116,6 +10300,7 @@ __attribute__((noinline)) void procObj::chiamaPromesse(int cnt,interp& in,bool n
 	  thePromessa=&c;
 	  if (pr.conPre) {in.pc=m->pc;in.ciclo();}
 	  else for (int i=m->pc;i<pr.testa;i++) {in.pc=i;m->prg.get(i).exec(in);}   // salvataggi e stato: nessun salto
+	} catch (const filoFermato&) {throw;
 	} catch (...) {
 	  vale[k]=0;
 	  thePosizioneErrore=posizioneErrore{};
@@ -10166,6 +10351,7 @@ void pcodeTry::exec(interp& in) const {
 	in.ciclo();                                       // il corpo, fino a ENDTRY
 	in.stack.push_back(theNil);                       // nessuna eccezione in sospeso
 	in.sp++;
+  } catch (const filoFermato&) {throw;                 // il programma si ferma: nessuno lo prende
   } catch (...) {
 	erroreObj* err=erroreDaEccezione(in,std::current_exception());
 	in.stack.resize(sp+1);                            // lo stack torna com'era al TRY
@@ -10182,6 +10368,7 @@ void pcodeTry::exec(interp& in) const {
 	} gc{in,err};
 	try {
 	  in.ciclo();                                     // i catch, fino a ENDCATCH o a FINALLY (nessun catch adatto)
+	} catch (const filoFermato&) {throw;
 	} catch (...) {
 	  erroreObj* err2=erroreDaEccezione(in,std::current_exception());
 	  in.stack.resize(sp+1);                          // l'eccezione nel catch sostituisce quella presa
@@ -10687,6 +10874,7 @@ void pcodeLoadX::exec(interp& interpreter) const {
 	return;
   }
   if (c!=nullptr) controllaLocale(c,value);
+  else if (theSecondario) localeDiModulo(o,value);
   interpreter.stack[interpreter.sp]=o->load(value);
   if (c!=nullptr) aggiornaCache(c,value,cachePos);
 }
@@ -10819,6 +11007,7 @@ void pcodeStoreX::exec(interp& interpreter) const {
   }
   else {
 	if (c!=nullptr) controllaLocale(c,value);
+	else if (theSecondario) localeDiModulo(cnt,value);
 	cnt->store(value,val);
 	if (c!=nullptr) aggiornaCache(c,value,cachePos);
   }
@@ -10861,9 +11050,17 @@ void pcodeRibalta::exec(interp& interpreter) const {
 // (array/tupla -> elementi, dict -> NAMEDPARM chiave + valore), gli originali restano sotto
 // finche' si allocano i marcatori dei nomi (il GC li vede), poi il blocco espanso prende il loro
 // posto. Se non restano nomi ne' referenze la chiamata e' posizionale: call, non callPerNome
+static int espandi(interp& in,const int n,bool& perNome);
 void pcodeCallRibalta::exec(interp& in) const {
-  const int base=in.sp-n;                                  // il chiamato
   bool perNome=false;
+  const int m=espandi(in,n,perNome);
+  obj* f=in.stack[in.sp-m];
+  if (perNome) f->callPerNome(m,in);
+  else f->call(m,in);
+}
+// gli argomenti in cima alla pila con x! al posto di x! : quanti sono, e se qualcuno ha un nome
+__attribute__((noinline)) static int espandi(interp& in,const int n,bool& perNome){
+  const int base=in.sp-n;                                  // il chiamato
   auto metti=[&in](obj* o){in.stack.push_back(o);in.sp++;};
   for(int i=1;i<=n;i++){
 	obj* o=in.stack[base+i];
@@ -10874,6 +11071,7 @@ void pcodeCallRibalta::exec(interp& in) const {
 	  continue;
 	}
 	obj* v=r->valore;
+	intero(v->ceduta());
 	const tipo* t=v->tipoDi()!=nullptr?v->tipoDi()->comeTipo():nullptr;
 	genereTipo g=t!=nullptr?t->genere():genereTipo::BASE;
 	if (g==genereTipo::ARRAY) {
@@ -10892,8 +11090,7 @@ void pcodeCallRibalta::exec(interp& in) const {
   for(int j=1;j<=m;j++) in.stack[base+j]=in.stack[base+n+j];
   in.stack.resize(base+1+m);
   in.sp=base+m;
-  if (perNome) in.stack[base]->callPerNome(m,in);
-  else in.stack[base]->call(m,in);
+  return m;
 }
 
 void pcodeParm::exec(interp& interpreter) const {
@@ -10938,7 +11135,9 @@ void pcodeLoadRef::exec(interp& interpreter) const {
 	  c=in;
 	  p=in->posizioneDi(value);
 	}
-	if (c->contestoPosizionale()==nullptr) throw domain_error("@"+n+": not a variable");
+	if (moduleObj* m=dynamic_cast<moduleObj*>(c)) {if (theGuardaModuli) m->controllaFilo(p);}
+	if (c->contestoPosizionale()==nullptr && !(theSecondario && dynamic_cast<moduleObj*>(c)!=nullptr && dynamic_cast<nativeModuleObj*>(c)==nullptr))
+	  throw domain_error("@"+n+": not a variable");
 	if (c->costanteSlot(p)) throw domain_error("@"+nomeVisibile(value)+": a constant cannot be passed by reference");
 	if (c->flagSlot(p)&layout::FLAG_OSSERVATO) throw domain_error("@"+nomeVisibile(value)+": an observed variable cannot be passed by reference");
 	obj* v=c->slot(p);
@@ -11209,8 +11408,12 @@ public:
 class generatorObj;
 static generatorObj* theGeneratore=nullptr;              // quello il cui corpo sta girando, per YIELD
 
-class generatorObj: public obj {
+class generatorObj: public obj, public conPadrone {
 public:
+  static constexpr const char* CHE="generator";
+  virtual genereCessione cessione() const override {return SPOSTATO;}
+  virtual int ceduta() const override {return guscio;}
+  bool iniziato=false;                                   // da qui non si cede piu' (change thread-a-turno)
   obj* tipoG;                                            // generator[T]
   procObj* func;                                         // tiene vivo il layout del frame
   contextObj* frame=nullptr;                             // nullptr: finito
@@ -11228,7 +11431,7 @@ public:
 	for(obj* o:pezzo) t(o);
   }
   virtual const obj* tipoDi() const override {return tipoG;}
-  virtual string print() const override {return "<generator "+func->getName()+">";}
+  virtual string print() const override {intero(guscio);return "<generator "+func->getName()+">";}
   virtual const char* nomeTipoMetodi() const override {return "generator";}
   virtual obj* load(int intern) override {
 	static tabellaMetodi& t=metodiNativi()["generator"];
@@ -11238,7 +11441,8 @@ public:
 	static tabellaMetodi& t=metodiNativi()["generator"];
 	assegnaNativo(t,"generator",intern);
   }
-  void controllaFermo(const char* chi) const {
+  void controllaFermo(const char* chi) {
+	mio(this);
 	if (inCorso) throw domain_error(string(chi)+": the generator is running");
   }
   void finisci() {
@@ -11258,6 +11462,7 @@ private:
 
 __attribute__((noinline)) bool generatorObj::riprendi(interp& in){
   lockgc_ptr<obj> vivo{this};
+  iniziato=true;
   struct guardia {                                       // chi consuma ritrova l'interprete com'era
 	interp& in;
 	generatorObj* g;
@@ -11305,6 +11510,7 @@ __attribute__((noinline)) bool generatorObj::riprendi(interp& in){
 
 // in cima alla pila c'e' la func chiamata, i parametri sono gia' nel frame
 void pcodeGenerator::exec(interp& in) const {
+  if (theSecondario) testaFinita(in);                      // non da start, che un generatore lo rifiuta: da una sua chiamata
   procObj* f=dynamic_cast<procObj*>(in.stack[in.sp]);
   funcVars* v=dynamic_cast<funcVars*>(in.context);
   if (f==nullptr || v==nullptr) throw domain_error("generator: not inside a func");
@@ -11368,7 +11574,7 @@ END_NATIVE_METHODS
 class righeIter : public iterObj {
   fileObj* f;
   pipeObj* p;
-  bool aperto() const {return f!=nullptr?f->inStato(2):p->inStato(2);}
+  bool aperto() const {return f!=nullptr?mio(f)->inStato(2):mio(p)->inStato(2);}
 public:
   righeIter(fileObj* ff,pipeObj* pp):f{ff},p{pp}{}       // niente throw qui: il GC conosce gia' l'oggetto
   virtual void trace(Tracer& t) override {if (f!=nullptr) t(f);else t(p);}
@@ -11378,7 +11584,7 @@ public:
 	string r;
 	if (f!=nullptr) {if (!f->leggiRiga(r)) return false;}
 	else {
-	  sistema::esito e=p->c.riga(r);
+	  sistema::esito e=p->tenuto->riga(r);
 	  if (e==sistema::NO) throw domain_error("for each: "+sistema::errore);
 	  if (e==sistema::FINITO) return false;
 	}
@@ -11425,14 +11631,15 @@ public:
 
 // layout: [..., collezione(sp)] -> [..., iteratore(sp)]
 static iterObj* nuovoIter(obj* c){
+  intero(c->ceduta());
   if (arrayObj* a=dynamic_cast<arrayObj*>(c)) return new arrayIter(a);
   if (dictObj* d=dynamic_cast<dictObj*>(c)) return new dictIter(d);
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
   if (generatorObj* g=dynamic_cast<generatorObj*>(c)) return new generatorIter(g);
   if (iterObj* z=nuovoArchivioIter(c)) return z;
-  if (fileObj* f=dynamic_cast<fileObj*>(c)) {perLeggere(f,"for each");return new righeIter(f,nullptr);}
-  if (pipeObj* p=dynamic_cast<pipeObj*>(c)) {pipeLeggere(p,"for each");return new righeIter(nullptr,p);}
+  if (fileObj* f=dynamic_cast<fileObj*>(c)) {perLeggere(mio(f),"for each");return new righeIter(f,nullptr);}
+  if (pipeObj* p=dynamic_cast<pipeObj*>(c)) {pipeLeggere(mio(p),"for each");return new righeIter(nullptr,p);}
   if (instanceObj* x=dynamic_cast<instanceObj*>(c)) if (dichiaraIterable(x->classe())) return new istanzaIter(x);
   forErrore("for each on a non-iterable value: "+c->print());
   return nullptr;
@@ -11832,6 +12039,7 @@ static __attribute__((noinline,cold)) obj* caricaPredefinito(int intern){
   p->nome="builtin";
   istringstream testo(string((const char*)thePredefiniti,sizeof(thePredefiniti)-1));
   if (!p->caricaPcd(testo,"predefiniti")) throw domain_error(theStringIntern.get(intern)+": the built-in p-code is not valid");
+  guardiaCambio senza;
   theModuloPredefiniti=new moduleObj("builtin",p);
   theModuloPredefiniti->lock();
   p->modulo=theModuloPredefiniti;
@@ -12307,7 +12515,10 @@ pcodeEmitEvent::pcodeEmitEvent(const string& s):spcode(s){
 void pcodeEmitEvent::exec(interp& in) const {
   if (label<0) {
 	obj* chi=in.context->istanzaThis();
-	if (chi==nullptr) chi=in.prg->modulo;
+	if (chi==nullptr) {
+	  chi=in.prg->modulo;
+	  if (theSecondario) throw domain_error("event "+in.prg->nome+"."+theStringIntern.get(evento)+": only the main thread can emit an event of a module");
+	}
 	emissioneObj* e=new emissioneObj(chi);
 	in.stack.push_back(e);in.sp++;
 	elencoOsservatori** o=elencoDi(chi);
@@ -12730,6 +12941,10 @@ static inline void versoNativo(contenitoriNativi& k,obj* o,cpl2_value* v){
   else {
 	genereTipo g=t==nullptr || t->comeTipo()==nullptr?genereTipo::BASE:t->comeTipo()->genere();
 	v->type=g==genereTipo::ARRAY?CPL2_ARRAY:g==genereTipo::DICT?CPL2_DICT:CPL2_OTHER;
+	// change thread-a-turno: un contenitore ceduto dentro un altro; l'errore si da' alla fine della chiamata
+	if (int gu=g==genereTipo::ARRAY?static_cast<arrayObj*>(o)->guscio:g==genereTipo::DICT?static_cast<dictObj*>(o)->guscio:0) {
+	  if (k.sollevata==nullptr) {try {intero(gu);} catch (...) {k.sollevata=current_exception();}}
+	}
 	v->i=k.numero(o);                                    // CPL2_OTHER: per text
   }
 }
@@ -12842,8 +13057,10 @@ static const cpl2_containers theContenitoriNativi={contInfo,contCreate,contLengt
   contStore,contErase,contClear,contKey,contText,contClone,contCheck};
 
 #include "oggetti.cpp"
+#include "turni.cpp"              // i thread (change thread-a-turno)
 
 void pcodeNative::exec(interp& interpreter) const {
+  if (theSecondario) testaFinita(interpreter);
   if (funzione!=nullptr && misto) {eseguiMisto(interpreter);return;}
   if (funzione!=nullptr && contenitori) {
 	contenitoriNativi k;
@@ -12868,8 +13085,8 @@ inline void pcodeNative::esegui(interp& interpreter,contenitoriNativi* cont) con
   // una libreria della versione 1 vede solo la base della base, una della 2 solo la base
   cpl2_call3 chiamata{{{&e,nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi};
   funzione->call(&chiamata.base.base,a);
+  if (cont!=nullptr && cont->sollevata!=nullptr) rethrow_exception(cont->sollevata);
   if (e.errore) {
-	if (cont!=nullptr && cont->sollevata!=nullptr) rethrow_exception(cont->sollevata);
 	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
 	throw domain_error(e.testo);
   }
@@ -12895,6 +13112,7 @@ __attribute__((noinline)) void pcodeNative::eseguiMisto(interp& interpreter) con
   if (theOggettiNativi.nil==nullptr) theOggettiNativi.nil=theNil.get();
   cpl2_call4 chiamata{{{{static_cast<esitoNativo*>(&e),nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi},&theOggettiNativi};
   funzione->call(&chiamata.base.base.base,a);
+  if (theSecondario && dafermare()) throw filoFermato{};   // un catch tradotto l'ha preso (change thread-a-turno)
   if (e.sollevata!=nullptr) rethrow_exception(e.sollevata);
   if (e.errore) {
 	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
@@ -13492,7 +13710,9 @@ int runModule(const string& fn){
 // importati, nativi), cosi' l'esecuzione successiva riparte con la cache vuota. Senza lo
 // scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
 int eseguiELibera(const string& fn){
-  int r=runModule(fn);
+  int r=0;
+  try {r=runModule(fn);} catch (...) {finisciFili(true);throw;}
+  finisciFili(false);
   terminaTimer();
   terminaIpc();
   eseguiDoneFinali();
@@ -13632,7 +13852,9 @@ static int sessione(moduleObj* ctx,const std::filesystem::path& compilatore,cons
   while (true) {
     if (tty) {cout << (pezzo.empty()?"cpl2> ":"...> ");cout.flush();}
     theFaseSessione=FASE_LETTURA;
-    if (!std::getline(std::cin,riga)) {
+    bool letta=false;
+    attesa::fuori([&]{letta=(bool)std::getline(std::cin,riga);});   // i thread intanto vanno avanti
+    if (!letta) {
       if (theInterrotto) {                               // una lettura interrotta, non la fine
         std::cin.clear();
         clearerr(stdin);
@@ -13741,12 +13963,14 @@ void releaseSysObjs(){
   theServerIpcType=nullptr;
   theProxyIpcType=nullptr;
   theErrorType=nullptr;
+  theThreadType=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
   theArrayAperto=nullptr;
   theDictAperto=nullptr;
   theTuplaValore=nullptr;
   theUninit=nullptr;
+  theFrameNudi.clear();
   thePilaProcVars.liberaTutti();                         // i frame delle chiamate: bloccati da quando sono stati creati
   thePilaFuncVars.liberaTutti();
   thePilaMethVars.liberaTutti();
@@ -13967,6 +14191,7 @@ int main(int argc, char** argv){
       rc=1;
     }
   }
+  if (!finisciFili(rc==1 && eseguito) && rc==0) rc=1;      // change thread-a-turno
   terminaTimer();                                          // change modulo-time: non scattano piu', e non tengono vivo niente
   terminaIpc();                                            // change modulo-ipc: prima dei Done nessuno chiama piu' da fuori
   eseguiDoneFinali();                                      // change done-e-call: i moduli ci sono ancora

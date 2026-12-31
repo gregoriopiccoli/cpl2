@@ -183,6 +183,7 @@ int getTokenCodeFromString(const char* token){
 		  if (strcmp(token,"step")==0) return TOK_STEP;
 		  break;
 		case 't':
+		  if (strcmp(token,"thread")==0) return TOK_THREAD;
 		  if (strcmp(token,"tuple")==0) return TOK_TUPLE;
 		  if (strcmp(token,"to")==0) return TOK_TO;
 		  if (strcmp(token,"true")==0) return TOK_TRUE;
@@ -624,6 +625,7 @@ typedef struct scope {
 	char* osserva;             // change eventi: "<variabile> <evento>" di una proc observer
 	int effClausole;
 	int generatore;     // solo funzione (change generatori): func T f() generator
+	int conOwn;         // solo funzione (change thread-a-turno): il corpo ha un own, quindi resta all'interprete
 	int segnoAuto;      // solo classe (change oggetti-cpp): class C native auto
 	// solo classe (change domande-classi): ha una =? in testa; istruzioni del corpo; -? (2: gia' segnalato)
 	int domanda,nMembri,daScrivere,daScrivereRiga,daScrivereColonna;
@@ -842,6 +844,19 @@ typedef struct parserState {
 	int clRiga,clColonna,clByte;                // l'ultimo token with, while o until
 	int effRiga,effColonna,effByte;             // l'ultimo token reads o modifies
 	struct nomePuro {char* nome;int riga,colonna;}* puriDiff;
+	// change thread-a-turno
+	int startRiga,startColonna,startByte,ownRiga,ownColonna,ownByte;
+	int ownTesta;       // fra own e il fine riga: when e' una parola
+	int inOwn;          // 1 nel corpo di un own, 2 nella sua condizione
+	int ownFine;        // l'etichetta della fine
+	char** ownNomi;     // i nomi elencati
+	int nOwnNomi,capOwnNomi;
+	char** condivise;   // le variabili shared del modulo
+	int nCondivise,capCondivise;
+	// i nomi usati prima della dichiarazione, da guardare a fine sorgente: 0 fuori da own, 1 elencato da own (deve essere
+	// shared), 2 nella condizione di when (deve essere costante)
+	struct nomeCondiviso {char* nome;int come,riga,colonna;}* condDiff;
+	int nCondDiff,capCondDiff;
 	int nPuriDiff,capPuriDiff;
 	// gli stati della pila del parser prima del token, per calcolare i token attesi (vedi D3)
 	int pila[MAX_PILA];
@@ -880,6 +895,11 @@ void initParserState(parserState* s){
 	s->stampaRiga=s->stampaColonna=s->stampaByte=0;
 	s->tmRiga=s->tmColonna=s->tmByte=0;
 	s->puriDiff=NULL;s->nPuriDiff=0;s->capPuriDiff=0;
+	s->ownTesta=s->inOwn=0;s->ownFine=0;
+	s->ownNomi=NULL;s->nOwnNomi=s->capOwnNomi=0;
+	s->condivise=NULL;s->nCondivise=s->capCondivise=0;
+	s->condDiff=NULL;s->nCondDiff=s->capCondDiff=0;
+	s->startRiga=s->startColonna=s->startByte=s->ownRiga=s->ownColonna=s->ownByte=0;
 	s->effNomi=NULL;s->nEffNomi=s->capEffNomi=0;s->effModuli=NULL;s->nEffModuli=s->capEffModuli=0;
 	s->radiciImport=NULL;s->nRadiciImport=s->capRadiciImport=0;
 	s->leggi=NULL;s->nLeggi=s->capLeggi=0;
@@ -980,6 +1000,7 @@ static scope* scopeNuovo(parserState* s){
 	return &s->scopi[s->nScopi++];
 }
 void scopeApri(parserState* s,int funzione){
+	if (s->nScopi<=1) s->inOwn=0;             // dopo un errore: un own non resta aperto oltre la sua funzione
 	scope* sc=scopeNuovo(s);
 	sc->funzione=funzione;
 	sc->n=0;sc->cap=0;sc->nomi=NULL;
@@ -995,7 +1016,7 @@ void scopeApri(parserState* s,int funzione){
 	sc->ne=0;sc->cape=0;sc->est=NULL;
 	sc->nl=0;sc->capl=0;sc->locali=NULL;
 	sc->nw=0;sc->capw=0;sc->withPila=NULL;sc->withConta=0;sc->invConta=0;
-	sc->pura=0;sc->generatore=0;sc->chiamatePure=0;sc->segnoAuto=0;
+	sc->pura=0;sc->generatore=0;sc->conOwn=0;sc->chiamatePure=0;sc->segnoAuto=0;
 	sc->domanda=0;sc->nMembri=0;sc->daScrivere=0;
 	sc->nrd=0;sc->caprd=0;sc->redefDa=0;sc->redef=NULL;
 	sc->aperta=0;sc->promesso=0;sc->motivo=NULL;
@@ -1456,8 +1477,14 @@ int modificatoreVar(parserState* s,int m,int bit){
 int modificatoreDelega(parserState* s,int m,const char* parola){
 	int riga,colonna,byte;
 	ultimoId(s,&riga,&colonna,&byte);
+	if (strcmp(parola,"shared")==0) {             // bit 16, change thread-a-turno
+		if (m&16) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n","shared");return m;}
+		scope* q=s->nScopi>0?&s->scopi[s->nScopi-1]:NULL;
+		if (q==NULL || q->funzione!=SCOPE_MODULO || q->nb>0) {errorePuro(s,riga,colonna,byte,"'%s' is allowed only at module level\n","shared");return m;}
+		return m|16;
+	}
 	if (strcmp(parola,"delegate")!=0) {
-		errorePuro(s,riga,colonna,byte,"syntax error: unexpected name '%s', expected ',', 'local', 'const', 'delegate', 'liskov' or end of line\n",parola);
+		errorePuro(s,riga,colonna,byte,"syntax error: unexpected name '%s', expected ',', 'local', 'const', 'shared', 'delegate', 'liskov' or end of line\n",parola);
 		return m;
 	}
 	if (m&4) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n","delegate");return m;}
@@ -1571,6 +1598,12 @@ void varChiudi(parserState* s,int L){
 			elencoAggiungi(&sc->cost,&sc->nc,&sc->capc,d->nome);
 		}
 	}
+	if ((L&16) && ((L&2) || s->inConst)) {
+		int riga,colonna,byte;
+		ultimoId(s,&riga,&colonna,&byte);
+		errorePuro(s,riga,colonna,byte,"'shared' and '%s' cannot be used together\n","const");
+		L&=~16;
+	}
 	listaVarSvuota(s);
 	constChiudi(s);
 	if ((L&4) && s->nNomiDecl>0) {
@@ -1585,7 +1618,19 @@ void varChiudi(parserState* s,int L){
 	if (L&8) promessiEmetti(s->scopi[s->nScopi-1].aperta,s->nomiDecl,s->nNomiDecl,s->motivoVar);
 	free(s->motivoVar);
 	s->motivoVar=NULL;
-	varLocaleChiudi(s,L&1);
+	char* cond=NULL;
+	if ((L&16) && s->nNomiDecl>0) {
+		size_t len=1;
+		for(int i=0;i<s->nNomiDecl;i++) len+=strlen(s->nomiDecl[i])+1;
+		cond=calloc(1,len);
+		for(int i=0;i<s->nNomiDecl;i++) {
+			if (i>0) strcat(cond," ");
+			strcat(cond,s->nomiDecl[i]);
+			elencoAggiungi(&s->condivise,&s->nCondivise,&s->capCondivise,s->nomiDecl[i]);
+		}
+	}
+	varLocaleChiudi(s,(L&1) || (L&16));       // una variabile shared e' anche local
+	if (cond) {emit_s(P_SHARED,cond);free(cond);}
 }
 
 // il nome (gia' dichiarato nello scope in cima, eventualmente nascosto) e' una costante
@@ -1749,8 +1794,10 @@ static scope* scopeDellAccesso(parserState* s,const char* nome,const char** ris)
 // il nome scritto, assegnato qui, e' una costante visibile al compilatore? Se si', errore alla
 // posizione data. perRif: passato come @nome
 static void controllaScritturaPura(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte);
+static void condivisaControlla(parserState* s,const char* nome,int riga,int colonna,int byte);
 static void controllaAssegnabile(parserState* s,const char* nome,int perRif,int riga,int colonna,int byte){
 	const char* r;
+	condivisaControlla(s,nomeRisolto(s,nome),riga,colonna,byte);
 	controllaScritturaPura(s,nome,perRif,riga,colonna,byte);
 	scope* sc=scopeDellAccesso(s,nome,&r);
 	int parTipo=sc==NULL && parametroDiTipoFunz(s,nome);  // T di una func, U di un metodo: costanti
@@ -2619,6 +2666,11 @@ void emitAccessoNome(parserState* s,int pcodeNome,int pcodeLocale,int pcodeModul
 		emit_s(metodo && pcodeNome==P_LOAD?P_LOAD_PARTIPO:pcodeNome,nome);
 		return;
 	}
+	if (pcodeNome==P_LOAD) {
+		int riga,colonna,byte;
+		ultimoId(s,&riga,&colonna,&byte);
+		condivisaControlla(s,nome,riga,colonna,byte);
+	}
 	int pos=scopePosizione(s,nome);
 	if (pos<0 && pcodeNome==P_LOAD && !parametroDiTipo(s,nome)) controllaLetturaPura(s,nome);
 	if (pos<0 && pcodeNome==P_LOAD && parametroDiTipo(s,nome)){   // T in un metodo: lessicale
@@ -3410,6 +3462,7 @@ static void generatoreCorpo(parserState* s){
 }
 void yieldControlla(parserState* s){
 	if (!scopeGeneratore(s)) erroreGeneratore(s,"'yield' is allowed only in a generator");
+	else if (s->inOwn) erroreGeneratore(s,"'yield' cannot be inside an own");
 	else if (s->nTry>0) erroreGeneratore(s,"'yield' cannot be inside a try");   // TRY gira in un ciclo annidato
 }
 void resultControlla(parserState* s){
@@ -3896,6 +3949,8 @@ static int replOpzione,replIncompleto;         // definite piu' avanti, con erro
 static char* nativoTesto=NULL;               // da nativoSospendi a corpoSospendi
 static void nativoRiprendi(parserState* s,corpoSospeso* c);
 static void nativoPost(parserState* s,corpoSospeso* c,int l);
+static int nativeOpzione;
+static int nativoToglie(parserState* s,char** nativo,int riga,int colonna);
 static int nativoLabel;
 void corpoSospendi(parserState* s,int genere,int modif){
 	int fine=genere==TOK_FUNC?P_ENDFUNC:P_ENDPROC;
@@ -3985,6 +4040,7 @@ void corpoRiprendi(parserState* s,int genere,const char* classe,const char* nome
 void corpoRipresoChiudi(parserState* s){
 	if (s->ripresa==-1) return;
 	corpoSospeso* c=s->ripresa>=0?&s->corpi[s->ripresa]:NULL;
+	if (c) nativoToglie(s,&c->nativo,c->riga,c->colonna);
 	if (c && c->nativo) nativoRiprendi(s,c);
 	generatoreCorpo(s);
 	contrattiChiudi(s);
@@ -4033,6 +4089,116 @@ void beginChiudi(parserState* s){
 //
 // Il finally si emette una volta sola: da un blocco si esce solo per caduta o per eccezione
 // (return e break sono esclusi dal linguaggio).
+// --- thread (change thread-a-turno) ---
+//
+// Le variabili shared si usano solo dentro un own che le elenca: ogni uso di un nome del modulo passa da
+// condivisaControlla (lettura: emitAccessoNome; scrittura, @x, teste dei cicli: controllaAssegnabile). Un nome che il
+// modulo non ha ancora dichiarato si guarda a fine sorgente, come per le funzioni pure
+static void condivisaRimanda(parserState* s,const char* nome,int come,int riga,int colonna){
+	if (s->nCondDiff==s->capCondDiff){
+		s->capCondDiff=s->capCondDiff?s->capCondDiff*2:8;
+		s->condDiff=realloc(s->condDiff,s->capCondDiff*sizeof(*s->condDiff));
+	}
+	struct nomeCondiviso* c=&s->condDiff[s->nCondDiff++];
+	c->nome=strdup(nome);
+	c->come=come;c->riga=riga;c->colonna=colonna;
+}
+// il nome (risolto) e' di qualcosa di piu' vicino del modulo?
+static int condivisaNascosta(parserState* s,const char* nome){
+	if (s->nScopi<2) return 0;
+	if (scopeCerca(&s->scopi[s->nScopi-1],nome)>=0 || parametroDiTipoFunz(s,nome) || parametroDiTipo(s,nome)) return 1;
+	return s->nScopi>2 && scopeCerca(&s->scopi[s->nScopi-2],nome)>=0;      // un membro della classe
+}
+#define COND_FUORI "'%s' is shared: use it inside 'own %s'\n"
+#define COND_WHEN "'%s' cannot be used in this condition: only the variables listed by own, local names and constants\n"
+static void condivisaControlla(parserState* s,const char* nome,int riga,int colonna,int byte){
+	if (s->nScopi==0 || s->scopi[0].funzione!=SCOPE_MODULO) return;
+	if (condivisaNascosta(s,nome)) return;
+	if (s->inOwn && elencoHa(s->ownNomi,s->nOwnNomi,nome)) return;
+	scope* m=&s->scopi[0];
+	if (scopeCerca(m,nome)<0) {condivisaRimanda(s,nome,s->inOwn==2?2:0,riga,colonna);return;}
+	if (s->inOwn==2 && strchr(nome,'.')==NULL && !elencoHa(m->cost,m->nc,nome)) {errorePuro(s,riga,colonna,byte,COND_WHEN,nome);return;}
+	if (!elencoHa(s->condivise,s->nCondivise,nome)) return;
+	diagPos(riga,colonna,COND_FUORI,nome,nome);
+	mostraSeCorrente(s,riga,byte);
+	s->errors++;
+}
+void controllaCondiviseDifferite(parserState* s){
+	for(int i=0;i<s->nCondDiff;i++){
+		struct nomeCondiviso* c=&s->condDiff[i];
+		if (s->nScopi>0 && s->scopi[0].funzione==SCOPE_MODULO) {
+			scope* m=&s->scopi[0];
+			int cond=elencoHa(s->condivise,s->nCondivise,c->nome),errore=1;
+			if (c->come==1) {
+				if (!cond && (scopeCerca(m,c->nome)>=0 || !replOpzione)) diagPos(c->riga,c->colonna,"'%s' is not shared\n",c->nome); else errore=0;
+			}
+			else if (c->come==2 && scopeCerca(m,c->nome)>=0 && !elencoHa(m->cost,m->nc,c->nome)) diagPos(c->riga,c->colonna,COND_WHEN,c->nome);
+			else if (cond) diagPos(c->riga,c->colonna,COND_FUORI,c->nome,c->nome);
+			else errore=0;
+			s->errors+=errore;
+		}
+		free(c->nome);
+	}
+	free(s->condDiff);
+	s->condDiff=NULL;s->nCondDiff=s->capCondDiff=0;
+}
+
+// own a, b
+void ownInizia(parserState* s){
+	if (s->inOwn) errorePuro(s,s->ownRiga,s->ownColonna,s->ownByte,"'own' cannot be inside another own%s\n","");
+	else if (scopePuro(s)) errorePuro(s,s->ownRiga,s->ownColonna,s->ownByte,"'own' cannot be used in a pure func%s\n","");
+	for(int i=0;i<s->nOwnNomi;i++) free(s->ownNomi[i]);
+	s->nOwnNomi=0;
+	s->inOwn=0;
+}
+void ownNome(parserState* s,const char* nome){
+	int riga,colonna,byte;
+	ultimoId(s,&riga,&colonna,&byte);
+	if (elencoHa(s->ownNomi,s->nOwnNomi,nome)) {errorePuro(s,riga,colonna,byte,"'%s' is repeated\n",nome);return;}
+	const char* r=nomeRisolto(s,nome);
+	if (condivisaNascosta(s,r) || strcmp(r,nome)!=0 || (s->nScopi>0 && scopeCerca(&s->scopi[0],nome)>=0 && !elencoHa(s->condivise,s->nCondivise,nome)))
+		errorePuro(s,riga,colonna,byte,"'%s' is not shared\n",nome);
+	else if (s->nScopi>0 && scopeCerca(&s->scopi[0],nome)<0) condivisaRimanda(s,nome,1,riga,colonna);
+	if (scopeInMetodo(s)) {                          // la classe non puo' avere un membro con questo nome
+		scope* cl=&s->scopi[s->nScopi-2];
+		elencoAggiungi(&cl->usati,&cl->nu,&cl->capu,nome);
+	}
+	elencoAggiungi(&s->ownNomi,&s->nOwnNomi,&s->capOwnNomi,nome);
+}
+void ownApri(parserState* s,int quando){
+	size_t len=32;
+	for(int i=0;i<s->nOwnNomi;i++) len+=strlen(s->ownNomi[i])+1;
+	char* op=malloc(len);
+	s->ownFine=s->labelCnt++;
+	if (s->nScopi>0) s->scopi[s->nScopi-1].conOwn=1;
+	sprintf(op,"%d %d",s->ownFine,quando);
+	for(int i=0;i<s->nOwnNomi;i++) {strcat(op," ");strcat(op,s->ownNomi[i]);}
+	emit_s(P_OWN,op);
+	free(op);
+	s->inOwn=quando?2:1;
+	if (quando) s->inContratto++;                    // le chiamate della condizione vogliono func pure
+}
+void ownCorpo(parserState* s){
+	if (s->inOwn==2 && s->inContratto>0) s->inContratto--;
+	s->inOwn=1;
+	bloccoApri(s);
+}
+void ownChiudi(parserState* s){
+	bloccoChiudi(s);
+	emit(P_ENDOWN);
+	emit_i(P_LABEL,s->ownFine);
+	s->inOwn=0;
+}
+// start f(x): la chiamata appena compilata diventa START, con lo stesso operando
+void startEmetti(parserState* s){
+	char op[64];
+	int cod=0,pos=emit_precedente(emit_pos());
+	if (pos>=0) emit_leggi(pos,&cod,op,sizeof op);
+	if (contestoPuro(s)) errorePuro(s,s->startRiga,s->startColonna,s->startByte,"'start' cannot be used in a pure func or in a contract%s\n","");
+	else if (cod!=P_CALL) errorePuro(s,s->startRiga,s->startColonna,s->startByte,"'start' needs a call: start f(...)%s\n","");
+	else emit_cambiaPcode(pos,P_START);
+}
+
 static void emitDueParti(int pcode,const char* a,int b){
 	char* op=malloc(strlen(a)+16);
 	sprintf(op,"%s %d",a,b);
@@ -4297,6 +4463,7 @@ static const char* testiToken[]={
 	[TOK_FLOAT_CONST]="a number", [TOK_DATE_CONST]="a date literal", [TOK_IS]="'is'",
 	[TOK_IIF]="'iif'", [TOK_OLD]="'old'", [TOK_INHERITED]="'inherited'",
 	[TOK_THISMODULE]="'thismodule'", [TOK_THIS]="'this'", [TOK_LBR]="'{'", [TOK_RBR]="'}'",
+	[TOK_THREAD]="'thread'", [TOK_START]="'start'", [TOK_OWN]="'own'", [TOK_WHEN]="'when'",
 	[TOK_GENERATOR]="'generator'", [TOK_YIELD]="'yield'", [TOK_BUILTIN]="'builtin'", [TOK_DICTNOMI]="'Dict'",
 };
 
@@ -4668,6 +4835,25 @@ static void nativoAutoFirma(parserState* s){
 	s->autoRiga=s->firmaRiga;s->autoColonna=s->firmaColonna;
 }
 
+// un corpo native auto con un own (change thread-a-turno): own prende e rende le variabili attorno al suo corpo, che gira
+// nell'interprete. La func resta quella scritta in cpl2, senza NATIVE e senza C++
+static int nativoToglie(parserState* s,char** nativo,int riga,int colonna){
+	if (*nativo==NULL || strstr(*nativo," #")==NULL || s->nScopi==0 || !s->scopi[s->nScopi-1].conOwn) return 0;
+	size_t l=strcspn(*nativo," ");
+	for(int i=nNative-1;i>=0;i--) {
+		nativa* x=&theNative[i];
+		if (!x->automatica || strlen(x->nome)!=l || strncmp(x->nome,*nativo,l)!=0) continue;
+		if (nativeOpzione) diagPos(riga,colonna,"note: native '%s' uses 'own': it runs in the interpreter\n",x->nome);
+		for(int j=0;j<x->n;j++) {free(x->parm[j]);free(x->tipi[j]);}
+		free(x->ris);free(x->parm);free(x->tipi);free(x->nome);free(x->firma);free(x->partipo);
+		memmove(x,x+1,(nNative-1-i)*sizeof(nativa));
+		nNative--;
+		break;
+	}
+	free(*nativo);*nativo=NULL;
+	return 1;
+}
+
 // end di un corpo scritto sotto la firma: come corpoRipresoChiudi, ma il corpo e' gia' al suo posto
 static void nativoRiprendi(parserState* s,corpoSospeso* c);
 static void nativoPost(parserState* s,corpoSospeso* c,int l);
@@ -4675,6 +4861,7 @@ void nativoAutoChiudi(parserState* s){
 	corpoSospeso c;
 	memset(&c,0,sizeof(c));
 	c.nativo=nativoTesto;nativoTesto=NULL;
+	nativoToglie(s,&c.nativo,s->autoRiga,s->autoColonna);
 	if (c.nativo==NULL || s->nCornici==0) {generatoreCorpo(s);contrattiChiudi(s);free(c.nativo);return;}
 	c.riga=s->autoRiga;c.colonna=s->autoColonna;
 	c.nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";
@@ -4831,10 +5018,10 @@ static void copiaPila(yyParser* p,parserState* st){(void)p;st->nPila=0;}
 static const int nucleoEspr[]={TOK_INT_CONST,TOK_ID,TOK_LPAR,0};
 static const int membriEspr[]={TOK_INT_CONST,TOK_FLOAT_CONST,TOK_STR_CONST,TOK_DATE_CONST,TOK_ID,
 	TOK_LPAR,TOK_LSQ,TOK_LBR,TOK_VBAR,TOK_MINUS,TOK_PLUS,TOK_NOT,TOK_TRUE,TOK_FALSE,TOK_NIL,
-	TOK_THIS,TOK_THISMODULE,TOK_BUILTIN,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,TOK_ALL,TOK_EXISTS,0};
+	TOK_THIS,TOK_THISMODULE,TOK_BUILTIN,TOK_RESULT,TOK_IIF,TOK_IS,TOK_ARRAY,TOK_DICT,TOK_INHERITED,TOK_OLD,TOK_AT,TOK_ALL,TOK_EXISTS,TOK_START,0};
 static const int nucleoTipo[]={TOK_INT,TOK_STR,TOK_ARRAY,0};
 static const int membriTipo[]={TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,TOK_TIME,TOK_DATETIME,
-	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_GENERATOR,TOK_ID,TOK_LPAR,0};
+	TOK_ANY,TOK_QUESTIONMARK,TOK_ARRAY,TOK_DICT,TOK_TUPLE,TOK_GENERATOR,TOK_THREAD,TOK_ID,TOK_LPAR,0};
 
 static int categoria(char* resto,const int* nucleo,const int* membri){
 	for(int i=0;nucleo[i];i++) if (!resto[nucleo[i]]) return 0;
@@ -4950,10 +5137,10 @@ static void tracciaBlocchi(scannerStatus* s,int codice,const char* testo,int rig
 	if (s->inizioIstr){
 		switch(codice){
 			case TOK_IF: case TOK_FOR: case TOK_WHILE: case TOK_SWITCH: case TOK_TRY:
-			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: case TOK_BEGIN: {
+			case TOK_FUNC: case TOK_PROC: case TOK_CLASS: case TOK_WITH: case TOK_BEGIN: case TOK_OWN: {
 				static const struct {int c; const char* t;} parole[]={{TOK_IF,"if"},{TOK_FOR,"for"},
 					{TOK_WHILE,"while"},{TOK_SWITCH,"switch"},{TOK_TRY,"try"},{TOK_FUNC,"func"},
-					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"},{TOK_BEGIN,"begin"}};
+					{TOK_PROC,"proc"},{TOK_CLASS,"class"},{TOK_WITH,"with"},{TOK_BEGIN,"begin"},{TOK_OWN,"own"}};
 				const char* t=testo;
 				for(size_t i=0;i<sizeof(parole)/sizeof(parole[0]);i++) if (parole[i].c==codice) t=parole[i].t;
 				apri(s->blocchi,&s->nBlocchi,t,"end",riga,colonna);
@@ -5004,6 +5191,17 @@ static int seguitoDaNome(const scannerStatus* s){
 	return c==TOK_ID || c==TOK_THIS || c==TOK_THISMODULE || c==TOK_RESULT;
 }
 
+// change thread-a-turno: start, own e when restano nomi dappertutto, salvo dove prima c'era un errore.
+// "start f": due nomi di seguito dove comincia un'espressione; dopo questi token invece start e' un tipo o il nome dichiarato
+static int startQui(const parserState* st,const scannerStatus* s){
+	static const int no[]={TOK_VAR,TOK_CONST,TOK_DEFAULT,TOK_REDEF,TOK_FUNC,TOK_PROC,TOK_CLASS,TOK_EVENT,TOK_EACH,TOK_ALL,TOK_EXISTS,
+		TOK_FOR,TOK_TYPE,TOK_ENUM,TOK_IMPORT,TOK_FROM,TOK_DOT,TOK_ID,TOK_RSQ,TOK_NOT,TOK_OWN,TOK_INT,TOK_STR,TOK_BOOL,TOK_FLOAT,TOK_DATE,
+		TOK_TIME,TOK_DATETIME,TOK_ANY,TOK_THREAD,TOK_READS,TOK_MODIFIES,TOK_OBSERVER,0};
+	if (st->zonaFirma==1) return 0;
+	if (!st->inizioTok) for(int i=0;no[i];i++) if (st->prec1==no[i]) return 0;
+	return seguitoDaNome(s);
+}
+
 // change liskov-sui-membri: liskov e' una parola solo fra i modificatori di una firma. La condizione della freccia puo'
 // cominciare subito dopo: li' un nome liskov vuole le parentesi
 static int firmaToken(parserState* s,int codice,const char* testo){
@@ -5039,6 +5237,16 @@ static void passaToken(yyParser* p,parserState* st,scannerStatus* s,int codice,c
 	int colonna=colonnaDi(st->rigaTesto,byte);
 	if (codice==TOK_ID && st->prec1==TOK_VAR && strcmp(testo,"default")==0) codice=TOK_DEFAULT;   // solo qui: altrove e' un nome
 	if (codice==TOK_ID && strcmp(testo,"state")==0 && (st->inizioTok || st->prec1==TOK_SWITCH) && seguitoDaNome(s)) codice=TOK_STATE;
+	if (codice==TOK_ID && strcmp(testo,"start")==0 && startQui(st,s)) {
+		codice=TOK_START;
+		st->startRiga=riga;st->startColonna=colonna;st->startByte=byte;
+	}
+	if (codice==TOK_EOL || st->inizioTok) st->ownTesta=0;
+	if (codice==TOK_ID && st->inizioTok && strcmp(testo,"own")==0 && seguitoDaNome(s)) {
+		codice=TOK_OWN;
+		st->ownTesta=1;
+		st->ownRiga=riga;st->ownColonna=colonna;st->ownByte=byte;
+	} else if (codice==TOK_ID && st->ownTesta && st->prec1==TOK_ID && strcmp(testo,"when")==0) {codice=TOK_WHEN;st->ownTesta=0;}
 	// change redef-e-liskov: nel corpo di una classe un'istruzione non puo' cominciare con un nome
 	// (chiamatePure: la condizione di un with di classe, che il parser chiude solo con questo token)
 	if (codice==TOK_ID && st->inizioTok && st->nScopi>0 && strcmp(testo,"redef")==0 &&
@@ -5171,6 +5379,7 @@ int parse(FILE* f){
     passaToken(pParser,&sState,&s,0,sToken,s.lineNo,fineRiga(sState.rigaTesto));
     ParseFree(pParser, free );
     controllaEffetti(&sState,replOpzione);              // change reads-modifies: i nomi delle clausole
+    controllaCondiviseDifferite(&sState);   // change thread-a-turno
     controllaPuriDifferiti(&sState);        // change funzioni-pure: i nomi letti prima della dichiarazione
     controllaLeggi(&sState,!replOpzione);   // change leggi-e-test: i soggetti delle leggi
     inserisciFineSorgente(&sState);         // i corpi separati e i CLASSUSE, ora che i nomi del modulo sono tutti noti

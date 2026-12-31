@@ -82,6 +82,7 @@ private:
   std::string arrivati;                                  // i byte ricevuti; quelli prima di letti sono gia' stati dati
   size_t letti=0;
   bool finito=false;                                     // nessuno puo' piu' scriverci
+  bool atteso=false;                                     // il suo thread lo sta aspettando: gli altri non lo svuotano
   std::shared_ptr<gruppo> g;
   void prendi(size_t n,std::string& r);
 };

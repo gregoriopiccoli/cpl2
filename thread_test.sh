@@ -1,0 +1,100 @@
+#!/bin/sh
+# Prova dei thread (change thread-a-turno): gli errori di compilazione, come finisce un programma con dei thread, la sessione
+# interattiva, -b, i corpi tradotti in C++, programmi casuali contro un modello. Il resto e' in test/thread*.cpl.
+# Uso: make && ./thread_test.sh [<interprete>]   (accanto all'interprete ci deve essere cpl2-comp)
+qui=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf "$tmp"' EXIT
+interprete=$(realpath "${1:-$qui/cpl2}")
+(cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; echo $? > casuali.rc) &
+cd "$tmp" && python3 - "$qui" "$interprete" <<'FINE'
+import os, signal, subprocess, sys, time
+QUI, INT = sys.argv[1], sys.argv[2]
+falliti = passati = 0
+def esito(nome, atteso, avuto):
+    global falliti, passati
+    if atteso == avuto: passati += 1
+    else: falliti += 1; print(f'thread_test: FAIL {nome}\n  expected {atteso!r}\n  got      {avuto!r}', file=sys.stderr)
+def compila(nome, testo):
+    open(nome + '.cpl', 'w').write(testo)
+    p = subprocess.run([QUI + '/cpl2-comp', nome + '.cpl'], capture_output=True, text=True)
+    return p.returncode, p.stderr
+def lancia(*riga, dentro='', prog=INT):
+    p = subprocess.run([prog, *riga], input=dentro, capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout, p.stderr
+def errore(nome, testo, *attesi):            # i messaggi, senza la riga di testo e il ^
+    c, e = compila('e', testo)
+    esito(nome, (len(attesi), list(attesi)), (c, [r.split('e.cpl:', 1)[1] for r in e.split('\n') if r.startswith('e.cpl:')]))
+def prova(nome, testo, out, err='', rc=0, opz=('-c',)):
+    c, e = compila('p', testo)
+    if c: return esito(nome, '', e)
+    esito(nome, (rc, out, err), lancia(*opz, 'p'))
+
+# --- errori di compilazione
+S = 'var int n := 0, m := 0 shared\nvar int fuori := 0\n'
+errore('fuori da own', S + '? n\n', "3:3: 'n' is shared: use it inside 'own n'")
+errore('scritta fuori da own', S + 'proc p()\n  n := 1\nend\n', "4:3: 'n' is shared: use it inside 'own n'")
+errore('@ fuori da own', S + 'proc q(int@ x)\nend\nq(@n)\n', "5:4: 'n' is shared: use it inside 'own n'")
+errore('non shared', S + 'own fuori\nend\n', "3:5: 'fuori' is not shared")
+errore('own annidati', S + 'own n\n  own m\n  end\nend\n', "4:3: 'own' cannot be inside another own")
+errore('when con un\'altra variabile', S + 'own n when n > m\nend\n', "3:16: 'm' cannot be used in this condition: only the variables listed by own, local names and constants")
+errore('own in una func pura', S + 'proc p() pure\n  own n\n  end\nend\n', "4:3: 'own' cannot be used in a pure func")
+errore('start in una func pura', 'proc q() pure\nend\nproc p() pure\n  start q()\nend\n', "4:3: 'start' cannot be used in a pure func or in a contract")
+errore('start senza chiamata', 'proc q()\nend\nvar any x := start q\n', "3:14: 'start' needs a call: start f(...)")
+errore('shared in una func', 'proc p()\n  var int k := 0 shared\nend\n', "2:18: 'shared' is allowed only at module level")
+errore('shared e const', 'const int k := 0 shared\n', "1:18: 'shared' and 'const' cannot be used together")
+errore('shared ripetuto', 'var int k := 0 shared shared\n', "1:23: 'shared' is repeated")
+c, e = compila('e', S + 'func int g() generator\n  own n\n    yield 1\n  end\nend\n')
+esito('yield in own', True, c > 0 and 'yield' in e)
+c, e = compila('e', S + 'own n\n  n := 1\n')
+esito('own senza end', True, c == 1 and "'own' opened here has no matching 'end'" in e)
+# start, own, when e shared sono parole solo dove servono
+prova('nomi', 'var int start := 1, own := 2, when := 3, shared := 4\nstart := start + 1\nown := own + when\n? start, " ", own, " ", shared\nproc f(int start)\n  ? start\nend\nf(start)\n', '2 5 4\n2\n')
+compila('q', 'var int n := 0 shared\nproc su()\n  own n\n    n := n + 1\n    ? n\n  end\nend\n')
+prova('di un altro modulo', 'import q\n(start q.su()).Join()\ntry\n  ? q.n\ncatch (error e)\n  ? e\nend\n', '1\nn is local to module q\n')
+
+# --- la fine del programma
+F = 'import time\nproc rompe()\n  raise(3, "ko")\nend\nproc lento(int ms)\n  time.Sleep(ms)\n  ? "fatto"\nend\n'
+prova('aspetta i thread', F + 'start lento(50)\n? "fine"\n', 'fine\nfatto\n')
+prova('errore non chiesto', F + 'start rompe()\n? "fine"\n', 'fine\n', 'p:3: ko\n', 1)
+prova('errore non chiesto, gli altri finiscono', F + 'start rompe()\nstart lento(30)\n', 'fatto\n', 'p:3: ko\n', 1)
+prova('errore chiesto', F + 'try\n  (start rompe()).Join()\ncatch (error e)\n  ? e\nend\n', 'ko\n')
+t = time.time()
+prova('il principale si ferma', F + 'start lento(20000)\nraise(1, "basta")\n', '', 'p:10: basta\n', 1)
+prova('il principale si ferma, in un catch', F + 'proc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    finally\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n', '', 'p:21: basta\n', 1)
+esito('senza aspettare', True, time.time() - t < 10)
+prova('stallo del principale', 'var array[int] a := [] shared\nown a when a.Len > 0\nend\n', '', 'p:2: all threads are waiting\n', 1)
+prova('un ciclo senza attese', 'var bool ferma := false shared\nproc gira()\n  var bool f := false\n  while not f\n    own ferma\n      f := ferma\n    end\n  end\nend\nvar thread t := start gira()\nvar int k := 0\nwhile k < 100000\n  k := k + 1\nend\nown ferma\n  ferma := true\nend\nt.Join()\n? k\n', '100000\n')
+compila('p', F + 'start lento(20000)\ntime.Sleep(20000)\n')
+p = subprocess.Popen([INT, 'p'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)); time.sleep(0.5); p.send_signal(signal.SIGINT)   # SIG_DFL: con & la shell lo fa ignorare
+try: p.communicate(timeout=10); esito('Ctrl-C', -2, p.returncode)
+except subprocess.TimeoutExpired: p.kill(); esito('Ctrl-C', 'fermo', 'ancora vivo')
+
+# --- sessione, -b, -l
+esito('sessione', (0, '6\n5\n', ''), lancia('-i', dentro='var int n := 0 shared\nproc p(int k)\n  own n\n    n := n + k\n  end\nend\nJoin([start p(1), start p(2), start p(3)])\nown n\n  ? n\nend\nfunc int f(int k)\n  result := k\nend\nvar thread[int] t := start f(5)\n? t.Result()\n:quit\n'))
+c, o, e = lancia('-i', dentro='proc p()\n  raise("ko")\nend\nvar thread t := start p()\nt.Join()\n? "ancora"\n:quit\n')
+esito('sessione, errore', (True, 'ancora\n'), ('ko' in e, o))
+compila('p', 'var int n := 0 shared\nproc p()\n  own n\n    n := n + 1\n  end\nend\nJoin([start p() for each int i in [1, 2, 3]])\n')
+c, o, e = lancia('-b', 'p'); esito('-b', (0, ''), (c, e))
+prova('test', 'func int f(int k)\n  var thread[int] t := start g(k)\n  result := t.Result()\nend\nfunc int g(int k)\n  result := k + 1\nend\ntest f(1) = 2\n', '', 'test: 1 passed, 0 failed\n', 0, ('-l',))
+
+# --- corpi tradotti: la stessa uscita con il C++ e senza, anche quando il programma si ferma
+N = open(QUI + '/test/native_thread.cpl').read()
+compila('nat', N)
+primo = lancia('-c', '--no-native', 'nat')
+primo = (primo[0], primo[1].replace('nat:', 'native_thread:'), primo[2])
+esito('native, atteso', (0, open(QUI + '/test/native_thread.out').read(), ''), primo)
+b = subprocess.run([QUI + '/cpl2-comp', '--build', 'nat.cpl'], capture_output=True, text=True)
+esito('native, compilato', (0, True), (b.returncode, "native 'conta' uses 'own': it runs in the interpreter" in b.stderr))
+c, o, e = lancia('-c', 'nat'); esito('native', primo, (c, o.replace('nat:', 'native_thread:'), e))
+compila('nf', 'module native auto\nimport time\nproc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n')
+subprocess.run([QUI + '/cpl2-comp', '--build', 'nf.cpl'], capture_output=True)
+esito('native, il principale si ferma', (1, '', 'nf:13: basta\n'), lancia('-c', 'nf'))
+print(f'thread_test: {passati} passed, {falliti} failed', file=sys.stderr)
+sys.exit(1 if falliti else 0)
+FINE
+rc=$?
+wait
+cat "$tmp/casuali.txt"
+[ "$rc" = 0 ] && [ "$(cat "$tmp/casuali.rc")" = 0 ]

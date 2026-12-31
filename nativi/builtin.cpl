@@ -90,6 +90,21 @@ func any Val(str text, any fallback) pure native
   -- esempio: Val("12") -> 12
   -- esempio: Val("12.0") -> 12.0
 
+proc Join(array[thread]! threads) native
+  -- Aspetta che tutti i thread di un array siano finiti. Se qualcuno si e' fermato per un errore, dopo averli aspettati
+  -- tutti rilancia quello del primo nell'ordine dell'array.
+  --   threads: i thread, dati da start
+  -- esempio: var any t := start doppio(1), u := start doppio(2); Join([t, u]); ? t.Result(), " ", u.Result() -> 2 4
+  -- errore: Join(1) -> Join: threads: value 1 is not compatible with type array[thread]!
+
+func int JoinAny(array[thread]! threads) native
+  -- Aspetta che finisca uno qualunque dei thread di un array. Se ne sono gia' finiti piu' d'uno vale il primo finito. Il
+  -- suo errore non si rilancia: lo fanno Join e Result.
+  --   threads: i thread, dati da start
+  -- ritorna: la posizione nell'array del thread finito
+  -- esempio: var any t := start pausa(80), u := start pausa(5); ? JoinAny([t, u]); Join([t, u]) -> 1
+  -- errore: JoinAny([]) -> JoinAny: the array is empty
+
 func any Max(any values ...) pure native
   -- Il maggiore di quanti valori si vuole: numeri, stringhe, date e orari. I nil si saltano.
   --   values: i valori; quelli di un array si passano con Max(a!)
@@ -701,6 +716,35 @@ class generator
     -- Ferma il generatore e libera le sue variabili: il resto del corpo non si esegue. Su un generatore
     -- finito non fa niente.
     -- esempio: var any g := conta(3); g.Close(); ? g.Eof() -> true
+end
+
+-- --- i thread ---
+
+class thread
+  -- Il valore dato da start: un thread che esegue una func o una proc. Negli esempi doppio(n) da' n * 2 e pausa(n)
+  -- e' una proc che aspetta n millisecondi:
+  --   func int doppio(int! n)
+  --     result := n * 2
+  --   end
+  --   proc pausa(int! n)
+  --     time.Sleep(n)
+  --   end
+
+  proc Join() native
+    -- Aspetta che il thread finisca. Se il thread si e' fermato per un errore, lo rilancia qui, a ogni chiamata.
+    -- esempio: var any t := start pausa(10); t.Join(); ? t.Finished() -> true
+
+  func any Result() native
+    -- Aspetta che il thread finisca, come Join, e da' il risultato della func. Il valore passa a chi lo chiede per primo:
+    -- se e' un oggetto, da quel momento lo puo' usare solo quel thread.
+    -- ritorna: il risultato
+    -- esempio: var any t := start doppio(21); ? t.Result() -> 42
+    -- errore: var any t := start pausa(1); t.Result() -> Result: the thread runs a proc, it has no result
+
+  func bool Finished() native
+    -- Dice se il thread e' finito, senza aspettare.
+    -- ritorna: true se e' finito, anche per un errore
+    -- esempio: var any t := start pausa(50); ? t.Finished(); t.Join() -> false
 end
 
 -- --- i metodi di ogni istanza ---

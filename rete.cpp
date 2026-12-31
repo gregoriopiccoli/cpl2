@@ -44,6 +44,7 @@
   static const int RIFIUTATA=ECONNREFUSED, INTERROTTA=ECONNABORTED, TROPPI=EMFILE, SCRIVI=SHUT_WR, TUTTO=SHUT_RDWR;
   #define PRESA(_s_) ((int)(_s_))
 #endif
+#include "attesa.h"
 #ifndef MSG_NOSIGNAL
   #define MSG_NOSIGNAL 0                                  // Windows non ha SIGPIPE; macOS usa SO_NOSIGPIPE
 #endif
@@ -87,7 +88,8 @@ static addrinfo* cerca(const std::string& nome,std::string& errore){
   memset(&voglio,0,sizeof voglio);
   voglio.ai_family=AF_INET;
   voglio.ai_socktype=SOCK_STREAM;
-  int e=nome.empty()?EAI_NONAME:getaddrinfo(nome.c_str(),nullptr,&voglio,&r);
+  int e=EAI_NONAME;
+  if (!nome.empty()) attesa::fuori([&]{e=getaddrinfo(nome.c_str(),nullptr,&voglio,&r);});   // change thread-a-turno
   if (e==0 && r!=nullptr) return r;
   const char* t=gai_strerror(e);
   errore=nome+": "+(t!=nullptr?t:"not found");
@@ -145,16 +147,18 @@ bool presa::aspetta(bool scrittura,int64_t scadenza){
 	}
 	int pezzo=resta<0 || resta>1000000000?1000000000:(int)resta;
 #ifdef _WIN32
-	fd_set f,male;
-	FD_ZERO(&f);FD_ZERO(&male);
-	FD_SET(PRESA(s),&f);FD_SET(PRESA(s),&male);            // una connect fallita si vede solo qui
-	timeval t;
-	t.tv_sec=pezzo/1000;t.tv_usec=(pezzo%1000)*1000;
-	int n=select(0,scrittura?nullptr:&f,scrittura?&f:nullptr,&male,&t);
+	int n=attesa::aFette(pezzo,[&](int m){
+	  fd_set f,male;
+	  FD_ZERO(&f);FD_ZERO(&male);
+	  FD_SET(PRESA(s),&f);FD_SET(PRESA(s),&male);          // una connect fallita si vede solo qui
+	  timeval t;
+	  t.tv_sec=m/1000;t.tv_usec=(m%1000)*1000;
+	  return select(0,scrittura?nullptr:&f,scrittura?&f:nullptr,&male,&t);
+	});
 #else
 	pollfd p;
 	p.fd=PRESA(s);p.events=scrittura?POLLOUT:POLLIN;p.revents=0;
-	int n=poll(&p,1,pezzo);
+	int n=attesa::aspetta(&p,1,pezzo);
 #endif
 	if (n>0) return true;
 	if (n<0 && !daRiprovare(ultimoErrore())) return fallita(ultimoErrore());
@@ -416,7 +420,9 @@ std::string nomeDi(const std::string& indirizzo){
   a.sin_family=AF_INET;
   char b[1025]="";
   if (inet_pton(AF_INET,indirizzo.c_str(),&a.sin_addr)!=1) return "";
-  if (getnameinfo((sockaddr*)&a,sizeof a,b,sizeof b,nullptr,0,NI_NAMEREQD)!=0) return "";
+  int e=0;
+  attesa::fuori([&]{e=getnameinfo((sockaddr*)&a,sizeof a,b,sizeof b,nullptr,0,NI_NAMEREQD);});
+  if (e!=0) return "";
   return b;
 }
 
@@ -568,10 +574,10 @@ bool nodo::gira(int64_t ms){
   for (auto& [id,c]:connessioni) guarda(c.s,(short)(POLLIN|(c.usciti<c.esce.size()?POLLOUT:0)),id);
 #ifdef _WIN32
   int n=0;
-  if (p.empty()) Sleep(attesa<0?1000:(DWORD)attesa);        // WSAPoll non accetta un elenco vuoto
-  else n=WSAPoll(p.data(),(ULONG)p.size(),(int)attesa);
+  if (p.empty()) ::attesa::dormi(attesa<0?1000:attesa);        // WSAPoll non accetta un elenco vuoto
+  else n=::attesa::aFette(attesa,[&](int m){return WSAPoll(p.data(),(ULONG)p.size(),m);});
 #else
-  int n=poll(p.data(),p.size(),(int)attesa);
+  int n=::attesa::aspetta(p.data(),p.size(),attesa);
 #endif
   if (n<=0) return false;
   bool fatto=false;

@@ -258,6 +258,7 @@ classname ::= CLASS DATE.                         {classeTipo(sState,"date");}
 classname ::= CLASS DATETIME.                     {classeTipo(sState,"datetime");}
 classname ::= CLASS TIME.                         {classeTipo(sState,"clocktime");}
 classname ::= CLASS GENERATOR.                    {classeTipo(sState,"generator");}
+classname ::= CLASS THREAD.                       {classeTipo(sState,"thread");}
 
 classinherit ::= .                                {emit_i(P_INHERIT,0);scopeBasi(sState,0);}
 classinherit ::= LPAR base_list(N) RPAR.          {emit_i(P_INHERIT,N);scopeBasi(sState,N);}
@@ -368,6 +369,7 @@ stm ::= foreach_stm EOL.
 stm ::= while_stm EOL.
 stm ::= repeat_stm EOL.
 stm ::= try_catch_stm EOL.
+stm ::= own_stm EOL.
 stm ::= yield_tok expr EOL.                       {emit(P_YIELD);}
 yield_tok ::= YIELD.                              {yieldControlla(sState);}   // change generatori
 // statement che non permettono di dichiarare nuove variabili
@@ -436,6 +438,8 @@ dottedid ::= dottedid DOT ID(value).              {emit_s(P_LOADX,value);catenaA
 btype ::= ARRAY LSQ type RSQ.                     {emit(P_ARRAY_TYPE);}
 btype ::= DICT LSQ type RSQ.                      {emit(P_DICT_TYPE);}
 btype ::= GENERATOR LSQ type RSQ.                 {emit(P_GENERATOR_TYPE);}
+btype ::= THREAD LSQ type RSQ.                    {emit_i(P_THREAD_TYPE,1);}   // change thread-a-turno
+btype ::= THREAD.                                 {emit_i(P_THREAD_TYPE,0);}
 btype ::= TUPLE LSQ type_list(N) RSQ.             {emit_i(P_TUPLE_TYPE,N);}
 //btype ::= tuple_and_list(N).                      {emit_i(P_TUPLE_TYPE,N);} 
 btype ::= LPAR type COLON type_list(N) RPAR.      {emit_i(P_FUNC_TYPE,N);}
@@ -474,6 +478,15 @@ if_expr(N) ::= expr EOL.                          {N=sState->labelCnt++;emit_i(P
 // begin ["etichetta"] ... end: BEGIN <etichetta>, il corpo, ENDBEGIN. Blocco (scope) con una
 // cornice dei contratti propria: pre e post in testa (testaCorpo apre la testa dopo begin), post
 // spostati in fondo al blocco, old.x.<n> salvati all'inizio (beginChiudi).
+// own a, b [when <condizione>] (change thread-a-turno): OWN "Lfine <1|0> a b", [condizione, OWN_WHEN], corpo, ENDOWN,
+// LABEL Lfine. start, own e when sono parole solo dove servono (passaToken)
+own_stm ::= own_testa stm_list END.                                   {ownChiudi(sState);}
+own_testa ::= own_nomi EOL.                                           {ownApri(sState,0);ownCorpo(sState);}
+own_testa ::= own_nomi own_when lexpr EOL.                            {emit(P_OWN_WHEN);ownCorpo(sState);}
+own_when ::= WHEN.                                                    {ownApri(sState,1);}
+own_nomi ::= OWN ID(value).                                           {ownInizia(sState);ownNome(sState,value);dispose(&value);}
+own_nomi ::= own_nomi COMMA ID(value).                                {ownNome(sState,value);dispose(&value);}
+
 begin_stm ::= begin_apri stm_list END.                            {beginChiudi(sState);}
 begin_apri ::= begin_testa freccia EOL.
 begin_testa ::= BEGIN.                                            {beginApri(sState,NULL);}
@@ -792,6 +805,7 @@ fact ::= FALSE.                                   {emit(P_FALSE);}
 fact ::= NIL.                                     {emit(P_NIL);}
 fact ::= LPAR expr RPAR.
 fact ::= ref.
+fact ::= START ref.                               {startEmetti(sState);}   // change thread-a-turno: start f(x)
 fact ::= array_const.
 fact ::= dict_const.
 fact ::= tuple_const.
@@ -858,6 +872,8 @@ kwt ::= ANY.                                      {emit(P_ANY_TYPE);}
 kwt ::= QUESTIONMARK.                             {emit(P_ANY_TYPE);}
 kwt ::= ARRAY LSQ type RSQ.                       {emit(P_ARRAY_TYPE);}
 kwt ::= GENERATOR LSQ type RSQ.                   {emit(P_GENERATOR_TYPE);}
+kwt ::= THREAD LSQ type RSQ.                      {emit_i(P_THREAD_TYPE,1);}
+kwt ::= THREAD.                                   {emit_i(P_THREAD_TYPE,0);}
 kwt ::= DICT LSQ type RSQ.                        {emit(P_DICT_TYPE);}
 kwt ::= TUPLE LSQ type_list(N) RSQ.               {emit_i(P_TUPLE_TYPE,N);}
 ref ::= ref LPAR par_list(N) RPAR.                {emitCall(sState,N);}

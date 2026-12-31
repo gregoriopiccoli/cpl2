@@ -1,0 +1,35 @@
+42
+fine b
+<thread thread.lento>
+fine c
+<thread thread.lento>
+fine a
+<thread thread.lento>
+26 the value was handed over to a thread at thread:24
+31 the value was handed over to a thread at thread:24
+0
+3
+20 ko
+0
+20 ko
+48 start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
+1: 65 pre: k deve essere positivo
+2: 67 too many parameters calling conPre
+3: 69 start: a thread cannot take a variable by reference
+4: 71 start: only a func, a proc or a method written in cpl2 can be started, not <class thread.Classe>
+vuoto
+5: 75 JoinAny: the array is empty
+6: 77 Result: the thread runs a proc, it has no result
+7: 79 Join: threads: value nil is not a thread
+8: 81 parameter 'k' passed twice calling conPre
+fine d
+secondo 30 truetruetrue
+1
+primo
+16
+true true false false true false
+thread[array[int]] thread
+8 <func thread[int]! thread.dato() -- pcode> <proc thread.Join() -- built-in> <proc builtin.Join(array[thread]! threads) -- built-in>
+42
+fine
+Done 6

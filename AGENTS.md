@@ -5,7 +5,7 @@ no README, no formatters. Sources at the repo root; code comments, grammar notes
 messages are in Italian — keep them that way. Every message a user sees (compiler diagnostics,
 runtime errors, usage, `--jit`, `runtest`, `cpl2-asm`) is in **English**; a new message must be too.
 
-The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `tui`, `delega` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
+The user manuals are in `docs/`, in Italian, one per topic: `tipi`, `parametri`, `classi`, `tui`, `delega`, `thread` (every ```` ```cpl2 ```` block is a whole program, followed by its output),
 `generici`, `generatori`, `eventi`, `moduli`, `eccezioni`, `contratti`, `leggi`, `verify`, `elaborazione`, `socket`, `ipc`, `zip`, `os`, `term`, `librerie native` (`docs/<topic> in cpl2.md`; the examples of
 the last one are `docs/native/`, run by `native_test.sh`). `docs/traduzione in C++ in cpl2.md` explains how `native auto` works (the steps, pure and mixed bodies, generated code, fingerprint). `docs/esempi di leggi.cpl` is a commented, runnable tour of `pre`/`post`/`assert`/`assume`/invariants/laws/tests and what `verify` does with them (its output at the end). `docs/tipi con with.md` describes `with` types in full (declaration, when the predicate runs, what it sees, `nil`, unions, containers, subtypes, classes, generics, `verify`); `docs/stati nelle classi.md` (named by the project owner) is an introduction to class states: `with`, partial methods and attributes, the state as a type in the class and a predicate in the instance, state subtypes, transitions with the contract arrow. `docs/cpl2 per LLM.md` is a compact, self-contained
 syntax reference with examples for language models that must write cpl2 (rules, syntax by topic, library, functions to
@@ -63,7 +63,7 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 make                # -> cpl2, cpl2-comp, cpl2-asm, runtest, cpl2-verify, cpl2-elaborate   + lib/*.pcd   (no clean/test target)
 ```
 
-- `cpl2` = `c++ -g -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
+- `cpl2` = `c++ -g -O2 -pthread interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
   archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `terminale.cpp` the full screen terminal, see "`term`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
 - `cpl2-comp` = `cc parser.c`
 - `cpl2-asm` = `cc asm.c`
@@ -966,7 +966,7 @@ entries have the values swapped (`P_ABSTRACT`=85, `P_EVENT`=78). Trust `pcodes.h
 
 ## Don't assume a construct runs
 
-Only 175 of the 179 defined pcodes are implemented in `makePCode()`. The remaining 4 fall through
+Only 181 of the 185 defined pcodes are implemented in `makePCode()`. The remaining 4 fall through
 to `pcodeNotImpl`, which throws `domain_error` with `pcode not implemented: <PCODE> <value>`. These compile without
 errors and then blow up at runtime: the `and`/`or` pcodes, `P_IF_TRUE`, and `COMMENT` — which the compiler still emits only in a
 case that should not happen (`genericoFunzione` outside module and class). Generic
@@ -1834,7 +1834,7 @@ on Windows.
 else is allocated. Fixed: a `procObj` being declared (`lock()` in its constructor, then `pcodeProc`/`pcodeFunc`), the type
 arguments deduced by an inferred call (`templateObj::istanzia`, only past the cache), an `int` promoted to `float` for a
 built-in (`builtinArgs::promossi`; ~+190 `Ir` per promoted argument, nothing otherwise). `tipo` has no virtual destructor:
-`eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -DGC_MIN_OBJS=1 -DGC_PERCENT=0
+`eliminaTipoAstratta`. To look for others, collect at every allocation: `c++ -g -O1 -pthread -DGC_MIN_OBJS=1 -DGC_PERCENT=0
 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (with `-fsanitize=address,undefined` it names the object) and run the fixtures with it: all have the usual
 output (`dict_methods` takes minutes with the sanitizer). Do it after adding code that allocates in several steps.
 
@@ -2594,6 +2594,18 @@ in `verify_test.sh`). Fixtures: `test/generatori.cpl`, `test/generatori_classi.c
 `test/verifica/generatori.cpl`. Manual: `docs/generatori in cpl2.md` (every ```` ```cpl2 ```` block is a whole program followed by its output). Spec:
 `openspec/specs/generators` (plus requirements in `foreach-statement`, `generic-inference`, `contract-verifier`, `native-translation`,
 `builtin-descriptions`); the change is archived as `2026-12-25-generatori`.
+
+**Threads** (change thread-a-turno): `start f(x)` runs a func, proc or method written in cpl2 in a thread and gives a `thread[T]` (`Join`, `Result`, `Finished`; built-ins `Join(tt)`, `JoinAny(tt)` = position of the first finished). **They take turns**: real system threads, but only the one holding the turn runs p-code or touches a cpl2 object.
+The turn passes at waits (pipes, `Exec`, `Wait`, sockets, `Sleep`, `Join`, `own`: `attesa.h`, called by the C++ files without interpreter objects) and, when somebody has been waiting for some milliseconds, between two lines, by swapping the entry of `P_LINE` (`armaDone`): without threads nothing is tested. **`turni.cpp`**
+(included by `interpreter.cpp`): **a new global variable that stays set while p-code runs goes in `statoFilo::scambia`; a new wait must leave the turn.** Main thread only: `import`, `term`, `ipc`, timers, `Done`s. **Arguments are always handed over** (owner's decision; the result too): the content moves to a new object and the old one is a shell
+(`guscio`, the number of the handover), so `a[i]` and `o.x` fail on their own and only the error branch looks at the mark; **a new way to read a container or an instance must call `intero`/`interoOgg`**. `const` values stay with everybody. Files, pipes, sockets, zips and generators have an owner thread (`conPadrone`).
+Module variables: constants, or `shared` (`var int n := 0 shared`, also `local`) inside `own a, b [when c] ... end`; anything else is a runtime error in a thread. At the end of `own` the variable takes back everything it reaches (owner's decision). `own`, `Join`, `Result` inside `own` are errors; `all threads are waiting` when nobody can go on.
+If the main program stops with an error the others are stopped with `filoFermato`, which no `catch` may hold (`dafermare()`). P-code (no version bump, none in `pcodejump[]`): `START` 181, `OWN` 182, `OWN_WHEN` 183, `ENDOWN` 184, `SHARED` 185, `THREAD_TYPE` 186. `thread` is a reserved word; `start`, `own`, `when`, `shared` are contextual, so
+`start (e).f()` is a call of a func `start`. `native auto`: a body with `own` stays in the interpreter (a note with `--native`). `verify`: `start of f` (from the effects, `error:`/`reason:`), `pre of thread.Result`, `pre of JoinAny`; at `own` the listed variables become unknown and `when` is a fact in the body; the `post`s of a started func are not facts.
+Callgrind without threads: `fib(20)` 22.708.184 -> 22.800.254, method loop 84.747.979 -> 85.626.710, module variables 68.436.839 -> 69.193.294, array and dict loop 147.440.373 -> 148.898.571. 100.000 `own` on an int: 15 ms; `own` on an array of 10.000 instances: 3 ms each. Not done: threads that really run together (`parllelism.cpl` 14.6), stopping
+one, a timeout for `Join`, `shared` attributes. The `_WIN32` branches were never compiled. Tests: `test/thread*.cpl`, `test/native_thread.cpl`, `test/verifica/thread_start.cpl`, `make && ./thread_test.sh [<interpreter>]` (compile errors, end of a program, session, translated bodies, 150 random programs of `thread_casuali.py <first seed> <count> <dir>
+<interpreter> [<verify>]` against a Python model). After touching the turn or the globals compile the interpreter with `-DTURNO_A_OGNI_RIGA` (a turn at every line; also with `-DGC_MIN_OBJS=1 -DGC_PERCENT=0` and a sanitizer), run both on it, and `./thread_parassiti.sh <interpreter> <dir> [fixtures]`, which runs every fixture while two other threads
+work (about ten minutes for all). Manual: `docs/thread in cpl2.md`. Spec: `threads`, `shared-variables`, `object-handover` (plus requirements in `contract-verifier`, `os-module`); the change is archived as `2026-12-31-thread-a-turno` with one open task, the check on Windows.
 
 **Events and observers** (change eventi): `event e(params) [modifies list] [A >>] [until c]` in a class or a module is a proc without a body; emitting is calling it, only from the same
 instance or the module. `proc p(...) observer x.e`: `x` an attribute, or a module variable or imported module for a module proc. **The link is the variable**: assigning it links, `nil` unlinks. P-code (`EVENT` 78, `OBSERVER` 81, `EMITEVENT` 88, never run before; no version bump): `EVENT e`, params, `ENDPARM`, `EMITEVENT "- e"` (pushes the observers linked now), `LABEL t`, `[A PRE 2]`, `EMITEVENT <end>`,
@@ -3954,7 +3966,7 @@ MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed)
 gcc -O2 parser.c -o cpl2-comp.exe
 gcc -O2 -DNOCRYPT -DNOUNCRYPT -Izlib -c zlib\*.c zlib\minizip\ioapi.c zlib\minizip\unzip.c zlib\minizip\zip.c
 ar rcs zlib\libzcpl2.a *.o
-g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o cpl2.exe -lws2_32
+g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o cpl2.exe -pthread -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe cpl2-comp.exe
 ```

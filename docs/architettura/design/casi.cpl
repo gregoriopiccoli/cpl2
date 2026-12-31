@@ -1,0 +1,59 @@
+-- i casi d'uso: la famiglia di items.cpl, un altro livello sotto
+import documento
+import items
+class Attore(items.Nodo)
+end
+class CasoUso(items.Nodo)
+  var str! descrizione := ""
+end
+class Diagramma(items.DocumentoDiItem)
+end
+class ComandiCasi(items.ComandiItem)
+  redef Diagramma doc
+end
+class DisegnoCasi(items.Disegno)
+  redef Diagramma doc
+  redef ComandiCasi comandi
+  func items.ItemView! Per(items.Item! i)
+    switch type i
+      case Attore
+        result := AttoreView(i)
+      case CasoUso
+        result := CasoUsoView(i)
+      case items.Linea
+        result := items.LineaView(i)
+      else
+        result := items.ItemView(i)
+    end
+  end
+end
+class ElencoCasi(items.Elenco)
+  redef Diagramma doc
+  redef ComandiCasi comandi
+  proc UpdateView(any cosa)
+    ? "  attori: ", ([i for each items.Item! i in doc.items with (i is Attore)]).Len
+  end
+end
+class AttoreView(items.NodoView)
+  redef Attore item
+  func str! Disegna()
+    result := "\o/ " + item.testo
+  end
+end
+class CasoUsoView(items.NodoView)
+  redef CasoUso item
+  func str! Disegna()
+    result := "( " + item.testo + " )"
+  end
+end
+-- la view piu' precisa del genere chiesto: l'unico posto che forma le coppie
+func documento.Vista! NuovaVista(str! genere, ComandiCasi! c)
+  switch genere
+    case "disegno"
+      result := DisegnoCasi(c)
+    case "elenco"
+      result := ElencoCasi(c)
+    else
+      result := items.Conta(c)
+  end
+end

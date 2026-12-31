@@ -244,6 +244,12 @@ int initpcodetxt(){
     pcodetxt[P_PROMISED]=(char*)"PROMISED"; //75
     pcodetxt[P_POSTS]=(char*)"POSTS"; //179
     pcodetxt[P_CHECK]=(char*)"CHECK"; //180
+    pcodetxt[P_START]=(char*)"START"; //181
+    pcodetxt[P_OWN]=(char*)"OWN"; //182
+    pcodetxt[P_OWN_WHEN]=(char*)"OWN_WHEN"; //183
+    pcodetxt[P_ENDOWN]=(char*)"ENDOWN"; //184
+    pcodetxt[P_SHARED]=(char*)"SHARED"; //185
+    pcodetxt[P_THREAD_TYPE]=(char*)"THREAD_TYPE"; //186
     
     return 1;
 }

@@ -1,0 +1,105 @@
+-- un documento fatto di item: ogni gerarchia di documento.cpl scende di un livello, tutte insieme
+import documento
+class Item
+  var str! testo := ""
+end
+class Nodo(Item)
+  var int! riga := 0
+end
+class Linea(Item)
+  var Item da
+  var Item a
+end
+class DocumentoDiItem(documento.Documento)
+  var array[Item]! items := []
+  var array[array[Item]]! prima := []
+  func bool! Cambiato() pure
+    result := prima.Len > 0
+  end
+  proc Vuota()
+    items := []
+    prima := []
+  end
+  proc segna()
+    prima.Append(items.Clone())
+  end
+  proc Aggiungi(Item! i)
+    segna()
+    items.Append(i)
+  end
+  proc Cambia(Item! i, dict[any]! valori)     -- una modifica sola, che si annulla
+    segna()
+    for each any v, str! k in valori
+      i.StoreAttr(k, v)
+    end
+  end
+  func bool! Annulla()
+    result := prima.Len > 0
+    if result
+      items := prima.Remove(prima.Len - 1)
+    end
+  end
+end
+class Proprieta                               -- il dialog di un item, visto dal controller
+  func dict[any] Modifica(Item! i) abstract   -- i valori nuovi; nil se si rinuncia. L'item non lo tocca
+end
+class ComandiItem(documento.Comandi) not liskov : "comanda il suo genere di documento"
+  redef DocumentoDiItem doc
+  var Proprieta proprieta
+  proc Init(DocumentoDiItem! doc, documento.Domande! chiede, Proprieta! proprieta)
+    inherited(doc, chiede)
+    this.proprieta := proprieta
+  end
+  proc Aggiungi(Item! i)
+    doc.Aggiungi(i)
+    UpdateViews(i)
+  end
+  proc Modifica(Item! i)
+    var dict[any] v := proprieta.Modifica(i)
+    if v <> nil
+      doc.Cambia(i, v)
+      UpdateViews(i)
+    end
+  end
+end
+class VistaDiItem(documento.Vista) not liskov : "mostra il suo genere di documento"
+  redef DocumentoDiItem doc
+  redef ComandiItem comandi
+end
+-- come si disegna un item nel Disegno: non sta nell'item, che e' del documento
+class ItemView not liskov : "disegna il suo item"
+  var Item item
+  proc Init(Item! item)
+    this.item := item
+  end
+  func str! Disegna()
+    result := item.testo
+  end
+end
+class NodoView(ItemView) not liskov : "disegna il suo item"
+  redef Nodo item
+end
+class LineaView(ItemView) not liskov : "disegna il suo item"
+  redef Linea item
+  func str! Disegna()
+    result := item.da.testo + " ---" + item.testo + "--- " + item.a.testo
+  end
+end
+class Disegno(VistaDiItem) not liskov : "mostra il suo genere di documento"
+  func ItemView! Per(Item! i) abstract        -- la view di un item la sa chi conosce gli item veri
+  proc UpdateView(any cosa)
+    for each Item! i in doc.items
+      ? "  ", Per(i).Disegna()
+    end
+  end
+end
+class Elenco(VistaDiItem) not liskov : "mostra il suo genere di documento"
+  proc UpdateView(any cosa)
+    ? "  elenco: ", [i.testo for each Item! i in doc.items]
+  end
+end
+class Conta(VistaDiItem)                      -- va bene per ogni documento di item
+  proc UpdateView(any cosa)
+    ? "  item: ", doc.items.Len
+  end
+end

@@ -204,7 +204,13 @@
 #define P_LISKOV     178  // LISKOV 1, o 0 per una classe "not liskov", e il motivo se c'e' ("0 testo"); una classe senza viene da un .pcd di prima ed e' aperta
 #define P_POSTS      179  // in un metodo con dei post: da qui in poi, fino alla fine, ci sono solo quelli (change contratti-ereditati)
 #define P_CHECK      180  // comincia un pezzo di contratto, che finisce al suo PRE, POST, ASSERT... (change opzioni-check): vedi pcodeProgram::sistemaControlli
-#define MAX_PCODE    180  // ultimo codice usato da un pcode
+#define P_START      181  // start f(x) (change thread-a-turno): come CALL (stesso operando), ma in un thread; resta il thread
+#define P_OWN        182  // own a, b: "<fine> <1|0> a b", prende le variabili ed esegue fino a ENDOWN (1: prima c'e' la condizione, fino a OWN_WHEN)
+#define P_OWN_WHEN   183  // in cima la condizione di when: falsa = lascia le variabili e aspetta
+#define P_ENDOWN     184  // fine del corpo di own: lascia le variabili
+#define P_SHARED     185  // var ... shared: "a b", dopo LOCAL
+#define P_THREAD_TYPE 186 // thread[T] (operando 1: toglie T) o thread (0)
+#define MAX_PCODE    186  // ultimo codice usato da un pcode
 
 // versione del formato del p-code: la prima riga di un .pcd e' "#cpl2" seguito da questa stringa.
 // Chi cambia il formato la alza; da 0.0.2 in poi l'interprete deve eseguire anche le versioni

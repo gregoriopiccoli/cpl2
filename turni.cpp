@@ -1,0 +1,942 @@
+// I thread a turno (change thread-a-turno), incluso da interpreter.cpp. Un thread alla volta esegue p-code: chi ha il
+// turno e' il solo a toccare oggetti cpl2, il GC e le variabili globali dell'interprete. Il turno passa nelle attese
+// (attesa.h, Join, own) e, se qualcuno aspetta da qualche millisecondo, fra una riga e l'altra: chi aspetta cambia la voce
+// di LINE nella tabella dei salti (interp::armaDone), quindi un programma senza thread non paga nessun test.
+//
+// Le parti: lo stato di un thread e il passaggio del turno; la cessione degli oggetti; start; thread, Join e JoinAny;
+// shared e own; la fine del programma.
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <list>
+#include <mutex>
+#include <typeinfo>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+
+class threadObj;
+
+// --- il turno ---
+
+// le variabili globali che valgono per il thread che gira: al cambio di turno si scambiano. Chi ne aggiunge una che
+// resta impostata mentre gira del p-code la mette anche qui
+struct statoFilo {
+  interp* corrente=nullptr;
+  posizioneErrore posizione;
+  generatorObj* generatore=nullptr;
+  const controlloPromessa* promessa=nullptr;
+  std::exception_ptr parametri;
+  bool testo=false,corti=false,soloPre=false,secondario=false,guarda=false,senzaPadrone=false,troppi=false;
+  int inoltri=0,senzaCambio=0;
+  long id=0;
+  string errore;
+  pilaFrame<procVars> p1;
+  pilaFrame<funcVars> p2;
+  pilaFrame<methVars> p3;
+  pilaFrame<methFuncVars> p4;
+  vector<contextObj*> nudi;
+  void scambia(){
+	std::swap(corrente,interpCorrente);
+	std::swap(posizione,thePosizioneErrore);
+	std::swap(generatore,theGeneratore);
+	std::swap(promessa,thePromessa);
+	std::swap(parametri,theErroreParametri);
+	std::swap(testo,theTestoProgramma);
+	std::swap(corti,theNomiCorti);
+	std::swap(soloPre,theSoloPre);
+	std::swap(secondario,theSecondario);
+	std::swap(guarda,theGuardaModuli);
+	std::swap(senzaPadrone,theSenzaPadrone);
+	std::swap(troppi,sistema::troppiAperti);
+	std::swap(inoltri,theProfInoltri);
+	std::swap(senzaCambio,theSenzaCambio);
+	std::swap(id,theFiloId);
+	std::swap(errore,sistema::errore);
+	std::swap(p1,thePilaProcVars);
+	std::swap(p2,thePilaFuncVars);
+	std::swap(p3,thePilaMethVars);
+	std::swap(p4,thePilaMethFuncVars);
+	std::swap(nudi,theFrameNudi);
+  }
+};
+
+typedef pair<contextObj*,int> chiaveOwn;                   // una variabile shared: il modulo e la posizione
+struct filo {
+  long id=0;
+  statoFilo s;                                             // buono quando non gira
+  std::condition_variable cv;
+  bool inCoda=false;                                       // sta in thePronti
+  bool interna=false;                                      // aspetta un altro thread o una variabile
+  bool stallo=false;                                       // nessuno puo' piu' andare avanti: tocca a lui dirlo
+  threadObj* t=nullptr;                                    // nullptr: il principale
+  // l'avvio: finche' testa vale, chi ha fatto start aspetta che i parametri siano legati
+  bool testa=false;
+  filo* padre=nullptr;
+  procObj* chiamato=nullptr;
+  int dopoTesta=0;                                         // il pc dell'ultimo pre della testa
+  int cessione=0;                                          // l'indice in theCessioni
+  std::exception_ptr erroreTesta;
+  std::unique_ptr<interp> in;
+  int n=0;
+  bool perNome=false;
+  vector<obj*> tieni;                                      // i gusci delle istanze: qualcuno sulla pila C++ li indica ancora
+  vector<chiaveOwn> possiede;
+#ifdef _WIN32
+  std::thread os;
+#else
+  pthread_t os{};
+#endif
+};
+
+static std::mutex theLucchetto;                            // protegge theTurno, thePronti, theEsterni
+static filo thePrincipale;
+static filo* theTurno=&thePrincipale;                      // nullptr: tutti aspettano qualcosa da fuori
+static std::deque<filo*> thePronti;
+static int theEsterni=0;                                   // quanti aspettano qualcosa da fuori
+static std::atomic<bool> theFine{false};                   // il principale si e' fermato: gli altri smettono
+static thread_local filo* ilMioFilo=&thePrincipale;
+static vector<filo*> theFili;                              // i secondari non ancora finiti
+static vector<filo*> theUsciti;                            // finiti: manca solo di aspettare il thread del sistema
+static filo* theAspettaTutti=nullptr;                      // il principale, alla fine del programma
+static uint64_t theOrdineFine=0;
+static vector<threadObj*> theFalliti;                      // bloccati: alla fine si guarda se qualcuno ha chiesto l'errore
+
+bool filoVivo(long id){
+  if (id==1) return true;
+  for (filo* f:theFili) if (f->id==id) return true;
+  return false;
+}
+
+typedef std::unique_lock<std::mutex> chiuso;
+static void dai(filo* f){theTurno=f;f->cv.notify_one();}
+static void inCoda(filo* f){f->inCoda=true;f->interna=false;thePronti.push_back(f);f->cv.notify_one();}
+static void passa(){                                       // il turno a chi aspetta da piu' tempo
+  if (thePronti.empty()) {theTurno=nullptr;return;}
+  filo* f=thePronti.front();
+  thePronti.pop_front();
+  f->inCoda=false;
+  dai(f);
+}
+// aspetta il turno e rimette a posto lo stato. Il lucchetto e' preso
+static void attendiTurno(filo* me,chiuso& l){
+  while (theTurno!=me) {
+	if (!me->inCoda) me->cv.wait(l);
+	else if (me->cv.wait_for(l,std::chrono::milliseconds(5))==std::cv_status::timeout && theTurno!=me && me->inCoda) interp::armaDone(true);
+  }
+  me->s.scambia();
+  if (me->testa || (me==&thePrincipale && !theDoneInCorso && !theDoneInAttesa.empty())) interp::armaDone(true);
+}
+static void dopoIlTurno(filo* me){
+  if (theFine && me!=&thePrincipale) throw filoFermato{};
+}
+
+static void lasciaTurno(){
+  filo* me=ilMioFilo;
+  chiuso l(theLucchetto);
+  me->s.scambia();
+  theEsterni++;
+  passa();
+}
+static void riprendiTurno(){
+  filo* me=ilMioFilo;
+  {
+	chiuso l(theLucchetto);
+	theEsterni--;
+	if (theTurno==nullptr) theTurno=me; else inCoda(me);
+	attendiTurno(me,l);
+  }
+  dopoIlTurno(me);
+}
+static bool dafermare(){return theFine && ilMioFilo!=&thePrincipale;}
+
+static void cediTurno(){
+  filo* me=ilMioFilo;
+  {
+	chiuso l(theLucchetto);
+	if (thePronti.empty()) return;
+	me->s.scambia();
+	inCoda(me);
+	passa();
+	attendiTurno(me,l);
+  }
+  dopoIlTurno(me);
+}
+
+// chi ha il turno rimette in coda f, che stava in un'attesa interna
+static void sveglia(filo* f){
+  chiuso l(theLucchetto);
+  if (f->interna) inCoda(f);
+}
+// aspetta che un altro thread faccia sveglia(me). Se nessuno puo' piu' andare avanti l'errore e' del principale; quando
+// il principale aspetta soltanto la fine degli altri, e' di loro
+static void dormiInterno(){
+  filo* me=ilMioFilo;
+  {
+	chiuso l(theLucchetto);
+	me->s.scambia();
+	me->interna=true;
+	if (thePronti.empty() && theEsterni==0) {
+	  if (thePrincipale.interna && theAspettaTutti==nullptr) {thePrincipale.stallo=true;inCoda(&thePrincipale);}
+	  else for (filo* f:theFili) if (f->interna) {f->stallo=true;inCoda(f);}
+	}
+	passa();
+	attendiTurno(me,l);
+  }
+  dopoIlTurno(me);
+  if (me->stallo) {me->stallo=false;throw domain_error("all threads are waiting");}
+}
+
+static void testaFinita(interp& in);
+// un LINE con la tabella dei salti armata: la fine della testa di start, i Done in attesa, il cambio di turno
+__attribute__((noinline,cold)) static void rigaLenta(interp& in){
+  filo* me=ilMioFilo;
+  interp::armaDone(false);
+  dopoIlTurno(me);
+  if (me->testa) testaFinita(in);
+  if (me==&thePrincipale && !theDoneInCorso && !theDoneInAttesa.empty()) eseguiDoneInAttesa(in);
+  if (theSenzaCambio==0) cediTurno();
+  bool ancora=me->testa;
+  if (!ancora && theSenzaCambio!=0) {chiuso l(theLucchetto);ancora=!thePronti.empty();}
+#ifdef TURNO_A_OGNI_RIGA
+  if (!theFili.empty()) ancora=true;                       // per le prove: a ogni riga tocca a un altro
+#endif
+  if (ancora) interp::armaDone(true);
+}
+
+// --- la cessione ---
+
+// il messaggio di una cessione, con la riga di adesso; quelli uguali hanno lo stesso numero
+static int nuovaCessione(const string& che,const interp& in){
+  posizioneErrore p;
+  p.prg=in.prg;p.pc=in.pc;
+  string m="the value was "+che+" at "+in.prg->nome+":"+to_string(p.riga());
+  static ankerl::unordered_dense::map<string,int> gia;
+  auto [it,nuova]=gia.try_emplace(m,(int)theCessioni.size());
+  if (nuova) theCessioni.push_back(m);
+  return it->second;
+}
+
+// un contenitore marcato con un tipo di valori immutabili non si visita
+static bool tipoImmutabile(const obj* t){
+  const tipo* tp=t?t->comeTipo():nullptr;
+  if (tp==nullptr) return false;
+  switch (tp->genere()) {
+	case genereTipo::NOT: return tipoImmutabile(static_cast<const notType*>(t)->inter());
+	case genereTipo::WITH: return tipoImmutabile(static_cast<const withType*>(t)->tipoBase());
+	case genereTipo::ENUM: return true;
+	case genereTipo::UNIONE:
+	  for (const obj* o:static_cast<const orType*>(t)->alts()) if (!tipoImmutabile(o)) return false;
+	  return true;
+	case genereTipo::BASE:
+	  return t==(const obj*)theIntType.get() || t==(const obj*)theStrType.get() || t==(const obj*)theBoolType.get() ||
+		t==(const obj*)theFloatType.get() || t==(const obj*)theDateType.get() || t==(const obj*)theDateTimeType.get() ||
+		t==(const obj*)theClockTimeType.get();
+	default: return false;
+  }
+}
+
+// Sposta in oggetti nuovi tutto quello che si puo' modificare e che le radici raggiungono, e lascia dei gusci al posto dei
+// vecchi. Prima si guarda se si puo' (e un errore non ha spostato niente), poi si creano gli oggetti, poi si sposta senza
+// piu' allocare. Le radici sono i posti da cui si parte, e alla fine indicano gli oggetti nuovi
+struct cessione {
+  typedef std::function<void(obj*&)> su;
+  int k;                                                   // il messaggio dei gusci
+  long da,a;                                               // chi cede e chi riceve; a 0: una variabile shared
+  bool saltaGusci;                                         // la fine di own: un guscio dentro la variabile resta tale
+  ankerl::unordered_dense::map<obj*,obj*> nuovi;
+  vector<obj*> lista;
+  cessione(int kk,long dd,long aa,bool s):k{kk},da{dd},a{aa},saltaGusci{s}{}
+
+  void visita(obj* o){
+	if (o==nullptr) return;
+	switch (o->cessione()) {
+	  case obj::COMUNE: return;
+	  case obj::RIFIUTATO: throw domain_error(o->print()+" cannot be handed over to a thread");
+	  case obj::SPOSTATO: break;
+	}
+	if (o->ceduta()) {if (saltaGusci) return;erroreCeduto(o->ceduta());}
+	if (!nuovi.try_emplace(o,nullptr).second) return;
+	lista.push_back(o);
+	const std::type_info& t=typeid(*o);
+	if (t==typeid(instanceObj)) {
+	  instanceObj* i=static_cast<instanceObj*>(o);
+	  if (i->osservatori!=nullptr && !i->osservatori->v.empty())
+		throw domain_error(i->print()+" has observers: it cannot be handed over to a thread");
+	  if (shared_ptr<voceTimer> v=voceDi(i)) if (v->acceso) throw domain_error("an active Timer cannot be handed over to a thread");
+	}
+	else if (t==typeid(generatorObj)) {
+	  if (static_cast<generatorObj*>(o)->iniziato) throw domain_error("a generator already started cannot be handed over to a thread");
+	}
+	if (conPadrone* p=dynamic_cast<conPadrone*>(o)) if (p->filo!=da && p->filo!=0 && filoVivo(p->filo)) {
+	  p->altroFilo(t==typeid(fileObj)?fileObj::CHE:t==typeid(socketObj)?socketObj::CHE:t==typeid(zipObj)?zipObj::CHE:
+				   t==typeid(pipeObj)?pipeObj::CHE:generatorObj::CHE);
+	}
+  }
+  // f su ogni riferimento di o. Per un'istanza, i metodi gia' legati a lei tornano da legare
+  template<class F> static void figli(obj* o,F f){
+	const std::type_info& t=typeid(*o);
+	if (t==typeid(arrayObj)) {
+	  arrayObj* a=static_cast<arrayObj*>(o);
+	  if (a->marchio==nullptr || !tipoImmutabile(static_cast<const arrayType*>(a->marchio)->elem())) for (obj*& x:a->a) f(x);
+	}
+	else if (t==typeid(dictObj)) {
+	  dictObj* d=static_cast<dictObj*>(o);
+	  if (d->marchio==nullptr || !tipoImmutabile(static_cast<const dictType*>(d->marchio)->elem())) for (auto& [c,x]:d->valori()) f(x);
+	}
+	else if (t==typeid(tupleObj)) {for (obj*& x:static_cast<tupleObj*>(o)->a) f(x);}
+	else if (t==typeid(instanceObj)) {
+	  instanceObj* i=static_cast<instanceObj*>(o);
+	  vector<obj*>& v=i->slotTutti();
+	  const classObj* c=i->classe();
+	  for (size_t p=0;p<v.size();p++) {
+		if (v[p]==theUninit) continue;
+		obj* m=(int)p<c->dimensione()?c->slot((int)p):nullptr;
+		if (m!=nullptr && (m->procType()!=0 || m->templateDiMetodo())) v[p]=theUninit;
+		else f(v[p]);
+	  }
+	}
+	else if (t==typeid(erroreObj)) f(static_cast<erroreObj*>(o)->valore);
+	else if (t==typeid(generatorObj)) {
+	  generatorObj* g=static_cast<generatorObj*>(o);
+	  if (g->frame!=nullptr) contesto(g->frame,f);
+	}
+  }
+  // un frame: gli slot, le celle dei parametri @ non passati e, in un metodo, l'istanza
+  template<class F> static void contesto(contextObj* c,F f){
+	for (obj*& x:c->slotTutti()) {
+	  if (x!=nullptr && typeid(*x)==typeid(refObj)) f(static_cast<refObj*>(x)->ctx->slotTutti()[static_cast<refObj*>(x)->pos]);
+	  else f(x);
+	}
+	if (methVars* m=dynamic_cast<methVars*>(c)) m->rilega(f);
+	else if (methFuncVars* n=dynamic_cast<methFuncVars*>(c)) n->rilega(f);
+  }
+  obj* crea(obj* o){
+	const std::type_info& t=typeid(*o);
+	if (t==typeid(arrayObj)) return new arrayObj();
+	if (t==typeid(dictObj)) return new dictObj();
+	if (t==typeid(tupleObj)) return new tupleObj(0);
+	if (t==typeid(instanceObj)) return new instanceObj(static_cast<instanceObj*>(o)->classe());
+	if (t==typeid(erroreObj)) {erroreObj* e=static_cast<erroreObj*>(o);return new erroreObj(e->valore,e->messaggio,e->modulo,e->riga);}
+	if (t==typeid(fileObj)) return new fileObj(static_cast<fileObj*>(o)->memoria);
+	if (t==typeid(socketObj)) return new socketObj();
+	if (t==typeid(zipObj)) return new zipObj();
+	if (t==typeid(pipeObj)) return new pipeObj();
+	if (t==typeid(generatorObj)) {generatorObj* g=static_cast<generatorObj*>(o);return new generatorObj(g->tipoG,g->func,g->prg,g->pc);}
+	throw domain_error(o->print()+" cannot be handed over to a thread");
+  }
+  void sposta(obj* o,obj* n){
+	const std::type_info& t=typeid(*o);
+	if (conPadrone* p=dynamic_cast<conPadrone*>(o)) {p->guscio=k;dynamic_cast<conPadrone*>(n)->filo=a;}
+	if (t==typeid(arrayObj)) {
+	  arrayObj *x=static_cast<arrayObj*>(o),*y=static_cast<arrayObj*>(n);
+	  y->a.swap(x->a);y->marchio=x->marchio;x->congelato=true;x->guscio=k;
+	}
+	else if (t==typeid(dictObj)) {
+	  dictObj *x=static_cast<dictObj*>(o),*y=static_cast<dictObj*>(n);
+	  std::swap(y->map,x->map);y->marchio=x->marchio;x->congelato=true;x->guscio=k;
+	}
+	else if (t==typeid(tupleObj)) {
+	  tupleObj *x=static_cast<tupleObj*>(o),*y=static_cast<tupleObj*>(n);
+	  y->a.swap(x->a);x->congelato=true;x->guscio=k;
+	}
+	else if (t==typeid(instanceObj)) {
+	  instanceObj *x=static_cast<instanceObj*>(o),*y=static_cast<instanceObj*>(n);
+	  y->prendiDa(*x);
+	  y->doneFatto=x->doneFatto;x->doneFatto=true;
+	  x->guscio=k;
+	}
+	else if (t==typeid(fileObj)) {
+	  fileObj *x=static_cast<fileObj*>(o),*y=static_cast<fileObj*>(n);
+	  y->f=x->f;x->f=nullptr;
+	  y->nome.swap(x->nome);y->modo=x->modo;x->modo=0;
+	  y->testo.swap(x->testo);y->pos=x->pos;y->riga=x->riga;
+	}
+	else if (t==typeid(socketObj)) static_cast<socketObj*>(o)->p.swap(static_cast<socketObj*>(n)->p);
+	else if (t==typeid(zipObj)) static_cast<zipObj*>(o)->tenuto.swap(static_cast<zipObj*>(n)->tenuto);
+	else if (t==typeid(pipeObj)) static_cast<pipeObj*>(o)->tenuto.swap(static_cast<pipeObj*>(n)->tenuto);
+	else if (t==typeid(generatorObj)) {
+	  generatorObj *x=static_cast<generatorObj*>(o),*y=static_cast<generatorObj*>(n);
+	  y->frame=x->frame;x->frame=nullptr;
+	}
+  }
+  void esegui(const std::function<void(const su&)>& radici){
+	auto guarda=[this](obj*& o){visita(o);};
+	radici(guarda);
+	for (size_t i=0;i<lista.size();i++) figli(lista[i],guarda);
+	if (lista.empty()) return;
+	struct sblocca {vector<obj*> v;~sblocca(){for (obj* o:v) o->unlock();}} b;
+	b.v.reserve(lista.size());
+	for (obj* o:lista) {obj* n=crea(o);n->lock();b.v.push_back(n);nuovi[o]=n;}
+	bool conDone=false;
+	for (size_t i=0;i<lista.size();i++) {
+	  if (instanceObj* x=dynamic_cast<instanceObj*>(lista[i])) if (x->classe()->posDone>=0) conDone=true;
+	  sposta(lista[i],b.v[i]);
+	}
+	auto cambia=[this](obj*& o){
+	  if (o==nullptr || o->cessione()!=obj::SPOSTATO) return;
+	  auto it=nuovi.find(o);
+	  if (it!=nuovi.end()) o=it->second;
+	};
+	for (obj* n:b.v) figli(n,cambia);
+	radici(cambia);
+	if (conDone) for (instanceObj*& i:theConDone) {auto it=nuovi.find(i);if (it!=nuovi.end()) i=static_cast<instanceObj*>(it->second);}
+  }
+};
+
+// --- il valore thread ---
+
+lockgc_ptr<threadType> theThreadType{new threadType(nullptr)};
+class threadObj: public obj {
+public:
+  threadType* tipoT;
+  procObj* func;
+  filo* f;                                                 // nullptr: finito
+  obj* risultato=nullptr;
+  erroreObj* errore=nullptr;
+  bool chiesto=false;                                      // qualcuno ha avuto l'errore
+  uint64_t ordine=0;                                       // di fine; 0: non ancora
+  long tiene=0;                                            // il thread che ha il risultato
+  vector<filo*> aspettano;
+  threadObj(threadType* t,procObj* p,filo* x):tipoT{t},func{p},f{x}{}
+  virtual void trace(Tracer& t) override {
+	t(tipoT);t(func);
+	if (risultato!=nullptr) t(risultato);
+	if (errore!=nullptr) t(errore);
+	if (f!=nullptr) for (obj* o:f->tieni) t(o);
+  }
+  virtual const obj* tipoDi() const override {return tipoT;}
+  virtual string print() const override {return "<thread "+func->getName()+">";}
+  virtual const char* nomeTipoMetodi() const override {return "thread";}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["thread"];
+	return caricaNativo(t,"thread",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["thread"];
+	assegnaNativo(t,"thread",intern);
+  }
+  bool finito() const {return ordine!=0;}
+};
+
+static void fuoriDaOwn(const char* chi){
+  if (!ilMioFilo->possiede.empty()) throw domain_error(string(chi)+": not allowed inside own");
+}
+// aspetta che uno dei thread di v finisca
+static void aspettaUno(const vector<threadObj*>& v,const char* chi){
+  for (threadObj* t:v) if (t->f==ilMioFilo) throw domain_error(string(chi)+": a thread cannot wait for itself");
+  struct togli {
+	const vector<threadObj*>& v;
+	~togli(){for (threadObj* t:v) {auto& a=t->aspettano;a.erase(std::remove(a.begin(),a.end(),ilMioFilo),a.end());}}
+  } g{v};
+  while (std::none_of(v.begin(),v.end(),[](threadObj* t){return t->finito();})) {
+	for (threadObj* t:v) if (std::find(t->aspettano.begin(),t->aspettano.end(),ilMioFilo)==t->aspettano.end()) t->aspettano.push_back(ilMioFilo);
+	dormiInterno();
+  }
+}
+// risultato ed errore passano a chi li chiede
+static void prendiDaThread(threadObj* t){
+  if (t->tiene==theFiloId) return;
+  cessione c(nuovaCessione("handed over to another thread",*interpCorrente),t->tiene,theFiloId,false);
+  c.esegui([t](const cessione::su& f){
+	if (t->risultato!=nullptr) f(t->risultato);
+	if (t->errore!=nullptr) {obj* e=t->errore;f(e);t->errore=static_cast<erroreObj*>(e);}
+  });
+  t->tiene=theFiloId;
+}
+static void rilanciaDaThread(threadObj* t){
+  if (t->errore==nullptr) return;
+  t->chiesto=true;
+  prendiDaThread(t);
+  throw eccezioneCpl(t->errore);
+}
+static vector<threadObj*> threadDi(arrayObj* a,const char* chi){
+  vector<threadObj*> v;
+  for (obj* o:interoOgg(a)->elementi()) {
+	threadObj* t=dynamic_cast<threadObj*>(o);
+	if (t==nullptr) throw domain_error(string(chi)+": threads: value "+o->print()+" is not a thread");
+	v.push_back(t);
+  }
+  return v;
+}
+
+NATIVE_METHODS(thread)
+static const bool bi_puro=false;                           // aspettano, e cedono il risultato
+
+BUILTIN_PROC(Join, ())
+  fuoriDaOwn("Join");
+  aspettaUno({self},"Join");
+  rilanciaDaThread(self);
+END_BUILTIN(Join)
+
+BUILTIN_FUNC(any, Result, ())
+  if (self->tipoT->elem()==nullptr) throw domain_error("Result: the thread runs a proc, it has no result");
+  fuoriDaOwn("Result");
+  aspettaUno({self},"Result");
+  rilanciaDaThread(self);
+  prendiDaThread(self);
+  return self->risultato;
+END_BUILTIN(Result)
+
+BUILTIN_FUNC(bool, Finished, ())
+  RETURN_BOOL(self->finito());
+END_BUILTIN(Finished)
+END_NATIVE_METHODS
+
+namespace impuro_thread { static const bool bi_puro=false;
+
+// tutti, anche se qualcuno e' fallito; poi l'errore del primo fallito nell'ordine dell'array
+BUILTIN_PROC(Join, (P_NOTARRAY_THREAD(threads)))
+  vector<threadObj*> v=threadDi(threads,"Join");
+  fuoriDaOwn("Join");
+  for (threadObj* t:v) aspettaUno({t},"Join");
+  for (threadObj* t:v) rilanciaDaThread(t);
+END_BUILTIN(Join)
+
+// la posizione di quello finito per primo, senza il suo errore
+BUILTIN_FUNC(int, JoinAny, (P_NOTARRAY_THREAD(threads)))
+  vector<threadObj*> v=threadDi(threads,"JoinAny");
+  if (v.empty()) throw domain_error("JoinAny: the array is empty");
+  fuoriDaOwn("JoinAny");
+  aspettaUno(v,"JoinAny");
+  size_t k=v.size();
+  for (size_t i=0;i<v.size();i++) if (v[i]->finito() && (k==v.size() || v[i]->ordine<v[k]->ordine)) k=i;
+  RETURN_INT((int64_t)k);
+END_BUILTIN(JoinAny)
+}
+
+void pcodeThreadType::exec(interp& in) const {
+  if (value) in.stack[in.sp]=new threadType(in.stack[in.sp]);
+  else {in.stack.push_back(theThreadType.get());in.sp++;}
+}
+
+// --- start ---
+
+// il pc dell'ultimo pre (o stato, o osservatore) della testa di p; true se p e' un generatore
+static bool leggiTesta(const procObj* p,int& ultimo){
+  pcodeProgram& prg=*const_cast<pcodeProgram*>(p->programma());
+  int dentro=0;
+  ultimo=p->inizioCorpo()-1;                               // -1: vale gia' il primo LINE
+  for (int i=ultimo+1;i<prg.size();i++) switch (prg.get(i).getCode()) {
+	case P_ENDPROC: case P_ENDFUNC: case P_ABSTRACT: return false;
+	case P_BEGIN: dentro++;break;
+	case P_ENDBEGIN: dentro--;break;
+	case P_GENERATOR: return true;
+	case P_PRE: case P_STATE_PRE: if (dentro==0) ultimo=i;break;
+	default: break;
+  }
+  return false;
+}
+
+// le radici del thread nuovo: i frame in uso, l'oggetto chiamato e i decoratori di un metodo inoltrato
+static void radiciDelFilo(filo* me,interp& in,const cessione::su& f){
+  auto inst=[&](obj*& o){
+	obj* prima=o;
+	f(o);
+	if (o!=prima) me->tieni.push_back(prima);
+  };
+  auto tutti=[&](auto& pila){for (size_t i=0;i<pila.inUso();i++) cessione::contesto(pila.tutti()[i],inst);};
+  tutti(thePilaProcVars);tutti(thePilaFuncVars);tutti(thePilaMethVars);tutti(thePilaMethFuncVars);
+  for (contextObj* c:theFrameNudi) cessione::contesto(c,inst);
+  obj* m=in.stack[0];
+  if (methObj* x=dynamic_cast<methObj*>(m)) x->rilega(inst);
+  else if (methFuncObj* y=dynamic_cast<methFuncObj*>(m)) y->rilega(inst);
+  auto decora=[&](vector<strato>& v){for (strato& s:v) {obj* o=s.inst;inst(o);s.inst=static_cast<instanceObj*>(o);}};
+  if (methObjInoltro* x=dynamic_cast<methObjInoltro*>(m)) decora(x->strati);
+  else if (methFuncObjInoltro* y=dynamic_cast<methFuncObjInoltro*>(m)) decora(y->strati);
+}
+
+// i parametri sono legati e i pre passati: gli argomenti diventano del thread e chi ha fatto start riprende
+static void fineTesta(filo* me){
+  me->testa=false;
+  me->chiamato=nullptr;
+}
+static void testaFinita(interp& in){
+  filo* me=ilMioFilo;
+  if (!me->testa || in.prg!=me->chiamato->programma() || in.pc<=me->dopoTesta) return;
+  const layout* l=me->chiamato->getLayout();
+  int quanti=0;
+  auto conta=[&](auto& pila){for (size_t i=0;i<pila.inUso();i++) if (pila.tutti()[i]->layoutInUso()==l) quanti++;};
+  conta(thePilaProcVars);conta(thePilaFuncVars);conta(thePilaMethVars);conta(thePilaMethFuncVars);
+  if (quanti!=1 || in.context->layoutInUso()!=l) return;  // un'altra chiamata, dentro un default o un pre
+  cessione c(me->cessione,me->padre->s.id,me->id,false);
+  c.esegui([&](const cessione::su& f){radiciDelFilo(me,in,f);});
+  fineTesta(me);
+  {
+	chiuso l2(theLucchetto);
+	me->s.scambia();
+	inCoda(me);
+	dai(me->padre);
+	attendiTurno(me,l2);
+  }
+  dopoIlTurno(me);
+}
+
+static void svegliaChiAspetta(threadObj* t){
+  for (filo* f:t->aspettano) sveglia(f);
+  if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
+}
+
+static void corpoDelFilo(filo* me){
+  ilMioFilo=me;
+  threadObj* t=me->t;
+  {
+	chiuso l(theLucchetto);
+	attendiTurno(me,l);
+  }
+  std::exception_ptr e;
+  try {
+	dopoIlTurno(me);
+	obj* f=me->in->stack[0];
+	if (me->perNome) f->callPerNome(me->n,*me->in);
+	else f->call(me->n,*me->in);
+	t->risultato=me->in->stack[0];
+  } catch (const filoFermato&) {
+  } catch (...) {
+	e=std::current_exception();
+  }
+  bool inTesta=me->testa;
+  if (e && inTesta) me->erroreTesta=e;
+  else if (e) {
+	t->errore=erroreDaEccezione(*me->in,e);
+  }
+  e=nullptr;
+  thePosizioneErrore=posizioneErrore{};
+  theErroreParametri=nullptr;
+  t->tiene=me->id;
+  t->ordine=++theOrdineFine;
+  t->f=nullptr;
+  me->tieni.clear();
+  me->in.reset();
+  interpCorrente=nullptr;
+  thePilaProcVars.liberaTutti();thePilaFuncVars.liberaTutti();thePilaMethVars.liberaTutti();thePilaMethFuncVars.liberaTutti();
+  theFili.erase(std::find(theFili.begin(),theFili.end(),me));
+  theUsciti.push_back(me);
+  svegliaChiAspetta(t);
+  if (t->errore==nullptr) t->unlock(); else theFalliti.push_back(t);   // con un errore lo tiene chi scrive quelli non chiesti
+  filo* padre=inTesta?me->padre:nullptr;
+  if (inTesta) fineTesta(me);
+  chiuso l(theLucchetto);
+  me->s.scambia();
+  if (padre!=nullptr) dai(padre); else passa();
+}
+
+#ifndef _WIN32
+static void* corpoPosix(void* p){corpoDelFilo(static_cast<filo*>(p));return nullptr;}
+#endif
+static void creaFilo(filo* f){
+#ifdef _WIN32
+  f->os=std::thread(corpoDelFilo,f);
+#else
+  pthread_attr_t a;
+  pthread_attr_init(&a);
+  pthread_attr_setstacksize(&a,(size_t)8<<20);             // come il principale
+  sigset_t tutti,prima;
+  sigfillset(&tutti);
+  pthread_sigmask(SIG_SETMASK,&tutti,&prima);              // i segnali li prende il principale
+  int e=pthread_create(&f->os,&a,corpoPosix,f);
+  pthread_sigmask(SIG_SETMASK,&prima,nullptr);
+  pthread_attr_destroy(&a);
+  if (e!=0) throw domain_error(string("start: cannot create a thread: ")+strerror(e));
+#endif
+}
+// i thread del sistema gia' finiti. Non hanno piu' bisogno del turno: al massimo si aspetta un istante
+static void raccogliUsciti(){
+  for (filo* f:theUsciti) {
+#ifdef _WIN32
+	f->os.join();
+#else
+	pthread_join(f->os,nullptr);
+#endif
+	delete f;
+  }
+  theUsciti.clear();
+}
+
+// un metodo legato nuovo uguale a p: quello di prima puo' stare in una variabile di chi fa start, e dopo la cessione deve
+// indicare il guscio
+static obj* rilegato(obj* p){
+  if (auto* a=dynamic_cast<methObjInoltro*>(p)) return new methObjInoltro(a->legato(),a->originale(),vector<strato>(a->strati));
+  if (auto* a=dynamic_cast<methFuncObjInoltro*>(p)) return new methFuncObjInoltro(a->legato(),a->originale(),vector<strato>(a->strati));
+  if (auto* a=dynamic_cast<methObjInv*>(p)) return new methObjInv(a->legato(),a->originale(),a->inv,a->er);
+  if (auto* a=dynamic_cast<methFuncObjInv*>(p)) return new methFuncObjInv(a->legato(),a->originale(),a->inv,a->er);
+  if (auto* a=dynamic_cast<methObjDone*>(p)) return new methObjDone(a->legato(),a->originale());
+  if (auto* a=dynamic_cast<methObjEvento*>(p)) return new methObjEvento(a->legato(),a->originale());
+  if (auto* a=dynamic_cast<methObj*>(p)) return new methObj(a->legato(),a->originale());
+  if (auto* a=dynamic_cast<methFuncObj*>(p)) return new methFuncObj(a->legato(),a->originale());
+  return p;
+}
+// il chiamato di start: una func, una proc o un metodo scritti in cpl2
+static procObj* daLanciare(obj* f,int n,interp& in,bool perNome){
+  lockgc_ptr<obj> r{f};
+  if (instanceObj* i=dynamic_cast<instanceObj*>(f)) r=i->classe()->posCall<0?i->inoltroSpeciale("Call"):i->classe()->legaMetodo(i->classe()->posCall,i);
+  else if (inheritedObj* h=dynamic_cast<inheritedObj*>(f)) r=h->metodoDaChiamare(in);
+  in.stack[in.sp-n]=r;
+  if (templateObj* t=dynamic_cast<templateObj*>(r.get())) {if (t->genere!=templateObj::CLASSE) r=t->istanziaValore(t->inferisci(n,in,perNome));}
+  else if (templateLegato* l=dynamic_cast<templateLegato*>(r.get())) r=l->istanzia(l->t->inferisci(n,in,perNome));
+  in.stack[in.sp-n]=r;
+  procObj* p=dynamic_cast<procObj*>(r.get());
+  if (p==nullptr || p->procType()==0) throw domain_error("start: only a func, a proc or a method written in cpl2 can be started, not "+r->print());
+  p=static_cast<procObj*>(rilegato(p));
+  in.stack[in.sp-n]=p;
+  return p;
+}
+
+void pcodeStart::exec(interp& in) const {
+  filo* me=ilMioFilo;
+  if (me->testa) throw domain_error("start: not allowed while the arguments of another start are evaluated");
+  raccogliUsciti();
+  int n=value;
+  bool perNome=flag&CALL_NOMI;
+  if (flag&CALL_RIBALTA) n=espandi(in,n,perNome);
+  const int base=in.sp-n;
+  for (int i=1;i<=n;i++) if (dynamic_cast<refObj*>(in.stack[base+i])!=nullptr)
+	throw domain_error("start: a thread cannot take a variable by reference");
+  procObj* p=daLanciare(in.stack[base],n,in,perNome);
+  int ultimo=0;
+  if (leggiTesta(p,ultimo)) throw domain_error("start: "+p->print()+" is a generator");
+  threadType* tt=theThreadType;
+  if (p->procType()==2) tt=new threadType(static_cast<funcObj*>(p)->tipoRisultato());
+  lockgc_ptr<obj> tieni{tt};
+  if (!attesa::attiva()) {                                 // il primo thread
+	thePrincipale.id=theFiloId;
+#ifndef _WIN32
+	pthread_sigmask(SIG_SETMASK,nullptr,&attesa::maschera);
+#endif
+	attesa::lascia=lasciaTurno;
+	attesa::riprendi=riprendiTurno;
+	attesa::fermo=dafermare;
+	cout.flush();
+  }
+  static long ultimoId=1;
+  std::unique_ptr<filo> nuovo(new filo());
+  filo* f=nuovo.get();
+  f->id=f->s.id=++ultimoId;
+  f->s.secondario=f->s.guarda=true;
+  f->testa=true;
+  f->padre=me;
+  f->chiamato=p;
+  f->dopoTesta=ultimo;
+  f->cessione=nuovaCessione("handed over to a thread",in);
+  f->n=n;
+  f->perNome=perNome;
+  f->in.reset(new interp(in.prg->modulo,in.prg));
+  f->in->stack.assign(in.stack.begin()+base,in.stack.begin()+in.sp+1);
+  f->in->sp=n;
+  f->s.corrente=f->in.get();
+  lockgc_ptr<threadObj> t{new threadObj(tt,p,f)};
+  f->t=t.get();
+  try {creaFilo(f);} catch (...) {t->f=nullptr;throw;}
+  nuovo.release();
+  t->lock();                                               // finche' gira, o ha un errore che nessuno ha chiesto
+  theFili.push_back(f);
+  {
+	chiuso l(theLucchetto);
+	me->s.scambia();
+	dai(f);
+	attendiTurno(me,l);
+  }
+  dopoIlTurno(me);
+  std::exception_ptr e;
+  if (t->finito() && f->erroreTesta) {std::swap(e,f->erroreTesta);}
+  in.stack.resize(base+1);
+  in.sp=base;
+  in.stack[base]=t.get();
+  if (e) std::rethrow_exception(e);
+}
+
+// --- shared e own ---
+
+struct attesaOwn {filo* f;vector<chiaveOwn> k;bool daProvare;bool avuto;};
+static std::list<attesaOwn> theAttese;                     // in ordine di arrivo
+static vector<pair<chiaveOwn,filo*>> thePossessi;
+
+static filo* padrone(const chiaveOwn& k){
+  for (auto& p:thePossessi) if (p.first==k) return p.second;
+  return nullptr;
+}
+static bool tocca(const vector<chiaveOwn>& a,const vector<chiaveOwn>& b){
+  for (auto& x:a) if (std::find(b.begin(),b.end(),x)!=b.end()) return true;
+  return false;
+}
+// da' le variabili libere a chi le aspetta, nell'ordine: chi arriva dopo non passa davanti a chi ne aspetta una uguale
+static void concedi(){
+  vector<chiaveOwn> prenotate;
+  for (attesaOwn& a:theAttese) {
+	if (a.avuto || !a.daProvare) continue;
+	bool libera=!tocca(a.k,prenotate);
+	for (auto& x:a.k) if (padrone(x)!=nullptr) libera=false;
+	if (!libera) {prenotate.insert(prenotate.end(),a.k.begin(),a.k.end());continue;}
+	for (auto& x:a.k) thePossessi.push_back({x,a.f});
+	a.f->possiede=a.k;
+	a.avuto=true;
+	if (a.f!=ilMioFilo) sveglia(a.f);
+  }
+}
+static void lasciaVariabili(filo* f){
+  thePossessi.erase(std::remove_if(thePossessi.begin(),thePossessi.end(),[f](auto& p){return p.second==f;}),thePossessi.end());
+  f->possiede.clear();
+}
+
+pcodeOwn::pcodeOwn(const string& s):op{s}{
+  code=P_OWN;
+  istringstream i(s);
+  int w=0;
+  string n;
+  i >> fine >> w;
+  conWhen=w!=0;
+  while (i >> n) nomi.push_back(theStringIntern.add(n));
+}
+pcodeShared::pcodeShared(const string& s):op{s}{
+  code=P_SHARED;
+  istringstream i(s);
+  string n;
+  while (i >> n) nomi.push_back(theStringIntern.add(n));
+}
+
+// quello che le variabili raggiungono diventa loro: ogni altro nome che lo indica da' un errore
+static void tieniPerSe(const vector<chiaveOwn>& k,interp& in,pcodeProgram* prg,int pc){
+  bool niente=true;
+  for (auto& x:k) {obj* o=x.first->slot(x.second);if (o!=nullptr && o->cessione()!=obj::COMUNE) niente=false;}
+  if (niente) return;
+  int pcPrima=in.pc;
+  pcodeProgram* prgPrima=in.prg;
+  in.pc=pc;in.prg=prg;
+  int m=nuovaCessione("kept by a shared variable",in);
+  in.pc=pcPrima;in.prg=prgPrima;
+  cessione c(m,theFiloId,0,true);
+  c.esegui([&](const cessione::su& f){for (auto& x:k) f(x.first->slotTutti()[x.second]);});
+}
+
+void pcodeShared::exec(interp& in) const {
+  contextObj* m=in.prg->modulo;
+  vector<chiaveOwn> k;
+  for (int n:nomi) {
+	int p=m->posizioneDi(n);
+	if (p<0 || in.context!=m) throw domain_error("shared is allowed only at module level");
+	m->marcaCondivisa(p);
+	k.push_back({m,p});
+  }
+  theGuardaModuli=true;
+  tieniPerSe(k,in,in.prg,in.pc);
+}
+
+void pcodeOwn::exec(interp& in) const {
+  filo* me=ilMioFilo;
+  if (!me->possiede.empty()) throw domain_error("own: this thread already owns "+nomeVisibile(me->possiede[0].first->nomeSlot(me->possiede[0].second))+": own cannot be nested");
+  contextObj* m=in.prg->modulo;
+  vector<chiaveOwn> k;
+  for (int n:nomi) {
+	int p=m->posizioneDi(n);
+	if (p<0) throw domain_error(theStringIntern.get(n)+" name not found");
+	if (!m->condivisaSlot(p)) throw domain_error("own: '"+theStringIntern.get(n)+"' is not shared");
+	k.push_back({m,p});
+  }
+  const int pc=in.pc,sp=in.sp;
+  pcodeProgram* prg=in.prg;
+  contextObj* ctx=in.context;
+  auto qui=theAttese.insert(theAttese.end(),attesaOwn{me,k,true,false});
+  struct uscita {                                          // sempre: le variabili libere, e chi le aspettava riprova
+	filo* me;
+	std::list<attesaOwn>::iterator qui;
+	bool cambiate=false;
+	~uscita(){
+	  vector<chiaveOwn> k=std::move(qui->k);
+	  theAttese.erase(qui);
+	  lasciaVariabili(me);
+	  if (cambiate) for (attesaOwn& a:theAttese) if (tocca(a.k,k)) a.daProvare=true;
+	  concedi();
+	}
+  } g{me,qui};
+  while (true) {
+	in.pc=pc;                                              // un errore mentre aspetta e' sulla riga di own
+	concedi();
+	while (!qui->avuto) dormiInterno();
+	if (!conWhen) {in.pc=pc+1;break;}
+	in.pc=pc+1;
+	in.ciclo();                                            // la condizione, fino a OWN_WHEN
+	obj* c=in.stack[in.sp];
+	in.stack.pop_back();in.sp--;
+	in.stop=false;
+	if (c==theTrue) break;
+	if (c!=theFalse) throw domain_error("when: the condition is not a bool: "+c->print());
+	lasciaVariabili(me);
+	qui->avuto=qui->daProvare=false;                       // finche' un altro own non le cambia
+  }
+  g.cambiate=true;
+  try {
+	in.ciclo();                                            // il corpo, fino a ENDOWN
+  } catch (const filoFermato&) {throw;
+  } catch (...) {
+	try {tieniPerSe(k,in,prg,pc);} catch (...) {}              // l'errore del corpo viene prima
+	throw;
+  }
+  in.pc=pc;in.prg=prg;in.context=ctx;
+  in.stack.resize(sp+1);in.sp=sp;
+  tieniPerSe(k,in,prg,pc);
+  in.pc=prg->getLabelPos(fine);
+  in.stop=false;
+}
+void pcodeFineOwn::exec(interp& in) const {in.stop=true;}
+
+// --- le variabili di modulo ---
+
+// 0 si puo' usare, 1 non e' shared, 2 e' shared ma questo thread non la possiede
+static int perIlFilo(const moduleObj* m,int pos){
+  if (m->condivisaSlot(pos)) return padrone({const_cast<moduleObj*>(m),pos})==ilMioFilo?0:2;
+  if (!theSecondario) return 0;
+  // una costante e' congelata; resta fuori un metodo legato a un oggetto che si puo' modificare
+  return m->costanteSlot(pos) && m->slot(pos)->cessione()!=obj::RIFIUTATO?0:1;
+}
+__attribute__((noinline)) void moduleObj::controllaFilo(int pos) const {
+  int e=perIlFilo(this,pos);
+  if (e==0) return;
+  string n=nomeVisibile(nomeSlot(pos));
+  if (e==2) throw domain_error("'"+n+"' is shared: use it inside 'own "+n+"'");
+  throw domain_error("'"+n+"' is not shared: a thread cannot use it");
+}
+bool moduleObj::perFilo(int pos,int intern) {
+  return slotDichiarato(pos,intern) && perIlFilo(this,pos)==0;
+}
+__attribute__((noinline)) static void localeDiModulo(obj* o,int intern){
+  moduleObj* m=dynamic_cast<moduleObj*>(o);
+  if (m!=nullptr && dynamic_cast<nativeModuleObj*>(o)==nullptr) controllaLocale(m,intern);
+}
+__attribute__((noinline)) static void variabileDiClasse(const classObj* c,int intern){
+  int p=c->posizioneDi(intern);
+  if (p<0 || c->costanteSlot(p) || c->slot(p)->procType()!=0) return;
+  throw domain_error("'"+c->nomeCorto()+"."+nomeVisibile(intern)+"' is not shared: a thread cannot use it");
+}
+
+// quello che si puo' fare solo nel principale (D14)
+__attribute__((noinline)) static void soloPrincipale(const string& modulo,const string& nome,bool pura){
+  if (pura) return;
+  for (const char* m:{"term","ipc","Server","timer"}) if (modulo==m)
+	throw domain_error(nome+": only the main thread can use "+(m[0]=='S'?"ipc":m[0]=='t' && m[1]=='i'?"time.Timer":m));
+}
+
+// --- la fine del programma ---
+
+// aspetta i thread ancora vivi, o li ferma se il principale si e' fermato per un errore. false: uno e' finito con un
+// errore che nessuno ha chiesto
+static bool finisciFili(bool errore){
+  if (!attesa::attiva()) return true;
+  bool bene=true;
+  if (errore) {
+	theFine=true;
+	for (filo* f:theFili) sveglia(f);
+  }
+  theAspettaTutti=&thePrincipale;
+  while (!theFili.empty()) dormiInterno();
+  theAspettaTutti=nullptr;
+  raccogliUsciti();
+  for (threadObj* t:theFalliti) {
+	if (!t->chiesto && !errore) {bene=false;riportaErrore(std::make_exception_ptr(eccezioneCpl(t->errore)));}
+	t->unlock();
+  }
+  theFalliti.clear();
+  theFine=false;
+  theGuardaModuli=false;
+  attesa::lascia=nullptr;
+  return bene;
+}

@@ -3,6 +3,7 @@
 #define _FILE_OFFSET_BITS 64
 #endif
 #include "sistema.h"
+#include "attesa.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -501,6 +502,7 @@ static const size_t PEZZO=65536;                          // quanto tiene un can
 struct figlio {
   bool finito=false;
   bool interrotto=false;                                  // da un segnale: niente codice
+  bool atteso=false;                                      // un thread lo sta aspettando (change thread-a-turno)
   int codice=0;
   std::shared_ptr<gruppo> g;                              // i suoi canali, da svuotare mentre lo si aspetta
 #ifdef _WIN32
@@ -510,7 +512,7 @@ struct figlio {
 static std::map<int64_t,figlio> figli;
 
 struct motore {
-  static bool daLeggere(const canale* c){return c->stato==canale::LEGGE && c->h>=0;}
+  static bool daLeggere(const canale* c){return c->stato==canale::LEGGE && c->h>=0 && !c->atteso;}
   static bool altri(const canale* mio){
 	if (mio->g) for (canale* c:mio->g->c) if (c!=mio && daLeggere(c)) return true;
 	return false;
@@ -552,27 +554,29 @@ struct motore {
   static void passo(int64_t scadenza,int64_t& attesa){    // chi non ha un modo di aspettare insieme guarda ogni tanto
 	int64_t m=attesa;
 	if (scadenza>=0) m=std::min(m,std::max<int64_t>(0,scadenza-adesso()));
-#ifdef _WIN32
-	Sleep((DWORD)m);
-#else
-	poll(nullptr,0,(int)m);
-#endif
+	::attesa::dormi(m);
 	attesa=std::min<int64_t>(attesa*2,20);
   }
   // aspetta che mio (se c'e') sia pronto, o che finisca il processo di pfd (se >=0), leggendo intanto gli altri canali
   // del gruppo. FATTO: qualcosa e' successo; FINITO: tempo scaduto
-  static esito attendi(gruppo* g,canale* mio,int pfd,int64_t scadenza){
+  // Con piu' thread mentre si aspetta il gruppo puo' cambiare: dopo si guardano solo i canali che ci sono ancora
+  static esito attendi(std::shared_ptr<gruppo> g,canale* mio,int pfd,int64_t scadenza){
+	struct segno {                                          // gli altri thread non svuotano il canale che questo aspetta
+	  canale* c;
+	  segno(canale* x):c{x!=nullptr && x->stato==canale::LEGGE?x:nullptr}{if (c) c->atteso=true;}
+	  ~segno(){if (c) c->atteso=false;}
+	} mioAtteso(mio);
 #ifdef _WIN32
 	(void)pfd;
 	int64_t attesa=1;
 	for (;;) {
 	  bool letto=false;
-	  if (mio!=nullptr && mio->stato==canale::SCRIVE) return passo(scadenza,attesa),svuota(g,mio),FATTO;
+	  if (mio!=nullptr && mio->stato==canale::SCRIVE) return passo(scadenza,attesa),svuota(g.get(),mio),FATTO;
 	  if (mio!=nullptr) {
 		DWORD n=0;
 		if (!PeekNamedPipe((HANDLE)mio->h,nullptr,0,nullptr,&n,nullptr) || n>0) return FATTO;
 	  }
-	  letto=svuota(g,mio);
+	  letto=svuota(g.get(),mio);
 	  if (mio==nullptr) return passo(scadenza,attesa),FATTO;
 	  if (scadenza>=0 && adesso()>=scadenza) return FINITO;
 	  if (!letto) passo(scadenza,attesa);
@@ -586,12 +590,15 @@ struct motore {
 	int n;
 	do {
 	  int64_t m=scadenza<0?-1:std::max<int64_t>(0,scadenza-adesso());
-	  n=poll(p.data(),(nfds_t)p.size(),(int)std::min<int64_t>(m,1<<30));
+	  n=attesa::aspetta(p.data(),(nfds_t)p.size(),m);
 	} while (n<0 && errno==EINTR);
 	if (n<0) {fallita("cannot wait for the program",errno);return NO;}
 	if (n==0) return FINITO;
 	if (mio!=nullptr && p[0].revents!=0) return FATTO;    // gli altri solo quando il nostro non va avanti: meno memoria
-	for (size_t i=0;i<p.size();i++) if (chi[i]!=nullptr && p[i].revents!=0 && !leggi(chi[i])) return NO;
+	for (size_t i=0;i<p.size();i++) if (chi[i]!=nullptr && chi[i]!=mio && p[i].revents!=0) {
+	  if (attesa::attiva() && (std::find(g->c.begin(),g->c.end(),chi[i])==g->c.end() || !daLeggere(chi[i]) || (int)chi[i]->h!=p[i].fd)) continue;
+	  if (!leggi(chi[i])) return NO;
+	}
 	return FATTO;
 #endif
   }
@@ -610,14 +617,14 @@ struct motore {
 	if (c->finito) return FINITO;
 	size_t prima=c->arrivati.size()-c->letti;
 	while (!c->finito && c->arrivati.size()-c->letti==prima) {
-	  if (altri(c)) {                                     // da solo la lettura aspetta da se'
+	  if (altri(c) || attesa::attiva()) {                 // da solo la lettura aspetta da se'
 		bool pronto=false;
 		while (!pronto) {
 #ifdef _WIN32
-		  if (attendi(c->g.get(),c,-1,-1)==NO) return NO;
+		  if (attendi(c->g,c,-1,-1)==NO) return NO;
 		  pronto=true;
 #else
-		  if (attendi(c->g.get(),c,-1,-1)==NO) return NO;
+		  if (attendi(c->g,c,-1,-1)==NO) return NO;
 		  pollfd p={(int)c->h,POLLIN,0};
 		  pronto=poll(&p,1,0)>0;
 #endif
@@ -692,7 +699,7 @@ esito canale::scrivi(const string& t){
 	  return NO;
 	}
 	fatti+=n;
-	if (n==0 && motore::attendi(g.get(),this,-1,-1)==NO) return NO;
+	if (n==0 && motore::attendi(g,this,-1,-1)==NO) return NO;
   }
   return FATTO;
 #else
@@ -710,7 +717,7 @@ esito canale::scrivi(const string& t){
 	if (n>=0) {fatti+=(size_t)n;continue;}
 	if (errno==EINTR) continue;
 	if (errno==EAGAIN || errno==EWOULDBLOCK) {
-	  if (motore::attendi(g.get(),this,-1,-1)!=NO) continue;
+	  if (motore::attendi(g,this,-1,-1)!=NO) continue;
 	  r=NO;
 	} else if (errno==EPIPE) {
 	  r=FINITO;
@@ -850,6 +857,10 @@ int64_t motore::lancia(const lancio& l){
 	posix_spawnattr_t t;
 	posix_spawn_file_actions_init(&a);
 	posix_spawnattr_init(&t);
+	if (attesa::attiva()) {                                 // un thread tiene fermi i segnali, il programma lanciato no
+	  posix_spawnattr_setflags(&t,POSIX_SPAWN_SETSIGMASK);
+	  posix_spawnattr_setsigmask(&t,&attesa::maschera);
+	}
 	for (int k=0;k<3;k++) if (suoi[k]>=0) posix_spawn_file_actions_adddup2(&a,(int)suoi[k],k);
 	if (l.conDir) posix_spawn_file_actions_addchdir_np(&a,l.dir.c_str());
 	vector<char*> v;
@@ -883,6 +894,9 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
   auto it=figli.find(pid);
   if (it==figli.end()) {errore="process "+std::to_string(pid)+": not started by Exec, or already waited for";return NO;}
   figlio& f=it->second;
+  if (f.atteso) {errore="process "+std::to_string(pid)+": another thread is waiting for it";return NO;}
+  struct segno {figlio* f;segno(figlio* x):f{x}{f->atteso=true;}~segno(){if (f) f->atteso=false;}} mioAtteso(&f);
+  auto togli=[&]{mioAtteso.f=nullptr;figli.erase(it);};
   int64_t scadenza=ms<0?-1:adesso()+ms;
   int pfd=-1;
   auto daSvuotare=[&]{
@@ -894,10 +908,10 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
   while (!f.finito) {
 	int stato;
 	pid_t r;
-	bool blocca=scadenza<0 && !daSvuotare();
+	bool blocca=scadenza<0 && !daSvuotare() && !::attesa::attiva();
 	do r=waitpid((pid_t)pid,&stato,blocca?0:WNOHANG); while (r<0 && errno==EINTR);
 	if (r==(pid_t)pid) {registra(f,stato);break;}
-	if (r<0) {fallita("process "+std::to_string(pid),errno);figli.erase(it);if (pfd>=0) close(pfd);return NO;}
+	if (r<0) {fallita("process "+std::to_string(pid),errno);togli();if (pfd>=0) close(pfd);return NO;}
 	if (scadenza>=0 && adesso()>=scadenza) {if (pfd>=0) close(pfd);errore="timed out";return FINITO;}
 	if (!provato) {
 	  provato=true;
@@ -911,12 +925,12 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
 	  if (scadenza>=0) limite=std::min(limite,scadenza);
 	  attesa=std::min<int64_t>(attesa*2,20);
 	}
-	if (motore::attendi(f.g.get(),nullptr,pfd,limite)==NO) {if (pfd>=0) close(pfd);return NO;}
+	if (motore::attendi(f.g,nullptr,pfd,limite)==NO) {if (pfd>=0) close(pfd);return NO;}
   }
   if (pfd>=0) close(pfd);
   bool interrotto=f.interrotto;
   codice=f.codice;
-  figli.erase(it);
+  togli();
   if (!interrotto) return FATTO;
   errore="the program was interrupted by signal "+std::to_string(codice);
   return NO;
@@ -1078,16 +1092,19 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
   auto it=figli.find(pid);
   if (it==figli.end()) {errore="process "+std::to_string(pid)+": not started by Exec, or already waited for";return NO;}
   figlio& f=it->second;
+  if (f.atteso) {errore="process "+std::to_string(pid)+": another thread is waiting for it";return NO;}
+  struct segno {figlio* f;segno(figlio* x):f{x}{f->atteso=true;}~segno(){if (f) f->atteso=false;}} mioAtteso(&f);
   int64_t scadenza=ms<0?-1:adesso()+ms,attesa=1;
   while (!f.finito) {
 	bool letto=motore::svuota(f.g.get(),nullptr);
 	int64_t m=letto?0:attesa;
 	if (scadenza>=0) m=std::min(m,std::max<int64_t>(0,scadenza-adesso()));
-	if (WaitForSingleObject(f.h,(DWORD)m)==WAIT_OBJECT_0) {registra(f);break;}
+	if (::attesa::aFette(m,[&](int x){return WaitForSingleObject(f.h,(DWORD)x)==WAIT_OBJECT_0?1:0;})) {registra(f);break;}
 	if (scadenza>=0 && adesso()>=scadenza) {errore="timed out";return FINITO;}
 	attesa=letto?1:std::min<int64_t>(attesa*2,20);
   }
   codice=f.codice;
+  mioAtteso.f=nullptr;
   figli.erase(it);
   return FATTO;
 }

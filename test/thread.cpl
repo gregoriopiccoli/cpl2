@@ -1,0 +1,148 @@
+-- start, Join, Result, JoinAny, errori di un thread (change thread-a-turno)
+import time
+func int f(int n)
+  result := n * 2
+end
+proc lento(int ms, str nome)
+  time.Sleep(ms)
+  ? "fine ", nome
+end
+var thread[int] t := start f(21)
+? t.Result()
+var array[thread] tt := [start lento(150, "a"), start lento(30, "b"), start lento(90, "c")]
+while tt.Len > 0
+  var thread x := tt.Remove(JoinAny(tt))
+  ? x
+end
+proc male(array[int] a)
+  ? a.Len
+  a.Append(1)
+  raise("ko")
+end
+var array[int] a := [1, 2, 3]
+var any b := a
+var thread m := start male(a)
+try
+  ? a.Len
+catch (error e)
+  ? e.Line(), " ", e
+end
+try
+  ? b[0]
+catch (error e)
+  ? e.Line(), " ", e
+end
+a := []
+? a.Len
+try
+  m.Join()
+catch (error e)
+  ? e.Line(), " ", e
+end
+try
+  (start male([])).Join()
+catch (error e)
+  ? e.Line(), " ", e
+end
+try
+  start At("a", "casa")
+catch (error e)
+  ? e.Line(), " ", e
+end
+-- gli argomenti si controllano allo start
+proc conPre(int! k)
+  pre k > 0 : "k deve essere positivo"
+end
+proc unoSolo(int@ k)
+end
+class Classe
+end
+var int v := 1
+proc errori(int k)
+  try
+    switch k
+      case 1
+        start conPre(0)
+      case 2
+        start conPre(1, 2)
+      case 3
+        start unoSolo(@v)
+      case 4
+        start Classe()
+      case 5
+        Join([])
+        ? "vuoto"
+        JoinAny([])
+      case 6
+        (start conPre(1)).Result()
+      case 7
+        Join([t, nil])
+      case 8
+        start conPre(k := 1, k := 2)
+    end
+  catch (error e)
+    ? k, ": ", e.Line(), " ", e
+  end
+end
+for int k := 1 to 8
+  errori(k)
+end
+-- Join(tt) aspetta tutti, poi da' l'errore del primo nell'ordine dell'array
+proc fallisce(int ms, str testo)
+  time.Sleep(ms)
+  raise(ms, testo)
+end
+var array[thread] tre := [start fallisce(30, "secondo"), start fallisce(1, "primo"), start lento(60, "d")]
+try
+  Join(tre)
+catch (error e)
+  ? e, " ", e.Value(), " ", tre[0].Finished(), tre[1].Finished(), tre[2].Finished()
+end
+var int primo := JoinAny(tre)
+? primo
+try
+  tre[1].Join()
+catch (error e)
+  ? e
+end
+-- thread che ne lanciano altri
+func int albero(int! n)
+  if n = 0
+    result := 1
+  else
+    var thread[int] a := start albero(n - 1), b := start albero(n - 1)
+    result := a.Result() + b.Result()
+  end
+end
+? (start albero(4)).Result()
+-- i tipi
+? (t is thread[int]), " ", (t is thread), " ", (t is thread[str]), " ", (m is thread[int]), " ", (m is thread), " ", (1 is thread)
+type thread[array[int]] tipoT
+type thread tipoN
+? tipoT, " ", tipoN
+func thread[int]! dato()
+  result := start f(4)
+end
+? dato().Result(), " ", dato, " ", t.Join, " ", Join
+var any copia := [t].Clone()
+? copia[0].Result()
+-- istanze, metodi speciali
+class Conta
+  var int! n := 0
+  proc Call(int! k)
+    n := n + k
+  end
+  proc Done()
+    ? "Done ", n
+  end
+end
+proc usa(Conta c)
+  c(5)
+end
+var Conta c := Conta()
+c(1)
+var thread z := start usa(c)
+z.Join()
+c := nil
+z := nil
+? "fine"

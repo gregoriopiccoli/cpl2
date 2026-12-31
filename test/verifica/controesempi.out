@@ -373,3 +373,11 @@ iterable:58: for each on a non-iterable value: <instance of iterable.P>
 iterable:91: k: an Iterable has no key
 iterable:108: for each: the file is not open for reading
 iterable:115: Next: the file is not open for reading
+thread_start:21: post failed
+thread_start:14: 'libera' is not shared: a thread cannot use it
+thread_start:36: pre failed
+thread_start:43: Result: the thread runs a proc, it has no result
+thread_start:53: z: value <thread thread_start.nome> is not compatible with type thread[int]
+thread_start:88: start: only a func, a proc or a method written in cpl2 can be started, not <class thread_start.C>
+thread_start:91: start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
+thread_start:94: JoinAny: the array is empty

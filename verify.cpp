@@ -397,6 +397,7 @@ struct Modulo {
   // dichiarati da func, proc, class, type, enum, import (costanti), e quelli presi con from (una
   // copia: costante solo se lo era nel suo modulo, che qui non si guarda)
   set<string> variabili, costanti, locali, dichiarati, daFrom;
+  set<string> condivise;                // change thread-a-turno: le variabili shared
   set<string> nomiFile;                 // change reads-modifies: le variabili dichiarate file.File o file.MemFile
 };
 static Modulo principale;
@@ -811,6 +812,11 @@ static const char* const testiFirme[]={
   "func any generator.Next()",
   "func bool generator.Eof()",
   "proc generator.Close()",
+  "proc thread.Join()",                         // change thread-a-turno
+  "func any thread.Result()",
+  "func bool thread.Finished()",
+  "proc builtin.Join(array[thread]! threads)",
+  "func int builtin.JoinAny(array[thread]! threads)",
   "func bool builtin.typecheck(bool on)",
   "func int builtin.At(str! find, str! source, int! occurrence:=1)",
   "func int builtin.RAt(str! find, str! source, int! occurrence:=1)",
@@ -1144,7 +1150,7 @@ static void leggiFirme(){
       q.nome=n;
       f.parms.push_back(q);
     }
-    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") || f.nome=="StoreAttr" ||
+    f.puro=!(f.cont=="time" || f.cont=="file" || f.cont=="File" || f.cont=="MemFile" || f.cont=="socket" || f.cont=="Socket" || f.cont=="ipc" || f.cont=="Server" || f.cont=="zip" || f.cont=="Zip" || f.cont=="os" || f.cont=="Pipe" || (f.cont=="builtin" && f.nome=="typecheck") || f.nome=="StoreAttr" || f.cont=="thread" || f.nome=="Join" || f.nome=="JoinAny" ||
              (f.cont=="math" && (f.nome=="Rand" || f.nome=="Randomize")) || (f.cont=="term" && f.nome!="TextWidth" && f.nome!="Fit"));
     f.muta=(f.cont=="array" && (f.nome=="Append" || f.nome=="Insert" || f.nome=="Remove" || f.nome=="Sort")) ||
            (f.cont=="dict" && (f.nome=="Remove" || f.nome=="Clear"));
@@ -1248,6 +1254,10 @@ static bool effetto(const Ins& x,int& pop,int& push){
     case P_GENERATOR: return true;               // generatori: da qui il corpo gira al primo Next
     case P_YIELD: pop=1; return true;
     case P_GENERATOR_TYPE: pop=1; push=1; return true;
+    case P_START: pop=(int)n+1; push=1; return true;                // change thread-a-turno
+    case P_OWN: case P_ENDOWN: case P_SHARED: return true;
+    case P_OWN_WHEN: pop=1; return true;
+    case P_THREAD_TYPE: pop=(int)n; push=1; return true;
     case P_PURE: return true;                    // funzioni-pure: marca la testata, nessun effetto
     case P_PURE_READ: return true;               // un controllo del modulo, nessun effetto sulla pila
     case P_PLUS: case P_MINUS: case P_MULT: case P_FDIV: case P_MOD: case P_IDIV: case P_LT: case P_LE:
@@ -1302,6 +1312,7 @@ static string genereTipo(int code){
     case P_DICT_TYPE: return "#dict";
     case P_TUPLE_TYPE: return "#tuple";
     case P_GENERATOR_TYPE: return "#generator";
+    case P_THREAD_TYPE: return "#thread";         // senza elemento (thread): args vuoto, qualunque thread
   }
   return "";
 }
@@ -1334,7 +1345,7 @@ static bool sottoFile(const string& s,const string& t){
   int a=statoDiFile(s), b=statoDiFile(t);
   return b<0 || a==b || (b==0 && a>=2);
 }
-static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator"; }
+static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator" || g=="#thread"; }
 
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
 // modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
@@ -1569,12 +1580,19 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         if (pila.back().par>=0 || pila.back().t==T_UNK) pila.back().parNonNil=true;     // anche un tipo non modellato: Iterable[str]!
         if (pila.back().s) { auto c=make_shared<TipoS>(*pila.back().s); c->t=nonNil(c->t); pila.back().s=c; }
         break;
+      case P_THREAD_TYPE: if (x.n==0) {              // change thread-a-turno
+        auto c=make_shared<TipoS>();
+        c->t=T_OTHER; c->cls="#thread";
+        pila.push_back(tipoD(T_OTHER)); pila.back().cls=c->cls; pila.back().s=c;
+        break;
+      }
+      // fallthrough
       case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: {
         if (pila.empty()) return false;
         auto c=make_shared<TipoS>();
         c->t=T_OTHER; c->cls=genereTipo(x.code);
         // un generatore tiene il with degli elementi: yield lo controlla
-        c->args.push_back(x.code==P_GENERATOR_TYPE?completoD(pila.back()):senzaWith(completoD(pila.back())));
+        c->args.push_back(x.code==P_GENERATOR_TYPE || x.code==P_THREAD_TYPE?completoD(pila.back()):senzaWith(completoD(pila.back())));
         pila.back()=tipoD(T_OTHER); pila.back().cls=c->cls; pila.back().s=c;
         break;
       }
@@ -1716,6 +1734,13 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
   return true;
 }
 
+// change thread-a-turno: le variabili di un OWN "<Lfine> <1|0> a b"
+static vector<string> nomiOwn(const Ins& x){
+  istringstream is(x.op); string w; vector<string> v;
+  is >> w >> w;
+  while (is >> w) v.push_back(w);
+  return v;
+}
 // i nomi scritti in [a,b); mod: la regione puo' eseguire codice qualunque (chiamate)
 static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
   for (int k=a;k<b && k<(int)prg.size();k++) {
@@ -1730,8 +1755,9 @@ static void scritti(int a,int b,bool funzione,set<string>& w,bool& mod){
       case P_STORE: w.insert(n); w.insert("m:"+n); break;
       case P_STORE_RESULT: w.insert("result"); break;
       case P_CALL: case P_LOADX: case P_STOREX: case P_SLICE: case P_STORESLICE: case P_IS:
-      case P_MULTISLICE: case P_MULTISTORESLICE: case P_YIELD: case P_STATE: case P_CASE_STATE:
+      case P_MULTISLICE: case P_MULTISTORESLICE: case P_YIELD: case P_STATE: case P_CASE_STATE: case P_START: case P_ENDOWN:
         mod=true; break;
+      case P_OWN: for (const string& v:nomiOwn(x)) { w.insert(v); w.insert("m:"+v); } break;     // change thread-a-turno
       case P_PRINT: case P_PRINT_CONT: case P_DICT: case P_RAISE: case P_ASSERT: case P_PRE: case P_POST: case P_ASSUME:
       case P_INVARIANT: case P_COMPR_APPEND:
         if (stampaEsegue()) mod=true;                      // change metodo-print: un Print di classe
@@ -1811,6 +1837,7 @@ static bool sottotipoCerto(const TipoS& S,const TipoS& T){
   if (eFile(S.cls) && eFile(T.cls)) return sottoFile(S.cls,T.cls);
   if (S.cls.empty() || S.cls!=T.cls) return false;
   if (!genereContenitore(S.cls)) return true;
+  if (S.cls=="#thread" && T.args.empty()) return true;
   if (S.args.empty() || S.args.size()!=T.args.size()) return false;
   for (size_t k=0;k<S.args.size();k++) if (!sottotipoCerto(S.args[k],T.args[k])) return false;
   return true;
@@ -1866,6 +1893,7 @@ static int sottotipo3(const TipoS& S,const TipoS& T){
   if (sb==T_CLS) { int d=derivaDa(S.cls,T.cls); if (d==0) return 0; if (d<0) r=-1; }
   else if (sb==T_OTHER) {
     if (S.cls!=T.cls && !(eFile(S.cls) && eFile(T.cls) && sottoFile(S.cls,T.cls))) return 0;
+    if (S.cls=="#thread" && T.args.empty()) return tN && !sN?0:r;
     if (S.args.size()!=T.args.size()) return 0;
     for (size_t k=0;k<S.args.size();k++) { int x=sottotipo3(S.args[k],T.args[k]); if (x==0) return 0; if (x<0) r=-1; }
   }
@@ -2046,6 +2074,7 @@ static bool attributiSenza(const string& cls,vector<MembroClasse>& out);
 // con prima>=0 solo cio' che Init fa di certo prima di quel pcode (le chiamate a inherited non contano)
 static bool certoAssegnato(const string& cls,const string& n,int prof=0,int prima=-1);
 static string classeDiInit(const string& cls);
+static string dove(const Punto& p,const string& unita);
 struct Esec {
   shared_ptr<Ctx> ctx;
   bool funzione;            // unita' di una func/proc: le variabili di modulo sono "m:<nome>"
@@ -2287,7 +2316,7 @@ struct Esec {
     }
     if (T.cls=="#server" || T.cls=="#proxy") return (T.cls=="#server"?"ipc.Server":"ipc.Proxy")+bang;
     if (genereContenitore(T.cls)) {
-      if (T.args.empty()) return "";
+      if (T.args.empty()) return T.cls=="#thread"?"thread"+bang:"";
       for (const TipoS& a:T.args) { string x=tipoMsg(a); if (x.empty()) return ""; n+=(n.empty()?"":", ")+x; }
       return T.cls.substr(1)+"["+n+"]"+bang;
     }
@@ -2806,7 +2835,8 @@ struct Esec {
       return r;
     }
     if (v.dich && sottotipoCerto(*v.dich,T)) return "true";
-    if (T.cls=="#generator" && v.dich) {
+    if (T.cls=="#thread" && T.args.empty()) return "true";
+    if ((T.cls=="#generator" || T.cls=="#thread") && v.dich) {
       // change generatori: il valore non e' nil, conta l'elemento; il tipo e' quello con cui e' nato, per
       // sempre: se non e' un sottotipo, non entra
       TipoS B=T; B.t=conNil(T.t);
@@ -3135,6 +3165,7 @@ struct Esec {
         }
         break;
       }
+      case P_START: case P_ENDOWN: altro=registro->file=true; break;           // change thread-a-turno
       default: break;
     }
     if (altro) registro->contenuto=true;
@@ -4026,7 +4057,7 @@ struct Esec {
     if (cont.empty()) {
       static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
         {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"},
-        {"#generator","generator"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#zip","Zip"},{"#pipe","Pipe"},{"#server","Server"}};
+        {"#generator","generator"},{"#thread","thread"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#zip","Zip"},{"#pipe","Pipe"},{"#server","Server"}};
       // change modulo-ipc: leggere un metodo di un Proxy non esegue niente; la sua chiamata si', ed e' opaca
       if (r.di=="#proxy" && !r.tipo && n!="Print") { Val f=pop(); assumi(tagE(f,3)); push(vOpaco()); return true; }
       auto g=generi.find(r.di);
@@ -4076,7 +4107,7 @@ struct Esec {
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
     if (cont=="generator") { v.genInf=sempreAperto(k,ric); v.ric=make_shared<Val>(ric); }     // qui genInf: certamente aperto
-    if (cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Zip" || cont=="Pipe" || cont=="Server") v.ric=make_shared<Val>(ric);
+    if (cont=="thread" || cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Zip" || cont=="Pipe" || cont=="Server") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
   }
@@ -4097,6 +4128,10 @@ struct Esec {
     else if (b=="array[str]") {                             // change modulo-zip
       T.t=nn?T_OTHERN:T_OTHER; T.cls="#array";
       TipoS e; e.t=T_OTHER; e.cls="#str"; T.args.push_back(e);
+    }
+    else if (b=="array[thread]") {                         // change thread-a-turno
+      T.t=nn?T_OTHERN:T_OTHER; T.cls="#array";
+      TipoS e; e.t=T_OTHER; e.cls="#thread"; T.args.push_back(e);
     }
     else if (b=="str|array[str]") {                         // change modulo-os: il comando di os.Exec
       bool a1=false,a2=false;
@@ -4657,6 +4692,7 @@ struct Esec {
     if (f.cont=="value" && ric) stampaEffetti(*ric);
     else if (!arg.empty() && ((f.cont=="builtin" && f.nome=="Str") ||
              (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
+    if (f.cont=="thread" && ric) { metodoThread(f.nome,*ric); return; }          // change thread-a-turno
     if (f.cont=="generator" && ric) { scrivo(ric->radice); metodoGeneratore(f.nome,*ric,genAperto); return; }
     condizioniBI(f,nome,arg,ric);
     bool delFile=f.cont=="File" || f.cont=="MemFile" || f.cont=="file" || f.cont=="Zip" || f.cont=="zip";      // change istruzione-state, modulo-zip
@@ -4683,6 +4719,12 @@ struct Esec {
     else if (f.cont=="os") {}                                   // solo i Pipe di Exec: piu' sotto
     else if (f.cont=="time" || f.cont=="term") {               // change modulo-time: i timer scattano solo durante le attese
       if ((f.nome=="Sleep" || f.nome=="Key") && (theModuloTimer || doneIgnoto || inCaricamento>0)) effetti();
+    }
+    else if (f.cont=="builtin" && (f.nome=="Join" || f.nome=="JoinAny")) {      // chi aspetta non cambia niente di quello che vede
+      if (f.nome=="JoinAny" && !arg.empty()) {
+        Lun L=lunghezza(arg[0]);
+        obbligo("pre of JoinAny","(> "+L.t+" 0)",L.esatta?"(<= "+L.t+" 0)":"false",L.esatta,arg[0].approx);
+      }
     }
     else if (f.cont=="math") {}                                 // Rand e Randomize: solo lo stato del generatore
     else if (delSocket) {}                                      // l'effetto dipende dal risultato: piu' sotto
@@ -5131,7 +5173,8 @@ struct Esec {
       return n;
     }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
-    if ((T.cls=="#array" || T.cls=="#dict" || T.cls=="#generator") && T.args.size()==1) {
+    if (T.cls=="#thread" && T.args.empty()) return "thread"+bang;
+    if ((T.cls=="#array" || T.cls=="#dict" || T.cls=="#generator" || T.cls=="#thread") && T.args.size()==1) {
       string a=stampaTipoS(T.args[0],corto);
       return a.empty()?"":T.cls.substr(1)+"["+a+"]"+bang;
     }
@@ -5190,8 +5233,8 @@ struct Esec {
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
     if (T.cls=="#server" || T.cls=="#proxy") return !nativiImportati.count("ipc")?"":(T.cls=="#server"?"ipc.Server":"ipc.Proxy")+bang;
     if (eFile(T.cls)) return !nativiImportati.count(classeBase(T.cls)=="#pipe"?"file":moduloFile(T.cls))?"":nomeFile(T.cls)+bang;
-    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator") {
-      if (T.args.empty()) return "";
+    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator" || T.cls=="#thread") {
+      if (T.args.empty()) return T.cls=="#thread"?"thread"+bang:"";
       for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
       return T.cls.substr(1)+"["+n+"]"+bang;
     }
@@ -5241,7 +5284,7 @@ struct Esec {
     if (puo[3]) {
       string g;
       if (v.istArgs) g=scriviIstanza(v);
-      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple" || v.di=="#generator") {
+      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple" || v.di=="#generator" || v.di=="#thread") {
         string nome=v.di.substr(1);
         if (v.dich) g=senzaNot(tipoSorgente(*v.dich));
         else if (v.elementi && v.di=="#tuple") {
@@ -6032,7 +6075,9 @@ struct Esec {
             vector<Attesa> att;
             if (classiLette.count(via)) { TabClasse& tv=tabellaClasse(via); att=preparaAttese(tv.ereditate[m],g,L,*callee.ric,tv,false); }
             daClsChiamata=callee.daCls;
+            const bool filo=avvio;
             chiamataRisolta(g,L,qui,nullptr,callee.ric.get());
+            if (filo) return;
             applicaAttese(att);
             if (!callee.daCls.empty() && g.nome==g.classe+".Init") dopoInitBase(g.classe);
             return;
@@ -6397,6 +6442,8 @@ struct Esec {
                        const string& qual="",bool inLinea=false,bool* riuscita=nullptr){
     string daCls=daClsChiamata;
     daClsChiamata.clear();
+    const bool filo=avvio;                // change thread-a-turno
+    avvio=false;
     size_t np=g.parms.size();
     vector<Ty> tp(np);
     vector<string> cp(np);
@@ -6483,6 +6530,15 @@ struct Esec {
     } catch (Interrotto&) {
       obbligo("pre of "+qual+g.nome,"false","false",false,true);
       codaOk=false;
+    }
+    if (filo) {                           // il corpo gira nel thread: niente effetti, niente post
+      TipoS T; T.t=T_OTHERN; T.cls="#thread";
+      if (g.func) { TipoS e; e.t=ris; e.cls=risCls; T.args.push_back(risTs?*risTs:e); }
+      threadNuovo.dich=make_shared<const TipoS>(T);
+      threadNuovo.marchioEsatto=!g.func || (qual.empty() && ris!=T_UNK && !(g.risPar>=0 && !targs));
+      if (g.func && (ris==T_UNK || !qual.empty())) { T.args.clear(); threadNuovo.dich=make_shared<const TipoS>(T); }
+      push(vNil());
+      return;
     }
     // change init-e-valori-enum-verify: Init si esegue (i pre sono gia' obblighi della testa)
     Corsa corsa;
@@ -7939,6 +7995,109 @@ struct Esec {
     if (T.with>=0 && predicatoStabile(T.with)) { bool ap=false; assumi(entra(T,v,ap)); }
     return v;
   }
+  // ---- change thread-a-turno
+
+  // i valori ceduti a un thread, o quelli di una variabile shared alla fine di own: chi li raggiungeva non li puo' piu'
+  // usare, e del loro contenuto non si sa niente. Il codice degli altri thread non tocca altro
+  void cedi(){
+    modiPersi++;
+    st.stato=++C().versioni;
+    eventoCongelo();
+    if (registro) registro->attrIgnoti=registro->contenitori=true;
+  }
+  // le variabili di un own: un valore qualunque, all'inizio (le altre le hanno cambiate) e alla fine
+  void dimenticaShared(const Ins& x,bool inizio){
+    for (const string& n:nomiOwn(x)) {
+      // letta subito: due rami che la leggono per primi (una condizione con and) devono vedere lo stesso valore
+      if (funzione) { st.vars.erase("m:"+n); if (inizio && tipiModulo.count(n)) leggiModulo(n); continue; }
+      auto it=st.vars.find(n);
+      if (it!=st.vars.end()) { it->second.v=rifatto(it->second); segnaClasse(it->second); }
+    }
+  }
+  void fineOwn(int k){
+    int prof=0;
+    for (int j=k-1;j>=0;j--) {
+      if (prg[j].code==P_ENDOWN) prof++;
+      if (prg[j].code==P_OWN && prof--==0) { dimenticaShared(prg[j],false); break; }
+    }
+    cedi();
+  }
+  // start f(...): gli argomenti e la testa di f come in una chiamata, poi un thread. Il corpo gira altrove
+  bool avvio=false;
+  Val threadNuovo;
+  void avvia(int k){
+    size_t n=(size_t)prg[k].n;
+    if (st.pila.size()<n+1) interrompi("stack");
+    Val callee=cima((int)n);
+    if (registro) for (size_t j=0;j<=n;j++) {
+      const Val& a=cima((int)j);
+      if (a.opaco && (j<n || a.ric)) { const Val& o=j<n?a:*a.ric; if (o.radice!=voceNessuna) { scrivo(o.radice); contenutoDi(o); } }
+    }
+    TipoS T; T.t=T_OTHERN; T.cls="#thread";
+    threadNuovo=vOpacoDi("#thread");
+    threadNuovo.dich=make_shared<const TipoS>(T);       // un thread, non si sa di che tipo e' il risultato
+    if (callee.bi<0) obbligoStart(callee);
+    else obbligoFisso("start of "+firmeBI[callee.bi].nome,0,"start: only a func, a proc or a method written in cpl2 can be started, not <"+firmeBI[callee.bi].testo+" -- built-in>");
+    if (callee.bi<0 && (!callee.func.empty() || !callee.metodo.empty() || !callee.generica.empty()) && !eDone(callee.metodo)) {
+      if (registro && !legaChiamata(callee)) ignoto(true,true);
+      Muto m;
+      avvio=true;
+      chiamata1(0,k);
+      avvio=false;
+      pop();
+    } else {
+      if (registro && callee.bi<0 && !legaChiamata(callee)) ignoto(true,true);
+      st.pila.resize(st.pila.size()-n-1);
+    }
+    cedi();
+    nuovoOggetto(threadNuovo);
+    push(threadNuovo);
+  }
+  // le variabili di modulo che f usa, anche attraverso le chiamate: costanti (non contano fra gli effetti) o shared
+  void obbligoStart(const Val& c){
+    if (registro || !st.vivo || modoLegge || modo!=M_UNITA) return;
+    if (!c.classe.empty()) {
+      obbligoFisso("start of "+c.classe,0,"start: only a func, a proc or a method written in cpl2 can be started, not <class "+(c.classe.find('.')==string::npos?nomeModulo+".":"")+c.classe+">");
+      return;
+    }
+    string n=!c.effF.empty()?c.effF:!c.func.empty()?c.func:!c.metodo.empty()?c.metodo:c.generica;
+    Modulo* q=c.modF?c.modF:M;
+    string nome=(q!=M?q->nomeQ+".":"")+n;
+    vector<const Effetti*> eff;
+    bool noto=q->esito==0 && !n.empty();
+    vector<shared_ptr<Effetti>> intorno;
+    if (noto) {
+      InModulo g(q);
+      auto i=unitaPerNome.find(n);
+      noto=i!=unitaPerNome.end();
+      if (noto) {
+        eff.push_back(unita[i->second].eff.get());
+        if (!contornoMetodo(unita[i->second],c.ric.get(),c.daCls,intorno)) noto=false;
+        for (auto& e:intorno) eff.push_back(e.get());
+      }
+    }
+    string certo, forse;
+    for (const Effetti* E:eff) {
+      for (int s=0;s<2;s++) for (auto& [v,p]:s?E->scritti:E->letti) {
+        if (!v.first || v.first->condivise.count(v.second) || !certo.empty()) continue;
+        certo="'"+(v.first==M?"":v.first->nomeQ+".")+v.second+"' is not shared: a thread cannot use it ("+dove(p,"")+")";
+      }
+      if (forse.empty() && (E->ignotoL || E->ignotoS)) { const Punto& p=E->ignotoL?E->motivoL:E->motivoS; forse=dove(p,"")+": "+p.testo; }
+    }
+    if (!noto && forse.empty()) forse=n.empty()?"verify does not know what runs in the thread":"it may run code that verify does not follow";
+    obbligoFisso(n.empty()?"start":"start of "+nome,!certo.empty()?0:forse.empty()?1:-1,!certo.empty()?certo:forse);
+  }
+  void metodoThread(const string& n,const Val& t){
+    if (n=="Join") { push(vNil()); return; }
+    if (n=="Finished") { push(nuovoDi(C(),T_BOOLN,true)); return; }
+    // Result: di una proc e' un errore; un valore ceduto, quindi un oggetto che qui non si conosceva
+    if (t.dich && t.marchioEsatto && t.dich->args.empty()) {
+      bool prima=erroreCerto;
+      obbligoFisso("pre of thread.Result",0,"Result: the thread runs a proc, it has no result");
+      erroreCerto=prima;
+    }
+    push(elementoGeneratore(t));
+  }
   void metodoGeneratore(const string& n,const Val& g,bool aperto){
     string f=finito(g);
     bool certo=finCerti.count(f)>0;
@@ -8197,7 +8356,7 @@ struct Esec {
         push(r);
         return;
       }
-      case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_FUNC_TYPE:
+      case P_ARRAY_TYPE: case P_DICT_TYPE: case P_GENERATOR_TYPE: case P_THREAD_TYPE: case P_TUPLE_TYPE: case P_OR_TYPE: case P_FUNC_TYPE:
       case P_PROC_TYPE: {
         int po,pu; effetto(x,po,pu);
         if ((int)st.pila.size()<po) interrompi("stack");
@@ -8212,11 +8371,11 @@ struct Esec {
           PTipo u=unione(alt,tu);
           t=vTipo(tu); t.tipoS=u;
         }
-        if (x.code==P_ARRAY_TYPE || x.code==P_DICT_TYPE || x.code==P_TUPLE_TYPE || x.code==P_GENERATOR_TYPE) {
+        if (x.code==P_ARRAY_TYPE || x.code==P_DICT_TYPE || x.code==P_TUPLE_TYPE || x.code==P_GENERATOR_TYPE || x.code==P_THREAD_TYPE) {
           // il tipo completo: gli elementi (un nome di posizione della tupla non conta)
           auto c=make_shared<TipoS>();
           c->t=T_OTHER; c->cls=t.di;
-          for (const Val& e:el) c->args.push_back(x.code==P_GENERATOR_TYPE?tipoCompleto(e):senzaWith(tipoCompleto(e)));
+          for (const Val& e:el) c->args.push_back(x.code==P_GENERATOR_TYPE || x.code==P_THREAD_TYPE?tipoCompleto(e):senzaWith(tipoCompleto(e)));
           t.tipoS=c;
         }
         push(t);
@@ -9137,6 +9296,12 @@ struct Esec {
         if (haThis && u && u->metodo && modo==M_UNITA && !u->classe.empty()) ipotesiInvariante(u->classe,thisLegato);
         return;
       }
+      // change thread-a-turno
+      case P_START: avvia(k); return;
+      case P_OWN: dimenticaShared(x,true); return;
+      case P_OWN_WHEN: { Val c=pop(); richiediBool(c); assumi(c.b); return; }
+      case P_ENDOWN: fineOwn(k); return;
+      case P_SHARED: return;
       case P_EMITEVENT: return;                 // change eventi: l'inizio (il giro: eseguiUnita)
       case P_OBSERVER: osserva(k); return;
       case P_PURE: return;                      // funzioni-pure: solo un marcatore per l'interprete
@@ -9578,7 +9743,7 @@ static void dividiInUnita(){
     for (int q=u.testaFine;q<u.codaInizio && q<(int)prg.size();q++) {
       const Ins& x=prg[q];
       if (x.code==P_STORE_REF_LOCAL || x.code==P_LOADREF || x.code==P_STORE_LOCAL || x.code==P_STORE) u.rifScritti.insert(primaParola(x.op));
-      if (x.code==P_CALL || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE || x.code==P_STOREX || x.code==P_COMPR_APPEND ||
+      if (x.code==P_CALL || x.code==P_STORESLICE || x.code==P_MULTISTORESLICE || x.code==P_STOREX || x.code==P_COMPR_APPEND || x.code==P_START ||
           x.code==P_PRINT || x.code==P_PRINT_CONT || x.code==P_DICT)      // possono eseguire un Print (metodo-print)
         u.corpoSenzaChiamate=false;
     }
@@ -11926,7 +12091,7 @@ static int leggiPcd(istream& in,string& versione){
     x.code=(unsigned char)line[0]-31;
     x.op=line.substr(1);
     x.n=atoll(x.op.c_str());
-    if (x.code==P_CALL) {
+    if (x.code==P_CALL || x.code==P_START) {
       size_t sp=x.op.find(' ');
       string fl=sp==string::npos?"":x.op.substr(sp+1);
       x.callConFlag=fl.find_first_of("NS")!=string::npos;
@@ -12127,6 +12292,7 @@ static void leggiImportENomi(Modulo* m){
       case P_VAR: case P_VAR_STORE: if (n.find('.')==string::npos) m->variabili.insert(n); break;
       case P_CONST: m->costanti.insert(n); break;
       case P_LOCAL: { istringstream is(x.op); string w; while (is >> w) m->locali.insert(w); break; }
+      case P_SHARED: { istringstream is(x.op); string w; while (is >> w) m->condivise.insert(w); break; }     // change thread-a-turno
       case P_MODULE_LOCAL: m->interno=true; break;
       case P_TYPEDECL: case P_ENUM: m->dichiarati.insert(n); break;
       case P_IMPORT: {

@@ -1,0 +1,191 @@
+-- shared, own, when (change thread-a-turno)
+var int n := 0 shared
+var array[str] coda := [] shared
+var int libera := 5
+proc conta()
+  for int i := 1 to 1000
+    own n
+      n := n + 1
+    end
+  end
+end
+var array[thread] tt := [start conta() for each int i in [1, 2, 3, 4]]
+Join(tt)
+own n
+  ? n
+end
+proc consuma(str chi)
+  var bool finito := false
+  while not finito
+    var str s
+    own coda when coda.Len > 0
+      s := coda.Remove(0)
+    end
+    if s = "fine"
+      finito := true
+    end
+  end
+  ? "esco"
+end
+var thread c1 := start consuma("x"), c2 := start consuma("y")
+for int i := 1 to 100
+  own coda
+    coda.Append(Str(i))
+  end
+end
+own coda
+  coda.Append("fine")
+  coda.Append("fine")
+end
+Join([c1, c2])
+proc legge()
+  ? libera
+end
+try
+  (start legge()).Join()
+catch (error e)
+  ? e.Line(), " ", e
+end
+var array[dict[int]] righe := [{"a": 1}, {"a": 2}] shared
+var any r, q
+own righe
+  r := righe[0]
+  q := righe.Remove(1)
+end
+? q["a"]
+try
+  ? r["a"]
+catch (error e)
+  ? e.Line(), " ", e
+end
+try
+  own coda when coda.Len > 0
+    ? "mai"
+  end
+catch (error e)
+  ? e.Line(), " ", e
+end
+-- own
+var array[int] a := [1] shared
+var int altro := 0 shared
+proc dentro()
+  own altro
+    altro := 1
+  end
+end
+proc usaDentro()
+  own a
+    dentro()
+  end
+end
+proc sbaglia()
+  own a
+    a.Append(9)
+    raise({"k": [1, 2]}, "sbagliato")
+  end
+end
+proc aspettaDentro(thread x)
+  own a
+    x.Join()
+  end
+end
+try
+  usaDentro()
+catch (error e)
+  ? e.Line(), " ", e
+end
+var thread s := start sbaglia()
+for int i := 1 to 2
+  try
+    s.Join()
+  catch (error e)
+    ? e.Line(), " ", e, " ", e.Value()
+  end
+end
+own a
+  ? a
+end
+try
+  aspettaDentro(s)
+catch (error e)
+  ? e.Line(), " ", e
+end
+-- tutti aspettano: l'errore lo riceve il principale, che poi puo' sbloccare l'altro
+proc aspettaSempre()
+  own a when a.Len > 5
+    ? "adesso ", a.Len
+  end
+end
+var thread fermo := start aspettaSempre()
+try
+  fermo.Join()
+catch (error e)
+  ? e.Line(), " ", e
+end
+own a
+  a := [1, 2, 3, 4, 5, 6]
+end
+fermo.Join()
+-- un elemento per due che aspettano; il testimone
+var array[int] posti := [] shared
+var int presi := 0 shared
+proc prende()
+  var int x
+  own posti when posti.Len > 0
+    x := posti.Remove(0)
+  end
+  own presi
+    presi := presi + x
+  end
+end
+var array[thread] due := [start prende(), start prende()]
+own posti
+  posti.Append(1)
+end
+due.Remove(JoinAny(due))
+own presi
+  ? presi
+end
+own posti
+  posti.Append(2)
+end
+Join(due)
+own presi
+  ? presi
+end
+-- due variabili insieme, in ordine diverso: nessun blocco
+var int x1 := 0, x2 := 0 shared
+proc avanti()
+  for int i := 1 to 200
+    own x1, x2
+      x1 := x1 + 1
+      x2 := x2 - 1
+    end
+  end
+end
+proc indietro()
+  for int i := 1 to 200
+    own x2, x1
+      x1 := x1 - 1
+      x2 := x2 + 1
+    end
+  end
+end
+Join([start avanti(), start indietro(), start avanti()])
+own x1, x2
+  ? x1, " ", x2
+end
+-- una classe che lavora su una variabile shared
+class Lavoro
+  var str! nome := "l"
+  proc fa(int! k)
+    own presi
+      presi := presi + k
+    end
+  end
+end
+var Lavoro l1 := Lavoro(), l2 := Lavoro()
+Join([start l1.fa(10), start l2.fa(20)])
+own presi
+  ? presi
+end

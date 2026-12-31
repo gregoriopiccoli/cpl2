@@ -1,0 +1,39 @@
+-- due view dello stesso documento, e la coppia giusta. ./cpl2 -c --jit docs/architettura/design/prova_mvc
+import documento, items, casi, dialoghi
+var casi.Diagramma! d := casi.Diagramma()
+var dialoghi.ProprietaPronte! p := dialoghi.ProprietaPronte()
+p.pronte := [{"testo": "Paga"}, nil]
+var casi.ComandiCasi! c := casi.ComandiCasi(d, dialoghi.Risposte(), p)
+var array[documento.Vista]! viste := [casi.NuovaVista(g, c) for each str! g in ["disegno", "elenco", "conta"]]
+func items.Item! messo(items.Item! i, str! testo)
+  i.testo := testo
+  result := i
+end
+var items.Linea! l := items.Linea()
+l.da := messo(casi.Attore(), "Cliente")
+l.a := messo(casi.CasoUso(), "Compra")
+? "aggiungi"
+c.Aggiungi(l.da)
+c.Aggiungi(l.a)
+c.Aggiungi(l)
+? "modifica: Compra diventa Paga; poi si rinuncia"
+c.Modifica(l.a)
+c.Modifica(l.a)
+? "annulla"
+c.Annulla()
+? "nuovo"
+c.Nuovo()
+
+-- la law giusta, eseguita: chi segue dichiara proprio la classe di chi guida
+func bool! giusta(any v, str! per)
+  result := Str(v.AttrType(per)).Substr(7) = Str(v.LoadAttr(per)).Substr(13)      -- <class m.C>, <instance of m.C>
+end
+? "la coppia: ", [giusta(v, "doc") for each documento.Vista! v in viste], "      (la terza e' generica)"
+var items.Disegno! dis := viste[0]
+? "gli item: ", [giusta(dis.Per(i), "item") for each items.Item! i in [casi.Attore(), casi.CasoUso(), items.Linea()]]
+? "troppo larga: ", giusta(items.Elenco(c), "doc")
+try
+  viste[0].doc := items.DocumentoDiItem()
+catch (error e)
+  ? "troppo stretta: ", e.Message()
+end
