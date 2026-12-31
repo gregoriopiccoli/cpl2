@@ -427,7 +427,7 @@ pcodeStrConst::pcodeStrConst(const string& v):spcode(v),theValue{new strObj(v)}{
 //   sottotipo(S,T)  il tipo S e' sottotipo di T (S <= T)
 // any (?) e' theNil: staIn e sottotipo lo trattano prima di chiedere al tipo.
 
-enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,THREAD,
+enum class genereTipo {BASE,UNIONE,NOT,WITH,ARRAY,DICT,TUPLA,FIRMA,CLASSE,ENUM,GENERATORE,THREAD,CANALE,
                        SEGNAPOSTO,   // un parametro di tipo da dedurre o un modello (change inferenza-generici)
                        STATO,        // uno stato con nome di una classe (change stati-classi)
                        STATO_FILE,   // uno stato di file.File o file.MemFile (change istruzione-state)
@@ -692,6 +692,33 @@ public:
     obj* elem() const {return etype;}
     virtual string print() const override {return etype?"thread["+stampaTipo(etype)+"]":"thread";}
 };
+
+// channel[T] (change canali): covariante, perche' Send controlla sempre il tipo con cui il canale e' nato
+class channelType : public obj, public tipo {
+	obj* etype;
+public:
+    virtual const tipo* comeTipo() const override {return this;}
+    virtual genereTipo genere() const override {return genereTipo::CANALE;}
+    virtual bool contieneValore(const obj* v,verifica& c) const override;
+    virtual bool accettaSottotipo(const obj* s) const override;
+    virtual void trace(Tracer& t) override {t(etype);}
+    explicit channelType(obj* t):etype{t}{}
+    obj* elem() const {return etype;}
+    virtual void call(int cnt,interp& i) override;             // channel[int](10): un canale nuovo
+    virtual string print() const override {return "channel["+stampaTipo(etype)+"]";}
+};
+// il nome predefinito channel, prima che gli si dia il tipo degli elementi
+class canaleNome : public obj {
+public:
+    [[noreturn]] void senzaTipo() const {throw domain_error("channel is generic: give its type argument");}
+    virtual void call(int,interp&) override {senzaTipo();}
+    virtual obj* slice(const obj* t) override {
+	  if (t!=(const obj*)theNil && t->comeTipo()==nullptr) throw domain_error("channel: "+t->print()+" is not a type");
+	  return new channelType(const_cast<obj*>(t));
+	}
+    virtual string print() const override {return "<generic class builtin.channel[T]>";}
+};
+lockgc_ptr<obj> theCanaleNome{new canaleNome()};
 
 class tupleType : public obj, public tipo {
     vector<obj*> types;
@@ -1620,6 +1647,7 @@ public:
 lockgc_ptr<builtInContainer> theBuiltIn{new builtInContainer};
 // error e' un nome predefinito il cui valore e' il tipo (catch (error e) e' LOAD error)
 static const int theErrorRegistrato=theBuiltIn->adx(theStringIntern.add("error"),theNil,theErrorType);
+static const int theCanaleRegistrato=theBuiltIn->adx(theStringIntern.add("channel"),theNil,theCanaleNome);
 
 // il costruttore di un contesto che non specifica qual è il suo contesto di base riceve builtin come punto finale della ricerca
 contextObj::contextObj():superlevel{theBuiltIn}{};
@@ -2548,6 +2576,7 @@ extern lockgc_ptr<obj> theServerIpcType,theProxyIpcType;
 #define BI_SELF_error(_o_) static_cast<erroreObj*>(_o_)
 #define BI_SELF_generator(_o_) mio(static_cast<generatorObj*>(_o_))
 #define BI_SELF_thread(_o_) static_cast<threadObj*>(_o_)
+#define BI_SELF_channel(_o_) static_cast<channelObj*>(_o_)
 #define NATIVE_METHODS(_t_) namespace metodi_##_t_ { \
   static const char* const bi_modulo=#_t_; \
   static const bool bi_metodi=true; \
@@ -6693,6 +6722,7 @@ void classObj::checkIstanziazioni(){
 __attribute__((noinline,cold)) static void erroreSeTemplate(const obj* T){
   const templateObj* t=dynamic_cast<const templateObj*>(T);
   if (t) t->erroreGenerico();
+  if (T==(const obj*)theCanaleNome.get()) static_cast<const canaleNome*>(T)->senzaTipo();
 }
 
 // istanza di una classe, oggetto creato "lazy"?
@@ -7129,6 +7159,7 @@ bool contieneSegnaposto(const obj* t){
 	case genereTipo::DICT: return contieneSegnaposto(static_cast<const dictType*>(t)->elem());
 	case genereTipo::GENERATORE: return contieneSegnaposto(static_cast<const generatorType*>(t)->elem());
 	case genereTipo::THREAD: return contieneSegnaposto(static_cast<const threadType*>(t)->elem());
+	case genereTipo::CANALE: return contieneSegnaposto(static_cast<const channelType*>(t)->elem());
 	case genereTipo::NOT: return contieneSegnaposto(static_cast<const notType*>(t)->inter());
 	case genereTipo::WITH: return contieneSegnaposto(static_cast<const withType*>(t)->tipoBase());
 	case genereTipo::TUPLA:
@@ -7223,13 +7254,14 @@ static templateObj* theCompare=nullptr;                    // nullptr finche' ne
 static templateObj* theIterable=nullptr;
 static lockgc_ptr<obj> theTipoRiga;                        // str!, il tipo di quello che danno file e pipe
 
-// il tipo degli elementi di un tipo nativo che vale come Iterable (change iterable): generator[T], file.File, file.MemFile,
+// il tipo degli elementi di un tipo nativo che vale come Iterable (change iterable): generator[T], channel[T], file.File, file.MemFile,
 // file.Pipe e i loro stati. false: gli altri
 static __attribute__((noinline,cold)) bool elementoNativo(const obj* S,const obj*& e){
   const tipo* t=S?S->comeTipo():nullptr;
   if (t==nullptr) return false;
   const genereTipo g=t->genere();
   if (g==genereTipo::GENERATORE) {e=static_cast<const generatorType*>(S)->elem();return true;}
+  if (g==genereTipo::CANALE) {e=static_cast<const channelType*>(S)->elem();return true;}
   if (g!=genereTipo::STATO_FILE && g!=genereTipo::STATO_PIPE && S!=(const obj*)theFileType.get() && S!=(const obj*)theMemFileType.get() && S!=tipoPipe()) return false;
   if (theTipoRiga.get()==nullptr) theTipoRiga=new notType(theStrType);
   e=theTipoRiga;
@@ -7277,7 +7309,7 @@ void legamiTipo::deduci(const obj* P,obj* x){
 		if (ts.size()==tu->a.size()) for(size_t i=0;i<ts.size();i++) deduci(ts[i],tu->a[i]);
 	  }
 	  return;
-	case genereTipo::GENERATORE: case genereTipo::THREAD: deduciTipo(P,x->tipoDi()); return;
+	case genereTipo::GENERATORE: case genereTipo::THREAD: case genereTipo::CANALE: deduciTipo(P,x->tipoDi()); return;
 	default: return;                                       // unioni, firme, with, tipi senza parametri
   }
 }
@@ -7305,6 +7337,9 @@ void legamiTipo::deduciTipo(const obj* P,const obj* S){
 	  return;
 	case genereTipo::THREAD:
 	  if (ts && ts->genere()==genereTipo::THREAD) deduciTipo(static_cast<const threadType*>(P)->elem(),static_cast<const threadType*>(S)->elem());
+	  return;
+	case genereTipo::CANALE:
+	  if (ts && ts->genere()==genereTipo::CANALE) deduciTipo(static_cast<const channelType*>(P)->elem(),static_cast<const channelType*>(S)->elem());
 	  return;
 	case genereTipo::GENERATORE:
 	  if (ts && ts->genere()==genereTipo::GENERATORE) deduciTipo(static_cast<const generatorType*>(P)->elem(),static_cast<const generatorType*>(S)->elem());
@@ -9855,6 +9890,14 @@ bool generatorType::accettaSottotipo(const obj* s) const {
   return s->comeTipo()->genere()==genereTipo::GENERATORE && sottotipo(static_cast<const generatorType*>(s)->etype,etype);
 }
 
+bool channelType::contieneValore(const obj* v,verifica& c) const {
+  if (v==(const obj*)theNil) return c.nilFoglia();
+  return genereDi(v)==genereTipo::CANALE && accettaSottotipo(v->tipoDi());
+}
+bool channelType::accettaSottotipo(const obj* s) const {
+  return s->comeTipo()->genere()==genereTipo::CANALE && sottotipo(static_cast<const channelType*>(s)->etype,etype);
+}
+
 bool threadType::contieneValore(const obj* v,verifica& c) const {
   if (v==(const obj*)theNil) return c.nilFoglia();
   return genereDi(v)==genereTipo::THREAD && accettaSottotipo(v->tipoDi());
@@ -11643,6 +11686,7 @@ public:
 // finale); le variabili sono controllate una volta sola, quando vengono registrate.
 
 // layout: [..., collezione(sp)] -> [..., iteratore(sp)]
+static iterObj* nuovoCanaleIter(obj* c);                    // turni.cpp; nullptr: non e' un canale
 static iterObj* nuovoIter(obj* c){
   intero(c->ceduta());
   if (arrayObj* a=dynamic_cast<arrayObj*>(c)) return new arrayIter(a);
@@ -11650,6 +11694,7 @@ static iterObj* nuovoIter(obj* c){
   if (tupleObj* t=dynamic_cast<tupleObj*>(c)) return new tupleIter(t);
   if (enumType* e=dynamic_cast<enumType*>(c)) return new enumIter(e);
   if (generatorObj* g=dynamic_cast<generatorObj*>(c)) return new generatorIter(g);
+  if (iterObj* z=nuovoCanaleIter(c)) return z;
   if (iterObj* z=nuovoArchivioIter(c)) return z;
   if (fileObj* f=dynamic_cast<fileObj*>(c)) {perLeggere(mio(f),"for each");return new righeIter(f,nullptr);}
   if (pipeObj* p=dynamic_cast<pipeObj*>(c)) {pipeLeggere(mio(p),"for each");return new righeIter(nullptr,p);}
@@ -13416,6 +13461,13 @@ void pcodeGenericFunc::exec(interp& interpreter) const {
 // GENERIC_INST n, e MULTISLICE n su un template: [g, a1..an] -> l'istanziazione
 static void istanziaInPila(interp& interpreter,int n){
   obj* g=interpreter.stack[interpreter.sp-n];
+  if (g==theCanaleNome.get()) {                            // change canali
+	if (n!=1) throw domain_error("channel takes 1 type arguments, got "+to_string(n));
+	obj* c=g->slice(interpreter.stack[interpreter.sp]);
+	interpreter.stack.pop_back();
+	interpreter.stack[--interpreter.sp]=c;
+	return;
+  }
   templateObj* t=dynamic_cast<templateObj*>(g);
   templateLegato* tl=t?nullptr:dynamic_cast<templateLegato*>(g);
   if (t==nullptr && tl==nullptr) {
@@ -13440,7 +13492,7 @@ void pcodeGenericInst::exec(interp& interpreter) const {istanziaInPila(interpret
 void pcodeMultiSlice::exec(interp& interpreter) const {
   int n=value;
   obj* g=interpreter.stack[interpreter.sp-n];
-  if (dynamic_cast<templateObj*>(g) || dynamic_cast<templateLegato*>(g) || dynamic_cast<classObj*>(g) || dynamic_cast<procObj*>(g)) {
+  if (dynamic_cast<templateObj*>(g) || dynamic_cast<templateLegato*>(g) || dynamic_cast<classObj*>(g) || dynamic_cast<procObj*>(g) || g==theCanaleNome.get()) {
 	istanziaInPila(interpreter,n);
 	return;
   }
@@ -13981,6 +14033,7 @@ void releaseSysObjs(){
   theProxyIpcType=nullptr;
   theErrorType=nullptr;
   theThreadType=nullptr;
+  theCanaleNome=nullptr;
   theFloatSonda=nullptr;
   theIntSonda=nullptr;
   theArrayAperto=nullptr;

@@ -20,11 +20,12 @@ Ogni blocco `cpl2` di questo manuale è un programma intero, e il blocco `output
 7. `shared` e `own`
 8. `own ... when`: aspettare che una cosa sia vera
 9. Che cosa resta a chi, dopo `own`
-10. Pipe e programmi
-11. La fine del programma
-12. `verify`
-13. Regole in breve
-14. Cosa non c'è ancora
+10. I canali
+11. Pipe e programmi
+12. La fine del programma
+13. `verify`
+14. Regole in breve
+15. Cosa non c'è ancora
 
 ---
 
@@ -378,7 +379,162 @@ end
 Vale anche per ciò che entra: dopo `coda.Append(ordine)` e la fine di `own`, `ordine` è della coda. Se la variabile contiene molti oggetti ogni `own` li
 visita tutti (circa 0,3 microsecondi l'uno); un array di numeri o di stringhe non costa niente.
 
-## 10. Pipe e programmi
+## 10. I canali
+
+Un **canale** è una coda fra thread: uno ci mette dei valori, un altro li prende. Il limite, la fine e le attese sono già dentro, e il canale si passa come
+un argomento, quindi la stessa func lavora con code diverse.
+
+```cpl2
+class ordine
+  var int! numero := 0
+  proc Init(int! n)
+    numero := n
+  end
+end
+
+proc produci(channel[ordine]! c, int! quanti)
+  for int i := 1 to quanti
+    c.Send(ordine(i))
+  end
+  c.Close()
+end
+
+-- al massimo 10 ordini in attesa
+var channel[ordine]! c := channel[ordine](10)
+start produci(c, 1000)
+var int somma := 0
+for each ordine o in c
+  somma := somma + o.numero
+end
+? somma
+```
+```output
+500500
+```
+
+| | |
+|---|---|
+| `channel[T](n)` | un canale nuovo, con al massimo `n` valori in attesa (`n` almeno 1) |
+| `c.Send(v)` | mette `v` in fondo; se il canale è pieno aspetta un posto |
+| `for each T x in c` | prende i valori uno alla volta; finisce quando il canale è chiuso e vuoto. Non c'è la chiave |
+| `c.Next()` | il primo valore; se il canale è vuoto aspetta; se è finito è un errore |
+| `c.Eof()` | aspetta un valore o la fine: `true` se è finito |
+| `c.Close()` | da qui `Send` è un errore; i valori già dentro si leggono ancora. Due volte non fa niente |
+| `c.Len` | quanti valori sono in attesa in questo momento, senza aspettare |
+
+`channel` non è una parola riservata: un programma può avere una sua variabile `channel`. In un'espressione un tipo con `!` vuole un nome suo, come per i generici:
+`type channel[int!] numeri`, poi `numeri(10)`.
+
+### Quello che si spedisce si cede
+
+La regola è quella di `start` (sezione 5): dopo `Send` l'oggetto è di chi lo riceve, e chi l'ha spedito non lo può più usare, nemmeno per leggerlo. Vale
+anche per file e pipe. Per tenerlo: `c.Send(v.Clone())`, o una `const`.
+
+```cpl2
+var channel[array[int]]! c := channel[array[int]](1)
+var array[int] a := [1, 2]
+c.Send(a)
+try
+  a.Append(3)
+catch (error e)
+  ? e
+end
+c.Close()
+var array[int] b := [4]
+try
+  c.Send(b)
+catch (error e)
+  ? e, " ", b
+end
+```
+```output
+the value was sent to a channel at m:3
+Send: the channel is closed [4]
+```
+
+Un `Send` che fallisce non ha ceduto niente. Il canale invece è di tutti: passarlo a `start` non lo toglie a nessuno.
+
+### Più thread su un canale
+
+Ogni valore arriva a un solo lettore. Con più scrittori chiude chi sa che hanno finito tutti, cioè chi li aspetta:
+
+```cpl2
+proc manda(channel[int]! c, int! da, int! a)
+  for int i := da to a
+    c.Send(i)
+  end
+end
+
+proc chiudi(array[thread]! tt, channel[int]! c)
+  Join(tt)
+  c.Close()
+end
+
+func int somma(channel[int]! c)
+  result := 0
+  for each int x in c
+    result := result + x
+  end
+end
+
+var channel[int]! c := channel[int](5)
+start chiudi([start manda(c, 1, 50), start manda(c, 51, 100)], c)
+var thread[int] a := start somma(c), b := start somma(c)
+? a.Result() + b.Result()
+```
+```output
+5050
+```
+
+`Eof()` tiene da parte il valore che ha trovato per il thread che l'ha chiesto: il suo `Next()` lo trova sempre, anche se altri leggono dallo stesso
+canale. Se quel thread finisce senza prenderlo, il valore torna in testa. Con `for each` il problema non c'è.
+
+### Smettere prima
+
+Chi legge e non vuole altro chiama `Close()`: chi scrive ha l'errore al prossimo `Send`, anche se stava aspettando un posto, e non resta fermo per sempre.
+
+```cpl2
+proc conta(channel[int]! c)
+  var int i := 0
+  try
+    while true
+      i := i + 1
+      c.Send(i)
+    end
+  catch (error e)
+    ? e
+  end
+end
+
+var channel[int]! c := channel[int](1)
+var thread t := start conta(c)
+for each int x in c while x <= 3
+  ? x
+end
+c.Close()
+t.Join()
+```
+```output
+1
+2
+3
+Send: the channel is closed
+```
+
+Se invece chi scrive si ferma per un errore senza chiudere, chi legge aspetta, e quando nessun altro thread può andare avanti ha `all threads are waiting`.
+Per evitarlo si mette `c.Close()` in un `finally`.
+
+### Un canale come `Iterable`
+
+Una func che riceve un `Iterable[T]` va bene con un file, un generatore o un canale. `channel[S]` va dove serve `channel[T]` se `S` sta in `T`, e `Send`
+controlla sempre il tipo con cui il canale è nato.
+
+`Send`, `Next`, `Eof` e `for each` su un canale non si possono usare dentro `own`, come `Join`; mentre aspettano i `Timer` non scattano.
+
+Un canale o una variabile `shared`? Il canale quando i valori passano da un thread all'altro; `shared` quando più thread aggiornano la stessa cosa. Con una
+coda piena di lavoro il canale è anche molto più svelto di `own ... when`, perché sveglia un thread solo quando serve.
+
+## 11. Pipe e programmi
 
 Mentre aspettano una pipe, un programma, un socket o `time.Sleep`, i thread lasciano il turno. Per leggere insieme le uscite di più programmi se ne usa uno
 per ciascuna:
@@ -430,11 +586,11 @@ end
 20000 riga 1
 ```
 
-Per lanciare venti programmi quattro alla volta bastano quattro thread che prendono da una coda (sezione 8) e chiamano `os.Exec(..., wait := true)`.
+Per lanciare venti programmi quattro alla volta bastano quattro thread che prendono da un canale (sezione 10) e chiamano `os.Exec(..., wait := true)`.
 
 `os.Error()` è del thread che la chiama: dice com'è andata la **sua** ultima operazione. La cartella corrente (`os.Cd`) invece è una per tutto il programma.
 
-## 11. La fine del programma
+## 12. La fine del programma
 
 - Se il principale arriva in fondo, il programma aspetta i thread ancora vivi.
 - Se il principale si ferma per un errore, gli altri vengono fermati, anche mentre aspettano; i loro `catch` e `finally` non girano.
@@ -442,7 +598,7 @@ Per lanciare venti programmi quattro alla volta bastano quattro thread che prend
 
 I `Done` degli oggetti girano nel thread principale.
 
-## 12. `verify`
+## 13. `verify`
 
 Per ogni `start` di una func che conosce, `verify` dà l'obbligo `start of f`: le variabili di modulo che `f` usa, anche attraverso le chiamate, sono
 costanti o `shared`. È lo stesso errore che si avrebbe a runtime, trovato prima:
@@ -460,10 +616,15 @@ la prima `coda.Remove(0)` è dimostrata. Dopo `end` il loro valore è di nuovo s
 
 `verify` non cerca gli `own` annidati attraverso le chiamate, le attese senza fine, né gli usi di un valore ceduto.
 
-## 13. Regole in breve
+Di un canale `verify` conosce il tipo degli elementi: controlla quello che si spedisce (`type of element`) e la capienza (`capacity of channel`). Leggere e
+spedire non fanno dimenticare le variabili, perché quello che gli altri thread possono cambiare sta già dentro `own`. Che un canale sia ancora aperto al
+momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
+
+## 14. Regole in breve
 
 - `start f(x)` lancia; `Join`, `Result`, `Finished` sul thread; `Join(tt)` li aspetta tutti, `JoinAny(tt)` dà la posizione del primo finito.
 - Si cede sempre. `Clone()`, `const` o `shared` per chi vuole tenere.
+- Canali: `channel[T](n)`, `Send`, `for each`, `Close`. Quello che si spedisce si cede, il canale no.
 - Una variabile di modulo: costante, oppure `shared` e dentro `own`.
 - `start` e `own` non si usano in una func pura né in un contratto; `yield` non si usa in `own`.
 - Un thread si stampa `<thread m.f>`. `Clone` lo condivide, `Save` lo rifiuta, e si può passare a un altro thread.
@@ -471,11 +632,12 @@ la prima `coda.Remove(0)` è dimostrata. Dopo `end` il loro valore è di nuovo s
   Un corpo tradotto in C++ tiene il turno finché non chiama l'interprete.
 - Il turno si cambia nelle attese e, ogni pochi millisecondi, fra una riga e l'altra: una riga sola che dura molto non lo lascia.
 
-## 14. Cosa non c'è ancora
+## 15. Cosa non c'è ancora
 
 - I thread insieme, che userebbero più core per i calcoli scritti in cpl2 (`parllelism.cpl`, 14.6). Le regole sono già quelle: i programmi non
   cambieranno.
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
 - `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.
-- La prova su Windows: il codice c'è, ma non è mai stato compilato.
+- Aspettare il primo di più canali; canali senza posti; `start` su un generatore.
+- La prova su Windows: il codice si compila, ma non è mai stato eseguito.

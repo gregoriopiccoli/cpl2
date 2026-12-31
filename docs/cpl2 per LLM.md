@@ -392,6 +392,33 @@ var thread[int] t := start somma(dati.Clone())
 - Dopo `end` di `own` un oggetto letto dalla variabile non vale più, se è ancora dentro la variabile: si legge un numero o una stringa, si fa `Clone()`, o si
   toglie con `Remove`.
 
+Per passare valori da un thread all'altro, un canale:
+
+```cpl2
+proc produci(channel[array[int]]! c, int! n)
+  for int i := 1 to n
+    c.Send([i, i * i])
+  end
+  c.Close()
+end
+
+var channel[array[int]]! c := channel[array[int]](10)
+start produci(c, 3)
+for each array[int] v in c
+  ? v
+end
+```
+```output
+[1,1]
+[2,4]
+[3,9]
+```
+
+- `channel[T](n)`: al massimo `n` valori in attesa. `c.Send(v)` aspetta un posto; `for each`, `c.Next()`, `c.Eof()` aspettano un valore; `c.Close()`; `c.Len`.
+- Chi scrive chiude quando ha finito, altrimenti chi legge ha `all threads are waiting`. Con più scrittori chiude chi li ha aspettati con `Join(tt)`.
+- `Send` cede il valore, come `start`: `the value was sent to a channel at m:3`. Il canale no: lo usano tutti i thread a cui è stato passato.
+- Con `!` serve un nome: `type channel[int!] numeri`, poi `numeri(10)`. Un canale non si usa dentro `own`.
+
 ## 7. Func e proc
 
 - `result` vale `nil` finché non è assegnato; si può leggere e riassegnare.
@@ -1103,6 +1130,7 @@ cane 1
 | `func generator[int] f()⏎  yield 1⏎end` | `'yield' is allowed only in a generator` | `func int f() generator` |
 | `var int n := 0 shared⏎? n` | `'n' is shared: use it inside 'own n'` | `own n⏎  ? n⏎end` |
 | `var int n := 0⏎proc p()⏎  ? n⏎end⏎(start p()).Join()` | `'n' is not shared: a thread cannot use it` | un parametro, o `shared` e `own` |
+| `var any c := channel[int](1)⏎c.Send(1)⏎c.Send(2)` | `all threads are waiting` | una capienza più grande, o un thread che legge |
 | `class C⏎  func any LoadAttr(str n)⏎  end⏎end` | `is a method of every instance and cannot be declared in a class` | un altro nome |
 | `proc p()⏎  func int g()⏎  end⏎end` | `unexpected reserved word 'func'` | `g` a livello di modulo |
 

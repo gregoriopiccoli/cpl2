@@ -1,0 +1,78 @@
+-- change canali: i canali in verify. Aspettare non cambia niente di visibile, spedire cede
+class ordine
+  var int! n := 0
+end
+var int! contatore := 0
+type channel[int!] numeri
+const numeri! COMUNE := numeri(5)
+
+func int somma(channel[int!]! c)
+  result := 0
+  for each int! x in c
+    result := result + 1
+    assert x <> nil
+  end
+end
+
+proc attesa(channel[int]! c)
+  var int! n := 1
+  contatore := 2
+  var int x := c.Next()
+  c.Send(3)
+  assert n = 1
+  assert contatore = 2
+  assert c.Len >= 0
+  if not c.Eof()
+    ? c.Next()
+  end
+  c.Close()
+end
+
+proc nullo(channel[int]! c)
+  ? c.Next() + 1
+end
+
+proc sbaglia(int! n)
+  var channel[int]! c := channel[int](n)
+  c.Send("x")
+end
+
+proc promuove()
+  var channel[float]! c := channel[float](1)
+  c.Send(1)
+  c.Send(nil)
+end
+
+proc oggetti(channel[ordine]! c, ordine! o)
+  o.n := 4
+  assert o.n = 4
+  c.Send(o)
+  assert o.n = 4
+end
+
+proc tipi(channel[int]! c)
+  var channel[str] s := channel[int](1)
+  var channel[int|str] t := channel[int](1)
+end
+
+proc chiave(channel[int]! c)
+  for each int k, int j in c
+    ? k
+  end
+end
+
+proc spedisce()
+  COMUNE.Send(1)
+end
+
+proc usa(int channel)
+  ? channel + 1
+end
+
+func bool fine(Iterable[int!]! x)
+  result := (x is channel[int!])
+end
+
+start spedisce()
+? COMUNE.Next()
+usa(1)

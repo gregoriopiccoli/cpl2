@@ -68,7 +68,8 @@ static fs::path percorsoDi(const string& n){
 }
 static string testoDi(const fs::path& p){
 #ifdef _WIN32
-  return p.generic_u8string();
+  auto u=p.generic_u8string();                            // char8_t dal C++20
+  return string(u.begin(),u.end());
 #else
   return p.string();
 #endif

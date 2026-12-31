@@ -146,6 +146,7 @@ function espr(c,n) {
   if (c=="clocktime") return "#10:00#." n
   if (c=="generator") return "gen()." n
   if (c=="thread") return "fil()." n
+  if (c=="channel") return "channel[int](1)." n
   if (c=="File") return "(file.File())." n
   if (c=="MemFile") return "(file.MemFile())." n
   if (c=="Socket") return "(socket.Socket())." n
@@ -163,6 +164,7 @@ END {
   print "? \"D datetime \", #2026-01-01 10:00#.Dict"; print "? \"D clocktime \", #10:00#.Dict"
   print "? \"D generator \", gen().Dict"
   print "? \"D thread \", fil().Dict"
+  print "? \"D channel \", channel[int](1).Dict"
   print "? \"D File \", file.File().Dict"; print "? \"D MemFile \", file.MemFile().Dict"
   print "? \"D Socket \", socket.Socket().Dict"; print "? \"D socket \", socket.Dict"
   print "? \"D Pipe \", file.Pipe().Dict"; print "? \"D os \", os.Dict"; print "? \"D term \", term.Dict"
@@ -181,7 +183,7 @@ if (cd "$tmp/firme" && "$qui/cpl2-comp" firme.cpl && "$qui/cpl2" firme) > "$tmp/
     { c=$2; l=$3; gsub(/[][]/,"",l); n=split(l,v,",")
       for (i=1;i<=n;i++) {
         x=v[i]
-        if (c=="builtin" && (x=="error" || x=="Compare" || x=="Iterable")) continue
+        if (c=="builtin" && (x=="error" || x=="Compare" || x=="Iterable" || x=="channel")) continue
         if (c=="math" && (x=="Pi" || x=="PI" || x=="E" || x=="Inf")) continue
         if (c=="file" && (x=="File" || x=="MemFile" || x=="Pipe")) continue
         if (c=="MemFile" && t["File " x]) continue

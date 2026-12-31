@@ -1,0 +1,41 @@
+ordine 10
+ordine 20
+ordine 30
+0 true <channel[<class thread_canali.ordine>]>
+5050
+vuoto: false
+falsefalse 2 1 1 2
+7 true
+Send: the channel is closed
+3 [0]
+1.0 1
+truetruefalsefalse
+<channel[int!]> <generic class builtin.channel[T]>
+0 [1,2,3]
+1 2
+3
+149: the value was sent to a channel at thread_canali:147
+11
+170: the value was sent to a channel at thread_canali:165
+172: the value was sent to a channel at thread_canali:165
+174: the value was sent to a channel at thread_canali:165
+176: Send: the channel is closed
+178: Next: the channel is closed
+180: channel[array[int]]: value x is not compatible with type array[int]
+182: channel[int]: the capacity must be at least 1
+184: channel[int]: the constructor takes one int, the capacity
+186: channel is generic: give its type argument
+188: channel: 3 is not a type
+190: channel takes 1 type arguments, got 2
+192: y: channels have no key
+195: s: value <channel[int]> is not compatible with type channel[str]
+197: channel: Len is read-only
+199: channel[int!]: value nil is not compatible with type int!
+201: builtin: names of a native module cannot be assigned
+203: Save: cannot serialize <channel[int!]> at value
+205: channel is generic: give its type argument
+216: Send: not allowed inside own
+218: Next: not allowed inside own
+220: Eof: not allowed inside own
+222: for each: not allowed inside own
+[1] 0

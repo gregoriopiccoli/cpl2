@@ -13,7 +13,7 @@ lib/sqlite.so: lib/sqlite.pcd lib/sqlite.cpp cpl2_native.h
 	else echo "note: lib/sqlite is not built: the SQLite development package (libsqlite3-dev) is missing"; fi
 
 cpl2: interpreter.cpp turni.cpp attesa.h predefiniti.h timer.h tempo.cpp rete.cpp rete.h archivio.cpp archivio.h sistema.cpp sistema.h terminale.cpp terminale.h zlib/libzcpl2.a ipc.cpp pcodes.c pcodes.h cli.c ricerca.cpp jit.cpp libreria.cpp oggetti.cpp cpl2_native.h cpl2_testo.h cpl2_math.h gc.h gccommon.h basetypes.cpp recycler.h pcodeinterp.h cplobject.h basetypes.h
-	c++ -g -O2 -pthread interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o cpl2
+	c++ -g -O2 -pthread -Izlib interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a -o cpl2
 
 # zlib e minizip per il modulo zip (change modulo-zip): i sorgenti di zlib/, senza modifiche. NOCRYPT: niente password
 ZLIB=adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil

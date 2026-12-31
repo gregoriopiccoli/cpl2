@@ -7,7 +7,9 @@ tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 interprete=$(realpath "${1:-$qui/cpl2}")
 (cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; r=$?
-  python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; echo $((r+$?)) > casuali.rc) &
+  python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; r=$((r+$?))
+  python3 "$qui/canali_casuali.py" 1 300 "$tmp/canali" "$interprete" >> casuali.txt; r=$((r+$?))
+  python3 "$qui/canali_casuali.py" 1 16 "$tmp/canaliT" "$interprete" nativo >> casuali.txt; echo $((r+$?)) > casuali.rc) &
 cd "$tmp" && python3 - "$qui" "$interprete" <<'FINE'
 import os, signal, subprocess, sys, time
 QUI, INT = sys.argv[1], sys.argv[2]
@@ -66,6 +68,19 @@ prova('il principale si ferma, in un catch', F + 'proc testardo()\n  while true\
 esito('senza aspettare', True, time.time() - t < 10)
 prova('stallo del principale', 'var array[int] a := [] shared\nown a when a.Len > 0\nend\n', '', 'p:2: all threads are waiting\n', 1)
 prova('un ciclo senza attese', 'var bool ferma := false shared\nproc gira()\n  var bool f := false\n  while not f\n    own ferma\n      f := ferma\n    end\n  end\nend\nvar thread t := start gira()\nvar int k := 0\nwhile k < 100000\n  k := k + 1\nend\nown ferma\n  ferma := true\nend\nt.Join()\n? k\n', '100000\n')
+# --- canali (change canali)
+G = 'proc manda(channel[int]! c, int! n)\n  for int i := 1 to n\n    c.Send(i)\n  end\nend\nvar channel[int]! c := channel[int](1)\n'
+prova('canale, nessuno chiude', G + 'start manda(c, 2)\nfor each int x in c\n  ? x\nend\n', '1\n2\n', 'p:8: all threads are waiting\n', 1)
+prova('canale, nessuno legge', G + 'start manda(c, 2)\n? "fine"\n', 'fine\n', 'p:3: all threads are waiting\n', 1)
+prova('canale, pieno senza thread', G + 'c.Send(1)\nc.Send(2)\n', '', 'p:8: all threads are waiting\n', 1)
+prova('canale, stallo e poi avanti', G + 'c.Send(1)\ntry\n  c.Send(2)\ncatch (error e)\n  ? e, " ", c.Next(), " ", c.Len\nend\nc.Send(3)\n? c.Next()\n', 'all threads are waiting 1 0\n3\n')
+prova('canale, tenuto da chi finisce', G + 'proc somma(channel[int]! c)\n  var int s := 0\n  for each int x in c\n    s := s + x\n  end\n  ? s\nend\nstart somma(c)\nstart manda(c, 1)\n? c.Eof()\nc.Close()\n', 'false\n1\n')
+prova('canale, tenuto da chi si ferma', G + 'proc guarda(channel[int]! c)\n  if not c.Eof()\n    raise(1, "ko")\n  end\nend\nvar thread t := start guarda(c)\nstart manda(c, 1)\ntry\n  t.Join()\ncatch (error e)\n  ? e, " ", c.Next()\nend\n', 'ko 1\n')
+prova('canale, il principale si ferma', G + 'start manda(c, 5)\nraise(1, "basta")\n', '', 'p:8: basta\n', 1)
+prova('canale, uno solo ha il valore', G + 'func int prende(channel[int]! c)\n  result := c.Next()\nend\nvar thread[int] a := start prende(c), b := start prende(c)\nc.Send(1)\nc.Send(2)\n? a.Result() + b.Result()\n', '3\n')
+prova('canale, i nomi', 'var int channel := 3\n? channel\nproc p(int channel)\n  ? channel\nend\np(4)\nclass C\n  var int channel := 5\nend\n? C().channel, builtin.channel[int](1)\n', '3\n4\n5<channel[int]>\n')
+prova('canale, -c spento', G + 'c.Send("x")\n? c.Next()\n', 'x\n', opz=())
+esito('canale, sessione', (0, '1\n2\n', ''), lancia('-i', dentro=G + 'start manda(c, 2)\n? c.Next()\n? c.Next()\n'))
 compila('p', F + 'start lento(20000)\ntime.Sleep(20000)\n')
 p = subprocess.Popen([INT, 'p'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                      preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)); time.sleep(0.5); p.send_signal(signal.SIGINT)   # SIG_DFL: con & la shell lo fa ignorare

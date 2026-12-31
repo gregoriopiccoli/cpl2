@@ -747,6 +747,43 @@ class thread
     -- esempio: var any t := start pausa(50); ? t.Finished(); t.Join() -> false
 end
 
+-- --- i canali ---
+
+class channel
+  -- Un canale fra thread: channel[int](10) e' una coda di int con al massimo 10 valori in attesa. E' di tutti i thread a
+  -- cui e' stato passato; quello che ci si mette si cede. Si legge anche con for each, senza chiave, e vale come
+  -- Iterable. Send, Next, Eof e for each non si possono usare dentro own.
+
+  proc Send(any value) native
+    -- Mette un valore in fondo al canale. Se e' pieno aspetta un posto. Il valore si cede: chi l'ha spedito non lo puo'
+    -- piu' usare, nemmeno per leggerlo; se Send fallisce resta suo.
+    --   value: il valore, del tipo degli elementi
+    -- esempio: var any c := channel[int](2); c.Send(5); ? c.Next() -> 5
+    -- errore: var any c := channel[int](2); c.Close(); c.Send(5) -> Send: the channel is closed
+
+  func any Next() native
+    -- Toglie il primo valore, che diventa di chi lo riceve. Se il canale e' vuoto e aperto aspetta.
+    -- ritorna: il valore
+    -- esempio: var any c := channel[str](2); c.Send("a"); c.Send("b"); ? c.Next() -> a
+    -- errore: var any c := channel[int](2); c.Close(); c.Next() -> Next: the channel is closed
+
+  func bool Eof() native
+    -- Aspetta un valore, o la fine del canale. Il valore trovato resta da parte per il thread che ha chiesto: lo da' il
+    -- suo prossimo Next.
+    -- ritorna: true se il canale e' chiuso e non ci sono altri valori
+    -- esempio: var any c := channel[int](2); c.Send(5); c.Close(); ? c.Eof(), " ", c.Next(), " ", c.Eof() -> false 5 true
+
+  proc Close() native
+    -- Chiude il canale: da qui Send e' un errore, anche per chi stava aspettando un posto. I valori che ci sono gia' si
+    -- leggono ancora. Su un canale chiuso non fa niente.
+    -- esempio: var any c := channel[int](2); c.Close(); ? c.Eof() -> true
+
+  func int get_Len() native
+    -- Quanti valori sono in attesa, senza aspettare. E' un accessore: si scrive c.Len.
+    -- ritorna: da 0 alla capienza
+    -- esempio: var any c := channel[int](2); c.Send(5); ? c.Len -> 1
+end
+
 -- --- i metodi di ogni istanza ---
 
 class instance

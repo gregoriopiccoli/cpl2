@@ -381,3 +381,11 @@ thread_start:53: z: value <thread thread_start.nome> is not compatible with type
 thread_start:88: start: only a func, a proc or a method written in cpl2 can be started, not <class thread_start.C>
 thread_start:91: start: only a func, a proc or a method written in cpl2 can be started, not <func int builtin.At(str! find, str! source, int! occurrence:=1) -- built-in>
 thread_start:94: JoinAny: the array is empty
+1
+2
+canali:36: channel[int]: the capacity must be at least 1
+canali:37: channel[int]: value x is not compatible with type int
+canali:54: s: value <channel[int]> is not compatible with type channel[str]
+canali:59: j: channels have no key
+canali:69: the left operand of + is nil
+canali:69: integer overflow

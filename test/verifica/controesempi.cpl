@@ -572,3 +572,11 @@ prova(thread_start.tipoSbagliato)
 prova(thread_start.classe)
 prova(thread_start.builtIn)
 prova(thread_start.vuoto)
+-- change canali
+import canali
+prova(canali.sbaglia, 0)
+prova(canali.sbaglia, 1)
+prova(canali.tipi, channel[int](1))
+prova(canali.chiave, channel[int](1))
+prova(canali.usa, nil)
+prova(canali.usa, 9223372036854775807)

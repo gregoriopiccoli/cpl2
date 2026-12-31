@@ -1,0 +1,230 @@
+-- i canali fra thread (change canali). Gli stalli sono in thread_test.sh, i programmi casuali in canali_casuali.py
+import file
+class ordine
+  var int! n := 0
+  proc Init(int! k)
+    n := k
+  end
+  func str Print() pure
+    result := "ordine " + Str(n)
+  end
+end
+proc errore(any f, any a ...)
+  try
+    f(a!)
+    ? "NON FALLITO"
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+
+-- un limite piccolo, un oggetto per volta
+proc produci(channel[ordine]! c, int! quanti)
+  for int i := 1 to quanti
+    c.Send(ordine(i))
+  end
+  c.Close()
+end
+var channel[ordine]! c := channel[ordine](1)
+start produci(c, 3)
+for each ordine o in c
+  o.n := o.n * 10                        -- adesso e' di chi l'ha ricevuto
+  ? o
+end
+? c.Len, " ", c.Eof(), " ", c
+
+-- piu' lettori, piu' scrittori: chi li aspetta tutti chiude
+proc manda(channel[int]! c, int! da, int! a)
+  for int i := da to a
+    c.Send(i)
+  end
+end
+proc chiudi(array[thread]! tt, channel[int]! c)
+  Join(tt)
+  c.Close()
+end
+func int sommaFor(channel[int]! c)
+  result := 0
+  for each int x in c
+    result := result + x
+  end
+end
+func int sommaEof(channel[int]! c)
+  result := 0
+  while not c.Eof()
+    result := result + c.Next()
+  end
+end
+var channel[int]! k := channel[int](3)
+start chiudi([start manda(k, 1, 50), start manda(k, 51, 100)], k)
+var array[thread[int]] tt := [start sommaFor(k), start sommaEof(k), start sommaEof(k)]
+Join(tt)
+? tt[0].Result() + tt[1].Result() + tt[2].Result()
+
+-- Eof tiene da parte il valore; se il thread finisce senza prenderlo, torna in testa
+proc guarda(channel[int]! c)
+  ? "vuoto: ", c.Eof()
+end
+k := channel[int](5)
+k.Send(1)
+k.Send(2)
+(start guarda(k)).Join()
+? k.Eof(), k.Eof(), " ", k.Len, " ", k.Next(), " ", k.Len, " ", k.Next()
+
+-- cio' che e' dentro si legge anche dopo la chiusura
+k.Send(7)
+k.Close()
+k.Close()
+? k.Next(), " ", k.Eof()
+
+-- chi legge smette: chi aspettava posto ha l'errore, e il valore resta suo
+func int insiste(channel[array[int]]! c)
+  var array[int] a := [1, 2, 3]
+  try
+    c.Send([0])
+    c.Send(a)
+  catch (error e)
+    ? e.Message()
+  end
+  result := a.Len
+end
+var channel[array[int]]! d := channel[array[int]](1)
+var thread[int] t := start insiste(d)
+while d.Len = 0 or not t.Finished()
+  if d.Len > 0
+    d.Close()
+  end
+end
+? t.Result(), " ", d.Next()
+
+-- tipi: la promozione, il marchio, i sottotipi, l'inferenza, Iterable
+var channel[float]! f := channel[float](5)
+f.Send(1)
+f.Send(2)
+f.Close()
+func [T] T primo(channel[T]! c)
+  result := c.Next()
+end
+func [T] int conta(Iterable[T]! x)
+  result := 0
+  for each T y in x
+    result := result + 1
+  end
+end
+? primo(f), " ", conta(f)
+? (f is channel[float]), (f is channel[any]), (f is channel[int]), (nil is channel[int])
+func channel[any] piene(array[any]! a)
+  result := channel[any](a.Len)
+  for each any x in a
+    result.Send(x)
+  end
+  result.Close()
+end
+type channel[int!] numeri
+var numeri! nn := numeri(1)
+? nn, " ", channel
+? channel[int](2).Len, " ", [x for each any x in piene([1, 2, 3])]
+
+-- un canale non si cede: costante, dentro un oggetto ceduto, in un altro canale, copiato
+const channel[int]! COMUNE := channel[int](10)
+proc nelComune(array[channel[int]]! cc)
+  COMUNE.Send(1)
+  cc[0].Send(2)
+end
+var array[channel[int]] cc := [channel[int](1)]
+var array[channel[int]] copia := cc.Clone()
+(start nelComune(cc)).Join()
+? COMUNE.Next(), " ", copia[0].Next()
+var channel[channel[int]]! ccc := channel[channel[int]](1)
+ccc.Send(COMUNE)
+COMUNE.Send(3)
+? ccc.Next().Next()
+
+-- un file si cede come il resto
+proc scrive(channel[file.File]! c)
+  var file.File x := file.Open("canale.txt", "w")
+  x.WriteLine("ciao")
+  c.Send(x)
+  try
+    x.WriteLine("ancora")
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+var channel[file.File]! cf := channel[file.File](1)
+(start scrive(cf)).Join()
+var file.File x := cf.Next()
+x.WriteLine("mondo")
+x.Close()
+? file.Open("canale.txt").ReadAll().Len
+
+-- errori a runtime
+var array[int] spedito := [1]
+var array[int] altro := spedito
+d := channel[array[int]](2)
+d.Send(spedito)
+proc usa(int! i)
+  var int n := 0
+  switch i
+    case 1
+      ? spedito.Len
+    case 2
+      ? altro[0]
+    case 3
+      d.Send(altro)
+    case 4
+      k.Send(1)
+    case 5
+      ? k.Next()
+    case 6
+      d.Send("x")
+    case 7
+      ? channel[int](0)
+    case 8
+      ? channel[int]()
+    case 9
+      ? channel(1)
+    case 10
+      ? channel[3](1)
+    case 11
+      ? channel[int, str](1)
+    case 12
+      for each any x, any y in d
+      end
+    case 13
+      var channel[str] s := channel[int](1)
+    case 14
+      d.Len := 3
+    case 15
+      nn.Send(nil)
+    case 16
+      channel := 3
+    case 17
+      file.MemFile().Save(nn)
+    case 18
+      var channel s := 1
+  end
+end
+for int i := 1 to 18
+  errore(usa, i)
+end
+var int n := 0 shared
+proc dentro(int! i)
+  own n
+    switch i
+      case 1
+        nn.Send(1)
+      case 2
+        ? nn.Next()
+      case 3
+        ? nn.Eof()
+      case 4
+        for each int q in nn
+        end
+    end
+  end
+end
+for int i := 1 to 4
+  errore(dentro, i)
+end
+? d.Next(), " ", d.Len

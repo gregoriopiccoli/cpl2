@@ -8,7 +8,14 @@
 #include <cerrno>
 #include <cstdint>
 #ifdef _WIN32
-#include <windows.h>
+// windows.h definisce troppi nomi (byte, min, ERROR...) e questo file sta anche nell'unita' dell'interprete: come in libreria.cpp
+extern "C" {
+__declspec(dllimport) unsigned long __stdcall GetLastError(void);
+__declspec(dllimport) void __stdcall SetLastError(unsigned long);
+__declspec(dllimport) void __stdcall Sleep(unsigned long);
+__declspec(dllimport) int __stdcall WSAGetLastError(void);
+__declspec(dllimport) void __stdcall WSASetLastError(int);
+}
 #else
 #include <poll.h>
 #include <signal.h>
@@ -28,7 +35,7 @@ template<class F> void fuori(F f){
   lascia();
   f();
 #ifdef _WIN32
-  DWORD e=GetLastError();
+  unsigned long e=GetLastError();
   int w=WSAGetLastError();
   riprendi();
   WSASetLastError(w);
@@ -57,7 +64,7 @@ template<class F> int aFette(int64_t ms,F f){
 inline void dormi(int64_t ms){
   if (ms<=0) return;
 #ifdef _WIN32
-  aFette(ms,[](int m){if (m>0) Sleep((DWORD)m);return 0;});
+  aFette(ms,[](int m){if (m>0) Sleep((unsigned long)m);return 0;});
 #else
   aFette(ms,[](int m){if (m>0) ::poll(nullptr,0,m);return 0;});
 #endif

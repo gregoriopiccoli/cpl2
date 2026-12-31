@@ -295,6 +295,7 @@ struct Val {
   string istTempl;
   PElementi istArgs;
   bool istTipo=false;
+  bool canale=false;            // il nome predefinito channel, che aspetta il tipo degli elementi (change canali)
   // istDich: un valore letto da uno slot dichiarato con l'istanziazione (non costruito qui): nil o
   // un'istanza di una classe che ne deriva (o vi si conforma), e per checkIstanziazioni
   // dell'interprete la sua unica istanziazione di quel template e' questa. istNonNil: il tipo e' C[...]!
@@ -815,6 +816,11 @@ static const char* const testiFirme[]={
   "proc thread.Join()",                         // change thread-a-turno
   "func any thread.Result()",
   "func bool thread.Finished()",
+  "proc channel.Send(any value)",               // change canali
+  "func any channel.Next()",
+  "func bool channel.Eof()",
+  "proc channel.Close()",
+  "func int channel.get_Len()",
   "proc builtin.Join(array[thread]! threads)",
   "func int builtin.JoinAny(array[thread]! threads)",
   "func bool builtin.typecheck(bool on)",
@@ -1166,6 +1172,7 @@ static void leggiFirme(){
     if (f.cont=="builtin") nomiBuiltin.insert(f.nome);
   }
   nomiBuiltin.insert("error");
+  nomiBuiltin.insert("channel");                    // change canali
   nomiBuiltin.insert("Iterable");                   // change iterable
   nomiBuiltin.insert("Compare");                    // change sort-e-compare: scritta in cpl2, non ha una firma nella tabella
   // change write-a-capo: Write in un .pcd fino alla 0.0.3 ha un parametro solo. Non e' una firma da elencare
@@ -1345,7 +1352,7 @@ static bool sottoFile(const string& s,const string& t){
   int a=statoDiFile(s), b=statoDiFile(t);
   return b<0 || a==b || (b==0 && a>=2);
 }
-static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator" || g=="#thread"; }
+static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict" || g=="#tuple" || g=="#generator" || g=="#thread" || g=="#channel"; }
 
 // un tipo letto da valutaTipi: t, la classe se t e' T_CLS/T_CLSN, il parametro di tipo (-1 se no)
 // modello: il template di una classe generica del modulo; istTempl/istArgs/istNonNil:
@@ -1353,6 +1360,7 @@ static bool genereContenitore(const string& g){ return g=="#array" || g=="#dict"
 struct TipoD { Ty t=T_UNK; string cls; PTipo s; int par=-1; bool parNonNil=false, oggetti=false;
                string modello, istTempl; PElementi istArgs; bool istNonNil=false; shared_ptr<const Val> valore;
                Modulo* simbolo=nullptr;      // change moduli-verify: il simbolo di un import (q in q.C)
+               bool canale=false;            // change canali: il nome predefinito channel
                string modFile; };        // change istruzione-state: il simbolo di import file (o socket)
 // change moduli-verify: il tipo del nome n del modulo letto q visto dal modulo corrente (una classe,
 // un enum, un alias, qualificati); false se n non e' un tipo di q
@@ -1550,6 +1558,16 @@ static void leggiParametriValore(int g){
 // dichiara e il suo k
 static bool membroStato(const string& cls,const string& n,string& origine,int& k);
 
+// change canali: channel e' il nome predefinito, se il modulo non dichiara niente con quel nome, nemmeno un membro
+static bool canalePredefinito(){
+  for (const Ins& x:prg) switch (x.code) {
+    case P_LOAD: case P_LOADX: case P_STOREX: case P_STR_CONST: break;
+    case P_PARM: case P_PARM_DEFAULT: case P_PARM_VA: case P_PARM_VD: case P_PARM_REF: case P_PARM_REF_DEFAULT:     // si vede solo nel corpo
+    case P_LOAD_LOCAL: case P_STORE_LOCAL: break;
+    default: if (primaParola(x.op)=="channel") return false;
+  }
+  return true;
+}
 static Modulo* simboloDi(const string& n);
 static Modulo* moduloScritto(Modulo* m,const string& scritto);
 // change with-verify: una base di un tipo with che verify modella: int, bool, any, un genere di base o
@@ -1658,6 +1676,7 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         // change enum-di-classe-verify: nel corpo di una classe un suo enum nasconde i nomi del modulo
         if (d.par<0 && x.code==P_LOAD)
           if (const EnumClasse* e=enumQui(k,n)) { d=tipoD(e->genere.empty()?T_UNK:T_OTHER); d.cls=e->genere; }
+        if (d.par<0 && x.code==P_LOAD && n=="channel") d.canale=canalePredefinito();
         pila.push_back(d);
         break;
       }
@@ -1704,6 +1723,13 @@ static bool valutaTipi(int a,int b,vector<TipoD>& pila,const vector<string>* par
         int pop,push;
         effetto(x,pop,push);
         if ((int)pila.size()<pop) return false;
+        if (pop==2 && pila[pila.size()-2].canale) {            // channel[T] (change canali)
+          auto c=make_shared<TipoS>();
+          c->t=T_OTHER; c->cls="#channel"; c->args.push_back(completoD(pila.back()));
+          pila.pop_back();
+          pila.back()=tipoD(T_OTHER); pila.back().cls=c->cls; pila.back().s=c;
+          break;
+        }
         TipoD r=tipoD(T_UNK);
         r.oggetti=true;
         // ...salvo un'istanziazione di una classe generica del modulo: i suoi argomenti come valori
@@ -2236,7 +2262,7 @@ struct Esec {
   // esatto, confutabile; un limite superiore (il tipo dello slot da cui r e' letto), confutabile solo
   // se v non entra nemmeno li', altrimenti un'ipotesi segnalata
   void obbligoElemento(const Val& r,const Val& v){
-    if (!r.dich || (r.dich->cls!="#array" && r.dich->cls!="#dict") || r.dich->args.size()!=1) return;
+    if (!r.dich || (r.dich->cls!="#array" && r.dich->cls!="#dict" && r.dich->cls!="#channel") || r.dich->args.size()!=1) return;
     const TipoS& T=r.dich->args[0];
     if (T.t==T_ANY) return;
     bool approx=v.approx;      // il marchio non dipende dal valore del contenitore
@@ -2836,7 +2862,7 @@ struct Esec {
     }
     if (v.dich && sottotipoCerto(*v.dich,T)) return "true";
     if (T.cls=="#thread" && T.args.empty()) return "true";
-    if ((T.cls=="#generator" || T.cls=="#thread") && v.dich) {
+    if ((T.cls=="#generator" || T.cls=="#thread" || T.cls=="#channel") && v.dich) {
       // change generatori: il valore non e' nil, conta l'elemento; il tipo e' quello con cui e' nato, per
       // sempre: se non e' un sottotipo, non entra
       TipoS B=T; B.t=conNil(T.t);
@@ -3161,6 +3187,7 @@ struct Esec {
         if (c.bi<0) { altro=c.natF.empty(); if (c.natF.compare(0,2,"m:")==0) registro->file=true; }
         else {
           const FirmaBI& f=firmeBI[c.bi]; altro=f.muta || f.cont=="generator";
+          if (f.cont=="channel" && f.nome=="Send") altro=registro->file=true;      // change canali: cede
           if (f.nome=="Open" || f.nome=="Close" || f.nome=="SetText" || f.nome=="Bind" || f.nome=="Listen" || f.nome=="Connect" || f.nome=="Exec") registro->file=true;
         }
         break;
@@ -3991,6 +4018,7 @@ struct Esec {
     if (c.di=="#dict") { g='d'; return t3; }
     if (c.di=="#tuple") { g='t'; return t3; }
     if (c.di=="#generator") { g='g'; return t3; }
+    if (c.di=="#channel") { g='c'; return t3; }            // change canali: aspettare non esegue codice
     if (c.di=="#zip") { g='f'; return eAnd(t3,modoFile(c,2,approx)); }     // change modulo-zip: aperto in lettura
     // change iterable: le righe di un file o di un canale, aperto in lettura quando il ciclo comincia; un'istanza di una classe
     // che dichiara Iterable. Una che non la dichiara puo' essere di una derivata che si', se non e' esatta
@@ -4057,7 +4085,7 @@ struct Esec {
     if (cont.empty()) {
       static const map<string,string> generi={{"#str","str"},{"#array","array"},{"#dict","dict"},
         {"#tuple","tuple"},{"#date","date"},{"#datetime","datetime"},{"#clocktime","clocktime"},
-        {"#generator","generator"},{"#thread","thread"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#zip","Zip"},{"#pipe","Pipe"},{"#server","Server"}};
+        {"#generator","generator"},{"#thread","thread"},{"#channel","channel"},{"#file","File"},{"#memfile","MemFile"},{"#socket","Socket"},{"#zip","Zip"},{"#pipe","Pipe"},{"#server","Server"}};
       // change modulo-ipc: leggere un metodo di un Proxy non esegue niente; la sua chiamata si', ed e' opaca
       if (r.di=="#proxy" && !r.tipo && n!="Print") { Val f=pop(); assumi(tagE(f,3)); push(vOpaco()); return true; }
       auto g=generi.find(r.di);
@@ -4107,7 +4135,7 @@ struct Esec {
     Val v=vOpaco(); v.bi=it->second;
     if (cont=="array" && ric.elementi) v.lunRic=(int)ric.elementi->size();
     if (cont=="generator") { v.genInf=sempreAperto(k,ric); v.ric=make_shared<Val>(ric); }     // qui genInf: certamente aperto
-    if (cont=="thread" || cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Zip" || cont=="Pipe" || cont=="Server") v.ric=make_shared<Val>(ric);
+    if (cont=="thread" || cont=="channel" || cont=="array" || cont=="dict" || cont=="tuple" || cont=="File" || cont=="MemFile" || cont=="Socket" || cont=="Zip" || cont=="Pipe" || cont=="Server") v.ric=make_shared<Val>(ric);
     push(v);
     return true;
   }
@@ -4693,6 +4721,7 @@ struct Esec {
     else if (!arg.empty() && ((f.cont=="builtin" && f.nome=="Str") ||
              (f.cont=="dict" && (f.nome=="Has" || f.nome=="Get" || f.nome=="Remove")))) stampaEffetti(arg[0]);
     if (f.cont=="thread" && ric) { metodoThread(f.nome,*ric); return; }          // change thread-a-turno
+    if (f.cont=="channel" && ric) { scrivo(ric->radice); metodoCanale(f.nome,*ric,arg.empty()?vNil():arg[0]); return; }     // change canali
     if (f.cont=="generator" && ric) { scrivo(ric->radice); metodoGeneratore(f.nome,*ric,genAperto); return; }
     condizioniBI(f,nome,arg,ric);
     bool delFile=f.cont=="File" || f.cont=="MemFile" || f.cont=="file" || f.cont=="Zip" || f.cont=="zip";      // change istruzione-state, modulo-zip
@@ -4922,7 +4951,7 @@ struct Esec {
     v.classe=qualifica(da,a,v.classe);
     if (!v.func.empty() || !v.metodo.empty()) { if (!v.modF) v.modF=da; if (v.modF==a) v.modF=nullptr; }
     // un generatore di un tipo base resta quello (change generatori)
-    if (!(v.di=="#generator" && v.dich && v.dich->args.size()==1 && v.dich->args[0].with<0 && v.dich->args[0].args.empty() &&
+    if (!((v.di=="#generator" || v.di=="#channel") && v.dich && v.dich->args.size()==1 && v.dich->args[0].with<0 && v.dich->args[0].args.empty() &&
           v.dich->args[0].t!=T_UNK && (v.dich->args[0].cls.empty() || (v.dich->args[0].cls[0]=='#' && v.dich->args[0].cls.compare(0,3,"#e:")!=0)))) v.dich.reset();
     v.generica.clear(); v.istanziata=false; v.targs.clear(); v.tipoS.reset(); v.elementi.reset();
     v.modello.clear(); v.istTempl.clear(); v.istArgs.reset(); v.istTipo=false; v.istDich=false; v.istNonNil=false;
@@ -4978,7 +5007,7 @@ struct Esec {
   int tipoDedotto(const Val& v,TipoS& T,int prof=0){
     if (v.di.empty() || prof>5) return 0;
     if (v.di[0]=='#') {
-      if (v.di=="#array" || v.di=="#dict" || v.di=="#generator") {
+      if (v.di=="#array" || v.di=="#dict" || v.di=="#generator" || v.di=="#channel") {
         if (v.elementi) { T=TipoS(); T.t=T_OTHER; T.cls=v.di; TipoS a; a.t=T_ANY; T.args={a}; return 1; }
         if (v.dich) { T=*v.dich; return v.marchioEsatto?1:2; }
         return 0;
@@ -5174,7 +5203,7 @@ struct Esec {
     }
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
     if (T.cls=="#thread" && T.args.empty()) return "thread"+bang;
-    if ((T.cls=="#array" || T.cls=="#dict" || T.cls=="#generator" || T.cls=="#thread") && T.args.size()==1) {
+    if ((T.cls=="#array" || T.cls=="#dict" || T.cls=="#generator" || T.cls=="#thread" || T.cls=="#channel") && T.args.size()==1) {
       string a=stampaTipoS(T.args[0],corto);
       return a.empty()?"":T.cls.substr(1)+"["+a+"]"+bang;
     }
@@ -5233,7 +5262,7 @@ struct Esec {
     if (T.cls=="#str" || T.cls=="#float" || T.cls=="#date" || T.cls=="#datetime" || T.cls=="#clocktime") return T.cls.substr(1)+bang;
     if (T.cls=="#server" || T.cls=="#proxy") return !nativiImportati.count("ipc")?"":(T.cls=="#server"?"ipc.Server":"ipc.Proxy")+bang;
     if (eFile(T.cls)) return !nativiImportati.count(classeBase(T.cls)=="#pipe"?"file":moduloFile(T.cls))?"":nomeFile(T.cls)+bang;
-    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator" || T.cls=="#thread") {
+    if (T.cls=="#array" || T.cls=="#dict" || T.cls=="#tuple" || T.cls=="#generator" || T.cls=="#thread" || T.cls=="#channel") {
       if (T.args.empty()) return T.cls=="#thread"?"thread"+bang:"";
       for (const TipoS& x:T.args) { string a=tipoSorgente(x); if (a.empty()) return ""; n+=(n.empty()?"":", ")+a; }
       return T.cls.substr(1)+"["+n+"]"+bang;
@@ -5284,7 +5313,7 @@ struct Esec {
     if (puo[3]) {
       string g;
       if (v.istArgs) g=scriviIstanza(v);
-      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple" || v.di=="#generator" || v.di=="#thread") {
+      else if (v.di=="#array" || v.di=="#dict" || v.di=="#tuple" || v.di=="#generator" || v.di=="#thread" || v.di=="#channel") {
         string nome=v.di.substr(1);
         if (v.dich) g=senzaNot(tipoSorgente(*v.dich));
         else if (v.elementi && v.di=="#tuple") {
@@ -5332,7 +5361,7 @@ struct Esec {
     if (c.di=="#zip" && !c.tipo) { v=nativiImportati.count("file")?"file.MemFile":""; chiave="str"; return; }
     if (!c.tipo && (c.di=="#file" || c.di=="#memfile" || c.di=="#pipe")) { v="str"; return; }     // change iterable
     if (c.tipo) { if (c.di.compare(0,3,"#e:")==0) v=nomeSorgente(c.di.substr(3)); return; }
-    if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple" && c.di!="#generator") return;
+    if (c.di!="#array" && c.di!="#dict" && c.di!="#tuple" && c.di!="#generator" && c.di!="#channel") return;
     if (c.elementi) { v=tipoComune(*c.elementi,0); return; }
     if (!c.dich && c.idxCompr>=0) {
       auto t=comprTipi.find(c.idxCompr);
@@ -6032,6 +6061,20 @@ struct Esec {
         for (size_t j=0;j+1<arg.size();j+=2) { string c; if (chiaveCostante(arg[j],c)) L.chiavi.insert(c); else L.completo=false; }
       } else L.lun=(int)arg.size();
       letterali[v.id]=L;
+      push(v);
+      return;
+    }
+    if (callee.tipo && callee.tipoS && callee.di=="#channel" && !prg[qui].callConFlag) {        // change canali: channel[int](10)
+      string ok=arg.size()==1?eAnd(tagE(arg[0],1),eOp("<=","1",arg[0].i)):"false";
+      if (ok!="true") {
+        ok=C().def("Bool",ok);
+        bool prima=erroreCerto;
+        obbligo("capacity of channel",ok,eNot(ok),true,!arg.empty() && arg[0].approx);
+        erroreCerto|=prima;
+      }
+      Val v=vOpacoDi("#channel");
+      v.dich=callee.tipoS; v.marchioEsatto=true;
+      nuovoOggetto(v);
       push(v);
       return;
     }
@@ -8098,6 +8141,20 @@ struct Esec {
     }
     push(elementoGeneratore(t));
   }
+  // change canali: aspettare un canale non cambia niente di cio' che questo codice puo' vedere (il resto sta dietro own). Un
+  // canale chiuso da altri non si prevede: Send e Next non danno obblighi
+  void metodoCanale(const string& n,const Val& c,const Val& v){
+    if (n=="Next") { push(elementoGeneratore(c)); return; }
+    if (n=="Eof") { push(nuovoDi(C(),T_BOOLN,true)); return; }
+    if (n=="Send") {
+      obbligoElemento(c,v);
+      if (v.opaco) {                                       // un oggetto: ceduto
+        if (registro && v.radice!=voceNessuna) { scrivo(v.radice); contenutoDi(v); }
+        cedi();
+      }
+    }
+    push(vNil());
+  }
   void metodoGeneratore(const string& n,const Val& g,bool aperto){
     string f=finito(g);
     bool certo=finCerti.count(f)>0;
@@ -8285,6 +8342,13 @@ struct Esec {
         vector<Val> a(st.pila.end()-n,st.pila.end());
         Val t=st.pila[st.pila.size()-n-1];
         st.pila.resize(st.pila.size()-n-1);
+        if (t.canale && n==1) {                              // channel[T] (change canali)
+          auto c=make_shared<TipoS>();
+          c->t=T_OTHER; c->cls="#channel"; c->args.push_back(tipoCompleto(a[0]));
+          Val r=vTipo(T_OTHER); r.di=c->cls; r.tipoS=c;
+          push(r);
+          return;
+        }
         // change vincoli-verify: i vincoli dell'istanziazione scritta; risolta solo se valgono
         bool vincoliOk=true;
         if (!t.generica.empty() && !t.istanziata) vincoliOk=controllaIstanziazione(t.generica,a);
@@ -8464,6 +8528,7 @@ struct Esec {
           else if (dichiarazione(nome)==2 && !nomiBuiltin.count(nome)) nomeForse(nome);
           // un built-in (mai dichiarato, quindi e' lui): il callee di una chiamata modellata
           auto b=indiceBI.find({"builtin",nome});
+          if (nome=="channel" && maiDichiarato(nome)) { Val v=vOpaco(); v.canale=true; push(v); return; }     // change canali
           if (maiDichiarato(nome) && b!=indiceBI.end()) { Val v=vOpaco(); v.bi=b->second; push(v); return; }
           st.approx=true;
           push(nuovoDi(C(),T_UNK,true));
@@ -9042,7 +9107,7 @@ struct Esec {
         // nil e' un errore a runtime: il cammino assume che non ci sia, come gli altri controlli
         if (x.op=="Len" && !st.pila.empty()) {
           const string& g=cima().di;
-          if (g=="#str") {
+          if (g=="#str" || g=="#channel") {
             Val r=pop();
             assumi(tagE(r,3));
             Val n=vInt(C().nuovo("Int","i"),true);
@@ -9167,7 +9232,7 @@ struct Esec {
         foreachNomi[st.pila.size()].push_back(nome);
         // pcodeForeachKey: "k: tuples have no key" (enums have no key)
         char g=foreachGenere.count(st.pila.size())?foreachGenere[st.pila.size()]:'?';
-        if (g=='t' || g=='e' || g=='g' || g=='i' || g=='r') {    // generators have no key
+        if (g=='t' || g=='e' || g=='g' || g=='i' || g=='r' || g=='c') {    // generators have no key
           bool prima=erroreCerto;
           obbligo("for each","false","",true,false);
           erroreCerto|=prima;
@@ -9217,6 +9282,7 @@ struct Esec {
       }
       // change indici-chiavi-verify: array, tuple e dict non eseguono codice
       case P_SLICE:
+        if (st.pila.size()>=2 && cima(1).canale) { Ins g=x; g.code=P_GENERIC_INST; g.n=1; passoIstanzia(g); return; }     // change canali
         if (indicizza(false)) return;
         // change vincoli-verify: q[a_any] con un nome come argomento e' SLICE: su un template del
         // modulo e' l'istanziazione con un argomento (come GENERIC_INST 1)

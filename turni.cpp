@@ -63,6 +63,7 @@ struct statoFilo {
 
 typedef pair<contextObj*,int> chiaveOwn;                   // una variabile shared: il modulo e la posizione
 struct filo;
+class channelObj;
 struct attesaOwn {filo* f;vector<chiaveOwn> k;bool daProvare;bool avuto;};
 struct ownAperto {                                         // l'own in corso di un thread
   bool aperto=false;
@@ -92,6 +93,7 @@ struct filo {
   vector<obj*> tieni;                                      // i gusci delle istanze: qualcuno sulla pila C++ li indica ancora
   vector<chiaveOwn> possiede;
   ownAperto own;
+  vector<channelObj*> tenuti;                              // i canali di cui tiene un elemento, dopo un Eof (change canali)
 #ifdef _WIN32
   std::thread os;
 #else
@@ -582,6 +584,7 @@ static void testaFinita(interp& in){
   dopoIlTurno(me);
 }
 
+static void restituisciTenuti(filo* f);
 static void svegliaChiAspetta(threadObj* t){
   for (filo* f:t->aspettano) sveglia(f);
   if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
@@ -622,6 +625,7 @@ static void corpoDelFilo(filo* me){
   thePilaProcVars.liberaTutti();thePilaFuncVars.liberaTutti();thePilaMethVars.liberaTutti();thePilaMethFuncVars.liberaTutti();
   theFili.erase(std::find(theFili.begin(),theFili.end(),me));
   theUsciti.push_back(me);
+  restituisciTenuti(me);
   svegliaChiAspetta(t);
   if (t->errore==nullptr) t->unlock(); else theFalliti.push_back(t);   // con un errore lo tiene chi scrive quelli non chiesti
   filo* padre=inTesta?me->padre:nullptr;
@@ -920,6 +924,178 @@ void pcodeOwn::exec(interp& in) const {
 }
 void pcodeFineOwn::exec(interp& in) const {in.stop=true;}
 
+// --- i canali (change canali) ---
+
+// Una coda di al massimo n valori fra thread. Il canale e' di tutti; quello che contiene non e' di nessuno: chi spedisce lo
+// cede, chi riceve ne diventa il proprietario usandolo. Un Eof falso tiene da parte il primo valore per il thread che l'ha
+// chiesto: conta ancora fra quelli in attesa, ma lo puo' prendere solo lui
+class channelObj: public obj {
+public:
+  channelType* tipoC;
+  size_t posti;
+  bool chiuso_=false;
+  std::deque<obj*> coda;
+  vector<pair<filo*,obj*>> tenuti;
+  vector<filo*> lettori,scrittori;                         // chi aspetta, in ordine di arrivo
+  channelObj(channelType* t,size_t n):tipoC{t},posti{n}{}
+  virtual ~channelObj(){for (auto& x:tenuti) stacca(x.first);}
+  virtual void trace(Tracer& t) override {
+	t(tipoC);
+	for (obj* o:coda) t(o);
+	for (auto& x:tenuti) t(x.second);
+  }
+  virtual const obj* tipoDi() const override {return tipoC;}
+  virtual string print() const override {return "<"+tipoC->print()+">";}
+  virtual const char* nomeTipoMetodi() const override {return "channel";}
+  virtual obj* load(int intern) override {
+	static tabellaMetodi& t=metodiNativi()["channel"];
+	return caricaNativo(t,"channel",this,intern);
+  }
+  virtual void store(int intern,obj*) override {
+	static tabellaMetodi& t=metodiNativi()["channel"];
+	assegnaNativo(t,"channel",intern);
+  }
+
+  size_t quanti() const {return coda.size()+tenuti.size();}
+  // chi si sveglia ricontrolla: nel frattempo un altro puo' essere passato avanti
+  static void svegliaUno(vector<filo*>& v){
+	if (v.empty()) return;
+	filo* f=v.front();
+	v.erase(v.begin());
+	sveglia(f);
+  }
+  static void svegliaTutti(vector<filo*>& v){while (!v.empty()) svegliaUno(v);}
+  // un errore qui (nessuno puo' piu' andare avanti) lascia il posto nella fila, e il risveglio, a chi viene dopo
+  void aspetta(vector<filo*>& v){
+	filo* me=ilMioFilo;
+	v.push_back(me);
+	try {dormiInterno();} catch (...) {
+	  v.erase(std::remove(v.begin(),v.end(),me),v.end());
+	  svegliaUno(v);
+	  throw;
+	}
+	v.erase(std::remove(v.begin(),v.end(),me),v.end());
+  }
+  void stacca(filo* f){f->tenuti.erase(std::remove(f->tenuti.begin(),f->tenuti.end(),this),f->tenuti.end());}
+  vector<pair<filo*,obj*>>::iterator mioTenuto(){
+	return std::find_if(tenuti.begin(),tenuti.end(),[](auto& x){return x.first==ilMioFilo;});
+  }
+  // aspetta un valore per questo thread; false: il canale e' chiuso e non ne arriveranno altri
+  bool aspettaValore(const char* chi){
+	fuoriDaOwn(chi);
+	while (mioTenuto()==tenuti.end() && coda.empty()) {
+	  if (chiuso_ && tenuti.empty()) return false;
+	  aspetta(lettori);
+	}
+	return true;
+  }
+  obj* prendi(){                                           // dopo aspettaValore
+	obj* v;
+	auto i=mioTenuto();
+	if (i!=tenuti.end()) {v=i->second;tenuti.erase(i);stacca(ilMioFilo);}
+	else {v=coda.front();coda.pop_front();}
+	svegliaUno(scrittori);
+	if (chiuso_ && quanti()==0) svegliaTutti(lettori);     // chi aspettava di sapere se quello tenuto tornava
+	return v;
+  }
+  void tieni(){
+	if (mioTenuto()!=tenuti.end()) return;
+	tenuti.push_back({ilMioFilo,coda.front()});
+	coda.pop_front();
+	ilMioFilo->tenuti.push_back(this);
+  }
+  void restituisci(filo* f){
+	for (size_t i=0;i<tenuti.size();i++) if (tenuti[i].first==f) {
+	  coda.push_front(tenuti[i].second);
+	  tenuti.erase(tenuti.begin()+i);
+	  svegliaUno(lettori);
+	  return;
+	}
+  }
+  void controllaAperto() const {if (chiuso_) throw domain_error("Send: the channel is closed");}
+  void spedisci(obj* v){
+	fuoriDaOwn("Send");
+	controllaAperto();
+	lockgc_ptr<obj> o{scriviElemento(tipoC,tipoC->elem(),v)};
+	while (quanti()>=posti) {
+	  aspetta(scrittori);
+	  controllaAperto();
+	}
+	v=o.get();
+	if (v->cessione()!=obj::COMUNE) try {
+	  struct cessione c(nuovaCessione("sent to a channel",*interpCorrente),theFiloId,0,false);
+	  c.esegui([&](const std::function<void(obj*&)>& f){f(v);});
+	  coda.push_back(v);                                   // prima che il GC possa passare: il valore nuovo e' solo qui
+	} catch (...) {svegliaUno(scrittori);throw;}           // il posto resta per un altro
+	else coda.push_back(v);
+	svegliaUno(lettori);
+  }
+  void chiudi(){
+	if (chiuso_) return;
+	chiuso_=true;
+	svegliaTutti(lettori);
+	svegliaTutti(scrittori);
+  }
+};
+static void restituisciTenuti(filo* f){
+  vector<channelObj*> v;
+  v.swap(f->tenuti);
+  for (channelObj* c:v) c->restituisci(f);
+}
+
+void channelType::call(int cnt,interp& in){
+  intObj* n=cnt==1?dynamic_cast<intObj*>(in.stack[in.sp]):nullptr;
+  if (n==nullptr) throw domain_error(print()+": the constructor takes one int, the capacity");
+  if (n->value<1) throw domain_error(print()+": the capacity must be at least 1");
+  obj* c=new channelObj(this,(size_t)n->value);
+  in.stack.pop_back();
+  in.stack[--in.sp]=c;
+}
+
+class canaleIter : public iterObj {
+  channelObj* c;
+public:
+  explicit canaleIter(channelObj* x):c{x}{}
+  virtual void trace(Tracer& t) override {t(c);}
+  virtual const char* senzaChiave() const override {return ": channels have no key";}
+  virtual bool next(obj*& valore,obj*&,interp&) override {
+	if (!c->aspettaValore("for each")) return false;
+	valore=c->prendi();
+	return true;
+  }
+};
+static iterObj* nuovoCanaleIter(obj* c){
+  channelObj* x=dynamic_cast<channelObj*>(c);
+  return x==nullptr?nullptr:new canaleIter(x);
+}
+
+NATIVE_METHODS(channel)
+static const bool bi_puro=false;                           // aspettano, e cambiano il canale
+
+BUILTIN_PROC(Send, (P_ANY(value)))
+  self->spedisci(value);
+END_BUILTIN(Send)
+
+BUILTIN_FUNC(any, Next, ())
+  if (!self->aspettaValore("Next")) throw domain_error("Next: the channel is closed");
+  return self->prendi();
+END_BUILTIN(Next)
+
+BUILTIN_FUNC(bool, Eof, ())
+  if (!self->aspettaValore("Eof")) RETURN_BOOL(true);
+  self->tieni();
+  RETURN_BOOL(false);
+END_BUILTIN(Eof)
+
+BUILTIN_PROC(Close, ())
+  self->chiudi();
+END_BUILTIN(Close)
+
+BUILTIN_FUNC(int, get_Len, ())
+  RETURN_INT((int64_t)self->quanti());
+END_BUILTIN(get_Len)
+END_NATIVE_METHODS
+
 // --- le variabili di modulo ---
 
 // 0 si puo' usare, 1 non e' shared, 2 e' shared ma questo thread non la possiede
@@ -967,6 +1143,7 @@ static bool finisciFili(bool errore){
 	theFine=true;
 	for (filo* f:theFili) sveglia(f);
   }
+  restituisciTenuti(&thePrincipale);
   theAspettaTutti=&thePrincipale;
   while (!theFili.empty()) dormiInterno();
   theAspettaTutti=nullptr;

@@ -63,7 +63,7 @@ when it was compiled. Rejecting it (`p-code version X, expected Y`) is no longer
 make                # -> cpl2, cpl2-comp, cpl2-asm, runtest, cpl2-verify, cpl2-elaborate   + lib/*.pcd   (no clean/test target)
 ```
 
-- `cpl2` = `c++ -g -O2 -pthread interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
+- `cpl2` = `c++ -g -O2 -pthread -Izlib interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib/libzcpl2.a` (needs C++; `rete.cpp` is the network code, see "`socket`" and "`ipc`"; `archivio.cpp` the zip
   archives, see "`zip`"; `sistema.cpp` files, directories and launched programs, see "`os`"; `terminale.cpp` the full screen terminal, see "`term`"; `make` builds `zlib/libzcpl2.a` from the sources in `zlib/`, zlib 1.4 and minizip, **never edited**: `zlib/LEGGIMI.txt` says where they come from)
 - `cpl2-comp` = `cc parser.c`
 - `cpl2-asm` = `cc asm.c`
@@ -2614,6 +2614,13 @@ one, a timeout for `Join`, `shared` attributes. The `_WIN32` branches were never
 <interpreter> [<verify>|-] [nativo]` against a Python model; `nativo` translates each program to C++, 24 of them in the script). After touching the turn or the globals compile the interpreter with `-DTURNO_A_OGNI_RIGA` (a turn at every line; also with `-DGC_MIN_OBJS=1 -DGC_PERCENT=0` and a sanitizer), run both on it, and `./thread_parassiti.sh <interpreter> <dir> [fixtures]`, which runs every fixture while two other threads
 work (about ten minutes for all). Manual: `docs/thread in cpl2.md`. Spec: `threads`, `shared-variables`, `object-handover` (plus requirements in `contract-verifier`, `os-module`); the change is archived as `2026-12-31-thread-a-turno` with one open task, the check on Windows. The translation of `own` is archived as `2026-12-31-own-in-cpp`, with the same open task.
 
+**Channels** (change canali): `channel[T](n)`, a queue between threads with at most `n` values waiting: `Send`, `Next`, `Eof`, `Close`, `Len`, `for each` (no key), an `Iterable[T]`. No grammar and no pcode: `channel` is a predefined name (`theCanaleNome`, in `theBuiltIn`), whose `[T]` gives a `channelType` (`istanziaInPila`, or `slice`);
+`channelObj` is in `turni.cpp`. `Send` checks type and room first, then hands the value over with `cessione` to nobody (`a=0`, like a `shared` variable): a failed `Send` hands over nothing, and the first thread that uses a received file owns it. The channel itself is never handed over (`COMUNE`). `Eof` puts the value aside for the thread that asked (`tenuti`);
+`restituisciTenuti` gives it back when that thread ends. Each event wakes **one** waiting thread, which checks again; **whoever leaves `aspetta` or `spedisci` with an error must pass the wake-up on**, or another thread sleeps forever. Not inside `own`. One `Close` for both sides, no separate rule for reading a sent object (owner's decisions, 2026-12-31).
+`native auto`: steps of the interpreter; `misto.c` makes `LOADX Send` and `LOADX Result` a step too, because the hand-over message takes its line from `pc`, which the sites of the C++ do not move: **a new built-in that calls `nuovaCessione` goes there.** `verify`: genre `#channel`, `Val::canale`/`TipoD::canale` for the bare name, obligations `capacity of channel` and
+`type of element`; waiting has no effects, `Send` of an object is `cedi()`; whether the channel is still open is not said. Callgrind: start-up only (+10k `Ir`). 200,000 ints: 0.13 s, against 12 s of a queue with `own ... when` on both sides. Not done: waiting on several channels, a timeout, capacity 0, `start` on a generator (the next change), `channel[int!](n)` in an expression (use a `type`).
+Tests: `test/thread_canali.cpl`, `test/verifica/canali.cpl`, `thread_test.sh` (stalls, 300 random programs of `canali_casuali.py <first seed> <count> <dir> <interpreter> [nativo]` against a Python model, 16 translated). Manual: `docs/thread in cpl2.md` 10. Spec: `channels` (plus requirements in `object-handover`, `threads`, `contract-verifier`); the change is archived as `2026-12-31-canali` with one open task, the check on Windows.
+
 **Events and observers** (change eventi): `event e(params) [modifies list] [A >>] [until c]` in a class or a module is a proc without a body; emitting is calling it, only from the same
 instance or the module. `proc p(...) observer x.e`: `x` an attribute, or a module variable or imported module for a module proc. **The link is the variable**: assigning it links, `nil` unlinks. P-code (`EVENT` 78, `OBSERVER` 81, `EMITEVENT` 88, never run before; no version bump): `EVENT e`, params, `ENDPARM`, `EMITEVENT "- e"` (pushes the observers linked now), `LABEL t`, `[A PRE 2]`, `EMITEVENT <end>`,
 `[<until> IF_FALSE t | GOTO t]`, `LABEL end`, `POP`, `ENDPROC`: the `pre` is in the loop, so it is checked again after every observer. After an observer proc `OBSERVER "p x e"` (three words); at the head of its body `CHECK` `OBSERVER "x e"`
@@ -3966,6 +3973,10 @@ have to be proved too.
 
 ## Checking `--jit` on Windows
 
+**Compiled for Windows on 2026-12-31, never run**: with the cross compilers of Debian (`x86_64-w64-mingw32-g++-posix` 16) all six programs link, and so do the libraries made by `--native` from the fixtures (the `-win32` variant compiles and links the interpreter too). Where this file says that the `_WIN32` branches were "never compiled", they now are; their
+behaviour is still untested. The commands are those below with that prefix (`...-gcc-posix`, `...-ar`), object by object to use several cores. `-static`: no MinGW DLL to bring along; `--stack`: 8 MB as on Linux (the default is 1-2 MB, threads included). **`windows.h` must not reach `interpreter.cpp`** (its `byte` clashes with `std::byte`):
+`attesa.h` declares the few functions it needs, as `libreria.cpp` does.
+
 Only the `--jit` code is meant to be portable; it is verified by hand on a Windows machine with
 MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed):
 
@@ -3973,7 +3984,7 @@ MinGW-w64, from the repository root (lemon is not needed, `cpl2.c` is committed)
 gcc -O2 parser.c -o cpl2-comp.exe
 gcc -O2 -DNOCRYPT -DNOUNCRYPT -Izlib -c zlib\*.c zlib\minizip\ioapi.c zlib\minizip\unzip.c zlib\minizip\zip.c
 ar rcs zlib\libzcpl2.a *.o
-g++ -std=c++17 -O2 interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o cpl2.exe -pthread -lws2_32
+g++ -std=c++17 -O2 -static -Wl,--stack,8388608 -Izlib interpreter.cpp rete.cpp archivio.cpp sistema.cpp terminale.cpp zlib\libzcpl2.a -o cpl2.exe -pthread -lws2_32
 g++ -std=c++17 -O2 jit_test.cpp -o jit_test.exe
 jit_test.exe cpl2-comp.exe
 ```

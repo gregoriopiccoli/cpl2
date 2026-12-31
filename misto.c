@@ -1037,6 +1037,8 @@ static void istruzioneM(int i,int fine,int daFunc){
 		if (v.k!='P' && v.k!='O') {generale(i);return;}
 		// change metodo-print: il Print comune a ogni valore lo trova solo LOADX, non i siti del C++
 		if (strcmp(op,"Print")==0 && !(v.h && v.h->t=='c' && cercaMembro(v.h->cls,op,0))) {generale(i);return;}
+		// change canali: chi cede un valore scrive la propria riga nel messaggio, e la prende da pc: i siti del C++ non lo muovono
+		if ((strcmp(op,"Send")==0 || strcmp(op,"Result")==0) && !(v.h && v.h->t=='c' && cercaMembro(v.h->cls,op,0))) {generale(i);return;}
 		leggiMembro(op,0,0);
 		return;
 	case P_STOREX: scriviX(i,fine); return;

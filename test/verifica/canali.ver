@@ -1,0 +1,45 @@
+canali:4: class ordine proved
+canali:7: capacity of channel proved
+canali:12: operand not proved
+  possible counterexample: c = <other value>
+canali:12: overflow not proved
+  possible counterexample: c = <other value>
+canali:12: type of result proved
+canali:13: assert proved
+canali:20: type of x proved
+canali:21: type of element proved assuming containers
+canali:22: assert proved
+canali:23: assert proved
+canali:24: assert proved
+canali:32: operand not proved
+  possible counterexample: c = <other value>
+canali:32: overflow not proved
+  possible counterexample: c = <other value>
+canali:36: capacity of channel refuted
+  counterexample: n = -6882980853002207233
+canali:37: type of element refuted
+  found str, expected int
+  counterexample: n = 1
+canali:41: capacity of channel proved
+canali:47: modifiable proved assuming containers
+canali:48: operand proved
+canali:48: assert not proved
+  possible counterexample: c = <other value>, o = <other value>
+canali:49: type of element proved assuming containers
+canali:50: operand proved
+canali:50: assert not proved
+  possible counterexample: c = <other value>, o = <other value>
+canali:54: capacity of channel proved
+canali:54: type of s refuted
+  found channel[int], expected channel[str]
+  counterexample: c = <other value>
+canali:55: capacity of channel proved
+canali:59: for each refuted
+  counterexample: c = <other value>
+canali:65: type of element proved assuming containers
+canali:69: operand refuted
+  counterexample: channel = nil
+canali:69: overflow refuted
+  counterexample: channel = 9223372036854775807
+canali:76: start of spedisce proved
+verify: 18 proved (4 assuming containers), 6 refuted, 6 not proved

@@ -536,8 +536,7 @@
 -- D12. CHIUSA: generator nella firma; a mano con Next, Eof, Close; yield dentro un try e' vietato.
 -- D13. CHIUSA: lo libera il GC, o subito Close(). Non ha mai un finally in sospeso, perche' yield non puo'
 --     stare in un try.
--- D14. Canali visibili (11.2) o solo quelli che cpl2 mette fra gli stadi di una catena (11.5)?
---     Proposta: prima 11.5, i canali visibili solo se non basta.
+-- D14. CHIUSA (2026-12-31): canali visibili, channel[T](n), change canali. Spedire e' cedere, come start.
 -- D15. In una catena parallela un errore di uno stadio arriva a chi consuma quando arriva il suo
 --     elemento, o subito? Gli stadi prima possono aver gia' lavorato su elementi successivi.
 -- D16. Una catena parallela conserva l'ordine degli elementi? Proposta: si', un thread per stadio.
